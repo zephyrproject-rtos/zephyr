@@ -298,6 +298,67 @@ void k_thread_abort_cleanup(struct k_thread *thread);
 void k_thread_abort_cleanup_check_reuse(struct k_thread *thread);
 #endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
 
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+/* the trampoline: fetch the pending action with k_sig_current(), run it, k_sig_return() */
+void z_sig_trampoline(void);
+#endif /* CONFIG_SYSCALL_RETURN_HOOK */
+
+/*
+ * A signal operation holds the thread it works on from the moment it has the pointer
+ * until it is done with it: a pinned thread's object is not disposed of, and a join
+ * of it does not return.
+ */
+#ifdef CONFIG_SIGNAL
+static inline void z_sig_pin(struct k_thread *thread)
+{
+	atomic_inc(&thread->base.sig.pins);
+}
+
+static inline void z_sig_unpin(struct k_thread *thread)
+{
+	atomic_dec(&thread->base.sig.pins);
+}
+
+static inline bool z_sig_pinned(struct k_thread *thread)
+{
+	return atomic_get(&thread->base.sig.pins) > 0;
+}
+#else
+static inline bool z_sig_pinned(struct k_thread *thread)
+{
+	ARG_UNUSED(thread);
+
+	return false;
+}
+#endif /* CONFIG_SIGNAL */
+
+#ifdef CONFIG_SIGNAL_TARGET
+/*
+ * A stored reference to a thread: set while the thread lives (-ESRCH otherwise),
+ * cleared before its storage goes. With @a follow it passes to another thread of
+ * the process when its thread ends. z_sig_target_pin() gives the thread pinned,
+ * for the caller to z_sig_unpin(); z_sig_target_get() only tells whether one is there.
+ */
+void z_sig_target_init(struct k_sig_target *ref);
+int z_sig_target_set(struct k_sig_target *ref, k_tid_t tid, bool follow);
+void z_sig_target_clear(struct k_sig_target *ref);
+k_tid_t z_sig_target_get(const struct k_sig_target *ref);
+k_tid_t z_sig_target_pin(const struct k_sig_target *ref);
+/* a second reference to the same thread, for use once @a from's storage may be gone */
+void z_sig_target_copy(struct k_sig_target *ref, const struct k_sig_target *from);
+#ifdef CONFIG_USERSPACE
+/* @a child takes the object permissions of the thread @a ref names; -ESRCH when it is gone */
+int z_sig_target_perms_inherit(const struct k_sig_target *ref, struct k_thread *child);
+#endif /* CONFIG_USERSPACE */
+#endif /* CONFIG_SIGNAL_TARGET */
+
+#ifdef CONFIG_SIGNAL
+/* claim the next deliverable signal for the current thread into its context; 1 when claimed */
+int z_sig_claim(struct k_thread *tid);
+/* a signal may be deliverable to tid (its own or its process's) */
+bool z_sig_pending_any(struct k_thread *tid);
+#endif /* CONFIG_SIGNAL */
+
 #ifdef __cplusplus
 }
 #endif

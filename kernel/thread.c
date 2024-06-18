@@ -922,6 +922,40 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	z_smp_halt_queue_init(new_thread);
 	init_thread_usage(new_thread);
 
+#ifdef CONFIG_SIGNAL_TARGET
+	sys_dlist_init(&new_thread->base.sig.targets);
+#endif /* CONFIG_SIGNAL_TARGET */
+#ifdef CONFIG_SIGNAL
+	atomic_clear(&new_thread->base.sig.pins);
+	/*
+	 * a reused thread object: signals its previous occupant never claimed are not this thread's
+	 */
+	z_sig_thread_drop(new_thread);
+#ifdef CONFIG_USERSPACE
+	if ((options & K_USER) == 0U) {
+		/*
+		 * Kernel threads mask all signals, whoever creates them: a worker
+		 * started on a user thread's behalf, inside its system call, must
+		 * not become a delivery target for the process's signals.
+		 */
+		k_sig_fillset(&new_thread->base.sig.mask);
+	} else if (k_is_in_user_syscall()) {
+		/* Child user threads inherit the parent signal mask when the parent is
+		 * also a user thread.
+		 */
+		new_thread->base.sig.mask = _current->base.sig.mask;
+	} else {
+		/* User threads created by the kernel have an empty signal mask by
+		 * default.
+		 */
+		k_sig_emptyset(&new_thread->base.sig.mask);
+	}
+#else
+	/* Kernel threads mask all signals by default. */
+	k_sig_fillset(&new_thread->base.sig.mask);
+#endif
+#endif
+
 #ifdef CONFIG_THREAD_RESULT
 	new_thread->base.result = (atomic_t)NULL;
 #endif
@@ -990,6 +1024,9 @@ void z_thread_release(struct k_thread *thread)
 {
 	z_thread_monitor_exit(thread);
 	exit_thread_abort_hook(thread);
+#ifdef CONFIG_SIGNAL
+	z_sig_thread_exit(thread);
+#endif /* CONFIG_SIGNAL */
 	exit_thread_obj_core(thread);
 	exit_thread_userspace(thread);
 	exit_thread_abort_cleanup(thread);
@@ -1155,6 +1192,11 @@ void z_init_thread_base(struct _thread_base *thread_base, int priority,
 
 	thread_base->sched_locked = 0U;
 
+#ifdef CONFIG_SYSCALL_RETURN_HOOK
+	thread_base->sig.handling = false;
+	atomic_set(&thread_base->sig.work, 0);
+#endif
+
 	z_smp_thread_base_init(thread_base);
 
 #ifdef CONFIG_TIMESLICE_PER_THREAD
@@ -1175,6 +1217,12 @@ FUNC_NORETURN void k_thread_user_mode_enter(k_thread_entry_t entry,
 {
 	SYS_PORT_TRACING_FUNC(k_thread, user_mode_enter);
 
+#ifdef CONFIG_SIGNAL
+	/* a kernel thread dropping to user mode takes the user default: unmasked */
+	if ((_current->base.user_options & K_USER) == 0U) {
+		k_sig_emptyset(&_current->base.sig.mask);
+	}
+#endif /* CONFIG_SIGNAL */
 	_current->base.user_options |= K_USER;
 	z_thread_essential_clear(_current);
 #ifdef CONFIG_THREAD_MONITOR
