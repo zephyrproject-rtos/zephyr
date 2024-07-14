@@ -478,6 +478,15 @@ void ll_iso_rx_sched(void)
 
 int lll_is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 {
+	ARG_UNUSED(resume_cb);
+
+	/* Prepare being cancelled (by a state/role in its unreserve time) */
+	if (next == NULL) {
+		/* We do not want to be cancelled */
+		return 0;
+	}
+
+	/* Lets yield */
 	return -ECANCELED;
 }
 
@@ -502,7 +511,7 @@ void lll_abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	err = lll_hfclock_off();
 	LL_ASSERT_ERR(err >= 0);
 
-	lll_done(param);
+	lll_done(prepare_param->param);
 }
 
 uint32_t lll_event_offset_get(struct ull_hdr *ull)
