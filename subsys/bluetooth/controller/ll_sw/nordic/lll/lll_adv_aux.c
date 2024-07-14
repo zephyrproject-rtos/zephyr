@@ -86,7 +86,7 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	 * accepted AUX_CONNECT_REQ complete, the preempting prepare is cancelled.
 	 */
 	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && (node_conn_rx != NULL)) {
-		return 0;
+		return -EBUSY;
 	}
 
 	return lll_is_abort_cb(next, curr, resume_cb);
