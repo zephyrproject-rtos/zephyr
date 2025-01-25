@@ -1,4 +1,3 @@
-#include <zephyr/logging/log_ctrl.h>
 /*
  * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-FileCopyrightText: Copyright tinyVision.ai Inc.
@@ -2749,8 +2748,8 @@ static int udc_dwc3_driver_preinit(const struct device *const dev)
 		ep_data->cfg.caps.in = (epn & 1) == 1;
 		ep_data->cfg.caps.out = (epn & 1) == 0;
 		ep_data->cfg.caps.bulk = 1;
-		ep_data->cfg.caps.interrupt = 1;
-		ep_data->cfg.caps.iso = 1;
+		ep_data->cfg.caps.interrupt = 1; /* for not supported but faked for CDC ACM */
+		ep_data->cfg.caps.iso = 0;
 		ep_data->cfg.caps.mps = MAX_PACKET_SIZE;
 		ep_data->trb_buf = cfg->trb_buf[epn];
 		ep_data->epn = epn;
