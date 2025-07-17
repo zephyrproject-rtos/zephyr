@@ -1,8 +1,21 @@
 # Copyright (c) 2025 Nordic Semiconductor ASA
 # SPDX-License-Identifier: Apache-2.0
 
+config USE_FIXED_LENGTH_DATA
+	bool "Use fixed length data in GATT Write without Response"
+	help
+	  Use fixed length data in GATT Write without Response otherwise
+	  determine the maximum GATT MTU size to use.
+
+config USE_FIXED_LENGTH_DATA_LEN
+	int "Fixed length data length"
+	default 0
+	help
+	  Fixed length data length to use in GATT Write without Response.
+
 config USE_VARIABLE_LENGTH_DATA
 	bool "Use variable length data in GATT Write without Response"
+	depends on !USE_FIXED_LENGTH_DATA
 	help
 	  Use increasing and decreasing length data in GATT Write without
 	  Response.
@@ -17,6 +30,27 @@ config USE_PHY_UPDATE_ITERATION_ONCE
 	depends on BT_USER_PHY_UPDATE
 	help
 	  Perform PHY Update for a single iteration.
+
+config USE_CONN_UPDATE_ITERATION_COUNT
+	int "Number of Connection Update iterations"
+	depends on USE_CONN_UPDATE_ITERATION_ONCE
+	range 1 255
+	default 1 if USE_PHY_UPDATE_ITERATION_ONCE
+	default 20
+	help
+	  Number of iterations of the Connection Update sequence performed
+	  before the Write Commands countdown is started and the throughput
+	  measured.
+
+config USE_DATA_PAUSE_MS
+	int "Pause data transmission after a connection parameter or PHY change"
+	default 0
+	help
+	  Pause data transmission for the given number of milliseconds after a
+	  connection interval (Connection Update or Connection Rate), Frame Space
+	  or PHY change, so that only empty PDUs are exchanged, before resuming
+	  high throughput and continuing with the next iteration. Zero disables
+	  the pause.
 
 config USE_NOTIFY
 	bool "Use GATT Notifications instead of Write without Response"
