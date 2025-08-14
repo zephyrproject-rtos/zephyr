@@ -17,35 +17,21 @@
  * resolutions that consume CPU time between radio events.
  * Value include max end, start and scheduling CPU usage times.
  * Measurements based on central_gatt_write, peripheral_gatt_write, observer and
- * broadcaster_multiple samples on nRF52833 SoC.
+ * broadcaster_multiple samples.
  */
-#if defined(CONFIG_BT_CTLR_ADV_EXT)
-#if defined(CONFIG_BT_OBSERVER)
-#if defined(CONFIG_BT_CTLR_PHY_CODED)
-/* Simultaneous 3 extended advertising sets with extended scanning on 1M and Coded PHY, scheduling
- * and receiving auxiliary PDUs.
- */
-#define EVENT_OVERHEAD_START_US       733 /* 24 RTC ticks */
+#if defined(CONFIG_SOC_SERIES_NRF54H)
+#define EVENT_OVERHEAD_START_US       306 /* 10 RTC ticks equivalent */
+#define EVENT_OVERHEAD_RESUME_US      92
+#elif defined(CONFIG_SOC_COMPATIBLE_NRF54LX)
+#define EVENT_OVERHEAD_START_US       153 /* 5 RTC ticks equivalent */
+#define EVENT_OVERHEAD_RESUME_US      92
+#elif defined(CONFIG_SOC_COMPATIBLE_NRF52X)
+#define EVENT_OVERHEAD_START_US       306 /* 10 RTC ticks equivalent */
 #define EVENT_OVERHEAD_RESUME_US      123
-#else /* !CONFIG_BT_CTLR_PHY_CODED */
-/* Active connection in peripheral role with extended scanning on 1M only, scheduling and receiving
- * auxiliary PDUs.
- */
+#else /* nRF53x and nRF51x Series */
 #define EVENT_OVERHEAD_START_US       428 /* 14 RTC ticks */
-#define EVENT_OVERHEAD_RESUME_US      123
-#endif /* !CONFIG_BT_CTLR_PHY_CODED */
-#else /* !CONFIG_BT_OBSERVER */
-/* Simultaneous 3 extended advertising sets, calculating aux offsets.
- */
-#define EVENT_OVERHEAD_START_US       275 /* 9 RTC ticks */
-#define EVENT_OVERHEAD_RESUME_US      123
-#endif /* !CONFIG_BT_OBSERVER */
-#else /* !CONFIG_BT_CTLR_ADV_EXT */
-/* Active connection in peripheral role with additional advertising state.
- */
-#define EVENT_OVERHEAD_START_US       275 /* 9 RTC ticks */
-#define EVENT_OVERHEAD_RESUME_US      123
-#endif /* !CONFIG_BT_CTLR_ADV_EXT */
+#define EVENT_OVERHEAD_RESUME_US      153
+#endif
 
 /* Lowest ACL peripheral connection intervals possible on 2M PHY, nRF52x SoC:
  *
