@@ -4,11 +4,11 @@
 config UDC_SAM0
 	bool "Driver for SAM0 family USB device controller"
 	default y
-	depends on DT_HAS_ATMEL_SAM0_USB_ENABLED
+	depends on DT_HAS_ATMEL_SAM0_USB_ENABLED || DT_HAS_MICROCHIP_USB_G1_UDC_ENABLED
 	select PINCTRL
 	select EVENTS
 	help
-	  Driver for SAM0 family USB device controller.
+	  Driver for SAM0 family and Microchip USB G1 device controller.
 
 if UDC_SAM0
 
