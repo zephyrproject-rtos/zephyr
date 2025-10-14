@@ -91,6 +91,15 @@ static struct bt_bap_lc3_preset preset_active = BT_BAP_LC3_BROADCAST_PRESET_48_2
 #define BROADCAST_SAMPLE_RATE 48000U
 #define BROADCAST_SDU_SIZE    100U
 
+#elif defined(CONFIG_BAP_BROADCAST_48_6_1)
+
+static struct bt_bap_lc3_preset preset_active = BT_BAP_LC3_BROADCAST_PRESET_48_6_1(
+	BT_AUDIO_LOCATION_FRONT_LEFT | BT_AUDIO_LOCATION_FRONT_RIGHT,
+	BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED);
+
+#define BROADCAST_SAMPLE_RATE 48000
+#define BROADCAST_SDU_SIZE    155U
+
 #endif
 
 #if defined(CONFIG_BAP_BROADCAST_8_2_1)
@@ -99,7 +108,7 @@ static struct bt_bap_lc3_preset preset_active = BT_BAP_LC3_BROADCAST_PRESET_48_2
 #define MAX_SAMPLE_RATE 16000U
 #elif defined(CONFIG_BAP_BROADCAST_24_2_1)
 #define MAX_SAMPLE_RATE 24000U
-#elif defined(CONFIG_BAP_BROADCAST_48_2_1)
+#elif defined(CONFIG_BAP_BROADCAST_48_2_1) || defined(CONFIG_BAP_BROADCAST_48_6_1)
 #define MAX_SAMPLE_RATE 48000U
 #endif
 #define MAX_FRAME_DURATION_US 10000U
@@ -176,7 +185,7 @@ static struct broadcast_source_stream {
 	lc3_encoder_mem_16k_t lc3_encoder_mem;
 #elif defined(CONFIG_BAP_BROADCAST_24_2_1)
 	lc3_encoder_mem_48k_t lc3_encoder_mem;
-#elif defined(CONFIG_BAP_BROADCAST_48_2_1)
+#elif defined(CONFIG_BAP_BROADCAST_48_2_1) || defined(CONFIG_BAP_BROADCAST_48_6_1)
 	lc3_encoder_mem_48k_t lc3_encoder_mem;
 #endif
 #if defined(CONFIG_USE_USB_AUDIO_INPUT)
