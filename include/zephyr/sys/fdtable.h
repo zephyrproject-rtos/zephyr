@@ -91,6 +91,13 @@
 #define ZVFS_POLLHUP  BIT(4)
 #define ZVFS_POLLNVAL BIT(5)
 /** Poll event: normal data may be read */
+#define ZVFS_POLLRDNORM BIT(6)
+/** Poll event: normal data may be written; same as ZVFS_POLLOUT */
+#define ZVFS_POLLWRNORM ZVFS_POLLOUT
+/** Poll event: priority band data may be read */
+#define ZVFS_POLLRDBAND BIT(7)
+/** Poll event: priority band data may be written */
+#define ZVFS_POLLWRBAND BIT(8)
 
 /* FIXME: use k_off_t and k_ssize_t to avoid the POSIX->Zephyr->POSIX dependency cycle */
 #ifdef CONFIG_NEWLIB_LIBC
