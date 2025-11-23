@@ -1193,7 +1193,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 			/* Force both central and peripheral when close to
 			 * supervision timeout.
 			 */
-			if (conn->supervision_expire <= 6U) {
+			if (conn->supervision_expire <= CONN_ESTAB_COUNTDOWN) {
 				force = 1U;
 				force_lll = 1U;
 			}
@@ -1202,8 +1202,8 @@ void ull_conn_done(struct node_rx_event_done *done)
 			/* use randomness to force peripheral role when anchor
 			 * points are being missed.
 			 */
-			else if (lll->role) {
-				if (latency_event) {
+			else if (lll->role == BT_HCI_ROLE_PERIPHERAL) {
+				if (latency_event != lll->latency) {
 					force = 1U;
 					force_lll = 1U;
 				} else {
