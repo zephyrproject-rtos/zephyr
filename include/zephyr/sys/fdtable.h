@@ -53,6 +53,37 @@
 #define ZVFS_MODE_IFLNK  0120000
 #define ZVFS_MODE_IFSOCK 0140000
 
+/** Mode bits: read, write and execute by the owner */
+#define ZVFS_S_IRWXU 00700
+/** Mode bit: read by the owner */
+#define ZVFS_S_IRUSR 00400
+/** Mode bit: write by the owner */
+#define ZVFS_S_IWUSR 00200
+/** Mode bit: execute or search by the owner */
+#define ZVFS_S_IXUSR 00100
+/** Mode bits: read, write and execute by the group */
+#define ZVFS_S_IRWXG 00070
+/** Mode bit: read by the group */
+#define ZVFS_S_IRGRP 00040
+/** Mode bit: write by the group */
+#define ZVFS_S_IWGRP 00020
+/** Mode bit: execute or search by the group */
+#define ZVFS_S_IXGRP 00010
+/** Mode bits: read, write and execute by others */
+#define ZVFS_S_IRWXO 00007
+/** Mode bit: read by others */
+#define ZVFS_S_IROTH 00004
+/** Mode bit: write by others */
+#define ZVFS_S_IWOTH 00002
+/** Mode bit: execute or search by others */
+#define ZVFS_S_IXOTH 00001
+/** Mode bit: set-user-ID on execution */
+#define ZVFS_S_ISUID 04000
+/** Mode bit: set-group-ID on execution */
+#define ZVFS_S_ISGID 02000
+/** Mode bit: restricted deletion (sticky) */
+#define ZVFS_S_ISVTX 01000
+
 #define ZVFS_POLLIN   BIT(0)
 #define ZVFS_POLLPRI  BIT(1)
 #define ZVFS_POLLOUT  BIT(2)
