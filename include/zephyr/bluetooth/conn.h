@@ -1171,6 +1171,7 @@ struct bt_conn_br_info {
 struct bt_conn_sco_info {
 	uint8_t link_type; /**< SCO link type */
 	uint8_t air_mode;  /**< SCO air mode (codec type) */
+	uint8_t mtu;       /**< SCO MTU over HCI, or 0 if voice over HCI is unavailable */
 };
 
 enum {
