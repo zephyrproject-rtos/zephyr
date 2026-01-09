@@ -85,6 +85,48 @@
 				sizeof(struct arm_mmu_l2_page_table);
 
 union arm_mmu_l1_page_table_entry {
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+	/*
+	 * First-level descriptor format:
+	 *   [1:0]  = 0b10 (section ID)
+	 *   [2]    = B (Bufferable)
+	 *   [3]    = C (Cacheable)
+	 *   [4]    = SBO (Should Be One; not XN)
+	 *   [8:5]  = Domain
+	 *   [9]    = impl_def
+	 *   [11:10]= AP[1:0] (access permissions)
+	 *   [19:12]= SBZ (no TEX, AP[2], S, nG, NS on ARMv5)
+	 *   [31:20]= Base address
+	 */
+	struct {
+		uint32_t id			: 2;  /* [01:00] */
+		uint32_t bufferable		: 1;  /* [02] */
+		uint32_t cacheable		: 1;  /* [03] */
+		uint32_t sbo			: 1;  /* [04] must be 1 */
+		uint32_t domain			: 4;  /* [08:05] */
+		uint32_t impl_def		: 1;  /* [09] */
+		uint32_t acc_perms10		: 2;  /* [11:10] AP[1:0] */
+		uint32_t sbz			: 8;  /* [19:12] SBZ */
+		uint32_t base_address		: 12; /* [31:20] */
+	} l1_section_1m;
+#else
+	/*
+	 * Short-descriptor first-level descriptor formats (ARM DDI 0406C.d, Figure B3-4):
+	 *   [1:0]  = 0b10 (section ID)
+	 *   [2]    = B
+	 *   [3]    = C
+	 *   [4]    = XN (Execute Never)
+	 *   [8:5]  = Domain
+	 *   [9]    = IMPLEMENTATION DEFINED
+	 *   [11:10]= AP[1:0]
+	 *   [14:12]= TEX[2:0]
+	 *   [15]   = AP[2]
+	 *   [16]   = S (Shareable)
+	 *   [17]   = nG (not Global)
+	 *   [18]   = 0 (SBZ)
+	 *   [19]   = NS (Non-Secure)
+	 *   [31:20]= Section base address
+	 */
 	struct {
 		uint32_t id			: 2;  /* [00] */
 		uint32_t bufferable		: 1;
@@ -101,6 +143,7 @@ union arm_mmu_l1_page_table_entry {
 		uint32_t non_sec		: 1;
 		uint32_t base_address		: 12; /* [31] */
 	} l1_section_1m;
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 	struct {
 		uint32_t id			: 2;  /* [00] */
 		uint32_t zero0			: 1;  /* PXN if avail. */
@@ -126,11 +169,18 @@ union arm_mmu_l2_page_table_entry {
 		uint32_t id			: 2;  /* [00] */
 		uint32_t bufferable		: 1;
 		uint32_t cacheable		: 1;
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+		uint32_t acc_perms_subpage0	: 2;
+		uint32_t acc_perms_subpage1	: 2;
+		uint32_t acc_perms_subpage2	: 2;
+		uint32_t acc_perms_subpage3	: 2;
+#else
 		uint32_t acc_perms10		: 2;
 		uint32_t tex			: 3;
 		uint32_t acc_perms2		: 1;
 		uint32_t shared			: 1;
 		uint32_t not_global		: 1;
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 		uint32_t pa_base		: 20; /* [31] */
 	} l2_page_4k;
 	struct {
