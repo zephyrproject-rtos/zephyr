@@ -78,6 +78,8 @@ not_cancellation_points = {
     "k_yield",  # like sched_yield() (or pthread_yield() which is non-standard)
     "k_thread_result_get",  # used by k_thread_exit()
     "k_thread_result_set",  # used by k_thread_exit()
+    "k_thread_cancel_qstate",  # like pthread_setcancelstate()
+    "k_thread_cancel_qtype",  # like pthread_setcanceltype()
 }
 
 
@@ -455,6 +457,19 @@ def marshall_defs(func_name, func_type, args):
     mrsh += "\t\t" + "uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, void *ssf)\n"
     mrsh += "{\n"
     mrsh += "\t" + "_current->syscall_frame = ssf;\n"
+    # Deferred cancellation is actuated at cancellation-point entry, before the
+    # call may block: a user thread is tested here, on the kernel side of its
+    # trap, and a cancelled one returns to the trampoline without running the call.
+    if needs_pre_cancel_check(func_name):
+        mrsh += "#ifdef CONFIG_THREAD_CANCEL\n"
+        mrsh += "\t" + "if (unlikely(atomic_get(&_current->base.cancel_pending) != 0)) {\n"
+        mrsh += "\t\t" + "z_syscall_cancel_check_slow();\n"
+        mrsh += "\t\t" + "if (atomic_get(&_current->base.cancel_armed) != 0) {\n"
+        mrsh += "\t\t\t" + "_current->syscall_frame = NULL;\n"
+        mrsh += "\t\t\t" + "return 0;\n"
+        mrsh += "\t\t" + "}\n"
+        mrsh += "\t" + "}\n"
+        mrsh += "#endif\n"
 
     for unused_arg in range(nmrsh, 6):
         mrsh += f"\t(void) arg{unused_arg};\t/* unused */\n"

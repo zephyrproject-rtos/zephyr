@@ -149,6 +149,13 @@ struct _thread_base {
        /** Thread result or return value */
 	atomic_t result;
 #endif
+
+#ifdef CONFIG_THREAD_CANCEL
+       /** Sticky cancellation request pending actuation */
+	atomic_t cancel_pending;
+       /** Actuate the pending request on the next return from a system call */
+	atomic_t cancel_armed;
+#endif
 };
 
 typedef struct _thread_base _thread_base_t;

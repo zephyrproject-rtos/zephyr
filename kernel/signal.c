@@ -561,8 +561,25 @@ static bool sig_kill_force(k_tid_t tid)
 	return true;
 }
 
+#ifdef CONFIG_THREAD_CANCEL
+/* an uncaught cancellation signal queued to a thread is a cancellation request */
+static bool z_sig_is_cancel_request(k_pid_t pid, int signo)
+{
+	struct k_sig_action act;
+
+	return (signo == K_SIG_CANCEL) && z_sig_pid_is_valid(pid) &&
+	       (z_sig_action(signo, NULL, &act, pid) == 0) && (act.handler == K_SIG_DFL);
+}
+#endif /* CONFIG_THREAD_CANCEL */
+
 int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 {
+#ifdef CONFIG_THREAD_CANCEL
+	if (z_sig_is_cancel_request(pid, signo)) {
+		return z_impl_k_thread_cancel(pid);
+	}
+#endif /* CONFIG_THREAD_CANCEL */
+
 	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
 		LOG_DBG("invalid signo %d", signo);
 		return -EINVAL;
@@ -1182,8 +1199,15 @@ static int z_sig_set_min(const struct k_sig_set *set, bool rt)
 	ARRAY_FOR_EACH(set->sig, i) {
 		word = set->sig[i];
 
-		if (rt && (i == 0)) {
-			word &= ~BIT_MASK(K_SIG_RTMIN - 1);
+		if (rt) {
+			const int word_base = i * BITS_PER_LONG;
+			const int rtmin_bit = K_SIG_RTMIN - 1 - word_base;
+
+			if (rtmin_bit >= BITS_PER_LONG) {
+				word = 0;
+			} else if (rtmin_bit > 0) {
+				word &= ~BIT_MASK(rtmin_bit);
+			}
 		}
 
 		if (word == 0) {
@@ -1404,6 +1428,15 @@ FUNC_NORETURN void z_sig_kill_self(void)
 	CODE_UNREACHABLE;
 }
 
+/**
+ * @brief The coredump signal handler
+ *
+ * The coredump signal handler first triggers a coredump, and then terminates the calling thread.
+ *
+ * @param sig signal number
+ * @param info signal information
+ * @param ucontext signal user context
+ */
 static void z_sig_handler_core(int sig, struct k_sig_info *info, void *ucontext)
 {
 	/* trigger a coredump (not yet implemented) */
@@ -1537,6 +1570,11 @@ static k_sig_handler_t z_sig_resolve(int sig)
 	case K_SIG_XFSZ:
 	case K_SIG_SYS:
 		return z_sig_handler_core;
+
+#ifdef CONFIG_THREAD_CANCEL
+	case K_SIG_CANCEL:
+		return z_thread_cancel_handler;
+#endif
 
 	/* all signals that have default 'Ign' behaviour */
 	case K_SIG_CHLD:
