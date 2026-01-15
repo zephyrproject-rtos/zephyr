@@ -5,10 +5,10 @@
  */
 
 /*
- * Deferred work on the return from a system call: a signal.
+ * Deferred work on the return from a system call: a thread cancellation, or a signal.
  *
  * Not compiled with __ZEPHYR_SUPERVISOR__: the trampoline runs in the thread's own mode, so a
- * user thread's handlers execute in user mode.
+ * user thread's handlers, cleanup routines and destructors execute in user mode.
  */
 
 #include <zephyr/internal/syscall_handler.h>
@@ -31,6 +31,103 @@ static bool z_syscall_hook_deliverable(void)
 
 	return unlocked;
 }
+
+#ifdef CONFIG_THREAD_CANCEL
+/* consume the pending request; true when the thread is to be cancelled now */
+static bool cancel_claim(k_tid_t tid)
+{
+	if (!atomic_cas(&tid->base.cancel_pending, 1, 0)) {
+		return false;
+	}
+	atomic_dec(&z_syscall_work_pending);
+	atomic_set(&tid->base.result, (atomic_val_t)K_THREAD_CANCELLED);
+
+	return true;
+}
+
+void z_thread_cancel_handler(int sig, struct k_sig_info *info, void *ucontext)
+{
+	ARG_UNUSED(sig);
+	ARG_UNUSED(info);
+	ARG_UNUSED(ucontext);
+
+	/*
+	 * Runs in the cancelled thread's own mode, so it touches nothing but system calls: the
+	 * request was claimed and the result set kernel-side, whether it came from
+	 * k_thread_cancel() or from K_SIG_CANCEL queued explicitly to the thread.
+	 */
+	z_thread_cancel_actuate();
+	CODE_UNREACHABLE;
+}
+
+FUNC_NORETURN void z_thread_cancel_actuate(void)
+{
+	z_thread_teardown();
+}
+
+bool z_thread_cancel_try_actuate(void)
+{
+	k_tid_t const tid = _current;
+
+	if (!z_thread_cancel_is_enabled(tid)) {
+		return false;
+	}
+
+#ifdef CONFIG_USERSPACE
+	if (k_is_in_user_syscall()) {
+		/*
+		 * Cleanup handlers and destructors of a user thread run in user mode: arm the
+		 * return hook, which redirects the return from this system call into the
+		 * trampoline. The request stays pending until then.
+		 */
+		if (atomic_get(&tid->base.cancel_pending) == 0) {
+			return false;
+		}
+		z_thread_cancel_arm(tid);
+		return true;
+	}
+#endif /* CONFIG_USERSPACE */
+
+	if (!cancel_claim(tid)) {
+		return false;
+	}
+
+	z_thread_cancel_actuate();
+	CODE_UNREACHABLE;
+}
+
+void z_syscall_cancel_check_slow(void)
+{
+	k_tid_t const tid = _current;
+
+	if (k_is_pre_kernel() || k_is_in_isr() || !z_syscall_hook_deliverable()) {
+		return;
+	}
+
+	if (z_thread_cancel_is_async(tid)) {
+		return;
+	}
+
+	(void)z_thread_cancel_try_actuate();
+}
+
+/* an armed request becomes the pending action; a cancellation never returns, so it goes first */
+static bool cancel_redirect(k_tid_t tid, struct k_sig_ctx *ctx)
+{
+	if (atomic_cas(&tid->base.cancel_armed, 1, 0) == 0) {
+		return false;
+	}
+
+	if (!z_thread_cancel_is_enabled(tid) || !cancel_claim(tid)) {
+		return false;
+	}
+
+	ctx->info = (struct k_sig_info){.signo = K_SIG_CANCEL};
+	ctx->action = (struct k_sig_action){.handler = z_thread_cancel_handler};
+
+	return true;
+}
+#endif /* CONFIG_THREAD_CANCEL */
 
 void z_sig_trampoline(void)
 {
@@ -82,6 +179,9 @@ int z_sig_handle(void *user)
 		return 0;
 	}
 
+#ifdef CONFIG_THREAD_CANCEL
+	redirect = cancel_redirect(tid, ctx);
+#endif
 #ifdef CONFIG_SIGNAL_FAULT
 	if (!redirect) {
 		redirect = z_sig_fault_claim(tid) != 0;
@@ -90,6 +190,12 @@ int z_sig_handle(void *user)
 #ifdef CONFIG_SIGNAL
 	if (!redirect) {
 		redirect = z_sig_claim(tid) != 0;
+#ifdef CONFIG_THREAD_CANCEL
+		if (redirect && (ctx->action.handler == z_thread_cancel_handler)) {
+			/* K_SIG_CANCEL queued to the thread: cancelled like a claimed request */
+			atomic_set(&tid->base.result, (atomic_val_t)K_THREAD_CANCELLED);
+		}
+#endif /* CONFIG_THREAD_CANCEL */
 	}
 #endif
 	if (!redirect) {
@@ -196,8 +302,11 @@ void z_syscall_sig_check_slow(void)
 	k_tid_t const tid = _current;
 	bool pending = false;
 
+#ifdef CONFIG_THREAD_CANCEL
+	pending = atomic_get(&tid->base.cancel_armed) != 0;
+#endif
 #ifdef CONFIG_SIGNAL
-	pending = z_sig_pending_any(tid);
+	pending = pending || z_sig_pending_any(tid);
 #endif
 	if (pending) {
 		while (z_sig_handle(NULL)) {
