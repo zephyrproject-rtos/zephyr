@@ -131,6 +131,11 @@ struct _thread_base {
 #ifdef CONFIG_SCHED_THREAD_USAGE
 	struct k_cycle_stats  usage;   /* Track thread usage statistics */
 #endif /* CONFIG_SCHED_THREAD_USAGE */
+
+#ifdef CONFIG_THREAD_RESULT
+       /** Thread result or return value */
+	atomic_t result;
+#endif
 };
 
 typedef struct _thread_base _thread_base_t;
@@ -414,5 +419,6 @@ struct k_thread {
 
 typedef struct k_thread _thread_t;
 typedef struct k_thread *k_tid_t;
+/** @brief Process handle: the thread handle of the process's thread group leader */
 
 #endif /* ZEPHYR_INCLUDE_KERNEL_THREAD_H_ */
