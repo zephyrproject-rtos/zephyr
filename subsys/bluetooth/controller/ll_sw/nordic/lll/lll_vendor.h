@@ -19,7 +19,10 @@
  * Measurements based on central_gatt_write, peripheral_gatt_write, observer and
  * broadcaster_multiple samples.
  */
-#if defined(CONFIG_SOC_SERIES_NRF54H)
+#if defined(CONFIG_SOC_SERIES_NRF71)
+#define EVENT_OVERHEAD_START_US       123 /* 3 RTC ticks equivalent */
+#define EVENT_OVERHEAD_RESUME_US      62
+#elif defined(CONFIG_SOC_SERIES_NRF54H)
 #define EVENT_OVERHEAD_START_US       306 /* 10 RTC ticks equivalent */
 #define EVENT_OVERHEAD_RESUME_US      92
 #elif defined(CONFIG_SOC_COMPATIBLE_NRF54LX) && !defined(CONFIG_RISCV)
