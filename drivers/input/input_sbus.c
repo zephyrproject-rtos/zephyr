@@ -7,6 +7,7 @@
 
 #define DT_DRV_COMPAT futaba_sbus
 
+#include <zephyr/input/input_sbus.h>
 #include <zephyr/device.h>
 #include <zephyr/input/input.h>
 #include <zephyr/irq.h>
@@ -114,6 +115,19 @@ static void input_sbus_report(const struct device *dev, unsigned int sbus_channe
 	}
 }
 
+static void input_sbus_report_connection(const struct device *dev, bool connected)
+{
+	if (!IS_ENABLED(CONFIG_INPUT_SBUS_REPORT_CONNECTED)) {
+		return;
+	}
+
+	input_report(dev, INPUT_EV_DEVICE, INPUT_EV_SBUS_CONNECTED,
+		     connected ? SBUS_CONNECTED : SBUS_DISCONNECTED, false, K_FOREVER);
+#ifdef CONFIG_INPUT_SBUS_SEND_SYNC
+	input_report(dev, 0, 0, 0, true, K_FOREVER);
+#endif
+}
+
 static void input_sbus_input_report_thread(const struct device *dev, void *dummy2, void *dummy3)
 {
 	struct input_sbus_data *const data = dev->data;
@@ -128,6 +142,9 @@ static void input_sbus_input_report_thread(const struct device *dev, void *dummy
 	unsigned int key;
 	int ret;
 	bool connected_reported = false;
+
+	/* Report the initial disconnected state before the first frame. */
+	input_sbus_report_connection(dev, false);
 
 	while (true) {
 		if (!data->in_sync) {
@@ -150,10 +167,12 @@ static void input_sbus_input_report_thread(const struct device *dev, void *dummy
 				data->xfer_bytes = 0;
 				irq_unlock(key);
 
-				connected_reported = false;
-				LOG_DBG("SBUS receiver connection lost");
+				if (connected_reported) {
+					connected_reported = false;
+					LOG_DBG("SBUS receiver connection lost");
+					input_sbus_report_connection(dev, false);
+				}
 
-				/* Report connection lost */
 				continue;
 			}
 		}
@@ -161,10 +180,12 @@ static void input_sbus_input_report_thread(const struct device *dev, void *dummy
 		if (connected_reported &&
 		    data->sbus_frame[SBUS_BYTE24_IDX] & SBUS_BYTE24_FRAME_LOST) {
 			LOG_DBG("SBUS controller connection lost");
+			input_sbus_report_connection(dev, false);
 			connected_reported = false;
 		} else if (!connected_reported &&
 			   !(data->sbus_frame[SBUS_BYTE24_IDX] & SBUS_BYTE24_FRAME_LOST)) {
 			LOG_DBG("SBUS controller connected");
+			input_sbus_report_connection(dev, true);
 			connected_reported = true;
 		}
 
@@ -261,8 +282,9 @@ static void sbus_uart_isr(const struct device *uart_dev, void *user_data)
 		}
 	}
 
-	if (data->in_sync && (k_uptime_get_32() - data->last_rx_time >
-	    SBUS_INTERFRAME_SPACING_MS)) {
+	uint32_t frame_gap = k_uptime_get_32() - data->last_rx_time;
+
+	if (data->in_sync && frame_gap > SBUS_INTERFRAME_SPACING_MS) {
 		data->partial_sync = false;
 		data->in_sync = false;
 		data->xfer_bytes = 0;
