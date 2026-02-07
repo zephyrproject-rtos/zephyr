@@ -79,7 +79,12 @@
 
 &pll {
 	clocks = <&clk_hse>;
+	mul = <12>;
 	status = "okay";
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(96)>;
 };
 
 &rcc {
@@ -106,5 +111,9 @@
 };
 
 &iwdg {
+	status = "okay";
+};
+
+zephyr_udc0: &usb0 {
 	status = "okay";
 };
