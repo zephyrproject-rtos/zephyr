@@ -52,7 +52,8 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 
 	/* Save the current SP_ELx and return address */
 	mov	x4, sp
-	stp	x4, lr, [x1, #_thread_offset_to_callee_saved_sp_elx_lr]
+	add	x5, x1, #_thread_offset_to_callee_saved_sp_elx_lr
+	stp	x4, lr, [x5]
 
 	/* save current thread's exception depth */
 	mrs	x4, tpidrro_el0
@@ -128,7 +129,8 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 #endif
 
 	/* Restore SP_EL1 and return address */
-	ldp	x4, lr, [x0, #_thread_offset_to_callee_saved_sp_elx_lr]
+	add	x5, x0, #_thread_offset_to_callee_saved_sp_elx_lr
+	ldp	x4, lr, [x5]
 	mov	sp, x4
 
 #if defined(CONFIG_ARM64_SAFE_EXCEPTION_STACK)
