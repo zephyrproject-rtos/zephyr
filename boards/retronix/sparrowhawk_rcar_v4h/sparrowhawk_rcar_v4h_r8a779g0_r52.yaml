@@ -10,3 +10,4 @@ supported:
   - clock_control
   - uart
   - can
+  - pwm
