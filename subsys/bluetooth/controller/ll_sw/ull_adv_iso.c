@@ -65,6 +65,7 @@
 
 static int init_reset(void);
 static struct ll_adv_iso_set *adv_iso_get(uint8_t handle);
+static bool is_multiple(uint32_t interval1_us, uint32_t interval2_us);
 static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
 			  uint32_t sdu_interval, uint16_t max_sdu,
 			  uint16_t max_latency, uint8_t rtn, uint8_t phy,
@@ -141,7 +142,7 @@ uint8_t ll_big_terminate(uint8_t big_handle, uint8_t reason)
 	struct ll_adv_iso_set *adv_iso;
 	struct pdu_adv *pdu_prev, *pdu;
 	struct node_rx_pdu *node_rx;
-	struct lll_adv *lll_adv;
+	struct lll_adv *adv_lll;
 	struct ll_adv_set *adv;
 	uint16_t stream_handle;
 	uint16_t handle;
@@ -155,8 +156,8 @@ uint8_t ll_big_terminate(uint8_t big_handle, uint8_t reason)
 	}
 
 	lll_adv_iso = &adv_iso->lll;
-	lll_adv = lll_adv_iso->adv;
-	if (!lll_adv) {
+	adv_lll = lll_adv_iso->adv;
+	if (!adv_lll) {
 		return BT_HCI_ERR_UNKNOWN_ADV_IDENTIFIER;
 	}
 
@@ -173,8 +174,8 @@ uint8_t ll_big_terminate(uint8_t big_handle, uint8_t reason)
 					 BIT(BT_HCI_DATAPATH_DIR_HOST_TO_CTLR));
 	}
 
-	lll_adv_sync = lll_adv->sync;
-	adv = HDR_LLL2ULL(lll_adv);
+	lll_adv_sync = adv_lll->sync;
+	adv = HDR_LLL2ULL(adv_lll);
 
 	/* Allocate next PDU */
 	err = ull_adv_sync_pdu_alloc(adv, ULL_ADV_PDU_EXTRA_DATA_ALLOC_IF_EXIST,
@@ -611,6 +612,23 @@ static uint16_t adv_iso_stream_handle_get(struct lll_adv_iso_stream *stream)
 	return mem_index_get(stream, stream_pool, sizeof(*stream));
 }
 
+static bool is_multiple(uint32_t interval1_us, uint32_t interval2_us)
+{
+	if (interval1_us > interval2_us) {
+		uint32_t swap;
+
+		swap = interval1_us;
+		interval1_us = interval2_us;
+		interval2_us = swap;
+	}
+
+	while (interval2_us >= interval1_us) {
+		interval2_us -= interval1_us;
+	}
+
+	return interval2_us == 0U;
+}
+
 static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bis,
 			  uint32_t sdu_interval, uint16_t max_sdu,
 			  uint16_t max_latency, uint8_t rtn, uint8_t phy,
@@ -633,6 +651,7 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 	uint32_t iso_interval_us;
 	uint32_t latency_packing;
 	uint32_t ticks_slot_sync;
+	uint32_t ticks_slot_adv;
 	uint32_t ticks_slot_aux;
 	memq_link_t *link_cmplt;
 	memq_link_t *link_term;
@@ -763,6 +782,14 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 		return BT_HCI_ERR_MEM_CAPACITY_EXCEEDED;
 	}
 
+	/* Calculate overheads due to primary advertising. */
+	if (adv->is_enabled) {
+		ticks_slot_adv = adv->ull.ticks_slot;
+	} else {
+		/* TODO: Calculate/Get the primary channel ticks slot */
+		ticks_slot_adv = 0U;
+	}
+
 	/* Check if aux context allocated before we are creating ISO */
 	if (adv->lll.aux) {
 		aux = HDR_LLL2ULL(adv->lll.aux);
@@ -773,11 +800,6 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 	/* Calculate overheads due to extended advertising. */
 	if (aux && aux->is_started) {
 		ticks_slot_aux = aux->ull.ticks_slot;
-		if (IS_ENABLED(CONFIG_BT_CTLR_LOW_LAT)) {
-			ticks_slot_overhead = HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_XTAL_US);
-		} else {
-			ticks_slot_overhead = 0U;
-		}
 	} else {
 		uint32_t time_us;
 
@@ -785,14 +807,7 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 				    adv->lll.phy_flags) +
 			  EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;
 		ticks_slot_aux = HAL_TICKER_US_TO_TICKS_CEIL(time_us);
-		if (IS_ENABLED(CONFIG_BT_CTLR_LOW_LAT)) {
-			/* Assume primary overheads may be inherited by aux */
-			ticks_slot_overhead = HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_XTAL_US);
-		} else {
-			ticks_slot_overhead = 0U;
-		}
 	}
-	ticks_slot_aux += ticks_slot_overhead;
 
 	/* Calculate overheads due to periodic advertising. */
 	sync = HDR_LLL2ULL(lll_adv_sync);
@@ -814,19 +829,44 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 		ticks_slot_overhead = 0U;
 	}
 
+	/* Add ticker coarse timing jitter overhead */
+	ticks_slot_adv += ticks_slot_overhead;
+	ticks_slot_adv += HAL_TICKER_US_TO_TICKS_CEIL(EVENT_TICKER_RES_MARGIN_US << 1);
+	ticks_slot_aux += ticks_slot_overhead;
+	ticks_slot_aux += HAL_TICKER_US_TO_TICKS_CEIL(EVENT_TICKER_RES_MARGIN_US << 1);
 	ticks_slot_sync += ticks_slot_overhead;
+	ticks_slot_sync += HAL_TICKER_US_TO_TICKS_CEIL(EVENT_TICKER_RES_MARGIN_US << 1);
 
-	/* Calculate total overheads due to extended and periodic advertising */
+	/* Calculate total overheads due to extended advertising */
+	if (IS_ENABLED(CONFIG_BT_CTLR_ADV_SLOT_WINDOW) ||
+	    IS_ENABLED(CONFIG_BT_CTLR_ADV_AUX_SLOT_WINDOW_DRIFT)) {
+		ticks_slot_overhead = MAX(ticks_slot_adv, ticks_slot_aux);
+	} else {
+		ticks_slot_overhead = ticks_slot_adv + ticks_slot_aux;
+	}
+
+	/* Calculate total overheads due to periodic advertising */
 	if (false) {
 
 #if defined(CONFIG_BT_CTLR_ADV_AUX_SYNC_OFFSET)
 	} else if (CONFIG_BT_CTLR_ADV_AUX_SYNC_OFFSET > 0U) {
-		ticks_slot_overhead = MAX(ticks_slot_aux, ticks_slot_sync);
+		if (ticks_slot_sync > ticks_slot_overhead) {
+			ticks_slot_overhead = ticks_slot_sync;
+		}
 #endif /* CONFIG_BT_CTLR_ADV_AUX_SYNC_OFFSET */
 
+	} else if (IS_ENABLED(CONFIG_BT_CTLR_ADV_AUX_SLOT_WINDOW_DRIFT) && (aux != NULL) &&
+		   is_multiple(sdu_interval, (aux->interval * PERIODIC_INT_UNIT_US)) &&
+		   is_multiple(sdu_interval, (sync->interval * PERIODIC_INT_UNIT_US))) {
+		if (ticks_slot_sync > ticks_slot_overhead) {
+			ticks_slot_overhead = ticks_slot_sync;
+		}
 	} else {
-		ticks_slot_overhead = ticks_slot_aux + ticks_slot_sync;
+		ticks_slot_overhead += ticks_slot_sync;
 	}
+
+	/* Add ticker coarse timing jitter for the overhead */
+	ticks_slot_overhead += HAL_TICKER_US_TO_TICKS_CEIL(EVENT_TICKER_RES_MARGIN_US << 1);
 
 	/* Store parameters in LLL context */
 	/* TODO: Move parameters to ULL if only accessed by ULL */
@@ -903,8 +943,8 @@ static uint8_t big_create(uint8_t big_handle, uint8_t adv_handle, uint8_t num_bi
 					lll_adv_iso->phy_flags);
 		latency_packing = lll_adv_iso->sub_interval * lll_adv_iso->nse *
 					lll_adv_iso->num_bis;
-		event_spacing = latency_packing + ctrl_spacing +
-				EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;
+		event_spacing = latency_packing + ctrl_spacing;
+		event_spacing += EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;
 
 		/* Check if ISO interval too small to fit the calculated BIG event
 		 * timing required for the supplied BIG create parameters.
