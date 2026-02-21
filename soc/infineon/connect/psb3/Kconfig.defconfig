@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Infineon PSB3 based MCU default configuration
+
+if SOC_SERIES_PSB3
+
+config NUM_IRQS
+	default 109
+
+# MPU-based null-pointer dereferencing detection cannot be applied on PSB3 as
+# the (0x0 - 0x400) area is unmapped.
+choice NULL_POINTER_EXCEPTION_DETECTION
+	default NULL_POINTER_EXCEPTION_DETECTION_NONE
+endchoice
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) if CORTEX_M_SYSTICK
+
+endif # SOC_SERIES_PSB3
