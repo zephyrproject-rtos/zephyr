@@ -1,0 +1,38 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * PSB3014 OEM memory map.
+ *
+ * The HIBRAM context region base address must match the
+ * hib_ram_context.base_addr value in the OEM provisioning policy.
+ * ROM_BOOT and the PDL drivers use this region to save/restore
+ * hardware register context during Hibernate-RAM entry/exit.
+ *
+ * Adjust hibram_context and image_sram reg if the OEM changes
+ * the provisioned base address or context size. Both are offsets from
+ * the start of SRAM (0x34000000).
+ */
+
+#include <mem.h>
+
+&sram0 {
+	/* SRAM used by ROM_BOOT and Secure-RTS */
+	boot_reserved: sram@0 {
+		reg = <0x0 DT_SIZE_K(12)>;
+	};
+
+	/* HIBRAM context save area — must match provisioning policy */
+	hibram_context: sram@4000 {
+		reg = <0x4000 DT_SIZE_K(2)>;
+	};
+
+	/* SRAM available to the Zephyr image */
+	image_sram: sram@4800 {
+		reg = <0x4800 0x3b800>;
+	};
+};
