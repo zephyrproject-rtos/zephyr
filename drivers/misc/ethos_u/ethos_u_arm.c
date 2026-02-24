@@ -8,6 +8,8 @@
 #include <zephyr/init.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/sys/device_mmio.h>
+#include <zephyr/kernel/mm.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
@@ -52,6 +54,7 @@ LOG_MODULE_REGISTER(arm_ethos_u, CONFIG_ETHOS_U_LOG_LEVEL);
 #define TA_HISTBIN   0x30
 #define TA_HISTCNT   0x34
 #define TA_VERSION   0x38
+#define TA_REGS_SIZE (TA_VERSION + 4)
 
 struct ethosu_ta_cfg {
 	uintptr_t base;     /* MMIO base for the TA block */
@@ -110,30 +113,26 @@ static bool ethosu_ta_version_supported(uint32_t version)
 	}
 }
 
-static inline void ethosu_ta_apply(const struct ethosu_ta_cfg *c)
+static void ethosu_ta_program(const struct ethosu_ta_cfg *c, mm_reg_t base)
 {
-	if ((c == NULL) || (c->base == 0U)) {
-		return;
-	}
-
-	const uintptr_t base = c->base;
 	const uint32_t hw_version = sys_read32(base + TA_VERSION);
 
 	if (!ethosu_ta_version_supported(hw_version)) {
-		LOG_ERR("TA@0x%08" PRIxPTR " has unsupported version 0x%08x", base, hw_version);
+		LOG_ERR("TA@0x%08" PRIxPTR " has unsupported version 0x%08x", c->base, hw_version);
 		return;
 	}
 
 	if ((c->version != TA_VERSION_UNSPECIFIED) && (c->version != hw_version)) {
-		LOG_WRN("TA@0x%08" PRIxPTR " version mismatch: DT=0x%08x HW=0x%08x", base,
+		LOG_WRN("TA@0x%08" PRIxPTR " version mismatch: DT=0x%08x HW=0x%08x", c->base,
 			c->version, hw_version);
 	}
 
 	LOG_DBG("TA base=0x%08" PRIxPTR " ver=0x%08x maxr=%u maxw=%u maxrw=%u rlat=%u wlat=%u "
 		"pulse_on=%u pulse_off=%u bwcap=%u perfctrl=%u perfcnt=0x%08x mode=%u "
 		"histbin=%u histcnt=%u",
-		base, hw_version, c->maxr, c->maxw, c->maxrw, c->rlatency, c->wlatency, c->pulse_on,
-		c->pulse_off, c->bwcap, c->perfctrl, c->perfcnt, c->mode, c->histbin, c->histcnt);
+		c->base, hw_version, c->maxr, c->maxw, c->maxrw, c->rlatency, c->wlatency,
+		c->pulse_on, c->pulse_off, c->bwcap, c->perfctrl, c->perfcnt, c->mode, c->histbin,
+		c->histcnt);
 	sys_write32((c->maxr & TA_MAXR_MASK), base + TA_MAXR);
 	sys_write32((c->maxw & TA_MAXW_MASK), base + TA_MAXW);
 	sys_write32((c->maxrw & TA_MAXRW_MASK), base + TA_MAXRW);
@@ -149,6 +148,34 @@ static inline void ethosu_ta_apply(const struct ethosu_ta_cfg *c)
 	sys_write32(c->histcnt, base + TA_HISTCNT);
 }
 
+static void ethosu_ta_apply(const struct ethosu_ta_cfg *c)
+{
+	mm_reg_t base;
+
+	if ((c == NULL) || (c->base == 0U)) {
+		return;
+	}
+
+	/* The TA registers are only accessed here, so they are mapped for the setup only. */
+	device_map(&base, c->base, TA_REGS_SIZE, K_MEM_CACHE_NONE);
+	ethosu_ta_program(c, base);
+	device_unmap(base, TA_REGS_SIZE);
+}
+
+struct ethosu_arm_config {
+	DEVICE_MMIO_ROM;
+	bool secure_enable;
+	bool privilege_enable;
+	void (*irq_config)(void);
+	const void *fast_mem_base;
+	size_t fast_mem_size;
+};
+
+struct ethosu_arm_data {
+	DEVICE_MMIO_RAM;
+	struct ethosu_driver drv;
+};
+
 /* DT helpers: use fast-memory-region if present; else NULL/0. */
 #define ETHOSU_FAST_BASE(n)                                                                        \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, fast_memory_region), \
@@ -160,9 +187,33 @@ static inline void ethosu_ta_apply(const struct ethosu_ta_cfg *c)
 		((size_t)DT_REG_SIZE(DT_INST_PHANDLE(n, fast_memory_region))), \
 		(0u))
 
+#if defined(CONFIG_MMU)
+/* Base address slot that ethosu_invoke_async() sets to the fast memory address */
+#define ETHOSU_FAST_MEMORY_INDEX 2
+
+#define ETHOSU_IS_FAST_MEMORY(n)                                                                   \
+	|| ((ETHOSU_FAST_SIZE(n) != 0U) && (address == (uintptr_t)ETHOSU_FAST_BASE(n)))
+
+/*
+ * The NPU accesses memory with physical addresses, so translate the CPU's
+ * virtual addresses. The fast memory address that ethosu_invoke_async() puts
+ * in slot 2 comes from the devicetree and is already physical. Without an MMU,
+ * the core driver's weak default returns the address unchanged.
+ */
+uint64_t ethosu_address_remap(uint64_t address, int index)
+{
+	if ((index == ETHOSU_FAST_MEMORY_INDEX) &&
+	    (false DT_INST_FOREACH_STATUS_OKAY(ETHOSU_IS_FAST_MEMORY))) {
+		return address;
+	}
+
+	return (uint64_t)k_mem_phys_addr((void *)(uintptr_t)address);
+}
+#endif
+
 void ethosu_zephyr_irq_handler(const struct device *dev)
 {
-	struct ethosu_data *data = dev->data;
+	struct ethosu_arm_data *data = dev->data;
 	struct ethosu_driver *drv = &data->drv;
 
 	ethosu_irq_handler(drv);
@@ -170,14 +221,16 @@ void ethosu_zephyr_irq_handler(const struct device *dev)
 
 static int ethosu_zephyr_init(const struct device *dev)
 {
-	const struct ethosu_dts_info *config = dev->config;
-	struct ethosu_data *data = dev->data;
+	const struct ethosu_arm_config *config = dev->config;
+	struct ethosu_arm_data *data = dev->data;
 	struct ethosu_driver *drv = &data->drv;
 	struct ethosu_driver_version version;
 
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
 	LOG_DBG("Ethos-U DTS info. base_address=%p, fast_mem=%p, fast_size=%zu, secure_enable=%u, "
 		"privilege_enable=%u",
-		config->base_addr, config->fast_mem_base, config->fast_mem_size,
+		(void *)DEVICE_MMIO_GET(dev), config->fast_mem_base, config->fast_mem_size,
 		config->secure_enable, config->privilege_enable);
 
 	ethosu_get_driver_version(&version);
@@ -189,8 +242,8 @@ static int ethosu_zephyr_init(const struct device *dev)
 		ethosu_ta_apply(&g_ta_cfgs[i]);
 	}
 
-	if (ethosu_init(drv, config->base_addr, config->fast_mem_base, config->fast_mem_size,
-			config->secure_enable, config->privilege_enable)) {
+	if (ethosu_init(drv, (void *)DEVICE_MMIO_GET(dev), config->fast_mem_base,
+			config->fast_mem_size, config->secure_enable, config->privilege_enable)) {
 		LOG_ERR("Failed to initialize NPU with ethosu_init().");
 		return -EINVAL;
 	}
@@ -201,7 +254,7 @@ static int ethosu_zephyr_init(const struct device *dev)
 }
 
 #define ETHOSU_DEVICE_INIT(n)                                                                      \
-	static struct ethosu_data ethosu_data_##n;                                                 \
+	static struct ethosu_arm_data ethosu_data_##n;                                             \
                                                                                                    \
 	static void ethosu_zephyr_irq_config_##n(void)                                             \
 	{                                                                                          \
@@ -210,8 +263,8 @@ static int ethosu_zephyr_init(const struct device *dev)
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	}                                                                                          \
                                                                                                    \
-	static const struct ethosu_dts_info ethosu_dts_info_##n = {                                \
-		.base_addr = (void *)DT_INST_REG_ADDR(n),                                          \
+	static const struct ethosu_arm_config ethosu_config_##n = {                                \
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.secure_enable = DT_INST_PROP(n, secure_enable),                                   \
 		.privilege_enable = DT_INST_PROP(n, privilege_enable),                             \
 		.irq_config = &ethosu_zephyr_irq_config_##n,                                       \
@@ -219,7 +272,7 @@ static int ethosu_zephyr_init(const struct device *dev)
 		.fast_mem_size = ETHOSU_FAST_SIZE(n),                                              \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, ethosu_zephyr_init, NULL, &ethosu_data_##n, &ethosu_dts_info_##n, \
+	DEVICE_DT_INST_DEFINE(n, ethosu_zephyr_init, NULL, &ethosu_data_##n, &ethosu_config_##n,   \
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(ETHOSU_DEVICE_INIT);
