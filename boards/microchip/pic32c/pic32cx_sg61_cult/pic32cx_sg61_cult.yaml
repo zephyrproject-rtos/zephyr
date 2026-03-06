@@ -30,5 +30,6 @@ supported:
   - sdhc
   - spi
   - uart
+  - usbd
   - watchdog
 vendor: microchip
