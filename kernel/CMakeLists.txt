@@ -84,6 +84,7 @@ zephyr_sources_ifdef(CONFIG_SIGNAL signal.c)
 zephyr_sources_ifdef(CONFIG_SYSCALL_RETURN_HOOK return_hook.c)
 zephyr_sources_ifdef(CONFIG_THREAD_RESULT thread_exit.c)
 zephyr_sources_ifdef(CONFIG_THREAD_CLEANUP cleanup.c)
+zephyr_sources_ifdef(CONFIG_THREAD_SPECIFIC_STORAGE tss.c)
 
 # kernel is a normal CMake library and not a zephyr_library because it
 # should usually not be --whole-archive'd
