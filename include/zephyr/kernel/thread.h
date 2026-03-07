@@ -156,6 +156,11 @@ struct _thread_base {
        /** Actuate the pending request on the next return from a system call */
 	atomic_t cancel_armed;
 #endif
+
+#ifdef CONFIG_THREAD_CLEANUP
+       /** Cleanup handlers */
+	sys_slist_t cleanup;
+#endif
 };
 
 typedef struct _thread_base _thread_base_t;
