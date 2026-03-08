@@ -208,6 +208,13 @@ config THREAD_ABORT_NEED_CLEANUP
 	  k_thread_abort(_current) is called, as the cleanup cannot be
 	  running in the current thread stack.
 
+config THREAD_DETACH
+	bool "Detached threads"
+	help
+	  Say 'Y' here to support detached threads. Detached threads are not joinable and
+	  terminate only by running to completion, being aborted, receiving a terminal signal,
+	  or exiting.
+
 config THREAD_CUSTOM_DATA
 	bool "Thread custom data"
 	help
