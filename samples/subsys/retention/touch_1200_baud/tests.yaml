@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Vincent Jardin <vjardin@free.fr>, Free Mobile
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: 1200-baud touch
+  description: Enter the bootloader when the host sets the USB serial port to 1200 baud
+tests:
+  sample.retention.touch_1200_baud.rp2:
+    tags:
+      - retention
+      - usb
+    platform_allow:
+      - rpi_pico
+      - rpi_pico2/rp2350a/m33_0
+    integration_platforms:
+      - rpi_pico
+    harness: usb
+    required_snippets:
+      - cdc-acm-console
+      - rp2-boot-mode-retention
