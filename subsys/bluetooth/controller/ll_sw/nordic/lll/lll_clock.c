@@ -143,6 +143,7 @@ int lll_hfclock_on(void)
 	}
 
 	z_nrf_clock_bt_ctlr_hf_request();
+
 	DEBUG_RADIO_XTAL(1);
 
 	return 0;
@@ -185,6 +186,7 @@ int lll_hfclock_off(void)
 	}
 
 	z_nrf_clock_bt_ctlr_hf_release();
+
 	DEBUG_RADIO_XTAL(0);
 
 	return 0;
