@@ -601,6 +601,7 @@
 
 			counter {
 				compatible = "renesas,ra-ulpt-counter";
+				wakeup-source;
 				status = "disabled";
 			};
 		};
