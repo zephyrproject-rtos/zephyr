@@ -148,6 +148,7 @@ rsource "Kconfig.sam0"
 rsource "Kconfig.sja1000"
 rsource "Kconfig.stm32"
 rsource "Kconfig.tcan4x5x"
+rsource "Kconfig.ti_k3_mcan"
 rsource "Kconfig.xmc4xxx"
 # zephyr-keep-sorted-stop
 
