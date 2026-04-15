@@ -20,8 +20,14 @@
 
 #define BT_AUDIO_NOTIFY_RETRY_DELAY_US ((CONFIG_BT_AUDIO_NOTIFY_RETRY_DELAY) * 1250U)
 
+/** Checks if the current thread holds @p _mutex and asserts if it does */
 #define BT_AUDIO_LOCK_ASSERT(_mutex)                                                               \
 	ZASSERT((_mutex)->owner == k_current_get(), "Audio lock %p not held by %p", (_mutex),      \
+		k_current_get())
+
+/** Checks if the current thread does not hold @p _mutex and asserts if it does */
+#define BT_AUDIO_LOCK_NOT_HELD_ASSERT(_mutex)                                                      \
+	ZASSERT((_mutex)->owner != k_current_get(), "Audio lock %p held by %p", (_mutex),          \
 		k_current_get())
 
 /** Lock an LE Audio mutex, waiting indefinitely. */

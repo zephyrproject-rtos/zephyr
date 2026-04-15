@@ -2889,6 +2889,7 @@ struct bt_bap_broadcast_assistant_cb {
  *
  * @retval 0 Success
  * @retval -EINVAL @p conn is NULL, does not conform to security requirements
+ * @retval -EAGAIN Not possible to allocate client context right now. Try again.
  * @retval -EBUSY Another operation is already in progress for this @p conn
  * @retval -ENOTCONN @p conn is not connected
  * @retval -ENOMEM Could not allocate memory for the request
