@@ -172,7 +172,9 @@ static void security_changed_cb(struct bt_conn *conn, bt_security_t level, enum 
 		security_level = level;
 	}
 
-	SET_FLAG(flag_security_changed);
+	if (level >= BT_SECURITY_L2) {
+		SET_FLAG(flag_security_changed);
+	}
 }
 
 BT_CONN_CB_DEFINE(conn_callbacks) = {
