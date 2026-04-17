@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Link between two emulated UARTs: what one transmits, the other receives, in both directions,
+  as if their TX and RX lines were crossed. For tests of code that talks to a peer over a UART.
+
+compatible: "zephyr,uart-emul-link"
+
+examples:
+  - |
+    / {
+        euart0: uart-emul-0 {
+            compatible = "zephyr,uart-emul";
+        };
+
+        euart1: uart-emul-1 {
+            compatible = "zephyr,uart-emul";
+        };
+
+        uart-emul-link {
+            compatible = "zephyr,uart-emul-link";
+            uarts = <&euart0 &euart1>;
+        };
+    };
+
+include: base.yaml
+
+properties:
+  uarts:
+    type: phandles
+    required: true
+    min-len: 2
+    max-len: 2
+    description: |
+      The two zephyr,uart-emul nodes to link.
