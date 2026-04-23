@@ -55,7 +55,7 @@ static inline bool clk_master_ready(struct clk_master *master)
 	return !!(status & bit);
 }
 
-#if defined(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5)
+#if defined(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5) || defined(CONFIG_SOC_FAMILY_MICROCHIP_SAM9)
 
 static int clk_master_pres_get_rate(const struct device *dev, clock_control_subsys_t sys,
 				    uint32_t *rate)
@@ -91,7 +91,7 @@ static int clk_master_pres_get_rate(const struct device *dev, clock_control_subs
 	return retval;
 }
 
-#endif /* CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 */
+#endif /* CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 || CONFIG_SOC_FAMILY_MICROCHIP_SAM9 */
 
 static int clk_master_div_on(const struct device *dev, clock_control_subsys_t sys)
 {
@@ -146,7 +146,7 @@ static int clk_master_div_get_rate(const struct device *dev,
 	return retval;
 }
 
-#if defined(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5)
+#if defined(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5) || defined(CONFIG_SOC_FAMILY_MICROCHIP_SAM9)
 
 static DEVICE_API(clock_control, master_pres_api) = {
 	.on = clk_master_div_on,
@@ -195,7 +195,7 @@ int clk_register_master_pres(pmc_registers_t *const pmc, const char *name,
 	return 0;
 }
 
-#endif /* CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 */
+#endif /* CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 || CONFIG_SOC_FAMILY_MICROCHIP_SAM9 */
 
 static DEVICE_API(clock_control, master_div_api) = {
 	.on = clk_master_div_on,
@@ -426,5 +426,4 @@ int clk_register_master(pmc_registers_t *const pmc,
 
 	return 0;
 }
-
 #endif /* CONFIG_SOC_FAMILY_MICROCHIP_SAMA7 */

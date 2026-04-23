@@ -35,6 +35,8 @@ struct clk_range {
 	unsigned long max;
 };
 
+#define CLK_RANGE(_min, _max) { .min = _min, .max = _max }
+
 struct clk_master_layout {
 	uint32_t offset;
 	uint32_t css_msk;
