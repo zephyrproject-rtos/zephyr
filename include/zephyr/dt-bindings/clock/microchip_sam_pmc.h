@@ -43,4 +43,8 @@
 #define PMC_MCK3		(PMC_MAIN + 20)
 #define PMC_MCK5		(PMC_MAIN + 21)
 
+/* SAM9X7 */
+#define PMC_PLLACK		(PMC_MAIN + 1) /** the ID for plla_divpmcck in the device tree */
+#define PMC_PLLADIV2		(PMC_MAIN + 2) /** the ID for plla_div2pmcck in the device tree */
+
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_MICROCHIP_SAM_PMC_H_ */
