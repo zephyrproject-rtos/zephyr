@@ -33,6 +33,7 @@ synchronization.
    threads/index.rst
    scheduling/index.rst
    threads/system_threads.rst
+   threads/sys_thread.rst
    threads/workqueue.rst
    threads/nothread.rst
    interrupts.rst
