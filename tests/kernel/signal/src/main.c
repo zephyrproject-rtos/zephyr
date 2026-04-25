@@ -21,6 +21,7 @@ BUILD_ASSERT(K_SIG_NUM_RT >= 0);
 static void block_rt_signals(void);
 static void k_sig_queue_reused_thread_object(void);
 static void k_sig_queue_dead_target(void);
+static void k_sig_queue_pinned_target(void);
 static void k_sig_queue_kill(void);
 
 static struct k_sig_set rt_sigset;
@@ -87,6 +88,7 @@ ZTEST(signal, test_k_sig_queue)
 
 	k_sig_queue_reused_thread_object();
 	k_sig_queue_dead_target();
+	k_sig_queue_pinned_target();
 	k_sig_queue_kill();
 }
 
@@ -279,6 +281,32 @@ static void k_sig_queue_dead_target(void)
 		      -ESRCH);
 	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN, val));
 	zassert_equal(k_sig_timedwait(&rt_sigset, NULL, K_NO_WAIT), K_SIG_RTMIN);
+}
+
+static void unpin_work_fn(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	z_sig_unpin(&noop_test_thread);
+}
+
+static K_WORK_DELAYABLE_DEFINE(unpin_work, unpin_work_fn);
+
+/* a join does not return while a signal operation holds the thread */
+static void k_sig_queue_pinned_target(void)
+{
+	uint32_t t0;
+
+	k_thread_create(&noop_test_thread, noop_test_stack, K_THREAD_STACK_SIZEOF(noop_test_stack),
+			dead_target_entry, NULL, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0,
+			K_FOREVER);
+	z_sig_pin(&noop_test_thread);
+	k_thread_abort(&noop_test_thread);
+
+	t0 = k_uptime_get_32();
+	(void)k_work_schedule(&unpin_work, K_MSEC(100));
+	zassert_ok(k_thread_join(&noop_test_thread, K_FOREVER));
+	zassert_true((k_uptime_get_32() - t0) >= 90U, "the join returned with the thread held");
 }
 
 static ZTEST_BMEM volatile bool kill_spinning;
