@@ -13,10 +13,10 @@
 #include <zephyr/sys/timeutil.h>
 #include <zephyr/ztest.h>
 
-static thrd_t     thr;
-static uintptr_t  param;
+static ZTEST_BMEM thrd_t thr;
+static ZTEST_BMEM uintptr_t param;
 
-ZTEST(libc_thrd, test_thrd_sleep)
+ZTEST_USER(libc_thrd, test_thrd_sleep)
 {
 	int64_t end;
 	int64_t start;
@@ -57,22 +57,12 @@ static int thrd_create_join_fn(void *arg)
 	return FORTY_TWO;
 }
 
-ZTEST(libc_thrd, test_thrd_create_join)
+ZTEST_USER(libc_thrd, test_thrd_create_join)
 {
 	int res = 0;
 	thrd_start_t fun = thrd_create_join_fn;
 
 	param = 0;
-
-	if (false) {
-		/* pthread_create() is not hardened for degenerate cases like this */
-		zassert_equal(thrd_error, thrd_create(NULL, NULL, NULL));
-		zassert_equal(thrd_error, thrd_create(NULL, NULL, &param));
-		zassert_equal(thrd_error, thrd_create(NULL, fun, NULL));
-		zassert_equal(thrd_error, thrd_create(NULL, fun, &param));
-		zassert_equal(thrd_error, thrd_create(&thr, NULL, NULL));
-		zassert_equal(thrd_error, thrd_create(&thr, NULL, &param));
-	}
 
 	zassert_equal(thrd_success, thrd_create(&thr, fun, NULL));
 	zassert_equal(thrd_success, thrd_join(thr, NULL));
@@ -97,7 +87,7 @@ static int thrd_exit_fn(void *arg)
 	CODE_UNREACHABLE;
 }
 
-ZTEST(libc_thrd, test_thrd_exit)
+ZTEST_USER(libc_thrd, test_thrd_exit)
 {
 	int res = 0;
 
@@ -109,13 +99,13 @@ ZTEST(libc_thrd, test_thrd_exit)
 	zassert_equal(SEVENTY_THREE, res);
 }
 
-ZTEST(libc_thrd, test_thrd_yield)
+ZTEST_USER(libc_thrd, test_thrd_yield)
 {
 	thrd_yield();
 }
 
-static thrd_t child;
-static thrd_t parent;
+static ZTEST_BMEM thrd_t child;
+static ZTEST_BMEM thrd_t parent;
 
 static int thrd_current_equal_fn(void *arg)
 {
@@ -130,7 +120,7 @@ static int thrd_current_equal_fn(void *arg)
 	return 0;
 }
 
-ZTEST(libc_thrd, test_thrd_current_equal)
+ZTEST_USER(libc_thrd, test_thrd_current_equal)
 {
 	parent = thrd_current();
 
@@ -138,17 +128,21 @@ ZTEST(libc_thrd, test_thrd_current_equal)
 	zassert_equal(thrd_success, thrd_join(child, NULL));
 }
 
-static bool detached_thread_is_probably_done;
+static ZTEST_BMEM bool detached_thread_is_probably_done;
 
 static int thrd_detach_fn(void *arg)
 {
 	ARG_UNUSED(arg);
 
+	struct timespec duration = {1, 0};
+
+	thrd_sleep(&duration, NULL);
+
 	detached_thread_is_probably_done = true;
 	return SEVENTY_THREE;
 }
 
-ZTEST(libc_thrd, test_thrd_detach)
+ZTEST_USER(libc_thrd, test_thrd_detach)
 {
 	zassert_equal(thrd_success, thrd_create(&thr, thrd_detach_fn, NULL));
 	zassert_equal(thrd_success, thrd_detach(thr));
@@ -161,7 +155,7 @@ ZTEST(libc_thrd, test_thrd_detach)
 	zassert_equal(thrd_error, thrd_join(thr, NULL));
 }
 
-ZTEST(libc_thrd, test_thrd_reuse)
+ZTEST_USER(libc_thrd, test_thrd_reuse)
 {
 	for (int i = 0; i < FORTY_TWO; ++i) {
 		zassert_equal(thrd_success, thrd_create(&thr, thrd_create_join_fn, NULL));

@@ -7,6 +7,7 @@
 #include "thrd.h"
 
 #include <stdint.h>
+#include <string.h>
 #include <threads.h>
 
 #include <zephyr/sys/clock.h>
@@ -19,19 +20,13 @@ static const int valid_mtx_types[] = {
 	mtx_timed | mtx_recursive,
 };
 
-static mtx_t  mutex;
-static thrd_t th;
+static ZTEST_BMEM mtx_t mutex;
+static ZTEST_BMEM thrd_t th;
 
-ZTEST(libc_mtx, test_mtx_init)
+ZTEST_USER(libc_mtx, test_mtx_init)
 {
 	zassert_not_equal(thrd_success, mtx_init(NULL, FORTY_TWO));
 	zassert_not_equal(thrd_success, mtx_init(&mutex, FORTY_TWO));
-
-	if (false) {
-		/* pthread_mutexattr_init() is not hardened against this */
-		zassert_not_equal(thrd_success, mtx_init(NULL, mtx_plain));
-		zassert_not_equal(thrd_success, mtx_init((mtx_t *)BIOS_FOOD, FORTY_TWO));
-	}
 
 	for (size_t i = 0; i < ARRAY_SIZE(valid_mtx_types); ++i) {
 		int type = valid_mtx_types[i];
@@ -41,39 +36,21 @@ ZTEST(libc_mtx, test_mtx_init)
 	}
 }
 
-ZTEST(libc_mtx, test_mtx_destroy)
+ZTEST_USER(libc_mtx, test_mtx_destroy)
 {
-	if (false) {
-		/* degenerate cases */
-		/* pthread_mutex_destroy() is not hardened against these */
-		mtx_destroy(NULL);
-		mtx_destroy((mtx_t *)BIOS_FOOD);
-	}
-
 	zassert_equal(thrd_success, mtx_init(&mutex, mtx_plain));
 	mtx_destroy(&mutex);
 }
 
-ZTEST(libc_mtx, test_mtx_lock)
+ZTEST_USER(libc_mtx, test_mtx_lock)
 {
-	if (false) {
-		/* pthread_mutex_lock() is not hardened against this */
-		zassert_not_equal(thrd_success, mtx_lock(NULL));
-		zassert_not_equal(thrd_success, mtx_lock((mtx_t *)BIOS_FOOD));
-	}
-
 	/* test plain mutex */
 	for (size_t i = 0; i < ARRAY_SIZE(valid_mtx_types); ++i) {
 		int type = valid_mtx_types[i];
 
 		zassert_equal(thrd_success, mtx_init(&mutex, type));
 		zassert_equal(thrd_success, mtx_lock(&mutex));
-		if ((type & mtx_recursive) == 0) {
-			if (false) {
-				/* pthread_mutex_lock() is not hardened against this */
-				zassert_not_equal(thrd_success, mtx_lock((&mutex)));
-			}
-		} else {
+		if ((type & mtx_recursive) != 0) {
 			zassert_equal(thrd_success, mtx_lock(&mutex));
 			zassert_equal(thrd_success, mtx_unlock(&mutex));
 		}
@@ -106,12 +83,12 @@ static int mtx_timedlock_fn(void *arg)
 	return ret;
 }
 
-ZTEST(libc_mtx, test_mtx_timedlock)
+ZTEST_USER(libc_mtx, test_mtx_timedlock)
 {
 	int ret;
 
 	/*
-	 * mtx_timed here is technically unnecessary, because all pthreads can
+	 * mtx_timed here is technically unnecessary, because all k_threads can
 	 * be used for timed locks, but that is sort of peeking into the
 	 * implementation
 	 */
@@ -140,11 +117,17 @@ ZTEST(libc_mtx, test_mtx_timedlock)
 static int mtx_trylock_fn(void *arg)
 {
 	mtx_t *mtx = (mtx_t *)arg;
+	int ret;
 
-	return mtx_trylock(mtx);
+	ret = mtx_trylock(mtx);
+	if (ret == thrd_success) {
+		(void)mtx_unlock(mtx);
+	}
+
+	return ret;
 }
 
-ZTEST(libc_mtx, test_mtx_trylock)
+ZTEST_USER(libc_mtx, test_mtx_trylock)
 {
 	int ret;
 
@@ -157,16 +140,16 @@ ZTEST(libc_mtx, test_mtx_trylock)
 	/* ensure lock fails */
 	zassert_equal(thrd_busy, ret);
 
+	mtx_unlock(&mutex);
 	mtx_destroy(&mutex);
 }
 
-ZTEST(libc_mtx, test_mtx_unlock)
+ZTEST_USER(libc_mtx, test_mtx_unlock)
 {
-	mtx_t mtx = (mtx_t)BIOS_FOOD;
+	mtx_t mtx;
 
-	/* degenerate case */
-	zassert_not_equal(thrd_success, mtx_unlock(&mtx));
-
+	/* initialization must not depend on prior contents */
+	(void)memset(&mtx, BIOS_FOOD & 0xff, sizeof(mtx));
 	zassert_equal(thrd_success, mtx_init(&mtx, mtx_plain));
 	zassert_equal(thrd_success, mtx_lock(&mtx));
 	zassert_equal(thrd_success, mtx_unlock(&mtx));

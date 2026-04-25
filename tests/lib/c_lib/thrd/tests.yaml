@@ -3,8 +3,6 @@ common:
     - clib
     - c11
     - threads
-    # For now, the implementation of C11 threads uses POSIX under the hood.
-    - posix
   # 1 tier0 platform per supported architecture
   platform_key:
     - arch
@@ -62,3 +60,8 @@ tests:
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
       - CONFIG_NEWLIB_LIBC_NANO=y
+  libraries.libc.c11_threads.userspace:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    extra_configs:
+      - CONFIG_USERSPACE=y
+      - CONFIG_TEST_USERSPACE=y
