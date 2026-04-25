@@ -23,6 +23,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/timing/timing.h>
+#include <zephyr/sys/thread.h>
 #include <zephyr/sys/util.h>
 #include <metairq.h>
 #include <run_q.h>
@@ -794,6 +795,15 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 
 		SYS_PORT_TRACING_FUNC(k_thread, sched_abort, thread);
 
+		/* a detached thread's death is its last use; a pinned leader stays for reap */
+#ifdef CONFIG_THREAD_DETACH
+		bool reap = k_thread_is_detached(thread);
+#else
+		bool reap = false;
+#endif /* CONFIG_THREAD_DETACH */
+		/* halting on its own stack (decided before _current may be dummified) */
+		bool self = (thread == _current);
+
 		z_thread_release(thread);
 
 		/* Do this "set _current to dummy" step last so that
@@ -830,6 +840,8 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 		 * thread_halt_spin()).
 		 */
 		z_smp_clear_halting(thread);
+
+		z_thread_retire(thread, self, reap);
 	}
 }
 

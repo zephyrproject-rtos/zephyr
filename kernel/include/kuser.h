@@ -82,8 +82,12 @@ static inline bool z_stack_is_user_capable(k_thread_stack_t *stack)
 static inline void z_thread_user_init(struct k_thread *thread, k_thread_stack_t *stack,
 				      uint32_t options)
 {
+#ifdef CONFIG_SYS_THREAD
+	thread->stack_obj = stack;
+#else
 	ARG_UNUSED(thread);
 	ARG_UNUSED(stack);
+#endif /* CONFIG_SYS_THREAD */
 	ARG_UNUSED(options);
 }
 
