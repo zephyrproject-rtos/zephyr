@@ -12,6 +12,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/thread.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sys/clock.h>
@@ -1033,16 +1034,6 @@ static inline void exit_thread_userspace(struct k_thread *thread)
 	z_thread_user_exit(thread);
 }
 
-/* Perform, or defer, the cleanup that needs the thread to have stopped. */
-static inline void exit_thread_abort_cleanup(struct k_thread *thread)
-{
-#ifdef CONFIG_THREAD_ABORT_NEED_CLEANUP
-	k_thread_abort_cleanup(thread);
-#else
-	ARG_UNUSED(thread);
-#endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
-}
-
 /*
  * Release everything a thread registered with the kernel while it was
  * alive. This is the counterpart of z_setup_new_thread() and the only place
@@ -1059,7 +1050,6 @@ void z_thread_release(struct k_thread *thread)
 #endif /* CONFIG_SIGNAL */
 	exit_thread_obj_core(thread);
 	exit_thread_userspace(thread);
-	exit_thread_abort_cleanup(thread);
 }
 
 #ifdef CONFIG_THREAD_RUNTIME_STACK_SAFETY
@@ -1565,140 +1555,300 @@ int k_thread_runtime_stats_cpu_get(int cpu, k_thread_runtime_stats_t *stats)
 	return 0;
 }
 
-#ifdef CONFIG_THREAD_ABORT_NEED_CLEANUP
-/** Pointer to thread which needs to be cleaned up. */
-static struct k_thread *thread_to_cleanup;
+__weak int z_sys_thread_reclaim(struct k_thread *thread, bool sched_locked)
+{
+	ARG_UNUSED(thread);
+	ARG_UNUSED(sched_locked);
 
-/** Spinlock for thread abort cleanup. */
+	return -EINVAL;
+}
+
+__weak bool z_sys_thread_owned(const struct k_thread *thread)
+{
+	ARG_UNUSED(thread);
+
+	return false;
+}
+
+#ifdef CONFIG_THREAD_ABORT_NEED_CLEANUP
+/*
+ * The graveyard: a halted thread whose k_thread the kernel owns (a pool entry
+ * or a dynamic object) is parked here, because halt_thread() runs under the
+ * scheduler lock, possibly on the dying thread's own stack, and nothing is
+ * freed under that lock. Entries are disposed once their thread has switched
+ * out, from the drains: a thread or stack allocation, a reap (join, detach of a
+ * dead thread, process reap) and reuse of the k_thread.
+ *
+ * An application-owned k_thread is never parked: once its abort returns, the
+ * kernel does not touch that memory again (it may be reused at once).
+ */
+static sys_dlist_t graveyard = SYS_DLIST_STATIC_INIT(&graveyard);
 static struct k_spinlock thread_cleanup_lock;
 
 #ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+/* the mapped stack of a thread that is not parked and halted on it */
 static void *thread_cleanup_stack_addr;
 static size_t thread_cleanup_stack_sz;
 
-static void unmap_thread_stack(void *addr, size_t sz)
+static void stack_unmap(void *addr, size_t sz)
 {
 	if (addr != NULL) {
 		k_mem_unmap_phys_guard(addr, sz, false);
 	}
 }
-#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
 
-static void defer_thread_cleanup(struct k_thread *thread)
+static void stash_unmap_locked(void)
 {
-	/* Note when adding new deferred cleanup steps:
-	 * - The thread object may have been overwritten by the time
-	 *   the actual cleanup is being done (e.g. thread object
-	 *   allocated on a stack). So stash any necessary data here
-	 *   that will be used in the actual cleanup steps.
-	 */
-	thread_to_cleanup = thread;
-
-#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
-	/* Note that the permission of the stack should have been
-	 * stripped of user thread access due to the thread having
-	 * already exited from a memory domain. That is done via
-	 * k_thread_abort().
-	 */
-
-	/* Stash the address and size so the region can be unmapped
-	 * later.
-	 */
-	thread_cleanup_stack_addr = thread->stack_info.mapped.addr;
-	thread_cleanup_stack_sz = thread->stack_info.mapped.sz;
-
-	/* The stack is now considered un-usable. This should prevent any functions
-	 * from looking directly into the mapped stack if they are made to be aware
-	 * of memory mapped stacks, e.g., z_stack_space_get().
-	 */
-	thread->stack_info.mapped.addr = NULL;
-	thread->stack_info.mapped.sz = 0;
-#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
-}
-
-static void do_deferred_thread_cleanup(void)
-{
-	/* Note when adding new actual cleanup steps:
-	 * - The thread object may have been overwritten when this is
-	 *   called. So only data stashed by defer_thread_cleanup() can
-	 *   be used here, never anything from the thread object.
-	 */
-
-#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
-	unmap_thread_stack(thread_cleanup_stack_addr, thread_cleanup_stack_sz);
-
+	stack_unmap(thread_cleanup_stack_addr, thread_cleanup_stack_sz);
 	thread_cleanup_stack_addr = NULL;
-	thread_cleanup_stack_sz = 0;
+}
 #endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
+
+/*
+ * Only a k_thread that an owner can take back is ever parked, and an owner sets
+ * pool_hint on everything it hands out, so a clear hint rules the thread out
+ * without a lookup. Dynamic kernel objects and mapped stacks have no hint.
+ */
+static bool thread_maybe_owned(const struct k_thread *thread)
+{
+	return IS_ENABLED(CONFIG_USERSPACE) || IS_ENABLED(CONFIG_THREAD_STACK_MEM_MAPPED) ||
+	       thread->base.pool_hint;
 }
 
-static void do_thread_cleanup(struct k_thread *thread)
+static bool thread_owned(struct k_thread *thread)
 {
-	/* This is only for threads which are no longer running and are not
-	 * the current thread, so the thread object is still valid here and
-	 * the cleanup can be driven from it directly.
-	 */
+#ifdef CONFIG_USERSPACE
+	struct k_object *ko = k_object_find(thread);
 
-#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
-	unmap_thread_stack(thread->stack_info.mapped.addr,
-			   thread->stack_info.mapped.sz);
-
-	/* The stack is now unmapped and thus un-usable. Clear the mapping
-	 * info so nothing looks into the stack afterwards, and so that
-	 * a repeated cleanup of the same thread object is a no-op,
-	 * e.g., z_stack_space_get().
-	 */
-	thread->stack_info.mapped.addr = NULL;
-	thread->stack_info.mapped.sz = 0;
-#else /* CONFIG_THREAD_STACK_MEM_MAPPED */
-	ARG_UNUSED(thread);
-#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
+	if ((ko != NULL) && ((ko->flags & (K_OBJ_FLAG_ALLOC | K_OBJ_FLAG_OWNED)) != 0U)) {
+		return true;
+	}
+#endif /* CONFIG_USERSPACE */
+	return z_sys_thread_owned(thread);
 }
 
-void k_thread_abort_cleanup(struct k_thread *thread)
+/*
+ * Dispose of threads taken off the graveyard, with no lock held: the thread may
+ * still be switching out on another CPU, and the disposal may reach the
+ * scheduler lock (k_free wakes heap waiters), which halt_thread() holds while it
+ * parks.
+ */
+static void graves_dispose(sys_dlist_t *list, bool now)
 {
-	K_SPINLOCK(&thread_cleanup_lock) {
-		if (thread_to_cleanup != NULL) {
-			/* Finish the pending one first. */
-			do_deferred_thread_cleanup();
-			thread_to_cleanup = NULL;
+	struct k_thread *thread, *next;
+	unsigned int key;
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(list, thread, next, base.graveyard_node) {
+		bool reap = thread->base.graveyard_reap;
+		bool reclaim = thread->base.graveyard_reclaim;
+
+		sys_dlist_remove(&thread->base.graveyard_node);
+		if (!now && z_sig_pinned(thread)) {
+			/* a signal operation in flight may hold it: the next drain */
+			K_SPINLOCK(&thread_cleanup_lock) {
+				sys_dlist_append(&graveyard, &thread->base.graveyard_node);
+			}
+			continue;
 		}
-
-		if (thread == _current) {
-			/* Need to defer for current running thread as the cleanup
-			 * might result in exception. Actual cleanup will be done
-			 * at the next time k_thread_abort() is called, or at thread
-			 * creation if the same thread object is being reused. This
-			 * is to make sure the cleanup code no longer needs this
-			 * thread's stack. This is not exactly ideal as the stack
-			 * may still be memory mapped for a while. However, this is
-			 * a simple solution without a) the need to workaround
-			 * the schedule lock during k_thread_abort(), b) creating
-			 * another thread to perform the cleanup, and c) does not
-			 * require architecture code support (e.g. via exception).
-			 */
-			defer_thread_cleanup(thread);
+		key = arch_irq_lock();
+		z_sched_switch_spin(thread);
+		arch_irq_unlock(key);
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+		stack_unmap(thread->stack_info.mapped.addr, thread->stack_info.mapped.sz);
+		thread->stack_info.mapped.addr = NULL;
+		thread->stack_info.mapped.sz = 0;
+#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
+#ifdef CONFIG_USERSPACE
+		/* The k_thread may be freed by its own collection: flags first, the
+		 * explicit pool follow-up while the struct is valid, the thread
+		 * object last, and nothing read from it afterwards.
+		 */
+		ARG_UNUSED(reclaim);
+		z_kobj_halt_clear(thread->stack_obj);
+		z_kobj_halt_clear(thread);
+		/* a pool stack that is not a kernel object follows the thread */
+		(void)z_sys_thread_reclaim(thread, false);
+		if (reap) {
+			z_kobj_reap(thread, false);
 		} else {
-			/* Not the current running thread, so we are safe to do
-			 * cleanups.
-			 */
-			do_thread_cleanup(thread);
+			z_kobj_collect(thread->stack_obj, false);
+			z_kobj_collect(thread, false);
+		}
+#else
+		if (reap || reclaim) {
+			(void)z_sys_thread_reclaim(thread, false);
+		}
+#endif /* CONFIG_USERSPACE */
+	}
+}
+
+/* lock held: move every entry, or the one thread, onto a private list */
+static void graves_take_locked(sys_dlist_t *list, struct k_thread *only)
+{
+	struct k_thread *thread, *next;
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&graveyard, thread, next, base.graveyard_node) {
+		if ((only != NULL) && (thread != only)) {
+			continue;
+		}
+		if (thread == _current) {
+			continue;
+		}
+		sys_dlist_remove(&thread->base.graveyard_node);
+		sys_dlist_append(list, &thread->base.graveyard_node);
+	}
+}
+
+static bool grave_find_locked(struct k_thread *thread)
+{
+	struct k_thread *t;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&graveyard, t, base.graveyard_node) {
+		if (t == thread) {
+			return true;
 		}
 	}
+
+	return false;
+}
+
+static void grave_add_locked(struct k_thread *thread, bool reap, bool reclaim)
+{
+	thread->base.graveyard_reap = reap;
+	thread->base.graveyard_reclaim = reclaim;
+	sys_dlist_append(&graveyard, &thread->base.graveyard_node);
+}
+
+void z_thread_retire(struct k_thread *thread, bool self, bool reap)
+{
+	if (!thread_maybe_owned(thread)) {
+		return;
+	}
+
+	K_SPINLOCK(&thread_cleanup_lock) {
+		/* parked by its own process reap on the way out: that entry stands */
+		if (grave_find_locked(thread)) {
+			thread->base.graveyard_reap = thread->base.graveyard_reap || reap;
+			K_SPINLOCK_BREAK;
+		}
+		if (thread_owned(thread)) {
+			grave_add_locked(thread, reap, reap);
+			K_SPINLOCK_BREAK;
+		}
+
+		/* application-owned: nothing of it is freed, nor touched again */
+#ifdef CONFIG_USERSPACE
+		if (reap) {
+			z_kobj_reap(thread, true);
+		}
+		z_kobj_halt_clear(thread->stack_obj);
+		z_kobj_halt_clear(thread);
+#endif /* CONFIG_USERSPACE */
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+		/* Finish the pending one first. The current thread's stack
+		 * cannot be unmapped from its own context: it goes to the next
+		 * retire or drain.
+		 */
+		stash_unmap_locked();
+		if (self) {
+			thread_cleanup_stack_addr = thread->stack_info.mapped.addr;
+			thread_cleanup_stack_sz = thread->stack_info.mapped.sz;
+		} else {
+			stack_unmap(thread->stack_info.mapped.addr, thread->stack_info.mapped.sz);
+		}
+		thread->stack_info.mapped.addr = NULL;
+		thread->stack_info.mapped.sz = 0;
+#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
+	}
+}
+
+void z_thread_reap(struct k_thread *thread, bool sched_locked)
+{
+	sys_dlist_t taken = SYS_DLIST_STATIC_INIT(&taken);
+	bool parked = false;
+
+	if (!thread_maybe_owned(thread)) {
+		if (!sched_locked) {
+			/* a pool stack may still follow the thread */
+			(void)z_sys_thread_reclaim(thread, false);
+		}
+		return;
+	}
+
+	K_SPINLOCK(&thread_cleanup_lock) {
+		parked = grave_find_locked(thread);
+		if (sched_locked) {
+			/* nothing is freed here: the next drain reaps it */
+			if (parked) {
+				thread->base.graveyard_reap = true;
+			} else if (thread_owned(thread)) {
+				grave_add_locked(thread, true, true);
+				parked = true;
+			}
+			K_SPINLOCK_BREAK;
+		}
+		if (parked) {
+			thread->base.graveyard_reap = true;
+			graves_take_locked(&taken, thread);
+		}
+	}
+
+	if (sched_locked) {
+		return;
+	}
+	if (parked) {
+		graves_dispose(&taken, false);
+		return;
+	}
+	if (z_sig_pinned(thread) && thread_owned(thread)) {
+		/* a signal operation in flight may hold it: the next drain reaps it */
+		K_SPINLOCK(&thread_cleanup_lock) {
+			grave_add_locked(thread, true, true);
+		}
+		return;
+	}
+	/* the explicit follow-up first: the reap may free the k_thread */
+	(void)z_sys_thread_reclaim(thread, false);
+#ifdef CONFIG_USERSPACE
+	z_kobj_reap(thread, false);
+#endif /* CONFIG_USERSPACE */
+}
+
+void z_thread_graveyard_flush(void)
+{
+	sys_dlist_t taken = SYS_DLIST_STATIC_INIT(&taken);
+
+	K_SPINLOCK(&thread_cleanup_lock) {
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+		stash_unmap_locked();
+#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
+		graves_take_locked(&taken, NULL);
+	}
+	graves_dispose(&taken, false);
+	z_kobj_graveyard_flush();
 }
 
 void k_thread_abort_cleanup_check_reuse(struct k_thread *thread)
 {
+	sys_dlist_t taken = SYS_DLIST_STATIC_INIT(&taken);
+
+	if (!thread_maybe_owned(thread)) {
+		return;
+	}
+
 	K_SPINLOCK(&thread_cleanup_lock) {
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+		/* a new thread maps its stack where a self-halted one's still sits */
+		stash_unmap_locked();
+#endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
 		/* This is to guard reuse of the same thread object and make sure
 		 * any pending cleanups of it needs to be finished before the thread
 		 * object can be reused.
 		 */
-		if (thread_to_cleanup == thread) {
-			do_deferred_thread_cleanup();
-			thread_to_cleanup = NULL;
-		}
+		graves_take_locked(&taken, thread);
 	}
+	/* the object is about to be another thread: its cleanup cannot wait */
+	graves_dispose(&taken, true);
 }
 
 #endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
@@ -1899,21 +2049,32 @@ void z_impl_k_thread_abort(k_tid_t thread)
 }
 #endif /* !CONFIG_ARCH_HAS_THREAD_ABORT */
 
-static void z_thread_epilogue(struct k_thread *thread, void **result, bool now)
+static int z_thread_epilogue(struct k_thread *thread, void **result)
 {
 	ARG_UNUSED(thread);
 	ARG_UNUSED(result);
-	ARG_UNUSED(now);
 
 #ifdef CONFIG_THREAD_RESULT
 	if (result != NULL) {
 		*result = (void *)atomic_get(&thread->base.result);
 	}
 #endif
+	/* the joiner may let go of the thread's memory: no signal operation holds it by then */
+	while (z_sig_pinned(thread)) {
+		k_sleep(K_TICKS(1));
+	}
+	/* the join is the thread's reap */
+	z_thread_reap(thread, false);
+
+	return 0;
 }
 
 int z_impl_k_thread_rejoin(struct k_thread *thread, void **result, k_timeout_t timeout)
 {
+	if (thread == NULL) {
+		return -EINVAL;
+	}
+
 	k_spinlock_key_t key = z_sched_spinlock_lock();
 	int ret;
 	bool detached = false;
@@ -1943,7 +2104,7 @@ int z_impl_k_thread_rejoin(struct k_thread *thread, void **result, k_timeout_t t
 		SYS_PORT_TRACING_OBJ_FUNC_BLOCKING(k_thread, join, thread, timeout);
 		ret = z_swap_locked(key);
 		if (ret == 0) {
-			z_thread_epilogue(thread, result, true);
+			ret = z_thread_epilogue(thread, result);
 		}
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_thread, join, thread, timeout, ret);
 
@@ -1956,7 +2117,7 @@ int z_impl_k_thread_rejoin(struct k_thread *thread, void **result, k_timeout_t t
 	z_sched_spinlock_unlock(key);
 
 	if (do_epilogue) {
-		z_thread_epilogue(thread, result, true);
+		ret = z_thread_epilogue(thread, result);
 	}
 
 	return ret;
@@ -1985,7 +2146,8 @@ static bool thread_obj_validate(struct k_thread *thread)
 	case 0:
 		return false;
 	case -EINVAL:
-		return true;
+		/* a halting thread is not done until the scheduler has parked it */
+		return (ko->flags & K_OBJ_FLAG_HALTING) == 0U;
 	default:
 #ifdef CONFIG_LOG
 		k_object_dump_error(ret, thread, ko, K_OBJ_THREAD);
@@ -2005,8 +2167,12 @@ static inline int z_vrfy_k_thread_join(struct k_thread *thread,
 				       k_timeout_t timeout)
 {
 	if (thread_obj_validate(thread)) {
-		z_thread_epilogue(thread, NULL, true);
-		return 0;
+#ifdef CONFIG_THREAD_DETACH
+		if (thread->base.detached) {
+			return -EINVAL;
+		}
+#endif
+		return z_thread_epilogue(thread, NULL);
 	}
 
 	return z_impl_k_thread_join(thread, timeout);
@@ -2021,8 +2187,12 @@ static inline int z_vrfy_k_thread_rejoin(struct k_thread *thread, void **result,
 	}
 
 	if (thread_obj_validate(thread)) {
-		z_thread_epilogue(thread, result, true);
-		return 0;
+#ifdef CONFIG_THREAD_DETACH
+		if (thread->base.detached) {
+			return -EINVAL;
+		}
+#endif
+		return z_thread_epilogue(thread, result);
 	}
 
 	return z_impl_k_thread_rejoin(thread, result, timeout);
@@ -2263,6 +2433,7 @@ void z_vrfy_k_thread_testcancel(void)
 int z_impl_k_thread_detach(struct k_thread *th)
 {
 	int ret = 0;
+	__maybe_unused bool destroy = false;
 
 	if (th == NULL) {
 		return -EINVAL;
@@ -2275,6 +2446,13 @@ int z_impl_k_thread_detach(struct k_thread *th)
 		}
 
 		th->base.detached = true;
+
+		/* a thread that is already dead is reaped by its detach */
+		destroy = z_is_thread_dead(th);
+	}
+
+	if (destroy) {
+		z_thread_reap(th, false);
 	}
 
 	return ret;
