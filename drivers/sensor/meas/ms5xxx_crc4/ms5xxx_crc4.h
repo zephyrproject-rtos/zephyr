@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef __SENSOR_MS5XXX_CRC4_H__
-#define __SENSOR_MS5XXX_CRC4_H__
+#ifndef ZEPHYR_DRIVERS_SENSOR_MEAS_MS5XXX_CRC4_MS5XXX_CRC4_H_
+#define ZEPHYR_DRIVERS_SENSOR_MEAS_MS5XXX_CRC4_MS5XXX_CRC4_H_
 
 #include <stdint.h>
 #include <stddef.h>
@@ -17,4 +17,4 @@
 bool ms5xxx_prom_crc4_valid(const uint16_t *prom, size_t word_count, size_t crc_word_idx,
 			    size_t crc_offset);
 
-#endif /* __SENSOR_MS5XXX_CRC4_H__ */
+#endif /* ZEPHYR_DRIVERS_SENSOR_MEAS_MS5XXX_CRC4_MS5XXX_CRC4_H_ */
