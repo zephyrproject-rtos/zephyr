@@ -335,6 +335,15 @@ void lll_conn_isr_rx(void *param)
 
 	/* Read radio status and events */
 	trx_done = radio_is_done();
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR) && !trx_done) {
+		/* ISR latency is measured from the on-air packet END
+		 * timestamp, no END captured when the ISR is due to Rx timeout
+		 * or explicit radio disable, hence do not measure latency.
+		 */
+		lll_prof_latency_invalidate();
+	}
+
 	if (trx_done) {
 		crc_ok = radio_crc_is_valid();
 		rssi_ready = radio_rssi_is_ready();
@@ -655,6 +664,7 @@ lll_conn_isr_rx_exit:
 
 void lll_conn_isr_tx(void *param)
 {
+	struct node_rx_pdu *node_rx_prof;
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX)
 	static struct pdu_data *pdu_tx;
 	uint8_t cte_len;
@@ -664,6 +674,7 @@ void lll_conn_isr_tx(void *param)
 
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
 		lll_prof_latency_capture();
+		node_rx_prof = lll_prof_reserve();
 	}
 
 	/* Call to ensure packet/event timer accumulates the elapsed time
@@ -754,6 +765,10 @@ void lll_conn_isr_tx(void *param)
 		LL_ASSERT_ERR(!radio_is_ready());
 	}
 
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		lll_prof_cputime_capture();
+	}
+
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX)
 	pdu_tx = get_last_tx_pdu(lll);
 	LL_ASSERT_DBG(pdu_tx);
@@ -825,6 +840,13 @@ void lll_conn_isr_tx(void *param)
 	*/
 
 #if defined(HAL_RADIO_GPIO_HAVE_LNA_PIN)
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		/* PA/LNA enable is overwriting packet end used in ISR
+		 * profiling, hence back it up for later use.
+		 */
+		lll_prof_radio_end_backup();
+	}
+
 	radio_gpio_lna_setup();
 #if defined(CONFIG_BT_CTLR_PHY)
 	radio_gpio_pa_lna_enable(radio_tmr_tifs_base_get() + lll->tifs_rx_us -
@@ -845,6 +867,10 @@ void lll_conn_isr_tx(void *param)
 #if defined(CONFIG_BT_CTLR_LOW_LAT)
 	ull_conn_lll_tx_demux_sched(lll);
 #endif /* CONFIG_BT_CTLR_LOW_LAT */
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		lll_prof_reserve_send(node_rx_prof);
+	}
 }
 
 void lll_conn_rx_pkt_set(struct lll_conn *lll)
