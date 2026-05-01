@@ -5,6 +5,7 @@
  */
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <errno.h>
 
@@ -80,6 +81,7 @@ static uint16_t cputime_min = UINT16_MAX;
 static uint16_t cputime_max;
 static uint16_t cputime_prev;
 static uint32_t timestamp_latency;
+static bool latency_valid;
 
 static uint32_t timestamp_ticks_radio;
 static uint32_t timestamp_ticks_lll;
@@ -173,11 +175,29 @@ void lll_prof_latency_capture(void)
 	 * set, we can set it.
 	 */
 	timestamp_latency = UINT16_MAX;
+
+	/* Latency is valid unless invalidated, i.e. on-air packet END
+	 * timestamp has been captured.
+	 */
+	latency_valid = true;
+}
+
+void lll_prof_latency_invalidate(void)
+{
+	/* No on-air packet END timestamp captured, the ISR entry sample is
+	 * used only to measure the ISR CPU time.
+	 */
+	latency_valid = false;
 }
 
 uint16_t lll_prof_latency_get(void)
 {
 	uint16_t latency;
+
+	/* No on-air packet END timestamp captured, latency not measured */
+	if (!latency_valid) {
+		return 0U;
+	}
 
 	/* We are here before latency timestamp was fetched */
 	if (timestamp_latency == UINT16_MAX) {
@@ -210,9 +230,13 @@ uint32_t lll_prof_radio_end_backup(void)
 void lll_prof_cputime_capture(void)
 {
 	/* We are here before latency timestamp was fetched */
-	if (timestamp_latency == UINT16_MAX) {
-		/* get the ISR latency sample */
-		timestamp_latency = radio_tmr_sample_get();
+	if (latency_valid) {
+		if (timestamp_latency == UINT16_MAX) {
+			/* get the ISR latency sample */
+			timestamp_latency = radio_tmr_sample_get();
+		}
+	} else {
+		sample(&timestamp_latency);
 	}
 
 	/* sample the packet timer again, use it to calculate ISR execution time
@@ -269,26 +293,47 @@ static int send(struct node_rx_pdu *rx)
 	struct profile *p;
 	uint8_t chg = 0U;
 
-	/* Get the elapsed time in us since on-air radio packet end to ISR
-	 * entry.
+	if (latency_valid) {
+		/* Latency consumed, require a new capture before it is measured again */
+		latency_valid = false;
+
+		/* We are here before latency timestamp was fetched */
+		if (timestamp_latency == UINT16_MAX) {
+			/* get the ISR latency sample */
+			timestamp_latency = radio_tmr_sample_get();
+		}
+
+		/* Get the elapsed time in us since on-air radio packet end to
+		 * ISR entry.
+		 */
+		latency = latency_get();
+
+		/* check changes in min, avg and max of latency */
+		if (latency > latency_max) {
+			latency_max = latency;
+			chg = 1U;
+		}
+		if (latency < latency_min) {
+			latency_min = latency;
+			chg = 1U;
+		}
+
+		/* check for +/- 1us change */
+		prev = ((uint16_t)latency_prev + latency) >> 1;
+		if (prev != latency_prev) {
+			latency_prev = latency;
+			chg = 1U;
+		}
+	} else {
+		/* Latency not measured, no on-air packet END timestamp */
+		latency = 0U;
+	}
+
+	/* ISR entry sample not fetched yet, as neither latency nor CPU time was
+	 * captured in this ISR, capture them now.
 	 */
-	latency = latency_get();
-
-	/* check changes in min, avg and max of latency */
-	if (latency > latency_max) {
-		latency_max = latency;
-		chg = 1U;
-	}
-	if (latency < latency_min) {
-		latency_min = latency;
-		chg = 1U;
-	}
-
-	/* check for +/- 1us change */
-	prev = ((uint16_t)latency_prev + latency) >> 1;
-	if (prev != latency_prev) {
-		latency_prev = latency;
-		chg = 1U;
+	if (timestamp_latency == UINT16_MAX) {
+		lll_prof_cputime_capture();
 	}
 
 	/* calculate the elapsed time in us since ISR entry */
