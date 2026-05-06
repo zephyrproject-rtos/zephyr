@@ -122,6 +122,7 @@ rsource "transceiver/Kconfig"
 
 # zephyr-keep-sorted-start
 rsource "Kconfig.bflb"
+rsource "Kconfig.cast"
 rsource "Kconfig.esp32"
 rsource "Kconfig.fake"
 rsource "Kconfig.infineon"
