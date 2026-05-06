@@ -93,4 +93,11 @@
 				 <PD13J_SPI_IXS_FSYNC>;
 		};
 	};
+
+	sercom4_i2c_default: sercom4_i2c_default {
+		group1 {
+			pinmux = <PB9C_SERCOM4_PAD0>,  /* SDA */
+				 <PB10C_SERCOM4_PAD1>; /* SCL */
+		};
+	};
 };
