@@ -31,9 +31,7 @@ struct rtc_wdt_esp32_data {
 
 struct rtc_wdt_esp32_config {
 	const struct device *clock_dev;
-	int irq_source;
-	int irq_priority;
-	int irq_flags;
+	void (*irq_configure)(void);
 };
 
 static int rtc_wdt_esp32_setup(const struct device *dev, uint8_t options)
@@ -193,8 +191,6 @@ static int rtc_wdt_esp32_init(const struct device *dev)
 {
 	const struct rtc_wdt_esp32_config *config = dev->config;
 	struct rtc_wdt_esp32_data *data = dev->data;
-	int flags;
-	int ret;
 
 	if (!device_is_ready(config->clock_dev)) {
 		LOG_ERR("clock control device not ready");
@@ -203,13 +199,7 @@ static int rtc_wdt_esp32_init(const struct device *dev)
 
 	wdt_hal_init(&data->hal, WDT_RWDT, 0, false);
 
-	flags = ESP_PRIO_TO_FLAGS(config->irq_priority) | ESP_INT_FLAGS_CHECK(config->irq_flags) |
-		ESP_INTR_FLAG_SHARED | ESP_INTR_FLAG_IRAM;
-	ret = esp_intr_alloc(config->irq_source, flags, rtc_wdt_esp32_isr, (void *)dev, NULL);
-	if (ret != 0) {
-		LOG_ERR("could not allocate interrupt (err %d)", ret);
-		return ret;
-	}
+	config->irq_configure();
 
 	return 0;
 }
@@ -223,11 +213,15 @@ static DEVICE_API(wdt, rtc_wdt_esp32_api) = {
 
 #define RTC_WDT_ESP32_INIT(inst)                                                                   \
 	static struct rtc_wdt_esp32_data rtc_wdt_esp32_data_##inst;                                \
+	static void rtc_wdt_esp32_##inst##_irq_configure(void)                                     \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQN(inst), IRQ_DEFAULT_PRIORITY, rtc_wdt_esp32_isr,           \
+			    DEVICE_DT_INST_GET(inst), ESP_INTR_FLAG_IRAM);                         \
+		irq_enable(DT_INST_IRQN(inst));                                                    \
+	}                                                                                          \
 	static const struct rtc_wdt_esp32_config rtc_wdt_esp32_config_##inst = {                   \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),                             \
-		.irq_source = DT_INST_IRQ_BY_IDX(inst, 0, irq),                                    \
-		.irq_priority = DT_INST_IRQ_BY_IDX(inst, 0, priority),                             \
-		.irq_flags = DT_INST_IRQ_BY_IDX(inst, 0, flags),                                   \
+		.irq_configure = rtc_wdt_esp32_##inst##_irq_configure,                             \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, rtc_wdt_esp32_init, NULL, &rtc_wdt_esp32_data_##inst,          \
 			      &rtc_wdt_esp32_config_##inst, PRE_KERNEL_1,                          \

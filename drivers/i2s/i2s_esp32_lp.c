@@ -47,9 +47,7 @@ struct i2s_esp32_lp_config {
 	int bck_pin;
 	int ws_pin;
 	int sd_pin;
-	int irq_source;
-	int irq_priority;
-	int irq_flags;
+	void (*irq_configure)(void);
 };
 
 struct i2s_esp32_lp_data {
@@ -669,14 +667,7 @@ static int i2s_esp32_lp_init(const struct device *dev)
 	lp_i2s_ll_set_rx_stop_mode(data->hal.dev, LP_I2S_LL_RX_STOP_MODE_START_CLEAR);
 	data->state = I2S_STATE_NOT_READY;
 
-	ret = esp_intr_alloc(cfg->irq_source,
-			     ESP_PRIO_TO_FLAGS(cfg->irq_priority) |
-				     ESP_INT_FLAGS_CHECK(cfg->irq_flags),
-			     i2s_esp32_lp_isr, (void *)dev, NULL);
-	if (ret != 0) {
-		LOG_ERR("failed to allocate LP I2S interrupt (%d)", ret);
-		return ret;
-	}
+	cfg->irq_configure();
 
 	return 0;
 }
@@ -691,15 +682,19 @@ static DEVICE_API(i2s, i2s_esp32_lp_driver_api) = {
 
 #define I2S_ESP32_LP_INIT(n)                                                                       \
 	static struct i2s_esp32_lp_data i2s_esp32_lp_data_##n;                                     \
+	static void i2s_esp32_lp_##n##_irq_configure(void)                                         \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQN(n), IRQ_DEFAULT_PRIORITY, i2s_esp32_lp_isr,               \
+			    DEVICE_DT_INST_GET(n), 0);                                             \
+		irq_enable(DT_INST_IRQN(n));                                                       \
+	}                                                                                          \
 	static const struct i2s_esp32_lp_config i2s_esp32_lp_cfg_##n = {                           \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, offset),            \
 		.bck_pin = DT_INST_PROP(n, bck_pin),                                               \
 		.ws_pin = DT_INST_PROP(n, ws_pin),                                                 \
 		.sd_pin = DT_INST_PROP(n, sd_pin),                                                 \
-		.irq_source = DT_INST_IRQ_BY_IDX(n, 0, irq),                                       \
-		.irq_priority = DT_INST_IRQ_BY_IDX(n, 0, priority),                                \
-		.irq_flags = DT_INST_IRQ_BY_IDX(n, 0, flags),                                      \
+		.irq_configure = i2s_esp32_lp_##n##_irq_configure,                                 \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, i2s_esp32_lp_init, NULL, &i2s_esp32_lp_data_##n,                  \
 			      &i2s_esp32_lp_cfg_##n, POST_KERNEL, CONFIG_I2S_INIT_PRIORITY,        \

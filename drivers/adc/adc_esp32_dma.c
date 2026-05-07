@@ -16,6 +16,7 @@
 #include "adc_esp32.h"
 
 #include <zephyr/cache.h>
+#include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(adc_esp32_dma, CONFIG_ADC_LOG_LEVEL);
 
@@ -25,14 +26,11 @@ LOG_MODULE_REGISTER(adc_esp32_dma, CONFIG_ADC_LOG_LEVEL);
 #include <hal/adc_ll.h>
 #elif defined(CONFIG_SOC_SERIES_ESP32)
 #include <zephyr/dt-bindings/clock/esp32_clock.h>
-#include <zephyr/dt-bindings/interrupt-controller/esp-xtensa-intmux.h>
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
+#include <zephyr/dt-bindings/interrupt-controller/espressif-esp32-intmux.h>
 #include <hal/i2s_ll.h>
 #define ADC_DMA_I2S_HOST 0
 #elif defined(CONFIG_SOC_SERIES_ESP32S2)
 #include <zephyr/dt-bindings/clock/esp32s2_clock.h>
-#include <zephyr/dt-bindings/interrupt-controller/esp32s2-xtensa-intmux.h>
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <hal/spi_ll.h>
 #include <hal/spi_types.h>
 #define ADC_DMA_SPI_HOST SPI3_HOST
@@ -124,27 +122,47 @@ static int adc_esp32_dma_stop(const struct device *dev)
 
 #else
 
-static IRAM_ATTR void adc_esp32_dma_intr_handler(void *arg)
+/*
+ * The ADC unit with a DMA conversion in flight. The interrupt source is shared
+ * by both units and connected once, so the handler finds the waiting unit here
+ * instead of in its argument. Set and cleared under adc_esp32_dma_lock.
+ */
+static struct adc_esp32_data *adc_esp32_dma_active;
+
+void IRAM_ATTR adc_esp32_dma_intr_handler(const void *arg)
 {
-	const struct device *dev = arg;
-	struct adc_esp32_data *data = dev->data;
+	struct adc_esp32_data *data = adc_esp32_dma_active;
+	bool done = false;
+
+	ARG_UNUSED(arg);
 
 #if defined(CONFIG_SOC_SERIES_ESP32)
 	i2s_dev_t *i2s_dev = I2S_LL_GET_HW(ADC_DMA_I2S_HOST);
 
-	if (i2s_ll_get_intr_status(i2s_dev) & ADC_DMA_INTR_MASK) {
+	if ((i2s_ll_get_intr_status(i2s_dev) & ADC_DMA_INTR_MASK) != 0U) {
 		i2s_ll_clear_intr_status(i2s_dev, ADC_DMA_INTR_MASK);
-		k_sem_give(&data->dma_conv_wait_lock);
+		done = true;
 	}
 #elif defined(CONFIG_SOC_SERIES_ESP32S2)
 	if (spi_ll_get_intr(SPI_LL_GET_HW(SPI3_HOST), ADC_DMA_INTR_MASK)) {
 		spi_ll_clear_intr(SPI_LL_GET_HW(SPI3_HOST), ADC_DMA_INTR_MASK);
-		k_sem_give(&data->dma_conv_wait_lock);
+		done = true;
 	}
 #endif /* defined(CONFIG_SOC_SERIES_ESP32) */
+
+	if (done && (data != NULL)) {
+		k_sem_give(&data->dma_conv_wait_lock);
+	}
 }
 
 #endif /* SOC_GDMA_SUPPORTED */
+
+/*
+ * Both ADC units share the digital controller and its DMA engine, while the
+ * ADC context lock and the HAL lock are per unit: one DMA read at a time, from
+ * starting the conversion until it is stopped.
+ */
+static K_MUTEX_DEFINE(adc_esp32_dma_lock);
 
 static int adc_esp32_fill_digi_ctrlr_cfg(const struct device *dev, const struct adc_sequence *seq,
 					 uint32_t sample_freq_hz,
@@ -410,39 +428,46 @@ int adc_esp32_dma_read(const struct device *dev, const struct adc_sequence *seq)
 		return -EINVAL;
 	}
 
+	k_mutex_lock(&adc_esp32_dma_lock, K_FOREVER);
+
+	/* Drop a completion that arrived after an earlier read timed out */
+	k_sem_reset(&data->dma_conv_wait_lock);
+
 #if !SOC_GDMA_SUPPORTED
-	err = esp_intr_enable(data->irq_handle);
-	if (err) {
-		return err;
-	}
+	adc_esp32_dma_active = dev->data;
 #endif /* !SOC_GDMA_SUPPORTED */
 
 	err = adc_esp32_digi_start(dev, &adc_hal_digi_ctrlr_cfg, number_of_adc_samples,
 				   unit_attenuation, number_of_adc_dma_data_bytes);
 	if (err) {
-		return err;
+		goto out;
 	}
 
 	err = adc_esp32_wait_for_dma_conv_done(dev);
-	if (err) {
-		return err;
-	}
 
+	/* Also on a timeout, so the next read finds the controller stopped */
 	adc_esp32_digi_stop(dev);
 
 #if SOC_GDMA_SUPPORTED
-	err = adc_esp32_dma_stop(dev);
-#else
-	err = esp_intr_disable(data->irq_handle);
+	int stop_err = adc_esp32_dma_stop(dev);
+
+	if (err == 0) {
+		err = stop_err;
+	}
 #endif /* SOC_GDMA_SUPPORTED */
-	if (err) {
-		return err;
+
+	if (err == 0) {
+		sys_cache_data_flush_and_invd_range(data->dma_buffer, ADC_DMA_BUFFER_SIZE);
+		adc_esp32_fill_seq_buffer(seq->buffer, data->dma_buffer, number_of_adc_samples);
 	}
 
-	sys_cache_data_flush_and_invd_range(data->dma_buffer, ADC_DMA_BUFFER_SIZE);
-	adc_esp32_fill_seq_buffer(seq->buffer, data->dma_buffer, number_of_adc_samples);
+out:
+#if !SOC_GDMA_SUPPORTED
+	adc_esp32_dma_active = NULL;
+#endif /* !SOC_GDMA_SUPPORTED */
+	k_mutex_unlock(&adc_esp32_dma_lock);
 
-	return 0;
+	return err;
 }
 
 int adc_esp32_dma_channel_setup(const struct device *dev, const struct adc_channel_cfg *cfg)
@@ -488,15 +513,6 @@ int adc_esp32_dma_init(const struct device *dev)
 	i2s_dev_t *i2s_dev = I2S_LL_GET_HW(ADC_DMA_I2S_HOST);
 
 	i2s_ll_enable_core_clock(i2s_dev, true);
-
-	int err = esp_intr_alloc(I2S0_INTR_SOURCE, ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_INTRDISABLED,
-				 adc_esp32_dma_intr_handler, (void *)dev, &(data->irq_handle));
-	if (err != 0) {
-		LOG_ERR("Could not allocate interrupt (err %d)", err);
-		k_free(data->adc_hal_dma_ctx.rx_desc);
-		k_free(data->dma_buffer);
-		return err;
-	}
 #endif /* CONFIG_SOC_SERIES_ESP32 */
 
 #ifdef CONFIG_SOC_SERIES_ESP32S2
@@ -509,16 +525,6 @@ int adc_esp32_dma_init(const struct device *dev)
 	spi_dev_t *spi_dev = SPI_LL_GET_HW(ADC_DMA_SPI_HOST);
 
 	spi_dma_ll_rx_enable_burst_desc(spi_dev, 0, true);
-
-	int err = esp_intr_alloc(SPI3_DMA_INTR_SOURCE,
-				 ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_INTRDISABLED,
-				 adc_esp32_dma_intr_handler, (void *)dev, &(data->irq_handle));
-	if (err != 0) {
-		LOG_ERR("Could not allocate interrupt (err %d)", err);
-		k_free(data->adc_hal_dma_ctx.rx_desc);
-		k_free(data->dma_buffer);
-		return err;
-	}
 #endif /* CONFIG_SOC_SERIES_ESP32S2 */
 
 #if SOC_GDMA_SUPPORTED
