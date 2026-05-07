@@ -20,6 +20,9 @@ compatible: "espressif,esp32-intmux"
 include: [interrupt-controller.yaml, base.yaml]
 
 properties:
+  interrupts:
+    required: true
+
   "#interrupt-cells":
     const: 3
 

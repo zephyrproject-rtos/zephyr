@@ -8,7 +8,8 @@
 #include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
-#include <zephyr/dt-bindings/interrupt-controller/esp-esp32s31-intmux.h>
+#include <zephyr/dt-bindings/interrupt-controller/espressif-esp32s31-intmux.h>
+#include <espressif/espressif-cpu-interrupt.dtsi>
 #include <zephyr/dt-bindings/clock/esp32s31_clock.h>
 #include <zephyr/dt-bindings/pinctrl/esp32s31-pinctrl.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr-riscv.h>
@@ -92,21 +93,23 @@
 
 	ieee802154: ieee802154 {
 		compatible = "espressif,esp32-ieee802154";
+		interrupts = <2 MODEM_ZB_MAC_INTR_SOURCE 0>;
+		interrupt-parent = <&intc>;
 		status = "disabled";
 	};
 
 	ana_cmpr0: ana_cmpr0 {
 		compatible = "espressif,esp32-ana-cmpr";
 		unit = <0>;
-		interrupts = <ZERO_DET_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-		interrupt-parent = <&intc>;
+		interrupts = <ZERO_DET_INTR_SOURCE>;
+		interrupt-parent = <&cpu_interrupt_13>;
 		status = "disabled";
 	};
 
 	brownout: brownout {
 		compatible = "espressif,esp32-brownout";
-		interrupts = <LP_ANAPERI_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-		interrupt-parent = <&intc>;
+		interrupts = <LP_ANAPERI_INTR_SOURCE>;
+		interrupt-parent = <&cpu_interrupt_7>;
 		brown-out-threshold-microvolt = <2400000>;
 		status = "disabled";
 	};
@@ -120,8 +123,8 @@
 		usb_otg: usb_otg@20300000 {
 			compatible = "espressif,esp32-usb-otg-hs", "snps,dwc2";
 			reg = <0x20300000 DT_SIZE_K(256)>;
-			interrupts = <USB_OTGHS_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <USB_OTGHS_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_16>;
 			clocks = <&clock ESP32_USB_OTG_MODULE>;
 			num-out-eps = <8>;
 			num-in-eps = <8>;
@@ -138,17 +141,17 @@
 			compatible = "espressif,esp32-gdma";
 			reg = <0x20343000 DT_SIZE_K(4)>;
 			#dma-cells = <1>;
-			interrupts = <AHB_PDMA_IN_CH0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_OUT_CH0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_IN_CH1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_OUT_CH1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_IN_CH2_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_OUT_CH2_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_IN_CH3_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_OUT_CH3_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_IN_CH4_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AHB_PDMA_OUT_CH4_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <AHB_PDMA_IN_CH0_INTR_SOURCE>,
+				     <AHB_PDMA_OUT_CH0_INTR_SOURCE>,
+				     <AHB_PDMA_IN_CH1_INTR_SOURCE>,
+				     <AHB_PDMA_OUT_CH1_INTR_SOURCE>,
+				     <AHB_PDMA_IN_CH2_INTR_SOURCE>,
+				     <AHB_PDMA_OUT_CH2_INTR_SOURCE>,
+				     <AHB_PDMA_IN_CH3_INTR_SOURCE>,
+				     <AHB_PDMA_OUT_CH3_INTR_SOURCE>,
+				     <AHB_PDMA_IN_CH4_INTR_SOURCE>,
+				     <AHB_PDMA_OUT_CH4_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_20>;
 			clocks = <&clock ESP32_GDMA_MODULE>;
 			dma-channels = <10>;
 			dma-buf-addr-alignment = <4>;
@@ -159,13 +162,13 @@
 			compatible = "espressif,esp32-gdma";
 			reg = <0x20348000 DT_SIZE_K(4)>;
 			#dma-cells = <1>;
-			interrupts = <AXI_PDMA_IN_CH0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AXI_PDMA_OUT_CH0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AXI_PDMA_IN_CH1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AXI_PDMA_OUT_CH1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AXI_PDMA_IN_CH2_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-				     <AXI_PDMA_OUT_CH2_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <AXI_PDMA_IN_CH0_INTR_SOURCE>,
+				     <AXI_PDMA_OUT_CH0_INTR_SOURCE>,
+				     <AXI_PDMA_IN_CH1_INTR_SOURCE>,
+				     <AXI_PDMA_OUT_CH1_INTR_SOURCE>,
+				     <AXI_PDMA_IN_CH2_INTR_SOURCE>,
+				     <AXI_PDMA_OUT_CH2_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_20>;
 			clocks = <&clock ESP32_GDMA_MODULE>;
 			dma-channels = <6>;
 			dma-buf-addr-alignment = <32>;
@@ -175,8 +178,8 @@
 		eth: eth@20350000 {
 			compatible = "espressif,esp32-eth", "snps,dwmac";
 			reg = <0x20350000 0x4000>;
-			interrupts = <SBD_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <SBD_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_24>;
 			clocks = <&clock ESP32_EMAC_MODULE>,
 				 <&clock ESP32_EMAC_PTP_MODULE>;
 			clock-names = "mac", "ptp";
@@ -199,8 +202,8 @@
 			compatible = "espressif,esp32-rmt";
 			reg = <0x20355000 0x1000>;
 			#pulse-io-cells = <1>;
-			interrupts = <RMT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <RMT_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_18>;
 			clocks = <&clock ESP32_RMT_MODULE>;
 			status = "disabled";
 		};
@@ -208,8 +211,8 @@
 		mcpwm0: mcpwm@20381000 {
 			compatible = "espressif,esp32-mcpwm";
 			reg = <0x20381000 DT_SIZE_K(4)>;
-			interrupts = <PWM0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <PWM0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_17>;
 			clocks = <&clock ESP32_MCPWM0_MODULE>;
 			#pwm-cells = <3>;
 			status = "disabled";
@@ -218,8 +221,8 @@
 		mcpwm1: mcpwm@20382000 {
 			compatible = "espressif,esp32-mcpwm";
 			reg = <0x20382000 DT_SIZE_K(4)>;
-			interrupts = <PWM1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <PWM1_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_17>;
 			clocks = <&clock ESP32_MCPWM1_MODULE>;
 			#pwm-cells = <3>;
 			status = "disabled";
@@ -230,8 +233,8 @@
 			reg = <0x20385000 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			interrupts = <I2C0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <I2C0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_14>;
 			clocks = <&clock ESP32_I2C0_MODULE>;
 			status = "disabled";
 		};
@@ -241,8 +244,8 @@
 			reg = <0x20386000 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			interrupts = <I2C1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <I2C1_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_14>;
 			clocks = <&clock ESP32_I2C1_MODULE>;
 			status = "disabled";
 		};
@@ -252,8 +255,8 @@
 			reg = <0x20387000 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			interrupts = <I2S0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <I2S0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_17>;
 			clocks = <&clock ESP32_I2S0_MODULE>;
 			dmas = <&dma 2>, <&dma 3>;
 			dma-names = "rx", "tx";
@@ -266,8 +269,8 @@
 			reg = <0x20388000 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			interrupts = <I2S1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <I2S1_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_17>;
 			clocks = <&clock ESP32_I2S1_MODULE>;
 			dmas = <&dma 4>, <&dma 5>;
 			dma-names = "rx", "tx";
@@ -278,8 +281,8 @@
 		pcnt: pcnt@20389000 {
 			compatible = "espressif,esp32-pcnt";
 			reg = <0x20389000 DT_SIZE_K(4)>;
-			interrupts = <PCNT0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <PCNT0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_18>;
 			clocks = <&clock ESP32_PCNT_MODULE>;
 			status = "disabled";
 		};
@@ -287,8 +290,8 @@
 		uart0: uart@2038a000 {
 			compatible = "espressif,esp32-uart";
 			reg = <0x2038a000 DT_SIZE_K(4)>;
-			interrupts = <UART0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <UART0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_15>;
 			clocks = <&clock ESP32_UART0_MODULE>;
 			status = "disabled";
 		};
@@ -296,8 +299,8 @@
 		uart1: uart@2038b000 {
 			compatible = "espressif,esp32-uart";
 			reg = <0x2038b000 DT_SIZE_K(4)>;
-			interrupts = <UART1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <UART1_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_15>;
 			clocks = <&clock ESP32_UART1_MODULE>;
 			current-speed = <115200>;
 			status = "disabled";
@@ -306,8 +309,8 @@
 		uart2: uart@2038c000 {
 			compatible = "espressif,esp32-uart";
 			reg = <0x2038c000 DT_SIZE_K(4)>;
-			interrupts = <UART2_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <UART2_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_15>;
 			clocks = <&clock ESP32_UART2_MODULE>;
 			current-speed = <115200>;
 			status = "disabled";
@@ -316,8 +319,8 @@
 		spi2: spi@2038f000 {
 			compatible = "espressif,esp32-spi";
 			reg = <0x2038f000 DT_SIZE_K(4)>;
-			interrupts = <SPI2_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <SPI2_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_12>;
 			clocks = <&clock ESP32_SPI2_MODULE>;
 			dma-host = <0>;
 			status = "disabled";
@@ -326,8 +329,8 @@
 		spi3: spi@20390000 {
 			compatible = "espressif,esp32-spi";
 			reg = <0x20390000 DT_SIZE_K(4)>;
-			interrupts = <SPI3_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <SPI3_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_12>;
 			clocks = <&clock ESP32_SPI3_MODULE>;
 			dma-host = <1>;
 			status = "disabled";
@@ -336,8 +339,8 @@
 		usb_serial: uart@20391000 {
 			compatible = "espressif,esp32-usb-serial";
 			reg = <0x20391000 0x1000>;
-			interrupts = <USB_SERIAL_JTAG_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <USB_SERIAL_JTAG_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_15>;
 			clocks = <&clock ESP32_USB_MODULE>;
 			status = "disabled";
 		};
@@ -354,8 +357,8 @@
 		twai0: can@20394000 {
 			compatible = "espressif,esp32-twaifd";
 			reg = <0x20394000 DT_SIZE_K(4)>;
-			interrupts = <TWAI0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <TWAI0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_10>;
 			clocks = <&clock ESP32_TWAI0_MODULE>;
 			status = "disabled";
 		};
@@ -363,8 +366,8 @@
 		twai1: can@20395000 {
 			compatible = "espressif,esp32-twaifd";
 			reg = <0x20395000 DT_SIZE_K(4)>;
-			interrupts = <TWAI1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <TWAI1_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_10>;
 			clocks = <&clock ESP32_TWAI1_MODULE>;
 			status = "disabled";
 		};
@@ -373,7 +376,9 @@
 			compatible = "espressif,esp32-systimer";
 			reg = <0x20399000 DT_SIZE_K(4)>;
 			clock-frequency = <DT_FREQ_M(16)>;
-			interrupts = <SYSTIMER_TARGET0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupts = <8 SYSTIMER_TARGET0_INTR_SOURCE ESP_INTR_FLAG_IRAM>,
+				     <27 SYSTIMER_TARGET2_INTR_SOURCE 0>;
+			interrupt-names = "os-tick", "esp-timer";
 			interrupt-parent = <&intc>;
 			status = "okay";
 		};
@@ -416,8 +421,8 @@
 			clocks = <&clock ESP32_TIMG0_MODULE>;
 			group = <0>;
 			index = <0>;
-			interrupts = <TIMERGRP0_T0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <TIMERGRP0_T0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_9>;
 			status = "disabled";
 
 			counter {
@@ -429,8 +434,8 @@
 		wdt0: watchdog@20580048 {
 			compatible = "espressif,esp32-watchdog";
 			reg = <0x20580048 0x20>;
-			interrupts = <TIMERGRP0_WDT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <TIMERGRP0_WDT_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_9>;
 			clocks = <&clock ESP32_TIMG0_MODULE>;
 			status = "disabled";
 		};
@@ -441,8 +446,8 @@
 			clocks = <&clock ESP32_TIMG1_MODULE>;
 			group = <1>;
 			index = <0>;
-			interrupts = <TIMERGRP1_T0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <TIMERGRP1_T0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_9>;
 			status = "disabled";
 
 			counter {
@@ -454,8 +459,8 @@
 		wdt1: watchdog@20581048 {
 			compatible = "espressif,esp32-watchdog";
 			reg = <0x20581048 0x20>;
-			interrupts = <TIMERGRP1_WDT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <TIMERGRP1_WDT_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_9>;
 			clocks = <&clock ESP32_TIMG1_MODULE>;
 			status = "disabled";
 		};
@@ -465,8 +470,8 @@
 			reg = <0x20583000 0x800>;
 			gpio-controller;
 			#gpio-cells = <2>;
-			interrupts = <GPIO_INTR0_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <GPIO_INTR0_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_13>;
 			ngpios = <32>;
 			gpio-reserved-ranges = <29 1>;
 		};
@@ -476,27 +481,65 @@
 			reg = <0x20583800 0x800>;
 			gpio-controller;
 			#gpio-cells = <2>;
-			interrupts = <GPIO_INTR0_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <GPIO_INTR0_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_13>;
 			ngpios = <30>;
 			gpio-reserved-ranges = <9 1>;
 		};
 
 		intc: interrupt-controller@20585000 {
 			compatible = "espressif,esp32-intc";
-			reg = <0x20585000 DT_SIZE_K(4)>;
+			/*
+			 * Per-core INTMUX MAP base then pending-STATUS base (core0, core1).
+			 * STATUS spans 6 words, which cover all 169 sources.
+			 */
+			reg = <0x20585000 0x2a4>, <0x205852a8 0x18>,
+			      <0x20585800 0x2a4>, <0x20585aa8 0x18>;
 			#address-cells = <0>;
 			#interrupt-cells = <3>;
 			interrupt-controller;
+			reg-names = "map0", "status0", "map1", "status1";
+			/* Connected at run time by the Wi-Fi and Bluetooth libraries */
+			reserved-lines = <1 22>;
 			status = "okay";
+
+			/* The one level-2 aggregator. Line 6 is permanently
+			 * disabled, so no matrix source is ever routed to it; it
+			 * is only the key in the level-1 field of every level-2
+			 * IRQ number (CONFIG_2ND_LVL_INTR_00_OFFSET).
+			 */
+			intmux: intmux {
+				compatible = "espressif,esp32-intmux";
+				interrupt-controller;
+				#interrupt-cells = <3>;
+				#address-cells = <0>;
+				interrupt-parent = <&intc>;
+				interrupts = <6 0 0>;
+			};
+
+			ESP_CPU_INTERRUPT(7, 0)	/* PMU, brown-out */
+			ESP_CPU_INTERRUPT(9, 0)	/* timer groups, watchdogs, RTC timer */
+			ESP_CPU_INTERRUPT(10, 0)	/* TWAI */
+			ESP_CPU_INTERRUPT(12, 0)	/* SPI */
+			ESP_CPU_INTERRUPT(13, 0)	/* GPIO, analog comparator */
+			ESP_CPU_INTERRUPT(14, 0)	/* I2C */
+			ESP_CPU_INTERRUPT(15, 0)	/* UART, USB serial */
+			ESP_CPU_INTERRUPT(16, 0)	/* USB OTG HS */
+			ESP_CPU_INTERRUPT(17, 0)	/* MCPWM */
+			ESP_CPU_INTERRUPT(18, 0)	/* PCNT, RMT */
+			ESP_CPU_INTERRUPT(20, 0)	/* AHB and AXI GDMA */
+			ESP_CPU_INTERRUPT(21, 0)	/* LP UART */
+			ESP_CPU_INTERRUPT(24, 0)	/* Ethernet */
+			ESP_CPU_INTERRUPT(25, 0)	/* touch, DAC */
+			ESP_CPU_INTERRUPT(28, 0)	/* PSRAM */
 		};
 
 		rtc_timer: rtc_timer@20800000 {
 			compatible = "espressif,esp32-rtc-timer";
 			reg = <0x20800000 DT_SIZE_K(1)>;
 			clocks = <&clock ESP32_MODULE_MAX>;
-			interrupts = <LP_TIMER_REG_0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <LP_TIMER_REG_0_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_9>;
 			status = "disabled";
 		};
 
@@ -504,16 +547,16 @@
 			compatible = "espressif,esp32-rtc-wdt";
 			reg = <0x20801000 DT_SIZE_K(1)>;
 			clocks = <&clock ESP32_MODULE_MAX>;
-			interrupts = <LP_WDT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <LP_WDT_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_9>;
 			status = "disabled";
 		};
 
 		lp_uart: uart@20810000 {
 			compatible = "espressif,esp32-lpuart";
 			reg = <0x20810000 DT_SIZE_K(4)>;
-			interrupts = <LP_UART_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <LP_UART_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_21>;
 			tx-pin = <6>;
 			rx-pin = <7>;
 			rts-pin = <4>;
@@ -552,8 +595,8 @@
 		touch: touch@20816000 {
 			compatible = "espressif,esp32-touch";
 			reg = <0x20816000 0x1000 0x20705000 0x1000>;
-			interrupts = <LP_TOUCH_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <LP_TOUCH_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_25>;
 			status = "disabled";
 		};
 
@@ -567,8 +610,8 @@
 		dac: dac@2081a000 {
 			compatible = "espressif,esp32-dac";
 			reg = <0x2081a000 0x400>;
-			interrupts = <LP_DAC_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-			interrupt-parent = <&intc>;
+			interrupts = <LP_DAC_INTR_SOURCE>;
+			interrupt-parent = <&cpu_interrupt_25>;
 			clocks = <&clock ESP32_LP_DAC_MODULE>;
 			#io-channel-cells = <1>;
 			status = "disabled";
@@ -629,9 +672,9 @@
 				reg = <0x7ff8 0x8>;
 				shared-memory = <&ipc_shm>;
 				shared-memory-size = <0x100>;
-				interrupts = <PMU_REG_0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
-					     <PMU_REG_1_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
-				interrupt-parent = <&intc>;
+				interrupts = <PMU_REG_0_INTR_SOURCE>,
+					     <PMU_REG_1_INTR_SOURCE>;
+				interrupt-parent = <&cpu_interrupt_7>;
 				#mbox-cells = <1>;
 				status = "okay";
 			};
@@ -659,6 +702,9 @@
 				compatible = "espressif,esp32-psram";
 				size = <0x0>;
 				vin-supply = <&ldo1>;
+
+				interrupt-parent = <&cpu_interrupt_28>;
+				interrupts = <MSPI_PSRAM_INTR_SOURCE>;
 			};
 		};
 	};
