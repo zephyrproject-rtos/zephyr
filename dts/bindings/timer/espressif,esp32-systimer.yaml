@@ -1,7 +1,16 @@
 # Copyright (c) 2021 Espressif Systems (Shanghai) Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
-description: ESP32 System Timer
+description: |
+  ESP32 System Timer
+
+  Each alarm the software uses has its own interrupt, named in
+  interrupt-names:
+
+  - "os-tick": the Zephyr system tick (SYSTIMER_TARGET0), on the SoCs where
+    the systimer drives the OS tick (CONFIG_ESP32_SYS_TIMER).
+  - "esp-timer": the HAL esp_timer alarm (SYSTIMER_TARGET2), on every SoC
+    with a systimer.
 
 compatible: "espressif,esp32-systimer"
 
@@ -12,6 +21,9 @@ properties:
     required: true
 
   interrupts:
+    required: true
+
+  interrupt-names:
     required: true
 
   clock-frequency:

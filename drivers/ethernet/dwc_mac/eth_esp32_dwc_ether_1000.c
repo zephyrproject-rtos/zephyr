@@ -16,7 +16,6 @@ LOG_MODULE_REGISTER(dwmac_plat, CONFIG_ETHERNET_LOG_LEVEL);
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/drivers/clock_control.h>
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 
@@ -135,14 +134,8 @@ int dwmac_platform_init(const struct device *dev)
 	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_DMAOMR_OSF | FIELD_PREP(DWMAC_DMAOMR_RTC, 0x3));
 #endif
 
-	/* Configure ISR */
-	ret = esp_intr_alloc(DT_INST_IRQ_BY_IDX(0, 0, irq),
-			     ESP_PRIO_TO_FLAGS(DT_INST_IRQ_BY_IDX(0, 0, priority)) |
-				     ESP_INT_FLAGS_CHECK(DT_INST_IRQ_BY_IDX(0, 0, flags)),
-			     (intr_handler_t)dwmac_isr, (void *)(uintptr_t)dev, NULL);
-	if (ret != 0) {
-		return -EIO;
-	}
+	IRQ_CONNECT(DT_INST_IRQN_BY_IDX(0, 0), 0, dwmac_isr, DEVICE_DT_INST_GET(0), 0);
+	irq_enable(DT_INST_IRQN_BY_IDX(0, 0));
 
 	ret = net_eth_mac_load(&mac_cfg, p->mac_addr);
 	if (ret == -ENODATA) {

@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  ESP32 LACT timer
+
+  64-bit timer of timer group 0, separate from the two general purpose timers
+  of the group. The HAL esp_timer runs on it, as the ESP32 has no systimer.
+
+compatible: "espressif,esp32-lact"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true

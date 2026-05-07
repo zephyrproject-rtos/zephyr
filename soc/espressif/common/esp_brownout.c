@@ -10,26 +10,23 @@
 
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/irq.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
 #include <esp_attr.h>
-#include <esp_intr_alloc.h>
 #include <esp_private/system_internal.h>
 #include <hal/brownout_hal.h>
 #include <hal/brownout_ll.h>
 #include <soc/soc_caps.h>
 
 #if defined(CONFIG_SOC_SERIES_ESP32)
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
-
 #include <esp_cpu.h>
 #include <esp_rom_serial_output.h>
 #include <esp_rom_sys.h>
 #include <hal/efuse_hal.h>
 #include <hal/uart_ll.h>
 #include <soc/chip_revision.h>
-#include <soc/rtc_cntl_reg.h>
 #endif
 
 /*
@@ -114,7 +111,7 @@
 #endif
 
 #if defined(CONFIG_SOC_SERIES_ESP32)
-static void IRAM_ATTR brownout_isr(void *arg)
+static void IRAM_ATTR brownout_isr(const void *arg)
 {
 	static DRAM_ATTR const char msg[] = "E: Brownout detector was triggered\n";
 
@@ -146,46 +143,41 @@ static void IRAM_ATTR brownout_isr(void *arg)
 	}
 }
 
-static int brownout_enable_interrupt(int irq_source, int irq_priority, uint32_t irq_flags)
+static void brownout_enable_interrupt(void (*irq_configure)(void))
 {
-	int flags = ESP_PRIO_TO_FLAGS(irq_priority) | ESP_INT_FLAGS_CHECK(irq_flags) |
-		    ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_SHARED;
-	int ret;
-
 	brownout_ll_intr_clear();
-
-	ret = esp_intr_alloc_intrstatus(irq_source, flags, RTC_CNTL_INT_ST_REG,
-					RTC_CNTL_BROWN_OUT_INT_ST_M, brownout_isr, NULL, NULL);
-	if (ret != 0) {
-		return ret;
-	}
-
+	irq_configure();
 	brownout_ll_intr_enable(true);
-
-	return 0;
 }
+
+#define BROWNOUT_IRQ_CONFIGURE_DEFINE(inst)                                                        \
+	static void brownout_irq_configure_##inst(void)                                            \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQN(inst), 0, brownout_isr, NULL, 0);                         \
+		irq_enable(DT_INST_IRQN(inst));                                                    \
+	}
+#define BROWNOUT_IRQ_CONFIGURE(inst) brownout_irq_configure_##inst
+#else
+#define BROWNOUT_IRQ_CONFIGURE_DEFINE(inst)
+#define BROWNOUT_IRQ_CONFIGURE(inst) NULL
 #endif
 
 /*
  * hardware_init() has already run ana_reset_config(). brownout_hal_config()
  * replaces that analog reset with the mode 0 detector.
  */
-static int brownout_configure(uint8_t threshold, bool flash_pd, bool rf_pd, int irq_source,
-			      int irq_priority, uint32_t irq_flags)
+static int brownout_configure(uint8_t threshold, bool flash_pd, bool rf_pd,
+			      void (*irq_configure)(void))
 {
 	bool use_intr = false;
 
 #if defined(CONFIG_SOC_SERIES_ESP32)
-	int ret;
-
 	/* ESP32 chip revision 0 cannot reset from the brown-out detector. */
 	if (ESP_CHIP_REV_ABOVE(efuse_hal_chip_revision(), 100) == 0) {
 		use_intr = true;
 	}
 #else
-	ARG_UNUSED(irq_source);
-	ARG_UNUSED(irq_priority);
-	ARG_UNUSED(irq_flags);
+	ARG_UNUSED(irq_configure);
 #endif
 
 	brownout_hal_config(&(brownout_hal_config_t){
@@ -197,18 +189,9 @@ static int brownout_configure(uint8_t threshold, bool flash_pd, bool rf_pd, int 
 	});
 
 #if defined(CONFIG_SOC_SERIES_ESP32)
-	if (use_intr == false) {
-		return 0;
-	}
-
-	/*
-	 * The hardware reset on this revision does not work. If the interrupt
-	 * cannot be allocated, return the error instead of turning that reset
-	 * back on.
-	 */
-	ret = brownout_enable_interrupt(irq_source, irq_priority, irq_flags);
-	if (ret != 0) {
-		return ret;
+	/* The hardware reset on this revision does not work. */
+	if (use_intr) {
+		brownout_enable_interrupt(irq_configure);
 	}
 #endif
 
@@ -219,6 +202,8 @@ static int brownout_configure(uint8_t threshold, bool flash_pd, bool rf_pd, int 
 	BUILD_ASSERT(BROWNOUT_CODE(DT_INST_PROP(inst, brown_out_threshold_microvolt)) != 0xff,     \
 		     BROWNOUT_LEVELS);                                                             \
                                                                                                    \
+	BROWNOUT_IRQ_CONFIGURE_DEFINE(inst)                                                        \
+                                                                                                   \
 	static int brownout_init_##inst(const struct device *dev)                                  \
 	{                                                                                          \
 		ARG_UNUSED(dev);                                                                   \
@@ -226,9 +211,7 @@ static int brownout_configure(uint8_t threshold, bool flash_pd, bool rf_pd, int 
 			(uint8_t)BROWNOUT_CODE(DT_INST_PROP(inst, brown_out_threshold_microvolt)), \
 			DT_INST_PROP(inst, espressif_no_flash_power_down) == 0,                    \
 			DT_INST_PROP(inst, espressif_no_rf_power_down) == 0,                       \
-			DT_INST_IRQ_BY_IDX(inst, 0, irq),                                          \
-			DT_INST_IRQ_BY_IDX(inst, 0, priority),                                     \
-			DT_INST_IRQ_BY_IDX(inst, 0, flags));                                       \
+			BROWNOUT_IRQ_CONFIGURE(inst));                                             \
 	}                                                                                          \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, brownout_init_##inst, NULL, NULL, NULL, PRE_KERNEL_1,          \
