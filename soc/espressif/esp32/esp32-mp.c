@@ -11,7 +11,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/storage/flash_map.h>
-#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 
 #include <soc.h>
 #include <esp_cpu.h>
@@ -22,6 +21,7 @@
 #include <esp_memory_utils.h>
 #include <memory.h>
 #include <zephyr/zsr.h>
+#include <zephyr/drivers/interrupt_controller/intc_esp32.h>
 
 #ifdef CONFIG_SMP
 
@@ -38,7 +38,6 @@ struct cpustart_rec {
 	void *arg;
 	int vecbase;
 	volatile int *alive;
-	int ipi_line;
 	uint32_t ccount;
 	bool ccount_valid;
 };
@@ -114,14 +113,8 @@ static void appcpu_entry2(void)
 
 	smp_log("ESP32: APPCPU running");
 
-	/* The kernel cannot allocate interrupts on this CPU yet. Route the
-	 * IPI source to the line PROCPU allocated for its own IPI and
-	 * reserved here; that line's handler is esp_crosscore_isr().
-	 */
-	esp_rom_route_intr_matrix(1, DT_IRQ_BY_IDX(DT_NODELABEL(ipi1), 0, irq),
-				  start_rec->ipi_line);
-	ie = BIT(start_rec->ipi_line);
-	__asm__ volatile("wsr.INTENABLE %0" : : "r"(ie));
+	/* FROM_CPU_INTR1 interrupts this core: route it here */
+	irq_enable(DT_IRQN(DT_NODELABEL(ipi1)));
 
 	*start_rec->alive = 1;
 	start_rec->fn(start_rec->arg);
@@ -219,22 +212,21 @@ void esp_appcpu_start(void *entry_point)
 	ets_printf("ESP32: APPCPU start sequence complete");
 }
 
-IRAM_ATTR static void esp_crosscore_isr(void *arg)
+/*
+ * FROM_CPU_INTRn interrupts core n; its argument is n. Right now this
+ * interrupt is only used for IPIs.
+ */
+IRAM_ATTR static void esp_crosscore_isr(const void *arg)
 {
-	ARG_UNUSED(arg);
-
-	const int core_id = esp_core_id();
-
 	/* Clear before processing, so an IPI raised while z_sched_ipi()
 	 * runs is not lost.
 	 */
-	if (core_id == 0) {
+	if ((uintptr_t)arg == 0U) {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_0_REG, 0);
 	} else {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_1_REG, 0);
 	}
 
-	/* Right now this interrupt is only used for IPIs */
 	z_sched_ipi();
 }
 
@@ -242,9 +234,7 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 		    arch_cpustart_t fn, void *arg)
 {
 	volatile struct cpustart_rec sr;
-	intr_handle_t ipi_handle = NULL;
 	int vb;
-	int ret;
 	unsigned int key;
 	volatile int alive_flag;
 
@@ -263,28 +253,6 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 
 	appcpu_top = K_KERNEL_STACK_BUFFER(stack) + sz;
 
-	/* FROM_CPU_INTRn must reach CPU n. The interrupt matrix routes a
-	 * source to the CPU that allocates it, so FROM_CPU_INTR0 is allocated
-	 * here, and appcpu_entry2() routes FROM_CPU_INTR1 to the same line
-	 * on the APPCPU, which is reserved there for it.
-	 */
-	ret = esp_intr_alloc(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, irq),
-		ESP_PRIO_TO_FLAGS(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, priority)) |
-		ESP_INT_FLAGS_CHECK(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, flags)) |
-			ESP_INTR_FLAG_IRAM,
-		esp_crosscore_isr,
-		NULL,
-		&ipi_handle);
-	if (ret != 0) {
-		k_panic();
-	}
-
-	sr.ipi_line = esp_intr_get_intno(ipi_handle);
-	ret = esp_intr_reserve(sr.ipi_line, cpu_num);
-	if (ret != 0) {
-		k_panic();
-	}
-
 	sr.ccount_valid = false;
 	start_rec = &sr;
 
@@ -300,6 +268,14 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 		__asm__ volatile("rsr.CCOUNT %0" : "=r"(sr.ccount));
 	}
 	arch_irq_unlock(key);
+
+	/*
+	 * FROM_CPU_INTRn interrupts core n, so each core routes its own source to
+	 * itself: core 0 here, core 1 in appcpu_entry2().
+	 */
+	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(ipi0)), 0, esp_crosscore_isr, (void *)0, 0);
+	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(ipi1)), 0, esp_crosscore_isr, (void *)1, 0);
+	irq_enable(DT_IRQN(DT_NODELABEL(ipi0)));
 
 	cpus_active[0] = true;
 	cpus_active[cpu_num] = true;
@@ -322,7 +298,8 @@ void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 
 void arch_sched_broadcast_ipi(void)
 {
-	arch_sched_directed_ipi(IPI_ALL_CPUS_MASK);
+	/* Every other CPU */
+	arch_sched_directed_ipi(IPI_ALL_CPUS_MASK & ~BIT(esp_core_id()));
 }
 
 IRAM_ATTR bool arch_cpu_active(int cpu_num)

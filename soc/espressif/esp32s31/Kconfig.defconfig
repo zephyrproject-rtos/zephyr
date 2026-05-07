@@ -16,7 +16,12 @@ choice CACHE_TYPE
 	default EXTERNAL_CACHE if CACHE_MANAGEMENT
 endchoice
 
+# Multi-level interrupts on the HP core: L1 = intc (CPU lines, slot = 16 + line),
+# L2 = intmux (the interrupt matrix as one aggregator, slot = 48 + source). The
+# 6 pending-status words cover all 169 sources, so NUM_IRQS = 48 + 169. The LP
+# core has no interrupt matrix and keeps the 16 + 32 flat table.
 configdefault NUM_IRQS
+	default 217 if SOC_ESP32S31_HPCORE
 	default 48
 
 configdefault RISCV_MCAUSE_EXCEPTION_MASK
@@ -59,6 +64,37 @@ configdefault PMP_NO_LOCK_GLOBAL
 
 configdefault MAIN_STACK_SIZE
 	default 2048
+
+if SOC_ESP32S31_HPCORE
+
+configdefault MULTI_LEVEL_INTERRUPTS
+	default y
+
+configdefault 2ND_LEVEL_INTERRUPTS
+	default y
+
+configdefault 1ST_LEVEL_INTERRUPT_BITS
+	default 8
+
+configdefault 2ND_LEVEL_INTERRUPT_BITS
+	default 8
+
+configdefault 2ND_LVL_ISR_TBL_OFFSET
+	default 48
+
+# Key line of intmux, the "interrupts" line of the intmux node. Line 6 is
+# permanently disabled, so no matrix source is ever routed to it. The level-1
+# IRQ number carries no reserved-IRQ offset; only the table slots do.
+configdefault 2ND_LVL_INTR_00_OFFSET
+	default 6
+
+configdefault MAX_IRQ_PER_AGGREGATOR
+	default 169
+
+configdefault NUM_2ND_LEVEL_AGGREGATORS
+	default 1
+
+endif # SOC_ESP32S31_HPCORE
 
 endif # SOC_SERIES_ESP32S31
 

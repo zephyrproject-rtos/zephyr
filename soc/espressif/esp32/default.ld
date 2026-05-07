@@ -567,7 +567,6 @@ SECTIONS
 #endif
 #endif
 
-    KEEP(*(.text.z_shared_isr*))
     . = ALIGN(4);
 
   } GROUP_DATA_LINK_IN(IRAM_REGION, ROMABLE_REGION)
