@@ -1,0 +1,23 @@
+# ADS7953 GPIO configuration options
+#
+# Copyright (c) 2026 Jabil Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig GPIO_ADS7953
+	bool "ADS7953 GPIO driver"
+	default y
+	depends on DT_HAS_TI_ADS7953_GPIO_ENABLED
+	depends on ADC_ADS79XX
+	help
+	  Enable GPIO driver for ADS7953.
+
+	  The GPIO port of the ADS7953 (GPIO0 to GPIO3) is exposed as a GPIO
+	  controller driver with read/write support.
+
+config GPIO_ADS7953_INIT_PRIORITY
+	int "Driver init priority"
+	default 99
+	depends on GPIO_ADS7953
+	help
+	  Device driver initialization priority. This driver must be
+	  initialized after the ADS79xx ADC driver.
