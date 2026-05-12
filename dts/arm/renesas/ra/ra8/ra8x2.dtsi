@@ -117,6 +117,12 @@
 				       "has-ldo-retain",
 				       "has-dpsbycr-dcssmode";
 			status = "okay";
+
+			wuc: wakeup-controller {
+				compatible = "renesas,ra-lpm-wuc";
+				#wakeup-ctrl-cells = <1>;
+				status = "disabled";
+			};
 		};
 
 		trng: trng {
