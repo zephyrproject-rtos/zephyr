@@ -5,7 +5,7 @@
  */
 
 /dts-v1/;
-#include "nucleo_n657x0_q_common.dtsi"
+#include "nucleo_n657x0_q-common.dtsi"
 
 / {
 	compatible = "st,stm32n657x0-q-nucleo-fsbl";
