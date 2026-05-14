@@ -77,6 +77,95 @@ endchoice # CPU_RA_DCACHE_WRITE_POLICY
 
 endif # CPU_HAS_DCACHE
 
+config SOC_RA_PM
+	bool "Renesas RA Power Management"
+	default y
+	depends on PM && DT_HAS_RENESAS_RA_LPM_ENABLED
+	select COUNTER
+	help
+	  Enable support for Renesas RA Low Power Mode (LPM) controller.
+	  This allows the system to enter low-power states such as Sleep,
+	  Deep Sleep, Software Standby and Deep Software Standby by using
+	  the LPM hardware block.
+
+if SOC_RA_PM
+
+config SOC_RA_PM_STANDBY_OUTPUT_PORT_RETAIN
+	bool "Retain I/O port output levels in Software Standby"
+	default y
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-output-port-retain)
+	help
+	  Retain I/O port output levels during Software Standby (SBYCR.OPE).
+
+config SOC_RA_PM_STANDBY_SRAM_RETAIN
+	bool "Retain SRAM in Software Standby"
+	default y
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-ram-retain)
+	help
+	  Retain SRAM during Software Standby (PDRAMSCR).
+
+config SOC_RA_PM_STANDBY_TCM_RETAIN
+	bool "Retain TCM in Software Standby"
+	default y
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-ram-retain)
+	help
+	  Retain TCM during Software Standby (PDRAMSCR).
+
+config SOC_RA_PM_STANDBY_SOSC_RETAIN
+	bool "Keep Sub-Clock Oscillator running in Software Standby"
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-standby-sosc-select)
+	help
+	  Keep the Sub-Clock Oscillator (SOSC) running during Software Standby.
+
+config SOC_RA_PM_STANDBY_PLL1_LDO_RETAIN
+	bool "Keep PLL1 LDO powered in Software Standby"
+	default y
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-ldo-retain)
+	help
+	  Keep the PLL1 LDO powered during Software Standby.
+
+config SOC_RA_PM_STANDBY_PLL2_LDO_RETAIN
+	bool "Keep PLL2 LDO powered in Software Standby"
+	default y
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-ldo-retain)
+	help
+	  Keep the PLL2 LDO powered during Software Standby.
+
+config SOC_RA_PM_STANDBY_HOCO_LDO_RETAIN
+	bool "Keep HOCO LDO powered in Software Standby"
+	default y
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-ldo-retain)
+	help
+	  Keep the HOCO LDO powered during Software Standby.
+
+config SOC_RA_PM_STANDBY_HOCO_HIGH_SPEED_STARTUP
+	bool "Use HOCO high-speed startup on Software Standby exit"
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-hoco-startup-speed)
+	help
+	  Use HOCO high-speed startup when exiting Software Standby.
+
+config SOC_RA_PM_DEEP_STANDBY_SOFT_START_MODE
+	int "Deep Software Standby exit soft-start mode"
+	default 0
+	range 0 3
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-dpsbycr-dcssmode)
+	help
+	  Soft-start mode on Deep Software Standby exit (DPSBYCR.DCSSMODE). Controls the
+	  tradeoff between wakeup time and inrush current: 0 gives the fastest wakeup,
+	  3 gives the lowest inrush current.
+
+endif # SOC_RA_PM
+
+config SOC_RA_PM_DEEP_STANDBY_IO_PORT_KEEP
+	bool "Keep I/O port state in Deep Software Standby"
+	depends on SOC_RA_PM || POWEROFF
+	depends on $(dt_nodelabel_array_prop_has_val,lpm,capabilities,has-deep-software-standby)
+	help
+	  When Deep Software Standby is canceled, keep the I/O ports in the same
+	  state as in Deep Software Standby.
+	  After wakeup, restore the GPIO configuration first, then call
+	  ra_lpm_io_keep_release() (<power.h>) to release the retention.
+
 # Promptless (non-user) config options
 
 config SOC_RA_DYNAMIC_INTERRUPT_NUMBER
