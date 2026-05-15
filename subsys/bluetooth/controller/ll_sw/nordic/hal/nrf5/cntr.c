@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <soc.h>
 
+#include "hal/cpu.h"
 #include "hal/cntr.h"
 #include "hal/debug.h"
 #include "hal/swi.h"
