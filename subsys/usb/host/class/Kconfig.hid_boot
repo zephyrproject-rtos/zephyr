@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Antmicro <www.antmicro.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config USBH_HID_BOOT_CLASS
+	bool "USB host HID Boot class [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	depends on INPUT
+	help
+	  USB Host HID Boot Class implementation.
+
+if USBH_HID_BOOT_CLASS
+
+module = USBH_HID_BOOT
+module-str = usbh hid boot
+default-count = 1
+source "subsys/logging/Kconfig.template.log_config"
+source "subsys/usb/common/Kconfig.template.instances_count"
+
+endif
