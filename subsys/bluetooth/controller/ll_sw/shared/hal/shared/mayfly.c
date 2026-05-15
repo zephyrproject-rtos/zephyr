@@ -7,6 +7,7 @@
 
 #include <soc.h>
 
+#include "hal/cpu.h"
 #include "hal/swi.h"
 
 #include "util/memq.h"
