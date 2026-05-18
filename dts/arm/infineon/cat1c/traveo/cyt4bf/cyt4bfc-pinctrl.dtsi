@@ -1,0 +1,82 @@
+/*
+ * Copyright (c) 2026 Linumiz
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pinctrl/ifx_cat1-pinctrl.h>
+#include "cyt4bf.dtsi"
+
+/ {
+	soc {
+		pinctrl: pinctrl@40300000 {
+			/* scb_i2c_scl */
+			/omit-if-no-ref/ p14_2_scb2_i2c_scl: p14_2_scb2_i2c_scl {
+				pinmux = <DT_CAT1_PINMUX(14, 2, HSIOM_SEL_ACT_6)>;
+			};
+
+			/* scb_i2c_sda */
+			/omit-if-no-ref/ p14_1_scb2_i2c_sda: p14_1_scb2_i2c_sda {
+				pinmux = <DT_CAT1_PINMUX(14, 1, HSIOM_SEL_ACT_6)>;
+			};
+
+			/* scb_uart_cts */
+			/omit-if-no-ref/ p0_3_scb0_uart_cts: p0_3_scb0_uart_cts {
+				pinmux = <DT_CAT1_PINMUX(0, 3, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p10_3_scb4_uart_cts: p10_3_scb4_uart_cts {
+				pinmux = <DT_CAT1_PINMUX(10, 3, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_3_scb3_uart_cts: p13_3_scb3_uart_cts {
+				pinmux = <DT_CAT1_PINMUX(13, 3, HSIOM_SEL_ACT_5)>;
+			};
+
+			/* scb_uart_rts */
+			/omit-if-no-ref/ p0_2_scb0_uart_rts: p0_2_scb0_uart_rts {
+				pinmux = <DT_CAT1_PINMUX(0, 2, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p10_2_scb4_uart_rts: p10_2_scb4_uart_rts {
+				pinmux = <DT_CAT1_PINMUX(10, 2, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_2_scb3_uart_rts: p13_2_scb3_uart_rts {
+				pinmux = <DT_CAT1_PINMUX(13, 2, HSIOM_SEL_ACT_5)>;
+			};
+
+			/* scb_uart_rx */
+			/omit-if-no-ref/ p0_0_scb0_uart_rx: p0_0_scb0_uart_rx {
+				pinmux = <DT_CAT1_PINMUX(0, 0, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p10_0_scb4_uart_rx: p10_0_scb4_uart_rx {
+				pinmux = <DT_CAT1_PINMUX(10, 0, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_0_scb3_uart_rx: p13_0_scb3_uart_rx {
+				pinmux = <DT_CAT1_PINMUX(13, 0, HSIOM_SEL_ACT_5)>;
+			};
+
+			/* scb_uart_tx */
+			/omit-if-no-ref/ p0_1_scb0_uart_tx: p0_1_scb0_uart_tx {
+				pinmux = <DT_CAT1_PINMUX(0, 1, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p10_1_scb4_uart_tx: p10_1_scb4_uart_tx {
+				pinmux = <DT_CAT1_PINMUX(10, 1, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_1_scb3_uart_tx: p13_1_scb3_uart_tx {
+				pinmux = <DT_CAT1_PINMUX(13, 1, HSIOM_SEL_ACT_5)>;
+			};
+
+		};
+	};
+};
+
+&gpio_prt22 {
+	ngpios = <7>;
+};
