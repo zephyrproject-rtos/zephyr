@@ -86,8 +86,11 @@ int z_soc_irq_is_enabled(unsigned int irq)
 	sys_int = irq_from_level_2(irq);
 
 #if defined(CONFIG_CPU_CORTEX_M0PLUS)
-	return (CPUSS_CM0_SYSTEM_INT_CTL[sys_int] &
-		CPUSS_CM0_SYSTEM_INT_CTL_CPU_INT_VALID_Msk) != 0;
+	return (CPUSS_CM0_SYSTEM_INT_CTL[sys_int] & CPUSS_CM0_SYSTEM_INT_CTL_CPU_INT_VALID_Msk) !=
+	       0;
+#elif (CY_CPU_CORTEX_M4)
+	return (CPUSS_CM4_SYSTEM_INT_CTL[sys_int] & CPUSS_CM4_SYSTEM_INT_CTL_CPU_INT_VALID_Msk) !=
+	       0;
 #else
 	if (CY_IS_CM7_CORE_0 != 0) {
 		return (CPUSS_CM7_0_SYSTEM_INT_CTL[sys_int] &
