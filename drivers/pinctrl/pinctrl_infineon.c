@@ -50,7 +50,7 @@
  * Entries will be NULL if the GPIO port is not enabled.
  */
 static GPIO_PRT_Type *const gpio_ports[] = {
-	LISTIFY(31, GPIO_PORT_ENTRY, (,)),
+	LISTIFY(35, GPIO_PORT_ENTRY, (,)),
 	IFX_PINCTRL_SMIF_PORT_ENTRIES
 };
 
