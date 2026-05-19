@@ -55,8 +55,6 @@ config SOC_CYT4BFCCHE
 	select SOC_SERIES_CYT4XX
 	select SOC_DIE_CYT4BF
 
-<<<<<<< Updated upstream
-=======
 config SOC_CYT4BFCCHE_M0P
 	bool
 	select SOC_CYT4BFCCHE
@@ -114,7 +112,7 @@ config SOC_CYT4BFBCHE_M7_1
 	select SOC_CYT4BFBCHE
 	select SOC_SERIES_CYT4XX_M7_1
 
->>>>>>> Stashed changes
 config SOC
 	default "cyt4dnjbzs" if SOC_CYT4DNJBZS
 	default "cyt4bfcche" if SOC_CYT4BFCCHE
+	default "cyt4bf8cds" if SOC_CYT4BF8CDS
