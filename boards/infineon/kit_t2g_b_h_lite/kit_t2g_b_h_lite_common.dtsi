@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <arm/infineon/cat1c/xmc7200/system_clocks.dtsi>
-#include <arm/infineon/cat1c/mpns/cyt4bf8cds.dtsi>
+#include <arm/infineon/cat1c/traveo/cyt4bf/system_clocks.dtsi>
+#include <arm/infineon/cat1c/traveo/cyt4bf/cyt4bf8cds.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
@@ -52,15 +52,83 @@
 			zephyr,code = <INPUT_KEY_1>;
 		};
 	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		sram_m0plus: memory@28000800 {
+			compatible = "mmio-sram";
+			reg = <0x28000800 DT_SIZE_K(30)>;
+		};
+
+		sram_m7_0: memory@28004000 {
+			compatible = "mmio-sram";
+			reg = <0x28004000  DT_SIZE_K(224)>;
+		};
+
+		sram_m7_1: memory@280d0000 {
+			compatible = "mmio-sram";
+			reg = <0x280d0000 DT_SIZE_K(256)>;
+		};
+	};
+};
+
+&code_flash0 {
+		partitions {
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			m0p_partition: partition_m0p@0 {
+				compatible = "zephyr,mapped-partition";
+				label = "m0p_partition";
+				reg = <0x0 DT_SIZE_K(512)>;
+			};
+
+			m7_0_partition: partition@80000 {
+				compatible = "zephyr,mapped-partition";
+				label = "m7_0_partition";
+				reg = <0x80000 DT_SIZE_K(2656)>;
+			};
+
+			m7_1_partition: partition@280000 {
+				compatible = "zephyr,mapped-partition";
+				label = "m7_1_partition";
+				reg = <0x280000 DT_SIZE_K(3168)>;
+			};
+		};
 };
 
 uart0: &scb0 {
 	compatible = "infineon,uart";
 	current-speed = <115200>;
+	clocks = <&peri0_group1_8bit_0>;
 
 	/* UART pins */
 	pinctrl-0 = <&p0_1_scb0_uart_tx &p0_0_scb0_uart_rx
-		     &p0_2_scb0_uart_rts &p0_3_scb0_uart_cts>;
+			 &p0_2_scb0_uart_rts &p0_3_scb0_uart_cts>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+uart2: &scb2 {
+	compatible = "infineon,uart";
+	current-speed = <115200>;
+	clocks = <&peri0_group1_8bit_1>;
+
+	/* UART pins */
+	pinctrl-0 = <&p14_1_scb2_uart_tx &p14_0_scb2_uart_rx>;
+	pinctrl-names = "default";
+};
+
+i2c2: &scb4 {
+	compatible = "infineon,i2c";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clocks = <&peri0_group1_8bit_2>;
+	/* I2C pins */
+	pinctrl-0 = <&p6_1_scb4_i2c_sda &p6_2_scb4_i2c_scl>;
 	pinctrl-names = "default";
 	status = "okay";
 };
@@ -73,27 +141,71 @@ uart0: &scb0 {
 	status = "okay";
 };
 
-&path_mux0 {
+&eco {
 	status = "okay";
 };
 
-&path_mux1 {
+&pll0 {
 	status = "okay";
 };
 
-&path_mux2 {
+&pll1 {
 	status = "okay";
 };
 
-&path_mux3 {
+&pll2 {
+	status = "okay";
+};
+
+&pll3 {
+	status = "okay";
+};
+
+&clk_hf0 {
+	status = "okay";
+};
+
+&clk_hf1 {
+	status = "okay";
+};
+
+&clk_hf2 {
+	status = "okay";
+};
+
+&clk_hf3 {
+	status = "okay";
+};
+
+&clk_hf4 {
+	status = "okay";
+};
+
+&clk_hf5 {
+	status = "okay";
+};
+
+&clk_hf6 {
+	status = "okay";
+};
+
+&clk_hf7 {
+	status = "okay";
+};
+
+&clk_peri1 {
+	status = "okay";
+};
+
+&peri0_group1_8bit_0 {
+	status = "okay";
+};
+
+&peri0_group1_8bit_1 {
 	status = "okay";
 };
 
 &clk_mem {
-	status = "okay";
-};
-
-&clk_peri {
 	status = "okay";
 };
 

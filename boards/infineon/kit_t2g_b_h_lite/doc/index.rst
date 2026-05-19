@@ -127,37 +127,43 @@ which is routed through the KitProg3 USB-UART bridge.
 
 Default communication settings are **115200 8N1**.
 
+Programming and Debugging
+*************************
+
+.. zephyr:board-supported-runners::
 Building
 ********
 
-Here is an example for the :zephyr:code-sample:`hello_world` application.
+Here is an example for the :zephyr:code-sample:`hello_world` sample application for the Cortex®-M0+ core.
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
    :board: kit_t2g_b_h_lite/cyt4bf8cds/m0p
    :goals: build
 
-The same for the first Cortex®-M7 core:
+To release the Cortex®-M7 cores from M0+ during boot, pass the corresponding Kconfig option(s) at build time. Only enable a core when valid firmware is present at its flash address; otherwise the core will fetch invalid instructions and fault.
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: kit_t2g_b_h_lite/cyt4bf8cds/m0p
+   :gen-args: -DCONFIG_SOC_SERIES_CYT4XX_START_M7_0=y -DCONFIG_SOC_SERIES_CYT4XX_START_M7_1=y
+   :goals: build
+
+Build for the Cortex®-M7 Core 0:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
    :board: kit_t2g_b_h_lite/cyt4bf8cds/m7_0
    :goals: build
 
-And the second Cortex®-M7 core:
+Build for the Cortex®-M7 Core 1:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
    :board: kit_t2g_b_h_lite/cyt4bf8cds/m7_1
    :goals: build
 
-.. note::
-
-   Only the Cortex®-M0+ core is enabled at startup. To enable the first
-   Cortex®-M7 core, add the following to the Cortex®-M0+ application:
-   ``Cy_SysEnableCM7(CORE_CM7_0, CY_CORTEX_M7_0_APPL_ADDR);``. To enable
-   the second Cortex®-M7 core:
-   ``Cy_SysEnableCM7(CORE_CM7_1, CY_CORTEX_M7_1_APPL_ADDR);``.
+.. note:: Per the CYT4BF8CDS start-up sequence, only the Cortex®-M0+ core is released from reset by ROM/flash boot. The Cortex®-M0+ application is responsible for enabling the Cortex®-M7 cores: it sets ``CLK_HF1`` for CM7_0 and CM7_1, programs the vector table bases (``CM7_0_VECTOR_TABLE_BASE`` at ``0x40200200`` and ``CM7_1_VECTOR_TABLE_BASE`` at ``0x40200600``), enables power for both M7 cores, clears ``CPU_WAIT``, and releases the cores from reset.
 
 Programming and Debugging
 *************************
@@ -197,44 +203,51 @@ etc.) with the following settings:
 Flashing
 ========
 
-.. tabs::
+Set the OpenOCD path once:
 
-   .. group-tab:: Windows
+.. code-block:: shell
 
-      One time, set the Infineon OpenOCD path:
+   west config build.cmake-args -- -DOPENOCD=path/to/infineon/openocd/bin/openocd
 
-      .. code-block:: shell
+Build and flash for the Cortex®-M0+ core:
 
-         west config build.cmake-args -- "-DOPENOCD=path/to/infineon/openocd/bin/openocd.exe"
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: kit_t2g_b_h_lite/cyt4bf8cds/m0p
+   :west-args: -p always
+   :goals: build flash debug
 
-      Build and flash the application:
+Build and flash for the Cortex®-M0+ core with M7 cores released during boot:
 
-      .. code-block:: shell
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: kit_t2g_b_h_lite/cyt4bf8cds/m0p
+   :west-args: -p always
+   :gen-args: -DCONFIG_SOC_SERIES_CYT4XX_START_M7_0=y -DCONFIG_SOC_SERIES_CYT4XX_START_M7_1=y
+   :goals: build flash debug
 
-         west build -b kit_t2g_b_h_lite/cyt4bf8cds/m0p -p always samples/hello_world
-         west flash
+Build and flash for the Cortex®-M7 Core 0:
 
-   .. group-tab:: Linux
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: kit_t2g_b_h_lite/cyt4bf8cds/m7_0
+   :west-args: -p always
+   :goals: build flash debug
 
-      One time, set the Infineon OpenOCD path:
+Build and flash for the Cortex®-M7 Core 1:
 
-      .. code-block:: shell
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: kit_t2g_b_h_lite/cyt4bf8cds/m7_1
+   :west-args: -p always
+   :goals: build flash debug
 
-         west config build.cmake-args -- -DOPENOCD=path/to/infineon/openocd/bin/openocd
-
-      Build and flash the application:
-
-      .. code-block:: shell
-
-         west build -b kit_t2g_b_h_lite/cyt4bf8cds/m0p -p always samples/hello_world
-         west flash
-
-You should see the following message on the console:
+You should see the following message on the console for m7_0 core:
 
 .. code-block:: console
 
    *** Booting Zephyr OS build vX.Y.Z ***
-   Hello World! kit_t2g_b_h_lite
+   Hello World! kit_t2g_b_h_lite/cyt4bf8cds/m7_0
 
 Debugging
 =========
