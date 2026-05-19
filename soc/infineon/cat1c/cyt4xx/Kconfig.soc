@@ -116,3 +116,4 @@ config SOC
 	default "cyt4dnjbzs" if SOC_CYT4DNJBZS
 	default "cyt4bfcche" if SOC_CYT4BFCCHE
 	default "cyt4bf8cds" if SOC_CYT4BF8CDS
+	default "cyt4bfbche" if SOC_CYT4BFBCHE
