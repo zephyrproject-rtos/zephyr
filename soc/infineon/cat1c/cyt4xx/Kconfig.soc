@@ -25,6 +25,9 @@ config SOC_SERIES
 config SOC_DIE_CYT4DN
 	bool
 
+config SOC_DIE_CYT4BF
+	bool
+
 # cyt4dnjbzs
 config SOC_CYT4DNJBZS
 	bool
@@ -46,5 +49,72 @@ config SOC_CYT4DNJBZS_M7_1
 	select SOC_CYT4DNJBZS
 	select SOC_SERIES_CYT4XX_M7_1
 
+# Infineon T2G Body High series MCUs: CYT4BFCCHE
+config SOC_CYT4BFCCHE
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+<<<<<<< Updated upstream
+=======
+config SOC_CYT4BFCCHE_M0P
+	bool
+	select SOC_CYT4BFCCHE
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFCCHE_M7_0
+	bool
+	select SOC_CYT4BFCCHE
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFCCHE_M7_1
+	bool
+	select SOC_CYT4BFCCHE
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BF8CDS
+config SOC_CYT4BF8CDS
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BF8CDS_M0P
+	bool
+	select SOC_CYT4BF8CDS
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BF8CDS_M7_0
+	bool
+	select SOC_CYT4BF8CDS
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BF8CDS_M7_1
+	bool
+	select SOC_CYT4BF8CDS
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFBCHE
+config SOC_CYT4BFBCHE
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFBCHE_M0P
+	bool
+	select SOC_CYT4BFBCHE
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFBCHE_M7_0
+	bool
+	select SOC_CYT4BFBCHE
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFBCHE_M7_1
+	bool
+	select SOC_CYT4BFBCHE
+	select SOC_SERIES_CYT4XX_M7_1
+
+>>>>>>> Stashed changes
 config SOC
 	default "cyt4dnjbzs" if SOC_CYT4DNJBZS
+	default "cyt4bfcche" if SOC_CYT4BFCCHE
