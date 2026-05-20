@@ -1,0 +1,93 @@
+/*
+ * Copyright (c) 2026 Linumiz
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pinctrl/ifx_cat1-pinctrl.h>
+#include "cyt4bf.dtsi"
+
+/ {
+	soc {
+		/delete-node/ gpio@40311080; // gpio_prt33
+		/delete-node/ gpio@40311100; // gpio_prt34
+
+		pinctrl: pinctrl@40300000 {
+			/* scb_i2c_scl*/
+			/omit-if-no-ref/ p15_2_scb9_i2c_scl: p15_2_scb9_i2c_scl {
+				pinmux = <DT_CAT1_PINMUX(15, 2, HSIOM_SEL_ACT_6)>;
+			};
+
+			/* scb_i2c_sda */
+                        /omit-if-no-ref/ p15_1_scb9_i2c_sda: p15_1_scb9_i2c_sda {
+                                pinmux = <DT_CAT1_PINMUX(15, 1, HSIOM_SEL_ACT_6)>;
+                        };
+
+			/* scb_uart_cts */
+			/omit-if-no-ref/ p10_3_scb4_uart_cts: p10_3_scb4_uart_cts {
+				pinmux = <DT_CAT1_PINMUX(10, 3, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p12_3_scb8_uart_cts: p12_3_scb8_uart_cts {
+				pinmux = <DT_CAT1_PINMUX(12, 3, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_3_scb3_uart_cts: p13_3_scb3_uart_cts {
+				pinmux = <DT_CAT1_PINMUX(13, 3, HSIOM_SEL_ACT_5)>;
+			};
+
+			/* scb_uart_rts */
+			/omit-if-no-ref/ p10_2_scb4_uart_rts: p10_2_scb4_uart_rts {
+				pinmux = <DT_CAT1_PINMUX(10, 2, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p12_2_scb8_uart_rts: p12_2_scb8_uart_rts {
+				pinmux = <DT_CAT1_PINMUX(12, 2, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_2_scb3_uart_rts: p13_2_scb3_uart_rts {
+				pinmux = <DT_CAT1_PINMUX(13, 2, HSIOM_SEL_ACT_5)>;
+			};
+
+			/* scb_uart_rx */
+			/omit-if-no-ref/ p10_0_scb4_uart_rx: p10_0_scb4_uart_rx {
+				pinmux = <DT_CAT1_PINMUX(10, 0, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p12_0_scb8_uart_rx: p12_0_scb8_uart_rx {
+				pinmux = <DT_CAT1_PINMUX(12, 0, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_0_scb3_uart_rx: p13_0_scb3_uart_rx {
+				pinmux = <DT_CAT1_PINMUX(13, 0, HSIOM_SEL_ACT_5)>;
+			};
+
+			/* scb_uart_tx */
+			/omit-if-no-ref/ p10_1_scb4_uart_tx: p10_1_scb4_uart_tx {
+				pinmux = <DT_CAT1_PINMUX(10, 1, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p12_1_scb8_uart_tx: p12_1_scb8_uart_tx {
+				pinmux = <DT_CAT1_PINMUX(12, 1, HSIOM_SEL_ACT_5)>;
+			};
+
+			/omit-if-no-ref/ p13_1_scb3_uart_tx: p13_1_scb3_uart_tx {
+				pinmux = <DT_CAT1_PINMUX(13, 1, HSIOM_SEL_ACT_5)>;
+			};
+
+		};
+	};
+};
+
+&gpio_prt1 {
+	ngpios = <5>;
+};
+
+&gpio_prt4 {
+	ngpios = <5>;
+};
+
+&gpio_prt22 {
+	ngpios = <7>;
+};
