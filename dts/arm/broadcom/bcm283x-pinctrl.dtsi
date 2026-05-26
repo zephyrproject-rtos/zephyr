@@ -148,6 +148,15 @@
 		};
 	};
 
+	i2s_gpio18: i2s-gpio18 {
+		group1 {
+			pinmux = <PCM_CLK_GPIO18>,
+				 <PCM_FS_GPIO19>,
+				 <PCM_DIN_GPIO20>,
+				 <PCM_DOUT_GPIO21>;
+		};
+	};
+
 	sdhost_gpio48: sdhost-gpio48 {
 		group_clk {
 			pinmux = <SDHOST_CLK_GPIO48>;
