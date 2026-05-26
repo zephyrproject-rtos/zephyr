@@ -51,6 +51,129 @@ static void unlock_bridge(struct eth_bridge_iface_context *ctx)
 	k_mutex_unlock(&ctx->lock);
 }
 
+static bool iface_has_bridge_offload(struct net_if *iface)
+{
+	return (net_eth_get_hw_capabilities(iface) & ETHERNET_HW_BRIDGE_OFFLOAD) != 0;
+}
+
+static int bridge_offload_addif(struct net_if *br, struct net_if *iface)
+{
+#if defined(CONFIG_NET_BRIDGE_HW_OFFLOAD)
+	const struct device *dev = net_if_get_device(iface);
+	const struct ethernet_driver_api *api = dev->api;
+
+	if (!iface_has_bridge_offload(iface)) {
+		return 0;
+	}
+
+	if (api->bridge_setif == NULL) {
+		return -ENOTSUP;
+	}
+
+	return api->bridge_setif(dev, br, iface, true);
+#else
+	return 0;
+#endif
+}
+
+static int bridge_offload_delif(struct net_if *br, struct net_if *iface)
+{
+#if defined(CONFIG_NET_BRIDGE_HW_OFFLOAD)
+	const struct device *dev = net_if_get_device(iface);
+	const struct ethernet_driver_api *api = dev->api;
+
+	if (!iface_has_bridge_offload(iface)) {
+		return 0;
+	}
+
+	if (api->bridge_setif == NULL) {
+		return -ENOTSUP;
+	}
+
+	return api->bridge_setif(dev, br, iface, false);
+#else
+	return 0;
+#endif
+}
+
+static int bridge_offload_set_status(struct net_if *br, struct net_if *iface, bool enable)
+{
+#if defined(CONFIG_NET_BRIDGE_HW_OFFLOAD)
+	const struct device *dev = net_if_get_device(iface);
+	const struct ethernet_driver_api *api = dev->api;
+
+	if (!iface_has_bridge_offload(iface)) {
+		return 0;
+	}
+
+	if (api->bridge_setfwd == NULL) {
+		return -ENOTSUP;
+	}
+
+	return api->bridge_setfwd(dev, br, iface, enable);
+#else
+	return 0;
+#endif
+}
+
+static bool bridge_has_hw_offload(struct eth_bridge_iface_context *ctx)
+{
+	if (ctx->count < 2) {
+		return false;
+	}
+
+	ARRAY_FOR_EACH(ctx->ports, i) {
+		if (ctx->ports[i].iface == NULL) {
+			continue;
+		}
+
+		if (!iface_has_bridge_offload(ctx->ports[i].iface)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static int bridge_offload_set_status_all(struct eth_bridge_iface_context *ctx, bool enable)
+{
+	ARRAY_FOR_EACH(ctx->ports, i) {
+		int ret;
+
+		if (ctx->ports[i].iface == NULL) {
+			continue;
+		}
+
+		ret = bridge_offload_set_status(ctx->iface, ctx->ports[i].iface, enable);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+/* Bring the forwarding state of all members in line with the bridge after the
+ * membership changed: (re)start it while the bridge is offloaded, stop it when
+ * the offload was lost. Drivers must accept repeated calls with the same state.
+ */
+static int bridge_offload_sync_status(struct eth_bridge_iface_context *ctx, bool was_hw_offload)
+{
+	if (!ctx->status) {
+		return 0;
+	}
+
+	if (eth_bridge_is_hw_offloaded(ctx)) {
+		return bridge_offload_set_status_all(ctx, true);
+	}
+
+	if (was_hw_offload) {
+		return bridge_offload_set_status_all(ctx, false);
+	}
+
+	return 0;
+}
+
 struct ud {
 	eth_bridge_cb_t cb;
 	void *user_data;
@@ -108,6 +231,8 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
 	enum eth_bridge_port_state state = ETH_BRIDGE_PORT_STATE_FORWARDING;
 	size_t added = SIZE_MAX;
+	bool already_added;
+	bool was_hw_offload;
 	bool found = false;
 	int count = 0;
 	int ret;
@@ -120,12 +245,14 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 #if defined(CONFIG_NET_DSA)
 	if (net_if_l2(iface) != &NET_L2_GET_NAME(ETHERNET) ||
 	    (eth_ctx->dsa_port != DSA_USER_PORT &&
-	     !(net_eth_get_hw_capabilities(iface) & ETHERNET_PROMISC_MODE))) {
+	     !(net_eth_get_hw_capabilities(iface) & ETHERNET_PROMISC_MODE) &&
+	     !(net_eth_get_hw_capabilities(iface) & ETHERNET_HW_BRIDGE_OFFLOAD))) {
 		return -EINVAL;
 	}
 #else
 	if (net_if_l2(iface) != &NET_L2_GET_NAME(ETHERNET) ||
-	    !(net_eth_get_hw_capabilities(iface) & ETHERNET_PROMISC_MODE)) {
+	    (!(net_eth_get_hw_capabilities(iface) & ETHERNET_PROMISC_MODE) &&
+	     !(net_eth_get_hw_capabilities(iface) & ETHERNET_HW_BRIDGE_OFFLOAD))) {
 		return -EINVAL;
 	}
 #endif
@@ -136,7 +263,9 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 
 	lock_bridge(ctx);
 
-	if (eth_ctx->bridge == br) {
+	was_hw_offload = eth_bridge_is_hw_offloaded(ctx);
+	already_added = (eth_ctx->bridge == br);
+	if (already_added) {
 		/* This Ethernet interface was already added to the bridge */
 		found = true;
 	}
@@ -180,14 +309,26 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 		eth_bridge_stp_port_added(ctx, added);
 	}
 
+	ctx->count = count;
+	eth_bridge_set_hw_offloaded(ctx, bridge_has_hw_offload(ctx));
+
 	unlock_bridge(ctx);
 
 	if (!found) {
 		return -ENOMEM;
 	}
 
+	ret = already_added ? 0 : bridge_offload_addif(br, iface);
+	if (ret < 0) {
+		NET_DBG("iface %d bridge offload add failed: %d",
+			net_if_get_by_iface(iface), ret);
+		eth_bridge_iface_remove(br, iface);
+		return ret;
+	}
+
 #if defined(CONFIG_NET_DSA)
-	if (eth_ctx->dsa_port != DSA_USER_PORT) {
+	if (eth_ctx->dsa_port != DSA_USER_PORT &&
+	    !(net_eth_get_hw_capabilities(iface) & ETHERNET_HW_BRIDGE_OFFLOAD)) {
 		ret = net_eth_promisc_mode(iface, true);
 		if (ret != 0 && ret != -EALREADY) {
 			NET_DBG("iface %d promiscuous mode failed: %d",
@@ -197,23 +338,32 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 		}
 	}
 #else
-	ret = net_eth_promisc_mode(iface, true);
-	if (ret != 0 && ret != -EALREADY) {
-		/* Ignore any errors when using native-sim driver,
-		 * we do not need host promiscuous working when testing
-		 * bridging using native-sim.
-		 */
-		if (!IS_ENABLED(CONFIG_ETH_NATIVE_TAP)) {
-			NET_DBG("iface %d promiscuous mode failed: %d",
-				net_if_get_by_iface(iface), ret);
+	if (!(net_eth_get_hw_capabilities(iface) & ETHERNET_HW_BRIDGE_OFFLOAD)) {
+		ret = net_eth_promisc_mode(iface, true);
+		if (ret != 0 && ret != -EALREADY) {
+			/* Ignore any errors when using native-sim driver,
+			 * we do not need host promiscuous working when testing
+			 * bridging using native-sim.
+			 */
+			if (!IS_ENABLED(CONFIG_ETH_NATIVE_TAP)) {
+				NET_DBG("iface %d promiscuous mode failed: %d",
+					net_if_get_by_iface(iface), ret);
+				eth_bridge_iface_remove(br, iface);
+				return ret;
+			}
+		}
+	}
+#endif
+	NET_DBG("iface %d added to bridge %d", net_if_get_by_iface(iface),
+		net_if_get_by_iface(br));
+
+	if (!already_added) {
+		ret = bridge_offload_sync_status(ctx, was_hw_offload);
+		if (ret < 0) {
 			eth_bridge_iface_remove(br, iface);
 			return ret;
 		}
 	}
-
-#endif
-	NET_DBG("iface %d added to bridge %d", net_if_get_by_iface(iface),
-		net_if_get_by_iface(br));
 
 	if (count > 1) {
 		ctx->is_setup = true;
@@ -223,8 +373,6 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 		net_virtual_set_name(ctx->iface, "<config ok>");
 	}
 
-	ctx->count = count;
-
 	return 0;
 }
 
@@ -233,6 +381,7 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 	const struct device *dev = net_if_get_device(br);
 	struct eth_bridge_iface_context *ctx;
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	bool was_hw_offload;
 	bool found = false;
 	int count = 0;
 
@@ -256,6 +405,8 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 	}
 #endif
 	lock_bridge(ctx);
+
+	was_hw_offload = eth_bridge_is_hw_offloaded(ctx);
 
 	ARRAY_FOR_EACH(ctx->ports, i) {
 		if (!found && ctx->ports[i].iface == iface) {
@@ -282,7 +433,19 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 		}
 	}
 
+	ctx->count = count;
+	eth_bridge_set_hw_offloaded(ctx, bridge_has_hw_offload(ctx));
+
 	unlock_bridge(ctx);
+
+	if (found) {
+		if (was_hw_offload && ctx->status) {
+			(void)bridge_offload_set_status(br, iface, false);
+		}
+
+		(void)bridge_offload_delif(br, iface);
+		(void)bridge_offload_sync_status(ctx, was_hw_offload);
+	}
 
 	NET_DBG("iface %d removed from bridge %d", net_if_get_by_iface(iface),
 		net_if_get_by_iface(br));
@@ -294,8 +457,6 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 
 		net_virtual_set_name(ctx->iface, "<no config>");
 	}
-
-	ctx->count = count;
 
 	return 0;
 }
@@ -525,6 +686,14 @@ static int bridge_iface_start(const struct device *dev)
 		return -EALREADY;
 	}
 
+	if (eth_bridge_is_hw_offloaded(ctx)) {
+		int ret = bridge_offload_set_status_all(ctx, true);
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
 	ctx->status = true;
 
 	NET_DBG("Starting iface %d", net_if_get_by_iface(ctx->iface));
@@ -542,6 +711,14 @@ static int bridge_iface_stop(const struct device *dev)
 
 	if (!ctx->status) {
 		return -EALREADY;
+	}
+
+	if (eth_bridge_is_hw_offloaded(ctx)) {
+		int ret = bridge_offload_set_status_all(ctx, false);
+
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
 	ctx->status = false;
