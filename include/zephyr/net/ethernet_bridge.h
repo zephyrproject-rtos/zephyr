@@ -84,7 +84,33 @@ struct eth_bridge_iface_context {
 
 	/* Is the interface enabled or not */
 	bool status : 1;
+
+#if defined(CONFIG_NET_BRIDGE_HW_OFFLOAD)
+	/* Is bridge forwarding offloaded to hardware */
+	bool hw_offload : 1;
+#endif
 };
+
+static inline bool eth_bridge_is_hw_offloaded(const struct eth_bridge_iface_context *ctx)
+{
+#if defined(CONFIG_NET_BRIDGE_HW_OFFLOAD)
+	return ctx->hw_offload;
+#else
+	ARG_UNUSED(ctx);
+
+	return false;
+#endif
+}
+
+static inline void eth_bridge_set_hw_offloaded(struct eth_bridge_iface_context *ctx, bool offload)
+{
+#if defined(CONFIG_NET_BRIDGE_HW_OFFLOAD)
+	ctx->hw_offload = offload;
+#else
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(offload);
+#endif
+}
 
 /** @endcond */
 
