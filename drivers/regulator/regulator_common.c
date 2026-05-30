@@ -200,18 +200,44 @@ int regulator_enable(const struct device *dev)
 
 bool regulator_is_enabled(const struct device *dev)
 {
-	const struct regulator_common_config *config = dev->config;
-	struct regulator_common_data *data = dev->data;
+	const struct regulator_common_config *config = NULL;
+	const struct regulator_driver_api *api = NULL;
+	struct regulator_common_data *data = NULL;
+	int ret = 0;
 	bool enabled;
 
-	if ((config->flags & REGULATOR_ALWAYS_ON) != 0U) {
-		enabled = true;
-	} else {
-		regulator_lock(data);
-		enabled = data->refcnt != 0;
-		regulator_unlock(data);
+	if (dev == NULL) {
+		return false;
 	}
 
+	config = dev->config;
+	data = dev->data;
+	api = (const struct regulator_driver_api *)dev->api;
+
+	if ((config == NULL) || (data == NULL)) {
+		return false;
+	}
+
+	if (api == NULL) {
+		return false;
+	}
+
+	if (config->flags & REGULATOR_ALWAYS_ON) {
+		return true;
+	}
+
+	regulator_lock(data);
+
+	/* return global reference count */
+	if (!IS_REGULATOR_OP_SUPPORTED(api, is_enabled)) {
+		enabled = (data->refcnt > 0);
+		goto exit;
+	}
+
+	ret = api->is_enabled(dev);
+	enabled = (ret == 1);
+exit:
+	regulator_unlock(data);
 	return enabled;
 }
 

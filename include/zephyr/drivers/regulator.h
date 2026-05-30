@@ -4,6 +4,7 @@
  * Copyright (c) 2022 Nordic Semiconductor ASA
  * Copyright (c) 2023 EPAM Systems
  * Copyright (c) 2023 Meta Platforms
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -233,6 +234,7 @@ typedef int (*regulator_get_error_flags_t)(
  */
 typedef int (*regulator_set_callback_t)(const struct device *dev,
 	regulator_callback_t cb, const void *const user_data);
+typedef int (*regulator_is_enabled_t)(const struct device *dev);
 
 /**
  * @driver_ops{Regulator}
@@ -270,6 +272,7 @@ __subsystem struct regulator_driver_api {
 	regulator_get_error_flags_t get_error_flags;
 	/** @driver_ops_optional @copybrief regulator_set_callback */
 	regulator_set_callback_t set_callback;
+	regulator_is_enabled_t is_enabled;
 };
 
 /** @} */
@@ -578,8 +581,8 @@ int regulator_enable(const struct device *dev);
  *
  * @param dev Regulator device instance.
  *
- * @retval true Regulator is enabled.
- * @retval false Regulator is disabled.
+ * @retval true If regulator is enabled.
+ * @retval false If regulator is disabled.
  */
 bool regulator_is_enabled(const struct device *dev);
 
