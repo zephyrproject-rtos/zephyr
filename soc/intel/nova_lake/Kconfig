@@ -5,7 +5,6 @@ config SOC_NOVA_LAKE
 	select X86
 	select X86_64
 	select CPU_ATOM
-	select PCIE_HOST
-	select PCIE_MSI
+	select PCIE_MSI if PCIE_HOST
 	select DYNAMIC_INTERRUPTS
 	select X86_MMU

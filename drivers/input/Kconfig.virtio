@@ -1,10 +1,12 @@
-# Copyright (c) 2026 Carlo Caione <ccaione@baylibre.com>
+# SPDX-FileCopyrightText: Copyright (c) 2026 Carlo Caione <ccaione@baylibre.com>
 # SPDX-License-Identifier: Apache-2.0
 
 config INPUT_VIRTIO
 	bool "VIRTIO input device driver"
 	default y
 	depends on DT_HAS_VIRTIO_INPUT_ENABLED
+	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+		!$(dt_compat_on_bus,$(DT_COMPAT_VIRTIO_INPUT),pcie)
 	select VIRTIO
 	help
 	  Enable driver for VIRTIO input devices.

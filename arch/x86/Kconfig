@@ -1,6 +1,6 @@
 # x86 general configuration options
 
-# Copyright (c) 2014-2015 Wind River Systems, Inc.
+# SPDX-FileCopyrightText: Copyright (c) 2014-2015 Wind River Systems, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 menu "X86 Architecture Options"
@@ -320,6 +320,7 @@ config X86_VERY_EARLY_CONSOLE
 	bool "Support very early boot printk"
 	depends on PRINTK
 	depends on $(dt_chosen_has_compat,$(DT_CHOSEN_ZEPHYR_CONSOLE),ns16550)
+	depends on PCIE_HOST || !$(dt_chosen_on_bus,$(DT_CHOSEN_ZEPHYR_CONSOLE),pcie)
 	help
 	  Non-emulated X86 devices often require special hardware to attach
 	  a debugger, which may not be easily available. This option adds a

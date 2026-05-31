@@ -3,6 +3,7 @@
 
 menuconfig NVME
 	bool "NVMe disk"
+	depends on X86 || PCIE_HOST_HAS_DRIVER
 	select PCIE_HOST
 	select PCIE_MSI
 	select PCIE_MSI_X

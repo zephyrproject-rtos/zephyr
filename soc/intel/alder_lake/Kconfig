@@ -5,8 +5,7 @@ config SOC_ALDER_LAKE
 	select X86
 	select X86_64
 	select CPU_ATOM
-	select PCIE_HOST
-	select PCIE_MSI
+	select PCIE_MSI if PCIE_HOST
 	select DYNAMIC_INTERRUPTS
 	select X86_MMU
 	select HAS_POWEROFF if ACPI_POWEROFF

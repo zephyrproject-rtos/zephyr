@@ -7,6 +7,7 @@ config CAN_KVASER_PCI
 	bool "Kvaser PCIcan driver"
 	default y
 	depends on DT_HAS_KVASER_PCICAN_ENABLED
+	depends on X86 || PCIE_HOST_HAS_DRIVER
 	select PCIE_HOST
 	select CAN_SJA1000
 	help

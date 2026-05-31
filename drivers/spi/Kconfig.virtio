@@ -5,6 +5,8 @@ config SPI_VIRTIO
 	bool "VIRTIO SPI driver"
 	default y
 	depends on DT_HAS_VIRTIO_SPI_ENABLED
+	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+		!$(dt_compat_on_bus,$(DT_COMPAT_VIRTIO_SPI),pcie)
 	select VIRTIO
 	help
 	  Enable driver for VIRTIO SPI devices.
