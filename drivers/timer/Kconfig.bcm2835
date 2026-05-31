@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Jonathan Elliot Peace <jep@alphabetiq.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config BCM2835_SYSTEM_TIMER
+	bool "BCM2835 system timer"
+	default y
+	depends on DT_HAS_BRCM_BCM2835_SYSTEM_TIMER_ENABLED
+	select TICKLESS_CAPABLE
+	help
+	  Use the free-running 1 MHz system timer of the Broadcom BCM2835
+	  (Raspberry Pi 1 / Zero / Zero W) as the system timer.
