@@ -56,6 +56,15 @@
 	sr \reg0, (__struct_arch_esf_mcause_OFFSET - __struct_arch_esf_soc_context_OFFSET)(\__soc_esf_reg)
 #endif
 
+#if defined(CONFIG_CPU_ANDES_N22) && defined(CONFIG_PMP_KERNEL_MODE_DYNAMIC)
+	/*
+	 * N22 EXCSLVL (Exception additional save levels for recoverable
+	 * exception/NMI) saves mstatus.MPP to msavestatus.MPP1 and restores it
+	 * on mret. Clear MPP1 so MPRV accesses keep the U-mode PMP checks.
+	 */
+	csrci NDS_MSAVESTATUS, MSAVESTATUS_MPP1_MASK
+#endif
+
 #if defined(CONFIG_RISCV_CUSTOM_CSR_ANDES_PFT) || \
 	(defined(CONFIG_CPU_ANDES_N22) && defined(CONFIG_RISCV_HAS_CLIC))
 	lr \reg0, __soc_esf_t_mxstatus_OFFSET(\__soc_esf_reg)
