@@ -1778,3 +1778,10 @@ test_i2c_opt4048: opt4048@e7 {
 	compatible = "ti,opt4048";
 	reg = <0xe7>;
 };
+
+test_i2c_mlx90632: mlx90632@e8 {
+	compatible = "melexis,mlx90632";
+	reg = <0xe8>;
+	power-mode = "continuous";
+	refresh-rate = <2>;
+};
