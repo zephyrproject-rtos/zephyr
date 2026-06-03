@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: mchp_touch
+  description: Demonstrates the on-board touch sensor using the PTC peripheral.
+
+common:
+  tags:
+    - input
+
+tests:
+  sample.subsys.input.mchp_touch:
+    # This application requires static libraries to build.
+    # Since tests.yaml cannot run `west blobs fetch`, this test has been skipped.
+    skip: true
+    platform_allow:
+      - pic32cm_jh01_cpro
+      - pic32cm_jh01_cnano
+    extra_configs:
+      - CONFIG_GPIO=y
+      - CONFIG_LED=y
+      - CONFIG_INPUT=y
+      - CONFIG_INPUT_MCHP_TOUCH=y
+      - CONFIG_INPUT_MCHP_TOUCH_EN_FREQ_HOP=y
+      - CONFIG_INPUT_MCHP_TOUCH_EN_FREQ_AUTO_TUNE=y
+      - CONFIG_INPUT_MCHP_TOUCH_DATASTREAMER=y
+      - CONFIG_INPUT_MODE_SYNCHRONOUS=y
+      - CONFIG_INPUT_GPIO_KEYS=n
