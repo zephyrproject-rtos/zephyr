@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: TI UNICOMM I2C Controller/Target (combined)
+
+compatible: "ti,unicomm-i2c"
+
+include: [i2c-controller.yaml, pinctrl-device.yaml]
+
+bus: i2c
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  fifo-depth:
+    type: int
+    default: 16
+    description: |
+      Depth of the TX and RX FIFOs in bytes. In advanced mode the controller
+      sends at most this many bytes per frame.
+
+  unicomm-advanced-i2c:
+    type: boolean
+    description: |
+      Whether or not the UNICOMM instance supports automatic
+      STOP generation for I2C among other things (refer to TRM).
