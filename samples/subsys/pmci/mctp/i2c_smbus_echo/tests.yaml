@@ -1,0 +1,37 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: MCTP SMBus/I2C Echo
+common:
+  tags:
+    - pmci
+    - mctp
+    - i2c
+    - multidut
+    - pytest
+tests:
+  sample.pmci.mctp.i2c_smbus_echo.requester:
+    platform_allow:
+      - frdm_mcxn947/mcxn947/cpu0
+    harness: pytest
+    timeout: 90
+    harness_config:
+      pytest_root:
+        - pytest/test_mctp_i2c_smbus_echo.py
+      required_devices:
+        - platform: frdm_mcxn947/mcxn947/cpu0
+          application: sample.pmci.mctp.i2c_smbus_echo.responder
+    extra_configs:
+      - CONFIG_MCTP_I2C_SMBUS_ECHO_COUNT=20
+      - CONFIG_MCTP_I2C_SMBUS_ECHO_INTERVAL_MS=50
+    extra_args:
+      - CONF_FILE="prj.conf;prj_requester.conf"
+      - EXTRA_DTC_OVERLAY_FILE=boards/frdm_mcxn947_mcxn947_cpu0_requester.overlay
+  sample.pmci.mctp.i2c_smbus_echo.responder:
+    platform_allow:
+      - frdm_mcxn947/mcxn947/cpu0
+    build_only: true
+    extra_args:
+      - CONF_FILE="prj.conf;prj_responder.conf"
+      - EXTRA_DTC_OVERLAY_FILE=boards/frdm_mcxn947_mcxn947_cpu0_responder.overlay
