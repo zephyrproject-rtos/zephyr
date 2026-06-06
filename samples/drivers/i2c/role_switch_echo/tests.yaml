@@ -1,0 +1,33 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: I2C Role-Switch Echo
+common:
+  tags:
+    - i2c
+    - multidut
+    - pytest
+tests:
+  sample.drivers.i2c.role_switch_echo.requester:
+    platform_allow:
+      - frdm_mcxn947/mcxn947/cpu0
+    harness: pytest
+    timeout: 90
+    harness_config:
+      pytest_root:
+        - pytest/test_role_switch_echo.py
+      required_devices:
+        - platform: frdm_mcxn947/mcxn947/cpu0
+          application: sample.drivers.i2c.role_switch_echo.responder
+    extra_configs:
+      - CONFIG_ROLE_SWITCH_ECHO_COUNT=20
+      - CONFIG_ROLE_SWITCH_ECHO_INTERVAL_MS=50
+    extra_args:
+      - CONF_FILE="prj.conf;prj_requester.conf"
+  sample.drivers.i2c.role_switch_echo.responder:
+    platform_allow:
+      - frdm_mcxn947/mcxn947/cpu0
+    build_only: true
+    extra_args:
+      - CONF_FILE="prj.conf;prj_responder.conf"
