@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -200,7 +202,16 @@ class HardwareAdapter(DeviceAdapter):
 
     def _run_custom_script(self, script_path: str | Path, timeout: float) -> None:
         build_dir = self.device_config.current_build_dir or self.device_config.build_dir
-        command = [str(script_path), *self._generate_device_args(build_dir)]
+        posix = os.name != 'nt'
+        try:
+            tokens = shlex.split(str(script_path), posix=posix)
+        except ValueError as err:
+            msg = f"Failed to parse custom script '{script_path}': {err}"
+            logger.error(msg)
+            return
+        if os.name == 'nt':
+            tokens = [token.strip('"') for token in tokens]
+        command = tokens + self._generate_device_args(build_dir)
         with subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)
