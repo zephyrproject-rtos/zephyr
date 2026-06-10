@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -200,7 +201,7 @@ class HardwareAdapter(DeviceAdapter):
 
     def _run_custom_script(self, script_path: str | Path, timeout: float) -> None:
         build_dir = self.device_config.current_build_dir or self.device_config.build_dir
-        command = [str(script_path), *self._generate_device_args(build_dir)]
+        command = shlex.split(str(script_path)) + self._generate_device_args(build_dir)
         with subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)

@@ -563,9 +563,9 @@ class DeviceHandler(Handler):
 
         return args
 
-    def run_custom_script(self, script, timeout):
+    def run_custom_script(self, script_path: str | Path, timeout: float):
         hardware = self.instance.reserved_duts[0]
-        command = [script, *self._create_device_args(hardware)]
+        command = shlex.split(str(script_path)) + self._create_device_args(hardware)
         with subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)
@@ -576,7 +576,7 @@ class DeviceHandler(Handler):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.communicate()
-                logger.error(f"{script} timed out")
+                logger.error(f"{script_path} timed out")
 
     def _create_flash_command(self, hardware):
         flash_command = next(csv.reader([self.options.flash_command]))
