@@ -171,20 +171,28 @@ static void pl011_poll_out(const struct device *dev,
 static int pl011_err_check(const struct device *dev)
 {
 	int errors = 0;
+	uint32_t rsr;
 
-	if (get_uart(dev)->rsr & PL011_RSR_ECR_OE) {
+	/* RSR latches errors from the most recent DR read.
+	 * Writing any value to ECR (same address, write side) clears
+	 * all error flags.
+	 */
+	rsr = get_uart(dev)->rsr;
+	get_uart(dev)->rsr = 0;
+
+	if (rsr & PL011_RSR_ECR_OE) {
 		errors |= UART_ERROR_OVERRUN;
 	}
 
-	if (get_uart(dev)->rsr & PL011_RSR_ECR_BE) {
+	if (rsr & PL011_RSR_ECR_BE) {
 		errors |= UART_BREAK;
 	}
 
-	if (get_uart(dev)->rsr & PL011_RSR_ECR_PE) {
+	if (rsr & PL011_RSR_ECR_PE) {
 		errors |= UART_ERROR_PARITY;
 	}
 
-	if (get_uart(dev)->rsr & PL011_RSR_ECR_FE) {
+	if (rsr & PL011_RSR_ECR_FE) {
 		errors |= UART_ERROR_FRAMING;
 	}
 
@@ -410,7 +418,10 @@ static void pl011_irq_err_disable(const struct device *dev)
 
 static int pl011_irq_is_pending(const struct device *dev)
 {
-	return pl011_irq_rx_ready(dev) || pl011_irq_tx_ready(dev);
+	volatile struct pl011_regs *uart = get_uart(dev);
+
+	return pl011_irq_rx_ready(dev) || pl011_irq_tx_ready(dev) ||
+	       (uart->mis & PL011_IMSC_ERROR_MASK);
 }
 
 static int pl011_irq_update(const struct device *dev)
@@ -605,6 +616,15 @@ static int pl011_init(const struct device *dev)
 void pl011_isr(const struct device *dev)
 {
 	struct pl011_data *data = dev->data;
+	volatile struct pl011_regs *uart = get_uart(dev);
+
+	/* Clear error interrupts (OE, BE, PE, FE) so they don't
+	 * re-fire endlessly.  The error status is still available
+	 * via uart_err_check() which reads RSR.
+	 */
+	if (uart->mis & PL011_IMSC_ERROR_MASK) {
+		uart->icr = uart->mis & PL011_IMSC_ERROR_MASK;
+	}
 
 	/* Verify if the callback has been registered */
 	if (data->irq_cb) {
