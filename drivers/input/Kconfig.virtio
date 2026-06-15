@@ -5,7 +5,7 @@ config INPUT_VIRTIO
 	bool "VIRTIO input device driver"
 	default y
 	depends on DT_HAS_VIRTIO_INPUT_ENABLED
-	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+	depends on PCIE_HOST_HAS_DRIVER || \
 		!$(dt_compat_on_bus,$(DT_COMPAT_VIRTIO_INPUT),pcie)
 	select VIRTIO
 	help

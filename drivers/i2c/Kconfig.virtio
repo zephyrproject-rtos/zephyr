@@ -5,7 +5,7 @@ config I2C_VIRTIO
 	bool "VIRTIO I2C adapter driver"
 	default y
 	depends on DT_HAS_VIRTIO_I2C_ENABLED
-	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+	depends on PCIE_HOST_HAS_DRIVER || \
 		!$(dt_compat_on_bus,$(DT_COMPAT_VIRTIO_I2C),pcie)
 	select VIRTIO
 	help

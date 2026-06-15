@@ -4,7 +4,8 @@
 config ETH_INTEL_PLAT
 	bool "Intel Ethernet parent Platform device driver"
 	depends on DT_HAS_INTEL_ETH_PLAT_ENABLED
-	depends on PCIE_HOST
+	depends on PCIE_HOST_HAS_DRIVER
+	select PCIE_HOST
 	help
 	  Enable Platform driver to retrieve the MMIO mapping details and
 	  share them with all the child devices such as MDIO, PHY, MAC

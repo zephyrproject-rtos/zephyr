@@ -246,6 +246,9 @@ config REBOOT_RST_CNT
 
 endchoice
 
+configdefault PCIE
+	default y if DT_HAS_PCIE_CONTROLLER_ENABLED
+
 config PCIE_MMIO_CFG
 	bool "Use MMIO PCI configuration space access"
 	select ACPI

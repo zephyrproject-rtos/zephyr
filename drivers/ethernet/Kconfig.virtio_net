@@ -5,7 +5,7 @@ menuconfig ETH_VIRTIO_NET
 	bool "VIRTIO networking paravirtualization device driver"
 	default y
 	depends on DT_HAS_VIRTIO_NET_ENABLED
-	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+	depends on PCIE_HOST_HAS_DRIVER || \
 		!$(dt_compat_on_bus,$(DT_COMPAT_VIRTIO_NET),pcie)
 	select VIRTIO
 

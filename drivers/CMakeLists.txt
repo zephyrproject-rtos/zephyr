@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
 # FIXME: SHADOW_VARS: Remove this once we have enabled -Wshadow globally.
@@ -9,7 +10,6 @@ add_definitions(-D__ZEPHYR_SUPERVISOR__)
 add_subdirectory(firmware)
 add_subdirectory(interrupt_controller)
 add_subdirectory(misc)
-add_subdirectory(pcie)
 add_subdirectory(usb)
 add_subdirectory(usb_c)
 
@@ -76,6 +76,7 @@ add_subdirectory_ifdef(CONFIG_MUX mux)
 add_subdirectory_ifdef(CONFIG_NET_DRIVERS net)
 add_subdirectory_ifdef(CONFIG_OPAMP opamp)
 add_subdirectory_ifdef(CONFIG_OTP otp)
+add_subdirectory_ifdef(CONFIG_PCIE pcie)
 add_subdirectory_ifdef(CONFIG_PECI peci)
 add_subdirectory_ifdef(CONFIG_PINCTRL pinctrl)
 add_subdirectory_ifdef(CONFIG_PM_CPU_OPS pm_cpu_ops)

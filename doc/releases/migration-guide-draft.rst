@@ -1042,6 +1042,18 @@ PCIe
   mastering; dependent drivers such as NVMe, ivshmem and IGC fail to initialize. This is
   intentional: use a 64-bit MSI capability or a target address below 4 GiB. (:github:`124156`)
 
+* Set :kconfig:option:`CONFIG_PCIE` to ``y`` to enable PCIe controller drivers. On x86, PCIe
+  defaults to enabled when a ``pcie-controller`` devicetree node is enabled.
+
+  PCIe device drivers that previously selected ``CONFIG_PCIE`` now select
+  :kconfig:option:`CONFIG_PCIE_HOST` when PCIe is enabled and host support is available.
+  On non-x86 targets, ``CONFIG_PCIE=y`` alone no longer enables host support. If your application
+  uses the PCIe host API directly and no enabled driver selects ``CONFIG_PCIE_HOST``, set
+  ``CONFIG_PCIE_HOST=y``.
+
+  To disable host or endpoint support, disable the drivers that select it before setting
+  ``CONFIG_PCIE_HOST=n`` or ``CONFIG_PCIE_ENDPOINT=n``.
+
 * Rename PCIe host logging options from ``CONFIG_PCIE_LOG_LEVEL_*`` to
   ``CONFIG_PCIE_HOST_LOG_LEVEL_*``. For example, replace ``CONFIG_PCIE_LOG_LEVEL_DBG=y`` with
   ``CONFIG_PCIE_HOST_LOG_LEVEL_DBG=y``.

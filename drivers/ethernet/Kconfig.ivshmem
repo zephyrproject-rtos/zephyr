@@ -5,7 +5,7 @@
 
 menuconfig ETH_IVSHMEM
 	bool "Inter-VM shared memory Ethernet driver"
-	depends on X86 || PCIE_HOST_HAS_DRIVER
+	depends on PCIE_HOST_HAS_DRIVER
 	select PCIE_HOST
 	select VIRTUALIZATION
 	select IVSHMEM_V2

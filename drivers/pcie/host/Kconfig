@@ -4,11 +4,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig PCIE_HOST
-	bool "New PCI/PCIe Root Complex support"
-	default y if DT_HAS_PCIE_CONTROLLER_ENABLED
-	depends on X86 || PCIE_HOST_HAS_DRIVER
-	help
-	  This option enables support for new PCI(e) drivers.
+	bool "PCIe Root Complex support"
+	default y if X86
+	depends on PCIE_HOST_HAS_DRIVER
 
 if PCIE_HOST
 

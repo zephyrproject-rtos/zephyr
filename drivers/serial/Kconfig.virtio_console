@@ -6,7 +6,7 @@ menuconfig UART_VIRTIO_CONSOLE
 	default y
 	select VIRTIO
 	depends on DT_HAS_VIRTIO_CONSOLE_ENABLED
-	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+	depends on PCIE_HOST_HAS_DRIVER || \
 		!$(dt_compat_on_bus,$(DT_COMPAT_VIRTIO_CONSOLE),pcie)
 	select SERIAL_HAS_POST_KERNEL_INIT
 

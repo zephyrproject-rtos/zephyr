@@ -5,7 +5,7 @@ config INTEL_EMMC_HOST
 	bool "EMMC driver"
 	select SDHC_SUPPORTS_NATIVE_MODE
 	select EVENTS
-	depends on (X86 || PCIE_HOST_HAS_DRIVER) || \
+	depends on PCIE_HOST_HAS_DRIVER || \
 		!$(dt_compat_on_bus,$(DT_COMPAT_INTEL_EMMC_HOST),pcie)
 	select PCIE_HOST if $(dt_compat_on_bus,$(DT_COMPAT_INTEL_EMMC_HOST),pcie)
 	select DYNAMIC_INTERRUPTS if $(dt_compat_on_bus,$(DT_COMPAT_INTEL_EMMC_HOST),pcie)

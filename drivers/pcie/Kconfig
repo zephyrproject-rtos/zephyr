@@ -1,6 +1,17 @@
+# SPDX-FileCopyrightText: Copyright (c) 2019 Intel Corporation
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
 # PCIe RC/EP drivers configuration options
 
 ZEPHYR_PCIE_CONTROLLER := zephyr,pcie-controller
+
+menuconfig PCIE
+	bool "PCI Express support"
+	help
+	  Enable PCI/PCIe controller, host and endpoint driver configuration.
+
+if PCIE
 
 config PCIE_HOST_HAS_DRIVER
 	bool
@@ -8,6 +19,8 @@ config PCIE_HOST_HAS_DRIVER
 config PCIE_ENDPOINT_HAS_DRIVER
 	bool
 
+source "drivers/pcie/controller/Kconfig"
 source "drivers/pcie/host/Kconfig"
 source "drivers/pcie/endpoint/Kconfig"
-source "drivers/pcie/controller/Kconfig"
+
+endif # PCIE
