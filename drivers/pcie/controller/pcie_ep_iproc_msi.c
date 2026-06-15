@@ -1,5 +1,5 @@
 /*
- * Copyright 2020 Broadcom
+ * SPDX-FileCopyrightText: Copyright 2020 Broadcom
  *
  * SPDX-License-Identifier: Apache-2.0
  */
