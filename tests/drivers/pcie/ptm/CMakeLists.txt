@@ -6,4 +6,4 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(pcie_ptm)
 
 target_sources(app PRIVATE src/main.c)
-target_compile_definitions(app PRIVATE CONFIG_PCIE_LOG_LEVEL=0)
+target_compile_definitions(app PRIVATE CONFIG_PCIE_HOST_LOG_LEVEL=0)

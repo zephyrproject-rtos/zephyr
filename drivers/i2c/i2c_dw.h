@@ -1,7 +1,7 @@
 /* i2c_dw.h - header for Design Ware I2C operations */
 
 /*
- * Copyright (c) 2015 Intel Corporation
+ * SPDX-FileCopyrightText: Copyright (c) 2015 Intel Corporation
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -17,7 +17,7 @@
 #define I2C_DW_PINCTRL_ENABLED DT_ANY_INST_HAS_PROP_STATUS_OKAY(pinctrl_0)
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(pcie)
-BUILD_ASSERT(IS_ENABLED(CONFIG_PCIE), "DW I2C in DT needs CONFIG_PCIE");
+BUILD_ASSERT(IS_ENABLED(CONFIG_PCIE_HOST), "DW I2C in DT needs CONFIG_PCIE_HOST");
 #include <zephyr/drivers/pcie/pcie.h>
 #endif
 

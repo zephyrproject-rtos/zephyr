@@ -1,4 +1,4 @@
-# Copyright (c) 2025 Intel Corporation
+# SPDX-FileCopyrightText: Copyright (c) 2025 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig ETH_INTEL_IGC
@@ -6,6 +6,7 @@ menuconfig ETH_INTEL_IGC
 	default y
 	depends on DT_HAS_INTEL_IGC_MAC_ENABLED
 	select ETH_PHY_DRIVER
+	select PCIE_HOST
 	select PCIE_MSI_MULTI_VECTOR
 	select PCIE_MSI_X
 	help

@@ -1,6 +1,6 @@
 # Virtualization drivers configuration options
 
-# Copyright (c) 2015-2020 Intel Corporation
+# SPDX-FileCopyrightText: Copyright (c) 2015-2020 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig VIRTUALIZATION
@@ -14,7 +14,7 @@ if VIRTUALIZATION
 
 config IVSHMEM
 	bool "Inter-VM shared memory device (ivshmem)"
-	depends on PCIE
+	depends on PCIE_HOST
 	help
 	  This will enable support of qemu's ivshmem device, which is also
 	  present in ACRN hypervisor, and lets VM sharing memory with each

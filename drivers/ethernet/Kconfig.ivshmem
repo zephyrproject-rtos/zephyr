@@ -1,11 +1,11 @@
 # IVSHMEM Ethernet driver configuration options
 
-# Copyright (c) 2023 Enphase Energy
+# SPDX-FileCopyrightText: Copyright (c) 2023 Enphase Energy
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig ETH_IVSHMEM
 	bool "Inter-VM shared memory Ethernet driver"
-	select PCIE
+	select PCIE_HOST
 	select VIRTUALIZATION
 	select IVSHMEM_V2
 	select IVSHMEM_DOORBELL

@@ -1042,6 +1042,10 @@ PCIe
   mastering; dependent drivers such as NVMe, ivshmem and IGC fail to initialize. This is
   intentional: use a 64-bit MSI capability or a target address below 4 GiB. (:github:`124156`)
 
+* Rename PCIe host logging options from ``CONFIG_PCIE_LOG_LEVEL_*`` to
+  ``CONFIG_PCIE_HOST_LOG_LEVEL_*``. For example, replace ``CONFIG_PCIE_LOG_LEVEL_DBG=y`` with
+  ``CONFIG_PCIE_HOST_LOG_LEVEL_DBG=y``.
+
 Pin Control
 ===========
 

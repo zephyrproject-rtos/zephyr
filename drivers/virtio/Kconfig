@@ -1,4 +1,4 @@
-# Copyright (c) 2024 Antmicro <www.antmicro.com>
+# SPDX-FileCopyrightText: Copyright (c) 2024 Antmicro <www.antmicro.com>
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig VIRTIO
@@ -16,7 +16,7 @@ config VIRTIO_PCI
 	bool "Support for VIRTIO over PCI"
 	default y
 	depends on DT_HAS_VIRTIO_PCI_ENABLED
-	select PCIE
+	select PCIE_HOST
 	help
 	  Enable options for VIRTIO over PCI
 

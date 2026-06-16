@@ -1,4 +1,4 @@
-# Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
+# SPDX-FileCopyrightText: Copyright (c) 2019 Carlo Caione <ccaione@baylibre.com>
 # SPDX-License-Identifier: Apache-2.0
 
 if BOARD_QEMU_CORTEX_A53
@@ -19,15 +19,15 @@ configdefault ETH_DRIVER
 
 # QEMU PCI requires at least 256M of virtual space
 config KERNEL_VM_SIZE
-	default 0x80000000 if PCIE
+	default 0x80000000 if PCIE_HOST
 
 # QEMU PCI requires physical addresses with more than 32 bits
 choice ARM64_VA_BITS
-	default ARM64_VA_BITS_40 if PCIE
+	default ARM64_VA_BITS_40 if PCIE_HOST
 endchoice
 
 choice ARM64_PA_BITS
-	default ARM64_PA_BITS_40 if PCIE
+	default ARM64_PA_BITS_40 if PCIE_HOST
 endchoice
 
 if QEMU_ICOUNT
