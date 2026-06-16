@@ -1,18 +1,34 @@
 /*
  * Copyright 2022 Nordic Semiconductor ASA
  * Copyright 2023 Meta Platforms
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/regulator.h>
 #include <zephyr/sys/util.h>
+#include "regulator_common.h"
 
 static void regulator_delay(uint32_t delay_us)
 {
 	if (delay_us > 0U) {
 		k_sleep(K_USEC(delay_us));
 	}
+}
+
+void regulator_lock(struct regulator_common_data *reg_data)
+{
+#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
+	(void)k_mutex_lock(&reg_data->lock, K_FOREVER);
+#endif
+}
+
+void regulator_unlock(struct regulator_common_data *reg_data)
+{
+#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
+	(void)k_mutex_unlock(&reg_data->lock);
+#endif
 }
 
 void regulator_common_data_init(const struct device *dev)
@@ -42,8 +58,8 @@ int regulator_common_init(const struct device *dev, bool is_enabled)
 
 	if (REGULATOR_ACTIVE_DISCHARGE_GET_BITS(config->flags) !=
 	    REGULATOR_ACTIVE_DISCHARGE_DEFAULT) {
-		ret = regulator_set_active_discharge(dev,
-		    (bool)REGULATOR_ACTIVE_DISCHARGE_GET_BITS(config->flags));
+		ret = regulator_set_active_discharge(
+			dev, (bool)REGULATOR_ACTIVE_DISCHARGE_GET_BITS(config->flags));
 		if (ret < 0) {
 			return ret;
 		}
@@ -121,13 +137,11 @@ int regulator_enable(const struct device *dev)
 	}
 
 	/* regulator must stay always on */
-	if  ((config->flags & REGULATOR_ALWAYS_ON) != 0U) {
+	if ((config->flags & REGULATOR_ALWAYS_ON) != 0U) {
 		return 0;
 	}
 
-#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	(void)k_mutex_lock(&data->lock, K_FOREVER);
-#endif
+	regulator_lock(data);
 
 	data->refcnt++;
 
@@ -140,9 +154,7 @@ int regulator_enable(const struct device *dev)
 		}
 	}
 
-#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	k_mutex_unlock(&data->lock);
-#endif
+	regulator_unlock(data);
 
 	return ret;
 }
@@ -156,13 +168,9 @@ bool regulator_is_enabled(const struct device *dev)
 	if ((config->flags & REGULATOR_ALWAYS_ON) != 0U) {
 		enabled = true;
 	} else {
-#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-		(void)k_mutex_lock(&data->lock, K_FOREVER);
-#endif
+		regulator_lock(data);
 		enabled = data->refcnt != 0;
-#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-		k_mutex_unlock(&data->lock);
-#endif
+		regulator_unlock(data);
 	}
 
 	return enabled;
@@ -181,13 +189,11 @@ int regulator_disable(const struct device *dev)
 	}
 
 	/* regulator must stay always on */
-	if  ((config->flags & REGULATOR_ALWAYS_ON) != 0U) {
+	if ((config->flags & REGULATOR_ALWAYS_ON) != 0U) {
 		return 0;
 	}
 
-#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	(void)k_mutex_lock(&data->lock, K_FOREVER);
-#endif
+	regulator_lock(data);
 
 	if (data->refcnt > 0) {
 		data->refcnt--;
@@ -200,15 +206,12 @@ int regulator_disable(const struct device *dev)
 		}
 	}
 
-#ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	k_mutex_unlock(&data->lock);
-#endif
+	regulator_unlock(data);
 
 	return ret;
 }
 
-bool regulator_is_supported_voltage(const struct device *dev, int32_t min_uv,
-				    int32_t max_uv)
+bool regulator_is_supported_voltage(const struct device *dev, int32_t min_uv, int32_t max_uv)
 {
 	const struct regulator_common_config *config = dev->config;
 	unsigned int volt_cnt;
@@ -233,8 +236,7 @@ bool regulator_is_supported_voltage(const struct device *dev, int32_t min_uv,
 	return false;
 }
 
-int regulator_set_voltage(const struct device *dev, int32_t min_uv,
-			  int32_t max_uv)
+int regulator_set_voltage(const struct device *dev, int32_t min_uv, int32_t max_uv)
 {
 	const struct regulator_common_config *config = dev->config;
 	const struct regulator_driver_api *api = dev->api;
@@ -251,8 +253,7 @@ int regulator_set_voltage(const struct device *dev, int32_t min_uv,
 	return api->set_voltage(dev, MAX(min_uv, config->min_uv), MIN(max_uv, config->max_uv));
 }
 
-int regulator_set_current_limit(const struct device *dev, int32_t min_ua,
-				int32_t max_ua)
+int regulator_set_current_limit(const struct device *dev, int32_t min_ua, int32_t max_ua)
 {
 	const struct regulator_common_config *config = dev->config;
 	const struct regulator_driver_api *api = dev->api;
