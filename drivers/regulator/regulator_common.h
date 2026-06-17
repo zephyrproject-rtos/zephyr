@@ -8,8 +8,17 @@
 
 #include <zephyr/drivers/regulator.h>
 
+#define IS_REGULATOR_OP_SUPPORTED(api, op) ((api)->op != NULL)
+
 void regulator_lock(struct regulator_common_data *reg_data);
 
 void regulator_unlock(struct regulator_common_data *reg_data);
+
+int regulator_check_voltage_constraint(const struct device *dev, int32_t min_uv, int32_t max_uv);
+
+int regulator_check_mode_constraint(const struct device *dev, regulator_mode_t mode);
+
+int regulator_check_current_limit_constraint(const struct device *dev, int32_t min_ua,
+					    int32_t max_ua);
 
 #endif /* ZEPHYR_DRIVERS_REGULATOR_REGULATOR_COMMON_H_ */

@@ -236,61 +236,104 @@ bool regulator_is_supported_voltage(const struct device *dev, int32_t min_uv, in
 	return false;
 }
 
-int regulator_set_voltage(const struct device *dev, int32_t min_uv, int32_t max_uv)
+int regulator_check_voltage_constraint(const struct device *dev, int32_t min_uv, int32_t max_uv)
 {
 	const struct regulator_common_config *config = dev->config;
-	const struct regulator_driver_api *api = dev->api;
-
-	if (api->set_voltage == NULL) {
-		return -ENOSYS;
-	}
 
 	/* voltage may not be allowed, even if supported */
 	if ((min_uv > config->max_uv) || (max_uv < config->min_uv)) {
 		return -EINVAL;
 	}
 
+	return 0;
+}
+
+int regulator_set_voltage(const struct device *dev, int32_t min_uv, int32_t max_uv)
+{
+	const struct regulator_driver_api *api = dev->api;
+	const struct regulator_common_config *config = dev->config;
+	int ret;
+
+	if (!IS_REGULATOR_OP_SUPPORTED(api, set_voltage)) {
+		return -ENOSYS;
+	}
+
+	ret = regulator_check_voltage_constraint(dev, min_uv, max_uv);
+
+	if (ret < 0) {
+		return ret;
+	}
+
 	return api->set_voltage(dev, MAX(min_uv, config->min_uv), MIN(max_uv, config->max_uv));
 }
 
-int regulator_set_current_limit(const struct device *dev, int32_t min_ua, int32_t max_ua)
+int regulator_check_current_limit_constraint(const struct device *dev, int32_t min_ua,
+					     int32_t max_ua)
 {
 	const struct regulator_common_config *config = dev->config;
-	const struct regulator_driver_api *api = dev->api;
-
-	if (api->set_current_limit == NULL) {
-		return -ENOSYS;
-	}
 
 	/* current limit may not be allowed, even if supported */
 	if ((min_ua > config->max_ua) || (max_ua < config->min_ua)) {
 		return -EINVAL;
 	}
 
+	return 0;
+}
+
+int regulator_set_current_limit(const struct device *dev, int32_t min_ua, int32_t max_ua)
+{
+	const struct regulator_driver_api *api = dev->api;
+	const struct regulator_common_config *config = dev->config;
+	int ret;
+
+	if (!IS_REGULATOR_OP_SUPPORTED(api, set_current_limit)) {
+		return -ENOSYS;
+	}
+
+	ret = regulator_check_current_limit_constraint(dev, min_ua, max_ua);
+
+	if (ret < 0) {
+		return ret;
+	}
+
 	return api->set_current_limit(dev, MAX(min_ua, config->min_ua),
 				      MIN(max_ua, config->max_ua));
 }
 
-int regulator_set_mode(const struct device *dev, regulator_mode_t mode)
+int regulator_check_mode_constraint(const struct device *dev, regulator_mode_t mode)
 {
 	const struct regulator_common_config *config = dev->config;
-	const struct regulator_driver_api *api = dev->api;
-
-	if (api->set_mode == NULL) {
-		return -ENOSYS;
-	}
+	int ret = -ENOTSUP;
 
 	/* no mode restrictions */
 	if (config->allowed_modes_cnt == 0U) {
-		return api->set_mode(dev, mode);
+		return 0;
 	}
 
 	/* check if mode is allowed, apply if it is */
 	for (uint8_t i = 0U; i < config->allowed_modes_cnt; i++) {
 		if (mode == config->allowed_modes[i]) {
-			return api->set_mode(dev, mode);
+			return 0;
 		}
 	}
 
-	return -ENOTSUP;
+	return ret;
+}
+
+int regulator_set_mode(const struct device *dev, regulator_mode_t mode)
+{
+	const struct regulator_driver_api *api = dev->api;
+	int ret;
+
+	if (!IS_REGULATOR_OP_SUPPORTED(api, set_mode)) {
+		return -ENOSYS;
+	}
+
+	ret = regulator_check_mode_constraint(dev, mode);
+
+	if (ret < 0) {
+		return ret;
+	}
+
+	return api->set_mode(dev, mode);
 }
