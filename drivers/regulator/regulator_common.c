@@ -46,11 +46,21 @@ int regulator_common_init(const struct device *dev, bool is_enabled)
 	const struct regulator_driver_api *api = dev->api;
 	const struct regulator_common_config *config = dev->config;
 	struct regulator_common_data *data = dev->data;
-	int32_t current_uv;
+	int32_t current_uv = 0;
 	int ret;
 
 	if (config->initial_mode != REGULATOR_INITIAL_MODE_UNKNOWN) {
-		ret = regulator_set_mode(dev, config->initial_mode);
+		if (!IS_REGULATOR_OP_SUPPORTED(api, set_mode)) {
+			return -ENOSYS;
+		}
+
+		ret = regulator_check_mode_constraint(dev, config->initial_mode);
+		if (ret < 0) {
+			return ret;
+		}
+
+		ret = api->set_mode(dev, config->initial_mode);
+
 		if (ret < 0) {
 			return ret;
 		}
@@ -65,53 +75,82 @@ int regulator_common_init(const struct device *dev, bool is_enabled)
 		}
 	}
 
-	if (config->init_uv > INT32_MIN) {
-		ret = regulator_set_voltage(dev, config->init_uv, config->init_uv);
-		if (ret < 0) {
-			return ret;
+	/* If the regulator device supports voltage change and we have valid
+	 * range values, we try to match them before enabling
+	 */
+	if (IS_REGULATOR_OP_SUPPORTED(api, set_voltage)) {
+		int32_t init_uv = config->init_uv;
+
+		if (init_uv > INT32_MIN) {
+			/* voltage may not be allowed, even if supported */
+			if ((init_uv > config->max_uv) || (init_uv < config->min_uv)) {
+				return -EINVAL;
+			}
+
+			ret = api->set_voltage(dev, init_uv, init_uv);
+
+			if (ret < 0) {
+				return ret;
+			}
+		}
+
+		/* get_voltage is optional; without it there is nothing to snap */
+		if (((config->min_uv > INT32_MIN) || (config->max_uv < INT32_MAX)) &&
+		    (IS_REGULATOR_OP_SUPPORTED(api, get_voltage))) {
+			if (config->min_uv > config->max_uv) {
+				return -EINVAL;
+			}
+
+			ret = regulator_get_voltage(dev, &current_uv);
+			if (ret < 0) {
+				return ret;
+			}
+
+			/* Snap to closest interval value if out of range */
+			if (current_uv < config->min_uv) {
+				ret = api->set_voltage(dev, config->min_uv, config->min_uv);
+				if (ret < 0) {
+					return ret;
+				}
+			} else if (current_uv > config->max_uv) {
+				ret = api->set_voltage(dev, config->max_uv, config->max_uv);
+				if (ret < 0) {
+					return ret;
+				}
+			}
 		}
 	}
 
 	if (config->init_ua > INT32_MIN) {
-		ret = regulator_set_current_limit(dev, config->init_ua, config->init_ua);
+		if (!IS_REGULATOR_OP_SUPPORTED(api, set_current_limit)) {
+			return -ENOSYS;
+		}
+
+		ret = regulator_check_current_limit_constraint(dev, config->init_ua,
+							       config->init_ua);
+		if (ret < 0) {
+			return ret;
+		}
+
+		ret = api->set_current_limit(dev, config->init_ua, config->init_ua);
 		if (ret < 0) {
 			return ret;
 		}
 	}
 
-	/* If we have valid range values, we try to match them before enabling */
-	if ((config->min_uv > INT32_MIN) || (config->max_uv < INT32_MAX)) {
-
-		ret = regulator_get_voltage(dev, &current_uv);
-		/* get_voltage is optional; without it there is nothing to snap */
-		if (ret == -ENOSYS) {
-			goto skip_range_snap;
-		}
-		if (ret < 0) {
-			return ret;
-		}
-
-		/* Snap to closest interval value if out of range */
-		if (current_uv < config->min_uv) {
-			ret = regulator_set_voltage(dev, config->min_uv, config->min_uv);
-			if (ret < 0) {
-				return ret;
-			}
-		} else if (current_uv > config->max_uv) {
-			ret = regulator_set_voltage(dev, config->max_uv, config->max_uv);
-			if (ret < 0) {
-				return ret;
-			}
-		}
-	}
-
-skip_range_snap:
 	if (is_enabled) {
 		data->refcnt++;
 		if ((config->flags & REGULATOR_BOOT_OFF) != 0U) {
-			return regulator_disable(dev);
+			if (!IS_REGULATOR_OP_SUPPORTED(api, disable)) {
+				return -ENOSYS;
+			}
+			return api->disable(dev);
 		}
 	} else if ((config->flags & REGULATOR_INIT_ENABLED) != 0U) {
+		if (!IS_REGULATOR_OP_SUPPORTED(api, enable)) {
+			return -ENOSYS;
+		}
+
 		ret = api->enable(dev);
 		if (ret < 0) {
 			return ret;
