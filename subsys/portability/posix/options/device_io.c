@@ -12,6 +12,7 @@
 #include <zephyr/posix/poll.h>
 #include <zephyr/posix/unistd.h>
 #include <zephyr/posix/sys/select.h>
+#include <zephyr/sys/zvfs_fs.h>
 
 /* prototypes for external, not-yet-public, functions in fdtable.c or fs.c */
 FILE *zvfs_fdopen(int fd, const char *mode);
@@ -65,7 +66,6 @@ int open(const char *name, int flags, ...)
 		mode = va_arg(args, int);
 		va_end(args);
 	}
-
 	return zvfs_open(name, flags, mode);
 }
 
