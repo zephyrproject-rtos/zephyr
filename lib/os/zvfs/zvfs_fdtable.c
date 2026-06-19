@@ -336,7 +336,7 @@ static ssize_t zvfs_rw(int fd, void *buf, size_t sz, bool is_write, const size_t
 			res = fdtable[fd].vtable->read_offs(fdtable[fd].obj, buf, sz, *off);
 		}
 	}
-	if (res > 0 && prw && from_offset == NULL) {
+	if (res > 0 && from_offset == NULL) {
 		/*
 		 * only update the fd offset when from_offset is not specified
 		 * See pread() / pwrite()
