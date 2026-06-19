@@ -11,6 +11,44 @@
 
 #define INVALID_TRIGGER_SETTING 7
 
+ZTEST_USER(i2s_errors, test_i2s_invalid_channel_mask)
+{
+	const struct device *devices[] = {dev_i2s_rx, dev_i2s_tx};
+	const enum i2s_dir directions[] = {I2S_DIR_RX, I2S_DIR_TX};
+	const uint32_t masks[] = {BIT_MASK(2), BIT(2)};
+	struct i2s_config cfg = {
+		.word_size = 16U,
+		.channels = 2U,
+		.format = I2S_FMT_DATA_FORMAT_I2S,
+		.frame_clk_freq = FRAME_CLK_FREQ,
+		.block_size = BLOCK_SIZE,
+		.timeout = TIMEOUT,
+	};
+
+	for (size_t dir = 0; dir < ARRAY_SIZE(directions); dir++) {
+		cfg.mem_slab = (directions[dir] == I2S_DIR_RX) ? &rx_mem_slab : &tx_mem_slab;
+		cfg.options = (directions[dir] == I2S_DIR_RX)
+				      ? I2S_OPT_FRAME_CLK_TARGET | I2S_OPT_BIT_CLK_TARGET
+				      : I2S_OPT_FRAME_CLK_CONTROLLER | I2S_OPT_BIT_CLK_CONTROLLER;
+		if (!IS_ENABLED(CONFIG_I2S_TEST_USE_GPIO_LOOPBACK)) {
+			cfg.options |= I2S_OPT_LOOPBACK;
+		}
+		for (size_t mask = 0; mask < ARRAY_SIZE(masks); mask++) {
+			int ret;
+
+			cfg.tdm.channel_disable_mask = 0U;
+			ret = i2s_configure(devices[dir], directions[dir], &cfg);
+			zassert_equal(ret, 0, "dir %d rejected the zero-mask configuration",
+				      directions[dir]);
+
+			cfg.tdm.channel_disable_mask = masks[mask];
+			ret = i2s_configure(devices[dir], directions[dir], &cfg);
+			zassert_equal(ret, -EINVAL, "dir %d accepted invalid mask 0x%x",
+				      directions[dir], masks[mask]);
+		}
+	}
+}
+
 ZTEST_USER(i2s_errors, test_i2s_improper_configuration)
 {
 	int err;
