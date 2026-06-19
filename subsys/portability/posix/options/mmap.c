@@ -11,12 +11,11 @@
 #include <zephyr/kernel.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/sys/fdtable.h>
+#include <zephyr/sys/zvfs.h>
 #include <zephyr/posix/sys/mman.h>
 #include <zephyr/posix/unistd.h>
 
 #define _page_size COND_CODE_1(CONFIG_MMU, (CONFIG_MMU_PAGE_SIZE), (CONFIG_POSIX_PAGE_SIZE))
-
-int zvfs_ioctl(int fd, int cmd, va_list args);
 
 static int p2z(int prot, int pflags)
 {

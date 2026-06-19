@@ -9,6 +9,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/posix/stropts.h>
+#include <zephyr/sys/zvfs.h>
 
 int putmsg(int fildes, const struct strbuf *ctlptr, const struct strbuf *dataptr, int flags)
 {
@@ -81,8 +82,6 @@ int isastream(int fildes)
 	errno = ENOSYS;
 	return -1;
 }
-
-extern int zvfs_ioctl(int fd, unsigned long request, va_list args);
 
 int ioctl(int fd, unsigned long request, ...)
 {
