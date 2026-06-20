@@ -15,7 +15,6 @@ int z_impl_zephyr_fputc(int a, FILE *out)
 	return 0;
 }
 
-#ifdef CONFIG_POSIX_DEVICE_IO
 int z_impl_zephyr_write_stdout(const void *buffer, int nbytes)
 {
 	const char *buf = buffer;
@@ -33,7 +32,6 @@ static inline int z_vrfy_zephyr_write_stdout(const void *buf, int nbytes)
 	return z_impl_zephyr_write_stdout(buf, nbytes);
 }
 #include <zephyr/syscalls/zephyr_write_stdout_mrsh.c>
-#endif
 #endif
 
 #ifdef CONFIG_USERSPACE

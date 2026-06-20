@@ -13,6 +13,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -60,6 +61,70 @@ struct fd_entry *zvfs_fd_entry_get(int fd);
  *         open.
  */
 struct fd_entry *zvfs_fd_syscall_verify(int fd);
+
+/**
+ * @brief Tell whether an object type supports I/O at an explicit offset.
+ *
+ * @param mode Object type, as ZVFS_MODE_* bits.
+ *
+ * @return true for regular files and shared memory objects, false otherwise.
+ */
+bool supports_pread_pwrite(uint32_t mode);
+
+/**
+ * @brief Read from or write to a descriptor without taking the lock of its description.
+ *
+ * @param fd File descriptor.
+ * @param buf Buffer to read into or write from.
+ * @param sz Number of bytes to transfer.
+ * @param is_write true to write, false to read.
+ * @param from_offset Explicit offset, or NULL to use and advance the file offset.
+ *
+ * @return The number of bytes transferred, or -1 on error (errno is set): EBADF for a
+ *         descriptor that is not open, ENOTSUP for an explicit offset on an object that does
+ *         not support one, EIO for an object without the operation.
+ */
+int zvfs_rw_unlocked(int fd, void *buf, size_t sz, bool is_write, const size_t *from_offset);
+
+/**
+ * @brief Lock the open file description behind a stream.
+ *
+ * @param file Stream.
+ * @param timeout How long to wait for the lock.
+ *
+ * @return The result of k_mutex_lock() on the description's lock, or -1 when @p file has no
+ *         open descriptor.
+ */
+int zvfs_lock_file(FILE *file, k_timeout_t timeout);
+
+/**
+ * @brief Unlock the open file description behind a stream.
+ *
+ * @param file Stream.
+ *
+ * @return The result of k_mutex_unlock() on the description's lock, or -1 when @p file has no
+ *         open descriptor.
+ */
+int zvfs_unlock_file(FILE *file);
+
+/**
+ * @brief Read a character from a stream without taking the lock of its description.
+ *
+ * @param stream Stream.
+ *
+ * @return The character read, or EOF when none could be read.
+ */
+int zvfs_getc_unlocked(FILE *stream);
+
+/**
+ * @brief Write a character to a stream without taking the lock of its description.
+ *
+ * @param c Character to write.
+ * @param stream Stream.
+ *
+ * @return @p c, or EOF when it could not be written.
+ */
+int zvfs_putc_unlocked(int c, FILE *stream);
 
 #ifdef __cplusplus
 }
