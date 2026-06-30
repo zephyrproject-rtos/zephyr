@@ -114,7 +114,10 @@ __syscall int zvfs_ftruncate(int fd, off_t length);
  * @param cmd ZVFS control command.
  * @param arg Command argument.
  *
- * @return Command-specific result, or -1 on error (errno is set).
+ * @return Command-specific result, or -1 on error (errno is set): for @c ZVFS_F_SETLKW,
+ *         EINTR when a caught signal interrupted the wait for the lock. After a handler
+ *         installed with @c K_SIG_SA_RESTART the wait goes on instead, unless
+ *         @kconfig{CONFIG_ZVFS_SETLKW_RESTART} is disabled.
  */
 __syscall int zvfs_fcntl(int fd, int cmd, uintptr_t arg);
 
