@@ -35,9 +35,17 @@
 
 #define ZVFS_F_DUPFD 0
 /** zvfs_fcntl() command: get the descriptor flags */
+#define ZVFS_F_GETFD 1
+/** zvfs_fcntl() command: set the descriptor flags */
+#define ZVFS_F_SETFD 2
 #define ZVFS_F_GETFL 3
 #define ZVFS_F_SETFL 4
 /** zvfs_fcntl() command: get the record lock that conflicts with the one described */
+/** zvfs_fcntl() command: as ZVFS_F_DUPFD, with ZVFS_FD_CLOEXEC set on the new descriptor */
+#define ZVFS_F_DUPFD_CLOEXEC 10
+
+/** Descriptor flag: close the descriptor when its process enters a new image */
+#define ZVFS_FD_CLOEXEC 1
 
 /* File mode bits */
 #define ZVFS_MODE_IFMT   0170000

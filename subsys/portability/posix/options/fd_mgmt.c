@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -16,14 +17,26 @@
 
 int fcntl(int fd, int cmd, ...)
 {
-	int ret;
+	int arg;
 	va_list args;
 
+	switch (cmd) {
+	case ZVFS_F_DUPFD:
+	case ZVFS_F_GETFD:
+	case ZVFS_F_SETFD:
+	case ZVFS_F_GETFL:
+	case ZVFS_F_SETFL:
+		break;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+
 	va_start(args, cmd);
-	ret = zvfs_fcntl(fd, cmd, args);
+	arg = va_arg(args, int);
 	va_end(args);
 
-	return ret;
+	return zvfs_fcntl(fd, cmd, (uintptr_t)arg);
 }
 #ifdef CONFIG_POSIX_FD_MGMT_ALIAS_FCNTL
 FUNC_ALIAS(fcntl, _fcntl, int);

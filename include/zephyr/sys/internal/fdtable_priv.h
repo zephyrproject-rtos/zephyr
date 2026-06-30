@@ -36,6 +36,7 @@ struct fd_entry {
 	size_t offset;
 	/** Object type, as ZVFS_MODE_* bits */
 	uint32_t mode;
+	uint8_t fd_flags;
 };
 
 
