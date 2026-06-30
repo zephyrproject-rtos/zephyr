@@ -39,6 +39,8 @@ struct zvfs_fs_desc {
 		/** Open directory, when @c is_dir is true */
 		struct fs_dir_t dir;
 	};
+	/** Open flags (ZVFS_O_*) reported by F_GETFL */
+	int flags;
 	/** The object is a directory */
 	bool is_dir: 1;
 	/** The object is allocated */
@@ -71,6 +73,13 @@ struct zvfs_fs_desc *zvfs_fs_desc_alloc(bool is_dir);
  * @param ptr Descriptor previously returned by zvfs_fs_desc_alloc().
  */
 void zvfs_fs_desc_free(struct zvfs_fs_desc *ptr);
+
+/**
+ * @brief Drop POSIX record locks associated with a ZVFS FS object.
+ *
+ * @param obj Open file description object (zvfs_fs_desc pointer).
+ */
+void zvfs_record_lock_drop_obj(void *obj);
 
 #ifdef __cplusplus
 }

@@ -41,11 +41,44 @@
 #define ZVFS_F_GETFL 3
 #define ZVFS_F_SETFL 4
 /** zvfs_fcntl() command: get the record lock that conflicts with the one described */
+#define ZVFS_F_GETLK 5
+/** zvfs_fcntl() command: set or clear a record lock without waiting */
+#define ZVFS_F_SETLK 6
+/** zvfs_fcntl() command: set or clear a record lock, waiting while another conflicts */
+#define ZVFS_F_SETLKW 7
 /** zvfs_fcntl() command: as ZVFS_F_DUPFD, with ZVFS_FD_CLOEXEC set on the new descriptor */
 #define ZVFS_F_DUPFD_CLOEXEC 10
 
 /** Descriptor flag: close the descriptor when its process enters a new image */
 #define ZVFS_FD_CLOEXEC 1
+
+/** Record lock type: shared (read) lock */
+#define ZVFS_F_RDLCK 1
+/** Record lock type: exclusive (write) lock */
+#define ZVFS_F_WRLCK 2
+/** Record lock type: unlock */
+#define ZVFS_F_UNLCK 3
+
+/** Offset origin: the start of the file */
+#define ZVFS_SEEK_SET 0
+/** Offset origin: the current offset */
+#define ZVFS_SEEK_CUR 1
+/** Offset origin: the end of the file */
+#define ZVFS_SEEK_END 2
+
+/** POSIX record-lock description; layout matches @c struct flock. */
+struct zvfs_flock {
+	/** Lock type: ZVFS_F_RDLCK, ZVFS_F_WRLCK or ZVFS_F_UNLCK */
+	short l_type;
+	/** Origin of @c l_start: ZVFS_SEEK_SET, ZVFS_SEEK_CUR or ZVFS_SEEK_END */
+	short l_whence;
+	/** Offset of the first byte of the range, from @c l_whence */
+	uint64_t l_start;
+	/** Length of the range in bytes; 0 extends it to the end of the file */
+	uint64_t l_len;
+	/** Numeric ID of the process that holds the lock ZVFS_F_GETLK reports */
+	int l_pid;
+};
 
 /* File mode bits */
 #define ZVFS_MODE_IFMT   0170000

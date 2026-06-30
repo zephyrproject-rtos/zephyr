@@ -180,6 +180,21 @@ int zvfs_getc_unlocked(FILE *stream);
  */
 int zvfs_putc_unlocked(int c, FILE *stream);
 
+/**
+ * @brief Get, set or clear a record lock on a regular file.
+ *
+ * @param entry Open file description of the file.
+ * @param cmd ZVFS_F_GETLK, ZVFS_F_SETLK or ZVFS_F_SETLKW.
+ * @param lock Lock description; ZVFS_F_GETLK overwrites it with the conflicting lock, or sets
+ *             its type to ZVFS_F_UNLCK when there is none.
+ *
+ * @return 0 on success, or -1 on error (errno is set): EINVAL for an invalid argument or lock
+ *         description, EOPNOTSUPP for an object that is not a regular file, EBADF for a
+ *         directory, ENOLCK when no more locks can be recorded, EAGAIN when ZVFS_F_SETLK
+ *         meets a conflicting lock, EINTR when a signal interrupts ZVFS_F_SETLKW.
+ */
+int zvfs_record_lock_fcntl(struct fd_entry *entry, int cmd, struct zvfs_flock *lock);
+
 #ifdef __cplusplus
 }
 #endif
