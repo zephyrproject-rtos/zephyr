@@ -62,6 +62,24 @@ struct fd_entry *zvfs_fd_entry_get(int fd);
  */
 struct fd_entry *zvfs_fd_syscall_verify(int fd);
 
+/**
+ * @brief Count the references to an I/O object.
+ *
+ * @param obj I/O object.
+ *
+ * @return The number of descriptors, and with @kconfig{CONFIG_ZVFS_MMAP} of memory mappings,
+ *         that refer to @p obj; 0 when @p obj is NULL.
+ */
+int zvfs_fd_obj_refcount(void *obj);
+
+/**
+ * @brief Set the file offset of an open file description.
+ *
+ * @param entry Open file description.
+ * @param offset New offset.
+ */
+void zvfs_fd_offset_set(struct fd_entry *entry, size_t offset);
+
 /** zvfs_poll_prepare_fd() armed *pev with the fd's wait condition(s) */
 #define ZVFS_POLL_PREPARED 0
 /** zvfs_poll_prepare_fd() found the fd ready without waiting */
