@@ -10,13 +10,22 @@
 
 #define TIMEOUT_MS 500
 
-#define POOL_SIZE 28672
-
 #ifdef CONFIG_USERSPACE
 #define STACK_OBJ_SIZE K_THREAD_STACK_LEN(CONFIG_DYNAMIC_THREAD_STACK_SIZE)
 #else
 #define STACK_OBJ_SIZE K_KERNEL_STACK_LEN(CONFIG_DYNAMIC_THREAD_STACK_SIZE)
 #endif
+
+/* Heap taken by one stack. With CONFIG_GEN_PRIV_STACKS, a dynamic user stack
+ * is allocated together with its privileged stack and alignment padding.
+ */
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_GEN_PRIV_STACKS)
+#define STACK_HEAP_SIZE (2 * STACK_OBJ_SIZE + CONFIG_PRIVILEGED_STACK_SIZE)
+#else
+#define STACK_HEAP_SIZE STACK_OBJ_SIZE
+#endif
+
+#define POOL_SIZE MAX(28672, 4 * STACK_HEAP_SIZE)
 
 #define MAX_HEAP_STACKS (POOL_SIZE / STACK_OBJ_SIZE)
 
