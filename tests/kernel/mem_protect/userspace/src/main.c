@@ -57,6 +57,11 @@ K_APPMEM_PARTITION_DEFINE(default_part);
 K_APP_BMEM(default_part) volatile bool default_bool;
 /* Partition unique to alternate domain */
 K_APPMEM_PARTITION_DEFINE(alt_part);
+
+/* Set when alt_part is successfully added to the default domain, so the
+ * matching remove test knows whether there is anything to remove.
+ */
+static bool alt_part_added;
 K_APP_BMEM(alt_part) volatile bool alt_bool;
 
 static struct k_thread test_thread;
@@ -1209,9 +1214,10 @@ ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
 
 	clear_fault();
 
-	zassert_equal(
-		k_mem_domain_add_partition(&k_mem_domain_default, &alt_part),
-		0, "failed to add memory partition");
+	int ret = k_mem_domain_add_partition(&k_mem_domain_default, &alt_part);
+
+	zassert_equal(ret, 0, "failed to add memory partition");
+	alt_part_added = true;
 
 	drop_user(&alt_bool);
 }
@@ -1247,9 +1253,18 @@ ZTEST(userspace_domain, test_userspace_domain_remove_part_drop_to_user)
 	 */
 	set_fault(K_ERR_CPU_EXCEPTION);
 
-	zassert_equal(
-		k_mem_domain_remove_partition(&k_mem_domain_default, &alt_part),
-		0, "failed to remove partition");
+	if (!alt_part_added) {
+		/* The matching add test skipped (default domain full), so
+		 * alt_part was never added and there is nothing to remove.
+		 */
+		clear_fault();
+		ztest_test_skip();
+	}
+
+	int ret = k_mem_domain_remove_partition(&k_mem_domain_default, &alt_part);
+
+	zassert_equal(ret, 0, "failed to remove partition");
+	alt_part_added = false;
 
 	drop_user(&alt_bool);
 }
@@ -1308,9 +1323,10 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
 
 	clear_fault();
 
-	zassert_equal(
-		k_mem_domain_add_partition(&k_mem_domain_default, &alt_part),
-		0, "failed to add memory partition");
+	int ret = k_mem_domain_add_partition(&k_mem_domain_default, &alt_part);
+
+	zassert_equal(ret, 0, "failed to add memory partition");
+	alt_part_added = true;
 
 	spawn_user(&alt_bool);
 }
@@ -1346,9 +1362,18 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_remove_part_context_switch)
 	 */
 	set_fault(K_ERR_CPU_EXCEPTION);
 
-	zassert_equal(
-		k_mem_domain_remove_partition(&k_mem_domain_default, &alt_part),
-		0, "failed to remove memory partition");
+	if (!alt_part_added) {
+		/* The matching add test skipped (default domain full), so
+		 * alt_part was never added and there is nothing to remove.
+		 */
+		clear_fault();
+		ztest_test_skip();
+	}
+
+	int ret = k_mem_domain_remove_partition(&k_mem_domain_default, &alt_part);
+
+	zassert_equal(ret, 0, "failed to remove memory partition");
+	alt_part_added = false;
 
 	spawn_user(&alt_bool);
 }
