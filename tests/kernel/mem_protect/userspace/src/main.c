@@ -1167,6 +1167,20 @@ ZTEST(userspace_domain, test_userspace_domain_add_thread_drop_to_user)
 	drop_user(&alt_bool);
 }
 
+/* Set by an add_part test that skips, so that the remove_part test relying
+ * on the partition it adds skips too.
+ */
+static bool alt_part_add_skipped;
+
+/* The default domain has no free slot for alt_part. This happens on MPU
+ * targets with few regions once another static region, such as the gcov
+ * accounting area of CONFIG_COVERAGE_GCOV, is in use.
+ */
+static bool default_domain_is_full(void)
+{
+	return (int)k_mem_domain_default.num_partitions >= arch_mem_domain_max_partitions_get();
+}
+
 /**
  * @brief Verify a partition added to a domain is visible after dropping to user.
  *
@@ -1188,6 +1202,11 @@ ZTEST(userspace_domain, test_userspace_domain_add_thread_drop_to_user)
  */
 ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
 {
+	alt_part_add_skipped = default_domain_is_full();
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	clear_fault();
 
 	zassert_equal(
@@ -1219,6 +1238,10 @@ ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
  */
 ZTEST(userspace_domain, test_userspace_domain_remove_part_drop_to_user)
 {
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	/* We added alt_part to the default domain in the previous test,
 	 * remove it, and then try to access again.
 	 */
@@ -1278,6 +1301,11 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_thread_context_switch)
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
 {
+	alt_part_add_skipped = default_domain_is_full();
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	clear_fault();
 
 	zassert_equal(
@@ -1309,6 +1337,10 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_remove_part_context_switch)
 {
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	/* We added alt_part to the default domain in the previous test,
 	 * remove it, and then try to access again.
 	 */
