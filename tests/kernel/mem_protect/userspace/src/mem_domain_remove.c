@@ -155,6 +155,10 @@ ZTEST(userspace, test_domain_remove_partition_hole_skip)
 	};
 	k_tid_t tid;
 
+	if ((int)ARRAY_SIZE(parts) > arch_mem_domain_max_partitions_get()) {
+		ztest_test_skip();
+	}
+
 	clear_fault();
 	hole_byte_a = 0;
 	hole_byte_b = 0;
