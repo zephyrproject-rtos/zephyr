@@ -18,6 +18,10 @@
 #include <zephyr/sys/__assert.h>
 #include "rtc_utils.h"
 
+#define RTCCLK_FREQ (32768)
+/* Writes take ~ 3 RTCCLK cycles (32 kHz) to take effect. Approximate delay of 92us */
+#define WRITE_DELAY ((3 * USEC_PER_SEC) / RTCCLK_FREQ)
+
 #if defined(CONFIG_RTC_ALARM)
 #define RTC_TI_ALARM_1		0
 #define RTC_TI_ALARM_2		1
@@ -200,6 +204,8 @@ static int rtc_ti_mspm0_set_time(const struct device *dev,
 		cfg->regs->year =
 			year & (RTC_MSPM0_YEARLOW_BIN_MASK | RTC_MSPM0_YEARHIGH_BIN_MASK);
 	}
+
+	k_usleep(WRITE_DELAY);
 
 	return 0;
 }
