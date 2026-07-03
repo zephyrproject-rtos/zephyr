@@ -49,6 +49,14 @@ static struct k_thread tls_thread[NUM_THREADS];
 K_APP_BMEM(part_common) static k_tid_t tls_tid[NUM_THREADS];
 K_APP_BMEM(part_common) static enum test_result tls_result[NUM_THREADS];
 
+/* Cleared when the userspace memory domain has more partitions than the
+ * target supports (e.g. under CONFIG_COVERAGE_GCOV, whose extra static MPU
+ * region leaves too few domain partition slots on small-MPU targets). Lives
+ * in the ztest partition so the user-mode test can read it. Defaults true so
+ * non-userspace builds run.
+ */
+ZTEST_DMEM static bool tls_domain_ready = true;
+
 /* Thread data with initialized values */
 static uint8_t Z_THREAD_LOCAL thread_data8 = STATIC_DATA8;
 static uint32_t Z_THREAD_LOCAL thread_data32 = STATIC_DATA32;
@@ -243,6 +251,10 @@ ZTEST(thread_tls, test_tls_vars_are_per_thread)
  */
 ZTEST_USER(thread_tls, test_tls_vars_are_per_thread_user)
 {
+	if (IS_ENABLED(CONFIG_USERSPACE) && !tls_domain_ready) {
+		ztest_test_skip();
+	}
+
 	/* TLS test in user mode */
 	start_tls_test(K_USER | K_INHERIT_PERMS);
 }
@@ -262,6 +274,11 @@ void *thread_tls_setup(void)
 	};
 
 	parts[0] = &part_common;
+
+	if ((int)ARRAY_SIZE(parts) > arch_mem_domain_max_partitions_get()) {
+		tls_domain_ready = false;
+		return NULL;
+	}
 
 	ret = k_mem_domain_init(&dom_common, ARRAY_SIZE(parts), parts);
 	__ASSERT(ret == 0, "k_mem_domain_init() failed %d", ret);
