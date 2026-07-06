@@ -38,4 +38,40 @@
 	can4_rx_default: can4_rx_default {
 		pin = <PIN_CANFD4_RX FUNC_CANFD4_RX>;
 	};
+
+	gpio0_7_default: gpio0_7_default {
+		pin = <PIN_MSIOF5_SS2>;
+	};
+
+	gpio1_25_default: gpio1_25_default {
+		pin = <PIN_HSCK3>;
+	};
+
+	gpio1_26_default: gpio1_26_default {
+		pin = <PIN_HRTS3_N>;
+	};
+
+	gpio1_27_default: gpio1_27_default {
+		pin = <PIN_HCTS3_N>;
+	};
+
+	gpio2_4_default: gpio2_4_default {
+		pin = <PIN_RXDB_EXTFXR>;
+	};
+
+	gpio2_5_default: gpio2_5_default {
+		pin = <PIN_FXR_TXENB_N>;
+	};
+
+	gpio2_6_default: gpio2_6_default {
+		pin = <PIN_FXR_TXDB>;
+	};
+
+	gpio2_12_default: gpio2_12_default {
+		pin = <PIN_CANFD2_TX>;
+	};
+
+	gpio2_13_default: gpio2_13_default {
+		pin = <PIN_CANFD2_RX>;
+	};
 };
