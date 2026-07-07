@@ -24,12 +24,18 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/kernel_structs.h>
 
+#ifdef CONFIG_ATOMIC_OPERATIONS_C_ARCH
+#include <zephyr/sys/atomic_c_arch.h>
+#endif
+
 /* Single global spinlock for atomic operations.  This is fallback
  * code, not performance sensitive.  At least by not using irq_lock()
  * in SMP contexts we won't content with legitimate users of the
  * global lock.
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 static struct k_spinlock lock;
+#endif
 
 /* For those rare CPUs which support user mode, but not native atomic
  * operations, the best we can do for them is implement the atomic
@@ -78,6 +84,7 @@ static struct k_spinlock lock;
  * @param new_value value to compare against
  * @return Returns true if <new_value> is written, false otherwise.
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 bool z_impl_atomic_cas(atomic_t *target, atomic_val_t old_value,
 		       atomic_val_t new_value)
 {
@@ -103,6 +110,7 @@ bool z_impl_atomic_cas(atomic_t *target, atomic_val_t old_value,
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 #ifdef CONFIG_USERSPACE
 bool z_vrfy_atomic_cas(atomic_t *target, atomic_val_t old_value,
@@ -115,6 +123,7 @@ bool z_vrfy_atomic_cas(atomic_t *target, atomic_val_t old_value,
 #include <zephyr/syscalls/atomic_cas_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 bool z_impl_atomic_ptr_cas(atomic_ptr_t *target, atomic_ptr_val_t old_value,
 			   atomic_ptr_val_t new_value)
 {
@@ -132,6 +141,7 @@ bool z_impl_atomic_ptr_cas(atomic_ptr_t *target, atomic_ptr_val_t old_value,
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 #ifdef CONFIG_USERSPACE
 static inline bool z_vrfy_atomic_ptr_cas(atomic_ptr_t *target,
@@ -158,6 +168,7 @@ static inline bool z_vrfy_atomic_ptr_cas(atomic_ptr_t *target,
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_add(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -172,6 +183,7 @@ atomic_val_t z_impl_atomic_add(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_add);
 
@@ -188,6 +200,7 @@ ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_add);
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_sub(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -202,6 +215,7 @@ atomic_val_t z_impl_atomic_sub(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_sub);
 
@@ -217,15 +231,19 @@ ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_sub);
  *
  * @return The value read from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t atomic_get(const atomic_t *target)
 {
 	return *target;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_ptr_val_t atomic_ptr_get(const atomic_ptr_t *target)
 {
 	return *target;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 /**
  *
@@ -239,6 +257,7 @@ atomic_ptr_val_t atomic_ptr_get(const atomic_ptr_t *target)
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_set(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -253,9 +272,11 @@ atomic_val_t z_impl_atomic_set(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_set);
 
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_ptr_val_t z_impl_atomic_ptr_set(atomic_ptr_t *target,
 				       atomic_ptr_val_t value)
 {
@@ -271,6 +292,7 @@ atomic_ptr_val_t z_impl_atomic_ptr_set(atomic_ptr_t *target,
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 #ifdef CONFIG_USERSPACE
 static inline atomic_ptr_val_t z_vrfy_atomic_ptr_set(atomic_ptr_t *target,
@@ -296,6 +318,7 @@ static inline atomic_ptr_val_t z_vrfy_atomic_ptr_set(atomic_ptr_t *target,
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_or(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -310,6 +333,7 @@ atomic_val_t z_impl_atomic_or(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_or);
 
@@ -326,6 +350,7 @@ ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_or);
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_xor(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -340,6 +365,7 @@ atomic_val_t z_impl_atomic_xor(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_xor);
 
@@ -356,6 +382,7 @@ ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_xor);
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_and(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -370,6 +397,7 @@ atomic_val_t z_impl_atomic_and(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_and);
 
@@ -386,6 +414,7 @@ ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_and);
  *
  * @return The previous value from <target>
  */
+#ifndef CONFIG_ATOMIC_OPERATIONS_C_ARCH
 atomic_val_t z_impl_atomic_nand(atomic_t *target, atomic_val_t value)
 {
 	k_spinlock_key_t key;
@@ -400,6 +429,7 @@ atomic_val_t z_impl_atomic_nand(atomic_t *target, atomic_val_t value)
 
 	return ret;
 }
+#endif /* !CONFIG_ATOMIC_OPERATIONS_C_ARCH */
 
 ATOMIC_SYSCALL_HANDLER_TARGET_VALUE(atomic_nand);
 
