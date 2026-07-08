@@ -231,6 +231,7 @@ MAKE_REG_HELPER(pmccntr_el0);
 MAKE_REG_HELPER(pmcntenset_el0);
 MAKE_REG_HELPER(pmcntenclr_el0);
 MAKE_REG_HELPER(pmovsclr_el0);
+MAKE_REG_HELPER(pmintenclr_el1);
 MAKE_REG_HELPER(pmuserenr_el0);
 MAKE_REG_HELPER(pmselr_el0);
 MAKE_REG_HELPER(pmxevtyper_el0);
