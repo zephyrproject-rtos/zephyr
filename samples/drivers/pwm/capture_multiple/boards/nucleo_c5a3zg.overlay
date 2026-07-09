@@ -1,0 +1,43 @@
+/*
+ * Copyright (c) 2026 STMicroelectronics
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/dma/stm32_dma.h>
+
+/ {
+	aliases {
+		pwm-gen = &pwm2;
+		capture = &pwm3;
+	};
+};
+
+/* Enable LPDMA for capturing multiple samples. */
+&lpdma1 {
+	status = "okay";
+};
+
+/* Use the same D6-to-D5 loopback pins as the PWM loopback test. */
+&timers2 {
+	st,prescaler = <9>;
+	status = "okay";
+
+	pwm2: pwm {
+		pinctrl-0 = <&tim2_ch3_pb10>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};
+
+&timers3 {
+	st,prescaler = <9>;
+	status = "okay";
+
+	pwm3: pwm {
+		pinctrl-0 = <&tim3_ch1_pb4>;
+		pinctrl-names = "default";
+		dmas = <&lpdma1 0 80 0>, <&lpdma1 1 81 0>;
+		dma-names = "cc1", "cc2";
+		status = "okay";
+	};
+};
