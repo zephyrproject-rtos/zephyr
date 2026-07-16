@@ -1437,6 +1437,56 @@ static int parse_capture_path(const struct usb_if_descriptor *ctrl_iface,
 	return 0;
 }
 
+/* Go through the clock path until we meet a Clock Source */
+static int find_clock_source(const struct usb_if_descriptor *ctrl_iface, const void *ctrl_end,
+			     uint8_t clock_entity_id,
+			     const struct uac2_clock_source_descriptor **clock_source_out)
+{
+	const void *clk_ent;
+	uint8_t cur_clk_ent_id = clock_entity_id;
+	uint8_t path_len = 0;
+
+	/* A condition to prevent infinite loops */
+	while (path_len++ < 254) {
+		clk_ent = find_entity_by_id(ctrl_iface, ctrl_end, cur_clk_ent_id,
+					    AC_DESCRIPTOR_CLOCK_SOURCE);
+		if (clk_ent != NULL) {
+			*clock_source_out = clk_ent;
+			return 0;
+		}
+
+		clk_ent = find_entity_by_id(ctrl_iface, ctrl_end, cur_clk_ent_id,
+					    AC_DESCRIPTOR_CLOCK_MULTIPLIER);
+		if (clk_ent != NULL) {
+			const struct uac2_clock_multiplier_descriptor *desc = clk_ent;
+
+			LOG_DBG("Following through the Clock Multiplier ID=%u", cur_clk_ent_id);
+			cur_clk_ent_id = desc->bCSourceID;
+			continue;
+		}
+
+		clk_ent = find_entity_by_id(ctrl_iface, ctrl_end, cur_clk_ent_id,
+					    AC_DESCRIPTOR_CLOCK_SELECTOR);
+		if (clk_ent != NULL) {
+			const struct uac2_clock_selector_descriptor *desc = clk_ent;
+
+			LOG_DBG("Following through the Clock Selector ID=%u", cur_clk_ent_id);
+			if (desc->bNrInPins == 0) {
+				LOG_ERR("Clock Selector ID=%u has no input pins", cur_clk_ent_id);
+				return -EINVAL;
+			}
+			cur_clk_ent_id = *((uint8_t *)&desc->bNrInPins + 1); /* baCSourceID(1) */
+			continue;
+		}
+
+		LOG_ERR("Entity ID=%u is not a valid Clock Entity", cur_clk_ent_id);
+		return -ENOENT;
+	}
+
+	LOG_ERR("Clock Entity cycle");
+	return -EINVAL;
+}
+
 static int parse_ac_descriptors(struct uac2_host_data *const host_data,
 				const struct usb_if_descriptor *ctrl_iface,
 				const void *ctrl_end,
@@ -1446,7 +1496,7 @@ static int parse_ac_descriptors(struct uac2_host_data *const host_data,
 	const struct uac2_input_terminal_descriptor *it;
 	const struct uac2_output_terminal_descriptor *ot;
 	const struct uac2_clock_source_descriptor *clk;
-	uint8_t clock_source_id = 0;
+	uint8_t clock_entity_id = 0;
 	uint16_t terminal_type;
 	int ret;
 
@@ -1463,8 +1513,7 @@ static int parse_ac_descriptors(struct uac2_host_data *const host_data,
 			return -EINVAL;
 		}
 
-		ret = parse_playback_path(ctrl_iface, ctrl_end, it, descriptors,
-					  &clock_source_id);
+		ret = parse_playback_path(ctrl_iface, ctrl_end, it, descriptors, &clock_entity_id);
 		if (ret != 0) {
 			return ret;
 		}
@@ -1483,23 +1532,21 @@ static int parse_ac_descriptors(struct uac2_host_data *const host_data,
 			return -EINVAL;
 		}
 
-		ret = parse_capture_path(ctrl_iface, ctrl_end, ot, descriptors,
-					 &clock_source_id);
+		ret = parse_capture_path(ctrl_iface, ctrl_end, ot, descriptors, &clock_entity_id);
 		if (ret != 0) {
 			return ret;
 		}
 	}
 
-	if (clock_source_id == 0) {
-		LOG_ERR("No Clock Source ID found in audio path");
+	if (clock_entity_id == 0) {
+		LOG_ERR("No Clock Source (Entity) ID found in audio path");
 		return -EINVAL;
 	}
 
-	clk = find_entity_by_id(ctrl_iface, ctrl_end, clock_source_id,
-				AC_DESCRIPTOR_CLOCK_SOURCE);
-	if (clk == NULL) {
-		LOG_ERR("Clock Source ID=%u not found", clock_source_id);
-		return -ENOENT;
+	ret = find_clock_source(ctrl_iface, ctrl_end, clock_entity_id, &clk);
+	if (ret != 0) {
+		LOG_ERR("Failed to find a Clock Source for a Clock Entity ID=%u", clock_entity_id);
+		return ret;
 	}
 
 	descriptors->clock_source = clk;
