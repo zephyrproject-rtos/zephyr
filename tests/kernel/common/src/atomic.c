@@ -66,7 +66,6 @@ atomic_t total_atomic;
  * atomic_nand(), atomic_test_bit(), atomic_test_and_clear_bit(),
  * atomic_test_and_set_bit(), atomic_clear_bit(), atomic_set_bit(),
  * ATOMIC_DEFINE
- *
  */
 ZTEST_USER(atomic, test_atomic)
 {
