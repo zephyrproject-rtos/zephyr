@@ -56,6 +56,7 @@ static void offload_function(const void *param)
  * Test steps:
  * - Nest arch_irq_lock() twice and assert the returned keys report unlocked then
  *   locked state, then unlock in reverse order.
+ * - Assert k_is_in_isr() reports thread context before the offload.
  * - Call irq_offload() with a known sentinel value as the parameter.
  * - The callback asserts it runs in ISR context and stores the parameter.
  *
@@ -79,6 +80,8 @@ ZTEST(irq_offload, test_irq_offload)
 		      key2);
 	arch_irq_unlock(key2);
 	arch_irq_unlock(key1);
+
+	zassert_false(k_is_in_isr(), "thread context reported as ISR");
 
 	/**TESTPOINT: Offload to IRQ context*/
 	irq_offload(offload_function, (const void *)SENTINEL_VALUE);

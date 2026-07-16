@@ -354,7 +354,6 @@ static void busy_wait(uint32_t duration_ms)
  *   stop-callback invocation.
  *
  * @see k_timer_start(), k_timer_stop(), k_busy_wait()
- *
  */
 ZTEST(clock, test_ms_time_duration)
 {
