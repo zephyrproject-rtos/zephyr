@@ -6,6 +6,9 @@ include: [sdhc.yaml, pinctrl-device.yaml, reset-device.yaml]
 
 properties:
   clocks:
+    description: |
+      Module clock and SDnH bus clock, in that order. An optional third
+      clock supplies SDn when its gate must be enabled separately.
     required: true
 
   reg:
