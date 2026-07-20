@@ -14,4 +14,44 @@
 	hscif0_data_rx_default: hscif0_data_rx_default {
 		pin = <PIN_HRX0 FUNC_HRX0>;
 	};
+
+	mmc_clk: mmc_clk {
+		pin = <PIN_MMC_SD_CLK FUNC_MMC_SD_CLK>;
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	mmc_cmd: mmc_cmd {
+		pin = <PIN_MMC_SD_CMD FUNC_MMC_SD_CMD>;
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	mmc_data0: mmc_data0 {
+		pin = <PIN_MMC_SD_D0 FUNC_MMC_SD_D0>;
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	mmc_data1: mmc_data1 {
+		pin = <PIN_MMC_SD_D1 FUNC_MMC_SD_D1>;
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	mmc_data2: mmc_data2 {
+		pin = <PIN_MMC_SD_D2 FUNC_MMC_SD_D2>;
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	mmc_data3: mmc_data3 {
+		pin = <PIN_MMC_SD_D3 FUNC_MMC_SD_D3>;
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	sd_cd: sd_cd {
+		pin = <PIN_SD_CD>;
+		/* Set POC3 before the GPIO regulator selects 3.3 V at boot. */
+		power-source = <PIN_VOLTAGE_3P3V>;
+	};
+
+	sd_vqmmc: sd_vqmmc {
+		pin = <PIN_GP8_13>;
+	};
 };
