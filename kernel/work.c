@@ -76,6 +76,12 @@ static inline void init_flusher(struct z_work_flusher *flusher)
 	struct k_work *work = &flusher->work;
 	(void)k_sem_init(&flusher->sem, 0, 1);
 	k_work_init(&flusher->work, handle_flush);
+	/* Note: If CONFIG_WORKQUEUE_ITEM_PRIORITY is enabled, the flusher's
+	 * priority field is set to K_WORK_PRIORITY_DEFAULT by k_work_init()
+	 * above, but this value is never used. Flushers bypass priority-based
+	 * insertion and are inserted directly via sys_slist_insert() in
+	 * queue_flusher_locked().
+	 */
 	flag_set(&work->flags, K_WORK_FLUSHING_BIT);
 }
 
@@ -163,6 +169,19 @@ void k_work_init(struct k_work *work,
 
 	SYS_PORT_TRACING_OBJ_INIT(k_work, work);
 }
+
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+void k_work_init_priority(struct k_work *work, k_work_handler_t handler, uint8_t prio)
+{
+	__ASSERT_NO_MSG(work != NULL);
+	__ASSERT_NO_MSG(handler != NULL);
+
+	*work = (struct k_work)Z_WORK_INITIALIZER(handler);
+	work->priority = prio;
+
+	SYS_PORT_TRACING_OBJ_INIT(k_work, work);
+}
+#endif
 
 static inline int work_busy_get_locked(const struct k_work *work)
 {
@@ -260,6 +279,65 @@ static inline bool notify_queue_locked(struct k_work_q *queue)
  * @retval -ENODEV if the queue is not started
  * @retval -EBUSY if the submission was rejected (draining, plugged)
  */
+
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+/**
+ * @brief Insert work into a priority-ordered pending list.
+ *
+ * Inserts @p work into @p queue's pending list in priority order. Items with
+ * equal priority maintain FIFO ordering. Flushers are skipped during priority
+ * comparison.
+ *
+ * Must be called with work_lock held.
+ *
+ * @param queue The work queue
+ * @param work The work item to insert
+ */
+static void pending_insert_locked(struct k_work_q *queue, struct k_work *work)
+{
+	sys_slist_t *target_list = &queue->pending;
+	sys_snode_t *tail = sys_slist_peek_tail(target_list);
+
+	if (tail == NULL) {
+		sys_slist_append(target_list, &work->node);
+		return;
+	}
+
+	struct k_work *tail_work = CONTAINER_OF(tail, struct k_work, node);
+
+	/* Check if tail is a flusher - if so, can't use fast path */
+	if (!flag_test(&tail_work->flags, K_WORK_FLUSHING_BIT) &&
+	    work->priority >= tail_work->priority) {
+		/* Priority is >= tail, append (FIFO for equal priority) */
+		sys_slist_append(target_list, &work->node);
+		return;
+	}
+
+	/* Slow path: walk the list to find insertion point */
+	sys_snode_t *prev = NULL;
+	sys_snode_t *node;
+
+	SYS_SLIST_FOR_EACH_NODE(target_list, node) {
+		struct k_work *queued_work = CONTAINER_OF(node, struct k_work, node);
+
+		/* Skip flushers in priority comparison */
+		if (flag_test(&queued_work->flags, K_WORK_FLUSHING_BIT)) {
+			prev = node;
+			continue;
+		}
+
+		if (work->priority < queued_work->priority) {
+			sys_slist_insert(target_list, prev, &work->node);
+			return;
+		}
+		prev = node;
+	}
+
+	/* Priority is >= all non-flusher items, append at end */
+	sys_slist_append(target_list, &work->node);
+}
+#endif /* CONFIG_WORKQUEUE_ITEM_PRIORITY */
+
 static inline int queue_submit_locked(struct k_work_q *queue,
 				      struct k_work *work)
 {
@@ -286,7 +364,15 @@ static inline int queue_submit_locked(struct k_work_q *queue,
 	} else if (plugged && !draining) {
 		ret = -EBUSY;
 	} else {
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+		if ((queue->flags & K_WORK_QUEUE_PRIORITY) != 0U) {
+			pending_insert_locked(queue, work);
+		} else {
+			sys_slist_append(&queue->pending, &work->node);
+		}
+#else
 		sys_slist_append(&queue->pending, &work->node);
+#endif
 		ret = 1;
 		(void)notify_queue_locked(queue);
 	}
@@ -824,6 +910,12 @@ void k_work_queue_run(struct k_work_q *queue, const struct k_work_queue_config *
 		flags |= K_WORK_QUEUE_NO_YIELD;
 	}
 
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+	if ((cfg != NULL) && cfg->priority_order) {
+		flags |= K_WORK_QUEUE_PRIORITY;
+	}
+#endif /* CONFIG_WORKQUEUE_ITEM_PRIORITY */
+
 	if ((cfg != NULL) && (cfg->name != NULL)) {
 		(void)k_thread_name_set(_current, cfg->name);
 	}
@@ -870,6 +962,12 @@ void k_work_queue_start(struct k_work_q *queue,
 	if ((cfg != NULL) && cfg->no_yield) {
 		flags |= K_WORK_QUEUE_NO_YIELD;
 	}
+
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+	if ((cfg != NULL) && cfg->priority_order) {
+		flags |= K_WORK_QUEUE_PRIORITY;
+	}
+#endif /* CONFIG_WORKQUEUE_ITEM_PRIORITY */
 
 	/* It hasn't actually been started yet, but all the state is in place
 	 * so we can submit things and once the thread gets control it's ready
@@ -1040,6 +1138,22 @@ void k_work_init_delayable(struct k_work_delayable *dwork,
 
 	SYS_PORT_TRACING_OBJ_INIT(k_work_delayable, dwork);
 }
+
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+void k_work_init_delayable_priority(struct k_work_delayable *dwork,
+				    k_work_handler_t handler, uint8_t prio)
+{
+	__ASSERT_NO_MSG(dwork != NULL);
+	__ASSERT_NO_MSG(handler != NULL);
+
+	*dwork = (struct k_work_delayable)Z_WORK_DELAYABLE_INITIALIZER(handler);
+	dwork->work.priority = prio;
+
+	z_init_timeout(&dwork->timeout);
+
+	SYS_PORT_TRACING_OBJ_INIT(k_work_delayable, dwork);
+}
+#endif
 
 static inline int work_delayable_busy_get_locked(const struct k_work_delayable *dwork)
 {
