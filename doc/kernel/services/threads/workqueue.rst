@@ -510,6 +510,136 @@ check to avoid invoking :c:func:`k_work_flush` or
 submit the work while you're checking (generally because you're holding a lock
 that prevents access to state used for submission).
 
+
+Priority Ordering (Experimental)
+*********************************
+
+.. warning::
+   This is an experimental feature.
+
+When :kconfig:option:`CONFIG_WORKQUEUE_ITEM_PRIORITY` is enabled, a work queue
+can be configured to execute its pending items in priority order instead of
+strict submission (FIFO) order. This is useful when certain work items need to
+be processed before others, regardless of submission order.
+
+Priority ordering is a **per-queue policy**. Enabling the Kconfig option
+only compiles in the capability; an individual queue orders its items by
+priority only when it is started with :c:member:`k_work_queue_config.priority_order`
+set to ``true``. Every other queue continues to use FIFO ordering and is
+unaffected.
+
+Concepts
+========
+
+**Priority Values**
+
+Work items are assigned a priority using :c:func:`k_work_init_priority`.
+
+* **0** = highest priority (executed first)
+* **255** = lowest priority (executed last)
+* **K_WORK_PRIORITY_DEFAULT (128)** = default priority (middle of range)
+
+Work items initialized with :c:func:`k_work_init()` receive the default priority
+of 128.
+
+**Priority Ordering**
+
+When a work item is submitted to a queue, it is inserted in priority order:
+
+* Work items with lower numeric priority values execute before those with higher values
+* Work items with equal priority maintain FIFO (first-in, first-out) ordering
+* The queue always processes the highest priority pending item next
+
+Execution-order Semantics
+=========================
+
+Priority ordering only affects **which pending item the queue picks next**; it
+does not change anything else about work queue behavior:
+
+* **No preemption.** A work item that is already running is never interrupted
+  when a higher-priority item is submitted. The new item is placed in the
+  pending list and runs only after the current handler returns.
+* **Pick order, not thread priority.** The priority orders items *within one
+  queue*; it is unrelated to the scheduling priority of the work queue thread.
+* **Equal priority is FIFO.** Items of equal priority always run in submission
+  order.
+* **Delayable work is ordered at expiry.** A delayable item takes no place in
+  the pending list until its delay elapses; at that point it is submitted with
+  its configured priority and ordered against whatever else is pending then.
+
+.. note::
+   Sorted insertion walks the pending list with the global work spinlock held.
+   This happens in whatever context submits the work, including ISRs and the
+   timeout-expiry path for delayable work, and on SMP the spinlock is shared by
+   all queues. Worst-case insertion is therefore O(n) in the number of pending
+   items. Enable priority ordering only on queues whose depth is bounded, and
+   keep latency-sensitive work on a FIFO queue.
+
+Interaction with Flush
+======================
+
+Flush operations bypass normal priority comparison. When
+:c:func:`k_work_flush()` is called, an internal "flusher" work item is placed
+into the queue by direct list manipulation:
+
+* If the target item is still queued, the flusher is inserted immediately after
+  it in the pending list. The flusher therefore runs right after the item being
+  flushed, but still behind any pending work of higher priority.
+* If the target item is not queued but is already running, the flusher is
+  placed at the head of the pending list so the flushing caller is released
+  as soon as possible. If the item is idle, no flusher is queued and
+  :c:func:`k_work_flush` returns immediately.
+
+When a flusher is queued it does not participate in priority comparisons
+against other work items.
+
+Interaction with Cancel and Drain
+=================================
+
+Cancellation is independent of priority. :c:func:`k_work_cancel` and
+:c:func:`k_work_cancel_sync` locate the item in the pending list and remove it;
+the numeric priority value has no effect on whether or how a cancel succeeds.
+
+Draining with :c:func:`k_work_queue_drain` processes every pending item in
+priority order (highest priority first) before the drain
+completes. While a drain is in progress, submissions to the queue from other
+contexts fail with ``-EBUSY``; only work submitted from within the work queue
+thread itself (a chained submission from a running handler) is accepted, inserted
+according to its priority, and processed before the drain returns.
+
+.. note::
+   Because the queue always prefers higher-priority items, a steady stream of
+   high-priority work can starve lower-priority items. Choose priority values so
+   that low-priority work still makes progress, or keep latency-sensitive work on
+   a dedicated queue.
+
+Priority of Delayable Work
+==========================
+
+Delayable work items can be assigned a priority with
+:c:func:`k_work_init_delayable_priority`. The priority takes effect when the
+delay expires and the item is submitted to its queue. Delayable items
+initialized with :c:func:`k_work_init_delayable` use
+``K_WORK_PRIORITY_DEFAULT`` (128).
+
+Configuration
+=============
+
+Enabling priority ordering for a queue takes two steps.
+
+First, compile in the capability by setting
+:kconfig:option:`CONFIG_WORKQUEUE_ITEM_PRIORITY` to ``y``.
+
+Then opt the specific queue in by setting
+:c:member:`k_work_queue_config.priority_order` to ``true`` in the configuration
+passed to :c:func:`k_work_queue_start` (or :c:func:`k_work_queue_run`). All
+other queues are left on FIFO.
+
+Submit work initialized with :c:func:`k_work_init_priority` (or, for delayable
+work, :c:func:`k_work_init_delayable_priority`) to that queue. Items submitted
+to a queue that was not started with ``priority_order`` keep FIFO ordering even
+when the Kconfig option is enabled.
+
 Suggested Uses
 **************
 

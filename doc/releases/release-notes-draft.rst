@@ -84,6 +84,17 @@ Libraries / Subsystems
   * :c:func:`base64url_encode` and :c:func:`base64url_decode` for the URL and filename safe
     alphabet of RFC 4648 section 5.
 
+* Kernel
+
+  * Added experimental, per-queue priority ordering for work queue items,
+    gated by :kconfig:option:`CONFIG_WORKQUEUE_ITEM_PRIORITY`. A queue orders
+    its pending items by priority only when started with
+    :c:member:`k_work_queue_config.priority_order` set to ``true``; all other
+    queues, including the system work queue, keep FIFO ordering. Work item
+    priorities are assigned with :c:func:`k_work_init_priority()` (and
+    :c:func:`k_work_init_delayable_priority()` for delayable work), with
+    :c:func:`k_work_init()` defaulting to priority 128.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service

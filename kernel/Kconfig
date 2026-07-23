@@ -535,6 +535,17 @@ config WORKQUEUE_WORK_TIMEOUT
 	  execute, the work queue thread will be aborted, and an error will be
 	  logged.
 
+config WORKQUEUE_ITEM_PRIORITY
+	bool "Priority ordering for work queue items [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  Add per-item priority and sorted insertion for work queues.
+	  Priority ordering is opt-in per queue via the
+	  k_work_queue_config.priority_order flag; all other queues stay FIFO.
+
+	  Warning: Sorted insertion is O(n) under the global work spinlock,
+	  including from ISR/timeout context. Use only on bounded-depth queues.
+
 menu "System Work Queue Options"
 config SYSTEM_WORKQUEUE_STACK_SIZE
 	int "System workqueue stack size"
