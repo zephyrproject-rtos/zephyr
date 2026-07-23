@@ -4302,6 +4302,34 @@ typedef void (*k_work_handler_t)(struct k_work *work);
 void k_work_init(struct k_work *work,
 		  k_work_handler_t handler);
 
+/**
+ * @brief Default priority for work items.
+ *
+ * Work items initialized with k_work_init() receive this default priority value.
+ * The value is in the middle of the priority range (0-255), allowing applications
+ * to create both higher priority (values < 128) and lower priority (values > 128)
+ * work items relative to the default.
+ *
+ * Only used when CONFIG_WORKQUEUE_ITEM_PRIORITY is enabled.
+ */
+#define K_WORK_PRIORITY_DEFAULT 128
+
+/** @brief Initialize a work structure with priority.
+ *
+ * Similar to k_work_init() but allows specifying a priority for the work item.
+ *
+ * It is only available when CONFIG_WORKQUEUE_ITEM_PRIORITY is enabled.
+ * @isr_ok
+ *
+ * @param work the work structure to be initialized.
+ * @param handler the handler to be invoked by the work item.
+ * @param prio the priority of the work item, in the range 0-255 where a lower
+ *             numeric value is a higher priority (0 highest, 255 lowest). Work
+ *             items initialized with k_work_init() instead use
+ *             K_WORK_PRIORITY_DEFAULT (128).
+ */
+void k_work_init_priority(struct k_work *work, k_work_handler_t handler, uint8_t prio);
+
 /** @brief Busy state flags from the work item.
  *
  * A zero return value indicates the work item appears to be idle.
@@ -4579,6 +4607,24 @@ int k_work_queue_stop(struct k_work_q *queue, k_timeout_t timeout);
  */
 void k_work_init_delayable(struct k_work_delayable *dwork,
 			   k_work_handler_t handler);
+
+/**
+ * @brief Initialize a delayable work structure with priority.
+ *
+ * Similar to k_work_init_delayable() but allows specifying a priority for the
+ * work item. The priority takes effect when the delay expires and the item is
+ * submitted to its queue.
+ *
+ * It is only available when CONFIG_WORKQUEUE_ITEM_PRIORITY is enabled.
+ * @isr_ok
+ *
+ * @param dwork the delayable work structure to be initialized.
+ * @param handler the handler to be invoked by the work item.
+ * @param prio the priority of the work item, in the range 0-255 where a lower
+ *             numeric value is a higher priority (0 highest, 255 lowest).
+ */
+void k_work_init_delayable_priority(struct k_work_delayable *dwork,
+				    k_work_handler_t handler, uint8_t prio);
 
 /**
  * @brief Get the parent delayable work structure from a work pointer.
@@ -4945,6 +4991,14 @@ struct k_work {
 	 * It can be RUNNING and CANCELING simultaneously.
 	 */
 	uint32_t flags;
+
+#ifdef CONFIG_WORKQUEUE_ITEM_PRIORITY
+	/* Priority of the work item.
+	 * Work items with equal priority maintain FIFO ordering.
+	 * Default value is K_WORK_PRIORITY_DEFAULT (128).
+	 */
+	uint8_t priority;
+#endif
 /**
  * INTERNAL_HIDDEN @endcond
  */
@@ -4955,6 +5009,7 @@ struct k_work {
  */
 #define Z_WORK_INITIALIZER(work_handler) { \
 	.handler = (work_handler), \
+	IF_ENABLED(CONFIG_WORKQUEUE_ITEM_PRIORITY, (.priority = K_WORK_PRIORITY_DEFAULT,)) \
 }
 /**
  * INTERNAL_HIDDEN @endcond
@@ -4989,6 +5044,8 @@ struct k_work_delayable {
 	.work = { \
 		.handler = (work_handler), \
 		.flags = K_WORK_DELAYABLE, \
+		IF_ENABLED(CONFIG_WORKQUEUE_ITEM_PRIORITY, \
+			   (.priority = K_WORK_PRIORITY_DEFAULT,)) \
 	}, \
 }
 /**
