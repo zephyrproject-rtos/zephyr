@@ -12,14 +12,13 @@
 #include <stdint.h>
 
 #include <zephyr/kernel.h>
+#include <kernel_internal.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/sys/div64.h>
 #include <zephyr/sys/minmax.h>
 #include <zephyr/sys/timeutil.h>
 #include <zephyr/toolchain.h>
-
-#include <kernel_internal.h>
 
 /*
  * `k_uptime_get` returns a timestamp offset on an always increasing
@@ -158,6 +157,11 @@ int z_impl_sys_clock_settime(int clock_id, const struct timespec *tp)
 	K_SPINLOCK(&rt_clock_offset_lock) {
 		rt_clock_offset = offset;
 	}
+
+#ifdef CONFIG_TIMER_REALTIME
+	/* called after rt_clock_offset_lock is released - see the lock-order rules in timer.c */
+	z_timer_realtime_settime();
+#endif /* CONFIG_TIMER_REALTIME */
 
 	return 0;
 }
