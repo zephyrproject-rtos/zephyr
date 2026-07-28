@@ -17,7 +17,6 @@
 #include <zephyr/sys/thread.h>
 #include <zephyr/sys/util.h>
 
-#define K_SI_QUEUE      (-1)
 #define UNMASKABLE_MASK (BIT64(K_SIG_KILL - 1) | BIT64(K_SIG_STOP - 1))
 
 LOG_MODULE_REGISTER(k_sig, CONFIG_SIGNAL_LOG_LEVEL);
@@ -42,6 +41,7 @@ RING_BUF_DECLARE_STATIC(k_sig_fifo, SIGNAL_QUEUE_SIZE);
 static struct k_poll_signal k_sig_fifo_ready = K_POLL_SIGNAL_INITIALIZER(k_sig_fifo_ready);
 /* the target of a queued signal, if it is in a wait that signal interrupts */
 static void z_sig_interrupt_target(k_tid_t tid, int signo);
+static bool sig_kill_force(k_tid_t tid);
 K_MEM_SLAB_DEFINE_STATIC(k_sig_slab, sizeof(struct k_sig_fifo_element), SIGNAL_QUEUE_SIZE,
 			 alignof(struct k_sig_fifo_element));
 struct k_sig_fifo_element signal_actions[SIGNAL_ACTION_DB_SIZE];
@@ -81,6 +81,14 @@ static void sig_slab_put(uint8_t pos)
 
 static void z_sig_slab_free_unlocked(uint8_t pos)
 {
+#ifdef CONFIG_TIMER_SIGNAL
+	/* every caller of this function discards (rather than delivers) the signal */
+	if (k_sig_array[pos].info.timer != NULL) {
+		z_timer_sig_discarded(k_sig_array[pos].info.timer);
+		k_sig_array[pos].info.timer = NULL;
+	}
+#endif /* CONFIG_TIMER_SIGNAL */
+
 	sig_slab_put_unlocked(pos);
 }
 
@@ -386,6 +394,134 @@ static bool sig_ignored_unblocked(k_tid_t tid, int signo)
 	return action.handler == K_SIG_IGN;
 }
 
+static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int code,
+			      struct k_timer *timer)
+{
+	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
+		LOG_DBG("invalid signo %d", signo);
+		return -EINVAL;
+	}
+
+	if (!z_sig_pid_is_valid(pid)) {
+		LOG_DBG("invalid pid %p", pid);
+		return -ESRCH;
+	}
+
+	if (signo == 0) {
+		/* Only check if pid is valid. Do not attempt to deliver signo */
+		LOG_DBG("pid %lx is valid", POINTER_TO_UINT(pid));
+		return 0;
+	}
+
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
+	if (!k_is_in_isr() && (timer == NULL) &&
+	    (k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE) < 0)) {
+		/*
+		 * Only allow signals from threads granted access. Timer-generated
+		 * signals are kernel-originated; their target was validated when the
+		 * notification was attached.
+		 * An ISR has no caller to check.
+		 */
+		LOG_ERR("tid %lx does not have permissions for tid %lx", POINTER_TO_UINT(_current),
+			POINTER_TO_UINT(pid));
+		return -EPERM;
+	}
+#endif
+
+	uint8_t pos;
+	k_spinlock_key_t key;
+	struct k_sig_fifo_element *entry = NULL;
+
+	/*
+	 * The action is associated with a signal at delivery, so a signal that is blocked
+	 * stays pending whatever its action is now (POSIX leaves the fate of a blocked,
+	 * ignored signal unspecified; a later handler or a wait may still want it). A signal
+	 * that its target has unblocked and ignores could only ever be discarded at delivery:
+	 * it is discarded here instead, so a flood of ignored signals holds no slots. Child
+	 * notifications carry a reaped status and keep their own accounting; timer,
+	 * message-queue and asynchronous I/O notifications are not kill()-generated.
+	 */
+	if ((code == K_SI_QUEUE) && (pid != NULL) && (signo != K_SIG_CHLD) &&
+	    sig_ignored_unblocked(pid, signo)) {
+		LOG_DBG("%lx: discarded ignored signal %d", POINTER_TO_UINT(pid), signo);
+		return 0;
+	}
+
+	if (k_mem_slab_alloc(&k_sig_slab, (void **)&entry, K_NO_WAIT) != 0) {
+		LOG_DBG("no more signals to alloc");
+		return -EAGAIN;
+	}
+
+	if (k_is_in_isr()) {
+		if (k_spin_trylock(k_sig_lock, &key) < 0) {
+			sig_slab_put(entry - k_sig_array);
+			return -EWOULDBLOCK;
+		}
+	} else {
+		key = k_spin_lock(k_sig_lock);
+	}
+
+	if (!z_sig_pid_is_valid(pid)) {
+		/* it died since the check above, and its entries went with it */
+		sig_slab_put_unlocked(entry - k_sig_array);
+		k_spin_unlock(k_sig_lock, key);
+		return -ESRCH;
+	}
+
+	*entry = (struct k_sig_fifo_element){
+		.tid = pid,
+		.info = {
+			.signo = signo,
+			.code = code,
+			.value = value,
+#ifdef CONFIG_TIMER_SIGNAL
+			/* the generating timer doubles as one-pending/overrun state */
+			.timer = timer,
+#endif /* CONFIG_TIMER_SIGNAL */
+		},
+	};
+	pos = entry - k_sig_array;
+
+	ring_buf_put(&k_sig_fifo, &pos, 1);
+	atomic_inc(&pid->base.sig.pending);
+	atomic_inc(&z_syscall_work_pending);
+	atomic_set(&pid->base.sig.work, 1);
+
+	if (IS_ENABLED(CONFIG_SIGNAL_LOG_LEVEL_DBG)) {
+		struct k_sig_set pend;
+
+		LOG_DBG("%lx: pushed signal %d", POINTER_TO_UINT(_current), signo);
+		z_sig_pending_unlocked(&pend, _current);
+		z_sig_set_dump(&pend, "pending: ");
+		z_sig_fifo_dump();
+	}
+
+	k_poll_signal_raise(&k_sig_fifo_ready, (int)(intptr_t)pid);
+
+	k_spin_unlock(k_sig_lock, key);
+
+	if ((signo == K_SIG_KILL) && !sig_kill_force(pid)) {
+		return 0;
+	}
+
+	/*
+	 * The target blocks in a wait signals interrupt: it returns to claim. A
+	 * waiter registers its poll signal before it looks for pending signals, so
+	 * one registered after this read finds the signal queued above.
+	 */
+	if (pid->base.sig.wait_sig != NULL) {
+		/*
+		 * The signal may have other pollers, every reader of one pipe, and
+		 * a raise wakes one of them: wake them all, the others find no
+		 * signal of their own and wait again.
+		 */
+		z_poll_signal_raise_all(pid->base.sig.wait_sig, 0);
+	}
+	z_sig_interrupt_target(pid, signo);
+
+	return 0;
+}
+
 /* a deliverable signal is pending for the current thread: unblocked, not ignored */
 bool z_sig_interrupts(void)
 {
@@ -606,120 +742,41 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 	}
 #endif /* CONFIG_THREAD_CANCEL */
 
-	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
-		LOG_DBG("invalid signo %d", signo);
-		return -EINVAL;
-	}
-
-	if (!z_sig_pid_is_valid(pid)) {
-		LOG_DBG("invalid pid %p", pid);
-		return -ESRCH;
-	}
-
-	if (signo == 0) {
-		/* Only check if pid is valid. Do not attempt to deliver signo */
-		LOG_DBG("pid %lx is valid", POINTER_TO_UINT(pid));
-		return 0;
-	}
-
-#if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
-	if (!k_is_in_isr() &&
-	    (k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE) < 0)) {
-		/* Only allow signals from threads granted access; an ISR has no caller to check */
-		LOG_ERR("tid %lx does not have permissions for tid %lx", POINTER_TO_UINT(_current),
-			POINTER_TO_UINT(pid));
-		return -EPERM;
-	}
-#endif
-
-	uint8_t pos;
-	k_spinlock_key_t key;
-	struct k_sig_fifo_element *entry = NULL;
-
-	/*
-	 * The action is associated with a signal at delivery, so a signal that is blocked
-	 * stays pending whatever its action is now (POSIX leaves the fate of a blocked,
-	 * ignored signal unspecified; a later handler or a wait may still want it). A signal
-	 * that its target has unblocked and ignores could only ever be discarded at delivery:
-	 * it is discarded here instead, so a flood of ignored signals holds no slots. Child
-	 * notifications carry a reaped status and keep their own accounting; timer,
-	 * message-queue and asynchronous I/O notifications are not kill()-generated.
-	 */
-	if ((pid != NULL) && (signo != K_SIG_CHLD) && sig_ignored_unblocked(pid, signo)) {
-		LOG_DBG("%lx: discarded ignored signal %d", POINTER_TO_UINT(pid), signo);
-		return 0;
-	}
-
-	if (k_mem_slab_alloc(&k_sig_slab, (void **)&entry, K_NO_WAIT) != 0) {
-		LOG_DBG("no more signals to alloc");
-		return -EAGAIN;
-	}
-
-	if (k_is_in_isr()) {
-		if (k_spin_trylock(k_sig_lock, &key) < 0) {
-			sig_slab_put(entry - k_sig_array);
-			return -EWOULDBLOCK;
-		}
-	} else {
-		key = k_spin_lock(k_sig_lock);
-	}
-
-	if (!z_sig_pid_is_valid(pid)) {
-		/* it died since the check above, and its entries went with it */
-		sig_slab_put_unlocked(entry - k_sig_array);
-		k_spin_unlock(k_sig_lock, key);
-		return -ESRCH;
-	}
-
-	*entry = (struct k_sig_fifo_element){
-		.tid = pid,
-		.info = {
-			.signo = signo,
-			.code = K_SI_QUEUE,
-			.value = value,
-		},
-	};
-	pos = entry - k_sig_array;
-
-	ring_buf_put(&k_sig_fifo, &pos, 1);
-	atomic_inc(&pid->base.sig.pending);
-	atomic_inc(&z_syscall_work_pending);
-	atomic_set(&pid->base.sig.work, 1);
-
-	if (IS_ENABLED(CONFIG_SIGNAL_LOG_LEVEL_DBG)) {
-		struct k_sig_set pend;
-
-		LOG_DBG("%lx: pushed signal %d", POINTER_TO_UINT(_current), signo);
-		z_sig_pending_unlocked(&pend, _current);
-		z_sig_set_dump(&pend, "pending: ");
-		z_sig_fifo_dump();
-	}
-
-	k_poll_signal_raise(&k_sig_fifo_ready, (int)(intptr_t)pid);
-
-	k_spin_unlock(k_sig_lock, key);
-
-	if ((signo == K_SIG_KILL) && !sig_kill_force(pid)) {
-		return 0;
-	}
-
-	/*
-	 * The target blocks in a wait signals interrupt: it returns to claim. A
-	 * waiter registers its poll signal before it looks for pending signals, so
-	 * one registered after this read finds the signal queued above.
-	 */
-	if (pid->base.sig.wait_sig != NULL) {
-		/*
-		 * The signal may have other pollers, every reader of one pipe, and
-		 * a raise wakes one of them: wake them all, the others find no
-		 * signal of their own and wait again.
-		 */
-		z_poll_signal_raise_all(pid->base.sig.wait_sig, 0);
-	}
-	z_sig_interrupt_target(pid, signo);
-
-	return 0;
+	return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL);
 }
+
+#ifdef CONFIG_TIMER_SIGNAL
+int z_sig_queue_timer(struct k_timer *timer, k_pid_t pid, int signo, union k_sig_val value)
+{
+	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer);
+}
+
+void z_sig_purge_timer(struct k_timer *timer)
+{
+	/*
+	 * Lock order: callers must not hold the timer lock (the sanctioned order is
+	 * timer lock -> k_sig_lock only on the expiry path, which never purges).
+	 */
+	K_SPINLOCK(k_sig_lock) {
+		for (size_t i = 0, N = ring_buf_size_get(&k_sig_fifo); i < N; ++i) {
+			uint8_t pos;
+			struct k_sig_fifo_element *entry;
+
+			ring_buf_get(&k_sig_fifo, &pos, 1);
+			entry = &k_sig_array[pos];
+
+			if (entry->info.timer == timer) {
+				atomic_dec(&entry->tid->base.sig.pending);
+				atomic_dec(&z_syscall_work_pending);
+				/* frees the element and reports the discard to the timer */
+				z_sig_slab_free_unlocked(pos);
+			} else {
+				ring_buf_put(&k_sig_fifo, &pos, 1);
+			}
+		}
+	}
+}
+#endif /* CONFIG_TIMER_SIGNAL */
 
 #ifdef CONFIG_USERSPACE
 int z_vrfy_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
@@ -892,13 +949,29 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 	if (info != NULL) {
 		*info = (struct k_sig_info){
 			.signo = ret,
+			.code = k_sig_array[pos].info.code,
 			.value = k_sig_array[pos].info.value,
+#ifdef CONFIG_TIMER_SIGNAL
+			.timer = k_sig_array[pos].info.timer,
+#endif /* CONFIG_TIMER_SIGNAL */
 		};
 	}
+
+#ifdef CONFIG_TIMER_SIGNAL
+	/* accepting a signal via sigwait-style APIs is delivery */
+	struct k_timer *const gen_timer = k_sig_array[pos].info.timer;
+
+#endif /* CONFIG_TIMER_SIGNAL */
 
 	sig_slab_put(pos);
 	atomic_dec(&tid->base.sig.pending);
 	atomic_dec(&z_syscall_work_pending);
+
+#ifdef CONFIG_TIMER_SIGNAL
+	if (gen_timer != NULL) {
+		z_timer_sig_delivered(gen_timer);
+	}
+#endif /* CONFIG_TIMER_SIGNAL */
 
 	if (IS_ENABLED(CONFIG_SIGNAL_LOG_LEVEL_DBG)) {
 		struct k_sig_set pend;
@@ -1400,6 +1473,11 @@ static int sig_claim_one(struct k_thread *tid)
 		 *
 		 * See also k_sig_queue().
 		 */
+#ifdef CONFIG_TIMER_SIGNAL
+		if (entry.info.timer != NULL) {
+			z_timer_sig_discarded(entry.info.timer);
+		}
+#endif /* CONFIG_TIMER_SIGNAL */
 		return -EAGAIN;
 	}
 
@@ -1416,6 +1494,12 @@ static int sig_claim_one(struct k_thread *tid)
 		ctx->info.code, ctx->info.value.sival_ptr, tid);
 
 	atomic_inc(&ctx->delivered);
+
+#ifdef CONFIG_TIMER_SIGNAL
+	if (entry.info.timer != NULL) {
+		z_timer_sig_delivered(entry.info.timer);
+	}
+#endif /* CONFIG_TIMER_SIGNAL */
 
 	if (ctx->has_saved) {
 		/* the handler's return puts back the mask a system call set aside for its wait */
