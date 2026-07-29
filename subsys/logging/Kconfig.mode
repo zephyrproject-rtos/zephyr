@@ -75,7 +75,12 @@ config LOG_DEFAULT_MINIMAL
 config LOG_MULTIDOMAIN
 	bool "Multi-domain logger"
 	imply LOG_DOMAIN_NAME_PREFIX
-	depends on LOG_MODE_DEFERRED || LOG_FRONTEND_ONLY
+	depends on LOG_MODE_DEFERRED || (LOG_FRONTEND_ONLY && LOG_FRONTEND_EXT_TS_API)
+	help
+	  With deferred mode, remote messages are processed by the logging thread and
+	  sent to the backends. With a frontend only configuration, there is no logging
+	  thread, so remote messages are passed directly to the frontend. That requires
+	  the frontend to accept an external timestamp.
 
 if LOG_MODE_DEFERRED
 
