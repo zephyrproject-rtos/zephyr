@@ -8,3 +8,62 @@ tests:
       - yd_esp32/esp32/procpu
     tags: esp32
     build_only: true
+
+  sample.boards.espressif.flash_encryption.sysbuild.release:
+    sysbuild: true
+    build_only: true
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32c5_devkitc/esp32c5/hpcore
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32c5_devkitc/esp32c5/hpcore
+    tags:
+      - esp32
+      - mcuboot
+    extra_args:
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE=y
+
+  sample.boards.espressif.flash_encryption.sysbuild.virtual:
+    sysbuild: true
+    timeout: 600
+    platform_allow:
+      - esp32s2_devkitc
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32c3_devkitc
+      - esp8684_devkitm
+      - esp32c5_devkitc/esp32c5/hpcore
+      - esp32c6_devkitc/esp32c6/hpcore
+      - esp32c61_devkitc
+      - esp32h2_devkitm
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32c5_devkitc/esp32c5/hpcore
+    tags:
+      - esp32
+      - mcuboot
+    extra_args:
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH=y
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        # Path A: first-boot encrypt -> reset -> app (left alts).
+        # Path B: FE already enabled under --flash-before (right alts).
+        - "Checking flash encryption|Loading virtual efuse blocks from flash"
+        - "Generating new flash encryption key|Using pre-loaded flash encryption key|flash encryption is enabled \\("
+        - "Encrypting bootloader|Booting Zephyr OS"
+        - "Bootloader encrypted successfully|WRITE BUFFER CONTENT"
+        - "Flash encryption completed|00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f"
+        - "Resetting with flash encryption enabled|10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f"
+        - "flash encryption is enabled \\(|FLASH RAW DATA \\(Encrypted\\)"
+        - "FLASH DECRYPTED DATA"
+        - "00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f"
+        - "10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f"

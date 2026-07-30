@@ -20,6 +20,8 @@ config SOC_SERIES_ESP32
 
 if SOC_SERIES_ESP32
 
+rsource "Kconfig.caps"
+
 config SOC_ESP32_BT_RESERVE_DRAM
 	hex "Bluetooth controller reserved RAM region"
 	default 0xdb5c if BT
@@ -43,6 +45,5 @@ config SOC_ESP32_EMAC
 	  Both Ethernet and MDIO depend on this driver.
 	  This option allows enabling MDIO independently of Ethernet.
 
-rsource "Kconfig.caps"
 
 endif # SOC_SERIES_ESP32
