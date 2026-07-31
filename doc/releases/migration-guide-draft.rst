@@ -1578,6 +1578,14 @@ ZVFS
   the opened file to the default file operations, which
   :kconfig:option:`CONFIG_ZVFS_DEFAULT_FILE_VMETHODS` provides along with ``zvfs_open()``.
 
+Tracing
+=======
+
+* The ``output`` callback of :c:struct:`tracing_backend_api` takes the trace stream the data
+  belongs to as its second argument. An out-of-tree backend has to add the parameter; one
+  driving a single link can ignore it, since the framing in the stream lets the host
+  demultiplex.
+
 Tools
 *****
 
