@@ -62,6 +62,41 @@ struct fd_entry *zvfs_fd_entry_get(int fd);
  */
 struct fd_entry *zvfs_fd_syscall_verify(int fd);
 
+/** zvfs_poll_prepare_fd() armed *pev with the fd's wait condition(s) */
+#define ZVFS_POLL_PREPARED 0
+/** zvfs_poll_prepare_fd() found the fd ready without waiting */
+#define ZVFS_POLL_READY    1
+
+struct k_poll_event;
+struct zvfs_pollfd;
+
+/**
+ * @brief Prepare a descriptor for polling.
+ *
+ * @param pfd Poll descriptor.
+ * @param pev Pointer to the next poll event; advanced past the events armed.
+ * @param pev_end End of the poll event array.
+ *
+ * @retval ZVFS_POLL_PREPARED The wait conditions of the descriptor are armed in @p pev.
+ * @retval ZVFS_POLL_READY The descriptor is ready without waiting.
+ * @retval -EBADF The descriptor is not open.
+ * @return Another negative errno value from the object's poll prepare operation.
+ */
+int zvfs_poll_prepare_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev,
+			 struct k_poll_event *pev_end);
+
+/**
+ * @brief Update the returned events of a polled descriptor.
+ *
+ * Sets ZVFS_POLLNVAL in the returned events of a descriptor that is not open.
+ *
+ * @param pfd Poll descriptor; its @c revents is updated.
+ * @param pev Pointer to the next poll event; advanced past the events consumed.
+ *
+ * @return 0 on success, or a negative errno value from the object's poll update operation.
+ */
+int zvfs_poll_update_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev);
+
 /**
  * @brief Tell whether an object type supports I/O at an explicit offset.
  *
