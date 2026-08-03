@@ -1785,3 +1785,10 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_d7s: d7s@ea {
+	compatible = "omron,d7s";
+	reg = <0xea>;
+	int1-gpios = <&test_gpio 0 0>;
+	int2-gpios = <&test_gpio 0 0>;
+};
