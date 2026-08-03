@@ -1842,3 +1842,10 @@ test_i2c_mis2du12: mis2du12@eb {
 	accel-range = <MIS2DU12_DT_FS_16G>;
 	accel-odr = <MIS2DU12_DT_ODR_AT_800Hz>;
 };
+
+test_i2c_d7s: d7s@ec {
+	compatible = "omron,d7s";
+	reg = <0xec>;
+	int1-gpios = <&test_gpio 0 0>;
+	int2-gpios = <&test_gpio 0 0>;
+};
