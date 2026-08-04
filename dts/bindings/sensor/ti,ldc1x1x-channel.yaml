@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Settings common to one enabled sensor channel of an LDC1312, LDC1314,
+  LDC1612 or LDC1614.
+
+  The channel number is declared by the per device bindings, which limit it
+  to the channels the device has.
+
+properties:
+  rcount:
+    type: int
+    required: true
+    description: |
+      Channel X reference count conversion interval time.
+    min: 5
+    max: 65535
+
+  offset:
+    type: int
+    default: 0
+    description: |
+      Channel X conversion offset.
+      The default offset value after power-on reset is 0.
+    min: 0
+    max: 65535
+
+  settlecount:
+    type: int
+    required: true
+    description: |
+      Channel X conversion settling time.
+
+      The LDC uses this settling time to allow the LC sensor to
+      stabilize before initiating a conversion on Channel X.
+    min: 2
+    max: 65535
+
+  fref-divider:
+    type: int
+    required: true
+    description: |
+      Channel X reference divider.
+
+      Sets the divider for the channel reference clock.
+    min: 1
+    max: 1023
+
+  idrive:
+    type: int
+    required: true
+    description: |
+      Channel X sensor drive current.
+
+      This field defines the drive current used during the settling
+      and conversion time of the Channel X sensor clock.
+    min: 0
+    max: 31
+
+  fin-divider:
+    type: int
+    required: true
+    description: |
+      Channel X sensor input divider.
+
+      Sets FIN_DIVIDERx so that the effective sensor input frequency stays
+      within the allowed operating range.
+    min: 1
+    max: 15

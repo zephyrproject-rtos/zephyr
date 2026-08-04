@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Common properties of the Texas Instruments LDC1312, LDC1314, LDC1612 and
+  LDC1614 inductance-to-digital converters.
+
+  Properties whose valid range depends on the channel count, and the output
+  gain the LDC131x devices add, are declared by the per device bindings.
+
+include: [sensor-device.yaml, i2c-device.yaml]
+
+properties:
+  sd-gpios:
+    type: phandle-array
+    description: |
+      The SD pin defaults to active high when consumed by the sensor.
+      The property value should ensure the flags properly describe
+      the signal that is presented to the driver.
+
+  intb-gpios:
+    type: phandle-array
+    description: |
+      The INTB pin defaults to active low when produced by the sensor.
+      The property value should ensure the flags properly describe
+      the signal that is presented to the driver.
+
+  autoscan:
+    type: boolean
+    description: |
+      Set the Auto-Scan mode.
+
+      false = Continuous conversion on the single channel selected by
+      "active-channel" (single-channel mode).
+
+      true = Auto-Scan conversions as selected by "rr-sequence"
+      (multichannel mode).
+
+  fref:
+    type: int
+    required: true
+    description: |
+      Reference frequency of the selected clock source in kHz.
+
+      The internal oscillator is nominally around 43 MHz.
+      A common external clock source is 40 MHz on CLKIN.
+
+  deglitch:
+    type: int
+    required: true
+    description: |
+      Input deglitch filter bandwidth. Select the lowest setting that exceeds
+      the maximum sensor oscillation frequency.
+
+      1 = 1.0 MHz
+      4 = 3.3 MHz
+      5 = 10 MHz
+      7 = 33 MHz
+    enum:
+      - 1
+      - 4
+      - 5
+      - 7
+
+  rp-override:
+    type: boolean
+    description: |
+      Drive the sensor with the fixed current programmed by "idrive" instead
+      of letting the sensor pick one.
+
+      The sensor determines the drive current automatically after power-on
+      reset, which is meant for prototyping an unknown sensor. Set this once
+      a suitable "idrive" is known, which is what TI recommends for
+      consistent measurement performance.
+
+  auto-amplitude-correction-disable:
+    type: boolean
+    description: |
+      Disable the automatic amplitude correction algorithm and stop the
+      sensor from updating its internal drive current estimate.
+
+      Set this together with "rp-override" to keep the drive current fully
+      under the control of "idrive".
+
+  sensor-activate-sel:
+    type: string
+    default: "low-power"
+    description: |
+      Sensor activation mode selection.
+
+      The sensor uses low-power activation mode by default after
+      power-on reset.
+
+      full-current = The LDC drives maximum sensor current for a shorter
+      sensor activation time.
+
+      low-power = The LDC uses the value programmed by "idrive" during
+      sensor activation to minimize power consumption.
+    enum:
+      - "full-current"
+      - "low-power"
+
+  ref-clk-src:
+    type: string
+    default: "internal"
+    description: |
+      Select reference frequency source.
+
+      The sensor uses the internal clock by default after power-on reset.
+
+      internal = Use internal oscillator as reference frequency.
+      external = Reference frequency is provided from CLKIN pin.
+    enum:
+      - "internal"
+      - "external"
+
+  current-drive:
+    type: string
+    default: "normal"
+    description: |
+      Select sensor current drive mode.
+
+      The sensor uses normal current drive by default after power-on reset.
+      High current drive only applies to Channel 0, and is only supported
+      when autoscan=false.
+
+      normal = The LDC drives all channels with normal sensor current
+      (1.5 mA max).
+
+      high = The LDC drives Channel 0 with current >1.5 mA.
+    enum:
+      - "normal"
+      - "high"

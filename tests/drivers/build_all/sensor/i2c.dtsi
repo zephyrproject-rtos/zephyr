@@ -1832,3 +1832,165 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_ldc1312: ldc1312@eb {
+	compatible = "ti,ldc1312";
+	reg = <0xeb>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	intb-gpios = <&test_gpio 0 0>;
+	sd-gpios = <&test_gpio 0 0>;
+	deglitch = <4>;
+	fref = <40000>;
+	autoscan;
+	rr-sequence = <0>;
+	output-gain = <0>;
+
+	channel@0 {
+		reg = <0>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+};
+
+test_i2c_ldc1314: ldc1314@ec {
+	compatible = "ti,ldc1314";
+	reg = <0xec>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	intb-gpios = <&test_gpio 0 0>;
+	sd-gpios = <&test_gpio 0 0>;
+	deglitch = <4>;
+	fref = <40000>;
+	autoscan;
+	rr-sequence = <2>;
+	output-gain = <0>;
+
+	channel@0 {
+		reg = <0>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@2 {
+		reg = <2>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@3 {
+		reg = <3>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+};
+
+test_i2c_ldc1612: ldc1612@ed {
+	compatible = "ti,ldc1612";
+	reg = <0xed>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	intb-gpios = <&test_gpio 0 0>;
+	sd-gpios = <&test_gpio 0 0>;
+	deglitch = <4>;
+	fref = <40000>;
+	autoscan;
+	rr-sequence = <0>;
+
+	channel@0 {
+		reg = <0>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+};
+
+test_i2c_ldc1614: ldc1614@ee {
+	compatible = "ti,ldc1614";
+	reg = <0xee>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	intb-gpios = <&test_gpio 0 0>;
+	sd-gpios = <&test_gpio 0 0>;
+	deglitch = <4>;
+	fref = <40000>;
+	autoscan;
+	rr-sequence = <2>;
+
+	channel@0 {
+		reg = <0>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@2 {
+		reg = <2>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+
+	channel@3 {
+		reg = <3>;
+		rcount = <1238>;
+		settlecount = <10>;
+		fref-divider = <2>;
+		fin-divider = <1>;
+		idrive = <16>;
+	};
+};
