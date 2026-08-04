@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+title: Texas Instruments LDC1312 Inductance-to-Digital Converter
+
+description: |
+  Texas Instruments LDC1312 inductance-to-digital converter.
+
+  The device has 2 channels and reports the 12 most significant bits of an
+  internal 16-bit conversion result, scaled by the output gain.
+
+compatible: "ti,ldc1312"
+
+include: ti,ldc1x1x-common.yaml
+
+properties:
+  rr-sequence:
+    type: int
+    default: 0
+    description: |
+      Auto-Scan sequence configuration.
+
+      This device has two channels, so the only sequence it can scan is
+      Channel 0 followed by Channel 1. The property is kept for symmetry
+      with the four channel devices of the family.
+
+      0 = Ch0, Ch1
+    enum:
+      - 0
+
+  active-channel:
+    type: int
+    default: 0
+    description: |
+      Selects the channel for continuous conversions.
+
+      The sensor performs continuous conversion on Channel 0 by default after
+      power-on reset. This setting only applies if autoscan=false
+      (single-channel mode).
+
+      0 = Perform continuous conversions on Channel 0
+      1 = Perform continuous conversions on Channel 1
+    enum:
+      - 0
+      - 1
+
+  output-gain:
+    type: int
+    default: 0
+    description: |
+      Output gain control.
+
+      The default output gain is 0 after power-on reset.
+
+      0 = Gain = 1   | Effective resolution 12 bits | 100% full scale
+      1 = Gain = 4   | Effective resolution 14 bits | 25% full scale
+      2 = Gain = 8   | Effective resolution 15 bits | 12.5% full scale
+      3 = Gain = 16  | Effective resolution 16 bits | 6.25% full scale
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+
+child-binding:
+  description: |
+    Settings for one enabled sensor channel.
+
+    Exactly the channels the sensor converts must have a node. In Auto-Scan
+    that is channel 0 up to the channel selected by "rr-sequence", and in
+    single-channel mode it is the channel selected by "active-channel".
+
+  include: ti,ldc1x1x-channel.yaml
+
+  properties:
+    reg:
+      type: int
+      required: true
+      description: |
+        Channel number. Channels 0-1 are available on this device.
+      enum:
+        - 0
+        - 1
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/gpio/gpio.h>
+
+    &i2c0 {
+      ldc1312: ldc1312@2a {
+        compatible = "ti,ldc1312";
+        reg = <0x2a>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        fref = <40000>;
+        autoscan;
+        rr-sequence = <0>;
+        deglitch = <4>;
+        output-gain = <1>;
+        sensor-activate-sel = "full-current";
+        ref-clk-src = "external";
+        sd-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+        intb-gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+
+        channel@0 {
+          reg = <0>;
+          rcount = <0x04d6>;
+          settlecount = <0x000a>;
+          fref-divider = <2>;
+          fin-divider = <1>;
+          idrive = <0x10>;
+        };
+
+        channel@1 {
+          reg = <1>;
+          rcount = <0x04d6>;
+          settlecount = <0x000a>;
+          fref-divider = <2>;
+          fin-divider = <1>;
+          idrive = <0x10>;
+        };
+      };
+    };
