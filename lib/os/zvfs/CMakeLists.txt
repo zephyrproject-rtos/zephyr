@@ -14,6 +14,7 @@ zephyr_library_sources_ifdef(CONFIG_ZVFS_FDTABLE
   zvfs_ioctl.c
 )
 zephyr_library_sources_ifdef(CONFIG_ZVFS_FS
+  zvfs_dirent.c
   zvfs_fs.c
   zvfs_path.c
   zvfs_record_lock.c
