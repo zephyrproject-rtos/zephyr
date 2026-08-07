@@ -433,6 +433,9 @@ enum {
 	ZFD_IOCTL_STAT,
 	ZFD_IOCTL_TRUNCATE,
 	ZFD_IOCTL_MMAP,
+	/** Statistics of the file system that holds the object: (struct zvfs_statvfs *buf) */
+	ZFD_IOCTL_STATVFS,
+	/** Read the next directory entry: (struct zvfs_dirent *ent); 1 at the end */
 
 	/* Codes above 0x5400 and below 0x5500 are reserved for termios, FIO, etc */
 	/** Get the number of bytes available to read */
