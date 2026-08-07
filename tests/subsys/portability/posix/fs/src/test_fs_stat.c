@@ -56,7 +56,7 @@ static void after_fn(void *unused)
 
 	zassert_ok(unlink(TEST_FILE));
 	zassert_ok(unlink(TEST_DIR_FILE));
-	zassert_ok(unlink(TEST_DIR));
+	zassert_ok(rmdir(TEST_DIR));
 }
 
 ZTEST_SUITE(posix_fs_stat_test, NULL, test_mount, before_fn, after_fn, test_unmount);
@@ -72,14 +72,14 @@ ZTEST(posix_fs_stat_test, test_fs_stat_file)
 
 	zassert_equal(0, stat(TEST_FILE, &buf));
 	zassert_equal(TEST_FILE_SIZE, buf.st_size);
-	zassert_equal(S_IFREG, buf.st_mode);
+	zassert_equal(S_IFREG, buf.st_mode & S_IFMT);
 	/* The block-size hint (from statvfs) must still be populated. */
 	zassert_true(buf.st_blksize > 0);
 	zassert_equal(buf.st_blocks, (buf.st_size + buf.st_blksize - 1) / buf.st_blksize);
 
 	zassert_equal(0, stat(TEST_DIR_FILE, &buf));
 	zassert_equal(TEST_DIR_FILE_SIZE, buf.st_size);
-	zassert_equal(S_IFREG, buf.st_mode);
+	zassert_equal(S_IFREG, buf.st_mode & S_IFMT);
 
 	zassert_not_equal(0, stat(TEST_ROOT "foo.txt", &buf));
 	zassert_not_equal(0, stat("", &buf));
@@ -87,7 +87,7 @@ ZTEST(posix_fs_stat_test, test_fs_stat_file)
 	zassert_equal(0, stat(TEST_EMPTY_FILE, &buf));
 
 	zassert_equal(0, buf.st_size);
-	zassert_equal(S_IFREG, buf.st_mode);
+	zassert_equal(S_IFREG, buf.st_mode & S_IFMT);
 }
 
 /**
@@ -103,7 +103,7 @@ ZTEST(posix_fs_stat_test, test_fs_stat_dir)
 	zassert_equal(0, stat(TEST_DIR, &buf));
 
 	zassert_equal(0, buf.st_size);
-	zassert_equal(S_IFDIR, buf.st_mode);
+	zassert_equal(S_IFDIR, buf.st_mode & S_IFMT);
 
 	zassert_equal(0, stat(TEST_ROOT, &buf));
 }
@@ -124,19 +124,19 @@ ZTEST(posix_fs_stat_test, test_fs_fstat_file)
 	zassert_not_equal(-1, test_file_fd);
 	zassert_equal(0, fstat(test_file_fd, &buf));
 	zassert_equal(TEST_FILE_SIZE, buf.st_size);
-	zassert_equal(S_IFREG, buf.st_mode);
+	zassert_equal(S_IFREG, buf.st_mode & S_IFMT);
 	close(test_file_fd);
 
 	zassert_not_equal(-1, dir_file_fd);
 	zassert_equal(0, fstat(dir_file_fd, &buf));
 	zassert_equal(TEST_DIR_FILE_SIZE, buf.st_size);
-	zassert_equal(S_IFREG, buf.st_mode);
+	zassert_equal(S_IFREG, buf.st_mode & S_IFMT);
 	close(dir_file_fd);
 
 	zassert_not_equal(-1, empty_file_fd);
 	zassert_equal(0, fstat(empty_file_fd, &buf));
 	zassert_equal(0, buf.st_size);
-	zassert_equal(S_IFREG, buf.st_mode);
+	zassert_equal(S_IFREG, buf.st_mode & S_IFMT);
 	close(empty_file_fd);
 }
 
@@ -161,6 +161,6 @@ ZTEST(posix_fs_stat_test, test_fs_fstat_dir)
 
 	zassert_equal(0, fstat(fd, &buf));
 	zassert_equal(0, buf.st_size);
-	zassert_equal(S_IFDIR, buf.st_mode);
+	zassert_equal(S_IFDIR, buf.st_mode & S_IFMT);
 	close(fd);
 }

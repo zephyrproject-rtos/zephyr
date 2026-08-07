@@ -248,5 +248,5 @@ FUNC_ALIAS(fstat, _fstat, int);
  */
 int rmdir(const char *path)
 {
-	return unlink(path);
+	return zvfs_rmdir(path);
 }

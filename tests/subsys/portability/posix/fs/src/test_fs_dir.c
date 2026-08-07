@@ -108,7 +108,7 @@ static void after_fn(void *unused)
 	ARG_UNUSED(unused);
 
 	unlink(TEST_DIR_FILE);
-	unlink(TEST_DIR);
+	rmdir(TEST_DIR);
 }
 
 /* FIXME: restructure tests as per #46897 */
