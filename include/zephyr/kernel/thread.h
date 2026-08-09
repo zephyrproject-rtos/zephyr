@@ -303,14 +303,6 @@ struct k_thread {
 	/** threads waiting in k_thread_join() */
 	_wait_q_t join_queue;
 
-#if defined(CONFIG_USERSPACE)
-	/**
-	 * The futex this thread is waiting on.
-	 * Value may be stale if inspected while thread is not waiting on a futex.
-	 */
-	void *futex_pointer;
-#endif /* CONFIG_USERSPACE */
-
 #if defined(CONFIG_POLL)
 	struct z_poller poller;
 #endif /* CONFIG_POLL */

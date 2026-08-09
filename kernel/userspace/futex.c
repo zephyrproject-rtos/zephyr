@@ -101,7 +101,7 @@ static int futex_wake_one_walk_op(struct k_thread *thread, void *data)
 	struct futex_walk_data *walk_data = data;
 
 	/* Ignore threads waiting on different futexes */
-	if (thread->futex_pointer == walk_data->futex) {
+	if (thread->base.swap_data == (void *)walk_data->futex) {
 		/* Find the highest priority thread */
 		if (walk_data->head == NULL ||
 		    z_is_prio_higher(thread->base.prio, walk_data->head->base.prio)) {
@@ -121,7 +121,7 @@ static int futex_wake_all_walk_op(struct k_thread *thread, void *data)
 	struct futex_walk_data *walk_data = data;
 
 	/* Ignore threads waiting on different futexes */
-	if (thread->futex_pointer == walk_data->futex) {
+	if (thread->base.swap_data == (void *)walk_data->futex) {
 #ifndef CONFIG_WAITQ_SCALABLE
 		/*
 		 * Note: z_sched_wake_thread_locked() is safe
@@ -203,10 +203,10 @@ int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_
 	}
 
 	/*
-	 * Store futex pointer we are waiting on, so that it can be used to filter
-	 * futexes when walking the wait queue
+	 * Record the futex we are waiting on in swap_data, so that it can be used
+	 * to filter futexes when walking the wait queue
 	 */
-	_current->futex_pointer = futex;
+	_current->base.swap_data = futex;
 #ifdef CONFIG_WAITQ_SCALABLE
 	_current->next_wake_link = NULL;
 #endif /* CONFIG_WAITQ_SCALABLE */
