@@ -89,6 +89,7 @@ static void futex_post_walk_op(int status, void *data)
 		(void)z_try_abort_thread_timeout(thread);
 		arch_thread_return_value_set(thread, 0);
 		z_sched_wake_thread_locked(thread);
+		(void)atomic_dec(&walk_data->futex->waiters);
 		walk_data->woken++;
 
 		thread = next;
@@ -130,6 +131,7 @@ static int futex_wake_all_walk_op(struct k_thread *thread, void *data)
 		(void)z_try_abort_thread_timeout(thread);
 		arch_thread_return_value_set(thread, 0);
 		z_sched_wake_thread_locked(thread);
+		(void)atomic_dec(&walk_data->futex->waiters);
 		walk_data->woken++;
 #else  /* !CONFIG_WAITQ_SCALABLE */
 		thread->next_wake_link = walk_data->head;
@@ -191,7 +193,11 @@ int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_
 
 	key = k_spin_lock(&futex_lock);
 
+	/* counted before the compare, so a waker that sees zero knows the value check follows */
+	(void)atomic_inc(&futex->waiters);
+
 	if (atomic_get(&futex->val) != expected) {
+		(void)atomic_dec(&futex->waiters);
 		k_spin_unlock(&futex_lock, key);
 		return -EAGAIN;
 	}
@@ -206,6 +212,8 @@ int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_
 #endif /* CONFIG_WAITQ_SCALABLE */
 	ret = z_pend_curr(&futex_lock, key, &futex_wait_q, timeout);
 	if (ret == -EAGAIN) {
+		/* timed out: nobody unpended us, so nobody decremented for us */
+		(void)atomic_dec(&futex->waiters);
 		ret = -ETIMEDOUT;
 	}
 
