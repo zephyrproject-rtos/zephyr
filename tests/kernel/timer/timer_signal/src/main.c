@@ -394,7 +394,8 @@ static void queue_full_best_effort(void)
 
 	/* fill the (small) signal queue with unrelated masked signals */
 	mask_signo(K_SIG_USR2, true);
-	while (k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR2, (union k_sig_val){0}) == 0) {
+	while (k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR2, (union k_sig_val){0},
+			   K_SIG_SCOPE_THREAD) == 0) {
 	}
 
 	/* expiries survive generation failure; that period's signal is simply lost */

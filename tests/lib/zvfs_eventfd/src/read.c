@@ -60,7 +60,8 @@ static void eventfd_read_interrupted(void)
 	k_thread_create(&reader, reader_stack, K_THREAD_STACK_SIZEOF(reader_stack), reader_entry,
 			NULL, NULL, NULL, K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
 	k_msleep(50);
-	zassert_ok(k_sig_queue((k_pid_t)&reader, K_SIG_USR1, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)&reader, K_SIG_USR1, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	zassert_ok(k_thread_join(&reader, K_SECONDS(5)), "the blocked read was not interrupted");
 
 	zassert_equal(reader_ret, -1, "read returned %d", reader_ret);

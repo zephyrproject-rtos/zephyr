@@ -24,7 +24,7 @@ int raise(int sig)
 	 * ISO C requires the handler to have finished before raise() returns; the generated
 	 * k_sig_queue() wrapper drains pending signals before returning here.
 	 */
-	ret = k_sig_queue(k_current_get(), sig, (union k_sig_val){0});
+	ret = k_sig_queue(k_current_get(), sig, (union k_sig_val){0}, K_SIG_SCOPE_THREAD);
 	if (ret < 0) {
 		errno = -ret;
 		return -1;

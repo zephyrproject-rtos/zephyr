@@ -117,6 +117,27 @@ union k_sig_val {
 	void *sival_ptr; /**< Pointer signal value */
 };
 
+/**
+ * @brief Scope of a signal's target
+ *
+ * Selects what the handle passed to @ref k_sig_queue names.
+ */
+enum k_sig_scope {
+	/** The thread the handle names: the signal pends on that thread while it blocks it */
+	K_SIG_SCOPE_THREAD,
+	/**
+	 * The process (thread group) the handle names: the signal is delivered to one member
+	 * thread that has it unblocked, and otherwise pends at process scope for the first
+	 * member to unblock or wait for it
+	 */
+	K_SIG_SCOPE_PROCESS,
+	/**
+	 * The process group led by the process the handle names: delivered to every member
+	 * process as @ref K_SIG_SCOPE_PROCESS would
+	 */
+	K_SIG_SCOPE_PGRP,
+};
+
 
 /**
  * @brief Signal info

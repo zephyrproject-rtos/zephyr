@@ -387,7 +387,8 @@ ZTEST_USER(threads_lifecycle, test_k_thread_cancel)
 				INT_TO_POINTER(cancel_self), INT_TO_POINTER(cancel_enable), NULL, 0,
 				K_USER, K_NO_WAIT);
 		k_msleep(500);
-		zexpect_ok(k_sig_queue(&tdata, K_SIG_CANCEL, (union k_sig_val){0}));
+		zexpect_ok(k_sig_queue(&tdata, K_SIG_CANCEL, (union k_sig_val){0},
+				       K_SIG_SCOPE_THREAD));
 		zexpect_ok(k_thread_rejoin(&tdata, &result, K_FOREVER));
 		zexpect_equal(execute_flag, expect_flag,
 			      "execution flag mismatch. expected: 0x%x actual: 0x%x", expect_flag,

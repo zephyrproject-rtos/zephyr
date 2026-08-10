@@ -734,15 +734,26 @@ static bool z_sig_is_cancel_request(k_pid_t pid, int signo)
 }
 #endif /* CONFIG_THREAD_CANCEL */
 
-int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
+int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope)
 {
+	switch (scope) {
+	case K_SIG_SCOPE_THREAD:
 #ifdef CONFIG_THREAD_CANCEL
-	if (z_sig_is_cancel_request(pid, signo)) {
-		return z_impl_k_thread_cancel(pid);
-	}
+		if (z_sig_is_cancel_request(pid, signo)) {
+			return z_impl_k_thread_cancel(pid);
+		}
 #endif /* CONFIG_THREAD_CANCEL */
-
-	return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL);
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL);
+	case K_SIG_SCOPE_PROCESS:
+	case K_SIG_SCOPE_PGRP:
+		/* the calling thread stands for the single (figurative) process */
+		if (pid == NULL) {
+			pid = _current;
+		}
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL);
+	default:
+		return -EINVAL;
+	}
 }
 
 #ifdef CONFIG_TIMER_SIGNAL
@@ -779,18 +790,23 @@ void z_sig_purge_timer(struct k_timer *timer)
 #endif /* CONFIG_TIMER_SIGNAL */
 
 #ifdef CONFIG_USERSPACE
-int z_vrfy_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
+int z_vrfy_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope)
 {
-	int ret = k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE);
+	if (scope == K_SIG_SCOPE_THREAD) {
+		int ret = k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE);
 
-	if (ret == -EPERM) {
-		return -EPERM;
+		if (ret == -EPERM) {
+			return -EPERM;
+		}
+		if (ret != 0) {
+			return -ESRCH;
+		}
+	} else if (!IS_ENABLED(CONFIG_PROCESS) && (pid != NULL)) {
+		K_OOPS(K_SYSCALL_OBJ(pid, K_OBJ_THREAD));
 	}
-	if (ret != 0) {
-		return -ESRCH;
-	}
+	/* a process handle is resolved by identity value and never dereferenced */
 
-	return z_impl_k_sig_queue(pid, signo, value);
+	return z_impl_k_sig_queue(pid, signo, value, scope);
 }
 #include <zephyr/syscalls/k_sig_queue_mrsh.c>
 #endif
@@ -1129,7 +1145,7 @@ static void z_sig_alarm_expiry(struct k_timer *timer)
 	ARG_UNUSED(timer);
 
 	if ((tid != NULL) && z_sig_pid_is_valid(tid)) {
-		(void)z_impl_k_sig_queue(tid, K_SIG_ALRM, (union k_sig_val){0});
+		(void)z_impl_k_sig_queue(tid, K_SIG_ALRM, (union k_sig_val){0}, K_SIG_SCOPE_THREAD);
 	}
 }
 

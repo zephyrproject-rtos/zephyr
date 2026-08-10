@@ -74,9 +74,11 @@ static void z_sig_claim_run(uint32_t options)
 	 * nothing to do and waits again with the notification still queued. The handled
 	 * signal arrives behind it.
 	 */
-	zassert_ok(k_sig_queue((k_pid_t)&claim_thread, K_SIG_CHLD, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)&claim_thread, K_SIG_CHLD, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	k_msleep(50);
-	zassert_ok(k_sig_queue((k_pid_t)&claim_thread, K_SIG_USR1, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)&claim_thread, K_SIG_USR1, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 
 	zassert_ok(k_thread_join(&claim_thread, K_MSEC(3000)), "the wait did not end");
 	zassert_equal(claim_ret, -EINTR, "the wait ended with %d", claim_ret);
