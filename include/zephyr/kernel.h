@@ -8352,26 +8352,6 @@ __syscall unsigned long k_sig_delivered(void);
 __syscall k_ticks_t k_sig_alarm(k_timeout_t timeout);
 
 /**
- * @brief Queue a signal for process ID @a pid.
- *
- * Queue the signal @a signo for process ID @a pid with value @a value.
- *
- * This function is safe to call in ISR context.
- *
- * @param pid the process ID for which to queue the signal.
- * @param signo the signal number to queue.
- * @param value the value associated with the signal.
- *
- * @retval 0 on success.
- * @retval -EAGAIN if there were insufficient resources available.
- * @retval -EINVAL if @a signo is invalid.
- * @return -EPERM if the calling thread lacks permissions to signal the process with id @a pid.
- * @return -ESRCH if a process with id @a pid does not exist.
- * @return -EWOULDBLOCK if called from ISR context and the operation would block.
- */
-__syscall int k_sig_queue(k_pid_t pid, int signo, union k_sig_val value);
-
-/**
  * @brief Wait for any signal in @a set for a maximum duration specified by @a timeout.
  *
  * Wait for any signal in @a set to be delivered to the calling thread.
@@ -8403,6 +8383,81 @@ __syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *in
  */
 
 #endif /* CONFIG_SIGNAL */
+
+#if defined(CONFIG_PROCESS) || defined(CONFIG_SIGNAL) || defined(__DOXYGEN__)
+/**
+ * @brief Queue a signal
+ *
+ * Queues kernel signal @a signo, carrying @a value, for the target that @a pid names at
+ * @a scope.
+ *
+ * At @ref K_SIG_SCOPE_THREAD the signal is directed at the thread @a pid names and pends on
+ * that thread while it has the signal blocked.
+ *
+ * At @ref K_SIG_SCOPE_PROCESS @a pid names a process (thread group) and the signal is
+ * delivered to one member thread that has it unblocked, the caller first when it is one;
+ * when every member blocks it, the signal pends at process scope for the first member to
+ * unblock or wait for it. A process handle is resolved by identity: a zombie exists until it
+ * is reaped, so a signal to one is discarded rather than refused. Numeric POSIX kill()
+ * encodings (0, -1, negative group IDs) are decoded above the kernel.
+ *
+ * At @ref K_SIG_SCOPE_PGRP @a pid is the leader of a process group (NULL for the caller's)
+ * and the signal is delivered to every member process as at @ref K_SIG_SCOPE_PROCESS, the
+ * group walked in bounded batches with the wake-ups performed between them. Without
+ * @kconfig{CONFIG_PROCESS} the group is the single process.
+ *
+ * Without @kconfig{CONFIG_PROCESS} the system is the single (figurative) process and the
+ * calling thread stands for it: at @ref K_SIG_SCOPE_PROCESS a NULL @a pid names the caller
+ * and delivery is thread-directed.
+ *
+ * This function is safe to call in ISR context.
+ *
+ * @param pid thread, process or process-group leader handle; NULL names the calling
+ *            process at @ref K_SIG_SCOPE_PROCESS and its group at @ref K_SIG_SCOPE_PGRP
+ * @param signo kernel signal number, or 0 to check for existence only
+ * @param value value delivered with the signal
+ * @param scope what @a pid names
+ *
+ * @retval 0 on success
+ * @retval -EAGAIN if there were insufficient resources available
+ * @retval -EINVAL if @a signo or @a scope is invalid
+ * @retval -EPERM if the calling thread lacks permission to signal the thread @a pid names
+ * @retval -ESRCH if @a pid names no thread, process or process group
+ * @retval -EWOULDBLOCK if called from ISR context and the operation would block
+ * @retval -ENOTSUP if @a signo is not 0 and @kconfig{CONFIG_SIGNAL} is disabled
+ */
+__syscall int k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope);
+
+/**
+ * @brief Send a signal to a process
+ *
+ * k_sig_queue() at @ref K_SIG_SCOPE_PROCESS without a value: the kernel's kill().
+ *
+ * @param pid process handle, or NULL for the calling process
+ * @param signo kernel signal number, or 0 to check for existence only
+ *
+ * @return as k_sig_queue()
+ */
+static inline int k_kill(k_pid_t pid, int signo)
+{
+	return k_sig_queue(pid, signo, (union k_sig_val){0}, K_SIG_SCOPE_PROCESS);
+}
+
+/**
+ * @brief Send a signal to every process in a process group
+ *
+ * k_sig_queue() at @ref K_SIG_SCOPE_PGRP without a value.
+ *
+ * @param pgid leader of the process group, or NULL for the calling process's group
+ * @param signo kernel signal number, or 0 to check for existence only
+ *
+ * @return as k_sig_queue()
+ */
+static inline int k_kill_pgrp(k_pid_t pgid, int signo)
+{
+	return k_sig_queue(pgid, signo, (union k_sig_val){0}, K_SIG_SCOPE_PGRP);
+}
+#endif /* CONFIG_PROCESS || CONFIG_SIGNAL || __DOXYGEN__ */
 
 #if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)
 /** @cond INTERNAL_HIDDEN */
@@ -8594,6 +8649,193 @@ static inline bool k_thread_cancel_may_be_pending(void)
  */
 FUNC_NORETURN void k_thread_exit(void *result);
 #endif
+
+#include <zephyr/kernel/process.h>
+
+#if defined(CONFIG_PROCESS) || defined(__DOXYGEN__)
+/**
+ * @addtogroup k_process_apis
+ * @{
+ */
+
+/**
+ * @brief Obtain the process ID of the calling thread's process
+ *
+ * Every thread belongs to a process (thread group); this returns the handle
+ * identifying that group: its thread group leader's handle.
+ *
+ * @return the calling thread's process handle
+ */
+__syscall k_pid_t k_getpid(void);
+
+/**
+ * @brief Obtain the parent of the calling thread's process
+ *
+ * @return the parent process handle; the idle process for init
+ */
+__syscall k_pid_t k_getppid(void);
+
+/**
+ * @brief Obtain the process group of a process
+ *
+ * A process group is identified by the handle of the process that leads it,
+ * as a POSIX process-group ID is the leader's process ID; the identity
+ * outlives the leader's exit and reap for as long as the group has members.
+ *
+ * @param pid process handle, or NULL for the calling thread's process
+ * @return the group leader's handle, or NULL if @a pid is invalid
+ */
+__syscall k_pid_t k_getpgid(k_pid_t pid);
+
+/**
+ * @brief Obtain the session of a process
+ *
+ * A session is identified by the handle of the process that created it.
+ *
+ * @param pid process handle, or NULL for the calling thread's process
+ * @return the session leader's handle, or NULL if @a pid is invalid
+ */
+__syscall k_pid_t k_getsid(k_pid_t pid);
+
+/**
+ * @brief Set the process group of a process
+ *
+ * Moves the process named by @a pid into the live process group led by
+ * @a pgid. The target must be the calling process or one of its children in
+ * the same session, and must not be a session leader. Creating a new group
+ * takes caller-provided memory: see k_process_group_init().
+ *
+ * @param pid process to move, or NULL for the calling process
+ * @param pgid leader of the process group to join
+ *
+ * @retval 0 on success
+ * @retval -ESRCH if @a pid names no process
+ * @retval -EPERM if the target is a session leader
+ * @retval -EINVAL if @a pgid is NULL or leads no live group in the target's session
+ */
+__syscall int k_setpgid(k_pid_t pid, k_pid_t pgid);
+
+/**
+ * @brief Terminate the calling thread's process
+ *
+ * Terminates every thread in the calling thread's process (thread group) and
+ * latches @a code as the process's exit status for collection via k_waitpid().
+ * No user callbacks run; C library exit handling happens above this call.
+ *
+ * @param code exit code; the low 8 bits are preserved in the wait status
+ *
+ * @note Does not return. Not declared FUNC_NORETURN because system call
+ *       stub generation cannot marshal a noreturn return type.
+ */
+__syscall void k_exit(int code);
+
+/**
+ * @brief Wait for a child process to terminate
+ *
+ * Waits for a state change in a child of the calling thread's process:
+ * the child named by @a pid, or any child when @a pid is NULL.
+ *
+ * Reaping retires the child's handle: the leader thread object may be reused
+ * as a new process leader only after this call returns it.
+ *
+ * @param pid child process handle, or NULL for any child
+ * @param[out] reaped on success, the handle of the reaped child; may be NULL
+ * @param[out] wstatus on success, the child's wait status (K_WSTATUS_*); may be NULL
+ * @param options K_PROCESS_W* option flags
+ * @param timeout maximum time to wait for a state change
+ *
+ * @retval 0 on success
+ * @retval -ECHILD if the calling process has no matching children
+ * @retval -EAGAIN if K_PROCESS_WNOHANG was given and no child has changed state,
+ *         or the @a timeout expired
+ * @retval -ENOTSUP if an unsupported option was given
+ */
+__syscall int k_waitpid(k_pid_t pid, k_pid_t *reaped, int *wstatus, uint32_t options,
+			k_timeout_t timeout);
+
+/**
+ * @brief Wait for a child process in a process group to terminate
+ *
+ * As k_waitpid(), with matching confined to children of the calling process
+ * that are members of the group led by @a pgid (POSIX waitpid(-pgid): the
+ * group a child belongs to, not a group it leads).
+ *
+ * @param pgid leader of the process group to match, or NULL for the calling process's group
+ * @param[out] reaped on success, the handle of the reaped child; may be NULL
+ * @param[out] wstatus on success, the child's wait status (K_WSTATUS_*); may be NULL
+ * @param options K_PROCESS_W* option flags
+ * @param timeout maximum time to wait for a state change
+ *
+ * @retval 0 on success
+ * @retval -ECHILD if the calling process has no matching children
+ * @retval -EAGAIN if K_PROCESS_WNOHANG was given and no child has changed state,
+ *         or the @a timeout expired
+ * @retval -ENOTSUP if an unsupported option was given
+ */
+__syscall int k_waitpid_pgrp(k_pid_t pgid, k_pid_t *reaped, int *wstatus, uint32_t options,
+			     k_timeout_t timeout);
+
+/**
+ * @brief Initialize a process from caller-provided memory
+ *
+ * Initializes the non-initialized process record @a proc (zeroed memory, or a
+ * record already reaped via k_waitpid()) and adopts the listed threads as its
+ * members; @a threads[0] becomes the thread group leader and its handle the
+ * process handle. The threads must have been created but not yet started
+ * (k_thread_create() with a delay of K_FOREVER). The new process is a child
+ * of the calling thread's process and joins its process group.
+ *
+ * The kernel never allocates: callers provide the record, statically or
+ * from memory they manage themselves, and may reuse it once reaped.
+ *
+ * From user mode, @a proc must be a process record the caller has been
+ * granted access to - statically defined, or allocated with
+ * k_object_alloc() - and the caller must hold permission on every listed
+ * thread object.
+ *
+ * @retval 0 on success
+ * @retval -EINVAL if an argument is invalid
+ * @retval -EBUSY if @a proc is already initialized (in use, or an unreaped
+ *         zombie) or a listed thread still leads an unreaped process
+ */
+__syscall int k_process_init(struct k_process *proc, const k_tid_t *threads,
+			     size_t num_threads);
+
+/**
+ * @brief Initialize a process group from caller-provided memory
+ *
+ * Initializes the non-initialized group cell @a grp (zeroed, or retired) as a
+ * new process group led by process @a pid (NULL for the calling process) in
+ * that process's session, and moves the process into it.
+ *
+ * @retval 0 on success
+ * @retval -ESRCH if @a pid names no process, or names one that is neither the
+ *         caller nor a child of the caller
+ * @retval -EPERM if the process is a session leader
+ * @retval -EALREADY if the process already leads its own group (@a grp unused)
+ * @retval -EBUSY if @a grp is already an active process group
+ */
+int k_process_group_init(struct k_process_group *grp, k_pid_t pid);
+
+/**
+ * @brief Initialize a session from caller-provided memory
+ *
+ * Initializes the non-initialized cells @a session and @a grp (zeroed, or
+ * retired) as a new session containing a new process group, both led by the
+ * calling process, and moves the calling process into them.
+ *
+ * @retval 0 on success
+ * @retval -EINVAL if an argument is NULL
+ * @retval -EPERM if the calling process is a process-group leader
+ * @retval -EBUSY if @a session or @a grp is already active
+ */
+int k_session_init(struct k_session *session, struct k_process_group *grp);
+
+
+/**
+ * @}
+ */
+#endif /* defined(CONFIG_PROCESS) || defined(__DOXYGEN__) */
 
 /**
  * @defgroup k_thread_cleanup_apis Thread Cleanup APIs

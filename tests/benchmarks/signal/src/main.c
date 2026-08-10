@@ -146,7 +146,8 @@ static void thread_fun(void *arg1, void *arg2, void *arg3)
 				} while (!alive[j]);
 			}
 
-			ret = k_sig_queue(thread[j], K_SIG_USR1, (union k_sig_val){0});
+			ret = k_sig_queue(thread[j], K_SIG_USR1, (union k_sig_val){0},
+					  K_SIG_SCOPE_THREAD);
 
 			if (ret == -EAGAIN) {
 				/* Retries indicate SIGNAL_QUEUE_SIZE is too low */

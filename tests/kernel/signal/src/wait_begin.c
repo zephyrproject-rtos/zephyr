@@ -95,7 +95,8 @@ ZTEST(signal, test_z_sig_wait_begin)
 	k_msleep(50);
 
 	/* a signal for the second waiter ends its wait, and only its wait */
-	zassert_ok(k_sig_queue((k_pid_t)&wait_second_thread, K_SIG_USR1, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)&wait_second_thread, K_SIG_USR1, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	zassert_ok(k_thread_join(&wait_second_thread, K_MSEC(500)),
 		   "the signalled waiter did not wake");
 	zassert_equal(wait_second_interrupted, 1, "the signalled waiter saw no interrupt");

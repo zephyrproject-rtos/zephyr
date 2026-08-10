@@ -30,9 +30,11 @@ ZTEST(signal, test_k_sig_queue)
 {
 	{
 		/* Degenerate cases */
-		zassert_not_ok(k_sig_queue(NULL, -1, (union k_sig_val){0}));
-		zassert_not_ok(k_sig_queue(NULL, K_SIG_RTMIN, (union k_sig_val){0}));
-		zassert_not_ok(k_sig_queue((k_pid_t)k_current_get(), -1, (union k_sig_val){0}));
+		zassert_not_ok(k_sig_queue(NULL, -1, (union k_sig_val){0}, K_SIG_SCOPE_THREAD));
+		zassert_not_ok(k_sig_queue(NULL, K_SIG_RTMIN, (union k_sig_val){0},
+					   K_SIG_SCOPE_THREAD));
+		zassert_not_ok(k_sig_queue((k_pid_t)k_current_get(), -1, (union k_sig_val){0},
+					   K_SIG_SCOPE_THREAD));
 	}
 
 	struct k_sig_info info;
@@ -47,13 +49,13 @@ ZTEST(signal, test_k_sig_queue)
 	 */
 	for (int i = 0; i < SIGNAL_QUEUE_SIZE; ++i) {
 		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN,
-				       (union k_sig_val){.sival_int = i}),
+				       (union k_sig_val){.sival_int = i}, K_SIG_SCOPE_THREAD),
 			   "failed to queue the %d-th signal", i);
 	}
 
 	/* Test that queuing another signal will fail once the queue is full */
 	zassert_equal(-EAGAIN, k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN,
-				    (union k_sig_val){0}));
+				    (union k_sig_val){0}, K_SIG_SCOPE_THREAD));
 
 	for (int i = 0; i < SIGNAL_QUEUE_SIZE; ++i) {
 		int actual;
@@ -74,7 +76,7 @@ ZTEST(signal, test_k_sig_queue)
 	 */
 	for (int i = K_SIG_NUM_RT - 1; i >= 0; --i) {
 		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), (K_SIG_RTMIN + i),
-				       (union k_sig_val){0}),
+				       (union k_sig_val){0}, K_SIG_SCOPE_THREAD),
 			   "unable to queue signal %d", (K_SIG_RTMIN + i));
 	}
 
@@ -102,7 +104,8 @@ static void do_queue(struct k_work *work)
 	struct sigqueue_work *sq_work = CONTAINER_OF(
 		CONTAINER_OF(work, struct k_work_delayable, work), struct sigqueue_work, dwork);
 
-	zassert_ok(k_sig_queue(sq_work->tid, K_SIG_RTMIN, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue(sq_work->tid, K_SIG_RTMIN, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 }
 
 static void queue_signal_after_ms(k_tid_t tid, int delay_ms)
@@ -137,7 +140,8 @@ ZTEST(signal, test_k_sig_timedwait)
 	ARRAY_FOR_EACH_PTR(harness, a) {
 		errno = 0;
 		if (a->expected_error == 0) {
-			zassert_ok(k_sig_queue(self, K_SIG_RTMIN, (union k_sig_val){0}));
+			zassert_ok(k_sig_queue(self, K_SIG_RTMIN, (union k_sig_val){0},
+					       K_SIG_SCOPE_THREAD));
 			zassert_equal(K_SIG_RTMIN, k_sig_timedwait(a->set, a->info, K_NO_WAIT));
 			if (a->info != NULL) {
 				zassert_equal(a->info->signo, K_SIG_RTMIN);
@@ -220,7 +224,8 @@ static void test_noop_signal_entry(void *arg1, void *arg2, void *arg3)
 	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
 
 	/* test thread execution continues after "no-op" signal handler */
-	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	k_msleep(0);
 
 	noop_handler_returned = true;
@@ -270,16 +275,18 @@ static void k_sig_queue_dead_target(void)
 	}
 
 	for (int i = 0; i < SIGNAL_QUEUE_SIZE; ++i) {
-		zassert_ok(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_RTMIN, val),
+		zassert_ok(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_RTMIN, val,
+				       K_SIG_SCOPE_THREAD),
 			   "signal %d", i);
 	}
-	zassert_equal(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN, val), -EAGAIN);
+	zassert_equal(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN, val, K_SIG_SCOPE_THREAD),
+		      -EAGAIN);
 
 	k_thread_abort(&noop_test_thread);
 
-	zassert_equal(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_RTMIN, val),
+	zassert_equal(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_RTMIN, val, K_SIG_SCOPE_THREAD),
 		      -ESRCH);
-	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN, val));
+	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN, val, K_SIG_SCOPE_THREAD));
 	zassert_equal(k_sig_timedwait(&rt_sigset, NULL, K_NO_WAIT), K_SIG_RTMIN);
 }
 
@@ -343,7 +350,8 @@ static void k_sig_queue_kill_run(uint32_t options)
 	while (!kill_spinning) {
 		k_msleep(10);
 	}
-	zassert_ok(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_KILL, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_KILL, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	zassert_ok(k_thread_join(&noop_test_thread, K_SECONDS(1)), "the spinning thread lives on");
 }
 
@@ -435,6 +443,7 @@ ZTEST_USER(signal, test_handler_return_restores_context)
 			 "mov x27, #0x101b\n mov x28, #0x101c\n mov x29, #0x101d\n mov x30, #0x101e\n"
 			 "mov x3, #0x60000000\n"
 			 "msr nzcv, x3\n"
+			 "mov x3, #0\n"
 			 "svc #3\n"
 			 "ldr x1, %[o]\n"
 			 "str x0, [x1, #0]\n"
@@ -508,6 +517,7 @@ ZTEST_USER(signal, test_handler_return_restores_context)
 			 "movw r4, #0x1014\n movw r5, #0x1015\n"
 			 "movw r9, #0x1019\n movw r10, #0x101a\n movw r11, #0x101b\n"
 			 "movw lr, #0x101e\n"
+			 "movw r3, #0\n"
 			 "svc #3\n"
 			 "ldr r1, %[o]\n"
 			 "str r0, [r1, #0]\n"
@@ -544,7 +554,8 @@ ZTEST_USER(signal, test_cannot_signal_kernel_from_user)
 	int ret;
 	extern struct k_thread z_main_thread;
 
-	ret = k_sig_queue((k_pid_t)&z_main_thread, K_SIG_SEGV, (union k_sig_val){0});
+	ret = k_sig_queue((k_pid_t)&z_main_thread, K_SIG_SEGV, (union k_sig_val){0},
+			  K_SIG_SCOPE_THREAD);
 	zassert_equal(ret, -EPERM, "Should not have signaled. Expected: -EPERM actual: %d", ret);
 }
 #endif
@@ -574,7 +585,8 @@ static void serial_outer_handler(int sig, struct k_sig_info *info, void *ucontex
 
 	serial_record(1);
 	/* unmasked here; its handler must still wait for this one to return */
-	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR2, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR2, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	k_msleep(0);
 	serial_record(2);
 }
@@ -607,7 +619,8 @@ static void test_k_sig_return_entry(void *arg1, void *arg2, void *arg3)
 	zassert_ok(k_sig_action(K_SIG_USR1, &outer, NULL));
 	zassert_ok(k_sig_action(K_SIG_USR2, &inner, NULL));
 
-	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	k_msleep(0);
 	/* the deferred delivery takes the next return to this context */
 	k_msleep(0);
@@ -688,7 +701,8 @@ static void test_k_sig_abandon_entry(void *arg1, void *arg2, void *arg3)
 	abandon_jumps = 0;
 	abandon_with_mask = false;
 	if (setjmp(abandon_env) == 0) {
-		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0}));
+		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0},
+				       K_SIG_SCOPE_THREAD));
 		k_msleep(0);
 		zassert_unreachable("the handler did not jump out");
 	}
@@ -699,7 +713,8 @@ static void test_k_sig_abandon_entry(void *arg1, void *arg2, void *arg3)
 	/* with a mask, it is installed; the abandoned handler does not hold up delivery */
 	abandon_with_mask = true;
 	if (setjmp(abandon_env) == 0) {
-		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0}));
+		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0},
+				       K_SIG_SCOPE_THREAD));
 		zassert_ok(k_sig_mask(K_SIG_UNBLOCK, &set, NULL));
 		k_msleep(0);
 		zassert_unreachable("the handler did not jump out");
@@ -710,7 +725,8 @@ static void test_k_sig_abandon_entry(void *arg1, void *arg2, void *arg3)
 
 	abandon_with_mask = false;
 	if (setjmp(abandon_env) == 0) {
-		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0}));
+		zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0},
+				       K_SIG_SCOPE_THREAD));
 		k_msleep(0);
 		zassert_unreachable("the handler did not jump out");
 	}
@@ -1102,7 +1118,8 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 		int rc;
 
 		k_msleep(100);
-		rc = k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_USR1, (union k_sig_val){0});
+		rc = k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_USR1, (union k_sig_val){0},
+				 K_SIG_SCOPE_THREAD);
 		zassert_equal(rc, 0, "k_sig_queue() %d: %d", i, rc);
 	}
 	zassert_ok(k_thread_join(&noop_test_thread, K_FOREVER));
@@ -1207,7 +1224,8 @@ static void restart_run(uint32_t options, int flags, int sleep_flags, enum resta
 			INT_TO_POINTER(wait), K_LOWEST_APPLICATION_THREAD_PRIO, options, K_NO_WAIT);
 	for (int i = 0; i < 5; i++) {
 		k_msleep(50);
-		(void)k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_USR1, (union k_sig_val){0});
+		(void)k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_USR1, (union k_sig_val){0},
+				  K_SIG_SCOPE_THREAD);
 	}
 	zassert_ok(k_thread_join(&noop_test_thread, K_FOREVER));
 
@@ -1345,7 +1363,8 @@ static void test_k_sig_ucontext_entry(void *arg1, void *arg2, void *arg3)
 	zassert_ok(k_sig_action(K_SIG_USR1, &act, NULL));
 
 	ucontext_mask_matched = false;
-	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0}));
+	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_USR1, (union k_sig_val){0},
+			       K_SIG_SCOPE_THREAD));
 	k_msleep(0);
 	k_msleep(0);
 

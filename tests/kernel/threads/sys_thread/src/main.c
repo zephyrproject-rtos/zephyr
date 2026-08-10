@@ -206,15 +206,15 @@ ZTEST(sys_thread, test_thread_pool_signal)
 
 	/* fill the queue with signals the thread blocks and never takes */
 	for (int i = 0; i < SIGNAL_QUEUE_SIZE; ++i) {
-		zassert_ok(k_sig_queue(th, K_SIG_RTMIN, val), "signal %d", i);
+		zassert_ok(k_sig_queue(th, K_SIG_RTMIN, val, K_SIG_SCOPE_THREAD), "signal %d", i);
 	}
-	zassert_equal(k_sig_queue(k_current_get(), K_SIG_RTMIN, val), -EAGAIN);
+	zassert_equal(k_sig_queue(k_current_get(), K_SIG_RTMIN, val, K_SIG_SCOPE_THREAD), -EAGAIN);
 
 	k_sem_give(&signal_exit);
 	zassert_ok(k_thread_join(th, K_FOREVER));
 
 	/* nothing names the reaped thread: the queue has room again */
-	zassert_ok(k_sig_queue(k_current_get(), K_SIG_RTMIN, val));
+	zassert_ok(k_sig_queue(k_current_get(), K_SIG_RTMIN, val, K_SIG_SCOPE_THREAD));
 	(void)k_sig_emptyset(&set);
 	(void)k_sig_addset(&set, K_SIG_RTMIN);
 	zassert_equal(k_sig_timedwait(&set, NULL, K_NO_WAIT), K_SIG_RTMIN);
