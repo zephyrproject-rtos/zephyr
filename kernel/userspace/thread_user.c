@@ -31,9 +31,11 @@ void z_thread_user_init(struct k_thread *thread, k_thread_stack_t *stack, uint32
 	k_object_init(stack);
 	thread->syscall_frame = NULL;
 
+#ifndef CONFIG_PROCESS
 	/* Any given thread has access to itself and to its stack */
 	k_object_access_grant(thread, thread);
 	k_object_access_grant(stack, thread);
+#endif /* !CONFIG_PROCESS */
 }
 
 void z_thread_user_perms_init(struct k_thread *thread, struct k_thread *parent, uint32_t options)

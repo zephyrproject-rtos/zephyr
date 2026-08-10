@@ -923,6 +923,14 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	z_smp_halt_queue_init(new_thread);
 	init_thread_usage(new_thread);
 
+#ifdef CONFIG_PROCESS
+	z_process_init_thread(new_thread);
+#if defined(CONFIG_USERSPACE)
+	/* grants resolve through the thread's process, assigned just now */
+	k_object_access_grant(new_thread, new_thread);
+#endif /* CONFIG_USERSPACE */
+#endif /* CONFIG_PROCESS */
+
 #ifdef CONFIG_SIGNAL_TARGET
 	sys_dlist_init(&new_thread->base.sig.targets);
 #endif /* CONFIG_SIGNAL_TARGET */
@@ -1875,6 +1883,9 @@ void z_dummy_thread_init(struct k_thread *dummy_thread)
 	dummy_thread->stack_info.size = 0U;
 #endif /* CONFIG_THREAD_STACK_INFO */
 	z_thread_user_dummy_init(dummy_thread);
+#ifdef CONFIG_PROCESS
+	dummy_thread->process = NULL;
+#endif /* CONFIG_PROCESS */
 #if (K_HEAP_MEM_POOL_SIZE > 0)
 	k_thread_system_pool_assign(dummy_thread);
 #else

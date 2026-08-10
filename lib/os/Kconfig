@@ -238,6 +238,8 @@ config SYS_SEM_TAKE_RESTART
 
 rsource "Kconfig.atomics"
 rsource "Kconfig.cbprintf"
+rsource "Kconfig.sys_process"
+
 rsource "Kconfig.sys_thread"
 rsource "Kconfig.sys_mutex"
 

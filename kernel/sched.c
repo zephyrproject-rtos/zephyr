@@ -473,6 +473,22 @@ int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q
 	return z_pend_curr_handler(lock, key, wait_q, timeout, z_thread_timeout);
 }
 
+int z_sched_waitq_pend_if(_wait_q_t *wait_q, k_timeout_t timeout, atomic_t *gen,
+			  atomic_val_t expected)
+{
+#if defined(CONFIG_TIMESLICING) && defined(CONFIG_SWAP_NONATOMIC)
+	pending_current = _current;
+#endif /* CONFIG_TIMESLICING && CONFIG_SWAP_NONATOMIC */
+	k_spinlock_key_t key = k_spin_lock(&_sched_spinlock);
+
+	if (atomic_get(gen) != expected) {
+		k_spin_unlock(&_sched_spinlock, key);
+		return 1;
+	}
+	pend_locked(_current, wait_q, timeout, z_thread_timeout);
+	return z_swap(&_sched_spinlock, key);
+}
+
 struct k_thread *z_unpend1_no_timeout(_wait_q_t *wait_q)
 {
 	struct k_thread *thread = NULL;
@@ -805,6 +821,9 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 		bool self = (thread == _current);
 
 		z_thread_release(thread);
+#ifdef CONFIG_PROCESS
+		z_process_exit_thread(thread);
+#endif /* CONFIG_PROCESS */
 
 		/* Do this "set _current to dummy" step last so that
 		 * subsystems above can rely on _current being

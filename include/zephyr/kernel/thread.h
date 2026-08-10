@@ -369,6 +369,13 @@ struct k_thread {
 	struct _thread_stack_info stack_info;
 #endif /* CONFIG_THREAD_STACK_INFO */
 
+#if defined(CONFIG_PROCESS)
+	/** process (thread group) this thread belongs to */
+	struct k_process *process;
+	/** node in the process's member-thread list */
+	sys_dnode_t process_node;
+#endif /* CONFIG_PROCESS */
+
 #if defined(CONFIG_USERSPACE) || defined(CONFIG_SYS_THREAD)
 	/**
 	 * Base address of thread stack.

@@ -175,6 +175,57 @@ void z_process_init_thread(struct k_thread *thread);
 /* Remove a dying thread from its process; zombifies the process on last exit */
 void z_process_exit_thread(struct k_thread *thread);
 
+/* Terminate the calling thread's process with a "killed by signal" wait status */
+FUNC_NORETURN void z_process_exit_signaled(int sig);
+
+/* the calling thread belongs to one of the kernel-reserved processes */
+bool z_process_self_is_reserved(void);
+
+/*
+ * Release-side providers and the number query, implemented by lib/os. The
+ * kernel never calls an allocator: it hands memory back to the provider that
+ * owns it (the sys_thread_destroy() precedent), and -EINVAL identifies
+ * memory the provider does not own (static or caller-provided; reusable
+ * where it lives). Called
+ * under the process lock; may also run under the scheduler lock and must
+ * defer heap reclamation.
+ */
+#ifdef CONFIG_SYS_PROCESS
+int z_process_record_free(struct k_process *proc);
+int z_pgrp_cell_free(struct k_process_group *grp);
+int z_session_cell_free(struct k_session *session);
+#else
+static inline int z_process_record_free(struct k_process *proc)
+{
+	ARG_UNUSED(proc);
+	return -EINVAL;
+}
+
+static inline int z_pgrp_cell_free(struct k_process_group *grp)
+{
+	ARG_UNUSED(grp);
+	return -EINVAL;
+}
+
+static inline int z_session_cell_free(struct k_session *session)
+{
+	ARG_UNUSED(session);
+	return -EINVAL;
+}
+#endif /* CONFIG_SYS_PROCESS */
+
+#else
+static inline FUNC_NORETURN void z_process_exit_signaled(int sig)
+{
+	ARG_UNUSED(sig);
+	k_thread_abort(_current);
+	CODE_UNREACHABLE;
+}
+
+static inline bool z_process_self_is_reserved(void)
+{
+	return true;
+}
 #endif /* CONFIG_PROCESS */
 #ifdef CONFIG_USERSPACE
 /* thread and stack objects under the kernel-object collector (kernel/userspace.c) */
@@ -555,22 +606,6 @@ static inline void z_thread_cancel_arm(struct k_thread *thread)
 void z_sig_trampoline(void);
 #endif /* CONFIG_SYSCALL_RETURN_HOOK */
 
-#ifdef CONFIG_SIGNAL_FAULT
-/* a fault's default action ends the faulting thread's process: without processes, the thread */
-static inline FUNC_NORETURN void z_process_exit_signaled(int sig)
-{
-	ARG_UNUSED(sig);
-	k_thread_abort(_current);
-	CODE_UNREACHABLE;
-}
-
-/* the calling thread belongs to one of the kernel-reserved processes */
-static inline bool z_process_self_is_reserved(void)
-{
-	return true;
-}
-#endif /* CONFIG_SIGNAL_FAULT */
-
 /*
  * A signal operation holds the thread it works on from the moment it has the pointer
  * until it is done with it: a pinned thread's object is not disposed of, and a join
@@ -620,6 +655,11 @@ int z_sig_target_perms_inherit(const struct k_sig_target *ref, struct k_thread *
 #endif /* CONFIG_USERSPACE */
 #endif /* CONFIG_SIGNAL_TARGET */
 
+#if defined(CONFIG_SIGNAL_TARGET) && defined(CONFIG_PROCESS)
+/* another live thread of @a thread's process, or NULL (internal) */
+k_tid_t z_process_sibling(struct k_thread *thread);
+#endif /* CONFIG_SIGNAL_TARGET && CONFIG_PROCESS */
+
 #ifdef CONFIG_SIGNAL
 /* claim the next deliverable signal for the current thread into its context; 1 when claimed */
 int z_sig_claim(struct k_thread *tid);
@@ -667,6 +707,11 @@ void z_sig_purge_timer(struct k_timer *timer);
 void z_timer_sig_delivered(struct k_timer *timer);
 void z_timer_sig_discarded(struct k_timer *timer);
 #endif /* CONFIG_TIMER_SIGNAL */
+
+#if defined(CONFIG_PROCESS) && defined(CONFIG_SIGNAL)
+/* generation-side plumbing between kernel/process.c and kernel/signal.c (internal) */
+int z_sig_queue_chld(k_tid_t tid, k_pid_t child_pid, int child_status, bool exited);
+#endif /* CONFIG_PROCESS && CONFIG_SIGNAL */
 
 #ifdef __cplusplus
 }
