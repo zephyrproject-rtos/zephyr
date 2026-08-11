@@ -1,0 +1,21 @@
+identifier: b_g564e_mc1s
+name: B-G564E-MC1S Discovery kit
+vendor: st
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 112
+flash: 512
+supported:
+  - adc
+  - crc
+  - crypto
+  - dac
+  - entropy
+  - gpio
+  - pwm
+  - rtc
+  - uart
+  - watchdog

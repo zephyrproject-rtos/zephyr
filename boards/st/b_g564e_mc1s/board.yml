@@ -1,0 +1,6 @@
+board:
+  name: b_g564e_mc1s
+  full_name: B-G564E-MC1S Discovery kit
+  vendor: st
+  socs:
+    - name: stm32g564xx
