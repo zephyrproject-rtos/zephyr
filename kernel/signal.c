@@ -756,11 +756,15 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0);
 	case K_SIG_SCOPE_PROCESS:
 	case K_SIG_SCOPE_PGRP:
+#ifdef CONFIG_PROCESS
+		return z_process_sig_queue(pid, signo, value, scope);
+#else
 		/* the calling thread stands for the single (figurative) process */
 		if (pid == NULL) {
 			pid = _current;
 		}
 		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0);
+#endif /* CONFIG_PROCESS */
 	default:
 		return -EINVAL;
 	}

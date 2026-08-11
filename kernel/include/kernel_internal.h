@@ -689,6 +689,14 @@ void z_sched_kick(struct k_thread *thread);
 bool z_sig_pending_any(struct k_thread *tid);
 #endif /* CONFIG_SIGNAL */
 
+#ifdef CONFIG_PROCESS
+/*
+ * k_sig_queue() at process, group and all scope: resolve @a pid by identity, queue to the eligible
+ * members
+ */
+int z_process_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope);
+#endif /* CONFIG_PROCESS */
+
 #ifdef CONFIG_TIMER_REALTIME
 /* re-target armed absolute-realtime timers after a realtime clock change (internal) */
 void z_timer_realtime_settime(void);
