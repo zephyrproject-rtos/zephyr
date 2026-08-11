@@ -1,0 +1,41 @@
+sample:
+  name: I2S RTIO loopback sample
+
+common:
+  platform_allow:
+    - b_u585i_iot02a
+    - nrf54h20dk/nrf54h20/cpuapp
+    - nrf54l15dk/nrf54l15/cpuapp
+    - nrf54lm20dk/nrf54lm20a/cpuapp
+    - nrf54lm20dk/nrf54lm20b/cpuapp
+    - nrf5340dk/nrf5340/cpuapp
+  integration_platforms:
+    - b_u585i_iot02a
+    - nrf54l15dk/nrf54l15/cpuapp
+    - nrf54lm20dk/nrf54lm20b/cpuapp
+
+tests:
+  sample.drivers.i2s.rtio_loopback:
+    tags:
+      - rtio
+      - i2s
+    harness: console
+    harness_config:
+      fixture: i2s_loopback
+      type: one_line
+      regex:
+        - "sample complete"
+
+  sample.drivers.i2s.rtio_loopback.fallback:
+    tags:
+      - rtio
+      - i2s
+    harness: console
+    harness_config:
+      fixture: i2s_loopback
+      type: one_line
+      regex:
+        - "sample complete"
+    extra_configs:
+      - CONFIG_I2S_RTIO_DEFAULT_FALLBACK=y
+      - CONFIG_I2S_FALLBACK_MAX_BUF_LEN=1024
