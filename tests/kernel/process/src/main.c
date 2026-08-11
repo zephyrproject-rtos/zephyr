@@ -442,6 +442,98 @@ ZTEST(kernel_process, test_spawn_heap_growth)
 }
 #endif /* CONFIG_SYS_PROCESS_MAX >= 4 && CONFIG_HEAP_MEM_POOL_SIZE > 0 */
 
+#ifdef CONFIG_SIGNAL
+static K_THREAD_STACK_DEFINE(sig_parent_stack, STATIC_PROC_STACK_SIZE);
+static K_THREAD_STACK_DEFINE(sig_child_stack, STATIC_PROC_STACK_SIZE);
+static struct k_thread sig_parent_thread;
+static struct k_thread sig_child_thread;
+
+#define SIGCHLD_OK	   0x51
+#define SIGCHLD_BAD_SPAWN  0x52
+#define SIGCHLD_BAD_WAIT   0x53
+#define SIGCHLD_BAD_INFO   0x54
+
+/*
+ * K_SIG_CHLD is delivered to an eligible thread of the parent process, so the
+ * assertions run inside a spawned parent process; the result is reported
+ * through the parent's own exit status.
+ */
+static void sig_parent_entry(void *p1, void *p2, void *p3)
+{
+	int ws;
+	struct k_sig_set set;
+	struct k_sig_info info;
+	k_pid_t child = &sig_child_thread;
+	struct sys_clone_args args = {
+		.entry = spawn_entry_exit,
+		.p1 = (void *)(intptr_t)9,
+		.thread = &sig_child_thread,
+		.stack = sig_child_stack,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_CHLD);
+
+	if (sys_clone(&args, NULL) != 0) {
+		k_exit(SIGCHLD_BAD_SPAWN);
+	}
+
+	{
+		/*
+		 * k_sig_timedwait() can return before its full timeout when no
+		 * signal is queued yet; poll in finite chunks as the POSIX
+		 * sigwait() implementation does.
+		 */
+		int ret;
+		int64_t deadline = k_uptime_get() + 5000;
+
+		do {
+			ret = k_sig_timedwait(&set, &info, K_MSEC(100));
+		} while ((ret < 0) && (k_uptime_get() < deadline));
+
+		if (ret != K_SIG_CHLD) {
+			k_exit(SIGCHLD_BAD_WAIT);
+		}
+	}
+
+	if ((info.signo != K_SIG_CHLD) || (info.code != K_SI_CLD_EXITED) ||
+	    (info.pid != child) || !K_WIFEXITED(info.status) ||
+	    (K_WEXITSTATUS(info.status) != 9)) {
+		k_exit(SIGCHLD_BAD_INFO);
+	}
+
+	/* the child is still reapable after notification */
+	if (k_waitpid(child, NULL, &ws, 0, K_FOREVER) != 0) {
+		k_exit(SIGCHLD_BAD_WAIT);
+	}
+
+	k_exit(SIGCHLD_OK);
+}
+
+ZTEST(kernel_process, test_sigchld)
+{
+	int ws = 0;
+	struct sys_clone_args args = {
+		.entry = sig_parent_entry,
+		.thread = &sig_parent_thread,
+		.stack = sig_parent_stack,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_waitpid(&sig_parent_thread, NULL, &ws, 0, K_FOREVER));
+	zassert_true(K_WIFEXITED(ws));
+	zassert_equal(K_WEXITSTATUS(ws), SIGCHLD_OK, "parent reported 0x%x", K_WEXITSTATUS(ws));
+}
+#endif /* CONFIG_SIGNAL */
+
 #ifdef CONFIG_PROCESS_INIT
 static K_SEM_DEFINE(init_ran, 0, 1);
 static volatile k_pid_t init_self;

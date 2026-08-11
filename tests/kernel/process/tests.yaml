@@ -7,6 +7,20 @@ tests:
     integration_platforms:
       - qemu_cortex_m3
       - qemu_x86
+  kernel.process.sigchld:
+    filter: not CONFIG_USERSPACE
+    integration_platforms:
+      - qemu_cortex_m3
+      - qemu_x86
+    extra_configs:
+      - CONFIG_SIGNAL=y
+      - CONFIG_SIGNAL_SET_SIZE=40
+      # k_kill_pgrp queues one signal per group member simultaneously, and each
+      # spawned child that exits leaves a best-effort SIGCHLD queued to the
+      # (kernel) test process, which keeps it masked; size the queue with
+      # headroom for both. test_kill installs one signal handler.
+      - CONFIG_SIGNAL_QUEUE_SIZE=8
+      - CONFIG_SIGNAL_ACTION_DB_SIZE=2
   kernel.process.init:
     filter: not CONFIG_USERSPACE
     integration_platforms:
