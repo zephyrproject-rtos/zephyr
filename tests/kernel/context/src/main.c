@@ -232,7 +232,10 @@ void irq_enable_wrapper(int irq)
 	irq_enable(irq);
 }
 
-#if defined(HAS_POWERSAVE_INSTRUCTION)
+/* The documentation build predefines __DOXYGEN__ so the documented
+ * CPU-idle tests below stay visible to Doxygen.
+ */
+#if defined(HAS_POWERSAVE_INSTRUCTION) || defined(__DOXYGEN__)
 #if defined(CONFIG_TICKLESS_KERNEL)
 static struct k_timer idle_timer;
 
