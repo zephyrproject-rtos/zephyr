@@ -48,7 +48,7 @@ static void tThread_entry_lock_forever(void *p1, void *p2, void *p3)
 
 static void tThread_entry_lock_no_wait(void *p1, void *p2, void *p3)
 {
-	zassert_true(k_mutex_lock((struct k_mutex *)p1, K_NO_WAIT) != 0);
+	zassert_equal(k_mutex_lock((struct k_mutex *)p1, K_NO_WAIT), -EBUSY);
 	TC_PRINT("bypass locked resource from spawn thread\n");
 }
 
@@ -294,7 +294,8 @@ ZTEST_USER(mutex_api_1cpu, test_mutex_reent_lock_forever)
  *
  * @details
  * While the mutex is held by another thread, a K_NO_WAIT lock attempt must
- * return without blocking. Exercised on a run-time and a K_MUTEX_DEFINE() mutex.
+ * return -EBUSY without blocking. Exercised on a run-time and a
+ * K_MUTEX_DEFINE() mutex.
  *
  * @ingroup kernel_mutex_tests
  * @see k_mutex_lock()
