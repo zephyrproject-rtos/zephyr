@@ -33,6 +33,18 @@ static const char *tag(void)
 	return buf;
 }
 
+/**
+ * @brief Verify the uptime clock advances monotonically under timer starvation
+ *
+ * @details Repeatedly restart a timer and busy-wait with interrupts masked,
+ * starving the system of timer interrupt handling for a sustained period, and
+ * confirm that the system uptime and tick count keep advancing monotonically
+ * without regressing or overflowing.
+ *
+ * @ingroup kernel_timer_tests
+ * @see k_uptime_get_32()
+ * @see sys_clock_tick_get()
+ */
 ZTEST(starve_fn, test_timer_starve)
 {
 	static struct k_timer tmr;

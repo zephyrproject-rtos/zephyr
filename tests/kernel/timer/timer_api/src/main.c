@@ -265,7 +265,6 @@ ZTEST(timer_api, test_timer_init_runtime)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
- *
  */
 ZTEST_USER(timer_api, test_timer_restart)
 {
@@ -866,6 +865,17 @@ ZTEST(timer_api, test_timer_remaining_overdue)
 	zassert_equal(rem, 0, "overdue remaining was %lld", (long long)rem);
 }
 
+/**
+ * @brief Test absolute timeouts
+ *
+ * @details Where 64-bit timeouts are enabled, verify that a timeout specified
+ * as an absolute point in time (via K_TIMEOUT_ABS_*) yields the expected
+ * remaining time until expiry.
+ *
+ * @ingroup kernel_timer_tests
+ * @see K_TIMEOUT_ABS_TICKS
+ * @see k_timer_remaining_ticks()
+ */
 ZTEST_USER(timer_api, test_timeout_abs)
 {
 #ifdef CONFIG_TIMEOUT_64BIT
@@ -1003,6 +1013,16 @@ ZTEST_USER(timer_api, test_timeout_abs)
 #endif
 }
 
+/**
+ * @brief Test sleeping until an absolute deadline
+ *
+ * @details Verify that k_sleep() with an absolute timeout (K_TIMEOUT_ABS_TICKS)
+ * wakes the thread at the requested tick-aligned point in time.
+ *
+ * @ingroup kernel_timer_tests
+ * @see k_sleep()
+ * @see K_TIMEOUT_ABS_TICKS
+ */
 ZTEST_USER(timer_api, test_sleep_abs)
 {
 #ifndef CONFIG_TIMEOUT_64BIT
