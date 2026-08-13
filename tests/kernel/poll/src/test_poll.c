@@ -710,11 +710,21 @@ void test_poll_cancel(bool is_main_low_prio)
 	k_thread_abort(tid);
 }
 
+/**
+ * @brief k_poll() reports cancellation when a polled FIFO is cancelled (low-priority poller)
+ *
+ * @ingroup kernel_poll_tests
+ */
 ZTEST(poll_api_1cpu, test_poll_cancel_main_low_prio)
 {
 	test_poll_cancel(true);
 }
 
+/**
+ * @brief k_poll() reports cancellation when a polled FIFO is cancelled (high-priority poller)
+ *
+ * @ingroup kernel_poll_tests
+ */
 ZTEST(poll_api_1cpu, test_poll_cancel_main_high_prio)
 {
 	test_poll_cancel(false);
@@ -746,6 +756,16 @@ static void cancel_poll_waiter_thread(void *p1, void *p2, void *p3)
 	waiter->rc = k_poll(&waiter->event, 1, K_MSEC(CANCEL_POLL_TIMEOUT_MS));
 }
 
+/**
+ * @brief Test that a cancelled FIFO wait ends every poll wait on it
+ *
+ * @details Two threads poll the same FIFO for data; k_queue_cancel_wait()
+ * must end both waits with -EINTR and mark the events K_POLL_STATE_CANCELLED.
+ *
+ * @see k_queue_cancel_wait()
+ *
+ * @ingroup kernel_poll_tests
+ */
 ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
 {
 	k_fifo_init(&cancel_all_fifo);
@@ -790,6 +810,16 @@ static void cancel_work_poll_handler(struct k_work *work)
 	k_sem_give(&item->done);
 }
 
+/**
+ * @brief Test that a cancelled FIFO wait triggers every waiting work poll
+ *
+ * @details Triggered work items polling the same FIFO must all be submitted
+ * with a K_POLL_STATE_CANCELLED result when the wait is cancelled.
+ *
+ * @see k_queue_cancel_wait()
+ *
+ * @ingroup kernel_poll_tests
+ */
 ZTEST(poll_api, test_poll_cancel_submits_every_work_poll)
 {
 	int rc[ARRAY_SIZE(cancel_work_polls)];
@@ -1199,6 +1229,11 @@ static void high_prio_main(void *param1, void *param2, void *param3)
 	zassert_equal(wake_up_by_poll, true);
 }
 
+/**
+ * @brief k_poll() wakes a high-priority thread waiting on a message queue
+ *
+ * @ingroup kernel_poll_tests
+ */
 ZTEST(poll_api_1cpu, test_poll_msgq)
 {
 	int low_prio_thread_priority = 1;
@@ -1219,6 +1254,11 @@ ZTEST(poll_api_1cpu, test_poll_msgq)
 	wake_up_by_poll = false;
 }
 
+/**
+ * @brief k_poll() with zero events returns -EAGAIN
+ *
+ * @ingroup kernel_poll_tests
+ */
 ZTEST(poll_api_1cpu, test_poll_zero_events)
 {
 	struct k_poll_event event;
