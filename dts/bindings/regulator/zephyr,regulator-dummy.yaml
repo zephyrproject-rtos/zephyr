@@ -1,0 +1,16 @@
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Dummy regulator, to be used as a mock regulator driver.
+
+compatible: "zephyr,regulator-dummy"
+
+include:
+  - base.yaml
+  - name: regulator.yaml
+    property-allowlist:
+      - regulator-name
+      - regulator-min-microvolt
+      - regulator-max-microvolt
+      - regulator-allowed-modes
