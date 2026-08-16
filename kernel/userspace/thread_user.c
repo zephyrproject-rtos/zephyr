@@ -42,9 +42,13 @@ void z_thread_user_perms_init(struct k_thread *thread, struct k_thread *parent, 
 {
 	z_mem_domain_init_thread(thread, parent);
 
+#ifndef CONFIG_PROCESS
 	if ((options & K_INHERIT_PERMS) != 0U) {
 		k_thread_perms_inherit(parent, thread);
 	}
+#else
+	ARG_UNUSED(options);
+#endif /* !CONFIG_PROCESS */
 }
 
 void z_thread_user_exit(struct k_thread *thread)
