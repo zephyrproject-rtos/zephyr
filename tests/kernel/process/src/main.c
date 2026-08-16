@@ -1189,4 +1189,52 @@ ZTEST(kernel_process, test_session_init)
 	zassert_is_null(si_group.session);
 }
 
+ZTEST(kernel_process, test_spawn_pooled_leader)
+{
+	int ws = 0;
+	int pid;
+	k_pid_t child = NULL;
+	k_pid_t other = NULL;
+	k_pid_t reaped = NULL;
+	struct sys_clone_args args = {
+		.entry = spawn_entry_exit,
+		.p1 = (void *)(intptr_t)9,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	if (!IS_ENABLED(CONFIG_SYS_THREAD)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(sys_clone(&args, &child));
+	pid = sys_process_id(child);
+	zassert_true(pid >= 3);
+
+	/* the zombie is observable without reaping; the leader thread is dead */
+	zassert_ok(k_waitpid(child, NULL, NULL, K_PROCESS_WNOWAIT, K_FOREVER));
+
+	/* a join is synchronization only: the TCB stays the pid until reap */
+	zassert_ok(k_thread_join(child, K_SECONDS(5)));
+	zassert_equal(sys_process_id(child), pid);
+	zassert_equal(sys_process_find(pid), child);
+
+	/* the joined, unreaped leader must not be recycled into the pool */
+	zassert_ok(sys_clone(&args, &other));
+	zassert_true(other != child);
+	zassert_true(sys_process_id(other) != pid);
+	zassert_ok(k_waitpid(other, NULL, NULL, 0, K_FOREVER));
+
+	/* reap retires the pid and hands the leader back to the pool */
+	zassert_ok(k_waitpid(child, &reaped, &ws, 0, K_FOREVER));
+	zassert_equal(reaped, child);
+	zassert_true(K_WIFEXITED(ws));
+	zassert_equal(K_WEXITSTATUS(ws), 9);
+	zassert_equal(sys_process_id(child), -ESRCH);
+
+	/* the deferred release ran: pooled spawn still succeeds after reap */
+	zassert_ok(sys_clone(&args, &child));
+	zassert_ok(k_waitpid(child, NULL, NULL, 0, K_FOREVER));
+}
+
 ZTEST_SUITE(kernel_process, NULL, NULL, NULL, NULL, NULL);
