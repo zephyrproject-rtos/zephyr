@@ -23,6 +23,10 @@ LOG_MODULE_REGISTER(k_sig, CONFIG_SIGNAL_LOG_LEVEL);
 
 struct k_sig_fifo_element {
 	k_tid_t tid;
+#ifdef CONFIG_PROCESS
+	/* non-NULL: pending at process scope; any member may claim it */
+	struct k_process *proc;
+#endif /* CONFIG_PROCESS */
 	struct k_sig_info info;
 	struct k_sig_action action;
 };
@@ -92,6 +96,16 @@ static void z_sig_slab_free_unlocked(uint8_t pos)
 #endif /* CONFIG_TIMER_SIGNAL */
 
 	sig_slab_put_unlocked(pos);
+}
+
+static bool sig_entry_for(const struct k_sig_fifo_element *entry, k_tid_t tid)
+{
+#ifdef CONFIG_PROCESS
+	if ((entry->proc != NULL) && (entry->proc == tid->process)) {
+		return true;
+	}
+#endif /* CONFIG_PROCESS */
+	return entry->tid == tid;
 }
 
 static bool z_sig_pid_is_valid(k_pid_t pid)
@@ -250,7 +264,7 @@ static void z_sig_pending_unlocked(struct k_sig_set *set, struct k_thread *tid)
 		ring_buf_get(&k_sig_fifo, &pos, 1);
 		entry = &((struct k_sig_fifo_element *)k_sig_slab.buffer)[pos];
 
-		if ((entry->tid == tid) && !k_is_in_isr()) {
+		if (sig_entry_for(entry, tid) && !k_is_in_isr()) {
 			k_sig_addset(set, entry->info.signo);
 		}
 		ring_buf_put(&k_sig_fifo, &pos, 1);
@@ -322,11 +336,11 @@ static bool z_sig_match(const struct k_sig_set *match, uint8_t *pos, k_tid_t tid
 			ring_buf_get(&k_sig_fifo, &p, 1);
 			entry = &k_sig_array[p];
 
-			if (!found && (entry->tid == tid) && (filter_sig > 0) &&
+			if (!found && sig_entry_for(entry, tid) && (filter_sig > 0) &&
 			    (entry->info.signo == filter_sig)) {
 				*pos = p;
 				found = true;
-			} else if (!found && (entry->tid == tid) && (filter_sig <= 0) &&
+			} else if (!found && sig_entry_for(entry, tid) && (filter_sig <= 0) &&
 				   ((bool)k_sig_ismember(&set, entry->info.signo))) {
 				*pos = p;
 				found = true;
@@ -342,6 +356,11 @@ static bool z_sig_match(const struct k_sig_set *match, uint8_t *pos, k_tid_t tid
 /* queued to the thread itself, not claimable by its process */
 static bool sig_entry_thread_scoped(const struct k_sig_fifo_element *entry, k_tid_t tid)
 {
+#ifdef CONFIG_PROCESS
+	if (entry->proc != NULL) {
+		return false;
+	}
+#endif /* CONFIG_PROCESS */
 	return entry->tid == tid;
 }
 
@@ -397,14 +416,15 @@ static bool sig_ignored_unblocked(k_tid_t tid, int signo)
 }
 
 static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int code,
-			      struct k_timer *timer, k_pid_t child_pid, int child_status)
+			      struct k_timer *timer, k_pid_t child_pid, int child_status,
+			      struct k_process *proc)
 {
 	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
 		LOG_DBG("invalid signo %d", signo);
 		return -EINVAL;
 	}
 
-	if (!z_sig_pid_is_valid(pid)) {
+	if ((proc == NULL) && !z_sig_pid_is_valid(pid)) {
 		LOG_DBG("invalid pid %p", pid);
 		return -ESRCH;
 	}
@@ -416,8 +436,8 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 	}
 
 #if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
-	if (!k_is_in_isr() && (timer == NULL) && (code != K_SI_MSGQ) && (code != K_SI_ASYNCIO) &&
-	    (code != K_SI_CLD_EXITED) && (code != K_SI_CLD_KILLED) &&
+	if (!k_is_in_isr() && (proc == NULL) && (timer == NULL) && (code != K_SI_MSGQ) &&
+	    (code != K_SI_ASYNCIO) && (code != K_SI_CLD_EXITED) && (code != K_SI_CLD_KILLED) &&
 	    (k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE) < 0)) {
 		/*
 		 * Only allow signals from threads granted access. Timer-, message-
@@ -467,7 +487,7 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 		key = k_spin_lock(k_sig_lock);
 	}
 
-	if (!z_sig_pid_is_valid(pid)) {
+	if ((proc == NULL) && !z_sig_pid_is_valid(pid)) {
 		/* it died since the check above, and its entries went with it */
 		sig_slab_put_unlocked(entry - k_sig_array);
 		k_spin_unlock(k_sig_lock, key);
@@ -476,6 +496,9 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 
 	*entry = (struct k_sig_fifo_element){
 		.tid = pid,
+#ifdef CONFIG_PROCESS
+		.proc = proc,
+#endif /* CONFIG_PROCESS */
 		.info = {
 			.signo = signo,
 			.code = code,
@@ -493,9 +516,16 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 	pos = entry - k_sig_array;
 
 	ring_buf_put(&k_sig_fifo, &pos, 1);
-	atomic_inc(&pid->base.sig.pending);
+#ifdef CONFIG_PROCESS
+	if (proc != NULL) {
+		atomic_inc(&proc->sig_pending);
+	} else
+#endif /* CONFIG_PROCESS */
+	{
+		atomic_inc(&pid->base.sig.pending);
+		atomic_set(&pid->base.sig.work, 1);
+	}
 	atomic_inc(&z_syscall_work_pending);
-	atomic_set(&pid->base.sig.work, 1);
 
 	if (IS_ENABLED(CONFIG_SIGNAL_LOG_LEVEL_DBG)) {
 		struct k_sig_set pend;
@@ -519,18 +549,59 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 	 * waiter registers its poll signal before it looks for pending signals, so
 	 * one registered after this read finds the signal queued above.
 	 */
-	if (pid->base.sig.wait_sig != NULL) {
-		/*
-		 * The signal may have other pollers, every reader of one pipe, and
-		 * a raise wakes one of them: wake them all, the others find no
-		 * signal of their own and wait again.
-		 */
-		z_poll_signal_raise_all(pid->base.sig.wait_sig, 0);
+	if (pid != NULL) {
+		if (pid->base.sig.wait_sig != NULL) {
+			/*
+			 * The signal may have other pollers, every reader of one pipe, and
+			 * a raise wakes one of them: wake them all, the others find no
+			 * signal of their own and wait again.
+			 */
+			z_poll_signal_raise_all(pid->base.sig.wait_sig, 0);
+		}
+		z_sig_interrupt_target(pid, signo);
 	}
-	z_sig_interrupt_target(pid, signo);
 
 	return 0;
 }
+
+#ifdef CONFIG_PROCESS
+int z_sig_queue_process(struct k_process *proc, int signo)
+{
+	return z_sig_queue_common(NULL, signo, (union k_sig_val){0}, K_SI_QUEUE, NULL, NULL, 0,
+				  proc);
+}
+
+/*
+ * Drop pending signals at reap: those scoped to the retiring record, and
+ * K_SIG_CHLD entries about the reaped child (its status has been collected,
+ * so an unclaimed notification would otherwise occupy a queue slot forever).
+ */
+void z_sig_process_drop(struct k_process *proc)
+{
+	K_SPINLOCK(k_sig_lock) {
+		for (size_t i = 0, N = ring_buf_size_get(&k_sig_fifo); i < N; ++i) {
+			uint8_t pos;
+			struct k_sig_fifo_element *entry;
+
+			ring_buf_get(&k_sig_fifo, &pos, 1);
+			entry = &k_sig_array[pos];
+			if ((entry->proc == proc) ||
+			    ((entry->info.signo == K_SIG_CHLD) &&
+			     (entry->info.pid == proc->leader))) {
+				if (entry->proc != NULL) {
+					atomic_dec(&entry->proc->sig_pending);
+				} else {
+					atomic_dec(&entry->tid->base.sig.pending);
+				}
+				atomic_dec(&z_syscall_work_pending);
+				z_sig_slab_free_unlocked(pos);
+			} else {
+				ring_buf_put(&k_sig_fifo, &pos, 1);
+			}
+		}
+	}
+}
+#endif /* CONFIG_PROCESS */
 
 /* a deliverable signal is pending for the current thread: unblocked, not ignored */
 bool z_sig_interrupts(void)
@@ -753,7 +824,7 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 			return z_impl_k_thread_cancel(pid);
 		}
 #endif /* CONFIG_THREAD_CANCEL */
-		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0);
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL);
 	case K_SIG_SCOPE_PROCESS:
 	case K_SIG_SCOPE_PGRP:
 #ifdef CONFIG_PROCESS
@@ -763,7 +834,7 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 		if (pid == NULL) {
 			pid = _current;
 		}
-		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0);
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL);
 #endif /* CONFIG_PROCESS */
 	default:
 		return -EINVAL;
@@ -771,31 +842,32 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 }
 
 #ifdef CONFIG_PROCESS
-int z_sig_queue_chld(k_tid_t tid, k_pid_t child_pid, int child_status, bool exited)
+int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int child_status,
+		     bool exited)
 {
 	return z_sig_queue_common(tid, K_SIG_CHLD, (union k_sig_val){0},
 				  exited ? K_SI_CLD_EXITED : K_SI_CLD_KILLED, NULL, child_pid,
-				  child_status);
+				  child_status, proc);
 }
 #endif /* CONFIG_PROCESS */
 
 #ifdef CONFIG_MSGQ_NOTIFY
 int z_sig_queue_msgq(k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_MSGQ, NULL, NULL, 0);
+	return z_sig_queue_common(pid, signo, value, K_SI_MSGQ, NULL, NULL, 0, NULL);
 }
 #endif /* CONFIG_MSGQ_NOTIFY */
 
 #ifdef CONFIG_SYS_AIO
 int z_sig_queue_aio(k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_ASYNCIO, NULL, NULL, 0);
+	return z_sig_queue_common(pid, signo, value, K_SI_ASYNCIO, NULL, NULL, 0, NULL);
 }
 #endif /* CONFIG_SYS_AIO */
 #ifdef CONFIG_TIMER_SIGNAL
 int z_sig_queue_timer(struct k_timer *timer, k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer, NULL, 0);
+	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer, NULL, 0, NULL);
 }
 
 void z_sig_purge_timer(struct k_timer *timer)
@@ -815,6 +887,7 @@ void z_sig_purge_timer(struct k_timer *timer)
 			if (entry->info.timer == timer) {
 				atomic_dec(&entry->tid->base.sig.pending);
 				atomic_dec(&z_syscall_work_pending);
+				/* timer signals are always thread-scoped */
 				/* frees the element and reports the discard to the timer */
 				z_sig_slab_free_unlocked(pos);
 			} else {
@@ -1019,9 +1092,16 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 
 #endif /* CONFIG_TIMER_SIGNAL */
 
-	sig_slab_put(pos);
-	atomic_dec(&tid->base.sig.pending);
+#ifdef CONFIG_PROCESS
+	if (k_sig_array[pos].proc != NULL) {
+		atomic_dec(&k_sig_array[pos].proc->sig_pending);
+	} else
+#endif /* CONFIG_PROCESS */
+	{
+		atomic_dec(&tid->base.sig.pending);
+	}
 	atomic_dec(&z_syscall_work_pending);
+	sig_slab_put(pos);
 
 #ifdef CONFIG_TIMER_SIGNAL
 	if (gen_timer != NULL) {
@@ -1406,7 +1486,14 @@ static void z_sig_set_dump(const struct k_sig_set *set, const char *label)
 
 bool z_sig_pending_any(struct k_thread *tid)
 {
-	return atomic_get(&tid->base.sig.pending) > 0;
+	bool anything = atomic_get(&tid->base.sig.pending) > 0;
+
+#ifdef CONFIG_PROCESS
+	anything = anything ||
+		   ((tid->process != NULL) && (atomic_get(&tid->process->sig_pending) > 0));
+#endif /* CONFIG_PROCESS */
+
+	return anything;
 }
 
 #ifdef CONFIG_SIGNAL_FAULT
