@@ -417,7 +417,7 @@ static bool sig_ignored_unblocked(k_tid_t tid, int signo)
 
 static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int code,
 			      struct k_timer *timer, k_pid_t child_pid, int child_status,
-			      struct k_process *proc)
+			      struct k_process *proc, bool resolved)
 {
 	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
 		LOG_DBG("invalid signo %d", signo);
@@ -436,16 +436,15 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 	}
 
 #if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
-	if (!k_is_in_isr() && (proc == NULL) && (timer == NULL) && (code != K_SI_MSGQ) &&
-	    (code != K_SI_ASYNCIO) && (code != K_SI_CLD_EXITED) && (code != K_SI_CLD_KILLED) &&
+	if (!k_is_in_isr() && !resolved && (proc == NULL) && (timer == NULL) &&
+	    (code != K_SI_MSGQ) && (code != K_SI_ASYNCIO) &&
 	    (k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE) < 0)) {
 		/*
 		 * Only allow signals from threads granted access. Timer-, message-
-		 * arrival-, I/O-completion- and child-state-generated signals are
-		 * kernel-originated - they fire in the context of whatever thread sends,
-		 * not the registrant's - and their target was validated when the
-		 * notification was attached, armed, or submitted, or resolved under
-		 * process_lock as the parent of the child that changed state.
+		 * arrival-, and I/O-completion-generated signals are kernel-originated
+		 * - they fire in the context of whatever thread sends, not the
+		 * registrant's - and their target was validated when the notification
+		 * was attached, armed, or submitted.
 		 * An ISR has no caller to check.
 		 */
 		LOG_ERR("tid %lx does not have permissions for tid %lx", POINTER_TO_UINT(_current),
@@ -565,10 +564,16 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 }
 
 #ifdef CONFIG_PROCESS
+int z_sig_queue_thread(k_tid_t tid, int signo)
+{
+	return z_sig_queue_common(tid, signo, (union k_sig_val){0}, K_SI_QUEUE, NULL, NULL, 0, NULL,
+				  true);
+}
+
 int z_sig_queue_process(struct k_process *proc, int signo)
 {
 	return z_sig_queue_common(NULL, signo, (union k_sig_val){0}, K_SI_QUEUE, NULL, NULL, 0,
-				  proc);
+				  proc, true);
 }
 
 /*
@@ -824,7 +829,8 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 			return z_impl_k_thread_cancel(pid);
 		}
 #endif /* CONFIG_THREAD_CANCEL */
-		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL);
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL,
+					  false);
 	case K_SIG_SCOPE_PROCESS:
 	case K_SIG_SCOPE_PGRP:
 #ifdef CONFIG_PROCESS
@@ -834,7 +840,8 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 		if (pid == NULL) {
 			pid = _current;
 		}
-		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL);
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL,
+					  false);
 #endif /* CONFIG_PROCESS */
 	default:
 		return -EINVAL;
@@ -845,29 +852,32 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int child_status,
 		     bool exited)
 {
+	/* kernel-originated: the target was resolved under process_lock, and the exiting child
+	 * holds no permission on its parent's threads
+	 */
 	return z_sig_queue_common(tid, K_SIG_CHLD, (union k_sig_val){0},
 				  exited ? K_SI_CLD_EXITED : K_SI_CLD_KILLED, NULL, child_pid,
-				  child_status, proc);
+				  child_status, proc, true);
 }
 #endif /* CONFIG_PROCESS */
 
 #ifdef CONFIG_MSGQ_NOTIFY
 int z_sig_queue_msgq(k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_MSGQ, NULL, NULL, 0, NULL);
+	return z_sig_queue_common(pid, signo, value, K_SI_MSGQ, NULL, NULL, 0, NULL, false);
 }
 #endif /* CONFIG_MSGQ_NOTIFY */
 
 #ifdef CONFIG_SYS_AIO
 int z_sig_queue_aio(k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_ASYNCIO, NULL, NULL, 0, NULL);
+	return z_sig_queue_common(pid, signo, value, K_SI_ASYNCIO, NULL, NULL, 0, NULL, false);
 }
 #endif /* CONFIG_SYS_AIO */
 #ifdef CONFIG_TIMER_SIGNAL
 int z_sig_queue_timer(struct k_timer *timer, k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer, NULL, 0, NULL);
+	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer, NULL, 0, NULL, false);
 }
 
 void z_sig_purge_timer(struct k_timer *timer)

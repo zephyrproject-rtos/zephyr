@@ -352,6 +352,12 @@ static void process_free_locked(struct k_process *proc, bool sched_locked)
 #ifdef CONFIG_SIGNAL
 	z_sig_process_drop(proc);
 #endif /* CONFIG_SIGNAL */
+#ifdef CONFIG_PROCESS_VM
+	if (proc->vm != NULL) {
+		z_process_vm_teardown(proc->vm);
+		proc->vm = NULL;
+	}
+#endif /* CONFIG_PROCESS_VM */
 #ifdef CONFIG_USERSPACE
 	k_object_uninit(proc);
 	z_process_perms_all_clear(proc);
@@ -915,8 +921,7 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 		tgt = process_sig_target(proc, signo);
 		/* NULL target: every member masked, pend at process scope */
 		err = (tgt == NULL) ? z_sig_queue_process(proc, signo)
-				    : k_sig_queue(tgt, signo, value,
-						  K_SIG_SCOPE_THREAD);
+				    : z_sig_queue_thread(tgt, signo);
 		if (err == -EINVAL) {
 			k_spin_unlock(&process_lock, key);
 			return -EINVAL;
@@ -969,7 +974,7 @@ static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val val
 			 * process scope.
 			 */
 			ret = (tid == NULL) ? z_sig_queue_process(proc, signo)
-					    : k_sig_queue(tid, signo, value, K_SIG_SCOPE_THREAD);
+					    : z_sig_queue_thread(tid, signo);
 		}
 #endif /* CONFIG_SIGNAL */
 	}

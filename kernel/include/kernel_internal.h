@@ -17,6 +17,7 @@
 #include <errno.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/slist.h>
 #include <kernel_arch_interface.h>
 #include <kthread.h>
 #include <string.h>
@@ -219,6 +220,28 @@ int16_t z_process_perm_index_alloc(void);
 void z_process_perm_index_free(int16_t index);
 void z_process_perms_all_clear(struct k_process *proc);
 #endif /* CONFIG_USERSPACE */
+
+#ifdef CONFIG_PROCESS_VM
+/* clone a domain's [virt,size) onto fresh frames at @a phys (arch, no TLB flush) */
+int z_mem_domain_clone_remap(struct k_mem_domain *domain, void *virt, size_t size,
+			     uintptr_t phys);
+/* page frames of a process address space: no kernel mapping, pinned until freed */
+int z_mem_frames_alloc(sys_sflist_t *frames, size_t count);
+void z_mem_frames_free(sys_sflist_t *frames);
+/* copy @a size bytes from @a src into the frames, through a transient kernel window */
+int z_mem_frames_copy_in(sys_sflist_t *frames, const void *src, size_t size);
+/* system-layer address-space clone teardown / domain accessor (lib/os) */
+void z_process_vm_teardown(void *vm);
+struct k_mem_domain *z_process_vm_domain(void *vm);
+#ifdef CONFIG_ARCH_HAS_FORK_RESUME
+/* stage the parent's syscall frame for the child; returns the resume handle */
+void *arch_fork_frame_init(struct k_thread *child, void *parent_ssf);
+/* first-run entry to user mode from a staged frame; child's syscall returns 0 */
+FUNC_NORETURN void arch_fork_resume(void *frame);
+/* the caller's stack pointer at the time of the syscall */
+uintptr_t arch_syscall_frame_sp(const void *ssf);
+#endif /* CONFIG_ARCH_HAS_FORK_RESUME */
+#endif /* CONFIG_PROCESS_VM */
 
 #if defined(CONFIG_USERSPACE) && defined(CONFIG_PROCESS)
 /* copy a parent process's kernel-object permissions to a child (fork) */
@@ -745,6 +768,7 @@ void z_timer_sig_discarded(struct k_timer *timer);
 /* generation-side plumbing between kernel/process.c and kernel/signal.c (internal) */
 int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int child_status,
 		     bool exited);
+int z_sig_queue_thread(k_tid_t tid, int signo);
 int z_sig_queue_process(struct k_process *proc, int signo);
 void z_sig_process_drop(struct k_process *proc);
 #endif /* CONFIG_PROCESS && CONFIG_SIGNAL */
