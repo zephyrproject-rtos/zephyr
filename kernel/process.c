@@ -342,6 +342,11 @@ static void process_free_locked(struct k_process *proc, bool sched_locked)
 {
 	k_tid_t leader = proc->leader;
 
+#ifdef CONFIG_SCHED_THREAD_USAGE
+	if (proc->parent != NULL) {
+		proc->parent->child_cycles += proc->self_cycles + proc->child_cycles;
+	}
+#endif /* CONFIG_SCHED_THREAD_USAGE */
 	pgrp_leave_locked(proc);
 	sys_dlist_remove(&proc->active_node);
 #ifdef CONFIG_SIGNAL
@@ -391,6 +396,15 @@ void z_process_exit_thread(struct k_thread *thread)
 		sys_dlist_remove(&thread->process_node);
 		thread->process = NULL;
 		/* proc->leader stays: the identity until reap, never dereferenced */
+#ifdef CONFIG_SCHED_THREAD_USAGE
+		{
+			k_thread_runtime_stats_t st;
+
+			if (k_thread_runtime_stats_get(thread, &st) == 0) {
+				proc->self_cycles += st.total_cycles;
+			}
+		}
+#endif /* CONFIG_SCHED_THREAD_USAGE */
 		last = sys_dlist_is_empty(&proc->threads);
 		if (!last || (proc == &z_proc_idle) || (proc == &z_proc_init) ||
 		    (proc == &z_proc_kth)) {
@@ -1451,6 +1465,64 @@ static inline int z_vrfy_k_process_prune(void)
 	return z_impl_k_process_prune();
 }
 #include <zephyr/syscalls/k_process_prune_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+int z_impl_k_process_cpu_stats(k_pid_t pid, uint64_t *self, uint64_t *children)
+{
+	int ret = 0;
+	uint64_t s = 0;
+	uint64_t c = 0;
+
+	K_SPINLOCK(&process_lock) {
+		struct k_process *me = process_self();
+		struct k_process *proc = (pid == NULL) ? me : process_ctx_resolve_locked(pid);
+		struct k_thread *t;
+
+		if ((proc == NULL) || ((proc != me) && (proc->parent != me))) {
+			ret = -ESRCH;
+			K_SPINLOCK_BREAK;
+		}
+#ifdef CONFIG_SCHED_THREAD_USAGE
+		s = proc->self_cycles;
+		c = proc->child_cycles;
+		SYS_DLIST_FOR_EACH_CONTAINER(&proc->threads, t, process_node) {
+			k_thread_runtime_stats_t st;
+
+			if (k_thread_runtime_stats_get(t, &st) == 0) {
+				s += st.total_cycles;
+			}
+		}
+#else
+		ARG_UNUSED(t);
+#endif /* CONFIG_SCHED_THREAD_USAGE */
+	}
+
+	if (ret != 0) {
+		return ret;
+	}
+	if (self != NULL) {
+		*self = s;
+	}
+	if (children != NULL) {
+		*children = c;
+	}
+
+	return 0;
+}
+
+#ifdef CONFIG_USERSPACE
+static inline int z_vrfy_k_process_cpu_stats(k_pid_t pid, uint64_t *self, uint64_t *children)
+{
+	if (self != NULL) {
+		K_OOPS(K_SYSCALL_MEMORY_WRITE(self, sizeof(*self)));
+	}
+	if (children != NULL) {
+		K_OOPS(K_SYSCALL_MEMORY_WRITE(children, sizeof(*children)));
+	}
+	/* identity-value resolution validates the handle; never dereferenced */
+	return z_impl_k_process_cpu_stats(pid, self, children);
+}
+#include <zephyr/syscalls/k_process_cpu_stats_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
 #ifdef CONFIG_SIGNAL
