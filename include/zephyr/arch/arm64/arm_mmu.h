@@ -58,6 +58,7 @@
 #define MT_NO_OVERWRITE_SHIFT	8U
 #define MT_NON_GLOBAL_SHIFT	9U
 #define MT_PAGED_OUT_SHIFT	10U
+#define MT_OWN_SHIFT		11U
 
 #define MT_RO			(0U << MT_PERM_SHIFT)
 #define MT_RW			(1U << MT_PERM_SHIFT)
@@ -80,6 +81,8 @@
 #define MT_NG			(1U << MT_NON_GLOBAL_SHIFT)
 
 #define MT_PAGED_OUT		(1U << MT_PAGED_OUT_SHIFT)
+/* a domain's own frame, not the kernel's: kept across kernel map changes */
+#define MT_OWN			(1U << MT_OWN_SHIFT)
 
 #define MT_P_RW_U_RW		(MT_RW | MT_RW_AP_ELx | MT_P_EXECUTE_NEVER | MT_U_EXECUTE_NEVER)
 #define MT_P_RW_U_NA		(MT_RW | MT_RW_AP_EL_HIGHER  | MT_P_EXECUTE_NEVER | MT_U_EXECUTE_NEVER)

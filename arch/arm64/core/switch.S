@@ -89,6 +89,25 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 	ldp	x0, x1, [sp], #16
 #endif
 
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_ARM64_STACK_PROTECTION)
+	/*
+	 * Switch page tables before touching the incoming thread's stack: a
+	 * domain may map a stack page at a frame of its own (a fork child's
+	 * copy of its parent's), so nothing is stored through the outgoing
+	 * tables to be loaded back through the incoming ones. The outgoing
+	 * thread's callee-saved registers are saved already: three of them
+	 * carry what the call clobbers. The call runs on the outgoing
+	 * thread's stack, so it comes before old->switch_handle is updated.
+	 */
+	mov	x19, lr
+	mov	x20, x0
+	mov	x21, x1
+	bl	z_arm64_swap_mem_domains
+	mov	x0, x20
+	mov	x1, x21
+	mov	lr, x19
+#endif
+
 #ifdef CONFIG_SMP
 	/* Write barrier: ensure all preceding writes are executed
 	* before writing the switch handle
@@ -140,11 +159,6 @@ SECTION_FUNC(TEXT, z_arm64_context_switch)
 	str	x2, [x4, #_cpu_offset_to_current_stack_limit]
 #endif
 
-#if defined(CONFIG_USERSPACE) || defined(CONFIG_ARM64_STACK_PROTECTION)
-	str     lr, [sp, #-16]!
-	bl      z_arm64_swap_mem_domains
-	ldr     lr, [sp], #16
-#endif
 
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
 	str	lr, [sp, #-16]!

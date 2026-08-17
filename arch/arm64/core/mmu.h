@@ -195,6 +195,8 @@ static ALWAYS_INLINE bool mmu_is_enabled(void)
  * for dirty page tracking. Bit 55 indicates if memory is actually writable.
  */
 #define PTE_SW_WRITABLE			(1ULL << 55)
+/* the domain's own frame, not the kernel's (MT_OWN) */
+#define PTE_SW_OWN			(1ULL << 56)
 
 /*
  * TCR definitions.
