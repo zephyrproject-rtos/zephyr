@@ -665,8 +665,9 @@ ZTEST(kernel_process, test_kill)
 	zassert_ok(k_kill(k_getpid(), 0));
 	zassert_ok(k_kill(NULL, 0));
 	zassert_equal(k_kill((k_pid_t)(uintptr_t)0x4, 0), -ESRCH);
-	/* zombies exist until reaped */
+	/* zombies exist until reaped: a signal to one is discarded, not refused */
 	zassert_ok(k_kill(proc_exits, 0));
+	zassert_ok(k_kill(proc_exits, K_SIG_USR1));
 
 	/* eligible-thread delivery: leader blocks USR1, sibling accepts it */
 	elig_handler_ran = false;
