@@ -8836,6 +8836,22 @@ __syscall int k_clone(const struct k_clone_args *args, k_tid_t *child);
 __syscall int k_process_prune(void);
 
 /**
+ * @brief Accumulated CPU cycles of a process and its reaped children
+ *
+ * @param pid      NULL for the calling process, else the handle of the calling
+ *                 process or of one of its children; a child that has exited
+ *                 keeps its cycles until it is reaped
+ * @param self     filled with that process's cycles (live members plus exited
+ *                 members), or NULL
+ * @param children filled with the cycles of its reaped children (and their
+ *                 reaped children), or NULL
+ *
+ * @retval 0 on success
+ * @retval -ESRCH @a pid names no such process, or one that is neither the caller nor its child
+ */
+__syscall int k_process_cpu_stats(k_pid_t pid, uint64_t *self, uint64_t *children);
+
+/**
  * @brief Initialize a process group from caller-provided memory
  *
  * Initializes the non-initialized group cell @a grp (zeroed, or retired) as a
