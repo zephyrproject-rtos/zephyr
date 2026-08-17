@@ -800,19 +800,7 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 	int ret = -ESRCH;
 	int found = 0;
 	struct k_process_group *pgrp;
-	size_t skip = 0;
-	bool done = false;
-	struct k_thread *targets[8];
-	struct k_process *scopes[8];
-
-	/*
-	 * Resolve deliverable threads (one per member process) under the lock
-	 * in bounded batches, and signal between batches with the lock dropped:
-	 * k_sig_queue() allocates and takes its own locks, and group size is
-	 * unbounded at kernel build time. The skip cursor keeps each position
-	 * visited once; members joining or leaving between batches are the
-	 * usual signal-delivery TOCTOU.
-	 */
+	struct k_process *proc;
 	k_spinlock_key_t key = k_spin_lock(&process_lock);
 
 	pgrp = (pgid == NULL) ? process_self()->pgrp : pgrp_resolve_locked(pgid);
@@ -821,60 +809,40 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 		return -ESRCH;
 	}
 
-	while (!done) {
-		int n = 0;
-		size_t pos = 0;
-		struct k_process *proc;
+	/*
+	 * Resolve each member's deliverable thread and queue to it under the
+	 * lock: a member thread is live only while the lock is held, and reap
+	 * cannot race the queue. k_sig_queue() allocates without waiting and
+	 * takes only its own locks, which nest below process_lock.
+	 */
+	SYS_DLIST_FOR_EACH_CONTAINER(&pgrp->members, proc, pgrp_node) {
+		int err;
+		k_tid_t tgt;
 
-		done = true;
-		SYS_DLIST_FOR_EACH_CONTAINER(&pgrp->members, proc, pgrp_node) {
-			k_tid_t tgt;
-
-			if (pos++ < skip) {
-				continue;
-			}
-			if (n >= (int)ARRAY_SIZE(targets)) {
-				done = false;
-				break;
-			}
-			skip++;
-			if ((proc->state == K_PROCESS_UNUSED) ||
-			    sys_dlist_is_empty(&proc->threads)) {
-				continue;
-			}
+		if ((proc->state == K_PROCESS_UNUSED) ||
+		    sys_dlist_is_empty(&proc->threads)) {
+			continue;
+		}
+		found++;
 #ifdef CONFIG_SIGNAL
-			tgt = process_sig_target(proc, signo);
+		tgt = process_sig_target(proc, signo);
+		/* NULL target: every member masked, pend at process scope */
+		err = (tgt == NULL) ? z_sig_queue_process(proc, signo)
+				    : k_sig_queue(tgt, signo, value,
+						  K_SIG_SCOPE_THREAD);
+		if (err == -EINVAL) {
+			k_spin_unlock(&process_lock, key);
+			return -EINVAL;
+		}
+		if (err == 0) {
+			ret = 0;
+		}
 #else
-			tgt = SYS_DLIST_PEEK_HEAD_CONTAINER(&proc->threads, tgt, process_node);
+		ARG_UNUSED(err);
+		ARG_UNUSED(tgt);
 #endif /* CONFIG_SIGNAL */
-			/* NULL target: every member masked, pend at process scope */
-			targets[n] = tgt;
-			scopes[n] = (tgt == NULL) ? proc : NULL;
-			n++;
-		}
-		k_spin_unlock(&process_lock, key);
-
-		found += n;
-#ifdef CONFIG_SIGNAL
-		for (int i = 0; i < n; i++) {
-			int err = (targets[i] == NULL)
-					  ? z_sig_queue_process(scopes[i], signo)
-					  : k_sig_queue(targets[i], signo, value,
-							K_SIG_SCOPE_THREAD);
-
-			if (err == -EINVAL) {
-				return -EINVAL;
-			}
-			if (err == 0) {
-				ret = 0;
-			}
-		}
-#endif /* CONFIG_SIGNAL */
-
-		if (!done) {
-			key = k_spin_lock(&process_lock);
-		}
 	}
+	k_spin_unlock(&process_lock, key);
 
 #ifndef CONFIG_SIGNAL
 	ARG_UNUSED(signo);
@@ -889,6 +857,8 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val value)
 {
 	bool found = false;
+	bool live = false;
+	int ret = 0;
 #ifdef CONFIG_SIGNAL
 	k_tid_t tid = NULL;
 #endif /* CONFIG_SIGNAL */
@@ -896,31 +866,40 @@ static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val val
 
 	K_SPINLOCK(&process_lock) {
 		proc = (pid == NULL) ? process_self() : process_ctx_resolve_locked(pid);
-		if (proc != NULL) {
-			found = true;
-#ifdef CONFIG_SIGNAL
-			tid = process_sig_target(proc, signo);
-#endif /* CONFIG_SIGNAL */
+		if (proc == NULL) {
+			K_SPINLOCK_BREAK;
 		}
+		found = true;
+		/* exiting: its last member may be a dying thread the queue refuses; as a zombie,
+		 * nothing to deliver
+		 */
+		live = !sys_dlist_is_empty(&proc->threads) && (proc->state == K_PROCESS_ACTIVE);
+#ifdef CONFIG_SIGNAL
+		if ((signo != 0) && live) {
+			tid = process_sig_target(proc, signo);
+			/* under the lock: the target cannot exit and reap cannot race
+			 * the queue. NULL target: every member masked, pend at
+			 * process scope.
+			 */
+			ret = (tid == NULL) ? z_sig_queue_process(proc, signo)
+					    : k_sig_queue(tid, signo, value, K_SIG_SCOPE_THREAD);
+		}
+#endif /* CONFIG_SIGNAL */
 	}
 
 	if (!found) {
 		return -ESRCH;
 	}
-	if (signo == 0) {
-		/* existence check only; zombies exist until reaped */
+	if ((signo == 0) || !live) {
+		/* a zombie exists until reaped, an exiting process until its exit: nothing to
+		 * deliver or report
+		 */
 		return 0;
 	}
 #ifdef CONFIG_SIGNAL
-	if (tid == NULL) {
-		return -ESRCH;
-	}
-	if (tid == NULL) {
-		/* every member has the signal masked: pend at process scope */
-		return z_sig_queue_process(proc, signo);
-	}
-	return k_sig_queue(tid, signo, value, K_SIG_SCOPE_THREAD);
+	return ret;
 #else
+	ARG_UNUSED(ret);
 	ARG_UNUSED(value);
 	return -ENOTSUP;
 #endif /* CONFIG_SIGNAL */
@@ -1387,13 +1366,15 @@ static void sigchld_notifier(void *p1, void *p2, void *p3)
 		exited = K_WIFEXITED(status);
 		parent = child->parent;
 		target = (parent == NULL) ? NULL : process_sig_target(parent, K_SIG_CHLD);
-		k_spin_unlock(&process_lock, key);
-
-		if ((target != NULL) || (parent != NULL)) {
-			/* best effort: the target may exit, or the queue may be full */
+		if (parent != NULL) {
+			/* under the lock: the target cannot exit and reap cannot race
+			 * the queue; a NULL target pends at the parent's process
+			 * scope. Best effort: the queue may be full.
+			 */
 			(void)z_sig_queue_chld(target, (target == NULL) ? parent : NULL, pid,
 					       status, exited);
 		}
+		k_spin_unlock(&process_lock, key);
 	}
 }
 
