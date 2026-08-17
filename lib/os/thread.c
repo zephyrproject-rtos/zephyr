@@ -657,6 +657,7 @@ static int thread_create_clone(struct k_thread **th, k_thread_stack_t *stack,
 	args.guard_size = guard_size;
 	args.prio = prio;
 	args.options = options;
+	args.sigmask = NULL;
 
 	ret = z_impl_sys_clone(&args, &child);
 	if (ret == 0) {
