@@ -66,6 +66,12 @@ GEN_ABSOLUTE_SYM(__X86_CPUBOOT_SIZEOF, sizeof(x86_cpuboot_t));
 GEN_OFFSET_STRUCT(x86_ssf, rsp);
 GEN_OFFSET_STRUCT(x86_ssf, rdi);
 GEN_OFFSET_STRUCT(x86_ssf, rax);
+GEN_OFFSET_STRUCT(x86_ssf, r15);
+GEN_OFFSET_STRUCT(x86_ssf, r14);
+GEN_OFFSET_STRUCT(x86_ssf, r13);
+GEN_OFFSET_STRUCT(x86_ssf, r12);
+GEN_OFFSET_STRUCT(x86_ssf, rbp);
+GEN_OFFSET_STRUCT(x86_ssf, rbx);
 GEN_OFFSET_STRUCT(x86_ssf, syscall_id);
 GEN_ABSOLUTE_SYM(__X86_SSF_SIZEOF, sizeof(struct x86_ssf));
 
