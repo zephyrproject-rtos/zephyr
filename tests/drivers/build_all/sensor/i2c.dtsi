@@ -1785,3 +1785,9 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_tpi1s1385: tpi1s1385@e9 {
+	compatible = "excelitas,tpi1s1385";
+	reg = <0xe9>;
+	int-gpios = <&test_gpio 0 0>;
+};
