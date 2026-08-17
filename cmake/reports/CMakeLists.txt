@@ -158,6 +158,23 @@ if(NOT ${PAHOLE} STREQUAL PAHOLE-NOTFOUND)
     )
 endif()
 
+if(CONFIG_GEN_ISR_TABLES AND NOT CONFIG_ISR_TABLES_LOCAL_DECLARATION)
+  # Decoded view of the intlist (level/line decomposition, table slot and
+  # aggregator window map). .intList is discarded from the final image, so
+  # this reads the same pre-link ELF that isr_tables.c is generated from.
+  add_custom_target(
+    isr_intlist
+    ${PYTHON_EXECUTABLE}
+    ${ZEPHYR_BASE}/scripts/build/dump_isr_intlist.py
+    --kernel $<TARGET_FILE:${ZEPHYR_LINK_STAGE_EXECUTABLE}>
+    --intlist-section .intList
+    --intlist-section intList
+    DEPENDS ${ZEPHYR_LINK_STAGE_EXECUTABLE}
+    USES_TERMINAL
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    )
+endif()
+
 add_custom_target(
   dashboard
   ${PYTHON_EXECUTABLE}

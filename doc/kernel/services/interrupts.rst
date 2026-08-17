@@ -768,6 +768,15 @@ length of the bit masks and shift to apply when generating interrupt values, whe
 interrupts level and converting interrupts to a different level. The logic controlling
 this can be found in :file:`irq_multilevel.h`
 
+The ``isr_intlist`` build target prints every interrupt connected at build time with its
+encoded IRQ number, level, local IRQ, level 1 line, flags, ISR table slot, handler and
+argument, followed by the ISR table slot range of each aggregator. It is not available with
+:kconfig:option:`CONFIG_ISR_TABLES_LOCAL_DECLARATION`. Run it with:
+
+.. code-block:: console
+
+   west build -t isr_intlist
+
 Suggested Uses
 **************
 
