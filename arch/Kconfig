@@ -63,6 +63,7 @@ config ARM64
 	select ARCH_HAS_SIGNAL_FAULT if USERSPACE
 	select ARCH_HAS_SIGNAL_RESTART if USERSPACE
 	select ARCH_HAS_SIGNAL_KILL if USERSPACE
+	select ARCH_HAS_STACK_JUMP
 	select 64BIT
 	select ARCH_HAS_FWARGS_HANDLER_HOOK
 	select ARCH_SUPPORTS_COREDUMP
@@ -127,6 +128,7 @@ config X86
 	select ARCH_HAS_SIGNAL_KILL if USERSPACE
 	select ARCH_IS_SET
 	select ARCH_HAS_LLEXT_ET_DYN
+	select ARCH_HAS_STACK_JUMP
 	select ATOMIC_OPERATIONS_BUILTIN
 	select BARRIER_OPERATIONS_BUILTIN
 	select ARCH_SUPPORTS_COREDUMP
@@ -164,6 +166,7 @@ config RISCV
 	select ARCH_IS_SET
 	select ARCH_HAS_LLEXT_ET_DYN
 	select ARCH_MEM_DOMAIN_APPLY_CURRENT if RISCV_PMP && USERSPACE
+	select ARCH_HAS_STACK_JUMP
 	select ATOMIC_OPERATIONS_C if (!RISCV_ISA_EXT_A && !ATOMIC_OPERATIONS_ARCH)
 	select ATOMIC_OPERATIONS_BUILTIN if RISCV_ISA_EXT_A
 	select ARCH_SUPPORTS_COREDUMP
@@ -956,6 +959,13 @@ config ARCH_HAS_FORK_RESUME
 	  Set by an architecture that implements arch_fork_frame_init() and
 	  arch_fork_resume(): the forked child's first run returns to user
 	  mode from its parent's captured syscall frame.
+
+config ARCH_HAS_STACK_JUMP
+	bool
+	help
+	  Set by an architecture that implements arch_stack_jump(): reset the
+	  calling thread's stack pointer and enter a function that never
+	  returns, abandoning every frame below.
 
 config ARCH_HAS_USERSPACE
 	bool
