@@ -228,6 +228,7 @@ config ARCH_POSIX
 	select ATOMIC_OPERATIONS_BUILTIN
 	select ARCH_HAS_CUSTOM_SWAP_TO_MAIN
 	select ARCH_HAS_CUSTOM_BUSY_WAIT
+	select BUSY_WAIT_IN_SPIN_DELAY
 	select ARCH_HAS_THREAD_ABORT
 	select ARCH_HAS_THREAD_NAME_HOOK
 	select NATIVE_BUILD
@@ -1595,6 +1596,15 @@ config ARCH_HAS_CUSTOM_BUSY_WAIT
 	  It's possible that an architecture port cannot or does not want to use
 	  the provided k_busy_wait(), but instead must do something custom. It must
 	  enable this option in that case.
+
+config BUSY_WAIT_IN_SPIN_DELAY
+	bool
+	help
+	  When enabled, Z_SPIN_DELAY() calls k_busy_wait() instead of being a
+	  no-op. This is needed on platforms where simulated time only advances
+	  through k_busy_wait() calls (e.g. instruction-set simulators using
+	  custom busy-wait acceleration), so that spin loops using Z_SPIN_DELAY()
+	  do not become infinite loops.
 
 config ARCH_HAS_CUSTOM_CURRENT_IMPL
 	bool
