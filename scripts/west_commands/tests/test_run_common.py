@@ -130,3 +130,97 @@ def test_gathering_deduplicates_soc_and_board_directories_separately(monkeypatch
         (tmp_path / directory / 'soc.yml', False),
         (tmp_path / directory / 'board.yml', True),
     ]
+
+
+def test_command_args_scope_and_precedence(monkeypatch):
+    # Regression test for PR #116577: command-scoped runner args from
+    # runners.yaml must only apply to the matching west command, appear after
+    # the common args, and still be overridable by user command line args.
+    import argparse
+    from types import SimpleNamespace
+
+    runners_yaml = {
+        'runners': ['myrunner'],
+        'config': {'board_dir': 'boards/foo'},
+        'args': {'myrunner': ['--common=1', '--shared=base']},
+        'command_args': {
+            'myrunner': {
+                'flash': ['--scoped-flash', '--shared=flash'],
+                'debug': ['--scoped-debug'],
+            }
+        },
+    }
+
+    class FakeRunner:
+        def run(self, command_name):
+            pass
+
+    class FakeRunnerCls:
+        @classmethod
+        def name(cls):
+            return 'myrunner'
+
+        @classmethod
+        def add_parser(cls, parser):
+            pass
+
+        @classmethod
+        def capabilities(cls):
+            return SimpleNamespace(reset=False)
+
+        @classmethod
+        def create(cls, runner_config, args):
+            return FakeRunner()
+
+    monkeypatch.setattr(run_common, 'load_cmake_cache', lambda *a, **k: {})
+    monkeypatch.setattr(
+        run_common,
+        'BuildConfiguration',
+        lambda build_dir: SimpleNamespace(get=lambda key: 'foo/soc'),
+    )
+    monkeypatch.setattr(run_common, 'runners_yaml_path', lambda *a, **k: Path('runners.yaml'))
+    monkeypatch.setattr(run_common, 'load_runners_yaml', lambda *a, **k: runners_yaml)
+    monkeypatch.setattr(run_common, 'use_runner_cls', lambda *a, **k: FakeRunnerCls)
+    monkeypatch.setattr(run_common, 'get_runner_config', lambda *a, **k: object())
+
+    captured = {}
+
+    def capture_parse(self, args=None, namespace=None):
+        captured['final_argv'] = list(args)
+        return argparse.Namespace(), []
+
+    monkeypatch.setattr(run_common.argparse.ArgumentParser, 'parse_known_args', capture_parse)
+
+    command = SimpleNamespace(
+        name='flash',
+        config=None,
+        dbg=lambda *a, **k: None,
+        err=lambda *a, **k: None,
+        die=lambda *a, **k: None,
+        verbosity=0,
+    )
+    user_args = SimpleNamespace()
+
+    # Flash: common args, then flash-scoped args, then user args (override).
+    run_common.do_run_common_image(
+        command, user_args, ['--shared=user'], [], None, build_dir='build'
+    )
+    assert captured['final_argv'] == [
+        '--common=1',
+        '--shared=base',
+        '--scoped-flash',
+        '--shared=flash',
+        '--shared=user',
+    ]
+
+    # Debug: only debug-scoped args; flash-scoped excluded.
+    command.name = 'debug'
+    run_common.do_run_common_image(command, user_args, [], [], None, build_dir='build')
+    assert captured['final_argv'] == ['--common=1', '--shared=base', '--scoped-debug']
+    assert '--scoped-flash' not in captured['final_argv']
+
+    # A runners.yaml without command_args still works (no scoped args added).
+    runners_yaml.pop('command_args')
+    command.name = 'flash'
+    run_common.do_run_common_image(command, user_args, [], [], None, build_dir='build')
+    assert captured['final_argv'] == ['--common=1', '--shared=base']
