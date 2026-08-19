@@ -86,6 +86,31 @@ enum _virtio_net_hdr_gso_types {
 	VIRTIO_NET_HDR_GSO_ECN = 0x80
 };
 
+/* Control virtqueue command header, followed by command-specific data and a
+ * device-written ack byte
+ */
+struct _virtio_net_ctrl_hdr {
+	uint8_t class;
+	uint8_t cmd;
+} __packed;
+
+#define VIRTIO_NET_OK  0
+#define VIRTIO_NET_ERR 1
+
+#define VIRTIO_NET_CTRL_MAC           1
+#define VIRTIO_NET_CTRL_MAC_TABLE_SET 0
+
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+/* MAC address table of the VIRTIO_NET_CTRL_MAC_TABLE_SET command. The
+ * command carries two of these, first the unicast and then the multicast
+ * table. Sized by what the Ethernet L2 tracks for the interface.
+ */
+struct _virtio_net_ctrl_mac {
+	uint32_t entries; /* little-endian */
+	uint8_t macs[NET_ETH_MCAST_FILTER_COUNT][NET_ETH_ADDR_LEN];
+} __packed;
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
+
 #define VIRTIO_NET_BUFLEN                                                                          \
 	(NET_ETH_MAX_FRAME_SIZE + sizeof(struct _virtio_net_hdr))
 
@@ -105,8 +130,12 @@ enum _virtio_net_hdr_gso_types {
 
 /* virtqueue pairs are numbered from 1 upwards */
 /* convert pair number to virtqueue index */
-#define VIRTQ_RX(n) ((n - 1) * 2)
-#define VIRTQ_TX(n) (VIRTQ_RX(n) + 1)
+#define VIRTQ_RX(n)     ((n - 1) * 2)
+#define VIRTQ_TX(n)     (VIRTQ_RX(n) + 1)
+/* the control virtqueue comes after all the pairs, this driver uses one */
+#define VIRTQ_CTRL      (2)
+/* descriptors of the control virtqueue, enough for the chain of one command */
+#define VIRTQ_CTRL_SIZE 4
 
 struct virtnet_config {
 	const struct device *vdev;
@@ -122,7 +151,7 @@ struct _rx_cb_data {
 
 struct virtnet_data {
 	const struct device *dev;
-	struct virtq vqs[2];
+	struct virtq vqs[3];
 	struct net_if *iface;
 	const struct _virtio_net_config *virtio_devcfg;
 	uint8_t mac[6];
@@ -133,13 +162,41 @@ struct virtnet_data {
 #endif
 	uint8_t txb[VIRTIO_NET_TX_BUFLEN] __aligned(__alignof__(struct _virtio_net_hdr));
 	uint8_t rxb[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS][VIRTIO_NET_BUFLEN];
+	/* Control virtqueue command. The buffers must stay valid until the
+	 * device used them, so there is one in-flight command, serialized by
+	 * ctrl_lock and completed through ctrl_sem.
+	 */
+	struct k_mutex ctrl_lock;
+	struct k_sem ctrl_sem;
+	struct _virtio_net_ctrl_hdr ctrl_hdr;
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+	uint32_t ctrl_uni_entries;
+	struct _virtio_net_ctrl_mac ctrl_multi;
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
+	uint8_t ctrl_ack;
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+	/* VIRTIO_NET_F_CTRL_VQ and VIRTIO_NET_F_CTRL_RX were negotiated */
+	bool has_mac_filter;
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
 };
 
 static enum ethernet_hw_caps virtnet_get_capabilities(const struct device *dev __unused,
 						     struct net_if *iface __unused)
 {
-	return ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE | ETHERNET_LINK_1000BASE |
-	       ETHERNET_LINK_2500BASE | ETHERNET_LINK_5000BASE;
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+	const struct virtnet_data *data = dev->data;
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
+	enum ethernet_hw_caps caps = ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE |
+				     ETHERNET_LINK_1000BASE | ETHERNET_LINK_2500BASE |
+				     ETHERNET_LINK_5000BASE;
+
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+	if (data->has_mac_filter) {
+		caps |= ETHERNET_HW_FILTERING;
+	}
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
+
+	return caps;
 }
 
 static void virtnet_tx_cb(void *priv, uint32_t len)
@@ -223,6 +280,106 @@ static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr
 	return 0;
 }
 #endif /* CONFIG_ETH_VIRTIO_NET_USO */
+
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+static void virtnet_ctrl_cb(void *priv, uint32_t len)
+{
+	struct virtnet_data *data = priv;
+
+	ARG_UNUSED(len);
+
+	k_sem_give(&data->ctrl_sem);
+}
+
+static void virtnet_mcast_collect_cb(struct net_if *iface,
+				     const struct net_eth_mcast_addr *addr,
+				     void *user_data)
+{
+	struct _virtio_net_ctrl_mac *table = user_data;
+	uint32_t entries = sys_le32_to_cpu(table->entries);
+
+	ARG_UNUSED(iface);
+
+	if (entries >= ARRAY_SIZE(table->macs)) {
+		return;
+	}
+
+	memcpy(table->macs[entries], addr->addr.addr, NET_ETH_ADDR_LEN);
+	table->entries = sys_cpu_to_le32(entries + 1);
+}
+
+/* Give the device the whole multicast MAC table with the addresses the
+ * Ethernet L2 tracks for the interface. The unicast table is left empty,
+ * the device receives its own MAC address and broadcasts anyway.
+ */
+static int virtnet_mac_table_set(const struct device *dev, struct net_if *iface)
+{
+	const struct virtnet_config *config = dev->config;
+	struct virtnet_data *data = dev->data;
+	struct virtq *vq = &data->vqs[VIRTQ_CTRL];
+	int ret;
+
+	k_mutex_lock(&data->ctrl_lock, K_FOREVER);
+
+	data->ctrl_hdr.class = VIRTIO_NET_CTRL_MAC;
+	data->ctrl_hdr.cmd = VIRTIO_NET_CTRL_MAC_TABLE_SET;
+	data->ctrl_uni_entries = sys_cpu_to_le32(0);
+	data->ctrl_multi.entries = sys_cpu_to_le32(0);
+	data->ctrl_ack = VIRTIO_NET_ERR;
+
+	net_eth_mcast_addr_foreach(iface, virtnet_mcast_collect_cb, &data->ctrl_multi);
+
+	struct virtq_buf bufs[] = {
+		{.addr = &data->ctrl_hdr, .len = sizeof(data->ctrl_hdr)},
+		{.addr = &data->ctrl_uni_entries, .len = sizeof(data->ctrl_uni_entries)},
+		{.addr = &data->ctrl_multi,
+		 .len = sizeof(data->ctrl_multi.entries) +
+			sys_le32_to_cpu(data->ctrl_multi.entries) * NET_ETH_ADDR_LEN},
+		{.addr = &data->ctrl_ack, .len = sizeof(data->ctrl_ack)},
+	};
+
+	/* Everything but the trailing ack byte is device-readable */
+	ret = virtq_add_buffer_chain(vq, bufs, ARRAY_SIZE(bufs), ARRAY_SIZE(bufs) - 1,
+				     virtnet_ctrl_cb, data, K_FOREVER);
+	if (ret != 0) {
+		LOG_ERR("could not send control command");
+		k_mutex_unlock(&data->ctrl_lock);
+		return ret;
+	}
+
+	virtio_notify_virtqueue(config->vdev, VIRTQ_CTRL);
+	k_sem_take(&data->ctrl_sem, K_FOREVER);
+
+	ret = data->ctrl_ack == VIRTIO_NET_OK ? 0 : -EIO;
+
+	k_mutex_unlock(&data->ctrl_lock);
+
+	return ret;
+}
+
+static int virtnet_set_config(const struct device *dev, struct net_if *iface,
+			      enum ethernet_config_type type,
+			      const struct ethernet_config *net_config)
+{
+	struct virtnet_data *data = dev->data;
+	struct net_eth_addr mac = net_config->filter.mac_address;
+
+	if (type != ETHERNET_CONFIG_TYPE_FILTER || !data->has_mac_filter) {
+		return -ENOTSUP;
+	}
+
+	/* The device filters multicast destination addresses only */
+	if (net_config->filter.type != ETHERNET_FILTER_TYPE_DST_MAC_ADDRESS ||
+	    !net_eth_is_addr_multicast(&mac)) {
+		return -ENOTSUP;
+	}
+
+	/* The requested address is already part of the addresses the L2
+	 * tracks, so the whole table is simply programmed from them.
+	 */
+	return virtnet_mac_table_set(dev, iface);
+}
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
 
 static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 {
@@ -356,11 +513,15 @@ static int virtnet_dev_init(const struct device *dev)
 
 	const struct virtnet_config *config = dev->config;
 	struct virtnet_data *data = dev->data;
+	bool has_ctrl_vq = false;
 	int ret;
 
 	k_sem_init(&data->tx_sem, 1, 1);
 
 	(void)net_eth_mac_load(&config->mcfg, data->mac);
+
+	k_mutex_init(&data->ctrl_lock);
+	k_sem_init(&data->ctrl_sem, 0, 1);
 
 	data->virtio_devcfg = virtio_get_device_specific_config(config->vdev, NULL);
 	if (data->virtio_devcfg == NULL) {
@@ -371,20 +532,39 @@ static int virtnet_dev_init(const struct device *dev)
 	virtnet_negotiate_uso(config->vdev, data);
 #endif
 
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+	/* MAC address filtering needs the control virtqueue and the receive
+	 * filter commands
+	 */
+	if (virtio_read_device_feature_bit(config->vdev, VIRTIO_NET_F_CTRL_VQ) &&
+	    virtio_read_device_feature_bit(config->vdev, VIRTIO_NET_F_CTRL_RX)) {
+		if (virtio_write_driver_feature_bit(config->vdev, VIRTIO_NET_F_CTRL_VQ, true) ||
+		    virtio_write_driver_feature_bit(config->vdev, VIRTIO_NET_F_CTRL_RX, true)) {
+			LOG_WRN("could not enable MAC filtering feature bits");
+		} else {
+			has_ctrl_vq = true;
+			data->has_mac_filter = true;
+		}
+	}
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
+
 	if (virtio_commit_feature_bits(config->vdev)) {
 		LOG_ERR("could not commit feature bits");
 	}
 	LOG_DBG("MAC address is %02x:%02x:%02x:%02x:%02x:%02x", data->mac[0], data->mac[1],
 		data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
 
-	ret = virtio_init_virtqueues(config->vdev, data->vqs, 2);
+	ret = virtio_init_virtqueues(config->vdev, data->vqs, has_ctrl_vq ? 3 : 2);
 	if (ret != 0) {
 		LOG_ERR("could not initialize virtqueues");
 		return ret;
 	}
-	/* every receive buffer and the transmit buffer take a descriptor */
+	/* every receive buffer and the transmit buffer take a descriptor, a
+	 * control command takes up to VIRTQ_CTRL_SIZE descriptors
+	 */
 	if ((data->vqs[VIRTQ_RX(1)].num < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS) ||
-	    (data->vqs[VIRTQ_TX(1)].num < 1U)) {
+	    (data->vqs[VIRTQ_TX(1)].num < 1U) ||
+	    (has_ctrl_vq && (data->vqs[VIRTQ_CTRL].num < VIRTQ_CTRL_SIZE))) {
 		LOG_ERR("virtqueues are too small");
 		return -ENOTSUP;
 	}
@@ -396,18 +576,23 @@ static int virtnet_dev_init(const struct device *dev)
 static DEVICE_API(ethernet, virtnet_api) = {
 	.iface_api.init = virtnet_if_init,
 	.get_capabilities = virtnet_get_capabilities,
+#if defined(CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER)
+	.set_config = virtnet_set_config,
+#endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
 	.send = virtnet_send,
 };
 
 #define VIRTIO_NET_DEFINE(inst)                                                                    \
 	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);                \
 	VIRTQ_STORAGE_DEFINE(virtnet_txq_##inst, 1);                                               \
+	VIRTQ_STORAGE_DEFINE(virtnet_ctrlq_##inst, VIRTQ_CTRL_SIZE);                               \
 	static struct virtnet_data virtnet_data_##inst = {                                         \
 		.dev = DEVICE_DT_INST_GET(inst),                                                   \
 		.vqs = {                                                                           \
 			[VIRTQ_RX(1)] = VIRTQ_INITIALIZER(virtnet_rxq_##inst,                      \
 							  CONFIG_ETH_VIRTIO_NET_RX_BUFFERS),       \
 			[VIRTQ_TX(1)] = VIRTQ_INITIALIZER(virtnet_txq_##inst, 1),                  \
+			[VIRTQ_CTRL] = VIRTQ_INITIALIZER(virtnet_ctrlq_##inst, VIRTQ_CTRL_SIZE),   \
 		},                                                                                 \
 	};                                                                                         \
 	static const struct virtnet_config virtnet_config_##inst = {                               \
