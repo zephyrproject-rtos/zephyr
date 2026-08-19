@@ -25,6 +25,8 @@
 
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/process.h>
+#include <zephyr/sys/elastipool.h>
 #include <zephyr/sys/fdtable.h>
 #include <zephyr/sys/internal/fdtable_priv.h>
 #include <zephyr/sys/internal/kobject_internal.h>
@@ -71,7 +73,7 @@ static struct fd_entry fdtable[ZVFS_OPEN_SIZE] = {
 	},
 };
 
-/* the boot descriptor table, shared by every thread */
+/* the boot descriptor table, shared by every thread without its own */
 static struct fd_slot fd_boot_slots[ZVFS_OPEN_SIZE] = {
 	{.entry = &fdtable[0]},
 	{.entry = &fdtable[1]},
@@ -84,10 +86,68 @@ static struct fd_slot fd_boot_slots[ZVFS_OPEN_SIZE];
 
 static K_MUTEX_DEFINE(fdtable_lock);
 
+#ifdef CONFIG_PROCESS
+#if CONFIG_ZVFS_PROC_OPEN_MAX > 0
+#define ZVFS_PROC_OPEN_SIZE CONFIG_ZVFS_PROC_OPEN_MAX
+/* fd_set bitsets and the description pool are sized by the system limit */
+BUILD_ASSERT(CONFIG_ZVFS_PROC_OPEN_MAX <= ZVFS_OPEN_SIZE,
+	     "per-process descriptor limit exceeds the system-wide table size");
+#else
+#define ZVFS_PROC_OPEN_SIZE ZVFS_OPEN_SIZE
+#endif
+
+/* a process's descriptor table; kernel processes share the boot table */
+struct zvfs_proc_fds {
+	sys_dnode_t node;
+	struct fd_slot slots[ZVFS_PROC_OPEN_SIZE];
+};
+
+static struct k_spinlock fds_graveyard_lock;
+static sys_dlist_t fds_graveyard = SYS_DLIST_STATIC_INIT(&fds_graveyard);
+
+#ifdef CONFIG_SYS_PROCESS
+/* one table per dynamically created process: sized as the process records */
+#define FDS_POOL_MAX (SYS_PROCESS_MIN + CONFIG_SYS_PROCESS_MAX)
+
+__aligned(WB_UP(__alignof(struct zvfs_proc_fds))) static uint8_t
+	fds_pool_storage[ROUND_UP(sizeof(struct zvfs_proc_fds), __alignof(struct zvfs_proc_fds)) *
+			 SYS_PROCESS_MIN];
+SYS_ELASTIPOOL_DEFINE_ADVANCED(fds_pool, sizeof(struct zvfs_proc_fds),
+			       __alignof(struct zvfs_proc_fds), SYS_PROCESS_MIN, FDS_POOL_MAX,
+			       SYS_ELASTIPOOL_KERNEL_HEAP_ALLOC_FN(SYS_PROCESS_MIN, FDS_POOL_MAX),
+			       fds_pool_storage, static);
+#endif /* CONFIG_SYS_PROCESS */
+#endif /* CONFIG_PROCESS */
+
 /* the calling thread's descriptor table */
+static struct fd_slot *fd_slots_n(int *n)
+{
+#ifdef CONFIG_PROCESS
+	/*
+	 * Library-side user-mode callers (fileno, FILE locking) cannot read
+	 * the thread struct or a heap-allocated table; they resolve the boot
+	 * table, as before per-process tables. Syscall paths resolve here in
+	 * kernel mode and see the caller's own table.
+	 */
+	if (!k_is_user_context()) {
+		k_tid_t self = k_current_get();
+		struct k_process *proc = (self == NULL) ? NULL : self->process;
+
+		if ((proc != NULL) && (proc->fds != NULL)) {
+			*n = ZVFS_PROC_OPEN_SIZE;
+			return ((struct zvfs_proc_fds *)proc->fds)->slots;
+		}
+	}
+#endif
+	*n = ZVFS_OPEN_SIZE;
+	return fd_boot_slots;
+}
+
 static struct fd_slot *fd_slots(void)
 {
-	return fd_boot_slots;
+	int unused;
+
+	return fd_slots_n(&unused);
 }
 
 static int fd_entry_ref(struct fd_entry *entry)
@@ -147,7 +207,8 @@ static struct fd_entry *_find_description(void)
 
 static int _find_fd_slot_at_or_above(int minfd)
 {
-	struct fd_slot *slots = fd_slots();
+	int n;
+	struct fd_slot *slots = fd_slots_n(&n);
 	int fd;
 
 	if (minfd < 0) {
@@ -155,7 +216,7 @@ static int _find_fd_slot_at_or_above(int minfd)
 		return -1;
 	}
 
-	for (fd = minfd; fd < ZVFS_OPEN_SIZE; fd++) {
+	for (fd = minfd; fd < n; fd++) {
 		if (slots[fd].entry == NULL) {
 			return fd;
 		}
@@ -257,9 +318,14 @@ int z_impl_zvfs_dup2(int oldfd, int newfd)
 		return -1;
 	}
 
-	if (newfd < 0 || newfd >= ZVFS_OPEN_SIZE) {
-		errno = EBADF;
-		return -1;
+	{
+		int n;
+
+		(void)fd_slots_n(&n);
+		if (newfd < 0 || newfd >= n) {
+			errno = EBADF;
+			return -1;
+		}
 	}
 
 	if (zvfs_fd_entry_get(newfd) != NULL) {
@@ -306,14 +372,15 @@ static int z_vrfy_zvfs_dup2(int oldfd, int newfd)
 
 struct fd_slot *zvfs_fd_slot_get(int fd)
 {
-	struct fd_slot *slots = fd_slots();
+	int n;
+	struct fd_slot *slots = fd_slots_n(&n);
 
-	if ((fd < 0) || (fd >= ZVFS_OPEN_SIZE)) {
+	if ((fd < 0) || (fd >= n)) {
 		errno = EBADF;
 		return NULL;
 	}
 
-	fd = k_array_index_sanitize(fd, ZVFS_OPEN_SIZE);
+	fd = k_array_index_sanitize(fd, n);
 
 	if (slots[fd].entry == NULL) {
 		errno = EBADF;
@@ -355,11 +422,14 @@ static int _check_fd(int fd)
 #if defined(CONFIG_ZTEST) && defined(CONFIG_USERSPACE)
 void *zvfs_test_fd_entry_kobj(int fd)
 {
-	if ((fd < 0) || (fd >= ZVFS_OPEN_SIZE)) {
+	int n;
+	struct fd_slot *slots = fd_slots_n(&n);
+
+	if ((fd < 0) || (fd >= n)) {
 		return NULL;
 	}
 
-	return fd_slots()[k_array_index_sanitize(fd, ZVFS_OPEN_SIZE)].entry;
+	return slots[k_array_index_sanitize(fd, n)].entry;
 }
 #endif
 
@@ -495,6 +565,40 @@ void zvfs_finalize_typed_fd(int fd, void *obj, const struct fd_op_vtable *vtable
 	}
 }
 
+/*
+ * The holders of what a description opens: the descriptors and mappings of its object or, for
+ * a description without an object (the console's), its own descriptors.
+ */
+static int fd_entry_holders(struct fd_entry *entry)
+{
+	if (entry->obj == NULL) {
+		return (int)atomic_get(&entry->refcount);
+	}
+
+	return zvfs_fd_obj_refcount(entry->obj);
+}
+
+bool zvfs_fd_release_shared(int fd)
+{
+	bool released = false;
+
+	(void)k_mutex_lock(&fdtable_lock, K_FOREVER);
+	struct fd_slot *slot = zvfs_fd_slot_get(fd);
+
+	if ((slot != NULL) && (slot->entry != NULL) &&
+	    (fd_entry_holders(slot->entry) > 1)) {
+		struct fd_entry *entry = slot->entry;
+
+		slot->entry = NULL;
+		slot->flags = 0;
+		(void)fd_entry_unref(entry);
+		released = true;
+	}
+	k_mutex_unlock(&fdtable_lock);
+
+	return released;
+}
+
 void zvfs_free_fd(int fd)
 {
 	struct fd_slot *slot;
@@ -538,6 +642,7 @@ FILE *zvfs_fdopen(int fd, const char *mode)
 
 int zvfs_fileno(FILE *file)
 {
+	int n;
 	struct fd_slot *slots;
 
 	if (!IS_ARRAY_ELEMENT(fdtable, file)) {
@@ -545,8 +650,8 @@ int zvfs_fileno(FILE *file)
 		return -1;
 	}
 
-	slots = fd_slots();
-	for (int fd = 0; fd < ZVFS_OPEN_SIZE; fd++) {
+	slots = fd_slots_n(&n);
+	for (int fd = 0; fd < n; fd++) {
 		if (slots[fd].entry == (struct fd_entry *)file) {
 			return fd;
 		}
@@ -555,6 +660,158 @@ int zvfs_fileno(FILE *file)
 	errno = EBADF;
 	return -1;
 }
+
+#ifdef CONFIG_PROCESS
+#ifdef CONFIG_SYS_PROCESS
+/* mirror zvfs_close() for a descriptor no thread can resolve anymore */
+static void fds_orphan_close(struct fd_slot *slot, int fd)
+{
+	struct fd_entry *entry = slot->entry;
+	bool last;
+
+	(void)k_mutex_lock(&fdtable_lock, K_FOREVER);
+	last = fd_entry_holders(entry) <= 1;
+	if (!last) {
+		slot->entry = NULL;
+		slot->flags = 0;
+		(void)fd_entry_unref(entry);
+	}
+	k_mutex_unlock(&fdtable_lock);
+	if (!last) {
+		return;
+	}
+
+	(void)k_mutex_lock(&entry->lock, K_FOREVER);
+	if (entry->vtable != NULL && entry->vtable->close != NULL && entry->obj != NULL) {
+		if (entry->mode & ZVFS_MODE_IFSOCK) {
+			(void)entry->vtable->close2(entry->obj, fd);
+		} else {
+			(void)entry->vtable->close(entry->obj);
+		}
+	}
+	k_mutex_unlock(&entry->lock);
+
+	slot->entry = NULL;
+	slot->flags = 0;
+	(void)fd_entry_unref(entry);
+}
+
+static void fds_graveyard_drain(void)
+{
+	while (true) {
+		sys_dnode_t *node = NULL;
+		struct zvfs_proc_fds *t;
+
+		K_SPINLOCK(&fds_graveyard_lock) {
+			node = sys_dlist_get(&fds_graveyard);
+		}
+		if (node == NULL) {
+			break;
+		}
+		t = CONTAINER_OF(node, struct zvfs_proc_fds, node);
+		for (int fd = 0; fd < ZVFS_PROC_OPEN_SIZE; fd++) {
+			if (t->slots[fd].entry != NULL) {
+				fds_orphan_close(&t->slots[fd], fd);
+			}
+		}
+		K_SPINLOCK(&fds_graveyard_lock) {
+			(void)sys_elastipool_free(&fds_pool, t);
+		}
+	}
+}
+
+int z_zvfs_fds_clone(struct k_process *child, k_tid_t leader)
+{
+	int n;
+	struct fd_slot *parent;
+	struct zvfs_proc_fds *t;
+
+	ARG_UNUSED(leader);
+
+	fds_graveyard_drain();
+
+	t = NULL;
+	K_SPINLOCK(&fds_graveyard_lock) {
+		(void)sys_elastipool_alloc(&fds_pool, (void **)&t);
+	}
+	if (t == NULL) {
+		return -ENOMEM;
+	}
+	memset(t, 0, sizeof(*t));
+	sys_dnode_init(&t->node);
+
+	(void)k_mutex_lock(&fdtable_lock, K_FOREVER);
+	parent = fd_slots_n(&n);
+	for (int fd = 0; fd < MIN(n, ZVFS_PROC_OPEN_SIZE); fd++) {
+		struct fd_entry *entry = parent[fd].entry;
+
+		if (entry == NULL) {
+			continue;
+		}
+#ifdef CONFIG_USERSPACE
+		/* only the creator's: a kernel thread's descriptor in the boot table stays there */
+		if (k_object_validate(k_object_find(entry), K_OBJ_FILE, _OBJ_INIT_TRUE) != 0) {
+			continue;
+		}
+#endif
+		/* the child's descriptor shares the description, flags copied */
+		(void)fd_entry_ref(entry);
+		t->slots[fd].entry = entry;
+		t->slots[fd].flags = parent[fd].flags;
+	}
+	child->fds = t;
+	k_mutex_unlock(&fdtable_lock);
+
+	return 0;
+}
+
+void zvfs_fds_cloexec(void)
+{
+	int n;
+	struct fd_slot *slots = fd_slots_n(&n);
+
+	/* close every descriptor the caller marked FD_CLOEXEC */
+	for (int fd = 0; fd < n; fd++) {
+		if ((slots[fd].entry != NULL) && ((slots[fd].flags & ZVFS_FD_CLOEXEC) != 0)) {
+			(void)zvfs_close(fd);
+		}
+	}
+}
+#endif /* CONFIG_SYS_PROCESS */
+
+void z_process_fds_exit(void)
+{
+	int n;
+	struct fd_slot *slots = fd_slots_n(&n);
+
+	/* kernel processes share the boot table; it is never swept */
+	if (slots == fd_boot_slots) {
+		return;
+	}
+
+	for (int fd = 0; fd < n; fd++) {
+		if (slots[fd].entry != NULL) {
+			(void)zvfs_close(fd);
+		}
+	}
+}
+
+void z_process_fds_drop(struct k_process *proc)
+{
+	struct zvfs_proc_fds *t = proc->fds;
+
+	if (t == NULL) {
+		return;
+	}
+	proc->fds = NULL;
+
+	/* the caller holds process_lock: closes and frees defer to the drain */
+	K_SPINLOCK(&fds_graveyard_lock) {
+		sys_dlist_append(&fds_graveyard, &t->node);
+	}
+}
+
+#endif /* CONFIG_PROCESS */
 
 #if defined(CONFIG_POSIX_DEVICE_IO) || defined(CONFIG_ZVFS_RESERVE_STDIO_FDS)
 /*

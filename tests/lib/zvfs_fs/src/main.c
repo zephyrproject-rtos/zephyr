@@ -10,6 +10,7 @@
 #include <zephyr/fs/fs.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/fdtable.h>
+#include <zephyr/sys/thread.h>
 #include <zephyr/sys/zvfs.h>
 #include <zephyr/sys/zvfs_fs.h>
 #include <zephyr/ztest.h>
@@ -697,3 +698,192 @@ ZTEST(zvfs_fs, test_zvfs_close_fault)
 	zassert_ok(zvfs_close(fd2));
 }
 #endif
+
+#ifdef CONFIG_SYS_PROCESS
+#define SHARED_ROUNDS 32
+
+static struct k_thread shared_threads[2];
+static K_THREAD_STACK_ARRAY_DEFINE(shared_stacks, 2, 2048);
+static int shared_fds[CONFIG_ZVFS_OPEN_MAX];
+static int shared_n;
+static volatile int shared_progress;
+
+/* exit at once: the exit sweep closes the inherited descriptors */
+static void shared_exit(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_exit(0);
+}
+
+/* close the inherited descriptors in order, publishing the one in hand */
+static void shared_sweep(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	for (int i = 0; i < shared_n; i++) {
+		shared_progress = i;
+		(void)zvfs_close(shared_fds[i]);
+	}
+	shared_progress = shared_n;
+	k_exit(0);
+}
+
+/*
+ * At a higher priority than the sweeper, wake every tick and close the
+ * descriptor the sweeper has in hand: when the sweeper holds the entry's
+ * lock, the lock's handoff runs this thread before the sweeper has dropped
+ * its reference.
+ */
+static void shared_intercept(void *p1, void *p2, void *p3)
+{
+	bool done[CONFIG_ZVFS_OPEN_MAX] = {false};
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	while (shared_progress < shared_n) {
+		int i;
+
+		k_sleep(K_TICKS(1));
+		i = shared_progress;
+		if ((i < shared_n) && !done[i]) {
+			(void)zvfs_close(shared_fds[i]);
+			done[i] = true;
+		}
+	}
+	for (int i = 0; i < shared_n; i++) {
+		if (!done[i]) {
+			(void)zvfs_close(shared_fds[i]);
+		}
+	}
+	k_exit(0);
+}
+
+static k_pid_t shared_clone(int slot, k_thread_entry_t entry, int prio)
+{
+	k_pid_t child = NULL;
+	struct sys_clone_args args = {
+		.entry = entry,
+		.thread = &shared_threads[slot],
+		.stack = shared_stacks[slot],
+		.stack_size = K_THREAD_STACK_SIZEOF(shared_stacks[slot]),
+		.prio = prio,
+	};
+	int ret = sys_clone(&args, &child);
+
+	zassert_ok(ret, "clone failed: %d", ret);
+
+	return child;
+}
+
+static void shared_wait(k_pid_t child)
+{
+	int wstatus = -1;
+
+	zassert_ok(k_waitpid(child, NULL, &wstatus, 0, K_FOREVER));
+	zassert_true(K_WIFEXITED(wstatus), "wait status 0x%x", wstatus);
+}
+
+/* open the file until the descriptor pool is dry: the heap is sized so the pool runs out first */
+static int open_until_full(int *fds, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++) {
+		fds[i] = zvfs_open(TFILE, ZVFS_O_RDONLY, 0);
+		if (fds[i] < 0) {
+			zassert_equal(errno, EMFILE, "open %d failed: %d", i, errno);
+			break;
+		}
+	}
+	zassert_true(i < n, "the pool outgrew the table");
+
+	return i;
+}
+
+static void close_all(const int *fds, int n)
+{
+	for (int i = 0; i < n; i++) {
+		zassert_ok(zvfs_close(fds[i]));
+	}
+}
+
+/*
+ * A description shared with children is closed exactly once, whichever side
+ * releases it last: a child's exit sweep before the parent's close, the
+ * parent's close before the child exits, and two children releasing the
+ * last two references at once. The pool holds as many descriptions
+ * afterwards as before.
+ */
+static void zvfs_close_shared(void)
+{
+	int before = open_until_full(shared_fds, ARRAY_SIZE(shared_fds));
+
+	zassert_true(before > 2);
+	close_all(shared_fds, before);
+
+	for (int round = 0; round < SHARED_ROUNDS; round++) {
+		k_pid_t child, child2;
+
+		switch (round % 3) {
+		case 0:
+			/* child first */
+			shared_fds[0] = zvfs_open(TFILE, ZVFS_O_RDONLY, 0);
+			zassert_true(shared_fds[0] >= 0);
+			child = shared_clone(0, shared_exit, K_PRIO_PREEMPT(0));
+			shared_wait(child);
+			zassert_ok(zvfs_close(shared_fds[0]));
+			break;
+		case 1:
+			/* parent first */
+			shared_fds[0] = zvfs_open(TFILE, ZVFS_O_RDONLY, 0);
+			zassert_true(shared_fds[0] >= 0);
+			child = shared_clone(0, shared_exit, K_PRIO_PREEMPT(0));
+			zassert_ok(zvfs_close(shared_fds[0]));
+			shared_wait(child);
+			break;
+		default:
+			/* two children race for every description */
+			shared_n = before - 1;
+			for (int i = 0; i < shared_n; i++) {
+				shared_fds[i] = zvfs_open(TFILE, ZVFS_O_RDONLY, 0);
+				zassert_true(shared_fds[i] >= 0);
+			}
+			shared_progress = 0;
+			child = shared_clone(0, shared_sweep, K_PRIO_PREEMPT(1));
+			child2 = shared_clone(1, shared_intercept, K_PRIO_PREEMPT(0));
+			/* the children hold the last two references */
+			close_all(shared_fds, shared_n);
+			shared_wait(child);
+			shared_wait(child2);
+			zassert_equal(open_until_full(shared_fds, ARRAY_SIZE(shared_fds)), before,
+				      "round %d: descriptions leaked", round);
+			close_all(shared_fds, before);
+			break;
+		}
+	}
+
+	zassert_equal(open_until_full(shared_fds, ARRAY_SIZE(shared_fds)), before,
+		      "descriptions leaked");
+	close_all(shared_fds, before);
+}
+#endif /* CONFIG_SYS_PROCESS */
+
+ZTEST(zvfs_fs, test_zvfs_close)
+{
+	int fd = zvfs_open(TFILE, ZVFS_O_RDONLY, 0);
+
+	zassert_true(fd >= 0);
+	zassert_ok(zvfs_close(fd));
+	zassert_equal(zvfs_close(fd), -1);
+	zassert_equal(errno, EBADF);
+#ifdef CONFIG_SYS_PROCESS
+	zvfs_close_shared();
+#endif
+}

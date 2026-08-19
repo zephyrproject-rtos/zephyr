@@ -7,6 +7,7 @@
 #include <stdlib.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/fdtable.h>
 #include <zephyr/sys/process.h>
 #include <zephyr/ztest.h>
 
@@ -508,6 +509,122 @@ ZTEST(kernel_process, test_spawn_libc_exit)
 	zassert_true(K_WIFEXITED(ws));
 	zassert_equal(K_WEXITSTATUS(ws), 5);
 }
+
+#ifdef CONFIG_TEST_SHARED_DESCRIPTION
+static void exit_only_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_exit(0);
+}
+
+static K_THREAD_STACK_DEFINE(shared_desc_stack, 1024);
+static struct k_thread shared_desc_thread;
+static K_SEM_DEFINE(shared_desc_done, 0, 1);
+
+/* two children in turn: the second clone drains the descriptor table the first left behind */
+static void shared_desc_worker(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	for (int i = 0; i < 2; i++) {
+		int ws = -1;
+		struct sys_clone_args args = {
+			.entry = exit_only_entry,
+			.thread = &child_a,
+			.stack = child_stack_a,
+			.stack_size = STATIC_PROC_STACK_SIZE,
+			.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+		};
+
+		if ((sys_clone(&args, NULL) != 0) ||
+		    (k_waitpid(&child_a, NULL, &ws, 0, K_FOREVER) != 0) ||
+		    !K_WIFEXITED(ws)) {
+			return;
+		}
+	}
+	k_sem_give(&shared_desc_done);
+}
+
+/*
+ * A process exits while another thread holds the lock of a description it shares, as a
+ * blocking console read holds the console's: releasing its descriptor must not wait for it.
+ */
+ZTEST(kernel_process, test_exit_shared_description)
+{
+	const struct fd_op_vtable *vtable;
+	struct k_mutex *lock = NULL;
+	int ret;
+
+	(void)zvfs_get_fd_obj_and_vtable(0, &vtable, &lock);
+	zassert_not_null(lock);
+	zassert_ok(k_mutex_lock(lock, K_NO_WAIT));
+	k_sem_reset(&shared_desc_done);
+	(void)k_thread_create(&shared_desc_thread, shared_desc_stack,
+			      K_THREAD_STACK_SIZEOF(shared_desc_stack), shared_desc_worker, NULL,
+			      NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+	ret = k_sem_take(&shared_desc_done, K_SECONDS(2));
+	k_mutex_unlock(lock);
+	zassert_ok(k_thread_join(&shared_desc_thread, K_SECONDS(2)));
+	zassert_ok(ret, "the exit waited for the console description's lock");
+}
+#endif /* CONFIG_TEST_SHARED_DESCRIPTION */
+
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_ZVFS)
+static const struct fd_op_vtable inherit_vtable;
+static int inherit_obj[2];
+static int inherit_usable_fd = -1;
+static int inherit_hidden_fd = -1;
+
+/* in kernel mode the descriptor calls see this process's own table, unchecked */
+static void inherit_probe_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	if (zvfs_fcntl(inherit_usable_fd, ZVFS_F_GETFD, 0) < 0) {
+		k_exit(1);
+	}
+	if (zvfs_fcntl(inherit_hidden_fd, ZVFS_F_GETFD, 0) >= 0) {
+		k_exit(2);
+	}
+	k_exit(0);
+}
+
+/* a clone copies the descriptors its creator may use, and no others */
+ZTEST(kernel_process, test_clone_inherits_usable_descriptors)
+{
+	int ws = -1;
+	struct sys_clone_args args = {
+		.entry = inherit_probe_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	inherit_usable_fd = zvfs_reserve_fd();
+	zassert_true(inherit_usable_fd >= 0);
+	zvfs_finalize_fd(inherit_usable_fd, &inherit_obj[0], &inherit_vtable);
+	inherit_hidden_fd = zvfs_reserve_fd();
+	zassert_true(inherit_hidden_fd >= 0);
+	zvfs_finalize_fd(inherit_hidden_fd, &inherit_obj[1], &inherit_vtable);
+	/* as a kernel thread's descriptor sits in the boot table: present, not the creator's */
+	k_object_access_revoke(zvfs_test_fd_entry_kobj(inherit_hidden_fd), k_current_get());
+
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_waitpid(&child_a, NULL, &ws, 0, K_FOREVER));
+	zassert_true(K_WIFEXITED(ws));
+	zassert_equal(K_WEXITSTATUS(ws), 0, "child status %d", K_WEXITSTATUS(ws));
+	zassert_ok(zvfs_close(inherit_hidden_fd));
+	zassert_ok(zvfs_close(inherit_usable_fd));
+}
+#endif /* CONFIG_USERSPACE && CONFIG_ZVFS */
 
 ZTEST(kernel_process, test_spawn_invalid)
 {
@@ -1275,7 +1392,12 @@ static void process_init_two_threads(void)
 	zassert_equal(k_process_init(&pi_record2, list, 1), -EBUSY);
 
 	/* both listed threads are members and observe the leader handle as pid */
+	pi_seen_pid_b = NULL;
 	k_thread_start(list[1]);
+	/* b records its pid before a's k_exit() can abort it */
+	while (pi_seen_pid_b == NULL) {
+		k_msleep(1);
+	}
 	k_thread_start(list[0]);
 	zassert_ok(k_waitpid(list[0], NULL, &ws, 0, K_FOREVER));
 	zassert_true(K_WIFEXITED(ws));
