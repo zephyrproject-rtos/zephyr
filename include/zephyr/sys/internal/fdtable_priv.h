@@ -21,6 +21,7 @@ extern "C" {
 
 struct fd_op_vtable;
 
+/** An open file description; shared by dup'd and inherited descriptors */
 struct fd_entry {
 	/** I/O object behind the description */
 	void *obj;
@@ -36,9 +37,24 @@ struct fd_entry {
 	size_t offset;
 	/** Object type, as ZVFS_MODE_* bits */
 	uint32_t mode;
-	uint8_t fd_flags;
 };
 
+/** A file descriptor: one slot of a descriptor table */
+struct fd_slot {
+	/** The open file description, or NULL when the slot is free */
+	struct fd_entry *entry;
+	/** Descriptor flags */
+	uint8_t flags; /* ZVFS_FD_CLOEXEC */
+};
+
+/**
+ * @brief Get the slot of an open descriptor in the caller's descriptor table.
+ *
+ * @param fd File descriptor.
+ *
+ * @return The slot, or NULL with errno set to EBADF when @p fd is out of range or not open.
+ */
+struct fd_slot *zvfs_fd_slot_get(int fd);
 
 /**
  * @brief Get the open file description of a descriptor.
