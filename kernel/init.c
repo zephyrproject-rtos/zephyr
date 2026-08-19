@@ -519,6 +519,137 @@ void __weak z_early_rand_get(uint8_t *buf, size_t length)
 	}
 }
 
+#if defined(CONFIG_GEN_ISR_TABLES) && defined(CONFIG_POSITION_INDEPENDENT)
+
+#ifdef CONFIG_GEN_SW_ISR_TABLE
+extern struct _isr_table_entry __sw_isr_table _sw_isr_table[];
+
+/*
+ * z_isr_text_anchor_pre0_addr and reloc_param_list are declared in
+ * <zephyr/sw_isr_table.h>. Their weak fallbacks in arch/common/isr_tables.c
+ * must not be visible here: GCC folds the initializer of a weak definition in
+ * the same translation unit, which would remove the parameter relocation loop.
+ */
+#ifdef CONFIG_SHARED_INTERRUPTS
+extern struct z_shared_isr_table_entry __shared_sw_isr_table z_shared_sw_isr_table[];
+#endif
+#endif
+
+#if defined(CONFIG_GEN_IRQ_VECTOR_TABLE) && defined(CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_ADDRESS)
+extern uintptr_t __irq_vector_table _irq_vector_table[];
+#endif
+
+#if defined(CONFIG_GEN_SW_ISR_TABLE) || \
+	(defined(CONFIG_GEN_IRQ_VECTOR_TABLE) && defined(CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_ADDRESS))
+/*
+ * The generated ISR table entries are numeric addresses read from
+ * zephyr_pre0.elf. The final zephyr.elf link can move those symbols.
+ *
+ * Convert stale pre0 addresses directly to runtime addresses.
+ *
+ * The final link can move the table relative to .text if a section placed
+ * between them changes size between the pre0 and final links, so the handler
+ * delta must not be derived from the table's own movement.
+ * Use z_irq_spurious as the measure for the delta observed between runtime
+ * and link-time (if any) since it is default handler and always linked in
+ * and referenced when the table is used, along with living in .text like the
+ * ordinary ISR handlers.
+ *
+ * In PIE code, the C reference to z_irq_spurious evaluates to the
+ * runtime address, i.e. final_anchor_addr + load_offset. The delta
+ * contains both:
+ *
+ *   1. final_anchor_addr - pre0_anchor_addr
+ *   2. load_offset
+ *
+ * Do not add z_load_offset again to it.
+ *
+ * Note that this assumes the handlers live in the same rigidly moving code region
+ * as the anchor so they all shift by the same amount.
+ */
+static __boot_func uintptr_t isr_handler_delta(void)
+{
+	return (uintptr_t)&z_irq_spurious - z_isr_text_anchor_pre0_addr;
+}
+#endif
+
+/*
+ * The adjustment is applied once per load: the entries are not
+ * restored, so this must not run again on the same loaded image.
+ */
+static __boot_func void z_adjust_isr_tables(void)
+{
+#ifdef CONFIG_GEN_SW_ISR_TABLE
+	int32_t irq_idx;
+	uintptr_t handler_delta = isr_handler_delta();
+
+	/* relocate the isr handlers for non-shared lines */
+	for (size_t i = 0; i < IRQ_TABLE_SIZE; i++) {
+		_sw_isr_table[i].isr = (void (*)(const void *))((uintptr_t)_sw_isr_table[i].isr +
+								handler_delta);
+	}
+
+#ifdef CONFIG_SHARED_INTERRUPTS
+	/* relocate the isr handlers for shared lines */
+	for (size_t i = 0; i < IRQ_TABLE_SIZE; i++) {
+		/* when the corresponding irq is not shared, client_num is set to 0 */
+		for (size_t client_idx = 0; client_idx < z_shared_sw_isr_table[i].client_num;
+		     client_idx++) {
+			uintptr_t isr = (uintptr_t)z_shared_sw_isr_table[i].clients[client_idx].isr;
+
+			z_shared_sw_isr_table[i].clients[client_idx].isr =
+				(void (*)(const void *))(isr + handler_delta);
+		}
+	}
+#endif
+
+	/*
+	 * The args listed in reloc_param_list are link-time addresses inside the image.
+	 * check_pie_link_drift.py ensures no section moved between zephyr_pre0.elf and
+	 * the final link, so they move by the same delta as the handlers.
+	 */
+	for (size_t i = 0; reloc_param_list[i].table_index != -1; i++) {
+		irq_idx = reloc_param_list[i].table_index;
+
+		if (irq_idx < 0 || irq_idx >= IRQ_TABLE_SIZE) {
+			continue;
+		}
+#ifdef CONFIG_SHARED_INTERRUPTS
+		if (z_shared_sw_isr_table[irq_idx].client_num != 0) {
+			int32_t shared_index = reloc_param_list[i].shared_index;
+
+			if (shared_index >= 0 &&
+			    (size_t)shared_index < z_shared_sw_isr_table[irq_idx].client_num) {
+				const void **arg = &z_shared_sw_isr_table[irq_idx]
+							    .clients[shared_index].arg;
+
+				*arg = (const void *)((uintptr_t)*arg + handler_delta);
+			}
+			continue;
+		}
+#endif
+		_sw_isr_table[irq_idx].arg =
+			(const void *)((uintptr_t)_sw_isr_table[irq_idx].arg + handler_delta);
+	}
+#endif
+
+#if defined(CONFIG_GEN_IRQ_VECTOR_TABLE) && defined(CONFIG_IRQ_VECTOR_TABLE_JUMP_BY_ADDRESS)
+	/*
+	 * Relocate the vector table only for jump by address.
+	 * Jump by code is not needed, since each item is instruction: "jump_instr symbol".
+	 *
+	 * The entries are handler addresses, so use the same code-anchored delta as
+	 * the SW ISR table, not the movement of the vector table itself.
+	 */
+	uintptr_t irq_vector_reloc_delta = isr_handler_delta();
+
+	for (size_t i = 0; i < IRQ_TABLE_SIZE; i++) {
+		_irq_vector_table[i] = _irq_vector_table[i] + irq_vector_reloc_delta;
+	}
+#endif
+}
+#endif
+
 /**
  *
  * @brief Initialize kernel
@@ -535,6 +666,10 @@ FUNC_NORETURN void z_cstart(void)
 {
 	/* gcov hook needed to get the coverage report.*/
 	gcov_static_init();
+
+#if defined(CONFIG_GEN_ISR_TABLES) && defined(CONFIG_POSITION_INDEPENDENT)
+	z_adjust_isr_tables();
+#endif
 
 	/* initialize early init calls */
 	z_sys_init_run_level(INIT_LEVEL_EARLY);
