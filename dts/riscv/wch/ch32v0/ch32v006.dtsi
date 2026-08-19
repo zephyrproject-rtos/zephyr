@@ -175,6 +175,16 @@
 			status = "disabled";
 		};
 
+		tkey1: touch@40012400 {
+			compatible = "wch,ch32-tkey";
+			reg = <0x40012400 0x50>;
+			clocks = <&rcc CH32V00X_CLOCK_ADC1>;
+			interrupt-parent = <&pfic>;
+			interrupts = <29>;
+			channels = <8>;
+			status = "disabled";
+		};
+
 		tim1: counter@40012c00 {
 			compatible = "wch,adtm";
 			reg = <0x40012c00 16>;
