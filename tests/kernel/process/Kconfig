@@ -18,4 +18,9 @@ config SIGNAL_ACTION_DB_SIZE
 
 endif # SIGNAL
 
+config TEST_SHARED_DESCRIPTION
+	bool "A process exits while another holds a shared description's lock"
+	depends on ZVFS
+	select ZVFS_RESERVE_STDIO_FDS
+
 source "Kconfig.zephyr"

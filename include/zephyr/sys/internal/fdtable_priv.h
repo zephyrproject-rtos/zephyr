@@ -79,25 +79,25 @@ struct fd_entry *zvfs_fd_entry_get(int fd);
  */
 struct fd_entry *zvfs_fd_syscall_verify(int fd);
 
-/**
- * @brief Count the references to an I/O object.
- *
- * @param obj I/O object.
- *
- * @return The number of descriptors, and with @kconfig{CONFIG_ZVFS_MMAP} of memory mappings,
- *         that refer to @p obj; 0 when @p obj is NULL.
- */
-int zvfs_fd_obj_refcount(void *obj);
-/* number of memory mappings referencing an I/O object (CONFIG_ZVFS_MMAP) */
-int z_zvfs_mmap_obj_refs(const void *obj);
+struct k_process;
+#if defined(CONFIG_ZVFS_FDTABLE) && defined(CONFIG_SYS_PROCESS)
+/* give @a child its own descriptor table: a copy of the caller's */
+int z_zvfs_fds_clone(struct k_process *child, k_tid_t leader);
+/* close every descriptor in the caller's table marked FD_CLOEXEC */
+void zvfs_fds_cloexec(void);
+#else
+static inline int z_zvfs_fds_clone(struct k_process *child, k_tid_t leader)
+{
+	ARG_UNUSED(child);
+	ARG_UNUSED(leader);
+	return 0;
+}
 
-/**
- * @brief Set the file offset of an open file description.
- *
- * @param entry Open file description.
- * @param offset New offset.
- */
-void zvfs_fd_offset_set(struct fd_entry *entry, size_t offset);
+/** @brief Close every descriptor in the caller's table marked ZVFS_FD_CLOEXEC */
+static inline void zvfs_fds_cloexec(void)
+{
+}
+#endif
 
 /** zvfs_poll_prepare_fd() armed *pev with the fd's wait condition(s) */
 #define ZVFS_POLL_PREPARED 0
@@ -105,6 +105,7 @@ void zvfs_fd_offset_set(struct fd_entry *entry, size_t offset);
 #define ZVFS_POLL_READY    1
 
 struct k_poll_event;
+struct zvfs_flock;
 struct zvfs_pollfd;
 
 /**
@@ -133,6 +134,26 @@ int zvfs_poll_prepare_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev,
  * @return 0 on success, or a negative errno value from the object's poll update operation.
  */
 int zvfs_poll_update_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev);
+
+/**
+ * @brief Count the references to an I/O object.
+ *
+ * @param obj I/O object.
+ *
+ * @return The number of descriptors, and with @kconfig{CONFIG_ZVFS_MMAP} of memory mappings,
+ *         that refer to @p obj; 0 when @p obj is NULL.
+ */
+int zvfs_fd_obj_refcount(void *obj);
+/* number of memory mappings referencing an I/O object (CONFIG_ZVFS_MMAP) */
+int z_zvfs_mmap_obj_refs(const void *obj);
+
+/**
+ * @brief Set the file offset of an open file description.
+ *
+ * @param entry Open file description.
+ * @param offset New offset.
+ */
+void zvfs_fd_offset_set(struct fd_entry *entry, size_t offset);
 
 /**
  * @brief Tell whether an object type supports I/O at an explicit offset.
@@ -218,3 +239,13 @@ int zvfs_record_lock_fcntl(struct fd_entry *entry, int cmd, struct zvfs_flock *l
 #endif
 
 #endif /* ZEPHYR_INCLUDE_SYS_INTERNAL_FDTABLE_PRIV_H_ */
+
+/**
+ * Drop one shared reference to the description behind @p fd.
+ *
+ * Under the table lock: when other descriptors (or mappings) still refer to
+ * the object, the slot is released and the reference dropped. Otherwise
+ * nothing is changed and false is returned: the caller holds the last
+ * reference and performs the backend close before zvfs_free_fd().
+ */
+bool zvfs_fd_release_shared(int fd);

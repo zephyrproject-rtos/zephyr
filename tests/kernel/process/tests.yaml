@@ -27,6 +27,30 @@ tests:
       - qemu_x86
     extra_configs:
       - CONFIG_PROCESS_INIT=y
+  kernel.process.zvfs:
+    # descriptor tables: an exiting process releases a shared console descriptor
+    integration_platforms:
+      - qemu_cortex_m3
+      - qemu_x86
+    extra_configs:
+      - CONFIG_ZVFS=y
+      - CONFIG_TEST_SHARED_DESCRIPTION=y
+  kernel.process.zvfs.userspace:
+    # descriptor tables: a clone inherits only the descriptors its creator may use
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    tags: userspace
+    integration_platforms:
+      - qemu_cortex_m3
+      - qemu_x86
+    extra_configs:
+      - CONFIG_ZVFS=y
+      # the two descriptors the test makes, and room to spare
+      - CONFIG_ZVFS_OPEN_MAX=4
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      # SMP platforms' per-CPU statics push the thread-object count
+      # past the default 16-thread permission bitmap
+      - CONFIG_MAX_THREAD_BYTES=3
   kernel.process.userspace:
     filter: CONFIG_ARCH_HAS_USERSPACE
     tags: userspace
