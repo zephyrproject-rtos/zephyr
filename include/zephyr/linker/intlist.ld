@@ -31,6 +31,20 @@
  * }
  */
 
+#ifdef CONFIG_POSITION_INDEPENDENT
+/*
+ * Data that gen_isr_tables.py derives from zephyr_pre0.elf (see
+ * __isr_reloc_info). Its size differs between the zephyr_pre0.elf and final
+ * links, so it must come after every section whose address the generated
+ * tables depend on. Only the PIE relocation metadata, whose size also differs,
+ * may follow it.
+ */
+SECTION_PROLOGUE(.isr_reloc_info,,)
+{
+	KEEP(*(.isr_reloc_info*))
+} GROUP_LINK_IN(ROMABLE_REGION)
+#endif
+
 #ifndef LINKER_ZEPHYR_FINAL
 SECTION_PROLOGUE(.intList,,)
 {
