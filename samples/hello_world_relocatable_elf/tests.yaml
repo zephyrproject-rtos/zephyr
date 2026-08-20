@@ -1,0 +1,55 @@
+sample:
+  description: Hello World sample built as a relocatable (PIE) image
+  name: hello world relocatable elf
+common:
+  tags: introduction
+  harness: console
+  # GNU ld in the Zephyr SDK does not accept "-pie" for RISC-V.
+  toolchain_allow:
+    - zephyr/llvm
+    - llvm
+  integration_toolchains:
+    - zephyr/llvm
+tests:
+  sample.basic.helloworld_relocatable_elf:
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Relocation OK: load offset (.*)"
+        - "ISR table OK: (.*) entries checked"
+    platform_allow:
+      - qemu_riscv32
+      - qemu_riscv32/qemu_virt_riscv32/smode
+      - qemu_riscv32/qemu_virt_riscv32/smp
+      - qemu_riscv32/qemu_virt_riscv32/aia-direct
+      - qemu_riscv32/qemu_virt_riscv32/aia-direct/smp
+      - qemu_riscv32/qemu_virt_riscv32/aia-imsic
+      - qemu_riscv32/qemu_virt_riscv32/aia-imsic/smp
+      - qemu_riscv32e
+      - qemu_riscv64
+      - qemu_riscv64/qemu_virt_riscv64/smode
+      - qemu_riscv64/qemu_virt_riscv64/smp
+      - qemu_riscv64/qemu_virt_riscv64/opensbi
+      - qemu_riscv64/qemu_virt_riscv64/opensbi_smp
+      - qemu_riscv64/qemu_virt_riscv64/sv48
+    integration_platforms:
+      - qemu_riscv32e
+  sample.basic.helloworld_relocatable_elf.aplic_direct:
+    # Both the version of GCC and LLVM cannot build the AIA board.
+    # GCC requires a patch in its linker / a runtime compiled with
+    # "-fPIC", and LLVM requires either the tip of the SDK built
+    # from source or the version of the SDK succeeding 1.0.1.
+    skip: true
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Relocation OK: load offset (.*)"
+        - "ISR table OK: (.*) entries checked"
+        - "Interrupt OK: IRQ 9 \\(.rodata\\) handled"
+        - "Interrupt OK: IRQ 11 \\(.data\\) handled"
+        - "Interrupt OK: IRQ 12 \\(.bss\\) handled"
+    platform_allow:
+      - qemu_riscv32/qemu_virt_riscv32/aia-direct
+      - qemu_riscv32/qemu_virt_riscv32/aia-direct/smp
