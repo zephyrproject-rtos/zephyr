@@ -7,6 +7,22 @@
 #include <wch/qingke-v4b.dtsi>
 #include <wch/common/ch32v20x_30x_common.dtsi>
 
+/ {
+	soc {
+		adc2: adc@40012800 {
+			compatible = "wch,adc";
+			reg = <0x40012800 16>;
+			clocks = <&rcc CH32V20X_V30X_CLOCK_ADC2>;
+			interrupt-parent = <&pfic>;
+			interrupts = <34>;
+			channels = <18>;
+			resolution = <12>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+	};
+};
+
 &pll {
 	mul = <18>;
 };
