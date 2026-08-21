@@ -50,10 +50,35 @@ IRQ and FIQ.
 
 Supported Features
 ******************
-The board configuration supports a console UART via the 40-pin GPIO header
-and a console over RPmsg.
+The board configuration supports a console UART via the 40-pin GPIO header,
+the MAIN domain GPIO controllers, and a console over RPmsg.
 
 .. zephyr:board-supported-hw::
+
+Sharing the SoC with Linux
+--------------------------
+The R5F cores run alongside Linux on the A53 cores, and both sides see the
+same peripherals. The board configuration describes the hardware as it is;
+dividing the peripherals between the two sides is left to the system
+integrator. A controller enabled here has to be released on the Linux side
+first, by disabling the matching node in the Linux devicetree.
+
+A GPIO controller cannot be shared line by line. The driver resets the
+direction of a whole bank when it initializes the controller, so Zephyr takes
+every line of whatever it is given.
+
+These are the nodes the stock Linux image of this board describes:
+
++------------------+----------------------------------------------------------+
+| Node             | What Linux does with it                                  |
++==================+==========================================================+
+| ``main_gpio0_1`` | Names GPIO0_32 ``USB_RST``, the reset of the on-board    |
+|                  | USB hub. The image this board ships with does not claim  |
+|                  | it.                                                      |
++------------------+----------------------------------------------------------+
+
+``main_gpio1_0``, the controller behind the 40-pin header lines GPIO1_7 to
+GPIO1_18, is named by the Linux devicetree but no line of it is driven.
 
 Running Zephyr
 **************
