@@ -5,6 +5,7 @@ tests:
   sample.drivers.auxdisplay_digits:
     tags: auxdisplay
     platform_allow:
+      - lp_mspm0l2228
       - native_sim
     integration_platforms:
       - native_sim
