@@ -129,6 +129,17 @@ struct _irq_parent_entry {
 		     Z_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l))
 
 /**
+ * @brief Get the max-IRQs-per-aggregator Kconfig for the given aggregator level
+ *
+ * @param l Aggregator level, must be 2 or 3
+ *
+ * @return `CONFIG_MAX_IRQ_PER_2ND_LEVEL_AGGREGATOR` if second level aggregator,
+ * `CONFIG_MAX_IRQ_PER_3RD_LEVEL_AGGREGATOR` if third level aggregator
+ */
+#define Z_MAX_IRQ_PER_AGGREGATOR_BY_LEVEL(l)                                                       \
+	CONCAT(CONFIG_, MAX_IRQ_PER_, CONCAT(Z_STR_L, l), _LEVEL_AGGREGATOR)
+
+/**
  * INTERNAL_HIDDEN @endcond
  */
 
@@ -165,7 +176,9 @@ struct _irq_parent_entry {
 	((INTC_AGGREGATOR_IDX(DT_DRV_INST(inst)) <                                                 \
 	  Z_NUM_AGGREGATORS_KCONFIG_BY_ALVL(DT_INTC_GET_AGGREGATOR_LEVEL(DT_DRV_INST(inst))))      \
 		 ? (INTC_BASE_ISR_TBL_OFFSET(DT_DRV_INST(inst)) +                                  \
-		    (INTC_AGGREGATOR_IDX(DT_DRV_INST(inst)) * CONFIG_MAX_IRQ_PER_AGGREGATOR))      \
+		    (INTC_AGGREGATOR_IDX(DT_DRV_INST(inst)) *                                      \
+		     Z_MAX_IRQ_PER_AGGREGATOR_BY_LEVEL(                                            \
+			     DT_INTC_GET_AGGREGATOR_LEVEL(DT_DRV_INST(inst)))))                    \
 		 : (IRQ_TABLE_SIZE - CONFIG_MAX_IRQ_PER_AGGREGATOR))
 
 /**
@@ -180,7 +193,8 @@ struct _irq_parent_entry {
  */
 #define INTC_CHILD_ISR_TBL_OFFSET(node_id)                                                         \
 	(INTC_BASE_ISR_TBL_OFFSET(node_id) +                                                       \
-	 (DT_NODE_CHILD_IDX(node_id) * CONFIG_MAX_IRQ_PER_AGGREGATOR))
+	 (DT_NODE_CHILD_IDX(node_id) *                                                             \
+	  Z_MAX_IRQ_PER_AGGREGATOR_BY_LEVEL(DT_INTC_GET_AGGREGATOR_LEVEL(node_id))))
 
 /**
  * @brief Register an  interrupt controller with the software ISR table
