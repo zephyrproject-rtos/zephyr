@@ -51,7 +51,8 @@ IRQ and FIQ.
 Supported Features
 ******************
 The board configuration supports a console UART via the 40-pin GPIO header,
-the MAIN domain GPIO controllers, and a console over RPmsg.
+the MAIN domain GPIO controllers, the MAIN domain I2C0 bus and the sensor
+on it, and a console over RPmsg.
 
 .. zephyr:board-supported-hw::
 
@@ -63,9 +64,10 @@ dividing the peripherals between the two sides is left to the system
 integrator. A controller enabled here has to be released on the Linux side
 first, by disabling the matching node in the Linux devicetree.
 
-A GPIO controller cannot be shared line by line. The driver resets the
-direction of a whole bank when it initializes the controller, so Zephyr takes
-every line of whatever it is given.
+Neither a GPIO controller nor a bus can be shared. The GPIO driver resets the
+direction of a whole bank when it initializes the controller, and the I2C
+driver soft-resets its controller, so Zephyr takes every line and every
+transfer of whatever it is given.
 
 These are the nodes the stock Linux image of this board describes:
 
@@ -79,6 +81,8 @@ These are the nodes the stock Linux image of this board describes:
 | ``main_gpio1_1`` | Drives GPIO1_49 and GPIO1_50, the I/O voltage select and |
 |                  | the supply of the microSD socket, and GPIO1_52 and       |
 |                  | GPIO1_53, the two user LEDs.                             |
++------------------+----------------------------------------------------------+
+| ``main_i2c0``    | Keeps the bus enabled.                                   |
 +------------------+----------------------------------------------------------+
 
 ``main_gpio1_0``, the controller behind the 40-pin header lines GPIO1_7 to
@@ -109,6 +113,17 @@ The red LED lights up while its pin is left as an input, which is the state
 the GPIO driver leaves it in until an application configures it. Applications
 that do not drive the red LED should configure it as an inactive output to
 keep it off.
+
+On-board sensors
+----------------
+The sensors of the board are described by the board configuration and can be
+read with the sensor shell or with the generic sensor samples.
+
++----------+---------------------------+-------------------------+
+| Sensor   | Measures                  | Connection              |
++==========+===========================+=========================+
+| HDC2010  | Temperature and humidity  | MAIN I2C0, address 0x41 |
++----------+---------------------------+-------------------------+
 
 Running Zephyr
 **************
