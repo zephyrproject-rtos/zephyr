@@ -76,9 +76,39 @@ These are the nodes the stock Linux image of this board describes:
 |                  | USB hub. The image this board ships with does not claim  |
 |                  | it.                                                      |
 +------------------+----------------------------------------------------------+
+| ``main_gpio1_1`` | Drives GPIO1_49 and GPIO1_50, the I/O voltage select and |
+|                  | the supply of the microSD socket, and GPIO1_52 and       |
+|                  | GPIO1_53, the two user LEDs.                             |
++------------------+----------------------------------------------------------+
 
 ``main_gpio1_0``, the controller behind the 40-pin header lines GPIO1_7 to
 GPIO1_18, is named by the Linux devicetree but no line of it is driven.
+
+.. warning::
+
+   The supply and the I/O voltage select of the microSD socket are on
+   ``main_gpio1_1``. Enabling that controller leaves both of them undriven,
+   so a system that boots from the card has to keep the controller on the
+   Linux side.
+
+User LEDs
+---------
+Two user LEDs are connected to the MAIN domain GPIO1 controller. They are
+exposed through the ``led0`` and ``led1`` aliases so that samples such as
+:zephyr:code-sample:`blinky` work out of the box.
+
++-------+-------+----------+-------------+
+| Alias | Color | Pin      | Polarity    |
++=======+=======+==========+=============+
+| led0  | Green | GPIO1_52 | Active high |
++-------+-------+----------+-------------+
+| led1  | Red   | GPIO1_53 | Active low  |
++-------+-------+----------+-------------+
+
+The red LED lights up while its pin is left as an input, which is the state
+the GPIO driver leaves it in until an application configures it. Applications
+that do not drive the red LED should configure it as an inactive output to
+keep it off.
 
 Running Zephyr
 **************
