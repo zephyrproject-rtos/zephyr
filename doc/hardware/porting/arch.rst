@@ -1040,6 +1040,15 @@ To enable GDB stub for remote debugging on a new architecture:
      of a memory region. Use ``0`` if there is no alignment requirement
      and read/write can be done byte-by-byte.
 
+#. :c:func:`arch_gdb_mem_can_read` and :c:func:`arch_gdb_mem_can_write` may
+   optionally be implemented when access depends on the active mapping at
+   runtime (for example runtime MMU mappings, unmapped pages, W^X, or
+   read-only LLEXT pages), either in addition to :c:var:`gdb_mem_region_array`
+   or in place of it when :c:var:`gdb_mem_num_regions` is left at its weak
+   default of ``0``. The common gdbstub calls them from
+   :c:func:`gdb_mem_can_read` and :c:func:`gdb_mem_can_write` after the table
+   check. The subsystem provides weak defaults that allow access.
+
 API Reference
 *************
 
