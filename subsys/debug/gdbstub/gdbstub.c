@@ -135,6 +135,10 @@ bool gdb_mem_can_write(const uintptr_t addr, const size_t len, uint8_t *align)
 		}
 	}
 
+	if (ret) {
+		ret = arch_gdb_mem_can_write(addr, len);
+	}
+
 	return ret;
 }
 
@@ -181,6 +185,14 @@ void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align)
 	ARG_UNUSED(addr);
 	ARG_UNUSED(len);
 	ARG_UNUSED(align);
+}
+
+__weak bool arch_gdb_mem_can_write(uintptr_t addr, size_t len)
+{
+	ARG_UNUSED(addr);
+	ARG_UNUSED(len);
+
+	return true;
 }
 
 /**
@@ -260,7 +272,7 @@ static int gdb_get_packet(uint8_t *buf, size_t buf_len, size_t *len)
 	}
 
 	if (*len >= (buf_len - 1)) {
-		LOG_DBG("Packet too large. Got %u but only has %u", *len, (buf_len - 1));
+		LOG_DBG("Packet too large. Got %zu but only has %zu", *len, (buf_len - 1));
 		/* Drain checksum to keep RX stream aligned with GDB RSP framing */
 		(void)z_gdb_getchar();
 		(void)z_gdb_getchar();

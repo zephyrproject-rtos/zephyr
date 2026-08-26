@@ -1351,6 +1351,16 @@ int arch_gdb_remove_breakpoint(struct gdb_ctx *ctx, uint8_t type,
  */
 void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align);
 
+/**
+ * @brief Check architecture-specific write permissions for a memory region.
+ *
+ * @param[in] addr Starting address of the memory region
+ * @param[in] len  Size of the memory region
+ *
+ * @return True if memory block can be written, false otherwise.
+ */
+bool arch_gdb_mem_can_write(uintptr_t addr, size_t len);
+
 #endif
 /** @} */
 
