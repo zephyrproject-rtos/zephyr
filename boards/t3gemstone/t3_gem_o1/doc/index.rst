@@ -51,8 +51,8 @@ IRQ and FIQ.
 Supported Features
 ******************
 The board configuration supports a console UART via the 40-pin GPIO header,
-the MAIN domain GPIO controllers, the MAIN domain I2C0 bus and the sensor
-on it, and a console over RPmsg.
+the MAIN domain GPIO controllers, the MAIN domain I2C0 and MCU domain SPI0
+buses along with the sensors on them, and a console over RPmsg.
 
 .. zephyr:board-supported-hw::
 
@@ -65,8 +65,8 @@ integrator. A controller enabled here has to be released on the Linux side
 first, by disabling the matching node in the Linux devicetree.
 
 Neither a GPIO controller nor a bus can be shared. The GPIO driver resets the
-direction of a whole bank when it initializes the controller, and the I2C
-driver soft-resets its controller, so Zephyr takes every line and every
+direction of a whole bank when it initializes the controller, and the I2C and
+SPI drivers soft-reset their controllers, so Zephyr takes every line and every
 transfer of whatever it is given.
 
 These are the nodes the stock Linux image of this board describes:
@@ -83,6 +83,9 @@ These are the nodes the stock Linux image of this board describes:
 |                  | GPIO1_53, the two user LEDs.                             |
 +------------------+----------------------------------------------------------+
 | ``main_i2c0``    | Keeps the bus enabled.                                   |
++------------------+----------------------------------------------------------+
+| ``mcu_spi0``     | Keeps the bus enabled and exports its four chip selects  |
+|                  | as ``spidev`` nodes.                                     |
 +------------------+----------------------------------------------------------+
 
 ``main_gpio1_0``, the controller behind the 40-pin header lines GPIO1_7 to
@@ -124,6 +127,12 @@ read with the sensor shell or with the generic sensor samples.
 +==========+===========================+=========================+
 | HDC2010  | Temperature and humidity  | MAIN I2C0, address 0x41 |
 +----------+---------------------------+-------------------------+
+| LPS22DF  | Pressure and temperature  | MCU SPI0, chip select 1 |
++----------+---------------------------+-------------------------+
+
+The LPS22DF is given an output data rate of 10 Hz. The part comes out of
+reset powered down and returns zeroes until an output data rate is set,
+either from the devicetree or at runtime.
 
 Running Zephyr
 **************
