@@ -14,5 +14,6 @@ toolchain:
 supported:
   - gpio
   - i2c
+  - spi
   - uart
 vendor: t3gemstone
