@@ -136,6 +136,10 @@ enum k_sig_scope {
 	 * process as @ref K_SIG_SCOPE_PROCESS would
 	 */
 	K_SIG_SCOPE_PGRP,
+	/**
+	 * Every process but the caller's and the reserved system processes; the handle is ignored
+	 */
+	K_SIG_SCOPE_ALL,
 };
 
 struct k_timer;

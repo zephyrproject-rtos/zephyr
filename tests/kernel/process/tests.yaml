@@ -18,9 +18,8 @@ tests:
       # k_kill_pgrp queues one signal per group member simultaneously, and each
       # spawned child that exits leaves a best-effort SIGCHLD queued to the
       # (kernel) test process, which keeps it masked; size the queue with
-      # headroom for both. test_kill installs one signal handler.
+      # headroom for both.
       - CONFIG_SIGNAL_QUEUE_SIZE=8
-      - CONFIG_SIGNAL_ACTION_DB_SIZE=2
   kernel.process.init:
     filter: not CONFIG_USERSPACE
     integration_platforms:
@@ -73,7 +72,6 @@ tests:
       - CONFIG_SYS_THREAD_THREAD_MAX=2
       - CONFIG_SYS_THREAD_STACK_MAX=2
       - CONFIG_HEAP_MEM_POOL_SIZE=16384
-      # SYS_THREAD selects SIGNAL; size the DBs like kernel.process.sigchld
+      # SYS_THREAD selects SIGNAL; size the set and queue like kernel.process.sigchld
       - CONFIG_SIGNAL_SET_SIZE=40
       - CONFIG_SIGNAL_QUEUE_SIZE=8
-      - CONFIG_SIGNAL_ACTION_DB_SIZE=8

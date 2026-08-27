@@ -18,6 +18,7 @@
  * <zephyr/kernel.h> prior to its inclusion of this file.
  */
 
+#include <zephyr/kernel/signal.h>
 #include <zephyr/sys/dlist.h>
 #include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/util.h>
@@ -279,6 +280,10 @@ struct k_process {
 #ifdef CONFIG_SIGNAL
 	/** Count of process-scoped pending signals (any member may claim) */
 	atomic_t sig_pending;
+	/**
+	 * Disposition of every member thread for signal n at index n - 1; all-zero is the default
+	 */
+	struct k_sig_action sig_actions[MAX(SIGNAL_SET_SIZE, 1)];
 #endif /* CONFIG_SIGNAL */
 #ifdef CONFIG_USERSPACE
 	/** Permission-principal index; every member thread holds it */
