@@ -116,6 +116,24 @@ config ZVFS_SETLKW_RESTART
 	  restarts when its handler, installed with K_SIG_SA_RESTART, returns.
 	  Disabled, it fails with errno EINTR after any handler.
 
+config ZVFS_UNLINK_ON_CLOSE
+	bool
+	depends on ZVFS_FS
+	help
+	  Allow marking an open descriptor (zvfs_unlink_on_close()) so that its
+	  path is removed from the file system on the final close of its open
+	  file description, wherever that close happens - an explicit close or
+	  the descriptor sweep at process exit.
+
+config ZVFS_UNLINK_ON_CLOSE_MAX
+	int "Maximum descriptions marked unlink-on-close"
+	depends on ZVFS_UNLINK_ON_CLOSE
+	default 4
+	range 1 64
+	help
+	  Maximum open file descriptions concurrently marked for removal on
+	  their final close.
+
 config ZVFS_OPEN_ADD_SIZE_FS
 	int
 	depends on ZVFS_FS
