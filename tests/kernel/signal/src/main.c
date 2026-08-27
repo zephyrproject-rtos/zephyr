@@ -94,6 +94,79 @@ ZTEST(signal, test_k_sig_queue)
 	k_sig_queue_kill();
 }
 
+static volatile int kill_handler_calls;
+
+static void kill_handler(int sig, struct k_sig_info *info, void *ucontext)
+{
+	ARG_UNUSED(sig);
+	ARG_UNUSED(info);
+	ARG_UNUSED(ucontext);
+
+	kill_handler_calls++;
+}
+
+ZTEST(signal, test_k_kill)
+{
+	struct k_sig_set set;
+	struct k_sig_set pend;
+	struct k_sig_info info;
+	struct k_sig_action action = {.handler = kill_handler};
+
+	/* degenerate cases */
+	zassert_equal(k_kill(NULL, -1), -EINVAL);
+	zassert_equal(k_sig_queue(NULL, K_SIG_USR1, (union k_sig_val){0}, (enum k_sig_scope)42),
+		      -EINVAL);
+
+	/* existence checks: NULL and any live thread handle name the single process */
+	zassert_ok(k_kill(NULL, 0));
+	zassert_ok(k_kill(k_current_get(), 0));
+
+	/* every thread masks it (the kernel default): it pends at system scope */
+	zassert_ok(k_kill(NULL, K_SIG_RTMIN));
+
+	/* and the first thread to wait for it claims it */
+	zassert_ok(k_sig_emptyset(&set));
+	zassert_ok(k_sig_addset(&set, K_SIG_RTMIN));
+	zassert_equal(k_sig_timedwait(&set, NULL, K_NO_WAIT), K_SIG_RTMIN);
+
+	/* a caller with the signal unblocked takes the delivery itself */
+	zassert_ok(k_sig_emptyset(&action.mask));
+	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
+	zassert_ok(k_sig_emptyset(&set));
+	zassert_ok(k_sig_addset(&set, K_SIG_USR1));
+	zassert_ok(k_sig_mask(K_SIG_UNBLOCK, &set, NULL));
+
+	kill_handler_calls = 0;
+	zassert_ok(k_kill(NULL, K_SIG_USR1));
+	zassert_equal(kill_handler_calls, 1, "the eligible caller did not take the delivery");
+
+	/* an ignored signal the caller has unblocked is discarded as generated: no slot is held */
+	action.handler = K_SIG_IGN;
+	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
+	for (int i = 0; i < CONFIG_SIGNAL_QUEUE_SIZE + 2; ++i) {
+		zassert_ok(k_kill(NULL, K_SIG_USR1), "ignored signal %d held a slot", i);
+	}
+	zassert_ok(k_sig_pending(&pend));
+	zassert_equal(k_sig_ismember(&pend, K_SIG_USR1), 0, "a discarded signal is not pending");
+
+	/* blocked, it pends whatever its action, and a wait claims it */
+	zassert_ok(k_sig_mask(K_SIG_BLOCK, &set, NULL));
+	zassert_ok(k_kill(NULL, K_SIG_USR1));
+	zassert_equal(k_sig_timedwait(&set, NULL, K_NO_WAIT), K_SIG_USR1);
+
+	/* the full form carries a value: it pends at system scope with the value intact */
+	zassert_ok(k_sig_queue(NULL, K_SIG_RTMIN, (union k_sig_val){.sival_int = 41},
+			       K_SIG_SCOPE_PROCESS));
+	zassert_ok(k_sig_emptyset(&set));
+	zassert_ok(k_sig_addset(&set, K_SIG_RTMIN));
+	info = (struct k_sig_info){0};
+	zassert_equal(k_sig_timedwait(&set, &info, K_NO_WAIT), K_SIG_RTMIN);
+	zassert_equal(info.value.sival_int, 41);
+
+	action.handler = K_SIG_DFL;
+	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
+}
+
 static struct sigqueue_work {
 	struct k_work_delayable dwork;
 	k_tid_t tid;
@@ -1260,6 +1333,7 @@ static void k_sig_action_restart(uint32_t options)
 	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_FUTEX, -EINTR);
 }
 
+#ifndef CONFIG_PROCESS
 static ZTEST_BMEM volatile bool action_owner_inherited;
 
 static void action_owner_entry(void *arg1, void *arg2, void *arg3)
@@ -1291,10 +1365,13 @@ static void k_sig_action_owner_exit(void)
 	}
 	zassert_false(action_owner_inherited);
 }
+#endif /* !CONFIG_PROCESS */
 
 ZTEST(signal, test_k_sig_action)
 {
+#ifndef CONFIG_PROCESS
 	k_sig_action_owner_exit();
+#endif /* !CONFIG_PROCESS */
 	k_sig_action_restart(0);
 #ifdef CONFIG_USERSPACE
 	if (!IS_ENABLED(CONFIG_COVERAGE)) {

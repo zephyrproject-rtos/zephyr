@@ -52,7 +52,8 @@ endif()
 message(STATUS "Defining SIGNAL_QUEUE_SIZE to ${sigqueue_add_size}")
 zephyr_compile_definitions(SIGNAL_QUEUE_SIZE=${sigqueue_add_size})
 
-# Import all custom SIGNAL_ACTION_DB_SIZE_MIN_ requirements
+# Import all custom SIGNAL_ACTION_DB_SIZE_MIN_ requirements (dispositions are per process with PROCESS)
+if(NOT CONFIG_PROCESS)
   import_kconfig(CONFIG_SIGNAL_ACTION_DB_SIZE_MIN_ ${DOTCONFIG} sigaction_min_keys)
 
   set(sigaction_min_size 0)
@@ -77,6 +78,7 @@ zephyr_compile_definitions(SIGNAL_QUEUE_SIZE=${sigqueue_add_size})
 
   message(STATUS "Defining SIGNAL_ACTION_DB_SIZE to ${sigaction_min_size}")
   zephyr_compile_definitions(SIGNAL_ACTION_DB_SIZE=${sigaction_min_size})
+endif() # NOT CONFIG_PROCESS
 
 # These files cannot be compiled with __ZEPHYR_SUPERVISOR__ when userspace is enabled:
 # the trampoline and the exit path run in the thread's own mode

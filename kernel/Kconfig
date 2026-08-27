@@ -859,12 +859,14 @@ config SIGNAL_SET_SIZE_MIN_ISOC
 
 config SIGNAL_ACTION_DB_SIZE
 	int "Signal action database size"
+	depends on !PROCESS
 	range 0 4096
 	default MP_MAX_NUM_CPUS if SMP
 	default 0
 	help
 	  This is the maximum number of custom signal handlers that can be installed by all
-	  threads combined.
+	  threads combined. With PROCESS, dispositions are a property of the process instead:
+	  every process record carries one action per signal number, so no database is sized.
 	  If subsystems specify SIGNAL_ACTION_DB_SIZE_MIN_* options, the maximum of all
 	  individual options will be evaluated and compared to the SIGNAL_ACTION_DB_SIZE option. If
 	  the value is greater than the SIGNAL_ACTION_DB_SIZE option, then the signal action

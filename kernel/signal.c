@@ -48,7 +48,14 @@ static void z_sig_interrupt_target(k_tid_t tid, int signo);
 static bool sig_kill_force(k_tid_t tid);
 K_MEM_SLAB_DEFINE_STATIC(k_sig_slab, sizeof(struct k_sig_fifo_element), SIGNAL_QUEUE_SIZE,
 			 alignof(struct k_sig_fifo_element));
+#ifndef CONFIG_PROCESS
 struct k_sig_fifo_element signal_actions[SIGNAL_ACTION_DB_SIZE];
+#endif /* !CONFIG_PROCESS */
+
+#ifndef CONFIG_PROCESS
+/* signals pending at system scope: the single (figurative) process */
+static atomic_t sig_pending_sys;
+#endif /* !CONFIG_PROCESS */
 static struct k_sig_fifo_element *const k_sig_array =
 	(struct k_sig_fifo_element *)_k_mem_slab_buf_k_sig_slab;
 static struct k_spinlock *const k_sig_lock = &k_sig_slab.lock;
@@ -102,6 +109,11 @@ static bool sig_entry_for(const struct k_sig_fifo_element *entry, k_tid_t tid)
 {
 #ifdef CONFIG_PROCESS
 	if ((entry->proc != NULL) && (entry->proc == tid->process)) {
+		return true;
+	}
+#else
+	if (entry->tid == NULL) {
+		/* system scope: any thread of the single (figurative) process may claim */
 		return true;
 	}
 #endif /* CONFIG_PROCESS */
@@ -381,11 +393,13 @@ void z_sig_thread_drop(struct k_thread *tid)
 				ring_buf_put(&k_sig_fifo, &pos, 1);
 			}
 		}
+#ifndef CONFIG_PROCESS
 		ARRAY_FOR_EACH(signal_actions, i) {
 			if (signal_actions[i].tid == tid) {
 				signal_actions[i] = (struct k_sig_fifo_element){0};
 			}
 		}
+#endif /* !CONFIG_PROCESS */
 		/*
 		 * none of the object's entries is left: its counters start anew, not from its
 		 * memory
@@ -419,12 +433,19 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 			      struct k_timer *timer, k_pid_t child_pid, int child_status,
 			      struct k_process *proc, bool resolved)
 {
+#ifdef CONFIG_PROCESS
+	const bool system = false;
+#else
+	/* a NULL pid from a resolved kernel path pends at system scope */
+	const bool system = resolved && (pid == NULL);
+#endif /* CONFIG_PROCESS */
+
 	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
 		LOG_DBG("invalid signo %d", signo);
 		return -EINVAL;
 	}
 
-	if ((proc == NULL) && !z_sig_pid_is_valid(pid)) {
+	if (!system && (proc == NULL) && !z_sig_pid_is_valid(pid)) {
 		LOG_DBG("invalid pid %p", pid);
 		return -ESRCH;
 	}
@@ -486,7 +507,7 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 		key = k_spin_lock(k_sig_lock);
 	}
 
-	if ((proc == NULL) && !z_sig_pid_is_valid(pid)) {
+	if (!system && (proc == NULL) && !z_sig_pid_is_valid(pid)) {
 		/* it died since the check above, and its entries went with it */
 		sig_slab_put_unlocked(entry - k_sig_array);
 		k_spin_unlock(k_sig_lock, key);
@@ -519,6 +540,10 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 	if (proc != NULL) {
 		atomic_inc(&proc->sig_pending);
 	} else
+#else
+	if (system) {
+		atomic_inc(&sig_pending_sys);
+	} else
 #endif /* CONFIG_PROCESS */
 	{
 		atomic_inc(&pid->base.sig.pending);
@@ -539,7 +564,7 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 
 	k_spin_unlock(k_sig_lock, key);
 
-	if ((signo == K_SIG_KILL) && !sig_kill_force(pid)) {
+	if ((signo == K_SIG_KILL) && (pid != NULL) && !sig_kill_force(pid)) {
 		return 0;
 	}
 
@@ -564,16 +589,40 @@ static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int
 }
 
 #ifdef CONFIG_PROCESS
-int z_sig_queue_thread(k_tid_t tid, int signo)
+int z_sig_queue_thread(k_tid_t tid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(tid, signo, (union k_sig_val){0}, K_SI_QUEUE, NULL, NULL, 0, NULL,
-				  true);
+	return z_sig_queue_common(tid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL, true);
 }
 
-int z_sig_queue_process(struct k_process *proc, int signo)
+int z_sig_queue_process(struct k_process *proc, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(NULL, signo, (union k_sig_val){0}, K_SI_QUEUE, NULL, NULL, 0,
-				  proc, true);
+	return z_sig_queue_common(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, proc, true);
+}
+
+/*
+ * Duplicate @a parent's dispositions for @a child at process creation:
+ * every disposition for the fork model (@a all), only ignored signals for a
+ * fresh image (fork+exec-like birth, where handled dispositions default).
+ */
+int z_sig_actions_clone(struct k_process *parent, struct k_process *child, bool all)
+{
+	if ((parent == NULL) || (child == NULL)) {
+		return 0;
+	}
+
+	K_SPINLOCK(k_sig_lock) {
+		if (all) {
+			memcpy(child->sig_actions, parent->sig_actions, sizeof(child->sig_actions));
+		} else {
+			ARRAY_FOR_EACH(parent->sig_actions, i) {
+				if (parent->sig_actions[i].handler == K_SIG_IGN) {
+					child->sig_actions[i] = parent->sig_actions[i];
+				}
+			}
+		}
+	}
+
+	return 0;
 }
 
 /*
@@ -808,6 +857,30 @@ static bool sig_kill_force(k_tid_t tid)
 
 	return true;
 }
+#ifndef CONFIG_PROCESS
+/*
+ * Without process objects the system is the single (figurative) process:
+ * NULL and any live thread handle name it. Delivery is process-directed:
+ * the caller takes the signal when it has it unblocked, otherwise it pends
+ * at system scope for the first thread that unblocks or waits for it.
+ */
+static int sig_kill_system(k_pid_t pid, int signo, union k_sig_val value)
+{
+	if ((pid != NULL) && !z_sig_pid_is_valid(pid)) {
+		return -ESRCH;
+	}
+	if (signo == 0) {
+		/* existence check only */
+		return 0;
+	}
+	if (!k_is_in_isr() &&
+	    (k_sig_ismember(&_current->base.sig.mask, signo) == 0)) {
+		return z_sig_queue_common(_current, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL,
+					  true);
+	}
+	return z_sig_queue_common(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL, true);
+}
+#endif /* !CONFIG_PROCESS */
 
 #ifdef CONFIG_THREAD_CANCEL
 /* an uncaught cancellation signal queued to a thread is a cancellation request */
@@ -833,15 +906,15 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 					  false);
 	case K_SIG_SCOPE_PROCESS:
 	case K_SIG_SCOPE_PGRP:
+	case K_SIG_SCOPE_ALL:
 #ifdef CONFIG_PROCESS
 		return z_process_sig_queue(pid, signo, value, scope);
 #else
-		/* the calling thread stands for the single (figurative) process */
-		if (pid == NULL) {
-			pid = _current;
+		if (scope == K_SIG_SCOPE_ALL) {
+			/* the single process has no others to signal */
+			return -ESRCH;
 		}
-		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL,
-					  false);
+		return sig_kill_system(pid, signo, value);
 #endif /* CONFIG_PROCESS */
 	default:
 		return -EINVAL;
@@ -1105,6 +1178,10 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 #ifdef CONFIG_PROCESS
 	if (k_sig_array[pos].proc != NULL) {
 		atomic_dec(&k_sig_array[pos].proc->sig_pending);
+	} else
+#else
+	if (k_sig_array[pos].tid == NULL) {
+		atomic_dec(&sig_pending_sys);
 	} else
 #endif /* CONFIG_PROCESS */
 	{
@@ -1501,6 +1578,8 @@ bool z_sig_pending_any(struct k_thread *tid)
 #ifdef CONFIG_PROCESS
 	anything = anything ||
 		   ((tid->process != NULL) && (atomic_get(&tid->process->sig_pending) > 0));
+#else
+	anything = anything || (atomic_get(&sig_pending_sys) > 0);
 #endif /* CONFIG_PROCESS */
 
 	return anything;
@@ -1613,9 +1692,22 @@ static int sig_claim_one(struct k_thread *tid)
 	struct k_sig_fifo_element entry = k_sig_array[pos];
 
 	sig_slab_put(pos);
-	atomic_dec(&ctx->pending);
+#ifdef CONFIG_PROCESS
+	if (entry.proc != NULL) {
+		atomic_dec(&entry.proc->sig_pending);
+	} else
+#else
+	if (entry.tid == NULL) {
+		atomic_dec(&sig_pending_sys);
+	} else
+#endif /* CONFIG_PROCESS */
+	{
+		atomic_dec(&ctx->pending);
+	}
+	atomic_dec(&z_syscall_work_pending);
 
-	if (z_sig_action(entry.info.signo, NULL, &entry.action, entry.tid) < 0) {
+	/* the action in force for the claiming thread, whatever the entry's scope */
+	if (z_sig_action(entry.info.signo, NULL, &entry.action, tid) < 0) {
 		/* assertion is valid since we are only querying the existing handler */
 		__ASSERT(false, "signal at position %d has invalid signal number %d", pos,
 			 entry.info.signo);
@@ -1721,15 +1813,41 @@ static void z_sig_handler_core(int sig, struct k_sig_info *info, void *ucontext)
 	z_sig_handler_term(sig, info, ucontext);
 }
 
+#ifdef CONFIG_PROCESS
+/* the default disposition: nothing installed for the signal */
+static bool action_is_default(const struct k_sig_action *act)
+{
+	return (act->handler == K_SIG_DFL) && (act->flags == 0) && (act->user_data == NULL) &&
+	       k_sig_setisempty(&act->mask);
+}
+#endif /* CONFIG_PROCESS */
+
 static int z_sig_action(int sig, const struct k_sig_action *act, struct k_sig_action *oact,
 			k_tid_t tid)
 {
+	bool installed = false;
+#ifdef CONFIG_PROCESS
+	struct k_process *const proc = (tid == NULL) ? NULL : tid->process;
+	struct k_sig_action *slot = NULL;
+	struct k_sig_action cur = {0};
+#else
 	struct k_sig_fifo_element *custom = NULL;
+#endif /* CONFIG_PROCESS */
 
-	if (!z_sig_is_valid(sig)) {
+	if ((sig < 1) || !z_sig_is_valid(sig)) {
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_PROCESS
+	if (proc != NULL) {
+		/* the process's own entry, in force for every member */
+		slot = &proc->sig_actions[sig - 1];
+		K_SPINLOCK(k_sig_lock) {
+			cur = *slot;
+		}
+		installed = !action_is_default(&cur);
+	}
+#else
 	K_SPINLOCK(k_sig_lock) {
 		ARRAY_FOR_EACH(signal_actions, i) {
 			if (signal_actions[i].info.signo == 0) {
@@ -1744,15 +1862,21 @@ static int z_sig_action(int sig, const struct k_sig_action *act, struct k_sig_ac
 			break;
 		}
 	}
+	installed = custom != NULL;
+#endif /* CONFIG_PROCESS */
 
 	if (oact != NULL) {
-		if (custom == NULL) {
+		if (!installed) {
 			*oact = (struct k_sig_action){
 				.handler =
 					(z_sig_resolve(sig) == K_SIG_IGN) ? K_SIG_IGN : K_SIG_DFL,
 			};
 		} else {
+#ifdef CONFIG_PROCESS
+			*oact = cur;
+#else
 			*oact = custom->action;
+#endif /* CONFIG_PROCESS */
 		}
 	}
 
@@ -1770,6 +1894,23 @@ static int z_sig_action(int sig, const struct k_sig_action *act, struct k_sig_ac
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_PROCESS
+	if (slot == NULL) {
+		/* a thread outside any process (boot, or retiring) has nowhere to keep it */
+		LOG_DBG("no process to install action for signal %d in thread %p", sig, tid);
+		return -ENOMEM;
+	}
+
+	K_SPINLOCK(k_sig_lock) {
+		*slot = *act;
+		/* explicitly unmask signals which may not be masked */
+		slot->mask.sig[0] &= ~UNMASKABLE_MASK;
+	}
+
+	LOG_DBG("installed action for signal %d in process %p", sig, proc);
+
+	return 0;
+#else
 	if ((SIGNAL_ACTION_DB_SIZE == 0) && (act != K_SIG_DFL)) {
 		return -ENOMEM;
 	}
@@ -1816,6 +1957,7 @@ static int z_sig_action(int sig, const struct k_sig_action *act, struct k_sig_ac
 	LOG_DBG("installed custom action for signal %d in thread %p", sig, tid);
 
 	return 0;
+#endif /* CONFIG_PROCESS */
 }
 
 /* Resolve the default behaviour for a signal */

@@ -8403,12 +8403,15 @@ __syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *in
  *
  * At @ref K_SIG_SCOPE_PGRP @a pid is the leader of a process group (NULL for the caller's)
  * and the signal is delivered to every member process as at @ref K_SIG_SCOPE_PROCESS, the
- * group walked in bounded batches with the wake-ups performed between them. Without
- * @kconfig{CONFIG_PROCESS} the group is the single process.
+ * group walked in bounded batches with the wake-ups performed between them. At
+ * @ref K_SIG_SCOPE_ALL it goes to every process except the caller's and the reserved
+ * system processes, and @a pid is ignored. Without @kconfig{CONFIG_PROCESS} the group is
+ * the single process and there are no others.
  *
- * Without @kconfig{CONFIG_PROCESS} the system is the single (figurative) process and the
- * calling thread stands for it: at @ref K_SIG_SCOPE_PROCESS a NULL @a pid names the caller
- * and delivery is thread-directed.
+ * Without @kconfig{CONFIG_PROCESS} the system is the single (figurative) process: at
+ * @ref K_SIG_SCOPE_PROCESS @a pid may be NULL or any live thread handle, the caller takes
+ * the signal when it has it unblocked, and the signal otherwise pends at system scope for
+ * the first thread to unblock or wait for it.
  *
  * This function is safe to call in ISR context.
  *
@@ -8422,7 +8425,8 @@ __syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *in
  * @retval -EAGAIN if there were insufficient resources available
  * @retval -EINVAL if @a signo or @a scope is invalid
  * @retval -EPERM if the calling thread lacks permission to signal the thread @a pid names
- * @retval -ESRCH if @a pid names no thread, process or process group
+ * @retval -ESRCH if @a pid names no thread, process or process group, or no process is
+ *         eligible at @ref K_SIG_SCOPE_ALL
  * @retval -EWOULDBLOCK if called from ISR context and the operation would block
  * @retval -ENOTSUP if @a signo is not 0 and @kconfig{CONFIG_SIGNAL} is disabled
  */
@@ -8456,6 +8460,20 @@ static inline int k_kill(k_pid_t pid, int signo)
 static inline int k_kill_pgrp(k_pid_t pgid, int signo)
 {
 	return k_sig_queue(pgid, signo, (union k_sig_val){0}, K_SIG_SCOPE_PGRP);
+}
+
+/**
+ * @brief Send a signal to every other process
+ *
+ * k_sig_queue() at @ref K_SIG_SCOPE_ALL without a value.
+ *
+ * @param signo kernel signal number, or 0 to check for existence only
+ *
+ * @return as k_sig_queue()
+ */
+static inline int k_kill_all(int signo)
+{
+	return k_sig_queue(NULL, signo, (union k_sig_val){0}, K_SIG_SCOPE_ALL);
 }
 #endif /* CONFIG_PROCESS || CONFIG_SIGNAL || __DOXYGEN__ */
 
@@ -8714,7 +8732,9 @@ __syscall k_pid_t k_getsid(k_pid_t pid);
  * @retval -EINVAL if @a pgid is NULL or leads no live group in the target's session
  */
 __syscall int k_setpgid(k_pid_t pid, k_pid_t pgid);
+#endif /* defined(CONFIG_PROCESS) || defined(__DOXYGEN__) */
 
+#if defined(CONFIG_PROCESS) || defined(__DOXYGEN__)
 /**
  * @brief Terminate the calling thread's process
  *

@@ -920,8 +920,8 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 #ifdef CONFIG_SIGNAL
 		tgt = process_sig_target(proc, signo);
 		/* NULL target: every member masked, pend at process scope */
-		err = (tgt == NULL) ? z_sig_queue_process(proc, signo)
-				    : z_sig_queue_thread(tgt, signo);
+		err = (tgt == NULL) ? z_sig_queue_process(proc, signo, value)
+				    : z_sig_queue_thread(tgt, signo, value);
 		if (err == -EINVAL) {
 			k_spin_unlock(&process_lock, key);
 			return -EINVAL;
@@ -973,8 +973,8 @@ static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val val
 			 * the queue. NULL target: every member masked, pend at
 			 * process scope.
 			 */
-			ret = (tid == NULL) ? z_sig_queue_process(proc, signo)
-					    : z_sig_queue_thread(tid, signo);
+			ret = (tid == NULL) ? z_sig_queue_process(proc, signo, value)
+					    : z_sig_queue_thread(tid, signo, value);
 		}
 #endif /* CONFIG_SIGNAL */
 	}
@@ -996,44 +996,6 @@ static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val val
 	return -ENOTSUP;
 #endif /* CONFIG_SIGNAL */
 }
-
-int z_process_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope)
-{
-	switch (scope) {
-	case K_SIG_SCOPE_PROCESS:
-		return process_sig_queue_process(pid, signo, value);
-	case K_SIG_SCOPE_PGRP:
-		return process_sig_queue_pgrp(pid, signo, value);
-	default:
-		return -EINVAL;
-	}
-}
-
-#ifndef CONFIG_SIGNAL
-/* without signals only the process-scope existence check remains; kernel/signal.c owns the rest */
-int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope)
-{
-	switch (scope) {
-	case K_SIG_SCOPE_THREAD:
-		return -ENOTSUP;
-	case K_SIG_SCOPE_PROCESS:
-	case K_SIG_SCOPE_PGRP:
-		return z_process_sig_queue(pid, signo, value, scope);
-	default:
-		return -EINVAL;
-	}
-}
-
-#ifdef CONFIG_USERSPACE
-static inline int z_vrfy_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value,
-				     enum k_sig_scope scope)
-{
-	/* identity-value resolution validates the handle; never dereferenced */
-	return z_impl_k_sig_queue(pid, signo, value, scope);
-}
-#include <zephyr/syscalls/k_sig_queue_mrsh.c>
-#endif /* CONFIG_USERSPACE */
-#endif /* !CONFIG_SIGNAL */
 
 static FUNC_NORETURN void process_exit(int wstatus)
 {
@@ -1080,6 +1042,100 @@ static FUNC_NORETURN void process_exit(int wstatus)
 	k_thread_abort(_current);
 
 	CODE_UNREACHABLE;
+}
+
+#ifndef CONFIG_SIGNAL
+/* without signals only the process-scope existence check remains; kernel/signal.c owns the rest */
+int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope)
+{
+	switch (scope) {
+	case K_SIG_SCOPE_THREAD:
+		return -ENOTSUP;
+	case K_SIG_SCOPE_PROCESS:
+	case K_SIG_SCOPE_PGRP:
+	case K_SIG_SCOPE_ALL:
+		return z_process_sig_queue(pid, signo, value, scope);
+	default:
+		return -EINVAL;
+	}
+}
+
+#ifdef CONFIG_USERSPACE
+static inline int z_vrfy_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value,
+				     enum k_sig_scope scope)
+{
+	/* identity-value resolution validates the handle; never dereferenced */
+	return z_impl_k_sig_queue(pid, signo, value, scope);
+}
+#include <zephyr/syscalls/k_sig_queue_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+#endif /* !CONFIG_SIGNAL */
+
+/* K_SIG_SCOPE_ALL: every process but the caller's and the reserved three */
+static int process_sig_queue_all(int signo, union k_sig_val value)
+{
+	int ret = -ESRCH;
+	struct k_process *proc;
+	struct k_process *self;
+	k_spinlock_key_t key = k_spin_lock(&process_lock);
+
+	self = process_self();
+
+	/*
+	 * Broadcast: every registered process except the reserved system
+	 * records and the caller's own process, resolved and queued under the
+	 * lock exactly as k_kill_pgrp() treats group members.
+	 */
+	SYS_DLIST_FOR_EACH_CONTAINER(&process_active, proc, active_node) {
+		int err;
+		k_tid_t tgt;
+
+		if (process_is_reserved(proc) || (proc == self) ||
+		    (proc->state == K_PROCESS_UNUSED) ||
+		    sys_dlist_is_empty(&proc->threads)) {
+			continue;
+		}
+		if (signo == 0) {
+			/* existence check only */
+			ret = 0;
+			continue;
+		}
+#ifdef CONFIG_SIGNAL
+		tgt = process_sig_target(proc, signo);
+		/* NULL target: every member masked, pend at process scope */
+		err = (tgt == NULL) ? z_sig_queue_process(proc, signo, value)
+				    : z_sig_queue_thread(tgt, signo, value);
+		if (err == -EINVAL) {
+			k_spin_unlock(&process_lock, key);
+			return -EINVAL;
+		}
+		if (err == 0) {
+			ret = 0;
+		}
+#else
+		ARG_UNUSED(err);
+		ARG_UNUSED(tgt);
+		ARG_UNUSED(value);
+		ret = -ENOTSUP;
+#endif /* CONFIG_SIGNAL */
+	}
+	k_spin_unlock(&process_lock, key);
+
+	return ret;
+}
+
+int z_process_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig_scope scope)
+{
+	switch (scope) {
+	case K_SIG_SCOPE_PROCESS:
+		return process_sig_queue_process(pid, signo, value);
+	case K_SIG_SCOPE_PGRP:
+		return process_sig_queue_pgrp(pid, signo, value);
+	case K_SIG_SCOPE_ALL:
+		return process_sig_queue_all(signo, value);
+	default:
+		return -EINVAL;
+	}
 }
 
 void z_impl_k_exit(int code)
