@@ -129,3 +129,10 @@
 		odr = <LPS2xDF_DT_ODR_10HZ>;
 	};
 };
+
+/* I2C on the 40-pin header, pin 3 (SDA) and pin 5 (SCL) */
+&mcu_i2c0 {
+	pinctrl-0 = <&mcu_i2c0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
