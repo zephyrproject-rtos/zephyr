@@ -30,9 +30,11 @@
 #define SYSCTL_SYSPLLLDOPROG_OFFSET 0x1138 /**< SYSPLL LDO VOUT PROG */
 #define SYSCTL_GENCLKEN_OFFSET      0x113C /**< General clock enable */
 #define SYSCTL_GENCLKCFG_OFFSET     0x1140 /**< General clock configuration */
+#define SYSCTL_PMODECFG_OFFSET      0x1144 /**< Power mode configuration */
 #else
 #define SYSCTL_GENCLKCFG_OFFSET 0x1138 /**< General clock configuration */
 #define SYSCTL_GENCLKEN_OFFSET  0x113C /**< General clock enable */
+#define SYSCTL_PMODECFG_OFFSET  0x1140 /**< Power mode configuration */
 #endif
 
 #define SYSCTL_SYSOSCTRIMUSER_OFFSET 0x1170 /**< SYSOSC user-specified trim */
@@ -51,6 +53,8 @@
 
 /* sysosccfg bits */
 #define SYSCTL_SYSOSCCFG_DISABLE       BIT(10)
+#define SYSCTL_SYSOSCCFG_DISABLESTOP   BIT(9) /* Disable SYSOSC in STOP mode */
+#define SYSCTL_SYSOSCCFG_USE4MHZSTOP   BIT(8) /* Gear-shift SYSOSC to 4 MHz in STOP mode */
 #define SYSCTL_SYSOSCCFG_FREQ          GENMASK(1, 0)
 #define SYSCTL_SYSOSCCFG_FREQ_BASE     0x0U /* 32 MHz */
 #define SYSCTL_SYSOSCCFG_FREQ_4M       0x1U /* 4 MHz */
@@ -107,6 +111,13 @@
 #define SYSCTL_MCLKCFG_UDIV_VAL(x)        (x - 1)
 #define SYSCTL_MCLKCFG_MDIV               GENMASK(3, 0)
 #define SYSCTL_MCLKCFG_MDIV_VAL(x)        (x - 1)
+#define SYSCTL_MCLKCFG_STOPCLKSTBY        BIT(21) /* Gate ULPCLK/LFCLK to PD0 in STANDBY */
+
+/* pmodecfg bits */
+#define SYSCTL_PMODECFG_DSLEEP              GENMASK(1, 0)
+#define SYSCTL_PMODECFG_DSLEEP_VAL_STOP     0x0U /* DEEPSLEEP enters STOP */
+#define SYSCTL_PMODECFG_DSLEEP_VAL_STANDBY  0x1U /* DEEPSLEEP enters STANDBY */
+#define SYSCTL_PMODECFG_DSLEEP_VAL_SHUTDOWN 0x2U /* DEEPSLEEP enters SHUTDOWN */
 
 /* genclkcfg bits */
 #define SYSCTL_GENCLKCFG_HFCLK4MFPCLKDIV        GENMASK(15, 12)
