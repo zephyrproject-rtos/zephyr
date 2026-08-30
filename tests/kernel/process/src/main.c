@@ -5,6 +5,7 @@
  */
 
 #include <stdlib.h>
+#include <string.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/fdtable.h>
@@ -217,7 +218,7 @@ ZTEST(kernel_process, test_waitpid)
 	zassert_equal(k_waitpid(NULL, &reaped, &ws, K_PROCESS_WNOHANG, K_NO_WAIT),
 		      -ECHILD);
 	zassert_equal(k_waitpid(NULL, &reaped, &ws, K_PROCESS_WUNTRACED, K_NO_WAIT),
-		      -ENOTSUP);
+		      IS_ENABLED(CONFIG_PROCESS_STOP) ? -ECHILD : -ENOTSUP);
 #ifdef CONFIG_SIGNAL
 	waitpid_chld_drop();
 	waitpid_chld_handled();
@@ -1026,6 +1027,386 @@ static void kill_unclaimed_reuse(void)
 		      unclaimed_seen);
 }
 
+static volatile bool stop_child_release;
+
+/* a kernel thread that accepts the job-control signals: a delivery point every millisecond */
+static void stop_child_entry(void *p1, void *p2, void *p3)
+{
+	struct k_sig_set set;
+	int64_t deadline = k_uptime_get() + 5000;
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_STOP);
+	k_sig_addset(&set, K_SIG_CONT);
+	(void)k_sig_mask(K_SIG_UNBLOCK, &set, NULL);
+
+	while (!stop_child_release && (k_uptime_get() < deadline)) {
+		k_msleep(1);
+	}
+	k_exit(0);
+}
+
+/* a stop and a continue, each reported once to the waiter asking for it */
+static void kill_stop_continue(void)
+{
+	int ws = 0;
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = stop_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	struct k_sig_set set;
+	struct k_sig_info info;
+	struct k_sig_action action = {.handler = K_SIG_DFL, .flags = K_SIG_SA_NOCLDSTOP};
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_CHLD);
+	while (k_sig_timedwait(&set, NULL, K_NO_WAIT) == K_SIG_CHLD) {
+		/* notifications left by earlier children */
+	}
+
+	stop_child_release = false;
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WUNTRACED, K_SECONDS(5)));
+	zassert_true(K_WIFSTOPPED(ws), "not stopped (0x%x)", ws);
+	zassert_equal(K_WSTOPSIG(ws), K_SIG_STOP);
+	/* the parent is told, as for an exit */
+	zassert_equal(k_sig_timedwait(&set, &info, K_SECONDS(1)), K_SIG_CHLD);
+	zassert_equal(info.code, K_SI_CLD_STOPPED);
+	zassert_equal(info.pid, child);
+	zassert_true(K_WIFSTOPPED(info.status) && (K_WSTOPSIG(info.status) == K_SIG_STOP));
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WCONTINUED, K_SECONDS(5)));
+	zassert_true(K_WIFCONTINUED(ws), "not continued (0x%x)", ws);
+	zassert_equal(k_sig_timedwait(&set, &info, K_SECONDS(1)), K_SIG_CHLD);
+	zassert_equal(info.code, K_SI_CLD_CONTINUED);
+	zassert_true(K_WIFCONTINUED(info.status));
+
+	/* unless it asked not to be */
+	zassert_ok(k_sig_action(K_SIG_CHLD, &action, NULL));
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WUNTRACED, K_SECONDS(5)));
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WCONTINUED, K_SECONDS(5)));
+	zassert_equal(k_sig_timedwait(&set, &info, K_MSEC(100)), -EAGAIN,
+		      "K_SIG_SA_NOCLDSTOP did not suppress the notification");
+	action.flags = 0;
+	zassert_ok(k_sig_action(K_SIG_CHLD, &action, NULL));
+
+	stop_child_release = true;
+	/* a wait for job events alone does not report the exit, nor consume it */
+	zassert_equal(k_waitpid(child, NULL, &ws, K_PROCESS_WUNTRACED | K_PROCESS_WCONTINUED,
+				K_MSEC(200)),
+		      -EAGAIN);
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)));
+	zassert_true(K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 0), "0x%x", ws);
+}
+
+/*
+ * The signals are generated around the child's first delivery point: before it on one
+ * CPU, where the child runs only once the test thread blocks, and while it unblocks them
+ * on several. CONT discards the pending stop signals, or voids the one the child claimed,
+ * and KILL ends a stopped process.
+ */
+static void kill_stop_discard(void)
+{
+	int ws = 0;
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = stop_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	stop_child_release = false;
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	stop_child_release = true;
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)),
+		   "the stop pending when CONT was generated was not discarded");
+	zassert_true(K_WIFEXITED(ws), "0x%x", ws);
+
+	stop_child_release = false;
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WUNTRACED, K_SECONDS(5)));
+	zassert_true(K_WIFSTOPPED(ws), "not stopped (0x%x)", ws);
+	zassert_ok(k_kill(child, K_SIG_KILL));
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)),
+		   "KILL did not end the stopped process");
+	zassert_true(K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL), "0x%x", ws);
+}
+
+static K_THREAD_STACK_DEFINE(stop_member_stack, STATIC_PROC_STACK_SIZE);
+static struct k_thread stop_member;
+static volatile bool stop_member_suspended;
+
+/* suspended, whatever else the thread was at: on several CPUs it may have gone to sleep first */
+static bool thread_suspended(k_tid_t thread)
+{
+	char state[32];
+
+	return strstr(k_thread_state_str(thread, state, sizeof(state)), "suspended") != NULL;
+}
+
+static void stop_member_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sleep(K_FOREVER);
+}
+
+/* the leader suspends a member of its own before it takes the stop */
+static void stop_leader_entry(void *p1, void *p2, void *p3)
+{
+	k_tid_t member = k_thread_create(&stop_member, stop_member_stack, STATIC_PROC_STACK_SIZE,
+					 stop_member_entry, NULL, NULL, NULL,
+					 K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+
+	k_thread_suspend(member);
+	stop_member_suspended = true;
+	stop_child_entry(p1, p2, p3);
+}
+
+/* a member the application suspended itself is not resumed by the continue */
+static void kill_stop_suspended_member(void)
+{
+	int ws = 0;
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = stop_leader_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	stop_child_release = false;
+	stop_member_suspended = false;
+	zassert_ok(sys_clone(&args, NULL));
+	/* on several CPUs the leader runs at once: the stop comes after its suspend */
+	zassert_true(WAIT_FOR(stop_member_suspended, USEC_PER_SEC, k_msleep(1)),
+		     "the leader did not suspend its member");
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WUNTRACED, K_SECONDS(5)));
+	zassert_true(K_WIFSTOPPED(ws), "not stopped (0x%x)", ws);
+	zassert_true(thread_suspended(&stop_member), "the member is not suspended");
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	zassert_ok(k_waitpid(child, NULL, &ws, K_PROCESS_WCONTINUED, K_SECONDS(5)));
+	zassert_true(K_WIFCONTINUED(ws), "not continued (0x%x)", ws);
+	zassert_true(thread_suspended(&stop_member), "the continue resumed the suspended member");
+	stop_child_release = true;
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)));
+	zassert_true(K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 0), "0x%x", ws);
+}
+
+/*
+ * A storm of stops and continues from another CPU lands stops on a child that is in the
+ * middle of taking one; a full queue is fine, the storm only has to keep going.
+ */
+static void kill_stop_storm(void)
+{
+	int ws = 0;
+	int ret;
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = stop_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	stop_child_release = false;
+	zassert_ok(sys_clone(&args, NULL));
+	for (int i = 0; i < 10000; i++) {
+		ret = k_kill(child, K_SIG_STOP);
+		zassert_true((ret == 0) || (ret == -EAGAIN), "STOP: %d", ret);
+		ret = k_kill(child, K_SIG_CONT);
+		zassert_true((ret == 0) || (ret == -EAGAIN), "CONT: %d", ret);
+	}
+	/* the storm's SIGCHLDs may still fill the queue: a continue does not need a slot */
+	ret = k_kill(child, K_SIG_CONT);
+	zassert_true((ret == 0) || (ret == -EAGAIN), "the last CONT: %d", ret);
+	stop_child_release = true;
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)));
+	zassert_true(K_WIFEXITED(ws), "0x%x", ws);
+}
+
+static K_THREAD_STACK_DEFINE(waiter_stack, STATIC_PROC_STACK_SIZE);
+static struct k_thread waiter_thread;
+static K_SEM_DEFINE(waiter_ready, 0, 1);
+static K_SEM_DEFINE(waiter_event, 0, 8);
+static int waiter_history[8];
+static volatile int waiter_n;
+static volatile int waiter_chld_handled;
+
+static void waiter_chld_handler(int sig, struct k_sig_info *info, void *context)
+{
+	ARG_UNUSED(sig);
+	ARG_UNUSED(info);
+	ARG_UNUSED(context);
+	waiter_chld_handled++;
+}
+
+/*
+ * In the test process, accepting and handling K_SIG_CHLD: reports every state
+ * change of its child. The handled signal does not hide the state change that
+ * generated it from the wait.
+ */
+static void waiter_entry(void *p1, void *p2, void *p3)
+{
+	struct k_sig_action act = {.handler = waiter_chld_handler, .flags = K_SIG_SA_SIGINFO};
+	struct k_sig_action old;
+	struct k_sig_set set;
+	int ws = 0;
+	int ret;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	(void)k_sig_action(K_SIG_CHLD, &act, &old);
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_CHLD);
+	(void)k_sig_mask(K_SIG_UNBLOCK, &set, NULL);
+	k_sem_give(&waiter_ready);
+	for (;;) {
+		ret = k_waitpid((k_pid_t)p1, NULL, &ws,
+				K_PROCESS_WEXITED | K_PROCESS_WUNTRACED | K_PROCESS_WCONTINUED,
+				K_SECONDS(5));
+		if (ret == -EINTR) {
+			continue;
+		}
+		if (ret != 0) {
+			break;
+		}
+		(void)k_sig_timedwait(&set, NULL, K_NO_WAIT);
+		if (waiter_n < (int)ARRAY_SIZE(waiter_history)) {
+			waiter_history[waiter_n] = ws;
+		}
+		waiter_n++;
+		k_sem_give(&waiter_event);
+		if (K_WIFEXITED(ws) || K_WIFSIGNALED(ws)) {
+			break;
+		}
+	}
+	(void)k_sig_action(K_SIG_CHLD, &old, NULL);
+}
+
+/*
+ * The sender and the waiter share a priority. On one CPU a continue wakes the waiter
+ * and the sender does not resume until the waiter has reported it; a stop generated
+ * before the report would take its place (as on Linux), so on several CPUs the report
+ * is taken before the next stop.
+ */
+static void kill_continue_observed(void)
+{
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = stop_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = 0,
+	};
+	int prio = k_thread_priority_get(k_current_get());
+
+	waiter_n = 0;
+	waiter_chld_handled = 0;
+	stop_child_release = false;
+	zassert_ok(sys_clone(&args, NULL));
+	k_thread_create(&waiter_thread, waiter_stack, STATIC_PROC_STACK_SIZE, waiter_entry, child,
+			NULL, NULL, 0, 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(&waiter_ready, K_SECONDS(1)));
+	k_thread_priority_set(k_current_get(), 0);
+
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_sem_take(&waiter_event, K_SECONDS(1)));
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	if (CONFIG_MP_MAX_NUM_CPUS == 1) {
+		zassert_equal(waiter_n, 2, "the sender resumed before the waiter saw the continue");
+	}
+	zassert_ok(k_sem_take(&waiter_event, K_SECONDS(1)));
+	zassert_ok(k_kill(child, K_SIG_STOP));
+	zassert_ok(k_sem_take(&waiter_event, K_SECONDS(1)));
+	zassert_ok(k_kill(child, K_SIG_CONT));
+	zassert_ok(k_sem_take(&waiter_event, K_SECONDS(1)));
+	stop_child_release = true;
+	zassert_ok(k_sem_take(&waiter_event, K_SECONDS(5)));
+	k_thread_priority_set(k_current_get(), prio);
+	zassert_ok(k_thread_join(&waiter_thread, K_SECONDS(1)));
+
+	zassert_equal(waiter_n, 5, "%d reports", waiter_n);
+	zassert_true(waiter_chld_handled > 0, "the waiter's K_SIG_CHLD handler never ran");
+	zassert_true(K_WIFSTOPPED(waiter_history[0]), "0x%x", waiter_history[0]);
+	zassert_true(K_WIFCONTINUED(waiter_history[1]), "0x%x", waiter_history[1]);
+	zassert_true(K_WIFSTOPPED(waiter_history[2]), "0x%x", waiter_history[2]);
+	zassert_true(K_WIFCONTINUED(waiter_history[3]), "0x%x", waiter_history[3]);
+	zassert_true(K_WIFEXITED(waiter_history[4]), "0x%x", waiter_history[4]);
+}
+
+static void storm_child_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+	k_exit(0);
+}
+
+/*
+ * Children that exit the moment they run while their parent signals them: on
+ * two CPUs the exit's halt and the signal's wake-up meet, each holding one of
+ * the scheduler lock and process_lock.
+ */
+static void kill_exit_storm(void)
+{
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = storm_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = 0,
+	};
+	int prio = k_thread_priority_get(k_current_get());
+
+	k_thread_priority_set(k_current_get(), 0);
+	for (int i = 0; i < 64; i++) {
+		zassert_ok(sys_clone(&args, NULL));
+		(void)k_kill(child, K_SIG_CONT);
+		(void)k_kill(child, K_SIG_STOP);
+		(void)k_kill(child, K_SIG_CONT);
+		zassert_ok(k_waitpid(child, NULL, NULL, 0, K_SECONDS(5)), "round %d", i);
+	}
+	/* a kill that lands on the exit itself: the exit runs once, the status is either's */
+	for (int i = 0; i < 64; i++) {
+		int ws = -1;
+
+		zassert_ok(sys_clone(&args, NULL));
+		zassert_ok(k_kill(child, K_SIG_KILL));
+		zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)), "kill round %d", i);
+		zassert_true((K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 0)) ||
+			     (K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL)),
+			     "kill round %d status 0x%x", i, ws);
+	}
+	k_thread_priority_set(k_current_get(), prio);
+}
+
 /* a kernel thread that lets the kill through, asleep in the kernel: the kill reaches it there */
 static void sleep_child_entry(void *p1, void *p2, void *p3)
 {
@@ -1103,6 +1484,15 @@ ZTEST(kernel_process, test_kill)
 			  "signal was delivered to the leader, not the eligible thread");
 
 	kill_sleeping_member();
+
+	if (IS_ENABLED(CONFIG_PROCESS_STOP)) {
+		kill_stop_continue();
+		kill_stop_discard();
+		kill_stop_suspended_member();
+		kill_continue_observed();
+		kill_exit_storm();
+		kill_stop_storm();
+	}
 
 	if (IS_ENABLED(CONFIG_SYS_THREAD)) {
 		kill_unclaimed_reuse();

@@ -97,6 +97,8 @@ extern "C" {
  * @ref K_SIG_SA_SIGINFO flag on entry to the signal handler
  */
 #define K_SIG_SA_RESETHAND BIT(2)
+/** @brief Signal action flag: no @ref K_SIG_CHLD when a child stops or continues */
+#define K_SIG_SA_NOCLDSTOP BIT(0)
 /** @brief Signal action flag to provide additional signal information to the signal handler */
 #define K_SIG_SA_SIGINFO BIT(4)
 /** @brief Signal action flag to indicate the signal being handled should not be blocked */

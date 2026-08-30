@@ -201,6 +201,12 @@ bool z_process_kill(struct k_process *proc);
 #ifdef CONFIG_SYS_PROCESS
 int z_process_record_free(struct k_process *proc);
 int z_process_id_number(struct k_process *proc);
+#ifdef CONFIG_PROCESS_STOP
+void z_process_stop_self(int sig);
+void z_process_continue(struct k_process *proc);
+bool z_sig_is_pending(struct k_thread *tid, int signo);
+void z_sig_process_discard(struct k_process *proc, const struct k_sig_set *set);
+#endif /* CONFIG_PROCESS_STOP */
 int z_pgrp_cell_free(struct k_process_group *grp);
 int z_session_cell_free(struct k_session *session);
 #else
@@ -886,6 +892,7 @@ int z_sig_queue_process_deferred(struct k_process *proc, int signo, union k_sig_
 				 struct k_sig_wake *wake);
 int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int child_status,
 		     int code, int child_id, struct k_sig_wake *wake);
+bool z_sig_nocldstop(struct k_process *proc);
 int z_sig_queue_thread(k_tid_t tid, int signo, union k_sig_val value);
 int z_sig_queue_process(struct k_process *proc, int signo, union k_sig_val value);
 int z_sig_actions_clone(struct k_process *parent, struct k_process *child, bool all);

@@ -67,6 +67,9 @@ static void z_sig_handler_core(int sig, struct k_sig_info *info, void *ucontext)
 static int z_sig_action(int sig, const struct k_sig_action *act, struct k_sig_action *oact,
 			k_tid_t tid);
 static void z_sig_set_dump(const struct k_sig_set *set, const char *label);
+#ifdef CONFIG_PROCESS_STOP
+static void z_sig_handler_stop(int sig, struct k_sig_info *info, void *ucontext);
+#endif /* CONFIG_PROCESS_STOP */
 
 /*
  * A slot goes back with k_sig_lock held and without k_mem_slab_free(): that would wake
@@ -373,6 +376,46 @@ static bool sig_entry_thread_scoped(const struct k_sig_fifo_element *entry, k_ti
 	return entry->tid == tid;
 }
 
+#ifdef CONFIG_PROCESS_STOP
+bool z_sig_is_pending(struct k_thread *tid, int signo)
+{
+	struct k_sig_set pend;
+
+	K_SPINLOCK(k_sig_lock) {
+		z_sig_pending_unlocked(&pend, tid);
+	}
+
+	return k_sig_ismember(&pend, signo) == 1;
+}
+
+/* generation of CONT discards the pending stop signals of the process, and vice versa */
+void z_sig_process_discard(struct k_process *proc, const struct k_sig_set *set)
+{
+	K_SPINLOCK(k_sig_lock) {
+		for (size_t i = 0, N = ring_buf_size_get(&k_sig_fifo); i < N; ++i) {
+			uint8_t pos;
+			struct k_sig_fifo_element *entry;
+			struct k_process *scope;
+
+			ring_buf_get(&k_sig_fifo, &pos, 1);
+			entry = &k_sig_array[pos];
+			scope = (entry->proc != NULL) ? entry->proc : entry->tid->process;
+			if ((scope == proc) && (k_sig_ismember(set, entry->info.signo) == 1)) {
+				if (entry->proc != NULL) {
+					atomic_dec(&entry->proc->sig_pending);
+				} else {
+					atomic_dec(&entry->tid->base.sig.pending);
+				}
+				atomic_dec(&z_syscall_work_pending);
+				z_sig_slab_free_unlocked(pos);
+			} else {
+				ring_buf_put(&k_sig_fifo, &pos, 1);
+			}
+		}
+	}
+}
+#endif /* CONFIG_PROCESS_STOP */
+
 void z_sig_thread_drop(struct k_thread *tid)
 {
 	K_SPINLOCK(k_sig_lock) {
@@ -546,6 +589,11 @@ bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end)
 		/* no handler ran: wait on, unless the signal cannot be delivered here */
 		return !z_sig_interrupts();
 	}
+#ifdef CONFIG_PROCESS_STOP
+	if (ctx->action.handler == z_sig_handler_stop) {
+		return true;
+	}
+#endif /* CONFIG_PROCESS_STOP */
 
 	return restart && ((ctx->action.flags & K_SIG_SA_RESTART) != 0);
 }
@@ -617,6 +665,7 @@ static void z_sig_interrupt_target(k_tid_t pid, struct k_process *proc, int sign
 		z_sig_unpin(tid);
 	}
 }
+
 
 /* a kill reaches a thread however it runs; false when the thread is gone already */
 static bool sig_kill_force(k_tid_t tid)
@@ -784,11 +833,14 @@ static int sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int cod
 	 * stays pending whatever its action is now (POSIX leaves the fate of a blocked,
 	 * ignored signal unspecified; a later handler or a wait may still want it). A signal
 	 * that its target has unblocked and ignores could only ever be discarded at delivery:
-	 * it is discarded here instead, so a flood of ignored signals holds no slots. Child
-	 * notifications carry a reaped status and keep their own accounting; timer,
-	 * message-queue and asynchronous I/O notifications are not kill()-generated.
+	 * it is discarded here instead, so a flood of ignored signals holds no slots. The
+	 * notification of a child's exit carries a reaped status and keeps its own accounting,
+	 * unlike that of its stop or continue; timer, message-queue and asynchronous I/O
+	 * notifications are not kill()-generated.
 	 */
-	if ((code == K_SI_QUEUE) && (pid != NULL) && (signo != K_SIG_CHLD) &&
+	if ((pid != NULL) &&
+	    ((signo != K_SIG_CHLD) ? (code == K_SI_QUEUE)
+				   : ((code == K_SI_CLD_STOPPED) || (code == K_SI_CLD_CONTINUED))) &&
 	    sig_ignored_unblocked(pid, signo)) {
 		LOG_DBG("%lx: discarded ignored signal %d", POINTER_TO_UINT(pid), signo);
 		return 0;
@@ -1053,6 +1105,21 @@ int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int
 				child_status, child_id, proc, true, wake);
 }
 
+/* the process asked not to be told about its children stopping or continuing */
+bool z_sig_nocldstop(struct k_process *proc)
+{
+	bool nocldstop = false;
+
+	if ((proc == NULL) || !z_sig_is_valid(K_SIG_CHLD)) {
+		return false;
+	}
+
+	K_SPINLOCK(k_sig_lock) {
+		nocldstop = (proc->sig_actions[K_SIG_CHLD - 1].flags & K_SIG_SA_NOCLDSTOP) != 0;
+	}
+
+	return nocldstop;
+}
 #endif /* CONFIG_PROCESS */
 
 #ifdef CONFIG_MSGQ_NOTIFY
@@ -1376,10 +1443,21 @@ int z_impl_k_sig_mask(int how, const struct k_sig_set *set, struct k_sig_set *os
 		break;
 	}
 
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_PROCESS_STOP)
+	/*
+	 * Explicitly unmask signals which may not be masked. Kernel-mode
+	 * callers are otherwise trusted to mask anything, but with stop
+	 * support the stop and kill signals must remain deliverable.
+	 */
+	{
+		bool enforce = IS_ENABLED(CONFIG_PROCESS_STOP);
+
 #ifdef CONFIG_USERSPACE
-	if (k_is_in_user_syscall()) {
-		/* explicitly unmask signals which may not be masked */
-		tid->base.sig.mask.sig[0] &= ~UNMASKABLE_MASK;
+		enforce = enforce || k_is_in_user_syscall();
+#endif /* CONFIG_USERSPACE */
+		if (enforce) {
+			tid->base.sig.mask.sig[0] &= ~UNMASKABLE_MASK;
+		}
 	}
 #endif
 
@@ -1896,6 +1974,14 @@ static int sig_claim_one(struct k_thread *tid)
 		/* ends the process here: the default actions are not user-mode code */
 		ctx->action.handler(ctx->info.signo, &ctx->info, NULL);
 	}
+#ifdef CONFIG_PROCESS_STOP
+	if (ctx->action.handler == z_sig_handler_stop) {
+		/* stops here until continued, for the same reason; nothing is left to deliver */
+		ctx->mask = ctx->restore;
+		ctx->action.handler(ctx->info.signo, &ctx->info, NULL);
+		return 0;
+	}
+#endif /* CONFIG_PROCESS_STOP */
 
 	return 1;
 }
@@ -1924,6 +2010,16 @@ FUNC_NORETURN void z_sig_kill_self(void)
 	z_sig_handler_term(K_SIG_KILL, NULL, NULL);
 	CODE_UNREACHABLE;
 }
+
+#ifdef CONFIG_PROCESS_STOP
+static void z_sig_handler_stop(int sig, struct k_sig_info *info, void *ucontext)
+{
+	ARG_UNUSED(info);
+	ARG_UNUSED(ucontext);
+
+	z_process_stop_self(sig);
+}
+#endif /* CONFIG_PROCESS_STOP */
 
 /**
  * @brief The coredump signal handler
@@ -2123,15 +2219,24 @@ static k_sig_handler_t z_sig_resolve(int sig)
 		return z_thread_cancel_handler;
 #endif
 
-	/* all signals that have default 'Ign' behaviour */
-	case K_SIG_CHLD:
-	case K_SIG_URG:
-	/* for now, ignore the following, since we do not support stop or continue */
-	case K_SIG_CONT:
+#ifdef CONFIG_PROCESS_STOP
 	case K_SIG_STOP:
 	case K_SIG_TSTP:
 	case K_SIG_TTIN:
 	case K_SIG_TTOU:
+		return z_sig_handler_stop;
+#else
+	/* without stop support these are ignored, as is a delivered CONT */
+	case K_SIG_STOP:
+	case K_SIG_TSTP:
+	case K_SIG_TTIN:
+	case K_SIG_TTOU:
+#endif /* CONFIG_PROCESS_STOP */
+	/* all signals that have default 'Ign' behaviour */
+	case K_SIG_CHLD:
+	case K_SIG_URG:
+	/* continuation happens at generation; the delivery itself is ignored */
+	case K_SIG_CONT:
 	default:
 		if ((sig >= K_SIG_RTMIN) && (sig < K_SIG_RTMIN + K_SIG_NUM_RT)) {
 			/* default behaviour for RT signals is also to terminate */

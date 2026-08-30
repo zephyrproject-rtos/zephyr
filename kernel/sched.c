@@ -874,6 +874,21 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 void z_sched_halt_thread_locked(struct k_thread *thread, uint8_t new_state, k_spinlock_key_t *key)
 	ALIAS_OF(halt_thread);
 
+void z_thread_halt_cancel(struct k_thread *thread)
+{
+#ifdef CONFIG_SMP
+	if ((thread->base.thread_state & _THREAD_SUSPENDING) == 0U) {
+		return;
+	}
+	barrier_dmem_fence_full(); /* Other cpus spin on this locklessly! */
+	thread->base.thread_state &= ~_THREAD_SUSPENDING;
+	z_smp_halt_queue_wake(thread);
+	update_cache(1);
+#else
+	ARG_UNUSED(thread);
+#endif /* CONFIG_SMP */
+}
+
 void z_thread_suspend_current(struct k_thread *thread)
 {
 	k_spinlock_key_t key = z_sched_spinlock_lock();

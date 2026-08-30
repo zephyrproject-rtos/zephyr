@@ -15,6 +15,9 @@ tests:
     extra_configs:
       - CONFIG_SIGNAL=y
       - CONFIG_SIGNAL_SET_SIZE=40
+      - CONFIG_PROCESS_STOP=y
+      # a k_current_get() in kernel code is the syscall wrapper here: kill_stop_storm sees it
+      - CONFIG_CURRENT_THREAD_USE_TLS=n
       # k_kill_pgrp queues one signal per group member simultaneously, and each
       # spawned child that exits leaves a best-effort SIGCHLD queued to the
       # (kernel) test process, which keeps it masked; size the queue with

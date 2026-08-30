@@ -86,10 +86,75 @@ static void kill_sleeping(void)
 	zassert_true(K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL), "status 0x%x", ws);
 }
 
+/* user mode: a delivery point every millisecond */
+static void nap_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	while (true) {
+		k_msleep(1);
+	}
+}
+
+static K_THREAD_STACK_DEFINE(ignorer_stack, CHILD_STACK_SIZE);
+static struct k_thread ignorer;
+
+/* user mode, in the test process: accepts K_SIG_CHLD, ignores it, waits for the child's exit */
+static void ignorer_entry(void *p1, void *p2, void *p3)
+{
+	struct k_sig_set set;
+	int ws = 0;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_CHLD);
+	(void)k_sig_mask(K_SIG_UNBLOCK, &set, NULL);
+	(void)k_waitpid((k_pid_t)p1, NULL, &ws, 0, K_FOREVER);
+}
+
+/*
+ * The stops and continues of a child are reported to a parent that ignores K_SIG_CHLD and
+ * stays in its system call: the notifications hold no queue slots.
+ */
+static void kill_stop_ignored(void)
+{
+	int ret;
+	struct k_sig_set set;
+	k_pid_t pid = clone_user(nap_entry);
+
+	k_thread_create(&ignorer, ignorer_stack, K_THREAD_STACK_SIZEOF(ignorer_stack),
+			ignorer_entry, pid, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO,
+			K_USER | K_INHERIT_PERMS, K_NO_WAIT);
+	k_msleep(100);
+
+	for (int i = 0; i < CONFIG_SIGNAL_QUEUE_SIZE + CONFIG_SIGNAL_QUEUE_SIZE_ADD_PROCESS; i++) {
+		zassert_ok(k_kill(pid, K_SIG_STOP));
+		k_msleep(5);
+		zassert_ok(k_kill(pid, K_SIG_CONT));
+		k_msleep(5);
+	}
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_USR2);
+	ret = k_sig_queue(k_current_get(), K_SIG_USR2, (union k_sig_val){0}, K_SIG_SCOPE_THREAD);
+	zassert_ok(ret, "the ignored notifications filled the queue (%d)", ret);
+	zassert_equal(k_sig_timedwait(&set, NULL, K_SECONDS(1)), K_SIG_USR2);
+
+	zassert_ok(k_kill(pid, K_SIG_KILL));
+	zassert_ok(k_thread_join(&ignorer, K_SECONDS(5)), "the waiter did not see the exit");
+}
+
 ZTEST(kernel_process_user, test_kill)
 {
 	kill_spinning();
 	kill_sleeping();
+	if (IS_ENABLED(CONFIG_PROCESS_STOP)) {
+		kill_stop_ignored();
+	}
 }
 
 ZTEST_SUITE(kernel_process_user, NULL, NULL, NULL, NULL, NULL);
