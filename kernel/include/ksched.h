@@ -165,6 +165,17 @@ void move_current_to_end_of_prio_q(void);
 void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key, bool terminate);
 
 /**
+ * @brief Withdraw a suspend of a running thread that it has not taken yet
+ *
+ * A thread running on another CPU is suspended at its next scheduling point; until then the
+ * thread that asked waits for it. The suspend is cancelled and the waiting thread released;
+ * nothing happens when no suspend is in flight. Called with the scheduler lock held.
+ *
+ * @param thread the thread, usually the caller itself
+ */
+void z_thread_halt_cancel(struct k_thread *thread);
+
+/**
  * @brief Ready a thread while the scheduler spinlock is already held.
  *
  * Equivalent to the internal ready_thread() helper. Callers must hold the
