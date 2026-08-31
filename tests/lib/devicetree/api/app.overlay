@@ -218,9 +218,9 @@
 			mbox-names = "tx", "rx", "zero";
 			clock-outputs = <&test_clk_output &test_fixed_clk_output>;
 			clock-output-names = "clk-output", "fixed-clk-output";
-			clock-state-0 = <&test_clk_default &test_fixed_clk_default>;
-			clock-state-1 = <&test_clk_sleep &test_fixed_clk_sleep>;
-			clock-state-names = "default", "sleep";
+			clock-request-0 = <&test_clk_default &test_fixed_clk_default>;
+			clock-request-1 = <&test_clk_sleep &test_fixed_clk_sleep>;
+			clock-request-names = "default", "sleep";
 		};
 
 		/* there should only be one of these */
@@ -264,11 +264,13 @@
 				#clock-cells = <0>;
 
 				test_fixed_clk_default: test-fixed-clock-default-state {
-					clock-frequency = <0>;
+					compatible = "clock-state";
+					clocks = <&test_fixed_clk 0>;
 				};
 
 				test_fixed_clk_sleep: test-fixed-clock-sleep-state {
-					clock-frequency = <0>;
+					compatible = "clock-state";
+					clocks = <&test_fixed_clk 0>;
 				};
 			};
 		};
@@ -282,11 +284,13 @@
 				#clock-cells = <0>;
 
 				test_clk_default: test-clock-default-state {
-					clock-frequency = <0>;
+					compatible = "clock-state";
+					clocks = <&test_fixed_clk 0>;
 				};
 
 				test_clk_sleep: test-clock-sleep-state {
-					clock-frequency = <0>;
+					compatible = "clock-state";
+					clocks = <&test_fixed_clk 0>;
 				};
 			};
 		};
