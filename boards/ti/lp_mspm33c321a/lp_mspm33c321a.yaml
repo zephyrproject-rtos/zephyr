@@ -13,4 +13,5 @@ supported:
   - rtc
   - uart
   - gpio
+  - i2c
 vendor: ti
