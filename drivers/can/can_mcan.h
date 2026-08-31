@@ -1374,6 +1374,8 @@ struct can_mcan_config {
  */
 #define CAN_MCAN_DATA_DEFINE(_name, _custom)                                                       \
 	static struct can_mcan_data _name = {                                                      \
+		.common.state_change_callbacks =                                                   \
+			SYS_SLIST_STATIC_INIT(_name.common.state_change_callbacks),                \
 		.lock = Z_MUTEX_INITIALIZER(_name.lock),                                           \
 		.tx_mtx = Z_MUTEX_INITIALIZER(_name.tx_mtx),                                       \
 		.custom = _custom,                                                                 \
