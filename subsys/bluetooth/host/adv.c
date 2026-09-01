@@ -199,7 +199,7 @@ static struct bt_le_ext_adv *adv_new(void)
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(adv_pool); i++) {
-		if (!atomic_test_bit(adv_pool[i].flags, BT_ADV_CREATED)) {
+		if (!atomic_test_and_set_bit(adv_pool[i].flags, BT_ADV_RESERVED)) {
 			adv = &adv_pool[i];
 			break;
 		}
@@ -211,8 +211,7 @@ static struct bt_le_ext_adv *adv_new(void)
 
 	/* A timeout armed after the previous advertising ended can still be scheduled */
 	bt_le_lim_adv_cancel_timeout(adv);
-	(void)memset(adv, 0, sizeof(*adv));
-	atomic_set_bit(adv_pool[i].flags, BT_ADV_CREATED);
+	(void)memset(adv, 0, offsetof(struct bt_le_ext_adv, flags));
 	adv->handle = i;
 
 #if defined(CONFIG_BT_PER_ADV_RSP_REASSEMBLY)
@@ -228,7 +227,7 @@ static struct bt_le_ext_adv *adv_new(void)
 
 static void adv_delete(struct bt_le_ext_adv *adv)
 {
-	atomic_clear_bit(adv->flags, BT_ADV_CREATED);
+	(void)atomic_clear(adv->flags);
 }
 
 #if defined(CONFIG_BT_BROADCASTER)
@@ -260,16 +259,22 @@ void bt_le_ext_adv_foreach(void (*func)(struct bt_le_ext_adv *adv, void *data),
 #endif /* defined(CONFIG_BT_EXT_ADV) */
 }
 
-static void clear_ext_adv_instance(struct bt_le_ext_adv *adv, void *data)
-{
-	bt_le_lim_adv_cancel_timeout(adv);
-	memset(adv, 0, sizeof(*adv));
-}
-
 void bt_adv_reset_adv_pool(void)
 {
-	bt_le_ext_adv_foreach(clear_ext_adv_instance, NULL);
+#if defined(CONFIG_BT_EXT_ADV)
+	/* Cannot use bt_le_ext_adv_foreach as we also want to clear advertising sets that also only
+	 * has the BT_ADV_RESERVED flag set. For simplicity, we just reset all advertising sets
+	 */
+	ARRAY_FOR_EACH_PTR(adv_pool, ext_adv) {
+		bt_le_lim_adv_cancel_timeout(ext_adv);
+		memset(ext_adv, 0, sizeof(*ext_adv));
+	}
+
+	bt_dev.adv = NULL;
+#else
+	bt_le_lim_adv_cancel_timeout(&bt_dev.adv);
 	(void)memset(&bt_dev.adv, 0, sizeof(bt_dev.adv));
+#endif /* CONFIG_BT_EXT_ADV */
 }
 
 static int adv_create_legacy(void)
@@ -301,7 +306,7 @@ void bt_le_adv_delete_legacy(void)
 {
 #if defined(CONFIG_BT_EXT_ADV)
 	if (bt_dev.adv) {
-		atomic_clear_bit(bt_dev.adv->flags, BT_ADV_CREATED);
+		adv_delete(bt_dev.adv);
 		bt_dev.adv = NULL;
 	}
 #endif
@@ -1421,6 +1426,8 @@ static int le_ext_adv_param_set(struct bt_le_ext_adv *adv,
 
 	atomic_set_bit_to(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED,
 			  own_addr_type == BT_HCI_OWN_ADDR_RANDOM);
+
+	atomic_set_bit(adv->flags, BT_ADV_CREATED);
 
 	return 0;
 }
