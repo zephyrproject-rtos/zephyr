@@ -110,6 +110,6 @@ add_subdirectory_ifdef(CONFIG_WUC wuc)
 add_subdirectory_ifdef(CONFIG_XEN xen)
 # zephyr-keep-sorted-stop
 
-if(CONFIG_ETH_DRIVER OR CONFIG_MDIO)
+if(CONFIG_ETH_DRIVER OR CONFIG_MDIO OR CONFIG_PSE)
   add_subdirectory(ethernet)
 endif()
