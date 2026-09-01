@@ -244,3 +244,7 @@ auxdisplay_0: &lcd0 {
 	pinctrl-names = "default";
 	status = "disabled";
 };
+
+&adc0 {
+	dmas = <&dma 6 25>;
+};
