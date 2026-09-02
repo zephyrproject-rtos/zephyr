@@ -61,3 +61,8 @@ API Reference
 *************
 
 .. doxygengroup:: file_system_api
+
+.. toctree::
+   :maxdepth: 1
+
+   Virtual FAT <virtual_fat>
