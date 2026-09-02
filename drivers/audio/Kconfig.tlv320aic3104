@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config AUDIO_TLV320AIC3104
+	bool "TLV320AIC3104 audio codec"
+	default y
+	depends on DT_HAS_TI_TLV320AIC3104_ENABLED
+	depends on MULTITHREADING
+	select I2C
+	select GPIO
+	help
+	  Texas Instruments TLV320AIC3104 low-power stereo audio codec.
+	  I2C control, supports volume and mute via the audio_codec API.
+
+	  audio_codec_cfg.dai_route selects the powered paths: playback and
+	  playback-capture power the DACs and output drivers, capture leaves
+	  them off, and bypass returns -ENOTSUP. Starting playback without a
+	  configured playback path returns -ENOTSUP.
+
+	  The I2S configuration must use the data format of the DAI type, MSB
+	  first and no inverted clock; anything else returns -ENOTSUP.
+
+	  MCLK may be 512 kHz to 50 MHz and the sample rate 8 to 53 kHz; the
+	  88.2 and 96 kHz modes of the part are not supported. The clock
+	  setup takes, in order: an integer divider Q of 2 to 17 reaching an
+	  fS(ref) of 39 kHz or more, an exact PLL J.D setting, then an integer
+	  divider at a lower fS(ref). An MCLK that fits none returns -ENOTSUP;
+	  so do 13 MHz and 19.68 MHz at 44.1 and 48 kHz, which need an inexact
+	  PLL setting.
+
+	  Output volume takes 0 to -117. Each step lowers the DAC by 0.5 dB
+	  and the output stage by one step of its own scale, about 1 dB in
+	  total near 0 dB; values outside the range return -EINVAL. Input
+	  volume takes 0.1 dB units, rounded down to 0.5 dB steps and clamped
+	  to 0 to 59.5 dB. A reconfigure keeps the output volume and mute, the
+	  input volume and the selected terminals.
+
+	  Mono output (AUDIO_CHANNEL_FRONT_CENTER) mixes LINE2 left and right
+	  into each ADC routed to LINE2. An ADC routed to LINE1 keeps its own
+	  side.
+
+	  The codec has no interrupt pin. A headphone short latches in the
+	  codec and reaches the error callback at the end of the next
+	  playback start, volume or mute call, after the driver lock is
+	  released. A callback that sets the volume or mute is not called
+	  again from within that call. While a short is latched or reported,
+	  audio_codec_clear_errors() powers the headphone drivers down and
+	  up again.

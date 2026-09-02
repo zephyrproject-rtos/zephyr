@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Texas Instruments TLV320AIC3104 stereo audio codec
+
+description: |
+  Texas Instruments TLV320AIC3104 low-power stereo audio codec.
+  I2C control interface with page-based register access (pages 0 and 1).
+  Datasheet: https://www.ti.com/product/TLV320AIC3104
+
+  The 32-pin RHB package has no interrupt output pin, so a headphone
+  short-circuit is seen only when software reads the codec's sticky
+  flags.
+
+compatible: "ti,tlv320aic3104"
+
+include: i2c-device.yaml
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: GPIO for hardware reset (active-low)
+
+  ai3x-micbias-vg:
+    type: int
+    enum:
+      - 1
+      - 2
+      - 3
+    description: |
+      MICBIAS output level the board's microphone needs. 1 = 2 V.
+      2 = 2.5 V. 3 = connected to AVDD. Leave it out on a board with no
+      bias-powered microphone; MICBIAS then stays powered down.
+
+  ai3x-ocmv:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      Output common-mode voltage, limited by the board's supplies.
+      0 = 1.35 V. 1 = 1.5 V, for AVDD and DRVDD of 3 V or more and DVDD of
+      1.65 V or more. 2 = 1.65 V, for 3.3 V and 1.8 V or more. 3 = 1.8 V,
+      for 3.6 V and 1.95 V. The default is the reset value and the only
+      setting valid over the whole supply range of the part.
+
+  adc-high-pass-filter:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      ADC high-pass filter corner for both channels, for a board whose
+      inputs carry DC or low-frequency noise. 0 = disabled, the default
+      because it is the reset value of the part.
+      1 = 0.0045 x fS(ADC). 2 = 0.0125 x fS(ADC). 3 = 0.025 x fS(ADC).
+
+  hprcom-vcm-output:
+    type: boolean
+    description: |
+      Set this on a board that returns the headphone load through HPRCOM
+      instead of ground: a jack whose sleeve is wired to the HPRCOM pin
+      rather than to GND. HPRCOM then carries a constant common-mode
+      voltage and the high-power outputs run in the capacitor-free
+      pseudo-differential configuration. Without it HPRCOM stays powered
+      down and high-impedance, and such a load has no return path: the
+      two channels end up in series with a floating midpoint, so only
+      their difference is audible and a mono source is silent.
+
+      Leave it out on a board that grounds the sleeve and ac-couples the
+      outputs. HPRCOM is then unused, and powering it would only burn
+      current.

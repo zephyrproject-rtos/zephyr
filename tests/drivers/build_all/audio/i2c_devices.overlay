@@ -116,6 +116,13 @@
 				reg = <0xb>;
 				status = "okay";
 			};
+
+			test_i2c_tlv320aic3104: tlv320aic3104@c {
+				compatible = "ti,tlv320aic3104";
+				reg = <0xc>;
+				reset-gpios = <&test_gpio 0 0>;
+				status = "okay";
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
