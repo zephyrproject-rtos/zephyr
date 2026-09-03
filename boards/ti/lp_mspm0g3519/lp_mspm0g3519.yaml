@@ -23,4 +23,5 @@ supported:
   - trng
   - watchdog
   - rtc
+  - dma
 vendor: ti
