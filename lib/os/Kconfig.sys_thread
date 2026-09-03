@@ -63,9 +63,13 @@ config SYS_THREAD_STACK_SIZE
 	default 4096 if COVERAGE_GCOV
 	default 4096 if MMU
 	default 2048 if !MMU && 64BIT
+	default 2048 if SYS_PROCESS
 	default 1024
 	help
-	  Size of each thread stack in the system thread stack pool.
+	  Size of each thread stack in the system thread stack pool. A process
+	  leader keeps its SYS_PROCESS_ARG_BYTES of argument vectors on this
+	  stack for the life of the process, so the pool stack must leave room
+	  for them and the exit path.
 
 config SYS_THREAD_THREAD_MAX
 	int "Maximum size of system k_thread pool"
