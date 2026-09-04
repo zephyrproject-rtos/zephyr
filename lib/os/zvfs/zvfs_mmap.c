@@ -900,6 +900,10 @@ void z_process_mmap_drop(struct k_process *proc)
 {
 	const struct k_mem_domain *dying = NULL;
 
+#ifdef CONFIG_USERSPACE
+	/* a domain of the process's own goes with it: nothing in it is left to revoke */
+	dying = proc->domain;
+#endif /* CONFIG_USERSPACE */
 #ifdef CONFIG_PROCESS_VM
 	if (proc->vm != NULL) {
 		dying = z_process_vm_domain(proc->vm);
