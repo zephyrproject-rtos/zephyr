@@ -1,0 +1,47 @@
+# Copyright (c) 2026 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Nuvoton NPCM GPIO port.
+
+  Each node represents an 8-bit port and its direction, level, pull-resistor, and output-type
+  registers. A port has no interrupt of its own. Pin interrupts are detected by the Multi-Input
+  Wake-Up Unit (MIWU), where each pin is one wake-up input named by the wui-maps property.
+
+  The driver does not configure pin multiplexing. A pin whose reset function is not GPIO is
+  not switched to GPIO by this driver.
+
+  Pull resistors on output pins take effect only in open-drain mode. The driver enables
+  GPIO_OUT_PULLEN in SCFG during initialization so GPIO_PULL_UP with GPIO_OPEN_DRAIN works
+  as defined by the GPIO API.
+
+compatible: "nuvoton,npcm-gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  wui-maps:
+    type: phandles
+    description: |
+      Wake-up input (WUI) of each of the 8 pins of this port, in pin order. A pin without a
+      wake-up input is represented by wui_none and cannot be used as an interrupt source. A
+      port without this property has no pin interrupts.
+
+      For example the WUI mapping on NPCM4 GPIOF would be
+         wui-maps = <&wui_iof0 &wui_iof1 &wui_iof2 &wui_iof3
+                     &wui_none &wui_none &wui_none &wui_none>;
+
+  nuvoton,scfg:
+    type: phandle
+    required: true
+    description: System Configuration block that holds GPIO_OUT_PULLEN.
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags
