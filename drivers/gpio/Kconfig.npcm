@@ -1,0 +1,15 @@
+# NPCM GPIO driver configuration options
+
+# Copyright (c) 2026 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_NPCM
+	bool "Nuvoton NPCM GPIO driver"
+	default y
+	depends on DT_HAS_NUVOTON_NPCM_GPIO_ENABLED
+	help
+	  This option enables the GPIO driver for the NPCM family of
+	  processors. Pin interrupts are provided through the Multi-Input
+	  Wake-Up Unit (MIWU) driver and are available when NPCM_MIWU is
+	  enabled. Without it the driver offers pin configuration and
+	  port I/O only.
