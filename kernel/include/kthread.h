@@ -51,6 +51,11 @@ void z_thread_abort(struct k_thread *thread);
 /* Undo a dead thread's kernel registrations; scheduler spinlock held */
 void z_thread_release(struct k_thread *thread);
 
+#ifdef CONFIG_THREAD_LOCAL_STORAGE
+/* Point the thread-local copy of the current thread in @a thread's storage at @a thread. */
+void z_thread_tls_current_set(struct k_thread *thread);
+#endif /* CONFIG_THREAD_LOCAL_STORAGE */
+
 #ifdef CONFIG_THREAD_ABORT_HOOK
 /* Provided by the subsystem selecting CONFIG_THREAD_ABORT_HOOK */
 void thread_abort_hook(struct k_thread *thread);

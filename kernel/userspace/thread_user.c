@@ -84,6 +84,7 @@ FUNC_NORETURN void z_thread_user_mode_enter(k_thread_entry_t entry, void *p1, vo
 	arch_tls_stack_setup(_current,
 			     (char *)(_current->stack_info.start +
 				      _current->stack_info.size));
+	z_thread_tls_current_set(_current);
 #endif /* CONFIG_THREAD_LOCAL_STORAGE */
 	arch_user_mode_enter(entry, p1, p2, p3);
 }
