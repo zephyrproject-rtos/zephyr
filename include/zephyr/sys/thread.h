@@ -54,6 +54,29 @@ struct k_sig_set;
  */
 #define SYS_CLONE_THREAD BIT64(2)
 
+/** Descriptor actions a staged child applies to its own table before its entry */
+enum sys_clone_fd_op {
+	SYS_CLONE_FD_OPEN,	/**< open(path, oflag, mode) as fd */
+	SYS_CLONE_FD_DUP2,	/**< dup2(fd, newfd) */
+	SYS_CLONE_FD_CLOSE,	/**< close(fd) */
+};
+
+/** One descriptor action of a @ref sys_clone_args */
+struct sys_clone_fd_action {
+	/** Action to apply */
+	enum sys_clone_fd_op op;
+	/** Descriptor to open as, to duplicate, or to close */
+	int fd;
+	/** Descriptor to duplicate @c fd as, for SYS_CLONE_FD_DUP2 */
+	int newfd;
+	/** Open flags, for SYS_CLONE_FD_OPEN */
+	int oflag;
+	/** Mode of a file the open creates, for SYS_CLONE_FD_OPEN */
+	int mode;
+	/** Path to open, for SYS_CLONE_FD_OPEN */
+	const char *path;
+};
+
 /**
  * @brief Arguments for sys_clone()
  *
@@ -107,6 +130,15 @@ struct sys_clone_args {
 	char *const *argv;
 	/** Environment vector, NULL-terminated; only meaningful with @a argv */
 	char *const *envp;
+	/**
+	 * Descriptor actions the child applies in order on its own table
+	 * before entering; only meaningful with @a argv. Copied like the
+	 * vectors, within the same budget; a failing action exits the child
+	 * with status 127.
+	 */
+	const struct sys_clone_fd_action *fd_actions;
+	/** Number of entries in @a fd_actions */
+	size_t fd_actions_len;
 };
 
 /**
