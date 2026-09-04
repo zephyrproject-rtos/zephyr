@@ -17,4 +17,5 @@ vendor: nuvoton
 supported:
   - clock
   - counter
+  - gpio
   - watchdog
