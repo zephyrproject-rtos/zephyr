@@ -79,6 +79,10 @@
 		 <&gpio_pb31>;
 };
 
+&spi0 {
+	/delete-property/ zephyr,disabling-power-states;
+};
+
 / {
 	soc {
 		sram0: memory@20000000 {
