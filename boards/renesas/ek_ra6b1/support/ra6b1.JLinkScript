@@ -1,0 +1,167 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Renesas Electronics Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+void InitTarget(void)
+{
+  JLINK_CORESIGHT_Configure("");
+  JLINK_ExecCommand("CORESIGHT_SetIndexAHBAPToUse = 0");
+}
+
+int ConfigTargetSettings(void)
+{
+    JLINK_SYS_Report("Override ROM Table (TPIU)");
+    JLINK_ExecCommand("CORESIGHT_SetTPIUBaseAddr = 0xE0040000");
+
+    JLINK_SYS_Report("Use 4KiB for MTB");
+    JLINK_ExecCommand("CORESIGHT_SetMTBBufUsageSize = 0x1000");
+
+    return 0;
+}
+
+// SWD_RESET_REG HW reset clears DP CTRL/STAT power-up requests; re-request debug and system power.
+int RecoverDAP(void)
+{
+  int ctrl;
+  int i;
+
+  JLINK_CORESIGHT_WriteDP(JLINK_CORESIGHT_DP_REG_ABORT, 0x1E);
+  JLINK_CORESIGHT_WriteDP(JLINK_CORESIGHT_DP_REG_CTRL_STAT, 0x50000000);
+
+  i = 0;
+  ctrl = 0;
+  while ((((ctrl >> 29) & 5) != 5) && (i < 100))
+  {
+    JLINK_SYS_Sleep(1);
+    ctrl = JLINK_CORESIGHT_ReadDP(JLINK_CORESIGHT_DP_REG_CTRL_STAT);
+    i = i + 1;
+  }
+
+  if (((ctrl >> 29) & 5) != 5)
+  {
+    JLINK_SYS_Report1("RecoverDAP(): power-up ACK missing, CTRL/STAT = ", ctrl);
+    return -1;
+  }
+
+  return 0;
+}
+
+
+int GetMagicAddress(void)
+{
+  int magic_num_addr;
+  int tz_en;
+  int tz_sram_filter;
+
+  magic_num_addr = 0x23040000;
+  tz_en = JLINK_MEM_ReadU32(0x40100060);
+  if (tz_en == -1)
+  {
+    JLINK_SYS_Report("GetMagicAddress(): failed to read TZ_CFG_REG.");
+    return -1;
+  }
+
+  if ((tz_en & 1) != 0)
+  {
+    tz_sram_filter = JLINK_MEM_ReadU32(0x4060052C);
+    if (tz_sram_filter == -1)
+    {
+      JLINK_SYS_Report("GetMagicAddress(): failed to read TZ_RAMB_REG.");
+      return -1;
+    }
+
+    if (magic_num_addr > (0x20000000 + (tz_sram_filter & 0x0FFFFFFF)))
+    {
+      magic_num_addr += 0x10000000;
+    }
+  }
+
+  return magic_num_addr;
+}
+
+
+int SetupTarget(void)
+{
+  JLINK_ExecCommand("SetResetType = 2");
+  JLINK_MEM_WriteU32(0x01000010, 0x1);
+  JLINK_SYS_Sleep(10);
+
+  return 0;
+}
+
+int BeforeResetTarget(void)
+{
+  int magic_num_addr;
+
+  // Switch to Sector Erase mode
+  JLINK_MEM_WriteU32(0x40600100, 4);
+  JLINK_SYS_Sleep(100);
+  // Erase sector 2 @ 0x04002000 - 0x04002FFF
+  JLINK_MEM_WriteU32(0x24002000, 0xFFFFFFFF);
+  JLINK_SYS_Sleep(100);
+  // Switch to Standby mode
+  JLINK_MEM_WriteU32(0x40600100, 1);
+  JLINK_SYS_Sleep(100);
+
+  if (MAIN_ResetType == 2)
+  {
+    magic_num_addr = GetMagicAddress();
+    if (magic_num_addr == -1)
+    {
+      return 1;
+    }
+
+    // Write the magic words to indicate that a debugger is attached.
+    JLINK_MEM_WriteU32(magic_num_addr, 0xDEADBEEF);
+    JLINK_MEM_WriteU32(magic_num_addr + 4, 0xDEADBEEF);
+    JLINK_MEM_WriteU32(magic_num_addr + 8, 0xDEADBEEF);
+    JLINK_MEM_WriteU32(magic_num_addr + 12, 0xDEAD10CC);
+  }
+
+  return 0;
+}
+
+void Disable_VC_CORERESET(void)
+{
+  int DEMCR;
+
+  // Read the current value of the Debug Exception and Monitor Control Register (DEMCR)
+  DEMCR = JLINK_MEM_ReadU32(0xE000EDFC);
+
+  // Disable VC_CORERESET (Debug trap on core reset) in the DEMCR register (bit 0)
+  // to prevent the debugger from getting stuck at the Reset Handler when Vector
+  // Catch is enabled, even though no breakpoint is set.
+  DEMCR &= ~(1 << 0);
+  JLINK_MEM_WriteU32(0xE000EDFC, DEMCR);
+}
+
+int AfterResetTarget(void)
+{
+  if (MAIN_ResetType == 2)
+  {
+    RecoverDAP();
+    JLINK_SYS_Sleep(200);
+    JLINK_ExecCommand("SetResetType = 0");
+
+    Disable_VC_CORERESET();
+
+    JLINK_ExecCommand("EnableLowPowerHandlingMode");
+    JLINK_ExecCommand("SetRTTSearchRanges 0x23000000 0x60000");
+  }
+
+  return 0;
+}
+
+int HandleAfterFlashProg(void)
+{
+  // Set reset strategy for subsequent resets to HW reset.
+  //
+  JLINK_SYS_Report("-- Configure Reset Strategy To 2 --");
+  JLINK_ExecCommand("SetResetType = 2");
+  JLINK_SYS_Report("BeforeResetTarget, invoke HW reset.");
+  JLINK_MEM_WriteU32(0x01000010, 0x1);
+  JLINK_SYS_Sleep(10);
+
+  return 0;
+}
