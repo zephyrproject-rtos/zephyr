@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Renesas Electronics Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Renesas RAFW GPIO node. RA6B1 P1 GPIO specifiers may use the voltage flags
+  defined in zephyr/dt-bindings/gpio/renesas-rafw-gpio.h to select a pad power
+  mode. Without a voltage flag, the existing pad power setting is retained.
+  The selected mode must match the board's VDDIO or VUSB supply.
+
+compatible: "renesas,rafw-gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  port:
+    type: int
+    required: true
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags
