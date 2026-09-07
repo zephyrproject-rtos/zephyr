@@ -179,6 +179,10 @@
 		pinctrl: pin-controller@400cc000 {
 			compatible = "ti,mspm0-pinctrl";
 			reg = <0x400cc000 0x2000>;
+
+			gpio_none: gpio_none {
+				pinmux = <0>;
+			};
 		};
 
 		wdt0: wdt0@400d0000 {
