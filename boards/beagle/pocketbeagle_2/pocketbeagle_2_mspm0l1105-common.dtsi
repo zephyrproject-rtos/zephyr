@@ -18,7 +18,6 @@
  */
 
 #include <ti/mspm0/l/mspm0l1105.dtsi>
-#include <ti/mspm0/l/mspm0l110x-pinctrl.dtsi>
 
 / {
 	compatible = "beagle,pocketbeagle_2_mspm0l1105";
