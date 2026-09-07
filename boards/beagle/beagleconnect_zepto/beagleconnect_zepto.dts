@@ -7,7 +7,6 @@
 /dts-v1/;
 
 #include <ti/mspm0/l/mspm0l1117.dtsi>
-#include <ti/mspm0/l/mspm0l111x-pinctrl.dtsi>
 #include <zephyr/dt-bindings/led/led.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
