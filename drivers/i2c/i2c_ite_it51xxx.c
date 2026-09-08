@@ -479,6 +479,52 @@ static bool target_i2c_fifo_read_to_buf(const struct device *dev, uint32_t count
 	return true;
 }
 
+static void target_i2c_fifo_put(const struct device *dev, uint8_t val)
+{
+	const struct i2c_it51xxx_config *config = dev->config;
+
+	/* Host receiving, target transmitting */
+#ifdef CONFIG_SOC_IT51526AW
+	sys_write8(val, config->i2cbase_mapping + SMB_SLDA(config->port));
+#else
+	sys_write8(val, config->target_base + SMB_SLDn);
+#endif
+}
+
+static void target_i2c_fifo_write_from_buf(const struct device *dev)
+{
+	const struct i2c_it51xxx_config *config = dev->config;
+	struct i2c_it51xxx_data *data = dev->data;
+	uint32_t avail = 0;
+
+	if (data->r_index < sizeof(data->target_out_buffer)) {
+		avail = MIN(sizeof(data->target_out_buffer) - data->r_index,
+			    SMB_TARGET_IT51XXX_MAX_FIFO_SIZE);
+	} else if (data->r_index == sizeof(data->target_out_buffer)) {
+		/* r_index advances only by bytes taken from the buffer, so
+		 * it lands exactly on the end the first time the controller
+		 * reads past it. Log that once and step r_index past the
+		 * end, which keeps later refills of the transfer quiet.
+		 */
+		LOG_ERR("I2CS ch%d: read OOB (r_index=%d >= buf_size=%d), padding with 0xff",
+			config->port, data->r_index, sizeof(data->target_out_buffer));
+		data->r_index++;
+	}
+
+	/* Send what is left of the buffer and pad the rest of the chunk
+	 * with 0xff. The controller can keep clocking read bytes without
+	 * issuing a STOP, and an emptied FIFO interrupts once per byte, so
+	 * the FIFO is always filled with a whole chunk. Once the buffer is
+	 * spent every chunk is padding, until a STOP or a timeout resets
+	 * the transfer.
+	 */
+	for (uint32_t i = 0; i < SMB_TARGET_IT51XXX_MAX_FIFO_SIZE; i++) {
+		target_i2c_fifo_put(dev,
+				    i < avail ? data->target_out_buffer[data->r_index + i] : 0xff);
+	}
+	data->r_index += avail;
+}
+
 static void target_i2c_isr_fifo(const struct device *dev)
 {
 	const struct i2c_it51xxx_config *config = dev->config;
@@ -535,18 +581,7 @@ static void target_i2c_isr_fifo(const struct device *dev)
 				}
 			}
 
-			for (int i = 0; i < SMB_TARGET_IT51XXX_MAX_FIFO_SIZE; i++) {
-				/* Host receiving, target transmitting */
-#ifdef CONFIG_SOC_IT51526AW
-				sys_write8(data->target_out_buffer[i + data->r_index],
-					   config->i2cbase_mapping + SMB_SLDA(config->port));
-#else
-				sys_write8(data->target_out_buffer[i + data->r_index],
-					   config->target_base + SMB_SLDn);
-#endif
-			}
-			/* Index to next 16 bytes of read buffer */
-			data->r_index += SMB_TARGET_IT51XXX_MAX_FIFO_SIZE;
+			target_i2c_fifo_write_from_buf(dev);
 		} else {
 			target_i2c_fifo_read_to_buf(dev, count);
 		}
