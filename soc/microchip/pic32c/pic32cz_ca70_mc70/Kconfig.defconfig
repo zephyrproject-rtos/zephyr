@@ -9,7 +9,7 @@ configdefault NUM_IRQS
 configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency)
 
-# The Bus Matrix syscon must be ready before the GPIO and pinctrl drivers use it
+# The Bus Matrix syscon must be ready before the clock control, GPIO and pinctrl drivers use it
 configdefault SYSCON_INIT_PRIORITY
 	default 20
 
