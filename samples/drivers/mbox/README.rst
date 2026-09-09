@@ -9,6 +9,11 @@ Overview
 
 This sample demonstrates how to use the :ref:`MBOX API <mbox_api>`.
 
+By default each core signals the other with a NULL message. For mailboxes that
+only support data transfer mode, enable ``CONFIG_DATA_TRANSFER_MODE``
+in both images to send a counter in a payload of the size reported by
+:c:func:`mbox_mtu_get` instead.
+
 Building and Running
 ********************
 
