@@ -32,6 +32,7 @@
 		watchdog0 = &wwdt0;
 		rtc = &rtc;
 		dmic0 = &dmic0;
+		eeprom-0 = &eeprom0;
 	};
 
 	/*
@@ -218,5 +219,10 @@ zephyr_udc0: &usbhs {
 };
 
 &pdmc1 {
+	status = "okay";
+};
+
+/* On-chip EEPROM: 16 KB array, of which 16256 bytes are writable. */
+&eeprom0 {
 	status = "okay";
 };
