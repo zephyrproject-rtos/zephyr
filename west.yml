@@ -199,6 +199,7 @@ manifest:
         - hal
     - name: hal_microchip
       revision: bacd1a72e13e37203c6ed4c1ffb2108f5ae00420
+      revision: pull/95/head
       path: modules/hal/microchip
       groups:
         - hal
