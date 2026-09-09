@@ -15,6 +15,7 @@ supported:
   - netif:eth
   - ptp_clock
   - rtc
+  - spi
   - uart
   - usbd
   - watchdog
