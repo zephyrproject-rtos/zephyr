@@ -220,3 +220,7 @@ zephyr_udc0: &usbhs {
 &pdmc1 {
 	status = "okay";
 };
+
+&rit {
+	status = "okay";
+};
