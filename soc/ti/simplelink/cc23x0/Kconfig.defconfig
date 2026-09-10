@@ -34,4 +34,24 @@ configdefault NUM_IRQS
 configdefault BUILD_OUTPUT_BIN
 	default n
 
+if SOC_CC2340R53
+
+if PM
+
+# Power management requires an increased idle task stack size because of
+# the stack usage introduced by "pm_state_set".
+configdefault IDLE_STACK_SIZE
+	default 320
+
+endif # PM
+
+if SPI
+
+configdefault SPI_CC23X0_DMA_DRIVEN
+	default y
+
+endif # SPI
+
+endif # SOC_CC2340R53
+
 endif
