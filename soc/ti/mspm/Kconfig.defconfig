@@ -34,4 +34,7 @@ endchoice
 
 endif # CPU_HAS_ICACHE
 
+config SYSCON
+	default y if PM
+
 endif # SOC_FAMILY_TI_MSPM
