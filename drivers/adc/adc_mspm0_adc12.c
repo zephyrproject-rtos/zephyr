@@ -25,22 +25,22 @@ LOG_MODULE_REGISTER(adc_mspm0);
 #define ADC_CONTEXT_USES_KERNEL_TIMER
 #include "adc_context.h"
 
-#define ADC_MSPM0_CHANNEL_MAX            (32)
-#define ADC_MSPM0_NUM_SAMPLE_TIMERS      2
-#define ADC_MSPM0_MAX_OVERSAMPLING       7
-#define ADC_MSPM0_RESOLUTION_14          14
-#define ADC_MSPM0_RESOLUTION_12          12
-#define ADC_MSPM0_RESOLUTION_10          10
-#define ADC_MSPM0_RESOLUTION_8           8
-#define ADC_MSPM0_VREF_MULTIPLIER        1000
-#define ADC_MSPM0_SCOMP0                 0
-#define ADC_MSPM0_SCOMP1                 1
-#define ADC_MSPM0_WAKEUP_TIME_NS         5000
+#define ADC_MSPM0_CHANNEL_MAX        (32)
+#define ADC_MSPM0_NUM_SAMPLE_TIMERS  2
+#define ADC_MSPM0_MAX_OVERSAMPLING   7
+#define ADC_MSPM0_RESOLUTION_14      14
+#define ADC_MSPM0_RESOLUTION_12      12
+#define ADC_MSPM0_RESOLUTION_10      10
+#define ADC_MSPM0_RESOLUTION_8       8
+#define ADC_MSPM0_VREF_MULTIPLIER    1000
+#define ADC_MSPM0_SCOMP0             0
+#define ADC_MSPM0_SCOMP1             1
+#define ADC_MSPM0_WAKEUP_TIME_NS     5000
 /* Longest 12-bit tSample minimum in the MSPM0 datasheets (L series, RS = 50 ohm) */
-#define ADC_MSPM0_MIN_SAMPLE_TIME_NS     156
-#define ADC_MSPM0_NS_PER_SEC             1000000000
-#define INT_VREF                         BIT(0)
-#define EXT_VREF                         BIT(1)
+#define ADC_MSPM0_MIN_SAMPLE_TIME_NS 156
+#define ADC_MSPM0_NS_PER_SEC         1000000000
+#define INT_VREF                     BIT(0)
+#define EXT_VREF                     BIT(1)
 
 /*
  * CPU_INT, GEN_EVENT and DMA_TRIG share this interrupt-controller register
@@ -449,14 +449,13 @@ static int adc_mspm0_channel_setup(const struct device *dev,
 	int sampling_time;
 	int ret = 0;
 
-	if ((ch >= config->num_channels) ||
-	    (channel_cfg->differential) ||
+	if ((ch >= config->num_channels) || (channel_cfg->differential) ||
 	    (channel_cfg->gain != ADC_GAIN_1)) {
 		return -EINVAL;
 	}
 
-	sampling_time = adc_mspm0_validate_sampling_time(dev->config,
-							 channel_cfg->acquisition_time);
+	sampling_time =
+		adc_mspm0_validate_sampling_time(dev->config, channel_cfg->acquisition_time);
 	if (sampling_time < 0) {
 		return sampling_time;
 	}
@@ -782,9 +781,9 @@ static int adc_mspm0_init(const struct device *dev)
 	return 0;
 }
 
-#define MSPM0_ADC_VREF_MV(index)								   \
+#define MSPM0_ADC_VREF_MV(index)                                                                   \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(index, vref),						   \
-		    (DT_PROP(DT_PHANDLE(DT_DRV_INST(index), vref), regulator_uv) / 1000), (0))	   \
+		    (DT_PROP(DT_PHANDLE(DT_DRV_INST(index), vref), regulator_uv) / 1000), (0))
 
 #define MSPM0_ADC_VREF(index) | MSPM0_ADC_VREF_MV(index)
 
@@ -792,8 +791,7 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 	.channel_setup = adc_mspm0_channel_setup,
 	.read = adc_mspm0_read,
 	.ref_internal = (0 DT_INST_FOREACH_STATUS_OKAY(MSPM0_ADC_VREF)),
-	IF_ENABLED(CONFIG_ADC_ASYNC, (.read_async = adc_mspm0_read_async,))
-};
+	IF_ENABLED(CONFIG_ADC_ASYNC, (.read_async = adc_mspm0_read_async,)) };
 
 #define ADC_CLOCK_DIV(x)    DT_INST_PROP(x, ti_clk_divider)
 #define ADC_DT_CLOCK_DIV(x) _CONCAT(ADC12_CTL0_SCLKDIV_VAL_DIV_BY_, ADC_CLOCK_DIV(x))
@@ -824,11 +822,11 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 		IRQ_CONNECT(DT_INST_IRQN(index), DT_INST_IRQ(index, priority), adc_mspm0_isr,      \
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		irq_enable(DT_INST_IRQN(index));                                                   \
-	}											   \
+	}                                                                                          \
 	static const struct mspm0_sys_clock mspm0_adc_sys_clock##index =                           \
-						MSPM0_CLOCK_SUBSYS_FN(index);			   \
+		MSPM0_CLOCK_SUBSYS_FN(index);                                                      \
                                                                                                    \
-	struct adc_mspm0_channel_cfg								   \
+	struct adc_mspm0_channel_cfg                                                               \
 		adc_mspm0_channel_cfg_##index[DT_INST_PROP(index, ti_num_channels)];               \
                                                                                                    \
 	static const struct adc_mspm0_cfg adc_mspm0_cfg_##index = {                                \
@@ -844,7 +842,7 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 		.auto_pwdn = DT_INST_PROP_OR(index, auto_powerdown, false),                        \
 		COND_CODE_1(DT_INST_NODE_HAS_PROP(index, vref),					   \
 		(.vref_config = DEVICE_DT_GET(DT_PHANDLE(DT_DRV_INST(index), vref)),),		   \
-		(.vref_config = NULL)) };							   \
+		(.vref_config = NULL)) };                                                   \
 	static struct adc_mspm0_data adc_mspm0_data_##index = {                                    \
 		ADC_CONTEXT_INIT_TIMER(adc_mspm0_data_##index, ctx),                               \
 		ADC_CONTEXT_INIT_LOCK(adc_mspm0_data_##index, ctx),                                \
@@ -853,6 +851,6 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(index, &adc_mspm0_init, NULL, &adc_mspm0_data_##index,               \
 			      &adc_mspm0_cfg_##index, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,       \
-			      &mspm0_driver_api);						   \
+			      &mspm0_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(MSPM0_ADC_INIT)
