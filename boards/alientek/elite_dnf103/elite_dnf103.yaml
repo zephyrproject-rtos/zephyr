@@ -1,0 +1,17 @@
+identifier: elite_dnf103
+name: STM32F103 Elite Development Board
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+ram: 64
+flash: 512
+supported:
+  - gpio
+  - uart
+  - spi
+  - i2c
+  - adc
+  - dac
+  - usbd
+vendor: alientek
