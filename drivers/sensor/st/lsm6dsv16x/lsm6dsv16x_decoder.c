@@ -178,34 +178,30 @@ static int lsm6dsv16x_decoder_get_frame_count(const uint8_t *buffer,
 	const struct lsm6dsv16x_decoder_header *header = &data->header;
 
 	if (chan_spec.chan_idx != 0) {
+		*frame_count = 0;
 		return -ENOTSUP;
 	}
 
 	if (!header->is_fifo) {
-		switch (chan_spec.chan_type) {
-		case SENSOR_CHAN_ACCEL_X:
-		case SENSOR_CHAN_ACCEL_Y:
-		case SENSOR_CHAN_ACCEL_Z:
-		case SENSOR_CHAN_ACCEL_XYZ:
-			*frame_count = rdata->has_accel ? 1 : 0;
-			return 0;
+		uint8_t channel_request;
 
-		case SENSOR_CHAN_GYRO_X:
-		case SENSOR_CHAN_GYRO_Y:
-		case SENSOR_CHAN_GYRO_Z:
-		case SENSOR_CHAN_GYRO_XYZ:
-			*frame_count = rdata->has_gyro ? 1 : 0;
-			return 0;
-
-		case SENSOR_CHAN_DIE_TEMP:
-			*frame_count = rdata->has_temp ? 1 : 0;
-			return 0;
-
-		default:
+		if (chan_spec.chan_type == SENSOR_CHAN_ALL) {
 			*frame_count = 0;
 			return -ENOTSUP;
 		}
 
+		channel_request = lsm6dsv16x_encode_channel(chan_spec.chan_type);
+		if (channel_request == 0) {
+			*frame_count = 0;
+			return -ENOTSUP;
+		}
+
+		if ((rdata->channels & channel_request) != channel_request) {
+			*frame_count = 0;
+			return -ENODATA;
+		}
+
+		*frame_count = 1;
 		return 0;
 	}
 
@@ -322,11 +318,14 @@ static int lsm6dsv16x_decoder_get_frame_count(const uint8_t *buffer,
 #endif /* CONFIG_LSM6DSV16X_SENSORHUB */
 	default:
 		*frame_count = 0;
-		break;
+		return -ENOTSUP;
 	}
+
+	return (*frame_count > 0) ? 0 : -ENODATA;
 #endif
 
-	return 0;
+	*frame_count = 0;
+	return -ENOTSUP;
 }
 
 #ifdef CONFIG_LSM6DSV16X_STREAM
@@ -406,9 +405,9 @@ static int lsm6dsv16x_decode_fifo(const uint8_t *buffer, struct sensor_chan_spec
 
 		switch (fifo_tag) {
 		case LSM6DSV16X_XL_NC_TAG: {
-			struct sensor_three_axis_data *out = data_out;
-			int16_t x, y, z;
 			const int32_t scale = accel_scaler[header->accel_fs_idx];
+			uint32_t ts_delta;
+			int16_t raw[3];
 
 			xl_count++;
 			if ((uintptr_t)buffer < *fit) {
@@ -422,24 +421,37 @@ static int lsm6dsv16x_decode_fifo(const uint8_t *buffer, struct sensor_chan_spec
 				continue;
 			}
 
-			out->readings[count].timestamp_delta =
-				(xl_count - 1) * accel_period_ns[edata->accel_batch_odr];
+			ts_delta = (xl_count - 1) * accel_period_ns[edata->accel_batch_odr];
+			raw[0] = *(const int16_t *)&buffer[1];
+			raw[1] = *(const int16_t *)&buffer[3];
+			raw[2] = *(const int16_t *)&buffer[5];
 
-			x = *(int16_t *)&buffer[1];
-			y = *(int16_t *)&buffer[3];
-			z = *(int16_t *)&buffer[5];
+			if (chan_spec.chan_type == SENSOR_CHAN_ACCEL_XYZ) {
+				struct sensor_three_axis_data *out = data_out;
 
-			out->shift = accel_range[header->accel_fs_idx];
+				out->readings[count].timestamp_delta = ts_delta;
+				out->shift = accel_range[header->accel_fs_idx];
+				out->readings[count].x =
+					Q31_SHIFT_MICROVAL(scale * raw[0], out->shift);
+				out->readings[count].y =
+					Q31_SHIFT_MICROVAL(scale * raw[1], out->shift);
+				out->readings[count].z =
+					Q31_SHIFT_MICROVAL(scale * raw[2], out->shift);
+			} else {
+				struct sensor_q31_data *out = data_out;
+				int axis = chan_spec.chan_type - SENSOR_CHAN_ACCEL_X;
 
-			out->readings[count].x = Q31_SHIFT_MICROVAL(scale * x, out->shift);
-			out->readings[count].y = Q31_SHIFT_MICROVAL(scale * y, out->shift);
-			out->readings[count].z = Q31_SHIFT_MICROVAL(scale * z, out->shift);
+				out->readings[count].timestamp_delta = ts_delta;
+				out->shift = accel_range[header->accel_fs_idx];
+				out->readings[count].value =
+					Q31_SHIFT_MICROVAL(scale * raw[axis], out->shift);
+			}
 			break;
 		}
 		case LSM6DSV16X_GY_NC_TAG: {
-			struct sensor_three_axis_data *out = data_out;
-			int16_t x, y, z;
 			const int32_t scale = gyro_scaler[header->gyro_fs];
+			uint32_t ts_delta;
+			int16_t raw[3];
 
 			gy_count++;
 			if ((uintptr_t)buffer < *fit) {
@@ -453,18 +465,31 @@ static int lsm6dsv16x_decode_fifo(const uint8_t *buffer, struct sensor_chan_spec
 				continue;
 			}
 
-			out->readings[count].timestamp_delta =
-				(gy_count - 1) * gyro_period_ns[edata->gyro_batch_odr];
+			ts_delta = (gy_count - 1) * gyro_period_ns[edata->gyro_batch_odr];
+			raw[0] = *(const int16_t *)&buffer[1];
+			raw[1] = *(const int16_t *)&buffer[3];
+			raw[2] = *(const int16_t *)&buffer[5];
 
-			x = *(int16_t *)&buffer[1];
-			y = *(int16_t *)&buffer[3];
-			z = *(int16_t *)&buffer[5];
+			if (chan_spec.chan_type == SENSOR_CHAN_GYRO_XYZ) {
+				struct sensor_three_axis_data *out = data_out;
 
-			out->shift = gyro_range[header->gyro_fs];
+				out->readings[count].timestamp_delta = ts_delta;
+				out->shift = gyro_range[header->gyro_fs];
+				out->readings[count].x =
+					Q31_SHIFT_MICROVAL(scale * raw[0], out->shift);
+				out->readings[count].y =
+					Q31_SHIFT_MICROVAL(scale * raw[1], out->shift);
+				out->readings[count].z =
+					Q31_SHIFT_MICROVAL(scale * raw[2], out->shift);
+			} else {
+				struct sensor_q31_data *out = data_out;
+				int axis = chan_spec.chan_type - SENSOR_CHAN_GYRO_X;
 
-			out->readings[count].x = Q31_SHIFT_MICROVAL(scale * x, out->shift);
-			out->readings[count].y = Q31_SHIFT_MICROVAL(scale * y, out->shift);
-			out->readings[count].z = Q31_SHIFT_MICROVAL(scale * z, out->shift);
+				out->readings[count].timestamp_delta = ts_delta;
+				out->shift = gyro_range[header->gyro_fs];
+				out->readings[count].value =
+					Q31_SHIFT_MICROVAL(scale * raw[axis], out->shift);
+			}
 			break;
 		}
 #if defined(CONFIG_LSM6DSV16X_ENABLE_TEMP)
@@ -717,7 +742,23 @@ static int lsm6dsv16x_decode_sample(const uint8_t *buffer, struct sensor_chan_sp
 	switch (chan_spec.chan_type) {
 	case SENSOR_CHAN_ACCEL_X:
 	case SENSOR_CHAN_ACCEL_Y:
-	case SENSOR_CHAN_ACCEL_Z:
+	case SENSOR_CHAN_ACCEL_Z: {
+		const int32_t scale = accel_scaler[header->accel_fs_idx];
+		int axis = chan_spec.chan_type - SENSOR_CHAN_ACCEL_X;
+
+		if (edata->has_accel == 0) {
+			return -ENODATA;
+		}
+
+		struct sensor_q31_data *out = data_out;
+
+		out->header.base_timestamp_ns = edata->header.timestamp;
+		out->header.reading_count = 1;
+		out->shift = accel_range[header->accel_fs_idx];
+		out->readings[0].value = Q31_SHIFT_MICROVAL(scale * edata->acc[axis], out->shift);
+		*fit = 1;
+		return 1;
+	}
 	case SENSOR_CHAN_ACCEL_XYZ: {
 		const int32_t scale = accel_scaler[header->accel_fs_idx];
 
@@ -740,7 +781,23 @@ static int lsm6dsv16x_decode_sample(const uint8_t *buffer, struct sensor_chan_sp
 	}
 	case SENSOR_CHAN_GYRO_X:
 	case SENSOR_CHAN_GYRO_Y:
-	case SENSOR_CHAN_GYRO_Z:
+	case SENSOR_CHAN_GYRO_Z: {
+		const int32_t scale = gyro_scaler[header->gyro_fs];
+		int axis = chan_spec.chan_type - SENSOR_CHAN_GYRO_X;
+
+		if (edata->has_gyro == 0) {
+			return -ENODATA;
+		}
+
+		struct sensor_q31_data *out = data_out;
+
+		out->header.base_timestamp_ns = edata->header.timestamp;
+		out->header.reading_count = 1;
+		out->shift = gyro_range[header->gyro_fs];
+		out->readings[0].value = Q31_SHIFT_MICROVAL(scale * edata->gyro[axis], out->shift);
+		*fit = 1;
+		return 1;
+	}
 	case SENSOR_CHAN_GYRO_XYZ: {
 		const int32_t scale = gyro_scaler[header->gyro_fs];
 
@@ -811,17 +868,19 @@ static int lsm6dsv16x_decoder_get_size_info(struct sensor_chan_spec chan_spec, s
 	case SENSOR_CHAN_ACCEL_X:
 	case SENSOR_CHAN_ACCEL_Y:
 	case SENSOR_CHAN_ACCEL_Z:
-	case SENSOR_CHAN_ACCEL_XYZ:
 	case SENSOR_CHAN_GYRO_X:
 	case SENSOR_CHAN_GYRO_Y:
 	case SENSOR_CHAN_GYRO_Z:
+#if defined(CONFIG_LSM6DSV16X_ENABLE_TEMP)
+	case SENSOR_CHAN_DIE_TEMP:
+#endif
+		*base_size = sizeof(struct sensor_q31_data);
+		*frame_size = sizeof(struct sensor_q31_sample_data);
+		return 0;
+	case SENSOR_CHAN_ACCEL_XYZ:
 	case SENSOR_CHAN_GYRO_XYZ:
 		*base_size = sizeof(struct sensor_three_axis_data);
 		*frame_size = sizeof(struct sensor_three_axis_sample_data);
-		return 0;
-	case SENSOR_CHAN_DIE_TEMP:
-		*base_size = sizeof(struct sensor_q31_data);
-		*frame_size = sizeof(struct sensor_q31_sample_data);
 		return 0;
 	default:
 		return -ENOTSUP;
