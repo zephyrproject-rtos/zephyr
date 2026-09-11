@@ -178,34 +178,30 @@ static int lsm6dsv16x_decoder_get_frame_count(const uint8_t *buffer,
 	const struct lsm6dsv16x_decoder_header *header = &data->header;
 
 	if (chan_spec.chan_idx != 0) {
+		*frame_count = 0;
 		return -ENOTSUP;
 	}
 
 	if (!header->is_fifo) {
-		switch (chan_spec.chan_type) {
-		case SENSOR_CHAN_ACCEL_X:
-		case SENSOR_CHAN_ACCEL_Y:
-		case SENSOR_CHAN_ACCEL_Z:
-		case SENSOR_CHAN_ACCEL_XYZ:
-			*frame_count = rdata->has_accel ? 1 : 0;
-			return 0;
+		uint8_t channel_request;
 
-		case SENSOR_CHAN_GYRO_X:
-		case SENSOR_CHAN_GYRO_Y:
-		case SENSOR_CHAN_GYRO_Z:
-		case SENSOR_CHAN_GYRO_XYZ:
-			*frame_count = rdata->has_gyro ? 1 : 0;
-			return 0;
-
-		case SENSOR_CHAN_DIE_TEMP:
-			*frame_count = rdata->has_temp ? 1 : 0;
-			return 0;
-
-		default:
+		if (chan_spec.chan_type == SENSOR_CHAN_ALL) {
 			*frame_count = 0;
 			return -ENOTSUP;
 		}
 
+		channel_request = lsm6dsv16x_encode_channel(chan_spec.chan_type);
+		if (channel_request == 0) {
+			*frame_count = 0;
+			return -ENOTSUP;
+		}
+
+		if ((rdata->channels & channel_request) != channel_request) {
+			*frame_count = 0;
+			return -ENODATA;
+		}
+
+		*frame_count = 1;
 		return 0;
 	}
 
@@ -322,11 +318,14 @@ static int lsm6dsv16x_decoder_get_frame_count(const uint8_t *buffer,
 #endif /* CONFIG_LSM6DSV16X_SENSORHUB */
 	default:
 		*frame_count = 0;
-		break;
+		return -ENOTSUP;
 	}
-#endif
 
 	return 0;
+#else
+	*frame_count = 0;
+	return -ENOTSUP;
+#endif
 }
 
 #ifdef CONFIG_LSM6DSV16X_STREAM
@@ -353,7 +352,7 @@ static int lsm6dsv16x_decode_fifo(const uint8_t *buffer, struct sensor_chan_spec
 
 	/* count total FIFO word for each tag */
 	ret = lsm6dsv16x_decoder_get_frame_count(buffer, chan_spec, &tot_chan_fifo_words);
-	if (ret < 0) {
+	if (ret < 0 || tot_chan_fifo_words == 0) {
 		return 0;
 	}
 
