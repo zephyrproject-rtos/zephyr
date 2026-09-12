@@ -1790,3 +1790,8 @@ test_i2c_vl53l4cd: vl53l4cd@e9 {
 	compatible = "st,vl53l4cd";
 	reg = <0xe9>;
 };
+
+test_i2c_tmf8801: tmf8801@ea {
+	compatible = "ams,tmf8801";
+	reg = <0xea>;
+};
