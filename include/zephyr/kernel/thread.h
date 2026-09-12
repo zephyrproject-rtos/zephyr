@@ -307,7 +307,7 @@ struct k_thread {
 	struct z_poller poller;
 #endif /* CONFIG_POLL */
 
-#if defined(CONFIG_WAITQ_SCALABLE) && (defined(CONFIG_EVENTS) || defined(CONFIG_USERSPACE))
+#if defined(CONFIG_WAITQ_SCALABLE)
 	/**
 	 * Some operations which satisfy wait conditions need to build a list of
 	 * threads that should be woken up. This field serves as a link to place
@@ -317,7 +317,7 @@ struct k_thread {
 	 * - k_futex_wake() when rbtree waitqs are used (for the same reason)
 	 */
 	struct k_thread *next_wake_link;
-#endif /* CONFIG_WAITQ_SCALABLE && (CONFIG_EVENTS || CONFIG_USERSPACE) */
+#endif /* CONFIG_WAITQ_SCALABLE */
 
 #if defined(CONFIG_EVENTS)
 	uint32_t   events; /* dual purpose - wait on and then received */
