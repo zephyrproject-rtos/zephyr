@@ -176,6 +176,7 @@ int z_impl_k_futex_wake(struct k_futex *futex, bool wake_all)
 	return walk_data.woken;
 }
 
+#ifdef CONFIG_USERSPACE
 static inline int z_vrfy_k_futex_wake(struct k_futex *futex, bool wake_all)
 {
 	if (K_SYSCALL_MEMORY_WRITE(futex, sizeof(struct k_futex)) != 0) {
@@ -185,6 +186,7 @@ static inline int z_vrfy_k_futex_wake(struct k_futex *futex, bool wake_all)
 	return z_impl_k_futex_wake(futex, wake_all);
 }
 #include <zephyr/syscalls/k_futex_wake_mrsh.c>
+#endif
 
 int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_t timeout)
 {
@@ -220,6 +222,7 @@ int z_impl_k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_
 	return ret;
 }
 
+#ifdef CONFIG_USERSPACE
 static inline int z_vrfy_k_futex_wait(struct k_futex *futex, atomic_val_t expected,
 				      k_timeout_t timeout)
 {
@@ -230,3 +233,4 @@ static inline int z_vrfy_k_futex_wait(struct k_futex *futex, atomic_val_t expect
 	return z_impl_k_futex_wait(futex, expected, timeout);
 }
 #include <zephyr/syscalls/k_futex_wait_mrsh.c>
+#endif

@@ -2902,7 +2902,6 @@ __syscall void *k_queue_peek_tail(struct k_queue *queue);
 
 /** @} */
 
-#ifdef CONFIG_USERSPACE
 /**
  * @brief futex structure
  *
@@ -2910,7 +2909,8 @@ __syscall void *k_queue_peek_tail(struct k_queue *queue);
  * to minimize kernel involvement. Uncontended operation relies
  * only on atomic access to shared memory. k_futex live in user
  * memory so that any address can be used as long as the thread
- * has access to the underlying memory.
+ * has access to the underlying memory. Futexes do not require
+ * @kconfig{CONFIG_USERSPACE}.
  */
 struct k_futex {
 	/**
@@ -2971,7 +2971,6 @@ __syscall int k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeo
 __syscall int k_futex_wake(struct k_futex *futex, bool wake_all);
 
 /** @} */
-#endif
 
 /**
  * @defgroup event_apis Event APIs
