@@ -56,8 +56,9 @@
 	};
 
 	soc {
-		peripheral@50000000 {
-			ranges = <0x0 0x50000000 0x10000000>;
+		peripheral@51000000 {
+			ranges = <0x0000000 0x51000000 0x1000000>,
+				 <0x8000000 0x59100000 0x1000000>;
 			#address-cells = <1>;
 			#size-cells = <1>;
 
