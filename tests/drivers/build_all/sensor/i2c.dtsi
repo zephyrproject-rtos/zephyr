@@ -1832,3 +1832,8 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_tmf8801: tmf8801@eb {
+	compatible = "ams,tmf8801";
+	reg = <0xeb>;
+};
