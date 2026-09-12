@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	dma_test_dma0: dma-test-dma0 {
+		compatible = "test-dma-memory-to-memory";
+		dma = <&dma0>;
+		channel-link;
+		scatter-gather;
+		cyclic;
+	};
+};
+
+&dma0 {
+	status = "okay";
+};
