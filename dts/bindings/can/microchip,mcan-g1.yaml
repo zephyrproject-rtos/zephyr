@@ -1,15 +1,20 @@
-# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
-title: Microchip M_CAN FD Controller (Group 1)
+
+title: Microchip M_CAN G1 CAN FD controller
 
 description: |
-  Microchip M_CAN CAN FD controller
+  Microchip M_CAN G1.
 
-  Unified binding for all Microchip MCUs using the Bosch M_CAN IP core
-  (ISO 11898-1:2015, CAN 2.0 part A/B, CAN FD).
+  A Bosch M_CAN core inside a Microchip wrapper. The wrapper registers occupy
+  the first 0x100 bytes of the peripheral and hold CTRLA, CTRLB, the bus error
+  and debug interrupt registers and SYNCBUSY; the M_CAN core starts at 0x100.
+  The two reg entries name that split.
 
-  Supported families:
-    - PIC32CK SG/GC series
+  Supported families: PIC32CM SG/GC.
+
+  Group g1 CAN driver supports following hardware peripherals:
+    - module name="CAN" id="05010" name2="can_fd_apb_v1" version="1a0"
 
 compatible: "microchip,mcan-g1"
 
@@ -21,34 +26,33 @@ properties:
   reg:
     required: true
 
+  reg-names:
+    required: true
+    description: |
+      Two entries: "wrapper", the Microchip wrapper registers, and "m_can",
+      the Bosch M_CAN core.
+
   interrupts:
     required: true
 
-  clocks:
+  interrupt-names:
     required: true
     description: |
-      Phandles to the clock controllers. Must provide two clocks:
-        1. MCLK (AHB bus clock) - required for bus access
-        2. GCLK (peripheral clock) - core clock for CAN timing
+      Three entries: "int0" and "int1", the two M_CAN interrupt lines, and
+      "berr", the Microchip AHB bus error and debug interrupt that sits
+      outside the core.
+
+  clocks:
+    required: true
 
   clock-names:
     required: true
     description: |
-      Clock names for the CAN peripheral. Must include:
-        - "mclk" for the AHB bus clock (MCLK peripheral)
-        - "gclk" for the peripheral clock (GCLK peripheral)
+      Two entries: "mclk", the peripheral bus clock, and "gclk", the generic
+      clock feeding the M_CAN core.
 
-examples:
-  - |
-    can0: can@deadbeef {
-        compatible = "microchip,mcan-g1";
-        reg = <0xdeadbeef 0x100>;
-        interrupts = <143 0>;
-        clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_CAN0_AHB>,
-                 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_CAN0>;
-        clock-names = "mclk", "gclk";
-        bosch,mram-cfg = <0x0 28 8 3 3 0 3 3>;
-        pinctrl-0 = <&can0_default>;
-        pinctrl-names = "default";
-        status = "disabled";
-    };
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
