@@ -227,6 +227,7 @@ config SYS_CLOCK_NANOSLEEP_RESTART
 
 rsource "Kconfig.atomics"
 rsource "Kconfig.cbprintf"
+rsource "Kconfig.sys_mutex"
 rsource "zvfs/Kconfig"
 rsource "cpu_load/Kconfig"
 
