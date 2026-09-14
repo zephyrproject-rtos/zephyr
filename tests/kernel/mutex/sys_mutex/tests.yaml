@@ -1,5 +1,7 @@
+common:
+  ignore_faults: true
 tests:
-  kernel.mutex.system.k_mutex:
+  kernel.mutex.system:
     filter: CONFIG_ARCH_HAS_USERSPACE
     arch_exclude:
       - posix
