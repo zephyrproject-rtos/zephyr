@@ -157,6 +157,12 @@ Libraries / Subsystems
   * Deprecated :c:func:`boot_fetch_active_slot` in favor of :c:func:`boot_fetch_active_slot_area_id`
     (:github:`120323`).
 
+* DSP
+
+  * Added complex and real FFT functions in Q15, Q31, float16 and float32 to the
+    :ref:`DSP API <zdsp_api>`, such as :c:func:`zdsp_cfft_q15` and
+    :c:func:`zdsp_rfft_fast_f32`.
+
 * FIDO2
 
   * Added a PSA Protected Storage backend, enabled with
