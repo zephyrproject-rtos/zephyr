@@ -13,6 +13,16 @@ properties:
     const: 1
     description: Number of items to expect in a counter alarm specifier
 
+  dmas:
+    description: |
+      DMA specifiers for buffered capture channels. Each entry streams one
+      timer capture/compare register into an application timestamp buffer.
+
+  dma-names:
+    description: |
+      Names matching the DMA specifiers. Use "cc1" through "cc4" to associate
+      each DMA entry with a timer capture/compare channel.
+
 counter-alarm-cells:
   - channel
 
