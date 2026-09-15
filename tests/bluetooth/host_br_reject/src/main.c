@@ -27,6 +27,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
+#include "host/conn_internal.h"
 #include "host/classic/sco_internal.h"
 
 #define DT_DRV_COMPAT zephyr_bt_hci_test
