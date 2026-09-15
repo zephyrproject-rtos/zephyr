@@ -44,7 +44,7 @@ static struct k_spinlock pm_notifier_lock;
  * reprogram its hardware on that call, so keep making it under the same
  * conditions.
  */
-void __weak sys_clock_idle_enter(uint32_t ticks)
+void __weak sys_clock_idle_enter(sys_clock_ticks_t ticks)
 {
 	uint32_t exit_latency_ticks =
 		EXIT_LATENCY_US_TO_TICKS(z_cpus_pm_state[CPU_ID]->exit_latency_us);
@@ -255,9 +255,10 @@ bool pm_system_suspend(int32_t kernel_ticks)
 	 * sys_clock_idle_exit(). A real deadline is brought forward to
 	 * accommodate the time the CPU needs to fully wake up.
 	 */
-	uint32_t idle_ticks = (ticks == K_TICKS_FOREVER)
-		? SYS_CLOCK_IDLE_FOREVER
-		: (uint32_t)MAX(0, (int64_t)ticks - (int64_t)exit_latency_ticks);
+	sys_clock_ticks_t idle_ticks =
+		(ticks == K_TICKS_FOREVER)
+			? SYS_CLOCK_IDLE_FOREVER
+			: (sys_clock_ticks_t)MAX(0, (int64_t)ticks - (int64_t)exit_latency_ticks);
 
 	key = sys_clock_lock();
 	sys_clock_idle_enter(idle_ticks);
