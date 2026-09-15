@@ -111,6 +111,13 @@
 #define ADXL367_AXIS_MASK	0x43u  /* Axis Mask Register */
 #define ADXL367_STATUS_COPY	0x44u  /* Status Copy Register */
 #define ADXL367_STATUS2		0x45u  /* Status 2 Register */
+#define ADXL367_PED_STEP_CNT_H	0x47u  /* Pedometer Step Count [15:8] (ADXL366) */
+#define ADXL367_PED_STEP_CNT_L	0x48u  /* Pedometer Step Count [7:0] (ADXL366) */
+#define ADXL367_PED_CTL		0x49u  /* Pedometer Control (ADXL366) */
+#define ADXL367_PED_THRESH_H	0x4Au  /* Pedometer Threshold [14:8] (ADXL366) */
+#define ADXL367_PED_THRESH_L	0x4Bu  /* Pedometer Threshold [7:0] (ADXL366) */
+#define ADXL367_PED_SENS_H	0x4Cu  /* Pedometer Sensitivity [14:8] (ADXL366) */
+#define ADXL367_PED_SENS_L	0x4Du  /* Pedometer Sensitivity [7:0] (ADXL366) */
 
 #define ADXL367_DEVID_VAL	0xADu  /* Analog Devices accelerometer ID */
 #define ADXL367_MST_DEVID_VAL	0x1Du  /* Analog Devices MEMS device ID */
@@ -142,6 +149,16 @@
 #define ADXL367_ACT_INACT_CTL_INACT_EN_MSK		BIT(2)
 #define ADXL367_ACT_INACT_CTL_ACT_REF_MSK		BIT(1)
 #define ADXL367_ACT_INACT_CTL_ACT_EN_MSK		BIT(0)
+
+/* ADXL367_PED_CTL (ADXL366) */
+#define ADXL367_PED_CTL_RESET_STEP_MSK			BIT(2)
+#define ADXL367_PED_CTL_EN_MSK				BIT(0)
+
+/* ADXL367_PED_THRESH_H / ADXL367_PED_SENS_H high-byte field (bits [14:8]) */
+#define ADXL367_PED_HIGH_MSK				GENMASK(6, 0)
+
+/* Largest pedometer threshold or sensitivity value (15 bits) */
+#define ADXL367_PED_LEVEL_MAX				0x7FFF
 
 /* ADXL367_ACT_INACT_CTL_INACT_EN options */
 #define ADXL367_NO_INACTIVITY_DETECTION_ENABLED		0x0
@@ -336,6 +353,7 @@ struct adxl367_transfer_function {
 struct adxl367_data {
 	struct adxl367_xyz_accel_data sample;
 	int16_t temp_val;
+	uint16_t steps;
 	const struct adxl367_transfer_function *hw_tf;
 	struct adxl367_fifo_config fifo_config;
 	enum adxl367_act_proc_mode act_proc_mode;
