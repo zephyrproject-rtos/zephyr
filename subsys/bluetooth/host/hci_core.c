@@ -69,6 +69,10 @@
 #include "settings.h"
 #include "smp.h"
 
+#if defined(CONFIG_BT_CLASSIC)
+#include "classic/sco_internal.h"
+#endif
+
 #if defined(CONFIG_BT_DF)
 #include "direction_internal.h"
 #endif /* CONFIG_BT_DF */
@@ -3780,6 +3784,10 @@ static int set_flow_control(void)
 	(void)memset(hbs, 0, sizeof(*hbs));
 	hbs->acl_mtu = sys_cpu_to_le16(CONFIG_BT_BUF_ACL_RX_SIZE);
 	hbs->acl_pkts = sys_cpu_to_le16(BT_BUF_HCI_ACL_RX_COUNT);
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+	hbs->sco_mtu = CONFIG_BT_SCO_RX_BUF_SIZE;
+	hbs->sco_pkts = sys_cpu_to_le16(CONFIG_BT_SCO_RX_BUF_COUNT);
+#endif /* CONFIG_BT_VOICE_OVER_HCI */
 
 	err = bt_hci_cmd_send_sync(BT_HCI_OP_HOST_BUFFER_SIZE, net_buf_take_plain(&buf), NULL);
 	if (err) {
@@ -6579,6 +6587,11 @@ static int bt_recv_unsafe(struct net_buf *buf)
 		rx_queue_put(buf);
 		return 0;
 #endif /* CONFIG_BT_ISO */
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+	case BT_HCI_H4_SCO:
+		rx_queue_put(buf);
+		return 0;
+#endif /* CONFIG_BT_VOICE_OVER_HCI */
 	default:
 		LOG_ERR("Invalid buf type %u", type);
 		return -EINVAL;
@@ -6723,6 +6736,11 @@ static void rx_work_handler(struct k_work *work)
 		hci_iso(buf);
 		break;
 #endif /* CONFIG_BT_ISO */
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+	case BT_HCI_H4_SCO:
+		hci_sco(buf);
+		break;
+#endif /* CONFIG_BT_VOICE_OVER_HCI */
 	case BT_HCI_H4_EVT:
 		hci_event(buf);
 		break;
