@@ -20,6 +20,14 @@ config COUNTER_CAPTURE
 	  interrupt on the event. This feature is not supported by all
 	  counter drivers.
 
+config COUNTER_CAPTURE_MULTIPLE
+	bool"Provide API for counter capture multiple [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	depends on COUNTER_CAPTURE
+	help
+	  Selected by counter drivers that can capture multiple event timestamps
+	  into an application-provided buffer and report them in one callback.
+
 config COUNTER_SUPPORTS_CAPTURE
 	bool
 	help
