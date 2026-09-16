@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 2.1.1
+ * @version 2.2.0
  * @ingroup bluetooth
  * @{
  */
@@ -1172,6 +1172,7 @@ struct bt_conn_sco_info {
 	uint8_t link_type; /**< SCO link type */
 	uint8_t air_mode;  /**< SCO air mode (codec type) */
 	uint8_t mtu;       /**< SCO MTU over HCI, or 0 if voice over HCI is unavailable */
+	uint8_t interval;  /**< Transmission interval in slots, only valid for eSCO links */
 };
 
 enum {
