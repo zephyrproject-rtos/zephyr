@@ -23,6 +23,8 @@ manifest:
       url-base: https://github.com/zephyrproject-rtos
     - name: babblesim
       url-base: https://github.com/BabbleSim
+    - name: nxp
+      url-base: https://github.com/nxp-mcuxpresso
 
   group-filter: [-babblesim, -optional, -testing]
 
@@ -213,7 +215,7 @@ manifest:
       groups:
         - hal
     - name: hal_nxp
-      revision: 1a8937f3f8dfe5c68f59cc2a0c0c0fccdb096650
+      revision: pull/819/head
       path: modules/hal/nxp
       groups:
         - hal
@@ -376,6 +378,10 @@ manifest:
     - name: reqmgmt
       path: doc/reqmgmt
       revision: c6803e9b4e9bf9ae7fad3c7cd85dbf35d0d09ede
+    - name: rpmsg-lite
+      remote: nxp
+      revision: cd444ceee7067c193dcd3771fc9d2571321d9104
+      path: modules/lib/rpmsg-lite
     - name: segger
       revision: 50892fdbcf2f570e67baa72b8894a66b16946f72
       path: modules/debug/segger
