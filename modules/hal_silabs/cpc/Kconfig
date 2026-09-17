@@ -1,0 +1,35 @@
+# Copyright (c) 2026 Silicon Laboratories Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config SILABS_CPC
+	bool
+	select SILABS_SISDK_SLIST if HAS_SILABS_SISDK
+	# The frame pools come from malloc(), which the minimal libc lacks
+	select REQUIRES_FULL_LIBC
+	help
+	  Build the Silicon Labs CPC (Co-Processor Communication) core in the
+	  primary role. Selected by drivers that talk to a Silicon Labs
+	  co-processor over CPC.
+
+if SILABS_CPC
+
+config SILABS_CPC_THREAD_STACK_SIZE
+	int "Stack size of the thread of a CPC bus"
+	default 2048
+	help
+	  Each CPC bus runs a thread that dispatches the frames between the
+	  transport and the endpoints.
+
+config SILABS_CPC_THREAD_PRIORITY
+	int "Preemptive priority of the thread of a CPC bus"
+	range 0 NUM_PREEMPT_PRIORITIES
+	default 5
+	help
+	  The value is passed to K_PRIO_PREEMPT(), so it must stay below
+	  NUM_PREEMPT_PRIORITIES.
+
+module = SILABS_CPC
+module-str = silabs_cpc
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # SILABS_CPC
