@@ -16,6 +16,7 @@
 	aliases {
 		watchdog0 = &wdt0;
 		rtc = &rtc;
+		counter = &counterg12_0;
 	};
 
 	chosen {
@@ -84,5 +85,13 @@
 	current-speed = <115200>;
 	pinctrl-0 = <&uc12_tx_pa10 &uc12_rx_pa11>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&timg12_0 {
+	status = "okay";
+};
+
+&counterg12_0 {
 	status = "okay";
 };
