@@ -326,10 +326,9 @@ static int cmd_perf_print(const struct shell *sh, size_t argc, char **argv)
 	"Usage: record <duration> <frequency> [thread_id]\n"                                       \
 	"  thread_id: optional thread ID in hex format to trace specific thread"
 
-SHELL_STATIC_SUBCMD_SET_CREATE(
-	m_sub_perf, SHELL_CMD_ARG(record, NULL, CMD_HELP_RECORD, cmd_perf_record, 3, 1),
-	SHELL_CMD_ARG(printbuf, NULL, "Print the perf buffer", cmd_perf_print, 0, 0),
-	SHELL_CMD_ARG(clear, NULL, "Clear the perf buffer", cmd_perf_clear, 0, 0),
-	SHELL_CMD_ARG(info, NULL, "Print the perf info", cmd_perf_info, 0, 0),
-	SHELL_SUBCMD_SET_END);
+SHELL_SUBCMD_SET_CREATE(m_sub_perf, (perf));
+SHELL_SUBCMD_ADD((perf), record, NULL, CMD_HELP_RECORD, cmd_perf_record, 3, 1);
+SHELL_SUBCMD_ADD((perf), printbuf, NULL, "Print the perf buffer", cmd_perf_print, 0, 0);
+SHELL_SUBCMD_ADD((perf), clear, NULL, "Clear the perf buffer", cmd_perf_clear, 0, 0);
+SHELL_SUBCMD_ADD((perf), info, NULL, "Print the perf info", cmd_perf_info, 0, 0);
 SHELL_CMD_ARG_REGISTER(perf, &m_sub_perf, "Lightweight profiler", NULL, 0, 0);
