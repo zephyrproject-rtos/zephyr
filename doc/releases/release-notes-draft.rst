@@ -486,6 +486,12 @@ Libraries / Subsystems
       groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
       :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
 
+* Profiling
+
+  * Added a :ref:`performance event subsystem <profiling-perf>` with provider-based event
+    discovery, standalone event counting sessions, supervisor-only C APIs, and optional
+    ``perf list`` and ``perf stat`` shell commands.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
