@@ -35,6 +35,7 @@ void test_mocks_init(void)
 {
 	mock_cap_initiator_init();
 	mock_bap_unicast_client_set_disable_err(NULL, 0);
+	mock_bap_unicast_client_set_started_before_connected(false);
 }
 
 void test_mocks_cleanup(void)
