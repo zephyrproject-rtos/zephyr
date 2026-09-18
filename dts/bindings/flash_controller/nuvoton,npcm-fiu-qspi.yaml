@@ -1,0 +1,37 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+    Properties defining the NPCM Quad-SPI peripheral of Flash Interface Unit (FIU).
+    A npcm quad-fiu-spi dt node would typically looks like:
+
+        &qspi_fiu0 {
+            status = "okay";
+            ranges = <0x0 0x70000000 DT_SIZE_M(32)>;
+
+            ext_flash_shd: shd-flash@0 {
+                status = "okay";
+                reg = <0x0 DT_SIZE_M(32)>;
+                qspi-flags = <NPCM_QSPI_SW_CS1>;
+                ...
+            };
+        };
+
+    The ranges property maps the child flash address space to the Direct
+    Read Access (memory-mapped) windows. The chip select of each flash is
+    given by its qspi-flags property.
+
+compatible: "nuvoton,npcm-fiu-qspi"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+bus: qspi
+
+properties:
+  reg:
+    required: true
+    description: |
+      Two register blocks: the FIU core registers first, then the FIU host
+      registers.
+  clocks:
+    required: true
