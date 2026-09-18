@@ -196,6 +196,9 @@ static void i2c_max32_isr_controller(const struct device *dev, mxc_i2c_regs_t *i
 	MXC_I2C_ClearFlags(i2c, ADI_MAX32_I2C_INT_FL0_MASK, ADI_MAX32_I2C_INT_FL1_MASK);
 	txfifolevel = Wrap_MXC_I2C_GetTxFIFOLevel(i2c);
 
+	/* Status flags are set whether or not their interrupt is enabled */
+	int_fl0 &= int_en0;
+
 	if (int_fl0 & ADI_MAX32_I2C_INT_FL0_ERR) {
 		data->err = -EIO;
 		Wrap_MXC_I2C_SetIntEn(i2c, 0, 0);
