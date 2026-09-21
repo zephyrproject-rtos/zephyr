@@ -21,6 +21,9 @@
 
 #include <cy_sysclk.h>
 #include <cy_gpio.h>
+#if defined(CONFIG_SOC_SERIES_PSB3)
+#include <cy_syspm_pdcm.h>
+#endif
 
 #define DT_DRV_COMPAT infineon_fixed_clock
 
@@ -60,6 +63,8 @@ static void clock_startup_error(uint32_t error)
 #elif defined(CONFIG_SOC_SERIES_PSE84)
 #define DPLL_LP0 SRSS_DPLL_LP_0_PATH_NUM
 #define DPLL_LP1 SRSS_DPLL_LP_1_PATH_NUM
+#elif defined(CONFIG_SOC_SERIES_PSB3)
+#define DPLL_LP0 SRSS_DPLL_LP_0_PATH_NUM
 #endif
 #endif
 
@@ -74,6 +79,20 @@ static void clk_dpll_lp_init(uint32_t dpll_lp, cy_stc_dpll_lp_config_t dpll_lp_c
 #if !defined(CY_PDL_TZ_ENABLED)
 	if (Cy_SysClk_PllIsEnabled(dpll_lp)) {
 		return;
+	}
+#endif
+
+#if defined(CONFIG_SOC_SERIES_PSB3)
+	/*
+	 * Register SYSCPUSS and RRAM power-domain dependencies on DPLL_0 via
+	 * the PDCM resource map so DPLL_0 stays active while either domain
+	 * is powered.
+	 */
+	if ((Cy_SysPm_PDResourceMapEnable(CY_PD_PDCM_SYSCPUSS, CY_SYSPM_PD_RESOURCE_DPLL_0, true) !=
+	     CY_SYSPM_SUCCESS) ||
+	    (Cy_SysPm_PDResourceMapEnable(CY_PD_PDCM_RRAM, CY_SYSPM_PD_RESOURCE_DPLL_0, true) !=
+	     CY_SYSPM_SUCCESS)) {
+		clock_startup_error(CY_CFG_SYSCLK_PLL_ERROR);
 	}
 #endif
 
@@ -161,12 +180,12 @@ static int fixed_rate_clk_init(const struct device *dev)
 		 * If increasing frequency this must be done before the adjustment.
 		 */
 		if (config->rate > imo_freq) {
-			Cy_SysLib_SetWaitStates(config->rate/1000000UL);
+			Cy_SysLib_SetWaitStates(config->rate / 1000000UL);
 		}
 		int err = Cy_SysClk_ImoSetFrequency(config->rate);
 
 		if (config->rate < imo_freq) {
-			Cy_SysLib_SetWaitStates(config->rate/1000000UL);
+			Cy_SysLib_SetWaitStates(config->rate / 1000000UL);
 		}
 
 		/* "touch" err to avoid a warning with asserts turned off */
@@ -351,6 +370,41 @@ static int fixed_rate_clk_init(const struct device *dev)
 		.kpInt = 0x8U,                                                                     \
 		.kpFrac = 0x9U,                                                                    \
 		.kpSscg = 0x7U,                                                                    \
+	},
+#elif defined(CONFIG_SOC_SERIES_PSB3)
+#define DPLL_LP_INIT(n)                                                                            \
+	.dpll_lp_config = {                                                                        \
+		.feedbackDiv = DT_INST_PROP_OR(n, feedback_div, 0),                                \
+		.referenceDiv = DT_INST_PROP_OR(n, reference_div, 0),                              \
+		.outputDiv = DT_INST_PROP_OR(n, output_div, 0),                                    \
+		.pllDcoMode = DT_INST_PROP_OR(n, dco_mode_enable, false),                          \
+		.outputMode = CY_SYSCLK_FLLPLL_OUTPUT_AUTO,                                        \
+		.fracDiv = DT_INST_PROP_OR(n, fraction_div, 0),                                    \
+		.fracDitherEn = false,                                                             \
+		.fracEn = true,                                                                    \
+		.sscgDepth = 0x0U,                                                                 \
+		.sscgRate = 0x0U,                                                                  \
+		.sscgDitherEn = 0x0U,                                                              \
+		.sscgMode = 0x0U,                                                                  \
+		.sscgEn = 0x0U,                                                                    \
+		.dcoCode = 0xFU,                                                                   \
+		.disableBias = 0x0U,                                                               \
+		.pllTg = 0x0U,                                                                     \
+		.kiInt = 0x28U,                                                                    \
+		.kpInt = 0x20U,                                                                    \
+		.kiAccInt = 0x27U,                                                                 \
+		.kpAccInt = 0x23U,                                                                 \
+		.pwrupAccInt = 0U,                                                                 \
+		.kiFrac = 0x2CU,                                                                   \
+		.kpFrac = 0x24U,                                                                   \
+		.kiAccFrac = 0x27U,                                                                \
+		.kpAccFrac = 0x1CU,                                                                \
+		.pwrupAccFrac = 0U,                                                                \
+		.kiSscg = 0x1CU,                                                                   \
+		.kpSscg = 0x1CU,                                                                   \
+		.kiAccSscg = 0x27U,                                                                \
+		.kpAccSscg = 0x23U,                                                                \
+		.pwrupAccSscg = 0x0U,                                                              \
 	},
 #endif
 #else
