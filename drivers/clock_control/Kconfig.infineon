@@ -18,7 +18,7 @@ config CLOCK_CONTROL_IFX_FIXED_CLOCK
 	default y
 	depends on DT_HAS_INFINEON_FIXED_CLOCK_ENABLED
 	help
-	  This option enables the Fixed clock driver for Infineon CAT1 family.
+	  This option enables the fixed clock driver for Infineon MCUs.
 
 config INFINEON_SYSCLK_LOCK_NONE
 	bool
