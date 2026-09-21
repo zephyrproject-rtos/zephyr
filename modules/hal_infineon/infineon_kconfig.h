@@ -171,6 +171,34 @@
 
 #endif /* CONFIG_SOC_DIE_PSC3M8 */
 
+#if defined(CONFIG_SOC_SERIES_PSB3)
+
+#ifndef COMPONENT_CM33
+#define COMPONENT_CM33
+#endif
+#ifndef CORE_NAME_CM33_0
+#define CORE_NAME_CM33_0
+#endif
+
+#if defined(CONFIG_TRUSTED_EXECUTION_SECURE)
+#ifndef COMPONENT_SECURE_DEVICE
+#define COMPONENT_SECURE_DEVICE
+#endif
+#endif
+
+#if defined(CONFIG_SOC_PSB3014)
+#ifndef PSB3014
+#define PSB3014
+#endif
+#endif
+
+/* SRF needs the mtb-srf middleware, which is not built for this target. */
+#ifndef CY_SRF_DISABLE
+#define CY_SRF_DISABLE
+#endif
+
+#endif /* CONFIG_SOC_SERIES_PSB3 */
+
 #if defined(CONFIG_SOC_SERIES_PSOC4100TP)
 
 /*
