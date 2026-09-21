@@ -49,3 +49,15 @@ if(CONFIG_SOC_SERIES_PSC3)
     zephyr_library_sources(${zephyr_ifx_cycfg_dir}/ifx_cycfg_init.c)
   endif()
 endif()
+
+if(CONFIG_SOC_SERIES_PSB3)
+
+  if(CONFIG_BOARD_KIT_PSB3014_EVAL)
+    set(zephyr_ifx_cycfg_dir ${ZEPHYR_HAL_INFINEON_MODULE_DIR}/zephyr-ifx-cycfg/kit_psb3014_eval)
+  else()
+    message(FATAL_ERROR "No supported board selected.")
+  endif()
+
+  zephyr_include_directories(${zephyr_ifx_cycfg_dir})
+  zephyr_library_sources(${zephyr_ifx_cycfg_dir}/ifx_cycfg_init.c)
+endif()

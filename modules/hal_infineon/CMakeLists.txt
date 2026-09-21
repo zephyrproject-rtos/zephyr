@@ -8,6 +8,7 @@ if(CONFIG_HAS_XMCLIB
   OR CONFIG_SOC_FAMILY_PSOC6_LEGACY
   OR CONFIG_SOC_FAMILY_INFINEON_CAT1
   OR CONFIG_SOC_FAMILY_INFINEON_EDGE
+  OR CONFIG_SOC_FAMILY_INFINEON_CONNECT
   OR CONFIG_SOC_FAMILY_INFINEON_PSOC4)
 
   zephyr_library_named(modules_hal_infineon)
@@ -91,6 +92,22 @@ if(CONFIG_SOC_FAMILY_INFINEON_EDGE)
     zephyr_compile_definitions(COMPONENT_NON_SECURE_DEVICE)
   endif()
 
+endif()
+
+if(CONFIG_SOC_FAMILY_INFINEON_CONNECT)
+  # PDL sources here do not pull in infineon_kconfig.h, so repeat what it
+  # sets for drivers/ - both need the same macros to see a consistent header.
+  zephyr_library_compile_definitions_ifdef(CONFIG_CPU_CORTEX_M33 COMPONENT_CM33)
+  zephyr_library_compile_definitions_ifdef(CONFIG_CPU_CORTEX_M33 CORE_NAME_CM33_0)
+  if(CONFIG_CPU_CORTEX_M33 AND CONFIG_TRUSTED_EXECUTION_SECURE)
+    # Use secure device in cy_device_headers
+    zephyr_library_compile_definitions(COMPONENT_SECURE_DEVICE)
+  endif()
+
+  add_subdirectory(core-lib)
+  add_subdirectory(zephyr-ifx-cycfg)
+  add_subdirectory(mtb-dsl-psb3xxx)
+  add_subdirectory(mtb-template-psb3xxx)
 endif()
 
 if(CONFIG_SOC_FAMILY_INFINEON_CAT1C)
