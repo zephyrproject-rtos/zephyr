@@ -66,6 +66,14 @@ LOG_MODULE_REGISTER(intc_mchp_eic_g1, CONFIG_INTC_LOG_LEVEL);
 #define PORTD_SPECIAL_PINS_1_OFFSET DT_INST_PROP_BY_IDX(0, portd_special_pins_1, 1)
 #define PORTD_SPECIAL_PINS_2_OFFSET DT_INST_PROP_BY_IDX(0, portd_special_pins_2, 1)
 
+#define PORTE_SUPPORTED_PINS DT_INST_PROP(0, porte_supported_pins)
+
+#define PORTF_SUPPORTED_PINS        DT_INST_PROP(0, portf_supported_pins)
+#define PORTF_SPECIAL_PINS_1        DT_INST_PROP_BY_IDX(0, portf_special_pins_1, 0)
+#define PORTF_SPECIAL_PINS_1_OFFSET DT_INST_PROP_BY_IDX(0, portf_special_pins_1, 1)
+
+#define PORTG_SUPPORTED_PINS DT_INST_PROP(0, portg_supported_pins)
+
 #define EIC_LINES_PER_PORT 16
 
 /*
@@ -146,6 +154,7 @@ struct eic_mchp_dev_data {
 	struct mchp_eic_nmi_config nmi;
 };
 
+#ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
 /**
  * Check if a given port and pin is connected to EIC NMI
  *
@@ -166,7 +175,7 @@ static bool is_nmi_pin(int port, int pin)
 #endif
 	return false;
 }
-
+#endif /* CONFIG_INTC_MCHP_EIC_G1_NMI */
 /**
  * Find the EIC (External Interrupt Controller) line corresponding to a given port and pin.
  *
@@ -235,6 +244,69 @@ static uint8_t find_eic_line_from_pin(int port, int pin)
 		break;
 	default:
 		LOG_ERR("Unsupported port id provided");
+		break;
+	}
+
+	return eic_line;
+}
+
+#elif defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CZ_CA)
+
+uint8_t find_eic_line_from_pin(int port, int pin)
+{
+	uint8_t eic_line = pin % EIC_LINES_PER_PORT;
+	uint32_t pin_mask = BIT(pin);
+
+	switch (port) {
+	case MCHP_PORT_ID0:
+		if ((PORTA_SPECIAL_PINS_1 & pin_mask) != 0) {
+			eic_line -= PORTA_SPECIAL_PINS_1_OFFSET;
+		}
+		break;
+	case MCHP_PORT_ID1:
+		break;
+	case MCHP_PORT_ID2:
+		if ((PORTC_UNSUPPORTED_PINS & pin_mask) != 0) {
+			eic_line = INTC_LINE_FREE;
+		} else if ((PORTC_SPECIAL_PINS_1 & pin_mask) != 0) {
+			eic_line -= PORTC_SPECIAL_PINS_1_OFFSET;
+		} else {
+			/* Nothing to be done */
+		}
+		break;
+	case MCHP_PORT_ID3:
+		if ((PORTD_SUPPORTED_PINS & pin_mask) == 0) {
+			eic_line = INTC_LINE_FREE;
+		} else if ((PORTD_SPECIAL_PINS_2 & pin_mask) != 0) {
+			eic_line += PORTD_SPECIAL_PINS_2_OFFSET;
+		} else if ((PORTD_SPECIAL_PINS_1 & pin_mask) != 0) {
+			eic_line -= PORTD_SPECIAL_PINS_1_OFFSET;
+		} else {
+			/* Nothing to be done */
+		}
+		break;
+	case MCHP_PORT_ID4:
+		if ((PORTE_SUPPORTED_PINS & pin_mask) == 0) {
+			eic_line = INTC_LINE_FREE;
+		}
+		break;
+	case MCHP_PORT_ID5:
+		if ((PORTF_SUPPORTED_PINS & pin_mask) == 0) {
+			eic_line = INTC_LINE_FREE;
+		} else if ((PORTF_SPECIAL_PINS_1 & pin_mask) != 0) {
+			eic_line += PORTF_SPECIAL_PINS_1_OFFSET;
+		} else {
+			/* Nothing to be done */
+		}
+		break;
+	case MCHP_PORT_ID6:
+		if ((PORTG_SUPPORTED_PINS & pin_mask) == 0) {
+			eic_line = INTC_LINE_FREE;
+		}
+		break;
+	default:
+		LOG_ERR("Unsupported port id provided");
+		eic_line = INTC_LINE_FREE;
 		break;
 	}
 
@@ -337,7 +409,8 @@ static inline void eic_config_set_trig(eic_registers_t *regs, uint8_t eic_line, 
 
 #if defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CX_SG) ||                                             \
 	defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CK_SG_GC) ||                                      \
-	defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH)
+	defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH) ||                                         \
+	defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CZ_CA)
 	/* EIC_CONFIG0 / EIC_CONFIG1 as separate fields */
 	if (EIC_CONFIG_REG_IDX(eic_line) == 0) {
 		regs->EIC_CONFIG0 = (regs->EIC_CONFIG0 & ~mask) | val;
@@ -447,6 +520,15 @@ int eic_mchp_disable_interrupt(struct eic_config_params *eic_pin_config)
 	/* If the line was never configured, just return success silently */
 	if ((eic_data->line_busy & BIT(eic_line)) == 0) {
 		LOG_DBG("EIC Line %d is already free", eic_line);
+		return 0;
+	}
+
+	/* Two pins can share a line; leave it to the pin that owns it */
+	if ((eic_data->lines[eic_line].port != GET_PORT_IDX(eic_pin_config->port_id)) ||
+	    (eic_data->lines[eic_line].pin != eic_pin_config->pin_num)) {
+		LOG_DBG("EIC Line %d is owned by port %d pin %d, not port %d pin %d", eic_line,
+			eic_data->lines[eic_line].port, eic_data->lines[eic_line].pin,
+			GET_PORT_IDX(eic_pin_config->port_id), eic_pin_config->pin_num);
 		return 0;
 	}
 
