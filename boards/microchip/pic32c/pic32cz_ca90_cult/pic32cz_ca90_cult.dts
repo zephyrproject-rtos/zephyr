@@ -491,3 +491,7 @@ zephyr_udc1: &hsusb1 {
 	adc-div-ratio = <1>;
 	status = "okay";
 };
+
+&eic {
+	status = "okay";
+};
