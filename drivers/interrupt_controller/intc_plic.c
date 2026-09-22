@@ -999,6 +999,42 @@ SHELL_STATIC_SUBCMD_SET_CREATE(plic_cmds,
 SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 #endif /* CONFIG_PLIC_SHELL */
 
+#ifdef CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE
+unsigned long __soc_handle_irq(unsigned long cause)
+{
+	unsigned long mcause;
+
+	/*
+	 * This distinguishes a direct Andes PLIC vectored claim from the
+	 * indirect dispatch path by reading the live mcause CSR, so mcause
+	 * must not be updated by a nested interrupt before this read.
+	 */
+	mcause = csr_read(mcause);
+
+	/*
+	 * Vectored PLIC hardware claims interrupts without setting the
+	 * INTERRUPT bit. A set bit here means this is the indirect dispatch
+	 * path (mcause faked as a machine external interrupt), which already
+	 * completes the interrupt on its own - skip to avoid completing twice.
+	 */
+	if ((mcause & RISCV_MCAUSE_IRQ_BIT) == 0) {
+		uint32_t irq = irq_to_level_2(cause) | RISCV_IRQ_MEXT;
+
+		/*
+		 * Complete the source the hardware claimed, so that the
+		 * completion reaches the PLIC before mret re-enables
+		 * interrupts.
+		 */
+		plic_complete_interrupt(get_plic_dev_from_irq(irq), irq_from_level_2(irq));
+	} else {
+		/* Clear the pending bit, as the default __soc_handle_irq() does */
+		csr_clear(mip, BIT(cause));
+	}
+
+	return cause;
+}
+#endif /* CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE */
+
 /* IRQ ID 0 is reserved, so valid local IRQs are 1..riscv,ndev (ndev + 1 IDs) */
 #define PLIC_NR_IRQS(n)     (DT_INST_PROP(n, riscv_ndev) + 1)
 #define PLIC_MIN_IRQ_NUM(n) MIN(PLIC_NR_IRQS(n),                                                   \
