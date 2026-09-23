@@ -5,9 +5,42 @@ config UART_RPI_PICO_PIO
 	bool "Raspberry Pi PIO UART driver"
 	default y
 	depends on DT_HAS_RASPBERRYPI_PICO_UART_PIO_ENABLED
+	depends on PIO_RPI_PICO
 	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT if DT_HAS_RASPBERRYPI_PICO_DMA_ENABLED
 	select PICOSDK_USE_PIO
 	select PICOSDK_USE_CLAIM
 	select PINCTRL
 	select SERIAL_HAS_POST_KERNEL_INIT
 	depends on RESET
+
+config UART_RPI_PICO_PIO_INTERRUPT_DRIVEN
+	bool
+	default y
+	depends on UART_RPI_PICO_PIO && UART_INTERRUPT_DRIVEN
+	depends on DT_HAS_RASPBERRYPI_PICO_DMA_ENABLED
+	select DMA
+	select DMA_RPI_PICO
+	help
+	  Needs an enabled dma node; without one the driver is polling-only.
+
+if UART_RPI_PICO_PIO_INTERRUPT_DRIVEN
+
+config UART_RPI_PICO_PIO_POLL_PERIOD_US
+	int "Poll period, in microseconds, of the PIO UART interrupt emulation"
+	default 500
+	help
+	  While RX or TX interrupts are enabled, a k_timer invokes the UART
+	  callback in ISR context at this period. TX is limited to the 8-byte
+	  TX FIFO per period: 16 KB/s at the default, enough for 115200 baud.
+
+config UART_RPI_PICO_PIO_RX_RING_BUF_SIZE
+	int "Size, in bytes, of the RX DMA ring buffer"
+	default 256
+	range 2 32768
+	help
+	  Must be a power of two. Size it for the bytes received between
+	  reads, at least one poll period. On overflow the oldest bytes are
+	  dropped and uart_err_check() reports UART_ERROR_OVERRUN.
+
+endif # UART_RPI_PICO_PIO_INTERRUPT_DRIVEN
