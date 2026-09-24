@@ -1411,7 +1411,7 @@ static void dma_rza2m_err_isr(const struct device *dev)
 		if ((channel_mask & BIT(ch)) && (data->channels[ch].err_callback_en == 0) &&
 		    data->channels[ch].dma_callback) {
 			data->channels[ch].dma_callback(dev, data->channels[ch].user_data, ch,
-							DMA_STATUS_BLOCK);
+							-EIO);
 			rza2m_dma_channel_free(dev, ch);
 		}
 	}
