@@ -3,6 +3,7 @@
 #
 # Copyright (c) 2018-2024 Intel Corporation
 # Copyright (c) 2024 Arm Limited (or its affiliates). All rights reserved.
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
 #
 # SPDX-License-Identifier: Apache-2.0
 import collections
@@ -96,11 +97,7 @@ class TestConfiguration:
         self.parse(config_file)
 
     def parse(self, config_file):
-        if os.path.exists(config_file):
-            tc_schema = scl.yaml_load(self.tc_schema_path)
-            self.test_config = scl.yaml_load_verify(config_file, tc_schema)
-        else:
-            raise TwisterRuntimeError(f"File {config_file} not found.")
+        self.test_config = self._load_config(config_file)
 
         platform_config = self.test_config.get('platforms', {})
 
@@ -111,6 +108,83 @@ class TestConfiguration:
 
         self.options = self.test_config.get('options', {})
 
+    def _load_config(self, config_file, stack=None):
+        """Load a test-config YAML, recursively merging any ``includes`` entries.
+
+        Included files are resolved relative to the file that lists them.
+        Includes are merged in listed order, then this file is applied last.
+        Same-name levels append ``adds`` and ``inherits`` without duplicates;
+        a later ``description`` replaces an earlier one. Circular includes are
+        rejected.
+        """
+        config_path = os.path.abspath(config_file)
+        if stack is None:
+            stack = []
+        if config_path in stack:
+            chain = " -> ".join(stack + [config_path])
+            raise TwisterRuntimeError(
+                f"Circular include in test configuration: {chain}"
+            )
+        if not os.path.exists(config_path):
+            raise TwisterRuntimeError(f"File {config_file} not found.")
+
+        tc_schema = scl.yaml_load(self.tc_schema_path)
+        data = scl.yaml_load_verify(config_path, tc_schema)
+        includes = data.pop("includes", [])
+
+        merged = {}
+        stack.append(config_path)
+        try:
+            base_dir = os.path.dirname(config_path)
+            for inc in includes:
+                inc_path = inc if os.path.isabs(inc) else os.path.normpath(
+                    os.path.join(base_dir, inc)
+                )
+                inc_data = self._load_config(inc_path, stack)
+                merged = self._merge_test_config(merged, inc_data)
+            return self._merge_test_config(merged, data)
+        finally:
+            stack.pop()
+
+    @staticmethod
+    def _merge_test_config(base, overlay):
+        result = copy.deepcopy(base)
+        overlay = copy.deepcopy(overlay)
+
+        if "options" in overlay:
+            result.setdefault("options", {}).update(overlay["options"])
+
+        if "platforms" in overlay:
+            result.setdefault("platforms", {}).update(overlay["platforms"])
+
+        if "levels" in overlay:
+            result["levels"] = TestConfiguration._merge_levels(
+                result.get("levels", []), overlay["levels"]
+            )
+
+        return result
+
+    @staticmethod
+    def _merge_levels(base_levels, overlay_levels):
+        by_name = OrderedDict()
+        for lvl in base_levels:
+            by_name[lvl["name"]] = copy.deepcopy(lvl)
+        for lvl in overlay_levels:
+            name = lvl["name"]
+            if name not in by_name:
+                by_name[name] = copy.deepcopy(lvl)
+                continue
+            dest = by_name[name]
+            if "description" in lvl:
+                dest["description"] = lvl["description"]
+            for key in ("adds", "inherits"):
+                if key not in lvl:
+                    continue
+                dest.setdefault(key, [])
+                for item in lvl[key]:
+                    if item not in dest[key]:
+                        dest[key].append(item)
+        return list(by_name.values())
 
     @staticmethod
     def get_level(levels, name):
@@ -118,35 +192,40 @@ class TestConfiguration:
         return level
 
     def get_levels(self, scenarios):
-        levels = []
-        configured_levels = self.test_config.get('levels', [])
+        """Expand the configured levels into lists of matching scenarios.
 
-        # Do first pass on levels to get initial data.
-        for level in configured_levels:
-            adds = []
-            for s in  level.get('adds', []):
-                r = re.compile(s)
-                adds.extend(list(filter(r.fullmatch, scenarios)))
+        Inherited levels are resolved before the levels that inherit them, so
+        the result does not depend on the order of the ``levels`` list.
+        """
+        configured = {level['name']: level for level in self.test_config.get('levels', [])}
+        resolved = {}
+
+        def resolve(name, stack):
+            if name in resolved:
+                return resolved[name]
+            if name in stack:
+                chain = " -> ".join([*stack, name])
+                raise TwisterRuntimeError(f"Circular level inheritance: {chain}")
+            if name not in configured:
+                raise TwisterRuntimeError(f"Unknown inherited level {name}")
+
+            level = configured[name]
+            inherits = level.get('inherits', [])
+            found = []
+            for pattern in level.get('adds', []):
+                found.extend(filter(re.compile(pattern).fullmatch, scenarios))
+            for inherited in inherits:
+                found.extend(resolve(inherited, [*stack, name]).scenarios)
 
             test_level = TestLevel()
-            test_level.name = level['name']
-            test_level.scenarios = adds
-            test_level.levels = level.get('inherits', [])
-            levels.append(test_level)
+            test_level.name = name
+            test_level.levels = inherits
+            # Drop duplicates while keeping the order.
+            test_level.scenarios = list(dict.fromkeys(found))
+            resolved[name] = test_level
+            return test_level
 
-        # Go over levels again to resolve inheritance.
-        for level in configured_levels:
-            inherit = level.get('inherits', [])
-            _level = self.get_level(levels, level['name'])
-            if inherit:
-                for inherted_level in inherit:
-                    _inherited = self.get_level(levels, inherted_level)
-                    assert _inherited, "Unknown inherited level {inherted_level}"
-                    _inherited_scenarios = _inherited.scenarios
-                    level_scenarios = _level.scenarios if _level else []
-                    level_scenarios.extend(_inherited_scenarios)
-
-        return levels
+        return [resolve(name, []) for name in configured]
 
 
 class TestPlan:
