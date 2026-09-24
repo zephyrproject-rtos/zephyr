@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Ezurio
+# SPDX-License-Identifier: Apache-2.0
+
+if SHIELD_EZ_SMARC_CAR_BRD
+
+configdefault GPIO
+	default y
+
+if USB_DEVICE_STACK_NEXT
+
+configdefault REGULATOR
+	default y
+
+endif # USB_DEVICE_STACK_NEXT
+
+configdefault I2C_TCA954X_ROOT_INIT_PRIO
+	default 60
+
+configdefault I2C_TCA954X_CHANNEL_INIT_PRIO
+	default 61
+
+# The WM8962 audio codec sits behind the TCA9546A mux channel (SC2), so
+# it must initialize after the channel driver (prio 61) is ready.
+if AUDIO_CODEC
+
+configdefault AUDIO_CODEC_INIT_PRIORITY
+	default 62
+
+endif # AUDIO_CODEC
+
+endif # SHIELD_EZ_SMARC_CAR_BRD
