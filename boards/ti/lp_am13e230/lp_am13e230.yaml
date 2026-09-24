@@ -10,4 +10,5 @@ supported:
   - hwinfo
   - watchdog
   - opamp
+  - uart
 vendor: ti
