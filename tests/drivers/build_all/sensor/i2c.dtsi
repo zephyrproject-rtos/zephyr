@@ -1832,3 +1832,8 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_ak09940a: ak09940a@eb {
+	compatible = "asahi-kasei,ak09940a";
+	reg = <0xeb>;
+};
