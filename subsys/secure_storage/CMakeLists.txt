@@ -2,7 +2,9 @@
 
 zephyr_library()
 
-if(CONFIG_SECURE_STORAGE_ITS_TRANSFORM_IMPLEMENTATION_AEAD AND CONFIG_TF_PSA_CRYPTO_BUILTIN)
+if((CONFIG_SECURE_STORAGE_ITS_TRANSFORM_IMPLEMENTATION_AEAD OR
+    CONFIG_SECURE_STORAGE_PS_TRANSFORM_IMPLEMENTATION_AEAD) AND
+   CONFIG_TF_PSA_CRYPTO_BUILTIN)
   zephyr_library_link_libraries(tfpsacrypto)
   # Inherit tfpsacrypto's private include directories for access to psa_crypto_driver_wrappers.h.
   zephyr_library_include_directories($<TARGET_PROPERTY:tfpsacrypto,INCLUDE_DIRECTORIES>)
@@ -23,6 +25,9 @@ function(make_available header)
   endif()
   if((header MATCHES "^its") AND NOT (header STREQUAL "its/common.h"))
     make_available(its/common.h)
+  endif()
+  if((header MATCHES "^ps") AND NOT (header STREQUAL "ps/common.h"))
+    make_available(ps/common.h)
   endif()
   configure_file(include/internal/zephyr/secure_storage/${header}
                  ${CMAKE_BINARY_DIR}/zephyr/include/generated/zephyr/secure_storage/${header}
