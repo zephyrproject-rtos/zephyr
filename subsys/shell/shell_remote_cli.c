@@ -259,7 +259,7 @@ static void cmd_exec(struct shell_remote_cli *sh_remote, struct shell_remote_msg
 		return;
 	}
 
-	char *argv[msg->argc];
+	char *argv[COND_CODE_1(SHELL_REMOTE_CLI_USE_VLA, (msg->argc), (CONFIG_SHELL_ARGC_MAX))];
 	char *data = msg->data;
 	uint32_t cnt = 0;
 	uint8_t argc = msg->argc - msg->cmd_lvl;

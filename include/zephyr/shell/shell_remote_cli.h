@@ -39,6 +39,18 @@ void shell_remote_cmd_process(void);
 /** @brief Alignment for the cbprintf package for the remote shell CLI. */
 #define SHELL_REMOTE_CLI_ALIGN sizeof(long long)
 
+/** @brief Buffer size for the cbprintf package for the remote shell CLI. */
+#if !defined(CONFIG_TOOLCHAIN_SUPPORTS_VLA_IN_STATEMENTS) || defined(CONFIG_MISRA_SANE)
+#define SHELL_PKG_BUFFER_SIZE(plen) CONFIG_SHELL_REMOTE_CLI_CBPRINTF_PACKAGE_BUF_SIZE
+#else
+#define SHELL_PKG_BUFFER_SIZE(plen) (plen)
+#define SHELL_REMOTE_CLI_USE_VLA 1
+#endif
+
+/** @brief Message printed when the buffer is too small. */
+#define SHELL_PKG_BUFFER_TOO_SMALL_MSG                                                             \
+	"String lost. SHELL_REMOTE_CLI_CBPRINTF_PACKAGE_BUF_SIZE too small.\n"
+
 /**
  * @brief Print a formatted string to the remote shell
  *
@@ -51,14 +63,21 @@ void shell_remote_cmd_process(void);
 #define SHELL_REMOTE_CLI_FPRINTF(_sh, _color, ...)                                                 \
 	do {                                                                                       \
 		int _plen;                                                                         \
-		void *_pkg;                                                                        \
 		uint32_t _options =                                                                \
 			CBPRINTF_PACKAGE_ADD_RO_STR_POS | CBPRINTF_PACKAGE_ADD_RW_STR_POS;         \
 		CBPRINTF_STATIC_PACKAGE(NULL, 0, _plen, SHELL_REMOTE_CLI_ALIGN, _options,          \
 					__VA_ARGS__);                                              \
-		_pkg = __builtin_alloca_with_align(_plen, 8);                                      \
-		CBPRINTF_STATIC_PACKAGE(_pkg, _plen, _plen, SHELL_REMOTE_CLI_ALIGN, _options,      \
-					__VA_ARGS__);                                              \
+		uint8_t _pkg[SHELL_PKG_BUFFER_SIZE(_plen)] __aligned(SHELL_REMOTE_CLI_ALIGN);      \
+		if (sizeof(_pkg) >= (size_t)_plen) {                                               \
+			CBPRINTF_STATIC_PACKAGE(_pkg, _plen, _plen, SHELL_REMOTE_CLI_ALIGN,        \
+						_options, __VA_ARGS__);                            \
+		} else {                                                                           \
+			CBPRINTF_STATIC_PACKAGE(_pkg, sizeof(_pkg), _plen, SHELL_REMOTE_CLI_ALIGN, \
+					_options, SHELL_PKG_BUFFER_TOO_SMALL_MSG);                 \
+		}                                                                                  \
+		if (_plen < 0) {                                                                   \
+			break;                                                                     \
+		}                                                                                  \
 		shell_remote_cli_cbpprintf(_sh, _color, _pkg, _plen);                              \
 	} while (0)
 
