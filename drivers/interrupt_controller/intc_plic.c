@@ -121,6 +121,15 @@ struct plic_data {
 static uint32_t save_irq[CONFIG_MP_MAX_NUM_CPUS];
 static const struct device *save_dev[CONFIG_MP_MAX_NUM_CPUS];
 
+#ifdef CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE
+/*
+ * Software equivalent of the PLIC claim register for Andes vectored mode:
+ * hardware already claims the source and leaves its ID here instead of
+ * the normal claim register.
+ */
+volatile uint32_t plic_mcause;
+#endif /* CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE */
+
 INTC_PLIC_STATIC_INLINE uint32_t local_irq_to_reg_index(uint32_t local_irq)
 {
 	return local_irq >> LOG2(PLIC_REG_SIZE);
@@ -294,6 +303,10 @@ static void plic_complete_interrupt(const struct device *dev, uint32_t local_irq
 	if ((en_value & en_bit) == 0U) {
 		sys_write32(en_value, en_addr);
 	}
+#ifdef CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE
+	/* The completion must reach the PLIC before interrupts are enabled */
+	__asm__ volatile("fence o, o" ::: "memory");
+#endif /* CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE */
 	k_spin_unlock(&data->lock, key);
 }
 
@@ -557,7 +570,23 @@ static void plic_irq_handler(const struct device *dev)
 	const struct _isr_table_entry *ite;
 	uint32_t cpu_id = arch_curr_cpu()->id;
 	/* Get the IRQ number generating the interrupt */
+#ifdef CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE
+	uint32_t local_irq;
+
+	if (config->irq == RISCV_IRQ_MEXT) {
+		/*
+		 * Hardware already claimed this in vectored mode; read the
+		 * recorded source ID and clear it, mimicking the claim
+		 * register's read-clears behavior.
+		 */
+		local_irq = plic_mcause;
+		plic_mcause = 0;
+	} else {
+		local_irq = sys_read32(claim_complete_addr);
+	}
+#else
 	const uint32_t local_irq = sys_read32(claim_complete_addr);
+#endif /* CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE */
 
 #ifdef CONFIG_PLIC_SHELL_IRQ_COUNT
 	uint16_t *cpu_count = get_irq_hit_count_cpu(dev, cpu_id, local_irq);
@@ -698,6 +727,20 @@ static int plic_init(const struct device *dev)
 		sys_write32(0U, prio_addr + (i * sizeof(uint32_t)));
 	}
 #endif
+
+#ifdef CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE
+	/*
+	 * Vectored mode is only supported by the PLIC connected to the
+	 * machine external interrupt.
+	 */
+	if (config->irq == RISCV_IRQ_MEXT) {
+		/*
+		 * Enable vectored mode in the Andes PLIC Feature Enable
+		 * Register (PLIC base address + offset 0x0).
+		 */
+		sys_set_bit(config->prio, 1);
+	}
+#endif /* CONFIG_PLIC_SUPPORTS_ANDES_VECTORED_MODE */
 
 	/* Configure IRQ for PLIC driver */
 	config->irq_config_func();
