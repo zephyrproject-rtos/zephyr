@@ -622,3 +622,10 @@ test_spi_mis2du12: mis2du12@49 {
 	int2-gpios = <&test_gpio 0 0>;
 	status = "okay";
 };
+
+test_spi_ak09940a: ak09940a@4a {
+	compatible = "asahi-kasei,ak09940a";
+	reg = <0x4a>;
+	spi-max-frequency = <0>;
+	sensor-drive = "ultra-low-power";
+};
