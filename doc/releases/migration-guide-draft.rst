@@ -977,6 +977,16 @@ WiFi
 Other subsystems
 ****************
 
+Linkable Loadable Extensions
+============================
+
+* The ``CONFIG_LLEXT_TYPE_ELF_OBJECT`` option has been removed, together with the support for
+  building extensions as a single object file. Extensions are now built as relocatable ELF files
+  (:kconfig:option:`CONFIG_LLEXT_TYPE_ELF_RELOCATABLE`) on all architectures except Xtensa, which
+  keeps using shared libraries (:kconfig:option:`CONFIG_LLEXT_TYPE_ELF_SHAREDLIB`). Remove any
+  ``CONFIG_LLEXT_TYPE_ELF_OBJECT=y`` setting from your application configuration and rebuild the
+  extensions.
+
 Shell
 =====
 
