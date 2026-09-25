@@ -45,7 +45,7 @@ struct zvfs_fs_desc {
 	/** Stream object returned by zvfs_opendir(), NULL for plain fds. */
 	struct zvfs_dirstream *stream;
 #if defined(CONFIG_ZVFS_FS) || defined(__DOXYGEN__)
-	/** Resolved absolute path of directory descriptors, for zvfs_fchdir(). */
+	/** Resolved absolute path, for zvfs_fchdir() and the stat identity. */
 	char path[CONFIG_ZVFS_PATH_MAX];
 #endif
 	/** Open flags (ZVFS_O_*) reported by F_GETFL */

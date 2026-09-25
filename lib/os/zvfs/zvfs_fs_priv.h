@@ -19,6 +19,7 @@ extern "C" {
 #endif
 
 struct fs_statvfs;
+struct zvfs_stat;
 struct zvfs_statvfs;
 struct zvfs_dirstream;
 struct fd_op_vtable;
@@ -59,6 +60,7 @@ int zvfs_resolve_path(const char *in, char *out, size_t outsz);
  * @param rdonly True when the containing mount is read-only.
  */
 void zvfs_statvfs_from_fs(struct zvfs_statvfs *buf, const struct fs_statvfs *vfs, bool rdonly);
+void zvfs_fs_identity(const char *path, struct zvfs_stat *buf);
 void zvfs_statvfs_root(struct zvfs_statvfs *buf);
 
 /* the mode every stat of a file system entry reports: type plus synthesized permissions */

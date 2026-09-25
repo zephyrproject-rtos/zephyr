@@ -42,6 +42,14 @@ struct zvfs_stat {
 	struct timespec mtime;
 	/** Time of last status change, zero when the backend does not record it. */
 	struct timespec ctime;
+	/** Device number: the containing mount's index plus one, 0 elsewhere. */
+	uint32_t dev;
+	/**
+	 * File serial number. Zephyr file systems expose no inode numbers, so
+	 * a mounted file's is derived from its resolved path: every path
+	 * reports the same number each time, different paths differ.
+	 */
+	uint64_t ino;
 };
 
 /**
