@@ -47,7 +47,6 @@ tests:
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
       - CONFIG_LLEXT_VENEERS=y
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_RODATA_NO_RELOC=y
   llext.readonly.memblk:
     arch_allow:
@@ -60,7 +59,6 @@ tests:
     filter: not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_RODATA_NO_RELOC=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
   llext.readonly_mpu:
@@ -72,7 +70,6 @@ tests:
     extra_configs:
       - CONFIG_USERSPACE=y
       - CONFIG_LLEXT_VENEERS=y
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
   llext.readonly_mpu.memblk:
     arch_allow:
       - arm # Currently not supported on RISC-V
@@ -81,7 +78,6 @@ tests:
     filter: CONFIG_ARCH_HAS_USERSPACE and not CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT
     extra_configs:
       - CONFIG_USERSPACE=y
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_HEAP_MEMBLK=y
       - CONFIG_LLEXT_EXT_HEAP_SIZE=64
       - CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE=8192
@@ -93,7 +89,6 @@ tests:
     filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT
     extra_configs:
       - CONFIG_USERSPACE=y
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_HEAP_MEMBLK=y
       - CONFIG_LLEXT_EXT_HEAP_SIZE=64
       - CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE=8192
@@ -112,7 +107,6 @@ tests:
     extra_configs:
       - CONFIG_USERSPACE=y
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
-      - CONFIG_LLEXT_TYPE_ELF_RELOCATABLE=y
       # RISC-V runs the loaded extension from RAM, so the extension heap must
       # stay executable. Data-execution prevention installs a locked catch-all
       # PMP entry that makes all RAM non-executable, so it must be off here.
@@ -142,7 +136,6 @@ tests:
       - qemu_cortex_a53         # ARM Cortex-A53 (ARMv8-A ISA)
     extra_configs:
       - CONFIG_LLEXT_HEAP_SIZE=128 # qemu_cortex_a9 requires larger heap
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_RODATA_NO_RELOC=y
       # On RISC-V (no MMU, no userspace) llext copies code into RAM and runs it
       # in machine mode, so the loaded text region must stay executable. DEP
@@ -160,7 +153,6 @@ tests:
     integration_platforms:
       - qemu_cortex_a53         # ARM Cortex-A53 (ARMv8-A ISA)
     extra_configs:
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_RODATA_NO_RELOC=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
       - CONFIG_LLEXT_EXT_HEAP_SIZE=64
@@ -199,18 +191,16 @@ tests:
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
+  # Xtensa defaults to shared library extensions, while all other arches
+  # only support relocatable ones: test the relocatable type on Xtensa as
+  # well. Xtensa-only, but expressed as a filter instead of arch_allow so
+  # the arm integration platforms inherited from common are filtered at
+  # build time instead of erroring the integration test plan.
   llext.writable_relocatable:
-    arch_allow:
-      - arm
-      - xtensa
-      - riscv
-      - arc
-      - x86
-      - openrisc
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
-    filter: not CONFIG_MPU and not CONFIG_MMU
+    filter: CONFIG_XTENSA and not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
@@ -235,17 +225,10 @@ tests:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
   llext.writable_relocatable_slid_linking:
-    arch_allow:
-      - arm
-      - xtensa
-      - riscv
-      - arc
-      - x86
-      - openrisc
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
-    filter: not CONFIG_MPU and not CONFIG_MMU
+    filter: CONFIG_XTENSA and not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
@@ -259,14 +242,12 @@ tests:
     filter: not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_EXPORT_DEV_IDS_BY_HASH=y
   llext.devices_by_hash_slid_linking:
     arch_allow: arm
     filter: not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
-      - CONFIG_LLEXT_STORAGE_WRITABLE=n
       - CONFIG_LLEXT_EXPORT_DEV_IDS_BY_HASH=y
       - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
 
