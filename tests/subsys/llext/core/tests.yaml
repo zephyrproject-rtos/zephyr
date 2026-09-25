@@ -1,0 +1,57 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Core LLEXT tests: read-only and writable storage with each supported ELF
+# type, on every architecture with LLEXT support. Memory protection hardware
+# is disabled via no_mem_protection.conf to focus on LLEXT issues.
+common:
+  tags: llext
+  arch_allow:
+    - arm
+    - xtensa
+    - riscv
+    - arc
+    - x86
+    - openrisc
+  filter: not CONFIG_SOC_FAMILY_ESPRESSIF_APPCPU_TARGET and not CONFIG_MPU and not CONFIG_MMU
+  platform_exclude:
+    # platforms with active issues
+    - numaker_pfm_m487        # See #63167
+    - s32z2xxdc2/s32z270/rtu0 # See commit 18a0660
+    - s32z2xxdc2/s32z270/rtu1 # See commit 18a0660
+    # platforms that are always skipped by the runtime filter
+    - qemu_cortex_m0
+    - qemu_xtensa/dc233c/mmu
+  integration_platforms:
+    - qemu_cortex_a9          # ARM Cortex-A9 (ARMv7-A ISA)
+    - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
+    - mps2/an383              # ARM Cortex-M0+ (ARMv6-M ISA)
+    - mps2/an385              # ARM Cortex-M3 (ARMv7-M ISA)
+    - mps2/an521/cpu0         # ARM Cortex-M33 (ARMv8-M ISA)
+    - qemu_xtensa/dc233c      # Xtensa ISA
+    - esp32_devkitc/esp32/procpu # Xtensa ISA
+  # Configuration files, board overlays and Kconfig are shared by all the
+  # LLEXT test suites; also passed here for twister's Kconfig filter stage.
+  extra_args:
+    - APPLICATION_CONFIG_DIR=..
+    - KCONFIG_ROOT=../Kconfig
+  extra_conf_files:
+    - prj.conf
+    - no_mem_protection.conf
+  min_ram: 172                # Size on arm: max: 145, min: 79
+  min_flash: 172              # Size on arm: max: 140, min: 105
+
+tests:
+  llext.readonly:
+    extra_configs:
+      - CONFIG_LLEXT_VENEERS=y
+      - CONFIG_LLEXT_RODATA_NO_RELOC=y
+  llext.writable:
+    extra_configs:
+      - CONFIG_LLEXT_STORAGE_WRITABLE=y
+  # Xtensa defaults to shared library extensions: test relocatable ones too.
+  llext.writable_relocatable:
+    filter: CONFIG_XTENSA
+    extra_configs:
+      - CONFIG_LLEXT_STORAGE_WRITABLE=y
+      - CONFIG_LLEXT_TYPE_ELF_RELOCATABLE=y

@@ -1,12 +1,13 @@
 # Copyright (c) 2023 Intel Corporation.
 # SPDX-License-Identifier: Apache-2.0
 
-cmake_minimum_required(VERSION 3.28.0)
-find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(llext_test)
+# Common build rules for the LLEXT test suites. Included by the
+# CMakeLists.txt of each suite after the Zephyr package is loaded.
+
+set(LLEXT_TEST_SRC_DIR ${CMAKE_CURRENT_LIST_DIR}/src)
 
 target_sources(app PRIVATE
-  src/test_llext.c
+  ${LLEXT_TEST_SRC_DIR}/test_llext.c
 )
 
 target_include_directories(app PRIVATE
@@ -35,26 +36,26 @@ if(CONFIG_ARM)
 endif()
 
 if(CONFIG_LLEXT_TYPE_ELF_RELOCATABLE AND NOT CONFIG_ARM)
-    list(APPEND ext_names pre_located)
+  list(APPEND ext_names pre_located)
 endif()
 
 if(CONFIG_LLEXT_STORAGE_WRITABLE)
-    list(APPEND ext_names find_section detached_fn)
+  list(APPEND ext_names find_section detached_fn)
 endif()
 
 if(NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
-    # ELF shared libraries do not support init sections
-    list(APPEND ext_names init_fini)
+  # ELF shared libraries do not support init sections
+  list(APPEND ext_names init_fini)
 endif()
 
 if(CONFIG_LLEXT_RODATA_NO_RELOC AND NOT CONFIG_XTENSA)
-    # Xtensa linker rejects relocations in .rodata even with -fPIC
-    list(APPEND ext_names rodata_no_reloc)
+  # Xtensa linker rejects relocations in .rodata even with -fPIC
+  list(APPEND ext_names rodata_no_reloc)
 endif()
 
 # generate extension targets for each extension in 'ext_names'
 foreach(ext_name ${ext_names})
-  set(ext_src ${PROJECT_SOURCE_DIR}/src/${ext_name}_ext.c)
+  set(ext_src ${LLEXT_TEST_SRC_DIR}/${ext_name}_ext.c)
   set(ext_bin ${PROJECT_BINARY_DIR}/llext/${ext_name}.llext)
   set(ext_inc ${ZEPHYR_BINARY_DIR}/include/generated/${ext_name}.inc)
   add_llext_target(${ext_name}_ext
@@ -69,7 +70,7 @@ if(CONFIG_LLEXT_VENEERS)
   set(ext_inc ${ZEPHYR_BINARY_DIR}/include/generated/veneer.inc)
   add_llext_target(veneer_ext
     OUTPUT  ${ext_bin}
-    SOURCES ${PROJECT_SOURCE_DIR}/src/veneer_ext.c
+    SOURCES ${LLEXT_TEST_SRC_DIR}/veneer_ext.c
   )
   # -mno-long-calls overrides the global -mlong-calls so direct BL instructions
   # are emitted, producing R_ARM_THM_CALL relocations that exercise the veneer.
@@ -86,7 +87,7 @@ endif()
 if(CONFIG_ARM64 AND CONFIG_THREAD_LOCAL_STORAGE)
   add_llext_target(tls_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/tls.llext
-    SOURCES ${PROJECT_SOURCE_DIR}/src/tls_ext.c
+    SOURCES ${LLEXT_TEST_SRC_DIR}/tls_ext.c
   )
   generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/tls.llext
     ${ZEPHYR_BINARY_DIR}/include/generated/tls.inc
@@ -95,7 +96,7 @@ endif()
 
 add_llext_target(multi_file_ext
   OUTPUT  ${PROJECT_BINARY_DIR}/llext/multi_file.llext
-  SOURCES ${PROJECT_SOURCE_DIR}/src/multi_file_ext1.c ${PROJECT_SOURCE_DIR}/src/multi_file_ext2.c
+  SOURCES ${LLEXT_TEST_SRC_DIR}/multi_file_ext1.c ${LLEXT_TEST_SRC_DIR}/multi_file_ext2.c
 )
 generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/multi_file.llext
   ${ZEPHYR_BINARY_DIR}/include/generated/multi_file.inc
@@ -125,10 +126,10 @@ if(CONFIG_LLEXT_TYPE_ELF_RELOCATABLE AND CONFIG_XTENSA)
   set(ext_bin ${PROJECT_BINARY_DIR}/llext/reloc_offset_oob.llext)
   add_custom_command(
     OUTPUT ${ext_bin}
-    COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_SOURCE_DIR}/reloc_offset_oob.py
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/reloc_offset_oob.py
             ${PROJECT_BINARY_DIR}/llext/hello_world.llext ${ext_bin}
     DEPENDS ${PROJECT_BINARY_DIR}/llext/hello_world.llext
-            ${PROJECT_SOURCE_DIR}/reloc_offset_oob.py
+            ${CMAKE_CURRENT_LIST_DIR}/reloc_offset_oob.py
   )
   generate_inc_file_for_target(app ${ext_bin}
     ${ZEPHYR_BINARY_DIR}/include/generated/reloc_offset_oob.inc
@@ -138,7 +139,7 @@ endif()
 if(CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
   add_llext_target(riscv_edge_case_cb_type_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_cb_type_ext.llext
-    SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_cb_type.c ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_cb_type_trigger.S
+    SOURCES ${LLEXT_TEST_SRC_DIR}/riscv_edge_case_cb_type.c ${LLEXT_TEST_SRC_DIR}/riscv_edge_case_cb_type_trigger.S
   )
   generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_cb_type_ext.llext
     ${ZEPHYR_BINARY_DIR}/include/generated/riscv_edge_case_cb_type.inc
@@ -148,7 +149,7 @@ endif()
 if(CONFIG_RISCV)
   add_llext_target(riscv_edge_case_non_paired_hi20_lo12_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_non_paired_hi20_lo12_ext.llext
-    SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_non_paired_hi20_lo12.c ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_non_paired_hi20_lo12_trigger.S
+    SOURCES ${LLEXT_TEST_SRC_DIR}/riscv_edge_case_non_paired_hi20_lo12.c ${LLEXT_TEST_SRC_DIR}/riscv_edge_case_non_paired_hi20_lo12_trigger.S
   )
   generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_non_paired_hi20_lo12_ext.llext
     ${ZEPHYR_BINARY_DIR}/include/generated/riscv_edge_case_non_paired_hi20_lo12.inc
