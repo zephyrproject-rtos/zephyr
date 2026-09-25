@@ -234,6 +234,7 @@ static int fs_dir_ioctl_vmeth(void *obj, unsigned int request, va_list args)
 		*buf = (struct zvfs_stat){0};
 		buf->mode = zvfs_synth_mode(true,
 					    (ptr->dir.mp->flags & FS_MOUNT_FLAG_READ_ONLY) != 0);
+		zvfs_fs_identity(ptr->path, buf);
 		zvfs_fs_times(ptr->path, buf);
 		return 0;
 	}
@@ -380,6 +381,7 @@ static int fs_ioctl_vmeth(void *obj, unsigned int request, va_list args)
 			buf->size = current;
 			buf->mode = zvfs_synth_mode(
 				ptr->is_dir, (ptr->file.mp->flags & FS_MOUNT_FLAG_READ_ONLY) != 0);
+			zvfs_fs_identity(ptr->path, buf);
 			zvfs_fs_times(ptr->path, buf);
 		}
 

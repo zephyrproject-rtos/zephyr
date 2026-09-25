@@ -1381,7 +1381,23 @@ int z_impl_zvfs_munmap(void *addr, size_t len)
 	return ret;
 }
 
-/* other mappings of the same open file hold their own copy of [lo, hi): re-read it */
+/* the same file behind two objects: the same device and serial number */
+static bool mapping_same_file(const struct zvfs_mapping *a, const struct zvfs_mapping *b)
+{
+	struct zvfs_stat sa, sb;
+
+	if (a->obj == b->obj) {
+		return true;
+	}
+	if ((a->obj == NULL) || (b->obj == NULL) ||
+	    (zvfs_fdtable_call_ioctl(a->vtable, a->obj, ZFD_IOCTL_STAT, &sa) < 0) ||
+	    (zvfs_fdtable_call_ioctl(b->vtable, b->obj, ZFD_IOCTL_STAT, &sb) < 0)) {
+		return false;
+	}
+	return (sa.dev == sb.dev) && (sa.ino == sb.ino) && (sa.ino != 0);
+}
+
+/* other mappings of the same file, through any open, hold their own copy of [lo, hi) */
 static int mapping_refill_others(struct zvfs_mapping *m, size_t lo, size_t hi)
 {
 	struct zvfs_mapping *o;
@@ -1390,8 +1406,8 @@ static int mapping_refill_others(struct zvfs_mapping *m, size_t lo, size_t hi)
 	int ret = 0;
 
 	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, o, node) {
-		if ((o == m) || (o->obj != m->obj) || (mapping_root(o)->mem == NULL) || (o->off >= file_hi) ||
-		    (o->off + o->len <= file_lo)) {
+		if ((o == m) || (mapping_root(o)->mem == NULL) || (o->off >= file_hi) ||
+		    (o->off + o->len <= file_lo) || !mapping_same_file(m, o)) {
 			continue;
 		}
 		if (mapping_refill(o, MAX(file_lo, o->off) - o->off,

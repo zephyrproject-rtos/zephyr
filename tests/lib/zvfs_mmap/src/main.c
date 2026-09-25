@@ -445,6 +445,27 @@ ZTEST_USER(zvfs_mmap, test_zvfs_msync)
 	zassert_ok(zvfs_munmap(p, PAGE));
 	write_file_byte(fd, 9, file_byte(9));
 
+	/* a store through one mapping reaches the others, including one of a second open */
+	{
+		int fd2 = open_file(ZVFS_O_RDWR);
+		uint8_t *q = map(PAGE, RW, ZVFS_MAP_SHARED, fd, 0);
+		uint8_t *r = map(PAGE, RW, ZVFS_MAP_SHARED, fd2, 0);
+
+		p = map(PAGE, RW, ZVFS_MAP_SHARED, fd, 0);
+		p[11] = (uint8_t)~file_byte(11);
+		zassert_ok(zvfs_msync(p, PAGE, ZVFS_MS_SYNC | ZVFS_MS_INVALIDATE));
+		zassert_equal(q[11], (uint8_t)~file_byte(11));
+		zassert_equal(r[11], (uint8_t)~file_byte(11));
+		expect_file_byte(fd, 11, (uint8_t)~file_byte(11));
+		p[11] = file_byte(11);
+		zassert_ok(zvfs_msync(p, PAGE, ZVFS_MS_SYNC | ZVFS_MS_INVALIDATE));
+		zassert_equal(r[11], file_byte(11));
+		zassert_ok(zvfs_munmap(p, PAGE));
+		zassert_ok(zvfs_munmap(q, PAGE));
+		zassert_ok(zvfs_munmap(r, PAGE));
+		zassert_ok(zvfs_close(fd2));
+	}
+
 	zassert_ok(zvfs_close(fd));
 }
 
