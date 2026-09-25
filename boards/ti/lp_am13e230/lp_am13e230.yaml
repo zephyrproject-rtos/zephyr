@@ -13,4 +13,5 @@ supported:
   - watchdog
   - opamp
   - uart
+  - spi
 vendor: ti
