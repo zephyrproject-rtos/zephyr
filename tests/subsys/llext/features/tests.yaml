@@ -4,17 +4,22 @@
 # Tests for optional LLEXT features (heap types, symbol linking modes, device
 # identifiers, loaders). Memory protection hardware is disabled via
 # no_mem_protection.conf to focus on LLEXT issues.
+#
+# These features have no ISA-specific code, so they run on one emulated
+# platform per architecture; the core suite covers the relocation code on
+# every platform.
 common:
   tags: llext
-  filter: not CONFIG_SOC_FAMILY_ESPRESSIF_APPCPU_TARGET
-  platform_exclude:
-    # platforms with active issues
-    - numaker_pfm_m487        # See #63167
-    - s32z2xxdc2/s32z270/rtu0 # See commit 18a0660
-    - s32z2xxdc2/s32z270/rtu1 # See commit 18a0660
-    # platforms that are always skipped by the runtime filter
-    - qemu_cortex_m0
-    - qemu_xtensa/dc233c/mmu
+  platform_allow:
+    - mps2/an385
+    - qemu_xtensa/dc233c
+    - qemu_riscv32
+    - qemu_riscv64            # 64-bit pointers
+    - qemu_arc/qemu_arc_em
+    - nsim/nsim_em            # Harvard memory layout
+    - qemu_x86
+    - qemu_or1k
+    - qemu_cortex_a53
   extra_configs:
     - arch:arm64:CONFIG_LLEXT_HEAP_SIZE=128
     - arch:arm64:CONFIG_LLEXT_EXT_HEAP_SIZE=64
@@ -39,62 +44,58 @@ tests:
       - x86
       - openrisc
     filter: not CONFIG_MPU and not CONFIG_MMU
-    integration_platforms: &arm_integration_platforms
-      - qemu_cortex_a9          # ARM Cortex-A9 (ARMv7-A ISA)
-      - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
-      - mps2/an383              # ARM Cortex-M0+ (ARMv6-M ISA)
-      - mps2/an385              # ARM Cortex-M3 (ARMv7-M ISA)
-      - mps2/an521/cpu0         # ARM Cortex-M33 (ARMv8-M ISA)
+    integration_platforms: &integration_platforms
+      - mps2/an385
+      - qemu_xtensa/dc233c
+      - qemu_riscv64
     extra_configs:
       - CONFIG_LLEXT_RODATA_NO_RELOC=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
   llext.writable.memblk:
     arch_allow: *all_arches
     filter: not CONFIG_MPU and not CONFIG_MMU
-    integration_platforms: &arm_xtensa_integration_platforms
-      - qemu_cortex_a9          # ARM Cortex-A9 (ARMv7-A ISA)
-      - qemu_cortex_r5          # ARM Cortex-R5 (ARMv7-R ISA)
-      - mps2/an383              # ARM Cortex-M0+ (ARMv6-M ISA)
-      - mps2/an385              # ARM Cortex-M3 (ARMv7-M ISA)
-      - mps2/an521/cpu0         # ARM Cortex-M33 (ARMv8-M ISA)
-      - qemu_xtensa/dc233c      # Xtensa ISA
-      - esp32_devkitc/esp32/procpu # Xtensa ISA
+    integration_platforms: *integration_platforms
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_HEAP_MEMBLK=y
 
-  # Test the Symbol Link Identifier (SLID) linking feature on writable
-  # storage.
-  llext.writable_slid_linking:
+  # Test the Symbol Link Identifier (SLID) linking feature. The storage mode
+  # does not interact with it, so the default one is used.
+  llext.slid_linking:
     arch_allow: *all_arches
     filter: not CONFIG_MPU and not CONFIG_MMU
-    integration_platforms: *arm_xtensa_integration_platforms
+    integration_platforms: *integration_platforms
     extra_configs:
-      - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
   llext.writable_relocatable_slid_linking:
     arch_allow: xtensa
     filter: not CONFIG_MPU and not CONFIG_MMU
     integration_platforms:
-      - qemu_xtensa/dc233c      # Xtensa ISA
-      - esp32_devkitc/esp32/procpu # Xtensa ISA
+      - qemu_xtensa/dc233c
     extra_configs:
       - CONFIG_LLEXT_STORAGE_WRITABLE=y
       - CONFIG_LLEXT_TYPE_ELF_RELOCATABLE=y
       - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
 
-  # Test the export device IDs by hash feature on a single architecture in
-  # both normal and SLID mode.
+  # Test the export device IDs by hash feature in both normal and SLID mode.
   llext.devices_by_hash:
-    arch_allow: arm
+    arch_allow:
+      - arm
+      - riscv
     filter: not CONFIG_MPU and not CONFIG_MMU
-    integration_platforms: *arm_integration_platforms
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
     extra_configs:
       - CONFIG_LLEXT_EXPORT_DEV_IDS_BY_HASH=y
   llext.devices_by_hash_slid_linking:
-    arch_allow: arm
+    arch_allow:
+      - arm
+      - riscv
     filter: not CONFIG_MPU and not CONFIG_MMU
-    integration_platforms: *arm_integration_platforms
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
     extra_configs:
       - CONFIG_LLEXT_EXPORT_DEV_IDS_BY_HASH=y
       - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
@@ -104,24 +105,25 @@ tests:
     arch_allow:
       - arm
       - arc
+      - riscv
     filter: not CONFIG_MPU and not CONFIG_MMU
-    integration_platforms: *arm_integration_platforms
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
     extra_configs:
       - CONFIG_LLEXT_HEAP_DYNAMIC=y
 
+  # Load extensions from the host via semihosting, on the platforms above
+  # that support it.
   llext.semihost:
     arch_allow:
       - arm
       - arm64
       - riscv
       - xtensa
-    platform_allow:
-      - mps2/an385
-      - qemu_cortex_a53
-      - qemu_xtensa/dc233c
-      - qemu_riscv32
     integration_platforms:
       - mps2/an385
+      - qemu_riscv64
     extra_configs:
       - CONFIG_SEMIHOST=y
       - CONFIG_LLEXT_SEMIHOST_LOADER=y
