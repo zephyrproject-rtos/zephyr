@@ -37,3 +37,9 @@ tests:
     harness: bsim
     harness_config:
       bsim_exe_name: samples_bluetooth_audio_bap_unicast_server_prj_conf
+  sample.bluetooth.audio.unicast_server.esp32s31.no_blobs:
+    build_only: true
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
