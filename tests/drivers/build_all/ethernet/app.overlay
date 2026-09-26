@@ -102,6 +102,12 @@
 					reset-deassertion-timeout-ms = <10>;
 					status = "okay";
 				};
+
+				ethernet-phy@b {
+					compatible = "brcm,bcm54213pe";
+					reg = <0xb>;
+					status = "okay";
+				};
 			};
 		};
 
