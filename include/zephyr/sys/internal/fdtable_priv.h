@@ -88,6 +88,8 @@ struct fd_entry *zvfs_fd_syscall_verify(int fd);
  *         that refer to @p obj; 0 when @p obj is NULL.
  */
 int zvfs_fd_obj_refcount(void *obj);
+/* number of memory mappings referencing an I/O object (CONFIG_ZVFS_MMAP) */
+int z_zvfs_mmap_obj_refs(const void *obj);
 
 /**
  * @brief Set the file offset of an open file description.

@@ -23,6 +23,7 @@ zephyr_library_sources_ifdef(CONFIG_ZVFS_FS
   zvfs_record_lock.c
 )
 zephyr_library_sources_ifdef(CONFIG_ZVFS_EVENTFD zvfs_eventfd.c)
+zephyr_library_sources_ifdef(CONFIG_ZVFS_MMAP zvfs_mmap.c)
 zephyr_library_sources_ifdef(CONFIG_ZVFS_POLL zvfs_poll.c)
 zephyr_library_sources_ifdef(CONFIG_ZVFS_SELECT zvfs_select.c)
 # poll and eventfd take part in the kernel's signal-interruptible waits

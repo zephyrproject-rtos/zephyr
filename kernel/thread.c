@@ -1046,6 +1046,9 @@ static inline void exit_thread_userspace(struct k_thread *thread)
 void z_thread_release(struct k_thread *thread)
 {
 	z_thread_monitor_exit(thread);
+#ifdef CONFIG_ZVFS_MMAP
+	z_zvfs_mmap_thread_exit(thread);
+#endif /* CONFIG_ZVFS_MMAP */
 	exit_thread_abort_hook(thread);
 #ifdef CONFIG_SIGNAL
 	z_sig_thread_exit(thread);
