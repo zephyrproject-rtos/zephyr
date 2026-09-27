@@ -1002,6 +1002,7 @@ config RISCV_MMU
 	bool "RISC-V MMU Support"
 	default y
 	depends on RISCV_PRIVILEGED
+	select ARCH_HAS_MEM_WRITE_FAULT
 	depends on RISCV_S_MODE
 	depends on 64BIT
 	depends on CPU_HAS_MMU
