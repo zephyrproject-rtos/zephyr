@@ -1720,6 +1720,18 @@ int arch_mem_domain_partition_remove(struct k_mem_domain *domain,
 			 ptn->start, ptn->size);
 }
 
+#ifdef CONFIG_MEM_WRITE_FAULT_HOOK
+int arch_mem_domain_page_attr_set(struct k_mem_domain *domain, void *virt, size_t size,
+				  k_mem_partition_attr_t attr)
+{
+	struct arm_mmu_ptables *domain_ptables = &domain->arch.ptables;
+
+	/* private_map() keeps each page's output address: mapped pages need no lookup */
+	return private_map(domain_ptables, "page attr", (uintptr_t)virt, size,
+			   attr.attrs | MT_NORMAL);
+}
+#endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
 static int map_thread_stack(struct k_thread *thread,
 			    struct arm_mmu_ptables *ptables)
 {
