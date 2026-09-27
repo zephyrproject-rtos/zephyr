@@ -1,0 +1,25 @@
+# Copyright (c) 2024 Kim Bøndergaard
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ESP32S3_TOUCH_LCD_4_V4_ESP32S3_PROCPU
+
+config KERNEL_MEM_POOL
+	default y
+
+config PWM
+	default y if DISPLAY
+
+config MIPI_DBI_SPI_3WIRE
+	default y
+
+# SYS_EN is a gpio-hog on the CH32V003 IO-expander; it must run after
+# both the I2C bus and the ioexp GPIO driver (GPIO_CH32V003_INIT_PRIO) are up.
+config GPIO_HOGS_INIT_PRIORITY
+	default 80
+
+# The backlight LED (pwm-leds on the ioexp PWM, CH32V003 PWM at 71) must be
+# ready before the ST7701 panel (DISPLAY_INIT_PRIORITY) drives it
+config LED_INIT_PRIORITY
+	default 80 if LED
+
+endif # BOARD_ESP32S3_TOUCH_LCD_4_V4_ESP32S3_PROCPU
