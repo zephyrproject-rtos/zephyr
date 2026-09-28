@@ -303,6 +303,7 @@ struct can_rcar_rscanfd_global_config {
 	rcar_generic_clk_t global_clk;
 	rcar_generic_clk_t module_clk;
 	uint32_t num_enabled_channels;
+	void (*configure_global_isr)(void);
 };
 
 struct can_rcar_rscanfd_global_data {
@@ -1735,15 +1736,27 @@ static DEVICE_API(can, can_rcar_rscanfd_driver_api) = {
 /*
  * A channel of the CAN controller.
  */
-#define RSCANFD_INIT(n)									\
-	PINCTRL_DT_INST_DEFINE(n);							\
-											\
+
+#ifdef CONFIG_SOC_SERIES_RCAR_GEN4
+#define RSCANFD_CONFIGURE_IRQ(n)							\
+	static void can_rcar_rscanfd_configure_irq_##n(void)				\
+	{										\
+		return;									\
+	}
+#else
+#define RSCANFD_CONFIGURE_IRQ(n)							\
 	static void can_rcar_rscanfd_configure_irq_##n(void)				\
 	{										\
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority),			\
 			    can_rcar_rscanfd_isr, DEVICE_DT_INST_GET(n), 0);		\
 		irq_enable(DT_INST_IRQN(n));						\
-	}										\
+	}
+#endif
+
+#define RSCANFD_INIT(n)									\
+	PINCTRL_DT_INST_DEFINE(n);							\
+											\
+	RSCANFD_CONFIGURE_IRQ(n)							\
 											\
 	static const struct can_rcar_rscanfd_config can_rcar_rscanfd_config_##n = {	\
 		.common = CAN_DT_DRIVER_CONFIG_INST_GET(n, 0, RSCANFD_MAX_BITRATE),	\
@@ -1823,6 +1836,10 @@ static int can_rcar_rscanfd_global_init(const struct device *global_dev)
 		return ret;
 	}
 
+#ifdef CONFIG_SOC_SERIES_RCAR_GEN4
+	config->configure_global_isr();
+#endif
+
 	LOG_DBG("CAN controller IP version: 0x%08X, number of enabled channels: %u.",
 		can_rcar_rscanfd_read(global_dev, RSCANFD_CFDGIPV), config->num_enabled_channels);
 
@@ -1831,13 +1848,49 @@ static int can_rcar_rscanfd_global_init(const struct device *global_dev)
 	return 0;
 }
 
+#ifdef CONFIG_SOC_SERIES_RCAR_GEN4
+/* R-Car V4H uses single IRQ for all channels */
+static void can_rcar_rscanfd_isr_shared(const void *arg)
+{
+	const void *const *channel_isr_param = arg;
+
+	/* Loop through all active channel and check what channel cause interrupt */
+	for (uint32_t i = 0; i < CAN_RCAR_RSCANFD_CHANNELS_COUNT; i++) {
+		/* This channel is not active */
+		if (channel_isr_param[i] == NULL) {
+			continue;
+		}
+
+		can_rcar_rscanfd_isr(channel_isr_param[i]);
+	}
+}
+
+#define RSCANFD_PLATFORM_INIT(n)								  \
+	static const void *can_channel_isr_param_##n[CAN_RCAR_RSCANFD_CHANNELS_COUNT] = {	  \
+		DT_INST_FOREACH_CHILD_SEP(n, DEVICE_DT_GET_OR_NULL, (,))			  \
+	};											  \
+	static void can_rcar_configure_isr_global_##n(void)					  \
+	{											  \
+		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority),				  \
+			    can_rcar_rscanfd_isr_shared, can_channel_isr_param_##n, 0);		  \
+		irq_enable(DT_INST_IRQN(n));							  \
+	}
+
+#define RSCANFD_GET_GLOBAL_CONFIGURE_ISR_CALLBACK(n) can_rcar_configure_isr_global_##n
+#else
+#define RSCANFD_PLATFORM_INIT(n)
+#define RSCANFD_GET_GLOBAL_CONFIGURE_ISR_CALLBACK(n) NULL
+#endif
+
 #define RSCANFD_GLOBAL_INIT(n)									  \
+	RSCANFD_PLATFORM_INIT(n);								  \
 	static const struct can_rcar_rscanfd_global_config can_rcar_rscanfd_global_config_##n = { \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),					  \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),				  \
 		.global_clk = RCAR_DT_INST_CLOCKS_CELL_BY_IDX(n, 0),				  \
 		.module_clk = RCAR_DT_INST_CLOCKS_CELL_BY_IDX(n, 1),				  \
-		.num_enabled_channels = DT_INST_CHILD_NUM_STATUS_OKAY(n)			  \
+		.num_enabled_channels = DT_INST_CHILD_NUM_STATUS_OKAY(n),			  \
+		.configure_global_isr = RSCANFD_GET_GLOBAL_CONFIGURE_ISR_CALLBACK(n)		  \
 	};											  \
 												  \
 	static struct can_rcar_rscanfd_global_data can_rcar_rscanfd_global_data_##n;		  \
