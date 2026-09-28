@@ -99,6 +99,7 @@ int lsm6dsl_trigger_set(const struct device *dev,
 		return 0;
 	}
 
+	drv_data->data_ready_route = route;
 	drv_data->data_ready_handler = handler;
 	drv_data->data_ready_trigger = trig;
 
@@ -123,14 +124,25 @@ static void lsm6dsl_gpio_callback(const struct device *dev,
 
 static void lsm6dsl_thread_cb(const struct device *dev)
 {
+	const struct lsm6dsl_config *config = dev->config;
 	struct lsm6dsl_data *drv_data = dev->data;
+	uint8_t consumed;
+
+	(void)atomic_clear(&drv_data->data_ready_read);
+	setup_irq(dev, true);
 
 	if (drv_data->data_ready_handler != NULL) {
 		drv_data->data_ready_handler(dev,
 					     drv_data->data_ready_trigger);
 	}
 
-	setup_irq(dev, true);
+	consumed = (uint8_t)atomic_get(&drv_data->data_ready_read);
+
+	if ((drv_data->data_ready_handler != NULL) &&
+	    ((consumed & drv_data->data_ready_route) == drv_data->data_ready_route) &&
+	    (gpio_pin_get_dt(&config->int_gpio) > 0)) {
+		handle_irq(dev);
+	}
 }
 
 #ifdef CONFIG_LSM6DSL_TRIGGER_OWN_THREAD
@@ -182,7 +194,10 @@ int lsm6dsl_init_interrupt(const struct device *dev)
 	drv_data->dev = dev;
 
 #if defined(CONFIG_LSM6DSL_TRIGGER_OWN_THREAD)
-	k_sem_init(&drv_data->gpio_sem, 0, K_SEM_MAX_LIMIT);
+	if (k_sem_init(&drv_data->gpio_sem, 0U, 1U) != 0) {
+		LOG_ERR("Could not initialize the trigger semaphore.");
+		return -EINVAL;
+	}
 
 	k_thread_create(&drv_data->thread, drv_data->thread_stack,
 			CONFIG_LSM6DSL_THREAD_STACK_SIZE,
