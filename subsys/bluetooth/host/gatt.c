@@ -2220,7 +2220,12 @@ struct notify_data {
 
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE)
 
+/* Pending notification batch of each connection. The notifying threads, the
+ * flush work and the disconnection cleanup all take and send or drop these
+ * buffers, so every access holds nfy_mult_lock.
+ */
 static struct net_buf *nfy_mult[CONFIG_BT_MAX_CONN];
+static K_MUTEX_DEFINE(nfy_mult_lock);
 
 static int gatt_notify_mult_send(struct bt_conn *conn, struct net_buf *buf)
 {
@@ -2253,6 +2258,8 @@ static void notify_mult_process(struct k_work *work)
 {
 	int i;
 
+	(void)k_mutex_lock(&nfy_mult_lock, K_FOREVER);
+
 	/* Send to any connection with an allocated buffer */
 	for (i = 0; i < ARRAY_SIZE(nfy_mult); i++) {
 		struct net_buf **buf = &nfy_mult[i];
@@ -2265,6 +2272,8 @@ static void notify_mult_process(struct k_work *work)
 			bt_conn_unref(conn);
 		}
 	}
+
+	(void)k_mutex_unlock(&nfy_mult_lock);
 }
 
 K_WORK_DELAYABLE_DEFINE(nfy_mult_work, notify_mult_process);
@@ -2286,10 +2295,14 @@ static int gatt_notify_flush(struct bt_conn *conn)
 	int err = 0;
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
 
+	(void)k_mutex_lock(&nfy_mult_lock, K_FOREVER);
+
 	if (*buf) {
 		err = gatt_notify_mult_send(conn, *buf);
 		*buf = NULL;
 	}
+
+	(void)k_mutex_unlock(&nfy_mult_lock);
 
 	return err;
 }
@@ -2298,10 +2311,14 @@ static void cleanup_notify(struct bt_conn *conn)
 {
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
 
+	(void)k_mutex_lock(&nfy_mult_lock, K_FOREVER);
+
 	if (*buf) {
 		net_buf_unref(*buf);
 		*buf = NULL;
 	}
+
+	(void)k_mutex_unlock(&nfy_mult_lock);
 }
 
 static void gatt_add_nfy_to_buf(struct net_buf *buf,
@@ -2321,6 +2338,12 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 			    struct bt_gatt_notify_params *params)
 {
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
+	struct net_buf *new_buf;
+	int ret;
+
+	LOG_DBG("handle 0x%04x len %u", handle, params->len);
+
+	(void)k_mutex_lock(&nfy_mult_lock, K_FOREVER);
 
 	/* Check if we can fit more data into it, in case it doesn't fit send
 	 * the existing buffer and proceed to create a new one
@@ -2328,39 +2351,69 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 	if (*buf && ((net_buf_tailroom(*buf) < sizeof(struct bt_att_notify_mult) + params->len) ||
 	    !bt_att_tx_meta_data_match(*buf, params->func, params->user_data,
 				       BT_ATT_CHAN_OPT(params)))) {
-		int ret;
-
 		ret = gatt_notify_mult_send(conn, *buf);
 		*buf = NULL;
 		if (ret < 0) {
+			(void)k_mutex_unlock(&nfy_mult_lock);
 			return ret;
 		}
 	}
 
-	if (!*buf) {
-		*buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT,
-					 sizeof(struct bt_att_notify_mult) + params->len);
-		if (!*buf) {
-			return -ENOMEM;
-		}
-
-		bt_att_set_tx_meta_data(*buf, params->func, params->user_data,
-					BT_ATT_CHAN_OPT(params));
-	} else {
+	if (*buf != NULL) {
 		/* Increment the number of handles, ensuring the notify callback
 		 * gets called once for every attribute.
 		 */
 		bt_att_increment_tx_meta_data_attr_count(*buf, 1);
+		gatt_add_nfy_to_buf(*buf, handle, params);
+		k_work_schedule(&nfy_mult_work, K_MSEC(CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS));
+		(void)k_mutex_unlock(&nfy_mult_lock);
+
+		return 0;
 	}
 
-	LOG_DBG("handle 0x%04x len %u", handle, params->len);
-	gatt_add_nfy_to_buf(*buf, handle, params);
+	(void)k_mutex_unlock(&nfy_mult_lock);
+
+	/* The allocation can block, so nfy_mult_lock is not held across it */
+	new_buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT,
+				    sizeof(struct bt_att_notify_mult) + params->len);
+	if (new_buf == NULL) {
+		return -ENOMEM;
+	}
+
+	bt_att_set_tx_meta_data(new_buf, params->func, params->user_data, BT_ATT_CHAN_OPT(params));
+	gatt_add_nfy_to_buf(new_buf, handle, params);
+
+	(void)k_mutex_lock(&nfy_mult_lock, K_FOREVER);
+
+	/* During the allocation the connection may have been disconnected,
+	 * and its cleanup would not drop a buffer stored after it, or another
+	 * thread may have started a batch.
+	 */
+	if (conn->state != BT_CONN_CONNECTED) {
+		(void)k_mutex_unlock(&nfy_mult_lock);
+		net_buf_unref(new_buf);
+		return -ENOTCONN;
+	}
+
+	if (*buf != NULL) {
+		ret = gatt_notify_mult_send(conn, *buf);
+		*buf = NULL;
+		if (ret < 0) {
+			(void)k_mutex_unlock(&nfy_mult_lock);
+			net_buf_unref(new_buf);
+			return ret;
+		}
+	}
+
+	*buf = new_buf;
 
 	/* Use `k_work_schedule` to keep the original deadline, instead of
 	 * re-setting the timeout whenever a new notification is appended.
 	 */
 	k_work_schedule(&nfy_mult_work,
 			K_MSEC(CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS));
+
+	(void)k_mutex_unlock(&nfy_mult_lock);
 
 	return 0;
 }
