@@ -755,6 +755,13 @@
 					zephyr,vbias-pins = <AD7794_VBIAS_OFF>;
 				};
 			};
+
+			test_spi_ad4171_8: ad4171-8@3c {
+				compatible = "adi,ad4171-8-adc";
+				reg = <0x3c>;
+				spi-max-frequency = <0>;
+				#io-channel-cells = <1>;
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
