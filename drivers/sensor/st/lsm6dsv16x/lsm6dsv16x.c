@@ -1413,8 +1413,8 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 		 * before we can talk to the sensor.
 		 */
 		lsm6dsv16x->i3c_dev = i3c_device_find(cfg->i3c.bus, &cfg->i3c.dev_id);
-		if (lsm6dsv16x->i3c_dev == NULL) {
-			LOG_ERR("Cannot find I3C device descriptor");
+		if (lsm6dsv16x->i3c_dev == NULL || lsm6dsv16x->i3c_dev->dynamic_addr == 0) {
+			LOG_ERR("Cannot find I3C device descriptor or unassigned dynamic address");
 			return -ENODEV;
 		}
 	}
