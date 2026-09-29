@@ -97,6 +97,13 @@
 			};
 		};
 
+		svgs0: svgs@52260000 {
+			compatible = "infineon,svgs";
+			reg = <0x52260000 0x100>;
+			interrupts = <162 4>;
+			status = "disabled";
+		};
+
 		pinctrl: pinctrl@52400000 {
 			compatible = "infineon,pinctrl";
 			reg = <0x52400000 0x20000>;
