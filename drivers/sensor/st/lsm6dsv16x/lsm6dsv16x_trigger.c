@@ -340,7 +340,7 @@ static void lsm6dsv16x_work_cb(struct k_work *work)
 }
 #endif /* CONFIG_LSM6DSV16X_TRIGGER_GLOBAL_THREAD */
 
-#if LSM6DSVXXX_ANY_INST_ON_BUS_STATUS_OKAY(i3c)
+#if LSM6DSVXXX_ANY_INST_ON_BUS_STATUS_OKAY(i3c) && defined(CONFIG_I3C_USE_IBI)
 static int lsm6dsv16x_ibi_cb(struct i3c_device_desc *target,
 			  struct i3c_ibi_payload *payload)
 {
@@ -462,6 +462,7 @@ int lsm6dsv16x_init_interrupt(const struct device *dev)
 				return ret;
 			}
 		} else {
+#if defined(CONFIG_I3C_USE_IBI)
 			/* I3C IBI does not utilize GPIO interrupt. */
 			lsm6dsv16x->i3c_dev->ibi_cb = lsm6dsv16x_ibi_cb;
 
@@ -486,6 +487,10 @@ int lsm6dsv16x_init_interrupt(const struct device *dev)
 				LOG_ERR("Could not enable I3C IBI");
 				return -EIO;
 			}
+#else
+			LOG_ERR("I3C IBI is not enabled in Kconfig (CONFIG_I3C_USE_IBI)");
+			return -ENOTSUP;
+#endif
 		}
 
 		return 0;

@@ -1413,8 +1413,8 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 		 * before we can talk to the sensor.
 		 */
 		lsm6dsv16x->i3c_dev = i3c_device_find(cfg->i3c.bus, &cfg->i3c.dev_id);
-		if (lsm6dsv16x->i3c_dev == NULL) {
-			LOG_ERR("Cannot find I3C device descriptor");
+		if (lsm6dsv16x->i3c_dev == NULL || lsm6dsv16x->i3c_dev->dynamic_addr == 0) {
+			LOG_ERR("Cannot find I3C device descriptor or unassigned dynamic address");
 			return -ENODEV;
 		}
 	}
@@ -1461,6 +1461,16 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 
 		/* wait 30ms as reported in AN5763 */
 		k_sleep(K_MSEC(30));
+	}
+
+	if (lsm6dsv16x_block_data_update_set(ctx, 1) < 0) {
+		LOG_DBG("failed to set BDU mode");
+		return -EIO;
+	}
+
+	if (lsm6dsv16x_auto_increment_set(ctx, 1) < 0) {
+		LOG_ERR("failed to set auto increment");
+		return -EIO;
 	}
 
 #ifdef CONFIG_LSM6DSV16X_SELF_TEST
@@ -1526,11 +1536,6 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 		}
 	}
 #endif
-
-	if (lsm6dsv16x_block_data_update_set(ctx, 1) < 0) {
-		LOG_DBG("failed to set BDU mode");
-		return -EIO;
-	}
 
 	return 0;
 }
@@ -1685,15 +1690,15 @@ static int lsm6dsv16x_pm_action(const struct device *dev, enum pm_device_action 
 	}
 
 #define LSM6DSV16X_DEFINE_SPI(inst, prefix)				\
-	IF_ENABLED(UTIL_AND(CONFIG_LSM6DSV16X_STREAM,			\
-			    CONFIG_SPI_RTIO),				\
-		   (LSM6DSV16X_SPI_RTIO_DEFINE(inst, prefix)));		\
+	COND_CODE_1(UTIL_AND(IS_ENABLED(CONFIG_LSM6DSV16X_STREAM),	\
+			     IS_ENABLED(CONFIG_SPI_RTIO)),		\
+		    (LSM6DSV16X_SPI_RTIO_DEFINE(inst, prefix)), ());	\
 	static struct lsm6dsv16x_data prefix##_data_##inst =	{	\
-		IF_ENABLED(UTIL_AND(CONFIG_LSM6DSV16X_STREAM,		\
-				    CONFIG_SPI_RTIO),			\
+		COND_CODE_1(UTIL_AND(IS_ENABLED(CONFIG_LSM6DSV16X_STREAM),\
+				     IS_ENABLED(CONFIG_SPI_RTIO)),	\
 			(.rtio_ctx = &prefix##_rtio_ctx_##inst,	\
 			 .iodev = &prefix##_iodev_##inst,		\
-			 .bus_type = RTIO_BUS_SPI,))			\
+			 .bus_type = RTIO_BUS_SPI,), ())		\
 	};								\
 	static const struct lsm6dsv16x_config prefix##_config_##inst =	\
 		LSM6DSV16X_CONFIG_SPI(inst, prefix);
@@ -1716,15 +1721,15 @@ static int lsm6dsv16x_pm_action(const struct device *dev, enum pm_device_action 
 	}
 
 #define LSM6DSV16X_DEFINE_I2C(inst, prefix)				\
-	IF_ENABLED(UTIL_AND(CONFIG_LSM6DSV16X_STREAM,			\
-			    CONFIG_I2C_RTIO),				\
-		   (LSM6DSV16X_I2C_RTIO_DEFINE(inst, prefix)));		\
+	COND_CODE_1(UTIL_AND(IS_ENABLED(CONFIG_LSM6DSV16X_STREAM),	\
+			     IS_ENABLED(CONFIG_I2C_RTIO)),		\
+		    (LSM6DSV16X_I2C_RTIO_DEFINE(inst, prefix)), ());	\
 	static struct lsm6dsv16x_data prefix##_data_##inst =	{	\
-		IF_ENABLED(UTIL_AND(CONFIG_LSM6DSV16X_STREAM,		\
-				    CONFIG_I2C_RTIO),			\
+		COND_CODE_1(UTIL_AND(IS_ENABLED(CONFIG_LSM6DSV16X_STREAM),\
+				     IS_ENABLED(CONFIG_I2C_RTIO)),	\
 			(.rtio_ctx = &prefix##_rtio_ctx_##inst,	\
 			 .iodev = &prefix##_iodev_##inst,		\
-			 .bus_type = RTIO_BUS_I2C,))			\
+			 .bus_type = RTIO_BUS_I2C,), ())		\
 	};								\
 	static const struct lsm6dsv16x_config prefix##_config_##inst =	\
 		LSM6DSV16X_CONFIG_I2C(inst, prefix);
@@ -1752,15 +1757,15 @@ static int lsm6dsv16x_pm_action(const struct device *dev, enum pm_device_action 
 	}
 
 #define LSM6DSV16X_DEFINE_I3C(inst, prefix)				\
-	IF_ENABLED(UTIL_AND(CONFIG_LSM6DSV16X_STREAM,			\
-			    CONFIG_I3C_RTIO),				\
-		   (LSM6DSV16X_I3C_RTIO_DEFINE(inst, prefix)));		\
+	COND_CODE_1(UTIL_AND(IS_ENABLED(CONFIG_LSM6DSV16X_STREAM),	\
+			     IS_ENABLED(CONFIG_I3C_RTIO)),		\
+		    (LSM6DSV16X_I3C_RTIO_DEFINE(inst, prefix)), ());	\
 	static struct lsm6dsv16x_data prefix##_data_##inst = {		\
-		IF_ENABLED(UTIL_AND(CONFIG_LSM6DSV16X_STREAM,		\
-				    CONFIG_I3C_RTIO),			\
+		COND_CODE_1(UTIL_AND(IS_ENABLED(CONFIG_LSM6DSV16X_STREAM), \
+				     IS_ENABLED(CONFIG_I3C_RTIO)),	\
 			(.rtio_ctx = &prefix##_rtio_ctx_##inst,		\
 			 .iodev = &prefix##_i3c_iodev_##inst,		\
-			 .bus_type = RTIO_BUS_I3C,))			\
+			 .bus_type = RTIO_BUS_I3C,), ())		\
 	};								\
 	static const struct lsm6dsv16x_config prefix##_config_##inst =	\
 		LSM6DSV16X_CONFIG_I3C(inst, prefix);
