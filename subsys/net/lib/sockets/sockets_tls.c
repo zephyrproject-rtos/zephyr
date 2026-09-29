@@ -1342,6 +1342,10 @@ static int wait(int sock, int timeout, int event)
 				return -optval;
 			}
 
+			if (errno == EBADF) {
+				return -EINTR;
+			}
+
 			return -EIO;
 		}
 	}
