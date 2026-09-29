@@ -312,6 +312,40 @@ tests:
       - CONFIG_PICOLIBC=y
       - CONFIG_THREAD_LOCAL_STORAGE=y
 
+  # ET_DYN image is not split into per-region MPU partitions.
+  llext.et_dyn:
+    arch_allow:
+      - arm
+      - arm64
+      - riscv
+      - x86
+      - arc
+    filter: CONFIG_LLEXT_TYPE_ELF_SHAREDLIB and not CONFIG_MPU and not CONFIG_MMU
+    extra_conf_files: ['no_mem_protection.conf']
+    extra_configs:
+      - CONFIG_LLEXT_TYPE_ELF_SHAREDLIB=y
+      - CONFIG_LLEXT_HEAP_SIZE=128
+    integration_platforms:
+      - mps2/an521/cpu0         # ARM Cortex-M33
+      - qemu_riscv32
+      - qemu_riscv64
+      - qemu_x86
+      - qemu_arc/qemu_arc_hs
+  # ET_DYN image with per-page MMU permissions from PT_LOAD p_flags.
+  llext.et_dyn.mmu:
+    arch_allow:
+      - arm
+      - arm64
+      - x86
+    platform_exclude:
+      - qemu_x86_tiny/atom       # See #105603
+    filter: CONFIG_LLEXT_TYPE_ELF_SHAREDLIB and CONFIG_MMU
+    extra_configs:
+      - CONFIG_LLEXT_TYPE_ELF_SHAREDLIB=y
+      - CONFIG_LLEXT_HEAP_SIZE=128
+    integration_platforms:
+      - qemu_cortex_a53
+      - qemu_x86_64
   llext.semihost:
     arch_allow:
       - arm
