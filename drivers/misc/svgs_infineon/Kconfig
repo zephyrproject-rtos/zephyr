@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config SVGS_INFINEON
+	bool "Infineon Supply Voltage Glitch Sensor (SVGS) driver"
+	depends on DT_HAS_INFINEON_SVGS_ENABLED
+	select USE_INFINEON_SVGS
+	help
+	  Enable the Infineon Supply Voltage Glitch Sensor (SVGS) driver.
+	  The SVGS detects supply voltage glitches (e.g. fault-injection
+	  attacks) and notifies the application through a registered callback.
+
+if SVGS_INFINEON
+
+config SVGS_INFINEON_INIT_PRIORITY
+	int "Infineon SVGS init priority"
+	default KERNEL_INIT_PRIORITY_DEVICE
+	help
+	  Device initialization priority for the Infineon SVGS driver.
+
+module = SVGS_INFINEON
+module-str = svgs_infineon
+source "subsys/logging/Kconfig.template.log_config"
+
+config SVGS_INFINEON_TEST_INJECT
+	bool "Software glitch injection API for testing"
+	depends on SVGS_INFINEON
+	help
+	  Exposes svgs_infineon_inject_glitch() for software-injecting glitch
+	  events in test suites. Should not be enabled in production builds.
+
+endif # SVGS_INFINEON
