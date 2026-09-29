@@ -286,7 +286,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		break;
 	case R_RISCV_RELATIVE:
 		/* either full 32-bit or 64-bit range, need no range check */
-		UNALIGNED_PUT(load_bias + rel->r_addend, loc_word); /* B + A */
+		UNALIGNED_PUT(llext_et_dyn_bias(ext) + rel->r_addend, loc_word); /* B + A */
 		break;
 	case R_RISCV_JUMP_SLOT:
 		/* either full 32-bit or 64-bit range, need no range check */
