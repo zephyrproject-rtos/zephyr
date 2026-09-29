@@ -246,6 +246,12 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 			}
 		}
 
+		/* An unresolved weak import of a shared library stays NULL. */
+		if (*link_addr == 0 && ext->dyn_base != 0U &&
+		    ELF_ST_BIND(sym->st_info) == STB_WEAK) {
+			return 0;
+		}
+
 		if (*link_addr == 0) {
 			LOG_ERR("Undefined symbol with no entry in "
 				"symbol table %s, offset %zd, link section %d",
@@ -292,8 +298,34 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		 * For regular symbols, the link address is obtained by adding st_value to the start
 		 * address of the section in which the target symbol resides.
 		 */
-		*link_addr =
-			(uintptr_t)llext_loaded_sect_ptr(ldr, ext, sym->st_shndx) + sym->st_value;
+		const elf_shdr_t *sym_shdr = ext->sect_hdrs + sym->st_shndx;
+
+		/* TLS is not mapped, st_value is an offset in the TLS block */
+		if ((sym_shdr->sh_flags & SHF_TLS) != 0U) {
+			*link_addr = sym->st_value;
+			return 0;
+		}
+
+		const void *sect_base = llext_loaded_sect_ptr(ldr, ext, sym->st_shndx);
+
+		if (sect_base == NULL) {
+			LOG_ERR("cannot apply relocation: symbol section %u is not loaded",
+				sym->st_shndx);
+			return -ENOEXEC;
+		}
+
+		*link_addr = (uintptr_t)sect_base + sym->st_value;
+		/* In an ET_DYN image st_value is a VMA. */
+		if (ext->dyn_base != 0U) {
+			uintptr_t sh_addr = sym_shdr->sh_addr;
+
+			if ((uintptr_t)sym->st_value < sh_addr) {
+				LOG_ERR("ET_DYN symbol value %#zx is below section VMA %#zx",
+					(size_t)sym->st_value, (size_t)sh_addr);
+				return -ENOEXEC;
+			}
+			*link_addr -= sh_addr;
+		}
 	} else {
 		LOG_ERR("cannot apply relocation: "
 			"target symbol has unexpected section index %d (%#x)",
@@ -482,11 +514,149 @@ static int llext_link_plt(struct llext_loader *ldr, struct llext *ext, elf_shdr_
 	return link_err;
 }
 
+/* ET_DYN r_offset is a VMA, not an offset into sh_info. */
+static int llext_link_dynamic(struct llext_loader *ldr, struct llext *ext, elf_shdr_t *shdr,
+			      int *link_err)
+{
+	unsigned int rel_cnt = shdr->sh_size / shdr->sh_entsize;
+
+	for (unsigned int j = 0; j < rel_cnt; j++) {
+		elf_rela_t rel = {0};
+		int ret;
+
+		ret = llext_seek(ldr, shdr->sh_offset + j * shdr->sh_entsize);
+		if (ret != 0) {
+			return ret;
+		}
+
+		ret = llext_read(ldr, &rel, shdr->sh_entsize);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (rel.r_offset > (elf_addr)-sizeof(elf_addr) ||
+		    llext_lookup_vma(ext, rel.r_offset) == NULL ||
+		    llext_lookup_vma(ext, rel.r_offset + sizeof(elf_addr) - 1U) == NULL) {
+			LOG_ERR("dynamic relocation %u VMA %#zx is outside the image",
+				j, (size_t)rel.r_offset);
+			return -ENOEXEC;
+		}
+
+		ret = arch_elf_relocate(ldr, ext, &rel, shdr);
+		if (*link_err == 0) {
+			*link_err = ret;
+		}
+	}
+
+	return 0;
+}
+
+static int llext_link_static(struct llext_loader *ldr, struct llext *ext, elf_shdr_t *shdr,
+			     const char *sect_name, int *link_err)
+{
+	int sect_idx = shdr - ext->sect_hdrs;
+	elf_word rel_cnt = shdr->sh_size / shdr->sh_entsize;
+	elf_rela_t rel = {0};
+	int ret;
+
+	if (!(ext->sect_hdrs[shdr->sh_info].sh_flags & SHF_ALLOC)) {
+		/* ignore relocations acting on volatile (debug) sections */
+		return 0;
+	}
+
+	LOG_DBG("relocation section %s (%d) acting on section %d has %zd relocations",
+		sect_name, sect_idx, shdr->sh_info, (size_t)rel_cnt);
+
+	enum llext_mem mem_idx = ldr->sect_map[shdr->sh_info].mem_idx;
+
+	if (mem_idx == LLEXT_MEM_COUNT) {
+		LOG_ERR("Section %d not loaded in any memory region", shdr->sh_info);
+		return -ENOEXEC;
+	}
+
+	size_t tgt_sect_size = ext->sect_hdrs[shdr->sh_info].sh_size;
+
+	for (int j = 0; j < rel_cnt; j++) {
+		/* get each relocation entry */
+		ret = llext_seek(ldr, shdr->sh_offset + j * shdr->sh_entsize);
+		if (ret != 0) {
+			return ret;
+		}
+
+		ret = llext_read(ldr, &rel, shdr->sh_entsize);
+		if (ret != 0) {
+			return ret;
+		}
+
+		/*
+		 * The relocation writes a field starting at r_offset
+		 * within the target section. Reject an offset at or past
+		 * the section end before applying it. This bounds the
+		 * start of the write; the field width is relocation-type
+		 * specific and left to the per-arch handler.
+		 */
+		if (rel.r_offset >= tgt_sect_size) {
+			LOG_ERR("relocation r_offset %#zx out of section %d "
+				"(size %#zx)",
+				(size_t)rel.r_offset, shdr->sh_info, tgt_sect_size);
+			return -ENOEXEC;
+		}
+
+#if CONFIG_LLEXT_LOG_LEVEL > LOG_LEVEL_INF /* also gets skipped without CONFIG_LOG */
+		uintptr_t link_addr;
+		uintptr_t op_loc = llext_get_reloc_instruction_location(ldr, ext,
+									shdr->sh_info,
+									&rel);
+		elf_sym_t sym;
+		const char *inv_str = "";
+		const char *name;
+
+		ret = llext_read_symbol(ldr, ext, &rel, &sym);
+		if (ret == 0) {
+			name = llext_symbol_name(ldr, ext, &sym);
+			if (name == NULL) {
+				LOG_ERR("out of bounds string table index %u "
+					"for symbol name",
+					sym.st_name);
+				name = "<out of bounds>";
+				ret = -ENOEXEC;
+			} else {
+				ret = llext_lookup_symbol(ldr, ext, &link_addr, &rel, &sym,
+							  name, shdr);
+			}
+		} else {
+			name = "<unknown>";
+		}
+
+		if (ret != 0) {
+			inv_str = "(invalid) ";
+			memset(&sym, 0, sizeof(sym));
+			link_addr = 0;
+		}
+
+		LOG_DBG("%srelocation %d:%d info %#zx (type %zd, sym %zd) offset %zd"
+			" sym_name %s sym_type %d sym_bind %d sym_ndx %d",
+			inv_str, sect_idx, j, (size_t)rel.r_info, (size_t)ELF_R_TYPE(rel.r_info),
+			(size_t)ELF_R_SYM(rel.r_info), (size_t)rel.r_offset,
+			name, ELF_ST_TYPE(sym.st_info),
+			ELF_ST_BIND(sym.st_info), sym.st_shndx);
+
+		LOG_DBG("%swriting relocation type %d at %#lx with symbol %s (%#lx)",
+			inv_str, (int)ELF_R_TYPE(rel.r_info), op_loc, name, link_addr);
+#endif /* CONFIG_LLEXT_LOG_LEVEL > LOG_LEVEL_INF */
+
+		/* relocation, collect first error */
+		ret = arch_elf_relocate(ldr, ext, &rel, shdr);
+		if (*link_err == 0) {
+			*link_err = ret;
+		}
+	}
+
+	return 0;
+}
+
 int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_load_param *ldr_parm)
 {
-	uintptr_t sect_base = 0;
-	elf_rela_t rel = {0};
-	elf_word rel_cnt = 0;
 	const char *name;
 	int link_err = 0;
 	int i, ret;
@@ -529,8 +699,6 @@ int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_l
 			return -ENOEXEC;
 		}
 
-		rel_cnt = shdr->sh_size / shdr->sh_entsize;
-
 		name = llext_section_name(ldr, ext, shdr);
 
 		if (name == NULL) {
@@ -568,98 +736,21 @@ int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_l
 			continue;
 		}
 
-		if (!(ext->sect_hdrs[shdr->sh_info].sh_flags & SHF_ALLOC)) {
-			/* ignore relocations acting on volatile (debug) sections */
-			continue;
-		}
-
-		LOG_DBG("relocation section %s (%d) acting on section %d has %zd relocations",
-			name, i, shdr->sh_info, (size_t)rel_cnt);
-
-		enum llext_mem mem_idx = ldr->sect_map[shdr->sh_info].mem_idx;
-
-		if (mem_idx == LLEXT_MEM_COUNT) {
-			LOG_ERR("Section %d not loaded in any memory region", shdr->sh_info);
-			return -ENOEXEC;
-		}
-
-		sect_base = (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shdr->sh_info);
-
-		size_t tgt_sect_size = ext->sect_hdrs[shdr->sh_info].sh_size;
-
-		for (int j = 0; j < rel_cnt; j++) {
-			/* get each relocation entry */
-			ret = llext_seek(ldr, shdr->sh_offset + j * shdr->sh_entsize);
-			if (ret != 0) {
-				return ret;
+		if (ext->dyn_base != 0U) {
+			if (!(shdr->sh_flags & SHF_ALLOC)) {
+				continue;
 			}
-
-			ret = llext_read(ldr, &rel, shdr->sh_entsize);
-			if (ret != 0) {
-				return ret;
-			}
-
-			/*
-			 * The relocation writes a field starting at r_offset
-			 * within the target section. Reject an offset at or past
-			 * the section end before applying it. This bounds the
-			 * start of the write; the field width is relocation-type
-			 * specific and left to the per-arch handler.
-			 */
-			if (rel.r_offset >= tgt_sect_size) {
-				LOG_ERR("relocation r_offset %#zx out of section %d "
-					"(size %#zx)",
-					(size_t)rel.r_offset, shdr->sh_info, tgt_sect_size);
+			if (shdr->sh_link >= ext->sect_cnt ||
+			    ldr->sect_map[shdr->sh_link].mem_idx != LLEXT_MEM_SYMTAB) {
+				LOG_ERR("Dynamic relocation section %d not linked to .dynsym", i);
 				return -ENOEXEC;
 			}
-
-#if CONFIG_LLEXT_LOG_LEVEL > LOG_LEVEL_INF /* also gets skipped without CONFIG_LOG */
-			uintptr_t link_addr;
-			uintptr_t op_loc = llext_get_reloc_instruction_location(ldr, ext,
-										shdr->sh_info,
-										&rel);
-			elf_sym_t sym;
-			const char *inv_str = "";
-
-			ret = llext_read_symbol(ldr, ext, &rel, &sym);
-			if (ret == 0) {
-				name = llext_symbol_name(ldr, ext, &sym);
-				if (name == NULL) {
-					LOG_ERR("out of bounds string table index %u "
-						"for symbol name",
-						sym.st_name);
-					name = "<out of bounds>";
-					ret = -ENOEXEC;
-				} else {
-					ret = llext_lookup_symbol(ldr, ext, &link_addr, &rel, &sym,
-								  name, shdr);
-				}
-			} else {
-				name = "<unknown>";
-			}
-
-			if (ret != 0) {
-				inv_str = "(invalid) ";
-				memset(&sym, 0, sizeof(sym));
-				link_addr = 0;
-			}
-
-			LOG_DBG("%srelocation %d:%d info %#zx (type %zd, sym %zd) offset %zd"
-				" sym_name %s sym_type %d sym_bind %d sym_ndx %d",
-				inv_str, i, j, (size_t)rel.r_info, (size_t)ELF_R_TYPE(rel.r_info),
-				(size_t)ELF_R_SYM(rel.r_info), (size_t)rel.r_offset,
-				name, ELF_ST_TYPE(sym.st_info),
-				ELF_ST_BIND(sym.st_info), sym.st_shndx);
-
-			LOG_DBG("%swriting relocation type %d at %#lx with symbol %s (%#lx)",
-				inv_str, (int)ELF_R_TYPE(rel.r_info), op_loc, name, link_addr);
-#endif /* CONFIG_LLEXT_LOG_LEVEL > LOG_LEVEL_INF */
-
-			/* relocation, collect first error */
-			ret = arch_elf_relocate(ldr, ext, &rel, shdr);
-			if (link_err == 0) {
-				link_err = ret;
-			}
+			ret = llext_link_dynamic(ldr, ext, shdr, &link_err);
+		} else {
+			ret = llext_link_static(ldr, ext, shdr, name, &link_err);
+		}
+		if (ret != 0) {
+			return ret;
 		}
 	}
 

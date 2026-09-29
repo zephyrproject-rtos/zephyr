@@ -25,6 +25,9 @@ LOG_MODULE_DECLARE(llext, CONFIG_LLEXT_LOG_LEVEL);
 bool llext_heap_inited;
 #endif
 
+/* AArch64 ADRP page, independent of the MMU granule */
+#define LLEXT_ADRP_PAGE_SIZE 4096U
+
 /* PMP granularity is only defined when RISC-V PMP is built in. */
 #ifdef CONFIG_PMP_GRANULARITY
 #define LLEXT_PMP_GRANULARITY CONFIG_PMP_GRANULARITY
@@ -66,6 +69,179 @@ static void llext_init_mem_part(struct llext *ext, enum llext_mem mem_idx,
 	LOG_DBG("region %d: start %#zx, size %zd", mem_idx, (size_t)start, len);
 }
 
+static bool llext_ptr_in_dyn_image(const struct llext *ext, const void *ptr)
+{
+	uintptr_t addr = (uintptr_t)ptr;
+
+	return ext->dyn_base != 0 && addr >= ext->dyn_base && addr < ext->dyn_base + ext->dyn_span;
+}
+
+static bool llext_et_dyn_image_region(const struct llext_loader *ldr, enum llext_mem mem_idx)
+{
+	const elf_shdr_t *region = ldr->sects + mem_idx;
+
+	switch (mem_idx) {
+	case LLEXT_MEM_TEXT:
+	case LLEXT_MEM_DATA:
+	case LLEXT_MEM_RODATA:
+	case LLEXT_MEM_BSS:
+	case LLEXT_MEM_EXPORT:
+	case LLEXT_MEM_PREINIT:
+	case LLEXT_MEM_INIT:
+	case LLEXT_MEM_FINI:
+		break;
+	default:
+		return false;
+	}
+
+	return region->sh_type != SHT_NULL && region->sh_size != 0U &&
+	       (region->sh_flags & SHF_ALLOC) != 0U;
+}
+
+static int llext_write_region(struct llext_loader *ldr, struct llext *ext, enum llext_mem mem_idx)
+{
+	elf_shdr_t *region = ldr->sects + mem_idx;
+	uintptr_t base = (uintptr_t)ext->mem[mem_idx];
+	size_t offset = region->sh_offset;
+	size_t length = region->sh_size;
+	/* The ET_DYN image is zeroed on allocation and padding may overlap a neighbor. */
+	bool zero = !llext_ptr_in_dyn_image(ext, ext->mem[mem_idx]);
+	int ret;
+
+	if (region->sh_type == SHT_NOBITS) {
+		if (zero) {
+			memset(ext->mem[mem_idx], 0, region->sh_size);
+		}
+		return 0;
+	}
+
+	if (region->sh_flags & SHF_ALLOC) {
+		size_t prepad = region->sh_info;
+
+		if (zero) {
+			memset((void *)base, 0, prepad);
+		}
+		base += prepad;
+		offset += prepad;
+		length -= prepad;
+	}
+
+	ret = llext_seek(ldr, offset);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return llext_read(ldr, (void *)base, length);
+}
+
+/* One buffer, so PC-relative text-to-GOT distances stay intact. */
+static int llext_prepare_et_dyn_image(struct llext_loader *ldr, struct llext *ext)
+{
+	uintptr_t vma_lo = UINTPTR_MAX;
+	uintptr_t vma_hi = 0;
+	size_t align = 4;
+
+	if (IS_ENABLED(CONFIG_HARVARD)) {
+		LOG_ERR("ET_DYN shared libraries are not supported on Harvard architectures");
+		return -ENOTSUP;
+	}
+
+	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_COUNT; mem_idx++) {
+		elf_shdr_t *region = ldr->sects + mem_idx;
+
+		if (!llext_et_dyn_image_region(ldr, mem_idx)) {
+			continue;
+		}
+		if (region->sh_size > UINTPTR_MAX - region->sh_addr) {
+			LOG_ERR("ET_DYN region %d end overflows", mem_idx);
+			return -ENOEXEC;
+		}
+		if (region->sh_addr < vma_lo) {
+			vma_lo = region->sh_addr;
+		}
+		if (region->sh_addr + region->sh_size > vma_hi) {
+			vma_hi = region->sh_addr + region->sh_size;
+		}
+		if (region->sh_addralign > align) {
+			align = region->sh_addralign;
+		}
+	}
+
+	if (vma_lo == UINTPTR_MAX || vma_hi <= vma_lo) {
+		LOG_ERR("ET_DYN file has no allocatable program sections");
+		return -ENOEXEC;
+	}
+
+	/* ADRP needs the link VMA's offset in its 4 KiB page. */
+	if (IS_ENABLED(CONFIG_ARM64)) {
+		align = MAX(align, LLEXT_ADRP_PAGE_SIZE);
+	}
+	if (IS_ENABLED(CONFIG_MMU)) {
+		align = MAX(align, LLEXT_PAGE_SIZE);
+	}
+
+	uintptr_t map_lo = ROUND_DOWN(vma_lo, align);
+	size_t span = (size_t)(vma_hi - map_lo);
+
+	if (IS_ENABLED(CONFIG_MMU)) {
+		if (span > SIZE_MAX - (LLEXT_PAGE_SIZE - 1)) {
+			LOG_ERR("ET_DYN image span %#zx too large", span);
+			return -ENOEXEC;
+		}
+		span = ROUND_UP(span, LLEXT_PAGE_SIZE);
+	}
+
+	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_COUNT; mem_idx++) {
+		const elf_shdr_t *region = ldr->sects + mem_idx;
+		size_t off = region->sh_addr - map_lo;
+
+		if (llext_et_dyn_image_region(ldr, mem_idx) &&
+		    (off > span || region->sh_size > span - off)) {
+			LOG_ERR("ET_DYN region %d does not fit the image", mem_idx);
+			return -ENOEXEC;
+		}
+	}
+
+	size_t bytes = span;
+
+#ifdef CONFIG_LLEXT_HEAP_MEMBLK
+	if (bytes > SIZE_MAX - (CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE - 1)) {
+		LOG_ERR("ET_DYN image span %#zx too large", span);
+		return -ENOEXEC;
+	}
+	bytes = ROUND_UP(bytes, CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE);
+#endif
+
+	void *raw = llext_aligned_alloc_instr(ext, align, bytes);
+
+	if (raw == NULL) {
+		LOG_ERR("Failed to allocate %zu bytes for ET_DYN image", bytes);
+		return -ENOMEM;
+	}
+
+	/* Aligned alloc already matches map_lo's congruence class (0 mod align). */
+	memset(raw, 0, span);
+
+	ext->dyn_base = (uintptr_t)raw;
+	ext->dyn_link_vma = map_lo;
+	ext->dyn_span = span;
+	ext->alloc_size += bytes;
+
+	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_COUNT; mem_idx++) {
+		if (!llext_et_dyn_image_region(ldr, mem_idx)) {
+			continue;
+		}
+
+		ext->mem[mem_idx] = (uint8_t *)raw + (ldr->sects[mem_idx].sh_addr - map_lo);
+		ext->mem_on_heap[mem_idx] = false;
+	}
+
+	LOG_DBG("ET_DYN image base %p span %#zx (linked VMA %#zx)",
+		raw, span, (size_t)vma_lo);
+
+	return 0;
+}
+
 static int llext_copy_region(struct llext_loader *ldr, struct llext *ext,
 			      enum llext_mem mem_idx, const struct llext_load_param *ldr_parm)
 {
@@ -77,6 +253,13 @@ static int llext_copy_region(struct llext_loader *ldr, struct llext *ext,
 	if (!region_alloc) {
 		return 0;
 	}
+
+	if (llext_ptr_in_dyn_image(ext, ext->mem[mem_idx])) {
+		ext->mem_size[mem_idx] = region->sh_size;
+		llext_init_mem_part(ext, mem_idx, (uintptr_t)ext->mem[mem_idx], region->sh_size);
+		return llext_write_region(ldr, ext, mem_idx);
+	}
+
 	ext->mem_size[mem_idx] = region_alloc;
 
 	/*
@@ -214,33 +397,9 @@ static int llext_copy_region(struct llext_loader *ldr, struct llext *ext,
 	llext_init_mem_part(ext, mem_idx, (uintptr_t)ext->mem[mem_idx],
 		region_alloc);
 
-	if (region->sh_type == SHT_NOBITS) {
-		memset(ext->mem[mem_idx], 0, region->sh_size);
-	} else {
-		uintptr_t base = (uintptr_t)ext->mem[mem_idx];
-		size_t offset = region->sh_offset;
-		size_t length = region->sh_size;
-
-		if (region->sh_flags & SHF_ALLOC) {
-			/* zero out any prepad bytes, not part of the data area */
-			size_t prepad = region->sh_info;
-
-			memset((void *)base, 0, prepad);
-			base += prepad;
-			offset += prepad;
-			length -= prepad;
-		}
-
-		/* actual data area without prepad bytes */
-		ret = llext_seek(ldr, offset);
-		if (ret != 0) {
-			goto err;
-		}
-
-		ret = llext_read(ldr, (void *)base, length);
-		if (ret != 0) {
-			goto err;
-		}
+	ret = llext_write_region(ldr, ext, mem_idx);
+	if (ret != 0) {
+		goto err;
 	}
 
 	ext->mem_on_heap[mem_idx] = true;
@@ -274,9 +433,37 @@ int llext_copy_strings(struct llext_loader *ldr, struct llext *ext,
 int llext_copy_regions(struct llext_loader *ldr, struct llext *ext,
 		       const struct llext_load_param *ldr_parm)
 {
+	/* Xtensa uses its own PLT path and may be Harvard. */
+	if (!IS_ENABLED(CONFIG_XTENSA) && ldr->hdr.e_type == ET_DYN) {
+		/* One image cannot be split into memory domain partitions. */
+		if (IS_ENABLED(CONFIG_USERSPACE)) {
+			LOG_ERR("ET_DYN image not supported with USERSPACE");
+			return -ENOTSUP;
+		}
+
+		if (ldr_parm->pre_located) {
+			LOG_ERR("ET_DYN image cannot be pre-located");
+			return -ENOTSUP;
+		}
+
+		if (ldr_parm->section_detached != NULL) {
+			for (unsigned int i = 0; i < ext->sect_cnt; i++) {
+				if (ldr_parm->section_detached(ext->sect_hdrs + i)) {
+					LOG_ERR("ET_DYN image cannot have detached section %u", i);
+					return -ENOTSUP;
+				}
+			}
+		}
+
+		int ret = llext_prepare_et_dyn_image(ldr, ext);
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
 	for (enum llext_mem mem_idx = 0; mem_idx < LLEXT_MEM_COUNT; mem_idx++) {
-		/* strings have already been copied */
-		if (ext->mem[mem_idx]) {
+		if (ext->mem[mem_idx] && !llext_ptr_in_dyn_image(ext, ext->mem[mem_idx])) {
 			continue;
 		}
 
@@ -311,16 +498,143 @@ int llext_copy_regions(struct llext_loader *ldr, struct llext *ext,
 	return 0;
 }
 
+#ifdef CONFIG_MMU
+static uint32_t llext_et_dyn_page_flags(const struct llext *ext, const elf_phdr_t *phdrs,
+					unsigned int phnum, uintptr_t page)
+{
+	uintptr_t bias = llext_et_dyn_bias(ext);
+	uint32_t p_flags = 0U;
+
+	for (unsigned int i = 0; i < phnum; i++) {
+		if (phdrs[i].p_type != PT_LOAD || phdrs[i].p_memsz == 0U) {
+			continue;
+		}
+
+		uintptr_t start = bias + phdrs[i].p_vaddr;
+		uintptr_t end = start + phdrs[i].p_memsz;
+
+		if (page < end && page + LLEXT_PAGE_SIZE > start) {
+			p_flags |= phdrs[i].p_flags;
+		}
+	}
+
+	return p_flags;
+}
+
+static int llext_set_et_dyn_page_permissions(const struct llext *ext, const elf_phdr_t *phdrs,
+					     unsigned int phnum)
+{
+	uintptr_t image_end = ext->dyn_base + ext->dyn_span;
+
+	for (uintptr_t page = ext->dyn_base; page < image_end; page += LLEXT_PAGE_SIZE) {
+		void *addr = (void *)page;
+		uint32_t p_flags = llext_et_dyn_page_flags(ext, phdrs, phnum, page);
+		uint32_t flags = 0U;
+		int ret;
+
+		if (p_flags == 0U) {
+			/* Not in any segment, keep the default RW. */
+			continue;
+		}
+		/* AArch64 will not execute a writable page. */
+		if ((p_flags & PF_W) != 0U && (p_flags & PF_X) != 0U) {
+			LOG_ERR("ET_DYN page %p is both writable and executable", addr);
+			return -ENOEXEC;
+		}
+
+		if ((p_flags & PF_W) != 0U) {
+			flags |= K_MEM_PERM_RW;
+		}
+		if ((p_flags & PF_X) != 0U) {
+			flags |= K_MEM_PERM_EXEC;
+		}
+
+		sys_cache_data_flush_range(addr, LLEXT_PAGE_SIZE);
+
+		ret = k_mem_update_flags(addr, LLEXT_PAGE_SIZE, flags);
+		if (ret != 0) {
+			LOG_ERR("Failed setting permissions of page %p: %d", addr, ret);
+			return ret;
+		}
+
+		if ((flags & K_MEM_PERM_EXEC) != 0U) {
+			sys_cache_instr_invd_range(addr, LLEXT_PAGE_SIZE);
+		}
+	}
+
+	return 0;
+}
+
+static int llext_adjust_et_dyn_permissions(struct llext_loader *ldr, struct llext *ext)
+{
+	size_t phdrs_size = (size_t)ldr->hdr.e_phnum * sizeof(elf_phdr_t);
+	elf_phdr_t *phdrs;
+	int ret;
+
+	if (ldr->hdr.e_phnum == 0U) {
+		LOG_ERR("ET_DYN file has no program headers");
+		return -ENOEXEC;
+	}
+
+	if (ldr->hdr.e_phentsize != sizeof(elf_phdr_t)) {
+		LOG_ERR("Invalid program header size %u", ldr->hdr.e_phentsize);
+		return -ENOEXEC;
+	}
+
+	phdrs = llext_alloc_metadata(phdrs_size);
+	if (phdrs == NULL) {
+		return -ENOMEM;
+	}
+
+	ret = llext_seek(ldr, ldr->hdr.e_phoff);
+	if (ret == 0) {
+		ret = llext_read(ldr, phdrs, phdrs_size);
+	}
+
+	if (ret == 0) {
+		/* llext_free_regions() restores RW on the whole image if this fails midway. */
+		ext->mmu_permissions_set = true;
+		ret = llext_set_et_dyn_page_permissions(ext, phdrs, ldr->hdr.e_phnum);
+	}
+
+	llext_free_metadata(phdrs);
+
+	return ret;
+}
+#endif /* CONFIG_MMU */
+
+static int llext_mem_finalize_et_dyn(struct llext_loader *ldr, struct llext *ext)
+{
+#ifdef CONFIG_MMU
+	return llext_adjust_et_dyn_permissions(ldr, ext);
+#else
+	ARG_UNUSED(ldr);
+
+	sys_cache_data_flush_range((void *)ext->dyn_base, ext->dyn_span);
+	sys_cache_instr_invd_range((void *)ext->dyn_base, ext->dyn_span);
+
+	return 0;
+#endif
+}
+
 int llext_mem_finalize(struct llext_loader *ldr, struct llext *ext,
 		      const struct llext_load_param *ldr_parm)
 {
+	if (ext->dyn_base != 0U) {
+		int ret = llext_mem_finalize_et_dyn(ldr, ext);
+
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
 	for (int i = 0; i < LLEXT_MEM_COUNT; ++i) {
 		void *addr = ext->mem[i];
 		size_t size = ext->mem_size[i];
 		bool update_perms = !ldr_parm->pre_located;
 		uint32_t flags;
 
-		if (addr == NULL || size == 0) {
+		if (addr == NULL || size == 0 || llext_ptr_in_dyn_image(ext, addr)) {
 			continue;
 		}
 
@@ -407,6 +721,7 @@ void llext_free_regions(struct llext *ext)
 	for (int i = 0; i < LLEXT_MEM_COUNT; i++) {
 #ifdef CONFIG_MMU
 		if (ext->mmu_permissions_set && ext->mem_size[i] != 0 &&
+		    !llext_ptr_in_dyn_image(ext, ext->mem[i]) &&
 		    (i == LLEXT_MEM_TEXT || i == LLEXT_MEM_RODATA
 #ifdef CONFIG_LLEXT_VENEERS
 		     || i == LLEXT_MEM_VENEER
@@ -433,6 +748,24 @@ void llext_free_regions(struct llext *ext)
 
 			ext->mem[i] = NULL;
 		}
+	}
+
+	if (ext->dyn_base != 0U) {
+		LOG_DBG("freeing ET_DYN image");
+#ifdef CONFIG_MMU
+		if (ext->mmu_permissions_set) {
+			k_mem_update_flags((void *)ext->dyn_base, ext->dyn_span, K_MEM_PERM_RW);
+		}
+#endif
+		for (int i = 0; i < LLEXT_MEM_COUNT; i++) {
+			if (llext_ptr_in_dyn_image(ext, ext->mem[i])) {
+				ext->mem[i] = NULL;
+			}
+		}
+		llext_free_instr(ext, (void *)ext->dyn_base);
+		ext->dyn_base = 0;
+		ext->dyn_link_vma = 0;
+		ext->dyn_span = 0;
 	}
 
 	llext_heap_reset(ext);
