@@ -473,6 +473,10 @@ struct elf64_phdr {
  */
 #define PT_LOAD 1
 
+#define PF_X 0x1 /**< Segment is executable */
+#define PF_W 0x2 /**< Segment is writable */
+#define PF_R 0x4 /**< Segment is readable */
+
 /**
  * @brief Dynamic section entry(32-bit)
  */
