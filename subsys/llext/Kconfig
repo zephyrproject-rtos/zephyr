@@ -36,10 +36,17 @@ config LLEXT_TYPE_ELF_RELOCATABLE
 
 config LLEXT_TYPE_ELF_SHAREDLIB
 	bool "Shared library ELF file"
+	depends on ARCH_HAS_LLEXT_ET_DYN
+	depends on TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN || XTENSA
+	depends on !USERSPACE || XTENSA
 	help
-	  Build and expect shared libraries as binary object type for
-	  the llext subsystem. The usual linking process is used to
-	  generate the shared library from multiple object files.
+	  Build extensions as shared libraries (ELF ET_DYN). The object files
+	  of an extension are linked into a single shared library, which the
+	  loader places in memory as one image.
+
+	  Except on Xtensa, this option cannot be used with USERSPACE: the
+	  loaded image occupies one contiguous memory block, which cannot be
+	  split into memory domain partitions.
 
 endchoice
 
@@ -91,10 +98,14 @@ config LLEXT_CUSTOM_HEAP_PLACEMENT
 config LLEXT_HEAP_SIZE
 	int "llext heap memory size in kilobytes"
 	depends on !LLEXT_HEAP_DYNAMIC && !HARVARD && !LLEXT_HEAP_MEMBLK
+	default 32 if LLEXT_TYPE_ELF_SHAREDLIB && MMU && !XTENSA
 	default 8
 	help
 	  Heap size in kilobytes available to llext for dynamic allocation. Replaced by
 	  LLEXT_INSTR_HEAP_SIZE and LLEXT_DATA_HEAP_SIZE if HARVARD is selected.
+
+	  With an MMU, a shared library image is page aligned and has at least one
+	  executable and one writable page, so the default is raised to fit it.
 
 if LLEXT_HEAP_MEMBLK
 
@@ -141,14 +152,16 @@ config LLEXT_DATA_HEAP_SIZE
 	  Data heap size in kilobytes available to llext.
 
 config LLEXT_BUILD_PIC
-	bool "Use -fPIC when building LLEXT"
-	depends on XTENSA
+	bool "Use -fPIC when building LLEXT" if XTENSA
+	depends on XTENSA || LLEXT_TYPE_ELF_SHAREDLIB
 	default y if LLEXT_TYPE_ELF_SHAREDLIB
 	help
 	  By default LLEXT compilation is performed with -fno-pic -fno-pie compiler
 	  flags. Some platforms can benefit from using -fPIC instead, in which case
 	  most internal linking is performed by the linker at build time. Select "y"
 	  to make use of that advantage.
+
+	  Shared libraries are always built with -fPIC except on Xtensa.
 
 config LLEXT_SHELL
 	bool "llext shell commands"
@@ -171,7 +184,7 @@ config LLEXT_STORAGE_WRITABLE
 
 config LLEXT_RODATA_NO_RELOC
 	bool "Keep read-only data without relocations in flash"
-	depends on !MMU && !USERSPACE
+	depends on !MMU && !USERSPACE && (!LLEXT_TYPE_ELF_SHAREDLIB || XTENSA)
 	help
 	  When enabled, read-only data sections (.rodata) that do not have
 	  any relocations are kept in their original location (typically flash)
