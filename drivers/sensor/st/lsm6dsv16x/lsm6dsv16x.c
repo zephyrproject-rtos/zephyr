@@ -1463,6 +1463,16 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 		k_sleep(K_MSEC(30));
 	}
 
+	if (lsm6dsv16x_block_data_update_set(ctx, 1) < 0) {
+		LOG_DBG("failed to set BDU mode");
+		return -EIO;
+	}
+
+	if (lsm6dsv16x_auto_increment_set(ctx, 1) < 0) {
+		LOG_ERR("failed to set auto increment");
+		return -EIO;
+	}
+
 #ifdef CONFIG_LSM6DSV16X_SELF_TEST
 	lsm6dsv16x->xl_st_result = 0;
 	lsm6dsv16x->gy_st_result = 0;
@@ -1526,11 +1536,6 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 		}
 	}
 #endif
-
-	if (lsm6dsv16x_block_data_update_set(ctx, 1) < 0) {
-		LOG_DBG("failed to set BDU mode");
-		return -EIO;
-	}
 
 	return 0;
 }
