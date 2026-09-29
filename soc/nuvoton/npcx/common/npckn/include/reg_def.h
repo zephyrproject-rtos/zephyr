@@ -253,6 +253,14 @@ struct glue_reg {
 	volatile uint8_t I3CI_MAXRD;
 };
 
+/* GLUE register fields */
+#define NPCX_EPURST_CTL_EPUR1_AHI             0
+#define NPCX_EPURST_CTL_EPUR1_EN              1
+#define NPCX_EPURST_CTL_EPUR2_AHI             2
+#define NPCX_EPURST_CTL_EPUR2_EN              3
+#define NPCX_EPURST_CTL_EPUR_LK               7
+#define NPCX_EPURST_EPUR_DBC                  FIELD(0, 5)
+
 /*
  * Universal Asynchronous Receiver-Transmitter (UART) device registers
  */
