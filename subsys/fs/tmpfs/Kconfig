@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig FILE_SYSTEM_TMPFS
+	bool "tmpfs: a file system in anonymously mapped pages"
+	depends on FILE_SYSTEM
+	help
+	  A file system that lives entirely in pages mapped on demand: its
+	  nodes, the contents of its files and its own bookkeeping. Nothing is
+	  read from or written to a device, so it is empty at mount and gone at
+	  unmount. Files and directories are supported.
+
+if FILE_SYSTEM_TMPFS
+
+config TMPFS_PAGE_SIZE
+	int "Page size (bytes)"
+	default 4096 if MMU
+	default 1024
+	range 512 65536
+	help
+	  The unit of allocation: the size of a page of file contents or of
+	  nodes. With an MMU the pages come from k_mem_map(), so this is a
+	  multiple of the MMU page size; otherwise they come from the system
+	  heap.
+
+config TMPFS_PAGES_PER_MAP
+	int "Pages mapped at a time"
+	depends on MMU
+	default 16
+	range 2 32
+	help
+	  k_mem_map() surrounds every mapping with two guard pages of virtual
+	  address space, so pages are mapped this many at a time and the guard
+	  pages are shared. The first page of a mapping holds its record; the
+	  mapping is released once every other page in it is free.
+
+config TMPFS_DEFAULT_SIZE_PERCENT
+	int "Default bound of a mount (percent)"
+	default 50 if MMU
+	default 100
+	range 1 100
+	help
+	  A mount that gives no size in its struct fs_tmpfs may hold this share
+	  of the memory its pages come from, its nodes included: the page
+	  frames free when it is mounted on targets with an MMU, half of them
+	  by default as in Linux; the system heap elsewhere, all of it by
+	  default, as the heap is the budget the application sized for it.
+	  Reported through fs_statvfs().
+
+module = TMPFS
+module-str = tmpfs
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # FILE_SYSTEM_TMPFS
