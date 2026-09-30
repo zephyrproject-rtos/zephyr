@@ -79,6 +79,9 @@ enum {
 	/** Identifier for in-tree Native Simulator mount file system. */
 	FS_NATIVE_MOUNT,
 
+	/** Identifier for in-tree tmpfs, a file system in anonymously mapped pages. */
+	FS_TMPFS,
+
 	/** Base identifier for external file systems. */
 	FS_TYPE_EXTERNAL_BASE,
 };

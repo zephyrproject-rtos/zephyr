@@ -39,6 +39,16 @@ static struct fs_mount_t fs_mnt = {
 	.fs_data = &fat_fs,
 };
 
+#ifdef CONFIG_FILE_SYSTEM_TMPFS
+/* a file system that lends its own pages to the mappings of its files */
+#define LFILE "/tmp/lent.bin"
+
+static struct fs_mount_t tmp_mnt = {
+	.type = FS_TMPFS,
+	.mnt_point = "/tmp",
+};
+#endif /* CONFIG_FILE_SYSTEM_TMPFS */
+
 static inline uint8_t file_byte(size_t i)
 {
 	return (uint8_t)(i * 7 + (i >> 8));
@@ -338,6 +348,71 @@ static void mmap_shared_pages(int fd)
 	expect_file_byte(fd, 5, file_byte(5));
 }
 
+#ifdef CONFIG_FILE_SYSTEM_TMPFS
+/*
+ * The mappings of a file whose file system lends its pages use them in place: no frames of
+ * the cache's, read() and write() see a store through a mapping at once and the other way
+ * round, a private mapping still copies a page on its first write, and a cut takes the pages
+ * past the new end back. Kernel mode: frames.
+ */
+static void mmap_lent_pages(void)
+{
+	const bool count = !k_is_user_context();
+	int fd = zvfs_open(LFILE, ZVFS_O_RDWR | ZVFS_O_CREAT | ZVFS_O_TRUNC, 0600);
+	uint8_t buf[64];
+	size_t free_before;
+	uint8_t *a;
+	uint8_t *c;
+
+	zassert_true(fd >= 0, "open %s: %d", LFILE, errno);
+	for (size_t pos = 0; pos < FILE_SIZE; pos += sizeof(buf)) {
+		size_t n = MIN(sizeof(buf), FILE_SIZE - pos);
+
+		for (size_t i = 0; i < n; ++i) {
+			buf[i] = file_byte(pos + i);
+		}
+		zassert_equal(zvfs_write(fd, buf, n), (ssize_t)n);
+	}
+	free_before = count ? k_mem_free_get() : 0;
+
+	a = map(FILE_SPAN, RW, ZVFS_MAP_SHARED, fd, 0);
+	if (count) {
+		zassert_equal(k_mem_free_get(), free_before, "the mapping took %zd bytes of frames",
+			      (ssize_t)free_before - (ssize_t)k_mem_free_get());
+	}
+	expect_mapped_file(a, 0, FILE_SIZE);
+	write_file_byte(fd, 7, 0xa1);
+	zassert_equal(a[7], 0xa1, "a write() is not in the mapping");
+	a[PAGE + 9] = 0xb2;
+	expect_file_byte(fd, PAGE + 9, 0xb2);
+
+	c = map(FILE_SPAN, RW, ZVFS_MAP_PRIVATE, fd, 0);
+	zassert_equal(c[PAGE + 9], 0xb2);
+	c[2 * PAGE] = 0x33;
+	if (count) {
+		zassert_equal(k_mem_free_get(), free_before - PAGE, "the copy took %zd bytes",
+			      (ssize_t)free_before - (ssize_t)k_mem_free_get());
+	}
+	expect_file_byte(fd, 2 * PAGE, file_byte(2 * PAGE));
+	zassert_ok(zvfs_munmap(c, FILE_SPAN));
+	if (count) {
+		zassert_equal(k_mem_free_get(), free_before, "the copy was not freed");
+	}
+
+	/* a cut: the page before it is the file's still, the ones past it are zeros to grow into */
+	zassert_ok(zvfs_ftruncate(fd, PAGE + PAGE / 2));
+	zassert_equal(a[PAGE + 9], 0xb2);
+	a[PAGE + 10] = 0xc3;
+	expect_file_byte(fd, PAGE + 10, 0xc3);
+	zassert_ok(zvfs_ftruncate(fd, FILE_SIZE));
+	zassert_equal(a[2 * PAGE], 0, "a page past the cut is not zero");
+	zassert_ok(zvfs_munmap(a, FILE_SPAN));
+
+	zassert_ok(zvfs_close(fd));
+	zassert_ok(zvfs_unlink(LFILE));
+}
+#endif /* CONFIG_FILE_SYSTEM_TMPFS */
+
 #ifdef CONFIG_ZVFS_PAGE_CACHE_RETAIN
 /* a file's pages outlive its last mapping, until the file changes or goes; kernel mode: frames */
 static void mmap_retained(void)
@@ -491,6 +566,9 @@ ZTEST_USER(zvfs_mmap, test_zvfs_mmap)
 
 #ifdef CONFIG_ZVFS_PAGE_CACHE
 	mmap_shared_pages(fd);
+#endif
+#if defined(CONFIG_ZVFS_PAGE_CACHE) && defined(CONFIG_FILE_SYSTEM_TMPFS)
+	mmap_lent_pages();
 #endif
 #ifdef CONFIG_ZVFS_PAGE_CACHE_RETAIN
 	if (!k_is_user_context()) {
@@ -1458,6 +1536,9 @@ static void file_reset(void)
 static void *suite_setup(void)
 {
 	zassert_ok(fs_mount(&fs_mnt));
+#ifdef CONFIG_FILE_SYSTEM_TMPFS
+	zassert_ok(fs_mount(&tmp_mnt));
+#endif
 
 	return NULL;
 }
@@ -1478,6 +1559,9 @@ static void suite_teardown(void *arg)
 	ARG_UNUSED(arg);
 	(void)zvfs_unlink(TFILE);
 	(void)fs_unmount(&fs_mnt);
+#ifdef CONFIG_FILE_SYSTEM_TMPFS
+	(void)fs_unmount(&tmp_mnt);
+#endif
 }
 
 #ifdef CONFIG_ZVFS_MMAP_PLACED

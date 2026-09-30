@@ -90,6 +90,7 @@ tests:
       - qemu_riscv64
     extra_configs:
       - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
       - CONFIG_PROCESS=y
       - CONFIG_SYS_PROCESS=y
       - CONFIG_ZVFS_MMAP_PLACED=y
@@ -104,6 +105,7 @@ tests:
       - qemu_riscv64
     extra_configs:
       - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
       - CONFIG_ZVFS_PAGE_CACHE_RETAIN=y
       - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
   libraries.zvfs_mmap.page_cache.userspace:
@@ -115,6 +117,7 @@ tests:
       - qemu_riscv64
     extra_configs:
       - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
       - CONFIG_PROCESS=y
       - CONFIG_SYS_PROCESS=y
       - CONFIG_ZVFS_MMAP_PLACED=y
@@ -135,6 +138,7 @@ tests:
       - qemu_riscv64
     extra_configs:
       - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_FILE_SYSTEM_TMPFS=y
       - CONFIG_ZVFS_MMAP_PLACED=y
       - CONFIG_ZVFS_MMAP_FIXED=y
       - CONFIG_TEST_USERSPACE=y
