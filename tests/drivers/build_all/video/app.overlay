@@ -29,6 +29,12 @@
 		#clock-cells = <0>;
 	};
 
+	gc0308_input_clock: gc0308-input-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <24000000>;
+		#clock-cells = <0>;
+	};
+
 	test {
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -201,6 +207,14 @@
 				clocks = <&sc2336_input_clock>;
 				reset-gpios = <&test_gpio 0 1>;
 				powerdown-gpios = <&test_gpio 1 0>;
+			};
+
+			test_i2c_gc0308: gc0308@10 {
+				compatible = "galaxycore,gc0308";
+				reg = <0x10>;
+				clocks = <&gc0308_input_clock>;
+				reset-gpios = <&test_gpio 0 1>;
+				pwdn-gpios = <&test_gpio 1 0>;
 			};
 		};
 
