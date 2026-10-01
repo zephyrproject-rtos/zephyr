@@ -64,7 +64,7 @@ struct input_virtio_config {
 };
 
 struct input_virtio_data {
-	struct virtq *vq;
+	struct virtq vq;
 	struct input_virtio_buf bufs[CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT];
 	/*
 	 * The device signals the end of an event packet with a separate
@@ -153,19 +153,8 @@ static int input_virtio_add_buf(const struct device *dev, struct input_virtio_bu
 	struct input_virtio_data *data = dev->data;
 	struct virtq_buf vbuf[] = {{.addr = &buf->evt, .len = sizeof(buf->evt)}};
 
-	return virtq_add_buffer_chain(data->vq, vbuf, 1U, 0U, input_virtio_recv_cb, buf, K_NO_WAIT);
-}
-
-static uint16_t input_virtio_enum_queues_cb(uint16_t q_index, uint16_t q_size_max, void *unused)
-{
-	ARG_UNUSED(unused);
-
-	if (q_index != VIRTIO_INPUT_EVENTQ_IDX || q_size_max == 0U) {
-		return 0U;
-	}
-
-	return min((uint16_t)NHPOT(CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT),
-		   (uint16_t)BIT(LOG2(q_size_max)));
+	return virtq_add_buffer_chain(&data->vq, vbuf, 1U, 0U, input_virtio_recv_cb, buf,
+				      K_NO_WAIT);
 }
 
 static void input_virtio_setup_abs_scaling(const struct device *dev)
@@ -235,19 +224,18 @@ static int input_virtio_init(const struct device *dev)
 
 	input_virtio_setup_abs_scaling(dev);
 
-	ret = virtio_init_virtqueues(cfg->vdev, 1, input_virtio_enum_queues_cb, NULL);
+	ret = virtio_init_virtqueues(cfg->vdev, &data->vq, 1);
 	if (ret != 0) {
 		LOG_ERR("virtio_init_virtqueues failed: %d", ret);
 		return ret;
 	}
 
-	data->vq = virtio_get_virtqueue(cfg->vdev, VIRTIO_INPUT_EVENTQ_IDX);
-	if (data->vq == NULL || data->vq->num == 0U) {
+	if (data->vq.num == 0U) {
 		LOG_ERR("event virtqueue unavailable");
 		return -ENODEV;
 	}
 
-	buf_count = min(ARRAY_SIZE(data->bufs), (size_t)data->vq->num);
+	buf_count = min(ARRAY_SIZE(data->bufs), (size_t)data->vq.num);
 	if (buf_count < ARRAY_SIZE(data->bufs)) {
 		LOG_WRN("capping event buffers from %zu to virtqueue size %zu",
 			ARRAY_SIZE(data->bufs), buf_count);
@@ -269,8 +257,13 @@ static int input_virtio_init(const struct device *dev)
 	return 0;
 }
 
+#define INPUT_VIRTIO_VQ_SIZE NHPOT(CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT)
+
 #define INPUT_VIRTIO_DEFINE(inst)                                                                  \
-	static struct input_virtio_data input_virtio_data_##inst;                                  \
+	VIRTQ_STORAGE_DEFINE(input_virtio_vq_##inst, INPUT_VIRTIO_VQ_SIZE);                        \
+	static struct input_virtio_data input_virtio_data_##inst = {                               \
+		.vq = VIRTQ_INITIALIZER(input_virtio_vq_##inst, INPUT_VIRTIO_VQ_SIZE),             \
+	};                                                                                         \
 	static const struct input_virtio_config input_virtio_config_##inst = {                     \
 		.vdev = DEVICE_DT_GET(DT_PARENT(DT_DRV_INST(inst))),                               \
 		.display = COND_CODE_1(CONFIG_DISPLAY,                                             \
