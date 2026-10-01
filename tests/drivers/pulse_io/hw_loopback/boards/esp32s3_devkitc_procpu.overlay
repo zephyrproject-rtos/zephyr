@@ -32,6 +32,11 @@
 	status = "okay";
 };
 
+&rtc_timer {
+	wakeup-source;
+	status = "okay";
+};
+
 / {
 	aliases {
 		pulse-io0 = &rmt;
