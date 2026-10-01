@@ -30,6 +30,7 @@
 		led0 = &led0;
 		led1 = &led1;
 		sw0 = &btn_s2;
+		counter = &counterg12_0;
 	};
 
 	keys {
@@ -90,5 +91,13 @@
 	current-speed = <115200>;
 	pinctrl-0 = <&uc4_tx_sda_pico_pa0 &uc4_rx_scl_sclk_pa1>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&timg12_0 {
+	status = "okay";
+};
+
+&counterg12_0 {
 	status = "okay";
 };
