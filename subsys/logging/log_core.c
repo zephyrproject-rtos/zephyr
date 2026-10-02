@@ -1171,7 +1171,6 @@ static void log_process_thread_func(void *dummy1, void *dummy2, void *dummy3)
 {
 	__ASSERT_NO_MSG(log_backend_count_get() > 0);
 	uint32_t links_active_mask = 0xFFFFFFFF;
-	uint8_t domain_offset = 0;
 	uint32_t activate_mask = z_log_init(false, false);
 	k_timeout_t timeout;
 
@@ -1206,7 +1205,7 @@ static void log_process_thread_func(void *dummy1, void *dummy2, void *dummy3)
 		/* Keep trying to activate links until all links are active. */
 		if (IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) && links_active_mask) {
 			links_active_mask =
-				z_log_links_activate(links_active_mask, &domain_offset);
+				z_log_links_activate(links_active_mask);
 			if (!links_active_mask && !activate_mask) {
 				/* Periodic wake up no longer needed since all
 				 * backends and links are ready.

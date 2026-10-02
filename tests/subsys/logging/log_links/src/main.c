@@ -44,10 +44,8 @@ LOG_BACKEND_DEFINE(backend2, log_backend_test_api, false);
 
 static void log_setup(bool backend2_enable)
 {
-	uint8_t offset = 0;
-
 	log_init();
-	(void)z_log_links_activate(0xFFFFFFFF, &offset);
+	(void)z_log_links_activate(0xFFFFFFFFU);
 
 	log_backend_enable(&backend1, NULL, LOG_LEVEL_DBG);
 

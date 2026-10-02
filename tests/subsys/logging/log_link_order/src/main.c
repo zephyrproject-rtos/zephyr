@@ -48,7 +48,6 @@ static log_timestamp_t timestamp_get(void)
 
 static void log_setup(void)
 {
-	uint8_t offset = 0;
 	int err;
 
 	log_init();
@@ -57,7 +56,7 @@ static void log_setup(void)
 	err = log_set_timestamp_func(timestamp_get, 0);
 	zassert_equal(err, 0);
 
-	(void)z_log_links_activate(0xFFFFFFFF, &offset);
+	(void)z_log_links_activate(0xFFFFFFFF);
 
 	log_backend_enable(&backend1, NULL, LOG_LEVEL_DBG);
 }
