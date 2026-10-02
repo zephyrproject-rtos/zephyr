@@ -74,8 +74,8 @@ config LOG_DEFAULT_MINIMAL
 
 config LOG_MULTIDOMAIN
 	bool "Multi-domain logger"
-	select LOG_TIMESTAMP_64BIT
 	imply LOG_DOMAIN_NAME_PREFIX
+	depends on LOG_MODE_DEFERRED || LOG_FRONTEND_ONLY
 
 if LOG_MODE_DEFERRED
 

@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "zephyr/logging/log_msg.h"
+#include <string.h>
 #include <time.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_backend.h>
@@ -116,11 +118,10 @@ static log_timestamp_t dummy_timestamp(void);
 static log_timestamp_get_t timestamp_func = dummy_timestamp;
 static uint32_t timestamp_freq;
 static log_timestamp_t proc_latency;
-static log_timestamp_t prev_timestamp;
-static atomic_t unordered_cnt;
 static uint64_t last_failure_report;
 static struct k_spinlock process_lock;
 static atomic_t process_lock_owner_cpu = ATOMIC_INIT(LOG_NO_CPU_OWNER);
+static union log_msg_generic *current_local_msg;
 /*
  * Thread with a message claimed in log_process(), and thread whose context
  * flushes the queue in log_panic() while the others must not claim. Threads
@@ -130,10 +131,7 @@ static atomic_t process_lock_owner_cpu = ATOMIC_INIT(LOG_NO_CPU_OWNER);
 static atomic_ptr_t process_owner;
 static atomic_ptr_t panic_owner;
 
-static STRUCT_SECTION_ITERABLE(log_msg_ptr, log_msg_ptr);
-static STRUCT_SECTION_ITERABLE_ALTERNATE(log_mpsc_pbuf, mpsc_pbuf_buffer, log_buffer);
-static struct mpsc_pbuf_buffer *curr_log_buffer;
-
+static struct mpsc_pbuf_buffer log_buffer;
 #ifdef CONFIG_MPSC_PBUF
 static uint32_t __aligned(Z_LOG_MSG_ALIGNMENT)
 	buf32[CONFIG_LOG_BUFFER_SIZE / sizeof(int)];
@@ -161,8 +159,6 @@ COND_CODE_0(CONFIG_LOG_TAG_MAX_LEN, (),
 static char tag[CONFIG_LOG_TAG_MAX_LEN + 1] =
 	COND_CODE_0(CONFIG_LOG_TAG_MAX_LEN, ({}), (CONFIG_LOG_TAG_DEFAULT));
 
-static void msg_process(union log_msg_generic *msg);
-
 static log_timestamp_t dummy_timestamp(void)
 {
 	return 0;
@@ -173,9 +169,9 @@ log_timestamp_t z_log_timestamp(void)
 	return timestamp_func();
 }
 
-static void z_log_msg_post_finalize(void)
+static void z_log_msg_post_finalize(size_t new_msgs)
 {
-	atomic_val_t cnt = atomic_inc(&buffered_cnt);
+	size_t cnt = (size_t)atomic_add(&buffered_cnt, new_msgs);
 
 	if (panic_mode) {
 		k_spinlock_key_t key = k_spin_lock(&process_lock);
@@ -192,13 +188,14 @@ static void z_log_msg_post_finalize(void)
 			if (cnt == 0) {
 				k_sem_give(&log_process_thread_sem);
 			}
-		} else {
-			if (cnt == 0) {
+		} else if (CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD > 1) {
+			if ((cnt == 0) &&
+			    (!IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) ||
+			     (new_msgs < CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD))) {
 				k_timer_start(&log_process_thread_timer,
 					      K_MSEC(CONFIG_LOG_PROCESS_THREAD_SLEEP_MS),
 					      K_NO_WAIT);
-			} else if (CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD &&
-				   (cnt + 1) == CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD) {
+			} else if ((cnt + new_msgs) >= CONFIG_LOG_PROCESS_TRIGGER_THRESHOLD) {
 				k_timer_stop(&log_process_thread_timer);
 				k_sem_give(&log_process_thread_sem);
 			} else {
@@ -445,7 +442,7 @@ int log_set_timestamp_func(log_timestamp_get_t timestamp_getter, uint32_t freq)
 	timestamp_func = timestamp_getter;
 	timestamp_freq = freq;
 	if (CONFIG_LOG_PROCESSING_LATENCY_US) {
-		proc_latency = (freq * CONFIG_LOG_PROCESSING_LATENCY_US) / 1000000;
+		proc_latency = ((uint64_t)freq * CONFIG_LOG_PROCESSING_LATENCY_US) / 1000000;
 	}
 
 	if (IS_ENABLED(CONFIG_LOG_OUTPUT)) {
@@ -635,6 +632,12 @@ static bool msg_filter_check(struct log_backend const *backend,
 		return true;
 
 	}
+
+	/* Accept all messages if a single backend is used. */
+	if (log_backend_count_get() == 1 && !IS_ENABLED(CONFIG_LOG_FRONTEND)) {
+		return true;
+	}
+
 	if (source_id >= 0) {
 		backend_level = log_filter_get(backend, domain_id, source_id, true);
 
@@ -644,20 +647,26 @@ static bool msg_filter_check(struct log_backend const *backend,
 	}
 }
 
-static void msg_process(union log_msg_generic *msg)
+static void msg_process(union log_msg_generic *msg, const struct log_link *link)
 {
 	uint8_t msg_buf[LOG_COMPRESSED_MSG_TO_STD_MAX_SIZE] __aligned(Z_LOG_MSG_ALIGNMENT);
 
-	if (IS_ENABLED(CONFIG_LOG_SIMPLE_MSG_COMPRESS) &&
-	    msg->log.hdr.desc.type == Z_LOG_MSG_COMPRESSED) {
+	if (z_log_item_is_compressed(msg)) {
 		/* Convert compressed log message to standard log message. Use buffer
 		 * allocated on stack since size is known and small.
 		 */
 		union log_msg_generic *generic_msg = (union log_msg_generic *)msg_buf;
+		uintptr_t rem_str_base = IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) && link != NULL ?
+			(uintptr_t)(link->ctrl_blk->log_str_ptr) : 0;
 
-		z_log_msg_compressed_to_generic(&msg->compressed, &generic_msg->log);
+		z_log_msg_compressed_to_generic(&msg->compressed, rem_str_base, &generic_msg->log);
 		/* Overwrite pointer to the stack buffer with converted message. */
 		msg = generic_msg;
+	}
+
+	if (IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) && link != NULL) {
+		/* Update domain ID in the message. All incoming messages use local domain ID. */
+		msg->log.hdr.desc.domain = link->ctrl_blk->domain_offset;
 	}
 
 	STRUCT_SECTION_FOREACH(log_backend, backend) {
@@ -679,13 +688,6 @@ void dropped_notify(void)
 	}
 }
 
-void unordered_notify(void)
-{
-	uint32_t unordered = atomic_set(&unordered_cnt, 0);
-
-	LOG_WRN("%d unordered messages since last report", unordered);
-}
-
 void z_log_notify_backend_enabled(void)
 {
 	atomic_val_t was_attached = atomic_set(&backend_attached, 1);
@@ -700,9 +702,90 @@ void z_log_notify_backend_enabled(void)
 	}
 }
 
-static inline bool z_log_unordered_pending(void)
+union log_msg_generic *z_log_msg_claim(void)
 {
-	return IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) && unordered_cnt;
+#ifdef CONFIG_MPSC_PBUF
+	return (union log_msg_generic *)mpsc_pbuf_claim(&log_buffer);
+#else
+	return NULL;
+#endif
+}
+
+/* If there are buffers dedicated for each link, claim the oldest message (lowest timestamp). */
+union log_msg_generic *z_log_msg_claim_multidomain(k_timeout_t *backoff,
+						   const struct log_link **msg_link)
+{
+	static log_timestamp_t prev_timestamp;
+	union log_msg_generic *msg = NULL;
+	union log_msg_generic *out_msg = NULL;
+	log_timestamp_t t_min = sizeof(log_timestamp_t) > sizeof(uint32_t) ?
+				(log_timestamp_t)UINT64_MAX : (log_timestamp_t)UINT32_MAX;
+	log_timestamp_t t;
+
+	if (CONFIG_LOG_PROCESSING_LATENCY_US == 0) {
+		/* If messages are processing without sorting, start from remote messages.
+		 * as they may be holding multidomain resources.
+		 */
+		STRUCT_SECTION_FOREACH(log_link, link) {
+			msg = log_link_get_msg(link);
+			if (msg != NULL) {
+				*msg_link = link;
+				return msg;
+			}
+		}
+		return z_log_msg_claim();
+	}
+
+	if (current_local_msg == NULL) {
+		current_local_msg = z_log_msg_claim();
+	}
+	if (current_local_msg != NULL) {
+		out_msg = current_local_msg;
+		t_min = log_msg_generic_get_timestamp(current_local_msg);
+	}
+
+	STRUCT_SECTION_FOREACH(log_link, link) {
+		msg = log_link_get_msg(link);
+		if (msg != NULL) {
+			t = log_msg_generic_get_timestamp(msg);
+			if (t < t_min) {
+				t_min = t;
+				*msg_link = link;
+				out_msg = msg;
+			}
+		}
+	}
+
+	if (out_msg == NULL) {
+		*backoff = K_NO_WAIT;
+		return NULL;
+	}
+
+	int32_t diff = t_min - (timestamp_func() - proc_latency);
+
+	if (diff > 0) {
+	       /* Entry is too new. Back off for sometime to allow new
+		* remote messages to arrive which may have been captured
+		* earlier (but on other platform). Calculate for how
+		* long processing shall back off.
+		*/
+		if (timestamp_freq == sys_clock_hw_cycles_per_sec()) {
+			*backoff = K_CYC(diff);
+		} else {
+			*backoff = K_CYC((diff * sys_clock_hw_cycles_per_sec()) /
+					timestamp_freq);
+		}
+
+		return NULL;
+	}
+
+	if (t_min < prev_timestamp) {
+		out_msg->log.hdr.desc.valid = 0;
+	}
+
+	prev_timestamp = t_min;
+
+	return out_msg;
 }
 
 bool z_impl_log_process(void)
@@ -714,6 +797,7 @@ bool z_impl_log_process(void)
 	k_timeout_t backoff = K_NO_WAIT;
 	union log_msg_generic *msg;
 	struct k_thread *curr = log_curr_thread();
+	const struct log_link *link = NULL;
 
 	if (atomic_get(&backend_attached) == 0) {
 		return false;
@@ -736,11 +820,15 @@ bool z_impl_log_process(void)
 		}
 	}
 
-	msg = z_log_msg_claim(&backoff);
+	if (IS_ENABLED(CONFIG_LOG_MULTIDOMAIN)) {
+		msg = z_log_msg_claim_multidomain(&backoff, &link);
+	} else {
+		msg = z_log_msg_claim();
+	}
 
 	if (msg) {
-		msg_process(msg);
-		z_log_msg_free(msg);
+		msg_process(msg, link);
+		z_log_msg_free(msg, link);
 		atomic_dec(&buffered_cnt);
 	}
 
@@ -762,16 +850,11 @@ bool z_impl_log_process(void)
 
 	if (IS_ENABLED(CONFIG_LOG_MODE_DEFERRED)) {
 		bool dropped_pend = z_log_dropped_pending();
-		bool unordered_pend = z_log_unordered_pending();
 
-		if ((dropped_pend || unordered_pend) &&
+		if (dropped_pend &&
 		   (k_uptime_get() - last_failure_report) > CONFIG_LOG_FAILURE_REPORT_PERIOD) {
 			if (dropped_pend) {
 				dropped_notify();
-			}
-
-			if (unordered_pend) {
-				unordered_notify();
 			}
 		}
 
@@ -833,7 +916,6 @@ void z_log_msg_init(void)
 {
 #ifdef CONFIG_MPSC_PBUF
 	mpsc_pbuf_init(&log_buffer, &mpsc_config);
-	curr_log_buffer = &log_buffer;
 #endif
 }
 
@@ -867,7 +949,7 @@ void z_log_msg_compressed_commit(struct log_msg_compressed *msg, size_t len)
 	msg->timestamp = z_log_timestamp();
 #endif
 	if (mpsc_pbuf_write_data(&log_buffer, (const uint32_t *)msg, len, timeout) == 0) {
-		z_log_msg_post_finalize();
+		z_log_msg_post_finalize(1);
 	} else {
 		z_log_dropped(false, 1);
 	}
@@ -911,17 +993,19 @@ struct log_msg *z_log_msg_alloc(uint32_t wlen)
 	return msg_alloc(&log_buffer, wlen);
 }
 
-static void msg_commit(struct mpsc_pbuf_buffer *buffer, struct log_msg *msg)
+void z_log_msg_commit(struct log_msg *msg)
 {
 	union log_msg_generic *m = (union log_msg_generic *)msg;
 	bool lock_acquired;
 
+	msg->hdr.timestamp = timestamp_func();
 	if (IS_ENABLED(CONFIG_LOG_MODE_IMMEDIATE)) {
 		k_spinlock_key_t key = {0};
 
 		lock_acquired = process_lock_acquire_if_needed(&key);
 
-		msg_process(m);
+		msg->hdr.desc.valid = 1;
+		msg_process(m, NULL);
 
 		process_lock_release_if_needed(lock_acquired, key);
 
@@ -929,175 +1013,61 @@ static void msg_commit(struct mpsc_pbuf_buffer *buffer, struct log_msg *msg)
 	}
 
 #ifdef CONFIG_MPSC_PBUF
-	mpsc_pbuf_commit(buffer, &m->buf);
+	mpsc_pbuf_commit(&log_buffer, &m->buf);
 #endif
-	z_log_msg_post_finalize();
+	z_log_msg_post_finalize(1);
 }
 
-void z_log_msg_commit(struct log_msg *msg)
+void z_log_msg_free(union log_msg_generic *msg, const struct log_link *link)
 {
-	msg->hdr.timestamp = timestamp_func();
-	msg_commit(&log_buffer, msg);
-}
-
-union log_msg_generic *z_log_msg_local_claim(void)
-{
-#ifdef CONFIG_MPSC_PBUF
-	return (union log_msg_generic *)mpsc_pbuf_claim(&log_buffer);
-#else
-	return NULL;
-#endif
-
-}
-
-/* If there are buffers dedicated for each link, claim the oldest message (lowest timestamp). */
-union log_msg_generic *z_log_msg_claim_oldest(k_timeout_t *backoff)
-{
-	union log_msg_generic *msg = NULL;
-	struct log_msg_ptr *chosen = NULL;
-	log_timestamp_t t_min = sizeof(log_timestamp_t) > sizeof(uint32_t) ?
-				UINT64_MAX : UINT32_MAX;
-	int i = 0;
-
-	/* Else iterate on all available buffers and get the oldest message. */
-	STRUCT_SECTION_FOREACH(log_msg_ptr, msg_ptr) {
-		struct log_mpsc_pbuf *buf;
-
-		STRUCT_SECTION_GET(log_mpsc_pbuf, i, &buf);
-
-#ifdef CONFIG_MPSC_PBUF
-		if (msg_ptr->msg == NULL) {
-			msg_ptr->msg = (union log_msg_generic *)mpsc_pbuf_claim(&buf->buf);
+	if (IS_ENABLED(CONFIG_LOG_MULTIDOMAIN)) {
+		if (link != NULL) {
+			log_link_put_msg(link, msg);
+			return;
 		}
-#endif
-
-		if (msg_ptr->msg) {
-			log_timestamp_t t = log_msg_get_timestamp(&msg_ptr->msg->log);
-
-			if (t < t_min) {
-				t_min = t;
-				msg = msg_ptr->msg;
-				chosen = msg_ptr;
-				curr_log_buffer = &buf->buf;
-			}
-		}
-		i++;
+		current_local_msg = NULL;
 	}
 
-	if (msg) {
-		if (CONFIG_LOG_PROCESSING_LATENCY_US > 0) {
-			int32_t diff = t_min - (timestamp_func() - proc_latency);
-
-			if (diff > 0) {
-			       /* Entry is too new. Back off for sometime to allow new
-				* remote messages to arrive which may have been captured
-				* earlier (but on other platform). Calculate for how
-				* long processing shall back off.
-				*/
-				if (timestamp_freq == sys_clock_hw_cycles_per_sec()) {
-					*backoff = K_CYC(diff);
-				} else {
-					*backoff = K_CYC((diff * sys_clock_hw_cycles_per_sec()) /
-							timestamp_freq);
-				}
-
-				return NULL;
-			}
-		}
-
-		(*chosen).msg = NULL;
-	}
-
-	if (t_min < prev_timestamp) {
-		atomic_inc(&unordered_cnt);
-	}
-
-	prev_timestamp = t_min;
-
-	return msg;
-}
-
-union log_msg_generic *z_log_msg_claim(k_timeout_t *backoff)
-{
-	size_t len;
-
-	STRUCT_SECTION_COUNT(log_mpsc_pbuf, &len);
-
-	/* Use only one buffer if others are not registered. */
-	if (IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) && len > 1) {
-		return z_log_msg_claim_oldest(backoff);
-	}
-
-	return z_log_msg_local_claim();
-}
-
-static void msg_free(struct mpsc_pbuf_buffer *buffer, const union log_msg_generic *msg)
-{
 #ifdef CONFIG_MPSC_PBUF
-	mpsc_pbuf_free(buffer, &msg->buf);
-#endif
-}
-
-void z_log_msg_free(union log_msg_generic *msg)
-{
-	msg_free(curr_log_buffer, msg);
-}
-
-static bool msg_pending(struct mpsc_pbuf_buffer *buffer)
-{
-#ifdef CONFIG_MPSC_PBUF
-	return mpsc_pbuf_is_pending(buffer);
-#else
-	return false;
+	mpsc_pbuf_free(&log_buffer, &msg->buf);
 #endif
 }
 
 bool z_log_msg_pending(void)
 {
-	size_t len;
-	int i = 0;
+	bool pending;
 
-	STRUCT_SECTION_COUNT(log_mpsc_pbuf, &len);
-
-	if (!IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) || (len == 1)) {
-		return msg_pending(&log_buffer);
+	pending = COND_CODE_1(CONFIG_MPSC_PBUF, (mpsc_pbuf_is_pending(&log_buffer)), (false));
+	if (pending) {
+		return true;
 	}
 
-	STRUCT_SECTION_FOREACH(log_msg_ptr, msg_ptr) {
-		struct log_mpsc_pbuf *buf;
-
-		if (msg_ptr->msg) {
+	if (IS_ENABLED(CONFIG_LOG_MULTIDOMAIN)) {
+		if (current_local_msg != NULL) {
 			return true;
 		}
-
-		STRUCT_SECTION_GET(log_mpsc_pbuf, i, &buf);
-
-		if (msg_pending(&buf->buf)) {
-			return true;
+		STRUCT_SECTION_FOREACH(log_link, link) {
+			if (log_link_get_msg(link) != NULL) {
+				return true;
+			}
 		}
-
-		i++;
 	}
 
 	return false;
 }
 
-void z_log_msg_enqueue(const struct log_link *link, const void *data, size_t len)
+void z_log_msg_remote_notify(const struct log_link *link, size_t new_msgs)
 {
-	size_t wlen = DIV_ROUND_UP(ROUND_UP(len, Z_LOG_MSG_ALIGNMENT), sizeof(int));
-	struct mpsc_pbuf_buffer *mpsc_pbuffer = link->mpsc_pbuf ? link->mpsc_pbuf : &log_buffer;
-	struct log_msg *local_msg = msg_alloc(mpsc_pbuffer, wlen);
-
-	if (!local_msg) {
-		z_log_dropped(false, 1);
+	if (!IS_ENABLED(CONFIG_LOG_MULTIDOMAIN)) {
 		return;
 	}
 
-	memcpy((void *)local_msg, data, len);
-	local_msg->hdr.desc.valid = 0;
-	local_msg->hdr.desc.busy = 0;
-	local_msg->hdr.desc.domain += link->ctrl_blk->domain_offset;
-	msg_commit(mpsc_pbuffer, local_msg);
+
+		return;
+	}
+
+	/* Notify logging thread that new messages are available. */
+	z_log_msg_post_finalize(new_msgs);
 }
 
 const char *z_log_get_tag(void)
@@ -1170,7 +1140,7 @@ static void log_process_thread_timer_expiry_fn(struct k_timer *timer)
 static void log_process_thread_func(void *dummy1, void *dummy2, void *dummy3)
 {
 	__ASSERT_NO_MSG(log_backend_count_get() > 0);
-	uint32_t links_active_mask = 0xFFFFFFFF;
+	uint32_t links_active_mask = 0xFFFFFFFFU;
 	uint32_t activate_mask = z_log_init(false, false);
 	k_timeout_t timeout;
 

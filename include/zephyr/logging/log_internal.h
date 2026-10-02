@@ -15,6 +15,7 @@
 #include <zephyr/types.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/logging/log_core.h>
+#include <zephyr/logging/log_link.h>
 #include <zephyr/sys/mpsc_pbuf.h>
 
 #ifdef __cplusplus
@@ -124,18 +125,15 @@ void z_log_msg_commit(struct log_msg *msg);
  */
 void z_log_msg_compressed_commit(struct log_msg_compressed *msg, size_t len);
 
-/** @brief Get pending log message.
- *
- * @param[out] backoff Recommended backoff needed to maintain ordering of processed
- * messages. Used only when links are using dedicated buffers.
- */
-union log_msg_generic *z_log_msg_claim(k_timeout_t *backoff);
+/** @brief Get pending log message. */
+union log_msg_generic *z_log_msg_claim(void);
 
 /** @brief Free message.
  *
  * @param msg Message.
+ * @param link Link. If multidomain logging is enabled.
  */
-void z_log_msg_free(union log_msg_generic *msg);
+void z_log_msg_free(union log_msg_generic *msg, const struct log_link *link);
 
 /** @brief Check if there are any message pending.
  *
@@ -176,6 +174,14 @@ static inline bool z_log_is_local_domain(uint8_t domain_id)
  * @return Timestamp.
  */
 log_timestamp_t z_log_timestamp(void);
+
+/** @brief Return link based on the domain id.
+ *
+ * @param[in]  domain_id Domain ID.
+ *
+ * @return Link to which given domain belongs.
+ */
+const struct log_link *z_log_get_link_domain(uint8_t domain_id);
 
 /** @endcond */
 
