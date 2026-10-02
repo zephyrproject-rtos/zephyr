@@ -1039,6 +1039,32 @@ config NET_PKT_TIMESTAMP_STACK_SIZE
 	  thread waits for timestamped TX frames and calls registered
 	  callbacks.
 
+config NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM
+	bool "Customize the TX timestamp thread priority"
+	depends on NET_PKT_TIMESTAMP_THREAD
+	help
+	  The thread runs at K_PRIO_COOP(1) by default. The callbacks it
+	  calls can do substantial work, such as PTP sending a Follow_Up
+	  through the whole network stack, and at that priority no
+	  preemptible thread can run until they finish. Enable this to run
+	  it at NET_PKT_TIMESTAMP_THREAD_PRIO instead.
+
+if NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM
+
+config NET_PKT_TIMESTAMP_THREAD_PRIO
+	int "Priority of the TX timestamp thread"
+	default -1
+	help
+	  When timestamp callbacks share state with their protocol thread
+	  without a lock, as PTP and NET_GPTP do, keep this value negative
+	  (cooperative) so that thread cannot preempt a callback.
+
+	  Default thread priority is kept as cooperative, but can be changed to
+	  a preemptive (non-negative) value if no callbacks share state with the
+	  protocol thread without a lock.
+
+endif # NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM
+
 config NET_PKT_TXTIME
 	bool "Network packet TX time support"
 	help
