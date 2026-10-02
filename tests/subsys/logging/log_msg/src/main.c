@@ -116,7 +116,7 @@ union log_msg_generic *msg_copy_and_free(union log_msg_generic *msg,
 
 	memcpy(buf, msg, len);
 
-	z_log_msg_free(msg);
+	z_log_msg_free(msg, NULL);
 
 	return (union log_msg_generic *)buf;
 }
@@ -363,7 +363,7 @@ static void get_msg_validate_length(uint32_t exp_len)
 	zassert_equal(len, exp_len, "Unexpected message length %d (exp:%d)",
 			len, exp_len);
 
-	z_log_msg_free(msg);
+	z_log_msg_free(msg, NULL);
 }
 
 ZTEST(log_msg, test_mode_size_plain_string)
@@ -574,7 +574,7 @@ ZTEST(log_msg, test_saturate)
 		msg = z_log_msg_claim(NULL);
 		zassert_equal(log_msg_get_timestamp(&msg->log), i,
 				"Unexpected timestamp used for message id");
-		z_log_msg_free(msg);
+		z_log_msg_free(msg, NULL);
 	}
 
 	msg = z_log_msg_claim(NULL);
