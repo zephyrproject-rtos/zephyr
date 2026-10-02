@@ -74,48 +74,51 @@ static bool source_id_cmp(uintptr_t id0, uintptr_t id1)
  * - controlling backends filtering
  */
 
-/** @brief Return link based on the domain id.
- *
- * @param[in]  domain_id Domain ID.
- *
- * @return Link to which given domain belongs.
- */
-static const struct log_link *get_link_domain(uint8_t domain_id)
+static bool maintain_link_filters(void)
 {
-	const struct log_link *link;
+	if (IS_ENABLED(CONFIG_LOG_FRONTEND_ONLY)) {
+		return false;
+	}
 
-	STRUCT_SECTION_GET(log_link, domain_id - 1, &link);
+	if (log_backend_count_get() == 1 && !IS_ENABLED(CONFIG_LOG_FRONTEND)) {
+		return false;
+	}
 
-	return link;
+	return true;
 }
 
 uint32_t *z_log_link_get_dynamic_filter(uint8_t domain_id, uint32_t source_id)
 {
-	const struct log_link *link = get_link_domain(domain_id);
+	static uint32_t filter_mask;
+	const struct log_link *link = z_log_get_link_domain(domain_id);
+	int err;
 
-	__ASSERT_NO_MSG(link != NULL);
-	return &link->ctrl_blk->filters[source_id];
-}
-
-#ifdef CONFIG_LOG_MULTIDOMAIN
-static int link_filters_init(const struct log_link *link)
-{
-	uint32_t total_cnt = log_link_sources_count(link);
-
-	link->ctrl_blk->filters = k_malloc(sizeof(uint32_t) * total_cnt);
-	if (link->ctrl_blk->filters == NULL) {
-		LOG_ERR("Failed to allocate buffer for runtime filtering.");
-		__ASSERT(0, "Failed to allocate buffer.");
-		return -ENOMEM;
+	if (maintain_link_filters()) {
+		if (link->ctrl_blk->filters != NULL) {
+			return &link->ctrl_blk->filters[source_id];
+		}
+		filter_mask = 0;
+		return &filter_mask;
 	}
 
-	memset(link->ctrl_blk->filters, 0, sizeof(uint32_t) * total_cnt);
-	LOG_DBG("%s: heap used for filters:%d",
-		link->name, (int)(total_cnt * sizeof(uint32_t)));
+	uint8_t compile_level;
+	uint8_t runtime_level;
 
-	return 0;
+	err = log_link_get_levels(link, source_id, &compile_level, &runtime_level);
+	if (err < 0) {
+		__ASSERT_NO_MSG(0);
+		filter_mask = 0;
+	} else {
+		/* Build a temporary mask for remote runtime level. There is only one backend so
+		 * no need to keep local dynamically allocated filters. It's enough to rely on
+		 * the remote runtime level.
+		 */
+		LOG_FILTER_SLOT_SET(&filter_mask, LOG_FILTER_AGGR_SLOT_IDX, runtime_level);
+		LOG_FILTER_SLOT_SET(&filter_mask, 1, runtime_level);
+	}
+
+	return &filter_mask;
 }
-#endif
 
 static void cache_init(void)
 {
@@ -149,11 +152,30 @@ uint8_t z_log_ext_domain_count(void)
 	return cnt;
 }
 
+/** @brief Return link based on the domain id.
+ *
+ * @param[in]  domain_id Domain ID.
+ *
+ * @return Link to which given domain belongs.
+ */
+const struct log_link *z_log_get_link_domain(uint8_t domain_id)
+{
+	const struct log_link *link;
+
+	if (domain_id == 0 || domain_id > z_log_ext_domain_count()) {
+		__ASSERT(0, "Invalid domain id %d", domain_id);
+		return NULL;
+	}
+
+	STRUCT_SECTION_GET(log_link, domain_id - 1, &link);
+
+	return link;
+}
+
 static uint16_t link_source_count(uint8_t domain_id)
 {
-	const struct log_link *link = get_link_domain(domain_id);
+	const struct log_link *link = z_log_get_link_domain(domain_id);
 
-	__ASSERT_NO_MSG(link != NULL);
 	return log_link_sources_count(link);
 }
 
@@ -175,7 +197,7 @@ static const char *link_source_name_get(uint8_t domain_id, uint32_t source_id)
 {
 	uint8_t *cached;
 	size_t cache_size = sname_cache.item_size;
-	const struct log_link *link = get_link_domain(domain_id);
+	const struct log_link *link = z_log_get_link_domain(domain_id);
 	union log_source_ids id = {
 		.id = {
 			.domain_id = domain_id,
@@ -184,10 +206,17 @@ static const char *link_source_name_get(uint8_t domain_id, uint32_t source_id)
 	};
 
 	__ASSERT_NO_MSG(link != NULL);
+	/* In case current domain has access to the remote source we can read them
+	 * directly.
+	 */
+	if (link->ctrl_blk->sources != NULL) {
+		return link->ctrl_blk->sources[source_id].name;
+	}
 
 	/* If not in cache fetch from link and cache it. */
 	if (!log_cache_get(&sname_cache, id.raw, &cached)) {
 		int err;
+
 
 		err = log_link_get_source_name(link, source_id, (char *)cached, &cache_size);
 		if (err < 0) {
@@ -219,23 +248,19 @@ const char *log_source_name_get(uint32_t domain_id, uint32_t source_id)
 
 const char *log_domain_name_get(uint32_t domain_id)
 {
-	const struct log_link *link;
-
 	if (z_log_is_local_domain(domain_id)) {
 		return CONFIG_LOG_DOMAIN_NAME;
 	}
 
-	STRUCT_SECTION_GET(log_link, domain_id - 1, &link);
+	const struct log_link *link = z_log_get_link_domain(domain_id);
 
 	return link->name;
 }
 
 static uint8_t link_compiled_level_get(uint8_t domain_id, uint32_t source_id)
 {
-	const struct log_link *link = get_link_domain(domain_id);
+	const struct log_link *link = z_log_get_link_domain(domain_id);
 	uint8_t level;
-
-	__ASSERT_NO_MSG(link != NULL);
 
 	return !log_link_get_levels(link, source_id, &level, NULL) ? level : 0;
 }
@@ -255,9 +280,7 @@ uint8_t log_compiled_level_get(uint8_t domain_id, uint32_t source_id)
 
 int z_log_link_set_runtime_level(uint8_t domain_id, uint16_t source_id, uint8_t level)
 {
-	const struct log_link *link = get_link_domain(domain_id);
-
-	__ASSERT_NO_MSG(link != NULL);
+	const struct log_link *link = z_log_get_link_domain(domain_id);
 
 	return log_link_set_runtime_level(link, source_id, level);
 }
@@ -468,17 +491,12 @@ static void link_filter_set(const struct log_link *link,
 			    struct log_backend const *const backend,
 			    uint32_t level)
 {
-	if (log_link_is_active(link) != 0) {
-		return;
-	}
-
 	for (uint16_t s = 0; s < log_link_sources_count(link); s++) {
 		log_filter_set(backend, link->ctrl_blk->domain_offset, s, level);
 	}
 }
 
-static void backend_filter_set(struct log_backend const *const backend,
-			       uint32_t level)
+static void backend_filter_set(struct log_backend const *const backend, uint32_t level)
 {
 	if (!IS_ENABLED(CONFIG_LOG_RUNTIME_FILTERING)) {
 		return;
@@ -554,12 +572,6 @@ void z_log_links_initiate(void)
 	cache_init();
 
 	STRUCT_SECTION_FOREACH(log_link, link) {
-#ifdef CONFIG_MPSC_PBUF
-		if (link->mpsc_pbuf) {
-			mpsc_pbuf_init(link->mpsc_pbuf, link->mpsc_pbuf_config);
-		}
-#endif
-
 		err = log_link_initiate(link, NULL);
 		__ASSERT(err == 0, "Failed to initialize link");
 		link->ctrl_blk->domain_offset = domain_id;
@@ -568,6 +580,22 @@ void z_log_links_initiate(void)
 }
 
 #ifdef CONFIG_LOG_MULTIDOMAIN
+static int link_filters_init(const struct log_link *link)
+{
+	uint32_t total_cnt = log_link_sources_count(link);
+
+	link->ctrl_blk->filters = k_calloc(total_cnt, sizeof(uint32_t));
+	if (link->ctrl_blk->filters == NULL) {
+		LOG_ERR("Failed to allocate buffer for runtime filtering.");
+		__ASSERT(0, "Failed to allocate buffer.");
+		return -ENOMEM;
+	}
+
+	LOG_DBG("%s: heap used for filters:%d", link->name, (int)(total_cnt * sizeof(uint32_t)));
+
+	return 0;
+}
+
 static void backends_link_init(const struct log_link *link)
 {
 	for (int i = 0; i < log_backend_count_get(); i++) {
@@ -593,7 +621,9 @@ uint32_t z_log_links_activate(uint32_t active_mask)
 
 			if (err == 0) {
 				if (IS_ENABLED(CONFIG_LOG_RUNTIME_FILTERING)) {
-					link_filters_init(link);
+					if (maintain_link_filters()) {
+						link_filters_init(link);
+					}
 					backends_link_init(link);
 				}
 			} else {

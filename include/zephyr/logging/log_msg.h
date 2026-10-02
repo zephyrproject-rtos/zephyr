@@ -838,9 +838,27 @@ static inline void z_log_msg_runtime_create(uint8_t domain_id,
 	va_end(ap);
 }
 
+/** @brief Check if the item is a log message.
+ *
+ * @param msg Item.
+ *
+ * @return True if the item is a log message, false otherwise.
+ */
 static inline bool z_log_item_is_msg(const union log_msg_generic *msg)
 {
 	return msg->generic.type == Z_LOG_MSG_LOG;
+}
+
+/** @brief Check if the item is a compressed log message.
+ *
+ * @param msg Item.
+ *
+ * @return True if the item is a compressed log message, false otherwise.
+ */
+static inline bool z_log_item_is_compressed(const union log_msg_generic *msg)
+{
+	return IS_ENABLED(CONFIG_LOG_SIMPLE_MSG_COMPRESS) &&
+		msg->generic.type == Z_LOG_MSG_COMPRESSED;
 }
 
 /** @endcond */
@@ -887,11 +905,10 @@ static inline uint32_t log_msg_generic_get_wlen(const union mpsc_pbuf_generic *i
 {
 	const union log_msg_generic *generic_msg = (const union log_msg_generic *)item;
 
-	if (z_log_item_is_msg(generic_msg)) {
-		return log_msg_get_total_wlen((&generic_msg->log)->hdr.desc);
+	if (z_log_item_is_compressed(generic_msg)) {
+		return (uint32_t)log_msg_compressed_get_wlen(&generic_msg->compressed);
 	}
-
-	return (uint32_t)log_msg_compressed_get_wlen(&generic_msg->compressed);
+	return log_msg_get_total_wlen((&generic_msg->log)->hdr.desc);
 }
 
 /** @brief Get log message domain ID.
@@ -945,6 +962,32 @@ static inline log_timestamp_t log_msg_get_timestamp(struct log_msg *msg)
 {
 	return msg->hdr.timestamp;
 }
+
+/** @brief Get compressed log message timestamp.
+ *
+ * @param msg Log message.
+ *
+ * @return Timestamp.
+ */
+static inline log_timestamp_t log_msg_compressed_get_timestamp(struct log_msg_compressed *msg)
+{
+	return msg->timestamp;
+}
+
+/** @brief Get log message timestamp from a generic message.
+ *
+ * @param msg Log message.
+ *
+ * @return Timestamp.
+ */
+static inline log_timestamp_t log_msg_generic_get_timestamp(union log_msg_generic *msg)
+{
+	if (z_log_item_is_compressed(msg)) {
+		return msg->compressed.timestamp;
+	}
+	return log_msg_get_timestamp(&msg->log);
+}
+
 
 /** @brief Get Thread ID.
  *
@@ -1011,9 +1054,11 @@ static inline uint8_t *log_msg_get_package(struct log_msg *msg, size_t *len)
 /** @brief Convert compressed log message to generic log message.
  *
  * @param[in] msg Compressed message.
+ * @param[in] remote_str_base Base address of the remote string section. 0 if local message.
  * @param[out] std_msg Generic message to be filled.
  */
-void z_log_msg_compressed_to_generic(struct log_msg_compressed *msg, struct log_msg *std_msg);
+void z_log_msg_compressed_to_generic(struct log_msg_compressed *msg, uintptr_t remote_str_base,
+				     struct log_msg *std_msg);
 
 /**
  * @}
