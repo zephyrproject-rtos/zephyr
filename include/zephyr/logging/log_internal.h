@@ -78,11 +78,9 @@ void z_log_links_initiate(void);
  * @param active_mask     Mask with links to activate. N bit set indicates that Nth
  * link should be activated.
  *
- * @param[in, out] offset Offset assigned to domains. Initialize to 0 before first use.
- *
  * @return Mask with links that still remain inactive.
  */
-uint32_t z_log_links_activate(uint32_t active_mask, uint8_t *offset);
+uint32_t z_log_links_activate(uint32_t active_mask);
 
 /* Notify log_core that a backend was enabled. */
 void z_log_notify_backend_enabled(void);
