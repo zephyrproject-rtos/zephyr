@@ -395,9 +395,19 @@ static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 	bt_hci_recv(dev, evt);
 }
 
+/* With CONFIG_BT_WAIT_NOP, the Host sends the first command only after the
+ * controller has given it a command credit. This fake controller does so
+ * with a Command Complete event with the opcode BT_OP_NOP, except when it is
+ * silent.
+ */
 static int driver_open(const struct device *dev)
 {
-	ARG_UNUSED(dev);
+	if (IS_ENABLED(CONFIG_BT_WAIT_NOP) && !silent) {
+		struct net_buf *evt;
+
+		(void)cmd_complete(&evt, 0U, BT_OP_NOP);
+		bt_hci_recv(dev, evt);
+	}
 
 	return 0;
 }
@@ -942,8 +952,8 @@ static ZTEST(bt_disable, test_command_in_flight_at_close)
 		   "bt_conn_disconnect() did not return");
 	zassert_true(disconnect_return_time - start < MSEC_PER_SEC,
 		     "bt_conn_disconnect() returned after %lld ms", disconnect_return_time - start);
-	zassert_equal(disconnect_err, -EIO, "bt_conn_disconnect() gave %d (!= %d)", disconnect_err,
-		      -EIO);
+	zassert_equal(disconnect_err, -EHOSTDOWN, "bt_conn_disconnect() gave %d (!= %d)",
+		      disconnect_err, -EHOSTDOWN);
 
 	bt_conn_drop(&test_conn);
 

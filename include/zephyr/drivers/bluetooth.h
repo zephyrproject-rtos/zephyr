@@ -417,6 +417,13 @@ static inline int bt_hci_close(const struct device *dev)
  * HCI driver. On error, the caller still owns the reference and is responsible
  * for eventually calling @ref net_buf_unref on it.
  *
+ * For an HCI command, return an error only if the controller cannot respond
+ * to the command. The caller then fails the command and sends the next one,
+ * and a late response could complete a later command with the same opcode.
+ * If a response is still possible, for example because the transport failed
+ * partway through the packet, return 0: the caller then gets the response,
+ * or its command timeout fails the command.
+ *
  * The transport must be open: the function may only be called after
  * bt_hci_open() has returned successfully, and neither while a bt_hci_close()
  * call is in progress nor after one has succeeded. There is no query for
