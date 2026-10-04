@@ -349,20 +349,52 @@ static void cmd_deadline_start(void)
  */
 #define CMD_BUF_SIZE MAX(BT_BUF_EVT_RX_SIZE, BT_BUF_CMD_TX_SIZE)
 #if defined(CONFIG_BT_CONN)
+/* A freed command buffer that is kept for the queued asynchronous commands
+ * instead of going back to the pool. Protected by cmd_lock.
+ */
+static struct net_buf *cmd_op_buf;
+
 static void hci_cmd_pool_destroy(struct net_buf *buf)
 {
+	/* The last buffer freed while operations were waiting was kept for
+	 * them, so the next one goes back to the pool. Protected by cmd_lock.
+	 */
+	static bool cmd_op_buf_was_kept;
 	k_spinlock_key_t key;
+	bool kept = false;
 
-	net_buf_destroy(buf);
-
-	/* A step forward for operations that wait for a buffer, unless it is
-	 * the controller that everything waits for.
+	/* If an operation is waiting for a buffer, keep this one for it.
+	 * Otherwise the pool would give it directly to a thread blocked in
+	 * bt_hci_cmd_alloc(), and a steady stream of such threads would
+	 * starve the operations, which never block on the pool. Every other
+	 * buffer still goes back to the pool, or a steady stream of
+	 * operations would starve those threads. The buffer is reinitialized
+	 * before it is stored in cmd_op_buf, where others can find it.
 	 */
 	key = k_spin_lock(&bt_dev.cmd_lock);
-	if (bt_dev.sent_cmd == NULL && !sys_slist_is_empty(&bt_dev.cmd_op_queue)) {
-		cmd_deadline_restart();
+	if (!sys_slist_is_empty(&bt_dev.cmd_op_queue)) {
+		if (cmd_op_buf == NULL && !cmd_op_buf_was_kept) {
+			cmd_op_buf = net_buf_reuse(&buf);
+			kept = true;
+		}
+
+		cmd_op_buf_was_kept = kept;
+
+		/* Progress for the operations that wait for a buffer,
+		 * unless a command has been sent and everything waits for
+		 * the controller to respond.
+		 */
+		if (bt_dev.sent_cmd == NULL) {
+			cmd_deadline_restart();
+		}
+	} else {
+		cmd_op_buf_was_kept = false;
 	}
 	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	if (buf != NULL) {
+		net_buf_destroy(buf);
+	}
 
 	/* An asynchronous command that waits for a buffer can now proceed */
 	if (!sys_slist_is_empty(&bt_dev.cmd_op_queue)) {
@@ -540,6 +572,20 @@ void bt_hci_host_num_completed_packets(struct net_buf *buf)
 }
 #endif /* defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL) */
 
+/* Set up an empty command buffer: reserve room for the packet indicator and
+ * the HCI command header, and clear the sender state.
+ */
+static void cmd_buf_prepare(struct net_buf *buf)
+{
+	net_buf_reserve(buf, BT_HCI_PKT_CMD_HDR_SIZE);
+
+	cmd(buf)->opcode = 0U;
+	cmd(buf)->err = 0U;
+	cmd(buf)->sync = NULL;
+	cmd(buf)->state = NULL;
+	cmd_op_clear(buf);
+}
+
 struct net_buf *bt_hci_cmd_alloc(k_timeout_t timeout)
 {
 	struct net_buf *buf;
@@ -552,14 +598,7 @@ struct net_buf *bt_hci_cmd_alloc(k_timeout_t timeout)
 
 	LOG_DBG("buf %p", buf);
 
-	/* Reserve room for the packet indicator and HCI command header */
-	net_buf_reserve(buf, BT_HCI_PKT_CMD_HDR_SIZE);
-
-	cmd(buf)->opcode = 0;
-	cmd(buf)->err = 0U;
-	cmd(buf)->sync = NULL;
-	cmd(buf)->state = NULL;
-	cmd_op_clear(buf);
+	cmd_buf_prepare(buf);
 
 	return buf;
 }
@@ -979,15 +1018,35 @@ static void cmd_ops_complete(sys_slist_t *ops, int err)
 	}
 }
 
-/* Take the operations of a purge, to be completed with cmd_ops_purge_complete()
- * once cmd_lock has been released: into buffered those encoded into the
- * buffers of queue, which has been taken off cmd_tx_queue in the same hold of
- * cmd_lock, and into ops those without a buffer. Called with cmd_lock held.
+/* Collect the operations of a purge. The caller has removed queue from
+ * cmd_tx_queue and still holds cmd_lock. The operations encoded into the
+ * buffers of queue go into buffered, and those still waiting for a buffer go
+ * into ops. Returns the freed command buffer that was kept for the
+ * operations, if any. After releasing cmd_lock, the caller completes both
+ * lists with cmd_ops_purge_complete().
  */
-static void cmd_ops_purge_take(sys_slist_t *queue, sys_slist_t *buffered, sys_slist_t *ops)
+static struct net_buf *cmd_ops_purge_take(sys_slist_t *queue, sys_slist_t *buffered,
+					  sys_slist_t *ops)
 {
+	struct net_buf *kept;
+
 	cmd_ops_take_buffered(queue, buffered);
 	cmd_ops_take(ops);
+
+	kept = cmd_op_buf;
+	cmd_op_buf = NULL;
+
+	return kept;
+}
+
+/* Free a command buffer that was kept for the operations, once cmd_lock has
+ * been released.
+ */
+static void cmd_op_buf_free(struct net_buf *kept)
+{
+	if (kept != NULL) {
+		net_buf_unref(kept);
+	}
 }
 
 /* Complete the operations collected by cmd_ops_purge_take() with err */
@@ -1012,9 +1071,17 @@ static void cmd_ops_init(void)
 {
 }
 
-static void cmd_ops_purge_take(sys_slist_t *queue, sys_slist_t *buffered, sys_slist_t *ops)
+static struct net_buf *cmd_ops_purge_take(sys_slist_t *queue, sys_slist_t *buffered,
+					  sys_slist_t *ops)
 {
 	ARGS_UNUSED(queue, buffered, ops);
+
+	return NULL;
+}
+
+static void cmd_op_buf_free(struct net_buf *kept)
+{
+	ARG_UNUSED(kept);
 }
 
 static void cmd_ops_purge_complete(sys_slist_t *buffered, sys_slist_t *ops, int err)
@@ -1033,15 +1100,18 @@ static void hci_cmd_queue_purge(int err)
 	sys_slist_t queue;
 	sys_snode_t *node;
 	/* Asynchronous operations, see cmd_ops_purge_take() */
+	struct net_buf *kept;
 	sys_slist_t buffered;
 	sys_slist_t ops;
 
 	key = k_spin_lock(&bt_dev.cmd_lock);
 	queue = bt_dev.cmd_tx_queue;
 	sys_slist_init(&bt_dev.cmd_tx_queue);
-	cmd_ops_purge_take(&queue, &buffered, &ops);
+	kept = cmd_ops_purge_take(&queue, &buffered, &ops);
 	cmd_deadline_restart();
 	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	cmd_op_buf_free(kept);
 
 	while (true) {
 		struct net_buf *buf;
@@ -1221,20 +1291,44 @@ int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf)
 }
 
 #if defined(CONFIG_BT_CONN)
-/* Give the queued operations their command buffers, in order, for as long as
- * the command pool has any. An operation that gets none stays queued; the
- * pool's destroy callback raises the TX processor when a buffer is freed.
+/* Take the buffer that hci_cmd_pool_destroy() kept for the operations, if any */
+static struct net_buf *cmd_op_buf_take(void)
+{
+	k_spinlock_key_t key;
+	struct net_buf *buf;
+
+	key = k_spin_lock(&bt_dev.cmd_lock);
+	buf = cmd_op_buf;
+	cmd_op_buf = NULL;
+	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	if (buf != NULL) {
+		cmd_buf_prepare(buf);
+	}
+
+	return buf;
+}
+
+/* Give the queued operations their command buffers, in order, as long as the
+ * command pool has free buffers. An operation that gets no buffer stays
+ * queued: the pool's destroy callback keeps the next freed buffer for it and
+ * wakes up the TX processor.
  */
 static void cmd_ops_dispatch(void)
 {
 	while (!sys_slist_is_empty(&bt_dev.cmd_op_queue)) {
+		struct net_buf *spare = NULL;
 		struct bt_hci_cmd_op *op;
 		k_spinlock_key_t key;
 		struct net_buf *buf;
 		sys_snode_t *node;
 		int err;
 
-		buf = bt_hci_cmd_alloc(K_NO_WAIT);
+		buf = cmd_op_buf_take();
+		if (buf == NULL) {
+			buf = bt_hci_cmd_alloc(K_NO_WAIT);
+		}
+
 		if (buf == NULL) {
 			return;
 		}
@@ -1258,7 +1352,21 @@ static void cmd_ops_dispatch(void)
 		 * can only mark it as CMD_OP_CANCELING.
 		 */
 		op->state = CMD_OP_ENCODING;
+
+		/* A buffer freed since this one was taken may have been kept
+		 * for the operations. If this was the last waiting operation,
+		 * that buffer goes back to the pool.
+		 */
+		if (sys_slist_is_empty(&bt_dev.cmd_op_queue)) {
+			spare = cmd_op_buf;
+			cmd_op_buf = NULL;
+		}
+
 		k_spin_unlock(&bt_dev.cmd_lock, key);
+
+		if (spare != NULL) {
+			net_buf_unref(spare);
+		}
 
 		err = (op->desc->encode != NULL) ? op->desc->encode(buf, op) : 0;
 		if (err == 0) {
@@ -1364,6 +1472,7 @@ int bt_hci_cmd_op_cancel(struct bt_hci_cmd_op *op)
 {
 	struct net_buf *retired = NULL;
 	struct bt_future *fut = NULL;
+	struct net_buf *buf = NULL;
 	k_spinlock_key_t key;
 
 	key = k_spin_lock(&bt_dev.cmd_lock);
@@ -1418,10 +1527,22 @@ int bt_hci_cmd_op_cancel(struct bt_hci_cmd_op *op)
 		cmd_deadline_restart();
 	}
 
+	/* If this was the last waiting operation, a buffer kept for the
+	 * operations goes back to the pool.
+	 */
+	if (sys_slist_is_empty(&bt_dev.cmd_op_queue)) {
+		buf = cmd_op_buf;
+		cmd_op_buf = NULL;
+	}
+
 	k_spin_unlock(&bt_dev.cmd_lock, key);
 
 	if (retired != NULL) {
 		net_buf_unref(retired);
+	}
+
+	if (buf != NULL) {
+		net_buf_unref(buf);
 	}
 
 	/* Resolve the future so that no waiter is left blocked; a callback is
