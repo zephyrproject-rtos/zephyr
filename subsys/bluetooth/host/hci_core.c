@@ -211,6 +211,9 @@ struct cmd_data {
 	/** HCI status of the command completion */
 	uint8_t  status;
 
+	/** Errno of a command that completed without a response, otherwise 0 */
+	uint8_t  err;
+
 	/** The command OpCode that the buffer contains */
 	uint16_t opcode;
 
@@ -244,6 +247,65 @@ void bt_hci_cmd_state_set_init(struct net_buf *buf,
 	state->bit = bit;
 	state->val = val;
 	cmd(buf)->state = state;
+}
+
+/* The command deadline. HCI matches a response to its command by position, so
+ * a command that gets no response, or a command queue that the controller no
+ * longer lets advance, cannot be skipped. When the deadline expires,
+ * cmd_deadline_expired() fails the waiting commands and, unless no command
+ * was sent, gives up on the controller. The timer runs while
+ * the command path has work, is restarted whenever that work makes progress,
+ * and expires in interrupt context, as the threads that could otherwise
+ * handle the expiry may be the ones that wait for commands.
+ */
+static void cmd_deadline_expired(struct k_timer *timer);
+static K_TIMER_DEFINE(cmd_deadline, cmd_deadline_expired, NULL);
+
+/* The deadline is running, or it has expired and its handler has not finished
+ * yet. The remaining time of the timer cannot tell the second case from a
+ * stopped timer, as both read zero, and new work must not restart the
+ * deadline in the second case. Protected by cmd_lock.
+ */
+static bool cmd_deadline_active;
+
+/* The controller accepts another command: the latest Num_HCI_Command_Packets
+ * that it sent, in any Command Complete or Command Status event, was not zero.
+ * Before the first such event this is assumed to be true, unless
+ * CONFIG_BT_WAIT_NOP makes the Host wait for that event, see bt_enable().
+ * Protected by cmd_lock.
+ */
+static bool cmd_allowed;
+
+/* Whether there is work for the command path. Called with cmd_lock held. */
+static bool cmd_work_pending(void)
+{
+	return bt_dev.sent_cmd != NULL || !sys_slist_is_empty(&bt_dev.cmd_tx_queue);
+}
+
+/* Called with cmd_lock held, after the command path has made progress. An
+ * expiry that is already running is not waited for: cmd_deadline_expired()
+ * detects that the deadline has been restarted or stopped, and returns.
+ */
+static void cmd_deadline_restart(void)
+{
+	cmd_deadline_active = cmd_work_pending();
+
+	if (cmd_deadline_active) {
+		k_timer_start(&cmd_deadline, HCI_CMD_TIMEOUT, K_NO_WAIT);
+	} else {
+		k_timer_stop(&cmd_deadline);
+	}
+}
+
+/* Called with cmd_lock held, when work was added. Added work is not progress,
+ * so a deadline that is already running is not restarted.
+ */
+static void cmd_deadline_start(void)
+{
+	if (!cmd_deadline_active) {
+		cmd_deadline_active = true;
+		k_timer_start(&cmd_deadline, HCI_CMD_TIMEOUT, K_NO_WAIT);
+	}
 }
 
 /* HCI command buffers. Derive the needed size from both Command and Event
@@ -432,32 +494,109 @@ struct net_buf *bt_hci_cmd_alloc(k_timeout_t timeout)
 	net_buf_reserve(buf, BT_HCI_PKT_CMD_HDR_SIZE);
 
 	cmd(buf)->opcode = 0;
+	cmd(buf)->err = 0U;
 	cmd(buf)->sync = NULL;
 	cmd(buf)->state = NULL;
 
 	return buf;
 }
 
+
+/* Remove and return the outstanding command (bt_dev.sent_cmd). If buf is not
+ * NULL, the command is only removed if it is buf. Returns NULL if there is no
+ * outstanding command, or if it is not buf. A failed send and
+ * bt_disable() take the command here. They do so under bt_dev.cmd_lock, like
+ * a response (hci_cmd_done()) and the command deadline
+ * (cmd_deadline_expired()), so that exactly one of them completes it.
+ */
+static struct net_buf *cmd_sent_take(struct net_buf *buf)
+{
+	k_spinlock_key_t key;
+	struct net_buf *sent;
+	bool has_credit = false;
+
+	key = k_spin_lock(&bt_dev.cmd_lock);
+
+	sent = bt_dev.sent_cmd;
+	if (sent != NULL && (buf == NULL || buf == sent)) {
+		bt_dev.sent_cmd = NULL;
+		/* No response has arrived to update the credit, so the
+		 * controller still accepts commands if it did when the
+		 * command was sent.
+		 */
+		has_credit = cmd_allowed;
+		cmd_deadline_restart();
+	} else {
+		sent = NULL;
+	}
+
+	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	if (has_credit) {
+		k_sem_give(&bt_dev.ncmd_sem);
+	}
+
+	return sent;
+}
+
+/* Update the command credit from the Num_HCI_Command_Packets (ncmd) of a
+ * Command Complete or Command Status event. The controller may also send such
+ * an event with the opcode BT_OP_NOP, which is not a response to any command
+ * and only updates this count. The count of the latest event is the valid one.
+ *
+ * The Host sends only one command to the controller at a time, even when the
+ * controller would accept more: a response is matched to its command by
+ * position and opcode alone, so if two commands with the same opcode were
+ * sent, the response to the first one could complete the second one. The
+ * credit (bt_dev.ncmd_sem) is therefore given only while no command is
+ * outstanding (bt_dev.sent_cmd). While one is, the count is only recorded,
+ * and the response to that command gives the credit based on its own count.
+ */
+static void cmd_credit_update(uint8_t ncmd)
+{
+	k_spinlock_key_t key;
+	bool has_credit;
+
+	key = k_spin_lock(&bt_dev.cmd_lock);
+
+	cmd_allowed = (ncmd > 0U);
+	has_credit = cmd_allowed && bt_dev.sent_cmd == NULL;
+	if (has_credit) {
+		/* Progress for a queue that was waiting for the credit */
+		cmd_deadline_restart();
+	}
+
+	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	if (has_credit) {
+		k_sem_give(&bt_dev.ncmd_sem);
+		bt_tx_irq_raise();
+	}
+}
+
+/* Complete a command that will get no response, and release the reference
+ * that the queue or the sent command held.
+ */
+static void cmd_complete_local(struct net_buf *buf, int err)
+{
+	if (cmd(buf)->sync != NULL) {
+		cmd(buf)->err = (uint8_t)-err;
+		k_sem_give(cmd(buf)->sync);
+	}
+
+	net_buf_unref(buf);
+}
+
+static bool cmd_admission_open(void)
+{
+	return atomic_test_bit(bt_dev.flags, BT_DEV_OPEN) &&
+	       !atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED);
+}
+
 /* The command queue is a plain list protected by a spinlock: nothing ever
  * waits on it, and the lock lets a sender check that the transport is open and
  * queue its command atomically.
  */
-static struct net_buf *cmd_tx_queue_get(void)
-{
-	k_spinlock_key_t key;
-	sys_snode_t *node;
-
-	key = k_spin_lock(&bt_dev.cmd_lock);
-	node = sys_slist_get(&bt_dev.cmd_tx_queue);
-	k_spin_unlock(&bt_dev.cmd_lock, key);
-
-	if (node == NULL) {
-		return NULL;
-	}
-
-	return CONTAINER_OF(node, struct net_buf, node);
-}
-
 static struct net_buf *cmd_tx_queue_peek(void)
 {
 	k_spinlock_key_t key;
@@ -475,9 +614,10 @@ static struct net_buf *cmd_tx_queue_peek(void)
 }
 
 /* Queue a command, unless the transport has been closed. bt_disable()
- * clears BT_DEV_OPEN before purging the queue, and the purge takes the same
- * lock: a command is either refused here or found by the purge, which
- * completes it like any other queued one.
+ * clears BT_DEV_OPEN before it purges the queue, and the purge takes the same
+ * lock, so a command is either refused here or found by the purge, which
+ * completes it like any other queued command. The same applies to the purge
+ * done by the command deadline.
  *
  * Return true if the command was queued.
  */
@@ -487,68 +627,153 @@ static bool cmd_tx_queue_put(struct net_buf *buf)
 	bool open;
 
 	key = k_spin_lock(&bt_dev.cmd_lock);
-	open = atomic_test_bit(bt_dev.flags, BT_DEV_OPEN);
+	open = cmd_admission_open();
 	if (open) {
 		sys_slist_append(&bt_dev.cmd_tx_queue, &buf->node);
+		cmd_deadline_start();
 	}
 	k_spin_unlock(&bt_dev.cmd_lock, key);
 
 	return open;
 }
 
-/* Drop every queued command once the HCI transport has been closed,
- * completing synchronous senders with an error.
+/* Drop every queued command and complete each one with err. Used when the
+ * HCI transport has been closed, when the Host has given up on the
+ * controller, or when nothing could be sent before the command deadline.
  */
-static void hci_cmd_queue_purge(void)
+static void hci_cmd_queue_purge(int err)
 {
-	struct net_buf *buf;
+	k_spinlock_key_t key;
+	sys_slist_t queue;
+	sys_snode_t *node;
+
+	key = k_spin_lock(&bt_dev.cmd_lock);
+	queue = bt_dev.cmd_tx_queue;
+	sys_slist_init(&bt_dev.cmd_tx_queue);
+	cmd_deadline_restart();
+	k_spin_unlock(&bt_dev.cmd_lock, key);
 
 	while (true) {
-		buf = cmd_tx_queue_get();
-		if (buf == NULL) {
+		struct net_buf *buf;
+
+		node = sys_slist_get(&queue);
+		if (node == NULL) {
 			break;
 		}
 
-		LOG_WRN("Dropping queued command 0x%04x: HCI transport closed", cmd(buf)->opcode);
+		buf = CONTAINER_OF(node, struct net_buf, node);
 
-		if (cmd(buf)->sync != NULL) {
-			cmd(buf)->status = BT_HCI_ERR_UNSPECIFIED;
-			k_sem_give(cmd(buf)->sync);
-		}
+		LOG_WRN("Dropping queued command 0x%04x", cmd(buf)->opcode);
 
-		net_buf_unref(buf);
+		cmd_complete_local(buf, err);
 	}
+
+	/* A sender in the system workqueue may be waiting for the credit for a
+	 * command that has now been dropped.
+	 */
+	k_sem_give(&bt_dev.ncmd_sem);
 }
 
 /* Complete the command that was on its way to the controller when the HCI
  * transport was closed. Its response cannot arrive any more, and its sender
- * would otherwise wait for the command timeout.
+ * would otherwise wait for the command deadline.
  */
 static void hci_cmd_sent_purge(void)
 {
 	struct net_buf *buf;
 
-	buf = net_buf_take(&bt_dev.sent_cmd);
+	buf = cmd_sent_take(NULL);
 	if (buf == NULL) {
 		return;
 	}
 
 	LOG_WRN("Dropping sent command 0x%04x: HCI transport closed", cmd(buf)->opcode);
 
-	if (cmd(buf)->sync != NULL) {
-		cmd(buf)->status = BT_HCI_ERR_UNSPECIFIED;
-		k_sem_give(cmd(buf)->sync);
+	cmd_complete_local(buf, -EHOSTDOWN);
+}
+
+/* The deadline has passed without progress. Runs in interrupt context, where
+ * everything done here is allowed: taking the spinlock, giving semaphores,
+ * submitting work and releasing buffers of a fixed pool. It does not assert,
+ * because in interrupt context it is unknown who was waiting for the
+ * controller. The synchronous senders apply that policy instead, see
+ * bt_hci_cmd_send_sync().
+ */
+static void cmd_deadline_expired(struct k_timer *timer)
+{
+	k_spinlock_key_t key;
+	struct net_buf *sent;
+	uint16_t opcode = 0U;
+
+	key = k_spin_lock(&bt_dev.cmd_lock);
+
+	/* Restarted or stopped after this expiry was triggered */
+	if (k_timer_remaining_ticks(timer) != 0) {
+		k_spin_unlock(&bt_dev.cmd_lock, key);
+		return;
 	}
 
-	net_buf_unref(buf);
+	if (!cmd_work_pending()) {
+		cmd_deadline_active = false;
+		k_spin_unlock(&bt_dev.cmd_lock, key);
+		return;
+	}
+
+	if (bt_dev.sent_cmd == NULL && (sys_slist_is_empty(&bt_dev.cmd_tx_queue) || cmd_allowed)) {
+		/* It is not the controller that holds things up: no command
+		 * is with it, and none waits for a credit. What is left is
+		 * a TX processor that has not run. Nothing was sent, so no
+		 * response can be mismatched: what waits to be sent is given
+		 * up, the controller is not.
+		 */
+		k_spin_unlock(&bt_dev.cmd_lock, key);
+
+		hci_cmd_queue_purge(-ENOBUFS);
+
+		LOG_ERR("Commands could not be sent before the command timeout");
+
+		return;
+	}
+
+	/* No command is accepted from now on, so a late response has no
+	 * command that it could complete by mistake. Only bt_disable()
+	 * followed by bt_enable(), which resets the controller, leaves this
+	 * state.
+	 */
+	atomic_set_bit(bt_dev.flags, BT_DEV_CMD_FAILED);
+
+	sent = bt_dev.sent_cmd;
+	bt_dev.sent_cmd = NULL;
+
+	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	if (sent != NULL) {
+		opcode = cmd(sent)->opcode;
+		cmd_complete_local(sent, -ETIMEDOUT);
+	}
+
+	hci_cmd_queue_purge(-EHOSTDOWN);
+
+	/* The controller may fail to respond if:
+	 *  - It was never programmed or connected.
+	 *  - There was a fatal error.
+	 *
+	 * See the `BT_HCI_OP_` macros in hci_types.h or
+	 * Core_v7.0, Vol 4, Part E, Section 5.4.1 and Section 7
+	 * to map the opcode to the HCI command documentation.
+	 * Example: 0x0c03 represents HCI_Reset command.
+	 */
+	LOG_ERR("Controller unresponsive, command opcode 0x%04x timeout", opcode);
 }
 
 int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf)
 {
 	int err;
 
-	/* Make sure the HCI transport is open before attempting anything else */
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_OPEN)) {
+	/* Make sure that the HCI transport is open and the controller is
+	 * responding before attempting anything else.
+	 */
+	if (!cmd_admission_open()) {
 		if (buf != NULL) {
 			net_buf_unref(buf);
 		}
@@ -558,7 +783,7 @@ int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf)
 
 	if (buf == NULL) {
 		buf = bt_hci_cmd_alloc(K_FOREVER);
-		if (!buf) {
+		if (buf == NULL) {
 			return -ENOBUFS;
 		}
 	}
@@ -582,7 +807,7 @@ int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf)
 	 */
 	if (opcode == BT_HCI_OP_HOST_NUM_COMPLETED_PACKETS) {
 		err = bt_send(buf);
-		if (err) {
+		if (err != 0) {
 			LOG_ERR("Unable to send to driver (err %d)", err);
 			net_buf_unref(buf);
 		}
@@ -629,7 +854,7 @@ static bool close_silent_transport(void)
 	}
 
 	atomic_clear_bit(bt_dev.flags, BT_DEV_OPEN);
-	hci_cmd_queue_purge();
+	hci_cmd_queue_purge(-EHOSTDOWN);
 
 	if (bt_hci_close(bt_dev.hci) != 0) {
 		atomic_set_bit(bt_dev.flags, BT_DEV_OPEN);
@@ -648,7 +873,7 @@ static bool close_silent_transport(void)
 		return false;
 	}
 
-	net_buf_drop(&bt_dev.sent_cmd);
+	hci_cmd_sent_purge();
 	bt_monitor_send(BT_MONITOR_CLOSE_INDEX, NULL, 0);
 
 	return true;
@@ -662,6 +887,11 @@ int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
 	int err;
 
 	if (!buf) {
+		/* Do not wait for a buffer if the command would not be sent */
+		if (!cmd_admission_open()) {
+			return -EHOSTDOWN;
+		}
+
 		buf = bt_hci_cmd_alloc(K_FOREVER);
 		if (!buf) {
 			return -ENOBUFS;
@@ -698,48 +928,68 @@ int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
 	 */
 	if (!IS_ENABLED(CONFIG_BT_TX_PROCESSOR_THREAD) &&
 	    k_current_get() == k_sys_work_q.thread_id) {
-		/* drain the command queue until we get to send the command of interest. */
+		/* drain the command queue until we get to send the command of interest,
+		 * or a purge completes it instead.
+		 */
 		struct net_buf *cmd = NULL;
+		bool sent;
 
 		do {
 			cmd = cmd_tx_queue_peek();
 			LOG_DBG("process cmd %p want %p", cmd, buf);
 
-			/* Wait for a response from the Bluetooth Controller.
-			 * The Controller may fail to respond if:
-			 *  - It was never programmed or connected.
-			 *  - There was a fatal error.
-			 *
-			 * See the `BT_HCI_OP_` macros in hci_types.h or
-			 * Core_v5.4, Vol 4, Part E, Section 5.4.1 and Section 7
-			 * to map the opcode to the HCI command documentation.
-			 * Example: 0x0c03 represents HCI_Reset command.
+			/* Wait for the controller to accept the next command.
+			 * If it never does, the command deadline ends the wait.
+			 * The credit only wakes this thread up: a response may
+			 * have set the allowed count to zero again while the
+			 * command is still queued.
 			 */
-			__maybe_unused bool success = process_pending_cmd(HCI_CMD_TIMEOUT);
+			sent = process_pending_cmd(K_FOREVER);
 
-			if (!atomic_test_bit(bt_dev.flags, BT_DEV_OPEN)) {
-				/* The transport was closed while draining: the queue
-				 * has been purged, completing this command with an
-				 * error, so there is nothing left to send.
+			if (!cmd_admission_open()) {
+				/* The transport was closed, or the Host gave up on
+				 * the controller, while draining. The purge of the
+				 * queue has completed this command with an error,
+				 * so there is nothing left to send.
 				 */
 				break;
 			}
-
-			BT_ASSERT_MSG(success, "command opcode 0x%04x timeout", opcode);
-		} while (buf != cmd);
+		} while (cmd != NULL && (buf != cmd || !sent) && k_sem_count_get(&sync_sem) == 0U);
 	}
 
-	/* Now that we have sent the command, suspend until the LL replies */
-	err = k_sem_take(&sync_sem, HCI_CMD_TIMEOUT);
-	if (err != 0 && close_silent_transport()) {
-		LOG_ERR("No response from the Controller, command opcode 0x%04x timeout", opcode);
+	/* Now that we have sent the command, suspend until the LL replies.
+	 * There is no timeout here: the command deadline completes a command
+	 * that gets no response. The wait cannot fail, because nothing resets
+	 * the semaphore.
+	 */
+	(void)k_sem_take(&sync_sem, K_FOREVER);
+
+	err = -(int)cmd(buf)->err;
+
+	/* The command deadline has given up on the Controller, with this
+	 * command outstanding or still queued: the policy is an assert, except
+	 * for a Controller that has sent nothing during bt_enable(), which may
+	 * be missing rather than broken and makes bt_enable() fail instead.
+	 */
+	if (err == -ETIMEDOUT ||
+	    (err == -EHOSTDOWN && atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED))) {
+		if (close_silent_transport()) {
+			LOG_ERR("No response from the Controller, command opcode 0x%04x timeout",
+				opcode);
+			net_buf_unref(buf);
+			return -ETIMEDOUT;
+		}
+
+		BT_ASSERT_MSG(false, "Controller unresponsive, command opcode 0x%04x timeout",
+			      opcode);
+	}
+
+	if (err != 0) {
+		LOG_WRN("opcode 0x%04x not completed (err %d)", opcode, err);
 		net_buf_unref(buf);
-		return -ETIMEDOUT;
-	}
 
-	BT_ASSERT_MSG(err == 0,
-		      "Controller unresponsive, command opcode 0x%04x timeout with err %d",
-		      opcode, err);
+		return err;
+	}
 
 	status = cmd(buf)->status;
 	if (status) {
@@ -2870,6 +3120,8 @@ static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_bu
 {
 	/* Original command buffer. */
 	struct net_buf *buf = NULL;
+	uint16_t expected = 0U;
+	k_spinlock_key_t key;
 
 	LOG_DBG("opcode 0x%04x status 0x%02x %s buf %p", opcode,
 		status, bt_hci_err_to_str(status), evt_buf);
@@ -2881,19 +3133,30 @@ static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_bu
 		goto exit;
 	}
 
-	/* Take the original command buffer reference. */
-	buf = net_buf_take(&bt_dev.sent_cmd);
+	/* Take the original command buffer reference, unless the response
+	 * is for a different command than the one sent to the controller.
+	 */
+	key = k_spin_lock(&bt_dev.cmd_lock);
 
-	if (!buf) {
-		LOG_ERR("No command sent for cmd complete 0x%04x", opcode);
-		goto exit;
+	buf = bt_dev.sent_cmd;
+	if (buf != NULL && cmd(buf)->opcode == opcode) {
+		bt_dev.sent_cmd = NULL;
+		cmd_deadline_restart();
+	} else {
+		expected = (buf != NULL) ? cmd(buf)->opcode : 0U;
+		buf = NULL;
 	}
 
-	if (cmd(buf)->opcode != opcode) {
-		LOG_ERR("OpCode 0x%04x completed instead of expected 0x%04x", opcode,
-			cmd(buf)->opcode);
-		buf = atomic_ptr_set((atomic_ptr_t *)&bt_dev.sent_cmd, buf);
-		__ASSERT_NO_MSG(!buf);
+	k_spin_unlock(&bt_dev.cmd_lock, key);
+
+	if (buf == NULL) {
+		if (expected != 0U) {
+			LOG_ERR("OpCode 0x%04x completed instead of expected 0x%04x", opcode,
+				expected);
+		} else {
+			LOG_ERR("No command sent for cmd complete 0x%04x", opcode);
+		}
+
 		goto exit;
 	}
 
@@ -2966,11 +3229,8 @@ static void hci_cmd_complete(struct net_buf *buf)
 
 	hci_cmd_done(rsp.opcode, rsp.status, buf);
 
-	/* Allow next command to be sent */
-	if (rsp.ncmd != 0) {
-		k_sem_give(&bt_dev.ncmd_sem);
-		bt_tx_irq_raise();
-	}
+	/* Also when the count allows no further command */
+	cmd_credit_update(rsp.ncmd);
 }
 
 static void hci_cmd_status(struct net_buf *buf)
@@ -2992,11 +3252,8 @@ static void hci_cmd_status(struct net_buf *buf)
 
 	hci_cmd_done(rsp.opcode, rsp.status, buf);
 
-	/* Allow next command to be sent */
-	if (rsp.ncmd != 0) {
-		k_sem_give(&bt_dev.ncmd_sem);
-		bt_tx_irq_raise();
-	}
+	/* Also when the count allows no further command */
+	cmd_credit_update(rsp.ncmd);
 }
 
 int bt_hci_get_conn_handle(const struct bt_conn *conn, uint16_t *conn_handle)
@@ -3612,34 +3869,79 @@ static void hci_event(struct net_buf *buf)
 	net_buf_unref(buf);
 }
 
-static void hci_core_send_cmd(void)
+/* Pass the next queued command to the driver. The caller has taken the
+ * command credit.
+ */
+static bool hci_core_send_cmd(void)
 {
+	k_spinlock_key_t key;
 	struct net_buf *buf;
+	sys_snode_t *node;
 	int err;
 
-	/* Get next command */
-	LOG_DBG("fetch cmd");
-	buf = cmd_tx_queue_get();
-	BT_ASSERT(buf);
+	key = k_spin_lock(&bt_dev.cmd_lock);
 
-	/* Clear out any existing sent command */
-	if (bt_dev.sent_cmd) {
+	if (bt_dev.sent_cmd != NULL) {
+		/* Not reachable, as the credit is only given while no
+		 * command is outstanding, see cmd_credit_update(). Keep to
+		 * one command at a time regardless, as the responses to the
+		 * two commands could not be told apart.
+		 */
 		LOG_ERR("Uncleared pending sent_cmd");
-		net_buf_drop(&bt_dev.sent_cmd);
+		k_spin_unlock(&bt_dev.cmd_lock, key);
+		return false;
 	}
 
+	/* The credit only wakes the sender up: a response may have set the
+	 * allowed count to zero again since the credit was given.
+	 */
+	if (!cmd_allowed) {
+		k_spin_unlock(&bt_dev.cmd_lock, key);
+		return false;
+	}
+
+	/* The queue may have been purged since the caller checked it */
+	node = cmd_admission_open() ? sys_slist_get(&bt_dev.cmd_tx_queue) : NULL;
+	if (node == NULL) {
+		k_spin_unlock(&bt_dev.cmd_lock, key);
+		k_sem_give(&bt_dev.ncmd_sem);
+		return false;
+	}
+
+	buf = CONTAINER_OF(node, struct net_buf, node);
+
+	/* Restart the deadline before the driver gets the command, as the
+	 * response may arrive before bt_send() returns.
+	 */
 	bt_dev.sent_cmd = net_buf_ref(buf);
+	cmd_deadline_restart();
+
+	k_spin_unlock(&bt_dev.cmd_lock, key);
 
 	LOG_DBG("Sending command 0x%04x (buf %p) to driver", cmd(buf)->opcode, buf);
 
 	err = bt_send(buf);
-	if (err) {
+	if (err != 0) {
 		LOG_ERR("Unable to send to driver (err %d)", err);
-		k_sem_give(&bt_dev.ncmd_sem);
-		hci_cmd_done(cmd(buf)->opcode, BT_HCI_ERR_UNSPECIFIED, buf);
-		net_buf_unref(buf);
+
+		/* The driver did not accept the command, so no response can
+		 * follow: complete it and continue with the next one.
+		 */
+		if (cmd_sent_take(buf) != NULL) {
+			/* Both references belong to the command engine again.
+			 * The queue's reference is released first, so that the
+			 * buffer is free before anyone is told of the failure.
+			 */
+			net_buf_unref(buf);
+			cmd_complete_local(buf, -EIO);
+		} else {
+			net_buf_unref(buf);
+		}
+
 		bt_tx_irq_raise();
 	}
+
+	return true;
 }
 
 #if defined(CONFIG_BT_CONN)
@@ -5214,7 +5516,9 @@ int bt_enable(bt_ready_cb_t cb)
 	} else {
 		k_sem_init(&bt_dev.ncmd_sem, 0, 1);
 	}
+	cmd_allowed = !IS_ENABLED(CONFIG_BT_WAIT_NOP);
 	sys_slist_init(&bt_dev.cmd_tx_queue);
+	atomic_clear_bit(bt_dev.flags, BT_DEV_CMD_FAILED);
 
 	if (IS_ENABLED(CONFIG_BT_HCI_SET_PUBLIC_ADDR)) {
 		/* Set on every enable, and cleared when there is no public
@@ -5325,8 +5629,10 @@ int bt_disable(void)
 		(void)k_work_cancel_sync(&rx_work, &sync);
 	}
 
-	/* Reset the Controller */
-	if (!drv_quirk_no_reset()) {
+	/* Reset the Controller, unless it has stopped responding to commands.
+	 * In that case the reset is left to the next bt_enable().
+	 */
+	if (!drv_quirk_no_reset() && !atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED)) {
 
 		err = bt_hci_cmd_send_sync(BT_HCI_OP_RESET, NULL, NULL);
 		if (err) {
@@ -5374,7 +5680,7 @@ int bt_disable(void)
 	 */
 	bt_dev_lock();
 	atomic_clear_bit(bt_dev.flags, BT_DEV_OPEN);
-	hci_cmd_queue_purge();
+	hci_cmd_queue_purge(-EHOSTDOWN);
 	bt_dev_unlock();
 
 	err = bt_hci_close(bt_dev.hci);
@@ -5700,15 +6006,14 @@ int bt_configure_data_path(uint8_t dir, uint8_t id, uint8_t vs_config_len,
 /* Return `true` if a command was processed/sent */
 static bool process_pending_cmd(k_timeout_t timeout)
 {
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_OPEN)) {
-		hci_cmd_queue_purge();
+	if (!cmd_admission_open()) {
+		hci_cmd_queue_purge(-EHOSTDOWN);
 		return false;
 	}
 
 	if (!sys_slist_is_empty(&bt_dev.cmd_tx_queue)) {
 		if (k_sem_take(&bt_dev.ncmd_sem, timeout) == 0) {
-			hci_core_send_cmd();
-			return true;
+			return hci_core_send_cmd();
 		}
 	}
 
