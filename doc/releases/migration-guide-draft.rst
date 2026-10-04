@@ -1247,6 +1247,11 @@ Bluetooth Host
   from any such callback that it is in itself, and unless the application still uses it. Applications
   have to handle ``-EBUSY`` by trying again later, for instance from a work item.
 
+* A controller that stops responding to HCI commands is now given up on after the command timeout.
+  With both :kconfig:option:`CONFIG_BT_ASSERT` and :kconfig:option:`CONFIG_ASSERT` disabled, the
+  command fails with ``-ETIMEDOUT`` and every later command with ``-EHOSTDOWN``, until
+  :c:func:`bt_disable` followed by :c:func:`bt_enable`.
+
 * The ATT prepare write buffers (:kconfig:option:`CONFIG_BT_ATT_PREPARE_COUNT`) are now shared
   equally between connections: a single connection holds at most
   :kconfig:option:`CONFIG_BT_ATT_PREPARE_COUNT_PER_CONN` of them, which defaults to
