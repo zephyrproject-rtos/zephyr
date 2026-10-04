@@ -43,7 +43,20 @@ struct zvfs_fd_ref {
 	 * reference taken after it is refused.
 	 */
 	atomic_t closing;
+#if defined(CONFIG_ZVFS_POLL)
+	sys_slist_t waiters;
+	atomic_t poll_closed;
+	atomic_t pollers;
+	struct k_sem pollers_left;
+#endif
 };
+
+#if defined(CONFIG_ZVFS_POLL)
+#define FD_POLL_INITIALIZER(_fd)                                                                   \
+	.pollers_left = Z_SEM_INITIALIZER(fdtable[_fd].pollers_left, 0, 1),
+#else
+#define FD_POLL_INITIALIZER(_fd)
+#endif
 
 #if defined(CONFIG_POSIX_DEVICE_IO)
 static const struct fd_op_vtable stdinout_fd_op_vtable;
@@ -62,6 +75,7 @@ static struct zvfs_fd_ref fdtable[ZVFS_OPEN_SIZE] = {
 		.refcount = ATOMIC_INIT(1),
 		.lock = Z_MUTEX_INITIALIZER(fdtable[0].lock),
 		.cond = Z_CONDVAR_INITIALIZER(fdtable[0].cond),
+		FD_POLL_INITIALIZER(0)
 	},
 	{
 		/* STDOUT */
@@ -69,6 +83,7 @@ static struct zvfs_fd_ref fdtable[ZVFS_OPEN_SIZE] = {
 		.refcount = ATOMIC_INIT(1),
 		.lock = Z_MUTEX_INITIALIZER(fdtable[1].lock),
 		.cond = Z_CONDVAR_INITIALIZER(fdtable[1].cond),
+		FD_POLL_INITIALIZER(1)
 	},
 	{
 		/* STDERR */
@@ -76,6 +91,7 @@ static struct zvfs_fd_ref fdtable[ZVFS_OPEN_SIZE] = {
 		.refcount = ATOMIC_INIT(1),
 		.lock = Z_MUTEX_INITIALIZER(fdtable[2].lock),
 		.cond = Z_CONDVAR_INITIALIZER(fdtable[2].cond),
+		FD_POLL_INITIALIZER(2)
 	},
 #else
 	{0},
@@ -123,6 +139,10 @@ out:
 }
 
 static K_MUTEX_DEFINE(fdtable_lock);
+
+#if defined(CONFIG_ZVFS_POLL)
+static struct k_spinlock fd_waiters_lock;
+#endif
 
 static int z_fd_ref(int fd)
 {
@@ -369,6 +389,125 @@ void zvfs_fd_unlock_put(struct zvfs_fd_ref *ref)
 	z_fd_call_end(ref, true);
 }
 
+struct zvfs_fd_ref *zvfs_fd_get(int fd)
+{
+	return z_fd_call_begin(fd, false);
+}
+
+int zvfs_fd_lock(struct zvfs_fd_ref *ref, void **obj, const struct fd_op_vtable **vtable)
+{
+	if (z_fd_lock_live(ref) < 0) {
+		return -1;
+	}
+
+	if (ref->obj == NULL) {
+		k_mutex_unlock(&ref->lock);
+		errno = EBADF;
+		return -1;
+	}
+
+	*obj = ref->obj;
+	*vtable = ref->vtable;
+
+	return 0;
+}
+
+void zvfs_fd_unlock(struct zvfs_fd_ref *ref)
+{
+	k_mutex_unlock(&ref->lock);
+}
+
+void zvfs_fd_put(struct zvfs_fd_ref *ref)
+{
+	z_fd_call_end(ref, false);
+}
+
+struct zvfs_fd_ref *zvfs_fd_held(int fd)
+{
+	if ((fd < 0) || (fd >= ARRAY_SIZE(fdtable))) {
+		return NULL;
+	}
+
+	return &fdtable[k_array_index_sanitize(fd, ARRAY_SIZE(fdtable))];
+}
+
+static void z_fd_poll_close(struct zvfs_fd_ref *entry)
+{
+#if defined(CONFIG_ZVFS_POLL)
+	struct zvfs_fd_waiter *waiter;
+	k_spinlock_key_t key;
+
+	if (atomic_set(&entry->poll_closed, 1) != 0) {
+		return;
+	}
+
+	key = k_spin_lock(&fd_waiters_lock);
+	SYS_SLIST_FOR_EACH_CONTAINER(&entry->waiters, waiter, node) {
+		(void)k_poll_signal_raise(&waiter->poller->signal, 0);
+	}
+	k_spin_unlock(&fd_waiters_lock, key);
+
+	while (atomic_get(&entry->pollers) != 0) {
+		(void)k_sem_take(&entry->pollers_left, K_FOREVER);
+	}
+#else
+	ARG_UNUSED(entry);
+#endif
+}
+
+#if defined(CONFIG_ZVFS_POLL)
+void zvfs_fd_poller_init(struct zvfs_fd_poller *poller, struct k_poll_event *event)
+{
+	k_poll_signal_init(&poller->signal);
+	k_poll_event_init(event, K_POLL_TYPE_SIGNAL, K_POLL_MODE_NOTIFY_ONLY, &poller->signal);
+}
+
+void zvfs_fd_poller_reset(struct zvfs_fd_poller *poller)
+{
+	k_poll_signal_reset(&poller->signal);
+}
+
+void zvfs_fd_poll_wait_add(struct zvfs_fd_ref *ref, struct zvfs_fd_poller *poller,
+			   struct zvfs_fd_waiter *waiter)
+{
+	k_spinlock_key_t key;
+
+	waiter->poller = poller;
+
+	key = k_spin_lock(&fd_waiters_lock);
+	sys_slist_append(&ref->waiters, &waiter->node);
+	k_spin_unlock(&fd_waiters_lock, key);
+}
+
+void zvfs_fd_poll_wait_remove(struct zvfs_fd_ref *ref, struct zvfs_fd_waiter *waiter)
+{
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&fd_waiters_lock);
+	(void)sys_slist_find_and_remove(&ref->waiters, &waiter->node);
+	k_spin_unlock(&fd_waiters_lock, key);
+}
+
+void zvfs_fd_poll_leave(struct zvfs_fd_ref *ref)
+{
+	if ((atomic_dec(&ref->pollers) == 1) && (atomic_get(&ref->poll_closed) != 0)) {
+		k_sem_give(&ref->pollers_left);
+	}
+}
+
+bool zvfs_fd_poll_enter(struct zvfs_fd_ref *ref)
+{
+	(void)atomic_inc(&ref->pollers);
+
+	if (atomic_get(&ref->poll_closed) != 0) {
+		zvfs_fd_poll_leave(ref);
+		return false;
+	}
+
+	return true;
+}
+#endif
+
 int zvfs_reserve_fd(void)
 {
 	int fd;
@@ -383,6 +522,12 @@ int zvfs_reserve_fd(void)
 		k_mutex_init(&fdtable[fd].lock);
 		k_condvar_init(&fdtable[fd].cond);
 		(void)atomic_clear(&fdtable[fd].closing);
+#if defined(CONFIG_ZVFS_POLL)
+		sys_slist_init(&fdtable[fd].waiters);
+		(void)k_sem_init(&fdtable[fd].pollers_left, 0, 1);
+		(void)atomic_clear(&fdtable[fd].poll_closed);
+		(void)atomic_clear(&fdtable[fd].pollers);
+#endif
 		/* Mark entry as used, zvfs_finalize_fd() will fill it in. */
 		(void)z_fd_ref(fd);
 	}
@@ -427,6 +572,7 @@ void zvfs_finalize_typed_fd(int fd, void *obj, const struct fd_op_vtable *vtable
 void zvfs_free_fd(int fd)
 {
 	/* Assumes fd was already bounds-checked. */
+	z_fd_poll_close(&fdtable[fd]);
 	(void)atomic_set(&fdtable[fd].closing, 1);
 	(void)z_fd_unref(&fdtable[fd]);
 }
@@ -527,6 +673,8 @@ int zvfs_close(int fd)
 	if (entry == NULL) {
 		return -1;
 	}
+
+	z_fd_poll_close(entry);
 
 	if (entry->vtable->close != NULL) {
 		/* close() is optional - e.g. stdinout_fd_op_vtable */

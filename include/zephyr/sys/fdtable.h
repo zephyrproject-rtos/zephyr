@@ -253,6 +253,156 @@ struct zvfs_fd_ref *zvfs_fd_get_locked(int fd, void **obj, const struct fd_op_vt
 void zvfs_fd_unlock_put(struct zvfs_fd_ref *ref);
 
 /**
+ * @brief Hold a descriptor without locking it.
+ *
+ * For a caller that waits with the descriptor unlocked, such as poll(). The
+ * slot is not freed or reused until zvfs_fd_put(), but close() can still close
+ * the object, so take zvfs_fd_lock() for each call into it. Every
+ * successful call must be paired with exactly one zvfs_fd_put().
+ *
+ * @param fd File descriptor previously returned by zvfs_reserve_fd()
+ *
+ * @return Handle of the held descriptor, or NULL with errno set to EBADF and nothing held
+ */
+struct zvfs_fd_ref *zvfs_fd_get(int fd);
+
+/**
+ * @brief Lock a descriptor held by zvfs_fd_get().
+ *
+ * Takes the descriptor's lock and no reference. Fails once close() has closed
+ * the object or zvfs_free_fd() has freed the descriptor, including while the
+ * caller waited for the lock, or when the descriptor has no object. Every
+ * successful call must be paired with exactly one zvfs_fd_unlock(); a failed
+ * call must not be.
+ *
+ * @param ref Handle returned by zvfs_fd_get() and not yet put
+ * @param[out] obj Where to store the object pointer; written only on success
+ * @param[out] vtable Where to store the vtable pointer; written only on success
+ *
+ * @retval 0 Locked, with @p obj and @p vtable written
+ * @retval -1 Closed, freed or no object; errno is set to EBADF and the lock is not held
+ */
+int zvfs_fd_lock(struct zvfs_fd_ref *ref, void **obj, const struct fd_op_vtable **vtable);
+
+/**
+ * @brief Unlock a descriptor locked by zvfs_fd_lock().
+ *
+ * The descriptor stays held until zvfs_fd_put().
+ *
+ * @param ref Handle passed to the matching zvfs_fd_lock()
+ */
+void zvfs_fd_unlock(struct zvfs_fd_ref *ref);
+
+/**
+ * @brief Drop a descriptor held by zvfs_fd_get().
+ *
+ * @param ref Handle returned by zvfs_fd_get()
+ */
+void zvfs_fd_put(struct zvfs_fd_ref *ref);
+
+/**
+ * @brief Get the handle of a descriptor the caller holds.
+ *
+ * Returns the handle zvfs_fd_get() returned for @p fd, and takes no
+ * reference. Checks nothing but the range of @p fd: on a descriptor the caller
+ * does not hold, the handle must not be used.
+ *
+ * @param fd File descriptor held by the caller and not yet put
+ *
+ * @return Handle of the descriptor, or NULL if @p fd is out of range
+ */
+struct zvfs_fd_ref *zvfs_fd_held(int fd);
+
+/** A poll() call waiting on held descriptors, woken by their close(). */
+struct zvfs_fd_poller {
+	/** @cond INTERNAL_HIDDEN */
+	struct k_poll_signal signal;
+	/** @endcond */
+};
+
+/** The link of a poller into one held descriptor it waits on. */
+struct zvfs_fd_waiter {
+	/** @cond INTERNAL_HIDDEN */
+	sys_snode_t node;
+	struct zvfs_fd_poller *poller;
+	/** @endcond */
+};
+
+/**
+ * @brief Initialize a poller and the event close() signals for it.
+ *
+ * Available with CONFIG_ZVFS_POLL.
+ *
+ * @param poller The poller to initialize
+ * @param[out] event The event to initialize, a K_POLL_TYPE_SIGNAL event for k_poll()
+ */
+void zvfs_fd_poller_init(struct zvfs_fd_poller *poller, struct k_poll_event *event);
+
+/**
+ * @brief Reset the signal of a poller.
+ *
+ * Call it before each round of zvfs_fd_poll_enter() calls, never between them
+ * and the k_poll() call they precede. Available with CONFIG_ZVFS_POLL.
+ *
+ * @param poller A poller initialized with zvfs_fd_poller_init()
+ */
+void zvfs_fd_poller_reset(struct zvfs_fd_poller *poller);
+
+/**
+ * @brief Link a poller into a held descriptor.
+ *
+ * From then on, close() or zvfs_free_fd() of the descriptor raises the
+ * poller's signal. Link it before the first zvfs_fd_poll_enter() on the
+ * descriptor. Every call must be paired with exactly one
+ * zvfs_fd_poll_wait_remove() before zvfs_fd_put(). Available with
+ * CONFIG_ZVFS_POLL.
+ *
+ * @param ref Handle returned by zvfs_fd_get() and not yet put
+ * @param poller A poller initialized with zvfs_fd_poller_init()
+ * @param waiter The link to use; must stay valid until zvfs_fd_poll_wait_remove()
+ */
+void zvfs_fd_poll_wait_add(struct zvfs_fd_ref *ref, struct zvfs_fd_poller *poller,
+			   struct zvfs_fd_waiter *waiter);
+
+/**
+ * @brief Unlink a poller from a held descriptor.
+ *
+ * After it returns, no close() or zvfs_free_fd() touches the link or its
+ * poller. Available with CONFIG_ZVFS_POLL.
+ *
+ * @param ref Handle passed to the matching zvfs_fd_poll_wait_add()
+ * @param waiter The link passed to that call
+ */
+void zvfs_fd_poll_wait_remove(struct zvfs_fd_ref *ref, struct zvfs_fd_waiter *waiter);
+
+/**
+ * @brief Count the caller in before it waits in k_poll() on a held descriptor.
+ *
+ * close() and zvfs_free_fd() do not close the object or free the descriptor
+ * until every caller counted in has been counted out by zvfs_fd_poll_leave().
+ * Call it before each k_poll() call that waits on the descriptor's object, and
+ * zvfs_fd_poll_leave() right after that call returns. Available with
+ * CONFIG_ZVFS_POLL.
+ *
+ * @param ref Handle returned by zvfs_fd_get() and not yet put
+ *
+ * @retval true Counted in
+ * @retval false close() or zvfs_free_fd() has started on the descriptor; the
+ *	   caller is not counted in and must not wait on its object
+ */
+bool zvfs_fd_poll_enter(struct zvfs_fd_ref *ref);
+
+/**
+ * @brief Count the caller out after k_poll() returned.
+ *
+ * Wakes a close() waiting for the last caller to leave. Available with
+ * CONFIG_ZVFS_POLL.
+ *
+ * @param ref Handle passed to a zvfs_fd_poll_enter() that returned true
+ */
+void zvfs_fd_poll_leave(struct zvfs_fd_ref *ref);
+
+/**
  * @brief Get the mutex and condition variable associated with the given object and vtable.
  *
  * @param obj Object previously returned by a call to e.g. @ref zvfs_get_fd_obj.
