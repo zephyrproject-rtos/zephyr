@@ -57,6 +57,12 @@ BUILD_ASSERT((CONFIG_SDHC_BUFFER_ALIGNMENT % sizeof(uint32_t)) == 0U);
 #define SDMMC_WAIT_RX_DBCKEND_FLAGS                                                                \
 	(SDMMC_WAIT_RX_FLAGS | SDMMC_FLAG_DBCKEND)
 
+#ifdef SDMMC_TRANSFER_MODE_SDIO
+#define SDMMC_TRANSFER_MODE_NON_BLOCK SDMMC_TRANSFER_MODE_SDIO
+#else
+#define SDMMC_TRANSFER_MODE_NON_BLOCK SDMMC_TRANSFER_MODE_STREAM
+#endif
+
 struct sdhc_stm32_config {
 	DEVICE_MMIO_ROM;
 	bool hw_flow_control;              /* flag for enabling hardware flow control */
@@ -512,7 +518,7 @@ static uint32_t handle_r1_errors(uint32_t resp)
 	}
 	return err;
 }
-
+#ifdef SDMMC_SDIO_R5_ERRORBITS
 static uint32_t handle_r5_errors(uint32_t resp)
 {
 	uint32_t err = 0;
@@ -537,16 +543,14 @@ static uint32_t handle_r5_errors(uint32_t resp)
 	if (err == 0) {
 		err = SDMMC_ERROR_GENERAL_UNKNOWN_ERR;
 	}
+
 	return err;
 }
-
+#endif /* SDMMC_SDIO_R5_ERRORBITS */
 static uint32_t handle_r6_errors(uint32_t resp)
 {
 	uint32_t err = 0;
 
-	if ((resp & SDMMC_SDIO_R5_ERRORBITS) == 0U) {
-		return 0;
-	}
 	if (resp & SDMMC_R6_ILLEGAL_CMD) {
 		err |= SDMMC_ERROR_ILLEGAL_CMD;
 	}
@@ -586,8 +590,10 @@ static int validate_response_err_flags(struct sdhc_stm32_data *dev_data, struct 
 	 */
 	if ((native_type == SD_RSP_TYPE_R1) || (native_type == SD_RSP_TYPE_R1b)) {
 		err = handle_r1_errors(resp);
+#ifdef SDMMC_SDIO_R5_ERRORBITS
 	} else if (cmd->response_type == SD_RSP_TYPE_R5) {
 		err = handle_r5_errors(resp);
+#endif /* SDMMC_SDIO_R5_ERRORBITS */
 	} else if (cmd->response_type == SD_RSP_TYPE_R6) {
 		err = handle_r6_errors(resp);
 	} else {
@@ -1082,7 +1088,11 @@ static void sdhc_stm32_config_sdio_dpsm(SDMMC_TypeDef *instance, bool is_block_m
 	}
 
 	config->TransferDir = is_write ? SDMMC_TRANSFER_DIR_TO_CARD : SDMMC_TRANSFER_DIR_TO_SDMMC;
-	config->TransferMode = is_block_mode ? SDMMC_TRANSFER_MODE_BLOCK : SDMMC_TRANSFER_MODE_SDIO;
+
+	config->TransferMode = is_block_mode ?
+							SDMMC_TRANSFER_MODE_BLOCK :
+							SDMMC_TRANSFER_MODE_NON_BLOCK;
+
 	config->DPSM = SDMMC_DPSM_DISABLE;
 }
 
