@@ -111,6 +111,20 @@
 	status = "okay";
 };
 
+&i3c0 {
+	pinctrl-0 = <&pinctrl_i3c0>;
+	pinctrl-names = "default";
+	tcas-ps = <200000>;
+	status = "okay";
+
+	bmi323: bmi323@69000003b810431000 {
+		compatible = "bosch,bmi323";
+		reg = <0x69 0x03b8 0x10431000>;
+		assigned-address = <0xa>;
+		int-gpios = <&gpio6 6 GPIO_ACTIVE_HIGH>;
+	};
+};
+
 &lptimer0 {
 	status = "okay";
 };
@@ -120,3 +134,9 @@
 };
 
 mikrobus_i2c: &i2c1 {};
+
+&gpio6 {
+	pinctrl-0 = <&bmi323_int_gpio>;
+	pinctrl-names = "default";
+	status = "okay";
+};
