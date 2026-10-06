@@ -85,6 +85,9 @@
 /** UART control register offset in CLKCTL_PER_SLV */
 #define ALIF_UART_CTRL_REG		0x08U
 
+/** I3C control register offset in CLKCTL_PER_SLV */
+#define ALIF_I3C_CTRL_REG		0x24U
+
 /** I2C0 control register offset in CLKCTL_PER_SLV */
 #define ALIF_I2C0_CTRL_REG		0x50U
 
@@ -157,6 +160,17 @@
 /** LPTIMER1 clock sourced from 128K_CLK */
 #define ALIF_LPTIMER1_128K_CLK      \
 	ALIF_CLK_CFG(VBAT, TIMER_CLKSEL, 0U, 0U, 1U, 2U, 4U, ALIF_PARENT_CLK_128K)
+
+/** @} */
+
+/**
+ * @name I3C peripheral clock
+ * @{
+ */
+
+/** I3C0 clock sourced from system ACLK */
+#define ALIF_I3C0_SYST_ACLK        \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I3C_CTRL, 0U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_SYST_ACLK)
 
 /** @} */
 
