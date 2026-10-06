@@ -133,3 +133,9 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <148 0>;
 };
+
+/* HE NVIC; HP overrides this in ensemble_rtss_hp.dtsi (473). */
+&lpi3c0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <50 0>;
+};
