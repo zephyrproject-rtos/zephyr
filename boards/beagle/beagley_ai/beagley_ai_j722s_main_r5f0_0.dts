@@ -17,8 +17,8 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
-		zephyr,console = &main_uart1;
-		zephyr,shell-uart = &main_uart1;
+		zephyr,console = &rpmsg0;
+		zephyr,shell-uart = &rpmsg0;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 	};
@@ -33,6 +33,11 @@
 		compatible = "zephyr,mbox-ipm";
 		mboxes = <&main_mbox3 0>, <&main_mbox3 1>;
 		mbox-names = "tx", "rx";
+	};
+
+	rpmsg0: rpmsg0 {
+		compatible = "rpmsg-uart";
+		status = "okay";
 	};
 
 	ddr0: memory@a2000000 {
@@ -51,13 +56,6 @@
 		reg = <0xa2200000 DT_SIZE_M(14)>;
 		zephyr,memory-region = "DRAM";
 	};
-};
-
-&main_uart1 {
-	pinctrl-0 = <&uart1_tx_default &uart1_rx_default>;
-	pinctrl-names = "default";
-	current-speed = <115200>;
-	status = "okay";
 };
 
 &main_spinlock0 {
