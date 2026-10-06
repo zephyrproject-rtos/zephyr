@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: PTP PPS output
+  description: Generate and monitor a PTP-synchronized PPS output
+common:
+  build_only: true
+  depends_on:
+    - eth
+    - ptp_clock
+  tags:
+    - net
+    - ptp
+    - timing
+    - precision_timing
+tests:
+  sample.net.pps_out:
+    platform_allow:
+      - nucleo_h563zi
+    integration_platforms:
+      - nucleo_h563zi
+  sample.net.pps_out.native_train:
+    platform_allow:
+      - stm32h5f5j_dk
+    integration_platforms:
+      - stm32h5f5j_dk

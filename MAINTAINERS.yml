@@ -5618,6 +5618,7 @@ Precision Timing:
     - drivers/ethernet/eth_stm32_hal_ptp.c
     - drivers/ethernet/eth_stm32_hal_ptp_output.h
     - include/zephyr/precision_timing/
+    - samples/net/pps_out/
     - samples/subsys/precision_timing/
     - subsys/precision_timing/
     - tests/drivers/ethernet/stm32_ptp_output/
@@ -5629,6 +5630,7 @@ Precision Timing:
   tests:
     - drivers.ethernet.stm32_ptp_output
     - drivers.ethernet.stm32_ptp_output_timing
+    - sample.net.pps_out
     - sample.subsys.precision_timing
     - subsys.precision_timing
 
