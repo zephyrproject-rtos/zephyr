@@ -27,6 +27,18 @@
 		status = "disabled";
 	};
 
+	/* Low-power I3C in the HE/VBAT domain; same DW IP as i3c0. */
+	lpi3c0: i3c@43006000 {
+		compatible = "snps,designware-i3c";
+		reg = <0x43006000 0x1000>;
+		#address-cells = <3>;
+		#size-cells = <0>;
+		clocks = <&clockctrl ALIF_LPI3C0_RTSS_HE_CLK>;
+		i3c-scl-hz = <12500000>;
+		i2c-scl-hz = <400000>;
+		status = "disabled";
+	};
+
 	eth: ethernet@48100000 {
 		compatible = "alif,ensemble-eth", "snps,dwmac";
 		reg = <0x48100000 0x2000>;
