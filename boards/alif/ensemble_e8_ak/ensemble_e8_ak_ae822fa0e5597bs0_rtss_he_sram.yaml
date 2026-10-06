@@ -10,5 +10,6 @@ toolchain:
   - zephyr
 supported:
   - gpio
+  - i3c
   - netif:eth
   - ptp_clock
