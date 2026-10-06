@@ -138,8 +138,9 @@
 
 	gpio8_default: gpio8_default {
 		group0 {
-			/* mikroBUS INT on P8_1 */
-			pinmux = <PIN_P8_1__GPIO>;
+			/* mikroBUS INT on P8_1, BMI323 INT on P8_4 */
+			pinmux = <PIN_P8_1__GPIO>,
+				 <PIN_P8_4__GPIO>;
 			input-enable;
 		};
 	};
@@ -166,6 +167,14 @@
 				 <PIN_P15_4__LPGPIO>;
 			input-enable;
 			bias-pull-up;
+		};
+	};
+
+	pinctrl_i3c0: pinctrl_i3c0 {
+		group0 {
+			pinmux = <PIN_P7_6__I3C_SDA_D>,
+				 <PIN_P7_7__I3C_SCL_D>;
+			input-enable;
 		};
 	};
 };
