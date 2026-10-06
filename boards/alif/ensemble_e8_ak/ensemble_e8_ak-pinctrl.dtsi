@@ -56,6 +56,14 @@
 		};
 	};
 
+	gpio1_default: gpio1_default {
+		group0 {
+			/* BMI323 INT on P1_4 */
+			pinmux = <PIN_P1_4__GPIO>;
+			input-enable;
+		};
+	};
+
 	gpio7_default: gpio7_default {
 		group0 {
 			/* Multicolor LED0: green on P7_4 */
@@ -81,6 +89,14 @@
 				 <PIN_P15_4__LPGPIO>;
 			input-enable;
 			bias-pull-up;
+		};
+	};
+
+	pinctrl_i3c0: pinctrl_i3c0 {
+		group0 {
+			pinmux = <PIN_P7_6__I3C_SDA_D>,
+				 <PIN_P7_7__I3C_SCL_D>;
+			input-enable;
 		};
 	};
 };
