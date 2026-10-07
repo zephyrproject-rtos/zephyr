@@ -38,11 +38,13 @@ struct pwm_nrfx_config {
 
 struct pwm_nrfx_data {
 	nrfx_pwm_t pwm;
+	struct k_spinlock lock;
 	uint32_t period_cycles;
 	/* Bit mask indicating channels that need the PWM generation. */
 	uint8_t  pwm_needed;
 	uint8_t  prescaler;
 	bool     stop_requested;
+	bool     restart_pending;
 };
 
 #if NRF_ERRATA_STATIC_CHECK(52, 109)
@@ -92,10 +94,63 @@ static uint16_t *seq_values_ptr_get(const struct device *dev)
 	return (uint16_t *)config->seq.values.p_raw;
 }
 
+/* Start the playback of the sequence. Must be called with the lock held. */
+static void pwm_playback_start(const struct device *dev)
+{
+	const struct pwm_nrfx_config *config = dev->config;
+	struct pwm_nrfx_data *data = dev->data;
+
+	if (data->stop_requested) {
+		/* After a stop is requested, the PWM peripheral stops
+		 * pulse generation at the end of the current period,
+		 * and till that moment, it ignores any start requests,
+		 * so ensure here that it is stopped.
+		 */
+		if (!nrfx_pwm_stopped_check(&data->pwm)) {
+			/* The peripheral is reported as stopped only after the STOPPED
+			 * event is handled, which might never happen if this is called
+			 * with interrupts masked or from the PWM interrupt. Leave
+			 * the start to the event handler.
+			 */
+			data->restart_pending = true;
+			return;
+		}
+
+		data->stop_requested = false;
+	}
+
+	data->restart_pending = false;
+
+	/* It is sufficient to play the sequence once without looping.
+	 * The PWM generation will continue with the loaded values
+	 * until another playback is requested (new values will be
+	 * loaded then) or the PWM peripheral is stopped.
+	 */
+	nrfx_pwm_simple_playback(&data->pwm, &config->seq, 1, NRFX_PWM_FLAG_NO_EVT_FINISHED);
+}
+
 static void pwm_handler(nrfx_pwm_event_type_t event, void *p_context)
 {
-	ARG_UNUSED(event);
-	ARG_UNUSED(p_context);
+	const struct device *dev = p_context;
+	struct pwm_nrfx_data *data = dev->data;
+
+	switch (event) {
+	case NRFX_PWM_EVENT_STOPPED: {
+		K_SPINLOCK(&data->lock) {
+			if (data->restart_pending) {
+				data->restart_pending = false;
+				data->stop_requested = false;
+
+				if (data->pwm_needed != 0U) {
+					pwm_playback_start(dev);
+				}
+			}
+		}
+		break;
+	}
+	default:
+		break;
+	}
 }
 
 static bool pwm_period_check_and_set(const struct device *dev,
@@ -156,7 +211,7 @@ static bool channel_psel_get(uint32_t channel, uint32_t *psel, struct pwm_nrfx_d
 		== PWM_PSEL_OUT_CONNECT_Connected);
 }
 
-static int stop_pwm(const struct device *dev)
+static void stop_pwm(const struct device *dev)
 {
 	struct pwm_nrfx_data *data = dev->data;
 
@@ -164,13 +219,11 @@ static int stop_pwm(const struct device *dev)
 	* ensure it is stopped before starting the next playback.
 	*/
 	nrfx_pwm_stop(&data->pwm, false);
-
-	return 0;
 }
 
-static int pwm_nrfx_set_cycles(const struct device *dev, uint32_t channel,
-			       uint32_t period_cycles, uint32_t pulse_cycles,
-			       pwm_flags_t flags)
+static int pwm_nrfx_set_cycles_locked(const struct device *dev, uint32_t channel,
+				      uint32_t period_cycles, uint32_t pulse_cycles,
+				      pwm_flags_t flags)
 {
 	/* We assume here that period_cycles will always be 16MHz
 	 * peripheral clock. Since pwm_nrfx_get_cycles_per_sec() function might
@@ -182,11 +235,6 @@ static int pwm_nrfx_set_cycles(const struct device *dev, uint32_t channel,
 	uint16_t compare_value;
 	bool inverted = (flags & PWM_POLARITY_INVERTED);
 	bool needs_pwm = false;
-
-	if (channel >= NRF_PWM_CHANNEL_COUNT) {
-		LOG_ERR("Invalid channel: %u.", channel);
-		return -EINVAL;
-	}
 
 	/* If this PWM is in center-aligned mode, pulse and period lengths
 	 * are effectively doubled by the up-down count, so halve them here
@@ -263,37 +311,35 @@ static int pwm_nrfx_set_cycles(const struct device *dev, uint32_t channel,
 	 * registers and drives its outputs accordingly.
 	 */
 	if (data->pwm_needed == 0) {
-		int ret = stop_pwm(dev);
-
-		if (ret < 0) {
-			LOG_ERR("PWM stop failed: %d", ret);
-			return ret;
-		}
+		stop_pwm(dev);
 
 		data->stop_requested = true;
+		data->restart_pending = false;
 	} else {
-		if (data->stop_requested) {
-			data->stop_requested = false;
-
-			/* After a stop is requested, the PWM peripheral stops
-			 * pulse generation at the end of the current period,
-			 * and till that moment, it ignores any start requests,
-			 * so ensure here that it is stopped.
-			 */
-			while (!nrfx_pwm_stopped_check(&data->pwm)) {
-			}
-		}
-
-		/* It is sufficient to play the sequence once without looping.
-		 * The PWM generation will continue with the loaded values
-		 * until another playback is requested (new values will be
-		 * loaded then) or the PWM peripheral is stopped.
-		 */
-		nrfx_pwm_simple_playback(&data->pwm, &config->seq, 1,
-					 NRFX_PWM_FLAG_NO_EVT_FINISHED);
+		pwm_playback_start(dev);
 	}
 
 	return 0;
+}
+
+static int pwm_nrfx_set_cycles(const struct device *dev, uint32_t channel,
+			       uint32_t period_cycles, uint32_t pulse_cycles,
+			       pwm_flags_t flags)
+{
+	struct pwm_nrfx_data *data = dev->data;
+	int ret;
+
+	if (channel >= NRF_PWM_CHANNEL_COUNT) {
+		LOG_ERR("Invalid channel: %u.", channel);
+		return -EINVAL;
+	}
+
+	K_SPINLOCK(&data->lock) {
+		ret = pwm_nrfx_set_cycles_locked(dev, channel, period_cycles,
+						 pulse_cycles, flags);
+	}
+
+	return ret;
 }
 
 static int pwm_nrfx_get_cycles_per_sec(const struct device *dev, uint32_t channel,
@@ -351,21 +397,26 @@ static int pwm_suspend(const struct device *dev)
 	const struct pwm_nrfx_config *config = dev->config;
 	struct pwm_nrfx_data *data = dev->data;
 
-	int ret = stop_pwm(dev);
+	/* Explicitly clear driver state that might be invalid after subsequent resume.
+	 * This is done first so that the STOPPED event handler does not restart
+	 * the playback.
+	 */
+	K_SPINLOCK(&data->lock) {
+		data->period_cycles = 0;
+		data->pwm_needed = 0;
+		data->prescaler = 0;
+		data->stop_requested = false;
+		data->restart_pending = false;
 
-	if (ret < 0) {
-		LOG_ERR("PWM stop failed: %d", ret);
-		return ret;
+		stop_pwm(dev);
 	}
 
+	/* The stopped state is updated by the STOPPED event handler, so wait with
+	 * interrupts unlocked.
+	 */
 	while (!nrfx_pwm_stopped_check(&data->pwm)) {
 	}
 
-	/* Explicitly clear driver state that might be invalid after subsequent resume. */
-	data->period_cycles = 0;
-	data->pwm_needed = 0;
-	data->prescaler = 0;
-	data->stop_requested = false;
 	(void)pinctrl_apply_state(config->pcfg, PINCTRL_STATE_SLEEP);
 
 	return 0;
@@ -398,7 +449,7 @@ static int pwm_nrfx_init(const struct device *dev)
 		(void)pinctrl_apply_state(config->pcfg, PINCTRL_STATE_SLEEP);
 	}
 
-	err = nrfx_pwm_init(&data->pwm, &config->initial_config, pwm_handler, dev->data);
+	err = nrfx_pwm_init(&data->pwm, &config->initial_config, pwm_handler, (void *)dev);
 	if (err < 0) {
 		LOG_ERR("Failed to initialize device: %s", dev->name);
 		return err;
