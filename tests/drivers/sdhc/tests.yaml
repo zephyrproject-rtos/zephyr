@@ -70,3 +70,15 @@ tests:
       - boards/native_sim_emmc.overlay
     extra_configs:
       - CONFIG_SDHC_EMUL=y
+  drivers.sdhc.sdhc_api.renesas_ra_sau_spi:
+    depends_on: spi
+    min_ram: 12
+    harness: ztest
+    harness_config:
+      fixture: fixture_sdhc
+    filter: dt_alias_exists("sdhc0") and dt_compat_enabled("zephyr,sdhc-spi-slot")
+      and dt_compat_enabled("renesas,ra-spi-sau")
+    integration_platforms:
+      - fpb_ra0e1
+    platform_allow:
+      - fpb_ra0e1
