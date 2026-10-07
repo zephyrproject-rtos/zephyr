@@ -27,6 +27,7 @@ REDIRECTS = (
     ('boards/rak/rak11720/doc/index', 'boards/rakwireless/rak11722/doc/index'),
     ('boards/rak/rak4631/doc/index', 'boards/rakwireless/rak4631/doc/index'),
     ('boards/rak/rak5010/doc/index', 'boards/rakwireless/rak5010/doc/index'),
+    ('boards/rakwireless/rak11160/doc/index', 'boards/rakwireless/rak11162/doc/index'),
     ('boards/rakwireless/rak11720/doc/index', 'boards/rakwireless/rak11722/doc/index'),
     ('boards/rakwireless/rak3112/doc/index', 'boards/rakwireless/rak3212/doc/index'),
     ('boards/rakwireless/rak3172/doc/index', 'boards/rakwireless/rak3272s/doc/index'),

@@ -169,3 +169,9 @@ set(rak11720/apollo3_blue_DEPRECATED
 set(rak11720_DEPRECATED
     rak11722
 )
+set(rak11160/stm32wle5xx_DEPRECATED
+    rak11162/stm32wle5xx
+)
+set(rak11160_DEPRECATED
+    rak11162
+)
