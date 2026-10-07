@@ -1,0 +1,62 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * I2C loopback wiring for LP-AM13E230:
+ *
+ * Wire PA10 <-> PA23 (SCL) and PA11 <-> PA22 (SDA).
+ * Internal pull-ups are enabled on all four pins.
+ */
+
+&uc2_tx_sda_pa11 {
+	input-enable;
+	drive-open-drain;
+	bias-pull-up;
+};
+
+&uc2_rx_scl_pa10 {
+	drive-open-drain;
+	bias-pull-up;
+};
+
+&uc5_tx_sda_pa22 {
+	input-enable;
+	drive-open-drain;
+	bias-pull-up;
+};
+
+&uc5_rx_scl_pa23 {
+	drive-open-drain;
+	bias-pull-up;
+};
+
+&unicomm2_i2c {
+	pinctrl-0 = <&uc2_tx_sda_pa11 &uc2_rx_scl_pa10>;
+	pinctrl-names = "default";
+	unicomm-advanced-i2c;
+	status = "okay";
+
+	eeprom1: eeprom@56 {
+		compatible = "zephyr,i2c-target-eeprom";
+		reg = <0x56>;
+		address-width = <8>;
+		size = <256>;
+	};
+};
+
+&unicomm5_i2c {
+	pinctrl-0 = <&uc5_tx_sda_pa22 &uc5_rx_scl_pa23>;
+	pinctrl-names = "default";
+	unicomm-advanced-i2c;
+	status = "okay";
+
+	eeprom0: eeprom@54 {
+		compatible = "zephyr,i2c-target-eeprom";
+		reg = <0x54>;
+		address-width = <8>;
+		size = <256>;
+	};
+};
