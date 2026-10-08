@@ -9,7 +9,3 @@ dut: &usart3 {
 	       <&dma1 1 4 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>;
 	dma-names = "tx", "rx";
 };
-
-&dma1 {
-	status = "okay";
-};

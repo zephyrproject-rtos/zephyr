@@ -40,7 +40,3 @@ i2c_test_1: &i2c2 {
 		size = <256>;
 	};
 };
-
-&dma1 {
-	status = "okay";
-};
