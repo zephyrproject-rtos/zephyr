@@ -1056,12 +1056,49 @@ bool z_log_msg_pending(void)
 	return false;
 }
 
+static void z_log_msg_remote_to_frontend(const struct log_link *link, union log_msg_generic *msg)
+{
+	uint8_t msg_buf[LOG_COMPRESSED_MSG_TO_STD_MAX_SIZE] __aligned(Z_LOG_MSG_ALIGNMENT);
+	union log_msg_generic *generic_msg = (union log_msg_generic *)msg_buf;
+	uint8_t *data;
+
+	if (z_log_item_is_compressed(msg)) {
+		uintptr_t rem_str_base = (uintptr_t)(link->ctrl_blk->log_str_ptr);
+
+		z_log_msg_compressed_to_generic(&msg->compressed, rem_str_base, &generic_msg->log);
+		/* Overwrite pointer to the stack buffer with converted message. */
+		msg = generic_msg;
+		data = NULL;
+	} else {
+		size_t data_len = 0;
+
+		data = log_msg_get_data(&msg->log, &data_len);
+	}
+
+	msg->log.hdr.desc.domain = link->ctrl_blk->domain_offset;
+
+	log_frontend_msg_with_timestamp(msg->log.hdr.source, msg->log.hdr.desc, msg->log.data,
+					data, msg->log.hdr.timestamp);
+}
+
 void z_log_msg_remote_notify(const struct log_link *link, size_t new_msgs)
 {
 	if (!IS_ENABLED(CONFIG_LOG_MULTIDOMAIN)) {
 		return;
 	}
 
+	if (IS_ENABLED(CONFIG_LOG_FRONTEND) && IS_ENABLED(CONFIG_LOG_FRONTEND_EXT_TS_API) &&
+	    IS_ENABLED(CONFIG_LOG_FRONTEND_ONLY)) {
+		union log_msg_generic *msg;
+
+		/* Process messages to the frontend. */
+		for (size_t i = 0; i < new_msgs; i++) {
+			msg = log_link_get_msg(link);
+			if (msg != NULL) {
+				z_log_msg_remote_to_frontend(link, msg);
+				log_link_put_msg(link, msg);
+			}
+		}
 
 		return;
 	}
