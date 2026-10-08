@@ -1832,3 +1832,9 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_iim42652: iim42652@eb {
+	compatible = "invensense,iim42652", "invensense,icm4268x";
+	reg = <0xeb>;
+	int-gpios = <&test_gpio 0 0>;
+};
