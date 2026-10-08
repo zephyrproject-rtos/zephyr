@@ -6,7 +6,3 @@ dut: &usart6 {
 	dma-names = "tx", "rx";
 	status = "okay";
 };
-
-&dma2 {
-	status = "okay";
-};

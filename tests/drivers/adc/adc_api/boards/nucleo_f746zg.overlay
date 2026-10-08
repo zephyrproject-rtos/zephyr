@@ -40,7 +40,3 @@
 		zephyr,resolution = <12>;
 	};
 };
-
-&dma2 {
-	status = "okay";
-};
