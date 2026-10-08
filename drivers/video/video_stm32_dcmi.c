@@ -178,9 +178,6 @@ static int stm32_dma_init(const struct device *dev)
 		return ret;
 	}
 
-	dma_cfg->dma_slot = DMA_REQUEST_DCMI;
-	dma_cfg->channel_direction = PERIPHERAL_TO_MEMORY;
-
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
 	/* Only the v1 nodes carry the features cell holding the FIFO threshold. */
 	dma->blk_cfg.fifo_mode_control =
