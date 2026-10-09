@@ -27,6 +27,8 @@ tests:
     integration_platforms:
       - native_sim/native/64
     extra_configs:
+      - CONFIG_MAIN_STACK_SIZE=2048
+      - CONFIG_ZTEST_STACK_SIZE=3072
       - CONFIG_ENTROPY_GENERATOR=y
   crypto.psa.without_entropy_driver:
     filter: not CONFIG_CSPRNG_ENABLED
@@ -45,4 +47,22 @@ tests:
       - CONFIG_MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG_ALLOW_NON_CSPRNG=y
       - CONFIG_TEST_RANDOM_GENERATOR=y
       # PSA Crypto needs some heap, but MINIMAL_LIBC has none by default.
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=2048
+      - CONFIG_MAIN_STACK_SIZE=2048
+      - CONFIG_ZTEST_STACK_SIZE=3072
+  crypto.psa.call_offloader:
+    tags:
+      - call_offloader
+    platform_allow:
+      - qemu_cortex_m3
+    integration_platforms:
+      - qemu_cortex_m3
+    extra_configs:
+      - CONFIG_USERSPACE=n
+      - CONFIG_CALL_OFFLOADER_PSA=y
+      - CONFIG_CALL_OFFLOADER_PSA_STACK_SIZE=3072
+      - CONFIG_MAIN_STACK_SIZE=512
+      - CONFIG_ZTEST_STACK_SIZE=512
+      - CONFIG_STACK_SENTINEL=y
+      - CONFIG_TEST_RANDOM_GENERATOR=y
       - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=2048
