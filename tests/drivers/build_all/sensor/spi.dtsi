@@ -622,3 +622,9 @@ test_spi_mis2du12: mis2du12@49 {
 	int2-gpios = <&test_gpio 0 0>;
 	status = "okay";
 };
+
+test_spi_sths34pf80: sths34pf80@4a {
+	compatible = "st,sths34pf80";
+	reg = <0x4a>;
+	spi-max-frequency = <1000000>;
+};
