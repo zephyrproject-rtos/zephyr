@@ -1785,3 +1785,9 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_sths34pf80: sths34pf80@e9 {
+	compatible = "st,sths34pf80";
+	reg = <0xe9>;
+	int-gpios = <&test_gpio 0 0>;
+};
