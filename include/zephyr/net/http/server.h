@@ -107,6 +107,9 @@ struct http_resource_detail {
 
 	/** Content type of the resource. */
 	const char *content_type;
+
+	/** Flag if the resource is disabled. */
+	IF_ENABLED(CONFIG_HTTP_SERVER_RUNTIME_RESOURCE_CONTROL, (bool disabled;))
 };
 
 /** @cond INTERNAL_HIDDEN */

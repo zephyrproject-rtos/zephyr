@@ -1697,6 +1697,12 @@ int http_server_path_len_without_query(const char *path)
 
 static bool skip_this(const struct http_resource_detail *detail, bool is_websocket)
 {
+#ifdef CONFIG_HTTP_SERVER_RUNTIME_RESOURCE_CONTROL
+	if (detail->disabled) {
+		return true;
+	}
+#endif
+
 	if (is_websocket) {
 		if (detail->type != HTTP_RESOURCE_TYPE_WEBSOCKET) {
 			return true;
