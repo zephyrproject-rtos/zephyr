@@ -33,20 +33,27 @@ static struct bt_pacs_cb mock_pacs_cb = {
 	.location = mock_pacs_location_cb,
 };
 
-static void self_unregistering_location_cb(struct bt_conn *conn, enum bt_audio_dir dir,
-					   enum bt_audio_location location);
+static void reentrant_location_cb(struct bt_conn *conn, enum bt_audio_dir dir,
+				  enum bt_audio_location location);
 
-static struct bt_pacs_cb self_unregistering_pacs_cb = {
-	.location = self_unregistering_location_cb,
+static struct bt_pacs_cb reentrant_pacs_cb = {
+	.location = reentrant_location_cb,
 };
 
-static void self_unregistering_location_cb(struct bt_conn *conn, enum bt_audio_dir dir,
-					   enum bt_audio_location location)
-{
-	int err;
+static uint32_t reentrant_cb_calls;
+static int reentrant_unregister_ret;
+static int reentrant_register_ret;
 
-	err = bt_pacs_unregister_cb(&self_unregistering_pacs_cb);
-	zassert_equal(err, 0, "Unexpected return value %d", err);
+static void reentrant_location_cb(struct bt_conn *conn, enum bt_audio_dir dir,
+				  enum bt_audio_location location)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(dir);
+	ARG_UNUSED(location);
+
+	reentrant_cb_calls++;
+	reentrant_unregister_ret = bt_pacs_unregister_cb(&reentrant_pacs_cb);
+	reentrant_register_ret = bt_pacs_register_cb(&reentrant_pacs_cb);
 }
 
 static void pacs_test_suite_before(void *f)
@@ -66,7 +73,7 @@ static void pacs_test_suite_after(void *f)
 	err = bt_pacs_unregister_cb(&mock_pacs_cb);
 	zassert_true(err == 0 || err == -ENOENT, "Unexpected return value %d", err);
 
-	err = bt_pacs_unregister_cb(&self_unregistering_pacs_cb);
+	err = bt_pacs_unregister_cb(&reentrant_pacs_cb);
 	zassert_true(err == 0 || err == -ENOENT, "Unexpected return value %d", err);
 
 	err = bt_pacs_unregister();
@@ -510,12 +517,16 @@ static void test_location_write(enum bt_audio_dir dir, const struct bt_uuid *uui
 	zassert_equal(mock_pacs_location_cb_fake.call_count, 1);
 }
 
-static void test_location_write_unregister_in_cb(enum bt_audio_dir dir, const struct bt_uuid *uuid)
+static void test_location_write_register_in_cb(enum bt_audio_dir dir, const struct bt_uuid *uuid)
 {
 	const struct bt_pacs_register_param pacs_param =
 		PACS_REGISTER_PARAM(true, true, true, true);
 	ssize_t ret;
 	int err;
+
+	reentrant_cb_calls = 0U;
+	reentrant_unregister_ret = 0;
+	reentrant_register_ret = 0;
 
 	err = bt_pacs_register(&pacs_param);
 	zassert_equal(err, 0, "Unexpected return value %d", err);
@@ -523,7 +534,7 @@ static void test_location_write_unregister_in_cb(enum bt_audio_dir dir, const st
 	err = bt_pacs_set_location(dir, BT_AUDIO_LOCATION_FRONT_LEFT);
 	zassert_equal(err, 0, "Unexpected return value %d", err);
 
-	err = bt_pacs_register_cb(&self_unregistering_pacs_cb);
+	err = bt_pacs_register_cb(&reentrant_pacs_cb);
 	zassert_equal(err, 0, "Unexpected return value %d", err);
 
 	err = bt_pacs_register_cb(&mock_pacs_cb);
@@ -531,10 +542,15 @@ static void test_location_write_unregister_in_cb(enum bt_audio_dir dir, const st
 
 	ret = write_location(uuid, BT_AUDIO_LOCATION_FRONT_RIGHT);
 	zassert_equal(ret, sizeof(uint32_t), "Unexpected return value %zd", ret);
+	zassert_equal(reentrant_cb_calls, 1U, "Unexpected call count %u", reentrant_cb_calls);
+	zassert_equal(reentrant_unregister_ret, -EDEADLK, "Unexpected return value %d",
+		      reentrant_unregister_ret);
+	zassert_equal(reentrant_register_ret, -EDEADLK, "Unexpected return value %d",
+		      reentrant_register_ret);
 	zassert_equal(mock_pacs_location_cb_fake.call_count, 1);
 
-	err = bt_pacs_unregister_cb(&self_unregistering_pacs_cb);
-	zassert_equal(err, -ENOENT, "Unexpected return value %d", err);
+	err = bt_pacs_unregister_cb(&reentrant_pacs_cb);
+	zassert_equal(err, 0, "Unexpected return value %d", err);
 }
 #endif /* CONFIG_BT_PAC_SNK_LOC_WRITEABLE || CONFIG_BT_PAC_SRC_LOC_WRITEABLE */
 
@@ -544,9 +560,9 @@ static ZTEST(pacs_test_suite, test_pacs_snk_loc_write_calls_cb)
 	test_location_write(BT_AUDIO_DIR_SINK, BT_UUID_PACS_SNK_LOC);
 }
 
-static ZTEST(pacs_test_suite, test_pacs_snk_loc_write_cb_unregisters_itself)
+static ZTEST(pacs_test_suite, test_pacs_snk_loc_write_register_in_cb_fails)
 {
-	test_location_write_unregister_in_cb(BT_AUDIO_DIR_SINK, BT_UUID_PACS_SNK_LOC);
+	test_location_write_register_in_cb(BT_AUDIO_DIR_SINK, BT_UUID_PACS_SNK_LOC);
 }
 #endif /* CONFIG_BT_PAC_SNK_LOC_WRITEABLE */
 
@@ -556,8 +572,8 @@ static ZTEST(pacs_test_suite, test_pacs_src_loc_write_calls_cb)
 	test_location_write(BT_AUDIO_DIR_SOURCE, BT_UUID_PACS_SRC_LOC);
 }
 
-static ZTEST(pacs_test_suite, test_pacs_src_loc_write_cb_unregisters_itself)
+static ZTEST(pacs_test_suite, test_pacs_src_loc_write_register_in_cb_fails)
 {
-	test_location_write_unregister_in_cb(BT_AUDIO_DIR_SOURCE, BT_UUID_PACS_SRC_LOC);
+	test_location_write_register_in_cb(BT_AUDIO_DIR_SOURCE, BT_UUID_PACS_SRC_LOC);
 }
 #endif /* CONFIG_BT_PAC_SRC_LOC_WRITEABLE */
