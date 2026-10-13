@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Build the DesignWare XGMAC driver */
+/* Build the DesignWare XGMAC driver (xgmac2 is wired on the SoCDK) */
 
-&xgmac0 {
+&xgmac2 {
 	status = "okay";
 };
 
-&mdio0 {
+&mdio2 {
 	status = "okay";
 };
