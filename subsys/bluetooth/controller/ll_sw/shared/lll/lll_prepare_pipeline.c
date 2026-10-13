@@ -33,6 +33,13 @@
 
 #include "hal/debug.h"
 
+#if defined(HAL_IRQ_PRIO_MAX)
+BUILD_ASSERT((CONFIG_BT_CTLR_LLL_PRIO <= HAL_IRQ_PRIO_MAX) &&
+	     (CONFIG_BT_CTLR_ULL_HIGH_PRIO <= HAL_IRQ_PRIO_MAX) &&
+	     (CONFIG_BT_CTLR_ULL_LOW_PRIO <= HAL_IRQ_PRIO_MAX),
+	     "Controller IRQ priority exceeds the CPU's maximum priority level");
+#endif /* HAL_IRQ_PRIO_MAX */
+
 static struct {
 	struct {
 		void              *param;
