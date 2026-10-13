@@ -72,6 +72,10 @@ static struct http_server_ctx server_ctx;
 static K_SEM_DEFINE(server_start, 0, 1);
 static bool server_running;
 
+#define HTTP_SERVER_CMD_STOP_BIT 0
+
+static atomic_t http_server_cmd;
+
 #if defined(CONFIG_HTTP_SERVER_TLS_USE_ALPN)
 #if defined(CONFIG_HTTP_SERVER_VERSION_1) || defined(CONFIG_HTTP_SERVER_VERSION_2)
 static const char *const h1_h2_alpn_list[] = {
@@ -339,6 +343,9 @@ int http_server_init(struct http_server_ctx *ctx)
 	for (i = 0; i < ARRAY_SIZE(ctx->fds); i++) {
 		ctx->fds[i].fd = INVALID_SOCK;
 	}
+
+	/* Clear stale events from a previous run. */
+	atomic_clear(&http_server_cmd);
 
 	/* Create an eventfd that can be used to trigger events during polling */
 	fd = zvfs_eventfd(0, 0);
@@ -1569,12 +1576,15 @@ static int http_server_run(struct http_server_ctx *ctx)
 			continue;
 		}
 
-		/* Stop event on fds[0] */
+		/* event on fds[0] */
 		if (ctx->fds[0].revents) {
 			zvfs_eventfd_read(ctx->fds[0].fd, &value);
-			LOG_DBG("Received stop event. exiting ..");
-			ret = 0;
-			goto closing;
+
+			if (atomic_test_and_clear_bit(&http_server_cmd, HTTP_SERVER_CMD_STOP_BIT)) {
+				LOG_DBG("Received stop event. exiting ..");
+				ret = 0;
+				goto closing;
+			}
 		}
 
 		/* Listen + client connection fds */
@@ -2154,8 +2164,9 @@ int http_server_stop(void)
 	}
 
 	server_running = false;
-	k_sem_reset(&server_start);
+	atomic_set_bit(&http_server_cmd, HTTP_SERVER_CMD_STOP_BIT);
 	zvfs_eventfd_write(server_ctx.fds[0].fd, 1);
+	k_sem_reset(&server_start);
 
 	LOG_DBG("Stopping HTTP server");
 
