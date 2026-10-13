@@ -1778,3 +1778,8 @@ test_i2c_opt4048: opt4048@e7 {
 	compatible = "ti,opt4048";
 	reg = <0xe7>;
 };
+
+test_i2c_sen0466: sen0466@e8 {
+	compatible = "dfrobot,sen0466";
+	reg = <0xe8>;
+};
