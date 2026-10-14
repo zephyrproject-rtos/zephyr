@@ -535,6 +535,11 @@ config HTTP_SERVER_RUNTIME_RESOURCE_CONTROL
 	help
 	  Allow controlling the visibility of individual HTTP resources at run time.
 
+config HTTP_SERVER_RUNTIME_SERVICE_CONTROL
+	bool "HTTP service runtime control"
+	help
+	  Allow starting and stopping individual HTTP services.
+
 endif
 
 # Hidden option for the HTTP/2 frame and HPACK code shared by server and client
