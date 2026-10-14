@@ -29,6 +29,7 @@
 #include <wl_api.h>
 #include "timeout.h"
 #include "macsw_config.h"
+#include "macsw_config_shim.h"
 #include "macsw_plat.h"
 #include "mac_types.h"
 #include "mac_frame.h"
@@ -56,14 +57,9 @@ LOG_MODULE_REGISTER(bflb_wifi, CONFIG_WIFI_LOG_LEVEL);
 #define BFLB_KEEPALIVE_ETHERTYPE    0x88B5
 #define BFLB_KEEPALIVE_PAYLOAD_LEN  6
 
-#define BFLB_WIFI_TX_ALIGN sizeof(uint32_t)
-#define TX_CTX_PAD         ROUND_UP(sizeof(struct tx_ctx), BFLB_WIFI_TX_ALIGN)
-
-#define ETH_HDR_LEN        14
-#define ETH_BROADCAST_BYTE 0xff
 #define EAPOL_TYPE_KEY     3
 #define EAPOL_KEY_INFO_OFF 5
-#define EAPOL_MIN_KEY_LEN  (ETH_HDR_LEN + EAPOL_KEY_INFO_OFF + 2)
+#define EAPOL_MIN_KEY_LEN  (EAPOL_KEY_INFO_OFF + 2)
 #define EAPOL_KI_INSTALL   BIT(8)
 #define EAPOL_KI_SECURE    BIT(9)
 
@@ -72,13 +68,15 @@ LOG_MODULE_REGISTER(bflb_wifi, CONFIG_WIFI_LOG_LEVEL);
 struct bflb_wifi_event {
 	int code;
 	int value;
+	uint8_t mac[WIFI_MAC_ADDR_LEN];
 };
 
-struct tx_ctx {
-	void (*user_cb)(void *arg);
-	void *user_arg;
-	struct net_pkt *pkt;
-};
+struct tx_buf {
+	void (*cb)(void *opaque, bool is_success);
+	void *opaque;
+	struct wl80211_mac_tx_desc desc;
+	uint8_t payload[];
+} __aligned(sizeof(uint32_t));
 
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1,
 	     "Only one bflb,wifi6 instance supported");
@@ -126,33 +124,31 @@ static void __noinline wram_copy(void *dst, const void *src, size_t len)
 /* Statistics helpers (conditional) */
 
 #if defined(CONFIG_NET_STATISTICS_WIFI)
-static void stats_count_rx(struct bflb_wifi_dev *wdev, const uint8_t *eth, uint32_t len)
+static void stats_count_rx(struct bflb_wifi_dev *wdev, struct net_eth_hdr *hdr, uint32_t len)
 {
 	wdev->stats.pkts.rx++;
 	wdev->stats.bytes.received += len;
-	if ((eth[0] & 0x01) == 0) {
-		wdev->stats.unicast.rx++;
-	} else if (eth[0] == ETH_BROADCAST_BYTE && eth[1] == ETH_BROADCAST_BYTE &&
-		   eth[2] == ETH_BROADCAST_BYTE && eth[3] == ETH_BROADCAST_BYTE &&
-		   eth[4] == ETH_BROADCAST_BYTE && eth[5] == ETH_BROADCAST_BYTE) {
+
+	if (net_eth_is_addr_broadcast(&hdr->dst)) {
 		wdev->stats.broadcast.rx++;
-	} else {
+	} else if (net_eth_is_addr_multicast(&hdr->dst)) {
 		wdev->stats.multicast.rx++;
+	} else {
+		wdev->stats.unicast.rx++;
 	}
 }
 
-static void stats_count_tx(struct bflb_wifi_dev *wdev, const uint8_t *eth, uint32_t len)
+static void stats_count_tx(struct bflb_wifi_dev *wdev, struct net_eth_hdr *hdr, uint32_t len)
 {
 	wdev->stats.pkts.tx++;
 	wdev->stats.bytes.sent += len;
-	if ((eth[0] & 0x01) == 0) {
-		wdev->stats.unicast.tx++;
-	} else if (eth[0] == ETH_BROADCAST_BYTE && eth[1] == ETH_BROADCAST_BYTE &&
-		   eth[2] == ETH_BROADCAST_BYTE && eth[3] == ETH_BROADCAST_BYTE &&
-		   eth[4] == ETH_BROADCAST_BYTE && eth[5] == ETH_BROADCAST_BYTE) {
+
+	if (net_eth_is_addr_broadcast(&hdr->dst)) {
 		wdev->stats.broadcast.tx++;
-	} else {
+	} else if (net_eth_is_addr_multicast(&hdr->dst)) {
 		wdev->stats.multicast.tx++;
+	} else {
+		wdev->stats.unicast.tx++;
 	}
 }
 
@@ -169,42 +165,75 @@ static void stats_count_tx(struct bflb_wifi_dev *wdev, const uint8_t *eth, uint3
 #define STATS_OVERRUN(wdev)      ((void)0)
 #endif
 
-static void eapol_msg4_tx_done(void *arg)
+static void eapol_msg4_tx_done(void *opaque, bool is_success)
 {
-	ARG_UNUSED(arg);
+	ARG_UNUSED(opaque);
+
+	if (!is_success) {
+		LOG_WRN("EAPOL msg 4 not acknowledged");
+	}
 	k_sem_give(&eapol_msg4_sem);
 }
 
-/* Called by firmware from wifi task when 802.11 TX completes; frees WRAM and releases sem slot */
-static void tx_done_cb(void *opaque)
+/* Data path: opaque is wdev for unicast frames, NULL for group frames */
+static void data_tx_done(void *opaque, bool is_success)
 {
-	struct tx_ctx *ctx = opaque;
-	struct net_pkt *pkt;
-	void (*user_cb)(void *arg);
-	void *user_arg;
+	struct bflb_wifi_dev *wdev = opaque;
 
-	if (ctx == NULL) {
-		return;
+	if (wdev != NULL && !is_success) {
+		STATS_TX_ERR(wdev);
+	}
+	k_sem_give(&tx_pending_sem);
+}
+
+/* Called by firmware from wifi task when 802.11 TX completes */
+static void tx_done_cb(void *opaque, bool is_success)
+{
+	struct tx_buf *buf = opaque;
+	void (*cb)(void *opaque, bool is_success) = buf->cb;
+	void *cb_opaque = buf->opaque;
+
+	wl80211_platform_free_wram(buf);
+
+	if (cb != NULL) {
+		cb(cb_opaque, is_success);
+	}
+}
+
+static struct tx_buf *tx_buf_alloc(size_t len, void (*cb)(void *opaque, bool is_success),
+				   void *opaque)
+{
+	struct tx_buf *buf = wl80211_platform_malloc_wram(sizeof(*buf) + len);
+
+	if (buf != NULL) {
+		memset(buf, 0, sizeof(*buf));
+		buf->cb = cb;
+		buf->opaque = opaque;
 	}
 
-	pkt = ctx->pkt;
-	user_cb = ctx->user_cb;
-	user_arg = ctx->user_arg;
+	return buf;
+}
 
-	wl80211_platform_free_wram(opaque);
+/* Frees buf on failure, without calling its callback */
+static int tx_buf_submit(uint8_t vif, struct tx_buf *buf, size_t len, unsigned int flags)
+{
+	struct iovec seg = {.iov_base = buf->payload, .iov_len = len};
 
-	if (pkt != NULL) {
-		k_sem_give(&tx_pending_sem);
+	if (wl80211_mac_tx(vif, (void *)&buf->desc, flags, &seg, 1, tx_done_cb, buf) != 0) {
+		wl80211_platform_free_wram(buf);
+		return -EIO;
 	}
-	if (user_cb != NULL) {
-		user_cb(user_arg);
-	}
+
+	return 0;
 }
 
 static void keepalive_work_handler(struct k_work *work)
 {
 	struct bflb_wifi_dev *wdev = &wl80211_dev;
-	uint8_t frame[ETH_HDR_LEN + BFLB_KEEPALIVE_PAYLOAD_LEN];
+	struct {
+		struct net_eth_hdr eth;
+		uint8_t payload[BFLB_KEEPALIVE_PAYLOAD_LEN];
+	} __packed frame = {0};
 	struct net_linkaddr *la;
 	int ret;
 
@@ -214,15 +243,14 @@ static void keepalive_work_handler(struct k_work *work)
 		return;
 	}
 
-	if (wl80211_sta_get_bssid(frame) != 0) {
+	if (wl80211_sta_get_bssid(frame.eth.dst.addr) != 0) {
 		goto resched;
 	}
 	la = net_if_get_link_addr(wdev->iface);
-	memcpy(&frame[6], la->addr, WIFI_MAC_ADDR_LEN);
-	sys_put_be16(BFLB_KEEPALIVE_ETHERTYPE, &frame[12]);
-	memset(&frame[ETH_HDR_LEN], 0, BFLB_KEEPALIVE_PAYLOAD_LEN);
+	memcpy(frame.eth.src.addr, la->addr, sizeof(frame.eth.src.addr));
+	frame.eth.type = net_htons(BFLB_KEEPALIVE_ETHERTYPE);
 
-	ret = wl80211_output_raw(WL80211_VIF_STA, frame, sizeof(frame), 0, NULL, NULL);
+	ret = wl80211_output_raw(WL80211_VIF_STA, &frame, sizeof(frame), 0, NULL, NULL);
 	if (ret != 0) {
 		LOG_DBG("keepalive TX failed: %d", ret);
 	}
@@ -305,18 +333,13 @@ static void event_work_handler(struct k_work *work)
 			break;
 
 		case WL80211_EVT_AP_STA_DEL: {
-			uint8_t idx = evt.value;
 			struct wifi_ap_sta_info sta_info = {0};
-			bool valid_sta = false;
+			bool valid_sta;
 
-			if (idx < ARRAY_SIZE(wl80211_glb.aid_list) &&
-			    wl80211_glb.aid_list[idx].used) {
-				memcpy(sta_info.mac, wl80211_glb.aid_list[idx].mac,
-				       WIFI_MAC_ADDR_LEN);
-				sta_info.mac_length = WIFI_MAC_ADDR_LEN;
-				valid_sta = !net_eth_is_addr_unspecified(
+			memcpy(sta_info.mac, evt.mac, WIFI_MAC_ADDR_LEN);
+			sta_info.mac_length = WIFI_MAC_ADDR_LEN;
+			valid_sta = !net_eth_is_addr_unspecified(
 					(struct net_eth_addr *)sta_info.mac);
-			}
 			if (valid_sta) {
 				wifi_mgmt_raise_ap_sta_disconnected_event(wdev->iface, &sta_info);
 			}
@@ -330,15 +353,15 @@ static void event_work_handler(struct k_work *work)
 	}
 }
 
-static int bflb_wifi_eapol_msg_num(const uint8_t *buf, size_t len)
+static int bflb_wifi_eapol_msg_num(const uint8_t *eapol, size_t len)
 {
 	uint16_t ki;
 
-	if (len < EAPOL_MIN_KEY_LEN || buf[ETH_HDR_LEN + 1] != EAPOL_TYPE_KEY) {
+	if (len < EAPOL_MIN_KEY_LEN || eapol[1] != EAPOL_TYPE_KEY) {
 		return 0;
 	}
 
-	ki = sys_get_be16(&buf[ETH_HDR_LEN + EAPOL_KEY_INFO_OFF]);
+	ki = sys_get_be16(&eapol[EAPOL_KEY_INFO_OFF]);
 
 	if ((ki & EAPOL_KI_INSTALL) == 0) {
 		return 0;
@@ -349,13 +372,18 @@ static int bflb_wifi_eapol_msg_num(const uint8_t *buf, size_t len)
 
 static int bflb_wifi_send_eapol(struct net_pkt *pkt, size_t len)
 {
+	const struct net_eth_hdr *eth_hdr = (const struct net_eth_hdr *)pkt->frags->data;
 	uint8_t *buf;
-	void (*tx_cb)(void *) = NULL;
+	void (*tx_cb)(void *opaque, bool is_success) = NULL;
 	int eapol_msg;
 	int ret;
 
-	if (len < ETH_HDR_LEN || len > NET_ETH_MTU + ETH_HDR_LEN) {
+	if (len > NET_ETH_MAX_FRAME_SIZE) {
 		return -EINVAL;
+	}
+
+	if (eth_hdr->type != net_htons(NET_ETH_PTYPE_EAPOL)) {
+		return 0;
 	}
 
 	buf = k_malloc(len);
@@ -368,12 +396,8 @@ static int bflb_wifi_send_eapol(struct net_pkt *pkt, size_t len)
 		return -EIO;
 	}
 
-	if (sys_get_be16(&buf[12]) != NET_ETH_PTYPE_EAPOL) {
-		k_free(buf);
-		return 0;
-	}
-
-	eapol_msg = bflb_wifi_eapol_msg_num(buf, len);
+	eapol_msg = bflb_wifi_eapol_msg_num(buf + sizeof(struct net_eth_hdr),
+					    len - sizeof(struct net_eth_hdr));
 	if (eapol_msg == 4) {
 		k_sem_reset(&eapol_msg4_sem);
 		tx_cb = eapol_msg4_tx_done;
@@ -390,7 +414,7 @@ static int bflb_wifi_send_eapol(struct net_pkt *pkt, size_t len)
 }
 
 /*
- * TX: sem limits in-flight frames -> alloc WRAM buf [tx_ctx | mac_hdr | payload] -> copy pkt
+ * TX: sem limits in-flight frames -> alloc WRAM struct tx_buf -> copy pkt
  * payload into WRAM -> submit to firmware. net_pkt is NOT retained -- ethernet_send frees it
  * immediately after we return. WRAM buf lives until firmware calls tx_done_cb.
  */
@@ -398,19 +422,20 @@ static int bflb_wifi_send(const struct device *dev, struct net_pkt *pkt)
 {
 	struct bflb_wifi_dev *wdev = dev->data;
 	const size_t len = net_pkt_get_len(pkt);
-	const size_t hdr_size = sizeof(struct wl80211_mac_tx_desc);
-	const size_t total = TX_CTX_PAD + hdr_size + len;
-	struct iovec txseg[1];
-	struct wl80211_tx_header *txhdr;
-	struct tx_ctx *ctx;
+	struct net_eth_hdr *eth_hdr;
+	struct tx_buf *buf;
 	uint8_t *payload;
-	void *txbuf;
 	uint8_t vif;
 	int rc;
 
 	if (wdev == NULL) {
 		return -ENETDOWN;
 	}
+
+	if (len < sizeof(struct net_eth_hdr)) {
+		return -EINVAL;
+	}
+	eth_hdr = (struct net_eth_hdr *)pkt->frags->data;
 
 	if (wl80211_sta_is_connected() == 0 && !wdev->ap_enabled) {
 		return bflb_wifi_send_eapol(pkt, len);
@@ -421,60 +446,52 @@ static int bflb_wifi_send(const struct device *dev, struct net_pkt *pkt)
 		return -EAGAIN;
 	}
 
-	txbuf = wl80211_platform_malloc_wram(total);
-	if (txbuf == NULL) {
+	/* Group frames are not acknowledged, only track unicast failures */
+	buf = tx_buf_alloc(len, data_tx_done,
+			      net_eth_is_addr_multicast(&eth_hdr->dst) ? NULL : wdev);
+	if (buf == NULL) {
 		STATS_TX_ERR(wdev);
 		k_sem_give(&tx_pending_sem);
 		return -ENOMEM;
 	}
 
-	memset(txbuf, 0, TX_CTX_PAD + hdr_size);
+	payload = buf->payload;
 
-	ctx = txbuf;
-	ctx->pkt = pkt;
-
-	txhdr = (void *)((uint8_t *)txbuf + TX_CTX_PAD);
-	payload = (uint8_t *)txhdr + hdr_size;
-
-	if (pkt->frags != NULL && pkt->frags->frags == NULL && pkt->frags->len >= len) {
+	if (pkt->frags->frags == NULL && pkt->frags->len >= len) {
 		memcpy(payload, pkt->frags->data, len);
 	} else if (net_pkt_read(pkt, payload, len) != 0) {
 		STATS_TX_ERR(wdev);
-		wl80211_platform_free_wram(txbuf);
+		wl80211_platform_free_wram(buf);
 		k_sem_give(&tx_pending_sem);
 		return -EIO;
 	}
 
-	if (wdev->ap_enabled && len >= 14 && sys_get_be16(&payload[12]) == NET_ETH_PTYPE_EAPOL) {
+	if (wdev->ap_enabled && eth_hdr->type == net_htons(NET_ETH_PTYPE_EAPOL)) {
 		uint8_t *eapol_buf = k_malloc(len);
 
 		if (eapol_buf == NULL) {
-			wl80211_platform_free_wram(txbuf);
+			wl80211_platform_free_wram(buf);
 			k_sem_give(&tx_pending_sem);
 			return -ENOMEM;
 		}
 		memcpy(eapol_buf, payload, len);
-		wl80211_platform_free_wram(txbuf);
+		wl80211_platform_free_wram(buf);
 		k_sem_give(&tx_pending_sem);
 		rc = wl80211_output_raw(WL80211_VIF_AP, eapol_buf, len, 0, NULL, NULL);
 		k_free(eapol_buf);
 		return rc != 0 ? -EIO : 0;
 	}
 
-	txseg[0].iov_base = payload;
-	txseg[0].iov_len = len;
-
 	vif = wdev->ap_enabled ? WL80211_VIF_AP : WL80211_VIF_STA;
-	rc = wl80211_mac_tx(vif, txhdr, 0, txseg, 1, tx_done_cb, txbuf);
 
+	rc = tx_buf_submit(vif, buf, len, 0);
 	if (rc != 0) {
 		STATS_TX_ERR(wdev);
-		wl80211_platform_free_wram(txbuf);
 		k_sem_give(&tx_pending_sem);
 		return -EIO;
 	}
 
-	STATS_TX(wdev, payload, len);
+	STATS_TX(wdev, eth_hdr, len);
 	return 0;
 }
 
@@ -544,7 +561,7 @@ static int bflb_wifi_init(const struct device *dev)
 		return -ETIMEDOUT;
 	}
 
-	wl80211_init();
+	_wl80211_init();
 
 	ret = wl80211_set_country_code(CONFIG_WIFI_BFLB_WIFI6_DEFAULT_COUNTRY);
 	if (ret != 0) {
@@ -585,6 +602,18 @@ void wl80211_post_event(int code1, int code2)
 	k_work_submit(&event_work);
 }
 
+void wl80211_post_event_with_mac(int code1, int code2, const uint8_t mac[WIFI_MAC_ADDR_LEN])
+{
+	struct bflb_wifi_event evt = {.code = code1, .value = code2};
+
+	memcpy(evt.mac, mac, WIFI_MAC_ADDR_LEN);
+
+	if (k_msgq_put(&wifi_event_msgq, &evt, K_NO_WAIT) != 0) {
+		LOG_WRN("WiFi event queue full, event %d dropped", code1);
+	}
+	k_work_submit(&event_work);
+}
+
 /*
  * RX: firmware calls this from wifi task with frame in WRAM. We alloc a net_pkt, wram_copy
  * the Ethernet frame out of WRAM, then release the firmware buffer. net_pkt ownership passes
@@ -603,12 +632,13 @@ void wl80211_tcpip_input(uint8_t vif_type, void *rxhdr, void *buf, uint32_t frm_
 	ARG_UNUSED(vif_type);
 	ARG_UNUSED(status);
 
-	if (wdev->iface == NULL || frm_len < ETH_HDR_LEN || frm_len > NET_ETH_MTU + ETH_HDR_LEN) {
+	if (wdev->iface == NULL || frm_len < sizeof(struct net_eth_hdr) ||
+	    frm_len > NET_ETH_MAX_FRAME_SIZE) {
 		wl80211_mac_rx_free(rxhdr);
 		return;
 	}
 
-	if (sys_get_be16((const uint8_t *)buf + 12) == NET_ETH_PTYPE_EAPOL) {
+	if (((const struct net_eth_hdr *)buf)->type == net_htons(NET_ETH_PTYPE_EAPOL)) {
 		LOG_DBG("tcpip_input EAPOL: vif=%u len=%u", vif_type, frm_len);
 	}
 
@@ -628,51 +658,27 @@ void wl80211_tcpip_input(uint8_t vif_type, void *rxhdr, void *buf, uint32_t frm_
 	}
 	wl80211_mac_rx_free(rxhdr);
 
-	STATS_RX(wdev, (const uint8_t *)pkt->frags->data, MIN(frm_len, pkt->frags->len));
+	STATS_RX(wdev, (struct net_eth_hdr *)pkt->frags->data, frm_len);
 
 	if (net_recv_data(wdev->iface, pkt) != 0) {
 		net_pkt_unref(pkt);
 	}
 }
 
-/* TX for control frames (EAPOL). Bypasses sem/backpressure -- uses nolimit WRAM alloc. */
+/* TX for control frames (EAPOL). Bypasses sem/backpressure -- uses WRAM alloc */
 int wl80211_output_raw(uint8_t vif_type, void *buffer, uint16_t len, unsigned int flags,
-		       void (*cb)(void *opaque), void *opaque)
+		       void (*cb)(void *opaque, bool is_success), void *opaque)
 {
-	const size_t hdr_size = sizeof(struct wl80211_mac_tx_desc);
-	const size_t total = TX_CTX_PAD + hdr_size + len;
-	struct iovec txseg[1];
-	struct wl80211_tx_header *txhdr;
-	struct tx_ctx *ctx;
-	uint8_t *payload;
-	void *txbuf;
+	struct tx_buf *buf;
 
-	txbuf = wl80211_platform_malloc_wram_nolimit(total);
-	if (txbuf == NULL) {
+	buf = tx_buf_alloc(len, cb, opaque);
+	if (buf == NULL) {
 		return -ENOMEM;
 	}
 
-	memset(txbuf, 0, TX_CTX_PAD + hdr_size);
+	memcpy(&buf->payload, buffer, len);
 
-	ctx = txbuf;
-	ctx->user_cb = cb;
-	ctx->user_arg = opaque;
-	ctx->pkt = NULL;
-
-	txhdr = (void *)((uint8_t *)txbuf + TX_CTX_PAD);
-	payload = (uint8_t *)txhdr + hdr_size;
-
-	memcpy(payload, buffer, len);
-
-	txseg[0].iov_base = payload;
-	txseg[0].iov_len = len;
-
-	if (wl80211_mac_tx(vif_type, txhdr, flags, txseg, 1, tx_done_cb, txbuf) != 0) {
-		wl80211_platform_free_wram_nolimit(txbuf);
-		return -EIO;
-	}
-
-	return 0;
+	return tx_buf_submit(vif_type, buf, len, flags);
 }
 
 NET_DEVICE_DT_INST_DEFINE(0, bflb_wifi_init, NULL, &wl80211_dev, NULL, CONFIG_WIFI_INIT_PRIORITY,

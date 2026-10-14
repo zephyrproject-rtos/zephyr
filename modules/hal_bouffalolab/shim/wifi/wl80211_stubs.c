@@ -20,6 +20,7 @@
 
 #include <wl_api.h>
 #include "macsw_config.h"
+#include "macsw_config_shim.h"
 #include "macsw_plat.h"
 #include "mac_types.h"
 #include "mac_frame.h"
@@ -44,7 +45,7 @@ struct wl80211_scan_result_item *_scan_result_tree_RB_NEXT(struct wl80211_scan_r
 	return NULL;
 }
 
-void wl80211_init(void)
+void _wl80211_init(void)
 {
 	/* Stub */
 }
@@ -87,7 +88,8 @@ int wl80211_mac_set_ps_mode(int enable)
 }
 
 int wl80211_mac_tx(uint8_t vif_type, struct wl80211_tx_header *desc, unsigned int flags,
-		   struct iovec *seg, int seg_cnt, void *txdone_cb, void *opaque)
+		   struct iovec *seg, int seg_cnt, void (*txdone_cb)(void *opaque, bool is_success),
+		   void *opaque)
 {
 	return -ENOSYS;
 }
@@ -166,4 +168,9 @@ void wifi_main(void *param)
 void interrupt0_handler(void)
 {
 	/* Stub */
+}
+
+int export_stats_get_channel_noise(int8_t *noise_dbm)
+{
+	return 0;
 }

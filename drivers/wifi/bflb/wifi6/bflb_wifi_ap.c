@@ -28,6 +28,7 @@
 #include <wl_api.h>
 #include "timeout.h"
 #include "macsw_config.h"
+#include "macsw_config_shim.h"
 #include "macsw_plat.h"
 #include "mac_types.h"
 #include "mac_frame.h"
@@ -460,12 +461,9 @@ int bflb_wpa_supp_init_ap(void *if_priv, struct wpa_driver_associate_params *par
 	ap.max_power = BFLB_DEFAULT_MAX_DBM;
 	ap.auth_type = WL80211_AUTHTYPE_OPEN_SYSTEM;
 
-	ap.flags = CONTROL_PORT_HOST;
 	if (ap.password[0] != '\0') {
-		ap.flags |= WPA_WPA2_IN_USE;
 		ctx->wdev->ap_security = WIFI_SECURITY_TYPE_PSK;
 	} else {
-		ap.flags |= CONTROL_PORT_NO_ENC;
 		ctx->wdev->ap_security = WIFI_SECURITY_TYPE_NONE;
 	}
 

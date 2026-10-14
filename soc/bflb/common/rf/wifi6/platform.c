@@ -71,12 +71,13 @@ void wifi_task_create(void)
 	k_thread_name_set(&wifi_task_thread, "wifi_macsw");
 }
 
-void wifi_task_suspend(void)
+void wifi_task_wait_notification(uint32_t timeout_ms)
 {
 	if (!atomic_test_and_set_bit(&wifi_task_ready, 0)) {
 		k_sem_give(&wifi_task_ready_sem);
 	}
-	k_sem_take(&wifi_task_sem, K_FOREVER);
+	k_sem_take(&wifi_task_sem,
+		   timeout_ms == WIFI_TASK_WAIT_FOREVER ? K_FOREVER : K_MSEC(timeout_ms));
 }
 
 int wifi_task_wait_ready(k_timeout_t timeout)
@@ -182,4 +183,27 @@ __printf_like(1, 2) int blob_printf(const char *format, ...)
 	ARG_UNUSED(format);
 #endif
 	return 0;
+}
+
+/* Uses enum wifi_diag_level, translate to zephyr levels */
+bool wifi_verbosity_enabled(uint8_t severity)
+{
+#if defined(CONFIG_LOG) && !defined(CONFIG_WIFI_LOG_LEVEL_OFF)
+#if defined(CONFIG_WIFI_LOG_LEVEL_DBG)
+#define LOG_MAX WIFI_DIAG_DEBUG
+#elif defined(CONFIG_WIFI_LOG_LEVEL_INF)
+#define LOG_MAX WIFI_DIAG_INFO
+#elif defined(CONFIG_WIFI_LOG_LEVEL_WRN)
+#define LOG_MAX WIFI_DIAG_WARN
+#else
+#define LOG_MAX WIFI_DIAG_ERROR
+#endif
+	if (severity <= LOG_MAX) {
+		return true;
+	}
+	return false;
+#undef LOG_MAX
+#else
+	return false;
+#endif
 }
