@@ -253,6 +253,10 @@ Libraries / Subsystems
     recovery. Without the receive queue (:kconfig:option:`CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT`
     set to 0), SACK permitted is now offered for the sending side.
 
+  * Add :c:func:`http_service_enable` and :c:func:`http_service_disable` to control individual HTTP
+    services at runtime, available when the option
+    :kconfig:option:`CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL` is enabled.
+
   * Wi-Fi
 
     * Added external PMKSA cache import and export support, controlled by
