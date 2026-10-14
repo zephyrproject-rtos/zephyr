@@ -7,6 +7,9 @@
 #define DT_DRV_COMPAT espressif_esp32_adc
 
 #include <esp_clk_tree.h>
+#if !defined(CONFIG_ADC_ESP32_DMA) && defined(CONFIG_PM)
+#include <zephyr/pm/policy.h>
+#endif
 #include <esp_private/sar_periph_ctrl.h>
 #include <esp_private/adc_share_hw_ctrl.h>
 #include <esp_private/regi2c_ctrl.h>
@@ -169,12 +172,17 @@ static int adc_esp32_read(const struct device *dev, const struct adc_sequence *s
 		return -ENOTSUP;
 	}
 
+#if defined(CONFIG_PM)
+	pm_policy_state_all_lock_get();
+#endif
+	sar_periph_ctrl_adc_oneshot_power_acquire();
 	adc_lock_acquire(data->hal.unit);
 	ANALOG_CLOCK_ENABLE();
 
 	adc_oneshot_hal_setup(&data->hal, channel_id);
 
 #if SOC_ADC_CALIBRATION_V1_SUPPORTED
+	adc_hal_calibration_init(data->hal.unit);
 	adc_set_hw_calibration_code(data->hal.unit, data->attenuation[channel_id]);
 #endif /* SOC_ADC_CALIBRATION_V1_SUPPORTED */
 
@@ -182,6 +190,10 @@ static int adc_esp32_read(const struct device *dev, const struct adc_sequence *s
 
 	ANALOG_CLOCK_DISABLE();
 	adc_lock_release(data->hal.unit);
+	sar_periph_ctrl_adc_oneshot_power_release();
+#if defined(CONFIG_PM)
+	pm_policy_state_all_lock_put();
+#endif
 
 	if (!valid) {
 		return -ETIMEDOUT;
@@ -403,8 +415,6 @@ static int adc_esp32_init(const struct device *dev)
 	};
 
 	adc_oneshot_hal_init(&data->hal, &config);
-
-	sar_periph_ctrl_adc_oneshot_power_acquire();
 #endif /* CONFIG_ADC_ESP32_DMA */
 
 	for (uint8_t i = 0; i < ADC_LL_MAX_CHANNEL_NUM; i++) {
