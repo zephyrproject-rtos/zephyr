@@ -42,3 +42,6 @@ tests:
       # tests/net/socket/websocket provides.
       - CONFIG_NET_TEST=n
       - CONFIG_NET_SLIP_TAP=n
+  net.http.server.core.service-control:
+    extra_configs:
+      - CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL=y
