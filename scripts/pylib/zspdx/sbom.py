@@ -5,6 +5,7 @@
 import logging
 import os
 from dataclasses import dataclass
+from datetime import datetime
 
 from packaging.version import Version
 
@@ -42,6 +43,9 @@ class SBOMConfig:
     creator_name: str = ""
     creator_email: str = ""
     creator_url: str = ""
+
+    # creation time to record in the documents; the current time if None
+    created: datetime | None = None
 
 
 # create Cmake file-based API directories and query file
@@ -107,6 +111,8 @@ def make_spdx(cfg):
     if not sbom_graph:
         _logger.error("SPDX walker failed; bailing")
         return False
+    if cfg.created is not None:
+        sbom_graph.created = cfg.created
 
     # set up scanner configuration
     scanner_cfg = ScannerConfig()
