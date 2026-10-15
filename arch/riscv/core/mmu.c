@@ -73,6 +73,7 @@ static sys_slist_t domain_list;
 
 /* Forward declarations */
 static int domain_privatize_kernel_text(uint64_t *domain_root);
+static void release_root(uint64_t *ptables);
 static void sync_domains(void);
 
 /*
@@ -142,7 +143,6 @@ static uint64_t *new_table(void)
 	}
 
 	LOG_ERR("CONFIG_MAX_XLAT_TABLES (%d) is too small", CONFIG_MAX_XLAT_TABLES);
-	k_panic();
 	return NULL;
 }
 
@@ -311,6 +311,17 @@ static void cleanup_unused_tables(uintptr_t va)
 	unsigned int indices[PGTABLE_LEVELS];
 	int level;
 
+#ifdef CONFIG_USERSPACE
+	/*
+	 * Domain roots and kernel views copy the kernel's root entries without a
+	 * reference of their own (sync_root() only adds): a kernel table freed here
+	 * would stay reachable from them and be handed out again. Kernel ranges that
+	 * come and go, such as the fork's copy window, keep their tables.
+	 */
+	if (!sys_slist_is_empty(&domain_list)) {
+		return;
+	}
+#endif /* CONFIG_USERSPACE */
 	for (level = 0; level < PGTABLE_LEVELS - 1; level++) {
 		unsigned int index = VPN(va, level);
 		pte_t pte = table[index];
@@ -340,16 +351,66 @@ static void cleanup_unused_tables(uintptr_t va)
 	}
 }
 
+static void unmap_pages_from(uint64_t *root, uintptr_t va, size_t size);
+/*
+ * After arch_mem_domain_partition_remove() zeros domain leaf PTEs via
+ * unmap_pages_from(), the kernel (running S-mode with the domain SATP and
+ * SUM=1) can no longer access the revoked partition's backing memory.
+ * Restore the kernel's original PTEs into the domain's page tables so that
+ * S-mode access is preserved while U-mode access is removed.
+ *
+ * Must be called with xlat_lock held.
+ */
+static void restore_kernel_ptes(uint64_t *domain_root, uintptr_t va, size_t size)
+{
+	uintptr_t end = va + size;
+
+	for (; va < end; va += PAGE_SIZE) {
+		uint64_t *k_tbl = kernel_root_table;
+		uint64_t *d_tbl = domain_root;
+		int lv;
+
+		for (lv = 0; lv < PGTABLE_LEVELS - 1; lv++) {
+			unsigned int idx = VPN(va, lv);
+			pte_t kp = k_tbl[idx];
+			pte_t dp = d_tbl[idx];
+
+			if (!pte_is_valid(kp) || !pte_is_table(kp)) {
+				goto next_page;
+			}
+			if (!pte_is_valid(dp) || !pte_is_table(dp)) {
+				goto next_page;
+			}
+			k_tbl = (uint64_t *)pte_to_phys(kp);
+			d_tbl = (uint64_t *)pte_to_phys(dp);
+		}
+
+		{
+			unsigned int li = VPN(va, PGTABLE_LEVELS - 1);
+			pte_t kp = k_tbl[li];
+
+			if (pte_is_valid(kp) && !pte_is_valid(d_tbl[li])) {
+				set_pte(d_tbl, li, kp);
+			}
+		}
+next_page:;
+	}
+}
+
+
 /*
  * Map a contiguous physical range [@phys, @phys+@size) to virtual address @va
  * in the page table rooted at @root, using leaf PTE flags @pte_flags.
- * Intermediate tables are allocated from the pool as needed.
+ * Intermediate tables are allocated from the pool as needed; when the pool
+ * runs out, the pages mapped so far revert to the kernel's mappings and
+ * -ENOMEM is returned.
  * @size and addresses must be PAGE_SIZE-aligned.
  * Must be called with xlat_lock held.
  */
-static void map_pages_into(uint64_t *root, uintptr_t va, uintptr_t phys, size_t size,
-			   pte_t pte_flags)
+static int map_pages_into(uint64_t *root, uintptr_t va, uintptr_t phys, size_t size,
+			  pte_t pte_flags)
 {
+	const uintptr_t start = va;
 	size_t mapped = 0;
 
 	while (mapped < size) {
@@ -363,6 +424,11 @@ static void map_pages_into(uint64_t *root, uintptr_t va, uintptr_t phys, size_t 
 			if (!pte_is_valid(pte)) {
 				uint64_t *new_child_table = new_table();
 
+				if (new_child_table == NULL) {
+					unmap_pages_from(root, start, mapped);
+					restore_kernel_ptes(root, start, mapped);
+					return -ENOMEM;
+				}
 				pte = pte_create((uintptr_t)new_child_table, PTE_TYPE_TABLE);
 				set_pte(table, index, pte);
 			}
@@ -381,6 +447,8 @@ static void map_pages_into(uint64_t *root, uintptr_t va, uintptr_t phys, size_t 
 		phys += PAGE_SIZE;
 		mapped += PAGE_SIZE;
 	}
+
+	return 0;
 }
 
 /*
@@ -445,6 +513,7 @@ next_page:
 int arch_mem_map(void *virt, uintptr_t phys, size_t size, uint32_t flags)
 {
 	k_spinlock_key_t key;
+	int ret;
 
 	__ASSERT(IS_ALIGNED((uintptr_t)virt, PAGE_SIZE), "Virtual address not page aligned");
 	__ASSERT(IS_ALIGNED(phys, PAGE_SIZE), "Physical address not page aligned");
@@ -454,14 +523,16 @@ int arch_mem_map(void *virt, uintptr_t phys, size_t size, uint32_t flags)
 
 	LOG_DBG("mapping VA:%p -> PA:%p size:%zu flags:%#x", virt, (void *)phys, size, flags);
 
-	map_pages_into(kernel_root_table, (uintptr_t)virt, phys, size, flags_to_pte(flags));
+	ret = map_pages_into(kernel_root_table, (uintptr_t)virt, phys, size, flags_to_pte(flags));
 
 #ifdef CONFIG_USERSPACE
 	/*
 	 * Propagate any new kernel L0/L1 entries to all active domain
 	 * page tables that carry a private copy of the relevant L1.
 	 */
-	sync_domains();
+	if (ret == 0) {
+		sync_domains();
+	}
 #endif
 
 	k_spin_unlock(&xlat_lock, key);
@@ -472,7 +543,7 @@ int arch_mem_map(void *virt, uintptr_t phys, size_t size, uint32_t flags)
 	 * sfence.vma only flushes the local TLB.
 	 */
 
-	return 0;
+	return ret;
 }
 
 /**
@@ -589,6 +660,46 @@ unlock_and_return:
 }
 
 /**
+ * Create platform-specific memory mappings
+ *
+ * This function provides a hook for platform-specific code to add
+ * device register mappings that the kernel needs access to.
+ * Platform code can override this function to add their mappings.
+ *
+ * @return 0 on success, negative error code on failure
+ */
+__weak int create_platform_mappings(void)
+{
+#if DT_HAS_CHOSEN(zephyr_console)
+	/*
+	 * Map the console UART so that printk works after the MMU is
+	 * enabled.  Platforms that need additional device mappings should
+	 * override this weak function.
+	 */
+	uintptr_t uart_base = DT_REG_ADDR(DT_CHOSEN(zephyr_console));
+	size_t uart_size = ROUND_UP(DT_REG_SIZE(DT_CHOSEN(zephyr_console)), PAGE_SIZE);
+
+	LOG_DBG("Mapping console UART: %p size:%zu", (void *)uart_base, uart_size);
+	arch_mem_map((void *)uart_base, uart_base, uart_size, K_MEM_PERM_RW);
+#endif
+#if DT_HAS_COMPAT_STATUS_OKAY(sifive_plic_1_0_0)
+	/*
+	 * The PLIC driver addresses its registers by physical address. Its
+	 * region spans 64 MiB, so map only the windows it touches: priorities,
+	 * pending bits and enables at the base, and the per-context threshold
+	 * and claim registers 2 MiB above it.
+	 */
+	uintptr_t plic_base = DT_REG_ADDR(DT_INST(0, sifive_plic_1_0_0));
+	size_t plic_ctx = 2U * CONFIG_MP_MAX_NUM_CPUS * PAGE_SIZE;
+
+	arch_mem_map((void *)plic_base, plic_base, 4U * PAGE_SIZE, K_MEM_PERM_RW);
+	arch_mem_map((void *)(plic_base + 0x200000U), plic_base + 0x200000U, plic_ctx,
+		     K_MEM_PERM_RW);
+#endif
+	return 0;
+}
+
+/**
  * Create essential kernel memory mappings
  *
  * Sets up identity mappings for kernel code, data, and other essential regions
@@ -630,6 +741,8 @@ static void create_kernel_mappings(void)
 	size_t ram_size = ram_end - ram_start;
 
 	arch_mem_map((void *)ram_start, ram_start, ram_size, K_MEM_PERM_RW | K_MEM_CACHE_WB);
+
+	(void)create_platform_mappings();
 }
 
 /**
@@ -722,13 +835,19 @@ static int arch_mem_init(void)
 	 * init_mem_domain_module() which runs at the same PRE_KERNEL_1 level
 	 * as us.  If it happened to run first, arch_mem_domain_init() found
 	 * kernel_root_table == NULL and left the domain's page table empty.
-	 * Patch it now that kernel_root_table is set.
+	 * Patch it now that kernel_root_table is set, then map the partitions
+	 * it already holds: their arch_mem_domain_partition_add() was deferred.
 	 */
 	extern struct k_mem_domain k_mem_domain_default;
 
 	if (k_mem_domain_default.arch.ptables != NULL) {
 		memcpy(k_mem_domain_default.arch.ptables, kernel_root_table, PAGE_SIZE);
 		domain_privatize_kernel_text(k_mem_domain_default.arch.ptables);
+		for (uint32_t i = 0; i < CONFIG_MAX_DOMAIN_PARTITIONS; i++) {
+			if (k_mem_domain_default.partitions[i].size != 0U) {
+				(void)arch_mem_domain_partition_add(&k_mem_domain_default, i);
+			}
+		}
 	}
 #endif
 
@@ -737,9 +856,13 @@ static int arch_mem_init(void)
 
 #ifdef CONFIG_RISCV_MMU_STACK_GUARD
 /*
- * Map the guard page at the bottom of a thread's stack object as inaccessible
- * (V=0) in the kernel page tables.  Any access to this page will cause a page
- * fault which is then reported as a stack overflow.
+ * Make the guard page at the bottom of a thread's stack object read-only in
+ * the kernel page tables.  Any store to this page causes a page fault which
+ * is then reported as a stack overflow.  The page stays mapped (V=1) so that
+ * arch_page_phys_get() still resolves it: mem-mapped (dynamically allocated)
+ * stack objects are torn down with k_mem_unmap_phys_guard(), which requires
+ * every page of the object to be mapped in order to recover and free its
+ * page frame.
  */
 void z_riscv_mmu_map_guard_page(const struct k_thread *thread)
 {
@@ -749,9 +872,30 @@ void z_riscv_mmu_map_guard_page(const struct k_thread *thread)
 	uintptr_t guard = thread->stack_info.start - ARCH_KERNEL_STACK_RESERVED;
 #endif
 	k_spinlock_key_t key = k_spin_lock(&xlat_lock);
+	uint64_t *table = kernel_root_table;
+	int level;
 
-	/* unmap_pages_from sets PTEs to 0 (V=0) and issues sfence.vma */
-	unmap_pages_from(kernel_root_table, guard, CONFIG_MMU_PAGE_SIZE);
+	for (level = 0; level < PGTABLE_LEVELS - 1; level++) {
+		pte_t pte = table[VPN(guard, level)];
+
+		if (!pte_is_valid(pte) || pte_is_leaf(pte)) {
+			table = NULL;
+			break;
+		}
+
+		table = (uint64_t *)pte_to_phys(pte);
+	}
+
+	if (table != NULL) {
+		unsigned int leaf_index = VPN(guard, PGTABLE_LEVELS - 1);
+		pte_t leaf_pte = table[leaf_index];
+
+		if (pte_is_valid(leaf_pte)) {
+			leaf_pte &= ~((pte_t)(PTE_WRITE | PTE_EXEC | PTE_USER));
+			set_pte(table, leaf_index, leaf_pte);
+			SFENCE_VMA_ADDR((void *)guard);
+		}
+	}
 
 	k_spin_unlock(&xlat_lock, key);
 }
@@ -768,6 +912,11 @@ void z_riscv_mmu_map_guard_page(const struct k_thread *thread)
 static pte_t partition_attr_to_pte(k_mem_partition_attr_t attr)
 {
 	pte_t pte = PTE_VALID | PTE_ACCESSED;
+
+	if ((attr.pmp_attr & (PMP_R | PMP_W | PMP_X)) == 0U) {
+		/* no user access: a supervisor leaf, as R=W=X=0 would name a next-level table */
+		return pte | PTE_READ | PTE_WRITE | PTE_DIRTY;
+	}
 
 	if (attr.pmp_attr & PMP_R) {
 		pte |= PTE_READ | PTE_USER;
@@ -830,21 +979,23 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 	domain_root[l0_idx] = pte_create((uintptr_t)private_l1, PTE_TYPE_TABLE);
 
 	/*
-	 * Walk ALL valid intermediate L1 entries and privatize their L2
-	 * tables.  This prevents partition mappings from one domain from
-	 * leaking into another domain that shares the same L2 table.
-	 *
-	 * For L1 entries that intersect [text_start, rom_end), also stamp
-	 * PTE_USER on the leaf entries so that user threads can execute
-	 * kernel text (z_thread_entry, syscall stubs, etc.) while the
-	 * domain SATP is active.
+	 * Privatize the L2 tables that intersect [text_start, rom_end) and
+	 * stamp PTE_USER on their leaf entries, so that user threads can
+	 * execute kernel text (z_thread_entry, syscall stubs, etc.) while the
+	 * domain SATP is active. Every other table stays the kernel's: a
+	 * mapping the domain makes there privatizes it first
+	 * (ensure_private_tables()), and a kernel mapping made later needs no
+	 * mirroring into a table the domain shares.
 	 */
 	for (unsigned int l1_idx = 0; l1_idx < RISCV_PGTABLE_ENTRIES; l1_idx++) {
 		pte_t l1_pte = private_l1[l1_idx];
 		uint64_t *private_l2;
 		unsigned int i;
 
-		if (!pte_is_valid(l1_pte) || pte_is_leaf(l1_pte)) {
+		l1_base = ((uintptr_t)l0_idx << RISCV_PGLEVEL_SHIFT(0)) |
+			  ((uintptr_t)l1_idx << RISCV_PGLEVEL_SHIFT(1));
+		if (!pte_is_valid(l1_pte) || pte_is_leaf(l1_pte) || (l1_base >= rom_end) ||
+		    (l1_base + L1_MAP_SIZE <= text_start)) {
 			continue;
 		}
 
@@ -867,8 +1018,6 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 			}
 		}
 
-		l1_base = ((uintptr_t)l0_idx << RISCV_PGLEVEL_SHIFT(0)) |
-			  ((uintptr_t)l1_idx << RISCV_PGLEVEL_SHIFT(1));
 
 #if PGTABLE_LEVELS == 4
 		/*
@@ -880,9 +1029,10 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 			pte_t l2_pte = private_l2[i];
 			uint64_t *private_l3;
 			unsigned int j;
-			uintptr_t l2_base;
+			uintptr_t l2_base = l1_base | ((uintptr_t)i << RISCV_PGLEVEL_SHIFT(2));
 
-			if (!pte_is_valid(l2_pte) || pte_is_leaf(l2_pte)) {
+			if (!pte_is_valid(l2_pte) || pte_is_leaf(l2_pte) || (l2_base >= rom_end) ||
+			    (l2_base + BIT(RISCV_PGLEVEL_SHIFT(2)) <= text_start)) {
 				continue;
 			}
 
@@ -899,8 +1049,6 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 					adjust_table_usage(private_l3, 1);
 				}
 			}
-
-			l2_base = l1_base | ((uintptr_t)i << RISCV_PGLEVEL_SHIFT(2));
 
 			for (j = 0; j < RISCV_PGTABLE_ENTRIES; j++) {
 				uintptr_t page_va =
@@ -1084,6 +1232,8 @@ int arch_mem_domain_init(struct k_mem_domain *domain)
 		 */
 		ret = domain_privatize_kernel_text(domain->arch.ptables);
 		if (ret != 0) {
+			release_root(domain->arch.ptables);
+			domain->arch.ptables = NULL;
 			k_spin_unlock(&xlat_lock, key);
 			return ret;
 		}
@@ -1177,6 +1327,11 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain, uint32_t partitio
 	k_spinlock_key_t key;
 	int ret;
 
+	if (kernel_root_table == NULL) {
+		/* arch_mem_init() replays the domain's partitions once the kernel tables exist */
+		return 0;
+	}
+
 	key = k_spin_lock(&xlat_lock);
 
 	/*
@@ -1192,64 +1347,24 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain, uint32_t partitio
 		return ret;
 	}
 
-	map_pages_into(domain->arch.ptables, part->start, part->start, part->size, pte_flags);
+	ret = map_pages_into(domain->arch.ptables, part->start, part->start, part->size, pte_flags);
 
 	SFENCE_VMA_ASID(domain->arch.asid);
 
 	k_spin_unlock(&xlat_lock, key);
 
-	return 0;
-}
-
-/*
- * After arch_mem_domain_partition_remove() zeros domain leaf PTEs via
- * unmap_pages_from(), the kernel (running S-mode with the domain SATP and
- * SUM=1) can no longer access the revoked partition's backing memory.
- * Restore the kernel's original PTEs into the domain's page tables so that
- * S-mode access is preserved while U-mode access is removed.
- *
- * Must be called with xlat_lock held.
- */
-static void restore_kernel_ptes(uint64_t *domain_root, uintptr_t va, size_t size)
-{
-	uintptr_t end = va + size;
-
-	for (; va < end; va += PAGE_SIZE) {
-		uint64_t *k_tbl = kernel_root_table;
-		uint64_t *d_tbl = domain_root;
-		int lv;
-
-		for (lv = 0; lv < PGTABLE_LEVELS - 1; lv++) {
-			unsigned int idx = VPN(va, lv);
-			pte_t kp = k_tbl[idx];
-			pte_t dp = d_tbl[idx];
-
-			if (!pte_is_valid(kp) || !pte_is_table(kp)) {
-				goto next_page;
-			}
-			if (!pte_is_valid(dp) || !pte_is_table(dp)) {
-				goto next_page;
-			}
-			k_tbl = (uint64_t *)pte_to_phys(kp);
-			d_tbl = (uint64_t *)pte_to_phys(dp);
-		}
-
-		{
-			unsigned int li = VPN(va, PGTABLE_LEVELS - 1);
-			pte_t kp = k_tbl[li];
-
-			if (pte_is_valid(kp) && !pte_is_valid(d_tbl[li])) {
-				set_pte(d_tbl, li, kp);
-			}
-		}
-next_page:;
-	}
+	return ret;
 }
 
 int arch_mem_domain_partition_remove(struct k_mem_domain *domain, uint32_t partition_id)
 {
 	struct k_mem_partition *part = &domain->partitions[partition_id];
 	k_spinlock_key_t key;
+
+	if (kernel_root_table == NULL) {
+		/* arch_mem_init() replays the domain's partitions once the kernel tables exist */
+		return 0;
+	}
 
 	key = k_spin_lock(&xlat_lock);
 
@@ -1285,7 +1400,7 @@ int arch_mem_domain_thread_add(struct k_thread *thread)
 	 * idempotent if the stack is already mapped.
 	 */
 	if (k_thread_is_user_thread(thread) && thread->stack_info.start != 0) {
-		z_riscv_mmu_map_user_stack(thread);
+		return z_riscv_mmu_map_user_stack(thread);
 	}
 
 	return 0;
@@ -1293,35 +1408,48 @@ int arch_mem_domain_thread_add(struct k_thread *thread)
 
 int arch_mem_domain_thread_remove(struct k_thread *thread)
 {
+	struct k_mem_domain *domain = thread->mem_domain_info.mem_domain;
+
+	/*
+	 * The user stack was mapped into the domain with PTE_USER on the way in;
+	 * left there, it would shadow whatever the kernel maps at that address
+	 * next (sync_domain_leaves() keeps user entries) for every other thread
+	 * of the domain, a pooled domain's next owner included.
+	 */
+	if ((domain != NULL) && (domain->arch.ptables != NULL) &&
+	    ((thread->base.user_options & K_USER) != 0U) && (thread->stack_info.start != 0U)) {
+		uintptr_t start = ROUND_DOWN(thread->stack_info.start, PAGE_SIZE);
+		size_t size = ROUND_UP(thread->stack_info.start + thread->stack_info.size,
+				       PAGE_SIZE) - start;
+		k_spinlock_key_t key = k_spin_lock(&xlat_lock);
+
+		unmap_pages_from(domain->arch.ptables, start, size);
+		restore_kernel_ptes(domain->arch.ptables, start, size);
+		SFENCE_VMA_ASID(domain->arch.asid);
+		k_spin_unlock(&xlat_lock, key);
+	}
+
 	/* Revert to kernel page tables */
 	thread->arch.satp = z_riscv_kernel_satp();
 
 	return 0;
 }
 
-int arch_mem_domain_destroy(struct k_mem_domain *domain)
+/*
+ * Release intermediate tables that are exclusively owned by a root table
+ * (ref_count == XLAT_REF_COUNT_UNIT means only that root points to them),
+ * then the root itself.  Tables shared with the kernel page table have a
+ * higher ref count and must not be freed.
+ *
+ * TODO: recurse into deeper levels for partitions that required
+ * multi-level exclusive sub-tables.
+ *
+ * Must be called with xlat_lock held.
+ */
+static void release_root(uint64_t *ptables)
 {
-	k_spinlock_key_t key;
-	uint64_t *ptables = domain->arch.ptables;
 	int i;
 
-	if (!ptables) {
-		return 0;
-	}
-
-	key = k_spin_lock(&xlat_lock);
-
-	sys_slist_find_and_remove(&domain_list, &domain->arch.node);
-
-	/*
-	 * Release intermediate tables that are exclusively owned by this
-	 * domain (ref_count == XLAT_REF_COUNT_UNIT means only the domain
-	 * root points to them).  Tables shared with the kernel page table
-	 * have a higher ref count and must not be freed.
-	 *
-	 * TODO: recurse into deeper levels for partitions that required
-	 * multi-level exclusive sub-tables.
-	 */
 	for (i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
 		pte_t pte = ptables[i];
 
@@ -1335,8 +1463,23 @@ int arch_mem_domain_destroy(struct k_mem_domain *domain)
 		}
 	}
 
-	/* Free the domain root table */
 	xlat_use_count[table_index(ptables)] = 0;
+}
+
+int arch_mem_domain_destroy(struct k_mem_domain *domain)
+{
+	k_spinlock_key_t key;
+	uint64_t *ptables = domain->arch.ptables;
+
+	if (!ptables) {
+		return 0;
+	}
+
+	key = k_spin_lock(&xlat_lock);
+
+	sys_slist_find_and_remove(&domain_list, &domain->arch.node);
+
+	release_root(ptables);
 	domain->arch.ptables = NULL;
 
 	k_spin_unlock(&xlat_lock, key);
@@ -1344,20 +1487,21 @@ int arch_mem_domain_destroy(struct k_mem_domain *domain)
 	return 0;
 }
 
-void z_riscv_mmu_map_user_stack(struct k_thread *thread)
+int z_riscv_mmu_map_user_stack(struct k_thread *thread)
 {
 	struct k_mem_domain *domain = thread->mem_domain_info.mem_domain;
 	k_spinlock_key_t key;
+	int ret;
 
 	if (!domain || !domain->arch.ptables) {
-		return;
+		return 0;
 	}
 
 	uintptr_t stack_start = thread->stack_info.start;
 	size_t stack_size = ROUND_UP(thread->stack_info.size, PAGE_SIZE);
 
 	if (stack_start == 0 || stack_size == 0) {
-		return;
+		return 0;
 	}
 
 	key = k_spin_lock(&xlat_lock);
@@ -1366,12 +1510,16 @@ void z_riscv_mmu_map_user_stack(struct k_thread *thread)
 	 * entries.  Without this, map_pages_into() would modify a shared L2,
 	 * which also changes the kernel's mapping for the same pages.
 	 */
-	ensure_private_tables(domain->arch.ptables, stack_start, stack_size);
-	map_pages_into(domain->arch.ptables, stack_start, stack_start, stack_size,
-		       PTE_VALID | PTE_READ | PTE_WRITE | PTE_USER |
-		       PTE_ACCESSED | PTE_DIRTY);
+	ret = ensure_private_tables(domain->arch.ptables, stack_start, stack_size);
+	if (ret == 0) {
+		ret = map_pages_into(domain->arch.ptables, stack_start, stack_start, stack_size,
+				     PTE_VALID | PTE_READ | PTE_WRITE | PTE_USER |
+				     PTE_ACCESSED | PTE_DIRTY);
+	}
 	SFENCE_VMA_ASID(domain->arch.asid);
 	k_spin_unlock(&xlat_lock, key);
+
+	return ret;
 }
 
 #ifdef CONFIG_MEM_DOMAIN_ISOLATED_STACKS

@@ -148,7 +148,7 @@ uintptr_t z_riscv_kernel_satp(void);
 void z_riscv_mmu_map_guard_page(const struct k_thread *thread);
 #endif
 #ifdef CONFIG_USERSPACE
-void z_riscv_mmu_map_user_stack(struct k_thread *thread);
+int z_riscv_mmu_map_user_stack(struct k_thread *thread);
 #ifdef CONFIG_MEM_DOMAIN_ISOLATED_STACKS
 void z_riscv_mmu_switch_stack_perms(struct k_thread *old_thread,
 				    struct k_thread *new_thread);

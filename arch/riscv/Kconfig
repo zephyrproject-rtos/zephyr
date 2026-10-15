@@ -836,6 +836,8 @@ config MAIN_STACK_SIZE
 	default 2048 if PMP_STACK_GUARD
 
 config PRIVILEGED_STACK_SIZE
+	# page-rounded together with the guard page: less than a page wastes the rest of it
+	default 4096 if RISCV_MMU
 	default 2048 if 64BIT && ASSERT
 
 config IDLE_STACK_SIZE
@@ -998,6 +1000,7 @@ RISCV_MMU_TYPE_SV48 := riscv,sv48
 
 config RISCV_MMU
 	bool "RISC-V MMU Support"
+	default y
 	depends on RISCV_PRIVILEGED
 	depends on RISCV_S_MODE
 	depends on 64BIT
