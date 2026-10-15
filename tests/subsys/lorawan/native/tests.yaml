@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Embeint Inc
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+  tags:
+    - lorawan
+tests:
+  subsys.lorawan.native.as923:
+    extra_configs:
+      - CONFIG_LORAWAN_REGION_AS923=y
+      - CONFIG_TEST_LORAWAN_NATIVE_REGION_AS923=y
+  subsys.lorawan.native.as923.duty_cycle:
+    extra_configs:
+      - CONFIG_LORAWAN_REGION_AS923=y
+      - CONFIG_TEST_LORAWAN_NATIVE_REGION_AS923=y
+      - CONFIG_LORAWAN_NATIVE_DUTY_CYCLE=y
+  subsys.lorawan.native.eu868:
+    extra_configs:
+      - CONFIG_LORAWAN_REGION_EU868=y
+      - CONFIG_TEST_LORAWAN_NATIVE_REGION_EU868=y
+  subsys.lorawan.native.eu868.duty_cycle:
+    extra_configs:
+      - CONFIG_LORAWAN_REGION_EU868=y
+      - CONFIG_TEST_LORAWAN_NATIVE_REGION_EU868=y
+      - CONFIG_LORAWAN_NATIVE_DUTY_CYCLE=y
