@@ -188,4 +188,4 @@ def test_end_to_end_real_processes(make_edt, make_pickle, tmp_path):
     assert proc.returncode == 1
     assert "undefined reference" in proc.stderr
     assert "DT Doctor" in proc.stdout
-    assert "is disabled in" in proc.stdout
+    assert "is not enabled in" in proc.stdout
