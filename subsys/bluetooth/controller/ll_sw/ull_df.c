@@ -41,6 +41,7 @@
 #include "ull_sync_types.h"
 #include "ull_adv_types.h"
 #include "ull_tx_queue.h"
+#include "ull_cs_types.h"
 #include "ull_conn_types.h"
 #include "ull_iso_types.h"
 #include "ull_conn_iso_types.h"

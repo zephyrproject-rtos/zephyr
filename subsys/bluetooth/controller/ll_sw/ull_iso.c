@@ -48,9 +48,11 @@
 
 #include "ull_adv_types.h"
 #include "ull_sync_types.h"
+#include "ull_cs_types.h"
 #include "ull_conn_types.h"
 #include "ull_iso_types.h"
 #include "ull_conn_iso_types.h"
+
 #include "ull_llcp.h"
 
 #include "ull_internal.h"

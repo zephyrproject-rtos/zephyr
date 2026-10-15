@@ -33,8 +33,22 @@ enum llcp_proc {
 	PROC_FRAME_SPACE,
 	PROC_SUBRATE_UPDATE,
 	PROC_CONN_RATE,
+	PROC_CS,
 	/* A helper enum entry, to use in pause procedure context */
 	PROC_NONE = 0x0,
+};
+
+/* Channel Sounding sub-operation handled by a PROC_CS procedure context */
+enum llcp_cs_op {
+	LLCP_CS_OP_NONE,
+	/* Local-only completions (no over-the-air exchange) */
+	LLCP_CS_OP_READ_REMOTE_CAP,
+	LLCP_CS_OP_CREATE_CONFIG,
+	LLCP_CS_OP_SECURITY_ENABLE,
+	/* Over-the-air exchanges */
+	LLCP_CS_OP_READ_REMOTE_FAE,
+	LLCP_CS_OP_PROCEDURE_ENABLE,
+	LLCP_CS_OP_CHANNEL_MAP,
 };
 
 /* Generic IDLE state to be used across all procedures
@@ -399,6 +413,15 @@ struct proc_ctx {
 			uint16_t timeout;
 		} conn_rate;
 #endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
+		/* Used by Channel Sounding Procedure */
+		struct {
+			uint8_t op;
+			uint8_t config_id;
+			uint8_t action;
+			uint8_t state;
+			uint8_t error;
+		} cs;
 	} data;
 
 	struct {
@@ -942,6 +965,22 @@ void llcp_pdu_decode_periodic_sync_ind(struct proc_ctx *ctx, struct pdu_data *pd
 void llcp_rp_past_run(struct ll_conn *conn, struct proc_ctx *ctx, void *param);
 void llcp_rp_past_rx(struct ll_conn *conn, struct proc_ctx *ctx, struct node_rx_pdu *rx);
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+
+/*
+ * LLCP Local Channel Sounding Procedure
+ */
+void llcp_lp_cs_init_proc(struct proc_ctx *ctx);
+void llcp_lp_cs_run(struct ll_conn *conn, struct proc_ctx *ctx, void *param);
+void llcp_lp_cs_rx(struct ll_conn *conn, struct proc_ctx *ctx, struct node_rx_pdu *rx);
+void llcp_lp_cs_tx_ack(struct ll_conn *conn, struct proc_ctx *ctx, struct node_tx *tx);
+
+/*
+ * LLCP Remote Channel Sounding Procedure
+ */
+void llcp_rp_cs_init_proc(struct proc_ctx *ctx);
+void llcp_rp_cs_run(struct ll_conn *conn, struct proc_ctx *ctx, void *param);
+void llcp_rp_cs_rx(struct ll_conn *conn, struct proc_ctx *ctx, struct node_rx_pdu *rx);
+void llcp_rp_cs_tx_ack(struct ll_conn *conn, struct proc_ctx *ctx, struct node_tx *tx);
 
 #ifdef ZTEST_UNITTEST
 bool llcp_lr_is_disconnected(struct ll_conn *conn);

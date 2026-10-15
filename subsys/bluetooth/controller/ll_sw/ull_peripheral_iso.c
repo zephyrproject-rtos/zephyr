@@ -37,6 +37,7 @@
 
 #include "ll_sw/ull_tx_queue.h"
 
+#include "ull_cs_types.h"
 #include "ull_conn_types.h"
 
 #include "isoal.h"

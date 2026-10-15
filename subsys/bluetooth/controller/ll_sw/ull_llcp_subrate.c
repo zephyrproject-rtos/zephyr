@@ -59,6 +59,7 @@
 #include "ull_conn_iso_internal.h"
 
 #include "ull_conn_internal.h"
+#include "ull_cs_types.h"
 #include "ull_conn_types.h"
 
 #include "ull_internal.h"
