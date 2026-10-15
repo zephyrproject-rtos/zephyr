@@ -71,7 +71,7 @@ def test_analyzer_reports_disabled_node(edt, edt_pickle):
     proc = run_analyzer(edt_pickle, ord_symbol(edt, "dtdoctor_disabled"))
     assert proc.returncode == 0
     assert "DT Doctor" in proc.stdout
-    assert "is disabled in" in proc.stdout
+    assert "is not enabled in" in proc.stdout
     assert "dtdoctor-disabled-device" in proc.stdout
     assert "'dtdoctor,dev'" in proc.stdout
     assert "'dtdoctor-dev'" in proc.stdout
@@ -105,7 +105,7 @@ def test_wrapper_diagnoses_compile_error(
         assert "undeclared" in proc.stderr
 
     assert "DT Doctor" in proc.stdout
-    assert "is disabled in" in proc.stdout
+    assert "is not enabled in" in proc.stdout
 
 
 def test_wrapper_diagnoses_link_error(compile_cmd, edt_pickle, cc, tmp_path):
