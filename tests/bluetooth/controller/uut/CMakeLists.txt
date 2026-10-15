@@ -40,6 +40,12 @@ if(CONFIG_BT_CTLR_PERIPHERAL_ISO OR CONFIG_BT_CTLR_CENTRAL_ISO)
   )
 endif()
 
+if(CONFIG_BT_CTLR_CHANNEL_SOUNDING)
+  target_sources(uut PRIVATE
+    ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/ull_llcp_cs.c
+  )
+endif()
+
 if(CONFIG_BT_CTLR_LE_ENC)
   target_sources(uut PRIVATE
     ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/ull_llcp_enc.c
