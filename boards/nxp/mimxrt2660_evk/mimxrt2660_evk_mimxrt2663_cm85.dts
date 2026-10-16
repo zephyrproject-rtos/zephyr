@@ -211,3 +211,11 @@ nxp_mipi_i2c: &lpi2c0 {};
 &dac0 {
 	status = "okay";
 };
+
+&edma3 {
+	status = "okay";
+};
+
+&sai0 {
+	status = "okay";
+};
