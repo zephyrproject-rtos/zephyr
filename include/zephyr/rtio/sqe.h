@@ -947,11 +947,16 @@ static inline void rtio_iodev_sqe_await_signal(struct rtio_iodev_sqe *iodev_sqe,
 struct rtio_sqe_pool {
 	struct mpsc free_q;
 	const uint16_t pool_size;
-	uint16_t pool_free;
 	struct rtio_iodev_sqe *pool;
 };
 
-static inline struct rtio_iodev_sqe *rtio_sqe_pool_alloc(struct rtio_sqe_pool *pool)
+/* Take an entry out of the pool without setting ALLOCD. The slot is off the
+ * free queue, so nothing else can take it, but no handle resolves to it until
+ * ALLOCD is set. Callers that fill the submission in from untrusted memory take
+ * an entry this way, check what they copied, and set ALLOCD once it holds
+ * something they stand behind.
+ */
+static inline struct rtio_iodev_sqe *rtio_sqe_pool_prealloc(struct rtio_sqe_pool *pool)
 {
 	struct mpsc_node *node = mpsc_pop(&pool->free_q);
 
@@ -972,12 +977,21 @@ static inline struct rtio_iodev_sqe *rtio_sqe_pool_alloc(struct rtio_sqe_pool *p
 	 */
 	iodev_sqe->next = NULL;
 
+	return iodev_sqe;
+}
+
+static inline struct rtio_iodev_sqe *rtio_sqe_pool_alloc(struct rtio_sqe_pool *pool)
+{
+	struct rtio_iodev_sqe *iodev_sqe = rtio_sqe_pool_prealloc(pool);
+
+	if (iodev_sqe == NULL) {
+		return NULL;
+	}
+
 	/* Mark the slot live. The generation persists from the previous free so a
 	 * handle captured against the prior occupant no longer matches.
 	 */
 	atomic_or(&iodev_sqe->status, RTIO_SQE_ALLOCD);
-
-	pool->pool_free--;
 
 	return iodev_sqe;
 }
@@ -992,8 +1006,6 @@ static inline void rtio_sqe_pool_free(struct rtio_sqe_pool *pool, struct rtio_io
 	atomic_set(&iodev_sqe->status, gen);
 
 	mpsc_push(&pool->free_q, &iodev_sqe->q);
-
-	pool->pool_free++;
 }
 
 #if CONFIG_RTIO_SQE_PLACEMENT_DTCM
@@ -1012,7 +1024,6 @@ static inline void rtio_sqe_pool_free(struct rtio_sqe_pool *pool, struct rtio_io
 	STRUCT_SECTION_ITERABLE(rtio_sqe_pool, name) = {	\
 		.free_q = MPSC_INIT((name.free_q)),	\
 		.pool_size = sz,				\
-		.pool_free = sz,				\
 		.pool = CONCAT(_sqe_pool_, name),		\
 	}
 
