@@ -14,6 +14,10 @@
 #include <arm9/stack.h>
 #endif
 
+#if defined(CONFIG_ARM_AARCH32_MMU)
+extern int z_arm_mmu_init(bool is_primary_core);
+#endif
+
 extern FUNC_NORETURN void z_cstart(void);
 
 /**
@@ -38,6 +42,10 @@ void z_prep_c(void)
 
 #if CONFIG_ARCH_CACHE
 	arch_cache_init();
+#endif
+
+#if defined(CONFIG_ARM_AARCH32_MMU)
+	z_arm_mmu_init(true);
 #endif
 
 	z_cstart();
