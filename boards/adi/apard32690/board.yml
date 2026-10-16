@@ -7,6 +7,9 @@ board:
   vendor: adi
   socs:
     - name: max32690
+      variants:
+        - name: esp_hosted
+          cpucluster: m4
   revision:
     format: letter
     default: D
