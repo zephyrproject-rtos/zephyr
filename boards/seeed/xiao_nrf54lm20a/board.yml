@@ -2,6 +2,12 @@ board:
   name: xiao_nrf54lm20a
   full_name: XIAO nRF54LM20A
   vendor: seeed
+  revision:
+    format: major.minor.patch
+    default: "1.0.0"
+    revisions:
+    - name: "1.0.0"
+    - name: "2.0.0"
   socs:
   - name: nrf54lm20a
     variants:
@@ -9,7 +15,7 @@ board:
       cpucluster: cpuapp
 runners:
   run_once:
-    '--recover':
+    "'--recover'":
     - runners:
       - nrfjprog
       - nrfutil
@@ -19,7 +25,7 @@ runners:
         - xiao_nrf54lm20a/nrf54lm20a/cpuapp
         - xiao_nrf54lm20a/nrf54lm20a/cpuapp/ns
         - xiao_nrf54lm20a/nrf54lm20a/cpuflpr
-    '--erase':
+    "'--erase'":
     - runners:
       - nrfjprog
       - jlink
@@ -31,7 +37,7 @@ runners:
         - xiao_nrf54lm20a/nrf54lm20a/cpuapp
         - xiao_nrf54lm20a/nrf54lm20a/cpuapp/ns
         - xiao_nrf54lm20a/nrf54lm20a/cpuflpr
-    '--reset':
+    "'--reset'":
     - runners:
       - nrfjprog
       - jlink
