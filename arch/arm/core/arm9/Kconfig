@@ -8,6 +8,7 @@ config CPU_ARM926EJ_S
 	bool
 	select CPU_AARCH32_ARM9
 	select ARMV5TEJ
+	select CPU_HAS_MMU
 	help
 	  This option signifies the use of a ARM926EJ-S CPU.
 
