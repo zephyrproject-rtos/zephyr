@@ -30,6 +30,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/lorawan/packets.h>
 
 #include "mac_internal.h"
 #include <radio.h>
@@ -313,7 +314,8 @@ static void mac_do_join_airtime(struct lwan_ctx *ctx,
 	ret = ctx->region->get_tx_params(tx_dr_idx, ctx->mac.tx_power_idx, &tx_dr, &tx_power);
 	if (ret == 0) {
 		/* Get the airtime for the join request packet */
-		ret = radio_airtime_params(tx_dr.sf, tx_dr.bw, sizeof(struct pkt_join_request));
+		ret = radio_airtime_params(tx_dr.sf, tx_dr.bw,
+					   sizeof(struct lorawan_pkt_join_request));
 	}
 
 	engine_signal_result(req, ret);
