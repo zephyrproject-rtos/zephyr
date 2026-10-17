@@ -472,15 +472,12 @@ static inline void sdio_select_bus_speed(struct sd_card *card)
 	if (card->host_props.host_caps.sdr104_support &&
 		(card->cccr_flags & SDIO_SUPPORT_SDR104)) {
 		card->card_speed = SD_TIMING_SDR104;
-		card->switch_caps.uhs_max_dtr = UHS_SDR104_MAX_DTR;
 	} else if (card->host_props.host_caps.ddr50_support &&
 		(card->cccr_flags & SDIO_SUPPORT_DDR50)) {
 		card->card_speed = SD_TIMING_DDR50;
-		card->switch_caps.uhs_max_dtr = UHS_DDR50_MAX_DTR;
 	} else if (card->host_props.host_caps.sdr50_support &&
 		(card->cccr_flags & SDIO_SUPPORT_SDR50)) {
 		card->card_speed = SD_TIMING_SDR50;
-		card->switch_caps.uhs_max_dtr = UHS_SDR50_MAX_DTR;
 	} else if (card->host_props.host_caps.high_spd_support &&
 		(card->cccr_flags & SDIO_SUPPORT_HS)) {
 		card->card_speed = SD_TIMING_HIGH_SPEED;
@@ -500,27 +497,27 @@ static int sdio_set_bus_speed(struct sd_card *card)
 	switch (card->card_speed) {
 	/* Set bus clock speed */
 	case SD_TIMING_SDR104:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
+		bus_clock = UHS_SDR104_MAX_DTR;
 		target_speed = SDIO_CCCR_SPEED_SDR104;
 		timing = SDHC_TIMING_SDR104;
 		break;
 	case SD_TIMING_DDR50:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
+		bus_clock = UHS_DDR50_MAX_DTR;
 		target_speed = SDIO_CCCR_SPEED_DDR50;
 		timing = SDHC_TIMING_DDR50;
 		break;
 	case SD_TIMING_SDR50:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
+		bus_clock = UHS_SDR50_MAX_DTR;
 		target_speed = SDIO_CCCR_SPEED_SDR50;
 		timing = SDHC_TIMING_SDR50;
 		break;
 	case SD_TIMING_HIGH_SPEED:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.hs_max_dtr);
+		bus_clock = card->switch_caps.hs_max_dtr;
 		target_speed = SDIO_CCCR_SPEED_SDR25;
 		timing = SDHC_TIMING_HS;
 		break;
 	case SD_TIMING_DEFAULT:
-		bus_clock = MIN(card->host_props.f_max, MHZ(25));
+		bus_clock = MHZ(25);
 		target_speed = SDIO_CCCR_SPEED_SDR12;
 		timing = SDHC_TIMING_LEGACY;
 		break;
@@ -528,6 +525,7 @@ static int sdio_set_bus_speed(struct sd_card *card)
 		/* No need to change bus speed */
 		return 0;
 	}
+	bus_clock = MIN(card->host_props.f_max, bus_clock);
 	/* Read the bus speed register */
 	ret = sdio_io_rw_direct(card, SDIO_IO_READ, SDIO_FUNC_NUM_0,
 		SDIO_CCCR_SPEED, 0, &speed_reg);
