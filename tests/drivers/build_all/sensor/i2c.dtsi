@@ -1773,3 +1773,8 @@ test_i2c_scd30: scd30@e6 {
 	reg = <0xe6>;
 	measurement-interval = <2>;
 };
+
+test_i2c_opt4048: opt4048@e7 {
+	compatible = "ti,opt4048";
+	reg = <0xe7>;
+};
