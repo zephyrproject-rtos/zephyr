@@ -87,6 +87,13 @@ static const struct lwan_dr_params ru864_dr_table[] = {
 
 static int64_t ru864_available_at;
 
+#if defined(CONFIG_ZTEST)
+static void ru864_reset(void)
+{
+	ru864_available_at = 0;
+}
+#endif /* CONFIG_ZTEST */
+
 static bool ru864_band_available(void)
 {
 	return ru864_available_at <= k_uptime_get();
@@ -507,4 +514,7 @@ const struct lwan_region_ops ru864_ops = {
 	.select_join_channel = ru864_select_join_channel,
 	.select_data_channel = ru864_select_data_channel,
 	.record_tx = ru864_record_tx,
+#if defined(CONFIG_ZTEST)
+	.reset = ru864_reset,
+#endif /* CONFIG_ZTEST */
 };

@@ -266,15 +266,22 @@ static int au915_select_data_channel(const struct lwan_channel *ch, size_t count
 	return lwan_fixed_select_in_range(ch, count, 0, count, dr, freq);
 }
 
+static struct lwan_fixed_join_cursor au915_join_cursor;
+
+#if defined(CONFIG_ZTEST)
+static void au915_reset(void)
+{
+	au915_join_cursor = (struct lwan_fixed_join_cursor){0};
+}
+#endif /* CONFIG_ZTEST */
+
 static int au915_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
 				     uint8_t *dr, int32_t *delay_ms)
 {
-	static struct lwan_fixed_join_cursor cursor;
-
 	ARG_UNUSED(delay_ms);
 
-	return lwan_fixed_select_join_channel(&au915_plan, &cursor, ch, count, AU915_JOIN_DR_125,
-					      AU915_JOIN_DR_500, freq, dr);
+	return lwan_fixed_select_join_channel(&au915_plan, &au915_join_cursor, ch, count,
+					      AU915_JOIN_DR_125, AU915_JOIN_DR_500, freq, dr);
 }
 
 static void au915_record_tx(uint32_t freq, uint32_t airtime_ms)
@@ -302,4 +309,7 @@ const struct lwan_region_ops au915_ops = {
 	.select_join_channel = au915_select_join_channel,
 	.select_data_channel = au915_select_data_channel,
 	.record_tx = au915_record_tx,
+#if defined(CONFIG_ZTEST)
+	.reset = au915_reset,
+#endif /* CONFIG_ZTEST */
 };

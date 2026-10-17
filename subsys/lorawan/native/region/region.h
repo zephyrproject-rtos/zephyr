@@ -309,6 +309,11 @@ struct lwan_region_ops {
 	int (*get_dwell_rx1_params)(uint32_t tx_freq, uint8_t tx_dr,
 				    uint8_t offset, uint32_t *rx1_freq,
 				    struct lwan_dr_params *p);
+
+#if defined(CONFIG_ZTEST)
+	/** Reset region state to its boot-time defaults. */
+	void (*reset)(void);
+#endif /* CONFIG_ZTEST */
 };
 
 struct lwan_ctx;
