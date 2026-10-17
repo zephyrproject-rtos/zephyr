@@ -146,6 +146,13 @@ static const uint8_t as923_dl_dwell_rx1_dr[AS923_DR_COUNT][AS923_MAX_RX1_DR_OFFS
 
 static int64_t as923_available_at;
 
+#if defined(CONFIG_ZTEST)
+static void as923_reset(void)
+{
+	as923_available_at = 0;
+}
+#endif /* CONFIG_ZTEST */
+
 static bool as923_band_available(void)
 {
 	return as923_available_at <= k_uptime_get();
@@ -602,4 +609,7 @@ const struct lwan_region_ops as923_ops = {
 	.select_join_channel = as923_select_join_channel,
 	.select_data_channel = as923_select_data_channel,
 	.record_tx = as923_record_tx,
+#if defined(CONFIG_ZTEST)
+	.reset = as923_reset,
+#endif /* CONFIG_ZTEST */
 };
