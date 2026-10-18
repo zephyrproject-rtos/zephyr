@@ -9,3 +9,7 @@ project(test_udc_driver)
 target_sources(app PRIVATE
     src/main.c
 )
+
+if(CONFIG_UDC_SKELETON)
+  target_include_directories(app PRIVATE ${ZEPHYR_BASE}/drivers/usb/udc)
+endif()
