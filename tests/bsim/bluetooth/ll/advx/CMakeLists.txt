@@ -19,9 +19,11 @@ target_sources(app PRIVATE
   "src/connect.c"
   "src/connect_cancel.c"
   "src/test_aux_connect.c"
+  "src/test_aux_connect_preempt.c"
 )
 
 zephyr_include_directories(
+  ${ZEPHYR_BASE}
   ${BSIM_COMPONENTS_PATH}/libUtilv1/src/
   ${BSIM_COMPONENTS_PATH}/libPhyComv1/src/
   ${ZEPHYR_BASE}/subsys/bluetooth/controller/include
@@ -32,3 +34,10 @@ zephyr_include_directories(
 set_source_files_properties(${ZEPHYR_BASE}/subsys/bluetooth/host/scan.c
   DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
   PROPERTIES COMPILE_DEFINITIONS bt_hci_le_adv_ext_report=real_bt_hci_le_adv_ext_report)
+
+# src/test_aux_connect_preempt.c recognizes the AUX_CONNECT_RSP in its own
+# radio_pkt_tx_set(), which hands the packet on to the one of the radio HAL
+set_source_files_properties(
+  ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/nordic/hal/nrf5/radio/radio.c
+  DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/nordic
+  PROPERTIES COMPILE_DEFINITIONS radio_pkt_tx_set=real_radio_pkt_tx_set)
