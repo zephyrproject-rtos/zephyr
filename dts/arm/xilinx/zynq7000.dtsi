@@ -217,6 +217,14 @@
 			status = "disabled";
 		};
 
+		swdt: watchdog@f8005000 {
+			compatible = "cdns,wdt-r1p2";
+			reg = <0xf8005000 0x1000>;
+			interrupts = <GIC_SPI 9 IRQ_TYPE_EDGE
+				      IRQ_DEFAULT_PRIORITY>;
+			status = "disabled";
+		};
+
 		arch_timer: timer@f8f00200 {
 			compatible = "arm,armv8-timer";
 			reg = <0xf8f00200 0x1c>;
