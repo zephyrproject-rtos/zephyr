@@ -509,6 +509,11 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* USB device
+
+  * The :ref:`usb_device_stack_next` now supports Synopsys DWC3 controllers in device mode
+    at up to high speed, with control, bulk, and interrupt transfers.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
