@@ -1335,6 +1335,11 @@ Tracing
   which has no framing, still decodes. One taken from the development tree while it prefixed
   every event with a stream id and a size does not.
 
+* The ``thread_switched_in`` and ``thread_switched_out`` CTF events carry the priority of the
+  thread in a new ``prio`` field. A tool that parses these events itself has to read it, and a
+  capture taken before the change has to be read with the metadata of the tree it came from,
+  which :zephyr_file:`scripts/tracing/trace_viewer.py` takes with ``--metadata``.
+
 * An application overriding the CTF timestamp with
   :kconfig:option:`CONFIG_TRACING_CTF_CONFIGURABLE_TIMESTAMP` now overrides
   ``tracing_timestamp_get()`` rather than ``ctf_top_timestamp_get()``, which no longer exists.
