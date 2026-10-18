@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/drivers/virtio/virtqueue.h>
+#include <zephyr/drivers/virtio/virtio_config.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
@@ -80,13 +81,71 @@ int virtq_create(struct virtq *v, size_t max_size)
 	return 0;
 }
 
+static void virtq_publish_available(struct virtq *v, uint16_t idx)
+{
+	barrier_dmem_fence_full();
+	v->avail->idx = sys_cpu_to_le16((uint16_t)(idx + 1U));
+}
+
 static void virtq_add_available(struct virtq *v, uint16_t desc_idx)
 {
 	uint16_t idx = sys_le16_to_cpu(v->avail->idx);
 
 	v->avail->ring[idx & (v->num - 1)] = sys_cpu_to_le16(desc_idx);
+	virtq_publish_available(v, idx);
+}
+
+static void virtq_set_buffer(struct virtq_desc *desc, const struct virtq_buf *buf)
+{
+	desc->addr = sys_cpu_to_le64(k_mem_phys_addr(buf->addr));
+	desc->len = sys_cpu_to_le32(buf->len);
+}
+
+int z_virtq_poll_tx_init(struct virtq *v, virtq_receive_callback cb, void *opaque)
+{
+	uint16_t desc;
+	int ret;
+
+	if (v->num != 1U) {
+		return -ENOTSUP;
+	}
+
+	ret = virtq_get_free_desc(v, &desc, K_NO_WAIT);
+	if (ret != 0) {
+		return ret;
+	}
+
+	v->recv_cbs[desc].cb = cb;
+	v->recv_cbs[desc].opaque = opaque;
+	if (cb == NULL) {
+		v->avail->flags = sys_cpu_to_le16(VIRTQ_AVAIL_F_NO_INTERRUPT);
+	}
+	v->avail->ring[0] = sys_cpu_to_le16(desc);
+	(void)atomic_set(&v->poll_only, 1);
+	return 0;
+}
+
+bool z_virtq_poll_tx_ready(const struct virtq *v)
+{
+	const volatile struct virtq_used *used = v->used;
+	uint16_t used_idx = used->idx;
+
+	if (sys_le16_to_cpu(used_idx) != sys_le16_to_cpu(v->avail->idx)) {
+		return false;
+	}
+
+	/* Observe completion before the caller reuses the buffer or descriptor. */
 	barrier_dmem_fence_full();
-	v->avail->idx = sys_cpu_to_le16(idx + 1);
+	return true;
+}
+
+void z_virtq_poll_tx_submit(struct virtq *v, const struct virtq_buf *buf)
+{
+	uint16_t desc = sys_le16_to_cpu(v->avail->ring[0]);
+
+	virtq_set_buffer(&v->desc[desc], buf);
+	/* The ISR also reads the reserved ring entry. Leave it unchanged. */
+	virtq_publish_available(v, sys_le16_to_cpu(v->avail->idx));
 }
 
 static void virtq_return_desc_chain(struct virtq *v, uint16_t head, uint16_t count)
@@ -145,8 +204,7 @@ int virtq_add_buffer_chain(
 		} else {
 			v->desc[desc].next = 0;
 		}
-		v->desc[desc].addr = sys_cpu_to_le64(k_mem_phys_addr(bufs[buf_n].addr));
-		v->desc[desc].len = sys_cpu_to_le32(bufs[buf_n].len);
+		virtq_set_buffer(&v->desc[desc], &bufs[buf_n]);
 		v->desc[desc].flags = sys_cpu_to_le16(flags);
 
 		if (prev_desc != VIRTQ_DESC_NEXT_SENTINEL) {

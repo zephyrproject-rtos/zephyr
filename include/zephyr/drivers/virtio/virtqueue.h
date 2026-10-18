@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -72,7 +73,8 @@ struct virtq_desc {
  */
 struct virtq_avail {
 	/**
-	 * ring flags, e.g. VIRTQ_AVAIL_F_NO_INTERRUPT, currently unused
+	 * Ring flags. VIRTQ_AVAIL_F_NO_INTERRUPT asks the device to suppress
+	 * completion interrupts for this queue.
 	 */
 	uint16_t flags;
 	/**
@@ -183,6 +185,19 @@ struct virtq {
 	 * after receiving virtqueue interrupt
 	 */
 	uint16_t last_used_idx;
+
+	/**
+	 * When set, the queue owner polls the used ring and retains descriptors
+	 * across submissions. The shared ISR may notify the owner of completions
+	 * but must never reclaim the descriptor.
+	 *
+	 * virtq_create() clears this flag. Set it with z_virtq_poll_tx_init()
+	 * before virtio_finalize_init(). A shared IRQ can run during setup,
+	 * so the ISR reads the flag atomically. Keep it unchanged while the
+	 * device is active.
+	 */
+	atomic_t poll_only;
+
 	/**
 	 * Stack containing indexes of free descriptors. Because virtio devices are
 	 * not required to use received descriptors in order (see 2.7.9) unless
@@ -332,6 +347,46 @@ void virtq_add_free_desc(struct virtq *v, uint16_t desc_idx);
  * @return 0 or error code on failure
  */
 int virtq_get_free_desc(struct virtq *v, uint16_t *desc_idx, k_timeout_t timeout);
+
+/** @cond INTERNAL_HIDDEN */
+
+/**
+ * @brief Reserve the sole descriptor of a new TX queue for polled submissions.
+ *
+ * Call after virtq_create() and before virtio_finalize_init(). The owner must
+ * serialize readiness checks and submissions and must not mix them with
+ * virtq_add_buffer_chain() on this queue.
+ *
+ * @param v Newly created queue.
+ * @param cb Optional ISR callback for completed submissions. Completions may
+ *           be coalesced and the used length is zero for this TX queue.
+ * @param opaque Callback argument, valid for the lifetime of the queue.
+ * @retval 0 Descriptor reserved until the queue is reinitialized.
+ * @retval -ENOTSUP Queue size is not one.
+ * @retval -EBUSY Descriptor is already in use.
+ */
+int z_virtq_poll_tx_init(struct virtq *v, virtq_receive_callback cb, void *opaque);
+
+/**
+ * @brief Check whether the owner can reuse the TX buffer and descriptor.
+ *
+ * @param v Queue initialized by z_virtq_poll_tx_init().
+ * @return True when the device has no outstanding transfer on this queue.
+ */
+bool z_virtq_poll_tx_ready(const struct virtq *v);
+
+/**
+ * @brief Publish a buffer after z_virtq_poll_tx_ready() returns true.
+ *
+ * The caller must notify the device after submission.
+ *
+ * @param v Queue initialized by z_virtq_poll_tx_init().
+ * @param buf Buffer description. Keep the referenced data valid and unchanged
+ *            until the queue is ready again.
+ */
+void z_virtq_poll_tx_submit(struct virtq *v, const struct virtq_buf *buf);
+
+/** @endcond */
 
 /**
  * @}
