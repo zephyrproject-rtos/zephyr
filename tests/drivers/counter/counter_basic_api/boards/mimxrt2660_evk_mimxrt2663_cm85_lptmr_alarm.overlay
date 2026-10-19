@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&lptmr1 {
+	status = "okay";
+};
+
+&lptmr2 {
+	status = "okay";
+};
+
+&lptmr0 {
+	status = "okay";
+};
