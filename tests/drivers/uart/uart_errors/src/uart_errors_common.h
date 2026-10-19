@@ -27,6 +27,7 @@ void reset_rx_state(void);
 void receiver_shutdown(void);
 void start_receiver(bool hwfc, enum uart_config_parity parity, bool two_stop_bits);
 
+bool hwfc_supported(const struct device *dev);
 void uart_pair_configure(bool hwfc, enum uart_config_parity parity, bool two_stop_bits);
 
 void reconfigure(const struct device *dev, enum uart_config_parity parity, bool set_parity,
