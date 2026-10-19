@@ -65,6 +65,8 @@ enum uhc_dwc2_channel_event {
 	UHC_DWC2_CHANNEL_DO_REWIND,
 	/* The channel is periodic, active and wait for scheduling. Channel is now halted */
 	UHC_DWC2_CHANNEL_DO_WAIT_SOF,
+	/* Need to give the channel to a waiting transfer. Channel is now halted */
+	UHC_DWC2_CHANNEL_DO_PARK,
 	/* The transfer was cancelled. Channel is now halted */
 	UHC_DWC2_CHANNEL_EVENT_CANCELLED,
 };
@@ -124,6 +126,8 @@ struct uhc_dwc2_channel {
 	uint8_t error_count;
 	/* Set while a halt was initiated to cancel the transfer. */
 	bool halt_cancel;
+	/* Set while a halt was initiated to give the channel to a waiting transfer */
+	bool halt_park;
 	/* Used to save pending completion bits, while waiting channel to be halted. */
 	uint32_t hcint_cplt_pending;
 	/* Cached pointer to channel registers */
@@ -156,6 +160,8 @@ struct uhc_dwc2_data {
 	uint32_t max_pktcnt;
 	/* Number of channels currently not claimed */
 	uint32_t free_chs;
+	/* Transfers wait for a channel, see submit_pending() */
+	atomic_t waiting;
 	/* Root port does the debounce of connection/disconnection */
 	bool debouncing;
 	/* Root port has an attached device */
@@ -924,6 +930,7 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 					  struct uhc_dwc2_channel *const ch,
 					  uint32_t hcint)
 {
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	uint32_t ch_events = 0;
 
 	if (hcint & USB_DWC2_HCINT_CHHLTD) {
@@ -961,6 +968,9 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 			LOG_DBG("IN channel%d toggle error, HCINT 0x%08x", ch->index, hcint);
 			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REINIT);
 			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REWIND);
+		} else if (ch->halt_park) {
+			/* Halted on a NAK, the channel goes to a waiting transfer */
+			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_PARK);
 		} else {
 			/* The channel halted without reporting a reason. Fail the
 			 * transfer instead of leaving the caller waiting.
@@ -968,6 +978,18 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 			LOG_ERR("IN channel%d halted, HCINT 0x%08x", ch->index, hcint);
 			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_RELEASE);
 			ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_ERROR);
+		}
+	} else if ((hcint & USB_DWC2_HCINT_NAK) && ch->xfer->type == USB_EP_TYPE_BULK) {
+		/*
+		 * NAK is unmasked while transfers wait for a channel (see
+		 * submit_pending()): if they still do, halt the channel and give
+		 * it to one of them. The core retries a NAKed bulk IN by itself.
+		 */
+		sys_clear_bits((mem_addr_t)&ch->regs->hcintmsk, USB_DWC2_HCINT_NAK);
+		if (atomic_get(&priv->waiting) && !ch->halt_park) {
+			ch->halt_park = true;
+			sys_set_bits((mem_addr_t)&ch->regs->hcchar,
+				     USB_DWC2_HCCHAR_CHENA | USB_DWC2_HCCHAR_CHDIS);
 		}
 	} else if (hcint & (USB_DWC2_HCINT_ACK | USB_DWC2_HCINT_NAK | USB_DWC2_HCINT_DTGERR)) {
 		ch->error_count = 0;
@@ -1323,7 +1345,8 @@ static int ch_configure(const struct device *const dev, struct uhc_dwc2_channel 
 	/* Enable channel interrupt in the core */
 	sys_set_bits((mem_addr_t)&base->haintmsk, BIT(ch->index));
 
-	hcintmsk = sys_read32((mem_addr_t)&ch->regs->hcintmsk);
+	/* Nothing an earlier transfer unmasked (NAK) carries over */
+	hcintmsk = 0U;
 
 	/* Enable transfer complete and channel halted interrupts */
 	hcintmsk |= USB_DWC2_HCINT_XFERCOMPL;
@@ -1561,6 +1584,7 @@ static void ch_free(const struct device *dev, struct uhc_dwc2_channel *const ch)
 	ch->data = NULL;
 
 	ch->halt_cancel = false;
+	ch->halt_park = false;
 	priv->free_chs++;
 
 	LOG_DBG("Released channel%d", ch->index);
@@ -1885,6 +1909,7 @@ static void ch_reinit(const struct device *dev,
 
 	/* Clear old channel interrupts before re-enabling. */
 	sys_write32(0xFFFFFFFFU, (mem_addr_t)&ch->regs->hcint);
+	ch->halt_park = false;
 
 	/* TODO: check, if it might be a good this to do anything before the re-init */
 
@@ -2301,6 +2326,45 @@ static bool xfer_is_due(const struct device *const dev, const struct uhc_transfe
 	return periodic_frame_overrun(next_frame, data->scheduled_frame);
 }
 
+/* Whether another transfer of the endpoint is on a channel or parked */
+static bool ep_is_busy(struct uhc_dwc2_data *const priv, const struct uhc_transfer *const xfer)
+{
+	struct uhc_dwc2_channel_data *data = ch_data_find(priv, xfer->udev->addr, xfer->ep);
+
+	if (data != NULL && data->parked != NULL && data->parked != xfer) {
+		return true;
+	}
+
+	for (uint32_t idx = 0; idx < priv->numhstchnl; idx++) {
+		const struct uhc_transfer *const active = priv->ch[idx].xfer;
+
+		if (active != NULL && active->udev->addr == xfer->udev->addr &&
+		    active->ep == xfer->ep) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Transfers wait for a channel: a bulk IN endpoint that NAKs, a device with
+ * nothing to send, gives its channel back (see ch_handle_in_bulk_control()).
+ */
+static void ch_unmask_nak(const struct device *const dev)
+{
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+
+	for (uint32_t idx = 0; idx < priv->numhstchnl; idx++) {
+		struct uhc_dwc2_channel *const ch = &priv->ch[idx];
+
+		if (ch->xfer != NULL && ch->xfer->type == USB_EP_TYPE_BULK &&
+		    USB_EP_DIR_IS_IN(ch->xfer->ep) && !ch->halt_cancel && !ch->halt_park) {
+			sys_set_bits((mem_addr_t)&ch->regs->hcintmsk, USB_DWC2_HCINT_NAK);
+		}
+	}
+}
+
 static bool xfer_is_active(struct uhc_dwc2_data *const priv,
 			   const struct uhc_transfer *const xfer)
 {
@@ -2327,18 +2391,15 @@ static void submit_pending(const struct device *const dev)
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct uhc_data *const data = dev->data;
 	struct uhc_transfer *xfer, *tmp;
+	bool waiting = false;
 	int ret;
 
 	if (!priv->has_device) {
+		(void)atomic_set(&priv->waiting, false);
 		return;
 	}
 
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
-		/* No channel can be claimed, stop walking the queue */
-		if (priv->free_chs == 0) {
-			break;
-		}
-
 		/* Skip transfers already assigned to a channel */
 		if (xfer_is_active(priv, xfer)) {
 			continue;
@@ -2346,6 +2407,15 @@ static void submit_pending(const struct device *const dev)
 
 		/* A parked interrupt transfer waits for its next poll */
 		if (!xfer_is_due(dev, xfer)) {
+			continue;
+		}
+
+		/* No channel can be claimed: does this transfer wait for one? */
+		if (priv->free_chs == 0) {
+			if (xfer->err != -ECONNRESET && !ep_is_busy(priv, xfer)) {
+				waiting = true;
+				break;
+			}
 			continue;
 		}
 
@@ -2360,6 +2430,11 @@ static void submit_pending(const struct device *const dev)
 			LOG_ERR("Dropping xfer %p, submit failed: %d", (void *)xfer, ret);
 			uhc_xfer_return(dev, xfer, ret);
 		}
+	}
+
+	(void)atomic_set(&priv->waiting, waiting);
+	if (waiting) {
+		ch_unmask_nak(dev);
 	}
 }
 
@@ -2477,6 +2552,10 @@ static void ch_handle_events(const struct device *dev, struct uhc_dwc2_channel *
 		ch_release(dev, ch);
 
 		uhc_xfer_return(dev, xfer, err);
+	} else if (events & BIT(UHC_DWC2_CHANNEL_DO_PARK)) {
+		/* Keep what was received and the toggle, the transfer resumes later */
+		ch_rewind_bulk(ch);
+		ch_park(dev, ch);
 	} else {
 		/* Reinit/rewind transfer */
 		if (events & BIT(UHC_DWC2_CHANNEL_DO_REWIND)) {
