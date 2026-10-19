@@ -270,6 +270,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	struct usb_setup_packet setup = {0};
 	struct usbip_cmd_node *cmd_nd;
 	struct net_buf *buf = NULL;
+	unsigned int key;
 	uint8_t ep;
 	int ret;
 
@@ -323,18 +324,31 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 
 	if (k_mem_slab_alloc(&usbip_slab, (void **)&cmd_nd, K_MSEC(1000)) != 0) {
 		LOG_ERR("Failed to allocate slab");
-		net_buf_unref(buf);
+		if (buf != NULL) {
+			net_buf_unref(buf);
+		}
+
 		return -ENOMEM;
 	}
 
 	/* Make a copy of the command and add it to the backlog */
 	memcpy(&cmd_nd->cmd, cmd, sizeof(struct usbip_command));
 	cmd_nd->ctx = dev_ctx;
+	key = irq_lock();
 	sys_dlist_append(&dev_ctx->dlist, &cmd_nd->node);
+	irq_unlock(key);
 
 	ret = usbip_submit_req(cmd_nd, ep, &setup, buf);
 	if (ret != 0) {
 		LOG_ERR("Failed to submit request %d", ret);
+		key = irq_lock();
+		sys_dlist_remove(&cmd_nd->node);
+		irq_unlock(key);
+		k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
+		if (buf != NULL) {
+			net_buf_unref(buf);
+		}
+
 		return ret;
 	}
 
