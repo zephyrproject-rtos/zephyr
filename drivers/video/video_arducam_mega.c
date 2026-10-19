@@ -1086,7 +1086,8 @@ static int arducam_mega_set_ctrl(const struct device *dev, uint32_t id)
 
 	switch (id) {
 	case VIDEO_CID_EXPOSURE_AUTO:
-		return arducam_mega_set_exposure_enable(dev, ctrls[MEGA_CTRL_EXP_AUTO].val);
+		return arducam_mega_set_exposure_enable(
+			dev, ctrls[MEGA_CTRL_EXP_AUTO].val == VIDEO_EXPOSURE_AUTO);
 	case VIDEO_CID_EXPOSURE:
 		return arducam_mega_set_exposure(dev, ctrls[MEGA_CTRL_EXPOSURE].val);
 	case VIDEO_CID_AUTOGAIN:
@@ -1299,7 +1300,9 @@ static int arducam_mega_init(const struct device *dev)
 				.range = {.max = 65535}},                                          \
 			[MEGA_CTRL_WHITEBALAUTO] = {.id = VIDEO_CID_AUTO_WHITE_BALANCE},           \
 			[MEGA_CTRL_EXP_AUTO] = {.id = VIDEO_CID_EXPOSURE_AUTO,                     \
-				.range = {.max = 1}},                                              \
+				.range = {.min = VIDEO_EXPOSURE_AUTO,                              \
+					  .max = VIDEO_EXPOSURE_MANUAL,                            \
+					  .def = VIDEO_EXPOSURE_AUTO}},                            \
 			[MEGA_CTRL_EXPOSURE] = {.id = VIDEO_CID_EXPOSURE,                          \
 				.range = {.max = 30000}},                                          \
 			[MEGA_CTRL_GAIN] = {.id = VIDEO_CID_GAIN, .range = {.max = 1023}},         \
