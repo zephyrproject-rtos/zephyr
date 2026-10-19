@@ -262,6 +262,12 @@ Libraries / Subsystems
       the cache, and new events report added and removed entries. The hostap backend
       implements import, export, and selective flush. (:github:`115470`)
 
+* Poweroff
+
+  * :c:func:`sys_poweroff` calls a new weak :c:func:`z_sys_pre_poweroff` hook before interrupts are
+    locked, so SoCs can run shutdown steps that need thread context (for example coordinating
+    another core or external power control). The default implementation is empty.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
