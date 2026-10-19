@@ -332,6 +332,7 @@
 			interrupt-names = "UULP";
 			gpio-controller;
 			#gpio-cells = <2>;
+			wakeup-ctrls = <&wuc0 SIWX91X_WUC_GPIO>;
 			ngpios = <4>;
 			clocks = <&cmu_aon SIWX91X_CLK_UULP_GPIO>;
 			status = "okay";

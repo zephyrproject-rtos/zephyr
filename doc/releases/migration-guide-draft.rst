@@ -448,6 +448,14 @@ Flash
   :kconfig:option:`CONFIG_ESP32_FLASH_ENCRYPTION`, defined by the ESP32 flash driver. The old name
   is kept as a deprecated option and will be removed in a future release.
 
+GPIO
+====
+
+* The Silicon Labs SiWx91x UULP GPIO driver now uses the Zephyr WUC API
+  directly to set GPIO as wakeup source. Applications configuring an interrupt with
+  ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
+  otherwise the interrupt configuration returns ``-ENOTSUP``.
+
 I2S
 ===
 
