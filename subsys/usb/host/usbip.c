@@ -40,6 +40,11 @@ static struct k_thread usbip_thread;
 #define USBIP_DEFAULT_PATH	"/sys/bus/usb/devices/usb1/"
 
 #define USBIP_EXPORTED		BIT(0)
+/* The exported device has been removed */
+#define USBIP_REMOVED		BIT(1)
+
+/* How often a connection waiting for a command checks for the device removal */
+#define USBIP_IDLE_CHECK_MS	250
 
 /*
  * Context of the exported device. It is a host class instance, the host
@@ -182,7 +187,7 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 		goto usbip_req_cb_error;
 	}
 
-	if (!k_event_wait(&dev_ctx->event, USBIP_EXPORTED, false, K_NO_WAIT) ||
+	if (k_event_test(&dev_ctx->event, USBIP_EXPORTED | USBIP_REMOVED) != USBIP_EXPORTED ||
 	    cmd_nd->session != dev_ctx->session) {
 		LOG_WRN("Connection closed, drop completed seqnum %u", cmd->hdr.seqnum);
 		goto usbip_req_cb_error;
@@ -368,7 +373,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	/* The device cannot be removed until the transfer is queued */
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
 
-	if (dev_ctx->udev == NULL) {
+	if (dev_ctx->udev == NULL || k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
 		ret = -ENODEV;
 	} else {
 		key = irq_lock();
@@ -442,8 +447,28 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 
 static int usbip_handle_cmd(struct usbip_dev_ctx *const dev_ctx)
 {
+	struct zsock_pollfd pfd = {
+		.fd = dev_ctx->connfd,
+		.events = ZSOCK_POLLIN,
+	};
 	struct usbip_command cmd;
 	int ret;
+
+	/*
+	 * Wait for the next command. The removal of the device shuts the
+	 * socket down for reading, which ends the wait. Not all sockets
+	 * support it, check for the removal periodically as well.
+	 */
+	do {
+		if (k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
+			return -ENODEV;
+		}
+
+		ret = zsock_poll(&pfd, 1, USBIP_IDLE_CHECK_MS);
+		if (ret < 0) {
+			return -errno;
+		}
+	} while (ret == 0);
 
 	ret = zsock_recv(dev_ctx->connfd, &cmd.hdr, sizeof(cmd.hdr), ZSOCK_MSG_WAITALL);
 	if (ret <= 0) {
@@ -480,6 +505,21 @@ static void usbip_dequeue_all(struct usbip_dev_ctx *const dev_ctx)
 	irq_unlock(key);
 }
 
+static void usbip_close(struct usbip_dev_ctx *const dev_ctx)
+{
+	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+	/* On removal, the pending transfers have already been dequeued */
+	if (!k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
+		usbip_dequeue_all(dev_ctx);
+	}
+
+	zsock_close(dev_ctx->connfd);
+	k_event_clear(&dev_ctx->event, USBIP_EXPORTED);
+
+	k_mutex_unlock(&dev_ctx->lock);
+}
+
 static void usbip_thread_cmd(void *const a, void *const b, void *const c)
 {
 	struct usbip_dev_ctx *dev_ctx = a;
@@ -492,10 +532,8 @@ static void usbip_thread_cmd(void *const a, void *const b, void *const c)
 		ret = usbip_handle_cmd(dev_ctx);
 
 		if (ret) {
-			usbip_dequeue_all(dev_ctx);
-			zsock_close(dev_ctx->connfd);
+			usbip_close(dev_ctx);
 			LOG_INF("CMD connection closed, errno %d", ret);
-			k_event_set_masked(&dev_ctx->event, 0, USBIP_EXPORTED);
 		}
 	}
 }
@@ -531,6 +569,14 @@ static int usbip_class_removed(struct usbh_class_data *const c_data)
 	struct usbip_dev_ctx *const dev_ctx = c_data->priv;
 
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+	if (k_event_test(&dev_ctx->event, USBIP_EXPORTED)) {
+		/* Reading from the socket returns end of file, the connection is closed */
+		usbip_dequeue_all(dev_ctx);
+		k_event_post(&dev_ctx->event, USBIP_REMOVED);
+		(void)zsock_shutdown(dev_ctx->connfd, ZSOCK_SHUT_RD);
+	}
+
 	dev_ctx->udev = NULL;
 	k_mutex_unlock(&dev_ctx->lock);
 
@@ -734,6 +780,7 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
 	dev_ctx->connfd = connfd;
 	dev_ctx->session++;
+	k_event_clear(&dev_ctx->event, USBIP_REMOVED);
 	k_event_post(&dev_ctx->event, USBIP_EXPORTED);
 	k_mutex_unlock(&dev_ctx->lock);
 
