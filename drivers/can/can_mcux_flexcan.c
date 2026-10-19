@@ -66,6 +66,7 @@ struct mcux_flexcan_config {
 
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
+	clock_control_subsys_t clock_cfg;
 	uint32_t clk_source;
 	uint32_t number_of_mb;
 	uint32_t rx_mb;
@@ -1265,6 +1266,8 @@ static int mcux_flexcan_init(const struct device *dev)
 {
 	const struct mcux_flexcan_config *config = dev->config;
 	struct mcux_flexcan_data *data = dev->data;
+	clock_control_subsys_t clock_cfg =
+		config->clock_cfg != NULL ? config->clock_cfg : config->clock_subsys;
 	CAN_Type *base;
 	flexcan_config_t flexcan_config;
 	uint32_t clock_freq;
@@ -1282,14 +1285,10 @@ static int mcux_flexcan_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	err = clock_control_configure(config->clock_dev, config->clock_subsys, NULL);
-	if (err) {
-		/* Check if error is due to lack of support */
-		if (err != -ENOSYS) {
-			/* Real error occurred */
-			LOG_ERR("Failed to configure clock: %d", err);
-			return err;
-		}
+	err = clock_control_configure(config->clock_dev, clock_cfg, NULL);
+	if (err && (config->clock_cfg != NULL || err != -ENOSYS)) {
+		LOG_ERR("Failed to configure clock: %d", err);
+		return err;
 	}
 
 #if FSL_SDK_DISABLE_DRIVER_CLOCK_CONTROL
@@ -1570,7 +1569,8 @@ static DEVICE_API(can, mcux_flexcan_api_encbt) __maybe_unused = {
 	.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(id, name),	\
 	.clk_source = 0U
 
-#define FLEXCAN_INST_CLOCKS(id)							\
+#define FLEXCAN_INST_CLOCKS(id)                                                                    \
+	.clock_cfg = (clock_control_subsys_t)DT_INST_PHA_BY_NAME_OR(id, clocks, source, name, 0),  \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(id, clk_source),			\
 		(FLEXCAN_INST_CLOCKS_FROM_CLK_SOURCE(id)),			\
 		(FLEXCAN_INST_CLOCKS_NO_CLK_SOURCE(id)))

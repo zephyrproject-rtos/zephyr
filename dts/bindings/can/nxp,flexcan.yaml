@@ -22,6 +22,11 @@ properties:
     description: |
       Required if the "clk-source" property is present.
 
+      The optional "source" clock provides CAN engine clock root configuration and must use
+      the same clock controller as the CAN engine clock. When present, it is used for clock
+      configuration instead of the CAN engine clock specifier. The CAN engine clock specifier
+      is still used to enable the clock and read its rate.
+
   clk-source:
     type: int
     enum:
