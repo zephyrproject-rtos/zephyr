@@ -80,6 +80,27 @@ static void note_rx_error(int err)
 	}
 }
 
+bool hwfc_supported(const struct device *dev)
+{
+	struct uart_config config;
+	int err;
+
+	zassert_equal(uart_config_get(dev, &config), 0);
+	config.flow_ctrl = UART_CFG_FLOW_CTRL_RTS_CTS;
+
+	/* Same sequence as in reconfigure() */
+#if IS_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN) && IS_ENABLED(CONFIG_PM_DEVICE)
+	pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
+#endif
+	err = uart_configure(dev, &config);
+#if IS_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN) && IS_ENABLED(CONFIG_PM_DEVICE)
+	pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME);
+#endif
+
+	/* Any other error is left for the test to report */
+	return err != -ENOTSUP;
+}
+
 void uart_pair_configure(bool hwfc, enum uart_config_parity parity, bool two_stop_bits)
 {
 	reconfigure(uart_dev, parity, true, two_stop_bits, true, &hwfc);
