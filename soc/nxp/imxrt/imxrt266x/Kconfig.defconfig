@@ -56,4 +56,9 @@ choice SEGGER_RTT_SECTION
 	default SEGGER_RTT_SECTION_CUSTOM_DTS_REGION if $(dt_alias_enabled,rtt-custom-section)
 endchoice
 
+# Keep the MCUX SDK NonCacheable sections out of PSRAM; see nocache_sram.ld.
+choice MCUX_NONCACHEABLE_PLACEMENT
+	default MCUX_NONCACHEABLE_CUSTOM
+endchoice
+
 endif # SOC_SERIES_IMXRT266X_CM85
