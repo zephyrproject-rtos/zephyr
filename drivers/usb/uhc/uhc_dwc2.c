@@ -99,8 +99,10 @@ enum uhc_dwc2_channel_event {
 
 /* TODO: rename to pipe_data and expand with udev or to move one level higher */
 struct uhc_dwc2_channel_data {
-	/* Device this endpoint state belongs to */
-	struct usb_device *udev;
+	/* The slot holds the state of an endpoint */
+	bool used;
+	/* Address of the device this endpoint state belongs to */
+	uint8_t addr;
 	/* Endpoint address this state belongs to */
 	uint8_t ep;
 	/* PID value, used for the next data stage transfer */
@@ -163,20 +165,26 @@ struct usb_dwc2_reg *uhc_dwc2_get_base(const struct device *dev)
 	return (struct usb_dwc2_reg *)DEVICE_MMIO_NAMED_GET(dev, core);
 }
 
+/*
+ * The state of an endpoint is kept by device address: the address is unique
+ * on the bus while the device is there, and a device that is gone leaves its
+ * state at an address that the next device given that address takes over
+ * (see ch_complete()). A struct usb_device can be reused for another device.
+ */
 static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
-						 struct usb_device *udev,
-						 uint8_t ep)
+						 const uint8_t addr,
+						 const uint8_t ep)
 {
 	struct uhc_dwc2_channel_data *ch_data = NULL;
 
 	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
 		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
 
-		if (data->udev == udev && data->ep == ep) {
+		if (data->used && data->addr == addr && data->ep == ep) {
 			return data;
 		}
 
-		if (data->udev == NULL && ch_data == NULL) {
+		if (!data->used && ch_data == NULL) {
 			ch_data = data;
 		}
 	}
@@ -186,7 +194,8 @@ static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
 	}
 
 	*ch_data = (struct uhc_dwc2_channel_data) {
-		.udev = udev,
+		.used = true,
+		.addr = addr,
 		.ep = ep,
 		.next_pid = USB_DWC2_HCTSIZ_PID_DATA0,
 	};
@@ -1214,6 +1223,7 @@ static int ch_claim(const struct device *const dev,
 		    struct uhc_dwc2_channel **const ch_p)
 {
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+	struct uhc_dwc2_channel_data *data;
 	struct uhc_dwc2_channel *ch = NULL;
 
 	/* A non-NULL xfer marks the channel as busy. Scan all channels:
@@ -1243,6 +1253,12 @@ static int ch_claim(const struct device *const dev,
 		return -EBUSY;
 	}
 
+	data = ch_data_get(priv, xfer->udev->addr, xfer->ep);
+	if (data == NULL) {
+		LOG_ERR("No channel data slot for addr %u ep 0x%02x", xfer->udev->addr, xfer->ep);
+		return -ENOMEM;
+	}
+
 	LOG_DBG("Claimed channel%d for ep 0x%02x, xfer=%p, channel=%p",
 		ch->index, xfer->ep, (void *)xfer, (void *)ch);
 
@@ -1251,12 +1267,7 @@ static int ch_claim(const struct device *const dev,
 
 	/* Save channel characteristics of the underlying channel */
 	ch->xfer = xfer;
-	ch->data = ch_data_get(priv, xfer->udev, xfer->ep);
-
-	if (ch->data == NULL) {
-		LOG_ERR("No channel data slot for addr %u ep 0x%02x", xfer->udev->addr, xfer->ep);
-		return -ENOMEM;
-	}
+	ch->data = data;
 
 	ch->data->scheduled_frame = 0;
 	ch->data->periodic_started = false;
@@ -1403,23 +1414,39 @@ static void ch_rewind_bulk(struct uhc_dwc2_channel *const ch)
 }
 
 /*
- * A device returns every endpoint to DATA0 when it is configured, so the state
- * kept for its endpoints goes with it. This also covers a device that reuses
- * the struct usb_device of one that was removed.
+ * Forget the state of an endpoint: back to DATA0 and no schedule. A slot that a
+ * channel is using keeps its place, the others are free again.
  */
-static void ch_data_drop_device(struct uhc_dwc2_data *const priv, struct usb_device *const udev)
+static void ch_data_forget(struct uhc_dwc2_data *const priv,
+			   struct uhc_dwc2_channel_data *const data)
+{
+	for (uint32_t idx = 0; idx < priv->numhstchnl; idx++) {
+		if (priv->ch[idx].data == data) {
+			data->next_pid = USB_DWC2_HCTSIZ_PID_DATA0;
+			return;
+		}
+	}
+
+	*data = (struct uhc_dwc2_channel_data) {0};
+}
+
+/*
+ * A device returns every endpoint to DATA0 when it is configured, so the state
+ * kept for its endpoints goes with it.
+ */
+static void ch_data_drop_device(struct uhc_dwc2_data *const priv, const uint8_t addr)
 {
 	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
 		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
 
-		if (data->udev == udev && USB_EP_GET_IDX(data->ep) != 0U) {
-			*data = (struct uhc_dwc2_channel_data) {0};
+		if (data->used && data->addr == addr && USB_EP_GET_IDX(data->ep) != 0U) {
+			ch_data_forget(priv, data);
 		}
 	}
 }
 
 /* Clearing a halt returns that endpoint to DATA0, halted or not (USB 2.0, 9.4.5) */
-static void ch_data_drop_ep(struct uhc_dwc2_data *const priv, struct usb_device *const udev,
+static void ch_data_drop_ep(struct uhc_dwc2_data *const priv, const uint8_t addr,
 			    const uint8_t ep)
 {
 	if (USB_EP_GET_IDX(ep) == 0U) {
@@ -1429,8 +1456,24 @@ static void ch_data_drop_ep(struct uhc_dwc2_data *const priv, struct usb_device 
 	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
 		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
 
-		if (data->udev == udev && data->ep == ep) {
-			*data = (struct uhc_dwc2_channel_data) {0};
+		if (data->used && data->addr == addr && data->ep == ep) {
+			ch_data_forget(priv, data);
+		}
+	}
+}
+
+/*
+ * A device given an address takes over whatever state a device that had it
+ * before left there: a device behind a hub goes without the controller knowing,
+ * and its slots are freed here at the latest.
+ */
+static void ch_data_drop_address(struct uhc_dwc2_data *const priv, const uint8_t addr)
+{
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
+
+		if (data->used && data->addr == addr) {
+			ch_data_forget(priv, data);
 		}
 	}
 }
@@ -1447,16 +1490,18 @@ static void ch_complete(const struct device *dev, struct uhc_dwc2_channel *const
 		setup = (const struct usb_setup_packet *)xfer->setup_pkt;
 		if (setup->bRequest == USB_SREQ_SET_ADDRESS) {
 			k_msleep(SET_ADDR_DELAY_MS);
+			ch_data_drop_address(priv, (uint8_t)sys_le16_to_cpu(setup->wValue));
 		}
 		if (setup->bRequest == USB_SREQ_SET_CONFIGURATION &&
 		    setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD) {
-			ch_data_drop_device(priv, xfer->udev);
+			ch_data_drop_device(priv, xfer->udev->addr);
 		}
 		if (setup->bRequest == USB_SREQ_CLEAR_FEATURE &&
 		    setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD &&
 		    setup->RequestType.recipient == USB_REQTYPE_RECIPIENT_ENDPOINT &&
 		    sys_le16_to_cpu(setup->wValue) == USB_SFS_ENDPOINT_HALT) {
-			ch_data_drop_ep(priv, xfer->udev, (uint8_t)sys_le16_to_cpu(setup->wIndex));
+			ch_data_drop_ep(priv, xfer->udev->addr,
+					(uint8_t)sys_le16_to_cpu(setup->wIndex));
 		}
 		break;
 	case USB_EP_TYPE_BULK:
