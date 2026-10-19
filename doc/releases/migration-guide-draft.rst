@@ -666,6 +666,11 @@ Video
   ``menu``) are now set directly on the :c:struct:`video_ctrl` before registering it, usually at
   compile time in the driver data. (:github:`96393`)
 
+* The Arducam Mega driver (``arducam,mega``) now takes :c:macro:`VIDEO_CID_AUTO_EXPOSURE_BIAS` in
+  0.001 EV units, as the control documents, from -3000 (-3 EV) to 3000 (+3 EV) in steps of 1000.
+  Values written for its former 0 to 6 range now round to 0 EV: use multiples of 1000 instead.
+  (:github:`122622`)
+
 W1
 ==
 
