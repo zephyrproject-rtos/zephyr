@@ -116,6 +116,13 @@
 				reg = <0xb>;
 				status = "okay";
 			};
+
+			test_i2c_nau8540: nau8540@c {
+				compatible = "nuvoton,nau8540";
+				reg = <0xc>;
+				csb-gpios = <&test_gpio 0 0>;
+				status = "okay";
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
