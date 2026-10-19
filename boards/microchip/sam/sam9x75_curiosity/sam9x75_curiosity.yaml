@@ -9,5 +9,6 @@ toolchain:
   - zephyr
 ram: 64
 supported:
+  - shell
   - uart
 vendor: microchip
