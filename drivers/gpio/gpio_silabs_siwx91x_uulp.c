@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/irq.h>
+#include <zephyr/drivers/wuc.h>
 
 /* Zephyr GPIO header must be included after driver, due to symbol conflicts
  * for GPIO_INPUT and GPIO_OUTPUT between preprocessor macros in the Zephyr
@@ -28,6 +29,7 @@
 struct gpio_siwx91x_uulp_config {
 	/* gpio_driver_config needs to be first */
 	struct gpio_driver_config common;
+	struct wuc_dt_spec wuc;
 };
 
 struct gpio_siwx91x_uulp_data {
@@ -37,28 +39,62 @@ struct gpio_siwx91x_uulp_data {
 	sys_slist_t callbacks;
 };
 
-/* Functions */
-static void gpio_siwx91x_uulp_pin_set_wakeup_config(gpio_pin_t pin, enum gpio_int_trig trig)
+static bool gpio_siwx91x_uulp_is_wakeup_source(const struct device *port)
 {
+	const struct gpio_siwx91x_uulp_config *config = port->config;
+
+	return config->wuc.dev != NULL;
+}
+
+/* Functions */
+static int gpio_siwx91x_uulp_pin_set_wakeup_config(const struct device *port, gpio_pin_t pin,
+						   enum gpio_int_trig trig)
+{
+	const struct gpio_siwx91x_uulp_config *config = port->config;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_WUC) || !gpio_siwx91x_uulp_is_wakeup_source(port)) {
+		return -ENOTSUP;
+	}
+
 	if (trig == GPIO_INT_TRIG_WAKE_LOW) {
 		sl_si91x_gpio_select_uulp_npss_polarity(pin, GPIO_POLARITY_0);
 	} else {
 		sl_si91x_gpio_select_uulp_npss_polarity(pin, GPIO_POLARITY_1);
 	}
+
 	sl_si91x_gpio_set_uulp_npss_wakeup_interrupt(pin);
-	RSI_PS_SetWkpSources(GPIO_BASED_WAKEUP);
+	ret = wuc_enable_wakeup_source_dt(&config->wuc);
+	if (ret != 0) {
+		sl_si91x_gpio_clear_uulp_npss_wakeup_interrupt(pin);
+		return ret;
+	}
+	return 0;
 }
 
-static void gpio_siwx91x_uulp_pin_clear_wakeup_config(gpio_pin_t pin, enum gpio_int_trig trig)
+static int gpio_siwx91x_uulp_pin_clear_wakeup_config(const struct device *port, gpio_pin_t pin,
+						     enum gpio_int_trig trig)
 {
+	const struct gpio_siwx91x_uulp_config *config = port->config;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_WUC) || !gpio_siwx91x_uulp_is_wakeup_source(port)) {
+		return 0;
+	}
+
 	sl_si91x_gpio_clear_uulp_npss_wakeup_interrupt(pin);
+
 	/* TODO: Define MCU_FSM properly in dts
 	 * If none of the GPIO pins are configured as wakeup source,
 	 * then GPIO based wakeup can be cleared to avoid false wakeups.
 	 */
 	if ((MCU_FSM->GPIO_WAKEUP_REGISTER & 0xF) == 0) {
-		RSI_PS_ClrWkpSources(GPIO_BASED_WAKEUP);
+		ret = wuc_disable_wakeup_source_dt(&config->wuc);
+		if (ret != 0) {
+			return ret;
+		}
 	}
+	return 0;
 }
 
 static int gpio_siwx91x_uulp_pin_configure(const struct device *dev, gpio_pin_t pin,
@@ -155,13 +191,17 @@ static int gpio_siwx91x_uulp_interrupt_configure(const struct device *port, gpio
 						 enum gpio_int_mode mode, enum gpio_int_trig trig)
 {
 	uint32_t flags = 0;
+	int ret;
 
 	if (mode == GPIO_INT_MODE_DISABLED) {
 		sl_si91x_gpio_configure_uulp_interrupt(flags, pin);
 		sl_si91x_gpio_clear_uulp_npss_interrupt(pin);
 		sl_si91x_gpio_mask_set_uulp_npss_interrupt(pin);
 		if (trig & GPIO_INT_WAKEUP) {
-			gpio_siwx91x_uulp_pin_clear_wakeup_config(pin, trig);
+			ret = gpio_siwx91x_uulp_pin_clear_wakeup_config(port, pin, trig);
+			if (ret != 0) {
+				return ret;
+			}
 		}
 	} else {
 		if (trig & GPIO_INT_TRIG_LOW) {
@@ -184,11 +224,14 @@ static int gpio_siwx91x_uulp_interrupt_configure(const struct device *port, gpio
 			return -ENOTSUP;
 		}
 
-		sl_si91x_gpio_configure_uulp_interrupt(flags, pin);
-
 		if (trig & GPIO_INT_WAKEUP) {
-			gpio_siwx91x_uulp_pin_set_wakeup_config(pin, trig);
+			ret = gpio_siwx91x_uulp_pin_set_wakeup_config(port, pin, trig);
+			if (ret != 0) {
+				return ret;
+			}
 		}
+
+		sl_si91x_gpio_configure_uulp_interrupt(flags, pin);
 	}
 	return 0;
 }
@@ -231,7 +274,8 @@ static DEVICE_API(gpio, gpio_siwx91x_uulp_api) = {
  */
 #define GPIO_PORT_INIT(idx)                                                                        \
 	static const struct gpio_siwx91x_uulp_config gpio_siwx91x_port_config##idx = {             \
-		.common = GPIO_COMMON_CONFIG_FROM_DT_INST(idx)                                     \
+		.common = GPIO_COMMON_CONFIG_FROM_DT_INST(idx),                                    \
+		IF_ENABLED(CONFIG_WUC, (.wuc = WUC_DT_SPEC_INST_GET_OR(idx, {0}),))                \
 	};                                                                                         \
 	static struct gpio_siwx91x_uulp_data gpio_siwx91x_port_data##idx;                          \
                                                                                                    \
