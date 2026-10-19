@@ -424,6 +424,19 @@ static int usbip_handle_cmd(struct usbip_dev_ctx *const dev_ctx)
 	return ret;
 }
 
+/* Pending transfers are completed with -ECONNRESET */
+static void usbip_dequeue_all(struct usbip_dev_ctx *const dev_ctx)
+{
+	struct usbip_cmd_node *cmd_nd;
+	unsigned int key;
+
+	key = irq_lock();
+	SYS_DLIST_FOR_EACH_CONTAINER(&dev_ctx->dlist, cmd_nd, node) {
+		(void)usbh_xfer_dequeue(dev_ctx->udev, cmd_nd->xfer);
+	}
+	irq_unlock(key);
+}
+
 static void usbip_thread_cmd(void *const a, void *const b, void *const c)
 {
 	struct usbip_dev_ctx *dev_ctx = a;
@@ -436,6 +449,7 @@ static void usbip_thread_cmd(void *const a, void *const b, void *const c)
 		ret = usbip_handle_cmd(dev_ctx);
 
 		if (ret) {
+			usbip_dequeue_all(dev_ctx);
 			zsock_close(dev_ctx->connfd);
 			LOG_INF("CMD connection closed, errno %d", ret);
 			k_event_set_masked(&dev_ctx->event, 0, USBIP_EXPORTED);
