@@ -24,5 +24,6 @@ supported:
   - sdhc
   - spi
   - uart
+  - usbd
   - video
 vendor: nxp
