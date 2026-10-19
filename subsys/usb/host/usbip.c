@@ -39,6 +39,9 @@ static struct k_thread usbip_thread;
 
 #define USBIP_DEFAULT_PATH	"/sys/bus/usb/devices/usb1/"
 
+/* Hubs between the root port and a device, at most (USB 2.0, 4.1.1) */
+#define USBIP_HUB_TIERS_MAX	5
+
 #define USBIP_EXPORTED		BIT(0)
 /* The exported device has been removed */
 #define USBIP_REMOVED		BIT(1)
@@ -636,10 +639,27 @@ static int usbip_class_removed(struct usbh_class_data *const c_data)
 	return 0;
 }
 
+/*
+ * Name the device by its place on the bus: "1-1" on the root port, "1-1.3" on
+ * port 3 of a hub there, "1-1.3.2" one hub further. Unlike the address, it
+ * does not change when the device is enumerated again.
+ */
 static void usbip_busid(const struct usb_device *const udev, const uint32_t busnum,
 			char *const busid, const size_t len)
 {
-	snprintf(busid, len, "%u-%u", busnum, udev->addr);
+	const struct usb_device *dev = udev;
+	uint8_t ports[USBIP_HUB_TIERS_MAX];
+	size_t n = 0;
+	int pos;
+
+	for (; dev->hub != NULL && n < ARRAY_SIZE(ports); dev = dev->hub) {
+		ports[n++] = dev->hub_port;
+	}
+
+	pos = snprintf(busid, len, "%u-1", busnum);
+	while (n > 0 && pos > 0 && (size_t)pos < len) {
+		pos += snprintf(busid + pos, len - pos, ".%u", ports[--n]);
+	}
 }
 
 /* Device list entry, filled with the context lock held and sent without it */
