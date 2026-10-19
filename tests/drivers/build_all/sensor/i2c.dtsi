@@ -1842,3 +1842,9 @@ test_i2c_mis2du12: mis2du12@eb {
 	accel-range = <MIS2DU12_DT_FS_16G>;
 	accel-odr = <MIS2DU12_DT_ODR_AT_800Hz>;
 };
+
+test_i2c_rak12035: rak12035@ec {
+	compatible = "rakwireless,rak12035";
+	reg = <0xec>;
+	reset-gpios = <&test_gpio 0 GPIO_ACTIVE_LOW>;
+};
