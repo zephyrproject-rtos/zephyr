@@ -47,6 +47,8 @@ struct usbip_dev_ctx {
 	sys_dlist_t dlist;
 	int connfd;
 	uint32_t devid;
+	/* Incremented on each import, to drop completions of an earlier one */
+	uint32_t session;
 };
 
 /* Context of the exported bus (not really used yet) */
@@ -64,6 +66,7 @@ struct usbip_cmd_node {
 	struct usbip_command cmd;
 	struct usbip_dev_ctx *ctx;
 	struct uhc_transfer *xfer;
+	uint32_t session;
 };
 
 K_MEM_SLAB_DEFINE_TYPE(usbip_slab, struct usbip_cmd_node,
@@ -154,7 +157,8 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 		goto usbip_req_cb_error;
 	}
 
-	if (!k_event_wait(&dev_ctx->event, USBIP_EXPORTED, false, K_NO_WAIT)) {
+	if (!k_event_wait(&dev_ctx->event, USBIP_EXPORTED, false, K_NO_WAIT) ||
+	    cmd_nd->session != dev_ctx->session) {
 		LOG_WRN("Connection closed, drop completed seqnum %u", cmd->hdr.seqnum);
 		goto usbip_req_cb_error;
 	}
@@ -334,6 +338,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	/* Make a copy of the command and add it to the backlog */
 	memcpy(&cmd_nd->cmd, cmd, sizeof(struct usbip_command));
 	cmd_nd->ctx = dev_ctx;
+	cmd_nd->session = dev_ctx->session;
 	key = irq_lock();
 	sys_dlist_append(&dev_ctx->dlist, &cmd_nd->node);
 	irq_unlock(key);
@@ -643,6 +648,7 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 	}
 
 	dev_ctx->connfd = connfd;
+	dev_ctx->session++;
 	k_event_post(&dev_ctx->event, USBIP_EXPORTED);
 	LOG_INF("USB device %s exported", busid);
 
