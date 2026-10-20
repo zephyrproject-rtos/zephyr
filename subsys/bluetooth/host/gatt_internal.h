@@ -43,6 +43,60 @@ void bt_gatt_disconnected(struct bt_conn *conn);
 
 bool bt_gatt_change_aware(struct bt_conn *conn, bool req);
 
+/* Deferred method serving remote reads of the attribute, or NULL */
+static inline bt_gatt_deferred_attr_read_func_t
+bt_gatt_attr_deferred_read(const struct bt_gatt_attr *attr)
+{
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	if (attr->deferred != NULL) {
+		return attr->deferred->read;
+	}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+	return NULL;
+}
+
+/* Deferred method serving remote writes of the attribute, or NULL */
+static inline bt_gatt_deferred_attr_write_func_t
+bt_gatt_attr_deferred_write(const struct bt_gatt_attr *attr)
+{
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	if (attr->deferred != NULL) {
+		return attr->deferred->write;
+	}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+	return NULL;
+}
+
+/* Deferred method serving remote Write Commands of the attribute, or NULL */
+static inline bt_gatt_deferred_attr_write_cmd_func_t
+bt_gatt_attr_deferred_write_cmd(const struct bt_gatt_attr *attr)
+{
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	if (attr->deferred != NULL) {
+		return attr->deferred->write_cmd;
+	}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+	return NULL;
+}
+
+/* Deferred method deciding on remote Prepare Write Requests of the attribute,
+ * or NULL
+ */
+static inline bt_gatt_deferred_attr_authorize_prepare_func_t
+bt_gatt_attr_deferred_authorize_prepare(const struct bt_gatt_attr *attr)
+{
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	if (attr->deferred != NULL) {
+		return attr->deferred->authorize_prepare;
+	}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+	return NULL;
+}
+
 int bt_gatt_clear(uint8_t id, const bt_addr_le_t *addr);
 
 /* Clear the GATT state of a peer whose LE bond was removed, unless the
