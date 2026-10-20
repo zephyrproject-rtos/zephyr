@@ -18,6 +18,7 @@ supported:
   - comparator
   - counter
   - dma
+  - flash
   - gpio
   - hwinfo
   - i2c
