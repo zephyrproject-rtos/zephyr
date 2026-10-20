@@ -1390,6 +1390,7 @@
 			snvs_rtc: rtc {
 				compatible = "nxp,imx-snvs-rtc";
 				interrupts = <66 0>;
+				wakeup-source;
 				status = "disabled";
 
 				counter_rtc: counter_rtc {
