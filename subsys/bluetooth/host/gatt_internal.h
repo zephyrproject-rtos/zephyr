@@ -128,6 +128,22 @@ struct bt_gatt_attr;
 uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 			uint16_t mask);
 
+/* Check the permission of a remote write with opcode @p op, which decides the
+ * method a deferred attribute needs for it
+ */
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+uint8_t bt_gatt_check_write_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				 uint8_t op);
+#else
+static inline uint8_t bt_gatt_check_write_perm(struct bt_conn *conn,
+					       const struct bt_gatt_attr *attr, uint8_t op)
+{
+	ARG_UNUSED(op);
+
+	return bt_gatt_check_perm(conn, attr, BT_GATT_PERM_WRITE_MASK);
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
 bool bt_gatt_attr_read_authorize(struct bt_conn *conn, const struct bt_gatt_attr *attr);
 bool bt_gatt_attr_write_authorize(struct bt_conn *conn, const struct bt_gatt_attr *attr);
 

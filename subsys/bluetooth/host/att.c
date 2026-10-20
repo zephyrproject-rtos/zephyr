@@ -74,6 +74,10 @@ static att_type_t att_op_get_type(uint8_t op);
 struct bt_attr_data {
 	uint16_t handle;
 	uint16_t offset;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	/* Arrival order, from bt_att.prep_seq */
+	uint32_t seq;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 };
 
 /* Pool for incoming ATT packets */
@@ -357,6 +361,13 @@ struct bt_att {
 	struct k_fifo		tx_queue;
 #if CONFIG_BT_ATT_PREPARE_COUNT > 0
 	sys_slist_t		prep_queue;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	/* Counts the prepared values in arrival order. att_prep_queue_insert()
+	 * compares with serial-number arithmetic, so it needs no reset, and a wrap does not
+	 * reorder the queue while a deferred value waits for fewer than 2^31 later ones.
+	 */
+	uint32_t		prep_seq;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 #endif
 	/* Contains bt_att_chan instance(s) */
 	sys_slist_t		chans;
@@ -1332,6 +1343,11 @@ static void att_defer_send(struct bt_att_chan *chan)
 /* Drops the deferred request of a bearer that is not to respond any more. */
 static void att_defer_drop(struct bt_att_chan *chan)
 {
+#if CONFIG_BT_ATT_PREPARE_COUNT > 0
+	struct bt_conn *conn = att_chan_get_conn(chan);
+	bool exec_failed;
+#endif /* CONFIG_BT_ATT_PREPARE_COUNT > 0 */
+
 	if (!bt_is_work_thread()) {
 		struct k_work_sync sync;
 
@@ -1343,8 +1359,21 @@ static void att_defer_drop(struct bt_att_chan *chan)
 	(void)k_work_cancel(&chan->defer.cont_work);
 	net_buf_drop(&chan->defer.rsp);
 
+#if CONFIG_BT_ATT_PREPARE_COUNT > 0
+	/* A lost connection is not reported, see bt_gatt_cb.execute_write_ended */
+	exec_failed = chan->defer.serving && (chan->defer.op == BT_ATT_OP_EXEC_WRITE_REQ) &&
+		      (conn->state == BT_CONN_CONNECTED);
+#endif /* CONFIG_BT_ATT_PREPARE_COUNT > 0 */
+
 	att_defer_end(chan);
 	bt_dev_unlock();
+
+#if CONFIG_BT_ATT_PREPARE_COUNT > 0
+	if (exec_failed) {
+		/* No response is sent, so there is no ATT error to pass */
+		bt_gatt_execute_write_ended(conn, BT_GATT_EXECUTE_WRITE_FAILED, 0U);
+	}
+#endif /* CONFIG_BT_ATT_PREPARE_COUNT > 0 */
 }
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
@@ -2733,6 +2762,38 @@ static uint8_t att_read_group_req(struct bt_att_chan *chan, struct net_buf *buf)
 	return att_read_group_rsp(chan, &u.uuid, start_handle, end_handle);
 }
 
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+static uint8_t att_write_deferred(struct bt_att_chan *chan, uint8_t op, uint16_t handle,
+				  const struct bt_gatt_attr *attr, const void *value,
+				  uint16_t len, uint16_t offset,
+				  enum bt_gatt_attr_write_flag flags, bool *deferred)
+{
+	bt_gatt_deferred_attr_write_func_t write = bt_gatt_attr_deferred_write(attr);
+	uint8_t att_err;
+	uint32_t id;
+	int err;
+
+	if (deferred == NULL) {
+		err = write(att_chan_get_conn(chan), BT_GATT_DEFERRED_REQ_ID_NONE, attr, value, len,
+			    offset, flags);
+
+		return (err != 0) ? err_to_att(err) : 0U;
+	}
+
+	att_err = att_defer_begin(chan, op, handle, offset, NULL, &id);
+	if (att_err != 0U) {
+		return att_err;
+	}
+
+	/* The response is sent from cont_work, the error one included */
+	err = write(att_chan_get_conn(chan), id, attr, value, len, offset, flags);
+	att_defer_called(chan, err);
+	*deferred = true;
+
+	return 0U;
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
 struct write_data {
 	struct bt_conn *conn;
 	uint8_t op;
@@ -2740,6 +2801,11 @@ struct write_data {
 	uint16_t len;
 	uint16_t offset;
 	uint8_t err;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	struct bt_att_chan *chan;
+	/* See att_write_deferred() */
+	bool *deferred;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 };
 
 static uint8_t write_cb(const struct bt_gatt_attr *attr, uint16_t handle,
@@ -2752,8 +2818,7 @@ static uint8_t write_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 	LOG_DBG("handle 0x%04x offset %u", handle, data->offset);
 
 	/* Check attribute permissions */
-	data->err = bt_gatt_check_perm(data->conn, attr,
-				       BT_GATT_PERM_WRITE_MASK);
+	data->err = bt_gatt_check_write_perm(data->conn, attr, data->op);
 	if (data->err) {
 		return BT_GATT_ITER_STOP;
 	}
@@ -2771,6 +2836,28 @@ static uint8_t write_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 		flags |= BT_GATT_WRITE_FLAG_EXECUTE;
 	} else {
 		__ASSERT(data->op == BT_ATT_OP_WRITE_REQ, "Invalid data->op: %u", data->op);
+	}
+
+	if (data->op == BT_ATT_OP_WRITE_CMD) {
+		/* A Write Command has no response, so it is served at once */
+		bt_gatt_deferred_attr_write_cmd_func_t write_cmd;
+
+		write_cmd = bt_gatt_attr_deferred_write_cmd(attr);
+		if (write_cmd != NULL) {
+			write_cmd(data->conn, attr, data->value, data->len);
+			data->err = 0U;
+
+			return BT_GATT_ITER_STOP;
+		}
+	} else if (bt_gatt_attr_deferred_write(attr) != NULL) {
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+		/* Asked from the walk, which keeps its service registered */
+		data->err = att_write_deferred(data->chan, data->op, handle, attr, data->value,
+					       data->len, data->offset,
+					       (enum bt_gatt_attr_write_flag)flags, data->deferred);
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+		return BT_GATT_ITER_STOP;
 	}
 
 	/* Write attribute value */
@@ -2796,8 +2883,37 @@ static bool is_gatt_request(uint8_t op)
 	}
 }
 
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP) && (CONFIG_BT_ATT_PREPARE_COUNT > 0)
+/* Defers a Prepare Write Request and asks the application whether to queue its
+ * value. Everything else about it is the same as for a non-deferred one.
+ */
+static uint8_t att_prepare_deferred(struct bt_att_chan *chan, uint16_t handle,
+				    const struct bt_gatt_attr *attr, const void *value,
+				    uint16_t len, uint16_t offset)
+{
+	bt_gatt_deferred_attr_authorize_prepare_func_t authorize;
+	uint8_t att_err;
+	uint32_t id;
+	int err;
+
+	authorize = bt_gatt_attr_deferred_authorize_prepare(attr);
+
+	att_err = att_defer_begin(chan, BT_ATT_OP_PREPARE_WRITE_REQ, handle, offset, NULL, &id);
+	if (att_err != 0U) {
+		return att_err;
+	}
+
+	/* The response is sent from cont_work, the error one included */
+	err = authorize(att_chan_get_conn(chan), id, attr, value, len, offset);
+	att_defer_called(chan, err);
+
+	return 0U;
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP && CONFIG_BT_ATT_PREPARE_COUNT > 0 */
+
 static uint8_t perform_write(struct bt_att_chan *chan, uint8_t op, uint16_t handle,
-			     uint16_t offset, const void *value, uint16_t len)
+			     uint16_t offset, const void *value, uint16_t len,
+			     bool *deferred)
 {
 	struct write_data data;
 
@@ -2817,6 +2933,10 @@ static uint8_t perform_write(struct bt_att_chan *chan, uint8_t op, uint16_t hand
 
 	data.conn = chan->att->conn;
 	data.op = op;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	data.chan = chan;
+	data.deferred = deferred;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 	data.offset = offset;
 	data.value = value;
 	data.len = len;
@@ -2831,12 +2951,19 @@ static uint8_t att_write_req(struct bt_att_chan *chan, struct net_buf *buf)
 {
 	uint16_t handle;
 	uint8_t err;
+	bool deferred = false;
 
 	handle = net_buf_pull_le16(buf);
 
 	LOG_DBG("handle 0x%04x", handle);
 
-	err = perform_write(chan, BT_ATT_OP_WRITE_REQ, handle, 0, buf->data, buf->len);
+	err = perform_write(chan, BT_ATT_OP_WRITE_REQ, handle, 0, buf->data, buf->len,
+			    &deferred);
+	if (deferred) {
+		/* The response is sent once the application responds */
+		return 0;
+	}
+
 	if (err == 0) {
 		buf = bt_att_chan_create_pdu(chan, BT_ATT_OP_WRITE_RSP, 0);
 		if (buf == NULL) {
@@ -2852,6 +2979,29 @@ static uint8_t att_write_req(struct bt_att_chan *chan, struct net_buf *buf)
 }
 
 #if CONFIG_BT_ATT_PREPARE_COUNT > 0
+/* The prepared values a connection holds: its queue, the values its bearers hold for the
+ * application to accept, and what its deferred Execute Write Requests have left to write
+ */
+static size_t att_prep_queue_len(struct bt_att *att)
+{
+	size_t len = sys_slist_len(&att->prep_queue);
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	struct bt_att_chan *chan;
+
+	/* bt_eatt_connect() adds and frees bearers on other threads */
+	bt_dev_lock();
+	SYS_SLIST_FOR_EACH_CONTAINER(&att->chans, chan, node) {
+		len += sys_slist_len(&chan->defer.exec);
+		if (chan->defer.prep != NULL) {
+			len++;
+		}
+	}
+	bt_dev_unlock();
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+	return len;
+}
+
 struct prep_data {
 	struct bt_att *att;
 	struct bt_conn *conn;
@@ -2860,6 +3010,10 @@ struct prep_data {
 	uint16_t len;
 	uint16_t offset;
 	uint8_t err;
+	bool deferred;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	struct bt_att_chan *chan;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 };
 
 static uint8_t prep_write_cb(const struct bt_gatt_attr *attr, uint16_t handle,
@@ -2884,7 +3038,7 @@ static uint8_t prep_write_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 		return BT_GATT_ITER_STOP;
 	}
 
-	if (sys_slist_len(&data->att->prep_queue) >= (size_t)PREP_QUEUE_MAX) {
+	if (att_prep_queue_len(data->att) >= (size_t)PREP_QUEUE_MAX) {
 		LOG_WRN_RATELIMIT("Per-connection prepare queue limit (%d) reached for %s",
 				  PREP_QUEUE_MAX, bt_conn_dst_str(data->conn));
 		data->err = BT_ATT_ERR_PREPARE_QUEUE_FULL;
@@ -2903,6 +3057,19 @@ static uint8_t prep_write_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 		goto append;
 	}
 
+	if (bt_gatt_attr_deferred_authorize_prepare(attr) != NULL) {
+		/* Held by the bearer until accepted, once the buffer is filled */
+		data->deferred = true;
+		goto append;
+	}
+
+	/* A deferred attribute without the method that decides on the value */
+	if (IS_ENABLED(CONFIG_BT_GATT_DEFERRED_RSP) && (attr->write == NULL)) {
+		net_buf_drop(&data->buf);
+		data->err = BT_ATT_ERR_WRITE_NOT_PERMITTED;
+		return BT_GATT_ITER_STOP;
+	}
+
 	/* Write attribute value to check if device is authorized */
 	write = attr->write(data->conn, attr, data->value, data->len,
 			    data->offset, BT_GATT_WRITE_FLAG_PREPARE);
@@ -2916,10 +3083,35 @@ append:
 	attr_data = net_buf_user_data(data->buf);
 	attr_data->handle = handle;
 	attr_data->offset = data->offset;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	/* Numbered on arrival, on the RX thread, so the order is the one the
+	 * client sent even for a deferred value queued later on acceptance.
+	 */
+	attr_data->seq = data->att->prep_seq;
+	/* Wrapping is fine, see att_prep_queue_insert() */
+	data->att->prep_seq++;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 	net_buf_add_mem(data->buf, data->value, data->len);
 
 	data->err = 0U;
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	if (data->deferred) {
+		/* The queue is shared by every bearer, so an Execute Write on
+		 * another one would apply a value the application has not
+		 * accepted yet. cont_work queues it once it has.
+		 */
+		data->chan->defer.prep = net_buf_take(&data->buf);
+
+		/* Asked from the walk, which keeps its service registered */
+		data->err = att_prepare_deferred(data->chan, handle, attr, data->value, data->len,
+						 data->offset);
+		if (data->err != 0U) {
+			net_buf_drop(&data->chan->defer.prep);
+		}
+	}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 	return BT_GATT_ITER_CONTINUE;
 }
@@ -2946,6 +3138,9 @@ static uint8_t att_prep_write_rsp(struct bt_att_chan *chan, uint16_t handle,
 
 	data.att = chan->att;
 	data.conn = chan->att->conn;
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	data.chan = chan;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 	data.offset = offset;
 	data.value = value;
 	data.len = len;
@@ -2961,6 +3156,13 @@ static uint8_t att_prep_write_rsp(struct bt_att_chan *chan, uint16_t handle,
 	}
 
 	LOG_DBG("buf %p handle 0x%04x offset %u", data.buf, handle, offset);
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	if (data.deferred) {
+		/* prep_write_cb() has asked the attribute */
+		return 0;
+	}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 	/* Store buffer in the outstanding queue */
 	net_buf_slist_put(&chan->att->prep_queue, net_buf_take(&data.buf));
@@ -3050,30 +3252,87 @@ static uint8_t exec_write_reassemble(uint16_t handle, uint16_t offset,
 	return BT_ATT_ERR_SUCCESS;
 }
 
-static uint8_t att_exec_write_rsp(struct bt_att_chan *chan, uint8_t flags)
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+/* Puts an accepted prepared value in the queue at its arrival place, so
+ * the queue stays in the order the client sent (Core v7.0 Vol 3 Part F
+ * 3.4.6.3), whatever order the application accepted the values in.
+ */
+static void att_prep_queue_insert(struct bt_att *att, struct net_buf *buf)
 {
-	bool prepared = !sys_slist_is_empty(&chan->att->prep_queue);
-	struct net_buf *buf;
+	uint32_t seq = ((struct bt_attr_data *)net_buf_user_data(buf))->seq;
+	sys_snode_t *prev = NULL;
+	struct net_buf *entry;
 
-	if (flags != BT_ATT_FLAG_EXEC) {
-		/* Core v6.3 Vol 3 Part F 3.4.6.3: the prepared values are
-		 * discarded, the queue is cleared and the response is sent.
+	SYS_SLIST_FOR_EACH_CONTAINER(&att->prep_queue, entry, node) {
+		uint32_t entry_seq = ((struct bt_attr_data *)net_buf_user_data(entry))->seq;
+
+		/* Serial-number arithmetic, so the order is kept across a wrap
+		 * of prep_seq without depending on when the queue is cleared.
 		 */
-		net_buf_slist_purge(&chan->att->prep_queue);
-		if (prepared) {
-			bt_gatt_execute_write_ended(att_chan_get_conn(chan),
-						    BT_GATT_EXECUTE_WRITE_CANCELLED, 0U);
+		if ((int32_t)(entry_seq - seq) > 0) {
+			break;
 		}
-		goto rsp;
+		prev = &entry->node;
 	}
+
+	sys_slist_insert(&att->prep_queue, prev, &net_buf_take(&buf)->node);
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+/* Reports through its data whether the attribute has a deferred write. */
+static uint8_t att_prep_handle_is_deferred_cb(const struct bt_gatt_attr *attr, uint16_t handle,
+					      void *user_data)
+{
+	bool *deferred = user_data;
+
+	ARG_UNUSED(handle);
+
+	*deferred = (bt_gatt_attr_deferred_write(attr) != NULL);
+
+	return BT_GATT_ITER_STOP;
+}
+
+/* True when every attribute the prepare queue writes to is deferred. Only then
+ * may the Execute Write wait for a value: a non-deferred attribute would hold
+ * its new value meanwhile, and the request is atomic (Core v7.0 Vol 3 Part F 3.4.6.3).
+ */
+static bool att_exec_write_all_deferred(struct bt_att *att)
+{
+	struct net_buf *entry;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&att->prep_queue, entry, node) {
+		struct bt_attr_data *data = net_buf_user_data(entry);
+		bool deferred = false;
+
+		bt_gatt_foreach_attr(data->handle, data->handle,
+				     att_prep_handle_is_deferred_cb, &deferred);
+		if (!deferred) {
+			return false;
+		}
+	}
+
+	return true;
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+/* Writes the prepared values left in `queue`, in the order they were received.
+ * Returns an ATT error for *err_handle, or 0 with *wait set when a value is
+ * deferred and the request waits for its response.
+ */
+static uint8_t att_exec_write_run(struct bt_att_chan *chan, sys_slist_t *queue,
+				  uint16_t *err_handle, bool *wait, bool allow_defer)
+{
+	struct net_buf *buf;
 
 	/* The following code will iterate on all prepare writes in the
 	 * prep_queue, and reassemble those that share the same handle.
 	 * Once a handle has been reassembled, it is sent to the upper layers,
 	 * and the next handle is processed
 	 */
-	while (!sys_slist_is_empty(&chan->att->prep_queue)) {
+	while (!sys_slist_is_empty(queue)) {
 		struct bt_attr_data *data;
+		bool deferred = false;
 		uint16_t handle;
 		uint8_t err;
 
@@ -3081,7 +3340,7 @@ static uint8_t att_exec_write_rsp(struct bt_att_chan *chan, uint8_t flags)
 					     MIN(BT_ATT_MAX_ATTRIBUTE_LEN,
 						 CONFIG_BT_ATT_PREPARE_COUNT * BT_ATT_BUF_SIZE));
 
-		buf = net_buf_slist_get(&chan->att->prep_queue);
+		buf = net_buf_slist_get(queue);
 		data = net_buf_user_data(buf);
 		handle = data->handle;
 
@@ -3094,34 +3353,78 @@ static uint8_t att_exec_write_rsp(struct bt_att_chan *chan, uint8_t flags)
 		} else {
 			(void)net_buf_simple_add_mem(&reassembled_data, buf->data, buf->len);
 
-			err = exec_write_reassemble(handle, data->offset, &chan->att->prep_queue,
-						    &reassembled_data);
+			err = exec_write_reassemble(handle, data->offset, queue, &reassembled_data);
 		}
 
-		if (err != BT_ATT_ERR_SUCCESS) {
-			/* Discard queued buffers */
-			net_buf_unref(buf);
-			net_buf_slist_purge(&chan->att->prep_queue);
-			bt_gatt_execute_write_ended(att_chan_get_conn(chan),
-						    BT_GATT_EXECUTE_WRITE_FAILED, err);
-			send_err_rsp(chan, BT_ATT_OP_EXEC_WRITE_REQ,
-				     handle, err);
-			return 0;
+		if (err == BT_ATT_ERR_SUCCESS) {
+			err = perform_write(chan, BT_ATT_OP_EXEC_WRITE_REQ, handle, data->offset,
+					    reassembled_data.data, reassembled_data.len,
+					    allow_defer ? &deferred : NULL);
 		}
 
-		err = perform_write(chan, BT_ATT_OP_EXEC_WRITE_REQ, handle, data->offset,
-				    reassembled_data.data, reassembled_data.len);
 		net_buf_unref(buf);
 		if (err != BT_ATT_ERR_SUCCESS) {
-			/* Core v6.3 Vol 3 Part F 3.4.6.3: the queue is cleared
-			 * and only an Error Response is sent.
-			 */
-			net_buf_slist_purge(&chan->att->prep_queue);
-			bt_gatt_execute_write_ended(att_chan_get_conn(chan),
-						    BT_GATT_EXECUTE_WRITE_FAILED, err);
-			send_err_rsp(chan, BT_ATT_OP_EXEC_WRITE_REQ, handle, err);
-			return 0;
+			*err_handle = handle;
+			return err;
 		}
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+		if (deferred) {
+			if (queue != &chan->defer.exec) {
+				/* Taken off the queue the bearers share until done */
+				chan->defer.exec = *queue;
+				sys_slist_init(queue);
+			}
+
+			*wait = true;
+			return 0U;
+		}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+	}
+
+	return 0U;
+}
+
+static uint8_t att_exec_write_rsp(struct bt_att_chan *chan, uint8_t flags)
+{
+	bool prepared = !sys_slist_is_empty(&chan->att->prep_queue);
+	uint16_t handle = 0U;
+	struct net_buf *buf;
+	bool wait = false;
+	uint8_t err;
+
+	if (flags != BT_ATT_FLAG_EXEC) {
+		/* Core v7.0 Vol 3 Part F 3.4.6.3: the prepared values are
+		 * discarded, the queue is cleared and the response is sent.
+		 */
+		net_buf_slist_purge(&chan->att->prep_queue);
+		if (prepared) {
+			bt_gatt_execute_write_ended(att_chan_get_conn(chan),
+						    BT_GATT_EXECUTE_WRITE_CANCELLED, 0U);
+		}
+		goto rsp;
+	}
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+	err = att_exec_write_run(chan, &chan->att->prep_queue, &handle, &wait,
+				 att_exec_write_all_deferred(chan->att));
+#else
+	err = att_exec_write_run(chan, &chan->att->prep_queue, &handle, &wait, false);
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+	if (err != BT_ATT_ERR_SUCCESS) {
+		/* Core v7.0 Vol 3 Part F 3.4.6.3: the queue is cleared
+		 * and only an Error Response is sent.
+		 */
+		net_buf_slist_purge(&chan->att->prep_queue);
+		bt_gatt_execute_write_ended(att_chan_get_conn(chan),
+					    BT_GATT_EXECUTE_WRITE_FAILED, err);
+		send_err_rsp(chan, BT_ATT_OP_EXEC_WRITE_REQ, handle, err);
+		return 0;
+	}
+
+	if (wait) {
+		/* The response is sent once the last value is written */
+		return 0;
 	}
 
 	if (prepared) {
@@ -3140,6 +3443,54 @@ rsp:
 
 	return 0;
 }
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+/* Ends a deferred Execute Write, discarding the values left */
+static void att_defer_exec_ended(struct bt_att_chan *chan,
+				 enum bt_gatt_execute_write_outcome outcome, uint8_t att_err)
+{
+	bt_dev_lock();
+	net_buf_slist_purge(&chan->defer.exec);
+	bt_dev_unlock();
+
+	bt_gatt_execute_write_ended(att_chan_get_conn(chan), outcome, att_err);
+}
+
+/* The ATT error of the Error Response built for a failed request */
+static uint8_t att_defer_rsp_err(const struct bt_att_chan *chan)
+{
+	const struct bt_att_error_rsp *rsp;
+
+	rsp = (const void *)(chan->defer.rsp->data + sizeof(struct bt_att_hdr));
+
+	return rsp->error;
+}
+
+/* Writes the rest of an Execute Write request after a value responded */
+static void att_exec_write_cont(struct bt_att_chan *chan)
+{
+	uint16_t handle = 0U;
+	bool wait = false;
+	uint8_t err;
+
+	err = att_exec_write_run(chan, &chan->defer.exec, &handle, &wait, true);
+	if ((err == BT_ATT_ERR_SUCCESS) && wait) {
+		return;
+	}
+
+	if (err != BT_ATT_ERR_SUCCESS) {
+		/* Core v7.0 Vol 3 Part F 3.4.6.3: the queue is cleared and only
+		 * an Error Response is sent.
+		 */
+		att_err_into(chan->defer.rsp, BT_ATT_OP_EXEC_WRITE_REQ, handle, err);
+		att_defer_exec_ended(chan, BT_GATT_EXECUTE_WRITE_FAILED, err);
+	} else {
+		att_defer_exec_ended(chan, BT_GATT_EXECUTE_WRITE_WRITTEN, 0U);
+	}
+
+	att_defer_send(chan);
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 static uint8_t att_exec_write_req(struct bt_att_chan *chan, struct net_buf *buf)
 {
@@ -3161,7 +3512,7 @@ static uint8_t att_write_cmd(struct bt_att_chan *chan, struct net_buf *buf)
 
 	LOG_DBG("handle 0x%04x", handle);
 
-	if (perform_write(chan, BT_ATT_OP_WRITE_CMD, handle, 0, buf->data, buf->len)) {
+	if (perform_write(chan, BT_ATT_OP_WRITE_CMD, handle, 0, buf->data, buf->len, NULL) != 0) {
 		/* Nothing we can do here, as this is a write command */
 	}
 
@@ -3906,6 +4257,8 @@ static int att_defer_record_rsp(struct bt_att_chan *chan, uint32_t id, uint8_t a
 static void att_defer_cont_work_handler(struct k_work *work)
 {
 	struct bt_att_chan *chan = CONTAINER_OF(work, struct bt_att_chan, defer.cont_work);
+	uint8_t op;
+	bool failed;
 
 	bt_dev_lock();
 
@@ -3917,10 +4270,39 @@ static void att_defer_cont_work_handler(struct k_work *work)
 	}
 
 	/* The response is taken up here, so a second one is refused. */
+	op = chan->defer.op;
+	failed = chan->defer.failed;
 	chan->defer.responded = false;
 	chan->defer.id = BT_GATT_DEFERRED_REQ_ID_NONE;
 
 	bt_dev_unlock();
+
+	if (failed) {
+#if CONFIG_BT_ATT_PREPARE_COUNT > 0
+		/* A rejected value of an Execute Write discards the values left */
+		if (op == BT_ATT_OP_EXEC_WRITE_REQ) {
+			att_defer_exec_ended(chan, BT_GATT_EXECUTE_WRITE_FAILED,
+					     att_defer_rsp_err(chan));
+		}
+#endif /* CONFIG_BT_ATT_PREPARE_COUNT > 0 */
+
+		att_defer_send(chan);
+
+		return;
+	}
+
+#if CONFIG_BT_ATT_PREPARE_COUNT > 0
+	if (chan->defer.prep != NULL) {
+		/* Accepted: queue the value at its arrival place */
+		att_prep_queue_insert(chan->att, net_buf_take(&chan->defer.prep));
+	}
+
+	if (op == BT_ATT_OP_EXEC_WRITE_REQ) {
+		att_exec_write_cont(chan);
+
+		return;
+	}
+#endif /* CONFIG_BT_ATT_PREPARE_COUNT > 0 */
 
 	att_defer_send(chan);
 }
