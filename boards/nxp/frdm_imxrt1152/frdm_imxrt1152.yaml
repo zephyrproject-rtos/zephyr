@@ -21,6 +21,7 @@ supported:
   - gpio
   - hwinfo
   - i2c
+  - pwm
   - spi
   - uart
 vendor: nxp
