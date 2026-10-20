@@ -10,6 +10,7 @@
 #include "frdm_imxrt1152-pinctrl.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
 
 / {
 	compatible = "nxp,mimxrt1152";
@@ -23,6 +24,8 @@
 		die-temp0 = &tmpsns;
 		i2s-tx0 = &sai1;
 		i2s-rxtx0 = &sai1;
+		pwm-led0 = &red_pwm_led;
+		pwm-led1 = &green_pwm_led;
 	};
 
 	chosen {
@@ -51,6 +54,20 @@
 		blue_led: led-3 {
 			gpios = <&gpio11 11 GPIO_ACTIVE_HIGH>;
 			label = "User LED BLUE";
+		};
+	};
+
+	pwmleds {
+		compatible = "pwm-leds";
+
+		red_pwm_led: pwm-led-1 {
+			pwms = <&flexpwm1_pwm3 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+			label = "User PWM LED RED";
+		};
+
+		green_pwm_led: pwm-led-2 {
+			pwms = <&flexpwm1_pwm3 1 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+			label = "User PWM LED GREEN";
 		};
 	};
 
@@ -233,6 +250,13 @@ arduino_spi: &lpspi1 {
 	pinctrl-names = "default";
 	dmas = <&edma0 0 36>, <&edma0 1 37>;
 	dma-names = "rx", "tx";
+	status = "okay";
+};
+
+/* The red and green user LEDs are on FLEXPWM1 PWM3 A and B */
+&flexpwm1_pwm3 {
+	pinctrl-0 = <&pinmux_flexpwm1_pwm3>;
+	pinctrl-names = "default";
 	status = "okay";
 };
 
