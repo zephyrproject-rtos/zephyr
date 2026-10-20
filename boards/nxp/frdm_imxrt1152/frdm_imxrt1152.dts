@@ -33,6 +33,7 @@
 		zephyr,shell-uart = &lpuart1;
 		zephyr,flash = &w25q512nw;
 		zephyr,flash-controller = &ext_flash_ctrl;
+		zephyr,code-partition = &slot0_partition;
 	};
 
 	leds {
@@ -147,12 +148,6 @@ i2s_tx0: &sai1 {};
 	pinctrl-names = "default";
 	status = "okay";
 
-	/*
-	 * The FlexSPI NOR flash controller is intentionally disabled: the
-	 * boot ROM configures FlexSPI1 for XIP and runtime flash access is
-	 * not supported yet. The chosen zephyr,flash-controller entry is
-	 * still required so the build system can resolve the XIP setup.
-	 */
 	ext_flash_ctrl: flash-controller@0 {
 		compatible = "nxp,imx-flexspi-nor";
 		reg = <0>;
@@ -163,7 +158,7 @@ i2s_tx0: &sai1 {};
 
 		#address-cells = <1>;
 		#size-cells = <1>;
-		status = "disabled";
+		status = "okay";
 
 		w25q512nw: flash@0 {
 			compatible = "soc-nv-flash";
@@ -174,6 +169,40 @@ i2s_tx0: &sai1 {};
 
 			#address-cells = <1>;
 			#size-cells = <1>;
+
+			partitions {
+				ranges;
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				/*
+				 * Partition sizes must be aligned
+				 * to the flash memory sector size of 4KB.
+				 */
+				boot_partition: partition@0 {
+					compatible = "zephyr,mapped-partition";
+					reg = <0x00000000 DT_SIZE_K(128)>;
+					label = "mcuboot";
+				};
+
+				slot0_partition: partition@20000 {
+					compatible = "zephyr,mapped-partition";
+					reg = <0x00020000 DT_SIZE_M(16)>;
+					label = "image-0";
+				};
+
+				slot1_partition: partition@1020000 {
+					compatible = "zephyr,mapped-partition";
+					reg = <0x01020000 DT_SIZE_M(16)>;
+					label = "image-1";
+				};
+
+				storage_partition: partition@2020000 {
+					compatible = "zephyr,mapped-partition";
+					reg = <0x02020000 (DT_SIZE_M(32) - DT_SIZE_K(128))>;
+					label = "storage";
+				};
+			};
 		};
 	};
 };
