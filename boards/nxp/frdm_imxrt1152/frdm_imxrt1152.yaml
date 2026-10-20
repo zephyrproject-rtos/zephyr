@@ -16,6 +16,7 @@ toolchain:
 supported:
   - adc
   - comparator
+  - counter
   - dma
   - gpio
   - hwinfo
