@@ -76,6 +76,15 @@ class Patch(WestCommand):
                 Run "west patch gh-fetch" to fetch patches from Github.
                 See "west patch gh-fetch --help" for details.
 
+            Modules:
+
+                A "module" is the directory where a patch is applied. It is one of:
+                - a path relative to the west workspace, e.g. bootloader/mcuboot
+                - an absolute path inside the west workspace
+                - the name of a Zephyr module, e.g. mcuboot
+                Paths are tried first. A path does not need to be a Zephyr module
+                or a west project.
+
             YAML File Format:
 
             The patches.yml syntax is described in "scripts/schemas/patch-schema.yml".

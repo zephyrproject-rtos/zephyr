@@ -630,6 +630,15 @@ two changes in order to meet requirements; one for Zephyr and another for MCUBoo
           A change to mcuboot that has been merged already. We can remove this
           patch when we are ready to upgrade to the next Zephyr release.
 
+In ``west patch``, a *module* is the directory where a patch is applied. It is one of:
+
+* a path relative to the west workspace, e.g. ``bootloader/mcuboot``
+* an absolute path inside the west workspace
+* the name of a :ref:`Zephyr module <modules>`, e.g. ``mcuboot``
+
+Paths are tried first. A path does not need to be a Zephyr module or a west project. But the
+default commands use git, so it must be in a git repository.
+
 Patches can easily be applied in an automated manner. For example:
 
 .. code-block:: bash
