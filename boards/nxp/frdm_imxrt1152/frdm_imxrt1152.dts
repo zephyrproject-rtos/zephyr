@@ -26,6 +26,7 @@
 		i2s-rxtx0 = &sai1;
 		pwm-led0 = &red_pwm_led;
 		pwm-led1 = &green_pwm_led;
+		watchdog0 = &wdog1;
 	};
 
 	chosen {
@@ -257,6 +258,10 @@ arduino_spi: &lpspi1 {
 &flexpwm1_pwm3 {
 	pinctrl-0 = <&pinmux_flexpwm1_pwm3>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&wdog1 {
 	status = "okay";
 };
 
