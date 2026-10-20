@@ -1,0 +1,15 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ROCK_5B_PLUS
+
+configdefault GIC_V3_ITS
+	default y if PCIE_MSI
+
+configdefault GIC_V3_RDIST_DMA_NONCOHERENT
+	default y if GIC_V3_ITS
+
+configdefault GIC_V3_ITS_DMA_NONCOHERENT
+	default y if GIC_V3_ITS
+
+endif # BOARD_ROCK_5B_PLUS
