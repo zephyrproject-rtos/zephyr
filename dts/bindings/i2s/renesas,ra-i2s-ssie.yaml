@@ -23,6 +23,12 @@ properties:
     enum:
       - "pclk"
       - "audio-clock"
+    description: |
+      "pclk" is the peripheral clock. "audio-clock" is the audio clock used in
+      controller mode: a "pwm-clock" node selects the GPT output (SSICR.CKS = 1),
+      any other clock selects the AUDIO_CLK pin.
+      RA6E1 and RA4E2 have no GPT audio clock input (SSICR.CKS is reserved), so
+      the audio clock must come from the AUDIO_CLK pin there.
 
   pinctrl-0:
     required: true
