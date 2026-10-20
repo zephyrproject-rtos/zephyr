@@ -193,3 +193,14 @@
 		zephyr,resolution = <12>;
 	};
 };
+
+&spi0 {
+	pinctrl-0 = <&spi0_sclk_pa6 &spi0_pico_pa5 &spi0_poci_pa4>;
+	pinctrl-names = "default";
+	/* TODO: Remove once hardware chipselect support is added to driver. */
+	cs-gpios = <&gpioa 3 GPIO_ACTIVE_LOW>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clocks = <&ckm MSPM0_CLOCK_MCLK>;
+	status = "okay";
+};
