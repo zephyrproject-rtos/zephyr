@@ -291,7 +291,12 @@ typedef ssize_t (*bt_gatt_attr_write_func_t)(struct bt_conn *conn,
  *  and the request is responded to with @ref bt_gatt_deferred_rsp or
  *  @ref bt_gatt_deferred_error_rsp, later from any thread or from the callback itself.
  *
- *  Read, Read Blob and Read By Type Requests are served this way.
+ *  Read, Read Blob, Read By Type, Read Multiple and Read Multiple Variable
+ *  Length Requests are served this way. A Read Multiple [Variable Length]
+ *  Request calls the method of each deferred attribute it lists, one after
+ *  the other: the next one once the previous value has a response.
+ *  Each call has its own id and is responded to on its own; the host puts
+ *  the values together in one response.
  *
  *  See @ref bt_gatt_deferred_attr for the rules the deferred methods follow.
  *
@@ -434,6 +439,9 @@ typedef int (*bt_gatt_deferred_attr_authorize_prepare_func_t)(struct bt_conn *co
  *  one has a response, the host disconnects the bearer, which for the
  *  unenhanced bearer of an LE connection means the connection.
  *
+ *  The @ref BT_ATT_TIMEOUT_SEC seconds of a Read Multiple [Variable Length] or
+ *  Execute Write Request are for all of its values together.
+ *
  *  The host reserves one deferred-response slot per bearer that can exist at
  *  once, and allocates the response buffer when the request arrives.
  *
@@ -498,6 +506,8 @@ struct bt_gatt_deferred_attr {
 int bt_gatt_deferred_rsp(uint32_t id, const void *data, uint16_t len);
 
 /** @brief Reject a deferred read or write with an error
+ *
+ *  For a Read Multiple [Variable Length] Request this fails the whole request.
  *
  *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
  *
