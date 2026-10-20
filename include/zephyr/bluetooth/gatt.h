@@ -701,6 +701,8 @@ enum bt_gatt_execute_write_outcome {
 	 *  error or a wrong length returned by the write method. The values
 	 *  before it stay written, and a write method that returned an error
 	 *  may already have changed its attribute.
+	 *
+	 *  A deferred write method fails it with an error response.
 	 */
 	BT_GATT_EXECUTE_WRITE_FAILED,
 };
@@ -728,16 +730,22 @@ struct bt_gatt_cb {
 	 *
 	 *  It only reports the outcome: the response is already decided. To fail
 	 *  the request, the write method returns an error when it is called with
-	 *  @ref BT_GATT_WRITE_FLAG_EXECUTE.
+	 *  @ref BT_GATT_WRITE_FLAG_EXECUTE, or a deferred write method responds
+	 *  with @ref bt_gatt_deferred_error_rsp.
 	 *
 	 *  It is not called for an Execute Write Request with no prepared
 	 *  values, or when the connection is lost, see
-	 *  @ref bt_conn_cb.disconnected.
+	 *  @ref bt_conn_cb.disconnected. A deferred Execute Write Request whose
+	 *  bearer is closed while the connection is still up reports
+	 *  @ref BT_GATT_EXECUTE_WRITE_FAILED with no response sent, even when
+	 *  the host then drops the LE connection. A deferred write method that
+	 *  has not responded may already have written its value.
 	 *
 	 *  @param conn    Connection object.
 	 *  @param outcome What became of the prepared values.
 	 *  @param att_err ATT error code of the Error Response for
 	 *                 @ref BT_GATT_EXECUTE_WRITE_FAILED, 0 otherwise.
+	 *                 It is 0 when no response is sent, as the bearer closed.
 	 */
 	void (*execute_write_ended)(struct bt_conn *conn,
 				    enum bt_gatt_execute_write_outcome outcome, uint8_t att_err);
