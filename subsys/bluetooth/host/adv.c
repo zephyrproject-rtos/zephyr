@@ -1617,7 +1617,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 			const struct bt_le_ext_adv_start_param *param)
 {
 	struct bt_conn *conn = NULL;
-	int err;
+	int err = 0;
 
 	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
 		return -EALREADY;
@@ -1637,21 +1637,24 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 	if (atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE)) {
 		if (IS_ENABLED(CONFIG_BT_PRIVACY) &&
 		    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
-			bt_id_set_adv_private_addr(adv);
+			err = bt_id_set_adv_private_addr(adv);
 		}
 	} else {
 		if (!atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
-			bt_id_set_adv_private_addr(adv);
+			err = bt_id_set_adv_private_addr(adv);
 		}
 	}
 
-	if (get_adv_name_type(adv) != ADV_NAME_TYPE_NONE &&
+	if (err == 0 && get_adv_name_type(adv) != ADV_NAME_TYPE_NONE &&
 	    !atomic_test_bit(adv->flags, BT_ADV_DATA_SET)) {
 		/* Set the advertiser name */
 		bt_le_ext_adv_set_data(adv, NULL, 0, NULL, 0);
 	}
 
-	err = bt_le_adv_set_enable_ext(adv, true, param);
+	if (err == 0) {
+		err = bt_le_adv_set_enable_ext(adv, true, param);
+	}
+
 	if (err) {
 		LOG_ERR("Failed to start advertiser");
 		if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && conn) {
