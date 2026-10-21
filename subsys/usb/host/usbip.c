@@ -55,6 +55,8 @@ struct usbip_dev_ctx {
 	struct usb_device *udev;
 	/* Protects udev against the removal of the device */
 	struct k_mutex lock;
+	/* Orders the replies sent by the command and the completion threads */
+	struct k_mutex tx_lock;
 	struct k_thread thread;
 	struct k_event event;
 	sys_dlist_t dlist;
@@ -80,6 +82,9 @@ struct usbip_cmd_node {
 	struct usbip_dev_ctx *ctx;
 	struct uhc_transfer *xfer;
 	uint32_t session;
+	/* Sequence number of an unlink request, answered when the transfer ends */
+	uint32_t unlink_seqnum;
+	bool unlinking;
 };
 
 K_MEM_SLAB_DEFINE_TYPE(usbip_slab, struct usbip_cmd_node,
@@ -158,6 +163,15 @@ static void check_ctrl_request(struct usb_device *const udev,
 	}
 }
 
+/* Whether the connection the command came from is still open */
+static bool usbip_session_open(const struct usbip_cmd_node *const cmd_nd)
+{
+	struct usbip_dev_ctx *const dev_ctx = cmd_nd->ctx;
+
+	return k_event_test(&dev_ctx->event, USBIP_EXPORTED | USBIP_REMOVED) == USBIP_EXPORTED &&
+	       cmd_nd->session == dev_ctx->session;
+}
+
 static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *const xfer)
 {
 	struct usbip_cmd_node *const cmd_nd = xfer->priv;
@@ -166,10 +180,18 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 	struct net_buf *buf = xfer->buf;
 	struct usbip_return ret;
 	unsigned int key;
+	bool unlinking;
 	int err;
 
 	LOG_INF("SUBMIT seqnum %u finished err %d ep 0x%02x",
 		cmd->hdr.seqnum, xfer->err, xfer->ep);
+
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	key = irq_lock();
+	sys_dlist_remove(&cmd_nd->node);
+	unlinking = cmd_nd->unlinking;
+	irq_unlock(key);
 
 	ret.hdr.command = net_htonl(USBIP_RET_SUBMIT);
 	ret.hdr.seqnum = net_htonl(cmd->hdr.seqnum);
@@ -184,11 +206,10 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 
 	if (xfer->err == -ECONNRESET) {
 		LOG_INF("URB seqnum %u unlinked (ECONNRESET)", cmd->hdr.seqnum);
-		goto usbip_req_cb_error;
+		goto usbip_req_cb_unlink;
 	}
 
-	if (k_event_test(&dev_ctx->event, USBIP_EXPORTED | USBIP_REMOVED) != USBIP_EXPORTED ||
-	    cmd_nd->session != dev_ctx->session) {
+	if (!usbip_session_open(cmd_nd)) {
 		LOG_WRN("Connection closed, drop completed seqnum %u", cmd->hdr.seqnum);
 		goto usbip_req_cb_error;
 	}
@@ -226,10 +247,23 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 		}
 	}
 
+usbip_req_cb_unlink:
+	/* Status 0 if the transfer completed before it could be cancelled */
+	if (unlinking && usbip_session_open(cmd_nd)) {
+		memset(&ret, 0, sizeof(ret));
+		ret.hdr.command = net_htonl(USBIP_RET_UNLINK);
+		ret.hdr.seqnum = net_htonl(cmd_nd->unlink_seqnum);
+		ret.hdr.devid = net_htonl(cmd->hdr.devid);
+		ret.unlink.status = net_htonl(xfer->err == -ECONNRESET ? -ECONNRESET : 0);
+
+		err = usbip_send(dev_ctx->connfd, &ret, sizeof(ret));
+		if (err != 0) {
+			LOG_ERR("Send RET_UNLINK failed err %d errno %d", err, errno);
+		}
+	}
+
 usbip_req_cb_error:
-	key = irq_lock();
-	sys_dlist_remove(&cmd_nd->node);
-	irq_unlock(key);
+	k_mutex_unlock(&dev_ctx->tx_lock);
 
 	k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
 	if (xfer->buf) {
@@ -369,6 +403,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	memcpy(&cmd_nd->cmd, cmd, sizeof(struct usbip_command));
 	cmd_nd->ctx = dev_ctx;
 	cmd_nd->session = dev_ctx->session;
+	cmd_nd->unlinking = false;
 
 	/* The device cannot be removed until the transfer is queued */
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
@@ -412,6 +447,7 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 			       struct usbip_command *const cmd)
 {
 	struct usbip_cmd_unlink *unlink = &cmd->unlink;
+	struct uhc_transfer *xfer = NULL;
 	struct usbip_return rsp;
 	struct usbip_cmd_node *cmd_nd;
 	unsigned int key;
@@ -432,17 +468,32 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 
 	memset(&rsp.unlink, 0, sizeof(rsp.unlink));
 
+	/* Held until the reply is sent, the completion cannot free the node meanwhile */
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
 	key = irq_lock();
 	SYS_DLIST_FOR_EACH_CONTAINER(&dev_ctx->dlist, cmd_nd, node) {
 		if (cmd_nd->cmd.hdr.seqnum == cmd->unlink.seqnum) {
-			rsp.unlink.status = net_htonl(-ECONNRESET);
-			(void)uhc_ep_dequeue(usbip_uhs_ctx.dev, cmd_nd->xfer);
+			cmd_nd->unlink_seqnum = cmd->hdr.seqnum;
+			cmd_nd->unlinking = true;
+			xfer = cmd_nd->xfer;
 			break;
 		}
 	}
 	irq_unlock(key);
 
-	return usbip_send(dev_ctx->connfd, &rsp, sizeof(rsp));
+	if (xfer != NULL) {
+		/* The completion of the transfer replies */
+		(void)uhc_ep_dequeue(usbip_uhs_ctx.dev, xfer);
+		ret = 0;
+	} else {
+		/* Completed already, and its RET_SUBMIT sent */
+		ret = usbip_send(dev_ctx->connfd, &rsp, sizeof(rsp));
+	}
+
+	k_mutex_unlock(&dev_ctx->tx_lock);
+
+	return ret;
 }
 
 static int usbip_handle_cmd(struct usbip_dev_ctx *const dev_ctx)
@@ -902,6 +953,7 @@ static int usbip_init(void)
 		/* busnum << 16 | devnum */
 		ctx->devid = (1U << 16) | i;
 		k_mutex_init(&ctx->lock);
+		k_mutex_init(&ctx->tx_lock);
 		sys_dlist_init(&ctx->dlist);
 		k_event_init(&ctx->event);
 	}
