@@ -956,7 +956,9 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 				ch_events |= BIT(UHC_DWC2_CHANNEL_DO_RELEASE);
 				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_ERROR);
 			} else {
-				/* TODO: Unmask ACK, NAK, DTGERR */
+				/* Only consecutive errors count, the next handshake resets */
+				sys_set_bits((mem_addr_t)&ch->regs->hcintmsk,
+					     USB_DWC2_HCINT_ACK | USB_DWC2_HCINT_NAK);
 				LOG_DBG("IN channel%d error, HCINT 0x%08x, retry %u",
 					ch->index, hcint, ch->error_count);
 				ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REINIT);
@@ -981,11 +983,14 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 		}
 	} else if ((hcint & USB_DWC2_HCINT_NAK) && ch->xfer->type == USB_EP_TYPE_BULK) {
 		/*
-		 * NAK is unmasked while transfers wait for a channel (see
-		 * submit_pending()): if they still do, halt the channel and give
-		 * it to one of them. The core retries a NAKed bulk IN by itself.
+		 * NAK is unmasked after a transaction error, and while transfers
+		 * wait for a channel (see submit_pending()): if they still do, halt
+		 * the channel and give it to one of them. The core retries a NAKed
+		 * bulk IN by itself.
 		 */
-		sys_clear_bits((mem_addr_t)&ch->regs->hcintmsk, USB_DWC2_HCINT_NAK);
+		sys_clear_bits((mem_addr_t)&ch->regs->hcintmsk,
+			       USB_DWC2_HCINT_ACK | USB_DWC2_HCINT_NAK);
+		ch->error_count = 0;
 		if (atomic_get(&priv->waiting) && !ch->halt_park) {
 			ch->halt_park = true;
 			sys_set_bits((mem_addr_t)&ch->regs->hcchar,
@@ -993,8 +998,8 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 		}
 	} else if (hcint & (USB_DWC2_HCINT_ACK | USB_DWC2_HCINT_NAK | USB_DWC2_HCINT_DTGERR)) {
 		ch->error_count = 0;
-		/* TODO: Mask ACK, NAK, DTGERR */
-		LOG_WRN("ACK, NAK or DTG Error");
+		sys_clear_bits((mem_addr_t)&ch->regs->hcintmsk,
+			       USB_DWC2_HCINT_ACK | USB_DWC2_HCINT_NAK);
 	} else {
 		/* TODO: Add handling for other cases */
 		LOG_WRN("IN not halted, unhandled HCINT 0x%08x", hcint);
