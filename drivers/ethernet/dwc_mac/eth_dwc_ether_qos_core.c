@@ -311,6 +311,36 @@ static void dwmac_tx_release(const struct device *dev)
 
 static void dwmac_rx_refill(const struct device *dev);
 
+/*
+ * The MTL drops packets with an IP header or payload checksum error
+ * (DIS_TCP_EF is clear), so a packet that gets here was either verified or
+ * bypassed by the checksum offload engine. Claim a verified checksum only
+ * when the engine reports a payload type it checks and no bypass.
+ */
+static void dwmac_rx_set_chksum_done(struct net_pkt *pkt, uint32_t des3_val, uint32_t des1_val)
+{
+	uint32_t pt;
+
+	if (!IS_ENABLED(CONFIG_ETH_DWC_ETHER_RX_HW_CHECKSUM_EN)) {
+		return;
+	}
+
+	if ((des3_val & RDES3_RS1V) == 0U) {
+		return;
+	}
+
+	if ((des1_val & (RDES1_IPCE | RDES1_IPCB | RDES1_IPHE)) != 0U) {
+		return;
+	}
+
+	pt = FIELD_GET(RDES1_PT, des1_val);
+	if (pt != RDES1_PT_UDP && pt != RDES1_PT_TCP && pt != RDES1_PT_ICMP) {
+		return;
+	}
+
+	net_pkt_set_chksum_done(pkt, true);
+}
+
 static void dwmac_receive(const struct device *dev)
 {
 	struct dwmac_priv *p = dev->data;
@@ -394,6 +424,7 @@ static void dwmac_receive(const struct device *dev)
 				LOG_DBG("pkt len/frags=%zd/%d",
 					net_pkt_get_len(p->rx_pkt),
 					net_pkt_get_nbfrags(p->rx_pkt));
+				dwmac_rx_set_chksum_done(p->rx_pkt, des3_val, d->des1);
 #ifdef CONFIG_PTP_CLOCK_DWC_MAC
 				/*
 				 * The next descriptor is a context descriptor with a timestamp
