@@ -5770,8 +5770,7 @@ struct net_tcp_hdr *net_tcp_input(struct net_pkt *pkt,
 		NET_IF_CHECKSUM_IPV6_TCP : NET_IF_CHECKSUM_IPV4_TCP;
 
 	if (IS_ENABLED(CONFIG_NET_TCP_CHECKSUM) &&
-	    (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), type) ||
-	     net_pkt_is_ip_reassembled(pkt))) {
+	    net_pkt_need_calc_rx_payload_checksum(pkt, type)) {
 		uint16_t chksum = 0;
 		int ret;
 
