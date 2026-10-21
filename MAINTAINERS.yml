@@ -4199,6 +4199,20 @@ MIPS arch:
     - arch
     - kernel
 
+Media unified formats:
+  status: maintained
+  maintainers:
+    - avolmat-st
+  collaborators:
+    - JarmouniA
+    - josuah
+    - ngphibang
+  files:
+    - include/zephyr/pixel/
+  labels:
+    - "area: Display"
+    - "area: Video"
+
 MediaTek Platforms:
   status: maintained
   maintainers:
