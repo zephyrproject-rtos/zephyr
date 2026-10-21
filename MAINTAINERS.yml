@@ -5643,6 +5643,20 @@ Peregrine Platforms:
   labels:
     - "platform: Peregrine"
 
+Pixel formats:
+  status: maintained
+  maintainers:
+    - avolmat-st
+  collaborators:
+    - JarmouniA
+    - josuah
+    - ngphibang
+  files:
+    - include/zephyr/pixel/
+  labels:
+    - "area: Display"
+    - "area: Video"
+
 Power management:
   status: maintained
   maintainers:
