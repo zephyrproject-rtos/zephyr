@@ -471,6 +471,77 @@
 #define PIX_FMT_Y14P PIX_FMT_FOURCC('Y', '1', '4', 'P')
 
 /**
+ * 4-bit Grayscale format with 2 pixels packed per byte
+ *
+ * @code{.unparsed}
+ *   0      1      2      3
+ * | Yyyy | Yyyy | Yyyy | Yyyy | ...
+ *
+ * Byte representation
+ * | 7.........0 | 7.........0 | ...
+ * @endcode
+ *
+ * The high nibble stores the left pixel and the low nibble stores the
+ * right pixel.
+ */
+#define PIX_FMT_L4 PIX_FMT_FOURCC('R', '4', ' ', ' ')
+
+/**
+ * 1-bit monochrome format with 1 bit per pixel, thus each byte represent 8 pixels
+ * R(1) represent the white while 0 represent black
+ * Bit order and tiling are not part of the format and instead are set by
+ * SCREEN_INFO_MONO_MSB_FIRST / SCREEN_INFO_MONO_VTILED
+ *
+ * @code{.unparsed}
+ *   0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+ * | R | R | R | R | R | R | R | R | R | R | R | R | R | R | R | R | ...
+ *
+ * Byte representation
+ * | 7   .   .   .   .   .   .   0 | 7   .   .   .   .   .   .   0 | ...
+ * @endcode
+ */
+#define PIX_FMT_MONO01	PIX_FMT_FOURCC('R', '1', ' ', ' ')
+
+/**
+ * 1-bit monochrome format with 1 bit per pixel, thus each byte represent 8 pixels
+ * D(1) represent the black while 0 represent white
+ * Bit order and tiling are not part of the format and instead are set by
+ * SCREEN_INFO_MONO_MSB_FIRST / SCREEN_INFO_MONO_VTILED
+ *
+ * @code{.unparsed}
+ *   0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+ * | D | D | D | D | D | D | D | D | D | D | D | D | D | D | D | D | ...
+ *
+ * Byte representation
+ * | 7   .   .   .   .   .   .   0 | 7   .   .   .   .   .   .   0 | ...
+ * @endcode
+ */
+#define PIX_FMT_MONO10	PIX_FMT_FOURCC('D', '1', ' ', ' ')
+
+/**
+ * @}
+ */
+
+/**
+ * @name Grayscale with alpha
+ * Luminance (Y) and Alpha (A) channels, in various bit depth and packing.
+ *
+ * The number above the 'Y', 'y' are hints about which pixel number the following bits belong to.
+ *
+ * @{
+ */
+
+/**
+ * 16-bit Grayscale format with 8-bit luminance and 8-bit alpha
+ *
+ * @code{.unparsed}
+ *   0                   1
+ * | Yyyyyyyy Aaaaaaaa | Yyyyyyyy Aaaaaaaa | ...
+ * @endcode
+ */
+#define PIX_FMT_AL88 PIX_FMT_FOURCC('A', 'L', '8', '8')
+
+/**
  * @}
  */
 
@@ -884,6 +955,28 @@
  * @endcode
  */
 #define PIX_FMT_YVU420 PIX_FMT_FOURCC('Y', 'V', '1', '2')
+
+/**
+ * @}
+ */
+
+/**
+ * @name Indexed formats
+ * @{
+ */
+
+/**
+ * 4-bit indexed color format with 2 pixels packed per byte
+ *
+ * @code{.unparsed}
+ *   0          1          2          3
+ * | IiiiIiii | IiiiIiii | IiiiIiii | IiiiIiii | ...
+ * @endcode
+ *
+ * The high nibble stores the left pixel and the low nibble stores the
+ * right pixel. Palette semantics are display-specific.
+ */
+#define PIX_FMT_I4 PIX_FMT_FOURCC('C', '4', ' ', ' ')
 
 /**
  * @}
