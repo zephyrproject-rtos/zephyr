@@ -305,8 +305,9 @@ static int nxp_dcif_set_pixel_format(const struct device *dev,
 	 * NV12 is 2-plane: a full Y plane followed by a half-height, interleaved
 	 * UV plane.
 	 */
-	data->fb_bytes = data->pitch_bytes * config->output_config.height *
-			 (pixel_format == PIXEL_FORMAT_NV12 ? 2U : 1U);
+	data->fb_bytes = (pixel_format == PIXEL_FORMAT_NV12) ?
+			 data->pitch_bytes * config->output_config.height * 3U / 2U :
+			 data->pitch_bytes * config->output_config.height;
 
 	/* Update frame buffer pointer. */
 	for (int i = 0; i < CONFIG_NXP_DCIF_FB_NUM; i++) {
@@ -497,7 +498,7 @@ static DEVICE_API(display, nxp_dcif_api) = {
 		.irq_config_func = nxp_dcif_config_func_##n,					\
 		.pincfg = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, pinctrl_0),			\
 			(PINCTRL_DT_INST_DEV_CONFIG_GET(n)), (NULL)),				\
-		.init_pixel_format = DT_INST_PROP(n, pixel_format),				\
+		.init_pixel_format = PIX_FMT_DT_INST(n),				\
 		.clock_dev = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),			\
 					 (DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n))), (NULL)),	\
 		.clock_subsys = COND_CODE_1(							\
