@@ -70,6 +70,8 @@ tests:
       - raytac_an54lv_db_15/nrf54l15/cpuapp
       - frdm_mcxl255/mcxl255/cpu0
       - kit_psc3m6_eval/psc3m6ges3ahq1
+      - kit_psoc4_hvms_64k_lite
+      - kit_psoc4_hvms_128k_lite
     integration_platforms:
       - nucleo_l073rz
       - nrf52840dk/nrf52840
