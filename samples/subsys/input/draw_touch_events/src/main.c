@@ -25,7 +25,9 @@ LOG_MODULE_REGISTER(sample, LOG_LEVEL_INF);
 #define HEIGHT    (DT_PROP(DT_CHOSEN(zephyr_display), height))
 #define CROSS_DIM (WIDTH / CONFIG_SCREEN_WIDTH_TO_CROSS_DIM)
 
-#define PIXEL_FORMAT (DT_PROP_OR(DT_CHOSEN(zephyr_display), pixel_format, PIXEL_FORMAT_ARGB_8888))
+#define PIXEL_FORMAT                                                                               \
+	COND_CODE_1(DT_NODE_HAS_PROP(DT_CHOSEN(zephyr_display), pixel_format),                     \
+		    (PIX_FMT_DT(DT_CHOSEN(zephyr_display))), (PIXEL_FORMAT_ARGB_8888))
 #define BPP          ((DISPLAY_BITS_PER_PIXEL(PIXEL_FORMAT)) / BITS_PER_BYTE)
 
 #define BUFFER_SIZE  (CROSS_DIM * CROSS_DIM * BPP)

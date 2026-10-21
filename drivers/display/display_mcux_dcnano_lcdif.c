@@ -426,7 +426,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
  * if pixel format is changed at runtime.
  */
 #define MCUX_DCNANO_LCDIF_PIXEL_BYTES(n)					\
-	(DISPLAY_BITS_PER_PIXEL(DT_INST_PROP(n, pixel_format)) / BITS_PER_BYTE)
+	(DISPLAY_BITS_PER_PIXEL(PIX_FMT_DT_INST(n)) / BITS_PER_BYTE)
 #define MCUX_DCNANO_LCDIF_PITCH_BYTES(n)					\
 	ROUND_UP((DT_INST_PROP(n, width) * MCUX_DCNANO_LCDIF_PIXEL_BYTES(n)),	\
 	MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN)
@@ -531,7 +531,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 			.format = DT_INST_ENUM_IDX(n, data_bus_width),		\
 		},								\
 		.fb_ptr = MCUX_DCNANO_LCDIF_FRAMEBUFFER(n),			\
-		.default_pixel_format = DT_INST_PROP(n, pixel_format),		\
+		.default_pixel_format = PIX_FMT_DT_INST(n),			\
 	};									\
 	DEVICE_DT_INST_DEFINE(n,						\
 		mcux_dcnano_lcdif_init,						\
