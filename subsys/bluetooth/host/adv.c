@@ -1701,8 +1701,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 			const struct bt_le_ext_adv_start_param *param)
 {
 	struct bt_conn *conn = NULL;
-	int addr_err = 0;
-	int err;
+	int err = 0;
 
 	if (adv == NULL) {
 		LOG_DBG("adv is NULL");
@@ -1735,7 +1734,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		    (!atomic_test_and_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED) ||
 		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
 		     !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID))) {
-			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
+			err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	} else {
 		if (!atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
@@ -1743,20 +1742,16 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
 		     (IS_ENABLED(CONFIG_BT_PRIVACY) &&
 		      !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID)))) {
-			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
+			err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	}
 
 	/* A Resolvable Tag generated for another address would let observers link the two
 	 * addresses.
 	 */
-	err = 0;
-	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && bt_le_decision_tag_in_use(adv)) {
-		if (addr_err != 0) {
-			err = addr_err;
-		} else {
-			err = bt_le_decision_data_sync(adv);
-		}
+	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && err == 0 &&
+	    bt_le_decision_tag_in_use(adv)) {
+		err = bt_le_decision_data_sync(adv);
 	}
 
 	if (err == 0) {
