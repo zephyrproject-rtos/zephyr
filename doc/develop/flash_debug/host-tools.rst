@@ -803,6 +803,25 @@ using the ``--device`` option:
 
 For more about the UF2 format and its tooling, see `USB Flashing Format (UF2)`_.
 
+.. _runner_copy:
+
+Copy
+****
+
+The copy runner copies the image to a directory, for example the mounted SD card partition of a
+board whose boot loader (such as U-Boot running a boot script) loads the application from it. It
+does nothing else: preparing the medium, moving it to the board and power-cycling the board are
+left to the user.
+
+.. code-block:: console
+
+   west flash --runner copy --dest-dir /media/user/BOOT --check-mountpoint
+
+By default ``zephyr.bin`` is copied under its own name. Use ``--file`` to copy a different image
+and ``--dest-name`` to change the name it gets in the destination. ``--check-mountpoint`` makes
+the flash fail when ``--dest-dir`` is not a mount point, so the image is not copied into an empty
+directory when the medium is absent.
+
 .. _runner_rtkprog:
 
 Realtek Alternate Flash Programmer (rtkprog)

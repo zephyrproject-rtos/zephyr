@@ -31,6 +31,7 @@ def test_runner_imports():
         'blackmagicprobe',
         'bossac',
         'canopen',
+        'copy',
         'dediprog',
         'dfu-util',
         'ecpprog',
