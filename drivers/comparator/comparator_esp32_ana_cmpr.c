@@ -16,6 +16,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/comparator.h>
 #include <zephyr/drivers/interrupt_controller/intc_esp32.h>
+#include <zephyr/pm/policy.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(ana_cmpr_esp32, CONFIG_COMPARATOR_LOG_LEVEL);
@@ -61,6 +62,7 @@ static int ana_cmpr_esp32_set_trigger(const struct device *dev, enum comparator_
 	ana_cmpr_cross_type_t cross_type;
 	uint32_t mask;
 	unsigned int key;
+	bool was_armed;
 
 	switch (trigger) {
 	case COMPARATOR_TRIGGER_NONE:
@@ -85,6 +87,7 @@ static int ana_cmpr_esp32_set_trigger(const struct device *dev, enum comparator_
 
 	key = irq_lock();
 
+	was_armed = (data->intr_mask != 0);
 	analog_cmpr_ll_enable_intr(config->hw, data->intr_mask, false);
 
 #if !ANALOG_CMPR_LL_SUPPORT(EDGE_SPECIFIC_INTR_MASK)
@@ -98,6 +101,22 @@ static int ana_cmpr_esp32_set_trigger(const struct device *dev, enum comparator_
 	data->pending = 0;
 
 	if (mask != 0) {
+		if (!was_armed) {
+			pm_policy_state_all_lock_get();
+
+			/* Reapply comparator registers here because they are not
+			 * retained across light sleep with peripheral power down.
+			 */
+			analog_cmpr_ll_set_ref_source(config->hw, config->ref_source);
+			if (config->ref_source == ANA_CMPR_REF_SRC_INTERNAL) {
+				analog_cmpr_ll_set_internal_ref_voltage(config->hw,
+									config->ref_voltage);
+			}
+			analog_cmpr_ll_set_cross_debounce_cycle(config->hw,
+								config->debounce_cycles);
+			analog_cmpr_ll_enable(config->hw, true);
+		}
+
 		/*
 		 * Discard whatever this mask's bit(s) may have latched into
 		 * int_raw while masked off (int_raw latches independently of
@@ -107,6 +126,9 @@ static int ana_cmpr_esp32_set_trigger(const struct device *dev, enum comparator_
 		 */
 		analog_cmpr_ll_clear_intr(config->hw, mask);
 		analog_cmpr_ll_enable_intr(config->hw, mask, true);
+	} else if (was_armed) {
+		analog_cmpr_ll_enable(config->hw, false);
+		pm_policy_state_all_lock_put();
 	}
 
 	irq_unlock(key);
@@ -212,16 +234,8 @@ static int ana_cmpr_esp32_init(const struct device *dev)
 		}
 	}
 
-	analog_cmpr_ll_set_ref_source(config->hw, config->ref_source);
-	if (config->ref_source == ANA_CMPR_REF_SRC_INTERNAL) {
-		analog_cmpr_ll_set_internal_ref_voltage(config->hw, config->ref_voltage);
-	}
-	analog_cmpr_ll_set_cross_debounce_cycle(config->hw, config->debounce_cycles);
-
 	analog_cmpr_ll_enable_intr(config->hw, ANALOG_CMPR_LL_ALL_INTR_MASK(config->unit), false);
 	analog_cmpr_ll_clear_intr(config->hw, ANALOG_CMPR_LL_ALL_INTR_MASK(config->unit));
-
-	analog_cmpr_ll_enable(config->hw, true);
 
 	/*
 	 * Some units share their interrupt source with other units (P4) or
