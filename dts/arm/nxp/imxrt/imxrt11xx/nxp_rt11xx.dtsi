@@ -63,6 +63,13 @@
 		status = "disabled";
 	};
 
+	/* 32 kHz clock from the 32 kHz crystal, or the 32 kHz RC on its loss */
+	lpo32k: lpo32k {
+		compatible = "fixed-clock";
+		clock-frequency = <32768>;
+		#clock-cells = <0>;
+	};
+
 	soc {
 		ocram: ocram@20200000 {
 			compatible = "zephyr,memory-region", "mmio-sram";
