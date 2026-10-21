@@ -12,6 +12,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
+#include <ethernet/eth_stats.h>
 #include "eth.h"
 
 #define DT_DRV_COMPAT virtio_net
@@ -115,8 +116,20 @@ struct _virtio_net_ctrl_mac {
 } __packed;
 #endif /* CONFIG_ETH_VIRTIO_NET_MULTICAST_FILTER */
 
-#define VIRTIO_NET_BUFLEN                                                                          \
-	(NET_ETH_MAX_FRAME_SIZE + sizeof(struct _virtio_net_hdr))
+/* Each receive buffer is a fragment of the receive buffer pool. With
+ * mergeable receive buffers a frame is spread over as many of them as it
+ * needs, the first one starting with the header, and all of them must be
+ * available at once for the device to deliver a maximum size frame.
+ */
+#define VIRTNET_RX_BUF_SIZE CONFIG_NET_BUF_DATA_SIZE
+BUILD_ASSERT(CONFIG_ETH_VIRTIO_NET_RX_BUFFERS * VIRTNET_RX_BUF_SIZE >=
+		     NET_ETH_MAX_FRAME_SIZE + sizeof(struct _virtio_net_hdr),
+	     "the receive buffers cannot hold a maximum size frame");
+
+/* Room for the descriptors of all the receive buffers */
+#define VIRTNET_RXQ_SIZE NHPOT(CONFIG_ETH_VIRTIO_NET_RX_BUFFERS)
+
+#define VIRTNET_RX_REFILL_STACK_SIZE 1024
 
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
 /* Room for a block and its link layer header */
@@ -161,10 +174,13 @@ struct virtnet_config {
 	unsigned int inst;
 };
 
-/* Allows virtnet_rx_cb to know which virtqueue it was called by */
-struct _rx_cb_data {
+/* A receive buffer handed to the device, or waiting for a fragment of the
+ * receive buffer pool to become free
+ */
+struct virtnet_rx_slot {
+	void *fifo_reserved;
 	struct virtnet_data *data;
-	uint16_t buf_no;
+	struct net_buf *buf;
 };
 
 /* A packet handed to the device: its fragments are referenced by the
@@ -183,13 +199,23 @@ struct virtnet_data {
 	struct net_if *iface;
 	const struct _virtio_net_config *virtio_devcfg;
 	uint8_t mac[6];
-	struct _rx_cb_data rx_cb_data[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS];
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
 	bool uso; /* the device splits UDP blocks */
 #endif
 	struct k_mem_slab tx_slab;
 	struct virtnet_tx_slot tx_slots[CONFIG_ETH_VIRTIO_NET_TX_BUFFERS];
-	uint8_t rxb[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS][VIRTIO_NET_BUFLEN];
+	struct virtnet_rx_slot rx_slots[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS];
+	/* Slots in use, the device may offer fewer descriptors than slots */
+	uint16_t rx_slot_count;
+	/* Slots whose buffer could not be replaced from the interrupt */
+	struct k_fifo rx_refill;
+	struct k_thread rx_refill_thread;
+
+	K_KERNEL_STACK_MEMBER(rx_refill_stack, VIRTNET_RX_REFILL_STACK_SIZE);
+
+	/* Frame being assembled from consecutive receive buffers */
+	struct net_pkt *rx_pkt;
+	uint16_t rx_remaining;
 	/* Control virtqueue command. The buffers must stay valid until the
 	 * device used them, so there is one in-flight command, serialized by
 	 * ctrl_lock and completed through ctrl_sem.
@@ -653,44 +679,120 @@ static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-void virtnet_rx_cb(void *priv, uint32_t len)
+static void virtnet_rx_cb(void *priv, uint32_t len);
+
+/* Hand a fragment of the receive buffer pool to the device */
+static int virtnet_rx_slot_fill(struct virtnet_rx_slot *slot, k_timeout_t timeout)
 {
-	const struct _rx_cb_data *p = priv;
-	struct virtnet_data *data = p->data;
-	uint16_t buf_no = p->buf_no;
+	struct virtnet_data *data = slot->data;
 	const struct virtnet_config *config = data->dev->config;
 	struct virtq *vq = &data->vqs[VIRTQ_RX(1)];
+	int ret;
 
-	/*
-	 * used_len is controlled by the device. Reject lengths that would
-	 * underflow the header subtraction or read past rxb, but still requeue
-	 * the buffer below so the RX queue keeps working.
-	 */
-	if (len <= sizeof(struct _virtio_net_hdr) || len > VIRTIO_NET_BUFLEN) {
-		LOG_ERR("invalid RX used_len %u", len);
+	slot->buf = net_pkt_get_reserve_rx_data(VIRTNET_RX_BUF_SIZE, timeout);
+	if (slot->buf == NULL) {
+		return -ENOMEM;
+	}
+
+	struct virtq_buf vqbuf[] = {{.addr = slot->buf->data, .len = slot->buf->size}};
+
+	/* The virtqueue has a descriptor for every slot */
+	ret = virtq_add_buffer_chain(vq, vqbuf, 1, 0, virtnet_rx_cb, slot, K_NO_WAIT);
+	if (ret != 0) {
+		net_buf_unref(slot->buf);
+		slot->buf = NULL;
+		return ret;
+	}
+
+	virtio_notify_virtqueue(config->vdev, VIRTQ_RX(1));
+
+	return 0;
+}
+
+static void virtnet_rx_refill_thread(void *arg1, void *arg2 __unused, void *arg3 __unused)
+{
+	struct virtnet_data *data = arg1;
+
+	while (true) {
+		struct virtnet_rx_slot *slot = k_fifo_get(&data->rx_refill, K_FOREVER);
+
+		if (virtnet_rx_slot_fill(slot, K_FOREVER) != 0) {
+			LOG_ERR("could not hand a receive buffer to the device");
+		}
+	}
+}
+
+/* The first buffer of a frame starts with the header, which tells how many
+ * buffers the frame is spread over
+ */
+static int virtnet_rx_frame_start(struct virtnet_data *data, struct net_buf *buf)
+{
+	const struct _virtio_net_hdr *hdr = (const struct _virtio_net_hdr *)buf->data;
+	uint16_t num_buffers;
+
+	if (buf->len < sizeof(*hdr)) {
+		return -EINVAL;
+	}
+
+	num_buffers = sys_le16_to_cpu(hdr->num_buffers);
+	if (num_buffers == 0U) {
+		return -EINVAL;
+	}
+
+	data->rx_remaining = num_buffers;
+
+	/* Without a packet the buffers of the frame are dropped as they come */
+	data->rx_pkt = net_pkt_rx_alloc_on_iface(data->iface, K_NO_WAIT);
+	if (data->rx_pkt == NULL) {
+		eth_stats_update_errors_rx(data->iface);
+	}
+
+	net_buf_pull(buf, sizeof(*hdr));
+
+	return 0;
+}
+
+static void virtnet_rx_cb(void *priv, uint32_t len)
+{
+	struct virtnet_rx_slot *slot = priv;
+	struct virtnet_data *data = slot->data;
+	struct net_buf *buf = slot->buf;
+
+	slot->buf = NULL;
+	buf->len = MIN(len, buf->size);
+
+	if (data->rx_remaining == 0U && virtnet_rx_frame_start(data, buf) != 0) {
+		LOG_ERR("received buffer does not start a frame");
+		eth_stats_update_errors_rx(data->iface);
+		net_buf_unref(buf);
 	} else {
-		len -= sizeof(struct _virtio_net_hdr);
-		struct net_pkt *pkt =
-			net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_FOREVER);
+		data->rx_remaining--;
 
-		if (pkt == NULL) {
-			LOG_ERR("received packet, but could not pass it to the operating system");
-		} else if (net_pkt_write(pkt, &(data->rxb[buf_no][sizeof(struct _virtio_net_hdr)]),
-					 len)) {
-			LOG_ERR("could not copy entire received packet");
-			net_pkt_unref(pkt);
-		} else if (net_recv_data(data->iface, pkt)) {
-			LOG_ERR("operating system failed to receive packet");
-			net_pkt_unref(pkt);
+		if (data->rx_pkt == NULL) {
+			net_buf_unref(buf);
 		} else {
-			/* Packet received correctly, no error */
+			net_pkt_frag_add(data->rx_pkt, buf);
+		}
+
+		if (data->rx_remaining == 0U && data->rx_pkt != NULL) {
+			LOG_DBG("pkt len=%zu", net_pkt_get_len(data->rx_pkt));
+
+			if (net_recv_data(data->iface, data->rx_pkt) < 0) {
+				eth_stats_update_errors_rx(data->iface);
+				net_pkt_unref(data->rx_pkt);
+			}
+
+			data->rx_pkt = NULL;
 		}
 	}
 
-	struct virtq_buf vqbuf[] = {{.addr = &(data->rxb[buf_no]), .len = VIRTIO_NET_BUFLEN}};
-
-	virtq_add_buffer_chain(vq, vqbuf, 1, 0, virtnet_rx_cb, priv, K_FOREVER);
-	virtio_notify_virtqueue(config->vdev, VIRTQ_RX(1));
+	/* Replace the buffer right away if the pool allows, otherwise once
+	 * the stack has released one
+	 */
+	if (virtnet_rx_slot_fill(slot, K_NO_WAIT) != 0) {
+		LOG_DBG("receive buffer pool empty");
+		k_fifo_put(&data->rx_refill, slot);
+	}
 }
 
 static void virtnet_if_init(struct net_if *iface)
@@ -701,7 +803,6 @@ static void virtnet_if_init(struct net_if *iface)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct virtnet_data *data = dev->data;
-	const struct virtnet_config *config = dev->config;
 
 	data->iface = iface;
 	net_if_set_link_addr(iface, data->mac, sizeof(data->virtio_devcfg->mac), NET_LINK_ETHERNET);
@@ -721,18 +822,18 @@ static void virtnet_if_init(struct net_if *iface)
 	}
 #endif
 
-	struct virtq *vq = &data->vqs[VIRTQ_RX(1)];
+	for (uint16_t i = 0; i < data->rx_slot_count; i++) {
+		struct virtnet_rx_slot *slot = &data->rx_slots[i];
 
-	for (int i = 0; i < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS; i++) {
-		data->rx_cb_data[i].data = data;
-		data->rx_cb_data[i].buf_no = i;
+		slot->data = data;
 
-		struct virtq_buf vqbuf[] = {{.addr = &(data->rxb[i]), .len = VIRTIO_NET_BUFLEN}};
-
-		virtq_add_buffer_chain(vq, vqbuf, 1, 0, virtnet_rx_cb, &(data->rx_cb_data[i]),
-				       K_FOREVER);
-		virtio_notify_virtqueue(config->vdev, VIRTQ_RX(1));
+		if (virtnet_rx_slot_fill(slot, K_NO_WAIT) != 0) {
+			LOG_ERR("receive buffer pool too small for %u receive buffers",
+				data->rx_slot_count);
+			k_fifo_put(&data->rx_refill, slot);
+		}
 	}
+
 	LOG_DBG("initialization finished");
 }
 
@@ -749,6 +850,7 @@ static int virtnet_dev_init(const struct device *dev)
 
 	k_mutex_init(&data->ctrl_lock);
 	k_sem_init(&data->ctrl_sem, 0, 1);
+	k_fifo_init(&data->rx_refill);
 
 	ret = k_mem_slab_init(&data->tx_slab, data->tx_slots, sizeof(data->tx_slots[0]),
 			      ARRAY_SIZE(data->tx_slots));
@@ -764,6 +866,15 @@ static int virtnet_dev_init(const struct device *dev)
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
 	virtnet_negotiate_uso(config->vdev, data);
 #endif
+
+	/* A frame is received into as many buffers as it needs, each one a
+	 * fragment of the receive buffer pool
+	 */
+	if (!virtio_read_device_feature_bit(config->vdev, VIRTIO_NET_F_MRG_RXBUF) ||
+	    virtio_write_driver_feature_bit(config->vdev, VIRTIO_NET_F_MRG_RXBUF, true) != 0) {
+		LOG_ERR("device does not support mergeable receive buffers");
+		return -ENOTSUP;
+	}
 
 	ret = net_eth_mac_load(&config->mcfg, data->mac);
 	has_own_mac = ret == 0;
@@ -832,11 +943,14 @@ static int virtnet_dev_init(const struct device *dev)
 		LOG_ERR("could not initialize virtqueues");
 		return ret;
 	}
-	/* every receive buffer takes a descriptor, a frame takes up to
-	 * VIRTNET_TX_CHAIN_LEN(NET_ETH_MAX_FRAME_SIZE) descriptors and a control
-	 * command up to VIRTQ_CTRL_SIZE
+	/* the device may offer fewer receive descriptors than there are slots */
+	data->rx_slot_count = MIN(CONFIG_ETH_VIRTIO_NET_RX_BUFFERS, data->vqs[VIRTQ_RX(1)].num);
+	/* the receive buffers must hold a maximum size frame, a transmitted
+	 * frame takes up to VIRTNET_TX_CHAIN_LEN(NET_ETH_MAX_FRAME_SIZE)
+	 * descriptors and a control command up to VIRTQ_CTRL_SIZE
 	 */
-	if ((data->vqs[VIRTQ_RX(1)].num < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS) ||
+	if ((data->rx_slot_count * VIRTNET_RX_BUF_SIZE <
+	     NET_ETH_MAX_FRAME_SIZE + sizeof(struct _virtio_net_hdr)) ||
 	    (data->vqs[VIRTQ_TX(1)].num < VIRTNET_TX_CHAIN_LEN(NET_ETH_MAX_FRAME_SIZE)) ||
 	    (has_ctrl_vq && (data->vqs[VIRTQ_CTRL].num < VIRTQ_CTRL_SIZE))) {
 		LOG_ERR("virtqueues are too small");
@@ -860,6 +974,12 @@ static int virtnet_dev_init(const struct device *dev)
 		LOG_WRN("could not tell the device the MAC address");
 	}
 
+	k_thread_create(&data->rx_refill_thread, data->rx_refill_stack,
+			K_KERNEL_STACK_SIZEOF(data->rx_refill_stack), virtnet_rx_refill_thread,
+			data, NULL, NULL, CONFIG_ETH_VIRTIO_NET_RX_REFILL_THREAD_PRIORITY,
+			K_ESSENTIAL, K_NO_WAIT);
+	k_thread_name_set(&data->rx_refill_thread, "virtnet_rx_refill");
+
 	return 0;
 }
 
@@ -871,14 +991,13 @@ static DEVICE_API(ethernet, virtnet_api) = {
 };
 
 #define VIRTIO_NET_DEFINE(inst)                                                                    \
-	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);                \
+	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, VIRTNET_RXQ_SIZE);                                \
 	VIRTQ_STORAGE_DEFINE(virtnet_txq_##inst, VIRTNET_TXQ_SIZE);                                \
 	VIRTQ_STORAGE_DEFINE(virtnet_ctrlq_##inst, VIRTQ_CTRL_SIZE);                               \
 	static struct virtnet_data virtnet_data_##inst = {                                         \
 		.dev = DEVICE_DT_INST_GET(inst),                                                   \
 		.vqs = {                                                                           \
-			[VIRTQ_RX(1)] = VIRTQ_INITIALIZER(virtnet_rxq_##inst,                      \
-							  CONFIG_ETH_VIRTIO_NET_RX_BUFFERS),       \
+			[VIRTQ_RX(1)] = VIRTQ_INITIALIZER(virtnet_rxq_##inst, VIRTNET_RXQ_SIZE),   \
 			[VIRTQ_TX(1)] = VIRTQ_INITIALIZER(virtnet_txq_##inst, VIRTNET_TXQ_SIZE),   \
 			[VIRTQ_CTRL] = VIRTQ_INITIALIZER(virtnet_ctrlq_##inst, VIRTQ_CTRL_SIZE),   \
 		},                                                                                 \
