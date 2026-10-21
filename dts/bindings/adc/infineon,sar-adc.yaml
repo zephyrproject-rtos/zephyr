@@ -7,9 +7,12 @@ description: |
   Infineon SAR ADC
 
   Successive Approximation Register (SAR) ADC peripheral found in
-  Infineon devices. The IP block is version-specific, indicated
-  by the infineon,version property which corresponds to
-  CY_IP_M0S8PASS4A_SAR_VERSION in the PDL headers.
+  Infineon devices. The IP block comes in several versions, each described
+  by its own binding that includes this one: infineon,sar-adc-v2,
+  infineon,sar-adc-v3 and infineon,sar-adc-v4. The version specific
+  compatible must be listed first with infineon,sar-adc as the fallback:
+
+    compatible = "infineon,sar-adc-v4", "infineon,sar-adc";
 
 compatible: "infineon,sar-adc"
 
@@ -25,15 +28,6 @@ properties:
   interrupts:
     required: true
     description: Interrupt configuration for the SAR ADC
-
-  infineon,version:
-    type: int
-    required: true
-    enum: [2, 3]
-    description: |
-      SAR ADC IP block version. Corresponds to CY_IP_M0S8PASS4A_SAR_VERSION
-      in the PDL. Different versions have varying capabilities (e.g., v2/v3
-      have limited differential support, v4+ has full differential addressing).
 
   clocks:
     required: true

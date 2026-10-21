@@ -8,6 +8,7 @@
 #define DT_DRV_COMPAT infineon_sar_adc
 
 #include <zephyr/drivers/adc.h>
+#include <zephyr/drivers/pinctrl.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/logging/log.h>
@@ -23,6 +24,14 @@
 #include "cy_gpio.h"
 #include "cy_device.h"
 #include "cyip_hsiom.h"
+
+/* Every SAR node in the devicetree must use the IP version the PDL was built for. */
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V2) || CY_IP_M0S8PASS4A_SAR_VERSION == 2,
+	     "infineon,sar-adc-v2 does not match the device's SAR IP version");
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V3) || CY_IP_M0S8PASS4A_SAR_VERSION == 3,
+	     "infineon,sar-adc-v3 does not match the device's SAR IP version");
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V4) || CY_IP_M0S8PASS4A_SAR_VERSION == 4,
+	     "infineon,sar-adc-v4 does not match the device's SAR IP version");
 
 LOG_MODULE_REGISTER(ifx_sar_adc, CONFIG_ADC_LOG_LEVEL);
 
@@ -53,8 +62,13 @@ LOG_MODULE_REGISTER(ifx_sar_adc, CONFIG_ADC_LOG_LEVEL);
 
 #define IFX_SAR_MAX_PIN_NUM        64U /* Board total pins 0-63 */
 #define IFX_SAR_GPIO_PINS_PER_PORT 8U  /* 8 pins per port */
-#define IFX_SAR_SARMUX_PIN_MAX     7U  /* SARMUX port 2, pins 0-7 */
+#define IFX_SAR_SARMUX_PIN_MAX     7U  /* SARMUX pads 0-7 */
+#ifdef PASS0_SARMUX_PADS0_PORT
+/* The SARMUX port depends on the device, e.g. port 5 on PSOC4 HVMS */
+#define IFX_SAR_SARMUX_GPIO_PORT   PASS0_SARMUX_PADS0_PORT
+#else
 #define IFX_SAR_SARMUX_GPIO_PORT   2U  /* SARMUX dedicated GPIO port */
+#endif
 
 /* SARBUS routing addresses (CTB OpAmp outputs)
  *
@@ -83,6 +97,32 @@ LOG_MODULE_REGISTER(ifx_sar_adc, CONFIG_ADC_LOG_LEVEL);
 	 ((((pin) >> IFX_SAR_SARBUS_CTB_SHIFT) & IFX_SAR_SARBUS_OA_MASK) <= \
 	 IFX_SAR_SARBUS_CTB_MAX))
 
+/*
+ * SAR v4 (e.g. PSOC4 HVMS) provides additional analog inputs which are routed to the SAR
+ * through the MUX_SWITCH2 and MUX_SWITCH_HW_CTRL2 registers:
+ *   - DIAGMUX: internal supply and reference voltages (single-ended, positive input only)
+ *   - EXPMUX: expansion GPIO inputs (positive and negative input), only built when the
+ *     devicetree lists the bonded inputs in infineon,expmux-inputs
+ *
+ * Address format: upper nibble = mux type (0x5 EXPMUX, 0x6 DIAGMUX), lower 3 bits = input index
+ * Addresses defined in infineon-sar.h: IFX_SAR_ADDR_EXPMUX_x, IFX_SAR_ADDR_DIAG_xxx
+ * (they match CY_SAR_ADDR_EXPMUX_x and CY_SAR_ADDR_DIAG_xxx of cy_sar.h)
+ */
+#define IFX_SAR_MUX2_GROUP_MASK    0xF8U /* Mux type and reserved bits of the address */
+#define IFX_SAR_MUX2_INDEX_MASK    0x07U /* Input index within the mux */
+#define IFX_SAR_EXPMUX_ADDR_BASE   0x50U
+#define IFX_SAR_DIAGMUX_ADDR_BASE  0x60U
+#define IFX_SAR_DIAGMUX_HW_CTRL_SHIFT 16U /* DIAGMUX input 0 bit in MUX_SWITCH_HW_CTRL2 */
+/* All MUX_SWITCH_CLEAR2 bits, the EXPMUX ones (lower half) only exist with the EXPMUX */
+#define IFX_SAR_MUX2_CLEAR_ALL \
+	(IS_ENABLED(CONFIG_ADC_INFINEON_SAR_EXPMUX) ? 0xFFFFFFFFU : 0xFFFF0000U)
+
+#define IFX_SAR_IS_DIAGMUX_ADDR(pin) \
+	(((pin) & IFX_SAR_MUX2_GROUP_MASK) == IFX_SAR_DIAGMUX_ADDR_BASE)
+
+#define IFX_SAR_IS_EXPMUX_ADDR(pin) \
+	(((pin) & IFX_SAR_MUX2_GROUP_MASK) == IFX_SAR_EXPMUX_ADDR_BASE)
+
 enum ifx_sar_vref_src {
 	IFX_SAR_VREF_INTERNAL = 0,
 	IFX_SAR_VREF_VDDA = 1,
@@ -96,11 +136,15 @@ struct ifx_sar_config {
 	uint32_t vref_mv;
 	en_clk_dst_t clk_dst;
 	void (*irq_func)(const struct device *dev);
+	const struct pinctrl_dev_config *pcfg;
+	uint8_t expmux_mask; /* EXPMUX inputs bonded out on the package, 0 if none */
 };
 
 enum ifx_sar_pin_routing {
 	IFX_SAR_ROUTE_SARMUX,
 	IFX_SAR_ROUTE_SARBUS,  /* CTB OpAmp outputs */
+	IFX_SAR_ROUTE_DIAGMUX, /* Internal supply and reference voltages (SAR v4) */
+	IFX_SAR_ROUTE_EXPMUX,  /* Expansion GPIO inputs (SAR v4) */
 };
 
 struct ifx_sar_channel_cfg {
@@ -112,6 +156,7 @@ struct ifx_sar_channel_cfg {
 	enum ifx_sar_pin_routing vplus_routing;
 	enum ifx_sar_pin_routing vminus_routing;
 	uint32_t sw_mask;
+	uint32_t sw_mask2;   /* MUX_SWITCH2 (DIAGMUX/EXPMUX) switches, only used on v4 */
 };
 
 struct ifx_sar_data {
@@ -157,7 +202,7 @@ static const cy_stc_sar_channel_config_t ifx_sar_default_channel_cfg = {
 	.sampleTimeSel = CY_SAR_SAMPLE_TIME_0,
 	.rangeIntrEn = false,
 	.satIntrEn = false,
-#if (defined(CY_IP_M0S8PASS4A_SAR_VERSION) && (4U <= CY_IP_M0S8PASS4A_SAR_VERSION))
+#if defined(CONFIG_ADC_INFINEON_SAR_IP_V4)
 	.neg_addr = CY_SAR_NEG_ADDR_SARMUX_0,
 	.negAddrEn = false,
 #endif
@@ -192,6 +237,14 @@ static int ifx_sar_determine_routing(uint8_t pin, enum ifx_sar_pin_routing *rout
 		*routing = IFX_SAR_ROUTE_SARBUS;
 		return 0;
 	}
+	if (IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V4) && IFX_SAR_IS_DIAGMUX_ADDR(pin)) {
+		*routing = IFX_SAR_ROUTE_DIAGMUX;
+		return 0;
+	}
+	if (IS_ENABLED(CONFIG_ADC_INFINEON_SAR_EXPMUX) && IFX_SAR_IS_EXPMUX_ADDR(pin)) {
+		*routing = IFX_SAR_ROUTE_EXPMUX;
+		return 0;
+	}
 
 	LOG_ERR("Invalid pin number %u for routing determination", pin);
 	return -EINVAL;
@@ -200,11 +253,262 @@ static int ifx_sar_determine_routing(uint8_t pin, enum ifx_sar_pin_routing *rout
 /* Get GPIO port number based on pin number and routing method */
 static uint32_t ifx_sar_get_gpio_port(uint8_t pin, enum ifx_sar_pin_routing routing)
 {
-	/* SARMUX pins are on port 2 */
+	/* SARMUX pins are on the dedicated SARMUX port of the device */
 	ARG_UNUSED(pin);
 	ARG_UNUSED(routing);
 	return IFX_SAR_SARMUX_GPIO_PORT;
 }
+
+#if defined(CONFIG_ADC_INFINEON_SAR_IP_V4)
+/* DIAGMUX positive input, single-ended only as the negative input is VSSA */
+static int ifx_sar_diagmux_setup(uint8_t ch, const struct adc_channel_cfg *channel_cfg,
+				 uint32_t *sw_mask2)
+{
+	/* VBAT/24 needs the VBAT divider, ifx_sar_apply_mux2() enables it while it is used */
+	if (channel_cfg->differential) {
+		LOG_ERR("Channel %u: DIAGMUX input 0x%02x supports single-ended mode only",
+			ch, channel_cfg->input_positive);
+		return -EINVAL;
+	}
+
+	switch (channel_cfg->input_positive) {
+	case CY_SAR_ADDR_DIAG_GND:
+		*sw_mask2 |= CY_SAR_DIAGMUX_FW_VD0_VPLUS;
+		break;
+	case CY_SAR_ADDR_DIAG_SRSS_BGR:
+		*sw_mask2 |= CY_SAR_DIAGMUX_FW_VD1_VPLUS;
+		break;
+	case CY_SAR_ADDR_DIAG_VBAT_DIV_24:
+		*sw_mask2 |= CY_SAR_DIAGMUX_FW_VD3_VPLUS;
+		break;
+	case CY_SAR_ADDR_DIAG_VCC_DIV_2:
+		*sw_mask2 |= CY_SAR_DIAGMUX_FW_VD6_VPLUS;
+		break;
+	case CY_SAR_ADDR_DIAG_VDD_DIV_6:
+		*sw_mask2 |= CY_SAR_DIAGMUX_FW_VD7_VPLUS;
+		break;
+	default:
+		LOG_ERR("Channel %u: Invalid DIAGMUX input 0x%02x", ch,
+			channel_cfg->input_positive);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+/* MUX_SWITCH_HW_CTRL2 bits of a DIAGMUX channel */
+static uint32_t ifx_sar_diagmux_hw_ctrl(const struct ifx_sar_channel_cfg *ch_cfg)
+{
+	if (ch_cfg->vplus_routing != IFX_SAR_ROUTE_DIAGMUX) {
+		return 0U;
+	}
+
+	return BIT(IFX_SAR_DIAGMUX_HW_CTRL_SHIFT + (ch_cfg->vplus & IFX_SAR_MUX2_INDEX_MASK));
+}
+
+/* Apply the DIAGMUX/EXPMUX switches, opening the ones that are no longer used */
+static void ifx_sar_apply_mux2(SAR_Type *base, uint32_t sw_mask2, uint32_t hw_ctrl2)
+{
+	/* MUX_SWITCH2 only sets switches, the ones to open have to be cleared */
+	base->MUX_SWITCH_CLEAR2 = IFX_SAR_MUX2_CLEAR_ALL;
+	base->MUX_SWITCH2 = sw_mask2;
+	base->MUX_SWITCH_HW_CTRL2 = hw_ctrl2;
+
+	/*
+	 * VBAT/24 is taken from the VBAT divider (HVDIV) of the HVSS, which is enabled only while
+	 * the input is used as the divider draws current from VBAT.
+	 */
+	if ((sw_mask2 & CY_SAR_DIAGMUX_FW_VD3_VPLUS) != 0U) {
+		HVSS->HVREG_CTRL |= HVSS_HVREG_CTRL_EN_VDIV_Msk;
+	} else {
+		HVSS->HVREG_CTRL &= ~HVSS_HVREG_CTRL_EN_VDIV_Msk;
+	}
+}
+
+/* Set the negative input address of a differential channel */
+static int ifx_sar_set_neg_addr(const struct ifx_sar_channel_cfg *ch_cfg,
+				cy_stc_sar_channel_config_t *pdl_ch)
+{
+	if (!ch_cfg->differential) {
+		return 0;
+	}
+
+	if (ch_cfg->vminus_routing == IFX_SAR_ROUTE_SARMUX) {
+		if (ch_cfg->vminus > IFX_SAR_SARMUX_PIN_MAX) {
+			LOG_ERR("Invalid SARMUX negative input pin number: %d", ch_cfg->vminus);
+			return -EINVAL;
+		}
+		pdl_ch->neg_addr = (cy_en_sar_chan_config_neg_port_pin_addr_t)
+					   (CY_SAR_NEG_ADDR_SARMUX_0 + ch_cfg->vminus);
+	} else if (ch_cfg->vminus_routing == IFX_SAR_ROUTE_EXPMUX) {
+		/* EXPMUX - the input value is the SAR address */
+		pdl_ch->neg_addr = (cy_en_sar_chan_config_neg_port_pin_addr_t)ch_cfg->vminus;
+	} else {
+		LOG_ERR("Unsupported negative input routing type: %d", ch_cfg->vminus_routing);
+		return -EINVAL;
+	}
+
+	pdl_ch->negAddrEn = true;
+
+	return 0;
+}
+#else
+static int ifx_sar_diagmux_setup(uint8_t ch, const struct adc_channel_cfg *channel_cfg,
+				 uint32_t *sw_mask2)
+{
+	return -ENOTSUP;
+}
+
+static uint32_t ifx_sar_diagmux_hw_ctrl(const struct ifx_sar_channel_cfg *ch_cfg)
+{
+	return 0U;
+}
+
+static void ifx_sar_apply_mux2(SAR_Type *base, uint32_t sw_mask2, uint32_t hw_ctrl2)
+{
+}
+
+static int ifx_sar_set_neg_addr(const struct ifx_sar_channel_cfg *ch_cfg,
+				cy_stc_sar_channel_config_t *pdl_ch)
+{
+	return 0;
+}
+#endif /* CONFIG_ADC_INFINEON_SAR_IP_V4 */
+
+#if defined(CONFIG_ADC_INFINEON_SAR_EXPMUX)
+/* Reject EXPMUX inputs that are not bonded out on the package */
+static int ifx_sar_expmux_check(const struct ifx_sar_config *cfg, uint8_t idx)
+{
+	if ((cfg->expmux_mask & BIT(idx)) == 0U) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int ifx_sar_expmux_vplus_setup(const struct ifx_sar_config *cfg, uint8_t ch,
+				      uint8_t input, uint32_t *sw_mask2)
+{
+	uint8_t idx = input & IFX_SAR_MUX2_INDEX_MASK;
+	int ret = ifx_sar_expmux_check(cfg, idx);
+
+	if (ret < 0) {
+		LOG_ERR("Channel %u: EXPMUX input %u is not available", ch, idx);
+		return ret;
+	}
+
+	/* PDL EXPMUX switch macros are unusable (undefined guard), use register masks */
+	switch (idx) {
+	case 0:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P0_VPLUS_Msk;
+		break;
+	case 1:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P1_VPLUS_Msk;
+		break;
+	case 2:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P2_VPLUS_Msk;
+		break;
+	case 3:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P3_VPLUS_Msk;
+		break;
+	case 4:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P4_VPLUS_Msk;
+		break;
+	case 5:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P5_VPLUS_Msk;
+		break;
+	case 6:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P6_VPLUS_Msk;
+		break;
+	case 7:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P7_VPLUS_Msk;
+		break;
+	default:
+		LOG_ERR("Channel %u: Invalid EXPMUX input %u", ch, idx);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int ifx_sar_expmux_vminus_setup(const struct ifx_sar_config *cfg, uint8_t ch,
+				       uint8_t input, uint32_t *sw_mask2)
+{
+	uint8_t idx = input & IFX_SAR_MUX2_INDEX_MASK;
+	int ret = ifx_sar_expmux_check(cfg, idx);
+
+	if (ret < 0) {
+		LOG_ERR("Channel %u: EXPMUX input %u is not available", ch, idx);
+		return ret;
+	}
+
+	switch (idx) {
+	case 0:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P0_VMINUS_Msk;
+		break;
+	case 1:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P1_VMINUS_Msk;
+		break;
+	case 2:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P2_VMINUS_Msk;
+		break;
+	case 3:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P3_VMINUS_Msk;
+		break;
+	case 4:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P4_VMINUS_Msk;
+		break;
+	case 5:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P5_VMINUS_Msk;
+		break;
+	case 6:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P6_VMINUS_Msk;
+		break;
+	case 7:
+		*sw_mask2 |= SAR_MUX_SWITCH2_MUX_FW_EXP_P7_VMINUS_Msk;
+		break;
+	default:
+		LOG_ERR("Channel %u: Invalid EXPMUX negative input %u", ch, idx);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+/* MUX_SWITCH_HW_CTRL2 bits of an EXPMUX channel */
+static uint32_t ifx_sar_expmux_hw_ctrl(const struct ifx_sar_channel_cfg *ch_cfg)
+{
+	uint32_t hw_ctrl2;
+
+	if (ch_cfg->vplus_routing != IFX_SAR_ROUTE_EXPMUX) {
+		return 0U;
+	}
+
+	hw_ctrl2 = BIT(ch_cfg->vplus & IFX_SAR_MUX2_INDEX_MASK);
+	if (ch_cfg->differential) {
+		hw_ctrl2 |= BIT(ch_cfg->vminus & IFX_SAR_MUX2_INDEX_MASK);
+	}
+
+	return hw_ctrl2;
+}
+#else
+static int ifx_sar_expmux_vplus_setup(const struct ifx_sar_config *cfg, uint8_t ch,
+				      uint8_t input, uint32_t *sw_mask2)
+{
+	return -ENOTSUP;
+}
+
+static int ifx_sar_expmux_vminus_setup(const struct ifx_sar_config *cfg, uint8_t ch,
+				       uint8_t input, uint32_t *sw_mask2)
+{
+	return -ENOTSUP;
+}
+
+static uint32_t ifx_sar_expmux_hw_ctrl(const struct ifx_sar_channel_cfg *ch_cfg)
+{
+	return 0U;
+}
+#endif /* CONFIG_ADC_INFINEON_SAR_EXPMUX */
 
 /* Convert Zephyr ADC acquisition time to hardware clock ticks */
 static int ifx_sar_calculate_acq_ticks(const struct device *dev,
@@ -282,6 +586,7 @@ static int ifx_sar_channel_setup(const struct device *dev,
 	const struct ifx_sar_config *cfg = dev->config;
 	uint8_t ch = channel_cfg->channel_id;
 	uint32_t sw_mask = 0;
+	uint32_t sw_mask2 = 0; /* Only set on v4, which has the MUX_SWITCH2 register */
 
 	/* Channel validation */
 	if (ch >= CY_SAR_SEQ_NUM_CHANNELS) {
@@ -449,6 +754,18 @@ static int ifx_sar_channel_setup(const struct device *dev,
 
 		sw_mask |= CY_SAR_MUX_FW_SARBUS0_VPLUS;
 
+	} else if (data->channel_cfg[ch].vplus_routing == IFX_SAR_ROUTE_DIAGMUX) {
+		/* DIAGMUX routing - internal supply and reference voltages */
+		ret = ifx_sar_diagmux_setup(ch, channel_cfg, &sw_mask2);
+		if (ret < 0) {
+			return ret;
+		}
+	} else if (data->channel_cfg[ch].vplus_routing == IFX_SAR_ROUTE_EXPMUX) {
+		/* EXPMUX routing - expansion GPIO input */
+		ret = ifx_sar_expmux_vplus_setup(cfg, ch, channel_cfg->input_positive, &sw_mask2);
+		if (ret < 0) {
+			return ret;
+		}
 	} else {
 		LOG_ERR("Channel %u: Unknown routing type for positive input pin %u", ch,
 			channel_cfg->input_positive);
@@ -565,17 +882,35 @@ static int ifx_sar_channel_setup(const struct device *dev,
 			}
 
 			sw_mask |= CY_SAR_MUX_FW_SARBUS1_VMINUS;
+
+		} else if (data->channel_cfg[ch].vminus_routing == IFX_SAR_ROUTE_EXPMUX) {
+			ret = ifx_sar_expmux_vminus_setup(cfg, ch, channel_cfg->input_negative,
+							  &sw_mask2);
+			if (ret < 0) {
+				return ret;
+			}
+		} else {
+			LOG_ERR("Channel %u: Unsupported routing for negative input 0x%02x", ch,
+				channel_cfg->input_negative);
+			return -EINVAL;
 		}
 	}
 
 	/* Check if any switches were configured */
-	if (sw_mask == 0) {
+	if (sw_mask == 0 && sw_mask2 == 0) {
 		LOG_ERR("Channel %u: No SAR switches configured", ch);
 		return -EINVAL;
 	}
 
 	data->channel_cfg[ch].sw_mask = sw_mask;
+	data->channel_cfg[ch].sw_mask2 = sw_mask2;
 	data->channel_cfg[ch].reference = channel_cfg->reference;
+
+	/*
+	 * The switches changed, so make ifx_sar_set_switches() write them even if the set of
+	 * configured channels is the same. The channel mask is never 0 once a channel is set up.
+	 */
+	data->configured_sequence_mask = 0;
 
 	/* Configure acquisition time using hardware sample time registers */
 	uint32_t ticks;
@@ -766,35 +1101,15 @@ static int ifx_sar_configure_pdl(struct ifx_sar_data *data,
 		} else if (ch_cfg->vplus_routing == IFX_SAR_ROUTE_SARBUS) {
 			/* SARBUS - use CTB OpAmp address directly */
 			vplus_addr = (cy_en_sar_chan_config_port_pin_addr_t)ch_cfg->vplus;
+		} else if (ch_cfg->vplus_routing == IFX_SAR_ROUTE_DIAGMUX ||
+			   ch_cfg->vplus_routing == IFX_SAR_ROUTE_EXPMUX) {
+			/* DIAGMUX/EXPMUX - the input value is the SAR address */
+			vplus_addr = (cy_en_sar_chan_config_port_pin_addr_t)ch_cfg->vplus;
 		} else {
 			LOG_ERR("Unsupported positive input routing type: %d",
 				ch_cfg->vplus_routing);
 			return -EINVAL;
 		}
-
-		/* Calculate SAR address for negative input (differential only) */
-#if (defined(CY_IP_M0S8PASS4A_SAR_VERSION) && (4U <= CY_IP_M0S8PASS4A_SAR_VERSION))
-		cy_en_sar_chan_config_neg_port_pin_addr_t vminus_addr = 0;
-		bool vminus_addr_en = false;
-
-		if (ch_cfg->differential) {
-			if (ch_cfg->vminus_routing == IFX_SAR_ROUTE_SARMUX) {
-				if (ch_cfg->vminus > IFX_SAR_SARMUX_PIN_MAX) {
-					LOG_ERR("Invalid SARMUX negative input pin number: %d",
-						ch_cfg->vminus);
-					return -EINVAL;
-				}
-				uint32_t temp_addr = CY_SAR_NEG_ADDR_SARMUX_0 + ch_cfg->vminus;
-
-				vminus_addr = (cy_en_sar_chan_config_neg_port_pin_addr_t)temp_addr;
-				vminus_addr_en = true;
-			} else {
-				LOG_ERR("Unsupported negative input routing type: %d",
-					ch_cfg->vminus_routing);
-				return -EINVAL;
-			}
-		}
-#endif
 
 		/* Configure channel structure */
 		data->channel_configs[ch] = ifx_sar_default_channel_cfg;
@@ -807,14 +1122,12 @@ static int ifx_sar_configure_pdl(struct ifx_sar_data *data,
 		data->channel_configs[ch].sampleTimeSel =
 			(cy_en_sar_channel_sampletime_t)ch_cfg->sample_time_idx;
 
-#if (defined(CY_IP_M0S8PASS4A_SAR_VERSION) && (4U <= CY_IP_M0S8PASS4A_SAR_VERSION))
-		if (ch_cfg->differential && vminus_addr_en) {
-			data->channel_configs[ch].neg_addr = vminus_addr;
-			data->channel_configs[ch].negAddrEn = true;
-		} else {
-			data->channel_configs[ch].negAddrEn = false;
+		/* Address the negative input of a differential channel */
+		int ret = ifx_sar_set_neg_addr(ch_cfg, &data->channel_configs[ch]);
+
+		if (ret < 0) {
+			return ret;
 		}
-#endif
 
 		data->pdl_sar_cfg.channelConfig[ch] = &data->channel_configs[ch];
 	}
@@ -861,12 +1174,16 @@ static void ifx_sar_set_switches(struct ifx_sar_data *data, const struct adc_seq
 
 	uint32_t combined_switch_mask = 0;
 	uint32_t combined_hw_ctrl_mask = 0;
+	uint32_t combined_switch2_mask = 0;
+	uint32_t combined_hw_ctrl2_mask = 0;
 
 	/* Accumulate switch masks from ALL configured channels */
 	for (int ch = 0; ch < CY_SAR_SEQ_NUM_CHANNELS; ch++) {
 		if (all_channels_mask & BIT(ch)) {
 			combined_switch_mask |= data->channel_cfg[ch].sw_mask;
-
+			combined_switch2_mask |= data->channel_cfg[ch].sw_mask2;
+			combined_hw_ctrl2_mask |= ifx_sar_diagmux_hw_ctrl(&data->channel_cfg[ch]) |
+						  ifx_sar_expmux_hw_ctrl(&data->channel_cfg[ch]);
 			/* Add hardware control for this channel's switches */
 			if (data->channel_cfg[ch].vplus_routing == IFX_SAR_ROUTE_SARMUX) {
 				/* Enable hardware control for SARMUX pin */
@@ -903,6 +1220,7 @@ static void ifx_sar_set_switches(struct ifx_sar_data *data, const struct adc_seq
 	/* Apply computed switch configuration */
 	cfg->base->MUX_SWITCH0 = combined_switch_mask;
 	cfg->base->MUX_SWITCH_HW_CTRL = combined_hw_ctrl_mask;
+	ifx_sar_apply_mux2(cfg->base, combined_switch2_mask, combined_hw_ctrl2_mask);
 
 	/* Cache the configuration (using all_channels_mask, not sequence->channels) */
 	data->configured_sequence_mask = all_channels_mask;
@@ -1044,20 +1362,20 @@ static void ifx_sar_isr(const struct device *dev)
 								? IFX_SAR_10BIT_MASK
 								: IFX_SAR_8BIT_MASK;
 					result = (uint16_t)raw & mask;
-#if (defined(CY_IP_M0S8PASS4A_SAR_VERSION) && \
-	 ((CY_IP_M0S8PASS4A_SAR_VERSION == 2U) || (CY_IP_M0S8PASS4A_SAR_VERSION == 3U)))
 					/*
-					 * SAR v2/v3 hardware limitation: single-ended channels
+					 * SAR v2-v4 hardware limitation: single-ended channels
 					 * always output signed 12-bit values (max 2047) regardless
 					 * of the SINGLE_ENDED_SIGNED register bit setting. When
 					 * configured for unsigned mode, compensate by doubling
 					 * the raw value.
 					 */
-					if (!data->pdl_sar_cfg.singleEndedSigned) {
+					if ((IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V2) ||
+					     IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V3) ||
+					     IS_ENABLED(CONFIG_ADC_INFINEON_SAR_IP_V4)) &&
+					    !data->pdl_sar_cfg.singleEndedSigned) {
 						result = result *
 						IFX_SAR_V2_COMPENSATION_FACTOR;
 					}
-#endif
 				}
 			}
 			*data->buffer++ = result;
@@ -1095,6 +1413,15 @@ static int ifx_sar_init(const struct device *dev)
 		return -EIO;
 	}
 
+	/* The pinctrl state only carries the EXPMUX pads used by the board, so it is optional */
+	if (cfg->pcfg != NULL) {
+		int ret = pinctrl_apply_state(cfg->pcfg, PINCTRL_STATE_DEFAULT);
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
 	Cy_SAR_SetInterruptMask(cfg->base, CY_SAR_INTR_EOS);
 
 	/* Enable the SAR ADC hardware */
@@ -1112,7 +1439,17 @@ static int ifx_sar_init(const struct device *dev)
 		.channel = DT_PROP(DT_INST_PHANDLE(n, clocks), channel),                           \
 	}
 
+#define IFX_SAR_EXPMUX_BIT(node_id, prop, idx) BIT(DT_PROP_BY_IDX(node_id, prop, idx))
+
+/* Mask of the EXPMUX inputs listed in the devicetree, 0 if the property is absent */
+#define IFX_SAR_EXPMUX_MASK(n)                                                                     \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, infineon_expmux_inputs),                              \
+		    ((DT_FOREACH_PROP_ELEM_SEP(DT_DRV_INST(n), infineon_expmux_inputs,             \
+					       IFX_SAR_EXPMUX_BIT, (|)))), (0))
+
 #define IFX_SAR_INIT(n)                                                                            \
+	COND_CODE_1(DT_INST_PINCTRL_HAS_NAME(n, default), (PINCTRL_DT_INST_DEFINE(n);), ())       \
+	BUILD_ASSERT(IFX_SAR_EXPMUX_MASK(n) <= UINT8_MAX, "EXPMUX inputs are 0-7");                \
 	static void ifx_sar_config_func_##n(const struct device *dev)                              \
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), ifx_sar_isr,                \
@@ -1131,6 +1468,9 @@ static int ifx_sar_init(const struct device *dev)
 		.vref_src = DT_INST_ENUM_IDX(n, vref_src),                                         \
 		.vref_mv = DT_INST_PROP(n, vref_mv),                                               \
 		.clk_dst = (en_clk_dst_t)DT_INST_PROP(n, clk_dst),                                 \
+		.pcfg = COND_CODE_1(DT_INST_PINCTRL_HAS_NAME(n, default),                          \
+				    (PINCTRL_DT_INST_DEV_CONFIG_GET(n)), (NULL)),                  \
+		.expmux_mask = IFX_SAR_EXPMUX_MASK(n),                                             \
 	};                                                                                         \
 	static DEVICE_API(adc, ifx_sar_driver_api_##n) = {                                         \
 		.channel_setup = ifx_sar_channel_setup,                                            \

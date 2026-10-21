@@ -384,13 +384,13 @@
 		};
 
 		adc0: adc@403a0000 {
-			compatible = "infineon,sar-adc";
+			compatible = "infineon,sar-adc-v2",
+				     "infineon,sar-adc";
 			reg = <0x403a0000 0xf08>;
 			interrupts = <25 0>;
 			#io-channel-cells = <1>;
 			clocks = <&peri_clk_div4>;
 			clk-dst = <0x12>;
-			infineon,version = <2>;
 			status = "disabled";
 		};
 	};
