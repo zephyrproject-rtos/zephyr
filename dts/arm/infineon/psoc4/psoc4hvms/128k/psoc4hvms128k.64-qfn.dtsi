@@ -507,6 +507,43 @@
 			/omit-if-no-ref/ p0_2_tcpwm_tr_in3: p0_2_tcpwm_tr_in3 {
 				pinmux = <DT_CAT1_PINMUX(0, 2, HSIOM_SEL_ACT_0)>;
 			};
+
+			/* SAR ADC expansion mux inputs, configured as analog */
+			/omit-if-no-ref/ p3_0_sar_expmux_0: p3_0_sar_expmux_0 {
+				pinmux = <DT_CAT1_PINMUX(3, 0, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_1_sar_expmux_1: p3_1_sar_expmux_1 {
+				pinmux = <DT_CAT1_PINMUX(3, 1, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_2_sar_expmux_2: p3_2_sar_expmux_2 {
+				pinmux = <DT_CAT1_PINMUX(3, 2, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_3_sar_expmux_3: p3_3_sar_expmux_3 {
+				pinmux = <DT_CAT1_PINMUX(3, 3, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_4_sar_expmux_4: p3_4_sar_expmux_4 {
+				pinmux = <DT_CAT1_PINMUX(3, 4, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_5_sar_expmux_5: p3_5_sar_expmux_5 {
+				pinmux = <DT_CAT1_PINMUX(3, 5, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_6_sar_expmux_6: p3_6_sar_expmux_6 {
+				pinmux = <DT_CAT1_PINMUX(3, 6, HSIOM_SEL_GPIO)>;
+			};
+
+			/omit-if-no-ref/ p3_7_sar_expmux_7: p3_7_sar_expmux_7 {
+				pinmux = <DT_CAT1_PINMUX(3, 7, HSIOM_SEL_GPIO)>;
+			};
 		};
 	};
+};
+
+&adc0 {
+	infineon,expmux-inputs = <0 1 2 3 4 5 6 7>;
 };
