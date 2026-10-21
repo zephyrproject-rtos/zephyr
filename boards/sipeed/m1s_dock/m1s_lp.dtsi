@@ -1,0 +1,42 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <bflb/bl808-lp.dtsi>
+#include "m1s_common.dtsi"
+
+/ {
+	compatible = "bflb,bl808";
+	model = "Sipeed M1S (LP CPU)";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition_lp;
+		zephyr,sram = &all_ram;
+		zephyr,console = &uart1;
+		zephyr,shell-uart = &uart1;
+		bflb,heap-ram-late = &psram;
+	};
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(80)>;
+};
+
+&uart1 {
+	current-speed = <115200>;
+
+	pinctrl-0 = <&uart1_default>;
+	pinctrl-1 = <&uart1_sleep>;
+	pinctrl-names = "default", "sleep";
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
