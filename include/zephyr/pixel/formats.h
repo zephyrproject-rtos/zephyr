@@ -302,6 +302,8 @@ typedef uint32_t pixel_format_t;
  */
 #define PIX_FMT_FOREACH_GRAYSCALE(X, ...)					\
 	PIX_FMT_FOREACH_GRAYSCALE_NON_PACKED(X, __VA_ARGS__)			\
+	PIX_FMT_FOREACH_GRAYSCALE_PACKED(X, __VA_ARGS__)			\
+	PIX_FMT_FOREACH_GRAYSCALE_ALPHA(X, __VA_ARGS__)				\
 	PIX_FMT_FOREACH_GRAYSCALE_PADDED(X, __VA_ARGS__)				\
 	PIX_FMT_FOREACH_GRAYSCALE_MIPI_PACKED(X, __VA_ARGS__)
 
@@ -317,6 +319,26 @@ typedef uint32_t pixel_format_t;
 	X(PIX_FMT_Y12, __VA_ARGS__)					\
 	X(PIX_FMT_Y14, __VA_ARGS__)					\
 	X(PIX_FMT_Y16, __VA_ARGS__)
+
+/**
+ * @brief Repeat a macro for every grayscale packed format, passed as first parameter
+ *
+ * @param X macro to replicate
+ * @param ... extra parameters
+ */
+#define PIX_FMT_FOREACH_GRAYSCALE_PACKED(X, ...)			\
+	X(PIX_FMT_MONO01, __VA_ARGS__)					\
+	X(PIX_FMT_MONO10, __VA_ARGS__)					\
+	X(PIX_FMT_L4, __VA_ARGS__)
+
+/**
+ * @brief Repeat a macro for every grayscale format including alpha, passed as first parameter
+ *
+ * @param X macro to replicate
+ * @param ... extra parameters
+ */
+#define PIX_FMT_FOREACH_GRAYSCALE_ALPHA(X, ...)			\
+	X(PIX_FMT_AL88, __VA_ARGS__)
 
 /**
  * @brief Repeat a macro for every grayscale padded format, passed as first parameter
@@ -463,6 +485,15 @@ typedef uint32_t pixel_format_t;
 	X(PIX_FMT_YVU420, __VA_ARGS__)
 
 /**
+ * @brief Repeat a macro for every indexed format, passed as first parameter
+ *
+ * @param X macro to replicate
+ * @param ... extra parameters
+ */
+#define PIX_FMT_FOREACH_INDEXED(X, ...)						\
+	X(PIX_FMT_I4, __VA_ARGS__)
+
+/**
  * @brief Repeat a macro for every compressed format, passed as first parameter
  *
  * @param X macro to replicate
@@ -559,6 +590,15 @@ typedef uint32_t pixel_format_t;
 	(0 PIX_FMT_FOREACH_YUV(Z_PIX_FMT_FMT_OR_EQ, pixfmt))
 
 /**
+ * @brief Test if a fourcc is an indexed format
+ *
+ * @param pixfmt FourCC of the pixel format to test
+ * @return Whether the format is known to match this category
+ */
+#define PIX_FMT_IS_INDEXED(pixfmt)					\
+	(0 PIX_FMT_FOREACH_INDEXED(Z_PIX_FMT_FMT_OR_EQ, pixfmt))
+
+/**
  * @brief Test if a fourcc is a compressed format
  *
  * @param pixfmt FourCC of the pixel format to test
@@ -609,6 +649,10 @@ typedef uint32_t pixel_format_t;
 /** @cond INTERNAL_HIDDEN */
 /* Register fixed-size formats with their storage bits per pixel, including padding. */
 #define Z_PIX_FMT_FOREACH_BPP(X, ...)				\
+	X(MONO01, 1U, __VA_ARGS__)				\
+	X(MONO10, 1U, __VA_ARGS__)				\
+	X(L4, 4U, __VA_ARGS__)					\
+	X(I4, 4U, __VA_ARGS__)					\
 	X(SBGGR8, 8U, __VA_ARGS__)				\
 	X(SGBRG8, 8U, __VA_ARGS__)				\
 	X(SGRBG8, 8U, __VA_ARGS__)				\
@@ -635,6 +679,7 @@ typedef uint32_t pixel_format_t;
 	X(Y14P, 14U, __VA_ARGS__)					\
 	X(RGB565, 16U, __VA_ARGS__)				\
 	X(RGB565X, 16U, __VA_ARGS__)				\
+	X(AL88, 16U, __VA_ARGS__)				\
 	X(YUYV, 16U, __VA_ARGS__)					\
 	X(YVYU, 16U, __VA_ARGS__)					\
 	X(UYVY, 16U, __VA_ARGS__)					\
