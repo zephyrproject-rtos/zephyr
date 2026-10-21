@@ -14,9 +14,14 @@ rsource "vexriscv/Kconfig"
 
 endif # DT_HAS_SPINALHDL_VEXRISCV_ENABLED
 
-if DT_HAS_XUANTIE_E907_ENABLED
+config RISCV_CUSTOM_THEAD
+	bool
+	default y if DT_HAS_XUANTIE_E902_ENABLED || DT_HAS_XUANTIE_E907_ENABLED \
+		|| DT_HAS_XUANTIE_C906_ENABLED
+
+if RISCV_CUSTOM_THEAD
 
 rsource "thead/Kconfig"
 rsource "thead/Kconfig.core"
 
-endif # DT_HAS_XUANTIE_E907_ENABLED
+endif # RISCV_CUSTOM_THEAD
