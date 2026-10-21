@@ -2538,6 +2538,7 @@ static void ch_handle_events(const struct device *dev, struct uhc_dwc2_channel *
 		/* CANCELLED, ERROR, STALL and COMPLETE are mutually exclusive */
 		if (events & BIT(UHC_DWC2_CHANNEL_EVENT_CANCELLED)) {
 			err = -ECONNRESET;
+			ch_save_toggle(ch);
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_ERROR)) {
 			err = -EIO;
 			ch_save_toggle(ch);
@@ -2721,6 +2722,7 @@ static void dequeue_cancelled(const struct device *dev)
 				atomic_set(&ch->events, 0);
 				k_event_clear(&priv->events,
 					BIT(UHC_DWC2_EVENT_PORT_PEND_CHANNEL + ch->index));
+				ch_save_toggle(ch);
 				ch_release(dev, ch);
 			}
 
