@@ -5,6 +5,7 @@ menuconfig ETH_VIRTIO_NET
 	bool "VIRTIO networking paravirtualization device driver"
 	default y
 	depends on DT_HAS_VIRTIO_NET_ENABLED
+	depends on NET_BUF_FIXED_DATA_SIZE
 	select VIRTIO
 
 if ETH_VIRTIO_NET
@@ -37,8 +38,19 @@ config ETH_VIRTIO_NET_USO_MAX_SIZE
 	depends on ETH_VIRTIO_NET_USO
 	help
 	  Size in bytes, counted from the start of the IP header. The network
-	  stack splits larger blocks. The transmit buffer of every device
-	  instance has this size.
+	  stack splits larger blocks. Every transmit buffer and the transmit
+	  virtqueue are sized for the descriptor chain of a block of this
+	  size, one descriptor per network buffer fragment.
+
+config ETH_VIRTIO_NET_TX_BUFFERS
+	int "VIRTIO network device transmit buffers"
+	default 4
+	range 1 64
+	help
+	  Number of packets that can be handed to the device at the same
+	  time. The transmit virtqueue is sized to hold the descriptor
+	  chains of all of them, one descriptor per fragment plus one for
+	  the header.
 
 config ETH_VIRTIO_NET_MULTICAST_FILTER
 	bool "Multicast destination address filtering"
