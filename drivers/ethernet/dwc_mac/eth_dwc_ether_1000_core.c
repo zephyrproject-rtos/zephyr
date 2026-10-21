@@ -50,10 +50,22 @@ LOG_MODULE_REGISTER(dwmac_core, CONFIG_ETHERNET_LOG_LEVEL);
 #define RDES0_TSV BIT(7)
 #define RDES0_FS  BIT(9)
 #define RDES0_LS  BIT(8)
+/* normal descriptors */
+#define RDES0_IPHE BIT(7)
+#define RDES0_FT   BIT(5)
+#define RDES0_PCE  BIT(0)
+/* enhanced descriptors */
+#define RDES0_ESA  BIT(0)
 
 #define RDES1_RBS1 GENMASK(12, 0)
 #define RDES1_RER  BIT(15)
 #define RDES1_RCH  BIT(14)
+
+#define RDES4_IPCB BIT(5)
+#define RDES4_IPPE BIT(4)
+#define RDES4_IPHE BIT(3)
+#define RDES4_IPPT GENMASK(2, 0)
+#define RDES4_IPPT_UNKNOWN 0U
 
 #define RX_LEN_FROM_RDES0(rdes0) (FIELD_GET(RDES0_FL, (rdes0)))
 
@@ -280,6 +292,56 @@ static void dwmac_receive_timestamp(struct net_pkt *pkt __unused, struct dwmac_d
 }
 #endif /* CONFIG_PTP_CLOCK_DWC_MAC */
 
+#if defined(CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE)
+/*
+ * The DMA drops frames with an IP header or payload checksum error (DT in
+ * DMAOMR is clear), so a frame that gets here was either verified or bypassed
+ * by the checksum offload engine. The extended status in RDES4 tells which;
+ * claim a verified checksum only when the engine reports a payload type it
+ * checks and no bypass.
+ */
+static void dwmac_rx_set_chksum_done(struct net_pkt *pkt, struct dwmac_dma_desc *d)
+{
+	if (!IS_ENABLED(CONFIG_ETH_DWC_ETHER_RX_HW_CHECKSUM_EN)) {
+		return;
+	}
+
+	if ((d->des0 & RDES0_ESA) == 0U) {
+		return;
+	}
+
+	if ((d->des4 & (RDES4_IPPE | RDES4_IPCB | RDES4_IPHE)) != 0U) {
+		return;
+	}
+
+	if (FIELD_GET(RDES4_IPPT, d->des4) == RDES4_IPPT_UNKNOWN) {
+		return;
+	}
+
+	net_pkt_set_chksum_done(pkt, true);
+}
+#else
+/*
+ * Normal descriptors report the result in RDES0 alone: FT set with IPHE and
+ * PCE clear is an IPv4 or IPv6 frame whose payload the engine checked without
+ * error. Every other combination is a non-IP frame, an error or a bypass.
+ * With timestamping, bit 7 also reports an available timestamp, so such a
+ * frame stays unmarked.
+ */
+static void dwmac_rx_set_chksum_done(struct net_pkt *pkt, struct dwmac_dma_desc *d)
+{
+	if (!IS_ENABLED(CONFIG_ETH_DWC_ETHER_RX_HW_CHECKSUM_EN)) {
+		return;
+	}
+
+	if ((d->des0 & (RDES0_FT | RDES0_IPHE | RDES0_PCE)) != RDES0_FT) {
+		return;
+	}
+
+	net_pkt_set_chksum_done(pkt, true);
+}
+#endif /* CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE */
+
 static void dwmac_receive(const struct device *dev)
 {
 	struct dwmac_priv *p = dev->data;
@@ -338,6 +400,7 @@ static void dwmac_receive(const struct device *dev)
 		if ((des0 & RDES0_LS) != 0U) {
 			if ((des0 & RDES0_ES) == 0U) {
 				dwmac_receive_timestamp(p->rx_pkt, d);
+				dwmac_rx_set_chksum_done(p->rx_pkt, d);
 
 				if (net_recv_data(p->iface, p->rx_pkt) < 0) {
 					net_pkt_unref(p->rx_pkt);
