@@ -55,6 +55,20 @@ config USBIP_DEVICES_COUNT
 	help
 	  Number of devices that can be exported.
 
+config USBIP_SEGMENT_SIZE
+	int "Size of the transfers a large request is made of"
+	range 0 65536
+	default 0
+	help
+	  Requests larger than this, except on the control endpoint, are made
+	  of transfers of this size, one after the other, through a buffer of
+	  the USBIP pool. Their data is held in a buffer from the external
+	  memory of the shared multi-heap, or else from the system heap. The
+	  requests of a mass storage device (120 KB) then pass with a pool
+	  smaller than them. A multiple of 1024, so that only the last
+	  transfer may end with a short packet. 0 allocates each request whole
+	  from the USBIP pool.
+
 config USBIP_READ_AHEAD
 	bool "Read ahead on bulk IN endpoints"
 	help
