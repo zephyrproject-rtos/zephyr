@@ -1,0 +1,73 @@
+/*
+ * Copyright (c) 2026 Benjamin Cabé <benjamin@zephyrproject.org>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
+ * @file
+ * @brief USB/IP service
+ */
+
+#ifndef ZEPHYR_INCLUDE_USB_USBIP_H_
+#define ZEPHYR_INCLUDE_USB_USBIP_H_
+
+#include <zephyr/usb/usb_ch9.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief USB/IP service
+ * @defgroup usbip USB/IP service
+ * @ingroup usb
+ * @{
+ */
+
+/** How the service reads ahead on the bulk IN endpoints of a device */
+enum usbip_read_ahead {
+	/** Bulk IN transfers are issued for the requests of the client only */
+	USBIP_READ_AHEAD_NONE,
+	/** Read ahead, a reply carries the data of one or more transfers */
+	USBIP_READ_AHEAD_STREAM,
+	/**
+	 * Read ahead, each packet of the endpoint starts with two status
+	 * bytes, as FTDI serial converters send them: a reply carries the
+	 * data of one or more packets of the same status, in packets again
+	 */
+	USBIP_READ_AHEAD_FTDI,
+};
+
+/**
+ * @brief Callback choosing the read-ahead of a device
+ *
+ * @param[in] desc Device descriptor of the device
+ *
+ * @return How to read ahead on the bulk IN endpoints of the device
+ */
+typedef enum usbip_read_ahead (*usbip_read_ahead_cb_t)(const struct usb_device_descriptor *desc);
+
+/**
+ * @brief Set the callback choosing the read-ahead of the exported devices
+ *
+ * The service then keeps a transfer queued on a bulk IN endpoint of the
+ * devices the callback selects, from the first request of the client on that
+ * endpoint, and answers the requests of the client with the data received.
+ * A device that cannot hold data back, such as a serial converter with a
+ * small buffer, keeps being read while the requests of the client are in
+ * transit.
+ *
+ * @param[in] cb Callback, NULL for no read-ahead
+ */
+void usbip_set_read_ahead_cb(usbip_read_ahead_cb_t cb);
+
+/**
+ * @}
+ */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ZEPHYR_INCLUDE_USB_USBIP_H_ */
