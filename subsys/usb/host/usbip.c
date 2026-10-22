@@ -13,6 +13,7 @@
 #include <zephyr/usb/class/usb_hub.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net_buf.h>
+#include <zephyr/usb/usbip.h>
 
 #include <usbh_class.h>
 #include <usbh_device.h>
@@ -46,6 +47,25 @@ static struct k_thread usbip_thread;
 /* How often a connection waiting for a command checks for the device removal */
 #define USBIP_IDLE_CHECK_MS	250
 
+#ifdef CONFIG_USBIP_READ_AHEAD
+/* Bulk IN endpoint read ahead, its data waiting for the requests of the client */
+struct usbip_read_ahead_ep {
+	/* Transfer in flight, NULL if there is none */
+	struct uhc_transfer *xfer;
+	/* Replies, each at most the size of a request */
+	struct net_buf *replies;
+	/* Requests of the client waiting for data */
+	sys_dlist_t waiting;
+	int err;
+	uint16_t len;
+	uint16_t mps;
+	uint8_t count;
+	uint8_t ep;
+	uint8_t mode;
+	uint8_t modem_status;
+};
+#endif
+
 /*
  * Context of the exported device. It is a host class instance, the host
  * support binds it to a device when the device is configured.
@@ -64,6 +84,9 @@ struct usbip_dev_ctx {
 	uint32_t devid;
 	/* Incremented on each import, to drop completions of an earlier one */
 	uint32_t session;
+#ifdef CONFIG_USBIP_READ_AHEAD
+	struct usbip_read_ahead_ep ra;
+#endif
 };
 
 /* Context of the exported bus (not really used yet) */
@@ -331,6 +354,432 @@ submit_req_err:
 	return ret;
 }
 
+#ifdef CONFIG_USBIP_READ_AHEAD
+
+/* Line status errors of an FTDI packet: such a packet is never merged */
+#define USBIP_FTDI_LSR_ERRORS	0x9E
+
+static usbip_read_ahead_cb_t usbip_read_ahead_cb;
+
+void usbip_set_read_ahead_cb(usbip_read_ahead_cb_t cb)
+{
+	usbip_read_ahead_cb = cb;
+}
+
+/* Answer a request of the client with data read ahead, or an error */
+static void usbip_ra_reply(struct usbip_dev_ctx *const dev_ctx,
+			   struct usbip_cmd_node *const cmd_nd, const int status,
+			   const uint8_t *const data, const size_t len)
+{
+	const struct usbip_command *const cmd = &cmd_nd->cmd;
+	struct usbip_return ret = {0};
+
+	ret.hdr.command = net_htonl(USBIP_RET_SUBMIT);
+	ret.hdr.seqnum = net_htonl(cmd->hdr.seqnum);
+	ret.hdr.devid = net_htonl(cmd->hdr.devid);
+	ret.hdr.direction = net_htonl(cmd->hdr.direction);
+	ret.hdr.ep = net_htonl(dev_ctx->ra.ep);
+	ret.submit.status = net_htonl(status);
+	ret.submit.actual_length = net_htonl(len);
+	ret.submit.start_frame = net_htonl(cmd->submit.start_frame);
+	ret.submit.numof_iso_pkts = net_htonl(0xFFFFFFFFUL);
+
+	if (usbip_send(dev_ctx->connfd, &ret, sizeof(ret)) != 0 ||
+	    (len != 0 && usbip_send(dev_ctx->connfd, data, len) != 0)) {
+		LOG_ERR("Send RET_SUBMIT failed, errno %d", errno);
+	}
+
+	k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
+}
+
+static struct net_buf *usbip_ra_new_reply(struct usbip_read_ahead_ep *const ra)
+{
+	struct net_buf *buf;
+
+	buf = net_buf_alloc_len(&usbip_pool, ra->len, K_NO_WAIT);
+	if (buf == NULL) {
+		LOG_WRN("No buffer for data read ahead on ep 0x%02x", ra->ep);
+		return NULL;
+	}
+
+	if (ra->replies == NULL) {
+		ra->replies = buf;
+	} else {
+		net_buf_frag_add(ra->replies, buf);
+	}
+
+	ra->count++;
+
+	return buf;
+}
+
+/* Data with no framing: the replies are filled up in order */
+static void usbip_ra_add_stream(struct usbip_read_ahead_ep *const ra, struct net_buf *const in)
+{
+	struct net_buf *last = ra->replies == NULL ? NULL : net_buf_frag_last(ra->replies);
+	size_t n;
+
+	while (in->len > 0) {
+		if (last == NULL || net_buf_tailroom(last) == 0) {
+			last = usbip_ra_new_reply(ra);
+			if (last == NULL) {
+				return;
+			}
+		}
+
+		n = MIN(net_buf_tailroom(last), in->len);
+		net_buf_add_mem(last, net_buf_pull_mem(in, n), n);
+	}
+}
+
+/*
+ * A packet of an FTDI converter, two status bytes then data. Its data goes on
+ * in the last packet of the replies if that one is not full, has the same modem
+ * status, and neither has a line error; else it starts a packet, after full
+ * packets only. A packet with no data and no new status is not kept.
+ */
+static void usbip_ra_add_ftdi(struct usbip_read_ahead_ep *const ra,
+			      const uint8_t *const pkt, const size_t len)
+{
+	struct net_buf *buf = ra->replies == NULL ? NULL : net_buf_frag_last(ra->replies);
+	const uint8_t *data = pkt + 2;
+	size_t n = len - 2;
+	uint8_t *last = NULL;
+	size_t last_len = 0;
+	bool same;
+	size_t k;
+
+	if (buf != NULL && buf->len > 0) {
+		last = buf->data + ROUND_DOWN(buf->len - 1U, ra->mps);
+		last_len = buf->data + buf->len - last;
+	}
+
+	same = pkt[0] == ra->modem_status && (pkt[1] & USBIP_FTDI_LSR_ERRORS) == 0 &&
+	       (last == NULL || (last[0] == pkt[0] && (last[1] & USBIP_FTDI_LSR_ERRORS) == 0));
+
+	if (n == 0 && same) {
+		if (last != NULL) {
+			last[1] = pkt[1];
+		}
+
+		return;
+	}
+
+	ra->modem_status = pkt[0];
+
+	if (same && last != NULL && last_len < ra->mps) {
+		k = MIN(MIN(ra->mps - last_len, n), net_buf_tailroom(buf));
+		net_buf_add_mem(buf, data, k);
+		last[1] = pkt[1];
+		data += k;
+		n -= k;
+		if (n == 0) {
+			return;
+		}
+	}
+
+	if (buf == NULL || buf->len % ra->mps != 0 || net_buf_tailroom(buf) < 2U + n) {
+		buf = usbip_ra_new_reply(ra);
+		if (buf == NULL) {
+			return;
+		}
+	}
+
+	net_buf_add_mem(buf, pkt, 2);
+	net_buf_add_mem(buf, data, n);
+}
+
+/* Drop the data read ahead, and cancel the transfer in flight */
+static void usbip_ra_flush(struct usbip_read_ahead_ep *const ra)
+{
+	if (ra->xfer != NULL) {
+		(void)uhc_ep_dequeue(usbip_uhs_ctx.dev, ra->xfer);
+		ra->xfer = NULL;
+	}
+
+	if (ra->replies != NULL) {
+		net_buf_unref(ra->replies);
+		ra->replies = NULL;
+	}
+
+	ra->count = 0;
+	ra->err = 0;
+	ra->modem_status = 0;
+}
+
+/* Stop reading ahead, the requests waiting are dropped without an answer */
+static void usbip_ra_stop(struct usbip_dev_ctx *const dev_ctx)
+{
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+	sys_dnode_t *node;
+
+	while ((node = sys_dlist_get(&ra->waiting)) != NULL) {
+		k_mem_slab_free(&usbip_slab, CONTAINER_OF(node, struct usbip_cmd_node, node));
+	}
+
+	usbip_ra_flush(ra);
+	ra->ep = 0;
+}
+
+/* Answer the requests waiting, in order */
+static void usbip_ra_serve(struct usbip_dev_ctx *const dev_ctx)
+{
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+	struct usbip_cmd_node *cmd_nd;
+	struct net_buf *reply;
+	size_t len;
+
+	while (!sys_dlist_is_empty(&ra->waiting) && ra->replies != NULL) {
+		cmd_nd = CONTAINER_OF(sys_dlist_get(&ra->waiting), struct usbip_cmd_node, node);
+		reply = ra->replies;
+		len = MIN(reply->len, cmd_nd->cmd.submit.length);
+		if (ra->mode == USBIP_READ_AHEAD_FTDI && len < reply->len) {
+			len = ROUND_DOWN(len, ra->mps);
+		}
+
+		usbip_ra_reply(dev_ctx, cmd_nd, 0, reply->data, len);
+
+		if (len == reply->len) {
+			ra->replies = net_buf_frag_del(NULL, reply);
+			ra->count--;
+		} else {
+			net_buf_pull(reply, len);
+		}
+	}
+
+	/* After the data, the requests get the error, and reading ahead stops */
+	if (ra->err != 0 && ra->replies == NULL && !sys_dlist_is_empty(&ra->waiting)) {
+		while (!sys_dlist_is_empty(&ra->waiting)) {
+			cmd_nd = CONTAINER_OF(sys_dlist_get(&ra->waiting), struct usbip_cmd_node,
+					      node);
+			usbip_ra_reply(dev_ctx, cmd_nd, ra->err, NULL, 0);
+		}
+
+		usbip_ra_stop(dev_ctx);
+	}
+}
+
+static int usbip_ra_cb(struct usb_device *const udev, struct uhc_transfer *const xfer);
+
+/* Keep a transfer queued on the endpoint while there is room for its data */
+static void usbip_ra_arm(struct usbip_dev_ctx *const dev_ctx)
+{
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+	struct usb_device *const udev = dev_ctx->udev;
+	struct uhc_transfer *xfer;
+	struct net_buf *buf = NULL;
+
+	if (ra->ep == 0 || ra->xfer != NULL || ra->err != 0 ||
+	    ra->count >= CONFIG_USBIP_READ_AHEAD_DEPTH) {
+		return;
+	}
+
+	xfer = usbh_xfer_alloc(udev, ra->ep, usbip_ra_cb, dev_ctx);
+	if (xfer != NULL) {
+		buf = net_buf_alloc_len(&usbip_pool, ra->len, K_NO_WAIT);
+	}
+
+	if (buf == NULL || usbh_xfer_buf_add(udev, xfer, buf) != 0 ||
+	    usbh_xfer_enqueue(udev, xfer) != 0) {
+		LOG_ERR("Failed to read ahead on ep 0x%02x", ra->ep);
+		if (buf != NULL) {
+			net_buf_unref(buf);
+		}
+
+		if (xfer != NULL) {
+			(void)uhc_xfer_unref(xfer);
+		}
+
+		ra->err = -ENOMEM;
+		usbip_ra_serve(dev_ctx);
+		return;
+	}
+
+	ra->xfer = xfer;
+}
+
+static int usbip_ra_cb(struct usb_device *const udev, struct uhc_transfer *const xfer)
+{
+	struct usbip_dev_ctx *const dev_ctx = xfer->priv;
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+	struct net_buf *const buf = xfer->buf;
+
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	/* The data of a transfer cancelled by a flush is dropped */
+	if (ra->xfer == xfer) {
+		ra->xfer = NULL;
+
+		if (xfer->err != 0) {
+			LOG_WRN("Read ahead on ep 0x%02x failed, err %d", ra->ep, xfer->err);
+			ra->err = xfer->err;
+		} else if (ra->mode == USBIP_READ_AHEAD_FTDI) {
+			for (size_t off = 0; off + 2U <= buf->len; off += ra->mps) {
+				usbip_ra_add_ftdi(ra, buf->data + off,
+						  MIN(ra->mps, buf->len - off));
+			}
+		} else {
+			usbip_ra_add_stream(ra, buf);
+		}
+
+		usbip_ra_serve(dev_ctx);
+		usbip_ra_arm(dev_ctx);
+	}
+
+	k_mutex_unlock(&dev_ctx->tx_lock);
+
+	if (buf != NULL) {
+		net_buf_unref(buf);
+	}
+
+	(void)uhc_xfer_unref(xfer);
+
+	return 0;
+}
+
+/*
+ * Requests that reset the endpoint stop reading ahead, unless requests of the
+ * client wait. An FTDI reset or purge of the receive buffer drops the data read
+ * ahead.
+ */
+static void usbip_ra_control(struct usbip_dev_ctx *const dev_ctx,
+			     const struct usb_setup_packet *const setup)
+{
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+
+	if (setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD) {
+		if (setup->bRequest != USB_SREQ_SET_CONFIGURATION &&
+		    setup->bRequest != USB_SREQ_SET_INTERFACE &&
+		    (setup->bRequest != USB_SREQ_CLEAR_FEATURE ||
+		     setup->RequestType.recipient != USB_REQTYPE_RECIPIENT_ENDPOINT ||
+		     sys_le16_to_cpu(setup->wIndex) != ra->ep)) {
+			return;
+		}
+
+		if (sys_dlist_is_empty(&ra->waiting)) {
+			usbip_ra_stop(dev_ctx);
+			return;
+		}
+	} else if (ra->mode != USBIP_READ_AHEAD_FTDI || setup->bmRequestType != 0x40 ||
+		   setup->bRequest != 0 || sys_le16_to_cpu(setup->wValue) > 1) {
+		return;
+	}
+
+	usbip_ra_flush(ra);
+	usbip_ra_arm(dev_ctx);
+}
+
+/*
+ * Take a request of the client, with the device lock held. Returns false if the
+ * request is to be submitted to the device.
+ */
+static bool usbip_ra_submit(struct usbip_dev_ctx *const dev_ctx,
+			    struct usbip_cmd_node *const cmd_nd, const uint8_t ep,
+			    const struct usb_setup_packet *const setup)
+{
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+	struct usb_device *const udev = dev_ctx->udev;
+	const uint32_t len = cmd_nd->cmd.submit.length;
+	const struct usb_ep_descriptor *desc;
+	enum usbip_read_ahead mode;
+	bool taken = false;
+	uint16_t mps;
+
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	if (USB_EP_GET_IDX(ep) == 0U) {
+		if (ra->ep != 0) {
+			usbip_ra_control(dev_ctx, setup);
+		}
+
+		goto out;
+	}
+
+	if (ra->ep == 0) {
+		if (!USB_EP_DIR_IS_IN(ep) || usbip_read_ahead_cb == NULL) {
+			goto out;
+		}
+
+		desc = udev->ep_in[USB_EP_GET_IDX(ep)].desc;
+		if (desc == NULL ||
+		    (desc->bmAttributes & USB_EP_TRANSFER_TYPE_MASK) != USB_EP_TYPE_BULK) {
+			goto out;
+		}
+
+		mps = USB_MPS_EP_SIZE(sys_le16_to_cpu(desc->wMaxPacketSize));
+		if (mps == 0U || len < mps || len % mps != 0U || len > UINT16_MAX) {
+			goto out;
+		}
+
+		mode = usbip_read_ahead_cb(&udev->dev_desc);
+		if (mode == USBIP_READ_AHEAD_NONE) {
+			goto out;
+		}
+
+		LOG_INF("Read ahead on ep 0x%02x, %u bytes", ep, len);
+		ra->ep = ep;
+		ra->mps = mps;
+		ra->len = len;
+		ra->mode = mode;
+	} else if (ra->ep != ep || len < ra->mps) {
+		goto out;
+	}
+
+	sys_dlist_append(&ra->waiting, &cmd_nd->node);
+	usbip_ra_serve(dev_ctx);
+	usbip_ra_arm(dev_ctx);
+	taken = true;
+
+out:
+	k_mutex_unlock(&dev_ctx->tx_lock);
+
+	return taken;
+}
+
+/*
+ * Unlink a request waiting for data read ahead, with the transmit lock held.
+ * Once no request waits, the client has stopped reading: so does the service.
+ */
+static bool usbip_ra_unlink(struct usbip_dev_ctx *const dev_ctx, const uint32_t seqnum)
+{
+	struct usbip_read_ahead_ep *const ra = &dev_ctx->ra;
+	struct usbip_cmd_node *cmd_nd;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&ra->waiting, cmd_nd, node) {
+		if (cmd_nd->cmd.hdr.seqnum == seqnum) {
+			sys_dlist_remove(&cmd_nd->node);
+			k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
+			if (sys_dlist_is_empty(&ra->waiting)) {
+				usbip_ra_stop(dev_ctx);
+			}
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+#else
+
+static inline bool usbip_ra_submit(struct usbip_dev_ctx *const dev_ctx,
+				   struct usbip_cmd_node *const cmd_nd, const uint8_t ep,
+				   const struct usb_setup_packet *const setup)
+{
+	return false;
+}
+
+static inline bool usbip_ra_unlink(struct usbip_dev_ctx *const dev_ctx, const uint32_t seqnum)
+{
+	return false;
+}
+
+static inline void usbip_ra_stop(struct usbip_dev_ctx *const dev_ctx)
+{
+}
+
+#endif /* CONFIG_USBIP_READ_AHEAD */
+
 static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 			       struct usbip_command *const cmd)
 {
@@ -411,6 +860,14 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	if (dev_ctx->udev == NULL || k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
 		ret = -ENODEV;
 	} else {
+		if (usbip_ra_submit(dev_ctx, cmd_nd, ep, &setup)) {
+			/* Answered with data read ahead */
+			k_mutex_unlock(&dev_ctx->lock);
+			net_buf_unref(buf);
+
+			return 0;
+		}
+
 		key = irq_lock();
 		sys_dlist_append(&dev_ctx->dlist, &cmd_nd->node);
 		irq_unlock(key);
@@ -470,6 +927,11 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 
 	/* Held until the reply is sent, the completion cannot free the node meanwhile */
 	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	/* A request waiting for data read ahead has no transfer */
+	if (usbip_ra_unlink(dev_ctx, cmd->unlink.seqnum)) {
+		rsp.unlink.status = net_htonl(-ECONNRESET);
+	}
 
 	key = irq_lock();
 	SYS_DLIST_FOR_EACH_CONTAINER(&dev_ctx->dlist, cmd_nd, node) {
@@ -565,6 +1027,10 @@ static void usbip_close(struct usbip_dev_ctx *const dev_ctx)
 		usbip_dequeue_all(dev_ctx);
 	}
 
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+	usbip_ra_stop(dev_ctx);
+	k_mutex_unlock(&dev_ctx->tx_lock);
+
 	zsock_close(dev_ctx->connfd);
 	k_event_clear(&dev_ctx->event, USBIP_EXPORTED);
 
@@ -624,6 +1090,9 @@ static int usbip_class_removed(struct usbh_class_data *const c_data)
 	if (k_event_test(&dev_ctx->event, USBIP_EXPORTED)) {
 		/* Reading from the socket returns end of file, the connection is closed */
 		usbip_dequeue_all(dev_ctx);
+		k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+		usbip_ra_stop(dev_ctx);
+		k_mutex_unlock(&dev_ctx->tx_lock);
 		k_event_post(&dev_ctx->event, USBIP_REMOVED);
 		(void)zsock_shutdown(dev_ctx->connfd, ZSOCK_SHUT_RD);
 	}
@@ -955,6 +1424,7 @@ static int usbip_init(void)
 		k_mutex_init(&ctx->lock);
 		k_mutex_init(&ctx->tx_lock);
 		sys_dlist_init(&ctx->dlist);
+		IF_ENABLED(CONFIG_USBIP_READ_AHEAD, (sys_dlist_init(&ctx->ra.waiting);))
 		k_event_init(&ctx->event);
 	}
 
