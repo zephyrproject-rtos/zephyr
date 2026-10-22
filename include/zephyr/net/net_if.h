@@ -3518,10 +3518,10 @@ enum net_if_checksum_type {
  *
  * @return True if checksum needs to be calculated, false otherwise.
  */
-#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+#if defined(CONFIG_NET_RX_CHECKSUM_OFFLOAD)
 bool net_if_need_calc_rx_checksum(struct net_if *iface,
 				  enum net_if_checksum_type chksum_type);
-#else /* CONFIG_NET_CHECKSUM_OFFLOAD */
+#else /* CONFIG_NET_RX_CHECKSUM_OFFLOAD */
 static inline bool net_if_need_calc_rx_checksum(struct net_if *iface,
 						enum net_if_checksum_type chksum_type)
 {
@@ -3529,7 +3529,7 @@ static inline bool net_if_need_calc_rx_checksum(struct net_if *iface,
 	ARG_UNUSED(chksum_type);
 	return true;
 }
-#endif /* CONFIG_NET_CHECKSUM_OFFLOAD */
+#endif /* CONFIG_NET_RX_CHECKSUM_OFFLOAD */
 
 /**
  * @brief Check if network packet checksum calculation can be avoided or not
@@ -3542,10 +3542,10 @@ static inline bool net_if_need_calc_rx_checksum(struct net_if *iface,
  *
  * @return True if checksum needs to be calculated, false otherwise.
  */
-#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+#if defined(CONFIG_NET_TX_CHECKSUM_OFFLOAD)
 bool net_if_need_calc_tx_checksum(struct net_if *iface,
 				  enum net_if_checksum_type chksum_type);
-#else /* CONFIG_NET_CHECKSUM_OFFLOAD */
+#else /* CONFIG_NET_TX_CHECKSUM_OFFLOAD */
 static inline bool net_if_need_calc_tx_checksum(struct net_if *iface,
 						enum net_if_checksum_type chksum_type)
 {
@@ -3553,7 +3553,7 @@ static inline bool net_if_need_calc_tx_checksum(struct net_if *iface,
 	ARG_UNUSED(chksum_type);
 	return true;
 }
-#endif /* CONFIG_NET_CHECKSUM_OFFLOAD */
+#endif /* CONFIG_NET_TX_CHECKSUM_OFFLOAD */
 
 /**
  * @brief Get interface according to index
