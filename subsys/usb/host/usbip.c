@@ -14,6 +14,7 @@
 #include <zephyr/net/socket.h>
 #include <zephyr/net_buf.h>
 #include <zephyr/usb/usbip.h>
+#include <zephyr/multi_heap/shared_multi_heap.h>
 
 #include <usbh_class.h>
 #include <usbh_device.h>
@@ -813,12 +814,209 @@ static inline void usbip_ra_stop(struct usbip_dev_ctx *const dev_ctx)
 
 #endif /* CONFIG_USBIP_READ_AHEAD */
 
+/*
+ * A request larger than CONFIG_USBIP_SEGMENT_SIZE: its data is held outside
+ * the USBIP pool, and goes through the pool in transfers of that size, one
+ * after the other.
+ */
+struct usbip_seg {
+	struct usbip_cmd_node *cmd_nd;
+	/* Bytes transferred, and bytes of the transfer in flight */
+	uint32_t done;
+	uint32_t chunk;
+	uint8_t ep;
+	bool external;
+	uint8_t data[];
+};
+
+BUILD_ASSERT(CONFIG_USBIP_SEGMENT_SIZE % 1024 == 0,
+	     "Only the last transfer of a segmented request may end with a short packet");
+
+static struct usbip_seg *usbip_seg_alloc(const size_t len)
+{
+	struct usbip_seg *seg = NULL;
+	bool external = false;
+
+	if (IS_ENABLED(CONFIG_SHARED_MULTI_HEAP)) {
+		seg = shared_multi_heap_alloc(SMH_REG_ATTR_EXTERNAL, sizeof(*seg) + len);
+		external = seg != NULL;
+	}
+
+	if (seg == NULL) {
+		seg = k_malloc(sizeof(*seg) + len);
+	}
+
+	if (seg != NULL) {
+		seg->done = 0;
+		seg->external = external;
+	}
+
+	return seg;
+}
+
+static void usbip_seg_free(struct usbip_seg *const seg)
+{
+	if (seg == NULL) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_SHARED_MULTI_HEAP) && seg->external) {
+		shared_multi_heap_free(seg);
+	} else {
+		k_free(seg);
+	}
+}
+
+/* Answer a segmented request, with the transmit lock held */
+static void usbip_seg_finish(struct usbip_seg *const seg, const int err)
+{
+	struct usbip_cmd_node *const cmd_nd = seg->cmd_nd;
+	struct usbip_dev_ctx *const dev_ctx = cmd_nd->ctx;
+	const struct usbip_command *const cmd = &cmd_nd->cmd;
+	struct usbip_return ret = {0};
+	unsigned int key;
+	bool unlinking;
+
+	key = irq_lock();
+	sys_dlist_remove(&cmd_nd->node);
+	unlinking = cmd_nd->unlinking;
+	irq_unlock(key);
+
+	if (!usbip_session_open(cmd_nd)) {
+		goto seg_finish_free;
+	}
+
+	/* A request that fails reports the data transferred before */
+	if (err != -ECONNRESET) {
+		ret.hdr.command = net_htonl(USBIP_RET_SUBMIT);
+		ret.hdr.seqnum = net_htonl(cmd->hdr.seqnum);
+		ret.hdr.devid = net_htonl(cmd->hdr.devid);
+		ret.hdr.direction = net_htonl(cmd->hdr.direction);
+		ret.hdr.ep = net_htonl(seg->ep);
+		ret.submit.status = net_htonl(err);
+		ret.submit.actual_length = net_htonl(seg->done);
+		ret.submit.start_frame = net_htonl(cmd->submit.start_frame);
+		ret.submit.numof_iso_pkts = net_htonl(0xFFFFFFFFUL);
+
+		if (usbip_send(dev_ctx->connfd, &ret, sizeof(ret)) != 0 ||
+		    (USB_EP_DIR_IS_IN(seg->ep) && seg->done != 0 &&
+		     usbip_send(dev_ctx->connfd, seg->data, seg->done) != 0)) {
+			LOG_ERR("Send RET_SUBMIT failed, errno %d", errno);
+		}
+	}
+
+	if (unlinking) {
+		memset(&ret, 0, sizeof(ret));
+		ret.hdr.command = net_htonl(USBIP_RET_UNLINK);
+		ret.hdr.seqnum = net_htonl(cmd_nd->unlink_seqnum);
+		ret.hdr.devid = net_htonl(cmd->hdr.devid);
+		ret.unlink.status = net_htonl(err == -ECONNRESET ? -ECONNRESET : 0);
+
+		if (usbip_send(dev_ctx->connfd, &ret, sizeof(ret)) != 0) {
+			LOG_ERR("Send RET_UNLINK failed, errno %d", errno);
+		}
+	}
+
+seg_finish_free:
+	k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
+	usbip_seg_free(seg);
+}
+
+static int usbip_seg_cb(struct usb_device *const udev, struct uhc_transfer *const xfer);
+
+/* Queue the next transfer of a segmented request */
+static int usbip_seg_next(struct usbip_seg *const seg, struct usb_device *const udev)
+{
+	struct usbip_cmd_node *const cmd_nd = seg->cmd_nd;
+	const size_t n = MIN(CONFIG_USBIP_SEGMENT_SIZE, cmd_nd->cmd.submit.length - seg->done);
+	struct uhc_transfer *xfer;
+	struct net_buf *buf;
+	unsigned int key;
+	int ret;
+
+	xfer = usbh_xfer_alloc(udev, seg->ep, usbip_seg_cb, seg);
+	if (xfer == NULL) {
+		return -ENOMEM;
+	}
+
+	buf = net_buf_alloc_len(&usbip_pool, n, K_NO_WAIT);
+	if (buf == NULL) {
+		(void)uhc_xfer_unref(xfer);
+		return -ENOMEM;
+	}
+
+	if (USB_EP_DIR_IS_OUT(seg->ep)) {
+		net_buf_add_mem(buf, &seg->data[seg->done], n);
+	}
+
+	ret = usbh_xfer_buf_add(udev, xfer, buf);
+	if (ret == 0) {
+		seg->chunk = n;
+		xfer->interval = cmd_nd->cmd.submit.interval;
+		key = irq_lock();
+		cmd_nd->xfer = xfer;
+		irq_unlock(key);
+		ret = usbh_xfer_enqueue(udev, xfer);
+	}
+
+	if (ret != 0) {
+		net_buf_unref(buf);
+		(void)uhc_xfer_unref(xfer);
+	}
+
+	return ret;
+}
+
+static int usbip_seg_cb(struct usb_device *const udev, struct uhc_transfer *const xfer)
+{
+	struct usbip_seg *const seg = xfer->priv;
+	struct usbip_cmd_node *const cmd_nd = seg->cmd_nd;
+	struct usbip_dev_ctx *const dev_ctx = cmd_nd->ctx;
+	struct net_buf *const buf = xfer->buf;
+	int err = xfer->err;
+	size_t n = 0;
+
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	if (USB_EP_DIR_IS_IN(seg->ep)) {
+		n = buf->len;
+		memcpy(&seg->data[seg->done], buf->data, n);
+	} else if (err == 0) {
+		n = seg->chunk;
+	}
+
+	seg->done += n;
+
+	/* Until a short packet, an error, or the end of the request */
+	if (err == 0 && n == seg->chunk && seg->done < cmd_nd->cmd.submit.length) {
+		if (cmd_nd->unlinking || !usbip_session_open(cmd_nd)) {
+			err = -ECONNRESET;
+		} else {
+			err = usbip_seg_next(seg, udev);
+			if (err == 0) {
+				goto seg_cb_unlock;
+			}
+		}
+	}
+
+	usbip_seg_finish(seg, err);
+
+seg_cb_unlock:
+	k_mutex_unlock(&dev_ctx->tx_lock);
+
+	net_buf_unref(buf);
+	(void)uhc_xfer_unref(xfer);
+
+	return 0;
+}
+
 static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 			       struct usbip_command *const cmd)
 {
 	struct usbip_cmd_submit *submit = &cmd->submit;
 	struct usb_setup_packet setup = {0};
 	struct usbip_cmd_node *cmd_nd;
+	struct usbip_seg *seg = NULL;
 	struct net_buf *buf = NULL;
 	unsigned int key;
 	uint8_t ep;
@@ -835,11 +1033,14 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	if (cmd->submit.length != 0) {
 		if (USB_EP_GET_IDX(ep) == 0U) {
 			buf = uhc_xfer_buf_alloc(usbip_uhs_ctx.dev, cmd->submit.length);
+		} else if (CONFIG_USBIP_SEGMENT_SIZE != 0 &&
+			   cmd->submit.length > CONFIG_USBIP_SEGMENT_SIZE) {
+			seg = usbip_seg_alloc(cmd->submit.length);
 		} else {
 			buf = net_buf_alloc_len(&usbip_pool, cmd->submit.length, K_NO_WAIT);
 		}
 
-		if (buf == NULL) {
+		if (buf == NULL && seg == NULL) {
 			LOG_ERR("Failed to allocate net_buf");
 			return -ENOMEM;
 		}
@@ -848,14 +1049,20 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	if (cmd->hdr.direction == USBIP_DIR_OUT && cmd->submit.length != 0) {
 		/* Receive data */
 		ret = zsock_recv(dev_ctx->connfd,
-				 buf->data, cmd->submit.length,
+				 seg != NULL ? seg->data : buf->data, cmd->submit.length,
 				 ZSOCK_MSG_WAITALL);
 		if (ret <= 0) {
-			net_buf_unref(buf);
+			if (buf != NULL) {
+				net_buf_unref(buf);
+			}
+
+			usbip_seg_free(seg);
 			return ret == 0 ? -ENOTCONN : -errno;
 		}
 
-		net_buf_add(buf, cmd->submit.length);
+		if (buf != NULL) {
+			net_buf_add(buf, cmd->submit.length);
+		}
 	}
 
 	if (USB_EP_GET_IDX(ep) == 0U) {
@@ -878,6 +1085,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 			net_buf_unref(buf);
 		}
 
+		usbip_seg_free(seg);
 		return -ENOMEM;
 	}
 
@@ -896,8 +1104,11 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 		if (usbip_ra_submit(dev_ctx, cmd_nd, ep, &setup)) {
 			/* Answered with data read ahead */
 			k_mutex_unlock(&dev_ctx->lock);
-			net_buf_unref(buf);
+			if (buf != NULL) {
+				net_buf_unref(buf);
+			}
 
+			usbip_seg_free(seg);
 			return 0;
 		}
 
@@ -905,7 +1116,14 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 		sys_dlist_append(&dev_ctx->dlist, &cmd_nd->node);
 		irq_unlock(key);
 
-		ret = usbip_submit_req(cmd_nd, ep, &setup, buf);
+		if (seg != NULL) {
+			seg->cmd_nd = cmd_nd;
+			seg->ep = ep;
+			ret = usbip_seg_next(seg, dev_ctx->udev);
+		} else {
+			ret = usbip_submit_req(cmd_nd, ep, &setup, buf);
+		}
+
 		if (ret != 0) {
 			key = irq_lock();
 			sys_dlist_remove(&cmd_nd->node);
@@ -922,11 +1140,12 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 			net_buf_unref(buf);
 		}
 
+		usbip_seg_free(seg);
 		return ret;
 	}
 
 	LOG_INF("Append %u ep 0x%02x to list", cmd->hdr.seqnum, ep);
-	if (cmd->submit.length != 0) {
+	if (buf != NULL) {
 		LOG_HEXDUMP_DBG(buf->data, buf->len, "SUBMIT data");
 	}
 
@@ -1054,18 +1273,20 @@ static void usbip_dequeue_all(struct usbip_dev_ctx *const dev_ctx)
 static void usbip_close(struct usbip_dev_ctx *const dev_ctx)
 {
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+
+	/* Completions from now on see the connection closed */
+	k_event_clear(&dev_ctx->event, USBIP_EXPORTED);
 
 	/* On removal, the pending transfers have already been dequeued */
 	if (!k_event_test(&dev_ctx->event, USBIP_REMOVED)) {
 		usbip_dequeue_all(dev_ctx);
 	}
 
-	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
 	usbip_ra_stop(dev_ctx);
 	k_mutex_unlock(&dev_ctx->tx_lock);
 
 	zsock_close(dev_ctx->connfd);
-	k_event_clear(&dev_ctx->event, USBIP_EXPORTED);
 
 	k_mutex_unlock(&dev_ctx->lock);
 }
@@ -1122,11 +1343,11 @@ static int usbip_class_removed(struct usbh_class_data *const c_data)
 
 	if (k_event_test(&dev_ctx->event, USBIP_EXPORTED)) {
 		/* Reading from the socket returns end of file, the connection is closed */
-		usbip_dequeue_all(dev_ctx);
 		k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+		k_event_post(&dev_ctx->event, USBIP_REMOVED);
+		usbip_dequeue_all(dev_ctx);
 		usbip_ra_stop(dev_ctx);
 		k_mutex_unlock(&dev_ctx->tx_lock);
-		k_event_post(&dev_ctx->event, USBIP_REMOVED);
 		(void)zsock_shutdown(dev_ctx->connfd, ZSOCK_SHUT_RD);
 	}
 
