@@ -12,6 +12,7 @@
 #ifndef ZEPHYR_INCLUDE_USB_USBIP_H_
 #define ZEPHYR_INCLUDE_USB_USBIP_H_
 
+#include <zephyr/net/net_ip.h>
 #include <zephyr/usb/usb_ch9.h>
 
 #ifdef __cplusplus
@@ -64,6 +65,39 @@ typedef enum usbip_read_ahead (*usbip_read_ahead_cb_t)(const struct usb_device_d
  * @param[in] cb Callback, NULL for no read-ahead
  */
 void usbip_set_read_ahead_cb(usbip_read_ahead_cb_t cb);
+
+struct usb_device;
+
+/** A device imported by a client */
+struct usbip_session_info {
+	/** Bus ID of the device, as in the device list */
+	char busid[32];
+	/** Address of the client */
+	struct net_sockaddr peer;
+	/** Uptime at the import, in milliseconds */
+	int64_t since_ms;
+};
+
+/**
+ * @brief Get the devices imported by a client
+ *
+ * @param[out] info Entries to fill
+ * @param[in] max   Number of entries
+ *
+ * @return Number of entries filled
+ */
+int usbip_get_sessions(struct usbip_session_info *info, int max);
+
+/**
+ * @brief Whether the service offers a device
+ *
+ * The service offers each device it has a context for, except hubs.
+ *
+ * @param[in] udev Device
+ *
+ * @return true if the device is in the device list of the service
+ */
+bool usbip_device_offered(const struct usb_device *udev);
 
 /**
  * @}
