@@ -84,6 +84,9 @@ struct usbip_dev_ctx {
 	uint32_t devid;
 	/* Incremented on each import, to drop completions of an earlier one */
 	uint32_t session;
+	/* Address of the client, and uptime at the import */
+	struct net_sockaddr peer;
+	int64_t since;
 #ifdef CONFIG_USBIP_READ_AHEAD
 	struct usbip_read_ahead_ep ra;
 #endif
@@ -1291,6 +1294,7 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		.status = 0,
 	};
 	struct usbip_dev_ctx *dev_ctx = NULL;
+	net_socklen_t peer_len;
 	char busid[32];
 	int ret;
 
@@ -1330,6 +1334,12 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
 	dev_ctx->connfd = connfd;
 	dev_ctx->session++;
+	dev_ctx->since = k_uptime_get();
+	peer_len = sizeof(dev_ctx->peer);
+	if (zsock_getpeername(connfd, &dev_ctx->peer, &peer_len) != 0) {
+		memset(&dev_ctx->peer, 0, sizeof(dev_ctx->peer));
+	}
+
 	k_event_clear(&dev_ctx->event, USBIP_REMOVED);
 	k_event_post(&dev_ctx->event, USBIP_EXPORTED);
 	k_mutex_unlock(&dev_ctx->lock);
@@ -1337,6 +1347,47 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 	LOG_INF("USB device %s exported", busid);
 
 	return 0;
+}
+
+int usbip_get_sessions(struct usbip_session_info *const info, const int max)
+{
+	struct usbip_bus_ctx *const bus_ctx = &default_bus_ctx;
+	int n = 0;
+
+	for (unsigned int i = 0; i < CONFIG_USBIP_DEVICES_COUNT && n < max; i++) {
+		struct usbip_dev_ctx *const dev_ctx = &bus_ctx->devs[i];
+		uint32_t events;
+
+		k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+
+		events = k_event_test(&dev_ctx->event, USBIP_EXPORTED | USBIP_REMOVED);
+		if (dev_ctx->udev != NULL && events == USBIP_EXPORTED) {
+			usbip_busid(dev_ctx->udev, bus_ctx->busnum, info[n].busid,
+				    sizeof(info[n].busid));
+			info[n].peer = dev_ctx->peer;
+			info[n].since_ms = dev_ctx->since;
+			n++;
+		}
+
+		k_mutex_unlock(&dev_ctx->lock);
+	}
+
+	return n;
+}
+
+bool usbip_device_offered(const struct usb_device *const udev)
+{
+	bool offered = false;
+
+	for (unsigned int i = 0; i < CONFIG_USBIP_DEVICES_COUNT && !offered; i++) {
+		struct usbip_dev_ctx *const dev_ctx = &default_bus_ctx.devs[i];
+
+		k_mutex_lock(&dev_ctx->lock, K_FOREVER);
+		offered = udev != NULL && dev_ctx->udev == udev;
+		k_mutex_unlock(&dev_ctx->lock);
+	}
+
+	return offered;
 }
 
 static int usbip_handle_connection(struct usbip_bus_ctx *const bus_ctx, int connfd)
