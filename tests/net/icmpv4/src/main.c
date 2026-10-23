@@ -167,6 +167,8 @@ static struct net_if *net_iface;
 static K_SEM_DEFINE(error_sent, 0, 1);
 static K_SEM_DEFINE(error_looped, 0, 1);
 static uint8_t error_type;
+static uint8_t error_quote[NET_IPV4H_LEN + NET_IPV4_HDR_OPTNS_MAX_LEN + 32];
+static size_t error_quote_len;
 
 static enum net_verdict handle_reply_msg(struct net_icmp_ctx *ctx,
 					 struct net_pkt *pkt,
@@ -362,11 +364,22 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 	} else if (current == TEST_ICMPV4_ECHO_REQ_OPTS) {
 		return verify_echo_reply_with_opts(pkt);
 	} else if (current == TEST_ICMPV4_ERROR) {
+		size_t skip;
+
 		net_pkt_set_overwrite(pkt, true);
 		net_pkt_cursor_init(pkt);
 
 		if (net_pkt_skip(pkt, NET_IPV4H_LEN) != 0 ||
 		    net_pkt_read_u8(pkt, &error_type) != 0) {
+			return -EINVAL;
+		}
+
+		/* The rest of the ICMP header precedes the quoted datagram */
+		skip = sizeof(struct net_icmp_hdr) - 1U + NET_ICMPV4_UNUSED_LEN;
+		error_quote_len = net_pkt_remaining_data(pkt) - skip;
+		if (error_quote_len > sizeof(error_quote) ||
+		    net_pkt_skip(pkt, skip) != 0 ||
+		    net_pkt_read(pkt, error_quote, error_quote_len) != 0) {
 			return -EINVAL;
 		}
 
@@ -814,6 +827,46 @@ ZTEST(net_icmpv4, test_error_for_loopback_src_on_loopback_path)
 
 	ret = net_icmp_cleanup_ctx(&ctx);
 	zassert_equal(ret, 0, "Cannot unregister handler (%d)", ret);
+}
+
+static void check_error_quote(const char *what, const unsigned char *data,
+			      size_t len, size_t quote_len)
+{
+	int ret;
+
+	ret = send_error_for(data, len);
+	zexpect_equal(ret, 0, "Error not accepted for %s (%d)", what, ret);
+	zassert_equal(k_sem_take(&error_sent, K_MSEC(100)), 0,
+		      "Error not sent for %s", what);
+	zexpect_equal(error_quote_len, quote_len, "%s: quoted %zu bytes, expected %zu",
+		      what, error_quote_len, quote_len);
+	zexpect_mem_equal(error_quote, data, MIN(error_quote_len, quote_len),
+			  "%s: quote differs from the datagram", what);
+}
+
+ZTEST(net_icmpv4, test_error_quote)
+{
+	/* Header with 4 bytes of options, 12 bytes of data, protocol 47 */
+	static const unsigned char gre_opt[] = {
+		0x46, 0x00, 0x00, 0x24, 0x12, 0x50, 0x00, 0x00,
+		0x40, 0x2f, 0x00, 0x00, 0xc0, 0x00, 0x02, 0x02,
+		0xc0, 0x00, 0x02, 0x01,
+		0x01, 0x01, 0x01, 0x00,
+		0x00, 0x00, 0x08, 0x00, 0x11, 0x22, 0x33, 0x44,
+		0x55, 0x66, 0x77, 0x88 };
+	/* UDP datagram that ends in the middle of the UDP header */
+	static const unsigned char udp_short[] = {
+		0x45, 0x00, 0x00, 0x18, 0x12, 0x51, 0x00, 0x00,
+		0x40, 0x11, 0x00, 0x00, 0xc0, 0x00, 0x02, 0x02,
+		0xc0, 0x00, 0x02, 0x01,
+		0x13, 0x88, 0x13, 0x89 };
+
+	check_error_quote("UDP", udp_dgram, sizeof(udp_dgram), NET_IPV4H_LEN + 8);
+	check_error_quote("Echo Request with options", icmpv4_echo_req_opt,
+			  sizeof(icmpv4_echo_req_opt), (0x0e * 4) + 8);
+	check_error_quote("protocol 47 with options", gre_opt, sizeof(gre_opt),
+			  NET_IPV4H_LEN + 4 + 8);
+	check_error_quote("short UDP", udp_short, sizeof(udp_short), sizeof(udp_short));
 }
 
 ZTEST_SUITE(net_icmpv4, NULL, icmpv4_setup, NULL, NULL, icmpv4_teardown);
