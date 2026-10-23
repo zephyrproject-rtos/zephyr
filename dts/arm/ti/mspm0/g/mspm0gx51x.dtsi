@@ -139,6 +139,7 @@
 
 &dma {
 	dma-channels = <12>;
+	gather-mode;
 	ti,num-full-channels = <6>;
 	status = "okay";
 };
