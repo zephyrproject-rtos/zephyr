@@ -30,6 +30,20 @@ LOG_MODULE_DECLARE(net_ipv4, CONFIG_NET_IPV4_LOG_LEVEL);
 
 static void ipv4_reassembly_timeout(struct k_work *work);
 
+/* Length of the IPv4 header of a packet, options included */
+static uint16_t ipv4_frag_hdr_len(struct net_pkt *pkt)
+{
+	return net_pkt_ip_hdr_len(pkt) + net_pkt_ipv4_opts_len(pkt);
+}
+
+/* Length of the IPv4 payload of a packet, negative if the packet is shorter
+ * than its header.
+ */
+static int ipv4_frag_payload_len(struct net_pkt *pkt)
+{
+	return (int)net_pkt_get_len(pkt) - (int)ipv4_frag_hdr_len(pkt);
+}
+
 static struct net_ipv4_reassembly ipv4_reassembly[CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT];
 
 /* Serializes the reassembly array between the RX path and the timeout handler,
@@ -173,6 +187,7 @@ static struct net_pkt *ipv4_reassemble_packet(struct net_ipv4_reassembly *reass)
 	struct net_ipv4_hdr *ipv4_hdr;
 	struct net_pkt *pkt;
 	struct net_buf *last;
+	size_t hdr_len;
 	int i;
 	int ret;
 	uint16_t chksum = 0;
@@ -200,10 +215,11 @@ static struct net_pkt *ipv4_reassemble_packet(struct net_ipv4_reassembly *reass)
 			return NULL;
 		}
 
-		LOG_DBG("Removing %d bytes from start of pkt %p", net_pkt_ip_hdr_len(pkt),
-			pkt->buffer);
+		hdr_len = ipv4_frag_hdr_len(pkt);
 
-		if (net_pkt_pull(pkt, net_pkt_ip_hdr_len(pkt))) {
+		LOG_DBG("Removing %zu bytes from start of pkt %p", hdr_len, pkt->buffer);
+
+		if (net_pkt_pull(pkt, hdr_len)) {
 			LOG_ERR("Failed to pull headers");
 			ipv4_reassembly_cancel(reass->id, &reass->src, &reass->dst);
 			return NULL;
@@ -323,7 +339,7 @@ static int ipv4_fragments_are_ready(struct net_ipv4_reassembly *reass)
 			return 0;
 		}
 
-		payload_len = net_pkt_get_len(pkt) - net_pkt_ip_hdr_len(pkt);
+		payload_len = ipv4_frag_payload_len(pkt);
 
 		if (payload_len < 0) {
 			return -EBADMSG;
@@ -383,7 +399,7 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 	more = (flag & NET_IPV4_MORE_FRAG_MASK) ? true : false;
 	net_pkt_set_ipv4_fragment_flags(pkt, flag);
 
-	if (more && (net_pkt_get_len(pkt) - net_pkt_ip_hdr_len(pkt)) % 8) {
+	if (more && (ipv4_frag_payload_len(pkt) % 8) != 0) {
 		/* Fragment length is not multiple of 8, discard the packet and send bad IP
 		 * header error.
 		 */
