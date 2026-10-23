@@ -1984,69 +1984,109 @@ failed:
 	return err;
 }
 
-static uint16_t get_ss_record_len(struct net_buf *buf)
+static int get_ss_record_len(struct net_buf *buf, uint16_t *len)
 {
+	*len = 0;
 	if (buf->len >= SDP_RECORD_HANDLE_SIZE) {
-		return SDP_RECORD_HANDLE_SIZE;
+		*len = SDP_RECORD_HANDLE_SIZE;
+		return 0;
 	}
 
 	LOG_WRN("Invalid service record handle length");
-	return 0;
+	return -EMSGSIZE;
 }
 
-static uint16_t get_ssa_record_len(struct net_buf *buf)
+static int get_ssa_record_len(struct net_buf *buf, uint16_t *len)
 {
-	uint16_t len;
+	int err;
+	uint32_t len_32b = 0U;
 	uint8_t seq;
 
+	*len = 0U;
+
+	if (buf->len < sizeof(uint8_t)) {
+		err = -EMSGSIZE;
+		goto failure;
+	}
 	seq = net_buf_pull_u8(buf);
 
 	switch (seq) {
 	case BT_SDP_SEQ8:
-		len = net_buf_pull_u8(buf);
+		if (buf->len < sizeof(uint8_t)) {
+			err = -EMSGSIZE;
+			goto failure;
+		}
+		*len = net_buf_pull_u8(buf);
 		break;
 	case BT_SDP_SEQ16:
-		len = net_buf_pull_be16(buf);
+		if (buf->len < sizeof(uint16_t)) {
+			err = -EMSGSIZE;
+			goto failure;
+		}
+		*len = net_buf_pull_be16(buf);
 		break;
 	case BT_SDP_SEQ32:
-		len = net_buf_pull_be32(buf);
+		if (buf->len < sizeof(uint32_t)) {
+			err = -EMSGSIZE;
+			goto failure;
+		}
+		len_32b = net_buf_pull_be32(buf);
+		if (len_32b > UINT16_MAX) {
+			LOG_WRN("SDP length (%u) exceeds 16-bit max", len_32b);
+			err = -E2BIG;
+			goto failure;
+		}
+		*len = (uint16_t)len_32b;
 		break;
 	default:
 		LOG_WRN("Sequence type 0x%02x not handled", seq);
-		len = 0U;
-		break;
+		err = -EINVAL;
+		goto failure;
 	}
 
-	return len;
+	return 0;
+
+failure:
+	return err;
 }
 
-static uint16_t get_record_len(struct bt_sdp_client *session)
+static int get_record_len(struct bt_sdp_client *session, uint16_t *len)
 {
+	int err;
 	struct net_buf *buf;
-	uint16_t len;
 
 	buf = session->rec_buf;
 
 	if (!session->param) {
-		return buf->len;
+		*len = buf->len;
+		return 0;
 	}
 
 	switch (session->param->type) {
 	case BT_SDP_DISCOVER_SERVICE_SEARCH:
-		len = get_ss_record_len(buf);
+		err = get_ss_record_len(buf, len);
+		if (err != 0) {
+			goto failure;
+		}
 		break;
 	case BT_SDP_DISCOVER_SERVICE_SEARCH_ATTR:
-		len = get_ssa_record_len(buf);
+		err = get_ssa_record_len(buf, len);
+		if (err != 0) {
+			goto failure;
+		}
 		break;
 	case BT_SDP_DISCOVER_SERVICE_ATTR:
 	default:
-		len = buf->len;
+		*len = buf->len;
 		break;
 	}
 
-	LOG_DBG("Record len %u", len);
+	LOG_DBG("Record len %u", *len);
 
-	return len;
+	return 0;
+
+failure:
+	return err;
 }
 
 enum uuid_state {
@@ -2055,27 +2095,54 @@ enum uuid_state {
 	UUID_PARTIAL_RESOLVED,
 };
 
+static void sdp_client_notify_failure(struct bt_conn *conn, struct bt_sdp_client *session)
+{
+	struct bt_sdp_client_result result = {
+		.resp_buf = NULL,
+		.next_record_hint = false,
+	};
+
+	session->param->func(conn, &result, session->param);
+}
+
 static int sdp_client_notify_result(struct bt_conn *conn, struct bt_sdp_client *session,
 				    enum uuid_state state)
 {
+	int err;
 	struct bt_sdp_client_result result;
 	uint16_t rec_len;
 	uint8_t user_ret;
 
 	if ((state == UUID_NOT_RESOLVED) || (session->rec_buf->len == 0U)) {
-		result.resp_buf = NULL;
-		result.next_record_hint = false;
-		session->param->func(conn, &result, session->param);
+		sdp_client_notify_failure(conn, session);
 		return 0;
 	}
 
 	while (session->rec_buf->len) {
 		struct net_buf_simple_state buf_state;
+		bool incomplete;
 
 		net_buf_simple_save(&session->rec_buf->b, &buf_state);
-		rec_len = get_record_len(session);
+		err = get_record_len(session, &rec_len);
+
+		if (err != 0 && err != -EMSGSIZE) {
+			if (state == UUID_PARTIAL_RESOLVED) {
+				return -EINVAL;
+			}
+			sdp_client_notify_failure(conn, session);
+			return 0;
+		}
+
+		incomplete = err == -EMSGSIZE || session->rec_buf->len < rec_len;
+
+		if (incomplete && state != UUID_PARTIAL_RESOLVED) {
+			LOG_WRN("Truncated SDP record, %u bytes left", buf_state.len);
+			sdp_client_notify_failure(conn, session);
+			return 0;
+		}
+
 		/* tell the user about multi record resolution */
-		if (session->rec_buf->len > rec_len) {
+		if (!incomplete && session->rec_buf->len > rec_len) {
 			result.next_record_hint = true;
 		} else {
 			if (state == UUID_PARTIAL_RESOLVED) {
