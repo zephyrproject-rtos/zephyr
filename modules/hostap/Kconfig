@@ -196,10 +196,11 @@ config WIFI_NM_WPA_SUPPLICANT_WNM
 	bool "Wireless Network Management support"
 	default y
 
-config WIFI_NM_WPA_SUPPLICANT_RRM
-	bool "Radio Resource Management support"
-	default y
 endif
+
+config WIFI_NM_WPA_SUPPLICANT_RRM
+	bool "Radio Resource Management support" if WIFI_NM_WPA_SUPPLICANT_ADVANCED_FEATURES
+	default y if WIFI_NM_WPA_SUPPLICANT_ADVANCED_FEATURES
 
 config WIFI_NM_WPA_SUPPLICANT_NO_6GHZ
 	bool "Disable 6 GHz band support"
@@ -595,6 +596,7 @@ config WIFI_NM_WPA_SUPPLICANT_DPP
 config WIFI_NM_WPA_SUPPLICANT_NAN
 	bool "NAN (Neighbor Awareness Networking) support"
 	depends on !WIFI_NM_WPA_SUPPLICANT_CRYPTO_NONE
+	select WIFI_NM_WPA_SUPPLICANT_RRM
 
 config WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
 	bool "Dedicated NAN management interface"
