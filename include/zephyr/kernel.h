@@ -7975,6 +7975,7 @@ __syscall int k_sig_queue(k_pid_t pid, int signo, union k_sig_val value);
  * @retval >0 the number of the accepted signal.
  * @retval -EINVAL if an invalid argument was provided.
  * @retval -EAGAIN if no signal in @a set was received within the specified @a timeout.
+ * @retval -EINTR if a caught signal outside @a set interrupted the wait.
  */
 __syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *info,
 			      k_timeout_t timeout);

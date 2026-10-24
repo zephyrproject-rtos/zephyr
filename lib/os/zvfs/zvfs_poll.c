@@ -8,6 +8,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <kernel_internal.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/sys/fdtable.h>
 
@@ -110,7 +111,17 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 	timeout = sys_timepoint_timeout(end);
 
 	do {
+		unsigned long token;
+
+		if (!z_sig_pend_begin(&token)) {
+			errno = EINTR;
+			return -1;
+		}
 		ret = k_poll(poll_events, pev - poll_events, timeout);
+		if (z_sig_pend_end(token)) {
+			errno = EINTR;
+			return -1;
+		}
 		/* EAGAIN when timeout expired, EINTR when cancelled (i.e. EOF) */
 		if (ret != 0 && ret != -EAGAIN && ret != -EINTR) {
 			errno = -ret;

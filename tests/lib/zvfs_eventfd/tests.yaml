@@ -14,3 +14,13 @@ tests:
       - CONFIG_ZVFS_EVENTFD_MAX=2
     integration_platforms:
       - qemu_x86
+  libraries.zvfs_eventfd.signal:
+    tags:
+      - zvfs
+      - eventfd
+    extra_configs:
+      - CONFIG_SIGNAL=y
+      - CONFIG_SIGNAL_SET_SIZE=32
+      - CONFIG_SIGNAL_ACTION_DB_SIZE=1
+    integration_platforms:
+      - qemu_x86

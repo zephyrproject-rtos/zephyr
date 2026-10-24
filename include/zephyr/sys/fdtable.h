@@ -28,13 +28,16 @@
 #define ZVFS_O_RDONLY 00
 #define ZVFS_O_WRONLY 01
 #define ZVFS_O_RDWR   02
+/** Mask of the access mode bits of the open flags */
 
 #define ZVFS_O_EXCL     0x0800
 #define ZVFS_O_NONBLOCK 0x4000
 
 #define ZVFS_F_DUPFD 0
+/** zvfs_fcntl() command: get the descriptor flags */
 #define ZVFS_F_GETFL 3
 #define ZVFS_F_SETFL 4
+/** zvfs_fcntl() command: get the record lock that conflicts with the one described */
 
 /* File mode bits */
 #define ZVFS_MODE_IFMT   0170000
@@ -56,6 +59,7 @@
 #define ZVFS_POLLERR  BIT(3)
 #define ZVFS_POLLHUP  BIT(4)
 #define ZVFS_POLLNVAL BIT(5)
+/** Poll event: normal data may be read */
 
 /* FIXME: use k_off_t and k_ssize_t to avoid the POSIX->Zephyr->POSIX dependency cycle */
 #ifdef CONFIG_NEWLIB_LIBC
@@ -277,6 +281,18 @@ struct zvfs_pollfd {
 	short revents;
 };
 
+/**
+ * @brief Wait for events on file descriptors
+ *
+ * @param fds The descriptors and the events to wait for; the events that occurred are written
+ *            to each entry's @c revents
+ * @param nfds Number of entries in @a fds
+ * @param poll_timeout Timeout in milliseconds, or a negative value to wait without one
+ *
+ * @retval >0 Number of entries with events
+ * @retval 0 The timeout expired
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait
+ */
 __syscall int zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout);
 
 struct zvfs_fd_set {
@@ -295,6 +311,21 @@ int ZVFS_FD_ISSET(int fd, struct zvfs_fd_set *fdset);
 void ZVFS_FD_SET(int fd, struct zvfs_fd_set *fdset);
 void ZVFS_FD_ZERO(struct zvfs_fd_set *fdset);
 
+/**
+ * @brief Wait for file descriptors to become ready
+ *
+ * @param nfds One more than the highest descriptor in the sets
+ * @param readfds Descriptors to wait for input on, or NULL; the ready ones on return
+ * @param writefds Descriptors to wait for output on, or NULL; the ready ones on return
+ * @param errorfds Descriptors to wait for exceptional conditions on, or NULL; the ready ones on
+ *                 return
+ * @param timeout Timeout, or NULL to wait without one
+ * @param sigmask Unused
+ *
+ * @retval >0 Number of ready descriptors
+ * @retval 0 The timeout expired
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait
+ */
 __syscall int zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 			  struct zvfs_fd_set *ZRESTRICT writefds,
 			  struct zvfs_fd_set *ZRESTRICT errorfds,
