@@ -493,6 +493,7 @@ __syscall int sys_clock_settime(int clock_id, const struct timespec *tp);
  * @retval 0 on success.
  * @retval -EINVAL when an invalid @a clock_id, when @a rqtp contains nanoseconds outside of the
  *         range `[0, 999999999]`, or when @a rqtp contains a negative value.
+ * @retval -EINTR when a caught signal interrupted the sleep.
  */
 __syscall int sys_clock_nanosleep(int clock_id, int flags, const struct timespec *rqtp,
 				  struct timespec *rmtp);

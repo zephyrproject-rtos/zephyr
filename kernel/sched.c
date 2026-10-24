@@ -286,6 +286,12 @@ static void pend_locked(struct k_thread *thread, _wait_q_t *wait_q, k_timeout_t 
 #ifdef CONFIG_KERNEL_COHERENCE
 	__ASSERT_NO_MSG(wait_q == NULL || sys_cache_is_mem_coherent(wait_q));
 #endif /* CONFIG_KERNEL_COHERENCE */
+#ifdef CONFIG_SIGNAL
+	if (thread->base.sig.pend_interruptible && thread->base.sig.pend_interrupted) {
+		/* a signal arrived first: the pend returns -EINTR without waiting */
+		return;
+	}
+#endif /* CONFIG_SIGNAL */
 	add_to_waitq_locked(thread, wait_q);
 	(void)z_add_thread_timeout(thread, handler, timeout);
 }
@@ -307,6 +313,58 @@ void z_unpend_thread_no_timeout(struct k_thread *thread)
 		}
 	}
 }
+
+/* the result of the current thread's pend, -EINTR when a signal cut it short */
+static inline int z_pend_result(int swap_rc)
+{
+#ifdef CONFIG_SIGNAL
+	if (_current->base.sig.pend_interrupted) {
+		return -EINTR;
+	}
+#endif /* CONFIG_SIGNAL */
+	return swap_rc;
+}
+
+#ifdef CONFIG_SIGNAL
+void z_sched_sig_interrupt(struct k_thread *thread)
+{
+	k_spinlock_key_t key = z_sched_spinlock_lock();
+	bool wake = false;
+
+	if ((thread->base.thread_state & (_THREAD_DEAD | _THREAD_ABORTING)) == 0U) {
+		if (thread->base.sig.pend_interruptible) {
+			thread->base.sig.pend_interrupted = true;
+		}
+		if (thread->base.pended_on != NULL) {
+			if (thread->base.sig.pend_interruptible) {
+				(void)z_try_abort_thread_timeout(thread);
+				unpend_thread_no_timeout(thread);
+				arch_thread_return_value_set(thread, -EINTR);
+				wake = true;
+			}
+		} else if (z_is_thread_sleeping(thread)) {
+			/* k_sleep() returns the time left; the sleeper looks for the signal */
+			(void)z_try_abort_thread_timeout(thread);
+			z_mark_thread_as_not_sleeping(thread);
+			wake = true;
+		}
+	}
+	if (wake) {
+		ready_thread(thread);
+	}
+	/* a runnable target runs before a sender of its priority resumes, as under Linux */
+	if ((thread != _current) && (wake || z_is_thread_queued(thread)) && !arch_is_in_isr() &&
+	    thread_is_preemptible(_current) && (z_sched_prio_cmp(_current, thread) == 0)) {
+		move_current_to_end_of_prio_q();
+		wake = true;
+	}
+	if (wake) {
+		z_reschedule_locked(key);
+	} else {
+		z_sched_spinlock_unlock(key);
+	}
+}
+#endif /* CONFIG_SIGNAL */
 
 void z_sched_wake_thread_locked(struct k_thread *thread)
 {
@@ -386,7 +444,7 @@ ALWAYS_INLINE int z_pend_curr_handler(struct k_spinlock *lock, k_spinlock_key_t 
 	(void) z_sched_spinlock_lock();
 	pend_locked(_current, wait_q, timeout, handler);
 	k_spin_release(lock);
-	return z_swap_locked(key);
+	return z_pend_result(z_swap_locked(key));
 }
 
 int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q,

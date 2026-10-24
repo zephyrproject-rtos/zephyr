@@ -45,9 +45,8 @@ Delivery
    A pending signal that its target has unblocked is delivered when the target thread next
    returns from a system call, or from a kernel call in a build without user mode. The signal's
    action decides what happens then: the thread ignores it, the kernel takes the default action
-   for it, or the thread runs its handler. The kernel does not deliver a signal to a thread that
-   is blocked in a wait, to one that does not make system calls, or while an interrupt is being
-   serviced.
+   for it, or the thread runs its handler. The kernel does not deliver a signal to a thread
+   that does not make system calls, or while an interrupt is being serviced.
 
 Signal Sets and the Signal Mask
 ===============================
@@ -134,6 +133,17 @@ mode and comes back into the kernel through :c:func:`k_sig_return`, which restor
 the interrupted context. This requires the architecture to support user-mode signal delivery,
 which it declares with ``CONFIG_ARCH_SUPPORTS_USERSPACE_SIGNALS``; an architecture may provide
 its own trampoline with ``CONFIG_ARCH_HAS_SIGNAL_TRAMPOLINE``.
+
+Interruptible Waits
+===================
+
+A signal queued to a thread blocked in a wait that signals may interrupt wakes the thread,
+and the wait fails with ``-EINTR``. A wait opts in at its wait site, so the kernel's own waits
+are never cut short; the sleeps, the socket accept, connect and receive waits, poll and
+select, and the eventfd reads and writes opt in. A signal that the thread blocks or ignores
+does not interrupt a wait. :c:func:`k_sig_timedwait` ends with ``-EINTR`` when a deliverable
+signal outside its set arrives, so a thread waiting for one signal can still be terminated
+by, or run the handler of, another.
 
 Faults
 ======

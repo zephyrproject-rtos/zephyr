@@ -931,6 +931,9 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	 * a reused thread object: signals its previous occupant never claimed are not this thread's
 	 */
 	z_sig_thread_drop(new_thread);
+	new_thread->base.sig.wait_sig = NULL;
+	new_thread->base.sig.pend_interruptible = false;
+	new_thread->base.sig.pend_interrupted = false;
 #ifdef CONFIG_USERSPACE
 	if ((options & K_USER) == 0U) {
 		/*

@@ -36,6 +36,8 @@ LOG_MODULE_DECLARE(net_sock, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include "sockets_internal.h"
 #include "../../ip/tcp_internal.h"
 #include "../../ip/net_private.h"
+
+#include <kernel_internal.h>
 #if defined(CONFIG_NET_UDP_OPTIONS)
 #include "../../ip/udp_internal.h"
 #endif
@@ -1261,9 +1263,20 @@ int zsock_wait_data(struct net_context *ctx, k_timeout_t *timeout)
 	}
 
 	if (k_fifo_is_empty(&ctx->recv_q)) {
+		unsigned long token;
+
 		/* Wait for the data to arrive but without holding a lock */
-		ret = k_condvar_wait(&ctx->cond.recv, ctx->cond.lock,
-				     *timeout);
+		do {
+			if (!z_sig_pend_begin(&token)) {
+				return -EINTR;
+			}
+			ret = k_condvar_wait(&ctx->cond.recv, ctx->cond.lock,
+					     *timeout);
+			if (z_sig_pend_end(token)) {
+				return -EINTR;
+			}
+			/* a signal that is not to be delivered: wait on */
+		} while (ret == -EINTR);
 		if (ret < 0) {
 			return ret;
 		}

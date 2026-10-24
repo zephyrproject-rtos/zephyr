@@ -10,6 +10,7 @@
 
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/kernel.h>
+#include <kernel_internal.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sys/ring_buffer.h>
@@ -38,6 +39,8 @@ BUILD_ASSERT(SIGNAL_SET_SIZE >= 0);
 
 RING_BUF_DECLARE_STATIC(k_sig_fifo, SIGNAL_QUEUE_SIZE);
 static struct k_poll_signal k_sig_fifo_ready = K_POLL_SIGNAL_INITIALIZER(k_sig_fifo_ready);
+/* the target of a queued signal, if it is in a wait that signal interrupts */
+static void z_sig_interrupt_target(k_tid_t tid, int signo);
 K_MEM_SLAB_DEFINE_STATIC(k_sig_slab, sizeof(struct k_sig_fifo_element), SIGNAL_QUEUE_SIZE,
 			 alignof(struct k_sig_fifo_element));
 struct k_sig_fifo_element signal_actions[SIGNAL_ACTION_DB_SIZE];
@@ -380,6 +383,95 @@ static bool sig_ignored_unblocked(k_tid_t tid, int signo)
 	return action.handler == K_SIG_IGN;
 }
 
+/* a deliverable signal is pending for the current thread: unblocked, not ignored */
+bool z_sig_interrupts(void)
+{
+	struct k_sig_set pend;
+	struct k_sig_action action;
+
+	K_SPINLOCK(k_sig_lock) {
+		z_sig_pending_unlocked(&pend, _current);
+	}
+	z_sig_unset(&pend, &_current->base.sig.mask);
+
+	for (int signo = 1; signo <= SIGNAL_SET_SIZE; signo++) {
+		if (k_sig_ismember(&pend, signo) != 1) {
+			continue;
+		}
+		if (z_sig_action(signo, NULL, &action, _current) < 0) {
+			return true;
+		}
+		if (action.handler == K_SIG_DFL) {
+			action.handler = z_sig_resolve(signo);
+		}
+		if (action.handler != K_SIG_IGN) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void z_sig_wait_set(struct k_poll_signal *sig)
+{
+	K_SPINLOCK(k_sig_lock) {
+		_current->base.sig.wait_sig = sig;
+	}
+}
+
+bool z_sig_wait_begin(struct k_poll_signal *sig, unsigned long *token)
+{
+	z_sig_wait_set(sig);
+	*token = (unsigned long)atomic_get(&_current->base.sig.delivered);
+	if (z_sig_interrupts()) {
+		z_sig_wait_set(NULL);
+		return false;
+	}
+
+	return true;
+}
+
+bool z_sig_wait_end(unsigned long token)
+{
+	z_sig_wait_set(NULL);
+
+	/* claimed for delivery on the way back to user mode, or still to be claimed */
+	return ((unsigned long)atomic_get(&_current->base.sig.delivered) != token) ||
+	       z_sig_interrupts();
+}
+
+bool z_sig_pend_begin(unsigned long *token)
+{
+	struct k_sig_ctx *const ctx = &_current->base.sig;
+
+	ctx->pend_interrupted = false;
+	ctx->pend_interruptible = true;
+	*token = (unsigned long)atomic_get(&ctx->delivered);
+	if (z_sig_interrupts()) {
+		ctx->pend_interruptible = false;
+		return false;
+	}
+
+	return true;
+}
+
+bool z_sig_pend_end(unsigned long token)
+{
+	struct k_sig_ctx *const ctx = &_current->base.sig;
+
+	ctx->pend_interruptible = false;
+	ctx->pend_interrupted = false;
+
+	return ((unsigned long)atomic_get(&ctx->delivered) != token) || z_sig_interrupts();
+}
+
+static void z_sig_interrupt_target(k_tid_t tid, int signo)
+{
+	if (k_sig_ismember(&tid->base.sig.mask, signo) == 0) {
+		z_sched_sig_interrupt(tid);
+	}
+}
+
 int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 {
 	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
@@ -475,6 +567,21 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 
 	k_spin_unlock(k_sig_lock, key);
 
+	/*
+	 * The target blocks in a wait signals interrupt: it returns to claim. A
+	 * waiter registers its poll signal before it looks for pending signals, so
+	 * one registered after this read finds the signal queued above.
+	 */
+	if (pid->base.sig.wait_sig != NULL) {
+		/*
+		 * The signal may have other pollers, every reader of one pipe, and
+		 * a raise wakes one of them: wake them all, the others find no
+		 * signal of their own and wait again.
+		 */
+		z_poll_signal_raise_all(pid->base.sig.wait_sig, 0);
+	}
+	z_sig_interrupt_target(pid, signo);
+
 	return 0;
 }
 
@@ -506,6 +613,7 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 	__ASSERT_NO_MSG(!k_is_in_isr());
 
 	int ret = -EAGAIN;
+	const unsigned long token = (unsigned long)atomic_get(&_current->base.sig.delivered);
 	uint8_t pos = UINT8_MAX;
 	k_tid_t const tid = _current;
 	int self = (int)(intptr_t)tid;
@@ -548,11 +656,24 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 					break;
 				}
 
+				/*
+				 * A stale or already-consumed raise: no matching signal is
+				 * queued (yet). Keep waiting until the deadline rather than
+				 * returning a spurious -EAGAIN.
+				 */
 				LOG_DBG("signaled, but failed to match! signalled: %d "
 					"result: %x ",
 					signalled, result);
-				ret = -EAGAIN;
-				break;
+				if (z_sig_interrupts() ||
+				    ((unsigned long)atomic_get(&_current->base.sig.delivered) != token)) {
+					/*
+					 * a signal outside the set is due, or was delivered
+					 * meanwhile
+					 */
+					ret = -EINTR;
+					break;
+				}
+				ret = 0;
 			} else {
 				/*
 				 * The raise belongs to another thread. A raise notifies only
@@ -574,6 +695,14 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 					break;
 				}
 				(void)k_poll_signal_raise(&k_sig_fifo_ready, result);
+				if (z_sig_interrupts() ||
+				    ((unsigned long)atomic_get(&_current->base.sig.delivered) != token)) {
+					/*
+					 * a signal of our own is due: it does not wait out the tick
+					 */
+					ret = -EINTR;
+					break;
+				}
 				k_sleep(K_TICKS(1));
 				ret = 0;
 			}

@@ -179,6 +179,63 @@ struct gdb_ctx;
 extern int z_gdb_main_loop(struct gdb_ctx *ctx);
 #endif /* CONFIG_GDBSTUB */
 
+struct k_poll_signal;
+
+/* raise @a sig to every poller registered on it, where k_poll_signal_raise() wakes one */
+void z_poll_signal_raise_all(struct k_poll_signal *sig, int result);
+
+#ifdef CONFIG_SIGNAL
+/*
+ * A blocking wait signals interrupt: it polls @a sig, which a signal queued to
+ * the thread raises. begin() is false when a signal is already due (do not
+ * wait); end() is true when one was claimed during the wait or is due now. The
+ * wait returns -EINTR in either case.
+ */
+bool z_sig_wait_begin(struct k_poll_signal *sig, unsigned long *token);
+bool z_sig_wait_end(unsigned long token);
+/* a deliverable signal is pending for the current thread: unblocked, not ignored */
+bool z_sig_interrupts(void);
+/*
+ * The current thread's next pend is one signals interrupt: a deliverable
+ * signal queued meanwhile returns it -EINTR. begin() is false when one is
+ * already due (do not wait); end() is true when the wait is to return -EINTR.
+ */
+bool z_sig_pend_begin(unsigned long *token);
+bool z_sig_pend_end(unsigned long token);
+/* a signal for @a thread: its interruptible pend returns -EINTR, its sleep ends */
+void z_sched_sig_interrupt(struct k_thread *thread);
+#else
+static inline bool z_sig_wait_begin(struct k_poll_signal *sig, unsigned long *token)
+{
+	ARG_UNUSED(sig);
+	*token = 0;
+	return true;
+}
+
+static inline bool z_sig_wait_end(unsigned long token)
+{
+	ARG_UNUSED(token);
+	return false;
+}
+
+static inline bool z_sig_interrupts(void)
+{
+	return false;
+}
+
+static inline bool z_sig_pend_begin(unsigned long *token)
+{
+	*token = 0;
+	return true;
+}
+
+static inline bool z_sig_pend_end(unsigned long token)
+{
+	ARG_UNUSED(token);
+	return false;
+}
+#endif /* CONFIG_SIGNAL */
+
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
 void z_thread_mark_switched_in(void);
 void z_thread_mark_switched_out(void);

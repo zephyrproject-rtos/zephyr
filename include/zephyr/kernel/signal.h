@@ -192,6 +192,7 @@ struct k_sig_ucontext {
 	struct k_sig_set mask; /**< The signal mask in force before delivery */
 };
 
+struct k_poll_signal;
 struct k_thread;
 
 /** @brief A stored reference to the thread a notification signals: gone when the thread is */
@@ -211,6 +212,15 @@ struct k_sig_ctx {
 #endif /* CONFIG_SIGNAL_TARGET */
 #ifdef CONFIG_SIGNAL
 	struct k_sig_set mask; /**< Masked signals */
+	/**
+	 * The poll signal a blocking wait of this thread polls, raised when a signal is queued to
+	 * it
+	 */
+	struct k_poll_signal *wait_sig;
+	/** The thread pends in a wait signals interrupt (z_sig_pend_begin()) */
+	bool pend_interruptible;
+	/** A deliverable signal interrupted that wait: the pend returns -EINTR */
+	bool pend_interrupted;
 	struct k_sig_set restore; /**< Signal mask to restore after handling signal */
 #endif
 	struct k_sig_info info; /**< Information about a signal being handled */

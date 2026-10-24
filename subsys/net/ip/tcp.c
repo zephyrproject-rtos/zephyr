@@ -29,6 +29,8 @@ LOG_MODULE_REGISTER(net_tcp, CONFIG_NET_TCP_LOG_LEVEL);
 #include "tcp_internal.h"
 #include "pmtu.h"
 
+#include <kernel_internal.h>
+
 #define ACK_DELAY K_MSEC(CONFIG_NET_TCP_ACK_DELAY)
 #define ZWP_MAX_DELAY_MS 120000
 #define DUPLICATE_ACK_RETRANSMIT_TRHESHOLD 3
@@ -6049,7 +6051,20 @@ int net_tcp_connect(struct net_context *context,
 		goto out;
 	}
 
-	(void)k_sem_take(&conn->connect_sem, timeout);
+	{
+		unsigned long token;
+
+		if (!z_sig_pend_begin(&token)) {
+			ret = -EINTR;
+			goto out;
+		}
+		(void)k_sem_take(&conn->connect_sem, timeout);
+		if (z_sig_pend_end(token) && !conn->connect_done) {
+			/* the handshake goes on: a later connect() reports its outcome */
+			ret = -EINTR;
+			goto out;
+		}
+	}
 
 	if (!conn->connect_done) {
 		if (conn->in_connect) {
