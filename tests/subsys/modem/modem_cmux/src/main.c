@@ -1257,6 +1257,54 @@ ZTEST(modem_cmux, test_modem_cmux_dlci_peer_sabm)
 	zassert_equal(ret, 0, "Unexpected data sent after open");
 }
 
+ZTEST(modem_cmux, test_modem_cmux_dlci_peer_sabm_while_disconnecting)
+{
+	uint32_t events;
+	int ret;
+
+	modem_backend_mock_prime(&bus_mock, &transaction_dlci1_disc);
+	zassert_ok(modem_pipe_close(dlci1_pipe, K_SECONDS(10)), "Failed to close DLCI1");
+	modem_backend_mock_prime(&bus_mock, &transaction_dlci2_disc);
+	zassert_ok(modem_pipe_close(dlci2_pipe, K_SECONDS(10)), "Failed to close DLCI2");
+	modem_backend_mock_reset(&bus_mock);
+	k_event_clear(&cmux_event, UINT32_MAX);
+
+	/* Start closing down the CMUX */
+	zassert_ok(modem_cmux_disconnect_async(&cmux), "Failed to disconnect CMUX");
+	k_msleep(TRANSMISSION_DELAY_MS);
+	ret = modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
+	zassert_equal(ret, sizeof(cmux_frame_control_cld_cmd), "CLD not sent");
+	zassert_mem_equal(buffer1, cmux_frame_control_cld_cmd, sizeof(cmux_frame_control_cld_cmd),
+			  "Incorrect CLD sent");
+
+	/* The peer tries to open DLCI1 before the close down completes */
+	modem_backend_mock_put(&bus_mock, cmux_frame_dlci1_peer_sabm_cmd,
+			       sizeof(cmux_frame_dlci1_peer_sabm_cmd));
+	k_msleep(TRANSMISSION_DELAY_MS);
+	ret = modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
+	zassert_equal(ret, sizeof(cmux_frame_dlci1_peer_dm_rsp), "SABM should be rejected");
+	zassert_mem_equal(buffer1, cmux_frame_dlci1_peer_dm_rsp,
+			  sizeof(cmux_frame_dlci1_peer_dm_rsp), "Incorrect DM sent");
+	zassert_false(k_event_test(&cmux_event, EVENT_CMUX_DLCI1_OPEN), "DLCI1 should stay closed");
+
+	modem_backend_mock_put(&bus_mock, cmux_frame_control_cld_ack,
+			       sizeof(cmux_frame_control_cld_ack));
+	events = k_event_wait(&cmux_event, EVENT_CMUX_DISCONNECTED, false, K_MSEC(100));
+	zassert_equal(events, EVENT_CMUX_DISCONNECTED, "Failed to disconnect CMUX");
+	zassert_false(k_event_test(&cmux_event, EVENT_CMUX_DLCI1_OPEN),
+		      "DLCI1 should not have been opened");
+
+	/* Restore the connection for the following tests */
+	modem_backend_mock_prime(&bus_mock, &transaction_control_sabm);
+	zassert_ok(modem_cmux_connect(&cmux), "Failed to connect CMUX");
+	modem_backend_mock_prime(&bus_mock, &transaction_dlci1_sabm);
+	zassert_ok(modem_pipe_open(dlci1_pipe, K_SECONDS(10)), "Failed to open DLCI1 pipe");
+	modem_backend_mock_wait_for_transaction(&bus_mock);
+	modem_backend_mock_prime(&bus_mock, &transaction_dlci2_sabm);
+	zassert_ok(modem_pipe_open(dlci2_pipe, K_SECONDS(10)), "Failed to open DLCI2 pipe");
+	modem_backend_mock_wait_for_transaction(&bus_mock);
+}
+
 ZTEST(modem_cmux, test_modem_cmux_prevent_work_while_released)
 {
 	const uint8_t transmit[2];
@@ -1561,6 +1609,35 @@ ZTEST(modem_cmux, test_modem_cmux_close_down_entering_power_save)
 	zassert_equal(ret, sizeof(cmux_frame_control_peer_cld_ack), "Only CLD ack should be sent");
 	zassert_mem_equal(buffer1, cmux_frame_control_peer_cld_ack,
 			  sizeof(cmux_frame_control_peer_cld_ack), "Incorrect CLD ack sent");
+}
+
+ZTEST(modem_cmux, test_modem_cmux_receive_while_changing_state)
+{
+	static const enum modem_cmux_state states[] = {
+		MODEM_CMUX_STATE_ENTER_POWERSAVE,
+		MODEM_CMUX_STATE_CONFIRM_POWERSAVE,
+		MODEM_CMUX_STATE_DISCONNECTING,
+	};
+	uint32_t events;
+	int ret;
+
+	ARRAY_FOR_EACH(states, i) {
+		/* Data from the peer is still delivered */
+		test_modem_cmux_force_state(states[i]);
+		modem_backend_mock_put(&bus_mock, cmux_frame_dlci1_at_at,
+				       sizeof(cmux_frame_dlci1_at_at));
+		events = k_event_wait(&cmux_event, EVENT_CMUX_DLCI1_RECEIVE_READY, false,
+				      K_MSEC(100));
+		zassert_equal(events, EVENT_CMUX_DLCI1_RECEIVE_READY,
+			      "Data not received in state %d", states[i]);
+
+		ret = modem_pipe_receive(dlci1_pipe, buffer1, sizeof(buffer1));
+		zassert_equal(ret, sizeof(cmux_frame_data_dlci1_at_at),
+			      "Incorrect number of bytes received in state %d", states[i]);
+		zassert_mem_equal(buffer1, cmux_frame_data_dlci1_at_at,
+				  sizeof(cmux_frame_data_dlci1_at_at),
+				  "Incorrect data received in state %d", states[i]);
+	}
 }
 
 ZTEST(modem_cmux, test_modem_cmux_dlc0_sabm_connected)

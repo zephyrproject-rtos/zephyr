@@ -1301,6 +1301,12 @@ static void modem_cmux_on_dlci_frame_sabm(struct modem_cmux_dlci *dlci)
 		break;
 	}
 
+	if (cmux->state == MODEM_CMUX_STATE_DISCONNECTING) {
+		LOG_DBG("CMUX closing down, DLCI %u SABM rejected", dlci->dlci_address);
+		modem_cmux_dm_response_transmit(cmux);
+		return;
+	}
+
 	modem_cmux_connect_response_transmit(cmux);
 	/* Stop retrying our own SABM if we were opening */
 	k_work_cancel_delayable(&dlci->open_work);
@@ -1344,7 +1350,7 @@ static void modem_cmux_on_dlci_frame(struct modem_cmux *cmux)
 
 	modem_cmux_log_received_frame(&cmux->frame);
 
-	if (cmux->state != MODEM_CMUX_STATE_CONNECTED) {
+	if (cmux->state < MODEM_CMUX_STATE_CONNECTED) {
 		LOG_DBG("Unexpected DLCI frame in state %d", cmux->state);
 		return;
 	}
