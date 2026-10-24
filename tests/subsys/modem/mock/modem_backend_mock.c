@@ -154,6 +154,10 @@ static int modem_backend_mock_close(void *data)
 {
 	struct modem_backend_mock *mock = (struct modem_backend_mock *)data;
 
+	if (mock->close_error != 0) {
+		return mock->close_error;
+	}
+
 	modem_pipe_notify_closed(&mock->pipe);
 	return 0;
 }
@@ -210,6 +214,7 @@ void modem_backend_mock_reset(struct modem_backend_mock *mock)
 	ring_buf_reset(&mock->tx_rb);
 	mock->transaction = NULL;
 	mock->transaction_match_cnt = 0;
+	mock->close_error = 0;
 }
 
 int modem_backend_mock_get(struct modem_backend_mock *mock, uint8_t *buf, size_t size)
