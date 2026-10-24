@@ -166,6 +166,12 @@ struct k_sig_info {
 	 * An identity value (@ref k_pid_t): the child may already be reaped.
 	 */
 	struct k_thread *pid;
+	/**
+	 * Numeric ID of that child as the system layer numbers processes, captured
+	 * when the notification is generated: the handle alone does not resolve
+	 * once the child is reaped (0 without CONFIG_SYS_PROCESS)
+	 */
+	int child_id;
 	/** Wait status of the child, in the K_WSTATUS_* encoding (@ref K_SIG_CHLD) */
 	int status;
 #endif /* CONFIG_PROCESS */

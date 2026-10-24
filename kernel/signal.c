@@ -43,9 +43,6 @@ BUILD_ASSERT(SIGNAL_SET_SIZE >= 0);
 
 RING_BUF_DECLARE_STATIC(k_sig_fifo, SIGNAL_QUEUE_SIZE);
 static struct k_poll_signal k_sig_fifo_ready = K_POLL_SIGNAL_INITIALIZER(k_sig_fifo_ready);
-/* the target of a queued signal, if it is in a wait that signal interrupts */
-static void z_sig_interrupt_target(k_tid_t tid, int signo);
-static bool sig_kill_force(k_tid_t tid);
 K_MEM_SLAB_DEFINE_STATIC(k_sig_slab, sizeof(struct k_sig_fifo_element), SIGNAL_QUEUE_SIZE,
 			 alignof(struct k_sig_fifo_element));
 #ifndef CONFIG_PROCESS
@@ -429,234 +426,6 @@ static bool sig_ignored_unblocked(k_tid_t tid, int signo)
 	return action.handler == K_SIG_IGN;
 }
 
-static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int code,
-			      struct k_timer *timer, k_pid_t child_pid, int child_status,
-			      struct k_process *proc, bool resolved)
-{
-#ifdef CONFIG_PROCESS
-	const bool system = false;
-#else
-	/* a NULL pid from a resolved kernel path pends at system scope */
-	const bool system = resolved && (pid == NULL);
-#endif /* CONFIG_PROCESS */
-
-	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
-		LOG_DBG("invalid signo %d", signo);
-		return -EINVAL;
-	}
-
-	if (!system && (proc == NULL) && !z_sig_pid_is_valid(pid)) {
-		LOG_DBG("invalid pid %p", pid);
-		return -ESRCH;
-	}
-
-	if (signo == 0) {
-		/* Only check if pid is valid. Do not attempt to deliver signo */
-		LOG_DBG("pid %lx is valid", POINTER_TO_UINT(pid));
-		return 0;
-	}
-
-#if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
-	if (!k_is_in_isr() && !resolved && (proc == NULL) && (timer == NULL) &&
-	    (code != K_SI_MSGQ) && (code != K_SI_ASYNCIO) &&
-	    (k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE) < 0)) {
-		/*
-		 * Only allow signals from threads granted access. Timer-, message-
-		 * arrival-, and I/O-completion-generated signals are kernel-originated
-		 * - they fire in the context of whatever thread sends, not the
-		 * registrant's - and their target was validated when the notification
-		 * was attached, armed, or submitted.
-		 * An ISR has no caller to check.
-		 */
-		LOG_ERR("tid %lx does not have permissions for tid %lx", POINTER_TO_UINT(_current),
-			POINTER_TO_UINT(pid));
-		return -EPERM;
-	}
-#endif
-
-	uint8_t pos;
-	k_spinlock_key_t key;
-	struct k_sig_fifo_element *entry = NULL;
-
-	/*
-	 * The action is associated with a signal at delivery, so a signal that is blocked
-	 * stays pending whatever its action is now (POSIX leaves the fate of a blocked,
-	 * ignored signal unspecified; a later handler or a wait may still want it). A signal
-	 * that its target has unblocked and ignores could only ever be discarded at delivery:
-	 * it is discarded here instead, so a flood of ignored signals holds no slots. Child
-	 * notifications carry a reaped status and keep their own accounting; timer,
-	 * message-queue and asynchronous I/O notifications are not kill()-generated.
-	 */
-	if ((code == K_SI_QUEUE) && (pid != NULL) && (signo != K_SIG_CHLD) &&
-	    sig_ignored_unblocked(pid, signo)) {
-		LOG_DBG("%lx: discarded ignored signal %d", POINTER_TO_UINT(pid), signo);
-		return 0;
-	}
-
-	if (k_mem_slab_alloc(&k_sig_slab, (void **)&entry, K_NO_WAIT) != 0) {
-		LOG_DBG("no more signals to alloc");
-		return -EAGAIN;
-	}
-
-	if (k_is_in_isr()) {
-		if (k_spin_trylock(k_sig_lock, &key) < 0) {
-			sig_slab_put(entry - k_sig_array);
-			return -EWOULDBLOCK;
-		}
-	} else {
-		key = k_spin_lock(k_sig_lock);
-	}
-
-	if (!system && (proc == NULL) && !z_sig_pid_is_valid(pid)) {
-		/* it died since the check above, and its entries went with it */
-		sig_slab_put_unlocked(entry - k_sig_array);
-		k_spin_unlock(k_sig_lock, key);
-		return -ESRCH;
-	}
-
-	*entry = (struct k_sig_fifo_element){
-		.tid = pid,
-#ifdef CONFIG_PROCESS
-		.proc = proc,
-#endif /* CONFIG_PROCESS */
-		.info = {
-			.signo = signo,
-			.code = code,
-			.value = value,
-#ifdef CONFIG_PROCESS
-				.pid = child_pid,
-				.status = child_status,
-#endif /* CONFIG_PROCESS */
-#ifdef CONFIG_TIMER_SIGNAL
-			/* the generating timer doubles as one-pending/overrun state */
-			.timer = timer,
-#endif /* CONFIG_TIMER_SIGNAL */
-		},
-	};
-	pos = entry - k_sig_array;
-
-	ring_buf_put(&k_sig_fifo, &pos, 1);
-#ifdef CONFIG_PROCESS
-	if (proc != NULL) {
-		atomic_inc(&proc->sig_pending);
-	} else
-#else
-	if (system) {
-		atomic_inc(&sig_pending_sys);
-	} else
-#endif /* CONFIG_PROCESS */
-	{
-		atomic_inc(&pid->base.sig.pending);
-		atomic_set(&pid->base.sig.work, 1);
-	}
-	atomic_inc(&z_syscall_work_pending);
-
-	if (IS_ENABLED(CONFIG_SIGNAL_LOG_LEVEL_DBG)) {
-		struct k_sig_set pend;
-
-		LOG_DBG("%lx: pushed signal %d", POINTER_TO_UINT(_current), signo);
-		z_sig_pending_unlocked(&pend, _current);
-		z_sig_set_dump(&pend, "pending: ");
-		z_sig_fifo_dump();
-	}
-
-	k_poll_signal_raise(&k_sig_fifo_ready, (int)(intptr_t)pid);
-
-	k_spin_unlock(k_sig_lock, key);
-
-	if ((signo == K_SIG_KILL) && (pid != NULL) && !sig_kill_force(pid)) {
-		return 0;
-	}
-
-	/*
-	 * The target blocks in a wait signals interrupt: it returns to claim. A
-	 * waiter registers its poll signal before it looks for pending signals, so
-	 * one registered after this read finds the signal queued above.
-	 */
-	if (pid != NULL) {
-		if (pid->base.sig.wait_sig != NULL) {
-			/*
-			 * The signal may have other pollers, every reader of one pipe, and
-			 * a raise wakes one of them: wake them all, the others find no
-			 * signal of their own and wait again.
-			 */
-			z_poll_signal_raise_all(pid->base.sig.wait_sig, 0);
-		}
-		z_sig_interrupt_target(pid, signo);
-	}
-
-	return 0;
-}
-
-#ifdef CONFIG_PROCESS
-int z_sig_queue_thread(k_tid_t tid, int signo, union k_sig_val value)
-{
-	return z_sig_queue_common(tid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL, true);
-}
-
-int z_sig_queue_process(struct k_process *proc, int signo, union k_sig_val value)
-{
-	return z_sig_queue_common(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, proc, true);
-}
-
-/*
- * Duplicate @a parent's dispositions for @a child at process creation:
- * every disposition for the fork model (@a all), only ignored signals for a
- * fresh image (fork+exec-like birth, where handled dispositions default).
- */
-int z_sig_actions_clone(struct k_process *parent, struct k_process *child, bool all)
-{
-	if ((parent == NULL) || (child == NULL)) {
-		return 0;
-	}
-
-	K_SPINLOCK(k_sig_lock) {
-		if (all) {
-			memcpy(child->sig_actions, parent->sig_actions, sizeof(child->sig_actions));
-		} else {
-			ARRAY_FOR_EACH(parent->sig_actions, i) {
-				if (parent->sig_actions[i].handler == K_SIG_IGN) {
-					child->sig_actions[i] = parent->sig_actions[i];
-				}
-			}
-		}
-	}
-
-	return 0;
-}
-
-/*
- * Drop pending signals at reap: those scoped to the retiring record, and
- * K_SIG_CHLD entries about the reaped child (its status has been collected,
- * so an unclaimed notification would otherwise occupy a queue slot forever).
- */
-void z_sig_process_drop(struct k_process *proc)
-{
-	K_SPINLOCK(k_sig_lock) {
-		for (size_t i = 0, N = ring_buf_size_get(&k_sig_fifo); i < N; ++i) {
-			uint8_t pos;
-			struct k_sig_fifo_element *entry;
-
-			ring_buf_get(&k_sig_fifo, &pos, 1);
-			entry = &k_sig_array[pos];
-			if ((entry->proc == proc) ||
-			    ((entry->info.signo == K_SIG_CHLD) &&
-			     (entry->info.pid == proc->leader))) {
-				if (entry->proc != NULL) {
-					atomic_dec(&entry->proc->sig_pending);
-				} else {
-					atomic_dec(&entry->tid->base.sig.pending);
-				}
-				atomic_dec(&z_syscall_work_pending);
-				z_sig_slab_free_unlocked(pos);
-			} else {
-				ring_buf_put(&k_sig_fifo, &pos, 1);
-			}
-		}
-	}
-}
-#endif /* CONFIG_PROCESS */
-
 /* a deliverable signal is pending for the current thread: unblocked, not ignored */
 bool z_sig_interrupts(void)
 {
@@ -827,13 +596,27 @@ k_timepoint_t z_sig_deadline(k_timeout_t timeout)
 }
 
 /* the thread a queued signal reaches, if it is in a wait that signal interrupts */
-static void z_sig_interrupt_target(k_tid_t tid, int signo)
+static void z_sig_interrupt_target(k_tid_t pid, struct k_process *proc, int signo)
 {
-	if (k_sig_ismember(&tid->base.sig.mask, signo) == 0) {
+	k_tid_t tid = pid;
+	bool member = false;
+
+#ifdef CONFIG_PROCESS
+	if ((tid == NULL) && (proc != NULL)) {
+		/* comes pinned */
+		tid = z_process_sig_target(proc, signo);
+		member = tid != NULL;
+	}
+#else
+	ARG_UNUSED(proc);
+#endif /* CONFIG_PROCESS */
+	if ((tid != NULL) && (k_sig_ismember(&tid->base.sig.mask, signo) == 0)) {
 		z_sched_sig_interrupt(tid);
 	}
+	if (member) {
+		z_sig_unpin(tid);
+	}
 }
-
 
 /* a kill reaches a thread however it runs; false when the thread is gone already */
 static bool sig_kill_force(k_tid_t tid)
@@ -857,6 +640,333 @@ static bool sig_kill_force(k_tid_t tid)
 
 	return true;
 }
+
+static void sig_wake(struct k_sig_wake *wake);
+
+void z_sig_wake(struct k_sig_wake *wake)
+{
+	sig_wake(wake);
+	if (wake->pinned) {
+		wake->pinned = false;
+		z_sig_unpin(wake->tid);
+	}
+}
+
+static void sig_wake(struct k_sig_wake *wake)
+{
+	if (wake->signo == 0) {
+		/* the signal was discarded, or only checked for */
+		return;
+	}
+	if ((wake->signo == K_SIG_KILL) && (wake->tid != NULL) && !sig_kill_force(wake->tid)) {
+		return;
+	}
+	if (wake->wait_sig != NULL) {
+		/* the target blocks in a wait signals interrupt: it returns to claim */
+		/*
+		 * The signal may have other pollers, every reader of one pipe, and
+		 * a raise wakes one of them: wake them all, the others find no
+		 * signal of their own and wait again.
+		 */
+		z_poll_signal_raise_all(wake->wait_sig, 0);
+	}
+	k_poll_signal_raise(&k_sig_fifo_ready, (int)(intptr_t)wake->tid);
+	z_sig_interrupt_target(wake->tid, wake->proc, wake->signo);
+}
+
+static int z_sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int code,
+			    struct k_timer *timer, k_pid_t child_pid, int child_status,
+			    int child_id, struct k_process *proc, bool resolved,
+			    struct k_sig_wake *wake);
+
+static int z_sig_queue_common(k_pid_t pid, int signo, union k_sig_val value, int code,
+			      struct k_timer *timer, k_pid_t child_pid, int child_status,
+			      int child_id, struct k_process *proc, bool resolved)
+{
+	return z_sig_queue_wake(pid, signo, value, code, timer, child_pid, child_status, child_id,
+				proc, resolved, NULL);
+}
+
+static int sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int code,
+			  struct k_timer *timer, k_pid_t child_pid, int child_status, int child_id,
+			  struct k_process *proc, bool resolved, struct k_sig_wake *wake);
+
+static int z_sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int code,
+			    struct k_timer *timer, k_pid_t child_pid, int child_status,
+			    int child_id, struct k_process *proc, bool resolved,
+			    struct k_sig_wake *wake)
+{
+	int ret;
+
+	if (pid != NULL) {
+		/* the caller's to name: held from here until its wake is done */
+		z_sig_pin(pid);
+	}
+	ret = sig_queue_wake(pid, signo, value, code, timer, child_pid, child_status, child_id,
+			     proc, resolved, wake);
+	if ((wake != NULL) && (wake->tid != NULL)) {
+		wake->pinned = true;
+	} else if (pid != NULL) {
+		z_sig_unpin(pid);
+	}
+
+	return ret;
+}
+
+static int sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int code,
+			  struct k_timer *timer, k_pid_t child_pid, int child_status, int child_id,
+			  struct k_process *proc, bool resolved, struct k_sig_wake *wake)
+{
+	struct k_sig_wake w = {.tid = pid, .proc = proc, .signo = signo};
+#ifdef CONFIG_PROCESS
+	const bool system = false;
+#else
+	/* a NULL pid from a resolved kernel path pends at system scope */
+	const bool system = resolved && (pid == NULL);
+#endif /* CONFIG_PROCESS */
+
+	if (wake != NULL) {
+		/* a call that queues nothing has nothing to wake */
+		*wake = (struct k_sig_wake){0};
+	}
+
+	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
+		LOG_DBG("invalid signo %d", signo);
+		return -EINVAL;
+	}
+
+	if (!system && (proc == NULL) && !z_sig_pid_is_valid(pid)) {
+		LOG_DBG("invalid pid %p", pid);
+		return -ESRCH;
+	}
+
+	if (signo == 0) {
+		/* Only check if pid is valid. Do not attempt to deliver signo */
+		LOG_DBG("pid %lx is valid", POINTER_TO_UINT(pid));
+		return 0;
+	}
+
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_DYNAMIC_OBJECTS)
+	if (!k_is_in_isr() && !resolved && (proc == NULL) && (timer == NULL) &&
+	    (code != K_SI_MSGQ) && (code != K_SI_ASYNCIO) &&
+	    (k_object_validate(k_object_find(pid), K_OBJ_THREAD, _OBJ_INIT_TRUE) < 0)) {
+		/*
+		 * Only allow signals from threads granted access. Timer-, message-
+		 * arrival-, and I/O-completion-generated signals are kernel-originated
+		 * - they fire in the context of whatever thread sends, not the
+		 * registrant's - and their target was validated when the notification
+		 * was attached, armed, or submitted.
+		 * An ISR has no caller to check.
+		 */
+		LOG_ERR("tid %lx does not have permissions for tid %lx", POINTER_TO_UINT(_current),
+			POINTER_TO_UINT(pid));
+		return -EPERM;
+	}
+#endif
+
+	uint8_t pos;
+	k_spinlock_key_t key;
+	struct k_sig_fifo_element *entry = NULL;
+
+	/*
+	 * The action is associated with a signal at delivery, so a signal that is blocked
+	 * stays pending whatever its action is now (POSIX leaves the fate of a blocked,
+	 * ignored signal unspecified; a later handler or a wait may still want it). A signal
+	 * that its target has unblocked and ignores could only ever be discarded at delivery:
+	 * it is discarded here instead, so a flood of ignored signals holds no slots. Child
+	 * notifications carry a reaped status and keep their own accounting; timer,
+	 * message-queue and asynchronous I/O notifications are not kill()-generated.
+	 */
+	if ((code == K_SI_QUEUE) && (pid != NULL) && (signo != K_SIG_CHLD) &&
+	    sig_ignored_unblocked(pid, signo)) {
+		LOG_DBG("%lx: discarded ignored signal %d", POINTER_TO_UINT(pid), signo);
+		return 0;
+	}
+
+	if (k_mem_slab_alloc(&k_sig_slab, (void **)&entry, K_NO_WAIT) != 0) {
+		LOG_DBG("no more signals to alloc");
+		return -EAGAIN;
+	}
+
+	if (k_is_in_isr()) {
+		if (k_spin_trylock(k_sig_lock, &key) < 0) {
+			sig_slab_put(entry - k_sig_array);
+			return -EWOULDBLOCK;
+		}
+	} else {
+		key = k_spin_lock(k_sig_lock);
+	}
+
+	if (!system && (proc == NULL) && !z_sig_pid_is_valid(pid)) {
+		/* it died since the check above, and its entries went with it */
+		sig_slab_put_unlocked(entry - k_sig_array);
+		k_spin_unlock(k_sig_lock, key);
+		return -ESRCH;
+	}
+
+	*entry = (struct k_sig_fifo_element){
+		.tid = pid,
+#ifdef CONFIG_PROCESS
+		.proc = proc,
+#endif /* CONFIG_PROCESS */
+		.info = {
+			.signo = signo,
+			.code = code,
+			.value = value,
+#ifdef CONFIG_PROCESS
+			.pid = child_pid,
+			.child_id = child_id,
+			.status = child_status,
+#endif /* CONFIG_PROCESS */
+#ifdef CONFIG_TIMER_SIGNAL
+			/* the generating timer doubles as one-pending/overrun state */
+			.timer = timer,
+#endif /* CONFIG_TIMER_SIGNAL */
+		},
+	};
+	pos = entry - k_sig_array;
+
+	ring_buf_put(&k_sig_fifo, &pos, 1);
+#ifdef CONFIG_PROCESS
+	if (proc != NULL) {
+		atomic_inc(&proc->sig_pending);
+	} else
+#else
+	if (system) {
+		atomic_inc(&sig_pending_sys);
+	} else
+#endif /* CONFIG_PROCESS */
+	{
+		atomic_inc(&pid->base.sig.pending);
+		atomic_set(&pid->base.sig.work, 1);
+	}
+	atomic_inc(&z_syscall_work_pending);
+
+	if (pid != NULL) {
+		w.wait_sig = pid->base.sig.wait_sig;
+	}
+
+	if (IS_ENABLED(CONFIG_SIGNAL_LOG_LEVEL_DBG)) {
+		struct k_sig_set pend;
+
+		LOG_DBG("%lx: pushed signal %d", POINTER_TO_UINT(_current), signo);
+		z_sig_pending_unlocked(&pend, _current);
+		z_sig_set_dump(&pend, "pending: ");
+		z_sig_fifo_dump();
+	}
+
+	k_spin_unlock(k_sig_lock, key);
+
+	if (wake != NULL) {
+		*wake = w;
+	} else {
+		z_sig_wake(&w);
+	}
+
+	return 0;
+}
+
+#ifdef CONFIG_PROCESS
+int z_sig_queue_thread(k_tid_t tid, int signo, union k_sig_val value)
+{
+	return z_sig_queue_common(tid, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0, NULL, true);
+}
+
+int z_sig_queue_process(struct k_process *proc, int signo, union k_sig_val value)
+{
+	return z_sig_queue_common(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0, proc, true);
+}
+
+int z_sig_queue_thread_deferred(k_tid_t tid, int signo, union k_sig_val value,
+				struct k_sig_wake *wake)
+{
+	return z_sig_queue_wake(tid, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0, NULL, true, wake);
+}
+
+int z_sig_queue_process_deferred(struct k_process *proc, int signo, union k_sig_val value,
+				 struct k_sig_wake *wake)
+{
+	return z_sig_queue_wake(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0, proc, true, wake);
+}
+
+/*
+ * Duplicate @a parent's dispositions for @a child at process creation:
+ * every disposition for the fork model (@a all), only ignored signals for a
+ * fresh image (fork+exec-like birth, where handled dispositions default).
+ */
+int z_sig_actions_clone(struct k_process *parent, struct k_process *child, bool all)
+{
+	if ((parent == NULL) || (child == NULL)) {
+		return 0;
+	}
+
+	K_SPINLOCK(k_sig_lock) {
+		if (all) {
+			memcpy(child->sig_actions, parent->sig_actions, sizeof(child->sig_actions));
+		} else {
+			ARRAY_FOR_EACH(parent->sig_actions, i) {
+				if (parent->sig_actions[i].handler == K_SIG_IGN) {
+					child->sig_actions[i] = parent->sig_actions[i];
+				}
+			}
+		}
+	}
+
+	return 0;
+}
+
+/* a notification about the reaped child that nothing observes: no handler is installed for it */
+static bool sig_chld_unhandled_unlocked(const struct k_sig_fifo_element *entry,
+					const struct k_process *reaped)
+{
+	const struct k_process *recipient;
+	k_sig_handler_t handler;
+
+	if ((entry->info.signo != K_SIG_CHLD) || (entry->info.pid != reaped->leader)) {
+		return false;
+	}
+	recipient = (entry->proc != NULL) ? entry->proc : entry->tid->process;
+	if (recipient == NULL) {
+		return true;
+	}
+	handler = recipient->sig_actions[K_SIG_CHLD - 1].handler;
+
+	return (handler == K_SIG_DFL) || (handler == K_SIG_IGN);
+}
+
+/*
+ * Drop pending signals at reap: those scoped to the retiring record, and
+ * K_SIG_CHLD entries about the reaped child that no handler would observe
+ * (its status has been collected, so an unclaimed notification would otherwise
+ * occupy a queue slot forever). A handled notification outlives the reap. The
+ * record's dispositions need no purge: the next record drawn from the pool is
+ * zeroed.
+ */
+void z_sig_process_drop(struct k_process *proc)
+{
+	K_SPINLOCK(k_sig_lock) {
+		for (size_t i = 0, N = ring_buf_size_get(&k_sig_fifo); i < N; ++i) {
+			uint8_t pos;
+			struct k_sig_fifo_element *entry;
+
+			ring_buf_get(&k_sig_fifo, &pos, 1);
+			entry = &k_sig_array[pos];
+			if ((entry->proc == proc) || sig_chld_unhandled_unlocked(entry, proc)) {
+				if (entry->proc != NULL) {
+					atomic_dec(&entry->proc->sig_pending);
+				} else {
+					atomic_dec(&entry->tid->base.sig.pending);
+				}
+				atomic_dec(&z_syscall_work_pending);
+				z_sig_slab_free_unlocked(pos);
+			} else {
+				ring_buf_put(&k_sig_fifo, &pos, 1);
+			}
+		}
+	}
+}
+#endif /* CONFIG_PROCESS */
+
 #ifndef CONFIG_PROCESS
 /*
  * Without process objects the system is the single (figurative) process:
@@ -875,10 +985,10 @@ static int sig_kill_system(k_pid_t pid, int signo, union k_sig_val value)
 	}
 	if (!k_is_in_isr() &&
 	    (k_sig_ismember(&_current->base.sig.mask, signo) == 0)) {
-		return z_sig_queue_common(_current, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL,
-					  true);
+		return z_sig_queue_common(_current, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0,
+					  NULL, true);
 	}
-	return z_sig_queue_common(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL, true);
+	return z_sig_queue_common(NULL, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0, NULL, true);
 }
 #endif /* !CONFIG_PROCESS */
 
@@ -902,7 +1012,7 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 			return z_impl_k_thread_cancel(pid);
 		}
 #endif /* CONFIG_THREAD_CANCEL */
-		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, NULL,
+		return z_sig_queue_common(pid, signo, value, K_SI_QUEUE, NULL, NULL, 0, 0, NULL,
 					  false);
 	case K_SIG_SCOPE_PROCESS:
 	case K_SIG_SCOPE_PGRP:
@@ -923,34 +1033,34 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value, enum k_sig
 
 #ifdef CONFIG_PROCESS
 int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int child_status,
-		     bool exited)
+		     int code, int child_id, struct k_sig_wake *wake)
 {
 	/* kernel-originated: the target was resolved under process_lock, and the exiting child
 	 * holds no permission on its parent's threads
 	 */
-	return z_sig_queue_common(tid, K_SIG_CHLD, (union k_sig_val){0},
-				  exited ? K_SI_CLD_EXITED : K_SI_CLD_KILLED, NULL, child_pid,
-				  child_status, proc, true);
+	return z_sig_queue_wake(tid, K_SIG_CHLD, (union k_sig_val){0}, code, NULL, child_pid,
+				child_status, child_id, proc, true, wake);
 }
+
 #endif /* CONFIG_PROCESS */
 
 #ifdef CONFIG_MSGQ_NOTIFY
 int z_sig_queue_msgq(k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_MSGQ, NULL, NULL, 0, NULL, false);
+	return z_sig_queue_common(pid, signo, value, K_SI_MSGQ, NULL, NULL, 0, 0, NULL, false);
 }
 #endif /* CONFIG_MSGQ_NOTIFY */
 
 #ifdef CONFIG_SYS_AIO
 int z_sig_queue_aio(k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_ASYNCIO, NULL, NULL, 0, NULL, false);
+	return z_sig_queue_common(pid, signo, value, K_SI_ASYNCIO, NULL, NULL, 0, 0, NULL, false);
 }
 #endif /* CONFIG_SYS_AIO */
 #ifdef CONFIG_TIMER_SIGNAL
 int z_sig_queue_timer(struct k_timer *timer, k_pid_t pid, int signo, union k_sig_val value)
 {
-	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer, NULL, 0, NULL, false);
+	return z_sig_queue_common(pid, signo, value, K_SI_TIMER, timer, NULL, 0, 0, NULL, false);
 }
 
 void z_sig_purge_timer(struct k_timer *timer)
@@ -1725,7 +1835,7 @@ static int sig_claim_one(struct k_thread *tid)
 		 * An ignored signal that was blocked, or whose action changed since it was
 		 * generated, is discarded here; an unblocked one never reached the queue.
 		 *
-		 * See also k_sig_queue().
+		 * See also z_sig_queue_wake().
 		 */
 #ifdef CONFIG_TIMER_SIGNAL
 		if (entry.info.timer != NULL) {

@@ -162,7 +162,50 @@ static void waitpid_orphan_reaped(void);
 
 #ifdef CONFIG_SIGNAL
 static void waitpid_chld_drop(void);
+static void waitpid_chld_handled(void);
 #endif /* CONFIG_SIGNAL */
+
+static void busy_child_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+	k_busy_wait(2000);
+	k_exit(4);
+}
+
+/* the cycles of a child are its parent's to read while it is a zombie */
+static void waitpid_cpu_stats(void)
+{
+	int ws = 0;
+	uint64_t s = 1;
+	uint64_t c = 1;
+	k_pid_t reaped = NULL;
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = busy_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_waitpid(child, &reaped, &ws, K_PROCESS_WNOWAIT, K_SECONDS(5)));
+	zassert_equal(reaped, child);
+	zassert_ok(k_process_cpu_stats(child, &s, &c));
+	if (IS_ENABLED(CONFIG_SCHED_THREAD_USAGE)) {
+		zassert_true(s > 0, "the zombie's cycles");
+	} else {
+		zassert_equal(s, 0);
+	}
+	zassert_equal(c, 0);
+	zassert_ok(k_process_cpu_stats(NULL, &s, &c));
+	zassert_equal(k_process_cpu_stats((k_pid_t)(uintptr_t)0x4, &s, &c), -ESRCH);
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)));
+	zassert_true(K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 4), "0x%x", ws);
+	zassert_equal(k_process_cpu_stats(child, &s, &c), -ESRCH, "reaped");
+}
 
 ZTEST(kernel_process, test_waitpid)
 {
@@ -177,7 +220,9 @@ ZTEST(kernel_process, test_waitpid)
 		      -ENOTSUP);
 #ifdef CONFIG_SIGNAL
 	waitpid_chld_drop();
+	waitpid_chld_handled();
 #endif /* CONFIG_SIGNAL */
+	waitpid_cpu_stats();
 	/* positive reap paths are covered once sys_clone() creates children */
 	waitpid_orphan_reaped();
 }
@@ -773,6 +818,45 @@ static void pgrp_sigwait_entry(void *p1, void *p2, void *p3)
 }
 
 
+/* a pattern on the stack below the caller: what a callee leaves unset there is not zero */
+static __noinline void stack_poison(void)
+{
+	volatile uint8_t junk[768];
+
+	for (size_t i = 0; i < sizeof(junk); i++) {
+		junk[i] = 0xa5;
+	}
+}
+
+/* a member ignores the signal: it is discarded, and the group's wake-up wakes no one */
+static void kill_pgrp_ignored(void)
+{
+	int ws = 1;
+	struct k_sig_action ign = {.handler = K_SIG_IGN};
+	struct k_sig_action dfl = {.handler = K_SIG_DFL};
+	struct sys_clone_args args = {
+		.entry = pgrp_sigwait_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	/* the child is born ignoring K_SIG_USR2 */
+	zassert_ok(k_sig_action(K_SIG_USR2, &ign, NULL));
+	zassert_ok(sys_clone(&args, NULL));
+	zassert_ok(k_sig_action(K_SIG_USR2, &dfl, NULL));
+	zassert_ok(sys_setpgid(&child_a, NULL));
+
+	stack_poison();
+	zassert_ok(k_kill_pgrp(&child_a, K_SIG_USR2));
+	/* and the group takes the next signal */
+	zassert_ok(k_kill_pgrp(&child_a, K_SIG_CHLD));
+	zassert_ok(k_waitpid(&child_a, NULL, &ws, 0, K_FOREVER));
+	zassert_true(K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 0), "member code=%d",
+		     K_WEXITSTATUS(ws));
+}
+
 ZTEST(kernel_process, test_kill_pgrp)
 {
 	int wsa = 1;
@@ -805,6 +889,9 @@ ZTEST(kernel_process, test_kill_pgrp)
 	zassert_equal(k_getpgid(b), grp);
 	zassert_equal(sys_pgrp_id(grp), sys_process_id(a));
 
+	/* signal 0 checks the group exists and wakes no member */
+	zassert_ok(k_kill_pgrp(grp, 0));
+
 	/* fan-out delivers to one eligible thread of every group member */
 	zassert_ok(k_kill_pgrp(grp, K_SIG_CHLD));
 
@@ -815,6 +902,8 @@ ZTEST(kernel_process, test_kill_pgrp)
 		     K_WEXITSTATUS(wsa));
 	zassert_true(K_WIFEXITED(wsb) && (K_WEXITSTATUS(wsb) == 0), "member b code=%d",
 		     K_WEXITSTATUS(wsb));
+
+	kill_pgrp_ignored();
 }
 
 /*
@@ -1152,6 +1241,60 @@ static void waitpid_chld_drop(void)
 	zassert_equal(K_WEXITSTATUS(info.status), 42);
 	zassert_ok(k_waitpid(&child_a, NULL, &ws, 0, K_FOREVER));
 	zassert_true(K_WIFEXITED(ws));
+}
+
+static volatile k_pid_t chld_seen_pid;
+static volatile int chld_seen_id;
+static volatile int chld_seen_status;
+
+static void chld_handler(int sig, struct k_sig_info *info, void *ucontext)
+{
+	ARG_UNUSED(sig);
+	ARG_UNUSED(ucontext);
+
+	chld_seen_pid = info->pid;
+	chld_seen_id = info->child_id;
+	chld_seen_status = info->status;
+}
+
+/* a handled notification outlives the reap: the handler runs after k_waitpid() */
+static void waitpid_chld_handled(void)
+{
+	int id;
+	int ws = 0;
+	struct k_sig_set set;
+	struct k_sig_action action = {.handler = chld_handler};
+	struct sys_clone_args args = {
+		.entry = spawn_entry_exit,
+		.p1 = (void *)(intptr_t)7,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_CHLD);
+	zassert_ok(k_sig_action(K_SIG_CHLD, &action, NULL));
+	zassert_ok(k_sig_mask(K_SIG_UNBLOCK, &set, NULL));
+	chld_seen_pid = NULL;
+
+	zassert_ok(sys_clone(&args, NULL));
+	id = sys_process_id(&child_a);
+	zassert_true(id > 0);
+	zassert_ok(k_waitpid(&child_a, NULL, &ws, 0, K_FOREVER));
+	zassert_true(K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 7), "0x%x", ws);
+	/* a delivery point for a kernel thread */
+	k_msleep(1);
+	zassert_equal(chld_seen_pid, &child_a, "the reap discarded the pending K_SIG_CHLD");
+	/* the number was captured at generation: the handle is retired by now */
+	zassert_equal(chld_seen_id, id, "%d != %d", chld_seen_id, id);
+	zassert_true(K_WIFEXITED(chld_seen_status) && (K_WEXITSTATUS(chld_seen_status) == 7),
+		     "0x%x", chld_seen_status);
+
+	action.handler = K_SIG_DFL;
+	zassert_ok(k_sig_action(K_SIG_CHLD, &action, NULL));
+	zassert_ok(k_sig_mask(K_SIG_BLOCK, &set, NULL));
 }
 #endif /* CONFIG_SIGNAL */
 

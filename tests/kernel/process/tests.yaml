@@ -20,6 +20,9 @@ tests:
       # (kernel) test process, which keeps it masked; size the queue with
       # headroom for both.
       - CONFIG_SIGNAL_QUEUE_SIZE=8
+      # k_process_cpu_stats() of a zombie child
+      - CONFIG_THREAD_RUNTIME_STATS=y
+      - CONFIG_SCHED_THREAD_USAGE=y
   kernel.process.init:
     filter: not CONFIG_USERSPACE
     integration_platforms:

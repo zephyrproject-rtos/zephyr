@@ -185,6 +185,21 @@ static struct k_spinlock process_lock;
  * generation counter closing the dropped-lock window.
  */
 static atomic_t process_wait_gen;
+#ifdef CONFIG_SIGNAL
+/* wake-ups a group kill performs between two walks of the members */
+#define KILL_WAKE_BATCH 8
+static uint32_t process_kill_gen;
+
+/* the caller holds process_lock; never 0, the mark of a process no kill has reached */
+static uint32_t kill_gen_next_locked(void)
+{
+	process_kill_gen++;
+	if (process_kill_gen == 0) {
+		process_kill_gen = 1;
+	}
+	return process_kill_gen;
+}
+#endif /* CONFIG_SIGNAL */
 
 static struct k_process *process_self(void)
 {
@@ -850,6 +865,23 @@ int k_session_init(struct k_session *session, struct k_process_group *grp)
  * currently blocks it. The caller must hold process_lock (the member list is
  * walked here).
  */
+static k_tid_t process_sig_target(struct k_process *proc, int signo);
+
+k_tid_t z_process_sig_target(struct k_process *proc, int signo)
+{
+	k_tid_t tid = NULL;
+
+	K_SPINLOCK(&process_lock) {
+		tid = process_sig_target(proc, signo);
+		if (tid != NULL) {
+			/* a member under the lock: the caller's to z_sig_unpin() */
+			z_sig_pin(tid);
+		}
+	}
+
+	return tid;
+}
+
 #ifdef CONFIG_SIGNAL_TARGET
 k_tid_t z_process_sibling(struct k_thread *thread)
 {
@@ -900,6 +932,11 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 	int found = 0;
 	struct k_process_group *pgrp;
 	struct k_process *proc;
+#ifdef CONFIG_SIGNAL
+	struct k_sig_wake wakes[KILL_WAKE_BATCH];
+	uint32_t gen;
+	bool more;
+#endif /* CONFIG_SIGNAL */
 	k_spinlock_key_t key = k_spin_lock(&process_lock);
 
 	pgrp = (pgid == NULL) ? process_self()->pgrp : pgrp_resolve_locked(pgid);
@@ -912,37 +949,75 @@ static int process_sig_queue_pgrp(k_pid_t pgid, int signo, union k_sig_val value
 	 * Resolve each member's deliverable thread and queue to it under the
 	 * lock: a member thread is live only while the lock is held, and reap
 	 * cannot race the queue. k_sig_queue() allocates without waiting and
-	 * takes only its own locks, which nest below process_lock.
+	 * takes only its own locks, which nest below process_lock; the wake-ups
+	 * wait for the lock and go out a batch at a time, each member marked
+	 * with this kill's generation so a resumed walk does not queue it twice.
 	 */
-	SYS_DLIST_FOR_EACH_CONTAINER(&pgrp->members, proc, pgrp_node) {
-		int err;
-		k_tid_t tgt;
-
-		if ((proc->state == K_PROCESS_UNUSED) ||
-		    sys_dlist_is_empty(&proc->threads)) {
-			continue;
-		}
-		found++;
 #ifdef CONFIG_SIGNAL
-		tgt = process_sig_target(proc, signo);
-		/* NULL target: every member masked, pend at process scope */
-		err = (tgt == NULL) ? z_sig_queue_process(proc, signo, value)
-				    : z_sig_queue_thread(tgt, signo, value);
-		if (err == -EINVAL) {
-			k_spin_unlock(&process_lock, key);
-			return -EINVAL;
-		}
-		if (err == 0) {
-			ret = 0;
-		}
-#else
-		ARG_UNUSED(err);
-		ARG_UNUSED(tgt);
-#endif /* CONFIG_SIGNAL */
-	}
-	k_spin_unlock(&process_lock, key);
+	gen = kill_gen_next_locked();
+	do {
+		int n = 0;
 
-#ifndef CONFIG_SIGNAL
+		more = false;
+#endif /* CONFIG_SIGNAL */
+		SYS_DLIST_FOR_EACH_CONTAINER(&pgrp->members, proc, pgrp_node) {
+			int err;
+			k_tid_t tgt;
+
+			if ((proc->state == K_PROCESS_UNUSED) ||
+			    sys_dlist_is_empty(&proc->threads)) {
+				continue;
+			}
+			if (signo == 0) {
+				/* existence check only: no wake-up is filled in for it */
+				ret = 0;
+				continue;
+			}
+#ifdef CONFIG_SIGNAL
+			if (proc->kill_gen == gen) {
+				continue;
+			}
+			if (n == KILL_WAKE_BATCH) {
+				more = true;
+				break;
+			}
+			proc->kill_gen = gen;
+#endif /* CONFIG_SIGNAL */
+			found++;
+#ifdef CONFIG_SIGNAL
+			tgt = process_sig_target(proc, signo);
+			/* NULL target: every member masked, pend at process scope */
+			err = (tgt == NULL) ? z_sig_queue_process_deferred(proc, signo,
+									 value,
+									 &wakes[n])
+					    : z_sig_queue_thread_deferred(tgt, signo,
+									value,
+									&wakes[n]);
+			if (err == -EINVAL) {
+				ret = -EINVAL;
+				more = false;
+				break;
+			}
+			if (err == 0) {
+				ret = 0;
+				n++;
+			}
+#else
+			ARG_UNUSED(err);
+			ARG_UNUSED(tgt);
+#endif /* CONFIG_SIGNAL */
+		}
+#ifdef CONFIG_SIGNAL
+		k_spin_unlock(&process_lock, key);
+		for (int i = 0; i < n; i++) {
+			z_sig_wake(&wakes[i]);
+		}
+		if (more) {
+			key = k_spin_lock(&process_lock);
+		}
+	} while (more);
+#else
+	k_spin_unlock(&process_lock, key);
 	ARG_UNUSED(signo);
 	ARG_UNUSED(value);
 	ret = (found > 0) ? -ENOTSUP : -ESRCH;
@@ -959,6 +1034,7 @@ static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val val
 	int ret = 0;
 #ifdef CONFIG_SIGNAL
 	k_tid_t tid = NULL;
+	struct k_sig_wake wake = {0};
 #endif /* CONFIG_SIGNAL */
 	struct k_process *proc;
 
@@ -976,15 +1052,21 @@ static int process_sig_queue_process(k_pid_t pid, int signo, union k_sig_val val
 		if ((signo != 0) && live) {
 			tid = process_sig_target(proc, signo);
 			/* under the lock: the target cannot exit and reap cannot race
-			 * the queue. NULL target: every member masked, pend at
-			 * process scope.
+			 * the queue; the wake-up waits for the lock. NULL target:
+			 * every member masked, pend at process scope.
 			 */
-			ret = (tid == NULL) ? z_sig_queue_process(proc, signo, value)
-					    : z_sig_queue_thread(tid, signo, value);
+			ret = (tid == NULL) ? z_sig_queue_process_deferred(proc, signo, value,
+										   &wake)
+					    : z_sig_queue_thread_deferred(tid, signo, value, &wake);
 		}
 #endif /* CONFIG_SIGNAL */
 	}
 
+#ifdef CONFIG_SIGNAL
+	if (wake.signo != 0) {
+		z_sig_wake(&wake);
+	}
+#endif /* CONFIG_SIGNAL */
 	if (!found) {
 		return -ESRCH;
 	}
@@ -1087,6 +1169,11 @@ static int process_sig_queue_all(int signo, union k_sig_val value)
 	int ret = -ESRCH;
 	struct k_process *proc;
 	struct k_process *self;
+#ifdef CONFIG_SIGNAL
+	struct k_sig_wake wakes[KILL_WAKE_BATCH];
+	uint32_t gen;
+	bool more;
+#endif /* CONFIG_SIGNAL */
 	k_spinlock_key_t key = k_spin_lock(&process_lock);
 
 	self = process_self();
@@ -1096,40 +1183,72 @@ static int process_sig_queue_all(int signo, union k_sig_val value)
 	 * records and the caller's own process, resolved and queued under the
 	 * lock exactly as k_kill_pgrp() treats group members.
 	 */
-	SYS_DLIST_FOR_EACH_CONTAINER(&process_active, proc, active_node) {
-		int err;
-		k_tid_t tgt;
+#ifdef CONFIG_SIGNAL
+	gen = kill_gen_next_locked();
+	do {
+		int n = 0;
 
-		if (process_is_reserved(proc) || (proc == self) ||
-		    (proc->state == K_PROCESS_UNUSED) ||
-		    sys_dlist_is_empty(&proc->threads)) {
-			continue;
-		}
-		if (signo == 0) {
-			/* existence check only */
-			ret = 0;
-			continue;
+		more = false;
+#endif /* CONFIG_SIGNAL */
+		SYS_DLIST_FOR_EACH_CONTAINER(&process_active, proc, active_node) {
+			int err;
+			k_tid_t tgt;
+
+			if (process_is_reserved(proc) || (proc == self) ||
+			    (proc->state == K_PROCESS_UNUSED) ||
+			    sys_dlist_is_empty(&proc->threads)) {
+				continue;
+			}
+			if (signo == 0) {
+				/* existence check only */
+				ret = 0;
+				continue;
+			}
+#ifdef CONFIG_SIGNAL
+			if (proc->kill_gen == gen) {
+				continue;
+			}
+			if (n == KILL_WAKE_BATCH) {
+				more = true;
+				break;
+			}
+			proc->kill_gen = gen;
+			tgt = process_sig_target(proc, signo);
+			/* NULL target: every member masked, pend at process scope */
+			err = (tgt == NULL) ? z_sig_queue_process_deferred(proc, signo,
+									 value,
+									 &wakes[n])
+					    : z_sig_queue_thread_deferred(tgt, signo,
+									value,
+									&wakes[n]);
+			if (err == -EINVAL) {
+				ret = -EINVAL;
+				more = false;
+				break;
+			}
+			if (err == 0) {
+				ret = 0;
+				n++;
+			}
+#else
+			ARG_UNUSED(err);
+			ARG_UNUSED(tgt);
+			ARG_UNUSED(value);
+			ret = -ENOTSUP;
+#endif /* CONFIG_SIGNAL */
 		}
 #ifdef CONFIG_SIGNAL
-		tgt = process_sig_target(proc, signo);
-		/* NULL target: every member masked, pend at process scope */
-		err = (tgt == NULL) ? z_sig_queue_process(proc, signo, value)
-				    : z_sig_queue_thread(tgt, signo, value);
-		if (err == -EINVAL) {
-			k_spin_unlock(&process_lock, key);
-			return -EINVAL;
+		k_spin_unlock(&process_lock, key);
+		for (int i = 0; i < n; i++) {
+			z_sig_wake(&wakes[i]);
 		}
-		if (err == 0) {
-			ret = 0;
+		if (more) {
+			key = k_spin_lock(&process_lock);
 		}
+	} while (more);
 #else
-		ARG_UNUSED(err);
-		ARG_UNUSED(tgt);
-		ARG_UNUSED(value);
-		ret = -ENOTSUP;
-#endif /* CONFIG_SIGNAL */
-	}
 	k_spin_unlock(&process_lock, key);
+#endif /* CONFIG_SIGNAL */
 
 	return ret;
 }
@@ -1177,6 +1296,33 @@ static inline void z_vrfy_k_exit(int code)
 #include <zephyr/syscalls/k_exit_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_SIGNAL
+/* the caller holds process_lock: the deferred K_SIG_CHLD about a child that changed state */
+static void sigchld_emit_locked(struct k_process *child, struct k_sig_wake *wake)
+{
+	k_tid_t target;
+	struct k_process *parent = child->parent;
+	int status = child->wstatus;
+	int child_id = 0;
+
+	child->flags &= (uint8_t)~K_PROCESS_FLAG_SIGCHLD;
+	if (parent == NULL) {
+		return;
+	}
+#ifdef CONFIG_SYS_PROCESS
+	child_id = z_process_id_number(child);
+#endif /* CONFIG_SYS_PROCESS */
+	target = process_sig_target(parent, K_SIG_CHLD);
+	/* under the lock: the target cannot exit and reap cannot race the queue;
+	 * a NULL target pends at the parent's process scope. Best effort: the
+	 * queue may be full.
+	 */
+	(void)z_sig_queue_chld(target, (target == NULL) ? parent : NULL, child->leader, status,
+			       K_WIFEXITED(status) ? K_SI_CLD_EXITED : K_SI_CLD_KILLED, child_id,
+			       wake);
+}
+#endif /* CONFIG_SIGNAL */
+
 static bool waitpid_selects(struct k_process *child, k_pid_t pid, struct k_process_group *pgrp,
 			    bool by_pgrp)
 {
@@ -1192,7 +1338,12 @@ static int waitpid_common(k_pid_t pid, struct k_process_group *pgrp, bool by_pgr
 	int ret;
 	struct k_process *child;
 	struct k_process *self = process_self();
-	k_timepoint_t end = sys_timepoint_calc(timeout);
+	k_timepoint_t end = z_sig_deadline(timeout);
+	unsigned long token = 0;
+	bool interrupted = false;
+#ifdef CONFIG_SIGNAL
+	struct k_sig_wake chld = {0};
+#endif /* CONFIG_SIGNAL */
 
 	if ((options & (K_PROCESS_WUNTRACED | K_PROCESS_WCONTINUED)) != 0) {
 		return -ENOTSUP;
@@ -1224,6 +1375,12 @@ static int waitpid_common(k_pid_t pid, struct k_process_group *pgrp, bool by_pgr
 				*wstatus = zombie->wstatus;
 			}
 			if ((options & K_PROCESS_WNOWAIT) == 0) {
+#ifdef CONFIG_SIGNAL
+				if ((zombie->flags & K_PROCESS_FLAG_SIGCHLD) != 0) {
+					/* the notifier has not run yet: the reaper emits it */
+					sigchld_emit_locked(zombie, &chld);
+				}
+#endif /* CONFIG_SIGNAL */
 				process_reap_locked(zombie, false);
 				reaped_one = true;
 			}
@@ -1238,6 +1395,12 @@ static int waitpid_common(k_pid_t pid, struct k_process_group *pgrp, bool by_pgr
 
 		k_spin_unlock(&process_lock, key);
 
+#ifdef CONFIG_SIGNAL
+		if (chld.signo != 0) {
+			z_sig_wake(&chld);
+			chld.signo = 0;
+		}
+#endif /* CONFIG_SIGNAL */
 		if (reaped_one) {
 			/* the reaped leader's objects go back to their pools now */
 			z_thread_graveyard_flush();
@@ -1245,10 +1408,25 @@ static int waitpid_common(k_pid_t pid, struct k_process_group *pgrp, bool by_pgr
 		if (ret <= 0) {
 			return ret;
 		}
+		if (interrupted) {
+			if (!z_sig_interrupted(token, true, end)) {
+				return -EINTR;
+			}
+			interrupted = false;
+		}
 
 		/* pend without process_lock (see the lock-order comment above) */
+		if (!z_sig_pend_begin(&token)) {
+			/* one more look first, as below */
+			interrupted = true;
+			continue;
+		}
 		ret = z_sched_waitq_pend_if(&self->waitq, sys_timepoint_timeout(end),
 					    &process_wait_gen, gen);
+		if (z_sig_pend_end(token) && (ret == -EINTR)) {
+			/* the signal may announce a state change: one more look first */
+			interrupted = true;
+		}
 		if (ret == -EAGAIN) {
 			return ret;
 		}
@@ -1617,12 +1795,7 @@ static void sigchld_notifier(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	while (true) {
-		k_pid_t pid;
-		int status;
-		bool exited;
-		k_tid_t target;
 		struct k_process *child;
-		struct k_process *parent;
 		atomic_val_t gen = atomic_get(&process_wait_gen);
 
 		k_spinlock_key_t key = k_spin_lock(&process_lock);
@@ -1636,21 +1809,13 @@ static void sigchld_notifier(void *p1, void *p2, void *p3)
 			continue;
 		}
 
-		child->flags &= (uint8_t)~K_PROCESS_FLAG_SIGCHLD;
-		pid = child->leader;
-		status = child->wstatus;
-		exited = K_WIFEXITED(status);
-		parent = child->parent;
-		target = (parent == NULL) ? NULL : process_sig_target(parent, K_SIG_CHLD);
-		if (parent != NULL) {
-			/* under the lock: the target cannot exit and reap cannot race
-			 * the queue; a NULL target pends at the parent's process
-			 * scope. Best effort: the queue may be full.
-			 */
-			(void)z_sig_queue_chld(target, (target == NULL) ? parent : NULL, pid,
-					       status, exited);
-		}
+		struct k_sig_wake chld = {0};
+
+		sigchld_emit_locked(child, &chld);
 		k_spin_unlock(&process_lock, key);
+		if (chld.signo != 0) {
+			z_sig_wake(&chld);
+		}
 	}
 }
 

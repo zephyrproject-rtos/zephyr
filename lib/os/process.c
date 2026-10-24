@@ -67,6 +67,7 @@ struct sys_session_id_entry {
 };
 
 static struct k_spinlock id_lock;
+static int process_number(struct k_process *proc);
 static struct sys_process_id_entry process_ids[CONFIG_SYS_PROCESS_IDS];
 static struct sys_pgrp_id_entry pgrp_ids[CONFIG_SYS_PROCESS_IDS];
 static struct sys_session_id_entry session_ids[CONFIG_SYS_PROCESS_IDS];
@@ -123,6 +124,11 @@ static void process_id_retire(struct k_process *proc)
 			}
 		}
 	}
+}
+
+int z_process_id_number(struct k_process *proc)
+{
+	return process_number(proc);
 }
 
 static int process_number(struct k_process *proc)

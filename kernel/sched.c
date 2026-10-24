@@ -486,7 +486,7 @@ int z_sched_waitq_pend_if(_wait_q_t *wait_q, k_timeout_t timeout, atomic_t *gen,
 		return 1;
 	}
 	pend_locked(_current, wait_q, timeout, z_thread_timeout);
-	return z_swap(&_sched_spinlock, key);
+	return z_pend_result(z_swap(&_sched_spinlock, key));
 }
 
 struct k_thread *z_unpend1_no_timeout(_wait_q_t *wait_q)

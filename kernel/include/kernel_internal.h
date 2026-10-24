@@ -197,6 +197,7 @@ bool z_process_self_is_reserved(void);
  */
 #ifdef CONFIG_SYS_PROCESS
 int z_process_record_free(struct k_process *proc);
+int z_process_id_number(struct k_process *proc);
 int z_pgrp_cell_free(struct k_process_group *grp);
 int z_session_cell_free(struct k_session *session);
 #else
@@ -813,6 +814,10 @@ FUNC_NORETURN void z_sig_kill_self(void);
 void z_sched_kick(struct k_thread *thread);
 /* a signal may be deliverable to tid (its own or its process's) */
 bool z_sig_pending_any(struct k_thread *tid);
+#ifdef CONFIG_PROCESS
+/* the member of @a proc a process-directed @a signo would reach, NULL if all mask it */
+k_tid_t z_process_sig_target(struct k_process *proc, int signo);
+#endif /* CONFIG_PROCESS */
 #endif /* CONFIG_SIGNAL */
 
 #ifdef CONFIG_PROCESS
@@ -842,10 +847,34 @@ void z_timer_sig_delivered(struct k_timer *timer);
 void z_timer_sig_discarded(struct k_timer *timer);
 #endif /* CONFIG_TIMER_SIGNAL */
 
+#ifdef CONFIG_SIGNAL
+/*
+ * The wake-up a queued signal owes its target. Queueing under process_lock
+ * records it here instead of performing it: waking takes the scheduler lock,
+ * which the halt path holds while it takes process_lock. The caller performs
+ * it with z_sig_wake() once process_lock is dropped; signo stays 0 when nothing
+ * was queued.
+ */
+struct k_sig_wake {
+	k_tid_t tid;
+	struct k_process *proc;
+	struct k_poll_signal *wait_sig;
+	int signo;
+	/* tid is pinned until the wake is done */
+	bool pinned;
+};
+
+void z_sig_wake(struct k_sig_wake *wake);
+#endif /* CONFIG_SIGNAL */
+
 #if defined(CONFIG_PROCESS) && defined(CONFIG_SIGNAL)
 /* generation-side plumbing between kernel/process.c and kernel/signal.c (internal) */
+int z_sig_queue_thread_deferred(k_tid_t tid, int signo, union k_sig_val value,
+				struct k_sig_wake *wake);
+int z_sig_queue_process_deferred(struct k_process *proc, int signo, union k_sig_val value,
+				 struct k_sig_wake *wake);
 int z_sig_queue_chld(k_tid_t tid, struct k_process *proc, k_pid_t child_pid, int child_status,
-		     bool exited);
+		     int code, int child_id, struct k_sig_wake *wake);
 int z_sig_queue_thread(k_tid_t tid, int signo, union k_sig_val value);
 int z_sig_queue_process(struct k_process *proc, int signo, union k_sig_val value);
 int z_sig_actions_clone(struct k_process *parent, struct k_process *child, bool all);
