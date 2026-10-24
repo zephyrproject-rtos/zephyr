@@ -60,9 +60,15 @@ static bool reliable_packet(uint8_t type)
 	}
 }
 
-/* FIXME: Correct timeout */
-#define H5_RX_ACK_TIMEOUT	K_MSEC(250)
-#define H5_TX_ACK_TIMEOUT	K_MSEC(250)
+/* A reliable packet is resent 250 ms after it was sent, unless it has been acknowledged. An
+ * acknowledgment has to reach the peer before the peer's resend time, or the peer resends a packet
+ * that was received. Core 6.3 Vol 4 Part D 12.1 recommends acknowledging within 2 x Tmax and
+ * resending after 3 x Tmax, Tmax being the time the largest packet takes at the baud rate in use.
+ * The sample keeps that 2:3 ratio with fixed times in place of ones derived from the baud rate.
+ */
+#define H5_TX_ACK_TIMEOUT_MS	250U
+#define H5_TX_ACK_TIMEOUT	K_MSEC(H5_TX_ACK_TIMEOUT_MS)
+#define H5_RX_ACK_TIMEOUT	K_MSEC(H5_TX_ACK_TIMEOUT_MS * 2U / 3U)
 
 #define SLIP_DELIMITER	0xc0
 #define SLIP_ESC	0xdb
