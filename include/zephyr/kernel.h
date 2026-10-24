@@ -8769,6 +8769,8 @@ __syscall void k_exit(int code);
  * @retval -EAGAIN if K_PROCESS_WNOHANG was given and no child has changed state,
  *         or the @a timeout expired
  * @retval -ENOTSUP if an unsupported option was given
+ * @retval -EINTR if a caught signal interrupted the wait. After a handler installed with
+ *         @ref K_SIG_SA_RESTART the wait goes on instead.
  */
 __syscall int k_waitpid(k_pid_t pid, k_pid_t *reaped, int *wstatus, uint32_t options,
 			k_timeout_t timeout);
@@ -8791,6 +8793,8 @@ __syscall int k_waitpid(k_pid_t pid, k_pid_t *reaped, int *wstatus, uint32_t opt
  * @retval -EAGAIN if K_PROCESS_WNOHANG was given and no child has changed state,
  *         or the @a timeout expired
  * @retval -ENOTSUP if an unsupported option was given
+ * @retval -EINTR if a caught signal interrupted the wait. After a handler installed with
+ *         @ref K_SIG_SA_RESTART the wait goes on instead.
  */
 __syscall int k_waitpid_pgrp(k_pid_t pgid, k_pid_t *reaped, int *wstatus, uint32_t options,
 			     k_timeout_t timeout);

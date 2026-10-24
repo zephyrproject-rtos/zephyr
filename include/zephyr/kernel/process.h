@@ -280,6 +280,8 @@ struct k_process {
 #ifdef CONFIG_SIGNAL
 	/** Count of process-scoped pending signals (any member may claim) */
 	atomic_t sig_pending;
+	/** The group kill that last queued to this process */
+	uint32_t kill_gen;
 	/**
 	 * Disposition of every member thread for signal n at index n - 1; all-zero is the default
 	 */
