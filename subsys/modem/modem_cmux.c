@@ -1208,6 +1208,12 @@ static void modem_cmux_on_dlci_frame_ua(struct modem_cmux_dlci *dlci)
 		break;
 
 	case MODEM_CMUX_DLCI_STATE_CLOSING:
+		if (dlci->sabm_ua_pending > 0U) {
+			/* Answers a SABM, the DISC is retried until it is answered */
+			dlci->sabm_ua_pending--;
+			LOG_DBG("DLCI %u UA to SABM while closing", dlci->dlci_address);
+			break;
+		}
 		LOG_DBG("DLCI %u closed", dlci->dlci_address);
 		dlci_close(dlci);
 		break;
@@ -2189,7 +2195,17 @@ static void modem_cmux_dlci_close_handler(struct k_work *item)
 			dlci_close(dlci);
 			return;
 		}
-	} else if (dlci->state == MODEM_CMUX_DLCI_STATE_OPEN) {
+	} else if ((dlci->state == MODEM_CMUX_DLCI_STATE_OPEN) ||
+		   (dlci->state == MODEM_CMUX_DLCI_STATE_OPENING)) {
+		/* Stop opening, the peer may already have accepted our SABM. A UA to
+		 * each SABM sent may still arrive, ahead of the UA to the DISC.
+		 */
+		if (dlci->state == MODEM_CMUX_DLCI_STATE_OPENING) {
+			dlci->sabm_ua_pending = dlci->retry_count + 1U;
+		} else {
+			dlci->sabm_ua_pending = 0U;
+		}
+		k_work_cancel_delayable(&dlci->open_work);
 		dlci->state = MODEM_CMUX_DLCI_STATE_CLOSING;
 		dlci->retry_count = 0;
 	} else {

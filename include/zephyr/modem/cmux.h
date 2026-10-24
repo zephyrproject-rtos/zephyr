@@ -155,6 +155,7 @@ struct modem_cmux_dlci {
 	/* State */
 	enum modem_cmux_dlci_state state;
 	uint8_t retry_count;
+	uint8_t sabm_ua_pending;
 
 	/* Statistics */
 #if CONFIG_MODEM_STATS
