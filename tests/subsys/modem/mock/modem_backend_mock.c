@@ -18,6 +18,10 @@ static int modem_backend_mock_open(void *data)
 {
 	struct modem_backend_mock *mock = (struct modem_backend_mock *)data;
 
+	if (mock->open_error != 0) {
+		return mock->open_error;
+	}
+
 	modem_pipe_notify_opened(&mock->pipe);
 	return 0;
 }
@@ -215,6 +219,7 @@ void modem_backend_mock_reset(struct modem_backend_mock *mock)
 	mock->transaction = NULL;
 	mock->transaction_match_cnt = 0;
 	mock->close_error = 0;
+	mock->open_error = 0;
 }
 
 int modem_backend_mock_get(struct modem_backend_mock *mock, uint8_t *buf, size_t size)
