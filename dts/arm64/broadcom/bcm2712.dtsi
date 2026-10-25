@@ -97,6 +97,7 @@
 		pinctrl: pinctrl@107d504100 {
 			compatible = "brcm,bcm2712-pinctrl";
 			reg = <0x10 0x7d504100 0x200>;
+			brcm,pad-layout = "c0";
 			status = "okay";
 		};
 

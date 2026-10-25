@@ -4,9 +4,15 @@
 title: Broadcom BCM2712 Pin Controller
 
 description: |
-  BCM2712 SoC pinmux and pad control. Each controller bank manages a group
-  of GPIO pins and exposes the function selection and pad control registers
-  for those pins.
+  BCM2712 main-bank GPIO mux and pull control. C0 supports GPIO0-53;
+  D0 supports the remaining GPIOs within GPIO1-35. The dedicated EMMC
+  pads (C0 pins54-64, D0 pins36-46) are not supported; their configuration
+  must be retained from the boot firmware.
+
+  The compatible identifies the original C0 layout. D0 boards must
+  explicitly set brcm,pad-layout to "d0". Unlike Linux's separate D0
+  compatible, this driver does not detect the stepping automatically;
+  using the default "c0" on D0 hardware selects incorrect registers.
 
 compatible: "brcm,bcm2712-pinctrl"
 
@@ -16,5 +22,27 @@ properties:
   reg:
     required: true
 
+  brcm,pad-layout:
+    type: string
+    default: "c0"
+    enum: ["c0", "d0"]
+    description: |
+      Main-bank pin register layout for the SoC stepping. The original BCM2712
+      layout is C0; D0 compacts the mux and pad registers for the remaining pins.
+
 child-binding:
-  description: BCM2712 pin controller pin group.
+  description: BCM2712 pin controller state.
+  child-binding:
+    description: Main-bank pins sharing mux and bias settings.
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-disable
+          - bias-pull-down
+          - bias-pull-up
+    properties:
+      pinmux:
+        type: array
+        required: true
+        description: GPIO and function encoded with BCM2712_PINMUX(); BCM2712_FUNC_SD2
+          selects the SDIO2 mux appropriate for the controller pad layout.
