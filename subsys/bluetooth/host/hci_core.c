@@ -4483,6 +4483,13 @@ int bt_disable(void)
 		buf = net_buf_slist_get(&bt_dev.rx_queue);
 	}
 
+#if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
+	/* The advertising set terminated events that these wait for are gone.
+	 * Cleared only now, as the RX work can cache an event until here.
+	 */
+	(void)memset(bt_dev.cached_conn_complete, 0, sizeof(bt_dev.cached_conn_complete));
+#endif
+
 	/* Some functions rely on checking this bitfield */
 	memset(bt_dev.supported_commands, 0x00, sizeof(bt_dev.supported_commands));
 
