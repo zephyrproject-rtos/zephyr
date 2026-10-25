@@ -1418,8 +1418,9 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 		err = adv_start_legacy(adv, param, ad, ad_len, sd, sd_len);
 	}
 
-	if (err) {
+	if (err != 0) {
 		bt_le_adv_delete_legacy();
+		return err;
 	}
 
 	if (ad_is_limited(ad, ad_len)) {
@@ -1428,7 +1429,7 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 				   K_SECONDS(CONFIG_BT_LIM_ADV_TIMEOUT));
 	}
 
-	return err;
+	return 0;
 }
 
 /* A set paused for an RPA update counts as started: the rotation resumes it, and may have its
