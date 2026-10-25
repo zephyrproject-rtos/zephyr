@@ -67,6 +67,13 @@
 			status = "disabled";
 		};
 
+		aes: aes@f002c000 {
+			compatible = "microchip,aes-g1";
+			reg = <0xf002c000 0x100>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 9>;
+			status = "disabled";
+		};
+
 		sfr: sfr@f8030000 {
 			compatible = "syscon";
 			reg = <0xf8030000 0x100>;
