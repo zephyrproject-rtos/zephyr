@@ -6848,6 +6848,11 @@ int bt_disable(void)
 		bt_smp_cancel_sent_work_sync();
 	}
 
+#if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
+	/* The advertising set terminated events that these wait for are gone */
+	(void)memset(bt_dev.cached_conn_complete, 0, sizeof(bt_dev.cached_conn_complete));
+#endif
+
 	/* Reset the Controller, unless it has stopped responding to commands.
 	 * In that case the reset is left to the next bt_enable().
 	 */
