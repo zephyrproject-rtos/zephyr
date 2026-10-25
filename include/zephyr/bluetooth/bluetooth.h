@@ -60,7 +60,7 @@ extern "C" {
  *
  * @defgroup bt_gap Generic Access Profile (GAP)
  * @since 1.0
- * @version 1.2.0
+ * @version 1.2.1
  * @ingroup bluetooth
  * @{
  */
@@ -2236,7 +2236,11 @@ struct bt_le_per_adv_sync *bt_le_per_adv_sync_lookup_addr(const bt_addr_le_t *ad
  * @param[in]  param     Periodic advertising sync parameters.
  * @param[out] out_sync  Periodic advertising sync object on.
  *
- * @return Zero on success or (negative) error code otherwise.
+ * @retval 0 Success.
+ * @retval -EAGAIN Bluetooth is not enabled, or bt_disable() has started.
+ * @retval -ECANCELED The sync object was deleted before the call returned: by bt_disable(), or
+ *                    as the sync failed to be established, which the term callback reports.
+ * @retval -errno Other negative error code on failure.
  */
 int bt_le_per_adv_sync_create(const struct bt_le_per_adv_sync_param *param,
 			      struct bt_le_per_adv_sync **out_sync);
