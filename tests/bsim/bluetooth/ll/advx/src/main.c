@@ -1884,6 +1884,7 @@ struct bst_test_list *test_connect_install(struct bst_test_list *tests);
 struct bst_test_list *test_connect_cancel_install(struct bst_test_list *tests);
 struct bst_test_list *test_aux_connect_install(struct bst_test_list *tests);
 struct bst_test_list *test_aux_connect_preempt_install(struct bst_test_list *tests);
+struct bst_test_list *test_adv_aux_time_install(struct bst_test_list *tests);
 
 bst_test_install_t test_installers[] = {
 	test_advx_install,
@@ -1893,6 +1894,7 @@ bst_test_install_t test_installers[] = {
 	test_connect_cancel_install,
 	test_aux_connect_install,
 	test_aux_connect_preempt_install,
+	test_adv_aux_time_install,
 	NULL
 };
 
