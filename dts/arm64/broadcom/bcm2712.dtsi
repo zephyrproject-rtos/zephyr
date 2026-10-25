@@ -94,9 +94,13 @@
 			status = "okay";
 		};
 
+		/*
+		 * D0 boards override both pin controller compatibles and set
+		 * their register sizes to 0x20 for main and 0x1c for AON.
+		 */
 		pinctrl: pinctrl@107d504100 {
-			compatible = "brcm,bcm2712-pinctrl";
-			reg = <0x10 0x7d504100 0x200>;
+			compatible = "brcm,bcm2712c0-pinctrl";
+			reg = <0x10 0x7d504100 0x30>;
 			status = "okay";
 		};
 
@@ -114,6 +118,12 @@
 				/* Only bank0 (GPIO0-31) is exposed; bank1 is not implemented. */
 				status = "disabled";
 			};
+		};
+
+		pinctrl_aon: pinctrl@107d510700 {
+			compatible = "brcm,bcm2712c0-aon-pinctrl";
+			reg = <0x10 0x7d510700 0x20>;
+			status = "okay";
 		};
 
 		gpio2@107d517c00 {
