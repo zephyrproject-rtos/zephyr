@@ -19,12 +19,9 @@ static uint32_t log_format_current = CONFIG_LOG_BACKEND_BLE_OUTPUT_DEFAULT;
 static logger_backend_ble_hook user_hook;
 static bool first_enable;
 static void *user_ctx;
-static struct bt_conn *ble_backend_conn;
 
 /* Forward declarations*/
 static const struct log_backend *log_backend_ble_get(void);
-static void log_backend_ble_connect(struct bt_conn *conn, uint8_t err);
-static void log_backend_ble_disconnect(struct bt_conn *conn, uint8_t reason);
 
 /**
  * @brief Callback for the subscription to the ble logger notification characteristic
@@ -46,13 +43,6 @@ static void log_notify_changed(const struct bt_gatt_attr *attr, uint16_t value);
 
 #define LOGGER_RX_SERVICE_UUID                                                                     \
 	BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x6E400002, 0xB5A3, 0xF393, 0xE0A9, 0xE50E24DCCA9E))
-
-BT_CONN_CB_DEFINE(log_backend_ble) = {
-	.connected = log_backend_ble_connect,
-	.disconnected = log_backend_ble_disconnect,
-	.le_param_req = NULL,
-	.le_param_updated = NULL
-};
 
 /**
  * @brief BLE Service that represents this backend
@@ -78,20 +68,6 @@ void logger_backend_ble_set_hook(logger_backend_ble_hook hook, void *ctx)
 	user_ctx = ctx;
 }
 
-static void log_backend_ble_connect(struct bt_conn *conn, uint8_t err)
-{
-	if (err == 0) {
-		ble_backend_conn = conn;
-	}
-}
-
-static void log_backend_ble_disconnect(struct bt_conn *conn, uint8_t reason)
-{
-	ARG_UNUSED(conn);
-	ARG_UNUSED(reason);
-	ble_backend_conn = NULL;
-}
-
 void log_notify_changed(const struct bt_gatt_attr *attr, uint16_t value)
 {
 	ARG_UNUSED(attr);
@@ -113,12 +89,22 @@ void log_notify_changed(const struct bt_gatt_attr *attr, uint16_t value)
 	}
 }
 
-static int line_out(uint8_t *data, size_t length, void *output_ctx)
+static void notify_line(struct bt_conn *conn, void *user_data)
 {
-	ARG_UNUSED(output_ctx);
-	const uint16_t mtu_size = bt_gatt_get_mtu(ble_backend_conn);
-	const uint16_t attr_data_len = mtu_size - ATT_NOTIFY_SIZE;
+	const uint8_t *data = user_data;
+	uint16_t mtu_size;
 	uint16_t notify_len;
+
+	if (!bt_gatt_is_subscribed(conn, log_characteristic, BT_GATT_CCC_NOTIFY)) {
+		return;
+	}
+
+	mtu_size = bt_gatt_get_mtu(conn);
+	if (mtu_size <= ATT_NOTIFY_SIZE) {
+		return;
+	}
+
+	const uint16_t attr_data_len = mtu_size - ATT_NOTIFY_SIZE;
 
 	if (attr_data_len < LOG_BACKEND_BLE_BUF_SIZE) {
 		notify_len = attr_data_len;
@@ -126,21 +112,17 @@ static int line_out(uint8_t *data, size_t length, void *output_ctx)
 		notify_len = LOG_BACKEND_BLE_BUF_SIZE;
 	}
 
-	struct bt_gatt_notify_params notify_param = {
-		.uuid = NULL,
-		.attr = log_characteristic,
-		.data = data,
-		.len = notify_len,
-		.func = NULL,
-		.user_data = NULL,
-	#if defined(CONFIG_BT_EATT)
-		.chan_opt = BT_ATT_CHAN_OPT_NONE
-	#endif
-	};
-
-	const int notify_res = bt_gatt_notify_cb(ble_backend_conn, &notify_param);
+	const int notify_res = bt_gatt_notify(conn, log_characteristic, data, notify_len);
 	/* ignore notification result and continue sending msg*/
 	ARG_UNUSED(notify_res);
+}
+
+static int line_out(uint8_t *data, size_t length, void *output_ctx)
+{
+	ARG_UNUSED(output_ctx);
+
+	/* Each connection that has notifications enabled gets the output */
+	bt_conn_foreach(BT_CONN_TYPE_LE, notify_line, data);
 
 	return length;
 }
