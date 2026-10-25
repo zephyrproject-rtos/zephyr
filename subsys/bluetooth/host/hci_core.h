@@ -325,6 +325,11 @@ struct bt_le_per_adv_sync {
 	 */
 	bool report_truncated;
 
+	/** Changed with the host lock held whenever the object is deleted or used
+	 * again, so that a call that has blocked meanwhile can tell.
+	 */
+	uint32_t gen;
+
 	/** Flags */
 	ATOMIC_DEFINE(flags, BT_PER_ADV_SYNC_NUM_FLAGS);
 
@@ -635,12 +640,25 @@ struct bt_hci_cmd_state_set {
 	int bit;
 	/* Value to determine if enable or disable bit */
 	bool val;
+	/* Generation of the object that the bit belongs to, or NULL. The bit is
+	 * updated only if it is still expected_gen.
+	 */
+	const uint32_t *gen;
+	uint32_t expected_gen;
 };
 
 /* Set command state related with the command buffer */
 void bt_hci_cmd_state_set_init(struct net_buf *buf,
 			       struct bt_hci_cmd_state_set *state,
 			       atomic_t *target, int bit, bool val);
+
+/* As bt_hci_cmd_send_sync(), for a command about an object that the Host can
+ * delete or reuse while the caller waits for a command buffer: check is called
+ * with the host lock held right before the command is queued, and the command
+ * is queued only if it returns 0. Its error is returned otherwise.
+ */
+int bt_hci_cmd_send_sync_checked(uint16_t opcode, struct net_buf *buf, struct net_buf **rsp,
+				 int (*check)(const void *data), const void *data);
 
 int bt_hci_disconnect(uint16_t handle, uint8_t reason);
 
