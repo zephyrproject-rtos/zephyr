@@ -29,6 +29,30 @@ struct nxp_t1s_data {
 	void *cb_data;
 };
 
+static int phy_nxp_t1s_read_c45(const struct device *dev, uint8_t devad, uint16_t regad,
+				uint16_t *data)
+{
+	const struct nxp_t1s_config *config = dev->config;
+
+	if (TENBASET_PHY_C45Read(config->base, devad, regad, data) != kStatus_Success) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int phy_nxp_t1s_write_c45(const struct device *dev, uint8_t devad, uint16_t regad,
+				 uint16_t data)
+{
+	const struct nxp_t1s_config *config = dev->config;
+
+	if (TENBASET_PHY_C45Write(config->base, devad, regad, data) != kStatus_Success) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 static int phy_nxp_t1s_get_link(const struct device *dev, struct phy_link_state *state)
 {
 	const struct nxp_t1s_config *config = dev->config;
@@ -182,6 +206,8 @@ static void phy_nxp_t1s_isr(const struct device *dev)
 static DEVICE_API(ethphy, nxp_t1s_phy_api) = {
 	.get_link = phy_nxp_t1s_get_link,
 	.link_cb_set = phy_nxp_t1s_link_cb_set,
+	.read_c45 = phy_nxp_t1s_read_c45,
+	.write_c45 = phy_nxp_t1s_write_c45,
 	.set_plca_cfg = phy_nxp_t1s_set_plca_cfg,
 	.get_plca_cfg = phy_nxp_t1s_get_plca_cfg,
 	.get_plca_sts = phy_nxp_t1s_get_plca_sts,
