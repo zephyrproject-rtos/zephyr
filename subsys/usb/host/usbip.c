@@ -1737,6 +1737,15 @@ static int usbip_handle_import(struct usbip_bus_ctx *const bus_ctx, int connfd)
 		return ret;
 	}
 
+#if defined(CONFIG_USBIP_RECV_WINDOW) && CONFIG_USBIP_RECV_WINDOW > 0
+	int window = CONFIG_USBIP_RECV_WINDOW;
+
+	if (zsock_setsockopt(connfd, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF, &window,
+			     sizeof(window)) < 0) {
+		LOG_WRN("setsockopt() failed: %s", strerror(errno));
+	}
+#endif
+
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
 	dev_ctx->connfd = connfd;
 	dev_ctx->session++;
