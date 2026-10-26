@@ -12,9 +12,14 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/conn_mgr/connectivity_wifi_mgmt.h>
 #include <zephyr/net/wifi_utils.h>
+#include <zephyr/sys/byteorder.h>
 #include <airoc_wifi.h>
 #include <airoc_whd_hal_common.h>
 #include <whd_wlioctl.h>
+
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
+#include <common/ieee802_11_common.h>
+#endif
 
 LOG_MODULE_REGISTER(infineon_airoc_wifi, CONFIG_WIFI_LOG_LEVEL);
 
@@ -47,6 +52,7 @@ LOG_MODULE_REGISTER(infineon_airoc_wifi, CONFIG_WIFI_LOG_LEVEL);
 
 #define AIROC_WIFI_WAIT_SEMA_MS    (30 * 1000)
 #define AIROC_WIFI_SCAN_TIMEOUT_MS (12 * 1000)
+#define AIROC_WIFI_SCAN_ABORT_TIMEOUT_MS 2000
 
 /* AIROC private functions */
 static whd_result_t airoc_wifi_host_buffer_get(whd_buffer_t *buffer, whd_buffer_dir_t direction,
@@ -142,6 +148,7 @@ struct airoc_wifi_event_t {
 
 K_MSGQ_DEFINE_STATIC_TYPE(airoc_wifi_msgq, struct airoc_wifi_event_t, 10);
 K_KERNEL_STACK_DEFINE(airoc_wifi_event_stack, CONFIG_AIROC_WIFI_EVENT_TASK_STACK_SIZE);
+K_MUTEX_DEFINE(airoc_scan_lock);
 static struct k_thread airoc_wifi_event_thread;
 
 /*
@@ -155,75 +162,275 @@ whd_interface_t airoc_wifi_get_whd_interface(void)
 static void airoc_wifi_scan_cb_search(whd_scan_result_t **result_ptr, void *user_data,
 				      whd_scan_status_t status)
 {
-	if (status == WHD_SCAN_ABORTED) {
-		k_sem_give(&airoc_wifi_data.sema_scan);
+	struct airoc_wifi_data *data = user_data;
+	const whd_ssid_t *ssid = &data->scan_search_ssid;
+
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (!data->scan_search_pending) {
+		k_mutex_unlock(&airoc_scan_lock);
 		return;
 	}
-
-	if (status == WHD_SCAN_COMPLETED_SUCCESSFULLY) {
-		k_sem_give(&airoc_wifi_data.sema_scan);
-	} else if ((status == WHD_SCAN_INCOMPLETE) && (user_data != NULL) &&
-		   ((**result_ptr).SSID.length == ((whd_scan_result_t *)user_data)->SSID.length)) {
-		if (strncmp(((whd_scan_result_t *)user_data)->SSID.value, (**result_ptr).SSID.value,
-			    (**result_ptr).SSID.length) == 0) {
-			memcpy(user_data, *result_ptr, sizeof(whd_scan_result_t));
-		}
+	if (status == WHD_SCAN_ABORTED || status == WHD_SCAN_COMPLETED_SUCCESSFULLY) {
+		data->scan_abort_deadline = 0;
+		data->scan_search_pending = false;
+		k_sem_give(&data->sema_scan);
+	} else if (status == WHD_SCAN_INCOMPLETE && result_ptr != NULL && *result_ptr != NULL &&
+		   (*result_ptr)->SSID.length == ssid->length &&
+		   memcmp((*result_ptr)->SSID.value, ssid->value, ssid->length) == 0) {
+		data->scan_search_security = (*result_ptr)->security;
 	}
+	k_mutex_unlock(&airoc_scan_lock);
+}
+
+/* The caller holds airoc_scan_lock. */
+static bool airoc_scan_busy(const struct airoc_wifi_data *data)
+{
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
+	if (data->supp_scan_state != AIROC_SUPP_SCAN_IDLE) {
+		return true;
+	}
+#endif
+	return data->scan_native_pending || data->scan_search_pending;
 }
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
+static void airoc_supp_scan_work_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(airoc_supp_scan_work, airoc_supp_scan_work_handler);
+#endif
+
+static void airoc_scan_abort_timeout_handler(struct k_work *work)
+{
+	struct airoc_wifi_data *data = &airoc_wifi_data;
+	int64_t remaining;
+
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (data->scan_abort_deadline == 0) {
+		k_mutex_unlock(&airoc_scan_lock);
+		return;
+	}
+
+	remaining = data->scan_abort_deadline - k_uptime_get();
+	if (remaining > 0) {
+		k_work_reschedule(k_work_delayable_from_work(work), K_MSEC(remaining));
+		k_mutex_unlock(&airoc_scan_lock);
+		return;
+	}
+
+	LOG_WRN("Timed out waiting for scan abort");
+	data->scan_abort_deadline = 0;
+	data->scan_native_pending = false;
+	data->scan_search_pending = false;
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
+	if (data->supp_scan_state == AIROC_SUPP_SCAN_ABORTING) {
+		data->supp_scan_state = AIROC_SUPP_SCAN_ABORTED;
+		k_work_reschedule(&airoc_supp_scan_work, K_NO_WAIT);
+	}
+#endif
+	k_mutex_unlock(&airoc_scan_lock);
+}
+
+static K_WORK_DELAYABLE_DEFINE(airoc_scan_abort_timeout_work, airoc_scan_abort_timeout_handler);
+
+/* The caller holds sema_common so the active scan cannot be replaced. */
+static void airoc_stop_scan(struct airoc_wifi_data *data)
+{
+	whd_result_t ret = whd_wifi_stop_scan(airoc_sta_if);
+	bool abort_pending;
+
+	if (ret != WHD_SUCCESS) {
+		LOG_WRN("Could not stop scan: %u", ret);
+	}
+
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	abort_pending = data->scan_native_pending || data->scan_search_pending;
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
+	abort_pending = abort_pending || data->supp_scan_state == AIROC_SUPP_SCAN_ABORTING;
+#endif
+	if (abort_pending) {
+		data->scan_abort_deadline = k_uptime_get() + AIROC_WIFI_SCAN_ABORT_TIMEOUT_MS;
+		k_work_reschedule(&airoc_scan_abort_timeout_work,
+				  K_MSEC(AIROC_WIFI_SCAN_ABORT_TIMEOUT_MS));
+	}
+	k_mutex_unlock(&airoc_scan_lock);
+}
+
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
+static void airoc_clear_scan_results(struct airoc_wifi_data *data)
+{
+	for (size_t i = 0U; i < data->scan_result_count; i++) {
+		whd_mem_free(data->scan_entries[i]);
+		data->scan_entries[i] = NULL;
+	}
+
+	data->scan_result_count = 0U;
+}
+
+static void airoc_cache_scan_result(struct airoc_wifi_data *data, const whd_scan_result_t *sr)
+{
+	static const uint8_t hidden_ssid[WIFI_SSID_MAX_LEN];
+	const whd_ssid_t *ssid = &data->scan_ssids[data->scan_ssid_index];
+	const wl_bss_info_t *bss = &sr->bss_info;
+	struct wpa_scan_res *result;
+	size_t index;
+	uint16_t channel;
+
+	if (ssid->length > 0U && (sr->SSID.length != ssid->length ||
+				  memcmp(sr->SSID.value, ssid->value, ssid->length) != 0)) {
+		return;
+	}
+
+	if (sr->SSID.length > sizeof(sr->SSID.value) || sr->ie_len > WHD_PAYLOAD_MTU ||
+	    (sr->ie_len > 0U && sr->ie_ptr == NULL)) {
+		return;
+	}
+
+	for (index = 0U; index < data->scan_result_count; index++) {
+		const struct wpa_scan_res *old = data->scan_entries[index];
+		const uint8_t *old_ssid;
+
+		if (memcmp(old->bssid, sr->BSSID.octet, ETH_ALEN) != 0) {
+			continue;
+		}
+		old_ssid = get_ie((const uint8_t *)(old + 1), old->ie_len, WLAN_EID_SSID);
+		/* Keep a known SSID when a hidden beacon arrives later. */
+		if (old_ssid != NULL && old_ssid[1] <= sizeof(hidden_ssid) &&
+		    memcmp(old_ssid + 2, hidden_ssid, old_ssid[1]) != 0 &&
+		    (memcmp(sr->SSID.value, hidden_ssid, sr->SSID.length) == 0 ||
+		     (sr->flags & WHD_SCAN_RESULT_FLAG_BEACON) != 0U)) {
+			return;
+		}
+		break;
+	}
+
+	if (index >= ARRAY_SIZE(data->scan_entries)) {
+		LOG_DBG("Scan result cache full (%zu entries)", ARRAY_SIZE(data->scan_entries));
+		return;
+	}
+
+	result = whd_mem_malloc(sizeof(*result) + sr->ie_len);
+	if (result == NULL) {
+		LOG_WRN("No memory for scan result");
+		return;
+	}
+
+	memset(result, 0, sizeof(*result));
+	result->ie_len = sr->ie_len;
+	memcpy(result->bssid, sr->BSSID.octet, ETH_ALEN);
+	result->beacon_int = bss->beacon_period;
+	result->caps = bss->capability;
+	result->snr = bss->SNR;
+	result->noise = bss->phy_noise;
+	result->level = sr->signal_strength;
+	result->flags = WPA_SCAN_LEVEL_DBM | WPA_SCAN_QUAL_INVALID;
+	channel = sr->channel != 0U ? sr->channel : bss->ctl_ch;
+	result->freq = whd_channel2freq(channel);
+	/* WHD releases the event buffer as soon as this callback returns. */
+	if (sr->ie_len > 0U) {
+		memcpy(result + 1, sr->ie_ptr, sr->ie_len);
+	}
+	if (index < data->scan_result_count) {
+		whd_mem_free(data->scan_entries[index]);
+	} else {
+		data->scan_result_count++;
+	}
+	data->scan_entries[index] = result;
+}
+
 static void airoc_wifi_supp_scan2_cb(whd_scan_result_t **result_ptr, void *user_data,
 				     whd_scan_status_t status)
 {
-	struct airoc_wifi_data *data = &airoc_wifi_data;
+	struct airoc_wifi_data *data = user_data;
+	enum airoc_supp_scan_state state;
 
-	if ((result_ptr == NULL) || (*result_ptr == NULL)) {
-		/* Check for scan complete */
-		if (status == WHD_SCAN_COMPLETED_SUCCESSFULLY || status == WHD_SCAN_ABORTED) {
-			LOG_DBG("WiFi Scan Done");
-		}
+	if (data == NULL) {
 		return;
 	}
 
-	whd_scan_result_t *sr = *result_ptr;
-	wl_bss_info_t *bss_info = &(sr->bss_info);
-
-	if (status == WHD_SCAN_ABORTED) {
-		LOG_DBG("WHD_SCAN_ABORTED");
-		return;
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	state = data->supp_scan_state;
+	if (state == AIROC_SUPP_SCAN_ACTIVE && status == WHD_SCAN_INCOMPLETE &&
+	    result_ptr != NULL && *result_ptr != NULL) {
+		airoc_cache_scan_result(data, *result_ptr);
+	} else if ((status == WHD_SCAN_COMPLETED_SUCCESSFULLY || status == WHD_SCAN_ABORTED) &&
+		   (state == AIROC_SUPP_SCAN_ACTIVE || state == AIROC_SUPP_SCAN_ABORT_REQUESTED ||
+		    state == AIROC_SUPP_SCAN_ABORTING)) {
+		data->scan_abort_deadline = 0;
+		data->supp_scan_state =
+			state == AIROC_SUPP_SCAN_ACTIVE && status == WHD_SCAN_COMPLETED_SUCCESSFULLY
+				? AIROC_SUPP_SCAN_COMPLETE
+				: AIROC_SUPP_SCAN_ABORTED;
+		k_work_reschedule(&airoc_supp_scan_work, K_NO_WAIT);
 	}
-
-	if (user_data == NULL) {
-		LOG_DBG("WHD-SCAN: user_data NULL");
-		return;
-	}
-
-	if (status == WHD_SCAN_COMPLETED_SUCCESSFULLY) {
-		k_sem_give(&airoc_wifi_data.sema_scan);
-	} else if ((status == WHD_SCAN_INCOMPLETE) && (user_data != NULL) &&
-		   ((**result_ptr).SSID.length == data->ssid.length)) {
-		if (memcmp(data->ssid.value, (**result_ptr).SSID.value,
-			    (**result_ptr).SSID.length) == 0) {
-			union wpa_event_data event;
-			struct scan_info *info = NULL;
-
-			memcpy(&(data->scan_result), *result_ptr, sizeof(whd_scan_result_t));
-			memcpy(&(data->scan_bss_info), bss_info, sizeof(wl_bss_info_t));
-			memset(&event, 0, sizeof(event));
-
-			info = &event.scan_info;
-			info->aborted = 0;
-			info->external_scan = 0;
-			info->nl_scan_event = 1;
-
-			airoc_wifi_data.airoc_wifi_wpa_supp_dev_callbk_fns.scan_done(
-				data->supp_if_ctx, &event);
-		}
-	} else {
-		/* Do nothing for this case now */
-		return;
-	}
+	k_mutex_unlock(&airoc_scan_lock);
 }
+
+static whd_result_t airoc_start_supp_scan(struct airoc_wifi_data *data)
+{
+	whd_scan_type_t type = data->scan_passive ? WHD_SCAN_TYPE_PASSIVE : WHD_SCAN_TYPE_ACTIVE;
+
+	return whd_wifi_scan(airoc_sta_if, type, WHD_BSS_TYPE_ANY,
+			     &data->scan_ssids[data->scan_ssid_index], NULL, NULL, NULL,
+			     airoc_wifi_supp_scan2_cb, &data->supp_scan_result, data);
+}
+
+static void airoc_supp_scan_work_handler(struct k_work *work)
+{
+	struct airoc_wifi_data *data = &airoc_wifi_data;
+	union wpa_event_data event = {0};
+	bool start_next = false;
+	bool stop = false;
+	bool report = false;
+	whd_result_t ret;
+
+	ARG_UNUSED(work);
+
+	/* Serialize firmware commands without blocking the system workqueue. */
+	if (k_sem_take(&data->sema_common, K_NO_WAIT) != 0) {
+		k_work_reschedule(&airoc_supp_scan_work, K_TICKS(1));
+		return;
+	}
+
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (data->supp_scan_state == AIROC_SUPP_SCAN_ABORT_REQUESTED) {
+		data->supp_scan_state = AIROC_SUPP_SCAN_ABORTING;
+		stop = true;
+	} else if (data->supp_scan_state == AIROC_SUPP_SCAN_COMPLETE &&
+		   data->scan_ssid_index + 1U < data->scan_ssid_count) {
+		data->scan_ssid_index++;
+		data->supp_scan_state = AIROC_SUPP_SCAN_ACTIVE;
+		start_next = true;
+	} else if (data->supp_scan_state == AIROC_SUPP_SCAN_COMPLETE ||
+		   data->supp_scan_state == AIROC_SUPP_SCAN_ABORTED) {
+		event.scan_info.aborted = data->supp_scan_state == AIROC_SUPP_SCAN_ABORTED;
+		event.scan_info.nl_scan_event = 1;
+		data->supp_scan_state = AIROC_SUPP_SCAN_IDLE;
+		report = data->scan_report;
+	}
+	k_mutex_unlock(&airoc_scan_lock);
+
+	if (stop) {
+		airoc_stop_scan(data);
+	} else if (start_next) {
+		ret = airoc_start_supp_scan(data);
+		if (ret != WHD_SUCCESS) {
+			k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+			if (ret == WHD_TIMEOUT &&
+			    (data->supp_scan_state == AIROC_SUPP_SCAN_ACTIVE ||
+			     data->supp_scan_state == AIROC_SUPP_SCAN_ABORT_REQUESTED)) {
+				data->supp_scan_state = AIROC_SUPP_SCAN_ABORT_REQUESTED;
+			} else {
+				data->supp_scan_state = AIROC_SUPP_SCAN_ABORTED;
+			}
+			k_mutex_unlock(&airoc_scan_lock);
+			k_work_reschedule(&airoc_supp_scan_work, K_NO_WAIT);
+		}
+	} else if (report) {
+		data->airoc_wifi_wpa_supp_dev_callbk_fns.scan_done(data->supp_if_ctx, &event);
+	}
+
+	k_sem_give(&data->sema_common);
+}
+
 #endif
 
 static int convert_whd_security_to_zephyr(whd_security_t security)
@@ -352,10 +559,26 @@ static void scan_callback(whd_scan_result_t **result_ptr, void *user_data, whd_s
 	struct airoc_wifi_data *data = user_data;
 	whd_scan_result_t whd_scan_result;
 	struct wifi_scan_result zephyr_scan_result = {0};
+	scan_result_cb_t cb;
 
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (!data->scan_native_pending) {
+		k_mutex_unlock(&airoc_scan_lock);
+		return;
+	}
+	cb = data->scan_rslt_cb;
 	if (status == WHD_SCAN_COMPLETED_SUCCESSFULLY || status == WHD_SCAN_ABORTED) {
-		data->scan_rslt_cb(data->iface, 0, NULL);
+		data->scan_abort_deadline = 0;
+	}
+	k_mutex_unlock(&airoc_scan_lock);
+	if (status == WHD_SCAN_COMPLETED_SUCCESSFULLY || status == WHD_SCAN_ABORTED) {
+		if (cb != NULL) {
+			cb(data->iface, 0, NULL);
+		}
+		k_mutex_lock(&airoc_scan_lock, K_FOREVER);
 		data->scan_rslt_cb = NULL;
+		data->scan_native_pending = false;
+		k_mutex_unlock(&airoc_scan_lock);
 		/* NOTE: It is complete of scan packet, do not need to clean result_ptr,
 		 * WHD will release result_ptr buffer
 		 */
@@ -363,12 +586,12 @@ static void scan_callback(whd_scan_result_t **result_ptr, void *user_data, whd_s
 	}
 
 	/* We received scan data so process it */
-	if ((result_ptr != NULL) && (*result_ptr != NULL)) {
+	if (cb != NULL && result_ptr != NULL && *result_ptr != NULL) {
 		memcpy(&whd_scan_result, *result_ptr, sizeof(whd_scan_result_t));
 		parse_scan_result(&whd_scan_result, &zephyr_scan_result);
-		data->scan_rslt_cb(data->iface, 0, &zephyr_scan_result);
+		cb(data->iface, 0, &zephyr_scan_result);
+		memset(*result_ptr, 0, sizeof(whd_scan_result_t));
 	}
-	memset(*result_ptr, 0, sizeof(whd_scan_result_t));
 }
 
 /*
@@ -650,8 +873,7 @@ static void airoc_event_handler(whd_event_data_t *event_data)
 			memset(&event, 0, sizeof(event));
 			event.assoc_info.addr = data->bssid;
 			event.assoc_info.authorized = 0;
-			event.assoc_info.freq =
-				whd_channel2freq((uint)(data->scan_bss_info.ctl_ch));
+			event.assoc_info.freq = whd_channel2freq(data->assoc_channel);
 
 			if (!whd_get_assoc_ie_info(airoc_sta_if, &data->assoc_info)) {
 				if (data->assoc_info.req_ies > 0) {
@@ -679,8 +901,7 @@ static void airoc_event_handler(whd_event_data_t *event_data)
 			memset(&event, 0, sizeof(event));
 			event.assoc_info.addr = data->bssid;
 			event.assoc_info.authorized = 0;
-			event.assoc_info.freq =
-				whd_channel2freq((uint)(data->scan_bss_info.ctl_ch));
+			event.assoc_info.freq = whd_channel2freq(data->assoc_channel);
 
 			if (!whd_get_assoc_ie_info(airoc_sta_if, &data->assoc_info)) {
 				if (data->assoc_info.req_ies > 0) {
@@ -721,12 +942,26 @@ static void airoc_event_handler(whd_event_data_t *event_data)
 		data->airoc_wifi_wpa_supp_dev_callbk_fns.ext_auth_req(data->supp_if_ctx, &event);
 		break;
 	case WLC_E_EXT_AUTH_FRAME_RX: {
-		uint16_t frame_len = event_header->datalen - sizeof(wl_rx_mgmt_data_t);
-		int freq = whd_channel2freq((uint)(data->scan_bss_info.ctl_ch));
+		const uint8_t *rx = event_data->event_data;
+		uint16_t channel;
+		uint16_t chanspec;
+		int rssi;
+		int freq;
+
+		if (rx == NULL || event_header->datalen < sizeof(wl_rx_mgmt_data_t)) {
+			break;
+		}
+		chanspec = sys_get_be16(rx + offsetof(wl_rx_mgmt_data_t, channel));
+		rssi = (int32_t)sys_get_be32(rx + offsetof(wl_rx_mgmt_data_t, rssi));
+		if (whd_chip_get_chanspec_ctl_channel_num(airoc_sta_if->whd_driver, chanspec,
+							  &channel) != WHD_SUCCESS) {
+			channel = data->assoc_channel;
+		}
+		freq = whd_channel2freq(channel);
 
 		data->airoc_wifi_wpa_supp_dev_callbk_fns.mgmt_rx(
-			data->supp_if_ctx, &event_data->event_data[sizeof(wl_rx_mgmt_data_t)],
-			frame_len, freq, data->scan_bss_info.RSSI);
+			data->supp_if_ctx, rx + sizeof(wl_rx_mgmt_data_t),
+			event_header->datalen - sizeof(wl_rx_mgmt_data_t), freq, rssi);
 		break;
 	}
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT */
@@ -871,29 +1106,40 @@ static int airoc_mgmt_scan(const struct device *dev,
 {
 	struct airoc_wifi_data *data = dev->data;
 	enum wifi_scan_type scan_type = WIFI_SCAN_TYPE_ACTIVE;
+	whd_result_t ret;
 
 	if (params != NULL) {
 		scan_type = params->scan_type;
-	}
-
-	if (data->scan_rslt_cb != NULL) {
-		LOG_INF("Scan callback in progress");
-		return -EINPROGRESS;
 	}
 
 	if (k_sem_take(&data->sema_common, K_MSEC(AIROC_WIFI_WAIT_SEMA_MS)) != 0) {
 		return -EAGAIN;
 	}
 
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (airoc_scan_busy(data)) {
+		k_mutex_unlock(&airoc_scan_lock);
+		k_sem_give(&data->sema_common);
+		return -EINPROGRESS;
+	}
 	data->scan_rslt_cb = cb;
+	data->scan_native_pending = true;
 	memset(&data->scan_result, 0, sizeof(whd_scan_result_t));
-	memset(&data->ssid, 0, sizeof(whd_ssid_t));
+	k_mutex_unlock(&airoc_scan_lock);
 
-	/* Connect to the network */
-	if (whd_wifi_scan(airoc_sta_if, scan_type, WHD_BSS_TYPE_ANY, &(data->ssid), NULL, NULL,
-			  NULL, scan_callback, &(data->scan_result), data) != WHD_SUCCESS) {
+	ret = whd_wifi_scan(airoc_sta_if, scan_type, WHD_BSS_TYPE_ANY, NULL, NULL, NULL, NULL,
+			    scan_callback, &data->scan_result, data);
+	if (ret != WHD_SUCCESS) {
 		LOG_ERR("Failed to start scan");
+		k_mutex_lock(&airoc_scan_lock, K_FOREVER);
 		data->scan_rslt_cb = NULL;
+		if (ret != WHD_TIMEOUT) {
+			data->scan_native_pending = false;
+		}
+		k_mutex_unlock(&airoc_scan_lock);
+		if (ret == WHD_TIMEOUT) {
+			airoc_stop_scan(data);
+		}
 		k_sem_give(&data->sema_common);
 		return -EAGAIN;
 	}
@@ -913,10 +1159,7 @@ static int airoc_mgmt_connect(const struct device *dev,
 {
 	struct airoc_wifi_data *data = (struct airoc_wifi_data *)dev->data;
 	int ret = 0;
-	whd_scan_result_t scan_result;
 	whd_scan_result_t usr_result = {0};
-	/* Try to scan ssid to define security */
-	whd_scan_result_t tmp_result = {0};
 	const uint8_t *security_key;
 	uint8_t key_length;
 
@@ -944,26 +1187,43 @@ static int airoc_mgmt_connect(const struct device *dev,
 	usr_result.security = convert_zephyr_security_to_whd(params->security);
 
 	if (is_invalid_security(params->security, params->psk_length)) {
+		whd_result_t scan_ret;
 
-		if (whd_wifi_scan(airoc_sta_if, WHD_SCAN_TYPE_ACTIVE, WHD_BSS_TYPE_ANY, NULL, NULL,
-				  NULL, NULL, airoc_wifi_scan_cb_search, &scan_result,
-				  &(tmp_result)) != WHD_SUCCESS) {
+		k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+		if (airoc_scan_busy(data)) {
+			k_mutex_unlock(&airoc_scan_lock);
+			ret = -EBUSY;
+			goto error;
+		}
+		data->scan_search_pending = true;
+		data->scan_search_security = WHD_SECURITY_UNKNOWN;
+		data->scan_search_ssid = usr_result.SSID;
+		k_sem_reset(&data->sema_scan);
+		k_mutex_unlock(&airoc_scan_lock);
+
+		scan_ret = whd_wifi_scan(airoc_sta_if, WHD_SCAN_TYPE_ACTIVE, WHD_BSS_TYPE_ANY,
+					 &data->scan_search_ssid, NULL, NULL, NULL,
+					 airoc_wifi_scan_cb_search, &data->scan_result, data);
+		if (scan_ret != WHD_SUCCESS) {
 			LOG_ERR("Failed start scan");
+			if (scan_ret == WHD_TIMEOUT) {
+				airoc_stop_scan(data);
+			} else {
+				k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+				data->scan_search_pending = false;
+				k_mutex_unlock(&airoc_scan_lock);
+			}
 			ret = -EAGAIN;
 			goto error;
 		}
 
 		if (k_sem_take(&airoc_wifi_data.sema_scan, K_MSEC(AIROC_WIFI_SCAN_TIMEOUT_MS)) !=
 		    0) {
-			whd_wifi_stop_scan(airoc_sta_if);
+			airoc_stop_scan(data);
 			ret = -EAGAIN;
 			goto error;
 		}
-	} else {
-		/* Fallback to user input */
-		if (tmp_result.security == WHD_SECURITY_UNKNOWN) {
-			usr_result.security = tmp_result.security;
-		}
+		usr_result.security = data->scan_search_security;
 	}
 
 	if (usr_result.security == WHD_SECURITY_UNKNOWN) {
@@ -1488,94 +1748,125 @@ int airoc_wifi_wpa_supp_signal_poll(void *if_priv, struct wpa_signal_info *si, u
 
 int airoc_wifi_wpa_supp_scan2(void *priv, struct wpa_driver_scan_params *params)
 {
-	int ret = WHD_SUCCESS;
-	struct airoc_wifi_data *data = (struct airoc_wifi_data *)priv;
-	whd_ssid_t ssid = {0};
-	whd_ssid_t *custom_ssid = &data->ssid;
-	whd_scan_result_t usr_result = {0};
-	whd_scan_result_t scan_result;
+	struct airoc_wifi_data *data = priv;
+	whd_result_t ret;
 
-	if (data == NULL) {
-		LOG_ERR("WHD-SCAN: data NULL");
+	if (data == NULL || params == NULL || params->num_ssids > ARRAY_SIZE(data->scan_ssids)) {
 		return -EINVAL;
 	}
 
-	if (k_sem_take(&data->sema_common, K_MSEC(AIROC_WIFI_WAIT_SEMA_MS)) != 0) {
-		LOG_ERR("Scan, returning sem take failed\n");
-		return -EAGAIN;
+	for (size_t i = 0U; i < params->num_ssids; i++) {
+		if (params->ssids[i].ssid != NULL &&
+		    params->ssids[i].ssid_len > sizeof(data->scan_ssids[0].value)) {
+			return -EINVAL;
+		}
 	}
 
-	if (params->num_ssids > 0 && params->ssids != NULL && params->ssids[0].ssid_len > 0) {
-		ssid.length = params->ssids[0].ssid_len;
-		memcpy(ssid.value, params->ssids[0].ssid, params->ssids[0].ssid_len);
-
-		data->ssid.length = ssid.length;
-		memcpy(data->ssid.value, ssid.value, ssid.length);
+	if (k_sem_take(&data->sema_common, K_NO_WAIT) != 0) {
+		return -EBUSY;
 	}
 
-	usr_result.SSID.length = ssid.length;
-	memcpy(usr_result.SSID.value, ssid.value, ssid.length);
-
-	if (whd_wifi_scan(airoc_sta_if, WHD_SCAN_TYPE_ACTIVE, WHD_BSS_TYPE_ANY, custom_ssid, NULL,
-			  NULL, NULL, airoc_wifi_supp_scan2_cb, &scan_result,
-			  &usr_result) != WHD_SUCCESS) {
-		LOG_ERR("Failed start scan");
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (airoc_scan_busy(data)) {
+		k_mutex_unlock(&airoc_scan_lock);
 		k_sem_give(&data->sema_common);
-		ret = -EAGAIN;
+		return -EBUSY;
 	}
 
-	data->airoc_wifi_wpa_supp_dev_callbk_fns.scan_start(data->supp_if_ctx);
-
-	if (k_sem_take(&airoc_wifi_data.sema_scan, K_MSEC(AIROC_WIFI_SCAN_TIMEOUT_MS)) != 0) {
-		whd_wifi_stop_scan(airoc_sta_if);
-		ret = -EAGAIN;
+	airoc_clear_scan_results(data);
+	memset(data->scan_ssids, 0, sizeof(data->scan_ssids));
+	for (size_t i = 0U; i < params->num_ssids; i++) {
+		if (params->ssids[i].ssid != NULL && params->ssids[i].ssid_len > 0U) {
+			data->scan_ssids[i].length = params->ssids[i].ssid_len;
+			memcpy(data->scan_ssids[i].value, params->ssids[i].ssid,
+			       data->scan_ssids[i].length);
+		}
 	}
+	data->scan_ssid_index = 0U;
+	data->scan_passive = params->num_ssids == 0U;
+	data->scan_ssid_count = MAX(1U, params->num_ssids);
+	data->scan_report = false;
+	data->supp_scan_state = AIROC_SUPP_SCAN_ACTIVE;
+	k_mutex_unlock(&airoc_scan_lock);
 
-	if ((!ret) && (data->scan_result.security == WHD_SECURITY_UNKNOWN)) {
-		ret = -EAGAIN;
-		LOG_ERR("Could not scan device");
+	ret = airoc_start_supp_scan(data);
+	if (ret == WHD_SUCCESS) {
+		data->airoc_wifi_wpa_supp_dev_callbk_fns.scan_start(data->supp_if_ctx);
+		k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+		data->scan_report = true;
+		k_mutex_unlock(&airoc_scan_lock);
+	} else {
+		k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+		if (ret == WHD_TIMEOUT &&
+		    (data->supp_scan_state == AIROC_SUPP_SCAN_ACTIVE ||
+		     data->supp_scan_state == AIROC_SUPP_SCAN_ABORT_REQUESTED)) {
+			data->supp_scan_state = AIROC_SUPP_SCAN_ABORT_REQUESTED;
+			k_work_reschedule(&airoc_supp_scan_work, K_NO_WAIT);
+		} else {
+			data->supp_scan_state = AIROC_SUPP_SCAN_IDLE;
+		}
+		airoc_clear_scan_results(data);
+		k_mutex_unlock(&airoc_scan_lock);
 	}
 	k_sem_give(&data->sema_common);
-
-	return ret;
+	return ret == WHD_SUCCESS ? 0 : -EAGAIN;
 }
 
 int airoc_wifi_wpa_supp_scan_abort(void *if_priv)
 {
-	int ret = WHD_SUCCESS;
+	struct airoc_wifi_data *data = if_priv;
 
-	ret = whd_wifi_stop_scan(airoc_sta_if);
-	if (ret != WHD_SUCCESS) {
-		LOG_ERR("Failed to abort scan, ret: %d", ret);
+	if (data == NULL) {
+		return -EINVAL;
 	}
-	return WHD_SUCCESS;
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (data->supp_scan_state == AIROC_SUPP_SCAN_ACTIVE) {
+		data->supp_scan_state = AIROC_SUPP_SCAN_ABORT_REQUESTED;
+		k_work_reschedule(&airoc_supp_scan_work, K_NO_WAIT);
+	} else if (data->supp_scan_state == AIROC_SUPP_SCAN_COMPLETE) {
+		data->supp_scan_state = AIROC_SUPP_SCAN_ABORTED;
+		k_work_reschedule(&airoc_supp_scan_work, K_NO_WAIT);
+	}
+	k_mutex_unlock(&airoc_scan_lock);
+	return 0;
 }
 
 int airoc_wifi_wpa_supp_get_scan_results2(void *if_priv)
 {
+	struct airoc_wifi_data *data = if_priv;
+	struct zep_drv_if_ctx *if_ctx;
 
-	struct airoc_wifi_data *data = (struct airoc_wifi_data *)if_priv;
-	struct wpa_scan_res *r = (struct wpa_scan_res *)whd_mem_malloc(sizeof(struct wpa_scan_res) +
-								       data->scan_result.ie_len);
-
-	if (r == NULL) {
-		LOG_ERR("%s: allocation failed, size=%zu", __func__, sizeof(struct wpa_scan_res));
-		return WHD_MALLOC_FAILURE;
+	if (data == NULL) {
+		return -EINVAL;
 	}
 
-	memset(r, 0, sizeof(struct wpa_scan_res) + data->scan_result.ie_len);
+	if_ctx = data->supp_if_ctx;
+	if (if_ctx == NULL || if_ctx->scan_res2 == NULL) {
+		return -EINVAL;
+	}
 
-	r->ie_len = data->scan_result.ie_len;
-	memcpy(r->bssid, data->scan_bss_info.BSSID.octet, ETH_ALEN);
-	r->flags = data->scan_bss_info.flags;
-	r->caps = data->scan_bss_info.capability;
-	r->snr = data->scan_bss_info.SNR;
-	r->noise = data->scan_bss_info.phy_noise;
-	r->freq = whd_channel2freq((uint)(data->scan_bss_info.ctl_ch));
-	memcpy((uint8_t *)(r + 1), data->scan_result.ie_ptr, r->ie_len);
-	data->airoc_wifi_wpa_supp_dev_callbk_fns.scan_res(data->supp_if_ctx, r, false);
+	k_mutex_lock(&airoc_scan_lock, K_FOREVER);
+	if (data->supp_scan_state != AIROC_SUPP_SCAN_IDLE) {
+		k_mutex_unlock(&airoc_scan_lock);
+		return -EBUSY;
+	}
 
-	return WHD_SUCCESS;
+	if (data->scan_result_count == 0U) {
+		/* An empty result list still completes the hostap response. */
+		if_ctx->scan_res2_get_in_prog = false;
+		k_sem_give(&if_ctx->drv_resp_sem);
+	} else {
+		for (size_t i = 0U; i < data->scan_result_count; i++) {
+			data->airoc_wifi_wpa_supp_dev_callbk_fns.scan_res(
+				data->supp_if_ctx, data->scan_entries[i],
+				i + 1U < data->scan_result_count);
+		}
+	}
+
+	/* The hostap callback copies each result before returning. */
+	airoc_clear_scan_results(data);
+	k_mutex_unlock(&airoc_scan_lock);
+	return 0;
 }
 
 int airoc_wifi_wpa_supp_set_key(void *if_priv, const unsigned char *ifname, enum wpa_alg alg,
@@ -2131,6 +2422,7 @@ int airoc_wifi_wpa_supp_associate(void *priv, struct wpa_driver_associate_params
 		}
 		memcpy(if_ctx->ssid, params->ssid, params->ssid_len);
 		if_ctx->ssid_len = params->ssid_len;
+		data->assoc_channel = wifi_utils_freq_to_chan(params->freq.freq);
 		ret = whd_connect(data, params);
 	}
 
@@ -2188,10 +2480,18 @@ int airoc_wifi_wpa_supp_send_mlme(void *if_priv, const u8 *data, size_t data_len
 	int ret = WHD_SUCCESS;
 	const struct ieee80211_mgmt *mgmt;
 	uint32_t auth_params_len = 0;
+	uint32_t channel = wifi_utils_freq_to_chan(freq);
 	whd_auth_params_t *auth_params;
 
 	if (data == NULL || data_len == 0) {
 		LOG_ERR("send_mlme: data/data_len is NULL");
+		return WHD_BADARG;
+	}
+
+	if (channel == 0U) {
+		channel = airoc_data->assoc_channel;
+	}
+	if (channel == 0U && whd_wifi_get_channel(airoc_sta_if, &channel) != WHD_SUCCESS) {
 		return WHD_BADARG;
 	}
 
@@ -2206,7 +2506,7 @@ int airoc_wifi_wpa_supp_send_mlme(void *if_priv, const u8 *data, size_t data_len
 	auth_params->len = data_len + DOT11_MGMT_HDR_LEN;
 	auth_params->fc = mgmt->frame_control;
 	auth_params->dwell_time = MGMT_AUTH_FRAME_DWELL_TIME;
-	auth_params->channel = airoc_data->scan_bss_info.ctl_ch;
+	auth_params->channel = channel;
 
 	memcpy(auth_params->da.octet, &mgmt->da[0], ETHER_ADDR_LEN);
 	memcpy(auth_params->bssid.octet, &mgmt->bssid[0], ETHER_ADDR_LEN);

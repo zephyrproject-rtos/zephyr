@@ -54,6 +54,15 @@ typedef struct whd_wpa_assoc_security {
 	unsigned int key_mgmt_suite;
 	uint32_t auth_assoc_res_status;
 } whd_wpa_assoc_security_t;
+
+enum airoc_supp_scan_state {
+	AIROC_SUPP_SCAN_IDLE,
+	AIROC_SUPP_SCAN_ACTIVE,
+	AIROC_SUPP_SCAN_ABORT_REQUESTED,
+	AIROC_SUPP_SCAN_ABORTING,
+	AIROC_SUPP_SCAN_COMPLETE,
+	AIROC_SUPP_SCAN_ABORTED,
+};
 #endif
 
 struct airoc_wifi_data {
@@ -73,6 +82,11 @@ struct airoc_wifi_data {
 	scan_result_cb_t scan_rslt_cb;
 	whd_ssid_t ssid;
 	whd_scan_result_t scan_result;
+	whd_ssid_t scan_search_ssid;
+	whd_security_t scan_search_security;
+	bool scan_search_pending;
+	bool scan_native_pending;
+	int64_t scan_abort_deadline;
 	struct k_sem sema_common;
 	struct k_sem sema_scan;
 #if defined(CONFIG_NET_STATISTICS_WIFI)
@@ -82,11 +96,18 @@ struct airoc_wifi_data {
 	struct gpio_callback host_oob_pin_cb;
 	uint8_t frame_buf[NET_ETH_MAX_FRAME_SIZE];
 #if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT)
-	wl_bss_info_t scan_bss_info;
 	void *supp_if_ctx;
 	void *hapd_if_ctx;
 	struct zep_wpa_supp_dev_callbk_fns airoc_wifi_wpa_supp_dev_callbk_fns;
-	struct wpa_scan_results supp_scan_res;
+	enum airoc_supp_scan_state supp_scan_state;
+	whd_scan_result_t supp_scan_result;
+	whd_ssid_t scan_ssids[WPAS_MAX_SCAN_SSIDS];
+	size_t scan_ssid_count;
+	size_t scan_ssid_index;
+	bool scan_passive;
+	bool scan_report;
+	size_t scan_result_count;
+	struct wpa_scan_res *scan_entries[32];
 	struct wpa_driver_set_key_params *key_params;
 	struct wpa_driver_capa capa;
 
@@ -95,6 +116,7 @@ struct airoc_wifi_data {
 	whd_auth_req_status_t sae_auth_req_info;
 	uint16_t chanspec;
 	uint16_t assoc_chanspec;
+	uint16_t assoc_channel;
 	uint8_t *mgmt_tx_data;
 	size_t mgmt_tx_data_len;
 	uint8_t bssid[6];
