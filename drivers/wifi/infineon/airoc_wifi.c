@@ -529,6 +529,11 @@ static void airoc_mgmt_init(struct net_if *iface)
 	struct airoc_wifi_data *data = dev->data;
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
 
+	if (!device_is_ready(dev)) {
+		LOG_ERR_DEVICE_NOT_READY(dev);
+		return;
+	}
+
 	eth_ctx->eth_if_type = L2_ETH_IF_TYPE_WIFI;
 	data->iface = iface;
 	airoc_wifi_iface = iface;
@@ -959,17 +964,6 @@ static int airoc_init(const struct device *dev)
 	cy_rslt_t whd_ret;
 	struct airoc_wifi_data *data = dev->data;
 
-	k_tid_t tid = k_thread_create(
-		&airoc_wifi_event_thread, airoc_wifi_event_stack,
-		CONFIG_AIROC_WIFI_EVENT_TASK_STACK_SIZE, (k_thread_entry_t)airoc_event_task, NULL,
-		NULL, NULL, CONFIG_AIROC_WIFI_EVENT_TASK_PRIO, K_INHERIT_PERMS, K_NO_WAIT);
-
-	if (!tid) {
-		LOG_ERR("ERROR spawning tx thread");
-		return -EAGAIN;
-	}
-	k_thread_name_set(tid, "airoc_event");
-
 	whd_ret = airoc_wifi_init_primary(dev, &airoc_sta_if, &airoc_wifi_netif_if_default,
 					  &airoc_wifi_buffer_if_default);
 	if (whd_ret != CY_RSLT_SUCCESS) {
@@ -982,22 +976,35 @@ static int airoc_init(const struct device *dev)
 				link_events_handler, NULL, &sta_event_handler_index);
 	if (whd_ret != CY_RSLT_SUCCESS) {
 		LOG_ERR("whd_management_set_event_handler failed ret = %d \r\n", whd_ret);
-		return -EAGAIN;
+		ret = -EAGAIN;
+		goto fail;
 	}
 
 	ret = k_sem_init(&data->sema_common, 1, 1);
 	if (ret != 0) {
 		LOG_ERR("k_sem_init(sema_common) failure");
-		return ret;
+		goto fail;
 	}
 
 	ret = k_sem_init(&data->sema_scan, 0, 1);
 	if (ret != 0) {
 		LOG_ERR("k_sem_init(sema_scan) failure");
-		return ret;
+		goto fail;
 	}
 
+	k_tid_t tid = k_thread_create(
+		&airoc_wifi_event_thread, airoc_wifi_event_stack,
+		CONFIG_AIROC_WIFI_EVENT_TASK_STACK_SIZE, (k_thread_entry_t)airoc_event_task, NULL,
+		NULL, NULL, CONFIG_AIROC_WIFI_EVENT_TASK_PRIO, K_INHERIT_PERMS, K_NO_WAIT);
+
+	k_thread_name_set(tid, "airoc_event");
+
 	return 0;
+
+fail:
+	airoc_sta_if = NULL;
+	airoc_if = NULL;
+	return ret;
 }
 
 static const struct wifi_mgmt_ops airoc_wifi_mgmt = {
