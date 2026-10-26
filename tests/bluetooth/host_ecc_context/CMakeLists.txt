@@ -20,3 +20,11 @@ set_source_files_properties(${ZEPHYR_BASE}/subsys/bluetooth/host/ecc.c
 set_source_files_properties(${ZEPHYR_BASE}/subsys/bluetooth/host/smp.c
   DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
   PROPERTIES COMPILE_DEFINITIONS bt_pub_key_get=test_bt_pub_key_get)
+
+if(CONFIG_TEST_ATOMIC_OPERATIONS_C)
+  # smp.c also calls test_z_impl_atomic_or() of src/main.c instead of z_impl_atomic_or(), which
+  # delivers the key just before an atomic OR on request
+  set_property(SOURCE ${ZEPHYR_BASE}/subsys/bluetooth/host/smp.c
+    DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
+    APPEND PROPERTY COMPILE_DEFINITIONS z_impl_atomic_or=test_z_impl_atomic_or)
+endif()
