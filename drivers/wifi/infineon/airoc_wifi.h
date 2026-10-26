@@ -107,7 +107,7 @@ struct airoc_wifi_data {
 	bool scan_passive;
 	bool scan_report;
 	size_t scan_result_count;
-	struct wpa_scan_res *scan_entries[32];
+	struct wpa_scan_res *scan_entries[CONFIG_AIROC_WIFI_MAX_SCAN_RESULTS];
 	struct wpa_driver_set_key_params *key_params;
 	struct wpa_driver_capa capa;
 

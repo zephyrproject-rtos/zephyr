@@ -48,6 +48,17 @@ config AIROC_WIFI_EVENT_TASK_PRIO
 	int "Event Task Priority"
 	default 4
 
+config AIROC_WIFI_MAX_SCAN_RESULTS
+	int "Maximum cached scan results"
+	depends on WIFI_NM_WPA_SUPPLICANT
+	range 1 65535
+	default 32
+	help
+	  Maximum number of scan results retained for the host WPA supplicant.
+	  Additional results are discarded when the cache is full. Each entry
+	  reserves a pointer and allocates result metadata and information
+	  elements from the heap, so size the limit for the available memory.
+
 config AIROC_WLAN_MFG_FIRMWARE
 	bool "WLAN Manufacturing Firmware"
 	help
