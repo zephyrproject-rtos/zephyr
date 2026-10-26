@@ -853,79 +853,60 @@ static void airoc_event_handler(whd_event_data_t *event_data)
 		LOG_DBG("WLC_E_JOIN");
 		break;
 	case WLC_E_LINK:
-		if (event_header->status == WLC_E_STATUS_SUCCESS &&
-		    event_header->reason != WLC_E_LINK_DISASSOC) {
-			wifi_mgmt_raise_connect_result_event(data->iface, 0);
-			LOG_DBG("LINK UP");
-		} else if (event_header->reason == WLC_E_LINK_DISASSOC) {
+		if (event_header->status != WLC_E_STATUS_SUCCESS ||
+		    (event_header->flags & BIT(0)) == 0U) {
 			if (data->is_sta_connected) {
 				data->is_sta_connected = false;
+				net_if_dormant_on(airoc_wifi_iface);
+				memset(&event, 0, sizeof(event));
+				event.disassoc_info.addr = data->bssid;
+				data->airoc_wifi_wpa_supp_dev_callbk_fns.disassoc(data->supp_if_ctx,
+										  &event);
 			}
-			LOG_DBG("LINK DOWN");
-		} else {
-			LOG_DBG("Unhandled WLC_E_LINK status");
+			break;
 		}
-		break;
+		__fallthrough;
 	case WLC_E_ASSOC:
-		if (data->is_sta_connected == false) {
-			data->is_sta_connected = true;
-			net_if_dormant_off(airoc_wifi_iface);
-			memset(&event, 0, sizeof(event));
-			event.assoc_info.addr = data->bssid;
-			event.assoc_info.authorized = 0;
-			event.assoc_info.freq = whd_channel2freq(data->assoc_channel);
-
-			if (!whd_get_assoc_ie_info(airoc_sta_if, &data->assoc_info)) {
-				if (data->assoc_info.req_ies > 0) {
-					event.assoc_info.req_ies = data->assoc_info.req_ies;
-					event.assoc_info.req_ies_len = data->assoc_info.req_ies_len;
-				}
-
-				if (data->assoc_info.resp_ies > 0) {
-					event.assoc_info.resp_ies = data->assoc_info.resp_ies;
-					event.assoc_info.resp_ies_len =
-						data->assoc_info.resp_ies_len;
-				}
-			}
-			data->airoc_wifi_wpa_supp_dev_callbk_fns.assoc_resp(
-				data->supp_if_ctx, &event, WLAN_STATUS_SUCCESS);
-		} else {
-			LOG_DBG("WLC_E_ASSOC - STA might be already connected");
-		}
-		break;
 	case WLC_E_EAPOL_MSG:
-		/* Send associated evet to supp, if its not done */
-		if (data->is_sta_connected == false) {
+		if (!data->is_sta_connected && event_header->status == WLC_E_STATUS_SUCCESS) {
 			data->is_sta_connected = true;
 			net_if_dormant_off(airoc_wifi_iface);
+			wl_bss_info_t bss;
+			whd_security_t security;
+
+			if (event_header->event_type != WLC_E_EAPOL_MSG) {
+				memcpy(data->bssid, event_header->addr.octet, sizeof(data->bssid));
+			}
+
 			memset(&event, 0, sizeof(event));
 			event.assoc_info.addr = data->bssid;
-			event.assoc_info.authorized = 0;
-			event.assoc_info.freq = whd_channel2freq(data->assoc_channel);
-
-			if (!whd_get_assoc_ie_info(airoc_sta_if, &data->assoc_info)) {
-				if (data->assoc_info.req_ies > 0) {
-					event.assoc_info.req_ies = data->assoc_info.req_ies;
-					event.assoc_info.req_ies_len = data->assoc_info.req_ies_len;
-				}
-
-				if (data->assoc_info.resp_ies > 0) {
-					event.assoc_info.resp_ies = data->assoc_info.resp_ies;
-					event.assoc_info.resp_ies_len =
-						data->assoc_info.resp_ies_len;
-				}
+			if (whd_wifi_get_ap_info(airoc_sta_if, &bss, &security) == WHD_SUCCESS) {
+				memcpy(data->bssid, bss.BSSID.octet, sizeof(data->bssid));
+				event.assoc_info.freq = whd_channel2freq(bss.ctl_ch);
 			}
+
+			if (whd_get_assoc_ie_info(airoc_sta_if, &data->assoc_info) == WHD_SUCCESS) {
+				event.assoc_info.req_ies = data->assoc_info.req_ies;
+				event.assoc_info.req_ies_len = data->assoc_info.req_ies_len;
+				event.assoc_info.resp_ies = data->assoc_info.resp_ies;
+				event.assoc_info.resp_ies_len = data->assoc_info.resp_ies_len;
+			}
+
+			/* The supplicant reports connection success after the WPA handshake. */
 			data->airoc_wifi_wpa_supp_dev_callbk_fns.assoc_resp(
 				data->supp_if_ctx, &event, WLAN_STATUS_SUCCESS);
-		} else {
-			LOG_DBG("WLC_E_EAPOL_MSG - STA already associated\n");
 		}
-		/* No need to handle EAPOL packets here, as it is send to supplicant as L2 packet */
 		break;
 	case WLC_E_DEAUTH_IND:
 	case WLC_E_DISASSOC_IND:
 		if (data->is_sta_connected) {
 			data->is_sta_connected = false;
+			net_if_dormant_on(airoc_wifi_iface);
+			memset(&event, 0, sizeof(event));
+			event.disassoc_info.addr = data->bssid;
+			event.disassoc_info.reason_code = event_header->reason;
+			data->airoc_wifi_wpa_supp_dev_callbk_fns.disassoc(data->supp_if_ctx,
+									  &event);
 		}
 		break;
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
