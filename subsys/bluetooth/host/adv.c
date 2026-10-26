@@ -17,6 +17,7 @@
 #include "conn_internal.h"
 #include "id.h"
 #include "scan.h"
+#include "adv.h"
 
 #include "common/bt_str.h"
 
@@ -233,6 +234,8 @@ static struct bt_le_ext_adv *adv_new(void)
 		return NULL;
 	}
 
+	/* A timeout armed after the previous advertising ended can still be scheduled */
+	bt_le_lim_adv_cancel_timeout(adv);
 	(void)memset(adv, 0, sizeof(*adv));
 	atomic_set_bit(adv_pool[i].flags, BT_ADV_CREATED);
 	adv->handle = i;
@@ -1067,12 +1070,18 @@ int bt_le_adv_start_legacy(struct bt_le_ext_adv *adv,
 		if (err) {
 			if (err == -ENOMEM && !dir_adv &&
 			    !(param->options & BT_LE_ADV_OPT_ONE_TIME)) {
+				bt_le_lim_adv_cancel_timeout(adv);
 				goto set_adv_state;
 			}
 
 			return err;
 		}
 	}
+
+	/* Advertising that ended can have left its timeout scheduled. Cancelled this late, as
+	 * a start that fails earlier leaves advertising paused for an address update as it was.
+	 */
+	bt_le_lim_adv_cancel_timeout(adv);
 
 	err = bt_le_adv_set_enable(adv, true);
 	if (err) {
@@ -1315,12 +1324,16 @@ int bt_le_adv_start_ext(struct bt_le_ext_adv *adv,
 		if (err) {
 			if (err == -ENOMEM && !dir_adv &&
 			    !(param->options & BT_LE_ADV_OPT_ONE_TIME)) {
+				bt_le_lim_adv_cancel_timeout(adv);
 				goto set_adv_state;
 			}
 
 			return err;
 		}
 	}
+
+	/* The set can be one that bt_le_adv_start() used before */
+	bt_le_lim_adv_cancel_timeout(adv);
 
 	err = bt_le_adv_set_enable_ext(adv, true, &start_param);
 	if (err) {
