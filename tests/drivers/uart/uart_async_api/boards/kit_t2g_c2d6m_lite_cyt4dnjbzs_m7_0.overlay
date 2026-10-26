@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&dma1 {
+	status = "okay";
+};
+
+&trigmux {
+	status = "okay";
+};
+
+&peri0_group1_16bit_2 {
+	status = "okay";
+};
+
+dut: &uart9 {
+	clocks = <&peri0_group1_16bit_2>;
+	dmas = <&dma1 34 IFX_TRIGMUX_1TO1_ON>, <&dma1 35 IFX_TRIGMUX_1TO1_ON>;
+	dma-names = "tx", "rx";
+	status = "okay";
+};
