@@ -1646,6 +1646,15 @@ void *airoc_wifi_wpa_supp_dev_init(void *supp_drv_if_ctx, const char *iface_name
 
 int airoc_wifi_wpa_supp_get_capa(void *if_priv, struct wpa_driver_capa *capa)
 {
+	uint32_t fwcap;
+	uint32_t sup_wpa;
+	whd_result_t ret;
+
+	ret = whd_wifi_get_fwcap(airoc_sta_if, &fwcap);
+	if (ret != WHD_SUCCESS) {
+		return -EIO;
+	}
+
 	memset(capa, 0, sizeof(*capa));
 
 	capa->key_mgmt = WPA_DRIVER_CAPA_KEY_MGMT_WPA | WPA_DRIVER_CAPA_KEY_MGMT_WPA2 |
@@ -1664,6 +1673,23 @@ int airoc_wifi_wpa_supp_get_capa(void *if_priv, struct wpa_driver_capa *capa)
 
 	capa->flags = WPA_DRIVER_FLAGS_KEY_MGMT_OFFLOAD | WPA_DRIVER_FLAGS_SAE |
 		      WPA_DRIVER_FLAGS_SET_KEYS_AFTER_ASSOC_DONE;
+
+	if ((fwcap & (BIT(WHD_FWCAP_SAE) | BIT(WHD_FWCAP_SAE_EXT))) == 0U) {
+		capa->key_mgmt &= ~WPA_DRIVER_CAPA_KEY_MGMT_SAE;
+		capa->flags &= ~WPA_DRIVER_FLAGS_SAE;
+	}
+
+	if ((fwcap & BIT(WHD_FWCAP_GCMP)) == 0U) {
+		capa->enc &= ~(WPA_DRIVER_CAPA_ENC_GCMP | WPA_DRIVER_CAPA_ENC_GCMP_256 |
+			       WPA_DRIVER_CAPA_ENC_BIP_GMAC_128 | WPA_DRIVER_CAPA_ENC_BIP_GMAC_256);
+	}
+
+	ret = whd_wifi_get_iovar_value(airoc_sta_if, IOVAR_STR_SUP_WPA, &sup_wpa);
+	if (ret == WHD_WLAN_UNSUPPORTED) {
+		capa->flags &= ~WPA_DRIVER_FLAGS_KEY_MGMT_OFFLOAD;
+	} else if (ret != WHD_SUCCESS) {
+		return -EIO;
+	}
 
 #if defined(CONFIG_IFX_WIFI_SOFTAP_SUPPORT)
 	capa->flags |= WPA_DRIVER_FLAGS_AP;
