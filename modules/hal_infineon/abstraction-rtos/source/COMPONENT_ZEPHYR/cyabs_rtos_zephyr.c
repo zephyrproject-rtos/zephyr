@@ -91,7 +91,7 @@ cy_rslt_t cy_rtos_create_thread(cy_thread_t *thread, cy_thread_entry_fn_t entry_
 
 	if ((thread == NULL) || (stack_size < CY_RTOS_MIN_STACK_SIZE)) {
 		status = CY_RTOS_BAD_PARAM;
-	} else if ((stack != NULL) && (0 != (((uint32_t)stack) & CY_RTOS_ALIGNMENT_MASK))) {
+	} else if ((stack != NULL) && (0 != (((uintptr_t)stack) & CY_RTOS_ALIGNMENT_MASK))) {
 		status = CY_RTOS_ALIGNMENT_ERROR;
 	} else {
 		void *stack_alloc = NULL;
