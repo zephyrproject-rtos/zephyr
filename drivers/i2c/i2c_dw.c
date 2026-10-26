@@ -51,6 +51,8 @@ LOG_MODULE_REGISTER(i2c_dw);
 
 #include "i2c-priv.h"
 
+#define I2C_DW_ATOMIC_MAX_READ_LEN 8U
+
 /*
  * @param dev: DW I2C device instance
  * @param wrapper_dev: Callers device instance
@@ -844,6 +846,92 @@ bool i2c_dw_is_busy(const struct device *dev)
 	return false;
 }
 
+static int i2c_dw_atomic_write_read(const struct device *dev, const struct i2c_msg *write_msg,
+				    const struct i2c_msg *read_msg)
+{
+	const struct i2c_dw_rom_config *const rom = dev->config;
+	struct i2c_dw_dev_config *const dw = dev->data;
+	union ic_comp_param_1_register ic_comp_param_1;
+	mm_reg_t reg_base = DEVICE_MMIO_GET(dev);
+	uint32_t tx_buffer_depth;
+	uint32_t rx_buffer_depth;
+	uint32_t cmd;
+	int ret;
+
+	ic_comp_param_1.raw = read_comp_param_1(reg_base);
+	tx_buffer_depth = ic_comp_param_1.bits.tx_buffer_depth + 1U;
+	rx_buffer_depth = ic_comp_param_1.bits.rx_buffer_depth + 1U;
+
+	if (((1U + read_msg->len) > tx_buffer_depth) || (read_msg->len > rx_buffer_depth)) {
+		return -ENOTSUP;
+	}
+
+	if (read_txflr(reg_base) > 0U) {
+		return -EBUSY;
+	}
+
+	dw->xfr_buf = read_msg->buf;
+	dw->xfr_len = read_msg->len;
+	dw->rx_pending = read_msg->len;
+	dw->request_bytes = 0U;
+	dw->state = (dw->state & ~(I2C_DW_CMD_SEND | I2C_DW_CMD_RECV)) | I2C_DW_CMD_RECV;
+	dw->xfr_flags = read_msg->flags;
+
+	set_bit_enable_block(reg_base);
+
+	cmd = write_msg->buf[0];
+	if (i2c_is_restart_op(write_msg)) {
+		cmd |= IC_DATA_CMD_RESTART;
+	}
+	write_cmd_data(cmd, reg_base);
+
+	for (uint8_t i = 0U; i < read_msg->len; i++) {
+		cmd = IC_DATA_CMD_CMD;
+		if (i == 0U) {
+			cmd |= IC_DATA_CMD_RESTART;
+		}
+		if ((i == (read_msg->len - 1U)) && i2c_is_stop_op(read_msg)) {
+			cmd |= IC_DATA_CMD_STOP;
+		}
+		write_cmd_data(cmd, reg_base);
+	}
+
+	read_clr_tx_abrt(reg_base);
+
+	write_intr_mask((DW_ENABLE_TX_INT_I2C_CONTROLLER | DW_ENABLE_RX_INT_I2C_CONTROLLER),
+			reg_base);
+
+	clear_bit_enable_block(reg_base);
+
+	ret = k_sem_take(&dw->device_sync_sem, rom->transfer_timeout);
+	if (ret != 0) {
+		if (test_bit_con_master_mode(reg_base)) {
+			set_bit_enable_abort(reg_base);
+			(void)k_sem_take(&dw->device_sync_sem, K_MSEC(1));
+		}
+		write_intr_mask(DW_DISABLE_ALL_I2C_INT, reg_base);
+		read_clr_intr(reg_base);
+		k_sem_reset(&dw->device_sync_sem);
+		return -ETIMEDOUT;
+	}
+
+	write_intr_mask(DW_DISABLE_ALL_I2C_INT, reg_base);
+
+	if (((dw->state & I2C_DW_CMD_ERROR) != 0U) || (dw->xfr_len > 0U)) {
+		return -EIO;
+	}
+
+	if ((dw->state & (I2C_DW_SDA_STUCK | I2C_DW_SCL_STUCK)) != 0U) {
+		return -ETIME;
+	}
+
+	if ((dw->state & I2C_DW_NACK) != 0U) {
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int i2c_dw_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			   uint16_t target_address)
 {
@@ -929,6 +1017,20 @@ static int i2c_dw_transfer(const struct device *dev, struct i2c_msg *msgs, uint8
 	 */
 	pm_device_busy_set(dev);
 
+	/*
+	 * Execute a 1-byte write followed by a bounded read with STOP atomically
+	 * by pre-filling the TX FIFO while transmission is blocked, preventing
+	 * preemption between the write and read phases.
+	 */
+	if ((num_msgs == 2U) && !i2c_is_read_op(&msgs[0]) && !i2c_is_stop_op(&msgs[0]) &&
+	    i2c_is_read_op(&msgs[1]) && i2c_is_stop_op(&msgs[1]) && (msgs[0].len == 1U) &&
+	    (msgs[1].len > 0U) && (msgs[1].len <= I2C_DW_ATOMIC_MAX_READ_LEN)) {
+		ret = i2c_dw_atomic_write_read(dev, &msgs[0], &msgs[1]);
+		if (ret != -ENOTSUP) {
+			goto done;
+		}
+	}
+
 	/* Process all the messages */
 	while (msg_left > 0) {
 		/* Workaround for I2C scanner as DW HW does not support 0 byte transfers.*/
@@ -1008,6 +1110,7 @@ static int i2c_dw_transfer(const struct device *dev, struct i2c_msg *msgs, uint8
 		msg_left--;
 	}
 
+done:
 	pm_device_busy_clear(dev);
 
 	if (IS_ENABLED(CONFIG_I2C_DW_PM_POLICY_STATE_LOCK)) {
