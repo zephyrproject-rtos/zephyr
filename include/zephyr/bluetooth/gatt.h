@@ -17,7 +17,7 @@
  *          information, see @ref bt_gatt_client and @ref bt_gatt_server.
  * @defgroup bt_gatt Generic Attribute Profile (GATT)
  * @since 1.0
- * @version 1.1.0
+ * @version 2.0.0
  * @ingroup bluetooth
  * @{
  */
@@ -537,14 +537,6 @@ struct bt_gatt_authorization_cb {
  * If set, permits indications of a Characteristic Value with acknowledgment.
  */
 #define BT_GATT_CHRC_INDICATE			0x20
-/**
- *  @brief Characteristic Authenticated Signed Writes property.
- *
- *  @deprecated  This API is deprecated.
- *
- *  If set, permits signed writes to the Characteristic Value.
- */
-#define BT_GATT_CHRC_AUTH			0x40 __DEPRECATED_MACRO
 /**
  *  @brief Characteristic Extended Properties property.
  *
