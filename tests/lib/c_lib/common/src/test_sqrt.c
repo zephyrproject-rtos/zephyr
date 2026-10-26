@@ -85,6 +85,9 @@ static int isnanf(float x)
 #define MAX_FLOAT_ERROR_PERCENT		(3.5e-5f)
 #define MAX_DOUBLE_ERROR_PERCENT	(4.5e-14)
 
+/**
+ * @brief Test single-precision square root accuracy
+ */
 ZTEST(libc_common, test_sqrtf)
 {
 	int i;
