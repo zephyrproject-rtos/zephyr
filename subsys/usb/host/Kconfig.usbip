@@ -69,6 +69,17 @@ config USBIP_SEGMENT_SIZE
 	  transfer may end with a short packet. 0 allocates each request whole
 	  from the USBIP pool.
 
+config USBIP_RECV_WINDOW
+	int "TCP receive window of an imported device's connection"
+	depends on NET_CONTEXT_RCVBUF
+	range 0 65535
+	default 0
+	help
+	  The receive window of a connection once it imports a device, for the
+	  OUT data of its requests, which may be larger than the window the
+	  other connections of the application get. 0 keeps the window of the
+	  network stack.
+
 config USBIP_READ_AHEAD
 	bool "Read ahead on bulk IN endpoints"
 	help
