@@ -14,3 +14,9 @@ target_sources(app PRIVATE src/main.c)
 set_source_files_properties(${ZEPHYR_BASE}/subsys/bluetooth/host/ecc.c
   DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
   PROPERTIES COMPILE_DEFINITIONS psa_generate_key=test_psa_generate_key)
+
+# smp.c calls test_bt_pub_key_get() of src/main.c instead of bt_pub_key_get(), which delivers the
+# key between the read and its use on request
+set_source_files_properties(${ZEPHYR_BASE}/subsys/bluetooth/host/smp.c
+  DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
+  PROPERTIES COMPILE_DEFINITIONS bt_pub_key_get=test_bt_pub_key_get)
