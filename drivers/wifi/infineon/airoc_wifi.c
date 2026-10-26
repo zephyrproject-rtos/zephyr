@@ -464,6 +464,10 @@ static int airoc_mgmt_send(const struct device *dev, struct net_pkt *pkt)
 	size_t pkt_len = net_pkt_get_len(pkt);
 	struct net_buf *buf = NULL;
 
+	if (pkt_len > sizeof(data->frame_buf)) {
+		return -EMSGSIZE;
+	}
+
 	/* Read the packet payload */
 	if (net_pkt_read(pkt, data->frame_buf, pkt_len) < 0) {
 		LOG_ERR("net_pkt_read failed");
@@ -483,14 +487,10 @@ static int airoc_mgmt_send(const struct device *dev, struct net_pkt *pkt)
 	/* Copy the buffer to network Buffer pointer */
 	(void)memcpy(buf->data, data->frame_buf, pkt_len);
 
-	/* Call WHD API to send out the Packet */
+	/* WHD owns the buffer, including when its transmit queue is full. */
 	ret = whd_network_send_ethernet_data(airoc_if, (void *)buf);
 	if (ret != CY_RSLT_SUCCESS) {
 		LOG_ERR("whd_network_send_ethernet_data failed");
-		/* WHD does not consume the buffer on a synchronous failure, so
-		 * release it here to avoid leaking it from the TX pool.
-		 */
-		airoc_wifi_buffer_release((whd_buffer_t)buf, WHD_NETWORK_TX);
 #if defined(CONFIG_NET_STATISTICS_WIFI)
 		data->stats.errors.tx++;
 #endif
@@ -2563,13 +2563,13 @@ static DEVICE_API(wifi_native, airoc_api) = {
 #ifndef CONFIG_WIFI_NM_WPA_SUPPLICANT
 NET_DEVICE_DT_INST_DEFINE(0, airoc_init, NULL, &airoc_wifi_data, &airoc_wifi_config,
 			  CONFIG_WIFI_INIT_PRIORITY, &airoc_api, ETHERNET_L2,
-			  NET_L2_GET_CTX_TYPE(ETHERNET_L2), WHD_LINK_MTU);
+			  NET_L2_GET_CTX_TYPE(ETHERNET_L2), NET_ETH_MTU);
 
 CONNECTIVITY_WIFI_MGMT_BIND(Z_DEVICE_DT_DEV_ID(DT_DRV_INST(0)));
 #else
 NET_DEVICE_INIT_INSTANCE(airoc_wifi_sta, "wlan0", 0, airoc_init, NULL, &airoc_wifi_data,
 			 &airoc_wifi_config, CONFIG_WIFI_INIT_PRIORITY, &airoc_api, ETHERNET_L2,
-			 NET_L2_GET_CTX_TYPE(ETHERNET_L2), WHD_LINK_MTU)
+			 NET_L2_GET_CTX_TYPE(ETHERNET_L2), NET_ETH_MTU)
 
 CONNECTIVITY_WIFI_MGMT_BIND(airoc_wifi_sta);
 #endif
