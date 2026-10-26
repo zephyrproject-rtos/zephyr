@@ -441,6 +441,7 @@ static void early_wake_usleep_entry(void *p1, void *p2, void *p3)
  *
  * @see k_usleep()
  * @see k_wakeup()
+ * @verifies ZEP-SRS-28-15
  */
 ZTEST(sleep, test_usleep_wakeup_returns_remaining)
 {
