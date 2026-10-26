@@ -48,6 +48,9 @@ static struct k_thread usbip_thread;
 /* How often a connection waiting for a command checks for the device removal */
 #define USBIP_IDLE_CHECK_MS	250
 
+/* How long a command waits for a reply sent as its data comes, before ending it */
+#define USBIP_STREAM_WAIT_MS	1000
+
 #ifdef CONFIG_USBIP_READ_AHEAD
 /* Bulk IN endpoint read ahead, its data waiting for the requests of the client */
 struct usbip_read_ahead_ep {
@@ -88,6 +91,11 @@ struct usbip_dev_ctx {
 	/* Address of the client, and uptime at the import */
 	struct net_sockaddr peer;
 	int64_t since;
+	/* A reply sent as its data comes: nothing else is sent until it ends */
+	struct usbip_seg *stream;
+	struct k_sem stream_end;
+	/* No reply may start to be sent as its data comes */
+	bool stream_hold;
 #ifdef CONFIG_USBIP_READ_AHEAD
 	struct usbip_read_ahead_ep ra;
 #endif
@@ -794,6 +802,11 @@ static bool usbip_ra_unlink(struct usbip_dev_ctx *const dev_ctx, const uint32_t 
 	return false;
 }
 
+static inline bool usbip_ra_idle(const struct usbip_dev_ctx *const dev_ctx)
+{
+	return dev_ctx->ra.ep == 0;
+}
+
 #else
 
 static inline bool usbip_ra_submit(struct usbip_dev_ctx *const dev_ctx,
@@ -812,6 +825,11 @@ static inline void usbip_ra_stop(struct usbip_dev_ctx *const dev_ctx)
 {
 }
 
+static inline bool usbip_ra_idle(const struct usbip_dev_ctx *const dev_ctx)
+{
+	return true;
+}
+
 #endif /* CONFIG_USBIP_READ_AHEAD */
 
 /*
@@ -824,13 +842,18 @@ struct usbip_seg {
 	/* Bytes transferred, and bytes of the transfer in flight */
 	uint32_t done;
 	uint32_t chunk;
+	/* Bytes sent to the client, if the data is sent as it comes */
+	uint32_t sent;
 	uint8_t ep;
 	bool external;
+	bool stream;
 	uint8_t data[];
 };
 
 BUILD_ASSERT(CONFIG_USBIP_SEGMENT_SIZE % 1024 == 0,
 	     "Only the last transfer of a segmented request may end with a short packet");
+
+#define BULK_ONLY_TRANSPORT	0x50
 
 static struct usbip_seg *usbip_seg_alloc(const size_t len)
 {
@@ -848,10 +871,135 @@ static struct usbip_seg *usbip_seg_alloc(const size_t len)
 
 	if (seg != NULL) {
 		seg->done = 0;
+		seg->sent = 0;
 		seg->external = external;
+		seg->stream = false;
 	}
 
 	return seg;
+}
+
+/* Whether an endpoint belongs to a Bulk-Only Transport mass storage interface */
+static bool usbip_ep_is_bot(struct usb_device *const udev, const uint8_t ep)
+{
+	const struct usb_cfg_descriptor *const cfg = udev->cfg_desc;
+	const uint8_t *p = (const uint8_t *)cfg;
+	const uint8_t *const end = p + sys_le16_to_cpu(cfg->wTotalLength);
+	const struct usb_if_descriptor *if_d = NULL;
+
+	while (p + sizeof(struct usb_desc_header) <= end && p[0] != 0U) {
+		const struct usb_desc_header *const dh = (const void *)p;
+
+		if (dh->bDescriptorType == USB_DESC_INTERFACE) {
+			if_d = (const void *)p;
+		} else if (dh->bDescriptorType == USB_DESC_ENDPOINT && if_d != NULL &&
+			   ((const struct usb_ep_descriptor *)p)->bEndpointAddress == ep) {
+			return if_d->bInterfaceClass == USB_BCC_MASS_STORAGE &&
+			       if_d->bInterfaceProtocol == BULK_ONLY_TRANSPORT;
+		}
+
+		p += dh->bLength;
+	}
+
+	return false;
+}
+
+static void usbip_seg_ret(const struct usbip_seg *const seg, struct usbip_return *const ret,
+			  const int status, const uint32_t length)
+{
+	const struct usbip_command *const cmd = &seg->cmd_nd->cmd;
+
+	memset(ret, 0, sizeof(*ret));
+	ret->hdr.command = net_htonl(USBIP_RET_SUBMIT);
+	ret->hdr.seqnum = net_htonl(cmd->hdr.seqnum);
+	ret->hdr.devid = net_htonl(cmd->hdr.devid);
+	ret->hdr.direction = net_htonl(cmd->hdr.direction);
+	ret->hdr.ep = net_htonl(seg->ep);
+	ret->submit.status = net_htonl(status);
+	ret->submit.actual_length = net_htonl(length);
+	ret->submit.start_frame = net_htonl(cmd->submit.start_frame);
+	ret->submit.numof_iso_pkts = net_htonl(0xFFFFFFFFUL);
+}
+
+/*
+ * Whether a read can be sent as its data comes: nothing else may be sent
+ * until it ends, so no other request may be pending.
+ */
+static bool usbip_stream_begin(struct usbip_seg *const seg)
+{
+	struct usbip_cmd_node *const cmd_nd = seg->cmd_nd;
+	struct usbip_dev_ctx *const dev_ctx = cmd_nd->ctx;
+	unsigned int key;
+	bool alone;
+
+	key = irq_lock();
+	alone = !dev_ctx->stream_hold && usbip_ra_idle(dev_ctx) &&
+		sys_dlist_peek_head(&dev_ctx->dlist) == &cmd_nd->node &&
+		sys_dlist_peek_tail(&dev_ctx->dlist) == &cmd_nd->node;
+	if (alone) {
+		k_sem_reset(&dev_ctx->stream_end);
+		dev_ctx->stream = seg;
+	}
+	irq_unlock(key);
+
+	return alone;
+}
+
+/*
+ * Keep replies from being sent as their data comes, and wait for the end of
+ * one in progress, whose device ends it early if it holds the data back for
+ * long. Called with no lock held: the completions go on meanwhile.
+ */
+static void usbip_stream_hold(struct usbip_dev_ctx *const dev_ctx, const bool hold)
+{
+	unsigned int key;
+
+	key = irq_lock();
+	dev_ctx->stream_hold = hold;
+	irq_unlock(key);
+
+	while (hold && dev_ctx->stream != NULL) {
+		if (k_sem_take(&dev_ctx->stream_end, K_MSEC(USBIP_STREAM_WAIT_MS)) == 0) {
+			continue;
+		}
+
+		k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
+		if (dev_ctx->stream != NULL) {
+			LOG_WRN("Reply to seqnum %u ends early",
+				dev_ctx->stream->cmd_nd->cmd.hdr.seqnum);
+			(void)uhc_ep_dequeue(usbip_uhs_ctx.dev, dev_ctx->stream->cmd_nd->xfer);
+		}
+		k_mutex_unlock(&dev_ctx->tx_lock);
+	}
+}
+
+/*
+ * Send the data of a mass storage read as each transfer completes, while the
+ * next one runs. The reply claims the requested length before the data is
+ * in. If the device ends the data stage early, the rest is filled, as the
+ * device itself may do (Bulk-Only Transport 1.0, 6.7.2), and the command
+ * status wrapper that follows tells the client.
+ */
+static int usbip_seg_stream(struct usbip_seg *const seg, const uint8_t *const data,
+			    const size_t len)
+{
+	const int connfd = seg->cmd_nd->ctx->connfd;
+	struct usbip_return ret;
+
+	if (seg->sent == 0) {
+		usbip_seg_ret(seg, &ret, 0, seg->cmd_nd->cmd.submit.length);
+		if (usbip_send(connfd, &ret, sizeof(ret)) != 0) {
+			return -errno;
+		}
+	}
+
+	if (usbip_send(connfd, data, len) != 0) {
+		return -errno;
+	}
+
+	seg->sent += len;
+
+	return 0;
 }
 
 static void usbip_seg_free(struct usbip_seg *const seg)
@@ -886,18 +1034,23 @@ static void usbip_seg_finish(struct usbip_seg *const seg, const int err)
 		goto seg_finish_free;
 	}
 
-	/* A request that fails reports the data transferred before */
-	if (err != -ECONNRESET) {
-		ret.hdr.command = net_htonl(USBIP_RET_SUBMIT);
-		ret.hdr.seqnum = net_htonl(cmd->hdr.seqnum);
-		ret.hdr.devid = net_htonl(cmd->hdr.devid);
-		ret.hdr.direction = net_htonl(cmd->hdr.direction);
-		ret.hdr.ep = net_htonl(seg->ep);
-		ret.submit.status = net_htonl(err);
-		ret.submit.actual_length = net_htonl(seg->done);
-		ret.submit.start_frame = net_htonl(cmd->submit.start_frame);
-		ret.submit.numof_iso_pkts = net_htonl(0xFFFFFFFFUL);
+	if (seg->stream) {
+		static const uint8_t fill[256];
 
+		/* The reply claimed the requested length */
+		while (seg->sent < cmd->submit.length) {
+			const size_t n = MIN(sizeof(fill), cmd->submit.length - seg->sent);
+
+			if (usbip_send(dev_ctx->connfd, fill, n) != 0) {
+				LOG_ERR("Send RET_SUBMIT failed, errno %d", errno);
+				break;
+			}
+
+			seg->sent += n;
+		}
+	} else if (err != -ECONNRESET) {
+		/* A request that fails reports the data transferred before */
+		usbip_seg_ret(seg, &ret, err, seg->done);
 		if (usbip_send(dev_ctx->connfd, &ret, sizeof(ret)) != 0 ||
 		    (USB_EP_DIR_IS_IN(seg->ep) && seg->done != 0 &&
 		     usbip_send(dev_ctx->connfd, seg->data, seg->done) != 0)) {
@@ -910,7 +1063,8 @@ static void usbip_seg_finish(struct usbip_seg *const seg, const int err)
 		ret.hdr.command = net_htonl(USBIP_RET_UNLINK);
 		ret.hdr.seqnum = net_htonl(cmd_nd->unlink_seqnum);
 		ret.hdr.devid = net_htonl(cmd->hdr.devid);
-		ret.unlink.status = net_htonl(err == -ECONNRESET ? -ECONNRESET : 0);
+		ret.unlink.status = net_htonl(err == -ECONNRESET && !seg->stream ?
+					      -ECONNRESET : 0);
 
 		if (usbip_send(dev_ctx->connfd, &ret, sizeof(ret)) != 0) {
 			LOG_ERR("Send RET_UNLINK failed, errno %d", errno);
@@ -918,6 +1072,11 @@ static void usbip_seg_finish(struct usbip_seg *const seg, const int err)
 	}
 
 seg_finish_free:
+	if (dev_ctx->stream == seg) {
+		dev_ctx->stream = NULL;
+		k_sem_give(&dev_ctx->stream_end);
+	}
+
 	k_mem_slab_free(&usbip_slab, (void *)cmd_nd);
 	usbip_seg_free(seg);
 }
@@ -974,17 +1133,19 @@ static int usbip_seg_cb(struct usb_device *const udev, struct uhc_transfer *cons
 	struct usbip_dev_ctx *const dev_ctx = cmd_nd->ctx;
 	struct net_buf *const buf = xfer->buf;
 	int err = xfer->err;
+	bool more = false;
 	size_t n = 0;
+	uint32_t at;
 
 	k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
 
 	if (USB_EP_DIR_IS_IN(seg->ep)) {
 		n = buf->len;
-		memcpy(&seg->data[seg->done], buf->data, n);
 	} else if (err == 0) {
 		n = seg->chunk;
 	}
 
+	at = seg->done;
 	seg->done += n;
 
 	/* Until a short packet, an error, or the end of the request */
@@ -992,16 +1153,30 @@ static int usbip_seg_cb(struct usb_device *const udev, struct uhc_transfer *cons
 		if (cmd_nd->unlinking || !usbip_session_open(cmd_nd)) {
 			err = -ECONNRESET;
 		} else {
+			/* The next transfer runs while the data of this one is handled */
 			err = usbip_seg_next(seg, udev);
-			if (err == 0) {
-				goto seg_cb_unlock;
-			}
+			more = err == 0;
 		}
 	}
 
-	usbip_seg_finish(seg, err);
+	if (USB_EP_DIR_IS_IN(seg->ep)) {
+		if (seg->stream && at == 0) {
+			seg->stream = more && usbip_stream_begin(seg);
+		}
 
-seg_cb_unlock:
+		if (seg->stream) {
+			if (usbip_seg_stream(seg, buf->data, n) != 0) {
+				LOG_ERR("Send RET_SUBMIT failed, errno %d", errno);
+			}
+		} else {
+			memcpy(&seg->data[at], buf->data, n);
+		}
+	}
+
+	if (!more) {
+		usbip_seg_finish(seg, err);
+	}
+
 	k_mutex_unlock(&dev_ctx->tx_lock);
 
 	net_buf_unref(buf);
@@ -1095,6 +1270,9 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	cmd_nd->session = dev_ctx->session;
 	cmd_nd->unlinking = false;
 
+	/* Its reply cannot go in the middle of one sent as its data comes */
+	usbip_stream_hold(dev_ctx, true);
+
 	/* The device cannot be removed until the transfer is queued */
 	k_mutex_lock(&dev_ctx->lock, K_FOREVER);
 
@@ -1103,6 +1281,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	} else {
 		if (usbip_ra_submit(dev_ctx, cmd_nd, ep, &setup)) {
 			/* Answered with data read ahead */
+			usbip_stream_hold(dev_ctx, false);
 			k_mutex_unlock(&dev_ctx->lock);
 			if (buf != NULL) {
 				net_buf_unref(buf);
@@ -1119,6 +1298,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 		if (seg != NULL) {
 			seg->cmd_nd = cmd_nd;
 			seg->ep = ep;
+			seg->stream = USB_EP_DIR_IS_IN(ep) && usbip_ep_is_bot(dev_ctx->udev, ep);
 			ret = usbip_seg_next(seg, dev_ctx->udev);
 		} else {
 			ret = usbip_submit_req(cmd_nd, ep, &setup, buf);
@@ -1131,6 +1311,7 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 		}
 	}
 
+	usbip_stream_hold(dev_ctx, false);
 	k_mutex_unlock(&dev_ctx->lock);
 
 	if (ret != 0) {
@@ -1202,7 +1383,11 @@ static int usbip_handle_unlink(struct usbip_dev_ctx *const dev_ctx,
 		ret = 0;
 	} else {
 		/* Completed already, and its RET_SUBMIT sent */
+		k_mutex_unlock(&dev_ctx->tx_lock);
+		usbip_stream_hold(dev_ctx, true);
+		k_mutex_lock(&dev_ctx->tx_lock, K_FOREVER);
 		ret = usbip_send(dev_ctx->connfd, &rsp, sizeof(rsp));
+		usbip_stream_hold(dev_ctx, false);
 	}
 
 	k_mutex_unlock(&dev_ctx->tx_lock);
@@ -1728,6 +1913,7 @@ static int usbip_init(void)
 		sys_dlist_init(&ctx->dlist);
 		IF_ENABLED(CONFIG_USBIP_READ_AHEAD, (sys_dlist_init(&ctx->ra.waiting);))
 		k_event_init(&ctx->event);
+		k_sem_init(&ctx->stream_end, 0, 1);
 	}
 
 	bus_ctx->uhs_ctx = &usbip_uhs_ctx;
