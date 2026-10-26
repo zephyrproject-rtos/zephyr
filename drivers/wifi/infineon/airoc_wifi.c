@@ -2847,6 +2847,86 @@ static const struct zep_wpa_supp_dev_ops airoc_wifi_wpa_drv_ops = {
 };
 #endif
 
+static int airoc_set_power_save(const struct device *dev, struct net_if *iface,
+				struct wifi_ps_params *params)
+{
+	struct airoc_wifi_data *data = dev->data;
+	whd_result_t ret;
+
+	if (airoc_sta_if == NULL) {
+		return -ENODEV;
+	}
+
+	if (iface != data->iface || data->is_ap_up || params->type != WIFI_PS_PARAM_STATE) {
+		params->fail_reason = WIFI_PS_PARAM_FAIL_OPERATION_NOT_SUPPORTED;
+		return -ENOTSUP;
+	}
+
+	switch (params->enabled) {
+	case WIFI_PS_ENABLED:
+		/* Use WHD's default 200 ms PM2 policy, matching Linux PM_FAST. */
+		ret = whd_wifi_enable_powersave_with_throughput(airoc_sta_if, 200U);
+		break;
+	case WIFI_PS_DISABLED:
+		ret = whd_wifi_disable_powersave(airoc_sta_if);
+		break;
+	default:
+		params->fail_reason = WIFI_PS_PARAM_FAIL_UNSPECIFIED;
+		return -EINVAL;
+	}
+
+	if (ret != WHD_SUCCESS) {
+		params->fail_reason = WIFI_PS_PARAM_FAIL_CMD_EXEC_FAIL;
+		LOG_ERR("Failed to set power save: %u", ret);
+		return -EIO;
+	}
+
+	return 0;
+}
+
+static int airoc_get_power_save_config(const struct device *dev, struct net_if *iface,
+				       struct wifi_ps_config *config)
+{
+	struct airoc_wifi_data *data = dev->data;
+	uint32_t mode;
+	uint32_t timeout_ms = 0U;
+	whd_result_t ret;
+
+	if (airoc_sta_if == NULL) {
+		return -ENODEV;
+	}
+
+	if (iface != data->iface || data->is_ap_up) {
+		return -ENOTSUP;
+	}
+
+	ret = whd_wifi_get_powersave_mode(airoc_sta_if, &mode);
+	if (ret != WHD_SUCCESS) {
+		LOG_ERR("Failed to get power save: %u", ret);
+		return -EIO;
+	}
+
+	/* PM2 return-to-sleep policy and WMM-PS are separate settings. */
+	if (mode != NO_POWERSAVE_MODE && mode != PM1_POWERSAVE_MODE && mode != PM2_POWERSAVE_MODE) {
+		return -ENOTSUP;
+	}
+
+	if (mode == PM2_POWERSAVE_MODE) {
+		ret = whd_wifi_get_iovar_value(airoc_sta_if, IOVAR_STR_PM2_SLEEP_RET, &timeout_ms);
+		if (ret != WHD_SUCCESS) {
+			LOG_ERR("Failed to get power save timeout: %u", ret);
+			return -EIO;
+		}
+	}
+
+	memset(config, 0, sizeof(*config));
+	config->ps_params.enabled = mode == NO_POWERSAVE_MODE ? WIFI_PS_DISABLED : WIFI_PS_ENABLED;
+	config->ps_params.mode = WIFI_PS_MODE_LEGACY;
+	config->ps_params.timeout_ms = timeout_ms;
+	config->ps_params.wakeup_mode = WIFI_PS_WAKEUP_MODE_DTIM;
+	return 0;
+}
+
 static const struct wifi_mgmt_ops airoc_wifi_mgmt = {
 	.scan = airoc_mgmt_scan,
 	.connect = airoc_mgmt_connect,
@@ -2854,6 +2934,8 @@ static const struct wifi_mgmt_ops airoc_wifi_mgmt = {
 	.ap_enable = airoc_mgmt_ap_enable,
 	.ap_disable = airoc_mgmt_ap_disable,
 	.iface_status = airoc_iface_status,
+	.set_power_save = airoc_set_power_save,
+	.get_power_save_config = airoc_get_power_save_config,
 #if defined(CONFIG_NET_STATISTICS_WIFI)
 	.get_stats = airoc_mgmt_wifi_stats,
 #endif
