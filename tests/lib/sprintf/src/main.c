@@ -820,12 +820,6 @@ ZTEST(sprintf, test_vfprintf)
 
 }
 
-/**
- *
- * @brief Test vprintf function
- *
- */
-
 static int WriteFrmtd_v(char *format, ...)
 {
 	int ret;
@@ -838,6 +832,11 @@ static int WriteFrmtd_v(char *format, ...)
 	return ret;
 }
 
+/**
+ *
+ * @brief Test vprintf function
+ *
+ */
 ZTEST(sprintf, test_vprintf)
 {
 	int ret;
@@ -911,7 +910,6 @@ ZTEST(sprintf, test_put_unsigned_char)
 /**
  *
  * @brief Test fwrite function
- *
  */
 ZTEST(sprintf, test_fwrite)
 {
