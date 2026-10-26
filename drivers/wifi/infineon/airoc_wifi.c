@@ -1316,17 +1316,6 @@ static int airoc_init(const struct device *dev)
 	cy_rslt_t whd_ret;
 	struct airoc_wifi_data *data = dev->data;
 
-	k_tid_t tid = k_thread_create(
-		&airoc_wifi_event_thread, airoc_wifi_event_stack,
-		CONFIG_AIROC_WIFI_EVENT_TASK_STACK_SIZE, (k_thread_entry_t)airoc_event_task, NULL,
-		NULL, NULL, CONFIG_AIROC_WIFI_EVENT_TASK_PRIO, K_INHERIT_PERMS, K_NO_WAIT);
-
-	if (!tid) {
-		LOG_ERR("ERROR spawning tx thread");
-		return -EAGAIN;
-	}
-	k_thread_name_set(tid, "airoc_event");
-
 	whd_ret = airoc_wifi_init_primary(dev, &airoc_sta_if, &airoc_wifi_netif_if_default,
 					  &airoc_wifi_buffer_if_default);
 	if (whd_ret != CY_RSLT_SUCCESS) {
@@ -1339,19 +1328,20 @@ static int airoc_init(const struct device *dev)
 		airoc_sta_if, sta_link_events, link_events_handler, NULL, &sta_event_handler_index);
 	if (whd_ret != CY_RSLT_SUCCESS) {
 		LOG_ERR("whd_management_set_event_handler failed ret = %d \r\n", whd_ret);
-		return -EAGAIN;
+		ret = -EAGAIN;
+		goto fail;
 	}
 
 	ret = k_sem_init(&data->sema_common, 1, 1);
 	if (ret != 0) {
 		LOG_ERR("k_sem_init(sema_common) failure");
-		return ret;
+		goto fail;
 	}
 
 	ret = k_sem_init(&data->sema_scan, 0, 1);
 	if (ret != 0) {
 		LOG_ERR("k_sem_init(sema_scan) failure");
-		return ret;
+		goto fail;
 	}
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
@@ -1372,11 +1362,24 @@ static int airoc_init(const struct device *dev)
 		}
 
 		LOG_ERR("assoc_info allocation memory failure");
-		return -ENOMEM;
+		ret = -ENOMEM;
+		goto fail;
 	}
 #endif
 
+	k_tid_t tid = k_thread_create(
+		&airoc_wifi_event_thread, airoc_wifi_event_stack,
+		CONFIG_AIROC_WIFI_EVENT_TASK_STACK_SIZE, (k_thread_entry_t)airoc_event_task, NULL,
+		NULL, NULL, CONFIG_AIROC_WIFI_EVENT_TASK_PRIO, K_INHERIT_PERMS, K_NO_WAIT);
+
+	k_thread_name_set(tid, "airoc_event");
+
 	return 0;
+
+fail:
+	airoc_sta_if = NULL;
+	airoc_if = NULL;
+	return ret;
 }
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT
