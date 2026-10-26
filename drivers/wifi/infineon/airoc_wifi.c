@@ -1556,7 +1556,7 @@ int airoc_wifi_wpa_supp_get_scan_results2(void *if_priv)
 								       data->scan_result.ie_len);
 
 	if (r == NULL) {
-		LOG_ERR("%s: allocation failed, size=%u", __func__, sizeof(struct wpa_scan_res));
+		LOG_ERR("%s: allocation failed, size=%zu", __func__, sizeof(struct wpa_scan_res));
 		return WHD_MALLOC_FAILURE;
 	}
 
@@ -1612,7 +1612,7 @@ int airoc_wifi_wpa_supp_set_key(void *if_priv, const unsigned char *ifname, enum
 		}
 		wsec_key.len = htod32(key_len);
 		if (wsec_key.len > sizeof(wsec_key.data)) {
-			LOG_ERR("Invalid key length %d", key_len);
+			LOG_ERR("Invalid key length %zu", key_len);
 			ret = -EAGAIN;
 			return ret;
 		}
@@ -2075,7 +2075,7 @@ static int whd_connect(struct airoc_wifi_data *data, struct wpa_driver_associate
 
 	ssid_params = (wlc_ssid_t *)whd_mem_malloc(sizeof(wlc_ssid_t));
 	if (ssid_params == NULL) {
-		LOG_ERR("%s: allocation failed, size=%u", __func__, sizeof(wlc_ssid_t));
+		LOG_ERR("%s: allocation failed, size=%zu", __func__, sizeof(wlc_ssid_t));
 		return WHD_MALLOC_FAILURE;
 	}
 
