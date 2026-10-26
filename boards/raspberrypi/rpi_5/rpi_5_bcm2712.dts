@@ -110,6 +110,10 @@
 	pinctrl-0 = <&sdio2_default>;
 	pinctrl-names = "default";
 	status = "okay";
+
+	wifi: wifi {
+		compatible = "infineon,airoc-wifi";
+	};
 };
 
 &gio {
