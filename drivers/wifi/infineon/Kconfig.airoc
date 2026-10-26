@@ -99,6 +99,11 @@ config CYW4343W
 	help
 	  Enable Infineon AIROC CYW4343W Wi-Fi connectivity.
 
+config CYW43455
+	bool "CYW43455"
+	help
+	  Enable the SDIO CYW43455 Wi-Fi 5 combo device.
+
 config CYW4373
 	bool "CYW4373"
 	help
