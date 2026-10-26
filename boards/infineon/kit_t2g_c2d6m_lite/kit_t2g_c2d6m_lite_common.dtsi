@@ -84,6 +84,12 @@ uart9: &scb9_uart {
 	/* UART pins */
 	pinctrl-0 = <&p29_0_scb9_uart_rx &p29_1_scb9_uart_tx>;
 	pinctrl-names = "default";
+	dmas = <&dma1 34 IFX_TRIGMUX_1TO1_ON>, <&dma1 35 IFX_TRIGMUX_1TO1_ON>;
+	dma-names = "tx", "rx";
+};
+
+&trigmux {
+	status = "okay";
 };
 
 &gpio_prt7 {
