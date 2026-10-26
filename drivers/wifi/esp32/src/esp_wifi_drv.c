@@ -1045,6 +1045,10 @@ static void esp_wifi_handle_sta_disconnect_event(void *event_data)
 		return;
 	}
 
+	if (esp32_data.state == ESP32_STA_CONNECTED && event->reason != WIFI_REASON_ASSOC_LEAVE) {
+		LOG_WRN("Link lost, reason %u, RSSI %d", event->reason, event->rssi);
+	}
+
 #if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
 	if (roaming) {
 		/* The supplicant reconnects on its own; bound the wait. */
