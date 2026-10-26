@@ -259,6 +259,7 @@ static int phy_mc_vsc8541_get_speed(const struct device *dev, struct phy_link_st
 	}
 
 	if ((link1000_status & BIT(12)) != 0U) {
+		LOG_INF("PHY Link speed 1000 Mb, %s duplex", is_duplex ? "full" : "half");
 		state->speed = is_duplex ? LINK_FULL_1000BASE : LINK_HALF_1000BASE;
 		return 0; /* no need to check lower speeds */
 	}
@@ -269,6 +270,7 @@ static int phy_mc_vsc8541_get_speed(const struct device *dev, struct phy_link_st
 	}
 
 	if ((link100_status & BIT(12)) != 0U) {
+		LOG_INF("PHY Link speed 100 Mb, %s duplex", is_duplex ? "full" : "half");
 		state->speed = is_duplex ? LINK_FULL_100BASE : LINK_HALF_100BASE;
 		return 0; /* no need to check lower speeds */
 	}
@@ -279,6 +281,7 @@ static int phy_mc_vsc8541_get_speed(const struct device *dev, struct phy_link_st
 	}
 
 	if ((link10_status & BIT(6)) != 0U) {
+		LOG_INF("PHY Link speed 10 Mb, %s duplex", is_duplex ? "full" : "half");
 		state->speed = is_duplex ? LINK_FULL_10BASE : LINK_HALF_10BASE;
 	} else {
 		state->speed = 0; /* no link */
@@ -357,12 +360,14 @@ static int phy_mc_vsc8541_get_link(const struct device *dev, struct phy_link_sta
 	}
 
 	if (hasLink && auto_negotiation_finished) {
+		LOG_INF("PHY is up");
 		state->is_up = true;
 		ret = phy_mc_vsc8541_get_speed(dev, state);
 		if (ret < 0) {
 			return ret;
 		}
 	} else {
+		LOG_INF("PHY is down");
 		state->is_up = false;
 		state->speed = 0;
 	}
@@ -430,6 +435,9 @@ static int phy_mc_vsc8541_read(const struct device *dev, uint16_t reg_addr, uint
 read_end:
 	k_mutex_unlock(&dev_data->mutex);
 
+	LOG_DBG("Read 0x%x from phy (%d) page:register (%d:%d), return %d",
+		*data, cfg->addr, page, reg_addr, ret);
+
 	return ret;
 }
 
@@ -481,6 +489,8 @@ static int phy_mc_vsc8541_write(const struct device *dev, uint16_t reg_addr, uin
 write_end:
 	k_mutex_unlock(&dev_data->mutex);
 
+	LOG_DBG("Write 0x%x to phy (%d) page:register (%d:%d) return %d",
+		data, cfg->addr, page, reg_addr, ret);
 	return ret;
 }
 
