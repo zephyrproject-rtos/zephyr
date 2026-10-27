@@ -200,12 +200,33 @@ static __ramfunc void flash_ftfx_run_command(FTFx_REG8_ACCESS_TYPE ftfx_fstat)
 
 struct flash_priv {
 	flash_config_t config;
+#ifdef CONFIG_MULTITHREADING
 	/*
 	 * HACK: flash write protection is managed in software.
 	 */
 	struct k_sem write_lock;
+#endif
 	uint32_t pflash_block_base;
 };
+
+static inline int flash_mcux_lock(struct flash_priv *priv)
+{
+#ifdef CONFIG_MULTITHREADING
+	return k_sem_take(&priv->write_lock, K_FOREVER);
+#else
+	ARG_UNUSED(priv);
+	return 0;
+#endif
+}
+
+static inline void flash_mcux_unlock(struct flash_priv *priv)
+{
+#ifdef CONFIG_MULTITHREADING
+	k_sem_give(&priv->write_lock);
+#else
+	ARG_UNUSED(priv);
+#endif
+}
 
 static const struct flash_parameters flash_mcux_parameters = {
 #if DT_NODE_HAS_PROP(SOC_NV_FLASH_NODE, write_block_size)
@@ -233,7 +254,7 @@ static int flash_mcux_erase(const struct device *dev, off_t offset,
 	status_t rc;
 	unsigned int key;
 
-	if (k_sem_take(&priv->write_lock, K_FOREVER)) {
+	if (flash_mcux_lock(priv)) {
 		return -EACCES;
 	}
 
@@ -252,7 +273,7 @@ static int flash_mcux_erase(const struct device *dev, off_t offset,
 
 	irq_unlock(key);
 
-	k_sem_give(&priv->write_lock);
+	flash_mcux_unlock(priv);
 
 	return (rc == kStatus_Success) ? 0 : -EINVAL;
 }
@@ -343,7 +364,7 @@ static int flash_mcux_write(const struct device *dev, off_t offset,
 	status_t rc;
 	unsigned int key;
 
-	if (k_sem_take(&priv->write_lock, K_FOREVER)) {
+	if (flash_mcux_lock(priv)) {
 		return -EACCES;
 	}
 
@@ -362,7 +383,7 @@ static int flash_mcux_write(const struct device *dev, off_t offset,
 
 	irq_unlock(key);
 
-	k_sem_give(&priv->write_lock);
+	flash_mcux_unlock(priv);
 
 	return (rc == kStatus_Success) ? 0 : -EINVAL;
 }
@@ -415,7 +436,9 @@ static int flash_mcux_init(const struct device *dev)
 	uint32_t pflash_block_base;
 	status_t rc;
 
+#ifdef CONFIG_MULTITHREADING
 	k_sem_init(&priv->write_lock, 1, 1);
+#endif
 
 	rc = FLASH_Init(&priv->config);
 
