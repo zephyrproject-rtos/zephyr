@@ -540,6 +540,7 @@ SECTIONS
 
   .dram0.data_end :
   {
+    . = ALIGN(4);
     __data_end = ABSOLUTE(.);
     _data_end = ABSOLUTE(.);
   } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
