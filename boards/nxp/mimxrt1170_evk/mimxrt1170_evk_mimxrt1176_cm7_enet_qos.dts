@@ -12,14 +12,6 @@
  * but is disabled as well, so that ENET_QOS is the default interface.
  */
 
-&enet1g_mac {
-	status = "disabled";
-};
-
-&enet_mac {
-	status = "disabled";
-};
-
 &enet {
 	status = "disabled";
 };

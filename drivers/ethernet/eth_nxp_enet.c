@@ -11,7 +11,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#define DT_DRV_COMPAT nxp_enet_mac
+#define DT_DRV_COMPAT nxp_enet
 
 /* Set up logging module for this driver */
 #define LOG_MODULE_NAME eth_nxp_enet_mac
@@ -68,20 +68,6 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
 #define RING_ID 0
 
-/* The longest frame of the network stack, with a VLAN and a DSA tag when enabled, and its FCS */
-#define ETH_NXP_ENET_MAX_FRAMELEN (NET_ETH_MAX_FRAME_SIZE + ENET_FRAME_CRC_LEN)
-#define ETH_NXP_ENET_BUFFER_SIZE \
-		ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
-
-#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
-/* A descriptor takes one net buffer, so a frame takes this many. */
-#define NXP_ENET_RX_BUFF_SIZE CONFIG_NET_BUF_DATA_SIZE
-#define NXP_ENET_RX_FRAME_BUFS \
-	DIV_ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, NXP_ENET_RX_BUFF_SIZE)
-#else
-#define NXP_ENET_RX_BUFF_SIZE ETH_NXP_ENET_BUFFER_SIZE
-#endif
-
 enum mac_address_source {
 	MAC_ADDR_SOURCE_UNIQUE,
 	MAC_ADDR_SOURCE_FUSED,
@@ -89,9 +75,10 @@ enum mac_address_source {
 };
 
 struct nxp_enet_mac_config {
-	const struct device *module_dev;
+	DEVICE_MMIO_ROM;
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
+	const struct pinctrl_dev_config *pincfg;
 
 	struct net_eth_mac_config mac_cfg;
 
@@ -102,43 +89,8 @@ struct nxp_enet_mac_config {
 	uint8_t phy_mode;
 	void (*irq_config_func)(void);
 	const struct device *phy_dev;
-#ifdef CONFIG_MDIO_NXP_ENET
-	const struct device *mdio;
-#endif
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
 	const struct device *ptp_clock;
-#endif
-};
-
-struct nxp_enet_mac_data {
-	ENET_Type *base;
-	struct net_if *iface;
-	uint8_t mac_addr[6];
-	enet_handle_t enet_handle;
-	struct k_sem tx_buf_sem;
-	struct k_work rx_work;
-	struct k_work_delayable rx_resume_work;
-	const struct device *dev;
-	struct k_sem rx_thread_sem;
-#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
-	struct k_mutex rx_frame_buf_mutex;
-#endif
-#ifdef CONFIG_PTP_CLOCK_NXP_ENET
-	struct nxp_enet_ptp_data ptp;
-#endif
-	uint8_t *tx_frame_buf;
-#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
-	uint8_t *rx_frame_buf;
-#endif
-#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
-	/*
-	 * The buffers out with the DMA: one per descriptor, plus a frame's
-	 * worth, since the SDK takes each replacement before it returns the
-	 * old buffer. Nothing touches a buffer while it is out here, so
-	 * buf->data still matches the address the SDK hands back.
-	 */
-	struct net_buf *rx_bufs[CONFIG_ETH_NXP_ENET_RX_BUFFERS + NXP_ENET_RX_FRAME_BUFS];
-	struct k_spinlock rx_bufs_lock;
 #endif
 };
 
@@ -269,7 +221,7 @@ static inline void ts_register_tx_event(const struct device *dev,
 			pkt->timestamp.second = frameinfo->timeStamp.second;
 
 			net_if_add_tx_timestamp(pkt);
-			k_sem_give(&data->ptp.ptp_ts_sem);
+			k_sem_give(&data->ptp_ts_sem);
 		}
 		net_pkt_unref(pkt);
 	}
@@ -280,7 +232,7 @@ static inline void eth_wait_for_ptp_ts(const struct device *dev, struct net_pkt 
 	struct nxp_enet_mac_data *data = dev->data;
 
 	net_pkt_ref(pkt);
-	while (k_sem_take(&data->ptp.ptp_ts_sem, K_MSEC(200)) != 0) {
+	while (k_sem_take(&data->ptp_ts_sem, K_MSEC(200)) != 0) {
 		LOG_ERR("error on take PTP semaphore");
 	}
 }
@@ -309,11 +261,11 @@ static void eth_nxp_enet_rx_timestamp(const struct device *dev, struct net_pkt *
 	struct net_ptp_time ptp_time;
 
 	/* Without a running 1588 timer the frame has no timestamp */
-	if (!data->ptp.ptp_running) {
+	if (!data->ptp_running) {
 		return;
 	}
 
-	k_mutex_lock(data->ptp.ptp_mutex, K_FOREVER);
+	k_mutex_lock(&data->ptp_mutex, K_FOREVER);
 	ptp_clock_get(config->ptp_clock, &ptp_time);
 
 	/* The second turned over between the two readings. */
@@ -324,7 +276,7 @@ static void eth_nxp_enet_rx_timestamp(const struct device *dev, struct net_pkt *
 	pkt->timestamp.nanosecond = nanosecond;
 	pkt->timestamp.second = ptp_time.second;
 	net_pkt_set_rx_timestamping(pkt, true);
-	k_mutex_unlock(data->ptp.ptp_mutex);
+	k_mutex_unlock(&data->ptp_mutex);
 }
 #else
 #define eth_nxp_enet_rx_timestamp(...)
@@ -445,7 +397,7 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	 * Without a running 1588 timer there is no timestamp, and reading the timer when the
 	 * frame is reclaimed would wait forever with interrupts locked
 	 */
-	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
+	frame_is_timestamped = frame_is_timestamped && data->ptp_running;
 #endif
 
 	/*
@@ -835,22 +787,7 @@ static void eth_nxp_enet_iface_init(struct net_if *iface)
 
 	phy_link_callback_set(config->phy_dev, nxp_enet_phy_cb, (void *)dev);
 
-	config->irq_config_func();
-
-#ifdef CONFIG_MDIO_NXP_ENET
-	nxp_enet_driver_cb(config->mdio, NXP_ENET_MDIO, NXP_ENET_INTERRUPT_ENABLED, NULL);
-#endif
-}
-
-void nxp_enet_driver_cb(const struct device *dev __maybe_unused, enum nxp_enet_driver dev_type,
-			enum nxp_enet_callback_reason event __maybe_unused,
-			void *data __maybe_unused)
-{
-	if (dev_type == NXP_ENET_MDIO) {
-		nxp_enet_mdio_callback(dev, event, data);
-	} else if (dev_type == NXP_ENET_PTP_CLOCK) {
-		nxp_enet_ptp_clock_callback(dev, event, data);
-	}
+	ENET_ActiveRead(data->base);
 }
 
 static void eth_callback(ENET_Type *base, enet_handle_t *handle,
@@ -892,7 +829,6 @@ static void eth_nxp_enet_isr(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct nxp_enet_mac_config *config __maybe_unused = dev->config;
 	struct nxp_enet_mac_data *data = dev->data;
 	unsigned int irq_lock_key = irq_lock();
 
@@ -914,7 +850,8 @@ static void eth_nxp_enet_isr(const struct device *dev)
 
 #ifdef CONFIG_MDIO_NXP_ENET
 	if (eir & ENET_EIR_MII_MASK) {
-		nxp_enet_driver_cb(config->mdio, NXP_ENET_MDIO, NXP_ENET_INTERRUPT, NULL);
+		data->base->EIR = ENET_EIR_MII_MASK;
+		k_sem_give(&data->mdio_done);
 	}
 #endif
 
@@ -1014,16 +951,34 @@ static int eth_nxp_enet_init(const struct device *dev)
 	uint32_t enet_module_clock_rate;
 	int err;
 
-	data->base = (ENET_Type *)DEVICE_MMIO_GET(config->module_dev);
+	err = clock_control_on(config->clock_dev, config->clock_subsys);
+	if (err != 0) {
+		LOG_ERR("ENET module clock error");
+		return err;
+	}
+
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE | K_MEM_DIRECT_MAP);
+	data->base = (ENET_Type *)DEVICE_MMIO_GET(dev);
+
+	ENET_Reset(data->base);
+
+	err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
+	if (err < 0) {
+		return err;
+	}
 
 #ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	k_mutex_init(&data->rx_frame_buf_mutex);
+#endif
+#ifdef CONFIG_MDIO_NXP_ENET
+	k_sem_init(&data->mdio_done, 0, 1);
 #endif
 	k_sem_init(&data->rx_thread_sem, 0, CONFIG_ETH_NXP_ENET_RX_BUFFERS);
 	k_sem_init(&data->tx_buf_sem,
 		   CONFIG_ETH_NXP_ENET_TX_BUFFERS, CONFIG_ETH_NXP_ENET_TX_BUFFERS);
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
-	k_sem_init(&data->ptp.ptp_ts_sem, 0, 1);
+	k_sem_init(&data->ptp_ts_sem, 0, 1);
+	k_mutex_init(&data->ptp_mutex);
 #endif
 	k_work_init(&data->rx_work, eth_nxp_enet_rx_thread);
 	k_work_init_delayable(&data->rx_resume_work, eth_nxp_enet_rx_resume);
@@ -1123,13 +1078,7 @@ static int eth_nxp_enet_init(const struct device *dev)
 		return -ENOMEM;
 	}
 
-#ifdef CONFIG_MDIO_NXP_ENET
-	nxp_enet_driver_cb(config->mdio, NXP_ENET_MDIO, NXP_ENET_MODULE_RESET, NULL);
-#endif
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
-	data->ptp.enet = &data->enet_handle;
-	nxp_enet_driver_cb(config->ptp_clock, NXP_ENET_PTP_CLOCK,
-				NXP_ENET_MODULE_RESET, &data->ptp);
 	ENET_SetTxReclaim(&data->enet_handle, true, 0);
 #endif
 
@@ -1143,7 +1092,7 @@ static int eth_nxp_enet_init(const struct device *dev)
 	data->base->GALR = 0xFFFFFFFFU;
 #endif
 
-	ENET_ActiveRead(data->base);
+	config->irq_config_func();
 
 	LOG_DBG("%s MAC %02x:%02x:%02x:%02x:%02x:%02x",
 		dev->name,
@@ -1289,7 +1238,7 @@ BUILD_ASSERT(NXP_ENET_RX_BUFF_SIZE * CONFIG_ETH_NXP_ENET_RX_BUFFERS >
 	     ETH_NXP_ENET_MAX_FRAMELEN,
 	     "the receive ring has to hold more than one whole frame");
 BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
-		     DT_NUM_INST_STATUS_OKAY(nxp_enet_mac) *
+		     DT_NUM_INST_STATUS_OKAY(nxp_enet) *
 			     (CONFIG_ETH_NXP_ENET_RX_BUFFERS + 2 * NXP_ENET_RX_FRAME_BUFS),
 	     "the receive descriptors hold a buffer each, a frame is taken out "
 	     "before its buffers come back, and the stack has to keep at least "
@@ -1303,14 +1252,8 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 	(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii) ? NXP_ENET_RGMII_MODE :	\
 	NXP_ENET_INVALID_MII_MODE))
 
-#ifdef CONFIG_MDIO_NXP_ENET
-#define NXP_ENET_MDIO_DEV(n) .mdio = DEVICE_DT_GET(DT_INST_PHANDLE(n, nxp_mdio)),
-#else
-#define NXP_ENET_MDIO_DEV(n)
-#endif
-
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
-#define NXP_ENET_PTP_DEV(n) .ptp_clock = DEVICE_DT_GET(DT_INST_PHANDLE(n, ptp_clock)),
+#define NXP_ENET_PTP_DEV(n) .ptp_clock = DEVICE_DT_GET_OR_NULL(DT_INST_CHILD(n, ptp_clock)),
 #define NXP_ENET_FRAMEINFO_ARRAY(n)							\
 	static enet_frame_info_t							\
 		nxp_enet_##n##_tx_frameinfo_array[CONFIG_ETH_NXP_ENET_TX_BUFFERS];
@@ -1365,12 +1308,14 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 			nxp_enet_##n##_tx_buffer[CONFIG_ETH_NXP_ENET_TX_BUFFERS]	\
 						[ETH_NXP_ENET_BUFFER_SIZE];		\
 											\
+		PINCTRL_DT_INST_DEFINE(n);						\
+											\
 		const struct nxp_enet_mac_config nxp_enet_##n##_config = {		\
+			DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),				\
 			.irq_config_func = nxp_enet_##n##_irq_config_func,		\
-			.module_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),			\
-			.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(DT_INST_PARENT(n))),	\
-			.clock_subsys = (void *)DT_CLOCKS_CELL_BY_IDX(			\
-						DT_INST_PARENT(n), 0, name),		\
+			.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),		\
+			.clock_subsys = (void *)DT_INST_CLOCKS_CELL_BY_IDX(n, 0, name),	\
+			.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),			\
 			.buffer_config = {{						\
 				.rxBdNumber = CONFIG_ETH_NXP_ENET_RX_BUFFERS,		\
 				.txBdNumber = CONFIG_ETH_NXP_ENET_TX_BUFFERS,		\
@@ -1386,7 +1331,6 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 			}},								\
 			.phy_mode = NXP_ENET_PHY_MODE(DT_DRV_INST(n)),			\
 			.phy_dev = DEVICE_DT_GET(DT_INST_PHANDLE(n, phy_handle)),	\
-			NXP_ENET_MDIO_DEV(n)						\
 			NXP_ENET_PTP_DEV(n)						\
 			.mac_cfg = NET_ETH_MAC_DT_INST_CONFIG_INIT(n),			\
 			.mac_addr_source = NXP_ENET_MAC_ADDR_SOURCE(n),			\
@@ -1411,62 +1355,3 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 					&api_funcs, NET_ETH_MTU);
 
 DT_INST_FOREACH_STATUS_OKAY(NXP_ENET_MAC_INIT)
-
-struct nxp_enet_mod_config {
-	DEVICE_MMIO_ROM;
-	const struct device *clock_dev;
-	clock_control_subsys_t clock_subsys;
-	const struct pinctrl_dev_config *pincfg;
-};
-
-struct nxp_enet_mod_data {
-	DEVICE_MMIO_RAM;
-};
-
-static int nxp_enet_mod_init(const struct device *dev)
-{
-	DEVICE_DT_ASSUME_ANY(dev, nxp_enet);
-
-	const struct nxp_enet_mod_config *config = dev->config;
-	int ret;
-
-	ret = clock_control_on(config->clock_dev, config->clock_subsys);
-	if (ret) {
-		LOG_ERR("ENET module clock error");
-		return ret;
-	}
-
-	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE | K_MEM_DIRECT_MAP);
-
-	ENET_Reset((ENET_Type *)DEVICE_MMIO_GET(dev));
-
-	ret = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
-	if (ret < 0) {
-		return ret;
-	}
-
-	return 0;
-}
-
-#define NXP_ENET_INIT(n, compat)							\
-											\
-PINCTRL_DT_INST_DEFINE(n);								\
-											\
-static const struct nxp_enet_mod_config nxp_enet_mod_cfg_##n = {			\
-		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),					\
-		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(DT_DRV_INST(n))),		\
-		.clock_subsys = (void *) DT_CLOCKS_CELL_BY_IDX(				\
-							DT_DRV_INST(n), 0, name),	\
-		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),				\
-};											\
-											\
-static struct nxp_enet_mod_data nxp_enet_mod_data_##n;					\
-											\
-DEVICE_DT_INST_DEFINE(n, nxp_enet_mod_init, NULL,					\
-		&nxp_enet_mod_data_##n, &nxp_enet_mod_cfg_##n,				\
-		POST_KERNEL, CONFIG_ETH_INIT_PRIORITY, NULL);
-
-#undef DT_DRV_COMPAT
-#define DT_DRV_COMPAT nxp_enet
-
-DT_INST_FOREACH_STATUS_OKAY_VARGS(NXP_ENET_INIT, DT_DRV_COMPAT)

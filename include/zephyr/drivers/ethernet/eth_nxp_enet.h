@@ -21,6 +21,10 @@
 
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
+#include <zephyr/net/ethernet.h>
+#include <zephyr/net/net_if.h>
+
+#include <fsl_enet.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,61 +32,59 @@ extern "C" {
 
 /** @cond INTERNAL_HIDDEN */
 
-/*
- * Reasons for callback to a driver:
- *
- * Module reset: The ENET module was reset, perhaps because of power management
- * actions, and subdriver should reinitialize part of the module.
- * Interrupt: An interrupt of a type relevant to the subdriver occurred.
- * Interrupt enable: The driver's relevant interrupt was enabled in NVIC
- */
-enum nxp_enet_callback_reason {
-	NXP_ENET_MODULE_RESET,
-	NXP_ENET_INTERRUPT,
-	NXP_ENET_INTERRUPT_ENABLED,
-};
+/* The longest frame of the network stack, with a VLAN and a DSA tag when enabled, and its FCS */
+#define ETH_NXP_ENET_MAX_FRAMELEN (NET_ETH_MAX_FRAME_SIZE + ENET_FRAME_CRC_LEN)
+#define ETH_NXP_ENET_BUFFER_SIZE \
+		ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
 
-enum nxp_enet_driver {
-	NXP_ENET_MAC,
-	NXP_ENET_MDIO,
-	NXP_ENET_PTP_CLOCK,
-};
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+/* A descriptor takes one net buffer, so a frame takes this many. */
+#define NXP_ENET_RX_BUFF_SIZE CONFIG_NET_BUF_DATA_SIZE
+#define NXP_ENET_RX_FRAME_BUFS \
+	DIV_ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, NXP_ENET_RX_BUFF_SIZE)
+#else
+#define NXP_ENET_RX_BUFF_SIZE ETH_NXP_ENET_BUFFER_SIZE
+#endif
 
-struct nxp_enet_ptp_data {
-	struct k_sem ptp_ts_sem;
-	struct k_mutex *ptp_mutex; /* created in PTP driver */
-	void *enet; /* enet_handle poiniter used by PTP driver */
-	bool ptp_running; /* set by PTP driver once the 1588 timer is started */
-};
-
+struct nxp_enet_mac_data {
+	DEVICE_MMIO_RAM;
+	ENET_Type *base;
+	struct net_if *iface;
+	uint8_t mac_addr[6];
+	enet_handle_t enet_handle;
+	struct k_sem tx_buf_sem;
+	struct k_work rx_work;
+	struct k_work_delayable rx_resume_work;
+	const struct device *dev;
+	struct k_sem rx_thread_sem;
+#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+	struct k_mutex rx_frame_buf_mutex;
+#endif
 #ifdef CONFIG_MDIO_NXP_ENET
-extern void nxp_enet_mdio_callback(const struct device *mdio_dev,
-		enum nxp_enet_callback_reason event,
-		void *data);
-#else
-#define nxp_enet_mdio_callback(...)
+	/* Given by the MAC ISR on MDIO transfer completion */
+	struct k_sem mdio_done;
 #endif
-
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
-extern void nxp_enet_ptp_clock_callback(const struct device *dev,
-		enum nxp_enet_callback_reason event,
-		void *data);
-#else
-#define nxp_enet_ptp_clock_callback(...)
+	struct k_sem ptp_ts_sem;
+	struct k_mutex ptp_mutex;
+	/* Set by the PTP clock driver once the 1588 timer is started */
+	bool ptp_running;
 #endif
-
-/*
- * Internal implementation, inter-driver communication function
- *
- * dev: target device to call back
- * dev_type: which driver to call back
- * event: reason/cause of callback
- * data: opaque data, will be interpreted based on reason and target driver
- */
-extern void nxp_enet_driver_cb(const struct device *dev,
-				enum nxp_enet_driver dev_type,
-				enum nxp_enet_callback_reason event,
-				void *data);
+	uint8_t *tx_frame_buf;
+#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+	uint8_t *rx_frame_buf;
+#endif
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+	/*
+	 * The buffers out with the DMA: one per descriptor, plus a frame's
+	 * worth, since the SDK takes each replacement before it returns the
+	 * old buffer. Nothing touches a buffer while it is out here, so
+	 * buf->data still matches the address the SDK hands back.
+	 */
+	struct net_buf *rx_bufs[CONFIG_ETH_NXP_ENET_RX_BUFFERS + NXP_ENET_RX_FRAME_BUFS];
+	struct k_spinlock rx_bufs_lock;
+#endif
+};
 
 /** INTERNAL_HIDDEN @endcond */
 
