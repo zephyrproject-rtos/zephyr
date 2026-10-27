@@ -169,3 +169,9 @@ set(rak11720/apollo3_blue_DEPRECATED
 set(rak11720_DEPRECATED
     rak11722
 )
+set(mt8365_DEPRECATED
+    mt8365_genio_350_evk/mt8365/adsp
+)
+set(mt8365/mt8365/adsp_DEPRECATED
+    mt8365_genio_350_evk/mt8365/adsp
+)
