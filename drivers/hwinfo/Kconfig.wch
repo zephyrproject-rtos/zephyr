@@ -8,3 +8,11 @@ config HWINFO_WCH
 	select HWINFO_HAS_DRIVER
 	help
 	  Enable the WCH CH32V series Electronic Signature (ESIG) driver.
+
+config HWINFO_WCH_CH5XX
+	bool "WCH CH5xx reset cause"
+	depends on SOC_SERIES_QINGKE_V4A
+	default y
+	select HWINFO_HAS_DRIVER
+	help
+	  Enable the WCH CH5xx hwinfo driver. The reset cause is read from R8_RESET_STATUS.
