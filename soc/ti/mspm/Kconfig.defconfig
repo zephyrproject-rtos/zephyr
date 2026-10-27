@@ -23,6 +23,9 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 config SYSCON_INIT_PRIORITY
 	default 20
 
+configdefault CORTEX_M_SYSTICK
+	default n if TI_MSPM0_SYSTEM_TIMER
+
 if CPU_HAS_ICACHE
 
 configdefault CACHE_MANAGEMENT
