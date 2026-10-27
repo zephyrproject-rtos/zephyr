@@ -619,6 +619,15 @@ Ethernet
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.
 
+* The NXP ENET Ethernet controller (:dtcompatible:`nxp,enet`) devicetree structure has been
+  flattened to match other similar controllers. The interrupts, ``phy-handle``,
+  ``phy-connection-type`` and MAC address properties now live directly on the ``nxp,enet`` node,
+  and the ``mdio`` (:dtcompatible:`nxp,enet-mdio`) and ``ptp_clock``
+  (:dtcompatible:`nxp,enet-ptp-clock`) nodes are its children. The ``nxp,enet-mac`` compatible,
+  its ``enet_mac`` node and the ``nxp,mdio`` property have been removed.
+  Out-of-tree boards using this controller must move the properties from the old ``enet_mac``
+  node up to the ``enet`` node.
+
 Flash
 =====
 
