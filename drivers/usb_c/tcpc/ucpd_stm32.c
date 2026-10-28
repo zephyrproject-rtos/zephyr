@@ -23,24 +23,51 @@ LOG_MODULE_REGISTER(ucpd_stm32, CONFIG_USBC_LOG_LEVEL);
 
 static void config_tcpc_irq(void);
 
+static void ll_ucpd_set_pscclk(UCPD_TypeDef *p_ucpd, uint32_t psc_log2)
+{
+#if defined(CONFIG_STM32_HAL2)
+	LL_UCPD_SetPSCClk(p_ucpd, psc_log2 << UCPD_CFGR1_PSC_UCPDCLK_Pos);
+#else /* CONFIG_STM32_HAL2 */
+	LL_UCPD_SetPSCClk(p_ucpd, psc_log2 << UCPD_CFG1_PSC_UCPDCLK_Pos);
+#endif /* CONFIG_STM32_HAL2 */
+}
+
+static void ll_ucpd_enable_vconn_discharge(UCPD_TypeDef *p_ucpd)
+{
+#if defined(CONFIG_STM32_HAL2)
+	LL_UCPD_EnableVconnDischarge(p_ucpd);
+#else /* CONFIG_STM32_HAL2 */
+	LL_UCPD_VconnDischargeEnable(p_ucpd);
+#endif /* CONFIG_STM32_HAL2 */
+}
+
+static void ll_ucpd_disable_vconn_discharge(UCPD_TypeDef *p_ucpd)
+{
+#if defined(CONFIG_STM32_HAL2)
+	LL_UCPD_DisableVconnDischarge(p_ucpd);
+#else /* CONFIG_STM32_HAL2 */
+	LL_UCPD_VconnDischargeDisable(p_ucpd);
+#endif /* CONFIG_STM32_HAL2 */
+}
+
 /**
  * @brief UCPD TX ORDSET values
  */
 static int ucpd_txorderset[] = {
 	/* SOP ORDSET */
-	LL_UCPD_ORDERED_SET_SOP,
+	STM32_UCPD_TX_ORDERED_SET_SOP,
 	/* SOP PRIME ORDSET */
-	LL_UCPD_ORDERED_SET_SOP1,
+	STM32_UCPD_TX_ORDERED_SET_SOP1,
 	/* SOP PRIME PRIME ORDSET */
-	LL_UCPD_ORDERED_SET_SOP2,
+	STM32_UCPD_TX_ORDERED_SET_SOP2,
 	/* SOP PRIME DEBUG ORDSET */
-	LL_UCPD_ORDERED_SET_SOP1_DEBUG,
+	STM32_UCPD_TX_ORDERED_SET_SOP1_DEBUG,
 	/* SOP PRIME PRIME DEBUG ORDSET */
-	LL_UCPD_ORDERED_SET_SOP2_DEBUG,
+	STM32_UCPD_TX_ORDERED_SET_SOP2_DEBUG,
 	/* HARD RESET ORDSET */
-	LL_UCPD_ORDERED_SET_HARD_RESET,
+	STM32_UCPD_TX_ORDERED_SET_HARD_RESET,
 	/* CABLE RESET ORDSET */
-	LL_UCPD_ORDERED_SET_CABLE_RESET,
+	STM32_UCPD_TX_ORDERED_SET_CABLE_RESET,
 };
 
 /**
@@ -313,9 +340,9 @@ static int ucpd_vconn_discharge(const struct device *dev, bool enable)
 
 	/* Use TCPC VCONN Discharge */
 	if (enable) {
-		LL_UCPD_VconnDischargeEnable(config->ucpd_port);
+		ll_ucpd_enable_vconn_discharge(config->ucpd_port);
 	} else {
-		LL_UCPD_VconnDischargeDisable(config->ucpd_port);
+		ll_ucpd_disable_vconn_discharge(config->ucpd_port);
 	}
 
 #ifdef CONFIG_SOC_SERIES_STM32G0X
@@ -1241,8 +1268,16 @@ static int ucpd_dump_std_reg(const struct device *dev)
 {
 	const struct tcpc_config *const config = dev->config;
 
-	LOG_INF("CFGR1: %08x", stm32_reg_read(&config->ucpd_port->CFG1));
-	LOG_INF("CFGR2: %08x", stm32_reg_read(&config->ucpd_port->CFG2));
+#if defined(CONFIG_STM32_HAL2)
+	const uint32_t cfgr1 = stm32_reg_read(&config->ucpd_port->CFGR1);
+	const uint32_t cfgr2 = stm32_reg_read(&config->ucpd_port->CFGR2);
+#else /* CONFIG_STM32_HAL2 */
+	const uint32_t cfgr1 = stm32_reg_read(&config->ucpd_port->CFG1);
+	const uint32_t cfgr2 = stm32_reg_read(&config->ucpd_port->CFG2);
+#endif /* CONFIG_STM32_HAL2 */
+
+	LOG_INF("CFGR1: %08x", cfgr1);
+	LOG_INF("CFGR2: %08x", cfgr2);
 	LOG_INF("CR:    %08x", stm32_reg_read(&config->ucpd_port->CR));
 	LOG_INF("IMR:   %08x", stm32_reg_read(&config->ucpd_port->IMR));
 	LOG_INF("SR:    %08x", stm32_reg_read(&config->ucpd_port->SR));
@@ -1347,7 +1382,6 @@ static int ucpd_init(const struct device *dev)
 	const struct device *const rcc = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
 	const struct tcpc_config *const config = dev->config;
 	struct tcpc_data *data = dev->data;
-	uint32_t cfg1;
 	int ret;
 
 	LOG_DBG("Pinctrl signals configuration");
@@ -1365,8 +1399,7 @@ static int ucpd_init(const struct device *dev)
 
 	/* Disable the UCPD port before configuration */
 	LL_UCPD_Disable(config->ucpd_port);
-	LL_UCPD_SetPSCClk(config->ucpd_port,
-		config->ucpd_clk_prescaler << UCPD_CFG1_PSC_UCPDCLK_Pos);
+	ll_ucpd_set_pscclk(config->ucpd_port, config->ucpd_clk_prescaler);
 	LL_UCPD_SetTransWin(config->ucpd_port, config->transition_window);
 	LL_UCPD_SetIfrGap(config->ucpd_port, config->interframe_gap);
 	LL_UCPD_SetHbitClockDiv(config->ucpd_port, config->halfbit_clock_div);
@@ -1378,10 +1411,11 @@ static int ucpd_init(const struct device *dev)
 	 * Set RXORDSETEN field to control which types of ordered sets the PD
 	 * receiver must receive.
 	 */
-	cfg1 = stm32_reg_read(&config->ucpd_port->CFG1);
-	cfg1 |= LL_UCPD_ORDERSET_SOP | LL_UCPD_ORDERSET_SOP1 | LL_UCPD_ORDERSET_SOP2 |
-		LL_UCPD_ORDERSET_HARDRST;
-	stm32_reg_write(&config->ucpd_port->CFG1, cfg1);
+	LL_UCPD_SetRxOrderSet(config->ucpd_port,
+		STM32_UCPD_RX_ORDERED_SET_SOP
+		| STM32_UCPD_RX_ORDERED_SET_SOP1
+		| STM32_UCPD_RX_ORDERED_SET_SOP2
+		| STM32_UCPD_RX_ORDERED_SET_HARD_RST);
 
 	/* Enable UCPD port */
 	LL_UCPD_Enable(config->ucpd_port);
