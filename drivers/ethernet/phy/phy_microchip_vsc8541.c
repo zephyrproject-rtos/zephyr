@@ -295,10 +295,10 @@ static int phy_mc_vsc8541_cfg_link(const struct device *dev, enum phy_link_speed
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
 	const struct mc_vsc8541_config *cfg = dev->config;
-#endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios) */
 	struct mc_vsc8541_data *data = dev->data;
+	bool gigabit_supported = (cfg->microchip_interface_type != VSC8541_MII) &&
+				 (cfg->microchip_interface_type != VSC8541_RMII);
 	int ret;
 
 	k_mutex_lock(&data->mutex, K_FOREVER);
@@ -312,7 +312,12 @@ static int phy_mc_vsc8541_cfg_link(const struct device *dev, enum phy_link_speed
 	if ((flags & PHY_FLAG_AUTO_NEGOTIATION_DISABLED) != 0U) {
 		ret = phy_mii_set_bmcr_reg_autoneg_disabled(dev, adv_speeds);
 	} else {
-		ret = phy_mii_cfg_link_autoneg(dev, adv_speeds, true);
+		/*
+		 * 1000BASE-T is only usable over GMII/RGMII. Advertising the
+		 * 1000BASE-T capability bits (MII_1KTCR) on MII/RMII breaks
+		 * 100 Mbps operation, so skip writing them in that case.
+		 */
+		ret = phy_mii_cfg_link_autoneg(dev, adv_speeds, gigabit_supported);
 	}
 
 	/* Start monitoring */
