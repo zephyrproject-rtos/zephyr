@@ -1493,6 +1493,15 @@ extern const struct ethernet_driver_api dwmac_api;
 #define DWMAC_MACA0HR    DWMAC_MACAHR(0)
 #define DWMAC_MACA0LR    DWMAC_MACALR(0)
 
+/* MAC interrupt mask register */
+#define DWMAC_MACIMR           (DWMAC_MAC_OFFSET + 0x003C)
+#define DWMAC_MACIMR_RGSMIIIM  BIT(0)
+#define DWMAC_MACIMR_PCSLCHGIM BIT(1)
+#define DWMAC_MACIMR_PCSANCIM  BIT(2)
+#define DWMAC_MACIMR_PMTIM     BIT(3)
+#define DWMAC_MACIMR_TSIM      BIT(9)
+#define DWMAC_MACIMR_LPIIM     BIT(10)
+
 /* MAC version register bits */
 #define DWMAC_MACVERR_SNPSVER GENMASK(7, 0)
 
