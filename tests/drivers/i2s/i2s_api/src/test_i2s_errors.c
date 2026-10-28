@@ -53,8 +53,8 @@ ZTEST_USER(i2s_errors, test_i2s_config_attempt_in_wrong_state)
 	int config_err;
 	char tx_data[BLOCK_SIZE] = {0};
 	struct i2s_config inactive_config = { .word_size = 16U,
-					      .channels = 2U,
-					      .format = I2S_FMT_DATA_FORMAT_I2S,
+					      .channels = CHANNELS,
+					      .format = FORMAT,
 					      .frame_clk_freq = FRAME_CLK_FREQ,
 					      .block_size = BLOCK_SIZE,
 					      .timeout = TIMEOUT,
@@ -89,8 +89,8 @@ ZTEST_USER(i2s_errors, test_i2s_incorrect_trigger)
 	int err;
 	char tx_data[BLOCK_SIZE] = {0};
 	struct i2s_config test_config = { .word_size = 16U,
-					  .channels = 2U,
-					  .format = I2S_FMT_DATA_FORMAT_I2S,
+					  .channels = CHANNELS,
+					  .format = FORMAT,
 					  .frame_clk_freq = FRAME_CLK_FREQ,
 					  .block_size = BLOCK_SIZE,
 					  .timeout = TIMEOUT,
@@ -117,8 +117,8 @@ ZTEST_USER(i2s_errors, test_i2s_unconfigured_access)
 	int err;
 	char tx_data[BLOCK_SIZE] = {0};
 	struct i2s_config inactive_config = { .word_size = 16U,
-					      .channels = 2U,
-					      .format = I2S_FMT_DATA_FORMAT_I2S,
+					      .channels = CHANNELS,
+					      .format = FORMAT,
 					      .frame_clk_freq = 0,
 					      .block_size = BLOCK_SIZE,
 					      .timeout = TIMEOUT,
@@ -141,8 +141,8 @@ ZTEST_USER(i2s_errors, test_i2s_improper_block_size_write)
 	int err;
 	char tx_data[BLOCK_SIZE] = {0};
 	struct i2s_config test_config = { .word_size = 16U,
-					  .channels = 2U,
-					  .format = I2S_FMT_DATA_FORMAT_I2S,
+					  .channels = CHANNELS,
+					  .format = FORMAT,
 					  .frame_clk_freq = FRAME_CLK_FREQ,
 					  .block_size = BLOCK_SIZE,
 					  .timeout = TIMEOUT,
@@ -164,8 +164,8 @@ static void write_to_exhausted_slab(int32_t timeout, int expected)
 	int err;
 	char tx_data[BLOCK_SIZE] = {0};
 	struct i2s_config test_config = { .word_size = 16U,
-					  .channels = 2U,
-					  .format = I2S_FMT_DATA_FORMAT_I2S,
+					  .channels = CHANNELS,
+					  .format = FORMAT,
 					  .frame_clk_freq = FRAME_CLK_FREQ,
 					  .block_size = BLOCK_SIZE,
 					  .timeout = timeout,
