@@ -98,6 +98,15 @@ void set_mode_stop(uint8_t substate_id)
 	/* ensure the proper wake-up system clock */
 	LL_RCC_SetClkAfterWakeFromStop(RCC_STOP_WAKEUPCLOCK_SELECTED);
 
+	/*
+	 * pm_state_exit_post_ops() reads STOPF to tell whether Stop was entered.
+	 * Writing CSSF also clears SBF, which hwinfo reports as the reset cause,
+	 * so leave it while SBF is set: a stale STOPF only costs a needless restore.
+	 */
+	if (LL_PWR_IsActiveFlag_SB() == 0U) {
+		LL_PWR_ClearFlag_STOP();
+	}
+
 	switch (substate_id) {
 	case 1: /* enter STOP0 mode */
 		LL_PWR_SetPowerMode(LL_PWR_STOP0_MODE);
@@ -211,6 +220,9 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 		break;
 	}
 
+	/* Relocking the PLLs takes time: skip it if the clocks never stopped */
+	bool restore_clocks = LL_PWR_IsActiveFlag_STOP() != 0U;
+
 #if defined(CONFIG_SOC_STM32U575XX) || defined(CONFIG_SOC_STM32U585XX)
 	if ((state == PM_STATE_SUSPEND_TO_IDLE) && ((substate_id == 3) || (substate_id == 4)) &&
 	    affected_by_stop_cache_erratum) {
@@ -218,10 +230,17 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 		sys_cache_instr_enable();
 		sys_cache_data_enable();
 	}
+
+	if ((state == PM_STATE_SUSPEND_TO_IDLE) && ((substate_id == 3) || (substate_id == 4)) &&
+	    affected_by_stop_entry_hang_erratum) {
+		/* turn_off_stop_entry_erratum_clocks() ran even if Stop was not entered */
+		restore_clocks = true;
+	}
 #endif /* CONFIG_SOC_STM32U575XX || CONFIG_SOC_STM32U585XX */
 
-	/* need to restore the clock */
-	stm32_clock_control_init(NULL);
+	if (restore_clocks) {
+		stm32_clock_control_init(NULL);
+	}
 
 	/*
 	 * System is now in active mode.
