@@ -790,6 +790,14 @@ static bool ad_is_limited(const struct bt_data *ad, size_t ad_len)
 	return false;
 }
 
+static inline bool adv_is_directed(const struct bt_le_ext_adv *adv)
+{
+	/* The advertiser is assumed to be directed when the peer address has
+	 * been set.
+	 */
+	return !bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY);
+}
+
 static int le_adv_update(struct bt_le_ext_adv *adv,
 			 const struct bt_data *ad, size_t ad_len,
 			 const struct bt_data *sd, size_t sd_len,
@@ -853,11 +861,35 @@ static int le_adv_update(struct bt_le_ext_adv *adv,
 	return 0;
 }
 
+static void adv_timeout(struct k_work *work);
+
+/* The timeout runs from when the advertising data got the flag */
+static void lim_adv_timeout_update(struct bt_le_ext_adv *adv, const struct bt_data *ad,
+				   size_t ad_len)
+{
+	/* Directed advertising ignores the data */
+	if (adv_is_directed(adv)) {
+		return;
+	}
+
+	if (!ad_is_limited(ad, ad_len)) {
+		bt_le_lim_adv_cancel_timeout(adv);
+		return;
+	}
+
+	if (!k_work_delayable_is_pending(&adv->lim_adv_timeout_work)) {
+		k_work_init_delayable(&adv->lim_adv_timeout_work, adv_timeout);
+		(void)k_work_reschedule(&adv->lim_adv_timeout_work,
+					K_SECONDS(CONFIG_BT_LIM_ADV_TIMEOUT));
+	}
+}
+
 int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 			  const struct bt_data *sd, size_t sd_len)
 {
 	struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
-	bool scannable;
+	enum adv_name_type name_type;
+	int err;
 
 	if (!adv) {
 		return -EINVAL;
@@ -867,10 +899,26 @@ int bt_le_adv_update_data(const struct bt_data *ad, size_t ad_len,
 		return -EAGAIN;
 	}
 
-	scannable = atomic_test_bit(adv->flags, BT_ADV_SCANNABLE);
+	name_type = get_adv_name_type(adv);
 
-	return le_adv_update(adv, ad, ad_len, sd, sd_len, false, scannable,
-			     get_adv_name_type(adv));
+	/* Only the advertising data */
+	err = le_adv_update(adv, ad, ad_len, sd, sd_len, false, false, name_type);
+	if (err != 0) {
+		return err;
+	}
+
+	/* The Controller has the advertising data, also if the scan response then fails */
+	lim_adv_timeout_update(adv, ad, ad_len);
+
+	if (atomic_test_bit(adv->flags, BT_ADV_SCANNABLE)) {
+		/* Only the scan response data */
+		err = le_adv_update(adv, ad, ad_len, sd, sd_len, true, true, name_type);
+		if (err != 0) {
+			return err;
+		}
+	}
+
+	return 0;
 }
 
 static uint8_t get_filter_policy(uint32_t options)
@@ -906,14 +954,6 @@ static uint8_t get_adv_channel_map(uint32_t options)
 	}
 
 	return channel_map;
-}
-
-static inline bool adv_is_directed(const struct bt_le_ext_adv *adv)
-{
-	/* The advertiser is assumed to be directed when the peer address has
-	 * been set.
-	 */
-	return !bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY);
 }
 
 static int le_adv_start_add_conn(const struct bt_le_ext_adv *adv,
@@ -1362,8 +1402,6 @@ set_adv_state:
 
 	return 0;
 }
-
-static void adv_timeout(struct k_work *work);
 
 int bt_le_lim_adv_cancel_timeout(struct bt_le_ext_adv *adv)
 {
