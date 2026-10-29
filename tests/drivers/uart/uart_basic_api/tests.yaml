@@ -72,3 +72,26 @@ tests:
     extra_args:
       - CONF_FILE=prj_shell.conf
       - DTC_OVERLAY_FILE="boards/frdm_ke17z512_uart.overlay"
+  drivers.uart.basic_api.fifo_read.emulated:
+    tags:
+      - drivers
+      - uart
+    platform_allow: native_sim
+    integration_platforms:
+      - native_sim
+    extra_args: FILE_SUFFIX=loopback
+    extra_configs:
+      - CONFIG_EMUL=y
+  drivers.uart.basic_api.fifo_read.loopback:
+    tags:
+      - drivers
+      - uart
+    platform_allow:
+      - same54_xpro
+      - sam_e54_xpro
+    integration_platforms:
+      - same54_xpro
+      - sam_e54_xpro
+    extra_args: FILE_SUFFIX=loopback
+    harness_config:
+      fixture: uart_loopback
