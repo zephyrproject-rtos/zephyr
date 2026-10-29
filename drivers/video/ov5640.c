@@ -704,16 +704,17 @@ static int ov5640_set_frmival(const struct device *dev, struct video_frmival *fr
 	struct ov5640_data *drv_data = dev->data;
 	int ret;
 	uint8_t i, ind = 0;
-	uint32_t desired_frmrate, best_match = ov5640_frame_rates[ind];
+	uint32_t desired_frmrate, best_match = drv_data->cur_mode->frmrate_config[ind].frmrate;
 
 	desired_frmrate = DIV_ROUND_CLOSEST(frmival->denominator, frmival->numerator);
 
 	/* Find the supported frame rate closest to the desired one */
 	for (i = 0; i < ARRAY_SIZE(ov5640_frame_rates); i++) {
-		if (ov5640_frame_rates[i] <= drv_data->cur_mode->max_frmrate &&
-		    ABS(desired_frmrate, ov5640_frame_rates[i]) <
-			    ABS(desired_frmrate, best_match)) {
-			best_match = ov5640_frame_rates[i];
+		uint32_t frmrate = drv_data->cur_mode->frmrate_config[i].frmrate;
+
+		if (frmrate <= drv_data->cur_mode->max_frmrate &&
+		    ABS(desired_frmrate, frmrate) <= ABS(desired_frmrate, best_match)) {
+			best_match = frmrate;
 			ind = i;
 		}
 	}
