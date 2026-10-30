@@ -347,6 +347,10 @@ void arm_core_mpu_configure_static_mpu_regions(const struct z_arm_mpu_partition
 
 		__ASSERT(0, "Configuring %u static MPU regions failed\n",
 			regions_num);
+#ifdef CONFIG_KERNEL_COHERENCE
+		/* Shared kernel data would remain cacheable. */
+		k_panic();
+#endif
 	}
 }
 
