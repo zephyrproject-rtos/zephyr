@@ -334,8 +334,13 @@
 		};
 
 		pinctrl: pinctrl@40300000 {
-			compatible = "infineon,pinctrl";
-			reg = <0x40300000 0x20000>;
+			compatible = "infineon,ioss-pinctrl";
+			reg = <0x40300000 0x4000>, <0x40310000 0x10000>;
+			reg-names = "hsiom", "gpio";
+			infineon,drive-ext-ports = <15 16 17 18 19 20 21 22>;
+			infineon,slew-ext-ports = <15 16 17 18 19 20 21 22
+						   23 24 25 26 27 28>;
+			infineon,ds-ctrl-ports = <23 24 25 26 27 28>;
 		};
 
 		gpio_prt0: gpio@40310000 {
