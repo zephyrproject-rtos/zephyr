@@ -8,6 +8,7 @@
 #define ZEPHYR_DRIVERS_MSPI_MSPI_STM32_H_
 
 #include <soc.h>
+#include <stm32cube_hal.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
