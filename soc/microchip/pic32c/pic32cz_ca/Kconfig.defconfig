@@ -9,6 +9,10 @@ config NUM_IRQS
 config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency)
 
+# Enable the Cortex-M7 I-cache and D-cache at boot (see common/soc.c).
+config CACHE_MANAGEMENT
+	default y
+
 # The CPU fetches its reset vector from BFM (0x08000000) while application
 # code lives in PFM (0x0C000000). Relocate the vector table to BFM for
 # standalone images; under MCUboot each image keeps its vector table in slot0.
