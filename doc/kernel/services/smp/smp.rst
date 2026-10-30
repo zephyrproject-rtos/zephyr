@@ -90,6 +90,57 @@ cache-incoherent architectures, and it carries an implicit API contract: any
 memory passed to the kernel is assumed to be cache-coherent, so kernel data
 structures must not be created in cached regions.
 
+On Cortex-R52, this mode requires :kconfig:option:`CONFIG_ARM_MPU`,
+:kconfig:option:`CONFIG_DCACHE`, :kconfig:option:`CONFIG_CACHE_MANAGEMENT` with
+the architectural cache controller (:kconfig:option:`CONFIG_ARCH_CACHE`) and
+:kconfig:option:`CONFIG_USE_SWITCH`.
+It is not enabled by default: the requirements below depend on the SoC, so a
+configuration that meets them enables :kconfig:option:`CONFIG_KERNEL_COHERENCE`
+explicitly.
+The linker places initialized ``__incoherent`` data in the ordinary data section
+and stacks in a cached ``NOLOAD`` section after the last loadable section. This
+keeps stacks outside the load image. With :kconfig:option:`CONFIG_XIP`, the boot
+copies initialized ``__incoherent`` and shared data from ROM together with the
+rest of the data section. The MPU maps shared initialized data before the stacks
+and the remaining kernel RAM after them as Normal non-cacheable, Outer Shareable
+memory. The SoC MPU configuration must contain a cacheable RAM region covering
+these areas; the MPU driver splits that region to establish the two coherent
+mappings. A boot that cannot establish them stops with a fatal error.
+
+Each core programs this map with its EL1 MPU disabled, so the code that does
+it, like the reset code, must remain executable through the EL1 default memory
+map. On Cortex-R52, that map allows execution only below 0x80000000. A platform
+whose code is executable only through an MPU region, for example code executed
+in place from a higher address, needs another way to program the map. Only the
+``zephyr,sram`` RAM is mapped as coherent memory: kernel objects must not be
+placed in other memories, such as the TCMs of each core or regions defined by
+``zephyr,memory-region`` nodes.
+
+The SoC must provide a global exclusive monitor on the path to shared
+non-cacheable memory. Each core's local monitor tracks its own exclusive
+access sequence. The global monitor detects conflicting writes from other
+cores or bus masters, allowing a store-exclusive to fail when the reservation
+has been invalidated. Atomic operations and spinlocks require both monitors
+for this shared memory. Keeping the data cache enabled does not remove this
+requirement because the shared kernel regions remain non-cacheable.
+
+Each thread records the CPU which last saved its context. Resuming on that CPU
+requires no invalidation. After migration, the live stack above the saved stack
+pointer, including TLS, is invalidated, together with the stack sentinel when
+enabled. First use and stack reuse invalidate the entire stack. Cortex-R52's
+write-through L1 cache and the context-switch completion barrier publish
+outgoing stack writes. A cache outside the cores must keep these writes visible
+to the other cores.
+Application buffers and objects accessed by another CPU through kernel
+APIs must still be in coherent memory. In particular, a buffer on a cached
+stack cannot be used as the destination of a blocking message queue receive
+unless the application provides the necessary cache maintenance.
+
+On Cortex-R52, :kconfig:option:`CONFIG_MPU_STACK_GUARD` is incompatible with
+this mode. The MPU map remains static during context switches, avoiding changes
+to shared memory attributes and whole-cache maintenance. Software stack checking
+with :kconfig:option:`CONFIG_STACK_SENTINEL` remains available.
+
 .. _smp_cpu_mask:
 
 CPU Mask
