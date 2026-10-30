@@ -1,0 +1,27 @@
+common:
+  arch_allow: arm
+  filter: CONFIG_CPU_CORTEX_R52 and CONFIG_MP_MAX_NUM_CPUS > 1
+  tags:
+    - arm
+    - cache
+    - smp
+  integration_platforms:
+    - fvp_baser_aemv8r/fvp_aemv8r_aarch32/smp
+tests:
+  arch.arm.cortex_r52_coherence:
+    filter: not CONFIG_XIP
+  arch.arm.cortex_r52_coherence.nocache:
+    filter: not CONFIG_XIP
+    extra_configs:
+      - CONFIG_NOCACHE_MEMORY=y
+  arch.arm.cortex_r52_coherence.stack_sentinel:
+    filter: not CONFIG_XIP
+    extra_configs:
+      - CONFIG_STACK_SENTINEL=y
+  arch.arm.cortex_r52_coherence.xip:
+    platform_allow:
+      - fvp_baser_aemv8r/fvp_aemv8r_aarch32/smp
+    extra_configs:
+      - CONFIG_XIP=y
+    extra_args:
+      - FILE_SUFFIX=xip
