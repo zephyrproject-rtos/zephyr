@@ -81,7 +81,7 @@ static const struct modem_cellular_vendor_config_common telit_le910c1tx_vendor =
 	.power_pulse_duration_ms = 1500,
 	.shutdown_power_pulse_duration_ms = 2750,
 	.reset_pulse_duration_ms = 250,
-	.startup_time_ms = 20000,
+	.startup_time_ms = 30000,
 	.shutdown_time_ms = 5000,
 };
 
