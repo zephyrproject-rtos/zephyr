@@ -21,6 +21,7 @@ MODEM_CHAT_SCRIPT_CMDS_DEFINE(
 	 * occasionally dropped without a response. Send a sacrificial command.
 	 */
 	MODEM_CHAT_SCRIPT_CMD_RESP_NONE("AT", 100),
+	MODEM_CHAT_SCRIPT_CMD_RESP("AT#STIA=0", ok_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT+ICCID", iccid_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT+CIMI", cimi_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CFUN=4", ok_match),
