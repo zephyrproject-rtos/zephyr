@@ -12,6 +12,7 @@
 #include <zephyr/arch/riscv/csr.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/dt-bindings/clock/ch32-common.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/sys/util_macro.h>
 
@@ -37,10 +38,15 @@
 #define WCH_RCC_PCENR_BASE AHBPCENR
 #endif
 
-#define WCH_RCC_CLOCK_ID_OFFSET(id) (((id) >> 5) & 0xFF)
-#define WCH_RCC_CLOCK_ID_BIT(id)    ((id) & 0x1F)
+#define WCH_RCC_CLOCK_ID_OFFSET(id) \
+	(((id) & CH32_CLOCK_CLOCK_ID_MASK) >> CH32_CLOCK_CLOCK_ID_SHIFT)
+#define WCH_RCC_CLOCK_ID_BIT(id) \
+	(((id) & CH32_CLOCK_BIT_MASK) >> CH32_CLOCK_BIT_SHIFT)
+
 #define WCH_RCC_PLLMUL_VAL(mul)     (((mul) << 0x12) & RCC_PLLMULL)
 #define WCH_RCC_HB_PRESCALER        DT_INST_PROP_OR(0, hb_prescaler, 1)
+#define WCH_RCC_PB1_PRESCALER       DT_INST_PROP_OR(0, pb1_prescaler, 1)
+#define WCH_RCC_PB2_PRESCALER       DT_INST_PROP_OR(0, pb2_prescaler, 1)
 #define WCH_RCC_HCLK                DT_PROP(DT_NODELABEL(cpu0), clock_frequency)
 #define WCH_RCC_SYSCLK              (WCH_RCC_HCLK * WCH_RCC_HB_PRESCALER)
 
@@ -68,7 +74,7 @@
 #define WCH_RCC_SRC_IS_HSI 1
 #endif
 
-#if defined(CONFIG_DT_HAS_WCH_CH32V20X_30X_PLL_CLOCK_ENABLED)
+#if defined(RCC_PLLMULL)
 #if defined(CONFIG_SOC_CH32V305) || defined(CONFIG_SOC_CH32V307) || defined(CONFIG_SOC_CH32V317)
 /* TODO: Entry 13 is 6.5x (fractional multiple currently unsupported without
  * changes to RCC config datatype)
@@ -104,51 +110,149 @@ static int clock_control_wch_rcc_get_rate(const struct device *dev, clock_contro
 	const struct clock_control_wch_rcc_config *config = dev->config;
 	RCC_TypeDef *regs = config->regs;
 	uint32_t cfgr0 = regs->CFGR0;
-	uint32_t ahbclk = WCH_RCC_SYSCLK;
+	uint32_t hclk = WCH_RCC_SYSCLK;
 
 #if WCH_RCC_SRC_IS_H41X_PLL
 	switch (cfgr0 & RCC_FPRE) {
 	case RCC_FPRE_DIV4:
-		ahbclk /= 4;
+		hclk /= 4;
 		break;
 	case RCC_FPRE_DIV2:
-		ahbclk /= 2;
+		hclk /= 2;
 		break;
 	case RCC_FPRE_DIV1:
 	default:
 		break;
 	}
 
-	*rate = ahbclk;
+	*rate = hclk;
 	return 0;
 #endif
 
 	if ((cfgr0 & RCC_HPRE_3) != 0) {
-		/* The range 0b1000 divides by a power of 2, where 0b1000 is /2, 0b1001 is /4, etc.
+#if defined(RCC_HPRE_DIV3)
+		/*
+		 * CH32V00x: 0b1000 is /16, 0b1001 is /32, and so on.
 		 */
-		ahbclk /= 2 << ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) / RCC_HPRE_0);
+		hclk /= 2 << ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) / RCC_HPRE_0);
+#else
+		/*
+		 * CH32V20x/30x: 0b1000 is /2 through 0b1011 is /16,
+		 * then 0b1100 is /64 through 0b1111 is /512.
+		 */
+		uint32_t hpre = (cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) /
+				RCC_HPRE_0;
+
+		if (hpre < 4) {
+			hclk /= 2 << hpre;
+		} else {
+			hclk /= 64 << (hpre - 4);
+		}
+#endif
 	} else {
+#if defined(RCC_HPRE_DIV3)
 		/* The range 0b0nnn divides by n + 1, where 0b0000 is /1, 0b001 is /2, etc. */
-		ahbclk /= ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) / RCC_HPRE_0) + 1;
+		hclk /= ((cfgr0 & (RCC_HPRE_0 | RCC_HPRE_1 | RCC_HPRE_2)) / RCC_HPRE_0) + 1;
+#else
+		/* 0b0xx is /1 */
+#endif
 	}
 
-	/* As at 2026-12, AHB == APB1 == APB2. */
-	*rate = ahbclk;
-	return 0;
+	switch (WCH_RCC_CLOCK_ID_OFFSET((uint32_t)sys)) {
+	case CH32_CLOCK_PB1_CLOCK_ID:
+#if defined(RCC_PPRE1)
+		if ((cfgr0 & RCC_PPRE1) < RCC_PPRE1_DIV2) {
+			/* 0b0xx is /1 */
+			*rate = hclk;
+			return 0;
+		}
+
+		/* 0b100 is /2, 0b101 is /4... */
+		*rate = hclk >> ((cfgr0 & (RCC_PPRE1_0 | RCC_PPRE1_1)) / RCC_PPRE1_0 + 1);
+		return 0;
+#else
+		*rate = hclk;
+		return 0;
+#endif
+	case CH32_CLOCK_PB2_CLOCK_ID:
+#if defined(RCC_PPRE2)
+		if ((cfgr0 & RCC_PPRE2) < RCC_PPRE2_DIV2) {
+			/* 0xx is /1 */
+			*rate = hclk;
+			return 0;
+		}
+
+		/* 0b100 is /2, 0b101 is /4... */
+		*rate = hclk >> ((cfgr0 & (RCC_PPRE2_0 | RCC_PPRE2_1)) / RCC_PPRE2_0 + 1);
+		return 0;
+#else
+		*rate = hclk;
+		return 0;
+#endif
+	case CH32_CLOCK_HB_CLOCK_ID:
+		*rate = hclk;
+		return 0;
+	default:
+		return -EINVAL;
+	}
 }
 
 /* Returns the register value for the given HB prescale factor */
 static uint32_t clock_control_wch_rcc_hpre_cfg(uint32_t prescaler)
 {
-	if (prescaler == 1) {
-		return RCC_HPRE_DIV1;
-	} else if (prescaler <= 8) {
-		/* 2, 3...8 */
+#if defined(RCC_HPRE_DIV3)
+	/* CH32V00X */
+	if (prescaler <= 8) {
+		/* 1, 2, 3...8 */
 		return (prescaler - 1) * RCC_HPRE_0;
 	}
+
 	/* 16, 32...256 */
 	return RCC_HPRE_3 | (LOG2(prescaler) - 1) * RCC_HPRE_0;
+#else
+	/* CH32V20x/30x */
+	if (prescaler == 1) {
+		return RCC_HPRE_DIV1;
+	}
+
+	if (prescaler <= 16) {
+		/* 2, 4...16 */
+		return RCC_HPRE_3 | (LOG2(prescaler) - 1) * RCC_HPRE_0;
+	}
+
+	/* 64, 128...512. Note that there is no 32 */
+	return RCC_HPRE_3 | (LOG2(prescaler) - 2) * RCC_HPRE_0;
+#endif
 }
+
+#if defined(RCC_PPRE1)
+
+/* Returns the register value for the given PB1 prescale factor */
+static uint32_t clock_control_wch_rcc_ppre1_cfg(uint32_t prescaler)
+{
+	if (prescaler <= 1) {
+		return RCC_PPRE1_DIV1;
+	}
+
+	return RCC_PPRE1_2 | (LOG2(prescaler) - 1) * RCC_PPRE1_0;
+}
+
+/* Returns the register value for the given PB2 prescale factor */
+static uint32_t clock_control_wch_rcc_ppre2_cfg(uint32_t prescaler)
+{
+	if (prescaler <= 1) {
+#if defined(RCC_PPRE2_DIV0)
+		/* The H41x HAL calls this 'DIV0' */
+		return RCC_PPRE2_DIV0;
+#else
+		return RCC_PPRE2_DIV1;
+#endif
+	}
+
+	return RCC_PPRE2_2 | (LOG2(prescaler) - 1) * RCC_PPRE2_0;
+}
+
+#endif
 
 static void clock_control_wch_rcc_setup_flash(void)
 {
@@ -328,6 +432,11 @@ static int clock_control_wch_rcc_init(const struct device *dev)
 	 */
 	RCC->CFGR0 =
 		(RCC->CFGR0 & ~RCC_HPRE) | clock_control_wch_rcc_hpre_cfg(WCH_RCC_HB_PRESCALER);
+#if defined(RCC_PPRE1)
+	RCC->CFGR0 = (RCC->CFGR0 & ~(RCC_PPRE1 | RCC_PPRE2)) |
+		     clock_control_wch_rcc_ppre1_cfg(WCH_RCC_PB1_PRESCALER) |
+		     clock_control_wch_rcc_ppre2_cfg(WCH_RCC_PB2_PRESCALER);
+#endif
 
 	if (IS_ENABLED(WCH_RCC_SRC_IS_HSI)) {
 		RCC->CFGR0 = (RCC->CFGR0 & ~RCC_SW) | RCC_SW_HSI;
