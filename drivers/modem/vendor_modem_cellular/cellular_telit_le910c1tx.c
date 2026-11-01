@@ -28,6 +28,7 @@ MODEM_CHAT_SCRIPT_CMDS_DEFINE(
 	 * occasionally dropped without a response. Send a sacrificial command.
 	 */
 	MODEM_CHAT_SCRIPT_CMD_RESP_NONE_COND("AT", 100, telit_le910c1tx_cflo_required),
+	MODEM_CHAT_SCRIPT_CMD_RESP("AT#STIA=0", ok_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT+ICCID", iccid_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT+CIMI", cimi_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CFUN=4", ok_match),
