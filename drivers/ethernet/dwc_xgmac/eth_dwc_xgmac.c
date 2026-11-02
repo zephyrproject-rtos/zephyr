@@ -7,14 +7,17 @@
 #define DT_DRV_COMPAT snps_dwcxgmac
 
 #include "eth_dwc_xgmac_priv.h"
+#include <errno.h>
 #include <zephyr/cache.h>
+#include <zephyr/drivers/reset.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 
 #define LOG_MODULE_NAME eth_dwc_xgmac
 #define LOG_LEVEL       CONFIG_ETHERNET_LOG_LEVEL
 LOG_MODULE_REGISTER(LOG_MODULE_NAME, LOG_LEVEL);
 
-#define ETH_XGMAC_CHECK_RESET(inst) DT_NODE_HAS_PROP(DT_DRV_INST(inst), resets)
+#define ETH_XGMAC_RESET_ENABLED DT_ANY_INST_HAS_PROP_STATUS_OKAY(resets)
 
 #ifdef CONFIG_NET_STATISTICS_ETHERNET
 #define UPDATE_ETH_STATS_TX_ERROR_PKT_CNT(dev_data, incr) (dev_data->stats.errors.tx += incr)
@@ -126,6 +129,10 @@ struct eth_dwc_xgmac_config {
 	struct xgmac_tcq_config *tcq_config;
 	/* Ethernet PHY device pointer */
 	const struct device *phy_dev;
+#if ETH_XGMAC_RESET_ENABLED
+	/* Optional peripheral reset line */
+	const struct reset_dt_spec reset;
+#endif
 	/* Interrupts configuration function pointer */
 	eth_config_irq_t irq_config_fn;
 	/* Interrupts enable function pointer */
@@ -136,6 +143,44 @@ static inline mem_addr_t get_reg_base_addr(const struct device *dev)
 {
 	return (mem_addr_t)DEVICE_MMIO_GET(dev);
 }
+
+static int dwxgmac_software_reset(mem_addr_t ioaddr)
+{
+	mem_addr_t reg_addr = ioaddr + XGMAC_DMA_BASE_ADDR_OFFSET + DMA_MODE_OFST;
+	bool done;
+
+	sys_write32(DMA_MODE_SWR_SET(1u), reg_addr);
+
+	done = WAIT_FOR(!(sys_read32(reg_addr) & DMA_MODE_SWR_SET_MSK),
+			CONFIG_ETH_DWC_XGMAC_SW_RESET_TIMEOUT, k_busy_wait(1));
+	if (done == false) {
+		return -ETIMEDOUT;
+	}
+
+	return 0;
+}
+
+#if ETH_XGMAC_RESET_ENABLED
+static int dwxgmac_peripheral_reset(const struct eth_dwc_xgmac_config *const config)
+{
+	int ret;
+
+	if (config->reset.dev == NULL) {
+		return 0;
+	}
+
+	if (!device_is_ready(config->reset.dev)) {
+		return -ENODEV;
+	}
+
+	ret = reset_line_toggle(config->reset.dev, config->reset.id);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return 0;
+}
+#endif
 
 static void dwxgmac_dma_init(const struct device *dev, const struct xgmac_dma_cfg *const dma_cfg)
 {
@@ -1009,9 +1054,24 @@ static int eth_dwc_xgmac_dev_init(const struct device *dev)
 		(struct eth_dwc_xgmac_config *)dev->config;
 	struct eth_dwc_xgmac_dev_data *const data = (struct eth_dwc_xgmac_dev_data *)dev->data;
 	mem_addr_t ioaddr;
+	int ret;
 
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 	ioaddr = get_reg_base_addr(dev);
+
+#if ETH_XGMAC_RESET_ENABLED
+	ret = dwxgmac_peripheral_reset(config);
+	if (ret != 0) {
+		LOG_ERR("%s: peripheral reset failed: %d", dev->name, ret);
+		return ret;
+	}
+#endif
+
+	ret = dwxgmac_software_reset(ioaddr);
+	if (ret != 0) {
+		LOG_ERR("%s: DMA software reset timed out", dev->name);
+		return ret;
+	}
 
 	/* Initialization procedure as described in the dwc xgmac 10G Ethernet MAC data book. */
 
@@ -1790,6 +1850,8 @@ static DEVICE_API(ethernet, eth_dwc_xgmac_apis) = {
 		.tcq_config = &eth_dwc_xgmac##port##_tcq,                                          \
 		.phy_dev =                                                                         \
 			(const struct device *)DEVICE_DT_GET(DT_INST_PHANDLE(port, phy_handle)),   \
+		IF_ENABLED(DT_INST_NODE_HAS_PROP(port, resets),                                    \
+			   (.reset = RESET_DT_SPEC_INST_GET(port),))                               \
 		.irq_config_fn = eth_dwc_xgmac##port##_irq_config,                                 \
 		.irq_enable_fn = eth_dwc_xgmac##port##_irq_enable,                                 \
 	};
