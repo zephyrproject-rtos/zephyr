@@ -174,9 +174,15 @@ static void bt_workq_start(void)
 }
 
 static void init_work(struct k_work *work);
+#if defined(CONFIG_BT_HCI_STATE_REPORT)
+static void hci_state_work_handler(struct k_work *work);
+#endif /* CONFIG_BT_HCI_STATE_REPORT */
 
 struct bt_dev bt_dev = {
 	.init          = Z_WORK_INITIALIZER(init_work),
+#if defined(CONFIG_BT_HCI_STATE_REPORT)
+	.state_work    = Z_WORK_INITIALIZER(hci_state_work_handler),
+#endif /* CONFIG_BT_HCI_STATE_REPORT */
 #if defined(CONFIG_BT_PRIVACY)
 	.rpa_timeout   = CONFIG_BT_RPA_TIMEOUT,
 	.rpa_update_timeout = CONFIG_BT_RPA_TIMEOUT,
@@ -920,10 +926,20 @@ static void cmd_complete_local(struct net_buf *buf, int err)
 	}
 }
 
+/* The HCI driver has reported its Controller gone, and the transport is still open */
+static bool hci_lost(void)
+{
+	return IS_ENABLED(CONFIG_BT_HCI_STATE_REPORT) &&
+	       atomic_test_bit(bt_dev.flags, BT_DEV_HCI_LOST);
+}
+
+/* A reported loss refuses commands by itself, as bt_enable() marks the transport
+ * open after a report that came while the driver was opening it.
+ */
 static bool cmd_admission_open(void)
 {
 	return atomic_test_bit(bt_dev.flags, BT_DEV_OPEN) &&
-	       !atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED);
+	       !atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED) && !hci_lost();
 }
 
 /* The command queue is a plain list protected by a spinlock: nothing ever
@@ -1628,6 +1644,10 @@ static bool close_silent_transport(void)
 		atomic_set_bit(bt_dev.flags, BT_DEV_OPEN);
 		bt_dev_unlock();
 		return false;
+	}
+
+	if (hci_lost()) {
+		atomic_clear_bit(bt_dev.flags, BT_DEV_HCI_LOST);
 	}
 
 	bt_dev_unlock();
@@ -6641,6 +6661,14 @@ static int bt_recv(const struct device *dev, struct net_buf *buf)
 	return err;
 }
 
+/* Have the reports of the HCI driver acted on, see hci_state_work_handler() */
+static void hci_state_work_submit(void)
+{
+#if defined(CONFIG_BT_HCI_STATE_REPORT)
+	(void)bt_work_submit(&bt_dev.state_work);
+#endif /* CONFIG_BT_HCI_STATE_REPORT */
+}
+
 /* Complete the enable transition started by bt_enable(), whatever its
  * outcome: BT_DEV_ENABLING is cleared in every case, so that bt_enable()
  * and bt_disable() can be called again, while the stack is marked ready
@@ -6668,7 +6696,13 @@ void bt_finalize_init(int err)
 		atomic_set_bit(bt_dev.flags, BT_DEV_READY);
 	}
 
+	if (IS_ENABLED(CONFIG_BT_HCI_STATE_REPORT)) {
+		atomic_clear_bit(bt_dev.flags, BT_DEV_SETTINGS_WAIT);
+	}
+
 	atomic_clear_bit(bt_dev.flags, BT_DEV_ENABLING);
+
+	hci_state_work_submit();
 }
 
 static int bt_init(void)
@@ -6697,6 +6731,12 @@ static int bt_init(void)
 	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
 		if (!bt_dev.id_count) {
 			LOG_INF("No ID address. App must call settings_load()");
+
+			if (IS_ENABLED(CONFIG_BT_HCI_STATE_REPORT)) {
+				atomic_set_bit(bt_dev.flags, BT_DEV_SETTINGS_WAIT);
+				hci_state_work_submit();
+			}
+
 			return 0;
 		}
 
@@ -6789,6 +6829,58 @@ void bt_testing_set_iso_mtu(uint16_t mtu)
 }
 #endif /* CONFIG_BT_TESTING && CONFIG_BT_ISO */
 
+#if defined(CONFIG_BT_HCI_STATE_REPORT)
+/* A synchronous sender is released here and not by the disable, as it may be what is keeping
+ * either workqueue from running, and the disable waits for the system workqueue when it takes a
+ * connection down. The purge gives the command credit to a sender that waits for it, and a
+ * command queued after this is refused, as the transport is no longer marked open.
+ */
+static void hci_transport_lost(void)
+{
+	atomic_set_bit(bt_dev.flags, BT_DEV_HCI_LOST);
+	atomic_clear_bit(bt_dev.flags, BT_DEV_OPEN);
+	hci_cmd_queue_purge(-EHOSTDOWN);
+	hci_cmd_sent_purge();
+}
+
+/* Called by the HCI driver from any context, so this only does what an ISR can. It stays in one
+ * piece because a disable and the next enable could otherwise pass through a preempted report,
+ * whose remainder would then end up in the next session.
+ */
+static void hci_state_cb(const struct device *dev, bool available)
+{
+	const struct bt_hci_driver_data *data = dev->data;
+
+	/* Set for this device only, and another one may have a user of its own */
+	if (dev != bt_dev.hci) {
+		LOG_ERR("State report for another HCI device: %s", dev->name);
+		return;
+	}
+
+	K_SPINLOCK(&bt_dev.state_lock) {
+		if (available) {
+			atomic_set_bit(bt_dev.flags, BT_DEV_NOTIFY_AVAILABLE);
+		} else {
+			atomic_clear_bit(bt_dev.flags, BT_DEV_NOTIFY_AVAILABLE);
+			atomic_set_bit(bt_dev.flags, BT_DEV_NOTIFY_UNAVAILABLE);
+
+			/* Set before the driver's open() is called, so this covers
+			 * a transport that is still being opened too.
+			 */
+			if (data->recv != NULL) {
+				hci_transport_lost();
+			}
+		}
+	}
+
+	if (hci_lost()) {
+		bt_tx_irq_raise();
+	}
+
+	hci_state_work_submit();
+}
+#endif /* CONFIG_BT_HCI_STATE_REPORT */
+
 int bt_enable(bt_ready_cb_t cb)
 {
 	int err;
@@ -6802,7 +6894,7 @@ int bt_enable(bt_ready_cb_t cb)
 		return -EALREADY;
 	}
 
-	if (atomic_test_bit(bt_dev.flags, BT_DEV_DISABLING)) {
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_DISABLING) || hci_lost()) {
 		err = -EAGAIN;
 		goto failed;
 	}
@@ -6820,10 +6912,27 @@ int bt_enable(bt_ready_cb_t cb)
 		goto failed;
 	}
 
+	/* A report after the first check of BT_DEV_HCI_LOST clears BT_DEV_OPEN
+	 * as well, while the transport is still open: the driver would refuse to
+	 * open it again, and the enable would end as if it had not opened it.
+	 */
+	if (hci_lost()) {
+		err = -EAGAIN;
+		goto failed;
+	}
+
 	/* Keep the queue alive across enable/disable cycles because delayable
 	 * host work may outlive an individual cycle.
 	 */
 	bt_workq_start();
+
+#if defined(CONFIG_BT_HCI_STATE_REPORT)
+	err = bt_hci_state_cb_set(bt_dev.hci, hci_state_cb);
+	if (err != 0) {
+		LOG_ERR("HCI device has another user (err %d)", err);
+		goto failed;
+	}
+#endif /* CONFIG_BT_HCI_STATE_REPORT */
 
 	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
 		err = bt_settings_init();
@@ -6874,6 +6983,14 @@ int bt_enable(bt_ready_cb_t cb)
 	err = bt_hci_open(bt_dev.hci, bt_recv);
 	if (err) {
 		LOG_ERR("HCI driver open failed (%d)", err);
+
+		/* Lost during the open: with the open failed there is no
+		 * transport left to close.
+		 */
+		if (hci_lost()) {
+			atomic_clear_bit(bt_dev.flags, BT_DEV_HCI_LOST);
+		}
+
 		goto failed;
 	}
 
@@ -6890,33 +7007,22 @@ int bt_enable(bt_ready_cb_t cb)
 
 failed:
 	atomic_clear_bit(bt_dev.flags, BT_DEV_ENABLING);
+
+	hci_state_work_submit();
+
 	return err;
 }
 
-int bt_disable(void)
+/* The caller has set BT_DEV_DISABLING */
+static int disable_transport(void)
 {
 	int reset_err = 0;
 	int err;
-
-	if (atomic_test_and_set_bit(bt_dev.flags, BT_DEV_DISABLING)) {
-		return -EALREADY;
-	}
-
-	if (atomic_test_bit(bt_dev.flags, BT_DEV_ENABLING)) {
-		atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
-		return -EAGAIN;
-	}
-
-	if (!atomic_test_bit(bt_dev.flags, BT_DEV_OPEN)) {
-		atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
-		return -EALREADY;
-	}
 
 	/* A driver without a close() op cannot be disabled. Find that out
 	 * before anything is torn down, none of which can be undone.
 	 */
 	if (!bt_hci_can_close(bt_dev.hci)) {
-		atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
 		return -ENOSYS;
 	}
 
@@ -6982,20 +7088,23 @@ int bt_disable(void)
 	 * has been torn down so far cannot be brought back, and closing the
 	 * transport is what lets bt_enable() try again, which resets the
 	 * Controller first. In both cases the caller is told, as the Controller
-	 * may go on with what it was doing.
+	 * may go on with what it was doing. A Controller that the driver has
+	 * reported lost is not there to reset.
 	 */
-	if (atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED)) {
-		reset_err = -EHOSTDOWN;
-	} else if (!drv_quirk_no_reset()) {
-		err = bt_hci_cmd_send_sync(BT_HCI_OP_RESET, NULL, NULL);
-		if (err == 0) {
-			hci_reset_complete();
-		} else {
-			LOG_ERR("Failed to reset the Controller (err %d)", err);
+	if (!hci_lost()) {
+		if (atomic_test_bit(bt_dev.flags, BT_DEV_CMD_FAILED)) {
 			reset_err = -EHOSTDOWN;
+		} else if (!drv_quirk_no_reset()) {
+			err = bt_hci_cmd_send_sync(BT_HCI_OP_RESET, NULL, NULL);
+			if (err == 0) {
+				hci_reset_complete();
+			} else {
+				LOG_ERR("Failed to reset the Controller (err %d)", err);
+				reset_err = -EHOSTDOWN;
+			}
+		} else {
+			/* The HCI driver has the no-reset quirk */
 		}
-	} else {
-		/* The HCI driver has the no-reset quirk */
 	}
 
 	/* What a Controller that has not been reset reports at the next enable
@@ -7052,8 +7161,11 @@ int bt_disable(void)
 		 * again.
 		 */
 		atomic_set_bit(bt_dev.flags, BT_DEV_OPEN);
-		atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
 		return err;
+	}
+
+	if (hci_lost()) {
+		atomic_clear_bit(bt_dev.flags, BT_DEV_HCI_LOST);
 	}
 
 	hci_cmd_sent_purge();
@@ -7090,9 +7202,102 @@ int bt_disable(void)
 
 	bt_monitor_send(BT_MONITOR_CLOSE_INDEX, NULL, 0);
 
+	return reset_err;
+}
+
+#if defined(CONFIG_BT_HCI_STATE_REPORT)
+static void hci_state_work_handler(struct k_work *work)
+{
+	bool unavailable = false;
+	bool available = false;
+	int err;
+
+	/* Settings are not committed with the transport lost, so nothing else ends
+	 * an initialization that waits for them.
+	 */
+	if (hci_lost() && atomic_test_bit(bt_dev.flags, BT_DEV_SETTINGS_WAIT)) {
+		bt_finalize_init(-EHOSTDOWN);
+	}
+
+	if (hci_lost()) {
+		/* An enable or disable in progress submits this work when it ends */
+		if (atomic_test_and_set_bit(bt_dev.flags, BT_DEV_DISABLING)) {
+			return;
+		}
+
+		if (atomic_test_bit(bt_dev.flags, BT_DEV_ENABLING)) {
+			atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
+			return;
+		}
+
+		err = disable_transport();
+		if (err != 0) {
+			/* The driver breaks the contract of its report. All that
+			 * is left is the application trying bt_disable(), so it
+			 * is told all the same.
+			 */
+			LOG_ERR("Failed to close the HCI transport (err %d)", err);
+			atomic_clear_bit(bt_dev.flags, BT_DEV_HCI_LOST);
+		}
+
+		atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
+
+		/* Behind the work of the connections, so that the disconnected
+		 * callbacks normally come first.
+		 */
+		(void)bt_work_submit(work);
+		return;
+	}
+
+	/* A disable that is yet to run or still running submits this work when it ends */
+	K_SPINLOCK(&bt_dev.state_lock) {
+		if (!hci_lost() && !atomic_test_bit(bt_dev.flags, BT_DEV_DISABLING)) {
+			unavailable = atomic_test_and_clear_bit(bt_dev.flags,
+								BT_DEV_NOTIFY_UNAVAILABLE);
+			available = atomic_test_and_clear_bit(bt_dev.flags,
+							      BT_DEV_NOTIFY_AVAILABLE);
+		}
+	}
+
+	if (unavailable) {
+		STRUCT_SECTION_FOREACH(bt_controller_cb, cb) {
+			if (cb->unavailable != NULL) {
+				cb->unavailable(&bt_dev);
+			}
+		}
+	}
+
+	if (available) {
+		STRUCT_SECTION_FOREACH(bt_controller_cb, cb) {
+			if (cb->available != NULL) {
+				cb->available(&bt_dev);
+			}
+		}
+	}
+}
+#endif /* CONFIG_BT_HCI_STATE_REPORT */
+
+int bt_disable(void)
+{
+	int err;
+
+	if (atomic_test_and_set_bit(bt_dev.flags, BT_DEV_DISABLING)) {
+		return -EALREADY;
+	}
+
+	if (atomic_test_bit(bt_dev.flags, BT_DEV_ENABLING)) {
+		err = -EAGAIN;
+	} else if (!atomic_test_bit(bt_dev.flags, BT_DEV_OPEN)) {
+		err = -EALREADY;
+	} else {
+		err = disable_transport();
+	}
+
 	atomic_clear_bit(bt_dev.flags, BT_DEV_DISABLING);
 
-	return reset_err;
+	hci_state_work_submit();
+
+	return err;
 }
 
 bool bt_is_ready(void)
