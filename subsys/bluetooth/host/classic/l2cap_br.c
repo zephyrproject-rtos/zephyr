@@ -685,6 +685,30 @@ static void lower_data_ready(struct bt_l2cap_br_chan *br_chan)
 	__ASSERT_NO_MSG(old);
 }
 
+/* Host lock held */
+static void move_partly_sent_pdu_to_conn(struct bt_l2cap_br_chan *br_chan)
+{
+	struct bt_conn *conn = br_chan->chan.conn;
+	sys_snode_t *node;
+
+	if (!bt_conn_tx_in_pdu(conn, &br_chan->_pdu_ready)) {
+		return;
+	}
+
+#if defined(CONFIG_BT_L2CAP_RET_FC)
+	if (br_chan->tx.mode != BT_L2CAP_BR_LINK_MODE_BASIC) {
+		br_chan->_pdu_remaining = 0U;
+		bt_conn_tx_orphan_pdu(conn, net_buf_take(&br_chan->_pdu_buf));
+		return;
+	}
+#endif /* CONFIG_BT_L2CAP_RET_FC */
+
+	node = sys_slist_get(&br_chan->_pdu_tx_queue);
+	__ASSERT_NO_MSG(node != NULL);
+
+	bt_conn_tx_orphan_pdu(conn, CONTAINER_OF(node, struct net_buf, node));
+}
+
 static void cancel_data_ready(struct bt_l2cap_br_chan *br_chan)
 {
 	struct bt_conn *conn = br_chan->chan.conn;
@@ -694,6 +718,8 @@ static void cancel_data_ready(struct bt_l2cap_br_chan *br_chan)
 	 * while we are removing the channel from it (see raise_data_ready()).
 	 */
 	bt_dev_lock();
+
+	move_partly_sent_pdu_to_conn(br_chan);
 
 	sys_slist_find_and_remove(&conn->l2cap_data_ready,
 				  &br_chan->_pdu_ready);
@@ -3083,6 +3109,12 @@ void bt_l2cap_br_chan_del(struct bt_l2cap_chan *chan)
 
 		net_buf_unref(buf);
 	}
+
+#if defined(CONFIG_BT_L2CAP_RET_FC)
+	/* A frame in transmission when the link went down */
+	net_buf_drop(&br_chan->_pdu_buf);
+	br_chan->_pdu_remaining = 0U;
+#endif /* CONFIG_BT_L2CAP_RET_FC */
 
 	if (ops->disconnected) {
 		ops->disconnected(chan);
