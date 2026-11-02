@@ -1752,6 +1752,19 @@ static int udc_dwc2_init_controller(const struct device *dev)
 		gusbcfg |= USB_DWC2_GUSBCFG_PHYIF_16_BIT;
 	}
 
+	/*
+	 * FORCEDEVMODE write above clears GUSBCFG including USBTRDTIM. Device
+	 * mode needs the MAC-PHY turnaround programmed (Linux does the same);
+	 * leaving it at 0 breaks HS control data (GET_DESCRIPTOR) while ZLP
+	 * handshakes like SET_ADDRESS can still succeed.
+	 */
+	gusbcfg &= ~USB_DWC2_GUSBCFG_USBTRDTIM_MASK;
+	if (gusbcfg & USB_DWC2_GUSBCFG_PHYIF_16_BIT) {
+		gusbcfg |= usb_dwc2_set_gusbcfg_usbtrdtim(USB_DWC2_GUSBCFG_USBTRDTIM_16BIT);
+	} else {
+		gusbcfg |= usb_dwc2_set_gusbcfg_usbtrdtim(USB_DWC2_GUSBCFG_USBTRDTIM_8BIT);
+	}
+
 	/* Update PHY configuration */
 	sys_write32(gusbcfg, gusbcfg_reg);
 	sys_write32(dcfg, dcfg_reg);
