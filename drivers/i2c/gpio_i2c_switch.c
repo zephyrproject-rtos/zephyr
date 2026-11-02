@@ -83,6 +83,16 @@ static int gpio_i2c_switch_init(const struct device *dev)
 	const struct gpio_i2c_switch_config *config = dev->config;
 	struct gpio_i2c_switch_data *data = dev->data;
 
+	if (!device_is_ready(config->bus)) {
+		LOG_ERR("I2C bus %s not ready", config->bus->name);
+		return -ENODEV;
+	}
+
+	if (!gpio_is_ready_dt(&config->gpio)) {
+		LOG_ERR("GPIO %s not ready", config->gpio.port->name);
+		return -ENODEV;
+	}
+
 	k_mutex_init(&data->lock);
 
 	return gpio_pin_configure_dt(&config->gpio, GPIO_OUTPUT_INACTIVE);
@@ -97,9 +107,9 @@ static int gpio_i2c_switch_init(const struct device *dev)
 		.gpio = GPIO_DT_SPEC_GET(DT_DRV_INST(inst), gpios),                                \
 	};                                                                                         \
                                                                                                    \
-	I2C_DEVICE_DT_INST_DEFINE(inst, gpio_i2c_switch_init, NULL,                                \
-				  &gpio_i2c_switch_dev_data_##inst,                                \
-				  &gpio_i2c_switch_dev_cfg_##inst, POST_KERNEL,                    \
-				  CONFIG_I2C_INIT_PRIORITY, &gpio_i2c_switch_api_funcs);
+	I2C_DEVICE_DT_INST_DEFINE(                                                                 \
+		inst, gpio_i2c_switch_init, NULL, &gpio_i2c_switch_dev_data_##inst,                \
+		&gpio_i2c_switch_dev_cfg_##inst, POST_KERNEL,                                      \
+		CONFIG_GPIO_I2C_SWITCH_INIT_PRIORITY, &gpio_i2c_switch_api_funcs);
 
 DT_INST_FOREACH_STATUS_OKAY(DEFINE_GPIO_I2C_SWITCH)
