@@ -264,10 +264,22 @@ static bool br_sec_level_update(struct bt_conn *conn)
 	return true;
 }
 
+/* The flag comes first: TX completions run while the Host waits for the controller */
+static void br_sec_refuse(struct bt_conn *conn)
+{
+	atomic_set_bit(conn->flags, BT_CONN_BR_SEC_REFUSED);
+	bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
+}
+
 bool bt_br_update_sec_level(struct bt_conn *conn)
 {
+	/* A refused link stays refused, whatever the controller reports next */
+	if (atomic_test_bit(conn->flags, BT_CONN_BR_SEC_REFUSED)) {
+		return false;
+	}
+
 	if (!br_sec_level_update(conn)) {
-		bt_conn_disconnect(conn, BT_HCI_ERR_AUTH_FAIL);
+		br_sec_refuse(conn);
 		return false;
 	}
 
@@ -330,6 +342,7 @@ void bt_hci_conn_complete(struct net_buf *buf)
 
 	conn->handle = handle;
 	conn->err = 0U;
+	atomic_clear_bit(conn->flags, BT_CONN_BR_SEC_REFUSED);
 	conn->encrypt = evt->encr_enabled;
 
 	if (!br_sec_level_update(conn)) {
