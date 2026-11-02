@@ -25,7 +25,3 @@ properties:
     description: |
       When this field is true, it overrides the default
       MDIO clock generation based on CSR clock.
-
-  resets:
-    type: phandle-array
-    description: get reset line value
