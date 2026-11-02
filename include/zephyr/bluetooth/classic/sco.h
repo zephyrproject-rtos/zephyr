@@ -78,8 +78,10 @@ struct bt_sco_stream_ops {
 
 	/** @brief Data sent Callback when data has been successfully sent on the SCO stream.
 	 *
-	 *  Called when data has been successfully sent on the SCO stream.
-	 *  This callback can be used to track transmission completion and manage flow control.
+	 *  With Synchronous Flow Control enabled, this callback runs when the controller
+	 *  reports the packet as completed. Otherwise, it only indicates that the HCI
+	 *  driver accepted the packet, and the application must pace @ref bt_sco_stream_send
+	 *  to the SCO transmission interval.
 	 *  The callback is not invoked for queued data that is discarded when the SCO stream is
 	 *  disconnected.
 	 *

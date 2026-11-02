@@ -991,6 +991,14 @@ static int send_buf(struct bt_conn *conn, struct net_buf *buf,
 	}
 
 	if (!err) {
+#if defined(CONFIG_BT_VOICE_OVER_HCI)
+		if (is_sco_conn(conn) && !bt_dev.br.sco_h2c_fc_enabled) {
+			/* No NoCP event is expected. A priority disconnect may have
+			 * already reclaimed this TX context while the driver was sending.
+			 */
+			(void)tx_complete_one(conn, tx);
+		}
+#endif /* CONFIG_BT_VOICE_OVER_HCI */
 		return 0;
 	}
 
@@ -3255,6 +3263,15 @@ static struct bt_conn *acl_conn_new(void)
 static struct bt_conn *sco_conn_new(void)
 {
 	return bt_conn_new(sco_conns, ARRAY_SIZE(sco_conns));
+}
+
+struct bt_conn *bt_conn_lookup_index_sco(uint8_t index)
+{
+	if (index >= ARRAY_SIZE(sco_conns)) {
+		return NULL;
+	}
+
+	return bt_conn_ref(&sco_conns[index]);
 }
 
 struct bt_conn *bt_conn_lookup_addr_sco(const bt_addr_t *peer)
