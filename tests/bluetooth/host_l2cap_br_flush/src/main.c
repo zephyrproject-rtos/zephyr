@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2026 Xiaomi Corporation
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -267,6 +268,30 @@ static void write_auto_flush_timeout(struct net_buf *cmd, struct net_buf **evt, 
 	rp->status = flush_status;
 }
 
+/* The peer supports no optional features, so no Secure Simple Pairing either */
+static void read_remote_features(struct net_buf *cmd, struct net_buf **evt, uint16_t opcode)
+{
+	const struct bt_hci_cp_read_remote_features *cp = (const void *)cmd->data;
+	struct bt_hci_evt_remote_features *features;
+	struct bt_hci_evt_cmd_status *cs;
+	struct net_buf *status;
+
+	status = bt_buf_get_evt(BT_HCI_EVT_CMD_STATUS, false, K_FOREVER);
+	evt_create(status, BT_HCI_EVT_CMD_STATUS, sizeof(*cs));
+	cs = net_buf_add(status, sizeof(*cs));
+	cs->status = BT_HCI_ERR_SUCCESS;
+	cs->ncmd = 1U;
+	cs->opcode = sys_cpu_to_le16(opcode);
+	evt_deliver(status);
+
+	*evt = bt_buf_get_evt(BT_HCI_EVT_REMOTE_FEATURES, false, K_FOREVER);
+	evt_create(*evt, BT_HCI_EVT_REMOTE_FEATURES, sizeof(*features));
+	features = net_buf_add(*evt, sizeof(*features));
+	(void)memset(features, 0, sizeof(*features));
+	features->status = BT_HCI_ERR_SUCCESS;
+	features->handle = cp->handle;
+}
+
 static void cmd_handle(struct net_buf *cmd)
 {
 	struct net_buf *evt = NULL;
@@ -297,6 +322,9 @@ static void cmd_handle(struct net_buf *cmd)
 		break;
 	case BT_HCI_OP_WRITE_AUTO_FLUSH_TIMEOUT:
 		write_auto_flush_timeout(cmd, &evt, opcode);
+		break;
+	case BT_HCI_OP_READ_REMOTE_FEATURES:
+		read_remote_features(cmd, &evt, opcode);
 		break;
 	default:
 		generic_success(&evt, opcode);
