@@ -518,15 +518,15 @@ static bool drv_quirk_no_flow_control(void)
 	return ((BT_HCI_QUIRKS & BT_HCI_QUIRK_NO_FLOW_CONTROL) != 0);
 }
 
-void bt_hci_host_num_completed_packets(struct net_buf *buf)
+void bt_hci_host_num_completed_packets(struct net_buf *buf, enum bt_buf_type type)
 {
 	struct bt_hci_cp_host_num_completed_packets *cp;
-	uint16_t handle = acl(buf)->handle;
 	struct bt_hci_handle_count *hc;
-	struct bt_conn *conn;
+	struct bt_conn *conn = NULL;
+	uint16_t handle = acl(buf)->handle;
 	uint8_t index = acl(buf)->index;
 
-	if (IS_ENABLED(CONFIG_BT_TESTING)) {
+	if (IS_ENABLED(CONFIG_BT_TESTING) && type == BT_BUF_ACL_IN) {
 		bt_testing_trace_event_acl_pool_destroy(buf);
 	}
 
@@ -542,9 +542,22 @@ void bt_hci_host_num_completed_packets(struct net_buf *buf)
 		return;
 	}
 
-	conn = bt_conn_lookup_index(index);
-	if (!conn) {
-		LOG_WRN("Unable to look up conn with index 0x%02x", index);
+	if (type == BT_BUF_ACL_IN) {
+		conn = bt_conn_lookup_index(index);
+	} else if (IS_ENABLED(CONFIG_BT_VOICE_OVER_HCI) && type == BT_BUF_SCO_IN) {
+		conn = bt_conn_lookup_index_sco(index);
+	} else {
+		/* Unknown type. Leave the value of `conn` as `NULL`. */
+	}
+
+	if (conn == NULL) {
+		LOG_WRN("Unable to look up conn with index 0x%02x type 0x%02x", index, type);
+		return;
+	}
+
+	if (conn->handle != handle) {
+		LOG_WRN("Conn handle mismatch 0x%04x != 0x%04x", conn->handle, handle);
+		bt_conn_unref(conn);
 		return;
 	}
 
@@ -3728,6 +3741,19 @@ static void le_conn_update_complete(struct net_buf *buf)
 }
 
 #if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
+static int set_controller_to_host_flow_control(uint8_t flow_control)
+{
+	struct net_buf *buf;
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	net_buf_add_u8(buf, flow_control);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_SET_CTL_TO_HOST_FLOW, net_buf_take_plain(&buf), NULL);
+}
+
 static int set_flow_control(void)
 {
 	struct bt_hci_cp_host_buffer_size *hbs;
@@ -3764,13 +3790,18 @@ static int set_flow_control(void)
 		return err;
 	}
 
-	buf = bt_hci_cmd_alloc(K_FOREVER);
-	if (!buf) {
-		return -ENOBUFS;
+#if defined(CONFIG_BT_HCI_SCO_FLOW_CONTROL)
+	err = set_controller_to_host_flow_control(BT_HCI_CTL_TO_HOST_FLOW_ACL_ON_SCO_ON);
+	if (err == 0) {
+		bt_dev.br.sco_c2h_fc_enabled = true;
+		return 0;
 	}
 
-	net_buf_add_u8(buf, BT_HCI_CTL_TO_HOST_FLOW_ENABLE);
-	return bt_hci_cmd_send_sync(BT_HCI_OP_SET_CTL_TO_HOST_FLOW, buf, NULL);
+	bt_dev.br.sco_c2h_fc_enabled = false;
+	LOG_WRN("Controller to host flow HCI sync data packets control unsupported");
+#endif /* CONFIG_BT_HCI_SCO_FLOW_CONTROL */
+
+	return set_controller_to_host_flow_control(BT_HCI_CTL_TO_HOST_FLOW_ENABLE);
 }
 #endif /* CONFIG_BT_HCI_ACL_FLOW_CONTROL */
 
@@ -5374,6 +5405,12 @@ static void read_supported_commands_complete(struct net_buf *buf)
 			  BT_SET_EVENT_MASK_PAGE_2_SUPPORTED(cmds) != 0U);
 	atomic_set_bit_to(bt_dev.supported_commands, BT_DEV_CMD_LE_START_ENCRYPTION_V2,
 			  BT_LE_START_ENCRYPTION_V2_SUPPORTED(cmds) != 0U);
+	if (IS_ENABLED(CONFIG_BT_VOICE_OVER_HCI)) {
+		atomic_set_bit_to(bt_dev.supported_commands, BT_DEV_CMD_READ_SYNC_FLOW_ENABLE,
+				  BT_HCI_READ_SYNC_FLOW_ENABLE_SUPPORTED(cmds) != 0U);
+		atomic_set_bit_to(bt_dev.supported_commands, BT_DEV_CMD_WRITE_SYNC_FLOW_ENABLE,
+				  BT_HCI_WRITE_SYNC_FLOW_ENABLE_SUPPORTED(cmds) != 0U);
+	}
 }
 
 static void read_local_features_complete(struct net_buf *buf)

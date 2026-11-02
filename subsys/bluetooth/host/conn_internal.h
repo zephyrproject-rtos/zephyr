@@ -551,6 +551,11 @@ bool bt_conn_is_peer_addr_le(const struct bt_conn *conn, uint8_t id,
 #define BT_CONN_INDEX_INVALID 0xff
 struct bt_conn *bt_conn_lookup_index(uint8_t index);
 
+/* Helpers for identifying & looking up connections based on the index to
+ * the SCO connection list.
+ */
+struct bt_conn *bt_conn_lookup_index_sco(uint8_t index);
+
 /* Look up a connection state. For BT_ADDR_LE_ANY, returns the first connection
  * with the specific state
  */
