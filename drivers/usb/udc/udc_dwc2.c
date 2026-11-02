@@ -384,9 +384,17 @@ static int dwc2_tx_fifo_write(const struct device *dev,
 	key = k_spin_lock(&priv->lock);
 
 	/* Set number of packets and transfer size */
-	sys_write32((is_periodic ? usb_dwc2_set_dieptsizn_mc(1 + addnl) : 0) |
-		    usb_dwc2_set_dieptsizn_pktcnt(pktcnt) |
-		    usb_dwc2_set_dieptsizn_xfersize(len), dieptsiz_reg);
+	/* EP0 uses DIEPTSIZ0 (narrower fields) than DIEPTSIZn */
+	if (ep_idx == 0U) {
+		sys_write32(usb_dwc2_set_dieptsiz0_pktcnt(pktcnt) |
+				    usb_dwc2_set_dieptsiz0_xfersize(len),
+			    dieptsiz_reg);
+	} else {
+		sys_write32((is_periodic ? usb_dwc2_set_dieptsizn_mc(1 + addnl) : 0) |
+				    usb_dwc2_set_dieptsizn_pktcnt(pktcnt) |
+				    usb_dwc2_set_dieptsizn_xfersize(len),
+			    dieptsiz_reg);
+	}
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
 		if (!dwc2_dma_buffer_ok_to_use(dev, buf->data, len, cfg->mps)) {
@@ -1746,6 +1754,19 @@ static int udc_dwc2_init_controller(const struct device *dev)
 		gusbcfg |= USB_DWC2_GUSBCFG_PHYIF_16_BIT;
 	}
 
+	/*
+	 * FORCEDEVMODE write above clears GUSBCFG including USBTRDTIM. Device
+	 * mode needs the MAC-PHY turnaround programmed (Linux does the same);
+	 * leaving it at 0 breaks HS control data (GET_DESCRIPTOR) while ZLP
+	 * handshakes like SET_ADDRESS can still succeed.
+	 */
+	gusbcfg &= ~USB_DWC2_GUSBCFG_USBTRDTIM_MASK;
+	if (gusbcfg & USB_DWC2_GUSBCFG_PHYIF_16_BIT) {
+		gusbcfg |= usb_dwc2_set_gusbcfg_usbtrdtim(USB_DWC2_GUSBCFG_USBTRDTIM_16BIT);
+	} else {
+		gusbcfg |= usb_dwc2_set_gusbcfg_usbtrdtim(USB_DWC2_GUSBCFG_USBTRDTIM_8BIT);
+	}
+
 	/* Update PHY configuration */
 	sys_write32(gusbcfg, gusbcfg_reg);
 	sys_write32(dcfg, dcfg_reg);
@@ -2081,7 +2102,18 @@ static int dwc2_driver_preinit(const struct device *dev)
 	 * configured endpoints in the hardware. This can be considered a
 	 * workaround, and we may change the upper layer internals to avoid it
 	 * in the future.
+	 *
+	 * HSPHYTYPE from DT also drives caps.hs. Without it, usbd only
+	 * registers FS configurations while the core still enumerates at HS,
+	 * so the host sees bNumConfigurations == 0 ("no configurations").
 	 */
+	if (!data->caps.hs &&
+	    usb_dwc2_get_ghwcfg2_hsphytype(config->ghwcfg2) != USB_DWC2_GHWCFG2_HSPHYTYPE_NO_HS) {
+		data->caps.hs = true;
+		mps = 1024;
+		bulk_bytes = 512;
+	}
+
 	ineps = usb_dwc2_get_ghwcfg4_ineps(config->ghwcfg4) + 1U;
 	numdeveps = usb_dwc2_get_ghwcfg2_numdeveps(config->ghwcfg2) + 1U;
 	LOG_DBG("Number of endpoints (NUMDEVEPS + 1) %u", numdeveps);
