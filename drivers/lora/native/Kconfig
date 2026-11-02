@@ -4,4 +4,5 @@
 rsource "Kconfig.fake"
 rsource "common/Kconfig"
 rsource "lr11xx/Kconfig"
+rsource "lr20xx/Kconfig"
 rsource "sx126x/Kconfig"
