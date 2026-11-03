@@ -23,5 +23,6 @@ supported:
   - netif:eth
   - ptp_clock
   - rtc
+  - watchdog
   - wuc
 vendor: nxp

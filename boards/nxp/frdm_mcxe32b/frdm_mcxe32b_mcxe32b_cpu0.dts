@@ -24,6 +24,7 @@
 		sw0 = &user_button;
 		rtc = &counter_rtc;
 		die-temp0 = &tempsense;
+		watchdog0 = &swt_0;
 	};
 
 	chosen {
@@ -288,5 +289,9 @@
 };
 
 &pit_0 {
+	status = "okay";
+};
+
+&swt_0 {
 	status = "okay";
 };
