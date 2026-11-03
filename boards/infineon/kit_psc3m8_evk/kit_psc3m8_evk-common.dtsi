@@ -119,9 +119,24 @@ uart2: &scb2 {
 	status = "okay";
 };
 
+/* SPI (SCB4: P6.5 CLK, P6.4 MOSI, P6.3 MISO, P6.2 CS via GPIO) */
+spi4: &scb4 {
+	compatible = "infineon,spi";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&p6_5_scb4_spi_m_clk &p6_4_scb4_spi_m_mosi &p6_3_scb4_spi_m_miso>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio_prt6 2 GPIO_ACTIVE_LOW>;
+	clocks = <&peri0_group3_16bit_0>;
+};
+
 /* Peripheral clock dividers */
 &peri0_group3_8bit_0 {
 	clock-div = <195>;
+	status = "okay";
+};
+
+&peri0_group3_16bit_0 {
 	status = "okay";
 };
 
