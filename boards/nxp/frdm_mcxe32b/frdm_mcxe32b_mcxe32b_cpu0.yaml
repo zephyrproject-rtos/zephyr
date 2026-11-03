@@ -21,6 +21,7 @@ supported:
   - hwinfo
   - netif:eth
   - ptp_clock
+  - pwm
   - rtc
   - wuc
 vendor: nxp
