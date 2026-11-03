@@ -25,8 +25,6 @@
 
 LOG_MODULE_REGISTER(display_esp32_dsi, CONFIG_DISPLAY_LOG_LEVEL);
 
-#define DISPLAY_ESP32_DSI_GDMA_CLK_TIMEOUT_US 1000
-
 /* A caller that renders into its own frames alternates between them, so each
  * one needs a link list item of its own. Rewriting a single shared item points
  * the scanout at the next frame while the panel is still reading the previous
@@ -334,17 +332,6 @@ static int display_esp32_dsi_dma_setup(const struct device *dev)
 	struct display_esp32_dsi_data *data = dev->data;
 	dw_gdma_dev_t *dma = DW_GDMA_LL_GET_HW(0);
 	uint8_t ch = data->dma_channel;
-
-	dw_gdma_ll_enable_bus_clock(0, true);
-	if (!WAIT_FOR(dw_gdma_ll_is_bus_clock_enabled(0), DISPLAY_ESP32_DSI_GDMA_CLK_TIMEOUT_US,
-		      k_busy_wait(1))) {
-		LOG_ERR("GDMA bus clock did not come up");
-		return -ETIMEDOUT;
-	}
-	dw_gdma_ll_reset(dma);
-
-	dw_gdma_ll_enable_controller(dma, true);
-	dw_gdma_ll_enable_intr_global(dma, true);
 
 	dw_gdma_ll_channel_enable(dma, ch, false);
 
