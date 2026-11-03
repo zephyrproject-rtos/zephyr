@@ -218,3 +218,15 @@ skip_k_sig_handle:
 	/* Return from exception */
 	.cfi_endproc
 	b	z_arm64_exit_exc
+
+#ifdef CONFIG_SIGNAL_FAULT
+/*
+ * A thread that faulted in user mode resumes here, in user mode. Nothing touches the stack: the
+ * fault may have been on it.
+ */
+GTEXT(z_sig_fault_entry)
+SECTION_FUNC(TEXT, z_sig_fault_entry)
+	mov	x8, #K_SYSCALL_K_SIG_FAULT
+	svc	#_SVC_CALL_SYSTEM_CALL
+	b	z_sig_fault_entry
+#endif /* CONFIG_SIGNAL_FAULT */
