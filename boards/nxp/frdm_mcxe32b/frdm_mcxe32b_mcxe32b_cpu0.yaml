@@ -27,5 +27,6 @@ supported:
   - pwm
   - rtc
   - spi
+  - watchdog
   - wuc
 vendor: nxp
