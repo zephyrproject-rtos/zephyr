@@ -23,5 +23,6 @@ supported:
   - netif:eth
   - ptp_clock
   - rtc
+  - spi
   - wuc
 vendor: nxp
