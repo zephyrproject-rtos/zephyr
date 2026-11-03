@@ -1876,6 +1876,7 @@ static int udc_musb_driver_preinit(const struct device *dev)
 		} else {
 			config->ep_cfg_out[i].caps.bulk = 1;
 			config->ep_cfg_out[i].caps.interrupt = 1;
+			config->ep_cfg_out[i].caps.iso = 1;
 			config->ep_cfg_out[i].caps.mps = mps;
 		}
 
@@ -1895,6 +1896,7 @@ static int udc_musb_driver_preinit(const struct device *dev)
 		} else {
 			config->ep_cfg_in[i].caps.bulk = 1;
 			config->ep_cfg_in[i].caps.interrupt = 1;
+			config->ep_cfg_in[i].caps.iso = 1;
 			config->ep_cfg_in[i].caps.mps = mps;
 		}
 
