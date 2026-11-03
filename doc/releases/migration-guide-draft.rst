@@ -405,6 +405,11 @@ Boards
   The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
   SCB node, and a legacy compatible on an SCB with an enabled child at build time.
 
+* :zephyr:board:`vmu_rt1170` no longer describes the GNSS module plugged into its GPS1 port: the
+  ``ist8310`` magnetometer and ``ncp5623c`` LED driver nodes, the ``arming_button`` key and the
+  ``sw0`` and ``mcuboot-button0`` aliases were removed. Describe the module with a shield or an
+  overlay that uses the ``pixhawk_full_gps1_i2c`` and ``pixhawk_full_gps1_connector`` node labels.
+
 Device Drivers and Devicetree
 *****************************
 
