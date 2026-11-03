@@ -25,5 +25,6 @@ supported:
   - ptp_clock
   - pwm
   - rtc
+  - spi
   - wuc
 vendor: nxp
