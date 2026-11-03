@@ -458,8 +458,12 @@ struct bt_dev {
 	 * the LE Enhanced Connection Complete event. Therefore we need to cache
 	 * this event until its advertising set is known.
 	 */
-	struct {
+	struct bt_dev_cached_conn_complete {
 		bool valid;
+		/* Reason of a disconnection reported ahead of the terminated
+		 * event, BT_HCI_ERR_SUCCESS if there was none.
+		 */
+		uint8_t disconnect_reason;
 		struct bt_hci_evt_le_enh_conn_complete evt;
 	} cached_conn_complete[MIN(CONFIG_BT_MAX_CONN,
 				CONFIG_BT_EXT_ADV_MAX_ADV_SET)];
@@ -667,8 +671,14 @@ void bt_hci_user_passkey_req(struct net_buf *buf);
 void bt_hci_auth_complete(struct net_buf *buf);
 
 /* Common HCI event handlers */
-void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
-				 const struct bt_le_ext_adv *ext_adv);
+/* Returns a new reference to the connection that the event set up, or NULL */
+struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
+					    const struct bt_le_ext_adv *ext_adv,
+					    uint8_t cached_disconnect_reason);
+/* Takes the connection down after a Disconnection Complete event, and releases
+ * the reference
+ */
+void bt_hci_conn_disconnected(struct bt_conn *conn, uint8_t reason);
 
 /* Scan HCI event handlers */
 void bt_hci_le_adv_report(struct net_buf *buf);

@@ -1255,13 +1255,15 @@ static void conn_handle_disconnected_drop(uint16_t handle)
 }
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
-/* Whether the connection complete event for the handle waits for its
+/* Leave a disconnection with the connection complete event that waits for its
  * advertising set terminated event, see bt_dev.cached_conn_complete.
  */
-static bool conn_complete_is_cached(uint16_t handle)
+static bool conn_complete_cached_disconnected(uint16_t handle, uint8_t reason)
 {
 	ARRAY_FOR_EACH_PTR(bt_dev.cached_conn_complete, cached) {
-		if (cached->valid && sys_le16_to_cpu(cached->evt.handle) == handle) {
+		if (cached->valid && cached->disconnect_reason == BT_HCI_ERR_SUCCESS &&
+		    sys_le16_to_cpu(cached->evt.handle) == handle) {
+			cached->disconnect_reason = reason;
 			return true;
 		}
 	}
@@ -1269,9 +1271,9 @@ static bool conn_complete_is_cached(uint16_t handle)
 	return false;
 }
 #else
-static bool conn_complete_is_cached(uint16_t handle)
+static bool conn_complete_cached_disconnected(uint16_t handle, uint8_t reason)
 {
-	ARG_UNUSED(handle);
+	ARGS_UNUSED(handle, reason);
 
 	return false;
 }
@@ -1305,37 +1307,11 @@ static void hci_disconn_complete_prio(struct net_buf *buf)
 	bt_conn_unref(conn);
 }
 
-static void hci_disconn_complete(struct net_buf *buf)
+void bt_hci_conn_disconnected(struct bt_conn *conn, uint8_t reason)
 {
-	struct bt_hci_evt_disconn_complete *evt = (void *)buf->data;
-	uint16_t handle = sys_le16_to_cpu(evt->handle);
-	struct bt_conn *conn;
-
-	LOG_DBG("status 0x%02x %s handle %u reason 0x%02x",
-		evt->status, bt_hci_err_to_str(evt->status), handle, evt->reason);
-
-	if (evt->status) {
-		return;
-	}
-
-	conn = bt_conn_lookup_handle(handle, BT_CONN_TYPE_ALL);
-	if (!conn) {
-		/* What the priority handler recorded for the handle is of no use
-		 * any more, unless a connection complete event waits for its
-		 * advertising set.
-		 */
-		if (!conn_complete_is_cached(handle)) {
-			conn_handle_disconnected_drop(handle);
-		}
-
-		LOG_ERR("Unable to look up conn with handle %u", handle);
-		return;
-	}
-
 	if (conn->state != BT_CONN_DISCONNECT_COMPLETE) {
 		/* The priority handler ran before the connection was set up */
-		conn_handle_disconnected_drop(handle);
-		conn->err = evt->reason;
+		conn->err = reason;
 		bt_conn_set_state(conn, BT_CONN_DISCONNECT_COMPLETE);
 	}
 
@@ -1380,6 +1356,48 @@ static void hci_disconn_complete(struct net_buf *buf)
 #endif /* defined(CONFIG_BT_CENTRAL) && !defined(CONFIG_BT_FILTER_ACCEPT_LIST) */
 
 	bt_conn_unref(conn);
+}
+
+static void hci_disconn_complete(struct net_buf *buf)
+{
+	const struct bt_hci_evt_disconn_complete *evt = (void *)buf->data;
+	uint16_t handle = sys_le16_to_cpu(evt->handle);
+	struct bt_conn *conn;
+
+	LOG_DBG("status 0x%02x %s handle %u reason 0x%02x", evt->status,
+		bt_hci_err_to_str(evt->status), handle, evt->reason);
+
+	if (evt->status != BT_HCI_ERR_SUCCESS) {
+		/* The link is still up */
+		LOG_ERR("Disconnecting handle %u failed, status 0x%02x", handle, evt->status);
+		return;
+	}
+
+	conn = bt_conn_lookup_handle(handle, BT_CONN_TYPE_ALL);
+	if (conn == NULL) {
+		/* No connection complete event took what the priority handler
+		 * recorded for the handle, and none will.
+		 */
+		conn_handle_disconnected_drop(handle);
+
+		if (!conn_complete_cached_disconnected(handle, evt->reason)) {
+			LOG_ERR("Unable to look up conn with handle %u", handle);
+		}
+
+		return;
+	}
+
+	/* A connection in the disconnect-complete state has no record left: the
+	 * priority handler saw it, or its connection complete event took the
+	 * record. A record for the handle then belongs to a later connection.
+	 * For any other connection the connection complete event did not take
+	 * what the priority handler kept: the BR/EDR handler does not look for it.
+	 */
+	if (conn->state != BT_CONN_DISCONNECT_COMPLETE) {
+		conn_handle_disconnected_drop(handle);
+	}
+
+	bt_hci_conn_disconnected(conn, evt->reason);
 }
 
 int bt_hci_le_read_remote_features(struct bt_conn *conn)
@@ -1666,6 +1684,8 @@ static void le_conn_complete_adv_timeout(void)
 
 static void enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt)
 {
+	struct bt_conn *conn;
+
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
 	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) &&
 		evt->role == BT_HCI_ROLE_PERIPHERAL &&
@@ -1681,6 +1701,8 @@ static void enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt)
 				(void)memcpy(&bt_dev.cached_conn_complete[i].evt,
 					evt,
 					sizeof(struct bt_hci_evt_le_enh_conn_complete));
+				bt_dev.cached_conn_complete[i].disconnect_reason =
+					BT_HCI_ERR_SUCCESS;
 				bt_dev.cached_conn_complete[i].valid = true;
 				return;
 			}
@@ -1692,7 +1714,10 @@ static void enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt)
 		return;
 	}
 #endif
-	bt_hci_le_enh_conn_complete(evt, NULL);
+	conn = bt_hci_le_enh_conn_complete(evt, NULL, BT_HCI_ERR_SUCCESS);
+	if (conn != NULL) {
+		bt_conn_unref(conn);
+	}
 }
 
 static void translate_addrs(bt_addr_le_t *peer_addr, bt_addr_le_t *id_addr,
@@ -1730,8 +1755,9 @@ static void update_conn(struct bt_conn *conn, const bt_addr_le_t *id_addr,
 #endif
 }
 
-void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
-				 const struct bt_le_ext_adv *ext_adv)
+struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
+					    const struct bt_le_ext_adv *ext_adv,
+					    uint8_t cached_disconnect_reason)
 {
 	__ASSERT_NO_MSG(evt->status == BT_HCI_ERR_SUCCESS);
 
@@ -1771,7 +1797,7 @@ void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
 		LOG_ERR("No pending conn for peer %s%s", bt_addr_le_str(&evt->peer_addr),
 			bt_addr_le_is_resolved(&evt->peer_addr) ? " (resolved)" : "");
 		bt_hci_disconnect(handle, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-		return;
+		return NULL;
 	}
 
 	update_conn(conn, &id_addr, evt);
@@ -1858,7 +1884,9 @@ void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
 	/* Checked after the commands above, during which the controller may
 	 * have reported a disconnection.
 	 */
-	const uint8_t disconnect_reason = conn_handle_is_disconnected(handle);
+	const uint8_t disconnect_reason = cached_disconnect_reason != BT_HCI_ERR_SUCCESS
+						  ? cached_disconnect_reason
+						  : conn_handle_is_disconnected(handle);
 
 	bt_conn_set_state(conn, BT_CONN_CONNECTED);
 
@@ -1883,7 +1911,7 @@ void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
 		}
 	}
 
-	bt_conn_unref(conn);
+	return conn;
 }
 
 #if defined(CONFIG_BT_PER_ADV_SYNC_RSP)
