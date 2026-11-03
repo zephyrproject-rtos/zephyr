@@ -286,3 +286,7 @@
 		reset-deassert-us = <25000>;
 	};
 };
+
+&pit_0 {
+	status = "okay";
+};
