@@ -31,7 +31,10 @@ config FLASH_MCUX_XSPI_XIP
 if FLASH_MCUX_XSPI_XIP
 
 config CODE_DATA_RELOCATION_SRAM
-	default y
+	# Run the NOR driver from RAM when its operations can interrupt XIP fetches.
+	# FLASH_MCUX_XSPI is global, so this default also applies when the NOR
+	# driver uses a different XSPI controller from the one serving XIP.
+	default y if FLASH_MCUX_XSPI
 
 config FLASH_MCUX_XSPI_XIP_MEM
 	string
