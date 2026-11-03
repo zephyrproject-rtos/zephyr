@@ -19,6 +19,7 @@ supported:
   - crc
   - gpio
   - hwinfo
+  - i2s
   - netif:eth
   - ptp_clock
   - pwm

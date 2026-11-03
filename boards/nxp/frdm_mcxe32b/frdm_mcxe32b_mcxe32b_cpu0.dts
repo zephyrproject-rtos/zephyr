@@ -24,6 +24,7 @@
 		sw0 = &user_button;
 		rtc = &counter_rtc;
 		die-temp0 = &tempsense;
+		i2s-node0 = &sai_0;
 	};
 
 	chosen {
@@ -122,6 +123,10 @@
 
 &core0 {
 	clock-frequency = <DT_FREQ_M(160)>;
+};
+
+&edma {
+	status = "okay";
 };
 
 &gpiob_h {
@@ -281,6 +286,13 @@
 		reset-assert-us = <25000>;
 		reset-deassert-us = <25000>;
 	};
+};
+
+&sai_0 {
+	pinctrl-0 = <&pinmux_sai_0>;
+	pinctrl-names = "default";
+	nxp,tx-channel = <1>;
+	status = "okay";
 };
 
 &flexio {
