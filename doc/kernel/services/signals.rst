@@ -135,6 +135,18 @@ the interrupted context. This requires the architecture to support user-mode sig
 which it declares with ``CONFIG_ARCH_SUPPORTS_USERSPACE_SIGNALS``; an architecture may provide
 its own trampoline with ``CONFIG_ARCH_HAS_SIGNAL_TRAMPOLINE``.
 
+Faults
+======
+
+A fault a user thread takes, an invalid memory access, an illegal instruction, an arithmetic
+exception or a breakpoint, generates ``K_SIG_SEGV``, ``K_SIG_BUS``, ``K_SIG_ILL``,
+``K_SIG_FPE`` or ``K_SIG_TRAP`` for the faulting thread instead of a fatal error; the
+:c:struct:`k_sig_info` carries the fault's code and address. The signal is delivered to the
+thread's handler on its way back to user mode. When the thread blocks or ignores the signal,
+has the default action for it, or faults inside a handler, the thread ends with the signal.
+A handler for a fault that returns ends the thread the same way, since the faulting
+instruction cannot be resumed.
+
 Implementation
 **************
 

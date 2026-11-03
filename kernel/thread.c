@@ -1196,6 +1196,9 @@ void z_init_thread_base(struct _thread_base *thread_base, int priority,
 	thread_base->sig.handling = false;
 	atomic_set(&thread_base->sig.work, 0);
 #endif
+#ifdef CONFIG_SIGNAL_FAULT
+	thread_base->sig.fault = K_SIG_FAULT_NONE;
+#endif
 
 	z_smp_thread_base_init(thread_base);
 
