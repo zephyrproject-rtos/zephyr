@@ -15,6 +15,18 @@ config SAMPLE_I2S_FORMAT_PDM
 	  Configure the stream with I2S_FMT_DATA_FORMAT_PDM instead of
 	  I2S_FMT_DATA_FORMAT_I2S.
 
+config SAMPLE_I2S_FORMAT_PCM_SHORT
+	bool "Send the stream also in the PCM short frame format"
+	help
+	  After the I2S format, send the stream again with the PCM short
+	  frame format and one channel.
+
+config SAMPLE_I2S_FORMAT_PCM_LONG
+	bool "Send the stream also in the PCM long frame format"
+	help
+	  After the I2S format, send the stream again with the PCM long
+	  frame format and one channel.
+
 config HEAP_MEM_POOL_ADD_SIZE_SAMPLE
 	int
 	default 256 if SOC_FAMILY_STM32 && I2S_STM32_SAI
