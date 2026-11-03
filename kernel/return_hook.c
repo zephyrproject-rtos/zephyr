@@ -82,8 +82,15 @@ int z_sig_handle(void *user)
 		return 0;
 	}
 
+#ifdef CONFIG_SIGNAL_FAULT
+	if (!redirect) {
+		redirect = z_sig_fault_claim(tid) != 0;
+	}
+#endif
 #ifdef CONFIG_SIGNAL
-	redirect = z_sig_claim(tid) != 0;
+	if (!redirect) {
+		redirect = z_sig_claim(tid) != 0;
+	}
 #endif
 	if (!redirect) {
 		return 0;

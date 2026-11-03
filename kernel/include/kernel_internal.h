@@ -303,6 +303,22 @@ void k_thread_abort_cleanup_check_reuse(struct k_thread *thread);
 void z_sig_trampoline(void);
 #endif /* CONFIG_SYSCALL_RETURN_HOOK */
 
+#ifdef CONFIG_SIGNAL_FAULT
+/* a fault's default action ends the faulting thread's process: without processes, the thread */
+static inline FUNC_NORETURN void z_process_exit_signaled(int sig)
+{
+	ARG_UNUSED(sig);
+	k_thread_abort(_current);
+	CODE_UNREACHABLE;
+}
+
+/* the calling thread belongs to one of the kernel-reserved processes */
+static inline bool z_process_self_is_reserved(void)
+{
+	return true;
+}
+#endif /* CONFIG_SIGNAL_FAULT */
+
 /*
  * A signal operation holds the thread it works on from the moment it has the pointer
  * until it is done with it: a pinned thread's object is not disposed of, and a join
@@ -355,6 +371,22 @@ int z_sig_target_perms_inherit(const struct k_sig_target *ref, struct k_thread *
 #ifdef CONFIG_SIGNAL
 /* claim the next deliverable signal for the current thread into its context; 1 when claimed */
 int z_sig_claim(struct k_thread *tid);
+#ifdef CONFIG_SIGNAL_FAULT
+/* fault progress of the current thread (struct k_sig_ctx fault) */
+#define K_SIG_FAULT_NONE      0
+#define K_SIG_FAULT_PENDING   1 /* a handler is to run */
+#define K_SIG_FAULT_DELIVERED 2 /* the handler runs; its return ends the process */
+#define K_SIG_FAULT_FORCED    3 /* the default action ends the process */
+/*
+ * From the arch fault handler, interrupts locked: turn a user-mode fault of the current thread
+ * into a signal. True when the arch is to resume the thread in z_sig_fault_entry().
+ */
+bool z_sig_fault(int signo, int code, void *addr);
+/* a pending fault signal becomes the action being handled; 1 when claimed */
+int z_sig_fault_claim(struct k_thread *tid);
+/* user-mode code a faulting thread resumes in: k_sig_fault(), forever */
+FUNC_NORETURN void z_sig_fault_entry(void);
+#endif /* CONFIG_SIGNAL_FAULT */
 /* a signal may be deliverable to tid (its own or its process's) */
 bool z_sig_pending_any(struct k_thread *tid);
 #endif /* CONFIG_SIGNAL */

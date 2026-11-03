@@ -713,6 +713,17 @@ config SIGNAL_ACTION_DB_SIZE
 	  the value is greater than the SIGNAL_ACTION_DB_SIZE option, then the signal action
 	  database size will be assigned the new value.
 
+config SIGNAL_FAULT
+	bool "Faults of user threads generate signals"
+	depends on USERSPACE && ARCH_HAS_SIGNAL_FAULT
+	default y
+	help
+	  A memory, instruction or arithmetic fault taken by a user-mode thread generates
+	  K_SIG_SEGV, K_SIG_BUS, K_SIG_ILL, K_SIG_FPE or K_SIG_TRAP for that thread instead of
+	  a fatal error. A handler the thread can take runs on it; otherwise the default action
+	  terminates the thread's process, which its parent sees as killed by that signal. A
+	  thread of a kernel-reserved process without a handler keeps the fatal-error path.
+
 config SIGNAL_QUEUE_SIZE
 	int "Signal queue size"
 	range 1 256

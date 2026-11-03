@@ -1195,6 +1195,9 @@ void z_init_thread_base(struct _thread_base *thread_base, int priority,
 #ifdef CONFIG_SYSCALL_RETURN_HOOK
 	thread_base->sig.handling = false;
 #endif
+#ifdef CONFIG_SIGNAL_FAULT
+	thread_base->sig.fault = K_SIG_FAULT_NONE;
+#endif
 
 	z_smp_thread_base_init(thread_base);
 

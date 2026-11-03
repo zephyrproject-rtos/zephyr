@@ -7999,6 +7999,14 @@ __syscall void k_sig_current(struct k_sig_info *info, struct k_sig_action *actio
  * entered with, as the handler left it, is the thread's again. Not for application code.
  */
 __syscall void k_sig_return(const struct k_sig_ucontext *uc);
+
+#ifdef CONFIG_SIGNAL_FAULT
+/*
+ * Used exclusively by z_sig_fault_entry(), where a fault taken in user mode resumes the
+ * thread: delivers the signal the fault generated, or ends the process with it.
+ */
+__syscall void k_sig_fault(void);
+#endif /* CONFIG_SIGNAL_FAULT */
 /** @endcond */
 #endif
 

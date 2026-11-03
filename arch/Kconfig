@@ -1130,6 +1130,12 @@ config ARCH_SUPPORTS_USERSPACE_SIGNALS
 	help
 	  Enabled when the architecture supports userspace signal handling.
 
+config ARCH_HAS_SIGNAL_FAULT
+	bool
+	help
+	  The architecture classifies a fault taken in user mode as a signal and
+	  resumes the thread in z_sig_fault_entry() (see @kconfig{CONFIG_SIGNAL_FAULT}).
+
 #
 # Other architecture related options
 #

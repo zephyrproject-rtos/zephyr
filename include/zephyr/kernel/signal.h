@@ -113,7 +113,46 @@ struct k_sig_info {
 	int signo; /**< Signal number */
 	int code; /**< Additional signal code */
 	union k_sig_val value; /**< Signal value */
+#ifdef CONFIG_SIGNAL_FAULT
+	/** Faulting data address of a memory fault, else the faulting instruction */
+	void *addr;
+#endif /* CONFIG_SIGNAL_FAULT */
 };
+
+/**
+ * @name Fault codes
+ *
+ * Values for the @c code member of @ref k_sig_info of a signal a fault generates (see
+ * @kconfig{CONFIG_SIGNAL_FAULT}), per signal.
+ *
+ * @{
+ */
+#define K_SEGV_MAPERR 1 /**< Address not mapped */
+#define K_SEGV_ACCERR 2 /**< Invalid permissions for a mapped address */
+#define K_BUS_ADRALN 1 /**< Invalid address alignment */
+#define K_BUS_ADRERR 2 /**< Nonexistent physical address */
+#define K_BUS_OBJERR 3 /**< Object-specific hardware error */
+#define K_ILL_ILLOPC 1 /**< Illegal opcode */
+#define K_ILL_ILLOPN 2 /**< Illegal operand */
+#define K_ILL_ILLADR 3 /**< Illegal addressing mode */
+#define K_ILL_ILLTRP 4 /**< Illegal trap */
+#define K_ILL_PRVOPC 5 /**< Privileged opcode */
+#define K_ILL_PRVREG 6 /**< Privileged register */
+#define K_ILL_COPROC 7 /**< Coprocessor error */
+#define K_ILL_BADSTK 8 /**< Internal stack error */
+#define K_FPE_INTDIV 1 /**< Integer divide by zero */
+#define K_FPE_INTOVF 2 /**< Integer overflow */
+#define K_FPE_FLTDIV 3 /**< Floating-point divide by zero */
+#define K_FPE_FLTOVF 4 /**< Floating-point overflow */
+#define K_FPE_FLTUND 5 /**< Floating-point underflow */
+#define K_FPE_FLTRES 6 /**< Floating-point inexact result */
+#define K_FPE_FLTINV 7 /**< Invalid floating-point operation */
+#define K_FPE_FLTSUB 8 /**< Subscript out of range */
+#define K_TRAP_BRKPT 1 /**< Breakpoint */
+#define K_TRAP_TRACE 2 /**< Trace trap */
+/**
+ * @}
+ */
 
 /** @brief A bitset large enough to contain all signal bits. */
 struct k_sig_set {
@@ -176,6 +215,12 @@ struct k_sig_ctx {
 	struct k_sig_action action; /**< Action for a signal being handled */
 	/** A handler is in progress: further deliveries wait for @ref k_sig_return */
 	bool handling;
+#ifdef CONFIG_SIGNAL_FAULT
+	/** K_SIG_FAULT_* progress of a fault this thread took in user mode */
+	uint8_t fault;
+	/** The signal that fault generated */
+	uint8_t fault_signo;
+#endif /* CONFIG_SIGNAL_FAULT */
 #if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)
 	struct arch_sig_ctx user; /**< Arch-specific userspace context for signal being handled */
 #endif
