@@ -21,3 +21,19 @@
 &p3_1_scb2_uart_cts {
 	input-enable;
 };
+
+/* configure pin drive mode for SPI (SCB4) pins */
+&p6_3_scb4_spi_m_miso {
+	drive-strength = "full";
+	input-enable;
+};
+
+&p6_4_scb4_spi_m_mosi {
+	drive-strength = "full";
+	drive-push-pull;
+};
+
+&p6_5_scb4_spi_m_clk {
+	drive-strength = "full";
+	drive-push-pull;
+};
