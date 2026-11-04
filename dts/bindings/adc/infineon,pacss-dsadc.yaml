@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: PSOC4 HVPA PACSS Delta-Sigma ADC
+
+description: |
+  The PACSS has two analog channels (ACHAN0 and ACHAN1) and four digital
+  channels (DCHAN0 to DCHAN3). The ADC channel number selects the digital
+  channel.
+
+  Input selectors are defined in <zephyr/dt-bindings/adc/infineon-dsadc.h>.
+
+compatible: "infineon,pacss-dsadc"
+
+include: [adc-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+    description: Interrupts for DCHAN0 to DCHAN3, in channel order.
+
+  clocks:
+    required: true
+    description: Peripheral divider supplying the 3 MHz modulator clock.
+
+  clk-dst:
+    type: int
+    required: true
+    description: PACSS modulator clock destination (PCLK_PACSS_CLOCK_DSM).
+
+  "#io-channel-cells":
+    const: 1
+
+  infineon,hpbgr-external-capacitor:
+    type: boolean
+    description: Set if the HPBGR output has an external capacitor.
+
+io-channel-cells:
+  - input
