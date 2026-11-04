@@ -474,7 +474,18 @@ no_fp:	/* increment _current->arch.exception_depth */
 	 * kernel thread.
 	 */
 	li t1, EXC_SYSCALL
+#if defined(CONFIG_RISCV_S_MODE) && defined(CONFIG_USERSPACE)
+	bne t0, t1, 2f
+	/* a breakpoint taken in user mode is a fault, not a kernel system call */
+	csrr t1, RV_STATUS
+	li t2, STATUS_PP
+	and t1, t1, t2
+	beqz t1, 2f
+	j is_kernel_syscall
+2:
+#else
 	beq t0, t1, is_kernel_syscall
+#endif /* CONFIG_RISCV_S_MODE && CONFIG_USERSPACE */
 
 #ifdef CONFIG_USERSPACE
 
