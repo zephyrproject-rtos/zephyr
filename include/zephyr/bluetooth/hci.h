@@ -115,7 +115,8 @@ int bt_hci_cmd_send(uint16_t opcode, struct net_buf *buf);
   * @retval -ETIMEDOUT The controller did not respond to the command. With
   *                    @kconfig{CONFIG_BT_ASSERT} or @kconfig{CONFIG_ASSERT}, an
   *                    assertion fails instead, except during bt_enable() when
-  *                    the controller has sent nothing at all.
+  *                    the controller has sent nothing at all, and from the
+  *                    teardown in bt_disable() until the next bt_enable().
   * @retval -ENOBUFS The Host could not send the command in time.
   */
 int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
