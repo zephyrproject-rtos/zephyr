@@ -17,4 +17,6 @@
 #include <cmsis_core_m_defaults.h>
 #endif
 
+#define RP2040_VREG_BOOST_THRESHOLD_HZ 133000000U
+
 #endif /* _RPI_PICO_COMMON_SOC_H_ */

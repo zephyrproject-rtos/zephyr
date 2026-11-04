@@ -16,8 +16,20 @@
 
 #include <stdio.h>
 
+#include <soc.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/fatal.h>
 #include <zephyr/logging/log.h>
+
+#if defined(CONFIG_SOC_SERIES_RP2040) && defined(CONFIG_CLOCK_CONTROL_RPI_PICO) && \
+	DT_PROP(DT_NODELABEL(clk_sys), clock_frequency) > RP2040_VREG_BOOST_THRESHOLD_HZ
+BUILD_ASSERT(IS_ENABLED(CONFIG_REGULATOR_RPI_PICO),
+	     "RP2040 clocks above 133 MHz require the core regulator driver");
+#ifdef CONFIG_REGULATOR_RPI_PICO
+BUILD_ASSERT(CONFIG_REGULATOR_RPI_PICO_INIT_PRIORITY < CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
+	     "The core regulator must initialize before clock control");
+#endif
+#endif
 
 LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
 
