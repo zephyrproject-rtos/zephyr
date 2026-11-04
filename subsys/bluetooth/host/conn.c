@@ -2836,6 +2836,7 @@ struct bt_conn *bt_conn_add_sco(const bt_addr_t *peer, int link_type)
 		return NULL;
 	}
 
+	bt_addr_copy(&sco_conn->sco.dst, peer);
 	sco_conn->type = BT_CONN_TYPE_SCO;
 
 	if (link_type == BT_HCI_SCO) {
@@ -3299,11 +3300,7 @@ struct bt_conn_tmp_str bt_conn_dst_tmp_str(const struct bt_conn *conn)
 		(void)bt_addr_to_str(&conn->br.dst, val.str, sizeof(val.str));
 		break;
 	case BT_CONN_TYPE_SCO:
-		if (conn->sco.acl != NULL) {
-			(void)bt_addr_to_str(&conn->sco.acl->br.dst, val.str, sizeof(val.str));
-		} else {
-			val.str[0] = '\0';
-		}
+		(void)bt_addr_to_str(&conn->sco.dst, val.str, sizeof(val.str));
 		break;
 #endif /* CONFIG_BT_CLASSIC */
 	case BT_CONN_TYPE_LE:
@@ -3311,10 +3308,11 @@ struct bt_conn_tmp_str bt_conn_dst_tmp_str(const struct bt_conn *conn)
 		break;
 #if defined(CONFIG_BT_ISO_UNICAST)
 	case BT_CONN_TYPE_ISO:
-		if (conn->iso.acl != NULL) {
-			(void)bt_addr_le_to_str(&conn->iso.acl->le.dst, val.str, sizeof(val.str));
-		} else {
+		/* No peer: a BIS, or a CIS that has not been connected */
+		if (bt_addr_le_eq(&conn->iso.dst, BT_ADDR_LE_ANY)) {
 			val.str[0] = '\0';
+		} else {
+			(void)bt_addr_le_to_str(&conn->iso.dst, val.str, sizeof(val.str));
 		}
 		break;
 #endif /* CONFIG_BT_ISO_UNICAST */
@@ -3410,15 +3408,13 @@ int bt_conn_get_info(const struct bt_conn *conn, struct bt_conn_info *info)
 		return 0;
 #endif
 #if defined(CONFIG_BT_ISO)
-	case BT_CONN_TYPE_ISO: {
+	case BT_CONN_TYPE_ISO:
 #if defined(CONFIG_BT_ISO_UNICAST)
-		const struct bt_conn *acl = conn->iso.acl;
-
 		if ((conn->iso.info.type == BT_ISO_CHAN_TYPE_CENTRAL ||
 		     conn->iso.info.type == BT_ISO_CHAN_TYPE_PERIPHERAL) &&
-		    acl != NULL) {
-			info->le.dst = &acl->le.dst;
-			info->le.src = &bt_dev.id_addr[acl->id];
+		    !bt_addr_le_eq(&conn->iso.dst, BT_ADDR_LE_ANY)) {
+			info->le.dst = &conn->iso.dst;
+			info->le.src = &bt_dev.id_addr[conn->id];
 		} else {
 			info->le.src = BT_ADDR_LE_NONE;
 			info->le.dst = BT_ADDR_LE_NONE;
@@ -3428,7 +3424,6 @@ int bt_conn_get_info(const struct bt_conn *conn, struct bt_conn_info *info)
 		info->le.dst = BT_ADDR_LE_NONE;
 #endif /* CONFIG_BT_ISO_UNICAST */
 		return 0;
-	}
 #endif /* CONFIG_BT_ISO */
 	default:
 		break;

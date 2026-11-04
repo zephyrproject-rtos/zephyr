@@ -1112,7 +1112,8 @@ struct bt_conn_le_info {
 	/** Source (Local) Identity Address */
 	const bt_addr_le_t *src;
 	/** Destination (Remote) Identity Address or remote Resolvable Private
-	 *  Address (RPA) before identity has been resolved.
+	 *  Address (RPA) before identity has been resolved. For a CIS, the
+	 *  address of the peer when the CIS was set up.
 	 */
 	const bt_addr_le_t *dst;
 	/** Local device address used during connection setup. */
