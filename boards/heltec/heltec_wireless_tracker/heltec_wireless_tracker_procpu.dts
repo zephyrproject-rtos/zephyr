@@ -28,10 +28,13 @@
 		display0 = &st7735r_160x80;
 	};
 
-	gnss_rst: gnss_rst {
+	leds {
 		compatible = "gpio-leds";
-		gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;
-		label = "GNSS Reset";
+
+		gnss_rst: gnss_rst {
+			gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;
+			label = "GNSS Reset";
+		};
 	};
 
 	buttons {
