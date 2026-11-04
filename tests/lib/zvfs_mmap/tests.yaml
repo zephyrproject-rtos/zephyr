@@ -20,6 +20,17 @@ tests:
     extra_configs:
       - CONFIG_TEST_USERSPACE=y
       - CONFIG_USERSPACE=y
+  libraries.zvfs_mmap.signal:
+    filter: CONFIG_ARCH_HAS_SIGNAL_FAULT
+    tags: userspace
+    platform_exclude:
+      # 8-region MPU: one domain slot is left for mappings, the suite holds several at once
+      - mps2/an385
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_SIGNAL=y
+      - CONFIG_SIGNAL_ACTION_DB_SIZE=2
   libraries.zvfs_mmap.demand_paging:
     # locking tells resident pages from evictable ones only here
     platform_allow:

@@ -1598,6 +1598,13 @@ bool z_sig_fault(int signo, int code, void *addr)
 		return false;
 	}
 
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+	if ((signo == K_SIG_SEGV) && z_mem_bus_fault(addr)) {
+		signo = K_SIG_BUS;
+		code = K_BUS_ADRERR;
+	}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
+
 	(void)z_sig_action(signo, NULL, &act, tid);
 	if (!ctx->handling && (act.handler != K_SIG_DFL) && (act.handler != K_SIG_IGN) &&
 	    (k_sig_ismember(&ctx->mask, signo) == 0)) {

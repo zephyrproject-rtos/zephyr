@@ -173,6 +173,16 @@ int zvfs_poll_update_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev);
 int zvfs_fd_obj_refcount(void *obj);
 /* number of memory mappings referencing an I/O object (CONFIG_ZVFS_MMAP) */
 int z_zvfs_mmap_obj_refs(const void *obj);
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+/* the file behind @a obj is now @a size bytes long: its mappings follow */
+void z_zvfs_mmap_resize(const void *obj, size_t size);
+#else
+static inline void z_zvfs_mmap_resize(const void *obj, size_t size)
+{
+	ARG_UNUSED(obj);
+	ARG_UNUSED(size);
+}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 
 /**
  * @brief Set the file offset of an open file description.

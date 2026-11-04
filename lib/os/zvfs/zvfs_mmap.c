@@ -32,6 +32,12 @@
  * z_mem_write_fault(), which records the page as modified and makes it
  * writable; zvfs_msync() writes back the modified pages only and protects
  * them again.
+ *
+ * With CONFIG_MEM_BUS_FAULT_HOOK the pages of a file mapping that lie wholly
+ * past the end of the file are inaccessible to user threads, from the
+ * mapping's creation and after a truncation; touching one is a bus error,
+ * reported through z_mem_bus_fault(). A truncation zeroes the bytes of the
+ * mapping that cross the old or the new end of the file.
  */
 
 #include <errno.h>
@@ -100,6 +106,10 @@ struct zvfs_mapping {
 #endif
 	/* the file was opened for writing */
 	bool writable;
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+	/* the file's size as last seen; SIZE_MAX when unknown */
+	size_t eof;
+#endif
 	uint8_t prot;
 	uint8_t flags;
 };
@@ -144,6 +154,20 @@ static inline struct zvfs_mapping *mapping_root(struct zvfs_mapping *m)
 {
 	return (m->origin != NULL) ? m->origin : m;
 }
+
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+/* the page lies wholly past the end of the mapped file */
+static bool page_past_eof(struct zvfs_mapping *m, size_t idx)
+{
+	const struct zvfs_mapping *r = mapping_root(m);
+
+	if ((r->obj == NULL) || (r->mem == NULL) || (r->eof > SIZE_MAX - MMAP_PAGE)) {
+		return false;
+	}
+
+	return m->off + idx * MMAP_PAGE >= ROUND_UP(r->eof, MMAP_PAGE);
+}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 
 static inline bool page_aligned(uintptr_t v)
 {
@@ -289,6 +313,14 @@ static int mapping_user_grant(struct zvfs_mapping *m, int prot)
 		return ret;
 	}
 	m->granted = true;
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+	for (size_t idx = 0; idx < m->len / MMAP_PAGE; idx++) {
+		if (page_past_eof(m, idx)) {
+			(void)arch_mem_domain_page_attr_set(m->domain, m->addr + idx * MMAP_PAGE,
+							    MMAP_PAGE, K_MEM_PARTITION_P_RW_U_NA);
+		}
+	}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 	domain_apply_current(m->domain);
 
 	return 0;
@@ -380,6 +412,23 @@ static inline void page_dirty_set(struct zvfs_mapping *m, size_t idx, bool dirty
 	}
 }
 
+#ifdef CONFIG_USERSPACE
+/* the user view of a page: none at all past the end of the file */
+static k_mem_partition_attr_t page_attr(struct zvfs_mapping *m, size_t idx, int prot)
+{
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+	if (page_past_eof(m, idx)) {
+		return K_MEM_PARTITION_P_RW_U_NA;
+	}
+#else
+	ARG_UNUSED(m);
+	ARG_UNUSED(idx);
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
+
+	return prot_to_attr(prot);
+}
+#endif /* CONFIG_USERSPACE */
+
 /* change one page's protection in the kernel view and in the granted domain */
 static void page_set_prot(struct zvfs_mapping *m, size_t idx, int prot)
 {
@@ -391,7 +440,8 @@ static void page_set_prot(struct zvfs_mapping *m, size_t idx, int prot)
 	(void)k_mem_update_flags(page, MMAP_PAGE, prot_to_kernel_flags(prot));
 #ifdef CONFIG_USERSPACE
 	if (m->granted) {
-		(void)arch_mem_domain_page_attr_set(m->domain, page, MMAP_PAGE, prot_to_attr(prot));
+		(void)arch_mem_domain_page_attr_set(m->domain, page, MMAP_PAGE,
+						    page_attr(m, idx, prot));
 	}
 #endif
 #ifdef CONFIG_PROCESS_VM
@@ -399,7 +449,7 @@ static void page_set_prot(struct zvfs_mapping *m, size_t idx, int prot)
 	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, c, node) {
 		if ((c->origin == m) && c->granted) {
 			(void)arch_mem_domain_page_attr_set(c->domain, page, MMAP_PAGE,
-							    prot_to_attr(prot));
+							    page_attr(m, idx, prot));
 		}
 	}
 #endif
@@ -424,6 +474,11 @@ bool z_mem_write_fault(void *addr)
 
 			size_t idx = (a - (uintptr_t)m->addr) / MMAP_PAGE;
 
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+			if (page_past_eof(m, idx)) {
+				break;
+			}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 			page_dirty_set(m, idx, true);
 			page_set_prot(m, idx, m->prot);
 			handled = true;
@@ -433,6 +488,66 @@ bool z_mem_write_fault(void *addr)
 
 	return handled;
 }
+
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+bool z_mem_bus_fault(void *addr)
+{
+	uintptr_t a = (uintptr_t)addr;
+	struct zvfs_mapping *m;
+	bool bus = false;
+
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+			if ((a >= (uintptr_t)m->addr) && (a < (uintptr_t)m->addr + m->len) &&
+			    page_past_eof(m, (a - (uintptr_t)m->addr) / MMAP_PAGE)) {
+				bus = true;
+				break;
+			}
+		}
+	}
+
+	return bus;
+}
+
+/* zero the mapping's bytes in [from, to) of the file */
+static void mapping_zero(struct zvfs_mapping *m, size_t from, size_t to)
+{
+	size_t lo = MAX(from, m->off);
+	size_t hi = MIN(to, m->off + m->len);
+
+	if (lo < hi) {
+		memset(m->addr + (lo - m->off), 0, hi - lo);
+	}
+}
+
+void z_zvfs_mmap_resize(const void *obj, size_t size)
+{
+	struct zvfs_mapping *m;
+
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+			size_t old = m->eof;
+
+			if ((m->obj != obj) || (m->mem == NULL) || (old == size)) {
+				continue;
+			}
+			m->eof = size;
+			(void)k_mem_update_flags(m->mem, m->mem_size, K_MEM_PERM_RW);
+			if (old != SIZE_MAX) {
+				mapping_zero(m, MIN(old, size), MAX(old, size));
+			}
+			for (size_t idx = 0; idx < m->len / MMAP_PAGE; idx++) {
+				bool clean = mapping_tracked(m) && !page_dirty(m, idx);
+
+				page_set_prot(m, idx,
+					      clean ? (m->prot & ~ZVFS_PROT_WRITE) : m->prot);
+			}
+		}
+	}
+	k_mutex_unlock(&mmap_lock);
+}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 #else
 static inline bool mapping_tracked(const struct zvfs_mapping *m)
 {
@@ -1191,6 +1306,17 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 		mapping_track_init(m);
 		mapping_kernel_prot(m, mapping_page_prot(m, prot));
 	}
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+	m->eof = SIZE_MAX;
+	if (!anon && (m->mem != NULL)) {
+		struct zvfs_stat st;
+
+		if ((zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_STAT, &st) == 0) &&
+		    (st.size >= 0)) {
+			m->eof = (size_t)st.size;
+		}
+	}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 
 	ret = mapping_user_grant(m, mapping_page_prot(m, prot));
 	if (ret != 0) {

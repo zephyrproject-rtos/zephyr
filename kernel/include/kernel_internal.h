@@ -429,6 +429,11 @@ void z_zvfs_mmap_thread_exit(struct k_thread *thread);
  * Runs in exception context: it must not block.
  */
 bool z_mem_write_fault(void *addr);
+
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+/* a user fault at @a addr, in a mapping with nothing behind it there, is a bus error */
+bool z_mem_bus_fault(void *addr);
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 #endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
 
 #ifdef CONFIG_GDBSTUB
