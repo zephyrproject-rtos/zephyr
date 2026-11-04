@@ -482,6 +482,16 @@
 				#io-channel-cells = <1>;
 			};
 
+			test_spi_ad7866: ad7866@1c {
+				compatible = "adi,ad7866";
+				reg = <0x1c>;
+				spi-max-frequency = <0>;
+				a0-gpios = <&test_gpio 0 0>;
+				range-gpios = <&test_gpio 0 0>;
+				avdd-mv = <5000>;
+				#io-channel-cells = <1>;
+			};
+
 			test_spi_ad4170: ad4170@21 {
 				compatible = "adi,ad4170-adc";
 				reg = <0x21>;
