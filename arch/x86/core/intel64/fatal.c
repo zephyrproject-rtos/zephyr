@@ -30,12 +30,12 @@ void z_x86_exception(struct arch_esf *esf)
 	case IV_NON_MASKABLE_INTERRUPT:
 		if (!z_x86_do_kernel_nmi(esf)) {
 			z_x86_unhandled_cpu_exception(esf->vector, esf);
-			CODE_UNREACHABLE;
 		}
 		break;
 	default:
+		/* returns only for a user-mode fault that now generates a signal */
 		z_x86_unhandled_cpu_exception(esf->vector, esf);
-		CODE_UNREACHABLE;
+		break;
 	}
 }
 

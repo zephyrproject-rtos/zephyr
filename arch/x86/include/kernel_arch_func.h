@@ -48,7 +48,7 @@ void z_x86_early_serial_init(void);
 /* Called upon CPU exception that is unhandled and hence fatal; dump
  * interesting info and call z_x86_fatal_error()
  */
-FUNC_NORETURN void z_x86_unhandled_cpu_exception(uintptr_t vector,
+void z_x86_unhandled_cpu_exception(uintptr_t vector,
 						 const struct arch_esf *esf);
 
 /* Called upon unrecoverable error; dump registers and transfer control to

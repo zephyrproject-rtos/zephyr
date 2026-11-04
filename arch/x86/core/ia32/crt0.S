@@ -172,13 +172,11 @@ __csSet:
 	/*
 	 * Permit use of SSE instructions
 	 *
-	 * Note that all SSE exceptions are masked by default,
-	 * and that _no_ handler for SSE exceptions (#XM) is provided.
+	 * Note that all SSE exceptions are masked by default.
 	 */
 
 	movl	%cr4, %eax		/* move CR4 to EAX */
-	orl	$0x200, %eax		/* CR4[OSFXSR] = 1 */
-	andl	$~0x400, %eax		/* CR4[OSXMMEXCPT] = 0 */
+	orl	$0x600, %eax		/* CR4[OSFXSR+OSXMMEXCPT] = 1 */
 	movl	%eax, %cr4		/* move EAX to CR4 */
 
 	/* initialize SSE control/status reg */
