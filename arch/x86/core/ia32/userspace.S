@@ -432,3 +432,15 @@ SECTION_FUNC(TEXT, z_x86_userspace_enter)
 
 	/* We will land in z_thread_entry() in user mode after this */
 	KPTI_IRET_USER
+
+#ifdef CONFIG_SIGNAL_FAULT
+/*
+ * A thread that faulted in user mode resumes here, in user mode. Nothing touches the stack: the
+ * fault may have been on it.
+ */
+GTEXT(z_sig_fault_entry)
+SECTION_FUNC(TEXT, z_sig_fault_entry)
+	movl	$K_SYSCALL_K_SIG_FAULT, %esi
+	int	$0x80
+	jmp	z_sig_fault_entry
+#endif /* CONFIG_SIGNAL_FAULT */
