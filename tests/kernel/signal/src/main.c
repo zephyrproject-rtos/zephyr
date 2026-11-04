@@ -633,6 +633,24 @@ static void fault_store(void *addr)
 	*(volatile int *)addr = 1;
 }
 
+#if defined(CONFIG_RISCV)
+#define FAULT_INSTRUCTIONS 1
+
+static void fault_undefined(void *addr)
+{
+	ARG_UNUSED(addr);
+
+	__asm__ volatile("unimp" ::: "memory");
+}
+
+static void fault_breakpoint(void *addr)
+{
+	ARG_UNUSED(addr);
+
+	__asm__ volatile("ebreak" ::: "memory");
+}
+#endif
+
 static void fault_entry(void *arg1, void *arg2, void *arg3)
 {
 	void (*raise_fn)(void *arg) = arg1;
@@ -666,7 +684,9 @@ static void k_sig_fault_run(void (*raise_fn)(void *arg), int signo, void *addr, 
 static void k_sig_fault_unmapped(void)
 {
 	k_sig_fault_run(fault_store, K_SIG_SEGV, (void *)16, true);
-	zassert_equal(fault_code, K_SEGV_MAPERR, "code %d", fault_code);
+	/* a memory protection unit tells no unmapped address from a forbidden one */
+	zassert_equal(fault_code, IS_ENABLED(CONFIG_MMU) ? K_SEGV_MAPERR : K_SEGV_ACCERR, "code %d",
+		      fault_code);
 	zassert_equal(fault_addr, (void *)16);
 }
 
@@ -682,11 +702,30 @@ static void k_sig_fault_handler_returns(void)
 	k_sig_fault_run(fault_store, K_SIG_SEGV, (void *)16, false);
 }
 
+#ifdef FAULT_INSTRUCTIONS
+static void k_sig_fault_undefined_instruction(void)
+{
+	k_sig_fault_run(fault_undefined, K_SIG_ILL, NULL, true);
+	zassert_equal(fault_code, K_ILL_ILLOPC, "code %d", fault_code);
+	zassert_not_null(fault_addr);
+}
+
+static void k_sig_fault_breakpoint(void)
+{
+	k_sig_fault_run(fault_breakpoint, K_SIG_TRAP, NULL, true);
+	zassert_equal(fault_code, K_TRAP_BRKPT, "code %d", fault_code);
+}
+#endif /* FAULT_INSTRUCTIONS */
+
 ZTEST(signal, test_k_sig_fault)
 {
 	k_sig_fault_unmapped();
 	k_sig_fault_kernel_memory();
 	k_sig_fault_handler_returns();
+#ifdef FAULT_INSTRUCTIONS
+	k_sig_fault_undefined_instruction();
+	k_sig_fault_breakpoint();
+#endif /* FAULT_INSTRUCTIONS */
 }
 #endif /* CONFIG_SIGNAL_FAULT */
 
