@@ -15,6 +15,7 @@ target_link_libraries(app PRIVATE
 target_sources(app PRIVATE
   "src/main.c"
   "src/connect_cancel.c"
+  "src/test_aux_connect.c"
 )
 
 zephyr_include_directories(
