@@ -180,6 +180,7 @@ config ZVFS_MMAP_DIRTY_TRACK
 	default y
 	depends on MMU && ARCH_HAS_MEM_WRITE_FAULT
 	select MEM_WRITE_FAULT_HOOK
+	select MEM_BUS_FAULT_HOOK if SIGNAL_FAULT
 	help
 	  Write-protect the pages of a shared, writable file mapping and let the
 	  first write to each page fault: the page is recorded as modified and

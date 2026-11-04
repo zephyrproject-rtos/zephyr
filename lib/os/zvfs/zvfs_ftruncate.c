@@ -31,7 +31,14 @@ int z_impl_zvfs_ftruncate(int fd, off_t length)
 		return -1;
 	}
 
-	return zvfs_ftruncate_wrap(entry, ZFD_IOCTL_TRUNCATE, length);
+	if (zvfs_ftruncate_wrap(entry, ZFD_IOCTL_TRUNCATE, length) < 0) {
+		return -1;
+	}
+	if (length >= 0) {
+		z_zvfs_mmap_resize(entry->obj, (size_t)length);
+	}
+
+	return 0;
 }
 
 #ifdef CONFIG_USERSPACE
