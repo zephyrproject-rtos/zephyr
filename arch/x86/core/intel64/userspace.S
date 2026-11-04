@@ -414,3 +414,15 @@ z_x86_userspace_enter:
 #endif
 	swapgs
 	sysretq
+
+#ifdef CONFIG_SIGNAL_FAULT
+/*
+ * A thread that faulted in user mode resumes here, in user mode. Nothing touches the stack: the
+ * fault may have been on it.
+ */
+GTEXT(z_sig_fault_entry)
+SECTION_FUNC(TEXT, z_sig_fault_entry)
+	movq	$K_SYSCALL_K_SIG_FAULT, %rax
+	syscall
+	jmp	z_sig_fault_entry
+#endif /* CONFIG_SIGNAL_FAULT */

@@ -25,11 +25,11 @@
 /* Long mode, no-execute, syscall */
 #define EFER_BITS (X86_EFER_MSR_LME | X86_EFER_MSR_NXE | X86_EFER_MSR_SCE)
 
-/* Paging, write-protect */
-#define CR0_BITS (CR0_PG | CR0_WP)
+/* Paging, write-protect, native x87 errors */
+#define CR0_BITS (CR0_PG | CR0_WP | CR0_NE)
 
 /* PAE, SSE */
-#define CR4_BITS (CR4_PAE | CR4_OSFXSR)
+#define CR4_BITS (CR4_PAE | CR4_OSFXSR | CR4_OSXMMEXCPT)
 
 .macro set_efer
 	movl $X86_EFER_MSR, %ecx
@@ -1162,7 +1162,7 @@ IRQ(248); IRQ(249); IRQ(250); IRQ(251); IRQ(252); IRQ(253); IRQ(254); IRQ(255)
 #define USER_INTR	0xee
 #ifdef CONFIG_X86_KPTI
 #define TRAP		INTR
-#define USER_TRAP	UINTR
+#define USER_TRAP	USER_INTR
 #else
 #define TRAP		0x8f
 #define USER_TRAP	0xef
@@ -1197,8 +1197,8 @@ IRQ(248); IRQ(249); IRQ(250); IRQ(251); IRQ(252); IRQ(253); IRQ(254); IRQ(255)
 .align 16
 idt:
 	IDT(  0, TRAP, EXC_STACK); IDT(  1, TRAP, EXC_STACK)
-	IDT(  2, TRAP, NMI_STACK); IDT(  3, TRAP, EXC_STACK)
-	IDT(  4, TRAP, EXC_STACK); IDT(  5, TRAP, EXC_STACK)
+	IDT(  2, TRAP, NMI_STACK); IDT(  3, USER_TRAP, EXC_STACK)
+	IDT(  4, USER_TRAP, EXC_STACK); IDT(  5, TRAP, EXC_STACK)
 	IDT(  6, TRAP, EXC_STACK); IDT(  7, TRAP, EXC_STACK)
 	IDT(  8, TRAP, BAD_STACK); IDT(  9, TRAP, EXC_STACK)
 	IDT( 10, TRAP, EXC_STACK); IDT( 11, TRAP, EXC_STACK)
