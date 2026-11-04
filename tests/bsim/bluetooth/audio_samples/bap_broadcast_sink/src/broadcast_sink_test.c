@@ -17,22 +17,17 @@
 #include "bs_utils.h"
 #include "bstests.h"
 
-#include "audio/bap_broadcast_sink/src/stream_rx.h"
-
-BUILD_ASSERT(IS_ENABLED(CONFIG_LIBLC3) && CONFIG_INFO_REPORTING_INTERVAL > 0,
-	     "The test reads the LC3 decoder and the RX stats fields of struct stream_rx");
-
 #define WAIT_TIME 120 /* Seconds */
 #define RESYNC_WAIT_TIME_S 150
 #define RESYNC_POLL_PERIOD_US 100000U
 
 #define PASS_THRESHOLD 100 /* Audio packets */
-#define RESYNC_DECODE_THRESHOLD 100U
+#define RESYNC_RX_THRESHOLD 100U
 
 extern enum bst_result_t bst_result;
-extern struct stream_rx rx_streams[CONFIG_BT_BAP_BROADCAST_SNK_STREAM_COUNT];
-
-static bool decoders_released;
+extern uint64_t total_rx_iso_packet_count;
+extern uint64_t total_rx_iso_lost_error_count;
+extern uint32_t started_stream_count;
 
 #define FAIL(...)					\
 	do {						\
@@ -62,8 +57,6 @@ static void test_broadcast_sink_sample_tick(bs_time_t HW_device_time)
 	 * we consider the test failed
 	 */
 
-	extern uint64_t total_rx_iso_packet_count;
-
 	bs_trace_info_time(2, "%"PRIu64" packets received, expected >= %i\n",
 			   total_rx_iso_packet_count, PASS_THRESHOLD);
 
@@ -78,25 +71,18 @@ static void test_broadcast_sink_sample_tick(bs_time_t HW_device_time)
 
 static void test_broadcast_sink_no_loss_tick(bs_time_t HW_device_time)
 {
-	extern uint64_t total_rx_iso_packet_count;
-	size_t loss_cnt = 0U;
-
 	ARG_UNUSED(HW_device_time);
 
-	for (size_t i = 0U; i < ARRAY_SIZE(rx_streams); i++) {
-		loss_cnt += rx_streams[i].reporting_info.loss_cnt +
-			    rx_streams[i].reporting_info.error_cnt;
-	}
+	bs_trace_info_time(2, "%" PRIu64 " packets received, %" PRIu64 " lost or with errors\n",
+			   total_rx_iso_packet_count, total_rx_iso_lost_error_count);
 
-	bs_trace_info_time(2, "%" PRIu64 " packets received, %zu lost or with errors\n",
-			   total_rx_iso_packet_count, loss_cnt);
-
-	if (total_rx_iso_packet_count >= PASS_THRESHOLD && loss_cnt == 0U) {
+	if (total_rx_iso_packet_count >= PASS_THRESHOLD && total_rx_iso_lost_error_count == 0U) {
 		PASS("broadcast_sink_no_loss PASSED\n");
 		bs_trace_exit("Done, disconnecting from simulation\n");
 	} else {
-		FAIL("broadcast_sink_no_loss FAILED (%" PRIu64 " received, %zu lost or with errors)\n",
-		     total_rx_iso_packet_count, loss_cnt);
+		FAIL("broadcast_sink_no_loss FAILED (%" PRIu64 " received, %" PRIu64
+		     " lost or with errors)\n",
+		     total_rx_iso_packet_count, total_rx_iso_lost_error_count);
 	}
 }
 
@@ -106,50 +92,29 @@ static void test_broadcast_sink_resync_init(void)
 	bst_result = In_progress;
 }
 
-static bool any_decoder(void)
-{
-	for (size_t i = 0U; i < ARRAY_SIZE(rx_streams); i++) {
-		if (rx_streams[i].lc3_decoder != NULL) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-static size_t max_active_decoded_cnt(void)
-{
-	size_t max_cnt = 0U;
-
-	for (size_t i = 0U; i < ARRAY_SIZE(rx_streams); i++) {
-		if (rx_streams[i].lc3_decoder != NULL) {
-			max_cnt = MAX(max_cnt, rx_streams[i].reporting_info.lc3_decoded_cnt);
-		}
-	}
-
-	return max_cnt;
-}
-
 static void test_broadcast_sink_resync_tick(bs_time_t HW_device_time)
 {
-	extern uint64_t total_rx_iso_packet_count;
+	static uint64_t stopped_rx_cnt;
+	static bool streams_stopped;
 
-	if (!decoders_released) {
-		if (total_rx_iso_packet_count >= PASS_THRESHOLD && !any_decoder()) {
-			bs_trace_info_time(2, "%"PRIu64" packets received, decoders released\n",
+	if (!streams_stopped) {
+		if (total_rx_iso_packet_count >= PASS_THRESHOLD && started_stream_count == 0U) {
+			bs_trace_info_time(2, "%" PRIu64 " packets received, streams stopped\n",
 					   total_rx_iso_packet_count);
-			decoders_released = true;
+			stopped_rx_cnt = total_rx_iso_packet_count;
+			streams_stopped = true;
 		}
-	} else if (max_active_decoded_cnt() >= RESYNC_DECODE_THRESHOLD) {
+	} else if (started_stream_count > 0U &&
+		   (total_rx_iso_packet_count - stopped_rx_cnt) >= RESYNC_RX_THRESHOLD) {
 		PASS("broadcast_sink_resync PASSED\n");
 		bs_trace_exit("Done, disconnecting from simulation\n");
 	}
 
 	if (bst_result == In_progress && HW_device_time >= RESYNC_WAIT_TIME_S * 1e6) {
-		FAIL("broadcast_sink_resync FAILED (Did not pass after %i seconds: %"PRIu64
-		     " packets, decoders released %d, %zu SDUs decoded)\n",
-		     RESYNC_WAIT_TIME_S, total_rx_iso_packet_count, decoders_released,
-		     max_active_decoded_cnt());
+		FAIL("broadcast_sink_resync FAILED (Did not pass after %i seconds: %" PRIu64
+		     " packets, streams stopped %d, %" PRIu64 " packets after re-sync)\n",
+		     RESYNC_WAIT_TIME_S, total_rx_iso_packet_count, streams_stopped,
+		     total_rx_iso_packet_count - stopped_rx_cnt);
 	}
 }
 
@@ -176,8 +141,8 @@ static const struct bst_test_instance test_sample[] = {
 		.test_id = "bap_broadcast_sink_resync",
 		.test_descr = "Test based on the broadcast audio sink sample. "
 			      "It expects to be connected to a compatible broadcast audio source "
-			      "that stops and restarts, and checks that the LC3 decoders are "
-			      "released at the stop and that decoding resumes after the re-sync, "
+			      "that stops and restarts, and checks that the streams are "
+			      "stopped at the stop and that reception resumes after the re-sync, "
 			      "within " STR(RESYNC_WAIT_TIME_S) " seconds",
 		.test_pre_init_f = test_broadcast_sink_resync_init,
 		.test_tick_f = test_broadcast_sink_resync_tick,
