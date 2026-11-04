@@ -1,0 +1,77 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * ADC channels used for testing (no external wiring required):
+ *
+ * Channel	Front-end	Input (V+)	Input (V-)
+ * Channel 0	ACHAN1		VDDA / 4	VSSA (single-ended)
+ * Channel 1	ACHAN0		RSH0		RSL0 (differential)
+ * Channel 2	ACHAN1		HVDIV0		VSSA (single-ended)
+ * Channel 3	ACHAN1		VINT		VINT_RET (differential)
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/infineon-dsadc.h>
+
+/ {
+	zephyr,user {
+		io-channels = <&adc0 0>, <&adc0 1>, <&adc0 2>, <&adc0 3>;
+	};
+};
+
+&peri_clk_div1 {
+	clock-div = <16>;
+	status = "okay";
+};
+
+&adc0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	infineon,hpbgr-external-capacitor;
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <IFX_DSADC_POS_VDDA_DIV_4>;
+		zephyr,resolution = <16>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,differential;
+		zephyr,input-positive = <IFX_DSADC_POS_RSH_0>;
+		zephyr,input-negative = <IFX_DSADC_NEG_RSL_0>;
+		zephyr,resolution = <16>;
+	};
+
+	channel@2 {
+		reg = <2>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <IFX_DSADC_POS_HVDIV0>;
+		zephyr,resolution = <16>;
+	};
+
+	channel@3 {
+		reg = <3>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,differential;
+		zephyr,input-positive = <IFX_DSADC_POS_VINT>;
+		zephyr,input-negative = <IFX_DSADC_NEG_VINT_RET>;
+		zephyr,resolution = <16>;
+	};
+};
