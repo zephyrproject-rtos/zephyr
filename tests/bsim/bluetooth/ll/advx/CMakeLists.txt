@@ -18,6 +18,7 @@ target_sources(app PRIVATE
   "src/anonymous.c"
   "src/connect.c"
   "src/connect_cancel.c"
+  "src/test_aux_connect.c"
 )
 
 zephyr_include_directories(
