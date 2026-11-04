@@ -488,6 +488,7 @@ config NOINIT_SNIPPET_FIRST
 config PRIVILEGED_STACK_SIZE
 	int "Size of privileged stack"
 	default 2048 if EMUL
+	default 2048 if ZVFS
 	default 1024
 	depends on USERSPACE
 	help
