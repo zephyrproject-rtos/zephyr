@@ -111,6 +111,11 @@
 		compatible = "nxp,port-pinctrl";
 		status = "okay";
 	};
+
+	temp0: temp0 {
+		compatible = "nxp,lpadc-temp40";
+		status = "disabled";
+	};
 };
 
 &sram {
