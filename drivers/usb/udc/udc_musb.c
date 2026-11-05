@@ -81,6 +81,9 @@ static uint16_t musb_fifo_allocate(struct udc_musb_data *priv, uint16_t size)
 	return (uint16_t)(start_idx * MUSB_FIFO_UNIT_SIZE);
 }
 
+static int musb_enqueue_epx_in(const struct device *dev, struct usb_musb_reg *const base,
+			       struct udc_ep_config *const cfg, struct net_buf *buf);
+
 /* Process completed EP1-15 IN transfers. */
 static void musb_handle_bulk_tx(const struct device *dev)
 {
@@ -106,6 +109,14 @@ static void musb_handle_bulk_tx(const struct device *dev)
 		buf = ep_cfg ? udc_buf_peek(ep_cfg) : NULL;
 
 		if (buf == NULL) {
+			continue;
+		}
+
+		/* Head not loaded yet (FIFO was busy when it was queued). */
+		if (!udc_ep_is_busy(ep_cfg)) {
+			if (!ep_cfg->stat.halted) {
+				musb_enqueue_epx_in(dev, base, ep_cfg, buf);
+			}
 			continue;
 		}
 
@@ -147,7 +158,14 @@ static void musb_handle_bulk_tx(const struct device *dev)
 				k_spin_unlock(&priv->lock, key);
 			} else {
 				/* Dequeue completed transfer. */
+				udc_ep_set_busy(ep_cfg, false);
 				udc_submit_ep_event(dev, udc_buf_get(ep_cfg), 0);
+
+				/* Start the next queued transfer. */
+				buf = udc_buf_peek(ep_cfg);
+				if (buf != NULL && !ep_cfg->stat.halted) {
+					musb_enqueue_epx_in(dev, base, ep_cfg, buf);
+				}
 			}
 		}
 	}
@@ -895,15 +913,20 @@ static int musb_enqueue_epx_out(const struct device *dev, struct usb_musb_reg *c
 	bool short_packet;
 	bool buf_full;
 
-	/* Path 1: buffer boundary NAK - un-NAK. */
-	if (atomic_test_and_clear_bit(&priv->bulk_rx_nak, ep_idx)) {
-		key = k_spin_lock(&priv->lock);
+	/* Path 1: buffer boundary NAK - un-NAK only once the full buffer has been
+	 * dequeued (head has room); otherwise the thread un-NAKs after dequeuing it.
+	 */
+	key = k_spin_lock(&priv->lock);
+	ep_cfg = udc_get_ep_cfg(dev, (uint8_t)ep_idx);
+	rx_buf = ep_cfg ? udc_buf_peek(ep_cfg) : NULL;
 
+	if (rx_buf != NULL && net_buf_tailroom(rx_buf) > 0U &&
+	    atomic_test_and_clear_bit(&priv->bulk_rx_nak, ep_idx)) {
 		musb_write8(&base->index, MUSB_INDEX_SELEP(ep_idx));
 		musb_clear8(&base->rxcsrl, MUSB_RXCSRL_RXPKTRDY_Msk);
 		musb_write8(&base->index, MUSB_INDEX_SELEP(0));
-		k_spin_unlock(&priv->lock, key);
 	}
+	k_spin_unlock(&priv->lock, key);
 
 	/* Path 2: data in HW FIFO with no buffer - drain now. */
 	if (atomic_test_and_clear_bit(&priv->bulk_rx_pending, ep_idx)) {
@@ -976,7 +999,9 @@ static int musb_enqueue_epx_in(const struct device *dev, struct usb_musb_reg *co
 
 	musb_write8(&base->index, MUSB_INDEX_SELEP(ep_idx));
 
-	if ((musb_read8(&base->txcsrl) & MUSB_TXCSRL_TXPKTRDY_Msk) != 0U) {
+	/* One transfer in flight per endpoint; the next one is started on completion. */
+	if (udc_ep_is_busy(cfg) ||
+	    (musb_read8(&base->txcsrl) & MUSB_TXCSRL_TXPKTRDY_Msk) != 0U) {
 		/* Restore INDEX=0 before unlock; ISR reads CSR0L via indexed window. */
 		musb_write8(&base->index, MUSB_INDEX_SELEP(0));
 		k_spin_unlock(&priv->lock, key);
@@ -991,6 +1016,7 @@ static int musb_enqueue_epx_in(const struct device *dev, struct usb_musb_reg *co
 	net_buf_pull(buf, chunk);
 
 	musb_set8(&base->txcsrl, MUSB_TXCSRL_TXPKTRDY_Msk);
+	udc_ep_set_busy(cfg, true);
 
 	/* Restore INDEX=0. */
 	musb_write8(&base->index, MUSB_INDEX_SELEP(0));
@@ -1138,7 +1164,8 @@ static int udc_musb_ep_enqueue(const struct device *dev, struct udc_ep_config *c
 		if (!USB_EP_DIR_IS_IN(cfg->addr)) {
 			return musb_enqueue_epx_out(dev, base, USB_EP_GET_IDX(cfg->addr));
 		}
-		return musb_enqueue_epx_in(dev, base, cfg, buf);
+		/* Load the queue head, not the new buffer, to keep transfers in order. */
+		return musb_enqueue_epx_in(dev, base, cfg, udc_buf_peek(cfg));
 	}
 
 	if (USB_EP_DIR_IS_IN(cfg->addr)) {
@@ -1179,6 +1206,7 @@ static int udc_musb_ep_dequeue(const struct device *dev, struct udc_ep_config *c
 		}
 		musb_clear8(&base->txcsrl, MUSB_TXCSRL_TXPKTRDY_Msk);
 		atomic_clear_bit(&priv->bulk_tx_done, ep_idx);
+		udc_ep_set_busy(cfg, false);
 
 		/* Restore INDEX=0 before re-enabling TX interrupt. */
 		musb_write8(&base->index, MUSB_INDEX_SELEP(0));
@@ -1513,6 +1541,8 @@ static int udc_musb_ep_clear_halt(const struct device *dev, struct udc_ep_config
 			musb_set8(&base->txcsrl, MUSB_TXCSRL_FLUSHFIFO_Msk);
 		}
 		musb_clear8(&base->txcsrl, MUSB_TXCSRL_TXPKTRDY_Msk);
+		/* FIFO flushed, nothing in flight; lets the re-arm below start. */
+		udc_ep_set_busy(cfg, false);
 	} else {
 		musb_clear8(&base->rxcsrl, (MUSB_RXCSRL_SENDSTALL_Msk |
 			  MUSB_RXCSRL_SENTSTALL_Msk));
