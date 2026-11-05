@@ -33,7 +33,7 @@
 
 #ifdef CONFIG_ARM_MPU
 extern int z_arm_mpu_init(void);
-extern void z_arm_configure_static_mpu_regions(void);
+extern int z_arm_configure_static_mpu_regions(void);
 #elif defined(CONFIG_ARM_AARCH32_MMU)
 extern int z_arm_mmu_init(bool is_primary_core);
 #endif
@@ -119,8 +119,13 @@ FUNC_NORETURN void z_prep_c(void)
 	arch_cache_init();
 #endif
 #ifdef CONFIG_ARM_MPU
-	z_arm_mpu_init();
-	z_arm_configure_static_mpu_regions();
+	if (z_arm_mpu_init() != 0) {
+		/* Do not enable an invalid MPU configuration. */
+		k_fatal_halt(K_ERR_KERNEL_PANIC);
+	}
+	if (z_arm_configure_static_mpu_regions() != 0) {
+		k_fatal_halt(K_ERR_KERNEL_PANIC);
+	}
 #elif defined(CONFIG_ARM_AARCH32_MMU)
 	z_arm_mmu_init(true);
 #endif

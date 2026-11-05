@@ -145,8 +145,12 @@ void arm_core_mpu_disable(void);
  *   of available MPU indices,
  * - the size and alignment of the static regions shall comply with the
  *   requirements of the MPU hardware.
+ *
+ * @retval 0 Static regions programmed.
+ * @retval -EINVAL Static regions could not be programmed, or the resulting
+ *         ARMv8-R MPU regions overlap.
  */
-void arm_core_mpu_configure_static_mpu_regions(
+int arm_core_mpu_configure_static_mpu_regions(
 	const struct z_arm_mpu_partition *static_regions,
 	const uint8_t regions_num, const uint32_t background_area_start,
 	const uint32_t background_area_end);
