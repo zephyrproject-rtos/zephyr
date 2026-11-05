@@ -238,9 +238,31 @@ static int ec_host_cmd_signal_event(struct usbd_class_data *const c_data)
 	return 0;
 }
 
+static int enqueue_rx_buf(struct usbd_class_data *const c_data,
+			  const size_t size, void *const data)
+{
+	struct net_buf *usb_rx_buf;
+	int ret;
+
+	usb_rx_buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_out_ep(c_data),
+					   size, data);
+	if (usb_rx_buf == NULL) {
+		LOG_ERR("Failed to allocate buf OUT");
+		return -ENOMEM;
+	}
+
+	ret = usbd_ep_enqueue(c_data, usb_rx_buf);
+	if (ret != 0) {
+		LOG_ERR("Failed to enqueue EP OUT: %d", ret);
+		net_buf_unref(usb_rx_buf);
+		return ret;
+	}
+
+	return 0;
+}
+
 static int handle_out_transfer(struct usbd_class_data *const c_data)
 {
-	int ret;
 	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
 	size_t expected_len =
 		expected_request_len((struct ec_host_cmd_request_header *)ctx->rx_ctx->buf);
@@ -264,19 +286,9 @@ static int handle_out_transfer(struct usbd_class_data *const c_data)
 			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
 			return 0;
 		}
-		ctx->usb_rx_buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_out_ep(c_data),
-							expected_len - ctx->rx_ctx->len,
-							ctx->rx_ctx->buf + ctx->rx_ctx->len);
-		if (ctx->usb_rx_buf == NULL) {
-			LOG_ERR("Failed to allocate buf OUT");
+		if (enqueue_rx_buf(c_data, expected_len - ctx->rx_ctx->len,
+				   ctx->rx_ctx->buf + ctx->rx_ctx->len) != 0) {
 			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
-			return 0;
-		}
-		ret = usbd_ep_enqueue(c_data, ctx->usb_rx_buf);
-		if (ret) {
-			net_buf_unref(ctx->usb_rx_buf);
-			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
-			LOG_ERR("Failed to enqueue EP OUT: %d", ret);
 			return 0;
 		}
 	}
@@ -351,18 +363,7 @@ static int ec_host_cmd_request(struct usbd_class_data *const c_data, struct net_
 
 	if (bi->ep == ec_host_cmd_get_in_bulk_ep(c_data)) {
 		k_work_cancel_delayable(&ctx->reset_work);
-		ctx->usb_rx_buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_out_ep(c_data),
-							EP_BULK_SIZE, ctx->rx_ctx->buf);
-		if (ctx->usb_rx_buf == NULL) {
-			LOG_ERR("Failed to allocate buf OUT");
-			k_work_schedule(&ctx->reset_work, K_NO_WAIT);
-			return 0;
-		}
-
-		ret = usbd_ep_enqueue(c_data, ctx->usb_rx_buf);
-		if (ret) {
-			LOG_ERR("Failed to enqueue EP OUT: %d", ret);
-			net_buf_unref(ctx->usb_rx_buf);
+		if (enqueue_rx_buf(c_data, EP_BULK_SIZE, ctx->rx_ctx->buf) != 0) {
 			k_work_schedule(&ctx->reset_work, K_NO_WAIT);
 			return 0;
 		}
@@ -390,10 +391,8 @@ static void *ec_host_cmd_get_desc(struct usbd_class_data *const c_data, const en
 
 static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 {
-	int ret;
 	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
 	struct udc_buf_info *bi;
-	struct net_buf *buf;
 
 	atomic_set_bit(&ctx->class_state, EC_HOST_CMD_CLASS_ENABLED);
 	if (!ctx->usb_tx_buf) {
@@ -405,20 +404,9 @@ static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 	bi = udc_get_buf_info(ctx->usb_tx_buf);
 	bi->ep = ec_host_cmd_get_in_bulk_ep(c_data);
 
-	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_out_ep(c_data), EP_BULK_SIZE, ctx->rx_ctx->buf);
-	if (buf == NULL) {
-		set_usb_state(ctx, USB_EC_HOST_CMD_STATE_DISABLED);
-		LOG_ERR("Failed to allocate buf OUT");
-		return;
-	}
-	ctx->usb_rx_buf = buf;
-
 	/* Enqueue OUT transfer to receive a host command request. */
-	ret = usbd_ep_enqueue(c_data, ctx->usb_rx_buf);
-	if (ret) {
+	if (enqueue_rx_buf(c_data, EP_BULK_SIZE, ctx->rx_ctx->buf) != 0) {
 		set_usb_state(ctx, USB_EC_HOST_CMD_STATE_DISABLED);
-		LOG_ERR("Failed to enqueue EP OUT: %d", ret);
-		net_buf_unref(ctx->usb_rx_buf);
 		return;
 	}
 	set_usb_state(ctx, USB_EC_HOST_CMD_STATE_READY_TO_RX);
