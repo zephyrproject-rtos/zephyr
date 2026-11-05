@@ -169,6 +169,98 @@
 			status = "disabled";
 		};
 
+		tcpwm0: tcpwm0@52500000 {
+			reg = <0x52500000 0x10000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			tcpwm0_0: tcpwm0_0@52500000 {
+				compatible = "infineon,tcpwm";
+				reg = <0x52500000 0x100>;
+				interrupts = <64 4>;
+				resolution = <32>;
+				clk-dst = <0x201>;
+				status = "disabled";
+
+				counter0_0: counter0_0 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
+				pwm0_0: pwm0_0 {
+					compatible = "infineon,tcpwm-pwm";
+					#pwm-cells = <3>;
+					status = "disabled";
+				};
+			};
+
+			tcpwm0_1: tcpwm0_1@52500100 {
+				compatible = "infineon,tcpwm";
+				reg = <0x52500100 0x100>;
+				interrupts = <65 4>;
+				resolution = <32>;
+				clk-dst = <0x202>;
+				status = "disabled";
+
+				counter0_1: counter0_1 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
+				pwm0_1: pwm0_1 {
+					compatible = "infineon,tcpwm-pwm";
+					#pwm-cells = <3>;
+					status = "disabled";
+				};
+			};
+		};
+
+		tcpwm1: tcpwm1@52510000 {
+			reg = <0x52510000 0x10000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			tcpwm1_0: tcpwm1_0@52510000 {
+				compatible = "infineon,tcpwm";
+				reg = <0x52510000 0x100>;
+				interrupts = <66 4>;
+				resolution = <16>;
+				clk-dst = <0x203>;
+				status = "disabled";
+
+				counter1_0: counter1_0 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
+				pwm1_0: pwm1_0 {
+					compatible = "infineon,tcpwm-pwm";
+					#pwm-cells = <3>;
+					status = "disabled";
+				};
+			};
+
+			tcpwm1_1: tcpwm1_1@52510100 {
+				compatible = "infineon,tcpwm";
+				reg = <0x52510100 0x100>;
+				interrupts = <67 4>;
+				resolution = <16>;
+				clk-dst = <0x204>;
+				status = "disabled";
+
+				counter1_1: counter1_1 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
+				pwm1_1: pwm1_1 {
+					compatible = "infineon,tcpwm-pwm";
+					#pwm-cells = <3>;
+					status = "disabled";
+				};
+			};
+		};
+
 		scb0: scb@52820000 {
 			compatible = "infineon,scb";
 			reg = <0x52820000 0xfe0>;
