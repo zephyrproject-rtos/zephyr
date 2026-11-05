@@ -122,7 +122,7 @@ void aplic_irq_handler(const struct device *dev)
 	DEVICE_DT_ASSUME_ANY(dev, riscv_aplic);
 
 	const struct aplic_cfg *cfg = dev->config;
-	const struct _isr_table_entry *ite;
+	struct _isr_table_entry entry;
 
 	/* Claim the interrupt - Clears pending bit if possible */
 	const uint32_t claimi_offset = aplic_claimi_off(arch_proc_id());
@@ -166,8 +166,8 @@ void aplic_irq_handler(const struct device *dev)
 #endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
 
 	/* Call the corresponding IRQ handler in _sw_isr_table */
-	ite = &cfg->isr_table[local_irq];
-	ite->isr(ite->arg);
+	z_sw_isr_table_lookup(cfg->isr_table_offset + local_irq, &entry);
+	entry.isr(entry.arg);
 
 #ifdef CONFIG_RISCV_NESTED_INTERRUPTS
 	/* Undo the above in the opposite order */
