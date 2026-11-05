@@ -8,6 +8,11 @@
 		#address-cells = <1>;
 		#size-cells = <1>;
 
+		/* a device that supports video_set_signal() */
+		test_video_sw_generator: video-sw-generator {
+			compatible = "zephyr,video-sw-generator";
+		};
+
 		test_i2c: i2c@10002000 {
 			compatible = "vnd,i2c";
 			reg = <0x10002000 0x1000>;
