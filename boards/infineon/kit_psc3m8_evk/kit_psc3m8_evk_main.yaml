@@ -17,7 +17,9 @@ supported:
   - gpio
   - uart
   - clock_control
+  - counter
   - pinctrl
   - spi
   - watchdog
+  - pwm
 vendor: infineon

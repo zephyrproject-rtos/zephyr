@@ -35,5 +35,9 @@
 
 &p6_5_scb4_spi_m_clk {
 	drive-strength = "full";
+};
+
+/* Configure pin drive mode for PWM pins */
+&p3_5_pwm1_1 {
 	drive-push-pull;
 };
