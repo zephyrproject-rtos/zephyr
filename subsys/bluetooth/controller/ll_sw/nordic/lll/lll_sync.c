@@ -773,21 +773,6 @@ static void isr_aux_setup(void *param)
 #endif /* HAL_RADIO_GPIO_HAVE_LNA_PIN */
 }
 
-/**
- * @brief Common part of ISR responsible for handling PDU receive.
- *
- * @param lll          Pointer to LLL sync object.
- * @param node_type    Type of a receive node to be set for handling by ULL.
- * @param crc_ok       Informs if received PDU has correct CRC.
- * @param phy_flags_rx Received Coded PHY coding scheme (0 - S1, 1 - S8).
- * @param cte_ready    Informs if received PDU has CTEInfo present and IQ samples were collected.
- * @param rssi_ready   Informs if RSSI for received PDU is ready.
- * @param status       Informs about periodic advertisement synchronization status.
- *
- * @return Zero in case of there is no chained PDU or there is a chained PDUs but spaced long enough
- *         to schedule its reception by ULL.
- * @return -EBUSY in case there is a chained PDU scheduled by LLL due to short spacing.
- */
 static int isr_rx(struct lll_sync *lll, uint8_t node_type, uint8_t crc_ok,
 		  uint8_t phy_flags_rx, uint8_t cte_ready, uint8_t rssi_ready,
 		  enum sync_status status)
@@ -798,6 +783,20 @@ static int isr_rx(struct lll_sync *lll, uint8_t node_type, uint8_t crc_ok,
 	/* Check CRC and generate Periodic Advertising Report */
 	if (crc_ok) {
 		struct node_rx_pdu *node_rx;
+		struct pdu_adv *pdu;
+
+		node_rx = ull_pdu_rx_alloc_peek(1U);
+		LL_ASSERT_DBG(node_rx != NULL);
+
+		/* Only AUX_SYNC_IND and AUX_CHAIN_IND PDUs (PDU Type 0b0111) form a periodic
+		 * advertising train (Vol 6, Part B, Section 4.4.5.1). Any other PDU received with
+		 * the train's Access Address and CRCInit, for example an AUX_CONNECT_REQ of a PAwR
+		 * advertiser, is ignored as if not received.
+		 */
+		pdu = (void *)node_rx->pdu;
+		if (pdu->type != PDU_ADV_TYPE_AUX_SYNC_IND) {
+			return -EINVAL;
+		}
 
 		/* Verify if there are free RX buffers for:
 		 * - reporting just received PDU
@@ -817,7 +816,6 @@ static int isr_rx(struct lll_sync *lll, uint8_t node_type, uint8_t crc_ok,
 
 		if (node_rx) {
 			struct node_rx_ftr *ftr;
-			struct pdu_adv *pdu;
 
 			ull_pdu_rx_alloc();
 
@@ -849,8 +847,6 @@ static int isr_rx(struct lll_sync *lll, uint8_t node_type, uint8_t crc_ok,
 				ftr->extra = ull_pdu_rx_alloc();
 			}
 
-			pdu = (void *)node_rx->pdu;
-
 			ftr->aux_lll_sched = lll_scan_aux_setup(pdu, lll->phy,
 								phy_flags_rx,
 								isr_aux_setup,
@@ -860,6 +856,7 @@ static int isr_rx(struct lll_sync *lll, uint8_t node_type, uint8_t crc_ok,
 					lll->is_aux_sched = 1U;
 				}
 
+				/* Busy receiving chained PDU, LLL scheduled */
 				err = -EBUSY;
 			} else {
 				err = 0;
@@ -974,29 +971,64 @@ static void isr_rx_adv_sync_estab(void *param)
 		err = isr_rx(lll, NODE_RX_TYPE_SYNC, crc_ok, phy_flags_rx,
 			     cte_ready, rssi_ready, SYNC_STAT_ALLOWED);
 		if (err == -EBUSY) {
+			/* Busy receiving chained PDU, LLL scheduled */
 			return;
+		} else if (err == -EINVAL) {
+			/* Invalidate CRC */
+			crc_ok = 0U;
+			/* Do not drift compensate */
+			trx_cnt = 0U;
+			/* Fall through, done with the radio event */
+		} else {
+			/* Fall through, done with the radio event */
+			LL_ASSERT_DBG(err == 0);
 		}
-	} else if (sync_ok == SYNC_STAT_TERM) {
+	} else {
 		struct node_rx_pdu *node_rx;
+		struct pdu_adv *pdu;
 
-		/* Verify if there are free RX buffers for:
-		 * - reporting just received PDU
-		 * - a buffer for receiving data in a connection
-		 * - a buffer for receiving empty PDU
+		node_rx = ull_pdu_rx_alloc_peek(1U);
+		LL_ASSERT_DBG(node_rx != NULL);
+
+		/* Only AUX_SYNC_IND and AUX_CHAIN_IND PDUs (PDU Type 0b0111) form a periodic
+		 * advertising train (Vol 6, Part B, Section 4.4.5.1). Any other PDU received with
+		 * the train's Access Address and CRCInit, for example an AUX_CONNECT_REQ of a PAwR
+		 * advertiser, is ignored as if not received.
 		 */
-		node_rx = ull_pdu_rx_alloc_peek(3);
-		if (node_rx) {
-			struct node_rx_ftr *ftr;
+		pdu = (void *)node_rx->pdu;
+		if ((crc_ok == 0U) || (pdu->type != PDU_ADV_TYPE_AUX_SYNC_IND)) {
+			/* Invalidate CRC and reset sync status */
+			crc_ok = 0U;
+			sync_ok = SYNC_STAT_ALLOWED;
+			/* Do not drift compensate */
+			trx_cnt = 0U;
+			/* Fall through, done with the radio event */
+			goto isr_rx_done;
+		}
 
-			ull_pdu_rx_alloc();
+		if (sync_ok == SYNC_STAT_TERM) {
+			/* Verify if there are free RX buffers for:
+			 * - reporting just received PDU
+			 * - a buffer for receiving data in a connection
+			 * - a buffer for receiving empty PDU
+			 */
+			node_rx = ull_pdu_rx_alloc_peek(3U);
+			if (node_rx) {
+				struct node_rx_ftr *ftr;
 
-			node_rx->hdr.type = NODE_RX_TYPE_SYNC;
+				ull_pdu_rx_alloc();
 
-			ftr = &node_rx->rx_ftr;
-			ftr->param = lll;
-			ftr->sync_status = SYNC_STAT_TERM;
+				node_rx->hdr.type = NODE_RX_TYPE_SYNC;
 
-			ull_rx_put_sched(node_rx->hdr.link, node_rx);
+				ftr = &node_rx->rx_ftr;
+				ftr->param = lll;
+				ftr->sync_status = SYNC_STAT_TERM;
+
+				ull_rx_put_sched(node_rx->hdr.link, node_rx);
+			}
+		} else {
+			LL_ASSERT_DBG(sync_ok == SYNC_STAT_CONT_SCAN);
+			/* Fall through, done with the radio event */
 		}
 	}
 
@@ -1061,7 +1093,17 @@ static void isr_rx_adv_sync(void *param)
 	err = isr_rx(lll, NODE_RX_TYPE_SYNC_REPORT, crc_ok, phy_flags_rx, cte_ready, rssi_ready,
 		     SYNC_STAT_READY);
 	if (err == -EBUSY) {
+		/* Busy receiving chained PDU, LLL scheduled */
 		return;
+	} else if (err == -EINVAL) {
+		/* Invalidate CRC */
+		crc_ok = 0U;
+		/* Do not drift compensate */
+		trx_cnt = 0U;
+		/* Fall through, done with the radio event */
+	} else {
+		/* Fall through, done with the radio event */
+		LL_ASSERT_DBG(err == 0);
 	}
 
 isr_rx_done:
@@ -1132,7 +1174,21 @@ static void isr_rx_aux_chain(void *param)
 	err = isr_rx(lll, NODE_RX_TYPE_EXT_AUX_REPORT, crc_ok, phy_flags_rx, cte_ready, rssi_ready,
 		     SYNC_STAT_READY);
 	if (err == -EBUSY) {
+		/* Busy receiving chained PDU, LLL scheduled */
 		return;
+	} else if (err == -EINVAL) {
+		/* Invalidate CRC, we do not reset trx_cnt so that drift compensation is applied
+		 * based on parent PDU received
+		 */
+		crc_ok = 0U;
+		/* For CONFIG_BT_CTLR_DF_SAMPLE_CTE_FOR_PDU_WITH_BAD_CRC case, do not generate IQ
+		 * report.
+		 */
+		cte_ready = 0U;
+		/* Fall through, done with the radio event */
+	} else {
+		/* Fall through, done with the radio event */
+		LL_ASSERT_DBG((err == 0) || (err == -ENOMEM));
 	}
 
 isr_rx_aux_chain_done:
@@ -1165,7 +1221,7 @@ isr_rx_aux_chain_done:
 			/* Report insufficient resources for IQ data report and release additional
 			 * noder_rx_iq_data stored in lll_sync object, to avoid buffers leakage.
 			 */
-			iq_report_incomplete_create_put(lll);
+			(void)iq_report_incomplete_create_put(lll);
 #endif /* CONFIG_BT_CTLR_DF_SCAN_CTE_RX */
 		}
 
