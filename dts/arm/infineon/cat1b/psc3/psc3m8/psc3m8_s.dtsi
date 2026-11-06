@@ -49,6 +49,14 @@
 			status = "disabled";
 		};
 
+		rtc0: rtc@52220000 {
+			compatible = "infineon,rtc";
+			reg = <0x52220000 0xff0c>;
+			interrupts = <25 4>;
+			alarms-count = <2>;
+			status = "disabled";
+		};
+
 		cryptolite0: crypto@52230000 {
 			compatible = "infineon,mxcryptolite";
 			reg = <0x52230000 0x10000>;
