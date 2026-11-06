@@ -230,4 +230,36 @@ bool tc_is_in_attached_state(const struct device *dev);
  */
 void tc_select_src_collision_rp(const struct device *dev, enum tc_rp_value rp);
 
+#ifdef CONFIG_USBC_CSM_DRP
+/**
+ * @brief Move the port between Attached.SRC and Attached.SNK without detaching
+ *
+ * Used by the Power Role Swap states. Sets the new termination, the CC
+ * polarity and the TCPC's power role, as neither Attached state is under a CC
+ * super state, and leaves the supply to the Attached states' entry and exit
+ * handlers. Detach detection is suppressed by the policy engine's
+ * PE_FLAGS_PR_SWAP_IN_PROGRESS for the duration.
+ *
+ * @param dev  Runtime device structure
+ * @param sink true to become the Sink, false to become the Source
+ *
+ * @retval 0 on success
+ * @retval negative errno if a TCPC write failed; the caller abandons the swap
+ */
+int tc_swap_power_role(const struct device *dev, bool sink);
+
+/**
+ * @brief Turn off the VBUS supply of the attached Source, which stays attached
+ *
+ * Used by the old Source in a Power Role Swap, which turns its supply off
+ * before it asserts Rd. Leaving Attached.SRC turns it off again, harmlessly.
+ *
+ * @param dev Runtime device structure
+ *
+ * @retval 0 on success
+ * @retval negative errno if the supply could not be turned off
+ */
+int tc_src_power_off(const struct device *dev);
+#endif /* CONFIG_USBC_CSM_DRP */
+
 #endif /* ZEPHYR_SUBSYS_USBC_TC_COMMON_INTERNAL_H_ */

@@ -13,6 +13,13 @@
 void pe_snk_init(const struct device *dev);
 
 /**
+ * @brief Initialize the Sink timers. Called by pe_snk_init(), and at attach
+ *	  as a Source in a dual-role build, which may become the Sink in a
+ *	  Power Role Swap without passing through pe_snk_init().
+ */
+void pe_snk_init_timers(const struct device *dev);
+
+/**
  * @brief Handle Sink-specific DPM requests
  */
 bool sink_dpm_requests(const struct device *dev);
