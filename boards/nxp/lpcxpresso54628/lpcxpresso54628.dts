@@ -33,6 +33,7 @@
 		watchdog0 = &wwdt0;
 		rtc = &rtc;
 		dmic0 = &dmic0;
+		i2s-tx0 = &i2s_tx0;
 	};
 
 	/*
@@ -165,6 +166,14 @@ arduino_i2c: &flexcomm2 {
 	pinctrl-names = "default";
 	status = "okay";
 
+	audio_codec: wm8904@1a {
+		compatible = "wolfson,wm8904";
+		reg = <0x1a>;
+		clock-source = "MCLK";
+		clocks = <&syscon MCUX_AUDIO_MCLK>;
+		clock-names = "mclk";
+	};
+
 	/*
 	 * NXP MMA8652FC 3-axis accelerometer. INT1 is wired to P3_4 and INT2 is
 	 * unconnected. The pin interrupt engine can only select pins on ports 0
@@ -184,6 +193,29 @@ arduino_serial: &flexcomm4 {
 	current-speed = <115200>;
 	pinctrl-0 = <&pinmux_flexcomm4_usart>;
 	pinctrl-names = "default";
+};
+
+i2s_tx0: &flexcomm6 {
+	compatible = "nxp,lpc-i2s";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&pinmux_flexcomm6_i2s>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/*
+ * I2S receive channel from the WM8904 codec. Its SCK and WS pins share the
+ * bit and frame clock nets of FlexComm6 and the codec, so it must be
+ * configured as clock target.
+ */
+i2s_rx0: &flexcomm7 {
+	compatible = "nxp,lpc-i2s";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&pinmux_flexcomm7_i2s>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 /* Arduino D13 (SCK), D11 (MOSI), D12 (MISO) and D10 (SSEL0). */
