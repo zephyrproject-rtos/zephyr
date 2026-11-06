@@ -13,6 +13,13 @@
 void pe_src_init(const struct device *dev);
 
 /**
+ * @brief Initialize the Source timers. Called by pe_src_init(), and at attach
+ *	  as a Sink in a dual-role build, which may become the Source in a
+ *	  Power Role Swap without passing through pe_src_init().
+ */
+void pe_src_init_timers(const struct device *dev);
+
+/**
  * @brief Handle Source-specific DPM requests
  */
 bool source_dpm_requests(const struct device *dev);

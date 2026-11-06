@@ -56,6 +56,40 @@ static void pe_send_hard_reset(const struct device *dev)
 }
 
 /**
+ * @brief Give up on a Power Role Swap that cannot complete
+ *
+ * Detach detection comes back, and Error Recovery rebuilds the connection.
+ */
+static void pe_prs_error_recovery(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	atomic_clear_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+	usbc_request(dev, REQUEST_TC_ERROR_RECOVERY);
+}
+
+/**
+ * @brief Ends a Power Role Swap under way with Error Recovery, in place of a
+ *	  Soft Reset
+ *
+ * Once a swap is under way, VBUS and the terminations may be half changed,
+ * and a Soft Reset restores neither.
+ *
+ * @retval true if a swap was under way
+ */
+static bool pe_prs_abort_instead_of_soft_reset(const struct device *dev)
+{
+	if (!pe_is_pr_swap_in_progress(dev)) {
+		return false;
+	}
+
+	LOG_ERR("PR_Swap: Soft Reset during the swap");
+	pe_prs_error_recovery(dev);
+	return true;
+}
+
+/**
  * @brief Repeats a swap the partner answered with Wait, as the Device Policy
  *	  Manager request that started it, once its wait is over.
  *
@@ -163,6 +197,10 @@ static void pe_init(const struct device *dev)
 
 	/* Initialize common timers */
 	usbc_timer_init(&pe->pd_t_sender_response, PD_T_NO_RESPONSE_MAX_MS);
+	usbc_timer_init(&pe->pd_t_ps_source_off, PD_T_PS_SOURCE_OFF_MAX_MS);
+	usbc_timer_init(&pe->pd_t_ps_source_on, PD_T_PS_SOURCE_ON_MAX_MS);
+	usbc_timer_init(&pe->pd_t_src_transition, PD_T_SRC_TRANSITION_MIN_MS);
+	usbc_timer_init(&pe->pd_t_safe_0v, PD_T_SAFE_0V_MAX_MS);
 	usbc_timer_init(&pe->pd_t_chunking_not_supported, PD_T_CHUNKING_NOT_SUPPORTED_NOM_MS);
 	usbc_timer_init(&pe->pd_t_dr_swap_wait, PD_T_AMS_REPEAT_MIN_MS);
 
@@ -178,9 +216,15 @@ static void pe_init(const struct device *dev)
 	else {
 		enum tc_state_t tc_state = tc_get_state(dev);
 
+		/*
+		 * A Power Role Swap enters the other role's states without
+		 * its init function, so set up that role's timers here too.
+		 */
 		if (tc_state == TC_ATTACHED_SRC_STATE) {
+			pe_snk_init_timers(dev);
 			pe_src_init(dev);
 		} else {
+			pe_src_init_timers(dev);
 			pe_snk_init(dev);
 		}
 	}
@@ -295,6 +339,10 @@ enum tc_cable_plug pe_get_cable_plug(const struct device *dev)
  */
 void pe_got_soft_reset(const struct device *dev)
 {
+	if (pe_prs_abort_instead_of_soft_reset(dev)) {
+		return;
+	}
+
 	/*
 	 * The PE_SRC_Soft_Reset state Shall be entered from any state when a
 	 * Soft_Reset Message is received from the Protocol Layer.
@@ -463,6 +511,17 @@ bool pe_is_explicit_contract(const struct device *dev)
 }
 
 /**
+ * @brief Return true if a Power Role Swap is in progress
+ */
+bool pe_is_pr_swap_in_progress(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	return atomic_test_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+}
+
+/**
  * @brief Return true if the PE is within an atomic messaging sequence
  *	  that it initiated with a SOP* port partner.
  */
@@ -539,6 +598,10 @@ void pe_send_soft_reset(const struct device *dev, const enum pd_packet_type type
 {
 	struct usbc_port_data *data = dev->data;
 
+	if (pe_prs_abort_instead_of_soft_reset(dev)) {
+		return;
+	}
+
 	data->pe->soft_reset_sop = type;
 	pe_set_state(dev, PE_SEND_SOFT_RESET);
 }
@@ -583,6 +646,7 @@ void pe_send_ctrl_msg(const struct device *dev, const enum pd_packet_type type,
 	pe_clear_tx_status(pe);
 	prl_send_ctrl_msg(dev, type, msg);
 }
+
 
 /**
  * @brief Request desired voltage from source.
@@ -819,6 +883,389 @@ bool policy_change_src_caps(const struct device *dev)
 }
 
 #endif /* CONFIG_USBC_CSM_SUPPORTS_SOURCE */
+
+/*
+ * Power Role Swap, PD 3.1 8.3.3.6. Responder only: these are reached when the
+ * partner sends PR_Swap, and nothing here originates one. That is deliberate:
+ * it sidesteps the question of both ends asking at once.
+ *
+ * The sequence runs with PE_FLAGS_PR_SWAP_IN_PROGRESS set throughout, because
+ * it takes VBUS away and crosses the terminations over while the partner stays
+ * attached, which the Type-C layer would otherwise read as a detach. The
+ * states share PE_PRS_PARENT, whose exit clears the flag however the swap
+ * ends, and a Soft Reset during the swap becomes Error Recovery.
+ */
+
+#ifdef CONFIG_USBC_CSM_DRP
+/**
+ * @brief PE_PRS_SRC_SNK_Evaluate_Swap Entry state
+ *
+ * Accept and Reject are embedded here rather than given their own states, as
+ * the Data Role Swap below also does.
+ */
+static void pe_prs_src_snk_evaluate_swap_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SRC_SNK_Evaluate_Swap");
+
+	if (policy_check(dev, CHECK_POWER_ROLE_SWAP)) {
+		atomic_set_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_ACCEPT);
+	} else {
+		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_REJECT);
+	}
+}
+
+/**
+ * @brief Run handler shared by both Evaluate_Swap states
+ *
+ * Once the answer has gone out, an Accept leads into the swap and a Reject
+ * back to Ready. An answer that is not sent after retries, or is discarded
+ * because a message arrived first, is a Protocol Error during the AMS. The
+ * power supply is not yet in transition, so a Soft Reset follows, as it does
+ * for a DR_Swap (8.3.3.4.1.1).
+ */
+static void pe_prs_evaluate_swap_run(const struct device *dev, enum usbc_pe_state next,
+				     enum usbc_pe_state ready)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
+		if (atomic_test_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS)) {
+			pe_set_state(dev, next);
+		} else {
+			/* Rejected, so the contract stands and nothing has moved. */
+			pe_set_state(dev, ready);
+		}
+	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)) {
+		atomic_clear_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+		policy_notify(dev, MSG_DISCARDED);
+		pe_send_soft_reset(dev, PD_PACKET_SOP);
+	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
+		atomic_clear_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+		policy_notify(dev, PROTOCOL_ERROR);
+		pe_send_soft_reset(dev, PD_PACKET_SOP);
+	} else {
+		/* The answer is still on its way */
+	}
+}
+
+static enum smf_state_result pe_prs_src_snk_evaluate_swap_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	pe_prs_evaluate_swap_run(pe->dev, PE_PRS_SRC_SNK_TRANSITION_TO_OFF, PE_SRC_READY);
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+/**
+ * @brief PE_PRS_SRC_SNK_Transition_to_off Entry state
+ */
+static void pe_prs_src_snk_transition_to_off_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SRC_SNK_Transition_to_off");
+
+	/*
+	 * Tell the device policy manager before the supply goes, so it can put
+	 * its own power path in order while it still knows it is the Source.
+	 */
+	policy_notify(dev, POWER_ROLE_IS_SINK);
+
+	/* The Sink gets tSrcTransition to prepare before the supply goes. */
+	usbc_timer_start(&pe->pd_t_src_transition);
+}
+
+static enum smf_state_result pe_prs_src_snk_transition_to_off_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+	struct usbc_port_data *data = dev->data;
+
+	/*
+	 * Turn the supply off and discharge VBUS, then wait for it to reach
+	 * vSafe0V: PS_RDY, sent once Rd is asserted, tells the partner it may
+	 * start sourcing. If the supply cannot be turned off, or VBUS does not
+	 * discharge within tSafe0V, the swap is abandoned rather than let both
+	 * ends drive VBUS. A board without a discharge path still works if
+	 * VBUS falls fast enough on its own.
+	 */
+	if (usbc_timer_expired(&pe->pd_t_src_transition)) {
+		if (tc_src_power_off(dev) != 0) {
+			LOG_ERR("PR_Swap: the supply could not be turned off");
+			pe_prs_error_recovery(dev);
+		} else {
+			(void)usbc_vbus_discharge(data->vbus, true);
+			usbc_timer_start(&pe->pd_t_safe_0v);
+		}
+	} else if (!usbc_timer_running(&pe->pd_t_safe_0v)) {
+		/* Still within tSrcTransition */
+	} else if (usbc_vbus_check_level(data->vbus, TC_VBUS_SAFE0V)) {
+		pe_set_state(dev, PE_PRS_SRC_SNK_ASSERT_RD);
+	} else if (usbc_timer_expired(&pe->pd_t_safe_0v)) {
+		LOG_ERR("PR_Swap: VBUS did not reach vSafe0V");
+		pe_prs_error_recovery(dev);
+	} else {
+		/* VBUS is still discharging */
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+static void pe_prs_src_snk_transition_to_off_exit(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	struct usbc_port_data *data = pe->dev->data;
+
+	/* Before PS_RDY, so the discharge does not load the new Source */
+	(void)usbc_vbus_discharge(data->vbus, false);
+	usbc_timer_stop(&pe->pd_t_src_transition);
+	usbc_timer_stop(&pe->pd_t_safe_0v);
+}
+
+/**
+ * @brief PE_PRS_SRC_SNK_Assert_Rd Entry state
+ */
+static void pe_prs_src_snk_assert_rd_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SRC_SNK_Assert_Rd");
+
+	/*
+	 * The supply is already off and VBUS at vSafe0V. tc_swap_power_role()
+	 * leaves Attached.SRC, whose exit makes sure of the supply again, and
+	 * then asserts Rd. Without Rd, PS_RDY must not go out.
+	 */
+	pe->power_role = TC_ROLE_SINK;
+	if (tc_swap_power_role(dev, true) != 0) {
+		pe_prs_error_recovery(dev);
+		return;
+	}
+	pe_set_state(dev, PE_PRS_SRC_SNK_WAIT_SOURCE_ON);
+}
+
+/**
+ * @brief PE_PRS_SRC_SNK_Wait_Source_on Entry state
+ */
+static void pe_prs_src_snk_wait_source_on_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SRC_SNK_Wait_Source_on");
+
+	/*
+	 * PS_RDY tells the partner the supply is off and it may start. The
+	 * roles have already changed, so this goes out as a Sink. PSSourceOn
+	 * runs from when it has been sent.
+	 */
+	pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_PS_RDY);
+}
+
+static enum smf_state_result pe_prs_src_snk_wait_source_on_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_rx_t *prl_rx = data->prl_rx;
+
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR) ||
+	    atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)) {
+		/* Without PS_RDY the partner never starts sourcing. */
+		LOG_ERR("PR_Swap: PS_RDY was not sent");
+		pe_prs_error_recovery(dev);
+		return SMF_EVENT_PROPAGATE;
+	}
+
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
+		usbc_timer_start(&pe->pd_t_ps_source_on);
+	}
+
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_RECEIVED)) {
+		if (received_control_message(dev, prl_rx->emsg.header, PD_CTRL_PS_RDY)) {
+			/* The partner is sourcing; the swap is done. */
+			atomic_clear_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+			pe_set_state(dev, PE_SNK_STARTUP);
+			return SMF_EVENT_PROPAGATE;
+		}
+	}
+
+	/*
+	 * 8.3.3.6.3.7: no PS_RDY within PSSourceOn calls for Error Recovery
+	 * rather than a Hard Reset. Neither end is sourcing, so there is
+	 * nothing to reset to and the connection has to be rebuilt.
+	 */
+	if (usbc_timer_expired(&pe->pd_t_ps_source_on)) {
+		LOG_ERR("PSSourceOn expired; the partner never started sourcing");
+		pe_prs_error_recovery(dev);
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+static void pe_prs_src_snk_wait_source_on_exit(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	usbc_timer_stop(&pe->pd_t_ps_source_on);
+}
+
+/**
+ * @brief PE_PRS_SNK_SRC_Evaluate_Swap Entry state
+ */
+static void pe_prs_snk_src_evaluate_swap_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SNK_SRC_Evaluate_Swap");
+
+	if (policy_check(dev, CHECK_POWER_ROLE_SWAP)) {
+		atomic_set_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_ACCEPT);
+	} else {
+		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_REJECT);
+	}
+}
+
+static enum smf_state_result pe_prs_snk_src_evaluate_swap_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	pe_prs_evaluate_swap_run(pe->dev, PE_PRS_SNK_SRC_TRANSITION_TO_OFF, PE_SNK_READY);
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+/**
+ * @brief PE_PRS_SNK_SRC_Transition_to_off Entry state
+ */
+static void pe_prs_snk_src_transition_to_off_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SNK_SRC_Transition_to_off");
+
+	policy_notify(dev, POWER_ROLE_IS_SOURCE);
+	usbc_timer_start(&pe->pd_t_ps_source_off);
+}
+
+static enum smf_state_result pe_prs_snk_src_transition_to_off_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_rx_t *prl_rx = data->prl_rx;
+
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_RECEIVED)) {
+		if (received_control_message(dev, prl_rx->emsg.header, PD_CTRL_PS_RDY)) {
+			/* The old Source has stopped; we may take over. */
+			pe_set_state(dev, PE_PRS_SNK_SRC_ASSERT_RP);
+			return SMF_EVENT_PROPAGATE;
+		}
+	}
+
+	if (usbc_timer_expired(&pe->pd_t_ps_source_off)) {
+		LOG_ERR("PSSourceOff expired; the partner never stopped sourcing");
+		pe_prs_error_recovery(dev);
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+static void pe_prs_snk_src_transition_to_off_exit(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	usbc_timer_stop(&pe->pd_t_ps_source_off);
+}
+
+/**
+ * @brief PE_PRS_SNK_SRC_Assert_Rp Entry state
+ */
+static void pe_prs_snk_src_assert_rp_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_SNK_SRC_Assert_Rp");
+
+	/*
+	 * tc_swap_power_role() asserts Rp, then enters Attached.SRC, which turns
+	 * the supply on: 8.3.3.6.2.5 and the start of .6.
+	 */
+	pe->power_role = TC_ROLE_SOURCE;
+	if (tc_swap_power_role(dev, false) != 0) {
+		pe_prs_error_recovery(dev);
+		return;
+	}
+	pe_set_state(dev, PE_PRS_SNK_SRC_SOURCE_ON);
+}
+
+/**
+ * @brief PE_PRS_SNK_SRC_Source_on Entry state
+ */
+static void pe_prs_snk_src_source_on_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	LOG_INF("PE_PRS_SNK_SRC_Source_on");
+
+	/*
+	 * Attached.SRC has already turned the supply on. The run handler waits
+	 * for it to come up before announcing it, but not past PSSourceOn,
+	 * after which the partner no longer waits for PS_RDY.
+	 */
+	usbc_timer_start(&pe->pd_t_ps_source_on);
+}
+
+static enum smf_state_result pe_prs_snk_src_source_on_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	if (atomic_test_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS)) {
+		/* Announce the supply only once it is actually up. */
+		if (policy_is_ps_ready(dev)) {
+			atomic_clear_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+			usbc_timer_stop(&pe->pd_t_ps_source_on);
+			pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_PS_RDY);
+		} else if (usbc_timer_expired(&pe->pd_t_ps_source_on)) {
+			LOG_ERR("PR_Swap: the supply did not come up");
+			pe_prs_error_recovery(dev);
+		} else {
+			/* The supply is still coming up */
+		}
+	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
+		pe_set_state(dev, PE_SRC_STARTUP);
+	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR) ||
+		   atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)) {
+		/* The partner waits for PS_RDY until PSSourceOn, then gives up. */
+		LOG_ERR("PR_Swap: PS_RDY was not sent");
+		pe_prs_error_recovery(dev);
+	} else {
+		/* PS_RDY is still on its way */
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+static void pe_prs_snk_src_source_on_exit(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	usbc_timer_stop(&pe->pd_t_ps_source_on);
+}
+#endif /* CONFIG_USBC_CSM_DRP */
 
 /**
  * @brief PE_DRS_Evaluate_Swap Entry state
@@ -1363,6 +1810,22 @@ static void pe_sender_response_exit(void *obj)
 	usbc_timer_stop(&pe->pd_t_sender_response);
 }
 
+#ifdef CONFIG_USBC_CSM_DRP
+/**
+ * @brief Exit of the parent of the Power Role Swap states
+ *
+ * The swap is over however they are left: when it completes, and also on a
+ * Hard Reset, Error Recovery or a detach. Each of those clears the flag, so
+ * the Type-C layer detects a detach again.
+ */
+static void pe_prs_parent_exit(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+
+	atomic_clear_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+}
+#endif /* CONFIG_USBC_CSM_DRP */
+
 /**
  * @brief Policy engine State table
  */
@@ -1383,6 +1846,14 @@ static const struct smf_state pe_states[PE_STATE_COUNT] = {
 		NULL,
 		NULL),
 #endif
+#ifdef CONFIG_USBC_CSM_DRP
+	[PE_PRS_PARENT] = SMF_CREATE_STATE(
+		NULL,
+		NULL,
+		pe_prs_parent_exit,
+		NULL,
+		NULL),
+#endif /* CONFIG_USBC_CSM_DRP */
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
 	[PE_SNK_STARTUP] = SMF_CREATE_STATE(
 		pe_snk_startup_entry,
@@ -1543,6 +2014,42 @@ static const struct smf_state pe_states[PE_STATE_COUNT] = {
 		NULL,
 		NULL,
 		NULL),
+#ifdef CONFIG_USBC_CSM_DRP
+	[PE_PRS_SRC_SNK_EVALUATE_SWAP] = SMF_CREATE_STATE(
+		pe_prs_src_snk_evaluate_swap_entry,
+		pe_prs_src_snk_evaluate_swap_run,
+		NULL, &pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SRC_SNK_TRANSITION_TO_OFF] = SMF_CREATE_STATE(
+		pe_prs_src_snk_transition_to_off_entry,
+		pe_prs_src_snk_transition_to_off_run,
+		pe_prs_src_snk_transition_to_off_exit,
+		&pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SRC_SNK_ASSERT_RD] = SMF_CREATE_STATE(
+		pe_prs_src_snk_assert_rd_entry,
+		NULL, NULL, &pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SRC_SNK_WAIT_SOURCE_ON] = SMF_CREATE_STATE(
+		pe_prs_src_snk_wait_source_on_entry,
+		pe_prs_src_snk_wait_source_on_run,
+		pe_prs_src_snk_wait_source_on_exit,
+		&pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SNK_SRC_EVALUATE_SWAP] = SMF_CREATE_STATE(
+		pe_prs_snk_src_evaluate_swap_entry,
+		pe_prs_snk_src_evaluate_swap_run,
+		NULL, &pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SNK_SRC_TRANSITION_TO_OFF] = SMF_CREATE_STATE(
+		pe_prs_snk_src_transition_to_off_entry,
+		pe_prs_snk_src_transition_to_off_run,
+		pe_prs_snk_src_transition_to_off_exit,
+		&pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SNK_SRC_ASSERT_RP] = SMF_CREATE_STATE(
+		pe_prs_snk_src_assert_rp_entry,
+		NULL, NULL, &pe_states[PE_PRS_PARENT], NULL),
+	[PE_PRS_SNK_SRC_SOURCE_ON] = SMF_CREATE_STATE(
+		pe_prs_snk_src_source_on_entry,
+		pe_prs_snk_src_source_on_run,
+		pe_prs_snk_src_source_on_exit,
+		&pe_states[PE_PRS_PARENT], NULL),
+#endif /* CONFIG_USBC_CSM_DRP */
 	[PE_DRS_EVALUATE_SWAP] = SMF_CREATE_STATE(
 		pe_drs_evaluate_swap_entry,
 		pe_drs_evaluate_swap_run,
