@@ -88,6 +88,9 @@ Libraries / Subsystems
     on LE-only Controllers, so one build serves whichever transports the
     Controller supports. The APIs of a transport the Controller does not
     support return ``-ENOTSUP``.
+  * GATT over BR/EDR (:kconfig:option:`CONFIG_BT_ATT_BR`): the GATT client and
+    server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
+    :ref:`bt_gatt_over_br`.
 
 * Display
 
