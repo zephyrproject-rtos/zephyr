@@ -11,6 +11,7 @@
 #include <zephyr/sys/dlist.h>
 #include <zephyr/sys/byteorder.h>
 
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/services/ots.h>
 #include "ots_internal.h"
 
@@ -212,6 +213,11 @@ int bt_gatt_ots_obj_manager_obj_delete(struct bt_gatt_ots_object *obj)
 	if (IS_ENABLED(CONFIG_BT_OTS_DIR_LIST_OBJ) &&
 	    obj->id == OTS_OBJ_ID_DIR_LIST) {
 		return -EINVAL;
+	}
+
+	if (obj->creator != NULL) {
+		bt_conn_unref(obj->creator);
+		obj->creator = NULL;
 	}
 
 	item->is_allocated = false;
