@@ -3394,6 +3394,7 @@ Espressif Platforms:
     - drivers/*/*esp32*
     - drivers/*/*/*esp32*
     - boards/espressif/
+    - boards/shields/shuttle_bmi270_bmm350/
     - cmake/emu/espressif_qemu.cmake
     - cmake/emu/espressif_qemu/
     - soc/espressif/
