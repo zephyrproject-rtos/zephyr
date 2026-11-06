@@ -10,3 +10,15 @@ config I2C_TI_UNICOMM
 	select I2C_TRANSFER_TIMEOUT_SUPPORTED
 	help
 	  Enable I2C on TI devices with the UNICOMM peripheral.
+
+if I2C_TI_UNICOMM
+
+config I2C_TI_UNICOMM_DMA
+	bool "TI UNICOMM I2C DMA support"
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_TI_UNICOMM_I2C),dmas)
+	select DMA
+	help
+	  Use the DMA controller to move controller data to and from the I2C
+	  FIFOs.
+
+endif # I2C_TI_UNICOMM

@@ -28,3 +28,19 @@ properties:
     description: |
       Depth of the TX and RX FIFOs in bytes. In advanced mode the controller
       sends at most this many bytes per frame.
+
+  unicomm-advanced-i2c:
+    type: boolean
+    description: |
+      Whether or not the UNICOMM instance supports automatic
+      STOP generation for I2C among other things (refer to TRM).
+
+  dmas:
+    type: phandle-array
+    description: |
+      Optional DMA channels for the controller, as "tx" and "rx".
+
+  dma-names:
+    type: string-array
+    description: |
+      Names of the DMA channels: "tx", "rx".

@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(i2c_ti_unicomm, CONFIG_I2C_LOG_LEVEL);
 
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
+#include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/kernel.h>
@@ -27,6 +28,13 @@ LOG_MODULE_REGISTER(i2c_ti_unicomm, CONFIG_I2C_LOG_LEVEL);
 
 #if defined(CONFIG_I2C_TARGET)
 #define I2CT_TXCLR_TIMEOUT_US 100U
+#endif
+
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+/* Events that end a controller frame, a DMA driven frame needs both */
+#define I2CC_FRAME_I2C_DONE BIT(0)
+#define I2CC_FRAME_DMA_DONE BIT(1)
+#define I2CC_FRAME_ALL      (I2CC_FRAME_I2C_DONE | I2CC_FRAME_DMA_DONE)
 #endif
 
 #define UPDATE_REG(reg_offset, value, mask)                                                        \
@@ -48,6 +56,14 @@ enum i2c_ti_unicomm_state {
 };
 #endif
 
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+struct i2c_ti_unicomm_dma {
+	const struct device *dev;
+	uint32_t channel;
+	uint32_t slot;
+};
+#endif
+
 struct i2c_ti_unicomm_config {
 	const struct pinctrl_dev_config *pcfg;
 
@@ -64,6 +80,11 @@ struct i2c_ti_unicomm_config {
 	uint32_t bitrate; /* Clock frequency from DT (Hz) */
 
 	void (*irq_config_func)(const struct device *dev);
+
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	struct i2c_ti_unicomm_dma dma_tx;
+	struct i2c_ti_unicomm_dma dma_rx;
+#endif
 };
 
 struct i2c_ti_unicomm_data {
@@ -77,6 +98,13 @@ struct i2c_ti_unicomm_data {
 	uint32_t pos; /* Bytes of msgs[idx] queued (TX) or received (RX) */
 	i2c_callback_t cb;
 	void *userdata;
+
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	/* outstanding events */
+	atomic_t frame_evt;
+	/* active DMA channel (pointer to rx or tx) */
+	const struct i2c_ti_unicomm_dma *dma_active;
+#endif
 
 	/* Signalled when the blocking transfer in flight completes */
 	struct k_sem sync_done;
@@ -176,11 +204,146 @@ static inline bool i2cc_msg_starts(const struct i2c_ti_unicomm_data *data)
 	return i2cc_msg_after_stop(data) || i2cc_msg_restarts(msg - 1, msg);
 }
 
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+static void i2cc_complete(const struct device *dev, int result);
+static void i2cc_frame_event(const struct device *dev, uint32_t evt);
+
+static void i2cc_dma_callback(const struct device *dma_dev, void *user_data, uint32_t channel,
+			      int status)
+{
+	const struct device *dev = user_data;
+
+	ARG_UNUSED(dma_dev);
+	ARG_UNUSED(channel);
+
+	if (status < 0) {
+		i2cc_complete(dev, -EIO);
+	} else if (status == DMA_STATUS_COMPLETE) {
+		i2cc_frame_event(dev, I2CC_FRAME_DMA_DONE);
+	}
+}
+
+static const struct i2c_ti_unicomm_dma *i2cc_dma_get(const struct i2c_ti_unicomm_config *cfg,
+						     bool rx)
+{
+	const struct i2c_ti_unicomm_dma *dma = rx ? &cfg->dma_rx : &cfg->dma_tx;
+
+	return (cfg->unicomm_is_advanced && dma->dev != NULL) ? dma : NULL;
+}
+
+static inline bool i2cc_dma_active(const struct i2c_ti_unicomm_data *data)
+{
+	return data->dma_active != NULL;
+}
+
+static int i2cc_dma_arm(const struct device *dev, const struct i2c_ti_unicomm_dma *dma, bool rx,
+			uint8_t *buf, uint32_t len)
+{
+	const struct i2c_ti_unicomm_config *cfg = dev->config;
+	struct i2c_ti_unicomm_data *data = dev->data;
+	uint32_t base = cfg->unicomm_i2cc_base;
+	struct dma_block_config blk = {
+		.source_address = rx ? base + UNICOMM_I2CC_RXDATA : (uintptr_t)buf,
+		.dest_address = rx ? (uintptr_t)buf : base + UNICOMM_I2CC_TXDATA,
+		.block_size = len,
+		.source_addr_adj = rx ? DMA_ADDR_ADJ_NO_CHANGE : DMA_ADDR_ADJ_INCREMENT,
+		.dest_addr_adj = rx ? DMA_ADDR_ADJ_INCREMENT : DMA_ADDR_ADJ_NO_CHANGE,
+	};
+	struct dma_config dma_cfg = {
+		.channel_direction = rx ? PERIPHERAL_TO_MEMORY : MEMORY_TO_PERIPHERAL,
+		.source_data_size = 1,
+		.dest_data_size = 1,
+		.block_count = 1,
+		.head_block = &blk,
+		.dma_slot = dma->slot,
+		.dma_callback = i2cc_dma_callback,
+		.user_data = (void *)dev,
+	};
+	int ret;
+
+	ret = dma_config(dma->dev, dma->channel, &dma_cfg);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = dma_start(dma->dev, dma->channel);
+	if (ret < 0) {
+		(void)dma_stop(dma->dev, dma->channel);
+		return ret;
+	}
+
+	data->dma_active = dma;
+	sys_write32(rx ? I2CC_DMA_TRIG_RXTRG : I2CC_DMA_TRIG_TXTRG,
+		    base + (rx ? UNICOMM_I2CC_DMA_TRIG1_IMASK : UNICOMM_I2CC_DMA_TRIG0_IMASK));
+
+	return 0;
+}
+
+static void i2cc_dma_stop(const struct device *dev)
+{
+	const struct i2c_ti_unicomm_config *cfg = dev->config;
+	struct i2c_ti_unicomm_data *data = dev->data;
+	const struct i2c_ti_unicomm_dma *dma = data->dma_active;
+
+	if (dma == NULL) {
+		return;
+	}
+
+	sys_write32(0U, cfg->unicomm_i2cc_base + UNICOMM_I2CC_DMA_TRIG0_IMASK);
+	sys_write32(0U, cfg->unicomm_i2cc_base + UNICOMM_I2CC_DMA_TRIG1_IMASK);
+	(void)dma_stop(dma->dev, dma->channel);
+	data->dma_active = NULL;
+}
+
+/* DMA moves one byte per trigger */
+static void i2cc_dma_fifo_levels(const struct device *dev)
+{
+	const struct i2c_ti_unicomm_config *cfg = dev->config;
+	uint32_t base = cfg->unicomm_i2cc_base;
+
+	if (i2cc_dma_get(cfg, false) != NULL) {
+		UPDATE_REG(base + UNICOMM_I2CC_IFLS, I2CC_IFLS_TXIFLSEL_NOT_FULL,
+			   I2CC_IFLS_TXIFLSEL_MASK);
+	}
+	if (i2cc_dma_get(cfg, true) != NULL) {
+		UPDATE_REG(base + UNICOMM_I2CC_IFLS, I2CC_IFLS_RXIFLSEL_NOT_EMPTY,
+			   I2CC_IFLS_RXIFLSEL_MASK);
+	}
+}
+
+static int i2cc_dma_init(const struct device *dev)
+{
+	const struct i2c_ti_unicomm_config *cfg = dev->config;
+	bool rx;
+
+	for (rx = false;; rx = true) {
+		const struct i2c_ti_unicomm_dma *dma = i2cc_dma_get(cfg, rx);
+		uint32_t channel;
+
+		if (dma != NULL) {
+			if (!device_is_ready(dma->dev)) {
+				return -ENODEV;
+			}
+			channel = dma->channel;
+			if (dma_request_channel(dma->dev, &channel) < 0) {
+				return -EBUSY;
+			}
+		}
+
+		if (rx) {
+			break;
+		}
+	}
+
+	return 0;
+}
+#endif /* CONFIG_I2C_TI_UNICOMM_DMA */
+
 /*
- * Queue the next frame of msgs[idx] at pos: up to FIFO depth bytes in advanced
- * mode (BLEN), one byte otherwise.
+ * Queue the next frame of msgs[idx] at pos: up to BLEN_MAX bytes through DMA, up to FIFO
+ * depth bytes in advanced mode (BLEN), one byte otherwise.
  */
-static void i2cc_start_frame(const struct device *dev)
+static int i2cc_start_frame(const struct device *dev)
 {
 	const struct i2c_ti_unicomm_config *cfg = dev->config;
 	struct i2c_ti_unicomm_data *data = dev->data;
@@ -189,10 +352,24 @@ static void i2cc_start_frame(const struct device *dev)
 	bool adv = cfg->unicomm_is_advanced;
 	bool rx = (msg->flags & I2C_MSG_READ) != 0U;
 	bool stop = (msg->flags & I2C_MSG_STOP) != 0U;
-	uint32_t chunk = MIN(adv ? cfg->fifo_depth : 1U, msg->len - data->pos);
-	bool first = data->pos == 0U;
-	bool last = data->pos + chunk >= msg->len;
-	bool nack = stop || (data->idx + 1U == data->num_msgs) || i2cc_msg_restarts(msg, msg + 1);
+	uint32_t room = adv ? cfg->fifo_depth : 1U;
+	uint32_t chunk;
+	bool first;
+	bool last;
+	bool nack;
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	const struct i2c_ti_unicomm_dma *dma = i2cc_dma_get(cfg, rx);
+	int ret;
+
+	if (dma != NULL) {
+		room = I2CC_CONTROL_BLEN_MAX;
+	}
+#endif
+
+	chunk = MIN(room, msg->len - data->pos);
+	first = data->pos == 0U;
+	last = data->pos + chunk >= msg->len;
+	nack = stop || (data->idx + 1U == data->num_msgs) || i2cc_msg_restarts(msg, msg + 1);
 
 	i2cc_set_flags(dev, ((first && i2cc_msg_starts(data)) ? I2CC_CONTROL_START_ENABLE
 							      : I2CC_CONTROL_START_DISABLE) |
@@ -203,10 +380,27 @@ static void i2cc_start_frame(const struct device *dev)
 	if (adv) {
 		i2cc_advanced_set_blen(base, chunk);
 	}
+
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	if (dma != NULL) {
+		atomic_set(&data->frame_evt, 0);
+		ret = i2cc_dma_arm(dev, dma, rx, &msg->buf[data->pos], chunk);
+		if (ret < 0) {
+			return ret;
+		}
+		data->pos += chunk;
+		i2cc_send_frame(base);
+
+		return 0;
+	}
+	atomic_set(&data->frame_evt, I2CC_FRAME_DMA_DONE);
+#endif
 	if (!rx) {
 		data->pos += i2cc_fill_tx_fifo(base, &msg->buf[data->pos], chunk);
 	}
 	i2cc_send_frame(base);
+
+	return 0;
 }
 
 static int i2cc_start_msg(const struct device *dev)
@@ -232,9 +426,8 @@ static int i2cc_start_msg(const struct device *dev)
 	}
 
 	data->pos = 0U;
-	i2cc_start_frame(dev);
 
-	return 0;
+	return i2cc_start_frame(dev);
 }
 
 /* Stop servicing the transfer in flight. Returns false if it had already ended. */
@@ -246,6 +439,9 @@ static bool i2cc_end(const struct device *dev)
 
 	sys_write32(0U, cfg->unicomm_i2cc_base + UNICOMM_I2CC_CPU_INT_IMASK);
 	data->msgs = NULL;
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	i2cc_dma_stop(dev);
+#endif
 
 	return active;
 }
@@ -265,13 +461,44 @@ static void i2cc_complete(const struct device *dev, int result)
 	cb(dev, result, userdata);
 }
 
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+/* Move on once every event of the frame in flight has arrived */
+static void i2cc_frame_event(const struct device *dev, uint32_t evt)
+{
+	struct i2c_ti_unicomm_data *data = dev->data;
+	int ret;
+
+	if (atomic_or(&data->frame_evt, evt) != (I2CC_FRAME_ALL & ~evt) || data->msgs == NULL) {
+		return;
+	}
+
+	i2cc_dma_stop(dev);
+
+	if (data->pos < data->msgs[data->idx].len) {
+		ret = i2cc_start_frame(dev);
+	} else if (data->idx + 1U < data->num_msgs) {
+		data->idx++;
+		ret = i2cc_start_msg(dev);
+	} else {
+		ret = 0;
+		i2cc_complete(dev, 0);
+	}
+
+	if (ret < 0) {
+		i2cc_complete(dev, ret);
+	}
+}
+#endif
+
 static void i2c_ti_unicomm_controller_isr(const struct device *dev)
 {
 	const struct i2c_ti_unicomm_config *cfg = dev->config;
 	struct i2c_ti_unicomm_data *data = dev->data;
 	uint32_t base = cfg->unicomm_i2cc_base;
 	uint32_t iidx;
+#ifndef CONFIG_I2C_TI_UNICOMM_DMA
 	int ret;
+#endif
 
 	while ((iidx = sys_read32(base + UNICOMM_I2CC_CPU_INT_IIDX) & I2CC_IIDX_STAT_MASK) !=
 	       I2CC_IIDX_NO_INTR) {
@@ -284,14 +511,27 @@ static void i2c_ti_unicomm_controller_isr(const struct device *dev)
 
 		switch (iidx) {
 		case I2CC_IIDX_RX_DONE:
-			while (data->pos < msg->len && !i2cc_is_rx_fifo_empty(base)) {
-				msg->buf[data->pos++] = sys_read32(base + UNICOMM_I2CC_RXDATA);
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+			/* DMA drains the FIFO of a DMA driven frame */
+			if (!i2cc_dma_active(data))
+#endif
+			{
+				while (data->pos < msg->len && !i2cc_is_rx_fifo_empty(base)) {
+					msg->buf[data->pos++] =
+						sys_read32(base + UNICOMM_I2CC_RXDATA);
+				}
 			}
 			__fallthrough;
 
 		case I2CC_IIDX_TX_DONE:
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+			i2cc_frame_event(dev, I2CC_FRAME_I2C_DONE);
+#else
 			if (data->pos < msg->len) {
-				i2cc_start_frame(dev);
+				ret = i2cc_start_frame(dev);
+				if (ret < 0) {
+					i2cc_complete(dev, ret);
+				}
 			} else if (data->idx + 1U < data->num_msgs) {
 				data->idx++;
 				ret = i2cc_start_msg(dev);
@@ -301,6 +541,7 @@ static void i2c_ti_unicomm_controller_isr(const struct device *dev)
 			} else {
 				i2cc_complete(dev, 0);
 			}
+#endif
 			break;
 
 		case I2CC_IIDX_NACK:
@@ -375,6 +616,10 @@ static int i2c_ti_unicomm_init(const struct device *dev)
 
 	/* Set timer period */
 	sys_write32(I2CC_DEFAULT_TPR, cfg->unicomm_i2cc_base + UNICOMM_I2CC_TPR);
+
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	i2cc_dma_fifo_levels(dev);
+#endif
 
 	/* Enable module with clock stretching */
 	sys_write32(sys_read32(cfg->unicomm_i2cc_base + UNICOMM_I2CC_CONFIG) | I2CC_CONFIG_ENABLE |
@@ -783,6 +1028,14 @@ static int i2c_ti_unicomm_dev_init(const struct device *dev)
 	k_sem_init(&data->sync_done, 0, 1);
 	cfg->irq_config_func(dev);
 
+#ifdef CONFIG_I2C_TI_UNICOMM_DMA
+	int ret = i2cc_dma_init(dev);
+
+	if (ret < 0) {
+		return ret;
+	}
+#endif
+
 	return i2c_ti_unicomm_configure(dev, I2C_MODE_CONTROLLER | I2C_SPEED_SET(I2C_SPEED_DT));
 }
 
@@ -797,6 +1050,15 @@ static DEVICE_API(i2c, i2c_ti_unicomm_api) = {
 	.target_unregister = i2c_ti_unicomm_target_unregister,
 #endif
 };
+
+#define I2C_TI_UNICOMM_DMA(index, dir)                                                             \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, dir),                                             \
+		    ({                                                                             \
+			    .dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, dir)),           \
+			    .channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),             \
+			    .slot = DT_INST_DMAS_CELL_BY_NAME(index, dir, trigger),                \
+		    }),                                                                            \
+		    ({0}))
 
 #define I2C_TI_UNICOMM_INIT(index)                                                                 \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
@@ -821,6 +1083,9 @@ static DEVICE_API(i2c, i2c_ti_unicomm_api) = {
 		.irq_config_func = i2c_ti_unicomm_irq_config_func_##index,                         \
 		.fifo_depth = DT_INST_PROP(index, fifo_depth),                                     \
 		.bitrate = DT_INST_PROP_OR(index, clock_frequency, 100000U),                       \
+		IF_ENABLED(CONFIG_I2C_TI_UNICOMM_DMA,                                              \
+			   (.dma_tx = I2C_TI_UNICOMM_DMA(index, tx),                               \
+			    .dma_rx = I2C_TI_UNICOMM_DMA(index, rx),))                             \
 	};                                                                                         \
                                                                                                    \
 	static struct i2c_ti_unicomm_data i2c_data_##index;                                        \
