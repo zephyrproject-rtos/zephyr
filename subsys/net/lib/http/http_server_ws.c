@@ -39,11 +39,26 @@ int handle_http1_to_websocket_upgrade(struct http_client_ctx *client)
 		"Upgrade: websocket\r\n"
 		"Sec-WebSocket-Accept: ";
 	char key_accept[HTTP_SERVER_WS_MAX_SEC_KEY_LEN + sizeof(WS_MAGIC)];
+	struct http_resource_detail_websocket *ws_detail;
 	char accept[20];
 	char tmp[64];
+	size_t discard_len;
 	size_t key_len;
 	size_t olen;
+	int ws_sock;
 	int ret;
+
+	/* The request body has no meaning for the handshake and is discarded.
+	 * Answer only after the whole request has been received, so that the
+	 * client sends no WebSocket data before the request has been read.
+	 */
+	if (client->parser_state != HTTP1_MESSAGE_COMPLETE_STATE) {
+		discard_len = MIN(client->http1_frag_data_len, client->data_len);
+		client->cursor += discard_len;
+		client->data_len -= discard_len;
+
+		return 0;
+	}
 
 	key_len = MIN(sizeof(key_accept) - 1, sizeof(client->ws_sec_key));
 	strncpy(key_accept, client->ws_sec_key, key_len);
@@ -88,31 +103,23 @@ int handle_http1_to_websocket_upgrade(struct http_client_ctx *client)
 		goto error;
 	}
 
-	/* Only after the complete HTTP1 payload has been processed, switch
-	 * to Websocket.
-	 */
-	if (client->parser_state == HTTP1_MESSAGE_COMPLETE_STATE) {
-		struct http_resource_detail_websocket *ws_detail;
-		int ws_sock;
+	ws_detail = (struct http_resource_detail_websocket *)client->current_detail;
 
-		ws_detail = (struct http_resource_detail_websocket *)client->current_detail;
+	ret = ws_sock = websocket_register(client->fd,
+					   ws_detail->data_buffer,
+					   ws_detail->data_buffer_len);
+	if (ret < 0) {
+		NET_DBG("Cannot register websocket (%d)", ret);
+		goto error;
+	}
 
-		ret = ws_sock = websocket_register(client->fd,
-						   ws_detail->data_buffer,
-						   ws_detail->data_buffer_len);
-		if (ret < 0) {
-			NET_DBG("Cannot register websocket (%d)", ret);
-			goto error;
-		}
+	http_server_release_client(client);
 
-		http_server_release_client(client);
-
-		ret = ws_detail->cb(ws_sock, ws_detail->user_data);
-		if (ret < 0) {
-			NET_DBG("WS connection failed (%d)", ret);
-			zsock_close(ws_sock);
-			goto error;
-		}
+	ret = ws_detail->cb(ws_sock, ws_detail->user_data);
+	if (ret < 0) {
+		NET_DBG("WS connection failed (%d)", ret);
+		zsock_close(ws_sock);
+		goto error;
 	}
 
 	return 0;
