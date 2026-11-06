@@ -29,7 +29,7 @@ static void expect_size(size_t max_size, uint16_t size)
 	zassert_ok(virtq_create(&test_vq, max_size));
 	zassert_equal(test_vq.num, size);
 	zassert_equal(test_vq.max_num, TEST_VIRTQ_MAX_SIZE);
-	zassert_equal(test_vq.free_desc_n, size);
+	zassert_equal(atomic_get(&test_vq.free_desc_n), size);
 }
 
 ZTEST(virtqueue_size_validation, test_non_power_of_two_sizes_are_rejected)
