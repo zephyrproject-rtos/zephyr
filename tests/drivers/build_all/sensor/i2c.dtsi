@@ -1785,3 +1785,8 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_vl53l4cd: vl53l4cd@e9 {
+	compatible = "st,vl53l4cd";
+	reg = <0xe9>;
+};
