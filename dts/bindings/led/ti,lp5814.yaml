@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Texas Instruments LP5814 four-channel I2C LED controller
+
+compatible: "ti,lp5814"
+
+include: [i2c-device.yaml, led-controller.yaml]
+
+child-binding:
+  description: LED connected to consecutive constant-current outputs starting at index
+  properties:
+    index:
+      required: true
+
+    led-max-microamp:
+      type: int
+      required: true
+      description: |
+        Maximum current per output in microamperes, from 0 to 51000. The same
+        limit applies to every output belonging to this LED.
