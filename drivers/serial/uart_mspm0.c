@@ -26,6 +26,9 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/dt-bindings/uart/mspm0_uart.h>
 #include <zephyr/irq.h>
+#ifdef CONFIG_UART_ASYNC_API
+#include <zephyr/drivers/dma.h>
+#endif
 
 /*
  * This driver uses its own native register definitions (mspm0_uart_regs and
@@ -176,8 +179,11 @@ typedef struct {
 	volatile uint32_t pdbgctl; /* (@ 0x00001018) Debug Control	*/
 	uint32_t reserved4;
 	mspm0_uart_cpu_int_regs cpu_int; /* (@ 0x00001020) */
-	/* DMA_TRIG_RX (0x1050), gap, DMA_TRIG_TX (0x1080), padding to 0x10E0 */
-	uint32_t reserved5[37];
+	uint32_t reserved5a[3];
+	volatile uint32_t dma_trig_rx_imask; /* (@ 0x00001058) DMA_TRIG_RX */
+	uint32_t reserved5b[11];
+	volatile uint32_t dma_trig_tx_imask; /* (@ 0x00001088) DMA_TRIG_TX */
+	uint32_t reserved5c[21];
 	volatile uint32_t evt_mode; /* (@ 0x000010E0) Event Mode	 */
 	volatile uint32_t intctl;   /* (@ 0x000010E4) Interrupt ctrl */
 	uint32_t reserved6[6];
@@ -209,6 +215,36 @@ typedef struct {
  */
 #define UART_IFLS_RXTOSEL_HIGHEST_VAL FIELD_PREP(UART_IFLS_RXTOSEL_MASK, 15)
 
+#ifdef CONFIG_UART_ASYNC_API
+struct uart_mspm0_dma {
+	const struct device *dev;
+	uint32_t channel;
+	uint32_t slot;
+};
+
+struct uart_mspm0_async {
+	const struct device *uart_dev;
+	uart_callback_t cb;
+	void *cb_data;
+
+	/* tx */
+	const uint8_t *tx_buf;              /* tx buffer */
+	size_t tx_len;                      /* tx buffer length */
+	struct k_work_delayable tx_timeout; /* cts timeout work (optional) */
+
+	/* rx */
+	uint8_t *rx_buf;                         /* rx buffer */
+	size_t rx_len;                           /* rx buffer length */
+	size_t rx_reported;                      /* reported bytes for current buffer */
+	size_t rx_last_seen;                     /* byte count since last idle check */
+	uint32_t rx_last_change;                 /* tick of last seen byte */
+	uint8_t *rx_next_buf;                    /* queued rx buffer */
+	size_t rx_next_len;                      /* queued rx buffer length */
+	int32_t rx_timeout;                      /* rx idle timeout amount */
+	struct k_work_delayable rx_timeout_work; /* rx idle timeout work */
+};
+#endif /* CONFIG_UART_ASYNC_API */
+
 /*
  * Driver config and data structs
  */
@@ -223,6 +259,10 @@ struct uart_mspm0_config {
 	uint32_t stat_txff_mask;
 	uint32_t stat_txfe_mask;
 	bool skip_power_on;
+#ifdef CONFIG_UART_ASYNC_API
+	struct uart_mspm0_dma dma_tx;
+	struct uart_mspm0_dma dma_rx;
+#endif
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	void (*irq_config_func)(const struct device *dev);
 	/* UART FIFO thresholds */
@@ -255,6 +295,9 @@ struct uart_mspm0_data {
 	/* Pending interrupt backup */
 	uint32_t pending_interrupt;
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+#ifdef CONFIG_UART_ASYNC_API
+	struct uart_mspm0_async async;
+#endif
 };
 
 #define UART_MSPM0_ENABLE_POWER(regs)                                                              \
@@ -400,6 +443,8 @@ static int uart_mspm0_install_configuration(const struct device *dev)
 	const struct uart_mspm0_config *config = dev->config;
 	struct uart_mspm0_data *data = dev->data;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	uint32_t rx_thr = config->rx_fifo_threshold;
+	uint32_t tx_thr = config->tx_fifo_threshold;
 	uint32_t rx_level;
 	uint32_t tx_level;
 	const bool unicommuart = config->skip_power_on;
@@ -435,14 +480,24 @@ static int uart_mspm0_install_configuration(const struct device *dev)
 	 * when the peripheral is reset/re-initialised, so restore them here in
 	 * addition to the init() path.
 	 */
-	rx_level = uart_mspm0_rx_fifo_level[config->rx_fifo_threshold];
-	tx_level = uart_mspm0_tx_fifo_level[config->tx_fifo_threshold];
+#ifdef CONFIG_UART_ASYNC_API
+	/* DMA moves one byte per trigger, so trigger on a single FIFO entry */
+	if (config->dma_rx.dev != NULL) {
+		rx_thr = MSPM0_UART_RX_FIFO_LEVEL_ONE_ENTRY;
+	}
+	if (config->dma_tx.dev != NULL) {
+		tx_thr = MSPM0_UART_TX_FIFO_LEVEL_ONE_ENTRY;
+	}
+#endif
+
+	rx_level = uart_mspm0_rx_fifo_level[rx_thr];
+	tx_level = uart_mspm0_tx_fifo_level[tx_thr];
 
 	if (unicommuart) {
-		if (config->rx_fifo_threshold == MSPM0_UART_RX_FIFO_LEVEL_ONE_ENTRY) {
+		if (rx_thr == MSPM0_UART_RX_FIFO_LEVEL_ONE_ENTRY) {
 			rx_level = UART_IFLS_UNICOMM_RXIFLSEL_LVL_1_ENTRY;
 		}
-		if (config->tx_fifo_threshold == MSPM0_UART_TX_FIFO_LEVEL_ONE_ENTRY) {
+		if (tx_thr == MSPM0_UART_TX_FIFO_LEVEL_ONE_ENTRY) {
 			tx_level = UART_IFLS_UNICOMM_TXIFLSEL_LVL_1_ENTRY;
 		}
 	}
@@ -768,9 +823,17 @@ static void uart_mspm0_irq_error_disable(const struct device *dev)
 	config->regs->cpu_int.imask &= ~UART_MSPM0_ERROR_INTERRUPTS;
 }
 
+#ifdef CONFIG_UART_ASYNC_API
+static void uart_mspm0_async_isr(const struct device *dev);
+#endif
+
 static void uart_mspm0_isr(const struct device *dev)
 {
 	struct uart_mspm0_data *const dev_data = dev->data;
+
+#ifdef CONFIG_UART_ASYNC_API
+	uart_mspm0_async_isr(dev);
+#endif
 
 	/* Perform callback if defined */
 	if (dev_data->cb) {
@@ -778,6 +841,467 @@ static void uart_mspm0_isr(const struct device *dev)
 	}
 }
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+
+#ifdef CONFIG_UART_ASYNC_API
+/* see uart_mspm0_async_rx_timeout() */
+#define UART_MSPM0_RX_POLLS_PER_TIMEOUT 16
+#define UART_MSPM0_RX_MIN_POLL_US       500
+
+static inline uint32_t uart_mspm0_rx_poll_ticks(int32_t timeout)
+{
+	return MAX(k_us_to_ticks_ceil32(timeout) / UART_MSPM0_RX_POLLS_PER_TIMEOUT,
+		   k_us_to_ticks_ceil32(UART_MSPM0_RX_MIN_POLL_US));
+}
+
+static void uart_mspm0_async_notify(const struct device *dev, struct uart_event *evt)
+{
+	struct uart_mspm0_data *data = dev->data;
+
+	if (data->async.cb != NULL) {
+		data->async.cb(dev, evt, data->async.cb_data);
+	}
+}
+
+static size_t uart_mspm0_dma_pending(const struct uart_mspm0_dma *dma)
+{
+	struct dma_status stat = {0};
+
+	if (dma_get_status(dma->dev, dma->channel, &stat) < 0) {
+		return 0;
+	}
+
+	return stat.pending_length;
+}
+
+/* Bytes the RX DMA has moved into the current buffer */
+static size_t uart_mspm0_rx_received(const struct device *dev)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	size_t len = data->async.rx_len;
+
+	return len - MIN(uart_mspm0_dma_pending(&config->dma_rx), len);
+}
+
+static int uart_mspm0_dma_start(const struct device *dev, const struct uart_mspm0_dma *dma,
+				enum dma_channel_direction dir, uint32_t src, uint32_t dst,
+				size_t len, dma_callback_t cb)
+{
+	struct dma_block_config blk = {
+		.source_address = src,
+		.dest_address = dst,
+		.block_size = len,
+		.source_addr_adj = dir == MEMORY_TO_PERIPHERAL ? DMA_ADDR_ADJ_INCREMENT
+							       : DMA_ADDR_ADJ_NO_CHANGE,
+		.dest_addr_adj = dir == MEMORY_TO_PERIPHERAL ? DMA_ADDR_ADJ_NO_CHANGE
+							     : DMA_ADDR_ADJ_INCREMENT,
+	};
+	struct dma_config cfg = {
+		.channel_direction = dir,
+		.source_data_size = 1,
+		.dest_data_size = 1,
+		.block_count = 1,
+		.head_block = &blk,
+		.dma_slot = dma->slot,
+		.dma_callback = cb,
+		.user_data = (void *)dev,
+	};
+	int ret;
+
+	ret = dma_config(dma->dev, dma->channel, &cfg);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return dma_start(dma->dev, dma->channel);
+}
+
+static void uart_mspm0_async_tx_finish(const struct device *dev, enum uart_event_type type,
+				       size_t sent)
+{
+	struct uart_mspm0_data *data = dev->data;
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_event evt = {
+		.type = type,
+		.data.tx.buf = data->async.tx_buf,
+		.data.tx.len = sent,
+	};
+
+	config->regs->dma_trig_tx_imask = 0U;
+	config->regs->cpu_int.imask &= ~UART_CPU_INT_IMASK_EOT_SET;
+	k_work_cancel_delayable(&data->async.tx_timeout);
+	data->async.tx_buf = NULL;
+	uart_mspm0_async_notify(dev, &evt);
+}
+
+static int uart_mspm0_tx_abort(const struct device *dev)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	size_t pending;
+	size_t len;
+
+	if (data->async.tx_buf == NULL) {
+		return -EFAULT;
+	}
+
+	pending = uart_mspm0_dma_pending(&config->dma_tx);
+	len = data->async.tx_len;
+	(void)dma_stop(config->dma_tx.dev, config->dma_tx.channel);
+
+	uart_mspm0_async_tx_finish(dev, UART_TX_ABORTED, len - MIN(pending, len));
+
+	return 0;
+}
+
+static void uart_mspm0_dma_tx_cb(const struct device *dma_dev, void *user_data, uint32_t channel,
+				 int status)
+{
+	const struct device *dev = user_data;
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+
+	ARG_UNUSED(dma_dev);
+	ARG_UNUSED(channel);
+
+	if (data->async.tx_buf == NULL) {
+		return;
+	}
+
+	if (status < 0) {
+		(void)uart_mspm0_tx_abort(dev);
+		return;
+	}
+
+	/* enable end of transmission */
+	config->regs->cpu_int.imask |= UART_CPU_INT_IMASK_EOT_SET;
+}
+
+static void uart_mspm0_async_isr(const struct device *dev)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+
+	/* check for end of transmission */
+	if (data->async.tx_buf != NULL &&
+	    (config->regs->cpu_int.mis & UART_CPU_INT_IMASK_EOT_SET) != 0U) {
+		uart_mspm0_async_tx_finish(dev, UART_TX_DONE, data->async.tx_len);
+	}
+}
+
+static void uart_mspm0_async_tx_timeout(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct uart_mspm0_async *async = CONTAINER_OF(dwork, struct uart_mspm0_async, tx_timeout);
+
+	(void)uart_mspm0_tx_abort(async->uart_dev);
+}
+
+static int uart_mspm0_callback_set(const struct device *dev, uart_callback_t callback,
+				   void *user_data)
+{
+	struct uart_mspm0_data *data = dev->data;
+
+	data->async.cb = callback;
+	data->async.cb_data = user_data;
+
+	return 0;
+}
+
+static int uart_mspm0_tx(const struct device *dev, const uint8_t *buf, size_t len, int32_t timeout)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	unsigned int key;
+	int ret;
+
+	if (config->dma_tx.dev == NULL) {
+		return -ENOTSUP;
+	}
+
+	if (len == 0U || len > UINT16_MAX) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+	if (data->async.tx_buf != NULL) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+	data->async.tx_buf = buf;
+	data->async.tx_len = len;
+	irq_unlock(key);
+
+	/* clear stale end of transmission */
+	config->regs->cpu_int.iclr = UART_CPU_INT_IMASK_EOT_SET;
+
+	ret = uart_mspm0_dma_start(dev, &config->dma_tx, MEMORY_TO_PERIPHERAL, (uintptr_t)buf,
+				   (uintptr_t)&config->regs->txdata, len, uart_mspm0_dma_tx_cb);
+	if (ret < 0) {
+		data->async.tx_buf = NULL;
+		return ret;
+	}
+
+	/* set dma trigger */
+	config->regs->dma_trig_tx_imask = UART_CPU_INT_IMASK_TXINT_SET;
+
+	/* the timeout only applies when waiting on CTS */
+	if (timeout != SYS_FOREVER_US && (data->uart_config.flow_control & UART_CTL0_CTSEN_MASK)) {
+		k_work_reschedule(&data->async.tx_timeout, K_USEC(timeout));
+	}
+
+	return 0;
+}
+
+/* report new bytes received */
+static void uart_mspm0_async_rx_report(const struct device *dev, size_t received)
+{
+	struct uart_mspm0_data *data = dev->data;
+	struct uart_mspm0_async *async = &data->async;
+	struct uart_event evt;
+
+	if (received <= async->rx_reported) {
+		return;
+	}
+
+	evt.type = UART_RX_RDY;
+	evt.data.rx.buf = async->rx_buf;
+	evt.data.rx.offset = async->rx_reported;
+	evt.data.rx.len = received - async->rx_reported;
+	async->rx_reported = received;
+	uart_mspm0_async_notify(dev, &evt);
+}
+
+static void uart_mspm0_async_rx_event(const struct device *dev, enum uart_event_type type,
+				      uint8_t *buf)
+{
+	struct uart_event evt = {
+		.type = type,
+		.data.rx_buf.buf = buf,
+	};
+
+	uart_mspm0_async_notify(dev, &evt);
+}
+
+/* stop rx, report arrived bytes, release buffers, and notify event */
+static void uart_mspm0_async_rx_stop(const struct device *dev, size_t received)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	struct uart_mspm0_async *async = &data->async;
+	uint8_t *next = async->rx_next_buf;
+	uint8_t *done = async->rx_buf;
+
+	config->regs->dma_trig_rx_imask = 0U;
+	k_work_cancel_delayable(&async->rx_timeout_work);
+	(void)dma_stop(config->dma_rx.dev, config->dma_rx.channel);
+
+	uart_mspm0_async_rx_report(dev, received);
+	async->rx_next_buf = NULL;
+	uart_mspm0_async_rx_event(dev, UART_RX_BUF_RELEASED, done);
+
+	if (next != NULL) {
+		uart_mspm0_async_rx_event(dev, UART_RX_BUF_RELEASED, next);
+	}
+
+	async->rx_buf = NULL;
+	uart_mspm0_async_rx_event(dev, UART_RX_DISABLED, NULL);
+}
+
+static int uart_mspm0_rx_disable(const struct device *dev)
+{
+	struct uart_mspm0_data *data = dev->data;
+
+	if (data->async.rx_buf == NULL) {
+		return -EFAULT;
+	}
+
+	uart_mspm0_async_rx_stop(dev, uart_mspm0_rx_received(dev));
+
+	return 0;
+}
+
+static void uart_mspm0_dma_rx_cb(const struct device *dma_dev, void *user_data, uint32_t channel,
+				 int status)
+{
+	const struct device *dev = user_data;
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	struct uart_mspm0_async *async = &data->async;
+	uint8_t *done = async->rx_buf;
+	int ret = 0;
+
+	ARG_UNUSED(dma_dev);
+	ARG_UNUSED(channel);
+
+	if (done == NULL) {
+		return;
+	}
+
+	/* this buffer was the last one so return */
+	if (status < 0 || async->rx_next_buf == NULL) {
+		uart_mspm0_async_rx_stop(dev, uart_mspm0_rx_received(dev));
+		return;
+	}
+
+	uart_mspm0_async_rx_report(dev, async->rx_len);
+
+	async->rx_buf = async->rx_next_buf;
+	async->rx_len = async->rx_next_len;
+	async->rx_next_buf = NULL;
+	async->rx_reported = 0U;
+	async->rx_last_seen = 0U;
+
+	ret = uart_mspm0_dma_start(dev, &config->dma_rx, PERIPHERAL_TO_MEMORY,
+				   (uintptr_t)&config->regs->rxdata, (uintptr_t)async->rx_buf,
+				   async->rx_len, uart_mspm0_dma_rx_cb);
+	if (ret < 0) {
+		uart_mspm0_async_rx_event(dev, UART_RX_BUF_RELEASED, done);
+		uart_mspm0_async_rx_stop(dev, 0U);
+		return;
+	}
+
+	uart_mspm0_async_rx_event(dev, UART_RX_BUF_RELEASED, done);
+	uart_mspm0_async_rx_event(dev, UART_RX_BUF_REQUEST, NULL);
+}
+
+static int uart_mspm0_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
+				int32_t timeout)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	struct uart_mspm0_async *async = &data->async;
+	int ret;
+
+	if (config->dma_rx.dev == NULL) {
+		return -ENOTSUP;
+	}
+
+	if (len == 0U || len > UINT16_MAX) {
+		return -EINVAL;
+	}
+
+	if (async->rx_buf != NULL) {
+		return -EBUSY;
+	}
+
+	async->rx_buf = buf;
+	async->rx_len = len;
+	async->rx_reported = 0U;
+	async->rx_last_seen = 0U;
+	async->rx_next_buf = NULL;
+	async->rx_timeout = timeout;
+
+	/* drain FIFO */
+	while ((config->regs->stat & UART_STAT_RXFE_MASK) == 0U) {
+		(void)config->regs->rxdata;
+	}
+
+	ret = uart_mspm0_dma_start(dev, &config->dma_rx, PERIPHERAL_TO_MEMORY,
+				   (uintptr_t)&config->regs->rxdata, (uintptr_t)buf, len,
+				   uart_mspm0_dma_rx_cb);
+	if (ret < 0) {
+		async->rx_buf = NULL;
+		return ret;
+	}
+
+	config->regs->dma_trig_rx_imask = UART_CPU_INT_IMASK_RXINT_SET;
+
+	if (timeout != SYS_FOREVER_US) {
+		k_work_reschedule(&async->rx_timeout_work,
+				  K_TICKS(uart_mspm0_rx_poll_ticks(timeout)));
+	}
+
+	uart_mspm0_async_rx_event(dev, UART_RX_BUF_REQUEST, NULL);
+
+	return 0;
+}
+
+static int uart_mspm0_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
+{
+	struct uart_mspm0_data *data = dev->data;
+
+	if (data->async.rx_buf == NULL) {
+		return -EACCES;
+	}
+
+	if (data->async.rx_next_buf != NULL) {
+		return -EBUSY;
+	}
+
+	if (len == 0U || len > UINT16_MAX) {
+		return -EINVAL;
+	}
+
+	data->async.rx_next_buf = buf;
+	data->async.rx_next_len = len;
+
+	return 0;
+}
+
+/*
+ * DMA drains RX FIFO when byte arrives, so the receive timeout which only runs while FIFO is not
+ * empty, never fires. So, poll DMA N times per timeout period. Once no new bytes are received for
+ * an entire timeout period, report the received bytes so far.
+ */
+static void uart_mspm0_async_rx_timeout(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct uart_mspm0_async *async = CONTAINER_OF(dwork, struct uart_mspm0_async,
+						      rx_timeout_work);
+	const struct device *dev = async->uart_dev;
+	uint32_t poll = uart_mspm0_rx_poll_ticks(async->rx_timeout);
+	uint32_t now = (uint32_t)k_uptime_ticks();
+	unsigned int key = irq_lock();
+	size_t received = uart_mspm0_rx_received(dev);
+
+	if (async->rx_buf != NULL) {
+		if (received != async->rx_last_seen) {
+			async->rx_last_seen = received;
+			async->rx_last_change = now;
+		} else if (received > async->rx_reported &&
+			   now - async->rx_last_change + poll >=
+				   k_us_to_ticks_ceil32(async->rx_timeout)) {
+			uart_mspm0_async_rx_report(dev, received);
+		}
+
+		k_work_reschedule(&async->rx_timeout_work, K_TICKS(poll));
+	}
+
+	irq_unlock(key);
+}
+
+static int uart_mspm0_async_init(const struct device *dev)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	const struct uart_mspm0_dma *dmas[] = {&config->dma_tx, &config->dma_rx};
+	uint32_t channel;
+	int rv = 0;
+
+	data->async.uart_dev = dev;
+	k_work_init_delayable(&data->async.tx_timeout, uart_mspm0_async_tx_timeout);
+	k_work_init_delayable(&data->async.rx_timeout_work, uart_mspm0_async_rx_timeout);
+
+	for (size_t i = 0; i < ARRAY_SIZE(dmas); i++) {
+		if (dmas[i]->dev == NULL) {
+			continue;
+		}
+
+		if (!device_is_ready(dmas[i]->dev)) {
+			return -ENODEV;
+		}
+
+		channel = dmas[i]->channel;
+		rv = dma_request_channel(dmas[i]->dev, &channel);
+		if (rv < 0) {
+			return rv;
+		}
+	}
+
+	return 0;
+}
+#endif /* CONFIG_UART_ASYNC_API */
 
 static int uart_mspm0_init(const struct device *dev)
 {
@@ -806,6 +1330,13 @@ static int uart_mspm0_init(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	config->irq_config_func(dev);
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+
+#ifdef CONFIG_UART_ASYNC_API
+	ret = uart_mspm0_async_init(dev);
+	if (ret != 0) {
+		return ret;
+	}
+#endif
 
 	/* Enable UART */
 	UART_MSPM0_ENABLE(config->regs);
@@ -837,6 +1368,14 @@ static DEVICE_API(uart, uart_mspm0_driver_api) = {
 	.irq_err_enable = uart_mspm0_irq_error_enable,
 	.irq_err_disable = uart_mspm0_irq_error_disable,
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+#ifdef CONFIG_UART_ASYNC_API
+	.callback_set = uart_mspm0_callback_set,
+	.tx = uart_mspm0_tx,
+	.tx_abort = uart_mspm0_tx_abort,
+	.rx_enable = uart_mspm0_rx_enable,
+	.rx_buf_rsp = uart_mspm0_rx_buf_rsp,
+	.rx_disable = uart_mspm0_rx_disable,
+#endif /* CONFIG_UART_ASYNC_API */
 };
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
@@ -850,6 +1389,15 @@ static DEVICE_API(uart, uart_mspm0_driver_api) = {
 #else
 #define MSP_UART_IRQ_DEFINE(node_id)
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+
+#define MSPM0_UART_DMA_INIT(node_id, dir)                                                       \
+	COND_CODE_1(DT_DMAS_HAS_NAME(node_id, dir),                                             \
+		({                                                                              \
+			.dev = DEVICE_DT_GET(DT_DMAS_CTLR_BY_NAME(node_id, dir)),               \
+			.channel = DT_DMAS_CELL_BY_NAME(node_id, dir, channel),                 \
+			.slot = DT_DMAS_CELL_BY_NAME(node_id, dir, trigger),                    \
+		}),                                                                             \
+		({ 0 }))
 
 #define MSPM0_CLK_DIV_REG(node_id) (DT_PROP(node_id, clk_div) - 1)
 
@@ -874,6 +1422,9 @@ static DEVICE_API(uart, uart_mspm0_driver_api) = {
 		.stat_txfe_mask = (is_unicomm) ? UART_STAT_UNICOMM_TXFE_MASK                    \
 					       : UART_STAT_TXFE_MASK,                           \
 		.skip_power_on = (is_unicomm),                                                  \
+		IF_ENABLED(CONFIG_UART_ASYNC_API,                                               \
+			   (.dma_tx = MSPM0_UART_DMA_INIT(node_id, tx),                         \
+			    .dma_rx = MSPM0_UART_DMA_INIT(node_id, rx),))                       \
 		IF_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN,                                        \
 			   (.irq_config_func = uart_mspm0_##node_id##_irq_register,))           \
 		IF_ENABLED(CONFIG_UART_INTERRUPT_DRIVEN,                                        \

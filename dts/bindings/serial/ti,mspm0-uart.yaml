@@ -53,3 +53,14 @@ properties:
       2 - MSPM0_UART_TX_FIFO_LEVEL_1_2_EMPTY
       3 - MSPM0_UART_TX_FIFO_LEVEL_3_4_EMPTY
       4 - MSPM0_UART_TX_FIFO_LEVEL_EMPTY
+
+  dmas:
+    type: phandle-array
+    description: |
+      Optional DMA channels for the asynchronous API, as <&dma channel trigger>
+      entries named "tx" and "rx".
+
+  dma-names:
+    type: string-array
+    description: |
+      Names of the DMA channels: "tx", "rx".
