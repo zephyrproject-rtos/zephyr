@@ -26,6 +26,7 @@ config LORAWAN_NATIVE_FIXED_PLAN
 config LORAWAN_NATIVE_MAX_CHANNELS
 	int
 	default 72 if LORAWAN_REGION_US915
+	default 72 if LORAWAN_REGION_AU915
 	default 24 if LORAWAN_REGION_AS923
 	default 24 if LORAWAN_REGION_KR920
 	default 24 if LORAWAN_REGION_RU864
@@ -33,7 +34,7 @@ config LORAWAN_NATIVE_MAX_CHANNELS
 	help
 	  Sizes the per-session channel table.  Not user-tunable: the value
 	  is dictated by the selected region(s): EU868 asks for 16 channels,
-	  AS923, KR920 and RU864 for 24, US915 for 72.  The lines
+	  AS923, KR920 and RU864 for 24, AU915 and US915 for 72.  The lines
 	  are ordered largest plan first, because Kconfig takes the first
 	  default whose condition holds and a build with several regions has
 	  to size the table for the largest of them.  Regions with larger
