@@ -19,6 +19,8 @@
 #include "util/util.h"
 #include "util/mem.h"
 #include "util/memq.h"
+#include "util/mayfly.h"
+#include "util/dbuf.h"
 
 #include "ticker/ticker.h"
 
@@ -34,6 +36,10 @@
 #include "lll_adv.h"
 #include "lll_adv_pdu.h"
 #include "lll_adv_iso.h"
+#include "lll_scan.h"
+#include "lll_df_types.h"
+#include "lll_conn.h"
+#include "lll_sync.h"
 #include "lll_iso_tx.h"
 
 #include "lll_internal.h"
@@ -57,6 +63,13 @@ static int prepare_cb_common(struct lll_prepare_param *p);
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
 static int drift_prepare_cb(struct lll_prepare_param *p);
 static int resume_prepare_cb(struct lll_prepare_param *p);
+static uint16_t se_idx_get(const struct lll_adv_iso *lll);
+static uint32_t ticks_resume_get(void *next);
+static uint16_t se_resume_get(const struct lll_adv_iso *lll, void *next);
+static bool is_deadline_reached(const struct lll_adv_iso *lll, void *next);
+static bool is_payload_pending(const struct lll_adv_iso *lll);
+static bool is_next_forced(void *next);
+static void resume_deadline_enqueue(struct lll_adv_iso *lll, void *next);
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb);
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param);
@@ -111,6 +124,73 @@ void lll_adv_iso_prepare(void *param)
 	prepare_bh(param);
 }
 
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
+void lll_adv_iso_resume(void *param)
+{
+	struct lll_prepare_param p;
+	struct lll_adv_iso *lll;
+	uint32_t ticks_interval;
+	struct lll_event *e;
+	bool is_resume;
+	void *idx;
+	int err;
+
+	lll = param;
+
+	/* The yielded current BIG event can be done before the preemptor it yielded to is
+	 * dequeued, a resume prepared now would start before the preemptor and be preempted
+	 * by it again. Dequeue the preemptor first, so that the resume is prepared after it.
+	 */
+	if (lll_is_done(param, &is_resume)) {
+		ull_prepare_dequeue(TICKER_USER_ID_LLL);
+	}
+
+	/* Reservation is not of the current BIG event, its prepare is pending */
+	ticks_interval = HAL_TICKER_US_TO_TICKS(lll->iso_interval * ISO_INT_UNIT_US);
+	if (ticker_ticks_diff_get(lll->ticks_resume, lll->ticks_anchor) >= ticks_interval) {
+		return;
+	}
+
+	/* Find the resume of the yielded current BIG event, it is otherwise
+	 * dequeued only when there is no other prepare in the pipeline.
+	 */
+	idx = NULL;
+	do {
+		e = ull_prepare_dequeue_iter(&idx);
+		if ((e != NULL) && (e->is_aborted == 0U) && (e->is_resume != 0U) &&
+		    (e->prepare_param.param == param) && (e->prepare_cb == resume_prepare_cb) &&
+		    (ticker_ticks_diff_get(e->prepare_param.ticks_at_expire,
+					   e->prepare_param.ticks_drift) == lll->ticks_anchor)) {
+			break;
+		}
+
+		e = NULL;
+	} while (idx != NULL);
+
+	if (e == NULL) {
+		/* Resume when the BIG event yields later in this event */
+		lll->is_resume_due = 1U;
+
+		return;
+	}
+
+	/* Prepare the resume at the time reserved for the BIS, so that it
+	 * preempts the events that would otherwise use the radio before it.
+	 * The HF clock and the event reference retained by the resume are
+	 * carried over to the prepare, hence the resume is released without
+	 * calling its abort_cb.
+	 */
+	p = e->prepare_param;
+	p.ticks_drift += ticker_ticks_diff_get(lll->ticks_resume, p.ticks_at_expire);
+	p.ticks_at_expire = lll->ticks_resume;
+	e->is_aborted = 1U;
+	lll->is_resume_prepare = 1U;
+
+	err = lll_prepare(is_abort_cb, abort_cb, resume_prepare_cb, 0U, &p);
+	LL_ASSERT_ERR(!err || (err == -EINPROGRESS));
+}
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
+
 static int init_reset(void)
 {
 	return 0;
@@ -163,8 +243,10 @@ static int create_prepare_cb(struct lll_prepare_param *p)
 	lll->latency_prepare = 0U;
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
-	/* Initialise resume subevent flag */
+	/* Initialise resume subevent flags */
+	lll->ticks_anchor = ticker_ticks_diff_get(p->ticks_at_expire, p->ticks_drift);
 	lll->is_lll_resume = 0U;
+	lll->is_resume_due = 0U;
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
 	err = prepare_cb_common(p);
@@ -203,8 +285,10 @@ static int prepare_cb(struct lll_prepare_param *p)
 	lll->latency_prepare = 0U;
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
-	/* Initialise resume subevent flag */
+	/* Initialise resume subevent flags */
+	lll->ticks_anchor = ticker_ticks_diff_get(p->ticks_at_expire, p->ticks_drift);
 	lll->is_lll_resume = 0U;
+	lll->is_resume_due = 0U;
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
 	err = prepare_cb_common(p);
@@ -633,6 +717,9 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
 	/* Reset resume subevent flag */
 	lll->is_lll_resume = 0U;
+
+	/* Sequential subevent index of the first subevent */
+	lll->se_start = se_idx_get(lll);
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
 	/* Calculate ahead the next subevent channel index */
@@ -702,8 +789,10 @@ static int drift_prepare_cb(struct lll_prepare_param *p)
 	lll->latency_prepare = 0U;
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
-	/* Initialise resume subevent flag */
+	/* Initialise resume subevent flags */
+	lll->ticks_anchor = ticker_ticks_diff_get(p->ticks_at_expire, p->ticks_drift);
 	lll->is_lll_resume = 0U;
+	lll->is_resume_due = 0U;
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
 	err = prepare_cb_common(p);
@@ -734,6 +823,7 @@ static int resume_prepare_cb(struct lll_prepare_param *p)
 	int err;
 
 	lll = p->param;
+	lll->is_resume_prepare = 0U;
 
 	ull = HDR_LLL2ULL(lll);
 	ticks_offset = lll_event_offset_get(ull);
@@ -759,6 +849,185 @@ static int resume_prepare_cb(struct lll_prepare_param *p)
 
 	return err;
 }
+
+/* Sequential packing index of the subevent on air or next to be transmitted */
+static uint16_t se_idx_get(const struct lll_adv_iso *lll)
+{
+	uint16_t se_idx;
+
+	se_idx = (lll->bis_curr - 1U) * lll->nse;
+	if (lll->ptc_curr != 0U) {
+		se_idx += (lll->bn * lll->irc) + lll->ptc_curr - 1U;
+	} else {
+		se_idx += ((lll->irc_curr - 1U) * lll->bn) + lll->bn_curr - 1U;
+	}
+
+	return se_idx;
+}
+
+/* Ticks at expire to date the resume of the current event at, so that it preempts at the end
+ * of the reserved radio use of the next event. The preempt timeout of a prepare is
+ * EVENT_OVERHEAD_XTAL_US less EVENT_OVERHEAD_PREEMPT_MIN_US after its ticks at expire.
+ */
+static uint32_t ticks_resume_get(void *next)
+{
+	const struct ull_hdr *ull_next = HDR_LLL2ULL(next);
+
+	return (ticker_ticks_now_get() + ull_next->ticks_slot +
+		HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_PREEMPT_MIN_US) -
+		HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_XTAL_US)) & HAL_TICKER_CNTR_MASK;
+}
+
+/* Sequential packing index of the first subevent that the resume of the current event, dated
+ * at the end of the next event, transmits; calculated as the drift in prepare_cb_common(),
+ * with a tick of margin for the remainder.
+ */
+static uint16_t se_resume_get(const struct lll_adv_iso *lll, void *next)
+{
+	uint32_t ticks_diff;
+
+	ticks_diff = ticker_ticks_diff_get(ticks_resume_get(next), lll->ticks_anchor);
+	if ((ticks_diff & BIT(HAL_TICKER_CNTR_MSBIT)) != 0U) {
+		return 0U;
+	}
+
+	return DIV_ROUND_UP(HAL_TICKER_TICKS_TO_US(ticks_diff + 1U), lll->sub_interval);
+}
+
+/* Check if the preemptor event and the resume of the current sequential packing BIG event
+ * would miss the last repetition of a BIS that has no repetition transmitted yet.
+ */
+static bool is_deadline_reached(const struct lll_adv_iso *lll, void *next)
+{
+	const struct ull_hdr *ull_next;
+	uint16_t se_curr;
+	uint16_t se_bis;
+	uint8_t bis;
+
+	ull_next = HDR_LLL2ULL(next);
+	se_curr = se_idx_get(lll);
+
+	for (bis = 0U, se_bis = 0U; bis < lll->num_bis; bis++, se_bis += lll->nse) {
+		uint16_t se_last;
+		uint16_t se_rep;
+
+		/* Start of the last repetition of the BIS */
+		se_last = se_bis + ((lll->irc - 1U) * lll->bn);
+		if (se_last < lll->se_start) {
+			/* All repetitions were skipped */
+			continue;
+		}
+
+		/* Start of the first repetition transmitted in this BIG event */
+		se_rep = se_bis;
+		if (se_rep < lll->se_start) {
+			se_rep += DIV_ROUND_UP(lll->se_start - se_rep, lll->bn) * lll->bn;
+		}
+
+		/* BIS has at least one repetition transmitted */
+		if ((se_rep + lll->bn) <= se_curr) {
+			continue;
+		}
+
+		/* Last repetition already in progress, or a preemptor without a duration that
+		 * uses the radio for the rest of the event, or the resume skips the last
+		 * repetition.
+		 */
+		return (se_last < se_curr) || (ull_next->ticks_slot == 0U) ||
+		       (se_last < se_resume_get(lll, next));
+	}
+
+	return false;
+}
+
+/* Check if a BIS of the current sequential packing BIG event has no repetition transmitted
+ * yet and its last repetition is still ahead.
+ */
+static bool is_payload_pending(const struct lll_adv_iso *lll)
+{
+	uint16_t se_curr;
+	uint16_t se_bis;
+	uint8_t bis;
+
+	se_curr = se_idx_get(lll);
+
+	for (bis = 0U, se_bis = 0U; bis < lll->num_bis; bis++, se_bis += lll->nse) {
+		uint16_t se_last;
+		uint16_t se_rep;
+
+		/* Start of the last repetition of the BIS */
+		se_last = se_bis + ((lll->irc - 1U) * lll->bn);
+		if (se_last < se_curr) {
+			/* All repetitions were transmitted or skipped */
+			continue;
+		}
+
+		/* Start of the first repetition transmitted in this BIG event */
+		se_rep = se_bis;
+		if (se_rep < lll->se_start) {
+			se_rep += DIV_ROUND_UP(lll->se_start - se_rep, lll->bn) * lll->bn;
+		}
+
+		/* BIS has no repetition transmitted */
+		if ((se_rep + lll->bn) > se_curr) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Check if the next event is a connection or a periodic sync event near its supervision
+ * timeout.
+ */
+static bool is_next_forced(void *next)
+{
+	if (IS_ENABLED(CONFIG_BT_CONN)) {
+		const struct lll_conn *conn_lll = ull_conn_lll_is_valid_get(next);
+
+		if (conn_lll != NULL) {
+			return conn_lll->forced != 0U;
+		}
+	}
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_PERIODIC)) {
+		const struct lll_sync *sync_lll = ull_sync_lll_is_valid_get(next);
+
+		if (sync_lll != NULL) {
+			return sync_lll->forced != 0U;
+		}
+	}
+
+	return false;
+}
+
+/* Prepare the resume of the current event to preempt at the end of the reserved radio use of
+ * the next event. A resume is otherwise dequeued only when there is no other prepare in the
+ * pipeline, which can be after the last repetition of a BIS.
+ */
+static void resume_deadline_enqueue(struct lll_adv_iso *lll, void *next)
+{
+	static memq_link_t link[CONFIG_BT_CTLR_ADV_ISO_SET];
+	static struct mayfly mfy[CONFIG_BT_CTLR_ADV_ISO_SET];
+	uint8_t index;
+	uint32_t ret;
+
+	lll->ticks_resume = ticks_resume_get(next);
+	lll->is_resume_due = 0U;
+
+	/* Assign the link only on the first use, the mayfly exchanges links between the
+	 * mayflies in its queue on dequeue, and the initial link can be in use by the queue.
+	 */
+	index = lll->handle;
+	if (mfy[index]._link == NULL) {
+		mfy[index]._link = &link[index];
+		mfy[index].fp = lll_adv_iso_resume;
+	}
+	mfy[index].param = lll;
+
+	ret = mayfly_enqueue(TICKER_USER_ID_LLL, TICKER_USER_ID_LLL, 1U, &mfy[index]);
+	LL_ASSERT_ERR(!ret);
+}
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
 static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
@@ -770,7 +1039,11 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		/* This role is the ready (next) event, it did not preempt current event;
 		 * return -EAGAIN so that this ready event is placed as resume event.
 		 */
-		*resume_cb = drift_prepare_cb;
+		if (lll->is_resume_prepare != 0U) {
+			*resume_cb = resume_prepare_cb;
+		} else {
+			*resume_cb = drift_prepare_cb;
+		}
 
 		/* Drift prepare is not a resume, but we set the flag so that abort_cb will
 		 * correctly retain the ULL prepare.
@@ -781,6 +1054,32 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	}
 
 	if (next != curr) {
+		const bool is_sequential = (lll->bis_spacing >= (lll->sub_interval * lll->nse));
+
+		/* Do not abort current BIG event as next event is a scan event, a continuous
+		 * scan event is deferred and resumed after the current event.
+		 */
+		if (IS_ENABLED(CONFIG_BT_OBSERVER) && (ull_scan_lll_is_valid_get(next) != NULL)) {
+			return -EBUSY;
+		}
+
+		/* Do not yield when the next event overlaps the last repetition of a BIS that
+		 * has not yet been transmitted in this BIG event, unless the next event is near
+		 * its supervision timeout. Another BIG event yields to the current event when
+		 * it is at its deadline, it is a newer event whose deadline is later or equal,
+		 * i.e. earliest deadline then oldest first.
+		 */
+		if (is_sequential && is_deadline_reached(lll, next) && !is_next_forced(next)) {
+			return -EBUSY;
+		}
+
+		/* Reserved time of the BIS to resume at has already been reached, or a BIS has
+		 * no repetition transmitted yet, resume at the end of the next event.
+		 */
+		if ((lll->is_resume_due != 0U) || (is_sequential && is_payload_pending(lll))) {
+			resume_deadline_enqueue(lll, next);
+		}
+
 		*resume_cb = resume_prepare_cb;
 
 		lll->is_lll_resume = 1U;
@@ -798,6 +1097,9 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 {
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
+	bool is_resume;
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 	struct lll_adv_iso *lll;
 	int err;
 
@@ -833,6 +1135,17 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	if (param && (lll->is_lll_resume != 0U)) {
 		return;
 	}
+
+	/* is_lll_resume is of the BIG, not of the prepare being cancelled; only the resume of a
+	 * started event has its payload counter already updated. A drift prepare, or the prepare
+	 * of a later interval cancelled while the current event resumes, has not.
+	 */
+	is_resume = (CONTAINER_OF(prepare_param, struct lll_event, prepare_param)->prepare_cb ==
+		     resume_prepare_cb);
+	if (is_resume) {
+		/* Resume prepare being cancelled */
+		lll->is_resume_prepare = 0U;
+	}
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
 	/* NOTE: Else clean the top half preparations of the aborted event
@@ -845,7 +1158,7 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	if (false) {
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
-	} else if (lll->is_lll_resume != 0U) {
+	} else if (is_resume) {
 		/* latency prepare already incremented as this is a resume being aborted. */
 
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
