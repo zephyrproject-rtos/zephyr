@@ -150,6 +150,11 @@ void soc_early_init_hook(void)
 
 	soc_release_sleep_hold();
 
+	/* SystemInit() enables the loop/branch cache, but not branch prediction. */
+	SCB->CCR |= SCB_CCR_BP_Msk;
+	__DSB();
+	__ISB();
+
 	/*
 	 * Caches before the clock bring-up, whose switching window saves and
 	 * restores whatever cache state it finds. SystemInit() leaves both off.

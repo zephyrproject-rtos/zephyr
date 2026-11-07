@@ -55,6 +55,13 @@ The boot ROM initializes both memories from the boot header before this image
 runs -- the flash configuration block for the NOR and the external memory
 configuration data for the PSRAM.
 
+SoC initialization enables Cortex-M85 branch prediction, matching the
+MCUXpresso SDK configuration, before enabling the L1 caches. This avoids the
+benchmark instruction-fetch fault observed with branch prediction disabled,
+without limiting the NOR port's outstanding reads. Both L1 caches and the
+PSRAM's write-back policy remain enabled. DMA buffers in cacheable PSRAM
+still require L1 cache maintenance.
+
 .. note::
    This SoC's boot ROM uses a container-based (AHAB) image format and does not
    read an image vector table. The build emits all three blocks the ROM reads --
