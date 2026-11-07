@@ -56,6 +56,13 @@ section follows the chosen RAM and bypasses the CPU's L1 cache. In PSRAM it
 remains cacheable in the LLC. Other cacheable DMA buffers still require L1
 cache maintenance.
 
+SoC initialization enables Cortex-M85 branch prediction, matching the
+MCUXpresso SDK configuration, before enabling the L1 caches. This avoids the
+benchmark instruction-fetch fault observed with branch prediction disabled,
+without limiting the NOR port's outstanding reads. Both L1 caches and the
+PSRAM's write-back policy remain enabled. DMA buffers in cacheable PSRAM
+still require L1 cache maintenance.
+
 .. note::
    This SoC's boot ROM uses a container-based (AHAB) image format and does not
    read an image vector table. The build emits all three blocks the ROM reads --
