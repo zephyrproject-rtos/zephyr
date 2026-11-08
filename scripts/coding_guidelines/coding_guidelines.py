@@ -66,6 +66,11 @@ invocations at file scope, conditionally compiled fragments), so the checks run
 on the source as written, independently of any build configuration, and only
 the constructs they understand are reported on.
 
+With --fix, the issues whose correction is purely a matter of spelling are
+rewritten in place (bool-literal, braces, line-comment, lowercase-l-suffix,
+unsigned-suffix and the binary literals of language-extension) and the rest
+are reported.
+
 Issues are printed as '<file>:<line>:<col>: [<rule>] <message>'. The exit status
 distinguishes "found issues" from "the checker failed":
 
@@ -107,6 +112,15 @@ _SCOPES = ("compound_statement", "for_statement")
 
 
 @dataclass
+class Edit:
+    """Replace the bytes in [start, end) of the file with 'text'."""
+
+    start: int
+    end: int
+    text: bytes
+
+
+@dataclass
 class Issue:
     """A single guideline violation, used for reporting."""
 
@@ -114,6 +128,9 @@ class Issue:
     col: int  # 1-based
     rule: str
     message: str
+    # Edits that resolve the issue without changing what the code does, for
+    # the rules whose fix is mechanical (--fix); None for the others.
+    fix: list[Edit] | None = None
 
 
 def load_reserved(paths: list[Path]) -> set[str]:
@@ -136,8 +153,12 @@ def _text(node: Node) -> str:
     return node.text.decode("utf-8", errors="replace") if node.text is not None else ""
 
 
-def _issue(node: Node, rule: str, message: str) -> Issue:
-    return Issue(node.start_point.row + 1, node.start_point.column + 1, rule, message)
+def _issue(node: Node, rule: str, message: str, fix: list[Edit] | None = None) -> Issue:
+    return Issue(node.start_point.row + 1, node.start_point.column + 1, rule, message, fix)
+
+
+def _replace(node: Node, text: str) -> list[Edit]:
+    return [Edit(node.start_byte, node.end_byte, text.encode("utf-8"))]
 
 
 def _declared_name(declarator: Node | None) -> Node | None:
@@ -314,6 +335,30 @@ def _is_macro_name(name: str) -> bool:
     return name.startswith("__") or name in _KEYWORDS or not any(c.islower() for c in name)
 
 
+def _block_comment(comment: str) -> str | None:
+    """
+    The /* */ spelling of a // comment, keeping Doxygen markers; None when the
+    comment contains '*/', which would end the block comment early.
+    """
+    if "*/" in comment:
+        return None
+    body = comment[2:]
+    opening = "/*"
+    if body.startswith(("/", "!")):
+        body = body[1:]
+        opening = "/**"
+        if body.startswith("<"):
+            body = body[1:]
+            opening = "/**<"
+    body = body.strip()
+    return f"{opening} {body} */" if body else f"{opening} */"
+
+
+def _comment_fix(node: Node) -> list[Edit] | None:
+    block = _block_comment(_text(node))
+    return None if block is None else _replace(node, block)
+
+
 def _pointer_depth(declarator: Node | None) -> int:
     """Number of pointer levels in a declarator ('char ***p' has three)."""
     depth = 0
@@ -414,6 +459,8 @@ class _Checker:
         self.reserved = reserved
         self.source = source
         self.issues: list[Issue] = []
+        # Whether the file spells the type bool, for the bool-literal fix.
+        self.bool_spelled = False
         # The bodies of the macros defined in the file, for the label check.
         self.macro_bodies: list[str] = []
 
@@ -568,12 +615,14 @@ class _Checker:
                     and _is_scalar(inner)
                     and _is_bool_literal_violation(declarator.child_by_field_name("value"))
                 ):
+                    value = declarator.child_by_field_name("value")
                     self.issues.append(
                         _issue(
-                            declarator.child_by_field_name("value"),
+                            value,
                             "bool-literal",
                             "bool object initialized with an integer literal, use true/false "
                             "(MISRA C:2012 Rule 10.1)",
+                            _replace(value, "true" if _text(value) == "1" else "false"),
                         )
                     )
             # 'void *alloc(int);' wraps the function declarator in a pointer.
@@ -599,6 +648,7 @@ class _Checker:
                     "bool-literal",
                     "bool object assigned an integer literal, use true/false "
                     "(MISRA C:2012 Rule 10.1)",
+                    _replace(value, "true" if _text(value) == "1" else "false"),
                 )
             )
 
@@ -658,6 +708,7 @@ class _Checker:
                         "braces",
                         f"body of '{_text(node.children[0])}' is not a compound statement, "
                         "add braces (MISRA C:2012 Rule 15.6)",
+                        self._brace_body(node, body),
                     )
                 )
         alternative = node.child_by_field_name("alternative")
@@ -670,8 +721,50 @@ class _Checker:
                         "braces",
                         "body of 'else' is not a compound statement, add braces "
                         "(MISRA C:2012 Rule 15.6)",
+                        self._brace_body(alternative, body),
                     )
                 )
+
+    def _brace_body(self, statement: Node, body: Node) -> list[Edit] | None:
+        """
+        Edits wrapping 'body' in braces, Zephyr style: ' {' after the header,
+        the body on its own line one indentation level in, '}' on its own line
+        at the header's indentation ('} while (...)' for a do statement).
+        """
+        if body.type == "preproc_call" or body.type.startswith("preproc_"):
+            # The body is split by conditional compilation; not mechanical.
+            return None
+        source = self.source
+        line_start = source.rfind(b"\n", 0, statement.start_byte) + 1
+        indent = source[line_start : statement.start_byte]
+        if indent.strip():
+            # The header does not start its line ('} else' does): take the
+            # indentation of that line.
+            indent = indent[: len(indent) - len(indent.lstrip())]
+        # The header ends at the last token before the body that is not a
+        # comment: a brace put after a comment would land inside it.
+        header = [
+            c for c in statement.children if c.type != "comment" and c.end_byte <= body.start_byte
+        ]
+        header_end = header[-1].end_byte if header else len(source[: body.start_byte].rstrip())
+        gap = source[header_end : body.start_byte]
+        edits = [
+            Edit(
+                header_end,
+                body.start_byte,
+                b" {" + (gap if b"\n" in gap else b"\n" + indent + b"\t"),
+            )
+        ]
+        after = source[body.end_byte :]
+        trailing = len(after) - len(after.lstrip())
+        has_else = statement.child_by_field_name("alternative") is not None
+        if statement.type == "do_statement" or (has_else and after[trailing:].startswith(b"else")):
+            # 'while' of a do statement and 'else' of an if statement go on
+            # the line of the closing brace.
+            edits.append(Edit(body.end_byte, body.end_byte + trailing, b"\n" + indent + b"} "))
+        else:
+            edits.append(Edit(body.end_byte, body.end_byte, b"\n" + indent + b"}"))
+        return edits
 
     def _check_macro_parameters(self, node: Node) -> None:
         """Rule 20.7: each parameter instance in a macro body is parenthesized."""
@@ -729,9 +822,15 @@ class _Checker:
                 )
             )
 
-    def _check_number(self, node: Node) -> None:
+    def _check_number(self, node: Node, fixable: bool = True) -> None:
         """octal-constant, unsigned-suffix, lowercase-l-suffix, language-extension."""
-        self._check_number_text(_text(node), node.start_point.row + 1, node.start_point.column + 1)
+        self._check_number_text(
+            _text(node),
+            node.start_byte,
+            node.start_point.row + 1,
+            node.start_point.column + 1,
+            fixable=fixable,
+        )
 
     def _check_macro_numbers(self, node: Node) -> None:
         """The integer constants in the replacement text of a macro definition."""
@@ -739,31 +838,76 @@ class _Checker:
         if value is None:
             return
         body = _mask_comments(_text(value))
-        for m in _TOKEN.finditer(body):
-            if _INTEGER.fullmatch(m.group()) is not None:
-                self._check_number_text(m.group(), *_body_position(value, body[: m.start()]))
+        matches = [m for m in _TOKEN.finditer(body) if m.group() != "\\"]
+        # For each open parenthesis, whether it starts the arguments of a macro
+        # invocation or lies within them.
+        parens: list[bool] = []
+        for i, m in enumerate(matches):
+            token = m.group()
+            if token == "(":
+                callee = matches[i - 1].group() if i > 0 else ""
+                parens.append(
+                    bool(parens and parens[-1])
+                    or (_WORD.fullmatch(callee) is not None and _is_macro_name(callee))
+                )
+                continue
+            if token == ")":
+                if parens:
+                    parens.pop()
+                continue
+            if _INTEGER.fullmatch(token) is None:
+                continue
+            before = matches[i - 1].group() if i > 0 else ""
+            after = matches[i + 1].group() if i + 1 < len(matches) else ""
+            line, col = _body_position(value, body[: m.start()])
+            self._check_number_text(
+                m.group(),
+                value.start_byte + len(body[: m.start()].encode("utf-8")),
+                line,
+                col,
+                in_macro=True,
+                # A respelled operand of '#' or '##' changes the string or
+                # the pasted token, and so may one passed to another macro.
+                fixable=before not in ("#", "##") and after != "##" and not (parens and parens[-1]),
+            )
 
-    def _check_number_text(self, text: str, line: int, col: int) -> None:
+    def _check_number_text(
+        self,
+        text: str,
+        start: int,
+        line: int,
+        col: int,
+        in_macro: bool = False,
+        fixable: bool = True,
+    ) -> None:
         m = _INTEGER.fullmatch(text)
         if m is None:
             return
+        end = start + len(text.encode("utf-8"))
+
+        def issue(rule: str, message: str, replacement: str | None) -> Issue:
+            fix = None
+            if replacement and fixable:
+                fix = [Edit(start, end, replacement.encode("utf-8"))]
+            return Issue(line, col, rule, message, fix)
+
         digits, suffix = m.group("hex"), m.group("suffix")
         if "l" in suffix:
             self.issues.append(
-                Issue(
-                    line,
-                    col,
+                issue(
                     "lowercase-l-suffix",
                     f"'{text}' uses a lowercase l suffix, write L (MISRA C:2012 Rule 7.3)",
+                    digits + suffix.upper(),
                 )
             )
         if digits.startswith(("0b", "0B")):
+            # The same value in hexadecimal, one digit per four bits.
+            hexadecimal = f"0x{int(digits[2:], 2):0{(len(digits) - 2 + 3) // 4}X}"
             self.issues.append(
-                Issue(
-                    line,
-                    col,
+                issue(
                     "language-extension",
                     f"'{text}' is a binary literal, a language extension (MISRA C:2012 Rule 1.2)",
+                    hexadecimal + suffix,
                 )
             )
             return
@@ -771,26 +915,26 @@ class _Checker:
             value = int(digits, 16)
         elif len(digits) > 1 and digits.startswith("0"):
             self.issues.append(
-                Issue(
-                    line,
-                    col,
-                    "octal-constant",
-                    f"'{text}' is an octal constant (MISRA C:2012 Rule 7.1)",
+                issue(
+                    "octal-constant", f"'{text}' is an octal constant (MISRA C:2012 Rule 7.1)", None
                 )
             )
             value = int(digits, 8)
         else:
             # A decimal constant without a suffix never has an unsigned type.
             return
-        if "u" not in suffix.lower() and (
-            0x80000000 <= value < 0x100000000 or value >= 0x8000000000000000
-        ):
+        if not suffix and (0x80000000 <= value < 0x100000000 or value >= 0x8000000000000000):
+            # Without a suffix the constant already has an unsigned type on
+            # every target (it does not fit int, nor long long), so adding U
+            # changes nothing but the spelling. With an L suffix the type
+            # depends on the width of long, so that case is left alone. In a
+            # macro the U is not fixed: the macro may be expanded in an '#if',
+            # where it changes the comparison ('#if -1 < MASK').
             self.issues.append(
-                Issue(
-                    line,
-                    col,
+                issue(
                     "unsigned-suffix",
                     f"'{text}' has an unsigned type, add a U suffix (MISRA C:2012 Rule 7.2)",
+                    None if in_macro else text + "U",
                 )
             )
 
@@ -1037,14 +1181,17 @@ class _Checker:
         """
         # (node, scopes visible at node, inside an ERROR node, inside the
         # controlling expression of #if or #elif)
-        stack = [(root, [{}], root.type == "ERROR", False)]
+        # The last flag is set inside the arguments of a macro invocation.
+        stack = [(root, [{}], root.type == "ERROR", False, False)]
         while stack:
-            node, scopes, recovered, condition = stack.pop()
+            node, scopes, recovered, condition, macro_args = stack.pop()
             node_type = node.type
             if node_type in ("preproc_def", "preproc_function_def"):
                 value = node.child_by_field_name("value")
                 if value is not None:
                     self.macro_bodies.append(_text(value))
+            if node_type == "primitive_type" and _text(node) == "bool":
+                self.bool_spelled = True
             if node_type == "ERROR":
                 recovered = True
             if node_type in _SCOPES:
@@ -1079,18 +1226,20 @@ class _Checker:
                     self._check_function_type(declarator)
                 self._check_pointer_nesting(node)
                 self._check_bitfield(node)
-            elif node_type == "parameter_declaration":
-                self._check_pointer_nesting(node)
             elif node_type == "type_definition":
                 for declarator in node.children_by_field_name("declarator"):
                     self._check_function_type(declarator)
+            elif node_type == "parameter_declaration":
+                self._check_pointer_nesting(node)
             elif node_type == "assignment_expression":
                 self._check_assignment(node, scopes)
             elif node_type == "number_literal" and not condition:
                 # In '#if' every constant has the type intmax_t or uintmax_t,
                 # so the rules on integer constants do not apply there, and a
                 # U suffix would change which branch is compiled.
-                self._check_number(node)
+                # A macro may paste or stringify its argument, so a literal
+                # there is reported but not respelled.
+                self._check_number(node, fixable=not macro_args)
             elif node_type == "switch_statement" and not _in_macro_body(node):
                 self._check_switch(node)
             elif node_type == "case_statement" and "..." in _text(node).split(":", 1)[0]:
@@ -1109,6 +1258,7 @@ class _Checker:
                         node,
                         "line-comment",
                         "use /* */ comments, not // (Zephyr coding style)",
+                        _comment_fix(node),
                     )
                 )
             elif node_type == "preproc_function_def":
@@ -1135,8 +1285,12 @@ class _Checker:
             directive = None
             if node_type in ("preproc_if", "preproc_elif"):
                 directive = node.child_by_field_name("condition")
+            if node_type == "call_expression":
+                function = node.child_by_field_name("function")
+                if function is not None and _is_macro_name(_text(function)):
+                    macro_args = True
             stack.extend(
-                (child, scopes, recovered, condition or child == directive)
+                (child, scopes, recovered, condition or child == directive, macro_args)
                 for child in reversed(node.children)
             )
 
@@ -1153,8 +1307,66 @@ def check_text(text: str, reserved: set[str], header: bool = False) -> list[Issu
     if header:
         checker.check_include_guard(root)
     checker.walk(root)
+    if not checker.bool_spelled:
+        # true and false come with bool, from <stdbool.h> or C23. A file that
+        # does not spell bool may not have them: its bool-literal issues are
+        # reported, not fixed.
+        for issue in checker.issues:
+            if issue.rule == "bool-literal":
+                issue.fix = None
     checker.issues.sort(key=lambda issue: (issue.line, issue.col))
     return checker.issues
+
+
+MAX_FIX_PASSES = 8
+
+# The rules whose issues carry a fix. A fix changes the spelling of the code,
+# never what it does: an unsigned constant gets its U, a bool gets true/false,
+# a comment or a literal is respelled, an unbraced body is braced.
+FIXABLE_RULES = {
+    "bool-literal",
+    "braces",
+    "language-extension",
+    "line-comment",
+    "lowercase-l-suffix",
+    "unsigned-suffix",
+}
+
+
+def fix_text(
+    text: str, reserved: set[str], header: bool = False, rules: set[str] | None = None
+) -> tuple[str, list[Issue], list[Issue]]:
+    """
+    Apply the mechanical fixes to the given C file contents and return the new
+    contents, the issues fixed and the issues that remain. 'rules' limits the
+    fixes to those rules. Edits that overlap are applied over several passes,
+    re-parsing in between, so nested statements all end up braced.
+    """
+    fixed: list[Issue] = []
+    for _ in range(MAX_FIX_PASSES):
+        issues = check_text(text, reserved, header)
+        source = text.encode("utf-8")
+        applied_end = len(source) + 1
+        applied = False
+        # Apply from the end so earlier offsets stay valid; skip an issue whose
+        # edits overlap one already applied in this pass.
+        for issue in sorted(
+            issues, key=lambda i: -max(e.start for e in i.fix or [Edit(0, 0, b"")])
+        ):
+            if issue.fix is None or (rules is not None and issue.rule not in rules):
+                continue
+            if max(e.end for e in issue.fix) > applied_end:
+                continue
+            for edit in sorted(issue.fix, key=lambda e: -e.start):
+                source = source[: edit.start] + edit.text + source[edit.end :]
+            applied_end = min(e.start for e in issue.fix)
+            fixed.append(issue)
+            applied = True
+        text = source.decode("utf-8")
+        if not applied:
+            break
+    remaining = check_text(text, reserved, header)
+    return text, fixed, remaining
 
 
 def check_file(path: Path, reserved: set[str]) -> list[Issue]:
@@ -1162,6 +1374,17 @@ def check_file(path: Path, reserved: set[str]) -> list[Issue]:
     return check_text(
         path.read_text(encoding="utf-8", errors="replace"), reserved, header=path.suffix == ".h"
     )
+
+
+def fix_file(
+    path: Path, reserved: set[str], rules: set[str] | None = None
+) -> tuple[list[Issue], list[Issue]]:
+    """Fix a file in place; return the issues fixed and those remaining."""
+    text = path.read_text(encoding="utf-8")
+    new_text, fixed, remaining = fix_text(text, reserved, path.suffix == ".h", rules)
+    if new_text != text:
+        path.write_text(new_text, encoding="utf-8")
+    return fixed, remaining
 
 
 def _is_c_file(name: str) -> bool:
@@ -1212,6 +1435,12 @@ def parse_args() -> argparse.Namespace:
         default=[],
         help="do not report this rule (may be given multiple times)",
     )
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="rewrite the files, applying the fixes that change spelling only: "
+        f"{', '.join(sorted(FIXABLE_RULES))}. The remaining issues are reported.",
+    )
     return parser.parse_args()
 
 
@@ -1228,7 +1457,12 @@ def main() -> int:
     failed = False
     for path in expand_paths(args.paths):
         try:
-            issues = check_file(path, reserved)
+            if args.fix:
+                fixed, issues = fix_file(path, reserved, FIXABLE_RULES - set(args.skip_rule))
+                for issue in sorted(fixed, key=lambda i: (i.line, i.col)):
+                    print(f"{path}:{issue.line}:{issue.col}: [{issue.rule}] fixed")
+            else:
+                issues = check_file(path, reserved)
         except Exception:  # noqa: BLE001 - any failure of the checker is EXIT_ERROR
             # Never let a checker failure masquerade as "no issues" (exit 0) or
             # "issues found" (exit 1): report it and exit with EXIT_ERROR.
