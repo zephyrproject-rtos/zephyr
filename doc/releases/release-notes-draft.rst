@@ -475,6 +475,11 @@ Other notable changes
 
 * Virtio
 
+  * Virtio-net transmits regular frames directly from their packet fragments without copying the
+    payload and supports multiple in-flight requests. Packets that cannot be submitted directly,
+    including UDP segmentation offload blocks, retain the copy path with separate storage for each
+    request.
+
   * Descriptor chain submission with :c:func:`virtq_add_buffer_chain` now allocates all required
     descriptors at once. A submission waiting for space no longer holds descriptors needed by
     smaller submissions, and blocking submissions use one timeout budget for the whole chain.
