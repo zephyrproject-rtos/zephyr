@@ -160,6 +160,16 @@ int http_server_init(struct http_server_ctx *ctx)
 				continue;
 			}
 
+			/* Run the TLS handshake in the server loop rather than in
+			 * accept(), so that a client slow to complete it does not
+			 * hold up the other clients. Sockets that do not support it
+			 * keep the handshake in accept().
+			 */
+			if (zsock_setsockopt(fd, SOL_TLS, TLS_HANDSHAKE_ON_ACCEPT, &(int){0},
+					     sizeof(int)) < 0) {
+				LOG_DBG("setsockopt(%s): %d", "TLS_HANDSHAKE_ON_ACCEPT", errno);
+			}
+
 			if (zsock_setsockopt(fd, SOL_TLS, TLS_HOSTNAME, "localhost",
 					     sizeof("localhost")) < 0) {
 				LOG_ERR("setsockopt: %d", errno);
