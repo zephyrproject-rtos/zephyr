@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/sys/util.h>
+#include <string.h>
 #include <ksched.h>
 #include <cortex_m/exception.h>
 
@@ -185,6 +186,9 @@ struct arm_m_cs_ptrs arm_m_cs_ptrs;
 void *arm_m_lto_refs[2];
 #endif
 
+/* Bitmask of the ICI/IT state of an interrupted instruction in the XPSR */
+#define XPSR_ICI_IT 0x0600fc00U
+
 /* RETPSR.SFPA: exception return to Secure state loads CONTROL_S.SFPA
  * from this bit.  If it is clear, the first FP instruction afterwards
  * resets FPSCR from FPDSCR.
@@ -359,7 +363,7 @@ __attribute__((naked)) void arm_m_iciit_stub(void)
 static void iciit_fixup(struct k_thread *th, struct hw_frame_base *hw, uint32_t xpsr)
 {
 #ifdef CONFIG_MULTITHREADING
-	if ((xpsr & 0x0600fc00) != 0) {
+	if ((xpsr & XPSR_ICI_IT) != 0) {
 		/* Stash original return address, replace with hook */
 		th->arch.iciit_pc = hw->pc;
 		th->arch.iciit_apsr = hw->apsr;
@@ -482,6 +486,42 @@ static void fpu_cs_copy(struct hw_frame_fpu *src, struct z_frame_fpu *dst)
 	}
 }
 
+/* The final pop {pc} of arm_m_switch_restore() */
+extern char arm_m_switch_pop_pc[];
+
+/* Takes r4-r11 from arm_m_exc_exit when the frame handed back has them */
+static uint32_t cs_discard[8];
+
+/* Reports if pc, as pushed by an exception, is in arm_m_switch_restore() */
+static bool in_switch_restore(uint32_t pc)
+{
+	uint32_t start = (uint32_t)arm_m_switch_restore & ~1U;
+
+	return (pc - start) <= ((uint32_t)arm_m_switch_pop_pc - start);
+}
+
+/* Reports if low to high is memory the interrupted thread can hold a switch
+ * frame in.  User code can branch into arm_m_switch_restore() with any SP,
+ * so for a thread in user mode the range has to lie in its own stack.
+ */
+static bool switch_frame_valid(const struct k_thread *th, const char *low, const char *high)
+{
+#ifdef CONFIG_USERSPACE
+	const char *stack_start = (const char *)th->stack_info.start;
+	const char *stack_end = stack_start + th->stack_info.size;
+	bool user_mode = (th->arch.mode & CONTROL_nPRIV_Msk) != 0U;
+
+	if (user_mode) {
+		return (low >= stack_start) && (low < high) && (high <= stack_end);
+	}
+#else
+	ARG_UNUSED(th);
+	ARG_UNUSED(low);
+	ARG_UNUSED(high);
+#endif
+	return true;
+}
+
 /* Converts, in-place, a CPU-spilled ("hardware") exception entry
  * frame to our ("zephyr") switch handle format such that the thread
  * can be suspended
@@ -491,8 +531,16 @@ static void *arm_m_cpu_to_switch(struct k_thread *th, void *sp, bool fpu)
 	union frame *f = NULL;
 	struct hw_frame_base *base = sp;
 	bool padded = (base->apsr & XPSR_SPREALIGN_Msk);
+	size_t hw_sz = (IS_ENABLED(CONFIG_FPU) && fpu) ? sizeof(struct hw_frame_fpu)
+						       : sizeof(struct hw_frame_base);
 	uint32_t fpscr = 0;
 	uint32_t vpr = 0;
+	/* What is left of a frame being restored, above the exception frame */
+	char *left = (char *)sp + hw_sz + (padded ? 4 : 0);
+	char *frame_low;
+	char *frame_high;
+	char *pop_sp;
+	bool pop_pc;
 
 #ifdef CONFIG_FPU
 	if (fpu) {
@@ -516,6 +564,59 @@ static void *arm_m_cpu_to_switch(struct k_thread *th, void *sp, bool fpu)
 		__set_CONTROL(control.w);
 	}
 #endif
+
+	if (unlikely(in_switch_restore(base->pc))) {
+		pop_pc = pc_match(base->pc, arm_m_switch_pop_pc);
+
+		if (pop_pc) {
+			frame_low = left;
+			frame_high = left + sizeof(uint32_t);
+		} else {
+			f = CONTAINER_OF((void *)left, union frame, z.u.sw);
+			frame_low = (char *)&f->z;
+			if (IS_ENABLED(CONFIG_FPU) && fpu) {
+				frame_low = (char *)&f->zfp;
+			}
+			frame_high = left + sizeof(struct switch_frame);
+		}
+
+		if (!switch_frame_valid(th, frame_low, frame_high)) {
+			/* Not a restore: saved as any other interrupted code */
+			f = NULL;
+		} else if (!pop_pc) {
+			/* Interrupted in arm_m_switch_restore() with that
+			 * frame still whole: hand it back instead of nesting
+			 * a new one under it.  What the restore had loaded so
+			 * far is in it too, so r4-r11 are dropped.  The FPU
+			 * block of the frame lies below its base, where the
+			 * exception frame was pushed, so it is stored again.
+			 */
+			if (IS_ENABLED(CONFIG_FPU) && fpu) {
+				fpscr = ((struct hw_frame_fpu *)sp)->fpscr;
+				vpr = ((struct hw_frame_fpu *)sp)->vpr;
+				fpu_cs_copy(sp, &f->zfp);
+			}
+			arm_m_cs_ptrs.out = cs_discard;
+			goto handle;
+		} else {
+			/* Interrupted on its final pop {pc}: only the PC is
+			 * left.  Complete the pop, drop its ICI state and
+			 * place the exception frame where the CPU would have
+			 * pushed it after the pop, so that the frame built
+			 * below takes the place of the old one.
+			 */
+			pop_sp = left + sizeof(uint32_t);
+			padded = ((uintptr_t)pop_sp & 4U) != 0U;
+			base->pc = *(uint32_t *)left;
+			base->apsr &= ~(XPSR_SPREALIGN_Msk | XPSR_ICI_IT);
+			if (padded) {
+				base->apsr |= XPSR_SPREALIGN_Msk;
+				pop_sp -= sizeof(uint32_t);
+			}
+			sp = memmove(pop_sp - hw_sz, sp, hw_sz);
+			base = sp;
+		}
+	}
 
 	/* Detects interrupted ICI/IT instructions and rigs up thread
 	 * to trap the next time it runs
@@ -559,6 +660,7 @@ static void *arm_m_cpu_to_switch(struct k_thread *th, void *sp, bool fpu)
 	/* Mark the callee-saved pointer for the fixup assembly */
 	arm_m_cs_ptrs.out = &f->z.u.sw.r4;
 
+handle:
 #ifdef CONFIG_FPU
 	/* s16-s31 are stored by arm_m_exc_exit, see arm_m_switch_to_cpu() */
 	if (fpu) {
@@ -732,6 +834,53 @@ bool arm_m_do_switch(struct k_thread *last_thread, void *next)
 	z_arm_tls_ptr = _current->tls;
 #endif
 	return true;
+}
+
+/* Tail of arm_m_switch(): SP and r4 are at the base of the incoming frame
+ * and the outgoing handle is published.  The frame is only read, through
+ * r4 and with SP left where it is, until all but the PC is loaded: a thread
+ * interrupted before that still has its frame whole, and one interrupted on
+ * the final pop has only the PC left on its stack.  arm_m_cpu_to_switch()
+ * relies on both to save such a thread without nesting a frame under this
+ * one.
+ */
+#ifdef CONFIG_BUILTIN_STACK_GUARD
+BUILD_ASSERT(offsetof(struct switch_frame, psplim) == 0);
+BUILD_ASSERT(offsetof(struct switch_frame, apsr) == 4);
+BUILD_ASSERT(offsetof(struct switch_frame, r0) == 8);
+BUILD_ASSERT(offsetof(struct switch_frame, pc) == 64);
+#else
+BUILD_ASSERT(offsetof(struct switch_frame, apsr) == 0);
+BUILD_ASSERT(offsetof(struct switch_frame, r0) == 4);
+BUILD_ASSERT(offsetof(struct switch_frame, pc) == 60);
+#endif
+
+__used __attribute__((naked)) void arm_m_switch_restore(void)
+{
+	__asm__("  msr basepri, r0;"
+#ifdef CONFIG_USERSPACE
+		"  msr control, r8;" /* Now we can drop privilege */
+#endif
+#ifdef CONFIG_BUILTIN_STACK_GUARD
+		"  ldrd r1, r2, [r4], #8;"
+		"  msr psplim, r1;"
+#else
+		"  ldr r2, [r4], #4;"
+#endif
+#ifdef _ARM_M_SWITCH_HAVE_DSP
+		"  msr apsr_nzcvqg, r2;"
+#else
+		"  msr apsr_nzcvq, r2;"
+#endif
+		"  ldm r4, {r0-r12, lr};"
+#ifdef CONFIG_BUILTIN_STACK_GUARD
+		"  add sp, #64;"
+#else
+		"  add sp, #60;"
+#endif
+		".global arm_m_switch_pop_pc;"
+		"arm_m_switch_pop_pc:;"
+		"  pop {pc};");
 }
 
 /* This is handled an inline now for C code, but there are a few spots
