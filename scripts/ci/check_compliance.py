@@ -2725,16 +2725,6 @@ class CodingGuidelines(StyleCheckMixin, ComplianceTest):
     name = "CodingGuidelines"
     doc = zephyr_doc_detail_builder("/contribute/coding_guidelines/index.html")
 
-    # The C library implementation and the POSIX layer define the reserved
-    # identifiers themselves, so the reserved-identifier rule does not apply to
-    # them.
-    RESERVED_EXEMPT = (
-        "lib/libc/",
-        "subsys/portability/posix/",
-        "include/zephyr/posix/",
-        "tests/subsys/portability/",
-    )
-
     def run(self):
         from importlib.util import find_spec
 
@@ -2747,15 +2737,12 @@ class CodingGuidelines(StyleCheckMixin, ComplianceTest):
         tool = ZEPHYR_BASE / "scripts" / "coding_guidelines" / "coding_guidelines.py"
         renamed = self._renamed_from()
         for file in get_files(filter="d"):
-            if not file.endswith((".c", ".h")):
-                continue
-            self._check_file(tool, file, renamed.get(file))
+            if file.endswith((".c", ".h")):
+                self._check_file(tool, file, renamed.get(file))
 
     def _extra_args(self, path):
         # The checker options for the file at 'path', as it is named in the tree.
-        return (
-            ("--skip-rule", "reserved-identifier") if path.startswith(self.RESERVED_EXEMPT) else ()
-        )
+        return ()
 
     # An issue on a line the change did not touch is still reported when the
     # change made it, as deleting the default label of a switch leaves the issue
