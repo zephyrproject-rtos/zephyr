@@ -1848,6 +1848,13 @@ static uint8_t primary_discover_tbs_cb(struct bt_conn *conn, const struct bt_gat
 
 		prim_service = (struct bt_gatt_service_val *)attr->user_data;
 
+		if (attr->handle == prim_service->end_handle) {
+			LOG_WRN("TBS without characteristics");
+			tbs_client_discover_complete(conn, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
+
 		srv_inst->current_inst = &srv_inst->tbs_insts[srv_inst->inst_cnt];
 		srv_inst->inst_cnt++;
 		srv_inst->current_inst->start_handle = attr->handle + 1;
@@ -1900,6 +1907,13 @@ static uint8_t primary_discover_gtbs_cb(struct bt_conn *conn, const struct bt_ga
 		LOG_DBG("[ATTRIBUTE] handle 0x%04X", attr->handle);
 
 		prim_service = (struct bt_gatt_service_val *)attr->user_data;
+
+		if (attr->handle == prim_service->end_handle) {
+			LOG_WRN("GTBS without characteristics");
+			tbs_client_discover_complete(conn, -EBADMSG);
+
+			return BT_GATT_ITER_STOP;
+		}
 
 		srv_inst->current_inst = &srv_inst->gtbs_inst;
 		srv_inst->current_inst->start_handle = attr->handle + 1;
