@@ -2717,8 +2717,9 @@ class CodingGuidelines(StyleCheckMixin, ComplianceTest):
     """
     Checks added/modified C files against the subset of the coding guidelines
     that scripts/coding_guidelines/coding_guidelines.py can decide from the
-    syntax of a file. Only issues on lines touched by the change are reported,
-    so pre-existing violations are not flagged.
+    syntax of a file. Issues on lines touched by the change are reported, as
+    are issues elsewhere in the file that the change introduced; issues that
+    were there before the change are not.
     """
 
     name = "CodingGuidelines"
@@ -2744,19 +2745,122 @@ class CodingGuidelines(StyleCheckMixin, ComplianceTest):
             )
 
         tool = ZEPHYR_BASE / "scripts" / "coding_guidelines" / "coding_guidelines.py"
+        renamed = self._renamed_from()
+        for file in get_files(filter="d"):
+            if not file.endswith((".c", ".h")):
+                continue
+            self._check_file(tool, file, renamed.get(file))
 
-        def c_file(file):
-            return file.endswith((".c", ".h"))
+    def _extra_args(self, path):
+        # The checker options for the file at 'path', as it is named in the tree.
+        return (
+            ("--skip-rule", "reserved-identifier") if path.startswith(self.RESERVED_EXEMPT) else ()
+        )
 
-        self._check_files(
-            tool,
-            lambda file: c_file(file) and not file.startswith(self.RESERVED_EXEMPT),
+    # An issue on a line the change did not touch is still reported when the
+    # change made it, as deleting the default label of a switch leaves the issue
+    # on the unchanged 'switch' line, and not when the line had it before the
+    # change: unchanged lines are mapped back to their place in the file before
+    # the change and the issues there compared. A renamed file is compared with
+    # the file it was renamed from. An include guard is a property of the
+    # header, not of a line, and its issues are compared by message alone.
+    GUARD_RULE = "include-guard"
+
+    def _issues(self, tool, path, name, extra_args):
+        # The issues 'tool' reports on the file at 'path' as (line, col, rule,
+        # message) tuples. 'name' is the file name used in error messages.
+        result = subprocess.run(
+            [sys.executable, str(tool), *extra_args, str(path)],
+            cwd=GIT_TOP,
+            capture_output=True,
+            text=True,
         )
-        self._check_files(
-            tool,
-            lambda file: c_file(file) and file.startswith(self.RESERVED_EXEMPT),
-            extra_args=("--skip-rule", "reserved-identifier"),
+        if result.returncode not in (0, 1) or result.stderr.strip():
+            self.error(
+                f"{tool.name} failed on '{name}' (exit {result.returncode}):\n{result.stderr}"
+            )
+        issues = []
+        for line in result.stdout.splitlines():
+            m = self._ISSUE_RE.match(line)
+            if m:
+                issues.append((int(m[1]), int(m[2]), m[3], m[4]))
+        return issues
+
+    def _renamed_from(self):
+        # The files the change renamed, mapped to their path before the change.
+        renamed = {}
+        for line in git(
+            "diff", "-M", "--name-status", "--diff-filter=R", COMMIT_RANGE
+        ).splitlines():
+            fields = line.split("\t")
+            if len(fields) == 3:
+                renamed[fields[2]] = fields[1]
+        return renamed
+
+    def _diff_lines(self, file, source):
+        # The lines of 'file' the change touched, and a function mapping any
+        # other line to its number before the change. 'source' is the path of
+        # the file before the change if the change renamed it.
+        paths = (source, file) if source else (file,)
+        diff = git("diff", "-M", "-U0", "--no-color", COMMIT_RANGE, "--", *paths)
+        changed = set()
+        ends = []
+        if diff.strip():
+            for patch in unidiff.PatchSet.from_string(diff):
+                for hunk in patch:
+                    for line in hunk:
+                        if line.is_added and line.target_line_no is not None:
+                            changed.add(line.target_line_no)
+                    # A pure deletion can introduce an issue on the lines now
+                    # around the gap, as in StyleCheckMixin._changed_lines().
+                    if hunk.removed:
+                        changed.update((hunk.target_start, hunk.target_start + 1))
+                    # The last line of the hunk in the new file; for a pure
+                    # deletion, the line after which the lines were removed.
+                    end = hunk.target_start + max(hunk.target_length, 1) - 1
+                    ends.append((end, hunk.source_length - hunk.target_length))
+        return changed, lambda line: line + sum(delta for end, delta in ends if end < line)
+
+    def _check_file(self, tool, file, source=None):
+        changed, old_line = self._diff_lines(file, source)
+        if not changed and source is None:
+            # A renamed file is checked even when unchanged: its new name can
+            # make rules apply that did not before (a source file renamed to a
+            # header, a file moved out of the C library).
+            return
+        issues = self._issues(tool, Path(GIT_TOP) / file, file, self._extra_args(file))
+        if not issues:
+            return
+        before = collections.Counter()
+        base = COMMIT_RANGE.split("..")[0]
+        old_path = source or file
+        old = subprocess.run(
+            ("git", "show", f"{base}:{old_path}"), cwd=GIT_TOP, capture_output=True
         )
+        if old.returncode == 0:
+            # Checked under its own path, so that its suffix and directory
+            # select the rules that applied to it.
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / old_path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(old.stdout)
+                old_issues = self._issues(tool, path, old_path, self._extra_args(old_path))
+                for lineno, _, rule, message in old_issues:
+                    if rule == self.GUARD_RULE:
+                        before[(rule, message)] += 1
+                    else:
+                        before[(lineno, rule, message)] += 1
+        for lineno, col, rule, message in issues:
+            if rule == self.GUARD_RULE:
+                key = (rule, message)
+            elif lineno in changed:
+                key = None
+            else:
+                key = (old_line(lineno), rule, message)
+            if key is not None and before[key] > 0:
+                before[key] -= 1
+                continue
+            self.fmtd_failure("error", f"{self.name} ({rule})", file, lineno, col=col, desc=message)
 
 
 class BinaryFiles(ComplianceTest):
