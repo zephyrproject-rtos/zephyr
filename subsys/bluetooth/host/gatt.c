@@ -6740,17 +6740,17 @@ static int gatt_subscribe(struct bt_conn *conn, struct bt_gatt_subscribe_params 
 		return -ENOTCONN;
 	}
 
-	sub = gatt_sub_add(conn);
-	if (!sub) {
-		return -ENOMEM;
-	}
-
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
 	if (params->disc_params != NULL && params->disc_params->func == gatt_ccc_discover_cb) {
 		/* Already in progress */
 		return -EBUSY;
 	}
 #endif
+
+	sub = gatt_sub_add(conn);
+	if (sub == NULL) {
+		return -ENOMEM;
+	}
 
 	/* Lookup existing subscriptions */
 	SYS_SLIST_FOR_EACH_CONTAINER(&sub->list, tmp, node) {
@@ -6773,12 +6773,19 @@ static int gatt_subscribe(struct bt_conn *conn, struct bt_gatt_subscribe_params 
 
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
 		if (params->ccc_handle == BT_GATT_AUTO_DISCOVER_CCC_HANDLE) {
+			/* Free the entry if it is empty: gatt_ccc_discover_cb() subscribes again
+			 * if it finds the CCC, which takes an entry
+			 */
+			gatt_sub_remove(conn, sub, NULL, NULL);
+
 			return gatt_ccc_discover(conn, params);
 		}
 #endif
 		err = gatt_write_ccc(conn, params, gatt_write_ccc_rsp, gatt_write_ccc_revalidate);
 
-		/* Not the slot from before the waits */
+		/* gatt_write_ccc() can wait, for example for an ATT request, and sub may be freed
+		 * or taken by another peer meanwhile
+		 */
 		sub = gatt_sub_find(conn);
 
 		if (err) {

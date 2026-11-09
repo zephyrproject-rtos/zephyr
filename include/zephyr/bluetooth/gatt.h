@@ -17,7 +17,7 @@
  *          information, see @ref bt_gatt_client and @ref bt_gatt_server.
  * @defgroup bt_gatt Generic Attribute Profile (GATT)
  * @since 1.0
- * @version 2.3.3
+ * @version 2.3.4
  * @ingroup bluetooth
  * @{
  */
