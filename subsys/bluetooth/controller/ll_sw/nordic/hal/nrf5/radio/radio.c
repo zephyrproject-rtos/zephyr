@@ -591,6 +591,9 @@ void radio_pkt_configure(uint8_t bits_len, uint8_t max_len, uint8_t flags)
 		break;
 
 	case PHY_2M:
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case PHY_4M:
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 		extra |= (RADIO_PCNF0_PLEN_16bit << RADIO_PCNF0_PLEN_Pos) &
 			 RADIO_PCNF0_PLEN_Msk;
 		break;

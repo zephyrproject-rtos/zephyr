@@ -13,15 +13,16 @@
 #define RADIO_PKT_CONF_PDU_TYPE_DC  (1U)
 #define RADIO_PKT_CONF_PDU_TYPE_BIS (2U)
 #define RADIO_PKT_CONF_PDU_TYPE_CIS (3U)
-/* PHY type, three bit field */
+/* PHY type, four bit field */
 #define RADIO_PKT_CONF_PHY_POS      (2U)
-#define RADIO_PKT_CONF_PHY_MSK      (BIT_MASK(3U))
+#define RADIO_PKT_CONF_PHY_MSK      (BIT_MASK(4U))
 #define RADIO_PKT_CONF_PHY_LEGACY   (0U)
 #define RADIO_PKT_CONF_PHY_1M       (BIT(0U))
 #define RADIO_PKT_CONF_PHY_2M       (BIT(1U))
 #define RADIO_PKT_CONF_PHY_CODED    (BIT(2U))
+#define RADIO_PKT_CONF_PHY_4M       (BIT(3U))
 /* CTE enabled, 1 bit field */
-#define RADIO_PKT_CONF_CTE_POS      (5U)
+#define RADIO_PKT_CONF_CTE_POS      (6U)
 #define RADIO_PKT_CONF_CTE_MSK      (BIT_MASK(1U))
 #define RADIO_PKT_CONF_CTE_DISABLED (0U)
 #define RADIO_PKT_CONF_CTE_ENABLED  (1U)
