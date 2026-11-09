@@ -1156,6 +1156,11 @@ Networking
   :ref:`net_pkt_filter_interface`. A :c:macro:`NPF_LOCAL_IN_MATCH` handler is now called for
   ICMP packets as well.
 
+* ``CONFIG_HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE`` is deprecated in favor of
+  :kconfig:option:`CONFIG_HTTP_HUFFMAN_DECODE_BUFFER_SIZE`, which is shared by the
+  HTTP server and the multiprotocol HTTP client. A non-zero value of the old
+  option is still used as the default of the new one.
+
 Ethernet
 ========
 
