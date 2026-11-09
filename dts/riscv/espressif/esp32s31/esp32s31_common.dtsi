@@ -433,6 +433,15 @@
 			status = "disabled";
 		};
 
+		rtc_wdt: watchdog@20801000 {
+			compatible = "espressif,esp32-rtc-wdt";
+			reg = <0x20801000 DT_SIZE_K(1)>;
+			clocks = <&clock ESP32_MODULE_MAX>;
+			interrupts = <LP_WDT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
 		lp_uart: uart@20810000 {
 			compatible = "espressif,esp32-lpuart";
 			reg = <0x20810000 DT_SIZE_K(4)>;
