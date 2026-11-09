@@ -265,6 +265,26 @@ static uint8_t discover_func(struct bt_conn *conn,
 	return BT_GATT_ITER_CONTINUE;
 }
 
+static int parse_handle_range(const struct shell *sh, size_t argc, char *argv[],
+			      uint16_t *start_handle, uint16_t *end_handle)
+{
+	const char *start_arg = argc > 2 ? argv[2] : STRINGIFY(BT_ATT_FIRST_ATTRIBUTE_HANDLE);
+	const char *end_arg = argc > 3 ? argv[3] : STRINGIFY(BT_ATT_LAST_ATTRIBUTE_HANDLE);
+	int err = 0;
+	long start = shell_strtol(start_arg, 16, &err);
+	long end = shell_strtol(end_arg, 16, &err);
+
+	if (err != 0 || start < BT_ATT_FIRST_ATTRIBUTE_HANDLE ||
+	    end > BT_ATT_LAST_ATTRIBUTE_HANDLE || start > end) {
+		shell_error(sh, "Invalid handle range %s-%s", start_arg, end_arg);
+		return -ENOEXEC;
+	}
+
+	*start_handle = (uint16_t)start;
+	*end_handle = (uint16_t)end;
+	return 0;
+}
+
 static int cmd_discover(const struct shell *sh, size_t argc, char *argv[])
 {
 	struct gatt_op_context *ctx;
@@ -281,9 +301,13 @@ static int cmd_discover(const struct shell *sh, size_t argc, char *argv[])
 		return -ENOEXEC;
 	}
 
+	err = parse_handle_range(sh, argc, argv, &ctx->discover.start_handle,
+				 &ctx->discover.end_handle);
+	if (err != 0) {
+		return err;
+	}
+
 	ctx->discover.func = discover_func;
-	ctx->discover.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
-	ctx->discover.end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
 	SET_CHAN_OPT_ANY(ctx->discover);
 
 	if (argc > 1) {
@@ -291,13 +315,6 @@ static int cmd_discover(const struct shell *sh, size_t argc, char *argv[])
 		ctx->uuid.val = strtoul(argv[1], NULL, 16);
 		if (ctx->uuid.val) {
 			ctx->discover.uuid = &ctx->uuid.uuid;
-		}
-	}
-
-	if (argc > 2) {
-		ctx->discover.start_handle = strtoul(argv[2], NULL, 16);
-		if (argc > 3) {
-			ctx->discover.end_handle = strtoul(argv[3], NULL, 16);
 		}
 	}
 
