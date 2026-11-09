@@ -1836,4 +1836,5 @@ test_i2c_pac193x: pac193x@ea {
 test_i2c_i3g4250d: i3g4250d@eb {
 	compatible = "st,i3g4250d";
 	reg = <0xeb>;
+	drdy-gpios = <&test_gpio 0 0>;
 };
