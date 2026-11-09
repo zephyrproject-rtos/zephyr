@@ -39,6 +39,7 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 #define LP50XX_NUM_MODULES_ti_lp5024	8
 #define LP50XX_NUM_MODULES_ti_lp5030	12
 #define LP50XX_NUM_MODULES_ti_lp5036	12
+#define LP50XX_NUM_MODULES_diodes_al5887 12
 
 #define LP50XX_NUM_MODULES(compat)	UTIL_CAT(LP50XX_NUM_MODULES_, compat)
 
@@ -53,7 +54,8 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 		      LP50XX_DT_NUM_MODULES(ti_lp5018),		\
 		      LP50XX_DT_NUM_MODULES(ti_lp5024),		\
 		      LP50XX_DT_NUM_MODULES(ti_lp5030),		\
-		      LP50XX_DT_NUM_MODULES(ti_lp5036))
+		      LP50XX_DT_NUM_MODULES(ti_lp5036),		\
+		      LP50XX_DT_NUM_MODULES(diodes_al5887))
 
 /* Maximum number of channels */
 #define LP50XX_MAX_CHANNELS(nmodules)	\
@@ -79,6 +81,9 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 #define LP50XX_RESET(nmodules)			\
 	(LP50XX_OUT0_COLOR(nmodules) + LP50XX_COLORS_PER_LED * (nmodules))
 
+/* AL5887 specific registers */
+#define AL5887_LED_GLOBAL_DIMMING	0x66
+
 /* Register values */
 #define CONFIG0_CHIP_EN			BIT(6)
 
@@ -88,6 +93,7 @@ LOG_MODULE_REGISTER(lp50xx, CONFIG_LED_LOG_LEVEL);
 #define CONFIG1_AUTO_INCR_EN		BIT(3)
 #define CONFIG1_POWER_SAVE_EN		BIT(4)
 #define CONFIG1_LOG_SCALE_EN		BIT(5)
+#define CONFIG1_PHASE_SHIFT_EN		BIT(7)
 
 #define RESET_SW			0xFF
 
@@ -98,6 +104,7 @@ struct lp50xx_config {
 	uint8_t max_leds;
 	uint8_t num_leds;
 	uint8_t config1;
+	uint8_t global_dimming;
 	const struct led_info *leds_info;
 };
 
@@ -214,8 +221,19 @@ static int lp50xx_reset(const struct device *dev)
 	/* After reset, apply configuration since all registers are reset. */
 	buf[0] = LP50XX_DEVICE_CONFIG1;
 	buf[1] = config->config1;
+	err = i2c_write_dt(&config->bus, buf, 2);
+	if (err < 0) {
+		return err;
+	}
 
-	return i2c_write_dt(&config->bus, buf, 2);
+	/* Always 0 on the TI chips, which don't have this register. */
+	if (DT_HAS_COMPAT_STATUS_OKAY(diodes_al5887) && config->global_dimming != 0) {
+		buf[0] = AL5887_LED_GLOBAL_DIMMING;
+		buf[1] = config->global_dimming;
+		err = i2c_write_dt(&config->bus, buf, 2);
+	}
+
+	return err;
 }
 
 static int lp50xx_hw_enable(const struct device *dev, bool enable)
@@ -370,6 +388,10 @@ static DEVICE_API(led, lp50xx_led_api) = {
 #define LP50XX_TI_CONFIG(node_id)						\
 	.config1 = LP50XX_CONFIG1(node_id),
 
+#define AL5887_CONFIG(node_id)							\
+	.config1 = LP50XX_CONFIG1(node_id) | CONFIG1_PHASE_SHIFT_EN,		\
+	.global_dimming = DT_PROP(node_id, global_dimming),
+
 #define LP50XX_DEVICE(node_id, nmodules, nleds, chip_config)			\
 	BUILD_ASSERT((nmodules) <= LP50XX_DT_MAX_MODULES,			\
 		     "write_channels buffer too small");			\
@@ -419,3 +441,6 @@ DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5030, LP50XX_DEVICE,
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5036, LP50XX_DEVICE,
 			     LP50XX_NUM_MODULES(ti_lp5036), LP5036_MAX_LEDS,
 			     LP50XX_TI_CONFIG)
+DT_FOREACH_STATUS_OKAY_VARGS(diodes_al5887, LP50XX_DEVICE,
+			     LP50XX_NUM_MODULES(diodes_al5887), AL5887_MAX_LEDS,
+			     AL5887_CONFIG)
