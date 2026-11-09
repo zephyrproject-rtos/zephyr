@@ -211,7 +211,6 @@ static int i3g4250d_init(const struct device *dev)
 }
 
 #define I3G4250D_DEVICE_INIT(inst)	\
-	static struct i3g4250d_data i3g4250d_data_##inst;	\
 	SENSOR_DEVICE_DT_INST_DEFINE(inst,	\
 				i3g4250d_init,	\
 				NULL,	\
@@ -220,23 +219,34 @@ static int i3g4250d_init(const struct device *dev)
 				POST_KERNEL,	\
 				CONFIG_SENSOR_INIT_PRIORITY,	\
 				&i3g4250d_driver_api);
+
+#define I3G4250D_SPI_OPERATION (SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL |	\
+				SPI_MODE_CPHA | SPI_WORD_SET(8) |	\
+				SPI_LINES_SINGLE)
+
 #define I3G4250D_CONFIG_SPI(inst)	\
 	{	\
 		STMEMSC_CTX_SPI_INCR(&i3g4250d_device_config_##inst.stmemsc_cfg),	\
 		.stmemsc_cfg = {	\
-			.spi = SPI_DT_SPEC_INST_GET(	\
-				inst,	\
-				SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | \
-				SPI_MODE_CPHA | SPI_WORD_SET(8) |	\
-				SPI_LINES_SINGLE),	\
+			.spi = SPI_DT_SPEC_INST_GET(inst,	\
+						    I3G4250D_SPI_OPERATION),	\
 		},	\
 	}
 
-#define I3G4250D_DEFINE_SPI(inst)	\
-	static const struct i3g4250d_device_config i3g4250d_device_config_##inst =	\
-		I3G4250D_CONFIG_SPI(inst);
+#define I3G4250D_CONFIG_I2C(inst)	\
+	{	\
+		STMEMSC_CTX_I2C_INCR(&i3g4250d_device_config_##inst.stmemsc_cfg),	\
+		.stmemsc_cfg = {	\
+			.i2c = I2C_DT_SPEC_INST_GET(inst),	\
+		},	\
+	}
+
 #define I3G4250D_DEFINE(inst)	\
-	I3G4250D_DEFINE_SPI(inst);	\
+	static struct i3g4250d_data i3g4250d_data_##inst;	\
+	static const struct i3g4250d_device_config i3g4250d_device_config_##inst =	\
+	COND_CODE_1(DT_INST_ON_BUS(inst, spi),	\
+		    (I3G4250D_CONFIG_SPI(inst)),	\
+		    (I3G4250D_CONFIG_I2C(inst)));	\
 	I3G4250D_DEVICE_INIT(inst)
 
 DT_INST_FOREACH_STATUS_OKAY(I3G4250D_DEFINE)
