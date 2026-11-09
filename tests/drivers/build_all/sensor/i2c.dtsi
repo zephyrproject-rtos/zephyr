@@ -1846,4 +1846,5 @@ test_i2c_mis2du12: mis2du12@eb {
 test_i2c_i3g4250d: i3g4250d@ec {
 	compatible = "st,i3g4250d";
 	reg = <0xec>;
+	drdy-gpios = <&test_gpio 0 0>;
 };
