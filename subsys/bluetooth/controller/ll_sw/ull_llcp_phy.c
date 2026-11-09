@@ -124,6 +124,11 @@ enum {
 
 #if defined(CONFIG_BT_CENTRAL)
 /* PHY preference order*/
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+#define PHY_PREF_0 PHY_4M
+#else /* !CONFIG_BT_CTLR_PHY_4M */
+#define PHY_PREF_0 0U
+#endif /* !CONFIG_BT_CTLR_PHY_4M */
 #define PHY_PREF_1 PHY_2M
 #define PHY_PREF_2 PHY_1M
 #define PHY_PREF_3 PHY_CODED
@@ -131,7 +136,9 @@ enum {
 static inline uint8_t pu_select_phy(uint8_t phys)
 {
 	/* select only one phy, select preferred */
-	if (phys & PHY_PREF_1) {
+	if ((phys & PHY_PREF_0) != 0U) {
+		return PHY_PREF_0;
+	} else if (phys & PHY_PREF_1) {
 		return PHY_PREF_1;
 	} else if (phys & PHY_PREF_2) {
 		return PHY_PREF_2;
@@ -168,8 +175,13 @@ static uint8_t pu_select_phy_timing_restrict(struct ll_conn *conn, uint8_t phy_t
 	 * connEffectiveMaxTxTime.
 	 */
 	/* Note - entry 0 in table is unused, so 0 on purpose */
-	uint8_t phy_tx_time[8] = { 0,	      PHY_1M,	 PHY_2M,    PHY_1M,
-				   PHY_CODED, PHY_CODED, PHY_CODED, PHY_CODED };
+	uint8_t phy_tx_time[] = { 0,	     PHY_1M,	PHY_2M,	   PHY_1M,
+				  PHY_CODED, PHY_CODED, PHY_CODED, PHY_CODED,
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+				  PHY_4M,    PHY_1M,	PHY_2M,	   PHY_1M,
+				  PHY_CODED, PHY_CODED, PHY_CODED, PHY_CODED,
+#endif /* CONFIG_BT_CTLR_PHY_4M */
+	};
 	struct lll_conn *lll = &conn->lll;
 	const uint8_t phys = phy_tx | lll->phy_tx;
 
@@ -195,7 +207,8 @@ static inline bool phy_validation_check_phy_ind(uint8_t phy)
 	/* This is equivalent to:
 	 * maximum one bit set, and no bit set is rfu's
 	 */
-	return (phy < 5 && phy != 3);
+	return ((phy < 5 && phy != 3) ||
+		(IS_ENABLED(CONFIG_BT_CTLR_PHY_4M) && (phy == PHY_4M)));
 }
 
 static uint8_t pu_check_update_ind(struct ll_conn *conn, struct proc_ctx *ctx)
@@ -211,7 +224,8 @@ static uint8_t pu_check_update_ind(struct ll_conn *conn, struct proc_ctx *ctx)
 	}
 
 	/* Both tx and rx PHY unchanged */
-	if (!((ctx->data.pu.c_to_p_phy | ctx->data.pu.p_to_c_phy) & 0x07)) {
+	if (!((ctx->data.pu.c_to_p_phy | ctx->data.pu.p_to_c_phy) &
+	      (PHY_1M | PHY_2M | PHY_CODED | PHY_4M))) {
 		/* if no phy changes, quit procedure, and possibly signal host */
 		ctx->data.pu.error = BT_HCI_ERR_SUCCESS;
 		ret = 1;
@@ -240,6 +254,9 @@ static uint8_t pu_apply_phy_update(struct ll_conn *conn, struct proc_ctx *ctx)
 #if defined(CONFIG_BT_CTLR_PHY_CODED)
 	phy_bitmask |= PHY_CODED;
 #endif
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	phy_bitmask |= PHY_4M;
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	const uint8_t p_to_c_phy = ctx->data.pu.p_to_c_phy & phy_bitmask;
 	const uint8_t c_to_p_phy = ctx->data.pu.c_to_p_phy & phy_bitmask;
 

@@ -208,8 +208,8 @@ struct proc_ctx {
 #if defined(CONFIG_BT_CTLR_PHY)
 		/* PHY Update */
 		struct {
-			uint8_t tx:3;
-			uint8_t rx:3;
+			uint8_t tx:4;
+			uint8_t rx:4;
 			uint8_t flags:1;
 			uint8_t host_initiated:1;
 			uint8_t ntf_pu:1;

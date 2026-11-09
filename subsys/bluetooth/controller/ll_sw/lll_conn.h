@@ -160,7 +160,7 @@ struct lll_conn {
 			uint8_t latency_enabled:1;
 
 #if defined(CONFIG_BT_CTLR_PHY)
-			uint8_t phy_rx_event:3;
+			uint8_t phy_rx_event:4;
 #endif /* CONFIG_BT_CTLR_PHY */
 
 #if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
@@ -217,10 +217,10 @@ struct lll_conn {
 #endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
 
 #if defined(CONFIG_BT_CTLR_PHY)
-	uint8_t phy_tx:3;
+	uint8_t phy_tx:4;
 	uint8_t phy_flags:1;
-	uint8_t phy_tx_time:3;
-	uint8_t phy_rx:3;
+	uint8_t phy_tx_time:4;
+	uint8_t phy_rx:4;
 #endif /* CONFIG_BT_CTLR_PHY */
 
 	MEMQ_DECLARE(tx);

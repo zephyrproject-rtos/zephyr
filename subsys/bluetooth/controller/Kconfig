@@ -42,6 +42,9 @@ config BT_CTLR_PHY_2M_SUPPORT
 config BT_CTLR_PHY_CODED_SUPPORT
 	bool
 
+config BT_CTLR_PHY_4M_SUPPORT
+	bool
+
 config BT_CTLR_ADV_EXT_SUPPORT
 	bool
 
@@ -771,6 +774,16 @@ config BT_CTLR_PHY_CODED
 	default y if BT_HCI_RAW
 	help
 	  Enable support for Bluetooth 5.0 Coded PHY in the Controller.
+
+config BT_CTLR_PHY_4M
+	bool "Nordic proprietary 4 Mbps PHY Support [EXPERIMENTAL]"
+	depends on BT_CTLR_PHY && BT_CTLR_PHY_2M && BT_CTLR_PHY_4M_SUPPORT
+	select EXPERIMENTAL
+	help
+	  Enable support for the Nordic proprietary 4 Mbps PHY on connections. The PHY uses
+	  a Reserved for Future Use bit of the PHY fields in the PHY Update procedure, and is
+	  selected only when both the peers support it. Host requests the PHY using bit 3 of
+	  the HCI LE Set PHY command preferred PHY fields.
 
 config BT_CTLR_CHAN_SEL_2
 	bool "Channel Selection Algorithm #2"

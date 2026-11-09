@@ -1779,6 +1779,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 	    lazy || force) {
 		uint8_t ticker_id = TICKER_ID_CONN_BASE + lll->handle;
 		struct ll_conn *conn_ll = lll->hdr.parent;
+		ticker_op_func op_cb = ticker_update_conn_op_cb;
 		uint32_t ticker_status;
 
 #if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT) && defined(CONFIG_BT_PERIPHERAL)
@@ -1800,7 +1801,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 					      ticks_drift_plus, ticks_drift_minus,
 					      ticks_slot_plus, ticks_slot_minus,
 					      lazy, force,
-					      ticker_update_conn_op_cb,
+					      op_cb,
 					      conn_ll);
 		LL_ASSERT_ERR((ticker_status == TICKER_STATUS_SUCCESS) ||
 			      (ticker_status == TICKER_STATUS_BUSY) ||
@@ -2019,6 +2020,16 @@ uint16_t ull_conn_lll_max_tx_octets_get(struct lll_conn *lll)
 		max_tx_octets = (lll->dle.eff.max_tx_time >> 2) - 11;
 		break;
 
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case PHY_4M:
+		/* 4M PHY, 1us = 4 bits, hence divide by 2.
+		 * Deduct 11 bytes for preamble (2), access address (4),
+		 * header (2), and CRC (3).
+		 */
+		max_tx_octets = (lll->dle.eff.max_tx_time >> 1) - 11;
+		break;
+#endif /* CONFIG_BT_CTLR_PHY_4M */
+
 #if defined(CONFIG_BT_CTLR_PHY_CODED)
 	case PHY_CODED:
 		if (lll->phy_flags & 0x01) {
@@ -2129,6 +2140,11 @@ static int init_reset(void)
 	default_phy_tx |= PHY_CODED;
 	default_phy_rx |= PHY_CODED;
 #endif /* CONFIG_BT_CTLR_PHY_CODED */
+
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	default_phy_tx |= PHY_4M;
+	default_phy_rx |= PHY_4M;
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 #endif /* CONFIG_BT_CTLR_PHY */
 
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
@@ -3393,6 +3409,13 @@ uint8_t ll_fsu_req_send(uint16_t handle, uint16_t fsu_min, uint16_t fsu_max, uin
 
 static uint8_t fsu_phy_idx(uint8_t phy)
 {
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	/* Nordic proprietary 4M PHY uses the 2M PHY frame spaces */
+	if (phy == PHY_4M) {
+		phy = PHY_2M;
+	}
+#endif /* CONFIG_BT_CTLR_PHY_4M */
+
 	/* PHY_1M, PHY_2M and PHY_CODED map to 0, 1 and 2 */
 	return phy >> 1U;
 }

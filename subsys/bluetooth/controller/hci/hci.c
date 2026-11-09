@@ -2939,9 +2939,15 @@ static void le_set_default_phy(struct net_buf *buf, struct net_buf **evt)
 
 	if (cmd->all_phys & BT_HCI_LE_PHY_TX_ANY) {
 		cmd->tx_phys = 0x07;
+		if (IS_ENABLED(CONFIG_BT_CTLR_PHY_4M)) {
+			cmd->tx_phys |= PHY_4M;
+		}
 	}
 	if (cmd->all_phys & BT_HCI_LE_PHY_RX_ANY) {
 		cmd->rx_phys = 0x07;
+		if (IS_ENABLED(CONFIG_BT_CTLR_PHY_4M)) {
+			cmd->rx_phys |= PHY_4M;
+		}
 	}
 
 	status = ll_phy_default_set(cmd->tx_phys, cmd->rx_phys);
@@ -2967,6 +2973,9 @@ static void le_set_phy(struct net_buf *buf, struct net_buf **evt)
 	if (IS_ENABLED(CONFIG_BT_CTLR_PHY_CODED)) {
 		mask_phys |= BT_HCI_LE_PHY_PREFER_CODED;
 	}
+	if (IS_ENABLED(CONFIG_BT_CTLR_PHY_4M)) {
+		mask_phys |= PHY_4M;
+	}
 
 	if (cmd->all_phys & BT_HCI_LE_PHY_TX_ANY) {
 		cmd->tx_phys |= mask_phys;
@@ -2981,8 +2990,8 @@ static void le_set_phy(struct net_buf *buf, struct net_buf **evt)
 		return;
 	}
 
-	if (!(cmd->tx_phys & 0x07) ||
-	    !(cmd->rx_phys & 0x07)) {
+	if (!(cmd->tx_phys & mask_phys) ||
+	    !(cmd->rx_phys & mask_phys)) {
 		*evt = cmd_status(BT_HCI_ERR_INVALID_PARAM);
 
 		return;

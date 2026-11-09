@@ -6,6 +6,19 @@ config TEST_CONN_INTERVAL_1MS
 	help
 	  Test 1 ms connection interval support.
 
+config TEST_CONN_INTERVAL
+	int "Connection interval to update to"
+	depends on TEST_CONN_INTERVAL_1MS
+	default 1
+	help
+	  Connection interval to update to, in low latency connection interval
+	  units, (interval + 1) x BT_CTLR_CONN_INTERVAL_LOW_LATENCY_UNIT_US,
+	  when less than 6.
+
+config TEST_CONN_PHY_4M
+	bool "Update to Nordic proprietary 4 Mbps PHY before the interval update"
+	depends on TEST_CONN_INTERVAL_1MS && BT_USER_PHY_UPDATE && BT_CTLR_PHY_4M
+
 menu "Zephyr Kernel"
 source "Kconfig.zephyr"
 endmenu

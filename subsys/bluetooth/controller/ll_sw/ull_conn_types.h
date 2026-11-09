@@ -266,8 +266,8 @@ struct ll_conn {
 	uint32_t connect_accept_to;
 
 #if defined(CONFIG_BT_CTLR_PHY)
-	uint8_t phy_pref_tx:3;
-	uint8_t phy_pref_rx:3;
+	uint8_t phy_pref_tx:4;
+	uint8_t phy_pref_rx:4;
 #endif /* CONFIG_BT_CTLR_PHY */
 
 #if defined(CONFIG_BT_CTLR_DATA_LENGTH)
