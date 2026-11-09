@@ -271,6 +271,12 @@ Boards
   connect a higher IRQ with :c:macro:`IRQ_CONNECT()` or :c:func:`irq_connect_dynamic` must set
   :kconfig:option:`CONFIG_NUM_IRQS` explicitly.
 
+* NXP i.MX8M Plus Cortex-M7: the Kconfig options selecting the code location and the Video PLL
+  initialization have been renamed. ``CONFIG_CODE_ITCM``, ``CONFIG_CODE_DDR`` and
+  ``CONFIG_INIT_VIDEO_PLL`` are deprecated; use :kconfig:option:`CONFIG_SOC_IMX8M_M7_CODE_ITCM`,
+  :kconfig:option:`CONFIG_SOC_IMX8M_M7_CODE_DDR` and
+  :kconfig:option:`CONFIG_SOC_IMX8M_M7_INIT_VIDEO_PLL` instead.
+
 Device Drivers and Devicetree
 *****************************
 
