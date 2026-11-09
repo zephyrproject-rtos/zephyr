@@ -1654,6 +1654,11 @@ static int bt_smp_br_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 
 bool bt_smp_br_supported(void)
 {
+	/* SMP over BR/EDR only derives keys for LE */
+	if (!bt_dev_le_supported()) {
+		return false;
+	}
+
 	return IS_ENABLED(CONFIG_BT_SMP_FORCE_BREDR) || BT_FEAT_SC(bt_dev.features);
 }
 
