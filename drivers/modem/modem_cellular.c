@@ -603,13 +603,54 @@ static bool modem_cellular_is_attached(struct modem_cellular_data *data)
 	return modem_cellular_is_registered(data) || data->pdn_active;
 }
 
+/*
+ * The registration event carries no access technology, so it reports one status for
+ * all of them: a registered one (home before roaming), otherwise the first status other
+ * than NOT_REGISTERED from the newest technology on. A technology the vendor never reads
+ * keeps NOT_REGISTERED, so that is reported only when every technology has it.
+ */
+static enum cellular_registration_status
+modem_cellular_registration_status(const struct modem_cellular_data *data)
+{
+	const enum cellular_registration_status statuses[] = {
+		data->registration_status_5g,
+		data->registration_status_lte,
+		data->registration_status_gprs,
+		data->registration_status_gsm,
+	};
+	enum cellular_registration_status status = CELLULAR_REGISTRATION_NOT_REGISTERED;
+
+	ARRAY_FOR_EACH(statuses, i) {
+		if (statuses[i] == CELLULAR_REGISTRATION_REGISTERED_HOME) {
+			return statuses[i];
+		}
+		if ((status == CELLULAR_REGISTRATION_NOT_REGISTERED) ||
+		    ((statuses[i] == CELLULAR_REGISTRATION_REGISTERED_ROAMING) &&
+		     (status != CELLULAR_REGISTRATION_REGISTERED_ROAMING))) {
+			status = statuses[i];
+		}
+	}
+
+	return status;
+}
+
 static void modem_cellular_clear_registration_status(struct modem_cellular_data *data)
 {
+	enum cellular_registration_status reported = modem_cellular_registration_status(data);
+
 	data->registration_status_gsm = CELLULAR_REGISTRATION_NOT_REGISTERED;
 	data->registration_status_gprs = CELLULAR_REGISTRATION_NOT_REGISTERED;
 	data->registration_status_lte = CELLULAR_REGISTRATION_NOT_REGISTERED;
 	data->registration_status_5g = CELLULAR_REGISTRATION_NOT_REGISTERED;
 	data->pdn_active = false;
+
+	/* The serving cell went with the registration; drop it before subscribers hear */
+	modem_cellular_invalidate_network_status(data);
+
+	/* Only changes are reported, so a later +C*REG answer of 0 would not report this */
+	if (reported != CELLULAR_REGISTRATION_NOT_REGISTERED) {
+		modem_cellular_emit_reg_state(data, CELLULAR_REGISTRATION_NOT_REGISTERED);
+	}
 }
 
 #if defined(CONFIG_MODEM_CELLULAR_STATS)
@@ -642,6 +683,8 @@ void modem_cellular_chat_on_cxreg(struct modem_chat *chat, char **argv, uint16_t
 	struct modem_cellular_data *data = (struct modem_cellular_data *)user_data;
 	enum cellular_registration_status registration_status = CELLULAR_REGISTRATION_UNKNOWN;
 	enum cellular_registration_status registration_prev;
+	enum cellular_registration_status reported_prev;
+	enum cellular_registration_status reported;
 	bool packet_domain = true;
 	uint8_t num_args;
 	uint8_t base;
@@ -673,6 +716,7 @@ void modem_cellular_chat_on_cxreg(struct modem_chat *chat, char **argv, uint16_t
 
 	IF_ENABLED(CONFIG_MODEM_CELLULAR_STATS,
 		   (const bool was_registered = modem_cellular_is_registered(data)));
+	reported_prev = modem_cellular_registration_status(data);
 
 	if (strcmp(argv[0], "+CREG: ") == 0) {
 		/* Circuit-switched, so its status says nothing about the data context */
@@ -729,7 +773,12 @@ void modem_cellular_chat_on_cxreg(struct modem_chat *chat, char **argv, uint16_t
 			modem_cellular_emit_network_status(data, &evt);
 		}
 	}
-	modem_cellular_emit_reg_state(data, registration_status);
+
+	/* Periodic scripts read +C*REG? every few seconds: report changes only */
+	reported = modem_cellular_registration_status(data);
+	if (reported != reported_prev) {
+		modem_cellular_emit_reg_state(data, reported);
+	}
 }
 
 /* Context ID in a +CGEV parameter, or -1 when the parameter is empty or not numeric */
@@ -799,6 +848,10 @@ void modem_cellular_chat_on_cgev(struct modem_chat *chat, char **argv, uint16_t 
 
 	/* argv[0] is the match, the event up to the first ',' follows in argv[1] */
 	if (strstr(argv[1], "DETACH") != NULL) {
+		const enum cellular_registration_status reported_prev =
+			modem_cellular_registration_status(data);
+		enum cellular_registration_status reported;
+
 		IF_ENABLED(CONFIG_MODEM_CELLULAR_STATS,
 			   (const bool was_registered = modem_cellular_is_registered(data)));
 
@@ -811,6 +864,15 @@ void modem_cellular_chat_on_cgev(struct modem_chat *chat, char **argv, uint16_t 
 		IF_ENABLED(CONFIG_MODEM_CELLULAR_STATS,
 			   (modem_cellular_stats_on_reg_transition(
 				   data, was_registered, modem_cellular_is_registered(data))));
+
+		/* The serving cell went with the packet-domain registration */
+		modem_cellular_invalidate_network_status(data);
+
+		/* A later +C*REG answer of 0 finds the status unchanged, so report it here */
+		reported = modem_cellular_registration_status(data);
+		if (reported != reported_prev) {
+			modem_cellular_emit_reg_state(data, reported);
+		}
 		connected = false;
 	} else if ((strstr(argv[1], " ACT") != NULL) || (strstr(argv[1], "DEACT") != NULL)) {
 		cid = modem_cellular_cgev_cid(argv, argc);
@@ -1075,9 +1137,10 @@ static int modem_cellular_on_idle_state_enter(struct modem_cellular_data *data)
 	data->suspend_pending = false;
 	data->cmux_connect_failed = false;
 	data->cmux_bus_opened = false;
-	modem_cellular_clear_registration_status(data);
 	modem_cellular_notify_user_pipes_disconnected(data);
 	modem_chat_release(&data->chat);
+	/* After the release, so that no +C*REG or serving cell report races the clear */
+	modem_cellular_clear_registration_status(data);
 	modem_ppp_release(config->ppp);
 	modem_cmux_release(&data->cmux);
 	modem_pipe_close_async(data->uart_pipe);

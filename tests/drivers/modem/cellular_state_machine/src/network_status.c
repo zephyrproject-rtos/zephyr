@@ -20,6 +20,7 @@ static const struct device *const modem = DEVICE_DT_GET(DT_ALIAS(modem));
 struct test_event {
 	enum cellular_event event;
 	struct cellular_evt_network_status network;
+	enum cellular_registration_status registration;
 };
 
 K_MSGQ_DEFINE(network_events, sizeof(struct test_event), 16, 4);
@@ -37,6 +38,9 @@ static void event_handler(const struct device *dev, enum cellular_event event,
 
 	if (event == CELLULAR_EVENT_NETWORK_STATUS_CHANGED) {
 		evt.network = *(const struct cellular_evt_network_status *)payload;
+	} else if (event == CELLULAR_EVENT_REGISTRATION_STATUS_CHANGED) {
+		evt.registration =
+			((const struct cellular_evt_registration_status *)payload)->status;
 	}
 	(void)k_msgq_put(&network_events, &evt, K_NO_WAIT);
 }
@@ -162,9 +166,10 @@ ZTEST(modem_cellular_network_status, test_registration_change)
 	link_up();
 	zassert_true(periodic(SERVING_CELL(1234567, -95, -11)), "no network status event");
 
-	/* The same status again keeps it */
+	/* The same status again keeps it, and is not reported as a change */
 	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, "+CEREG: 1\r");
-	expect_event(CELLULAR_EVENT_REGISTRATION_STATUS_CHANGED);
+	k_msleep(100);
+	zassert_equal(0, k_msgq_num_used_get(&network_events), "unchanged status reported");
 	zassert_ok(cellular_get_network_status(modem, &status));
 
 	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, "+CEREG: 5\r");
@@ -195,6 +200,54 @@ ZTEST(modem_cellular_network_status, test_deregistration)
 	zassert_equal(CELLULAR_REGISTRATION_NOT_REGISTERED, status.status);
 	zassert_equal(CELLULAR_ACCESS_TECHNOLOGY_E_UTRAN, status.access_tech);
 	zassert_equal(0, status.cell.lte.gci, "serving cell kept");
+}
+
+/*
+ * A packet-domain detach clears the LTE registration without a +CEREG answer: it is reported
+ * then, as the +CEREG answer of 0 that follows matches the cleared status
+ */
+ZTEST(modem_cellular_network_status, test_detach)
+{
+	struct cellular_evt_network_status status;
+	struct test_event evt;
+
+	link_up();
+	zassert_true(periodic(SERVING_CELL(1234567, -95, -11)), "no network status event");
+
+	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, "+CGEV: NW DETACH\r");
+	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, "+CEREG: 0\r");
+	evt = expect_event(CELLULAR_EVENT_REGISTRATION_STATUS_CHANGED);
+	zassert_equal(CELLULAR_REGISTRATION_NOT_REGISTERED, evt.registration);
+	zassert_equal(-ENODATA, cellular_get_network_status(modem, &status), "serving cell kept");
+	expect_state(modem, TEST_BACKEND_STATE_DIALED);
+
+	/* The +CEREG answer reports nothing more */
+	while (k_msgq_get(&network_events, &evt, K_MSEC(100)) == 0) {
+		zassert_not_equal(CELLULAR_EVENT_REGISTRATION_STATUS_CHANGED, evt.event,
+				  "deregistration reported twice");
+		zassert_not_equal(CELLULAR_EVENT_NETWORK_STATUS_CHANGED, evt.event,
+				  "unchanged status reported");
+	}
+}
+
+/* With +CREG registered the reported status survives a detach, but the LTE serving cell does not */
+ZTEST(modem_cellular_network_status, test_detach_gsm_registered)
+{
+	struct cellular_evt_network_status status;
+	struct test_event evt;
+
+	link_up();
+	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, "+CREG: 1\r");
+	zassert_true(periodic(SERVING_CELL(1234567, -95, -11)), "no network status event");
+
+	test_backend_respond(TEST_BACKEND_PIPE_DLCI1, "+CGEV: NW DETACH\r");
+	expect_state(modem, TEST_BACKEND_STATE_DIALED);
+	zassert_equal(-ENODATA, cellular_get_network_status(modem, &status), "serving cell kept");
+
+	while (k_msgq_get(&network_events, &evt, K_MSEC(100)) == 0) {
+		zassert_not_equal(CELLULAR_EVENT_REGISTRATION_STATUS_CHANGED, evt.event,
+				  "unchanged status reported");
+	}
 }
 
 static void network_status_after(void *fixture)
