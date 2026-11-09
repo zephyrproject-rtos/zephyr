@@ -485,6 +485,7 @@ minix	MINIX Technology Ltd.
 miramems	MiraMEMS Sensing Technology Co., Ltd.
 mitsubishi	Mitsubishi Electric Corporation
 modtronix	Modtronix Engineering
+morsemicro	Morse Micro Pty. Ltd.
 mosaixtech	Mosaix Technologies, Inc.
 motorcomm	Motorcomm Electronic Technology Co., Ltd.
 motorola	Motorola, Inc.
