@@ -1,0 +1,7 @@
+# Copyright (c) 2021 Jonathan Hahn
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+    STMicroelectronics I3G4250D 3-axis gyroscope
+
+include: sensor-device.yaml

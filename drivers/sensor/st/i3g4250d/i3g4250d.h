@@ -13,7 +13,6 @@
 
 #include <stdint.h>
 #include <zephyr/types.h>
-#include <zephyr/drivers/spi.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/sys/util.h>
@@ -25,10 +24,16 @@
 #define I3G4250D_ANY_INST_ON_BUS_STATUS_OKAY(bus)         \
 (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(DT_DRV_COMPAT_I3G4250D, bus))
 
+#if I3G4250D_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#include <zephyr/drivers/i2c.h>
+#endif /* I3G4250D_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
 
 struct i3g4250d_device_config {
 	stmdev_ctx_t ctx;
 	union {
+	#if I3G4250D_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+		const struct i2c_dt_spec i2c;
+	#endif
 	#if I3G4250D_ANY_INST_ON_BUS_STATUS_OKAY(spi)
 		const struct spi_dt_spec spi;
 	#endif
@@ -40,4 +45,4 @@ struct i3g4250d_data {
 	int16_t angular_rate[3];
 };
 
-#endif /* __SENSOR_I3G4250D__ */
+#endif /* ZEPHYR_DRIVERS_SENSOR_I3G4250D_I3G4250D_H_ */
