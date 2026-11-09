@@ -189,7 +189,15 @@ region and kind without a matching ``LINKER_RELOCATE_SUPPORTS_<REGION>_<KIND>``.
 
 Espressif SoCs use this mode. ``RAM`` places code and literals in IRAM, rodata
 and data in the initialized DRAM section, and bss and noinit in their DRAM
-sections. No other region or kind is supported.
+sections. With :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM`, ``EXTMEM_NOINIT``
+places noinit objects in PSRAM. No other region or kind is supported. Objects that
+:kconfig:option:`CONFIG_ESP32_WIFI_NET_ALLOC_SPIRAM` or
+:kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM_BSS_RELOC_LIBS_AND_OBJS` places in PSRAM
+stay there even when they are relocated to ``RAM``.
+
+With :kconfig:option:`CONFIG_USERSPACE`, relocating rodata to ``RAM`` fails the build, since
+user threads cannot read it from DRAM. Use ``RAM_TEXT_DATA_BSS`` for files that have
+read-only data.
 
 Tips
 ====
