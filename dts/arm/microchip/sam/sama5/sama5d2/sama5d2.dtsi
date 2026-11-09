@@ -67,6 +67,13 @@
 			status = "disabled";
 		};
 
+		sha: sha@f0028000 {
+			compatible = "microchip,sha-g1-crypto";
+			reg = <0xf0028000 0x100>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 12>;
+			status = "disabled";
+		};
+
 		aes: aes@f002c000 {
 			compatible = "microchip,aes-g1";
 			reg = <0xf002c000 0x100>;
