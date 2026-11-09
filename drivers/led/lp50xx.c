@@ -97,8 +97,7 @@ struct lp50xx_config {
 	uint8_t num_modules;
 	uint8_t max_leds;
 	uint8_t num_leds;
-	bool log_scale_en;
-	bool max_curr_opt;
+	uint8_t config1;
 	const struct led_info *leds_info;
 };
 
@@ -214,14 +213,7 @@ static int lp50xx_reset(const struct device *dev)
 
 	/* After reset, apply configuration since all registers are reset. */
 	buf[0] = LP50XX_DEVICE_CONFIG1;
-	buf[1] = CONFIG1_PWM_DITHERING_EN | CONFIG1_AUTO_INCR_EN
-		| CONFIG1_POWER_SAVE_EN;
-	if (config->max_curr_opt) {
-		buf[1] |= CONFIG1_MAX_CURRENT_OPT;
-	}
-	if (config->log_scale_en) {
-		buf[1] |= CONFIG1_LOG_SCALE_EN;
-	}
+	buf[1] = config->config1;
 
 	return i2c_write_dt(&config->bus, buf, 2);
 }
@@ -369,7 +361,16 @@ static DEVICE_API(led, lp50xx_led_api) = {
 		.color_mapping	= color_mapping_##led_node_id,			\
 	},
 
-#define LP50XX_DEVICE(node_id, nmodules, nleds)					\
+#define LP50XX_CONFIG1(node_id)							\
+	(CONFIG1_PWM_DITHERING_EN | CONFIG1_AUTO_INCR_EN |			\
+	 CONFIG1_POWER_SAVE_EN |						\
+	 (DT_PROP(node_id, max_curr_opt) ? CONFIG1_MAX_CURRENT_OPT : 0) |	\
+	 (DT_PROP(node_id, log_scale_en) ? CONFIG1_LOG_SCALE_EN : 0))
+
+#define LP50XX_TI_CONFIG(node_id)						\
+	.config1 = LP50XX_CONFIG1(node_id),
+
+#define LP50XX_DEVICE(node_id, nmodules, nleds, chip_config)			\
 	BUILD_ASSERT((nmodules) <= LP50XX_DT_MAX_MODULES,			\
 		     "write_channels buffer too small");			\
 										\
@@ -386,9 +387,8 @@ static DEVICE_API(led, lp50xx_led_api) = {
 		.num_modules		= nmodules,				\
 		.max_leds		= nleds,				\
 		.num_leds		= ARRAY_SIZE(lp50xx_leds_##node_id),	\
-		.log_scale_en		= DT_PROP(node_id, log_scale_en),	\
-		.max_curr_opt		= DT_PROP(node_id, max_curr_opt),	\
 		.leds_info		= lp50xx_leds_##node_id,		\
+		chip_config(node_id)						\
 	};									\
 										\
 	PM_DEVICE_DT_DEFINE(node_id, lp50xx_pm_action);				\
@@ -402,14 +402,20 @@ static DEVICE_API(led, lp50xx_led_api) = {
 			 &lp50xx_led_api);
 
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5009, LP50XX_DEVICE,
-			     LP50XX_NUM_MODULES(ti_lp5009), LP5009_MAX_LEDS)
+			     LP50XX_NUM_MODULES(ti_lp5009), LP5009_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5012, LP50XX_DEVICE,
-			     LP50XX_NUM_MODULES(ti_lp5012), LP5012_MAX_LEDS)
+			     LP50XX_NUM_MODULES(ti_lp5012), LP5012_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5018, LP50XX_DEVICE,
-			     LP50XX_NUM_MODULES(ti_lp5018), LP5018_MAX_LEDS)
+			     LP50XX_NUM_MODULES(ti_lp5018), LP5018_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5024, LP50XX_DEVICE,
-			     LP50XX_NUM_MODULES(ti_lp5024), LP5024_MAX_LEDS)
+			     LP50XX_NUM_MODULES(ti_lp5024), LP5024_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5030, LP50XX_DEVICE,
-			     LP50XX_NUM_MODULES(ti_lp5030), LP5030_MAX_LEDS)
+			     LP50XX_NUM_MODULES(ti_lp5030), LP5030_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
 DT_FOREACH_STATUS_OKAY_VARGS(ti_lp5036, LP50XX_DEVICE,
-			     LP50XX_NUM_MODULES(ti_lp5036), LP5036_MAX_LEDS)
+			     LP50XX_NUM_MODULES(ti_lp5036), LP5036_MAX_LEDS,
+			     LP50XX_TI_CONFIG)
