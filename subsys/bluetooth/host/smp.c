@@ -2997,6 +2997,16 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 	return false;
 }
 
+/* A link key is of no use with a Controller that lacks BR/EDR */
+static uint8_t usable_keys(uint8_t key_dist)
+{
+	if (IS_ENABLED(CONFIG_BT_SMP_DERIVE_LK) && !BT_FEAT_BREDR(bt_dev.features)) {
+		key_dist &= ~BT_SMP_DIST_LINK_KEY;
+	}
+
+	return key_dist;
+}
+
 #if defined(CONFIG_BT_PERIPHERAL)
 static int smp_send_security_req(struct bt_conn *conn)
 {
@@ -3119,8 +3129,8 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 	rsp->auth_req = get_auth(smp, req->auth_req);
 	rsp->io_capability = get_io_capa(smp);
 	rsp->max_key_size = BT_SMP_MAX_ENC_KEY_SIZE;
-	rsp->init_key_dist = (req->init_key_dist & RECV_KEYS);
-	rsp->resp_key_dist = (req->resp_key_dist & SEND_KEYS);
+	rsp->init_key_dist = (req->init_key_dist & usable_keys(RECV_KEYS));
+	rsp->resp_key_dist = (req->resp_key_dist & usable_keys(SEND_KEYS));
 
 	if ((rsp->auth_req & BT_SMP_AUTH_SC) &&
 	    (req->auth_req & BT_SMP_AUTH_SC)) {
@@ -3314,8 +3324,8 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 	req->max_key_size = BT_SMP_MAX_ENC_KEY_SIZE;
 
 	if (req->auth_req & BT_SMP_AUTH_BONDING) {
-		req->init_key_dist = SEND_KEYS;
-		req->resp_key_dist = RECV_KEYS;
+		req->init_key_dist = usable_keys(SEND_KEYS);
+		req->resp_key_dist = usable_keys(RECV_KEYS);
 	} else {
 		req->init_key_dist = 0;
 		req->resp_key_dist = 0;
