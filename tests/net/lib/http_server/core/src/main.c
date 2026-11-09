@@ -627,6 +627,12 @@ enum dynamic_response_headers_variant {
 	 * data, which the server drops
 	 */
 	DYNAMIC_RESPONSE_HEADERS_VARIANT_204_EARLY_BODY,
+
+	/* Send a Content-Length header with body data */
+	DYNAMIC_RESPONSE_HEADERS_VARIANT_CONTENT_LENGTH,
+
+	/* Send a 204 response code with a Content-Length header */
+	DYNAMIC_RESPONSE_HEADERS_VARIANT_204_CONTENT_LENGTH,
 };
 
 static uint8_t dynamic_response_headers_variant;
@@ -664,6 +670,14 @@ static int dynamic_response_headers_cb(struct http_client_ctx *client,
 	static struct http_header connection_specific_headers[] = {
 		{.name = NULL, .value = "1"},
 		{.name = "test-header", .value = "test_data"},
+	};
+
+	static const struct http_header content_length_headers[] = {
+		{.name = "Content-Length", .value = "16"},
+	};
+
+	static const struct http_header zero_content_length_headers[] = {
+		{.name = "Content-Length", .value = "0"},
 	};
 
 	if (status == HTTP_SERVER_TRANSACTION_ABORTED ||
@@ -818,6 +832,21 @@ static int dynamic_response_headers_cb(struct http_client_ctx *client,
 			response_ctx->body_len = strlen(TEST_DYNAMIC_GET_PAYLOAD);
 			response_ctx->final_chunk = true;
 		}
+		break;
+
+	case DYNAMIC_RESPONSE_HEADERS_VARIANT_CONTENT_LENGTH:
+		response_ctx->headers = content_length_headers;
+		response_ctx->header_count = ARRAY_SIZE(content_length_headers);
+		response_ctx->body = (const uint8_t *)TEST_DYNAMIC_GET_PAYLOAD;
+		response_ctx->body_len = strlen(TEST_DYNAMIC_GET_PAYLOAD);
+		response_ctx->final_chunk = true;
+		break;
+
+	case DYNAMIC_RESPONSE_HEADERS_VARIANT_204_CONTENT_LENGTH:
+		response_ctx->status = HTTP_204_NO_CONTENT;
+		response_ctx->headers = zero_content_length_headers;
+		response_ctx->header_count = ARRAY_SIZE(zero_content_length_headers);
+		response_ctx->final_chunk = true;
 		break;
 	}
 
@@ -5017,6 +5046,73 @@ ZTEST(server_function_tests, test_http1_dynamic_get_response_header_extra)
 ZTEST(server_function_tests, test_http1_dynamic_post_response_header_extra)
 {
 	test_http1_dynamic_response_header_extra(true);
+}
+
+/* A chunked response carries no Content-Length (RFC 9112, section 6.2) */
+ZTEST(server_function_tests, test_http1_dynamic_response_header_content_length_chunked)
+{
+	static const char response[] = "HTTP/1.1 200 \r\n"
+				       "Transfer-Encoding: chunked\r\n"
+				       "Content-Type: text/plain\r\n"
+				       "\r\n"
+				       "10\r\n" TEST_DYNAMIC_GET_PAYLOAD "\r\n"
+				       "0\r\n\r\n";
+
+	dynamic_response_headers_variant = DYNAMIC_RESPONSE_HEADERS_VARIANT_CONTENT_LENGTH;
+
+	test_http1_dynamic_response_headers_default(response, false);
+}
+
+/* Send an HTTP/1.0 request to the response headers resource and check the whole
+ * response, which ends when the server closes the connection.
+ */
+static void test_http1_0_dynamic_response_headers(const char *expected_response)
+{
+	static const char request[] = "GET /response_headers HTTP/1.0\r\n"
+				      "Host: 127.0.0.1:8080\r\n"
+				      "\r\n";
+	size_t offset = 0;
+	int ret;
+
+	ret = zsock_send(client_fd, request, strlen(request), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	do {
+		ret = zsock_recv(client_fd, buf + offset, sizeof(buf) - 1 - offset, 0);
+		zassert_true(ret >= 0, "recv() failed (%d)", errno);
+		offset += (size_t)ret;
+	} while (ret > 0 && offset < sizeof(buf) - 1);
+
+	zexpect_equal(offset, strlen(expected_response), "Unexpected response length");
+	zexpect_mem_equal(buf, expected_response, strlen(expected_response),
+			  "Received data doesn't match expected response");
+}
+
+/* Without chunked framing the application may send Content-Length */
+ZTEST(server_function_tests, test_http1_0_dynamic_response_header_content_length)
+{
+	static const char response[] = "HTTP/1.1 200 \r\n"
+				       "Content-Length: 16\r\n"
+				       "Content-Type: text/plain\r\n"
+				       "\r\n" TEST_DYNAMIC_GET_PAYLOAD;
+
+	dynamic_response_headers_variant = DYNAMIC_RESPONSE_HEADERS_VARIANT_CONTENT_LENGTH;
+
+	test_http1_0_dynamic_response_headers(response);
+}
+
+/* A 204 response carries no Content-Length (RFC 9110, section 8.6) */
+ZTEST(server_function_tests, test_http1_0_dynamic_response_header_204_content_length)
+{
+	static const char response[] = "HTTP/1.1 204 \r\n"
+				       "Content-Type: text/plain\r\n"
+				       "\r\n";
+
+	dynamic_response_headers_variant = DYNAMIC_RESPONSE_HEADERS_VARIANT_204_CONTENT_LENGTH;
+
+	test_http1_0_dynamic_response_headers(response);
 }
 
 static void test_http2_dynamic_response_header_extra(bool post)
