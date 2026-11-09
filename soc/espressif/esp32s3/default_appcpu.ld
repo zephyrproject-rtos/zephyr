@@ -14,6 +14,10 @@
 
 #include "memory.h"
 
+#if defined(CONFIG_CODE_DATA_RELOCATION)
+#error "Code relocation is not supported in this image"
+#endif
+
 /* User available SRAM memory segments */
 appcpu_iram_org = APPCPU_IRAM_START;
 appcpu_dram_org = APPCPU_DRAM_START;
