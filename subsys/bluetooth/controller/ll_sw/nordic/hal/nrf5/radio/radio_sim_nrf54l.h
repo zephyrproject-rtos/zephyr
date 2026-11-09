@@ -508,6 +508,12 @@ static inline uint32_t hal_radio_phy_mode_get(uint8_t phy, uint8_t flags)
 		mode = RADIO_MODE_MODE_Ble_2Mbit;
 		break;
 
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+		mode = RADIO_MODE_MODE_Nrf_4Mbit_0BT6;
+		break;
+#endif /* CONFIG_BT_CTLR_PHY_4M */
+
 #if defined(CONFIG_BT_CTLR_PHY_CODED)
 	case BIT(2):
 		if (flags & 0x01) {
@@ -756,6 +762,9 @@ static inline uint32_t hal_radio_tx_ready_delay_us_get(uint8_t phy, uint8_t flag
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_TXEN_TXIDLE_TX_1M_US;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_TXEN_TXIDLE_TX_2M_US;
 
@@ -776,6 +785,9 @@ static inline uint32_t hal_radio_rx_ready_delay_us_get(uint8_t phy, uint8_t flag
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RXEN_RXIDLE_RX_1M_US;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RXEN_RXIDLE_RX_2M_US;
 
@@ -803,6 +815,9 @@ static inline uint32_t hal_radio_rx_address_delay_us_get(uint8_t phy, uint8_t fl
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RX_ADDRESS_DELAY_1M_US;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RX_ADDRESS_DELAY_2M_US;
 
@@ -823,6 +838,9 @@ static inline uint32_t hal_radio_rx_chain_delay_us_get(uint8_t phy, uint8_t flag
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RX_CHAIN_DELAY_1M_US;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RX_CHAIN_DELAY_2M_US;
 
@@ -844,6 +862,9 @@ static inline uint32_t hal_radio_tifs_tx_ready_delay_ns_get(uint8_t phy, uint8_t
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_TXEN_TXIDLE_TX_1M_PLLEN_NS;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_TXEN_TXIDLE_TX_2M_PLLEN_NS;
 
@@ -864,6 +885,9 @@ static inline uint32_t hal_radio_tifs_rx_ready_delay_ns_get(uint8_t phy, uint8_t
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RXEN_RXIDLE_RX_1M_PLLEN_NS;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RXEN_RXIDLE_RX_2M_PLLEN_NS;
 
@@ -885,6 +909,9 @@ static inline uint32_t hal_radio_tifs_tx_ready_delay_ns_get(uint8_t phy, uint8_t
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_TXEN_TXIDLE_TX_1M_NS;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_TXEN_TXIDLE_TX_2M_NS;
 
@@ -905,6 +932,9 @@ static inline uint32_t hal_radio_tifs_rx_ready_delay_ns_get(uint8_t phy, uint8_t
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RXEN_RXIDLE_RX_1M_NS;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RXEN_RXIDLE_RX_2M_NS;
 
@@ -933,6 +963,9 @@ static inline uint32_t hal_radio_rx_address_delay_ns_get(uint8_t phy, uint8_t fl
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RX_ADDRESS_DELAY_1M_NS;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RX_ADDRESS_DELAY_2M_NS;
 
@@ -953,6 +986,9 @@ static inline uint32_t hal_radio_rx_chain_delay_ns_get(uint8_t phy, uint8_t flag
 	default:
 	case BIT(0):
 		return HAL_RADIO_NRF54LX_RX_CHAIN_DELAY_1M_NS;
+#if defined(CONFIG_BT_CTLR_PHY_4M)
+	case BIT(3):
+#endif /* CONFIG_BT_CTLR_PHY_4M */
 	case BIT(1):
 		return HAL_RADIO_NRF54LX_RX_CHAIN_DELAY_2M_NS;
 

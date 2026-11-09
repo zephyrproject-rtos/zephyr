@@ -200,6 +200,10 @@ static void hrs_notify(void)
 		heartrate = 90U;
 	}
 
+	if (IS_ENABLED(CONFIG_TEST_CONN_INTERVAL_1MS)) {
+		printk("[NTF TX] %u %llu\n", heartrate, tm_get_hw_time());
+	}
+
 	bt_hrs_notify(heartrate);
 }
 

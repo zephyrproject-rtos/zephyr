@@ -9,7 +9,7 @@
  * PDU fields sizes
  */
 
-#define PDU_PREAMBLE_SIZE(phy) (phy&0x3)
+#define PDU_PREAMBLE_SIZE(phy) ((((phy) & PHY_4M) != 0U) ? 2U : ((phy) & 0x3))
 #define PDU_ACCESS_ADDR_SIZE   4
 #define PDU_HEADER_SIZE        2
 #define PDU_MIC_SIZE           4
@@ -224,6 +224,14 @@
 #define PHY_1M           BIT(0)
 #define PHY_2M           BIT(1)
 #define PHY_CODED        BIT(2)
+/* Nordic proprietary 4 Mbps PHY, uses a Reserved for Future Use bit of the PHY fields in
+ * the LL_PHY_REQ, LL_PHY_RSP and LL_PHY_UPDATE_IND PDUs. Peers ignore RFU bits on receipt,
+ * hence the PHY is only selected when both peers support it.
+ */
+#define PHY_4M           BIT(3)
+
+/* Bit rate as power of two of 1 Mbps, uncoded PHYs */
+#define PDU_PHY_RATE_SHIFT(phy) ((((phy) & PHY_2M) >> 1) | (((phy) & PHY_4M) >> 2))
 #define PHY_FLAGS_UNUSED 0U
 #define PHY_FLAGS_S2     0U
 #define PHY_FLAGS_S8     BIT(0)
@@ -290,7 +298,7 @@
 					     (octets) + \
 					     (mic) + \
 					     (PDU_CRC_SIZE)) << 3) / \
-					   BIT(((phy) & 0x03) >> 1)))
+					   BIT(PDU_PHY_RATE_SHIFT(phy))))
 
 #define PDU_MAX_US(octets, mic, phy)     PDU_US((octets), (mic), (phy), \
 						PHY_FLAGS_S8)
@@ -302,7 +310,7 @@
 					    (octets) + \
 					    (mic) + \
 					    (PDU_CRC_SIZE)) << 3) / \
-					  BIT(((phy) & 0x03) >> 1))
+					  BIT(PDU_PHY_RATE_SHIFT(phy)))
 
 #define PDU_MAX_US(octets, mic, phy)     PDU_US((octets), (mic), (phy), 0)
 #endif /* !CONFIG_BT_CTLR_PHY_CODED */
