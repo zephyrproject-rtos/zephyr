@@ -26,6 +26,7 @@ static const struct arm_mmu_region mmu_regions[] = {
 
 	MMU_REGION_SFR_DEFN(aes)
 	MMU_REGION_SFR_DEFN(aic)
+	MMU_REGION_SFR_DEFN(pinctrl)
 	MMU_REGION_SFR_DEFN(pmc)
 	MMU_REGION_SFR_DEFN(rtc)
 	MMU_REGION_SFR_DEFN(sha)
