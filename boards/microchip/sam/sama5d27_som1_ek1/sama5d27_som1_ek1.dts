@@ -38,6 +38,10 @@
 	status = "okay";
 };
 
+&sha {
+	status = "okay";
+};
+
 &uart1 {
 	current-speed = <115200>;
 	status = "okay";
