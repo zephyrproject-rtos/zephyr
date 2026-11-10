@@ -117,5 +117,53 @@
 			interrupt-controller;
 			#interrupt-cells = <3>;
 		};
+
+		pinctrl: pinctrl@fc038000 {
+			compatible = "microchip,sama7g5-pinctrl";
+			reg = <0xfc038000 0x800>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0xfc038000 0xfc038000 0x800>;
+
+			pioa: gpio@fc038000 {
+				compatible = "microchip,sam-pio4";
+				reg = <0xfc038000 0x40>;
+				interrupt-parent = <&aic>;
+				interrupts = <18 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 18>;
+			};
+
+			piob: gpio@fc038040 {
+				compatible = "microchip,sam-pio4";
+				reg = <0xfc038040 0x40>;
+				interrupt-parent = <&aic>;
+				interrupts = <68 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 18>;
+			};
+
+			pioc: gpio@fc038080 {
+				compatible = "microchip,sam-pio4";
+				reg = <0xfc038080 0x40>;
+				interrupt-parent = <&aic>;
+				interrupts = <69 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 18>;
+			};
+
+			piod: gpio@fc0380c0 {
+				compatible = "microchip,sam-pio4";
+				reg = <0xfc0380c0 0x40>;
+				interrupt-parent = <&aic>;
+				interrupts = <70 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				clocks = <&pmc PMC_TYPE_PERIPHERAL 18>;
+			};
+		};
 	};
 };
