@@ -1385,6 +1385,30 @@ HostAP
   :kconfig:option:`CONFIG_MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256` and
   :kconfig:option:`CONFIG_PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY`.
 
+Mbed TLS
+========
+
+* :kconfig:option:`CONFIG_MBEDTLS_THREADING_C` is now enabled by default in
+  multithreaded builds when :kconfig:option:`CONFIG_MBEDTLS_BUILTIN` or
+  :kconfig:option:`CONFIG_MBEDTLS_PSA_CRYPTO_C` is enabled, with
+  :kconfig:option:`CONFIG_MBEDTLS_THREADING_ZEPHYR` selected by default when
+  :kconfig:option:`CONFIG_TF_PSA_CRYPTO_BUILTIN` is enabled. Applications that
+  disable :kconfig:option:`CONFIG_MBEDTLS_INIT` must call ``mbedtls_init()``
+  before invoking any Mbed TLS or PSA Crypto API so the threading callbacks are
+  registered first. Direct calls must run from thread context;
+  applications that invoke Mbed TLS or PSA Crypto from ISRs must set
+  ``CONFIG_MBEDTLS_THREADING_C=n``, and :kconfig:option:`CONFIG_MBEDTLS_THREADING_C`
+  is unavailable when :kconfig:option:`CONFIG_BT_LL_SW_SPLIT`,
+  :kconfig:option:`CONFIG_BT_CTLR_SYNC_ISO`, and
+  ``CONFIG_BT_CTLR_BROADCAST_ISO_ENC`` are enabled together because
+  ``ull_sync_iso_setup()`` invokes PSA Crypto from ISR context. Custom
+  ``THREADING_ALT`` providers
+  (:kconfig:option:`CONFIG_MBEDTLS_THREADING_CUSTOM`) that keep
+  :kconfig:option:`CONFIG_MBEDTLS_INIT` enabled must call
+  ``mbedtls_threading_set_alt()`` at an earlier initialization level or a
+  numerically lower ``POST_KERNEL`` priority than
+  :kconfig:option:`CONFIG_KERNEL_INIT_PRIORITY_DEFAULT`.
+
 Nanopb
 ======
 
