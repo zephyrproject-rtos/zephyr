@@ -15,6 +15,22 @@ properties:
     type: int
     description: Bus idle timeout in nanoseconds
 
+  scl-glitch-filter-ns:
+    type: int
+    default: 0
+    description: |
+      Width in nanoseconds of the controller's SCL input glitch filter;
+      pulses this short or shorter are ignored. The filter counts cycles
+      of the LPI2C functional clock, up to 15, so the widest it can be is
+      15 cycles of that clock, and at most 255 ns. 0 disables it.
+
+  sda-glitch-filter-ns:
+    type: int
+    default: 0
+    description: |
+      Width in nanoseconds of the controller's SDA input glitch filter, as
+      for scl-glitch-filter-ns. 0 disables it.
+
   scl-gpios:
     type: phandle-array
     description: |
