@@ -9,6 +9,7 @@ tests:
       - arm
       - arm64
       - riscv
+      - rx
     platform_exclude:
       - adp_xc7k/ae350_d25f/lm
       - adp_xc7k/ae350_d23/clic/lm
