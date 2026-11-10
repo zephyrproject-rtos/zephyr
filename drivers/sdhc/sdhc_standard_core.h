@@ -250,6 +250,7 @@ BUILD_ASSERT(sizeof(struct sdhc_adma2_desc64) == 12U);
 #define SDHC_REG_CAPABILITIES_VS33_MASK    BIT64(24)
 #define SDHC_REG_CAPABILITIES_VS30_MASK    BIT64(25)
 #define SDHC_REG_CAPABILITIES_VS18_MASK    BIT64(26)
+#define SDHC_REG_CAPABILITIES_64BV4_MASK   BIT64(27)
 #define SDHC_REG_CAPABILITIES_64B_MASK     BIT64(28)
 #define SDHC_REG_CAPABILITIES_AIS_MASK     BIT64(29)
 #define SDHC_REG_CAPABILITIES_ST_MASK      (0x3ULL << 30)
@@ -400,6 +401,23 @@ BUILD_ASSERT(sizeof(struct sdhc_adma2_desc64) == 12U);
 /** @} */
 
 /**
+ * @name Error Interrupt Status, Status Enable and Signal Enable Register Bits
+ * @{
+ */
+#define SDHC_REG_ERROR_INT_CMD_TIMEOUT   BIT(0)
+#define SDHC_REG_ERROR_INT_CMD_CRC       BIT(1)
+#define SDHC_REG_ERROR_INT_CMD_END_BIT   BIT(2)
+#define SDHC_REG_ERROR_INT_CMD_INDEX     BIT(3)
+#define SDHC_REG_ERROR_INT_DAT_TIMEOUT   BIT(4)
+#define SDHC_REG_ERROR_INT_DAT_CRC       BIT(5)
+#define SDHC_REG_ERROR_INT_DAT_END_BIT   BIT(6)
+#define SDHC_REG_ERROR_INT_CURRENT_LIMIT BIT(7)
+#define SDHC_REG_ERROR_INT_AUTO_CMD      BIT(8)
+#define SDHC_REG_ERROR_INT_ADMA          BIT(9)
+#define SDHC_REG_ERROR_INT_RESPONSE      BIT(11)
+/** @} */
+
+/**
  * @name Host Control 2 Register Bits
  * @{
  */
@@ -412,6 +430,20 @@ BUILD_ASSERT(sizeof(struct sdhc_adma2_desc64) == 12U);
 #define SDHC_REG_HOST_CTRL2_18V_SIG_EN   BIT(3)
 #define SDHC_REG_HOST_CTRL2_EXEC_TUNING  BIT(6)
 #define SDHC_REG_HOST_CTRL2_SAMP_CLK_SEL BIT(7)
+#define SDHC_REG_HOST_CTRL2_HOST_VER4_EN BIT(12)
+#define SDHC_REG_HOST_CTRL2_ADDR_64BIT   BIT(13)
+/** @} */
+
+/**
+ * @name Maximum Current Capabilities Register Bits
+ * @{
+ */
+#define SDHC_REG_MAX_CURRENT_CAP_MC33_MASK  0xffU         /**< Maximum Current for 3.3V */
+#define SDHC_REG_MAX_CURRENT_CAP_MC33_SHIFT 0
+#define SDHC_REG_MAX_CURRENT_CAP_MC30_MASK  (0xffU << 8)  /**< Maximum Current for 3.0V */
+#define SDHC_REG_MAX_CURRENT_CAP_MC30_SHIFT 8
+#define SDHC_REG_MAX_CURRENT_CAP_MC18_MASK  (0xffU << 16) /**< Maximum Current for 1.8V */
+#define SDHC_REG_MAX_CURRENT_CAP_MC18_SHIFT 16
 /** @} */
 
 /**
@@ -441,6 +473,29 @@ struct sdhc_standard_adma2_desc32 {
 	uint16_t len;
 	uint32_t addr;
 } __packed __aligned(SDHC_STANDARD_ADMA2_ALIGN);
+
+/**
+ * @brief ADMA2 descriptor.
+ *
+ * With CONFIG_SDHC_STANDARD_CORE_ADMA2_64BIT, the 128-bit descriptor of the
+ * SD Host Controller Specification version 4.00 with a 64-bit address, used
+ * when Host Version 4 Enable and 64-bit Addressing are set in Host Control 2.
+ * Otherwise the 64-bit descriptor with a 32-bit address.
+ */
+struct sdhc_adma2_descriptor {
+	/** Attribute bits, see SDHC_ADMA2_DESC_* */
+	uint16_t attr;
+	/** Data length in bytes, 0 for SDHC_STANDARD_ADMA2_MAX_LEN */
+	uint16_t len;
+	/** Data address, bits 31:0 */
+	uint32_t addr_low;
+#ifdef CONFIG_SDHC_STANDARD_CORE_ADMA2_64BIT
+	/** Data address, bits 63:32 */
+	uint32_t addr_high;
+	/** Reserved, must be zero */
+	uint32_t reserved;
+#endif
+};
 /** @} */
 
 /**
@@ -688,4 +743,20 @@ void sdhc_standard_capabilities_init(const struct device *dev);
  * @param dev Pointer to the host controller device.
  */
 void sdhc_standard_host_init(const struct device *dev);
+
+/**
+ * @brief Fill one ADMA2 descriptor line.
+ *
+ * @param desc Descriptor to fill.
+ * @param attr Attribute bits, see SDHC_ADMA2_DESC_*.
+ * @param addr Data address.
+ * @param len Data length in bytes, 1 to SDHC_ADMA2_DESC_MAX_LEN.
+ *
+ * @retval 0 Descriptor filled.
+ * @retval -EINVAL Length out of range.
+ * @retval -EINVAL Data ends above 4 GiB without
+ *         CONFIG_SDHC_STANDARD_CORE_ADMA2_64BIT.
+ */
+int sdhc_standard_adma2_desc_set(struct sdhc_adma2_descriptor *desc, uint16_t attr, uintptr_t addr,
+				 uint32_t len);
 #endif /* ZEPHYR_DRIVERS_SDHC_SDHC_STANDARD_CORE_H_ */
