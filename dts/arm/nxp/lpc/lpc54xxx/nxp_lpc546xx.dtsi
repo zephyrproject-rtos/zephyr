@@ -266,6 +266,18 @@
 			status = "disabled";
 		};
 
+		spifi: spi@40080000 {
+			compatible = "nxp,lpc-spifi";
+			reg = <0x40080000 0x1000>,
+			      <0x10000000 DT_SIZE_M(128)>;
+			reg-names = "control", "memory";
+			interrupts = <39 0>;
+			clocks = <&syscon MCUX_SPIFI_CLK>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		dma0: dma-controller@40082000 {
 			compatible = "nxp,lpc-dma";
 			reg = <0x40082000 0x1000>;
