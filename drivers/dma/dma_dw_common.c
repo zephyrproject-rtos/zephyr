@@ -14,6 +14,7 @@
 #include <zephyr/drivers/dma.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/cache.h>
 #include <soc.h>
 #include "dma_dw_common.h"
 
@@ -480,6 +481,8 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 	}
 
 	LOG_INF("%s: channel %d start", dev->name, channel);
+
+	sys_cache_data_flush_range(chan_data->lli, sizeof(struct dw_lli) * chan_data->lli_count);
 
 	struct dw_lli *lli = chan_data->lli_current;
 
