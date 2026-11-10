@@ -309,6 +309,11 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* On :zephyr:board:`stm32n6570_dk`, the WM8904 MCLK is now read from the SAI1_A MCLK output instead
+  of a fixed 11.294117 MHz clock, so applications using the codec must enable
+  :kconfig:option:`CONFIG_I2S`. Call :c:func:`i2s_configure` on ``sai1_a`` before
+  :c:func:`audio_codec_configure`, otherwise the codec fails with ``-EAGAIN``.
+
 Device Drivers and Devicetree
 *****************************
 
