@@ -8,9 +8,8 @@ compatible: "cdns,sdhc"
 include: [sdhc.yaml, reset-device.yaml]
 
 properties:
-  clock-frequency:
-    type: int
-    description: clock-frequency for SDHC
+  clocks:
+    required: true
 
   reg:
     required: true
