@@ -20,4 +20,12 @@
 			drive-strength = "DRV4";
 		};
 	};
+
+	dac0_default: dac0_default {
+		group1 {
+			/* output */
+			psels = <RX_PSEL(RX_PSEL_DAC, 4, 14)>;
+			renesas,analog-enable;
+		};
+	};
 };
