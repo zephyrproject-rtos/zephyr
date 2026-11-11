@@ -15,6 +15,8 @@ target_sources(app PRIVATE
 zephyr_sources_ifdef(CONFIG_LIBLC3 ${bap_broadcast_sink_path}/src/lc3.c)
 target_sources_ifdef(CONFIG_CHAN_METRICS_PRINT app PRIVATE
   ${bap_broadcast_sink_path}/src/chan_metrics.c)
+target_sources_ifdef(CONFIG_VS_FATAL_PRINT app PRIVATE
+  ${bap_broadcast_sink_path}/src/vs_fatal.c)
 
 if(CONFIG_USE_USB_AUDIO_OUTPUT)
   include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
