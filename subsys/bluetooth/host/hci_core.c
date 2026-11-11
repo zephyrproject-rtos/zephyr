@@ -226,6 +226,9 @@ struct cmd_data {
 	/** The state to update when command completes with success. */
 	struct bt_hci_cmd_state_set *state;
 
+	/** The address to cache as bt_dev.random_addr when command completes with success. */
+	const bt_addr_t *random_addr;
+
 	/** Used by bt_hci_cmd_send_sync. */
 	struct k_sem *sync;
 
@@ -283,6 +286,11 @@ void bt_hci_cmd_state_set_init(struct net_buf *buf,
 	state->val = val;
 	state->gen = NULL;
 	cmd(buf)->state = state;
+}
+
+void bt_hci_cmd_random_addr_set_init(struct net_buf *buf, const bt_addr_t *addr)
+{
+	cmd(buf)->random_addr = addr;
 }
 
 /* The command deadline. HCI matches a response to its command by position, so
@@ -601,6 +609,7 @@ static void cmd_buf_prepare(struct net_buf *buf)
 	cmd(buf)->err = 0U;
 	cmd(buf)->sync = NULL;
 	cmd(buf)->state = NULL;
+	cmd(buf)->random_addr = NULL;
 	cmd_op_clear(buf);
 }
 
@@ -4457,6 +4466,10 @@ static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_bu
 		if (update->gen == NULL || *update->gen == update->expected_gen) {
 			atomic_set_bit_to(update->target, update->bit, update->val);
 		}
+	}
+
+	if (cmd(buf)->random_addr != NULL && status == BT_HCI_ERR_SUCCESS) {
+		bt_addr_copy(&bt_dev.random_addr, cmd(buf)->random_addr);
 	}
 
 	/* If the command was synchronous wake up bt_hci_cmd_send_sync() */
