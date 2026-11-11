@@ -34,6 +34,7 @@
 		rtc = &rtc;
 		dmic0 = &dmic0;
 		i2s-tx0 = &i2s_tx0;
+		sdhc0 = &sdif;
 	};
 
 	/*
