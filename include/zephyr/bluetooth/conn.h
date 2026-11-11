@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 1.1.1
+ * @version 1.1.2
  * @ingroup bluetooth
  * @{
  */
@@ -2096,6 +2096,11 @@ int bt_conn_create_auto_stop(void);
  *
  *  @return 0 on success or negative error
  *  @return -EINVAL @p conn is not a valid @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection.
+ *  @return -EPERM The LTK was derived from a BR/EDR link key after this LE connection
+ *                 was created; it can only encrypt a new LE connection. A Central can
+ *                 pair again on this connection with @ref BT_SECURITY_FORCE_PAIR instead.
+ *                 A Peripheral gets this error with @ref BT_SECURITY_FORCE_PAIR as well,
+ *                 because it cannot send a Security Request on this connection.
  *  @return -EALREADY A Security Request is already in flight (one sent by the
  *                    peripheral has not yet been answered). It is left as-is and
  *                    the security level it carries is not changed.
