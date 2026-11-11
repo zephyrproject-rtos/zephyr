@@ -21,6 +21,10 @@ if(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 OR CONFIG_SOC_FAMILY_MICROCHIP_SAMA7 OR
     ${CONFIG_SOC_SERIES}.c
   )
 
+  zephyr_sources_ifdef(CONFIG_SOC_FAMILY_MICROCHIP_SAM9
+    clk-sam9x60-pll.c
+  )
+
   zephyr_sources_ifdef(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5
     clk-sama5d2-pll.c
   )
