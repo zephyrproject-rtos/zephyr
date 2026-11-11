@@ -26,7 +26,7 @@
 			clock-frequency = <8000000>;
 
 			/* one entry for every device at spi.dtsi */
-			cs-gpios = <&test_gpio 0 0>;
+			cs-gpios = <&test_gpio 0 0>, <&test_gpio 1 0>, <&test_gpio 2 0>;
 			status = "okay";
 
 			test_spi_arducam_mega: arducam-mega@0 {
@@ -34,6 +34,20 @@
 				reg = <0>;
 				spi-max-frequency = <5000000>;
 				status = "okay";
+			};
+
+			htpa-120x84@1 {
+				compatible = "heimann,htpa-120x84-camera";
+				reg = <1>;
+				spi-max-frequency = <5000000>;
+				calibration-flash = <&flashcontroller0>;
+			};
+
+			htpa-160x120@2 {
+				compatible = "heimann,htpa-160x120-camera";
+				reg = <2>;
+				spi-max-frequency = <5000000>;
+				calibration-flash = <&flashcontroller0>;
 			};
 		};
 	};
