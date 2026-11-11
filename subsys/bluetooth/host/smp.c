@@ -142,6 +142,7 @@ enum {
 	SMP_FLAG_BR_CONNECTED,	/* if BR/EDR channel is connected */
 	SMP_FLAG_BR_PAIR,	/* if should start BR/EDR pairing */
 	SMP_FLAG_CT2,		/* if should use H7 for keys derivation */
+	SMP_FLAG_BR_LTK,	/* if an LTK was derived over BR/EDR */
 	SMP_FLAG_BR_IRK,	/* if the peer's IRK was received over BR/EDR */
 
 	/* Total number of flags - must be at the end */
@@ -398,6 +399,36 @@ no_callbacks:
 #if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
 static uint8_t legacy_get_pair_method(struct bt_smp *smp, uint8_t remote_io);
 #endif
+
+/* Pairings over BR/EDR since boot that completed with a derived LTK. It
+ * saturates instead of wrapping: an LTK derived after that is refused on every
+ * LE ACL.
+ */
+static uint16_t ltk_derive_cnt;
+
+/* Core v7.0, Vol 3, Part H, 2.4.3.2: an LTK derived from a BR/EDR link key
+ * only encrypts LE ACLs created after the pairing over BR/EDR completed.
+ */
+static bool ltk_derived_later(const struct bt_conn *conn)
+{
+	const struct bt_keys *keys = conn->le.keys;
+
+	if (!IS_ENABLED(CONFIG_BT_SMP_DERIVE_LTK)) {
+		return false;
+	}
+
+	if (keys == NULL) {
+		keys = bt_keys_find(BT_KEYS_LTK_P256, conn->id, &conn->le.dst);
+	}
+
+	if ((keys == NULL) || ((keys->keys & BT_KEYS_LTK_P256) == 0U) ||
+	    (keys->ltk_derive_cnt == 0U)) {
+		return false;
+	}
+
+	return (keys->ltk_derive_cnt > conn->le.ltk_derive_cnt) ||
+	       (keys->ltk_derive_cnt == UINT16_MAX);
+}
 
 static bool smp_keys_check(struct bt_conn *conn)
 {
@@ -1082,11 +1113,62 @@ static void smp_br_store_irk(struct bt_smp_br *smp, const bt_addr_le_t *addr)
 		return;
 	}
 
+	/* A pairing over LE has replaced the derived LTK since, with its own IRK */
+	if (atomic_test_bit(smp->flags, SMP_FLAG_BR_LTK) && (keys->ltk_derive_cnt == 0U) &&
+	    ((keys->keys & BT_KEYS_IRK) != 0U)) {
+		return;
+	}
+
 	(void)memcpy(keys->irk.val, smp->irk, sizeof(keys->irk.val));
 	bt_keys_add_type(keys, BT_KEYS_IRK);
 
 	/* For an LE connection created since the identity address arrived */
 	smp_br_resolve_le_conns(smp, keys);
+}
+
+/* The device's LE key entry if it still holds the LTK that the pairing derived.
+ * A pairing over LE can have replaced it, and bt_unpair() can have removed it.
+ */
+static struct bt_keys *smp_br_derived_keys(struct bt_smp_br *smp)
+{
+	struct bt_conn *conn = smp->chan.chan.conn;
+	struct bt_keys *keys;
+	bt_addr_le_t addr;
+
+	if (!atomic_test_bit(smp->flags, SMP_FLAG_BR_LTK)) {
+		return NULL;
+	}
+
+	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
+	keys = bt_keys_find_addr(conn->id, &addr);
+
+	return ((keys != NULL) && (keys->ltk_derive_cnt == UINT16_MAX)) ? keys : NULL;
+}
+
+/* For a pairing that does not complete. The entry stays, an LE connection can
+ * reference it.
+ */
+static void smp_br_drop_derived_ltk(struct bt_smp_br *smp)
+{
+	struct bt_keys *keys = smp_br_derived_keys(smp);
+
+	if (keys == NULL) {
+		return;
+	}
+
+	/* A legacy LTK is in the same place. Keys of other types are from a
+	 * pairing over LE that has not finished distributing them.
+	 */
+	keys->keys &= ~(BT_KEYS_LTK_P256 | BT_KEYS_LTK);
+	keys->flags = 0U;
+
+	if (keys->keys == 0U) {
+		bt_keys_clear_keep_entry(keys);
+	} else {
+		keys->ltk_derive_cnt = 0U;
+		(void)memset(&keys->ltk, 0, sizeof(keys->ltk));
+		(void)bt_keys_store(keys);
+	}
 }
 
 static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
@@ -1101,6 +1183,16 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 	 * and is of public type.
 	 */
 	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
+
+	keys = smp_br_derived_keys(smp);
+	if ((status == 0U) && (keys != NULL)) {
+		/* From now on the LTK can be used, on LE ACLs created from now on */
+		if (ltk_derive_cnt < UINT16_MAX) {
+			ltk_derive_cnt++;
+		}
+
+		keys->ltk_derive_cnt = ltk_derive_cnt;
+	}
 
 	if ((status == 0U) && atomic_test_bit(smp->flags, SMP_FLAG_BR_IRK)) {
 		smp_br_store_irk(smp, &addr);
@@ -1206,6 +1298,8 @@ static void bt_smp_br_disconnected(struct bt_l2cap_chan *chan)
 	(void)k_work_cancel_delayable(&smp->work);
 	(void)k_work_cancel(&smp->sent_work);
 
+	smp_br_drop_derived_ltk(smp);
+
 	(void)memset(smp, 0, sizeof(*smp));
 }
 
@@ -1259,7 +1353,7 @@ static void smp_br_derive_ltk(struct bt_smp_br *smp)
 		bt_keys_clear_keep_entry(keys);
 	}
 
-	keys = bt_keys_get_type(BT_KEYS_LTK_P256, conn->id, &addr);
+	keys = bt_keys_get_addr(conn->id, &addr);
 	if (!keys) {
 		LOG_ERR("Unable to get keys for %s", bt_addr_le_str(&addr));
 		return;
@@ -1309,6 +1403,13 @@ static void smp_br_derive_ltk(struct bt_smp_br *smp)
 	} else {
 		keys->flags &= ~BT_KEYS_SC;
 	}
+
+	/* Not to be used before the pairing completes. The LTK is never found
+	 * without this: nothing between here and bt_keys_add_type() can block.
+	 */
+	keys->ltk_derive_cnt = UINT16_MAX;
+	bt_keys_add_type(keys, BT_KEYS_LTK_P256);
+	atomic_set_bit(smp->flags, SMP_FLAG_BR_LTK);
 
 	LOG_DBG("LTK derived from LinkKey");
 }
@@ -1740,11 +1841,6 @@ static uint8_t smp_br_ident_addr_info(struct bt_smp_br *smp,
 
 	/* if all keys were distributed, pairing is done */
 	if (!smp->local_dist && !smp->remote_dist) {
-		/* TODO: consider the follow cases (BLE to BR derivation need to consider them too):
-		 * (1) the ble connection is already encrypted, then the new LTK is derived.
-		 * (2) the ble connection is not encrypted, the LTK is derived,
-		 *     how to trigger the BLE encryption.
-		 */
 		smp_pairing_br_complete(smp, 0);
 	}
 
@@ -1775,6 +1871,8 @@ static int smp_br_error(struct bt_smp_br *smp, uint8_t reason)
 {
 	struct bt_smp_pairing_fail *rsp;
 	struct net_buf *buf;
+
+	smp_br_drop_derived_ltk(smp);
 
 	/* reset context and report */
 	smp_br_reset(smp);
@@ -3173,6 +3271,11 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 		return true;
 	}
 
+	if (ediv == 0U && rand == 0U && ltk_derived_later(conn)) {
+		LOG_WRN("LTK derived after this LE ACL was created");
+		goto no_key;
+	}
+
 	if (!conn->le.keys) {
 		conn->le.keys = bt_keys_find(BT_KEYS_LTK_P256, conn->id,
 					     &conn->le.dst);
@@ -3213,6 +3316,7 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 	}
 #endif /* !CONFIG_BT_SMP_SC_PAIR_ONLY */
 
+no_key:
 	if (atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ)) {
 		/* Notify higher level that security failed if security was
 		 * initiated by peripheral.
@@ -3270,8 +3374,14 @@ static int smp_send_security_req(struct bt_conn *conn)
 	 */
 	k_sched_lock();
 
-	/* early verify if required sec level if reachable */
-	if (!(sec_level_reachable(smp) || smp_keys_check(conn))) {
+	if (ltk_derived_later(conn)) {
+		/* Also with BT_SECURITY_FORCE_PAIR: whether to pair is up to
+		 * the Central, which can encrypt with the derived LTK instead.
+		 * A Security Request sent before the derivation stays as it is.
+		 */
+		err = atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ) ? -EALREADY : -EPERM;
+	} else if (!(sec_level_reachable(smp) || smp_keys_check(conn))) {
+		/* early verify if required sec level if reachable */
 		err = -EINVAL;
 	} else if (conn->le.keys == NULL) {
 		conn->le.keys = bt_keys_get_addr(conn->id, &conn->le.dst);
@@ -4530,6 +4640,11 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 	    !(conn->le.keys->keys & BT_KEYS_LTK_P256)) {
 		LOG_INF("New auth requirements: 0x%x, repairing", auth);
 		goto pair;
+	}
+
+	if (ltk_derived_later(conn)) {
+		LOG_WRN("LTK derived after this LE ACL was created");
+		return BT_SMP_ERR_PAIRING_NOTSUPP;
 	}
 
 	if (bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
@@ -6183,6 +6298,12 @@ int bt_smp_start_security(struct bt_conn *conn)
 			return smp_send_pairing_req(conn);
 		}
 
+		/* The LE ACL has to be re-created first */
+		if (ltk_derived_later(conn)) {
+			k_sched_unlock();
+			return -EPERM;
+		}
+
 		/* LE SC LTK and legacy central LTK are stored in same place */
 		ltk = conn->le.keys->ltk;
 		enc_size = conn->le.keys->enc_size;
@@ -6290,6 +6411,8 @@ void bt_smp_update_keys(struct bt_conn *conn)
 				     sizeof(conn->le.keys->ltk.rand));
 			(void)memset(conn->le.keys->ltk.ediv, 0,
 				     sizeof(conn->le.keys->ltk.ediv));
+			/* No longer an LTK derived over BR/EDR, if it was one */
+			conn->le.keys->ltk_derive_cnt = 0U;
 		} else if (IS_ENABLED(CONFIG_BT_LOG_SNIFFER_INFO)) {
 			uint8_t ltk[16];
 
@@ -6323,6 +6446,11 @@ static int bt_smp_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
 		smp->chan.chan.ops = &ops;
 
 		*chan = &smp->chan.chan;
+
+		if (IS_ENABLED(CONFIG_BT_SMP_DERIVE_LTK)) {
+			/* An LTK derived from now on is not for this LE ACL */
+			conn->le.ltk_derive_cnt = ltk_derive_cnt;
+		}
 
 		return 0;
 	}

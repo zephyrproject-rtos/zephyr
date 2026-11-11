@@ -80,6 +80,11 @@ struct bt_keys {
 	uint8_t id;
 	bt_addr_le_t addr;
 	uint8_t state;
+	/* Not in the settings. For an LTK derived from a BR/EDR link key: the
+	 * number of pairings over BR/EDR since boot that derived one, when this
+	 * one completed, or UINT16_MAX while it is in progress. 0 for other LTKs.
+	 */
+	uint16_t ltk_derive_cnt;
 	uint8_t storage_start[0] __aligned(sizeof(void *));
 	/* cfg_version and cfg_flags total 4 octets to maintain struct alignment */
 	uint8_t cfg_version;
