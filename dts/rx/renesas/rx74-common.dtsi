@@ -516,6 +516,26 @@
 			};
 		};
 
+		dac0: dac@87833000 {
+			compatible = "renesas,rx-dac-b";
+			reg = <0x87833000 0x100>;
+			channel = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		dac1: dac@87833100 {
+			compatible = "renesas,rx-dac-b";
+			reg = <0x87833100 0x100>;
+			channel = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		ioport0: gpio@87c00000 {
 			compatible = "renesas,rx-gpio-ioport";
 			reg = <0x87c00000 0x20>;
