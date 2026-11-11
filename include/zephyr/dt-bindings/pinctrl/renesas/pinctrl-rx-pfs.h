@@ -47,6 +47,8 @@
 #define RX_PSEL_POEG              0x08
 /** @brief Pin function selector: ADC */
 #define RX_PSEL_ADC               0x09
+/** @brief Pin function selector: DAC */
+#define RX_PSEL_DAC               0x09
 /** @brief Pin function selector: SCI channel 0 */
 #define RX_PSEL_SCI_0             0x0A
 /** @brief Pin function selector: SCI channel 2 */
