@@ -10,6 +10,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/gpio/microchip-sam-gpio.h>
 #include <dt-bindings/input/input-event-codes.h>
+#include <dt-bindings/sam/sama5d2/sama5d2-pinctrl.h>
 #include <microchip/sam/sama5/sama5d2/sama5d27som1.dtsi>
 
 / {
@@ -65,6 +66,16 @@
 	status = "okay";
 };
 
+&pinctrl {
+	pinctrl_uart1_default: pinctrl_uart1_default {
+		group1 {
+			pinmux = <PIN_PD2__URXD1>,
+				 <PIN_PD3__UTXD1>;
+			bias-disable;
+		};
+	};
+};
+
 &pit {
 	clock-frequency = <DT_FREQ_K(5125)>;
 	status = "okay";
@@ -81,4 +92,6 @@
 &uart1 {
 	current-speed = <115200>;
 	status = "okay";
+	pinctrl-0 = <&pinctrl_uart1_default>;
+	pinctrl-names = "default";
 };
