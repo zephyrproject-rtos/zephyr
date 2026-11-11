@@ -12,6 +12,7 @@ toolchain:
 ram: 128
 supported:
   - crypto
+  - gpio
   - rtc
   - shell
   - uart
