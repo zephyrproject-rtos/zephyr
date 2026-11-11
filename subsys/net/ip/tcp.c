@@ -5579,6 +5579,46 @@ out:
 	return verdict;
 }
 
+int net_tcp_free_unused(struct net_context *context)
+{
+	struct tcp *conn = context->tcp;
+	int ret = 0;
+
+	if (conn == NULL) {
+		return -ENOENT;
+	}
+
+	k_mutex_lock(&tcp_lock, K_FOREVER);
+
+	if (conn->context != context) {
+		ret = -ENOENT;
+		goto out;
+	}
+
+	/* Only a connection still as tcp_conn_alloc() left it: nothing
+	 * registered, sent, queued or armed, and referenced only by its
+	 * context.
+	 */
+	if (conn->state != TCP_LISTEN || conn->in_connect || atomic_get(&conn->ref_count) != 1 ||
+	    context->conn_handler != NULL) {
+		NET_WARN("[%p] Used natively, not freed", conn);
+		ret = -EBUSY;
+		goto out;
+	}
+
+	sys_slist_find_and_remove(&tcp_conns, &conn->next);
+	conn->context = NULL;
+	context->tcp = NULL;
+
+	NET_DBG("[%p] Freed unused", conn);
+
+	k_mem_slab_free(&tcp_conns_slab, (void *)conn);
+out:
+	k_mutex_unlock(&tcp_lock);
+
+	return ret;
+}
+
 /* Active connection close: send FIN and go to FIN_WAIT_1 state */
 int net_tcp_put(struct net_context *context, bool force_close)
 {
