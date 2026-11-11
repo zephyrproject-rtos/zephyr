@@ -190,7 +190,10 @@ static void le_set_cig_params(struct net_buf *buf, struct net_buf **evt, uint8_t
 	rp->handle[0] = sys_cpu_to_le16(CIS_HANDLE);
 }
 
-/* The only CIS request in these tests is one the controller refuses to accept */
+/* BT_HCI_ERR_* status that the controller answers LE Accept CIS Request with */
+static uint8_t accept_cis_hci_status;
+static K_SEM_DEFINE(accept_cis_sem, 0, 1);
+
 static void le_accept_cis(struct net_buf *buf, struct net_buf **evt, uint8_t len, uint16_t opcode)
 {
 	struct bt_hci_evt_cmd_status *cs;
@@ -200,9 +203,11 @@ static void le_accept_cis(struct net_buf *buf, struct net_buf **evt, uint8_t len
 	*evt = bt_buf_get_evt(BT_HCI_EVT_CMD_STATUS, false, K_FOREVER);
 	evt_create(*evt, BT_HCI_EVT_CMD_STATUS, sizeof(*cs));
 	cs = net_buf_add(*evt, sizeof(*cs));
-	cs->status = BT_HCI_ERR_CMD_DISALLOWED;
+	cs->status = accept_cis_hci_status;
 	cs->ncmd = 1U;
 	cs->opcode = sys_cpu_to_le16(opcode);
+
+	k_sem_give(&accept_cis_sem);
 }
 
 static const struct cmd_handler cmds[] = {
@@ -449,34 +454,41 @@ static struct bt_iso_chan iso_chan = {
 	.qos = &iso_qos,
 };
 
+static void cis_established_evt(uint16_t handle)
+{
+	const struct bt_hci_evt_le_cis_established evt = {
+		.status = BT_HCI_ERR_SUCCESS,
+		.conn_handle = sys_cpu_to_le16(handle),
+		.c_phy = BT_HCI_LE_PHY_1M,
+		.p_phy = BT_HCI_LE_PHY_1M,
+		.nse = 1U,
+		.c_bn = 1U,
+		.p_bn = 1U,
+		.c_ft = 1U,
+		.p_ft = 1U,
+		.c_max_pdu = sys_cpu_to_le16(ISO_MAX_SDU_SIZE),
+		.p_max_pdu = sys_cpu_to_le16(ISO_MAX_SDU_SIZE),
+		.interval = sys_cpu_to_le16(BT_ISO_ISO_INTERVAL_MIN),
+	};
+
+	le_meta_event(BT_HCI_EVT_LE_CIS_ESTABLISHED, &evt, sizeof(evt));
+}
+
 static void connect_cis(void)
 {
 	const struct bt_iso_connect_param param = {
 		.acl = acl,
 		.iso_chan = &iso_chan,
 	};
-	struct bt_hci_evt_le_cis_established evt = {
-		.status = BT_HCI_ERR_SUCCESS,
-		.conn_handle = sys_cpu_to_le16(CIS_HANDLE),
-		.c_phy = BT_HCI_LE_PHY_1M,
-		.p_phy = BT_HCI_LE_PHY_1M,
-		.nse = 1U,
-		.c_bn = 1U,
-		.c_ft = 1U,
-		.p_ft = 1U,
-		.c_max_pdu = sys_cpu_to_le16(ISO_MAX_SDU_SIZE),
-		.interval = sys_cpu_to_le16(BT_ISO_ISO_INTERVAL_MIN),
-	};
 
 	zassert_ok(bt_iso_chan_connect(&param, 1U), "Connecting the CIS failed");
 
-	le_meta_event(BT_HCI_EVT_LE_CIS_ESTABLISHED, &evt, sizeof(evt));
+	cis_established_evt(CIS_HANDLE);
 
 	zassert_ok(k_sem_take(&iso_connected_sem, K_SECONDS(1)), "No CIS");
 }
 
-/* The peer takes the CIS down, the ACL connection stays */
-static void disconnect_cis(void)
+static void cis_disconn_complete_evt(uint16_t handle)
 {
 	const struct device *dev = DEVICE_DT_GET(DT_DRV_INST(0));
 	struct bt_hci_evt_disconn_complete *evt;
@@ -486,9 +498,15 @@ static void disconnect_cis(void)
 	evt_create(buf, BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*evt));
 	evt = net_buf_add(buf, sizeof(*evt));
 	evt->status = BT_HCI_ERR_SUCCESS;
-	evt->handle = sys_cpu_to_le16(CIS_HANDLE);
+	evt->handle = sys_cpu_to_le16(handle);
 	evt->reason = BT_HCI_ERR_REMOTE_USER_TERM_CONN;
 	bt_hci_recv(dev, buf);
+}
+
+/* The peer takes the CIS down, the ACL connection stays */
+static void disconnect_cis(void)
+{
+	cis_disconn_complete_evt(CIS_HANDLE);
 
 	zassert_ok(k_sem_take(&iso_disconnected_sem, K_SECONDS(1)), "The CIS stayed connected");
 }
@@ -677,6 +695,7 @@ static ZTEST(iso_tx, test_unacked_sdu_on_disable)
 		      send_failed_count);
 }
 
+static K_SEM_DEFINE(peer_cis_connected_sem, 0, 1);
 static K_SEM_DEFINE(peer_cis_disconnected_sem, 0, 1);
 static uint8_t peer_cis_reason;
 
@@ -684,7 +703,7 @@ static void peer_cis_connected(struct bt_iso_chan *chan)
 {
 	ARG_UNUSED(chan);
 
-	zassert_unreachable("A refused CIS reported as connected");
+	k_sem_give(&peer_cis_connected_sem);
 }
 
 static void peer_cis_disconnected(struct bt_iso_chan *chan, uint8_t reason)
@@ -700,8 +719,15 @@ static struct bt_iso_chan_ops peer_cis_ops = {
 	.disconnected = peer_cis_disconnected,
 };
 
+static struct bt_iso_chan_io_qos peer_cis_tx_qos;
+
+static struct bt_iso_chan_qos peer_cis_qos = {
+	.tx = &peer_cis_tx_qos,
+};
+
 static struct bt_iso_chan peer_cis_chan = {
 	.ops = &peer_cis_ops,
+	.qos = &peer_cis_qos,
 };
 
 static int peer_cis_accept(const struct bt_iso_accept_info *info, struct bt_iso_chan **chan)
@@ -725,6 +751,12 @@ static void cis_accept_before(void *fixture)
 		start();
 	}
 
+	k_sem_reset(&iso_pkt_sem);
+	iso_pkt_count = 0U;
+	k_sem_reset(&iso_connected_sem);
+	k_sem_reset(&iso_disconnected_sem);
+	k_sem_reset(&accept_cis_sem);
+	k_sem_reset(&peer_cis_connected_sem);
 	k_sem_reset(&peer_cis_disconnected_sem);
 	zassert_ok(bt_iso_server_register(&peer_cis_server), "Registering the server failed");
 }
@@ -738,6 +770,26 @@ static void cis_accept_after(void *fixture)
 
 ZTEST_SUITE(iso_cis_accept, NULL, NULL, cis_accept_before, cis_accept_after, NULL);
 
+static void request_peer_cis(void)
+{
+	const struct bt_hci_evt_le_cis_req evt = {
+		.acl_handle = sys_cpu_to_le16(ACL_HANDLE),
+		.cis_handle = sys_cpu_to_le16(PEER_CIS_HANDLE),
+	};
+
+	le_meta_event(BT_HCI_EVT_LE_CIS_REQ, &evt, sizeof(evt));
+}
+
+static void establish_peer_cis(void)
+{
+	accept_cis_hci_status = BT_HCI_ERR_SUCCESS;
+	request_peer_cis();
+	zassert_ok(k_sem_take(&accept_cis_sem, EVENT_TIMEOUT), "CIS request not accepted");
+
+	cis_established_evt(PEER_CIS_HANDLE);
+	zassert_ok(k_sem_take(&peer_cis_connected_sem, EVENT_TIMEOUT), "No CIS from the peer");
+}
+
 /* The application already has the channel when the controller refuses the CIS.
  * It gets the disconnected callback, and the channel is detached from the
  * connection object. Requesting as many times as there are objects shows that
@@ -745,13 +797,10 @@ ZTEST_SUITE(iso_cis_accept, NULL, NULL, cis_accept_before, cis_accept_after, NUL
  */
 static ZTEST(iso_cis_accept, test_accept_refused)
 {
-	const struct bt_hci_evt_le_cis_req evt = {
-		.acl_handle = sys_cpu_to_le16(ACL_HANDLE),
-		.cis_handle = sys_cpu_to_le16(PEER_CIS_HANDLE),
-	};
+	accept_cis_hci_status = BT_HCI_ERR_CMD_DISALLOWED;
 
 	for (uint8_t round = 0U; round < CONFIG_BT_ISO_MAX_CHAN; round++) {
-		le_meta_event(BT_HCI_EVT_LE_CIS_REQ, &evt, sizeof(evt));
+		request_peer_cis();
 
 		zassert_ok(k_sem_take(&peer_cis_disconnected_sem, EVENT_TIMEOUT),
 			   "Round %u: no disconnected callback for the refused CIS", round);
@@ -761,4 +810,43 @@ static ZTEST(iso_cis_accept, test_accept_refused)
 		zassert_equal(peer_cis_chan.state, BT_ISO_STATE_DISCONNECTED,
 			      "Round %u: channel in state %u", round, peer_cis_chan.state);
 	}
+
+	zassert_equal(k_sem_count_get(&peer_cis_connected_sem), 0U,
+		      "A refused CIS reported as connected");
+}
+
+/* Bringing Bluetooth up again also takes the workqueue past what bt_disable()
+ * left for it, which must not call the disconnected callback again.
+ */
+static ZTEST(iso_cis_accept, test_reference_kept_past_disconnection)
+{
+	struct bt_conn *kept;
+
+	establish_peer_cis();
+	kept = bt_conn_ref(peer_cis_chan.iso);
+
+	cis_disconn_complete_evt(PEER_CIS_HANDLE);
+	zassert_ok(k_sem_take(&peer_cis_disconnected_sem, EVENT_TIMEOUT), "CIS stayed connected");
+	zassert_is_null(peer_cis_chan.iso, "Channel still attached");
+
+	stop();
+	start();
+
+	zassert_equal(k_sem_count_get(&peer_cis_disconnected_sem), 0U,
+		      "Disconnected callback called again");
+	bt_conn_unref(kept);
+}
+
+/* A refused CIS leaves a released connection object without a channel, and
+ * connecting a central CIS goes through every object in the pool.
+ */
+static ZTEST(iso_cis_accept, test_connect_after_refused)
+{
+	accept_cis_hci_status = BT_HCI_ERR_CMD_DISALLOWED;
+	request_peer_cis();
+	zassert_ok(k_sem_take(&peer_cis_disconnected_sem, EVENT_TIMEOUT),
+		   "No disconnected callback for the refused CIS");
+
+	connect_cis();
+	disconnect_cis();
 }
