@@ -342,3 +342,13 @@
 		};
 	};
 };
+
+&dac0 {
+	has-internal-output;
+	has-output-amplifier;
+};
+
+&dac1 {
+	has-internal-output;
+	has-output-amplifier;
+};
