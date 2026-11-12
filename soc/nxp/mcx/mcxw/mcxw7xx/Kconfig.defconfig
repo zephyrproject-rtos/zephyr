@@ -121,6 +121,9 @@ endif
 config WUC
 	default y if DT_HAS_NXP_WUC_WUU_ENABLED
 
+configdefault POWER_DOMAIN
+	default y if PM_DEVICE && (SOC_MCXW716C || SOC_MCXW727C)
+
 if SOC_MCXW70AC && PM
 
 # Not every peripheral keeps its registers in Deep Sleep on MCXW70: the devices
