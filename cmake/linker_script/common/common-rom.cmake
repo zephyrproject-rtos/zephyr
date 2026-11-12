@@ -240,6 +240,7 @@ endif()
 
 if(CONFIG_SNMP)
   zephyr_iterable_section(NAME snmp_object KVMA RAM_REGION GROUP RODATA_REGION)
+  zephyr_iterable_section(NAME snmp_capability KVMA RAM_REGION GROUP RODATA_REGION)
 endif()
 
 if(CONFIG_NET_MGMT)
