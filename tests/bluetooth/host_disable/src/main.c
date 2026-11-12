@@ -11,6 +11,7 @@
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/buf.h>
+#include <zephyr/bluetooth/classic/classic.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/hci.h>
@@ -105,8 +106,8 @@ static void read_local_features(struct net_buf *buf, struct net_buf **evt, uint8
 	rp = cmd_complete(evt, sizeof(*rp), opcode);
 	rp->status = BT_HCI_ERR_SUCCESS;
 	(void)memset(rp->features, 0, sizeof(rp->features));
-	/* LE supported and BR/EDR not supported. */
-	rp->features[4] = BIT(5) | BIT(6);
+	/* LE supported, and BR/EDR not supported without CONFIG_BT_CLASSIC */
+	rp->features[4] = BIT(6) | (IS_ENABLED(CONFIG_BT_CLASSIC) ? 0U : BIT(5));
 }
 
 static void read_supported_commands(struct net_buf *buf, struct net_buf **evt, uint8_t len,
@@ -181,7 +182,8 @@ static void le_read_supp_states(struct net_buf *buf, struct net_buf **evt, uint8
 #define TEST_OP_LONG_RSP BT_OP(BT_OGF_VS, 0x03ff)
 #define LONG_RSP_SIZE    200U
 
-BUILD_ASSERT(LONG_RSP_SIZE > CONFIG_BT_BUF_EVT_RX_SIZE);
+BUILD_ASSERT(IS_ENABLED(CONFIG_BT_EXT_ADV) || IS_ENABLED(CONFIG_BT_CLASSIC) ||
+	     LONG_RSP_SIZE > CONFIG_BT_BUF_EVT_RX_SIZE);
 
 /* A vendor command that the driver takes a while to send, as one does that has
  * to wait for the controller to take it.
@@ -286,6 +288,9 @@ static K_SEM_DEFINE(data_sem, 0, K_SEM_MAX_LIMIT);
  */
 static k_timeout_t reset_rsp_delay;
 
+/* The status that the controller responds to a reset with */
+static uint8_t reset_status;
+
 static void reset_rsp_handler(struct k_work *work)
 {
 	const struct device *dev = DEVICE_DT_GET(DT_DRV_INST(0));
@@ -300,11 +305,22 @@ static void reset_rsp_handler(struct k_work *work)
 static K_WORK_DELAYABLE_DEFINE(reset_rsp_work, reset_rsp_handler);
 
 /* How long the controller takes to respond to a disconnect command, what it
- * responds with, and the connection that the command was for.
+ * responds with, and the connection that the command was for. The controller
+ * can also report that connection as disconnected while the transport is being
+ * closed, as one that has not been reset does.
  */
 static k_timeout_t disconnect_rsp_delay;
 static uint8_t disconnect_status;
 static uint16_t disconnect_handle;
+static bool disconnect_at_close;
+
+/* The controller delivers an advertising report when the transport is opened,
+ * as one that open() does not reset does while it goes on scanning.
+ */
+static bool adv_report_at_open;
+
+/* The same with an inquiry result, for a controller that goes on with an inquiry */
+static bool inquiry_result_at_open;
 
 /* Whether the transport was still open when the disconnect command arrived */
 static bool disconnect_before_close;
@@ -466,6 +482,15 @@ static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 	if (opcode == BT_HCI_OP_RESET) {
 		reset_count++;
 
+		if (reset_status != BT_HCI_ERR_SUCCESS) {
+			struct bt_hci_evt_cc_status *rp;
+
+			rp = cmd_complete(&evt, sizeof(*rp), opcode);
+			rp->status = reset_status;
+			bt_hci_recv(dev, evt);
+			return;
+		}
+
 		if (!K_TIMEOUT_EQ(reset_rsp_delay, K_NO_WAIT)) {
 			(void)k_work_schedule(&reset_rsp_work, reset_rsp_delay);
 			return;
@@ -484,6 +509,38 @@ static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 	bt_hci_recv(dev, evt);
 }
 
+static void adv_report_recv(const struct device *dev)
+{
+	struct bt_hci_evt_le_advertising_info *info;
+	struct bt_hci_evt_le_meta_event *meta;
+	struct net_buf *buf;
+
+	buf = bt_buf_get_evt(BT_HCI_EVT_LE_META_EVENT, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_LE_META_EVENT, sizeof(*meta) + 2U + sizeof(*info));
+	meta = net_buf_add(buf, sizeof(*meta));
+	meta->subevent = BT_HCI_EVT_LE_ADVERTISING_REPORT;
+	net_buf_add_u8(buf, 1U);
+	info = net_buf_add(buf, sizeof(*info));
+	(void)memset(info, 0, sizeof(*info));
+	info->evt_type = BT_GAP_ADV_TYPE_ADV_NONCONN_IND;
+	info->addr.type = BT_ADDR_LE_RANDOM;
+	net_buf_add_u8(buf, 0U);
+	bt_hci_recv(dev, buf);
+}
+
+static void inquiry_result_recv(const struct device *dev)
+{
+	struct bt_hci_evt_inquiry_result_with_rssi *result;
+	struct net_buf *buf;
+
+	buf = bt_buf_get_evt(BT_HCI_EVT_INQUIRY_RESULT_WITH_RSSI, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_INQUIRY_RESULT_WITH_RSSI, 1U + sizeof(*result));
+	net_buf_add_u8(buf, 1U);
+	result = net_buf_add(buf, sizeof(*result));
+	(void)memset(result, 0, sizeof(*result));
+	bt_hci_recv(dev, buf);
+}
+
 /* With CONFIG_BT_WAIT_NOP, the Host sends the first command only after the
  * controller has given it a command credit. This fake controller does so
  * with a Command Complete event with the opcode BT_OP_NOP, except when it is
@@ -498,17 +555,27 @@ static int driver_open(const struct device *dev)
 		bt_hci_recv(dev, evt);
 	}
 
+	if (adv_report_at_open) {
+		adv_report_recv(dev);
+	}
+
+	if (inquiry_result_at_open) {
+		inquiry_result_recv(dev);
+	}
+
 	return 0;
 }
 
 static __maybe_unused int driver_close(const struct device *dev)
 {
-	ARG_UNUSED(dev);
-
 	close_count++;
 
 	/* A response that has not been delivered is lost with the transport */
 	(void)k_work_cancel_delayable(&conn_update_rsp_work);
+
+	if (disconnect_at_close) {
+		disconn_complete_recv(dev);
+	}
 
 	return close_err;
 }
@@ -587,8 +654,12 @@ static void before(void *fixture)
 	silent = false;
 	data_err = 0;
 	reset_rsp_delay = K_NO_WAIT;
+	reset_status = BT_HCI_ERR_SUCCESS;
 	disconnect_rsp_delay = K_NO_WAIT;
 	disconnect_status = BT_HCI_ERR_SUCCESS;
+	disconnect_at_close = false;
+	adv_report_at_open = false;
+	inquiry_result_at_open = false;
 	if (!bt_is_ready()) {
 		zassert_ok(bt_enable(NULL), "Bluetooth init failed");
 	}
@@ -630,8 +701,8 @@ static ZTEST(bt_disable, test_command_response_too_long)
 	struct net_buf *rsp = NULL;
 	int err;
 
-	/* The commands of extended advertising make the buffers long enough */
-	if (IS_ENABLED(CONFIG_BT_EXT_ADV)) {
+	/* The commands of extended advertising and of BR/EDR make the buffers long enough */
+	if (IS_ENABLED(CONFIG_BT_EXT_ADV) || IS_ENABLED(CONFIG_BT_CLASSIC)) {
 		ztest_test_skip();
 	}
 
@@ -692,6 +763,176 @@ static ZTEST(bt_disable, test_close_failure)
 	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
 	zassert_true(bt_is_ready(), "Bluetooth is not ready after init");
 }
+
+/* bt_disable() with a controller that cannot be reset closes the transport and
+ * says so.
+ */
+static void disable_reset_fails(void)
+{
+	int err = bt_disable();
+
+	zassert_equal(err, -EHOSTDOWN, "bt_disable() gave %d (!= %d)", err, -EHOSTDOWN);
+}
+
+/* A controller that fails the reset does not keep Bluetooth from being
+ * disabled: the Host has torn down its advertising sets by then, so it goes on
+ * and closes the transport instead of claiming to be ready again. The caller is
+ * told, as the controller may go on advertising, and bt_enable() resets the
+ * controller once more.
+ */
+static ZTEST(bt_disable, test_reset_failure)
+{
+	int err;
+
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	if (IS_ENABLED(CONFIG_BT_BROADCASTER)) {
+		zassert_ok(bt_le_adv_start(BT_LE_ADV_NCONN, NULL, 0U, NULL, 0U),
+			   "Advertising failed to start");
+	}
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	disable_reset_fails();
+	zassert_equal(reset_count, 1U, "The controller was reset %u times", reset_count);
+	zassert_equal(close_count, 1U, "close() was called %u times", close_count);
+	zassert_false(bt_is_ready(), "Bluetooth is ready after a disable");
+
+	err = bt_disable();
+	zassert_equal(err, -EALREADY, "bt_disable() gave %d (!= %d)", err, -EALREADY);
+
+	reset_status = BT_HCI_ERR_SUCCESS;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	zassert_equal(reset_count, 2U, "The controller was reset %u times", reset_count);
+	zassert_true(bt_is_ready(), "Bluetooth is not ready after init");
+}
+
+/* A failed close goes before a failed reset: Bluetooth is not disabled yet, and
+ * the disable can be tried again.
+ */
+static ZTEST(bt_disable, test_reset_failure_close_failure)
+{
+	int err;
+
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	close_err = -EIO;
+	err = bt_disable();
+	zassert_equal(err, -EIO, "bt_disable() gave %d (!= %d)", err, -EIO);
+	zassert_false(bt_is_ready(), "Bluetooth is ready after a failed disable");
+
+	close_err = 0;
+	disable_reset_fails();
+	zassert_equal(reset_count, 2U, "The controller was reset %u times", reset_count);
+	zassert_equal(close_count, 2U, "close() was called %u times", close_count);
+
+	reset_status = BT_HCI_ERR_SUCCESS;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	zassert_true(bt_is_ready(), "Bluetooth is not ready after init");
+}
+
+/* A controller that fails the reset when Bluetooth is enabled leaves the
+ * transport open. bt_disable() closes it although the controller fails the
+ * reset again, so that the enable can be tried once more.
+ */
+static ZTEST(bt_disable, test_enable_reset_failure)
+{
+	int err;
+
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	err = bt_enable(NULL);
+	zassert_equal(err, -EIO, "bt_enable() gave %d (!= %d)", err, -EIO);
+	zassert_false(bt_is_ready(), "Bluetooth is ready after a failed init");
+
+	disable_reset_fails();
+	zassert_equal(close_count, 2U, "close() was called %u times", close_count);
+
+	reset_status = BT_HCI_ERR_SUCCESS;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	zassert_true(bt_is_ready(), "Bluetooth is not ready after init");
+}
+
+#if defined(CONFIG_BT_OBSERVER)
+static atomic_t scan_report_count;
+
+static void scan_report(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
+			struct net_buf_simple *buf)
+{
+	ARG_UNUSED(addr);
+	ARG_UNUSED(rssi);
+	ARG_UNUSED(adv_type);
+	ARG_UNUSED(buf);
+
+	atomic_inc(&scan_report_count);
+}
+
+/* A controller that could not be reset goes on scanning, and if open() does not
+ * reset it either it delivers a report before bt_enable() does. The scan that
+ * the report belongs to ended with the disable, and its callback must not run.
+ */
+static ZTEST(bt_disable, test_scan_report_after_reset_failure)
+{
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(bt_le_scan_start(BT_LE_SCAN_PASSIVE, scan_report), "Scanning failed to start");
+	atomic_clear(&scan_report_count);
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	disable_reset_fails();
+
+	/* The Host goes on to process the report during the reset */
+	reset_status = BT_HCI_ERR_SUCCESS;
+	reset_rsp_delay = K_MSEC(20);
+	adv_report_at_open = true;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+
+	zassert_equal(atomic_get(&scan_report_count), 0, "The scan callback ran %ld times",
+		      (long)atomic_get(&scan_report_count));
+}
+#endif /* CONFIG_BT_OBSERVER */
+
+#if defined(CONFIG_BT_CLASSIC)
+/* A controller that could not be reset goes on with an inquiry. The memory for
+ * the results belongs to the application again once Bluetooth is disabled, so
+ * the Host must not write a result to it that arrives before the next reset.
+ */
+static ZTEST(bt_disable, test_inquiry_result_after_reset_failure)
+{
+	static struct bt_br_discovery_result results[1];
+	static struct bt_br_discovery_result released[1];
+	const struct bt_br_discovery_param param = {
+		.length = 0x30U,
+	};
+
+	zassert_ok(bt_br_discovery_start(&param, results, ARRAY_SIZE(results)),
+		   "Discovery failed to start");
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	disable_reset_fails();
+	(void)memset(results, 0xAA, sizeof(results));
+	(void)memset(released, 0xAA, sizeof(released));
+
+	/* The Host goes on to process the result during the reset */
+	reset_status = BT_HCI_ERR_SUCCESS;
+	reset_rsp_delay = K_MSEC(20);
+	inquiry_result_at_open = true;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+
+	zassert_mem_equal(results, released, sizeof(results), "The Host wrote a result");
+}
+#endif /* CONFIG_BT_CLASSIC */
 
 static ZTEST(bt_disable, test_enable_disable_cycle)
 {
@@ -1353,6 +1594,66 @@ static ZTEST(bt_disable_syswq, test_param_update_during_disable_on_syswq)
 	expect_conn_released();
 }
 
+/* A connection is taken down when the controller fails the reset, as when it
+ * does not, and one can be had again once Bluetooth is enabled.
+ */
+static ZTEST(bt_disable, test_reset_failure_with_conn)
+{
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	connect_as_peripheral();
+	k_sem_reset(&disconnected_sem);
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	disable_reset_fails();
+	zassert_ok(k_sem_take(&disconnected_sem, K_SECONDS(1)), "No disconnection");
+
+	bt_conn_drop(&test_conn);
+
+	reset_status = BT_HCI_ERR_SUCCESS;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	connect_as_peripheral();
+
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	bt_conn_drop(&test_conn);
+}
+
+/* A controller that has not been reset can report a disconnection until the
+ * transport is closed, after the connection has been torn down. The report must
+ * not be taken for the next connection that gets the same handle.
+ */
+static ZTEST(bt_disable, test_disconnection_at_close)
+{
+	struct bt_conn_info info;
+
+	if (IS_ENABLED(CONFIG_TEST_DRIVER_NO_CLOSE)) {
+		ztest_test_skip();
+	}
+
+	connect_as_peripheral();
+
+	reset_status = BT_HCI_ERR_HW_FAILURE;
+	disconnect_handle = sys_cpu_to_le16(TEST_CONN_HANDLE);
+	disconnect_at_close = true;
+	disable_reset_fails();
+
+	bt_conn_drop(&test_conn);
+
+	reset_status = BT_HCI_ERR_SUCCESS;
+	disconnect_at_close = false;
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+	connect_as_peripheral();
+
+	zassert_ok(bt_conn_get_info(test_conn, &info), "No connection info");
+	zassert_equal(info.state, BT_CONN_STATE_CONNECTED, "The connection is in state %u",
+		      info.state);
+
+	zassert_ok(bt_disable(), "Bluetooth disable failed");
+	bt_conn_drop(&test_conn);
+}
+
 static atomic_t conn_complete_sent;
 
 static void conn_complete_handler(struct k_work *work)
@@ -1713,8 +2014,9 @@ static void scan_stop_entry(void *p1, void *p2, void *p3)
  * controller to be reset holds the locks of the scanner while it waits for the
  * command buffer, which the reset has. It gets the buffer only after the reset
  * has completed, the Host has reset the scanner state and closed the
- * transport, so the command fails. The call must still return and release the
- * locks.
+ * transport, so the command fails. If it gets the buffer before the close, as
+ * it can with connections, the command is dropped at the close instead. The
+ * call must still return and release the locks.
  */
 static ZTEST(bt_disable, test_scan_stop_during_disable)
 {
@@ -1740,8 +2042,8 @@ static ZTEST(bt_disable, test_scan_stop_during_disable)
 
 	zassert_true(scan_stopped_during_reset, "Scanning was not stopped during the reset");
 	zassert_true(scan_stop_returned, "bt_le_scan_stop() did not return");
-	zassert_equal(scan_stop_err, -EHOSTDOWN, "bt_le_scan_stop() gave %d (!= %d)", scan_stop_err,
-		      -EHOSTDOWN);
+	zassert_true((scan_stop_err == -EHOSTDOWN) || (scan_stop_err == -EIO),
+		     "bt_le_scan_stop() gave %d", scan_stop_err);
 
 	/* The scanner is usable after the next enable */
 	reset_rsp_delay = K_NO_WAIT;
