@@ -10,3 +10,6 @@ common:
     - native_sim
 tests:
   net.lib.snmp: {}
+  net.lib.snmp.large:
+    extra_configs:
+      - CONFIG_SNMP_OID_MAX_LEN=128
