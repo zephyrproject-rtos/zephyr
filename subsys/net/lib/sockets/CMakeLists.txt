@@ -38,4 +38,6 @@ endif()
 
 zephyr_library_sources_ifdef(CONFIG_NET_SOCKETPAIR socketpair.c)
 
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
+if(CONFIG_NET_SOCKETS_SOCKOPT_TLS AND CONFIG_MBEDTLS_BUILTIN)
+  zephyr_library_link_libraries(mbedtls)
+endif()

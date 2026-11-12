@@ -22,7 +22,12 @@ zephyr_library_sources_ifdef(CONFIG_TLS_CREDENTIALS_SHELL
   tls_credentials_shell.c
 )
 
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
+if(CONFIG_MBEDTLS_BUILTIN)
+  zephyr_library_link_libraries(tfpsacrypto)
+  if(CONFIG_MBEDTLS_X509_CRT_PARSE_C OR CONFIG_TLS_CREDENTIALS_KEYGEN)
+    zephyr_library_link_libraries(mbedx509)
+  endif()
+endif()
 
 if(CONFIG_TLS_CREDENTIALS_BACKEND_PROTECTED_STORAGE AND CONFIG_BUILD_WITH_TFM)
   target_include_directories(${ZEPHYR_CURRENT_LIBRARY} PRIVATE
