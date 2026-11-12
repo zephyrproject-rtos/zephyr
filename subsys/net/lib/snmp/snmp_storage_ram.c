@@ -14,6 +14,8 @@
 #include <zephyr/net/snmp.h>
 #include <zephyr/sys/util.h>
 
+static uint8_t authen_traps;
+
 /* The variable of an item and how much of it holds a value. Nothing is
  * stored for an item until it is first written.
  */
@@ -24,7 +26,9 @@ struct ram_item {
 	bool stored;
 };
 
-static struct ram_item ram_items[SNMP_STORAGE_AUTHEN_TRAPS + 1];
+static struct ram_item ram_items[] = {
+	[SNMP_STORAGE_AUTHEN_TRAPS] = {&authen_traps, sizeof(authen_traps)},
+};
 static K_MUTEX_DEFINE(ram_lock);
 
 static int ram_load(enum snmp_storage_item item, void *buf, size_t size)

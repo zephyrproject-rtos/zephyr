@@ -9,6 +9,7 @@ zephyr_library_sources(
   snmp_agent.c
   snmp_storage.c
   snmp_transport.c
+  mib2_snmp.c
 )
 zephyr_library_sources_ifdef(CONFIG_SNMP_STORAGE_RAM snmp_storage_ram.c)
 

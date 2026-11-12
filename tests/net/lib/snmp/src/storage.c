@@ -4,36 +4,150 @@
  */
 
 #include <errno.h>
+#include <string.h>
 
+#include <zephyr/init.h>
 #include <zephyr/net/snmp.h>
 #include <zephyr/ztest.h>
 
+#include "helpers.h"
+#include "mib2_snmp.h"
+
+#define AUTHEN_TRAPS 1, 3, 6, 1, 2, 1, 11, 30
+
+#define ITEM_COUNT 4
+
+struct item {
+	uint8_t data[8];
+	size_t len;
+	bool present;
+};
+
+/* A storage with failure injection and a call log. */
+static struct item items[ITEM_COUNT];
+static int failing_item = -1;
+static bool load_overflows;
+static int store_calls;
+static int load_calls;
+
 static int fake_load(enum snmp_storage_item item, void *buf, size_t size)
 {
-	ARG_UNUSED(item);
-	ARG_UNUSED(buf);
-	ARG_UNUSED(size);
+	load_calls++;
 
-	return -ENOENT;
+	if (load_overflows) {
+		return (int)size + 1;
+	}
+
+	if (!items[item].present) {
+		return -ENOENT;
+	}
+
+	if (items[item].len > size) {
+		return -EMSGSIZE;
+	}
+
+	memcpy(buf, items[item].data, items[item].len);
+
+	return (int)items[item].len;
 }
 
 static int fake_store(enum snmp_storage_item item, const void *data, size_t len)
 {
-	ARG_UNUSED(item);
-	ARG_UNUSED(data);
-	ARG_UNUSED(len);
+	store_calls++;
+
+	if ((int)item == failing_item) {
+		return -EIO;
+	}
+
+	zassert_true(len <= sizeof(items[item].data));
+	memcpy(items[item].data, data, len);
+	items[item].len = len;
+	items[item].present = true;
 
 	return 0;
 }
 
 static const struct snmp_storage fake = {.load = fake_load, .store = fake_store};
 
+/* The storage the tests run on unless they register the one above: the
+ * agent's own or, without CONFIG_SNMP_STORAGE_RAM, one the application has
+ * to supply.
+ */
+#if defined(CONFIG_SNMP_STORAGE_RAM)
+#define DEFAULT_STORAGE NULL
+#else
+static struct item app_items[ITEM_COUNT];
+
+static int app_load(enum snmp_storage_item item, void *buf, size_t size)
+{
+	if (!app_items[item].present) {
+		return -ENOENT;
+	}
+
+	if (app_items[item].len > size) {
+		return -EMSGSIZE;
+	}
+
+	memcpy(buf, app_items[item].data, app_items[item].len);
+
+	return (int)app_items[item].len;
+}
+
+static int app_store(enum snmp_storage_item item, const void *data, size_t len)
+{
+	memcpy(app_items[item].data, data, len);
+	app_items[item].len = len;
+	app_items[item].present = true;
+
+	return 0;
+}
+
+static const struct snmp_storage app_storage = {.load = app_load, .store = app_store};
+
+#define DEFAULT_STORAGE (&app_storage)
+
+static int app_storage_init(void)
+{
+	return snmp_agent_set_storage(&app_storage);
+}
+
+SYS_INIT(app_storage_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+#endif /* CONFIG_SNMP_STORAGE_RAM */
+
+static void preset(enum snmp_storage_item item, const void *data, size_t len)
+{
+	memcpy(items[item].data, data, len);
+	items[item].len = len;
+	items[item].present = true;
+}
+
+static void reset(void)
+{
+	zassert_ok(snmp_agent_set_storage(DEFAULT_STORAGE));
+	zassert_ok(snmp_mib2_snmp_set_authen_traps(true));
+}
+
+static void before(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	memset(items, 0, sizeof(items));
+	failing_item = -1;
+	load_overflows = false;
+	store_calls = 0;
+	load_calls = 0;
+
+	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
+	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
+	reset();
+}
+
 static void after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
 	(void)snmp_agent_stop();
-	zassert_ok(snmp_agent_set_storage(NULL));
+	reset();
 }
 
 ZTEST(snmp_storage, test_registration)
@@ -62,4 +176,127 @@ ZTEST(snmp_storage, test_registration_while_running)
 	zassert_ok(snmp_agent_set_storage(NULL));
 }
 
-ZTEST_SUITE(snmp_storage, NULL, NULL, NULL, after, NULL);
+static void expect_gen_err(uint8_t pdu_type, const uint32_t *oid, size_t len)
+{
+	const struct req_vb vb = {oid, len, {0}};
+	const struct response *rsp;
+
+	rsp = exchange(V2C, "public", pdu_type, 0, 0, &vb, 1);
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_GEN_ERR, 1);
+}
+
+/* Every read is answered from the storage. An item nothing is stored for has
+ * its initial value; one whose stored value is not usable is an error.
+ */
+ZTEST(snmp_storage, test_read)
+{
+	static const uint8_t disabled = 2;
+	static const uint8_t neither[] = {3};
+	static const uint8_t with_nul[] = {'c', 'a', 0, 'f', 'e'};
+	bool enabled;
+
+	preset(SNMP_STORAGE_AUTHEN_TRAPS, &disabled, sizeof(disabled));
+
+	zassert_ok(snmp_agent_set_storage(&fake));
+
+	zassert_equal(get_int32(OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0)), 2);
+	zassert_equal(load_calls, 1, "One load per read");
+	zassert_ok(snmp_mib2_snmp_authen_traps_get(&enabled));
+	zassert_false(enabled);
+
+	/* Neither enabled nor disabled, and not one byte */
+	preset(SNMP_STORAGE_AUTHEN_TRAPS, neither, sizeof(neither));
+	expect_gen_err(SNMP_BER_TAG_GET_REQUEST, OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0));
+	zassert_equal(snmp_mib2_snmp_authen_traps_get(&enabled), -EIO);
+	preset(SNMP_STORAGE_AUTHEN_TRAPS, with_nul, 2);
+	expect_gen_err(SNMP_BER_TAG_GET_REQUEST, OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0));
+	preset(SNMP_STORAGE_AUTHEN_TRAPS, with_nul, 0);
+	expect_gen_err(SNMP_BER_TAG_GET_REQUEST, OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0));
+
+	/* A load that claims more than it had room for */
+	load_overflows = true;
+	expect_gen_err(SNMP_BER_TAG_GET_REQUEST, OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0));
+	load_overflows = false;
+
+	/* Nothing stored */
+	memset(items, 0, sizeof(items));
+	zassert_equal(get_int32(OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0)), 1);
+	zassert_ok(snmp_mib2_snmp_authen_traps_get(&enabled));
+	zassert_true(enabled);
+}
+
+/* A SET replaces a value that is not usable. */
+ZTEST(snmp_storage, test_repair)
+{
+	static const uint8_t with_nul[] = {'c', 'a', 0, 'f', 'e'};
+	const struct req_vb enable[] = {VB_INT(1, AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	preset(SNMP_STORAGE_AUTHEN_TRAPS, with_nul, sizeof(with_nul));
+	zassert_ok(snmp_agent_set_storage(&fake));
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, enable, ARRAY_SIZE(enable));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(get_int32(OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0)), 1);
+}
+
+/* A SET is acknowledged only after the storage accepted the value. */
+ZTEST(snmp_storage, test_set)
+{
+	const struct req_vb disable[] = {VB_INT(2, AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	zassert_ok(snmp_agent_set_storage(&fake));
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(store_calls, 1);
+	zassert_true(items[SNMP_STORAGE_AUTHEN_TRAPS].present);
+	zassert_equal(items[SNMP_STORAGE_AUTHEN_TRAPS].len, 1);
+	zassert_equal(items[SNMP_STORAGE_AUTHEN_TRAPS].data[0], 2);
+}
+
+/* A storage failure leaves the value unchanged and is reported. */
+ZTEST(snmp_storage, test_store_failure)
+{
+	const struct req_vb disable[] = {VB_INT(2, AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	zassert_ok(snmp_agent_set_storage(&fake));
+	failing_item = SNMP_STORAGE_AUTHEN_TRAPS;
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_COMMIT_FAILED, 1);
+	zassert_equal(get_int32(OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0)), 1);
+	zassert_equal(snmp_mib2_snmp_set_authen_traps(false), -EIO);
+	zassert_equal(get_int32(OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0)), 1);
+}
+
+#if !defined(CONFIG_SNMP_STORAGE_RAM)
+/* Without any storage the objects have their initial values and cannot be
+ * changed.
+ */
+ZTEST(snmp_storage, test_none)
+{
+	const struct req_vb disable[] = {VB_INT(2, AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	zassert_ok(snmp_agent_set_storage(NULL));
+
+	zassert_equal(get_int32(OID(AUTHEN_TRAPS, 0), OID_LEN(AUTHEN_TRAPS, 0)), 1);
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_COMMIT_FAILED, 1);
+
+	zassert_equal(snmp_mib2_snmp_set_authen_traps(false), -EIO);
+}
+#endif /* !CONFIG_SNMP_STORAGE_RAM */
+
+ZTEST_SUITE(snmp_storage, NULL, NULL, before, after, NULL);
