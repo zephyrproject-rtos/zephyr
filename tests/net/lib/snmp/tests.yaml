@@ -1,4 +1,5 @@
 common:
+  depends_on: netif
   tags:
     - net
     - snmp
@@ -10,6 +11,12 @@ common:
     - native_sim
 tests:
   net.lib.snmp: {}
+  net.lib.snmp.ipv4_only:
+    extra_configs:
+      - CONFIG_NET_IPV6=n
   net.lib.snmp.large:
     extra_configs:
+      - CONFIG_SNMP_MAX_MSG_SIZE=1472
       - CONFIG_SNMP_OID_MAX_LEN=128
+      # Room to send a request larger than the agent's maximum
+      - CONFIG_NET_LOOPBACK_MTU=1600

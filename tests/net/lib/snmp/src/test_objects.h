@@ -6,9 +6,11 @@
 #ifndef TESTS_NET_LIB_SNMP_SRC_TEST_OBJECTS_H_
 #define TESTS_NET_LIB_SNMP_SRC_TEST_OBJECTS_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/kernel.h>
 #include <zephyr/net/snmp.h>
 
 /* Everything the tests register lives under an unassigned arc that sorts
@@ -82,9 +84,16 @@ enum test_get_mode {
 	/* The instance does not exist, which the setter of e reports too */
 	TEST_GET_ENOENT,
 	TEST_GET_EIO,
+	/* Block until test_get_release(), to hold the agent inside a request */
+	TEST_GET_BLOCK,
 };
 
 void test_set_get_mode(enum test_get_mode mode);
+
+/* Wait until a blocking getter has been entered; false on timeout. */
+bool test_get_wait_blocked(k_timeout_t timeout);
+/* Let a blocking getter return. */
+void test_get_release(void);
 
 /* Restore the writable values, the getter mode and the row lookups */
 void test_c_reset(void);

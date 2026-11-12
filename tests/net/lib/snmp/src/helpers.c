@@ -89,6 +89,59 @@ size_t build_request(int32_t version, const char *community, uint8_t pdu_type, i
 	return end - s;
 }
 
+static void put_header(uint8_t **p, uint8_t tag, size_t len)
+{
+	*(*p)++ = tag;
+	*(*p)++ = 0x82;
+	*(*p)++ = (uint8_t)(len >> 8);
+	*(*p)++ = (uint8_t)len;
+}
+
+void build_sized_get(uint8_t *buf, size_t len)
+{
+	/* Version 2c and the community */
+	static const uint8_t head[] = {0x02, 0x01, 0x01, 0x04, 0x06, 0x70,
+				       0x75, 0x62, 0x6C, 0x69, 0x63};
+	/* Request-id 1, error status and index 0 */
+	static const uint8_t ids[] = {0x02, 0x01, 0x01, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00};
+	/* 1.3.6.1.7.1.1.0 and 1.3.6.1.7.1.1, with a NULL value */
+	static const uint8_t with_instance[] = {0x30, 0x0B, 0x06, 0x07, 0x2B, 0x06, 0x01,
+						0x07, 0x01, 0x01, 0x00, 0x05, 0x00};
+	static const uint8_t without[] = {0x30, 0x0A, 0x06, 0x06, 0x2B, 0x06,
+					  0x01, 0x07, 0x01, 0x01, 0x05, 0x00};
+	const size_t overhead = 3U * 4U + sizeof(head) + sizeof(ids);
+	size_t list_len, longer;
+	uint8_t *p = buf;
+
+	/* Every header takes the two length bytes that put_header() writes */
+	zassert_true(len >= overhead + 256U && len <= UINT16_MAX, "Unsupported length %zu", len);
+
+	list_len = len - overhead;
+	/* This many of the bindings take the name that is one byte longer */
+	longer = list_len % sizeof(without);
+
+	put_header(&p, SNMP_BER_TAG_SEQUENCE, len - 4U);
+	memcpy(p, head, sizeof(head));
+	p += sizeof(head);
+	put_header(&p, SNMP_BER_TAG_GET_REQUEST, sizeof(ids) + 4U + list_len);
+	memcpy(p, ids, sizeof(ids));
+	p += sizeof(ids);
+	put_header(&p, SNMP_BER_TAG_SEQUENCE, list_len);
+
+	while (p < &buf[len]) {
+		if (longer > 0U) {
+			memcpy(p, with_instance, sizeof(with_instance));
+			p += sizeof(with_instance);
+			longer--;
+		} else {
+			memcpy(p, without, sizeof(without));
+			p += sizeof(without);
+		}
+	}
+
+	zassert_equal_ptr(p, &buf[len]);
+}
+
 /* Decode an OBJECT IDENTIFIER into what is left of the response's arcs */
 static void read_oid(struct snmp_ber_reader *r, struct response *rsp, const uint32_t **oid,
 		     size_t *len)
