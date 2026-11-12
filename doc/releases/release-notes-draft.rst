@@ -356,6 +356,11 @@ Libraries / Subsystems
       WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. The driver based on the library
       stays the default.
 
+  * SNMP
+
+    * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
+      with build-time registration of managed objects.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
