@@ -7,7 +7,7 @@
 Overview
 ********
 
-This sample runs the SNMP agent with the MIB-2 system and snmp
+This sample runs the :ref:`SNMP agent <snmp_interface>` with the MIB-2 system and snmp
 groups and two objects of its own: ``sampleUpTime``, the seconds since boot, and
 ``sampleLevel``, a writable integer between 0 and 100. Changing ``sampleLevel`` with a SET
 request sends the ``sampleLevelChanged`` notification, carrying the new value of
