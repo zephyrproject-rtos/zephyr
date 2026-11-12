@@ -13,11 +13,12 @@
 #include <zephyr/net_buf.h>
 
 /*
- * The functions declared in this header are provided only when
+ * The sample_bt_audio_playback_* functions are provided only when
  * CONFIG_SAMPLE_BT_AUDIO_PLAYBACK is enabled. Their implementation sources
  * (audio_playback.c and the selected PCM sink backend) are omitted from the
  * build otherwise - there is no no-op stub to link against - so every caller
  * must guard the call with IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK).
+ * The shared codec-configuration extractor is also available with mpipe.
  */
 
 /**
@@ -30,12 +31,24 @@
  * helper uses them to configure LC3, the I2S peripheral and the codec driver.
  */
 struct sample_bt_audio_pcm_cfg {
-	uint32_t freq_hz;             /**< LC3 rate the sink accepts: 16000, 32000 or 48000 */
+	uint32_t freq_hz;             /**< Negotiated LC3 sample rate in Hz */
 	uint32_t frame_duration_us;   /**< LC3 frame duration: 7500 or 10000 */
 	uint16_t octets_per_frame;    /**< per-channel LC3 frame size */
 	uint8_t chan_cnt;             /**< 1 or 2 */
 	uint8_t frame_blocks_per_sdu; /**< usually 1 */
 };
+
+struct bt_audio_codec_cfg;
+
+/**
+ * @brief Extract LC3 parameters without starting playback or checking PAC limits.
+ *
+ * Available when SAMPLE_BT_AUDIO_PLAYBACK or SAMPLE_BT_AUDIO_MPIPE is enabled.
+ *
+ * @return 0 on success, negative errno for invalid or missing codec parameters.
+ */
+int sample_bt_audio_extract_pcm_cfg(const struct bt_audio_codec_cfg *codec,
+				   struct sample_bt_audio_pcm_cfg *cfg);
 
 /**
  * @brief Initialise the playback helper.

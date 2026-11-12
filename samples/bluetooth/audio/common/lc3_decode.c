@@ -14,12 +14,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/bluetooth/audio/audio.h>
+#include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net_buf.h>
 
 #include <lc3.h>
 
 #include <lc3_decode.h>
+#include <audio_playback.h>
 #include <pcm_sink.h>
 
 LOG_MODULE_DECLARE(sample_bt_audio_playback, CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_LOG_LEVEL);
@@ -32,6 +35,52 @@ struct lc3_decoder_ctx {
 	lc3_decoder_t decoder;
 };
 static struct lc3_decoder_ctx decoders[SAMPLE_BT_AUDIO_PCM_SINK_MAX_CHAN];
+
+int sample_bt_audio_extract_pcm_cfg(const struct bt_audio_codec_cfg *codec,
+				   struct sample_bt_audio_pcm_cfg *cfg)
+{
+	enum bt_audio_location allocation = BT_AUDIO_LOCATION_MONO_AUDIO;
+	int ret;
+
+	if (codec == NULL || cfg == NULL || codec->id != BT_HCI_CODING_FORMAT_LC3) {
+		return -EINVAL;
+	}
+	ret = bt_audio_codec_cfg_get_freq(codec);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = bt_audio_codec_cfg_freq_to_freq_hz(ret);
+	if (ret < 0) {
+		return ret;
+	}
+	cfg->freq_hz = (uint32_t)ret;
+	ret = bt_audio_codec_cfg_get_frame_dur(codec);
+	if (ret < 0) {
+		return ret;
+	}
+	ret = bt_audio_codec_cfg_frame_dur_to_frame_dur_us(ret);
+	if (ret < 0) {
+		return ret;
+	}
+	cfg->frame_duration_us = (uint32_t)ret;
+	ret = bt_audio_codec_cfg_get_octets_per_frame(codec);
+	if (ret <= 0 || ret > UINT16_MAX) {
+		return -EINVAL;
+	}
+	cfg->octets_per_frame = (uint16_t)ret;
+	ret = bt_audio_codec_cfg_get_frame_blocks_per_sdu(codec, true);
+	if (ret <= 0 || ret > UINT8_MAX) {
+		return -EINVAL;
+	}
+	cfg->frame_blocks_per_sdu = (uint8_t)ret;
+	ret = bt_audio_codec_cfg_get_chan_allocation(codec, &allocation, true);
+	if (ret != 0) {
+		return ret;
+	}
+	cfg->chan_cnt = bt_audio_get_chan_count(allocation);
+
+	return 0;
+}
 
 int sample_bt_audio_lc3_decode_setup(uint32_t freq_hz, uint32_t frame_duration_us,
 				     uint8_t chan_cnt)
@@ -63,6 +112,8 @@ bool sample_bt_audio_lc3_decode_block(struct net_buf *buf, uint16_t octets_per_f
 				     LC3_PCM_FORMAT_S16, &pcm[c], (int)stride);
 
 		if (err < 0) {
+			LOG_ERR("LC3 decode failed: ch %u, octets %u, PLC %u, err %d",
+				c, octets_per_frame, do_plc, err);
 			return false;
 		}
 	}
