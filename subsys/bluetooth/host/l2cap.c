@@ -48,9 +48,6 @@ ZASSERT_MODULE(DEFAULT);
 				     struct bt_l2cap_le_chan, rtx_work)
 #define CHAN_RX(_w) CONTAINER_OF(_w, struct bt_l2cap_le_chan, rx_work)
 
-#define L2CAP_LE_MIN_MTU		23
-#define L2CAP_LE_MIN_MPS		23
-
 #define L2CAP_LE_MAX_CREDITS		(BT_BUF_ACL_RX_COUNT - 1)
 
 #define L2CAP_LE_CID_FIXED_START 0x0001
@@ -58,10 +55,8 @@ ZASSERT_MODULE(DEFAULT);
 #define L2CAP_LE_CID_IS_FIXED(_cid) \
 	(_cid >= L2CAP_LE_CID_FIXED_START && _cid <= L2CAP_LE_CID_FIXED_END)
 
-#define L2CAP_LE_CID_DYN_START	0x0040
-#define L2CAP_LE_CID_DYN_END	0x007f
 #define L2CAP_LE_CID_IS_DYN(_cid) \
-	(_cid >= L2CAP_LE_CID_DYN_START && _cid <= L2CAP_LE_CID_DYN_END)
+	(_cid >= BT_L2CAP_LE_CID_DYN_START && _cid <= BT_L2CAP_LE_CID_DYN_END)
 
 #define L2CAP_LE_PSM_FIXED_START 0x0001
 #define L2CAP_LE_PSM_FIXED_END   0x007f
@@ -137,7 +132,7 @@ static uint8_t get_ident(void)
 }
 
 #if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
-#define L2CAP_LE_CID_DYN_COUNT (L2CAP_LE_CID_DYN_END - L2CAP_LE_CID_DYN_START + 1U)
+#define L2CAP_LE_CID_DYN_COUNT (BT_L2CAP_LE_CID_DYN_END - BT_L2CAP_LE_CID_DYN_START + 1U)
 
 static inline uint8_t l2cap_le_cid_increase(uint8_t cid_index)
 {
@@ -166,7 +161,7 @@ static struct bt_l2cap_le_chan *l2cap_chan_alloc_cid(struct bt_conn *conn,
 	sentinel = le_cid_index_next[index];
 
 	do {
-		const uint8_t cid = le_cid_index_next[index] + L2CAP_LE_CID_DYN_START;
+		const uint8_t cid = le_cid_index_next[index] + BT_L2CAP_LE_CID_DYN_START;
 
 		le_cid_index_next[index] = l2cap_le_cid_increase(le_cid_index_next[index]);
 		if (bt_l2cap_le_lookup_rx_cid(conn, cid) == NULL) {
@@ -1821,8 +1816,8 @@ static void le_conn_req(struct bt_l2cap *l2cap, uint8_t ident,
 	/* Validate parameters. Requirements are from Core Spec v6.0, Vol 3.A.4.22. Valid credit
 	 * range is from 0 to UINT16_MAX, thus no credit validation is needed.
 	 */
-	if (!IN_RANGE(mtu, L2CAP_LE_MIN_MTU, BT_L2CAP_MAX_MTU) ||
-	    !IN_RANGE(mps, L2CAP_LE_MIN_MPS, BT_L2CAP_MAX_MPS)) {
+	if (!IN_RANGE(mtu, BT_L2CAP_LE_MIN_MTU, BT_L2CAP_MAX_MTU) ||
+	    !IN_RANGE(mps, BT_L2CAP_LE_MIN_MPS, BT_L2CAP_MAX_MPS)) {
 		LOG_ERR("Invalid le conn req params: mtu %u mps %u", mtu, mps);
 		result = BT_L2CAP_LE_ERR_UNACCEPT_PARAMS;
 		goto rsp;
@@ -2468,8 +2463,8 @@ static void le_conn_rsp(struct bt_l2cap *l2cap, uint8_t ident,
 		 * validation is needed.
 		 */
 		if ((!L2CAP_LE_CID_IS_DYN(dcid) ||
-		     !IN_RANGE(mtu, L2CAP_LE_MIN_MTU, BT_L2CAP_MAX_MTU) ||
-		     !IN_RANGE(mps, L2CAP_LE_MIN_MPS, BT_L2CAP_MAX_MPS))) {
+		     !IN_RANGE(mtu, BT_L2CAP_LE_MIN_MTU, BT_L2CAP_MAX_MTU) ||
+		     !IN_RANGE(mps, BT_L2CAP_LE_MIN_MPS, BT_L2CAP_MAX_MPS))) {
 			LOG_WRN("Invalid conn rsp params: dcid 0x%04x mtu %u mps %u. "
 				"Disconnecting.",
 				dcid, mtu, mps);
