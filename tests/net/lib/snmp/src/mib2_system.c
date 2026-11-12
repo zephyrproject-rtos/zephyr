@@ -12,6 +12,7 @@
 
 #include "helpers.h"
 #include "snmp_transport.h"
+#include "test_objects.h"
 
 #define SYSTEM(n) 1, 3, 6, 1, 2, 1, 1, (n)
 
@@ -300,9 +301,9 @@ ZTEST(snmp_mib2_system, test_walk)
 	const struct req_vb vbs[] = {VB_NULL(1, 3, 6, 1, 2, 1, 1)};
 	const struct response *rsp;
 
-	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 9, vbs, ARRAY_SIZE(vbs));
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 15, vbs, ARRAY_SIZE(vbs));
 	zassert_not_null(rsp);
-	expect_ok(rsp, 9);
+	expect_ok(rsp, 15);
 
 	for (uint32_t i = 0; i < 8; i++) {
 		uint32_t expected[] = {SYSTEM(i + 1), 0};
@@ -310,10 +311,18 @@ ZTEST(snmp_mib2_system, test_walk)
 		expect_oid(&rsp->vb[i], expected, ARRAY_SIZE(expected));
 	}
 
-	/* The empty sysORTable adds nothing: the walk leaves the group */
-	zassert_false(snmp_oid_has_prefix(rsp->vb[8].oid, rsp->vb[8].oid_len,
+	/* The two rows of sysORTable follow, column by column, then the walk
+	 * leaves the group.
+	 */
+	for (uint32_t col = 2; col <= 4; col++) {
+		for (uint32_t row = 1; row <= 2; row++) {
+			expect_oid(&rsp->vb[8 + (col - 2) * 2 + row - 1],
+				   OID(SYS_OR_ENTRY, col, row), OID_LEN(SYS_OR_ENTRY, col, row));
+		}
+	}
+	zassert_false(snmp_oid_has_prefix(rsp->vb[14].oid, rsp->vb[14].oid_len,
 					  OID(1, 3, 6, 1, 2, 1, 1), OID_LEN(1, 3, 6, 1, 2, 1, 1)),
-		      "A ninth object inside the system group");
+		      "A fifteenth object inside the system group");
 
 	zassert_equal(rsp->vb[0].tag, SNMP_BER_TAG_OCTET_STRING);
 	zassert_equal(rsp->vb[1].tag, SNMP_BER_TAG_OID);
@@ -326,34 +335,67 @@ ZTEST(snmp_mib2_system, test_walk)
 	zassert_equal(rsp->vb[7].u32, 0, "sysORLastChange must be zero");
 }
 
-/* RFC 3418: sysORTable exists but has no entries. */
-ZTEST(snmp_mib2_system, test_or_table_empty)
+/* RFC 3418: sysORTable lists the entries declared with
+ * SNMP_CAPABILITY_DEFINE(): the library's snmpMIB, since the
+ * snmp group, the notifications and SET requests are enabled, and the one of
+ * these tests.
+ */
+ZTEST(snmp_mib2_system, test_or_table)
 {
-	const struct req_vb get[] = {
-		VB_NULL(SYS_OR_LAST_CHANGE, 0), VB_NULL(SYS_OR_ENTRY, 2, 1),
-		VB_NULL(SYS_OR_ENTRY, 3, 1),    VB_NULL(SYS_OR_ENTRY, 4, 1),
+	static const uint32_t snmp_mib[] = {1, 3, 6, 1, 6, 3, 1};
+	static const uint32_t test_capability[] = {TEST_CAPABILITY_OID};
+	const struct req_vb ids[] = {VB_NULL(SYS_OR_ENTRY, 2)};
+	const struct req_vb misc[] = {
+		VB_NULL(SYS_OR_LAST_CHANGE, 0),
+		VB_NULL(SYS_OR_ENTRY, 4, 1),
 		VB_NULL(SYS_OR_ENTRY, 1, 1),
+		VB_NULL(SYS_OR_ENTRY, 2, 3),
 	};
-	const struct req_vb next[] = {VB_NULL(SYS_OR_ENTRY)};
+	bool seen_mib = false, seen_test = false;
 	const struct response *rsp;
 
-	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get, ARRAY_SIZE(get));
+	/* Both rows are listed; the section decides their order */
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 3, ids, ARRAY_SIZE(ids));
 	zassert_not_null(rsp);
-	expect_ok(rsp, 5);
-	zassert_equal(rsp->vb[0].tag, SNMP_BER_TAG_TIMETICKS);
-	zassert_equal(rsp->vb[0].u32, 0);
-	zassert_equal(rsp->vb[1].tag, SNMP_BER_TAG_NO_SUCH_INSTANCE, "sysORID.1");
-	zassert_equal(rsp->vb[2].tag, SNMP_BER_TAG_NO_SUCH_INSTANCE, "sysORDescr.1");
-	zassert_equal(rsp->vb[3].tag, SNMP_BER_TAG_NO_SUCH_INSTANCE, "sysORUpTime.1");
-	zassert_equal(rsp->vb[4].tag, SNMP_BER_TAG_NO_SUCH_OBJECT, "sysORIndex is not accessible");
+	expect_ok(rsp, 3);
+	for (size_t i = 0; i < 2; i++) {
+		uint32_t row = rsp->vb[i].oid[rsp->vb[i].oid_len - 1];
+		char descr[64];
 
-	/* GETNEXT into the table skips it entirely */
-	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_NEXT_REQUEST, 0, 0, next, ARRAY_SIZE(next));
+		expect_oid(&rsp->vb[i], OID(SYS_OR_ENTRY, 2, i + 1),
+			   OID_LEN(SYS_OR_ENTRY, 2, i + 1));
+		zassert_equal(rsp->vb[i].tag, SNMP_BER_TAG_OID);
+
+		get_display_string(OID(SYS_OR_ENTRY, 3, row), OID_LEN(SYS_OR_ENTRY, 3, row), descr,
+				   sizeof(descr));
+
+		if (snmp_oid_cmp(rsp->vb[i].val_oid, rsp->vb[i].val_oid_len, snmp_mib,
+				 ARRAY_SIZE(snmp_mib)) == 0) {
+			seen_mib = true;
+			zassert_str_equal(descr, "The MIB module for SNMP entities");
+		} else if (snmp_oid_cmp(rsp->vb[i].val_oid, rsp->vb[i].val_oid_len, test_capability,
+					ARRAY_SIZE(test_capability)) == 0) {
+			seen_test = true;
+			zassert_str_equal(descr, TEST_CAPABILITY_DESCR);
+		} else {
+			zassert_unreachable("Unexpected sysORID in row %zu", i + 1);
+		}
+	}
+	zassert_true(seen_mib, "snmpMIB is not listed");
+	zassert_true(seen_test, "The test capability is not listed");
+	zassert_false(snmp_oid_has_prefix(rsp->vb[2].oid, rsp->vb[2].oid_len, OID(SYS_OR_ENTRY, 2),
+					  OID_LEN(SYS_OR_ENTRY, 2)),
+		      "A third row");
+
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, misc, ARRAY_SIZE(misc));
 	zassert_not_null(rsp);
-	expect_ok(rsp, 1);
-	zassert_false(snmp_oid_has_prefix(rsp->vb[0].oid, rsp->vb[0].oid_len, OID(SYS_OR_ENTRY),
-					  OID_LEN(SYS_OR_ENTRY)),
-		      "GETNEXT returned an instance of the empty table");
+	expect_ok(rsp, 4);
+	zassert_equal(rsp->vb[0].tag, SNMP_BER_TAG_TIMETICKS);
+	zassert_equal(rsp->vb[0].u32, 0, "sysORLastChange");
+	zassert_equal(rsp->vb[1].tag, SNMP_BER_TAG_TIMETICKS, "sysORUpTime.1");
+	zassert_equal(rsp->vb[1].u32, 0);
+	zassert_equal(rsp->vb[2].tag, SNMP_BER_TAG_NO_SUCH_OBJECT, "sysORIndex is not accessible");
+	zassert_equal(rsp->vb[3].tag, SNMP_BER_TAG_NO_SUCH_INSTANCE, "There are two rows");
 }
 
 static void after(void *fixture)
