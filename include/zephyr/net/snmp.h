@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/net/net_ip.h>
 #include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/util.h>
 
@@ -32,6 +33,9 @@ extern "C" {
  * @ingroup networking
  * @{
  */
+
+/** UDP port notification receivers conventionally listen on. */
+#define SNMP_TRAP_PORT 162
 
 /** Protocol version of a message. */
 enum snmp_version {
@@ -90,6 +94,16 @@ struct snmp_value {
 			size_t len;
 		} oid;
 	};
+};
+
+/** One variable binding: an instance identifier and its value. */
+struct snmp_varbind {
+	/** Instance identifier, the object identifier followed by its index or 0. */
+	const uint32_t *oid;
+	/** Number of sub-identifiers in @ref oid. */
+	size_t oid_len;
+	/** Value of the instance. */
+	struct snmp_value value;
 };
 
 /** Phase of a SET request in which a setter is invoked. */
@@ -383,6 +397,111 @@ int snmp_agent_start(void);
  * @retval -EALREADY The agent is not running.
  */
 int snmp_agent_stop(void);
+
+/**
+ * @brief A receiver of notifications.
+ *
+ * Initialize with a designated initializer: later releases may add members,
+ * which then default to zero.
+ */
+struct snmp_notification_target {
+	/** Address and port of the receiver, usually SNMP_TRAP_PORT. */
+	const struct net_sockaddr *addr;
+	/** Size of @ref addr, at least that of the address of its family. */
+	net_socklen_t addrlen;
+	/** Message version to send to this receiver. */
+	enum snmp_version version;
+	/** Community string carried by the notifications. */
+	const char *community;
+};
+
+#if defined(CONFIG_SNMP_NOTIFICATIONS) || defined(__DOXYGEN__)
+/**
+ * @brief Add a receiver for notifications.
+ *
+ * The agent sends coldStart when it starts and authenticationFailure when
+ * it drops a request with an unknown community, as long as
+ * snmpEnableAuthenTraps permits, to every receiver added here. Receivers
+ * that should see coldStart must be added before snmp_agent_start(). The
+ * description is copied.
+ *
+ * @param target Description of the receiver.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - A pointer is NULL.
+ *     - The address family is not IPv4 or IPv6, or is not enabled.
+ *     - The address is shorter than its family requires.
+ *     - The version is unknown.
+ * @retval -EMSGSIZE The community is longer than CONFIG_SNMP_COMMUNITY_MAX_LEN.
+ * @retval -ENOMEM CONFIG_SNMP_NOTIFICATION_TARGETS receivers are already configured.
+ * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
+ */
+int snmp_agent_add_notification_target(const struct snmp_notification_target *target);
+
+/**
+ * @brief Remove all notification receivers.
+ */
+void snmp_agent_clear_notification_targets(void);
+
+/**
+ * @brief Send a notification to every receiver.
+ *
+ * The bindings are the instances named by the OBJECTS clause of the
+ * NOTIFICATION-TYPE, in that order. Version 2c receivers get an
+ * SNMPv2-Trap-PDU with sysUpTime.0, snmpTrapOID.0 and then the bindings.
+ * Version 1 receivers get a Trap-PDU translated as @rfc{3584,section-3.2}
+ * describes: a standard notification maps to its generic trap, with the
+ * enterprise taken from a snmpTrapEnterprise.0 binding if there is one and
+ * snmpTraps otherwise, any other to enterpriseSpecific with the enterprise
+ * derived from the notification identifier, and the bindings follow
+ * unchanged. A notification whose bindings carry a Counter64 value cannot be
+ * expressed in version 1 and is not sent to those receivers.
+ *
+ * The bindings are encoded before this function returns; the buffers they
+ * reference need not outlive the call.
+ *
+ * @param notification Sub-identifiers of the NOTIFICATION-TYPE.
+ * @param len Number of sub-identifiers, at least 2.
+ * @param bindings Variable bindings to carry, or NULL when @p count is 0.
+ * @param count Number of entries in @p bindings.
+ *
+ * @retval 0 Sent to every receiver, or no receiver is configured.
+ * @retval -EINVAL
+ *     - @p notification is NULL, cannot be encoded or has fewer than 2
+ *       sub-identifiers.
+ *     - @p bindings is NULL with a non-zero @p count.
+ *     - A binding has no name, or a name or value that cannot be encoded.
+ * @retval -EMSGSIZE The message does not fit CONFIG_SNMP_MAX_MSG_SIZE.
+ * @retval -ENOTCONN The agent is not running.
+ * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
+ * @retval -errno The first error a socket call reported.
+ */
+int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snmp_varbind *bindings,
+		      size_t count);
+#else
+static inline int snmp_agent_add_notification_target(const struct snmp_notification_target *target)
+{
+	ARG_UNUSED(target);
+
+	return -ENOTSUP;
+}
+
+static inline void snmp_agent_clear_notification_targets(void)
+{
+}
+
+static inline int snmp_agent_notify(const uint32_t *notification, size_t len,
+				    const struct snmp_varbind *bindings, size_t count)
+{
+	ARG_UNUSED(notification);
+	ARG_UNUSED(len);
+	ARG_UNUSED(bindings);
+	ARG_UNUSED(count);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_SNMP_NOTIFICATIONS */
 
 /** Items the agent keeps in its @ref snmp_storage. */
 enum snmp_storage_item {

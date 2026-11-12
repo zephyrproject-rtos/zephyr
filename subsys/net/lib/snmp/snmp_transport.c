@@ -19,6 +19,7 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 
 #include "mib2_snmp.h"
 #include "snmp_agent.h"
+#include "snmp_notify.h"
 #include "snmp_storage.h"
 #include "snmp_transport.h"
 
@@ -413,7 +414,14 @@ int snmp_agent_start(void)
 	running = true;
 	start_uptime = k_uptime_get();
 	LOG_DBG("Agent listening on port %d", CONFIG_SNMP_PORT);
-	goto out;
+	k_mutex_unlock(&agent_lock);
+
+	/* RFC 3418: the agent announces its (re)initialization. */
+	if (IS_ENABLED(CONFIG_SNMP_NOTIFICATIONS)) {
+		snmp_notify_cold_start();
+	}
+
+	return 0;
 
 cleanup:
 	for (int i = 0; i < count; i++) {
@@ -422,6 +430,30 @@ cleanup:
 
 	sock_v4 = -1;
 	sock_v6 = -1;
+
+out:
+	k_mutex_unlock(&agent_lock);
+
+	return ret;
+}
+
+int snmp_transport_send(const struct net_sockaddr *dst, net_socklen_t dst_len, const void *data,
+			size_t len)
+{
+	int sock;
+	int ret = 0;
+
+	k_mutex_lock(&agent_lock, K_FOREVER);
+
+	if (!running) {
+		ret = -ENOTCONN;
+		goto out;
+	}
+
+	sock = (dst->sa_family == NET_AF_INET6) ? sock_v6 : sock_v4;
+	if (zsock_sendto(sock, data, len, 0, dst, dst_len) < 0) {
+		ret = -errno;
+	}
 
 out:
 	k_mutex_unlock(&agent_lock);

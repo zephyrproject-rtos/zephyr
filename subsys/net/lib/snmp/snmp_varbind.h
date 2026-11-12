@@ -24,6 +24,12 @@ int snmp_varbind_decode_value(struct snmp_ber_reader *vb, struct snmp_value *val
 			      uint32_t *oid_buf);
 
 /*
+ * Size of one encoded variable binding, header included, or 0 when the name
+ * or the value cannot be encoded.
+ */
+size_t snmp_varbind_size(const uint32_t *name, size_t name_len, const struct snmp_value *val);
+
+/*
  * Append one variable binding. Nothing is written on error: -EINVAL when the
  * name or the value cannot be encoded, -EMSGSIZE when it does not fit.
  */

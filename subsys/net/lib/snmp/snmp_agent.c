@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 
 #include "snmp_agent.h"
 #include "snmp_ber.h"
+#include "snmp_notify.h"
 #include "snmp_registry.h"
 #include "snmp_varbind.h"
 
@@ -967,6 +968,9 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	if (access == SNMP_ACCESS_NONE) {
 		snmp_stats.in_bad_community_names++;
 		LOG_DBG("Dropping message with unknown community");
+		if (IS_ENABLED(CONFIG_SNMP_NOTIFICATIONS)) {
+			snmp_notify_authentication_failure();
+		}
 		return 0U;
 	}
 
