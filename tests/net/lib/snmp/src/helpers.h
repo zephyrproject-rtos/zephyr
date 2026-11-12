@@ -94,6 +94,12 @@ size_t build_request(int32_t version, const char *community, uint8_t pdu_type,
 		     int32_t err_status, int32_t err_index, const struct req_vb *vbs, size_t count,
 		     size_t *start);
 
+/* Build a version 2c GetRequest of exactly len bytes in buf: community
+ * "public", request-id 1 and as many bindings for test scalar a as it takes,
+ * named with or without the instance to arrive at the length.
+ */
+void build_sized_get(uint8_t *buf, size_t len);
+
 /* Decode a version 1 or 2c response message. The result is the object
  * exchange() returns as well, valid until either is called again.
  */

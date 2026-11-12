@@ -134,6 +134,29 @@ void test_set_get_mode(enum test_get_mode mode)
 	get_mode = mode;
 }
 
+/* Handshake of TEST_GET_BLOCK: the getter signals entered, the test releases. */
+static K_SEM_DEFINE(get_entered, 0, 1);
+static K_SEM_DEFINE(get_release, 0, 1);
+
+bool test_get_wait_blocked(k_timeout_t timeout)
+{
+	return k_sem_take(&get_entered, timeout) == 0;
+}
+
+void test_get_release(void)
+{
+	k_sem_give(&get_release);
+}
+
+/* Block the caller when TEST_GET_BLOCK is selected. */
+static void get_block(void)
+{
+	if (get_mode == TEST_GET_BLOCK) {
+		k_sem_give(&get_entered);
+		k_sem_take(&get_release, K_FOREVER);
+	}
+}
+
 void test_c_reset(void)
 {
 	c_value = 42;
@@ -181,6 +204,8 @@ static int c_get(const struct snmp_object *obj, void *row, struct snmp_value *va
 {
 	ARG_UNUSED(obj);
 	ARG_UNUSED(row);
+
+	get_block();
 
 	if (get_failure() != 0) {
 		return get_failure();

@@ -3,11 +3,36 @@
 
 menuconfig SNMP
 	bool "SNMP agent [EXPERIMENTAL]"
+	depends on NET_UDP
+	depends on NET_IPV4 || NET_IPV6
+	depends on NET_SOCKETS
 	select EXPERIMENTAL
+	select NET_SOCKETS_SERVICE
+	select NET_CONTEXT_RECV_PKTINFO
 	help
 	  SNMPv1 and SNMPv2c agent.
 
 if SNMP
+
+config SNMP_PORT
+	int "UDP port"
+	default 161
+	range 1 $(UINT16_MAX)
+	help
+	  Port the agent listens on, on every enabled address family.
+
+config SNMP_MAX_MSG_SIZE
+	int "Maximum message size"
+	default 512
+	range 484 65507
+	help
+	  Largest message the agent receives or sends, in bytes. A larger
+	  request is dropped. A response that would be larger is shortened
+	  for GETBULK, whose error responses are dropped if they do not
+	  fit, and otherwise replaced by a tooBig error, which in version 1
+	  still carries the bindings, or dropped where that does not fit
+	  either. RFC 3417 section 3.2 requires agents to accept messages
+	  of at least 484 bytes and recommends 1472.
 
 config SNMP_OID_MAX_LEN
 	int "Maximum object identifier length"
