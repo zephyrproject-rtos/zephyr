@@ -9,6 +9,15 @@ menuconfig SNMP
 
 if SNMP
 
+config SNMP_OID_MAX_LEN
+	int "Maximum object identifier length"
+	default 32
+	range 2 128
+	help
+	  Maximum number of sub-identifiers in an object identifier the agent
+	  can decode, encode or return. A request may name a longer
+	  identifier: it is answered as a name that no instance has.
+
 module = SNMP
 module-dep = NET_LOG
 module-str = Log level for SNMP
