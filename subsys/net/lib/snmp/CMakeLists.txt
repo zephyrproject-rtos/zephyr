@@ -12,5 +12,6 @@ zephyr_library_sources(
   mib2_snmp.c
 )
 zephyr_library_sources_ifdef(CONFIG_SNMP_STORAGE_RAM snmp_storage_ram.c)
+zephyr_library_sources_ifdef(CONFIG_SNMP_MIB2_SYSTEM mib2_system.c)
 
 zephyr_linker_sources(SECTIONS iterables_snmp.ld)
