@@ -37,6 +37,9 @@ DEFINE_FAKE_VALUE_FUNC(int, fake_lora_cad_async, const struct device *, lora_cad
 
 DEFINE_FAKE_VALUE_FUNC(int, fake_lora_rssi, const struct device *, int16_t *);
 
+DEFINE_FAKE_VALUE_FUNC(int, fake_lora_lbt, const struct device *, uint32_t, uint32_t, int16_t,
+		       k_timeout_t);
+
 DEFINE_FAKE_VALUE_FUNC(int, fake_lora_recv_duty_cycle, const struct device *, k_timeout_t,
 		       k_timeout_t, uint8_t *, uint8_t, k_timeout_t, int16_t *, int8_t *);
 
@@ -125,6 +128,7 @@ static void fake_lora_reset_rule_before(const struct ztest_unit_test *test, void
 	RESET_FAKE(fake_lora_cad);
 	RESET_FAKE(fake_lora_cad_async);
 	RESET_FAKE(fake_lora_rssi);
+	RESET_FAKE(fake_lora_lbt);
 	RESET_FAKE(fake_lora_recv_duty_cycle);
 	RESET_FAKE(fake_lora_recv_duty_cycle_async);
 	RESET_FAKE(fake_lora_test_cw);
@@ -158,6 +162,7 @@ static DEVICE_API(lora, fake_lora_driver_api) = {
 	.cad = fake_lora_cad,
 	.cad_async = fake_lora_cad_async,
 	.rssi = fake_lora_rssi,
+	.lbt = fake_lora_lbt,
 	.recv_duty_cycle = fake_lora_recv_duty_cycle,
 	.recv_duty_cycle_async = fake_lora_recv_duty_cycle_async,
 	.test_cw = fake_lora_test_cw,
