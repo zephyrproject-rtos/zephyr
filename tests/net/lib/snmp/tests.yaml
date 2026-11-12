@@ -21,5 +21,6 @@ tests:
     extra_configs:
       - CONFIG_SNMP_MAX_MSG_SIZE=1472
       - CONFIG_SNMP_OID_MAX_LEN=128
+      - CONFIG_SNMP_SYS_STRING_MAX_LEN=255
       # Room to send a request larger than the agent's maximum
       - CONFIG_NET_LOOPBACK_MTU=1600

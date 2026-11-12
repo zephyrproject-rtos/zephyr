@@ -14,6 +14,11 @@
 #include <zephyr/net/snmp.h>
 #include <zephyr/sys/util.h>
 
+#if defined(CONFIG_SNMP_MIB2_SYSTEM)
+static uint8_t sys_name[CONFIG_SNMP_SYS_STRING_MAX_LEN];
+static uint8_t sys_contact[CONFIG_SNMP_SYS_STRING_MAX_LEN];
+static uint8_t sys_location[CONFIG_SNMP_SYS_STRING_MAX_LEN];
+#endif
 static uint8_t authen_traps;
 
 /* The variable of an item and how much of it holds a value. Nothing is
@@ -27,6 +32,11 @@ struct ram_item {
 };
 
 static struct ram_item ram_items[] = {
+#if defined(CONFIG_SNMP_MIB2_SYSTEM)
+	[SNMP_STORAGE_SYS_NAME] = {sys_name, sizeof(sys_name)},
+	[SNMP_STORAGE_SYS_CONTACT] = {sys_contact, sizeof(sys_contact)},
+	[SNMP_STORAGE_SYS_LOCATION] = {sys_location, sizeof(sys_location)},
+#endif
 	[SNMP_STORAGE_AUTHEN_TRAPS] = {&authen_traps, sizeof(authen_traps)},
 };
 static K_MUTEX_DEFINE(ram_lock);

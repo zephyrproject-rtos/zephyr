@@ -12,6 +12,7 @@
 #ifndef ZEPHYR_INCLUDE_NET_SNMP_H_
 #define ZEPHYR_INCLUDE_NET_SNMP_H_
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -480,6 +481,116 @@ int snmp_agent_set_storage(const struct snmp_storage *storage);
  * @retval -EIO The storage could not store the value.
  */
 int snmp_mib2_snmp_set_authen_traps(bool enabled);
+
+#if defined(CONFIG_SNMP_MIB2_SYSTEM) || defined(__DOXYGEN__)
+/**
+ * @brief Set the sysDescr value of the MIB-2 system group.
+ *
+ * The string is copied. Until this is called the agent reports the description
+ * of CONFIG_SNMP_SYS_DESCR.
+ *
+ * @param descr NUL terminated string of at most CONFIG_SNMP_SYS_STRING_MAX_LEN bytes.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p descr is NULL.
+ * @retval -EMSGSIZE @p descr is too long.
+ * @retval -ENOTSUP CONFIG_SNMP_MIB2_SYSTEM is not enabled.
+ */
+int snmp_mib2_system_set_descr(const char *descr);
+
+/**
+ * @brief Set the sysObjectID value of the MIB-2 system group.
+ *
+ * The identifier is copied. Until this is called the agent reports zeroDotZero.
+ *
+ * @param arcs Sub-identifiers of the vendor's authoritative identification.
+ * @param len Number of sub-identifiers.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p arcs is NULL.
+ *     - @p len is smaller than 2.
+ *     - The first two sub-identifiers cannot be encoded.
+ * @retval -EMSGSIZE @p len exceeds CONFIG_SNMP_OID_MAX_LEN.
+ * @retval -ENOTSUP CONFIG_SNMP_MIB2_SYSTEM is not enabled.
+ */
+int snmp_mib2_system_set_object_id(const uint32_t *arcs, size_t len);
+
+/**
+ * @brief Set the sysName value of the MIB-2 system group.
+ *
+ * @param name NUL terminated string of at most CONFIG_SNMP_SYS_STRING_MAX_LEN bytes.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p name is NULL.
+ * @retval -EMSGSIZE @p name is too long.
+ * @retval -EIO The @ref snmp_storage could not store the value.
+ * @retval -ENOTSUP CONFIG_SNMP_MIB2_SYSTEM is not enabled.
+ */
+int snmp_mib2_system_set_name(const char *name);
+
+/**
+ * @brief Set the sysContact value of the MIB-2 system group.
+ *
+ * @param contact NUL terminated string of at most CONFIG_SNMP_SYS_STRING_MAX_LEN bytes.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p contact is NULL.
+ * @retval -EMSGSIZE @p contact is too long.
+ * @retval -EIO The @ref snmp_storage could not store the value.
+ * @retval -ENOTSUP CONFIG_SNMP_MIB2_SYSTEM is not enabled.
+ */
+int snmp_mib2_system_set_contact(const char *contact);
+
+/**
+ * @brief Set the sysLocation value of the MIB-2 system group.
+ *
+ * @param location NUL terminated string of at most CONFIG_SNMP_SYS_STRING_MAX_LEN bytes.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p location is NULL.
+ * @retval -EMSGSIZE @p location is too long.
+ * @retval -EIO The @ref snmp_storage could not store the value.
+ * @retval -ENOTSUP CONFIG_SNMP_MIB2_SYSTEM is not enabled.
+ */
+int snmp_mib2_system_set_location(const char *location);
+#else
+static inline int snmp_mib2_system_set_descr(const char *descr)
+{
+	ARG_UNUSED(descr);
+
+	return -ENOTSUP;
+}
+
+static inline int snmp_mib2_system_set_object_id(const uint32_t *arcs, size_t len)
+{
+	ARG_UNUSED(arcs);
+	ARG_UNUSED(len);
+
+	return -ENOTSUP;
+}
+
+static inline int snmp_mib2_system_set_name(const char *name)
+{
+	ARG_UNUSED(name);
+
+	return -ENOTSUP;
+}
+
+static inline int snmp_mib2_system_set_contact(const char *contact)
+{
+	ARG_UNUSED(contact);
+
+	return -ENOTSUP;
+}
+
+static inline int snmp_mib2_system_set_location(const char *location)
+{
+	ARG_UNUSED(location);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_SNMP_MIB2_SYSTEM */
 
 /**
  * @}
