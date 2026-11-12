@@ -31,8 +31,9 @@ config SNMP_MAX_MSG_SIZE
 	  for GETBULK, whose error responses are dropped if they do not
 	  fit, and otherwise replaced by a tooBig error, which in version 1
 	  still carries the bindings, or dropped where that does not fit
-	  either. RFC 3417 section 3.2 requires agents to accept messages
-	  of at least 484 bytes and recommends 1472.
+	  either; a larger notification is not sent. RFC 3417 section 3.2
+	  requires agents to accept messages of at least 484 bytes and
+	  recommends 1472.
 
 config SNMP_OID_MAX_LEN
 	int "Maximum object identifier length"
@@ -55,6 +56,27 @@ config SNMP_V2C
 	default y
 	help
 	  Answer version 2c messages, including GETBULK requests.
+
+menuconfig SNMP_NOTIFICATIONS
+	bool "Send notifications"
+	default y
+	help
+	  Send coldStart when the agent starts and authenticationFailure when
+	  a request with an unknown community is dropped, to the receivers the
+	  application adds with snmp_agent_add_notification_target(), and let
+	  the application send its own notifications with snmp_agent_notify().
+
+if SNMP_NOTIFICATIONS
+
+config SNMP_NOTIFICATION_TARGETS
+	int "Maximum number of notification receivers"
+	default 2
+	range 1 16
+	help
+	  Number of receivers that can be added with
+	  snmp_agent_add_notification_target().
+
+endif # SNMP_NOTIFICATIONS
 
 config SNMP_COMMUNITY_MAX_LEN
 	int "Maximum community string length"

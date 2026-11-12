@@ -18,7 +18,7 @@
  */
 #define TEST_BASE 1, 3, 6, 1, 7, 1
 
-/* The rows of table u have names this long */
+/* The rows of table u, and snmpTrapOID.0, have names this long */
 BUILD_ASSERT(CONFIG_SNMP_OID_MAX_LEN >= 11,
 	     "The tests need a CONFIG_SNMP_OID_MAX_LEN of at least 11");
 

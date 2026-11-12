@@ -113,6 +113,18 @@ static int write_value(struct snmp_ber_writer *w, const struct snmp_value *val)
 	}
 }
 
+size_t snmp_varbind_size(const uint32_t *name, size_t name_len, const struct snmp_value *val)
+{
+	size_t name_size = snmp_ber_sizeof_oid(name, name_len);
+	size_t val_size = value_size(val);
+
+	if (name_size == 0U || val_size == 0U) {
+		return 0U;
+	}
+
+	return snmp_ber_sizeof_element(name_size + val_size);
+}
+
 int snmp_varbind_write(struct snmp_ber_writer *w, const uint32_t *name, size_t name_len,
 		       const struct snmp_value *val)
 {
