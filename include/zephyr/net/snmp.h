@@ -383,6 +383,90 @@ int snmp_agent_start(void);
  */
 int snmp_agent_stop(void);
 
+/** Items the agent keeps in its @ref snmp_storage. */
+enum snmp_storage_item {
+	/** sysName, the string without NUL termination. */
+	SNMP_STORAGE_SYS_NAME,
+	/** sysContact, the string without NUL termination. */
+	SNMP_STORAGE_SYS_CONTACT,
+	/** sysLocation, the string without NUL termination. */
+	SNMP_STORAGE_SYS_LOCATION,
+	/** snmpEnableAuthenTraps, one byte holding 1 for enabled or 2 for disabled. */
+	SNMP_STORAGE_AUTHEN_TRAPS,
+};
+
+/**
+ * @brief Storage of the objects managers can change.
+ *
+ * The agent keeps no copy of these objects. It reads an item whenever it
+ * needs the value, for every request that reads the object, and writes it
+ * when a manager's SET or one of the application's setters changes it. An
+ * item nothing is stored for has its initial value. One that cannot be
+ * loaded, or whose stored value is not a value of its object, is an error:
+ * a request that reads the object is answered with genErr, and no
+ * authenticationFailure notification is sent while that is the case for
+ * snmpEnableAuthenTraps.
+ *
+ * With CONFIG_SNMP_STORAGE_RAM the agent has a storage in RAM, which an
+ * application replaces with its own to keep the values across resets or to
+ * supply them from elsewhere. Both callbacks run in the caller's context, the
+ * agent's for a request, and can be called from several threads at a time.
+ */
+struct snmp_storage {
+	/**
+	 * @brief Read an item.
+	 *
+	 * Called for every read, so a storage on a slow medium should cache
+	 * the items.
+	 *
+	 * @param item Item to read.
+	 * @param[out] buf Destination.
+	 * @param size Size of @p buf in bytes.
+	 *
+	 * @return Number of bytes stored, zero for an empty value.
+	 * @retval -ENOENT Nothing is stored for @p item; the initial value applies.
+	 * @retval -EMSGSIZE The stored value is larger than @p size.
+	 * @retval -errno The medium failed.
+	 */
+	int (*load)(enum snmp_storage_item item, void *buf, size_t size);
+
+	/**
+	 * @brief Write an item.
+	 *
+	 * A storage that keeps the values across resets returns only once the
+	 * data survives one; verifying the write is the storage's business. A
+	 * failed write is reported to the manager as commitFailed, or as
+	 * undoFailed when another binding of the same request was already
+	 * committed, and to the application as -EIO.
+	 *
+	 * @param item Item to write.
+	 * @param data Bytes to store.
+	 * @param len Number of bytes.
+	 *
+	 * @retval 0 Success.
+	 * @retval -errno The value could not be stored.
+	 */
+	int (*store)(enum snmp_storage_item item, const void *data, size_t len);
+};
+
+/**
+ * @brief Register the storage of the objects managers can change.
+ *
+ * The agent must be stopped. The storage is used from then on; a request
+ * received before the stop, or a setter in another thread, can still use the
+ * previous one. The structure must remain valid until it is unregistered.
+ *
+ * @param storage Storage callbacks, or NULL to unregister them. The agent
+ *                then uses its storage in RAM again if
+ *                CONFIG_SNMP_STORAGE_RAM is enabled, and has no storage
+ *                otherwise.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p storage lacks a callback.
+ * @retval -EBUSY The agent is running.
+ */
+int snmp_agent_set_storage(const struct snmp_storage *storage);
+
 /**
  * @}
  */

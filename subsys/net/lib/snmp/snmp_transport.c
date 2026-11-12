@@ -18,6 +18,7 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include <zephyr/net/socket_service.h>
 
 #include "snmp_agent.h"
+#include "snmp_storage.h"
 #include "snmp_transport.h"
 
 /* One listening socket per enabled address family. The IPv6 socket keeps
@@ -462,6 +463,27 @@ int snmp_agent_stop(void)
 	running = false;
 
 out:
+	k_mutex_unlock(&agent_lock);
+
+	return ret;
+}
+
+int snmp_agent_set_storage(const struct snmp_storage *storage)
+{
+	int ret = 0;
+
+	if (storage != NULL && (storage->load == NULL || storage->store == NULL)) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&agent_lock, K_FOREVER);
+
+	if (running) {
+		ret = -EBUSY;
+	} else {
+		snmp_storage_set(storage);
+	}
+
 	k_mutex_unlock(&agent_lock);
 
 	return ret;

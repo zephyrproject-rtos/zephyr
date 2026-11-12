@@ -14,6 +14,9 @@ tests:
   net.lib.snmp.ipv4_only:
     extra_configs:
       - CONFIG_NET_IPV6=n
+  net.lib.snmp.no_ram_storage:
+    extra_configs:
+      - CONFIG_SNMP_STORAGE_RAM=n
   net.lib.snmp.large:
     extra_configs:
       - CONFIG_SNMP_MAX_MSG_SIZE=1472
