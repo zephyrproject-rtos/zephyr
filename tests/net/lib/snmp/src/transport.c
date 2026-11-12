@@ -195,13 +195,14 @@ ZTEST(snmp_transport, test_lifecycle_and_exchange)
 }
 
 /* A request of CONFIG_SNMP_MAX_MSG_SIZE bytes is the largest the agent
- * receives. A larger one is dropped. The test can only send what the
- * interface carries.
+ * receives. A larger one is counted and dropped, and not for being
+ * malformed. The test can only send what the interface carries.
  */
 ZTEST(snmp_transport, test_request_size_limit)
 {
 	static uint8_t request[MIN(CONFIG_SNMP_MAX_MSG_SIZE + 88, LOOPBACK_PAYLOAD)];
 	const size_t largest = MIN(CONFIG_SNMP_MAX_MSG_SIZE, LOOPBACK_PAYLOAD);
+	uint32_t parse_errs, pkts;
 	uint8_t reply[128];
 	int ret;
 
@@ -210,6 +211,9 @@ ZTEST(snmp_transport, test_request_size_limit)
 	build_sized_get(request, largest);
 	ret = query(NET_AF_INET, request, largest, reply, sizeof(reply));
 	zassert_true(ret > 0, "No reply to the largest request");
+
+	parse_errs = snmp_stats.in_asn_parse_errs;
+	pkts = snmp_stats.in_pkts;
 
 	if (sizeof(request) > CONFIG_SNMP_MAX_MSG_SIZE) {
 		build_sized_get(request, CONFIG_SNMP_MAX_MSG_SIZE + 1);
@@ -220,7 +224,11 @@ ZTEST(snmp_transport, test_request_size_limit)
 		build_sized_get(request, sizeof(request));
 		ret = query(NET_AF_INET, request, sizeof(request), reply, sizeof(reply));
 		zassert_equal(ret, -1, "A larger request must be ignored");
+
+		zassert_equal(snmp_stats.in_pkts, pkts + 2, "snmpInPkts");
 	}
+
+	zassert_equal(snmp_stats.in_asn_parse_errs, parse_errs, "snmpInASNParseErrs");
 
 	ret = query(NET_AF_INET, get_a, sizeof(get_a), reply, sizeof(reply));
 	zassert_true(ret > 0, "No reply after oversize requests");

@@ -6,6 +6,7 @@
 #ifndef ZEPHYR_SUBSYS_NET_LIB_SNMP_SNMP_AGENT_H_
 #define ZEPHYR_SUBSYS_NET_LIB_SNMP_SNMP_AGENT_H_
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -87,5 +88,20 @@ int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, ui
  */
 size_t snmp_process_message(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_size,
 			    size_t *out_start);
+
+/*
+ * Counters of the snmp group of RFC 3418, maintained by the message
+ * processing and read by the MIB objects, both from the agent's context.
+ */
+struct snmp_counters {
+	uint32_t in_pkts;
+	uint32_t in_bad_versions;
+	uint32_t in_bad_community_names;
+	uint32_t in_bad_community_uses;
+	uint32_t in_asn_parse_errs;
+	uint32_t silent_drops;
+};
+
+extern struct snmp_counters snmp_stats;
 
 #endif /* ZEPHYR_SUBSYS_NET_LIB_SNMP_SNMP_AGENT_H_ */

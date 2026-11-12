@@ -468,6 +468,20 @@ struct snmp_storage {
 int snmp_agent_set_storage(const struct snmp_storage *storage);
 
 /**
+ * @brief Set the snmpEnableAuthenTraps value of the MIB-2 snmp group.
+ *
+ * The object records whether authenticationFailure notifications may be
+ * generated. Managers can change it with SET. The value is kept in the
+ * @ref snmp_storage.
+ *
+ * @param enabled true for enabled(1), false for disabled(2).
+ *
+ * @retval 0 Success.
+ * @retval -EIO The storage could not store the value.
+ */
+int snmp_mib2_snmp_set_authen_traps(bool enabled);
+
+/**
  * @}
  */
 

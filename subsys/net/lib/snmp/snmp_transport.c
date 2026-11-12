@@ -17,6 +17,7 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include <zephyr/net/socket.h>
 #include <zephyr/net/socket_service.h>
 
+#include "mib2_snmp.h"
 #include "snmp_agent.h"
 #include "snmp_storage.h"
 #include "snmp_transport.h"
@@ -278,6 +279,7 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 	}
 
 	if (received > CONFIG_SNMP_MAX_MSG_SIZE) {
+		snmp_stats.in_pkts++;
 		LOG_DBG("Dropping message larger than %d bytes", CONFIG_SNMP_MAX_MSG_SIZE);
 		return;
 	}
@@ -406,6 +408,7 @@ int snmp_agent_start(void)
 		goto cleanup;
 	}
 
+	snmp_mib2_snmp_restart();
 	fd_count = count;
 	running = true;
 	start_uptime = k_uptime_get();

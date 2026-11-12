@@ -803,6 +803,7 @@ ZTEST(snmp_pdu, test_trailing_octets)
 		{GET_A0(0x27, 0x18), 0xDE, 0xAD},
 		{GET_A0(0x25, 0x18), 0xDE, 0xAD},
 	};
+	uint32_t parse_errs = snmp_stats.in_asn_parse_errs;
 	size_t rsp_start, rsp_len;
 
 	rsp_len = snmp_process_message(plain, sizeof(plain), rsp_buf, sizeof(rsp_buf), &rsp_start);
@@ -813,6 +814,8 @@ ZTEST(snmp_pdu, test_trailing_octets)
 					       sizeof(rsp_buf), &rsp_start);
 		zassert_equal(rsp_len, 0, "Message %zu is answered", i);
 	}
+
+	zassert_equal(snmp_stats.in_asn_parse_errs, parse_errs + 3, "snmpInASNParseErrs");
 }
 
 /* RFC 1157 4.1: a request that does not parse is discarded, not answered. */

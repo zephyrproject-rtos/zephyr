@@ -32,6 +32,8 @@ struct snmp_status {
 	int32_t error_index;
 };
 
+struct snmp_counters snmp_stats;
+
 static char read_community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1] = CONFIG_SNMP_COMMUNITY_READ;
 static char write_community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1] = CONFIG_SNMP_COMMUNITY_WRITE;
 static K_MUTEX_DEFINE(community_lock);
@@ -863,6 +865,7 @@ int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, ui
 	case SNMP_BER_TAG_SET_REQUEST:
 		if (access != SNMP_ACCESS_WRITE || !IS_ENABLED(CONFIG_SNMP_SET_ENABLE)) {
 			/* RFC 3413 3.2 step 5: the sender has no write view. */
+			snmp_stats.in_bad_community_uses++;
 			status = (struct snmp_status){SNMP_ERR_AUTHORIZATION_ERROR, 0};
 			if (req->version == SNMP_VERSION_V1 &&
 			    !snmp_ber_reader_at_end(&req->varbinds)) {
@@ -905,6 +908,7 @@ int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, ui
 			   req->pdu_type != SNMP_BER_TAG_GET_BULK_REQUEST) {
 			status = (struct snmp_status){SNMP_ERR_TOO_BIG, 0};
 		} else {
+			snmp_stats.silent_drops++;
 			LOG_DBG("Dropping request whose bindings do not fit");
 			return -EMSGSIZE;
 		}
@@ -951,6 +955,7 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	int ret;
 
 	if (snmp_ber_read_octets(msg, SNMP_BER_TAG_OCTET_STRING, &community, &community_len) != 0) {
+		snmp_stats.in_asn_parse_errs++;
 		LOG_DBG("Dropping malformed message");
 		return 0U;
 	}
@@ -960,6 +965,7 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	 */
 	access = community_access(community, community_len);
 	if (access == SNMP_ACCESS_NONE) {
+		snmp_stats.in_bad_community_names++;
 		LOG_DBG("Dropping message with unknown community");
 		return 0U;
 	}
@@ -971,6 +977,7 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	}
 
 	if (ret != 0) {
+		snmp_stats.in_asn_parse_errs++;
 		LOG_DBG("Dropping malformed message");
 		return 0U;
 	}
@@ -981,6 +988,7 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	head = snmp_ber_sizeof_header(out_size) + snmp_ber_sizeof_int32(version) +
 	       snmp_ber_sizeof_octets(community_len) + snmp_pdu_head_size(&req, out_size);
 	if (head >= out_size) {
+		snmp_stats.silent_drops++;
 		return 0U;
 	}
 
@@ -1014,16 +1022,20 @@ size_t snmp_process_message(const uint8_t *in, size_t in_len, uint8_t *out, size
 	struct snmp_ber_reader outer, msg;
 	int32_t version;
 
+	snmp_stats.in_pkts++;
+
 	snmp_ber_reader_init(&outer, in, in_len);
 
 	/* The message is all that was received */
 	if (snmp_ber_read_sequence(&outer, SNMP_BER_TAG_SEQUENCE, &msg) != 0 ||
 	    !snmp_ber_reader_at_end(&outer) || snmp_ber_read_int32(&msg, &version) != 0) {
+		snmp_stats.in_asn_parse_errs++;
 		LOG_DBG("Dropping malformed message");
 		return 0U;
 	}
 
 	if (!version_supported(version)) {
+		snmp_stats.in_bad_versions++;
 		LOG_DBG("Dropping version %d message", version);
 		return 0U;
 	}
