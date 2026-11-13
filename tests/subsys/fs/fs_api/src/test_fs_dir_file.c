@@ -9,7 +9,7 @@
  * @brief Test cases for filesystem api
  *
  * @defgroup filesystem_api File system API
- * @ingroup filesystem
+ * @ingroup all_tests
  * @{
  * @}
  */
@@ -1074,6 +1074,14 @@ static void fs_api_teardown(void *fixtrue)
 	fs_unregister(TEST_FS_1, &temp_fs);
 }
 
+/**
+ * @brief Test directory operations in the file system core
+ *
+ * @details Exercises creating a directory, opening and closing it, and
+ * listing its entries.
+ *
+ * @ingroup filesystem_api
+ */
 ZTEST(fs_api_dir_file, test_fs_dir)
 {
 	test_mkdir();
@@ -1083,6 +1091,14 @@ ZTEST(fs_api_dir_file, test_fs_dir)
 	test_lsdir();
 }
 
+/**
+ * @brief Test file operations in the file system core
+ *
+ * @details Exercises creating and opening a file, writing to it, reading it
+ * back, seeking and reporting the position, truncating it and closing it.
+ *
+ * @ingroup filesystem_api
+ */
 ZTEST(fs_api_dir_file, test_file_ops)
 {
 	test_file_open();
@@ -1093,6 +1109,11 @@ ZTEST(fs_api_dir_file, test_file_ops)
 	test_file_close();
 }
 
+/**
+ * @brief Test mounting and unmounting a file system
+ *
+ * @ingroup filesystem_api
+ */
 ZTEST(fs_api_register_mount, test_mount_unmount)
 {
 	fs_register(TEST_FS_1, &temp_fs);
