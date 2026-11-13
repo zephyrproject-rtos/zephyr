@@ -53,3 +53,9 @@
 &gpio0 {
 	status = "okay";
 };
+
+&i2c0 {
+	pinctrl-0 = <&i2c0_scl_p0_8 &i2c0_sda_p0_9>;
+	pinctrl-names = "default";
+	status = "okay";
+};
