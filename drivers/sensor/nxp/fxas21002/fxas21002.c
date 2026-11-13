@@ -312,12 +312,40 @@ uint32_t fxas21002_get_transition_time(enum fxas21002_power start,
 	return transition_time;
 }
 
+static int fxas21002_release_reset(const struct fxas21002_config *config)
+{
+	int ret;
+
+	/* RST_B is active low. Hold it inactive so an undriven pin cannot reset the part. */
+	if ((config->inst_on_bus == FXAS21002_BUS_I2C) && (config->reset_gpio.port != NULL)) {
+		if (!gpio_is_ready_dt(&config->reset_gpio)) {
+			LOG_ERR_DEVICE_NOT_READY(config->reset_gpio.port);
+			return -ENODEV;
+		}
+
+		ret = gpio_pin_configure_dt(&config->reset_gpio, GPIO_OUTPUT_INACTIVE);
+		if (ret < 0) {
+			return ret;
+		}
+		/* Chip NACKs until the same 50 ms boot time as POR. */
+		k_msleep(FXAS21002_BOOT_TIME_MS);
+	}
+
+	return 0;
+}
+
 static int fxas21002_init(const struct device *dev)
 {
 	const struct fxas21002_config *config = dev->config;
 	struct fxas21002_data *data = dev->data;
 	uint32_t transition_time;
 	uint8_t whoami;
+	int ret;
+
+	ret = fxas21002_release_reset(config);
+	if (ret < 0) {
+		return ret;
+	}
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
 	uint8_t ctrlreg1;
@@ -355,7 +383,7 @@ static int fxas21002_init(const struct device *dev)
 			 */
 			k_busy_wait(USEC_PER_MSEC);
 			gpio_pin_set_dt(&config->reset_gpio, 0);
-			k_busy_wait(USEC_PER_MSEC);
+			k_msleep(FXAS21002_BOOT_TIME_MS);
 		}
 	}
 #endif
@@ -455,6 +483,7 @@ static DEVICE_API(sensor, fxas21002_driver_api) = {
 		.bus_cfg = { .i2c = I2C_DT_SPEC_INST_GET(inst) },				\
 		.ops = &fxas21002_i2c_ops,							\
 		.inst_on_bus = FXAS21002_BUS_I2C,						\
+		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, { 0 }),		\
 
 #define FXAS21002_CONFIG_SPI(inst)								\
 		.bus_cfg = {.spi = SPI_DT_SPEC_INST_GET(inst,					\
