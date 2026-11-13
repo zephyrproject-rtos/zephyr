@@ -72,6 +72,11 @@ void sys_trace_k_work_handler_exit_user(struct k_work *work)
 K_SEM_DEFINE(cb_sem, 0, 1);
 K_MUTEX_DEFINE(cb_mutex);
 
+/**
+ * @brief Verify user tracing callbacks fire for kernel object operations.
+ *
+ * @ingroup tracing_api_tests
+ */
 ZTEST(tracing_user_callbacks, test_object_callbacks_fire)
 {
 	unsigned int sem_before = sem_give_calls;
@@ -87,10 +92,15 @@ ZTEST(tracing_user_callbacks, test_object_callbacks_fire)
 		     "sys_trace_k_mutex_lock_enter_user() was not invoked");
 }
 
-/*
- * The ISR hooks live in each architecture's interrupt entry path rather than in
- * generic code, so an arch that never emits them looks exactly like an arch
- * with no interrupts. Sleeping guarantees at least one system timer interrupt.
+/**
+ * @brief Verify the ISR enter and exit tracing callbacks fire.
+ *
+ * @details The ISR hooks live in each architecture's interrupt entry path
+ * rather than in generic code, so an arch that never emits them looks exactly
+ * like an arch with no interrupts. Sleeping guarantees at least one system
+ * timer interrupt, after which both counters must have advanced.
+ *
+ * @ingroup tracing_api_tests
  */
 ZTEST(tracing_user_callbacks, test_isr_callbacks_fire)
 {
@@ -105,6 +115,16 @@ ZTEST(tracing_user_callbacks, test_isr_callbacks_fire)
 		     "sys_trace_isr_exit_user() was not invoked");
 }
 
+/**
+ * @brief Verify user tracing callbacks identify the object being traced.
+ *
+ * @details The work-item tracing callbacks record the invocation sequence
+ * only when the object pointer handed to them is the submitted work item;
+ * the test then checks the recorded enter/handler/exit ordering, which
+ * also proves each callback received the right object.
+ *
+ * @ingroup tracing_api_tests
+ */
 ZTEST(tracing_user_callbacks, test_work_handler_callbacks_fire)
 {
 	struct k_work_sync sync;
