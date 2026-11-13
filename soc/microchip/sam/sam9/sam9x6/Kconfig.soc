@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+config SOC_SERIES_SAM9X6
+	bool
+	select SOC_FAMILY_MICROCHIP_SAM9
+	help
+	  Enable support for Microchip SAM9X6 Microprocessors.
+
+config SOC_SERIES
+	default "sam9x6" if SOC_SERIES_SAM9X6
+
+config SOC_SAM9X60
+	bool
+	select SOC_SERIES_SAM9X6
+
+config SOC_SAM9X60D1G
+	bool
+	select SOC_SAM9X60
+
+config SOC_SAM9X60D1G_SOM
+	bool
+	select SOC_SAM9X60D1G
+
+config SOC_SAM9X60D5M
+	bool
+	select SOC_SAM9X60
+
+config SOC_SAM9X60D6K
+	bool
+	select SOC_SAM9X60
+
+config SOC
+	default "sam9x60" if SOC_SAM9X60
+	default "sam9x60d1g" if SOC_SAM9X60D1G
+	default "sam9x60d1g_som" if SOC_SAM9X60D1G_SOM
+	default "sam9x60d5m" if SOC_SAM9X60D5M
+	default "sam9x60d6k" if SOC_SAM9X60D6K
