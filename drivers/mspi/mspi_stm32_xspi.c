@@ -1079,13 +1079,25 @@ static int read_write_in_indirect_mode(const struct device *dev,
 			hal_ret = HAL_XSPI_Receive_IT(&dev_data->hmspi.xspi, packet->data_buf);
 			break;
 #ifdef CONFIG_MSPI_DMA
-		case MSPI_ACCESS_DMA:
-			uint8_t *dma_buf = k_aligned_alloc(CONFIG_MSPI_STM32_BUFFER_ALIGNMENT,
-							   packet->num_bytes);
+		case MSPI_ACCESS_DMA: {
+			size_t alignment = MAX((size_t)CONFIG_MSPI_STM32_BUFFER_ALIGNMENT,
+					       sys_cache_data_line_size_get());
+			size_t dma_buf_size = ROUND_UP(packet->num_bytes, alignment);
+			uint8_t *dma_buf = k_aligned_alloc(alignment, dma_buf_size);
+			int ret;
 
 			if (dma_buf == NULL) {
 				LOG_ERR("DMA buffer allocation failed");
 				return -EIO;
+			}
+
+			/* Keep cache maintenance within cache lines owned by the buffer. */
+			if (IS_ENABLED(CONFIG_DCACHE)) {
+				ret = sys_cache_data_flush_and_invd_range(dma_buf, dma_buf_size);
+				if (ret != 0) {
+					k_free(dma_buf);
+					return ret;
+				}
 			}
 
 			hal_ret = HAL_XSPI_Receive_DMA(&dev_data->hmspi.xspi, dma_buf);
@@ -1095,11 +1107,19 @@ static int read_write_in_indirect_mode(const struct device *dev,
 					k_free(dma_buf);
 					return -EIO;
 				}
+				if (IS_ENABLED(CONFIG_DCACHE)) {
+					ret = sys_cache_data_invd_range(dma_buf, dma_buf_size);
+					if (ret != 0) {
+						k_free(dma_buf);
+						return ret;
+					}
+				}
 				memcpy(packet->data_buf, dma_buf, packet->num_bytes);
 			}
 
 			k_free(dma_buf);
 			goto end;
+		}
 #endif
 		default:
 			/* Not correct */
@@ -1188,6 +1208,17 @@ static int mspi_stm32_xspi_access(const struct device *dev, const struct mspi_xf
 	}
 
 indirect:
+	/* Clean the DMA source before configuring the XSPI command. */
+	if (IS_ENABLED(CONFIG_MSPI_DMA) && IS_ENABLED(CONFIG_DCACHE) &&
+	    (access_mode == MSPI_ACCESS_DMA) && (packet->dir == MSPI_TX) &&
+	    (packet->num_bytes != 0U)) {
+		ret = sys_cache_data_flush_range(packet->data_buf, packet->num_bytes);
+		if (ret != 0) {
+			LOG_ERR("Failed to flush XSPI DMA transmit buffer");
+			return ret;
+		}
+	}
+
 	(void)pm_device_runtime_get(dev);
 	/* Prevent the clocks to be stopped during the request */
 	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
