@@ -17,7 +17,7 @@
  * @defgroup bt_tbs Telephone Bearer Service (TBS)
  *
  * @since 3.0
- * @version 0.8.0
+ * @version 0.8.1
  *
  * @ingroup bluetooth
  * @{
@@ -379,7 +379,8 @@ int bt_tbs_remote_terminate(uint8_t call_index);
  * @param bearer_index    The index of the Telephone Bearer.
  * @param to              The URI that is receiving the call.
  * @param from            The URI of the remote caller.
- * @param friendly_name   The  friendly name of the remote caller.
+ * @param friendly_name   The friendly name of the remote caller. Truncated if longer than
+ *                        @kconfig{CONFIG_BT_TBS_MAX_FRIENDLY_NAME_LENGTH}.
  *
  * @return int            New call index if positive or 0,
  *                        errno value if negative.
