@@ -69,6 +69,19 @@ ZTEST(power_states_1cpu, test_device_constraints_during_init)
 	test_driver_check_init_constraints(dev);
 }
 
+/**
+ * @brief Verify the CPU power states match the devicetree definitions.
+ *
+ * @details
+ * The set of system power states available to a CPU is defined in the
+ * devicetree. The test compares the states and state information reported by
+ * pm_state_cpu_get_all() and the devicetree helper macros against the
+ * expected set, including a mismatching set as a negative check.
+ *
+ * @see pm_state_cpu_get_all()
+ *
+ * @ingroup power_tests
+ */
 ZTEST(power_states_1cpu, test_power_states)
 {
 	uint8_t ret;
