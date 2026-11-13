@@ -173,3 +173,23 @@
 	interrupts = <43 0>, <44 0>;
 	interrupt-names = "recv", "send";
 };
+
+&i2s0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <141 0>;
+};
+
+&i2s1 {
+	interrupt-parent = <&nvic>;
+	interrupts = <142 0>;
+};
+
+&i2s2 {
+	interrupt-parent = <&nvic>;
+	interrupts = <143 0>;
+};
+
+&i2s3 {
+	interrupt-parent = <&nvic>;
+	interrupts = <144 0>;
+};

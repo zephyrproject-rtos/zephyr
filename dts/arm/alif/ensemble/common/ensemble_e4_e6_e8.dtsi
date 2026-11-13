@@ -213,6 +213,43 @@
 		status = "disabled";
 	};
 
+	/* DesignWare I2S controllers, controller mode only. */
+	i2s0: i2s@49014000 {
+		compatible = "snps,designware-i2s";
+		reg = <0x49014000 0x1000>;
+		clocks = <&clockctrl ALIF_I2S0_76M8_CLK>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	i2s1: i2s@49015000 {
+		compatible = "snps,designware-i2s";
+		reg = <0x49015000 0x1000>;
+		clocks = <&clockctrl ALIF_I2S1_76M8_CLK>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	i2s2: i2s@49016000 {
+		compatible = "snps,designware-i2s";
+		reg = <0x49016000 0x1000>;
+		clocks = <&clockctrl ALIF_I2S2_76M8_CLK>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	i2s3: i2s@49017000 {
+		compatible = "snps,designware-i2s";
+		reg = <0x49017000 0x1000>;
+		clocks = <&clockctrl ALIF_I2S3_76M8_CLK>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
 	uart6: uart@4901e000 {
 		compatible = "ns16550";
 		reg = <0x4901e000 0x1000>;
