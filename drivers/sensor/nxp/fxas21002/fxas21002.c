@@ -312,12 +312,57 @@ uint32_t fxas21002_get_transition_time(enum fxas21002_power start,
 	return transition_time;
 }
 
+static int fxas21002_hw_reset(const struct fxas21002_config *config)
+{
+	int ret;
+
+	if (config->reset_gpio.port == NULL) {
+		return 0;
+	}
+
+	if (!gpio_is_ready_dt(&config->reset_gpio)) {
+		LOG_ERR_DEVICE_NOT_READY(config->reset_gpio.port);
+		return -ENODEV;
+	}
+
+	ret = gpio_pin_configure_dt(&config->reset_gpio, GPIO_OUTPUT_INACTIVE);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Pulse RST to hardware-reset the sensor. The datasheet does not
+	 * specify the pulse width, so hold the asserted level for 1 ms.
+	 */
+	ret = gpio_pin_set_dt(&config->reset_gpio, 1);
+	if (ret < 0) {
+		return ret;
+	}
+
+	k_busy_wait(USEC_PER_MSEC);
+
+	ret = gpio_pin_set_dt(&config->reset_gpio, 0);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Chip NACKs until the same 50 ms boot time as POR. */
+	k_msleep(FXAS21002_BOOT_TIME_MS);
+
+	return 0;
+}
+
 static int fxas21002_init(const struct device *dev)
 {
 	const struct fxas21002_config *config = dev->config;
 	struct fxas21002_data *data = dev->data;
 	uint32_t transition_time;
 	uint8_t whoami;
+	int ret;
+
+	ret = fxas21002_hw_reset(config);
+	if (ret < 0) {
+		return ret;
+	}
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
 	uint8_t ctrlreg1;
@@ -335,27 +380,6 @@ static int fxas21002_init(const struct device *dev)
 		if (!device_is_ready(config->bus_cfg.spi.bus)) {
 			LOG_ERR_DEVICE_NOT_READY(config->bus_cfg.spi.bus);
 			return -ENODEV;
-		}
-
-		if (config->reset_gpio.port) {
-			/* Pulse RST pin high to perform a hardware reset of
-			 * the sensor.
-			 */
-			if (!gpio_is_ready_dt(&config->reset_gpio)) {
-				LOG_ERR_DEVICE_NOT_READY(config->reset_gpio.port);
-				return -ENODEV;
-			}
-
-			gpio_pin_configure_dt(&config->reset_gpio, GPIO_OUTPUT_INACTIVE);
-
-			gpio_pin_set_dt(&config->reset_gpio, 1);
-			/* The datasheet does not mention how long to pulse
-			 * the RST pin high in order to reset. Stay on the
-			 * safe side and pulse for 1 millisecond.
-			 */
-			k_busy_wait(USEC_PER_MSEC);
-			gpio_pin_set_dt(&config->reset_gpio, 0);
-			k_busy_wait(USEC_PER_MSEC);
 		}
 	}
 #endif
@@ -455,6 +479,7 @@ static DEVICE_API(sensor, fxas21002_driver_api) = {
 		.bus_cfg = { .i2c = I2C_DT_SPEC_INST_GET(inst) },				\
 		.ops = &fxas21002_i2c_ops,							\
 		.inst_on_bus = FXAS21002_BUS_I2C,						\
+		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, { 0 }),		\
 
 #define FXAS21002_CONFIG_SPI(inst)								\
 		.bus_cfg = {.spi = SPI_DT_SPEC_INST_GET(inst,					\
