@@ -904,9 +904,21 @@ static void cancel_data_ready(struct bt_l2cap_le_chan *le_chan)
 	bt_dev_unlock();
 }
 
+static bool chan_is_disconnecting(const struct bt_l2cap_le_chan *lechan)
+{
+#if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+	return lechan->state == BT_L2CAP_DISCONNECTING;
+#else
+	ARG_UNUSED(lechan);
+
+	return false;
+#endif
+}
+
 /* Disconnection takes a channel off conn->channels, and shutdown marks it,
  * under the host lock before draining the channel's queue: queue under the
- * lock, and only on a channel that is still on the list and not shut down.
+ * lock, and only on a channel that is still on the list, not shut down and
+ * not being disconnected.
  */
 static int chan_queue(struct bt_l2cap_le_chan *le_chan, struct net_buf **buf)
 {
@@ -919,7 +931,8 @@ static int chan_queue(struct bt_l2cap_le_chan *le_chan, struct net_buf **buf)
 	if (conn == NULL || conn->state != BT_CONN_CONNECTED ||
 	    !sys_slist_find(&conn->channels, &le_chan->chan.node, NULL)) {
 		err = -ENOTCONN;
-	} else if (atomic_test_bit(le_chan->chan.status, BT_L2CAP_STATUS_SHUTDOWN)) {
+	} else if (atomic_test_bit(le_chan->chan.status, BT_L2CAP_STATUS_SHUTDOWN) ||
+		   chan_is_disconnecting(le_chan)) {
 		err = -ESHUTDOWN;
 	} else {
 		k_fifo_put(&le_chan->tx_queue, net_buf_take(buf));
@@ -1137,6 +1150,16 @@ struct net_buf *l2cap_data_pull(struct bt_conn *conn,
 
 	if (bt_buf_has_view(fifo_pdu)) {
 		LOG_ERR("already have view on %p", fifo_pdu);
+		return NULL;
+	}
+
+	if (lechan->_pdu_remaining == 0 && chan_is_disconnecting(lechan)) {
+		/* Nothing new after a Disconnection Request: what is left goes
+		 * with the channel. Another channel may have data to send.
+		 */
+		LOG_DBG("no new K-frame on disconnecting %p", lechan);
+		lower_data_ready(lechan);
+		bt_tx_irq_raise();
 		return NULL;
 	}
 

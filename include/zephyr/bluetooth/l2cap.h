@@ -15,7 +15,7 @@
  * @brief L2CAP
  * @defgroup bt_l2cap L2CAP
  * @since 1.0
- * @version 1.1.3
+ * @version 1.1.4
  * @ingroup bluetooth
  * @{
  */
@@ -1181,7 +1181,7 @@ int bt_l2cap_chan_disconnect(struct bt_l2cap_chan *chan);
  *  @return -EINVAL if buffer's reference counter != 1
  *  @return -EMSGSIZE if `buf` is larger than `chan`'s MTU.
  *  @return -ENOTCONN if underlying conn is disconnected.
- *  @return -ESHUTDOWN if L2CAP channel is disconnected.
+ *  @return -ESHUTDOWN if L2CAP channel is disconnected or being disconnected.
  *  @return -other (from lower layers) if chan is BR/EDR.
  */
 int bt_l2cap_chan_send(struct bt_l2cap_chan *chan, struct net_buf *buf);
