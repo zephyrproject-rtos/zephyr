@@ -33,6 +33,7 @@ else()
     src/periodic.c
     src/ppp_dead.c
     src/ring.c
+    src/sim_slots.c
     src/script_errors.c
     src/signal.c
     src/suspend.c
