@@ -13,7 +13,7 @@
 #include "memory.h"
 
 /* User available SRAM memory segments */
-procpu_iram0_end = USER_IRAM_END - APPCPU_SRAM_SIZE;
+procpu_iram0_end = APPCPU_IRAM_START;
 procpu_iram0_org = SRAM0_IRAM_START + SRAM0_CACHE_SIZE;
 procpu_iram0_len = procpu_iram0_end - procpu_iram0_org;
 
@@ -24,7 +24,7 @@ procpu_dram0_len = SRAM2_DRAM_USER_SIZE - CONFIG_SOC_ESP32_BT_RESERVE_DRAM;
 /* Starts above the APPCPU DRAM and the SRAM1 part of the APPCPU IRAM, both
  * seen through the data bus.
  */
-procpu_dram1_org = MIN(APPCPU_DRAM_ORG + APPCPU_SRAM_SIZE, SRAM1_DRAM_END);
+procpu_dram1_org = MIN(APPCPU_DRAM_START + APPCPU_SRAM_SIZE, SRAM1_DRAM_END);
 procpu_dram1_len = SRAM1_DRAM_END - procpu_dram1_org;
 
 procpu_irom_org = ICACHE0_START;
