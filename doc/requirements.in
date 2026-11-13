@@ -41,4 +41,4 @@ strictdoc>=0.31.0
 reuse>=6.3.0
 
 # Requirements traceability (items, matrices, coverage) in the Sphinx docs
-sphinx-needs
+sphinx-needs[plotting]
