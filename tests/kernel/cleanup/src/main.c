@@ -6,6 +6,12 @@
 #include <zephyr/ztest.h>
 #include <zephyr/cleanup/kernel.h>
 
+/**
+ * @brief Scoped Cleanup Tests
+ * @defgroup cleanup_tests Scoped Cleanup
+ * @ingroup all_tests
+ */
+
 extern struct k_heap _system_heap;
 static size_t free_bytes;
 
@@ -31,6 +37,11 @@ static void cleanup_after(void *fixture)
 	zassert_equal(free_bytes, stats.free_bytes, "Memory leaked in a test");
 }
 
+/**
+ * @brief Verify a mutex guard locks on scope entry and unlocks on exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_guard_k_mutex)
 {
 	struct k_mutex lock;
@@ -47,6 +58,11 @@ ZTEST(cleanup_api, test_guard_k_mutex)
 	zexpect_equal(lock.lock_count, 0);
 }
 
+/**
+ * @brief Verify a deferred k_mutex_unlock() releases the mutex on scope exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_defer_k_mutex_unlock)
 {
 	struct k_mutex lock;
@@ -66,6 +82,11 @@ ZTEST(cleanup_api, test_defer_k_mutex_unlock)
 	zexpect_equal(lock.lock_count, 0);
 }
 
+/**
+ * @brief Verify a semaphore guard takes on scope entry and gives on exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_guard_k_sem)
 {
 	struct k_sem lock;
@@ -82,6 +103,11 @@ ZTEST(cleanup_api, test_guard_k_sem)
 	zexpect_equal(lock.count, 1);
 }
 
+/**
+ * @brief Verify a deferred k_sem_give() restores the semaphore count on scope exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_defer_k_sem_give)
 {
 	struct k_sem lock;
@@ -101,6 +127,11 @@ ZTEST(cleanup_api, test_defer_k_sem_give)
 	zexpect_equal(lock.count, 1);
 }
 
+/**
+ * @brief Verify scoped_guard() holds a mutex exactly for the body's duration.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_scoped_guard_k_mutex)
 {
 	struct k_mutex lock;
@@ -117,6 +148,11 @@ ZTEST(cleanup_api, test_scoped_guard_k_mutex)
 	zexpect_equal(lock.lock_count, 0);
 }
 
+/**
+ * @brief Verify scoped_guard() holds a semaphore token exactly for the body's duration.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_scoped_guard_k_sem)
 {
 	struct k_sem lock;
@@ -133,6 +169,11 @@ ZTEST(cleanup_api, test_scoped_guard_k_sem)
 	zexpect_equal(lock.count, 1);
 }
 
+/**
+ * @brief Verify an early exit from a scoped guard still releases the resource.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_scoped_guard_break)
 {
 	struct k_mutex lock;
@@ -150,6 +191,11 @@ ZTEST(cleanup_api, test_scoped_guard_break)
 	zexpect_equal(lock.lock_count, 0);  /* break released the guard */
 }
 
+/**
+ * @brief Verify a conditional guard reports acquisition and releases on exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_scoped_cond_guard_acquired)
 {
 	struct k_sem lock;
@@ -166,6 +212,11 @@ ZTEST(cleanup_api, test_scoped_cond_guard_acquired)
 	zexpect_equal(lock.count, 1);
 }
 
+/**
+ * @brief Verify a conditional guard reports failure and releases nothing.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_scoped_cond_guard_busy)
 {
 	struct k_sem lock;
@@ -185,6 +236,11 @@ ZTEST(cleanup_api, test_scoped_cond_guard_busy)
 	zexpect_equal(lock.count, 0);
 }
 
+/**
+ * @brief Verify scoped_guard() skips the body when a conditional guard cannot acquire.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_scoped_guard_cond_busy_skips)
 {
 	struct k_sem lock;
@@ -204,6 +260,11 @@ ZTEST(cleanup_api, test_scoped_guard_cond_busy_skips)
 	zexpect_equal(lock.count, 0);
 }
 
+/**
+ * @brief Verify a deferred function call runs when the scope is exited.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_defer_k_free)
 {
 	void *my_ptr = k_malloc(10);
@@ -215,6 +276,11 @@ ZTEST(cleanup_api, test_defer_k_free)
 	/* Rely on cleanup_after to check that the ptr is freed */
 }
 
+/**
+ * @brief Verify a deferred k_heap_free() releases the allocation on scope exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_defer_k_heap_free)
 {
 	void *my_ptr = k_heap_alloc(&_system_heap, 42, K_FOREVER);
@@ -227,6 +293,11 @@ ZTEST(cleanup_api, test_defer_k_heap_free)
 }
 
 K_MEM_SLAB_DEFINE_STATIC(test_slabs, 4, 1, 1);
+/**
+ * @brief Verify a deferred k_mem_slab_free() returns the block on scope exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_defer_k_mem_slab_free)
 {
 	void *ptr;
@@ -252,6 +323,11 @@ static void void_function(void)
 }
 SCOPE_DEFER_DEFINE(void_function);
 
+/**
+ * @brief Verify a deferred call to a plain void function runs on scope exit.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_defer_void_function)
 {
 	{
@@ -283,6 +359,11 @@ static inline void foo_destructor(struct foo f)
 
 SCOPE_VAR_DEFINE(foo, struct foo, foo_destructor(_T), foo_constructor(len), size_t len);
 
+/**
+ * @brief Verify an application-defined cleanup helper type works.
+ *
+ * @ingroup cleanup_tests
+ */
 ZTEST(cleanup_api, test_custom_cleanup_helper)
 {
 	scope_var(foo, f)(42);
