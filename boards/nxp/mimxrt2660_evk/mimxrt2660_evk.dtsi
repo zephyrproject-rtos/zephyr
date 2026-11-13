@@ -59,6 +59,12 @@
 	pinctrl-names = "default";
 };
 
+&sramc {
+	pinctrl-0 = <&pinmux_sramc>;
+	pinctrl-names = "default";
+	status = "disabled";
+};
+
 /*
  * CAN1 on J74. The TMUX1574 U57 shares PIO2_14..PIO2_17 with the PDM
  * microphones; J82 at its default 2-3 selects CAN.
