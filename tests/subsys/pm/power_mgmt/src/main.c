@@ -17,6 +17,12 @@
 #include <zephyr/pm/policy.h>
 #include "dummy_driver.h"
 
+/**
+ * @brief Power Management Tests
+ * @defgroup power_tests Power Management
+ * @ingroup all_tests
+ */
+
 #define SLEEP_MSEC 100
 #define SLEEP_TIMEOUT K_MSEC(SLEEP_MSEC)
 
@@ -400,7 +406,7 @@ static void notify_pm_state_exit(enum pm_state state)
 
 }
 
-/*
+/**
  * @brief test power idle
  *
  * @details
@@ -509,7 +515,7 @@ static struct pm_notifier notifier = {
 	.state_exit = notify_pm_state_exit,
 };
 
-/*
+/**
  * @brief test power state transition
  *
  * @details
@@ -575,7 +581,7 @@ ZTEST(power_management_1cpu, test_timer_resume_order)
 }
 #endif
 
-/*
+/**
  * @brief notification between system and device
  *
  * @details
@@ -665,6 +671,18 @@ ZTEST(power_management_1cpu, test_empty_states)
 	zassert_equal(state, 0);
 }
 
+/**
+ * @brief Verify a forced power state is used on the next idle entry.
+ *
+ * @details
+ * pm_state_force() bypasses the power management policy: the forced state
+ * must be the one entered when the system next goes idle, which the suite's
+ * state entry hook checks against the forced state.
+ *
+ * @see pm_state_force()
+ *
+ * @ingroup power_tests
+ */
 ZTEST(power_management_1cpu, test_force_state)
 {
 	const struct pm_state_info *cpu_states;
