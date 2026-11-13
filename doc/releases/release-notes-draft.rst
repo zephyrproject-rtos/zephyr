@@ -188,6 +188,15 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* Modem
+
+  * :ref:`Cellular modems <cellular-modem>` can have several SIM slots, described by a
+    :dtcompatible:`modem-sims` child node of the modem and switched through the
+    :ref:`MUX API <mux_api>`, for example by a :dtcompatible:`gpio-mux`.
+    :c:func:`cellular_get_sim_slots` reports the slots and :c:func:`cellular_select_sim`
+    selects the active one. The ``modem_cellular`` driver switches the SIM slot while the
+    modem is suspended.
+
 * Network buffers
 
   * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
