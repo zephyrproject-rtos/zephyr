@@ -40,7 +40,9 @@ struct flash_mspi_nor_quirks {
 		    (FLASH_QUIRKS_INFINEON_S28HX512T(node)),                    \
 	(COND_CODE_1(DT_NODE_HAS_COMPAT_STATUS(node, issi_is25wx, okay),	\
 		    (&flash_quirks_issi_is25wx),				\
-		    (NULL))))))))))
+	(COND_CODE_1(DT_NODE_HAS_COMPAT_STATUS(node, winbond_w35t51nw, okay), \
+		    (&flash_quirks_w35t51nw),                                  \
+		    (NULL))))))))))))
 
 #if DT_HAS_COMPAT_STATUS_OKAY(mxicy_mx25r)
 
@@ -280,6 +282,10 @@ struct flash_mspi_nor_quirks flash_quirks_mxicy_mx25u = {
 
 #if DT_HAS_COMPAT_STATUS_OKAY(issi_is25wx)
 #include "flash_mspi_nor_quirks_issi_is25wx.h"
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(winbond_w35t51nw)
+#include "flash_mspi_nor_quirks_w35t51nw.h"
 #endif
 
 #endif /*__FLASH_MSPI_NOR_QUIRKS_H__*/
