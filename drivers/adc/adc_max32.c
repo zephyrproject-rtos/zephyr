@@ -454,13 +454,37 @@ static int adc_max32_channel_setup(const struct device *dev, const struct adc_ch
 	return 0;
 }
 
+static int adc_max32_get_hal_clock(uint8_t clk_src)
+{
+	/* HAL clock selectors: 0 system clock, 1 external, 2 IBRO, 3 ERFO */
+	switch (clk_src) {
+	case ADI_MAX32_PRPH_CLK_SRC_SYSCLK:
+	case ADI_MAX32_PRPH_CLK_SRC_PCLK:
+		return 0;
+	case ADI_MAX32_PRPH_CLK_SRC_EXTCLK:
+		return 1;
+	case ADI_MAX32_PRPH_CLK_SRC_IBRO:
+		return 2;
+	case ADI_MAX32_PRPH_CLK_SRC_ERFO:
+		return 3;
+	default:
+		return -EINVAL;
+	}
+}
+
 static int adc_max32_init(const struct device *dev)
 {
 	const struct max32_adc_config *config = dev->config;
 	struct max32_adc_data *data = dev->data;
 	uint32_t ret;
+	int hal_clock = adc_max32_get_hal_clock(config->perclk.clk_src);
+
+	if (hal_clock < 0) {
+		return hal_clock;
+	}
+
 	wrap_mxc_adc_req_t req = {
-		.clock = config->perclk.clk_src,
+		.clock = hal_clock,
 		.clkdiv = config->clock_divider,
 		.cal = 1, /* Initial calibration enabled. */
 		.ref = 1, /* Reference set to internal reference until user define it. */
