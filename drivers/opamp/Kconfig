@@ -23,6 +23,7 @@ rsource "Kconfig.am13_pga"
 rsource "Kconfig.infineon_autanalog_ctb"
 rsource "Kconfig.mcux_opamp"
 rsource "Kconfig.mcux_opamp_fast"
+rsource "Kconfig.mspm0_opamp_gpamp"
 rsource "Kconfig.mspm0_opamp_opa"
 rsource "Kconfig.stm32_opamp"
 # zephyr-keep-sorted-stop
