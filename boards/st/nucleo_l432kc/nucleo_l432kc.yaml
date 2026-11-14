@@ -10,7 +10,10 @@ flash: 256
 supported:
   - can
   - counter
+  - dma
+  - gpio
   - nvs
   - pwm
   - spi
+  - uart
 vendor: st
