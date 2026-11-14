@@ -8,6 +8,12 @@
 #include <freq.h>
 
 / {
+	chosen {
+		alif,secure-cpu-mhu = &secpu_mhu0;
+	};
+};
+
+/ {
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -38,6 +44,93 @@
 			interrupt-controller;
 			#interrupt-cells = <4>;
 			status = "okay";
+		};
+
+		/* MHU instances have different address mapping on APSS */
+		/delete-node/ mhu@40000000;
+		/delete-node/ mhu@40020000;
+		/delete-node/ mhu@40040000;
+		/delete-node/ mhu@40060000;
+		/delete-node/ mhu@40080000;
+		/delete-node/ mhu@400a0000;
+
+		/*
+		 * Interrupt numbers for the MHU nodes match those used by
+		 * the APSS DTSI in Linux, not those defined in the HW RM.
+		 * The MHU has been validated to work with the SE services,
+		 * but communication with the HE and HP has not been tested.
+		 */
+		rtsshp_mhu0: mhu@1b010000 {
+			compatible = "arm,mhuv2";
+			reg = <0x1b010000 0x1000>, <0x1b000000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 11 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 12 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "send", "recv";
+			status = "disabled";
+		};
+
+		rtsshp_mhu1: mhu@1b030000 {
+			compatible = "arm,mhuv2";
+			reg = <0x1b030000 0x1000>, <0x1b020000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 47 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "send", "recv";
+			status = "disabled";
+		};
+
+		rtsshe_mhu0: mhu@1b050000 {
+			compatible = "arm,mhuv2";
+			reg = <0x1b050000 0x1000>, <0x1b040000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 13 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 14 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "send", "recv";
+			status = "disabled";
+		};
+
+		rtsshe_mhu1: mhu@1b070000 {
+			compatible = "arm,mhuv2";
+			reg = <0x1b070000 0x1000>, <0x1b060000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 48 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 49 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "send", "recv";
+			status = "disabled";
+		};
+
+		secpu_mhu0: mhu@1b810000 {
+			compatible = "arm,mhuv2";
+			reg = <0x1b810000 0x1000>, <0x1b800000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 10 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "send", "recv";
+			/* Used by SE services, so always enabled */
+			status = "okay";
+		};
+
+		secpu_mhu1: mhu@1b830000 {
+			compatible = "arm,mhuv2";
+			reg = <0x1b830000 0x1000>, <0x1b820000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+				     <GIC_SPI 45 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-names = "send", "recv";
+			status = "disabled";
 		};
 	};
 };
