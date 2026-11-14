@@ -1,4 +1,4 @@
-# Copyright (C) 2025-2026 Microchip Technology Inc. and its subsidiaries
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 Microchip Technology Inc.
 #
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -7,7 +7,7 @@ if(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 OR CONFIG_SOC_FAMILY_MICROCHIP_SAMA7 OR
    CONFIG_SOC_FAMILY_MICROCHIP_SAM9)
   zephyr_include_directories(.)
 
-  zephyr_sources(
+  zephyr_sources_ifndef(CONFIG_SOC_SERIES_SAM9X6
     clk-generated.c
     clk-main.c
     clk-master.c
@@ -21,7 +21,7 @@ if(CONFIG_SOC_FAMILY_MICROCHIP_SAMA5 OR CONFIG_SOC_FAMILY_MICROCHIP_SAMA7 OR
     ${CONFIG_SOC_SERIES}.c
   )
 
-  zephyr_sources_ifdef(CONFIG_SOC_FAMILY_MICROCHIP_SAM9
+  zephyr_sources_ifdef(CONFIG_SOC_SERIES_SAM9X7
     clk-sam9x60-pll.c
   )
 
