@@ -1,0 +1,25 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&dma1 {
+	status = "okay";
+};
+
+&dma2 {
+	status = "okay";
+};
+
+&dmamux1 {
+	status = "okay";
+};
+
+/ {
+	zephyr,user {
+		/* DMA1 stream 4 through DMAMUX1 channel 4, idle request UART8_RX:
+		 * UART8 stays disabled
+		 */
+		dmas = <&dmamux1 4 81 0>;
+	};
+};
