@@ -18,6 +18,7 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/drivers/clock_control/stm32_clock_control.h>
 
 #if defined(CONFIG_NET_L2_OPENTHREAD)
 #include <zephyr/net/openthread.h>
@@ -1151,9 +1152,15 @@ static void stm32wba_802154_energy_scan_done(int8_t ed_result)
 #ifdef CONFIG_PM_DEVICE
 static int radio_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
+	static const struct stm32_pclken radio_clk[] =
+		STM32_DT_CLOCKS(DT_PARENT(DT_DRV_INST(0)));
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		LL_AHB5_GRP1_EnableClock(LL_AHB5_GRP1_PERIPH_RADIO);
+		if (clock_control_on(clk, (clock_control_subsys_t) &radio_clk[0]) != 0) {
+			LOG_ERR("clock op failed");
+			return -EIO;
+		}
 #if defined(CONFIG_PM_S2RAM)
 		stm32wba_radio_pm_resume();
 #endif /* CONFIG_PM_S2RAM */
