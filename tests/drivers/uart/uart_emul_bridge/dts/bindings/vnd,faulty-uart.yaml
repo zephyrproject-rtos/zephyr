@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+description: Test UART whose transmitter fails on request
+
+compatible: "vnd,faulty-uart"
+
+include: uart-controller.yaml
