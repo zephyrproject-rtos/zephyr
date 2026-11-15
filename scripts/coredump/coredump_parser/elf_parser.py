@@ -38,6 +38,7 @@ class ThreadInfoOffset(IntEnum):
     THREAD_INFO_OFFSET_T_ARC_RELINQUISH_CAUSE = 14
     THREAD_INFO_OFFSET_CPU_STRIDE = 15
     THREAD_INFO_OFFSET_NUM_CPUS = 16
+    THREAD_INFO_OFFSET_T_ARM_M_SWITCH_FRAME = 17
 
     def __int__(self):
         return self.value
