@@ -1736,6 +1736,52 @@ Some fixtures allow for configuration strings to be appended, separated from the
 fixture name by a ``:``. Only the fixture name is matched against the fixtures
 requested by test scenarios.
 
+.. _twister_shields:
+
+Shields
+-------
+
+In device testing, a test scenario built with a :ref:`shield <shields>` runs only on
+boards that have this shield mounted. Boards with a mounted shield still run test
+scenarios that do not need one.
+
+The required shields are taken from ``SHIELD=<name>`` in the ``extra_args`` of the test
+scenario, for example ``platform:<board>:SHIELD=<name>``, or else from the
+``-x``/``--extra-args`` option. Several shields are separated by ``;``. A shield set in
+the application ``CMakeLists.txt`` or in the ``SHIELD`` environment variable is not
+taken into account.
+
+The mounted shields are listed in the hardware map file:
+
+.. code-block:: yaml
+
+      - connected: true
+        shields:
+          - g1120b0mipi
+        id: "000725123456"
+        platform: mimxrt595_evk/mimxrt595s/cm33
+        product: J-Link
+        runner: jlink
+        serial: /dev/ttyACM0
+
+They can also be given with the ``--mounted-shield`` option, which can be used multiple
+times. This is needed with ``--device-serial`` and ``--device-serial-pty``, which do not
+use a hardware map. The option requires exactly one ``-p``/``--platform`` and applies to
+all boards of this platform. It does not build anything with the shield, so ``SHIELD``
+must still be set:
+
+.. code-block:: bash
+
+   west twister -p mimxrt595_evk/mimxrt595s/cm33 --device-testing \
+       --device-serial /dev/ttyACM0 -T samples/drivers/display \
+       -x SHIELD=g1120b0mipi --mounted-shield g1120b0mipi
+
+Twister also uses these optional fields of the :file:`shield.yml` file of the required
+shields, with or without device testing:
+
+* ``supported_features``: added to the platform features when evaluating ``depends_on``.
+* ``supported_boards``: the test scenario is filtered out on other platforms.
+
 Notes
 -----
 
