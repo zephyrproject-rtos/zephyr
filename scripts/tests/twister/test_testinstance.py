@@ -638,6 +638,43 @@ def test_testinstance_get_required_shields(extra_args, cmake_extra_args, expecte
     )
 
 
+@pytest.mark.parametrize(
+    ('required_shields', 'dut_shields', 'expected'),
+    [
+        ([], [], True),
+        ([], ['shield1'], True),
+        (['shield1'], ['shield1'], True),
+        (['shield1'], [], False),
+        (['shield1'], ['shield2'], False),
+    ],
+)
+@pytest.mark.parametrize('testinstance', [{'testsuite_kind': 'tests'}], indirect=True)
+def test_testinstance_check_runnable_shields(
+    testinstance, required_shields, dut_shields, expected
+):
+    testinstance.testsuite.harness = 'console'
+    testinstance.testsuite.build_only = False
+    testinstance.testsuite.slow = False
+    testinstance.required_shields = required_shields
+    dut = mock.Mock(
+        platform=testinstance.platform.name,
+        serial='dummy_serial',
+        serial_pty=None,
+        fixtures=[],
+        shields=dut_shields,
+        run_with_fixture_only=False,
+    )
+    options = mock.Mock(
+        device_testing=True,
+        enable_slow=True,
+        filter='runnable',
+        fixture=[],
+        sim_name='qemu',
+    )
+
+    assert testinstance.check_runnable(options, mock.Mock(duts=[dut])) == expected
+
+
 TESTDATA_6 = [
     (True, 'build.log'),
     (False, ''),
