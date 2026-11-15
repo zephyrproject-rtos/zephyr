@@ -4,3 +4,5 @@ shield:
   vendor: others
   supported_features:
     - display
+  supported_boards:
+    - esp32c3_042_oled/esp32c3

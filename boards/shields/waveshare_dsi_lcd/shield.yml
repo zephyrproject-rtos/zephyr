@@ -5,3 +5,5 @@ shield:
   supported_features:
     - display
     - input
+  supported_boards:
+    - frdm_imx93/mimx9352/a55

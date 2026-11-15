@@ -4,3 +4,6 @@ shields:
     vendor: adafruit
     supported_features:
       - display
+    supported_boards:
+      - nrf52833dk/nrf52833
+      - nrf52840dk/nrf52840

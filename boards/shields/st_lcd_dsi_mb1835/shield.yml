@@ -4,3 +4,5 @@ shields:
     vendor: st
     supported_features:
       - display
+    supported_boards:
+      - stm32u5g9j_dk1/stm32u5g9xx

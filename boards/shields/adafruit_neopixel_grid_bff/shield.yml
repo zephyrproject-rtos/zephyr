@@ -11,3 +11,5 @@ shields:
     supported_features:
       - led_strip
       - display
+    supported_boards:
+      - adafruit_qt_py_rp2040/rp2040
