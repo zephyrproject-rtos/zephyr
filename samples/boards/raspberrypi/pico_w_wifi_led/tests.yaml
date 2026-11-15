@@ -3,12 +3,18 @@ sample:
   description: |
     Demonstrates concurrent WiFi and LED operation on Raspberry Pi
     Pico W and Pico 2 W using the CYW43 GPIO driver.
+common:
+  tags:
+    - wifi
+    - gpio
+  platform_allow:
+    - rpi_pico2/rp2350a/m33_0/w
+    - rpi_pico/rp2040/w
 tests:
   sample.boards.raspberrypi.pico_w_wifi_led:
-    tags:
-      - wifi
-      - gpio
-    platform_allow:
-      - rpi_pico2/rp2350a/m33_0/w
-      - rpi_pico/rp2040/w
-    skip: true
+    # Needs the hal_infineon Wi-Fi firmware blobs.
+    filter: CONFIG_ZEPHYR_HAL_INFINEON_MODULE_BLOBS
+  sample.boards.raspberrypi.pico_w_wifi_led.no_blobs:
+    build_only: true
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
