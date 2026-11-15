@@ -474,6 +474,10 @@ if(CONFIG_BUILD_WITH_TFM)
   if(NOT CONFIG_TFM_USE_NS_APP)
     zephyr_library_named(tfm_api)
 
+    if(CONFIG_CALL_OFFLOADER_PSA)
+      zephyr_library_compile_definitions(CALL_OFFLOADER_PSA_NO_REDIRECT)
+    endif()
+
     zephyr_library_sources(
       src/zephyr_tfm_log.c
       interface/interface.c

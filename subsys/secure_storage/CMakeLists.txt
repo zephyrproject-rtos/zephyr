@@ -2,6 +2,10 @@
 
 zephyr_library()
 
+if(CONFIG_CALL_OFFLOADER_PSA)
+  zephyr_library_compile_definitions(CALL_OFFLOADER_PSA_NO_REDIRECT)
+endif()
+
 if(CONFIG_SECURE_STORAGE_ITS_TRANSFORM_IMPLEMENTATION_AEAD AND CONFIG_TF_PSA_CRYPTO_BUILTIN)
   zephyr_library_link_libraries(tfpsacrypto)
   # Inherit tfpsacrypto's private include directories for access to psa_crypto_driver_wrappers.h.
