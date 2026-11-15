@@ -4,3 +4,5 @@ shield:
   vendor: nxp
   supported_features:
     - display
+  supported_boards:
+    - imx95_evk/mimx9596/m7/ddr
