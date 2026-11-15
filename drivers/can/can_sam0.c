@@ -15,6 +15,7 @@
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/policy.h>
 #include <soc.h>
 
 LOG_MODULE_REGISTER(can_sam0, CONFIG_CAN_LOG_LEVEL);
@@ -202,10 +203,61 @@ static int can_sam0_init(const struct device *dev)
 	return ret;
 }
 
+#ifdef CONFIG_PM_POLICY_DEVICE_CONSTRAINTS
+/*
+ * The M_CAN reads and writes its message RAM as an AHB bus master. Keep the power states listed
+ * in zephyr,disabling-power-states, such as one that stops the AHB clock, locked while the
+ * controller is started.
+ *
+ * Start and stop are serialized on the M_CAN data lock, so a successful call is always a
+ * transition between the stopped and started states and the locks are taken and released in
+ * pairs. The idle thread cannot run between a successful start and taking the locks, as the
+ * calling thread is still runnable.
+ */
+static int can_sam0_start(const struct device *dev)
+{
+	struct can_mcan_data *mcan_data = dev->data;
+	int ret;
+
+	k_mutex_lock(&mcan_data->lock, K_FOREVER);
+
+	ret = can_mcan_start(dev);
+	if (ret == 0) {
+		pm_policy_device_power_lock_get(dev);
+	}
+
+	k_mutex_unlock(&mcan_data->lock);
+
+	return ret;
+}
+
+static int can_sam0_stop(const struct device *dev)
+{
+	struct can_mcan_data *mcan_data = dev->data;
+	int ret;
+
+	k_mutex_lock(&mcan_data->lock, K_FOREVER);
+
+	ret = can_mcan_stop(dev);
+	if (ret == 0) {
+		pm_policy_device_power_lock_put(dev);
+	}
+
+	k_mutex_unlock(&mcan_data->lock);
+
+	return ret;
+}
+#endif /* CONFIG_PM_POLICY_DEVICE_CONSTRAINTS */
+
 static DEVICE_API(can, can_sam0_driver_api) = {
 	.get_capabilities = can_mcan_get_capabilities,
+#ifdef CONFIG_PM_POLICY_DEVICE_CONSTRAINTS
+	.start = can_sam0_start,
+	.stop = can_sam0_stop,
+#else
 	.start = can_mcan_start,
 	.stop = can_mcan_stop,
+#endif /* CONFIG_PM_POLICY_DEVICE_CONSTRAINTS */
 	.set_mode = can_mcan_set_mode,
 	.set_timing = can_mcan_set_timing,
 	.send = can_mcan_send,
