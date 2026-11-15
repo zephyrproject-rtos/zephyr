@@ -27,8 +27,6 @@ GTEXT(arch_user_string_nlen)
 GTEXT(z_arm_user_string_nlen_fault_start)
 GTEXT(z_arm_user_string_nlen_fault_end)
 GTEXT(z_arm_user_string_nlen_fixup)
-GTEXT(z_syscall_exit_race1)
-GTEXT(z_syscall_exit_race2)
 GDATA(_kernel)
 
 /* Imports */
@@ -530,11 +528,8 @@ dispatch_syscall:
     mrs ip, CONTROL
     orrs ip, ip, #1
 
-    /* drop lock immediately before setting CONTROL, see comments in arm-m-switch.c */
     UNLOCK(r0)
-z_syscall_exit_race1:
     msr CONTROL, ip
-z_syscall_exit_race2:
 #else
     UNLOCK(r0)
 #endif

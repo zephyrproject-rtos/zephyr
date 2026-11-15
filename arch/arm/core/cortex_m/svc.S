@@ -19,6 +19,9 @@
 #include <zephyr/arch/cpu.h>
 #include <zephyr/syscall.h>
 #include <zephyr/linker/sections.h>
+#if defined(CONFIG_USE_SWITCH)
+#include "arm-m-switch.inc"
+#endif
 
 _ASM_FILE_PROLOGUE
 
@@ -41,6 +44,38 @@ GDATA(_kernel)
  *
  */
 SECTION_FUNC(TEXT, z_arm_svc)
+#if defined(CONFIG_USE_SWITCH)
+    /* arch_switch() is SVC _SVC_CALL_CONTEXT_SWITCH from thread mode */
+    tst lr, #_EXC_RETURN_SPSEL_Msk
+    beq .L_not_switch
+    mrs r12, PSP
+    ldr r3, [r12, #24]
+    ldrb r3, [r3, #-2]
+    cmp r3, #_SVC_CALL_CONTEXT_SWITCH
+    bne .L_not_switch
+#if defined(CONFIG_USERSPACE)
+    /* Only kernel code may switch: user mode gets the oops below */
+    mrs r3, CONTROL
+    tst r3, #1
+    bne .L_not_switch
+#endif
+    /* Arguments from the stacked r0/r1, as r0-r3 may hold another
+     * handler's values if the SVC was tail-chained: r0 = switch handle
+     * of the incoming thread, which is already _current,
+     * r1 = &switch_handle of the outgoing thread.
+     */
+    ldrd r0, r1, [r12]
+#if defined(ARM_M_SWITCH_HOOK)
+    mov r3, #0
+#endif
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    sub r2, r1, #___thread_t_switch_handle_OFFSET
+#endif
+    switch_out r12
+    str r12, [r1]
+    switch_in 1
+.L_not_switch:
+#endif
   /* Use EXC_RETURN state to find out if stack frame is on the
    * MSP or PSP
    */
@@ -77,7 +112,7 @@ SECTION_FUNC(TEXT, z_arm_svc)
 
    /*
     * grab service call number:
-    * 0: Unused
+    * 0: context switch (handled above, oops from user mode)
     * 1: irq_offload (if configured)
     * 2: kernel panic or oops (software generated fatal exception)
     * 3: System call (if user mode supported)
@@ -116,18 +151,11 @@ SECTION_FUNC(TEXT, z_arm_svc)
 #endif
 
 #ifdef CONFIG_USE_SWITCH
-    /* FIXME: this uses the pre-hook LR, but we want to refetch the
-     * one in the stack frame, otherwise irq_offload() won't context
-     * switch correctly (which... isn't tested?)
-     */
-    push {r0, lr}
-    bl arm_m_legacy_exit
-    pop {r0, lr}
-    bx lr
+    ldr r0, =arm_m_svc_exit
 #else
     ldr r0, =z_arm_int_exit
-    bx r0
 #endif
+    bx r0
 
 #endif
 
@@ -167,7 +195,8 @@ SECTION_FUNC(TEXT, z_arm_svc)
 #endif /* CONFIG_EXTRA_EXCEPTION_INFO */
 
 #ifdef CONFIG_USE_SWITCH
-    bl arm_m_legacy_exit
+    /* Pend PendSV if the oops aborted the current thread */
+    bl arm_m_svc_exit
 #endif
 
     pop {r0, pc}

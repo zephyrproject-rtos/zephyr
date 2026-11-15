@@ -1,0 +1,92 @@
+/*
+ * Copyright (c) 2026 BayLibre SAS
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Context switch macros shared by the SVC of arch_switch() and PendSV.
+ *
+ * Every context switch happens in one of these two handlers, so a
+ * suspended thread is always the exception frame the hardware pushed
+ * on its stack, with r4-r11 stored right below it, and s16-s31 below
+ * those when the thread has an FP context.  The switch handle points
+ * to the lowest of these.
+ */
+
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_MPU_STACK_GUARD) || \
+	defined(CONFIG_THREAD_LOCAL_STORAGE) || defined(CONFIG_BUILTIN_STACK_GUARD) || \
+	defined(CONFIG_INSTRUMENT_THREAD_SWITCHING)
+#define ARM_M_SWITCH_HOOK
+#endif
+
+/*
+ * switch_out: \sp = PSP, lr = EXC_RETURN of the outgoing thread, and
+ * with CONFIG_ARM_STORE_EXC_RETURN, r2 = the outgoing thread.
+ * Leaves the switch handle in \sp.
+ */
+.macro switch_out sp
+    stmdb \sp!, {r4-r11}
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    strb lr, [r2, #_thread_offset_to_mode_exc_return]
+#endif
+#if defined(CONFIG_FPU_SHARING)
+    tst lr, #_EXC_RETURN_FTYPE_Msk
+    it eq
+    vstmdbeq \sp!, {s16-s31} /* also stores the lazily stacked s0-s15 */
+#endif
+.endm
+
+/*
+ * switch_in: r0 = switch handle of _current, and with
+ * ARM_M_SWITCH_HOOK, r3 = 1 to skip arm_m_switch_hook() when _current
+ * did not change, 0 otherwise.
+ * Without CONFIG_ARM_STORE_EXC_RETURN, every thread returns with
+ * EXC_RETURN 0xfffffffd, which lr already holds if \lr_ok is 1.
+ * Ends with the exception return.
+ */
+.macro switch_in lr_ok
+#if defined(CONFIG_ARM_STORE_EXC_RETURN)
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    ldrsb lr, [r1, #_thread_offset_to_mode_exc_return]
+#else
+.if \lr_ok == 0
+    mvn lr, #2 /* EXC_RETURN 0xfffffffd: thread mode, PSP, basic frame */
+.endif
+#endif
+#if defined(CONFIG_FPU_SHARING)
+    tst lr, #_EXC_RETURN_FTYPE_Msk
+    bne 1f
+    vldmia r0!, {s16-s31}
+    b 2f
+1:
+    /* No FP context: don't leak the previous FPSCR */
+    mov r1, #0
+    vmsr fpscr, r1
+2:
+#endif
+    ldm r0!, {r4-r11}
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+    /* The new PSP may be below the old limit.  arm_m_switch_hook() sets
+     * the limit of a new _current, and the same thread keeps its own.
+     */
+    cmp r3, #1
+    beq 5f
+    mov r1, #0
+    msr PSPLIM, r1
+5:
+#endif
+    msr PSP, r0
+#if defined(ARM_M_SWITCH_HOOK)
+    cmp r3, #1
+    beq 3f
+    push {r1, lr}
+    bl arm_m_switch_hook
+    pop {r1, lr}
+3:
+#endif
+    movs r1, #0
+    msr BASEPRI, r1
+    bx lr
+.endm

@@ -60,6 +60,21 @@ static void run_user_svc(k_thread_entry_t fn)
 	zassert_equal(kernel_word, 0, "kernel memory written");
 }
 
+/* A PendSV that resumes the same thread must leave its stack limit set */
+ZTEST(arm_user_svc, test_pendsv_same_thread)
+{
+#if defined(CONFIG_BUILTIN_STACK_GUARD)
+	uint32_t psplim = __get_PSPLIM();
+
+	SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+	__DSB();
+	__ISB();
+	zassert_equal(__get_PSPLIM(), psplim, "PSPLIM = %#x", __get_PSPLIM());
+#else
+	ztest_test_skip();
+#endif
+}
+
 ZTEST(arm_user_svc, test_user_svc_context_switch)
 {
 	run_user_svc(user_svc_0);

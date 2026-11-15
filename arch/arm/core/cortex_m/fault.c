@@ -1111,13 +1111,6 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	struct fault_esf_context context;
 	struct arch_esf *esf;
 
-#ifdef CONFIG_USE_SWITCH
-	/* Handle the stub fault to restore interrupted ICI/IT instructions */
-	if (arm_m_iciit_check(msp, psp, exc_return)) {
-		return;
-	}
-#endif
-
 	/* Create a stack-ed copy of the ESF to be used during
 	 * the fault handling process.
 	 */
@@ -1241,14 +1234,8 @@ void z_arm_fault(uint32_t msp, uint32_t psp, uint32_t exc_return, _callee_saved_
 	__set_PSP(psp2);
 #endif
 
-	/* Prepare interrupt exit for context switch, but only if this
-	 * is the lowest level interrupt (if we're nested, that was a
-	 * fault that happened in the ISR and shouldn't affect thread
-	 * state).
-	 */
-	if ((exc_return & 0xf000000f) == 0xf000000d) {
-		arm_m_exc_tail();
-	}
+	/* Pend PendSV if the fault aborted the current thread */
+	z_arm_exc_exit();
 #endif
 }
 
