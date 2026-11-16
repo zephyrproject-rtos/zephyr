@@ -104,6 +104,8 @@ struct counter_alarm_cfg alarm_cfg;
 #define SAMPLE_TIMER DT_NODELABEL(timer4)
 #elif defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CK_SG_GC)
 #define SAMPLE_TIMER DT_ALIAS(counter)
+#elif defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CZ_CA)
+#define SAMPLE_TIMER DT_ALIAS(counter)
 #else
 #error Unable to find a counter device node in devicetree
 #endif
