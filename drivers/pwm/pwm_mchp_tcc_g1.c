@@ -201,7 +201,7 @@ static inline void tcc_enable(void *pwm_reg, bool enable)
 static inline void tcc_sync_wait(void *pwm_reg)
 {
 
-	if (!WAIT_FOR(((PWM_REG(pwm_reg)->TCC_SYNCBUSY) != 0), TIMEOUT_VALUE_US,
+	if (!WAIT_FOR(((PWM_REG(pwm_reg)->TCC_SYNCBUSY) == 0), TIMEOUT_VALUE_US,
 		      k_busy_wait(DELAY_US))) {
 		LOG_ERR("TCC_SYNCBUSY wait timed out");
 	}
@@ -294,7 +294,13 @@ static int pwm_mchp_set_cycles(const struct device *pwm_dev, uint32_t channel, u
 		}
 
 		PWM_REG(mchp_pwm_cfg->regs)->TCC_CCBUF[channel] = TCC_CCBUF_CCBUF(pulse);
+
+#ifdef TCC_PERBUF_PERBUF
+		PWM_REG(mchp_pwm_cfg->regs)->TCC_PERBUF = TCC_PERBUF_PERBUF(period);
+#else
 		PWM_REG(mchp_pwm_cfg->regs)->TCC_PER = TCC_PER_PER(period);
+#endif /* TCC_PERBUF_PERBUF */
+
 		ret_val = MCHP_PWM_SUCCESS;
 	}
 
