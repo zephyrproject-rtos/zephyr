@@ -338,6 +338,13 @@ Libraries / Subsystems
       longer report AP not found after every scan. Connect requests without a timeout are not
       affected. (:github:`127474`)
 
+    * Added support for requesting WNM-Sleep Mode from the access point, through
+      :c:macro:`NET_REQUEST_WIFI_WNM_SLEEP` and the ``wifi wnm_sleep`` shell command, which
+      needs :kconfig:option:`CONFIG_WIFI_NM_WPA_SUPPLICANT_WNM`. The outcome, with the WNM Sleep
+      Interval granted by the access point, is reported with
+      :c:macro:`NET_EVENT_WIFI_WNM_SLEEP`. Requests to an access point that does not advertise
+      WNM-Sleep Mode fail with ``-ENOTSUP``.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
