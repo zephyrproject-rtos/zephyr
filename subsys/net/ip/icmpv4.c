@@ -663,20 +663,16 @@ drop_no_pkt:
 
 }
 
-enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
-				  struct net_ipv4_hdr *ip_hdr)
+struct net_icmp_hdr *net_icmpv4_input(struct net_pkt *pkt, struct net_pkt_data_access *icmp_access)
 {
-	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access,
-					      struct net_icmp_hdr);
 	struct net_icmp_hdr *icmp_hdr;
-	enum net_verdict verdict;
 	int ret;
 	uint16_t chksum = 0;
 
-	icmp_hdr = (struct net_icmp_hdr *)net_pkt_get_data(pkt, &icmp_access);
+	icmp_hdr = (struct net_icmp_hdr *)net_pkt_get_data(pkt, icmp_access);
 	if (!icmp_hdr) {
 		NET_DBG("DROP: NULL ICMPv4 header");
-		return NET_DROP;
+		return NULL;
 	}
 
 	if (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), NET_IF_CHECKSUM_IPV4_ICMP) ||
@@ -689,18 +685,31 @@ enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
 		}
 	}
 
-	if (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt), ip_hdr->dst) &&
+	if (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt), NET_IPV4_HDR(pkt)->dst) &&
 	    (!IS_ENABLED(CONFIG_NET_ICMPV4_ACCEPT_BROADCAST) ||
 	     icmp_hdr->type != NET_ICMPV4_ECHO_REQUEST)) {
 		NET_DBG("DROP: broadcast pkt");
 		goto drop;
 	}
 
-	ret = net_pkt_acknowledge_data(pkt, &icmp_access);
+	ret = net_pkt_acknowledge_data(pkt, icmp_access);
 	if (ret < 0) {
 		NET_DBG("DROP: cannot acknowledge data");
 		goto drop;
 	}
+
+	return icmp_hdr;
+
+drop:
+	net_stats_update_icmp_drop(net_pkt_iface(pkt));
+
+	return NULL;
+}
+
+enum net_verdict net_icmpv4_process(struct net_pkt *pkt, struct net_ipv4_hdr *ip_hdr,
+				    struct net_icmp_hdr *icmp_hdr)
+{
+	enum net_verdict verdict;
 
 	NET_DBG("ICMPv4 packet received type %d code %d",
 		icmp_hdr->type, icmp_hdr->code);
@@ -710,17 +719,14 @@ enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
 	verdict = net_icmp_call_ipv4_handlers(pkt, ip_hdr, icmp_hdr);
 	if (verdict == NET_DROP) {
 		NET_DBG("ICMPv4 handling failure");
-		goto drop;
+		net_stats_update_icmp_drop(net_pkt_iface(pkt));
+
+		return NET_DROP;
 	}
 
 	net_pkt_unref(pkt);
 
 	return NET_OK;
-
-drop:
-	net_stats_update_icmp_drop(net_pkt_iface(pkt));
-
-	return NET_DROP;
 }
 
 #if defined(CONFIG_NET_IPV4_PMTU_PTB)

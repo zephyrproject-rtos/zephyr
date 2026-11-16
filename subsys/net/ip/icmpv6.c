@@ -374,21 +374,16 @@ drop_no_pkt:
 	return err;
 }
 
-enum net_verdict net_icmpv6_input(struct net_pkt *pkt,
-				  struct net_ipv6_hdr *ip_hdr)
+struct net_icmp_hdr *net_icmpv6_input(struct net_pkt *pkt, struct net_pkt_data_access *icmp_access)
 {
-	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access,
-					      struct net_icmp_hdr);
 	struct net_icmp_hdr *icmp_hdr;
-	enum net_verdict verdict;
 	int ret;
 
-	icmp_hdr = (struct net_icmp_hdr *)net_pkt_get_data(pkt, &icmp_access);
+	icmp_hdr = (struct net_icmp_hdr *)net_pkt_get_data(pkt, icmp_access);
 	if (!icmp_hdr) {
 		NET_DBG("DROP: NULL ICMPv6 header");
-		return NET_DROP;
+		return NULL;
 	}
-
 
 	if (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), NET_IF_CHECKSUM_IPV6_ICMP) ||
 	    net_pkt_is_ip_reassembled(pkt)) {
@@ -401,11 +396,24 @@ enum net_verdict net_icmpv6_input(struct net_pkt *pkt,
 		}
 	}
 
-	ret = net_pkt_acknowledge_data(pkt, &icmp_access);
+	ret = net_pkt_acknowledge_data(pkt, icmp_access);
 	if (ret < 0) {
 		NET_DBG("DROP: cannot acknowledge data");
 		goto drop;
 	}
+
+	return icmp_hdr;
+
+drop:
+	net_stats_update_icmp_drop(net_pkt_iface(pkt));
+
+	return NULL;
+}
+
+enum net_verdict net_icmpv6_process(struct net_pkt *pkt, struct net_ipv6_hdr *ip_hdr,
+				    struct net_icmp_hdr *icmp_hdr)
+{
+	enum net_verdict verdict;
 
 	NET_DBG("ICMPv6 %s received type %d code %d",
 		net_icmpv6_type2str(icmp_hdr->type),
@@ -416,17 +424,14 @@ enum net_verdict net_icmpv6_input(struct net_pkt *pkt,
 	verdict = net_icmp_call_ipv6_handlers(pkt, ip_hdr, icmp_hdr);
 	if (verdict == NET_DROP) {
 		NET_DBG("ICMPv6 handling failure");
-		goto drop;
+		net_stats_update_icmp_drop(net_pkt_iface(pkt));
+
+		return NET_DROP;
 	}
 
 	net_pkt_unref(pkt);
 
 	return NET_OK;
-
-drop:
-	net_stats_update_icmp_drop(net_pkt_iface(pkt));
-
-	return NET_DROP;
 }
 
 void net_icmpv6_init(void)

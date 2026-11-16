@@ -728,6 +728,7 @@ union net_ip_header {
 union net_proto_header {
 	struct net_udp_hdr *udp;
 	struct net_tcp_hdr *tcp;
+	struct net_icmp_hdr *icmp;
 };
 
 #define NET_UDPH_LEN	8			/* Size of UDP header */

@@ -51,8 +51,24 @@ struct net_icmpv4_dest_unreach {
 int net_icmpv4_send_error(struct net_pkt *pkt, uint8_t type, uint8_t code);
 
 #if defined(CONFIG_NET_NATIVE_IPV4)
-enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
-				  struct net_ipv4_hdr *ip_hdr);
+/**
+ * @brief Validate the header of a received ICMPv4 message.
+ * @param pkt Network packet, with the cursor at the ICMPv4 header. The
+ * cursor is moved behind the header.
+ * @param icmp_access Data access for the ICMPv4 header.
+ * @return ICMPv4 header, NULL if the message has to be dropped.
+ */
+struct net_icmp_hdr *net_icmpv4_input(struct net_pkt *pkt, struct net_pkt_data_access *icmp_access);
+
+/**
+ * @brief Pass a received ICMPv4 message to its handlers.
+ * @param pkt Network packet validated by net_icmpv4_input().
+ * @param ip_hdr IPv4 header of the packet.
+ * @param icmp_hdr ICMPv4 header returned by net_icmpv4_input().
+ * @return NET_OK if the packet was consumed, NET_DROP otherwise.
+ */
+enum net_verdict net_icmpv4_process(struct net_pkt *pkt, struct net_ipv4_hdr *ip_hdr,
+				    struct net_icmp_hdr *icmp_hdr);
 
 int net_icmpv4_create(struct net_pkt *pkt, uint8_t icmp_type, uint8_t icmp_code);
 int net_icmpv4_finalize(struct net_pkt *pkt, bool force_chksum);
