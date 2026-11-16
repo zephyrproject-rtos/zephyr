@@ -267,7 +267,7 @@ static int sirk_decrypt(struct bt_conn *conn,
 			uint8_t *out_sirk)
 {
 	int err;
-	const uint8_t *k;
+	uint8_t k[16];
 
 	if (IS_ENABLED(CONFIG_BT_CSIP_SET_COORDINATOR_TEST_SAMPLE_DATA)) {
 		/* test_k is from the sample data from A.2 in the CSIS spec */
@@ -280,12 +280,20 @@ static int sirk_decrypt(struct bt_conn *conn,
 
 		LOG_DBG("Decrypting with sample data K");
 
-		k = test_k;
+		(void)memcpy(k, test_k, sizeof(k));
 	} else {
-		k = conn->le.keys->ltk.val;
+		if (conn->le.keys == NULL) {
+			return -EINVAL;
+		}
+
+		err = bt_keys_val_export(conn->le.keys, BT_KEYS_LTK, k);
+		if (err != 0) {
+			return err;
+		}
 	}
 
 	err = bt_csip_sdf(k, enc_sirk, out_sirk);
+	(void)memset(k, 0, sizeof(k));
 
 	return err;
 }
