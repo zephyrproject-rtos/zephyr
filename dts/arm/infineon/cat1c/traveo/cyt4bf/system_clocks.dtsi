@@ -13,6 +13,7 @@
 #define DIV_24_5_BIT 03
 
 #include <freq.h>
+#include <zephyr/dt-bindings/clock/ifx_cat1_clock.h>
 #include <zephyr/dt-bindings/pinctrl/ifx_cat1-pinctrl.h>
 
 / {
