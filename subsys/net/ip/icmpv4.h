@@ -15,14 +15,12 @@
 
 #include <zephyr/types.h>
 
+#include <zephyr/net/icmp.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_pkt.h>
 
-#define NET_ICMPV4_DST_UNREACH  3	/* Destination unreachable */
-#define NET_ICMPV4_SOURCE_QUENCH 4	/* Source quench */
-#define NET_ICMPV4_REDIRECT     5	/* Redirect */
-#define NET_ICMPV4_TIME_EXCEEDED 11	/* Time exceeded */
-#define NET_ICMPV4_BAD_IP_HEADER 12	/* Bad IP header */
+/* Name of the parameter problem message type in the IP stack and its tests */
+#define NET_ICMPV4_BAD_IP_HEADER NET_ICMPV4_PARAM_PROBLEM
 
 #define NET_ICMPV4_DST_UNREACH_NO_PROTO  2 /* Protocol not supported */
 #define NET_ICMPV4_DST_UNREACH_NO_PORT   3 /* Port unreachable */
