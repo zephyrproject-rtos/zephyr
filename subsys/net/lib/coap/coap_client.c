@@ -15,6 +15,7 @@ LOG_MODULE_DECLARE(net_coap, CONFIG_COAP_LOG_LEVEL);
 
 #include <zephyr/net/coap.h>
 #include <zephyr/net/coap_client.h>
+#include <zephyr/sys/byteorder.h>
 
 #define COAP_VERSION 1
 #define COAP_SEPARATE_TIMEOUT 6000
@@ -75,6 +76,7 @@ static int receive(int sock, void *buf, size_t max_len, int flags,
 static void reset_internal_request(struct coap_client_internal_request *request)
 {
 	*request = (struct coap_client_internal_request){
+		.echo_challenge_id = -1,
 		.last_response_id = -1,
 	};
 }
@@ -959,6 +961,72 @@ static bool select_reply_addr(const struct coap_client_internal_request *interna
 	return true;
 }
 
+/* Whether a request of this slot is waiting for its response */
+static bool awaits_response(const struct coap_client_internal_request *internal_req)
+{
+	return internal_req->request_ongoing && internal_req->pending.timeout != 0;
+}
+
+/* Repeat the request a 4.01 (Unauthorized) with an Echo option challenged
+ * (RFC 9175, section 2.3) as it was sent, under a new message ID. The stored
+ * request is the one the application passed first, which is not always what
+ * was challenged: rebuilding from it would resend a Block1 upload from the
+ * block after the challenged one. The Echo option of an earlier challenge is
+ * replaced; a payload stays behind the options.
+ */
+static int resend_with_echo(struct coap_client *client,
+			    struct coap_client_internal_request *internal_req)
+{
+	uint16_t mid = coap_next_id();
+	int ret;
+
+	sys_put_be16(mid, &internal_req->request.data[2]);
+	internal_req->last_id = mid;
+
+	/* Only an observation is bound to its token; any other request is retried
+	 * under a new one, which follows the 4-byte header.
+	 */
+	if (!internal_req->is_observe) {
+		memcpy(internal_req->request_token, coap_next_token(), internal_req->request_tkl);
+		memcpy(&internal_req->request.data[4], internal_req->request_token,
+		       internal_req->request_tkl);
+	}
+
+	ret = coap_packet_remove_option(&internal_req->request, COAP_OPTION_ECHO);
+	if (ret < 0) {
+		LOG_ERR("Error creating a CoAP request");
+		return ret;
+	}
+
+	ret = coap_packet_append_option(&internal_req->request, COAP_OPTION_ECHO,
+					client->echo_option.value, client->echo_option.len);
+	if (ret < 0) {
+		LOG_ERR("Failed to append echo option");
+		return ret;
+	}
+
+	if (coap_header_get_type(&internal_req->request) == COAP_TYPE_CON) {
+		struct coap_transmission_parameters params = internal_req->pending.params;
+
+		ret = coap_pending_init(&internal_req->pending, &internal_req->request,
+					net_sad(&internal_req->addr), &params);
+		if (ret < 0) {
+			LOG_ERR("Error creating pending");
+			return ret;
+		}
+
+		coap_pending_cycle(&internal_req->pending);
+	}
+
+	ret = send_request(client->fd, internal_req->request.data, internal_req->request.offset, 0,
+			   net_sad(&internal_req->addr), internal_req->addrlen);
+	if (ret < 0) {
+		LOG_ERR("Error sending a CoAP request");
+	}
+
+	return ret;
+}
+
 static int handle_response(struct coap_client *client, const struct net_sockaddr *addr,
 			   net_socklen_t addrlen, const struct coap_packet *response,
 			   bool response_truncated)
@@ -1029,55 +1097,6 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 		return 0;
 	}
 
-	/* Received echo option */
-	if (find_echo_option(response, &client->echo_option)) {
-		 /* Resend request with echo option */
-		if (response_code == COAP_RESPONSE_CODE_UNAUTHORIZED) {
-			ret = coap_client_init_request(client, &internal_req->coap_request,
-						       internal_req);
-
-			if (ret < 0) {
-				LOG_ERR("Error creating a CoAP request");
-				goto fail;
-			}
-
-			ret = coap_packet_append_option(&internal_req->request, COAP_OPTION_ECHO,
-							client->echo_option.value,
-							client->echo_option.len);
-			if (ret < 0) {
-				LOG_ERR("Failed to append echo option");
-				goto fail;
-			}
-
-			if (coap_header_get_type(&internal_req->request) == COAP_TYPE_CON) {
-				struct coap_transmission_parameters params =
-					internal_req->pending.params;
-				ret = coap_pending_init(&internal_req->pending,
-							&internal_req->request,
-							net_sad(&internal_req->addr), &params);
-				if (ret < 0) {
-					LOG_ERR("Error creating pending");
-					goto fail;
-				}
-
-				coap_pending_cycle(&internal_req->pending);
-			}
-
-			ret = send_request(client->fd, internal_req->request.data,
-					   internal_req->request.offset, 0,
-					   net_sad(&internal_req->addr), internal_req->addrlen);
-			if (ret < 0) {
-				LOG_ERR("Error sending a CoAP request");
-				goto fail;
-			} else {
-				return 1;
-			}
-		} else {
-			/* Send echo in next request */
-			client->send_echo = true;
-		}
-	}
-
 	/* Send ack for CON */
 	if (response_type == COAP_TYPE_CON) {
 		const struct net_sockaddr *ack_addr;
@@ -1110,6 +1129,34 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 	}
 
 	internal_req->last_response_id = response_id;
+
+	/* Received echo option */
+	if (find_echo_option(response, &client->echo_option)) {
+		if (response_code != COAP_RESPONSE_CODE_UNAUTHORIZED) {
+			/* Send echo in next request */
+			client->send_echo = true;
+		} else if (response_type != COAP_TYPE_ACK &&
+			   internal_req->echo_challenge_id == (int32_t)response_id) {
+			/* The retry of an observation keeps its token, so a
+			 * challenge the server sends again still matches. It was
+			 * dropped above, unless it is remembered no more: the
+			 * request has answered it.
+			 */
+			return 0;
+		} else if (!awaits_response(internal_req)) {
+			/* With no request waiting there is nothing to retry, and
+			 * the challenge is an error response like any other.
+			 */
+		} else {
+			internal_req->echo_challenge_id =
+				(response_type != COAP_TYPE_ACK) ? (int32_t)response_id : -1;
+			ret = resend_with_echo(client, internal_req);
+			if (ret < 0) {
+				goto fail;
+			}
+			return 1;
+		}
+	}
 
 	if (!internal_req->request_ongoing) {
 		if (internal_req->is_observe) {
