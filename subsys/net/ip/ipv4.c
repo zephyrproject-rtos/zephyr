@@ -572,6 +572,12 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		goto drop;
 	}
 
+	if (!net_pkt_filter_local_in_recv_ok(pkt)) {
+		NET_DBG("DROP: pkt filter");
+		net_stats_update_filter_rx_local_drop(net_pkt_iface(pkt));
+		goto drop;
+	}
+
 	if (hdr->proto == NET_IPPROTO_ICMP) {
 		verdict = net_icmpv4_process(pkt, hdr, proto_hdr.icmp);
 	} else {
