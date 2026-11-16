@@ -58,3 +58,17 @@ zephyr_library_sources(
   ${pdl_drv_src_dir}/cy_ms_ctl.c
   ${pdl_drv_src_dir}/cy_trigmux.c
 )
+
+# Add MXCRYPTOLITE sources based on Kconfig
+if(CONFIG_USE_INFINEON_MXCRYPTOLITE_TRNG)
+  zephyr_library_sources(${pdl_drv_src_dir}/cy_cryptolite_trng.c)
+endif()
+if(CONFIG_USE_INFINEON_MXCRYPTOLITE_SHA)
+  zephyr_library_sources(${pdl_drv_src_dir}/cy_cryptolite_utils.c)
+  zephyr_library_sources(${pdl_drv_src_dir}/cy_cryptolite_sha.c)
+endif()
+if(CONFIG_USE_INFINEON_MXCRYPTOLITE_AES)
+  zephyr_library_sources(${pdl_drv_src_dir}/cy_cryptolite_aes.c)
+  zephyr_library_sources(${pdl_drv_src_dir}/cy_cryptolite_aes_ccm.c)
+  zephyr_library_sources(${pdl_drv_src_dir}/cy_cryptolite_vu.c)
+endif()
