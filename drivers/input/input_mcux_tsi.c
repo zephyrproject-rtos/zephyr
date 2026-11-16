@@ -13,14 +13,18 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/irq.h>
+#if defined(CONFIG_INPUT_MCUX_TSI_V5)
+#include <fsl_tsi_v5.h>
+#else
 #include <fsl_tsi_v6.h>
+#endif
 
 LOG_MODULE_REGISTER(input_mcux_tsi, CONFIG_INPUT_LOG_LEVEL);
 
 struct tsi_channel_state {
 	uint16_t baseline;
 	uint16_t counter;
-	int16_t delta;
+	int32_t delta;
 	bool active;
 	bool prev_active;
 };
@@ -160,7 +164,7 @@ static void mcux_tsi_isr(const struct device *dev)
 
 			/* Update channel data */
 			ch->counter = counter;
-			ch->delta = (int16_t)(ch->baseline - counter);
+			ch->delta = (int32_t)ch->baseline - counter;
 		}
 
 		/* Clear flag */
@@ -334,7 +338,7 @@ static int mcux_tsi_init(const struct device *dev)
 	config->irq_config_func(dev);
 
 	/* Enable TSI interrupts */
-	TSI_EnableInterrupts(base, kTSI_EndOfScanInterruptEnable);
+	TSI_EnableInterrupts(base, kTSI_GlobalInterruptEnable | kTSI_EndOfScanInterruptEnable);
 
 	/* Start scanning */
 	mcux_tsi_start_scan(dev);
