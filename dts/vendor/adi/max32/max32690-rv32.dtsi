@@ -44,7 +44,8 @@
 };
 
 &dma0 {
-	interrupts = <28 0>, <29 0>, <30 0>, <31 0>;
+	/* DMA4-15 share a single interrupt line on the RV32 core */
+	interrupts = <28 0>, <29 0>, <30 0>, <31 0>, <46 0>;
 };
 
 &wdt1 {
