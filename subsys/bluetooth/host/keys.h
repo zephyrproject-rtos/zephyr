@@ -19,6 +19,8 @@
 #include <zephyr/sys/util_macro.h>
 #include <zephyr/toolchain.h>
 
+#include <psa/crypto.h>
+
 /** @cond INTERNAL_HIDDEN */
 
 enum bt_keys_type {
@@ -63,19 +65,12 @@ enum bt_keys_cfg_flags {
 struct bt_ltk {
 	uint8_t rand[8];
 	uint8_t ediv[2];
-	uint8_t val[16];
 };
 
 struct bt_irk {
-	uint8_t val[16];
 	/* Cache for `bt_keys_find_irk`. Not reliable as "current RPA"! */
 	bt_addr_t rpa;
 };
-
-static inline bool bt_irk_eq(struct bt_irk const *a, struct bt_irk const *b)
-{
-	return util_memeq(a->val, b->val, sizeof(a->val));
-}
 
 struct bt_csrk {
 	uint8_t val[16];
@@ -101,6 +96,12 @@ struct bt_keys {
 #endif /* BT_SIGNING */
 #if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
 	struct bt_ltk periph_ltk;
+#endif /* CONFIG_BT_SMP_SC_PAIR_ONLY */
+	/* The values of the LTKs and the IRK are only held by these PSA keys */
+	psa_key_id_t ltk_psa_id;
+	psa_key_id_t irk_psa_id;
+#if !defined(CONFIG_BT_SMP_SC_PAIR_ONLY)
+	psa_key_id_t periph_ltk_psa_id;
 #endif /* CONFIG_BT_SMP_SC_PAIR_ONLY */
 #if (defined(CONFIG_BT_KEYS_OVERWRITE_OLDEST))
 	uint32_t aging_counter;
@@ -210,6 +211,53 @@ void bt_keys_add_type(struct bt_keys *keys, enum bt_keys_type type);
  * @param keys Key reference to be cleared.
  */
 void bt_keys_clear(struct bt_keys *keys);
+
+/**
+ * @brief Set the value of the LTK, the IRK or the peripheral LTK of a key
+ *
+ * The value is stored in a new volatile PSA key, which replaces the previous one, also when that
+ * one is persistent. @ref bt_keys_store makes the new key persistent. The type is not added to
+ * the key.
+ *
+ * @param keys Key reference.
+ * @param type @ref BT_KEYS_LTK or @ref BT_KEYS_LTK_P256, which share the LTK, @ref BT_KEYS_IRK
+ *             or @ref BT_KEYS_PERIPH_LTK.
+ * @param val  Value, little-endian.
+ *
+ * @retval 0       Success.
+ * @retval -EINVAL The type has no value.
+ * @retval -ENOMEM No free PSA key.
+ * @retval -EIO    PSA failure.
+ */
+int bt_keys_val_import(struct bt_keys *keys, enum bt_keys_type type, const uint8_t val[16]);
+
+/**
+ * @brief Get the value of the LTK, the IRK or the peripheral LTK of a key
+ *
+ * The value is exported from its PSA key. It must be cleared as soon as it is not needed.
+ *
+ * @param keys Key reference.
+ * @param type Type, as in @ref bt_keys_val_import.
+ * @param val  Where to store the value, little-endian. It is cleared on failure.
+ *
+ * @retval 0       Success.
+ * @retval -EINVAL The type has no value.
+ * @retval -ENOENT The value is not set.
+ * @retval -EIO    PSA failure.
+ */
+int bt_keys_val_export(struct bt_keys *keys, enum bt_keys_type type, uint8_t val[16]);
+
+/**
+ * @brief Check that a Resolvable Private Address is generated with the IRK of a key
+ *
+ * The IRK is used in PSA, its value is not exported.
+ *
+ * @param keys Key reference.
+ * @param rpa  Address.
+ *
+ * @return true if @p rpa is an RPA of the IRK of @p keys, false otherwise.
+ */
+bool bt_keys_irk_matches(struct bt_keys *keys, const bt_addr_t *rpa);
 
 #if defined(CONFIG_BT_SETTINGS)
 

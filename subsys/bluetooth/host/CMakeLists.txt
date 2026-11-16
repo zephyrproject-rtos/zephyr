@@ -11,6 +11,10 @@ zephyr_library_sources_ifdef(CONFIG_BT_MONITOR          monitor.c)
 zephyr_library_sources_ifdef(CONFIG_BT_SETTINGS         settings.c)
 zephyr_library_sources_ifdef(CONFIG_BT_HOST_CCM         aes_ccm.c)
 
+if(CONFIG_BT_SMP OR CONFIG_BT_PRIVACY)
+  zephyr_library_sources(keys_psa.c)
+endif()
+
 if(CONFIG_BT_HCI_HOST)
   zephyr_library_sources(
     uuid.c
