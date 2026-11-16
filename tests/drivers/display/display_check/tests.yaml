@@ -21,6 +21,18 @@ tests:
       pytest_dut_scope: session
       fixture: fixture_display_capture
       display_capture_config: "${DISPLAY_TEST_DIR}/display_config.yaml"
+  drivers.display.check.rk055hdmipi4ma0:
+    platform_allow:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+      - mimxrt1170_evk@A/mimxrt1176/cm7
+      - mimxrt2660_evk/mimxrt2663/cm85
+    extra_args: SHIELD=rk055hdmipi4ma0
+    filter: dt_chosen_enabled("zephyr,display")
+    timeout: 120
+    harness_config:
+      pytest_dut_scope: session
+      fixture: fixture_display_capture
+      display_capture_config: "${DISPLAY_TEST_DIR}/display_config.yaml"
   drivers.display.check.st_b_lcd40_dsi1_mb1166:
     filter: dt_compat_enabled("orisetech,otm8009a")
     platform_allow:
@@ -84,9 +96,6 @@ tests:
       - platform:mimxrt1010_evk/mimxrt1011:SHIELD=st7789v_waveshare_240x240
       - platform:frdm_k22f/mk22f51212:SHIELD=ls013b7dh03
       - platform:nrf52833dk/nrf52833:SHIELD=st7735r_ada_160x128
-      - platform:mimxrt1170_evk@B/mimxrt1176/cm7:SHIELD=rk055hdmipi4ma0
-      - platform:mimxrt1170_evk@A/mimxrt1176/cm7:SHIELD=rk055hdmipi4ma0
-      - platform:mimxrt2660_evk/mimxrt2663/cm85:SHIELD=rk055hdmipi4ma0
       - platform:da1469x_dk_pro/da14699:DTC_OVERLAY_FILE=da1469x_dk_pro_mipi_dbi.overlay
       - platform:nrf52840dk/nrf52840:SHIELD=max7219_8x8
       - platform:stm32h747i_disco/stm32h747xx/m7:SHIELD=st_b_lcd40_dsi1_mb1166
@@ -108,3 +117,4 @@ tests:
       - platform:imx93_evk/mimx9352/m33/ddr:SHIELD=nxp_mx8_dsi_oled1a
       - platform:nucleo_u575zi_q/stm32u575xx:SHIELD=x_nucleo_gfx02z1_az2
       - platform:nucleo_f446ze/stm32f446xx:SHIELD=x_nucleo_gfx02z1_az2
+      - platform:mimxrt2660_evk/mimxrt2663/cm85:SHIELD=lcm_rgb_5inch
