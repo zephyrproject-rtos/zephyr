@@ -1,0 +1,50 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ */
+
+/dts-v1/;
+#include <common/freq.h>
+#include <microchip/sam/sam9/sam9x6/sam9x60.dtsi>
+
+/ {
+	compatible = "microchip,sam9x60_curiosity_pro", "microchip,sam9x60", "microchip,sam9";
+	model = "SAM9X60-Curiosity Pro board";
+
+	chosen {
+		zephyr,console = &dbgu;
+		zephyr,shell-uart = &dbgu;
+		zephyr,sram = &ddr2;
+		zephyr,system-timer = &pit;
+	};
+
+	clocks {
+		/* Y2: 24 MHz */
+		main_xtal {
+			clock-frequency = <DT_FREQ_M(24)>;
+		};
+
+		/* Y1: 32.768 kHz*/
+		slow_xtal {
+			clock-frequency = <32768>;
+		};
+	};
+
+	/* W972GG6KB-25: 16M x 8 BANKS x 16 BIT DDR2 SDRAM */
+	ddr2: memory@20000000 {
+		compatible = "mmio-sram";
+		reg = <0x20000000 DT_SIZE_M(512)>;
+	};
+};
+
+&pit {
+	clock-frequency = <DT_FREQ_K(5125)>;
+	status = "okay";
+};
+
+&dbgu {
+	current-speed = <115200>;
+	status = "okay";
+};

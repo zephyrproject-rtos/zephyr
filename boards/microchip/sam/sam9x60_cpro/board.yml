@@ -1,0 +1,6 @@
+board:
+  name: sam9x60_cpro
+  full_name: SAM9X60 Curiosity Pro
+  vendor: microchip
+  socs:
+    - name: sam9x60

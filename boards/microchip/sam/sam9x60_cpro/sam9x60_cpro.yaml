@@ -1,0 +1,16 @@
+# Copyright (C) 2026 Microchip Technology Inc.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+identifier: sam9x60_cpro
+name: SAM9X60 Curiosity Pro
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+ram: 68
+supported:
+  - shell
+  - uart
+vendor: microchip
