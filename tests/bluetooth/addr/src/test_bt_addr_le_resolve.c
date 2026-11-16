@@ -10,6 +10,15 @@
 
 #include <common/rpa.h>
 #include <host/keys.h>
+#include <host/keys_psa.h>
+
+static void *bt_addr_le_rpa_resolve_setup(void)
+{
+	/* The IRKs are in PSA keys, bt_enable() is not called */
+	zassert_ok(bt_keys_psa_init());
+
+	return NULL;
+}
 
 static void bt_addr_le_rpa_resolve_before(void *f)
 {
@@ -18,7 +27,8 @@ static void bt_addr_le_rpa_resolve_before(void *f)
 	bt_keys_reset();
 }
 
-ZTEST_SUITE(bt_addr_le_rpa_resolve, NULL, NULL, bt_addr_le_rpa_resolve_before, NULL, NULL);
+ZTEST_SUITE(bt_addr_le_rpa_resolve, NULL, bt_addr_le_rpa_resolve_setup,
+	    bt_addr_le_rpa_resolve_before, NULL, NULL);
 
 static ZTEST(bt_addr_le_rpa_resolve, test_null_args)
 {
@@ -100,7 +110,7 @@ static ZTEST(bt_addr_le_rpa_resolve, test_valid_irk_resolves_rpa_to_identity)
 	zassert_not_null(keys, "Failed to allocate key entry");
 
 	bt_keys_add_type(keys, BT_KEYS_IRK);
-	(void)memcpy(keys->irk.val, irk, sizeof(irk));
+	zassert_ok(bt_keys_val_import(keys, BT_KEYS_IRK, irk), "Failed to import the IRK");
 
 	zassert_equal(bt_rpa_create(irk, &rpa), 0, "Failed to generate RPA");
 	bt_addr_copy(&input.a, &rpa);
@@ -131,7 +141,7 @@ static ZTEST(bt_addr_le_rpa_resolve, test_rpa_for_different_identity_is_not_reso
 	zassert_not_null(keys, "Failed to allocate key entry");
 
 	bt_keys_add_type(keys, BT_KEYS_IRK);
-	(void)memcpy(keys->irk.val, irk, sizeof(irk));
+	zassert_ok(bt_keys_val_import(keys, BT_KEYS_IRK, irk), "Failed to import the IRK");
 
 	zassert_equal(bt_rpa_create(irk, &rpa), 0, "Failed to generate RPA");
 	bt_addr_copy(&input.a, &rpa);

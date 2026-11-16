@@ -5,6 +5,7 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -192,6 +193,68 @@ int bt_settings_decode_key(const char *key, bt_addr_le_t *addr)
 	return 0;
 }
 
+#if defined(CONFIG_BT_PRIVACY)
+struct irk_psa_record {
+	psa_key_id_t ids[CONFIG_BT_ID_MAX];
+};
+
+/* Serializes the writing and the deletion of the IRK record, which are prepared one at a time.
+ *
+ * It is not taken by the settings handlers, which run with the settings subsystem locked.
+ */
+static K_MUTEX_DEFINE(irk_record_lock);
+
+static int irk_psa_load(size_t len_rd, settings_read_cb read_cb, void *cb_arg)
+{
+	struct irk_psa_record rec;
+	ssize_t len;
+
+	if (len_rd != sizeof(rec)) {
+		LOG_ERR("Invalid length IRK in storage");
+		return -EINVAL;
+	}
+
+	len = read_cb(cb_arg, &rec, sizeof(rec));
+	if (len < 0) {
+		return len;
+	}
+
+	if (len != sizeof(rec)) {
+		LOG_ERR("Invalid IRK record in storage");
+		return -EINVAL;
+	}
+
+	if (bt_id_irk_record_load(rec.ids)) {
+		/* The ID of a destroyed key can be allocated again */
+		atomic_set_bit(bt_dev.flags, BT_DEV_STORE_ID);
+	}
+
+	return 0;
+}
+
+/* The replaced PSA keys are only destroyed after the record is written, so a failure leaves the
+ * previous record usable.
+ */
+static int irk_psa_store(void)
+{
+	struct irk_psa_record rec;
+	int err;
+
+	k_mutex_lock(&irk_record_lock, K_FOREVER);
+
+	err = bt_id_irk_record_prepare(rec.ids);
+	if (err == 0) {
+		err = bt_settings_store("irk", 0, NULL, &rec, sizeof(rec));
+	}
+
+	bt_id_irk_record_done(err);
+
+	k_mutex_unlock(&irk_record_lock);
+
+	return err;
+}
+#endif /* CONFIG_BT_PRIVACY */
+
 static int set_setting(const char *name, size_t len_rd, settings_read_cb read_cb,
 	       void *cb_arg)
 {
@@ -279,22 +342,10 @@ static int set_setting(const char *name, size_t len_rd, settings_read_cb read_cb
 
 #if defined(CONFIG_BT_PRIVACY)
 	if ((len == 3) && (memcmp(name, "irk", len) == 0)) {
-		len = read_cb(cb_arg, bt_dev.irk, sizeof(bt_dev.irk));
-		if (len < sizeof(bt_dev.irk[0])) {
-			if (len < 0) {
-				LOG_ERR("Failed to read IRK from storage"
-				       " (err %zd)", len);
-			} else {
-				LOG_ERR("Invalid length IRK in storage");
-				(void)memset(bt_dev.irk, 0, sizeof(bt_dev.irk));
-			}
-		} else {
-			int i, count;
+		int err = irk_psa_load(len_rd, read_cb, cb_arg);
 
-			count = len / sizeof(bt_dev.irk[0]);
-			for (i = 0; i < count; i++) {
-				LOG_DBG("IRK[%d] %s", i, bt_hex(bt_dev.irk[i], 16));
-			}
+		if (err != 0) {
+			LOG_ERR("Failed to load IRK from PSA storage (err %d)", err);
 		}
 
 		return 0;
@@ -578,8 +629,7 @@ int bt_settings_delete_id(void)
 static void do_store_irk(struct k_work *work)
 {
 #if defined(CONFIG_BT_PRIVACY)
-	int err = bt_settings_store("irk", 0, NULL, bt_dev.irk, ID_DATA_LEN(bt_dev.irk));
-
+	int err = irk_psa_store();
 	if (err) {
 		LOG_ERR("Failed to save IRK (err %d)", err);
 	}
@@ -598,7 +648,25 @@ int bt_settings_store_irk(void)
 
 int bt_settings_delete_irk(void)
 {
+#if defined(CONFIG_BT_PRIVACY)
+	int err;
+
+	/* The IRKs in use are kept in volatile PSA keys */
+	k_mutex_lock(&irk_record_lock, K_FOREVER);
+
+	err = bt_id_irk_record_detach();
+	if (err == 0) {
+		err = bt_settings_delete("irk", 0, NULL);
+	}
+
+	bt_id_irk_record_done(err);
+
+	k_mutex_unlock(&irk_record_lock);
+
+	return err;
+#else
 	return bt_settings_delete("irk", 0, NULL);
+#endif /* CONFIG_BT_PRIVACY */
 }
 
 void bt_settings_flush(void)
