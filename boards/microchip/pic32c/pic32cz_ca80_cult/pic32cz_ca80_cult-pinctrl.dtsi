@@ -55,4 +55,10 @@
 				 <PA14B_ADC2_AIN0>;	/* PA14, ADC1 positive (differential) */
 		};
 	};
+
+	tcc7_pwm_default: tcc7_pwm_default {
+		group1 {
+			pinmux = <PA22F_TCC7_WO0>;
+		};
+	};
 };

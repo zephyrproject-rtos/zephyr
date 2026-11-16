@@ -78,4 +78,10 @@
 				 <PG2I_SDMMC1_SDDAT3>;
 		};
 	};
+
+	tcc7_pwm_default: tcc7_pwm_default {
+		group1 {
+			pinmux = <PA22F_TCC7_WO0>;
+		};
+	};
 };
