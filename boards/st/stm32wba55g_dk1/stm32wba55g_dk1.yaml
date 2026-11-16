@@ -1,0 +1,26 @@
+identifier: stm32wba55g_dk1
+name: ST STM32WBA55G Discovery kit
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - adc
+  - arduino_gpio
+  - arduino_i2c
+  - arduino_serial
+  - arduino_spi
+  - counter
+  - crc
+  - crypto
+  - display
+  - gpio
+  - i2c
+  - rng
+  - rtc
+  - spi
+  - watchdog
+ram: 128
+flash: 1024
+vendor: st
