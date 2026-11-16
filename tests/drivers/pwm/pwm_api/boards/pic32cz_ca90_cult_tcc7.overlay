@@ -1,0 +1,14 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (C) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	aliases {
+		pwm-test = &tcc7;
+	};
+};

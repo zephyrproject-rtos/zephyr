@@ -123,6 +123,7 @@ tests:
       - FILE_SUFFIX=tcc7
     platform_allow:
       - pic32ck_gc01_cult
+      - pic32cz_ca91_cult
     filter: dt_alias_exists("pwm-test")
   drivers.pwm.mchp_tc0:
     platform_allow:
