@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Aerlync Labs Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_STM32WBA55G_DK1
+
+if LVGL
+
+configdefault LV_Z_VDB_SIZE
+	default 64
+
+configdefault LV_Z_COLOR_MONO_HW_INVERSION
+	default y
+
+choice LV_Z_COLOR_FORMAT
+	default LV_Z_COLOR_FORMAT_I1
+endchoice
+
+endif # LVGL
+
+endif # BOARD_STM32WBA55G_DK1
