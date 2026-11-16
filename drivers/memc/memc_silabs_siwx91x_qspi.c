@@ -5,17 +5,21 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
-
-
 #include <zephyr/sys/util.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
-
 #include "rsi_d_cache.h"
+#include "rsi_qspi.h"
 #include "rsi_qspi_proto.h"
 #include "sl_si91x_psram_handle.h"
 
 LOG_MODULE_REGISTER(siwx91x_memc, CONFIG_MEMC_LOG_LEVEL);
+
+/*Sleep Exit chip select low pulse width in us */
+#define tXPHS_US (12)
+
+/*Sleep Exit chip select low to CLK setup in us */
+#define tXHS_US (160)
 
 struct siwx91x_memc_config {
 	qspi_reg_t *reg;
@@ -24,28 +28,13 @@ struct siwx91x_memc_config {
 	const struct pinctrl_dev_config *pincfg;
 };
 
-static int siwx91x_memc_init(const struct device *dev)
+static int siwx91x_memc_enable(const struct device *dev)
 {
 	const struct siwx91x_memc_config *config = dev->config;
 	int ret;
 
-	/* The bootloader leaves the PSRAM data cache enabled, and nothing in a
-	 * Zephyr build maintains it: the SoC does not select CPU_HAS_DCACHE and
-	 * sys_cache_data_*() return -ENOTSUP. The network processor writes the
-	 * same memory, so leaving the cache on returns stale data.
-	 */
-	rsi_d_cache_disable();
-
-	/* Memory controller is automatically setup by the siwx91x bootloader,
-	 * so we have to uninitialize it before to change the configuration
-	 */
-	ret = sli_si91x_psram_device_uninit();
-	if (ret) {
-		return -EIO;
-	}
-
 	ret = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
-	if (ret) {
+	if (ret != 0) {
 		return -EIO;
 	}
 	if (config->clock_dev != NULL) {
@@ -60,12 +49,57 @@ static int siwx91x_memc_init(const struct device *dev)
 	}
 
 	ret = sli_si91x_psram_device_init();
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("sl_si91x_psram_init() returned %d", ret);
 		return -EIO;
 	}
 
 	return 0;
+}
+
+static int siwx91x_memc_init(const struct device *dev)
+{
+	int ret;
+
+	/* The bootloader leaves the PSRAM data cache enabled, and nothing in a
+	 * Zephyr build maintains it: the SoC does not select CPU_HAS_DCACHE and
+	 * sys_cache_data_*() return -ENOTSUP. The network processor writes the
+	 * same memory, so leaving the cache on returns stale data.
+	 */
+	rsi_d_cache_disable();
+
+	/* Memory controller is automatically setup by the siwx91x bootloader,
+	 * so we have to uninitialize it before to change the configuration
+	 */
+	ret = sli_si91x_psram_device_uninit();
+	if (ret != 0) {
+		return -EIO;
+	}
+
+	return siwx91x_memc_enable(dev);
+}
+
+static int siwx91x_memc_wakeup(const struct device *dev)
+{
+	const struct siwx91x_memc_config *config = dev->config;
+	qspi_reg_t *qspi_reg = config->reg;
+
+	qspi_reg->QSPI_MANUAL_CONFIG_REG &= ~BIT(0);
+
+	/* Make sure tXPHS is not violated */
+	k_busy_wait(tXPHS_US);
+
+	qspi_reg->QSPI_MANUAL_CONFIG_REG |= BIT(0);
+
+	/* Make sure tXHS is not violated */
+	k_busy_wait(tXHS_US);
+
+	return siwx91x_memc_enable(dev);
+}
+
+sl_psram_return_type_t sl_si91x_psram_wakeup(void)
+{
+	return siwx91x_memc_wakeup(DEVICE_DT_INST_GET(0)) == 0 ? PSRAM_SUCCESS : PSRAM_FAILURE;
 }
 
 PINCTRL_DT_INST_DEFINE(0);
