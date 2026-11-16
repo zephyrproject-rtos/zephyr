@@ -822,6 +822,39 @@ Interrupt Controllers
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
 
+* Espressif SoCs describe the interrupt matrix with the multi-level interrupt model
+  (:kconfig:option:`CONFIG_MULTI_LEVEL_INTERRUPTS`). Out-of-tree devicetree nodes and drivers
+  need updating:
+
+  * A consumer that shares a CPU interrupt line points at that line's
+    :dtcompatible:`espressif,esp32-cpu-interrupt` node (``cpu_interrupt_<n>``) and names only
+    its interrupt matrix source, for example ``interrupt-parent = <&cpu_interrupt_5>;
+    interrupts = <UART0_INTR_SOURCE>;``. The old ``<source priority flags>`` cells on
+    :dtcompatible:`espressif,esp32-intc` are gone.
+  * ``ESP_INTR_FLAG_IRAM`` marks a CPU line whose handlers are placed in IRAM. A shared line gets
+    it in ``ESP_CPU_INTERRUPT(n, flags)``, a dedicated line in the flags cell of its consumer. The
+    flag passed to :c:macro:`IRQ_CONNECT` is not used. Flash operations still hold off all
+    interrupts on the calling core.
+  * A consumer that has a CPU line to itself points at :dtcompatible:`espressif,esp32-intc` and
+    names ``<line source flags>``.
+  * Peripherals whose status bits share one source point at an
+    :dtcompatible:`espressif,esp32-l3-intc` node and name an index into its ``bits`` list.
+  * The ``esp_intr_alloc()`` family of functions and ``ESP_PRIO_TO_FLAGS()`` /
+    ``ESP_INT_FLAGS_CHECK()`` are removed. Drivers connect their interrupt with
+    :c:macro:`IRQ_CONNECT` (or :c:func:`irq_connect_dynamic`) on the devicetree IRQ number,
+    e.g. ``DT_INST_IRQN(n)``, and enable it with :c:func:`irq_enable`. The priority argument is
+    not used on Espressif SoCs; pass ``0``. ``IRQ_DEFAULT_PRIORITY`` is no longer defined for
+    Espressif SoCs, neither in devicetree nor in C.
+  * CPU lines that the Wi-Fi and Bluetooth libraries connect at run time are listed in the
+    ``reserved-lines`` property of the :dtcompatible:`espressif,esp32-intc` node; devicetree
+    consumers must not use them.
+  * The LP core interrupt controller uses its own binding,
+    :dtcompatible:`espressif,esp32-lpcore-intc`, with one cell naming the LP interrupt.
+  * ``CONFIG_INTC_ESP32_DECISIONS_LOG`` is removed, along with the run-time
+    allocator it traced.
+  * The interrupt-controller headers are renamed to
+    ``zephyr/dt-bindings/interrupt-controller/espressif-<soc>-intmux.h``.
+
 LoRa
 ====
 
