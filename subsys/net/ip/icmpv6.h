@@ -195,8 +195,24 @@ int net_icmpv6_send_error(struct net_pkt *pkt, uint8_t type, uint8_t code,
 			  uint32_t param);
 
 #if defined(CONFIG_NET_NATIVE_IPV6)
-enum net_verdict net_icmpv6_input(struct net_pkt *pkt,
-				  struct net_ipv6_hdr *ip_hdr);
+/**
+ * @brief Validate the header of a received ICMPv6 message.
+ * @param pkt Network packet, with the cursor at the ICMPv6 header. The
+ * cursor is moved behind the header.
+ * @param icmp_access Data access for the ICMPv6 header.
+ * @return ICMPv6 header, NULL if the message has to be dropped.
+ */
+struct net_icmp_hdr *net_icmpv6_input(struct net_pkt *pkt, struct net_pkt_data_access *icmp_access);
+
+/**
+ * @brief Pass a received ICMPv6 message to its handlers.
+ * @param pkt Network packet validated by net_icmpv6_input().
+ * @param ip_hdr IPv6 header of the packet.
+ * @param icmp_hdr ICMPv6 header returned by net_icmpv6_input().
+ * @return NET_OK if the packet was consumed, NET_DROP otherwise.
+ */
+enum net_verdict net_icmpv6_process(struct net_pkt *pkt, struct net_ipv6_hdr *ip_hdr,
+				    struct net_icmp_hdr *icmp_hdr);
 
 int net_icmpv6_create(struct net_pkt *pkt, uint8_t icmp_type, uint8_t icmp_code);
 int net_icmpv6_finalize(struct net_pkt *pkt, bool force_chksum);
