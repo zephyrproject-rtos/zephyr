@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(net_stats_sample, LOG_LEVEL_DBG);
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/icmp.h>
 #include <zephyr/net/net_pkt_filter.h>
 
 #include "net_sample_common.h"
@@ -38,6 +39,8 @@ static NPF_SIZE_MIN(match_bigger_100, 100);
 static NPF_ETH_VLAN_TYPE_MATCH(match_ipv4_vlan, NET_ETH_PTYPE_IP);
 /* Match virtual address resolution protocol (ARP) traffic */
 static NPF_ETH_VLAN_TYPE_MATCH(match_arp_vlan, NET_ETH_PTYPE_ARP);
+/* Match virtual internet protocol version 6 traffic */
+static NPF_ETH_VLAN_TYPE_MATCH(match_ipv6_vlan, NET_ETH_PTYPE_IPV6);
 /* Match UDP datagrams to the port that the second VLAN interface must not serve */
 static NPF_UDP_DST_PORT_MATCH(match_udp_blocked_port, 4242);
 /* Match TCP connection requests: the SYN flag is set and the ACK flag is not */
@@ -47,6 +50,10 @@ static NPF_TCP_FLAGS_MATCH(match_tcp_conn_request, NPF_TCP_FLAG_SYN | NPF_TCP_FL
 static NPF_TCP_DST_PORT_MATCH(match_tcp_blocked_port, 8080);
 /* Match UDP datagrams to the port that is for one host only */
 static NPF_UDP_DST_PORT_MATCH(match_udp_peer_port, 5000);
+/* Match ICMPv4 echo requests */
+static NPF_ICMPV4_TYPE_MATCH(match_icmpv4_echo_req, NET_ICMPV4_ECHO_REQUEST);
+/* Match ICMPv6 router advertisements */
+static NPF_ICMPV6_TYPE_MATCH(match_icmpv6_ra, NET_ICMPV6_RA);
 
 /* Allow all traffic to Ethernet interface */
 static NPF_RULE(eth_iface_rule, NET_OK, match_iface_eth);
@@ -64,6 +71,8 @@ static NPF_RULE(large_ipv4_pkt, NET_OK, match_iface_vlan2, match_ipv4_vlan, matc
 /* Allow ARP for both VLAN interfaces */
 static NPF_RULE(arp_pkt_vlan1, NET_OK, match_iface_vlan1, match_arp_vlan);
 static NPF_RULE(arp_pkt_vlan2, NET_OK, match_iface_vlan2, match_arp_vlan);
+/* Allow IPv6 packets to the second VLAN interface */
+static NPF_RULE(ipv6_pkt_vlan2, NET_OK, match_iface_vlan2, match_ipv6_vlan);
 /* But give ARP the lowest priority */
 static NPF_PRIORITY(arp_priority_vlan1, NET_PRIORITY_BK, match_iface_vlan1, match_arp_vlan);
 static NPF_PRIORITY(arp_priority_vlan2, NET_PRIORITY_BK, match_iface_vlan2, match_arp_vlan);
@@ -73,6 +82,10 @@ static NPF_RULE(udp_port_vlan2_drop, NET_DROP, match_iface_vlan2, match_udp_bloc
 /* Do not accept TCP connections to one port */
 static NPF_RULE(tcp_conn_request_drop, NET_DROP, match_tcp_conn_request,
 		match_tcp_blocked_port);
+/* Do not answer ping requests on the second VLAN interface */
+static NPF_RULE(echo_req_vlan2_drop, NET_DROP, match_iface_vlan2, match_icmpv4_echo_req);
+/* Do not let a router configure the Ethernet interface */
+static NPF_RULE(ra_eth_drop, NET_DROP, match_iface_eth, match_icmpv6_ra);
 
 /* Block IPv4 or IPv6 packets from only these addresses */
 #define PEER1_IPV4_ADDR_INIT {{{ 192, 0, 2, 2 }}}
@@ -245,6 +258,9 @@ static void init_app(void)
 	npf_append_recv_rule(&arp_pkt_vlan1);
 	npf_append_recv_rule(&arp_pkt_vlan2);
 
+	/* We allow IPv6 traffic to the VLAN interface 2 */
+	npf_append_recv_rule(&ipv6_pkt_vlan2);
+
 	/* The remaining packets that do not match are dropped */
 	npf_append_recv_rule(&npf_default_drop);
 
@@ -268,6 +284,14 @@ static void init_app(void)
 	npf_append_local_in_recv_rule(&udp_port_vlan2_drop);
 	npf_append_local_in_recv_rule(&tcp_conn_request_drop);
 	npf_append_local_in_recv_rule(&udp_port_not_peer_drop);
+
+	/* We also drop ping requests received from the VLAN interface 2, and
+	 * router advertisements received from the Ethernet interface: a router
+	 * on that network cannot configure the interface, while a router on
+	 * the VLAN interface 2 can.
+	 */
+	npf_append_local_in_recv_rule(&echo_req_vlan2_drop);
+	npf_append_local_in_recv_rule(&ra_eth_drop);
 
 	/* The remaining packets are accepted */
 	npf_append_local_in_recv_rule(&npf_default_ok);
