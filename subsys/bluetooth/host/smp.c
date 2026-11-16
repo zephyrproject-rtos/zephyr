@@ -42,6 +42,7 @@
 #include "crypto/bt_crypto.h"
 #include "ecc.h"
 #include "hci_core.h"
+#include "id.h"
 #include "keys.h"
 #include "l2cap_internal.h"
 #include "smp.h"
@@ -817,7 +818,9 @@ static void sc_derive_link_key(struct bt_smp *smp)
 	static const uint8_t lebr[4] = { 0x72, 0x62, 0x65, 0x6c };
 	struct bt_conn *conn = smp->chan.chan.conn;
 	struct bt_keys_link_key *link_key;
+	uint8_t ltk[16];
 	uint8_t ilk[16];
+	int err;
 
 	LOG_DBG("");
 
@@ -843,6 +846,11 @@ static void sc_derive_link_key(struct bt_smp *smp)
 		return;
 	}
 
+	if (bt_keys_val_export(conn->le.keys, BT_KEYS_LTK_P256, ltk) != 0) {
+		bt_keys_link_key_clear(link_key);
+		return;
+	}
+
 	if (atomic_test_bit(smp->flags, SMP_FLAG_CT2)) {
 		/* constants as specified in Core Spec Vol.3 Part H 2.4.2.4 */
 		static const uint8_t salt[16] = { 0x31, 0x70, 0x6d, 0x74,
@@ -850,21 +858,24 @@ static void sc_derive_link_key(struct bt_smp *smp)
 					       0x00, 0x00, 0x00, 0x00,
 					       0x00, 0x00, 0x00, 0x00 };
 
-		if (bt_crypto_h7(salt, conn->le.keys->ltk.val, ilk)) {
-			bt_keys_link_key_clear(link_key);
-			return;
-		}
+		err = bt_crypto_h7(salt, ltk, ilk);
 	} else {
 		/* constants as specified in Core Spec Vol.3 Part H 2.4.2.4 */
 		static const uint8_t tmp1[4] = { 0x31, 0x70, 0x6d, 0x74 };
 
-		if (bt_crypto_h6(conn->le.keys->ltk.val, tmp1, ilk)) {
-			bt_keys_link_key_clear(link_key);
-			return;
-		}
+		err = bt_crypto_h6(ltk, tmp1, ilk);
 	}
 
-	if (bt_crypto_h6(ilk, lebr, link_key->val)) {
+	(void)memset(ltk, 0, sizeof(ltk));
+
+	if (err != 0) {
+		bt_keys_link_key_clear(link_key);
+		return;
+	}
+
+	err = bt_crypto_h6(ilk, lebr, link_key->val);
+	(void)memset(ilk, 0, sizeof(ilk));
+	if (err != 0) {
 		bt_keys_link_key_clear(link_key);
 	}
 
@@ -1074,6 +1085,8 @@ static void smp_br_derive_ltk(struct bt_smp_br *smp)
 	struct bt_keys *keys;
 	bt_addr_le_t addr;
 	uint8_t ilk[16];
+	uint8_t ltk[16];
+	int err;
 
 	LOG_DBG("");
 
@@ -1125,7 +1138,15 @@ static void smp_br_derive_ltk(struct bt_smp_br *smp)
 		}
 	}
 
-	if (bt_crypto_h6(ilk, brle, keys->ltk.val)) {
+	err = bt_crypto_h6(ilk, brle, ltk);
+	(void)memset(ilk, 0, sizeof(ilk));
+	if (err == 0) {
+		err = bt_keys_val_import(keys, BT_KEYS_LTK_P256, ltk);
+	}
+
+	(void)memset(ltk, 0, sizeof(ltk));
+
+	if (err != 0) {
 		bt_keys_clear(keys);
 		return;
 	}
@@ -1216,7 +1237,11 @@ static void smp_br_distribute_keys(struct bt_smp_br *smp)
 		}
 
 		id_info = net_buf_add(buf, sizeof(*id_info));
-		memcpy(id_info->irk, bt_dev.irk[conn->id], 16);
+		if (bt_id_irk_export(conn->id, id_info->irk) != 0) {
+			LOG_ERR("Unable to get the local IRK");
+			net_buf_unref(buf);
+			return;
+		}
 
 		smp_br_send(smp, buf, NULL);
 
@@ -1502,6 +1527,7 @@ static uint8_t smp_br_ident_info(struct bt_smp_br *smp, struct net_buf *buf)
 	struct bt_conn *conn = smp->chan.chan.conn;
 	struct bt_keys *keys;
 	bt_addr_le_t addr;
+	int err;
 
 	LOG_DBG("");
 
@@ -1519,7 +1545,11 @@ static uint8_t smp_br_ident_info(struct bt_smp_br *smp, struct net_buf *buf)
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
 
-	memcpy(keys->irk.val, req->irk, sizeof(keys->irk.val));
+	err = bt_keys_val_import(keys, BT_KEYS_IRK, req->irk);
+	(void)memset(req->irk, 0, sizeof(req->irk));
+	if (err != 0) {
+		return BT_SMP_ERR_UNSPECIFIED;
+	}
 
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_IDENT_ADDR_INFO);
 
@@ -1534,7 +1564,7 @@ static void convert_to_id_on_irk_match(struct bt_conn *conn, void *data)
 		return;
 	}
 
-	if (bt_addr_matches_irk(&conn->le.dst.a, keys->irk.val)) {
+	if (bt_keys_irk_matches(keys, &conn->le.dst.a)) {
 		if (conn->le.keys != NULL && conn->le.keys != keys) {
 			bt_keys_clear(conn->le.keys);
 		}
@@ -2253,10 +2283,17 @@ static void legacy_distribute_keys(struct bt_smp *smp)
 			return;
 		}
 
+		if (atomic_test_bit(smp->flags, SMP_FLAG_BOND) &&
+		    (bt_keys_val_import(keys, BT_KEYS_PERIPH_LTK, rand.key) != 0)) {
+			(void)memset(rand.key, 0, sizeof(rand.key));
+			return;
+		}
+
 		buf = smp_create_pdu(smp, BT_SMP_CMD_ENCRYPT_INFO,
 				     sizeof(*info));
 		if (!buf) {
 			LOG_ERR("Unable to allocate Encrypt Info buffer");
+			(void)memset(rand.key, 0, sizeof(rand.key));
 			return;
 		}
 
@@ -2268,6 +2305,8 @@ static void legacy_distribute_keys(struct bt_smp *smp)
 			(void)memset(info->ltk + keys->enc_size, 0,
 				     sizeof(info->ltk) - keys->enc_size);
 		}
+
+		(void)memset(rand.key, 0, sizeof(rand.key));
 
 		smp_send(smp, buf, NULL, NULL);
 
@@ -2287,8 +2326,6 @@ static void legacy_distribute_keys(struct bt_smp *smp)
 		if (atomic_test_bit(smp->flags, SMP_FLAG_BOND)) {
 			bt_keys_add_type(keys, BT_KEYS_PERIPH_LTK);
 
-			memcpy(keys->periph_ltk.val, rand.key,
-			       sizeof(keys->periph_ltk.val));
 			memcpy(keys->periph_ltk.rand, rand.rand,
 			       sizeof(keys->periph_ltk.rand));
 			memcpy(keys->periph_ltk.ediv, rand.ediv,
@@ -2329,7 +2366,11 @@ static uint8_t bt_smp_distribute_keys(struct bt_smp *smp)
 		}
 
 		id_info = net_buf_add(buf, sizeof(*id_info));
-		memcpy(id_info->irk, bt_dev.irk[conn->id], 16);
+		if (bt_id_irk_export(conn->id, id_info->irk) != 0) {
+			LOG_ERR("Unable to get the local IRK");
+			net_buf_unref(buf);
+			return BT_SMP_ERR_UNSPECIFIED;
+		}
 
 		smp_send(smp, buf, NULL, NULL);
 
@@ -2765,6 +2806,7 @@ static uint8_t smp_encrypt_info(struct bt_smp *smp, struct net_buf *buf)
 		struct bt_smp_encrypt_info *req = (void *)buf->data;
 		struct bt_conn *conn = smp->chan.chan.conn;
 		struct bt_keys *keys;
+		int err;
 
 		keys = bt_keys_get_type(BT_KEYS_LTK, conn->id, &conn->le.dst);
 		if (!keys) {
@@ -2772,7 +2814,11 @@ static uint8_t smp_encrypt_info(struct bt_smp *smp, struct net_buf *buf)
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
 
-		memcpy(keys->ltk.val, req->ltk, 16);
+		err = bt_keys_val_import(keys, BT_KEYS_LTK, req->ltk);
+		(void)memset(req->ltk, 0, sizeof(req->ltk));
+		if (err != 0) {
+			return BT_SMP_ERR_UNSPECIFIED;
+		}
 	}
 
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_CENTRAL_IDENT);
@@ -3072,9 +3118,11 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 
 	if (ediv == 0U && rand == 0U &&
 	    conn->le.keys && (conn->le.keys->keys & BT_KEYS_LTK_P256)) {
-		enc_size = conn->le.keys->enc_size;
+		if (bt_keys_val_export(conn->le.keys, BT_KEYS_LTK_P256, ltk) != 0) {
+			goto key_missing;
+		}
 
-		memcpy(ltk, conn->le.keys->ltk.val, enc_size);
+		enc_size = conn->le.keys->enc_size;
 		if (enc_size < BT_SMP_MAX_ENC_KEY_SIZE) {
 			(void)memset(ltk + enc_size, 0,
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
@@ -3088,9 +3136,11 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 	if (conn->le.keys && (conn->le.keys->keys & BT_KEYS_PERIPH_LTK) &&
 	    !memcmp(conn->le.keys->periph_ltk.rand, &rand, 8) &&
 	    !memcmp(conn->le.keys->periph_ltk.ediv, &ediv, 2)) {
-		enc_size = conn->le.keys->enc_size;
+		if (bt_keys_val_export(conn->le.keys, BT_KEYS_PERIPH_LTK, ltk) != 0) {
+			goto key_missing;
+		}
 
-		memcpy(ltk, conn->le.keys->periph_ltk.val, enc_size);
+		enc_size = conn->le.keys->enc_size;
 		if (enc_size < BT_SMP_MAX_ENC_KEY_SIZE) {
 			(void)memset(ltk + enc_size, 0,
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
@@ -3101,6 +3151,7 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 	}
 #endif /* !CONFIG_BT_SMP_SC_PAIR_ONLY */
 
+key_missing:
 	if (atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ)) {
 		/* Notify higher level that security failed if security was
 		 * initiated by peripheral.
@@ -4129,6 +4180,7 @@ static uint8_t smp_ident_info(struct bt_smp *smp, struct net_buf *buf)
 		struct bt_smp_ident_info *req = (void *)buf->data;
 		struct bt_conn *conn = smp->chan.chan.conn;
 		struct bt_keys *keys;
+		int err;
 
 		keys = bt_keys_get_type(BT_KEYS_IRK, conn->id, &conn->le.dst);
 		if (!keys) {
@@ -4136,7 +4188,11 @@ static uint8_t smp_ident_info(struct bt_smp *smp, struct net_buf *buf)
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
 
-		memcpy(keys->irk.val, req->irk, 16);
+		err = bt_keys_val_import(keys, BT_KEYS_IRK, req->irk);
+		(void)memset(req->irk, 0, sizeof(req->irk));
+		if (err != 0) {
+			return BT_SMP_ERR_UNSPECIFIED;
+		}
 	}
 
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_IDENT_ADDR_INFO);
@@ -4357,7 +4413,9 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
 	struct bt_smp_security_request *req = (void *)buf->data;
+	uint8_t ltk[16];
 	uint8_t auth;
+	int err;
 
 	LOG_DBG("");
 
@@ -4433,10 +4491,15 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 		goto pair;
 	}
 
-	if (bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
-					conn->le.keys->ltk.ediv,
-					conn->le.keys->ltk.val,
-					conn->le.keys->enc_size) < 0) {
+	err = bt_keys_val_export(conn->le.keys, BT_KEYS_LTK, ltk);
+	if (err == 0) {
+		err = bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
+						  conn->le.keys->ltk.ediv, ltk,
+						  conn->le.keys->enc_size);
+	}
+
+	(void)memset(ltk, 0, sizeof(ltk));
+	if (err < 0) {
 		LOG_ERR("Failed to start encryption");
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -6288,6 +6351,7 @@ int bt_smp_start_security(struct bt_conn *conn)
 	{
 		int err;
 		struct bt_smp *smp;
+		uint8_t ltk[16];
 
 		smp = smp_chan_get(conn);
 		if (!smp) {
@@ -6309,11 +6373,14 @@ int bt_smp_start_security(struct bt_conn *conn)
 		}
 
 		/* LE SC LTK and legacy central LTK are stored in same place */
-		err = bt_conn_le_start_encryption(conn,
-						  conn->le.keys->ltk.rand,
-						  conn->le.keys->ltk.ediv,
-						  conn->le.keys->ltk.val,
-						  conn->le.keys->enc_size);
+		err = bt_keys_val_export(conn->le.keys, BT_KEYS_LTK, ltk);
+		if (err == 0) {
+			err = bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
+							  conn->le.keys->ltk.ediv, ltk,
+							  conn->le.keys->enc_size);
+		}
+
+		(void)memset(ltk, 0, sizeof(ltk));
 		if (err) {
 			return err;
 		}
@@ -6403,9 +6470,12 @@ void bt_smp_update_keys(struct bt_conn *conn)
 		conn->le.keys->flags |= BT_KEYS_SC;
 
 		if (atomic_test_bit(smp->flags, SMP_FLAG_BOND)) {
+			if (bt_keys_val_import(conn->le.keys, BT_KEYS_LTK_P256, smp->tk) != 0) {
+				smp_error(smp, BT_SMP_ERR_UNSPECIFIED);
+				return;
+			}
+
 			bt_keys_add_type(conn->le.keys, BT_KEYS_LTK_P256);
-			memcpy(conn->le.keys->ltk.val, smp->tk,
-			       sizeof(conn->le.keys->ltk.val));
 			(void)memset(conn->le.keys->ltk.rand, 0,
 				     sizeof(conn->le.keys->ltk.rand));
 			(void)memset(conn->le.keys->ltk.ediv, 0,

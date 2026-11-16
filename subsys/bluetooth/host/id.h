@@ -36,6 +36,30 @@ static inline bool bt_id_rpa_is_new(void)
 
 int bt_id_init(void);
 
+/**
+ * @brief Read the IRK of a local identity from its PSA key
+ *
+ * @param id  Local identity.
+ * @param irk Where to store the IRK, little-endian. It is cleared on failure.
+ *
+ * @retval 0       Success.
+ * @retval -EINVAL Invalid identity.
+ * @retval -ENOENT The identity has no IRK, which is always the case without privacy.
+ * @retval -EIO    PSA failure.
+ */
+int bt_id_irk_export(uint8_t id, uint8_t irk[16]);
+
+/**
+ * @brief Replace the PSA key of the IRK of a local identity
+ *
+ * Only available with privacy. The replaced key is destroyed if it is volatile. The persistent
+ * keys are owned by the settings, which destroy them once their record is replaced.
+ *
+ * @param id  Local identity, which must be valid.
+ * @param irk ID of the new PSA key, or PSA_KEY_ID_NULL to unset the IRK.
+ */
+void bt_id_irk_set(uint8_t id, psa_key_id_t irk);
+
 uint8_t bt_id_read_public_addr(bt_addr_le_t *addr);
 
 int bt_id_set_create_conn_own_addr(bool use_filter, uint8_t *own_addr_type);
