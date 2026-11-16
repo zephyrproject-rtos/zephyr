@@ -239,6 +239,14 @@ Libraries / Subsystems
     :ref:`net_pkt_filter_interface`. A rule list can thus, for example, drop the TCP connection
     requests to all but some ports.
 
+  * The ``local_in`` packet filter rules are now applied to received ICMPv4 and ICMPv6 packets
+    as well, and can match them with :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH`,
+    :c:macro:`NPF_ICMPV4_TYPE_MATCH` and :c:macro:`NPF_ICMPV6_TYPE_MATCH`, for example to drop
+    echo requests or router advertisements on an interface, see
+    :ref:`net_pkt_filter_interface` and the :ref:`migration guide <migration_4.6>`. The ICMP
+    message types are now defined in the public :zephyr_file:`include/zephyr/net/icmp.h`
+    header.
+
   * TCP can scale its window (RFC 7323) when :kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE` is
     enabled, so a connection can use send and receive windows above 64 KB. The window size
     options, ``SO_RCVBUF`` and ``SO_SNDBUF`` then accept values up to 65535 << 14.
