@@ -23,6 +23,7 @@ LOG_MODULE_REGISTER(npf_test, NET_LOG_LEVEL);
 
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/icmp.h>
 #include <zephyr/net/net_pkt_filter.h>
 #include <zephyr/sys/byteorder.h>
 
@@ -709,6 +710,9 @@ ZTEST(net_pkt_filter_test_suite, test_npf_vlan_filtering)
 /* Enough for an IP header, its options or extension headers and a TCP header */
 #define TEST_IP_PKT_MAX_LEN 96
 
+#define TEST_ICMP_MSG_LEN 8
+#define TEST_UDP_HDR_LEN  8
+
 /* Length of the IPv4 options and of each IPv6 extension header in the tests */
 #define TEST_IP_OPTS_LEN 8
 
@@ -825,6 +829,24 @@ static struct local_in_test_result local_in_test_pkt_split(struct npf_test *cond
 	return local_in_test_stop();
 }
 
+static struct local_in_test_result local_in_test_pkt(struct npf_test *cond, net_sa_family_t family,
+						     const uint8_t *data, size_t len)
+{
+	return local_in_test_pkt_split(cond, family, data, len, len);
+}
+
+#define zassert_local_in_matched(_result)                                                          \
+	zassert_true((_result).matched == 1U && (_result).unmatched == 0U,                         \
+		     "matched %u unmatched %u", (_result).matched, (_result).unmatched)
+
+#define zassert_local_in_unmatched(_result)                                                        \
+	zassert_true((_result).matched == 0U && (_result).unmatched == 1U,                         \
+		     "matched %u unmatched %u", (_result).matched, (_result).unmatched)
+
+#define zassert_local_in_not_seen(_result)                                                         \
+	zassert_true((_result).matched == 0U && (_result).unmatched == 0U,                         \
+		     "matched %u unmatched %u", (_result).matched, (_result).unmatched)
+
 static uint32_t test_chksum_add(uint32_t sum, const uint8_t *data, size_t len)
 {
 	for (size_t i = 0; i < len; i++) {
@@ -843,38 +865,79 @@ static void test_chksum_put(uint32_t sum, uint8_t *chksum)
 	sys_put_be16((uint16_t)~sum, chksum);
 }
 
-/* Write an IPv4 packet that holds payload, with opts_len bytes of no-operation
- * IP options.
+/* Write an ICMP or UDP header without payload, the first byte of both is
+ * type. For UDP that is the first byte of the source port, which is where
+ * a condition that does not check the protocol would look for the ICMP type.
+ * pseudo_sum is the checksum of the IPv6 pseudo header.
  */
-static size_t put_ipv4_pkt(uint8_t *data, uint8_t proto, size_t opts_len, const uint8_t *payload,
-			   size_t payload_len)
+static size_t put_l4_hdr(uint8_t *data, uint8_t proto, uint8_t type, uint32_t pseudo_sum)
+{
+	size_t len = (proto == NET_IPPROTO_UDP) ? TEST_UDP_HDR_LEN : TEST_ICMP_MSG_LEN;
+	size_t chksum_offset = (proto == NET_IPPROTO_UDP) ? 6U : 2U;
+
+	memset(data, 0, len);
+	data[0] = type;
+
+	if (proto == NET_IPPROTO_UDP) {
+		/* destination port and length */
+		sys_put_be16(4242, &data[2]);
+		sys_put_be16(TEST_UDP_HDR_LEN, &data[4]);
+	}
+
+	test_chksum_put(test_chksum_add(pseudo_sum, data, len), &data[chksum_offset]);
+
+	return len;
+}
+
+/* Write an IPv4 packet with opts_len bytes of IP options, which are filled
+ * with the echo request type so that an ICMP header looked up at the wrong
+ * offset is noticed. frag is the flags and fragment offset field.
+ */
+static size_t put_ipv4_pkt(uint8_t *data, uint8_t proto, uint8_t type, size_t opts_len,
+			   uint16_t frag, const uint8_t *payload, size_t payload_len)
 {
 	size_t hdr_len = sizeof(struct net_ipv4_hdr) + opts_len;
 	struct net_ipv4_hdr hdr = {
 		.vhl = 0x40 | (hdr_len / 4U),
-		.len = net_htons(hdr_len + payload_len),
 		.ttl = 64,
 		.proto = proto,
 		.src = {TEST_IPV4_PEER_ADDR},
 		.dst = {TEST_IPV4_ADDR},
 	};
+	size_t len = hdr_len;
+
+	if (payload != NULL) {
+		memcpy(&data[len], payload, payload_len);
+		len += payload_len;
+	} else if (proto == NET_IPPROTO_UDP) {
+		uint8_t pseudo[] = {
+			TEST_IPV4_PEER_ADDR, TEST_IPV4_ADDR, 0, proto, 0, TEST_UDP_HDR_LEN,
+		};
+
+		len += put_l4_hdr(&data[len], proto, type,
+				  test_chksum_add(0, pseudo, sizeof(pseudo)));
+	} else {
+		len += put_l4_hdr(&data[len], proto, type, 0);
+	}
+
+	hdr.len = net_htons(len);
+	sys_put_be16(frag, hdr.offset);
 
 	memcpy(data, &hdr, sizeof(hdr));
-	memset(&data[sizeof(hdr)], NET_IPV4_OPTS_NOP, opts_len);
+	memset(&data[sizeof(hdr)], NET_ICMPV4_ECHO_REQUEST, opts_len);
 	test_chksum_put(test_chksum_add(0, data, hdr_len),
 			&data[offsetof(struct net_ipv4_hdr, chksum)]);
 
-	memcpy(&data[hdr_len], payload, payload_len);
-
-	return hdr_len + payload_len;
+	return len;
 }
 
-/* Write an IPv6 packet that holds payload. If ext_hdrs is true, it has a
- * hop-by-hop options and a destination options header, which hold one PadN
- * option each.
+/* Write an IPv6 packet with a hop-by-hop options and a destination options
+ * header if ext_hdrs is true. Each holds one PadN option, the padding is
+ * filled with the echo request type as put_ipv4_pkt() does with the options.
+ * payload is used instead of an ICMPv6 or UDP header if it is not NULL.
  */
-static size_t put_ipv6_pkt(uint8_t *data, uint8_t proto, bool ext_hdrs, const uint8_t *payload,
-			   size_t payload_len)
+static size_t put_ipv6_pkt(uint8_t *data, uint8_t proto, uint8_t type, bool ext_hdrs,
+			   const uint8_t *payload, size_t payload_len)
 {
 	struct net_ipv6_hdr hdr = {
 		.vtc = 0x60,
@@ -883,11 +946,22 @@ static size_t put_ipv6_pkt(uint8_t *data, uint8_t proto, bool ext_hdrs, const ui
 		.src = {TEST_IPV6_PEER_ADDR},
 		.dst = {TEST_IPV6_ADDR},
 	};
+	size_t l4_len = (proto == NET_IPPROTO_UDP) ? TEST_UDP_HDR_LEN : TEST_ICMP_MSG_LEN;
+	uint8_t pseudo[] = {
+		TEST_IPV6_PEER_ADDR, TEST_IPV6_ADDR, 0, 0, 0, l4_len, 0, 0, 0, proto,
+	};
 	size_t len = sizeof(hdr);
 
 	if (ext_hdrs) {
 		const uint8_t ext_hdr[TEST_IP_OPTS_LEN] = {
-			0, 0, NET_IPV6_EXT_HDR_OPT_PADN, 4, 0, 0, 0, 0,
+			0,
+			0,
+			NET_IPV6_EXT_HDR_OPT_PADN,
+			4,
+			NET_ICMPV6_ECHO_REQUEST,
+			NET_ICMPV6_ECHO_REQUEST,
+			NET_ICMPV6_ECHO_REQUEST,
+			NET_ICMPV6_ECHO_REQUEST,
 		};
 
 		memcpy(&data[len], ext_hdr, sizeof(ext_hdr));
@@ -899,8 +973,13 @@ static size_t put_ipv6_pkt(uint8_t *data, uint8_t proto, bool ext_hdrs, const ui
 		len += sizeof(ext_hdr);
 	}
 
-	memcpy(&data[len], payload, payload_len);
-	len += payload_len;
+	if (payload != NULL) {
+		memcpy(&data[len], payload, payload_len);
+		len += payload_len;
+	} else {
+		len += put_l4_hdr(&data[len], proto, type,
+				  test_chksum_add(0, pseudo, sizeof(pseudo)));
+	}
 
 	hdr.len = net_htons(len - sizeof(hdr));
 	memcpy(data, &hdr, sizeof(hdr));
@@ -975,10 +1054,10 @@ static size_t put_port_pkt(uint8_t *data, net_sa_family_t family, uint8_t proto,
 				   data_len);
 
 	if (family == NET_AF_INET) {
-		len = put_ipv4_pkt(data, proto, ip_opts ? TEST_IP_OPTS_LEN : 0, payload,
+		len = put_ipv4_pkt(data, proto, 0, ip_opts ? TEST_IP_OPTS_LEN : 0, 0, payload,
 				   payload_len);
 	} else {
-		len = put_ipv6_pkt(data, proto, ip_opts, payload, payload_len);
+		len = put_ipv6_pkt(data, proto, 0, ip_opts, payload, payload_len);
 	}
 
 	*hdr_offset = len - payload_len;
@@ -1058,6 +1137,22 @@ ZTEST(net_pkt_filter_test_suite, test_npf_tcp_port)
 	port_test_proto(NET_IPPROTO_TCP);
 }
 
+ZTEST(net_pkt_filter_test_suite, test_npf_port_other_proto)
+{
+	/* The type and the code of an echo request, where a port would be */
+	static NPF_UDP_SRC_PORT_MATCH(udp_src, NET_ICMPV4_ECHO_REQUEST << 8);
+	static NPF_TCP_SRC_PORT_MATCH(tcp_src, NET_ICMPV4_ECHO_REQUEST << 8);
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0, 0, NULL, 0);
+	result = local_in_test_pkt(&udp_src.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&tcp_src.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+}
+
 /*
  * TCP flags filtering
  */
@@ -1129,6 +1224,205 @@ ZTEST(net_pkt_filter_test_suite, test_npf_tcp_flags)
 			}
 		}
 	}
+}
+
+/*
+ * ICMP filtering
+ */
+
+ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4)
+{
+	static NPF_ICMPV4_MATCH(match_icmp);
+	static NPF_ICMPV4_TYPE_MATCH(match_echo_request, NET_ICMPV4_ECHO_REQUEST);
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* echo request */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0, 0, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* same packet with the ICMP header in a second buffer */
+	result = local_in_test_pkt_split(&match_echo_request.test, NET_AF_INET, data, len,
+					 sizeof(struct net_ipv4_hdr));
+	zassert_local_in_matched(result);
+
+	/* other ICMP type */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REPLY, 0, 0, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* other protocol */
+	len = put_ipv4_pkt(data, NET_IPPROTO_UDP, NET_ICMPV4_ECHO_REQUEST, 0, 0, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* IP options in front of the ICMP header */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, TEST_IP_OPTS_LEN, 0,
+			   NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REPLY, TEST_IP_OPTS_LEN, 0, NULL,
+			   0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* ICMPv6 echo request */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV4_ECHO_REQUEST, false, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4_fragments)
+{
+	static NPF_ICMPV4_TYPE_MATCH(match_echo_request, NET_ICMPV4_ECHO_REQUEST);
+	uint8_t msg[2 * TEST_ICMP_MSG_LEN];
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* An echo request with as much data as it has header, cut in two */
+	(void)put_l4_hdr(msg, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0);
+	memset(&msg[TEST_ICMP_MSG_LEN], 0, TEST_ICMP_MSG_LEN);
+
+	local_in_test_start(&match_echo_request.test);
+
+	/* The first fragment holds the ICMP header but must not be filtered */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, NET_IPV4_MORE_FRAG_MASK, msg,
+			   TEST_ICMP_MSG_LEN);
+	local_in_test_input(NET_AF_INET, data, len, len);
+	zassert_local_in_not_seen(local_in_result);
+
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, TEST_ICMP_MSG_LEN / 8,
+			   &msg[TEST_ICMP_MSG_LEN], TEST_ICMP_MSG_LEN);
+	local_in_test_input(NET_AF_INET, data, len, len);
+
+	/* The reassembled packet is given to the IP input by the RX thread */
+	zassert_true(WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U,
+			      USEC_PER_SEC, k_msleep(1)));
+
+	result = local_in_test_stop();
+	zassert_local_in_matched(result);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6)
+{
+	static NPF_ICMPV6_MATCH(match_icmp);
+	static NPF_ICMPV6_TYPE_MATCH(match_echo_request, NET_ICMPV6_ECHO_REQUEST);
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* echo request */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, false, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* same packet with the ICMPv6 header in a second buffer */
+	result = local_in_test_pkt_split(&match_echo_request.test, NET_AF_INET6, data, len,
+					 sizeof(struct net_ipv6_hdr));
+	zassert_local_in_matched(result);
+
+	/* other ICMPv6 type */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REPLY, false, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* other protocol */
+	len = put_ipv6_pkt(data, NET_IPPROTO_UDP, NET_ICMPV6_ECHO_REQUEST, false, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* extension headers in front of the ICMPv6 header */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, true, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REPLY, true, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* extension headers in front of another protocol */
+	len = put_ipv6_pkt(data, NET_IPPROTO_UDP, NET_ICMPV6_ECHO_REQUEST, true, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* ICMPv4 echo request */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV6_ECHO_REQUEST, 0, 0, NULL, 0);
+	result = local_in_test_pkt(&match_echo_request.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+	result = local_in_test_pkt(&match_icmp.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
+{
+	static NPF_ICMPV6_TYPE_MATCH(match_echo_request, NET_ICMPV6_ECHO_REQUEST);
+	const struct net_ipv6_hdr hdr = {
+		.vtc = 0x60,
+		.len = net_htons(NET_IPV6_FRAGH_LEN + TEST_ICMP_MSG_LEN),
+		.nexthdr = NET_IPV6_NEXTHDR_FRAG,
+		.hop_limit = 64,
+		.src = {TEST_IPV6_PEER_ADDR},
+		.dst = {TEST_IPV6_ADDR},
+	};
+	const uint8_t pseudo[] = {
+		TEST_IPV6_PEER_ADDR, TEST_IPV6_ADDR, 0, 0, 0, 2 * TEST_ICMP_MSG_LEN, 0, 0, 0,
+		NET_IPPROTO_ICMPV6,
+	};
+	/* next header, reserved, offset and more fragments flag, identification */
+	uint8_t frag_hdr[NET_IPV6_FRAGH_LEN] = {NET_IPPROTO_ICMPV6, 0, 0, 1, 0, 0, 0, 1};
+	uint8_t msg[2 * TEST_ICMP_MSG_LEN];
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len = sizeof(hdr) + sizeof(frag_hdr) + TEST_ICMP_MSG_LEN;
+
+	/* An echo request with as much data as it has header, cut in two */
+	(void)put_l4_hdr(msg, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST,
+			 test_chksum_add(0, pseudo, sizeof(pseudo)));
+	memset(&msg[TEST_ICMP_MSG_LEN], 0, TEST_ICMP_MSG_LEN);
+
+	local_in_test_start(&match_echo_request.test);
+
+	/* The first fragment holds the ICMPv6 header but must not be filtered */
+	memcpy(data, &hdr, sizeof(hdr));
+	memcpy(&data[sizeof(hdr)], frag_hdr, sizeof(frag_hdr));
+	memcpy(&data[sizeof(hdr) + sizeof(frag_hdr)], msg, TEST_ICMP_MSG_LEN);
+	local_in_test_input(NET_AF_INET6, data, len, len);
+	zassert_local_in_not_seen(local_in_result);
+
+	/* The offset is in the upper 13 bits, in units of 8 octets */
+	sys_put_be16(TEST_ICMP_MSG_LEN, &frag_hdr[2]);
+	memcpy(&data[sizeof(hdr)], frag_hdr, sizeof(frag_hdr));
+	memcpy(&data[sizeof(hdr) + sizeof(frag_hdr)], &msg[TEST_ICMP_MSG_LEN], TEST_ICMP_MSG_LEN);
+	local_in_test_input(NET_AF_INET6, data, len, len);
+
+	/* The reassembled packet is given to the IP input by the RX thread */
+	zassert_true(WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U,
+			      USEC_PER_SEC, k_msleep(1)));
+
+	result = local_in_test_stop();
+	zassert_local_in_matched(result);
 }
 
 ZTEST_SUITE(net_pkt_filter_test_suite, NULL, test_npf_iface, NULL, NULL, NULL);
