@@ -969,6 +969,12 @@ enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 		goto drop;
 	}
 
+	if (!net_pkt_filter_local_in_recv_ok(pkt)) {
+		NET_DBG("DROP: pkt filter");
+		net_stats_update_filter_rx_local_drop(pkt_iface);
+		goto drop;
+	}
+
 	if (current_hdr == NET_IPPROTO_ICMPV6) {
 		verdict = net_icmpv6_process(pkt, hdr, proto_hdr.icmp);
 
