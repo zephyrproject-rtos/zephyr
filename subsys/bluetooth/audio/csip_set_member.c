@@ -187,7 +187,7 @@ static int sirk_encrypt(struct bt_conn *conn, const struct bt_csip_sirk *sirk,
 			struct bt_csip_sirk *enc_sirk)
 {
 	int err;
-	const uint8_t *k;
+	uint8_t k[16];
 
 	if (IS_ENABLED(CONFIG_BT_CSIP_SET_MEMBER_TEST_SAMPLE_DATA)) {
 		/* test_k is from the sample data from A.2 in the CSIS spec */
@@ -198,16 +198,20 @@ static int sirk_encrypt(struct bt_conn *conn, const struct bt_csip_sirk *sirk,
 				     0x06U, 0x1EU, 0xC6U, 0x22U,
 				     0x3CU, 0xE5U, 0xCEU, 0xD9U) };
 		LOG_DBG("Encrypting test SIRK");
-		k = test_k;
+		(void)memcpy(k, test_k, sizeof(k));
 	} else {
-		if (conn == NULL) {
+		if ((conn == NULL) || (conn->le.keys == NULL)) {
 			return -EINVAL;
 		}
 
-		k = conn->le.keys->ltk.val;
+		err = bt_keys_val_export(conn->le.keys, BT_KEYS_LTK, k);
+		if (err != 0) {
+			return err;
+		}
 	}
 
 	err = bt_csip_sef(k, sirk->value, enc_sirk->value);
+	(void)memset(k, 0, sizeof(k));
 
 	if (err != 0) {
 		return err;

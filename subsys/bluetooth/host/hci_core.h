@@ -21,6 +21,10 @@
 #include <zephyr/sys/slist.h>
 #include <zephyr/sys/util_macro.h>
 
+#if defined(CONFIG_BT_PRIVACY)
+#include <psa/crypto.h>
+#endif
+
 /* LL connection parameters */
 #define LE_CONN_LATENCY		0x0000
 #define LE_CONN_TIMEOUT		0x002a
@@ -491,8 +495,8 @@ struct bt_dev {
 	const struct device *hci;
 
 #if defined(CONFIG_BT_PRIVACY)
-	/* Local Identity Resolving Key */
-	uint8_t			irk[CONFIG_BT_ID_MAX][BT_IRK_SIZE];
+	/* PSA keys of the local Identity Resolving Keys, PSA_KEY_ID_NULL if unset */
+	psa_key_id_t		irk[CONFIG_BT_ID_MAX];
 
 #if defined(CONFIG_BT_RPA_SHARING)
 	/* Only 1 RPA per identity */

@@ -61,6 +61,7 @@
 #include "id.h"
 #include "iso_internal.h"
 #include "keys.h"
+#include "keys_psa.h"
 #include "l2cap_internal.h"
 #include "monitor.h"
 #include "scan.h"
@@ -2790,6 +2791,7 @@ static void le_ltk_request(struct net_buf *buf)
 		le_ltk_neg_reply(handle);
 	}
 
+	(void)memset(ltk, 0, sizeof(ltk));
 	bt_conn_unref(conn);
 }
 #endif /* CONFIG_BT_SMP */
@@ -3905,6 +3907,14 @@ static int common_init(void)
 		}
 	}
 
+	/* Not covered by the host crypto, which the Controller may provide instead */
+	if (IS_ENABLED(CONFIG_BT_SMP) || IS_ENABLED(CONFIG_BT_PRIVACY)) {
+		err = bt_keys_psa_init();
+		if (err) {
+			return err;
+		}
+	}
+
 #if defined(CONFIG_BT_HCI_ACL_FLOW_CONTROL)
 	err = set_flow_control();
 	if (err) {
@@ -4439,6 +4449,22 @@ const char *bt_hci_get_ver_str(uint8_t core_version)
 	return "unknown";
 }
 
+static void show_sniffer_irk(uint8_t id)
+{
+	uint8_t irk[16];
+
+	if (bt_id_irk_export(id, irk) == 0) {
+		sys_mem_swap(irk, sizeof(irk));
+		if (bt_dev.id_count > 1) {
+			LOG_INF("IRK[%d]: 0x%s", id, bt_hex(irk, sizeof(irk)));
+		} else {
+			LOG_INF("IRK: 0x%s", bt_hex(irk, sizeof(irk)));
+		}
+	}
+
+	(void)memset(irk, 0, sizeof(irk));
+}
+
 static void bt_dev_show_info(void)
 {
 	int i;
@@ -4447,25 +4473,15 @@ static void bt_dev_show_info(void)
 	LOG_INF("Identity%s: %s", bt_dev.id_count > 1 ? "[0]" : "",
 		bt_addr_le_str(&bt_dev.id_addr[0]));
 
-	if (IS_ENABLED(CONFIG_BT_LOG_SNIFFER_INFO)) {
-#if defined(CONFIG_BT_PRIVACY)
-		uint8_t irk[16];
-
-		sys_memcpy_swap(irk, bt_dev.irk[0], 16);
-		LOG_INF("IRK%s: 0x%s", bt_dev.id_count > 1 ? "[0]" : "", bt_hex(irk, 16));
-#endif
+	if (IS_ENABLED(CONFIG_BT_LOG_SNIFFER_INFO) && IS_ENABLED(CONFIG_BT_PRIVACY)) {
+		show_sniffer_irk(0);
 	}
 
 	for (i = 1; i < bt_dev.id_count; i++) {
 		LOG_INF("Identity[%d]: %s", i, bt_addr_le_str(&bt_dev.id_addr[i]));
 
-		if (IS_ENABLED(CONFIG_BT_LOG_SNIFFER_INFO)) {
-#if defined(CONFIG_BT_PRIVACY)
-			uint8_t irk[16];
-
-			sys_memcpy_swap(irk, bt_dev.irk[i], 16);
-			LOG_INF("IRK[%d]: 0x%s", i, bt_hex(irk, 16));
-#endif
+		if (IS_ENABLED(CONFIG_BT_LOG_SNIFFER_INFO) && IS_ENABLED(CONFIG_BT_PRIVACY)) {
+			show_sniffer_irk(i);
 		}
 	}
 

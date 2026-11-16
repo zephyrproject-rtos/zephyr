@@ -24,6 +24,7 @@
 
 #include <host/hci_core.h>
 #include <host/keys.h>
+#include <host/keys_psa.h>
 #include <host/settings.h>
 #include <zephyr/sys/byteorder.h>
 
@@ -343,9 +344,13 @@ static void store_bond(size_t idx)
 {
 	struct bt_keys *keys;
 
+	uint8_t irk[16];
+
 	keys = bt_keys_get_type(BT_KEYS_IRK, BT_ID_DEFAULT, &peers[idx]);
 	zassert_not_null(keys, "No room for peer %zu's keys", idx);
-	(void)memset(keys->irk.val, 0x5A + idx, sizeof(keys->irk.val));
+	(void)memset(irk, 0x5A + idx, sizeof(irk));
+	zassert_ok(bt_keys_val_import(keys, BT_KEYS_IRK, irk), "Failed to import peer %zu's IRK",
+		   idx);
 	zassert_ok(bt_keys_store(keys), "Failed to store peer %zu's keys", idx);
 }
 
@@ -539,6 +544,20 @@ static const bt_addr_le_t migration_peers[] = {
  */
 #define STORAGE_CFG_VERSION_CURRENT 17U
 
+static uint8_t migration_key_fill(const bt_addr_le_t *addr)
+{
+	return addr->a.val[0];
+}
+
+static void migration_key_put(const bt_addr_le_t *addr, enum bt_keys_psa_kind kind,
+			      psa_key_id_t *id)
+{
+	uint8_t key[BT_KEYS_PSA_KEY_SIZE];
+
+	(void)memset(key, migration_key_fill(addr), sizeof(key));
+	zassert_ok(bt_keys_psa_put(key, kind, true, id), "Failed to create a PSA key");
+}
+
 static void migration_blob_init(struct bt_keys *keys, const bt_addr_le_t *addr, uint16_t types,
 				uint8_t flags)
 {
@@ -565,6 +584,15 @@ static void migration_blob_init(struct bt_keys *keys, const bt_addr_le_t *addr, 
 	keys->enc_size = 16;
 	keys->keys = types;
 	keys->flags = flags;
+
+	/* The record has the IDs of persistent PSA keys, which hold migration_key_fill(addr) */
+	if ((types & (BT_KEYS_LTK | BT_KEYS_LTK_P256)) != 0U) {
+		migration_key_put(addr, BT_KEYS_PSA_LTK, &keys->ltk_psa_id);
+	}
+
+	if ((types & BT_KEYS_IRK) != 0U) {
+		migration_key_put(addr, BT_KEYS_PSA_IRK, &keys->irk_psa_id);
+	}
 }
 
 /* The suite must also pass when run without the other suites, so it
@@ -603,13 +631,12 @@ ZTEST_SUITE(bt_keys_settings, NULL, settings_suite_setup, reset_key_pool, NULL,
 static ZTEST(bt_keys_settings, test_load_stored_bond)
 {
 	struct bt_keys stored;
-	const struct bt_keys *keys;
+	struct bt_keys *keys;
 	char name[BT_SETTINGS_KEY_MAX];
+	uint8_t expected[16];
+	uint8_t irk[16];
 
 	migration_blob_init(&stored, &migration_peers[0], BT_KEYS_IRK, 0);
-	for (int i = 0; i < 16; i++) {
-		stored.irk.val[i] = 0xa0 + i;
-	}
 
 	zassert_ok(bt_settings_encode_key(name, sizeof(name), "keys", &migration_peers[0], NULL));
 	zassert_ok(settings_save_one(name, stored.storage_start, BT_KEYS_STORAGE_LEN));
@@ -617,7 +644,11 @@ static ZTEST(bt_keys_settings, test_load_stored_bond)
 
 	keys = bt_keys_find(BT_KEYS_IRK, BT_ID_DEFAULT, &migration_peers[0]);
 	zassert_not_null(keys, "Stored bond not restored");
-	zassert_mem_equal(keys->irk.val, stored.irk.val, 16, "IRK mismatch after load");
+	zassert_equal(keys->irk_psa_id, stored.irk_psa_id, "PSA key ID mismatch after load");
+
+	(void)memset(expected, migration_key_fill(&migration_peers[0]), sizeof(expected));
+	zassert_ok(bt_keys_val_export(keys, BT_KEYS_IRK, irk));
+	zassert_mem_equal(irk, expected, sizeof(irk), "IRK mismatch after load");
 }
 
 /* A zero-length entry is settings' delete representation: it removes an
@@ -649,26 +680,24 @@ static ZTEST(bt_keys_settings, test_load_delete_marker_removes_bond)
 			"Delete marker did not remove the bond");
 }
 
-/* Old storage format: no cfg_version/cfg_flags, blob starts at enc_size. */
-static ZTEST(bt_keys_settings, test_load_old_format_bond)
+/* Old storage format: no cfg_version/cfg_flags, blob starts at enc_size. It held the values of
+ * the keys, which are only in PSA keys now: rejected.
+ */
+static ZTEST(bt_keys_settings, test_load_rejects_old_format_bond)
 {
 	struct bt_keys stored;
-	const struct bt_keys *keys;
 	char name[BT_SETTINGS_KEY_MAX];
 	const size_t old_len = sizeof(struct bt_keys) - offsetof(struct bt_keys, enc_size);
 
 	migration_blob_init(&stored, &migration_peers[2], BT_KEYS_IRK, 0);
-	for (int i = 0; i < 16; i++) {
-		stored.irk.val[i] = 0xb0 + i;
-	}
 
 	zassert_ok(bt_settings_encode_key(name, sizeof(name), "keys", &migration_peers[2], NULL));
 	zassert_ok(settings_save_one(name, &stored.enc_size, old_len));
 	zassert_ok(settings_load_subtree(name));
 
-	keys = bt_keys_find(BT_KEYS_IRK, BT_ID_DEFAULT, &migration_peers[2]);
-	zassert_not_null(keys, "Old-format bond not restored");
-	zassert_mem_equal(keys->irk.val, stored.irk.val, 16, "IRK mismatch after old-format load");
+	zassert_is_null(bt_keys_find_addr(BT_ID_DEFAULT, &migration_peers[2]),
+			"Old-format bond must be rejected");
+	bt_keys_psa_del(stored.irk_psa_id);
 }
 
 /* Neither the current nor the compatible length: rejected. */
@@ -960,8 +989,11 @@ static ZTEST(bt_keys_oldest, test_aging_counter_is_stored)
 	struct bt_keys *keys;
 	uint32_t counter;
 	char name[BT_SETTINGS_KEY_MAX];
+	uint8_t irk[16] = {0x90};
 
-	zassert_not_null(bt_keys_get_type(BT_KEYS_IRK, BT_ID_DEFAULT, &peer_aging));
+	keys = bt_keys_get_type(BT_KEYS_IRK, BT_ID_DEFAULT, &peer_aging);
+	zassert_not_null(keys);
+	zassert_ok(bt_keys_val_import(keys, BT_KEYS_IRK, irk));
 	zassert_ok(bt_settings_encode_key(name, sizeof(name), "keys", &peer_aging, NULL));
 
 	/* A new key is already the most recently used one, so another key
