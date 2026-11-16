@@ -263,6 +263,17 @@ static void max32_dma_isr(const struct device *dev)
 			continue;
 		}
 
+		/*
+		 * Interrupt pending without a completion or error flag. On the MAX32690
+		 * RV32 core this is seen right after a completion, once the callback has
+		 * already started the next transfer. Acknowledge it, but do not report
+		 * it as a completed transfer.
+		 */
+		if ((flags & ~(ADI_MAX32_DMA_STATUS_ST | ADI_MAX32_DMA_STATUS_IPEND)) == 0) {
+			MXC_DMA_ChannelClearFlags(ch, flags);
+			continue;
+		}
+
 		/* Check for error interrupts */
 		if (flags & (ADI_MAX32_DMA_STATUS_BUS_ERR | ADI_MAX32_DMA_STATUS_TO_IF)) {
 			status = -EIO;
