@@ -163,8 +163,9 @@
 
 	gpio8_default: gpio8_default {
 		group0 {
-			/* mikroBUS INT on P8_1, BMI323 INT on P8_4 */
+			/* mikroBUS INT on P8_1, RST on P8_3, BMI323 INT on P8_4 */
 			pinmux = <PIN_P8_1__GPIO>,
+				 <PIN_P8_3__GPIO>,
 				 <PIN_P8_4__GPIO>;
 			input-enable;
 		};
