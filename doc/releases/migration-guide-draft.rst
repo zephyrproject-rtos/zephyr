@@ -674,6 +674,12 @@ SPI
   :kconfig:option:`CONFIG_SPI_ESP32_DMA_BUF_SIZE` bytes, while 8-bit words keep zero-copy DMA.
   (:github:`127367`)
 
+STM32
+=====
+
+* The attribute macros ``__ccm_data_section``, ``__ccm_data_section`` and ``__ccm_data_section``
+  retained in Zephyr 4.4 for backwards compatibility have been removed. (:github:`101255`)
+
 Timers
 ======
 
