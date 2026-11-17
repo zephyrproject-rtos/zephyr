@@ -20,7 +20,7 @@
  * @defgroup video_api Video Subsystem
  * @ingroup multimedia
  * @since 4.4
- * @version 0.2.1
+ * @version 0.4.0
  * @{
  */
 
@@ -415,6 +415,11 @@ int video_closest_frmival(const struct device *dev, struct video_frmival_enum *m
  * For uncompressed formats, it gives the size of the whole raw image and the
  * pitch of its first plane, for formats with luma and chroma dimensions it is
  * the luma plane.
+ * NV12 and NV21 use a full-height luma plane and a half-height interleaved
+ * chroma plane without padding. Other planar formats reserve a full-height
+ * slot for each plane, including padding for subsampled chroma. All plane
+ * slots use the first-plane pitch, except NV24 and NV42, whose interleaved
+ * chroma slot uses twice that pitch.
  *
  * For compressed formats, it gives a rough estimate size of a complete
  * compressed frame.
@@ -423,6 +428,26 @@ int video_closest_frmival(const struct device *dev, struct video_frmival_enum *m
  * @return 0 on success, otherwise a negative errno code
  */
 int video_estimate_fmt_size(struct video_format *fmt);
+
+/**
+ * @brief Calculate the number of complete image lines represented by a video buffer.
+ *
+ * The buffer must reserve a full-height slot for each plane, including padding
+ * for subsampled chroma. In particular, NV12 and NV21 buffers must be padded,
+ * unlike the compact size returned by @ref video_estimate_fmt_size.
+ * The line count is derived from @c bytesused, the first-plane @c pitch and
+ * @ref video_num_planes. NV24 and NV42 use a size factor of three because their
+ * chroma plane has twice the luma pitch.
+ *
+ * @param vbuf Pointer to the video buffer.
+ * @param fmt Pointer to the video format describing the buffer.
+ *
+ * @return Number of complete image lines represented by the buffer.
+ * @retval 0 Buffer contains no complete image lines, either pointer is NULL,
+ *           or the format pitch is zero.
+ */
+uint32_t video_get_buffer_num_lines(const struct video_buffer *vbuf,
+				   const struct video_format *fmt);
 
 /**
  * @brief Set compose rectangle (if applicable) prior to setting format
