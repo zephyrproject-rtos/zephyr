@@ -101,12 +101,74 @@
 #include <zephyr/sys/__assert.h>
 #include <zephyr/sys/mem_manage.h>
 
+#define IS_MAPPED_MEM_REGION(n)              \
+	UTIL_AND(DT_REG_HAS_NAME(n, global), \
+		 DT_REG_HAS_NAME(n, local))
+
+#define ADD_MAPPED_REGION(n) \
+	IS_MAPPED_MEM_REGION(n) +
+
+#define K_MEM_HAVE_MAPPED_REGIONS                          \
+	((DT_FOREACH_STATUS_OKAY(zephyr_memory_region,     \
+				ADD_MAPPED_REGION) 0) > 0)
+
+#if K_MEM_HAVE_MAPPED_REGIONS
+
+/** @cond INTERNAL_HIDDEN */
+
+/* Local base, physical base and size of memory region node_id */
+#define Z_MEM_LOCAL_BASE(node_id)                          \
+	((uintptr_t)DT_REG_ADDR_BY_NAME(node_id, local))
+
+#define Z_MEM_PARENT_BASE(node_id)                         \
+	((uintptr_t)DT_REG_ADDR_BY_NAME(node_id, global))
+
+#define Z_MEM_SIZE(node_id)                                \
+	((uintptr_t)DT_REG_SIZE_BY_NAME(node_id, local))
+
+/* Ternary term moving addr from base "from" to base "to" if it lies within the region */
+#define Z_MEM_REMAP_TERM(addr, from, to, size)                         \
+	(((addr) - (from)) < (size)) ? (((addr) - (from)) + (to)) :
+
+#define Z_MEM_LOCAL_TO_PARENT(node_id, addr)                           \
+	IF_ENABLED(IS_MAPPED_MEM_REGION(node_id),                      \
+		   (Z_MEM_REMAP_TERM(addr, Z_MEM_LOCAL_BASE(node_id),  \
+				     Z_MEM_PARENT_BASE(node_id),       \
+				     Z_MEM_SIZE(node_id))))
+
+#define Z_MEM_PARENT_TO_LOCAL(node_id, addr)                           \
+	IF_ENABLED(IS_MAPPED_MEM_REGION(node_id),                      \
+		   (Z_MEM_REMAP_TERM(addr, Z_MEM_PARENT_BASE(node_id), \
+				     Z_MEM_LOCAL_BASE(node_id),        \
+				     Z_MEM_SIZE(node_id))))
+
+#undef K_MEM_PHYS_ADDR
+#undef K_MEM_VIRT_ADDR
+
+#define K_MEM_PHYS_ADDR(virt) \
+	(DT_FOREACH_STATUS_OKAY_VARGS(zephyr_memory_region, Z_MEM_LOCAL_TO_PARENT, \
+					    virt) virt)
+
+#define K_MEM_VIRT_ADDR(virt) \
+	(DT_FOREACH_STATUS_OKAY_VARGS(zephyr_memory_region, Z_MEM_PARENT_TO_LOCAL, \
+					    virt) virt)
+
+/** @endcond */
+
+#endif /* !CONFIG_MMU */
+
 /**
  * @brief Get physical address from virtual address.
  *
  * This only works in the kernel's permanent mapping of RAM.
  *
  * Just like K_MEM_PHYS_ADDR() but with type safety and assertions.
+ *
+ * Without an MMU, an address in a memory region that has both
+ * "local" and "global" @c reg-names entries is converted to the
+ * global address space, which is how other bus masters reach that
+ * memory. If the address does not fall within any mapped region,
+ * it is returned unchanged.
  *
  * @param virt Virtual address
  *
@@ -149,6 +211,12 @@ static inline uintptr_t k_mem_phys_addr(void *virt)
  *
  * Just like K_MEM_VIRT_ADDR() but with type safety and assertions.
  *
+ * Without an MMU, an address in a memory region that has both
+ * "local" and "global" @c reg-names entries is converted from the
+ * global address space to the local one, If the address does not
+ * fall within any mapped region's global space, it is returned
+ * unchanged.
+ *
  * @param phys Physical address
  *
  * @return Virtual address.
@@ -158,10 +226,10 @@ static inline void *k_mem_virt_addr(uintptr_t phys)
 #if defined(CONFIG_KERNEL_VM_USE_CUSTOM_MEM_RANGE_CHECK)
 	__ASSERT(sys_mm_is_phys_addr_in_range(phys),
 		"physical address 0x%lx not in RAM", (unsigned long)phys);
-#else
+#elif defined(CONFIG_MMU)
 	__ASSERT(IS_SRAM_ADDRESS(phys),
 		 "physical address 0x%lx not in RAM", (unsigned long)phys);
-#endif /* CONFIG_KERNEL_VM_USE_CUSTOM_MEM_RANGE_CHECK */
+#endif
 
 	/* TODO add assertion that this page frame is pinned to boot mapping,
 	 * the above check won't be sufficient with demand paging
