@@ -806,13 +806,15 @@ class Walker:
 
         # assuming just one configuration; consider whether this is incorrect
         cfg_targets = self.cm.configurations[0].config_targets
+        targets_by_id = {ct.id: ct for ct in cfg_targets}
         for cfg_target in cfg_targets:
             # Skip CMake UTILITY targets (menuconfig, ram_report, run/flash/debug,
             # code-generation helpers, ...). These are phony build-system convenience
             # targets, not software components: they produce no build artifacts and
             # only add noise to the SBOM. Generated sources that end up in the
             # firmware are still captured via the artifact-producing targets that
-            # compile them, so nothing of value is lost by dropping them.
+            # compile them, and the sources of a UTILITY target via the targets
+            # that depend on it.
             if cfg_target.target.type == TargetType.UTILITY:
                 _logger.debug(f"  - skipping UTILITY target {cfg_target.name}")
                 continue
@@ -837,6 +839,9 @@ class Walker:
                 if bf:
                     self.collect_pending_source_files(cfg_target, component, bf)
                     self.collect_linked_libraries(cfg_target, component, bf)
+                    self.collect_utility_dependency_sources(
+                        targets_by_id, cfg_target, component, bf
+                    )
             else:
                 _logger.debug(f"  - target {cfg_target.name} has no build artifacts")
 
@@ -1077,6 +1082,45 @@ class Walker:
             _logger.debug(f"    - add pending linked library {lib_abspath}")
             self.pending_sources.append((lib_abspath, component))
             self.pending_relationships.append(("file", bf.path, "file", lib_abspath, "STATIC_LINK"))
+
+    # collect the non-generated source files of the UTILITY targets this target
+    # depends on, e.g. a blob embedded with generate_inc_file_for_target()
+    # call with:
+    #   1) all ConfigTargets from CodeModel, by ID
+    #   2) this particular ConfigTarget
+    #   3) Component for that target
+    #   4) build File for that target
+    def collect_utility_dependency_sources(self, targets_by_id, cfg_target, component, bf):
+        # a file can be embedded more than once, e.g. as is and compressed
+        seen = set()
+        for dep in cfg_target.target.dependencies:
+            dep_target = targets_by_id.get(dep.id)
+            if dep_target is None or dep_target.target.type != TargetType.UTILITY:
+                continue
+
+            for src in dep_target.target.sources:
+                if src.is_generated:
+                    continue
+
+                src_abspath = src.path
+                if not os.path.isabs(src_abspath):
+                    src_abspath = os.path.join(self.cm.paths_source, src_abspath)
+                src_abspath = os.path.normpath(src_abspath)
+
+                if src_abspath in seen:
+                    continue
+                seen.add(src_abspath)
+
+                if self._is_within(src_abspath, self.cm.paths_build):
+                    continue
+                if not os.path.isfile(src_abspath):
+                    continue
+
+                _logger.debug(f"    - add pending source {src_abspath} of {dep_target.name}")
+                self.pending_sources.append((src_abspath, component))
+                self.pending_relationships.append(
+                    ("file", bf.path, "file", src_abspath, "GENERATED_FROM")
+                )
 
     # collect relationships for dependencies of this target Component
     # call with:

@@ -288,8 +288,8 @@ carries a comment stating its role.
 
 .. _west-spdx-blobs:
 
-Prebuilt libraries
-------------------
+Prebuilt libraries and embedded files
+-------------------------------------
 
 Prebuilt libraries linked into the image, such as the :ref:`binary blobs <bin-blobs>` of a vendor
 HAL, are listed although no build target produces them. ``west spdx`` reads them from each
@@ -297,23 +297,27 @@ target's link command, resolving ``-lNAME`` flags against the ``-L`` search dire
 linker does, attributes each library to the module it comes from, and links it to the target's
 output with a ``STATIC_LINK`` relationship (``hasStaticLink`` in SPDX 3).
 
-When the library is a blob declared in the module's :file:`zephyr/module.yml` and fetched with
-:ref:`west blobs <west-blobs>`, its file entry also records the blob's version and download URL,
-plus its description in SPDX 3. ``west spdx`` warns when the file's SHA256 differs from the one the
-module declares.
+Files embedded in the image with :cmake:command:`generate_inc_file_for_target`, such as the firmware
+of a Wi-Fi chip, are listed under the module or application they come from. The output of the target
+that embeds them has a ``GENERATED_FROM`` relationship to each (``hasInput`` in SPDX 3).
+
+When the library or embedded file is a blob declared in the module's :file:`zephyr/module.yml` and
+fetched with :ref:`west blobs <west-blobs>`, its file entry also records the blob's version and
+download URL, plus its description in SPDX 3. ``west spdx`` warns when the file's SHA256 differs from
+the one the module declares.
 
 Relationships
 -------------
 
 SPDX relationships are created to indicate dependencies between CMake build targets, build targets
 that are linked together, and source files that are compiled to generate the built library files.
-CMake utility targets, such as ``menuconfig`` or ``ram_report``, produce no software and are left
-out.
+CMake utility targets, such as ``menuconfig`` or ``ram_report``, produce no software and get no
+package, but the source files they list are related to the targets that depend on them.
 
 The two specification families express build provenance differently:
 
 - In **SPDX 2.x**, each generated artifact carries file-level ``GENERATED_FROM`` relationships
-  pointing back at the source (and, with ``--analyze-includes``, header) files it was compiled from.
+  pointing back at the source (and, with ``--analyze-includes``, header) files it was built from.
 
 - In **SPDX 3.0**, that provenance is carried by the :ref:`Build profile <west-spdx-build-profile>`
   instead, using ``hasInput``/``hasOutput``/``usesTool`` relationships scoped to the ``build``
