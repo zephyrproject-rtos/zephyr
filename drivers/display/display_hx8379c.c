@@ -12,6 +12,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/mipi_dsi.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -54,6 +55,7 @@ LOG_MODULE_REGISTER(display_hx8379c, CONFIG_DISPLAY_LOG_LEVEL);
 struct hx8379c_config {
 	const struct device *mipi_dsi;
 	const struct gpio_dt_spec reset_gpio;
+	const pixel_format_t *supported_pixel_formats;
 	uint16_t panel_width;
 	uint16_t panel_height;
 	uint16_t hsync;
@@ -102,12 +104,6 @@ static int hx8379c_blanking_off(const struct device *dev)
 	return 0;
 }
 
-static const pixel_format_t hx8379c_supported_pixel_formats[] = {
-	PIXEL_FORMAT_RGB_565,
-	PIXEL_FORMAT_RGB_888,
-	0,
-};
-
 static void hx8379c_get_capabilities(const struct device *dev,
 				     struct display_capabilities *capabilities)
 {
@@ -115,8 +111,9 @@ static void hx8379c_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = config->panel_width;
 	capabilities->y_resolution = config->panel_height;
-	capabilities->supported_pixel_formats = hx8379c_supported_pixel_formats;
-	capabilities->current_pixel_format = config->pixel_format;
+	capabilities->supported_pixel_formats = config->supported_pixel_formats;
+	capabilities->current_pixel_format = config->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					     PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
 
@@ -415,9 +412,13 @@ static int hx8379c_init(const struct device *dev)
 }
 
 #define HX8379C_CONTROLLER_DEVICE(inst)							\
+	static const pixel_format_t hx8379c_supported_pixel_formats##inst[] = {		\
+		(DT_INST_PROP(inst, pixel_format) == MIPI_DSI_PIXFMT_RGB565)		\
+			? PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888, 0};		\
 	static const struct hx8379c_config hx8379c_config_##inst = {			\
 		.mipi_dsi = DEVICE_DT_GET(DT_INST_BUS(inst)),				\
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),		\
+		.supported_pixel_formats = hx8379c_supported_pixel_formats##inst,	\
 		.data_lanes = DT_INST_PROP_BY_IDX(inst, data_lanes, 0),			\
 		.panel_width = DT_INST_PROP(inst, width),				\
 		.panel_height = DT_INST_PROP(inst, height),				\
