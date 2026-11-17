@@ -136,7 +136,6 @@ struct st7701_data {
 	uint16_t xres;
 	uint16_t yres;
 	uint8_t dsi_pixel_format;
-	pixel_format_t pixel_format;
 	enum display_orientation orientation;
 };
 
@@ -469,7 +468,8 @@ static void st7701_get_capabilities(const struct device *dev,
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
 	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
-	capabilities->current_pixel_format = data->pixel_format;
+	capabilities->current_pixel_format = data->dsi_pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					     PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 	capabilities->current_orientation = data->orientation;
 }
 
