@@ -51,6 +51,9 @@ LOG_MODULE_REGISTER(spi_mspm0, CONFIG_SPI_LOG_LEVEL);
 #define MSPM0_SPI_CTL0_SPO_MASK BIT(8)
 #define MSPM0_SPI_CTL0_SPH_MASK BIT(9)
 
+/* Control register-0: hardware chip select line */
+#define MSPM0_SPI_CTL0_CSSEL_MASK GENMASK(13, 12)
+
 /* Frame format selection */
 #define MSPM0_SPI_CTL0_FRF_MOTOROLA_4WIRE FIELD_PREP(MSPM0_SPI_CTL0_FRF_MASK, 1)
 #define MSPM0_SPI_CTL0_FRF_TI             FIELD_PREP(MSPM0_SPI_CTL0_FRF_MASK, 2)
@@ -99,6 +102,11 @@ LOG_MODULE_REGISTER(spi_mspm0, CONFIG_SPI_LOG_LEVEL);
 #define MSPM0_SPI_DSS_MIN         4U
 #define MSPM0_SPI_DSS_MAX         16U
 #define MSPM0_SPI_BUSY_TIMEOUT_US 1000U
+#define MSPM0_SPI_CS_LINE_MIN     0U
+#define MSPM0_SPI_CS_LINE_MAX     3U
+
+/* pinctrl state holding only the hardware CS pin */
+#define PINCTRL_STATE_HW_CS PINCTRL_STATE_PRIV_START
 
 /* Computes the minimum number of bytes per frame using word_size. */
 #define BYTES_PER_FRAME(word_size) (((word_size) + 7) / 8)
@@ -250,6 +258,26 @@ static int spi_mspm0_configure(const struct device *dev, const struct spi_config
 		return -EINVAL;
 	}
 
+	if (spi_cs_is_gpio(spi_cfg)) {
+		ret = spi_context_cs_configure_all(&data->spi_ctx);
+	} else {
+		if (!IN_RANGE(spi_cfg->peripheral, MSPM0_SPI_CS_LINE_MIN, MSPM0_SPI_CS_LINE_MAX)) {
+			LOG_ERR("CS line out of range (0..%u)", MSPM0_SPI_CS_LINE_MAX);
+			return -EINVAL;
+		}
+
+		if (spi_cfg->operation & (SPI_CS_ACTIVE_HIGH | SPI_HOLD_ON_CS)) {
+			LOG_ERR("CS does not support active-high/hold-on-cs");
+			return -ENOTSUP;
+		}
+
+		ret = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_HW_CS);
+		ctl0 |= FIELD_PREP(MSPM0_SPI_CTL0_CSSEL_MASK, spi_cfg->peripheral);
+	}
+	if (ret < 0) {
+		return ret;
+	}
+
 	if (spi_cfg->operation & SPI_FRAME_FORMAT_TI) {
 		ctl0 |= MSPM0_SPI_CTL0_FRF_TI;
 	} else { /* CPOL/CPHA only supported in Motorola frame format */
@@ -268,7 +296,7 @@ static int spi_mspm0_configure(const struct device *dev, const struct spi_config
 
 	SPI_UPDATE_REG(config->base + MSPM0_SPI_CTL0, ctl0,
 		       MSPM0_SPI_CTL0_DSS_MASK | MSPM0_SPI_CTL0_FRF_MASK | MSPM0_SPI_CTL0_SPO_MASK |
-			       MSPM0_SPI_CTL0_SPH_MASK)
+			       MSPM0_SPI_CTL0_SPH_MASK | MSPM0_SPI_CTL0_CSSEL_MASK)
 
 	SPI_UPDATE_REG(config->base + MSPM0_SPI_CTL1, ctl1,
 		       MSPM0_SPI_CTL1_LBM_MASK | MSPM0_SPI_CTL1_CP_MASK | MSPM0_SPI_CTL1_MSB_MASK)
@@ -455,11 +483,6 @@ static int spi_mspm0_init(const struct device *dev)
 		    config->base + MSPM0_SPI_PWREN);
 	msp_delay_peripheral_startup();
 	ret = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_DEFAULT);
-	if (ret < 0) {
-		return ret;
-	}
-
-	ret = spi_context_cs_configure_all(&data->spi_ctx);
 	if (ret < 0) {
 		return ret;
 	}
