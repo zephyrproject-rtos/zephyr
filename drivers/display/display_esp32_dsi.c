@@ -959,7 +959,7 @@ static int display_esp32_dsi_unregister_event_cb(const struct device *dev, uint3
 	k_spinlock_key_t key;
 
 	if (reg_handle != 1) {
-		return -EINVAL;
+		return -EPERM;
 	}
 
 	key = k_spin_lock(&data->lock);
