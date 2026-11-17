@@ -374,7 +374,7 @@ static int st75256_set_pixel_format(const struct device *dev,
 		data->current_pixel_format = PIXEL_FORMAT_L_8;
 	} else {
 		LOG_ERR("Unsupported Pixel format");
-		return -EINVAL;
+		return -ENOTSUP;
 	}
 	return 0;
 }
