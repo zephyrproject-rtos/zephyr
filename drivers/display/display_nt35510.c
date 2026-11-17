@@ -15,6 +15,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/mipi_dsi.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
@@ -54,6 +55,7 @@ struct nt35510_config {
 	const struct device *mipi_dsi;
 	const struct gpio_dt_spec reset;
 	const struct gpio_dt_spec backlight;
+	const pixel_format_t *supported_pixel_formats;
 	uint8_t data_lanes;
 	uint16_t width;
 	uint16_t height;
@@ -62,7 +64,7 @@ struct nt35510_config {
 };
 
 struct nt35510_data {
-	pixel_format_t pixel_format;
+	uint8_t pixel_format;
 	enum display_orientation orientation;
 	uint16_t xres;
 	uint16_t yres;
@@ -220,7 +222,7 @@ static int nt35510_config(const struct device *dev)
 
 	/* Set color mode */
 	ret = nt35510_write_reg_val(dev, NT35510_CMD_COLMOD,
-				    data->pixel_format == PIXEL_FORMAT_RGB_565
+				    data->pixel_format == MIPI_DSI_PIXFMT_RGB565
 					    ? NT35510_COLMOD_RGB565
 					    : NT35510_COLMOD_RGB888);
 	if (ret < 0) {
@@ -267,12 +269,6 @@ static int nt35510_set_brightness(const struct device *dev, const uint8_t bright
 	return nt35510_write_reg(dev, MIPI_DCS_SET_DISPLAY_BRIGHTNESS, &brightness, 1);
 }
 
-static const pixel_format_t nt35510_supported_pixel_formats[] = {
-	PIXEL_FORMAT_RGB_565,
-	PIXEL_FORMAT_RGB_888,
-	0,
-};
-
 static void nt35510_get_capabilities(const struct device *dev,
 				     struct display_capabilities *capabilities)
 {
@@ -281,8 +277,9 @@ static void nt35510_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
-	capabilities->supported_pixel_formats = nt35510_supported_pixel_formats;
-	capabilities->current_pixel_format = data->pixel_format;
+	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
+	capabilities->current_pixel_format = data->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					     PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 	capabilities->current_orientation = data->orientation;
 }
 
@@ -290,9 +287,10 @@ static int nt35510_set_pixel_format(const struct device *dev,
 				    const pixel_format_t pixel_format)
 {
 	struct nt35510_data *data = dev->data;
+	pixel_format_t current_fmt = data->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 
-	if (pixel_format == PIXEL_FORMAT_RGB_565 || pixel_format == PIXEL_FORMAT_RGB_888) {
-		data->pixel_format = pixel_format;
+	if (pixel_format == current_fmt) {
 		return 0;
 	}
 	LOG_ERR("Pixel format not supported");
@@ -367,12 +365,7 @@ static int nt35510_init(const struct device *dev)
 	mdev.data_lanes = cfg->data_lanes;
 	mdev.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_LPM;
 
-	if (data->pixel_format == PIXEL_FORMAT_RGB_565) {
-		mdev.pixfmt = MIPI_DSI_PIXFMT_RGB565;
-	} else {
-		mdev.pixfmt = MIPI_DSI_PIXFMT_RGB888;
-	}
-
+	mdev.pixfmt = data->pixel_format;
 	mdev.timings.hactive = data->xres;
 	mdev.timings.hbp = NT35510_480X800_HBP;
 	mdev.timings.hfp = NT35510_480X800_HFP;
@@ -452,9 +445,13 @@ static DEVICE_API(display, nt35510_api) = {
 };
 
 #define NT35510_DEFINE(n)                                                                          \
+	static const pixel_format_t nt35510_supported_pixel_formats_##n[] = {                      \
+		(DT_INST_PROP(n, pixel_format) == MIPI_DSI_PIXFMT_RGB565)                          \
+			? PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888, 0};                         \
 	static const struct nt35510_config nt35510_config_##n = {                                  \
 		.mipi_dsi = DEVICE_DT_GET(DT_INST_BUS(n)),                                         \
 		.reset = GPIO_DT_SPEC_INST_GET_OR(n, reset_gpios, {0}),                            \
+		.supported_pixel_formats = nt35510_supported_pixel_formats_##n,                    \
 		.backlight = GPIO_DT_SPEC_INST_GET_OR(n, bl_gpios, {0}),                           \
 		.data_lanes = DT_INST_PROP_BY_IDX(n, data_lanes, 0),                               \
 		.width = DT_INST_PROP(n, width),                                                   \
