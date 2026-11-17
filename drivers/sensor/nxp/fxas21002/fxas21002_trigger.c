@@ -12,6 +12,15 @@
 
 LOG_MODULE_DECLARE(FXAS21002, CONFIG_SENSOR_LOG_LEVEL);
 
+static void fxas21002_trigger_wakeup(struct fxas21002_data *data)
+{
+#if defined(CONFIG_FXAS21002_TRIGGER_OWN_THREAD)
+	k_sem_give(&data->trig_sem);
+#elif defined(CONFIG_FXAS21002_TRIGGER_GLOBAL_THREAD)
+	k_work_submit(&data->work);
+#endif
+}
+
 static void fxas21002_gpio_callback(const struct device *dev,
 				    struct gpio_callback *cb,
 				    uint32_t pin_mask)
@@ -26,11 +35,7 @@ static void fxas21002_gpio_callback(const struct device *dev,
 
 	gpio_pin_interrupt_configure_dt(&config->int_gpio, GPIO_INT_DISABLE);
 
-#if defined(CONFIG_FXAS21002_TRIGGER_OWN_THREAD)
-	k_sem_give(&data->trig_sem);
-#elif defined(CONFIG_FXAS21002_TRIGGER_GLOBAL_THREAD)
-	k_work_submit(&data->work);
-#endif
+	fxas21002_trigger_wakeup(data);
 }
 
 static int fxas21002_handle_drdy_int(const struct device *dev)
@@ -112,8 +117,6 @@ int fxas21002_trigger_set(const struct device *dev,
 	switch (trig->type) {
 	case SENSOR_TRIG_DATA_READY:
 		mask = FXAS21002_CTRLREG2_CFG_EN_MASK;
-		data->drdy_handler = handler;
-		data->drdy_trig = trig;
 		break;
 	default:
 		LOG_ERR("Unsupported sensor trigger");
@@ -160,6 +163,28 @@ int fxas21002_trigger_set(const struct device *dev,
 	k_busy_wait(transition_time);
 
 exit:
+	if (ret == 0 && trig->type == SENSOR_TRIG_DATA_READY) {
+		data->drdy_handler = handler;
+		data->drdy_trig = trig;
+
+		/* INT1 stays asserted until the sample is read, so an edge
+		 * that already happened will not fire again.
+		 */
+		if (handler != NULL) {
+			int pin_state = gpio_pin_get_dt(&config->int_gpio);
+
+			if (pin_state < 0) {
+				LOG_ERR("Could not read interrupt GPIO (%d)", pin_state);
+			} else if (pin_state > 0) {
+				gpio_pin_interrupt_configure_dt(&config->int_gpio,
+								GPIO_INT_DISABLE);
+				fxas21002_trigger_wakeup(data);
+			} else {
+				/* INT1 inactive; no missed edge */
+			}
+		}
+	}
+
 	k_sem_give(&data->sem);
 
 	return ret;
