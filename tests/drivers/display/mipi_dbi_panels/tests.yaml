@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - display
+    - mipi_dbi
+  harness: ztest
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+
+tests:
+  drivers.display.mipi_dbi_panels: {}
+
+  # Run the driver code paths built by the build_all alt_options scenario
+  drivers.display.mipi_dbi_panels.alt_options:
+    extra_configs:
+      - CONFIG_MIPI_DBI_SPI_3WIRE=y
+      - CONFIG_ILI9XXX_READ=y
+      - CONFIG_SSD1322_DEFAULT_GRAYSCALE=y
+      - CONFIG_ST730X_DEFAULT_PALETTED=y
+      - CONFIG_ST75256_DEFAULT_GREYSCALE=y
+      - CONFIG_ST7586S_DEFAULT_GRAYSCALE=n
