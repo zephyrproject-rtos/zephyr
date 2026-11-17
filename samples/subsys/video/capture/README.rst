@@ -175,6 +175,17 @@ Replace the ``ffmpeg`` input with ``-f v4l2 -i /dev/video0`` to capture from a r
 with ``-i <file>`` to replay a video file, and scale it to 320x240: see
 :ref:`the driver documentation <nsim_per_video_fifo>` for a webcam example.
 
+For :zephyr:board:`mimxrt2660_evk`, use the software generator as a JPEG source for the
+board's JPEG decoder and display the decoded frames on the :ref:`rk055hdmipi4ma0` shield:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/subsys/video/capture
+   :board: mimxrt2660_evk/mimxrt2663/cm85
+   :shield: rk055hdmipi4ma0
+   :snippets: video-sw-generator
+   :goals: build
+   :compact:
+
 For controlling the camera device using shell commands instead of continuously capturing the data,
 append ``-DCONFIG_VIDEO_SHELL=y`` to the build command:
 
