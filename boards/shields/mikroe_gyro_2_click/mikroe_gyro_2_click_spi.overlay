@@ -1,0 +1,30 @@
+/*
+ * SPDX-FileCopyrightText: Copyright Alif Semiconductor
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * SPI chip select is mikroBUS AN. mikroBUS CS stays high to select SPI.
+ */
+
+#include <zephyr/dt-bindings/gpio/mikro-bus.h>
+
+/ {
+	gyro2_spi_select: gyro2-spi-select {
+		compatible = "regulator-fixed";
+		regulator-name = "gyro2-spi-select";
+		enable-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+};
+
+&mikrobus_spi {
+	cs-gpios = <&mikrobus_header MIKROBUS_AN GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	fxas21002: fxas21002@0 {
+		compatible = "nxp,fxas21002";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(2)>;
+		reset-gpios = <&mikrobus_header MIKROBUS_RST GPIO_ACTIVE_LOW>;
+		int1-gpios = <&mikrobus_header MIKROBUS_INT GPIO_ACTIVE_LOW>;
+	};
+};
