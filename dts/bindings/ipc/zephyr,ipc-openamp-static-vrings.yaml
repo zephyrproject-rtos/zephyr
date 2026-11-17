@@ -17,9 +17,19 @@ properties:
       - remote
 
   memory-region:
-    description: phandle to the shared memory region
+    description: |
+      Phandle to the local shared memory region, including the status header.
     required: true
     type: phandle
+
+  ranges:
+    description: |
+      Maps the shared CPU address space used in vring descriptors (child) to
+      local CPU addresses (parent). Omit for identity mapping. With nonempty
+      ranges the backend must be a child of the root node. List windows in
+      local address order, covering memory-region exactly. With more than one
+      window, use aligned, distinct descriptor pages of the same power-of-two
+      size; the last window may be shorter.
 
   mboxes:
     description: phandle to the MBOX controller (TX and RX are required)
