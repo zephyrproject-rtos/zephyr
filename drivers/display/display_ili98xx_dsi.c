@@ -10,6 +10,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/mipi_dsi.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(display_ili98xx_dsi, CONFIG_DISPLAY_LOG_LEVEL);
@@ -94,7 +95,7 @@ static int ili98xx_dsi_configure(const struct device *dev)
 
 	/* Set color mode */
 	ret = ili98xx_dsi_write_reg_val(dev, MIPI_DCS_SET_PIXEL_FORMAT,
-					cfg->pixel_format == PIXEL_FORMAT_RGB_565
+					cfg->pixel_format == MIPI_DSI_PIXFMT_RGB565
 						? ILI98XX_DSI_COLMOD_RGB565
 						: ILI98XX_DSI_COLMOD_RGB888);
 	if (ret < 0) {
@@ -153,16 +154,19 @@ static void ili98xx_dsi_get_capabilities(const struct device *dev,
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
 	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
-	capabilities->current_pixel_format = cfg->pixel_format;
+	capabilities->current_pixel_format = cfg->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					     PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 }
 
 static int ili98xx_dsi_set_pixel_format(const struct device *dev,
 					const pixel_format_t pixel_format)
 {
 	const struct ili98xx_dsi_config *cfg = dev->config;
+	pixel_format_t current_fmt = cfg->pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
 
 	LOG_WRN("Pixel format change not implemented");
-	if (pixel_format == cfg->pixel_format) {
+	if (pixel_format == current_fmt) {
 		return 0;
 	}
 
@@ -259,7 +263,8 @@ static int ili98xx_dsi_init(const struct device *dev)
 
 #define ILI98XX_DSI_INIT(n, t)                                                                     \
 	static const pixel_format_t ili##t##_dsi_formats_##n[] = {                                \
-		DT_PROP(INST_DT_ILI98XX_DSI(n, t), pixel_format), 0};                              \
+		(DT_PROP(INST_DT_ILI98XX_DSI(n, t), pixel_format) == MIPI_DSI_PIXFMT_RGB565)       \
+			? PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888, 0};                         \
 	extern int INST_DT_ILI98XX_INIT_SEQ(n, t)(const struct device *dev);                       \
 	static const struct ili98xx_dsi_config ili##t##_dsi_config_##n = {                         \
 		.mipi_dsi = DEVICE_DT_GET(DT_PARENT(INST_DT_ILI98XX_DSI(n, t))),                   \
