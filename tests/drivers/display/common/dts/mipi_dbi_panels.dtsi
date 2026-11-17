@@ -12,12 +12,14 @@
  * - MIPI_DBI_PANELS_SPI: label of the SPI controller of the test_mipi_dbi host
  * - MIPI_DBI_PANELS_SPI_16BIT: label of the SPI controller of the
  *   test_mipi_dbi_xfr_16bit_write_only host
- * - MIPI_DBI_PANELS_GPIO: label of a GPIO controller with at least 29 pins
+ * - MIPI_DBI_PANELS_GPIO: label of a GPIO controller with at least 30 pins
  * - MIPI_DBI_PANELS_HX8353E_PWMS: pwms property value of the hx8353e PWM node
  *
  * MIPI_DBI_PANELS_GPIO pins 0 to 9 are left to the SPI controllers' chip
- * selects. The hosts use pins 10 to 13 and 16 to 28, the panels' busy and
- * wait inputs are on pin 14 and the hx8353e backlight on pin 15.
+ * selects. The hosts use pins 10 to 13 and 16 to 28, and the hx8353e
+ * backlight pin 15. The panels' "busy when active" inputs are on pin 14 and
+ * their "ready when active" ones on pin 29, so that runtime tests can drive
+ * each to the level that lets the drivers proceed.
  */
 
 #ifndef MIPI_DBI_PANELS_SPI
@@ -413,7 +415,7 @@
 			mipi-max-frequency = <2000000>;
 			width = <600>;
 			height = <448>;
-			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 29 0>;
 
 			color-palette {
 				compatible = "zephyr,panel-color-palette";
@@ -466,7 +468,7 @@
 			reg = <0x1a>;
 			width = <480>;
 			height = <960>;
-			wait-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			wait-gpios = <&MIPI_DBI_PANELS_GPIO 29 0>;
 			initial-brightness = <128>;
 		};
 
@@ -487,7 +489,7 @@
 			mipi-max-frequency = <4000000>;
 			width = <800>;
 			height = <480>;
-			busy-gpios = <&MIPI_DBI_PANELS_GPIO 14 0>;
+			busy-gpios = <&MIPI_DBI_PANELS_GPIO 29 0>;
 
 			color-palette {
 				compatible = "zephyr,panel-color-palette";
