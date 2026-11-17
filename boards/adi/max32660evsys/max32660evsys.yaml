@@ -10,5 +10,6 @@ supported:
   - gpio
   - serial
   - spi
+  - watchdog
 ram: 32
 flash: 256
