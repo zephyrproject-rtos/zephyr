@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * A two-level deferred subtree: dtree_child depends on dtree_parent via a
+ * phandle, so dtree_parent "supports" dtree_child. Both are deferred, so
+ * neither comes up at boot; device_init_deferred_tree(dtree_parent) must bring
+ * up the parent and then the child, parent first.
+ */
+
+/ {
+	dtree_parent: dtree-parent {
+		compatible = "vnd,deferred-tree-dev";
+		zephyr,deferred-init;
+		status = "okay";
+	};
+
+	dtree_child: dtree-child {
+		compatible = "vnd,deferred-tree-dev";
+		peer = <&dtree_parent>;
+		zephyr,deferred-init;
+		status = "okay";
+	};
+};
