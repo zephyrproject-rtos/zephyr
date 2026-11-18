@@ -394,7 +394,6 @@ static void usbh_clear_assigned_address(struct usb_device *const udev)
 	release_device_address(udev->ctx, udev->addr);
 	udev->addr = 0U;
 	udev->state = USB_STATE_DEFAULT;
-
 }
 
 #if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME) || CONFIG_USBH_POST_SET_CONFIGURATION_MS > 0
@@ -981,15 +980,45 @@ static int usbh_device_set_configuration_locked(struct usb_device *const udev, c
 	if (err) {
 		k_heap_free(&usb_device_heap, udev->cfg_desc);
 		udev->cfg_desc = NULL;
-		goto error;
+		udev->cfg_desc_len = 0U;
+		return err;
+	}
+
+	/*
+	 * After SET_CONFIGURATION and descriptor parse, commit active endpoints
+	 * to the HCD. Host stack has filled
+	 * udev->ifaces[] and ep_in/ep_out[] with alternate 0 endpoints.
+	 */
+	LOG_INF("usbh: HCD commit endpoints - cfg=%u addr=%u speed=%u", num, udev->addr,
+		(unsigned int)udev->speed);
+	err = uhc_endpoints_commit(((struct usbh_context *)udev->ctx)->dev, udev);
+	if (err) {
+		LOG_ERR("HCD endpoints_commit failed: %d", err);
+		k_heap_free(&usb_device_heap, udev->cfg_desc);
+		udev->cfg_desc = NULL;
+		return err;
 	}
 
 	udev->actual_cfg = num;
 	udev->state = USB_STATE_CONFIGURED;
+	LOG_INF("usbh: enumeration milestone - USB_STATE_CONFIGURED cfg=%u addr=%u speed=%u "
+		"bNumInterfaces=%u (class drivers may run)",
+		num, udev->addr, (unsigned int)udev->speed, (unsigned int)cfg_desc.bNumInterfaces);
 
-	usbh_class_probe_device(udev);
+	return 0;
+}
 
-error:
+int usbh_device_set_configuration(struct usb_device *const udev, const uint8_t num)
+{
+	int err;
+
+	err = k_mutex_lock(&udev->mutex, K_NO_WAIT);
+	if (err) {
+		LOG_ERR("Failed to lock USB device");
+		return err;
+	}
+
+	err = usbh_device_set_configuration_locked(udev, num);
 	k_mutex_unlock(&udev->mutex);
 
 	return err;
