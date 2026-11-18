@@ -147,9 +147,8 @@ static int scsi_disk_xfer_blocks_aligned(struct scsi_disk *ctx, uint64_t lba, ui
 {
 	const uint32_t block_size = ctx->sdev->block_size;
 	/*
-	 * Byte offset into @a buf for multi-chunk disk_access I/O. disk_access
-	 * uses uint32_t sector counts, so a single read/write cannot exceed
-	 * UINT32_MAX bytes; reject cumulative lengths beyond that.
+	 * Byte offset into @a buf for multi-chunk disk_access I/O.
+	 * disk_access uses uint32_t sector counts; reject totals past UINT32_MAX.
 	 */
 	uint32_t offset = 0U;
 	int ret;
