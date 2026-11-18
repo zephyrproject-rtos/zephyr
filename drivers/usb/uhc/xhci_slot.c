@@ -173,6 +173,7 @@ int xhci_enable_slot_for_udev(struct uhc_dwc3_data *priv, struct usb_device *ude
 	}
 
 	memset(slot, 0, sizeof(*slot));
+	slot->bulk_out_staging_dci = 0xFF;
 	slot->active = true;
 	slot->udev = udev;
 	slot->root_port = xhci_device_root_hub_port(udev);
@@ -302,6 +303,11 @@ int xhci_prepare_root_device(struct uhc_dwc3_data *priv, struct usb_device *udev
 	/*
 	 * Slot context speed encoding differs from PORTSC speed field;
 	 * match xusb_host_example SlotCtxSpeed().
+	 */
+	/*
+	 * Use priv->port_speed from the root-port reset/preamble just completed.
+	 * Do not prefer root_ports[].port_speed: boot poll may cache PORTSC speed
+	 * before PR/training, which misprograms the slot and fails EP0 (COMP=4).
 	 */
 	UHC_DWC3_DBG("bus_reset: slot_speed %u", priv->port_speed);
 	switch (priv->port_speed) {
