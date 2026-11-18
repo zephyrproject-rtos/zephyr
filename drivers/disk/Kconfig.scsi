@@ -11,6 +11,20 @@ config DISK_DRIVER_SCSI
 
 if DISK_DRIVER_SCSI
 
+config SCSI_DISK_VOLUME
+	bool "Managed scsi_disk volume slots (transport-neutral binding)"
+	default y
+	help
+	  Static registry that binds probed struct scsi_device pointers to
+	  struct scsi_disk / disk_access volumes. USB MSC and other SCSI
+	  transports use this instead of embedding struct scsi_disk locally.
+
+config SCSI_DISK_VOLUME_SLOTS
+	int "Maximum concurrent scsi_disk volumes"
+	depends on SCSI_DISK_VOLUME
+	default 8
+	range 1 32
+
 config SCSI_DISK_BOUNCE_BUF
 	bool "Bounce buffer for unaligned disk I/O"
 	help
