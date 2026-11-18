@@ -3533,6 +3533,32 @@ unref:
 	return err;
 }
 
+/* Caller must hold the host lock. A channel that a disconnection took off the
+ * list may be freed, so its state is read only after it is found on the list.
+ * A channel that is not connected may wait for the response to a connection or
+ * disconnection request, which a reconfiguration request would replace in
+ * ident and pending_req. A connection that is being disconnected keeps its
+ * channels until the Disconnection Complete event, but never transmits the
+ * request.
+ */
+static bool l2cap_chans_connected(struct bt_conn *conn, struct bt_l2cap_chan **chans, size_t count)
+{
+	BT_DEV_LOCK_ASSERT();
+
+	if (conn->state != BT_CONN_CONNECTED) {
+		return false;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		if (!sys_slist_find(&conn->channels, &chans[i]->node, NULL) ||
+		    BT_L2CAP_LE_CHAN(chans[i])->state != BT_L2CAP_CONNECTED) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static struct bt_l2cap_le_chan *l2cap_find_pending_reconf(struct bt_conn *conn)
 {
 	struct bt_l2cap_chan *chan;
@@ -3607,6 +3633,16 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 		return -ENOMEM;
 	}
 
+	/* A disconnection while waiting for the buffer tears the channels down */
+	bt_dev_lock();
+
+	if (!l2cap_chans_connected(conn, chans, (size_t)i)) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -ENOTCONN;
+	}
+
 	req = net_buf_add(buf, sizeof(*req));
 	req->mtu = sys_cpu_to_le16(mtu);
 
@@ -3631,6 +3667,8 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 	 * supplied array, using the ident field to find them.
 	 */
 	l2cap_chan_send_req(chans[0], buf, L2CAP_CONN_TIMEOUT);
+
+	bt_dev_unlock();
 
 	return 0;
 }
@@ -3698,6 +3736,16 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
 		return -ENOMEM;
 	}
 
+	/* A disconnection while waiting for the buffer tears the channels down */
+	bt_dev_lock();
+
+	if (!l2cap_chans_connected(conn, chans, chan_count)) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -ENOTCONN;
+	}
+
 	req = net_buf_add(buf, sizeof(*req));
 	req->mtu = sys_cpu_to_le16(mtu);
 	req->mps = sys_cpu_to_le16(mps);
@@ -3719,6 +3767,8 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
 	 * supplied array, using the ident field to find them.
 	 */
 	l2cap_chan_send_req(chans[0], buf, L2CAP_CONN_TIMEOUT);
+
+	bt_dev_unlock();
 
 	return 0;
 }

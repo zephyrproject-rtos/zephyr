@@ -1013,9 +1013,9 @@ int bt_l2cap_ecred_chan_connect(struct bt_conn *conn,
 
 /** @brief Reconfigure Enhanced Credit Based L2CAP channels
  *
- *  Reconfigure up to 5 L2CAP channels. Channels must be from the same bt_conn.
- *  Once reconfiguration is completed each channel reconfigured() callback will
- *  be called. MTU cannot be decreased on any of provided channels.
+ *  Reconfigure up to 5 L2CAP channels. Channels must be connected and from the
+ *  same bt_conn. Once reconfiguration is completed each channel reconfigured()
+ *  callback will be called. MTU cannot be decreased on any of provided channels.
  *
  *  @param chans Array of channel objects. Null-terminated. Elements after the
  *               first 5 are silently ignored.
@@ -1063,7 +1063,8 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu);
  *
  *  @retval 0          Successfully pended operation.
  *  @retval -EINVAL    Bad arguments. See above requirements.
- *  @retval -ENOTCONN  Connection object is not in connected state.
+ *  @retval -ENOTCONN  Connection object is not in connected state, or a channel is not
+ *                     connected or was disconnected while waiting for a buffer.
  *  @retval -EBUSY     Another outgoing reconfiguration is pending on the same
  *                     connection.
  *  @retval -ENOMEM    Host is out of buffers.
