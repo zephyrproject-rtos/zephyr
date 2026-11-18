@@ -53,7 +53,6 @@ rsource "class/Kconfig"
 
 config USBH_STACK_SIZE
 	int "USB host stack thread stack size"
-	default 8192 if USBH_MSC_DISK_PARTITION
 	default 4096 if USBH_MSC_DISK
 	default 1024
 	help

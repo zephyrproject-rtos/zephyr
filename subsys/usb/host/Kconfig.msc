@@ -51,13 +51,13 @@ config USBH_MSC_LUN_SLOTS
 	default 4
 	range 1 16
 	help
-	  Number of struct usb_msc_lun objects (transport + scsi_device
-	  [+ scsi_disk]). Covers transport bindings, probe-only bringup, and
-	  registered scsi_disk volumes in one registry.
+	  Number of struct usb_msc_lun objects (USB identity + BOT + scsi_device).
+	  Disk volumes are registered separately via SCSI_DISK_VOLUME slots.
 
 config USBH_MSC_DISK
 	bool "Register USB MSC LUNs as scsi_disk volumes"
 	depends on USBH_MSC_CLASS && DISK_DRIVER_SCSI
+	select SCSI_DISK_VOLUME
 	default n
 	help
 	  USB host MSC integration only: after BOT/SCSI bringup, register a
@@ -91,15 +91,6 @@ config USBH_MSC_DISK_ATTACH_ALL_LUNS
 	  When enabled, each probed LUN is attached during bringup (names: USB,
 	  USB1, USB2, …). Requires CONFIG_USBH_MSC_LUN_SLOTS large enough for
 	  the device.
-
-config USBH_MSC_DISK_PARTITION
-	bool "Scan partition layout before registering MSC volume"
-	select DISK_PARTITION
-	default y
-	help
-	  Register the whole LUN temporarily, run @ref disk_partition_walk_disk,
-	  then register the selected slice via scsi_disk lba_offset. When no
-	  table is found the full LUN is exposed (offset 0, sector_count 0).
 
 endif # USBH_MSC_DISK
 
