@@ -97,18 +97,6 @@ static void ek79007_get_capabilities(const struct device *dev,
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
 
-static int ek79007_set_pixel_format(const struct device *dev,
-				    const pixel_format_t pixel_format)
-{
-	const struct ek79007_config *config = dev->config;
-
-	if (pixel_format == ek79007_display_format(config->pixel_format)) {
-		return 0;
-	}
-
-	return -ENOTSUP;
-}
-
 static int ek79007_set_orientation(const struct device *dev,
 				   const enum display_orientation orientation)
 {
@@ -129,7 +117,6 @@ static DEVICE_API(display, ek79007_api) = {
 	.blanking_off = ek79007_blanking_off,
 	.write = ek79007_write,
 	.get_capabilities = ek79007_get_capabilities,
-	.set_pixel_format = ek79007_set_pixel_format,
 	.set_orientation = ek79007_set_orientation,
 };
 
