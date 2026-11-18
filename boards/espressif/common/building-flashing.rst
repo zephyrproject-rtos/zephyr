@@ -84,8 +84,6 @@ Zephyr build. Output is structured by the domain subdirectories:
 
 For more information about the system build please read the :ref:`sysbuild` documentation.
 
-.. _hardware_flash_encryption:
-
 Hardware Flash Encryption
 =========================
 
@@ -117,7 +115,7 @@ Further background: `ESP32 Flash Encryption`_.
    When enabling hardware flash encryption, ``write-block-size`` **must**
    be set to 32 bytes on the SoC or board's overlay file for **both**
    application and MCUboot bootloader. The build fails at configure time if
-   it is missing or if it is not a multiple of 32. See
+   it is missing or if it is not 32. See
    :zephyr_file:`samples/boards/espressif/flash_encryption/boards/esp32_devkitc_procpu.overlay`
    for an example.
 
@@ -125,14 +123,14 @@ Enable it at sysbuild time (development mode):
 
 .. code-block:: shell
 
-   west build -b <board> samples/hello_world --sysbuild \
+   west build -b <board> samples/boards/espressif/flash_encryption --sysbuild \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT=y
 
 Development mode keeps UART download / encryption paths usable for
 re-flashing and is intended for testing only. Further first-boot eFuse
 policy (JTAG, UART bootloader encryption, key size, and similar) is
-configured on the MCUboot image — for example
+configured on the MCUboot image - for example
 ``ninja mcuboot_menuconfig`` or ``-Dmcuboot_EXTRA_CONF_FILE=...`` with
 options from :zephyr_file:`soc/espressif/common/Kconfig.security`
 (such as ``CONFIG_SOC_FAMILY_ESPRESSIF_SECURE_BOOT_ALLOW_JTAG``).
@@ -141,7 +139,7 @@ Release mode is aimed for production:
 
 .. code-block:: shell
 
-   west build -b <board> samples/hello_world --sysbuild \
+   west build -b <board> samples/boards/espressif/flash_encryption --sysbuild \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE=y
 
@@ -150,6 +148,13 @@ Release mode is aimed for production:
    Release mode and eFuse burns are irreversible. Unless development
    overrides are explicitly kept enabled, the first boot permanently
    changes device security state.
+
+.. warning::
+   The first boot encrypts every flash partition in place, one sector at a
+   time, before it sets the flash encryption eFuses. Keep the board powered
+   and do not reset it until the application starts. An interrupted pass
+   leaves a partly rewritten image that MCUboot rejects, and the device must
+   be re-flashed over UART, which release mode may no longer allow.
 
 What release mode locks
 -----------------------
@@ -199,7 +204,7 @@ Host-generated key (``espsecure`` / ``espefuse``)
 Alternatively, burn a host-generated key **before** the first encrypting
 boot. Keep a private copy of the key; burning is one-time and irreversible
 on real eFuses (virtual eFuse options do **not** apply to ``espefuse``
-``burn_key`` — that command programs physical eFuses).
+``burn_key`` - that command programs physical eFuses).
 
 Generate a key:
 
@@ -223,7 +228,7 @@ Download Mode must allow the needed operations):
 
      espefuse.py --port <PORT> burn_key BLOCK <FLASH_ENCRYPTION_KEY.bin> <KEYPURPOSE>
 
-  ``BLOCK`` is a free key block (for example ``BLOCK_KEY0`` …
+  ``BLOCK`` is a free key block (for example ``BLOCK_KEY0`` ...
   ``BLOCK_KEY5``). ``KEYPURPOSE`` is typically ``XTS_AES_128_KEY``, or
   ``XTS_AES_256_KEY_1`` / ``XTS_AES_256_KEY_2`` where AES-XTS-256 is
   supported.
@@ -237,7 +242,7 @@ Host-side pre-encryption (optional, when re-flashing with a known key) uses
 
 .. code-block:: shell
 
-   # ESP32 (AES-128 flash encryption)
+   # ESP32 (AES-256 flash encryption, no XTS)
    espsecure.py encrypt_flash_data --keyfile <FLASH_ENCRYPTION_KEY.bin> \
      --address <FLASH_OFFSET> --output <OUTPUT_DATA> <INPUT_DATA>
 
@@ -273,12 +278,12 @@ Virtual eFuses (testing)
 
 For testing without burning real eFuses, enable virtual eFuse emulation
 (persisted in a ``sys_partition`` when
-``SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH`` is set — selected
-together with ``SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL``):
+``SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH`` is set - on by
+default with ``SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL``):
 
 .. code-block:: shell
 
-   west build -b <board> samples/hello_world --sysbuild \
+   west build -b <board> samples/boards/espressif/flash_encryption --sysbuild \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT=y \
      -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL=y
@@ -308,10 +313,18 @@ options; configure them with ``mcuboot_menuconfig`` or a
    read/write operations are encrypted in runtime.
 
 When hardware flash encryption is enabled, sysbuild configures the
-application image and sets :kconfig:option:`CONFIG_ESP32_FLASH_ENCRYPTION`
+application image and sets :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION`
 so the flash driver matches the encrypted layout. Image signing must use
 32-byte alignment (``--align`` / ``--max-align`` consistent with
-``write-block-size``).
+``write-block-size``). The default upgrade mode (swap using offset)
+does this when ``write-block-size`` is 32.
+
+MCUboot modes that force imgtool ``--overwrite-only --align 1``
+(overwrite-only, single-app, firmware-updater, and other
+:kconfig:option:`CONFIG_MCUBOOT_IMGTOOL_OVERWRITE_ONLY` paths) are
+**unsupported** with hardware flash encryption. Confirmed or padded images
+then get the 8-byte trailer magic while MCUboot expects the 32-byte form
+from ``write-block-size`` / ``BOOT_MAX_ALIGN``.
 
 Manual Build
 ============
@@ -416,7 +429,7 @@ and will not boot correctly once encryption is enabled.
 
 .. note::
 
-   As mentioned in the :ref:`hardware_flash_encryption` section, MCUboot's
+   As mentioned in the `Hardware Flash Encryption`_ section, MCUboot's
    update-state checking mechanism is based on the flash erased value, thus
    invalid data left on ``slot1_partition`` or ``scratch_partition`` trailer
    regions could potentially lead to an unexpected behavior. In order to

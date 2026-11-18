@@ -1,16 +1,29 @@
 # Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
-if SOC_FAMILY_ESPRESSIF && MCUBOOT
+if SOC_FAMILY_ESPRESSIF
 
 config SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
-	bool "Espressif hardware flash encryption in MCUboot"
-	select ESP32_FLASH_ENCRYPTION
+	bool "Espressif hardware flash encryption"
+	depends on !SOC_FAMILY_ESPRESSIF_SIMPLE_BOOT
 	help
-	  Enable hardware-assisted flash encryption in the MCUboot bootloader.
-	  Typically set via sysbuild (SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION).
+	  Enable Espressif's hardware flash encryption.
+	  Requires hardware flash encryption to be enabled in the
+	  MCUboot bootloader (e.g. via sysbuild
+	  SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION or building MCUboot
+	  with this option enabled).
 
-if SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
+	  The chosen flash node's write-block-size must be 32. The build fails
+	  at configure time if it is not. Set it in both the application and
+	  MCUboot overlays. Swap upgrade modes then sign with 32-byte
+	  alignment from that write-block-size.
+
+	  Overwrite-only and other modes that force imgtool --align 1
+	  (CONFIG_MCUBOOT_IMGTOOL_OVERWRITE_ONLY) are unsupported with this
+	  option: padded/confirmed trailers would use 8-byte magic while
+	  MCUboot expects 32-byte magic.
+
+if SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION && MCUBOOT
 
 choice SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_MODE
 	prompt "Flash encryption usage mode"
@@ -25,7 +38,6 @@ config SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT
 
 config SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE
 	bool "Release"
-	depends on !SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL
 
 endchoice
 
@@ -166,8 +178,8 @@ config SOC_FAMILY_ESPRESSIF_SECURE_FLASH_SKIP_WRITE_PROTECTION_CACHE
 	bool "Skip write-protection of DIS_CACHE (DIS_ICACHE, DIS_DCACHE)"
 	depends on SOC_FAMILY_ESPRESSIF_SECURE_FLASH_HAS_WRITE_PROTECTION_CACHE
 	help
-	  If not set (default, recommended), on the first boot the bootloader
-	  will burn the write-protection of DIS_CACHE (ESP32) or
+	  If not set (recommended, default in release mode), on the first boot
+	  the bootloader will burn the write-protection of DIS_CACHE (ESP32) or
 	  DIS_ICACHE/DIS_DCACHE (other chips) eFuse when Flash Encryption is
 	  enabled. Write protection for cache disable efuse prevents the chip
 	  from being blocked if it is set by accident.
@@ -184,8 +196,8 @@ config SOC_FAMILY_ESPRESSIF_SECURE_FLASH_PSEUDO_ROUND_FUNC
 	default y if SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE
 	depends on SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_XTS_AES_SUPPORT_PSEUDO_ROUND
 	help
-	  If set (default), the bootloader will permanently enable the XTS-AES
-	  peripheral's pseudo rounds function.
+	  If set (default in release mode), the bootloader will permanently
+	  enable the XTS-AES peripheral's pseudo rounds function.
 	  Note: Enabling this config would burn an efuse.
 
 choice SOC_FAMILY_ESPRESSIF_SECURE_FLASH_PSEUDO_ROUND_FUNC_STRENGTH_CHOICE
@@ -247,6 +259,6 @@ config SOC_FAMILY_ESPRESSIF_SECURE_INSECURE_ALLOW_DL_MODE
 
 endchoice
 
-endif # SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
+endif # SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION && MCUBOOT
 
-endif # SOC_FAMILY_ESPRESSIF && MCUBOOT
+endif # SOC_FAMILY_ESPRESSIF
