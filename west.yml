@@ -330,7 +330,7 @@ manifest:
       groups:
         - crypto
     - name: mcuboot
-      revision: d7a6b3d9f4e3c3781c27bf7b6c401fff9c6d4b46
+      revision: 40b6c74e09550bb62efb197c9fb5a407e6299abf
       path: bootloader/mcuboot
       groups:
         - bootloader
