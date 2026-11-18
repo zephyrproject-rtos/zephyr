@@ -196,19 +196,6 @@ __used struct arm_m_cs_frame_ptrs arm_m_cs_ptrs;
 #define ZFP_VPR(f) 0
 #endif
 
-/* EXC_RETURN value which will return to a Zephyr thread context. */
-#if defined(CONFIG_TRUSTED_EXECUTION_NONSECURE) ||                                                 \
-	(!defined(CONFIG_ARMV8_M_SE) &&                                                            \
-	 (defined(CONFIG_ARMV8_M_MAINLINE) || defined(CONFIG_ARMV8_M_BASELINE)))
-/* Set S = 0 and ES = 0 if Zephyr is running as non-secure or there is
- * no security extension and we're on v8m.
- */
-#define ZEPHYR_EXC_RETURN 0xFFFFFFBC
-#else
-/* Set S = 1 and ES = 1 if Zephyr is running as secure, or if on v7m. */
-#define ZEPHYR_EXC_RETURN 0xFFFFFFFD
-#endif
-
 /* Unit test hook, unused in production */
 void *arm_m_last_switch_handle;
 
@@ -563,6 +550,18 @@ static void *arm_m_switch_to_cpu(void *sp)
 	__set_PSPLIM(splim);
 #endif
 
+	/* Normal Zephyr threads run in the handler's security state. Use EXC_RETURN.ES,
+	 * since a core can execute in Secure state without CONFIG_ARMV8_M_SE enabled.
+	 * Do not inherit S from a preempted Secure call in a Non-secure kernel.
+	 * On Armv7-M, bit 0 is always set, selecting the required 0xFFFFFFFD value.
+	 * Start with a basic frame; arm_m_exc_exit clears FType for incoming FP state.
+	 */
+	if (((uint32_t)arm_m_cs_ptrs.lr_save & EXC_RETURN_EXCEPTION_SECURE_Msk) != 0U) {
+		arm_m_cs_ptrs.lr_save = (void *)0xFFFFFFFDU;
+	} else {
+		arm_m_cs_ptrs.lr_save = (void *)0xFFFFFFBCU;
+	}
+
 	/* Mark the callee-saved pointer for the fixup assembly.  Note
 	 * funny layout that puts r7 first!
 	 */
@@ -584,9 +583,6 @@ static void *arm_m_switch_to_cpu(void *sp)
 	} else {
 		arm_m_cs_ptrs.in = &f->z.u.hw.r7;
 	}
-
-	/* returning to a normal Zephyr thread */
-	arm_m_cs_ptrs.lr_save = (void *)ZEPHYR_EXC_RETURN;
 
 	return padded ? &f->synth_a.base.base : &f->z.u.hw.base;
 }
