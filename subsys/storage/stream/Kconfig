@@ -31,16 +31,17 @@ config STREAM_FLASH_POST_WRITE_CALLBACK
 
 config STREAM_FLASH_ERASE
 	bool "Perform erase operations"
+	select DEPRECATED
 	depends on FLASH_HAS_EXPLICIT_ERASE
 	help
-	  If disabled an external actor must erase the flash area being written
-	  to.
-	  Option available only if there is at least one device in, a configuration,
-	  that requires erase prior to write.
+	  This Kconfig option is deprecated. Automatic flash erasure code 
+	  is now compiled unconditionally and configured independently for 
+	  each stream flash context through the auto_erase parameter of 
+	  stream_flash_init(). Applications should configure automatic
+	  erasure when initializing each stream flash context.
 
 config STREAM_FLASH_ERASE_ONLY_WHEN_SUPPORTED
 	bool "Check if device supports erase prior to attempting one"
-	depends on STREAM_FLASH_ERASE
 	depends on FLASH_HAS_NO_EXPLICIT_ERASE
 	help
 	  This is used in stream flash code to exclude invocation of erase on devices that do not

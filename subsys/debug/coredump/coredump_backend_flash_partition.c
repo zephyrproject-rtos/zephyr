@@ -31,8 +31,8 @@ LOG_MODULE_REGISTER(coredump, CONFIG_DEBUG_COREDUMP_LOG_LEVEL);
  * function so that the first read of a data stream is always
  * aligned to flash write size.
  */
-#define FLASH_PARTITION		coredump_partition
-#define FLASH_PARTITION_ID	PARTITION_ID(FLASH_PARTITION)
+#define FLASH_PARTITION    coredump_partition
+#define FLASH_PARTITION_ID PARTITION_ID(FLASH_PARTITION)
 
 #if !PARTITION_EXISTS(FLASH_PARTITION)
 #error "Need a fixed partition named 'coredump-partition'!"
@@ -40,11 +40,10 @@ LOG_MODULE_REGISTER(coredump, CONFIG_DEBUG_COREDUMP_LOG_LEVEL);
 #else
 
 /* Note that currently external memories are not supported */
-#define FLASH_CONTROLLER	\
-	DT_PARENT(DT_PARENT(DT_NODELABEL(FLASH_PARTITION)))
+#define FLASH_CONTROLLER DT_PARENT(DT_PARENT(DT_NODELABEL(FLASH_PARTITION)))
 
-#define FLASH_WRITE_SIZE	DT_PROP(FLASH_CONTROLLER, write_block_size)
-#define FLASH_BUF_SIZE \
+#define FLASH_WRITE_SIZE DT_PROP(FLASH_CONTROLLER, write_block_size)
+#define FLASH_BUF_SIZE                                                                             \
 	MAX(FLASH_WRITE_SIZE, ROUND_UP(CONFIG_DEBUG_COREDUMP_FLASH_CHUNK_SIZE, FLASH_WRITE_SIZE))
 #if DT_NODE_HAS_PROP(FLASH_CONTROLLER, erase_block_size)
 #define DEVICE_ERASE_BLOCK_SIZE DT_PROP(FLASH_CONTROLLER, erase_block_size)
@@ -53,10 +52,9 @@ LOG_MODULE_REGISTER(coredump, CONFIG_DEBUG_COREDUMP_LOG_LEVEL);
 #define DEVICE_ERASE_BLOCK_SIZE 1
 #endif
 
-#define HEADER_SCRAMBLE_SIZE	ROUND_UP(sizeof(struct flash_hdr_t),	\
-					 DEVICE_ERASE_BLOCK_SIZE)
+#define HEADER_SCRAMBLE_SIZE ROUND_UP(sizeof(struct flash_hdr_t), DEVICE_ERASE_BLOCK_SIZE)
 
-#define HDR_VER			1
+#define HDR_VER 1
 
 #define FLASH_BACKEND_SEM_TIMEOUT (k_is_in_isr() ? K_NO_WAIT : K_FOREVER)
 
@@ -64,16 +62,16 @@ typedef int (*data_read_cb_t)(void *arg, uint8_t *buf, size_t len);
 
 static struct {
 	/* For use with flash map */
-	const struct flash_area		*flash_area;
+	const struct flash_area *flash_area;
 
 	/* For use with streaming flash */
-	struct stream_flash_ctx		stream_ctx;
+	struct stream_flash_ctx stream_ctx;
 
 	/* Checksum of data so far */
-	uint16_t			checksum;
+	uint16_t checksum;
 
 	/* Error encountered */
-	int				error;
+	int error;
 } backend_ctx;
 
 /* Buffer used in stream flash context */
@@ -85,27 +83,25 @@ static uint8_t data_read_buf[FLASH_BUF_SIZE];
 /* Semaphore for exclusive flash access */
 K_SEM_DEFINE(flash_sem, 1, 1);
 
-
 struct flash_hdr_t {
 	/* 'C', 'D' */
-	char		id[2];
+	char id[2];
 
 	/* Header version */
-	uint16_t	hdr_version;
+	uint16_t hdr_version;
 
 	/* Coredump size, excluding this header */
-	size_t		size;
+	size_t size;
 
 	/* Flags */
-	uint16_t	flags;
+	uint16_t flags;
 
 	/* Checksum */
-	uint16_t	checksum;
+	uint16_t checksum;
 
 	/* Error */
-	int		error;
+	int error;
 } __packed;
-
 
 /**
  * @brief Open the flash partition.
@@ -164,8 +160,7 @@ static void partition_close(void)
  * @param cb_arg argument passed to callback
  * @return 0 if successful, error otherwise.
  */
-static int data_read(off_t off, uint8_t *dst, size_t len,
-		     data_read_cb_t cb, void *cb_arg)
+static int data_read(off_t off, uint8_t *dst, size_t len, data_read_cb_t cb, void *cb_arg)
 {
 	int ret = 0;
 	off_t offset = off;
@@ -183,8 +178,8 @@ static int data_read(off_t off, uint8_t *dst, size_t len,
 			copy_sz = remaining;
 		}
 
-		ret = flash_area_read(backend_ctx.flash_area, offset,
-				      data_read_buf, FLASH_BUF_SIZE);
+		ret = flash_area_read(backend_ctx.flash_area, offset, data_read_buf,
+				      FLASH_BUF_SIZE);
 		if (ret != 0) {
 			break;
 		}
@@ -371,8 +366,7 @@ static int erase_coredump_header(void)
 	ret = partition_open();
 	if (ret == 0) {
 		/* Erase or scramble header block */
-		ret = flash_area_flatten(backend_ctx.flash_area, 0,
-					 HEADER_SCRAMBLE_SIZE);
+		ret = flash_area_flatten(backend_ctx.flash_area, 0, HEADER_SCRAMBLE_SIZE);
 	}
 
 	partition_close();
@@ -435,12 +429,9 @@ static void coredump_flash_backend_start(void)
 		header_size = ROUND_UP(sizeof(struct flash_hdr_t), FLASH_WRITE_SIZE);
 		offset = backend_ctx.flash_area->fa_off + header_size;
 
-		ret = stream_flash_init(&backend_ctx.stream_ctx, flash_dev,
-					stream_flash_buf,
-					sizeof(stream_flash_buf),
-					offset,
-					backend_ctx.flash_area->fa_size - header_size,
-					NULL);
+		ret = stream_flash_init(&backend_ctx.stream_ctx, flash_dev, stream_flash_buf,
+					sizeof(stream_flash_buf), offset,
+					backend_ctx.flash_area->fa_size - header_size, false, NULL);
 	}
 
 	if (ret != 0) {
@@ -490,8 +481,7 @@ static void coredump_flash_backend_end(void)
 	}
 
 	if (backend_ctx.error != 0) {
-		LOG_ERR("Error in coredump backend (%d)!",
-			backend_ctx.error);
+		LOG_ERR("Error in coredump backend (%d)!", backend_ctx.error);
 	}
 
 	partition_close();
@@ -533,9 +523,8 @@ static void coredump_flash_backend_buffer_output(uint8_t *buf, size_t buflen)
 
 		(void)memmove(tmp_buf, ptr, copy_sz);
 
-		backend_ctx.error = stream_flash_buffered_write(
-					&backend_ctx.stream_ctx,
-					tmp_buf, copy_sz, false);
+		backend_ctx.error = stream_flash_buffered_write(&backend_ctx.stream_ctx, tmp_buf,
+								copy_sz, false);
 		if (backend_ctx.error != 0) {
 			LOG_ERR("Flash write error: %d", backend_ctx.error);
 			break;
@@ -557,8 +546,7 @@ static void coredump_flash_backend_buffer_output(uint8_t *buf, size_t buflen)
  * @param arg argument of query
  * @return depends on query
  */
-static int coredump_flash_backend_query(enum coredump_query_id query_id,
-					void *arg)
+static int coredump_flash_backend_query(enum coredump_query_id query_id, void *arg)
 {
 	int ret;
 
@@ -587,8 +575,7 @@ static int coredump_flash_backend_query(enum coredump_query_id query_id,
  * @param arg argument of command
  * @return depends on query
  */
-static int coredump_flash_backend_cmd(enum coredump_cmd_id cmd_id,
-				      void *arg)
+static int coredump_flash_backend_cmd(enum coredump_cmd_id cmd_id, void *arg)
 {
 	int ret;
 
@@ -605,12 +592,10 @@ static int coredump_flash_backend_cmd(enum coredump_cmd_id cmd_id,
 		break;
 	case COREDUMP_CMD_COPY_STORED_DUMP:
 		if (arg) {
-			struct coredump_cmd_copy_arg *copy_arg
-				= (struct coredump_cmd_copy_arg *)arg;
+			struct coredump_cmd_copy_arg *copy_arg =
+				(struct coredump_cmd_copy_arg *)arg;
 
-			ret = get_stored_dump(copy_arg->offset,
-					      copy_arg->buffer,
-					      copy_arg->length);
+			ret = get_stored_dump(copy_arg->offset, copy_arg->buffer, copy_arg->length);
 		} else {
 			ret = -EINVAL;
 		}
@@ -625,7 +610,6 @@ static int coredump_flash_backend_cmd(enum coredump_cmd_id cmd_id,
 
 	return ret;
 }
-
 
 struct coredump_backend_api coredump_backend_flash_partition = {
 	.start = coredump_flash_backend_start,
