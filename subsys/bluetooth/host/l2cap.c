@@ -2648,6 +2648,13 @@ static void l2cap_chan_le_recv(struct bt_l2cap_le_chan *chan,
 			l2cap_chan_send_credits(chan, credits);
 		}
 
+		/* Without a buffer for the credits, l2cap_chan_send_credits()
+		 * shuts the channel down, which drops the SDU.
+		 */
+		if (chan->_sdu == NULL) {
+			return;
+		}
+
 		l2cap_chan_le_recv_seg(chan, buf);
 		return;
 	}
