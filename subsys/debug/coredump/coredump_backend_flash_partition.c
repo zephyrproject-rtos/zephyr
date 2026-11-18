@@ -440,7 +440,7 @@ static void coredump_flash_backend_start(void)
 					sizeof(stream_flash_buf),
 					offset,
 					backend_ctx.flash_area->fa_size - header_size,
-					NULL);
+					false, NULL);
 	}
 
 	if (ret != 0) {
