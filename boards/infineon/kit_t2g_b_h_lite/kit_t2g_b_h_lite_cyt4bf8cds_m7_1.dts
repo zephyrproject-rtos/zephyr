@@ -20,7 +20,26 @@
 		zephyr,code-partition = &m7_1_partition;
 		zephyr,dtcm = &dtcm;
 		zephyr,itcm = &itcm;
-		zephyr,console = &uart0;
-		zephyr,shell-uart = &uart0;
+		zephyr,console = &uart7;
+		zephyr,shell-uart = &uart7;
 	};
+};
+
+/*
+ * This board exposes only two UARTs (SCB0, SCB2), used by M7_0 and M0+.
+ * SCB7 is assigned to M7_1 so its console does not clash with a UART
+ * used by another core; change it to any free SCB if needed.
+ */
+ uart7: &scb7 {
+	compatible = "infineon,uart";
+	current-speed = <115200>;
+	clocks = <&peri0_group1_8bit_3>;
+
+	pinctrl-0 = <&p2_0_scb7_uart_rx &p2_1_scb7_uart_tx>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&peri0_group1_8bit_3 {
+	status = "okay";
 };
