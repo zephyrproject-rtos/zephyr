@@ -521,8 +521,10 @@ Flash
 =====
 
 * The Espressif flash encryption compatibility option ``CONFIG_ESP_FLASH_ENCRYPTION`` is now
-  :kconfig:option:`CONFIG_ESP32_FLASH_ENCRYPTION`, defined by the ESP32 flash driver. The old name
-  is kept as a deprecated option and will be removed in a future release.
+  :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION`, defined by the ESP32 SoC family.
+  The old name is kept as a deprecated option and will be removed in a future release.
+  Enabling it now fails at configure time unless the ``zephyr,flash`` node has
+  ``write-block-size = <32>``, where it was silently disabled before.
 
 * On STM32U3 SoCs, the ``write-block-size`` of the internal flash
   (:dtcompatible:`st,stm32-nv-flash`) has been corrected from 16 to 8 bytes, matching the
