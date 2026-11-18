@@ -1026,29 +1026,70 @@ int usbh_device_set_configuration(struct usb_device *const udev, const uint8_t n
 
 int usbh_device_set_address(struct usb_device *const udev, const uint8_t new_addr)
 {
+	struct usbh_context *uhs_ctx;
 	int err;
+	int prev;
 
-	err = usbh_req_set_address(udev, new_addr);
-	if (err) {
-		LOG_ERR("Failed to set device address to 0x%02x", new_addr);
+	if (udev == NULL || udev->ctx == NULL) {
+		return -EINVAL;
+	}
+
+	uhs_ctx = udev->ctx;
+	if (uhs_ctx->addr_ba == NULL) {
+		return -EINVAL;
+	}
+
+	/*
+	 * USB chapter 9 does not define SET_ADDRESS(0) for an already-addressed
+	 * device; release the bitmap slot via usbh_clear_assigned_address() or
+	 * device disconnect instead.
+	 */
+	if (new_addr == 0U) {
+		return -EINVAL;
+	}
+
+	if (new_addr > 127U) {
+		return -EINVAL;
+	}
+
+	if (udev->addr == new_addr) {
+		return 0;
+	}
+
+	usbh_host_lock(uhs_ctx);
+	err = sys_bitarray_test_and_set_bit(uhs_ctx->addr_ba, new_addr, &prev);
+	if (err != 0) {
+		usbh_host_unlock(uhs_ctx);
 		return err;
 	}
 
-	udev->addr = new_addr;
-
-	if (new_addr == 0) {
-		udev->state = USB_STATE_DEFAULT;
-	} else {
-		udev->state = USB_STATE_ADDRESSED;
+	if (prev != 0) {
+		usbh_host_unlock(uhs_ctx);
+		return -EBUSY;
 	}
+	usbh_host_unlock(uhs_ctx);
+
+	err = usbh_req_set_address(udev, new_addr);
+	if (err != 0) {
+		LOG_ERR("Failed to set device address to %u", new_addr);
+		release_device_address(uhs_ctx, new_addr);
+		return err;
+	}
+
+	usbh_host_lock(uhs_ctx);
+	if (udev->addr != 0U && udev->addr != new_addr) {
+		(void)sys_bitarray_clear_bit(uhs_ctx->addr_ba, udev->addr);
+	}
+
+	udev->addr = new_addr;
+	udev->state = USB_STATE_ADDRESSED;
+	usbh_host_unlock(uhs_ctx);
 
 	return 0;
 }
 
-struct usb_device *usbh_device_get_root(struct usbh_context *const ctx)
-{
-	return ctx->root;
-}
+#if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME)
+#endif /* CONFIG_USBH_USB2_ENUM_SCHEME */
 
 static int usbh_device_init_attach(struct usb_device *const udev)
 {
@@ -1061,13 +1102,240 @@ static int usbh_device_init_attach(struct usb_device *const udev)
 		return err;
 	}
 
+	if (udev->hub == NULL) {
+		LOG_DBG("usbh: about to uhc_root_default_state_reset()");
+		err = uhc_root_default_state_reset(uhs_ctx->dev, udev);
+		if (err) {
+			LOG_ERR("Failed to signal bus reset");
+			return err;
+		}
+	} else {
+		LOG_DBG("hub child on port %u (skip uhc_bus_reset)", udev->hub_port);
+	}
+
 	return 0;
+}
+
+static int usbh_device_init_pick_and_configure(struct usb_device *const udev)
+{
+	uint8_t cfg;
+	int err;
+
+	err = usbh_device_pick_configuration(udev, &cfg);
+	if (err != 0) {
+		LOG_ERR("Failed to pick device configuration");
+		return err;
+	}
+
+	return usbh_device_set_configuration_locked(udev, cfg);
+}
+
+static void usbh_device_init_notify_if_configured(struct usb_device *const udev, int err)
+{
+	/*
+	 * After the outer enumeration lock is released: apps may touch the device
+	 * from preemptible context; notify here (not inside set_configuration) so
+	 * the mutex is never held while the app runs.
+	 *
+	 * Require CONFIGURED + non-zero cfg: avoids spurious notify if a path ever
+	 * returned success without fully configuring (e.g. fixed descriptor mismatch).
+	 */
+	if (err == 0 && udev->state == USB_STATE_CONFIGURED && udev->actual_cfg != 0U) {
+		LOG_DBG("usbh configured notify addr=%u cfg=%u", udev->addr, udev->actual_cfg);
+		/*
+		 * Publish device fields to other CPUs before the app wakes (notify may give
+		 * a one-shot semaphore; main must not see stale state and drop the wakeup).
+		 */
+		barrier_dmem_fence_full();
+		usbh_class_probe_device(udev);
+		usbh_device_configured_notify(udev);
+	} else {
+		LOG_DBG("usbh skip configured notify err=%d state=%d cfg=%u", err, (int)udev->state,
+			udev->actual_cfg);
+	}
+}
+
+#if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME)
+static int usbh_device_init_usb2(struct usb_device *const udev)
+{
+	uint8_t new_addr = 0U;
+	int err;
+
+	/*
+	 * USB2 enumeration: 64-byte GET_DESCRIPTOR, optional second reset,
+	 * SET_ADDRESS, settle, full GET_DESCRIPTOR.
+	 */
+	LOG_DBG("usbh: USB2 enum "
+		"(GET_DESCRIPTOR/64 → SET_ADDRESS → settle → GET_DESCRIPTOR/18)");
+
+	usbh_ep0_mps0_guess_from_speed(udev);
+
+	{
+		unsigned int gd_tries = (unsigned int)CONFIG_USBH_GET_DESCRIPTOR_TRIES;
+		unsigned int gd;
+
+		for (gd = 0U; gd < gd_tries; gd++) {
+			if (gd > 0U && CONFIG_USBH_ENUM_RETRY_DELAY_MS > 0) {
+				usbh_enumeration_delay_ms(
+					(uint32_t)CONFIG_USBH_ENUM_RETRY_DELAY_MS);
+			}
+			err = usbh_first_get_descriptor_device(udev, &udev->dev_desc);
+			if (err == 0) {
+				break;
+			}
+			LOG_WRN("usbh: GET_DESCRIPTOR/64 try %u/%u failed err=%d", gd + 1U,
+				gd_tries, err);
+				break;
+			}
+		}
+
+#if IS_ENABLED(CONFIG_USBH_GET_DESCRIPTOR_ROOT_RESET)
+
+			if (reset_err != 0) {
+				return reset_err;
+			}
+
+			usbh_ep0_mps0_guess_from_speed(udev);
+			err = usbh_first_get_descriptor_device(udev, &udev->dev_desc);
+		}
+#endif
+	}
+	if (err) {
+		LOG_ERR("Failed first GET_DESCRIPTOR (64), err=%d", err);
+		return err;
+	}
+
+	err = validate_device_mps0(udev);
+	if (err) {
+		return err;
+	}
+
+#if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SECOND_RESET)
+	if (udev->hub == NULL) {
+		struct usbh_context *const uhs_ctx = udev->ctx;
+
+		LOG_DBG("usbh: second uhc_root_default_state_reset()");
+		err = uhc_root_default_state_reset(uhs_ctx->dev, udev);
+		if (err) {
+			LOG_ERR("Second bus reset failed");
+			return err;
+		}
+	}
+#endif
+
+	{
+		unsigned int sa_tries = (unsigned int)CONFIG_USBH_SET_ADDRESS_TRIES;
+		unsigned int sa;
+
+		for (sa = 0U; sa < sa_tries; sa++) {
+			if (sa > 0U && CONFIG_USBH_SET_ADDRESS_RETRY_DELAY_MS > 0) {
+				usbh_enumeration_delay_ms(
+					(uint32_t)CONFIG_USBH_SET_ADDRESS_RETRY_DELAY_MS);
+			}
+			LOG_DBG("usbh: assign address try %u/%u", sa + 1U, sa_tries);
+			err = usbh_assign_device_address(udev, &new_addr);
+			if (err == 0) {
+				break;
+			}
+			LOG_WRN("usbh: assign address try %u/%u failed err=%d", sa + 1U, sa_tries,
+				err);
+		}
+	}
+	if (err) {
+		LOG_ERR("Failed to assign device address");
+		usbh_clear_assigned_address(udev);
+		return err;
+	}
+
+#if CONFIG_USBH_POST_SET_ADDRESS_MS > 0
+	LOG_DBG("usbh: POST_SET_ADDRESS delay %u ms (mutex held)",
+		(unsigned int)CONFIG_USBH_POST_SET_ADDRESS_MS);
+	usbh_enumeration_delay_ms((uint32_t)CONFIG_USBH_POST_SET_ADDRESS_MS);
+	LOG_DBG("usbh: POST_SET_ADDRESS settle done");
+#endif
+
+	LOG_DBG("usbh: GET_DESCRIPTOR device full (after SET_ADDRESS)");
+	err = usbh_req_desc_dev(udev, sizeof(udev->dev_desc), &udev->dev_desc);
+	if (err) {
+		LOG_ERR("Failed to read full device descriptor");
+		return err;
+	}
+
+	LOG_INF("usbh: device idVendor=0x%04x idProduct=0x%04x", udev->dev_desc.idVendor,
+		udev->dev_desc.idProduct);
+
+	if (!udev->dev_desc.bNumConfigurations) {
+		LOG_ERR("Device has no configurations, bNumConfigurations %d",
+			udev->dev_desc.bNumConfigurations);
+		return -ENOTSUP;
+	}
+
+	LOG_INF("New device with address %u state %u", udev->addr, udev->state);
+
+	return usbh_device_init_pick_and_configure(udev);
+}
+#endif /* CONFIG_USBH_USB2_ENUM_SCHEME */
+
+static int usbh_device_init_legacy(struct usb_device *const udev)
+{
+	uint8_t new_addr = 0U;
+	int err;
+
+	LOG_DBG("usbh: uhc_bus_reset() returned ok; legacy GET_DESCRIPTOR(8)");
+	LOG_DBG("usbh: bus reset done, starting GET_DESCRIPTOR (8)");
+
+	/*
+	 * Limit mps0 until the device descriptor is read (LS=8, SS=9).
+	 */
+	if (udev->speed == USB_SPEED_SPEED_SS) {
+		udev->dev_desc.bMaxPacketSize0 = 9;
+	} else {
+		udev->dev_desc.bMaxPacketSize0 = 8;
+	}
+	LOG_DBG("usbh: GET_DESCRIPTOR device 8-byte (EP0)");
+	err = usbh_req_desc_dev(udev, 8, &udev->dev_desc);
+	if (err) {
+		LOG_ERR("Failed to read device descriptor");
+		return err;
+	}
+
+	LOG_DBG("usbh: GET_DESCRIPTOR(8) ok; validate mps0");
+	err = validate_device_mps0(udev);
+	if (err) {
+		return err;
+	}
+
+	LOG_DBG("usbh: GET_DESCRIPTOR device full");
+	err = usbh_req_desc_dev(udev, sizeof(udev->dev_desc), &udev->dev_desc);
+	if (err) {
+		LOG_ERR("Failed to read device descriptor");
+		return err;
+	}
+
+	LOG_INF("usbh: device idVendor=0x%04x idProduct=0x%04x", udev->dev_desc.idVendor,
+		udev->dev_desc.idProduct);
+
+	if (!udev->dev_desc.bNumConfigurations) {
+		LOG_ERR("Device has no configurations, bNumConfigurations %d",
+			udev->dev_desc.bNumConfigurations);
+		return -ENOTSUP;
+	}
+
+	LOG_DBG("usbh: assign device address");
+	err = usbh_assign_device_address(udev, &new_addr);
+	if (err) {
+		LOG_ERR("Failed to assign device address");
+		usbh_clear_assigned_address(udev);
+		return err;
+	}
+
+	LOG_INF("New device with address %u state %u", udev->addr, udev->state);
+
+	return usbh_device_init_pick_and_configure(udev);
 }
 
 int usbh_device_init(struct usb_device *const udev)
 {
-	struct usbh_context *const uhs_ctx = udev->ctx;
-	uint8_t new_addr;
 	int err;
 
 	if (udev->state != USB_STATE_DEFAULT) {
@@ -1086,60 +1354,56 @@ int usbh_device_init(struct usb_device *const udev)
 		goto error;
 	}
 
-	if (usbh_device_is_root(uhs_ctx, udev)) {
-		err = uhc_bus_reset(uhs_ctx->dev);
-		if (err) {
-			LOG_ERR("Failed to signal bus reset");
-			goto error;
-		}
+#if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME)
+	if (udev->speed != USB_SPEED_SPEED_SS) {
+		err = usbh_device_init_usb2(udev);
+	} else {
+		err = usbh_device_init_legacy(udev);
 	}
+#else
+	err = usbh_device_init_legacy(udev);
+#endif
 
-	/*
-	 * Limit mps0 to the minimum supported by full-speed devices until the
-	 * device descriptor is read.
-	 */
-	udev->dev_desc.bMaxPacketSize0 = 8;
-	err = usbh_req_desc_dev(udev, 8, &udev->dev_desc);
 	if (err) {
-		LOG_ERR("Failed to read device descriptor");
-		goto error;
-	}
-
-	err = validate_device_mps0(udev);
-	if (err) {
-		goto error;
-	}
-
-	err = alloc_device_address(udev, &new_addr);
-	if (err) {
-		LOG_ERR("Failed to allocate device address");
-		goto error;
-	}
-
-	err = usbh_device_set_address(udev, new_addr);
-	if (err) {
-		goto error;
-	}
-
-	LOG_INF("New device with address %u state %u", udev->addr, udev->state);
-
-	err = usbh_req_desc_dev(udev, sizeof(udev->dev_desc), &udev->dev_desc);
-	if (err) {
-		LOG_ERR("Failed to read device descriptor");
-		goto error;
-	}
-
-	if (!udev->dev_desc.bNumConfigurations) {
-		LOG_ERR("Device has no configurations, bNumConfigurations %d",
-			udev->dev_desc.bNumConfigurations);
-		err = -EINVAL;
-		goto error;
+		LOG_ERR("Failed to configure new device with address %u", udev->addr);
 	}
 
 error:
 	k_mutex_unlock(&udev->mutex);
+	usbh_device_init_notify_if_configured(udev, err);
 
 	return err;
+}
+
+struct usb_device *usbh_device_get_root(struct usbh_context *const ctx)
+{
+	struct usb_device *best;
+
+	if (ctx == NULL) {
+		return NULL;
+	}
+
+	usbh_host_lock(ctx);
+	best = device_get_root_locked(ctx);
+	ctx->root = best;
+	usbh_host_unlock(ctx);
+
+	return best;
+}
+
+struct usb_device *usbh_device_find_root_by_port(struct usbh_context *const ctx, uint8_t port)
+{
+	struct usb_device *udev;
+
+	if (ctx == NULL || port == 0U) {
+		return NULL;
+	}
+
+	usbh_host_lock(ctx);
+	udev = device_find_root_by_port_locked(ctx, port);
+	usbh_host_unlock(ctx);
+
+	return udev;
 }
 
 int usbh_device_connect(struct usbh_context *const ctx,
