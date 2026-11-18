@@ -41,7 +41,7 @@ K_HEAP_DEFINE(usb_device_heap, CONFIG_USBH_USB_DEVICE_HEAP);
 static void release_device_address(struct usbh_context *const uhs_ctx, uint8_t addr);
 
 static struct usb_device *device_find_root_by_port_locked(struct usbh_context *const ctx,
-							 uint8_t port)
+							  uint8_t port)
 {
 	struct usb_device *udev;
 
@@ -1171,6 +1171,39 @@ int usbh_device_set_address(struct usb_device *const udev, const uint8_t new_add
 }
 
 #if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME)
+static int usbh_root_default_state_reset_if_attached(struct usb_device *const udev)
+{
+	struct usbh_context *const uhs_ctx = udev->ctx;
+	int err;
+
+	err = usbh_device_op_get(udev);
+	if (err != 0) {
+		return err;
+	}
+
+	if (udev->hub != NULL) {
+		usbh_device_op_put(udev);
+		return -EINVAL;
+	}
+
+	LOG_DBG("usbh: uhc_root_default_state_reset() (descriptor recovery)");
+	err = uhc_root_default_state_reset(uhs_ctx->dev, udev);
+	usbh_device_op_put(udev);
+
+	return err;
+}
+
+static bool usbh_first_descriptor_err_retryable(int err)
+{
+	switch (err) {
+	case -ETIMEDOUT:
+	case -EIO:
+	case -EPIPE:
+		return true;
+	default:
+		return false;
+	}
+}
 #endif /* CONFIG_USBH_USB2_ENUM_SCHEME */
 
 static int usbh_device_init_attach(struct usb_device *const udev)
@@ -1274,11 +1307,14 @@ static int usbh_device_init_usb2(struct usb_device *const udev)
 			}
 			LOG_WRN("usbh: GET_DESCRIPTOR/64 try %u/%u failed err=%d", gd + 1U,
 				gd_tries, err);
+			if (!usbh_first_descriptor_err_retryable(err)) {
 				break;
 			}
 		}
 
 #if IS_ENABLED(CONFIG_USBH_GET_DESCRIPTOR_ROOT_RESET)
+		if (err != 0 && udev->hub == NULL && usbh_first_descriptor_err_retryable(err)) {
+			int reset_err = usbh_root_default_state_reset_if_attached(udev);
 
 			if (reset_err != 0) {
 				return reset_err;
