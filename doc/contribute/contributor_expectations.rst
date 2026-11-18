@@ -25,38 +25,23 @@ benefits:
   Draft PRs have no review expectation and PRs created as drafts from the start
   do not notify anyone by default.
 
-
 Defining Smaller PRs
 ********************
 
-- Smaller PRs should encompass one self-contained logical change.
+A smaller PR should encompass one self-contained logical change. When adding a
+new large feature or API, each PR should address only one part of the feature;
+create an :ref:`RFC proposal <rfcs>` to describe the additional parts of the
+feature for reviewers.
 
-- When adding a new large feature or API, the PR should address only one part of
-  the feature. In this case create an :ref:`RFC proposal <rfcs>` to describe the
-  additional parts of the feature for reviewers.
-
-- PRs should include tests or samples under the following conditions:
-
-  - Adding new features or functionality.
-
-  - Modifying a feature, especially for API behavior contract changes.
-
-  - Fixing a hardware agnostic bug. The test should fail without the bug fixed
-    and pass with the fix applied.
-
-- PRs must update any documentation affected by a functional code change.
-
-- If introducing a new API, the PR must include an example usage of the API.
-  This provides context to the reviewer and prevents submitting PRs with unused
-  APIs.
-
+The tests, samples and documentation a PR must include are listed under
+:ref:`pr_requirements`.
 
 Multiple Commits on a Single PR
 *******************************
 
-Contributors are further encouraged to break up PRs into multiple commits.  Keep
-in mind each commit in the PR must still build cleanly and pass all the CI
-tests.
+Contributors are further encouraged to break up PRs into multiple commits when
+relevant. Each commit must meet the commit requirements listed under
+:ref:`pr_requirements`.
 
 For example, when introducing an extension to an API, contributors can break up
 the PR into multiple commits targeting these specific changes:
@@ -84,132 +69,93 @@ Changes which require an RFC proposal include:
 - :ref:`treewide-changes`.
 - Other large changes that can benefit from the RFC proposal process.
 
-Maintainers have the discretion to request that contributors create an RFC for
-PRs that are too large or complicated.
+Maintainers have the discretion to request that contributors break up a PR into
+smaller PRs or create an RFC for PRs that are too large or complicated.
 
 .. _pr_requirements:
 
 PR Requirements
 ***************
 
+Before requesting a review, self-review your PR and make sure it meets the
+requirements below.
+
 .. important::
 
-   Pull requests that do not meet the quality expectations outlined below are less likely to receive
-   reviewer engagement, and reviewers may request changes on such pull requests without detailed
+   PRs that do not meet these expectations are less likely to receive reviewer
+   engagement, and reviewers may request changes without providing detailed
    feedback.
 
-   Contributors are expected to self-review their changes and ensure all requirements are met before
-   requesting a review.
+Explain the change
+==================
 
-- Each commit in the PR must provide a commit message following the
-  :ref:`commit-guidelines`.
+**Describe what changed and why.** The PR description must include a summary of
+the changes and their rationale.
 
-- No fixup or merge commits are allowed, see :ref:`Contribution workflow` for
-  more information.
+Follow project standards
+========================
 
-- The PR description must include a summary of the changes and their rationales.
+**Use the required project conventions.** Each commit must follow the
+:ref:`commit-guidelines`. All files must comply with the
+:ref:`licensing_requirements`, and code must follow the :ref:`coding_style` and
+:ref:`coding_guidelines`.
 
-- All files in the PR must comply with :ref:`Licensing
-  Requirements<licensing_requirements>`.
+**Keep the commit history useful.** Each commit should represent one logical,
+self-contained change. For example, adding a feature, fixing a bug, and
+refactoring existing code should be separate commits. Do not mix different
+types of changes, such as a feature and unrelated refactoring, in the same
+commit. Every commit must build and pass the relevant tests so that the history
+remains useful for ``git bisect``.
 
-- The code must follow the Zephyr :ref:`coding_style` and :ref:`coding_guidelines`.
+Before requesting review, clean up temporary development history. Squash
+intermediate commits, remove debugging artifacts, and remove renames or
+rewrites that are superseded by later commits. Fixup and merge commits are
+not allowed. If necessary, use ``git rebase -i`` to
+reorganize the commits, while preserving correct authorship attribution. See
+:ref:`Contribution workflow` for more information.
 
-- The PR must pass all CI checks, as described in :ref:`merge_criteria`.
-  Contributors may mark a PR as draft and explicitly request reviewers to
-  provide early feedback, even with failing CI checks.
+Test the change
+===============
 
-- Commits in a pull request should represent clear, logical units of change that are easy to review
-  and maintain bisectability. The following guidelines expand on this principle:
+**Include tests and examples for changes in behavior.** Major new
+functionality must be covered by automated tests. Other new features and
+changes to existing behavior should include appropriate tests or samples,
+especially when an API's behavior contract changes. Hardware-independent bug
+fixes should include a regression test that fails without the fix and passes
+with it. Any new API must include an example showing how it is used, which
+gives reviewers context and prevents unused APIs from being added. All API
+functions should have test cases, and there should be tests for the behavior
+contracts of the API. Maintainers and reviewers have the discretion to
+determine whether the provided tests are sufficient.
 
-  1. Distinct, Logical Units of Change
+For examples, see the :zephyr_file:`kernel timer tests <tests/kernel/timer/timer_behavior>`
+and the :zephyr_file:`fuel gauge tests <tests/drivers/fuel_gauge/sbs_gauge>`,
+which use a :zephyr_file:`smart battery emulator <drivers/fuel_gauge/sbs_gauge/emul_sbs_gauge.c>`
+to test driver behavior. Project-wide coverage reports are available on
+`Codecov`_.
 
-     Each commit should correspond to a self-contained, meaningful change. For example, adding a
-     feature, fixing a bug, or refactoring existing code should be separate commits. Avoid mixing
-     different types of changes (e.g., feature implementation and unrelated refactoring) in the same
-     commit.
+**Check CI results.** The PR must pass all CI checks and satisfy the other
+:ref:`merge_criteria` before it is merged. If you need feedback before CI
+passes, mark the PR as draft and explicitly request early review.
 
-  2. Retain Bisectability
+Update documentation for users
+==============================
 
-     Every commit in the pull request must build successfully and pass all relevant tests. This
-     ensures that git bisect can be used effectively to identify the specific commit that introduced
-     a bug or issue.
+**Keep documentation in sync with the code.** Add or update documentation to
+align it with the code changes introduced by the PR. Use terminology consistent
+with existing documentation and write in American English. Images must follow
+the rules in :ref:`doc_images`. See :ref:`doc_guidelines` for more information.
 
-  3. Squash Intermediary or Non-Final Development History
+**Explain changes that affect existing applications.** Changes that require
+users to adapt their applications must be described in the migration guide for
+the next release. New capabilities with a user-visible impact belong in the
+release notes, following :ref:`release_documentation`. Experimental APIs are
+excluded from these release documentation requirements. Bare lists of new,
+deprecated, or removed APIs and options should not be added by hand; they are
+part of the auto-generated change inventory.
 
-     During development, commits may include intermediary changes (e.g., partial implementations,
-     temporary files, or debugging code). These should be squashed or rewritten before submitting the
-     pull request. Remove non-final artifacts, such as:
-
-     * Temporary renaming of files that are later renamed again.
-     * Code that was rewritten or significantly changed in later commits.
-
-  4. Ensure Clean History Before Submission
-
-     Use interactive rebasing (git rebase -i) to clean up the commit history before submitting the
-     pull request. This helps in:
-
-     * Squashing small, incomplete commits into a single cohesive commit.
-     * Ensuring that each commit remains bisectable.
-     * Maintaining proper attribution of authorship while improving clarity.
-
-  5. Renaming and Code Rewrites
-
-     If files or code are renamed or rewritten in later commits during development, squash or rewrite
-     earlier commits to reflect the final structure. This ensures that:
-
-     * The history remains clean and easy to follow.
-     * Bisectability is preserved by eliminating redundant renaming or partial rewrites.
-
-  6. Attribution of Authorship
-
-     While cleaning up the commit history, ensure that authorship attribution remains accurate.
-
-  7. Readable and Reviewable History
-
-     The final commit history should be easy to understand for future maintainers. Logical units of
-     change should be grouped into commits that tell a clear, coherent story of the work done.
-
-- When major new functionality is added, tests for the new functionality shall
-  be added to the automated test suite. All API functions should have test cases
-  and there should be tests for the behavior contracts of the API. Maintainers
-  and reviewers have the discretion to determine if the provided tests are
-  sufficient. The examples below demonstrate best practices on how to test APIs
-  effectively.
-
-    - :zephyr_file:`Kernel timer tests <tests/kernel/timer/timer_behavior>`
-      provide around 85% test coverage for the
-      :zephyr_file:`kernel timer <kernel/timer.c>`, measured by lines of code.
-    - Emulators for off-chip peripherals are an effective way to test driver
-      APIs. The :zephyr_file:`fuel gauge tests <tests/drivers/fuel_gauge/sbs_gauge>`
-      use the :zephyr_file:`smart battery emulator <drivers/fuel_gauge/sbs_gauge/emul_sbs_gauge.c>`,
-      providing test coverage for the
-      :zephyr_file:`fuel gauge API <include/zephyr/drivers/fuel_gauge.h>`
-      and the :zephyr_file:`smart battery driver <drivers/fuel_gauge/sbs_gauge/sbs_gauge.c>`.
-    - Code coverage reports for the Zephyr project are available on `Codecov`_.
-
-- Changes that require users to adapt their application must be described in
-  the migration guide for the next release, and new capabilities with a
-  user-visible impact in the release notes, following
-  :ref:`release_documentation`. APIs marked as experimental are excluded
-  from this requirement.
-  Bare lists of new, deprecated or removed APIs and options should not be
-  added by hand: they are part of the auto-generated change inventory.
-
-- Changes to APIs must increment the API version number according to the API
-  version rules.
-
-- Documentation must be added and/or updated to reflect the changes in the code
-  introduced by the PR. The documentation changes must use the proper
-  terminology as present in the existing pages, and must be written in American
-  English. If you include images as part of the documentation, those must follow
-  the rules in :ref:`doc_images`. Please refer to :ref:`doc_guidelines` for
-  additional information.
-
-- PRs must also satisfy all :ref:`merge_criteria` before a member of the release
-  engineering team merges the PR into the zephyr tree.
-
-Maintainers may request that contributors break up a PR into smaller PRs and may
-request that they create an :ref:`RFC proposal <rfcs>`.
+**Account for API versioning.** Changes to APIs must increment the API version
+number according to the API version rules.
 
 .. _`Codecov`: https://app.codecov.io/gh/zephyrproject-rtos/zephyr
 
