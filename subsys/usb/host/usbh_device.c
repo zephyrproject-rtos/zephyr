@@ -192,6 +192,9 @@ void usbh_device_free(struct usb_device *const udev)
 	if (udev->addr != 0U) {
 		release_device_address(uhs_ctx, udev->addr);
 	}
+	if (uhc_device_free(uhs_ctx->dev, udev) != 0) {
+		LOG_WRN("HCD device_free failed for addr %u", udev->addr);
+	}
 	if (udev->cfg_desc != NULL) {
 		k_heap_free(&usb_device_heap, udev->cfg_desc);
 		udev->cfg_desc = NULL;
@@ -279,16 +282,99 @@ static int validate_device_mps0(const struct usb_device *const udev)
 		}
 	}
 
-	if (udev->speed == USB_SPEED_SPEED_LS) {
-		if (mps0 != 8) {
-			LOG_ERR("LS device has wrong bMaxPacketSize0 %u", mps0);
-			return -EINVAL;
-		}
-	}
-
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME)
+
+/*
+ * USB2 enumeration initial EP0 max packet guess before GET_DESCRIPTOR
+ * (HS=64, FS=64, LS=8 per USB 2.0 spec).
+ */
+static void usbh_ep0_mps0_guess_from_speed(struct usb_device *const udev)
+{
+	switch (udev->speed) {
+	case USB_SPEED_SPEED_HS:
+	case USB_SPEED_SPEED_FS:
+		udev->dev_desc.bMaxPacketSize0 = 64;
+		break;
+	case USB_SPEED_SPEED_LS:
+		udev->dev_desc.bMaxPacketSize0 = 8;
+		break;
+	case USB_SPEED_SPEED_SS:
+		udev->dev_desc.bMaxPacketSize0 = 9;
+		break;
+	default:
+		udev->dev_desc.bMaxPacketSize0 = 8;
+		break;
+	}
+}
+
+/*
+ * 64-byte first GET_DESCRIPTOR in USB2 enumeration — enough for
+ * bMaxPacketSize0; full idProduct etc. come from the post-SET_ADDRESS read.
+ */
+#define USBH_GET_DESC_BUFSIZE 64U
+
+static int usbh_first_get_descriptor_device(struct usb_device *const udev,
+					    struct usb_device_descriptor *const desc)
+{
+	struct net_buf *buf;
+	int ret;
+
+	buf = usbh_xfer_buf_alloc(udev, USBH_GET_DESC_BUFSIZE);
+	if (buf == NULL) {
+		return -ENOMEM;
+	}
+
+	ret = usbh_req_desc(udev, USB_DESC_DEVICE, 0, 0, USBH_GET_DESC_BUFSIZE, buf);
+	if (ret == 0 && buf->len >= 8U) {
+		const size_t n = MIN((size_t)buf->len, sizeof(*desc));
+
+		memcpy(desc, buf->data, n);
+		if (n >= 4U) {
+			desc->bcdUSB = sys_le16_to_cpu(desc->bcdUSB);
+		}
+		if (n >= sizeof(struct usb_device_descriptor)) {
+			desc->idVendor = sys_le16_to_cpu(desc->idVendor);
+			desc->idProduct = sys_le16_to_cpu(desc->idProduct);
+			desc->bcdDevice = sys_le16_to_cpu(desc->bcdDevice);
+		}
+	} else if (ret == 0) {
+		ret = -EPROTO;
+	}
+
+	usbh_xfer_buf_free(udev, buf);
+
+	return ret;
+}
+
+#endif /* CONFIG_USBH_USB2_ENUM_SCHEME */
+
+static int alloc_device_address(struct usb_device *const udev, uint8_t *const addr)
+{
+	struct usbh_context *const uhs_ctx = udev->ctx;
+	int val;
+	int err;
+
+	usbh_host_lock(uhs_ctx);
+	for (unsigned int i = 1; i < 128; i++) {
+		err = sys_bitarray_test_and_set_bit(uhs_ctx->addr_ba, i, &val);
+		if (err) {
+			usbh_host_unlock(uhs_ctx);
+			return err;
+		}
+
+		if (val == 0) {
+			*addr = i;
+			usbh_host_unlock(uhs_ctx);
+			return 0;
+		}
+	}
+	usbh_host_unlock(uhs_ctx);
+
+	return -ENOENT;
+}
 
 static void release_device_address(struct usbh_context *const uhs_ctx, uint8_t addr)
 {
@@ -299,25 +385,123 @@ static void release_device_address(struct usbh_context *const uhs_ctx, uint8_t a
 	}
 }
 
-static int alloc_device_address(struct usb_device *const udev, uint8_t *const addr)
+static void usbh_clear_assigned_address(struct usb_device *const udev)
+{
+	if (udev == NULL || udev->addr == 0U) {
+		return;
+	}
+
+	release_device_address(udev->ctx, udev->addr);
+	udev->addr = 0U;
+	udev->state = USB_STATE_DEFAULT;
+
+}
+
+#if IS_ENABLED(CONFIG_USBH_USB2_ENUM_SCHEME) || CONFIG_USBH_POST_SET_CONFIGURATION_MS > 0
+/*
+ * Enumeration settle / retry delays. usbh_device_init() holds udev->mutex for
+ * the whole enumeration; k_msleep yields the CPU while still serializing access
+ * to the partially enumerated device. Control transfers complete on usbh_thread.
+ */
+static void usbh_enumeration_delay_ms(uint32_t ms)
+{
+	if (ms > 0U) {
+		k_msleep(ms);
+	}
+}
+#endif
+
+bool usbh_device_still_connected(const struct usb_device *udev)
+{
+	struct usbh_context *ctx;
+	struct usb_device *iter;
+	bool connected = false;
+
+	if (udev == NULL) {
+		return false;
+	}
+
+	ctx = udev->ctx;
+	if (ctx == NULL) {
+		return false;
+	}
+
+	usbh_host_lock(ctx);
+	SYS_DLIST_FOR_EACH_CONTAINER(&ctx->udevs, iter, node) {
+		if (iter == udev) {
+			connected = (udev->state == USB_STATE_CONFIGURED && udev->addr != 0U);
+			break;
+		}
+	}
+	usbh_host_unlock(ctx);
+
+	return connected;
+}
+
+static int usbh_assign_device_address(struct usb_device *const udev, uint8_t *const addr_out)
 {
 	struct usbh_context *const uhs_ctx = udev->ctx;
-	int val;
+	const struct device *hcd = uhs_ctx->dev;
+	uint8_t addr;
+	int prev;
 	int err;
 
-	for (unsigned int i = 1; i < 128; i++) {
-		err = sys_bitarray_test_and_set_bit(uhs_ctx->addr_ba, i, &val);
-		if (err) {
+	if (addr_out == NULL) {
+		return -EINVAL;
+	}
+
+	err = uhc_device_address(hcd, udev, &addr);
+	if (err == -ENOTSUP) {
+		err = alloc_device_address(udev, &addr);
+		if (err != 0) {
 			return err;
 		}
 
-		if (val == 0) {
-			*addr = i;
-			return 0;
+		err = usbh_req_set_address(udev, addr);
+		if (err != 0) {
+			release_device_address(uhs_ctx, addr);
+			return err;
 		}
+		goto assigned;
 	}
 
-	return -ENOENT;
+	if (err != 0) {
+		return err;
+	}
+
+	if (addr == 0U) {
+		return -EIO;
+	}
+
+	usbh_host_lock(uhs_ctx);
+	err = sys_bitarray_test_and_set_bit(uhs_ctx->addr_ba, addr, &prev);
+	if (err != 0) {
+		usbh_host_unlock(uhs_ctx);
+		return err;
+	}
+
+	if (prev != 0) {
+		usbh_host_unlock(uhs_ctx);
+		/*
+		 * PR1 requires a successful uhc_device_address() to report a
+		 * unique address in 1..127 (@a assigned_addr valid only on 0).
+		 * A set host bitmap bit is an invariant violation, not a normal
+		 * duplicate-assignment path; disconnect must use uhc_device_free().
+		 */
+		LOG_ERR("HCD assigned address %u but addr bitmap already set", addr);
+		return -EBUSY;
+	}
+	usbh_host_unlock(uhs_ctx);
+
+	LOG_DBG("usbh: HCD assigned USB address %u", addr);
+
+assigned:
+
+	udev->addr = addr;
+	udev->state = USB_STATE_ADDRESSED;
+	*addr_out = addr;
+
+	return 0;
 }
 
 enum ep_op {
@@ -837,6 +1021,20 @@ struct usb_device *usbh_device_get_root(struct usbh_context *const ctx)
 	return ctx->root;
 }
 
+static int usbh_device_init_attach(struct usb_device *const udev)
+{
+	struct usbh_context *const uhs_ctx = udev->ctx;
+	int err;
+
+	err = uhc_device_alloc(uhs_ctx->dev, udev);
+	if (err != 0) {
+		LOG_ERR("Failed to allocate HCD device state");
+		return err;
+	}
+
+	return 0;
+}
+
 int usbh_device_init(struct usb_device *const udev)
 {
 	struct usbh_context *const uhs_ctx = udev->ctx;
@@ -852,6 +1050,11 @@ int usbh_device_init(struct usb_device *const udev)
 	if (err) {
 		LOG_ERR("Failed to lock USB device");
 		return err;
+	}
+
+	err = usbh_device_init_attach(udev);
+	if (err != 0) {
+		goto error;
 	}
 
 	if (usbh_device_is_root(uhs_ctx, udev)) {
