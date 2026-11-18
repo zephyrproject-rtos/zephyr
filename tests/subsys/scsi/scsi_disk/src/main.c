@@ -490,7 +490,9 @@ ZTEST(scsi_disk, test_mock_malformed_write_rejected)
 struct between_chunk_sync {
 	struct k_sem chunk1_reached;
 	struct k_sem read_done;
+	struct k_sem unregister_done;
 	int read_ret;
+	int unregister_ret;
 };
 
 static K_THREAD_STACK_DEFINE(remover_thread_stack, REMOVER_THREAD_STACK_SIZE);
@@ -509,6 +511,19 @@ static void remover_thread_fn(void *p1, void *p2, void *p3)
 
 	(void)k_sem_take(&sync->chunk1_reached, K_FOREVER);
 	scsi_device_mark_removed(&g_mock.sdev);
+}
+
+static void unregister_thread_fn(void *p1, void *p2, void *p3)
+{
+	struct between_chunk_sync *sync = p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	(void)k_sem_take(&sync->chunk1_reached, K_FOREVER);
+	scsi_device_mark_removed(&g_mock.sdev);
+	sync->unregister_ret = scsi_disk_unregister(&g_mock.disk);
+	k_sem_give(&sync->unregister_done);
 }
 
 static void reader_thread_fn(void *p1, void *p2, void *p3)
@@ -623,7 +638,51 @@ ZTEST(scsi_disk, test_read_fails_when_removed_between_chunks)
 	zassert_equal(0x11U, multi_chunk_buf[0]);
 
 	g_mock.chunk1_reached = NULL;
-	scsi_disk_unregister(&g_mock.disk);
+	zassert_ok(scsi_disk_unregister(&g_mock.disk));
+}
+
+ZTEST(scsi_disk, test_unregister_during_active_read)
+{
+	struct between_chunk_sync sync;
+	int ret;
+
+	k_sem_init(&sync.chunk1_reached, 0, 1);
+	k_sem_init(&sync.read_done, 0, 1);
+	k_sem_init(&sync.unregister_done, 0, 1);
+	sync.read_ret = -EFAULT;
+	sync.unregister_ret = -EFAULT;
+
+	mock_setup(&g_mock);
+	memset(multi_chunk_buf, 0xFFU, sizeof(multi_chunk_buf));
+	g_mock.image[0] = 0x22U;
+	g_mock.sdev.block_count = MULTI_CHUNK_SECTORS + 64U;
+	g_mock.read_calls = 0U;
+	g_mock.chunk1_reached = &sync.chunk1_reached;
+
+	ret = scsi_disk_register(&g_mock.disk, &g_mock.sdev, DISK_NAME);
+	zassert_ok(ret);
+
+	k_thread_create(&reader_thread, reader_thread_stack,
+			K_THREAD_STACK_SIZEOF(reader_thread_stack), reader_thread_fn, &sync, NULL,
+			NULL, K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+	k_thread_create(&remover_thread, remover_thread_stack,
+			K_THREAD_STACK_SIZEOF(remover_thread_stack), unregister_thread_fn, &sync,
+			NULL, NULL, K_PRIO_PREEMPT(2), 0, K_NO_WAIT);
+
+	(void)k_sem_take(&sync.unregister_done, K_FOREVER);
+	(void)k_sem_take(&sync.read_done, K_FOREVER);
+	k_thread_join(&reader_thread, K_FOREVER);
+	k_thread_join(&remover_thread, K_FOREVER);
+
+	zassert_ok(sync.unregister_ret);
+	zassert_false(g_mock.disk.registered);
+	/* In-flight read may finish the first chunk, fail mid-transfer, or
+	 * complete before removal.
+	 */
+	zassert_true(sync.read_ret <= 0, "read must not succeed after teardown started");
+	ret = disk_access_read(DISK_NAME, multi_chunk_buf, 0U, 1U);
+	zassert_true(ret < 0, "disk name must not resolve after unregister");
+	g_mock.chunk1_reached = NULL;
 }
 
 ZTEST(scsi_disk, test_read_stops_on_transport_error_mid_xfer)
@@ -667,7 +726,39 @@ ZTEST(scsi_disk, test_sector_count_exceeds_uint32)
 	ret = disk_access_ioctl(DISK_NAME, DISK_IOCTL_GET_SECTOR_COUNT, &sector_count);
 	zassert_equal(-ENOTSUP, ret);
 
-	scsi_disk_unregister(&g_mock.disk);
+	zassert_ok(scsi_disk_unregister(&g_mock.disk));
+}
+
+ZTEST(scsi_disk, test_unregister_idempotent)
+{
+	int ret;
+
+	mock_setup(&g_mock);
+	ret = scsi_disk_register(&g_mock.disk, &g_mock.sdev, DISK_NAME);
+	zassert_ok(ret);
+
+	zassert_ok(scsi_disk_unregister(&g_mock.disk));
+	zassert_ok(scsi_disk_unregister(&g_mock.disk));
+	zassert_false(g_mock.disk.registered);
+}
+
+ZTEST(scsi_disk, test_unregister_propagates_disk_access_error)
+{
+	int ret;
+
+	mock_setup(&g_mock);
+	ret = scsi_disk_register(&g_mock.disk, &g_mock.sdev, DISK_NAME);
+	zassert_ok(ret);
+
+	ret = disk_access_unregister(&g_mock.disk.info);
+	zassert_ok(ret);
+
+	ret = scsi_disk_unregister(&g_mock.disk);
+	zassert_equal(-EINVAL, ret);
+	zassert_true(g_mock.disk.registered, "scsi_disk stays registered on failure");
+
+	zassert_ok(disk_access_register(&g_mock.disk.info));
+	zassert_ok(scsi_disk_unregister(&g_mock.disk));
 }
 
 static void scsi_disk_after(void *fixture)
@@ -677,7 +768,7 @@ static void scsi_disk_after(void *fixture)
 	g_mock.chunk1_reached = NULL;
 
 	if (g_mock.disk.registered) {
-		scsi_disk_unregister(&g_mock.disk);
+		(void)scsi_disk_unregister(&g_mock.disk);
 	}
 }
 

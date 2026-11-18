@@ -69,8 +69,13 @@ struct scsi_disk {
  */
 int scsi_disk_register(struct scsi_disk *disk, struct scsi_device *sdev, const char *name);
 
-/** @brief Unregister a SCSI disk_access volume */
-void scsi_disk_unregister(struct scsi_disk *disk);
+/**
+ * @brief Unregister a SCSI disk_access volume
+ *
+ * @retval 0 Volume removed or already unregistered
+ * @retval negative errno from @ref disk_access_unregister on failure (registration retained)
+ */
+int scsi_disk_unregister(struct scsi_disk *disk);
 
 #ifdef __cplusplus
 }

@@ -427,14 +427,21 @@ int scsi_disk_register(struct scsi_disk *disk, struct scsi_device *sdev, const c
 	return 0;
 }
 
-void scsi_disk_unregister(struct scsi_disk *disk)
+int scsi_disk_unregister(struct scsi_disk *disk)
 {
-	if (disk == NULL || !disk->registered) {
-		return;
+	int ret;
+
+	if (disk == NULL) {
+		return -EINVAL;
 	}
 
-	if (disk_access_unregister(&disk->info) != 0) {
-		return;
+	if (!disk->registered) {
+		return 0;
+	}
+
+	ret = disk_access_unregister(&disk->info);
+	if (ret != 0) {
+		return ret;
 	}
 
 	disk->registered = false;
@@ -443,4 +450,6 @@ void scsi_disk_unregister(struct scsi_disk *disk)
 	disk->sector_count = 0U;
 	disk->info.name = NULL;
 	disk->info.ops = NULL;
+
+	return 0;
 }
