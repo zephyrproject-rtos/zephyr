@@ -39,7 +39,7 @@
 #ifdef CONFIG_ESP_FLASH_ASYNC_IPM
 #include <zephyr/drivers/ipm.h>
 #endif
-#if defined(CONFIG_ESP32_FLASH_ENCRYPTION) || defined(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+#ifdef CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
 #include "hal/cache_hal.h"
 #include "hal/mmu_hal.h"
 #include "rom/cache.h"
@@ -219,7 +219,7 @@ static int flash_esp32_erase_range(off_t address, size_t length)
 	return 0;
 }
 
-#if defined(CONFIG_ESP32_FLASH_ENCRYPTION) || defined(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+#ifdef CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
 #define FLASH_BUFFER_SIZE 32
 
 static bool aligned_flash_write(size_t dest_addr, const void *src, size_t size, bool erase);
@@ -459,7 +459,7 @@ static bool aligned_flash_erase(size_t addr, size_t size)
 
 	return true;
 }
-#endif /* CONFIG_ESP32_FLASH_ENCRYPTION || CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION */
+#endif /* CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION */
 
 #ifdef CONFIG_MCUBOOT
 #define READ_BUFFER_SIZE 32
@@ -545,7 +545,7 @@ static int flash_esp32_write(const struct device *dev, off_t address, const void
 
 	flash_esp32_sem_take(dev);
 
-#if defined(CONFIG_ESP32_FLASH_ENCRYPTION) || defined(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+#ifdef CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
 	bool erase = false;
 
 	if (esp_efuse_is_flash_encryption_enabled()) {
@@ -561,7 +561,7 @@ static int flash_esp32_write(const struct device *dev, off_t address, const void
 	}
 #else
 	ret = flash_esp32_write_check_enc(address, buffer, length);
-#endif /* CONFIG_ESP32_FLASH_ENCRYPTION || CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION */
+#endif /* CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION */
 
 	flash_esp32_sem_give(dev);
 
@@ -579,7 +579,7 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 
 	flash_esp32_sem_take(dev);
 
-#if defined(CONFIG_ESP32_FLASH_ENCRYPTION) || defined(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+#ifdef CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
 	if (!aligned_flash_erase(start, len)) {
 		ret = -EIO;
 	}
@@ -616,7 +616,7 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 	}
 #else
 	ret = flash_esp32_erase_range(start, len);
-#endif /* CONFIG_ESP32_FLASH_ENCRYPTION || CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION */
+#endif /* CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION */
 
 	flash_esp32_sem_give(dev);
 
