@@ -48,10 +48,13 @@ config USBH_MAX_UHC_MSG
 	  Maximum number of UHC events that can be queued.
 
 rsource "Kconfig.usbip"
+rsource "Kconfig.msc"
 rsource "class/Kconfig"
 
 config USBH_STACK_SIZE
 	int "USB host stack thread stack size"
+	default 8192 if USBH_MSC_DISK_PARTITION
+	default 4096 if USBH_MSC_DISK
 	default 1024
 	help
 	  Stack size in bytes for the USB host worker threads (main and bus).
