@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: heltec_wifi_lora32_v4
+  full_name: WiFi LoRa 32 (V4)
+  vendor: heltec
+  socs:
+    - name: esp32s3
