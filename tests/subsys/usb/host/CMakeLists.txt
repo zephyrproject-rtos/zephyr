@@ -28,4 +28,8 @@ target_sources(app PRIVATE
   src/header_include_ch9_hub.c
   src/header_include_hub.c
   src/header_include_hub_ch9.c
+  src/xhci_in_bytes.c
+  src/xhci_ep_interval.c
+  src/xhci_bulk_staging_limits.c
+  src/xhci_evt_cycle.c
 )
