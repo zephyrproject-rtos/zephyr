@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <dt-bindings/adc/adc.h>
-#include <dt-bindings/adc/mchp_pic32ck_gc_adc.h>
-
 / {
 	zephyr,user {
 		io-channels = <&adc0 0>;

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Connect the PA04(EXT1 pin 3) to VCC for the test */
+/* Connect the PA04 (EXT1 Pin 3) to VCC for the test */
 
 / {
 	zephyr,user {

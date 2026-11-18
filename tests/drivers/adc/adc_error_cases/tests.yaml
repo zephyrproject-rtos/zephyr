@@ -34,3 +34,4 @@ tests:
       - pic32ck_gc01_cult
       - pic32cz_ca80_cult
       - pic32cz_ca90_cult
+      - pic32ck_gc01_cult
