@@ -8,11 +8,14 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/usb/usbh.h>
+#include <zephyr/usb/usbh_hcd.h>
 #include <zephyr/usb/usb_ch9.h>
+#include <zephyr/drivers/usb/uhc.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/net_buf.h>
 
 #include "usbh_device.h"
+#include "usbh_device_lifecycle.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(usbh_ch9, CONFIG_USBH_LOG_LEVEL);
@@ -66,6 +69,13 @@ int usbh_req_setup(struct usb_device *const udev,
 	struct uhc_transfer *xfer;
 	uint8_t ep = usb_reqtype_is_to_device(&req) ? 0x00 : 0x80;
 	int ret;
+	bool op_held = false;
+
+	ret = usbh_device_op_get(udev);
+	if (ret != 0) {
+		return ret;
+	}
+	op_held = true;
 
 	k_mutex_lock(&ch9_req_lock, K_FOREVER);
 
@@ -94,7 +104,7 @@ int usbh_req_setup(struct usb_device *const udev,
 	/* A transfer left behind by a failed cancellation may still signal. */
 	k_sem_reset(&ch9_req_sync);
 
-	ret = usbh_xfer_enqueue(udev, xfer);
+	ret = usbh_xfer_enqueue_outer_held(udev, xfer);
 	if (ret) {
 		goto buf_alloc_err;
 	}
@@ -121,11 +131,23 @@ int usbh_req_setup(struct usb_device *const udev,
 
 	ret = xfer->err;
 
+	if (ret != 0 && ret != -ECONNRESET) {
+		enum uhc_ep_recovery_reason reason = (ret == -EPIPE)
+							     ? UHC_EP_RECOVERY_CLEAR_HALT
+							     : UHC_EP_RECOVERY_TRANSPORT_RESET;
+
+		(void)usbh_endpoint_recover(udev, ep, reason);
+	}
+
 buf_alloc_err:
 	(void)uhc_xfer_unref(xfer);
 
 unlock:
 	k_mutex_unlock(&ch9_req_lock);
+
+	if (op_held) {
+		usbh_device_op_put(udev);
+	}
 
 	return ret;
 }
@@ -190,8 +212,12 @@ int usbh_req_desc_cfg(struct usb_device *const udev,
 
 	ret = usbh_req_desc(udev, type, index, 0, wLength, buf);
 	if (ret == 0) {
-		memcpy(desc, buf->data, len);
-		desc->wTotalLength = sys_le16_to_cpu(desc->wTotalLength);
+		if (buf->len < len) {
+			ret = -EMSGSIZE;
+		} else {
+			memcpy(desc, buf->data, len);
+			desc->wTotalLength = sys_le16_to_cpu(desc->wTotalLength);
+		}
 	}
 
 	usbh_xfer_buf_free(udev, buf);
@@ -199,11 +225,36 @@ int usbh_req_desc_cfg(struct usb_device *const udev,
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_ZTEST)
+/**
+ * Test hook: return 0 to replace usbh_req_set_address() with
+ * usbh_test_set_address_inject_ret (see address_state.c).
+ */
+__weak int usbh_test_set_address_inject(struct usb_device *udev, uint8_t addr)
+{
+	ARG_UNUSED(udev);
+	ARG_UNUSED(addr);
+
+	return -ENOTSUP;
+}
+
+extern int usbh_test_set_address_inject_ret;
+#endif
+
 int usbh_req_set_address(struct usb_device *const udev,
 			 const uint8_t addr)
 {
 	const uint8_t bmRequestType = USB_REQTYPE_DIR_TO_DEVICE << 7;
 	const uint8_t bRequest = USB_SREQ_SET_ADDRESS;
+
+#if IS_ENABLED(CONFIG_ZTEST)
+	int ret;
+
+	ret = usbh_test_set_address_inject(udev, addr);
+	if (ret == 0) {
+		return usbh_test_set_address_inject_ret;
+	}
+#endif
 
 	return usbh_req_setup(udev, bmRequestType, bRequest, addr, 0, 0, NULL);
 }

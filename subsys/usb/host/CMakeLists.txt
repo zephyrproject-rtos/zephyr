@@ -11,6 +11,8 @@ zephyr_library_sources(
   usbh_api.c
   usbh_device.c
   usbh_device_lifecycle.c
+  usbh_xfer_lifetime.c
+  usbh_xfer.c
   usbh_desc.c
   usbh_hcd.c
 )

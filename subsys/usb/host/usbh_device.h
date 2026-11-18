@@ -77,6 +77,10 @@ void usbh_device_disconnect(struct usbh_context *ctx, struct usb_device *udev);
 void usbh_device_disconnect_by_port(struct usbh_context *const uhs_ctx,
 				    struct usb_device *const hub, uint8_t hub_port);
 
+void usbh_device_disconnect_root_port(struct usbh_context *const ctx, uint8_t port);
+
+void usbh_device_disconnect_lowest_root(struct usbh_context *const ctx);
+
 int usbh_device_configuration_prefers(const struct usb_device *udev, const void *cfg_desc,
 				      uint16_t len);
 
@@ -124,26 +128,16 @@ static inline int usbh_xfer_free(const struct usb_device *udev, struct uhc_trans
 	return uhc_xfer_free(ctx->dev, xfer);
 }
 
-static inline void usbh_xfer_buf_free(const struct usb_device *udev,
-				      struct net_buf *const buf)
+static inline void usbh_xfer_buf_free(const struct usb_device *udev, struct net_buf *const buf)
 {
 	struct usbh_context *const ctx = udev->ctx;
 
 	uhc_xfer_buf_free(ctx->dev, buf);
 }
 
-static inline int usbh_xfer_enqueue(const struct usb_device *udev,
-				    struct uhc_transfer *const xfer)
-{
-	struct usbh_context *const ctx = udev->ctx;
-	int err;
+int usbh_xfer_enqueue(const struct usb_device *udev, struct uhc_transfer *const xfer);
 
-	if (!usbh_device_accepts_io(udev, &err)) {
-		return err;
-	}
-
-	return uhc_ep_enqueue(ctx->dev, xfer);
-}
+int usbh_xfer_enqueue_outer_held(const struct usb_device *udev, struct uhc_transfer *const xfer);
 
 static inline int usbh_xfer_dequeue(const struct usb_device *udev,
 				    struct uhc_transfer *const xfer)

@@ -51,10 +51,7 @@ static void dev_connected_handler(struct usbh_context *const ctx,
 		port = 1U;
 	}
 
-	udev = usbh_device_find_root_by_port(ctx, port);
-	if (udev != NULL) {
-		usbh_device_disconnect(ctx, udev);
-	}
+	usbh_device_disconnect_root_port(ctx, port);
 
 	udev = usbh_device_alloc_port(ctx, NULL, port);
 
@@ -83,19 +80,12 @@ static void dev_connected_handler(struct usbh_context *const ctx,
 
 static void dev_removed_handler(struct usbh_context *const ctx, const struct uhc_event *const event)
 {
-	struct usb_device *udev = NULL;
 	uint8_t port = event->port;
 
 	if (port != 0U) {
-		udev = usbh_device_find_root_by_port(ctx, port);
+		usbh_device_disconnect_root_port(ctx, port);
 	} else {
-		udev = usbh_device_get_root(ctx);
-	}
-
-	if (udev != NULL) {
-		usbh_device_disconnect(ctx, udev);
-	} else {
-		LOG_DBG("Spurious device removed event (port %u)", port);
+		usbh_device_disconnect_lowest_root(ctx);
 	}
 }
 

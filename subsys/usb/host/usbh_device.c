@@ -74,6 +74,47 @@ static struct usb_device *device_get_root_locked(struct usbh_context *const ctx)
 	return best;
 }
 
+static struct usb_device *disconnect_claim_locked(struct usbh_context *const ctx,
+						  struct usb_device *udev)
+{
+	if (udev == NULL) {
+		return NULL;
+	}
+
+	if (atomic_test_bit(&udev->lifecycle, USBH_DEV_LC_REMOVED)) {
+		return NULL;
+	}
+
+	if (!sys_dnode_is_linked(&udev->node)) {
+		return NULL;
+	}
+
+	if (!usbh_device_lifecycle_begin_disconnect(udev)) {
+		return NULL;
+	}
+
+	sys_dlist_remove(&udev->node);
+	ctx->root = device_get_root_locked(ctx);
+
+	return udev;
+}
+
+static void device_teardown_after_claim(struct usb_device *udev, bool notify)
+{
+	usbh_class_remove_all(udev);
+
+	usbh_device_lifecycle_wait_drained(udev);
+
+	if (notify) {
+		barrier_dmem_fence_full();
+		usbh_device_removed_notify(udev);
+	}
+
+	usbh_device_free(udev);
+
+	LOG_DBG("Device removed");
+}
+
 struct usb_device *usbh_device_alloc_port(struct usbh_context *const uhs_ctx,
 					  struct usb_device *hub, uint8_t hub_port)
 {
@@ -124,36 +165,75 @@ void usbh_device_disconnect(struct usbh_context *ctx, struct usb_device *udev)
 	k_mutex_unlock(&udev->mutex);
 
 	usbh_host_lock(ctx);
-	if (!sys_dnode_is_linked(&udev->node)) {
-		usbh_host_unlock(ctx);
-		return;
-	}
-
-	if (!usbh_device_lifecycle_begin_disconnect(udev)) {
-		usbh_host_unlock(ctx);
-		return;
-	}
-
-	sys_dlist_remove(&udev->node);
-	ctx->root = device_get_root_locked(ctx);
+	udev = disconnect_claim_locked(ctx, udev);
 	usbh_host_unlock(ctx);
 
-	usbh_class_remove_all(udev);
+	if (udev == NULL) {
+		return;
+	}
 
-	barrier_dmem_fence_full();
-	usbh_device_removed_notify(udev);
-	usbh_device_free(udev);
+	device_teardown_after_claim(udev, true);
+}
 
-	LOG_DBG("Device removed");
+void usbh_device_disconnect_lowest_root(struct usbh_context *const ctx)
+{
+	struct usb_device *udev;
+
+	if (ctx == NULL) {
+		return;
+	}
+
+	usbh_host_lock(ctx);
+	udev = device_get_root_locked(ctx);
+	udev = disconnect_claim_locked(ctx, udev);
+	usbh_host_unlock(ctx);
+
+	if (udev != NULL) {
+		device_teardown_after_claim(udev, true);
+	}
+}
+
+void usbh_device_disconnect_root_port(struct usbh_context *const ctx, uint8_t port)
+{
+	struct usb_device *udev;
+
+	if (ctx == NULL || port == 0U) {
+		return;
+	}
+
+	usbh_host_lock(ctx);
+	udev = device_find_root_by_port_locked(ctx, port);
+	udev = disconnect_claim_locked(ctx, udev);
+	usbh_host_unlock(ctx);
+
+	if (udev != NULL) {
+		device_teardown_after_claim(udev, true);
+	}
 }
 
 void usbh_device_disconnect_by_port(struct usbh_context *const uhs_ctx,
 				    struct usb_device *const hub, const uint8_t hub_port)
 {
-	struct usb_device *udev = usbh_device_find_by_port(uhs_ctx, hub, hub_port);
+	struct usb_device *udev;
+	struct usb_device *found = NULL;
 
-	if (udev != NULL) {
-		usbh_device_disconnect(uhs_ctx, udev);
+	if (uhs_ctx == NULL) {
+		return;
+	}
+
+	usbh_host_lock(uhs_ctx);
+	SYS_DLIST_FOR_EACH_CONTAINER(&uhs_ctx->udevs, udev, node) {
+		if (udev->hub == hub && udev->hub_port == hub_port) {
+			found = udev;
+			break;
+		}
+	}
+
+	found = disconnect_claim_locked(uhs_ctx, found);
+	usbh_host_unlock(uhs_ctx);
+
+	if (found != NULL) {
+		device_teardown_after_claim(found, true);
 	}
 }
 
@@ -186,6 +266,8 @@ void usbh_device_free(struct usb_device *const udev)
 	if (atomic_test_bit(&udev->lifecycle, USBH_DEV_LC_REMOVED)) {
 		return;
 	}
+
+	__ASSERT(atomic_get(&udev->active_ops) == 0, "active_ops must be zero before free");
 
 	usbh_device_lifecycle_mark_removed(udev);
 
@@ -1096,6 +1178,7 @@ static int usbh_device_init_attach(struct usb_device *const udev)
 	struct usbh_context *const uhs_ctx = udev->ctx;
 	int err;
 
+	/* Root-tier: full bus reset. Hub children: hub class resets the port. */
 	err = uhc_device_alloc(uhs_ctx->dev, udev);
 	if (err != 0) {
 		LOG_ERR("Failed to allocate HCD device state");
@@ -1103,14 +1186,20 @@ static int usbh_device_init_attach(struct usb_device *const udev)
 	}
 
 	if (udev->hub == NULL) {
+		err = usbh_device_op_get(udev);
+		if (err != 0) {
+			return err;
+		}
+
 		LOG_DBG("usbh: about to uhc_root_default_state_reset()");
 		err = uhc_root_default_state_reset(uhs_ctx->dev, udev);
+		usbh_device_op_put(udev);
 		if (err) {
 			LOG_ERR("Failed to signal bus reset");
 			return err;
 		}
 	} else {
-		LOG_DBG("hub child on port %u (skip uhc_bus_reset)", udev->hub_port);
+		LOG_DBG("usbh: hub child on port %u (skip uhc_bus_reset)", udev->hub_port);
 	}
 
 	return 0;
@@ -1214,8 +1303,13 @@ static int usbh_device_init_usb2(struct usb_device *const udev)
 	if (udev->hub == NULL) {
 		struct usbh_context *const uhs_ctx = udev->ctx;
 
+		err = usbh_device_op_get(udev);
+		if (err != 0) {
+			return err;
+		}
 		LOG_DBG("usbh: second uhc_root_default_state_reset()");
 		err = uhc_root_default_state_reset(uhs_ctx->dev, udev);
+		usbh_device_op_put(udev);
 		if (err) {
 			LOG_ERR("Second bus reset failed");
 			return err;
@@ -1421,16 +1515,17 @@ int usbh_device_connect(struct usbh_context *const ctx,
 
 	err = usbh_device_init(udev);
 	if (err != 0) {
+		struct usb_device *claimed;
+
 		LOG_ERR("Failed to init new USB device");
 
 		usbh_host_lock(ctx);
-		if (sys_dnode_is_linked(&udev->node)) {
-			sys_dlist_remove(&udev->node);
-		}
-		ctx->root = device_get_root_locked(ctx);
+		claimed = disconnect_claim_locked(ctx, udev);
 		usbh_host_unlock(ctx);
 
-		usbh_device_free(udev);
+		if (claimed != NULL) {
+			device_teardown_after_claim(claimed, false);
+		}
 		return err;
 	}
 

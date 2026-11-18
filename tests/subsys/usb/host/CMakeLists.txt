@@ -12,4 +12,4 @@ target_include_directories(app PRIVATE include)
 target_include_directories(app PRIVATE ${ZEPHYR_BASE}/tests/subsys/usb/host/common)
 target_include_directories(app PRIVATE ${ZEPHYR_BASE}/subsys/usb/host)
 
-target_sources(app PRIVATE src/main.c src/class.c)
+target_sources(app PRIVATE src/main.c src/class.c src/usbh_test_ch9_stubs.c)
