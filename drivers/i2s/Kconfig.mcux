@@ -9,6 +9,7 @@ menuconfig I2S_MCUX_SAI
 	depends on DT_HAS_NXP_MCUX_I2S_ENABLED
 	select DMA
 	select PINCTRL
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable I2S support on the I.MX family of processors.
 

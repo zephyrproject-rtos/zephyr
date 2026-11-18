@@ -12,6 +12,7 @@
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
 #include <zephyr/dt-bindings/clock/nrf-auxpll.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
@@ -112,6 +113,7 @@ struct tdm_drv_cfg {
 		PCLK,
 		ACLK
 	} sck_src, mck_src;
+	struct i2s_fallback *fallback;
 };
 
 struct tdm_drv_data {
@@ -1223,12 +1225,32 @@ static int data_init(const struct device *dev)
 	return err;
 }
 
+#if CONFIG_I2S_RTIO
+static void tdm_nrf_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct tdm_drv_cfg *drv_cfg = dev->config;
+
+	i2s_fallback_iodev_submit(drv_cfg->fallback, iodev_sqe);
+}
+
+static void tdm_nrf_iodev_cancel(const struct device *dev)
+{
+	const struct tdm_drv_cfg *drv_cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(drv_cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 	.configure = tdm_nrf_configure,
 	.config_get = tdm_nrf_config_get,
 	.read = tdm_nrf_read,
 	.write = tdm_nrf_write,
 	.trigger = tdm_nrf_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = tdm_nrf_iodev_submit,
+	.iodev_cancel = tdm_nrf_iodev_cancel,
+#endif
 };
 
 #define TDM(idx)             DT_NODELABEL(tdm##idx)
@@ -1237,6 +1259,7 @@ static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 #define PCLK_NODE(idx)       DT_CLOCKS_CTLR(TDM(idx))
 
 #define TDM_NRF_DEVICE(idx)                                                                        \
+	I2S_FALLBACK_DEFINE(fallback##idx, 4);                                                     \
 	static tdm_ctrl_t tdm##idx##data;                                                          \
 	static struct tdm_buf tx_msgs##idx[CONFIG_I2S_NRF_TDM_TX_BLOCK_COUNT];                     \
 	static struct tdm_buf rx_msgs##idx[CONFIG_I2S_NRF_TDM_RX_BLOCK_COUNT];                     \
@@ -1259,6 +1282,7 @@ static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 		.p_reg = NRF_TDM##idx,                                                             \
 		.control_data = &tdm##idx##data,                                                   \
 		.mem_reg = DMM_DEV_TO_REG(TDM(idx)),                                               \
+		.fallback = &fallback##idx,                                                        \
 	};                                                                                         \
 	static struct tdm_drv_data tdm_nrf_data##idx;                                              \
 	static int tdm_nrf_init##idx(const struct device *dev)                                     \
@@ -1275,6 +1299,7 @@ static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 		k_msgq_init(&tdm_nrf_data##idx.rx_queue, (char *)rx_msgs##idx,                     \
 			    sizeof(struct tdm_buf), ARRAY_SIZE(rx_msgs##idx));                     \
 		clock_manager_init(dev);                                                           \
+		i2s_fallback_init(tdm_nrf_cfg##idx.fallback, DEVICE_DT_GET(TDM(idx)));             \
 		return 0;                                                                          \
 	}                                                                                          \
 	BUILD_ASSERT((TDM_SCK_CLK_SRC(idx) != ACLK && TDM_MCK_CLK_SRC(idx) != ACLK) || \

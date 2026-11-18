@@ -6,6 +6,7 @@
 #define DT_DRV_COMPAT adi_max32_i2s
 
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/device.h>
@@ -53,6 +54,7 @@ struct i2s_max32_cfg {
 	const struct device *clock;
 	struct max32_perclk perclk;
 	const uint32_t i2s_clk_freq;
+	struct i2s_fallback *fallback;
 };
 
 /*
@@ -740,12 +742,32 @@ static const struct i2s_config *i2s_max32_config_get(const struct device *dev,
 	return &stream_data->i2s_cfg;
 }
 
+#if CONFIG_I2S_RTIO
+static void i2s_max32_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_max32_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void i2s_max32_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_max32_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_max32_driver_api) = {
 	.read = i2s_max32_read,
 	.write = i2s_max32_write,
 	.configure = i2s_max32_configure,
 	.config_get = i2s_max32_config_get,
 	.trigger = i2s_max32_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_max32_iodev_submit,
+	.iodev_cancel = i2s_max32_iodev_cancel,
+#endif
 };
 
 static int i2s_max32_init(const struct device *dev)
@@ -768,6 +790,8 @@ static int i2s_max32_init(const struct device *dev)
 	if (err < 0) {
 		return err;
 	}
+
+	i2s_fallback_init(config->fallback, dev);
 
 	return 0;
 }
@@ -802,6 +826,8 @@ static int i2s_max32_init(const struct device *dev)
 	}
 
 #define I2S_MAX32_INIT(n)                                                                          \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##n, __nocache_noinit, __nocache_noinit, 4);           \
+                                                                                                   \
 	PINCTRL_DT_DEFINE(DT_DRV_INST(n));                                                         \
                                                                                                    \
 	I2S_MAX32_STREAM_DATA_CREATE_AND_INIT(n, tx);                                              \
@@ -815,6 +841,7 @@ static int i2s_max32_init(const struct device *dev)
 		.perclk.bus = DT_INST_CLOCKS_CELL(n, offset),                                      \
 		.perclk.bit = DT_INST_CLOCKS_CELL(n, bit),                                         \
 		.i2s_clk_freq = DT_INST_PROP(n, i2s_clk_frequency),                                \
+		.fallback = &fallback##n,                                                          \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, i2s_max32_init, NULL, NULL, &i2s_max32_cfg_##n, POST_KERNEL,      \
 			      CONFIG_I2S_INIT_PRIORITY, &i2s_max32_driver_api);

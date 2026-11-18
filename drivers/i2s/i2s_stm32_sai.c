@@ -10,6 +10,7 @@
 #include <string.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/dma/dma_stm32.h>
 #include <soc.h>
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
@@ -84,6 +85,7 @@ struct stm32_sai_sub_cfg {
 	enum i2s_dir dir;
 
 	const struct device *controller;
+	struct i2s_fallback *fallback;
 };
 
 struct stm32_sai_cfg {
@@ -542,6 +544,8 @@ static int sai_sub_init(const struct device *dev)
 
 	/* State set to not ready until successfully configured */
 	stream->state = I2S_STATE_NOT_READY;
+
+	i2s_fallback_init(sub_cfg->fallback, dev);
 
 	return 0;
 }
@@ -1126,12 +1130,32 @@ static const struct i2s_config *stm32_sai_sub_conf_get(const struct device *dev,
 	return NULL;
 }
 
+#if CONFIG_I2S_RTIO
+static void stm32_sai_sub_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct stm32_sai_sub_cfg *sub_cfg = dev->config;
+
+	i2s_fallback_iodev_submit(sub_cfg->fallback, iodev_sqe);
+}
+
+static void stm32_sai_sub_iodev_cancel(const struct device *dev)
+{
+	const struct stm32_sai_sub_cfg *sub_cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(sub_cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 	.configure = stm32_sai_sub_conf,
 	.trigger = stm32_sai_sub_trigger,
 	.write = stm32_sai_sub_write,
 	.read = stm32_sai_sub_read,
 	.config_get = stm32_sai_sub_conf_get,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = stm32_sai_sub_iodev_submit,
+	.iodev_cancel = stm32_sai_sub_iodev_cancel,
+#endif
 };
 
 #define SAI_FIFO_THRESHOLD(node) sai_fifo_threshold[DT_ENUM_IDX(node, fifo_threshold)]
@@ -1153,6 +1177,7 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 	}
 
 #define SAI_SUB_INIT(node)                                                                         \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##node, __nocache_noinit, __noinit, 4);                \
 	PINCTRL_DT_DEFINE(node);                                                                   \
                                                                                                    \
 	static struct stm32_sai_sub_data sub_data_##node = {                                       \
@@ -1176,6 +1201,7 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 		.synchronous = DT_PROP(node, synchronous),                                         \
 		.controller = DEVICE_DT_GET(DT_PARENT(node)),                                      \
 		.dir = COND_CODE_1(DT_DMAS_HAS_NAME(node, tx), (I2S_DIR_TX), (I2S_DIR_RX)),        \
+		.fallback = &fallback##node,                                                       \
 	};                                                                                         \
 	DEVICE_DT_DEFINE(node, &sai_sub_init, NULL, &sub_data_##node, &sub_cfg_##node,             \
 			 POST_KERNEL, CONFIG_I2S_INIT_PRIORITY, &i2s_stm32_sai_api);               \

@@ -8,6 +8,7 @@
 #define DT_DRV_COMPAT infineon_i2s
 
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control/clock_control_ifx_cat1.h>
 #include <zephyr/dt-bindings/clock/ifx_clock_source_common.h>
@@ -40,6 +41,7 @@ struct ifx_i2s_config {
 	uint32_t tx_irq_num;
 	uint32_t rx_irq_num;
 	void (*irq_config_func)(const struct device *dev);
+	struct i2s_fallback *fallback;
 };
 
 struct queue_item {
@@ -933,6 +935,8 @@ static int i2s_init(const struct device *dev)
 		(void)Cy_AudioTDM_ReadRxData(tdm_rx);
 	}
 
+	i2s_fallback_init(config->fallback, dev);
+
 	LOG_DBG("Device %s inited", dev->name);
 
 	return 0;
@@ -1007,12 +1011,32 @@ static void i2s_rx_isr(const struct device *dev)
 	Cy_AudioTDM_ClearRxInterrupt(tdm_rx, rx_int_status);
 }
 
+#if CONFIG_I2S_RTIO
+static void ifx_i2s_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct ifx_i2s_config *config = dev->config;
+
+	i2s_fallback_iodev_submit(config->fallback, iodev_sqe);
+}
+
+static void ifx_i2s_iodev_cancel(const struct device *dev)
+{
+	const struct ifx_i2s_config *config = dev->config;
+
+	i2s_fallback_iodev_cancel(config->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, ifx_i2s_api) = {
 	.configure = ifx_i2s_configure,
 	.config_get = ifx_i2s_config_get,
 	.read = ifx_i2s_read,
 	.write = ifx_i2s_write,
 	.trigger = ifx_i2s_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = ifx_i2s_iodev_submit,
+	.iodev_cancel = ifx_i2s_iodev_cancel,
+#endif
 };
 
 #define I2S_PERI_CLOCK_INFO(n)                                                                     \
@@ -1044,6 +1068,8 @@ static DEVICE_API(i2s, ifx_i2s_api) = {
 		(NULL))},
 
 #define IFX_I2S_INIT(index)                                                                        \
+                                                                                                   \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##index, __nocache_noinit, __nocache_noinit, 4);       \
                                                                                                    \
 	static void ifx_i2s_irq_config_func_##index(const struct device *dev)                      \
 	{                                                                                          \
@@ -1112,7 +1138,8 @@ static DEVICE_API(i2s, ifx_i2s_api) = {
                                                                                                    \
 		.rx_irq_num = DT_INST_IRQN_BY_IDX(index, 0),                                       \
 		.tx_irq_num = DT_INST_IRQN_BY_IDX(index, 1),                                       \
-		.irq_config_func = ifx_i2s_irq_config_func_##index};                               \
+		.irq_config_func = ifx_i2s_irq_config_func_##index,                                \
+		.fallback = &fallback##index};                                                     \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(index, &i2s_init, NULL, &i2s_data_##index, &i2s_config_##index,      \
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &ifx_i2s_api);

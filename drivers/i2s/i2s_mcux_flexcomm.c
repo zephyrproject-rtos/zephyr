@@ -9,6 +9,7 @@
 #include <string.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/clock_control.h>
 #include <fsl_i2s.h>
 #include <fsl_dma.h>
@@ -26,6 +27,7 @@ struct i2s_mcux_config {
 	clock_control_subsys_t clock_subsys;
 	void (*irq_config)(const struct device *dev);
 	const struct pinctrl_dev_config *pincfg;
+	struct i2s_fallback *fallback;
 };
 
 struct i2s_mcux_stream {
@@ -906,12 +908,32 @@ static int i2s_mcux_write(const struct device *dev, void *mem_block, size_t size
 	return ret;
 }
 
+#if CONFIG_I2S_RTIO
+static void i2s_mcux_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_mcux_config *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void i2s_mcux_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_mcux_config *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 	.configure = i2s_mcux_configure,
 	.config_get = i2s_mcux_config_get,
 	.read = i2s_mcux_read,
 	.write = i2s_mcux_write,
 	.trigger = i2s_mcux_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_mcux_iodev_submit,
+	.iodev_cancel = i2s_mcux_iodev_cancel,
+#endif
 };
 
 static void i2s_mcux_isr(const struct device *dev)
@@ -1012,10 +1034,20 @@ static int i2s_mcux_pm_action(const struct device *dev, enum pm_device_action ac
 
 static int i2s_mcux_init(const struct device *dev)
 {
+	const struct i2s_mcux_config *cfg = dev->config;
+	int ret;
+
 	/* Rest of the init is done from the PM_DEVICE_TURN_ON action
 	 * which is invoked by pm_device_driver_init().
 	 */
-	return pm_device_driver_init(dev, i2s_mcux_pm_action);
+	ret = pm_device_driver_init(dev, i2s_mcux_pm_action);
+	if (ret < 0) {
+		return ret;
+	}
+
+	i2s_fallback_init(cfg->fallback, dev);
+
+	return 0;
 }
 
 #define I2S_DMA_CHANNELS(id)                                                                       \
@@ -1042,6 +1074,7 @@ static int i2s_mcux_init(const struct device *dev)
 	       }}
 
 #define I2S_MCUX_FLEXCOMM_DEVICE(id)                                                               \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##id, __nocache_noinit, __nocache_noinit, 4);          \
 	PINCTRL_DT_INST_DEFINE(id);                                                                \
 	static void i2s_mcux_config_func_##id(const struct device *dev);                           \
 	static const struct i2s_mcux_config i2s_mcux_config_##id = {                               \
@@ -1050,6 +1083,7 @@ static int i2s_mcux_init(const struct device *dev)
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(id, name),             \
 		.irq_config = i2s_mcux_config_func_##id,                                           \
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(id),                                      \
+		.fallback = &fallback##id,                                                         \
 	};                                                                                         \
 	static struct i2s_mcux_data i2s_mcux_data_##id = {I2S_DMA_CHANNELS(id)};                   \
 	PM_DEVICE_DT_INST_DEFINE(id, i2s_mcux_pm_action);                                          \

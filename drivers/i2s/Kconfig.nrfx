@@ -3,11 +3,11 @@
 
 menuconfig I2S_NRFX
 	bool "nRF I2S nrfx driver"
-	default y
+	default y if !I2S_RTIO || I2S_RTIO_DEFAULT_FALLBACK
 	depends on DT_HAS_NORDIC_NRF_I2S_ENABLED
-	depends on !I2S_RTIO
 	select NRFX_I2S
 	select PINCTRL
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable support for nrfx I2S driver for nRF MCU series.
 
@@ -33,7 +33,7 @@ endif # I2S_NRFX
 
 config I2S_NRFX_RTIO
 	bool "nRF I2S NRFX RTIO device driver"
-	default y
+	default y if !I2S_RTIO_DEFAULT_FALLBACK
 	depends on DT_HAS_NORDIC_NRF_I2S_ENABLED
 	depends on I2S_RTIO
 	select NRFX_I2S
@@ -43,11 +43,11 @@ config I2S_NRFX_RTIO
 
 menuconfig I2S_NRF_TDM
 	bool "nRF TDM driver"
-	default y
+	default y if !I2S_RTIO || I2S_RTIO_DEFAULT_FALLBACK
 	depends on DT_HAS_NORDIC_NRF_TDM_ENABLED
-	depends on !I2S_RTIO
 	select CLOCK_CONTROL
 	select PINCTRL
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable support for TDM driver for nRF MCU series.
 
@@ -65,7 +65,7 @@ endif # I2S_NRF_TDM
 
 config I2S_NRFX_TDM_RTIO
 	bool "nRF TDM NRFX RTIO device driver"
-	default y
+	default y if !I2S_RTIO_DEFAULT_FALLBACK
 	depends on DT_HAS_NORDIC_NRF_TDM_ENABLED
 	depends on I2S_RTIO
 	select NRFX_TDM

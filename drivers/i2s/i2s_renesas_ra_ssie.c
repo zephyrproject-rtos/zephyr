@@ -11,6 +11,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/util.h>
@@ -32,6 +33,7 @@ struct renesas_ra_ssie_config {
 	const struct device *clock_dev;
 	const struct clock_control_ra_subsys_cfg clock_subsys;
 	const struct device *audio_clock_dev;
+	struct i2s_fallback *fallback;
 };
 
 struct renesas_ra_ssie_stream {
@@ -1162,8 +1164,27 @@ static int i2s_renesas_ra_ssie_init(const struct device *dev)
 		return ret;
 	}
 
+	i2s_fallback_init(config->fallback, dev);
+
 	return 0;
 }
+
+#if CONFIG_I2S_RTIO
+static void i2s_renesas_ra_ssie_iodev_submit(const struct device *dev,
+					     struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct renesas_ra_ssie_config *config = dev->config;
+
+	i2s_fallback_iodev_submit(config->fallback, iodev_sqe);
+}
+
+static void i2s_renesas_ra_ssie_iodev_cancel(const struct device *dev)
+{
+	const struct renesas_ra_ssie_config *config = dev->config;
+
+	i2s_fallback_iodev_cancel(config->fallback);
+}
+#endif
 
 static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 	.configure = i2s_renesas_ra_ssie_configure,
@@ -1171,6 +1192,10 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 	.read = i2s_renesas_ra_ssie_read,
 	.write = i2s_renesas_ra_ssie_write,
 	.trigger = i2s_renesas_ra_ssie_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_renesas_ra_ssie_iodev_submit,
+	.iodev_cancel = i2s_renesas_ra_ssie_iodev_cancel,
+#endif
 };
 
 #define EVENT_SSI_INT(channel) BSP_PRV_IELS_ENUM(CONCAT(EVENT_SSI, channel, _INT))
@@ -1284,6 +1309,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 	(SSIE_RA_HALF_DUPLEX_INIT(index)))
 
 #define SSIE_RA_INIT(index)                                                                        \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##index, __nocache_noinit, __nocache_noinit, 4);       \
 	static void renesas_ra_i2s_ssie_irq_config_func##index(const struct device *dev)           \
 	{                                                                                          \
 		SSIE_RA_IRQ_INIT(index)                                                            \
@@ -1308,6 +1334,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 			},                                                                         \
 		.audio_clock_dev =                                                                 \
 			DEVICE_DT_GET_OR_NULL(DT_INST_CLOCKS_CTLR_BY_NAME(index, audio_clock)),    \
+		.fallback = &fallback##index,                                                      \
 	};                                                                                         \
 	static const ssi_extended_cfg_t ssi_extended_cfg_t_##index = {                             \
 		.audio_clock = RENESAS_RA_SSIE_CLOCK_SOURCE(index),                                \

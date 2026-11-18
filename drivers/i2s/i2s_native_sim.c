@@ -21,6 +21,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
@@ -72,6 +73,7 @@ struct ns_i2s_config {
 	enum ns_i2s_mode mode;
 	const char *rx_path;
 	const char *tx_path;
+	struct i2s_fallback *fallback;
 };
 
 struct ns_i2s_data {
@@ -960,6 +962,22 @@ static enum i2s_state ns_i2s_get_state(const struct device *dev, enum i2s_dir di
 	return stream->state;
 }
 
+#if CONFIG_I2S_RTIO
+static void ns_i2s_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct ns_i2s_config *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void ns_i2s_iodev_cancel(const struct device *dev)
+{
+	const struct ns_i2s_config *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, ns_i2s_driver_api) = {
 	.configure = ns_i2s_configure,
 	.config_get = ns_i2s_config_get,
@@ -967,10 +985,15 @@ static DEVICE_API(i2s, ns_i2s_driver_api) = {
 	.read = ns_i2s_read,
 	.write = ns_i2s_write,
 	.get_state = ns_i2s_get_state,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = ns_i2s_iodev_submit,
+	.iodev_cancel = ns_i2s_iodev_cancel,
+#endif
 };
 
 static int ns_i2s_init(const struct device *dev)
 {
+	const struct ns_i2s_config *cfg = dev->config;
 	struct ns_i2s_data *data = dev->data;
 
 	k_mutex_init(&data->lock);
@@ -993,14 +1016,18 @@ static int ns_i2s_init(const struct device *dev)
 			      K_KERNEL_STACK_SIZEOF(data->worker_stack), ns_i2s_worker, (void *)dev,
 			      NULL, NULL, CONFIG_I2S_NATIVE_SIM_THREAD_PRIORITY, 0, K_NO_WAIT);
 
+	i2s_fallback_init(cfg->fallback, dev);
+
 	return 0;
 }
 /* clang-format off */
 #define NS_I2S_INIT(inst) \
+	I2S_FALLBACK_DEFINE(fallback##inst, 4); \
 	static const struct ns_i2s_config ns_i2s_config_##inst = { \
 		.mode = DT_INST_ENUM_IDX(inst, stream_direction), \
 		.rx_path = CONFIG_I2S_NATIVE_SIM_RX_PATH, \
 		.tx_path = CONFIG_I2S_NATIVE_SIM_TX_PATH, \
+		.fallback = &fallback##inst, \
 	}; \
 	static struct ns_i2s_data ns_i2s_data_##inst; \
 	DEVICE_DT_INST_DEFINE(inst, ns_i2s_init, NULL, \

@@ -9,6 +9,7 @@ config I2S_RENESAS_RA_SSIE
 	depends on DT_HAS_RENESAS_RA_I2S_SSIE_ENABLED
 	select USE_RA_FSP_SSI
 	select PINCTRL
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable Renesas RA I2S SSIE Driver.
 
