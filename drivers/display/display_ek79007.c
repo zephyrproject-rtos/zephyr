@@ -97,15 +97,6 @@ static void ek79007_get_capabilities(const struct device *dev,
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
 
-static int ek79007_set_orientation(const struct device *dev,
-				   const enum display_orientation orientation)
-{
-	if (orientation == DISPLAY_ORIENTATION_NORMAL) {
-		return 0;
-	}
-	return -ENOTSUP;
-}
-
 static int ek79007_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			 const struct display_buffer_descriptor *desc, const void *buf)
 {
@@ -117,7 +108,6 @@ static DEVICE_API(display, ek79007_api) = {
 	.blanking_off = ek79007_blanking_off,
 	.write = ek79007_write,
 	.get_capabilities = ek79007_get_capabilities,
-	.set_orientation = ek79007_set_orientation,
 };
 
 static int ek79007_init(const struct device *dev)
