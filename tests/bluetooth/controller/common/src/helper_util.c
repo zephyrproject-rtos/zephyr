@@ -101,6 +101,8 @@ helper_pdu_encode_func_t *const helper_pdu_encode[] = {
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER) || defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
 	[LL_PERIODIC_SYNC_IND] = helper_pdu_encode_periodic_sync_ind,
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER || CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+	[LL_FRAME_SPACE_REQ] = helper_pdu_encode_fsu_req,
+	[LL_FRAME_SPACE_RSP] = helper_pdu_encode_fsu_rsp,
 	[LL_ZERO] = helper_pdu_encode_zero,
 };
 
@@ -144,6 +146,8 @@ helper_pdu_verify_func_t *const helper_pdu_verify[] = {
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER) || defined(CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER)
 	[LL_PERIODIC_SYNC_IND] = helper_pdu_verify_periodic_sync_ind,
 #endif /* CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER || CONFIG_BT_CTLR_SYNC_TRANSFER_RECEIVER */
+	[LL_FRAME_SPACE_REQ] = helper_pdu_verify_fsu_req,
+	[LL_FRAME_SPACE_RSP] = helper_pdu_verify_fsu_rsp,
 };
 
 helper_pdu_ntf_verify_func_t *const helper_pdu_ntf_verify[] = {
@@ -181,6 +185,8 @@ helper_pdu_ntf_verify_func_t *const helper_pdu_ntf_verify[] = {
 	[LL_CIS_IND] = NULL,
 	[LL_CIS_TERMINATE_IND] = NULL,
 	[LL_PERIODIC_SYNC_IND] = NULL,
+	[LL_FRAME_SPACE_REQ] = NULL,
+	[LL_FRAME_SPACE_RSP] = NULL,
 };
 
 helper_node_encode_func_t *const helper_node_encode[] = {
@@ -215,6 +221,8 @@ helper_node_encode_func_t *const helper_node_encode[] = {
 	[LL_CIS_IND] = NULL,
 	[LL_CIS_TERMINATE_IND] = NULL,
 	[LL_PERIODIC_SYNC_IND] = NULL,
+	[LL_FRAME_SPACE_REQ] = NULL,
+	[LL_FRAME_SPACE_RSP] = NULL,
 };
 
 helper_node_verify_func_t *const helper_node_verify[] = {
