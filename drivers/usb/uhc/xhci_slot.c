@@ -344,6 +344,7 @@ int xhci_prepare_root_device(struct uhc_dwc3_data *priv, struct usb_device *udev
 	UHC_DWC3_DBG("bus_reset: Address Device (BSR=1)");
 	ret = xhci_address_device_initial_udev(priv, slot, udev, reset_rp, slot_speed);
 	if (ret != 0) {
+		(void)xhci_teardown_slot(priv, udev->slot_id);
 		return ret;
 	}
 
