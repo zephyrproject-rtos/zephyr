@@ -260,6 +260,13 @@ static int flash_ti_mspm0_erase(const struct device *dev, off_t offset,
 	}
 
 	k_mutex_lock(&data->lock, K_FOREVER);
+#if defined(CONFIG_SOC_SERIES_MSPM33C) || defined(CONFIG_SOC_SERIES_AM13E)
+	ret = gsc_flash_semaphore_request();
+	if (ret != 0) {
+		LOG_ERR("Could not acquire GSC semaphore");
+		return ret;
+	}
+#endif
 
 	while (len != 0) {
 		ret = flash_ti_mspm0_erase_sector(dev, offset);
@@ -272,6 +279,14 @@ static int flash_ti_mspm0_erase(const struct device *dev, off_t offset,
 	}
 
 	sys_cache_instr_invd_all();
+
+#if defined(CONFIG_SOC_SERIES_MSPM33C) || defined(CONFIG_SOC_SERIES_AM13E)
+	ret = gsc_flash_semaphore_clear();
+	if (ret != 0) {
+		LOG_ERR("Caller does not own GSC semaphore to clear");
+		return ret;
+	}
+#endif
 	k_mutex_unlock(&data->lock);
 
 	return ret;
@@ -301,6 +316,13 @@ static int flash_ti_mspm0_write(const struct device *dev, off_t offset,
 	}
 
 	k_mutex_lock(&data->lock, K_FOREVER);
+#if defined(CONFIG_SOC_SERIES_MSPM33C) || defined(CONFIG_SOC_SERIES_AM13E)
+	ret = gsc_flash_semaphore_request();
+	if (ret != 0) {
+		LOG_ERR("Could not acquire GSC semaphore");
+		return ret;
+	}
+#endif
 
 	while (len != 0) {
 		ret = flash_ti_mspm0_program_word(dev, offset, src);
@@ -314,6 +336,14 @@ static int flash_ti_mspm0_write(const struct device *dev, off_t offset,
 	}
 
 	sys_cache_instr_invd_all();
+
+#if defined(CONFIG_SOC_SERIES_MSPM33C) || defined(CONFIG_SOC_SERIES_AM13E)
+	ret = gsc_flash_semaphore_clear();
+	if (ret != 0) {
+		LOG_ERR("Caller does not own GSC semaphore to clear");
+		return ret;
+	}
+#endif
 	k_mutex_unlock(&data->lock);
 
 	return ret;
@@ -384,8 +414,17 @@ static int flash_ti_mspm0_init(const struct device *dev)
 	const struct flash_ti_mspm0_config *cfg = dev->config;
 	struct flash_ti_mspm0_data *data = dev->data;
 	uint32_t ctl;
+	int ret = 0;
 
 	k_mutex_init(&data->lock);
+
+#if defined(CONFIG_SOC_SERIES_MSPM33C) || defined(CONFIG_SOC_SERIES_AM13E)
+	ret = gsc_flash_semaphore_request();
+	if (ret != 0) {
+		LOG_ERR("Could not acquire GSC semaphore");
+		return ret;
+	}
+#endif
 
 	/* Use hardware ECC generation and system to bank address translation */
 	ctl = sys_read32(cfg->base + FLASHCTL_CMDCTL);
@@ -398,6 +437,14 @@ static int flash_ti_mspm0_init(const struct device *dev)
 
 	data->num_data_regs = sys_read32(cfg->base + FLASHCTL_GBLINFO2) &
 			      FLASHCTL_GBLINFO2_DATAREGISTERS;
+
+#if defined(CONFIG_SOC_SERIES_MSPM33C) || defined(CONFIG_SOC_SERIES_AM13E)
+	ret = gsc_flash_semaphore_clear();
+	if (ret != 0) {
+		LOG_ERR("Caller does not own GSC semaphore to clear");
+		return ret;
+	}
+#endif
 
 	return 0;
 }
