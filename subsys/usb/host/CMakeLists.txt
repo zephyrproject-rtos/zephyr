@@ -10,8 +10,8 @@ zephyr_library_sources(
   usbh_core.c
   usbh_api.c
   usbh_device.c
+  usbh_device_lifecycle.c
   usbh_desc.c
-  usbh_class.c
 )
 
 if(CONFIG_USBH_SHELL OR CONFIG_USBH_HUB_CLASS)

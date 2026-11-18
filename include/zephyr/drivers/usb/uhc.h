@@ -106,6 +106,14 @@ struct usb_device {
 	uint8_t slot_id;
 	/** Pointer to actual device configuration descriptor */
 	void *cfg_desc;
+	/** Bytes allocated/received for @a cfg_desc (0 if unset) */
+	size_t cfg_desc_len;
+	/** Host Core lifecycle flags (disconnect teardown rejects new device operations). */
+	atomic_t lifecycle;
+	/** Active Host Core operations retaining this device (transfers, ch9, reset). */
+	atomic_t active_ops;
+	/** Posted when @a active_ops drops to zero during disconnect drain. */
+	struct k_sem ops_drained;
 	/** Pointers to device interfaces */
 	struct usb_host_interface ifaces[UHC_INTERFACES_MAX + 1];
 	/** Pointers to device OUT endpoints */
