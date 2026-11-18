@@ -197,3 +197,8 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <136 0>;
 };
+
+&mipi_dsi {
+	interrupt-parent = <&nvic>;
+	interrupts = <343 0>;
+};
