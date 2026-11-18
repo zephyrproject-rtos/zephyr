@@ -37,6 +37,13 @@
 		};
 	};
 
+	adc0_default: adc0_default {
+		group1 {
+			pinmux = <PA4B_ADC_VINP0>,	/* EXT1 pin 3 */
+				 <PA5B_ADC_VINM0>;	/* EXT1 pin 4 */
+		};
+	};
+
 	sercom4_i2c_default: sercom4_i2c_default {
 		group1 {
 			pinmux = <PB9C_SERCOM4_PAD0>,  /* SDA */

@@ -10,6 +10,8 @@
 #include <dt-bindings/pwm/pwm.h>
 #include "pic32ck_gc01_cult-pinctrl.dtsi"
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <dt-bindings/adc/adc.h>
+#include <dt-bindings/adc/mchp_pic32ck_sg_gc_adc.h>
 
 / {
 	model = "PIC32CK GC01 Curiosity Ultra";
@@ -538,4 +540,17 @@ zephyr_udc0: &hsusb0 {
 		disk-name = "SD";
 		status = "okay";
 	};
+};
+
+&adc {
+	ctrl-clock-div = <1>;
+	adc-wkup-clock-count = <6>;
+	status = "okay";
+};
+
+&adc0 {
+	adc-div-ratio = <1>;
+	pinctrl-0 = <&adc0_default>;
+	pinctrl-names = "default";
+	status = "okay";
 };
