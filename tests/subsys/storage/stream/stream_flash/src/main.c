@@ -25,24 +25,37 @@
 #define FLASH_AVAILABLE (FLASH_SIZE-FLASH_BASE)
 
 static const struct device *const fdev = DEVICE_DT_GET(DT_CHOSEN(zephyr_flash_controller));
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 static const struct flash_driver_api *api;
 static const struct flash_pages_layout *layout;
 static size_t layout_size;
+#endif
 static struct stream_flash_ctx ctx;
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
+static struct stream_flash_ctx ctx1;
 static int page_size;
+#endif
 static uint8_t *cb_buf;
 static size_t cb_len;
 static size_t cb_offset;
 static int cb_ret;
 
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 static const char progress_key[] = "sf-test/progress";
+#endif
 
 static uint8_t generic_buf[BUF_LEN];
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
+static uint8_t generic_buf1[BUF_LEN];
+#endif
 static uint8_t read_buf[TESTBUF_SIZE];
 const static uint8_t write_buf[TESTBUF_SIZE] = {[0 ... TESTBUF_SIZE - 1] = 0xaa};
 static uint8_t written_pattern[TESTBUF_SIZE] = {[0 ... TESTBUF_SIZE - 1] = 0xaa};
 #if defined(CONFIG_FLASH_HAS_EXPLICIT_ERASE)
 static uint8_t erased_pattern[TESTBUF_SIZE]  = {[0 ... TESTBUF_SIZE - 1] = 0xff};
+#endif
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
+static int erase_count;
 #endif
 
 #define VERIFY_BUF(start, size, buf) \
@@ -70,6 +83,7 @@ int stream_flash_callback(uint8_t *buf, size_t len, size_t offset)
 	return cb_ret;
 }
 
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 static void erase_flash(void)
 {
 #if defined(CONFIG_FLASH_HAS_EXPLICIT_ERASE)
@@ -90,7 +104,7 @@ static void erase_flash(void)
 	}
 #endif
 }
-
+#endif
 
 static void init_target(void)
 {
@@ -106,9 +120,11 @@ static void init_target(void)
 	cb_buf = NULL;
 	cb_ret = 0;
 
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 	erase_flash();
+#endif
 
-	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE,
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, false,
 			       stream_flash_callback);
 	zassert_equal(rc, 0, "expected success");
 }
@@ -119,31 +135,39 @@ ZTEST(lib_stream_flash, test_stream_flash_init)
 
 	init_target();
 
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 	/* End address out of range */
-	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE,
-		      FLASH_AVAILABLE + 4, NULL);
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE + 4,
+			       false, NULL);
 	zassert_true(rc < 0, "should fail as size is more than available");
 
 	/* End address overflows `size_t` */
-	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, SIZE_MAX, NULL);
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, SIZE_MAX, false, NULL);
 	zassert_equal(rc, -EFAULT, "should fail as offset + size overflows");
 
-	rc = stream_flash_init(NULL, fdev, generic_buf, BUF_LEN, FLASH_BASE, 0, NULL);
+	rc = stream_flash_init(NULL, fdev, generic_buf, BUF_LEN, FLASH_BASE, 0, false, NULL);
 	zassert_true(rc < 0, "should fail as ctx is NULL");
 
-	rc = stream_flash_init(&ctx, NULL, generic_buf, BUF_LEN, FLASH_BASE, 0, NULL);
+	rc = stream_flash_init(&ctx, NULL, generic_buf, BUF_LEN, FLASH_BASE, 0, false, NULL);
 	zassert_true(rc < 0, "should fail as fdev is NULL");
 
-	rc = stream_flash_init(&ctx, fdev, NULL, BUF_LEN, FLASH_BASE, 0, NULL);
+	rc = stream_flash_init(&ctx, fdev, NULL, BUF_LEN, FLASH_BASE, 0, false, NULL);
 	zassert_true(rc < 0, "should fail as buffer is NULL");
 
-	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, 0, NULL);
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, 0, false, NULL);
 	zassert_equal(rc, -EFAULT, "should fail as size 0");
 
 	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN,
-			       flash_get_write_block_size(ctx.fdev) - 1, 0, NULL);
+			       flash_get_write_block_size(ctx.fdev) - 1, 0, false, NULL);
 	zassert_equal(rc, -EFAULT, "should fail as size is not aligned to write block size ");
 	flash_get_write_block_size(ctx.fdev);
+#endif
+
+#ifndef CONFIG_FLASH_PAGE_LAYOUT
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, -ENOTSUP, "should fail as auto_erase requires page layout");
+#endif
 }
 
 ZTEST(lib_stream_flash, test_stream_flash_buffered_write)
@@ -166,6 +190,7 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write)
 	VERIFY_WRITTEN(0, BUF_LEN);
 }
 
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 ZTEST(lib_stream_flash, test_stream_flash_buffered_write_cross_buf_border)
 {
 	int rc;
@@ -195,6 +220,7 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_cross_buf_border)
 	/* Two and a half buffers should be written */
 	VERIFY_WRITTEN(0, BUF_LEN * 2 + BUF_LEN / 2);
 }
+#endif
 
 ZTEST(lib_stream_flash, test_stream_flash_buffered_write_unaligned)
 {
@@ -214,7 +240,7 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_unaligned)
 	VERIFY_WRITTEN(0, 1);
 
 	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE + BUF_LEN,
-			       FLASH_AVAILABLE - BUF_LEN, stream_flash_callback);
+			       FLASH_AVAILABLE - BUF_LEN, false, stream_flash_callback);
 	zassert_equal(rc, 0, "expected success");
 
 	/* Trigger verification in callback */
@@ -230,6 +256,7 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_unaligned)
 	VERIFY_WRITTEN(BUF_LEN, BUF_LEN - 1);
 }
 
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 ZTEST(lib_stream_flash, test_stream_flash_buffered_write_multi_page)
 {
 	int rc;
@@ -253,10 +280,12 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_multi_page)
 	/* First four pages should be written */
 	VERIFY_WRITTEN(0, BUF_LEN * (num_pages + 1));
 }
+#endif
 
 /* Stream across several pages starting page_offset bytes into a page, then read the
  * whole stream back and compare it to what was written.
  */
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 static void verify_multi_page_write_at_page_offset(size_t page_offset)
 {
 	static uint8_t pattern[TESTBUF_SIZE];
@@ -274,7 +303,7 @@ static void verify_multi_page_write_at_page_offset(size_t page_offset)
 	init_target();
 
 	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE + page_offset,
-			       FLASH_AVAILABLE - page_offset, NULL);
+			       FLASH_AVAILABLE - page_offset, false, NULL);
 	zassert_equal(rc, 0, "expected success");
 
 	rc = stream_flash_buffered_write(&ctx, pattern, len, true);
@@ -370,14 +399,16 @@ ZTEST(lib_stream_flash, test_stream_flash_buf_size_greater_than_page_size)
 
 	/* To illustrate that other params does not trigger error */
 	rc = stream_flash_init(&ctx, fdev, generic_buf, fparam->write_block_size, 0,
-			       FLASH_AVAILABLE, NULL);
+			       FLASH_AVAILABLE, false, NULL);
 	zassert_equal(rc, 0, "expected success");
 
 	/* Only change buf_len param */
-	rc = stream_flash_init(&ctx, fdev, generic_buf, 0x10000, 0, FLASH_AVAILABLE, NULL);
+	rc = stream_flash_init(&ctx, fdev, generic_buf, 0x10000, 0, FLASH_AVAILABLE, false, NULL);
 	zassert_true(rc < 0, "expected failure");
 }
+#endif
 
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
 static int bad_read(const struct device *dev, off_t off, void *data, size_t len)
 {
 	return -EINVAL;
@@ -398,7 +429,16 @@ static int bad_write(const struct device *dev, off_t off, const void *data, size
 static int forward_erase(const struct device *dev, off_t off, size_t len)
 {
 	ARG_UNUSED(dev);
+	erase_count++;
 	return api->erase(fdev, off, len);
+}
+#endif
+
+#ifdef CONFIG_FLASH_PAGE_LAYOUT
+static int forward_read(const struct device *dev, off_t off, void *data, size_t len)
+{
+	ARG_UNUSED(dev);
+	return api->read(fdev, off, data, len);
 }
 
 static const struct flash_parameters *forward_get_parameters(const struct device *dev)
@@ -407,7 +447,6 @@ static const struct flash_parameters *forward_get_parameters(const struct device
 	return api->get_parameters(fdev);
 }
 
-#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 static void forward_page_layout(const struct device *dev,
 				const struct flash_pages_layout **lay,
 				size_t *lay_size)
@@ -421,14 +460,14 @@ static void forward_page_layout(const struct device *dev,
  * the flash driver API iterable section (declared via DEVICE_API) so that DEVICE_API_GET passes
  * its class assertion when the test routes flash_* calls through a fake device.
  */
+
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 static DEVICE_API(flash, fake_api_fake_write) = {
 	.read = bad_read,
 	.write = fake_write,
 	.erase = forward_erase,
 	.get_parameters = forward_get_parameters,
-#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 	.page_layout = forward_page_layout,
-#endif
 };
 
 static DEVICE_API(flash, fake_api_bad_write) = {
@@ -436,9 +475,20 @@ static DEVICE_API(flash, fake_api_bad_write) = {
 	.write = bad_write,
 	.erase = forward_erase,
 	.get_parameters = forward_get_parameters,
-#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 	.page_layout = forward_page_layout,
-#endif
+};
+
+/* Fake flash API used by test_stream_flash_auto_erase_* tests to track erase operations
+ * and verify automatic erasure behavior, including default enablement, explicit disabling,
+ * and per-instance configuration.
+ */
+
+static DEVICE_API(flash, fake_api_count_erase) = {
+	.read = forward_read,
+	.write = fake_write,
+	.erase = forward_erase,
+	.get_parameters = forward_get_parameters,
+	.page_layout = forward_page_layout,
 };
 
 ZTEST(lib_stream_flash, test_stream_flash_buffered_write_callback)
@@ -516,6 +566,7 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_callback)
 	zassert_equal(bad_ctx.buf_bytes, cmp_ctx.buf_bytes + tow,
 		      "Expected %d bytes added to buffer", tow);
 }
+#endif
 
 ZTEST(lib_stream_flash, test_stream_flash_flush)
 {
@@ -528,12 +579,15 @@ ZTEST(lib_stream_flash, test_stream_flash_flush)
 	zassert_equal(rc, 0, "expected success");
 }
 
-#ifdef CONFIG_STREAM_FLASH_ERASE
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 ZTEST(lib_stream_flash, test_stream_flash_buffered_write_whole_page)
 {
 	int rc;
 
 	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected success");
 
 	/* Write all bytes of a page, verify that next page is not erased */
 
@@ -547,7 +601,7 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_whole_page)
 	/* Reset stream_flash context */
 	memset(&ctx, 0, sizeof(ctx));
 	memset(generic_buf, 0, BUF_LEN);
-	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE,
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
 			       stream_flash_callback);
 	zassert_equal(rc, 0, "expected success");
 
@@ -558,7 +612,6 @@ ZTEST(lib_stream_flash, test_stream_flash_buffered_write_whole_page)
 	/* Second page should not be erased */
 	VERIFY_WRITTEN(page_size, page_size);
 }
-#endif
 
 static size_t write_and_save_progress(size_t bytes, const char *save_key)
 {
@@ -639,17 +692,16 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_resume)
 	int rc;
 	size_t bytes_written_old;
 	size_t bytes_written;
-#ifdef CONFIG_STREAM_FLASH_ERASE
 	size_t erased_up_to_old;
-#endif
 
 	clear_all_progress();
 	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected success");
 
 	bytes_written_old = stream_flash_bytes_written(&ctx);
-#ifdef CONFIG_STREAM_FLASH_ERASE
 	erased_up_to_old = ctx.erased_up_to;
-#endif
 
 	/* Test load with zero bytes_written */
 	rc = stream_flash_progress_save(&ctx, progress_key);
@@ -661,35 +713,42 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_resume)
 	bytes_written = stream_flash_bytes_written(&ctx);
 	zassert_equal(bytes_written, bytes_written_old,
 		      "expected bytes_written to be unchanged");
-#ifdef CONFIG_STREAM_FLASH_ERASE
 	zassert_equal(ctx.erased_up_to, erased_up_to_old,
 		      "expected erase offset to be unchanged");
-#endif
 
 	clear_all_progress();
 	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected success");
 
 	/* Write some data and save the progress */
 	bytes_written_old = write_and_save_progress(page_size * 2,
 						    progress_key);
-#ifdef CONFIG_STREAM_FLASH_ERASE
-	zassert_false(ctx.erased_up_to == 0, "expected pages to be erased");
+
+	if (ctx.auto_erase) {
+		zassert_false(ctx.erased_up_to == 0, "expected pages to be erased");
+	}
+
 	erased_up_to_old = ctx.erased_up_to;
-#endif
 
 	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected success");
 
 	/* Load the previous progress */
 	bytes_written = load_progress(progress_key);
 	zassert_equal(bytes_written, bytes_written_old,
 		      "expected bytes_written to be loaded");
-#if defined(CONFIG_STREAM_FLASH_ERASE)
 	zassert_equal(erased_up_to_old, ctx.erased_up_to,
 		      "expected last erased page offset to be loaded");
-#endif
 
 	/* Check that outdated progress does not overwrite current progress */
 	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected success");
 
 	(void) write_and_save_progress(BUF_LEN, progress_key);
 	bytes_written_old = write_and_save_progress(BUF_LEN, NULL);
@@ -703,9 +762,7 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_clear)
 	int rc;
 	size_t bytes_written_old;
 	size_t bytes_written;
-#ifdef CONFIG_STREAM_FLASH_ERASE
 	off_t erase_offset_old;
-#endif
 
 	clear_all_progress();
 	init_target();
@@ -719,9 +776,7 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_clear)
 	init_target();
 
 	bytes_written_old = stream_flash_bytes_written(&ctx);
-#ifdef CONFIG_STREAM_FLASH_ERASE
 	erase_offset_old = ctx.erased_up_to;
-#endif
 
 	rc = stream_flash_progress_load(&ctx, progress_key);
 	zassert_equal(rc, 0, "expected success");
@@ -730,21 +785,109 @@ ZTEST(lib_stream_flash, test_stream_flash_progress_clear)
 	zassert_equal(bytes_written, bytes_written_old,
 		      "expected bytes_written to be unchanged");
 
-#ifdef CONFIG_STREAM_FLASH_ERASE
 	zassert_equal(ctx.erased_up_to, erase_offset_old,
 		      "expected erase offset to be unchanged");
-#endif
 }
+
+ZTEST(lib_stream_flash, test_stream_flash_auto_erase_enabled)
+{
+	int rc;
+	struct device fake_dev = *fdev;
+
+	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, true,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected first initialization to succeed");
+
+	fake_dev.api = &fake_api_count_erase;
+	ctx.fdev = &fake_dev;
+
+	erase_count = 0;
+
+	rc = stream_flash_buffered_write(&ctx, write_buf, BUF_LEN, false);
+	zassert_equal(rc, 0, "expected write to succeed");
+
+	/* Test that when auto_erase is set to true
+	 * automatic erase occurs.
+	 */
+	zassert_true(erase_count > 0, "expected automatic erase to be enabled");
+}
+
+ZTEST(lib_stream_flash, test_stream_flash_auto_erase_disabled)
+{
+	int rc;
+	struct device fake_dev = *fdev;
+
+	init_target();
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, false,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected first initialization to succeed");
+
+	fake_dev.api = &fake_api_count_erase;
+	ctx.fdev = &fake_dev;
+
+	erase_count = 0;
+
+	rc = stream_flash_buffered_write(&ctx, write_buf, BUF_LEN, false);
+	zassert_equal(rc, 0, "expected write to succeed");
+
+	/* Test that when auto_erase is set to false,
+	 * automatic erase is disabled.
+	 */
+	zassert_equal(erase_count, 0, "automatic erase should not be performed");
+}
+
+ZTEST(lib_stream_flash, test_stream_flash_auto_erase_per_instance)
+{
+	int rc;
+	struct device fake_dev = *fdev;
+
+	init_target();
+
+	memset(&ctx1, 0, sizeof(ctx1));
+	memset(generic_buf1, 0, sizeof(generic_buf1));
+
+	rc = stream_flash_init(&ctx, fdev, generic_buf, BUF_LEN, FLASH_BASE, FLASH_AVAILABLE, false,
+			       stream_flash_callback);
+	zassert_equal(rc, 0, "expected first initialization to succeed");
+
+	rc = stream_flash_init(&ctx1, fdev, generic_buf1, sizeof(generic_buf1),
+			       FLASH_BASE + page_size, FLASH_AVAILABLE - page_size, true, NULL);
+	zassert_equal(rc, 0, "expected second initialization to succeed");
+
+	fake_dev.api = &fake_api_count_erase;
+	ctx.fdev = &fake_dev;
+	ctx1.fdev = &fake_dev;
+
+	erase_count = 0;
+
+	/* Tests that one context can be set to
+	 * auto erase, and another can use manual
+	 * erase in the same build.
+	 */
+	rc = stream_flash_buffered_write(&ctx, write_buf, BUF_LEN, false);
+	zassert_equal(rc, 0, "expected first write to succeed");
+
+	zassert_equal(erase_count, 0, "first context should not perform automatic erase");
+
+	rc = stream_flash_buffered_write(&ctx1, write_buf, BUF_LEN, false);
+	zassert_equal(rc, 0, "expected second write to succeed");
+
+	zassert_true(erase_count > 0, "second context should perform automatic erase");
+}
+#endif
 
 void lib_stream_flash_before(void *data)
 {
 	zassume_true(device_is_ready(fdev), "Device is not ready");
 
+#if defined(CONFIG_FLASH_PAGE_LAYOUT)
 	api = fdev->api;
 	api->page_layout(fdev, &layout, &layout_size);
 
 	page_size = layout->pages_size;
 	zassume_true((page_size > BUF_LEN), "page size is not enough");
+#endif
 }
 
 ZTEST_SUITE(lib_stream_flash, NULL, NULL, lib_stream_flash_before, NULL, NULL);

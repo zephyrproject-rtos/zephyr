@@ -65,14 +65,13 @@ struct stream_flash_ctx {
 #ifdef CONFIG_STREAM_FLASH_POST_WRITE_CALLBACK
 	stream_flash_callback_t callback; /* Callback invoked after write op */
 #endif
-#ifdef CONFIG_STREAM_FLASH_ERASE
+	bool auto_erase;                /* Automatically erase flash pages when needed */
 	size_t erased_up_to;		/* First offset in continuous range,
 					 * relative to the stream_flash_ctx.offset,
 					 * that has not yet been erased while
 					 * preparing Stream Flash designated area
 					 * for write.
 					 */
-#endif
 	size_t write_block_size;	/* Offset/size device write alignment */
 	uint8_t erase_value;
 	/** @endcond */
@@ -88,6 +87,7 @@ struct stream_flash_ctx {
  *                Must be multiple of the flash device write-block-size.
  * @param offset Offset within flash device to start writing to
  * @param size Number of bytes available for performing buffered write.
+ * @param auto_erase True to enable automatic page erasure when writing, false otherwise
  * @param cb Callback to be invoked on completed flash write operations.
  *           Callback is supported when CONFIG_STREAM_FLASH_POST_WRITE_CALLBACK
  *           is enabled.
@@ -96,7 +96,7 @@ struct stream_flash_ctx {
  */
 int stream_flash_init(struct stream_flash_ctx *ctx, const struct device *fdev,
 		      uint8_t *buf, size_t buf_len, size_t offset, size_t size,
-		      stream_flash_callback_t cb);
+		      bool auto_erase, stream_flash_callback_t cb);
 /**
  * @brief Read number of bytes written to the flash.
  *
