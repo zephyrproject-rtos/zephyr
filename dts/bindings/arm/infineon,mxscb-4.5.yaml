@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon Serial Communication Blocks (SCB), MXSCB IP version 4.5.
+
+  SoC nodes for this revision list it ahead of the generic compatible, so that
+  software which does not care about the revision still matches:
+
+      scb0: scb@deadbeef {
+              compatible = "infineon,mxscb-4.5", "infineon,scb";
+      };
+
+  A superset of version 4.2: adds the timeout generation support block
+  (``TGS_CTL``, ``TGS_CNT`` and ``TGS_REL`` 0 to 2, with their own interrupt
+  group), ``SPI_POLARITY``, and the ``RX_MATCH1`` and ``RX_MATCH2`` I2C
+  target address matchers. Its register window is 0xfe0 rather than 0xfd0 to
+  fit them.
+
+compatible: "infineon,mxscb-4.5"
+
+include: infineon,scb.yaml
