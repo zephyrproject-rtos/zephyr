@@ -176,11 +176,7 @@ class MPLABIPEBinaryRunner(ZephyrBinaryRunner):
             return tuple(int(part) for part in version_re.fullmatch(version_dir.name)[1].split("."))
 
         versions = sorted(
-            (
-                p
-                for p in mplabx_base.glob("v*/")
-                if p.is_dir() and version_re.fullmatch(p.name)
-            ),
+            (p for p in mplabx_base.glob("v*/") if p.is_dir() and version_re.fullmatch(p.name)),
             key=version_key,
         )
         return versions[-1] if versions else None
