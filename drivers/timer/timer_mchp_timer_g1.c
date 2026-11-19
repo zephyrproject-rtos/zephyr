@@ -9,7 +9,7 @@
 #include <zephyr/init.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
-#include <zephyr/sys_clock.h>
+#include <zephyr/sys/clock.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <xc.h>
 
@@ -141,7 +141,7 @@ uint32_t sys_clock_elapsed(void)
 	return ticks_elapsed;
 }
 
-void sys_clock_set_timeout(int32_t ticks, bool idle)
+void sys_clock_set_timeout(uint32_t ticks, bool idle)
 {
 	volatile uint32_t *tmr_reg = (uint32_t *)(TIMER1_BASE + TMRx_OFFSET);
 	volatile uint32_t next_count;

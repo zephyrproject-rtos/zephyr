@@ -263,6 +263,7 @@ config DSPIC
 	select ARCH_HAS_STACK_PROTECTION
 	select TICKLESS_CAPABLE
 	select ARCH_HAS_CUSTOM_BUSY_WAIT
+	select ARCH_HAS_DIRECT_INTERRUPTS
 	help
 	  Microchip dsPIC architecture
 

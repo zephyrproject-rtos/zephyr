@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/devicetree.h>
-#include <offsets.h>
+#include <zephyr/offsets.h>
 #include <kernel_arch_swap_macro.S>
 #define OFFSET DT_PROP(DT_NODELABEL(intc0), if_offset)
 

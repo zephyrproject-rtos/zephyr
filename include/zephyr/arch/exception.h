@@ -182,10 +182,10 @@ static inline void arch_exception_call_dump_hook(const char *format, ...)
 #include <zephyr/arch/hexagon/exception.h>
 #elif defined(CONFIG_TRICORE)
 #include <zephyr/arch/tricore/exception.h>
-#elif defined(CONFIG_ARCH_IS_SET)
-#error "The selected architecture is missing from this dispatch header"
 #elif defined(CONFIG_DSPIC)
 #include <zephyr/arch/dspic/exception.h>
+#elif defined(CONFIG_ARCH_IS_SET)
+#error "The selected architecture is missing from this dispatch header"
 #endif
 
 #endif /* ZEPHYR_INCLUDE_ARCH_EXCEPTION_H_ */
