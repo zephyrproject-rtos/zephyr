@@ -1096,6 +1096,15 @@ HostAP
   :kconfig:option:`CONFIG_MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256` and
   :kconfig:option:`CONFIG_PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY`.
 
+Nanopb
+======
+
+* Nanopb no longer decodes callback fields placed directly inside a ``oneof`` by default: the
+  decoder clears a callback set before decoding, so it is never called. The feature is unsafe
+  with untrusted input (`GHSA-fmpg-qc28-5x4x
+  <https://github.com/nanopb/nanopb/security/advisories/GHSA-fmpg-qc28-5x4x>`_). Use the
+  ``submsg_callback``, ``no_unions`` or ``callback_function`` generator options instead.
+
 Architectures
 *************
 
