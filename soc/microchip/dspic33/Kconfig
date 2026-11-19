@@ -3,6 +3,6 @@
 
 if SOC_FAMILY_MICROCHIP_DSPIC33
 
-	rsource "*/Kconfig"
+rsource "*/Kconfig"
 
 endif # SOC_FAMILY_MICROCHIP_DSPIC33
