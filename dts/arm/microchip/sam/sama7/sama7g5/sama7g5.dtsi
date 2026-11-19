@@ -235,6 +235,7 @@
 			reg-names = "base", "mmap";
 			clocks = <&pmc PMC_TYPE_PERIPHERAL 79>, <&pmc PMC_TYPE_GCK 79>;
 			clock-names = "hclock", "multclk";
+			status = "disabled";
 		};
 
 		hsmc: hsmc@e0808000 {
