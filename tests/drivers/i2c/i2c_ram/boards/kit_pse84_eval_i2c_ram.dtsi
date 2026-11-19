@@ -19,8 +19,7 @@
 };
 
 /* Configure SCB0 as I2C for FRAM connection */
-i2c0: &scb0 {
-	compatible = "infineon,i2c";
+i2c0: &scb0_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 
