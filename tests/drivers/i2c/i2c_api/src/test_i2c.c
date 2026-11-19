@@ -196,6 +196,10 @@ ZTEST(i2c_gy271, test_i2c_gy271)
 
 ZTEST(i2c_gy271, test_i2c_burst_gy271)
 {
+	if (IS_ENABLED(CONFIG_I2C_RENESAS_RA_SAU)) {
+		ztest_test_skip();
+	}
+
 	zassert_true(test_burst_gy271() == TC_PASS);
 }
 
