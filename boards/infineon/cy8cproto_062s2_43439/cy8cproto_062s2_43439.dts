@@ -35,8 +35,7 @@
 	status = "okay";
 };
 
-uart5: &scb5 {
-	compatible = "infineon,uart";
+uart5: &scb5_uart {
 	current-speed = <115200>;
 
 	pinctrl-0 = <&p5_1_scb5_uart_tx &p5_0_scb5_uart_rx>;
@@ -44,9 +43,7 @@ uart5: &scb5 {
 	status = "okay";
 };
 
-uart2: &scb2 {
-	compatible = "infineon,uart";
-
+uart2: &scb2_uart {
 	/* The UART bus speed (current_speed) for zephyr_bt_uart should be the same
 	 * as the default baudrate defined in CYW43xx firmware (default 115200).
 	 */
@@ -143,9 +140,7 @@ uart2: &scb2 {
 	clock-div = <1>;
 };
 
-i2c3: &scb3 {
-	compatible = "infineon,i2c";
-
+i2c3: &scb3_i2c {
 	/* I2C pins */
 	pinctrl-0 = <&p6_0_scb3_i2c_scl &p6_1_scb3_i2c_sda>;
 	pinctrl-names = "default";
