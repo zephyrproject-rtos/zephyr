@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 config CAN_MCHP_MCAN_G1
@@ -8,5 +9,7 @@ config CAN_MCHP_MCAN_G1
 	depends on CLOCK_CONTROL
 	select CAN_MCAN
 	select PINCTRL
+	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
 	help
-	  Enable the Microchip M_CAN G1 CAN FD front end.
+	  Enable the Microchip M_CAN G1 CAN FD front end for the Bosch M_CAN
+	  core, covering both the wrapper and the core-only integration.
