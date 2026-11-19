@@ -19,6 +19,19 @@
 			status = "disabled";
 		};
 
+		can3: can@45860000 {
+			compatible = "microchip,mcan-g1";
+			reg = <0x45860000 0x100>;
+			reg-names = "m_can";
+			interrupts = <197 0>;
+			interrupt-names = "int0";
+			clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_CAN3>,
+				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_CAN3>;
+			clock-names = "mclk", "gclk";
+			bosch,mram-cfg = <0x0 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
 		sercom4: sercom@46004000 {
 			compatible = "microchip,sercom-g1";
 			reg = <0x46004000 0x36>;
@@ -27,6 +40,19 @@
 			clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_SERCOM4>,
 				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_SERCOM4_CORE>;
 			clock-names = "mclk", "gclk";
+			status = "disabled";
+		};
+
+		can2: can@46062000 {
+			compatible = "microchip,mcan-g1";
+			reg = <0x46062000 0x100>;
+			reg-names = "m_can";
+			interrupts = <196 0>;
+			interrupt-names = "int0";
+			clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_CAN2>,
+				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_CAN2>;
+			clock-names = "mclk", "gclk";
+			bosch,mram-cfg = <0x0 28 8 3 3 0 3 3>;
 			status = "disabled";
 		};
 	};
