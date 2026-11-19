@@ -77,6 +77,9 @@ comment "hal_nxp module not available."
 comment "jpegdec module not available."
 	depends on !ZEPHYR_JPEGDEC_MODULE
 
+comment "jpegenc module not available."
+	depends on !ZEPHYR_JPEGENC_MODULE
+
 comment "liblc3 module not available."
 	depends on !ZEPHYR_LIBLC3_MODULE
 
