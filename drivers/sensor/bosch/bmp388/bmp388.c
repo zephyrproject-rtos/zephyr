@@ -216,20 +216,64 @@ static int bmp388_attr_set(const struct device *dev,
 	return ret;
 }
 
+#ifdef CONFIG_BMP388_FORCED_MODE
+static int bmp388_forced_measurement(const struct device *dev)
+{
+	struct bmp388_data *bmp3xx = dev->data;
+	k_timepoint_t timeout;
+	uint32_t conv_us;
+	uint8_t status;
+	int ret;
+
+	/* Start a single measurement, sensor returns to sleep mode afterwards */
+	ret = bmp388_reg_write(dev, BMP388_REG_PWR_CTRL, BMP388_PWR_CTRL_FORCED);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Typical conversion time (datasheet section 3.9.2) */
+	conv_us = 234 + (392 + (2000 << bmp3xx->osr_pressure)) +
+		  (313 + (2000 << bmp3xx->osr_temp));
+	k_sleep(K_USEC(conv_us));
+
+	/* Maximum conversion time is ~15% longer than typical, allow double */
+	timeout = sys_timepoint_calc(K_USEC(conv_us));
+	do {
+		ret = bmp388_reg_read(dev, BMP388_REG_STATUS, &status, 1);
+		if (ret < 0) {
+			return ret;
+		}
+		if ((status & (BMP388_STATUS_DRDY_PRESS | BMP388_STATUS_DRDY_TEMP)) ==
+		    (BMP388_STATUS_DRDY_PRESS | BMP388_STATUS_DRDY_TEMP)) {
+			return 0;
+		}
+		k_sleep(K_USEC(500));
+	} while (!sys_timepoint_expired(timeout));
+
+	LOG_ERR("Forced measurement timed out");
+	return -ETIMEDOUT;
+}
+#endif /* CONFIG_BMP388_FORCED_MODE */
+
 static int bmp388_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
 	struct bmp388_data *bmp3xx = dev->data;
 	uint8_t raw[BMP388_SAMPLE_BUFFER_SIZE];
-	k_timepoint_t end;
 	int ret = 0;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_ALL);
 
 	pm_device_busy_set(dev);
 
+#ifdef CONFIG_BMP388_FORCED_MODE
+	ret = bmp388_forced_measurement(dev);
+	if (ret < 0) {
+		goto error;
+	}
+#else
 	/* Allow up to two conversion periods (ODR index 0 is 200Hz, i.e. 5ms). */
-	end = sys_timepoint_calc(K_MSEC(2U * (5U << bmp3xx->odr)));
+	k_timepoint_t end = sys_timepoint_calc(K_MSEC(2U * (5U << bmp3xx->odr)));
 
 	/* Wait for status to indicate that data is ready. */
 	while (true) {
@@ -250,6 +294,7 @@ static int bmp388_sample_fetch(const struct device *dev,
 
 		k_sleep(K_MSEC(1));
 	}
+#endif /* CONFIG_BMP388_FORCED_MODE */
 
 	ret = bmp388_reg_read(dev,
 			  BMP388_REG_DATA0,
@@ -435,7 +480,9 @@ static int bmp388_pm_action(const struct device *dev,
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		reg_val = BMP388_PWR_CTRL_MODE_NORMAL;
+		/* Sensor sleeps between measurements in forced mode */
+		reg_val = IS_ENABLED(CONFIG_BMP388_FORCED_MODE) ? BMP388_PWR_CTRL_MODE_SLEEP
+								: BMP388_PWR_CTRL_MODE_NORMAL;
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
 		reg_val = BMP388_PWR_CTRL_MODE_SLEEP;
@@ -521,10 +568,11 @@ static int bmp388_init(const struct device *dev)
 		return -EIO;
 	}
 
-	/* Enable sensors and normal mode*/
+	/* Enable sensors and normal mode (sleep mode until fetch in forced mode) */
 	if (bmp388_reg_write(dev,
 			     BMP388_REG_PWR_CTRL,
-			     BMP388_PWR_CTRL_ON) < 0) {
+			     IS_ENABLED(CONFIG_BMP388_FORCED_MODE) ? BMP388_PWR_CTRL_IDLE
+								   : BMP388_PWR_CTRL_ON) < 0) {
 		LOG_ERR("Failed to enable sensors.");
 		return -EIO;
 	}
