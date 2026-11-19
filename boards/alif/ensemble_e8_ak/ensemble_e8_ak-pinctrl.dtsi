@@ -96,6 +96,23 @@
 		};
 	};
 
+	gpio13_default: gpio13_default {
+		group0 {
+			pinmux = <PIN_P13_6__GPIO>;
+		};
+	};
+
+	gpio14_default: gpio14_default {
+		group0 {
+			pinmux = <PIN_P14_2__GPIO>;
+		};
+
+		group1 {
+			/* Display reset pin */
+			pinmux = <PIN_P15_5__LPGPIO>;
+		};
+	};
+
 	lpgpio_default: lpgpio_default {
 		group0 {
 			/* Navigation joystick JOY_SW1 to JOY_SW5 on SW2 */

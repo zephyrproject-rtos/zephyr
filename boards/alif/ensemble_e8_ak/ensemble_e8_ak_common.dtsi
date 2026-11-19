@@ -22,8 +22,7 @@
 	};
 
 	chosen {
-		/* Use MW405 display for testing until we have the CDC200 display controller */
-		zephyr,display = &mw405;
+		zephyr,display = &cdc200;
 	};
 
 	leds {
@@ -169,22 +168,14 @@
 	status = "okay";
 };
 
-&mipi_dsi {
-	dpi-shutdn-active = <1>;
-	dpi-colorm-active = <1>;
-	vid-pkt-size = <480>;
-	ecc-recv-en;
-	crc-recv-en;
-	frame-ack-en;
-	ldo-phy = <&ldo_phy_reg>;
-	tx-dphy = <&mipi_tx_dphy_reg>;
-	pll-dphy = <&mipi_pll_dphy_reg>;
-	dpi-video-pattern-gen = "vertical-color-bar";
+&cdc200 {
+	width = <480>;
+	height = <800>;
+	enable-l1;
+	pixel-fmt-l1 = "rgb-888";
+	panel-dev = <&mw405>;
 	status = "okay";
 
-	/* Display timings for MW405. These should eventually be defined under the
-	 * CDC200 display controller node.
-	 */
 	display-timings {
 		compatible = "zephyr,panel-timing";
 		hfront-porch = <5>;
@@ -199,18 +190,32 @@
 		de-active = <1>;
 		pixelclk-active = <0>;
 	};
+};
+
+&mipi_dsi {
+	dpi-shutdn-active = <1>;
+	dpi-colorm-active = <1>;
+	vid-pkt-size = <480>;
+	ecc-recv-en;
+	crc-recv-en;
+	frame-ack-en;
+	ldo-phy = <&ldo_phy_reg>;
+	tx-dphy = <&mipi_tx_dphy_reg>;
+	pll-dphy = <&mipi_pll_dphy_reg>;
+	dpi-in = <&cdc200>;
+	status = "okay";
 
 	mw405: mw405@0 {
 		compatible = "ilitek,ili9806e";
 		reg = <0>;
-		reset-gpios = <&lpgpio 5 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio13 6 GPIO_ACTIVE_HIGH>;
 		bl-gpios = <&gpio6 1 GPIO_ACTIVE_HIGH>;
 		data-lanes = <2>;
 		width = <480>;
 		height = <800>;
 		pixel-format = <MIPI_DSI_PIXFMT_RGB888>;
-		hp-mode;
 		burst-mode;
+		cmd-init;
 		init-seq-name = "mw405";
 		status = "okay";
 	};
@@ -221,6 +226,8 @@
  * GPIO should be set low to use the MIPI-DSI RX PHY with the CSI instead of DSI
  */
 &gpio14 {
+	pinctrl-0 = <&gpio14_default>;
+	pinctrl-names = "default";
 	status = "okay";
 
 	s_cam_disp_mux {
@@ -228,6 +235,12 @@
 		gpios = <2 GPIO_ACTIVE_HIGH>;
 		output-high;
 	};
+};
+
+&gpio13 {
+	pinctrl-0 = <&gpio13_default>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 &phy_pwr {
