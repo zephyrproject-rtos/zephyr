@@ -11,6 +11,7 @@
 
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
 
 / {
 	aliases {
@@ -18,6 +19,11 @@
 		led1 = &led_blue;
 		led2 = &led_green;
 		sw0 = &joy_center;
+	};
+
+	chosen {
+		/* Use MW405 display for testing until we have the CDC200 display controller */
+		zephyr,display = &mw405;
 	};
 
 	leds {
@@ -86,6 +92,12 @@
 	status = "okay";
 };
 
+&gpio6 {
+	pinctrl-0 = <&gpio6_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &gpio7 {
 	pinctrl-0 = <&gpio7_default>;
 	pinctrl-names = "default";
@@ -135,5 +147,70 @@
 };
 
 &crc0 {
+	status = "okay";
+};
+
+&mipi_dsi {
+	dpi-shutdn-active = <1>;
+	dpi-colorm-active = <1>;
+	vid-pkt-size = <480>;
+	ecc-recv-en;
+	crc-recv-en;
+	frame-ack-en;
+	ldo-phy = <&ldo_phy_reg>;
+	tx-dphy = <&mipi_tx_dphy_reg>;
+	pll-dphy = <&mipi_pll_dphy_reg>;
+	dpi-video-pattern-gen = "vertical-color-bar";
+	status = "okay";
+
+	/* Display timings for MW405. These should eventually be defined under the
+	 * CDC200 display controller node.
+	 */
+	display-timings {
+		compatible = "zephyr,panel-timing";
+		hfront-porch = <5>;
+		hback-porch = <5>;
+		hsync-len = <4>;
+		vfront-porch = <10>;
+		vback-porch = <10>;
+		vsync-len = <2>;
+		clock-frequency = <24364080>;
+		hsync-active = <0>;
+		vsync-active = <0>;
+		de-active = <1>;
+		pixelclk-active = <0>;
+	};
+
+	mw405: mw405@0 {
+		compatible = "ilitek,ili9806e";
+		reg = <0>;
+		reset-gpios = <&lpgpio 5 GPIO_ACTIVE_HIGH>;
+		bl-gpios = <&gpio6 1 GPIO_ACTIVE_HIGH>;
+		data-lanes = <2>;
+		width = <480>;
+		height = <800>;
+		pixel-format = <MIPI_DSI_PIXFMT_RGB888>;
+		hp-mode;
+		burst-mode;
+		init-seq-name = "mw405";
+		status = "okay";
+	};
+};
+
+/*
+ * Configure the S_CAM_DISP GPIO for display mode by default. This
+ * GPIO should be set low to use the MIPI-DSI RX PHY with the CSI instead of DSI
+ */
+&gpio14 {
+	status = "okay";
+
+	s_cam_disp_mux {
+		gpio-hog;
+		gpios = <2 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+&phy_pwr {
 	status = "okay";
 };
