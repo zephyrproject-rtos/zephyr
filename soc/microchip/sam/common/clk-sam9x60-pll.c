@@ -108,8 +108,10 @@ static int sam9x60_frac_pll_set(struct sam9x60_pll_core *core)
 		goto unlock;
 	}
 
-	/* Recommended value for PMC_PLL_ACR */
-	if (core->characteristics->upll) {
+	/* The data sheet's recommended PMC_PLL_ACR value for this PLL */
+	if (core->characteristics->acr != 0U) {
+		val = core->characteristics->acr;
+	} else if (core->characteristics->upll != 0U) {
 		val = AT91_PMC_PLL_ACR_DEFAULT_UPLL;
 	} else {
 		val = AT91_PMC_PLL_ACR_DEFAULT_PLLA;
