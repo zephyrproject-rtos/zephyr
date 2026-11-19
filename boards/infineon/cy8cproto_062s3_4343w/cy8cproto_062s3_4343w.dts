@@ -31,8 +31,7 @@
 	};
 };
 
-uart1: &scb1 {
-	compatible = "infineon,uart";
+uart1: &scb1_uart {
 	current-speed = <115200>;
 
 	pinctrl-0 = <&p10_1_scb1_uart_tx &p10_0_scb1_uart_rx>;
@@ -47,9 +46,7 @@ uart1: &scb1 {
  * in this SoC's 512KB internal flash. The HCI-UART and SDIO/Wi-Fi nodes
  * below are kept as disabled hardware-reference scaffolding only.
  */
-uart2: &scb2 {
-	compatible = "infineon,uart";
-
+uart2: &scb2_uart {
 	/* The UART bus speed (current_speed) for zephyr_bt_uart should be the same
 	 * as the default baudrate defined in CYW43xx firmware (default 115200).
 	 */
@@ -139,9 +136,7 @@ uart2: &scb2 {
 	clock-div = <1>;
 };
 
-i2c6: &scb6 {
-	compatible = "infineon,i2c";
-
+i2c6: &scb6_i2c {
 	/* I2C pins */
 	pinctrl-0 = <&p6_4_scb6_i2c_scl &p6_5_scb6_i2c_sda>;
 	pinctrl-names = "default";
