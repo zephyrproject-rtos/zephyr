@@ -5,7 +5,16 @@
 #
 
 menu "DF Connectionless Locator App"
-config DF_LOCATOR_APP_IQ_REPORT_PRINT_IQ_SAMPLES
+config SAMPLE_DF_LOCATOR_APP_PEER_NAME
+	string "Name of the periodic advertiser to synchronize to"
+	default "DF Connectionless Beacon App"
+	help
+	  The local name of the advertiser whose periodic advertising the
+	  sample synchronizes to. The name shall match exactly and be at most
+	  29 characters. The default is the name used by the
+	  direction_finding_connectionless_tx sample.
+
+config SAMPLE_DF_LOCATOR_APP_IQ_REPORT_PRINT_IQ_SAMPLES
 	bool "Print IQ samples for received IQ reports"
 	help
 	  The option enables printing of IQ samples for received IQ report.
