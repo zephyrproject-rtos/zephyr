@@ -81,9 +81,9 @@ SECTION_FUNC(TEXT, z_arm_context_switch)
 #endif
 
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
-	push {lr}
+	push {r0, lr}
 	bl z_thread_mark_switched_in
-	pop {lr}
+	pop {r0, lr}
 #endif
 
 	bx lr
@@ -135,20 +135,7 @@ offload:
     add r3, r3, #1
     str r3, [r2, #___cpu_t_nested_OFFSET]
 
-    /*
-     * If not nested: switch to the IRQ stack and save current sp on it.
-     * Stay in SYS mode so that a nested IRQ does not clobber lr_irq.
-     */
-    cmp r3, #1
-    bhi 1f
-    mov r0, sp
-    cps #MODE_IRQ
-    mov r1, sp
-    cps #MODE_SYS
-    mov sp, r1
-    push {r0}
-
-1:
+    irq_stack_enter r3, r2
     blx z_irq_do_offload
     b z_arm_cortex_ar_irq_done
 #endif
@@ -158,7 +145,7 @@ _oops:
     /*
      * Pass the exception frame to z_do_kernel_oops.
      */
-    mov r0, sp
+    ldr r0, [sp]
     /* Zero callee_regs and exc_return (only used on Cortex-M) */
     mov r1, #0
     mov r2, #0
@@ -170,7 +157,7 @@ _oops:
 
 inv:
     mov r0, #0 /* K_ERR_CPU_EXCEPTION */
-    mov r1, sp
+    ldr r1, [sp]
     bl z_arm_fatal_error
 
     /* Return here only in case of recoverable error */
