@@ -61,4 +61,18 @@
 			pinmux = <PA22F_TCC7_WO0>;
 		};
 	};
+
+	can3_default: can3_default {
+		group1 {
+			pinmux = <PD13H_CAN3_TX>,
+				 <PC29H_CAN3_RX>;
+		};
+	};
+
+	can4_default: can4_default {
+		group1 {
+			pinmux = <PA31H_CAN4_TX>,
+				 <PA30H_CAN4_RX>;
+		};
+	};
 };
