@@ -10,6 +10,7 @@ toolchain:
 flash: 4096
 ram: 1024
 supported:
+  - can
   - clock_control
   - counter
   - dma

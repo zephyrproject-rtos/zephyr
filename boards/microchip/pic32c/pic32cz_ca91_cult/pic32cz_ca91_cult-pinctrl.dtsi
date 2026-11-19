@@ -14,6 +14,20 @@
 		};
 	};
 
+	can3_default: can3_default {
+		group1 {
+			pinmux = <PD13H_CAN3_TX>,
+				 <PC29H_CAN3_RX>;
+		};
+	};
+
+	can4_default: can4_default {
+		group1 {
+			pinmux = <PA31H_CAN4_TX>,
+				 <PA30H_CAN4_RX>;
+		};
+	};
+
 	sercom9_i2c_default: sercom9_i2c_default {
 		group1 {
 			pinmux = <PD28D_SERCOM9_PAD0>,  /* SDA */
