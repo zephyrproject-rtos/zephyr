@@ -34,6 +34,8 @@ LOG_MODULE_REGISTER(ipm_ti_k3_rproc, CONFIG_IPM_LOG_LEVEL);
 
 /* From TI's omap_remoteproc.h, which its K3 remoteproc drivers share. */
 #define RP_MBOX_CRASH        0xFFFFFF02U
+#define RP_MBOX_ECHO_REQUEST 0xFFFFFF03U
+#define RP_MBOX_ECHO_REPLY   0xFFFFFF04U
 #define RP_MBOX_SHUTDOWN     0xFFFFFF14U
 #define RP_MBOX_SHUTDOWN_ACK 0xFFFFFF15U
 
@@ -79,6 +81,18 @@ static void ipm_ti_k3_rproc_callback(const struct device *parent, void *user_dat
 				halt_for_host_reset();
 			}
 			LOG_ERR("could not acknowledge the host's shutdown request");
+			return;
+		case RP_MBOX_ECHO_REQUEST:
+			resp = RP_MBOX_ECHO_REPLY;
+
+			if (ipm_send(parent, 0, id, &resp, sizeof(resp)) != 0) {
+				LOG_WRN("could not reply to host's echo request");
+			}
+			/*
+			 * Echo requests are in-band signals not meant for the
+			 * user application so return here instead of continuing
+			 * and forwarding the message
+			 */
 			return;
 		default:
 			break;
