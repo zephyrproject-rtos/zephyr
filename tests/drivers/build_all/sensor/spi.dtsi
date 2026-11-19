@@ -629,3 +629,12 @@ test_spi_ak09940a: ak09940a@4a {
 	spi-max-frequency = <0>;
 	sensor-drive = "ultra-low-power";
 };
+
+test_spi_max30003: max30003@4b {
+	compatible = "maxim,max30003";
+	reg = <0x4b>;
+	spi-max-frequency = <0>;
+	int-gpios = <&test_gpio 0 0>;
+	pwms = <&test_pwm 0 30518 0>;
+	rtor-enable;
+};
