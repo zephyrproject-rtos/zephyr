@@ -1,20 +1,41 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
 # SPDX-License-Identifier: Apache-2.0
-
-title: Microchip M_CAN G1 CAN FD controller
+title: Microchip M_CAN FD Controller (Group 1)
 
 description: |
   Microchip M_CAN G1.
 
-  A Bosch M_CAN core inside a Microchip wrapper. The wrapper registers occupy
-  the first 0x100 bytes of the peripheral and hold CTRLA, CTRLB, the bus error
-  and debug interrupt registers and SYNCBUSY; the M_CAN core starts at 0x100.
-  The two reg entries name that split.
+  A Bosch M_CAN core integrated by Microchip. The core is the same across
+  devices; the integration around it comes in two variants, told apart by
+  the devicetree node:
 
-  Supported families: PIC32CM SG/GC.
+  Wrapper variant: a Microchip register block holding CTRLA, CTRLB, the bus
+  error and debug interrupt registers and SYNCBUSY occupies the first 0x100
+  bytes of the peripheral, and the M_CAN core starts at 0x100. The node has
+  two reg entries named "wrapper" and "m_can", and three interrupts named
+  "int0", "int1" and "berr".
 
-  Group g1 CAN driver supports following hardware peripherals:
+  Core-only variant: the M_CAN core starts at the peripheral base and the
+  message RAM window is selected through MRCFG at core offset 0x08. The node
+  has a single reg entry named "m_can" and a single interrupt named "int0"
+  that carries both M_CAN interrupt lines.
+
+  Interrupt lines are configured independently from interrupt-names:
+    - "int0" (required): M_CAN line 0, or combined line 0 + line 1 when "int1"
+      is absent (the driver routes every M_CAN interrupt source to line 0).
+    - "int1" (optional): M_CAN line 1.
+    - "berr" (optional): Microchip AHB bus error and debug interrupt.
+
+  Wrapper variant:
     - module name="CAN" id="05010" name2="can_fd_apb_v1" version="1a0"
+      (PIC32CM SG/GC)
+
+  Core-only variant:
+    - module name="CAN" id="03723" name2="can_fd_u2003_v4" version="4a0"
+      (PIC32CZ CA80/CA90/CA91)
+    - module name="CAN" id="03723" name2="can_fd_u2003_v4" version="4b0"
+      (PIC32CK SG/GC)
 
 compatible: "microchip,mcan-g1"
 
@@ -29,30 +50,47 @@ properties:
   reg-names:
     required: true
     description: |
-      Two entries: "wrapper", the Microchip wrapper registers, and "m_can",
-      the Bosch M_CAN core.
+      Names the reg entries, one per entry, in the same order:
+        - Wrapper variant: "wrapper", "m_can"
+        - Core-only variant: "m_can"
+      "wrapper" is the Microchip wrapper register block and "m_can" the Bosch
+      M_CAN core. The presence of "wrapper" selects the wrapper variant.
 
   interrupts:
     required: true
-
-  interrupt-names:
-    required: true
     description: |
-      Three entries: "int0" and "int1", the two M_CAN interrupt lines, and
-      "berr", the Microchip AHB bus error and debug interrupt that sits
-      outside the core.
+      One interrupt per M_CAN line plus the bus error line (wrapper variant),
+      or a single interrupt carrying both M_CAN lines (core-only variant).
 
   clocks:
     required: true
+    description: |
+      Names the interrupts, one per entry, in the same order:
+        - Wrapper variant: "int0", "int1", "berr"
+        - Core-only variant: "int0"
+      "int0" and "int1" are the two M_CAN interrupt lines and "berr" the
+      Microchip AHB bus error and debug interrupt. On the core-only variant
+      the driver routes every M_CAN interrupt source to line 0, so the single
+      interrupt is "int0".
 
   clock-names:
     required: true
     description: |
-      Two entries: "mclk", the peripheral bus clock, and "gclk", the generic
-      clock feeding the M_CAN core.
+      Clock names for the CAN peripheral. Must include:
+        - "mclk" for the AHB bus clock (MCLK peripheral)
+        - "gclk" for the peripheral clock (GCLK peripheral)
 
-  pinctrl-0:
-    required: true
-
-  pinctrl-names:
-    required: true
+examples:
+  - |
+    can0: can@deadbeef {
+        compatible = "microchip,mcan-g1";
+        reg = <0xdeadbeef 0x100>;
+        interrupts = <143 0>;
+        clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_CAN0_AHB>,
+                 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_CAN0>;
+        clock-names = "mclk", "gclk";
+        bosch,mram-cfg = <0x0 28 8 3 3 0 3 3>;
+        pinctrl-0 = <&can0_default>;
+        pinctrl-names = "default";
+        status = "disabled";
+    };
