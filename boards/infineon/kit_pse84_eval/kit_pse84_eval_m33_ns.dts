@@ -109,9 +109,7 @@
 	status = "okay";
 };
 
-uart4: &scb4 {
-	compatible = "infineon,uart";
-
+uart4: &scb4_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group1_16_5bit_0>;

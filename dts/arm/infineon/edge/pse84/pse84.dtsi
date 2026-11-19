@@ -1097,6 +1097,25 @@
 			clk-dst = <0x100>;
 			wakeup-source;
 			status = "disabled";
+
+			scb0_uart: uart0 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb0_i2c: i2c0 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb0_spi: spi0 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb2: scb@429a0000 {
@@ -1105,6 +1124,25 @@
 			interrupts = <143 4>;
 			clk-dst = <0x101>;
 			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb2_i2c: i2c2 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb2_spi: spi2 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb3: scb@429b0000 {
@@ -1113,6 +1151,25 @@
 			interrupts = <144 4>;
 			clk-dst = <0x102>;
 			status = "disabled";
+
+			scb3_uart: uart3 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb3_i2c: i2c3 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb3_spi: spi3 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb4: scb@429c0000 {
@@ -1121,6 +1178,25 @@
 			interrupts = <145 4>;
 			clk-dst = <0x103>;
 			status = "disabled";
+
+			scb4_uart: uart4 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb4_i2c: i2c4 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb4_spi: spi4 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb5: scb@429d0000 {
@@ -1129,6 +1205,25 @@
 			interrupts = <146 4>;
 			clk-dst = <0x104>;
 			status = "disabled";
+
+			scb5_uart: uart5 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb5_i2c: i2c5 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb5_spi: spi5 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb6: scb@429e0000 {
@@ -1137,6 +1232,25 @@
 			interrupts = <147 4>;
 			clk-dst = <0x105>;
 			status = "disabled";
+
+			scb6_uart: uart6 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb6_i2c: i2c6 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb6_spi: spi6 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb7: scb@429f0000 {
@@ -1145,6 +1259,25 @@
 			interrupts = <148 4>;
 			clk-dst = <0x106>;
 			status = "disabled";
+
+			scb7_uart: uart7 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb7_i2c: i2c7 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb7_spi: spi7 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb8: scb@42a00000 {
@@ -1153,6 +1286,25 @@
 			interrupts = <149 4>;
 			clk-dst = <0x107>;
 			status = "disabled";
+
+			scb8_uart: uart8 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb8_i2c: i2c8 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb8_spi: spi8 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb9: scb@42a10000 {
@@ -1161,6 +1313,25 @@
 			interrupts = <150 4>;
 			clk-dst = <0x108>;
 			status = "disabled";
+
+			scb9_uart: uart9 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb9_i2c: i2c9 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb9_spi: spi9 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb10: scb@42a20000 {
@@ -1169,6 +1340,25 @@
 			interrupts = <151 4>;
 			clk-dst = <0x109>;
 			status = "disabled";
+
+			scb10_uart: uart10 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb10_i2c: i2c10 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb10_spi: spi10 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb11: scb@42a30000 {
@@ -1177,6 +1367,25 @@
 			interrupts = <152 4>;
 			clk-dst = <0x10a>;
 			status = "disabled";
+
+			scb11_uart: uart11 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb11_i2c: i2c11 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb11_spi: spi11 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		i3c0: i3c@42a50000 {
@@ -1192,6 +1401,25 @@
 			interrupts = <142 4>;
 			clk-dst = <0x800>;
 			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb1_i2c: i2c1 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb1_spi: spi1 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		autanalog: analog@42e00000 {
