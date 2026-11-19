@@ -71,6 +71,12 @@ struct clk_pll_characteristics {
 	uint16_t *icpll;
 	uint8_t *out;
 	uint8_t upll : 1;
+	/*
+	 * The divider owns its fractional PLL: turning the divider off also
+	 * stops the fractional PLL. Only for a fractional PLL that no other
+	 * clock depends on.
+	 */
+	bool div_owns_core;
 	uint32_t acr;
 };
 

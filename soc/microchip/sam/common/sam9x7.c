@@ -132,6 +132,7 @@ static const struct clk_pll_characteristics lvdspll_characteristics = {
 	.num_output = ARRAY_SIZE(lvdspll_outputs),
 	.output = lvdspll_outputs,
 	.core_output = lvdspll_core_outputs,
+	.div_owns_core = true,
 	.acr = 0x12023010, /* fIN=[20 MHz, 32 MHz] */
 };
 

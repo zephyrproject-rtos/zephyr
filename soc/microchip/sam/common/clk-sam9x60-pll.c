@@ -432,8 +432,24 @@ static int sam9x60_clk_div_pll_on(const struct device *dev, clock_control_subsys
 	ARG_UNUSED(sys);
 
 	struct sam9x60_pll_core *core = to_sam9x60_pll_core(dev);
+	int ret;
 
-	return sam9x60_div_pll_set(core);
+	/*
+	 * The divider output only locks once its fractional PLL runs. A shared
+	 * fractional PLL stays on for its other users; an owned one is stopped
+	 * again when the divider fails to start.
+	 */
+	ret = clock_control_on(core->parent, NULL);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = sam9x60_div_pll_set(core);
+	if ((ret != 0) && core->characteristics->div_owns_core) {
+		(void)clock_control_off(core->parent, NULL);
+	}
+
+	return ret;
 }
 
 static int sam9x60_clk_div_pll_off(const struct device *dev, clock_control_subsys_t sys)
@@ -455,6 +471,11 @@ static int sam9x60_clk_div_pll_off(const struct device *dev, clock_control_subsy
 			PMC_PLL_UPDT_UPDATE_Msk | core->id);
 
 	k_spin_unlock(core->lock, key);
+
+	/* Stop the fractional PLL too when this divider owns it. */
+	if (core->characteristics->div_owns_core) {
+		return clock_control_off(core->parent, NULL);
+	}
 
 	return 0;
 }
