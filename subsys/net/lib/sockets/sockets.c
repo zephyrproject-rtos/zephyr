@@ -1471,10 +1471,14 @@ static int update_msg_controllen(struct msghdr *msg)
 	size_t cmsg_space = 0;
 
 	for (cmsg = CMSG_FIRSTHDR(msg); cmsg != NULL; cmsg = CMSG_NXTHDR(msg, cmsg)) {
-		if (cmsg->cmsg_len == 0) {
+		size_t left = (uint8_t *)msg->msg_control + msg->msg_controllen - (uint8_t *)cmsg;
+
+		/* Stop at the unused part of the buffer or at a header that does not fit */
+		if (cmsg->cmsg_len < sizeof(struct cmsghdr) || cmsg->cmsg_len > left) {
 			break;
 		}
-		cmsg_space += ALIGN_H(cmsg->cmsg_len);
+
+		cmsg_space += MIN(ALIGN_H(cmsg->cmsg_len), left);
 	}
 	msg->msg_controllen = cmsg_space;
 
