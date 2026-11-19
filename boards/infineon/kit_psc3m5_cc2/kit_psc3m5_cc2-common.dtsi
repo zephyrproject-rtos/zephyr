@@ -122,8 +122,7 @@
 };
 
 /* Console UART on SCB1, routed to the debug probe's virtual COM port. */
-uart1: &scb1 {
-	compatible = "infineon,uart";
+uart1: &scb1_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group4_8bit_0>;
@@ -170,9 +169,7 @@ uart1: &scb1 {
  *
  * The chip select is driven by the SCB rather than as a GPIO.
  */
-spi3: &scb3 {
-	compatible = "infineon,spi";
-
+spi3: &scb3_spi {
 	#address-cells = <1>;
 	#size-cells = <0>;
 
@@ -197,7 +194,7 @@ spi3: &scb3 {
  *
  * mikrobus_uart is not declared: the socket's UART is the console SCB.
  */
-mikrobus_spi: &scb3 {};
+mikrobus_spi: &scb3_spi {};
 
 &watchdog0 {
 	status = "okay";

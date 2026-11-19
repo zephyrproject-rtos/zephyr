@@ -5,8 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-spi1: &scb4 {
-	compatible = "infineon,spi";
+spi1: &scb4_spi {
 	#address-cells = <1>;
 	#size-cells = <0>;
 

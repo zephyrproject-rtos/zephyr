@@ -114,7 +114,7 @@ tests:
       - ophelia4ev/nrf54l15/cpuapp
 
   drivers.uart.pm.generic:
-    filter: dt_label_compat_enabled("dut", "infineon,uart")
+    filter: dt_label_compat_enabled("dut", "infineon,scb-uart")
     platform_allow:
       - kit_psc3m5_evk
     integration_platforms:
@@ -124,7 +124,7 @@ tests:
       - CONFIG_UART_ASYNC_API=n
 
   drivers.uart.pm.generic.int_driven:
-    filter: dt_label_compat_enabled("dut", "infineon,uart")
+    filter: dt_label_compat_enabled("dut", "infineon,scb-uart")
     platform_allow:
       - kit_psc3m5_evk
     integration_platforms:
