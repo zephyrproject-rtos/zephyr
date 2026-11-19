@@ -118,7 +118,7 @@ struct device;
 int do_device_init(const struct device *dev);
 
 /* Submit a work item to a queue; see submit_to_queue_locked() in work.c */
-int z_work_submit_to_queue(struct k_work_q *queue, struct k_work *work);
+int z_work_submit_to_queue(struct k_work_q *queue, struct k_work *work) __nonblocking;
 
 /*
  * Release the resources of a kernel object. locked tells whether the caller
@@ -208,7 +208,7 @@ void z_mem_manage_init(void);
 void z_mem_manage_boot_finish(void);
 
 
-bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state);
+bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state) __nonblocking;
 bool z_handle_obj_poll_events_all(sys_dlist_t *events, uint32_t state);
 
 #ifdef CONFIG_PM
