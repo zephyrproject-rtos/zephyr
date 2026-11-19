@@ -1,0 +1,42 @@
+# Alif CDC200 display driver configuration options
+
+# Copyright (C) 2024 Alif Semiconductor
+# SPDX-License-Identifier: Apache-2.0
+
+config CDC200
+	bool "CDC200 driver"
+	default y
+	depends on DT_HAS_TES_CDC_2_1_ENABLED
+	help
+	  Enable support for CDC200 driver controller.
+
+if CDC200
+
+config CDC200_INIT_PRIORITY
+	int "CDC200 initialization priority"
+	default 95
+	help
+	  Set the initialization priority for the CDC200 driver. Should be
+	  later than the display init priority, since the panel needs to
+	  initialize first.
+
+config CDC200_CLOCK_INIT_PRIORITY
+	int "CDC200 clock initialization priority"
+	default 80
+	help
+	  Initialization priority of the CDC200 pixel and DPI clock setup.
+	  This runs separately from, and before, the CDC200 device itself,
+	  because the MIPI DSI host reads the pixel clock rate when a panel
+	  attaches during panel initialization. Must be lower than
+	  DISPLAY_INIT_PRIORITY and MIPI_DSI_INIT_PRIORITY.
+
+config CDC200_DRIVER_FRAMEBUFFER
+	bool "CDC200 driver framebuffer"
+	default y
+	help
+	  Allocate one framebuffer per enabled layer within the driver.
+	  Required to support partial writes. Can be disabled when the
+	  application only writes full frames from its own buffers, which
+	  are then scanned out directly.
+
+endif # CDC200

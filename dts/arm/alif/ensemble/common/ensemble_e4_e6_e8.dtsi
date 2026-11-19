@@ -192,3 +192,11 @@
 &lpgpio {
 	ngpios = <8>;
 };
+
+/*
+ * Keep CDC200 framebuffers in SRAM0 rather than the core TCM, which is the
+ * default RAM on the RTSS targets.
+ */
+&cdc200 {
+	memory-region = <&sram0>;
+};
