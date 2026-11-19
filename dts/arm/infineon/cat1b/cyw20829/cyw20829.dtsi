@@ -374,28 +374,69 @@
 			status = "disabled";
 		};
 
+		/* I2C and SPI only, see CYW20829 architecture RM (002-42505) section 24 */
 		scb0: scb@40590000 {
 			compatible = "infineon,mxscb-4.0", "infineon,scb";
 			reg = <0x40590000 0xfd0>;
 			interrupts = <8 4>;
 			clk-dst = <0x100>;
 			status = "disabled";
+
+			scb0_i2c: i2c0 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb0_spi: spi0 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
+		/* SPI and UART only, see CYW20829 architecture RM (002-42505) section 24 */
 		scb1: scb@405a0000 {
 			compatible = "infineon,mxscb-4.0", "infineon,scb";
 			reg = <0x405a0000 0xfd0>;
 			interrupts = <17 4>;
 			clk-dst = <0x101>;
 			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb1_spi: spi1 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
+		/* I2C and UART only, see CYW20829 architecture RM (002-42505) section 24 */
 		scb2: scb@405b0000 {
 			compatible = "infineon,mxscb-4.0", "infineon,scb";
 			reg = <0x405b0000 0xfd0>;
 			interrupts = <18 4>;
 			clk-dst = <0x102>;
 			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb2_i2c: i2c2 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		bluetooth: btss@42000000 {
