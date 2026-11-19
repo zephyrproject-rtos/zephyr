@@ -302,11 +302,50 @@ static int sam9x60_clk_frac_pll_get_rate(const struct device *dev,
 	return retval;
 }
 
+static int sam9x60_clk_frac_pll_set_rate(const struct device *dev, clock_control_subsys_t sys,
+					 clock_control_subsys_rate_t rate)
+{
+	ARG_UNUSED(sys);
+
+	struct sam9x60_pll_core *core = to_sam9x60_pll_core(dev);
+	uint32_t req = (uint32_t)(uintptr_t)rate;
+	uint32_t parent_rate;
+	k_spinlock_key_t key;
+	long achieved;
+	int ret;
+
+	ret = clock_control_get_rate(core->parent, NULL, &parent_rate);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (parent_rate == 0U) {
+		return -EINVAL;
+	}
+
+	key = k_spin_lock(core->lock);
+	achieved = sam9x60_frac_pll_compute_mul_frac(core, req, parent_rate, true);
+	k_spin_unlock(core->lock, key);
+
+	if (achieved < 0) {
+		LOG_ERR("%s: rate %u out of range", dev->name, req);
+		return -EINVAL;
+	}
+
+	/* A locked PLL can be reconfigured without switching it off. */
+	if (sam9x60_pll_ready(core->pmc, core->id)) {
+		return sam9x60_frac_pll_set(core);
+	}
+
+	return 0;
+}
+
 static DEVICE_API(clock_control, frac_pll_api) = {
 	.on = sam9x60_clk_frac_pll_on,
 	.off = sam9x60_clk_frac_pll_off,
 	.get_rate = sam9x60_clk_frac_pll_get_rate,
 	.get_status = sam9x60_clk_frac_pll_get_status,
+	.set_rate = sam9x60_clk_frac_pll_set_rate,
 };
 
 int sam9x60_clk_register_frac_pll(pmc_registers_t *const pmc, struct k_spinlock *lock,
@@ -525,11 +564,132 @@ static int sam9x60_clk_div_pll_get_rate(const struct device *dev,
 	return retval;
 }
 
+/* Store a new divider and program it if the divider output is enabled. */
+static int sam9x60_div_pll_update(struct sam9x60_pll_core *core, uint8_t div_field)
+{
+	struct sam9x60_div *div = to_sam9x60_div(core);
+	pmc_registers_t *pmc = core->pmc;
+	k_spinlock_key_t key;
+	int ret = 0;
+
+	key = k_spin_lock(core->lock);
+
+	div->div = div_field;
+
+	/* A locked PLL can be reconfigured without switching it off. */
+	reg_update_bits(pmc->PMC_PLL_UPDT, PMC_PLL_UPDT_ID_Msk, core->id);
+	if ((pmc->PMC_PLL_CTRL0 & core->layout->endiv_mask) != 0U) {
+		ret = sam9x60_div_pll_set_div(core, div_field, true);
+	}
+
+	k_spin_unlock(core->lock, key);
+
+	if (ret != 0) {
+		LOG_ERR("PLL %u did not lock after a divider update", core->id);
+	}
+
+	return ret;
+}
+
+static int sam9x60_clk_div_pll_set_rate(const struct device *dev, clock_control_subsys_t sys,
+					clock_control_subsys_rate_t rate)
+{
+	ARG_UNUSED(sys);
+
+	struct sam9x60_pll_core *core = to_sam9x60_pll_core(dev);
+	struct sam9x60_div *div = to_sam9x60_div(core);
+	const struct clk_range *range = &core->characteristics->output[0];
+	const struct clk_range *core_range = &core->characteristics->core_output[0];
+	const uint32_t div_max = (core->layout->div_mask >> core->layout->div_shift) + 1U;
+	uint32_t req = (uint32_t)(uintptr_t)rate;
+	uint64_t core_rate = 0U;
+	uint32_t divider;
+	uint8_t old_div;
+	uint8_t new_div;
+	int ret;
+
+	/* Each divider has its own characteristics with one output range. */
+	__ASSERT_NO_MSG(core->characteristics->num_output == 1);
+
+	if ((req < range->min) || (req > range->max)) {
+		LOG_ERR("%s: rate %u outside %lu..%lu", dev->name, req, range->min, range->max);
+		return -EINVAL;
+	}
+
+	if (!core->characteristics->div_owns_core) {
+		uint32_t parent_rate;
+		uint32_t achieved;
+
+		ret = clock_control_get_rate(core->parent, NULL, &parent_rate);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (parent_rate == 0U) {
+			return -EINVAL;
+		}
+
+		divider = CLAMP(DIV_ROUND_CLOSEST(parent_rate, req), 1U, div_max);
+		achieved = parent_rate / divider;
+		if ((achieved < range->min) || (achieved > range->max)) {
+			LOG_ERR("%s: rate %u not reachable from %u", dev->name, req, parent_rate);
+			return -EINVAL;
+		}
+
+		return sam9x60_div_pll_update(core, (uint8_t)(divider - 1U));
+	}
+
+	/* The smallest divider that keeps the fractional PLL in its range */
+	for (divider = 1U; divider <= div_max; divider++) {
+		core_rate = (uint64_t)req * divider;
+		if (core_rate >= core_range->min) {
+			break;
+		}
+	}
+
+	if ((divider > div_max) || (core_rate > core_range->max)) {
+		LOG_ERR("%s: no divider for rate %u", dev->name, req);
+		return -EINVAL;
+	}
+
+	old_div = div->div;
+	new_div = (uint8_t)(divider - 1U);
+
+	/*
+	 * Keep the running output at or below the higher of the old and new
+	 * rates: a larger divider is programmed before the fractional PLL, a
+	 * smaller one after it.
+	 */
+	if (new_div > old_div) {
+		ret = sam9x60_div_pll_update(core, new_div);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	ret = clock_control_set_rate(core->parent, NULL,
+				     (clock_control_subsys_rate_t)(uintptr_t)core_rate);
+	if (ret != 0) {
+		if (new_div > old_div) {
+			(void)sam9x60_div_pll_update(core, old_div);
+		}
+
+		return ret;
+	}
+
+	if (new_div <= old_div) {
+		ret = sam9x60_div_pll_update(core, new_div);
+	}
+
+	return ret;
+}
+
 static DEVICE_API(clock_control, div_pll_api) = {
 	.on = sam9x60_clk_div_pll_on,
 	.off = sam9x60_clk_div_pll_off,
 	.get_rate = sam9x60_clk_div_pll_get_rate,
 	.get_status = sam9x60_clk_div_pll_get_status,
+	.set_rate = sam9x60_clk_div_pll_set_rate,
 };
 
 int sam9x60_clk_register_div_pll(pmc_registers_t *const pmc, struct k_spinlock *lock,
