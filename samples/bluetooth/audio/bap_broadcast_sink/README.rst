@@ -17,6 +17,9 @@ Use :kconfig:option:`CONFIG_TARGET_BROADCAST_NAME` Kconfig to specify the name
 (:kconfig:option:`CONFIG_BT_DEVICE_NAME`) of a broadcast source to listen to. With default value
 (empty string), sink device will listen to all available broadcast sources.
 
+Use :kconfig:option:`CONFIG_SAMPLE_TARGET_BROADCAST_CODE` to set the broadcast code of an encrypted
+broadcast source when no Broadcast Assistant is used.
+
 Requirements
 ************
 
