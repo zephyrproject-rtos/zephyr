@@ -1125,18 +1125,18 @@ static int sock_get_pkt_src_addr(struct net_pkt *pkt,
 	int ret = 0;
 	struct net_pkt_cursor backup;
 	uint16_t *port;
+	sa_family_t family;
 
 	if (!addr || !pkt) {
 		return -EINVAL;
 	}
 
+	family = net_pkt_family(pkt);
+
 	net_pkt_cursor_backup(pkt, &backup);
 	net_pkt_cursor_init(pkt);
 
-	addr->sa_family = net_pkt_family(pkt);
-
-	if (IS_ENABLED(CONFIG_NET_IPV4) &&
-	    net_pkt_family(pkt) == AF_INET) {
+	if (IS_ENABLED(CONFIG_NET_IPV4) && family == AF_INET) {
 		NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access,
 						      struct net_ipv4_hdr);
 		struct sockaddr_in *addr4 = net_sin(addr);
@@ -1158,8 +1158,7 @@ static int sock_get_pkt_src_addr(struct net_pkt *pkt,
 
 		net_ipv4_addr_copy_raw((uint8_t *)&addr4->sin_addr, ipv4_hdr->src);
 		port = &addr4->sin_port;
-	} else if (IS_ENABLED(CONFIG_NET_IPV6) &&
-		   net_pkt_family(pkt) == AF_INET6) {
+	} else if (IS_ENABLED(CONFIG_NET_IPV6) && family == AF_INET6) {
 		NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv6_access,
 						      struct net_ipv6_hdr);
 		struct sockaddr_in6 *addr6 = net_sin6(addr);
@@ -1214,6 +1213,8 @@ static int sock_get_pkt_src_addr(struct net_pkt *pkt,
 		ret = -ENOTSUP;
 	}
 
+	addr->sa_family = family;
+
 error:
 	net_pkt_cursor_restore(pkt, &backup);
 
@@ -1241,7 +1242,7 @@ static int sock_get_offload_pkt_src_addr(struct net_pkt *pkt,
 {
 	int ret = 0;
 
-	if (!addr || !pkt) {
+	if (addr == NULL || pkt == NULL || addrlen < sizeof(addr->sa_family)) {
 		return -EINVAL;
 	}
 
