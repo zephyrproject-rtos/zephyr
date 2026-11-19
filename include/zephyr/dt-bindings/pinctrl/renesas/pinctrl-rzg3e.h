@@ -16,6 +16,8 @@
 #ifndef ZEPHYR_INCLUDE_DT_BINDINGS_PINCTRL_RENESAS_PINCTRL_RZG3E_H_
 #define ZEPHYR_INCLUDE_DT_BINDINGS_PINCTRL_RENESAS_PINCTRL_RZG3E_H_
 
+#include <zephyr/dt-bindings/pinctrl/renesas/pinctrl-rzg-common.h>
+
 /** @cond INTERNAL_HIDDEN */
 
 /**
@@ -53,40 +55,35 @@
  * @{
  */
 
-#define BSP_IO_WDTUDFCA 0xFFFF0500 /**< WDTUDFCA */
-#define BSP_IO_WDTUDFCM 0xFFFF0501 /**< WDTUDFCM */
+#define BSP_IO_WDTUDFCA 0xFFFF0500U /**< WDTUDFCA */
+#define BSP_IO_WDTUDFCM 0xFFFF0501U /**< WDTUDFCM */
 
-#define BSP_IO_SCIF_RXD 0xFFFF0600 /**< SCIF_RXD */
-#define BSP_IO_SCIF_TXD 0xFFFF0601 /**< SCIF_TXD */
+#define BSP_IO_SCIF_RXD 0xFFFF0600U /**< SCIF_RXD */
+#define BSP_IO_SCIF_TXD 0xFFFF0601U /**< SCIF_TXD */
 
-#define BSP_IO_SD0CLK  0xFFFF0900 /**< SD0CLK */
-#define BSP_IO_SD0CMD  0xFFFF0901 /**< SD0CMD */
-#define BSP_IO_SD0RSTN 0xFFFF0902 /**< SD0RSTN */
-#define BSP_IO_SD0PWEN 0xFFFF0903 /**< SD0PWEN */
-#define BSP_IO_SD0IOVS 0xFFFF0904 /**< SD0IOVS */
+#define BSP_IO_SD0CLK  0xFFFF0900U /**< SD0CLK */
+#define BSP_IO_SD0CMD  0xFFFF0901U /**< SD0CMD */
+#define BSP_IO_SD0RSTN 0xFFFF0902U /**< SD0RSTN */
+#define BSP_IO_SD0PWEN 0xFFFF0903U /**< SD0PWEN */
+#define BSP_IO_SD0IOVS 0xFFFF0904U /**< SD0IOVS */
 
-#define BSP_IO_SD0DAT0 0xFFFF0A00 /**< SD0DAT0 */
-#define BSP_IO_SD0DAT1 0xFFFF0A01 /**< SD0DAT1 */
-#define BSP_IO_SD0DAT2 0xFFFF0A02 /**< SD0DAT2 */
-#define BSP_IO_SD0DAT3 0xFFFF0A03 /**< SD0DAT3 */
-#define BSP_IO_SD0DAT4 0xFFFF0A04 /**< SD0DAT4 */
-#define BSP_IO_SD0DAT5 0xFFFF0A05 /**< SD0DAT5 */
-#define BSP_IO_SD0DAT6 0xFFFF0A06 /**< SD0DAT6 */
-#define BSP_IO_SD0DAT7 0xFFFF0A07 /**< SD0DAT7 */
+#define BSP_IO_SD0DAT0 0xFFFF0A00U /**< SD0DAT0 */
+#define BSP_IO_SD0DAT1 0xFFFF0A01U /**< SD0DAT1 */
+#define BSP_IO_SD0DAT2 0xFFFF0A02U /**< SD0DAT2 */
+#define BSP_IO_SD0DAT3 0xFFFF0A03U /**< SD0DAT3 */
+#define BSP_IO_SD0DAT4 0xFFFF0A04U /**< SD0DAT4 */
+#define BSP_IO_SD0DAT5 0xFFFF0A05U /**< SD0DAT5 */
+#define BSP_IO_SD0DAT6 0xFFFF0A06U /**< SD0DAT6 */
+#define BSP_IO_SD0DAT7 0xFFFF0A07U /**< SD0DAT7 */
 
 /** @} */
 
 /**
  * @name  Renesas RZ/G3E Digital Noise Filter Options
  *
- * Set the number of stages (FILNUM) and the sampling internal (FILCLKSEL)
+ * Set the sampling clock divider (FILCLKSEL).
  * @{
  */
-
-#define RZG_FILNUM_4_STAGE  0 /**< FILNUM: 4-stage filter */
-#define RZG_FILNUM_8_STAGE  1 /**< FILNUM: 8-stage filter */
-#define RZG_FILNUM_12_STAGE 2 /**< FILNUM: 12-stage filter */
-#define RZG_FILNUM_16_STAGE 3 /**< FILNUM: 16-stage filter */
 
 #define RZG_FILCLKSEL_DIV_4   0 /**< FILCLKSEL: divided by 4 */
 #define RZG_FILCLKSEL_DIV_32  1 /**< FILCLKSEL: divided by 32 */
@@ -94,31 +91,6 @@
 #define RZG_FILCLKSEL_DIV_256 3 /**< FILCLKSEL: divided by 256 */
 
 /** @} */
-
-/**
- * @brief Create an encoded value containing port/pin/function information.
- *
- * @param port Port identifier (PORT_00..PORT_28).
- * @param pin Pin number within the port.
- * @param func Pin function selector.
- *
- * @return Encoded pinmux value.
- */
-#define RZG_PINMUX(port, pin, func) (port | pin | ((func) << 4))
-
-/**
- * @brief Encode filter stage count and clock selection into one configuration value.
- *
- * Encoding:
- * - bits [3:2] = FILNUM (masked to 2 bits)
- * - bits [1:0] = FILCLKSEL (masked to 2 bits)
- *
- * @param filnum Filter stage selection (RZG_FILNUM_*).
- * @param filclksel Filter clock selection (RZG_FILCLKSEL_*).
- *
- * @return Encoded filter configuration value.
- */
-#define RZG_FILTER_SET(filnum, filclksel) (((filnum) & 0x3) << 0x2) | (filclksel & 0x3)
 
 /** @endcond */
 
