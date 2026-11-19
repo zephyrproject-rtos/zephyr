@@ -5,6 +5,56 @@ common:
   tags:
     - bluetooth
 tests:
+  sample.bluetooth.audio.unicast_server.nxp_m2_2el_wifi_bt.mpipe.no_blobs:
+    build_only: true
+    platform_allow:
+      - mimxrt1060_evk@C/mimxrt1062/qspi
+    extra_args:
+      - SHIELD=nxp_m2_2el_wifi_bt
+      - EXTRA_CONF_FILE=overlay-mpipe.conf
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+  sample.bluetooth.audio.unicast_server.nxp_m2_2el_wifi_bt.native.no_blobs:
+    build_only: true
+    platform_allow:
+      - mimxrt1060_evk@C/mimxrt1062/qspi
+    extra_args:
+      - SHIELD=nxp_m2_2el_wifi_bt
+      - EXTRA_CONF_FILE=overlay-native.conf
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+  sample.bluetooth.audio.unicast_server.playback.native:
+    build_only: true
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-native.conf
+      - EXTRA_DTC_OVERLAY_FILE=playback.overlay
+    extra_configs:
+      - CONFIG_FPU=y
+      - CONFIG_LIBLC3=y
+      - CONFIG_I2S=y
+      - CONFIG_AUDIO=y
+      - CONFIG_AUDIO_CODEC=y
+  sample.bluetooth.audio.unicast_server.playback.mpipe:
+    build_only: true
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-mpipe.conf
+      - EXTRA_DTC_OVERLAY_FILE=playback.overlay
+    extra_configs:
+      - CONFIG_FPU=y
+      - CONFIG_LIBLC3=y
+      - CONFIG_I2S=y
+      - CONFIG_AUDIO=y
+      - CONFIG_AUDIO_CODEC=y
   sample.bluetooth.audio.unicast_server:
     harness: bluetooth
     platform_allow:
