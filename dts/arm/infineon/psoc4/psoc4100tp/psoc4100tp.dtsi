@@ -246,6 +246,25 @@
 			interrupts = <6 3>;
 			clk-dst = <0x0>;
 			status = "disabled";
+
+			scb0_uart: uart0 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb0_i2c: i2c0 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb0_spi: spi0 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb1: scb@40250000 {
@@ -254,6 +273,25 @@
 			interrupts = <7 3>;
 			clk-dst = <0x1>;
 			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb1_i2c: i2c1 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb1_spi: spi1 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb2: scb@40260000 {
@@ -262,6 +300,25 @@
 			interrupts = <8 3>;
 			clk-dst = <0x2>;
 			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb2_i2c: i2c2 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb2_spi: spi2 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb3: scb@40270000 {
@@ -270,6 +327,25 @@
 			interrupts = <9 3>;
 			clk-dst = <0x3>;
 			status = "disabled";
+
+			scb3_uart: uart3 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb3_i2c: i2c3 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb3_spi: spi3 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb4: scb@40280000 {
@@ -278,6 +354,25 @@
 			interrupts = <10 3>;
 			clk-dst = <0x4>;
 			status = "disabled";
+
+			scb4_uart: uart4 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb4_i2c: i2c4 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb4_spi: spi4 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		adc0: adc@403a0000 {
