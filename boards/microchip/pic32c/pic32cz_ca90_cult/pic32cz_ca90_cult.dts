@@ -25,6 +25,7 @@
 		zephyr,entropy = &trng;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,sdhc = &sdhc1;
+		zephyr,canbus = &can3;
 	};
 
 	aliases {
@@ -233,6 +234,15 @@
 			gclkgen-src = "pll0-clkout0";
 			gclkgen-en = <1>;
 		};
+
+		/* GCLK for CAN core clock - 240/3 = 80 MHz from PLL0_OUT0 */
+		gclkgen6 {
+			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN6>;
+			gclkgen-div-factor = <3>;
+			gclkgen-run-in-standby-en = <1>;
+			gclkgen-src = "pll0-clkout0";
+			gclkgen-en = <1>;
+		};
 	};
 
 	gclkperiph: gclkperiph {
@@ -254,6 +264,18 @@
 		sercom2 {
 			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_SERCOM2_CORE>;
 			gclkperiph-src = "gclk5";
+			gclkperiph-en = <1>;
+		};
+
+		can3 {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_CAN3>;
+			gclkperiph-src = "gclk6";
+			gclkperiph-en = <1>;
+		};
+
+		can4 {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_CAN4>;
+			gclkperiph-src = "gclk6";
 			gclkperiph-en = <1>;
 		};
 
@@ -351,7 +373,21 @@
 			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_TCC1>;
 			mclk-en = <1>;
 		};
+
+		can3 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_CAN3>;
+			mclk-en = <1>;
+		};
+
+		can4 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_CAN4>;
+			mclk-en = <1>;
+		};
 	};
+};
+
+&porta {
+	status = "okay";
 };
 
 &portb {
@@ -359,6 +395,10 @@
 };
 
 &portc {
+	status = "okay";
+};
+
+&portd {
 	status = "okay";
 };
 
@@ -540,5 +580,17 @@ zephyr_udc1: &hsusb1 {
 };
 
 &eic {
+	status = "okay";
+};
+
+&can3 {
+	pinctrl-0 = <&can3_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&can4 {
+	pinctrl-0 = <&can4_default>;
+	pinctrl-names = "default";
 	status = "okay";
 };

@@ -11,6 +11,7 @@ flash: 8192
 ram: 1024
 supported:
   - adc
+  - can
   - clock_control
   - counter
   - dma
