@@ -117,17 +117,47 @@ static const struct clk_range cpu_pll_outputs[] = {
 	{ .min = 2343750, .max = 1000000002 },
 };
 
-/* PLL output range. */
-static const struct clk_range pll_outputs[] = {
-	{ .min = 2343750, .max = 1200000000 },
+/*
+ * PLL output ranges, from the data sheet's PLL output clocks characteristics.
+ * Min: fCOREPLLCK = 600 MHz, PMC_PLL_CTRL0.DIVPMC = 255.
+ */
+#define PLL_OUTPUT_MIN 2343750U
+
+static const struct clk_range syspll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 416000000U },
+};
+
+static const struct clk_range ddrpll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 533000000U },
+};
+
+static const struct clk_range gpupll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 533000000U },
+};
+
+static const struct clk_range baudpll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 300000000U },
+};
+
+static const struct clk_range audiopll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 300000000U },
+};
+
+/* IOPLLCK, the audio PLL output to the AUDIOCLK pin. */
+static const struct clk_range audioiopll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 100000000U },
+};
+
+static const struct clk_range ethpll_outputs[] = {
+	{ .min = PLL_OUTPUT_MIN, .max = 250000000U },
 };
 
 /*
- * Min: fCOREPLLCK = 600 MHz, PMC_PLL_CTRL0.DIVPMC = 255
- * Max: fCOREPLLCK = 800 MHz, PMC_PLL_CTRL0.DIVPMC = 0
+ * LVDSPLLCK, the LVDS PLL output before the fixed divide by seven: seven times
+ * the LCDC pixel clock.
  */
 static const struct clk_range lvdspll_outputs[] = {
-	{ .min = 16406250, .max = 800000000 },
+	{ .min = PLL_OUTPUT_MIN, .max = 630000000U },
 };
 
 static const struct clk_range upll_outputs[] = {
@@ -157,13 +187,29 @@ static const struct clk_pll_characteristics cpu_pll_characteristics = {
 };
 
 /* PLL characteristics. */
-static const struct clk_pll_characteristics pll_characteristics = {
-	.input = { .min = 12000000, .max = 50000000 },
-	.num_output = ARRAY_SIZE(pll_outputs),
-	.output = pll_outputs,
-	.core_output = core_outputs,
-	.acr = 0x00070010,
-};
+#define PLL_CHARACTERISTICS(outputs)					\
+	{								\
+		.input = { .min = 12000000, .max = 50000000 },		\
+		.num_output = ARRAY_SIZE(outputs),			\
+		.output = (outputs),					\
+		.core_output = core_outputs,				\
+		.acr = 0x00070010,					\
+	}
+
+static const struct clk_pll_characteristics syspll_characteristics =
+	PLL_CHARACTERISTICS(syspll_outputs);
+static const struct clk_pll_characteristics ddrpll_characteristics =
+	PLL_CHARACTERISTICS(ddrpll_outputs);
+static const struct clk_pll_characteristics gpupll_characteristics =
+	PLL_CHARACTERISTICS(gpupll_outputs);
+static const struct clk_pll_characteristics baudpll_characteristics =
+	PLL_CHARACTERISTICS(baudpll_outputs);
+static const struct clk_pll_characteristics audiopll_characteristics =
+	PLL_CHARACTERISTICS(audiopll_outputs);
+static const struct clk_pll_characteristics audioiopll_characteristics =
+	PLL_CHARACTERISTICS(audioiopll_outputs);
+static const struct clk_pll_characteristics ethpll_characteristics =
+	PLL_CHARACTERISTICS(ethpll_outputs);
 
 static const struct clk_pll_characteristics lvdspll_characteristics = {
 	.input = { .min = 12000000, .max = 50000000 },
@@ -248,7 +294,7 @@ static struct sama7d65_pll {
 			.n = "syspll_fracck",
 			.p = SAMA7D65_PLL_PARENT_MAINCK,
 			.l = &pll_layout_frac,
-			.c = &pll_characteristics,
+			.c = &syspll_characteristics,
 			.t = PLL_TYPE_FRAC,
 		},
 
@@ -256,7 +302,7 @@ static struct sama7d65_pll {
 			.n = "syspll_divpmcck",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divpmc,
-			.c = &pll_characteristics,
+			.c = &syspll_characteristics,
 			.t = PLL_TYPE_DIV,
 			.eid = PMC_SYSPLL,
 		},
@@ -267,7 +313,7 @@ static struct sama7d65_pll {
 			.n = "ddrpll_fracck",
 			.p = SAMA7D65_PLL_PARENT_MAINCK,
 			.l = &pll_layout_frac,
-			.c = &pll_characteristics,
+			.c = &ddrpll_characteristics,
 			.t = PLL_TYPE_FRAC,
 		},
 
@@ -275,7 +321,7 @@ static struct sama7d65_pll {
 			.n = "ddrpll_divpmcck",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divpmc,
-			.c = &pll_characteristics,
+			.c = &ddrpll_characteristics,
 			.t = PLL_TYPE_DIV,
 		},
 	},
@@ -285,7 +331,7 @@ static struct sama7d65_pll {
 			.n = "gpupll_fracck",
 			.p = SAMA7D65_PLL_PARENT_MAINCK,
 			.l = &pll_layout_frac,
-			.c = &pll_characteristics,
+			.c = &gpupll_characteristics,
 			.t = PLL_TYPE_FRAC,
 		},
 
@@ -293,7 +339,7 @@ static struct sama7d65_pll {
 			.n = "gpupll_divpmcck",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divpmc,
-			.c = &pll_characteristics,
+			.c = &gpupll_characteristics,
 			.t = PLL_TYPE_DIV,
 		},
 	},
@@ -303,7 +349,7 @@ static struct sama7d65_pll {
 			.n = "baudpll_fracck",
 			.p = SAMA7D65_PLL_PARENT_MAINCK,
 			.l = &pll_layout_frac,
-			.c = &pll_characteristics,
+			.c = &baudpll_characteristics,
 			.t = PLL_TYPE_FRAC,
 		},
 
@@ -311,7 +357,7 @@ static struct sama7d65_pll {
 			.n = "baudpll_divpmcck",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divpmc,
-			.c = &pll_characteristics,
+			.c = &baudpll_characteristics,
 			.t = PLL_TYPE_DIV,
 			.eid = PMC_BAUDPLL,
 		},
@@ -322,7 +368,7 @@ static struct sama7d65_pll {
 			.n = "audiopll_fracck",
 			.p = SAMA7D65_PLL_PARENT_MAIN_XTAL,
 			.l = &pll_layout_frac,
-			.c = &pll_characteristics,
+			.c = &audiopll_characteristics,
 			.t = PLL_TYPE_FRAC,
 		},
 
@@ -330,7 +376,7 @@ static struct sama7d65_pll {
 			.n = "audiopll_divpmcck",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divpmc,
-			.c = &pll_characteristics,
+			.c = &audiopll_characteristics,
 			.t = PLL_TYPE_DIV,
 			.eid = PMC_AUDIOPMCPLL,
 		},
@@ -339,7 +385,7 @@ static struct sama7d65_pll {
 			.n = "audiopll_diviock",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divio,
-			.c = &pll_characteristics,
+			.c = &audioiopll_characteristics,
 			.t = PLL_TYPE_DIV,
 			.eid = PMC_AUDIOIOPLL,
 		},
@@ -350,7 +396,7 @@ static struct sama7d65_pll {
 			.n = "ethpll_fracck",
 			.p = SAMA7D65_PLL_PARENT_MAIN_XTAL,
 			.l = &pll_layout_frac,
-			.c = &pll_characteristics,
+			.c = &ethpll_characteristics,
 			.t = PLL_TYPE_FRAC,
 		},
 
@@ -358,7 +404,7 @@ static struct sama7d65_pll {
 			.n = "ethpll_divpmcck",
 			.p = SAMA7D65_PLL_PARENT_FRACCK,
 			.l = &pll_layout_divpmc,
-			.c = &pll_characteristics,
+			.c = &ethpll_characteristics,
 			.t = PLL_TYPE_DIV,
 			.eid = PMC_ETHPLL,
 		},
