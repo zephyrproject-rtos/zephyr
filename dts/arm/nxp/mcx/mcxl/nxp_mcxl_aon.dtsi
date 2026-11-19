@@ -159,6 +159,12 @@
 		};
 	};
 
+	aon_syscon: syscon@90000 {
+		compatible = "syscon";
+		reg = <0x90000 0x1000>;
+		reg-io-width = <4>;
+	};
+
 	aon_lpadc0: adc@92000 {
 		compatible = "nxp,aon-lpadc";
 		reg = <0x92000 0x1000>;
