@@ -48,6 +48,13 @@ LOG_MODULE_REGISTER(clk_pll, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #define PLL_MAX_ID		SOC_NUM_CLOCK_PLL_FRAC
 
+/*
+ * Lock time limit. The longest PLL start-up time in the SAMA7D6, SAMA7G5 and
+ * SAM9X7 data sheets is 150 us (SAMA7D6 USB PLL, SAM9X7 UPLL); allow well
+ * above it before reporting a failure.
+ */
+#define PLL_LOCK_TIMEOUT_US 1000U
+
 struct sam9x60_pll_core {
 	pmc_registers_t *pmc;
 	struct k_spinlock *lock;
@@ -95,6 +102,7 @@ static int sam9x60_frac_pll_set(struct sam9x60_pll_core *core)
 	pmc_registers_t *pmc = core->pmc;
 	uint32_t val, cfrac, cmul;
 	k_spinlock_key_t key;
+	int ret = 0;
 
 	key = k_spin_lock(core->lock);
 
@@ -147,14 +155,18 @@ static int sam9x60_frac_pll_set(struct sam9x60_pll_core *core)
 			PMC_PLL_UPDT_UPDATE_Msk | PMC_PLL_UPDT_ID_Msk,
 			PMC_PLL_UPDT_UPDATE_Msk | core->id);
 
-	while (!sam9x60_pll_ready(pmc, core->id)) {
-		k_busy_wait(1);
+	if (!WAIT_FOR(sam9x60_pll_ready(pmc, core->id), PLL_LOCK_TIMEOUT_US, k_busy_wait(1))) {
+		ret = -ETIMEDOUT;
 	}
 
 unlock:
 	k_spin_unlock(core->lock, key);
 
-	return 0;
+	if (ret != 0) {
+		LOG_ERR("PLL %u did not lock after its setup", core->id);
+	}
+
+	return ret;
 }
 
 static int sam9x60_clk_frac_pll_on(const struct device *dev, clock_control_subsys_t sys)
@@ -364,7 +376,7 @@ free:
 }
 
 /* This function should be called with spinlock acquired. */
-static void sam9x60_div_pll_set_div(struct sam9x60_pll_core *core, uint32_t div, bool enable)
+static int sam9x60_div_pll_set_div(struct sam9x60_pll_core *core, uint32_t div, bool enable)
 {
 	pmc_registers_t *pmc = core->pmc;
 	uint32_t ena_msk = enable ? core->layout->endiv_mask : 0;
@@ -378,9 +390,11 @@ static void sam9x60_div_pll_set_div(struct sam9x60_pll_core *core, uint32_t div,
 			PMC_PLL_UPDT_UPDATE_Msk | PMC_PLL_UPDT_ID_Msk,
 			PMC_PLL_UPDT_UPDATE_Msk | core->id);
 
-	while (!sam9x60_pll_ready(pmc, core->id)) {
-		k_busy_wait(1);
+	if (!WAIT_FOR(sam9x60_pll_ready(pmc, core->id), PLL_LOCK_TIMEOUT_US, k_busy_wait(1))) {
+		return -ETIMEDOUT;
 	}
+
+	return 0;
 }
 
 static int sam9x60_div_pll_set(struct sam9x60_pll_core *core)
@@ -389,6 +403,7 @@ static int sam9x60_div_pll_set(struct sam9x60_pll_core *core)
 	pmc_registers_t *pmc = core->pmc;
 	k_spinlock_key_t key;
 	uint32_t val, cdiv;
+	int ret = 0;
 
 	key = k_spin_lock(core->lock);
 	reg_update_bits(pmc->PMC_PLL_UPDT, PMC_PLL_UPDT_ID_Msk, core->id);
@@ -400,12 +415,16 @@ static int sam9x60_div_pll_set(struct sam9x60_pll_core *core)
 		goto unlock;
 	}
 
-	sam9x60_div_pll_set_div(core, div->div, 1);
+	ret = sam9x60_div_pll_set_div(core, div->div, true);
 
 unlock:
 	k_spin_unlock(core->lock, key);
 
-	return 0;
+	if (ret != 0) {
+		LOG_ERR("PLL %u did not lock after a divider update", core->id);
+	}
+
+	return ret;
 }
 
 static int sam9x60_clk_div_pll_on(const struct device *dev, clock_control_subsys_t sys)
