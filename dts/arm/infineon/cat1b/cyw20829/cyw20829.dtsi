@@ -375,7 +375,7 @@
 		};
 
 		scb0: scb@40590000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-4.0", "infineon,scb";
 			reg = <0x40590000 0xfd0>;
 			interrupts = <8 4>;
 			clk-dst = <0x100>;
@@ -383,7 +383,7 @@
 		};
 
 		scb1: scb@405a0000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-4.0", "infineon,scb";
 			reg = <0x405a0000 0xfd0>;
 			interrupts = <17 4>;
 			clk-dst = <0x101>;
@@ -391,7 +391,7 @@
 		};
 
 		scb2: scb@405b0000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-4.0", "infineon,scb";
 			reg = <0x405b0000 0xfd0>;
 			interrupts = <18 4>;
 			clk-dst = <0x102>;
