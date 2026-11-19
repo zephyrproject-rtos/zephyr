@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon Serial Communication Blocks (SCB), MXSCB IP version 4.0.
+
+  SoC nodes for this revision list it ahead of the generic compatible, so that
+  software which does not care about the revision still matches:
+
+      scb0: scb@deadbeef {
+              compatible = "infineon,mxscb-4.0", "infineon,scb";
+      };
+
+  Feature-equivalent to version 3.0, except that
+  ``SPI_CTRL.LATE_MISO_SAMPLE`` is renamed ``SPI_CTRL.LATE_SAMPLE``.
+
+compatible: "infineon,mxscb-4.0"
+
+include: infineon,scb.yaml

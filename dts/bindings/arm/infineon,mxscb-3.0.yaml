@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon Serial Communication Blocks (SCB), MXSCB IP version 3.0.
+
+  SoC nodes for this revision list it ahead of the generic compatible, so that
+  software which does not care about the revision still matches:
+
+      scb0: scb@deadbeef {
+              compatible = "infineon,mxscb-3.0", "infineon,scb";
+      };
+
+  Adds I2C High-Speed (``I2C_CTRL_HS``) and clock stretching
+  (``I2C_STRETCH_CTRL``), the separate ``SPI_TX_CTRL`` and ``SPI_RX_CTRL``
+  registers, and ``SPI_TX_CTRL.MOSI_IDLE_HIGH``.
+
+  Note that the version numbers are not chronological: this revision is a later
+  one than version 2.0 despite the lower number.
+
+compatible: "infineon,mxscb-3.0"
+
+include: infineon,scb.yaml

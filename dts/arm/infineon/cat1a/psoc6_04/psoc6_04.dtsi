@@ -236,7 +236,7 @@
 		};
 
 		scb0: scb@40600000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-1.0", "infineon,scb";
 			reg = <0x40600000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -246,7 +246,7 @@
 		};
 
 		scb1: scb@40610000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-1.0", "infineon,scb";
 			reg = <0x40610000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -256,7 +256,7 @@
 		};
 
 		scb2: scb@40620000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-1.0", "infineon,scb";
 			reg = <0x40620000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -266,7 +266,7 @@
 		};
 
 		scb4: scb@40640000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-1.0", "infineon,scb";
 			reg = <0x40640000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -276,7 +276,7 @@
 		};
 
 		scb5: scb@40650000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-1.0", "infineon,scb";
 			reg = <0x40650000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -286,7 +286,7 @@
 		};
 
 		scb6: scb@40660000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-1.0", "infineon,scb";
 			reg = <0x40660000 0x10000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
