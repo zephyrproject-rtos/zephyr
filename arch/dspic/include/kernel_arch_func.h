@@ -24,11 +24,11 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#if defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK512MPS512)
+#if defined(CONFIG_SOC_P33AK512MPS512)
 #define IFS_COUNT 12
-#elif defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK128MC106)
+#elif defined(CONFIG_SOC_P33AK128MC106)
 #define IFS_COUNT 9
-#elif defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK256MPS306)
+#elif defined(CONFIG_SOC_P33AK256MPS306)
 #define IFS_COUNT 12
 #endif
 extern uint32_t vector_start;

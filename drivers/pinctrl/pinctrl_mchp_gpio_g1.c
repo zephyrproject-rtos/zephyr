@@ -28,7 +28,7 @@ static int pinctrl_configure_pin(pinctrl_soc_pin_t soc_pin)
 		MCHP_DSPIC_GET_PORT_ADDR_OR_NONE(gpiob),
 		MCHP_DSPIC_GET_PORT_ADDR_OR_NONE(gpioc),
 		MCHP_DSPIC_GET_PORT_ADDR_OR_NONE(gpiod),
-#if defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK512MPS512)
+#if defined(CONFIG_SOC_P33AK512MPS512)
 		MCHP_DSPIC_GET_PORT_ADDR_OR_NONE(gpioe),
 		MCHP_DSPIC_GET_PORT_ADDR_OR_NONE(gpiof),
 		MCHP_DSPIC_GET_PORT_ADDR_OR_NONE(gpiog),
@@ -44,13 +44,13 @@ static int pinctrl_configure_pin(pinctrl_soc_pin_t soc_pin)
 
 		if (func == FIXED_FUNC || func == FIXED_FUNC_PU) {
 			/* Fixed-function pin: configure as digital */
-#if defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK128MC106)
+#if defined(CONFIG_SOC_P33AK128MC106)
 			if ((port == PORT_A) || (port == PORT_B)) {
 				volatile uint32_t *ansel =
 					(void *)(gpios[0] + OFFSET_ANSEL + (port * 0x24U));
 				*ansel &= ~(1U << pin);
 			}
-#elif defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK512MPS512)
+#elif defined(CONFIG_SOC_P33AK512MPS512)
 			volatile uint32_t *ansel =
 				(void *)(gpios[0] + OFFSET_ANSEL + (port * 0x24U));
 			*ansel &= ~(1U << pin);
@@ -81,13 +81,13 @@ static int pinctrl_configure_pin(pinctrl_soc_pin_t soc_pin)
 			*tris &= ~(1U << pin);
 
 			/* setting ANSEl bit */
-#if defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK128MC106)
+#if defined(CONFIG_SOC_P33AK128MC106)
 			if ((port == PORT_A) || (port == PORT_B)) {
 				volatile uint32_t *ansel =
 					(void *)(gpios[0] + OFFSET_ANSEL + (port * 0x24U));
 				*ansel &= ~(1U << pin);
 			}
-#elif defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK512MPS512)
+#elif defined(CONFIG_SOC_P33AK512MPS512)
 				volatile uint32_t *ansel =
 					(void *)(gpios[0] + OFFSET_ANSEL + (port * 0x24U));
 				*ansel &= ~(1U << pin);
@@ -99,13 +99,13 @@ static int pinctrl_configure_pin(pinctrl_soc_pin_t soc_pin)
 			*rpin_reg |= pin_rpin;
 
 			/* setting ANSEl bit */
-#if defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK128MC106)
+#if defined(CONFIG_SOC_P33AK128MC106)
 			if ((port == PORT_A) || (port == PORT_B)) {
 				volatile uint32_t *ansel =
 					(void *)(gpios[0] + OFFSET_ANSEL + (port * 0x24U));
 				*ansel &= ~(1U << pin);
 			}
-#elif defined(CONFIG_BOARD_DSPIC33A_CURIOSITY_P33AK512MPS512)
+#elif defined(CONFIG_SOC_P33AK512MPS512)
 			volatile uint32_t *ansel =
 				(void *)(gpios[0] + OFFSET_ANSEL + (port * 0x24U));
 			*ansel &= ~(1U << pin);
