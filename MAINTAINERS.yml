@@ -7801,6 +7801,7 @@ West:
     - josuah
   files:
     - modules/jpegdec/
+    - tests/modules/jpegdec/
   labels:
     - "area: Multimedia Pipeline"
 
