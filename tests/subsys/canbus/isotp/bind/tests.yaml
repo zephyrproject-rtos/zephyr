@@ -1,0 +1,8 @@
+tests:
+  canbus.isotp.bind:
+    tags:
+      - can
+      - isotp
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
