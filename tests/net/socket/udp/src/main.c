@@ -223,6 +223,110 @@ ZTEST(net_socket_udp, test_03_v6_sendto_recvfrom)
 	zassert_equal(rv, 0, "close failed");
 }
 
+/* recvfrom() with a src_addr but no addrlen returns the data and leaves
+ * src_addr untouched, from user mode as from supervisor mode.
+ */
+ZTEST_USER(net_socket_udp, test_v4_recvfrom_null_addrlen)
+{
+	int rv;
+	int client_sock;
+	int server_sock;
+	ssize_t len;
+	struct sockaddr_in client_addr;
+	struct sockaddr_in server_addr;
+	struct sockaddr_in src_addr;
+	struct sockaddr_in unchanged;
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	rv = zsock_bind(server_sock,
+			(struct sockaddr *)&server_addr,
+			sizeof(server_addr));
+	zassert_equal(rv, 0, "bind failed");
+
+	rv = zsock_bind(client_sock, (struct sockaddr *)&client_addr, sizeof(client_addr));
+	zassert_equal(rv, 0, "client bind failed");
+
+	len = zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	(void)memset(&src_addr, 0xaa, sizeof(src_addr));
+	(void)memset(&unchanged, 0xaa, sizeof(unchanged));
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0,
+			     (struct sockaddr *)&src_addr, NULL);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "recvfrom failed (%d)", errno);
+	zassert_mem_equal(buf, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), "wrong data");
+	zassert_mem_equal(&src_addr, &unchanged, sizeof(src_addr), "src_addr was written");
+
+	rv = zsock_close(client_sock);
+	zassert_equal(rv, 0, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_equal(rv, 0, "close failed");
+}
+
+/* recvfrom() with an addrlen too short for the source address fails and
+ * leaves src_addr untouched.
+ */
+static void test_v4_recvfrom_short_addrlen_common(socklen_t addrlen)
+{
+	int rv;
+	int err;
+	int client_sock;
+	int server_sock;
+	ssize_t len;
+	struct sockaddr_in client_addr;
+	struct sockaddr_in server_addr;
+	struct sockaddr_in src_addr;
+	struct sockaddr_in unchanged;
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	rv = zsock_bind(server_sock,
+			(struct sockaddr *)&server_addr,
+			sizeof(server_addr));
+	zassert_equal(rv, 0, "bind failed");
+
+	rv = zsock_bind(client_sock, (struct sockaddr *)&client_addr, sizeof(client_addr));
+	zassert_equal(rv, 0, "client bind failed");
+
+	len = zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	(void)memset(&src_addr, 0xaa, sizeof(src_addr));
+	(void)memset(&unchanged, 0xaa, sizeof(unchanged));
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0,
+			     (struct sockaddr *)&src_addr, &addrlen);
+	err = errno;
+	zassert_equal(len, -1, "recvfrom should fail (was %zd)", len);
+	zassert_equal(err, EINVAL, "unexpected errno (%d)", err);
+	zassert_mem_equal(&src_addr, &unchanged, sizeof(src_addr), "src_addr was written");
+
+	rv = zsock_close(client_sock);
+	zassert_equal(rv, 0, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_equal(rv, 0, "close failed");
+}
+
+ZTEST(net_socket_udp, test_v4_recvfrom_short_addrlen)
+{
+	test_v4_recvfrom_short_addrlen_common(1U);
+	test_v4_recvfrom_short_addrlen_common(0U);
+}
+
+ZTEST_USER(net_socket_udp, test_v4_recvfrom_short_addrlen_user)
+{
+	test_v4_recvfrom_short_addrlen_common(1U);
+	test_v4_recvfrom_short_addrlen_common(0U);
+}
+
 ZTEST(net_socket_udp, test_04_v4_bind_sendto)
 {
 	int rv;
@@ -2487,6 +2591,65 @@ ZTEST_USER(net_socket_udp, test_35_recvmsg_msg_controllen_update)
 			     &cmsgbuf.buf,
 			     sizeof(cmsgbuf.buf),
 			     false);
+
+	rv = zsock_close(client_sock);
+	zassert_equal(rv, 0, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_equal(rv, 0, "close failed");
+}
+
+/* A cmsg_len larger than the control buffer makes the stack sum up more
+ * control data than the buffer holds; recvmsg() must neither report nor
+ * copy out more than msg_controllen bytes.
+ */
+ZTEST_USER(net_socket_udp, test_recvmsg_cmsg_len_too_large)
+{
+	int rv;
+	int client_sock;
+	int server_sock;
+	ssize_t len;
+	struct sockaddr_in client_addr;
+	struct sockaddr_in server_addr;
+	struct msghdr msg;
+	struct iovec io_vector[1];
+	union {
+		struct cmsghdr hdr;
+		unsigned char buf[CMSG_SPACE(sizeof(int))];
+	} cmsgbuf;
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	rv = zsock_bind(server_sock,
+			(struct sockaddr *)&server_addr,
+			sizeof(server_addr));
+	zassert_equal(rv, 0, "bind failed");
+
+	rv = zsock_bind(client_sock, (struct sockaddr *)&client_addr, sizeof(client_addr));
+	zassert_equal(rv, 0, "client bind failed");
+
+	len = zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	(void)memset(&cmsgbuf, 0, sizeof(cmsgbuf));
+	cmsgbuf.hdr.cmsg_len = 0x40000U;
+
+	io_vector[0].iov_base = buf;
+	io_vector[0].iov_len = sizeof(buf);
+
+	(void)memset(&msg, 0, sizeof(msg));
+	msg.msg_iov = io_vector;
+	msg.msg_iovlen = 1;
+	msg.msg_control = cmsgbuf.buf;
+	msg.msg_controllen = sizeof(cmsgbuf.buf);
+
+	len = zsock_recvmsg(server_sock, &msg, 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "recvmsg failed (%d)", errno);
+	zassert_true(msg.msg_controllen <= sizeof(cmsgbuf.buf),
+		     "msg_controllen %zu exceeds the %zu byte buffer",
+		     (size_t)msg.msg_controllen, sizeof(cmsgbuf.buf));
 
 	rv = zsock_close(client_sock);
 	zassert_equal(rv, 0, "close failed");
