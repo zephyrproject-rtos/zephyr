@@ -75,6 +75,13 @@ static inline bool feature_fsu(struct ll_conn *conn)
 }
 #endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+static inline bool feature_sci(struct ll_conn *conn)
+{
+	return conn->llcp.fex.sci_unsupported == 0U;
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 static inline bool feature_privacy(struct ll_conn *conn)
 {
 #if defined(CONFIG_BT_CTLR_PRIVACY)

@@ -584,6 +584,8 @@ enum pdu_data_llctrl_type {
 	PDU_DATA_LLCTRL_TYPE_SUBRATE_IND = 0x27,
 	PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ = 0x3B,
 	PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_RSP = 0x3C,
+	PDU_DATA_LLCTRL_TYPE_CONN_RATE_REQ = 0x3E,
+	PDU_DATA_LLCTRL_TYPE_CONN_RATE_IND = 0x3F,
 	PDU_DATA_LLCTRL_TYPE_UNUSED = 0xFF
 };
 
@@ -883,6 +885,38 @@ struct pdu_data_llctrl_subrate_ind {
 	uint16_t timeout;
 } __packed;
 
+/* LL_CONNECTION_RATE_REQ, Core Spec v6.2 Vol 6, Part B, Section 2.4.2.54
+ * Intervals, periodicity and offsets in 125 us units, timeout in 10 ms units.
+ */
+struct pdu_data_llctrl_conn_rate_req {
+	uint16_t interval_min;
+	uint16_t interval_max;
+	uint16_t subrate_factor_min;
+	uint16_t subrate_factor_max;
+	uint16_t max_latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+	uint16_t preferred_periodicity;
+	uint16_t reference_conn_event_count;
+	uint16_t offset0;
+	uint16_t offset1;
+	uint16_t offset2;
+	uint16_t offset3;
+} __packed;
+
+/* LL_CONNECTION_RATE_IND, Core Spec v6.2 Vol 6, Part B, Section 2.4.2.55
+ * Window offset and interval in 125 us units, timeout in 10 ms units.
+ */
+struct pdu_data_llctrl_conn_rate_ind {
+	uint16_t win_offset;
+	uint16_t interval;
+	uint16_t instant;
+	uint16_t subrate_factor;
+	uint16_t latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
 struct pdu_data_llctrl_periodic_sync_ind {
 	uint16_t id;
 	struct pdu_adv_sync_info sync_info;
@@ -942,6 +976,10 @@ struct pdu_data_llctrl {
 		struct pdu_data_llctrl_cis_terminate_ind cis_terminate_ind;
 		struct pdu_data_llctrl_subrate_req subrate_req;
 		struct pdu_data_llctrl_subrate_ind subrate_ind;
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		struct pdu_data_llctrl_conn_rate_req conn_rate_req;
+		struct pdu_data_llctrl_conn_rate_ind conn_rate_ind;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 		/* Larger than conn_param_rsp: only with their feature, as they size the maximum */
 #if defined(CONFIG_BT_CTLR_CONN_ISO)
 		struct pdu_data_llctrl_cis_req cis_req;

@@ -1167,6 +1167,43 @@ uint8_t ull_cp_subrate_req(struct ll_conn *conn, uint16_t subrate_min, uint16_t 
 }
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+uint8_t ull_cp_conn_rate_req(struct ll_conn *conn, uint16_t interval_min, uint16_t interval_max,
+			     uint16_t subrate_min, uint16_t subrate_max, uint16_t max_latency,
+			     uint16_t continuation_number, uint16_t timeout)
+{
+	struct proc_ctx *ctx;
+
+	if (!feature_sci(conn)) {
+		return BT_HCI_ERR_UNSUPP_REMOTE_FEATURE;
+	}
+
+	ctx = llcp_create_local_procedure(PROC_CONN_RATE);
+	if (ctx == NULL) {
+		return BT_HCI_ERR_CMD_DISALLOWED;
+	}
+
+	ctx->data.conn_rate.interval_min = interval_min;
+	ctx->data.conn_rate.interval_max = interval_max;
+	ctx->data.conn_rate.subrate_factor_min = subrate_min;
+	ctx->data.conn_rate.subrate_factor_max = subrate_max;
+	ctx->data.conn_rate.max_latency = max_latency;
+	ctx->data.conn_rate.continuation_number = continuation_number;
+	ctx->data.conn_rate.timeout = timeout;
+	ctx->data.conn_rate.preferred_periodicity = 0U;
+	ctx->data.conn_rate.reference_conn_event_count = 0U;
+	ctx->data.conn_rate.offsets[0] = 0xFFFFU;
+	ctx->data.conn_rate.offsets[1] = 0xFFFFU;
+	ctx->data.conn_rate.offsets[2] = 0xFFFFU;
+	ctx->data.conn_rate.offsets[3] = 0xFFFFU;
+	ctx->data.conn_rate.error = BT_HCI_ERR_SUCCESS;
+
+	llcp_lr_enqueue(conn, ctx);
+
+	return BT_HCI_ERR_SUCCESS;
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 #if defined(CONFIG_BT_CTLR_SYNC_TRANSFER_SENDER)
 uint8_t ull_cp_periodic_sync(struct ll_conn *conn, struct ll_sync_set *sync,
 			     struct ll_adv_sync_set *adv_sync, uint16_t service_data)
@@ -1999,6 +2036,18 @@ static bool pdu_validate_subrate_ind(struct pdu_data *pdu)
 }
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+static bool pdu_validate_conn_rate_req(struct pdu_data *pdu)
+{
+	return VALIDATE_PDU_LEN(pdu, conn_rate_req);
+}
+
+static bool pdu_validate_conn_rate_ind(struct pdu_data *pdu)
+{
+	return VALIDATE_PDU_LEN(pdu, conn_rate_ind);
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 typedef bool (*pdu_param_validate_t)(struct pdu_data *pdu);
 
 struct pdu_validate {
@@ -2082,6 +2131,10 @@ static const struct pdu_validate pdu_validate[] = {
 	[PDU_DATA_LLCTRL_TYPE_SUBRATE_REQ] = { pdu_validate_subrate_req },
 	[PDU_DATA_LLCTRL_TYPE_SUBRATE_IND] = { pdu_validate_subrate_ind },
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[PDU_DATA_LLCTRL_TYPE_CONN_RATE_REQ] = { pdu_validate_conn_rate_req },
+	[PDU_DATA_LLCTRL_TYPE_CONN_RATE_IND] = { pdu_validate_conn_rate_ind },
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 };
 
 static bool pdu_is_valid(struct pdu_data *pdu)

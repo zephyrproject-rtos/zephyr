@@ -246,6 +246,15 @@ void ll_subrate_defaults_set(uint16_t subrate_min, uint16_t subrate_max, uint16_
 uint8_t ll_subrate_req(uint16_t handle, uint16_t subrate_min, uint16_t subrate_max,
 		       uint16_t max_latency, uint16_t continuation_number,
 		       uint16_t supervision_timeout);
+void ll_default_rate_params_set(uint16_t interval_min, uint16_t interval_max,
+				uint16_t subrate_min, uint16_t subrate_max,
+				uint16_t max_latency, uint16_t continuation_number,
+				uint16_t supervision_timeout);
+uint16_t ll_conn_rate_interval_min_get(void);
+uint8_t ll_conn_rate_req(uint16_t handle, uint16_t interval_min, uint16_t interval_max,
+			 uint16_t subrate_min, uint16_t subrate_max, uint16_t max_latency,
+			 uint16_t continuation_number, uint16_t supervision_timeout,
+			 uint16_t min_ce_len, uint16_t max_ce_len);
 uint8_t ll_chm_update(uint8_t const *const chm);
 uint8_t ll_chm_get(uint16_t handle, uint8_t *const chm);
 uint8_t ll_enc_req_send(uint16_t handle, uint8_t const *const rand_num, uint8_t const *const ediv,

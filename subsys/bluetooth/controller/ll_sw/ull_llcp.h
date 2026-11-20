@@ -136,6 +136,14 @@ uint8_t ull_cp_subrate_req(struct ll_conn *conn, uint16_t subrate_min, uint16_t 
 			   uint16_t max_latency, uint16_t continuation_number, uint16_t timeout);
 
 /**
+ * @brief Initiate a Connection Rate Update (Central) or Connection Rate Request
+ *        (Peripheral) procedure, intervals in 125 us units.
+ */
+uint8_t ull_cp_conn_rate_req(struct ll_conn *conn, uint16_t interval_min, uint16_t interval_max,
+			     uint16_t subrate_min, uint16_t subrate_max, uint16_t max_latency,
+			     uint16_t continuation_number, uint16_t timeout);
+
+/**
  * @brief Accept the remote device’s request to change connection parameters.
  */
 void ull_cp_conn_param_req_reply(struct ll_conn *conn);
