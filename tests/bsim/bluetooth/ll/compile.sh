@@ -29,6 +29,8 @@ app=tests/bsim/bluetooth/ll/frame_space conf_overlay=overlay-tifs_hw.conf compil
 app=tests/bsim/bluetooth/ll/frame_space conf_overlay=overlay-pllen.conf compile
 
 app=tests/bsim/bluetooth/ll/conn_subrate compile
+app=tests/bsim/bluetooth/ll/conn_rate compile
+app=tests/bsim/bluetooth/ll/conn_rate conf_overlay=overlay-pllen.conf compile
 
 app=tests/bsim/bluetooth/ll/bis conf_overlay=overlay-sequential.conf compile
 app=tests/bsim/bluetooth/ll/bis conf_overlay=overlay-interleaved.conf  compile
