@@ -948,11 +948,11 @@ static int uvc_get_control_op(const struct device *dev, const struct usb_setup_p
 	const struct uvc_config *cfg = dev->config;
 	struct uvc_data *data = dev->data;
 	const struct uvc_control_map *list = NULL;
-	size_t list_sz;
+	size_t list_sz = 0;
 	uint8_t ifnum = (setup->wIndex >> 0) & 0xff;
 	uint8_t unit_id = setup->wIndex >> 8;
 	uint8_t selector = setup->wValue >> 8;
-	uint8_t subtype = 0;
+	bool unit_found = false;
 	int ret;
 
 	/* VideoStreaming operation */
@@ -986,23 +986,25 @@ static int uvc_get_control_op(const struct device *dev, const struct usb_setup_p
 	for (int i = UVC_IDX_VC_UNIT;; i++) {
 		struct uvc_unit_descriptor *desc = (void *)cfg->fs_desc[i];
 
-		if (desc->bDescriptorType != USB_DESC_CS_INTERFACE) {
+		if (desc == NULL || desc->bLength < sizeof(*desc) ||
+		    desc->bDescriptorType != USB_DESC_CS_INTERFACE) {
 			break;
 		}
 
-		ret = uvc_get_control_map(desc->bDescriptorSubtype, &list, &list_sz);
-		if (ret != 0) {
-			goto err;
-		}
-
 		if (unit_id == desc->bUnitID) {
-			subtype = desc->bDescriptorSubtype;
+			unit_found = true;
+			ret = uvc_get_control_map(desc->bDescriptorSubtype, &list, &list_sz);
+			if (ret != 0) {
+				goto err;
+			}
 			break;
 		}
 	}
 
-	if (subtype == 0) {
-		goto err;
+	if (!unit_found) {
+		LOG_WRN("Unit ID %u not found", unit_id);
+		data->err = UVC_ERR_INVALID_UNIT;
+		return UVC_OP_RETURN_ERROR;
 	}
 
 	*map = NULL;
