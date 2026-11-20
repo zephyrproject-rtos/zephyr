@@ -47,14 +47,31 @@ struct pm_state_device_constraint {
 /**
  * @brief Helper macro to define an array of device pm constraints.
  */
-#define CONSTRAINTS_DEFINE(node_id)                         \
-	Z_DECL_ALIGN(struct pm_state_constraint)            \
-		PM_CONSTRAINTS_NAME(node_id)[] =            \
-		PM_STATE_CONSTRAINTS_DEFINE(node_id);
+#define CONSTRAINTS_DEFINE(node_id)                                     \
+	Z_DECL_ALIGN(struct pm_state_constraint)                        \
+		PM_CONSTRAINTS_NAME(node_id)[] =                        \
+		PM_STATE_CONSTRAINTS_DEFINE(PM_CONSTRAINTS_NODE(node_id));
+
+/**
+ * @brief The node whose 'zephyr,disabling-power-states' governs @p node_id.
+ *
+ * A device may be one mode of a hardware block, in which case the states that
+ * disable it belong to the block rather than to the mode. Fall back to the
+ * parent where the node itself is silent.
+ */
+#define PM_CONSTRAINTS_NODE(node_id)                                                 \
+	COND_CODE_1(DT_NODE_HAS_PROP(node_id, zephyr_disabling_power_states),        \
+		(node_id), (DT_PARENT(node_id)))
+
+/** @brief Whether @p node_id is constrained, by its own property or its parent's. */
+#define PM_HAS_CONSTRAINTS(node_id)                                                  \
+	UTIL_OR(DT_NODE_HAS_PROP(node_id, zephyr_disabling_power_states),            \
+		UTIL_AND(DT_NODE_EXISTS(DT_PARENT(node_id)),                         \
+			 DT_NODE_HAS_PROP(DT_PARENT(node_id),                        \
+					  zephyr_disabling_power_states)))
 
 #define DEVICE_CONSTRAINTS_DEFINE(node_id)                                           \
-	COND_CODE_0(DT_NODE_HAS_PROP(node_id, zephyr_disabling_power_states), (),    \
-		(CONSTRAINTS_DEFINE(node_id)))
+	COND_CODE_0(PM_HAS_CONSTRAINTS(node_id), (), (CONSTRAINTS_DEFINE(node_id)))
 
 DT_FOREACH_STATUS_OKAY_NODE(DEVICE_CONSTRAINTS_DEFINE)
 
@@ -65,14 +82,14 @@ DT_FOREACH_STATUS_OKAY_NODE(DEVICE_CONSTRAINTS_DEFINE)
 	{                                                                                     \
 		.dev = DEVICE_DT_NAME(node_id),                                                \
 		.pm_constraints_size = ARRAY_SIZE(PM_CONSTRAINTS_NAME(node_id)),               \
-		.constraints = PM_CONSTRAINTS_NAME(node_id),                                  \
+		.constraints = PM_CONSTRAINTS_NAME(node_id),                                   \
 	},
 
 /**
  * @brief Helper macro to initialize a pm state device constraint
  */
 #define PM_STATE_DEVICE_CONSTRAINT_DEFINE(node_id)                                      \
-	COND_CODE_0(DT_NODE_HAS_PROP(node_id, zephyr_disabling_power_states), (),       \
+	COND_CODE_0(PM_HAS_CONSTRAINTS(node_id), (),                                    \
 		(PM_STATE_DEVICE_CONSTRAINT_INIT(node_id)))
 
 #if DT_HAS_COMPAT_STATUS_OKAY(zephyr_power_state)
