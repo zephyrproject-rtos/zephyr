@@ -10,7 +10,6 @@ toolchain:
 flash: 2048
 ram: 512
 supported:
-  - adc
   - can
   - clock_control
   - counter

@@ -9,8 +9,6 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <dt-bindings/pwm/pwm.h>
 #include "pic32ck_gc01_cult-pinctrl.dtsi"
-#include <dt-bindings/adc/adc.h>
-#include <dt-bindings/adc/mchp_pic32ck_gc_adc.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
 
 / {
@@ -35,7 +33,6 @@
 		sw0 = &button0;
 		sw1 = &button1;
 		rtc = &rtc;
-		adc0 = &adc0;
 		i2c0 = &sercom4;
 		eeprom-0 = &at24_eeprom;
 		spi0 = &sercom2;
@@ -427,15 +424,6 @@
 	rxpo = <1>;
 	txpo = <0>;
 	pinctrl-0 = <&sercom5_uart_default>;
-	pinctrl-names = "default";
-	status = "okay";
-};
-
-&adc0 {
-	ctrl-clock-div = <1>;
-	adc-div-ratio = <1>;
-	adc-wkup-clock-count = <6>;
-	pinctrl-0 = <&adc0_default>;
 	pinctrl-names = "default";
 	status = "okay";
 };
