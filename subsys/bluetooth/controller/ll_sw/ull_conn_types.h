@@ -108,6 +108,14 @@ struct llcp_struct {
 		 */
 		uint8_t fsu_unsupported:1;
 #endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		/* Shorter Connection Intervals is feature bit 72, beyond the 64-bit feature set
+		 * exchanged by the Feature Exchange procedure. Set when the peer responds
+		 * LL_UNKNOWN_RSP to LL_CONNECTION_RATE_REQ or LL_CONNECTION_RATE_IND.
+		 */
+		uint8_t sci_unsupported:1;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	} fex;
 
 	/* Minimum used channels procedure state */
