@@ -1030,7 +1030,18 @@ static void read_supported_commands(struct net_buf *buf, struct net_buf **evt)
 	/* LE Frame Space Update */
 	rp->commands[48] |= BIT(1);
 #endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	/* LE Connection Rate Request, LE Set Default Rate Parameters,
+	 * LE Read Minimum Supported Connection Interval
+	 */
+	rp->commands[48] |= BIT(5) | BIT(6) | BIT(7);
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 #endif /* CONFIG_BT_CONN */
+
+#if defined(CONFIG_BT_CTLR_EXTENDED_FEAT_SET)
+	/* LE Read All Local Supported Features */
+	rp->commands[47] |= BIT(2);
+#endif /* CONFIG_BT_CTLR_EXTENDED_FEAT_SET */
 
 #if defined(CONFIG_BT_CTLR_DTM_HCI)
 	/* LE RX Test, LE TX Test, LE Test End */
@@ -1481,6 +1492,29 @@ static void le_read_local_features(struct net_buf *buf, struct net_buf **evt)
 	(void)memset(&rp->features[0], 0x00, sizeof(rp->features));
 	sys_put_le64(ll_feat_get(), rp->features);
 }
+
+#if defined(CONFIG_BT_CTLR_EXTENDED_FEAT_SET)
+static void le_read_all_local_supported_features(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_rp_le_read_all_local_supported_features *rp;
+	uint64_t feat_ext;
+
+	rp = hci_cmd_complete(evt, sizeof(*rp));
+
+	rp->status = 0x00;
+
+	(void)memset(&rp->features[0], 0x00, sizeof(rp->features));
+
+	/* Page 0, feature bits 0 to 63 */
+	sys_put_le64(ll_feat_get(), &rp->features[0]);
+
+	/* Page 1, feature bits 64 to 255, of which this Controller supports bits 64 to 127 */
+	feat_ext = ll_feat_ext_get();
+	sys_put_le64(feat_ext, &rp->features[sizeof(uint64_t)]);
+
+	rp->max_page = (feat_ext != 0U) ? 1U : 0U;
+}
+#endif /* CONFIG_BT_CTLR_EXTENDED_FEAT_SET */
 
 static void le_set_random_address(struct net_buf *buf, struct net_buf **evt)
 {
@@ -2675,6 +2709,94 @@ static void le_subrate_request(struct net_buf *buf, struct net_buf **evt)
 	*evt = cmd_status(status);
 }
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+static void le_connection_rate_request(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_connection_rate_request *cmd = (void *)buf->data;
+	uint8_t status;
+
+	status = ll_conn_rate_req(sys_le16_to_cpu(cmd->handle),
+				  sys_le16_to_cpu(cmd->conn_interval_min),
+				  sys_le16_to_cpu(cmd->conn_interval_max),
+				  sys_le16_to_cpu(cmd->subrate_min),
+				  sys_le16_to_cpu(cmd->subrate_max),
+				  sys_le16_to_cpu(cmd->max_latency),
+				  sys_le16_to_cpu(cmd->continuation_number),
+				  sys_le16_to_cpu(cmd->supervision_timeout),
+				  sys_le16_to_cpu(cmd->min_ce_len),
+				  sys_le16_to_cpu(cmd->max_ce_len));
+
+	*evt = cmd_status(status);
+}
+
+static void le_set_default_rate_parameters(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_set_default_rate_parameters *cmd = (void *)buf->data;
+	uint16_t supervision_timeout;
+	uint16_t continuation_number;
+	uint16_t interval_min;
+	uint16_t interval_max;
+	uint16_t subrate_min;
+	uint16_t subrate_max;
+	uint16_t max_latency;
+	uint16_t min_ce_len;
+	uint16_t max_ce_len;
+	uint8_t *rp;
+
+	interval_min = sys_le16_to_cpu(cmd->conn_interval_min);
+	interval_max = sys_le16_to_cpu(cmd->conn_interval_max);
+	subrate_min = sys_le16_to_cpu(cmd->subrate_min);
+	subrate_max = sys_le16_to_cpu(cmd->subrate_max);
+	max_latency = sys_le16_to_cpu(cmd->max_latency);
+	continuation_number = sys_le16_to_cpu(cmd->continuation_number);
+	supervision_timeout = sys_le16_to_cpu(cmd->supervision_timeout);
+	min_ce_len = sys_le16_to_cpu(cmd->min_ce_len);
+	max_ce_len = sys_le16_to_cpu(cmd->max_ce_len);
+
+	rp = hci_cmd_complete(evt, sizeof(*rp));
+
+	if ((interval_min < 0x0003U) || (interval_max > 0x7D00U) ||
+	    (interval_min > interval_max) ||
+	    (subrate_min < 0x0001U) || (subrate_max > 0x01F4U) || (subrate_min > subrate_max) ||
+	    (max_latency > 0x01F3U) || (continuation_number >= subrate_max) ||
+	    (supervision_timeout < 0x000AU) || (supervision_timeout > 0x0C80U) ||
+	    ((uint32_t)subrate_max * (max_latency + 1U) > 500U) ||
+	    (min_ce_len > max_ce_len) || (max_ce_len > BT_HCI_LE_SCI_CE_LEN_MAX_125US)) {
+		*rp = BT_HCI_ERR_INVALID_PARAM;
+		return;
+	}
+
+	if (interval_max < ll_conn_rate_interval_min_get()) {
+		*rp = BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+		return;
+	}
+
+	ll_default_rate_params_set(interval_min, interval_max, subrate_min, subrate_max,
+				   max_latency, continuation_number, supervision_timeout);
+
+	*rp = BT_HCI_ERR_SUCCESS;
+}
+
+static void le_read_min_supported_conn_interval(struct net_buf *buf, struct net_buf **evt)
+{
+	struct bt_hci_op_le_read_min_supported_conn_interval *rp;
+	uint16_t interval_min;
+
+	interval_min = ll_conn_rate_interval_min_get();
+
+	rp = hci_cmd_complete(evt, sizeof(*rp) + sizeof(rp->groups[0]));
+	rp->status = BT_HCI_ERR_SUCCESS;
+	rp->min_supported_conn_interval = interval_min;
+
+	/* All intervals from the minimum up to 7.5 ms in steps of 125 us are supported */
+	rp->num_groups = 1U;
+	rp->groups[0].group_min = sys_cpu_to_le16(interval_min);
+	rp->groups[0].group_max =
+		sys_cpu_to_le16(BT_HCI_LE_MIN_SUPP_CONN_INT_MAX_US / CONN_SCI_INT_UNIT_US);
+	rp->groups[0].group_stride = sys_cpu_to_le16(1U);
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_CONN_PARAM_REQ)
 static void le_conn_param_req_reply(struct net_buf *buf, struct net_buf **evt)
@@ -4651,6 +4773,12 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 		le_read_local_features(cmd, evt);
 		break;
 
+#if defined(CONFIG_BT_CTLR_EXTENDED_FEAT_SET)
+	case BT_OCF(BT_HCI_OP_LE_READ_ALL_LOCAL_SUPPORTED_FEATURES):
+		le_read_all_local_supported_features(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_EXTENDED_FEAT_SET */
+
 	case BT_OCF(BT_HCI_OP_LE_SET_RANDOM_ADDRESS):
 		le_set_random_address(cmd, evt);
 		break;
@@ -4891,6 +5019,20 @@ static int controller_cmd_handle(uint16_t  ocf, struct net_buf *cmd,
 		le_subrate_request(cmd, evt);
 		break;
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	case BT_OCF(BT_HCI_OP_LE_CONNECTION_RATE_REQUEST):
+		le_connection_rate_request(cmd, evt);
+		break;
+
+	case BT_OCF(BT_HCI_OP_LE_SET_DEFAULT_RATE_PARAMETERS):
+		le_set_default_rate_parameters(cmd, evt);
+		break;
+
+	case BT_OCF(BT_HCI_OP_LE_READ_MIN_SUPPORTED_CONN_INTERVAL):
+		le_read_min_supported_conn_interval(cmd, evt);
+		break;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_DATA_LENGTH)
 	case BT_OCF(BT_HCI_OP_LE_SET_DATA_LEN):
@@ -8810,6 +8952,36 @@ static void le_subrate_change_event(struct pdu_data *pdu_data, uint16_t handle,
 }
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+static void le_conn_rate_change_event(struct pdu_data *pdu_data, uint16_t handle,
+				      struct net_buf *buf)
+{
+	struct bt_hci_evt_le_conn_rate_change *sep;
+	struct node_rx_conn_rate_change *cr;
+	void *node;
+
+	if (!(event_mask & BT_EVT_MASK_LE_META_EVENT) ||
+	    !(le_event_mask & BT_EVT_MASK_LE_CONN_RATE_CHANGE)) {
+		return;
+	}
+
+	sep = meta_evt(buf, BT_HCI_EVT_LE_CONN_RATE_CHANGE, sizeof(*sep));
+
+	/* Check for pdu field being aligned before accessing connection rate change event */
+	node = pdu_data;
+	LL_ASSERT(IS_PTR_ALIGNED(node, struct node_rx_conn_rate_change));
+
+	cr = node;
+	sep->status = cr->status;
+	sep->handle = sys_cpu_to_le16(handle);
+	sep->conn_interval = sys_cpu_to_le16(cr->interval);
+	sep->subrate_factor = sys_cpu_to_le16(cr->subrate_factor);
+	sep->peripheral_latency = sys_cpu_to_le16(cr->peripheral_latency);
+	sep->continuation_number = sys_cpu_to_le16(cr->continuation_number);
+	sep->supervision_timeout = sys_cpu_to_le16(cr->supervision_timeout);
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 static void enc_refresh_complete(struct pdu_data *pdu_data, uint16_t handle,
 				 struct net_buf *buf)
@@ -9089,6 +9261,12 @@ static void encode_control(struct node_rx_pdu *node_rx,
 		le_subrate_change_event(pdu_data, handle, buf);
 		break;
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	case NODE_RX_TYPE_CONN_RATE_CHANGE:
+		le_conn_rate_change_event(pdu_data, handle, buf);
+		break;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 	case NODE_RX_TYPE_ENC_REFRESH:
@@ -9692,6 +9870,9 @@ uint8_t hci_get_class(struct node_rx_pdu *node_rx)
 #if defined(CONFIG_BT_CTLR_SUBRATING)
 		case NODE_RX_TYPE_SUBRATE_CHANGE:
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		case NODE_RX_TYPE_CONN_RATE_CHANGE:
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 		case NODE_RX_TYPE_ENC_REFRESH:
