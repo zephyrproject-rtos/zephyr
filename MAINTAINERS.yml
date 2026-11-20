@@ -3825,6 +3825,7 @@ Intel Platforms (Xtensa):
   files:
     - boards/intel/adsp/
     - soc/intel/intel_adsp/
+    - soc/intel/intel_adsp_iss/
     - dts/xtensa/intel/
     - tests/boards/intel_adsp/
     - samples/boards/intel/adsp/
