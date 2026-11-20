@@ -1,0 +1,50 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* connect PB10 (DUT TX) to PA23 (aux RX) and PB11 (DUT RX) to PA22 (aux TX) */
+
+dut: &sercom4 {
+	compatible = "microchip,sercom-g1-uart";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	current-speed = <115200>;
+	rxpo = <3>;
+	txpo = <1>;
+	pinctrl-0 = <&sercom4_uart_default>;
+	pinctrl-names = "default";
+	//dmas = <&dmac 0x2 0xa>, <&dmac 0x3 0xb>;
+	//dma-names = "rx", "tx";
+	status = "okay";
+};
+
+dut_aux: &sercom3 {
+	compatible = "microchip,sercom-g1-uart";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	current-speed = <115200>;
+	rxpo = <1>;
+	txpo = <0>;
+	pinctrl-0 = <&sercom3_uart_default>;
+	pinctrl-names = "default";
+	//dmas = <&dmac 0x4 0x8>, <&dmac 0x5 0x9>;
+	//dma-names = "rx", "tx";
+	status = "okay";
+};
+
+&pinctrl {
+	sercom4_uart_default: sercom4_uart_default {
+		group1 {
+			pinmux = <PB10D_SERCOM4_PAD2>,
+				 <PB11D_SERCOM4_PAD3>;
+		};
+	};
+
+	sercom3_uart_default: sercom3_uart_default {
+		group1 {
+			pinmux = <PA22C_SERCOM3_PAD0>,
+				 <PA23C_SERCOM3_PAD1>;
+		};
+	};
+};
