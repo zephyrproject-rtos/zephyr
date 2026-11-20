@@ -25,6 +25,10 @@ struct gpio_dspic_cfg {
 	uintptr_t base;
 };
 
+struct gpio_dspic_data {
+	struct gpio_driver_data common;
+};
+
 static int gpio_dspic_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_flags_t flags)
 {
 	const struct gpio_dspic_cfg *cfg = dev->config;
@@ -141,7 +145,9 @@ static DEVICE_API(gpio, gpio_dspic_api) = {
 			},                                                                         \
 		.base = DT_INST_REG_ADDR(inst),                                                    \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, NULL, NULL, NULL, &gpio_dspic_cfg_##inst, POST_KERNEL,         \
+	static struct gpio_dspic_data gpio_dspic_data_##inst;                                      \
+	DEVICE_DT_INST_DEFINE(inst, NULL, NULL, &gpio_dspic_data_##inst, &gpio_dspic_cfg_##inst,   \
+			      POST_KERNEL,                                                         \
 			      CONFIG_GPIO_INIT_PRIORITY, &gpio_dspic_api);
 
 DT_INST_FOREACH_STATUS_OKAY(GPIO_DSPIC_INIT)
