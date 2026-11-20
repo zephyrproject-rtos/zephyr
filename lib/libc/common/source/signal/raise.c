@@ -14,10 +14,8 @@
 int raise(int sig)
 {
 	int ret;
-	int ksig;
 
-	ksig = (z_sig_from_posix != NULL) ? z_sig_from_posix(sig) : z_isoc_sig_to_k(sig);
-	if (ksig <= 0) {
+	if (!z_isoc_sig_valid(sig)) {
 		errno = EINVAL;
 		return -1;
 	}
@@ -26,7 +24,7 @@ int raise(int sig)
 	 * ISO C requires the handler to have finished before raise() returns; the generated
 	 * k_sig_queue() wrapper drains pending signals before returning here.
 	 */
-	ret = k_sig_queue(k_current_get(), ksig, (union k_sig_val){0});
+	ret = k_sig_queue(k_current_get(), sig, (union k_sig_val){0});
 	if (ret < 0) {
 		errno = -ret;
 		return -1;
