@@ -142,6 +142,9 @@ void ll_rx_mem_release(void **node_rx)
 #if defined(CONFIG_BT_CTLR_SUBRATING)
 		case NODE_RX_TYPE_SUBRATE_CHANGE:
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		case NODE_RX_TYPE_CONN_RATE_CHANGE:
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 			ll_rx_link_inc_quota(1);
 			mem_release(rx_free, &mem_pdu_rx.free);

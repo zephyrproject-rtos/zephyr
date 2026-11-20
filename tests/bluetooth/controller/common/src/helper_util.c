@@ -105,6 +105,10 @@ helper_pdu_encode_func_t *const helper_pdu_encode[] = {
 	[LL_FRAME_SPACE_RSP] = helper_pdu_encode_fsu_rsp,
 	[LL_SUBRATE_REQ] = helper_pdu_encode_subrate_req,
 	[LL_SUBRATE_IND] = helper_pdu_encode_subrate_ind,
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[LL_CONN_RATE_REQ] = helper_pdu_encode_conn_rate_req,
+	[LL_CONN_RATE_IND] = helper_pdu_encode_conn_rate_ind,
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	[LL_ZERO] = helper_pdu_encode_zero,
 };
 
@@ -152,6 +156,10 @@ helper_pdu_verify_func_t *const helper_pdu_verify[] = {
 	[LL_FRAME_SPACE_RSP] = helper_pdu_verify_fsu_rsp,
 	[LL_SUBRATE_REQ] = helper_pdu_verify_subrate_req,
 	[LL_SUBRATE_IND] = helper_pdu_verify_subrate_ind,
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[LL_CONN_RATE_REQ] = helper_pdu_verify_conn_rate_req,
+	[LL_CONN_RATE_IND] = helper_pdu_verify_conn_rate_ind,
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 };
 
 helper_pdu_ntf_verify_func_t *const helper_pdu_ntf_verify[] = {
@@ -239,6 +247,9 @@ helper_node_verify_func_t *const helper_node_verify[] = {
 	[NODE_PEER_SCA_UPDATE] = helper_node_verify_peer_sca_update,
 #if defined(CONFIG_BT_CTLR_SUBRATING)
 	[NODE_SUBRATE_CHANGE] = helper_node_verify_subrate_change,
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	[NODE_CONN_RATE_CHANGE] = helper_node_verify_conn_rate_change,
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 };
 

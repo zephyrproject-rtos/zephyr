@@ -28,6 +28,12 @@ if(CONFIG_BT_CTLR_PHY)
   )
 endif()
 
+if(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+  target_sources(uut PRIVATE
+    ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/ull_llcp_conn_rate.c
+  )
+endif()
+
 if(CONFIG_BT_CTLR_PERIPHERAL_ISO OR CONFIG_BT_CTLR_CENTRAL_ISO)
   target_sources(uut PRIVATE
     ${ZEPHYR_BASE}/subsys/bluetooth/controller/ll_sw/ull_llcp_cc.c
