@@ -14,12 +14,10 @@
 void (*signal(int sig, void (*func)(int)))(int)
 {
 	int ret;
-	int ksig;
 	struct k_sig_action oact;
 	struct k_sig_action act = {0};
 
-	ksig = (z_sig_from_posix != NULL) ? z_sig_from_posix(sig) : z_isoc_sig_to_k(sig);
-	if (ksig <= 0) {
+	if (!z_isoc_sig_valid(sig)) {
 		errno = EINVAL;
 		return SIG_ERR;
 	}
@@ -35,9 +33,8 @@ void (*signal(int sig, void (*func)(int)))(int)
 		act.user_data = (void *)func;
 	} else {
 		/*
-		 * Without the POSIX layer only the six ISO C signal numbers are reachable, and
-		 * those coincide with the kernel's, so the handler can take delivery directly; it
-		 * ignores the trailing arguments the kernel passes.
+		 * Without the POSIX layer the handler takes delivery directly; it ignores the
+		 * trailing arguments the kernel passes.
 		 */
 		act.handler = (k_sig_handler_t)func;
 	}
@@ -45,7 +42,7 @@ void (*signal(int sig, void (*func)(int)))(int)
 	/* ISO C dispositions carry no mask */
 	k_sig_emptyset(&act.mask);
 
-	ret = k_sig_action(ksig, &act, &oact);
+	ret = k_sig_action(sig, &act, &oact);
 	if (ret < 0) {
 		errno = -ret;
 		return SIG_ERR;
