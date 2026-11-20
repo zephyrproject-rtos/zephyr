@@ -1094,6 +1094,11 @@ static bool conn_subrate_is_steady(struct ll_conn *conn)
  *   - after a non-empty PDU, stay present for connContinuationNumber events.
  * Only called in steady state (no active LLCP procedure), so it never skips past a
  * connection update instant.
+ *
+ * Connection intervals shorter than the event preparation have the following
+ * events already prepared in ULL, and the ticker applies the returned skip after
+ * the latest prepared event; hence, the skip is relative to the latest prepared
+ * event.
  */
 static uint16_t conn_subrate_latency_event(struct ll_conn *conn, uint8_t has_nonempty_pdu,
 					   bool have_tx)
@@ -1102,9 +1107,11 @@ static uint16_t conn_subrate_latency_event(struct ll_conn *conn, uint8_t has_non
 	bool next_is_subrated;
 	uint16_t next_event;
 	int16_t event_diff;
+	uint16_t prepared;
 	uint16_t factor;
 	uint16_t phase;
 	uint16_t event;
+	uint16_t step;
 
 	lll = &conn->lll;
 	factor = conn->subrate.factor;
@@ -1164,11 +1171,28 @@ static uint16_t conn_subrate_latency_event(struct ll_conn *conn, uint8_t has_non
 			next_event += factor * conn->subrate.peripheral_latency;
 		}
 #endif /* CONFIG_BT_PERIPHERAL */
+
+		step = factor;
 	} else {
 		next_event = event + 1U;
+		step = 1U;
 	}
 
-	return (uint16_t)(next_event - event) - 1U;
+	/* Latest event prepared in ULL, events up to it are in the prepare pipeline */
+	prepared = conn->event_counter - 1U;
+	while ((int16_t)(next_event - prepared) <= 0) {
+		next_event += step;
+	}
+
+	return (uint16_t)(next_event - prepared) - 1U;
+}
+
+/* With events in the prepare pipeline, the latency of the completed event does not
+ * reflect the ticker lazy in use, hence always update the ticker lazy.
+ */
+static uint8_t conn_subrate_lazy_upd_get(struct ll_conn *conn)
+{
+	return (ull_ref_get(&conn->ull) != 0U) ? 1U : 0U;
 }
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
@@ -1184,6 +1208,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 	struct ll_conn *conn;
 	uint8_t reason_final;
 	uint8_t force_lll;
+	uint8_t lazy_upd;
 	uint16_t lazy;
 	uint8_t force;
 
@@ -1284,6 +1309,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 	ticks_drift_minus = 0U;
 	ticks_slot_plus = 0U;
 	ticks_slot_minus = 0U;
+	lazy_upd = 0U;
 
 	if (done->extra.trx_cnt) {
 		if (0) {
@@ -1316,6 +1342,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 			} else if (conn_subrate_is_steady(conn)) {
 				lll->latency_event = conn_subrate_latency_event(
 					conn, done->extra.has_nonempty_pdu, have_tx);
+				lazy_upd = conn_subrate_lazy_upd_get(conn);
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 			} else if (have_tx) {
 				lll->latency_event = 0U;
@@ -1332,6 +1359,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 			if (conn_subrate_is_steady(conn)) {
 				lll->latency_event = conn_subrate_latency_event(
 					conn, done->extra.has_nonempty_pdu, false);
+				lazy_upd = conn_subrate_lazy_upd_get(conn);
 			} else {
 				lll->latency_event = 0U;
 			}
@@ -1626,7 +1654,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 
 	/* check if latency needs update */
 	lazy = 0U;
-	if ((force) || (latency_event != lll->latency_event)) {
+	if ((force) || (lazy_upd != 0U) || (latency_event != lll->latency_event)) {
 		lazy = lll->latency_event + 1U;
 	}
 
