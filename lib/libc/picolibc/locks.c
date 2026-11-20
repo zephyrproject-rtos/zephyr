@@ -35,6 +35,13 @@ SYS_INIT(picolibc_locks_prepare, POST_KERNEL,
 	 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
 #endif /* CONFIG_USERSPACE */
 
+/*
+ * The lock of a stream that its user serializes itself, such as a process's standard stream:
+ * taking and releasing it does nothing, so no kernel object stands for it that a forked child
+ * would share with its parent.
+ */
+struct __lock z_picolibc_lock_none;
+
 /* Create a new dynamic recursive lock */
 void __retarget_lock_init_recursive(_LOCK_T *lock)
 {
@@ -61,6 +68,9 @@ void __retarget_lock_init(_LOCK_T *lock)
 void __retarget_lock_close_recursive(_LOCK_T lock)
 {
 	__ASSERT_NO_MSG(lock != NULL);
+	if (lock == &z_picolibc_lock_none) {
+		return;
+	}
 #ifndef CONFIG_USERSPACE
 	free(lock);
 #else
@@ -78,6 +88,9 @@ void __retarget_lock_close(_LOCK_T lock)
 void __retarget_lock_acquire_recursive(_LOCK_T lock)
 {
 	__ASSERT_NO_MSG(lock != NULL);
+	if (lock == &z_picolibc_lock_none) {
+		return;
+	}
 	k_mutex_lock(&lock->m, K_FOREVER);
 }
 
@@ -91,6 +104,9 @@ void __retarget_lock_acquire(_LOCK_T lock)
 int __retarget_lock_try_acquire_recursive(_LOCK_T lock)
 {
 	__ASSERT_NO_MSG(lock != NULL);
+	if (lock == &z_picolibc_lock_none) {
+		return 1;
+	}
 	return !k_mutex_lock(&lock->m, K_NO_WAIT);
 }
 
@@ -104,6 +120,9 @@ int __retarget_lock_try_acquire(_LOCK_T lock)
 void __retarget_lock_release_recursive(_LOCK_T lock)
 {
 	__ASSERT_NO_MSG(lock != NULL);
+	if (lock == &z_picolibc_lock_none) {
+		return;
+	}
 	k_mutex_unlock(&lock->m);
 }
 

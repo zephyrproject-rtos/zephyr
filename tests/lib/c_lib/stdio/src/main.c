@@ -73,6 +73,23 @@ ZTEST(libc_stdio, test_freopen)
 }
 #endif /* CONFIG_COMMON_LIBC_FOPEN */
 
+ZTEST(libc_stdio, test_fflush)
+{
+	/* every open stream, which includes the standard streams whatever the C library tracks */
+	zassert_ok(fflush(NULL));
+	zassert_ok(fflush(stdout));
+	zassert_ok(fflush(stderr));
+}
+
+#ifndef CONFIG_MINIMAL_LIBC
+ZTEST(libc_stdio, test_setvbuf)
+{
+	/* the standard streams are unbuffered unless a process buffers its own */
+	zassert_ok(setvbuf(stdout, NULL, _IONBF, 0));
+	zassert_ok(setvbuf(stderr, NULL, _IONBF, 0));
+}
+#endif /* CONFIG_MINIMAL_LIBC */
+
 static void before(void *arg)
 {
 	ARG_UNUSED(arg);

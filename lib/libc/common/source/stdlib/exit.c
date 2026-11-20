@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 
 #include <zephyr/sys/atomic.h>
@@ -47,6 +48,7 @@ FUNC_NORETURN void exit(int status)
 			atexit_handlers[i]();
 		}
 	}
+	(void)fflush(NULL);
 
 	_exit(status);
 }
