@@ -17,9 +17,18 @@
 #define ADV_INT_UNIT_US          625U
 #define SCAN_INT_UNIT_US         625U
 #define CONN_INT_UNIT_US         1250U
+#define CONN_SCI_INT_UNIT_US     125U
 #define ISO_INT_UNIT_US          CONN_INT_UNIT_US
 #define PERIODIC_INT_UNIT_US     CONN_INT_UNIT_US
 #define CONN_LOW_LAT_INT_UNIT_US 500U
+
+/* Shortest connection interval scheduled, used to size the event pipeline */
+#define CONN_INT_MIN_US          7500U
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+#define CONN_SCI_INT_MIN_US      CONFIG_BT_CTLR_SCI_MIN_US
+#else /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+#define CONN_SCI_INT_MIN_US      CONN_LOW_LAT_INT_UNIT_US
+#endif /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #define ISO_INTERVAL_TO_US(interval) ((interval) * ISO_INT_UNIT_US)
 

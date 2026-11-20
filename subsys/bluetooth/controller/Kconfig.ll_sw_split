@@ -1386,10 +1386,19 @@ config BT_CTLR_ALLOW_SAME_PEER_CONN
 	  WARNING: This option enables behavior that violates the Bluetooth
 	  specification.
 
-config BT_CTLR_CONN_INTERVAL_LOW_LATENCY
-	bool "Allow low latency connection intervals"
+config BT_CTLR_SCI_MIN_US
+	int "Minimum supported shorter connection interval in microseconds"
+	depends on BT_CTLR_SHORTER_CONNECTION_INTERVALS
+	range 125 7500
+	default 375 if BT_CTLR_TIFS_PLLEN
+	default 750
 	help
-	  Allow low latency connection intervals.
+	  Minimum connection interval supported by the Controller, reported
+	  by HCI LE Read Minimum Supported Connection Interval command, in
+	  multiples of 125 microseconds. Use of the minimum intervals require
+	  frame spaces and PHY that fit a Tx-Rx exchange within the interval,
+	  for example 2M PHY with reduced frame spaces negotiated using the
+	  Frame Space Update procedure.
 
 config BT_CTLR_EVENT_IFS_LOW_LAT_US
 	prompt "Low latency tIFS value in microseconds" if BT_CTLR_CONN_INTERVAL_LOW_LATENCY
@@ -1434,6 +1443,20 @@ config BT_CTLR_FRAME_SPACE_MAX_US
 	  Maximum frame space the Controller accepts in the Frame Space Update
 	  procedure. H/w accelerated tIFS Trx switching is limited by the
 	  10-bit Radio TIFS register.
+
+config BT_CTLR_CONN_INTERVAL_LOW_LATENCY
+	bool "Allow low latency connection intervals"
+	help
+	  Allow low latency connection intervals.
+
+config BT_CTLR_CONN_INTERVAL_SHORT
+	bool
+	default y if BT_CTLR_CONN_INTERVAL_LOW_LATENCY || \
+		     BT_CTLR_SHORTER_CONNECTION_INTERVALS
+	help
+	  Scheduling of connection intervals shorter than the event preparation
+	  overhead: prepare pipelining, channel map and window widening applied
+	  in LLL at the connection event, and peripheral drift compensation.
 
 endif # BT_CONN
 

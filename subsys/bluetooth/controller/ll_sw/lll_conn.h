@@ -93,6 +93,13 @@ struct lll_conn {
 	uint16_t handle;
 	uint16_t interval;
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	/* Non-zero when interval is in CONN_SCI_INT_UNIT_US units, i.e. applied by the
+	 * Connection Rate Update procedure.
+	 */
+	uint8_t interval_sci:1;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 	uint16_t latency;
 	uint16_t latency_prepare;
 	uint16_t lazy_prepare;
@@ -103,6 +110,17 @@ struct lll_conn {
 	uint8_t data_chan_count:6;
 	uint8_t data_chan_sel:1;
 	uint8_t role:1;
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* Channel map to use from the instant, applied in LLL as low latency connection events
+	 * are prepared in ULL ahead of the instant by more than one connection interval.
+	 */
+	uint8_t data_chan_map_upd[PDU_CHANNEL_MAP_SIZE];
+	uint8_t data_chan_count_upd;
+	uint8_t data_chan_map_req;
+	uint8_t data_chan_map_ack;
+	uint16_t data_chan_map_instant;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 	union {
 		struct {
@@ -156,6 +174,24 @@ struct lll_conn {
 			uint32_t window_widening_event_us;
 			uint32_t window_size_prepare_us;
 			uint32_t window_size_event_us;
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			/* Window widening compensated by the drift compensation applied to
+			 * the ticker, removed from the event at window_widening_comp_event
+			 * which is the first one prepared after the ticker compensation.
+			 */
+			uint32_t window_widening_comp_us;
+			uint16_t window_widening_comp_event;
+			uint8_t window_widening_comp_req;
+			uint8_t window_widening_comp_ack;
+
+			/* Ticker interval is reduced by window_widening_periodic_us, rounded up
+			 * to microseconds, the receive window start is delayed by the excess over
+			 * window_widening_periodic_ns accumulated.
+			 */
+			uint32_t window_widening_periodic_ns;
+			uint32_t window_widening_delay_us;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 		} periph;
 #endif /* CONFIG_BT_PERIPHERAL */
 	};
@@ -241,11 +277,49 @@ struct lll_conn {
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_TX */
 };
 
+/* Connection interval value at or above which the interval is in CONN_INT_UNIT_US units,
+ * below which it is a low latency connection interval in CONN_LOW_LAT_INT_UNIT_US units.
+ */
+#define CONN_INT_LOW_LAT_THRESHOLD 6U
+
+static inline bool lll_conn_interval_is_sci(const struct lll_conn *lll)
+{
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	return lll->interval_sci != 0U;
+#else /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+	ARG_UNUSED(lll);
+
+	return false;
+#endif /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+}
+
+static inline bool lll_conn_interval_is_low_lat(const struct lll_conn *lll)
+{
+	return !lll_conn_interval_is_sci(lll) && (lll->interval < CONN_INT_LOW_LAT_THRESHOLD);
+}
+
+/* Connection interval in microseconds, for legacy, low latency and shorter connection
+ * interval units.
+ */
+static inline uint32_t lll_conn_interval_us(const struct lll_conn *lll)
+{
+	if (lll_conn_interval_is_sci(lll)) {
+		return (uint32_t)lll->interval * CONN_SCI_INT_UNIT_US;
+	}
+
+	if (lll->interval >= CONN_INT_LOW_LAT_THRESHOLD) {
+		return (uint32_t)lll->interval * CONN_INT_UNIT_US;
+	}
+
+	return ((uint32_t)lll->interval + 1U) * CONN_LOW_LAT_INT_UNIT_US;
+}
+
 int lll_conn_init(void);
 int lll_conn_reset(void);
 void lll_conn_flush(uint16_t handle, struct lll_conn *lll);
 
 void lll_conn_prepare_reset(void);
+void lll_conn_chan_map_update(struct lll_conn *lll, uint16_t event_counter);
 int lll_conn_central_is_abort_cb(void *next, void *curr,
 				 lll_prepare_cb_t *resume_cb);
 int lll_conn_peripheral_is_abort_cb(void *next, void *curr,
