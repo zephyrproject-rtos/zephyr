@@ -194,6 +194,11 @@ Libraries / Subsystems
     to a given alignment. The data of heap pool buffers is now aligned for any type
     (``max_align_t``), which costs a few bytes of heap per buffer.
 
+* Memory Management
+
+  * The memref API provides reference counted memory allocations that can have several
+    simultaneous owners (see :ref:`memref`).
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
