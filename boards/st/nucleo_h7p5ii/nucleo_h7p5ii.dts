@@ -24,6 +24,7 @@
 		pwm-led1 = &red_pwm_led;
 		pwm-led2 = &blue_pwm_led;
 		sw0 = &user_button;
+		rtc = &rtc;
 		volt-sensor0 = &vref1;
 		volt-sensor1 = &vref3;
 		volt-sensor2 = &vddcore;
@@ -264,5 +265,12 @@
 };
 
 &vddcore {
+	status = "okay";
+};
+
+/* Other internal peripherals */
+&rtc {
+	clocks = <&rcc STM32_CLOCK(APB4, 16)>,
+		 <&rcc STM32_SRC_LSE RTC_SEL(1)>;
 	status = "okay";
 };
