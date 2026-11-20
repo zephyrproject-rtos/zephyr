@@ -398,6 +398,25 @@ enum proc_incompat {
 /* Invalid LL Control PDU Opcode */
 #define ULL_LLCP_INVALID_OPCODE (0xFFU)
 
+/* Number of connection events between the connection event in which an LL Control PDU with an
+ * instant is enqueued and the instant. Connection intervals shorter than the legacy minimum
+ * connection interval use as many connection events as needed to provide the same time as the
+ * delta at the legacy minimum connection interval, for the PDU to be transmitted after the data
+ * PDUs already enqueued, which may span many short connection intervals, acknowledged and
+ * processed by the peer before the instant.
+ */
+static inline uint16_t llcp_instant_delta_get(const struct lll_conn *lll, uint16_t delta)
+{
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	return MAX(delta, DIV_ROUND_UP((uint32_t)delta * CONN_INT_MIN_US,
+				       lll_conn_interval_us(lll)));
+#else /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+	ARG_UNUSED(lll);
+
+	return delta;
+#endif /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+}
+
 static inline bool is_instant_passed(uint16_t instant, uint16_t event_count)
 {
 	/*

@@ -182,11 +182,10 @@ __maybe_unused static bool subrate_req_negotiate(struct ll_conn *conn, struct pr
 	}
 
 	/* Supervision timeout must exceed 2 x connInterval x SubrateFactorMin x
-	 * (Max_Latency + 1). connInterval is in 1.25 ms units and the timeout in
-	 * 10 ms units, so the comparison is scaled by 4 (see ull_llcp_conn_upd.c).
+	 * (Max_Latency + 1).
 	 */
-	if (((uint32_t)req_timeout * 4U) <=
-	    ((uint32_t)conn->lll.interval * req_min * (req_latency + 1U))) {
+	if (((uint64_t)req_timeout * 10U * USEC_PER_MSEC) <=
+	    ((uint64_t)lll_conn_interval_us(&conn->lll) * req_min * (req_latency + 1U) * 2U)) {
 		return false;
 	}
 

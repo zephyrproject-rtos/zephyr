@@ -370,7 +370,19 @@ static struct k_sem *sem_recv;
 
 /* Declare prepare-event FIFO: mfifo_prep.
  */
-#define EVENT_PIPELINE_MAX (7U + (EVENT_DEFER_MAX))
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+/* Low latency connection prepares enqueued during the event preparation lead, in addition to
+ * those at the 500 us low latency connection interval unit.
+ */
+#define EVENT_LOW_LAT_PREPARE_EXTRA \
+	(DIV_ROUND_UP((EVENT_OVERHEAD_XTAL_US + EVENT_OVERHEAD_START_US), \
+		      CONN_SCI_INT_MIN_US) - \
+	 DIV_ROUND_UP((EVENT_OVERHEAD_XTAL_US + EVENT_OVERHEAD_START_US), 500U))
+#else /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+#define EVENT_LOW_LAT_PREPARE_EXTRA 0U
+#endif /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
+#define EVENT_PIPELINE_MAX (7U + (EVENT_DEFER_MAX) + (EVENT_LOW_LAT_PREPARE_EXTRA))
 
 #define EVENT_PIPELINE_EVENT_SIZE (sizeof(struct lll_event) + sizeof(void *))
 
@@ -1477,6 +1489,10 @@ void ll_rx_dequeue(void)
 	case NODE_RX_TYPE_SUBRATE_CHANGE:
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	case NODE_RX_TYPE_CONN_RATE_CHANGE:
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 #if defined(CONFIG_BT_CTLR_LE_PING)
 	case NODE_RX_TYPE_APTO:
 #endif /* CONFIG_BT_CTLR_LE_PING */
@@ -1684,6 +1700,9 @@ void ll_rx_mem_release(void **node_rx)
 #if defined(CONFIG_BT_CTLR_SUBRATING)
 		case NODE_RX_TYPE_SUBRATE_CHANGE:
 #endif /* CONFIG_BT_CTLR_SUBRATING */
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		case NODE_RX_TYPE_CONN_RATE_CHANGE:
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #if defined(CONFIG_BT_CTLR_LE_PING)
 		case NODE_RX_TYPE_APTO:

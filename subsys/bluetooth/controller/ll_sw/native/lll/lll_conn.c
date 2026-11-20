@@ -259,6 +259,9 @@ static void event_done(struct lll_conn *lll)
 		e->drift.start_to_address_actual_us = evt.aa_end - evt.rx_start;
 		e->drift.window_widening_event_us = lll->periph.window_widening_event_us;
 		e->drift.preamble_to_addr_us = addr_us_get(phy_rx);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+		e->drift.window_widening_comp_ack = lll->periph.window_widening_comp_ack;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 		/* The anchor point is in sync again */
 		lll->periph.window_widening_event_us = 0U;

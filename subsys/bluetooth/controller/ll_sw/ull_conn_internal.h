@@ -90,7 +90,7 @@ uint16_t ull_conn_event_counter(struct ll_conn *conn);
 void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc,
 				uint8_t win_size, uint32_t win_offset_us,
 				uint16_t interval, uint16_t latency,
-				uint16_t timeout, uint16_t instant);
+				uint16_t timeout, uint16_t instant, uint8_t interval_sci);
 
 void ull_conn_update_peer_sca(struct ll_conn *conn);
 
@@ -128,7 +128,14 @@ void ull_conn_default_phy_tx_set(uint8_t tx);
 
 void ull_conn_default_phy_rx_set(uint8_t rx);
 
-void ull_conn_chan_map_set(struct ll_conn *conn, const uint8_t chm[5]);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+/* Peripheral window widening compensation states, see ww_comp in struct ll_conn */
+#define PERIPH_WW_COMP_NONE    0U
+#define PERIPH_WW_COMP_PENDING 1U
+#define PERIPH_WW_COMP_APPLIED 2U
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
+void ull_conn_chan_map_set(struct ll_conn *conn, const uint8_t chm[5], uint16_t instant);
 
 void *ull_conn_tx_mem_acquire(void);
 

@@ -274,7 +274,7 @@ static void lp_comm_tx(struct ll_conn *conn, struct proc_ctx *ctx)
 		 * NOTE: As the supervision timeout is at most 32s the normal procedure response
 		 * timeout of 40s will never come into play for the ACL Termination procedure.
 		 */
-		const uint32_t conn_interval_us = conn->lll.interval * CONN_INT_UNIT_US;
+		const uint32_t conn_interval_us = lll_conn_interval_us(&conn->lll);
 		const uint16_t sto_reload = RADIO_CONN_EVENTS(
 			(conn->supervision_timeout * 10U * 1000U),
 			conn_interval_us);

@@ -1224,6 +1224,9 @@ static void isr_done(void *param)
 			e->drift.preamble_to_addr_us = preamble_to_addr_us;
 
 #if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			/* Drift compensation acknowledged when this event was prepared */
+			e->drift.window_widening_comp_ack = lll->periph.window_widening_comp_ack;
+
 			/* Window widening is removed in the first event prepared after the
 			 * ticker drift compensation, as events already in the pipeline use the
 			 * uncompensated anchor point.

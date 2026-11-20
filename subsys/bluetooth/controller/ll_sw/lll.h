@@ -361,9 +361,8 @@ enum node_rx_type {
 	NODE_RX_TYPE_IQ_SAMPLE_REPORT_LLL_RELEASE,
 	NODE_RX_TYPE_SYNC_TRANSFER_RECEIVED,
 	NODE_RX_TYPE_PATH_LOSS,
-#if defined(CONFIG_BT_CTLR_SUBRATING)
 	NODE_RX_TYPE_SUBRATE_CHANGE,
-#endif /* CONFIG_BT_CTLR_SUBRATING */
+	NODE_RX_TYPE_CONN_RATE_CHANGE,
 	/* Signals retention (ie non-release) of rx node */
 	NODE_RX_TYPE_RETAIN,
 
@@ -569,6 +568,9 @@ struct event_done_extra_drift {
 	uint32_t start_to_address_actual_us;
 	uint32_t window_widening_event_us;
 	uint32_t preamble_to_addr_us;
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	uint8_t window_widening_comp_ack;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 };
 
 struct event_done_extra {
