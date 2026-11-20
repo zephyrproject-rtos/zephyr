@@ -184,12 +184,25 @@ void lll_conn_prepare_reset(void)
 #endif /* CONFIG_BT_CTLR_LE_ENC */
 }
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+void lll_conn_chan_map_update(struct lll_conn *lll, uint16_t event_counter)
+{
+	if ((lll->data_chan_map_req != lll->data_chan_map_ack) &&
+	    (((event_counter - lll->data_chan_map_instant) & 0xFFFF) <= 0x7FFF)) {
+		memcpy(lll->data_chan_map, lll->data_chan_map_upd, sizeof(lll->data_chan_map));
+		lll->data_chan_count = lll->data_chan_count_upd;
+		lll->data_chan_map_ack = lll->data_chan_map_req;
+	}
+}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
 #if defined(CONFIG_BT_CENTRAL)
 /* Number of times central event being aborted by same event instance be skipped */
 /* NOTE: Coded PHY S8 coding of 251 byte PDU at 7.5 ms connection interval need up to 4 events
- *       to be skipped due to large connection event length.
+ *       to be skipped due to large connection event length, and a maximum length PDU Tx-Rx
+ *       chain at a Shorter Connection Interval more, as calculated in EVENT_DEFER_MAX.
  */
-#define CENTRAL_TRX_BUSY_ITERATION_MAX MIN(4U, (EVENT_DEFER_MAX))
+#define CENTRAL_TRX_BUSY_ITERATION_MAX (EVENT_DEFER_MAX)
 
 int lll_conn_central_is_abort_cb(void *next, void *curr,
 				 lll_prepare_cb_t *resume_cb)
@@ -228,9 +241,10 @@ int lll_conn_central_is_abort_cb(void *next, void *curr,
 #if defined(CONFIG_BT_PERIPHERAL)
 /* Number of times peripheral event being aborted by same event instance be skipped */
 /* NOTE: Coded PHY S8 coding of 251 byte PDU at 7.5 ms connection interval need up to 4 events
- *       to be skipped due to large connection event length.
+ *       to be skipped due to large connection event length, and a maximum length PDU Tx-Rx
+ *       chain at a Shorter Connection Interval more, as calculated in EVENT_DEFER_MAX.
  */
-#define PERIPHERAL_TRX_BUSY_ITERATION_MAX MIN(4U, (EVENT_DEFER_MAX))
+#define PERIPHERAL_TRX_BUSY_ITERATION_MAX (EVENT_DEFER_MAX)
 
 int lll_conn_peripheral_is_abort_cb(void *next, void *curr,
 				    lll_prepare_cb_t *resume_cb)
@@ -1200,12 +1214,24 @@ static void isr_done(void *param)
 
 			e->drift.start_to_address_actual_us =
 				radio_tmr_aa_restore() - radio_tmr_ready_get();
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			/* Relative to the ticker expiry, without the receive window delay */
+			e->drift.start_to_address_actual_us +=
+				lll->periph.window_widening_delay_us;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			e->drift.window_widening_event_us =
 				lll->periph.window_widening_event_us;
 			e->drift.preamble_to_addr_us = preamble_to_addr_us;
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			/* Window widening is removed in the first event prepared after the
+			 * ticker drift compensation, as events already in the pipeline use the
+			 * uncompensated anchor point.
+			 */
+#else /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			/* Reset window widening, as anchor point sync-ed */
 			lll->periph.window_widening_event_us = 0;
+#endif /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			lll->periph.window_size_event_us = 0;
 		}
 	}

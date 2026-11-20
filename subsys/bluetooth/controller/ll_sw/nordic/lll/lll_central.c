@@ -132,6 +132,10 @@ static int prepare_cb(struct lll_prepare_param *p)
 	/* Reset accumulated latencies */
 	lll->latency_prepare = 0;
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	lll_conn_chan_map_update(lll, event_counter);
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
 	if (lll->data_chan_sel) {
 #if defined(CONFIG_BT_CTLR_CHAN_SEL_2)
 		data_chan_use = lll_chan_sel_2(event_counter, lll->data_chan_id,
