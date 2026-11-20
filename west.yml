@@ -311,6 +311,12 @@ manifest:
       path: modules/hal/libmetal
       groups:
         - hal
+    - name: libpeer
+      url: https://github.com/chemag/libpeer
+      revision: b5b0e0448c90089c6e29e2cf078f6da591237e4c
+      path: modules/lib/libpeer
+      submodules:
+        - path: third_party/libsrtp
     - name: libsbc
       revision: 8e1beda02acb8972e29e6edbb423f7cafe16e445
       path: modules/lib/libsbc
