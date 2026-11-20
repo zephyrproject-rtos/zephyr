@@ -1,0 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* CDC ACM UART bridge
+ *
+ * sercom0 is the EXT1 header UART (ext1_serial) and is already enabled by the
+ * board. Using it instead of sercom2 keeps the console/debug UART free, so the
+ * bridge can be tested by shorting the EXT1 TX and RX pins together.
+ */
+
+/ {
+	uart-bridge0 {
+		compatible = "zephyr,uart-bridge";
+		peers = <&cdc_acm_uart0 &sercom0>;
+	};
+};
+
+&zephyr_udc0 {
+	cdc_acm_uart0: cdc_acm_uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Zephyr USB CDC-ACM";
+	};
+};

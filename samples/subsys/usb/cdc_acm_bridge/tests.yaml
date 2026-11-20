@@ -12,3 +12,5 @@ tests:
     build_only: true
     platform_allow:
       - rpi_pico
+      - pic32cz_ca80_cult
+      - sam_e54_xpro
