@@ -334,6 +334,10 @@ manifest:
       path: bootloader/mcuboot
       groups:
         - bootloader
+    - name: minih264
+      url: https://github.com/chemag/minih264
+      revision: e0af01b9e168de0e4ae3e338eb4cc15caf7fd637
+      path: modules/lib/minih264
     - name: mipi-sys-t
       path: modules/debug/mipi-sys-t
       groups:
