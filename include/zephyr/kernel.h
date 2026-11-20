@@ -7988,18 +7988,17 @@ __syscall int k_sig_timedwait(const struct k_sig_set *set, struct k_sig_info *in
 #if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_USERSPACE)
 /** @cond INTERNAL_HIDDEN */
 /*
- * This system call is used exclusively for returning from the signal handler trampoline,
- * z_sig_trampoline(), when userspace is enabled and should never be called from regular
- * application code.
+ * The signal handler trampoline's own, z_sig_trampoline(): the signal being handled, its action
+ * and the context the handler is entered with. Not for application code.
  */
-__syscall void k_sig_current(struct k_sig_info *info, struct k_sig_action *action, void **context);
+__syscall void k_sig_current(struct k_sig_info *info, struct k_sig_action *action,
+			     struct k_sig_ucontext *uc);
 
 /*
- * This system call is used exclusively for returning from the signal handler trampoline,
- * z_sig_trampoline(), when userspace is enabled and should never be called from regular
- * application code.
+ * The signal handler trampoline's own: the handler returned, and the mask of the context it was
+ * entered with, as the handler left it, is the thread's again. Not for application code.
  */
-__syscall void k_sig_return(void);
+__syscall void k_sig_return(const struct k_sig_ucontext *uc);
 /** @endcond */
 #endif
 
