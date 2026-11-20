@@ -155,7 +155,8 @@ static bool cu_have_params_changed(struct ll_conn *conn, uint16_t interval, uint
 {
 	struct lll_conn *lll = &conn->lll;
 
-	if ((interval != lll->interval) || (latency != lll->latency) ||
+	if (lll_conn_interval_is_sci(lll) ||
+	    (interval != lll->interval) || (latency != lll->latency) ||
 	    (timeout != conn->supervision_timeout)) {
 		return true;
 	}
@@ -170,7 +171,7 @@ static void cu_update_conn_parameters(struct ll_conn *conn, struct proc_ctx *ctx
 	ull_conn_update_parameters(conn, (ctx->proc == PROC_CONN_UPDATE), ctx->data.cu.win_size,
 				   ctx->data.cu.win_offset_us, ctx->data.cu.interval_max,
 				   ctx->data.cu.latency, ctx->data.cu.timeout,
-				   ctx->data.cu.instant);
+				   ctx->data.cu.instant, 0U);
 }
 
 #if defined(CONFIG_BT_CTLR_CONN_PARAM_REQ)
@@ -242,7 +243,7 @@ static void cu_prepare_update_ind(struct ll_conn *conn, struct proc_ctx *ctx)
 #endif /* CONFIG_BT_CTLR_CONN_PARAM_REQ */
 
 	ctx->data.cu.instant = ull_conn_event_counter(conn) + conn->lll.latency +
-			       CONN_UPDATE_INSTANT_DELTA;
+			       llcp_instant_delta_get(&conn->lll, CONN_UPDATE_INSTANT_DELTA);
 }
 
 static bool cu_should_notify_host(struct proc_ctx *ctx)
@@ -274,7 +275,11 @@ static void cu_ntf(struct ll_conn *conn, struct proc_ctx *ctx)
 		pdu->latency = ctx->data.cu.latency;
 		pdu->timeout = ctx->data.cu.timeout;
 	} else {
-		pdu->interval = conn->lll.interval;
+		pdu->interval = lll_conn_interval_is_sci(&conn->lll) ?
+				MAX(BT_HCI_LE_INTERVAL_MIN,
+				    DIV_ROUND_UP(lll_conn_interval_us(&conn->lll),
+						 CONN_INT_UNIT_US)) :
+				conn->lll.interval;
 		pdu->latency = conn->lll.latency;
 		pdu->timeout = conn->supervision_timeout;
 	}

@@ -1690,7 +1690,7 @@ void ull_lp_past_offset_calc_reply(struct ll_conn *conn, uint32_t offset_us,
 			 * therefore it needs to be compensated with a change in the
 			 * connection event count - conn_event_count
 			 */
-			uint32_t conn_interval_us = conn->lll.interval * CONN_INT_UNIT_US;
+			uint32_t conn_interval_us = lll_conn_interval_us(&conn->lll);
 
 			conn_event_offset = DIV_ROUND_UP(offset_us - max_offset, conn_interval_us);
 

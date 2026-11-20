@@ -67,6 +67,17 @@ static int prepare_cb(struct lll_prepare_param *p)
 
 	chan = lll_conn_event_setup(lll, p);
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* Window widening is reset on anchor point sync, acknowledge the drift compensation
+	 * from the first event prepared after it.
+	 */
+	if ((lll->periph.window_widening_comp_req != lll->periph.window_widening_comp_ack) &&
+	    ((((lll->event_counter - 1U) - lll->periph.window_widening_comp_event) & 0xFFFF) <=
+	     0x7FFF)) {
+		lll->periph.window_widening_comp_ack = lll->periph.window_widening_comp_req;
+	}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
 	lll->periph.window_widening_prepare_us +=
 		lll->periph.window_widening_periodic_us * lll->lazy_prepare;
 	if (lll->periph.window_widening_prepare_us > lll->periph.window_widening_max_us) {

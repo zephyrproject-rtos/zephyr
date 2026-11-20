@@ -320,7 +320,7 @@ void ull_sync_setup_from_sync_transfer(struct ll_conn *conn, uint16_t service_da
 	se_past->conn_handle = ll_conn_handle_get(conn);
 	se_past->service_data = service_data;
 
-	conn_interval_us = conn->lll.interval * CONN_INT_UNIT_US;
+	conn_interval_us = lll_conn_interval_us(&conn->lll);
 
 	/* Calculate offset and schedule sync radio events */
 	sync_offset_us = PDU_ADV_SYNC_INFO_OFFSET_GET(si) * lll->window_size_event_us;
