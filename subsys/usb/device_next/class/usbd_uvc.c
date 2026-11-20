@@ -1010,7 +1010,14 @@ static int uvc_get_control_op(const struct device *dev, const struct usb_setup_p
 	*map = NULL;
 	for (int i = 0; i < list_sz; i++) {
 		if (list[i].selector == selector) {
-			*map = &list[i];
+			struct video_ctrl_query cq = {
+				.id = list[i].cid,
+				.dev = data->video_dev,
+			};
+
+			if (video_query_ctrl(&cq) == 0) {
+				*map = &list[i];
+			}
 			break;
 		}
 	}
