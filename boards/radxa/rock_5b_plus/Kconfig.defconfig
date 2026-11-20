@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ROCK_5B_PLUS && USB_DEVICE_STACK_NEXT && HWINFO
+
+if DT_HAS_ROCKCHIP_RK3588_OTP_ENABLED && DT_HAS_ZEPHYR_HWINFO_NVMEM_ENABLED
+
+# The USB serial number comes from the RK3588 OTP device ID cell.
+configdefault OTP
+	default y
+
+configdefault NVMEM
+	default y
+
+endif
+
+endif
