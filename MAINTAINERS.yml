@@ -3015,6 +3015,7 @@ Documentation Infrastructure:
         - drivers/sensor/silabs/
         - drivers/sensor/st/
         - drivers/sensor/tdk/
+        - drivers/sensor/ti/
         - drivers/sensor/wsen/
   labels:
     - "area: Sensors"
