@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) 2026 Intel Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <skeleton.dtsi>
+#include <freq.h>
+#include <mem.h>
+
+/ {
+	compatible = "intel,adsp-iss";
+
+	chosen {
+		zephyr,sram = &sram0;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "cdns,tensilica-xtensa-lx7";
+			reg = <0>;
+			device_type = "cpu";
+			clock-frequency = <DT_FREQ_M(10)>;
+			d-cache-line-size = <64>;
+			i-cache-line-size = <64>;
+		};
+	};
+
+	sram0: memory@60000000 {
+		compatible = "mmio-sram";
+		reg = <0x60000000 DT_SIZE_M(16)>;
+		device_type = "memory";
+	};
+};
