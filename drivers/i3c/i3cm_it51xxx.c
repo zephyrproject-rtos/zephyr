@@ -127,6 +127,12 @@ BUILD_ASSERT(ARRAY_SIZE(auto_ibi_base) >= CONFIG_IT51XXX_AUTO_IBI_MAX_TARGETS,
 #define I3C_BUS_THIGH_PP_MIN_NS 24  /* T_HIGH period in push-pull mode */
 #define I3C_BUS_TLOW_OD_MIN_NS  200 /* T_LOW period in open-drain mode */
 
+#define LEGACY_I2C_FM_FREQUENCY   KHZ(400)
+#define LEGACY_I2C_FM_TLOW_MIN_NS 1300
+
+#define LEGACY_I2C_FM_PLUS_FREQUENCY   MHZ(1)
+#define LEGACY_I2C_FM_PLUS_TLOW_MIN_NS 500
+
 enum it51xxx_cycle_types {
 	PRIVATE_WRITE_TRANSFER = 0,
 	PRIVATE_READ_TRANSFER,
@@ -409,34 +415,77 @@ static int it51xxx_start_i3c_i2c_private_xfer(const struct device *dev, const ui
 	return 0;
 }
 
+static bool it51xxx_any_i2c_fm_mode(const struct i3c_dev_list *dev_list)
+{
+	for (uint8_t i = 0; i < dev_list->num_i2c; i++) {
+		if (I3C_LVR_I2C_MODE(dev_list->i2c[i].lvr) == I3C_LVR_I2C_FM_MODE) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static inline int it51xxx_set_i2c_clock(const struct device *dev)
 {
 	const struct it51xxx_i3cm_config *cfg = dev->config;
 	struct it51xxx_i3cm_data *data = dev->data;
 	struct i3c_config_controller *config_cntlr = &data->common.ctrl_config;
-	uint32_t t_high_period_ns, t_low_period_ns;
+	uint32_t i2c_scl_hz, t_high_period_ns, t_low_period_ns;
 	uint32_t t_high, t_low;
 	uint16_t t_hddat =
 		(cfg->clocks.i2c_scl_hddat > 0xFFFF) ? 0xFFFF : cfg->clocks.i2c_scl_hddat;
 
-	/* high_period_ns = ns_per_sec / config_cntlr->scl.i2c / 2;
-	 * high_period_ns = (t_high + 1) * 20.8
-	 * t_high = ((ns_per_sec / config_cntlr->scl.i2c / 2) / 20.8) - 1
-	 */
-	t_high_period_ns = NSEC_PER_SEC / config_cntlr->scl.i2c / 2;
-	t_high = DIV_ROUND_UP(t_high_period_ns * 10, 208) - 1;
+	i2c_scl_hz = config_cntlr->scl.i2c;
 
-	/* t_low_period_ns = (ns_per_sec / config_cntlr->scl.i2c) - high_period_ns
+	/* derive from the legacy-virtual-register (lvr) of the
+	 * attached i2c devices if `i2c-scl-hz` is not set in dts
+	 */
+	if (i2c_scl_hz == 0) {
+		i2c_scl_hz = it51xxx_any_i2c_fm_mode(&cfg->common.dev_list)
+				     ? LEGACY_I2C_FM_FREQUENCY
+				     : LEGACY_I2C_FM_PLUS_FREQUENCY;
+	}
+
+	/* t_low_period_ns = ns_per_sec / i2c_scl_hz / 2
 	 * t_low_period_ns = (t_low + 1 + t_hddat + 1) * 20.8
 	 * t_low = (t_low_period_ns / 20.8) - t_hddat - 2
+	 *
+	 * <note> (mipi i3c basic v1.1.1, table 85)
+	 *        enforce the min. SCL low time:
+	 *        - fase-mode      1300ns
+	 *        - fase-mode plus  500ns
 	 */
-	t_low_period_ns = (NSEC_PER_SEC / config_cntlr->scl.i2c) - t_high_period_ns;
+	t_low_period_ns = NSEC_PER_SEC / i2c_scl_hz / 2;
+	switch (i2c_scl_hz) {
+	case LEGACY_I2C_FM_FREQUENCY:
+		t_low_period_ns = t_low_period_ns < LEGACY_I2C_FM_TLOW_MIN_NS
+					  ? LEGACY_I2C_FM_TLOW_MIN_NS
+					  : t_low_period_ns;
+		break;
+	case LEGACY_I2C_FM_PLUS_FREQUENCY:
+		t_low_period_ns = t_low_period_ns < LEGACY_I2C_FM_PLUS_TLOW_MIN_NS
+					  ? LEGACY_I2C_FM_PLUS_TLOW_MIN_NS
+					  : t_low_period_ns;
+		break;
+	default:
+		break;
+	}
 	t_low = DIV_ROUND_UP(t_low_period_ns * 10, 208) - t_hddat - 2;
+
+	/* t_high_period_ns = (ns_per_sec / i2c_scl_hz) - t_low_period_ns
+	 * high_period_ns = (t_high + 1) * 20.8
+	 * t_high = ((ns_per_sec / i2c_scl_hz / 2) / 20.8) - 1
+	 */
+	t_high_period_ns = (NSEC_PER_SEC / i2c_scl_hz) - t_low_period_ns;
+	t_high = DIV_ROUND_UP(t_high_period_ns * 10, 208) - 1;
 
 	if (t_high > 0xFFFF || t_low > 0xFFFF) {
 		LOG_INST_ERR(cfg->log, "invalid t_high(0x%x) or t_low(0x%x) setting", t_high,
 			     t_low);
+		return -EINVAL;
 	}
+
+	config_cntlr->scl.i2c = i2c_scl_hz;
 
 	sys_write8(BYTE_0(t_high), cfg->base + I3CM30_I2C_THDSTA_SUSTO_LB);
 	sys_write8(BYTE_1(t_high), cfg->base + I3CM31_I2C_THDSTA_SUSTO_HB);
@@ -669,10 +718,10 @@ static int it51xxx_i3cm_i2c_get_config(const struct device *dev, uint32_t *dev_c
 	case KHZ(100):
 		speed = I2C_SPEED_STANDARD;
 		break;
-	case KHZ(400):
+	case LEGACY_I2C_FM_FREQUENCY:
 		speed = I2C_SPEED_FAST;
 		break;
-	case MHZ(1):
+	case LEGACY_I2C_FM_PLUS_FREQUENCY:
 		speed = I2C_SPEED_FAST_PLUS;
 		break;
 	default:
@@ -695,10 +744,10 @@ static int it51xxx_i3cm_i2c_configure(const struct device *dev, uint32_t config)
 		ctrl_config->scl.i2c = KHZ(100);
 		break;
 	case I2C_SPEED_FAST:
-		ctrl_config->scl.i2c = KHZ(400);
+		ctrl_config->scl.i2c = LEGACY_I2C_FM_FREQUENCY;
 		break;
 	case I2C_SPEED_FAST_PLUS:
-		ctrl_config->scl.i2c = MHZ(1);
+		ctrl_config->scl.i2c = LEGACY_I2C_FM_PLUS_FREQUENCY;
 		break;
 	default:
 		return -EINVAL;
@@ -1230,6 +1279,22 @@ static int it51xxx_i3cm_ibi_disable(const struct device *dev, struct i3c_device_
 }
 #endif /* CONFIG_I3C_USE_IBI */
 
+static const char *i3c_bus_mode_to_str(enum i3c_bus_mode mode)
+{
+	switch (mode) {
+	case I3C_BUS_MODE_PURE:
+		return "pure";
+	case I3C_BUS_MODE_MIXED_FAST:
+		return "mixed fast";
+	case I3C_BUS_MODE_MIXED_LIMITED:
+		return "mixed limited";
+	case I3C_BUS_MODE_MIXED_SLOW:
+		return "mixed slow";
+	default:
+		return "invalid";
+	}
+}
+
 static int it51xxx_i3cm_init(const struct device *dev)
 {
 	const struct it51xxx_i3cm_config *cfg = dev->config;
@@ -1250,9 +1315,11 @@ static int it51xxx_i3cm_init(const struct device *dev)
 	k_sem_init(&data->msg_sem, 0, 1);
 	k_mutex_init(&data->lock);
 
-	if (i3c_bus_mode(&cfg->common.dev_list) != I3C_BUS_MODE_PURE) {
-		LOG_INST_ERR(cfg->log, "only support pure mode currently");
-		return -ENOTSUP;
+	LOG_INST_INF(cfg->log, "i3c bus mode: %s",
+		     i3c_bus_mode_to_str(i3c_bus_mode(&cfg->common.dev_list)));
+
+	if (i3c_bus_mode(&cfg->common.dev_list) == I3C_BUS_MODE_INVALID) {
+		return -EINVAL;
 	}
 
 	ret = i3c_addr_slots_init(dev);
