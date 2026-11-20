@@ -23,6 +23,7 @@
 
 	chosen {
 		zephyr,display = &cdc200;
+		zephyr,touch = &gt911;
 	};
 
 	leds {
@@ -188,6 +189,27 @@
 		gpio-hog;
 		gpios = <2 GPIO_ACTIVE_HIGH>;
 		output-high;
+	};
+};
+
+&gpio4 {
+	status = "okay";
+};
+
+&gpio9 {
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	gt911: gt911@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		irq-gpios = <&gpio9 4 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&gpio4 0 GPIO_ACTIVE_LOW>;
 	};
 };
 
