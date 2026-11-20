@@ -18,6 +18,7 @@
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
 #if defined(CONFIG_SIMULATOR_XTENSA) || defined(XT_SIMULATOR)
+#include <zephyr/arch/xtensa/simulator.h>
 #include <xtensa/simcall.h>
 #endif
 
@@ -116,7 +117,7 @@ void xtensa_fatal_error(unsigned int reason, const struct arch_esf *esf)
 }
 
 #if defined(CONFIG_SIMULATOR_XTENSA) || defined(XT_SIMULATOR)
-void xtensa_simulator_exit(int return_code)
+FUNC_NORETURN void xtensa_simulator_exit(int return_code)
 {
 	__asm__ (
 	    "mov a3, %[code]\n\t"
