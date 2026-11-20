@@ -34,11 +34,11 @@ static bool z_syscall_hook_deliverable(void)
 
 void z_sig_trampoline(void)
 {
-	void *context;
 	struct k_sig_info info;
 	struct k_sig_action action;
+	struct k_sig_ucontext uc;
 
-	k_sig_current(&info, &action, &context);
+	k_sig_current(&info, &action, &uc);
 
 #ifdef CONFIG_SIGNAL
 	if ((action.flags & K_SIG_SA_RESETHAND) != 0) {
@@ -51,8 +51,8 @@ void z_sig_trampoline(void)
 	}
 #endif /* CONFIG_SIGNAL */
 
-	action.handler(info.signo, &info, &context);
-	k_sig_return();
+	action.handler(info.signo, &info, &uc);
+	k_sig_return(&uc);
 }
 
 #ifndef CONFIG_ARCH_HAS_SIGNAL_TRAMPOLINE
@@ -126,7 +126,8 @@ int z_sig_handle(void *user)
 	return ret;
 }
 
-void z_impl_k_sig_current(struct k_sig_info *info, struct k_sig_action *action, void **context)
+void z_impl_k_sig_current(struct k_sig_info *info, struct k_sig_action *action,
+			  struct k_sig_ucontext *uc)
 {
 	__ASSERT_NO_MSG(!k_is_pre_kernel());
 	__ASSERT_NO_MSG(!k_is_in_isr());
@@ -135,23 +136,26 @@ void z_impl_k_sig_current(struct k_sig_info *info, struct k_sig_action *action, 
 
 	*info = ctx->info;
 	*action = ctx->action;
-	*context = NULL;
+	*uc = (struct k_sig_ucontext){0};
+#ifdef CONFIG_SIGNAL
+	uc->mask = ctx->restore;
+#endif
 }
 
 #ifdef CONFIG_USERSPACE
 static inline void z_vrfy_k_sig_current(struct k_sig_info *info, struct k_sig_action *action,
-					void **context)
+					struct k_sig_ucontext *uc)
 {
 	K_OOPS(K_SYSCALL_MEMORY_WRITE(info, sizeof(*info)));
 	K_OOPS(K_SYSCALL_MEMORY_WRITE(action, sizeof(*action)));
-	K_OOPS(K_SYSCALL_MEMORY_WRITE(context, sizeof(*context)));
+	K_OOPS(K_SYSCALL_MEMORY_WRITE(uc, sizeof(*uc)));
 
-	z_impl_k_sig_current(info, action, context);
+	z_impl_k_sig_current(info, action, uc);
 }
 #include <zephyr/syscalls/k_sig_current_mrsh.c>
 #endif
 
-void z_impl_k_sig_return(void)
+void z_impl_k_sig_return(const struct k_sig_ucontext *uc)
 {
 	_current->base.sig.handling = false;
 	/* the mask about to come back may let a pending signal through */
@@ -163,14 +167,31 @@ void z_impl_k_sig_return(void)
 #endif
 
 #ifdef CONFIG_SIGNAL
-	_current->base.sig.mask = _current->base.sig.restore;
-#endif
+	if (uc != NULL) {
+		/* the handler may have changed the mask the interrupted context resumes with */
+		_current->base.sig.mask = uc->mask;
+#ifdef CONFIG_USERSPACE
+		if (k_is_in_user_syscall()) {
+			(void)k_sig_delset(&_current->base.sig.mask, K_SIG_KILL);
+			(void)k_sig_delset(&_current->base.sig.mask, K_SIG_STOP);
+		}
+#endif /* CONFIG_USERSPACE */
+	} else {
+		_current->base.sig.mask = _current->base.sig.restore;
+	}
+#endif /* CONFIG_SIGNAL */
 }
 
 #ifdef CONFIG_USERSPACE
-static inline void z_vrfy_k_sig_return(void)
+static inline void z_vrfy_k_sig_return(const struct k_sig_ucontext *uc)
 {
-	z_impl_k_sig_return();
+	struct k_sig_ucontext kuc;
+
+	if (uc != NULL) {
+		K_OOPS(k_usermode_from_copy(&kuc, uc, sizeof(kuc)));
+		uc = &kuc;
+	}
+	z_impl_k_sig_return(uc);
 }
 #include <zephyr/syscalls/k_sig_return_mrsh.c>
 #endif

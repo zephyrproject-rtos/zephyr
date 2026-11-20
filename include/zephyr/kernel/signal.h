@@ -141,6 +141,18 @@ struct k_sig_action {
 	void *user_data;
 };
 
+/**
+ * @brief The context a signal handler is entered with
+ *
+ * The signal trampoline builds one on the handler's stack and passes its address as the
+ * handler's third argument. k_sig_return() installs @a mask as the thread's signal mask, so a
+ * handler that changes it chooses the mask the interrupted context resumes with; the signals that
+ * cannot be blocked stay unblocked.
+ */
+struct k_sig_ucontext {
+	struct k_sig_set mask; /**< The signal mask in force before delivery */
+};
+
 struct k_thread;
 
 /** @brief A stored reference to the thread a notification signals: gone when the thread is */

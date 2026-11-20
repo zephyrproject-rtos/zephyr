@@ -78,7 +78,8 @@ The ``handler`` member is one of:
   ``K_SIG_TTOU``, which the kernel does not act on.
 * :c:macro:`K_SIG_IGN`: the signal is discarded.
 * A :c:type:`k_sig_handler_t` function, called in the receiving thread with the signal
-  number, a :c:struct:`k_sig_info` describing the signal and a third, context argument.
+  number, a :c:struct:`k_sig_info` describing the signal and a :c:struct:`k_sig_ucontext`
+  holding the signal mask the interrupted code resumes with. The handler may change that mask.
 
 The ``mask`` member is added to the thread's signal mask while the handler runs, and the signal
 being handled is added too unless ``flags`` has :c:macro:`K_SIG_SA_NODEFER`.
@@ -107,7 +108,8 @@ thread, so a signal that becomes deliverable inside a handler, for example at th
 system call the handler makes, pends until the handler returns. A handler that leaves by a
 non-local jump instead of returning calls :c:func:`k_sig_abandon` to end its delivery, so that
 later signals are delivered; it may install the signal mask to continue with at the same time.
-When a handler returns, the kernel restores the signal mask the thread had before delivery and
+When a handler returns, the kernel installs the signal mask from the handler's
+:c:struct:`k_sig_ucontext`, which starts as the mask the thread had before delivery, and
 resumes the interrupted code where it left off.
 
 Nothing saves or restores floating-point or vector state around a handler, so a handler that
