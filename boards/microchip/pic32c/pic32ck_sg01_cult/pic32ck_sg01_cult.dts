@@ -133,7 +133,7 @@
 		xosc-startup-time = <500000>;
 		xosc-clock-failure-detection-en = <0>;
 		xosc-safe-clock-frequency = <48>;
-		xosc-usbhs-ref-clock-div = "usbhs-pll-ref-xosc-clock-disabled";
+		xosc-usbhs-ref-clock-div = "usbhs-pll-ref-xosc-clock-div-1";
 	};
 
 	xosc32k: xosc32k {
@@ -176,9 +176,9 @@
 			pll-enable = <1>;
 			pll-on-demand-en = <0>;
 			pll-bandwidth-sel = "bwsel-1";
-			pll-src = "dfll48m";
-			pll-ref-division-factor = <12>;
-			pll-feedback-divider-factor = <240>;
+			pll-src = "xosc";
+			pll-ref-division-factor = <3>;
+			pll-feedback-divider-factor = <300>; /* VCO = 1200 MHz */
 			pll-freq-division-factor-int = <0>;
 			pll-freq-division-factor-rem = <0>;
 
