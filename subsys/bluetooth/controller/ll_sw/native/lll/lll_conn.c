@@ -714,7 +714,7 @@ void lll_conn_peripheral_start(struct lll_conn *lll, uint8_t chan, uint32_t star
 /* A packet can be longer than a short connection interval, so the next event of
  * the same connection is deferred a few times rather than abort the current one.
  */
-#define TRX_BUSY_ITERATION_MAX MIN(4U, (EVENT_DEFER_MAX))
+#define TRX_BUSY_ITERATION_MAX (EVENT_DEFER_MAX)
 
 /* An event is not aborted by its own next event until it has completed its
  * first Rx as a central or Tx as a peripheral (cnt), as a single exchange can

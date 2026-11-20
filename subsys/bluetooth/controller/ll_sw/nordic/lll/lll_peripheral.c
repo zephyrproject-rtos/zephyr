@@ -95,6 +95,10 @@ static int prepare_cb(struct lll_prepare_param *p)
 	struct lll_df_conn_rx_params *df_rx_params;
 	struct lll_df_conn_rx_cfg *df_rx_cfg;
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX */
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	uint32_t window_widening_us;
+	uint32_t ticks_delay;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 	uint32_t ticks_at_event;
 	uint32_t ticks_at_start;
 	uint16_t event_counter;
@@ -135,6 +139,10 @@ static int prepare_cb(struct lll_prepare_param *p)
 	/* Reset accumulated latencies */
 	lll->latency_prepare = 0;
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	lll_conn_chan_map_update(lll, event_counter);
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
 	if (lll->data_chan_sel) {
 #if defined(CONFIG_BT_CTLR_CHAN_SEL_2)
 		data_chan_use = lll_chan_sel_2(event_counter, lll->data_chan_id,
@@ -158,6 +166,21 @@ static int prepare_cb(struct lll_prepare_param *p)
 	if (lll->periph.window_widening_prepare_us > lll->periph.window_widening_max_us) {
 		lll->periph.window_widening_prepare_us = lll->periph.window_widening_max_us;
 	}
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* Remove the window widening compensated in the ticker expiry of this event */
+	if ((lll->periph.window_widening_comp_req != lll->periph.window_widening_comp_ack) &&
+	    (((event_counter - lll->periph.window_widening_comp_event) & 0xFFFF) <= 0x7FFF)) {
+		lll->periph.window_widening_comp_ack = lll->periph.window_widening_comp_req;
+
+		if (lll->periph.window_widening_event_us > lll->periph.window_widening_comp_us) {
+			lll->periph.window_widening_event_us -=
+				lll->periph.window_widening_comp_us;
+		} else {
+			lll->periph.window_widening_event_us = 0U;
+		}
+	}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 	/* Current window widening */
 	lll->periph.window_widening_event_us += lll->periph.window_widening_prepare_us;
@@ -287,16 +310,41 @@ static int prepare_cb(struct lll_prepare_param *p)
 	ticks_at_start = ticks_at_event;
 	ticks_at_start += HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* Window widening without the round up of the periodic window widening applied to the
+	 * ticker interval, delay the receive window start by the difference.
+	 */
+	if (lll->periph.window_widening_periodic_us != 0U) {
+		window_widening_us = DIV_ROUND_UP((uint64_t)lll->periph.window_widening_event_us *
+						  lll->periph.window_widening_periodic_ns,
+						  lll->periph.window_widening_periodic_us * 1000U);
+	} else {
+		window_widening_us = lll->periph.window_widening_event_us;
+	}
+	ticks_delay = HAL_TICKER_US_TO_TICKS(lll->periph.window_widening_event_us -
+					     window_widening_us);
+	lll->periph.window_widening_delay_us = HAL_TICKER_TICKS_TO_US(ticks_delay);
+	ticks_at_start += ticks_delay;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
 	remainder = p->remainder;
 	remainder_us = radio_tmr_start(0, ticks_at_start, remainder);
 
 	radio_tmr_aa_capture();
 	radio_tmr_aa_save(0);
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	hcto = remainder_us +
+	       ((EVENT_JITTER_US + EVENT_TICKER_RES_MARGIN_US) << 1) +
+	       (lll->periph.window_widening_event_us - lll->periph.window_widening_delay_us) +
+	       window_widening_us +
+	       lll->periph.window_size_event_us;
+#else /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 	hcto = remainder_us +
 	       ((EVENT_JITTER_US + EVENT_TICKER_RES_MARGIN_US +
 		 lll->periph.window_widening_event_us) << 1) +
 	       lll->periph.window_size_event_us;
+#endif /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 #if defined(CONFIG_BT_CTLR_PHY)
 	hcto += radio_rx_ready_delay_get(lll->phy_rx, PHY_FLAGS_S8);
@@ -340,6 +388,11 @@ static int prepare_cb(struct lll_prepare_param *p)
 #if defined(CONFIG_BT_CTLR_XTAL_ADVANCED) && \
 	(EVENT_OVERHEAD_PREEMPT_US <= EVENT_OVERHEAD_PREEMPT_MIN_US)
 	uint32_t overhead;
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* Radio start is delayed by the window widening round up excess */
+	ticks_at_event += ticks_delay;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 	overhead = lll_preempt_calc(ull, (TICKER_ID_CONN_BASE + lll->handle), ticks_at_event);
 	/* check if preempt to start has changed */
