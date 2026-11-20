@@ -32,6 +32,7 @@ enum llcp_proc {
 	PROC_PERIODIC_SYNC,
 	PROC_FRAME_SPACE,
 	PROC_SUBRATE_UPDATE,
+	PROC_CONN_RATE,
 	/* A helper enum entry, to use in pause procedure context */
 	PROC_NONE = 0x0,
 };
@@ -50,6 +51,7 @@ enum llcp_tx_q_pause_data_mask {
 	LLCP_TX_QUEUE_PAUSE_DATA_DATA_LENGTH = 0x04,
 	LLCP_TX_QUEUE_PAUSE_DATA_TERMINATE = 0x08,
 	LLCP_TX_QUEUE_PAUSE_DATA_CONN_UPD = 0x10,
+	LLCP_TX_QUEUE_PAUSE_DATA_CONN_RATE = 0x20,
 };
 
 #if ((CONFIG_BT_CTLR_LLCP_COMMON_TX_CTRL_BUF_NUM <\
@@ -371,6 +373,32 @@ struct proc_ctx {
 			uint16_t subrate_base_event;
 			uint16_t latency;
 		} subrate;
+
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		/* Connection Rate Request / Update Procedure, intervals, periodicity and offsets
+		 * in 125 us units, timeout in 10 ms units.
+		 */
+		struct {
+			uint8_t  error;
+			/* Requested parameters (from LL_CONNECTION_RATE_REQ / HCI) */
+			uint16_t interval_min;
+			uint16_t interval_max;
+			uint16_t subrate_factor_min;
+			uint16_t subrate_factor_max;
+			uint16_t max_latency;
+			uint16_t preferred_periodicity;
+			uint16_t reference_conn_event_count;
+			uint16_t offsets[4];
+			/* Selected parameters (sent/received in LL_CONNECTION_RATE_IND) */
+			uint16_t win_offset;
+			uint16_t interval;
+			uint16_t instant;
+			uint16_t subrate_factor;
+			uint16_t latency;
+			uint16_t continuation_number;
+			uint16_t timeout;
+		} conn_rate;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	} data;
 
 	struct {
@@ -780,6 +808,24 @@ void llcp_rp_subrate_init_proc(struct proc_ctx *ctx);
 void llcp_rp_subrate_run(struct ll_conn *conn, struct proc_ctx *ctx, void *param);
 void llcp_rp_subrate_rx(struct ll_conn *conn, struct proc_ctx *ctx, struct node_rx_pdu *rx);
 void llcp_rp_subrate_tx_ack(struct ll_conn *conn, struct proc_ctx *ctx, struct node_tx *tx);
+
+/*
+ * Connection Rate Procedure Helper
+ */
+void llcp_pdu_encode_conn_rate_req(struct proc_ctx *ctx, struct pdu_data *pdu);
+void llcp_pdu_decode_conn_rate_req(struct proc_ctx *ctx, struct pdu_data *pdu);
+void llcp_pdu_encode_conn_rate_ind(struct proc_ctx *ctx, struct pdu_data *pdu);
+void llcp_pdu_decode_conn_rate_ind(struct proc_ctx *ctx, struct pdu_data *pdu);
+
+void llcp_lp_conn_rate_init_proc(struct proc_ctx *ctx);
+void llcp_lp_conn_rate_run(struct ll_conn *conn, struct proc_ctx *ctx, void *param);
+void llcp_lp_conn_rate_rx(struct ll_conn *conn, struct proc_ctx *ctx, struct node_rx_pdu *rx);
+void llcp_lp_conn_rate_tx_ack(struct ll_conn *conn, struct proc_ctx *ctx, struct node_tx *tx);
+
+void llcp_rp_conn_rate_init_proc(struct proc_ctx *ctx);
+void llcp_rp_conn_rate_run(struct ll_conn *conn, struct proc_ctx *ctx, void *param);
+void llcp_rp_conn_rate_rx(struct ll_conn *conn, struct proc_ctx *ctx, struct node_rx_pdu *rx);
+void llcp_rp_conn_rate_tx_ack(struct ll_conn *conn, struct proc_ctx *ctx, struct node_tx *tx);
 
 /*
  * Remote Channel Map Update Procedure Helper

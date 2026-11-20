@@ -399,6 +399,59 @@ uint8_t ll_subrate_req(uint16_t handle, uint16_t subrate_min, uint16_t subrate_m
 }
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+uint8_t ll_conn_rate_req(uint16_t handle, uint16_t interval_min, uint16_t interval_max,
+			 uint16_t subrate_min, uint16_t subrate_max, uint16_t max_latency,
+			 uint16_t continuation_number, uint16_t supervision_timeout,
+			 uint16_t min_ce_len, uint16_t max_ce_len)
+{
+	struct ll_conn *conn;
+	uint8_t err;
+
+	conn = ll_connected_get(handle);
+	if (conn == NULL) {
+		return BT_HCI_ERR_UNKNOWN_CONN_ID;
+	}
+
+	/* Parameter range checks, intervals and connection event lengths in 125 us units,
+	 * supervision timeout in 10 ms units.
+	 */
+	if ((interval_min < 0x0003U) || (interval_max > 0x7D00U) ||
+	    (interval_min > interval_max) ||
+	    (subrate_min < 0x0001U) || (subrate_max > 0x01F4U) || (subrate_min > subrate_max) ||
+	    (max_latency > 0x01F3U) || (continuation_number >= subrate_max) ||
+	    (supervision_timeout < 0x000AU) || (supervision_timeout > 0x0C80U) ||
+	    ((uint32_t)subrate_max * (max_latency + 1U) > 500U) ||
+	    (min_ce_len > max_ce_len) || (max_ce_len > BT_HCI_LE_SCI_CE_LEN_MAX_125US)) {
+		return BT_HCI_ERR_INVALID_PARAM;
+	}
+
+	/* Supervision timeout shall exceed 2 x Connection_Interval_Max x Subrate_Max x
+	 * (Max_Latency + 1).
+	 */
+	if (((uint64_t)interval_max * CONN_SCI_INT_UNIT_US * subrate_max * (max_latency + 1U) *
+	     2U) >= ((uint64_t)supervision_timeout * 10U * USEC_PER_MSEC)) {
+		return BT_HCI_ERR_INVALID_PARAM;
+	}
+
+	/* None of the requested connection intervals supported by this Controller */
+	if (interval_max < ll_conn_rate_interval_min_get()) {
+		return BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+	}
+
+	err = ull_cp_conn_rate_req(conn, interval_min, interval_max, subrate_min, subrate_max,
+				   max_latency, continuation_number, supervision_timeout);
+
+	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && (err == BT_HCI_ERR_SUCCESS) &&
+	    (conn->lll.role == BT_HCI_ROLE_PERIPHERAL)) {
+		/* Respond promptly to the Central's LL_CONNECTION_RATE_IND */
+		ull_periph_latency_cancel(conn, handle);
+	}
+
+	return err;
+}
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
 uint8_t ll_chm_get(uint16_t handle, uint8_t *chm)
 {
 	struct ll_conn *conn;
