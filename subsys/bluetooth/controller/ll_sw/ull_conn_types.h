@@ -189,6 +189,10 @@ struct ll_conn {
 			uint8_t  latency_cancel:1;
 			uint8_t  sca:3;
 			uint8_t  drift_skip;
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			uint8_t  ww_comp;
+			uint32_t ww_comp_us;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			uint16_t latency_bust;
 			uint16_t latency_oust;
 			uint32_t force;
@@ -346,6 +350,15 @@ struct node_rx_sca {
 struct node_rx_path_loss {
 	uint8_t current_path_loss;
 	uint8_t zone_entered;
+};
+
+struct node_rx_conn_rate_change {
+	uint8_t  status;
+	uint16_t interval;
+	uint16_t subrate_factor;
+	uint16_t peripheral_latency;
+	uint16_t continuation_number;
+	uint16_t supervision_timeout;
 };
 
 struct node_rx_subrate_change {

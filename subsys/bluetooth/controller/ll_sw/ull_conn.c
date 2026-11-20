@@ -103,6 +103,9 @@ static void tx_demux(void *param);
 static struct node_tx *tx_ull_dequeue(struct ll_conn *conn, struct node_tx *tx);
 
 static void ticker_update_conn_op_cb(uint32_t status, void *param);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT) && defined(CONFIG_BT_PERIPHERAL)
+static void ticker_update_conn_drift_op_cb(uint32_t status, void *param);
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT && CONFIG_BT_PERIPHERAL */
 static void ticker_stop_conn_op_cb(uint32_t status, void *param);
 static void ticker_start_conn_op_cb(uint32_t status, void *param);
 
@@ -373,11 +376,10 @@ uint8_t ll_subrate_req(uint16_t handle, uint16_t subrate_min, uint16_t subrate_m
 	}
 
 	/* Supervision timeout shall exceed 2 x connInterval x Subrate_Max x
-	 * (Max_Latency + 1). connInterval is in 1.25 ms and the timeout in 10 ms
-	 * units, so the comparison is scaled by 4 (see ull_llcp_conn_upd.c).
+	 * (Max_Latency + 1).
 	 */
-	if (((uint32_t)conn->lll.interval * subrate_max * (max_latency + 1U)) >=
-	    ((uint32_t)supervision_timeout * 4U)) {
+	if (((uint64_t)lll_conn_interval_us(&conn->lll) * subrate_max * (max_latency + 1U) *
+	     2U) >= ((uint64_t)supervision_timeout * 10U * USEC_PER_MSEC)) {
 		return BT_HCI_ERR_INVALID_PARAM;
 	}
 
@@ -778,13 +780,7 @@ uint8_t ll_apto_get(uint16_t handle, uint16_t *apto)
 		return BT_HCI_ERR_UNKNOWN_CONN_ID;
 	}
 
-	if (conn->lll.interval >= BT_HCI_LE_INTERVAL_MIN) {
-		*apto = conn->apto_reload * conn->lll.interval *
-			CONN_INT_UNIT_US / (10U * USEC_PER_MSEC);
-	} else {
-		*apto = conn->apto_reload * (conn->lll.interval + 1U) *
-			CONN_LOW_LAT_INT_UNIT_US / (10U * USEC_PER_MSEC);
-	}
+	*apto = conn->apto_reload * lll_conn_interval_us(&conn->lll) / (10U * USEC_PER_MSEC);
 
 	return 0;
 }
@@ -804,17 +800,8 @@ uint8_t ll_apto_set(uint16_t handle, uint16_t apto)
 		return BT_HCI_ERR_UNKNOWN_CONN_ID;
 	}
 
-	if (conn->lll.interval >= BT_HCI_LE_INTERVAL_MIN) {
-		conn->apto_reload =
-			RADIO_CONN_EVENTS(apto * 10U * USEC_PER_MSEC,
-					  conn->lll.interval *
-					  CONN_INT_UNIT_US);
-	} else {
-		conn->apto_reload =
-			RADIO_CONN_EVENTS(apto * 10U * USEC_PER_MSEC,
-					  (conn->lll.interval + 1U) *
-					  CONN_LOW_LAT_INT_UNIT_US);
-	}
+	conn->apto_reload = RADIO_CONN_EVENTS(apto * 10U * USEC_PER_MSEC,
+					      lll_conn_interval_us(&conn->lll));
 
 	return 0;
 }
@@ -1321,6 +1308,11 @@ void ull_conn_done(struct node_rx_event_done *done)
 				ull_drift_ticks_get(done, &ticks_drift_plus,
 						    &ticks_drift_minus);
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+				conn->periph.ww_comp_us = done->extra.drift.window_widening_event_us;
+				conn->periph.ww_comp = PERIPH_WW_COMP_PENDING;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
 				if (ticks_drift_plus || ticks_drift_minus) {
 					conn->periph.drift_skip =
 						ull_ref_get(&conn->ull);
@@ -1416,13 +1408,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 		if (!conn->supervision_expire) {
 			uint32_t conn_interval_us;
 
-			if (lll->interval >= BT_HCI_LE_INTERVAL_MIN) {
-				conn_interval_us = lll->interval *
-						   CONN_INT_UNIT_US;
-			} else {
-				conn_interval_us = (lll->interval + 1U) *
-						   CONN_LOW_LAT_INT_UNIT_US;
-			}
+			conn_interval_us = lll_conn_interval_us(lll);
 
 			conn->supervision_expire = RADIO_CONN_EVENTS(
 				(conn->supervision_timeout * 10U * USEC_PER_MSEC),
@@ -1458,13 +1444,7 @@ void ull_conn_done(struct node_rx_event_done *done)
 				lll->latency_event = 0U;
 			}
 
-			if (lll->interval >= BT_HCI_LE_INTERVAL_MIN) {
-				conn_interval_us = lll->interval *
-						   CONN_INT_UNIT_US;
-			} else {
-				conn_interval_us = (lll->interval + 1U) *
-						   CONN_LOW_LAT_INT_UNIT_US;
-			}
+			conn_interval_us = lll_conn_interval_us(lll);
 
 			supervision_reload = RADIO_CONN_EVENTS(
 				(conn->supervision_timeout * 10U * USEC_PER_MSEC),
@@ -1663,7 +1643,8 @@ void ull_conn_done(struct node_rx_event_done *done)
 	/* Low latency connection intervals reserve only the event overhead,
 	 * refer to ull_conn_update_apply(), hence no event length update.
 	 */
-	if (lll->interval < BT_HCI_LE_INTERVAL_MIN) {
+	if (lll_conn_interval_is_low_lat(lll) ||
+	    (lll_conn_interval_us(lll) < CONN_INT_MIN_US)) {
 		lll->evt_len_upd = 0U;
 	}
 
@@ -1747,6 +1728,13 @@ void ull_conn_done(struct node_rx_event_done *done)
 		struct ll_conn *conn_ll = lll->hdr.parent;
 		uint32_t ticker_status;
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT) && defined(CONFIG_BT_PERIPHERAL)
+		if ((lll->role == BT_HCI_ROLE_PERIPHERAL) &&
+		    (conn_ll->periph.ww_comp == PERIPH_WW_COMP_PENDING)) {
+			op_cb = ticker_update_conn_drift_op_cb;
+		}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT && CONFIG_BT_PERIPHERAL */
+
 		/* Call to ticker_update can fail under the race
 		 * condition where in the peripheral role is being stopped but
 		 * at the same time it is preempted by peripheral event that
@@ -1764,6 +1752,13 @@ void ull_conn_done(struct node_rx_event_done *done)
 		LL_ASSERT_ERR((ticker_status == TICKER_STATUS_SUCCESS) ||
 			      (ticker_status == TICKER_STATUS_BUSY) ||
 			      ((void *)conn_ll == ull_disable_mark_get()));
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT) && defined(CONFIG_BT_PERIPHERAL)
+	} else if ((lll->role == BT_HCI_ROLE_PERIPHERAL) &&
+		   (conn->periph.ww_comp == PERIPH_WW_COMP_PENDING)) {
+		/* No ticker compensation, next prepared event removes the window widening */
+		conn->periph.ww_comp = PERIPH_WW_COMP_APPLIED;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT && CONFIG_BT_PERIPHERAL */
 	}
 }
 
@@ -2139,6 +2134,20 @@ static void ticker_update_conn_op_cb(uint32_t status, void *param)
 		      (param == ull_update_mark_get()) ||
 		      (param == ull_disable_mark_get()));
 }
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT) && defined(CONFIG_BT_PERIPHERAL)
+static void ticker_update_conn_drift_op_cb(uint32_t status, void *param)
+{
+	struct ll_conn *conn = param;
+
+	ticker_update_conn_op_cb(status, param);
+
+	/* Ticker expiries from here on are drift compensated */
+	if ((status == TICKER_STATUS_SUCCESS) && (conn->periph.ww_comp == PERIPH_WW_COMP_PENDING)) {
+		conn->periph.ww_comp = PERIPH_WW_COMP_APPLIED;
+	}
+}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT && CONFIG_BT_PERIPHERAL */
 
 static void ticker_stop_conn_op_cb(uint32_t status, void *param)
 {
@@ -2679,16 +2688,15 @@ static void ull_conn_update_ticker(struct ll_conn *conn,
 
 void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_t win_size,
 				uint32_t win_offset_us, uint16_t interval, uint16_t latency,
-				uint16_t timeout, uint16_t instant)
+				uint16_t timeout, uint16_t instant, uint8_t interval_sci)
 {
-	uint16_t conn_interval_unit_old;
 	uint16_t conn_interval_unit_new;
 	uint32_t ticks_win_offset = 0U;
 	uint32_t conn_interval_old_us;
 	uint32_t conn_interval_new_us;
 	uint32_t ticks_slot_overhead;
-	uint16_t conn_interval_old;
 	uint16_t conn_interval_new;
+	uint32_t conn_win_unit_us;
 	uint32_t conn_interval_us;
 	uint32_t ticks_at_expire;
 	uint16_t instant_latency;
@@ -2716,26 +2724,41 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 #endif
 
 	/* compensate for instant_latency due to laziness */
-	if (lll->interval >= BT_HCI_LE_INTERVAL_MIN) {
-		conn_interval_old = instant_latency * lll->interval;
-		conn_interval_unit_old = CONN_INT_UNIT_US;
-	} else {
-		conn_interval_old = instant_latency * (lll->interval + 1U);
-		conn_interval_unit_old = CONN_LOW_LAT_INT_UNIT_US;
-	}
+	conn_interval_old_us = (uint32_t)instant_latency * lll_conn_interval_us(lll);
 
-	if (interval >= BT_HCI_LE_INTERVAL_MIN) {
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	/* Shorter Connection Intervals use 125 us units for the interval and window offset;
+	 * the peripheral uses a window of one unit at the instant.
+	 */
+	conn_win_unit_us = (interval_sci != 0U) ? CONN_SCI_INT_UNIT_US : CONN_INT_UNIT_US;
+#else /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+	ARG_UNUSED(interval_sci);
+	conn_win_unit_us = CONN_INT_UNIT_US;
+#endif /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS) && (interval_sci != 0U)) {
+		conn_interval_new = interval;
+		conn_interval_unit_new = CONN_SCI_INT_UNIT_US;
+	} else if (interval >= BT_HCI_LE_INTERVAL_MIN) {
+		conn_interval_new = interval;
+		conn_interval_unit_new = CONN_INT_UNIT_US;
+	} else {
+		conn_interval_new = interval + 1U;
+		conn_interval_unit_new = CONN_LOW_LAT_INT_UNIT_US;
+	}
+	conn_interval_us = (uint32_t)conn_interval_new * conn_interval_unit_new;
+
+	if ((IS_ENABLED(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS) && (interval_sci != 0U)) ||
+	    (interval >= BT_HCI_LE_INTERVAL_MIN)) {
 		uint16_t max_tx_time;
 		uint16_t max_rx_time;
 		uint32_t slot_us;
 
-		conn_interval_new = interval;
-		conn_interval_unit_new = CONN_INT_UNIT_US;
 #if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
 		/* Frame spaces negotiated on the connection are kept, frame spaces used by a
 		 * low latency connection interval are reset to default.
 		 */
-		if (conn_interval_unit_old == CONN_LOW_LAT_INT_UNIT_US) {
+		if (lll_conn_interval_is_low_lat(lll)) {
 			ull_fsu_init(conn, EVENT_IFS_DEFAULT_US);
 		}
 		ull_fsu_tifs_set(conn);
@@ -2801,10 +2824,17 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 			slot_us += EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;
 		}
 
-		conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(slot_us);
+		if (conn_interval_us < CONN_INT_MIN_US) {
+			/* Shorter connection intervals reserve only the processing overhead, as
+			 * for low latency connection intervals, on overlap the is_abort_cb
+			 * mechanism will ensure to continue the event so as to not loose anchor
+			 * point sync.
+			 */
+			conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(EVENT_OVERHEAD_START_US);
+		} else {
+			conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(slot_us);
+		}
 	} else {
-		conn_interval_new = interval + 1U;
-		conn_interval_unit_new = CONN_LOW_LAT_INT_UNIT_US;
 		lll->tifs_tx_us = CONFIG_BT_CTLR_EVENT_IFS_LOW_LAT_US;
 		lll->tifs_rx_us = CONFIG_BT_CTLR_EVENT_IFS_LOW_LAT_US;
 		lll->tifs_hcto_us = CONFIG_BT_CTLR_EVENT_IFS_LOW_LAT_US;
@@ -2819,10 +2849,8 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 			HAL_TICKER_US_TO_TICKS_CEIL(EVENT_OVERHEAD_START_US);
 	}
 
-	conn_interval_us = conn_interval_new * conn_interval_unit_new;
 	periodic_us = conn_interval_us;
 
-	conn_interval_old_us = conn_interval_old * conn_interval_unit_old;
 	latency_upd = DIV_ROUND_UP(conn_interval_old_us, conn_interval_us);
 	conn_interval_new_us = latency_upd * conn_interval_us;
 	if (conn_interval_new_us > conn_interval_old_us) {
@@ -2870,10 +2898,28 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 			DIV_ROUND_UP(((lll_clock_ppm_local_get() +
 					   lll_clock_ppm_get(conn->periph.sca)) *
 					  conn_interval_us), 1000000U);
-		lll->periph.window_widening_max_us = (conn_interval_us >> 1U) - EVENT_IFS_US;
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+		lll->periph.window_widening_periodic_ns =
+			DIV_ROUND_UP(((lll_clock_ppm_local_get() +
+					   lll_clock_ppm_get(conn->periph.sca)) *
+					  conn_interval_us), 1000U);
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+		/* Shorter connection intervals can be shorter than twice the default frame
+		 * space, then use the frame space in use on the connection so as to not underflow
+		 * and have an unbounded window widening that would receive the Central's PDU of a
+		 * later connection event.
+		 */
+		if ((conn_interval_us >> 1U) > EVENT_IFS_US) {
+			lll->periph.window_widening_max_us = (conn_interval_us >> 1U) -
+							     EVENT_IFS_US;
+		} else {
+			lll->periph.window_widening_max_us =
+				(conn_interval_us >> 1U) - MIN(lll->tifs_rx_us,
+							       (conn_interval_us >> 1U));
+		}
 
 		/* Use requested window size for anchor point at instant, until successful sync */
-		lll->periph.window_size_prepare_us = win_size * CONN_INT_UNIT_US;
+		lll->periph.window_size_prepare_us = win_size * conn_win_unit_us;
 
 		/* Accumulated new window widening for latency events */
 		lll->periph.window_widening_prepare_us += lll->periph.window_widening_periodic_us *
@@ -2887,8 +2933,8 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 					lll->periph.window_widening_periodic_us * latency_upd);
 
 		/* Window Offset */
-		ticks_win_offset = HAL_TICKER_US_TO_TICKS((win_offset_us / CONN_INT_UNIT_US) *
-							  CONN_INT_UNIT_US);
+		ticks_win_offset = HAL_TICKER_US_TO_TICKS((win_offset_us / conn_win_unit_us) *
+							  conn_win_unit_us);
 
 		/* Periodic interval considering window widening */
 		periodic_us -= lll->periph.window_widening_periodic_us;
@@ -2918,7 +2964,8 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 	 * supervision-timeout/skip bound was validated against the old interval.
 	 * Reset to factor 1 (no subrating); the Host can re-negotiate.
 	 */
-	if (lll->interval != interval) {
+	if ((lll->interval != interval) ||
+	    (lll_conn_interval_is_sci(lll) != (interval_sci != 0U))) {
 		conn->subrate.factor = 1U;
 		conn->subrate.base_event = 0U;
 		conn->subrate.continuation_number = 0U;
@@ -2928,6 +2975,9 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 #endif /* CONFIG_BT_CTLR_SUBRATING */
 
 	lll->interval = interval;
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	lll->interval_sci = (interval_sci != 0U);
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	lll->latency = latency;
 
 	conn->supervision_timeout = timeout;
@@ -2967,19 +3017,19 @@ void ull_conn_update_peer_sca(struct ll_conn *conn)
 	lll = &conn->lll;
 
 	/* calculate the window widening and interval */
-	if (lll->interval >= BT_HCI_LE_INTERVAL_MIN) {
-		conn_interval_us = lll->interval *
-				   CONN_INT_UNIT_US;
-	} else {
-		conn_interval_us = (lll->interval + 1U) *
-				   CONN_LOW_LAT_INT_UNIT_US;
-	}
+	conn_interval_us = lll_conn_interval_us(lll);
 	periodic_us = conn_interval_us;
 
 	lll->periph.window_widening_periodic_us =
 		DIV_ROUND_UP(((lll_clock_ppm_local_get() +
 				   lll_clock_ppm_get(conn->periph.sca)) *
 				  conn_interval_us), 1000000U);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	lll->periph.window_widening_periodic_ns =
+		DIV_ROUND_UP(((lll_clock_ppm_local_get() +
+				   lll_clock_ppm_get(conn->periph.sca)) *
+				  conn_interval_us), 1000U);
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 	periodic_us -= lll->periph.window_widening_periodic_us;
 
@@ -2990,16 +3040,31 @@ void ull_conn_update_peer_sca(struct ll_conn *conn)
 }
 #endif /* CONFIG_BT_PERIPHERAL */
 
-void ull_conn_chan_map_set(struct ll_conn *conn, const uint8_t chm[5])
+void ull_conn_chan_map_set(struct ll_conn *conn, const uint8_t chm[5], uint16_t instant)
 {
 	struct lll_conn *lll = &conn->lll;
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* Connection events up to the instant may already be enqueued in the LLL pipeline,
+	 * LLL uses the new channel map from the instant onwards.
+	 */
+	memcpy(lll->data_chan_map_upd, chm, sizeof(lll->data_chan_map_upd));
+	lll->data_chan_count_upd = util_ones_count_get(lll->data_chan_map_upd,
+						       sizeof(lll->data_chan_map_upd));
+	lll->data_chan_map_instant = instant;
+	cpu_dmb();
+	lll->data_chan_map_req++;
+
+#else /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+	ARG_UNUSED(instant);
+
 	memcpy(lll->data_chan_map, chm, sizeof(lll->data_chan_map));
 	lll->data_chan_count = util_ones_count_get(lll->data_chan_map, sizeof(lll->data_chan_map));
+#endif /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 	/* Channels excluded by a peer Central are reported as bad channels */
 	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && (lll->role == BT_HCI_ROLE_PERIPHERAL)) {
-		lll_chan_metrics_chan_map_set(lll->data_chan_map);
+		lll_chan_metrics_chan_map_set(chm);
 	}
 }
 

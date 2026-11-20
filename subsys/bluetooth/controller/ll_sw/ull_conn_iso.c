@@ -1095,7 +1095,7 @@ void ull_conn_iso_start(struct ll_conn *conn, uint16_t cis_handle,
 		 */
 		remainder_us = remainder;
 		hal_ticker_remove_jitter(&ticks_at_expire, &remainder_us);
-		latency_us = instant_latency * conn->lll.interval * CONN_INT_UNIT_US;
+		latency_us = instant_latency * lll_conn_interval_us(&conn->lll);
 		cis->ticks_first_expire =
 			ticker_ticks_diff_get((ticks_at_expire +
 					       HAL_TICKER_US_TO_TICKS(remainder_us + cis->offset -
@@ -1143,9 +1143,9 @@ void ull_conn_iso_start(struct ll_conn *conn, uint16_t cis_handle,
 				/* Adjust CIG offset and reference point ahead one
 				 * interval
 				 */
-				cig_offset_us += (conn->lll.interval * CONN_INT_UNIT_US);
+				cig_offset_us += lll_conn_interval_us(&conn->lll);
 				cig->cig_ref_point = isoal_get_wrapped_time_us(cig->cig_ref_point,
-							conn->lll.interval * CONN_INT_UNIT_US);
+							lll_conn_interval_us(&conn->lll));
 			} else if (instant_latency > 1U) {
 				/* We have passed the last possible event for a timely start. For
 				 * early_start this means the latency is actually one less.
@@ -1169,8 +1169,8 @@ void ull_conn_iso_start(struct ll_conn *conn, uint16_t cis_handle,
 			/* FIXME: Connection interval of up to 4 seconds with larger values for
 			 *        latency can overflow 32-bit.
 			 */
-			acl_latency_us = (uint64_t)instant_latency * conn->lll.interval *
-					 CONN_INT_UNIT_US;
+			acl_latency_us = (uint64_t)instant_latency *
+					 lll_conn_interval_us(&conn->lll);
 			LL_ASSERT_ERR(acl_latency_us <= UINT32_MAX);
 
 			iso_interval_us = cig->iso_interval * ISO_INT_UNIT_US;
@@ -1193,7 +1193,7 @@ void ull_conn_iso_start(struct ll_conn *conn, uint16_t cis_handle,
 		uint32_t acl_interval_us;
 		uint32_t iso_interval_us;
 
-		acl_interval_us = conn->lll.interval * CONN_INT_UNIT_US;
+		acl_interval_us = lll_conn_interval_us(&conn->lll);
 		iso_interval_us = cig->iso_interval * ISO_INT_UNIT_US;
 
 		/* Connection establishment timeout */

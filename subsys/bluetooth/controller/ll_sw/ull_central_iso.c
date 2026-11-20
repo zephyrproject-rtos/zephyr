@@ -985,7 +985,7 @@ uint8_t ull_central_iso_setup(uint16_t cis_handle,
 		 */
 		time_of_intant = HAL_TICKER_TICKS_TO_US(conn->llcp.prep.ticks_at_expire) +
 				EVENT_OVERHEAD_START_US +
-				((instant - event_counter) * conn->lll.interval * CONN_INT_UNIT_US);
+				((instant - event_counter) * lll_conn_interval_us(&conn->lll));
 
 		cig_ref_point = cig->cig_ref_point;
 		while (cig_ref_point < time_of_intant) {
@@ -1094,7 +1094,7 @@ int ull_central_iso_cis_offset_get(uint16_t cis_handle,
 	 * CIS_Offset_Max < (connInterval - (CIG_Sync_Delay + T_MSS))
 	 */
 	cig = cis->group;
-	*cis_offset_max = (conn->lll.interval * CONN_INT_UNIT_US) -
+	*cis_offset_max = lll_conn_interval_us(&conn->lll) -
 			  cig->sync_delay;
 
 	if (IS_ENABLED(CONFIG_BT_CTLR_JIT_SCHEDULING)) {
@@ -1195,7 +1195,7 @@ static void mfy_cig_offset_get(void *param)
 	/* Ensure the offset is not greater than the ACL interval, considering
 	 * the minimum CIS offset requirement.
 	 */
-	conn_interval_us = (uint32_t)conn->lll.interval * CONN_INT_UNIT_US;
+	conn_interval_us = lll_conn_interval_us(&conn->lll);
 	offset_limit_us = conn_interval_us + PDU_CIS_OFFSET_MIN_US;
 	while (offset_min_us >= offset_limit_us) {
 		offset_min_us -= conn_interval_us;
@@ -1321,7 +1321,7 @@ static void mfy_cis_offset_get(void *param)
 	 * and latency counts (typically 3) is low enough to avoid 32-bit
 	 * overflow. Refer to ull_central_iso_cis_offset_get().
 	 */
-	elapsed_acl_us = CIS_CREATE_INSTANT_DELTA_MIN * conn->lll.interval * CONN_INT_UNIT_US;
+	elapsed_acl_us = CIS_CREATE_INSTANT_DELTA_MIN * lll_conn_interval_us(&conn->lll);
 
 	/* Calculate elapsed CIG intervals until the instant */
 	cig_interval_us = cig->iso_interval * ISO_INT_UNIT_US;

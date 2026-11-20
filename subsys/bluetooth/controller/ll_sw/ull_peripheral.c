@@ -156,8 +156,16 @@ void ull_periph_setup(struct node_rx_pdu *rx, struct node_rx_ftr *ftr,
 	       sizeof(lll->data_chan_map));
 	lll->data_chan_count = util_ones_count_get(&lll->data_chan_map[0],
 			       sizeof(lll->data_chan_map));
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	lll->data_chan_map_ack = lll->data_chan_map_req;
+	lll->periph.window_widening_comp_ack = lll->periph.window_widening_comp_req;
+	conn->periph.ww_comp = PERIPH_WW_COMP_NONE;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 	lll->data_chan_hop = pdu_adv->connect_ind.hop;
 	lll->interval = sys_le16_to_cpu(pdu_adv->connect_ind.interval);
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	lll->interval_sci = 0U;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	if ((lll->data_chan_count < CHM_USED_COUNT_MIN) ||
 	    (lll->data_chan_hop < CHM_HOP_COUNT_MIN) ||
 	    (lll->data_chan_hop > CHM_HOP_COUNT_MAX) ||
@@ -203,6 +211,12 @@ void ull_periph_setup(struct node_rx_pdu *rx, struct node_rx_ftr *ftr,
 		DIV_ROUND_UP(((lll_clock_ppm_local_get() +
 				   lll_clock_ppm_get(conn->periph.sca)) *
 				  conn_interval_us), USEC_PER_SEC);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	lll->periph.window_widening_periodic_ns =
+		DIV_ROUND_UP(((lll_clock_ppm_local_get() +
+				   lll_clock_ppm_get(conn->periph.sca)) *
+				  conn_interval_us), 1000U);
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 	lll->periph.window_widening_max_us = (conn_interval_us >> 1) -
 					    EVENT_IFS_US;
 	lll->periph.window_size_event_us = pdu_adv->connect_ind.win_size *
@@ -584,13 +598,7 @@ void ull_periph_ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 		if (supervision_expire == 0U) {
 			uint32_t conn_interval_us;
 
-			if (conn->lll.interval >= BT_HCI_LE_INTERVAL_MIN) {
-				conn_interval_us = conn->lll.interval *
-						   CONN_INT_UNIT_US;
-			} else {
-				conn_interval_us = (conn->lll.interval + 1U) *
-						   CONN_LOW_LAT_INT_UNIT_US;
-			}
+			conn_interval_us = lll_conn_interval_us(&conn->lll);
 
 			supervision_expire =
 				RADIO_CONN_EVENTS((conn->supervision_timeout * 10U * USEC_PER_MSEC),
@@ -608,13 +616,7 @@ void ull_periph_ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 
 			supervision_expire -= elapsed_event;
 
-			if (conn->lll.interval >= BT_HCI_LE_INTERVAL_MIN) {
-				conn_interval_us = conn->lll.interval *
-						   CONN_INT_UNIT_US;
-			} else {
-				conn_interval_us = (conn->lll.interval + 1U) *
-						   CONN_LOW_LAT_INT_UNIT_US;
-			}
+			conn_interval_us = lll_conn_interval_us(&conn->lll);
 
 			supervision_reload = RADIO_CONN_EVENTS(
 				(conn->supervision_timeout * 10U * USEC_PER_MSEC),
@@ -716,6 +718,23 @@ void ull_periph_ticker_cb(uint32_t ticks_at_expire, uint32_t ticks_drift,
 
 	/* Increment event counter */
 	conn->event_counter += (lazy + 1U);
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	/* First event prepared after the drift compensation removes the compensated window
+	 * widening, events already in the LLL pipeline continue to use the accumulated window
+	 * widening.
+	 */
+	if ((conn->periph.ww_comp == PERIPH_WW_COMP_APPLIED) &&
+	    (conn->lll.periph.window_widening_comp_req ==
+	     conn->lll.periph.window_widening_comp_ack)) {
+		conn->periph.ww_comp = PERIPH_WW_COMP_NONE;
+
+		conn->lll.periph.window_widening_comp_us = conn->periph.ww_comp_us;
+		conn->lll.periph.window_widening_comp_event = conn->event_counter - 1U;
+		cpu_dmb();
+		conn->lll.periph.window_widening_comp_req++;
+	}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 	/* Append timing parameters */
 	p.ticks_at_expire = ticks_at_expire;

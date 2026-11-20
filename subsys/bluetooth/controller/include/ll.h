@@ -19,6 +19,7 @@ void ll_reset(void);
 /* Features Interfaces */
 uint8_t ll_set_host_feature(uint8_t bit_number, uint8_t bit_value);
 uint64_t ll_feat_get(void);
+uint64_t ll_feat_ext_get(void);
 
 /* Device Address Interfaces */
 uint8_t ll_addr_set(uint8_t addr_type, uint8_t const *const p_bdaddr);

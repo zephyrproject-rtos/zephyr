@@ -196,6 +196,9 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 
 	conn_lll->handle = 0xFFFF;
 	conn_lll->interval = interval;
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	conn_lll->interval_sci = 0U;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	conn_lll->latency = latency;
 
 	if (!conn_lll->link_tx_free) {
@@ -250,6 +253,9 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 	conn_lll->event_counter = 0;
 
 	conn_lll->data_chan_count = ull_chan_map_get(conn_lll->data_chan_map);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	conn_lll->data_chan_map_ack = conn_lll->data_chan_map_req;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 	lll_csrand_get(&hop, sizeof(uint8_t));
 	conn_lll->data_chan_hop = 5 + (hop % 12);
 	conn_lll->data_chan_sel = 0;
