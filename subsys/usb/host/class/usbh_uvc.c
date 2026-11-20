@@ -285,6 +285,13 @@ static int parse_vc_desc(struct uvc_host_data *const host_data,
 			}
 
 			if (sys_le16_to_cpu(it_desc->wTerminalType) == UVC_ITT_CAMERA) {
+				if (desc->bLength <
+				    offsetof(struct uvc_camera_terminal_descriptor, bmControls)) {
+					LOG_ERR("Invalid camera terminal descriptor length: %u",
+						desc->bLength);
+					return -EINVAL;
+				}
+
 				host_data->uvc_descriptors.vc_camera = ct_desc;
 				LOG_DBG("Found Camera Terminal: ID=%u", ct_desc->bTerminalID);
 			} else {
@@ -1955,13 +1962,39 @@ static int vc_set(struct uvc_host_data *const host_data, const uint8_t request,
 	return ret;
 }
 
+/*
+ * Extract the control bitmap from a bmControls array. bControlSize comes from
+ * the device, so read no further than the descriptor and no more than the
+ * bitmap holds.
+ */
+static uint32_t extract_control_bitmap(const void *const desc, const uint8_t *const bmControls,
+				       const uint8_t control_size)
+{
+	const struct usb_desc_header *const hdr = desc;
+	const uint8_t *const desc_end = (const uint8_t *)desc + hdr->bLength;
+	uint32_t controls = 0;
+	size_t size;
+
+	if (bmControls >= desc_end) {
+		return 0;
+	}
+
+	size = MIN(control_size, (size_t)(desc_end - bmControls));
+	size = MIN(size, sizeof(controls));
+
+	for (size_t i = 0; i < size; i++) {
+		controls |= ((uint32_t)bmControls[i]) << (i * 8);
+	}
+
+	return controls;
+}
 /* Check if Processing Unit supports specific control */
 static bool pu_supports_control(struct uvc_host_data *const host_data,
 				uint32_t bmcontrol_bit)
 {
 	const struct uvc_processing_unit_descriptor *pud =
 		host_data->uvc_descriptors.vc_processing;
-	uint32_t controls = 0;
+	uint32_t controls;
 
 	if (pud == NULL) {
 		return false;
@@ -1971,9 +2004,7 @@ static bool pu_supports_control(struct uvc_host_data *const host_data,
 		return false;
 	}
 
-	for (uint8_t i = 0; i < pud->bControlSize && i < 3; i++) {
-		controls |= ((uint32_t)pud->bmControls[i]) << (i * 8);
-	}
+	controls = extract_control_bitmap(pud, pud->bmControls, pud->bControlSize);
 
 	return (controls & bmcontrol_bit) != 0;
 }
@@ -1984,7 +2015,7 @@ static bool ct_supports_control(struct uvc_host_data *const host_data,
 {
 	const struct uvc_camera_terminal_descriptor *vc_camera =
 		host_data->uvc_descriptors.vc_camera;
-	uint32_t controls = 0;
+	uint32_t controls;
 
 	if (vc_camera == NULL) {
 		return false;
@@ -1994,9 +2025,8 @@ static bool ct_supports_control(struct uvc_host_data *const host_data,
 		return false;
 	}
 
-	for (uint8_t i = 0; i < vc_camera->bControlSize && i < 3; i++) {
-		controls |= ((uint32_t)vc_camera->bmControls[i]) << (i * 8);
-	}
+	controls =
+		extract_control_bitmap(vc_camera, vc_camera->bmControls, vc_camera->bControlSize);
 
 	return (controls & bmcontrol_bit) != 0;
 }
@@ -2084,18 +2114,6 @@ static int init_control_by_cid(const struct device *dev, uint32_t cid,
 	}
 
 	return 0;
-}
-
-/* Extract control bitmap from bmControls array */
-static uint32_t extract_control_bitmap(const uint8_t *bmControls, uint8_t control_size)
-{
-	uint32_t controls = 0;
-
-	for (uint8_t i = 0; i < control_size; i++) {
-		controls |= ((uint32_t)bmControls[i]) << (i * 8);
-	}
-
-	return controls;
 }
 
 /* Extract control value from data buffer based on size and type */
@@ -2254,8 +2272,9 @@ static int camera_init_controls(const struct device *dev)
 
 	LOG_DBG("Found Processing Unit (ID: %u)", desc->vc_processing->bUnitID);
 
-	control_bitmap = extract_control_bitmap(desc->vc_processing->bmControls,
-						desc->vc_processing->bControlSize);
+	control_bitmap =
+		extract_control_bitmap(desc->vc_processing, desc->vc_processing->bmControls,
+				       desc->vc_processing->bControlSize);
 
 	ret = init_unit_controls(host_data, dev, UVC_VC_PROCESSING_UNIT,
 				 desc->vc_processing->bUnitID, control_bitmap,
@@ -2268,8 +2287,9 @@ static int camera_init_controls(const struct device *dev)
 	if (desc->vc_camera != NULL) {
 		LOG_DBG("Found Camera Terminal (ID: %u)", desc->vc_camera->bTerminalID);
 
-		control_bitmap = extract_control_bitmap(desc->vc_camera->bmControls,
-							desc->vc_camera->bControlSize);
+		control_bitmap =
+			extract_control_bitmap(desc->vc_camera, desc->vc_camera->bmControls,
+					       desc->vc_camera->bControlSize);
 
 		ret = init_unit_controls(host_data, dev, UVC_VC_INPUT_TERMINAL,
 					 desc->vc_camera->bTerminalID, control_bitmap,
@@ -2299,8 +2319,9 @@ static int camera_init_controls(const struct device *dev)
 	if (desc->vc_extension != NULL) {
 		LOG_DBG("Found Extension Unit (ID: %u)", desc->vc_extension->bUnitID);
 
-		control_bitmap = extract_control_bitmap(
-			desc->vc_extension->bmControls, desc->vc_extension->bControlSize);
+		control_bitmap =
+			extract_control_bitmap(desc->vc_extension, desc->vc_extension->bmControls,
+					       desc->vc_extension->bControlSize);
 
 		ret = init_unit_controls(host_data, dev, UVC_VC_EXTENSION_UNIT,
 					 desc->vc_extension->bUnitID, control_bitmap,
