@@ -359,6 +359,7 @@ void nrf_wifi_wpa_supp_event_proc_assoc_resp(void *if_priv,
 			event.assoc_info.req_ies_len = assoc_resp->req_ie_len;
 		}
 
+		nrf_wifi_twt_reset_flows(vif_ctx_zep);
 	}
 
 	if (vif_ctx_zep->supp_drv_if_ctx &&
@@ -405,6 +406,11 @@ void nrf_wifi_wpa_supp_event_proc_deauth(void *if_priv,
 	if (vif_ctx_zep->supp_drv_if_ctx && vif_ctx_zep->supp_callbk_fns.deauth) {
 		vif_ctx_zep->supp_callbk_fns.deauth(vif_ctx_zep->supp_drv_if_ctx,
 			&event, mgmt);
+	}
+
+	/* A local deauth is handled in nrf_wifi_wpa_supp_deauthenticate() */
+	if (event.deauth_info.locally_generated == 0) {
+		(void) nrf_wifi_twt_teardown_flows(vif_ctx_zep, 0, NRF_WIFI_MAX_TWT_FLOWS);
 	}
 }
 
