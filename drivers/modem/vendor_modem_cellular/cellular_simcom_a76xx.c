@@ -80,7 +80,8 @@ static const struct modem_cellular_vendor_config_common simcom_a76xx_vendor = {
 	.baudrate_update_delay_ms = 300,
 	.reset_power_on_delay_ms = 500,
 	.power_pulse_duration_ms = 500,
-	.reset_pulse_duration_ms = 100,
+	.reset_pulse_duration_ms = 2500,
+	.cmux_disconnect_timeout_ms = 100,
 	.startup_time_ms = 20000,
 	.shutdown_time_ms = 5000,
 };
