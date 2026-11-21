@@ -298,6 +298,8 @@ static int max30210_attr_set_sampling_frequency(const struct device *dev,
 		LOG_ERR("Failed to set SAMPLING FREQUENCY: %d\n", ret);
 		return ret;
 	}
+
+	((struct max30210_data *)dev->data)->sampling_rate = sampling_rate;
 	return 0;
 }
 
@@ -406,6 +408,7 @@ static int max30210_attr_set_temp_dec_fast_thresh(const struct device *dev,
  */
 static int max30210_attr_set_soft_reset(const struct device *dev)
 {
+	struct max30210_data *data = dev->data;
 	int ret;
 
 	ret = max30210_reg_write(dev, SYS_CONFIG, RESET_MASK);
@@ -414,6 +417,7 @@ static int max30210_attr_set_soft_reset(const struct device *dev)
 		return ret;
 	}
 	k_sleep(K_MSEC(10));
+	data->sampling_rate = 0;
 	return 0;
 }
 
@@ -988,15 +992,15 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 
 			restore_ret = max30210_reg_write(dev, TEMP_CONVERT, data->pm_temp_convert);
 			if (restore_ret < 0) {
-				LOG_ERR("Failed to restore conversion mode after suspend failure: %d",
-					restore_ret);
+				LOG_ERR("Failed to restore conversion mode after suspend "
+					"failure: %d", restore_ret);
 			}
 
 			restore_ret = max30210_reg_write(dev, PIN_CONFIG, data->pm_pin_config);
 
 			if (restore_ret < 0) {
-				LOG_ERR("Failed to restore pin configuration after suspend failure: %d",
-					restore_ret);
+				LOG_ERR("Failed to restore pin configuration after suspend "
+					"failure: %d", restore_ret);
 			}
 			return ret;
 		}
@@ -1023,9 +1027,8 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 					max30210_reg_update(dev, PIN_CONFIG, EXT_CVT_EN_MASK, 0);
 
 				if (disable_ret < 0) {
-					LOG_ERR("Failed to disable external conversion after resume "
-						"failure: %d",
-						disable_ret);
+					LOG_ERR("Failed to disable external conversion after "
+						"resume failure: %d", disable_ret);
 				}
 			}
 			return ret;
@@ -1040,11 +1043,12 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 }
 #endif /* CONFIG_PM_DEVICE */
 
-#define MAX30210_CONFIG(inst)                                                                      \
+#define MAX30210_CONFIG(inst)                                                                \
 	.pdb_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, pdb_gpios, {0}),                                \
-	.external_conversion = DT_INST_PROP_OR(inst, external_conversion, false),                   \
-	.external_conversion_edge =                                                                 \
-		DT_INST_ENUM_IDX_OR(inst, external_conversion_active_edge, 0),                      \
+	.external_conversion = DT_INST_PROP_OR(inst, external_conversion, false),                  \
+	.external_conversion_edge =                                                               \
+		DT_INST_ENUM_IDX_OR(inst, external_conversion_active_edge, 0),                    \
+	.fifo_watermark = DT_INST_PROP_OR(inst, fifo_watermark, 32),                             \
 	.sampling_rate = DT_INST_PROP_OR(inst, sampling_rate, 0),                                  \
 	.hi_trip_count = DT_INST_PROP(inst, hi_trip_count),                                        \
 	.lo_trip_count = DT_INST_PROP(inst, lo_trip_count),                                        \
@@ -1063,10 +1067,16 @@ static DEVICE_API(sensor, max30210_driver_api) = {
 #ifdef CONFIG_MAX30210_TRIGGER
 	.trigger_set = max30210_trigger_set,
 #endif
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
+	.submit = max30210_submit,
+	.get_decoder = max30210_get_decoder,
+#endif
 };
 
 #define MAX30210_DEFINE(inst)                                                                      \
-	static struct max30210_data max30210_prv_data_##inst;                                      \
+	static struct max30210_data max30210_prv_data_##inst = {                                  \
+		.sampling_rate = DT_INST_PROP_OR(inst, sampling_rate, 0),                          \
+	};                                                                                         \
 	static const struct max30210_config max30210_config_##inst = {                             \
 		.i2c = I2C_DT_SPEC_INST_GET(inst),                                                 \
 		MAX30210_CONFIG(inst),                                                             \
@@ -1074,8 +1084,8 @@ static DEVICE_API(sensor, max30210_driver_api) = {
 			    (.interrupt_gpio =			\
 					GPIO_DT_SPEC_INST_GET_OR( \
 					inst, interrupt_gpios, {0}),)) };        \
-	PM_DEVICE_DT_INST_DEFINE(inst, max30210_pm_action);                                         \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, &max30210_init, PM_DEVICE_DT_INST_GET(inst),              \
+	PM_DEVICE_DT_INST_DEFINE(inst, max30210_pm_action);                                      \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, &max30210_init, PM_DEVICE_DT_INST_GET(inst),           \
 				     &max30210_prv_data_##inst,                                  \
 				     &max30210_config_##inst, POST_KERNEL,                         \
 				     CONFIG_SENSOR_INIT_PRIORITY, &max30210_driver_api);
