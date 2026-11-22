@@ -183,7 +183,7 @@
 			compatible = "brcm,bcm2835-sdhost";
 			reg = <0x3f202000 0x100>;
 			interrupts = <BCM2835_IRQ_SDHOST IRQ_TYPE_LEVEL 0>;
-			clock-frequency = <DT_FREQ_M(250)>;
+			clocks = <&clock BCM283X_CLOCK_VPU>;
 			bus-width = <4>;
 			status = "disabled";
 		};

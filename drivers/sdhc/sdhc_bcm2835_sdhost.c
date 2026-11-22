@@ -2,23 +2,13 @@
  * Copyright (c) 2026 Jonathan Elliot Peace <jep@alphabetiq.com>
  *
  * SPDX-License-Identifier: Apache-2.0
- *
- * Broadcom BCM283x legacy SD Host Controller.
- *
- * Second SD controller on the BCM283x SoCs, distinct from the Arasan
- * SDHCI block. Register layout is proprietary Broadcom (SDCMD/SDARG/
- * SDHSTS/SDEDM/SDDATA/SDCDIV at offsets 0x00..0x50), not SDHCI-spec.
- *
- * Polled implementation of the sdhc.h device API: command path
- * supports R1/R1b/R2/R3/R6/R7 (busy responses wait on DAT0 via the
- * controller's SDCMD_BUSYWAIT); data path uses a CPU-paced FIFO with
- * no IRQ or DMA.
  */
 
 #define DT_DRV_COMPAT brcm_bcm2835_sdhost
 
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/sdhc.h>
 #include <zephyr/init.h>
@@ -136,7 +126,8 @@ LOG_MODULE_REGISTER(sdhc_bcm2835_sdhost, CONFIG_SDHC_LOG_LEVEL);
 struct sdhc_bcm2835_sdhost_config {
 	DEVICE_MMIO_ROM;
 	const struct pinctrl_dev_config *pincfg;
-	uint32_t clock_freq;
+	const struct device *clock_dev;
+	clock_control_subsys_t clock_id;
 	uint8_t bus_width;
 };
 
@@ -442,13 +433,21 @@ static int sdhc_bcm2835_sdhost_set_io(const struct device *dev,
 	const struct sdhc_bcm2835_sdhost_config *cfg = dev->config;
 	struct sdhc_bcm2835_sdhost_data *data = dev->data;
 	uintptr_t base = DEVICE_MMIO_GET(dev);
+	uint32_t clk_freq;
 	uint32_t cdiv;
+	int ret;
+
+	ret = clock_control_get_rate(cfg->clock_dev, cfg->clock_id, &clk_freq);
+	if (ret < 0) {
+		LOG_ERR("%s failed to get clock rate: %d", dev->name, ret);
+		return ret;
+	}
 
 	/* Reject targets outside the host's claimed range; the SDHC API
 	 * caller relies on this to discover bus capability.
 	 */
 	if (ios->clock != 0) {
-		uint32_t f_max = MIN(cfg->clock_freq / 2, SDHOST_F_MAX_HZ);
+		uint32_t f_max = MIN(clk_freq / 2, SDHOST_F_MAX_HZ);
 
 		if (ios->clock > f_max) {
 			return -EINVAL;
@@ -459,7 +458,7 @@ static int sdhc_bcm2835_sdhost_set_io(const struct device *dev,
 	 * has no separate enable bit. Target 0 -> slowest divider.
 	 */
 	cdiv = (ios->clock == 0) ? SDCDIV_MAX_CDIV
-				 : sdhost_calc_clk_div(cfg->clock_freq, ios->clock);
+				 : sdhost_calc_clk_div(clk_freq, ios->clock);
 	data->cdiv = cdiv;
 	sys_write32(cdiv, base + SDCDIV);
 
@@ -717,10 +716,18 @@ static int sdhc_bcm2835_sdhost_get_host_props(const struct device *dev,
 					      struct sdhc_host_props *props)
 {
 	const struct sdhc_bcm2835_sdhost_config *cfg = dev->config;
+	uint32_t clk_freq;
+	int ret;
+
+	ret = clock_control_get_rate(cfg->clock_dev, cfg->clock_id, &clk_freq);
+	if (ret < 0) {
+		LOG_ERR("%s failed to get clock rate: %d", dev->name, ret);
+		return ret;
+	}
 
 	memset(props, 0, sizeof(*props));
-	props->f_min = cfg->clock_freq / SDCDIV_MAX_CDIV;
-	props->f_max = MIN(cfg->clock_freq / 2, SDHOST_F_MAX_HZ);
+	props->f_min = clk_freq / SDCDIV_MAX_CDIV;
+	props->f_max = MIN(clk_freq / 2, SDHOST_F_MAX_HZ);
 	props->host_caps.max_blk_len = 1;	/* 1 = 1024-byte blocks */
 	props->host_caps.high_spd_support = true;
 	props->host_caps.vol_330_support = true;
@@ -747,14 +754,18 @@ static int sdhc_bcm2835_sdhost_init(const struct device *dev)
 		return ret;
 	}
 
+	ret = clock_control_on(cfg->clock_dev, cfg->clock_id);
+	if (ret < 0) {
+		LOG_ERR("%s failed to enable clock: %d", dev->name, ret);
+		return ret;
+	}
+
 	sdhost_soft_reset(dev);
 
 	base = DEVICE_MMIO_GET(dev);
 	edm = sys_read32(base + SDEDM);
-	LOG_INF("%s init ok (clk_in=%u Hz, bus=%u-bit, "
-		"SDEDM=0x%08x [FSM=0x%x rd_thr=%u wr_thr=%u])",
-		dev->name, cfg->clock_freq, cfg->bus_width, edm,
-		edm & SDEDM_FSM_MASK,
+	LOG_INF("%s init ok (bus=%u-bit, SDEDM=0x%08x [FSM=0x%x rd_thr=%u wr_thr=%u])", dev->name,
+		cfg->bus_width, edm, edm & SDEDM_FSM_MASK,
 		(edm >> SDEDM_READ_THRESHOLD_SHIFT) & SDEDM_THRESHOLD_MASK,
 		(edm >> SDEDM_WRITE_THRESHOLD_SHIFT) & SDEDM_THRESHOLD_MASK);
 
@@ -779,7 +790,9 @@ static DEVICE_API(sdhc, sdhc_bcm2835_sdhost_api) = {
 		sdhc_bcm2835_sdhost_cfg_##inst = {				\
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),			\
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),			\
-		.clock_freq = DT_INST_PROP(inst, clock_frequency),		\
+		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),		\
+		IF_ENABLED(DT_INST_PHA_HAS_CELL_AT_IDX(inst, clocks, 0, id),	\
+			(.clock_id = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(inst, id),)) \
 		.bus_width = DT_INST_PROP(inst, bus_width),			\
 	};									\
 	static struct sdhc_bcm2835_sdhost_data sdhc_bcm2835_sdhost_data_##inst;	\
