@@ -126,4 +126,52 @@
 				 <I2C6_SCL_GPIO23>;
 		};
 	};
+
+	spi0_gpio40: spi0-gpio40 {
+		group1 {
+			pinmux = <SPI0_MISO_GPIO40>,
+				 <SPI0_MOSI_GPIO41>,
+				 <SPI0_SCLK_GPIO42>;
+		};
+	};
+
+	spi2_gpio48: spi2-gpio48 {
+		group1 {
+			pinmux = <SPI2_MISO_GPIO50>,
+				 <SPI2_MOSI_GPIO49>,
+				 <SPI2_SCLK_GPIO48>;
+		};
+	};
+
+	spi3_gpio1: spi3-gpio1 {
+		group1 {
+			pinmux = <SPI3_MISO_GPIO1>,
+				 <SPI3_MOSI_GPIO2>,
+				 <SPI3_SCLK_GPIO3>;
+		};
+	};
+
+	spi4_gpio5: spi4-gpio5 {
+		group1 {
+			pinmux = <SPI4_MISO_GPIO5>,
+				 <SPI4_MOSI_GPIO6>,
+				 <SPI4_SCLK_GPIO7>;
+		};
+	};
+
+	spi5_gpio13: spi5-gpio13 {
+		group1 {
+			pinmux = <SPI5_MISO_GPIO13>,
+				 <SPI5_MOSI_GPIO14>,
+				 <SPI5_SCLK_GPIO15>;
+		};
+	};
+
+	spi6_gpio19: spi6-gpio19 {
+		group1 {
+			pinmux = <SPI6_MISO_GPIO19>,
+				 <SPI6_MOSI_GPIO20>,
+				 <SPI6_SCLK_GPIO21>;
+		};
+	};
 };
