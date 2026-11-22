@@ -40,7 +40,6 @@
 #include <zephyr/types.h>
 
 #include <zephyr/logging/log.h>
-#include <sys/errno.h>
 
 LOG_MODULE_REGISTER(bt_bap_broadcast_assistant, CONFIG_BT_BAP_BROADCAST_ASSISTANT_LOG_LEVEL);
 
