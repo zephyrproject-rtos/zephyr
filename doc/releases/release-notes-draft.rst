@@ -113,6 +113,13 @@ Libraries / Subsystems
     console, semihosting, the IPM console sender, WCH SDI, whisper and the
     Bluetooth monitor, is now LF-only, matching ``printk()``.
 
+* Kernel
+
+  * Added the :ref:`call offloader <call_offloading>` (:kconfig:option:`CONFIG_CALL_OFFLOADER`),
+    a synchronous, priority-inheriting worker pool that runs stack-hungry functions on dedicated
+    worker stacks via :c:func:`call_offloader_dispatch` and :c:macro:`CALL_OFFLOADER_WRAP` so
+    calling threads do not each have to reserve the worst-case stack depth.
+
 * LoRaWAN
 
   * The native backend now supports the KR920, AS923 and US915 regions
