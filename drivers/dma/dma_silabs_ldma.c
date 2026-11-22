@@ -48,6 +48,7 @@ struct dma_silabs_data {
 	struct dma_context dma_ctx;
 	struct dma_silabs_channel *dma_chan_table;
 	struct sys_mem_blocks *dma_desc_pool;
+	struct k_spinlock lock;
 };
 
 static int dma_silabs_get_blocksize(uint32_t src_blen, uint32_t dst_blen, uint32_t src_dsize)
@@ -647,11 +648,10 @@ static DEVICE_API(dma, dma_funcs) = {
 int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct dma_config *config)
 {
 	const struct dma_silabs_config *cfg = dev->config;
-	const struct dma_silabs_data *data = dev->data;
+	struct dma_silabs_data *data = dev->data;
 	struct dma_block_config *block_config = config->head_block;
 	struct dma_silabs_channel *chan_conf;
 	sl_hal_ldma_descriptor_t *desc;
-	unsigned int key;
 	int ret, offset;
 
 	offset = 0;
@@ -704,21 +704,21 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 
 	dma_silabs_block_to_descriptor(config, block_config, desc, &offset);
 
-	key = irq_lock();
-	if (sl_hal_ldma_channel_is_enabled(cfg->ldma, channel) ||
-	    (sl_hal_ldma_get_pending_interrupts(cfg->ldma) & BIT(channel))) {
-		/*
-		 * It is voluntary to split this 2 lines in order to separate the write of the link
-		 * addr and the write of the link bit. In this way, there is always a linkAddr when
-		 * the link bit is set.
-		 */
-		sys_write32((uintptr_t)desc, (mem_addr_t)&cfg->ldma->CH[channel].LINK);
-		sys_set_bit((mem_addr_t)&cfg->ldma->CH[channel].LINK, _LDMA_CH_LINK_LINK_SHIFT);
-		irq_unlock(key);
+	K_SPINLOCK(&data->lock) {
+		atomic_set(&chan_conf->busy, 1);
 
-	} else {
-		irq_unlock(key);
-		dma_silabs_start_channel(cfg->ldma, channel, chan_conf, desc);
+		if (sl_hal_ldma_channel_is_enabled(cfg->ldma, channel) ||
+		    (sl_hal_ldma_get_pending_interrupts(cfg->ldma) & BIT(channel))) {
+			/*
+			 * Split across two writes to separate the write of the link address and the
+			 * link bit. This way there is always an address when the link bit is set.
+			 */
+			sys_write32((uintptr_t)desc, (mem_addr_t)&cfg->ldma->CH[channel].LINK);
+			sys_set_bit((mem_addr_t)&cfg->ldma->CH[channel].LINK,
+				    _LDMA_CH_LINK_LINK_SHIFT);
+		} else {
+			dma_silabs_start_channel(cfg->ldma, channel, chan_conf, desc);
+		}
 	}
 
 	return 0;
