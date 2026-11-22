@@ -24,7 +24,7 @@ config INFINEON_SYSCLK_LOCK_NONE
 	bool
 	default y if SOC_FAMILY_INFINEON_PSOC4 && !SOC_SERIES_PSOC4000T && \
 		!SOC_SERIES_PSOC4HVMS64K && !SOC_SERIES_PSOC4HVMS128K && \
-		!SOC_SERIES_PSOC4HVPA144K
+		!SOC_SERIES_PSOC4HVPA144K && !SOC_SERIES_PSOC4HVPASPM10
 	help
 	  Hidden option enabled for SoC series whose IMO clock must be explicitly
 	  unlocked from the WCO (Cy_SysClk_ImoLock(CY_SYSCLK_IMO_LOCK_NONE)) after
@@ -33,7 +33,7 @@ config INFINEON_SYSCLK_LOCK_NONE
 config INFINEON_SYSCLK_WDT_UNLOCK
 	bool
 	default y if SOC_SERIES_PSOC4HVMS64K || SOC_SERIES_PSOC4HVMS128K || \
-		SOC_SERIES_PSOC4HVPA144K
+		SOC_SERIES_PSOC4HVPA144K || SOC_SERIES_PSOC4HVPASPM10
 	help
 	  Hidden option enabled for SoC series whose SRSSHV block needs the WDT
 	  unlocked (Cy_WDT_Unlock()) while the ILO or PILO is enabled and while
