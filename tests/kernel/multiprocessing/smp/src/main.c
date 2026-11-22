@@ -516,7 +516,8 @@ ZTEST(smp, test_smp_coop_resched_threads)
  * - Abort the spawned threads and clean up.
  *
  * Expected result:
- * - Every spawned preemptible thread executes.
+ * - Every spawned preemptible thread executes, including the last one,
+ *   which preempts a lower-priority spawned thread.
  *
  * @see K_PRIO_PREEMPT()
  * @see k_thread_create()
