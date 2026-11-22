@@ -2504,9 +2504,16 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 
 static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 {
-	const struct named_lc3_preset *named_preset;
+	/**
+	 * Pointer to the global default preset in function of the role. This global object may be
+	 * changed by user-specified preset and custom parameters
+	 */
+	struct named_lc3_preset *named_preset;
+	/** Backup of the current preset before applying changes requested by the user */
+	struct named_lc3_preset preset_backup;
 	enum bt_audio_dir dir;
 	bool unicast = true;
+	int err;
 
 	if (!strcmp(argv[1], "sink")) {
 		dir = BT_AUDIO_DIR_SINK;
@@ -2526,36 +2533,20 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 
 	if (argc > 2) {
 		struct bt_audio_codec_cfg *codec_cfg;
+		/* the preset selected by the user */
+		const struct named_lc3_preset *selected_preset;
 
-		named_preset = bap_get_named_preset(unicast, dir, argv[2]);
-		if (named_preset == NULL) {
+		selected_preset = bap_get_named_preset(unicast, dir, argv[2]);
+		if (selected_preset == NULL) {
 			shell_error(sh, "Unable to parse named_preset %s", argv[2]);
 			return -ENOEXEC;
 		}
-
-		if (!strcmp(argv[1], "sink")) {
-			named_preset = memcpy(&default_sink_preset, named_preset,
-					      sizeof(default_sink_preset));
-			codec_cfg = &default_sink_preset.preset.codec_cfg;
-		} else if (!strcmp(argv[1], "source")) {
-			named_preset = memcpy(&default_source_preset, named_preset,
-					      sizeof(default_sink_preset));
-			codec_cfg = &default_source_preset.preset.codec_cfg;
-		} else if (!strcmp(argv[1], "broadcast")) {
-			named_preset = memcpy(&default_broadcast_source_preset, named_preset,
-					      sizeof(default_sink_preset));
-			codec_cfg = &default_broadcast_source_preset.preset.codec_cfg;
-		} else {
-			shell_error(sh, "Invalid dir: %s", argv[1]);
-
-			return -ENOEXEC;
-		}
+		/* Backup the current preset before applying the selected preset */
+		(void)memcpy(&preset_backup, named_preset, sizeof(preset_backup));
+		(void)memcpy(named_preset, selected_preset, sizeof(*named_preset));
+		codec_cfg = &named_preset->preset.codec_cfg;
 
 		if (argc > 3) {
-			struct bt_audio_codec_cfg codec_cfg_backup;
-
-			memcpy(&codec_cfg_backup, codec_cfg, sizeof(codec_cfg_backup));
-
 			for (size_t argn = 3U; argn < argc; argn++) {
 				const char *arg = argv[argn];
 
@@ -2565,19 +2556,15 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 					if (++argn == argc) {
 						shell_help(sh);
 
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return SHELL_CMD_HELP_PRINTED;
+						err = SHELL_CMD_HELP_PRINTED;
+						goto restore;
 					}
 
 					ret = parse_config_data_args(sh, argn, argc, argv,
 								     codec_cfg);
 					if (ret < 0) {
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return -ENOEXEC;
+						err = -ENOEXEC;
+						goto restore;
 					}
 
 					argn = ret;
@@ -2587,19 +2574,15 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 					if (++argn == argc) {
 						shell_help(sh);
 
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return SHELL_CMD_HELP_PRINTED;
+						err = SHELL_CMD_HELP_PRINTED;
+						goto restore;
 					}
 
 					ret = parse_config_meta_args(sh, argn, argc, argv,
 								     codec_cfg);
 					if (ret < 0) {
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return -ENOEXEC;
+						err = -ENOEXEC;
+						goto restore;
 					}
 
 					argn = ret;
@@ -2607,7 +2590,8 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 					shell_error(sh, "Invalid argument: %s", arg);
 					shell_help(sh);
 
-					return -ENOEXEC;
+					err = -ENOEXEC;
+					goto restore;
 				}
 			}
 		}
@@ -2619,6 +2603,10 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 	print_qos(&named_preset->preset.qos);
 
 	return 0;
+
+restore:
+	(void)memcpy(named_preset, &preset_backup, sizeof(*named_preset));
+	return err;
 }
 #endif /* IS_BAP_INITIATOR */
 
