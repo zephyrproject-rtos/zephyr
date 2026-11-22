@@ -27,8 +27,6 @@
 #include <zephyr/ztest_assert.h>
 #include <zephyr/ztest_test.h>
 
-#include <sys/errno.h>
-
 #include "audio/bap_endpoint.h"
 #include "cap_initiator.h"
 #include "conn.h"
