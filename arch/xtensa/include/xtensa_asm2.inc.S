@@ -393,9 +393,21 @@ _xstack_call0_\@:
 	 * if we need to swap page table later.
 	 */
 	mov a3, a6
+
+#ifdef CONFIG_XTENSA_MPU
+	/* Keep the outgoing thread in A2 to compare its memory domain
+	 * with the incoming one later.  The MPU is uniprocessor only, so
+	 * no other CPU can change that domain meanwhile.
+	 */
+	rsr.ZSR_CPU a2
+	l32i a2, a2, ___cpu_t_current_OFFSET
 #endif
+#endif /* CONFIG_USERSPACE */
 
 	callx4 a7		/* call handler */
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_XTENSA_MPU)
+	mov a5, a2		/* outgoing thread */
+#endif
 	mov a2, a6		/* copy return value */
 
 	rsil a6, EXCINT_MASK_LEVEL
@@ -415,6 +427,31 @@ _xstack_call0_\@:
 	 */
 	rsr a6, ZSR_CPU
 	l32i a6, a6, ___cpu_t_current_OFFSET
+
+#ifdef CONFIG_XTENSA_MPU
+	/* As in xtensa_switch, skip writing the MPU entries if both
+	 * threads are in the same memory domain.
+	 */
+	l32i a4, a6, _thread_offset_to_mem_domain
+	l32i a5, a5, _thread_offset_to_mem_domain
+	beq a4, a5, _xstack_skip_table_swap_\@
+#endif
+#ifdef CONFIG_XTENSA_MMU_FLUSH_AUTOREFILL_DTLBS_ON_SWAP
+	/* Skip swapping page tables if those of the incoming thread's
+	 * memory domain are the ones in use.  PTEVADDR is unique per
+	 * domain, and what this CPU has loaded: on SMP, the outgoing
+	 * thread may already run on another CPU, and its memory domain
+	 * may have changed.  Bits 21:2 of PTEVADDR hold the last TLB
+	 * miss, so only compare bits 31:22.  With the MMU otherwise,
+	 * SWAP_PAGE_TABLE is lightweight enough not to bother.
+	 */
+	l32i a4, a6, _thread_offset_to_mem_domain
+	l32i a4, a4, _k_mem_domain_offset_to_arch_reg_ptevaddr
+	rsr a5, PTEVADDR
+	xor a5, a5, a4
+	extui a5, a5, 22, 10
+	beqz a5, _xstack_skip_table_swap_\@
+#endif
 
 #ifdef CONFIG_XTENSA_MMU
 #ifdef CONFIG_XTENSA_MMU_FLUSH_AUTOREFILL_DTLBS_ON_SWAP
