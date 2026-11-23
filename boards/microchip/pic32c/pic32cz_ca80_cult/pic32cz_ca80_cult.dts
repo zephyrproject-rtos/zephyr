@@ -322,3 +322,7 @@ i2c0: &sercom9 {
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&eic {
+	status = "okay";
+};
