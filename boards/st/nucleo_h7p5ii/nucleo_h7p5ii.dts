@@ -93,6 +93,11 @@
 	status = "okay";
 };
 
+&clk_hsi48 {
+	/* Used by RNG as kernel clock */
+	status = "okay";
+};
+
 &pll {
 	/*
 	 * f(hse_ck)    =  24 MHz
@@ -299,6 +304,10 @@
 
 /* Other internal peripherals */
 &crc {
+	status = "okay";
+};
+
+&rng {
 	status = "okay";
 };
 
