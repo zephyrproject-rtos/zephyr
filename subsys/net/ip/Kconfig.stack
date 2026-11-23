@@ -43,6 +43,7 @@ config NET_DEDICATED_WORKQUEUE_STACK_SIZE
 	# with a reply buffer of NET_IPV4_MTU bytes on the stack.
 	default 2560 if NET_DHCPV4_SERVER && 64BIT
 	default 2048 if NET_DHCPV4_SERVER
+	default 2048 if WIREGUARD && WIREGUARD_WORKQ_STACK_SIZE = 0
 	default 1536 if 64BIT
 	default 1280
 	depends on NET_DEDICATED_WORKQUEUE
