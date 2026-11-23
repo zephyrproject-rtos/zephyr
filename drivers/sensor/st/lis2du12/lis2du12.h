@@ -2,6 +2,7 @@
  *
  * Copyright (c) 2023 STMicroelectronics
  * Copyright (c) 2025 8tronix GmbH
+ * Copyright (c) 2026 Dotcom IoT LLP
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -11,6 +12,8 @@
 
 #ifndef ZEPHYR_DRIVERS_SENSOR_LIS2DU12_LIS2DU12_H_
 #define ZEPHYR_DRIVERS_SENSOR_LIS2DU12_LIS2DU12_H_
+
+#define DT_DRV_COMPAT st_lis2du12
 
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/types.h>
@@ -27,16 +30,21 @@
 #include <zephyr/drivers/i2c.h>
 #endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
 
+#ifdef CONFIG_SENSOR_ASYNC_API
+#include <zephyr/rtio/rtio.h>
+#include <zephyr/rtio/regmap.h>
+#endif /* CONFIG_SENSOR_ASYNC_API */
+
 #define LIS2DU12_EN_BIT  0x01
 #define LIS2DU12_DIS_BIT 0x00
 
 /* Accel sensor sensitivity grain is 61 ug/LSB */
-#define GAIN_UNIT_XL	(61LL)
+#define GAIN_UNIT_XL (61LL)
 
 /* Wake-up duration raw grain is ODR_times (sample periods) */
 #define LIS2DU12_WAKUP_DUR_SAMPLES_MAX 15
 
-#define SENSOR_G_DOUBLE	(SENSOR_G / 1000000.0)
+#define SENSOR_G_DOUBLE (SENSOR_G / 1000000.0)
 
 struct lis2du12_config {
 	stmdev_ctx_t ctx;
@@ -72,7 +80,13 @@ struct lis2du12_data {
 	const struct device *dev;
 	int16_t acc[3];
 	uint32_t acc_gain; /* in ug/LSB */
-	uint8_t accel_fs; /* in g */
+	uint8_t accel_fs;  /* in g */
+
+#ifdef CONFIG_SENSOR_ASYNC_API
+	struct rtio *rtio_ctx;
+	struct rtio_iodev *iodev;
+	rtio_bus_type bus_type;
+#endif /* CONFIG_SENSOR_ASYNC_API */
 
 #ifdef CONFIG_LIS2DU12_TRIGGER
 	atomic_t trig_flags;
@@ -93,10 +107,22 @@ struct lis2du12_data {
 #endif /* CONFIG_LIS2DU12_TRIGGER */
 };
 
+struct lis2du12_encoded_data {
+	struct {
+		uint64_t timestamp;
+		uint8_t accel_fs;
+	} __attribute__((__packed__)) header;
+	int16_t acc[3];
+};
+
+#include "lis2du12_async.h"
+int lis2du12_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
+#include "lis2du12_async.h"
+int lis2du12_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
+
 #ifdef CONFIG_LIS2DU12_TRIGGER
-int lis2du12_trigger_set(const struct device *dev,
-			const struct sensor_trigger *trig,
-			sensor_trigger_handler_t handler);
+int lis2du12_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
+			 sensor_trigger_handler_t handler);
 
 int lis2du12_init_interrupt(const struct device *dev);
 

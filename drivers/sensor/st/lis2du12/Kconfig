@@ -11,7 +11,10 @@ menuconfig LIS2DU12
 	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_ST_LIS2DU12),i2c)
 	select SPI if $(dt_compat_on_bus,$(DT_COMPAT_ST_LIS2DU12),spi)
 	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ST_LIS2DU12),int1-gpios) || \
-		       $(dt_compat_any_has_prop,$(DT_COMPAT_ST_LIS2DU12),int2-gpios)
+	select I2C_RTIO if I2C && SENSOR_ASYNC_API
+	select SPI_RTIO if SPI && SENSOR_ASYNC_API
+	select HAS_STMEMSC
+	select USE_STDC_LIS2DU12
 	select HAS_STMEMSC
 	select USE_STDC_LIS2DU12
 	help
