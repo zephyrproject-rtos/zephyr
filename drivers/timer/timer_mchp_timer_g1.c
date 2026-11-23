@@ -103,16 +103,20 @@ uint32_t sys_clock_cycle_get_32(void)
 {
 	volatile uint32_t *tmr_reg = (uint32_t *)(TIMER1_BASE + TMRx_OFFSET);
 	volatile uint32_t *pr_reg = (uint32_t *)(TIMER1_BASE + PRx_OFFSET);
-	uint32_t cycles;
+	uint64_t cycles;
 	k_spinlock_key_t key;
 
 	key = k_spin_lock(&lock);
-	cycles = (uint32_t)total_cycles +
-		 (*pr_reg * (uint32_t)arch_dspic_irq_isset(DT_INST_IRQN(0))) +
+	cycles = total_cycles +
+		 ((uint64_t)*pr_reg * (uint32_t)arch_dspic_irq_isset(DT_INST_IRQN(0))) +
 		 *tmr_reg;
 	k_spin_unlock(&lock, key);
 
-	return cycles * 2U * DT_INST_PROP(0, prescaler);
+	/* Truncate to 32 bits only after scaling, not before: total_cycles is
+	 * uint64_t specifically so it never wraps, and this API's contract is
+	 * to wrap at the full 32-bit boundary, not at a scale-dependent one.
+	 */
+	return (uint32_t)(cycles * 2U * DT_INST_PROP(0, prescaler));
 }
 
 uint32_t sys_clock_elapsed(void)
@@ -159,10 +163,23 @@ void sys_clock_set_timeout(uint32_t ticks, bool idle)
 			break;
 		}
 
-		/* check if it is K_TICKS_FOREVER, is so set to max cycles */
-		next_count = (ticks == K_TICKS_FOREVER)
-				     ? MAX_TIMER_CLOCK_CYCLES
-				     : (uint32_t)((uint32_t)(ticks * TIMER1_CYCLES_PER_TICK) + 1U);
+		/* check if it is K_TICKS_FOREVER, is so set to max cycles.
+		 * Compute the requested period in 64 bits first and clamp it:
+		 * ticks * TIMER1_CYCLES_PER_TICK can exceed UINT32_MAX for
+		 * large (but finite) timeout requests, and a plain 32-bit
+		 * multiply would silently wrap, programming the hardware
+		 * period register with a bogus, much shorter value.
+		 */
+		if (ticks == K_TICKS_FOREVER) {
+			next_count = MAX_TIMER_CLOCK_CYCLES;
+		} else {
+			uint64_t requested_cycles =
+				(uint64_t)ticks * TIMER1_CYCLES_PER_TICK + 1U;
+
+			next_count = (requested_cycles > MAX_TIMER_CLOCK_CYCLES)
+					     ? MAX_TIMER_CLOCK_CYCLES
+					     : (uint32_t)requested_cycles;
+		}
 
 		key = k_spin_lock(&lock);
 		total_cycles = total_cycles + (uint64_t)*tmr_reg;
