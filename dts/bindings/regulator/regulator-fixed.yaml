@@ -23,6 +23,10 @@ properties:
   regulator-name:
     required: true
 
+  vin-supply:
+    type: phandle
+    description: Optional upstream regulator supplying the input voltage.
+
   enable-gpios:
     min-len: 1
     max-len: 1
