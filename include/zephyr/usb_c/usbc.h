@@ -332,18 +332,26 @@ typedef int (*policy_cb_src_en_t)(const struct device *dev, bool en);
 /**
  * @brief Start the USB-C Subsystem
  *
+ * Requests made with usbc_request() that the port has not handled yet are
+ * discarded.
+ *
  * @param dev Runtime device structure
  *
  * @retval 0 on success
+ * @retval -EBUSY if the port's request queue is full
  */
 int usbc_start(const struct device *dev);
 
 /**
  * @brief Suspend the USB-C Subsystem
  *
+ * Requests made with usbc_request() that the port has not handled yet are
+ * discarded.
+ *
  * @param dev Runtime device structure
  *
  * @retval 0 on success
+ * @retval -EBUSY if the port's request queue is full
  */
 int usbc_suspend(const struct device *dev);
 
@@ -354,6 +362,7 @@ int usbc_suspend(const struct device *dev);
  * @param req request
  *
  * @retval 0 on success
+ * @retval -EBUSY if the port's request queue is full
  */
 int usbc_request(const struct device *dev, const enum usbc_policy_request_t req);
 
