@@ -1306,7 +1306,8 @@ extern const struct net_buf_data_alloc net_buf_heap_alloc;
  * extern declaration.
  *
  * The data payload of the buffers will be allocated from the heap using
- * k_malloc, so CONFIG_HEAP_MEM_POOL_SIZE must be set to a positive value.
+ * k_aligned_alloc, so CONFIG_HEAP_MEM_POOL_SIZE must be set to a positive
+ * value. The data of a new buffer is aligned for any type (max_align_t).
  * This kind of pool does not support blocking on the data allocation, so
  * the timeout passed to net_buf_alloc will be always treated as K_NO_WAIT
  * when trying to allocate the data. This means that allocation failures,

@@ -158,8 +158,9 @@ The pool type determines where the data of its buffers comes from:
        multiple of it. A request for less than ``align`` bytes fails,
        unless it is for no data at all.
    * - :c:macro:`NET_BUF_POOL_HEAP_DEFINE`
-     - The system heap, through :c:func:`k_malloc`. Needs
-       :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
+     - The system heap, through :c:func:`k_aligned_alloc`. Needs
+       :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`. The data of a new
+       buffer is aligned for any type (``max_align_t``).
      - The size requested for each buffer. Never waits: fails at once when
        the heap is exhausted.
 
