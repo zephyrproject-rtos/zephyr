@@ -279,6 +279,12 @@ void prl_send_ctrl_msg(const struct device *dev, const enum pd_packet_type type,
 	prl_tx->msg_type = msg;
 	/* control message. set data len to zero */
 	prl_tx->emsg.len = 0;
+	/*
+	 * emsg.header still holds the header of the last message sent, and
+	 * get_sop_star_header() keeps its extended bit. Clear it, or a
+	 * message sent after an Extended Message would go out as one too.
+	 */
+	prl_tx->emsg.header.extended = 0;
 
 	atomic_set_bit(&prl_tx->flags, PRL_FLAGS_MSG_XMIT);
 }
@@ -300,6 +306,8 @@ void prl_send_data_msg(const struct device *dev, const enum pd_packet_type type,
 	prl_tx->emsg.type = type;
 	/* set message type */
 	prl_tx->msg_type = msg;
+	/* Not an Extended Message; see prl_send_ctrl_msg() */
+	prl_tx->emsg.header.extended = 0;
 
 	atomic_set_bit(&prl_tx->flags, PRL_FLAGS_MSG_XMIT);
 }
@@ -588,8 +596,37 @@ static uint16_t get_sop_star_header(const struct device *dev)
 	header.specification_revision = data->rev[prl_tx->emsg.type];
 	header.port_power_role = is_sop_packet ? pe_get_power_role(dev) : pe_get_cable_plug(dev);
 	header.message_id = prl_tx->msg_id_counter[prl_tx->emsg.type];
-	header.number_of_data_objects = PD_CONVERT_BYTES_TO_PD_HEADER_COUNT(prl_tx->emsg.len);
-	header.extended = false;
+
+	/*
+	 * A caller marks an Extended Message by setting the extended bit in
+	 * emsg.header before queueing it. Every other field is regenerated
+	 * here, so that bit is the only part of the caller's header that
+	 * survives. emsg.data then holds the two byte Extended Message Header
+	 * followed by the payload, and emsg.len covers both.
+	 */
+	header.extended = prl_tx->emsg.header.extended;
+
+	if (header.extended) {
+		/*
+		 * Extended Messages are padded out to a whole number of data
+		 * objects, and the padding is zero. tcpci_tcpm_transmit_data()
+		 * sets TX_BYTE_CNT from this field but writes emsg.len bytes,
+		 * so emsg.len has to cover the padding too; otherwise the TCPC
+		 * sends whatever its buffer last held in its place.
+		 */
+		uint32_t objects = DIV_ROUND_UP(prl_tx->emsg.len, sizeof(uint32_t));
+		uint32_t padded = objects * sizeof(uint32_t);
+
+		if (padded > prl_tx->emsg.len && padded <= sizeof(prl_tx->emsg.data)) {
+			memset(&prl_tx->emsg.data[prl_tx->emsg.len], 0, padded - prl_tx->emsg.len);
+			prl_tx->emsg.len = padded;
+		}
+
+		header.number_of_data_objects = objects;
+	} else {
+		header.number_of_data_objects =
+			PD_CONVERT_BYTES_TO_PD_HEADER_COUNT(prl_tx->emsg.len);
+	}
 
 	return header.raw_value;
 }
