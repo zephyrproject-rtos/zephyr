@@ -110,6 +110,13 @@ static void pe_repeat_after_wait(const struct device *dev)
 	    usbc_timer_expired(&pe->pd_t_dr_swap_wait)) {
 		atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP);
 		pe->dpm_request = REQUEST_PE_DR_SWAP;
+		return;
+	}
+
+	if (atomic_test_bit(pe->flags, PE_FLAGS_WAIT_POWER_ROLE_SWAP) &&
+	    usbc_timer_expired(&pe->pd_t_pr_swap_wait)) {
+		atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_POWER_ROLE_SWAP);
+		pe->dpm_request = REQUEST_PE_PR_SWAP;
 	}
 }
 
@@ -134,6 +141,14 @@ bool common_dpm_requests(const struct device *dev)
 		if (pe->dpm_request == REQUEST_PE_DR_SWAP) {
 			pe_set_state(dev, PE_DRS_SEND_SWAP);
 			return true;
+#ifdef CONFIG_USBC_CSM_DRP
+		} else if (pe->dpm_request == REQUEST_PE_PR_SWAP) {
+			/* Which family applies depends on the role being left. */
+			pe_set_state(dev, (pe->power_role == TC_ROLE_SOURCE)
+						  ? PE_PRS_SRC_SNK_SEND_SWAP
+						  : PE_PRS_SNK_SRC_SEND_SWAP);
+			return true;
+#endif /* CONFIG_USBC_CSM_DRP */
 		} else if (pe->dpm_request == REQUEST_PE_SOFT_RESET_SEND) {
 			pe_set_state(dev, PE_SEND_SOFT_RESET);
 			return true;
@@ -203,6 +218,7 @@ static void pe_init(const struct device *dev)
 	usbc_timer_init(&pe->pd_t_safe_0v, PD_T_SAFE_0V_MAX_MS);
 	usbc_timer_init(&pe->pd_t_chunking_not_supported, PD_T_CHUNKING_NOT_SUPPORTED_NOM_MS);
 	usbc_timer_init(&pe->pd_t_dr_swap_wait, PD_T_AMS_REPEAT_MIN_MS);
+	usbc_timer_init(&pe->pd_t_pr_swap_wait, PD_T_AMS_REPEAT_MIN_MS);
 
 	/* Initialize common counters */
 	pe->hard_reset_counter = 0;
@@ -884,10 +900,93 @@ bool policy_change_src_caps(const struct device *dev)
 
 #endif /* CONFIG_USBC_CSM_SUPPORTS_SOURCE */
 
+#ifdef CONFIG_USBC_CSM_DRP
+/**
+ * @brief PE_PRS_SRC_SNK_Send_Swap and PE_PRS_SNK_SRC_Send_Swap
+ *
+ * The initiating half. Both directions are identical up to which state the
+ * Accept leads into, so they share a run handler. The SenderResponseTimer is
+ * handled by the parent state, which returns to Ready on expiry.
+ */
+static void pe_prs_send_swap_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	LOG_INF("PE_PRS_Send_Swap");
+
+	/* This one supersedes a PR_Swap waiting to be sent again */
+	atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_POWER_ROLE_SWAP);
+	pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_PR_SWAP);
+}
+
+static enum smf_state_result pe_prs_send_swap_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_rx_t *prl_rx = data->prl_rx;
+	bool from_source = (pe_get_state(dev) == PE_PRS_SRC_SNK_SEND_SWAP);
+	union pd_header header;
+
+	/*
+	 * A message arrived before PR_Swap went out. Nothing has moved, so
+	 * return to Ready, which handles that message.
+	 */
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)) {
+		policy_notify(dev, MSG_DISCARDED);
+		pe_set_state(dev, from_source ? PE_SRC_READY : PE_SNK_READY);
+		return SMF_EVENT_PROPAGATE;
+	}
+
+	/*
+	 * A PR_Swap that is not sent after retries is followed by a Soft
+	 * Reset, as any Message is (8.3.3.4.1.1).
+	 */
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
+		policy_notify(dev, PROTOCOL_ERROR);
+		pe_send_soft_reset(dev, PD_PACKET_SOP);
+		return SMF_EVENT_PROPAGATE;
+	}
+
+	if (!atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_RECEIVED)) {
+		return SMF_EVENT_PROPAGATE;
+	}
+
+	header = prl_rx->emsg.header;
+
+	if (received_control_message(dev, header, PD_CTRL_ACCEPT)) {
+		/*
+		 * Only now, because until the partner agrees nothing has
+		 * moved and the Type-C layer must keep behaving normally.
+		 */
+		atomic_set_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
+		pe_set_state(dev, from_source ? PE_PRS_SRC_SNK_TRANSITION_TO_OFF
+					      : PE_PRS_SNK_SRC_TRANSITION_TO_OFF);
+	} else if (received_control_message(dev, header, PD_CTRL_REJECT)) {
+		policy_notify(dev, MSG_REJECTED_RECEIVED);
+		pe_set_state(dev, from_source ? PE_SRC_READY : PE_SNK_READY);
+	} else if (received_control_message(dev, header, PD_CTRL_WAIT)) {
+		/*
+		 * Inform the Device Policy Manager that the Power Role Swap
+		 * needs to Wait, and send it again later if it asks for that.
+		 */
+		if (policy_wait_notify(dev, WAIT_POWER_ROLE_SWAP)) {
+			atomic_set_bit(pe->flags, PE_FLAGS_WAIT_POWER_ROLE_SWAP);
+			usbc_timer_start(&pe->pd_t_pr_swap_wait);
+		}
+		pe_set_state(dev, from_source ? PE_SRC_READY : PE_SNK_READY);
+	} else {
+		pe_set_state(dev, from_source ? PE_SRC_READY : PE_SNK_READY);
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
 /*
- * Power Role Swap, PD 3.1 8.3.3.6. Responder only: these are reached when the
- * partner sends PR_Swap, and nothing here originates one. That is deliberate:
- * it sidesteps the question of both ends asking at once.
+ * Power Role Swap, PD 3.1 8.3.3.6. These are reached when the partner sends
+ * PR_Swap, or from PE_PRS_SRC_SNK_Send_Swap or PE_PRS_SNK_SRC_Send_Swap once
+ * the partner has accepted ours.
  *
  * The sequence runs with PE_FLAGS_PR_SWAP_IN_PROGRESS set throughout, because
  * it takes VBUS away and crosses the terminations over while the partner stays
@@ -896,7 +995,6 @@ bool policy_change_src_caps(const struct device *dev)
  * ends, and a Soft Reset during the swap becomes Error Recovery.
  */
 
-#ifdef CONFIG_USBC_CSM_DRP
 /**
  * @brief PE_PRS_SRC_SNK_Evaluate_Swap Entry state
  *
@@ -909,6 +1007,9 @@ static void pe_prs_src_snk_evaluate_swap_entry(void *obj)
 	const struct device *dev = pe->dev;
 
 	LOG_INF("PE_PRS_SRC_SNK_Evaluate_Swap");
+
+	/* The partner's PR_Swap makes one waiting to be sent again moot */
+	atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_POWER_ROLE_SWAP);
 
 	if (policy_check(dev, CHECK_POWER_ROLE_SWAP)) {
 		atomic_set_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
@@ -1127,6 +1228,9 @@ static void pe_prs_snk_src_evaluate_swap_entry(void *obj)
 	const struct device *dev = pe->dev;
 
 	LOG_INF("PE_PRS_SNK_SRC_Evaluate_Swap");
+
+	/* The partner's PR_Swap makes one waiting to be sent again moot */
+	atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_POWER_ROLE_SWAP);
 
 	if (policy_check(dev, CHECK_POWER_ROLE_SWAP)) {
 		atomic_set_bit(pe->flags, PE_FLAGS_PR_SWAP_IN_PROGRESS);
@@ -1735,6 +1839,20 @@ static enum smf_state_result pe_sender_response_run(void *obj)
 		 * Handle Sender Response Timeouts
 		 */
 		switch (current_state) {
+#ifdef CONFIG_USBC_CSM_DRP
+		/*
+		 * A Power Role Swap the partner never answered. Nothing has
+		 * moved yet, so returning to Ready is enough.
+		 */
+		case PE_PRS_SRC_SNK_SEND_SWAP:
+			LOG_INF("no answer to PR_Swap");
+			pe_set_state(dev, PE_SRC_READY);
+			break;
+		case PE_PRS_SNK_SRC_SEND_SWAP:
+			LOG_INF("no answer to PR_Swap");
+			pe_set_state(dev, PE_SNK_READY);
+			break;
+#endif /* CONFIG_USBC_CSM_DRP */
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
 		/* Sink states */
 		case PE_SNK_SELECT_CAPABILITY:
@@ -2015,6 +2133,18 @@ static const struct smf_state pe_states[PE_STATE_COUNT] = {
 		NULL,
 		NULL),
 #ifdef CONFIG_USBC_CSM_DRP
+	[PE_PRS_SRC_SNK_SEND_SWAP] = SMF_CREATE_STATE(
+		pe_prs_send_swap_entry,
+		pe_prs_send_swap_run,
+		NULL,
+		&pe_states[PE_SENDER_RESPONSE_PARENT],
+		NULL),
+	[PE_PRS_SNK_SRC_SEND_SWAP] = SMF_CREATE_STATE(
+		pe_prs_send_swap_entry,
+		pe_prs_send_swap_run,
+		NULL,
+		&pe_states[PE_SENDER_RESPONSE_PARENT],
+		NULL),
 	[PE_PRS_SRC_SNK_EVALUATE_SWAP] = SMF_CREATE_STATE(
 		pe_prs_src_snk_evaluate_swap_entry,
 		pe_prs_src_snk_evaluate_swap_run,
