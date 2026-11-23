@@ -23,6 +23,7 @@
 		zephyr,flash = &flash0;
 		zephyr,sram = &axisram_1234;
 		zephyr,crc = &crc;
+		zephyr,entropy = &rng;
 	};
 
 	cpus {
@@ -826,6 +827,15 @@
 
 		/* AHB2 peripherals: CORDIC/FMAC (not supported yet) */
 		/* AHB3 peripherals */
+		rng: rng@48020000 {
+			compatible = "st,stm32-rng";
+			reg = <0x48020000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 0)>,
+				 <&rcc STM32_SRC_HSI48 NO_SEL>;
+			interrupts = <37 0>;
+			status = "disabled";
+		};
+
 		adc12_common: adc@48026000 {
 			compatible = "st,stm32n6-adc", "st,stm32-adc";
 			reg = <0x48026000 0x100>;
