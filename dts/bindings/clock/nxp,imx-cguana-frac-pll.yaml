@@ -21,7 +21,7 @@ description: |
 
 compatible: "nxp,imx-cguana-frac-pll"
 
-include: [base.yaml]
+include: [base.yaml, power.yaml]
 
 properties:
   reg:
