@@ -60,12 +60,59 @@ struct protocol_layer_rch_t {
 	struct pd_msg emsg;
 	/** Sequence number of the Chunk Request this handler is waiting on */
 	uint8_t tx_seq;
+	/** The Chunk Request has been queued; it may have to wait for the slot */
+	bool request_queued;
 
 	/* Timers */
 
 	/** tChunkSenderResponse timer */
 	struct usbc_timer_t pd_t_chunk_sender_response;
 	/** Bounds the wait for a Chunk Request to be sent */
+	struct usbc_timer_t pd_t_tx;
+};
+
+/**
+ * @brief Chunked Tx Handler State Machine Object
+ *
+ * Splits an Extended Message into chunks of at most
+ * PD_MAX_EXTENDED_MSG_CHUNK_LEN payload bytes and sends one per Chunk Request
+ * from the receiver.
+ * See Chunked Tx Handler, USB PD Specification Revision 3.1, 6.11.2.1.3.
+ */
+struct protocol_layer_tch_t {
+	/** state machine context */
+	struct smf_ctx ctx;
+	/** Port device */
+	const struct device *dev;
+	/** state machine flags */
+	atomic_t flags;
+	/** Chunk Number to place in the next chunk */
+	uint16_t chunk_number_to_send;
+	/** Chunk Number carried by the most recent Chunk Request */
+	uint16_t chunk_number_requested;
+	/** Payload bytes handed to the Protocol Layer so far */
+	uint32_t num_bytes_sent;
+	/** Total payload bytes in the message being sent */
+	uint32_t data_size;
+	/** Message type of the extended message being sent */
+	uint8_t msg_type;
+	/** Packet type of the extended message being sent */
+	enum pd_packet_type pkt_type;
+	/** Staged payload, without the Extended Message Header */
+	uint8_t payload[PD_MAX_EXTENDED_MSG_LEN];
+	/** Sequence number of the chunk this handler is waiting on */
+	uint8_t tx_seq;
+	/**
+	 * Makes staging a message, on the caller's thread, one step against
+	 * another caller and against taking it back on reset
+	 */
+	struct k_spinlock lock;
+
+	/* Timers */
+
+	/** tChunkSenderRequest timer */
+	struct usbc_timer_t pd_t_chunk_sender_request;
+	/** Bounds the wait for a chunk to be sent */
 	struct usbc_timer_t pd_t_tx;
 };
 
@@ -78,6 +125,8 @@ struct protocol_layer_rch_t {
 struct prl_chunk_tx {
 	/** True while the chunk is waiting to be sent */
 	bool pending;
+	/** True if the Chunked Tx Handler queued it, false for the Chunked Rx Handler */
+	bool from_tch;
 	/** Packet type */
 	enum pd_packet_type type;
 	/** Extended Message type */
@@ -239,6 +288,29 @@ void prl_send_ctrl_msg(const struct device *dev, const enum pd_packet_type type,
  */
 void prl_send_data_msg(const struct device *dev, const enum pd_packet_type type,
 		       const enum pd_data_msg_type msg);
+
+/**
+ * @brief Instructs the Protocol Layer to send a Power Delivery Extended Message
+ *
+ * The message is chunked as needed and transmitted one chunk per Chunk Request
+ * from the receiver. Its outcome is not reported to the Policy Engine, which
+ * does not own it: a completion or error from this message could otherwise be
+ * taken for one of its own.
+ *
+ * @param dev Pointer to the device structure for the driver instance
+ * @param type The port partner to send this message to
+ * @param msg The extended message type to send
+ * @param data Payload, without the Extended Message Header
+ * @param len Number of payload bytes
+ *
+ * @retval 0 on success
+ * @retval -EBUSY while a previous message occupies the Chunked Tx Handler,
+ *	   which it leaves just before its outcome is reported
+ * @retval -EMSGSIZE if the payload exceeds PD_MAX_EXTENDED_MSG_LEN
+ * @retval -ENOTCONN if the Protocol Layer is not running, as when detached
+ */
+int prl_send_ext_data_msg(const struct device *dev, const enum pd_packet_type type,
+			  const enum pd_ext_msg_type msg, const uint8_t *data, uint32_t len);
 
 /**
  * @brief Instructs the Protocol Layer to execute a hard reset
