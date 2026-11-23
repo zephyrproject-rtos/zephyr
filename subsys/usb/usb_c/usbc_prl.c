@@ -6,6 +6,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/smf.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/usb_c/usbc.h>
 #include <zephyr/drivers/usb_c/usbc_pd.h>
 #include <zephyr/logging/log.h>
@@ -54,6 +55,26 @@ enum prl_flags {
 	PRL_FLAGS_SINK_NG = 9,
 	/** Flag to note a message has been received */
 	PRL_FLAGS_RX_COMPLETE = 10,
+	/**
+	 * Flag to note the pending transmission belongs to the chunking
+	 * handlers. Chunks and Chunk Requests are internal to them, so the
+	 * Policy Engine must not be told each one was sent; only the handler
+	 * knows when the whole Extended Message is done.
+	 */
+	PRL_FLAGS_TX_CHUNK = 11,
+};
+
+/**
+ * @brief Outcome of a chunk transmission, forwarded to the handler that
+ *	  queued it. The order matches the *_FLAGS_TX_* flags of the handlers.
+ */
+enum prl_chunk_tx_result {
+	/** GoodCRC received */
+	PRL_CHUNK_TX_DONE,
+	/** Not acknowledged, or the transmission failed or timed out */
+	PRL_CHUNK_TX_ERROR,
+	/** Discarded because a message arrived first */
+	PRL_CHUNK_TX_DISCARDED,
 };
 
 /**
@@ -106,8 +127,75 @@ enum usbc_prl_hr_state_t {
 	PRL_HR_STATE_COUNT
 };
 
+#ifdef CONFIG_USBC_CHUNKING
+/**
+ * @brief Chunked Rx Handler Flags
+ */
+enum rch_flags {
+	/** A chunk arrived from the Protocol Layer */
+	RCH_FLAGS_MSG_RECEIVED = 0,
+	/** The Chunk Request was sent (PRL_CHUNK_TX_DONE) */
+	RCH_FLAGS_TX_DONE = 1,
+	/** The Chunk Request failed (PRL_CHUNK_TX_ERROR) */
+	RCH_FLAGS_TX_ERROR = 2,
+	/** The Chunk Request was discarded (PRL_CHUNK_TX_DISCARDED) */
+	RCH_FLAGS_TX_DISCARDED = 3,
+};
+
+/**
+ * @brief Chunked Rx Handler States
+ *	  See Figure 6-56 Chunked Rx Handler State Diagram
+ */
+enum usbc_prl_rch_state_t {
+	/** RCH_Wait_For_Message_From_Protocol_Layer */
+	RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER,
+	/** RCH_Processing_Extended_Message */
+	RCH_PROCESSING_EXTENDED_MESSAGE,
+	/** RCH_Requesting_Chunk */
+	RCH_REQUESTING_CHUNK,
+	/** RCH_Waiting_Chunk */
+	RCH_WAITING_CHUNK,
+	/** RCH_Report_Error */
+	RCH_REPORT_ERROR,
+
+	/** Number of RCH States */
+	RCH_STATE_COUNT
+};
+#endif /* CONFIG_USBC_CHUNKING */
+
 static const struct smf_state prl_tx_states[PRL_TX_STATE_COUNT];
 static const struct smf_state prl_hr_states[PRL_HR_STATE_COUNT];
+#ifdef CONFIG_USBC_CHUNKING
+static const struct smf_state prl_rch_states[RCH_STATE_COUNT];
+static void prl_chunk_soft_reset(const struct device *dev, enum pd_packet_type type);
+static void prl_rch_set_state(const struct device *dev, const enum usbc_prl_rch_state_t state);
+static void prl_chunk_reset(const struct device *dev);
+static bool prl_chunk_tx_forward(const struct device *dev, enum prl_chunk_tx_result result);
+static bool prl_chunk_tx_take(const struct device *dev);
+
+/*
+ * How long a chunking handler waits for its own transmission to finish. The
+ * Tx state machine has its own tTxTimeout and normally reports first; this is
+ * a backstop, so that a lost completion cannot leave the handler waiting for
+ * good.
+ */
+#define PRL_CHUNK_TX_TIMEOUT_MS (2 * PD_T_TX_TIMEOUT_MS)
+#else
+static bool prl_chunk_tx_forward(const struct device *dev, enum prl_chunk_tx_result result)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(result);
+
+	return false;
+}
+
+static bool prl_chunk_tx_take(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+
+	return false;
+}
+#endif
 
 #ifdef CONFIG_USBC_LOG_PD_MSG_NAMES
 /**
@@ -218,6 +306,15 @@ void prl_subsys_init(const struct device *dev)
 	/* Initialize the state machines */
 	smf_set_initial(SMF_CTX(prl_hr), &prl_hr_states[PRL_HR_SUSPEND]);
 	smf_set_initial(SMF_CTX(prl_tx), &prl_tx_states[PRL_TX_SUSPEND]);
+
+#ifdef CONFIG_USBC_CHUNKING
+	data->prl_rch->dev = dev;
+	usbc_timer_init(&data->prl_rch->pd_t_chunk_sender_response,
+			PD_T_CHUNK_SENDER_RESPONSE_NOM_MS);
+	usbc_timer_init(&data->prl_rch->pd_t_tx, PRL_CHUNK_TX_TIMEOUT_MS);
+	smf_set_initial(SMF_CTX(data->prl_rch),
+			&prl_rch_states[RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER]);
+#endif
 }
 
 /**
@@ -357,6 +454,11 @@ void prl_suspend(const struct device *dev)
 	 */
 	prl_tx_set_state(dev, PRL_TX_SUSPEND);
 	prl_hr_set_state(dev, PRL_HR_SUSPEND);
+
+#ifdef CONFIG_USBC_CHUNKING
+	/* Detached: no transfer can carry on */
+	prl_chunk_reset(dev);
+#endif
 }
 
 /**
@@ -425,6 +527,11 @@ void prl_run(const struct device *dev)
 						      PRL_FLAGS_RX_COMPLETE)) {
 				prl_rx_wait_for_phy_message(dev);
 			}
+
+#ifdef CONFIG_USBC_CHUNKING
+			/* Run the Chunked Rx Handler */
+			smf_run_state(SMF_CTX(data->prl_rch));
+#endif
 
 			/* Run Protocol Layer Message Tx state machine */
 			smf_run_state(SMF_CTX(prl_tx));
@@ -741,6 +848,11 @@ static void prl_init(const struct device *dev)
 	for (i = 0; i < NUM_SOP_STAR_TYPES; i++) {
 		prl_rx->msg_id[i] = -1;
 	}
+
+#ifdef CONFIG_USBC_CHUNKING
+	/* Abandon any transfer that was in progress */
+	prl_chunk_reset(dev);
+#endif
 }
 
 /**
@@ -769,10 +881,23 @@ static void prl_tx_wait_for_message_request_entry(void *obj)
 {
 	struct protocol_layer_tx_t *prl_tx = (struct protocol_layer_tx_t *)obj;
 
+	/*
+	 * A message the Policy Engine queued while a chunk was being sent has
+	 * not been sent yet. Only chunking makes that possible: the Policy
+	 * Engine otherwise waits for each message to complete before it queues
+	 * the next.
+	 */
+	const bool pe_msg_waiting = atomic_test_bit(&prl_tx->flags, PRL_FLAGS_TX_CHUNK) &&
+				    atomic_test_bit(&prl_tx->flags, PRL_FLAGS_MSG_XMIT);
+
 	LOG_INF("PRL_Tx_Wait_for_Message_Request");
 
 	/* Clear outstanding messages */
 	atomic_clear(&prl_tx->flags);
+
+	if (pe_msg_waiting) {
+		atomic_set_bit(&prl_tx->flags, PRL_FLAGS_MSG_XMIT);
+	}
 }
 
 /**
@@ -841,6 +966,13 @@ static enum smf_state_result prl_tx_wait_for_message_request_run(void *obj)
 		}
 		return SMF_EVENT_PROPAGATE;
 	}
+
+	/* A chunk queued by one of the chunking handlers, once the Policy Engine is served */
+	if (prl_chunk_tx_take(dev)) {
+		prl_tx_construct_message(dev);
+		prl_tx_set_state(dev, PRL_TX_WAIT_FOR_PHY_RESPONSE);
+	}
+
 	return SMF_EVENT_PROPAGATE;
 }
 
@@ -873,6 +1005,10 @@ static void prl_tx_layer_reset_for_transmit_entry(void *obj)
 		 * clear the MessageID here.
 		 */
 		prl_rx->msg_id[prl_tx->emsg.type] = -1;
+
+#ifdef CONFIG_USBC_CHUNKING
+		prl_chunk_soft_reset(dev, prl_tx->emsg.type);
+#endif
 	}
 
 	/* NOTE: PRL_Tx_Construct_Message State embedded here */
@@ -902,15 +1038,25 @@ static enum smf_state_result prl_tx_wait_for_phy_response_run(void *obj)
 	/* Wait until TX is complete */
 	if (atomic_test_and_clear_bit(&prl_tx->flags, PRL_FLAGS_TX_DISCARDED)) {
 		/* NOTE: PRL_TX_DISCARD_MESSAGE State embedded here. */
-		/* Inform Policy Engine Message was discarded */
-		pe_report_discard(dev);
+		/*
+		 * Inform Policy Engine Message was discarded, or the chunking
+		 * handler if the message was one of its chunks
+		 */
+		if (!prl_chunk_tx_forward(dev, PRL_CHUNK_TX_DISCARDED)) {
+			pe_report_discard(dev);
+		}
 		prl_tx_set_state(dev, PRL_TX_PHY_LAYER_RESET);
 		return SMF_EVENT_PROPAGATE;
 	}
 	if (atomic_test_bit(&prl_tx->flags, PRL_FLAGS_TX_COMPLETE)) {
 		/* NOTE: PRL_TX_Message_Sent State embedded here. */
-		/* Inform Policy Engine Message was sent */
-		pe_message_sent(dev);
+		/*
+		 * Inform Policy Engine Message was sent, or the chunking
+		 * handler if the message was one of its chunks
+		 */
+		if (!prl_chunk_tx_forward(dev, PRL_CHUNK_TX_DONE)) {
+			pe_message_sent(dev);
+		}
 		/*
 		 * This event reduces the time of informing the policy engine
 		 * of the transmission by one state machine cycle
@@ -923,8 +1069,13 @@ static enum smf_state_result prl_tx_wait_for_phy_response_run(void *obj)
 		 * NOTE: PRL_Tx_Transmission_Error State embedded
 		 * here.
 		 */
-		/* Report Error To Policy Engine */
-		pe_report_error(dev, ERR_XMIT, prl_tx->last_xmit_type);
+		/*
+		 * Report Error To Policy Engine, or to the chunking handler,
+		 * which reports it in turn
+		 */
+		if (!prl_chunk_tx_forward(dev, PRL_CHUNK_TX_ERROR)) {
+			pe_report_error(dev, ERR_XMIT, prl_tx->last_xmit_type);
+		}
 		prl_tx_set_state(dev, PRL_TX_WAIT_FOR_MESSAGE_REQUEST);
 		return SMF_EVENT_PROPAGATE;
 	}
@@ -1207,6 +1358,11 @@ static void prl_hr_reset_layer_entry(void *obj)
 		prl_tx->msg_id_counter[i] = 0;
 	}
 
+#ifdef CONFIG_USBC_CHUNKING
+	/* A Hard Reset abandons any chunked transfer in progress */
+	prl_chunk_reset(dev);
+#endif
+
 	/* Disable RX */
 	tcpc_set_rx_enable(tcpc, false);
 
@@ -1398,6 +1554,10 @@ static void prl_rx_wait_for_phy_message(const struct device *dev)
 		/* Clear stored MessageID value */
 		prl_rx->msg_id[pkt_type] = -1;
 
+#ifdef CONFIG_USBC_CHUNKING
+		prl_chunk_soft_reset(dev, pkt_type);
+#endif
+
 		/*
 		 * Protocol Layer message transmission transitions to
 		 * PRL_Tx_PHY_Layer_Reset state
@@ -1428,8 +1588,20 @@ static void prl_rx_wait_for_phy_message(const struct device *dev)
 		/* Don't discard message if a PING was received */
 		if ((num_data_objs > 0) || (msg_type != PD_CTRL_PING)) {
 			/* Only discard message if received from SOP */
-			if (pkt_type == PD_PACKET_SOP) {
+			if (pkt_type == PD_PACKET_SOP &&
+			    atomic_test_bit(&prl_tx->flags, PRL_FLAGS_TX_CHUNK)) {
+				/*
+				 * The pending message is the Policy Engine's,
+				 * waiting behind a chunk that is being sent.
+				 * PRL_FLAGS_TX_DISCARDED would be taken as the
+				 * chunk's, so discard the waiting message here.
+				 */
+				atomic_clear_bit(&prl_tx->flags, PRL_FLAGS_MSG_XMIT);
+				pe_report_discard(dev);
+			} else if (pkt_type == PD_PACKET_SOP) {
 				atomic_set_bit(&prl_tx->flags, PRL_FLAGS_TX_DISCARDED);
+			} else {
+				/* Not from SOP: the pending message stands */
 			}
 		}
 	}
@@ -1437,9 +1609,451 @@ static void prl_rx_wait_for_phy_message(const struct device *dev)
 	/* Store Message Id */
 	prl_rx->msg_id[pkt_type] = msid;
 
+#ifdef CONFIG_USBC_CHUNKING
+	/*
+	 * Every Extended Message goes to the Chunked Rx Handler, including one
+	 * that arrives complete in a single chunk. The handler strips the
+	 * Extended Message Header and passes the payload up, so a consumer
+	 * sees the same shape however many chunks were involved.
+	 */
+	if (rx_emsg->header.extended) {
+		if (rx_emsg->len < sizeof(uint16_t)) {
+			/* Too short to hold even the Extended Message Header */
+			LOG_WRN("Dropping a %u byte Extended Message", rx_emsg->len);
+			return;
+		}
+
+		atomic_set_bit(&data->prl_rch->flags, RCH_FLAGS_MSG_RECEIVED);
+
+		/*
+		 * Returning here skips pe_message_received(), which is where a
+		 * normal message asks the stack for one more lap. Without this
+		 * every chunk would wait out a full
+		 * CONFIG_USBC_STATE_MACHINE_CYCLE_TIME before being looked at.
+		 */
+		usbc_bypass_next_sleep(dev);
+		return;
+	}
+#endif /* CONFIG_USBC_CHUNKING */
+
 	/* Pass message to Policy Engine */
 	pe_message_received(dev);
 }
+
+#ifdef CONFIG_USBC_CHUNKING
+/**
+ * @brief Payload bytes carried by a chunk, excluding the Extended Message Header
+ */
+static uint32_t rch_chunk_payload_len(const struct pd_msg *msg)
+{
+	if (msg->len < sizeof(uint16_t)) {
+		return 0;
+	}
+
+	return MIN(msg->len - sizeof(uint16_t), PD_MAX_EXTENDED_MSG_CHUNK_LEN);
+}
+
+/**
+ * @brief Queue a Chunk Request for the next chunk.
+ *
+ * A Chunk Request is an Extended Message carrying nothing but its Extended
+ * Message Header, with Request Chunk set and Data Size zero.
+ *
+ * The request waits in prl_tx->chunk, not in prl_tx->emsg: the Policy Engine
+ * builds its messages in emsg directly and can queue one at any time, since
+ * receiving a chunked message does not take it out of its Ready state. The Tx
+ * state machine copies the request into emsg when it is idle and no Policy
+ * Engine message is waiting (see prl_chunk_tx_take()), and forwards its
+ * outcome to this handler (see prl_chunk_tx_forward()).
+ *
+ * @note The specification routes this through the Chunked Tx Handler, which
+ *	 the next commit adds.
+ *
+ * @retval 0 on success
+ * @retval -EBUSY if a chunk is already waiting
+ */
+static int rch_send_chunk_request(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_rch_t *rch = data->prl_rch;
+	struct prl_chunk_tx *chunk = &data->prl_tx->chunk;
+	union pd_ext_header ext_header = {
+		.chunked = 1,
+		.request_chunk = 1,
+		.chunk_number = rch->chunk_number_expected,
+		.data_size = 0,
+	};
+
+	if (chunk->pending) {
+		return -EBUSY;
+	}
+
+	/* Forget the outcome of the previous request */
+	atomic_clear_bit(&rch->flags, RCH_FLAGS_TX_DONE);
+	atomic_clear_bit(&rch->flags, RCH_FLAGS_TX_ERROR);
+	atomic_clear_bit(&rch->flags, RCH_FLAGS_TX_DISCARDED);
+
+	chunk->type = rch->pkt_type;
+	chunk->msg_type = rch->msg_type;
+	sys_put_le16(ext_header.raw_value, chunk->data);
+	chunk->len = sizeof(uint16_t);
+	chunk->seq = chunk->next_seq++;
+	rch->tx_seq = chunk->seq;
+	chunk->pending = true;
+
+	usbc_bypass_next_sleep(dev);
+
+	return 0;
+}
+
+/**
+ * @brief Move a waiting chunk into emsg for transmission.
+ *
+ * Called by the Tx state machine when it is idle and the Policy Engine has
+ * nothing queued.
+ *
+ * @retval true if a chunk was waiting and is now in emsg
+ * @retval false if no chunk was waiting
+ */
+static bool prl_chunk_tx_take(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_tx_t *prl_tx = data->prl_tx;
+	struct prl_chunk_tx *chunk = &prl_tx->chunk;
+
+	if (!chunk->pending) {
+		return false;
+	}
+
+	prl_tx->emsg.type = chunk->type;
+	prl_tx->emsg.header.raw_value = 0;
+	prl_tx->emsg.header.extended = 1;
+	memcpy(prl_tx->emsg.data, chunk->data, chunk->len);
+	prl_tx->emsg.len = chunk->len;
+	prl_tx->msg_type = chunk->msg_type;
+
+	atomic_set_bit(&prl_tx->flags, PRL_FLAGS_TX_CHUNK);
+	chunk->in_flight_seq = chunk->seq;
+
+	chunk->pending = false;
+
+	return true;
+}
+
+/**
+ * @brief Pass the outcome of a transmission to the chunking handler that
+ *	  queued it.
+ *
+ * Called by the Tx state machine as it finishes with a message. The handler
+ * does not watch the Tx flags itself: those are cleared as the Tx state
+ * machine returns to idle, which can happen before the handler runs.
+ *
+ * @retval true if the message was a chunk and its outcome was forwarded
+ * @retval false if it was not, and the Policy Engine is to be told
+ */
+static bool prl_chunk_tx_forward(const struct device *dev, enum prl_chunk_tx_result result)
+{
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_tx_t *prl_tx = data->prl_tx;
+
+	if (!atomic_test_bit(&prl_tx->flags, PRL_FLAGS_TX_CHUNK)) {
+		return false;
+	}
+
+	/*
+	 * Only to a handler still waiting on this chunk. A handler that
+	 * abandoned a transfer may queue the next chunk while the old one is
+	 * still in flight, and the old one's outcome is not the new one's.
+	 */
+	if (data->prl_rch->tx_seq == prl_tx->chunk.in_flight_seq) {
+		atomic_set_bit(&data->prl_rch->flags, RCH_FLAGS_TX_DONE + result);
+	}
+
+	usbc_bypass_next_sleep(dev);
+
+	return true;
+}
+
+static void rch_wait_for_message_from_protocol_layer_entry(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	rch->chunk_number_expected = 0;
+	rch->num_bytes_received = 0;
+}
+
+static enum smf_state_result rch_wait_for_message_from_protocol_layer_run(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	if (atomic_test_and_clear_bit(&rch->flags, RCH_FLAGS_MSG_RECEIVED)) {
+		prl_rch_set_state(rch->dev, RCH_PROCESSING_EXTENDED_MESSAGE);
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+/**
+ * @brief Fold one chunk into the reassembly buffer and decide what comes next.
+ */
+static void rch_processing_extended_message_entry(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+	const struct device *dev = rch->dev;
+	struct usbc_port_data *data = dev->data;
+	struct pd_msg *rx = &data->prl_rx->emsg;
+	union pd_ext_header ext_header;
+	uint32_t payload_len;
+
+	ext_header.raw_value = sys_get_le16(rx->data);
+
+	/*
+	 * The first chunk fixes the message identity for the whole transfer.
+	 * It is recorded before the chunk is checked, so that an error in the
+	 * first chunk is reported against that chunk's packet type, not the
+	 * previous transfer's.
+	 */
+	if (rch->chunk_number_expected == 0) {
+		rch->msg_type = rx->header.message_type;
+		rch->pkt_type = rx->type;
+		rch->emsg.type = rx->type;
+		rch->emsg.header = rx->header;
+	}
+
+	if (ext_header.chunk_number != rch->chunk_number_expected) {
+		LOG_ERR("RCH: chunk %u arrived, expected %u", ext_header.chunk_number,
+			rch->chunk_number_expected);
+		prl_rch_set_state(dev, RCH_REPORT_ERROR);
+		return;
+	}
+
+	if (ext_header.data_size > PD_MAX_EXTENDED_MSG_LEN) {
+		LOG_ERR("RCH: data size %u exceeds MaxExtendedMsgLen", ext_header.data_size);
+		prl_rch_set_state(dev, RCH_REPORT_ERROR);
+		return;
+	}
+
+	payload_len = rch_chunk_payload_len(rx);
+
+	/* Do not run off the end of the reassembly buffer on a malformed chunk. */
+	if (rch->num_bytes_received + payload_len > sizeof(rch->emsg.data)) {
+		LOG_ERR("RCH: reassembly would overflow at %u bytes", rch->num_bytes_received);
+		prl_rch_set_state(dev, RCH_REPORT_ERROR);
+		return;
+	}
+
+	memcpy(&rch->emsg.data[rch->num_bytes_received], &rx->data[sizeof(uint16_t)], payload_len);
+	rch->num_bytes_received += payload_len;
+	rch->chunk_number_expected++;
+
+	if (rch->num_bytes_received >= ext_header.data_size) {
+		/*
+		 * Complete. Hand the payload up in prl_rx->emsg without the
+		 * Extended Message Header: emsg.len is the Data Size, so the
+		 * header carries nothing the consumer does not already have.
+		 * Keeping it would also cost two bytes the buffer does not
+		 * have, because a maximum sized Extended Message is exactly
+		 * PD_MAX_EXTENDED_MSG_LEN of payload.
+		 */
+		rx->type = rch->emsg.type;
+		rx->header = rch->emsg.header;
+		memcpy(rx->data, rch->emsg.data, ext_header.data_size);
+		rx->len = ext_header.data_size;
+
+		LOG_DBG("RCH: reassembled %u bytes in %u chunks", ext_header.data_size,
+			rch->chunk_number_expected);
+
+		pe_message_received(dev);
+		prl_rch_set_state(dev, RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER);
+		return;
+	}
+
+	prl_rch_set_state(dev, RCH_REQUESTING_CHUNK);
+}
+
+static void rch_requesting_chunk_entry(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	if (rch_send_chunk_request(rch->dev) != 0) {
+		LOG_ERR("RCH: cannot queue the request for chunk %u", rch->chunk_number_expected);
+		prl_rch_set_state(rch->dev, RCH_REPORT_ERROR);
+		return;
+	}
+
+	usbc_timer_start(&rch->pd_t_tx);
+}
+
+static enum smf_state_result rch_requesting_chunk_run(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	if (atomic_test_and_clear_bit(&rch->flags, RCH_FLAGS_TX_ERROR)) {
+		prl_rch_set_state(rch->dev, RCH_REPORT_ERROR);
+	} else if (atomic_test_and_clear_bit(&rch->flags, RCH_FLAGS_TX_DISCARDED)) {
+		/*
+		 * A message arrived before the Chunk Request went out, so the
+		 * sender has moved on. Abandon the transfer quietly; the new
+		 * message is handled as it would be anyway.
+		 */
+		LOG_WRN("RCH: Chunk Request discarded, abandoning the transfer");
+		prl_rch_set_state(rch->dev, RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER);
+	} else if (atomic_test_and_clear_bit(&rch->flags, RCH_FLAGS_TX_DONE)) {
+		prl_rch_set_state(rch->dev, RCH_WAITING_CHUNK);
+	} else if (usbc_timer_expired(&rch->pd_t_tx)) {
+		LOG_ERR("RCH: Chunk Request for chunk %u was not sent", rch->chunk_number_expected);
+		prl_rch_set_state(rch->dev, RCH_REPORT_ERROR);
+	} else {
+		/* The Chunk Request is still on its way */
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+static void rch_requesting_chunk_exit(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	usbc_timer_stop(&rch->pd_t_tx);
+}
+
+static void rch_waiting_chunk_entry(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	usbc_timer_start(&rch->pd_t_chunk_sender_response);
+}
+
+static enum smf_state_result rch_waiting_chunk_run(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	if (atomic_test_and_clear_bit(&rch->flags, RCH_FLAGS_MSG_RECEIVED)) {
+		prl_rch_set_state(rch->dev, RCH_PROCESSING_EXTENDED_MESSAGE);
+	} else if (usbc_timer_expired(&rch->pd_t_chunk_sender_response)) {
+		LOG_ERR("RCH: timed out waiting for chunk %u", rch->chunk_number_expected);
+		prl_rch_set_state(rch->dev, RCH_REPORT_ERROR);
+	} else {
+		/* Still waiting for the chunk */
+	}
+
+	return SMF_EVENT_PROPAGATE;
+}
+
+static void rch_waiting_chunk_exit(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+
+	usbc_timer_stop(&rch->pd_t_chunk_sender_response);
+}
+
+static void rch_report_error_entry(void *obj)
+{
+	struct protocol_layer_rch_t *rch = (struct protocol_layer_rch_t *)obj;
+	struct usbc_port_data *data = rch->dev->data;
+
+	/* Withdraw a Chunk Request still waiting to be sent */
+	data->prl_tx->chunk.pending = false;
+
+	/*
+	 * Reported as a Protocol Error, not ERR_XMIT: the Policy Engine may be
+	 * waiting on a message of its own, and must not take this for its
+	 * failure.
+	 */
+	pe_report_error(rch->dev, ERR_CHUNKING, rch->pkt_type);
+	prl_rch_set_state(rch->dev, RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER);
+}
+
+/* clang-format off */
+/**
+ * @brief Chunked Rx Handler State table
+ */
+static const struct smf_state prl_rch_states[RCH_STATE_COUNT] = {
+	[RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER] = SMF_CREATE_STATE(
+		rch_wait_for_message_from_protocol_layer_entry,
+		rch_wait_for_message_from_protocol_layer_run,
+		NULL,
+		NULL,
+		NULL),
+	[RCH_PROCESSING_EXTENDED_MESSAGE] = SMF_CREATE_STATE(
+		rch_processing_extended_message_entry,
+		NULL,
+		NULL,
+		NULL,
+		NULL),
+	[RCH_REQUESTING_CHUNK] = SMF_CREATE_STATE(
+		rch_requesting_chunk_entry,
+		rch_requesting_chunk_run,
+		rch_requesting_chunk_exit,
+		NULL,
+		NULL),
+	[RCH_WAITING_CHUNK] = SMF_CREATE_STATE(
+		rch_waiting_chunk_entry,
+		rch_waiting_chunk_run,
+		rch_waiting_chunk_exit,
+		NULL,
+		NULL),
+	[RCH_REPORT_ERROR] = SMF_CREATE_STATE(
+		rch_report_error_entry,
+		NULL,
+		NULL,
+		NULL,
+		NULL),
+};
+/* clang-format on */
+
+static void prl_rch_set_state(const struct device *dev, const enum usbc_prl_rch_state_t state)
+{
+	struct usbc_port_data *data = dev->data;
+
+	smf_set_state(SMF_CTX(data->prl_rch), &prl_rch_states[state]);
+
+	/*
+	 * Run the new state without waiting for the next cycle, as pe_set_state
+	 * does. Reassembly is a long chain of short states, so a cycle time of
+	 * delay on each one dominates the transfer.
+	 */
+	usbc_bypass_next_sleep(dev);
+}
+
+/**
+ * @brief End chunked transfers with the partner a Soft Reset is addressed to.
+ *
+ * A Soft Reset resets the MessageIDs, so no transfer with that partner can
+ * carry on, and a late error from one would reach the Policy Engine while it
+ * handles the Soft Reset, where a Protocol Error escalates to Hard Reset.
+ */
+static void prl_chunk_soft_reset(const struct device *dev, enum pd_packet_type type)
+{
+	struct usbc_port_data *data = dev->data;
+
+	if (data->prl_rch->pkt_type == type) {
+		prl_chunk_reset(dev);
+	}
+}
+
+/**
+ * @brief Return the chunking handlers to idle, abandoning any transfer.
+ *
+ * Called whenever a transfer cannot carry on: on initialization, which
+ * follows every attach, on detach, on Hard Reset, and on a Soft Reset with
+ * the handler's partner (see prl_chunk_soft_reset()). Initialization and
+ * Hard Reset also clear the Tx flags a handler may be waiting on, so
+ * without this it could wait for good.
+ */
+static void prl_chunk_reset(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct protocol_layer_rch_t *rch = data->prl_rch;
+
+	data->prl_tx->chunk.pending = false;
+
+	usbc_timer_stop(&rch->pd_t_chunk_sender_response);
+	usbc_timer_stop(&rch->pd_t_tx);
+	atomic_clear(&rch->flags);
+	smf_set_state(SMF_CTX(rch), &prl_rch_states[RCH_WAIT_FOR_MESSAGE_FROM_PROTOCOL_LAYER]);
+}
+#endif /* CONFIG_USBC_CHUNKING */
 
 /* clang-format off */
 /**

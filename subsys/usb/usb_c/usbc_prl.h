@@ -35,6 +35,66 @@ struct protocol_layer_rx_t {
 };
 
 /**
+ * @brief Chunked Rx Handler State Machine Object
+ *
+ * Reassembles a Chunked Extended Message arriving as a sequence of chunks,
+ * each of which carries at most PD_MAX_EXTENDED_MSG_CHUNK_LEN payload bytes.
+ * See Chunked Rx Handler, USB PD Specification Revision 3.1, 6.11.2.1.2.
+ */
+struct protocol_layer_rch_t {
+	/** state machine context */
+	struct smf_ctx ctx;
+	/** Port device */
+	const struct device *dev;
+	/** state machine flags */
+	atomic_t flags;
+	/** Chunk Number expected in the next chunk */
+	uint16_t chunk_number_expected;
+	/** Payload bytes reassembled so far */
+	uint32_t num_bytes_received;
+	/** Message type of the extended message being reassembled */
+	uint8_t msg_type;
+	/** Packet type of the extended message being reassembled */
+	enum pd_packet_type pkt_type;
+	/** Reassembly buffer, copied to prl_rx->emsg once complete */
+	struct pd_msg emsg;
+	/** Sequence number of the Chunk Request this handler is waiting on */
+	uint8_t tx_seq;
+
+	/* Timers */
+
+	/** tChunkSenderResponse timer */
+	struct usbc_timer_t pd_t_chunk_sender_response;
+	/** Bounds the wait for a Chunk Request to be sent */
+	struct usbc_timer_t pd_t_tx;
+};
+
+/**
+ * @brief An Extended Message chunk waiting for the Tx state machine
+ *
+ * Kept apart from protocol_layer_tx_t.emsg, which the Policy Engine writes
+ * its own messages into.
+ */
+struct prl_chunk_tx {
+	/** True while the chunk is waiting to be sent */
+	bool pending;
+	/** Packet type */
+	enum pd_packet_type type;
+	/** Extended Message type */
+	uint8_t msg_type;
+	/** Sequence number for the next chunk queued */
+	uint8_t next_seq;
+	/** Sequence number of the chunk waiting to be sent */
+	uint8_t seq;
+	/** Sequence number of the chunk being sent */
+	uint8_t in_flight_seq;
+	/** Bytes in data */
+	uint32_t len;
+	/** Extended Message Header, then the chunk payload */
+	uint8_t data[sizeof(uint16_t) + PD_MAX_EXTENDED_MSG_CHUNK_LEN];
+};
+
+/**
  * @brief Message Transmission State Machine Object
  */
 struct protocol_layer_tx_t {
@@ -53,6 +113,10 @@ struct protocol_layer_tx_t {
 	 * in emsg
 	 */
 	struct pd_msg emsg;
+#ifdef CONFIG_USBC_CHUNKING
+	/** Chunk waiting to be sent */
+	struct prl_chunk_tx chunk;
+#endif
 
 	/* Counters */
 
