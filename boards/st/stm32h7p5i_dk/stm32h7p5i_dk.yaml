@@ -16,6 +16,7 @@ supported:
   - arduino_spi
   - crc
   - display
+  - entropy
   - i2c
   - gpio
   - rtc
