@@ -169,6 +169,26 @@ void *usbc_get_dpm_data(const struct device *dev)
 	return data->dpm_data;
 }
 
+/**
+ * @brief Set the callback that answers Structured VDM requests
+ */
+void usbc_set_policy_cb_svdm_request(const struct device *dev, const policy_cb_svdm_request_t cb)
+{
+	struct usbc_port_data *data = dev->data;
+
+	data->policy_cb_svdm_request = cb;
+}
+
+/**
+ * @brief Set the callback for received Unstructured VDMs
+ */
+void usbc_set_policy_cb_uvdm_received(const struct device *dev, const policy_cb_uvdm_received_t cb)
+{
+	struct usbc_port_data *data = dev->data;
+
+	data->policy_cb_uvdm_received = cb;
+}
+
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
 /**
  * @brief Set the callback that gets the Sink Capabilities from the
