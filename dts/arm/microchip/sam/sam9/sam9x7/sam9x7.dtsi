@@ -65,6 +65,31 @@
 			interrupts = <37 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 		};
 
+		xlcdc: xlcdc@f8038000 {
+			compatible = "microchip,xlcdc-g1-display";
+			reg = <0xf8038000 0x4000>;
+			interrupt-parent = <&aic>;
+			interrupts = <25 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 25>, <&pmc PMC_TYPE_CORE PMC_LVDSPLL>;
+			clock-names = "pclk", "lvdspll";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			xlcdc_base_layer: layer@0 {
+				compatible = "microchip,xlcdc-g1-layer";
+				reg = <0>;
+			};
+		};
+
+		lvdsc: lvdsc@f8060000 {
+			compatible = "microchip,lvdsc-g1-display";
+			reg = <0xf8060000 0x4000>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 56>;
+			clock-names = "pclk";
+			status = "disabled";
+		};
+
 		aic: interrupt-controller@fffff100 {
 			compatible = "microchip,aic-g1-intc";
 			reg = <0xfffff100 0x100>;
