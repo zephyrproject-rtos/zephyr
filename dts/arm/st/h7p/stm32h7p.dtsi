@@ -22,6 +22,7 @@
 		zephyr,flash-controller = &flash;
 		zephyr,flash = &flash0;
 		zephyr,sram = &axisram_1234;
+		zephyr,crc = &crc;
 	};
 
 	cpus {
@@ -1144,6 +1145,14 @@
 		pwr: power-controller@58024800 {
 			compatible = "st,stm32h7p-pwr", "st,stm32-pwr";
 			reg = <0x58024800 DT_SIZE_K(1)>;
+		};
+
+		crc: crc@58024c00 {
+			compatible = "st,stm32-crc";
+			reg = <0x58024c00 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB4, 19)>;
+			resets = <&rctl STM32_RESET(AHB4, 19)>;
+			status = "disabled";
 		};
 
 		/* Debug bus: DBGMCU (not supported yet) */
