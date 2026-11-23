@@ -781,8 +781,7 @@ static enum smf_state_result prl_tx_wait_for_message_request_run(void *obj)
 			 * Start of AMS notification received from
 			 * Policy Engine
 			 */
-			if (IS_ENABLED(CONFIG_USBC_CSM_SUPPORTS_SOURCE) &&
-			    pe_get_power_role(dev) == TC_ROLE_SOURCE) {
+			if (pe_is_source(dev)) {
 				atomic_set_bit(&prl_tx->flags, PRL_FLAGS_SINK_NG);
 				prl_tx_set_state(dev, PRL_TX_SRC_SOURCE_TX);
 			} else {
