@@ -150,13 +150,13 @@ tests:
       - FILE_SUFFIX=tcc4
 
   drivers.pwm.gpio_loopback_tcc6.mchp:
-    extra_args:
-      platform:pic32ck_gc01_cult/pic32ck2051gc01144:DTC_OVERLAY_FILE="boards/microchip/pic32ck_gc01_cult_tcc6.overlay"
     platform_allow:
       - pic32ck_gc01_cult
+    extra_args:
+      - FILE_SUFFIX=tcc6
 
   drivers.pwm.gpio_loopback_tcc7.mchp:
-    extra_args:
-      platform:pic32ck_gc01_cult/pic32ck2051gc01144:DTC_OVERLAY_FILE="boards/microchip/pic32ck_gc01_cult_tcc7.overlay"
     platform_allow:
       - pic32ck_gc01_cult
+    extra_args:
+      - FILE_SUFFIX=tcc7
