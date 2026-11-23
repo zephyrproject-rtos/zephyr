@@ -11,8 +11,10 @@
  * nxp_rt2663.dtsi once this port builds as secure firmware.
  */
 #include <nxp/imxrt/imxrt266x/nxp_rt2663_cm85_ns.dtsi>
+/* The SoC include above declares the PMU/output labels used by board wiring. */
 #include "mimxrt2660_evk.dtsi"
 #include <freq.h>
+#include <zephyr/dt-bindings/regulator/nxp_pmu_powercon.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
 / {
@@ -202,4 +204,65 @@ nxp_mipi_i2c: &lpi2c0 {};
 
 &usdhc0 {
 	status = "okay";
+};
+
+&mp2143dj {
+	status = "okay";
+};
+
+&um1750s {
+	status = "okay";
+};
+
+/* Enable the SoC controller and select the CM85-owned output policy. */
+&pmu_powercon {
+	status = "okay";
+};
+
+&dcdc {
+	status = "okay";
+	regulator-min-microvolt = <725000>;
+	regulator-max-microvolt = <925000>;
+	regulator-initial-mode = <NXP_PMU_POWERCON_DCDC_MODE_PWM>;
+	regulator-boot-on;
+};
+
+&ldo0v8 {
+	status = "okay";
+	regulator-min-microvolt = <800000>;
+	regulator-max-microvolt = <880000>;
+	regulator-initial-mode = <NXP_PMU_POWERCON_LDO_MODE_HP>;
+	nxp,lp-init-microvolt = <800000>;
+	regulator-boot-on;
+};
+
+&ldo1v8 {
+	status = "okay";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1890000>;
+	regulator-initial-mode = <NXP_PMU_POWERCON_LDO_MODE_HP>;
+	nxp,lp-init-microvolt = <1800000>;
+	regulator-boot-on;
+};
+
+&ldovdda {
+	status = "okay";
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1890000>;
+	regulator-initial-mode = <NXP_PMU_POWERCON_LDO_MODE_HP>;
+	regulator-boot-on;
+};
+
+&ldoa0v8 {
+	status = "okay";
+	regulator-min-microvolt = <800000>;
+	regulator-max-microvolt = <800000>;
+	regulator-boot-on;
+};
+
+&ldoq0v8 {
+	status = "okay";
+	regulator-min-microvolt = <800000>;
+	regulator-max-microvolt = <800000>;
+	regulator-boot-on;
 };

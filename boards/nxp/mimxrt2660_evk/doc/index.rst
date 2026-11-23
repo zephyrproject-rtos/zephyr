@@ -143,6 +143,118 @@ route them to LPSPI0. The board has no SPI target, so ``spi_loopback`` also need
 J56 pin 5 (SDO) shorted to J56 pin 6 (SDI). ``gpio_basic_api`` needs J51 pin 2
 shorted to pin 3; no jumper change is required for those pads.
 
+.. _mimxrt2660_evk_regulators:
+
+Power supply
+============
+
+The non-PMIC board configuration describes MP2143DJ and UM1750S as separate
+3.3 V :dtcompatible:`regulator-fixed` devices. MP2143DJ supplies VDD_PMU and
+the DCDC and main LDO inputs. UM1750S supplies VBAT_AON and both fixed AON LDOs.
+The CM85 default configuration enables :kconfig:option:`CONFIG_REGULATOR`.
+Its devicetree enables the six programmable outputs under the
+:dtcompatible:`nxp,pmu-powercon-regulator` controller, so
+:kconfig:option:`CONFIG_REGULATOR_NXP_PMU_POWERCON` defaults to enabled.
+
+The CM85 configuration selects ``PRE_KERNEL_1`` through
+:kconfig:option:`CONFIG_REGULATOR_FIXED_INIT_LEVEL_PRE_KERNEL_1` so that the fixed
+supplies initialize before the programmable regulators. These
+fixed supplies have no GPIO control or startup delay. The fixed supplies, shared
+controller and six programmable regulators initialize at ``PRE_KERNEL_1``.
+The default priorities are 75 for fixed supplies, 79 for the
+controller, 80 for PMU outputs and 81 for LDOA/LDOQ. Regulator references use the
+common mutex only after the kernel starts.
+
+.. list-table:: Regulator supplies and board voltage constraints
+   :header-rows: 1
+
+   * - Devicetree node
+     - Input supply
+     - Output voltage
+   * - ``dcdc``
+     - MP2143DJ
+     - 725000--925000 microvolts
+   * - ``ldo0v8``
+     - MP2143DJ
+     - 800000, 840000 or 880000 microvolts
+   * - ``ldo1v8`` and ``ldovdda``
+     - MP2143DJ
+     - 1800000 or 1890000 microvolts
+   * - ``ldoa0v8`` and ``ldoq0v8``
+     - ``ldovdda``
+     - 800000 microvolts
+   * - ``ldo_core_aon``
+     - UM1750S
+     - 800000 microvolts, always on
+   * - ``ldo_1v8_aon``
+     - UM1750S
+     - 1800000 microvolts, always on
+
+The programmable outputs have boot-on references. DCDC starts in PWM and the
+main LDOs start in HP. The LDO0V8 and LDO1V8 LP voltage targets default to
+800000 and 1800000 microvolts, respectively. LDOA supplies FRO192M, FRO12M,
+MAIN PLL, SYS PLL and CORE PLL; LDOQ supplies SXOSC, Audio PLL and Video PLL.
+Clock-source consumers can retain power after a regulator request is released.
+
+MP2143DJ's EN input is connected to PMIC_ON_REQ on PIO0_5. VBATCON owns this
+function and enables the supply before CPU boot. Its fixed-regulator node uses
+``regulator-boot-on`` without ``enable-gpios``; regulator API calls manage
+references without driving that pin. System power-off requires separate
+VBATCON shutdown sequencing. UM1750S and both AON LDOs are always on and have
+no software-controlled enable GPIO.
+
+Supply connections are in ``mimxrt2660_evk.dtsi``; the CM85 DTS sets output
+status, voltage bounds and initial modes. Application overlays can restrict
+these settings through the regulator binding.
+
+Regulator shell
+---------------
+
+Use the common :zephyr:code-sample:`regulator_shell` sample to inspect the
+board's supplies.
+
+The CM85 target enables the six on-chip programmable outputs and their input
+supplies. Build without a shield or application overlay:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/regulator/regulator_shell
+   :board: mimxrt2660_evk/mimxrt2663/cm85
+   :goals: build flash
+   :compact:
+
+The programmable regulator device names are ``dcdc``, ``ldo0v8``, ``ldo1v8``,
+``ldovdda``, ``ldoa0v8`` and ``ldoq0v8``. For example, list voltage targets,
+read the selected voltage and mode, inspect a fixed current limit, and query
+fault flags:
+
+.. code-block:: console
+
+   regulator vlist dcdc
+   regulator vget dcdc
+   regulator modeget ldo0v8
+   regulator clist ldo0v8
+   regulator errors dcdc
+
+Mode identifiers come from ``zephyr/dt-bindings/regulator/nxp_pmu_powercon.h``.
+DCDC supports PFM (0) and PWM (2). The main LDOs support HP (1) and LP (2);
+LDOA and LDOQ have no mode selection. The board initializes DCDC in PWM and the
+main LDOs in HP. DCDC analog and PWM settings, main-LDO limiter settings, and
+PMU sensor thresholds and fault actions are initialized once. Runtime requests
+change voltage targets, operating modes and sensor gates while preserving these
+settings. Runtime mode changes remain subject to the SoC's power and clock
+requirements; the shell does not coordinate CPU frequency changes.
+
+DCDC shutdown is unsupported. LDOA and LDOQ can remain powered by clock
+consumers after their regulator request is released. ``regulator is_enabled``
+reports whether a common enable reference is held. Fault queries retain previously
+recorded faults, so a reported flag can describe an earlier event.
+
+See :dtcompatible:`nxp,pmu-powercon-regulator` for voltage, mode and sensor
+configuration properties. Regulator profile children reference system power
+states and declare output, mode, voltage and sensor targets; the Active driver
+does not apply them. Selecting an LDO's LP operating mode through the shell
+does not enter a system sleep state.
+
 System Clock
 ============
 

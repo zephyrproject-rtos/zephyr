@@ -8,6 +8,31 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
+	/* Non-PMIC assembly: both external regulators have fixed 3.3 V outputs. */
+	mp2143dj: mp2143dj {
+		compatible = "regulator-fixed";
+		regulator-name = "MP2143DJ";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		/*
+		 * EN is wired to PMIC_ON_REQ on PIO0_5, owned by VBATCON.
+		 * VBAT logic enables the supply before CPU boot. CTRL[TOSP]
+		 * requests system power-off; the fixed driver does not own this pin.
+		 */
+		regulator-boot-on;
+		status = "disabled";
+	};
+
+	um1750s: um1750s {
+		compatible = "regulator-fixed";
+		regulator-name = "UM1750S";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		/* No enable pin; supplies VBAT_AON, both AON LDOs and VREF_LQ. */
+		regulator-always-on;
+		status = "disabled";
+	};
+
 	aliases {
 		led0 = &user_led;
 		sw0 = &user_button;
@@ -161,4 +186,34 @@
 		disk-name = "SD";
 		status = "okay";
 	};
+};
+
+/*
+ * These labels are declared in nxp_rt266x.dtsi, included before this board file.
+ * Attach board wiring here; the core-specific DTS enables the required outputs.
+ * MP2143DJ feeds VDD_PMU, including the DCDC input, in non-PMIC mode.
+ */
+&dcdc {
+	vin-supply = <&mp2143dj>;
+};
+
+&ldo0v8 {
+	vin-supply = <&mp2143dj>;
+};
+
+&ldo1v8 {
+	vin-supply = <&mp2143dj>;
+};
+
+&ldovdda {
+	vin-supply = <&mp2143dj>;
+};
+
+/* UM1750S supplies both AON LDO inputs through VBAT_AON. */
+&ldo_core_aon {
+	vin-supply = <&um1750s>;
+};
+
+&ldo_1v8_aon {
+	vin-supply = <&um1750s>;
 };
