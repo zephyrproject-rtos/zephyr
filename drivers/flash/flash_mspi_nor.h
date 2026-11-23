@@ -47,6 +47,13 @@ extern "C" {
 	(DT_INST_ENUM_IDX(inst, mspi_io_mode) == MSPI_IO_MODE_OCTAL || \
 	 DT_INST_PROP(inst, use_4byte_addressing))
 
+/* Command extension implied by a 2-byte command length and read command in devicetree. */
+#define DTS_CMD_EXTENSION(inst) \
+	(DT_INST_ENUM_IDX_OR(inst, command_length, 0) != 2 ? CMD_EXTENSION_NONE : \
+	 (DT_INST_PROP_OR(inst, read_command, 0) & 0xFF) == \
+	 (DT_INST_PROP_OR(inst, read_command, 0) >> 8) ? CMD_EXTENSION_SAME : \
+	 CMD_EXTENSION_INVERSE)
+
 #define DEFAULT_CMD_INFO(inst) { \
 	.pp_cmd = USES_4BYTE_ADDR(inst) \
 		? SPI_NOR_CMD_PP_4B \
@@ -57,7 +64,7 @@ extern "C" {
 	.read_mode_bit_cycles = 0, \
 	.read_dummy_cycles = 8, \
 	.uses_4byte_addr = USES_4BYTE_ADDR(inst), \
-	.cmd_extension = CMD_EXTENSION_NONE, \
+	.cmd_extension = DTS_CMD_EXTENSION(inst), \
 	.sfdp_addr_4 = false, \
 	.sfdp_dummy_20 = false, \
 	.rdsr_addr_4 = false, \

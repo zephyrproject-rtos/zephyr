@@ -1776,7 +1776,7 @@ static int soft_reset(const struct device *dev)
 	 */
 	if (dev_config->multi_io_cmd) {
 		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
+				     MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_DATA_RATE,
 				     &dev_config->mspi_nor_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
@@ -1790,7 +1790,7 @@ static int soft_reset(const struct device *dev)
 		}
 
 		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
+				     MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_DATA_RATE,
 				     &dev_config->mspi_control_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
