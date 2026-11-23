@@ -395,6 +395,11 @@ Comparator
 Display
 =======
 
+* Boards using :dtcompatible:`ilitek,ili9881c` or :dtcompatible:`ilitek,ili9806e`
+  now need to supply the required ``init-seq-name`` property. For existing users of
+  the ili9881c, this should be set to ``"rtkapplcdms02001be"``. For the ili9806e, it
+  should be set to ``"rtkmipilcdb00000be"``.
+
 * The ``enum display_pixel_format`` type has been removed and display pixel formats are now typed
   as ``pixel_format_t``.
 
