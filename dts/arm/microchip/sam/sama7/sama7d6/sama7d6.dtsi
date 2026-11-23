@@ -388,6 +388,31 @@
 			status = "disabled";
 		};
 
+		xlcdc: xlcdc@e1400000 {
+			compatible = "microchip,xlcdc-g1-display";
+			reg = <0xe1400000 0x4000>;
+			interrupt-parent = <&gic>;
+			interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 56>, <&pmc PMC_TYPE_CORE PMC_LVDSPLL>;
+			clock-names = "pclk", "lvdspll";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			xlcdc_base_layer: layer@0 {
+				compatible = "microchip,xlcdc-g1-layer";
+				reg = <0>;
+			};
+		};
+
+		lvdsc: lvdsc@e1408000 {
+			compatible = "microchip,lvdsc-g1-display";
+			reg = <0xe1408000 0x4000>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 104>;
+			clock-names = "pclk";
+			status = "disabled";
+		};
+
 		aes: aes@e1600000 {
 			compatible = "microchip,aes-g1";
 			reg = <0xe1600000 0x100>;
