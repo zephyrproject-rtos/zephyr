@@ -13,6 +13,18 @@
 	soc {
 		compatible = "st,stm32h723", "st,stm32h7", "simple-bus";
 
+		i2c5: i2c@40006400 {
+			compatible = "st,stm32-i2c-v2";
+			reg = <0x40006400 0x400>;
+			clock-frequency = <I2C_BITRATE_STANDARD>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&rcc STM32_CLOCK(APB1, 25)>;
+			interrupts = <157 0>, <158 0>;
+			interrupt-names = "event", "error";
+			status = "disabled";
+		};
+
 		fdcan3: can@4000d400 {
 			compatible = "st,stm32h7-fdcan";
 			reg = <0x4000d400 0x400>, <0x4000ac00 0x9f0>;
