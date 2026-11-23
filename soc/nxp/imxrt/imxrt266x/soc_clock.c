@@ -294,7 +294,7 @@ static void soc_clock_apply_od_run(void);
 
 void soc_clock_init(void)
 {
-	POWER_EnterHpRun(soc_clock_apply_od_run);
+	POWER_EnterHpRun(900U, soc_clock_apply_od_run);
 }
 
 /*******************************************************************************

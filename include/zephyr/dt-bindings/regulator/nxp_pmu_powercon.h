@@ -1,0 +1,16 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef ZEPHYR_INCLUDE_DT_BINDINGS_REGULATOR_NXP_PMU_POWERCON_H_
+#define ZEPHYR_INCLUDE_DT_BINDINGS_REGULATOR_NXP_PMU_POWERCON_H_
+
+/* Output operating modes; these values do not identify system PM states. */
+#define NXP_PMU_POWERCON_DCDC_MODE_PFM 0
+#define NXP_PMU_POWERCON_DCDC_MODE_PWM 2
+
+#define NXP_PMU_POWERCON_LDO_MODE_HP 1
+#define NXP_PMU_POWERCON_LDO_MODE_LP 2
+
+#endif /* ZEPHYR_INCLUDE_DT_BINDINGS_REGULATOR_NXP_PMU_POWERCON_H_ */

@@ -1,0 +1,323 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP on-chip regulator controller with PMU, POWERCON and CGU register blocks.
+
+  Output child names dcdc, ldo0v8, ldo1v8, ldovdda, ldoa0v8 and ldoq0v8
+  identify the physical regulators. Output children have no reg property.
+  DCDC supports PFM/PWM; main LDOs support HP/LP. Mode constants are defined
+  in zephyr/dt-bindings/regulator/nxp_pmu_powercon.h. LDOA and LDOQ have no
+  Active operating-mode selection.
+
+  DCDC voltage targets range from 725000 to 925000 microvolts in steps of
+  25000. LDO0V8 supports 800000, 840000 and 880000 microvolts. LDO1V8 and
+  VDDA support 1800000 and 1890000 microvolts. LDOA and LDOQ support 700000,
+  750000, 800000, 825000, 850000, 900000, 950000 and 1000000 microvolts.
+  regulator-min-microvolt and regulator-max-microvolt restrict these targets.
+
+  Each output describes voltage constraints, initial settings and its input
+  supply. Vendor properties configure the applicable output's sensors, fault
+  actions, current limit, LP voltage or DCDC PWM settings. Output profile
+  children describe per-system-state output, mode, voltage and sensor targets.
+  Profiles do not enable CPU power states or apply system power configurations.
+
+compatible: "nxp,pmu-powercon-regulator"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+    description: Register blocks named pmu, powercon, and cgu (CGUANA).
+
+  interrupts:
+    required: true
+    description: PMU sensor interrupt (INT0).
+
+child-binding:
+  include:
+    - name: regulator.yaml
+      property-allowlist:
+        - regulator-name
+        - regulator-always-on
+        - regulator-boot-on
+        - regulator-boot-off
+        - regulator-allow-bypass
+        - regulator-min-microvolt
+        - regulator-max-microvolt
+        - regulator-init-microvolt
+        - regulator-initial-mode
+        - regulator-allowed-modes
+        - startup-delay-us
+        - off-on-delay-us
+
+  description: Output of an on-chip PMU or CGU regulator
+
+  properties:
+    regulator-name:
+      required: true
+
+    vin-supply:
+      type: phandle
+      dependency-mode: child-ignore
+      description: |
+        Input supply regulator. HP and LP operating modes use this same supply.
+        References an output regulator, not the shared PMU/POWERCON controller.
+
+    nxp,lp-init-microvolt:
+      type: int
+      enum: [800000, 840000, 880000, 1800000, 1890000]
+      description: |
+        Independent LP target for LDO0V8 or LDO1V8 only, defaulting to the
+        respective nominal 800000 or 1800000 microvolts. VDDA uses one shared trim.
+        This programs the LP voltage bank used by Active regulator mode changes;
+        it is not a system low-power profile selection.
+
+    nxp,disable-current-limit:
+      type: boolean
+      description: |
+        Disable main LDO current limitation. When absent, LDO0V8 has a fixed
+        100000 microamp limit and LDO1V8/VDDA have a fixed 200000 microamp limit.
+        Valid only for ldo0v8, ldo1v8 and ldovdda.
+
+    nxp,sensor-enable:
+      type: boolean
+      description: |
+        Enable the DCDC or main LDO window sensor while the output is enabled. Requires
+        both sensor thresholds. The sensor is disabled while the output is off.
+
+    nxp,sensor-lower-microvolt:
+      type: int
+      enum: [575000, 625000, 675000, 725000, 1500000, 1550000, 1600000, 1650000]
+      description: Lower sensor threshold; requires nxp,sensor-enable.
+
+    nxp,sensor-upper-microvolt:
+      type: int
+      enum: [875000, 925000, 975000, 1025000, 2050000, 2100000, 2150000, 2200000]
+      description: |
+        Upper sensor threshold; requires nxp,sensor-enable. Both HP and LP
+        voltage targets must lie strictly inside the sensor window.
+
+    nxp,vmin-actions:
+      type: string-array
+      enum: ["irq", "warm-reset", "cold-reset"]
+      description: |
+        Actions on an undervoltage event. Requires nxp,sensor-enable. An empty
+        or absent array selects no actions. Entries must be unique. Valid
+        actions are interrupt, warm reset and cold reset.
+
+    nxp,vmax-actions:
+      type: string-array
+      enum: ["irq", "warm-reset", "cold-reset"]
+      description: |
+        Actions on an overvoltage event. Requires nxp,sensor-enable. An empty
+        or absent array selects no actions. Entries must be unique. Valid
+        actions are interrupt, warm reset and cold reset.
+
+    nxp,ovl-threshold-microvolt:
+      type: int
+      enum: [850000, 875000, 900000, 925000, 950000, 975000, 1000000]
+      description: DCDC OVL threshold; omission preserves the boot setting.
+
+    nxp,ovl-pulldown:
+      type: string
+      enum: ["keep", "enabled", "disabled"]
+      default: "keep"
+      description: DCDC OVL pulldown policy; keep preserves the boot setting.
+
+    nxp,comparator-policy:
+      type: string
+      enum: ["keep", "both", "by-vout"]
+      default: "keep"
+      description: DCDC comparator selection; independent of sensor enable.
+
+    nxp,pwm-loopfilter-res-adj-code:
+      type: int
+      enum: [0, 1, 2, 3, 4, 5, 6, 7]
+      description: |
+        DCDC LOOPFILTER_RES_ADJ encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-loopfilter-cap-adj-code:
+      type: int
+      enum: [0, 1, 2, 3, 4, 5, 6, 7]
+      description: |
+        DCDC LOOPFILTER_CAP_ADJ encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-sawtooth-adj-code:
+      type: int
+      enum: [0, 1, 2, 3, 4, 5, 6, 7]
+      description: |
+        DCDC SAWTOOTH_ADJ encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-gm-adj-code:
+      type: int
+      enum: [0, 1, 2, 3, 4, 5, 6, 7]
+      description: |
+        DCDC GM_ADJ encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-gm-ovl-pullup-dis-code:
+      type: int
+      enum: [0, 1]
+      description: |
+        DCDC GM_OVL_PULLUP_DIS encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-gm-ini-cond-code:
+      type: int
+      enum: [0, 1]
+      description: |
+        DCDC GM_INI_COND encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-ipk-ovr-code:
+      type: int
+      enum: [0, 1]
+      description: |
+        DCDC IPK_OVR encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-pulseskip-code:
+      type: int
+      enum: [0, 1, 2, 3]
+      description: |
+        DCDC PULSESKIP encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-mask-peakp-code:
+      type: int
+      enum: [0, 1, 2, 3]
+      description: |
+        DCDC MASK_PEAKP encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-mask-sawtooth-code:
+      type: int
+      enum: [0, 1, 2, 3]
+      description: |
+        DCDC MASK_SAWTOOTH encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-set-pwm-code:
+      type: int
+      enum: [0, 1, 2, 3]
+      description: |
+        DCDC SET_PWM encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-mask-ocl-code:
+      type: int
+      enum: [0, 1, 2, 3]
+      description: |
+        DCDC MASK_OCL encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-mask-zcs-code:
+      type: int
+      enum: [0, 1, 2, 3]
+      description: |
+        DCDC MASK_ZCS encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-dis-pulseskiping-code:
+      type: int
+      enum: [0, 1]
+      description: |
+        DCDC DIS_PULSESKIPING encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+    nxp,pwm-vout-steps-code:
+      type: int
+      enum: [0, 1]
+      description: |
+        DCDC VOUT_STEPS encoding in PMU_BUCK_VDDCORE_CTRL_PWM_REG.
+        Valid only on dcdc. Configures PWM operation; omission leaves this field unspecified.
+
+  child-binding:
+    include:
+      - name: base.yaml
+        property-allowlist:
+          - status
+
+    description: |
+      Declarative system power-state profile for this regulator output.
+      Profile nodes do not create devices. The Active regulator driver does
+      not apply profiles; selection and validation belong to SoC PM support.
+
+      The referenced power-state-name and substate-id identify the target
+      state. A missing substate-id means zero. The profile node name does not
+      select the state. At most one enabled profile per output may target
+      each state and substate pair, including through different phandles.
+
+      Omitted properties impose no constraint on the corresponding SoC state
+      defaults. Omission does not request preservation of the Active setting.
+      Profiles must satisfy the output's voltage and allowed-mode constraints,
+      regulator-always-on, system-state capabilities and consumer requirements.
+      SoC PM support validates these constraints together before application.
+
+      For example, with an existing deep_sleep1 system power-state node:
+
+        &ldo0v8 {
+            regulator-state-deep-sleep1 {
+                zephyr,power-state = <&deep_sleep1>;
+                nxp,output-state = "on";
+                regulator-mode = <NXP_PMU_POWERCON_LDO_MODE_LP>;
+                nxp,voltage-microvolt = <800000>;
+                nxp,sensor-state = "off";
+            };
+        };
+
+    properties:
+      zephyr,power-state:
+        type: phandle
+        required: true
+        dependency-mode: ignore
+        description: |
+          Enabled zephyr,power-state node identifying this profile's system
+          state and substate. The reference does not enable a CPU power state
+          or create a device initialization dependency. Active is not a valid
+          profile target.
+
+      nxp,output-state:
+        type: string
+        enum: ["on", "off"]
+        description: |
+          Requested output state. On requires the output to be powered without
+          selecting an operating mode. Off requires the output to be off and
+          excludes regulator-mode, nxp,voltage-microvolt and sensor-on.
+          Off is invalid with regulator-always-on or consumers needing power.
+
+      regulator-mode:
+        type: int
+        enum: [0, 1, 2]
+        description: |
+          Output operating mode; requires nxp,output-state to be on. DCDC uses
+          NXP_PMU_POWERCON_DCDC_MODE_PFM or NXP_PMU_POWERCON_DCDC_MODE_PWM.
+          Main LDOs use NXP_PMU_POWERCON_LDO_MODE_HP or
+          NXP_PMU_POWERCON_LDO_MODE_LP. LDOA and LDOQ have no mode selection.
+
+      nxp,voltage-microvolt:
+        type: int
+        min: 1
+        description: |
+          Exact output voltage in microvolts; requires nxp,output-state to be
+          on. The value must be supported in the target operating mode and
+          lie within the output's regulator-min-microvolt and
+          regulator-max-microvolt constraints. No rounding or substitution is
+          requested. Omission leaves the voltage unspecified; zero is invalid.
+
+      nxp,sensor-state:
+        type: string
+        enum: ["on", "off"]
+        description: |
+          Window sensor state for DCDC or a main LDO. On requires
+          nxp,output-state to be on and a valid shared sensor configuration.
+          Thresholds and fault actions come from the output node. An off
+          output also requires its sensor to be off. Invalid for LDOA/LDOQ.
