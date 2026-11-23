@@ -1,0 +1,35 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+if SHIELD_AC69T88A
+
+if DISPLAY
+
+# The module power is a regulator-fixed and the backlight a backlight-gpios
+# pin, both on the board's LVDS connector GPIOs.
+configdefault GPIO
+	default y
+
+configdefault REGULATOR
+	default y
+
+endif # DISPLAY
+
+if LVGL
+
+# Full-screen writes are scanned out in place: render whole frames into two
+# buffers and hand them to the XLCDC by address.
+configdefault LV_Z_DOUBLE_VDB
+	default y
+
+choice LV_Z_RENDERING_MODE
+	default LV_Z_FULL_REFRESH
+endchoice
+
+# 800 pixels over the 108 mm active width: 188 dots per inch.
+configdefault LV_Z_DPI_DEF
+	default 188
+
+endif # LVGL
+
+endif # SHIELD_AC69T88A

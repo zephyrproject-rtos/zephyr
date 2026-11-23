@@ -1,0 +1,5 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config SHIELD_AC69T88A
+	def_bool $(shields_list_contains,ac69t88a)

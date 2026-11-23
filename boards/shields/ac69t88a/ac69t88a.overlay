@@ -1,0 +1,69 @@
+/*
+ * Copyright (c) 2026 Microchip Technology Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * AC69T88A: 5" 800x480 (WVGA) TFT, 4-lane LVDS, 24 bpp JEIDA; 25 MHz pixel
+ * clock, 933 x 509 pixels a frame with blanking. The module plugs into the
+ * board's 30-pin LVDS connector (mchp_lvds_connector).
+ */
+
+#include <zephyr/dt-bindings/display/panel.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	chosen {
+		zephyr,display = &xlcdc_base_layer;
+	};
+
+	/* LCD_MODULE_EN switches the module's 3.3 V regulator (MIC23150). */
+	ac69t88a_power: ac69t88a-power {
+		compatible = "regulator-fixed";
+		regulator-name = "ac69t88a-power";
+		enable-gpios = <&mchp_lvds_connector 6 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+};
+
+&lvdsc {
+	dpi-input-type = "24-bit";
+	mapping = "jeida";
+	status = "okay";
+};
+
+&xlcdc {
+	width = <800>;
+	height = <480>;
+	/* Framebuffer format: 16 bits a pixel halve memory and bandwidth; the output is 24-bit. */
+	pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+	output-mode = "dpi-24";
+	/*
+	 * One frame: the LVDS lanes do not carry LCDC_DISP, so waiting for it
+	 * only delays start-up.
+	 */
+	guard-time = <1>;
+	/* LCD_BACKLIGHT_PWM, the MIC2289 enable: on (full brightness) or off. */
+	backlight-gpios = <&mchp_lvds_connector 14 GPIO_ACTIVE_HIGH>;
+	microchip,lvdsc = <&lvdsc>;
+	status = "okay";
+
+	display-timings {
+		compatible = "zephyr,panel-timing";
+		clock-frequency = <25000000>;
+		hsync-len = <5>;
+		hfront-porch = <88>;
+		hback-porch = <40>;
+		vsync-len = <5>;
+		vfront-porch = <23>;
+		vback-porch = <1>;
+		de-active = <1>;
+		hsync-active = <0>;
+		vsync-active = <0>;
+		pixelclk-active = <0>;
+	};
+};
+
+/* Read through zephyr,display by LVGL and the display tests. */
+&xlcdc_base_layer {
+	width = <800>;
+	height = <480>;
+};

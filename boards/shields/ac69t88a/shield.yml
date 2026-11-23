@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+shield:
+  name: ac69t88a
+  full_name: AC69T88A 5" 4-Lane LVDS WVGA LCD Display Module
+  vendor: microchip
+  supported_features:
+    - display
