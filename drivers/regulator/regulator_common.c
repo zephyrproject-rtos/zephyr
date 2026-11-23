@@ -10,7 +10,11 @@
 static void regulator_delay(uint32_t delay_us)
 {
 	if (delay_us > 0U) {
-		k_sleep(K_USEC(delay_us));
+		if (k_is_pre_kernel()) {
+			k_busy_wait(delay_us);
+		} else {
+			k_sleep(K_USEC(delay_us));
+		}
 	}
 }
 
@@ -125,7 +129,10 @@ int regulator_enable(const struct device *dev)
 	}
 
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	(void)k_mutex_lock(&data->lock, K_FOREVER);
+	/* Pre-kernel callers run serially, before thread mutexes can be used. */
+	if (!k_is_pre_kernel()) {
+		(void)k_mutex_lock(&data->lock, K_FOREVER);
+	}
 #endif
 
 	data->refcnt++;
@@ -140,7 +147,9 @@ int regulator_enable(const struct device *dev)
 	}
 
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	k_mutex_unlock(&data->lock);
+	if (!k_is_pre_kernel()) {
+		k_mutex_unlock(&data->lock);
+	}
 #endif
 
 	return ret;
@@ -156,11 +165,15 @@ bool regulator_is_enabled(const struct device *dev)
 		enabled = true;
 	} else {
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-		(void)k_mutex_lock(&data->lock, K_FOREVER);
+		if (!k_is_pre_kernel()) {
+			(void)k_mutex_lock(&data->lock, K_FOREVER);
+		}
 #endif
 		enabled = data->refcnt != 0;
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-		k_mutex_unlock(&data->lock);
+		if (!k_is_pre_kernel()) {
+			k_mutex_unlock(&data->lock);
+		}
 #endif
 	}
 
@@ -185,7 +198,9 @@ int regulator_disable(const struct device *dev)
 	}
 
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	(void)k_mutex_lock(&data->lock, K_FOREVER);
+	if (!k_is_pre_kernel()) {
+		(void)k_mutex_lock(&data->lock, K_FOREVER);
+	}
 #endif
 
 	if (data->refcnt > 0) {
@@ -200,7 +215,9 @@ int regulator_disable(const struct device *dev)
 	}
 
 #ifdef CONFIG_REGULATOR_THREAD_SAFE_REFCNT
-	k_mutex_unlock(&data->lock);
+	if (!k_is_pre_kernel()) {
+		k_mutex_unlock(&data->lock);
+	}
 #endif
 
 	return ret;
