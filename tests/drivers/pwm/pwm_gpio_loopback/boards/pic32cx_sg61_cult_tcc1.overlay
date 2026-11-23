@@ -1,9 +1,9 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2026 Microchip Technology Inc.
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* connect PC12 to PC13 */
+/* connect PC12 to PC13 (EXT1 pins 13 and 14) */
 
 #define PWM_NODE    tcc1
 #define PWM_PINCTRL tcc1_pwm_default
@@ -12,7 +12,7 @@
 
 / {
 	zephyr,user {
-		pwms = <&tcc1 1 PWM_MSEC(20) 0>;
+		pwms = <&tcc1 2 PWM_MSEC(20) 0>;
 		gpios = <&portc 13 GPIO_ACTIVE_HIGH>;
 	};
 };
