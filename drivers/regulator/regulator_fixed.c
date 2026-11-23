@@ -117,6 +117,10 @@ static int regulator_fixed_init(const struct device *dev)
 	return regulator_common_init(dev, should_enable);
 }
 
+#define REGULATOR_FIXED_INIT_LEVEL \
+	COND_CASE_1(CONFIG_REGULATOR_FIXED_INIT_LEVEL_PRE_KERNEL_1, (PRE_KERNEL_1), \
+		    CONFIG_REGULATOR_FIXED_INIT_LEVEL_PRE_KERNEL_2, (PRE_KERNEL_2), (POST_KERNEL))
+
 #define REGULATOR_FIXED_DEFINE(inst)                                              \
 	BUILD_ASSERT(DT_INST_PROP_OR(inst, regulator_min_microvolt, 0) ==         \
 		     DT_INST_PROP_OR(inst, regulator_max_microvolt, 0),           \
@@ -129,7 +133,7 @@ static int regulator_fixed_init(const struct device *dev)
 	};                                                                        \
                                                                                   \
 	DEVICE_DT_INST_DEFINE(inst, regulator_fixed_init, NULL, &data##inst,      \
-			      &config##inst, POST_KERNEL,                         \
+			      &config##inst, REGULATOR_FIXED_INIT_LEVEL,           \
 			      CONFIG_REGULATOR_FIXED_INIT_PRIORITY,               \
 			      &regulator_fixed_api);
 
