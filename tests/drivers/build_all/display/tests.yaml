@@ -18,3 +18,30 @@ tests:
   drivers.display.build.sf32lb_dbi:
     platform_allow:
       - sf32lb52_devkit_lcd
+
+  drivers.display.build.mchp_xlcdc_g1:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
+
+  drivers.display.build.mchp_xlcdc_g1.boot_handover:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
+    extra_configs:
+      - CONFIG_DISPLAY_MCHP_XLCDC_G1_BOOT_HANDOVER=y
+
+  drivers.display.build.mchp_xlcdc_g1.double_buffer:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
+    extra_configs:
+      - CONFIG_DISPLAY_MCHP_XLCDC_G1_DOUBLE_BUFFER=y
+
+  drivers.display.build.mchp_xlcdc_g1.boot_handover.double_buffer:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
+    extra_configs:
+      - CONFIG_DISPLAY_MCHP_XLCDC_G1_BOOT_HANDOVER=y
+      - CONFIG_DISPLAY_MCHP_XLCDC_G1_DOUBLE_BUFFER=y
