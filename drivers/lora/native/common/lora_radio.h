@@ -48,6 +48,17 @@ struct lora_radio_ops {
 
 	/* The radio sleeps between operations and takes no command then */
 	bool sleeps;
+	/*
+	 * An asynchronous reception, not a duty-cycled one, goes on by itself
+	 * after a packet, so rx_start() is only called again after a failed one
+	 */
+	bool rx_continuous;
+	/*
+	 * Restart an asynchronous reception, not a duty-cycled one, before
+	 * handing the packet to the callback rather than after, so the radio
+	 * is deaf for less time
+	 */
+	bool rx_rearm_before_callback;
 
 	/* Get the radio ready to take commands */
 	int (*wake)(const struct device *dev);
@@ -138,6 +149,8 @@ struct lora_radio_data {
 
 	/* Deferred work for interrupt handling */
 	struct k_work irq_work;
+	/* Queue the work runs on, the system one when NULL; set after lora_radio_init() */
+	struct k_work_q *irq_workq;
 };
 
 void lora_radio_init(const struct device *dev);
