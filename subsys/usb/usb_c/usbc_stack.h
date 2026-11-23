@@ -120,6 +120,21 @@ struct usbc_port_data {
 	 */
 	bool (*policy_cb_check)(const struct device *dev,
 				const enum usbc_policy_check_t policy_check);
+
+	/**
+	 * Callback asking the DPM to answer a Structured VDM request
+	 */
+	enum pd_svdm_cmd_type (*policy_cb_svdm_request)(const struct device *dev,
+							 const union pd_vdm_header hdr,
+							 const uint32_t *vdo,
+							 const uint32_t vdo_count,
+							 uint32_t *rsp_vdo,
+							 uint32_t *rsp_vdo_count);
+	/**
+	 * Callback delivering a received Unstructured VDM to the DPM
+	 */
+	int (*policy_cb_uvdm_received)(const struct device *dev, const uint32_t *vdo,
+				       const uint32_t count, uint32_t *rsp);
 	/**
 	 * Callback used by the Policy Engine to notify the Device Policy
 	 * Manager of a policy change
