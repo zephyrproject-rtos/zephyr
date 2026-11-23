@@ -115,6 +115,8 @@ static void pe_init(const struct device *dev)
 	/* Initialize common timers */
 	usbc_timer_init(&pe->pd_t_sender_response, PD_T_NO_RESPONSE_MAX_MS);
 	usbc_timer_init(&pe->pd_t_chunking_not_supported, PD_T_CHUNKING_NOT_SUPPORTED_NOM_MS);
+	/* Times the resend of a DR_Swap, or a Sink's Request, after a Wait */
+	usbc_timer_init(&pe->pd_t_wait_to_resend, PD_T_SINK_REQUEST_MIN_MS);
 
 	/* Initialize common counters */
 	pe->hard_reset_counter = 0;

@@ -54,6 +54,11 @@ bool source_dpm_requests(const struct device *dev)
 	struct usbc_port_data *data = dev->data;
 	struct policy_engine *pe = data->pe;
 
+	/* Requests common to both power roles, as sink_dpm_requests() does */
+	if (common_dpm_requests(dev)) {
+		return true;
+	}
+
 	if (pe->dpm_request == REQUEST_GET_SNK_CAPS) {
 		atomic_set_bit(pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
 		pe_set_state(dev, PE_GET_SINK_CAP);
@@ -483,6 +488,14 @@ enum smf_state_result pe_src_ready_run(void *obj)
 				break;
 			}
 		}
+	} else if (usbc_timer_expired(&pe->pd_t_wait_to_resend) &&
+		   atomic_test_and_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP)) {
+		/*
+		 * Resend the DR_Swap the Sink answered with Wait. It starts
+		 * an AMS of the Source again, so the Sink is told SinkTxNG.
+		 */
+		atomic_set_bit(pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
+		pe_set_state(dev, PE_DRS_SEND_SWAP);
 	} else {
 		/* Handle Source DPManager Requests */
 		source_dpm_requests(dev);

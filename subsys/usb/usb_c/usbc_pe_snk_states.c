@@ -30,7 +30,6 @@ void pe_snk_init(const struct device *dev)
 	/* Initialize timers */
 	usbc_timer_init(&pe->pd_t_typec_sink_wait_cap, PD_T_TYPEC_SINK_WAIT_CAP_MAX_MS);
 	usbc_timer_init(&pe->pd_t_ps_transition, PD_T_SPR_PS_TRANSITION_NOM_MS);
-	usbc_timer_init(&pe->pd_t_wait_to_resend, PD_T_SINK_REQUEST_MIN_MS);
 
 	/* Goto startup state */
 	pe_set_state(dev, PE_SNK_STARTUP);
