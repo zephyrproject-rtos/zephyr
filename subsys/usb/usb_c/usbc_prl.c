@@ -2257,6 +2257,7 @@ static void prl_chunk_reset(const struct device *dev)
 	struct usbc_port_data *data = dev->data;
 	struct protocol_layer_rch_t *rch = data->prl_rch;
 	struct protocol_layer_tch_t *tch = data->prl_tch;
+	bool ext_msg_requested = false;
 
 	data->prl_tx->chunk.pending = false;
 
@@ -2269,9 +2270,19 @@ static void prl_chunk_reset(const struct device *dev)
 	usbc_timer_stop(&tch->pd_t_tx);
 	/* Against prl_send_ext_data_msg() on another thread; see there */
 	K_SPINLOCK(&tch->lock) {
+		ext_msg_requested = atomic_test_bit(&tch->flags, TCH_FLAGS_MSG_REQUESTED);
 		atomic_clear(&tch->flags);
 	}
 	smf_set_state(SMF_CTX(tch), &prl_tch_states[TCH_WAIT_FOR_MESSAGE_REQUEST_FROM_PE]);
+
+	/*
+	 * A message the DPM queued with usbc_send_ext_msg() and has not been
+	 * told the outcome of is not going to be sent now. Told last, once the
+	 * handler is idle, so that the DPM can send again from the callback.
+	 */
+	if (ext_msg_requested) {
+		policy_notify(dev, EXT_MSG_NOT_SENT);
+	}
 }
 
 /**
@@ -2385,8 +2396,8 @@ static void tch_construct_chunked_message_entry(void *obj)
 }
 
 /**
- * @brief Abandon the transfer in progress without reporting to the Policy
- *	  Engine, which did not queue it.
+ * @brief Abandon the transfer in progress. The DPM, which queued it, is told;
+ *	  the Policy Engine is not.
  */
 static void tch_abort(struct protocol_layer_tch_t *tch, const char *why)
 {
@@ -2394,6 +2405,7 @@ static void tch_abort(struct protocol_layer_tch_t *tch, const char *why)
 
 	prl_chunk_tx_cancel(tch->dev, true);
 	atomic_clear_bit(&tch->flags, TCH_FLAGS_MSG_REQUESTED);
+	policy_notify(tch->dev, EXT_MSG_NOT_SENT);
 	prl_tch_set_state(tch->dev, TCH_WAIT_FOR_MESSAGE_REQUEST_FROM_PE);
 }
 
@@ -2505,12 +2517,14 @@ static void tch_message_sent_entry(void *obj)
 	LOG_DBG("TCH: sent %u bytes in %u chunks", tch->data_size, tch->chunk_number_to_send + 1);
 
 	/*
-	 * Not reported to the Policy Engine, which did not queue this message.
-	 * Clearing its transmit status before each send does not protect it:
+	 * Reported to the DPM, which queued the message with
+	 * usbc_send_ext_msg(), and not to the Policy Engine. Clearing its
+	 * transmit status before each send does not protect the Policy Engine:
 	 * a completion set afterwards would be taken for its own message,
 	 * possibly one still waiting to be sent behind this one.
 	 */
 	atomic_clear_bit(&tch->flags, TCH_FLAGS_MSG_REQUESTED);
+	policy_notify(tch->dev, EXT_MSG_SENT);
 	prl_tch_set_state(tch->dev, TCH_WAIT_FOR_MESSAGE_REQUEST_FROM_PE);
 }
 
@@ -2518,9 +2532,10 @@ static void tch_report_error_entry(void *obj)
 {
 	struct protocol_layer_tch_t *tch = (struct protocol_layer_tch_t *)obj;
 
-	/* Not reported to the Policy Engine either; see tch_message_sent_entry() */
+	/* Reported to the DPM, as in tch_message_sent_entry() */
 	prl_chunk_tx_cancel(tch->dev, true);
 	atomic_clear_bit(&tch->flags, TCH_FLAGS_MSG_REQUESTED);
+	policy_notify(tch->dev, EXT_MSG_NOT_SENT);
 	prl_tch_set_state(tch->dev, TCH_WAIT_FOR_MESSAGE_REQUEST_FROM_PE);
 }
 

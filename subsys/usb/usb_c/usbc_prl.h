@@ -293,9 +293,10 @@ void prl_send_data_msg(const struct device *dev, const enum pd_packet_type type,
  * @brief Instructs the Protocol Layer to send a Power Delivery Extended Message
  *
  * The message is chunked as needed and transmitted one chunk per Chunk Request
- * from the receiver. Its outcome is not reported to the Policy Engine, which
- * does not own it: a completion or error from this message could otherwise be
- * taken for one of its own.
+ * from the receiver. Its outcome goes to the DPM, as EXT_MSG_SENT or
+ * EXT_MSG_NOT_SENT, and not to the Policy Engine, which does not own it: a
+ * completion or error from this message could otherwise be taken for one of
+ * its own.
  *
  * @param dev Pointer to the device structure for the driver instance
  * @param type The port partner to send this message to
