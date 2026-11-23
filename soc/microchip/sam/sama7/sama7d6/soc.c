@@ -137,6 +137,16 @@ static const struct arm_mmu_region mmu_regions[] = {
 	IF_ENABLED(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(tc1)),
 		   (MMU_REGION_FLAT_ENTRY("tc1", TC1_BASE_ADDRESS, 0x100,
 					  MT_STRONGLY_ORDERED | MPERM_R | MPERM_W),))
+
+	IF_ENABLED(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(xlcdc)),
+		   (MMU_REGION_FLAT_ENTRY("lcdc", DT_REG_ADDR(DT_NODELABEL(xlcdc)),
+					  DT_REG_SIZE(DT_NODELABEL(xlcdc)),
+					  MT_STRONGLY_ORDERED | MPERM_R | MPERM_W),))
+
+	IF_ENABLED(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(lvdsc)),
+		   (MMU_REGION_FLAT_ENTRY("lvdsc", DT_REG_ADDR(DT_NODELABEL(lvdsc)),
+					  DT_REG_SIZE(DT_NODELABEL(lvdsc)),
+					  MT_STRONGLY_ORDERED | MPERM_R | MPERM_W),))
 };
 
 const struct arm_mmu_config mmu_config = {
