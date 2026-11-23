@@ -103,6 +103,10 @@ enum usbc_pe_state {
 	/** PE_Send_Not_Supported */
 	PE_SEND_NOT_SUPPORTED,
 #ifdef CONFIG_USBC_CSM_DRP
+	/** PE_PRS_SRC_SNK_Send_Swap */
+	PE_PRS_SRC_SNK_SEND_SWAP,
+	/** PE_PRS_SNK_SRC_Send_Swap */
+	PE_PRS_SNK_SRC_SEND_SWAP,
 	/** PE_PRS_SRC_SNK_Evaluate_Swap */
 	PE_PRS_SRC_SNK_EVALUATE_SWAP,
 	/** PE_PRS_SRC_SNK_Transition_to_off */
@@ -214,6 +218,8 @@ enum pe_flags {
 	 * VBUS off for up to PSSourceOn with the port still attached.
 	 */
 	PE_FLAGS_PR_SWAP_IN_PROGRESS = 19,
+	/** This flag is set when a Wait message is received in response to a PR_Swap */
+	PE_FLAGS_WAIT_POWER_ROLE_SWAP = 20,
 	/** Number of PE Flags */
 	PE_FLAGS_COUNT
 };
@@ -282,6 +288,8 @@ struct policy_engine {
 	struct usbc_timer_t pd_t_wait_to_resend;
 	/** tAMSRepeat timer, before sending a DR_Swap answered with Wait again */
 	struct usbc_timer_t pd_t_dr_swap_wait;
+	/** tAMSRepeat timer, before sending a PR_Swap answered with Wait again */
+	struct usbc_timer_t pd_t_pr_swap_wait;
 
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
 	/** tTypeCSinkWaitCap timer */
