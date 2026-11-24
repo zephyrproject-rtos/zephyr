@@ -58,6 +58,18 @@ If the query is successful, then following information is printed:
 
     zephyr.local	2001:db8::1
 
+Reverse lookups are also supported, e.g.:
+
+.. code-block:: console
+
+    $ avahi-resolve -a 192.0.2.1
+
+If the query is successful, then following information is printed:
+
+.. code-block:: console
+
+    192.0.2.1	zephyr.local
+
 Lastly, resolve services using DNS Service Discovery:
 
 .. code-block:: console

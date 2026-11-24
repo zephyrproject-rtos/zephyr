@@ -205,6 +205,7 @@ Libraries / Subsystems
     point authentication of the security profiles 1 and 2 of the OCPP 1.6 security
     whitepaper. Their ``AuthorizationKey`` configuration key is not implemented, see
     :ref:`ocpp_basic_auth`.
+  * mDNS: Reverse lookups are now answered.
 
   * Ethernet bridge
 
