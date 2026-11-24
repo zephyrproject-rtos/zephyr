@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_QCR373
+	bool
+
+config SOC_QCR373_AP
+	bool
+	select SOC_QCR373
+
+config SOC
+	default "qcr373" if SOC_QCR373

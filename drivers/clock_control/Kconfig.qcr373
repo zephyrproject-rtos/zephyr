@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_QCR373
+	def_bool y
+	depends on DT_HAS_QCOM_QCR373_CLOCK_CONTROLLER_ENABLED

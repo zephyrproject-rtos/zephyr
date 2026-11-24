@@ -1,0 +1,90 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <freq.h>
+#include <mem.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	xtal: clock-xtal {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <DT_FREQ_M(40)>;
+	};
+
+	pinctrl: pin-controller {
+		compatible = "bflb,pinctrl";
+		#address-cells = <1>;
+		#size-cells = <1>;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		timebase-frequency = <DT_FREQ_M(1)>;
+
+		cpu0: cpu@0 {
+			compatible = "riscv";
+			device_type = "cpu";
+			reg = <0>;
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "zicsr", "zifencei";
+			i-cache-line-size = <64>;
+			d-cache-line-size = <64>;
+
+			hlic: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				interrupt-controller;
+				#interrupt-cells = <1>;
+				#address-cells = <0>;
+			};
+		};
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		interrupt-parent = <&eclic>;
+
+		eclic: interrupt-controller@18020000 {
+			compatible = "nuclei,eclic";
+			reg = <0x18020000 0x2000>;
+			interrupt-controller;
+			#address-cells = <0>;
+			#interrupt-cells = <2>;
+		};
+
+		qcr373_clocks: clock-controller@20000000 {
+			compatible = "qcom,qcr373-clock-controller", "bflb,clock-controller";
+			reg = <0x20000000 DT_SIZE_K(4)>;
+			clocks = <&xtal>;
+			#clock-cells = <1>;
+		};
+
+		mtimer: timer@18030000 {
+			compatible = "riscv,machine-timer";
+			reg = <0x18030000 0x8>, <0x18030008 0x8>;
+			reg-names = "mtime", "mtimecmp";
+			interrupts-extended = <&hlic 7>;
+		};
+
+		sram0: memory@a1000000 {
+			compatible = "mmio-sram";
+			reg = <0xa1000000 DT_SIZE_K(448)>;
+		};
+
+		uart0: serial@20010000 {
+			compatible = "bflb,uart";
+			reg = <0x20010000 0x100>;
+			interrupts = <47 1>;
+			status = "disabled";
+		};
+	};
+};

@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_QCR373_EVK
+	select SOC_QCR373_AP if BOARD_QCR373_EVK_QCR373_AP

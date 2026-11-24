@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+socs:
+- name: qcr373
+  cpuclusters:
+  - name: ap
+vendor: qcom

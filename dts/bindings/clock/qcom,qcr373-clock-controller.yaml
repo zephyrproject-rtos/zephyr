@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Qualcomm QCR373 application processor clock controller
+
+compatible: "qcom,qcr373-clock-controller"
+
+include: [base.yaml, clock-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    description: External crystal oscillator.
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - id

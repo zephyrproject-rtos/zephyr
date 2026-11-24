@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_QCR373
+	select RISCV
+	select RISCV_PRIVILEGED
+	select RISCV_HAS_CLIC
+	select RISCV_SOC_HAS_GP_RELATIVE_ADDRESSING
+	select INCLUDE_RESET_VECTOR
+	select CLOCK_CONTROL
+	imply XIP
+
+config SOC_QCR373_AP
+	depends on ZEPHYR_HAL_BOUFFALOLAB_MODULE

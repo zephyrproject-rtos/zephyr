@@ -57,6 +57,7 @@ def test_runner_imports():
         'openocd',
         'probe-rs',
         'pyocd',
+        'qconn_flash',
         'qemu',
         'renode',
         'renode-robot',

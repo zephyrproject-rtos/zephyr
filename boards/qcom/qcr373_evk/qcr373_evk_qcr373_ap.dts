@@ -1,0 +1,51 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <qcom/qcr373.dtsi>
+#include <zephyr/dt-bindings/pinctrl/bflb-common-pinctrl.h>
+#include <zephyr/dt-bindings/pinctrl/qcr373-pinctrl.h>
+
+/ {
+	model = "Qualcomm QCR373 Evaluation Kit";
+	compatible = "qcom,qcr373-evk";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &app_xip;
+		zephyr,console = &uart0;
+	};
+
+	/* Application XIP window. The first 4 KiB of physical flash hold the boot header. */
+	app_xip: flash@b0000000 {
+		compatible = "soc-nv-flash";
+		reg = <0xb0000000 (DT_SIZE_M(8) - DT_SIZE_K(4))>;
+	};
+};
+
+&pinctrl {
+	uart0_default: uart0-default {
+		group-tx {
+			pinmux = <BFLB_PINMUX(11, uart0, tx, periph)>;
+			drive-strength = <1>;
+		};
+
+		group-rx {
+			pinmux = <BFLB_PINMUX(42, uart0, rx, periph)>;
+			bias-pull-up;
+			input-schmitt-enable;
+		};
+	};
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+
+	pinctrl-0 = <&uart0_default>;
+	pinctrl-1 = <&uart0_default>;
+	pinctrl-names = "default", "sleep";
+};

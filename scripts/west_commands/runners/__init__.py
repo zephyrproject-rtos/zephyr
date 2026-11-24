@@ -59,6 +59,7 @@ _names = [
     'openocd',
     'probe_rs',
     'pyocd',
+    'qconn_flash',
     'qemu',
     'renode',
     'renode-robot',

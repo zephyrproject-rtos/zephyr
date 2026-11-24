@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: qcr373_evk
+  full_name: QCR373 Evaluation Kit
+  vendor: qcom
+  socs:
+    - name: qcr373

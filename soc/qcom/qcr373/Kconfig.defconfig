@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_QCR373
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus,timebase-frequency)
+
+config NUM_IRQS
+	default 117
+
+config RISCV_MCAUSE_EXCEPTION_MASK
+	default 0xfff
+
+endif # SOC_QCR373

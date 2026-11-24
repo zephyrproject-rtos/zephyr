@@ -18,6 +18,8 @@
 #include <zephyr/dt-bindings/pinctrl/bl616cl-pinctrl.h>
 #elif defined(CONFIG_SOC_SERIES_BL808)
 #include <zephyr/dt-bindings/pinctrl/bl808-pinctrl.h>
+#elif defined(CONFIG_SOC_QCR373)
+#include <zephyr/dt-bindings/pinctrl/qcr373-pinctrl.h>
 #else
 #error "Unsupported Platform"
 #endif
@@ -157,10 +159,11 @@ void pinctrl_bflb_configure_sf_pads(pinctrl_soc_pin_t pin)
 		}
 	}
 }
-#elif defined(CONFIG_SOC_SERIES_BL808)
+#elif defined(CONFIG_SOC_SERIES_BL808) || defined(CONFIG_SOC_QCR373)
 /* On BL808, 2 pads:
  * SF1: Embedded pad, io3 to io0 swap, not provided, keep as default
  * SF2: External pad, no swap
+ * On QCR373, keep the flash pad routing configured by the boot ROM.
  */
 void pinctrl_bflb_configure_sf_pads(pinctrl_soc_pin_t pin)
 {
