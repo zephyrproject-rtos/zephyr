@@ -8,6 +8,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/debug/coredump.h>
 #include <xtensa_asm2_context.h>
+#include <xtensa_stack.h>
 #include <zephyr/offsets.h>
 
 #define ARCH_HDR_VER			1
@@ -184,14 +185,19 @@ void arch_coredump_info_dump(const struct arch_esf *esf)
 
 	/* Set in top-level CMakeLists.txt for use with Xtensa coredump */
 	arch_blk.toolchain = XTENSA_TOOLCHAIN_VARIANT;
-#if defined(CONFIG_DEBUG_COREDUMP_THREAD_STACK_TOP)
-	xtensa_coredump_fault_sp = (uint32_t)esf;
-#endif
-
 	_xtensa_irq_stack_frame_raw_t *frame = (void *)esf;
 	_xtensa_irq_bsa_t *bsa = frame->ptr_to_bsa;
 	uintptr_t num_high_regs;
 	int regs_blk_remaining;
+
+#if defined(CONFIG_DEBUG_COREDUMP_THREAD_STACK_TOP)
+	xtensa_coredump_fault_sp = (uint32_t)esf;
+	/* A frame saved off the thread's stack: dump from the interrupted SP */
+	if ((_current == NULL) || ((uintptr_t)esf < _current->stack_info.start) ||
+	    ((uintptr_t)esf >= (_current->stack_info.start + _current->stack_info.size))) {
+		xtensa_coredump_fault_sp = (uint32_t)xtensa_bsa_interrupted_sp(bsa);
+	}
+#endif
 
 	/* Calculate number of high registers. */
 	num_high_regs = (uint8_t *)bsa - ((uint8_t *)frame + sizeof(void *));
@@ -208,7 +214,7 @@ void arch_coredump_info_dump(const struct arch_esf *esf)
 #endif
 	arch_blk.r.sar = bsa->sar;
 	arch_blk.r.a0 = bsa->a0;
-	arch_blk.r.a1 = (uint32_t)((char *)bsa) + sizeof(*bsa);
+	arch_blk.r.a1 = (uint32_t)xtensa_bsa_interrupted_sp(bsa);
 	arch_blk.r.a2 = bsa->a2;
 	arch_blk.r.a3 = bsa->a3;
 	arch_blk.r.exccause = bsa->exccause;
