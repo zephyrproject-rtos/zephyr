@@ -4280,10 +4280,20 @@ Microchip SAM MPU Platforms:
     - nandojve
   files:
     - boards/microchip/sam/sama*/
+    - boards/shields/ac69t88a/
+    - drivers/display/Kconfig.mchp
+    - drivers/display/*mchp_lvdsc*
+    - drivers/display/*mchp_xlcdc*
     - dts/arm/microchip/sam/sam9/
     - dts/arm/microchip/sam/sama*/
+    - dts/bindings/display/microchip,lvdsc-g1*
+    - dts/bindings/display/microchip,xlcdc-g1*
+    - dts/bindings/gpio/microchip,mpu-lvds-connector.yaml
+    - include/zephyr/drivers/display/mchp_xlcdc_g1.h
+    - samples/boards/microchip/xlcdc_layers/
     - soc/microchip/sam/common/
     - soc/microchip/sam/sama*/
+    - tests/drivers/display/mchp_xlcdc_g1/
   labels:
     - "platform: Microchip SAM MPU"
 
