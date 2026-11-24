@@ -8,13 +8,13 @@
 
 / {
 	zephyr,user {
-		output-high-gpios = <&portb_secure 9 GPIO_ACTIVE_LOW>;
-		output-low-gpios = <&portb_secure 10 GPIO_ACTIVE_HIGH>;
-		input-gpios = <&portb_secure 8 GPIO_ACTIVE_LOW>;
+		output-high-gpios = <&portb 9 GPIO_ACTIVE_LOW>;
+		output-low-gpios = <&portb 10 GPIO_ACTIVE_HIGH>;
+		input-gpios = <&portb 8 GPIO_ACTIVE_LOW>;
 	};
 };
 
-&portb_secure {
+&portb {
 	hog1 {
 		gpio-hog;
 		gpios = <9 GPIO_ACTIVE_LOW>;
