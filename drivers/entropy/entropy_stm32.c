@@ -177,9 +177,48 @@ static bool entropy_stm32_hsem_is_owned(void)
 #define ASSERT_RNG_HSEM_NOT_OWNED() \
 	__ASSERT_NO_MSG(!HAS_MULTICORE_SHARED_RNG || !entropy_stm32_hsem_is_owned())
 
-static void configure_rng(void)
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+/* Maximum frequency of the RNG noise source clock */
+#define RNG_MAX_NOISE_CLK_HZ	48000000U
+
+/*
+ * Get the RNG_CR_CLKDIV value that divides the RNG kernel clock by a power
+ * of two down to the noise source clock limit. The rate is the actual one, as
+ * the PLL feeding the RNG is set up by the boot stages.
+ */
+static int rng_clkdiv_get(uint32_t *cr_clkdiv)
+{
+	uint32_t rate = 0U;
+	uint32_t clkdiv = 0U;
+	int res;
+
+	res = clock_control_get_rate(entropy_stm32_rng_config.clock,
+				     (clock_control_subsys_t)&entropy_stm32_rng_config.pclken[1],
+				     &rate);
+	if (res != 0) {
+		LOG_ERR("Failed to get RNG kernel clock rate (err %d)", res);
+		return res;
+	}
+
+	if (rate == 0U) {
+		LOG_ERR("RNG kernel clock rate is null");
+		return -EINVAL;
+	}
+
+	while (((rate >> clkdiv) > RNG_MAX_NOISE_CLK_HZ) && (clkdiv < 0xFU)) {
+		clkdiv++;
+	}
+
+	*cr_clkdiv = clkdiv << RNG_CR_CLKDIV_Pos;
+
+	return 0;
+}
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+
+static int configure_rng(void)
 {
 	__maybe_unused RNG_TypeDef *rng = TRNG_BASE;
+	__maybe_unused int res;
 
 #ifdef STM32_CONDRST_SUPPORT
 	uint32_t desired_nist_cfg = DT_INST_PROP_OR(0, nist_config, 0U);
@@ -206,8 +245,17 @@ static void configure_rng(void)
 			));
 #endif /* nist_config */
 
+#if defined(CONFIG_SOC_SERIES_STM32MP13X) && !DT_INST_NODE_HAS_PROP(0, nist_config)
+	/* The noise source clock is limited: derive CLKDIV from the actual kernel clock rate */
+	res = rng_clkdiv_get(&desired_nist_cfg);
+	if (res != 0) {
+		return res;
+	}
+	cur_nist_cfg = stm32_reg_read_bits(&rng->CR, RNG_CR_CLKDIV);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X && !nist_config */
+
 #if DT_INST_NODE_HAS_PROP(0, health_test_config)
-	cur_htcr = LL_RNG_GetHealthConfig(rng);
+	cur_htcr = ll_rng_get_health_config(rng);
 #endif /* health_test_config */
 
 #if DT_INST_NODE_HAS_PROP(0, noise_source_control)
@@ -223,21 +271,23 @@ static void configure_rng(void)
 		/* On certain series, a magic value must be written first as
 		 * health configuration before the actual configuration value.
 		 */
-		LL_RNG_SetHealthConfig(rng, DT_INST_PROP(0, health_test_magic));
+		ll_rng_set_health_config(rng, DT_INST_PROP(0, health_test_magic));
 #endif /* health_test_magic */
-		LL_RNG_SetHealthConfig(rng, desired_htcr);
+		ll_rng_set_health_config(rng, desired_htcr);
 #endif /* health_test_config */
 
 #if DT_INST_NODE_HAS_PROP(0, noise_source_control)
 		stm32_reg_write(&rng->NSCR, DT_INST_PROP(0, noise_source_control));
 #endif /* noise_source_control */
 
-		LL_RNG_DisableCondReset(rng);
+		ll_rng_disable_cond_reset(rng);
 		/* Wait for conditioning reset process to be completed */
-		while (LL_RNG_IsEnabledCondReset(rng) == 1) {
+		while (ll_rng_is_enabled_cond_reset(rng) == 1) {
 		}
 	}
 #endif /* STM32_CONDRST_SUPPORT */
+
+	return 0;
 }
 
 /* This function releases the HSEM (on applicable series) for RNG access */
@@ -262,7 +312,7 @@ static void release_rng(void)
 		return;
 	}
 
-	LL_RNG_Disable(rng);
+	ll_rng_disable(rng);
 #if defined(CONFIG_SOC_STM32WB09XX)
 	/* RM0505 Rev.2 §14.4:
 	 * "After the TRNG IP is disabled by setting CR.DISABLE, in order to
@@ -286,11 +336,13 @@ static void release_rng(void)
 #if defined(PKA) && !defined(CONFIG_SOC_SERIES_STM32WB0X)
 #if defined(CONFIG_STM32_HAL2)
 	uint32_t pka_clock_enabled = HAL_RCC_PKA_IsEnabledClock();
-#else /* CONFIG_STM32_HAL2 */
+#elif defined(CONFIG_SOC_SERIES_STM32MP13X)
+	uint32_t pka_clock_enabled = LL_AHB5_GRP1_IsEnabledClock(LL_AHB5_GRP1_PERIPH_PKA);
+#else /* CONFIG_STM32_HAL2 || CONFIG_SOC_SERIES_STM32MP13X */
 	uint32_t pka_clock_enabled = __HAL_RCC_PKA_IS_CLK_ENABLED();
-#endif /* CONFIG_STM32_HAL2 */
+#endif /* CONFIG_STM32_HAL2 || CONFIG_SOC_SERIES_STM32MP13X */
 
-	if (pka_clock_enabled && LL_PKA_IsEnabled(PKA)) {
+	if (pka_clock_enabled && ll_pka_is_enabled()) {
 		/* PKA needs RNG clock, so exit here if in use */
 		goto done;
 	}
@@ -360,10 +412,11 @@ static void acquire_rng(void)
 #endif
 #if HAS_MULTICORE_SHARED_RNG
 		/* RNG configuration could have been changed by the other core */
-		configure_rng();
+		res = configure_rng();
+		__ASSERT_NO_MSG(res == 0);
 #endif /* HAS_MULTICORE_SHARED_RNG */
 
-		LL_RNG_Enable(rng);
+		ll_rng_enable(rng);
 		ll_rng_enable_it(rng);
 	} else {
 		/*
@@ -371,7 +424,7 @@ static void acquire_rng(void)
 		 * of the RNG HSEM and the TRNG should be enabled.
 		 */
 		ASSERT_RNG_HSEM_OWNED();
-		__ASSERT(LL_RNG_IsEnabled(rng), "RNG should be enabled");
+		__ASSERT(ll_rng_is_enabled(rng), "RNG should be enabled");
 	}
 
 	k_spin_unlock(&entropy_stm32_rng_data.uc_lock, key);
@@ -382,7 +435,7 @@ static int entropy_stm32_got_error(RNG_TypeDef *rng)
 	__ASSERT_NO_MSG(rng != NULL);
 
 #if defined(STM32_CONDRST_SUPPORT)
-	if (LL_RNG_IsActiveFlag_CECS(rng)) {
+	if (ll_rng_is_active_cecs(rng)) {
 		return 1;
 	}
 #endif
@@ -400,16 +453,28 @@ static int recover_seed_error(RNG_TypeDef *rng)
 {
 	uint32_t count_timeout = 0;
 
-	LL_RNG_EnableCondReset(rng);
-	LL_RNG_DisableCondReset(rng);
+	ll_rng_enable_cond_reset(rng);
+	ll_rng_disable_cond_reset(rng);
 
 	/* When reset process is done cond reset bit is read 0
 	 * This typically takes: 2 AHB clock cycles + 2 RNG clock cycles.
 	 */
 
-	while (LL_RNG_IsEnabledCondReset(rng) ||
-		ll_rng_is_active_seis(rng) ||
-		ll_rng_is_active_secs(rng)) {
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	/* SEIS is latched on MP13: the reset does not clear it, so clear it once it is done */
+	while (ll_rng_is_enabled_cond_reset(rng)) {
+		count_timeout++;
+		if (count_timeout == 10) {
+			return -ETIMEDOUT;
+		}
+	}
+
+	ll_rng_clear_seis(rng);
+	count_timeout = 0;
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+
+	while (ll_rng_is_enabled_cond_reset(rng) || ll_rng_is_active_seis(rng) ||
+	       ll_rng_is_active_secs(rng)) {
 		count_timeout++;
 		if (count_timeout == 10) {
 			return -ETIMEDOUT;
@@ -442,7 +507,7 @@ static int recover_seed_error(RNG_TypeDef *rng)
 		 * The values 100 and 850 are arbitrarily higher than the default ones.
 		 * It is recommended to disable TRNG before changing these values.
 		 */
-		LL_RNG_Disable(rng);
+		ll_rng_disable(rng);
 		ll_rng_clear_seis(rng);
 		LL_RNG_SetAesReset(rng, 1);
 		if (LL_RNG_IsActiveFlag_OSCS_REPET_ERROR(rng)) {
@@ -451,7 +516,7 @@ static int recover_seed_error(RNG_TypeDef *rng)
 		if (LL_RNG_IsActiveFlag_OSCS_ADAPT_ERROR(rng)) {
 			LL_RNG_SetAdapCutoff(rng, 850);
 		}
-		LL_RNG_Enable(rng);
+		ll_rng_enable(rng);
 	}
 #endif /* CONFIG_SOC_STM32WB09XX */
 
@@ -476,7 +541,7 @@ static int random_sample_get(rng_sample_t *rnd_sample)
 		/* CECS bit signals that a clock configuration issue is detected,
 		 * which may lead to generation of non truly random data.
 		 */
-		__ASSERT(LL_RNG_IsActiveFlag_CECS(rng) == 0,
+		__ASSERT(ll_rng_is_active_cecs(rng) == 0,
 			 "CECS = 1: RNG domain clock is too slow.\n"
 			 "\tSee ref man and update target clock configuration.");
 	}
@@ -546,14 +611,15 @@ static uint16_t generate_from_isr(uint8_t *buf, uint16_t len)
 		while (ll_rng_is_active_drdy(TRNG_BASE) != 1) {
 
 #if !defined(CONFIG_PM_S2RAM)
-#if !IRQLESS_TRNG
+#if defined(CONFIG_CPU_CORTEX_M) && !IRQLESS_TRNG
 			/*
 			 * Enter low-power mode while waiting for event
 			 * generated by TRNG interrupt becoming pending.
 			 *
 			 * To guarantee waking up from the event, the
 			 * SEV-On-Pend feature must be enabled (enabled
-			 * during ARCH initialization).
+			 * during ARCH initialization). Cortex-A has no
+			 * such feature, so it polls DRDY instead.
 			 *
 			 * DSB is recommended by spec before WFE (to
 			 * guarantee completion of memory transactions)
@@ -562,7 +628,7 @@ static uint16_t generate_from_isr(uint8_t *buf, uint16_t len)
 			__WFE();
 			__SEV();
 			__WFE();
-#endif /* !IRQLESS_TRNG */
+#endif /* CONFIG_CPU_CORTEX_M && !IRQLESS_TRNG */
 #endif /* !CONFIG_PM_S2RAM */
 		}
 
@@ -962,7 +1028,10 @@ static int entropy_stm32_init_hw_rng(const struct entropy_stm32_rng_dev_cfg *dev
 	/* For multi-core MCUs, RNG configuration is automatically performed
 	 * after acquiring the RNG in start_pool_filling()
 	 */
-	configure_rng();
+	res = configure_rng();
+	if (res != 0) {
+		return res;
+	}
 #endif /* !HAS_MULTICORE_SHARED_RNG */
 
 	return 0;
