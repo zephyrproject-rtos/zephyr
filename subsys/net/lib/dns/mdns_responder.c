@@ -37,10 +37,14 @@ LOG_MODULE_REGISTER(net_mdns_responder, CONFIG_MDNS_RESPONDER_LOG_LEVEL);
 
 #include "dns_sd.h"
 #include "dns_pack.h"
+#include "dns_internal.h"
 #include "ipv6.h"
 #include "../../ip/net_stats.h"
 
 #include "net_private.h"
+
+static const char IPV4_PTR_SUFFIX[] = "in-addr.arpa";
+static const char IPV6_PTR_SUFFIX[] = "ip6.arpa";
 
 /*
  * GCC complains about struct net_sockaddr accesses due to the various
@@ -515,8 +519,7 @@ struct answer_ctx {
 	bool legacy;
 };
 
-static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
-			      uint16_t addr_len, const uint8_t *addr,
+static bool add_answer_common(struct answer_ctx *ctx, uint32_t ttl, size_t addr_len,
 			      bool include_name_ptr)
 {
 	uint16_t name_len = 0;
@@ -528,7 +531,7 @@ static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
 	if (net_buf_tailroom(ctx->query) < (DNS_QTYPE_LEN + DNS_QCLASS_LEN +
 					    DNS_TTL_LEN + DNS_RDLENGTH_LEN +
 					    addr_len + name_len)) {
-		return;
+		return false;
 	}
 
 	if (include_name_ptr) {
@@ -544,14 +547,44 @@ static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
 	 * is not a multicast DNS cache and would read bit 15 as part of the
 	 * class.
 	 */
-	net_buf_add_be16(ctx->query,
-			 ctx->legacy ? DNS_CLASS_IN
-				     : (DNS_CLASS_IN | DNS_CLASS_FLUSH));
+	net_buf_add_be16(ctx->query, ctx->legacy ? DNS_CLASS_IN : (DNS_CLASS_IN | DNS_CLASS_FLUSH));
 	net_buf_add_be32(ctx->query, ttl);
 	net_buf_add_be16(ctx->query, addr_len);
-	net_buf_add_mem(ctx->query, addr, addr_len);
 
 	ctx->answer_count++;
+	return true;
+}
+
+#define HOSTNAME_SUFFIX "local"
+
+static void add_hostname_answer(struct answer_ctx *ctx, uint32_t ttl,
+			      bool include_name_ptr)
+{
+	const char *hostname = net_hostname_get();
+	uint8_t hostname_len = strlen(hostname);
+	/* hostname + suffix + one prefix byte each + null terminator (sizeof) */
+	int record_len = hostname_len + sizeof(HOSTNAME_SUFFIX) + 2;
+
+	if (!add_answer_common(ctx, ttl, record_len, include_name_ptr)) {
+		return;
+	}
+
+	net_buf_add_u8(ctx->query, hostname_len);
+	net_buf_add_mem(ctx->query, hostname, hostname_len);
+	net_buf_add_u8(ctx->query, sizeof(HOSTNAME_SUFFIX) - 1);
+	/* The null byte terminates the entire string */
+	net_buf_add_mem(ctx->query, HOSTNAME_SUFFIX, sizeof(HOSTNAME_SUFFIX));
+}
+
+static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
+			      uint16_t addr_len, const uint8_t *addr,
+			      bool include_name_ptr)
+{
+	if (!add_answer_common(ctx, ttl, addr_len, include_name_ptr)) {
+		return;
+	}
+
+	net_buf_add_mem(ctx->query, addr, addr_len);
 }
 
 static void answer_addr_cb(struct net_if *iface, struct net_if_addr *ifaddr,
@@ -621,6 +654,8 @@ static int create_answer(struct net_buf *query, enum dns_rr_type qtype,
 		net_if_ipv4_addr_foreach(iface, answer_addr_cb, &ctx);
 	} else if ((qtype == DNS_RR_TYPE_AAAA) && IS_ENABLED(CONFIG_NET_IPV6)) {
 		net_if_ipv6_addr_foreach(iface, answer_addr_cb, &ctx);
+	} else if (qtype == DNS_RR_TYPE_PTR) {
+		add_hostname_answer(&ctx, legacy ? MDNS_LEGACY_TTL : MDNS_TTL, legacy);
 	} else {
 		return -EINVAL;
 	}
@@ -894,6 +929,78 @@ static void send_sd_response(int sock,
 	k_mutex_unlock(&external_records_lock);
 }
 
+ZTESTABLE_STATIC bool mdns_responder_parse_ptrv4(const char *ptrv4, struct net_in_addr *out)
+{
+	for (int group = 3; group >= 0; group--) {
+		uint16_t number = 0;
+		int digits = 0;
+
+		while (*ptrv4 >= '0' && *ptrv4 <= '9' && digits < 3) {
+			number = number * 10 + (*ptrv4++-'0');
+			digits++;
+		}
+
+		if (digits == 0 || number > UINT8_MAX || *ptrv4++ != '.') {
+			return false;
+		}
+
+		out->s4_addr[group] = number;
+	}
+
+	return strcasecmp(ptrv4, IPV4_PTR_SUFFIX) == 0;
+}
+
+ZTESTABLE_STATIC bool mdns_responder_parse_ptrv6(const char *ptrv6, struct net_in6_addr *out)
+{
+	uint32_t digit_char;
+	uint8_t digit_byte;
+
+	memset(out->s6_addr16, 0, sizeof(out->s6_addr16));
+
+	for (int i = 31; i >= 0; i--) {
+		digit_char = *ptrv6++;
+
+		if (digit_char >= '0' && digit_char <= '9') {
+			digit_byte = digit_char - '0';
+		} else if (digit_char >= 'a' && digit_char <= 'f') {
+			digit_byte = digit_char - 'a' + 10;
+		} else if (digit_char >= 'A' && digit_char <= 'F') {
+			digit_byte = digit_char - 'A' + 10;
+		} else {
+			return false;
+		}
+
+		if (*ptrv6++ != '.') {
+			return false;
+		}
+
+		if (i % 2 == 1) {
+			out->s6_addr[i / 2] |= digit_byte;
+		} else {
+			out->s6_addr[i / 2] |= digit_byte << 4;
+		}
+	}
+
+	return strcasecmp(ptrv6, IPV6_PTR_SUFFIX) == 0;
+}
+
+static bool is_own_reverse_name(const char *name, struct net_if *iface)
+{
+	struct net_in6_addr addr6;
+	struct net_in_addr addr4;
+	struct net_if_addr *ifaddr = NULL;
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && mdns_responder_parse_ptrv4(name, &addr4)) {
+		ifaddr = net_if_ipv4_addr_lookup_by_iface(iface, &addr4);
+	} else if (IS_ENABLED(CONFIG_NET_IPV6) &&
+		mdns_responder_parse_ptrv6(name, &addr6)) {
+		ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr6);
+	}
+
+	return ifaddr != NULL && (ifaddr->addr_state == NET_ADDR_PREFERRED ||
+		ifaddr->addr_state == NET_ADDR_DEPRECATED);
+}
+
 static int dns_read(int sock,
 		    struct net_buf *dns_data,
 		    size_t len,
@@ -956,33 +1063,36 @@ static int dns_read(int sock,
 			goto quit;
 		}
 
-		/* Handle only .local queries */
-		lquery = strrchr(result->data, '.');
-		if (!lquery || memcmp(lquery, (const void *){ ".local" }, 7)) {
-			continue;
-		}
-
 		NET_DBG("[%d] query %s/%s label %s (%d bytes)", queries,
 			dns_qtype_to_str(qtype), "IN",
 			result->data, ret);
 
-		/* If the query matches to our hostname, then send reply.
-		 * We skip the first dot, and make sure there is dot after
-		 * matching hostname.
-		 */
-		if (!strncasecmp(hostname, result->data, hostname_len) &&
-		    (result->len) >= hostname_len &&
-		    &result->data[hostname_len] == lquery) {
-			NET_DBG("%s %s %s to our hostname %s%s", "mDNS",
-				family == NET_AF_INET ? "IPv4" : "IPv6", "query",
-				hostname, ".local");
-			send_response(sock, family, src_addr, addrlen,
-				      result, qtype, recv_if, dns_id);
-		} else if (IS_ENABLED(CONFIG_MDNS_RESPONDER_DNS_SD) &&
-			   (qtype == DNS_RR_TYPE_PTR || qtype == DNS_RR_TYPE_SRV ||
-			    qtype == DNS_RR_TYPE_TXT)) {
-			send_sd_response(sock, family, src_addr, addrlen, result, recv_if,
-					 qtype);
+		/* Handle only .local queries */
+		lquery = strrchr(result->data, '.');
+		if (lquery != NULL && memcmp(lquery, (const void *){".local"}, 7) == 0) {
+			/* If the query matches to our hostname, then send reply.
+			 * We skip the first dot, and make sure there is dot after
+			 * matching hostname.
+			 */
+			if (strncasecmp(hostname, result->data, hostname_len) == 0 &&
+			    (result->len) >= hostname_len &&
+			    &result->data[hostname_len] == lquery &&
+				qtype != DNS_RR_TYPE_PTR) {
+
+				NET_DBG("%s %s %s to our hostname %s%s", "mDNS",
+					family == NET_AF_INET ? "IPv4" : "IPv6", "query", hostname,
+					".local");
+				send_response(sock, family, src_addr, addrlen, result, qtype,
+						 recv_if, dns_id);
+			} else if (IS_ENABLED(CONFIG_MDNS_RESPONDER_DNS_SD) &&
+				   (qtype == DNS_RR_TYPE_PTR || qtype == DNS_RR_TYPE_SRV ||
+				    qtype == DNS_RR_TYPE_TXT)) {
+				send_sd_response(sock, family, src_addr, addrlen, result, recv_if,
+						 qtype);
+			}
+		} else if (qtype == DNS_RR_TYPE_PTR && is_own_reverse_name(result->data, recv_if)) {
+			send_response(sock, family, src_addr, addrlen, result, qtype, recv_if,
+				      dns_id);
 		}
 
 	} while (--queries);
