@@ -5,7 +5,9 @@ description: Nordic NRFS AudioPLL clock
 
 compatible: "nordic,nrfs-audiopll"
 
-include: base.yaml
+include:
+  - base.yaml
+  - clock-controller.yaml
 
 properties:
   frequency:
@@ -16,3 +18,6 @@ properties:
 
       See zephyr/include/zephyr/dt-bindings/nrfs_audiopll.h for
       predefined frequencies.
+
+  "#clock-cells":
+    const: 0

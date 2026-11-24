@@ -216,6 +216,7 @@
 
 		audiopll: audiopll {
 			compatible = "nordic,nrfs-audiopll";
+			#clock-cells = <0>;
 			frequency = <NRFS_AUDIOPLL_FREQ_AUDIO_44K1>;
 			status = "disabled";
 		};
