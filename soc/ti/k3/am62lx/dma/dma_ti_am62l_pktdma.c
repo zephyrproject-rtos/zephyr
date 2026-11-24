@@ -72,6 +72,7 @@ LOG_MODULE_REGISTER(dma_ti_am62l_pktdma, CONFIG_DMA_LOG_LEVEL);
 #define RINGACC_RT_INT_OFS             0x140U
 #define RINGACC_RT_INT_ENABLE_COMPLETE BIT(0)
 #define RINGACC_RT_INT_ENABLE_TR       BIT(2)
+#define RINGACC_RT_INT_ALL             (GENMASK(4, 3) | GENMASK(1, 0))
 #define RINGACC_RT_INT_ENABLE_COMPLETE_TR                                                          \
 	(RINGACC_RT_INT_ENABLE_COMPLETE | RINGACC_RT_INT_ENABLE_TR)
 
@@ -524,7 +525,8 @@ static int pktdma_start(const struct device *dev, uint32_t chan_id)
 	struct pktdma_data *data = dev->data;
 	struct pktdma_chan *ch;
 	uint32_t ctl = 0U;
-	uint32_t i;
+	uint32_t i, intst;
+	uintptr_t int_rt;
 
 	if (chan_id >= PKTDMA_MAX_CHANS) {
 		return -EINVAL;
@@ -533,6 +535,26 @@ static int pktdma_start(const struct device *dev, uint32_t chan_id)
 	ch = &data->chans[chan_id];
 
 	sys_write32(0U, ch->chanrt + PKTDMA_CHANRT_CTL);
+
+	/*
+	 * Drain any stale entries from the reverse ring that may have been left
+	 * by a previous usage of the ring. This must be performed before arming
+	 * the ring interrupt to avoid spurious completion interrupts.
+	 */
+	while (sys_read32(ch->rev_rt + RINGACC_RING_RT_OCC) > 0U) {
+		ch->rev_ridx = (ch->rev_ridx + 1U) % ch->ring_cnt;
+		sys_write32((uint32_t)(-1), ch->rev_rt + RINGACC_RING_RT_DB);
+	}
+
+	int_rt = ch->fwd_rt + RINGACC_RT_INT_OFS;
+	intst = sys_read32(int_rt + RINGACC_RT_INT_STATUS_OFS);
+	sys_write32(RINGACC_RT_INT_ALL, int_rt + RINGACC_RT_INT_CLR_OFS);
+	sys_write32(RINGACC_RT_INT_ALL, int_rt + RINGACC_RT_INT_STATUS_OFS);
+	if (intst != 0U) {
+		LOG_WRN("PKTDMA: chan %u stale ring interrupt status 0x%08x cleared (now 0x%08x)",
+			chan_id, intst, sys_read32(int_rt + RINGACC_RT_INT_STATUS_OFS));
+	}
+
 	sys_write32(PKTDMA_CHANRT_CTL_EN | PKTDMA_CHANRT_CTL_AUTOPAIR,
 		    ch->chanrt + PKTDMA_CHANRT_CTL);
 
@@ -558,18 +580,8 @@ static int pktdma_start(const struct device *dev, uint32_t chan_id)
 
 	LOG_DBG("PKTDMA: chan %u paired after %u polls (ctl=0x%08x)", chan_id, i, ctl);
 
-	/*
-	 * Drain any stale entries from the reverse ring that may have been left
-	 * by a previous usage of the ring. This must be performed before arming
-	 * the ring interrupt to avoid spurious completion interrupts.
-	 */
-	while (sys_read32(ch->rev_rt + RINGACC_RING_RT_OCC) > 0U) {
-		ch->rev_ridx = (ch->rev_ridx + 1U) % ch->ring_cnt;
-		sys_write32((uint32_t)(-1), ch->rev_rt + RINGACC_RING_RT_DB);
-	}
-
 	/* Arm the ring interrupt bits in hardware */
-	sys_write32(RINGACC_RT_INT_ENABLE_COMPLETE_TR, ch->fwd_rt + RINGACC_RT_INT_OFS);
+	sys_write32(RINGACC_RT_INT_ENABLE_COMPLETE_TR, int_rt);
 
 	return 0;
 }
