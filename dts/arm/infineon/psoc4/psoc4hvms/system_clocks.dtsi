@@ -70,14 +70,15 @@
 			status = "okay";
 		};
 
-		/* Low frequency clock (LFCLK), sourced from ILO or PILO */
+		/* Low frequency clock (LFCLK); keep clocks in sync with source-path (ILO/PILO) */
 		clk_lf: clk-lf {
 			compatible = "infineon,fixed-factor-clock";
 			#clock-cells = <0>;
 			system-clock = <IFX_LF>;
+			clocks = <&clk_ilo>;
 			source-path = <IFX_PATH_PSOC4_LF_ILO>;
 			instance = <0>;
-			status = "disabled";
+			status = "okay";
 		};
 
 		clk_pump: clk-pump {
