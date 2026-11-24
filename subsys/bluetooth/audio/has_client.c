@@ -107,7 +107,7 @@ static void handle_read_preset_rsp(struct bt_has_client *inst, struct net_buf_si
 		name_len = ARRAY_SIZE(name);
 	}
 
-	utf8_lcpy(name, pdu->name, name_len);
+	utf8_lcpy(name, (const char *)pdu->name, name_len);
 
 	client_cb->preset_read_rsp(&inst->has, 0, &record, !!pdu->is_last);
 }
@@ -138,7 +138,7 @@ static void handle_generic_update(struct bt_has_client *inst, struct net_buf_sim
 		name_len = ARRAY_SIZE(name);
 	}
 
-	utf8_lcpy(name, pdu->name, name_len);
+	utf8_lcpy(name, (const char *)pdu->name, name_len);
 
 	client_cb->preset_update(&inst->has, pdu->prev_index, &record, is_last);
 }
