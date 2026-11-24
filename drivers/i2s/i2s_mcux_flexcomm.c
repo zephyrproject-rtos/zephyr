@@ -56,9 +56,10 @@ struct i2s_mcux_data {
 	 * separate from the buffer size.
 	 * The out_queue is for tracking buffers that should
 	 * be freed once the DMA is done transferring it.
+	 * After STOP it holds the blocks not yet sent.
 	 */
 	struct i2s_mcux_q_entry tx_in_msgs[CONFIG_I2S_MCUX_FLEXCOMM_TX_BLOCK_COUNT];
-	void *tx_out_msgs[CONFIG_I2S_MCUX_FLEXCOMM_TX_BLOCK_COUNT];
+	struct i2s_mcux_q_entry tx_out_msgs[CONFIG_I2S_MCUX_FLEXCOMM_TX_BLOCK_COUNT];
 	struct dma_block_config tx_dma_blocks[CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS];
 	bool waiting_txdata;
 };
@@ -306,21 +307,23 @@ static inline void i2s_purge_stream_buffers(struct i2s_mcux_stream *stream,
 					    struct k_mem_slab *mem_slab,
 					    bool tx)
 {
+	struct i2s_mcux_q_entry queue_entry;
 	void *buffer;
 
-	if (tx) {
-		struct i2s_mcux_q_entry queue_entry;
+	/* in_queue holds queue entries in both directions */
+	while (k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT) == 0) {
+		k_mem_slab_free(mem_slab, queue_entry.mem_block);
+	}
 
-		while (k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT) == 0) {
+	if (tx) {
+		while (k_msgq_get(&stream->out_queue, &queue_entry, K_NO_WAIT) == 0) {
 			k_mem_slab_free(mem_slab, queue_entry.mem_block);
 		}
 	} else {
-		while (k_msgq_get(&stream->in_queue, &buffer, K_NO_WAIT) == 0) {
+		/* RX out_queue holds only the buffer pointers */
+		while (k_msgq_get(&stream->out_queue, &buffer, K_NO_WAIT) == 0) {
 			k_mem_slab_free(mem_slab, buffer);
 		}
-	}
-	while (k_msgq_get(&stream->out_queue, &buffer, K_NO_WAIT) == 0) {
-		k_mem_slab_free(mem_slab, buffer);
 	}
 }
 
@@ -486,7 +489,7 @@ static void i2s_mcux_dma_tx_callback(const struct device *dma_dev, void *arg, ui
 
 	LOG_DBG("tx cb: %d", stream->state);
 
-	ret = k_msgq_get(&stream->out_queue, &queue_entry.mem_block, K_NO_WAIT);
+	ret = k_msgq_get(&stream->out_queue, &queue_entry, K_NO_WAIT);
 	if (ret == 0) {
 		/* transmission complete. free the buffer */
 		k_mem_slab_free(stream->cfg.mem_slab, queue_entry.mem_block);
@@ -497,6 +500,7 @@ static void i2s_mcux_dma_tx_callback(const struct device *dma_dev, void *arg, ui
 	/* Received a STOP trigger, terminate TX immediately */
 	if (stream->last_block) {
 		stream->state = I2S_STATE_READY;
+		/* The blocks not yet sent stay in out_queue for the next START */
 		i2s_mcux_tx_stream_disable(dev, false);
 		LOG_DBG("TX STOPPED");
 		return;
@@ -512,7 +516,7 @@ static void i2s_mcux_dma_tx_callback(const struct device *dma_dev, void *arg, ui
 			I2S_Type *base = cfg->base;
 
 			/* config the DMA */
-			k_msgq_put(&stream->out_queue, &queue_entry.mem_block, K_NO_WAIT);
+			k_msgq_put(&stream->out_queue, &queue_entry, K_NO_WAIT);
 			dma_reload(stream->dev_dma, stream->channel,
 				   (uint32_t)queue_entry.mem_block, (uint32_t)&base->FIFOWR,
 				   queue_entry.size);
@@ -621,10 +625,12 @@ static int i2s_mcux_tx_stream_start(const struct device *dev)
 
 	/* Wait for 2 buffer writes before transmitting as the DMA channel will fail after
 	 * transferring one block if the next block is NULL.
+	 * Blocks kept in out_queue from a STOP count as written.
 	 * However if the stream is in STOPPING state then send data immediately.
 	 */
-	if ((k_msgq_num_used_get(&stream->in_queue) == 1) &&
-		(stream->state != I2S_STATE_STOPPING)) {
+	if ((k_msgq_num_used_get(&stream->out_queue) + k_msgq_num_used_get(&stream->in_queue) ==
+	     1) &&
+	    (stream->state != I2S_STATE_STOPPING)) {
 		dev_data->waiting_txdata = true;
 		return ret;
 	}
@@ -632,14 +638,11 @@ static int i2s_mcux_tx_stream_start(const struct device *dev)
 	/* Clear as we have at least 2 blocks of data to write or stream is in STOPPING state */
 	dev_data->waiting_txdata = false;
 
-	for (int i = 0;
-	     i < CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS && k_msgq_num_used_get(&stream->in_queue);
-	     i++) {
-		/* retrieve buffer from input queue */
-		ret = k_msgq_get(&stream->in_queue, &queue_entry[i], K_NO_WAIT);
-		if (ret != 0) {
-			LOG_ERR("No buffer in input queue to start transmission");
-			return ret;
+	/* Send the blocks kept from a STOP first, then the newly written ones */
+	for (int i = 0; i < CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS; i++) {
+		if (k_msgq_get(&stream->out_queue, &queue_entry[i], K_NO_WAIT) != 0 &&
+		    k_msgq_get(&stream->in_queue, &queue_entry[i], K_NO_WAIT) != 0) {
+			break;
 		}
 	}
 
@@ -650,7 +653,7 @@ static int i2s_mcux_tx_stream_start(const struct device *dev)
 			break;
 		}
 		/* put buffer in output queue */
-		ret = k_msgq_put(&stream->out_queue, &queue_entry[i].mem_block, K_NO_WAIT);
+		ret = k_msgq_put(&stream->out_queue, &queue_entry[i], K_NO_WAIT);
 		if (ret != 0) {
 			LOG_ERR("failed to put buffer in output queue");
 			return ret;
@@ -909,7 +912,7 @@ static int i2s_mcux_write(const struct device *dev, void *mem_block, size_t size
 
 		ret = k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT);
 		if (ret == 0) {
-			k_msgq_put(&stream->out_queue, &queue_entry.mem_block, K_NO_WAIT);
+			k_msgq_put(&stream->out_queue, &queue_entry, K_NO_WAIT);
 			dma_reload(stream->dev_dma, stream->channel,
 				   (uint32_t)queue_entry.mem_block, (uint32_t)&base->FIFOWR,
 				   queue_entry.size);
@@ -973,7 +976,7 @@ static int i2s_mcux_init_common(const struct device *dev)
 		    CONFIG_I2S_MCUX_FLEXCOMM_TX_BLOCK_COUNT);
 	k_msgq_init(&data->rx.in_queue, (char *)data->rx_in_msgs, sizeof(struct i2s_mcux_q_entry),
 		    CONFIG_I2S_MCUX_FLEXCOMM_RX_BLOCK_COUNT);
-	k_msgq_init(&data->tx.out_queue, (char *)data->tx_out_msgs, sizeof(void *),
+	k_msgq_init(&data->tx.out_queue, (char *)data->tx_out_msgs, sizeof(struct i2s_mcux_q_entry),
 		    CONFIG_I2S_MCUX_FLEXCOMM_TX_BLOCK_COUNT);
 	k_msgq_init(&data->rx.out_queue, (char *)data->rx_out_msgs, sizeof(void *),
 		    CONFIG_I2S_MCUX_FLEXCOMM_RX_BLOCK_COUNT);
