@@ -19,6 +19,9 @@
 
 LOG_MODULE_REGISTER(i2s_mcux_flexcomm);
 
+/* Max wait for a second TX block before sending a lone one */
+#define I2S_MCUX_TX_START_TIMEOUT_MS 10
+
 /* Device constant configuration parameters */
 struct i2s_mcux_config {
 	I2S_Type *base;
@@ -62,6 +65,11 @@ struct i2s_mcux_data {
 	struct i2s_mcux_q_entry tx_out_msgs[CONFIG_I2S_MCUX_FLEXCOMM_TX_BLOCK_COUNT];
 	struct dma_block_config tx_dma_blocks[CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS];
 	bool waiting_txdata;
+	/* TX DMA sends one block as a single transfer, without a chain */
+	bool tx_single;
+	/* Delayed start of a lone TX block */
+	struct k_work_delayable tx_start_work;
+	const struct device *dev;
 };
 
 static int i2s_mcux_flexcomm_cfg_convert(uint32_t base_frequency, enum i2s_dir dir,
@@ -352,6 +360,9 @@ static void i2s_mcux_tx_stream_disable(const struct device *dev, bool drop)
 	 */
 	base->FIFOCFG &= (~I2S_FIFOCFG_DMATX_MASK);
 
+	/* Cancel a pending delayed start */
+	(void)k_work_cancel_delayable(&dev_data->tx_start_work);
+
 	LOG_DBG("Stopping DMA channel %u for TX stream", stream->channel);
 	dma_stop(stream->dev_dma, stream->channel);
 
@@ -378,6 +389,7 @@ static void i2s_mcux_tx_stream_disable(const struct device *dev, bool drop)
 	}
 
 	dev_data->waiting_txdata = false;
+	dev_data->tx_single = false;
 }
 
 static void i2s_mcux_rx_stream_disable(const struct device *dev, bool drop)
@@ -414,7 +426,7 @@ static void i2s_mcux_rx_stream_disable(const struct device *dev, bool drop)
 }
 
 static void i2s_mcux_config_dma_blocks(const struct device *dev, enum i2s_dir dir,
-				       struct i2s_mcux_q_entry *queue_entry)
+				       struct i2s_mcux_q_entry *queue_entry, int num_blocks)
 {
 	const struct i2s_mcux_config *cfg = dev->config;
 	struct i2s_mcux_data *dev_data = dev->data;
@@ -423,23 +435,22 @@ static void i2s_mcux_config_dma_blocks(const struct device *dev, enum i2s_dir di
 	struct dma_block_config *dma_blocks;
 	struct i2s_mcux_stream *stream;
 	uint32_t fifo_addr;
-	int num_blocks;
 
 	if (dir == I2S_DIR_RX) {
 		stream = &dev_data->rx;
 		dma_blocks = dev_data->rx_dma_blocks;
-		num_blocks = CONFIG_I2S_MCUX_FLEXCOMM_DMA_RX_BLOCKS;
 		fifo_addr = (uint32_t)&base->FIFORD;
 		memset(dma_blocks, 0, sizeof(dev_data->rx_dma_blocks));
 	} else {
 		stream = &dev_data->tx;
 		dma_blocks = dev_data->tx_dma_blocks;
-		num_blocks = CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS;
 		fifo_addr = (uint32_t)&base->FIFOWR;
 		memset(dma_blocks, 0, sizeof(dev_data->tx_dma_blocks));
 	}
 
+	/* One block is a single transfer, more blocks form a reloading chain */
 	stream->dma_cfg.head_block = &dma_blocks[0];
+	stream->dma_cfg.block_count = num_blocks;
 
 	for (int i = 0; i < num_blocks; i++) {
 		blk_cfg = &dma_blocks[i];
@@ -487,6 +498,43 @@ static void i2s_mcux_config_dma_blocks(const struct device *dev, enum i2s_dir di
 	LOG_DBG("block_count is %d", stream->dma_cfg.block_count);
 }
 
+/* Configure the TX DMA with the queued blocks, up to the DMA chain length */
+static int i2s_mcux_tx_dma_load(const struct device *dev)
+{
+	struct i2s_mcux_data *dev_data = dev->data;
+	struct i2s_mcux_stream *stream = &dev_data->tx;
+	struct i2s_mcux_q_entry queue_entry[CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS];
+	int num_blocks = 0;
+	int ret;
+
+	/* Send the blocks kept from a STOP first, then the newly written ones */
+	while (num_blocks < CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS &&
+	       (k_msgq_get(&stream->out_queue, &queue_entry[num_blocks], K_NO_WAIT) == 0 ||
+		k_msgq_get(&stream->in_queue, &queue_entry[num_blocks], K_NO_WAIT) == 0)) {
+		num_blocks++;
+	}
+
+	if (num_blocks == 0) {
+		LOG_ERR("No buffer in input queue to start transmission");
+		return -EIO;
+	}
+
+	/* A lone block is sent as a single transfer, without an empty second descriptor */
+	dev_data->tx_single = (num_blocks == 1);
+	i2s_mcux_config_dma_blocks(dev, I2S_DIR_TX, queue_entry, num_blocks);
+
+	for (int i = 0; i < num_blocks; i++) {
+		/* put buffer in output queue */
+		ret = k_msgq_put(&stream->out_queue, &queue_entry[i], K_NO_WAIT);
+		if (ret != 0) {
+			LOG_ERR("failed to put buffer in output queue");
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
 /* This function is executed in the interrupt context */
 static void i2s_mcux_dma_tx_callback(const struct device *dma_dev, void *arg, uint32_t channel,
 				     int status)
@@ -519,19 +567,35 @@ static void i2s_mcux_dma_tx_callback(const struct device *dma_dev, void *arg, ui
 	switch (stream->state) {
 	case I2S_STATE_RUNNING:
 	case I2S_STATE_STOPPING:
-		/* get the next buffer from queue */
-		ret = k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT);
-		if (ret == 0) {
-			const struct i2s_mcux_config *cfg = dev->config;
-			I2S_Type *base = cfg->base;
+		if (dev_data->tx_single) {
+			/* The single transfer is done and the DMA is idle: load the next blocks */
+			if (status >= 0 && k_msgq_num_used_get(&stream->in_queue) > 0) {
+				ret = i2s_mcux_tx_dma_load(dev);
+				if (ret == 0) {
+					ret = dma_start(stream->dev_dma, stream->channel);
+				}
+				if (ret < 0) {
+					LOG_ERR("TX DMA restart failed %d", ret);
+					stream->state = I2S_STATE_ERROR;
+					i2s_mcux_tx_stream_disable(dev, false);
+					break;
+				}
+			}
+		} else {
+			/* get the next buffer from queue */
+			ret = k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT);
+			if (ret == 0) {
+				const struct i2s_mcux_config *cfg = dev->config;
+				I2S_Type *base = cfg->base;
 
-			/* config the DMA */
-			k_msgq_put(&stream->out_queue, &queue_entry, K_NO_WAIT);
-			dma_reload(stream->dev_dma, stream->channel,
-				   (uint32_t)queue_entry.mem_block, (uint32_t)&base->FIFOWR,
-				   queue_entry.size);
+				/* config the DMA */
+				k_msgq_put(&stream->out_queue, &queue_entry, K_NO_WAIT);
+				dma_reload(stream->dev_dma, stream->channel,
+					   (uint32_t)queue_entry.mem_block, (uint32_t)&base->FIFOWR,
+					   queue_entry.size);
 
-			dma_start(stream->dev_dma, stream->channel);
+				dma_start(stream->dev_dma, stream->channel);
+			}
 		}
 
 		if (!(k_msgq_num_used_get(&stream->out_queue)) || status < 0) {
@@ -624,50 +688,36 @@ static void i2s_mcux_dma_rx_callback(const struct device *dma_dev, void *arg, ui
 	}
 }
 
-static int i2s_mcux_tx_stream_start(const struct device *dev)
+static int i2s_mcux_tx_stream_start(const struct device *dev, bool force)
 {
 	int ret = 0;
 	const struct i2s_mcux_config *cfg = dev->config;
 	struct i2s_mcux_data *dev_data = dev->data;
 	struct i2s_mcux_stream *stream = &dev_data->tx;
 	I2S_Type *base = cfg->base;
-	struct i2s_mcux_q_entry queue_entry[CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS] = {0};
 
-	/* Wait for 2 buffer writes before transmitting as the DMA channel will fail after
-	 * transferring one block if the next block is NULL.
+	/* Wait for 2 buffer writes before transmitting, so the stream starts as a DMA chain.
 	 * Blocks kept in out_queue from a STOP count as written.
 	 * However if the stream is in STOPPING state then send data immediately.
+	 * A lone block is sent by tx_start_work after a timeout (force).
 	 */
-	if ((k_msgq_num_used_get(&stream->out_queue) + k_msgq_num_used_get(&stream->in_queue) ==
+	if (!force &&
+	    (k_msgq_num_used_get(&stream->out_queue) + k_msgq_num_used_get(&stream->in_queue) ==
 	     1) &&
 	    (stream->state != I2S_STATE_STOPPING)) {
 		dev_data->waiting_txdata = true;
+		(void)k_work_reschedule(&dev_data->tx_start_work,
+					K_MSEC(I2S_MCUX_TX_START_TIMEOUT_MS));
 		return ret;
 	}
 
 	/* Clear as we have at least 2 blocks of data to write or stream is in STOPPING state */
 	dev_data->waiting_txdata = false;
+	(void)k_work_cancel_delayable(&dev_data->tx_start_work);
 
-	/* Send the blocks kept from a STOP first, then the newly written ones */
-	for (int i = 0; i < CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS; i++) {
-		if (k_msgq_get(&stream->out_queue, &queue_entry[i], K_NO_WAIT) != 0 &&
-		    k_msgq_get(&stream->in_queue, &queue_entry[i], K_NO_WAIT) != 0) {
-			break;
-		}
-	}
-
-	i2s_mcux_config_dma_blocks(dev, I2S_DIR_TX, queue_entry);
-
-	for (int i = 0; i < CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS; i++) {
-		if (queue_entry[i].mem_block == NULL) {
-			break;
-		}
-		/* put buffer in output queue */
-		ret = k_msgq_put(&stream->out_queue, &queue_entry[i], K_NO_WAIT);
-		if (ret != 0) {
-			LOG_ERR("failed to put buffer in output queue");
-			return ret;
-		}
+	ret = i2s_mcux_tx_dma_load(dev);
+	if (ret != 0) {
+		return ret;
 	}
 
 	/* Enable TX DMA */
@@ -683,6 +733,23 @@ static int i2s_mcux_tx_stream_start(const struct device *dev)
 	I2S_EnableInterrupts(base, (uint32_t)kI2S_TxErrorFlag);
 
 	return 0;
+}
+
+/* No second block arrived in time: send the lone block */
+static void i2s_mcux_tx_start_work_handler(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct i2s_mcux_data *dev_data = CONTAINER_OF(dwork, struct i2s_mcux_data, tx_start_work);
+	unsigned int key = irq_lock();
+
+	if (dev_data->waiting_txdata && dev_data->tx.state == I2S_STATE_RUNNING) {
+		if (i2s_mcux_tx_stream_start(dev_data->dev, true) < 0) {
+			LOG_ERR("delayed TX start failed");
+			dev_data->tx.state = I2S_STATE_ERROR;
+		}
+	}
+
+	irq_unlock(key);
 }
 
 static int i2s_mcux_rx_stream_start(const struct device *dev)
@@ -714,7 +781,8 @@ static int i2s_mcux_rx_stream_start(const struct device *dev)
 		}
 	}
 
-	i2s_mcux_config_dma_blocks(dev, I2S_DIR_RX, queue_entry);
+	i2s_mcux_config_dma_blocks(dev, I2S_DIR_RX, queue_entry,
+				   CONFIG_I2S_MCUX_FLEXCOMM_DMA_RX_BLOCKS);
 
 	/* put buffers in input queue */
 	for (int i = 0; i < CONFIG_I2S_MCUX_FLEXCOMM_DMA_RX_BLOCKS; i++) {
@@ -751,7 +819,7 @@ static int i2s_mcux_trigger_start(const struct device *dev, enum i2s_dir dir,
 	}
 
 	if (dir == I2S_DIR_TX) {
-		ret = i2s_mcux_tx_stream_start(dev);
+		ret = i2s_mcux_tx_stream_start(dev, false);
 	} else {
 		ret = i2s_mcux_rx_stream_start(dev);
 	}
@@ -802,7 +870,7 @@ static int i2s_mcux_trigger(const struct device *dev, enum i2s_dir dir, enum i2s
 		stream->last_block = true;
 		/* Start TX if waiting for a second block to be written. */
 		if (dev_data->waiting_txdata) {
-			ret = i2s_mcux_tx_stream_start(dev);
+			ret = i2s_mcux_tx_stream_start(dev, false);
 		}
 		break;
 
@@ -815,7 +883,7 @@ static int i2s_mcux_trigger(const struct device *dev, enum i2s_dir dir, enum i2s
 		stream->state = I2S_STATE_STOPPING;
 		/* Start TX if waiting for a second block to be written. */
 		if (dev_data->waiting_txdata) {
-			ret = i2s_mcux_tx_stream_start(dev);
+			ret = i2s_mcux_tx_stream_start(dev, false);
 		}
 		break;
 
@@ -886,8 +954,11 @@ static int i2s_mcux_read(const struct device *dev, void **mem_block, size_t *siz
 
 static int i2s_mcux_write(const struct device *dev, void *mem_block, size_t size)
 {
+	const struct i2s_mcux_config *cfg = dev->config;
 	struct i2s_mcux_data *dev_data = dev->data;
 	struct i2s_mcux_stream *stream = &dev_data->tx;
+	I2S_Type *base = cfg->base;
+	unsigned int key;
 	int ret;
 	struct i2s_mcux_q_entry queue_entry = {
 		.mem_block = mem_block,
@@ -906,33 +977,28 @@ static int i2s_mcux_write(const struct device *dev, void *mem_block, size_t size
 		return ret;
 	}
 
-	/* Start the stream if it was waiting for more data to be written */
+	/* Serialize with the DMA callback, the triggers and tx_start_work */
+	key = irq_lock();
+
 	if (dev_data->waiting_txdata) {
-		ret = i2s_mcux_tx_stream_start(dev);
-	} else if (stream->state == I2S_STATE_RUNNING &&
+		/* Start the stream if it was waiting for more data to be written */
+		ret = i2s_mcux_tx_stream_start(dev, false);
+	} else if (stream->state == I2S_STATE_RUNNING && !dev_data->tx_single &&
 		   k_msgq_num_used_get(&stream->out_queue) <
-			   CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS) {
+			   CONFIG_I2S_MCUX_FLEXCOMM_DMA_TX_BLOCKS &&
+		   k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT) == 0) {
 		/*
 		 * A DMA slot is free: reload it now, so the completion callback
 		 * does not find in_queue empty and report an underrun.
+		 * A single transfer is not reloaded; its callback loads the next blocks.
 		 */
-		const struct i2s_mcux_config *cfg = dev->config;
-		I2S_Type *base = cfg->base;
-		unsigned int key = irq_lock();
-
-		ret = k_msgq_get(&stream->in_queue, &queue_entry, K_NO_WAIT);
-		if (ret == 0) {
-			k_msgq_put(&stream->out_queue, &queue_entry, K_NO_WAIT);
-			dma_reload(stream->dev_dma, stream->channel,
-				   (uint32_t)queue_entry.mem_block, (uint32_t)&base->FIFOWR,
-				   queue_entry.size);
-			dma_start(stream->dev_dma, stream->channel);
-		} else {
-			ret = 0; /* the DMA callback already took the block */
-		}
-
-		irq_unlock(key);
+		k_msgq_put(&stream->out_queue, &queue_entry, K_NO_WAIT);
+		dma_reload(stream->dev_dma, stream->channel, (uint32_t)queue_entry.mem_block,
+			   (uint32_t)&base->FIFOWR, queue_entry.size);
+		dma_start(stream->dev_dma, stream->channel);
 	}
+
+	irq_unlock(key);
 
 	return ret;
 }
@@ -980,6 +1046,9 @@ static int i2s_mcux_init_common(const struct device *dev)
 	}
 
 	cfg->irq_config(dev);
+
+	data->dev = dev;
+	k_work_init_delayable(&data->tx_start_work, i2s_mcux_tx_start_work_handler);
 
 	/* Initialize the buffer queues */
 	k_msgq_init(&data->tx.in_queue, (char *)data->tx_in_msgs, sizeof(struct i2s_mcux_q_entry),
