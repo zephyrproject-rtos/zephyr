@@ -172,7 +172,7 @@ manifest:
       groups:
         - hal
     - name: hal_espressif
-      revision: fbedea549fe9ca468af44588771ed257c2dbc6f1
+      revision: 89a234b72ad6d34becd715b3f4d6c98feee2eb58
       path: modules/hal/espressif
       west-commands: west/west-commands.yml
       groups:
