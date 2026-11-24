@@ -33,6 +33,26 @@ config HEXAGON_USER_STACK_ENTRIES
 	  any stack below 64KB. Part of a stack that does not fit faults on access.
 	  Each entry adds 8 bytes to struct k_thread.
 
+config CPU_HAS_HEXAGON_HVX
+	bool
+	help
+	  Selected by SoCs whose CPU has Hexagon Vector eXtensions (HVX).
+
+config HEXAGON_HVX
+	bool "HVX coprocessor support"
+	depends on CPU_HAS_HEXAGON_HVX
+	depends on !SMP
+	help
+	  Use Hexagon Vector eXtensions (HVX) from your application, with
+	  compiler intrinsics or assembly. Application sources are built with
+	  HVX enabled. Other libraries that want it must add -mhvx themselves.
+	  Any thread can run HVX code without any setup, and each thread keeps
+	  its own vector registers across context switches. A thread done with
+	  vector work can call hexagon_hvx_release() to free its context for
+	  others. HVX can't be used from interrupt handlers, doing so is a
+	  fatal error. Every thread grows by about 4 KB, the space to save its
+	  vector registers.
+
 if CPU_HAS_MMU
 
 config HEXAGON_MMU

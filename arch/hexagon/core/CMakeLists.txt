@@ -24,5 +24,10 @@ zephyr_library_sources_ifdef(CONFIG_PM power.c)
 zephyr_library_sources_ifdef(CONFIG_ARCH_STACKWALK stacktrace.c)
 zephyr_library_sources_ifdef(CONFIG_DEBUG_COREDUMP coredump.c)
 
+zephyr_library_sources_ifdef(CONFIG_HEXAGON_HVX hvx.c hvx_context.S)
+set_source_files_properties(hvx_context.S PROPERTIES
+  COMPILE_OPTIONS $<TARGET_PROPERTY:compiler,hexagon_hvx>
+)
+
 zephyr_library_sources_ifdef(CONFIG_MMU mmu.c)
 zephyr_library_sources_ifdef(CONFIG_USERSPACE userspace.c user_mode_state.c)
