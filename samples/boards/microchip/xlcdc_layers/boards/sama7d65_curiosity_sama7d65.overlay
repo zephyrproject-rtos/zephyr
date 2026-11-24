@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026 Microchip Technology Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The two overlays the sample uses, on top of the base layer of the
+ * AC69T88A shield (800 x 480).
+ */
+
+#include <zephyr/dt-bindings/display/panel.h>
+
+&xlcdc {
+	xlcdc_ovr1_layer: layer@1 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <1>;
+		width = <160>;
+		height = <160>;
+		pixel-format = <PANEL_PIXEL_FORMAT_ARGB_8888>;
+	};
+
+	/* The application gives HEO its images. */
+	xlcdc_heo_layer: layer@2 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <2>;
+		zephyr,no-alloc-framebuffer;
+	};
+};

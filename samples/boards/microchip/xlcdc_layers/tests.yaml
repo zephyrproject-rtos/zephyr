@@ -1,0 +1,15 @@
+sample:
+  name: Microchip XLCDC layers
+  description: Base, OVR1 and HEO layers of the Microchip XLCDC moved, faded and scaled
+tests:
+  sample.boards.microchip.xlcdc_layers:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+    extra_args: SHIELD=ac69t88a
+    tags:
+      - display
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "XLCDC layers running"
