@@ -277,6 +277,20 @@ void lsm6dsv16x_submit_stream(const struct device *dev, struct rtio_iodev_sqe *i
 }
 
 /*
+ * A cancelled request completes for the last time. The FIFO keeps batching until the
+ * next stream starts, so forget the FIFO trigger setup: the next stream then
+ * reconfigures the FIFO, which flushes it, instead of reading stale samples first.
+ */
+static void lsm6dsv16x_stream_end_check(struct lsm6dsv16x_data *lsm6dsv16x,
+					struct rtio_iodev_sqe *iodev_sqe)
+{
+	if (rtio_iodev_sqe_is_canceled(iodev_sqe)) {
+		lsm6dsv16x->trig_cfg.int_fifo_th = 0;
+		lsm6dsv16x->trig_cfg.int_fifo_full = 0;
+	}
+}
+
+/*
  * Called by bus driver to complete the sqe.
  */
 static void lsm6dsv16x_complete_op_cb(struct rtio *r, const struct rtio_sqe *sqe,
@@ -293,6 +307,7 @@ static void lsm6dsv16x_complete_op_cb(struct rtio *r, const struct rtio_sqe *sqe
 	/*
 	 * Mark operation completed
 	 */
+	lsm6dsv16x_stream_end_check(lsm6dsv16x, sqe->userdata);
 	rtio_iodev_sqe_ok(sqe->userdata, 0);
 	lsm6dsv16x->streaming_sqe = NULL;
 	if (!ON_I3C_BUS(config) || (I3C_INT_PIN(config))) {
@@ -355,6 +370,7 @@ static void lsm6dsv16x_read_fifo_cb(struct rtio *r, const struct rtio_sqe *sqe,
 	/* check if no threshold/full fifo interrupt or spurious interrupts */
 	if (!has_fifo_ths_trig && !has_fifo_full_trig) {
 		/* complete operation with no error */
+		lsm6dsv16x_stream_end_check(lsm6dsv16x, sqe->userdata);
 		rtio_iodev_sqe_ok(sqe->userdata, 0);
 
 		lsm6dsv16x->streaming_sqe = NULL;
@@ -413,6 +429,7 @@ static void lsm6dsv16x_read_fifo_cb(struct rtio *r, const struct rtio_sqe *sqe,
 		rx_data->fifo_count = 0;
 
 		/* complete request with ok */
+		lsm6dsv16x_stream_end_check(lsm6dsv16x, lsm6dsv16x->streaming_sqe);
 		rtio_iodev_sqe_ok(lsm6dsv16x->streaming_sqe, 0);
 		lsm6dsv16x->streaming_sqe = NULL;
 		if (!ON_I3C_BUS(config) || (I3C_INT_PIN(config))) {
