@@ -280,6 +280,16 @@ static int stm32_clock_control_get_subsys_rate(const struct device *dev,
 	case STM32_SRC_PLL3_Q:
 	case STM32_SRC_PLL4_P:
 		return stm32_clock_control_get_eth_domain_rate(pclken->enr, rate);
+	case STM32_SRC_PLL4_R:
+		if (STM32_DT_CLKSEL_REG_GET(pclken->enr) != RNG1CKSELR_REG) {
+			return -ENOTSUP;
+		}
+
+		*rate = LL_RCC_GetRNGClockFreq(LL_RCC_RNG1_CLKSOURCE);
+		if (*rate == LL_RCC_PERIPH_FREQUENCY_NO) {
+			return -EIO;
+		}
+		break;
 	case STM32_SRC_TIMPCLK1:
 		*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG1PRES);
 		break;
