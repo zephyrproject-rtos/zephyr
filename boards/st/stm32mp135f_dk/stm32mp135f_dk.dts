@@ -23,6 +23,7 @@
 		zephyr,sram = &ddr_data;
 		zephyr,console = &uart4;
 		zephyr,shell-uart = &uart4;
+		zephyr,entropy = &rng;
 		zephyr,display = &ltdc;
 		zephyr,touch = &gt911;
 	};
@@ -428,6 +429,10 @@ csi_interface: &dcmipp {
 };
 
 &hash {
+	status = "okay";
+};
+
+&rng {
 	status = "okay";
 };
 
