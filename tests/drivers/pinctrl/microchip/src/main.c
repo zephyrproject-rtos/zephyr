@@ -157,6 +157,7 @@ ZTEST(pinctrl_mchp, test_pulldown)
 	zassert_equal(MCHP_PINCTRL_FLAG_GET(scfg->pins[3], MCHP_PINCTRL_PULLDOWN_POS), 1);
 }
 
+#if defined(MCHP_PINCTRL_INPUTENABLE_POS) && defined(MCHP_PINCTRL_OUTPUTENABLE_POS)
 ZTEST(pinctrl_mchp, test_input_output_enable)
 {
 	const struct pinctrl_state *scfg;
@@ -166,6 +167,7 @@ ZTEST(pinctrl_mchp, test_input_output_enable)
 	zassert_equal(MCHP_PINCTRL_FLAG_GET(scfg->pins[4], MCHP_PINCTRL_INPUTENABLE_POS), 1);
 	zassert_equal(MCHP_PINCTRL_FLAG_GET(scfg->pins[4], MCHP_PINCTRL_OUTPUTENABLE_POS), 1);
 }
+#endif /* MCHP_PINCTRL_INPUTENABLE_POS && MCHP_PINCTRL_OUTPUTENABLE_POS */
 
 #ifdef CONFIG_PIN_DRIVE_STRENGTH
 ZTEST(pinctrl_mchp, test_drive_strength)

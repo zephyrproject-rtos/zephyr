@@ -14,3 +14,4 @@ tests:
       - pic32cm_jh01_cpro
       - pic32cm_pl10_cnano
       - pic32cz_ca80_cult
+      - pic32cz_ca70_cult
