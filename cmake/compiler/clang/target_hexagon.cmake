@@ -19,3 +19,7 @@ list(APPEND TOOLCHAIN_LD_FLAGS -G0)
 # use CMAKE_REQUIRED_FLAGS, so add the flag here too; otherwise the "dummy C
 # file" link test fails with "unable to find library -lh2".
 list(APPEND CMAKE_REQUIRED_FLAGS --no-default-config)
+
+# HVX code generation, used for CONFIG_HEXAGON_HVX. A compiler that leaves
+# this unset has no HVX support.
+set_compiler_property(PROPERTY hexagon_hvx -mhvx -mhvx-length=128b)
