@@ -809,6 +809,15 @@
 				      <12 1>, <13 1>, <14 1>, <15 1>;
 		};
 
+		rng: rng@54004000 {
+			compatible = "st,stm32-rng";
+			reg = <0x54004000 0x400>;
+			clocks = <&rcc STM32_CLOCK(AHB5, 6)>,
+				 <&rcc STM32_SRC_PLL4_R RNG1_SEL(1)>;
+			interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			status = "disabled";
+		};
+
 		crc: crc1: crc@58009000 {
 			compatible = "st,stm32-crc";
 			reg = <0x58009000 0x1000>;
