@@ -361,7 +361,7 @@ manifest:
       path: modules/lib/openthread
     - name: percepio
       path: modules/debug/percepio
-      revision: f5f2f01f2830cf7082ac3264887aaaade213d568
+      revision: d636904a19c456a731a917e6a7a18e1714df730c
       groups:
         - debug
     - name: picolibc
