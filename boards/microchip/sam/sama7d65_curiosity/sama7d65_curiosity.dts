@@ -100,6 +100,17 @@
 			pwms = <&pwm 1 PWM_MSEC(20) PWM_POLARITY_INVERTED>;
 		};
 	};
+
+	/* The 30-pin LVDS FPC connector (DS50003586B Table 3-1) */
+	mchp_lvds_connector: lvds-connector {
+		compatible = "microchip,mpu-lvds-connector";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <6 0 &piob 18 0>,	/* LCD_MODULE_EN */
+			   <13 0 &piob 16 0>,	/* MXT_IRQ */
+			   <14 0 &piob 14 0>;	/* LCD_BACKLIGHT_PWM */
+	};
 };
 
 &adc {
