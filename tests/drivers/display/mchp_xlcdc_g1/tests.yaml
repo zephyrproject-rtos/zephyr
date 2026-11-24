@@ -1,0 +1,16 @@
+common:
+  build_only: true
+  tags:
+    - drivers
+    - display
+tests:
+  drivers.display.mchp_xlcdc_g1.api:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
+  drivers.display.mchp_xlcdc_g1.api.double_buffer:
+    platform_allow:
+      - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
+    extra_configs:
+      - CONFIG_DISPLAY_MCHP_XLCDC_G1_DOUBLE_BUFFER=y

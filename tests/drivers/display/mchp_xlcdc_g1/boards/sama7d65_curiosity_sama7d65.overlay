@@ -1,0 +1,64 @@
+/*
+ * Copyright (c) 2026 Microchip Technology Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/display/panel.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&lvdsc {
+	dpi-input-type = "24-bit";
+	mapping = "jeida";
+	status = "okay";
+};
+
+/* Builds the optional pin configuration: LCDC_PWM on PD6. */
+&pinctrl {
+	xlcdc_pwm_default: xlcdc-pwm-default {
+		group1 {
+			pinmux = <PIN_PD6__LCDC_PWM>;
+			bias-disable;
+		};
+	};
+};
+
+&xlcdc {
+	width = <800>;
+	height = <480>;
+	pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+	output-mode = "dpi-24";
+	pinctrl-0 = <&xlcdc_pwm_default>;
+	pinctrl-names = "default";
+	backlight-gpios = <&piob 14 GPIO_ACTIVE_HIGH>;
+	microchip,lvdsc = <&lvdsc>;
+	status = "okay";
+
+	display-timings {
+		compatible = "zephyr,panel-timing";
+		clock-frequency = <25000000>;
+		hsync-len = <5>;
+		hfront-porch = <88>;
+		hback-porch = <40>;
+		vsync-len = <5>;
+		vfront-porch = <23>;
+		vback-porch = <1>;
+		de-active = <1>;
+		hsync-active = <0>;
+		vsync-active = <0>;
+		pixelclk-active = <0>;
+	};
+
+	layer@1 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <1>;
+		width = <320>;
+		height = <240>;
+		pixel-format = <PANEL_PIXEL_FORMAT_ARGB_8888>;
+	};
+
+	xlcdc_heo_layer: layer@2 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <2>;
+		zephyr,no-alloc-framebuffer;
+	};
+};

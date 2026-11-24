@@ -1,0 +1,63 @@
+/*
+ * Copyright (c) 2026 Microchip Technology Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Builds the XLCDC and LVDSC of SAM9X7, with the OVR2 layer only SAM9X7 has.
+ */
+
+#include <zephyr/dt-bindings/display/panel.h>
+
+&lvdsc {
+	dpi-input-type = "24-bit";
+	mapping = "jeida";
+	status = "okay";
+};
+
+&xlcdc {
+	width = <800>;
+	height = <480>;
+	pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+	output-mode = "dpi-24";
+	microchip,lvdsc = <&lvdsc>;
+	status = "okay";
+
+	display-timings {
+		compatible = "zephyr,panel-timing";
+		clock-frequency = <25000000>;
+		hsync-len = <5>;
+		hfront-porch = <88>;
+		hback-porch = <40>;
+		vsync-len = <5>;
+		vfront-porch = <23>;
+		vback-porch = <1>;
+		de-active = <1>;
+		hsync-active = <0>;
+		vsync-active = <0>;
+		pixelclk-active = <0>;
+	};
+
+	layer@1 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <1>;
+		width = <320>;
+		height = <240>;
+		pixel-format = <PANEL_PIXEL_FORMAT_ARGB_8888>;
+	};
+
+	xlcdc_heo_layer: layer@2 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <2>;
+		zephyr,no-alloc-framebuffer;
+	};
+
+	layer@3 {
+		compatible = "microchip,xlcdc-g1-layer";
+		reg = <3>;
+		width = <200>;
+		height = <100>;
+		x-origin = <600>;
+		y-origin = <380>;
+		global-alpha = <128>;
+		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+	};
+};
