@@ -13,6 +13,7 @@
 	compatible = "microchip,sercom-g1-spi";
 	dipo = <3>;
 	dopo = <0>;
+	interrupts = <111 2>, <112 2>, <113 2>, <114 2>, <115 2>, <116 2>, <117 2>;
 	#address-cells = <1>;
 	#size-cells = <0>;
 	cs-gpios = <&porta 19 GPIO_ACTIVE_LOW>;
@@ -30,6 +31,8 @@ dut_spis: &sercom2 {
 	dipo = <0>;
 	dopo = <2>;
 	/delete-property/ cs-gpios;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
 	pinctrl-0 = <&sercom2_spi_slave>;
 	pinctrl-names = "default";
 	status = "okay";
