@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Hassan Naeem
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The console is on USB Serial/JTAG, which has no async API: use UART0 (TX/RX pads). */
+/ {
+	chosen {
+		zephyr,shell-uart = &uart0;
+	};
+};
+
+&uart0 {
+	dmas = <&dma 0>, <&dma 1>;
+	dma-names = "rx", "tx";
+};
+
+&dma {
+	status = "okay";
+};
