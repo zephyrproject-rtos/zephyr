@@ -482,6 +482,8 @@ void __z_pthread_cleanup_pop(int execute);
 /**
  * @brief Set name of POSIX thread.
  *
+ * @kconfig_dep{CONFIG_POSIX_NON_PORTABLE}
+ *
  * Non-portable, extension function that conforms with most
  * other definitions of this function.
  *
@@ -498,6 +500,8 @@ int pthread_setname_np(pthread_t thread, const char *name);
 /**
  * @brief Get name of POSIX thread and store in name buffer
  *  	  that is of size len.
+ *
+ * @kconfig_dep{CONFIG_POSIX_NON_PORTABLE}
  *
  * Non-portable, extension function that conforms with most
  * other definitions of this function.
