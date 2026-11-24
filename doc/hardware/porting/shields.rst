@@ -140,6 +140,7 @@ Camera and display connectors
 These describe connections to cameras and displays (strictly speaking not shields).
 
 - :dtcompatible:`arducam,dvp-20pin-connector`
+- :dtcompatible:`microchip,mpu-lvds-connector`
 - :dtcompatible:`nxp,cam-44pins-connector`
 - :dtcompatible:`nxp,parallel-lcd-connector`
 - :dtcompatible:`raspberrypi,csi-connector`
