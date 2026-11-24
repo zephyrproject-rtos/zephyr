@@ -2050,6 +2050,9 @@ Tools
 * The ``fixture_display`` fixture of the ``native_sim`` scenarios of the LVGL demos sample, which
   open an SDL window, is renamed to ``fixture_host_display``.
 
+* The deprecated ``twister()`` function of the ``twisterlib.twister_main`` module has been removed.
+  Use the ``Twister`` class instead: ``Twister(options, default_options).run()``.
+
 
 IPC
 ===
