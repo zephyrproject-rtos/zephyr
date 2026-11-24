@@ -114,7 +114,7 @@ LOG_MODULE_REGISTER(dma_ti_am62l_pktdma, CONFIG_DMA_LOG_LEVEL);
 #define PKTDMA_MAX_CHANS 128U
 
 /* Maximum number of retries for waiting until autopair completes */
-#define PKTDMA_CHANRT_PAIR_RETRIES   5U
+#define PKTDMA_CHANRT_PAIR_RETRIES   100U
 /* Busy wait duration before rechecking if autopair has completed */
 #define PKTDMA_AUTOPAIR_BUSY_WAIT_US 100U
 
@@ -512,6 +512,9 @@ static int pktdma_cfg(const struct device *dev, uint32_t chan_id, struct dma_con
 /**
  * @brief Enable a PKTDMA channel
  *
+ * The channel must pair with its PSI-L peer (AUTOPAIR). A channel that never
+ * sets PAIR_COMPLETE is an error even when PAIR_TIMEOUT is not set.
+ *
  * @param dev     PKTDMA device
  * @param chan_id PKTDMA channel number
  * @retval 0 on success, -ETIMEDOUT if PAIR_COMPLETE is never set
@@ -520,8 +523,8 @@ static int pktdma_start(const struct device *dev, uint32_t chan_id)
 {
 	struct pktdma_data *data = dev->data;
 	struct pktdma_chan *ch;
-	uint32_t ctl;
-	uint8_t i;
+	uint32_t ctl = 0U;
+	uint32_t i;
 
 	if (chan_id >= PKTDMA_MAX_CHANS) {
 		return -EINVAL;
@@ -533,27 +536,27 @@ static int pktdma_start(const struct device *dev, uint32_t chan_id)
 	sys_write32(PKTDMA_CHANRT_CTL_EN | PKTDMA_CHANRT_CTL_AUTOPAIR,
 		    ch->chanrt + PKTDMA_CHANRT_CTL);
 
-	for (i = 0; i < PKTDMA_CHANRT_PAIR_RETRIES; i++) {
+	for (i = 0U; i < PKTDMA_CHANRT_PAIR_RETRIES; i++) {
 		ctl = sys_read32(ch->chanrt + PKTDMA_CHANRT_CTL);
-		if (ctl & PKTDMA_CHANRT_CTL_PAIR_TIMEOUT) {
-			LOG_ERR("PKTDMA: chan %u AUTOPAIR timed out (ctl=0x%08x)", chan_id, ctl);
-			return -ETIMEDOUT;
-		}
-		if (ctl & PKTDMA_CHANRT_CTL_PAIR_COMPLETE) {
+		if ((ctl & (PKTDMA_CHANRT_CTL_PAIR_TIMEOUT | PKTDMA_CHANRT_CTL_PAIR_COMPLETE)) !=
+		    0U) {
 			break;
 		}
 		k_busy_wait(PKTDMA_AUTOPAIR_BUSY_WAIT_US);
 	}
 
-	if (i > PKTDMA_CHANRT_PAIR_RETRIES) {
-		LOG_ERR("PKTDMA: chan %u PAIR_COMPLETE never set", chan_id);
+	if ((ctl & PKTDMA_CHANRT_CTL_PAIR_TIMEOUT) != 0U ||
+	    (ctl & PKTDMA_CHANRT_CTL_PAIR_COMPLETE) == 0U) {
+		LOG_ERR("PKTDMA: chan %u AUTOPAIR failed (ctl=0x%08x, %u polls, %s)", chan_id, ctl,
+			i,
+			(ctl & PKTDMA_CHANRT_CTL_PAIR_TIMEOUT) != 0U ? "PAIR_TIMEOUT"
+								     : "no PAIR_COMPLETE");
 		return -ETIMEDOUT;
 	}
 
 	ch->configured = true;
 
-	LOG_DBG("PKTDMA: chan %u enabled after %d iterations (ctl=0x%08x)", chan_id, i,
-		sys_read32(ch->chanrt + PKTDMA_CHANRT_CTL));
+	LOG_DBG("PKTDMA: chan %u paired after %u polls (ctl=0x%08x)", chan_id, i, ctl);
 
 	/*
 	 * Drain any stale entries from the reverse ring that may have been left
