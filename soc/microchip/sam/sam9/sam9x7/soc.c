@@ -46,4 +46,12 @@ void soc_early_init_hook(void)
 {
 	/* Enable Generic clock for PIT64B0 for system tick */
 	CONFIGURE_GCLK(ID_PIT64B0, 40, PMC_PCR_GCLKCSS_PLLADIV2CLK);
+
+	/*
+	 * One peripheral clock, PIOA's, serves all PIO controllers. It is off after reset;
+	 * reading a pin level needs it, driving one does not (DS60001813 25.3.1, 42.4.3).
+	 */
+	if (DT_HAS_COMPAT_STATUS_OKAY(microchip_pio_g1_gpio)) {
+		PMC_REGS->PMC_PCR = PMC_PCR_CMD(1) | PMC_PCR_EN(1) | PMC_PCR_PID(ID_PIOA);
+	}
 }
