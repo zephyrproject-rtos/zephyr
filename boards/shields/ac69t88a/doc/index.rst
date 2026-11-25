@@ -64,14 +64,29 @@ Pin Assignments on the SAMA7D65 Curiosity
 | LCD_I2C_CLK, DATA | PC6, PC7 (FLEXCOM0)    |
 +-------------------+------------------------+
 
+Pin Assignments on the SAM9X75 Curiosity
+========================================
+
+Connector J28, from the `SAM9X75 Curiosity user guide`_, Table 3-18:
+
++-------------------+------------------------+
+| Signal            | PIO                    |
++===================+========================+
+| LCD_MODULE_EN     | PC30                   |
++-------------------+------------------------+
+| MXT_IRQ           | PA20                   |
++-------------------+------------------------+
+| LCD_BACKLIGHT_PWM | PC18                   |
++-------------------+------------------------+
+| LCD_I2C_CLK, DATA | PA25, PA24 (FLEXCOM6)  |
++-------------------+------------------------+
+
 Requirements
 ************
 
 This shield can be used with a board that defines the
 ``mchp_lvds_connector`` node and the SoC's ``xlcdc`` and ``lvdsc`` nodes.
-Supported: ``sama7d65_curiosity``. The SAM9X75 Curiosity has the same
-connector, but its devicetree does not yet describe the SoC's GPIO
-controllers, so the connector cannot be mapped there.
+Supported: ``sama7d65_curiosity`` and ``sam9x75_curiosity``.
 
 Programming
 ***********
@@ -94,3 +109,6 @@ References
 
 .. _AC69T88A user guide:
    https://ww1.microchip.com/downloads/aemDocuments/documents/MPU32/ProductDocuments/UserGuides/AC69T88A-5-inch-LVDS-LCD-Module-Users-Guide-DS50003586.pdf
+
+.. _SAM9X75 Curiosity user guide:
+   https://ww1.microchip.com/downloads/aemDocuments/documents/MPU32/ProductDocuments/UserGuides/SAM9X75-Curiosity-User-Guide-DS60001859.pdf
