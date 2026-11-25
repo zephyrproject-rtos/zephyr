@@ -39,6 +39,7 @@ tests:
   drivers.can.build_all.mchp_mcan_g1:
     platform_allow:
       - pic32cm_gc00_cpro
+      - pic32cz_ca90_cult
   drivers.can.build_all.mcp2515:
     extra_configs:
       - CONFIG_CAN_MCUX_FLEXCAN=n
