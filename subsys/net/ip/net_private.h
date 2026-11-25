@@ -114,6 +114,98 @@ extern void net_pkt_init(void);
 static inline void net_pkt_init(void) { }
 #endif
 
+/* How long the allocation of one segment may wait at most, as long as a
+ * separate datagram waits in net_context.
+ */
+#define NET_GSO_BUF_TIMEOUT K_SECONDS(1)
+
+/* As net_if_try_send_data(). If a block could not be split at all, the
+ * verdict is NET_DROP and err is set to the reason. err is not changed
+ * otherwise.
+ */
+extern enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct net_pkt *pkt,
+						 k_timeout_t timeout, int *err);
+
+#if defined(CONFIG_NET_GSO)
+/* Copy the attributes a clone gets, but not the data, from pkt to dst */
+extern void net_pkt_copy_attributes(struct net_pkt *pkt, struct net_pkt *dst);
+
+/* Called for every segment made from a block. The callback owns the
+ * segment.
+ */
+typedef void (*net_gso_deliver_t)(struct net_pkt *seg, void *user_data);
+
+/* Number of segments pkt stands for, 1 if it is not a block. */
+extern uint16_t net_gso_segment_count(struct net_pkt *pkt);
+
+/* Is pkt a block that iface cannot take as it is? */
+extern bool net_gso_needs_split(struct net_if *iface, struct net_pkt *pkt);
+
+/* Count count datagrams of the family of pkt as IP sent on its interface */
+extern void net_gso_update_sent_stats(struct net_pkt *pkt, size_t count);
+
+/* Count count datagrams of the family of blk as IP drops on its interface */
+extern void net_gso_update_drop_stats(struct net_pkt *blk, size_t count);
+
+/* Split the block blk into segments and pass each to deliver. timeout limits
+ * the waiting for packets and buffers in the whole split, and
+ * NET_GSO_BUF_TIMEOUT the waiting for one segment.
+ *
+ * Without keep_block, payload buffers are moved to the segments when a
+ * segment starts and ends on buffer boundaries, and copied otherwise.
+ * Returns 0 when the block was consumed. If a segment could not be made, the
+ * ones before it stay delivered and the rest are counted as IP drops. If it
+ * was the first one, a negative errno is returned, nothing is counted and
+ * the caller still owns the block, which is then only good for freeing.
+ *
+ * With keep_block, the block is never freed and its data and cursor are left
+ * unchanged. Returns a negative errno if a segment could not be made.
+ */
+extern int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
+			   net_gso_deliver_t deliver, void *user_data);
+#else
+typedef void (*net_gso_deliver_t)(struct net_pkt *seg, void *user_data);
+
+static inline uint16_t net_gso_segment_count(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+
+	return 1U;
+}
+
+static inline bool net_gso_needs_split(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return false;
+}
+
+static inline void net_gso_update_sent_stats(struct net_pkt *pkt, size_t count)
+{
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(count);
+}
+
+static inline void net_gso_update_drop_stats(struct net_pkt *blk, size_t count)
+{
+	ARG_UNUSED(blk);
+	ARG_UNUSED(count);
+}
+
+static inline int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
+				  net_gso_deliver_t deliver, void *user_data)
+{
+	ARG_UNUSED(blk);
+	ARG_UNUSED(keep_block);
+	ARG_UNUSED(timeout);
+	ARG_UNUSED(deliver);
+	ARG_UNUSED(user_data);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_GSO */
+
 #if defined(CONFIG_NET_CONTEXT)
 extern const char *net_context_state(struct net_context *context);
 extern bool net_context_is_reuseaddr_set(struct net_context *context);
