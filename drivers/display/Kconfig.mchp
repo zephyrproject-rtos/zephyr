@@ -41,13 +41,22 @@ config DISPLAY_MCHP_XLCDC_G1_BOOT_HANDOVER
 	help
 	  If the bootloader left the controller running with the pixel clock,
 	  timings and output this devicetree gives, keep it running instead of
-	  restarting it, so its boot screen stays up. A boot screen in RAM
-	  that Zephyr will reuse is copied to the system heap early in boot
-	  and shown from there; the copy is freed once replaced. Layer changes
-	  are held back until the first display_blanking_off() or
+	  restarting it, so its boot screen stays up; an LVDSC configured as
+	  the devicetree gives keeps running too. A boot screen in RAM that
+	  Zephyr will reuse is copied to the system heap early in boot and
+	  shown from there; the copy is freed once replaced. Layer changes are
+	  held back until the first display_blanking_off() or
 	  display_blanking_on() call, whose commit replaces the boot screen in
 	  one frame. Anything that does not match gets the full init. The copy
 	  needs a system heap (HEAP_MEM_POOL_SIZE); without one, such a layer
 	  gets the full init too.
 
 endif # DISPLAY_MCHP_XLCDC_G1
+
+config DISPLAY_MCHP_LVDSC_G1
+	bool "Microchip LVDSC LVDS controller driver"
+	default y
+	depends on DT_HAS_MICROCHIP_LVDSC_G1_DISPLAY_ENABLED
+	help
+	  Microchip LVDSC LVDS controller, group g1 (SAMA7D6, SAM9X7): serializes
+	  the XLCDC output for an LVDS panel.
