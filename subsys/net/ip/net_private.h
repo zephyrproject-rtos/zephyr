@@ -137,6 +137,9 @@ extern enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct ne
 /* Copy the attributes a clone gets, but not the data, from pkt to dst */
 extern void net_pkt_copy_attributes(struct net_pkt *pkt, struct net_pkt *dst);
 
+/* Append buffers for size bytes, which take exactly size bytes of writes */
+extern int net_pkt_alloc_buffer_exact(struct net_pkt *pkt, size_t size, k_timeout_t timeout);
+
 /* Called for every segment made from a block. The callback owns the
  * segment.
  */
