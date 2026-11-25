@@ -32,7 +32,7 @@ Requirements
 ************
 
 A board with the XLCDC and a supported panel: the :ref:`ac69t88a` on the
-SAMA7D65 Curiosity.
+SAMA7D65 Curiosity or the SAM9X75 Curiosity.
 
 Building and Running
 ********************

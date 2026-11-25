@@ -5,6 +5,7 @@ tests:
   sample.boards.microchip.xlcdc_layers:
     platform_allow:
       - sama7d65_curiosity/sama7d65
+      - sam9x75_curiosity/sam9x75
     extra_args: SHIELD=ac69t88a
     tags:
       - display
