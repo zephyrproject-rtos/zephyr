@@ -125,6 +125,10 @@ FUNC_NORETURN FUNC_NO_STACK_PROTECTOR void z_hexagon_secondary_c(void)
 		ipi_enable_curr();
 	}
 
+	if (IS_ENABLED(CONFIG_IRQ_OFFLOAD)) {
+		irq_enable(HEXAGON_IRQ_OFFLOAD_LINE);
+	}
+
 	start_args.fn(start_args.arg);
 	CODE_UNREACHABLE;
 }
