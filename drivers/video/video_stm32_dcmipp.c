@@ -94,6 +94,21 @@ struct stm32_dcmipp_pipe_data {
 	struct video_buffer *active;
 	enum stm32_dcmipp_state state;
 	bool is_streaming;
+	/* Keeps the DCMIPP interrupt out while the pipe is given a buffer */
+	struct k_spinlock queue_lock;
+	/* The stream is being stopped: a capture that paused is not restarted */
+	bool stopping;
+	/* Frames dropped after an overrun since the stream started */
+	uint32_t overruns;
+};
+
+/* Overrun bit of each pipe, the same one in CMIER, CMSR2 and CMFCR */
+static const uint32_t stm32_dcmipp_overrun_flags[] = {
+	DCMIPP_FLAG_PIPE0_OVR,
+#if defined(STM32_DCMIPP_HAS_PIXEL_PIPES)
+	DCMIPP_FLAG_PIPE1_OVR,
+	DCMIPP_FLAG_PIPE2_OVR,
+#endif
 };
 
 struct stm32_dcmipp_data {
@@ -195,9 +210,10 @@ static void stm32_dcmipp_queue_buffer(struct stm32_dcmipp_pipe_data *pipe,
 				      struct video_buffer *vbuf)
 {
 	struct stm32_dcmipp_data *dcmipp = pipe->dcmipp;
+	k_spinlock_key_t key = k_spin_lock(&pipe->queue_lock);
+	bool restart = pipe->state == STM32_DCMIPP_WAIT_FOR_BUFFER && !pipe->stopping;
 
-	if (pipe->state == STM32_DCMIPP_WAIT_FOR_BUFFER) {
-		LOG_DBG("Pipe restarted after wait for buffer");
+	if (restart) {
 		pipe->next = vbuf;
 		stm32_dcmipp_set_next_buffer_addr(pipe);
 		if (pipe->id == DCMIPP_PIPE0) {
@@ -219,6 +235,27 @@ static void stm32_dcmipp_queue_buffer(struct stm32_dcmipp_pipe_data *pipe,
 	} else {
 		k_fifo_put(&pipe->fifo_in, vbuf);
 	}
+
+	k_spin_unlock(&pipe->queue_lock, key);
+
+	if (restart) {
+		LOG_DBG("Pipe restarted after wait for buffer");
+	}
+}
+
+/* The frame in the active buffer lost data in an overrun: capture into the buffer again */
+static void stm32_dcmipp_drop_active(DCMIPP_HandleTypeDef *hdcmipp,
+				     struct stm32_dcmipp_pipe_data *pipe)
+{
+	struct video_buffer *vbuf = pipe->active;
+
+	stm32_reg_write(&hdcmipp->Instance->CMFCR, stm32_dcmipp_overrun_flags[pipe->id]);
+	pipe->active = NULL;
+
+	if (vbuf != NULL) {
+		pipe->overruns++;
+		stm32_dcmipp_queue_buffer(pipe, vbuf);
+	}
 }
 
 /* Callback getting called for each frame written into memory */
@@ -231,6 +268,13 @@ void HAL_DCMIPP_PIPE_FrameEventCallback(DCMIPP_HandleTypeDef *hdcmipp, uint32_t 
 	uint32_t bytesused;
 
 	__ASSERT(pipe->active, "Unexpected behavior, active_buf must not be NULL");
+
+	/* The overrun interrupt is off: the flag tells if this frame lost data */
+	if (stm32_reg_read_bits(&hdcmipp->Instance->CMSR2,
+				stm32_dcmipp_overrun_flags[Pipe]) != 0U) {
+		stm32_dcmipp_drop_active(hdcmipp, pipe);
+		return;
+	}
 
 	/* Counter is only available on Pipe0 */
 	if (Pipe == DCMIPP_PIPE0) {
@@ -1020,6 +1064,7 @@ static int stm32_dcmipp_start_pipeline(const struct device *dev,
 	struct video_format *fmt = &pipe->fmt;
 #endif
 	HAL_StatusTypeDef hal_ret;
+	unsigned int key;
 
 #if defined(STM32_DCMIPP_HAS_PIXEL_PIPES)
 	if (VIDEO_FMT_IS_FULL_PLANAR(fmt->pixelformat)) {
@@ -1098,6 +1143,15 @@ static int stm32_dcmipp_start_pipeline(const struct device *dev,
 		return -EIO;
 	}
 
+	/*
+	 * The HAL enables the overrun interrupt, and at the first overrun disables it and
+	 * clears the flag. Keep it off: the frame callback reads the flag at each frame.
+	 */
+	key = irq_lock();
+	stm32_reg_clear_bits(&dcmipp->hdcmipp.Instance->CMIER,
+			     stm32_dcmipp_overrun_flags[pipe->id]);
+	irq_unlock(key);
+
 	return 0;
 }
 
@@ -1160,6 +1214,9 @@ static int stm32_dcmipp_stream_enable(const struct device *dev)
 	}
 
 	pipe->active = NULL;
+	pipe->stopping = false;
+	pipe->overruns = 0;
+	stm32_reg_write(&dcmipp->hdcmipp.Instance->CMFCR, stm32_dcmipp_overrun_flags[pipe->id]);
 	pipe->next = k_fifo_get(&pipe->fifo_in, K_NO_WAIT);
 	if (pipe->next == NULL) {
 		LOG_ERR("No buffer available to start streaming");
@@ -1394,6 +1451,7 @@ static int stm32_dcmipp_stream_disable(const struct device *dev)
 #endif
 
 	/* Disable the DCMIPP Pipeline */
+	pipe->stopping = true;
 	ret = 0;
 	if (config->bus_type == VIDEO_BUS_TYPE_PARALLEL) {
 		if (HAL_DCMIPP_PIPE_Stop(&dcmipp->hdcmipp, pipe->id) != HAL_OK) {
@@ -1428,6 +1486,10 @@ static int stm32_dcmipp_stream_disable(const struct device *dev)
 		}
 	}
 
+	if (pipe->overruns != 0) {
+		LOG_WRN("Pipe %u dropped %u frames after an overrun", pipe->id, pipe->overruns);
+	}
+
 	/* Release the video buffer allocated when start streaming */
 	if (pipe->next != NULL) {
 		k_fifo_put(&pipe->fifo_in, pipe->next);
@@ -1447,6 +1509,7 @@ static int stm32_dcmipp_stream_disable(const struct device *dev)
 	dcmipp->enabled_pipe--;
 
 out:
+	pipe->stopping = false;
 	k_mutex_unlock(&pipe->lock);
 
 	return ret;
