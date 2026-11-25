@@ -34,6 +34,10 @@ FUNC_NORETURN void z_prep_c(void)
 	__asm__ volatile("ugp = %0" : : "r"(block + ROUND_UP(z_tls_data_size(), 8)));
 #endif
 
+	if (IS_ENABLED(CONFIG_SMP)) {
+		z_hexagon_gp_blocks[0].cpu = &_kernel.cpus[0];
+	}
+
 	z_cstart();
 	CODE_UNREACHABLE;
 }

@@ -26,6 +26,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/arch/hexagon/hvx.h>
+#include <kernel_arch_func.h>
 #include <ksched.h>
 #include <hexagon_vm.h>
 #include <hexagon_hvx.h>

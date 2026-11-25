@@ -256,6 +256,7 @@ config HEXAGON
 	select CPU_HAS_MMU
 	select USE_SWITCH
 	select USE_SWITCH_SUPPORTED
+	select ARCH_HAS_CUSTOM_CURRENT_IMPL if SMP
 	help
 	  Qualcomm Hexagon DSP architecture
 
