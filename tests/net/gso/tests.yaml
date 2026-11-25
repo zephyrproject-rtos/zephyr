@@ -1,0 +1,31 @@
+common:
+  depends_on: netif
+  min_ram: 256
+  tags:
+    - net
+    - udp
+    - gso
+tests:
+  net.gso: {}
+  net.gso.variable_bufs:
+    extra_configs:
+      - CONFIG_NET_BUF_VARIABLE_DATA_SIZE=y
+      - CONFIG_NET_PKT_BUF_TX_DATA_POOL_SIZE=65536
+      - CONFIG_NET_PKT_BUF_RX_DATA_POOL_SIZE=32768
+  net.gso.rejected_options:
+    extra_configs:
+      - CONFIG_NET_UDP_OPTIONS=y
+      - CONFIG_NET_PKT_TIMESTAMP=y
+      - CONFIG_NET_CONTEXT_TIMESTAMPING=y
+  net.gso.tx_thread:
+    extra_configs:
+      - CONFIG_NET_TC_TX_COUNT=1
+      # Preemptible, so that the TX thread sends each packet as it is
+      # queued and the checks after a send call see its frames
+      - CONFIG_ZTEST_THREAD_PRIORITY=1
+      - CONFIG_NET_ARP=y
+      # A peer on each interface, the path MTU peer and the unresolved one
+      - CONFIG_NET_ARP_TABLE_SIZE=8
+      # All datagrams of the block to the unresolved peer
+      - CONFIG_NET_ARP_PENDING_MAX=4
+      - CONFIG_NET_IPV6_ND=y
