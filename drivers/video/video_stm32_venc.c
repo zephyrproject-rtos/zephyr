@@ -658,6 +658,18 @@ static int encode_frame(struct stm32_venc_data *data)
 		}
 		output->bytesused = enc_out.streamSize;
 		break;
+	case H264ENC_OUTPUT_BUFFER_OVERFLOW:
+		/*
+		 * The coded frame did not fit in the output buffer and the library discarded it;
+		 * with its single reference buffer it codes the next frame intra. Ask for that too
+		 * and hand the output buffer back empty, as when nothing was coded, so the caller
+		 * still gets one output per input.
+		 */
+		LOG_WRN_RATELIMIT("frame %u exceeds the %u-byte output buffer: frame dropped",
+				  data->frame_nb, output->size);
+		data->resync = true;
+		output->bytesused = 0;
+		goto out;
 	case H264ENC_FUSE_ERROR:
 		LOG_ERR("H264EncStrmEncode error=%d", h264ret);
 
