@@ -9,7 +9,9 @@
 #include <zephyr/sys/barrier.h>
 #include <kernel_internal.h>
 #include <kernel_arch_func.h>
+#include <ipi.h>
 #include <hexagon_vm.h>
+#include <irq.h>
 
 BUILD_ASSERT(CONFIG_MP_MAX_NUM_CPUS <= HEXAGON_VM_MAX_VCPUS, "more CPUs than HVM VCPUs");
 BUILD_ASSERT(CONFIG_MP_MAX_NUM_CPUS <= DT_CHILD_NUM_STATUS_OKAY(DT_PATH(cpus)),
@@ -29,9 +31,64 @@ static struct {
 FUNC_NORETURN void z_hexagon_secondary_entry(void);
 FUNC_NORETURN void z_hexagon_secondary_c(void);
 
+/* Each CPU enables only its own IPI line, so a post hits one CPU */
+static void ipi_enable_curr(void)
+{
+	int32_t irq = HEXAGON_IPI_IRQ_BASE + (int32_t)arch_proc_id();
+
+	(void)hexagon_vm_intop_locen(irq);
+	(void)hexagon_vm_intop_globen(irq);
+}
+
 #ifdef CONFIG_SMP
+static void ipi_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+
+	z_sched_ipi();
+}
+
+void arch_sched_directed_ipi(uint32_t cpu_bitmap)
+{
+	unsigned int num_cpus = arch_num_cpus();
+
+	for (unsigned int i = 0U; i < num_cpus; i++) {
+		if ((cpu_bitmap & BIT(i)) != 0U) {
+			(void)hexagon_vm_intop_post(HEXAGON_IPI_IRQ_BASE + (int32_t)i, 0);
+		}
+	}
+}
+
+void arch_sched_broadcast_ipi(void)
+{
+	arch_sched_directed_ipi(IPI_ALL_CPUS_MASK & ~BIT(arch_proc_id()));
+}
+
+/*
+ * Yield the VCPU every few spins so HVM can run the lock holder if it
+ * shares our hardware thread. A yield traps, so not on every spin.
+ */
+#define SPIN_RELAX_YIELD_EVERY 8U
+
+void arch_spin_relax(void)
+{
+	static uint8_t count[CONFIG_MP_MAX_NUM_CPUS];
+	uint32_t cpu = arch_proc_id();
+
+	count[cpu]++;
+	if ((count[cpu] % SPIN_RELAX_YIELD_EVERY) == 0U) {
+		hexagon_vm_yield();
+	}
+}
+
+#define IPI_CONNECT(n, _)                                                                          \
+	IRQ_CONNECT(HEXAGON_IPI_IRQ_BASE + (n), HEXAGON_IRQ_PRIORITY_HIGHEST, ipi_isr, NULL, 0)
+
 int arch_smp_init(void)
 {
+	LISTIFY(CONFIG_MP_MAX_NUM_CPUS, IPI_CONNECT, (;));
+	ipi_enable_curr();
+
 	return 0;
 }
 #endif
@@ -62,6 +119,10 @@ FUNC_NORETURN FUNC_NO_STACK_PROTECTOR void z_hexagon_secondary_c(void)
 {
 	if (IS_ENABLED(CONFIG_THREAD_LOCAL_STORAGE)) {
 		z_hexagon_boot_tls_init(start_args.stack);
+	}
+
+	if (IS_ENABLED(CONFIG_SMP)) {
+		ipi_enable_curr();
 	}
 
 	start_args.fn(start_args.arg);

@@ -260,6 +260,8 @@ config HEXAGON
 	select USE_SWITCH
 	select USE_SWITCH_SUPPORTED
 	select ARCH_HAS_CUSTOM_CURRENT_IMPL if SMP
+	select ARCH_HAS_DIRECTED_IPIS
+	select SCHED_IPI_SUPPORTED if SMP
 	help
 	  Qualcomm Hexagon DSP architecture
 
