@@ -1439,6 +1439,13 @@ ssize_t bt_gatt_attr_read_cpf(struct bt_conn *conn,
 
 /** @brief Notification complete result callback.
  *
+ *  Runs once a notification or Write Without Response has been sent.
+ *
+ *  The callback does not run if the PDU is dropped before it is sent, for
+ *  example if the connection is lost while PDUs are still queued. If the
+ *  callback releases a resource, also release it in
+ *  @ref bt_conn_cb.disconnected in case the callback never runs.
+ *
  *  @param conn Connection object.
  *  @param user_data Data passed in by the user.
  */
@@ -1479,7 +1486,8 @@ struct bt_gatt_notify_params {
  *
  *  This function works in the same way as @ref bt_gatt_notify.
  *  With the addition that after sending the notification the
- *  callback function will be called.
+ *  callback function will be called. The callback is not called if the
+ *  connection is lost first, see @ref bt_gatt_complete_func_t.
  *
  *  The callback runs in a thread context, never in an ISR; see
  *  @rstref{Callback execution contexts <bluetooth_callback_contexts>}.
@@ -2195,7 +2203,8 @@ int bt_gatt_write(struct bt_conn *conn, struct bt_gatt_write_params *params);
  *
  *  This function works in the same way as @ref bt_gatt_write_without_response.
  *  With the addition that after sending the write the callback function will be
- *  called.
+ *  called. The callback is not called if the connection is lost first, see
+ *  @ref bt_gatt_complete_func_t.
  *
  *  The callback runs in a thread context, never in an ISR; see
  *  @rstref{Callback execution contexts <bluetooth_callback_contexts>}.
