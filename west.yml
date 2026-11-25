@@ -403,7 +403,7 @@ manifest:
       groups:
         - tee
     - name: trusted-firmware-m
-      revision: bc0dde781baa1e869e532225f85d479211f64940
+      revision: 2b86c786386b32328e262212e7d817582f82510e
       path: modules/tee/tf-m/trusted-firmware-m
       groups:
         - tee
