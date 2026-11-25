@@ -17,7 +17,6 @@
 #include <hal/gpio_ll.h>
 #include <esp_attr.h>
 #include <esp_sleep.h>
-#include <esp_system.h>
 #include <hal/rtc_io_hal.h>
 #include <esp_private/io_mux.h>
 
@@ -309,7 +308,7 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 #if CONFIG_PM
 	bool hold_en = (flags & ESP32_GPIO_SLEEP_HOLD_EN);
 
-	/* Enable pin pad state hold while in low power mode */
+	/* Enable pin pad state hold while in light sleep */
 	esp32_sleep_gpio_hold_config(io_pin, hold_en);
 #endif
 
@@ -568,15 +567,6 @@ static int gpio_esp32_pm_action(const struct device *dev, enum pm_device_action 
 static int gpio_esp32_sys_init(void)
 {
 #if CONFIG_PM
-	uint32_t reason = esp_reset_reason();
-
-	if (reason == ESP_RST_DEEPSLEEP) {
-		/* Coming back from deep sleep, we need to release hold state for the
-		 * pins that were not held by application before entering sleep.
-		 */
-		esp32_sleep_gpio_restore();
-	}
-
 	/* Configure GPIO sleep-state registers to isolate all pins.
 	 * This disables input, output, pull-up and pull-down while the
 	 * system is in sleep mode, reducing leakage current.
