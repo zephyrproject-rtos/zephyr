@@ -53,6 +53,7 @@ struct dma_mchp_channel_config {
 	dma_descriptor_registers_t *desc_head;
 	bool is_configured;
 	bool is_cyclic;
+	bool start_detected;
 };
 
 struct dma_mchp_dev_config {
@@ -316,14 +317,16 @@ static int dmac_setup_channel(const struct device *dev, uint32_t channel,
 	channel_regs->DMA_CHINTENCLR = DMA_CHINTENCLR_Msk;
 	channel_regs->DMA_CHINTF = DMA_CHINTF_Msk;
 
-	/* Enable transfer complete interrupt */
-	channel_regs->DMA_CHINTENSET = (config->complete_callback_en == true)
-					       ? DMA_CHINTENSET_BC_Msk
-					       : DMA_CHINTENSET_LL_Msk;
+	/* Enable transfer complete and start detection interrupt */
+	channel_regs->DMA_CHINTENSET = ((config->complete_callback_en == true)
+						? DMA_CHINTENSET_BC_Msk
+						: DMA_CHINTENSET_LL_Msk) |
+				       DMA_CHINTENSET_SD_Msk;
 
 	channel_config_data->cb = config->dma_callback;
 	channel_config_data->user_data = config->user_data;
 	channel_config_data->is_configured = true;
+	channel_config_data->start_detected = false;
 
 	return 0;
 }
@@ -429,6 +432,10 @@ static int dma_mchp_start(const struct device *dev, uint32_t channel)
 		return -EINVAL;
 	}
 
+	/* New block not started yet, CHSTATBC is stale until SD is set */
+	channel_regs->DMA_CHINTF = DMA_CHINTF_SD_Msk;
+	dev_data->dma_channel_config[channel].start_detected = false;
+
 	if (channel_regs->DMA_CHNXT != DMAC_NULL) {
 		/* Enable loading of linked list descriptor */
 		channel_regs->DMA_CHCTRLA |= DMA_CHCTRLA_LLEN_Msk;
@@ -525,6 +532,10 @@ static int dma_mchp_reload(const struct device *dev, uint32_t channel, uint32_t 
 		channel_regs->DMA_CHINTENSET = DMA_CHINTENSET_BC_Msk;
 	}
 
+	/* New block not started yet, CHSTATBC is stale until SD is set */
+	channel_regs->DMA_CHINTF = DMA_CHINTF_SD_Msk;
+	dev_data->dma_channel_config[channel].start_detected = false;
+
 	return 0;
 }
 
@@ -579,6 +590,9 @@ static int dma_mchp_get_status(const struct device *dev, uint32_t channel, struc
 	struct dma_mchp_dev_data *const dev_data = dev->data;
 	dma_registers_t *dmac_reg = ((const struct dma_mchp_dev_config *)(dev)->config)->regs;
 	dma_channel_registers_t *channel_regs = &(dmac_reg->CHANNEL[channel]);
+	struct dma_mchp_channel_config *channel_config_data;
+	uint32_t xsiz;
+	uint32_t blksz;
 
 	/* Validate the DMA channel */
 	if (channel >= dev_data->dma_ctx.dma_channels) {
@@ -586,16 +600,39 @@ static int dma_mchp_get_status(const struct device *dev, uint32_t channel, struc
 		return -EINVAL;
 	}
 
+	channel_config_data = &dev_data->dma_channel_config[channel];
+
 	/* Check if the channel is busy */
 	stat->busy = dmac_ch_is_busy(channel_regs);
 
-	/* Get total copied length */
-	stat->total_copied = channel_regs->DMA_CHSTATBC;
+	/* SD set but the ISR has not run yet */
+	if ((channel_regs->DMA_CHINTF & DMA_CHINTF_SD_Msk) != 0U) {
+		channel_config_data->start_detected = true;
+	}
+
+	if (channel_config_data->start_detected == true) {
+		xsiz = channel_regs->DMA_CHXSIZ;
+		stat->total_copied = channel_regs->DMA_CHSTATBC & DMA_CHSTATBC_BBTC_Msk;
+	} else {
+		/* Block transfer not started yet, CHSTATBC is stale. The block
+		 * size is still in the descriptor if it has not been fetched yet.
+		 */
+		uint32_t chnxt = channel_regs->DMA_CHNXT;
+
+		if ((chnxt != DMAC_NULL) && (chnxt != 0U)) {
+			dma_descriptor_registers_t *next_desc = (dma_descriptor_registers_t *)chnxt;
+
+			xsiz = next_desc->DMA_BDXSIZ;
+		} else {
+			xsiz = channel_regs->DMA_CHXSIZ;
+		}
+		stat->total_copied = 0U;
+	}
+
+	blksz = (xsiz & DMA_CHXSIZ_BLKSZ_Msk) >> DMA_CHXSIZ_BLKSZ_Pos;
 
 	/* Calculate pending length */
-	stat->pending_length =
-		((channel_regs->DMA_CHXSIZ & DMA_CHXSIZ_BLKSZ_Msk) >> DMA_CHXSIZ_BLKSZ_Pos) -
-		stat->total_copied;
+	stat->pending_length = (blksz > stat->total_copied) ? (blksz - stat->total_copied) : 0U;
 
 	/* Other fields are not available. Reset their values to zero. */
 	stat->free = 0;
@@ -703,10 +740,21 @@ static void dma_isr_handler(const struct device *dev, uint32_t status)
 			channel_interrupt_flags = channel_regs->DMA_CHINTF;
 			channel_regs->DMA_CHINTF = channel_interrupt_flags;
 
+			/* SD set: block transfer has started. clear SD from the int flags */
+			if ((channel_interrupt_flags & DMA_CHINTF_SD_Msk) != 0U) {
+				channel_config_data->start_detected = true;
+				channel_interrupt_flags &= ~DMA_CHINTF_SD_Msk;
+			}
+
 			/* Always update for Read and Write error interrupts */
 			channel_enabled_interrupts = channel_interrupt_flags &
 						     (channel_regs->DMA_CHINTENSET |
 						      (DMA_CHINTF_WRE_Msk | DMA_CHINTF_RDE_Msk));
+			if (channel_enabled_interrupts == 0U) {
+				channel++;
+				continue;
+			}
+
 			if ((channel_enabled_interrupts &
 			     (DMA_CHINTF_WRE_Msk | DMA_CHINTF_RDE_Msk)) != 0U) {
 				/* A write error or read error event has been detected */
