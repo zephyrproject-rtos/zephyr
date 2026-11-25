@@ -21,7 +21,8 @@ LOG_MODULE_REGISTER(counter_ti_k3_rtc, CONFIG_COUNTER_LOG_LEVEL);
 #define K3_RTC_KICK0_UNLOCK		0x83e70b13
 #define K3_RTC_KICK1_UNLOCK		0x95a4f1e0
 
-#define RTC_CNT_FMODE_MASK		BIT(25)
+#define RTC_CNT_FMODE_MASK		GENMASK(25, 24)
+#define RTC_CNT_FMODE_FREEZE		2U
 #define RTC_UNLOCK_MASK			BIT(23)
 #define RTC_O32K_OSC_MASK		BIT(21)
 #define RTC_SYNCPEND_STATUS_MASK	BIT_MASK(2)
@@ -454,7 +455,7 @@ static int k3_counter_init(const struct device *dev)
 	rtc_regs->GENRAL_CTL |= RTC_O32K_OSC_MASK;
 
 	/* Enable freeze mode for atomic 48-bit reads */
-	rtc_regs->GENRAL_CTL |= RTC_CNT_FMODE_MASK;
+	rtc_regs->GENRAL_CTL |= FIELD_PREP(RTC_CNT_FMODE_MASK, RTC_CNT_FMODE_FREEZE);
 
 	/* Clear and disable all interrupts */
 	rtc_regs->IRQSTATUS_SYS = RTC_IRQ_STATUS_MASK;
