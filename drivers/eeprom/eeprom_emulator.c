@@ -344,11 +344,24 @@ static int eeprom_emu_compactor(const struct device *dev,
 	}
 
 	if (dev_config->rambuf && (ctx != NULL)) {
-		rc = eeprom_emu_flash_write(dev, next_page_offset,
-					    dev_config->rambuf,
-					    dev_config->size);
-		if (rc) {
-			return rc;
+		/*
+		 * Copy only the words that hold data. Words that are still at
+		 * the erase value stay erased, so a later direct write can
+		 * program them once (required on flash with per-word ECC).
+		 */
+		for (off_t rd_offset = 0; rd_offset < dev_config->size;
+		     rd_offset += dev_config->flash_cbs) {
+			const uint8_t *buf = dev_config->rambuf + rd_offset;
+
+			if (!eeprom_emu_is_word_used(dev, buf)) {
+				continue;
+			}
+
+			rc = eeprom_emu_flash_write(dev, next_page_offset + rd_offset, buf,
+						    dev_config->flash_cbs);
+			if (rc) {
+				return rc;
+			}
 		}
 
 		ctx->rlen = 0;
