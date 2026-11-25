@@ -150,8 +150,10 @@ struct eic_mchp_dev_data {
 	 */
 	uint16_t port_assigned_line[MCHP_PORT_ID_MAX];
 	uint32_t lock;
+#ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
 	/* NMI configuration */
 	struct mchp_eic_nmi_config nmi;
+#endif /* CONFIG_INTC_MCHP_EIC_G1_NMI */
 };
 
 #ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
@@ -193,11 +195,12 @@ static uint8_t find_eic_line_from_pin(int port, int pin)
 	uint8_t eic_line = pin % EIC_LINES_PER_PORT;
 	uint32_t pin_mask = BIT(pin);
 
+#ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
 	/* Check if this is an NMI pin first */
 	if (is_nmi_pin(port, pin)) {
 		return EIC_LINE_NMI;
 	}
-
+#endif /* CONFIG_INTC_MCHP_EIC_G1_NMI */
 	/* Convert port ID to port index for secure GPIO ports */
 	port = GET_PORT_IDX(port);
 
@@ -320,10 +323,12 @@ static uint8_t find_eic_line_from_pin(int port, int pin)
 	uint8_t eic_line = pin % EIC_LINES_PER_PORT;
 	uint32_t pin_mask = BIT(pin);
 
+#ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
 	/* Check if this is an NMI pin first */
 	if (is_nmi_pin(port, pin)) {
 		return EIC_LINE_NMI;
 	}
+#endif /* CONFIG_INTC_MCHP_EIC_G1_NMI */
 
 	/* Convert port ID to port index for secure GPIO ports */
 	port = GET_PORT_IDX(port);
@@ -493,6 +498,7 @@ int eic_mchp_disable_interrupt(struct eic_config_params *eic_pin_config)
 			eic_pin_config->pin_num);
 		return -ENOTSUP;
 	}
+#ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
 
 	/* Handle NMI pin disable */
 	if (eic_line == EIC_LINE_NMI) {
@@ -511,11 +517,11 @@ int eic_mchp_disable_interrupt(struct eic_config_params *eic_pin_config)
 
 		eic_enable(eic_cfg->regs);
 		eic_sync_wait(eic_cfg->regs);
-
 		/* Clear NMI configuration */
 		eic_data->nmi.configured = false;
 		return 0;
 	}
+#endif /* CONFIG_INTC_MCHP_EIC_G1_NMI */
 
 	/* If the line was never configured, just return success silently */
 	if ((eic_data->line_busy & BIT(eic_line)) == 0) {
@@ -582,12 +588,13 @@ uint32_t eic_mchp_interrupt_pending(uint8_t port_id)
 		return ret_val;
 	}
 	eic_data->lock = irq_lock();
-
+#ifdef CONFIG_INTC_MCHP_EIC_G1_NMI
 	/* Check NMI pending for this port */
 	if (eic_data->nmi.configured && GET_PORT_IDX(eic_data->nmi.port_id) == port_id &&
 	    (eic_cfg->regs->EIC_NMIFLAG & EIC_NMIFLAG_NMI_Msk)) {
 		ret_val |= BIT(eic_data->nmi.pin_num);
 	}
+#endif /* CONFIG_INTC_MCHP_EIC_G1_NMI */
 	uint16_t port_flagged_lines = eic_data->port_assigned_line[port_id];
 
 	/* The port_flagged_lines contains the data of eic lines which are used for a particular
