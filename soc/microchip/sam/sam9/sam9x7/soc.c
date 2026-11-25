@@ -27,8 +27,14 @@ static const struct arm_mmu_region mmu_regions[] = {
 
 	MMU_REGION_SFR_DEFN(aic)
 	MMU_REGION_SFR_DEFN(dbgu)
+	MMU_REGION_SFR_DEFN(lvdsc)
+	MMU_REGION_SFR_DEFN(pioa)
+	MMU_REGION_SFR_DEFN(piob)
+	MMU_REGION_SFR_DEFN(pioc)
+	MMU_REGION_SFR_DEFN(piod)
 	MMU_REGION_SFR_DEFN(pit64b0)
 	MMU_REGION_SFR_DEFN(pmc)
+	MMU_REGION_SFR_DEFN(xlcdc)
 };
 
 const struct arm_mmu_config mmu_config = {
