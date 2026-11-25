@@ -20,8 +20,8 @@
  * Default: EXT2 (SERCOM6)
  *
  * Usage:
- *   west build -p always -b sam_e54_xpro samples\subsys\fs\fs_sample \
- *     -DDTC_OVERLAY_FILE=boards/mchp_sam_e54_xpro_sdhc_spi.overlay
+ *   west build -p always -b sam_e54_xpro samples/subsys/fs/fs_sample
+ *     -DDTC_OVERLAY_FILE=boards/sam_e54_xpro_sdhc_spi.overlay
  */
 
 / {
