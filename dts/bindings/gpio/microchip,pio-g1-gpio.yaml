@@ -11,6 +11,7 @@ description: |
   and managing the PIO peripheral in Microchip microcontrollers.
   The supported devices :
     - module name="PIO" id="11004" version="V"
+    - module name="PIO" id="11004" version="304"
 
 compatible: "microchip,pio-g1-gpio"
 
