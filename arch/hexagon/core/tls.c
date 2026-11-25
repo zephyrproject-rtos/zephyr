@@ -18,6 +18,7 @@
 #include <zephyr/kernel_structs.h>
 #include <kernel_internal.h>
 #include <kernel_tls.h>
+#include <kernel_arch_func.h>
 #include <zephyr/sys/util.h>
 
 /*
@@ -55,4 +56,12 @@ size_t arch_tls_stack_setup(struct k_thread *new_thread, char *stack_ptr)
 
 	/* Report everything consumed, including any alignment padding. */
 	return (size_t)((uintptr_t)stack_ptr - block);
+}
+
+void z_hexagon_boot_tls_init(char *stack_bottom)
+{
+	char *block = (char *)ROUND_UP((uintptr_t)stack_bottom, TLS_BLOCK_ALIGN);
+
+	z_tls_copy(block);
+	__asm__ volatile("ugp = %0" : : "r"(block + ROUND_UP(z_tls_data_size(), TLS_BLOCK_ALIGN)));
 }
