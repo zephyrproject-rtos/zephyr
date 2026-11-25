@@ -65,6 +65,9 @@ GTEXT(z_hexagon_enhanced_debug)
 GTEXT(z_hexagon_enhanced_trap0)
 GTEXT(z_hexagon_enhanced_interrupt)
 GTEXT(z_hexagon_event_handler)
+#ifdef CONFIG_HW_STACK_PROTECTION
+GTEXT(z_hexagon_stack_limit_handler)
+#endif
 GTEXT(z_get_next_switch_handle)
 GTEXT(z_hexagon_arch_switch)
 #ifdef CONFIG_USERSPACE
@@ -87,6 +90,60 @@ GDATA(_kernel)
 	c16 = r0
 .endm
 #endif
+
+/*
+ * Call func(r0, r1) on this CPU's ISR stack, with FRAMELIMIT at its bottom.
+ * nolimit=1 clears FRAMELIMIT and leaves it cleared. Clobbers r2-r4.
+ */
+.macro ISR_STACK_SWITCH func, nolimit=0
+	LOAD_CURR_CPU r2
+	{
+		r3 = memw(r2+#___cpu_t_irq_stack_OFFSET)
+		r4 = r29
+	}
+	r29 = add(r3, #-8)
+	memw(r29+#0) = r4
+#ifdef CONFIG_HW_STACK_PROTECTION
+.if \nolimit
+	r4 = #0
+.else
+	r4 = c16
+	memw(r29+#4) = r4
+	r4 = add(r3, ##-CONFIG_ISR_STACK_SIZE)
+.endif
+	c16 = r4
+#endif
+	call ##\func
+#ifdef CONFIG_HW_STACK_PROTECTION
+.if !\nolimit
+	r4 = memw(r29+#4)
+	c16 = r4
+.endif
+#endif
+	r29 = memw(r29+#0)
+.endm
+
+/*
+ * Call func(r0, r1) on this CPU's ISR stack, or on the current stack if
+ * already in an ISR. Clobbers r2-r4 and p0.
+ */
+.macro ISR_STACK_CALL func
+#ifdef CONFIG_SMP
+	r3 = memw(gp+#__struct_z_hexagon_gp_block_nested_OFFSET)
+#else
+	LOAD_CURR_CPU r2
+	r3 = memw(r2+#___cpu_t_nested_OFFSET)
+#endif
+	{
+		p0 = cmp.eq(r3, #0)
+		if (!p0.new) jump:nt 5f
+	}
+	ISR_STACK_SWITCH \func
+	jump 6f
+5:
+	call ##\func
+6:
+.endm
 
 /* Common event entry macro */
 .macro EVENT_ENTRY event_num
@@ -218,33 +275,22 @@ GDATA(_kernel)
 #endif
 .if \event_num == HEXAGON_EVENT_GENERAL_EXCEPTION
 	/*
-	 * A stack-limit exception leaves SP near the bottom of the stack,
-	 * with the frame above just fitting in the headroom the limit
-	 * keeps (see z_arch_stack_protection_setup()). The fatal error
-	 * handler cannot run there, so run it on the otherwise unused ISR
-	 * stack with no limit; the faulting thread is not resumed. The
-	 * event frame pointer is kept on that stack for EVENT_EXIT.
+	 * A stack-limit fault leaves too little stack for the fatal
+	 * handler, so run it on this CPU's ISR stack with no limit.
 	 */
 	r0 = memw(r29+#EVENT_CTX_GSR)
 	{
-		r0 = and(r0, #0xff)
+		r0 = and(r0, #GSR_CAUSE_MASK)
 	}
 	{
-		p0 = cmp.eq(r0, #0x27)
+		p0 = cmp.eq(r0, #HEXAGON_CAUSE_STACK_LIMIT)
 		if (!p0.new) jump:t 2f
 	}
 	{
-		r0 = #0
+		r0 = #\event_num
 		r1 = r29
 	}
-	c16 = r0
-	r29 = ##(z_interrupt_stacks + __z_interrupt_stack_SIZEOF - 8)
-	memw(r29+#0) = r1
-	{
-		r0 = #\event_num
-		call ##z_hexagon_event_handler
-	}
-	r29 = memw(r29+#0)
+	ISR_STACK_SWITCH z_hexagon_stack_limit_handler, 1
 	jump 4f
 2:
 .endif
@@ -255,9 +301,13 @@ GDATA(_kernel)
 		r0 = #\event_num
 		r1 = r29
 	}
+.if \event_num == HEXAGON_EVENT_INTERRUPT
+	ISR_STACK_CALL z_hexagon_event_handler
+.else
 	{
 		call ##z_hexagon_event_handler
 	}
+.endif
 4:
 .endm
 
@@ -283,10 +333,14 @@ GDATA(_kernel)
 	}
 
 	/* Call z_get_next_switch_handle(NULL) - following RISC-V/ARM64 pattern */
+	r0 = #0
+.if \event_id == HEXAGON_EVENT_INTERRUPT
+	ISR_STACK_CALL z_get_next_switch_handle
+.else
 	{
-		r0 = #0   /* interrupted = NULL */
 		call ##z_get_next_switch_handle
 	}
+.endif
 
 	/* Check if we need to switch: if (r0 == 0) no switch */
 	{

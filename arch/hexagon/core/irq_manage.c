@@ -98,6 +98,19 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 	hexagon_vm_setie(VM_INT_DISABLE);
 }
 
+#ifdef CONFIG_HW_STACK_PROTECTION
+void z_hexagon_stack_limit_handler(unsigned int event_num, struct event_context *ctx)
+{
+	bool in_isr = arch_is_in_isr();
+
+	z_hexagon_event_handler(event_num, ctx);
+
+	if (in_isr) {
+		k_fatal_halt(K_ERR_STACK_CHK_FAIL);
+	}
+}
+#endif
+
 #ifdef CONFIG_USERSPACE
 /*
  * Called from EVENT_EXIT after any context switch, with _current already
@@ -115,9 +128,7 @@ void z_hexagon_event_exit_user_sync(void)
 #endif
 
 /* Handle general exceptions */
-#define GSR_CAUSE_MASK 0xFF
 #define HEXAGON_CAUSE_NO_COPROC   0x16U
-#define HEXAGON_CAUSE_STACK_LIMIT 0x27U
 
 static void z_hexagon_exception_handler(unsigned int event_num,
 					struct event_context *ctx)
@@ -136,7 +147,7 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 
 	LOG_ERR("exception: cause=0x%x pc=0x%x", cause, ctx->gelr);
 
-	if (cause == HEXAGON_CAUSE_STACK_LIMIT) {
+	if (cause == (uint32_t)HEXAGON_CAUSE_STACK_LIMIT) {
 		z_hexagon_fatal_error_ctx(K_ERR_STACK_CHK_FAIL, event_num, ctx);
 	}
 

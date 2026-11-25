@@ -20,4 +20,7 @@ FUNC_NORETURN void z_hexagon_fatal_error_ctx(unsigned int reason,
 bool z_hexagon_event_frame_fp_get(const struct event_context *ctx,
 					   uint32_t *fp);
 
+/* True if [addr, addr + len) is on this CPU's ISR stack */
+bool z_hexagon_on_isr_stack(uintptr_t addr, size_t len);
+
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_FATAL_H_ */
