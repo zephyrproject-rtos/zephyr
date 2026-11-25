@@ -162,6 +162,12 @@
 	status = "okay";
 };
 
+&can0 {
+	pinctrl-0 = <&can0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 mikrobus_i2c: &i2c0 {};
 
 mikrobus_spi: &spi3 {
