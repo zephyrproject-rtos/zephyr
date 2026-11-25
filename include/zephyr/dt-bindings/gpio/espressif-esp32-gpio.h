@@ -56,31 +56,16 @@
 /**
  * @name GPIO sleep hold flag
  *
- * Enable the ESP GPIO pad hold feature for a pin during system sleep.
+ * Latch the pin level across light sleep. The hold is taken just before
+ * light sleep and released when it returns.
  *
- * When enabled, the pin state is latched right before the system enters
- * a low power mode, and remains unchanged while the system is sleeping.
- * This ensures the GPIO level is retained even if the peripheral
- * controlling the pin is powered down or its registers lose state.
- *
- * This function works in both input and output modes and is only
- * applicable to output-capable GPIOs.
- *
- * Note: For deep sleep cycles, the automatic hold functionality may not
- * cover the entire period from entering sleep until the application
- * resumes execution. During deep sleep, register states are lost due to
- * reset, and the hold configuration will be released during the driver
- * initialization phase. For outputs where maintaining a stable level is
- * critical (for example, edge-sensitive signals), the application may
- * need to explicitly enable the hold feature using gpio_hold_en() before
- * requesting a power-off. This ensures that the pin state remains held
- * throughout the deep sleep period and until the application is running
- * again.
+ * Applies to output-capable GPIOs, in input or output mode. Deep sleep
+ * is not covered.
  *
  * @{
  */
 
-/** Enable GPIO state hold during sleep */
+/** Latch the GPIO level across light sleep. */
 #define ESP32_GPIO_SLEEP_HOLD_EN (1 << 14)
 
 /** @} */

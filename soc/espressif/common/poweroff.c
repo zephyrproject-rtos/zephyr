@@ -4,7 +4,6 @@
  */
 
 #include <zephyr/sys/poweroff.h>
-#include <power.h>
 
 #include <esp_sleep.h>
 #if SOC_PMU_SUPPORTED
@@ -28,10 +27,6 @@ void z_sys_poweroff(void)
 	esp_sleep_enable_ulp_wakeup();
 	/* Clear pending LP core trigger from initial boot kick */
 	pmu_ll_hp_clear_sw_intr_status(&PMU);
-#endif
-
-#if CONFIG_PM
-	esp32_sleep_gpio_prepare();
 #endif
 
 #if defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_PM)
