@@ -1,0 +1,20 @@
+sample:
+  description: Check an entropy driver with reads of various sizes and basic statistics
+  name: Entropy check
+common:
+  tags: entropy
+  filter: dt_chosen_enabled("zephyr,entropy")
+  harness: console
+  harness_config:
+    type: multi_line
+    regex:
+      - "Entropy check on .*"
+      - "STATS bytes=.*"
+      - "ENTROPY CHECK PASSED"
+tests:
+  sample.drivers.entropy:
+    platform_allow:
+      - native_sim
+      - stm32mp135f_dk
+    integration_platforms:
+      - native_sim
