@@ -21,7 +21,7 @@ More information about the module can be found on the `AC69T88A product
 page`_ and in the `AC69T88A user guide`_.
 
 The shield configures the display only: the SoC's XLCDC LCD controller and
-LVDSC LVDS controller, with the panel timings (25 MHz pixel clock) and 24-bit
+LVDSC LVDS controller, with the panel timings (60 Hz, 28.49 MHz pixel clock) and 24-bit
 JEIDA mapping, the module power and the backlight. The touch controller is not
 configured. The backlight is switched on or off (full brightness):
 :c:func:`display_set_brightness` has no effect, as the backlight driver's

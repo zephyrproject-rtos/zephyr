@@ -2,9 +2,9 @@
  * Copyright (c) 2026 Microchip Technology Inc.
  * SPDX-License-Identifier: Apache-2.0
  *
- * AC69T88A: 5" 800x480 (WVGA) TFT, 4-lane LVDS, 24 bpp JEIDA; 25 MHz pixel
- * clock, 933 x 509 pixels a frame with blanking. The module plugs into the
- * board's 30-pin LVDS connector (mchp_lvds_connector).
+ * AC69T88A: 5" 800x480 (WVGA) TFT, 4-lane LVDS, 24 bpp JEIDA; 933 x 509 pixels
+ * a frame with blanking, 60 Hz at a 28.49 MHz pixel clock. The module plugs into
+ * the board's 30-pin LVDS connector (mchp_lvds_connector).
  */
 
 #include <zephyr/dt-bindings/display/panel.h>
@@ -48,7 +48,8 @@
 
 	display-timings {
 		compatible = "zephyr,panel-timing";
-		clock-frequency = <25000000>;
+		/* 933 x 509 x 60 Hz */
+		clock-frequency = <28493820>;
 		hsync-len = <5>;
 		hfront-porch = <88>;
 		hback-porch = <40>;
