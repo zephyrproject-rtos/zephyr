@@ -13,6 +13,10 @@
 		retainedmemdevice = &retainedmem0;
 	};
 
+	zephyr,user {
+		hold-gpios = <&gpio0 9 GPIO_ACTIVE_HIGH>;
+	};
+
 	gpio_keys {
 		compatible = "gpio-keys";
 
