@@ -819,6 +819,55 @@ static void smp_le_keys_clear(struct bt_keys *keys)
 	bt_conn_foreach(BT_CONN_TYPE_LE, le_conn_keys_drop, keys);
 }
 
+struct le_conn_keys_ref {
+	const struct bt_keys *keys;
+	bool found;
+};
+
+static void le_conn_keys_ref_find(struct bt_conn *conn, void *data)
+{
+	struct le_conn_keys_ref *ref = data;
+
+	if (conn->le.keys == ref->keys) {
+		ref->found = true;
+	}
+}
+
+/* A pairing over BR/EDR can leave the device's LE key entry without keys: when
+ * nothing was distributed and no LTK was derived, also when the derivation
+ * failed or the pairing ended early after smp_br_derive_ltk_prepare() dropped
+ * the keys of an earlier bond. Such an entry is not a bond and nothing else
+ * frees it. One that an LE connection references stays, since a pairing over
+ * LE can be using it: bt_smp_disconnected() frees it if it is still empty then.
+ */
+static void smp_le_keys_free_empty(struct bt_keys *keys)
+{
+	struct le_conn_keys_ref ref = {.keys = keys};
+
+	if ((keys == NULL) || (keys->keys != 0U)) {
+		return;
+	}
+
+	bt_conn_foreach(BT_CONN_TYPE_LE, le_conn_keys_ref_find, &ref);
+	if (!ref.found) {
+		smp_le_keys_clear(keys);
+	}
+}
+
+/* For a pairing that ends without smp_pairing_br_complete() */
+static void smp_br_pairing_abort(struct bt_smp_br *smp)
+{
+	struct bt_conn *conn = smp->chan.chan.conn;
+	bt_addr_le_t addr;
+
+	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+		return;
+	}
+
+	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
+	smp_le_keys_free_empty(bt_keys_find_addr(conn->id, &addr));
+}
+
 static bool ltk_derive_link_key_allowed(struct bt_smp *smp)
 {
 	struct bt_conn *conn;
@@ -1117,6 +1166,12 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 		bool bond_flag = !atomic_test_bit(conn->flags, BT_CONN_BR_NOBOND);
 		struct bt_conn_auth_info_cb *listener, *next;
 
+		/* An entry without keys has nothing to register or store */
+		if ((keys != NULL) && (keys->keys == 0U)) {
+			smp_le_keys_free_empty(keys);
+			keys = NULL;
+		}
+
 		if (keys) {
 			smp_br_id_add_replace(keys);
 		}
@@ -1195,6 +1250,8 @@ static void bt_smp_br_disconnected(struct bt_l2cap_chan *chan)
 	 * succeed.
 	 */
 	(void)k_work_cancel_delayable(&smp->work);
+
+	smp_br_pairing_abort(smp);
 
 	(void)memset(smp, 0, sizeof(*smp));
 }
@@ -1682,6 +1739,8 @@ static int smp_br_error(struct bt_smp_br *smp, uint8_t reason)
 {
 	struct bt_smp_pairing_fail *rsp;
 	struct net_buf *buf;
+
+	smp_br_pairing_abort(smp);
 
 	/* reset context and report */
 	smp_br_reset(smp);
