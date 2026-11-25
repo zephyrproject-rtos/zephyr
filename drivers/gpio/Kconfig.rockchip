@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_ROCKCHIP
+	bool "Rockchip GPIO driver"
+	default y
+	depends on DT_HAS_ROCKCHIP_GPIO_BANK_ENABLED
+	help
+	  Enable the Rockchip GPIO bank controller driver (GPIO v2).
