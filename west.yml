@@ -235,7 +235,7 @@ manifest:
         - hal
     - name: hal_renesas
       path: modules/hal/renesas
-      revision: aff227db7a097034fe4e3d5d48d643a1b72d6462
+      revision: 8a917a99b5ef8daf9236f404e8896196d2eb525c
       groups:
         - hal
     - name: hal_rpi_pico
