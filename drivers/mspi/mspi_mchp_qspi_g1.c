@@ -753,17 +753,19 @@ static int mspi_check_cs_polarity(uint32_t mask, const struct mspi_dev_cfg *cfg)
 /*
  * Check whether DQS mode is requested and report unsupported usage.
  *
- * Validates the configuration mask and returns an error if DQS
- * (Data Strobe) mode is requested, as this MCU does not support it.
+ * Returns an error if DQS (Data Strobe) mode is enabled, as this MCU does
+ * not support it. The DQS bit in the mask only selects the field to apply,
+ * so a request to leave DQS disabled is valid.
  *
  * Takes mask (bitmask indicating which MSPI configuration options are being
- * applied, e.g., MSPI_DEVICE_CONFIG_DQS).
+ * applied, e.g., MSPI_DEVICE_CONFIG_DQS) and cfg (device configuration
+ * holding the dqs_enable value).
  *
  * Returns 0 if DQS is not requested, or -EINVAL if DQS mode is unsupported.
  */
-static int mspi_check_dqs_support(uint32_t mask)
+static int mspi_check_dqs_support(uint32_t mask, const struct mspi_dev_cfg *cfg)
 {
-	if ((mask & MSPI_DEVICE_CONFIG_DQS) != 0) {
+	if (((mask & MSPI_DEVICE_CONFIG_DQS) != 0) && cfg->dqs_enable) {
 		LOG_ERR("DQS mode not supported by MCU");
 		return -EINVAL;
 	}
@@ -1683,7 +1685,7 @@ static int mspi_mchp_dev_config(const struct device *controller, const struct ms
 	}
 
 	/* Check Data Strobe support */
-	ret = mspi_check_dqs_support(mask);
+	ret = mspi_check_dqs_support(mask, cfg);
 	if (ret != 0) {
 		return ret;
 	}
@@ -2058,7 +2060,7 @@ static int mspi_apply_child_configs(const struct device *controller)
 	for (uint16_t i = 0U; i < cfg->num_children; i++) {
 		ret = mspi_mchp_dev_config(controller,
 					   &child_cfg_ptr[i].id,
-					   (MSPI_DEVICE_CONFIG_ALL & ~(MSPI_DEVICE_CONFIG_DQS)),
+					   (MSPI_DEVICE_CONFIG_ALL),
 					   &child_cfg_ptr[i].cfg);
 		if (ret != 0) {
 			LOG_ERR("Device config failed for dev_idx %d",
@@ -3418,8 +3420,7 @@ static int mspi_switch_to_device(const struct device *controller, const struct m
 			/* Slow path: configure from scratch */
 			ret = mspi_mchp_dev_config(
 				controller, dev_id,
-				(MSPI_DEVICE_CONFIG_ALL &
-				 ~(MSPI_DEVICE_CONFIG_DQS)),
+				(MSPI_DEVICE_CONFIG_ALL),
 				&cfg->child_cfg[dev_id->dev_idx].cfg);
 			if (ret != 0) {
 				LOG_ERR("Failed to configure device %d: %d",
