@@ -187,6 +187,12 @@ Libraries / Subsystems
     the client then requests no IPv4 address for the time the server gives and raises
     :c:macro:`NET_EVENT_IPV4_DHCP_V6ONLY`. :c:func:`net_dhcpv4_set_ipv6_only_capable` selects
     the interfaces that can run without IPv4.
+  * UDP sockets can send several datagrams with one call with the ``UDP_SEGMENT`` socket option
+    or control message, as on Linux, when the experimental
+    :kconfig:option:`CONFIG_NET_UDP_GSO` is enabled. The stack handles the call once and splits
+    it into datagrams before they are queued for the network driver. A driver that can split
+    such blocks itself declares it with :c:func:`net_if_set_gso_limits`. zperf sends several
+    datagrams per call with the ``-g`` option of ``zperf udp upload``, see :ref:`zperf`.
   * Added the :ref:`STUN <stun_interface>` library, a codec for the messages of
     :rfc:`8489` with the attributes of ICE (:rfc:`8445`): parsing, building,
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out
