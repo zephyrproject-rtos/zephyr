@@ -106,6 +106,34 @@
 			status = "disabled";
 		};
 
+		pioa: gpio@fffff400 {
+			compatible = "microchip,pio-g1-gpio";
+			reg = <0xfffff400 0x11c>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		piob: gpio@fffff600 {
+			compatible = "microchip,pio-g1-gpio";
+			reg = <0xfffff600 0x11c>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		pioc: gpio@fffff800 {
+			compatible = "microchip,pio-g1-gpio";
+			reg = <0xfffff800 0x11c>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		piod: gpio@fffffa00 {
+			compatible = "microchip,pio-g1-gpio";
+			reg = <0xfffffa00 0x11c>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
 		pmc: clock-controller@fffffc00 {
 			compatible = "microchip,sam-pmc";
 			reg = <0xfffffc00 0x200>;
