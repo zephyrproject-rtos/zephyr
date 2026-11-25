@@ -1,0 +1,137 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: Microchip XLCDC (LCD controller) layer, group g1
+
+description: |
+  One hardware layer of a "microchip,xlcdc-g1-display" LCD controller, as a
+  child node of it. The unit address is the layer: 0 base, 1 OVR1, 2 high-end
+  overlay (HEO, with a scaler and YCbCr input), 3 OVR2 (SAM9X7 only). Each
+  layer is a display device of its own; settings beyond the display API
+  (position, alpha, HEO scaling) are in <zephyr/drivers/display/mchp_xlcdc_g1.h>.
+
+  The properties below are the layer's configuration at start-up; the
+  extended API changes them at run time.
+
+examples:
+  - |
+    xlcdc_base_layer: layer@0 {
+        compatible = "microchip,xlcdc-g1-layer";
+        reg = <0>;
+    };
+
+    xlcdc_ovr1_layer: layer@1 {
+        compatible = "microchip,xlcdc-g1-layer";
+        reg = <1>;
+        global-alpha = <180>;
+        default-color = <0 0 0>;
+    };
+
+    xlcdc_heo_layer: layer@2 {
+        compatible = "microchip,xlcdc-g1-layer";
+        reg = <2>;
+        heo-video-priority;
+        zephyr,no-alloc-framebuffer;
+    };
+
+compatible: "microchip,xlcdc-g1-layer"
+
+include: base.yaml
+
+# Each layer is a display device.
+class: display
+
+properties:
+  reg:
+    required: true
+    description: |
+      The layer: 0 base, 1 OVR1, 2 HEO, 3 OVR2 (SAM9X7 only).
+
+  pixel-format:
+    type: int
+    description: |
+      Pixel format of the layer's framebuffer at start-up, a
+      PANEL_PIXEL_FORMAT_* value from dt-bindings/display/panel.h; the
+      controller's pixel-format if omitted. Values and the layer format
+      (RGBMODE) they select:
+        - 16 PANEL_PIXEL_FORMAT_RGB_565: RGB_565 (2 bytes a pixel)
+        - 1 PANEL_PIXEL_FORMAT_RGB_888: RGB_888_PACKED (3 bytes)
+        - 256 PANEL_PIXEL_FORMAT_XRGB_8888: RGB_888 (4 bytes)
+        - 8 PANEL_PIXEL_FORMAT_ARGB_8888: ARGB_8888 (4 bytes)
+        - 2048 PANEL_PIXEL_FORMAT_RGBA_8888: RGBA_8888 (4 bytes)
+    enum:
+      - 16
+      - 1
+      - 256
+      - 8
+      - 2048
+
+  default-color:
+    type: array
+    min-len: 3
+    max-len: 3
+    max: 255
+    description: |
+      Color the layer shows while its DMA is off, <R G B>. Black if omitted,
+      the registers' reset value.
+
+  global-alpha:
+    type: int
+    default: 255
+    max: 255
+    description: |
+      Global alpha of an overlay (A0 of LCDC_OVRxCFG9 or LCDC_HEOCFG12),
+      0 transparent to 255 opaque. The default shows an overlay as its pixels
+      give it, with no extra transparency. Not used by the base layer.
+
+  heo-video-priority:
+    type: boolean
+    description: |
+      HEO only: show it above OVR1 (LCDC_HEOCFG12.VIDPRI).
+
+  width:
+    type: int
+    min: 1
+    max: 2048
+    description: |
+      Layer width in pixels; the controller's width if omitted. The layer's
+      framebuffer is sized from it at build time. Set it on the node chosen
+      as zephyr,display: LVGL and the display tests read it from there.
+
+  height:
+    type: int
+    min: 1
+    max: 2048
+    description: |
+      Layer height in pixels; the controller's height if omitted. The
+      layer's framebuffer is sized from it at build time. Set it on the node
+      chosen as zephyr,display: LVGL and the display tests read it from
+      there.
+
+  x-origin:
+    type: int
+    default: 0
+    max: 2047
+    description: |
+      Left edge of an overlay on the panel, in pixels; x-origin + width must
+      not exceed the controller's width. The default puts the overlay at the
+      panel's left edge. Not used by the base layer.
+
+  y-origin:
+    type: int
+    default: 0
+    max: 2047
+    description: |
+      Top edge of an overlay on the panel, in pixels; y-origin + height must
+      not exceed the controller's height. The default puts the overlay at the
+      panel's top edge. Not used by the base layer.
+
+  zephyr,no-alloc-framebuffer:
+    type: boolean
+    description: |
+      No framebuffer is reserved for the layer; the application owns the
+      pixel buffers. Full-screen display_write() calls show a buffer without
+      a copy, as they do on any layer (LVGL with CONFIG_LV_Z_FULL_REFRESH and
+      CONFIG_LV_Z_DOUBLE_VDB). Partial writes need a framebuffer: they return
+      -ENOTSUP until mchp_xlcdc_g1_set_framebuffer() attaches one, which then
+      serves as the layer's own.

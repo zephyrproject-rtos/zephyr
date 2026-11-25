@@ -1,0 +1,206 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: Microchip XLCDC (LCD controller with layer composition), group g1
+
+description: |
+  Microchip XLCDC (LCD controller with layer composition), group g1.
+
+  Group g1 XLCDC driver supports the following hardware peripherals:
+    - module name="LCDC" id="05049" version="101" (SAM9X7: 4 layers,
+      SAMA7D6: 3 layers, no OVR2)
+
+  The controller holds what its layers share: clocks, timing engine, start and
+  stop, backlight. It takes its panel timings from a child node named
+  "display-timings" ("zephyr,panel-timing"), whose clock-frequency (the panel
+  pixel clock) is required here although that binding leaves it optional. Each
+  hardware layer it uses is a "microchip,xlcdc-g1-layer" child node "layer@N"
+  and a display device of its own.
+
+  The pixel clock is always the LVDS PLL divided by seven, whatever the output:
+  the driver sets the LVDS PLL to seven times clock-frequency. An LVDS panel
+  goes through a "microchip,lvdsc-g1-display" controller (microchip,lvdsc),
+  whose pins need no pin configuration. A parallel RGB panel (output-mode
+  "dpi-*" or "legacy-*" without microchip,lvdsc) needs the LCDC data, HSYNC,
+  VSYNC, DEN and PCK pins in pinctrl-0, applied at init, and LCDC_DISP where
+  the panel uses it; add the LCDC_PWM pin to drive a backlight with the
+  controller's PWM.
+
+examples:
+  - |
+    xlcdc: xlcdc@e1400000 {
+        compatible = "microchip,xlcdc-g1-display";
+        reg = <0xe1400000 0x4000>;
+        interrupt-parent = <&gic>;
+        interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+        clocks = <&pmc PMC_TYPE_PERIPHERAL 56>, <&pmc PMC_TYPE_CORE PMC_LVDSPLL>;
+        clock-names = "pclk", "lvdspll";
+        #address-cells = <1>;
+        #size-cells = <0>;
+        width = <800>;
+        height = <480>;
+        pixel-format = <PANEL_PIXEL_FORMAT_ARGB_8888>;
+        output-mode = "dpi-24";
+        microchip,lvdsc = <&lvdsc>;
+        backlight-gpios = <&piob 14 GPIO_ACTIVE_HIGH>;
+
+        display-timings {
+            compatible = "zephyr,panel-timing";
+            clock-frequency = <25000000>;
+            hsync-len = <5>;
+            hfront-porch = <88>;
+            hback-porch = <40>;
+            vsync-len = <5>;
+            vfront-porch = <23>;
+            vback-porch = <1>;
+            de-active = <1>;
+            hsync-active = <0>;
+            vsync-active = <0>;
+            pixelclk-active = <0>;
+        };
+
+        xlcdc_base_layer: layer@0 {
+            compatible = "microchip,xlcdc-g1-layer";
+            reg = <0>;
+        };
+
+        xlcdc_ovr1_layer: layer@1 {
+            compatible = "microchip,xlcdc-g1-layer";
+            reg = <1>;
+            global-alpha = <180>;
+        };
+
+        xlcdc_heo_layer: layer@2 {
+            compatible = "microchip,xlcdc-g1-layer";
+            reg = <2>;
+        };
+    };
+
+compatible: "microchip,xlcdc-g1-display"
+
+include: [display-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+    description: |
+      LCDC interrupt: start of frame (VSYNC callbacks), the row waits and the
+      error counters of <zephyr/drivers/display/mchp_xlcdc_g1.h>.
+
+  clocks:
+    required: true
+
+  clock-names:
+    required: true
+    description: |
+      Both always, whatever the output:
+        - "pclk": LCDC peripheral clock.
+        - "lvdspll": LVDS PLL; the pixel clock is this clock divided by seven.
+
+  "#address-cells":
+    type: int
+    required: true
+    const: 1
+
+  "#size-cells":
+    type: int
+    required: true
+    const: 0
+
+  pixel-format:
+    type: int
+    required: true
+    description: |
+      Pixel format of the layers' framebuffers at start-up, where a layer
+      node sets none; a PANEL_PIXEL_FORMAT_* value from
+      dt-bindings/display/panel.h. It is a memory format: the panel side is
+      output-mode. Values and the layer format (RGBMODE) they select:
+        - 16 PANEL_PIXEL_FORMAT_RGB_565: RGB_565 (2 bytes a pixel)
+        - 1 PANEL_PIXEL_FORMAT_RGB_888: RGB_888_PACKED (3 bytes)
+        - 256 PANEL_PIXEL_FORMAT_XRGB_8888: RGB_888 (4 bytes)
+        - 8 PANEL_PIXEL_FORMAT_ARGB_8888: ARGB_8888 (4 bytes)
+        - 2048 PANEL_PIXEL_FORMAT_RGBA_8888: RGBA_8888 (4 bytes)
+    enum:
+      - 16
+      - 1
+      - 256
+      - 8
+      - 2048
+
+  output-mode:
+    type: string
+    required: true
+    description: |
+      Output interface: DPI or legacy mode and bus width (LCDC_LCDCFG5.DPI
+      and MODE). An LVDS panel uses "dpi-24" or "dpi-18", matching the LVDSC
+      dpi-input-type; the other values are parallel RGB outputs.
+    enum:
+      - "dpi-24"
+      - "dpi-18"
+      - "dpi-16"
+      - "legacy-24"
+      - "legacy-18"
+      - "legacy-16"
+      - "legacy-12"
+
+  guard-time:
+    type: int
+    default: 30
+    max: 255
+    description: |
+      Frames inserted at start-up before LCDC_DISP is asserted, and after it
+      is deasserted (LCDC_LCDCFG5.GUARDTIME). The default, 30 frames (0.5 s
+      at 60 Hz), gives the panel stable timings before LCDC_DISP turns it on;
+      a panel whose power sequence specifies the delay sets it.
+
+  backlight-pwm-source:
+    type: string
+    default: "peripheral-clock"
+    description: |
+      Clock of the controller's backlight PWM (LCDC_LCDCFG0.CLKPWMSEL): the
+      slow clock or the peripheral clock (MCK). The default, with
+      backlight-pwm-prescaler, gives about 1 kHz (see there). Used only with
+      the LCDC_PWM pin in pinctrl-0.
+    enum:
+      - "slow-clock"
+      - "peripheral-clock"
+
+  backlight-pwm-prescaler:
+    type: int
+    default: 10
+    max: 15
+    description: |
+      Prescaler of the backlight PWM clock (LCDC_LCDCFG6.PWMPS): n divides it
+      by 2^n, and one PWM period is 256 counts of the divided clock, so the
+      PWM runs at clock / 2^n / 256. The default, from the peripheral clock
+      (MCK, at most 266 MHz on SAMA7D6 and SAM9X7), gives about 1 kHz: 1.0 kHz
+      at 266 MHz, 0.76 kHz at 200 MHz. That is inside the dimming range LED
+      backlight drivers and panels commonly specify (100 Hz to 10 kHz, 200 Hz
+      to 20 kHz). A panel or driver that specifies another frequency sets it.
+      From the slow clock the fastest PWM is 128 Hz. Used only with the
+      LCDC_PWM pin in pinctrl-0.
+
+  backlight-brightness:
+    type: int
+    default: 255
+    max: 255
+    description: |
+      Duty cycle of the backlight PWM at start-up (LCDC_LCDCFG6.PWMCVAL);
+      display_set_brightness() changes it. The default is full brightness.
+      Used only with the LCDC_PWM pin in pinctrl-0.
+
+  microchip,lvdsc:
+    type: phandle
+    description: |
+      Phandle of the LVDS controller (microchip,lvdsc-g1-display) that
+      serializes this controller's output for an LVDS panel.
+
+  backlight-gpios:
+    type: phandle-array
+    description: |
+      Panel backlight enable. Driven inactive at init and active when the
+      base layer is unblanked (display_blanking_off()); with a boot screen
+      kept (CONFIG_DISPLAY_MCHP_XLCDC_G1_BOOT_HANDOVER) it starts active.
