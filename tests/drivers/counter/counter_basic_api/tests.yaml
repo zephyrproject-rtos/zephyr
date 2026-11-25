@@ -118,8 +118,7 @@ tests:
       - pic32ck_sg01_cult
     timeout: 600
     extra_args:
-      - platform:pic32ck_gc01_cult/pic32ck2051gc01144:DTC_OVERLAY_FILE="boards/microchip/pic32ck_gc01_cult_tcc1.overlay"
-      - platform:pic32ck_sg01_cult/pic32ck2051sg01144:DTC_OVERLAY_FILE="boards/microchip/pic32ck_sg01_cult_tcc1.overlay"
+      - FILE_SUFFIX=tcc1
   drivers.counter.basic_api.mchp_rtc:
     tags:
       - drivers
