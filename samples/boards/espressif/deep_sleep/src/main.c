@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <driver/gpio.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/retained_mem.h>
@@ -23,6 +25,8 @@
 
 static const struct gpio_dt_spec wake_gpios[] = {
 	DT_FOREACH_PROP_ELEM(WAKE_GPIOS, gpios, BUILD_GPIO_SPEC)};
+
+static const struct gpio_dt_spec hold_pin = GPIO_DT_SPEC_GET(DT_ALIAS(hold_pin), gpios);
 
 static esp_sleep_wakeup_cause_t get_wakeup_cause(void)
 {
@@ -155,6 +159,21 @@ int main(void)
 	 * must be programmed by application.
 	 */
 	esp_sleep_enable_timer_wakeup(wakeup_time_sec * 1000000);
+
+	/* The previous deep sleep left the pad latched. Drive the pin,
+	 * then release the hold so that drive takes effect.
+	 */
+	if (gpio_pin_configure_dt(&hold_pin, GPIO_OUTPUT_ACTIVE) != 0) {
+		printk("Failed to configure hold pin %d\n", hold_pin.pin);
+		return 0;
+	}
+
+	gpio_hold_dis(hold_pin.pin);
+	/* Pad hold is off, so the pin level can be changed by the application. */
+
+	/* Re-enable the pin hold before deep sleep. */
+	gpio_hold_en(hold_pin.pin);
+	printk("GPIO %d held high across deep sleep\n", hold_pin.pin);
 
 	printk("Powering off\n");
 	sys_poweroff();

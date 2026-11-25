@@ -4,10 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/pm/pm.h>
 #include <zephyr/pm/device.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
+
+static const struct gpio_dt_spec hold_pin = GPIO_DT_SPEC_GET(DT_ALIAS(hold_pin), gpios);
 
 /* Add an extra delay when sleeping to make sure that light sleep
  * is chosen.
@@ -30,6 +33,14 @@ int main(void)
 	const struct device *const dev_rtc = DEVICE_DT_GET(DT_NODELABEL(rtc_timer));
 
 	dev_enable_wakeup(dev_rtc);
+
+	/* Configure the pin with the hold pad flag and set it high. */
+	if (gpio_pin_configure_dt(&hold_pin, GPIO_OUTPUT_ACTIVE) != 0) {
+		printk("Failed to configure hold pin %d\n", hold_pin.pin);
+		return 0;
+	}
+
+	printk("GPIO %d held high across light sleep\n", hold_pin.pin);
 
 	while (true) {
 		printk("Entering light sleep\n");
