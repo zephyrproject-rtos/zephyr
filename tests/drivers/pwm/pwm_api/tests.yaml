@@ -120,7 +120,7 @@ tests:
     filter: dt_alias_exists("pwm-test")
   drivers.pwm.mchp_tcc7:
     extra_args:
-      platform:pic32ck_gc01_cult/pic32ck2051gc01144:DTC_OVERLAY_FILE="boards/microchip/pic32ck_gc01_cult_tcc7.overlay"
+      - FILE_SUFFIX=tcc7
     platform_allow:
       - pic32ck_gc01_cult
     filter: dt_alias_exists("pwm-test")
