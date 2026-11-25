@@ -134,3 +134,8 @@
 	usr-id = <2>;
 	status = "okay";
 };
+
+&wkup_rtc0 {
+	interrupts = <0 97 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
