@@ -27,12 +27,6 @@ typedef enum mspi_ambiq_timing_param mspi_timing_param;
 #define MSPI_PORT 0
 #endif
 
-#if defined(CONFIG_SOC_FAMILY_MICROCHIP_SAM_D5X_E5X)
-#define MSPI_TEST_DEV_CFG_MASK (MSPI_DEVICE_CONFIG_ALL & ~MSPI_DEVICE_CONFIG_DQS)
-#else
-#define MSPI_TEST_DEV_CFG_MASK MSPI_DEVICE_CONFIG_ALL
-#endif
-
 static const struct device *mspi_devices[] = {
 	DT_FOREACH_CHILD_STATUS_OKAY_SEP(MSPI_BUS_NODE, DEVICE_DT_GET, (,))
 };
@@ -94,7 +88,7 @@ ZTEST(mspi_api, test_mspi_api)
 
 		zassert_true(device_is_ready(mspi_devices[dev_idx]), "mspi_device is not ready");
 
-		ret = mspi_dev_config(mspi_bus, &dev_id[dev_idx], MSPI_TEST_DEV_CFG_MASK,
+		ret = mspi_dev_config(mspi_bus, &dev_id[dev_idx], MSPI_DEVICE_CONFIG_ALL,
 				      &device_cfg[dev_idx]);
 		zassert_equal(ret, 0, "mspi_dev_config failed.");
 
