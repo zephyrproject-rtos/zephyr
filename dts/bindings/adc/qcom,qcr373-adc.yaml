@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Qualcomm QCR373 analog-to-digital converter
+
+compatible: "qcom,qcr373-adc"
+
+include: [adc-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+
+  clocks:
+    required: true
+
+  qcom,efuse:
+    type: phandle
+    required: true
+    description: System controller containing the factory ADC calibration data.
+
+  qcom,converter-id:
+    type: int
+    required: true
+    enum: [0, 1]
+    description: Converter index for selecting its FIFO in the shared ADC block.
+
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input

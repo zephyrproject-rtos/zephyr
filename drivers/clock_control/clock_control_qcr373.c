@@ -10,7 +10,8 @@
 #include <zephyr/arch/common/sys_io.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/clock_control.h>
-#include <zephyr/dt-bindings/clock/bflb_clock_common.h>
+#include <zephyr/dt-bindings/clock/qcr373-clock.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/util.h>
 
 #include <bflb_soc.h>
@@ -28,6 +29,16 @@
 #define QCR373_CPUPLL_SDM_MASK GENMASK(18, 0)
 #define QCR373_CPUPLL_SDM_SCALE 2048U
 
+#define QCR373_ADC_CLOCK        0x110U
+#define QCR373_ADC_CLOCK_DIV    GENMASK(5, 0)
+#define QCR373_ADC_CLOCK_XCLK   BIT(7)
+#define QCR373_ADC_CLOCK_ENABLE BIT(8)
+#define QCR373_ADC_BUS_GATE     BIT(2)
+
+struct qcr373_clock_data {
+	struct k_spinlock lock;
+	uint32_t adc_users;
+};
 static uint32_t qcr373_xclk_rate(uint32_t hbn_glb)
 {
 	return (hbn_glb & QCR373_XCLK_XTAL) != 0U
@@ -66,10 +77,69 @@ static uint32_t qcr373_bclk_rate(uint32_t hbn_glb)
 	return rate / (FIELD_GET(GLB_REG_BCLK_DIV_MSK, sys_cfg) + 1U);
 }
 
+static int qcr373_clock_on(const struct device *dev, clock_control_subsys_t sub)
+{
+	struct qcr373_clock_data *data = dev->data;
+	const uintptr_t clock = GLB_BASE + QCR373_ADC_CLOCK;
+	const uintptr_t gate = GLB_BASE + GLB_CGEN_CFG1_OFFSET;
+	k_spinlock_key_t key;
+
+	if ((uintptr_t)sub != QCR373_CLK_ADC) {
+		return -ENOTSUP;
+	}
+
+	key = k_spin_lock(&data->lock);
+	if (data->adc_users++ == 0U) {
+		uint32_t val = sys_read32(clock) & ~QCR373_ADC_CLOCK_ENABLE;
+
+		sys_write32(val, clock);
+		val = (val & ~QCR373_ADC_CLOCK_DIV) | QCR373_ADC_CLOCK_XCLK |
+		      FIELD_PREP(QCR373_ADC_CLOCK_DIV, 1U);
+		sys_write32(val | QCR373_ADC_CLOCK_ENABLE, clock);
+		sys_write32(sys_read32(gate) | QCR373_ADC_BUS_GATE, gate);
+	}
+	k_spin_unlock(&data->lock, key);
+
+	return 0;
+}
+
+static int qcr373_clock_off(const struct device *dev, clock_control_subsys_t sub)
+{
+	struct qcr373_clock_data *data = dev->data;
+	const uintptr_t clock = GLB_BASE + QCR373_ADC_CLOCK;
+	k_spinlock_key_t key;
+
+	if ((uintptr_t)sub != QCR373_CLK_ADC) {
+		return -ENOTSUP;
+	}
+
+	key = k_spin_lock(&data->lock);
+	if (data->adc_users != 0U && --data->adc_users == 0U) {
+		/* Leave the shared peripheral bus gate enabled. */
+		sys_write32(sys_read32(clock) & ~QCR373_ADC_CLOCK_ENABLE, clock);
+	}
+	k_spin_unlock(&data->lock, key);
+
+	return 0;
+}
+
 static int qcr373_clock_get_rate(const struct device *dev, clock_control_subsys_t sub,
 				 uint32_t *rate)
 {
 	ARG_UNUSED(dev);
+
+	if ((uintptr_t)sub == QCR373_CLK_ADC) {
+		uint32_t val = sys_read32(GLB_BASE + QCR373_ADC_CLOCK);
+		uint32_t divider = FIELD_GET(QCR373_ADC_CLOCK_DIV, val) + 1U;
+
+		if ((val & (QCR373_ADC_CLOCK_ENABLE | QCR373_ADC_CLOCK_XCLK)) !=
+		    (QCR373_ADC_CLOCK_ENABLE | QCR373_ADC_CLOCK_XCLK)) {
+			return -EAGAIN;
+		}
+
+		*rate = qcr373_xclk_rate(sys_read32(HBN_BASE + HBN_GLB_OFFSET)) / divider;
+		return 0;
+	}
 
 	if ((uintptr_t)sub != BFLB_CLKID_CLK_BCLK) {
 		return -ENOTSUP;
@@ -110,8 +180,12 @@ static int qcr373_clock_init(const struct device *dev)
 }
 
 static DEVICE_API(clock_control, qcr373_clock_api) = {
+	.on = qcr373_clock_on,
+	.off = qcr373_clock_off,
 	.get_rate = qcr373_clock_get_rate,
 };
 
-DEVICE_DT_INST_DEFINE(0, qcr373_clock_init, NULL, NULL, NULL, PRE_KERNEL_1,
+static struct qcr373_clock_data qcr373_clock_data;
+
+DEVICE_DT_INST_DEFINE(0, qcr373_clock_init, NULL, &qcr373_clock_data, NULL, PRE_KERNEL_1,
 		      CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &qcr373_clock_api);

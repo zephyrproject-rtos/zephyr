@@ -51,3 +51,63 @@ the board through its serial port:
 The runner writes the complete image at offset ``0x0`` of serial flash. If the build did not locate
 QConn Flash, use ``west flash --qconn-flash <executable> --dev-id <port>``. Reset the board to run
 the application.
+
+ADC
+***
+
+The evaluation kit exposes the following ADC inputs.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Converter
+     - Channel 1
+     - Channel 2
+     - Channel 3
+     - Channel 13
+   * - ADC0
+     - GPIO13
+     - GPIO16
+     - GPIO18
+     - VBAT
+   * - ADC1
+     - GPIO15
+     - GPIO17
+     - GPIO28
+     -
+
+Use a common ground and apply an input between 0 V and 1.8 V to the selected GPIO.
+A floating input can give arbitrary readings. The samples report the voltage
+before the internal VBAT divider by applying ``ADC_GAIN_1_2``.
+
+The :zephyr:code-sample:`adc_dt`, :zephyr:code-sample:`adc_sequence`, and
+:zephyr:code-sample:`adc_stream` samples use ADC0 at 16 bits. Zephyr loads
+the EVK configuration from each sample's ``boards`` directory. Build the
+samples from the Zephyr directory.
+
+.. code-block:: console
+
+   west build -b qcr373_evk/qcr373/ap samples/drivers/adc/adc_dt -d build/adc_dt
+   west build -b qcr373_evk/qcr373/ap samples/drivers/adc/adc_sequence -d build/adc_sequence
+   west build -b qcr373_evk/qcr373/ap samples/drivers/adc/adc_stream -d build/adc_stream
+
+To sample both converters with ``adc_dt``, append the board's ``adc_all.overlay``.
+
+.. code-block:: console
+
+   west build -b qcr373_evk/qcr373/ap samples/drivers/adc/adc_dt -d build/adc_dt_all -- \
+     -DEXTRA_DTC_OVERLAY_FILE="$PWD/boards/qcom/qcr373_evk/adc_all.overlay"
+
+Pass the matching build directory to ``west flash -d``.
+
+The ``adc_dt`` sample reads all entries in ``io-channels``, which can reference
+both converters. The ``adc_sequence`` sample reads the channel child nodes of
+the converter selected by the sample's ``adc0`` alias. The ``adc_stream`` sample uses
+that same alias and expects every entry in ``io-channels`` to refer to the
+selected converter.
+
+The driver supports single-ended and differential external inputs at 12, 14
+or 16 bits. The voltage conversion uses a nominal 1.8 V full-scale input.
+The stream sample prints volts and indexes channels in ``io-channels`` order.
+For the FIFO triggers, the driver buffers four scans by default and schedules
+each scan 50 ms after the previous one completes.

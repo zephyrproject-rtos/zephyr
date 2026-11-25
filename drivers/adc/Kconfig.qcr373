@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ADC_QCR373
+	bool "Qualcomm QCR373 ADC driver"
+	default y
+	depends on DT_HAS_QCOM_QCR373_ADC_ENABLED
+	depends on CLOCK_CONTROL
+	depends on MULTITHREADING
+	select ADC_CONFIGURABLE_INPUTS
+	select PINCTRL
+	select SYSCON
+	help
+	  Enable the ADC controllers on the Qualcomm QCR373 SoC.
+
+config ADC_QCR373_WORKQUEUE_STACK_SIZE
+	int "QCR373 ADC work queue stack size"
+	depends on ADC_QCR373
+	default 1024
+	help
+	  Stack size for the work queue used to collect ADC conversions.

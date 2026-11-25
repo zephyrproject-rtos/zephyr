@@ -39,4 +39,7 @@
 #define BFLB_PINMUX_SIGNAL_ch3  0x00
 #define BFLB_PINMUX_SIGNAL_gpio 0x00
 
+/* Analog pad configuration: pin number, analog mode, and function 10. */
+#define QCR373_PINMUX_ANALOG(pin) (((pin) << 22) | (3U << 16) | (10U << 8))
+
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_PINCTRL_QCR373_PINCTRL_H_ */

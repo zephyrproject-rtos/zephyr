@@ -9,4 +9,5 @@ ram: 448
 toolchain:
   - zephyr
 supported:
+  - adc
   - uart

@@ -39,6 +39,22 @@
 			input-schmitt-enable;
 		};
 	};
+
+	adc0_default: adc0-default {
+		group1 {
+			pinmux = <QCR373_PINMUX_ANALOG(13)>,
+				 <QCR373_PINMUX_ANALOG(16)>,
+				 <QCR373_PINMUX_ANALOG(18)>;
+		};
+	};
+
+	adc1_default: adc1-default {
+		group1 {
+			pinmux = <QCR373_PINMUX_ANALOG(15)>,
+				 <QCR373_PINMUX_ANALOG(17)>,
+				 <QCR373_PINMUX_ANALOG(28)>;
+		};
+	};
 };
 
 &uart0 {
@@ -48,4 +64,8 @@
 	pinctrl-0 = <&uart0_default>;
 	pinctrl-1 = <&uart0_default>;
 	pinctrl-names = "default", "sleep";
+};
+
+&adc0 {
+	status = "okay";
 };

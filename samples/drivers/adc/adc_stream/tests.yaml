@@ -10,7 +10,17 @@ common:
     regex:
       - "^ADC data for [^@]+@\\d+ channel \\d+ \\([0-9.]+\\) \\d+ns$"
 tests:
-  sample.drivers.adc.adc_stream: {}
+  sample.drivers.adc.adc_stream:
+    platform_exclude: qcr373_evk/qcr373/ap
+  sample.drivers.adc.adc_stream.qcr373:
+    platform_allow: qcr373_evk/qcr373/ap
+    harness_config:
+      type: multi_line
+      regex:
+        - '^ADC data for adc@2008f914 channel 0 \([0-9.]+\) \d+ns$'
+        - '^ADC data for adc@2008f914 channel 1 \([0-9.]+\) \d+ns$'
+        - '^ADC data for adc@2008f914 channel 2 \([0-9.]+\) \d+ns$'
+        - '^ADC data for adc@2008f914 channel 3 \([0-9.]+\) \d+ns$'
   sample.drivers.adc.adc_stream.ad4052-stream:
     extra_args:
       - SHIELD=eval_ad4052_ardz
