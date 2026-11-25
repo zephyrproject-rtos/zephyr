@@ -1,0 +1,67 @@
+# Copyright 2025-2026 Morse Micro
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig WIFI_MORSEMICRO_FNO
+	bool "Morse Micro FNO Wi-Fi HaLow offload driver"
+	default y
+	depends on DT_HAS_MORSEMICRO_FNO_ENABLED
+	depends on ZEPHYR_HAL_MORSEMICRO_MODULE
+	depends on NETWORKING
+	depends on NET_IPV4
+	select NET_L2_WIFI_MGMT
+	select WIFI_OFFLOAD
+	select HAS_MORSEMICRO_FNO
+	help
+	  Enable the offloaded Wi-Fi HaLow driver for Morse Micro chips running
+	  Full Network Offload (FNO). The chip runs the Wi-Fi and
+	  TCP/IP stacks; the host drives it through the MMAGIC controller.
+
+if WIFI_MORSEMICRO_FNO
+
+config HEAP_MEM_POOL_ADD_SIZE_WIFI_MORSEMICRO_FNO
+	def_int 16384
+
+configdefault NET_MGMT_EVENT_QUEUE_SIZE
+	default 10
+
+configdefault NET_MGMT_EVENT_STACK_SIZE
+	default 2048
+
+config WIFI_MORSEMICRO_FNO_CONNECT_TIMEOUT
+	int "Default connect timeout in milliseconds"
+	default 30000
+	help
+	  Used when the connect request leaves the timeout at 0. A request
+	  with a timeout uses that instead, and SYS_FOREVER_MS waits until
+	  the connect completes or is disconnected.
+
+config WIFI_MORSEMICRO_FNO_SCAN_TIMEOUT
+	int "Scan timeout in milliseconds"
+	default 10000
+	help
+	  Time to wait for a scan to complete before reporting a scan
+	  failure.
+
+config WIFI_MORSEMICRO_FNO_DATALINK_UART
+	bool
+	default y
+	depends on $(dt_compat_on_bus,$(DT_COMPAT_MORSEMICRO_FNO),uart)
+	select SERIAL
+	select UART_INTERRUPT_DRIVEN
+	select GPIO
+
+config WIFI_MORSEMICRO_FNO_UART_TX_BUFFER_SIZE
+	int "UART datalink TX buffer size"
+	default 4096
+	depends on WIFI_MORSEMICRO_FNO_DATALINK_UART
+	help
+	  Size in bytes of the UART datalink TX buffer.
+
+config WIFI_MORSEMICRO_FNO_UART_RX_BUFFER_SIZE
+	int "UART datalink RX buffer size"
+	default 4096
+	depends on WIFI_MORSEMICRO_FNO_DATALINK_UART
+	help
+	  Size in bytes of the UART datalink RX buffer.
+
+endif # WIFI_MORSEMICRO_FNO
