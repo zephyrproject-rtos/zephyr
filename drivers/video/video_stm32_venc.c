@@ -544,31 +544,6 @@ static int encoder_prepare(struct stm32_venc_data *data)
 	return 0;
 }
 
-static int encoder_start(struct stm32_venc_data *data, struct video_buffer *output)
-{
-	H264EncRet h264ret;
-	H264EncIn enc_in = {0};
-	H264EncOut enc_out = {0};
-
-	enc_in.pOutBuf = (uint32_t *)output->buffer;
-	enc_in.busOutBuf = (uint32_t)enc_in.pOutBuf;
-	enc_in.outBufSize = output->size;
-
-	/* create stream */
-	h264ret = H264EncStrmStart(data->encoder, &enc_in, &enc_out);
-	if (h264ret != H264ENC_OK) {
-		LOG_ERR("H264EncStrmStart error=%d", h264ret);
-		return -EIO;
-	}
-
-	output->bytesused = enc_out.streamSize;
-	LOG_DBG("SPS/PPS generated, size= %d", output->bytesused);
-
-	data->resync = true;
-
-	return 0;
-}
-
 static int encoder_end(struct stm32_venc_data *data)
 {
 	struct stm32_venc_ewl *inst = &ewl_instance;
@@ -583,6 +558,44 @@ static int encoder_end(struct stm32_venc_data *data)
 	}
 
 	return 0;
+}
+
+/* Create the encoder and start a stream, its header in @output; on failure leave no encoder */
+static int encoder_start(struct stm32_venc_data *data, struct video_buffer *output)
+{
+	H264EncRet h264ret;
+	H264EncIn enc_in = {0};
+	H264EncOut enc_out = {0};
+	int ret;
+
+	ret = encoder_prepare(data);
+	if (ret < 0) {
+		goto error;
+	}
+
+	enc_in.pOutBuf = (uint32_t *)output->buffer;
+	enc_in.busOutBuf = (uint32_t)enc_in.pOutBuf;
+	enc_in.outBufSize = output->size;
+
+	/* create stream */
+	h264ret = H264EncStrmStart(data->encoder, &enc_in, &enc_out);
+	if (h264ret != H264ENC_OK) {
+		LOG_ERR("H264EncStrmStart error=%d", h264ret);
+		ret = -EIO;
+		goto error;
+	}
+
+	output->bytesused = enc_out.streamSize;
+	LOG_DBG("SPS/PPS generated, size= %d", output->bytesused);
+
+	data->resync = true;
+
+	return 0;
+
+error:
+	encoder_end(data);
+
+	return ret;
 }
 
 static int encode_frame(struct stm32_venc_data *data)
@@ -604,11 +617,6 @@ static int encode_frame(struct stm32_venc_data *data)
 	output = k_fifo_get(&data->out_fifo_in, K_NO_WAIT);
 
 	if (data->encoder == NULL) {
-		ret = encoder_prepare(data);
-		if (ret) {
-			goto out;
-		}
-
 		ret = encoder_start(data, output);
 
 		/*
@@ -677,22 +685,14 @@ static int encode_frame(struct stm32_venc_data *data)
 		encoder_end(data);
 
 		ret = encoder_start(data, output);
-		if (ret) {
-			goto out;
-		}
-		break;
+		goto out;
 	default:
 		LOG_ERR("H264EncStrmEncode error=%d", h264ret);
 		LOG_ERR("error encoding frame %d", data->frame_nb);
 
 		encoder_end(data);
 
-		ret = encoder_start(data, output);
-		if (ret) {
-			goto out;
-		}
-
-		data->resync = true;
+		(void)encoder_start(data, output);
 
 		ret = -EIO;
 		goto out;
