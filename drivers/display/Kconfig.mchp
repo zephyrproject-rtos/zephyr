@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig DISPLAY_MCHP_XLCDC_G1
+	bool "Microchip XLCDC display driver"
+	default y
+	depends on DT_HAS_MICROCHIP_XLCDC_G1_DISPLAY_ENABLED
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_MICROCHIP_XLCDC_G1_DISPLAY),backlight-gpios)
+	select PINCTRL if $(dt_compat_any_has_prop,$(DT_COMPAT_MICROCHIP_XLCDC_G1_DISPLAY),pinctrl-0)
+	help
+	  Microchip XLCDC LCD controller, group g1 (SAMA7D6, SAM9X7): clocks,
+	  timing engine, start and stop, backlight. Its layers are the devices
+	  of DISPLAY_MCHP_XLCDC_G1_LAYER.
+
+if DISPLAY_MCHP_XLCDC_G1
+
+config DISPLAY_MCHP_XLCDC_G1_LAYER
+	bool "Microchip XLCDC layer display driver"
+	default y
+	depends on DT_HAS_MICROCHIP_XLCDC_G1_LAYER_ENABLED
+	help
+	  One display device per XLCDC layer node (base, OVR1, HEO, OVR2).
+	  Settings beyond the display API are in
+	  <zephyr/drivers/display/mchp_xlcdc_g1.h>.
+
+config DISPLAY_MCHP_XLCDC_G1_DOUBLE_BUFFER
+	bool "Double buffering"
+	depends on DISPLAY_MCHP_XLCDC_G1_LAYER
+	help
+	  Reserve two framebuffers for each layer that has its own:
+	  display_get_framebuffer() returns the one not shown, and
+	  mchp_xlcdc_g1_swap_buffers() shows it from the next start of frame.
+	  Doubles the framebuffer memory. The framebuffers are part of the
+	  image, which the MMU maps within KERNEL_VM_SIZE (8 MiB by default):
+	  raise it when they do not fit, or the board stops before the boot
+	  banner (two 1280x800 RGB565 framebuffers, 4 MB, do not fit next to
+	  a test image).
+
+config DISPLAY_MCHP_XLCDC_G1_BOOT_HANDOVER
+	bool "Take over a display started by the bootloader"
+	help
+	  If the bootloader left the controller running with the pixel clock,
+	  timings and output this devicetree gives, keep it running instead of
+	  restarting it, so its boot screen stays up. A boot screen in RAM
+	  that Zephyr will reuse is copied to the system heap early in boot
+	  and shown from there; the copy is freed once replaced. Layer changes
+	  are held back until the first display_blanking_off() or
+	  display_blanking_on() call, whose commit replaces the boot screen in
+	  one frame. Anything that does not match gets the full init. The copy
+	  needs a system heap (HEAP_MEM_POOL_SIZE); without one, such a layer
+	  gets the full init too.
+
+endif # DISPLAY_MCHP_XLCDC_G1
