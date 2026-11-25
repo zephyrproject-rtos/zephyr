@@ -3,3 +3,35 @@
 
 config SHIELD_NXP_M2_2EL_2LL_IEEE802154
 	def_bool $(shields_list_contains,nxp_m2_2el_2ll_ieee802154)
+
+config SHIELD_NXP_M2_IEEE802154_RCP_START
+	bool "Start the IEEE 802.15.4 RCP interface of the NXP M.2 module"
+	default y
+	depends on SHIELD_NXP_M2_2EL_2LL_IEEE802154
+	depends on BT_H4_NXP_CTLR && HDLC_RCP_IF_SPI_DEFERRED_INIT && NET_L2_OPENTHREAD
+	depends on !HCI_NXP_TRIGGER_IR_ON_BT_INIT
+	help
+	  Upload the IW61x firmware at boot by opening and closing the HCI
+	  transport, then start the HDLC RCP SPI interface and bring the
+	  OpenThread interface up. The application may call bt_enable() at
+	  any time after boot; the firmware is not uploaded again.
+
+if SHIELD_NXP_M2_IEEE802154_RCP_START
+
+config SHIELD_NXP_M2_IEEE802154_RCP_START_DELAY
+	int "Delay before starting the IEEE 802.15.4 RCP interface"
+	range 0 5000
+	default 1000
+	help
+	  Time to wait once the IW61x firmware is uploaded before starting the
+	  HDLC RCP interface, to let the controller start its IEEE 802.15.4
+	  radio. Unit is millisecond.
+
+config SHIELD_NXP_M2_IEEE802154_RCP_START_STACK_SIZE
+	int "Stack size of the IEEE 802.15.4 RCP start thread"
+	default 4096
+	help
+	  Stack size of the thread that starts the HDLC RCP interface. The
+	  thread runs the OpenThread radio initialization.
+
+endif # SHIELD_NXP_M2_IEEE802154_RCP_START

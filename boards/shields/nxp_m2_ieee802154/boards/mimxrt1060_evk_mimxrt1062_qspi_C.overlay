@@ -15,6 +15,12 @@
 	/delete-property/ w-disable-gpios;
 };
 
+/ {
+	zephyr,user {
+		nxp-m2-spi-enable-gpios = <&m2_gpio_expander 0 GPIO_ACTIVE_HIGH>;
+	};
+};
+
 &pinctrl {
 	pinmux_lpspi4_ieee802154: pinmux_lpspi4_ieee802154 {
 		group0 {
@@ -44,6 +50,24 @@
 			slew-rate = "slow";
 			nxp,speed = "100-mhz";
 		};
+	};
+};
+
+/*
+ * PCAL6408A I/O expander on the M.2 module. Bit 0 (SPI_ENABLE) routes the
+ * IEEE 802.15.4 SPI lines of the IW61x to the M.2 connector. It is driven
+ * by the shield RCP start code through nxp-m2-spi-enable-gpios once the
+ * firmware runs.
+ */
+&lpi2c1 {
+	status = "okay";
+
+	m2_gpio_expander: pcal6408a@20 {
+		compatible = "nxp,pcal6408a";
+		reg = <0x20>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <8>;
 	};
 };
 
