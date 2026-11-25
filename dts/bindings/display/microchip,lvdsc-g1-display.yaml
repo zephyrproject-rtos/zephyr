@@ -1,0 +1,139 @@
+# Copyright (c) 2026 Microchip Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: Microchip LVDSC (LVDS controller), group g1
+
+description: |
+  Microchip LVDSC (LVDS controller), group g1.
+
+  Group g1 LVDSC driver supports the following hardware peripherals:
+    - module name="LVDSC" id="04831" version="1.0.0" (SAMA7D6)
+    - module name="LVDSC" id="04831" version="111" (SAM9X7)
+
+  Serializes the output of a "microchip,xlcdc-g1-display" LCD controller onto
+  four LVDS data lanes and a clock lane; the LCD controller node refers to it
+  with its microchip,lvdsc property. The LVDS pins are taken by the LVDSC
+  without any pin configuration once it is enabled. The LVDSC has no
+  interrupt (DS60001851E and DS60001813E Table 12.1).
+
+  The defaults are the registers' reset values, except dc-bias (the data
+  sheets' nominal trim).
+
+examples:
+  - |
+    lvdsc: lvdsc@e1408000 {
+        compatible = "microchip,lvdsc-g1-display";
+        reg = <0xe1408000 0x4000>;
+        clocks = <&pmc PMC_TYPE_PERIPHERAL 104>;
+        clock-names = "pclk";
+        dpi-input-type = "24-bit";
+        mapping = "jeida";
+    };
+
+compatible: "microchip,lvdsc-g1-display"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    description: LVDSC peripheral clock (PMC).
+
+  clock-names:
+    required: true
+    description: |
+      "pclk": the LVDSC peripheral clock.
+
+  dpi-input-type:
+    type: string
+    required: true
+    description: |
+      Pixel size the LCD controller provides (LVDSC_CFGR.LCDC_PIXSIZE):
+      "24-bit" with its output-mode "dpi-24", "18-bit" with "dpi-18".
+    enum:
+      - "24-bit"
+      - "18-bit"
+
+  dc-mode:
+    type: string
+    default: "unbalanced"
+    description: |
+      DC balance of the lanes (LVDSC_CFGR.DC_BAL), as the panel needs it.
+      The default is the reset value.
+    enum:
+      - "unbalanced"
+      - "balanced"
+
+  mapping:
+    type: string
+    required: true
+    description: |
+      Bit mapping of the pixels on the lanes (LVDSC_CFGR.MAPPING), as the
+      panel needs it: "vesa" (OpenLDI) or "jeida". Used only with dc-mode
+      "unbalanced".
+    enum:
+      - "vesa"
+      - "jeida"
+
+  lane-a3-bit:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+    description: |
+      Value sent in the reserved bit of lane A3 (LVDSC_UCBR.RESA3), as the
+      panel needs it. The default is the reset value.
+
+  dc-bias:
+    type: int
+    default: 9
+    max: 31
+    description: |
+      Common DC bias of the lanes (LVDSC_ACR.DCBIAS). The default is the
+      nominal trim for a typical 350 mV differential output into 100 ohms
+      (DS60001851E and DS60001813E, LVDSC_ACR).
+
+  pre-emphasis-clk:
+    type: int
+    default: 0
+    max: 7
+    description: |
+      Pre-emphasis of the clock lane (LVDSC_ACR.PREEMP_CLK1): faster edges
+      for a better eye opening (DS60001851E 47.4.1). The default, none, is the
+      reset value.
+
+  pre-emphasis-a0:
+    type: int
+    default: 0
+    max: 7
+    description: |
+      Pre-emphasis of data lane A0 (LVDSC_ACR.PREEMP_A0). The default, none,
+      is the reset value.
+
+  pre-emphasis-a1:
+    type: int
+    default: 0
+    max: 7
+    description: |
+      Pre-emphasis of data lane A1 (LVDSC_ACR.PREEMP_A1). The default, none,
+      is the reset value.
+
+  pre-emphasis-a2:
+    type: int
+    default: 0
+    max: 7
+    description: |
+      Pre-emphasis of data lane A2 (LVDSC_ACR.PREEMP_A2). The default, none,
+      is the reset value.
+
+  pre-emphasis-a3:
+    type: int
+    default: 0
+    max: 7
+    description: |
+      Pre-emphasis of data lane A3 (LVDSC_ACR.PREEMP_A3). The default, none,
+      is the reset value.
