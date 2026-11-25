@@ -248,10 +248,26 @@ static void update_txtime_stats_detail(struct net_pkt *pkt,
 	}
 }
 
+/* The context callback counts one UDP datagram, count the rest of a block
+ * the interface takes as it is.
+ */
+static void gso_update_udp_sent(struct net_context *context, uint16_t segs)
+{
+	if (segs <= 1U || !IS_ENABLED(CONFIG_NET_STATISTICS_UDP) || context == NULL ||
+	    net_context_get_proto(context) != NET_IPPROTO_UDP) {
+		return;
+	}
+
+	while (segs-- > 1U) {
+		net_stats_update_udp_sent(net_context_get_iface(context));
+	}
+}
+
 static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 {
 	struct net_linkaddr ll_dst = { 0 };
 	struct net_context *context;
+	uint16_t segs = 1U;
 	uint32_t create_time;
 	int status;
 
@@ -275,6 +291,10 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 	}
 
 	context = net_pkt_context(pkt);
+
+	if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+		segs = net_gso_segment_count(pkt);
+	}
 
 	if (net_if_flag_is_set(iface, NET_IF_LOWER_UP)) {
 		if (IS_ENABLED(CONFIG_NET_PKT_TXTIME_STATS) ||
@@ -349,6 +369,7 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 			context, status);
 
 		net_context_send_cb(context, status);
+		gso_update_udp_sent(context, segs);
 	}
 
 	if (ll_dst.len > 0) {
@@ -519,8 +540,46 @@ static enum net_verdict loopback_prepare_for_send(struct net_pkt *pkt,
 }
 #endif /* CONFIG_NET_LOOPBACK_FRAGMENT */
 
-enum net_verdict net_if_try_send_data(struct net_if *iface, struct net_pkt *pkt,
-				      k_timeout_t timeout)
+struct gso_queue {
+	struct net_if *iface;
+	k_timepoint_t end;
+};
+
+static void gso_queue_segment(struct net_pkt *seg, void *user_data)
+{
+	struct gso_queue *q = user_data;
+
+	net_gso_update_sent_stats(seg, 1U);
+	net_if_try_queue_tx(q->iface, seg, sys_timepoint_timeout(q->end));
+}
+
+/* Queue a block that passed the IP checks. A block the interface cannot take
+ * is split here, before anything is queued, so that a sender waits for free
+ * packets like a sender of separate datagrams does. The datagrams are counted
+ * as IP sent as they are queued.
+ *
+ * Returns 0 when the block was consumed, or a negative errno if nothing of it
+ * could be sent. The caller still owns the block then.
+ */
+static int net_if_queue_tx_gso(struct net_if *iface, struct net_pkt *pkt,
+				k_timeout_t timeout)
+{
+	struct gso_queue q = {
+		.iface = iface,
+		.end = sys_timepoint_calc(timeout),
+	};
+
+	if (!net_gso_needs_split(iface, pkt)) {
+		net_gso_update_sent_stats(pkt, net_gso_segment_count(pkt));
+		net_if_try_queue_tx(iface, pkt, timeout);
+		return 0;
+	}
+
+	return net_gso_segment(pkt, false, timeout, gso_queue_segment, &q);
+}
+
+enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct net_pkt *pkt,
+					  k_timeout_t timeout, int *err)
 {
 	const struct net_l2 *l2;
 	struct net_context *context = net_pkt_context(pkt);
@@ -631,10 +690,31 @@ done:
 		}
 	} else if (verdict == NET_OK) {
 		/* Packet is ready to be sent by L2, let's queue */
-		net_if_try_queue_tx(iface, pkt, timeout);
+		if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+			int ret = net_if_queue_tx_gso(iface, pkt, timeout);
+
+			/* The send call reports this error itself, as it does
+			 * when a separate datagram cannot be allocated, so
+			 * the callbacks are not called.
+			 */
+			if (ret < 0) {
+				*err = ret;
+				verdict = NET_DROP;
+			}
+		} else {
+			net_if_try_queue_tx(iface, pkt, timeout);
+		}
 	}
 
 	return verdict;
+}
+
+enum net_verdict net_if_try_send_data(struct net_if *iface, struct net_pkt *pkt,
+				      k_timeout_t timeout)
+{
+	int err;
+
+	return net_if_try_send_data_err(iface, pkt, timeout, &err);
 }
 #endif /* CONFIG_NET_NATIVE */
 

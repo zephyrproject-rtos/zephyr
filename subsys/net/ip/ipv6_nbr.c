@@ -311,6 +311,9 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 	struct net_pkt *pkt;
 
 	while (!k_fifo_is_empty(&data->pending_queue)) {
+		k_timeout_t timeout = K_FOREVER;
+		int ret;
+
 		pkt = k_fifo_get(&data->pending_queue, K_FOREVER);
 
 		NET_DBG("Sending pending pkt %p to %s", pkt,
@@ -319,8 +322,22 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 		/* Reference taken when queued */
 		net_pkt_unref(pkt);
 
-		if (net_send_data(pkt) < 0) {
-			NET_DBG("Cannot send pkt %p", pkt);
+		/* This is not the thread of the sender, and the neighbor lock
+		 * is held. Do not wait for the packets a block is split to.
+		 */
+		if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+			timeout = K_NO_WAIT;
+		}
+
+		ret = net_try_send_data(pkt, timeout);
+		if (ret < 0) {
+			NET_DBG("Cannot send pkt %p (%d)", pkt, ret);
+
+			/* The send call of the block has returned already */
+			if (ret == -ENOBUFS && net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+				net_gso_update_drop_stats(pkt, net_gso_segment_count(pkt));
+			}
+
 			net_pkt_unref(pkt);
 		}
 	}
