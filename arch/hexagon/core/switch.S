@@ -62,6 +62,14 @@ SECTION_FUNC(TEXT, z_hexagon_arch_switch)
 	memw(r2+#_callee_saved_offset_to_gosp) = r4
 #endif
 
+#ifdef CONFIG_SMP
+	/*
+	 * Another CPU may resume the old thread as soon as its handle is
+	 * set, so the context stores must be visible first.
+	 */
+	barrier
+#endif
+
 	memw(r1) = r3
 
 #ifdef CONFIG_HEXAGON_HVX
