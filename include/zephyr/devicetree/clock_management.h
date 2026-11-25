@@ -37,7 +37,7 @@ extern "C" {
  */
 #define DT_GET_CLOCK_REQUEST(node_id, _allowed_states) \
 	{ \
-		.clk = CLOCK_DT_GET(node_id), \
+		.domain_clk = CLOCK_DT_GET(node_id), \
 		.allowed_states = _allowed_states, \
 	},
 
