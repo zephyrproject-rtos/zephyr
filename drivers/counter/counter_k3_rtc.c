@@ -72,6 +72,7 @@ struct k3_rtc_counter_cfg {
 
 	void (*irq_config_func)(void);
 	uint32_t osc_freq;
+	unsigned int irq_num;
 };
 
 struct k3_rtc_counter_data {
@@ -320,12 +321,15 @@ static int k3_counter_set_alarm(const struct device *dev, uint8_t chan_id,
 	rtc_regs->IRQENABLE_SET_SYS = mask;
 	irq_unlock(key);
 
+	irq_enable(DEV_CFG(dev)->irq_num);
+
 	return 0;
 }
 #endif /* CONFIG_COUNTER_64BITS_TICKS */
 
 static int k3_counter_cancel_alarm(const struct device *dev, uint8_t chan_id)
 {
+	const struct k3_rtc_counter_cfg *config = DEV_CFG(dev);
 	k3_rtc_regs_t *rtc_regs = DEV_REGS(dev);
 	struct k3_rtc_counter_data *data = DEV_DATA(dev);
 	uint32_t mask;
@@ -344,6 +348,9 @@ static int k3_counter_cancel_alarm(const struct device *dev, uint8_t chan_id)
 	data->alarm_cfg[chan_id].flags = 0;
 	rtc_regs->IRQENABLE_CLR_SYS = mask;
 	rtc_regs->IRQSTATUS_SYS = mask;
+	if (data->alarm_cfg[0].callback == NULL && data->alarm_cfg[1].callback == NULL) {
+		irq_disable(config->irq_num);
+	}
 	irq_unlock(key);
 
 	ret = k3_rtc_fence(dev);
@@ -483,12 +490,15 @@ static int k3_counter_set_alarm_64(const struct device *dev, uint8_t chan_id,
 	rtc_regs->IRQENABLE_SET_SYS = mask;
 	irq_unlock(key);
 
+	irq_enable(DEV_CFG(dev)->irq_num);
+
 	return 0;
 }
 #endif /* CONFIG_COUNTER_64BITS_TICKS */
 
 static void k3_rtc_isr(const struct device *dev)
 {
+	const struct k3_rtc_counter_cfg *config = DEV_CFG(dev);
 	k3_rtc_regs_t *rtc_regs = DEV_REGS(dev);
 	struct k3_rtc_counter_data *data = DEV_DATA(dev);
 	uint32_t status;
@@ -544,6 +554,10 @@ static void k3_rtc_isr(const struct device *dev)
 		}
 
 		cb(dev, chan_id, now, user_data);
+	}
+
+	if (data->alarm_cfg[0].callback == NULL && data->alarm_cfg[1].callback == NULL) {
+		irq_disable(config->irq_num);
 	}
 }
 
@@ -623,7 +637,6 @@ static DEVICE_API(counter, k3_counter_api) = {
 			DT_INST_IRQ(i, priority),					\
 			k3_rtc_isr,							\
 			DEVICE_DT_INST_GET(i), DT_INST_IRQ(i, flags));			\
-		irq_enable(DT_INST_IRQN(i));						\
 	}										\
 	static struct k3_rtc_counter_data k3_counter_data_##i = {};			\
 	static const struct k3_rtc_counter_cfg k3_counter_cfg_##i = {			\
@@ -638,7 +651,8 @@ static DEVICE_API(counter, k3_counter_api) = {
 			},								\
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(i)),			\
 		.irq_config_func = ti_k3_counter_irq_config_##i,			\
-		.osc_freq = DT_INST_PROP(i, clock_frequency)				\
+		.osc_freq = DT_INST_PROP(i, clock_frequency),				\
+		.irq_num = DT_INST_IRQN(i),						\
 	};										\
 	DEVICE_DT_INST_DEFINE(i,							\
 		k3_counter_init,							\
