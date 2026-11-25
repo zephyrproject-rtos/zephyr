@@ -8,6 +8,7 @@
 #include <zephyr/arch/hexagon/exception.h>
 #include <zephyr/kernel_structs.h>
 #include <event_context.h>
+#include <hexagon_fatal.h>
 
 #define MAX_STACK_FRAMES CONFIG_ARCH_STACKWALK_MAX_FRAMES
 
@@ -60,7 +61,7 @@ static bool in_stack_bound(uintptr_t addr, size_t length,
 	}
 #endif
 
-	return false;
+	return (thread == _current) && z_hexagon_on_isr_stack(addr, length);
 }
 
 static bool in_stack_frame(uintptr_t addr, const struct k_thread *thread)
@@ -94,7 +95,9 @@ static bool in_same_stack_region(uintptr_t addr1, uintptr_t addr2,
 	}
 #endif
 
-	return false;
+	return (thread == _current) &&
+	       z_hexagon_on_isr_stack(addr1, 2U * sizeof(uint32_t)) &&
+	       z_hexagon_on_isr_stack(addr2, 2U * sizeof(uint32_t));
 }
 
 static void walk_stackframe(stack_trace_callback_fn callback_fn, void *cookie,

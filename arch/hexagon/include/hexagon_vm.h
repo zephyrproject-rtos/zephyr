@@ -51,6 +51,10 @@
 
 /* GSR fields of a guest event */
 #define HEXAGON_VM_GSR_IE_BIT 30
+#define GSR_CAUSE_MASK        0xff
+
+/* GSR.CAUSE of a stack-limit exception */
+#define HEXAGON_CAUSE_STACK_LIMIT 0x27
 
 /* Max VCPUs the HVM loader gives a guest */
 #define HEXAGON_VM_MAX_VCPUS 4U
