@@ -31,6 +31,9 @@ GEN_OFFSET_SYM(_callee_saved_t, r31_lr);
 GEN_OFFSET_SYM(_callee_saved_t, ugp);
 GEN_OFFSET_SYM(_callee_saved_t, gosp);
 
+GEN_OFFSET_STRUCT(z_hexagon_gp_block, cpu);
+GEN_OFFSET_STRUCT(z_hexagon_gp_block, current);
+
 #ifdef CONFIG_HEXAGON_HVX
 GEN_OFFSET_STRUCT(_hvx_context, v);
 GEN_OFFSET_STRUCT(_hvx_context, q);

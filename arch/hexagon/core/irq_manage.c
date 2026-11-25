@@ -14,6 +14,7 @@
 #include <hexagon_intc.h>
 #include <hexagon_fatal.h>
 #include <irq.h>
+#include <kernel_arch_func.h>
 #include <event_context.h>
 #include <hexagon_hvx.h>
 #include <zephyr/tracing/tracing.h>
@@ -23,9 +24,6 @@ extern void z_hexagon_user_mode_sync(void);
 #endif
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
-
-/* ISR nesting counter -- read by arch_is_in_isr() in arch.h */
-uint32_t z_hexagon_isr_nesting;
 
 /* Forward declarations for handlers defined below */
 static void z_hexagon_exception_handler(unsigned int event_num,
@@ -197,6 +195,7 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 {
 	uint32_t irq_num;
 	uint32_t cause = ctx->gsr & GSR_CAUSE_MASK;
+	uint32_t *nested;
 
 	/*
 	 * GSR.CAUSE (bits 7:0) contains the virtual IRQ number
@@ -211,7 +210,8 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 	}
 
 	/* Track ISR nesting so arch_is_in_isr() works correctly */
-	z_hexagon_isr_nesting++;
+	nested = z_hexagon_curr_nested();
+	(*nested)++;
 
 	if (IS_ENABLED(CONFIG_HEXAGON_HVX)) {
 		z_hexagon_hvx_isr_enter();
@@ -235,9 +235,9 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 	z_irq_spurious(NULL);
 #endif
 
-	z_hexagon_isr_nesting--;
+	(*nested)--;
 
-	if (IS_ENABLED(CONFIG_HEXAGON_HVX) && (z_hexagon_isr_nesting == 0U)) {
+	if (IS_ENABLED(CONFIG_HEXAGON_HVX) && (*nested == 0U)) {
 		z_hexagon_hvx_switch();
 	}
 

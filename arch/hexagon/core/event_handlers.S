@@ -74,15 +74,14 @@ GDATA(_kernel)
 
 /* offsets.h will be generated and included during build */
 #include <offsets_short.h>
+#include <hexagon_asm_cpu.h>
 
 #if defined(CONFIG_HW_STACK_PROTECTION) && defined(CONFIG_USERSPACE)
 /*
- * Load FRAMELIMIT (c16) from the given _current->arch field. Clobbers r0
- * and p0; only for use once both are saved.
+ * Set FRAMELIMIT (c16) from a _current->arch field. Clobbers r0.
  */
 .macro LOAD_CURRENT_FRAMELIMIT field
-	r0 = ##_kernel
-	r0 = memw(r0+#(___kernel_t_cpus_OFFSET + ___cpu_t_current_OFFSET))
+	LOAD_CURRENT r0
 	r0 = add(r0, #___thread_t_arch_OFFSET)
 	r0 = memw(r0+#\field)
 	c16 = r0
@@ -274,16 +273,7 @@ GDATA(_kernel)
 	 * expects them preserved, and EVENT_EXIT never restores them.
 	 */
 
-	/* r4 = &_kernel.cpus[0] */
-	r4 = ##_kernel
-	{
-		r4 = add(r4, #___kernel_t_cpus_OFFSET)
-	}
-
-	/* r5 = _current_cpu->current (old thread pointer) */
-	{
-		r5 = memw(r4+#___cpu_t_current_OFFSET)
-	}
+	LOAD_CURRENT r5
 
 	/* Save old thread pointer to scratch slot (r5 is caller-saved
 	 * and will be clobbered by the function call below).
