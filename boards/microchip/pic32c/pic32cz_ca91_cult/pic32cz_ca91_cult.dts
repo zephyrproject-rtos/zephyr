@@ -101,7 +101,7 @@
 };
 
 &cpu0 {
-	clock-frequency = <240000000>;
+	clock-frequency = <300000000>;
 };
 
 &clock {
