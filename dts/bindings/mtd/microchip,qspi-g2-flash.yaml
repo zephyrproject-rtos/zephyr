@@ -10,7 +10,7 @@ description: |
   binding with hardware-specific timing parameters (DLYBS, DLYCS, DLYBCT)
   and operating mode selection (serial memory vs SPI mode).
 
-compatible: "microchip,qspi-g1-flash"
+compatible: "microchip,qspi-g2-flash"
 
 include: ["mspi-device.yaml"]
 
