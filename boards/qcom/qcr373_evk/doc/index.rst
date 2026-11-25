@@ -24,8 +24,8 @@ Build the :zephyr:code-sample:`hello_world` sample with the application processo
    :board: qcr373_evk/qcr373/ap
    :goals: build
 
-With QConn Secure v1.3.9 installed under ``tools/QConn_Secure/v1.3.9`` in the Zephyr checkout or
-west workspace, the build produces ``build/zephyr/zephyr.flash.bin``, including the Boot ROM header.
+Run ``west update hal_qualcomm`` to fetch the QConn tools. The build uses QConn Secure v1.3.9
+from this module to produce ``build/zephyr/zephyr.flash.bin``, including the Boot ROM header.
 To use a different installation, configure the build with
 ``-DQCR373_QCONN_SECURE=<executable>``. Without QConn Secure, the build produces only the raw
 application binary.
@@ -40,9 +40,8 @@ node's ``reg`` in a devicetree overlay. For example, for a board with 4 MiB of f
            reg = <0xb0000000 0x003ff000>;
    };
 
-Install QConn Flash v2.0.7 under ``tools/QConn_Flash/v2.0.7_qcr373`` in the Zephyr checkout
-or west workspace. Keep its ``chips`` and ``utils`` directories beside the executable. Program
-the board through its serial port:
+The runner uses QConn Flash v2.0.7 from ``hal_qualcomm`` to program the board through its
+serial port:
 
 .. code-block:: console
 

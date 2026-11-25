@@ -7302,6 +7302,11 @@ West:
   labels:
     - "platform: openisa/RV32M1"
 
+"West project: hal_qualcomm":
+  status: odd fixes
+  files:
+    - modules/hal_qualcomm/
+
 "West project: hal_quicklogic":
   status: odd fixes
   collaborators:

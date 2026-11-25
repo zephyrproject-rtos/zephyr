@@ -222,6 +222,12 @@ manifest:
       path: modules/hal/openisa
       groups:
         - hal
+    - name: hal_qualcomm
+      url: ssh://gerrit.bouffalolab.com:29418/zephyr/hal_qualcomm
+      revision: refs/changes/71/12671/2
+      path: modules/hal/qualcomm
+      groups:
+        - hal
     - name: hal_quicklogic
       revision: bad894440fe72c814864798c8e3a76d13edffb6c
       path: modules/hal/quicklogic

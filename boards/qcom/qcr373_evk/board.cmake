@@ -16,7 +16,7 @@ endif()
 if(DEFINED qconn_suffix)
   find_program(QCR373_QCONN_SECURE
     NAMES "QConn_Secure${qconn_suffix}"
-    HINTS "${ZEPHYR_BASE}/tools/QConn_Secure/v1.3.9" "${WEST_TOPDIR}/tools/QConn_Secure/v1.3.9"
+    HINTS "${ZEPHYR_HAL_QUALCOMM_MODULE_DIR}/tools/qcr373_tools/QConn_Secure"
     DOC "Path to the QConn Secure executable"
   )
 endif()
@@ -65,8 +65,7 @@ if(DEFINED qconn_suffix)
   find_program(QCR373_QCONN_FLASH
     NAMES "QConn_Flash_Cmd${qconn_suffix}"
     HINTS "${QCR373_QCONN_FLASH_DIR}"
-          "${ZEPHYR_BASE}/tools/QConn_Flash/v2.0.7_qcr373"
-          "${WEST_TOPDIR}/tools/QConn_Flash/v2.0.7_qcr373"
+          "${ZEPHYR_HAL_QUALCOMM_MODULE_DIR}/tools/qcr373_tools/QConn_Flash"
     DOC "Path to the QConn Flash executable"
   )
 endif()
