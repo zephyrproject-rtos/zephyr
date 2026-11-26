@@ -1,0 +1,11 @@
+common:
+  tags:
+    - kernel
+    - process
+    - userspace
+tests:
+  kernel.process.user:
+    # children that run in user mode and never enter the kernel
+    filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_ARCH_HAS_SIGNAL_KILL
+    integration_platforms:
+      - qemu_x86
