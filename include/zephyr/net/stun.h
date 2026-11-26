@@ -928,6 +928,67 @@ enum stun_binding_fail {
 };
 
 /**
+ * @brief Retransmission timer of a request
+ *
+ * The schedule of @rfc{8489,section-6.2.1} for a request sent over UDP: the
+ * transmissions made and the time of the next one. For a transaction the
+ * caller runs itself, such as a request built with the codec; the Binding
+ * transaction has one inside. The members are for reading.
+ */
+struct stun_txn_timer {
+	/**
+	 * When to call stun_txn_timer_refresh() again, on the caller's millisecond clock.
+	 * Meaningless once stun_txn_timer_refresh() has returned @ref STUN_TXN_TIMER_TIMEOUT.
+	 */
+	uint32_t deadline_ms;
+	/** Transmissions made so far, the first one included. */
+	uint8_t attempt;
+};
+
+/** What stun_txn_timer_refresh() tells the caller to do. */
+enum stun_txn_timer_event {
+	/** Wait until stun_txn_timer::deadline_ms. */
+	STUN_TXN_TIMER_WAIT = 0,
+	/** Send the request again. */
+	STUN_TXN_TIMER_RETRANSMIT,
+	/** Give up: the wait after the last transmission is over. */
+	STUN_TXN_TIMER_TIMEOUT,
+};
+
+/**
+ * @brief Start the retransmission timer of a request
+ *
+ * Counts the first transmission, made at @p now_ms, and sets the deadline of
+ * the next one. The initial timeout, the number of transmissions and the wait
+ * after the last one are those of @kconfig{CONFIG_STUN_RTO_MS},
+ * @kconfig{CONFIG_STUN_MAX_TRANSMITS} and @kconfig{CONFIG_STUN_FINAL_WAIT_RTO}.
+ *
+ * @param[out] timer Timer, not NULL.
+ * @param now_ms The caller's millisecond clock; it may wrap around.
+ */
+void stun_txn_timer_start(struct stun_txn_timer *timer, uint32_t now_ms);
+
+/**
+ * @brief Ask the retransmission timer what to do now
+ *
+ * Before the deadline nothing changes. At or after it the timer counts one
+ * more transmission, made at @p now_ms, and moves the deadline: a caller that
+ * comes late moves the rest of the schedule with it. Once the wait after the
+ * last transmission is over, the call returns @ref STUN_TXN_TIMER_TIMEOUT and
+ * the timer is finished: start it again with stun_txn_timer_start() before the
+ * next call.
+ *
+ * @param[in,out] timer Timer started with stun_txn_timer_start(), not NULL.
+ * @param now_ms The caller's millisecond clock.
+ *
+ * @retval STUN_TXN_TIMER_WAIT Nothing to do before stun_txn_timer::deadline_ms.
+ * @retval STUN_TXN_TIMER_RETRANSMIT Send the request again.
+ * @retval STUN_TXN_TIMER_TIMEOUT The request got no answer, or the timer was
+ *         not started.
+ */
+enum stun_txn_timer_event stun_txn_timer_refresh(struct stun_txn_timer *timer, uint32_t now_ms);
+
+/**
  * @brief A Binding transaction
  *
  * Zero it before the first stun_binding_start(). The members are for reading.
@@ -950,8 +1011,7 @@ struct stun_binding {
 	struct net_sockaddr_storage server;
 	uint8_t req[STUN_BINDING_REQUEST_SIZE];
 	size_t req_len;
-	uint32_t deadline_ms;
-	uint8_t attempt;
+	struct stun_txn_timer timer;
 	/** @endcond */
 };
 
