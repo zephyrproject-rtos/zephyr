@@ -202,7 +202,9 @@ bool z_process_kill(struct k_process *proc);
 int z_process_record_free(struct k_process *proc);
 int z_process_id_number(struct k_process *proc);
 #ifdef CONFIG_PROCESS_STOP
-void z_process_stop_self(int sig);
+/* stop @a proc with @a sig where each member is, the caller last when it is one */
+/* stop proc for sig, unless a continue was generated since its count was cont_gen */
+void z_process_stop(struct k_process *proc, int sig, uint32_t cont_gen);
 void z_process_continue(struct k_process *proc);
 bool z_sig_is_pending(struct k_thread *tid, int signo);
 void z_sig_process_discard(struct k_process *proc, const struct k_sig_set *set);
@@ -877,8 +879,14 @@ struct k_sig_wake {
 	struct k_process *proc;
 	struct k_poll_signal *wait_sig;
 	int signo;
+	/* the signal stops tid's process in place: it was not queued */
+	bool stop;
 	/* tid is pinned until the wake is done */
 	bool pinned;
+#ifdef CONFIG_PROCESS_STOP
+	/* the process's continue count when the stop signal was generated */
+	uint32_t cont_gen;
+#endif /* CONFIG_PROCESS_STOP */
 };
 
 void z_sig_wake(struct k_sig_wake *wake);

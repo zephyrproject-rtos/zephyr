@@ -29,6 +29,10 @@ struct k_sig_fifo_element {
 #endif /* CONFIG_PROCESS */
 	struct k_sig_info info;
 	struct k_sig_action action;
+#ifdef CONFIG_PROCESS_STOP
+	/* the process's continue count when the signal was queued */
+	uint32_t cont_gen;
+#endif /* CONFIG_PROCESS_STOP */
 };
 
 /*
@@ -451,6 +455,41 @@ void z_sig_thread_drop(struct k_thread *tid)
 	tid->base.sig.killed = false;
 }
 
+#ifdef CONFIG_PROCESS_STOP
+/* signo stops tid's process: unblocked, and its action is the default stop */
+/* the continue count of the process a signal to tid, or to proc, is for */
+static uint32_t sig_cont_gen(k_tid_t tid, struct k_process *proc)
+{
+	if (proc == NULL) {
+		proc = tid->process;
+	}
+
+	return (proc != NULL) ? proc->cont_gen : 0U;
+}
+
+static bool sig_stops_in_place(k_tid_t tid, int signo)
+{
+	struct k_sig_action action;
+
+	if ((signo != K_SIG_STOP) && (signo != K_SIG_TSTP) && (signo != K_SIG_TTIN) &&
+	    (signo != K_SIG_TTOU)) {
+		return false;
+	}
+	if (k_sig_ismember(&tid->base.sig.mask, signo) != 0) {
+		/* it pends until unblocked, and stops the process when claimed */
+		return false;
+	}
+	if (z_sig_action(signo, NULL, &action, tid) < 0) {
+		return false;
+	}
+	if (action.handler == K_SIG_DFL) {
+		action.handler = z_sig_resolve(signo);
+	}
+
+	return action.handler == z_sig_handler_stop;
+}
+#endif /* CONFIG_PROCESS_STOP */
+
 /* tid has signo unblocked and its action, explicit or default, is to ignore it */
 static bool sig_ignored_unblocked(k_tid_t tid, int signo)
 {
@@ -709,6 +748,12 @@ void z_sig_wake(struct k_sig_wake *wake)
 
 static void sig_wake(struct k_sig_wake *wake)
 {
+#ifdef CONFIG_PROCESS_STOP
+	if (wake->stop) {
+		z_process_stop(wake->tid->process, wake->signo, wake->cont_gen);
+		return;
+	}
+#endif /* CONFIG_PROCESS_STOP */
 	if (wake->signo == 0) {
 		/* the signal was discarded, or only checked for */
 		return;
@@ -846,6 +891,20 @@ static int sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int cod
 		return 0;
 	}
 
+#ifdef CONFIG_PROCESS_STOP
+	if ((pid != NULL) && sig_stops_in_place(pid, signo)) {
+		/* the sender stops the process where it is: nothing is left to deliver */
+		w.stop = true;
+		w.cont_gen = sig_cont_gen(pid, NULL);
+		if (wake != NULL) {
+			*wake = w;
+		} else {
+			z_sig_wake(&w);
+		}
+		return 0;
+	}
+#endif /* CONFIG_PROCESS_STOP */
+
 	if (k_mem_slab_alloc(&k_sig_slab, (void **)&entry, K_NO_WAIT) != 0) {
 		LOG_DBG("no more signals to alloc");
 		return -EAGAIN;
@@ -886,6 +945,9 @@ static int sig_queue_wake(k_pid_t pid, int signo, union k_sig_val value, int cod
 			.timer = timer,
 #endif /* CONFIG_TIMER_SIGNAL */
 		},
+#ifdef CONFIG_PROCESS_STOP
+		.cont_gen = sig_cont_gen(pid, proc),
+#endif /* CONFIG_PROCESS_STOP */
 	};
 	pos = entry - k_sig_array;
 
@@ -1978,7 +2040,7 @@ static int sig_claim_one(struct k_thread *tid)
 	if (ctx->action.handler == z_sig_handler_stop) {
 		/* stops here until continued, for the same reason; nothing is left to deliver */
 		ctx->mask = ctx->restore;
-		ctx->action.handler(ctx->info.signo, &ctx->info, NULL);
+		z_process_stop(tid->process, ctx->info.signo, entry.cont_gen);
 		return 0;
 	}
 #endif /* CONFIG_PROCESS_STOP */
@@ -2012,12 +2074,14 @@ FUNC_NORETURN void z_sig_kill_self(void)
 }
 
 #ifdef CONFIG_PROCESS_STOP
+/* the default stop action, by identity: the stop is applied where its signal is generated or
+ * claimed
+ */
 static void z_sig_handler_stop(int sig, struct k_sig_info *info, void *ucontext)
 {
+	ARG_UNUSED(sig);
 	ARG_UNUSED(info);
 	ARG_UNUSED(ucontext);
-
-	z_process_stop_self(sig);
 }
 #endif /* CONFIG_PROCESS_STOP */
 

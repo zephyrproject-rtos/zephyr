@@ -86,6 +86,44 @@ static void kill_sleeping(void)
 	zassert_true(K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL), "status 0x%x", ws);
 }
 
+/* a stop halts a process spinning in user mode where it is, and K_SIG_CONT resumes it */
+static void kill_stop_spinning(void)
+{
+	int ws = 0;
+	k_pid_t pid = clone_user(spin_entry);
+
+	k_msleep(100);
+	zassert_ok(k_kill(pid, K_SIG_STOP));
+	zassert_ok(k_waitpid(pid, NULL, &ws, K_PROCESS_WUNTRACED, K_SECONDS(5)),
+		   "the spinning child did not stop");
+	zassert_true(K_WIFSTOPPED(ws) && (K_WSTOPSIG(ws) == K_SIG_STOP), "status 0x%x", ws);
+	zassert_ok(k_kill(pid, K_SIG_CONT));
+	zassert_ok(k_waitpid(pid, NULL, &ws, K_PROCESS_WCONTINUED, K_SECONDS(5)));
+	zassert_true(K_WIFCONTINUED(ws), "status 0x%x", ws);
+	zassert_ok(k_kill(pid, K_SIG_KILL));
+	zassert_ok(k_waitpid(pid, NULL, &ws, 0, K_SECONDS(5)));
+	zassert_true(K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL), "status 0x%x", ws);
+}
+
+/* a stop halts a sleeping process at once; the sleep goes on and completes once it continues */
+static void kill_stop_sleeping(void)
+{
+	int ws = 0;
+	k_pid_t pid = clone_user(sleep_entry);
+
+	k_msleep(100);
+	zassert_ok(k_kill(pid, K_SIG_STOP));
+	zassert_ok(k_waitpid(pid, NULL, &ws, K_PROCESS_WUNTRACED, K_MSEC(500)),
+		   "the sleeping child did not stop while it slept");
+	zassert_true(K_WIFSTOPPED(ws), "status 0x%x", ws);
+	/* the sleep ends while the child is stopped */
+	k_msleep(1200);
+	zassert_ok(k_kill(pid, K_SIG_CONT));
+	zassert_ok(k_waitpid(pid, NULL, &ws, 0, K_SECONDS(5)));
+	zassert_true(K_WIFEXITED(ws), "status 0x%x", ws);
+	zassert_equal(K_WEXITSTATUS(ws), SLEEP_EXIT_CODE, "the sleep failed after the stop");
+}
+
 /* user mode: a delivery point every millisecond */
 static void nap_entry(void *p1, void *p2, void *p3)
 {
@@ -153,6 +191,8 @@ ZTEST(kernel_process_user, test_kill)
 	kill_spinning();
 	kill_sleeping();
 	if (IS_ENABLED(CONFIG_PROCESS_STOP)) {
+		kill_stop_spinning();
+		kill_stop_sleeping();
 		kill_stop_ignored();
 	}
 }

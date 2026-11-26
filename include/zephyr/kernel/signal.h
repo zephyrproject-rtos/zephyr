@@ -303,6 +303,10 @@ struct k_sig_ctx {
 	uint64_t deadline;
 	/** A K_SIG_KILL reached the thread: it ends at its next return to user mode */
 	bool killed;
+#ifdef CONFIG_PROCESS_STOP
+	/** A stop of the thread's process halted it: a continue resumes it */
+	bool stopped;
+#endif /* CONFIG_PROCESS_STOP */
 	struct k_sig_set restore; /**< Signal mask to restore after handling signal */
 	/**
 	 * The mask a system call put in place for its wait: back when the call returns (internal)
