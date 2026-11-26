@@ -542,7 +542,19 @@ __sh_stk_done:
 #else
 	pushq $X86_KERNEL_CS			/* CS */
 #endif
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_SIGNAL)
+	/* a killed thread resuming in user mode resumes in z_sig_fault_entry() */
+	testb $0x3, _thread_offset_to_cs(%rdi)
+	jz 2f
+	cmpb $0, __thread_sig_killed_OFFSET(%rdi)
+	jz 2f
+	leaq z_sig_fault_entry(%rip), %rax
+	pushq %rax				/* RIP */
+	jmp 3f
+2:
+#endif /* CONFIG_USERSPACE && CONFIG_SIGNAL */
 	pushq _thread_offset_to_rip(%rdi)	/* RIP */
+3:
 
 #ifdef CONFIG_ASSERT
 	/* Poison the old thread's saved RIP pointer with a
