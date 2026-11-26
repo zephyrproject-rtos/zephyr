@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-FileCopyrightText: Copyright (c) 2026 Kirill Shypachov
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig TURN
+	bool "TURN client [EXPERIMENTAL]"
+	depends on STUN
+	select EXPERIMENTAL
+	select BASE64
+	imply PSA_WANT_ALG_MD5
+	help
+	  TURN client as defined in RFC 8656: the allocation of a relayed
+	  transport address on a TURN server over UDP, with the long-term
+	  credential mechanism of RFC 8489 section 9.2. It does no I/O.
+
+	  A server that names no password algorithm takes the MD5 key of
+	  the credentials, so PSA_WANT_ALG_MD5 is enabled by default with
+	  this option. Without it the client works only with servers that
+	  offer the SHA-256 password algorithm.
+
+if TURN
+
+module = TURN
+module-dep = NET_LOG
+module-str = Log level for TURN
+module-help = Enable the log of the TURN client.
+source "subsys/net/Kconfig.template.log_config.net"
+
+config TURN_USERNAME_MAX_LEN
+	int "Longest user name of a TURN credential, in bytes"
+	default 128
+	range 32 508
+	help
+	  An allocation keeps the user name of its credentials for the
+	  requests that follow the first one.
+
+config TURN_REALM_MAX_LEN
+	int "Longest realm of a TURN server, in bytes"
+	default 128
+	range 1 763
+	help
+	  An allocation keeps the realm the server names when it asks for
+	  credentials. An allocation on a server with a longer realm fails.
+
+config TURN_NONCE_MAX_LEN
+	int "Longest nonce of a TURN server, in bytes"
+	default 128
+	range 16 763
+	help
+	  An allocation keeps the nonce of the server for the requests that
+	  follow. An allocation on a server with a longer nonce fails.
+
+endif # TURN
