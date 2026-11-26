@@ -11,6 +11,7 @@ supported:
   - can
   - gpio
   - i2c
+  - i2s
   - pwm
   - sdhc
   - uart
