@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - regulator
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  drivers.regulator.tps6521x.tps65214: {}
+  drivers.regulator.tps6521x.tps65215:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=tps65215.overlay
+  # TI_DEV_ID of NVM revision 2 (SLVUD30A)
+  drivers.regulator.tps6521x.tps65214_id04:
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_DEV_ID=0x44
+  drivers.regulator.tps6521x.ldo1_boot_ldo:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=tps65215.overlay
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_LDO1_BOOT_LDO=y
+  drivers.regulator.tps6521x.rail_disabled:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=rail_disabled.overlay
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_RAIL_DISABLED=y
+  drivers.regulator.tps6521x.parent_disabled:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=parent_disabled.overlay
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_PARENT_DISABLED=y
+  # a second PMIC node, disabled, with its regulators child left okay
+  drivers.regulator.tps6521x.sibling_disabled:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=sibling_disabled.overlay
+  drivers.regulator.tps6521x.id_mismatch.tps65214:
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_ID_MISMATCH=y
+  drivers.regulator.tps6521x.id_mismatch.tps65215:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=tps65215.overlay
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_ID_MISMATCH=y
+  drivers.regulator.tps6521x.id_mismatch.tps65215_id04:
+    extra_args: EXTRA_DTC_OVERLAY_FILE=tps65215.overlay
+    extra_configs:
+      - CONFIG_TEST_TPS6521X_ID_MISMATCH=y
+      - CONFIG_TEST_TPS6521X_DEV_ID=0x44
