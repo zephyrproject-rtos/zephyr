@@ -23,8 +23,8 @@ attributes. The codec does no I/O and keeps no state: every function works on
 buffers of the caller. An application that uses the codec alone owns the
 socket, generates the transaction ids and retransmits its requests.
 
-The library comes in layers. The codec is usable alone; the Binding transaction
-and the socket client are enabled together:
+The library comes in layers. The codec and the retransmission timer are usable
+alone; the Binding transaction and the socket client are enabled together:
 
 .. list-table::
    :header-rows: 1
@@ -37,6 +37,12 @@ and the socket client are enabled together:
      - :kconfig:option:`CONFIG_STUN`
      - Parses and builds messages, with the attributes of ICE, and computes
        MESSAGE-INTEGRITY, MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
+   * - Retransmission timer
+     - :kconfig:option:`CONFIG_STUN`
+     - The schedule of a request over UDP: :c:func:`stun_txn_timer_start` and
+       :c:func:`stun_txn_timer_refresh` say when to send it again and when to
+       give up. For a request the caller builds with the codec; the Binding
+       transaction has one inside.
    * - Binding transaction
      - :kconfig:option:`CONFIG_STUN_CLIENT`
      - One Binding request, its retransmissions and the response. No I/O and
@@ -410,7 +416,8 @@ The following is not part of the library:
 * Transactions other than a Binding request without credentials. The
   transaction builds its request with SOFTWARE and FINGERPRINT only; a request
   that carries USERNAME and MESSAGE-INTEGRITY, such as an ICE connectivity
-  check, is built with the codec and retransmitted by the application.
+  check, is built with the codec and retransmitted by the application on the
+  schedule of :c:struct:`stun_txn_timer`.
 * Retransmission parameters of a single transaction. The initial timeout, Rc
   and Rm are set with Kconfig options only, for all the transactions of the
   build; a transaction cannot be started with its own, and the timeout is
