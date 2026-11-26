@@ -1,0 +1,844 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Kirill Shypachov
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The TURN allocation against responses a test builds with the STUN codec.
+ */
+#include <errno.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <zephyr/net/net_ip.h>
+#include <zephyr/net/stun.h>
+#include <zephyr/net/turn.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
+#include <zephyr/ztest.h>
+
+/* Attributes and password algorithms of RFC 8489 the codec does not define. */
+#define ATTR_PASSWORD_ALGORITHM  0x001dU
+#define ATTR_USERHASH            0x001eU
+#define ATTR_PASSWORD_ALGORITHMS 0x8002U
+#define ALGORITHM_MD5            0x0001U
+#define ALGORITHM_SHA256         0x0002U
+
+#define MSG_SIZE 1200U
+
+#define USERNAME "user"
+#define PASSWORD "pass"
+#define REALM    "realm"
+#define NONCE    "f//499k954d6OL34oL9FSTvy64sA"
+/* A nonce with the cookie of RFC 8489 section 9.2 and the features "Password
+ * algorithms" (AAAB), both features (AAAD) or "Username anonymity" (AAAC).
+ */
+#define NONCE_ALGORITHMS "obMatJos2AAAB" NONCE
+#define NONCE_BOTH       "obMatJos2AAAD" NONCE
+#define NONCE_ANONYMITY  "obMatJos2AAAC" NONCE
+
+/* MD5("user:realm:pass"), the example of RFC 8489 section 9.2.2. */
+static const uint8_t md5_key[STUN_LONG_TERM_KEY_LEN] = {
+	0x84, 0x93, 0xfb, 0xc5, 0x3b, 0xa5, 0x82, 0xfb,
+	0x4c, 0x04, 0x4c, 0x45, 0x6b, 0xdc, 0x40, 0xeb,
+};
+
+/* PASSWORD-ALGORITHMS values: SHA-256 then MD5, MD5 then SHA-256, MD5 alone,
+ * one algorithm nobody has and SHA-256 with half an entry after it.
+ */
+static const uint8_t algorithms_sha256_md5[] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00};
+static const uint8_t algorithms_md5_sha256[] = {0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00};
+static const uint8_t algorithms_md5[] = {0x00, 0x01, 0x00, 0x00};
+static const uint8_t algorithms_cut_short[] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x01};
+static const uint8_t algorithms_unknown[] = {0x77, 0x77, 0x00, 0x00};
+
+static const uint8_t txid1[STUN_TXID_SIZE] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+static const uint8_t txid2[STUN_TXID_SIZE] = {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2};
+static const uint8_t txid3[STUN_TXID_SIZE] = {3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3};
+
+static struct net_sockaddr_storage server;
+static struct net_sockaddr_storage relayed;
+static struct net_sockaddr_storage mapped;
+static struct turn_allocation alloc;
+static struct stun_txn_step step;
+static uint8_t response[MSG_SIZE];
+
+/* What a response carries besides its type. */
+struct response_spec {
+	uint16_t error_code;
+	const char *realm;
+	const char *nonce;
+	const uint8_t *algorithms;
+	size_t algorithms_len;
+	const struct net_sockaddr *relayed;
+	/* An XOR-RELAYED-ADDRESS value to add as it is, 20 bytes. */
+	const uint8_t *relayed_raw;
+	const struct net_sockaddr *mapped;
+	bool has_lifetime;
+	uint32_t lifetime_s;
+	/* Sign with MESSAGE-INTEGRITY if sha256 is false, else with
+	 * MESSAGE-INTEGRITY-SHA256; no key, no integrity.
+	 */
+	const uint8_t *key;
+	size_t key_len;
+	bool sha256;
+};
+
+static void addr_set_ipv4(struct net_sockaddr_storage *addr, uint8_t last, uint16_t port)
+{
+	struct net_sockaddr_in *sin4 = net_sin(net_sad(addr));
+	const uint8_t bytes[] = {192, 0, 2, last};
+
+	memset(addr, 0, sizeof(*addr));
+	sin4->sin_family = NET_AF_INET;
+	sin4->sin_port = net_htons(port);
+	memcpy(&sin4->sin_addr, bytes, sizeof(bytes));
+}
+
+static void before_each(void *fixture)
+{
+	ARG_UNUSED(fixture);
+	memset(&alloc, 0, sizeof(alloc));
+	memset(&step, 0, sizeof(step));
+	addr_set_ipv4(&server, 1U, 3478U);
+	addr_set_ipv4(&relayed, 2U, 49152U);
+	addr_set_ipv4(&mapped, 3U, 40000U);
+}
+
+ZTEST_SUITE(turn, NULL, NULL, before_each, NULL, NULL);
+
+/* Build the response of the server to the request in flight: its method and
+ * transaction id, the class given by the error code, and what the spec lists.
+ * Returns the length.
+ */
+static size_t respond(const struct response_spec *spec)
+{
+	uint16_t method = stun_msg_type_get_method(sys_get_be16(step.tx));
+	enum stun_class cls = (spec->error_code == 0U) ? STUN_CLASS_SUCCESS : STUN_CLASS_ERROR;
+	uint8_t value[sizeof(uint32_t)] = {0};
+	struct stun_builder b = {0};
+	int len = 0;
+
+	zassert_ok(stun_builder_init(&b, response, sizeof(response),
+				     stun_msg_type_compose(method, cls),
+				     step.tx + STUN_HEADER_SIZE - STUN_TXID_SIZE));
+	if (spec->error_code != 0U) {
+		zassert_ok(stun_add_error_code(&b, spec->error_code, "error"));
+	}
+	if (spec->realm != NULL) {
+		zassert_ok(stun_add_attr(&b, STUN_ATTR_REALM, (const uint8_t *)spec->realm,
+					 strlen(spec->realm)));
+	}
+	if (spec->nonce != NULL) {
+		zassert_ok(stun_add_attr(&b, STUN_ATTR_NONCE, (const uint8_t *)spec->nonce,
+					 strlen(spec->nonce)));
+	}
+	if (spec->algorithms != NULL) {
+		zassert_ok(stun_add_attr(&b, ATTR_PASSWORD_ALGORITHMS, spec->algorithms,
+					 spec->algorithms_len));
+	}
+	if (spec->relayed != NULL) {
+		zassert_ok(stun_add_xor_address(&b, TURN_ATTR_XOR_RELAYED_ADDRESS, spec->relayed));
+	}
+	if (spec->relayed_raw != NULL) {
+		zassert_ok(stun_add_attr(&b, TURN_ATTR_XOR_RELAYED_ADDRESS, spec->relayed_raw,
+					 20U));
+	}
+	if (spec->has_lifetime) {
+		sys_put_be32(spec->lifetime_s, value);
+		zassert_ok(stun_add_attr(&b, TURN_ATTR_LIFETIME, value, sizeof(value)));
+	}
+	if (spec->mapped != NULL) {
+		zassert_ok(stun_add_xor_mapped_address(&b, spec->mapped));
+	}
+
+	if (spec->key == NULL) {
+		len = stun_finish_plain(&b);
+	} else if (spec->sha256) {
+		zassert_ok(stun_add_integrity_sha256(&b, spec->key, spec->key_len));
+		len = stun_finish_plain(&b);
+	} else {
+		len = stun_finish(&b, spec->key, spec->key_len);
+	}
+	zassert_true(len > 0, "the response is not built (%d)", len);
+	return (size_t)len;
+}
+
+/* Build the response and give it to the allocation as coming from the server. */
+static int deliver(const struct response_spec *spec)
+{
+	size_t len = respond(spec);
+
+	return turn_allocation_on_datagram(&alloc, net_sad(&server), response, len);
+}
+
+/* The success response to an Allocate request, signed with the key. */
+static struct response_spec allocate_success(const uint8_t *key, size_t key_len, bool sha256)
+{
+	struct response_spec spec = {
+		.relayed = net_sad(&relayed),
+		.mapped = net_sad(&mapped),
+		.has_lifetime = true,
+		.lifetime_s = 600U,
+		.key = key,
+		.key_len = key_len,
+		.sha256 = sha256,
+	};
+
+	return spec;
+}
+
+/* Does the request in flight carry the attribute? Its value is returned. */
+static bool request_has(uint16_t attr_type, const uint8_t **value, uint16_t *value_len)
+{
+	struct stun_msg m = {0};
+
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	return stun_find_attr(&m, attr_type, value, value_len) == 0;
+}
+
+/* Start an allocation, take a 401 with the realm, the nonce and the
+ * algorithms given, and answer it with the credentials.
+ */
+static void allocate_until_authenticated(const char *nonce, const uint8_t *algorithms,
+					 size_t algorithms_len)
+{
+	const struct response_spec challenge = {
+		.error_code = 401U,
+		.realm = REALM,
+		.nonce = nonce,
+		.algorithms = algorithms,
+		.algorithms_len = algorithms_len,
+	};
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, "test", 0U, &step));
+	zassert_ok(deliver(&challenge));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_ok(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid2, 0U, &step));
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+	zassert_equal(step.action, STUN_TXN_SEND);
+}
+
+/* Make an allocation with the MD5 key and MESSAGE-INTEGRITY. */
+static void allocate_md5(void)
+{
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+}
+
+/* A server that asks for no credentials: the first request, which carries
+ * REQUESTED-TRANSPORT and SOFTWARE and no credentials, is answered with the
+ * allocation.
+ */
+ZTEST(turn, test_allocate_without_credentials)
+{
+	struct response_spec success = allocate_success(NULL, 0U, false);
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, "test", 0U, &step));
+	zassert_equal(step.action, STUN_TXN_SEND);
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(TURN_METHOD_ALLOCATE, STUN_CLASS_REQUEST));
+	zassert_mem_equal(m.txid, txid1, sizeof(txid1));
+	zassert_true(m.has_fingerprint);
+	zassert_false(m.has_integrity);
+	zassert_false(m.has_integrity_sha256);
+	zassert_is_null(m.username);
+	zassert_true(request_has(TURN_ATTR_REQUESTED_TRANSPORT, &value, &value_len));
+	zassert_equal(value_len, 4U);
+	zassert_equal(sys_get_be32(value), 0x11000000UL, "not UDP");
+	zassert_true(request_has(STUN_ATTR_SOFTWARE, &value, &value_len));
+	zassert_false(request_has(STUN_ATTR_REALM, &value, &value_len));
+	zassert_false(request_has(STUN_ATTR_NONCE, &value, &value_len));
+
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.lifetime_s, 600U);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.relayed), net_sad(&relayed)));
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.mapped), net_sad(&mapped)));
+	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_DONE);
+}
+
+/* A 401 with a realm and a nonce: the request goes out again with a new
+ * transaction id, USERNAME, REALM, NONCE and MESSAGE-INTEGRITY under the MD5
+ * key, and the signed success response makes the allocation.
+ */
+ZTEST(turn, test_allocate_with_md5_key)
+{
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+	const struct response_spec challenge = {.error_code = 401U, .realm = REALM, .nonce = NONCE};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_ok(deliver(&challenge));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_equal(alloc.error_code, 401U);
+	zassert_equal(turn_allocation_next_step(&alloc, 0U, &step), -EACCES);
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, 20U),
+		      -EALREADY);
+
+	zassert_ok(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid2, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_SEND);
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(TURN_METHOD_ALLOCATE, STUN_CLASS_REQUEST));
+	zassert_mem_equal(m.txid, txid2, sizeof(txid2));
+	zassert_equal(m.username_len, strlen(USERNAME));
+	zassert_mem_equal(m.username, USERNAME, strlen(USERNAME));
+	zassert_true(request_has(STUN_ATTR_REALM, &value, &value_len));
+	zassert_equal(value_len, strlen(REALM));
+	zassert_mem_equal(value, REALM, strlen(REALM));
+	zassert_true(request_has(STUN_ATTR_NONCE, &value, &value_len));
+	zassert_equal(value_len, strlen(NONCE));
+	zassert_mem_equal(value, NONCE, strlen(NONCE));
+	zassert_true(request_has(TURN_ATTR_REQUESTED_TRANSPORT, &value, &value_len));
+	zassert_false(request_has(ATTR_PASSWORD_ALGORITHMS, &value, &value_len));
+	zassert_false(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_false(request_has(ATTR_USERHASH, &value, &value_len));
+	zassert_true(m.has_integrity);
+	zassert_false(m.has_integrity_sha256);
+	zassert_ok(stun_verify_integrity(&m, md5_key, sizeof(md5_key)));
+
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.lifetime_s, 600U);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.relayed), net_sad(&relayed)));
+}
+
+/* A server of RFC 8489 that lists its password algorithms and asks for an
+ * anonymous user name: the request carries USERHASH, the list as received, the
+ * first algorithm of it this build has and MESSAGE-INTEGRITY-SHA256 alone.
+ */
+ZTEST(turn, test_allocate_with_password_algorithms)
+{
+	uint8_t key[STUN_LONG_TERM_KEY_SHA256_LEN] = {0};
+	struct response_spec success = {0};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	zassert_ok(stun_long_term_key_sha256(USERNAME, REALM, PASSWORD, key));
+
+	allocate_until_authenticated(NONCE_BOTH, algorithms_sha256_md5,
+				     sizeof(algorithms_sha256_md5));
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_is_null(m.username);
+	zassert_true(request_has(ATTR_USERHASH, &value, &value_len));
+	zassert_equal(value_len, 32U);
+	zassert_true(request_has(ATTR_PASSWORD_ALGORITHMS, &value, &value_len));
+	zassert_equal(value_len, sizeof(algorithms_sha256_md5));
+	zassert_mem_equal(value, algorithms_sha256_md5, sizeof(algorithms_sha256_md5));
+	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_equal(value_len, 4U);
+	zassert_equal(sys_get_be16(value), ALGORITHM_SHA256);
+	zassert_false(m.has_integrity);
+	zassert_true(m.has_integrity_sha256);
+	zassert_ok(stun_verify_integrity_sha256(&m, key, sizeof(key),
+						STUN_INTEGRITY_SHA256_MAX_LEN));
+
+	/* A response signed with MESSAGE-INTEGRITY is not the one asked for. */
+	success = allocate_success(key, sizeof(key), false);
+	zassert_equal(deliver(&success), -EBADMSG);
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+
+	success = allocate_success(key, sizeof(key), true);
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+}
+
+/* USERHASH is SHA-256(username ":" realm): the value of the sample request of
+ * RFC 8489 Appendix B.1 for its user name and realm.
+ */
+ZTEST(turn, test_userhash_of_rfc8489)
+{
+	/* The six katakana characters of the RFC, in UTF-8. */
+	static const char username[] = "\xe3\x83\x9e\xe3\x83\x88\xe3\x83\xaa"
+				       "\xe3\x83\x83\xe3\x82\xaf\xe3\x82\xb9";
+	static const uint8_t expected[] = {
+		0x4a, 0x3c, 0xf3, 0x8f, 0xef, 0x69, 0x92, 0xbd, 0xa9, 0x52, 0xc6,
+		0x78, 0x04, 0x17, 0xda, 0x0f, 0x24, 0x81, 0x94, 0x15, 0x56, 0x9e,
+		0x60, 0xb2, 0x05, 0xc4, 0x6e, 0x41, 0x40, 0x7f, 0x17, 0x04,
+	};
+	const struct response_spec challenge = {
+		.error_code = 401U,
+		.realm = "example.org",
+		.nonce = NONCE_ANONYMITY,
+	};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_ok(deliver(&challenge));
+	zassert_ok(turn_allocation_authenticate(&alloc, username, "TheMatrIX", txid2, 0U, &step));
+	zassert_true(request_has(ATTR_USERHASH, &value, &value_len));
+	zassert_equal(value_len, sizeof(expected));
+	zassert_mem_equal(value, expected, sizeof(expected));
+}
+
+/* SHA-256 is taken from a list that has MD5 before it (RFC 8656 section 6),
+ * and MD5 from a list that has it alone.
+ */
+ZTEST(turn, test_password_algorithm_choice)
+{
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+
+	allocate_until_authenticated(NONCE_ALGORITHMS, algorithms_md5_sha256,
+				     sizeof(algorithms_md5_sha256));
+	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_equal(sys_get_be16(value), ALGORITHM_SHA256);
+	zassert_true(request_has(STUN_ATTR_USERNAME, &value, &value_len));
+
+	if (!IS_ENABLED(CONFIG_PSA_WANT_ALG_MD5)) {
+		return;
+	}
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_until_authenticated(NONCE_ALGORITHMS, algorithms_md5, sizeof(algorithms_md5));
+	zassert_true(request_has(ATTR_PASSWORD_ALGORITHM, &value, &value_len));
+	zassert_equal(sys_get_be16(value), ALGORITHM_MD5);
+}
+
+/* Challenges that cannot be answered fail the allocation: a nonce that
+ * announces password algorithms without the list, a list with no algorithm
+ * this build has, a list that is cut short after an algorithm the build has,
+ * a realm that does not fit and a 401 without a nonce.
+ */
+ZTEST(turn, test_challenges_that_fail)
+{
+	static char long_realm[CONFIG_TURN_REALM_MAX_LEN + 2];
+	const struct response_spec challenges[] = {
+		{.error_code = 401U, .realm = REALM, .nonce = NONCE_ALGORITHMS},
+		{.error_code = 401U,
+		 .realm = REALM,
+		 .nonce = NONCE_ALGORITHMS,
+		 .algorithms = algorithms_unknown,
+		 .algorithms_len = sizeof(algorithms_unknown)},
+		{.error_code = 401U,
+		 .realm = REALM,
+		 .nonce = NONCE_ALGORITHMS,
+		 .algorithms = algorithms_cut_short,
+		 .algorithms_len = sizeof(algorithms_cut_short)},
+		{.error_code = 401U, .realm = long_realm, .nonce = NONCE},
+		{.error_code = 401U, .realm = REALM},
+	};
+	const enum turn_allocation_fail expected[] = {
+		TURN_ALLOCATION_FAIL_BAD_RESPONSE,
+		TURN_ALLOCATION_FAIL_UNSUPPORTED,
+		TURN_ALLOCATION_FAIL_BAD_RESPONSE,
+		TURN_ALLOCATION_FAIL_NO_ROOM,
+		TURN_ALLOCATION_FAIL_BAD_RESPONSE,
+	};
+
+	memset(long_realm, 'r', sizeof(long_realm) - 1U);
+
+	ARRAY_FOR_EACH(challenges, i) {
+		memset(&alloc, 0, sizeof(alloc));
+		zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+		zassert_ok(deliver(&challenges[i]), "challenge %zu", i);
+		zexpect_equal(alloc.state, TURN_ALLOCATION_FAILED, "challenge %zu", i);
+		zexpect_equal(alloc.fail, expected[i], "challenge %zu", i);
+		zexpect_equal(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid2, 0U,
+							   &step),
+			      -EPERM, "challenge %zu", i);
+	}
+}
+
+/* A second 401, to the request that carried the credentials, means the server
+ * does not accept them.
+ */
+ZTEST(turn, test_credentials_refused)
+{
+	const struct response_spec challenge = {.error_code = 401U, .realm = REALM, .nonce = NONCE};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&challenge));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_UNAUTHORIZED);
+	zassert_equal(alloc.error_code, 401U);
+	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_FAILED);
+}
+
+/* A response to the signed request that is not signed, or signed with another
+ * key, is dropped and the request is sent again; when nothing better comes the
+ * allocation fails with the integrity reason, not with a timeout.
+ */
+ZTEST(turn, test_unauthentic_responses_are_dropped)
+{
+	static const uint8_t other_key[STUN_LONG_TERM_KEY_LEN] = {1};
+	struct response_spec success = allocate_success(NULL, 0U, false);
+	const struct response_spec bad_request = {.error_code = 400U};
+	uint32_t now_ms = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_equal(deliver(&success), -EBADMSG);
+	zassert_equal(deliver(&bad_request), -EBADMSG);
+	success = allocate_success(other_key, sizeof(other_key), false);
+	zassert_equal(deliver(&success), -EBADMSG);
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+
+	/* Carry out the schedule to its end. */
+	for (int i = 0; i < 100 && alloc.state == TURN_ALLOCATION_IN_FLIGHT; i++) {
+		zassert_ok(turn_allocation_next_step(&alloc, now_ms, &step));
+		if (step.action == STUN_TXN_WAIT) {
+			now_ms = step.wait_until_ms;
+		}
+	}
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_INTEGRITY);
+}
+
+/* A server that never answers: the request is sent as many times as a Binding
+ * request, and the allocation fails with a timeout.
+ */
+ZTEST(turn, test_allocate_timeout)
+{
+	uint32_t transmissions = 1U;
+	uint32_t now_ms = 0U;
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, now_ms, &step));
+	for (int i = 0; i < 100 && alloc.state == TURN_ALLOCATION_IN_FLIGHT; i++) {
+		zassert_ok(turn_allocation_next_step(&alloc, now_ms, &step));
+		if (step.action == STUN_TXN_SEND) {
+			transmissions++;
+		} else if (step.action == STUN_TXN_WAIT) {
+			now_ms = step.wait_until_ms;
+		}
+	}
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_TIMEOUT);
+	zassert_equal(transmissions, CONFIG_STUN_MAX_TRANSMITS);
+}
+
+/* A 438 with a new nonce: the request goes out again with that nonce. After
+ * more of them in a row than the client follows, the allocation fails.
+ */
+ZTEST(turn, test_stale_nonce)
+{
+	static const char new_nonce[] = "a-new-nonce-of-the-server";
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+	const struct response_spec stale = {
+		.error_code = 438U,
+		.realm = REALM,
+		.nonce = new_nonce,
+	};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&stale));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_ok(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid3, 0U, &step));
+	zassert_true(request_has(STUN_ATTR_NONCE, &value, &value_len));
+	zassert_equal(value_len, strlen(new_nonce));
+	zassert_mem_equal(value, new_nonce, strlen(new_nonce));
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+
+	/* A server that keeps saying 438 is not followed for ever. */
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	for (int i = 0; i < 10 && alloc.state != TURN_ALLOCATION_FAILED; i++) {
+		zassert_ok(deliver(&stale));
+		if (alloc.state == TURN_ALLOCATION_CHALLENGED) {
+			zassert_ok(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid3,
+								0U, &step));
+		}
+	}
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_ERROR_RESPONSE);
+	zassert_equal(alloc.error_code, 438U);
+}
+
+/* A signed error response ends the allocation with its code. */
+ZTEST(turn, test_allocate_error_response)
+{
+	const struct response_spec quota = {
+		.error_code = 486U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&quota));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_ERROR_RESPONSE);
+	zassert_equal(alloc.error_code, 486U);
+	zassert_equal(turn_refresh_start(&alloc, 0U, txid3, 0U, &step), -EPERM);
+}
+
+/* A success response without the relayed address or the lifetime cannot be
+ * used.
+ */
+ZTEST(turn, test_allocate_success_without_what_it_needs)
+{
+	struct response_spec success = allocate_success(NULL, 0U, false);
+
+	success.relayed = NULL;
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_BAD_RESPONSE);
+
+	success = allocate_success(NULL, 0U, false);
+	success.has_lifetime = false;
+	memset(&alloc, 0, sizeof(alloc));
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_BAD_RESPONSE);
+}
+
+/* A relayed address of a family this build has no stack for fails the
+ * allocation, and the allocation the server holds can still be deleted.
+ */
+ZTEST(turn, test_relayed_address_of_another_family)
+{
+	struct response_spec success = allocate_success(NULL, 0U, false);
+	const struct response_spec released = {.has_lifetime = true};
+	/* An IPv6 address: the family 0x02, the port and 16 bytes of address. */
+	static const uint8_t relayed6[20] = {0x00, 0x02, 0xe1, 0x12};
+
+	if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		ztest_test_skip();
+	}
+
+	success.relayed = NULL;
+	success.relayed_raw = relayed6;
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_ADDRESS_FAMILY);
+
+	zassert_ok(turn_refresh_start(&alloc, 0U, txid2, 0U, &step));
+	zassert_ok(deliver(&released));
+	zassert_equal(alloc.state, TURN_ALLOCATION_RELEASED);
+}
+
+/* A Refresh request carries LIFETIME and the credentials of the allocation
+ * from its first transmission; the response sets the lifetime.
+ */
+ZTEST(turn, test_refresh)
+{
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 1200U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_md5();
+	zassert_ok(turn_refresh_start(&alloc, 1800U, txid3, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_SEND);
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(TURN_METHOD_REFRESH, STUN_CLASS_REQUEST));
+	zassert_mem_equal(m.txid, txid3, sizeof(txid3));
+	zassert_true(request_has(TURN_ATTR_LIFETIME, &value, &value_len));
+	zassert_equal(sys_get_be32(value), 1800U);
+	zassert_false(request_has(TURN_ATTR_REQUESTED_TRANSPORT, &value, &value_len));
+	zassert_ok(stun_verify_integrity(&m, md5_key, sizeof(md5_key)));
+
+	zassert_ok(deliver(&refreshed));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.lifetime_s, 1200U);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.relayed), net_sad(&relayed)));
+}
+
+/* A Refresh request with a lifetime of 0 deletes the allocation, and so does
+ * a 437 to it; a 437 to a request that refreshes means the allocation is gone.
+ */
+ZTEST(turn, test_release)
+{
+	const struct response_spec released = {
+		.has_lifetime = true,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec mismatch = {
+		.error_code = 437U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_md5();
+	zassert_ok(turn_refresh_start(&alloc, 0U, txid3, 0U, &step));
+	zassert_ok(deliver(&released));
+	zassert_equal(alloc.state, TURN_ALLOCATION_RELEASED);
+	zassert_equal(alloc.lifetime_s, 0U);
+	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_DONE);
+	zassert_equal(turn_refresh_start(&alloc, 0U, txid3, 0U, &step), -EPERM);
+
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_md5();
+	zassert_ok(turn_refresh_start(&alloc, 0U, txid3, 0U, &step));
+	zassert_ok(deliver(&mismatch));
+	zassert_equal(alloc.state, TURN_ALLOCATION_RELEASED);
+
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_md5();
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid3, 0U, &step));
+	zassert_ok(deliver(&mismatch));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_ERROR_RESPONSE);
+	zassert_equal(alloc.error_code, 437U);
+	zassert_equal(turn_refresh_start(&alloc, 0U, txid3, 0U, &step), -EPERM);
+}
+
+/* A 438 to a Refresh request: the same request goes out again with the new
+ * nonce.
+ */
+ZTEST(turn, test_refresh_stale_nonce)
+{
+	static const char new_nonce[] = "a-new-nonce-of-the-server";
+	const struct response_spec stale = {.error_code = 438U, .nonce = new_nonce};
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 900U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_md5();
+	zassert_ok(turn_refresh_start(&alloc, 900U, txid3, 0U, &step));
+	zassert_ok(deliver(&stale));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_ok(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid1, 0U, &step));
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(TURN_METHOD_REFRESH, STUN_CLASS_REQUEST));
+	zassert_true(request_has(TURN_ATTR_LIFETIME, &value, &value_len));
+	zassert_equal(sys_get_be32(value), 900U);
+	zassert_true(request_has(STUN_ATTR_NONCE, &value, &value_len));
+	zassert_mem_equal(value, new_nonce, strlen(new_nonce));
+	zassert_true(request_has(STUN_ATTR_REALM, &value, &value_len));
+	zassert_mem_equal(value, REALM, strlen(REALM));
+
+	zassert_ok(deliver(&refreshed));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.lifetime_s, 900U);
+}
+
+/* Without MD5 in the PSA Crypto API a server that lists no password algorithm
+ * cannot be answered: the key is not computed and the challenge stands.
+ */
+ZTEST(turn, test_md5_missing)
+{
+	const struct response_spec challenge = {.error_code = 401U, .realm = REALM, .nonce = NONCE};
+
+	if (IS_ENABLED(CONFIG_PSA_WANT_ALG_MD5)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_ok(deliver(&challenge));
+	zassert_equal(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid2, 0U, &step),
+		      -EIO);
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+}
+
+/* Datagrams that are not the answer change nothing: one from another address,
+ * one with another transaction id, a Binding response and a damaged one.
+ */
+ZTEST(turn, test_other_datagrams_are_ignored)
+{
+	struct response_spec success = allocate_success(NULL, 0U, false);
+	struct net_sockaddr_storage other = {0};
+	size_t len = 0U;
+
+	addr_set_ipv4(&other, 9U, 3478U);
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	len = respond(&success);
+
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&other), response, len),
+		      -EACCES);
+
+	response[STUN_HEADER_SIZE - 1U] ^= 0xffU;
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len),
+		      -ENOENT);
+	response[STUN_HEADER_SIZE - 1U] ^= 0xffU;
+
+	sys_put_be16(STUN_BINDING_SUCCESS_RESPONSE, response);
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len),
+		      -ENOENT);
+
+	len = respond(&success);
+	response[len - 1U] ^= 0xffU;
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len),
+		      -EBADMSG);
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+
+	len = respond(&success);
+	zassert_ok(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+}
+
+/* Calls with a NULL argument, in the wrong state or with a server address that
+ * cannot be used are refused.
+ */
+ZTEST(turn, test_bad_arguments)
+{
+	struct net_sockaddr_storage no_port = {0};
+
+	addr_set_ipv4(&no_port, 1U, 0U);
+
+	zassert_equal(turn_allocate_start(NULL, net_sad(&server), txid1, NULL, 0U, &step),
+		      -EINVAL);
+	zassert_equal(turn_allocate_start(&alloc, NULL, txid1, NULL, 0U, &step), -EINVAL);
+	zassert_equal(turn_allocate_start(&alloc, net_sad(&server), NULL, NULL, 0U, &step),
+		      -EINVAL);
+	zassert_equal(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, NULL),
+		      -EINVAL);
+	zassert_equal(turn_allocate_start(&alloc, net_sad(&no_port), txid1, NULL, 0U, &step),
+		      -EINVAL);
+	zassert_equal(alloc.state, TURN_ALLOCATION_IDLE);
+
+	zassert_equal(turn_allocation_next_step(&alloc, 0U, &step), -EPERM);
+	zassert_equal(turn_allocation_next_step(NULL, 0U, &step), -EINVAL);
+	zassert_equal(turn_allocation_authenticate(&alloc, USERNAME, PASSWORD, txid2, 0U, &step),
+		      -EPERM);
+	zassert_equal(turn_refresh_start(&alloc, 0U, txid2, 0U, &step), -EPERM);
+	zassert_equal(turn_refresh_start(NULL, 0U, txid2, 0U, &step), -EINVAL);
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, 20U),
+		      -EALREADY);
+	zassert_equal(turn_allocation_on_datagram(NULL, net_sad(&server), response, 20U),
+		      -EINVAL);
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, NULL, 0U, &step));
+	zassert_equal(turn_allocate_start(&alloc, net_sad(&server), txid2, NULL, 0U, &step),
+		      -EALREADY);
+	zassert_equal(turn_refresh_start(&alloc, 0U, txid2, 0U, &step), -EALREADY);
+}
