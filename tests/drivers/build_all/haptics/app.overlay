@@ -10,6 +10,23 @@
 		#address-cells = <1>;
 		#size-cells = <1>;
 
+		test_vibrator: vibrator {
+			compatible = "gpio-vibrator";
+			enable-gpios = <&test_gpio 0 0>;
+		};
+
+		test_vibrator_vcc: vibrator-vcc {
+			compatible = "gpio-vibrator";
+			enable-gpios = <&test_gpio 1 0>;
+			vcc-supply = <&test_vibrator_supply>;
+		};
+
+		test_vibrator_supply: vibrator-supply {
+			compatible = "regulator-fixed";
+			regulator-name = "vibrator";
+			enable-gpios = <&test_gpio 2 0>;
+		};
+
 		test_i2c: i2c@11112222 {
 			compatible = "vnd,i2c";
 			reg = <0x11112222 0x1000>;
