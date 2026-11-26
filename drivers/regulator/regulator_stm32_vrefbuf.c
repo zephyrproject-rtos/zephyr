@@ -293,7 +293,8 @@ static DEVICE_API(regulator, api) = {
                                                                                                    \
 	static const struct regulator_stm32_vrefbuf_config config_##inst = {                       \
 		.common = REGULATOR_DT_INST_COMMON_CONFIG_INIT(inst),                              \
-		.pclken = STM32_DT_INST_CLOCKS(inst),                                              \
+		.pclken = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, clocks),                         \
+				      (STM32_DT_INST_CLOCKS(inst)), ({{0}})),                      \
 		.reset = RESET_DT_SPEC_INST_GET_OR(inst, {0}),                                     \
 		.vrefp_output_enable = DT_INST_PROP(inst, vrefp_output_enable),                    \
 		.ref_voltages = ref_voltages_##inst,                                               \
