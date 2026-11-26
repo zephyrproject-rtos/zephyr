@@ -62,6 +62,10 @@ GEN_ABSOLUTE_SYM(__thread_sig_work_OFFSET,
 		 offsetof(struct k_thread, base.sig.work));
 GEN_ABSOLUTE_SYM(__thread_sig_user_s_OFFSET,
 		 offsetof(struct k_thread, base.sig.user.s));
+GEN_ABSOLUTE_SYM(__thread_sig_user_args_in_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.args_in));
+GEN_ABSOLUTE_SYM(__thread_sig_user_redispatch_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.redispatch));
 #endif
 
 #if defined(CONFIG_CPU_AARCH32_CORTEX_R)

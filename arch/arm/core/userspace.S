@@ -359,6 +359,18 @@ SECTION_FUNC(TEXT, z_arm_do_syscall)
 
     UNLOCK(ip)
 
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_SIGNAL)
+    /* the return value and the call's body overwrite r0-r3: kept for a restart */
+    push {r6, r7}
+    ldr r7, =_kernel
+    ldr r7, [r7, #_kernel_offset_to_current]
+    ldr r6, =__thread_sig_user_args_in_OFFSET
+    adds r7, r7, r6
+    stmia r7!, {r0-r3}
+    pop {r6, r7}
+.L_dispatch:
+#endif
+
     /*
      * r0-r5 contain arguments
      * r6 contains call_id
@@ -533,6 +545,23 @@ dispatch_syscall:
     ldr r0, [sp,#8]
     /* Restore PC (return address) from privileged stack into R8 */
     ldr r8, [sp,#12]
+
+#ifdef CONFIG_SIGNAL
+    /* a restart (arch_sig_restart()): dispatch the call again as it was entered */
+    ldr r1, =_kernel
+    ldr r1, [r1, #_kernel_offset_to_current]
+    ldr r2, =__thread_sig_user_redispatch_OFFSET
+    ldr r3, [r1, r2]
+    cmp r3, #0
+    beq .L_no_redispatch
+    movs r3, #0
+    str r3, [r1, r2]
+    ldr r2, =__thread_sig_user_args_in_OFFSET
+    adds r1, r1, r2
+    ldmia r1, {r0-r3}
+    b .L_dispatch
+.L_no_redispatch:
+#endif
 
 .L_skip_k_sig_handle:
 #endif
