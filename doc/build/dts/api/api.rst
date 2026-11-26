@@ -568,6 +568,13 @@ device.
    * - zephyr,sram
      - A node whose ``reg`` sets the base address and size of SRAM memory
        available to the Zephyr image, used during linking
+   * - zephyr,staging-ram
+     - A memory node whose ``reg`` property defines scratch RAM for the
+       ``net tftp get_ddr``, ``net tftp put_ddr``, ``flash mem_read`` and
+       ``flash mem_write`` commands. Buffers must fit entirely within this
+       region. The region must be accessible, unavailable for other
+       allocations, and must not overlap ``zephyr,sram`` or firmware-reserved
+       memory.
    * - zephyr,system-timer
      - Selects the hardware timer instance used as the Zephyr system timer,
        which is a singleton system-wide function. This chosen is needed when the

@@ -11,6 +11,7 @@
 #include <zephyr/dt-bindings/reset/intel_socfpga_reset.h>
 #include <zephyr/dt-bindings/clock/intel_socfpga_clock.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm64.h>
 #include <freq.h>
 #include <mem.h>
 
@@ -438,5 +439,13 @@
 	mem0: memory@80100000 {
 		reg = <0x80100000 DT_SIZE_M(8)>;
 		device_type = "memory";
+	};
+
+	/* Rest of the HPS low DDR window, up to 0x100000000, after the Zephyr-reserved range. */
+	low_ddr: memory@83400000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x83400000 0x7cc00000>; /* 0x83400000 .. 0x100000000 */
+		zephyr,memory-region = "LOW_DDR";
+		zephyr,memory-attr = <DT_MEM_ARM64_MMU_NORMAL_NC>;
 	};
 };
