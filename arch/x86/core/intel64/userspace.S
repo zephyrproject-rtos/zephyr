@@ -113,11 +113,10 @@ z_x86_syscall_entry_stub:
 
 #ifdef CONFIG_SYSCALL_RETURN_HOOK
 	/* The syscall id, read back at exit: a per-CPU stash would be stale after
-	 * a preemption (another thread's syscall) or a migration. The pad keeps
-	 * the fxsave area 16-byte aligned.
+	 * a preemption (another thread's syscall) or a migration.
 	 */
-	pushq	%rax
-	pushq	$0
+	pushq	%rax	/* syscall id, read back at exit; keeps the fxsave area 16-byte aligned */
+	pushq	$0	/* rax: syscall return stash (signal delivery) */
 #endif /* CONFIG_SYSCALL_RETURN_HOOK */
 
 	sti			/* re-enable interrupts */
@@ -185,7 +184,7 @@ _id_ok:
 	je	_skip_z_sig_handle
 
 	/* Store RAX (syscall return value) into privileged stack */
-	movq	%rax, (__struct_x86_ssf_rdi_OFFSET + 8)(%rsp)
+	movq	%rax, (__struct_x86_ssf_rax_OFFSET + 8)(%rsp)
 
 	/* Pass privileged stack to z_sig_handle() */
 	movq	%rsp, %rdi
@@ -223,7 +222,7 @@ _do_sig_restore:
 
 _do_sig_return:
 	/* Restore RAX (syscall return value) from privileged stack */
-	movq	(__struct_x86_ssf_rdi_OFFSET + 8)(%rsp), %rax
+	movq	(__struct_x86_ssf_rax_OFFSET + 8)(%rsp), %rax
 
 _skip_z_sig_handle:
 #endif
@@ -252,7 +251,7 @@ _skip_z_sig_handle:
 	addq	$X86_FXSAVE_SIZE, %rsp
 	popq	%rdi
 #ifdef CONFIG_SYSCALL_RETURN_HOOK
-	addq	$16, %rsp	/* pad + syscall id */
+	addq	$16, %rsp	/* rax stash + syscall id */
 #endif /* CONFIG_SYSCALL_RETURN_HOOK */
 
 #ifdef CONFIG_X86_KPTI

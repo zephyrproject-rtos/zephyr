@@ -68,6 +68,7 @@ GEN_OFFSET_STRUCT(x86_ssf, rdi);
 GEN_ABSOLUTE_SYM(__X86_SSF_SIZEOF, sizeof(struct x86_ssf));
 
 #ifdef CONFIG_SYSCALL_RETURN_HOOK
+GEN_OFFSET_STRUCT(x86_ssf, rax);
 GEN_OFFSET_STRUCT(x86_ssf, syscall_id);
 GEN_ABSOLUTE_SYM(__thread_sig_work_OFFSET,
 		 offsetof(struct k_thread, base.sig.work));
