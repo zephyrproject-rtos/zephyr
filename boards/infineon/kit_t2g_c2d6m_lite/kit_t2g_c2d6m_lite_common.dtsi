@@ -241,3 +241,23 @@ uart9: &scb9 {
 		};
 	};
 };
+
+&smif1 {
+	pinctrl-0 = <&p27_1_smif1_clk &p28_5_smif1_select1 &p28_0_smif1_data0 &p28_3_smif1_data1
+		     &p26_1_smif1_data2 &p26_2_smif1_data3 &p26_0_smif1_data4 &p26_3_smif1_data5
+		     &p28_1_smif1_data6 &p28_4_smif1_data7 &p26_4_smif1_rwds>;
+	pinctrl-names = "default";
+	infineon,mdl-tap = <7>;
+	infineon,sdl-tap = <0 7>;
+	infineon,deselect-cycles = <8>;
+	status = "okay";
+
+	hyperram0: ram@1 {
+		compatible = "infineon,hyperram";
+		reg = <1>;
+		mspi-max-frequency = <160000000>;
+		mspi-hardware-ce-num = <1>;
+		rx-dummy = <13>;
+		memmap-config = <1 0 0x800000 0>;
+	};
+};
