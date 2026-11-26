@@ -214,6 +214,7 @@ static bool start_coap_client(void)
 		return false;
 	}
 
+	ret = -1;
 	ctx.sock = zsock_socket(addr->ai_family, NET_SOCK_DGRAM, protocol);
 	if (ctx.sock < 0) {
 		LOG_ERR("Failed to create UDP socket");
