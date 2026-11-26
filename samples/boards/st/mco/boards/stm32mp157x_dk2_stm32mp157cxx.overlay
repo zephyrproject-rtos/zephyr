@@ -1,0 +1,8 @@
+/*
+ * Copyright (c) 2026 Witekio
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* STM32MP157C-DK2 and STM32MP157F-DK2 share the same board layout */
+#include "stm32mp157x_dk2_stm32mp157fxx.overlay"
