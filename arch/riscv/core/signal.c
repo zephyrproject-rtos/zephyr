@@ -16,6 +16,13 @@ void arch_sig_pre(struct k_thread *thread, void *arg)
 	sig->a0 = esf->a0;
 	sig->s0 = esf->s0;
 	sig->mepc = esf->mepc;
+	/* the call registers: a restart enters the call again with them */
+	sig->t0 = esf->t0;
+	sig->a[0] = esf->a1;
+	sig->a[1] = esf->a2;
+	sig->a[2] = esf->a3;
+	sig->a[3] = esf->a4;
+	sig->a[4] = esf->a5;
 
 	/* Overwrite MEPC to resume execution in arch_sig_trampoline() */
 	esf->mepc = (unsigned long)arch_sig_trampoline;
@@ -32,4 +39,21 @@ void arch_sig_post(struct k_thread *thread, void *arg)
 	esf->a0 = sig->a0;
 	esf->s0 = sig->s0;
 	esf->mepc = sig->mepc;
+	/* t0 still names k_sig_return() for its exit path, which restores it */
+	esf->a1 = sig->a[0];
+	esf->a2 = sig->a[1];
+	esf->a3 = sig->a[2];
+	esf->a4 = sig->a[3];
+	esf->a5 = sig->a[4];
 }
+
+#ifdef CONFIG_SIGNAL
+void arch_sig_restart(struct k_thread *thread, void *arg)
+{
+	struct arch_esf *const esf = arg;
+
+	/* back onto the ecall, with the a0 it was entered with */
+	esf->a0 = thread->base.sig.user.a0_in;
+	esf->mepc -= 4;
+}
+#endif /* CONFIG_SIGNAL */
