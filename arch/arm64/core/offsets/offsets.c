@@ -40,6 +40,10 @@ GEN_ABSOLUTE_SYM(__thread_sig_user_x_OFFSET,
 		 offsetof(struct k_thread, base.sig.user.x));
 GEN_ABSOLUTE_SYM(__thread_sig_user_x0_OFFSET,
 		 offsetof(struct k_thread, base.sig.user.x0));
+GEN_ABSOLUTE_SYM(__thread_sig_user_x0_in_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.x0_in));
+GEN_ABSOLUTE_SYM(__thread_sig_user_x8_OFFSET,
+		 offsetof(struct k_thread, base.sig.user.x8));
 #endif
 
 GEN_NAMED_OFFSET_SYM(_callee_saved_t, x19, x19_x20);

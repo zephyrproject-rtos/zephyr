@@ -99,6 +99,9 @@ struct arch_sig_ctx {
 	 * and restored on the k_sig_return() exit path.
 	 */
 	unsigned long x[10]; /* x19..x28 */
+	unsigned long x8; /* system call number */
+	unsigned long args[5]; /* x1..x5: system call arguments */
+	unsigned long x0_in; /* x0 the system call in progress was entered with */
 };
 
 #ifdef __cplusplus

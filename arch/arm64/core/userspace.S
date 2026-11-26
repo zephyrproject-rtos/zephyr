@@ -114,6 +114,14 @@ SECTION_FUNC(TEXT, z_arm64_do_syscall)
 	ldp	x2, x3, [sp, ___esf_t_x2_x3_OFFSET]
 	ldp	x4, x5, [sp, ___esf_t_x4_x5_OFFSET]
 
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_SIGNAL)
+	/* the return value overwrites x0: kept for a restart (arch_sig_restart()) */
+	get_cpu	x9
+	ldr	x9, [x9, #___cpu_t_current_OFFSET]
+	ldr	x10, =__thread_sig_user_x0_in_OFFSET
+	str	x0, [x9, x10]
+#endif
+
 	/* Use the ESF as SSF */
 	mov	x6, sp
 
@@ -202,6 +210,11 @@ z_sig_return_restore:
 	ldr	x10, =__thread_sig_user_x0_OFFSET
 	ldr	x10, [x9, x10]
 	str	x10, [sp, ___esf_t_x0_x1_OFFSET]
+
+	/* and its call number, which named this return k_sig_return()'s until now */
+	ldr	x10, =__thread_sig_user_x8_OFFSET
+	ldr	x10, [x9, x10]
+	str	x10, [sp, ___esf_t_x8_x9_OFFSET]
 
 	/* restore the callee-saved registers captured when the trampoline was entered */
 	ldr	x10, =__thread_sig_user_x_OFFSET
