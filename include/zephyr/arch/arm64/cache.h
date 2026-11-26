@@ -46,10 +46,9 @@ extern "C" {
 	__asm__ volatile ("dc " op ", %0" :: "r" (val) : "memory");	\
 })
 
-static size_t dcache_line_size;
-
 static ALWAYS_INLINE size_t arch_dcache_line_size_get(void)
 {
+	static size_t dcache_line_size;
 	uint64_t ctr_el0;
 	uint32_t dminline;
 
@@ -281,10 +280,9 @@ static ALWAYS_INLINE void arch_dcache_disable(void)
 	__asm__ volatile ("ic " op ", %0" :: "r" (val) : "memory");	\
 })
 
-static size_t icache_line_size;
-
 static ALWAYS_INLINE size_t arch_icache_line_size_get(void)
 {
+	static size_t icache_line_size;
 	uint64_t ctr_el0;
 	uint32_t iminline;
 
