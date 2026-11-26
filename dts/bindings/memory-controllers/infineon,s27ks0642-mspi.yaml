@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+description: Infineon S27KS0642 64 Mbit HyperRAM on an MSPI bus
+
+compatible: "infineon,s27ks0642"
+
+include: infineon,hyperram-mspi.yaml
