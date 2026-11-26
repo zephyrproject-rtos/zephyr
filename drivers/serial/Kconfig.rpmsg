@@ -6,11 +6,13 @@ config UART_RPMSG
 	depends on RPMSG_SERVICE
 	depends on DT_HAS_RPMSG_UART_ENABLED
 	select SERIAL_HAS_POST_KERNEL_INIT
+	select SERIAL_SUPPORT_INTERRUPT
 	help
 	  Enable uart using RPMSG.
 
 	  This can be used when the application is loaded onto the co-processor
-	  using remoteproc.
+	  using remoteproc. Also enable UART_INTERRUPT_DRIVEN for the serial
+	  shell.
 
 if UART_RPMSG
 
@@ -19,5 +21,24 @@ config UART_RPMSG_RX_BUF_SIZE
 	default 64
 	help
 	  This option can be used to set the size of receive buffer.
+
+config UART_RPMSG_TX_BUF_SIZE
+	int "Size of internal tx buffer"
+	default 64
+	depends on UART_INTERRUPT_DRIVEN
+	help
+	  How many bytes of output can wait to be sent to the host. A larger
+	  value lets the shell or other UART clients write a short burst
+	  without waiting for the link.
+
+config UART_RPMSG_TX_CHUNK_SIZE
+	int "Max bytes per RPMsg TX send"
+	default 32
+	range 1 496
+	depends on UART_INTERRUPT_DRIVEN
+	help
+	  How many bytes are sent to the host in one RPMsg message. Larger
+	  values mean fewer messages. Do not exceed the payload the host
+	  accepts, usually the RPMsg buffer size minus the 16-byte header.
 
 endif # UART_RPMSG
