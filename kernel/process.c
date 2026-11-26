@@ -1277,6 +1277,37 @@ bool z_process_self_is_reserved(void)
 	return process_is_reserved(process_self());
 }
 
+#ifdef CONFIG_SIGNAL
+bool z_process_kill(struct k_process *proc)
+{
+	struct k_thread *t;
+
+	if ((proc == NULL) || process_is_reserved(proc)) {
+		return false;
+	}
+
+	K_SPINLOCK(&process_lock) {
+		if (proc->state != K_PROCESS_ACTIVE) {
+			/* already on its way out: an exiting member takes no kill that would exit
+			 * it again
+			 */
+			K_SPINLOCK_BREAK;
+		}
+		/* killed, whatever a member's exit says meanwhile */
+		proc->state = K_PROCESS_EXITING;
+		proc->wstatus = K_WSTATUS_SIGNALED(K_SIG_KILL);
+		/* the first member back in the kernel ends the process, and with it the others */
+		SYS_DLIST_FOR_EACH_CONTAINER(&proc->threads, t, process_node) {
+			t->base.sig.killed = true;
+			atomic_set(&t->base.sig.work, 1);
+		}
+	}
+	z_sched_kick_all();
+
+	return true;
+}
+#endif /* CONFIG_SIGNAL */
+
 void z_process_exit_signaled(int sig)
 {
 	if (process_is_reserved(process_self())) {

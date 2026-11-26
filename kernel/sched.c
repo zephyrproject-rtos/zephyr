@@ -186,6 +186,13 @@ void z_sched_kick(struct k_thread *thread)
 #endif /* CONFIG_SMP && CONFIG_SCHED_IPI_SUPPORTED */
 }
 
+void z_sched_kick_all(void)
+{
+#if defined(CONFIG_SMP) && defined(CONFIG_SCHED_IPI_SUPPORTED)
+	arch_sched_broadcast_ipi();
+#endif /* CONFIG_SMP && CONFIG_SCHED_IPI_SUPPORTED */
+}
+
 void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key,
 					bool terminate)
 {

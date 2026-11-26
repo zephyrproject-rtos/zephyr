@@ -188,6 +188,9 @@ FUNC_NORETURN void z_process_exit_signaled(int sig);
 /* the calling thread belongs to one of the kernel-reserved processes */
 bool z_process_self_is_reserved(void);
 
+/* a K_SIG_KILL ends every member of @a proc; false for a kernel-reserved process */
+bool z_process_kill(struct k_process *proc);
+
 /*
  * Release-side providers and the number query, implemented by lib/os. The
  * kernel never calls an allocator: it hands memory back to the provider that
@@ -333,6 +336,12 @@ static inline FUNC_NORETURN void z_process_exit_signaled(int sig)
 static inline bool z_process_self_is_reserved(void)
 {
 	return true;
+}
+
+static inline bool z_process_kill(struct k_process *proc)
+{
+	ARG_UNUSED(proc);
+	return false;
 }
 #endif /* CONFIG_PROCESS */
 
@@ -812,6 +821,8 @@ FUNC_NORETURN void z_sig_fault_entry(void);
 FUNC_NORETURN void z_sig_kill_self(void);
 /* interrupt the CPU @a thread runs on, if another, so that it passes its exit path */
 void z_sched_kick(struct k_thread *thread);
+/* interrupt every CPU, so that each passes its exit path */
+void z_sched_kick_all(void);
 /* a signal may be deliverable to tid (its own or its process's) */
 bool z_sig_pending_any(struct k_thread *tid);
 #ifdef CONFIG_PROCESS

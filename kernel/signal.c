@@ -625,6 +625,12 @@ static bool sig_kill_force(k_tid_t tid)
 		/* a kernel thread that blocks it takes it once it unblocks it */
 		return true;
 	}
+#ifdef CONFIG_PROCESS
+	if (z_process_kill(tid->process)) {
+		/* directed at one member or not, it ends the whole process */
+		return true;
+	}
+#endif /* CONFIG_PROCESS */
 	if ((tid->base.user_options & K_USER) == 0U) {
 		if (tid == _current) {
 			/* the return from the system call that sent it ends the thread */
@@ -661,6 +667,11 @@ static void sig_wake(struct k_sig_wake *wake)
 	if ((wake->signo == K_SIG_KILL) && (wake->tid != NULL) && !sig_kill_force(wake->tid)) {
 		return;
 	}
+#ifdef CONFIG_PROCESS
+	if ((wake->signo == K_SIG_KILL) && (wake->tid == NULL)) {
+		(void)z_process_kill(wake->proc);
+	}
+#endif /* CONFIG_PROCESS */
 	if (wake->wait_sig != NULL) {
 		/* the target blocks in a wait signals interrupt: it returns to claim */
 		/*

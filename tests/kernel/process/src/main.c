@@ -1026,6 +1026,42 @@ static void kill_unclaimed_reuse(void)
 		      unclaimed_seen);
 }
 
+/* a kernel thread that lets the kill through, asleep in the kernel: the kill reaches it there */
+static void sleep_child_entry(void *p1, void *p2, void *p3)
+{
+	struct k_sig_set set;
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_sig_emptyset(&set);
+	k_sig_addset(&set, K_SIG_KILL);
+	(void)k_sig_mask(K_SIG_UNBLOCK, &set, NULL);
+	k_sleep(K_SECONDS(10));
+	k_exit(0);
+}
+
+/* K_SIG_KILL ends a process whose member sleeps in the kernel; its exit takes no further signal */
+static void kill_sleeping_member(void)
+{
+	int ws = 0;
+	k_pid_t child = &child_a;
+	struct sys_clone_args args = {
+		.entry = sleep_child_entry,
+		.thread = &child_a,
+		.stack = child_stack_a,
+		.stack_size = STATIC_PROC_STACK_SIZE,
+		.prio = K_LOWEST_APPLICATION_THREAD_PRIO,
+	};
+
+	zassert_ok(sys_clone(&args, NULL));
+	k_msleep(50);
+	zassert_ok(k_kill(child, K_SIG_KILL));
+	zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)), "the sleeping child lives on");
+	zassert_true(K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL), "status 0x%x", ws);
+}
+
 ZTEST(kernel_process, test_kill)
 {
 	int ws = 1;
@@ -1065,6 +1101,8 @@ ZTEST(kernel_process, test_kill)
 	/* the process handle is the leader's handle */
 	zassert_not_equal(elig_recipient, child,
 			  "signal was delivered to the leader, not the eligible thread");
+
+	kill_sleeping_member();
 
 	if (IS_ENABLED(CONFIG_SYS_THREAD)) {
 		kill_unclaimed_reuse();
