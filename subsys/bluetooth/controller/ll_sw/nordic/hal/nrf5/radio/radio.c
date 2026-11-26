@@ -612,7 +612,7 @@ static void last_pdu_end_us_init(uint32_t latency_us)
 
 uint32_t radio_is_done(void)
 {
-	if (NRF_RADIO->HAL_RADIO_TRX_EVENTS_END != 0) {
+	if (NRF_RADIO->EVENTS_END != 0) {
 		/* On packet END event increment last packet end time value.
 		 * Note: this depends on the function being called exactly once
 		 * in the ISR function.
@@ -628,7 +628,11 @@ uint32_t radio_is_done(void)
 #else /* !CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 uint32_t radio_is_done(void)
 {
-	return (NRF_RADIO->HAL_RADIO_TRX_EVENTS_END != 0);
+	if (NRF_RADIO->EVENTS_END != 0) {
+		return 1;
+	}
+
+	return 0U;
 }
 #endif /* !CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 
@@ -643,7 +647,11 @@ uint32_t radio_is_tx_done(void)
 
 uint32_t radio_has_disabled(void)
 {
-	return (NRF_RADIO->EVENTS_DISABLED != 0);
+	if (NRF_RADIO->EVENTS_DISABLED != 0U) {
+		return 1U;
+	}
+
+	return 0U;
 }
 
 uint32_t radio_is_idle(void)
