@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2019 STMicroelectronics
  * Copyright (c) 2019 Centaur Analytics, Inc
+ * Copyright (c) 2026 Witekio
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -40,6 +41,24 @@
 		clk_hse: clk-hse {
 			compatible = "st,stm32-hse-clock";
 			#clock-cells = <0>;
+			status = "disabled";
+		};
+	};
+
+	mcos {
+		mco1: mco1 {
+			compatible = "st,stm32-clock-mco";
+			clocks = <&rcc MCO1CFGR_REG MCOX_ON>,
+				 <&rcc STM32_SRC_HSI MCO1_SEL(MCO1_SEL_HSI)>;
+			clock-names = "clken", "clksel";
+			status = "disabled";
+		};
+
+		mco2: mco2 {
+			compatible = "st,stm32-clock-mco";
+			clocks = <&rcc MCO2CFGR_REG MCOX_ON>,
+				 <&rcc STM32_SRC_HSI MCO2_SEL(MCO2_SEL_HSI)>;
+			clock-names = "clken", "clksel";
 			status = "disabled";
 		};
 	};
