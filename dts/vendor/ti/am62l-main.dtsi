@@ -243,6 +243,8 @@
 		clock-frequency = <DT_FREQ_M(25)>;
 		clocks = <&scmi_clk 277>;
 		reset-capable;
+		ti,assigned-clocks = <&scmi_clk 277>;
+		ti,assigned-clock-parents = <&scmi_clk 274>;
 		status = "disabled";
 	};
 
@@ -252,6 +254,8 @@
 		clock-frequency = <DT_FREQ_M(25)>;
 		clocks = <&scmi_clk 283>;
 		reset-capable;
+		ti,assigned-clocks = <&scmi_clk 283>;
+		ti,assigned-clock-parents = <&scmi_clk 280>;
 		status = "disabled";
 	};
 
