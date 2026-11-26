@@ -112,6 +112,7 @@
 	aliases {
 		buzzer0 = &speaker;
 		die-temp0 = &die_temp;
+		fuel-gauge0 = &bq27220;
 		rtc = &rtc;
 		sw0 = &button_ok;
 		volt-sensor0 = &vref;
@@ -200,6 +201,12 @@ zephyr_udc0: &usb {
 		green-output-current = <50>;
 		blue-output-current = <50>;
 		white-output-current = <150>;
+	};
+
+	bq27220: fuel-gauge@55 {
+		compatible = "ti,bq27220";
+		reg = <0x55>;
+		charge-full-design-microamp-hours = <2100000>;
 	};
 
 	bq25896: charger@6b {
