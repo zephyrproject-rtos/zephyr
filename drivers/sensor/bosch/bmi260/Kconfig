@@ -78,4 +78,14 @@ config SENSOR_BMI260_THREAD_STACK_SIZE
 
 endif # SENSOR_BMI260_TRIGGER_OWN_THREAD
 
+config SENSOR_BMI260_EMUL
+	bool "Emulator for the BMI260"
+	default y
+	depends on SENSOR_BMI260
+	depends on EMUL
+	help
+	  Enable the hardware emulator for the BMI260. Doing so allows
+	  exercising the driver against emulated I2C and SPI buses without real
+	  hardware.
+
 endif # SENSOR_BMI260
