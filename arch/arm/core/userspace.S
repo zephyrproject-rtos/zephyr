@@ -749,6 +749,17 @@ z_syscall_exit_race2:
 
     bx ip
 
+#ifdef CONFIG_SIGNAL
+/*
+ * A thread killed in user mode resumes here, in user mode, and enters the kernel to end.
+ */
+GTEXT(z_sig_fault_entry)
+SECTION_FUNC(TEXT, z_sig_fault_entry)
+    ldr r6, =K_SYSCALL_K_SIG_FAULT
+    svc #_SVC_CALL_SYSTEM_CALL
+    b z_sig_fault_entry
+#endif /* CONFIG_SIGNAL */
+
 /*
  * size_t arch_user_string_nlen(const char *s, size_t maxsize, int *err_arg)
  */
