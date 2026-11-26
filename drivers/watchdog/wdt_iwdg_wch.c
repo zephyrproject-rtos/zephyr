@@ -33,9 +33,15 @@ static int iwdg_wch_install_timeout(const struct device *dev,
 					 const struct wdt_timeout_cfg *config)
 {
 	int prescaler = 0;
-	/* The IWDT is driven by the 128 kHz LSI oscillator with at least a /4 prescaler. */
-	uint32_t lsi_frequency = DT_PROP(DT_NODELABEL(clk_lsi), clock_frequency);
-	uint32_t reload = config->window.max * (lsi_frequency / 1000 / 4);
+	/*
+	 * The IWDG counter clock is SoC dependent and described by the
+	 * clock-frequency property: it is the LSI frequency on SoCs that have
+	 * an LSI oscillator and HSI/1024 on the CH32X035, which has none. The
+	 * minimum prescaler is /4.
+	 */
+	uint32_t iwdg_frequency = DT_INST_PROP(0, clock_frequency);
+	/* Keep the reload 64 bit until the range check below to catch overflows. */
+	uint64_t reload = (uint64_t)config->window.max * iwdg_frequency / 1000 / 4;
 
 	if (config->callback != NULL) {
 		return -ENOTSUP;
