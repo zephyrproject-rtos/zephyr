@@ -40,6 +40,10 @@ GEN_ABSOLUTE_SYM(__thread_sig_user_t0_OFFSET,
 		 offsetof(struct k_thread, base.sig.user.t0));
 #endif
 
+#if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
+GEN_ABSOLUTE_SYM(__thread_sig_killed_OFFSET, offsetof(struct k_thread, base.sig.killed));
+#endif
+
 /* struct _callee_saved member offsets */
 GEN_OFFSET_SYM(_callee_saved_t, sp);
 GEN_OFFSET_SYM(_callee_saved_t, ra);

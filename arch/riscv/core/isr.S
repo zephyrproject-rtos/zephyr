@@ -1178,6 +1178,22 @@ no_reschedule:
 fp_trap_exit:
 #endif
 
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_SIGNAL)
+	/* a killed thread returning to user mode resumes in z_sig_fault_entry() */
+	lr t2, __struct_arch_esf_mstatus_OFFSET(sp)
+	li t1, STATUS_PP
+	and t2, t2, t1
+	bnez t2, 3f
+	lr t0, ___cpu_t_current_OFFSET(s0)
+	li t1, __thread_sig_killed_OFFSET
+	add t0, t0, t1
+	lb t1, 0(t0)
+	beqz t1, 3f
+	la t1, z_sig_fault_entry
+	sr t1, __struct_arch_esf_mepc_OFFSET(sp)
+3:
+#endif /* CONFIG_USERSPACE && CONFIG_SIGNAL */
+
 	/* Restore RV_EPC and MSTATUS registers */
 	lr t0, __struct_arch_esf_mepc_OFFSET(sp)
 	lr t2, __struct_arch_esf_mstatus_OFFSET(sp)
