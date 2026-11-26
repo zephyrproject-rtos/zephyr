@@ -20,6 +20,7 @@ BUILD_ASSERT(K_SIG_NUM_RT >= 0);
 static void block_rt_signals(void);
 static void k_sig_queue_reused_thread_object(void);
 static void k_sig_queue_dead_target(void);
+static void k_sig_queue_kill(void);
 
 static struct k_sig_set rt_sigset;
 
@@ -85,6 +86,7 @@ ZTEST(signal, test_k_sig_queue)
 
 	k_sig_queue_reused_thread_object();
 	k_sig_queue_dead_target();
+	k_sig_queue_kill();
 }
 
 static struct sigqueue_work {
@@ -276,6 +278,54 @@ static void k_sig_queue_dead_target(void)
 		      -ESRCH);
 	zassert_ok(k_sig_queue((k_pid_t)k_current_get(), K_SIG_RTMIN, val));
 	zassert_equal(k_sig_timedwait(&rt_sigset, NULL, K_NO_WAIT), K_SIG_RTMIN);
+}
+
+static ZTEST_BMEM volatile bool kill_spinning;
+
+static void kill_spin_entry(void *arg1, void *arg2, void *arg3)
+{
+	struct k_sig_set mask;
+
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	if (!k_is_user_context()) {
+		zassert_ok(k_sig_emptyset(&mask));
+		zassert_ok(k_sig_addset(&mask, K_SIG_KILL));
+		zassert_ok(k_sig_mask(K_SIG_UNBLOCK, &mask, NULL));
+	}
+	kill_spinning = true;
+	while (true) {
+		if (IS_ENABLED(CONFIG_ARCH_POSIX)) {
+			/* simulated time stands still while every thread runs */
+			k_busy_wait(100);
+		}
+	}
+}
+
+/* K_SIG_KILL ends a thread that never enters the kernel */
+static void k_sig_queue_kill_run(uint32_t options)
+{
+	kill_spinning = false;
+	k_thread_create(&noop_test_thread, noop_test_stack, K_THREAD_STACK_SIZEOF(noop_test_stack),
+			kill_spin_entry, NULL, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO,
+			options, K_NO_WAIT);
+	while (!kill_spinning) {
+		k_msleep(10);
+	}
+	zassert_ok(k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_KILL, (union k_sig_val){0}));
+	zassert_ok(k_thread_join(&noop_test_thread, K_SECONDS(1)), "the spinning thread lives on");
+}
+
+static void k_sig_queue_kill(void)
+{
+	k_sig_queue_kill_run(0);
+#ifdef CONFIG_USERSPACE
+	if (IS_ENABLED(CONFIG_ARCH_HAS_SIGNAL_KILL) && !IS_ENABLED(CONFIG_COVERAGE)) {
+		k_sig_queue_kill_run(K_USER | K_INHERIT_PERMS);
+	}
+#endif
 }
 
 ZTEST(signal, test_noop_signal_handler_kernel)

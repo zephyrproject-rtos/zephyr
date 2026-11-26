@@ -1142,6 +1142,12 @@ config ARCH_HAS_SIGNAL_RESTART
 	  The architecture's arch_sig_restart() makes a user thread issue an interrupted
 	  system call again, so that the call restarts in user mode as it does in kernel mode.
 
+config ARCH_HAS_SIGNAL_KILL
+	bool
+	help
+	  The architecture's interrupt return resumes a user thread that a K_SIG_KILL reached
+	  in z_sig_fault_entry(), so that a thread spinning in user mode ends too.
+
 #
 # Other architecture related options
 #

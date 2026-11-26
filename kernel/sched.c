@@ -166,6 +166,25 @@ void z_yield_testing_only(void)
  * (aborting _current will not return, obviously), which may be after
  * a context switch.
  */
+void z_sched_kick(struct k_thread *thread)
+{
+#if defined(CONFIG_SMP) && defined(CONFIG_SCHED_IPI_SUPPORTED)
+	K_SPINLOCK(&_sched_spinlock) {
+		struct _cpu *cpu = z_smp_thread_active_elsewhere(thread);
+
+		if (cpu != NULL) {
+#ifdef CONFIG_ARCH_HAS_DIRECTED_IPIS
+			arch_sched_directed_ipi(IPI_CPU_MASK(cpu->id));
+#else
+			arch_sched_broadcast_ipi();
+#endif /* CONFIG_ARCH_HAS_DIRECTED_IPIS */
+		}
+	}
+#else
+	ARG_UNUSED(thread);
+#endif /* CONFIG_SMP && CONFIG_SCHED_IPI_SUPPORTED */
+}
+
 void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key,
 					bool terminate)
 {
