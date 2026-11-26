@@ -73,6 +73,9 @@ GEN_ABSOLUTE_SYM(__X86_SSF_SIZEOF, sizeof(struct x86_ssf));
 GEN_ABSOLUTE_SYM(__thread_sig_user_s_OFFSET,
 		 offsetof(struct k_thread, base.sig.user.s));
 #endif /* CONFIG_SYSCALL_RETURN_HOOK */
+#ifdef CONFIG_SIGNAL
+GEN_ABSOLUTE_SYM(__thread_sig_killed_OFFSET, offsetof(struct k_thread, base.sig.killed));
+#endif /* CONFIG_SIGNAL */
 #endif /* CONFIG_USERSPACE */
 
 #endif /* _X86_OFFSETS_INC_ */

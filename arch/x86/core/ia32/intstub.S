@@ -66,6 +66,23 @@
  *
  * void _interrupt_enter(void *isr, void *isr_param);
  */
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_SIGNAL)
+/* a killed thread returning to user mode resumes in z_sig_fault_entry(); clobbers EAX */
+.macro SIG_KILL_REDIRECT
+	testb	$0x3, 28(%esp)
+	jz	1f
+	movl	$_kernel, %eax
+	movl	_kernel_offset_to_current(%eax), %eax
+	cmpb	$0, __thread_sig_killed_OFFSET(%eax)
+	je	1f
+	movl	$z_sig_fault_entry, 24(%esp)
+1:
+.endm
+#else
+.macro SIG_KILL_REDIRECT
+.endm
+#endif /* CONFIG_USERSPACE && CONFIG_SIGNAL */
+
 SECTION_FUNC(TEXT, _interrupt_enter)
 	/*
 	 * Note that the processor has pushed both the EFLAGS register
@@ -349,6 +366,7 @@ __sh_stk_out_reschedule:
 #endif /* CONFIG_LAZY_FPU_SHARING */
 
 	/* Restore volatile registers and return to the interrupted thread */
+	SIG_KILL_REDIRECT
 	popl	%ebx
 	popl	%edi
 	popl	%ebp
@@ -406,6 +424,7 @@ __sh_stk_out_no_reschedule:
 	 */
 
 nestedInterrupt:
+	SIG_KILL_REDIRECT
 	popl	%ebx
 	popl	%edi
 	popl	%ebp
