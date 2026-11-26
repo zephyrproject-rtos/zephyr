@@ -282,6 +282,15 @@
 			status = "disabled";
 		};
 
+		hash: crypto@4c002000 {
+			compatible = "st,stm32-hash";
+			reg = <0x4c002000 0x400>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 5)>;
+			resets = <&rctl STM32_RESET(AHB3, 5)>;
+			interrupts = <106 0>;
+			status = "disabled";
+		};
+
 		crc2: crc@4c004000 {
 			compatible = "st,stm32-crc";
 			reg = <0x4c004000 0x1000>;
