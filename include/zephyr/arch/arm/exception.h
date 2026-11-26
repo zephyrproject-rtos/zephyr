@@ -42,6 +42,10 @@ struct arch_sig_ctx {
 	 * exit path.
 	 */
 	unsigned long s[8]; /* r4..r11 */
+	unsigned long args[4]; /* r0..r3 the interrupted system call was entered with */
+	unsigned long restart; /* the interrupted system call is dispatched again */
+	unsigned long args_in[4]; /* r0..r3 the system call in progress was entered with */
+	unsigned long redispatch; /* the system call in progress is dispatched again */
 };
 
 #ifdef __cplusplus
