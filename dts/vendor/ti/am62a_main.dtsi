@@ -113,6 +113,12 @@
 		gpio-map-pass-thru = <0x0 0x1>;
 	};
 
+	main_rti_clk: main-rti-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <DT_FREQ_M(3)>;
+		#clock-cells = <0>;
+	};
+
 	main_padcfg0: syscon@f0000 {
 		compatible = "ti,control-module";
 		reg = <0xf0000 DT_SIZE_K(32)>;
@@ -300,6 +306,7 @@
 		compatible = "ti,j7-rti-wdt";
 		reg = <0xe000000 0x100>;
 		clock-frequency = <DT_FREQ_M(3)>;
+		clocks = <&main_rti_clk>;
 		power-domains = <&rti0_pd>;
 		status = "disabled";
 	};
@@ -308,6 +315,7 @@
 		compatible = "ti,j7-rti-wdt";
 		reg = <0xe010000 0x100>;
 		clock-frequency = <DT_FREQ_M(3)>;
+		clocks = <&main_rti_clk>;
 		power-domains = <&rti1_pd>;
 		status = "disabled";
 	};
@@ -316,6 +324,7 @@
 		compatible = "ti,j7-rti-wdt";
 		reg = <0xe020000 0x100>;
 		clock-frequency = <DT_FREQ_M(3)>;
+		clocks = <&main_rti_clk>;
 		power-domains = <&rti2_pd>;
 		status = "disabled";
 	};
@@ -324,6 +333,7 @@
 		compatible = "ti,j7-rti-wdt";
 		reg = <0xe030000 0x100>;
 		clock-frequency = <DT_FREQ_M(3)>;
+		clocks = <&main_rti_clk>;
 		power-domains = <&rti3_pd>;
 		status = "disabled";
 	};
