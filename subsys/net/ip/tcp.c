@@ -758,6 +758,27 @@ static void tcp_send_queue_flush(struct tcp *conn)
 	}
 }
 
+/* Clear the pointers that connections in the middle of their handshake keep
+ * to a listening connection that is being released. Called with tcp_lock held.
+ */
+static void tcp_conn_clear_accepted(struct tcp *accepted_conn)
+{
+	struct tcp *conn;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&tcp_conns, conn, next) {
+		k_mutex_lock(&conn->lock, K_FOREVER);
+
+		/* A connection is on the list before it gets its context */
+		if (conn->context != NULL &&
+		    net_context_get_state(conn->context) != NET_CONTEXT_LISTENING &&
+		    conn->accepted_conn == accepted_conn) {
+			conn->accepted_conn = NULL;
+		}
+
+		k_mutex_unlock(&conn->lock);
+	}
+}
+
 static void tcp_conn_release(struct k_work *work)
 {
 	struct tcp *conn = CONTAINER_OF(work, struct tcp, conn_release);
@@ -774,6 +795,17 @@ static void tcp_conn_release(struct k_work *work)
 	 */
 	while ((pkt = k_fifo_get(&conn->recv_data, K_NO_WAIT)) != NULL) {
 		tcp_pkt_unref(pkt);
+	}
+
+	if (net_context_get_state(conn->context) == NET_CONTEXT_LISTENING) {
+		/* The context stops referring to the listener under the same
+		 * lock, so that tcp_recv() cannot set a pointer to it after
+		 * the existing ones were cleared.
+		 */
+		k_mutex_lock(&tcp_lock, K_FOREVER);
+		conn->context->tcp = NULL;
+		tcp_conn_clear_accepted(conn);
+		k_mutex_unlock(&tcp_lock);
 	}
 
 	k_mutex_lock(&conn->lock, K_FOREVER);
@@ -2106,6 +2138,21 @@ static void tcp_conn_ref(struct tcp *conn)
 	NET_DBG("conn: %p, ref_count: %d", conn, ref_count);
 }
 
+/* Take a reference to a connection, unless it is already about to be released */
+static bool tcp_conn_ref_unless_released(struct tcp *conn)
+{
+	atomic_val_t ref_count;
+
+	do {
+		ref_count = atomic_get(&conn->ref_count);
+		if (ref_count == 0) {
+			return false;
+		}
+	} while (!atomic_cas(&conn->ref_count, ref_count, ref_count + 1));
+
+	return true;
+}
+
 static struct tcp *tcp_conn_alloc(void)
 {
 	struct tcp *conn = NULL;
@@ -2274,15 +2321,41 @@ static enum net_verdict tcp_recv(struct net_conn *net_conn,
 	th = th_get(pkt);
 
 	if (th_flags(th) & SYN && !(th_flags(th) & ACK)) {
-		struct tcp *conn_old = ((struct net_context *)user_data)->tcp;
+		struct net_context *listen_ctx = user_data;
+		struct tcp *conn_old;
+
+		/* A listening connection is released under tcp_lock. The
+		 * reference keeps it and its context from being released,
+		 * and used for another listener, until the new connection
+		 * points to it.
+		 */
+		k_mutex_lock(&tcp_lock, K_FOREVER);
+		conn_old = listen_ctx->tcp;
+		if (conn_old != NULL && !tcp_conn_ref_unless_released(conn_old)) {
+			conn_old = NULL;
+		}
+		k_mutex_unlock(&tcp_lock);
 
 		conn = tcp_conn_new(pkt);
 		if (!conn) {
 			NET_ERR("Cannot allocate a new TCP connection");
+			if (conn_old != NULL) {
+				(void)tcp_conn_unref(conn_old);
+			}
+
 			goto in;
 		}
 
-		conn->accepted_conn = conn_old;
+		/* Without a listener the connection is closed once the
+		 * handshake is done.
+		 */
+		if (conn_old != NULL) {
+			k_mutex_lock(&tcp_lock, K_FOREVER);
+			conn->accepted_conn = conn_old;
+			k_mutex_unlock(&tcp_lock);
+
+			(void)tcp_conn_unref(conn_old);
+		}
 	}
 in:
 	if (conn) {
