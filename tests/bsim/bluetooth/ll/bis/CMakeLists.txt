@@ -17,6 +17,9 @@ else()
   )
 endif()
 
+add_subdirectory(${ZEPHYR_BASE}/tests/bsim/babblekit babblekit)
+target_link_libraries(app PRIVATE babblekit)
+
 zephyr_include_directories(
   ${ZEPHYR_BASE}
   ${BSIM_COMPONENTS_PATH}/libUtilv1/src/
