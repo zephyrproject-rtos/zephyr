@@ -282,6 +282,12 @@
 			gclkperiph-src = "gclk0";
 			gclkperiph-en = <1>;
 		};
+
+		tcc1 {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_TCC1>;
+			gclkperiph-src = "gclk0";
+			gclkperiph-en = <1>;
+		};
 	};
 
 	mclkdomain: mclkdomain {
@@ -336,6 +342,11 @@
 			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_TCC7>;
 			mclk-en = <1>;
 		};
+
+		tcc1 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_TCC1>;
+			mclk-en = <1>;
+		};
 	};
 };
 
@@ -371,6 +382,13 @@
 	#pwm-cells = <3>;
 	pinctrl-0 = <&tcc7_pwm_default>;
 	pinctrl-names = "default";
+	max-bit-width = <32>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+&tcc1 {
+	compatible = "microchip,tcc-g1-counter";
 	max-bit-width = <32>;
 	prescaler = <64>;
 	status = "okay";
