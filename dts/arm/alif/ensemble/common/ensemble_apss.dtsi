@@ -8,6 +8,10 @@
 #include <freq.h>
 
 / {
+	chosen {
+		zephyr,primary-cpu = &cpu0;
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
