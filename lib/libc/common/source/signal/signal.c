@@ -39,6 +39,11 @@ void (*signal(int sig, void (*func)(int)))(int)
 		act.handler = (k_sig_handler_t)func;
 	}
 
+	if ((func != SIG_DFL) && (func != SIG_IGN)) {
+		/* a handler installed here restarts the calls it interrupts */
+		act.flags = K_SIG_SA_RESTART;
+	}
+
 	/* ISO C dispositions carry no mask */
 	k_sig_emptyset(&act.mask);
 
