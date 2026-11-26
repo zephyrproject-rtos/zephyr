@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+# Properties common to all Infineon SMIF versions
+
+include: [mspi-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+    description: |
+      The core registers, named "core", and the XIP window of the core,
+      named "memmap". SMIF v4 adds the remapping bridge registers, named
+      "bridge".
+
+  reg-names:
+    required: true
+
+  interrupts:
+    required: true
+
+  packet-data-limit:
+    default: 65536
+    description: |
+      The TX_COUNT and RX_COUNT commands carry a 16-bit count, so a packet
+      moves at most 65536 bytes.
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  infineon,data-select:
+    type: array
+    default: [0, 0]
+    enum: [0, 1, 2, 3]
+    description: |
+      Data lines used by the device on each chip select, indexed by chip
+      select (DEVICE.CTL.DATA_SEL). 0: lines 0-7, for any width. 1: lines 2
+      and 3, single or dual. 2: lines 4-7, up to quad. 3: lines 6 and 7,
+      single or dual.
+
+  infineon,merge-timeout:
+    type: array
+    default: [0, 0]
+    enum: [0, 1, 16, 256, 4096, 65536]
+    description: |
+      XIP transfer merging on each chip select, indexed by chip select
+      (DEVICE.CTL.MERGE_EN and MERGE_TIMEOUT). An XIP access that continues
+      the previous one within this many memory clock cycles is served
+      without a new command, address and dummy phase. 0 disables merging.
+      MMIO transfers wait behind a merged transfer until it times out.
+
+  infineon,ddr-byte-order:
+    type: array
+    default: [0, 0]
+    enum: [0, 1]
+    description: |
+      Order of the two bytes of each octal DDR word on the device on each
+      chip select, indexed by chip select. 0: the high byte goes first, as in
+      HyperBus; this is the order SMIF uses. 1: the byte at the lower address
+      goes first, as in JEDEC xSPI. With 1, data read with a command other
+      than the device's read-command (identification, registers, SFDP) is
+      reordered, while memory data keeps the SMIF order that XIP uses. A
+      device with 1 needs read-command.
+
+  infineon,deselect-cycles:
+    type: int
+    default: 1
+    enum: [1, 2, 3, 4, 5, 6, 7, 8]
+    description: |
+      Minimum time the chip select stays deasserted between two transfers,
+      in memory clock cycles. The default is the hardware reset value.
