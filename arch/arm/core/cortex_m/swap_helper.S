@@ -357,6 +357,27 @@ SECTION_FUNC(TEXT, z_arm_pendsv)
     pop {r2, lr}
 #endif /* CONFIG_BUILTIN_STACK_GUARD */
 
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_SIGNAL) && \
+	defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
+    /* a killed thread returning to user mode resumes in z_sig_fault_entry(), not in an IT block */
+    ldr r0, [r2, #_thread_offset_to_mode]
+    tst r0, #1
+    beq 1f
+    ldr r0, =__thread_sig_killed_OFFSET
+    ldrb r0, [r2, r0]
+    cmp r0, #0
+    beq 1f
+    mrs r1, PSP
+    ldr r0, =z_sig_fault_entry
+    bic r0, r0, #1
+    str r0, [r1, #24]
+    ldr r0, [r1, #28]
+    bic r0, r0, #0x06000000
+    bic r0, r0, #0xfc00
+    str r0, [r1, #28]
+1:
+#endif
+
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
     /* Register the context switch */
     push {r0, lr}
