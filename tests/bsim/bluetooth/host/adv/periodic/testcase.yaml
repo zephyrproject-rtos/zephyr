@@ -22,3 +22,8 @@ tests:
       bsim_exe_name: tests_bsim_bluetooth_host_adv_periodic_prj_long_data_conf
     extra_args:
       EXTRA_CONF_FILE=prj_long_data.conf
+  bluetooth.host.adv.periodic.long_data.chains:
+    harness_config:
+      bsim_exe_name: tests_bsim_bluetooth_host_adv_periodic_prj_long_data_chains_conf
+    extra_args:
+      EXTRA_CONF_FILE=prj_long_data.conf;overlay-chains.conf
