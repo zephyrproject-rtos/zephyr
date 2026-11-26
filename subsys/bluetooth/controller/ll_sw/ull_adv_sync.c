@@ -669,6 +669,16 @@ uint8_t ll_adv_sync_set_info_transfer(uint16_t conn_handle, uint16_t service_dat
 		return BT_HCI_ERR_CMD_DISALLOWED;
 	}
 
+	/* Periodic advertising can be enabled before the train starts
+	 * (Core v7.0, Vol 4, Part E, 7.8.63). Until then there is no
+	 * periodic advertising event to reference in LL_PERIODIC_SYNC_IND
+	 * and the auxiliary PDU may not exist. Reject Set Info Transfer
+	 * (Vol 4, Part E, 7.8.90) in this state.
+	 */
+	if (!sync->is_started) {
+		return BT_HCI_ERR_CMD_DISALLOWED;
+	}
+
 	/* Call llcp to start LLCP_PERIODIC_SYNC_IND */
 	return ull_cp_periodic_sync(conn, NULL, sync, service_data);
 }
