@@ -5,6 +5,18 @@ config WDT_TI_RTI
 	bool "Watchdog Driver for TI K3"
 	default y
 	depends on DT_HAS_TI_J7_RTI_WDT_ENABLED
+	select CLOCK_CONTROL
+	select CLOCK_CONTROL_FIXED_RATE_CLOCK if DT_HAS_FIXED_CLOCK_ENABLED
 	select HAS_WDT_DISABLE_AT_BOOT
 	help
 	  Enable support for K3 Watchdog timer (RTI module) available in the K3 generation of processors.
+
+config WDT_TI_RTI_INIT_PRIORITY
+	int "TI K3 RTI watchdog init priority"
+	depends on WDT_TI_RTI
+	default 70 if ARM_SCMI_OPTEE_TRANSPORT
+	default KERNEL_INIT_PRIORITY_DEFAULT
+	help
+	  Initialization priority of the TI K3 RTI watchdog driver. It must be
+	  greater than the priority of its clock controller, such as
+	  CLOCK_CONTROL_SCMI_INIT_PRIORITY.
