@@ -777,7 +777,9 @@ Serial
   registers only on nodes compatible with :dtcompatible:`ti,am654-uart`. Out-of-tree TI K3 UART
   nodes that list only ``"ns16550"`` must list ``"ti,am654-uart"`` before it. Otherwise the driver
   no longer selects UART 16x mode in MDR1, so a UART the bootloader did not set up stays disabled.
-  (:github:`127279`)
+  They also need it for the TI K3 auto RTS/CTS flow control. On a TI K3 node, ``hw-flow-control``
+  or :c:enumerator:`UART_CFG_FLOW_CTRL_RTS_CTS` now makes the transmitter honour CTS: mux and wire
+  the RTS and CTS pins, or disable flow control. (:github:`127279`)
 
 SPI
 ===
