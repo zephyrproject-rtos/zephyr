@@ -15,6 +15,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/shell/shell.h>
+#include <zephyr/shell/shell_string_conv.h>
 #include <zephyr/sys/util.h>
 
 #ifdef CONFIG_FLASH_SHELL_TEST_COMMANDS
@@ -779,6 +780,213 @@ static int cmd_load(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
+/*
+ * flash mem_read and flash mem_write move data between a flash device and RAM.
+ * The RAM side must lie inside the zephyr,staging-ram chosen region, so the mem_read
+ * and mem_write are not built when a board does not define it.
+ */
+#define FLASH_SHELL_HAS_RAM_REGION DT_HAS_CHOSEN(zephyr_staging_ram)
+
+#if FLASH_SHELL_HAS_RAM_REGION
+
+struct flash_shell_ram_region {
+	uintptr_t base;
+	size_t size;
+};
+
+static const struct flash_shell_ram_region flash_shell_ram_regions[] = {
+#if DT_HAS_CHOSEN(zephyr_staging_ram)
+	{
+		.base = (uintptr_t)DT_REG_ADDR(DT_CHOSEN(zephyr_staging_ram)),
+		.size = (size_t)DT_REG_SIZE(DT_CHOSEN(zephyr_staging_ram)),
+	},
+#endif
+};
+
+#define FLASH_SHELL_REGIONS_OVERLAP(a_base, a_size, b_base, b_size)                                \
+	(((uint64_t)(a_base) < ((uint64_t)(b_base) + (uint64_t)(b_size))) &&                       \
+	 ((uint64_t)(b_base) < ((uint64_t)(a_base) + (uint64_t)(a_size))))
+
+#if DT_HAS_CHOSEN(zephyr_staging_ram) && DT_HAS_CHOSEN(zephyr_sram)
+BUILD_ASSERT(!FLASH_SHELL_REGIONS_OVERLAP(DT_REG_ADDR(DT_CHOSEN(zephyr_staging_ram)),
+					  DT_REG_SIZE(DT_CHOSEN(zephyr_staging_ram)),
+					  DT_REG_ADDR(DT_CHOSEN(zephyr_sram)),
+					  DT_REG_SIZE(DT_CHOSEN(zephyr_sram))),
+	     "zephyr,staging-ram must not overlap zephyr,sram");
+#endif
+
+static bool shell_addr_in_region(uintptr_t addr, size_t len, uintptr_t base, size_t region_len)
+{
+	if (len == 0U || len > region_len || addr < base) {
+		return false;
+	}
+
+	return (addr - base) <= (region_len - len);
+}
+
+static bool flash_shell_ram_range_ok(uintptr_t addr, size_t len)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(flash_shell_ram_regions); i++) {
+		if (shell_addr_in_region(addr, len, flash_shell_ram_regions[i].base,
+					 flash_shell_ram_regions[i].size)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static int flash_shell_parse_ram_range(const struct shell *sh, const char *addr_str,
+				       const char *size_str, uintptr_t *addr, size_t *size)
+{
+	unsigned long long addr_val;
+	unsigned long long size_val;
+	int err = 0;
+
+	addr_val = shell_strtoull(addr_str, 0, &err);
+	if (err != 0 || (unsigned long long)(uintptr_t)addr_val != addr_val) {
+		shell_error(sh, "Invalid RAM address: %s", addr_str);
+		return -EINVAL;
+	}
+
+	err = 0;
+	size_val = shell_strtoull(size_str, 0, &err);
+	if (err != 0 || size_val == 0ULL || (unsigned long long)(size_t)size_val != size_val) {
+		shell_error(sh, "Invalid size: %s", size_str);
+		return -EINVAL;
+	}
+
+	*addr = (uintptr_t)addr_val;
+	*size = (size_t)size_val;
+
+	return 0;
+}
+
+static int flash_shell_check_ram_range(const struct shell *sh, uintptr_t addr, size_t len)
+{
+	if (!flash_shell_ram_range_ok(addr, len)) {
+		shell_error(sh, "RAM range 0x%lx + 0x%zx is outside the allowed regions",
+			    (unsigned long)addr, len);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int cmd_mem_read(const struct shell *sh, size_t argc, char *argv[])
+{
+	const struct device *flash_dev;
+	uint32_t flash_off;
+	uintptr_t ram_addr;
+	size_t size;
+	int ret;
+
+	ret = parse_helper(sh, &argc, &argv, &flash_dev, &flash_off);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (argc < 4) {
+		shell_error(sh,
+			    "Usage: flash mem_read [<device>] <flash_offset> <ram_addr> <size>");
+		return -EINVAL;
+	}
+
+	ret = flash_shell_parse_ram_range(sh, argv[2], argv[3], &ram_addr, &size);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = flash_shell_check_ram_range(sh, ram_addr, size);
+	if (ret != 0) {
+		return ret;
+	}
+
+	shell_print(sh, "Reading %zu bytes from flash 0x%x to RAM 0x%lx", size, flash_off,
+		    (unsigned long)ram_addr);
+
+	ret = flash_read(flash_dev, flash_off, (void *)ram_addr, size);
+	if (ret != 0) {
+		shell_error(sh, "Read failed, code %d", ret);
+		return ret;
+	}
+
+	shell_print(sh, "Read %zu bytes to RAM 0x%lx", size, (unsigned long)ram_addr);
+
+	return 0;
+}
+
+static int cmd_mem_write(const struct shell *sh, size_t argc, char *argv[])
+{
+	const struct device *flash_dev;
+	struct flash_pages_info info;
+	uint32_t flash_off;
+	uintptr_t ram_addr;
+	size_t size;
+	size_t write_len;
+	int ret;
+
+	ret = parse_helper(sh, &argc, &argv, &flash_dev, &flash_off);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (argc < 4) {
+		shell_error(sh,
+			    "Usage: flash mem_write [<device>] <flash_offset> <ram_addr> <size>");
+		return -EINVAL;
+	}
+
+	ret = flash_shell_parse_ram_range(sh, argv[2], argv[3], &ram_addr, &size);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = flash_get_page_info_by_offs(flash_dev, flash_off, &info);
+	if (ret != 0) {
+		shell_error(sh, "Could not get page info, code %d", ret);
+		return ret;
+	}
+
+	if ((flash_off % info.size) != 0U) {
+		shell_error(sh, "Flash offset 0x%x is not aligned to page size %zu", flash_off,
+			    info.size);
+		return -EINVAL;
+	}
+
+	if (size > (SIZE_MAX - (info.size - 1U))) {
+		shell_error(sh, "Invalid size: %s", argv[3]);
+		return -EINVAL;
+	}
+
+	/* Whole pages are written; the pad bytes live in RAM right after the data. */
+	write_len = ROUND_UP(size, info.size);
+
+	ret = flash_shell_check_ram_range(sh, ram_addr, write_len);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (write_len > size) {
+		memset((void *)(ram_addr + size), 0xff, write_len - size);
+	}
+
+	shell_print(sh, "Writing %zu bytes from RAM 0x%lx to flash 0x%x", write_len,
+		    (unsigned long)ram_addr, flash_off);
+
+	ret = flash_write(flash_dev, flash_off, (const void *)ram_addr, write_len);
+	if (ret != 0) {
+		shell_error(sh, "Write failed, code %d", ret);
+		return ret;
+	}
+
+	shell_print(sh, "Wrote %zu bytes (data %zu, page %zu)", write_len, size, info.size);
+
+	return 0;
+}
+
+#endif /* FLASH_SHELL_HAS_RAM_REGION */
+
 static int cmd_page_info(const struct shell *sh, size_t argc, char *argv[])
 {
 	const struct device *flash_dev;
@@ -912,6 +1120,20 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(write, &dsub_device_name, HELP_WRITE, cmd_write, 4, BUF_ARRAY_CNT),
 	SHELL_CMD_ARG(load, &dsub_device_name, HELP_LOAD, cmd_load, 3, 1),
 	SHELL_CMD_ARG(page_info, &dsub_device_name, HELP_PAGE_INFO, cmd_page_info, 2, 1),
+
+#if FLASH_SHELL_HAS_RAM_REGION
+#define HELP_MEM_READ                                                                              \
+	SHELL_HELP("Read flash data into a RAM region",                                            \
+		   "[<device>] <flash_offset> <ram_addr> <size>\n"                                 \
+		   "ram_addr must be inside zephyr,staging-ram")
+#define HELP_MEM_WRITE                                                                             \
+	SHELL_HELP("Write data from a RAM region to flash",                                        \
+		   "[<device>] <flash_offset> <ram_addr> <size>\n"                                 \
+		   "ram_addr must be inside zephyr,staging-ram")
+
+	SHELL_CMD_ARG(mem_read, &dsub_device_name, HELP_MEM_READ, cmd_mem_read, 4, 1),
+	SHELL_CMD_ARG(mem_write, &dsub_device_name, HELP_MEM_WRITE, cmd_mem_write, 4, 1),
+#endif
 
 #if DT_HAS_COMPAT_STATUS_OKAY(fixed_partitions)
 #define HELP_PARTITIONS SHELL_HELP("Get partitionsformation", "")
