@@ -20,7 +20,7 @@ LOG_MODULE_REGISTER(counter_mchp_tcc_g1, CONFIG_COUNTER_LOG_LEVEL);
 #define TCC_SYNCHRONIZATION_TIMEOUT_IN_US (5U)
 #define TCC_CTRLB_TIMEOUT_IN_US           (5U)
 #define DELAY_US                          (1U)
-#define COMPARE_IRQ_LINE_MAX              (6U)
+#define COMPARE_IRQ_LINE_MAX              (8U)
 
 enum channels {
 	CHANNEL0 = 0,
@@ -738,6 +738,22 @@ static inline void counter_mchp_irq_6_handle(const struct device *const dev)
 	counter_mchp_channel_irq_handle(dev, 5);
 }
 #endif /* CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH */
+
+/* Wrapper for channel 6 compare (alarm) interrupt.
+ * This is mapped to irq-7 (channel 6 IRQ).
+ */
+static inline void counter_mchp_irq_7_handle(const struct device *const dev)
+{
+		counter_mchp_channel_irq_handle(dev, 6);
+}
+
+/* Wrapper for channel 7 compare (alarm) interrupt.
+ * This is mapped to irq-8 (channel 7 IRQ).
+ */
+static inline void counter_mchp_irq_8_handle(const struct device *const dev)
+{
+		counter_mchp_channel_irq_handle(dev, 7);
+}
 
 static DEVICE_API(counter, counter_mchp_api) = {
 	.start = counter_mchp_start,
