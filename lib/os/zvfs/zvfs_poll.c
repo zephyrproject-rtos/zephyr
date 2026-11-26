@@ -21,7 +21,7 @@ bool net_socket_is_tls(void *obj);
 #define ZVFS_POLL_EVENTS_MAX \
 	(CONFIG_ZVFS_POLL_MAX + MIN(CONFIG_ZVFS_POLL_MAX, CONFIG_ZVFS_POLL_EXTRA_EVENTS))
 
-int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
+int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, bool restart)
 {
 	bool retry;
 	int ret = 0;
@@ -37,7 +37,7 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 	const struct fd_op_vtable *offl_vtable = NULL;
 	void *offl_ctx = NULL;
 
-	end = sys_timepoint_calc(timeout);
+	end = z_sig_deadline(timeout);
 
 	pev = poll_events;
 	for (pfd = fds, i = nfds; i--; pfd++) {
@@ -112,15 +112,21 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 
 	do {
 		unsigned long token;
+		bool interrupted = !z_sig_pend_begin(&token);
 
-		if (!z_sig_pend_begin(&token)) {
-			errno = EINTR;
-			return -1;
+		if (!interrupted) {
+			ret = k_poll(poll_events, pev - poll_events, timeout);
+			interrupted = z_sig_pend_end(token);
 		}
-		ret = k_poll(poll_events, pev - poll_events, timeout);
-		if (z_sig_pend_end(token)) {
-			errno = EINTR;
-			return -1;
+		if (interrupted) {
+			if (!z_sig_interrupted(token, restart, end)) {
+				errno = EINTR;
+				return -1;
+			}
+			/* a kernel thread's handler ran: wait again */
+			timeout = sys_timepoint_timeout(end);
+			retry = true;
+			continue;
 		}
 		/* EAGAIN when timeout expired, EINTR when cancelled (i.e. EOF) */
 		if (ret != 0 && ret != -EAGAIN && ret != -EINTR) {
@@ -193,7 +199,7 @@ int z_impl_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout)
 		timeout = K_MSEC(poll_timeout);
 	}
 
-	return zvfs_poll_internal(fds, nfds, timeout);
+	return zvfs_poll_internal(fds, nfds, timeout, IS_ENABLED(CONFIG_ZVFS_POLL_RESTART));
 }
 
 #ifdef CONFIG_USERSPACE

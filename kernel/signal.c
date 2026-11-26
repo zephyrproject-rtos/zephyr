@@ -363,6 +363,7 @@ void z_sig_thread_drop(struct k_thread *tid)
 		atomic_clear(&tid->base.sig.pending);
 		atomic_clear(&tid->base.sig.delivered);
 	}
+	tid->base.sig.restart = Z_SIG_RESTART_NONE;
 }
 
 /* tid has signo unblocked and its action, explicit or default, is to ignore it */
@@ -388,6 +389,11 @@ bool z_sig_interrupts(void)
 {
 	struct k_sig_set pend;
 	struct k_sig_action action;
+
+	if (_current->base.sig.handling) {
+		/* handlers run in series: a call one makes waits for nothing to be delivered */
+		return false;
+	}
 
 	K_SPINLOCK(k_sig_lock) {
 		z_sig_pending_unlocked(&pend, _current);
@@ -465,6 +471,61 @@ bool z_sig_pend_end(unsigned long token)
 	return ((unsigned long)atomic_get(&ctx->delivered) != token) || z_sig_interrupts();
 }
 
+bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end)
+{
+	struct k_sig_ctx *const ctx = &_current->base.sig;
+
+	BUILD_ASSERT(sizeof(end) <= sizeof(ctx->deadline));
+
+	if (ctx->handling) {
+		return false;
+	}
+
+#ifdef CONFIG_USERSPACE
+	if (k_is_in_user_syscall()) {
+		/* the return to user mode delivers the signal and decides */
+		memcpy(&ctx->deadline, &end, sizeof(end));
+		ctx->restart = restart ? Z_SIG_RESTART_EINTR : Z_SIG_RESTART_EINTR_ONLY;
+		atomic_set(&ctx->work, 1);
+		return false;
+	}
+#endif /* CONFIG_USERSPACE */
+
+	ARG_UNUSED(end);
+
+	/* a kernel thread runs the handler here, unless a system call of its wait already did */
+	if ((unsigned long)atomic_get(&ctx->delivered) == token) {
+		z_syscall_sig_check_slow();
+	}
+	if ((unsigned long)atomic_get(&ctx->delivered) == token) {
+		/* no handler ran: wait on, unless the signal cannot be delivered here */
+		return !z_sig_interrupts();
+	}
+
+	return restart && ((ctx->action.flags & K_SIG_SA_RESTART) != 0);
+}
+
+bool z_sig_restarting(void)
+{
+	struct k_sig_ctx *const ctx = &_current->base.sig;
+
+	return (ctx->restart == Z_SIG_RESTART_CALL) && !ctx->handling;
+}
+
+k_timepoint_t z_sig_deadline(k_timeout_t timeout)
+{
+	k_timepoint_t end;
+
+	if (z_sig_restarting()) {
+		memcpy(&end, &_current->base.sig.deadline, sizeof(end));
+	} else {
+		end = sys_timepoint_calc(timeout);
+	}
+
+	return end;
+}
+
+/* the thread a queued signal reaches, if it is in a wait that signal interrupts */
 static void z_sig_interrupt_target(k_tid_t tid, int signo)
 {
 	if (k_sig_ismember(&tid->base.sig.mask, signo) == 0) {
@@ -602,6 +663,33 @@ int z_vrfy_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 #include <zephyr/syscalls/k_sig_queue_mrsh.c>
 #endif
 
+static bool sig_set_empty(const struct k_sig_set *set)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(set->sig); i++) {
+		if (set->sig[i] != 0UL) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/* the wait fails with -EINTR: a signal is due, or was delivered since @a token */
+static bool sig_timedwait_interrupted(unsigned long *token, bool restart, k_timepoint_t end)
+{
+	if (!z_sig_interrupts() &&
+	    ((unsigned long)atomic_get(&_current->base.sig.delivered) == *token)) {
+		return false;
+	}
+	if (z_sig_interrupted(*token, restart, end)) {
+		/* a kernel thread's handler ran: it waits on */
+		*token = (unsigned long)atomic_get(&_current->base.sig.delivered);
+		return false;
+	}
+
+	return true;
+}
+
 int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_info *ZRESTRICT info,
 			   k_timeout_t timeout)
 {
@@ -613,11 +701,13 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 	__ASSERT_NO_MSG(!k_is_in_isr());
 
 	int ret = -EAGAIN;
-	const unsigned long token = (unsigned long)atomic_get(&_current->base.sig.delivered);
+	unsigned long token = (unsigned long)atomic_get(&_current->base.sig.delivered);
 	uint8_t pos = UINT8_MAX;
 	k_tid_t const tid = _current;
 	int self = (int)(intptr_t)tid;
-	k_timepoint_t end = sys_timepoint_calc(timeout);
+	k_timepoint_t end = z_sig_deadline(timeout);
+	/* waiting for no signal is waiting for a handler: that never restarts */
+	const bool restart = IS_ENABLED(CONFIG_SIGNAL_TIMEDWAIT_RESTART) && !sig_set_empty(set);
 
 	do {
 
@@ -664,8 +754,7 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 				LOG_DBG("signaled, but failed to match! signalled: %d "
 					"result: %x ",
 					signalled, result);
-				if (z_sig_interrupts() ||
-				    ((unsigned long)atomic_get(&_current->base.sig.delivered) != token)) {
+				if (sig_timedwait_interrupted(&token, restart, end)) {
 					/*
 					 * a signal outside the set is due, or was delivered
 					 * meanwhile
@@ -695,8 +784,7 @@ int z_impl_k_sig_timedwait(const struct k_sig_set *ZRESTRICT set, struct k_sig_i
 					break;
 				}
 				(void)k_poll_signal_raise(&k_sig_fifo_ready, result);
-				if (z_sig_interrupts() ||
-				    ((unsigned long)atomic_get(&_current->base.sig.delivered) != token)) {
+				if (sig_timedwait_interrupted(&token, restart, end)) {
 					/*
 					 * a signal of our own is due: it does not wait out the tick
 					 */
@@ -830,6 +918,10 @@ int z_impl_k_sig_abandon(const struct k_sig_set *mask)
 	k_tid_t tid = _current;
 
 	tid->base.sig.handling = false;
+	if (tid->base.sig.restart == Z_SIG_RESTART_PENDING) {
+		/* the interrupted context the call was to restart in is left behind */
+		tid->base.sig.restart = Z_SIG_RESTART_NONE;
+	}
 #ifdef CONFIG_SIGNAL_FAULT
 	tid->base.sig.fault = K_SIG_FAULT_NONE;
 #endif /* CONFIG_SIGNAL_FAULT */

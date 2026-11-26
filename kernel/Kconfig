@@ -723,6 +723,15 @@ config SIGNAL_FAULT
 	  terminates the thread's process, which its parent sees as killed by that signal. A
 	  thread of a kernel-reserved process without a handler keeps the fatal-error path.
 
+config SIGNAL_TIMEDWAIT_RESTART
+	bool "Restart k_sig_timedwait() after a handler"
+	default y
+	help
+	  A k_sig_timedwait() a caught signal interrupts restarts when its handler,
+	  installed with K_SIG_SA_RESTART, returns, and keeps its original deadline.
+	  Disabled, it fails with -EINTR after any handler. A wait for an empty set,
+	  which only waits for a handler to run, always fails with -EINTR.
+
 config SIGNAL_QUEUE_SIZE
 	int "Signal queue size"
 	range 1 256

@@ -145,6 +145,12 @@ does not interrupt a wait. :c:func:`k_sig_timedwait` ends with ``-EINTR`` when a
 signal outside its set arrives, so a thread waiting for one signal can still be terminated
 by, or run the handler of, another.
 
+A call interrupted by a signal whose handler was installed with :c:macro:`K_SIG_SA_RESTART`
+does not fail: once the handler returns the call goes on, and a call with a timeout keeps the
+deadline it started with however often it is interrupted. A user thread's frame re-enters the
+call; a kernel thread's wait site waits again. A call interrupted by a signal that runs no
+handler goes on as well.
+
 Faults
 ======
 

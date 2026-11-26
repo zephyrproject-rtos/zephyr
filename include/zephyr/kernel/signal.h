@@ -90,6 +90,10 @@ extern "C" {
 #define K_SIG_SA_SIGINFO BIT(4)
 /** @brief Signal action flag to indicate the signal being handled should not be blocked */
 #define K_SIG_SA_NODEFER BIT(6)
+/**
+ * @brief Signal action flag: a system call the signal interrupts restarts when the handler returns
+ */
+#define K_SIG_SA_RESTART BIT(3)
 
 /**
  * @brief Signal value
@@ -221,6 +225,10 @@ struct k_sig_ctx {
 	bool pend_interruptible;
 	/** A deliverable signal interrupted that wait: the pend returns -EINTR */
 	bool pend_interrupted;
+	/** Whether and how the thread's interrupted system call restarts (internal) */
+	uint8_t restart;
+	/** Tick at which the timeout of the interrupted system call ends */
+	uint64_t deadline;
 	struct k_sig_set restore; /**< Signal mask to restore after handling signal */
 #endif
 	struct k_sig_info info; /**< Information about a signal being handled */

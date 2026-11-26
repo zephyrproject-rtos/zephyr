@@ -1136,6 +1136,12 @@ config ARCH_HAS_SIGNAL_FAULT
 	  The architecture classifies a fault taken in user mode as a signal and
 	  resumes the thread in z_sig_fault_entry() (see @kconfig{CONFIG_SIGNAL_FAULT}).
 
+config ARCH_HAS_SIGNAL_RESTART
+	bool
+	help
+	  The architecture's arch_sig_restart() makes a user thread issue an interrupted
+	  system call again, so that the call restarts in user mode as it does in kernel mode.
+
 #
 # Other architecture related options
 #

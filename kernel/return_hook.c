@@ -62,6 +62,28 @@ void arch_sig_trampoline(void)
 }
 #endif
 
+#if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
+static bool sig_restart_eintr(uint8_t state)
+{
+	return (state == Z_SIG_RESTART_EINTR) || (state == Z_SIG_RESTART_EINTR_ONLY);
+}
+
+/* the frame re-enters the interrupted call: now, or when the handler about to run returns */
+static void sig_restart_user(k_tid_t tid, void *user, uint8_t state)
+{
+#ifdef CONFIG_ARCH_HAS_SIGNAL_RESTART
+	arch_sig_restart(tid, user);
+	tid->base.sig.restart = state;
+	atomic_set(&tid->base.sig.work, 1);
+#else
+	ARG_UNUSED(user);
+	ARG_UNUSED(state);
+	/* the architecture cannot issue the call again: it fails with EINTR */
+	tid->base.sig.restart = Z_SIG_RESTART_NONE;
+#endif /* CONFIG_ARCH_HAS_SIGNAL_RESTART */
+}
+#endif /* CONFIG_SIGNAL && CONFIG_USERSPACE */
+
 static int sig_handle(void *user)
 {
 	if (IS_ENABLED(CONFIG_USERSPACE)) {
@@ -82,6 +104,13 @@ static int sig_handle(void *user)
 		return 0;
 	}
 
+#if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
+	if ((user != NULL) && (ctx->restart == Z_SIG_RESTART_CALL)) {
+		/* the restarted call returns */
+		ctx->restart = Z_SIG_RESTART_NONE;
+	}
+#endif /* CONFIG_SIGNAL && CONFIG_USERSPACE */
+
 #ifdef CONFIG_SIGNAL_FAULT
 	if (!redirect) {
 		redirect = z_sig_fault_claim(tid) != 0;
@@ -93,12 +122,26 @@ static int sig_handle(void *user)
 	}
 #endif
 	if (!redirect) {
+#if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
+		if ((user != NULL) && sig_restart_eintr(ctx->restart)) {
+			/* no handler runs: the call does not fail */
+			sig_restart_user(tid, user, Z_SIG_RESTART_CALL);
+		}
+#endif /* CONFIG_SIGNAL && CONFIG_USERSPACE */
 		return 0;
 	}
 
 	ctx->handling = true;
 #ifdef CONFIG_USERSPACE
 	if (user != NULL) {
+#ifdef CONFIG_SIGNAL
+		if ((ctx->restart == Z_SIG_RESTART_EINTR) &&
+		    ((ctx->action.flags & K_SIG_SA_RESTART) != 0)) {
+			sig_restart_user(tid, user, Z_SIG_RESTART_PENDING);
+		} else if (sig_restart_eintr(ctx->restart)) {
+			ctx->restart = Z_SIG_RESTART_NONE;
+		}
+#endif /* CONFIG_SIGNAL */
 		arch_sig_pre(tid, user);
 	}
 #endif
@@ -112,7 +155,7 @@ static bool sig_work_remains(const struct k_sig_ctx *ctx)
 	bool remains = false;
 
 #ifdef CONFIG_SIGNAL
-	remains = z_sig_pending_any(_current);
+	remains = z_sig_pending_any(_current) || (ctx->restart != Z_SIG_RESTART_NONE);
 #endif /* CONFIG_SIGNAL */
 #ifdef CONFIG_SIGNAL_FAULT
 	remains = remains || (ctx->fault != K_SIG_FAULT_NONE);
@@ -170,6 +213,13 @@ void z_impl_k_sig_return(const struct k_sig_ucontext *uc)
 	_current->base.sig.handling = false;
 	/* the mask about to come back may let a pending signal through */
 	atomic_set(&_current->base.sig.work, 1);
+#if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
+	if (_current->base.sig.restart == Z_SIG_RESTART_PENDING) {
+		/* the context resumes in the interrupted call */
+		_current->base.sig.restart = Z_SIG_RESTART_CALL;
+		atomic_set(&_current->base.sig.work, 1);
+	}
+#endif /* CONFIG_SIGNAL && CONFIG_USERSPACE */
 #ifdef CONFIG_USERSPACE
 	if (k_is_in_user_syscall()) {
 		arch_sig_post(_current, _current->syscall_frame);

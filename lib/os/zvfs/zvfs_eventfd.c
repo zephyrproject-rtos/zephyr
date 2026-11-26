@@ -397,17 +397,18 @@ static ssize_t zvfs_eventfd_rw_op(void *obj, void *buf, size_t sz,
 		k_spin_unlock(&efd->lock, key);
 
 		/* wait for a write or close; a signal ends the wait */
-		if (!z_sig_pend_begin(&token)) {
+		if (z_sig_pend_begin(&token)) {
+			err = k_condvar_wait(cond, lock, K_FOREVER);
+			/* interrupted for a signal another thread took: wait again */
+			__ASSERT((err == 0) || (err == -EINTR), "k_condvar_wait() failed: %d", err);
+			if (!z_sig_pend_end(token)) {
+				continue;
+			}
+		}
+		if (!z_sig_interrupted(token, true, sys_timepoint_calc(K_FOREVER))) {
 			errno = EINTR;
 			return -1;
 		}
-		err = k_condvar_wait(cond, lock, K_FOREVER);
-		if (z_sig_pend_end(token)) {
-			errno = EINTR;
-			return -1;
-		}
-		/* interrupted for a signal another thread took: wait again */
-		__ASSERT((err == 0) || (err == -EINTR), "k_condvar_wait() failed: %d", err);
 	}
 
 unlock:
