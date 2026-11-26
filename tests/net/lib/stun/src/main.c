@@ -3686,9 +3686,9 @@ ZTEST(stun, test_long_term_key_sha256)
 #define RFC_RM     16U
 
 /* The RTO, Rc and Rm the transaction is built with. */
-#define BINDING_RTO_MS ((uint32_t)CONFIG_STUN_BINDING_RTO_MS)
-#define BINDING_RC     ((uint32_t)CONFIG_STUN_BINDING_MAX_TRANSMITS)
-#define BINDING_RM     ((uint32_t)CONFIG_STUN_BINDING_FINAL_WAIT_RTO)
+#define BINDING_RTO_MS ((uint32_t)CONFIG_STUN_RTO_MS)
+#define BINDING_RC     ((uint32_t)CONFIG_STUN_MAX_TRANSMITS)
+#define BINDING_RM     ((uint32_t)CONFIG_STUN_FINAL_WAIT_RTO)
 
 /* How long an unanswered transaction lasts: transmission Rc is made
  * (2^(Rc - 1) - 1) RTO after the first, and Rm RTO follow it.

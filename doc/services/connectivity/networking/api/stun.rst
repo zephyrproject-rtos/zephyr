@@ -97,13 +97,13 @@ Binding transaction and socket client
    requests carry in SOFTWARE.
 
 Retransmission schedule
-   The parameters of :rfc:`8489` section 6.2.1 for every Binding transaction of
-   the build: :kconfig:option:`CONFIG_STUN_BINDING_RTO_MS`, the initial
-   retransmission timeout (500 ms by default, 500 to 60000),
-   :kconfig:option:`CONFIG_STUN_BINDING_MAX_TRANSMITS`, Rc, the number of
-   times the request is sent (7 by default, 1 to 16), and
-   :kconfig:option:`CONFIG_STUN_BINDING_FINAL_WAIT_RTO`, Rm, the wait after
-   the last transmission in initial timeouts (16 by default, 1 to 255).
+   The parameters of :rfc:`8489` section 6.2.1 for every transaction of the
+   build: :kconfig:option:`CONFIG_STUN_RTO_MS`, the initial retransmission
+   timeout (500 ms by default, 500 to 60000),
+   :kconfig:option:`CONFIG_STUN_MAX_TRANSMITS`, Rc, the number of times the
+   request is sent (7 by default, 1 to 16), and
+   :kconfig:option:`CONFIG_STUN_FINAL_WAIT_RTO`, Rm, the wait after the last
+   transmission in initial timeouts (16 by default, 1 to 255).
 
 Shell commands
    :kconfig:option:`CONFIG_STUN_SHELL`, with

@@ -21,17 +21,6 @@
 /* The transaction id is the last field of the header (RFC 8489 section 5). */
 #define TXID_OFFSET (STUN_HEADER_SIZE - STUN_TXID_SIZE)
 
-/* RFC 8489 section 6.2.1: the initial RTO, Rc and Rm. */
-#define RTO_MS         ((uint32_t)CONFIG_STUN_BINDING_RTO_MS)
-#define MAX_TRANSMITS  ((uint32_t)CONFIG_STUN_BINDING_MAX_TRANSMITS)
-#define FINAL_WAIT_RTO ((uint32_t)CONFIG_STUN_BINDING_FINAL_WAIT_RTO)
-
-/* No interval, the RTO doubled up to Rc - 1 times or Rm times the RTO, exceeds
- * the signed difference deadline_reached() takes.
- */
-BUILD_ASSERT(((uint64_t)RTO_MS << (MAX_TRANSMITS - 1U)) <= INT32_MAX);
-BUILD_ASSERT((uint64_t)RTO_MS * FINAL_WAIT_RTO <= INT32_MAX);
-
 /* Can the transaction talk to this server? Its family has to be one this build
  * has a stack for, and it has to have a port and an address that is not the
  * unspecified one, 0.0.0.0 or ::.
@@ -67,24 +56,6 @@ static void sockaddr_copy(struct net_sockaddr_storage *dst, const struct net_soc
 	if (IS_ENABLED(CONFIG_NET_IPV6) && src->sa_family == NET_AF_INET6) {
 		memcpy(dst, src, sizeof(struct net_sockaddr_in6));
 	}
-}
-
-/* Has the clock reached the deadline? Both wrap around together. */
-static bool deadline_reached(uint32_t now_ms, uint32_t deadline_ms)
-{
-	return (int32_t)(now_ms - deadline_ms) >= 0;
-}
-
-/* How long to wait, in milliseconds, after the transmission the transaction has
- * just made, number b->attempt (RFC 8489 section 6.2.1): the RTO doubled for
- * every transmission before it, or Rm times the RTO after the last one.
- */
-static uint32_t retransmit_interval_ms(const struct stun_binding *b)
-{
-	if (b->attempt >= MAX_TRANSMITS) {
-		return RTO_MS * FINAL_WAIT_RTO;
-	}
-	return RTO_MS << (b->attempt - 1U);
 }
 
 /* Fill the step with an order to send the request of the transaction. */
@@ -153,8 +124,7 @@ int stun_binding_start(struct stun_binding *b, const struct net_sockaddr *server
 	b->state = STUN_BINDING_IN_FLIGHT;
 	b->fail = STUN_BINDING_FAIL_NONE;
 	b->error_code = 0U;
-	b->attempt = 1U;
-	b->deadline_ms = now_ms + retransmit_interval_ms(b);
+	stun_txn_timer_start(&b->timer, now_ms);
 	step_set_send(b, step);
 	return 0;
 }
@@ -164,6 +134,8 @@ int stun_binding_start(struct stun_binding *b, const struct net_sockaddr *server
  */
 int stun_binding_next_step(struct stun_binding *b, uint32_t now_ms, struct stun_txn_step *step)
 {
+	enum stun_txn_timer_event event = STUN_TXN_TIMER_WAIT;
+
 	if (step != NULL) {
 		memset(step, 0, sizeof(*step));
 	}
@@ -184,24 +156,18 @@ int stun_binding_next_step(struct stun_binding *b, uint32_t now_ms, struct stun_
 		break;
 	}
 
-	if (!deadline_reached(now_ms, b->deadline_ms)) {
+	event = stun_txn_timer_refresh(&b->timer, now_ms);
+	if (event == STUN_TXN_TIMER_WAIT) {
 		step->action = STUN_TXN_WAIT;
-		step->wait_until_ms = b->deadline_ms;
+		step->wait_until_ms = b->timer.deadline_ms;
 		return 0;
 	}
-	if (b->attempt >= MAX_TRANSMITS) {
+	if (event == STUN_TXN_TIMER_TIMEOUT) {
 		binding_set_failed(b, STUN_BINDING_FAIL_TIMEOUT);
 		step->action = STUN_TXN_FAILED;
 		return 0;
 	}
 
-	/* The interval is counted from this transmission (RFC 8489 section 6.2.1: the
-	 * intervals are between transmissions, and the final wait follows the
-	 * last one). A caller that comes late moves the rest of the schedule
-	 * with it; it does not get to send several times in a row to catch up.
-	 */
-	b->attempt++;
-	b->deadline_ms = now_ms + retransmit_interval_ms(b);
 	step_set_send(b, step);
 	return 0;
 }

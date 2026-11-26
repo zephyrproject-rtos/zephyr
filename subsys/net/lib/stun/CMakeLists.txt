@@ -4,7 +4,10 @@
 
 zephyr_library()
 
-zephyr_library_sources(stun.c)
+zephyr_library_sources(
+  stun.c
+  stun_txn_timer.c
+)
 
 zephyr_library_sources_ifdef(CONFIG_STUN_CLIENT
   stun_binding.c
