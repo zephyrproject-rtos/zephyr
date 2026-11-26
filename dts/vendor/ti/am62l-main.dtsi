@@ -242,6 +242,8 @@
 		reg = <0x0e000000 0x100>;
 		clocks = <&scmi_clk 277>;
 		reset-capable;
+		ti,assigned-clocks = <&scmi_clk 277>;
+		ti,assigned-clock-parents = <&scmi_clk 274>;
 		status = "disabled";
 	};
 
@@ -250,6 +252,8 @@
 		reg = <0x0e010000 0x100>;
 		clocks = <&scmi_clk 283>;
 		reset-capable;
+		ti,assigned-clocks = <&scmi_clk 283>;
+		ti,assigned-clock-parents = <&scmi_clk 280>;
 		status = "disabled";
 	};
 
