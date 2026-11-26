@@ -59,6 +59,8 @@ struct arp_entry {
 	struct in_addr ip;
 	struct net_eth_addr eth;
 	struct k_fifo pending_queue;
+	/* Number of packets currently queued in pending_queue. */
+	uint8_t pending_count;
 };
 
 typedef void (*net_arp_cb_t)(struct arp_entry *entry,

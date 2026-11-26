@@ -648,4 +648,79 @@ ZTEST(arp_fn_tests, test_arp)
 	}
 }
 
+/* A pending entry keeps at most CONFIG_NET_ARP_PENDING_MAX packets and, as
+ * RFC 1122 section 2.3.2.2 asks, keeps the latest ones.
+ */
+ZTEST(arp_fn_tests, test_arp_pending_queue_keeps_latest)
+{
+	struct in_addr src = { { { 192, 0, 2, 1 } } };
+	struct in_addr netmask = { { { 255, 255, 255, 0 } } };
+	struct in_addr dst = { { { 192, 0, 2, 202 } } };
+	struct net_pkt *pkts[CONFIG_NET_ARP_PENDING_MAX + 2];
+	struct net_pkt *pkt_arp;
+	struct net_if_addr *ifaddr;
+	struct net_ipv4_hdr *ipv4;
+	struct net_if *iface;
+	size_t len = strlen(app_data);
+	size_t first_kept;
+
+	net_arp_init();
+	net_arp_clear_cache(NULL);
+
+	iface = net_if_lookup_by_dev(DEVICE_GET(net_arp_test));
+	zassert_not_null(iface, "No ARP test interface");
+
+	ifaddr = net_if_ipv4_addr_add(iface, &src, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add address");
+	ifaddr->addr_state = NET_ADDR_PREFERRED;
+
+	net_if_ipv4_set_netmask_by_addr(iface, &src, &netmask);
+
+	for (size_t i = 0; i < ARRAY_SIZE(pkts); i++) {
+		pkts[i] = net_pkt_alloc_with_buffer(iface, sizeof(struct net_ipv4_hdr) + len,
+						    AF_INET, 0, K_SECONDS(1));
+		zassert_not_null(pkts[i], "out of mem");
+
+		net_pkt_lladdr_src(pkts[i])->addr = (uint8_t *)net_if_get_link_addr(iface);
+		net_pkt_lladdr_src(pkts[i])->len = sizeof(struct net_eth_addr);
+
+		ipv4 = (struct net_ipv4_hdr *)net_buf_add(pkts[i]->buffer,
+							  sizeof(struct net_ipv4_hdr));
+		memset(ipv4, 0, sizeof(struct net_ipv4_hdr));
+		net_ipv4_addr_copy_raw(ipv4->src, (uint8_t *)&src);
+		net_ipv4_addr_copy_raw(ipv4->dst, (uint8_t *)&dst);
+
+		memcpy(net_buf_add(pkts[i]->buffer, len), app_data, len);
+
+		pkt_arp = net_arp_prepare(pkts[i], &dst, NULL);
+		if (i == 0) {
+			zassert_not_null(pkt_arp, "No ARP request");
+			zassert_not_equal(pkt_arp, pkts[i], "Packet 0 not queued");
+			net_pkt_unref(pkt_arp);
+		} else {
+			zexpect_is_null(pkt_arp, "Packet %zu not queued", i);
+		}
+	}
+
+	/* Only the latest packets still hold the reference taken by the queue. */
+	first_kept = ARRAY_SIZE(pkts) - CONFIG_NET_ARP_PENDING_MAX;
+
+	for (size_t i = 0; i < ARRAY_SIZE(pkts); i++) {
+		zexpect_equal(atomic_get(&pkts[i]->atomic_ref), i < first_kept ? 1 : 2,
+			      "Packet %zu ref %ld", i, atomic_get(&pkts[i]->atomic_ref));
+	}
+
+	zexpect_equal(net_arp_clear_pending(iface, &dst), 0);
+
+	for (size_t i = 0; i < ARRAY_SIZE(pkts); i++) {
+		zexpect_equal(atomic_get(&pkts[i]->atomic_ref), 1, "Packet %zu ref %ld", i,
+			      atomic_get(&pkts[i]->atomic_ref));
+		net_pkt_unref(pkts[i]);
+	}
+
+	/* Free the entry for the other tests. */
+	net_arp_clear_cache(NULL);
+	net_if_ipv4_addr_rm(iface, &src);
+}
+
 ZTEST_SUITE(arp_fn_tests, NULL, NULL, NULL, NULL, NULL);
