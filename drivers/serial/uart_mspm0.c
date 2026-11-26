@@ -138,6 +138,9 @@
 
 #endif /* !CONFIG_HAS_MSPM0_SDK */
 
+/* UNICOMM UART raises a line timeout interrupt when the line has been idle for a period */
+#define UART_CPU_INT_IMASK_LTOUT_SET BIT(20)
+
 #define UART_IFLS_TXIFLSEL_LVL_1_ENTRY FIELD_PREP(UART_IFLS_TXIFLSEL_MASK, 7)
 #define UART_IFLS_UNICOMM_TXIFLSEL_LVL_1_ENTRY FIELD_PREP(UART_IFLS_TXIFLSEL_MASK, 4)
 #define UART_IFLS_RXIFLSEL_LVL_1_ENTRY FIELD_PREP(UART_IFLS_RXIFLSEL_MASK, 7)
@@ -977,10 +980,17 @@ static void uart_mspm0_dma_tx_cb(const struct device *dma_dev, void *user_data, 
 	config->regs->cpu_int.imask |= UART_CPU_INT_IMASK_EOT_SET;
 }
 
+static void uart_mspm0_async_rx_ltout(const struct device *dev);
+
 static void uart_mspm0_async_isr(const struct device *dev)
 {
 	const struct uart_mspm0_config *config = dev->config;
 	struct uart_mspm0_data *data = dev->data;
+
+	if (config->skip_power_on &&
+	    (config->regs->cpu_int.mis & UART_CPU_INT_IMASK_LTOUT_SET) != 0U) {
+		uart_mspm0_async_rx_ltout(dev);
+	}
 
 	/* check for end of transmission */
 	if (data->async.tx_buf != NULL &&
@@ -1093,6 +1103,7 @@ static void uart_mspm0_async_rx_stop(const struct device *dev, size_t received)
 	uint8_t *done = async->rx_buf;
 
 	config->regs->dma_trig_rx_imask = 0U;
+	config->regs->cpu_int.imask &= ~UART_CPU_INT_IMASK_LTOUT_SET;
 	k_work_cancel_delayable(&async->rx_timeout_work);
 	(void)dma_stop(config->dma_rx.dev, config->dma_rx.channel);
 
@@ -1208,8 +1219,14 @@ static int uart_mspm0_rx_enable(const struct device *dev, uint8_t *buf, size_t l
 	config->regs->dma_trig_rx_imask = UART_CPU_INT_IMASK_RXINT_SET;
 
 	if (timeout != SYS_FOREVER_US) {
-		k_work_reschedule(&async->rx_timeout_work,
-				  K_TICKS(uart_mspm0_rx_poll_ticks(timeout)));
+		if (config->skip_power_on) {
+			/* The line timeout does not depend on the FIFO, so it works with the DMA */
+			config->regs->cpu_int.iclr = UART_CPU_INT_IMASK_LTOUT_SET;
+			config->regs->cpu_int.imask |= UART_CPU_INT_IMASK_LTOUT_SET;
+		} else {
+			k_work_reschedule(&async->rx_timeout_work,
+					  K_TICKS(uart_mspm0_rx_poll_ticks(timeout)));
+		}
 	}
 
 	uart_mspm0_async_rx_event(dev, UART_RX_BUF_REQUEST, NULL);
@@ -1240,9 +1257,36 @@ static int uart_mspm0_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t 
 }
 
 /*
- * DMA drains RX FIFO when byte arrives, so the receive timeout which only runs while FIFO is not
- * empty, never fires. So, poll DMA N times per timeout period. Once no new bytes are received for
- * an entire timeout period, report the received bytes so far.
+ * DMA drains RX FIFO, so the receive timeout is never fired because FIFO is always empty. UNICOMM
+ * UARTs however, raise a line timeout after a certain period, no matter what the FIFO holds. This
+ * is a CPU interrupt.
+ */
+static void uart_mspm0_async_rx_ltout(const struct device *dev)
+{
+	const struct uart_mspm0_config *config = dev->config;
+	struct uart_mspm0_data *data = dev->data;
+	struct uart_mspm0_async *async = &data->async;
+	unsigned int key = irq_lock();
+	size_t received = uart_mspm0_rx_received(dev);
+
+	config->regs->cpu_int.iclr = UART_CPU_INT_IMASK_LTOUT_SET;
+
+	if (async->rx_buf != NULL && received > async->rx_reported) {
+		if (async->rx_timeout == 0) {
+			uart_mspm0_async_rx_report(dev, received);
+		} else {
+			async->rx_last_seen = received;
+			k_work_reschedule(&async->rx_timeout_work, K_USEC(async->rx_timeout));
+		}
+	}
+
+	irq_unlock(key);
+}
+
+/*
+ * UNICOMM UART has an idle interrupt for RX, so use that for such UARTs to report received bytes.
+ * However for non-UNICOMM, we need to poll DMA N times per timeout period. Once no new bytes are
+ * received for an entire timeout period, report the received bytes so far.
  */
 static void uart_mspm0_async_rx_timeout(struct k_work *work)
 {
@@ -1250,12 +1294,20 @@ static void uart_mspm0_async_rx_timeout(struct k_work *work)
 	struct uart_mspm0_async *async = CONTAINER_OF(dwork, struct uart_mspm0_async,
 						      rx_timeout_work);
 	const struct device *dev = async->uart_dev;
-	uint32_t poll = uart_mspm0_rx_poll_ticks(async->rx_timeout);
-	uint32_t now = (uint32_t)k_uptime_ticks();
+	const struct uart_mspm0_config *config = dev->config;
 	unsigned int key = irq_lock();
 	size_t received = uart_mspm0_rx_received(dev);
 
-	if (async->rx_buf != NULL) {
+	if (async->rx_buf != NULL && config->skip_power_on) {
+		/* UNICOMM only - line is idle */
+		if (received == async->rx_last_seen) {
+			uart_mspm0_async_rx_report(dev, received);
+		}
+	} else if (async->rx_buf != NULL) {
+		/* Non-UNICOMM polling */
+		uint32_t poll = uart_mspm0_rx_poll_ticks(async->rx_timeout);
+		uint32_t now = (uint32_t)k_uptime_ticks();
+
 		if (received != async->rx_last_seen) {
 			async->rx_last_seen = received;
 			async->rx_last_change = now;
