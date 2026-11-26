@@ -1884,6 +1884,19 @@ GDB Stub
   regions already define it. Accesses up to and including ``end`` are now allowed. Regions that set
   ``end`` one past their last address must subtract 1.
 
+MCUmgr
+======
+
+* The UDP transport now keeps the interface and local address of each request in the user data of
+  its buffer, so the minimum of :kconfig:option:`CONFIG_MCUMGR_TRANSPORT_NETBUF_USER_DATA_SIZE`
+  with :kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP` is now 44 bytes with
+  :kconfig:option:`CONFIG_NET_IPV6` (it was 24). Without it, the minimum is 28 bytes with
+  :kconfig:option:`CONFIG_NET_SOCKETS_PACKET` (it was 20) and 16 bytes otherwise (it was 8).
+  Applications that set a smaller value no longer configure: they should raise it, or remove the
+  setting to use the minimum. Nothing changes with
+  :kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_DTLS` or
+  :kconfig:option:`CONFIG_NET_NATIVE_OFFLOADED_SOCKETS`.
+
 Modbus
 ======
 
