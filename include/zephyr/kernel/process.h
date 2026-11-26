@@ -293,12 +293,6 @@ struct k_process {
 	int wstatus;
 	/** Threads pending in k_waitpid() on this process's children */
 	_wait_q_t waitq;
-#ifdef CONFIG_PROCESS_STOP
-	/** The member delivering the stop pends here until the process is continued */
-	_wait_q_t stopq;
-	/** Count of continues; a stop in progress compares it before pending */
-	atomic_t stop_gen;
-#endif /* CONFIG_PROCESS_STOP */
 	/** Node in the kernel's registry of live process records */
 	sys_dnode_t active_node;
 #ifdef CONFIG_SCHED_THREAD_USAGE
@@ -312,6 +306,12 @@ struct k_process {
 	atomic_t sig_pending;
 	/** The group kill that last queued to this process */
 	uint32_t kill_gen;
+#ifdef CONFIG_PROCESS_STOP
+	/** Continues generated so far: a stop signal generated or claimed before the latest is
+	 * void
+	 */
+	uint32_t cont_gen;
+#endif /* CONFIG_PROCESS_STOP */
 	/**
 	 * Disposition of every member thread for signal n at index n - 1; all-zero is the default
 	 */

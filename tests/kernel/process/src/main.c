@@ -1404,6 +1404,24 @@ static void kill_exit_storm(void)
 			     (K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL)),
 			     "kill round %d status 0x%x", i, ws);
 	}
+	/*
+	 * A stop and a continue before the kill, the parent's delay swept so that on two CPUs
+	 * the stop meets the exit in every phase: a stop that lands on an exiting process halts
+	 * nothing, so the continue has nothing to resume and the exit completes.
+	 */
+	for (int i = 0; i < 64; i++) {
+		int ws = -1;
+
+		zassert_ok(sys_clone(&args, NULL));
+		k_busy_wait(i);
+		(void)k_kill(child, K_SIG_STOP);
+		(void)k_kill(child, K_SIG_CONT);
+		zassert_ok(k_kill(child, K_SIG_KILL));
+		zassert_ok(k_waitpid(child, NULL, &ws, 0, K_SECONDS(5)), "stop round %d", i);
+		zassert_true((K_WIFEXITED(ws) && (K_WEXITSTATUS(ws) == 0)) ||
+			     (K_WIFSIGNALED(ws) && (K_WTERMSIG(ws) == K_SIG_KILL)),
+			     "stop round %d status 0x%x", i, ws);
+	}
 	k_thread_priority_set(k_current_get(), prio);
 }
 
