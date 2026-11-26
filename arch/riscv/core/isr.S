@@ -705,6 +705,18 @@ is_user_syscall:
 	 */
 	SOC_SYSCALL_INTMASK
 #endif
+#if defined(CONFIG_SYSCALL_RETURN_HOOK) && defined(CONFIG_SIGNAL)
+	/*
+	 * The return value overwrites a0: keep the a0 the call was entered with for a restart
+	 * (arch_sig_restart()). Done before IRQs are enabled, while s0 still names this CPU.
+	 */
+	lr t1, ___cpu_t_current_OFFSET(s0)
+	li t2, __thread_sig_user_a0_in_OFFSET
+	add t1, t1, t2
+	lr t2, __struct_arch_esf_a0_OFFSET(sp)
+	sr t2, 0(t1)
+#endif
+
 	/* It is safe to re-enable IRQs now. */
 	csrs RV_STATUS, STATUS_IE
 
@@ -841,6 +853,12 @@ z_sig_return_restore:
 	add t2, t1, t2
 	lr t0, 0(t2)
 	sr t0, __struct_arch_esf_a0_OFFSET(sp)
+
+	/* and its call number, which named this return k_sig_return()'s until now */
+	li t2, __thread_sig_user_t0_OFFSET
+	add t2, t1, t2
+	lr t0, 0(t2)
+	sr t0, __struct_arch_esf_t0_OFFSET(sp)
 
 	/* restore the callee-saved registers captured when the trampoline was entered */
 	li t2, __thread_sig_user_s_OFFSET

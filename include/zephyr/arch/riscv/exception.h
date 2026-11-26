@@ -117,6 +117,9 @@ struct arch_sig_ctx {
 #else
 	unsigned long s[11];            /* s1..s11 */
 #endif
+	unsigned long t0;		/* system call number */
+	unsigned long a[5];		/* a1..a5: system call arguments */
+	unsigned long a0_in;		/* a0 the system call in progress was entered with */
 };
 #endif
 
