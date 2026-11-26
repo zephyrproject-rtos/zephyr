@@ -63,9 +63,9 @@ struct x86_ssf {
 	unsigned long rsi;
 	char fxsave[X86_FXSAVE_SIZE];
 	unsigned long rdi;
-	/* keeps the fxsave area 16-byte aligned */
-	unsigned long pad;
-	/* the syscall id, read back at exit */
+	/* Syscall return value stash (signal delivery), zeroed at entry */
+	unsigned long rax;
+	/* the syscall id, read back at exit; also keeps the fxsave area 16-byte aligned */
 	unsigned long syscall_id;
 	unsigned long rsp;
 };
@@ -82,6 +82,7 @@ struct arch_sig_ctx {
 	 * and restored on the k_sig_return() exit path.
 	 */
 	unsigned long s[6]; /* rbx, rbp, r12..r15 */
+	unsigned long args[6]; /* rdi, rsi, rdx, r10, r8, r9: system call arguments */
 };
 
 #ifdef __cplusplus

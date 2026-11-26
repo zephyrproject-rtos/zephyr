@@ -42,3 +42,16 @@ void arch_sig_post(struct k_thread *thread, void *arg)
 	sf->esp = backup->esp;
 	sf->eip = backup->eip;
 }
+
+#ifdef CONFIG_SIGNAL
+void arch_sig_restart(struct k_thread *thread, void *arg)
+{
+	struct _x86_syscall_stack_frame *const sf = arg;
+	/* the gate pushed the call's arguments below the frame, EAX lowest */
+	const uint32_t *const args = (const uint32_t *)sf - 7;
+
+	/* back onto int $0x80, with the EAX the return value overwrote */
+	thread->arch.sig_eax = args[0];
+	sf->eip -= 2;
+}
+#endif /* CONFIG_SIGNAL */
