@@ -5129,9 +5129,12 @@ static int cmd_wifi_nan_exec(const struct shell *sh, size_t argc, char *argv[],
 		return -EINVAL;
 	}
 
-	iface = net_if_get_wifi_sta();
-	if (!iface) {
-		PR_ERROR("No WiFi STA interface found\n");
+	iface = net_if_get_wifi_nan();
+	if (iface == NULL) {
+		iface = net_if_get_wifi_sta();
+	}
+	if (iface == NULL) {
+		PR_ERROR("No Wi-Fi NAN or STA interface found\n");
 		return -ENODEV;
 	}
 
