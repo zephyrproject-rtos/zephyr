@@ -58,14 +58,14 @@ z_riscv_user_string_nlen_fixup:
 	sw	a4, 0(a2)
 	j	exit
 
-#ifdef CONFIG_SIGNAL_FAULT
+#ifdef CONFIG_SIGNAL
 /*
- * A thread that faulted in user mode resumes here, in user mode. Nothing touches the stack: the
- * fault may have been on it.
+ * A thread that faulted or was killed in user mode resumes here, in user mode. Nothing touches
+ * the stack: the fault may have been on it.
  */
 GTEXT(z_sig_fault_entry)
 SECTION_FUNC(TEXT, z_sig_fault_entry)
 	li	t0, K_SYSCALL_K_SIG_FAULT
 	ecall
 	j	z_sig_fault_entry
-#endif /* CONFIG_SIGNAL_FAULT */
+#endif /* CONFIG_SIGNAL */
