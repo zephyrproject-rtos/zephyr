@@ -151,6 +151,15 @@ deadline it started with however often it is interrupted. A user thread's frame 
 call; a kernel thread's wait site waits again. A call interrupted by a signal that runs no
 handler goes on as well.
 
+Killing a Thread
+================
+
+``K_SIG_KILL`` reaches a thread wherever it runs. A thread blocked in an interruptible wait
+wakes and ends at its next return to user mode. A thread spinning in user mode that never
+enters the kernel is marked and its CPU is interrupted, and the thread ends on the way back
+from that interrupt. A kernel thread has no user context to leave by, and the sender aborts
+it. No code of the thread runs on the way out.
+
 Faults
 ======
 

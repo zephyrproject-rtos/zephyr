@@ -484,9 +484,15 @@ int z_sig_claim(struct k_thread *tid);
 bool z_sig_fault(int signo, int code, void *addr);
 /* a pending fault signal becomes the action being handled; 1 when claimed */
 int z_sig_fault_claim(struct k_thread *tid);
-/* user-mode code a faulting thread resumes in: k_sig_fault(), forever */
-FUNC_NORETURN void z_sig_fault_entry(void);
 #endif /* CONFIG_SIGNAL_FAULT */
+#ifdef CONFIG_USERSPACE
+/* user-mode code a faulting or killed thread resumes in: k_sig_fault(), forever */
+FUNC_NORETURN void z_sig_fault_entry(void);
+#endif /* CONFIG_USERSPACE */
+/* the current thread ends as a K_SIG_KILL ends it */
+FUNC_NORETURN void z_sig_kill_self(void);
+/* interrupt the CPU @a thread runs on, if another, so that it passes its exit path */
+void z_sched_kick(struct k_thread *thread);
 /* a signal may be deliverable to tid (its own or its process's) */
 bool z_sig_pending_any(struct k_thread *tid);
 #endif /* CONFIG_SIGNAL */

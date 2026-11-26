@@ -364,6 +364,7 @@ void z_sig_thread_drop(struct k_thread *tid)
 		atomic_clear(&tid->base.sig.delivered);
 	}
 	tid->base.sig.restart = Z_SIG_RESTART_NONE;
+	tid->base.sig.killed = false;
 }
 
 /* tid has signo unblocked and its action, explicit or default, is to ignore it */
@@ -390,6 +391,9 @@ bool z_sig_interrupts(void)
 	struct k_sig_set pend;
 	struct k_sig_action action;
 
+	if (_current->base.sig.killed) {
+		return true;
+	}
 	if (_current->base.sig.handling) {
 		/* handlers run in series: a call one makes waits for nothing to be delivered */
 		return false;
@@ -533,6 +537,30 @@ static void z_sig_interrupt_target(k_tid_t tid, int signo)
 	}
 }
 
+
+/* a kill reaches a thread however it runs; false when the thread is gone already */
+static bool sig_kill_force(k_tid_t tid)
+{
+	if (k_sig_ismember(&tid->base.sig.mask, K_SIG_KILL) == 1) {
+		/* a kernel thread that blocks it takes it once it unblocks it */
+		return true;
+	}
+	if ((tid->base.user_options & K_USER) == 0U) {
+		if (tid == _current) {
+			/* the return from the system call that sent it ends the thread */
+			return true;
+		}
+		/* a kernel thread has no user context to leave by */
+		k_thread_abort(tid);
+		return false;
+	}
+	tid->base.sig.killed = true;
+	atomic_set(&tid->base.sig.work, 1);
+	z_sched_kick(tid);
+
+	return true;
+}
+
 int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 {
 	if ((signo < 0) || (signo > SIGNAL_SET_SIZE)) {
@@ -627,6 +655,10 @@ int z_impl_k_sig_queue(k_pid_t pid, int signo, union k_sig_val value)
 	k_poll_signal_raise(&k_sig_fifo_ready, (int)(intptr_t)pid);
 
 	k_spin_unlock(k_sig_lock, key);
+
+	if ((signo == K_SIG_KILL) && !sig_kill_force(pid)) {
+		return 0;
+	}
 
 	/*
 	 * The target blocks in a wait signals interrupt: it returns to claim. A
@@ -1251,10 +1283,17 @@ int z_sig_fault_claim(struct k_thread *tid)
 	return 1;
 }
 
+#endif /* CONFIG_SIGNAL_FAULT */
+
+#ifdef CONFIG_USERSPACE
 void z_impl_k_sig_fault(void)
 {
 	struct k_sig_ctx *const ctx = &_current->base.sig;
 
+	if (ctx->killed) {
+		z_sig_kill_self();
+	}
+#ifdef CONFIG_SIGNAL_FAULT
 	if (ctx->fault == K_SIG_FAULT_PENDING) {
 		/* the return from this call runs the handler */
 		return;
@@ -1263,6 +1302,7 @@ void z_impl_k_sig_fault(void)
 	/* the default action, or the handler returned (undefined for a fault: POSIX) */
 	ctx->fault = K_SIG_FAULT_NONE;
 	z_process_exit_signaled((ctx->fault_signo != 0U) ? ctx->fault_signo : K_SIG_SEGV);
+#endif /* CONFIG_SIGNAL_FAULT */
 }
 
 static inline void z_vrfy_k_sig_fault(void)
@@ -1270,7 +1310,7 @@ static inline void z_vrfy_k_sig_fault(void)
 	z_impl_k_sig_fault();
 }
 #include <zephyr/syscalls/k_sig_fault_mrsh.c>
-#endif /* CONFIG_SIGNAL_FAULT */
+#endif /* CONFIG_USERSPACE */
 
 /* claim one pending signal: 1 set up for delivery, 0 none to deliver, -EAGAIN one discarded */
 static int sig_claim_one(struct k_thread *tid)
@@ -1356,6 +1396,12 @@ static void z_sig_handler_term(int sig, struct k_sig_info *info, void *ucontext)
 	ARG_UNUSED(ucontext);
 
 	k_thread_abort(k_current_get());
+}
+
+FUNC_NORETURN void z_sig_kill_self(void)
+{
+	z_sig_handler_term(K_SIG_KILL, NULL, NULL);
+	CODE_UNREACHABLE;
 }
 
 static void z_sig_handler_core(int sig, struct k_sig_info *info, void *ucontext)

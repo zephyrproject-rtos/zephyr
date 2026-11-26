@@ -229,6 +229,8 @@ struct k_sig_ctx {
 	uint8_t restart;
 	/** Tick at which the timeout of the interrupted system call ends */
 	uint64_t deadline;
+	/** A K_SIG_KILL reached the thread: it ends at its next return to user mode */
+	bool killed;
 	struct k_sig_set restore; /**< Signal mask to restore after handling signal */
 #endif
 	struct k_sig_info info; /**< Information about a signal being handled */

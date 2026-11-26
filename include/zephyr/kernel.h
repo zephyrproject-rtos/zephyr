@@ -8003,13 +8003,13 @@ __syscall void k_sig_current(struct k_sig_info *info, struct k_sig_action *actio
  */
 __syscall void k_sig_return(const struct k_sig_ucontext *uc);
 
-#ifdef CONFIG_SIGNAL_FAULT
+#ifdef CONFIG_USERSPACE
 /*
- * Used exclusively by z_sig_fault_entry(), where a fault taken in user mode resumes the
- * thread: delivers the signal the fault generated, or ends the process with it.
+ * Used exclusively by z_sig_fault_entry(), where a user thread that faulted or was killed
+ * resumes: delivers the signal the fault generated, or ends the process with it or the kill.
  */
 __syscall void k_sig_fault(void);
-#endif /* CONFIG_SIGNAL_FAULT */
+#endif /* CONFIG_USERSPACE */
 /** @endcond */
 #endif
 

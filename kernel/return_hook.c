@@ -99,6 +99,12 @@ static int sig_handle(void *user)
 	struct k_sig_ctx *const ctx = &tid->base.sig;
 	bool redirect = false;
 
+#ifdef CONFIG_SIGNAL
+	if (ctx->killed) {
+		z_sig_kill_self();
+	}
+#endif /* CONFIG_SIGNAL */
+
 	if (ctx->handling) {
 		/* handlers run in series: the next delivery waits for k_sig_return() */
 		return 0;
