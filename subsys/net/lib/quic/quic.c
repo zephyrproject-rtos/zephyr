@@ -3986,6 +3986,13 @@ static struct quic_endpoint *find_endpoint_by_sock(int sock)
 	return ep;
 }
 
+/* The longest the idle timeout checker sleeps at a time. The idle timeout in
+ * effect can be the peer's, up to 2^62 - 1 ms, which does not fit the tick
+ * count of every timeout configuration. An hour fits at any practical tick
+ * rate, and the checker works out the remaining time again when it wakes up.
+ */
+#define QUIC_IDLE_CHECK_MAX_DELAY_MS ((int64_t)60 * 60 * MSEC_PER_SEC)
+
 /* Get the next idle timeout checker interval in milliseconds */
 static void quic_check_idle_timeouts(struct k_work *work)
 {
@@ -4112,7 +4119,9 @@ static void quic_check_idle_timeouts(struct k_work *work)
 	}
 
 	if (shortest > 0) {
-		k_work_reschedule(dwork, K_MSEC(shortest));
+		int64_t delay_ms = MIN(shortest, QUIC_IDLE_CHECK_MAX_DELAY_MS);
+
+		k_work_reschedule(dwork, K_MSEC(delay_ms));
 	}
 }
 
@@ -5537,9 +5546,12 @@ static void quic_pto_work_handler(struct k_work *work)
 	}
 }
 
-static void quic_endpoint_init_idle_timeout(struct quic_endpoint *ep,
-					    uint64_t local_timeout_ms)
+/* Our own idle timeout is the max_idle_timeout that the transport
+ * parameters advertise, so that we enforce what the peer was told.
+ */
+ZTESTABLE_STATIC void quic_endpoint_init_idle_timeout(struct quic_endpoint *ep)
 {
+	uint64_t local_timeout_ms = CONFIG_QUIC_MAX_IDLE_TIMEOUT;
 	int64_t now = k_uptime_get();
 	k_spinlock_key_t key = k_spin_lock(&ep->idle.lock);
 
@@ -5572,7 +5584,6 @@ static void quic_endpoint_handshake_complete(struct quic_endpoint *ep)
 		quic_get_by_ep(ep), duration);
 }
 
-#define QUIC_DEFAULT_IDLE_TIMEOUT_MS (30 * MSEC_PER_SEC)  /* Default 30s idle timeout */
 #define QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS (30 * MSEC_PER_SEC)  /* Default 30s handshake timeout */
 
 static uint16_t quic_clamp_udp_payload_size(uint64_t value)
@@ -5736,7 +5747,7 @@ static void quic_endpoint_init(struct quic_endpoint *ep)
 
 	ep->dplpmtud.path.in_use = false;
 
-	quic_endpoint_init_idle_timeout(ep, QUIC_DEFAULT_IDLE_TIMEOUT_MS);
+	quic_endpoint_init_idle_timeout(ep);
 	quic_endpoint_init_handshake_timeout(ep, QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
 	quic_recovery_init(ep);
 
