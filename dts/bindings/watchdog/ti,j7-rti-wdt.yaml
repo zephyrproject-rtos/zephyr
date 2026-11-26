@@ -14,10 +14,6 @@ properties:
   clocks:
     required: true
 
-  clock-frequency:
-    type: int
-    required: true
-
   ti,assigned-clocks:
     type: phandle-array
     specifier-space: clock
