@@ -20,6 +20,7 @@ Hardware
 - Six push buttons: Up, Down, Left, Right, OK and Back
 - TI LP5562 LED driver on I2C1, driving the RGB LED and the display backlight
 - Speaker driven by a PWM output
+- Vibration motor switched by a GPIO
 - TI BQ25896 battery charger on I2C1 for the 2100 mAh battery
 - USART1 on pins 13 (TX) and 14 (RX) of the GPIO header
 - 18-pin GPIO header
@@ -59,6 +60,8 @@ Connections and IOs
      - PA11, PA12
    * - Speaker (TIM16 CH1)
      - PB8
+   * - Vibration motor
+     - PA8
 
 GPIO Header
 ===========
