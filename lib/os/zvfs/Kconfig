@@ -95,10 +95,28 @@ config ZVFS_POLL_EXTRA_EVENTS
 	  them are used, each one more struct k_poll_event on the stack of
 	  each poll() and select() caller.
 
+config ZVFS_POLL_RESTART
+	bool "Restart zvfs_poll() after a handler"
+	depends on SIGNAL
+	default y
+	help
+	  A zvfs_poll() a caught signal interrupts restarts when its handler,
+	  installed with K_SIG_SA_RESTART, returns, and keeps its original
+	  deadline. Disabled, it fails with errno EINTR after any handler.
+
 config ZVFS_SELECT
 	bool "ZVFS select"
 	help
 	  Enable support for zvfs_select().
+
+config ZVFS_SELECT_RESTART
+	bool "Restart zvfs_select() after a handler"
+	depends on ZVFS_SELECT && SIGNAL
+	default y
+	help
+	  A zvfs_select() a caught signal interrupts restarts when its handler,
+	  installed with K_SIG_SA_RESTART, returns, and keeps its original
+	  deadline. Disabled, it fails with errno EINTR after any handler.
 
 endif # ZVFS_POLL
 

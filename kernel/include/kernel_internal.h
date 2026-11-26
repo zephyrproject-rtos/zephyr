@@ -204,6 +204,31 @@ bool z_sig_pend_begin(unsigned long *token);
 bool z_sig_pend_end(unsigned long token);
 /* a signal for @a thread: its interruptible pend returns -EINTR, its sleep ends */
 void z_sched_sig_interrupt(struct k_thread *thread);
+/*
+ * A signal interrupted the wait the system call in progress began when the delivery count was
+ * @a token. The call restarts when no handler runs and, unless @a restart is false, after a
+ * handler installed with K_SIG_SA_RESTART; otherwise it fails with EINTR. A kernel thread runs
+ * the handler here: true means the wait goes on, keeping @a end, the end of its timeout. A user
+ * thread's call returns, false, and the return to user mode delivers the signal; a restart
+ * re-enters the call, which z_sig_deadline() gives @a end.
+ */
+bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end);
+/* the end of the timeout a call starts with: the interrupted call's when this call restarts it */
+k_timepoint_t z_sig_deadline(k_timeout_t timeout);
+/* the system call in progress restarts one a signal interrupted */
+bool z_sig_restarting(void);
+/* k_sig_ctx.restart */
+enum {
+	Z_SIG_RESTART_NONE,
+	/* the call fails with EINTR; it restarts after a K_SIG_SA_RESTART handler */
+	Z_SIG_RESTART_EINTR,
+	/* the call fails with EINTR; it restarts only when no handler runs */
+	Z_SIG_RESTART_EINTR_ONLY,
+	/* the handler in progress returns into the interrupted call */
+	Z_SIG_RESTART_PENDING,
+	/* the call in progress restarts an interrupted one */
+	Z_SIG_RESTART_CALL,
+};
 #else
 static inline bool z_sig_wait_begin(struct k_poll_signal *sig, unsigned long *token)
 {
@@ -232,6 +257,24 @@ static inline bool z_sig_pend_begin(unsigned long *token)
 static inline bool z_sig_pend_end(unsigned long token)
 {
 	ARG_UNUSED(token);
+	return false;
+}
+
+static inline bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end)
+{
+	ARG_UNUSED(token);
+	ARG_UNUSED(restart);
+	ARG_UNUSED(end);
+	return false;
+}
+
+static inline k_timepoint_t z_sig_deadline(k_timeout_t timeout)
+{
+	return sys_timepoint_calc(timeout);
+}
+
+static inline bool z_sig_restarting(void)
+{
 	return false;
 }
 #endif /* CONFIG_SIGNAL */

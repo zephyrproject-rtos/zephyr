@@ -36,8 +36,9 @@ import sys
 # Deferred cancellation is checked at cancellation-point entry (before the syscall
 # may block) via z_syscall_cancel_check(). Other pending signals are drained after
 # the syscall completes via z_syscall_sig_check() (kernel direct path) or arch
-# z_sig_handle() on userspace return. Zephyr does not yet support interrupted or
-# restarted system calls, which would be required for delivery mid-syscall.
+# z_sig_handle() on userspace return. A wait a signal interrupts makes its call fail
+# with EINTR, or restarts it (z_sig_interrupted()): a kernel thread's wait site waits
+# again, a user thread's frame re-enters the call.
 #
 # See also
 # https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_09_05_02

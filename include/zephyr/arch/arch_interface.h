@@ -1700,6 +1700,19 @@ void arch_sig_trampoline(void);
 void arch_sig_post(struct k_thread *thread, void *arg);
 
 /**
+ * @brief Architecture-specific hook to restart an interrupted system call
+ *
+ * Called at the return of the system call whose frame @a arg is, before @ref arch_sig_pre when a
+ * handler is to run first. The frame resumes on the instruction that entered the system call,
+ * with the call number and arguments it was entered with, so the thread issues the call again.
+ * Present when the architecture selects @kconfig{CONFIG_ARCH_HAS_SIGNAL_RESTART}.
+ *
+ * @param thread The thread whose system call restarts
+ * @param arg Pointer to architecture-specific details
+ */
+void arch_sig_restart(struct k_thread *thread, void *arg);
+
+/**
  * sig_api_arch
  * @}
  */

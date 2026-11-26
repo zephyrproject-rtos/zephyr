@@ -718,6 +718,147 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 	zassert_equal(interrupt_wait_ret, -EINTR);
 }
 
+/*
+ * A wait a caught signal interrupts restarts when the handler was installed with
+ * K_SIG_SA_RESTART, and keeps its deadline however often it is interrupted; it fails with -EINTR
+ * otherwise, always when the sleep asks for it (SYS_TIMER_NO_RESTART), and when its option is
+ * disabled. A user thread restarts where the architecture enters the call again.
+ */
+enum restart_wait {
+	RESTART_SLEEP,
+	RESTART_TIMEDWAIT,
+};
+
+ZTEST_BMEM static volatile int restart_ret;
+ZTEST_BMEM static volatile uint32_t restart_ms;
+ZTEST_BMEM static volatile int restart_handled;
+
+static void restart_handler(int sig, struct k_sig_info *info, void *ucontext)
+{
+	ARG_UNUSED(sig);
+	ARG_UNUSED(info);
+	ARG_UNUSED(ucontext);
+
+	restart_handled++;
+}
+
+static void restart_entry(void *arg1, void *arg2, void *arg3)
+{
+	const enum restart_wait wait = (enum restart_wait)POINTER_TO_INT(arg3);
+	const struct timespec duration = {.tv_nsec = 300 * NSEC_PER_MSEC};
+	struct k_sig_action action = {
+		.handler = restart_handler,
+		.flags = POINTER_TO_INT(arg1),
+	};
+	struct k_sig_set mask;
+	uint32_t start;
+
+	zassert_ok(k_sig_emptyset(&mask));
+	zassert_ok(k_sig_addset(&mask, K_SIG_USR1));
+	zassert_ok(k_sig_mask(K_SIG_UNBLOCK, &mask, NULL));
+	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
+
+	start = k_uptime_get_32();
+	if (wait == RESTART_SLEEP) {
+		restart_ret = sys_clock_nanosleep(SYS_CLOCK_MONOTONIC, POINTER_TO_INT(arg2),
+						  &duration, NULL);
+	} else {
+		zassert_ok(k_sig_emptyset(&mask));
+		zassert_ok(k_sig_addset(&mask, K_SIG_USR2));
+		restart_ret = k_sig_timedwait(&mask, NULL, K_MSEC(300));
+	}
+	restart_ms = k_uptime_get_32() - start;
+
+	action = (struct k_sig_action){.handler = K_SIG_DFL};
+	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
+}
+
+/* a 300 ms wait that a signal interrupts every 50 ms */
+static void restart_run(uint32_t options, int flags, int sleep_flags, enum restart_wait wait,
+			int expect)
+{
+	restart_ret = 1;
+	restart_ms = 0;
+	restart_handled = 0;
+
+	k_thread_create(&noop_test_thread, noop_test_stack, K_THREAD_STACK_SIZEOF(noop_test_stack),
+			restart_entry, INT_TO_POINTER(flags), INT_TO_POINTER(sleep_flags),
+			INT_TO_POINTER(wait), K_LOWEST_APPLICATION_THREAD_PRIO, options, K_NO_WAIT);
+	for (int i = 0; i < 5; i++) {
+		k_msleep(50);
+		(void)k_sig_queue((k_pid_t)&noop_test_thread, K_SIG_USR1, (union k_sig_val){0});
+	}
+	zassert_ok(k_thread_join(&noop_test_thread, K_FOREVER));
+
+	zassert_true(restart_handled > 0, "no handler ran");
+	zassert_equal(restart_ret, expect, "wait %d, flags %#x/%#x: %d", wait, flags, sleep_flags,
+		      restart_ret);
+	if (expect == -EINTR) {
+		zassert_true(restart_ms < 250U, "the first signal did not end the wait: %u ms",
+			     restart_ms);
+	} else {
+		/* restarted with the full timeout each time, it would end after 550 ms */
+		zassert_true((restart_ms >= 290U) && (restart_ms < 500U),
+			     "the wait did not keep its deadline: %u ms", restart_ms);
+	}
+}
+
+static void k_sig_action_restart(uint32_t options)
+{
+	const bool restarts =
+		((options & K_USER) == 0U) || IS_ENABLED(CONFIG_ARCH_HAS_SIGNAL_RESTART);
+	const bool sleep = restarts && IS_ENABLED(CONFIG_SYS_CLOCK_NANOSLEEP_RESTART);
+	const bool wait = restarts && IS_ENABLED(CONFIG_SIGNAL_TIMEDWAIT_RESTART);
+
+	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_SLEEP, sleep ? 0 : -EINTR);
+	restart_run(options, K_SIG_SA_RESTART, SYS_TIMER_NO_RESTART, RESTART_SLEEP, -EINTR);
+	restart_run(options, 0, 0, RESTART_SLEEP, -EINTR);
+	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_TIMEDWAIT, wait ? -EAGAIN : -EINTR);
+}
+
+static ZTEST_BMEM volatile bool action_owner_inherited;
+
+static void action_owner_entry(void *arg1, void *arg2, void *arg3)
+{
+	struct k_sig_action action = {.handler = noop_sig_handler};
+
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	if (arg1 != NULL) {
+		/* installed, and left behind */
+		zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
+		return;
+	}
+	zassert_ok(k_sig_action(K_SIG_USR1, NULL, &action));
+	action_owner_inherited = action.handler == noop_sig_handler;
+}
+
+/* a thread's actions go with it: the next thread in its object starts with none */
+static void k_sig_action_owner_exit(void)
+{
+	action_owner_inherited = true;
+	for (int i = 1; i >= 0; --i) {
+		k_thread_create(&noop_test_thread, noop_test_stack,
+				K_THREAD_STACK_SIZEOF(noop_test_stack), action_owner_entry,
+				INT_TO_POINTER(i), NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0,
+				K_NO_WAIT);
+		zassert_ok(k_thread_join(&noop_test_thread, K_FOREVER));
+	}
+	zassert_false(action_owner_inherited);
+}
+
+ZTEST(signal, test_k_sig_action)
+{
+	k_sig_action_owner_exit();
+	k_sig_action_restart(0);
+#ifdef CONFIG_USERSPACE
+	if (!IS_ENABLED(CONFIG_COVERAGE)) {
+		k_sig_action_restart(K_USER | K_INHERIT_PERMS);
+	}
+#endif
+}
+
 
 static void *setup(void)
 {

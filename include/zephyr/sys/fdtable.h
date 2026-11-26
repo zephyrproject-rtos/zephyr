@@ -291,7 +291,9 @@ struct zvfs_pollfd {
  *
  * @retval >0 Number of entries with events
  * @retval 0 The timeout expired
- * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on to its original
+ *            timeout instead, unless @kconfig{CONFIG_ZVFS_POLL_RESTART} is disabled.
  */
 __syscall int zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout);
 
@@ -324,7 +326,9 @@ void ZVFS_FD_ZERO(struct zvfs_fd_set *fdset);
  *
  * @retval >0 Number of ready descriptors
  * @retval 0 The timeout expired
- * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait
+ * @retval -1 On error, with errno set: EINTR when a caught signal interrupted the wait. After
+ *            a handler installed with @c K_SIG_SA_RESTART the wait goes on to its original
+ *            timeout instead, unless @kconfig{CONFIG_ZVFS_SELECT_RESTART} is disabled.
  */
 __syscall int zvfs_select(int nfds, struct zvfs_fd_set *ZRESTRICT readfds,
 			  struct zvfs_fd_set *ZRESTRICT writefds,
