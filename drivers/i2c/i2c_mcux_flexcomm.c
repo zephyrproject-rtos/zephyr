@@ -243,6 +243,8 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 		transfer.data = msgs->buf;
 		transfer.dataSize = msgs->len;
 
+		k_sem_reset(&data->device_sync_sem);
+
 		/* Start the transfer */
 		status = I2C_MasterTransferNonBlocking(base,
 				&data->handle, &transfer);
@@ -257,7 +259,11 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 		}
 
 		/* Wait for the transfer to complete */
-		k_sem_take(&data->device_sync_sem, I2C_TRANSFER_TIMEOUT_MSEC);
+		if (k_sem_take(&data->device_sync_sem, I2C_TRANSFER_TIMEOUT_MSEC) != 0) {
+			I2C_MasterTransferAbort(base, &data->handle);
+			ret = -ETIMEDOUT;
+			break;
+		}
 
 		/* Return an error if the transfer didn't complete
 		 * successfully. e.g., nak, timeout, lost arbitration
