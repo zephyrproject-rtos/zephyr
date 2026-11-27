@@ -28,10 +28,20 @@
 #endif /* _ASMLANGUAGE */
 
 /* SBI extension IDs (EIDs) */
+#define SBI_EXT_BASE 0x10       /**< Base */
 #define SBI_EXT_TIME 0x54494D45 /**< Timer */
 #define SBI_EXT_IPI  0x735049   /**< Inter-processor interrupt */
 #define SBI_EXT_HSM  0x48534D   /**< Hart state management */
 #define SBI_EXT_SRST 0x53525354 /**< System reset */
+
+/* Function IDs for the Base extension */
+#define SBI_EXT_BASE_GET_SPEC_VERSION 0
+#define SBI_EXT_BASE_GET_IMP_ID       1
+#define SBI_EXT_BASE_GET_IMP_VERSION  2
+#define SBI_EXT_BASE_PROBE_EXT        3
+#define SBI_EXT_BASE_GET_MVENDORID    4
+#define SBI_EXT_BASE_GET_MARCHID      5
+#define SBI_EXT_BASE_GET_MIMPID       6
 
 /* Function IDs for the Timer extension */
 #define SBI_EXT_TIME_SET_TIMER 0 /**< Set the next timer deadline */
