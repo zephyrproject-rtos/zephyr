@@ -64,20 +64,33 @@ if(CONFIG_BUILD_WITH_TFM)
             "but TFM_MCUBOOT_SIGNATURE_TYPE is ${CONFIG_TFM_MCUBOOT_SIGNATURE_TYPE}")
         endif()
         list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_ENCRYPT_RSA:BOOL=ON)
-      else()
+        list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_ENCRYPT_KW:BOOL=OFF)
+      elseif(CONFIG_TFM_MCUBOOT_ENCRYPTION_AES_KW)
         list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_ENCRYPT_RSA:BOOL=OFF)
+        list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_ENCRYPT_KW:BOOL=ON)
       endif()
-      # AES-KW is not supported in Zephyr's version of MCUboot but might be
-      # the platform default, turn it off
-      list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_ENCRYPT_KW:BOOL=OFF)
       if(NOT CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_LEN MATCHES "^(128|256)$")
         message(FATAL_ERROR
           "TFM_MCUBOOT_ENCRYPTION_KEY_LEN must be 128 or 256, "
           "but is ${CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_LEN}")
       endif()
       list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_ENC_KEY_LEN=${CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_LEN})
-      # BL2 embeds the private key and holds a single key for both images
       string(CONFIGURE ${CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_FILE} CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_FILE)
+
+      # Emit a warning if using one of the default MCUboot key files
+      set(tfm_mcuboot_default_encryption_files
+        ${ZEPHYR_MCUBOOT_MODULE_DIR}/enc-rsa2048-priv.pem
+        ${ZEPHYR_MCUBOOT_MODULE_DIR}/enc-aes128kw.b64
+        ${ZEPHYR_MCUBOOT_MODULE_DIR}/enc-aes256kw.b64
+      )
+      if(CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_FILE IN_LIST tfm_mcuboot_default_encryption_files)
+        message(WARNING
+          "WARNING: TFM_MCUBOOT_ENCRYPTION_KEY_FILE is the publicly known MCUboot test key "
+          "${CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_FILE}: the encrypted images are NOT "
+          "confidential. Use your own key for production.")
+      endif()
+
+      # BL2 embeds the private key and holds a single key for both images
       list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_KEY_ENC=${CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_FILE})
       list(APPEND TFM_CMAKE_ARGS -DMCUBOOT_KEY_ENC_NS=${CONFIG_TFM_MCUBOOT_ENCRYPTION_KEY_FILE})
     else()
