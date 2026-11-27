@@ -99,7 +99,8 @@ int zvfs_poll_update_fd(struct zvfs_pollfd *pfd, struct k_poll_event **pev)
 	return result;
 }
 
-int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, bool restart)
+static int zvfs_poll_wait(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, bool restart,
+			  const struct k_sig_set *mask)
 {
 	bool retry;
 	int ret = 0;
@@ -188,7 +189,12 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, b
 				errno = EINTR;
 				return -1;
 			}
-			/* a kernel thread's handler ran: wait again */
+			/*
+			 * a kernel thread's handler ran, and its return put the thread's mask back
+			 */
+			if (mask != NULL) {
+				z_sig_mask_swap(mask);
+			}
 			timeout = sys_timepoint_timeout(end);
 			retry = true;
 			continue;
@@ -242,6 +248,22 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, b
 	return ret;
 }
 
+int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout, bool restart,
+		       const struct k_sig_set *mask)
+{
+	int ret;
+
+	if (mask != NULL) {
+		z_sig_mask_swap(mask);
+	}
+	ret = zvfs_poll_wait(fds, nfds, timeout, restart, mask);
+	if (mask != NULL) {
+		z_sig_mask_unswap();
+	}
+
+	return ret;
+}
+
 int z_impl_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout)
 {
 	k_timeout_t timeout;
@@ -252,7 +274,7 @@ int z_impl_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout)
 		timeout = K_MSEC(poll_timeout);
 	}
 
-	return zvfs_poll_internal(fds, nfds, timeout, IS_ENABLED(CONFIG_ZVFS_POLL_RESTART));
+	return zvfs_poll_internal(fds, nfds, timeout, IS_ENABLED(CONFIG_ZVFS_POLL_RESTART), NULL);
 }
 
 #ifdef CONFIG_USERSPACE

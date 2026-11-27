@@ -308,6 +308,13 @@ bool z_sig_interrupted(unsigned long token, bool restart, k_timepoint_t end);
 k_timepoint_t z_sig_deadline(k_timeout_t timeout);
 /* the system call in progress restarts one a signal interrupted */
 bool z_sig_restarting(void);
+/*
+ * The calling thread waits under @a mask: the mask in force is set aside and comes back when
+ * the call returns (unswap), or, when a signal the wait let through is delivered at that return,
+ * when its handler returns. K_SIG_KILL and K_SIG_STOP stay deliverable.
+ */
+void z_sig_mask_swap(const struct k_sig_set *mask);
+void z_sig_mask_unswap(void);
 /* k_sig_ctx.restart */
 enum {
 	Z_SIG_RESTART_NONE,
@@ -367,6 +374,15 @@ static inline k_timepoint_t z_sig_deadline(k_timeout_t timeout)
 static inline bool z_sig_restarting(void)
 {
 	return false;
+}
+
+static inline void z_sig_mask_swap(const struct k_sig_set *mask)
+{
+	ARG_UNUSED(mask);
+}
+
+static inline void z_sig_mask_unswap(void)
+{
 }
 #endif /* CONFIG_SIGNAL */
 

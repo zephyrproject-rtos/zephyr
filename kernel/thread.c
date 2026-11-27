@@ -935,6 +935,8 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	new_thread->base.sig.wait_sig = NULL;
 	new_thread->base.sig.pend_interruptible = false;
 	new_thread->base.sig.pend_interrupted = false;
+	/* a reused object: no mask set aside by a wait of its previous occupant */
+	new_thread->base.sig.has_saved = false;
 #ifdef CONFIG_USERSPACE
 	if ((options & K_USER) == 0U) {
 		/*

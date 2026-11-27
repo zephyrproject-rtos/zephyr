@@ -399,7 +399,9 @@ void ZVFS_FD_ZERO(struct zvfs_fd_set *fdset);
  * @param errorfds Descriptors to wait for exceptional conditions on, or NULL; the ready ones on
  *                 return
  * @param timeout Timeout, or NULL to wait without one
- * @param sigmask Unused
+ * @param sigmask Signal mask (a struct k_sig_set) in force during the wait, or NULL to keep
+ *                the caller's. The caller's mask is back on return; when a signal the wait let
+ *                through ends it, once that signal's handler has run.
  *
  * @retval >0 Number of ready descriptors
  * @retval 0 The timeout expired
