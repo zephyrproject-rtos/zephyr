@@ -312,6 +312,10 @@ static void gic_dist_init(void)
 		sys_write32(0xffffffff, GICD_ICACTIVERn + i / 8);
 #endif
 		sys_write32(0xffffffff, GICD_ICENABLERn + i / 8);
+		/* Clear pending state left by the boot loader or a previous image:
+		 * it would be delivered as soon as a driver enables the line.
+		 */
+		sys_write32(0xffffffff, GICD_ICPENDRn + i / 8);
 	}
 
 	/*
@@ -334,6 +338,7 @@ static void gic_cpu_init(void)
 	sys_write32(0xffffffff, GICD_ICACTIVERn);
 #endif
 	sys_write32(0xffff0000, GICD_ICENABLERn);
+	sys_write32(0xffff0000, GICD_ICPENDRn); /* stale PPI pending state */
 	sys_write32(0x0000ffff, GICD_ISENABLERn);
 
 	/*
