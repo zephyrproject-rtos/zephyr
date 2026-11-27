@@ -1,7 +1,7 @@
 /*
  * Audio Video Distribution Protocol
  *
- * Copyright 2024-2025 NXP
+ * Copyright 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -1709,33 +1709,25 @@ static void avdtp_get_configuration_rsp(struct bt_avdtp *session, struct net_buf
 	}
 }
 
-/* Timeout handler */
 static void avdtp_timeout(struct k_work *work)
 {
-	struct bt_avdtp_req *req = (AVDTP_KWORK(work))->req;
+	struct bt_avdtp *session = AVDTP_KWORK(work);
+	struct bt_avdtp_req *req;
 
-	/* add process code */
-	/* Gracefully Disconnect the Signalling and streaming L2cap chann*/
-	if (req) {
-		LOG_DBG("Failed Signal_id = %d", req->sig);
+	avdtp_lock(session);
+	req = session->req;
+	session->req = NULL;
+	avdtp_unlock(session);
 
-		switch (req->sig) {
-		case BT_AVDTP_DISCOVER:
-		case BT_AVDTP_GET_CAPABILITIES:
-		case BT_AVDTP_SET_CONFIGURATION:
-		case BT_AVDTP_RECONFIGURE:
-		case BT_AVDTP_OPEN:
-		case BT_AVDTP_CLOSE:
-		case BT_AVDTP_START:
-		case BT_AVDTP_SUSPEND:
-			req->status = BT_AVDTP_TIME_OUT;
-			req->func(req, NULL);
-			break;
-		default:
-			break;
-		}
+	if (req == NULL) {
+		return;
+	}
 
-		AVDTP_KWORK(work)->req = NULL;
+	LOG_DBG("Failed Signal_id = %d", req->sig);
+	req->status = BT_AVDTP_TIME_OUT;
+
+	if (req->func != NULL) {
+		req->func(req, NULL);
 	}
 }
 

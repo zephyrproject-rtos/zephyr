@@ -2,7 +2,7 @@
  * avdtp_internal.h - avdtp handling
 
  * Copyright (c) 2015-2016 Intel Corporation
- * Copyright 2021,2024-2025 NXP
+ * Copyright 2021,2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -101,6 +101,7 @@ struct bt_avdtp_req {
 	uint8_t tid;
 	/* set it as 0 (BT_AVDTP_SUCCESS) before giving the req to avdtp */
 	uint8_t status;
+	/* Called after the request has been removed from the session. */
 	bt_avdtp_func_t func;
 };
 
