@@ -346,6 +346,23 @@ Clock control
   ``NXP_MCG_LITE_OUT_CLK``. The ``lircdiv2`` property is no longer supported by
   :dtcompatible:`nxp,kinetis-mcg` and should be removed from existing devicetrees.
 
+* On STM32MP13, the clock controller resolves the rate of the U(S)ART, I2C and SPI kernel clocks
+  from the source in the second entry of their ``clocks`` property instead of from their gate.
+  :file:`dts/arm/st/mp13/stm32mp13.dtsi` provides this entry, set to the RCC reset selection, and
+  the peripheral drivers apply it at initialization, replacing any selection made by a
+  bootloader. Out-of-tree devicetrees that override the ``clocks`` property of these nodes must
+  keep both entries, otherwise :c:func:`clock_control_get_rate` returns ``-ENOTSUP``.
+
+  SPI1 to SPI3 now select ``pll4_p``, so they fail to initialize unless the ``pll4`` node sets
+  ``div-p``. Boards that leave ``pll4_p`` off must select another enabled source, for example:
+
+  .. code-block:: devicetree
+
+     &spi2 {
+             clocks = <&rcc STM32_CLOCK(APB1, 11)>,
+                      <&rcc STM32_SRC_PLL3_Q SPI23_SEL(1)>;
+     };
+
 Comparator
 ==========
 
