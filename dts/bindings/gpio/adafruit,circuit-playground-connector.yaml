@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Perry Naseck, MIT Media Lab <pnaseck@media.mit.edu>
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+    GPIO pins exposed on Adafruit Circuit Playground bolt-on connectors.
+
+    The Circuit Playground layout provides a circle of bolt-on or alligator
+    clip connectors along the edge of the board for easy prototyping or
+    attaching Gizmos (shields).
+
+    The pin assignments are as follows (counter-clockwise from the battery connector)
+
+        - Vout
+        0 A0/DAC
+        1 A1
+        - GND
+        2 A2
+        3 A3
+        - 3V3
+        - GND
+        4 A4/SCL
+        5 A5/SDA
+        - 3V3
+        6 A6/RX
+        7 A7/TX
+        - GND
+
+compatible: "adafruit,circuit-playground-connector"
+
+include: [gpio-nexus.yaml, base.yaml]
