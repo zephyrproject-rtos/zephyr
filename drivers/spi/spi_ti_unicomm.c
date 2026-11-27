@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(spi_ti_unicomm, CONFIG_SPI_LOG_LEVEL);
 #include <zephyr/drivers/spi.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
+#include <zephyr/drivers/dma.h>
 #include <zephyr/device.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/util.h>
@@ -30,6 +31,10 @@ LOG_MODULE_REGISTER(spi_ti_unicomm, CONFIG_SPI_LOG_LEVEL);
 #define UNICOMM_SPI_MIS   0x038
 #define UNICOMM_SPI_ISET  0x040
 #define UNICOMM_SPI_ICLR  0x048
+
+/* DMA trigger sub-block IMASK registers */
+#define UNICOMM_SPI_DMA_RX_IMASK 0x058
+#define UNICOMM_SPI_DMA_TX_IMASK 0x088
 
 #define UNICOMM_SPI_CTL0   0x100
 #define UNICOMM_SPI_STAT   0x108
@@ -80,6 +85,17 @@ LOG_MODULE_REGISTER(spi_ti_unicomm, CONFIG_SPI_LOG_LEVEL);
 #define UNICOMMSPI_INT_IDLE_MASK       BIT(8) /* SPI IDLE (BUSY went low) */
 #define UNICOMMSPI_INT_RTOUT_MASK      BIT(9) /* RX timeout */
 
+#ifdef CONFIG_SPI_TI_UNICOMM_DMA
+
+/* Sink/source for the direction that has no user buffer */
+static uint8_t spi_ti_unicomm_dma_sink;
+static const uint8_t spi_ti_unicomm_dma_zero;
+
+/* The DMA size register is 16 bits wide */
+#define UNICOMM_DMA_MAX_CHUNK 0xFFFFU
+
+#endif /* CONFIG_SPI_TI_UNICOMM_DMA */
+
 /*
  * Enabled interrupts during a controller-mode transfer:
  *  - RX: RX FIFO reached the configured threshold
@@ -121,6 +137,9 @@ LOG_MODULE_REGISTER(spi_ti_unicomm, CONFIG_SPI_LOG_LEVEL);
 #define UNICOMMSPI_IFLS_TXCLR_MASK    BIT(3)
 #define UNICOMMSPI_IFLS_RXIFLSEL_MASK GENMASK(6, 4)
 #define UNICOMMSPI_IFLS_RXCLR_MASK    BIT(7)
+/* "FIFO not empty" encodings from the TRM */
+#define UNICOMMSPI_IFLS_RXIFLSEL_NOT_EMPTY (4U << 4)
+#define UNICOMMSPI_IFLS_TXIFLSEL_EMPTY     5U
 
 /* Configuration Values */
 #define SPI_CLKDIV_DIVIDE_BY_1   0
@@ -169,6 +188,14 @@ struct spi_ti_unicomm_config {
 	uint8_t tx_fifo_threshold;
 	uint8_t rx_fifo_threshold;
 	uint8_t fifo_depth;
+
+#ifdef CONFIG_SPI_TI_UNICOMM_DMA
+	const struct device *dma_dev;
+	uint32_t dma_tx_channel;
+	uint32_t dma_rx_channel;
+	uint32_t dma_tx_slot;
+	uint32_t dma_rx_slot;
+#endif
 };
 
 struct spi_ti_unicomm_data {
@@ -184,6 +211,16 @@ struct spi_ti_unicomm_data {
 	 * new transfer but the TX FIFO is already empty from the previous one.
 	 */
 	bool transfer_active;
+#ifdef CONFIG_SPI_TI_UNICOMM_DMA
+	/* Set when both DMA channels were acquired and configured at init */
+	bool dma_ready;
+	/* Length in bytes of the chunk currently on DMA */
+	size_t dma_len;
+	/* 1 while an async transfer is running on DMA, cleared by whoever finishes it */
+	atomic_t dma_active;
+	/* DMA channels (TX, RX) still running for the current chunk */
+	atomic_t dma_pending;
+#endif
 };
 
 /*
@@ -616,6 +653,17 @@ static void spi_ti_unicomm_controller_isr(const struct device *dev)
 		data->isr_error = -EIO;
 	}
 
+#ifdef CONFIG_SPI_TI_UNICOMM_DMA
+	/* DMA owns the FIFOs, the only CPU job is to abort on overflow */
+	if (atomic_get(&data->dma_active) != 0) {
+		sys_write32(mis, base + UNICOMM_SPI_ICLR);
+		if (data->isr_error != 0) {
+			spi_ti_unicomm_dma_finish(dev, data->isr_error);
+		}
+		return;
+	}
+#endif
+
 	/* Drain everything that has arrived so the RX FIFO cannot overflow. */
 	spi_ti_unicomm_rx_drain(base, ctx);
 
@@ -777,6 +825,19 @@ static int spi_ti_unicomm_init(const struct device *dev)
 		return ret;
 	}
 
+#ifdef CONFIG_SPI_TI_UNICOMM_DMA
+	if (cfg->dma_dev != NULL) {
+		data->dma_ready =
+			device_is_ready(cfg->dma_dev) &&
+			dma_request_channel(cfg->dma_dev, (void *)&cfg->dma_tx_channel) >= 0 &&
+			dma_request_channel(cfg->dma_dev, (void *)&cfg->dma_rx_channel) >= 0;
+
+		if (!data->dma_ready) {
+			LOG_WRN("DMA setup failed, using interrupt-driven transfers");
+		}
+	}
+#endif
+
 	/* Connect and enable the peripheral IRQ */
 	cfg->irq_config_func(dev);
 
@@ -820,6 +881,15 @@ static int spi_ti_unicomm_transceive_call(const struct device *dev, const struct
 		spi_ti_unicomm_flush_fifos(base);
 
 		spi_context_cs_control(ctx, true);
+
+#ifdef CONFIG_SPI_TI_UNICOMM_DMA
+		if (asynchronous && data->dma_ready) {
+			ret = spi_ti_unicomm_dma_start(dev);
+			/* Completion is signalled from the DMA callback */
+			spi_context_release(ctx, ret);
+			return ret;
+		}
+#endif
 
 		spi_ti_unicomm_tx_fill(base, ctx, cfg->fifo_depth);
 
@@ -939,6 +1009,15 @@ static DEVICE_API(spi, spi_ti_unicomm_api) = {
 			    DEVICE_DT_INST_GET(index), 0);                                         \
 		irq_enable(DT_INST_IRQN(index));                                                   \
 	}
+
+#define SPI_TI_UNICOMM_DMA_CFG(index)                                                              \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(index, dmas),                                            \
+		    (.dma_dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, tx)),               \
+		     .dma_tx_channel = DT_INST_DMAS_CELL_BY_NAME(index, tx, channel),              \
+		     .dma_rx_channel = DT_INST_DMAS_CELL_BY_NAME(index, rx, channel),              \
+		     .dma_tx_slot = DT_INST_DMAS_CELL_BY_NAME(index, tx, trigger),                 \
+		     .dma_rx_slot = DT_INST_DMAS_CELL_BY_NAME(index, rx, trigger),),               \
+		    (.dma_dev = NULL,))
 
 #define SPI_TI_UNICOMM_INIT(index)                                                                 \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
