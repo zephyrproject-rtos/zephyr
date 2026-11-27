@@ -23,4 +23,13 @@ config SENSOR_DS3231_INIT_PRIORITY
 	Init priority for the DS3231 sensor driver. It must be
 	greater than MFD_INIT_PRIORITY.
 
+config SENSOR_DS3231_EMUL
+	bool "Emulator for the DS3231"
+	default y
+	depends on EMUL
+	depends on I2C_EMUL
+	help
+	  Enable the I2C emulator for the DS3231 register file. It allows
+	  testing the sensor driver without real hardware.
+
 endif # SENSOR_DS3231
