@@ -1746,19 +1746,17 @@ static int avdtp_send_cmd(struct bt_avdtp *session, struct net_buf *buf, struct 
 		return -EBUSY;
 	}
 
-	session->req = req;
-	avdtp_unlock(session);
-
 	hdr = (struct bt_avdtp_single_sig_hdr *)buf->data;
 	/* Save the sent request information */
 	req->sig = AVDTP_SIGID_GET(hdr->signal_id);
 	req->tid = AVDTP_TID_GET(hdr->hdr);
+	session->req = req;
 	LOG_DBG("Command sent: buf=%p, sig=0x%02X, tid=0x%02X", buf, req->sig, req->tid);
 
-	avdtp_send_common(session, buf);
-
-	/* Start timeout work */
+	/* Arm the timeout before the TX worker can complete or fail the request. */
 	bt_work_reschedule(&session->timeout_work, AVDTP_TIMEOUT);
+	avdtp_send_common(session, buf);
+	avdtp_unlock(session);
 
 	return 0;
 }

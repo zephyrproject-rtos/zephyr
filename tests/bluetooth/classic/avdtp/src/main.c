@@ -20,6 +20,7 @@ static unsigned int callback_count;
 static uint8_t callback_status;
 static bool retry_once;
 static int retry_err;
+static bool timeout_armed_at_submit;
 
 K_THREAD_STACK_DEFINE(workq_stack, 2048);
 K_SEM_DEFINE(completed, 0, 1);
@@ -42,6 +43,10 @@ int __wrap_bt_l2cap_br_chan_send_cb(struct bt_l2cap_chan *chan, struct net_buf *
 
 int __wrap_bt_work_submit(struct k_work *work)
 {
+	if (session.req != NULL) {
+		timeout_armed_at_submit = k_work_delayable_is_pending(&session.timeout_work);
+	}
+
 	return k_work_submit_to_queue(&workq, work);
 }
 
@@ -81,6 +86,7 @@ static void before(void *fixture)
 	callback_count = 0;
 	retry_once = false;
 	retry_err = 0;
+	timeout_armed_at_submit = false;
 	k_sem_reset(&completed);
 	zassert_ok(bt_avdtp_connect(&conn, &session));
 	session.br_chan.tx.mtu = CONFIG_BT_L2CAP_TX_MTU;
@@ -151,6 +157,20 @@ ZTEST(avdtp, test_timeout_without_callback)
 
 	zassert_is_null(session.req);
 	zassert_equal(req.status, BT_AVDTP_TIME_OUT);
+}
+
+ZTEST(avdtp, test_timeout_is_armed_before_tx_submission)
+{
+	struct bt_avdtp_discover_params param = {
+		.req.func = request_cb,
+	};
+
+	zassert_ok(bt_avdtp_discover(&session, &param));
+	k_work_queue_drain(&workq, false);
+
+	zassert_true(timeout_armed_at_submit);
+	zassert_equal(session.req, &param.req);
+	zassert_equal(callback_count, 0);
 }
 
 ZTEST_SUITE(avdtp, NULL, setup, before, after, NULL);
