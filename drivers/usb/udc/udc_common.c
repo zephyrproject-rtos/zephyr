@@ -946,7 +946,9 @@ int udc_shutdown(const struct device *dev)
 	}
 
 	ret = api->shutdown(dev);
-	atomic_clear_bit(&data->status, UDC_STATUS_INITIALIZED);
+	if (ret == 0) {
+		atomic_clear_bit(&data->status, UDC_STATUS_INITIALIZED);
+	}
 
 udc_shutdown_error:
 	api->unlock(dev);

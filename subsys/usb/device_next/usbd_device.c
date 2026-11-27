@@ -388,8 +388,10 @@ int usbd_shutdown(struct usbd_context *const uds_ctx)
 	usbd_device_lock(uds_ctx);
 
 	ret = usbd_device_shutdown_core(uds_ctx);
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("Failed to shutdown USB device");
+		usbd_device_unlock(uds_ctx);
+		return ret;
 	}
 
 	ret = udc_purge_queues(uds_ctx->dev);

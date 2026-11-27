@@ -397,7 +397,8 @@ int udc_disable(const struct device *dev);
  * @brief Poweroff USB device controller
  *
  * Shut down the controller completely to reduce energy consumption
- * or to change the role of the controller.
+ * or to change the role of the controller. If shutdown fails, an initialized
+ * controller remains initialized so shutdown can be retried.
  *
  * @param[in] dev    Pointer to device struct of the driver instance
  *
