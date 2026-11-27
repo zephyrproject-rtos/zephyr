@@ -321,6 +321,13 @@ Libraries / Subsystems
       :kconfig:option:`CONFIG_WIFI_MGMT_PMKSA_EXPORT`. New requests query and selectively flush
       the cache, and new events report added and removed entries. The hostap backend
       implements import, export, and selective flush. (:github:`115470`)
+    * A connect request with a timeout no longer reports
+      :c:enumerator:`WIFI_STATUS_CONN_AP_NOT_FOUND` for every connect scan that misses the AP.
+      If the AP is still not found when the timeout expires, the request ends with
+      :c:enumerator:`WIFI_STATUS_CONN_AP_NOT_FOUND` instead of
+      :c:enumerator:`WIFI_STATUS_CONN_TIMEOUT`. The supplicant's own reconnect attempts no
+      longer report AP not found after every scan. Connect requests without a timeout are not
+      affected. (:github:`127474`)
 
 * PTP Clock
 

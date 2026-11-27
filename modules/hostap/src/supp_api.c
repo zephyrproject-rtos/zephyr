@@ -83,6 +83,8 @@ extern struct k_work_q *get_workq(void);
 struct wpa_supp_api_ctrl {
 	struct net_if *iface;
 	enum requested_ops requested_op;
+	/* Reported instead of a plain timeout, WIFI_STATUS_CONN_SUCCESS if none */
+	enum wifi_conn_status deferred_conn_status;
 	enum status_thread_state status_thread_state;
 	int connection_timeout; /* in seconds */
 	struct k_work_sync sync;
@@ -242,9 +244,61 @@ static void supp_shell_connect_status(struct k_work *work)
 	}
 out:
 	seconds_counter = 0;
+	ctrl->deferred_conn_status = WIFI_STATUS_CONN_SUCCESS;
 
 	ctrl->status_thread_state = STATUS_THREAD_STOPPED;
 	k_mutex_unlock(&wpa_supplicant_mutex);
+}
+
+/*
+ * The helpers below run in the supplicant thread and must not take
+ * wpa_supplicant_mutex: API calls hold it across synchronous wpa_cli requests
+ * to that thread.
+ */
+static bool supp_connect_pending(struct wpa_supplicant *wpa_s)
+{
+	struct wpa_supp_api_ctrl *ctrl = &wpas_api_ctrl;
+
+	return ctrl->requested_op == CONNECT && ctrl->iface != NULL &&
+	       ctrl->iface == net_if_get_by_index(net_if_get_by_name(wpa_s->ifname)) &&
+	       k_work_delayable_busy_get(&wpa_supp_status_work) != 0;
+}
+
+void supplicant_notify_ap_not_found(void *ctx)
+{
+	struct wpa_supplicant *wpa_s = ctx;
+	struct wifi_status status = {
+		.conn_status = WIFI_STATUS_CONN_AP_NOT_FOUND,
+	};
+
+	if (wpa_s == NULL || !supp_connect_pending(wpa_s)) {
+		wpa_printf(MSG_DEBUG, "No connect request pending, AP not found not reported");
+		return;
+	}
+
+	/* A timed connect keeps scanning, report only its final outcome */
+	if (wpas_api_ctrl.connection_timeout > 0) {
+		wpas_api_ctrl.deferred_conn_status = WIFI_STATUS_CONN_AP_NOT_FOUND;
+		return;
+	}
+
+	/* A missed scan is not a rejection, so a reject code left by an earlier attempt in
+	 * this connect must not replace it.
+	 */
+	supplicant_send_wifi_mgmt_event(wpa_s->ifname, NET_EVENT_WIFI_CMD_CONNECT_RESULT, &status,
+					sizeof(status));
+}
+
+void supplicant_connect_result_sent(void *status, size_t len)
+{
+	struct wifi_status *result = status;
+
+	if (wpas_api_ctrl.deferred_conn_status != WIFI_STATUS_CONN_SUCCESS &&
+	    len == sizeof(*result) && result->conn_status == WIFI_STATUS_CONN_TIMEOUT) {
+		result->conn_status = wpas_api_ctrl.deferred_conn_status;
+	}
+
+	wpas_api_ctrl.deferred_conn_status = WIFI_STATUS_CONN_SUCCESS;
 }
 
 static struct hostapd_hw_modes *get_mode_by_band(struct wpa_supplicant *wpa_s, uint8_t band)
@@ -1691,6 +1745,7 @@ int supplicant_connect(const struct device *dev __unused, struct net_if *iface,
 	}
 
 	wpas_api_ctrl.iface = iface;
+	wpas_api_ctrl.deferred_conn_status = WIFI_STATUS_CONN_SUCCESS;
 	wpas_api_ctrl.requested_op = CONNECT;
 	wpas_api_ctrl.connection_timeout = params->timeout;
 #if defined(CONFIG_WIFI_MGMT_PMKSA_IMPORT)
