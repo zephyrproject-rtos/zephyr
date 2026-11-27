@@ -82,6 +82,8 @@ struct mcux_flexcomm_data {
 	i2c_slave_config_t i2c_cfg;
 	i2c_slave_handle_t target_handle;
 	struct mcux_flexcomm_target_data target_data[MCUX_FLEXCOMM_MAX_TARGETS];
+	uint8_t target_rx_byte;
+	uint8_t target_tx_byte;
 #endif
 };
 
@@ -458,7 +460,6 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 	struct mcux_flexcomm_data *data = userData;
 	struct mcux_flexcomm_target_data *target;
 	const struct i2c_target_callbacks *target_cb;
-	static uint8_t rxVal, txVal;
 
 	ARG_UNUSED(base);
 
@@ -475,12 +476,12 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 		/* request to provide data to transmit */
 		if (target->first_read && target_cb->read_requested) {
 			target->first_read = false;
-			target_cb->read_requested(target->target_cfg, &txVal);
+			target_cb->read_requested(target->target_cfg, &data->target_tx_byte);
 		} else if (target_cb->read_processed) {
-			target_cb->read_processed(target->target_cfg, &txVal);
+			target_cb->read_processed(target->target_cfg, &data->target_tx_byte);
 		}
 
-		transfer->txData = &txVal;
+		transfer->txData = &data->target_tx_byte;
 		transfer->txSize = 1;
 		break;
 
@@ -491,7 +492,7 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 			target->first_write = false;
 		}
 
-		transfer->rxData = &rxVal;
+		transfer->rxData = &data->target_rx_byte;
 		transfer->rxSize = 1;
 		target->is_write = true;
 		break;
@@ -499,7 +500,7 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 	case kI2C_SlaveCompletionEvent:
 		/* called after every transferred byte */
 		if (target->is_write && target_cb->write_received) {
-			target_cb->write_received(target->target_cfg, rxVal);
+			target_cb->write_received(target->target_cfg, data->target_rx_byte);
 			target->is_write = false;
 		}
 		break;
