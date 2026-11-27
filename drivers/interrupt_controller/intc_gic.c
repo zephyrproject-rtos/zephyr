@@ -287,6 +287,22 @@ static void gic_dist_init(void)
 	}
 
 	/*
+	 * Disable all SPIs and clear any active or pending state left by the
+	 * boot loader or a previous image before reconfiguring them. Changing
+	 * the trigger mode of an enabled interrupt is unpredictable, and a
+	 * stale pending line would be delivered as soon as a driver enables
+	 * it. Leave the PPI and SGIs alone as these enables are banked
+	 * registers.
+	 */
+	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 32) {
+#ifndef CONFIG_GIC_V1
+		sys_write32(0xffffffffU, GICD_ICACTIVERn + i / 8);
+#endif
+		sys_write32(0xffffffffU, GICD_ICENABLERn + i / 8);
+		sys_write32(0xffffffffU, GICD_ICPENDRn + i / 8);
+	}
+
+	/*
 	 * Set all global interrupts to be level triggered, active low.
 	 */
 	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 16) {
@@ -301,17 +317,6 @@ static void gic_dist_init(void)
 	/* Set all interrupts to group 0 */
 	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 32) {
 		sys_write32(0, GICD_IGROUPRn + i / 8);
-	}
-
-	/*
-	 * Disable all interrupts.  Leave the PPI and SGIs alone
-	 * as these enables are banked registers.
-	 */
-	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 32) {
-#ifndef CONFIG_GIC_V1
-		sys_write32(0xffffffff, GICD_ICACTIVERn + i / 8);
-#endif
-		sys_write32(0xffffffff, GICD_ICENABLERn + i / 8);
 	}
 
 	/*
@@ -334,6 +339,7 @@ static void gic_cpu_init(void)
 	sys_write32(0xffffffff, GICD_ICACTIVERn);
 #endif
 	sys_write32(0xffff0000, GICD_ICENABLERn);
+	sys_write32(0xffff0000U, GICD_ICPENDRn); /* stale PPI pending state */
 	sys_write32(0x0000ffff, GICD_ISENABLERn);
 
 	/*
