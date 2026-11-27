@@ -86,6 +86,17 @@
 			reg = <0x2000c000 0x804>;
 		};
 
+		core_id: core-id@f0000000 {
+			reg = <0xf0000000 0x4>;
+		};
+
+		sec_eng_trng: trng@20080000 {
+			compatible = "bflb,sec-eng-trng";
+			reg = <0x20080000 0x1000>;
+			interrupts = <29 1>;
+			status = "disabled";
+		};
+
 		adc0: adc@2008f914 {
 			compatible = "qcom,qcr373-adc";
 			reg = <0x2008f914 0x38>, <0x20002000 0x50>, <0x2008f90c 0x8>;

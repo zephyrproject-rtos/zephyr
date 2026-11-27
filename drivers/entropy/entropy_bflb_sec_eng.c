@@ -16,6 +16,10 @@
 #include <bflb_soc.h>
 #include <bouffalolab/common/sec_eng_reg.h>
 
+#ifdef CONFIG_SOC_QCR373
+#include <soc.h>
+#endif
+
 LOG_MODULE_REGISTER(entropy_bflb, CONFIG_ENTROPY_LOG_LEVEL);
 
 /* TRNG produces 32 bytes (256 bits) per read */
@@ -53,11 +57,60 @@ static int trng_wait_not_busy(uint32_t base)
 	return -ETIMEDOUT;
 }
 
+#ifdef CONFIG_SOC_QCR373
+static int trng_acquire(uintptr_t base)
+{
+	const uintptr_t status = base + SEC_ENG_SE_CTRL_PROT_RD_OFFSET;
+	const uint32_t mask = SEC_ENG_SE_TRNG_ID0_EN_RD | SEC_ENG_SE_TRNG_ID1_EN_RD;
+	uint32_t request;
+	uint32_t granted;
+	uint32_t regval;
+
+	switch (qcr373_get_core_type()) {
+		case QCR373_CORE_AP:
+			request = SEC_ENG_SE_TRNG_ID0_EN;
+			granted = SEC_ENG_SE_TRNG_ID0_EN_RD;
+			break;
+		case QCR373_CORE_NP:
+			request = SEC_ENG_SE_TRNG_ID1_EN;
+			granted = SEC_ENG_SE_TRNG_ID1_EN_RD;
+			break;
+		default:
+			return -ENOTSUP;
+	}
+
+	regval = sys_read32(status);
+	if ((regval & mask) == mask) {
+		sys_write32(request, base + SEC_ENG_SE_TRNG_0_CTRL_PROT_OFFSET);
+
+		regval = sys_read32(status);
+		if ((regval & mask) == granted) {
+			return 0;
+		}
+	}
+
+	return -EBUSY;
+}
+
+static void trng_release(uintptr_t base)
+{
+	sys_write32(SEC_ENG_SE_TRNG_ID0_EN | SEC_ENG_SE_TRNG_ID1_EN,
+		    base + SEC_ENG_SE_TRNG_0_CTRL_PROT_OFFSET);
+}
+#endif
+
 static int trng_read_32bytes(uint32_t base, uint8_t out[TRNG_OUTPUT_BYTES])
 {
 	uint32_t regval;
 	uint32_t val;
 	int ret;
+
+#ifdef CONFIG_SOC_QCR373
+	ret = trng_acquire(base);
+	if (ret != 0) {
+		return ret;
+	}
+#endif
 
 	/* Enable TRNG */
 	regval = sys_read32(base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
@@ -128,6 +181,10 @@ out_disable:
 	regval = sys_read32(base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
 	regval |= SEC_ENG_SE_TRNG_0_INT_CLR_1T;
 	sys_write32(regval, base + SEC_ENG_SE_TRNG_0_CTRL_0_OFFSET);
+
+#ifdef CONFIG_SOC_QCR373
+	trng_release(base);
+#endif
 
 	return ret;
 }
