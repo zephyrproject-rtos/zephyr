@@ -20,6 +20,7 @@
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/usb/udc.h>
+#include <zephyr/drivers/usb/usb_buf.h>
 #include <zephyr/usb/usb_ch9.h>
 #include <usb_dwc2_hw.h>
 
@@ -2557,6 +2558,61 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 	}
 }
 
+static bool dwc2_copy_dma_setup(const struct device *dev)
+{
+	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
+	struct udc_dwc2_data *const priv = udc_get_private(dev);
+	struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_CONTROL_EP_OUT);
+	struct net_buf *buf = udc_buf_peek(cfg);
+	const size_t size = sizeof(priv->setup);
+	uint32_t dma_addr = sys_read32((mem_addr_t)&base->out_ep[0].doepdma);
+	uintptr_t addr = (dma_addr - (uint32_t)size) - priv->ep0_out_dma_offset;
+	const size_t line_size = sys_cache_data_line_size_get();
+	size_t room;
+
+	/* DOEPDMA points past the SETUP packet. */
+	if (buf == NULL) {
+		LOG_ERR("No EP0 buffer for DMA SETUP");
+		return false;
+	}
+
+	room = net_buf_tailroom(buf);
+	if (room < size || addr - (uintptr_t)net_buf_tail(buf) > room - size) {
+		LOG_ERR("EP0 SETUP DMA address 0x%08x outside buffer", dma_addr);
+		return false;
+	}
+
+	if (!USB_BUF_FORCE_NOCACHE && IS_ENABLED(CONFIG_CACHE_MANAGEMENT) && line_size != 0U) {
+		uintptr_t start = ROUND_DOWN(addr, line_size);
+		size_t len = ROUND_UP(addr - start + size, line_size);
+		uintptr_t buf_start = (uintptr_t)buf->data - net_buf_headroom(buf);
+		size_t buf_size = buf->size;
+		int ret;
+
+		/* USB DMA pools pad the allocation to whole cache lines. */
+		if ((buf->flags & NET_BUF_EXTERNAL_DATA) == 0U &&
+		    net_buf_pool_get(buf->pool_id)->alloc->cb == &net_buf_dma_cb) {
+			buf_size = USB_BUF_ROUND_UP(buf_size);
+		}
+
+		if (len > buf_size || start - buf_start > buf_size - len) {
+			LOG_ERR("EP0 SETUP cache lines extend outside the buffer");
+			return false;
+		}
+
+		ret = sys_cache_data_invd_range((void *)start, len);
+		if (ret != 0 && ret != -ENOTSUP) {
+			LOG_ERR("Failed to invalidate EP0 SETUP buffer (%d)", ret);
+			return false;
+		}
+	}
+
+	memcpy(priv->setup, (const void *)addr, size);
+	LOG_HEXDUMP_DBG(priv->setup, size, "EP0 DMA SETUP");
+
+	return true;
+}
+
 static inline void dwc2_handle_oepint(const struct device *dev)
 {
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
@@ -2581,25 +2637,17 @@ static inline void dwc2_handle_oepint(const struct device *dev)
 
 		LOG_DBG("ep 0x%02x interrupt status: 0x%x", n, status);
 
-		/* StupPktRcvd is not enabled for interrupt, but must be checked
-		 * when XferComp hits to determine if SETUP token was received.
-		 */
-		if (dwc2_in_buffer_dma_mode(dev) &&
-		    (status & USB_DWC2_DOEPINT_XFERCOMPL) &&
-		    (doepint & USB_DWC2_DOEPINT_STUPPKTRCVD)) {
-			uint32_t addr;
-
+		/* SETUP can be reported separately from transfer completion in Buffer DMA mode. */
+		if (n == 0U && dwc2_in_buffer_dma_mode(dev) &&
+		    ((status & USB_DWC2_DOEPINT_SETUP) != 0U ||
+		     ((status & USB_DWC2_DOEPINT_XFERCOMPL) != 0U &&
+		      (doepint & USB_DWC2_DOEPINT_STUPPKTRCVD) != 0U))) {
 			sys_write32(USB_DWC2_DOEPINT_STUPPKTRCVD, doepint_reg);
 			status &= ~USB_DWC2_DOEPINT_XFERCOMPL;
 
-			/* DMAAddr points past the memory location where the
-			 * SETUP data was stored. Copy the received SETUP data
-			 * to temporary location used also in Completer mode
-			 * which allows common SETUP interrupt handling.
-			 */
-			addr = sys_read32((mem_addr_t)&base->out_ep[0].doepdma);
-			sys_cache_data_invd_range((void *)(uintptr_t)(addr - 8), 8);
-			memcpy(priv->setup, (void *)(uintptr_t)(addr - 8), sizeof(priv->setup));
+			if (!dwc2_copy_dma_setup(dev)) {
+				status &= ~USB_DWC2_DOEPINT_SETUP;
+			}
 		}
 
 		if (status & USB_DWC2_DOEPINT_SETUP) {
