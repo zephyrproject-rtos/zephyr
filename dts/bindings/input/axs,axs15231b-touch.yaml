@@ -1,0 +1,23 @@
+# Copyright (c) 2026 ha_display project.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Touch controller embedded in the AXS15231B LCD panel, polled over I2C
+  (address 0x3B, no INT/RESET pins wired). Axis mirroring and scaling come
+  from the common touchscreen properties (inverted-x / inverted-y /
+  swapped-x-y / screen-* / display).
+
+compatible: "axs,axs15231b-touch"
+
+include: [i2c-device.yaml, touchscreen-common.yaml]
+
+properties:
+  num-points:
+    type: int
+    default: 1
+    description: Number of touch points requested per frame read.
+
+  poll-period-ms:
+    type: int
+    default: 50
+    description: Polling interval in milliseconds (no INT pin available).
