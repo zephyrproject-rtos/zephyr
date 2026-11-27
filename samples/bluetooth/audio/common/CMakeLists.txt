@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Shared LE Audio playback helper for the samples under
-# samples/bluetooth/audio/. Consuming samples add this directory via
-# add_subdirectory() and include <audio_playback.h>.
+# Shared LE Audio playback and capture helpers.
 
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
+target_sources_ifdef(CONFIG_SAMPLE_BT_AUDIO_CAPTURE app PRIVATE
+  "${CMAKE_CURRENT_LIST_DIR}/audio_capture.c"
+)
 target_sources_ifdef(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK app PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/audio_playback.c
   ${CMAKE_CURRENT_LIST_DIR}/lc3_decode.c)

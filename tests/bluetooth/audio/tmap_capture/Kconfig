@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+source "Kconfig.zephyr"
+source "samples/bluetooth/audio/common/Kconfig"
+source "samples/bluetooth/audio/common/Kconfig.capture"
