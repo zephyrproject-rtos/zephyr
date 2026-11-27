@@ -826,6 +826,14 @@ STM32
 * The attribute macros ``__ccm_data_section``, ``__ccm_data_section`` and ``__ccm_data_section``
   retained in Zephyr 4.4 for backwards compatibility have been removed. (:github:`101255`)
 
+* STM32N6 :dtcompatible:`st,stm32n6-pwr` driver now allows users to configure the Vcore regulator.
+  Either an external or an internal regulator can be used. The default specified in the SoC DTS
+  is the internal SMPS. Previously, startup configured the internal SMPS for VOS0.
+  It now configures the regulator based on the selected option and the configured system frequency.
+  Users must ensure that the configuration matches the board hardware.
+  Refer to :zephyr_file:`dts/bindings/power/st,stm32n6-pwr.yaml` for detailed information.
+  (:github:`119588`)
+
 Timers
 ======
 
