@@ -21,6 +21,9 @@
 /** Offset between RCC_MP_xxxENSETR and RCC_MP_xxxENCLRR registers */
 #define RCC_CLR_OFFSET		0x4
 
+/** Whether clock source @p src is a PLL output */
+#define STM32_IS_PLL_SRC(src)	IN_RANGE((src), STM32_SRC_PLL1_P, STM32_SRC_PLL4_R)
+
 /** @brief Verifies clock is part of active clock configuration */
 int enabled_clock(uint32_t src_clk)
 {
@@ -174,11 +177,149 @@ static int stm32_clock_control_get_eth_domain_rate(uint32_t enr, uint32_t *rate)
 	return ret;
 }
 
+/**
+ * @brief Frequency of PLL output @p src and readiness of its PLL
+ *
+ * @p src is a PLL output, see STM32_IS_PLL_SRC().
+ */
+static void get_pll_output(uint32_t src, uint32_t *rate, bool *ready)
+{
+	LL_PLL_ClocksTypeDef pll_clocks = {0};
+
+	switch (src) {
+	case STM32_SRC_PLL1_P:
+		LL_RCC_GetPLL1ClockFreq(&pll_clocks);
+		*ready = (LL_RCC_PLL1_IsReady() == 1U);
+		break;
+	case STM32_SRC_PLL2_P:
+	case STM32_SRC_PLL2_Q:
+	case STM32_SRC_PLL2_R:
+		LL_RCC_GetPLL2ClockFreq(&pll_clocks);
+		*ready = (LL_RCC_PLL2_IsReady() == 1U);
+		break;
+	case STM32_SRC_PLL3_P:
+	case STM32_SRC_PLL3_Q:
+	case STM32_SRC_PLL3_R:
+		LL_RCC_GetPLL3ClockFreq(&pll_clocks);
+		*ready = (LL_RCC_PLL3_IsReady() == 1U);
+		break;
+	case STM32_SRC_PLL4_P:
+	case STM32_SRC_PLL4_Q:
+	case STM32_SRC_PLL4_R:
+		LL_RCC_GetPLL4ClockFreq(&pll_clocks);
+		*ready = (LL_RCC_PLL4_IsReady() == 1U);
+		break;
+	default:
+		*ready = false;
+		break;
+	}
+
+	switch (src) {
+	case STM32_SRC_PLL1_P:
+	case STM32_SRC_PLL2_P:
+	case STM32_SRC_PLL3_P:
+	case STM32_SRC_PLL4_P:
+		*rate = pll_clocks.PLL_P_Frequency;
+		break;
+	case STM32_SRC_PLL2_Q:
+	case STM32_SRC_PLL3_Q:
+	case STM32_SRC_PLL4_Q:
+		*rate = pll_clocks.PLL_Q_Frequency;
+		break;
+	default:
+		*rate = pll_clocks.PLL_R_Frequency;
+		break;
+	}
+}
+
+static bool source_is_ready(uint32_t src)
+{
+	uint32_t rate;
+	bool ready;
+
+	if (STM32_IS_PLL_SRC(src)) {
+		get_pll_output(src, &rate, &ready);
+		/* The PLL is locked and the output divider is enabled */
+		ready = ready && (rate != 0U);
+	} else {
+		switch (src) {
+		case STM32_SRC_TIMPCLK1:
+		case STM32_SRC_TIMPCLK2:
+		case STM32_SRC_TIMPCLK6:
+			/* Timer group clocks run as long as the system does */
+			ready = true;
+			break;
+		case STM32_SRC_HSE:
+			ready = (LL_RCC_HSE_IsReady() == 1U);
+			break;
+		case STM32_SRC_HSI:
+			ready = (LL_RCC_HSI_IsReady() == 1U);
+			break;
+		case STM32_SRC_LSE:
+			ready = (LL_RCC_LSE_IsReady() == 1U);
+			break;
+		case STM32_SRC_LSI:
+			ready = (LL_RCC_LSI_IsReady() == 1U);
+			break;
+		default:
+			ready = false;
+			break;
+		}
+	}
+
+	return ready;
+}
+
+/** @brief Frequency of clock source @p src */
+static int get_source_rate(uint32_t src, uint32_t *rate)
+{
+	bool pll_ready;
+	int ret = 0;
+
+	if (STM32_IS_PLL_SRC(src)) {
+		get_pll_output(src, rate, &pll_ready);
+		/* A PLL output that is not running gives an error rather than a zero rate */
+		if (*rate == 0U) {
+			ret = -EIO;
+		}
+	} else {
+		switch (src) {
+		case STM32_SRC_HSE:
+			*rate = HSE_VALUE;
+			break;
+		case STM32_SRC_HSI:
+			*rate = HSI_VALUE >> LL_RCC_HSI_GetDivider();
+			break;
+		case STM32_SRC_LSE:
+			*rate = LSE_VALUE;
+			break;
+		case STM32_SRC_LSI:
+			*rate = LSI_VALUE;
+			break;
+		case STM32_SRC_TIMPCLK1:
+			*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG1PRES);
+			break;
+		case STM32_SRC_TIMPCLK2:
+			*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG2PRES);
+			break;
+		case STM32_SRC_TIMPCLK6:
+			*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG3PRES);
+			break;
+		default:
+			ret = -ENOTSUP;
+			break;
+		}
+	}
+
+	return ret;
+}
+
 static int stm32_clock_control_get_subsys_rate(const struct device *dev,
 					       clock_control_subsys_t sub_system, uint32_t *rate)
 {
-	struct stm32_pclken *pclken = (struct stm32_pclken *)sub_system;
+	const struct stm32_pclken *pclken = (const struct stm32_pclken *)sub_system;
 	LL_RCC_ClocksTypeDef clocks;
+	int ret = 0;
 
 	ARG_UNUSED(dev);
 
@@ -277,22 +418,22 @@ static int stm32_clock_control_get_subsys_rate(const struct device *dev,
 			return -ENOTSUP;
 		}
 		break;
-	case STM32_SRC_PLL3_Q:
-	case STM32_SRC_PLL4_P:
-		return stm32_clock_control_get_eth_domain_rate(pclken->enr, rate);
-	case STM32_SRC_TIMPCLK1:
-		*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG1PRES);
-		break;
-	case STM32_SRC_TIMPCLK2:
-		*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG2PRES);
-		break;
-	case STM32_SRC_TIMPCLK6:
-		*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG3PRES);
-		break;
 	default:
-		return -ENOTSUP;
+		if ((pclken->bus < (uint32_t)STM32_PERIPH_BUS_MIN) &&
+		    (STM32_DT_CLKSEL_REG_GET(pclken->enr) == (uint32_t)ETH12CKSELR_REG)) {
+			/* Ethernet kernel and PTP clocks, resolved from their actual selection */
+			ret = stm32_clock_control_get_eth_domain_rate(pclken->enr, rate);
+		} else {
+			ret = get_source_rate(pclken->bus, rate);
+		}
+		break;
 	}
-	return 0;
+
+	if ((ret == 0) && (pclken->div != 0U)) {
+		*rate /= ((uint32_t)pclken->div + 1U);
+	}
+
+	return ret;
 }
 
 static enum clock_control_status stm32_clock_control_get_status(const struct device *dev,
@@ -310,14 +451,10 @@ static enum clock_control_status stm32_clock_control_get_status(const struct dev
 		} else {
 			return CLOCK_CONTROL_STATUS_OFF;
 		}
-	} else {
-		/* Domain clock sources */
-		if (enabled_clock(pclken->bus) == 0) {
-			return CLOCK_CONTROL_STATUS_ON;
-		} else {
-			return CLOCK_CONTROL_STATUS_OFF;
-		}
 	}
+
+	/* Domain clock sources */
+	return source_is_ready(pclken->bus) ? CLOCK_CONTROL_STATUS_ON : CLOCK_CONTROL_STATUS_OFF;
 }
 
 static DEVICE_API(clock_control, stm32_clock_control_api) = {
