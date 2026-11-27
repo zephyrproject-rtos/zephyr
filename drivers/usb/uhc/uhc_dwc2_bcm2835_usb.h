@@ -49,22 +49,27 @@ static inline int brcm_bcm2835_usb_shutdown(const struct device *dev)
 	return pm_device_runtime_put(cfg->power_dev);
 }
 
-#define QUIRK_BRCM_BCM2835_USB_DEFINE(n)						\
-											\
-	static const struct brcm_bcm2835_usb_config uhc_dwc2_quirk_config_##n = {	\
-		.power_dev = DEVICE_DT_GET(DT_PHANDLE(DT_DRV_INST(n), power_domains)),	\
-	};										\
-											\
-	static struct brcm_bcm2835_usb_data uhc_dwc2_quirk_data_##n;			\
-											\
-	const struct uhc_dwc2_vendor_quirks uhc_dwc2_vendor_quirks_##n = {		\
-		.pre_enable = brcm_bcm2835_usb_pre_enable,				\
-		.disable = brcm_bcm2835_usb_disable,					\
-		.shutdown = brcm_bcm2835_usb_shutdown,					\
+#define QUIRK_BRCM_BCM2835_USB_INST(n)                                                             \
+                                                                                                   \
+	static const struct brcm_bcm2835_usb_config uhc_dwc2_quirk_config_##n = {                  \
+		.power_dev = DEVICE_DT_GET(DT_PHANDLE(DT_DRV_INST(n), power_domains)),             \
+	};                                                                                         \
+                                                                                                   \
+	static struct brcm_bcm2835_usb_data uhc_dwc2_quirk_data_##n;                               \
+                                                                                                   \
+	const struct uhc_dwc2_vendor_quirks uhc_dwc2_vendor_quirks_##n = {                         \
+		.pre_enable = brcm_bcm2835_usb_pre_enable,                                         \
+		.disable = brcm_bcm2835_usb_disable,                                               \
+		.shutdown = brcm_bcm2835_usb_shutdown,                                             \
 		.dma_addr_xlate =                                                                  \
 			COND_CODE_1(DT_DMA_RANGES_HAS_IDX(DT_PATH(soc), 0),	\
 					    (brcm_bcm2835_dma_addr_xlate), (NULL)),   \
 	};
+
+#define QUIRK_BRCM_BCM2835_USB_DEFINE(n)                                                           \
+	COND_CODE_1(DT_INST_PROP(n, device_only), (),				\
+		    (IF_ENABLED(DT_INST_NODE_HAS_COMPAT(n, brcm_bcm2835_usb),	\
+				(QUIRK_BRCM_BCM2835_USB_INST(n)))))
 
 DT_INST_FOREACH_STATUS_OKAY(QUIRK_BRCM_BCM2835_USB_DEFINE)
 
