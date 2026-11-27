@@ -289,9 +289,6 @@ static int sx126x_set_modulation_params(const struct device *dev,
  * for 500 kHz LoRa; every other LoRa bandwidth and every GFSK setup wants
  * it set.
  */
-/* The bit is cleared for one LoRa bandwidth and set for everything else,
- * GFSK included (DS.SX1261-2.W.APP Rev 2.2, 15.1).
- */
 static int sx126x_apply_tx_modulation_workaround(const struct device *dev, bool lora_bw_500)
 {
 	uint8_t reg_val;
@@ -842,7 +839,7 @@ static int sx126x_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 }
 
 static int sx126x_set_configured_packet_params(const struct device *dev, uint8_t payload_len,
-				  bool adjust_len_implicit)
+					       bool adjust_len_implicit)
 {
 	struct sx126x_data *data = dev->data;
 
@@ -850,9 +847,8 @@ static int sx126x_set_configured_packet_params(const struct device *dev, uint8_t
 		return sx126x_set_gfsk_packet_params(dev, &data->gfsk_config, payload_len);
 	}
 
-	if (data->config.explicit_header_disable &&
-		!adjust_len_implicit &&
-		payload_len != data->config.implicit_packet_length) {
+	if (data->config.explicit_header_disable && !adjust_len_implicit &&
+	    payload_len != data->config.implicit_packet_length) {
 		return -EINVAL;
 	}
 

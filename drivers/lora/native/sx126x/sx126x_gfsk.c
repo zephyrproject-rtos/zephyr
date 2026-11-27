@@ -221,12 +221,6 @@ static int sx126x_config_gfsk(const struct device *dev, const struct lora_modem_
 	return 0;
 }
 
-/*
- * Frame a packet the way the configuration asks for. The two modems take
- * different parameters, and every send and receive needs the same choice
- * made, so it is made here rather than at each of them.
- */
-
 static int sx126x_apply_gfsk_config(const struct device *dev, const void *cfg)
 {
 	const struct lora_modem_config_gfsk *gfsk = cfg;
