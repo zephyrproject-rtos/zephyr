@@ -161,14 +161,26 @@ void arm_gic_irq_set_priority(
 	if (int_grp != 0) {
 		static struct k_spinlock icfgr_lock;
 		k_spinlock_key_t key = k_spin_lock(&icfgr_lock);
-		uint32_t val = sys_read32(GICD_ICFGRn + int_grp);
+		uint32_t old = sys_read32(GICD_ICFGRn + int_grp);
+		/*
+		 * Touch only the trigger-mode bit. The low bit of each
+		 * two-bit field is implementation-defined and reads as one on
+		 * some GICs (for example GIC-400 SPIs); masking it in would
+		 * make the value always differ from the readback and defeat
+		 * the unchanged-write skip below.
+		 */
+		uint32_t val = old & ~(GICD_ICFGR_TYPE << int_off);
 
-		val &= ~(GICD_ICFGR_MASK << int_off);
 		if (flags & IRQ_TYPE_EDGE) {
 			val |= (GICD_ICFGR_TYPE << int_off);
 		}
 
-		sys_write32(val, GICD_ICFGRn + int_grp);
+		/* Skip the write when nothing changes: another core may do its own
+		 * read-modify-write of this word, which no local lock covers.
+		 */
+		if (val != old) {
+			sys_write32(val, GICD_ICFGRn + int_grp);
+		}
 		k_spin_unlock(&icfgr_lock, key);
 	}
 }
