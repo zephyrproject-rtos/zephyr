@@ -295,19 +295,6 @@ static bool should_send_init(struct wg_peer *peer)
 			return true;
 		}
 
-		if (peer->session.keypair.current.is_valid &&
-		    !peer->session.keypair.current.is_initiator) {
-			k_timepoint_t expires;
-
-			expires = sys_timepoint_calc(
-				K_SECONDS(REJECT_AFTER_TIME - peer->keepalive_interval));
-
-			if (sys_timepoint_cmp(peer->session.keypair.current.expires,
-					      expires) > 0) {
-				return true;
-			}
-		}
-
 		if (!peer->session.keypair.current.is_valid) {
 			return true;
 		}
