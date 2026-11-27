@@ -43,7 +43,14 @@ int enabled_clock(uint32_t src_clk)
 	    (src_clk == STM32_SRC_PLL4_R && IS_ENABLED(STM32_PLL4_R_ENABLED)) ||
 	    (src_clk == STM32_SRC_TIMPCLK1) ||
 	    (src_clk == STM32_SRC_TIMPCLK2) ||
-	    (src_clk == STM32_SRC_TIMPCLK6)) {
+	    (src_clk == STM32_SRC_TIMPCLK6) ||
+	    (src_clk == STM32_SRC_PCLK1) ||
+	    (src_clk == STM32_SRC_PCLK2) ||
+	    (src_clk == STM32_SRC_PCLK3) ||
+	    (src_clk == STM32_SRC_PCLK4) ||
+	    (src_clk == STM32_SRC_PCLK5) ||
+	    (src_clk == STM32_SRC_PCLK6) ||
+	    (src_clk == STM32_SRC_HCLK6)) {
 		return 0;
 	}
 
@@ -246,7 +253,14 @@ static bool source_is_ready(uint32_t src)
 		case STM32_SRC_TIMPCLK1:
 		case STM32_SRC_TIMPCLK2:
 		case STM32_SRC_TIMPCLK6:
-			/* Timer group clocks run as long as the system does */
+		case STM32_SRC_PCLK1:
+		case STM32_SRC_PCLK2:
+		case STM32_SRC_PCLK3:
+		case STM32_SRC_PCLK4:
+		case STM32_SRC_PCLK5:
+		case STM32_SRC_PCLK6:
+		case STM32_SRC_HCLK6:
+			/* Bus and timer group clocks run as long as the system does */
 			ready = true;
 			break;
 		case STM32_SRC_HSE:
@@ -268,6 +282,44 @@ static bool source_is_ready(uint32_t src)
 	}
 
 	return ready;
+}
+
+/** @brief Frequency of bus clock @p src */
+static uint32_t get_bus_rate(uint32_t src)
+{
+	LL_RCC_ClocksTypeDef clocks;
+	uint32_t rate;
+
+	LL_RCC_GetSystemClocksFreq(&clocks);
+
+	switch (src) {
+	case STM32_SRC_PCLK1:
+		rate = clocks.PCLK1_Frequency;
+		break;
+	case STM32_SRC_PCLK2:
+		rate = clocks.PCLK2_Frequency;
+		break;
+	case STM32_SRC_PCLK3:
+		rate = clocks.PCLK3_Frequency;
+		break;
+	case STM32_SRC_PCLK4:
+		rate = clocks.PCLK4_Frequency;
+		break;
+	case STM32_SRC_PCLK5:
+		rate = clocks.PCLK5_Frequency;
+		break;
+	case STM32_SRC_PCLK6:
+		rate = clocks.PCLK6_Frequency;
+		break;
+	case STM32_SRC_HCLK6:
+		rate = clocks.HCLK6_Frequency;
+		break;
+	default:
+		rate = 0U;
+		break;
+	}
+
+	return rate;
 }
 
 /** @brief Frequency of clock source @p src */
@@ -304,6 +356,15 @@ static int get_source_rate(uint32_t src, uint32_t *rate)
 			break;
 		case STM32_SRC_TIMPCLK6:
 			*rate = LL_RCC_GetTIMGClockFreq(LL_RCC_TIMG3PRES);
+			break;
+		case STM32_SRC_PCLK1:
+		case STM32_SRC_PCLK2:
+		case STM32_SRC_PCLK3:
+		case STM32_SRC_PCLK4:
+		case STM32_SRC_PCLK5:
+		case STM32_SRC_PCLK6:
+		case STM32_SRC_HCLK6:
+			*rate = get_bus_rate(src);
 			break;
 		default:
 			ret = -ENOTSUP;
