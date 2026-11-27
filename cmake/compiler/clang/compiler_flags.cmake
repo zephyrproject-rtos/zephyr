@@ -103,7 +103,7 @@ check_set_compiler_property(PROPERTY warning_extended
                             #FIXME: need to fix all of those
                             -Wno-self-assign
                             -Wno-section
-                            -Wno-gnu
+                            -Wno-gnu-variable-sized-type-not-at-end
 )
 
 set_compiler_property(PROPERTY warning_error_coding_guideline
