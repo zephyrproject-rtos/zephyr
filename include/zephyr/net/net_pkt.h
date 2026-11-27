@@ -133,11 +133,22 @@ enum net_gso_type {
  * net_pkt_clone() function.
  */
 struct net_pkt {
-	/**
-	 * The fifo is used by RX/TX threads and by socket layer. The net_pkt
-	 * is queued via fifo to the processing thread.
-	 */
-	intptr_t fifo;
+	/** Link that queues the packet */
+	union {
+		/**
+		 * The fifo is used by RX/TX threads and by socket layer. The net_pkt
+		 * is queued via fifo to the processing thread.
+		 */
+		intptr_t fifo;
+#if defined(CONFIG_NET_TCP)
+		/** @cond ignore */
+		/* TCP queues a segment it has built but not yet sent in a
+		 * sys_slist_t. Such a segment is in no fifo yet.
+		 */
+		sys_snode_t next;
+		/** @endcond */
+#endif
+	};
 
 	/** Slab pointer from where it belongs to */
 	struct k_mem_slab *slab;
@@ -159,30 +170,16 @@ struct net_pkt {
 
 	/** @cond ignore */
 
-#if defined(CONFIG_NET_TCP) || defined(CONFIG_NET_UDP_OPTIONS) || defined(CONFIG_NET_GSO)
-	/* TCP or UDP are mutually exclusive so they can share the same memory */
-	union {
-#if defined(CONFIG_NET_TCP)
-		/** Allow placing the packet into sys_slist_t */
-		sys_snode_t next;
-#endif
-#if defined(CONFIG_NET_UDP_OPTIONS) || defined(CONFIG_NET_GSO)
-		struct {
 #if defined(CONFIG_NET_UDP_OPTIONS)
-			/** Length of the UDP options surplus area (bytes after UDP user data) */
-			uint16_t udp_opt_surplus_len;
+	/** Length of the UDP options surplus area (bytes after UDP user data) */
+	uint16_t udp_opt_surplus_len;
 #endif
 #if defined(CONFIG_NET_GSO)
-			/* Payload bytes per segment. Valid only when gso_type is
-			 * not NET_GSO_NONE: a TCP packet taken off a list keeps
-			 * a stale next pointer here.
-			 */
-			uint16_t gso_size;
+	/* Payload bytes per segment. Valid only when gso_type is not
+	 * NET_GSO_NONE.
+	 */
+	uint16_t gso_size;
 #endif
-		};
-#endif
-	};
-#endif /* CONFIG_NET_TCP || CONFIG_NET_UDP_OPTIONS || CONFIG_NET_GSO */
 
 #if defined(CONFIG_NET_PKT_ORIG_IFACE)
 	struct net_if *orig_iface; /* Original network interface */
@@ -607,8 +604,7 @@ static inline uint16_t net_pkt_gso_size(const struct net_pkt *pkt)
 }
 
 /* Mark the packet as a block of segments of gso_size payload bytes, or clear
- * the marking with NET_GSO_NONE. Clearing leaves gso_size alone, as it shares
- * memory with the TCP list node.
+ * the marking with NET_GSO_NONE, which leaves gso_size alone.
  */
 static inline void net_pkt_set_gso(struct net_pkt *pkt, enum net_gso_type type,
 				   uint16_t gso_size)
