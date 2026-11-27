@@ -138,6 +138,33 @@ static ALWAYS_INLINE int sys_sem_take(struct sys_sem *sem, k_timeout_t timeout)
 #endif
 
 /**
+ * @brief Take a sys_sem, unless a signal ends the wait.
+ *
+ * As sys_sem_take(), except that a signal queued to the calling thread while it waits, which
+ * the thread does not block, ends the wait with -EINTR. After the handler of one installed with
+ * K_SIG_SA_RESTART the wait goes on instead: always without a timeout, and with one, to its
+ * original deadline, unless CONFIG_SYS_SEM_TAKE_RESTART is disabled.
+ *
+ * @param sem Address of the sys_sem.
+ * @param timeout Waiting period to take the sys_sem,
+ *                or one of the special values K_NO_WAIT and K_FOREVER.
+ *
+ * @retval 0 sys_sem taken.
+ * @retval -EINVAL Parameter address not recognized.
+ * @retval -ETIMEDOUT Waiting period timed out.
+ * @retval -EINTR A signal ended the wait.
+ * @retval -EACCES Caller does not have enough access.
+ */
+#if defined(CONFIG_SIGNAL) || defined(__DOXYGEN__)
+int sys_sem_take_interruptible(struct sys_sem *sem, k_timeout_t timeout);
+#else
+static ALWAYS_INLINE int sys_sem_take_interruptible(struct sys_sem *sem, k_timeout_t timeout)
+{
+	return sys_sem_take(sem, timeout);
+}
+#endif
+
+/**
  * @brief Get sys_sem's value
  *
  * This routine returns the current value of @a sem.

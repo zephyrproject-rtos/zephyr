@@ -104,6 +104,32 @@ int sys_sem_take(struct sys_sem *sem, k_timeout_t timeout)
 	return -ETIMEDOUT;
 }
 
+#ifdef CONFIG_SIGNAL
+int sys_sem_take_interruptible(struct sys_sem *sem, k_timeout_t timeout)
+{
+	const k_timepoint_t end = sys_timepoint_calc(timeout);
+	int ret = 0;
+	atomic_t old_value;
+
+	do {
+		old_value = bounded_dec(&sem->futex.val, SYS_SEM_MINIMUM);
+		if (old_value > 0) {
+			return 0;
+		}
+
+		/*
+		 * a take without a deadline has nothing to lose by restarting: it does, as on Linux
+		 */
+		ret = k_futex_wait_interruptible(&sem->futex, SYS_SEM_CONTENDED,
+						 sys_timepoint_timeout(end),
+						 IS_ENABLED(CONFIG_SYS_SEM_TAKE_RESTART) ||
+							 K_TIMEOUT_EQ(timeout, K_FOREVER));
+	} while ((ret == 0) || (ret == -EAGAIN));
+
+	return ret;
+}
+#endif /* CONFIG_SIGNAL */
+
 unsigned int sys_sem_count_get(struct sys_sem *sem)
 {
 	int value = atomic_get(&sem->futex.val);
