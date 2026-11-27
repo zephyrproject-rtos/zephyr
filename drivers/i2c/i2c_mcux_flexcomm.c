@@ -617,6 +617,9 @@ int mcux_flexcomm_target_register(const struct device *dev,
 			target->target_attached = false;
 			goto out;
 		}
+
+		pm_device_busy_set(dev);
+		pm_policy_device_power_lock_get(dev);
 	}
 
 	data->nr_targets_attached++;
@@ -662,6 +665,8 @@ int mcux_flexcomm_target_unregister(const struct device *dev,
 	} else {
 		/* Also disables the target interrupts */
 		I2C_SlaveTransferAbort(base, &data->target_handle);
+		pm_policy_device_power_lock_put(dev);
+		pm_device_busy_clear(dev);
 	}
 
 	target->target_attached = false;
