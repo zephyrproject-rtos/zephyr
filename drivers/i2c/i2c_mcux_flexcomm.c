@@ -34,6 +34,17 @@ LOG_MODULE_REGISTER(mcux_flexcomm);
 
 #define MCUX_FLEXCOMM_MAX_TARGETS 4
 
+#ifdef CONFIG_I2C_TARGET
+/*
+ * Disabling the target function while another controller is on the bus can
+ * make the instance lose track of that transaction, so that its controller
+ * then starts into it. The target is only disabled while it is idle and the
+ * monitor function sees no bus activity.
+ */
+#define MCUX_FLEXCOMM_TARGET_BUSY                                                                  \
+	(I2C_STAT_SLVSEL_MASK | I2C_STAT_SLVPENDING_MASK | I2C_STAT_MONACTIVE_MASK)
+#endif
+
 struct mcux_flexcomm_config {
 	I2C_Type *base;
 	const struct device *clock_dev;
@@ -187,12 +198,12 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 	/*
 	 * I2C_MasterTransferNonBlocking() disables the target function, which
 	 * resets a target transaction in progress. Disable it here only while
-	 * the target is idle, without the ISR running in between.
+	 * the target and the bus are idle, without the ISR running in between.
 	 */
 	if (data->nr_targets_attached > 0) {
 		k_spinlock_key_t key = k_spin_lock(&data->target_lock);
 
-		if ((base->STAT & (I2C_STAT_SLVSEL_MASK | I2C_STAT_SLVPENDING_MASK)) != 0U) {
+		if ((base->STAT & MCUX_FLEXCOMM_TARGET_BUSY) != 0U) {
 			k_spin_unlock(&data->target_lock, key);
 			k_sem_give(&data->lock);
 			return -EBUSY;
@@ -542,6 +553,9 @@ static int mcux_flexcomm_start_target(const struct device *dev)
 		I2C_MasterEnable(base, true);
 	}
 
+	/* Without MONCLKSTR, the monitor function only observes the bus */
+	base->CFG = (base->CFG & I2C_CFG_MASK) | I2C_CFG_MONEN_MASK;
+
 	if (status != kStatus_Success) {
 		I2C_SlaveTransferAbort(base, &data->target_handle);
 		return -EIO;
@@ -626,7 +640,7 @@ int mcux_flexcomm_target_unregister(const struct device *dev,
 	key = k_spin_lock(&data->target_lock);
 
 	/* The HAL stalls the bus on a data byte for an unregistered target */
-	if ((base->STAT & (I2C_STAT_SLVSEL_MASK | I2C_STAT_SLVPENDING_MASK)) != 0U) {
+	if ((base->STAT & MCUX_FLEXCOMM_TARGET_BUSY) != 0U) {
 		ret = -EBUSY;
 		goto unlock;
 	}
