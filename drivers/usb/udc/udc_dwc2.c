@@ -1627,6 +1627,10 @@ static int dwc2_core_soft_reset(const struct device *dev)
 	return 0;
 }
 
+#define DWC2_BRCM_MATCH(n, dev)                                                                    \
+	IF_ENABLED(DT_INST_NODE_HAS_COMPAT(n, brcm_bcm2835_usb),                                   \
+		   ((dev) == DEVICE_DT_INST_GET(n) ||))
+
 static int udc_dwc2_init_controller(const struct device *dev)
 {
 	const struct udc_dwc2_config *const config = dev->config;
@@ -1651,6 +1655,7 @@ static int udc_dwc2_init_controller(const struct device *dev)
 	uint8_t txfnum;
 	int ret;
 	bool hs_phy;
+	const bool brcm_usb = DT_INST_FOREACH_STATUS_OKAY_VARGS(DWC2_BRCM_MATCH, dev) false;
 
 	ret = dwc2_core_soft_reset(dev);
 	if (ret) {
@@ -1685,7 +1690,9 @@ static int udc_dwc2_init_controller(const struct device *dev)
 	priv->bufferdma = (usb_dwc2_get_ghwcfg2_otgarch(ghwcfg2) ==
 			   USB_DWC2_GHWCFG2_OTGARCH_INTERNALDMA);
 
-	if (!IS_ENABLED(CONFIG_UDC_DWC2_DMA)) {
+	/* On ARM64, the hardware data cache can be enabled without maintenance APIs. */
+	if (!IS_ENABLED(CONFIG_UDC_DWC2_DMA) ||
+	    (brcm_usb && (!IS_ENABLED(CONFIG_DCACHE) || !IS_ENABLED(CONFIG_CACHE_MANAGEMENT)))) {
 		priv->bufferdma = 0;
 	} else if (priv->bufferdma) {
 		LOG_WRN("Experimental DMA enabled");
