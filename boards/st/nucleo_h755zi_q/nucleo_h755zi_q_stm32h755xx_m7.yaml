@@ -12,13 +12,13 @@ supported:
   - arduino_i2c
   - arduino_serial
   - arduino_spi
-  - ptp_clock
-  - uart
-  - gpio
-  - counter
-  - i2c
-  - pwm
-  - netif:eth
-  - usb_device
   - can
+  - counter
+  - gpio
+  - i2c
+  - netif:eth
+  - ptp_clock
+  - pwm
+  - uart
+  - usb_device
 vendor: st
