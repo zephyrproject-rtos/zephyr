@@ -1,0 +1,37 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* connect the PA22 to PB26 */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+#define PWM_NODE    tcc7
+#define PWM_PINCTRL tcc7_pwm_default
+#define PWM_COMPAT "microchip,tcc-g1-pwm"
+#include "mchp_pwm_loopback_support.dtsi"
+
+&portb {
+	status = "okay";
+};
+
+/ {
+	zephyr,user {
+		pwms = <&tcc7 0 PWM_MSEC(1) 0>;
+		gpios = <&portb 26 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&tcc7 {
+	prescaler = <8>;
+	status = "okay";
+};
+
+&pinctrl {
+	tcc7_pwm_default: tcc7_pwm_default {
+		group1 {
+			pinmux = <PA22F_TCC7_WO0>;
+		};
+	};
+};

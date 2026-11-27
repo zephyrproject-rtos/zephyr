@@ -158,5 +158,6 @@ tests:
   drivers.pwm.gpio_loopback_tcc7.mchp:
     platform_allow:
       - pic32ck_gc01_cult
+      - pic32cz_ca91_cult
     extra_args:
       - FILE_SUFFIX=tcc7
