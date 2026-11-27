@@ -37,7 +37,6 @@ Digital interfaces:
 - 1x SDIO host controller with 2 slots
 - General DMA controller (GDMA), with 5 transmit channels and 5 receive channels
 - 1x TWAI® controller, compatible with ISO 11898-1 (CAN Specification 2.0)
-- Addressable RGB LED, driven by GPIO38.
 
 Analog interfaces:
 
