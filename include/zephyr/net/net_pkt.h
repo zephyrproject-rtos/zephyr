@@ -124,6 +124,19 @@ enum net_gso_type {
 	NET_GSO_NONE = 0,
 	/** UDP block, every segment is a complete UDP datagram */
 	NET_GSO_UDP_L4 = 1,
+	/** TCP over IPv4 block, every segment is a TCP segment. The sequence
+	 *  number grows by the payload of the segments before it, FIN and PSH
+	 *  are kept on the last segment only and CWR on the first one only.
+	 *  The TCP checksum field of the block is 0 and holds no pseudo-header
+	 *  sum, whatever checksum offload the interface has, so a device that
+	 *  takes the block computes the full checksum of every segment. The
+	 *  payload of every segment can take as many buffers as
+	 *  net_if_get_tx_sg_frags() suggests for a whole packet, so the block
+	 *  can take that many for each of its segments.
+	 */
+	NET_GSO_TCPV4 = 2,
+	/** TCP over IPv6 block, split and checksummed as NET_GSO_TCPV4 */
+	NET_GSO_TCPV6 = 3,
 };
 
 /**
