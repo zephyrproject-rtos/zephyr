@@ -73,6 +73,12 @@ config SAMPLE_BT_AUDIO_PLAYBACK_PCM_QUEUE_DEPTH
 
 if SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 
+config SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
+	bool "Use the codec as the bit and frame clock controller"
+	help
+	  Configure the codec to supply the I2S bit and frame clocks, and the
+	  SoC I2S peripheral to receive them.
+
 config SAMPLE_BT_AUDIO_PLAYBACK_MCLK_FREQUENCY
 	int "Codec MCLK input frequency in Hz"
 	range 0 $(INT32_MAX)

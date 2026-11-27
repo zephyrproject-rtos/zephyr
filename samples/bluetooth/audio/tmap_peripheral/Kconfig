@@ -97,6 +97,32 @@ config TMAP_PERIPHERAL_AUTO_CTRL
 	  keep the sample as a passive media sink (UMR) that waits for the
 	  peer to open a CIS to it.
 
+if BOARD_MIMXRT1170_EVK_MIMXRT1176_CM7 && BOARD_REVISION = "B"
+
+configdefault SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
+	default y
+
+configdefault SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN
+	default 0
+
+configdefault SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX
+	default 127
+
+configdefault SAMPLE_BT_AUDIO_CAPTURE
+	default y
+
+# The onboard microphone is wired to IN3R.
+configdefault SAMPLE_BT_AUDIO_CAPTURE_I2S_SLOT
+	default 1
+
+endif
+
 rsource "../common/Kconfig"
+
+if TMAP_PERIPHERAL_ROLE_CT && BT_ASCS_MAX_ASE_SRC_COUNT = 1
+
+rsource "../common/Kconfig.capture"
+
+endif
 
 endmenu

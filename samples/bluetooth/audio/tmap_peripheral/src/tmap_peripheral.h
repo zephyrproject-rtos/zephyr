@@ -17,14 +17,14 @@
 #define AVAILABLE_SINK_CONTEXT BT_AUDIO_CONTEXT_TYPE_NONE
 #endif /* CONFIG_BT_ASCS_ASE_SNK */
 
-#if defined(CONFIG_BT_ASCS_ASE_SRC)
+#if defined(CONFIG_BT_ASCS_ASE_SRC) && defined(CONFIG_TMAP_PERIPHERAL_ROLE_CT)
 #define AVAILABLE_SOURCE_CONTEXT                                                                   \
 	(BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED | BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL |                \
 	 BT_AUDIO_CONTEXT_TYPE_MEDIA | BT_AUDIO_CONTEXT_TYPE_GAME |                                \
 	 BT_AUDIO_CONTEXT_TYPE_INSTRUCTIONAL)
 #else
 #define AVAILABLE_SOURCE_CONTEXT BT_AUDIO_CONTEXT_TYPE_NONE
-#endif /* CONFIG_BT_ASCS_ASE_SRC */
+#endif /* CONFIG_BT_ASCS_ASE_SRC && CONFIG_TMAP_PERIPHERAL_ROLE_CT */
 /**
  * @brief Initialize the VCP Volume Renderer role
  *
