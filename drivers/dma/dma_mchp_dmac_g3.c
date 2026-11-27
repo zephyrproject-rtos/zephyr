@@ -6,6 +6,7 @@
 
 #include <zephyr/device.h>
 #include <soc.h>
+#include <zephyr/cache.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -54,7 +55,38 @@ struct dma_mchp_channel_config {
 	bool is_configured;
 	bool is_cyclic;
 	bool start_detected;
+
+	/* Buffers of the current block, for D-cache maintenance */
+	uint32_t src_addr;
+	uint32_t dst_addr;
+	uint32_t xfer_size;
+	bool src_is_mem;
+	bool dst_is_mem;
 };
+
+/* Write the buffers the DMAC reads, and any dirty lines over the buffer it writes,
+ * back to memory before the transfer starts.
+ */
+static inline void dmac_cache_flush_buffers(struct dma_mchp_channel_config *channel_config_data)
+{
+	if (channel_config_data->src_is_mem == true) {
+		sys_cache_data_flush_range((void *)(uintptr_t)channel_config_data->src_addr,
+					   channel_config_data->xfer_size);
+	}
+	if (channel_config_data->dst_is_mem == true) {
+		sys_cache_data_flush_range((void *)(uintptr_t)channel_config_data->dst_addr,
+					   channel_config_data->xfer_size);
+	}
+}
+
+/* Drop lines the CPU may have fetched while the DMAC was writing the buffer */
+static inline void dmac_cache_invd_dst(struct dma_mchp_channel_config *channel_config_data)
+{
+	if (channel_config_data->dst_is_mem == true) {
+		sys_cache_data_invd_range((void *)(uintptr_t)channel_config_data->dst_addr,
+					  channel_config_data->xfer_size);
+	}
+}
 
 struct dma_mchp_dev_config {
 	dma_registers_t *regs;
@@ -309,6 +341,10 @@ static int dmac_setup_channel(const struct device *dev, uint32_t channel,
 		if ((config->cyclic != 0) && (block_count == 0)) {
 			desc_list->DMA_BDNXT = (uint32_t)(channel_config_data->desc_head);
 		}
+
+		/* The DMAC fetches descriptors from memory, write them back from D-cache */
+		sys_cache_data_flush_range(desc_list, sizeof(*desc_list));
+
 		desc_config = desc_config->next_block;
 		desc_list = (dma_descriptor_registers_t *)(desc_list->DMA_BDNXT);
 	}
@@ -327,6 +363,15 @@ static int dmac_setup_channel(const struct device *dev, uint32_t channel,
 	channel_config_data->user_data = config->user_data;
 	channel_config_data->is_configured = true;
 	channel_config_data->start_detected = false;
+
+	/* An address that does not increment is a peripheral register, not a buffer */
+	channel_config_data->src_addr = config->head_block->source_address;
+	channel_config_data->dst_addr = config->head_block->dest_address;
+	channel_config_data->xfer_size = config->head_block->block_size;
+	channel_config_data->src_is_mem =
+		(config->head_block->source_addr_adj == DMA_ADDR_ADJ_INCREMENT);
+	channel_config_data->dst_is_mem =
+		(config->head_block->dest_addr_adj == DMA_ADDR_ADJ_INCREMENT);
 
 	return 0;
 }
@@ -355,6 +400,12 @@ static int dma_mchp_config(const struct device *dev, uint32_t channel, struct dm
 
 	if ((config->source_chaining_en == true) || (config->dest_chaining_en == true)) {
 		LOG_ERR("chaining not supported");
+		return -ENOTSUP;
+	}
+
+	/* D-cache maintenance covers a single block per channel */
+	if (IS_ENABLED(CONFIG_DCACHE) && (config->block_count > 1U)) {
+		LOG_ERR("Multiple blocks not supported with D-cache enabled");
 		return -ENOTSUP;
 	}
 
@@ -436,6 +487,8 @@ static int dma_mchp_start(const struct device *dev, uint32_t channel)
 	channel_regs->DMA_CHINTF = DMA_CHINTF_SD_Msk;
 	dev_data->dma_channel_config[channel].start_detected = false;
 
+	dmac_cache_flush_buffers(&dev_data->dma_channel_config[channel]);
+
 	if (channel_regs->DMA_CHNXT != DMAC_NULL) {
 		/* Enable loading of linked list descriptor */
 		channel_regs->DMA_CHCTRLA |= DMA_CHCTRLA_LLEN_Msk;
@@ -483,6 +536,14 @@ static int dma_mchp_stop(const struct device *dev, uint32_t channel)
 		channel_regs->DMA_CHCTRLB = controlb_save;
 	}
 
+	/* A partial transfer is read by the caller right after stop. Skip it when no
+	 * data moved: the buffer was not flushed yet and may hold dirty lines.
+	 */
+	if ((dev_data->dma_channel_config[channel].start_detected == true) ||
+	    ((channel_regs->DMA_CHINTF & DMA_CHINTF_SD_Msk) != 0U)) {
+		dmac_cache_invd_dst(&dev_data->dma_channel_config[channel]);
+	}
+
 	return 0;
 }
 
@@ -522,6 +583,9 @@ static int dma_mchp_reload(const struct device *dev, uint32_t channel, uint32_t 
 		desc->DMA_BDDSA = dst;
 		desc->DMA_BDXSIZ &= ~DMA_BDXSIZ_BLKSZ_Msk;
 		desc->DMA_BDXSIZ |= DMA_BDXSIZ_BLKSZ(size);
+
+		/* The DMAC fetches descriptors from memory, write them back from D-cache */
+		sys_cache_data_flush_range(desc, sizeof(*desc));
 	} else {
 		channel_regs->DMA_CHSSA = src;
 		channel_regs->DMA_CHDSA = dst;
@@ -531,6 +595,11 @@ static int dma_mchp_reload(const struct device *dev, uint32_t channel, uint32_t 
 		/* Enable block transfer complete interrupt */
 		channel_regs->DMA_CHINTENSET = DMA_CHINTENSET_BC_Msk;
 	}
+
+	/* Buffers flushed at start and invalidated at completion or stop */
+	dev_data->dma_channel_config[channel].src_addr = src;
+	dev_data->dma_channel_config[channel].dst_addr = dst;
+	dev_data->dma_channel_config[channel].xfer_size = size;
 
 	/* New block not started yet, CHSTATBC is stale until SD is set */
 	channel_regs->DMA_CHINTF = DMA_CHINTF_SD_Msk;
@@ -768,6 +837,7 @@ static void dma_isr_handler(const struct device *dev, uint32_t status)
 			} else if ((channel_enabled_interrupts & DMA_CHINTF_BC_Msk) != 0U) {
 				/* A block transfer has been completed */
 				cb_ret = DMA_STATUS_BLOCK;
+				dmac_cache_invd_dst(channel_config_data);
 				desc_head = channel_config_data->desc_head;
 				if ((!channel_config_data->is_cyclic) &&
 				    (desc_head != DMAC_NULLP)) {
@@ -778,6 +848,7 @@ static void dma_isr_handler(const struct device *dev, uint32_t status)
 			} else if ((channel_enabled_interrupts & DMA_CHINTF_LL_Msk) != 0U) {
 				/* All blocks are completed */
 				cb_ret = DMA_STATUS_COMPLETE;
+				dmac_cache_invd_dst(channel_config_data);
 				dmac_desc_freeall(dev, channel_config_data);
 			} else {
 				cb_ret = -EBUSY;
