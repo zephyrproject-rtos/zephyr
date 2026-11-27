@@ -2111,17 +2111,113 @@ static struct net_buf *tcp_payload_views(struct tcp *conn, size_t pos, size_t le
 }
 #endif /* CONFIG_NET_TCP_TX_SEGMENT_VIEWS */
 
-static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_t seq)
+#if defined(CONFIG_NET_TCP_GSO)
+/* Copy len bytes of the send queue from pos into the empty buffers from buf
+ * on, which have room for exactly len bytes.
+ */
+static int tcp_copy_to_bufs(struct tcp *conn, size_t pos, struct net_buf *buf, size_t len)
 {
-	struct net_buf *views;
+	struct net_pkt *from = &conn->send_data;
+	int ret;
+
+	net_pkt_cursor_init(from);
+	net_pkt_set_overwrite(from, true);
+
+	ret = net_pkt_skip(from, pos);
+	if (ret < 0) {
+		return ret;
+	}
+
+	for (; buf != NULL && len > 0U; buf = buf->frags) {
+		size_t room = net_buf_tailroom(buf);
+		size_t chunk = MIN(room, len);
+
+		ret = net_pkt_read(from, net_buf_add(buf, chunk), chunk);
+		if (ret < 0) {
+			return ret;
+		}
+
+		len -= chunk;
+	}
+
+	return (len == 0U) ? 0 : -ENOBUFS;
+}
+
+/* Append the payload of a block, len bytes of the send queue from pos, as
+ * one buffer chain per segment of gso_size bytes: views when the segment can
+ * be sent from views, a copy otherwise. Every segment then starts and ends
+ * on a buffer boundary, so the segmenter moves its buffers instead of
+ * copying them.
+ */
+static int tcp_block_payload(struct tcp *conn, struct net_pkt *pkt, size_t pos, size_t len,
+			     size_t gso_size)
+{
+	/* Header buffers left unused would sit between the headers and the
+	 * payload of the first segment.
+	 */
+	if (pkt->buffer->frags != NULL) {
+		net_pkt_trim_buffer(pkt);
+	}
+
+	for (size_t off = 0U; off < len; off += gso_size) {
+		size_t seg_len = MIN(gso_size, len - off);
+		struct net_buf *last;
+		struct net_buf *views;
+		int ret;
+
+		views = tcp_payload_views(conn, pos + off, seg_len);
+		if (views != NULL) {
+			net_pkt_append_buffer(pkt, views);
+			continue;
+		}
+
+		last = net_buf_frag_last(pkt->buffer);
+
+		ret = net_pkt_alloc_buffer_exact(pkt, seg_len, TCP_PKT_ALLOC_TIMEOUT);
+		if (ret < 0) {
+			return ret;
+		}
+
+		ret = tcp_copy_to_bufs(conn, pos + off, last->frags, seg_len);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+#else
+static int tcp_block_payload(struct tcp *conn, struct net_pkt *pkt, size_t pos, size_t len,
+			     size_t gso_size)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(pos);
+	ARG_UNUSED(len);
+	ARG_UNUSED(gso_size);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_TCP_GSO */
+
+/* Send a segment, or with a gso_size a block of segments of gso_size payload
+ * bytes each.
+ */
+static int tcp_out_block(struct tcp *conn, uint8_t flags, size_t data_len, uint32_t seq,
+			 size_t gso_size)
+{
+	struct net_buf *views = NULL;
 	struct net_pkt *pkt;
 	int ret = 0;
 
 	/* The payload is sent from views into the send queue when it can be.
 	 * The queued data is dropped only when the peer acknowledges it, and
-	 * each view keeps its part allocated until the segment is sent.
+	 * each view keeps its part allocated until the segment is sent. A
+	 * block gets its payload segment by segment below.
 	 */
-	views = tcp_payload_views(conn, (size_t)(seq - conn->seq), data_len);
+	if (gso_size == 0U) {
+		views = tcp_payload_views(conn, (size_t)(seq - conn->seq), data_len);
+	}
 
 	/* The allocation adds the IP and TCP header estimate on top of the
 	 * requested length, so the headers written below and a copied
@@ -2129,7 +2225,7 @@ static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_
 	 * single net_buf when it fits in one buffer, larger segments span
 	 * multiple fragments.
 	 */
-	pkt = tcp_pkt_alloc(conn, (views != NULL) ? 0U : data_len);
+	pkt = tcp_pkt_alloc(conn, (views != NULL || gso_size != 0U) ? 0U : data_len);
 	if (pkt == NULL) {
 		ret = -ENOBUFS;
 		goto out;
@@ -2177,7 +2273,17 @@ static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_
 		}
 	}
 
-	if (views != NULL) {
+	if (gso_size != 0U) {
+		ret = tcp_block_payload(conn, pkt, (size_t)(seq - conn->seq), data_len, gso_size);
+		if (ret < 0) {
+			tcp_pkt_unref(pkt);
+			ret = -ENOBUFS;
+			goto out;
+		}
+
+		net_pkt_set_gso(pkt, (net_pkt_family(pkt) == NET_AF_INET6) ?
+				     NET_GSO_TCPV6 : NET_GSO_TCPV4, (uint16_t)gso_size);
+	} else if (views != NULL) {
 		/* The headers are complete, so nothing below writes past them
 		 * into the views. Header buffers left unused are dropped first.
 		 */
@@ -2236,6 +2342,11 @@ out:
 	}
 
 	return ret;
+}
+
+static int tcp_out_ext(struct tcp *conn, uint8_t flags, size_t data_len, uint32_t seq)
+{
+	return tcp_out_block(conn, flags, data_len, seq, 0U);
 }
 
 static void tcp_out(struct tcp *conn, uint8_t flags)
@@ -2510,15 +2621,17 @@ static int tcp_send_seg_max(struct tcp *conn)
 }
 
 /* Send len bytes of the send queue from seq on, which must be at or after
- * conn->seq. Data from send_max on is new, data below it was sent before.
+ * conn->seq, as one segment or, with a gso_size, as a block of segments of
+ * gso_size bytes. Data from send_max on is new, data below it was sent before.
  */
-static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
+static int tcp_send_block(struct tcp *conn, uint32_t seq, size_t len, size_t gso_size)
 {
 	uint32_t end_seq = seq + (uint32_t)len;
 	bool new_data = net_tcp_seq_cmp(seq, conn->send_max) >= 0;
+	size_t segs = (gso_size != 0U) ? DIV_ROUND_UP(len, gso_size) : 1U;
 	int ret;
 
-	ret = tcp_out_ext(conn, PSH | ACK, len, seq);
+	ret = tcp_out_block(conn, PSH | ACK, len, seq, gso_size);
 	if (ret < 0) {
 		if (ret == -ENOBUFS) {
 			NET_ERR("[%p] packet allocation failed, len=%zu", conn, len);
@@ -2529,10 +2642,11 @@ static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
 
 	/* Time one segment of new data at a time. Data below send_max
 	 * was sent before, so it is never timed (Karn's algorithm). In loss
-	 * recovery the ACK of new data also covers retransmitted data.
+	 * recovery the ACK of new data also covers retransmitted data. Of a
+	 * block, the first segment is timed: the later ones wait behind it.
 	 */
 	if (new_data && !tcp_sack_in_recovery(conn)) {
-		tcp_rtt_start(conn, end_seq);
+		tcp_rtt_start(conn, seq + (uint32_t)((gso_size != 0U) ? gso_size : len));
 	}
 	if (net_tcp_seq_cmp(end_seq, conn->send_max) > 0) {
 		conn->send_max = end_seq;
@@ -2540,7 +2654,10 @@ static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
 
 	if (new_data) {
 		net_stats_update_tcp_sent(conn->iface, len);
-		net_stats_update_tcp_seg_sent(conn->iface);
+
+		while (segs-- > 0U) {
+			net_stats_update_tcp_seg_sent(conn->iface);
+		}
 	} else {
 		net_stats_update_tcp_resent(conn->iface, len);
 		net_stats_update_tcp_seg_rexmit(conn->iface);
@@ -2549,19 +2666,82 @@ static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
 	return 0;
 }
 
-/* Send one segment of at most max_len bytes after the unacknowledged data */
+#if defined(CONFIG_NET_TCP_GSO)
+/* Largest block of new data, a whole number of segments of seg_max bytes */
+static int tcp_send_block_max(struct tcp *conn, int seg_max)
+{
+	enum net_gso_type type = (net_context_get_family(conn->context) == NET_AF_INET6) ?
+					 NET_GSO_TCPV6 : NET_GSO_TCPV4;
+	size_t hdr_len = ((type == NET_GSO_TCPV6) ? NET_IPV6TCPH_LEN : NET_IPV4TCPH_LEN) +
+			 tcp_send_options_len(conn);
+	size_t max_len;
+
+	if (seg_max <= 0 || conn->iface == NULL) {
+		return seg_max;
+	}
+
+#if defined(CONFIG_NET_L2_IEEE802154)
+	/* 6lo sends a copy of the packet, which would not be a block */
+	if (net_if_l2(conn->iface) == &NET_L2_GET_NAME(IEEE802154)) {
+		return seg_max;
+	}
+#endif
+
+	if ((net_if_get_gso_types(conn->iface) & BIT(type)) != 0U) {
+		uint32_t dev_max = net_if_get_gso_max_size(conn->iface);
+
+		max_len = (size_t)net_if_get_gso_max_segs(conn->iface) * (size_t)seg_max;
+		max_len = MIN(max_len, (dev_max > hdr_len) ? (size_t)dev_max - hdr_len : 0U);
+	} else {
+		max_len = (size_t)CONFIG_NET_TCP_GSO_MAX_SEGMENTS * (size_t)seg_max;
+	}
+
+	/* The IP length fields are 16 bits */
+	max_len = MIN(max_len, (size_t)UINT16_MAX - hdr_len);
+	max_len -= max_len % (size_t)seg_max;
+
+	return MAX((int)max_len, seg_max);
+}
+#else
+static int tcp_send_block_max(struct tcp *conn, int seg_max)
+{
+	ARG_UNUSED(conn);
+
+	return seg_max;
+}
+#endif /* CONFIG_NET_TCP_GSO */
+
+/* Send at most max_len bytes after the unacknowledged data. Data sent before
+ * goes out one segment at a time, new data may go out as a block of several.
+ */
 static int tcp_send_data_max(struct tcp *conn, int max_len)
 {
 	int seg_max = tcp_send_seg_max(conn);
+	uint32_t seq = conn->seq + (uint32_t)conn->unacked_len;
+	int blk_max = seg_max;
 	int ret = 0;
 	int len;
 
 	len = tcp_unsent_len(conn);
-	len = MIN(len, seg_max);
+
+	if (len > seg_max && net_tcp_seq_cmp(seq, conn->send_max) >= 0) {
+		blk_max = tcp_send_block_max(conn, seg_max);
+	}
+
+	len = MIN(len, blk_max);
 	len = MIN(len, max_len);
 	if (len < 0) {
 		ret = len;
 		goto out;
+	}
+
+	/* Nagle's algorithm holds back a last segment shorter than the
+	 * maximum while data is unacknowledged, as tcp_send_queued_data()
+	 * does between separate segments. The segments of a block before it
+	 * leave data unacknowledged.
+	 */
+	if (len > seg_max && !conn->tcp_nodelay) {
+		len -= len % seg_max;
 	}
 	if (len == 0) {
 		NET_DBG("[%p] no data to send", conn);
@@ -2569,7 +2749,7 @@ static int tcp_send_data_max(struct tcp *conn, int max_len)
 		goto out;
 	}
 
-	ret = tcp_send_segment(conn, conn->seq + (uint32_t)conn->unacked_len, (size_t)len);
+	ret = tcp_send_block(conn, seq, (size_t)len, (len > seg_max) ? (size_t)seg_max : 0U);
 	if (ret == 0) {
 		conn->unacked_len += len;
 	}
@@ -2586,6 +2766,12 @@ static int tcp_send_data(struct tcp *conn)
 }
 
 #ifdef CONFIG_NET_TCP_SACK_SEND
+
+/* Loss recovery sends one segment at a time */
+static int tcp_send_segment(struct tcp *conn, uint32_t seq, size_t len)
+{
+	return tcp_send_block(conn, seq, len, 0U);
+}
 
 static bool tcp_sack_in_recovery(struct tcp *conn)
 {
