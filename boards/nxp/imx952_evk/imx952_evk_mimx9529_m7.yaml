@@ -17,6 +17,7 @@ supported:
   - adc
   - dma
   - gpio
+  - i2c
   - i2s
   - pwm
   - uart
