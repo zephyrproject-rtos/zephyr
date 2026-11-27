@@ -1,0 +1,18 @@
+#
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+identifier: frdm_mcxn947t/mcxn947t/cpu1
+name: NXP FRDM-MCXN947T (CPU1)
+type: mcu
+arch: arm
+ram: 64
+flash: 200
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+vendor: nxp
