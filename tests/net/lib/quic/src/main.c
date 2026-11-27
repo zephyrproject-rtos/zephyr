@@ -9521,4 +9521,168 @@ ZTEST(net_socket_quic, test_550_service_handler_does_not_block_without_data)
 	quic_test_endpoint_unref(ep);
 }
 
+/* Wait for one of the events on a socket */
+static void wait_for_revents(int fd, short events, const char *what)
+{
+	struct zsock_pollfd pfd = {
+		.fd = fd,
+		.events = events,
+	};
+	int ret;
+
+	ret = zsock_poll(&pfd, 1, POLL_TIMEOUT_MS);
+	zassert_true(ret > 0, "Timed out waiting for %s (%d)", what, ret < 0 ? -errno : ret);
+}
+
+/* A server and a client connected over loopback, with one stream of the
+ * client accepted by the server.
+ */
+struct reset_test_peers {
+	int server_sock;
+	int server_conn;
+	int server_stream;
+	int client_sock;
+	int client_stream;
+};
+
+/* As reset_test_connect(), with the client connection bound to a network
+ * interface before its first stream is opened.
+ */
+static void reset_test_connect_bound(struct reset_test_peers *peers, const char *server,
+				     const char *client, const char *ifname)
+{
+	static const char * const alpn_list[] = {
+		"test-quic",
+		NULL
+	};
+	sec_tag_t server_sec_tags[] = {
+		SERVER_CERTIFICATE_TAG,
+	};
+	sec_tag_t client_sec_tags[] = {
+		CA_CERTIFICATE_TAG,
+	};
+	struct net_sockaddr_storage server_addr;
+	struct net_sockaddr_storage client_addr;
+	bool ok;
+	int ret;
+
+	ret = loopback_set_packet_drop_ratio(0.0);
+	zassert_ok(ret, "Failed to set loopback packet drop ratio (%d)", ret);
+
+	ok = net_ipaddr_parse(server, strlen(server), (struct net_sockaddr *)&server_addr);
+	zassert_true(ok, "Failed to parse server address %s", server);
+	ok = net_ipaddr_parse(client, strlen(client), (struct net_sockaddr *)&client_addr);
+	zassert_true(ok, "Failed to parse client address %s", client);
+
+	prepare_quic_socket(&peers->server_sock, NULL,
+			    (const struct net_sockaddr *)&server_addr);
+	setup_quic_certs(peers->server_sock, server_sec_tags, ARRAY_SIZE(server_sec_tags));
+	setup_alpn(peers->server_sock, alpn_list, ARRAY_SIZE(alpn_list));
+
+	prepare_quic_socket(&peers->client_sock, (const struct net_sockaddr *)&server_addr,
+			    (const struct net_sockaddr *)&client_addr);
+	setup_quic_certs(peers->client_sock, client_sec_tags, ARRAY_SIZE(client_sec_tags));
+	setup_alpn(peers->client_sock, alpn_list, ARRAY_SIZE(alpn_list));
+
+	if (ifname != NULL) {
+		struct net_ifreq ifreq = { 0 };
+
+		strncpy(ifreq.ifr_name, ifname, sizeof(ifreq.ifr_name) - 1);
+		ret = zsock_setsockopt(peers->client_sock, ZSOCK_SOL_SOCKET,
+				       ZSOCK_SO_BINDTODEVICE, &ifreq, sizeof(ifreq));
+		zassert_ok(ret, "Failed to bind the client to %s (%d)", ifname, -errno);
+	}
+
+	peers->client_stream = quic_stream_open(peers->client_sock, QUIC_STREAM_CLIENT,
+						QUIC_STREAM_BIDIRECTIONAL, 0);
+	zassert_true(peers->client_stream >= 0, "Failed to open client stream (%d)",
+		     peers->client_stream);
+
+	wait_for_revents(peers->server_sock, ZSOCK_POLLIN, "the connection");
+	peers->server_conn = zsock_accept(peers->server_sock, NULL, NULL);
+	zassert_true(peers->server_conn >= 0, "Failed to accept the connection (%d)", -errno);
+
+	/* The server learns of the stream from the first data on it */
+	ret = quic_test_send_all(peers->client_stream, (const uint8_t *)"x", 1);
+	zassert_ok(ret, "Failed to send on the client stream (%d)", ret);
+
+	wait_for_revents(peers->server_conn, ZSOCK_POLLIN, "the stream");
+	peers->server_stream = zsock_accept(peers->server_conn, NULL, NULL);
+	zassert_true(peers->server_stream >= 0, "Failed to accept the stream (%d)", -errno);
+}
+
+static void reset_test_connect(struct reset_test_peers *peers, const char *server,
+			       const char *client)
+{
+	reset_test_connect_bound(peers, server, client, NULL);
+}
+
+ZTEST(net_socket_quic, test_566_stop_sending_stops_only_the_sending_part)
+{
+	const uint8_t data[] = "sent after the stop";
+	struct reset_test_peers peers;
+	struct quic_stream *stream;
+	struct zsock_pollfd pfd;
+	uint8_t buf[32];
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54366", "127.0.0.1:19966");
+
+	/* The server asks the client to stop sending */
+	ret = zsock_shutdown(peers.server_stream, ZSOCK_SHUT_RD);
+	zassert_ok(ret, "Failed to shut the read half down (%d)", -errno);
+
+	stream = zvfs_get_fd_obj(peers.client_stream, NULL, 0);
+	zassert_not_null(stream, "No stream behind fd %d", peers.client_stream);
+
+	for (int i = 0; i < 100 && !stream->tx_reset; i++) {
+		k_msleep(10);
+	}
+
+	zassert_true(stream->tx_reset, "The client stream was not asked to stop sending");
+
+	/* The sending part of the client stream is done: a send fails, and
+	 * poll() reports that it does not block.
+	 */
+	wait_for_revents(peers.client_stream, ZSOCK_POLLOUT, "the stream to be writable");
+	ret = zsock_send(peers.client_stream, data, sizeof(data), 0);
+	zassert_equal(ret, -1, "send() on a stopped stream returned %d", ret);
+	zassert_equal(errno, EPIPE, "send() on a stopped stream set errno to %d", errno);
+
+	/* The receiving part is not: nothing is there to read yet, and what
+	 * the server sends afterwards is read (RFC 9000 ch. 3.5).
+	 */
+	pfd.fd = peers.client_stream;
+	pfd.events = ZSOCK_POLLIN;
+	pfd.revents = 0;
+	ret = zsock_poll(&pfd, 1, 0);
+	zassert_equal(ret, 0, "A stopped stream reads as ended (revents 0x%x)", pfd.revents);
+
+	ret = quic_test_send_all(peers.server_stream, data, sizeof(data));
+	zassert_ok(ret, "Failed to send on the server stream (%d)", ret);
+
+	wait_for_revents(peers.client_stream, ZSOCK_POLLIN, "the data");
+	ret = zsock_recv(peers.client_stream, buf, sizeof(buf), 0);
+	zassert_equal(ret, sizeof(data), "Received %d bytes after the stop (%d)", ret, errno);
+	zassert_mem_equal(buf, data, sizeof(data), "Wrong data after the stop");
+
+	/* It ends when the server ends the stream */
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	wait_for_revents(peers.client_stream, ZSOCK_POLLIN, "the end of the stream");
+	ret = zsock_recv(peers.client_stream, buf, sizeof(buf), 0);
+	zassert_equal(ret, 0, "Expected the end of the stream, got %d (%d)", ret, errno);
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+
+	ret = quic_connection_close(peers.server_conn);
+	zassert_ok(ret, "Failed to close the server connection (%d)", ret);
+	ret = quic_connection_close(peers.client_sock);
+	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
+	ret = quic_connection_close(peers.server_sock);
+	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
 ZTEST_SUITE(net_socket_quic, NULL, setup, before, after, NULL);
