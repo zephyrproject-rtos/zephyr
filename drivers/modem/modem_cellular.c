@@ -2070,6 +2070,7 @@ static void modem_cellular_run_dial_script_event_handler(struct modem_cellular_d
 		modem_chat_attach(&data->chat, data->dlci1_pipe);
 
 		/* PHY is now up and searching for network */
+		net_if_dormant_on(modem_ppp_get_iface(config->ppp));
 		net_if_carrier_on(modem_ppp_get_iface(config->ppp));
 
 		if (modem_ppp_attach(config->ppp, data->dlci2_pipe) < 0) {
