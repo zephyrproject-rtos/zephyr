@@ -3120,14 +3120,9 @@ int bt_tbs_remote_incoming(uint8_t bearer_index, const char *to, const char *fro
 	} else if (!bt_tbs_valid_uri((uint8_t *)to, strlen(to))) {
 		LOG_DBG("Invalid \"to\" URI: %s", to);
 		return -EINVAL;
-	} else if (!bt_tbs_valid_uri((uint8_t *)from, strlen(from))) {
+	} else if (!bt_tbs_valid_uri((const uint8_t *)from, strlen(from))) {
 		LOG_DBG("Invalid \"from\" URI: %s", from);
 		return -EINVAL;
-	}
-
-	call = call_alloc(inst, BT_TBS_CALL_STATE_INCOMING, (uint8_t *)from, strlen(from));
-	if (call == NULL) {
-		return -ENOMEM;
 	}
 
 	err = k_mutex_lock(&tbs_mutex, K_NO_WAIT);
@@ -3135,6 +3130,15 @@ int bt_tbs_remote_incoming(uint8_t bearer_index, const char *to, const char *fro
 		LOG_DBG("Failed to lock mutex");
 		return -EBUSY;
 	}
+
+	call = call_alloc(inst, BT_TBS_CALL_STATE_INCOMING, (const uint8_t *)from, strlen(from));
+	if (call == NULL) {
+		err = k_mutex_unlock(&tbs_mutex);
+		__ASSERT(err == 0, "Failed to unlock mutex: %d", err);
+
+		return -ENOMEM;
+	}
+
 	BT_TBS_CALL_FLAG_SET_INCOMING(call->flags);
 
 	/* Notify TBS*/
