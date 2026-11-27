@@ -97,6 +97,12 @@ void arm_gic_irq_disable(unsigned int irq)
 	int_off = irq % 32;
 
 	sys_write32((1 << int_off), (GICD_ICENABLERn + int_grp * 4));
+	/* The distributor is mapped as Device memory, so the write can be
+	 * buffered. Read the register back so that the line is disabled
+	 * when this function returns.
+	 */
+	(void)sys_read32(GICD_ICENABLERn + int_grp * 4);
+	barrier_dsync_fence_full();
 }
 
 bool arm_gic_irq_is_enabled(unsigned int irq)
