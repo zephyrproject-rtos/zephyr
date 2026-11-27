@@ -10,8 +10,6 @@
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
 
-#define BCM2835_DMA_CHILD_BUS DT_DMA_RANGES_CHILD_BUS_ADDRESS_BY_IDX(DT_PATH(soc), 0)
-
 struct brcm_bcm2835_usb_config {
 	const struct device *power_dev;
 };
@@ -20,13 +18,15 @@ struct brcm_bcm2835_usb_data {
 	uint32_t data;
 };
 
+#if DT_DMA_RANGES_HAS_IDX(DT_PATH(soc), 0)
 static inline void brcm_bcm2835_dma_addr_xlate(const struct device *dev,
 					       mem_addr_t *const dma_addr)
 {
 	ARG_UNUSED(dev);
 
-	*dma_addr |= BCM2835_DMA_CHILD_BUS;
+	*dma_addr |= DT_DMA_RANGES_CHILD_BUS_ADDRESS_BY_IDX(DT_PATH(soc), 0);
 }
+#endif
 
 static inline int brcm_bcm2835_usb_pre_enable(const struct device *dev)
 {
@@ -61,7 +61,9 @@ static inline int brcm_bcm2835_usb_shutdown(const struct device *dev)
 		.pre_enable = brcm_bcm2835_usb_pre_enable,				\
 		.disable = brcm_bcm2835_usb_disable,					\
 		.shutdown = brcm_bcm2835_usb_shutdown,					\
-		.dma_addr_xlate = brcm_bcm2835_dma_addr_xlate,				\
+		.dma_addr_xlate =                                                                  \
+			COND_CODE_1(DT_DMA_RANGES_HAS_IDX(DT_PATH(soc), 0),	\
+					    (brcm_bcm2835_dma_addr_xlate), (NULL)),   \
 	};
 
 DT_INST_FOREACH_STATUS_OKAY(QUIRK_BRCM_BCM2835_USB_DEFINE)
