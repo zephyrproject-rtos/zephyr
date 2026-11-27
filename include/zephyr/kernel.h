@@ -2956,6 +2956,31 @@ struct k_futex {
 __syscall int k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_t timeout);
 
 /**
+ * @brief Pend the current thread on a futex, unless a signal ends the wait
+ *
+ * As k_futex_wait(), except that a signal queued to the calling thread while it waits, which
+ * the thread does not block, ends the wait with -EINTR. With @a restart, the wait goes on to
+ * its original deadline once the handler of a signal installed with @ref K_SIG_SA_RESTART has
+ * run.
+ *
+ * @param futex Address of the futex.
+ * @param expected Expected value of the futex, if it is different the caller
+ *		   will not wait on it.
+ * @param timeout Waiting period on the futex, or one of the special values
+ *                K_NO_WAIT or K_FOREVER.
+ * @param restart Whether the wait goes on after a handler installed with @ref K_SIG_SA_RESTART.
+ * @retval -EACCES Caller does not have write access to futex address.
+ * @retval -EAGAIN If the futex value did not match the expected parameter.
+ * @retval -ETIMEDOUT Thread woke up due to timeout and not a futex wakeup.
+ * @retval -EINTR A signal ended the wait.
+ * @retval 0 if the caller went to sleep and was woken up. The caller
+ *	     should check the futex's value on wakeup to determine if it needs
+ *	     to block again.
+ */
+__syscall int k_futex_wait_interruptible(struct k_futex *futex, atomic_t expected,
+					 k_timeout_t timeout, bool restart);
+
+/**
  * @brief Wake one/all threads pending on a futex
  *
  * Wake up the highest priority thread pending on the supplied futex, or

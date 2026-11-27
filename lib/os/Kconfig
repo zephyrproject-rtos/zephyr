@@ -225,6 +225,17 @@ config SYS_CLOCK_NANOSLEEP_RESTART
 	  deadline. Disabled, it fails with -EINTR after any handler, as it always
 	  does when called with SYS_TIMER_NO_RESTART.
 
+config SYS_SEM_TAKE_RESTART
+	bool "Restart a timed sys_sem_take_interruptible() after a handler"
+	depends on SIGNAL
+	default y
+	help
+	  A sys_sem_take_interruptible() with a timeout that a caught signal
+	  interrupts restarts when its handler, installed with K_SIG_SA_RESTART,
+	  returns, and keeps its original deadline. Disabled, it fails with
+	  -EINTR after any handler, as a timed futex wait does on Linux. A take
+	  without a timeout restarts in either case.
+
 rsource "Kconfig.atomics"
 rsource "Kconfig.cbprintf"
 rsource "Kconfig.sys_mutex"

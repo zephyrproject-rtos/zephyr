@@ -11,6 +11,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/clock.h>
+#include <zephyr/sys/sem.h>
 #include <zephyr/ztest.h>
 
 #include <kernel_internal.h>
@@ -955,7 +956,9 @@ ZTEST(signal, test_k_sig_fault)
 #endif /* CONFIG_SIGNAL_FAULT */
 
 static K_SEM_DEFINE(interrupt_sem, 0, 1);
+static SYS_SEM_DEFINE(interrupt_sys_sem, 0, 1);
 static ZTEST_BMEM volatile int interrupt_sleep_ret;
+static ZTEST_BMEM volatile int interrupt_sys_sem_ret;
 static ZTEST_BMEM volatile int interrupt_take_ret;
 static ZTEST_BMEM volatile int interrupt_wait_ret;
 static ZTEST_BMEM struct timespec interrupt_rem;
@@ -1002,6 +1005,9 @@ static void interrupt_wait_entry(void *arg1, void *arg2, void *arg3)
 	zassert_ok(k_sig_addset(&mask, K_SIG_USR2));
 	interrupt_wait_ret = k_sig_timedwait(&mask, NULL, K_SECONDS(10));
 
+	/* and a sys_sem take with -EINTR */
+	interrupt_sys_sem_ret = sys_sem_take_interruptible(&interrupt_sys_sem, K_SECONDS(10));
+
 	action.handler = K_SIG_DFL;
 	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
 }
@@ -1013,10 +1019,11 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 	interrupt_sleep_ret = 0;
 	interrupt_take_ret = 0;
 	interrupt_wait_ret = 0;
+	interrupt_sys_sem_ret = 0;
 	k_thread_create(&noop_test_thread, noop_test_stack, K_THREAD_STACK_SIZEOF(noop_test_stack),
 			interrupt_wait_entry, NULL, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0,
 			K_NO_WAIT);
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 4; i++) {
 		int rc;
 
 		k_msleep(100);
@@ -1030,6 +1037,7 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 	zassert_true(interrupt_rem.tv_sec >= 9, "time left %lld", (long long)interrupt_rem.tv_sec);
 	zassert_equal(interrupt_take_ret, -EINTR);
 	zassert_equal(interrupt_wait_ret, -EINTR);
+	zassert_equal(interrupt_sys_sem_ret, -EINTR);
 }
 
 /*
@@ -1041,11 +1049,16 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 enum restart_wait {
 	RESTART_SLEEP,
 	RESTART_TIMEDWAIT,
+	RESTART_SEM,
+	/* arg2: whether the wait restarts */
+	RESTART_FUTEX,
 };
 
-ZTEST_BMEM static volatile int restart_ret;
-ZTEST_BMEM static volatile uint32_t restart_ms;
-ZTEST_BMEM static volatile int restart_handled;
+static ZTEST_BMEM struct sys_sem restart_sys_sem;
+static ZTEST_BMEM struct k_futex restart_futex;
+static ZTEST_BMEM volatile int restart_ret;
+static ZTEST_BMEM volatile uint32_t restart_ms;
+static ZTEST_BMEM volatile int restart_handled;
 
 static void restart_handler(int sig, struct k_sig_info *info, void *ucontext)
 {
@@ -1076,6 +1089,11 @@ static void restart_entry(void *arg1, void *arg2, void *arg3)
 	if (wait == RESTART_SLEEP) {
 		restart_ret = sys_clock_nanosleep(SYS_CLOCK_MONOTONIC, POINTER_TO_INT(arg2),
 						  &duration, NULL);
+	} else if (wait == RESTART_SEM) {
+		restart_ret = sys_sem_take_interruptible(&restart_sys_sem, K_MSEC(300));
+	} else if (wait == RESTART_FUTEX) {
+		restart_ret = k_futex_wait_interruptible(&restart_futex, 0, K_MSEC(300),
+							 POINTER_TO_INT(arg2) != 0);
 	} else {
 		zassert_ok(k_sig_emptyset(&mask));
 		zassert_ok(k_sig_addset(&mask, K_SIG_USR2));
@@ -1094,6 +1112,9 @@ static void restart_run(uint32_t options, int flags, int sleep_flags, enum resta
 	restart_ret = 1;
 	restart_ms = 0;
 	restart_handled = 0;
+	zassert_ok(sys_sem_init(&restart_sys_sem, 0, 1));
+	(void)atomic_set(&restart_futex.val, 0);
+	(void)atomic_clear(&restart_futex.waiters);
 
 	k_thread_create(&noop_test_thread, noop_test_stack, K_THREAD_STACK_SIZEOF(noop_test_stack),
 			restart_entry, INT_TO_POINTER(flags), INT_TO_POINTER(sleep_flags),
@@ -1123,11 +1144,16 @@ static void k_sig_action_restart(uint32_t options)
 		((options & K_USER) == 0U) || IS_ENABLED(CONFIG_ARCH_HAS_SIGNAL_RESTART);
 	const bool sleep = restarts && IS_ENABLED(CONFIG_SYS_CLOCK_NANOSLEEP_RESTART);
 	const bool wait = restarts && IS_ENABLED(CONFIG_SIGNAL_TIMEDWAIT_RESTART);
+	const bool sem = restarts && IS_ENABLED(CONFIG_SYS_SEM_TAKE_RESTART);
 
 	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_SLEEP, sleep ? 0 : -EINTR);
 	restart_run(options, K_SIG_SA_RESTART, SYS_TIMER_NO_RESTART, RESTART_SLEEP, -EINTR);
 	restart_run(options, 0, 0, RESTART_SLEEP, -EINTR);
 	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_TIMEDWAIT, wait ? -EAGAIN : -EINTR);
+	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_SEM, sem ? -ETIMEDOUT : -EINTR);
+	restart_run(options, 0, 0, RESTART_SEM, -EINTR);
+	restart_run(options, K_SIG_SA_RESTART, 1, RESTART_FUTEX, restarts ? -ETIMEDOUT : -EINTR);
+	restart_run(options, K_SIG_SA_RESTART, 0, RESTART_FUTEX, -EINTR);
 }
 
 static ZTEST_BMEM volatile bool action_owner_inherited;
