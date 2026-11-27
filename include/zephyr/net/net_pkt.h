@@ -124,6 +124,13 @@ enum net_gso_type {
 	NET_GSO_NONE = 0,
 	/** UDP block, every segment is a complete UDP datagram */
 	NET_GSO_UDP_L4 = 1,
+	/** TCP over IPv4 block, every segment is a TCP segment. The sequence
+	 *  number grows by the payload of the segments before it, FIN and PSH
+	 *  are kept on the last segment only and CWR on the first one only.
+	 */
+	NET_GSO_TCPV4 = 2,
+	/** TCP over IPv6 block, split as NET_GSO_TCPV4 */
+	NET_GSO_TCPV6 = 3,
 };
 
 /**
