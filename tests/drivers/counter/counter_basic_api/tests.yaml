@@ -116,6 +116,7 @@ tests:
     platform_allow:
       - pic32ck_gc01_cult
       - pic32ck_sg01_cult
+      - pic32cz_ca91_cult
     timeout: 600
     extra_args:
       - FILE_SUFFIX=tcc1
