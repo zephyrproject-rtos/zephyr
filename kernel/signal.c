@@ -517,6 +517,31 @@ bool z_sig_restarting(void)
 	return (ctx->restart == Z_SIG_RESTART_CALL) && !ctx->handling;
 }
 
+void z_sig_mask_swap(const struct k_sig_set *mask)
+{
+	struct k_sig_ctx *const ctx = &_current->base.sig;
+
+	if (!ctx->has_saved) {
+		ctx->saved = ctx->mask;
+		ctx->has_saved = true;
+	}
+	ctx->mask = *mask;
+	/* the return puts the mask back */
+	atomic_set(&ctx->work, 1);
+	ctx->mask.sig[0] &= ~UNMASKABLE_MASK;
+}
+
+void z_sig_mask_unswap(void)
+{
+	struct k_sig_ctx *const ctx = &_current->base.sig;
+
+	/* a signal the wait let through is due: the delivery at the return puts the mask back */
+	if (ctx->has_saved && !z_sig_interrupts()) {
+		ctx->mask = ctx->saved;
+		ctx->has_saved = false;
+	}
+}
+
 k_timepoint_t z_sig_deadline(k_timeout_t timeout)
 {
 	k_timepoint_t end;
@@ -1392,7 +1417,13 @@ static int sig_claim_one(struct k_thread *tid)
 
 	atomic_inc(&ctx->delivered);
 
-	ctx->restore = ctx->mask;
+	if (ctx->has_saved) {
+		/* the handler's return puts back the mask a system call set aside for its wait */
+		ctx->restore = ctx->saved;
+		ctx->has_saved = false;
+	} else {
+		ctx->restore = ctx->mask;
+	}
 
 	if ((ctx->action.flags & K_SIG_SA_NODEFER) == 0) {
 		/* Mask the signal being delivered unless K_SIG_SA_NODEFER is present in flags */

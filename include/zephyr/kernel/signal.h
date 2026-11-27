@@ -243,6 +243,12 @@ struct k_sig_ctx {
 	/** A K_SIG_KILL reached the thread: it ends at its next return to user mode */
 	bool killed;
 	struct k_sig_set restore; /**< Signal mask to restore after handling signal */
+	/**
+	 * The mask a system call put in place for its wait: back when the call returns (internal)
+	 */
+	struct k_sig_set saved;
+	/** @ref saved holds a mask to put back */
+	bool has_saved;
 #endif
 	struct k_sig_info info; /**< Information about a signal being handled */
 	struct k_sig_action action; /**< Action for a signal being handled */

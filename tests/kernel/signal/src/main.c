@@ -990,17 +990,29 @@ static ZTEST_BMEM volatile int interrupt_sys_sem_ret;
 static ZTEST_BMEM volatile int interrupt_take_ret;
 static ZTEST_BMEM volatile int interrupt_wait_ret;
 static ZTEST_BMEM struct timespec interrupt_rem;
+static ZTEST_BMEM volatile int interrupt_handled;
+static ZTEST_BMEM volatile int interrupt_swap_ret;
+static ZTEST_BMEM volatile int interrupt_swap_blocked;
+static ZTEST_BMEM volatile int interrupt_swap_handled;
+static ZTEST_BMEM volatile int interrupt_block_ret;
+static ZTEST_BMEM volatile int interrupt_block_handled;
+static ZTEST_BMEM volatile int interrupt_block_handled_after;
 
 static void interrupt_handler(int sig, struct k_sig_info *info, void *ucontext)
 {
 	ARG_UNUSED(sig);
 	ARG_UNUSED(info);
 	ARG_UNUSED(ucontext);
+
+	interrupt_handled++;
 }
 
 static void interrupt_wait_entry(void *arg1, void *arg2, void *arg3)
 {
 	struct k_sig_set mask;
+	struct k_sig_set empty;
+	struct k_sig_set cur;
+	int handled;
 	struct k_sig_action action = {
 		.handler = interrupt_handler,
 	};
@@ -1036,6 +1048,40 @@ static void interrupt_wait_entry(void *arg1, void *arg2, void *arg3)
 	/* and a sys_sem take with -EINTR */
 	interrupt_sys_sem_ret = sys_sem_take_interruptible(&interrupt_sys_sem, K_SECONDS(10));
 
+	/*
+	 * A wait under the mask a system call puts in place: a signal the mask lets through,
+	 * which the thread's own mask blocks, ends the wait, and the thread's own mask is back
+	 * once the handler ran.
+	 */
+	zassert_ok(k_sig_emptyset(&mask));
+	zassert_ok(k_sig_addset(&mask, K_SIG_USR1));
+	zassert_ok(k_sig_mask(K_SIG_BLOCK, &mask, NULL));
+	zassert_ok(k_sig_emptyset(&empty));
+	handled = interrupt_handled;
+	z_sig_mask_swap(&empty);
+	if (z_sig_pend_begin(&token)) {
+		interrupt_swap_ret = k_sem_take(&interrupt_sem, K_SECONDS(10));
+		(void)z_sig_pend_end(token);
+	}
+	z_sig_mask_unswap();
+	zassert_ok(k_sig_mask(K_SIG_BLOCK, NULL, &cur));
+	interrupt_swap_blocked = k_sig_ismember(&cur, K_SIG_USR1);
+	interrupt_swap_handled = interrupt_handled - handled;
+
+	/* one the mask blocks, which the thread's own mask lets through, waits for the return */
+	zassert_ok(k_sig_mask(K_SIG_UNBLOCK, &mask, NULL));
+	handled = interrupt_handled;
+	z_sig_mask_swap(&mask);
+	if (z_sig_pend_begin(&token)) {
+		interrupt_block_ret = k_sem_take(&interrupt_sem, K_MSEC(300));
+		(void)z_sig_pend_end(token);
+	}
+	interrupt_block_handled = interrupt_handled - handled;
+	z_sig_mask_unswap();
+	/* a delivery point */
+	k_msleep(1);
+	interrupt_block_handled_after = interrupt_handled - handled;
+
 	action.handler = K_SIG_DFL;
 	zassert_ok(k_sig_action(K_SIG_USR1, &action, NULL));
 }
@@ -1048,10 +1094,11 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 	interrupt_take_ret = 0;
 	interrupt_wait_ret = 0;
 	interrupt_sys_sem_ret = 0;
+	interrupt_handled = 0;
 	k_thread_create(&noop_test_thread, noop_test_stack, K_THREAD_STACK_SIZEOF(noop_test_stack),
 			interrupt_wait_entry, NULL, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0,
 			K_NO_WAIT);
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 6; i++) {
 		int rc;
 
 		k_msleep(100);
@@ -1066,6 +1113,17 @@ ZTEST(signal, test_k_sig_interrupts_wait)
 	zassert_equal(interrupt_take_ret, -EINTR);
 	zassert_equal(interrupt_wait_ret, -EINTR);
 	zassert_equal(interrupt_sys_sem_ret, -EINTR);
+	zassert_equal(interrupt_swap_ret, -EINTR,
+		      "the swapped mask did not let the signal through");
+	zassert_equal(interrupt_swap_handled, 1, "handlers run during the wait: %d",
+		      interrupt_swap_handled);
+	zassert_equal(interrupt_swap_blocked, 1, "the thread's own mask did not come back");
+	zassert_equal(interrupt_block_ret, -EAGAIN, "the swapped mask did not block the signal: %d",
+		      interrupt_block_ret);
+	zassert_equal(interrupt_block_handled, 0, "the handler ran under the mask that blocks it");
+	zassert_equal(interrupt_block_handled_after, 1,
+		      "the signal was not delivered once the call returned: %d",
+		      interrupt_block_handled_after);
 }
 
 /*

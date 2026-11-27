@@ -234,6 +234,15 @@ static int sig_handle(void *user)
 	}
 #endif
 	if (!redirect) {
+#ifdef CONFIG_SIGNAL
+		if (ctx->has_saved && !ctx->pend_interruptible) {
+			/*
+			 * nothing is delivered after all, and the wait is over: the mask comes back
+			 */
+			ctx->mask = ctx->saved;
+			ctx->has_saved = false;
+		}
+#endif /* CONFIG_SIGNAL */
 #if defined(CONFIG_SIGNAL) && defined(CONFIG_USERSPACE)
 		if ((user != NULL) && sig_restart_eintr(ctx->restart)) {
 			/* no handler runs: the call does not fail */
