@@ -621,58 +621,71 @@ static int parse_descriptors(struct usbh_class_data *const c_data, uint8_t iface
 	return 0;
 }
 
-/* Parse default frame interval from descriptor */
+/*
+ * Parse the default frame interval of a frame descriptor. Without a default,
+ * use the last listed (discrete) or the maximum (continuous) interval.
+ */
 static uint32_t get_frame_default_interval(const struct uvc_frame_common_descriptor *frame_desc)
 {
-	uint32_t default_interval = 0;
-	uint32_t max_interval = UVC_DEFAULT_FRAME_INTERVAL;
-	uint8_t interval_type = 0;
+	uint32_t default_interval;
+	uint8_t interval_type;
+	const uint8_t *intervals;
 
-	if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_FRAME_BASED) {
-		const struct uvc_frame_framebased_continuous_descriptor *fb_cont_desc =
-			(const void *)frame_desc;
-
-		default_interval = sys_le32_to_cpu(fb_cont_desc->dwDefaultFrameInterval);
-		interval_type = fb_cont_desc->bFrameIntervalType;
-
-		if (interval_type == 0) {
-			max_interval = sys_le32_to_cpu(fb_cont_desc->dwMaxFrameInterval);
-		} else {
-			const struct uvc_frame_framebased_discrete_descriptor *fb_disc_desc =
-				(const void *)frame_desc;
-			max_interval = sys_le32_to_cpu(
-				fb_disc_desc->dwFrameInterval[interval_type - 1]);
-		}
+	if (frame_desc->bLength < UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL) {
+		LOG_WRN("Frame descriptor %u too short (%u bytes), using the default interval",
+			frame_desc->bFrameIndex, frame_desc->bLength);
+		return UVC_DEFAULT_FRAME_INTERVAL;
 	}
 
-	if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_UNCOMPRESSED ||
-	    frame_desc->bDescriptorSubtype == UVC_VS_FRAME_MJPEG) {
-		const struct uvc_frame_uncomp_continuous_descriptor *std_cont_desc =
+	if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_FRAME_BASED) {
+		const struct uvc_frame_framebased_continuous_descriptor *fb_desc =
 			(const void *)frame_desc;
 
-		default_interval = sys_le32_to_cpu(std_cont_desc->dwDefaultFrameInterval);
-		interval_type = std_cont_desc->bFrameIntervalType;
+		default_interval = sys_le32_to_cpu(fb_desc->dwDefaultFrameInterval);
+		interval_type = fb_desc->bFrameIntervalType;
+	} else if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_UNCOMPRESSED ||
+		   frame_desc->bDescriptorSubtype == UVC_VS_FRAME_MJPEG) {
+		const struct uvc_frame_uncomp_continuous_descriptor *std_desc =
+			(const void *)frame_desc;
 
-		if (interval_type == 0) {
-			max_interval = sys_le32_to_cpu(std_cont_desc->dwMaxFrameInterval);
-		} else {
-			const struct uvc_frame_uncomp_discrete_descriptor *std_disc_desc =
-				(const void *)frame_desc;
-			max_interval = sys_le32_to_cpu(
-				std_disc_desc->dwFrameInterval[interval_type - 1]);
-		}
+		default_interval = sys_le32_to_cpu(std_desc->dwDefaultFrameInterval);
+		interval_type = std_desc->bFrameIntervalType;
+	} else {
+		return UVC_DEFAULT_FRAME_INTERVAL;
 	}
 
 	if (default_interval != 0) {
 		return default_interval;
 	}
 
-	if (interval_type >= CONFIG_USBH_VIDEO_MAX_FRMIVAL) {
-		LOG_WRN("Frame interval type %u exceeds maximum %u, using last valid index",
-			interval_type, CONFIG_USBH_VIDEO_MAX_FRMIVAL);
+	/* Both layouts place the interval fields at the same offset */
+	intervals = (const uint8_t *)frame_desc + UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL;
+
+	if (interval_type == 0) {
+		if (frame_desc->bLength < UVC_FRAME_DESC_MIN_SIZE_STEPWISE) {
+			LOG_WRN("Frame descriptor %u too short for stepwise intervals",
+				frame_desc->bFrameIndex);
+			return UVC_DEFAULT_FRAME_INTERVAL;
+		}
+
+		/* dwMaxFrameInterval follows dwMinFrameInterval */
+		return sys_get_le32(intervals + sizeof(uint32_t));
 	}
 
-	return max_interval;
+	if (interval_type > CONFIG_USBH_VIDEO_MAX_FRMIVAL) {
+		LOG_WRN("Frame interval type %u exceeds maximum %u, using the last supported index",
+			interval_type, CONFIG_USBH_VIDEO_MAX_FRMIVAL);
+		interval_type = CONFIG_USBH_VIDEO_MAX_FRMIVAL;
+	}
+
+	if (frame_desc->bLength <
+	    UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL + interval_type * sizeof(uint32_t)) {
+		LOG_WRN("Frame descriptor %u too short for %u intervals", frame_desc->bFrameIndex,
+			interval_type);
+		return UVC_DEFAULT_FRAME_INTERVAL;
+	}
+
+	return sys_get_le32(intervals + (interval_type - 1) * sizeof(uint32_t));
 }
 
 /* Find matching frame in specific format type */
