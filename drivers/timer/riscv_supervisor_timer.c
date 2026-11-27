@@ -9,7 +9,6 @@
 #include <zephyr/init.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <zephyr/sys/clock.h>
-#include <zephyr/sys/util.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/irq.h>
 #include <zephyr/arch/riscv/csr.h>
@@ -18,14 +17,6 @@
 #if defined(CONFIG_TEST)
 const int32_t z_sys_timer_irq_for_test = IRQ_S_TIMER;
 #endif
-
-static void sbi_set_timer(uint64_t deadline)
-{
-	unsigned long deadline_hi = IS_ENABLED(CONFIG_64BIT) ? 0 : (unsigned long)(deadline >> 32);
-
-	(void)sbi_ecall((unsigned long)deadline, deadline_hi, 0, 0, 0, 0,
-			SBI_EXT_TIME_SET_TIMER, SBI_EXT_TIME);
-}
 
 static uint64_t stime(void)
 {
@@ -59,7 +50,7 @@ static inline uint64_t timer_driver_cycle_get(void)
 
 static inline void timer_driver_set_compare(uint64_t cycles)
 {
-	sbi_set_timer(cycles);
+	(void)sbi_set_timer(cycles);
 }
 
 #include "system_timer_generic.h"
@@ -74,7 +65,7 @@ static void timer_isr(const void *arg)
 	 * interrupt then fires once for the deadline it was armed with,
 	 * whether or not another one is programmed afterwards.
 	 */
-	sbi_set_timer(UINT64_MAX);
+	(void)sbi_set_timer(UINT64_MAX);
 
 	timer_core_announce();
 }
