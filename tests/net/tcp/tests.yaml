@@ -47,6 +47,19 @@ tests:
       - CONFIG_NET_TCP_TX_SEGMENT_VIEW_MIN_LEN=16
       - CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT=1000
       - CONFIG_NET_TCP_SACK_SCOREBOARD=1
+  net.tcp.gso:
+    extra_configs:
+      - CONFIG_NET_TCP_TX_SEGMENT_VIEW_MIN_LEN=16
+      - CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT=1000
+      - CONFIG_NET_TCP_GSO=y
+  net.tcp.gso_no_views_no_ca:
+    # Without the congestion window only the send window limits a block,
+    # also when data is sent again after the RTO.
+    extra_configs:
+      - CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT=1000
+      - CONFIG_NET_TCP_TX_SEGMENT_VIEWS=n
+      - CONFIG_NET_TCP_CONGESTION_AVOIDANCE=n
+      - CONFIG_NET_TCP_GSO=y
   net.tcp.no_segment_views:
     extra_configs:
       - CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT=1000

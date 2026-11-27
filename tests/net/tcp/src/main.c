@@ -31,6 +31,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_TCP_LOG_LEVEL);
 
 #include "ipv4.h"
 #include "ipv6.h"
+#include "net_private.h"
 #include "tcp_internal.h"
 #include "net_stats.h"
 
@@ -6964,6 +6965,417 @@ ZTEST(net_tcp, test_tx_views_own_address)
 	(void)own_expect_payload(own_rx[1], data_b, sizeof(data_b));
 
 	own_release();
+	net_context_put(ctx);
+	net_context_put(own_accepted);
+	net_context_put(listener);
+
+	/* Both ends close, so wait for the end in TIME_WAIT */
+	k_msleep(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY);
+}
+
+#define GSO_FULL_SEGS 5U
+#define GSO_TAIL_LEN 30U
+#define GSO_DATA_MAX (GSO_FULL_SEGS * NET_IPV4_MTU)
+
+/* Offsets of the fields that differ between the segments of a block */
+#define GSO_IPV4_LEN_OFF 2U
+#define GSO_IPV4_CHKSUM_OFF 10U
+#define GSO_TCP_SEQ_OFF 4U
+#define GSO_TCP_FLAGS_OFF 13U
+#define GSO_TCP_CHKSUM_OFF 16U
+
+static uint8_t gso_data[GSO_DATA_MAX];
+
+/* Connect to the tester with the congestion window open, so that the send
+ * window alone limits a block.
+ */
+static struct net_context *gso_connect(void)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect(0U, false);
+	conn = ctx->tcp;
+
+#ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
+	conn->ca.cwnd = 16U * conn_mss(conn);
+	conn->ca.ssthresh = conn->ca.cwnd;
+#else
+	ARG_UNUSED(conn);
+#endif
+
+	return ctx;
+}
+
+/* The tester acknowledges everything up to ack_seq */
+static void gso_ack(uint32_t ack_seq)
+{
+	struct net_pkt *reply;
+
+	ack = ack_seq;
+	reply = prepare_ack_packet(NET_AF_INET, net_htons(MY_PORT), rtt_port);
+	zassert_not_null(reply, "Failed to prepare ACK");
+	zassert_ok(net_recv_data(net_iface, reply), "Failed to send ACK");
+	k_msleep(10);
+}
+
+static size_t gso_seg_read(struct net_pkt *pkt, uint8_t *buf, size_t size)
+{
+	size_t len = net_pkt_get_len(pkt);
+
+	zassert_true(len <= size, "Segment of %zu bytes", len);
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_read(pkt, buf, len), "Cannot read the segment");
+
+	return len;
+}
+
+/* Expect the held segment pkt to be what one segment of len payload bytes
+ * from data at seq_off into the block would be when built on its own: the
+ * headers of first, the first segment of the block, with the IP length, the
+ * sequence number and the flags of this segment, and a valid checksum.
+ * Returns the number of views into the send queue the segment carries.
+ */
+static size_t gso_expect_segment(struct net_pkt *pkt, const uint8_t *first, size_t hdr_len,
+			       uint32_t seq0, size_t seq_off, size_t len, uint8_t flags)
+{
+	uint8_t expected[NET_IPV4_MTU];
+	uint8_t got[NET_IPV4_MTU];
+	size_t ip_len = net_pkt_ip_hdr_len(pkt);
+	uint16_t chksum = 0U;
+	size_t views = 0U;
+	size_t got_len;
+
+	got_len = gso_seg_read(pkt, got, sizeof(got));
+	zassert_equal(got_len, hdr_len + len, "Segment of %zu bytes, expected %zu", got_len,
+		      hdr_len + len);
+
+	memcpy(expected, first, hdr_len);
+	sys_put_be16((uint16_t)(hdr_len + len), &expected[GSO_IPV4_LEN_OFF]);
+	sys_put_be32(seq0 + (uint32_t)seq_off, &expected[ip_len + GSO_TCP_SEQ_OFF]);
+	expected[ip_len + GSO_TCP_FLAGS_OFF] = flags;
+	memcpy(&expected[hdr_len], &gso_data[seq_off], len);
+
+	/* The checksums are checked on their own below */
+	sys_put_be16(0U, &expected[GSO_IPV4_CHKSUM_OFF]);
+	sys_put_be16(0U, &got[GSO_IPV4_CHKSUM_OFF]);
+	sys_put_be16(0U, &expected[ip_len + GSO_TCP_CHKSUM_OFF]);
+	sys_put_be16(0U, &got[ip_len + GSO_TCP_CHKSUM_OFF]);
+
+	zexpect_mem_equal(got, expected, got_len, "Segment at %zu differs", seq_off);
+
+	zassert_ok(net_calc_chksum_tcp(pkt, &chksum), "Cannot check the checksum");
+	zexpect_equal(chksum, 0U, "Bad TCP checksum in the segment at %zu", seq_off);
+
+	for (struct net_buf *buf = pkt->buffer; buf != NULL; buf = buf->frags) {
+		if ((buf->flags & NET_BUF_EXTERNAL_DATA) != 0U) {
+			views++;
+		}
+	}
+
+	return views;
+}
+
+/* Test case scenario IPv4, without Nagle's algorithm
+ *   send 5 MSS and 30 bytes in one write, do not ACK them,
+ *   expect 6 segments from one block, each the segment that would have been
+ *   sent on its own but for PSH, which is only on the last one,
+ *   expect the first segment to be timed and 6 segments to be counted,
+ *   ACK all of it, expect the send queue to be empty.
+ */
+ZTEST(net_tcp, test_client_gso_block)
+{
+	uint8_t first[NET_IPV4_MTU];
+	struct net_context *ctx;
+	struct tcp *conn;
+	size_t hdr_len;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+	struct tcphdr th;
+	net_stats_t sent = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x31);
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	sent = GET_STAT(net_iface, tcp.sent);
+#endif
+
+	rtt_hold = true;
+	seg_hold_on = true;
+	seg_send(ctx, gso_data, len);
+
+	zexpect_true(conn->rtt_pending, "First segment not timed");
+	zexpect_equal(conn->rtt_seq, base + (uint32_t)mss, "Timed segment ends at %u, not %u",
+		      conn->rtt_seq, base + (uint32_t)mss);
+
+	seg_wait_held(GSO_FULL_SEGS + 1U);
+	seg_hold_on = false;
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	zexpect_equal(GET_STAT(net_iface, tcp.sent) - sent, GSO_FULL_SEGS + 1U,
+		      "%u segments counted", GET_STAT(net_iface, tcp.sent) - sent);
+#else
+	ARG_UNUSED(sent);
+#endif
+
+	zassert_ok(read_tcp_header(seg_held[0], &th), "Cannot read the first segment");
+	hdr_len = seg_hdr_len(seg_held[0], &th);
+	(void)gso_seg_read(seg_held[0], first, sizeof(first));
+
+	for (size_t k = 0U; k <= GSO_FULL_SEGS; k++) {
+		bool last = (k == GSO_FULL_SEGS);
+		size_t views;
+
+		views = gso_expect_segment(seg_held[k], first, hdr_len, base, k * mss,
+					   last ? GSO_TAIL_LEN : mss, last ? (PSH | ACK) : ACK);
+
+		/* The segmenter moves the views of a segment, it does not copy */
+		zexpect_equal(views > 0U, IS_ENABLED(CONFIG_NET_TCP_TX_SEGMENT_VIEWS),
+			      "Segment %zu with %zu views", k, views);
+	}
+
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)len);
+	zexpect_equal(conn->send_data_total, 0U, "%zu bytes still queued", conn->send_data_total);
+
+	seg_release();
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with Nagle's algorithm
+ *   send 5 MSS and 30 bytes in one write,
+ *   expect 5 full segments, the 30 bytes wait for the ACK as they would
+ *   behind separate segments,
+ *   ACK the 5 segments, expect the 30 bytes in a segment of their own.
+ */
+ZTEST(net_tcp, test_client_gso_block_nagle)
+{
+	struct net_context *ctx;
+	struct tcphdr th;
+	struct tcp *conn;
+	int no_delay = 0;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	zassert_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to enable Nagle");
+
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x47);
+
+	rtt_hold = true;
+	seg_hold_on = true;
+	seg_send(ctx, gso_data, len);
+	seg_wait_held(GSO_FULL_SEGS);
+	k_msleep(20);
+
+	zexpect_equal(seg_held_count, GSO_FULL_SEGS, "%zu segments before the ACK",
+		      seg_held_count);
+	zexpect_equal(conn->unacked_len, (int)(GSO_FULL_SEGS * mss), "%d bytes in flight",
+		      conn->unacked_len);
+
+	zassert_ok(read_tcp_header(seg_held[GSO_FULL_SEGS - 1U], &th), "Cannot read a segment");
+	zexpect_equal(th.th_flags, PSH | ACK, "Flags 0x%02x on the last segment of the block",
+		      th.th_flags);
+
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)(GSO_FULL_SEGS * mss));
+	seg_wait_held(GSO_FULL_SEGS + 1U);
+	seg_hold_on = false;
+
+	(void)seg_expect_payload(seg_held[GSO_FULL_SEGS], &gso_data[GSO_FULL_SEGS * mss],
+				 GSO_TAIL_LEN);
+
+	seg_release();
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4
+ *   send 5 MSS and 30 bytes in one write, do not ACK them,
+ *   expect the retransmission after the RTO to be one segment from the start
+ *   of the block, not a block.
+ */
+ZTEST(net_tcp, test_client_gso_retransmit)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x55);
+
+	rtt_hold = true;
+	rtt_segments = 0U;
+	seg_send(ctx, gso_data, len);
+	zexpect_equal(rtt_segments, GSO_FULL_SEGS + 1U, "%u segments sent", rtt_segments);
+
+	for (int i = 0; (i < 50) && (rtt_segments <= GSO_FULL_SEGS + 1U); i++) {
+		k_msleep(10);
+	}
+
+	/* The first segment after the block is the retransmission */
+	zassert_true(rtt_segments > GSO_FULL_SEGS + 1U, "No retransmission");
+	zexpect_equal(rtt_tx_seq[GSO_FULL_SEGS + 1U], base, "Retransmission from %u, not %u",
+		      rtt_tx_seq[GSO_FULL_SEGS + 1U], base);
+	zexpect_equal(rtt_tx_len[GSO_FULL_SEGS + 1U], (uint32_t)mss,
+		      "Retransmission of %u bytes, not %zu", rtt_tx_len[GSO_FULL_SEGS + 1U], mss);
+
+	/* Nothing else is sent before the next RTO, which is twice as long */
+	k_msleep(20);
+	zexpect_equal(rtt_segments, GSO_FULL_SEGS + 2U, "%u segments after the RTO",
+		      rtt_segments - (GSO_FULL_SEGS + 1U));
+
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)len);
+
+	rtt_close(ctx);
+}
+
+/* Port of the listener in test_gso_own_address */
+#define GSO_OWN_PORT 4251
+
+static K_SEM_DEFINE(gso_own_sem, 0, 1);
+static uint8_t gso_own_buf[GSO_DATA_MAX];
+static size_t gso_own_len;
+static size_t gso_own_expected;
+
+/* Collect the data the receiving end gets */
+static void gso_own_recv_cb(struct net_context *context, struct net_pkt *pkt,
+			    union net_ip_header *ip_hdr, union net_proto_header *proto_hdr,
+			    int status, void *user_data)
+{
+	size_t len;
+
+	if (pkt == NULL) {
+		return;
+	}
+
+	len = MIN(net_pkt_remaining_data(pkt), sizeof(gso_own_buf) - gso_own_len);
+	if (net_pkt_read(pkt, &gso_own_buf[gso_own_len], len) == 0) {
+		gso_own_len += len;
+	}
+
+	net_pkt_unref(pkt);
+
+	if (gso_own_len >= gso_own_expected) {
+		k_sem_give(&gso_own_sem);
+	}
+}
+
+static void gso_own_accept_cb(struct net_context *ctx, struct net_sockaddr *addr,
+			      net_socklen_t addrlen, int status, void *user_data)
+{
+	if (status != 0) {
+		return;
+	}
+
+	net_context_ref(ctx);
+	own_accepted = ctx;
+	(void)net_context_recv(ctx, gso_own_recv_cb, K_NO_WAIT, NULL);
+}
+
+/* Test case scenario IPv4, to our own address
+ *   send 5 MSS and 30 bytes in one write,
+ *   expect them to arrive in order before the RTO, with nothing resent.
+ * A segment to a local destination waits on the send queue of the
+ * connection before it is sent, so the block must keep its segment size
+ * there. A block that lost it would be dropped and only arrive by
+ * retransmission.
+ */
+ZTEST(net_tcp, test_gso_own_address)
+{
+	struct net_sockaddr_in addr = my_addr_s;
+	struct net_context *listener;
+	struct net_context *ctx;
+	struct tcp *conn;
+	net_stats_t resent = 0U;
+	int no_delay = 1;
+	size_t len;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	addr.sin_port = net_htons(GSO_OWN_PORT);
+	gso_own_len = 0U;
+	gso_own_expected = SIZE_MAX;
+	k_sem_reset(&gso_own_sem);
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &listener);
+	zassert_ok(ret, "Failed to get net_context");
+	net_context_ref(listener);
+
+	ret = net_context_bind(listener, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_ok(ret, "Failed to bind net_context");
+	zassert_ok(net_context_listen(listener, 1), "Failed to listen on net_context");
+	ret = net_context_accept(listener, gso_own_accept_cb, K_NO_WAIT, NULL);
+	zassert_ok(ret, "Failed to set accept on net_context");
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &ctx);
+	zassert_ok(ret, "Failed to get net_context");
+	net_context_ref(ctx);
+
+	ret = net_context_connect(ctx, (struct net_sockaddr *)&addr, sizeof(addr), NULL,
+				  K_MSEC(1000), NULL);
+	zassert_ok(ret, "Failed to connect to our own address (%d)", ret);
+	zassert_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to disable Nagle");
+
+	conn = ctx->tcp;
+#ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
+	conn->ca.cwnd = 16U * conn_mss(conn);
+	conn->ca.ssthresh = conn->ca.cwnd;
+#endif
+
+	len = GSO_FULL_SEGS * conn_mss(conn) + GSO_TAIL_LEN;
+	zassert_true(len <= conn->send_win, "Send window %u below %zu", conn->send_win, len);
+	seg_fill(gso_data, len, 0x63);
+	gso_own_expected = len;
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	resent = GET_STAT(net_iface, tcp.resent);
+#endif
+
+	seg_send(ctx, gso_data, len);
+	zassert_ok(k_sem_take(&gso_own_sem, K_MSEC(conn->rto / 2U)),
+		   "%zu of %zu bytes received before the RTO", gso_own_len, len);
+	own_wait_acked(conn);
+
+	zexpect_equal(gso_own_len, len, "%zu bytes received", gso_own_len);
+	zexpect_mem_equal(gso_own_buf, gso_data, len, "Received data differs");
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	zexpect_equal(GET_STAT(net_iface, tcp.resent), resent, "%u bytes resent",
+		      GET_STAT(net_iface, tcp.resent) - resent);
+#else
+	ARG_UNUSED(resent);
+#endif
+
 	net_context_put(ctx);
 	net_context_put(own_accepted);
 	net_context_put(listener);
