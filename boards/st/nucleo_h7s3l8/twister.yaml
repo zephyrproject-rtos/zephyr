@@ -11,8 +11,8 @@ supported:
   - dma
   - entropy
   - gpio
-  - netif:eth
   - mspi
+  - netif:eth
   - ptp_clock
   - rtc
   - uart
