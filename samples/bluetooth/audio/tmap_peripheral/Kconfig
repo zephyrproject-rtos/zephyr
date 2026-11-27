@@ -26,6 +26,8 @@ endmenu
 
 menu "Earbuds"
 
+rsource "Kconfig.capture"
+
 config TMAP_PERIPHERAL_SET_RANK
 	int "Device rank in set"
 	depends on TMAP_PERIPHERAL_DUO
