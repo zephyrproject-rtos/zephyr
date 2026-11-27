@@ -12,7 +12,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#include <ctype.h>
 #include <sys/types.h>
 
 #include <zephyr/autoconf.h>
@@ -319,21 +318,21 @@ static bool is_authorized(const struct tbs_inst *inst, struct bt_conn *conn)
 	return true;
 }
 
-static bool uri_scheme_in_list(const char *uri_scheme, const char *uri_scheme_list)
+static bool uri_scheme_in_list(const uint8_t *uri_scheme, size_t scheme_len,
+			       const uint8_t *uri_scheme_list, size_t list_len)
 {
-	const size_t scheme_len = strlen(uri_scheme);
-	const char *start = uri_scheme_list;
-	const char *end;
+	const uint8_t *start = uri_scheme_list;
+	const uint8_t *list_end = uri_scheme_list + list_len;
 
 	if (scheme_len == 0U) {
 		return false;
 	}
 
-	while (*start) {
-		end = strchr(start, ',');
+	while (start < list_end) {
+		const uint8_t *end = memchr(start, ',', (size_t)(list_end - start));
+
 		if (end == NULL) {
-			/* If end is NULL, we set end to the NULL terminator of start */
-			end = start + strlen(start);
+			end = list_end;
 		}
 
 		if ((size_t)(end - start) == scheme_len &&
@@ -341,7 +340,7 @@ static bool uri_scheme_in_list(const char *uri_scheme, const char *uri_scheme_li
 			return true;
 		}
 
-		if (*end == '\0') {
+		if (end == list_end) {
 			break;
 		}
 
@@ -352,9 +351,16 @@ static bool uri_scheme_in_list(const char *uri_scheme, const char *uri_scheme_li
 	return false;
 }
 
+static bool uri_scheme_in_inst(const struct tbs_inst *inst, const uint8_t *uri_scheme,
+			       size_t scheme_len)
+{
+	return uri_scheme_in_list(uri_scheme, scheme_len, (const uint8_t *)inst->uri_scheme_list,
+				  strlen(inst->uri_scheme_list));
+}
+
 static struct tbs_inst *lookup_inst_by_uri_scheme(const uint8_t *uri, uint8_t uri_len)
 {
-	char uri_scheme[CONFIG_BT_TBS_MAX_URI_LENGTH] = {0};
+	size_t scheme_len = 0U;
 
 	if (uri_len == 0U) {
 		return NULL;
@@ -362,34 +368,27 @@ static struct tbs_inst *lookup_inst_by_uri_scheme(const uint8_t *uri, uint8_t ur
 
 	/* Look for ':' between the first and last char */
 	for (uint8_t i = 1U; i < uri_len - 1U; i++) {
-		/* If the size of the URI scheme of `uri` is larger than what we support, then we
-		 * do not need to search any instances, as we cannot possibly support it.
-		 */
-		if (i > (sizeof(uri_scheme) - 1U /* NULL terminator */)) {
-			return NULL;
-		}
-
 		if (uri[i] == ':') {
-			(void)memcpy(uri_scheme, uri, i);
+			scheme_len = i;
 			break;
 		}
 	}
 
-	if (uri_scheme[0] == '\0') {
+	if (scheme_len == 0U) {
 		/* No URI scheme found */
 		return NULL;
 	}
 
 	for (size_t i = 0U; i < ARRAY_SIZE(svc_insts); i++) {
 		for (size_t j = 0U; j < ARRAY_SIZE(svc_insts[i].calls); j++) {
-			if (uri_scheme_in_list(uri_scheme, svc_insts[i].uri_scheme_list)) {
+			if (uri_scheme_in_inst(&svc_insts[i], uri, scheme_len)) {
 				return &svc_insts[i];
 			}
 		}
 	}
 
 	/* If not found in any TBS instance, check GTBS */
-	if (uri_scheme_in_list(uri_scheme, gtbs_inst.uri_scheme_list)) {
+	if (uri_scheme_in_inst(&gtbs_inst, uri, scheme_len)) {
 		return &gtbs_inst;
 	}
 
@@ -754,24 +753,6 @@ static void net_buf_put_current_calls(const struct tbs_inst *inst, struct net_bu
 	}
 }
 
-static bool is_tbs_uri_unique(const char *uri_list, const char *uri_to_search)
-{
-	bool is_matched = false;
-	size_t uri_len = strlen(uri_to_search);
-	char *uri_pos = strstr(uri_list, uri_to_search);
-
-	/* Below check is to avoid match for string like "aaa" with "aaas" or "saaa" string present
-	 * in uri_list.
-	 */
-
-	if ((uri_pos != NULL) && ((uri_pos == uri_list) || (!isalnum(*(uri_pos - 1)))) &&
-	    (!isalnum(*(uri_pos + uri_len)))) {
-		is_matched = true;
-	}
-
-	return is_matched;
-}
-
 static void net_buf_put_uri_scheme_list(const struct tbs_inst *inst, struct net_buf_simple *buf)
 {
 	net_buf_simple_reset(buf);
@@ -790,25 +771,30 @@ static void net_buf_put_uri_scheme_list(const struct tbs_inst *inst, struct net_
 	}
 
 	for (size_t i = 0U; i < ARRAY_SIZE(svc_insts); i++) {
-		char *uri_to_search = NULL;
+		const char *uri = svc_insts[i].uri_scheme_list;
 
-		uri_to_search = strtok(svc_insts[i].uri_scheme_list, ",");
-		/* append only unique URI prefix from all TBS instances in GTBS instance */
-		while (uri_to_search != NULL) {
-			if (!is_tbs_uri_unique((char *)buf->data, uri_to_search)) {
+		while (*uri != '\0') {
+			const char *end = strchr(uri, ',');
+			const size_t uri_len = (end != NULL) ? (size_t)(end - uri) : strlen(uri);
 
-				if ((buf->len + strlen(uri_to_search) + 1) >= buf->size) {
+			/* append only unique URI prefix from all TBS instances in GTBS instance */
+			if (uri_len > 0U && !uri_scheme_in_list((const uint8_t *)uri, uri_len,
+								buf->data, buf->len)) {
+				if ((buf->len + uri_len + 1U) >= buf->size) {
 					LOG_WRN("Cannot fit all TBS URI in GTBS URI list");
 					return;
 				}
 
 				/* add separator after each instance URI prefix list */
 				net_buf_simple_add_mem(buf, ",", 1);
-				net_buf_simple_add_mem(buf, uri_to_search,
-							strlen(uri_to_search));
+				net_buf_simple_add_mem(buf, uri, uri_len);
 			}
 
-			uri_to_search = strtok(NULL, ",");
+			if (end == NULL) {
+				break;
+			}
+
+			uri = end + 1;
 		}
 	}
 }
