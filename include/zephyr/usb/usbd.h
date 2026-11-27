@@ -986,6 +986,7 @@ int usbd_enable(struct usbd_context *uds_ctx);
  * @param[in] uds_ctx Pointer to USB device support context
  *
  * @return 0 on success, other values on fail.
+ * @retval -EAGAIN controller disable is incomplete and must be retried
  */
 int usbd_disable(struct usbd_context *uds_ctx);
 

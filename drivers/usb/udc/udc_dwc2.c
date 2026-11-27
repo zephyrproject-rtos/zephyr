@@ -2008,6 +2008,10 @@ static int dwc2_handle_disable(const struct device *dev)
 
 	LOG_DBG("Disable device %p", dev);
 
+	if (priv->disable_status == -EAGAIN) {
+		goto release_quirk;
+	}
+
 	if (udc_ep_disable_internal(dev, USB_CONTROL_EP_OUT)) {
 		LOG_DBG("Failed to disable control endpoint");
 		return -EIO;
@@ -2042,10 +2046,11 @@ static int dwc2_handle_disable(const struct device *dev)
 		net_buf_unref(buf);
 	}
 
+release_quirk:
 	err = dwc2_quirk_disable(dev);
-	if (err) {
+	if (err != 0) {
 		LOG_ERR("Quirk disable failed %d", err);
-		return err;
+		return -EAGAIN;
 	}
 
 	return 0;
@@ -3249,8 +3254,8 @@ static ALWAYS_INLINE void dwc2_thread_handler(void *const arg)
 	if (evt & BIT(DWC2_DRV_EVT_DISABLE)) {
 		priv->disable_status = dwc2_handle_disable(dev);
 
-		if (priv->disable_status == 0) {
-			/* Driver is disabled, cease all register accesses */
+		if (priv->disable_status == 0 || priv->disable_status == -EAGAIN) {
+			/* Stop register accesses once the core has been shut down. */
 			k_event_clear(&priv->drv_evt, UINT32_MAX);
 		} else {
 			k_event_clear(&priv->drv_evt, BIT(DWC2_DRV_EVT_DISABLE));

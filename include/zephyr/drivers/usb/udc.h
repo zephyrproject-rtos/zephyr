@@ -390,6 +390,7 @@ int udc_enable(const struct device *dev);
  *
  * @return 0 on success, all other values should be treated as error.
  * @retval -EALREADY already disabled
+ * @retval -EAGAIN controller disable is incomplete and must be retried
  */
 int udc_disable(const struct device *dev);
 
