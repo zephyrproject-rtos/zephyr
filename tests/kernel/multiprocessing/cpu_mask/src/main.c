@@ -6,6 +6,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
 #include <ksched.h>
+#include <ksmp.h>
 
 #if CONFIG_MP_MAX_NUM_CPUS < 2
 #error "CPU mask test requires at least two CPUs"
@@ -59,7 +60,7 @@ static uint32_t secondary_ipi_mask(void)
 
 	for (unsigned int i = 1U; i < ncpus; i++) {
 		if (atomic_get(&ipi_count[i]) != 0) {
-			mask |= BIT(i);
+			mask |= cpu_mask_bit(i);
 		}
 	}
 
@@ -854,7 +855,7 @@ ZTEST(cpu_mask, test_cpu_mask_pin_persists_across_yield)
  * - Start the thread, wait for it to run, and read back its recorded CPU id.
  *
  * Expected result:
- * - The CPU mask is BIT(0) and the thread runs on CPU 0.
+ * - The CPU mask is cpu_mask_bit(0) and the thread runs on CPU 0.
  *
  * @see CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
  */
@@ -875,7 +876,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu)
 			      INT_TO_POINTER(0), NULL, NULL,
 			      prio, 0, K_FOREVER);
 
-	zassert_equal(tid->base.cpu_mask, BIT(0),
+	zassert_equal(tid->base.cpu_mask, cpu_mask_bit(0),
 		      "unexpected default CPU mask 0x%x", tid->base.cpu_mask);
 
 	k_thread_start(tid);
@@ -959,7 +960,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_widen)
  * - Read the CPU mask of the calling (ztest) thread.
  *
  * Expected result:
- * - Both masks are BIT(0).
+ * - Both masks are cpu_mask_bit(0).
  *
  * @see CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
  */
@@ -972,10 +973,10 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_early_threads)
 	k_tid_t self = k_current_get();
 	k_tid_t wq = k_work_queue_thread_get(&k_sys_work_q);
 
-	zassert_equal(wq->base.cpu_mask, BIT(0),
+	zassert_equal(wq->base.cpu_mask, cpu_mask_bit(0),
 		      "system workqueue CPU mask 0x%x", wq->base.cpu_mask);
 
-	zassert_equal(self->base.cpu_mask, BIT(0),
+	zassert_equal(self->base.cpu_mask, cpu_mask_bit(0),
 		      "test thread CPU mask 0x%x", self->base.cpu_mask);
 }
 
@@ -1008,7 +1009,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_idle_exempt)
 		struct k_thread *idle_thread = _kernel.cpus[i].idle_thread;
 
 		zassert_not_null(idle_thread, "no idle thread for CPU %u", i);
-		zassert_equal(idle_thread->base.cpu_mask, (uint32_t)-1,
+		zassert_equal(idle_thread->base.cpu_mask, CPU_MASK_ALL,
 			      "idle thread %u CPU mask 0x%x", i,
 			      idle_thread->base.cpu_mask);
 	}
