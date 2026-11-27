@@ -315,6 +315,14 @@ Libraries / Subsystems
     :c:func:`net_if_set_tx_sg_frags` use views, at present NXP ENET and loopback. With the option
     enabled, network drivers and L2 code must not write into the payload of a packet they send,
     nor pad a frame by adding to the tailroom of its fragments.
+  * TCP can send new data as a block of several segments in one packet when
+    :kconfig:option:`CONFIG_NET_TCP_GSO` is enabled. The option is experimental and disabled by
+    default. TCP and IP then run once per block, and the stack splits the block into segments
+    before they are queued for the network driver, unless the interface takes TCP blocks itself,
+    as it says with :c:func:`net_if_set_gso_limits`. A block holds at most
+    :kconfig:option:`CONFIG_NET_TCP_GSO_MAX_SEGMENTS` segments when it is split in software.
+    Only the last segment of a block carries PSH. Retransmissions are still sent one segment at
+    a time.
   * TCP uses the SACK blocks of the peer when it retransmits (:rfc:`6675`): after a loss it
     resends only the data the peer reports missing, and repairs several losses in one window
     without waiting for the retransmission timer. :kconfig:option:`CONFIG_NET_TCP_SACK` now
