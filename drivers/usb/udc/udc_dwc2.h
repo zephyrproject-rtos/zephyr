@@ -43,6 +43,8 @@ struct dwc2_vendor_quirks {
 	int (*post_hibernation_entry)(const struct device *dev);
 	/* Called before hibernation exit sequence */
 	int (*pre_hibernation_exit)(const struct device *dev);
+	/* Translate a CPU buffer address to a DMA bus address. */
+	int (*dma_addr_xlate)(const struct device *dev, uintptr_t *addr, size_t len);
 };
 
 /* Registers that have to be stored before Partial Power Down or Hibernation */
@@ -124,6 +126,8 @@ struct udc_dwc2_data {
 	/* Number of OUT endpoints including control endpoint */
 	uint8_t outeps;
 	uint8_t setup[8];
+	/* Difference between the programmed DMA address and the EP0 OUT buffer address. */
+	uintptr_t ep0_out_dma_offset;
 };
 
 /* Driver configuration per instance */
@@ -184,21 +188,26 @@ static inline struct usb_dwc2_reg *dwc2_get_base(const struct device *dev)
 		    (&dwc2_vendor_quirks_##n),					\
 		    (NULL))
 
-#define DWC2_QUIRK_FUNC_DEFINE(fname)						\
-static inline int dwc2_quirk_##fname(const struct device *dev)			\
-{										\
-	const struct udc_dwc2_config *const config = dev->config;		\
-	const struct dwc2_vendor_quirks *const quirks =				\
-		COND_CODE_1(IS_EQ(DT_NUM_INST_STATUS_OKAY(snps_dwc2), 1),	\
-			(UDC_DWC2_VENDOR_QUIRK_GET(0); ARG_UNUSED(config);),	\
-			(config->quirks;))					\
-										\
-	if (quirks != NULL && quirks->fname != NULL) {				\
-		return quirks->fname(dev);					\
-	}									\
-										\
-	return 0;								\
+static inline const struct dwc2_vendor_quirks *dwc2_get_quirks(const struct device *dev)
+{
+	const struct udc_dwc2_config *const config = dev->config;
+
+	ARG_UNUSED(config);
+	return COND_CODE_1(IS_EQ(DT_NUM_INST_STATUS_OKAY(snps_dwc2), 1),
+			   (UDC_DWC2_VENDOR_QUIRK_GET(0)), (config->quirks));
 }
+
+#define DWC2_QUIRK_FUNC_DEFINE(fname)                                                              \
+	static inline int dwc2_quirk_##fname(const struct device *dev)                             \
+	{                                                                                          \
+		const struct dwc2_vendor_quirks *const quirks = dwc2_get_quirks(dev);              \
+                                                                                                   \
+		if (quirks != NULL && quirks->fname != NULL) {                                     \
+			return quirks->fname(dev);                                                 \
+		}                                                                                  \
+                                                                                                   \
+		return 0;                                                                          \
+	}
 
 DWC2_QUIRK_FUNC_DEFINE(init)
 DWC2_QUIRK_FUNC_DEFINE(pre_enable)

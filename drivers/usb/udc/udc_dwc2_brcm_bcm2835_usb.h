@@ -50,6 +50,30 @@ static inline int brcm_bcm2835_usb_disable(struct brcm_bcm2835_usb_power *power)
 	return ret;
 }
 
+#if DT_DMA_RANGES_HAS_IDX(DT_PATH(soc), 0)
+static inline int brcm_bcm2835_usb_dma_addr_xlate(const struct device *dev, uintptr_t *addr,
+						  size_t len)
+{
+	const uintptr_t ram_start = DT_DMA_RANGES_PARENT_BUS_ADDRESS_BY_IDX(DT_PATH(soc), 0);
+	const uintptr_t ram_size = DT_DMA_RANGES_LENGTH_BY_IDX(DT_PATH(soc), 0);
+	const uintptr_t offset = *addr - ram_start;
+
+	ARG_UNUSED(dev);
+
+	if (offset >= ram_size || len > ram_size - offset) {
+		return -ERANGE;
+	}
+
+	/* The first DMA range maps RAM to the VideoCore bus alias. */
+	*addr = DT_DMA_RANGES_CHILD_BUS_ADDRESS_BY_IDX(DT_PATH(soc), 0) + offset;
+
+	return 0;
+}
+#define BRCM_BCM2835_DMA_ADDR_XLATE brcm_bcm2835_usb_dma_addr_xlate
+#else
+#define BRCM_BCM2835_DMA_ADDR_XLATE NULL
+#endif
+
 static inline int brcm_bcm2835_usb_caps(const struct device *dev)
 {
 	struct udc_data *data = dev->data;
@@ -82,6 +106,7 @@ static inline int brcm_bcm2835_usb_caps(const struct device *dev)
 		.pre_enable = brcm_bcm2835_usb_pre_enable_##n,                                     \
 		.disable = brcm_bcm2835_usb_disable_##n,                                           \
 		.shutdown = brcm_bcm2835_usb_disable_##n,                                          \
+		.dma_addr_xlate = BRCM_BCM2835_DMA_ADDR_XLATE,                                     \
 	};
 
 #define BRCM_BCM2835_USB_DEFINE(n)                                                                 \

@@ -271,11 +271,8 @@ static void dwc2_clear_control_in_nak(const struct device *dev)
 	}
 }
 
-static bool dwc2_dma_buffer_ok_to_use(const struct device *dev, void *buf,
-				      uint32_t xfersize, uint16_t mps)
+static bool dwc2_dma_buffer_ok_to_use(const void *buf, uint32_t xfersize, uint16_t mps)
 {
-	ARG_UNUSED(dev);
-
 	if (!IS_ALIGNED(buf, 4)) {
 		LOG_ERR("Buffer not aligned");
 		return false;
@@ -288,6 +285,36 @@ static bool dwc2_dma_buffer_ok_to_use(const struct device *dev, void *buf,
 	}
 
 	return true;
+}
+
+static int dwc2_get_dma_addr(const struct device *dev, const void *buf, size_t len,
+			     uint32_t *dma_addr)
+{
+	const struct dwc2_vendor_quirks *const quirks = dwc2_get_quirks(dev);
+	uintptr_t addr = (uintptr_t)buf;
+	uint64_t bus_addr;
+
+	if (buf == NULL && len != 0U) {
+		return -EINVAL;
+	}
+
+	if (quirks != NULL && quirks->dma_addr_xlate != NULL) {
+		int ret = quirks->dma_addr_xlate(dev, &addr, len);
+
+		if (ret != 0) {
+			LOG_ERR("Buffer outside DMA range");
+			return ret;
+		}
+	}
+
+	bus_addr = addr;
+	if (bus_addr > UINT32_MAX || (len > 0U && len - 1U > UINT32_MAX - bus_addr)) {
+		LOG_ERR("Buffer exceeds 32-bit DMA address space");
+		return -ERANGE;
+	}
+
+	*dma_addr = (uint32_t)bus_addr;
+	return 0;
 }
 
 /* Can be called from ISR context */
@@ -389,16 +416,21 @@ static int dwc2_tx_fifo_write(const struct device *dev,
 		    usb_dwc2_set_dieptsizn_xfersize(len), dieptsiz_reg);
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
-		if (!dwc2_dma_buffer_ok_to_use(dev, buf->data, len, cfg->mps)) {
-			/* Cannot continue unless buffer is bounced. Device will
-			 * cease to function. Is fatal error appropriate here?
-			 */
+		uint32_t dma_addr;
+		int ret;
+
+		if (!dwc2_dma_buffer_ok_to_use(buf->data, len, cfg->mps)) {
 			k_spin_unlock(&priv->lock, key);
 			return -ENOTSUP;
 		}
 
-		sys_write32((uint32_t)(uintptr_t)(buf->data),
-			    (mem_addr_t)&base->in_ep[ep_idx].diepdma);
+		ret = dwc2_get_dma_addr(dev, buf->data, len, &dma_addr);
+		if (ret != 0) {
+			k_spin_unlock(&priv->lock, key);
+			return ret;
+		}
+
+		sys_write32(dma_addr, (mem_addr_t)&base->in_ep[ep_idx].diepdma);
 	}
 
 	diepctl = sys_read32(diepctl_reg);
@@ -586,16 +618,18 @@ static void dwc2_prep_rx(const struct device *dev, struct net_buf *buf,
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
 		void *data = net_buf_tail(buf);
+		uint32_t dma_addr;
 
-		if (!dwc2_dma_buffer_ok_to_use(dev, data, xfersize, cfg->mps)) {
-			/* Cannot continue unless buffer is bounced. Device will
-			 * cease to function. Is fatal error appropriate here?
-			 */
+		if (!dwc2_dma_buffer_ok_to_use(data, xfersize, cfg->mps) ||
+		    dwc2_get_dma_addr(dev, data, xfersize, &dma_addr) != 0) {
 			return;
 		}
 
-		sys_write32((uint32_t)(uintptr_t)(data),
-			    (mem_addr_t)&base->out_ep[ep_idx].doepdma);
+		if (ep_idx == 0U) {
+			priv->ep0_out_dma_offset = dma_addr - (uintptr_t)data;
+		}
+
+		sys_write32(dma_addr, (mem_addr_t)&base->out_ep[ep_idx].doepdma);
 	}
 
 	sys_write32(doepctl, doepctl_reg);
@@ -1403,12 +1437,22 @@ static int udc_dwc2_ep_enqueue(const struct device *dev,
 	LOG_DBG("%p enqueue %x %p", dev, cfg->addr, buf);
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
-		if (USB_EP_DIR_IS_IN(cfg->addr)) {
+		bool in = USB_EP_DIR_IS_IN(cfg->addr);
+		void *data = in ? buf->data : net_buf_tail(buf);
+		size_t len = in ? buf->len : net_buf_tailroom(buf);
+		uint32_t dma_addr;
+		int ret = dwc2_get_dma_addr(dev, data, len, &dma_addr);
+
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (in) {
 			/* Write all dirty cache lines to memory */
-			sys_cache_data_flush_range(buf->data, buf->len);
+			sys_cache_data_flush_range(data, len);
 		} else {
 			/* Get rid of all dirty cache lines */
-			sys_cache_data_invd_range(buf->data, net_buf_tailroom(buf));
+			sys_cache_data_invd_range(data, len);
 		}
 	}
 
