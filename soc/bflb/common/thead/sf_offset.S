@@ -46,17 +46,23 @@ SECTION_FUNC(vectors, __bflb_reset_ram)
 	/* Set Flash Offset on core 1 */
 	li a5, CORE_1_OFFSET
 	sw a4, 0(a5)
-	/* Fence to clear pipeline of bad instructions */
-	fence
-	fence.i
-	.option pop
+	/* Clear pipeline of bad instructions */
+	th.icache.iall
+	th.sync.i
 	/* Get *absolute* address of __start and continue boot */
 	lui a2, %hi(__start)
 	addi a2, a2, %lo(__start)
 	jr 0(a2)
+	.option pop
 .__bflb_reset_ram_end:
 
 SECTION_FUNC(vectors, __bflb_reset.sf_offset)
+	.option push
+	.option norelax
+	.option norvc
+	.balign 4
+	th.icache.iall
+	th.sync.i
 	li a2, RAM_ADDR
 	la a3, .__bflb_reset_ram_start
 	la a4, .__bflb_reset_ram_end
@@ -68,3 +74,4 @@ SECTION_FUNC(vectors, __bflb_reset.sf_offset)
 	bltu a3, a4, .copy_loop
 	li a2, RAM_ADDR
 	jr 0(a2)
+	.option pop
