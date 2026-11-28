@@ -352,6 +352,8 @@ static int ad2s1210_get_channel_data(const struct device *dev, enum ad2s1210_cha
 
 static int ad2s1210_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ad2s1210_config *config = dev->config;
 	struct ad2s1210_data *data = dev->data;
 	uint16_t raw_data;
@@ -406,6 +408,8 @@ static int ad2s1210_sample_fetch(const struct device *dev, enum sensor_channel c
 static int ad2s1210_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ad2s1210_data *data = dev->data;
 
 	switch ((int16_t)chan) {
@@ -699,6 +703,8 @@ static __maybe_unused int ad2s1210_reinit_excitation_frequency(const struct devi
 
 static int ad2s1210_init(const struct device *dev) /* cppcheck-suppress unusedFunction */
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ad2s1210_config *config = dev->config;
 	struct ad2s1210_data *data = dev->data;
 	int ret;

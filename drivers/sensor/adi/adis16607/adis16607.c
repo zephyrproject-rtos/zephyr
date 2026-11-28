@@ -396,6 +396,8 @@ static int adis16607_initial_startup(const struct device *dev)
 
 static int adis16607_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adis16607_2, adi_adis16607_3);
+
 	/*
 	 * The ADIS16607 always performs a full burst read regardless of the
 	 * requested channel. Individual axis channels are accepted here for
@@ -495,6 +497,8 @@ static int adis16607_attr_get_odr(const struct device *dev, struct sensor_value 
 static int adis16607_attr_set(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adis16607_2, adi_adis16607_3);
+
 	switch (attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		return adis16607_attr_set_odr(dev, val);
@@ -506,6 +510,8 @@ static int adis16607_attr_set(const struct device *dev, enum sensor_channel chan
 static int adis16607_attr_get(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adis16607_2, adi_adis16607_3);
+
 	switch (attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		return adis16607_attr_get_odr(dev, val);
@@ -553,6 +559,8 @@ static void adis16607_convert_temp(struct sensor_value *val, int16_t raw)
 static int adis16607_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adis16607_2, adi_adis16607_3);
+
 	const struct adis16607_config *cfg = dev->config;
 	const struct adis16607_data *data = dev->data;
 	int32_t gyro_scale = cfg->chip_info->gyro_scale_micro;
@@ -672,6 +680,8 @@ static void adis16607_work_cb(struct k_work *work)
 int adis16607_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adis16607_2, adi_adis16607_3);
+
 	struct adis16607_data *data = dev->data;
 	const struct adis16607_config *cfg = dev->config;
 	k_spinlock_key_t key;
@@ -741,6 +751,8 @@ int adis16607_init_interrupt(const struct device *dev)
 
 static int adis16607_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adis16607_2, adi_adis16607_3);
+
 	const struct adis16607_config *cfg = dev->config;
 	int ret;
 

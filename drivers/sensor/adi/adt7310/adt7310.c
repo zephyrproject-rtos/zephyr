@@ -117,6 +117,8 @@ static int adt7310_reg_write(const struct device *dev, uint8_t reg, uint8_t val)
 
 static int adt7310_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adt7310_data *drv_data = dev->data;
 	int16_t value;
 	int ret;
@@ -138,6 +140,8 @@ static int adt7310_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int adt7310_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int32_t value;
 	struct adt7310_data *drv_data = dev->data;
 
@@ -171,6 +175,8 @@ static int adt7310_update_reg(const struct device *dev, uint8_t reg, uint8_t val
 static int adt7310_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int32_t rate, value;
 	uint8_t reg = 0;
 
@@ -251,6 +257,8 @@ static int adt7310_probe(const struct device *dev)
 
 static int adt7310_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adt7310_dev_config *cfg = dev->config;
 	int ret;
 

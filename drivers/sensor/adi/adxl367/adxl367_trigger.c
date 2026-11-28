@@ -89,6 +89,8 @@ int adxl367_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl367, adi_adxl366);
+
 	const struct adxl367_dev_config *cfg = dev->config;
 	struct adxl367_data *drv_data = dev->data;
 	uint8_t int_mask, int_en, status;
