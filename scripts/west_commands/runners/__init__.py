@@ -80,6 +80,7 @@ _names = [
     'teensy',
     'trace32',
     'uf2',
+    'universal_flash_loader',
     'vegadude',
     'wchisp',
     'wlink',
