@@ -190,6 +190,8 @@ static bool pl011_is_readable(const struct device *dev)
 
 static int pl011_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 
 	if (!pl011_is_readable(dev)) {
@@ -205,6 +207,8 @@ static int pl011_poll_in(const struct device *dev, unsigned char *c)
 static void pl011_poll_out(const struct device *dev,
 					     unsigned char c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 
 	/* Wait for space in FIFO */
@@ -218,6 +222,8 @@ static void pl011_poll_out(const struct device *dev,
 
 static int pl011_err_check(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	int errors = 0;
 	uint32_t rsr;
 
@@ -352,12 +358,16 @@ out:
 static int pl011_runtime_configure(const struct device *dev,
 				const struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	return pl011_runtime_configure_internal(dev, cfg, true);
 }
 
 static int pl011_runtime_config_get(const struct device *dev,
 				struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 
 	*cfg = data->uart_cfg;
@@ -370,6 +380,8 @@ static int pl011_runtime_config_get(const struct device *dev,
 static int pl011_fifo_fill(const struct device *dev,
 				    const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 	int num_tx = 0U;
 
@@ -382,6 +394,8 @@ static int pl011_fifo_fill(const struct device *dev,
 static int pl011_fifo_read(const struct device *dev,
 				    uint8_t *rx_data, const int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 	int num_rx = 0U;
 
@@ -394,6 +408,8 @@ static int pl011_fifo_read(const struct device *dev,
 
 static void pl011_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
 
@@ -445,6 +461,8 @@ static void pl011_irq_tx_enable(const struct device *dev)
 
 static void pl011_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
 
@@ -455,12 +473,16 @@ static void pl011_irq_tx_disable(const struct device *dev)
 
 static int pl011_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	/* Check for UART is busy transmitting data. */
 	return ((get_uart(dev)->fr & PL011_FR_BUSY) == 0);
 }
 
 static int pl011_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
 
@@ -475,16 +497,22 @@ static int pl011_irq_tx_ready(const struct device *dev)
 
 static void pl011_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	get_uart(dev)->imsc |= PL011_IMSC_RXIM | PL011_IMSC_RTIM;
 }
 
 static void pl011_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	get_uart(dev)->imsc &= ~(PL011_IMSC_RXIM | PL011_IMSC_RTIM);
 }
 
 static int pl011_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 	struct pl011_data *data = dev->data;
 
@@ -498,17 +526,23 @@ static int pl011_irq_rx_ready(const struct device *dev)
 
 static void pl011_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	/* enable framing, parity, break, and overrun */
 	get_uart(dev)->imsc |= PL011_IMSC_ERROR_MASK;
 }
 
 static void pl011_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	get_uart(dev)->imsc &= ~PL011_IMSC_ERROR_MASK;
 }
 
 static int pl011_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 
 	return pl011_irq_rx_ready(dev) || pl011_irq_tx_ready(dev) ||
@@ -519,6 +553,8 @@ static void pl011_irq_callback_set(const struct device *dev,
 					    uart_irq_callback_user_data_t cb,
 					    void *cb_data)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 
 	data->irq_cb = cb;
@@ -563,6 +599,8 @@ static DEVICE_API(uart, pl011_driver_api) = {
 
 static int pl011_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	const struct pl011_config *config = dev->config;
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart;
