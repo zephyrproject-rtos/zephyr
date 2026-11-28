@@ -146,6 +146,8 @@ static void wdt_atcwdt200_set_max_timeout(const struct device *dev)
 
 static int wdt_atcwdt200_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_atcwdt200_dev_data *data = dev->data;
 	uint32_t wdt_addr = ((const struct wdt_atcwdt200_config *)(dev->config))->base;
 	k_spinlock_key_t key;
@@ -169,6 +171,8 @@ static int wdt_atcwdt200_disable(const struct device *dev)
 
 static int wdt_atcwdt200_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_atcwdt200_dev_data *data = dev->data;
 	uint32_t wdt_addr = ((const struct wdt_atcwdt200_config *)(dev->config))->base;
 	k_spinlock_key_t key;
@@ -236,6 +240,8 @@ static uint64_t wdt_atcwdt200_convtime(uint32_t timeout, uint32_t *scaler)
 static int wdt_atcwdt200_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_atcwdt200_dev_data *data = dev->data;
 	uint32_t wdt_addr = ((const struct wdt_atcwdt200_config *)(dev->config))->base;
 	k_spinlock_key_t key;
@@ -290,6 +296,8 @@ static int wdt_atcwdt200_install_timeout(const struct device *dev,
 
 static int wdt_atcwdt200_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t wdt_addr = ((const struct wdt_atcwdt200_config *)(dev->config))->base;
 
 	ARG_UNUSED(channel_id);
@@ -309,6 +317,8 @@ static DEVICE_API(wdt, wdt_atcwdt200_api) = {
 
 static int wdt_atcwdt200_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_atcwdt200_dev_data *data = dev->data;
 
 	data->timeout_valid = false;
