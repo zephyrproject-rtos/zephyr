@@ -1,12 +1,12 @@
 /*
- * Copyright 2025 TOKITA Hiroshi
+ * SPDX-FileCopyrightText: Copyright 2025 TOKITA Hiroshi
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/sys/util.h>
 #include <zephyr/xen/dmop.h>
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 
 int dmop_create_ioreq_server(domid_t domid, uint8_t handle_bufioreq, ioservid_t *id)
 {
