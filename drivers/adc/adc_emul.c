@@ -24,6 +24,10 @@ LOG_MODULE_REGISTER(adc_emul, CONFIG_ADC_LOG_LEVEL);
 #define ADC_CONTEXT_USES_KERNEL_TIMER
 #include "adc_context.h"
 
+#ifdef CONFIG_ADC_EMUL_STREAM
+#include <zephyr/rtio/rtio.h>
+#endif
+
 #define ADC_EMUL_MAX_RESOLUTION 16
 
 typedef uint16_t adc_emul_res_t;
@@ -63,6 +67,12 @@ struct adc_emul_chan_cfg {
 struct adc_emul_config {
 	/** Number of supported channels */
 	uint8_t num_channels;
+#ifdef CONFIG_ADC_EMUL_STREAM
+	/** Time between streamed samples */
+	uint32_t sample_period_us;
+	/** Samples per channel completing a FIFO trigger */
+	uint16_t fifo_depth;
+#endif
 };
 
 /**
@@ -103,6 +113,17 @@ struct adc_emul_data {
 	/** Stack for acquisition thread */
 	K_KERNEL_STACK_MEMBER(stack,
 			CONFIG_ADC_EMUL_ACQUISITION_THREAD_STACK_SIZE);
+
+#ifdef CONFIG_ADC_EMUL_STREAM
+	/** Delivers @a stream_sqe */
+	struct k_work_delayable stream_work;
+	/** Protects @a stream_sqe and @a stream_reads */
+	struct k_spinlock stream_lock;
+	/** Stream read being sampled, if any */
+	struct rtio_iodev_sqe *stream_sqe;
+	/** Stream reads waiting behind @a stream_sqe, oldest first */
+	struct mpsc stream_reads;
+#endif
 };
 
 int adc_emul_const_value_set(const struct device *dev, unsigned int chan,
@@ -371,6 +392,36 @@ static int adc_emul_check_buffer_size(const struct device *dev,
 }
 
 /**
+ * @brief Check that a sequence's resolution and channels are supported
+ *
+ * @param dev ADC emulator device
+ * @param sequence ADC sequence description
+ *
+ * @return 0 on success
+ * @return -ENOTSUP if requested resolution or channel is out side of supported
+ *         range
+ */
+static int adc_emul_check_sequence(const struct device *dev,
+				   const struct adc_sequence *sequence)
+{
+	const struct adc_emul_config *config = dev->config;
+
+	if (sequence->resolution > ADC_EMUL_MAX_RESOLUTION ||
+	    sequence->resolution == 0) {
+		LOG_ERR("unsupported resolution %d", sequence->resolution);
+		return -ENOTSUP;
+	}
+
+	if (find_msb_set(sequence->channels) > config->num_channels) {
+		LOG_ERR("unsupported channels in mask: 0x%08x",
+			sequence->channels);
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
+/**
  * @brief Start processing read request
  *
  * @param dev ADC emulator device
@@ -386,20 +437,12 @@ static int adc_emul_check_buffer_size(const struct device *dev,
 static int adc_emul_start_read(const struct device *dev,
 			       const struct adc_sequence *sequence)
 {
-	const struct adc_emul_config *config = dev->config;
 	struct adc_emul_data *data = dev->data;
 	int err;
 
-	if (sequence->resolution > ADC_EMUL_MAX_RESOLUTION ||
-	    sequence->resolution == 0) {
-		LOG_ERR("unsupported resolution %d", sequence->resolution);
-		return -ENOTSUP;
-	}
-
-	if (find_msb_set(sequence->channels) > config->num_channels) {
-		LOG_ERR("unsupported channels in mask: 0x%08x",
-			sequence->channels);
-		return -ENOTSUP;
+	err = adc_emul_check_sequence(dev, sequence);
+	if (err != 0) {
+		return err;
 	}
 
 	err = adc_emul_check_buffer_size(dev, sequence);
@@ -480,7 +523,7 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx,
  * @return other error code returned by custom function
  */
 static int adc_emul_get_chan_value(struct adc_emul_data *data,
-				   unsigned int chan,
+				   unsigned int chan, uint16_t res_mask,
 				   adc_emul_res_t *result)
 {
 	struct adc_emul_chan_cfg *chan_cfg = &data->chan_cfg[chan];
@@ -536,12 +579,12 @@ static int adc_emul_get_chan_value(struct adc_emul_data *data,
 	}
 
 	/* Calculate output value */
-	temp = (uint64_t)input_mV * data->res_mask / ref_v;
+	temp = (uint64_t)input_mV * res_mask / ref_v;
 
 check_bound_and_out:
 	/* If output value is greater than resolution, it has to be trimmed */
-	if (temp > data->res_mask) {
-		temp = data->res_mask;
+	if (temp > res_mask) {
+		temp = res_mask;
 	}
 
 	*result = temp;
@@ -582,7 +625,7 @@ static void adc_emul_acquisition_thread(void *p1, void *p2, void *p3)
 
 			LOG_DBG("reading channel %d", chan);
 
-			err = adc_emul_get_chan_value(data, chan, &result);
+			err = adc_emul_get_chan_value(data, chan, data->res_mask, &result);
 			if (err) {
 				adc_context_complete(&data->ctx, err);
 				break;
@@ -599,6 +642,326 @@ static void adc_emul_acquisition_thread(void *p1, void *p2, void *p3)
 		}
 	}
 }
+
+#ifdef CONFIG_ADC_EMUL_STREAM
+
+/* Stream buffer: header, vref_mv[num_channels], then frame_count frames of
+ * num_channels raw codes in ascending channel order.
+ */
+struct adc_emul_stream_header {
+	uint64_t timestamp_ns;
+	uint32_t period_ns;
+	uint32_t channels;
+	uint16_t frame_count;
+	uint8_t num_channels;
+	uint8_t resolution;
+	int16_t trigger;
+	uint16_t reserved;
+};
+
+static const uint32_t *adc_emul_stream_vrefs(const struct adc_emul_stream_header *hdr)
+{
+	return (const uint32_t *)(hdr + 1);
+}
+
+static const adc_emul_res_t *adc_emul_stream_codes(const struct adc_emul_stream_header *hdr)
+{
+	return (const adc_emul_res_t *)(adc_emul_stream_vrefs(hdr) + hdr->num_channels);
+}
+
+/* Returns the trigger a read completes on and, through @p opt, its data option */
+static int adc_emul_stream_trigger(const struct adc_read_config *read_cfg,
+				   enum adc_stream_data_opt *opt)
+{
+	enum adc_stream_data_opt drdy_opt = ADC_STREAM_DATA_INCLUDE;
+
+	*opt = ADC_STREAM_DATA_INCLUDE;
+	if (!read_cfg->is_streaming) {
+		return -1;
+	}
+
+	for (size_t i = 0; i < read_cfg->trigger_cnt; i++) {
+		enum adc_trigger_type trigger = read_cfg->triggers[i].trigger;
+
+		if (trigger == ADC_TRIG_FIFO_WATERMARK || trigger == ADC_TRIG_FIFO_FULL) {
+			*opt = read_cfg->triggers[i].opt;
+			return trigger;
+		}
+
+		if (trigger == ADC_TRIG_DATA_READY) {
+			drdy_opt = read_cfg->triggers[i].opt;
+		}
+	}
+
+	*opt = drdy_opt;
+
+	return ADC_TRIG_DATA_READY;
+}
+
+static uint16_t adc_emul_stream_frames(const struct device *dev, int trigger)
+{
+	const struct adc_emul_config *config = dev->config;
+
+	return (trigger == ADC_TRIG_FIFO_WATERMARK || trigger == ADC_TRIG_FIFO_FULL)
+		       ? config->fifo_depth
+		       : 1;
+}
+
+/* Called with stream_lock held */
+static void adc_emul_stream_start(struct adc_emul_data *data, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct adc_emul_config *config = data->dev->config;
+	const struct adc_read_config *read_cfg;
+	enum adc_stream_data_opt opt;
+	uint16_t frames;
+
+	data->stream_sqe = iodev_sqe;
+	if (iodev_sqe == NULL) {
+		return;
+	}
+
+	read_cfg = iodev_sqe->sqe.iodev->data;
+	frames = adc_emul_stream_frames(data->dev, adc_emul_stream_trigger(read_cfg, &opt));
+	(void)k_work_schedule(&data->stream_work,
+			      K_USEC((uint64_t)config->sample_period_us * frames));
+}
+
+static void adc_emul_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct adc_read_config *read_cfg = iodev_sqe->sqe.iodev->data;
+	struct adc_emul_data *data = dev->data;
+	k_spinlock_key_t key;
+	int err;
+
+	if (read_cfg->sequence == NULL || read_cfg->sequence->channels == 0) {
+		rtio_iodev_sqe_err(iodev_sqe, -EINVAL);
+		return;
+	}
+
+	err = adc_emul_check_sequence(dev, read_cfg->sequence);
+	if (err != 0) {
+		rtio_iodev_sqe_err(iodev_sqe, err);
+		return;
+	}
+
+	/* Reads, multishot or not, are served in submission order and complete
+	 * later, never from here: a multishot re-arms inside its completion.
+	 */
+	key = k_spin_lock(&data->stream_lock);
+	if (data->stream_sqe == NULL) {
+		adc_emul_stream_start(data, iodev_sqe);
+	} else {
+		mpsc_push(&data->stream_reads, &iodev_sqe->q);
+	}
+	k_spin_unlock(&data->stream_lock, key);
+}
+
+static void adc_emul_stream_work(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct adc_emul_data *data = CONTAINER_OF(dwork, struct adc_emul_data, stream_work);
+	const struct adc_emul_config *config = data->dev->config;
+	const struct adc_read_config *read_cfg;
+	const struct adc_sequence *seq;
+	struct adc_emul_stream_header *hdr;
+	struct rtio_iodev_sqe *iodev_sqe;
+	adc_emul_res_t *codes;
+	uint32_t *vrefs;
+	k_spinlock_key_t key;
+	uint32_t buf_len;
+	uint32_t size;
+	enum adc_stream_data_opt opt;
+	uint8_t *buf;
+	uint16_t frames;
+	uint8_t num;
+	int trigger;
+	int err;
+
+	/* Start the next read first, so that a multishot re-arm queues behind it */
+	key = k_spin_lock(&data->stream_lock);
+	iodev_sqe = data->stream_sqe;
+	if (iodev_sqe != NULL) {
+		struct mpsc_node *next = mpsc_pop(&data->stream_reads);
+
+		adc_emul_stream_start(
+			data, next == NULL ? NULL : CONTAINER_OF(next, struct rtio_iodev_sqe, q));
+	}
+	k_spin_unlock(&data->stream_lock, key);
+
+	if (iodev_sqe == NULL) {
+		return;
+	}
+
+	if (rtio_iodev_sqe_is_canceled(iodev_sqe)) {
+		rtio_iodev_sqe_err(iodev_sqe, -ECANCELED);
+		return;
+	}
+
+	read_cfg = iodev_sqe->sqe.iodev->data;
+	seq = read_cfg->sequence;
+	trigger = adc_emul_stream_trigger(read_cfg, &opt);
+	num = POPCOUNT(seq->channels);
+
+	/* There is no FIFO to keep samples in: NOP and DROP report the trigger alone */
+	frames = (opt == ADC_STREAM_DATA_INCLUDE) ? adc_emul_stream_frames(data->dev, trigger) : 0;
+
+	size = sizeof(*hdr) + num * sizeof(*vrefs) + frames * num * sizeof(*codes);
+	err = rtio_sqe_rx_buf(iodev_sqe, size, size, &buf, &buf_len);
+	if (err != 0) {
+		LOG_WRN("no stream buffer: %d", err);
+		rtio_iodev_sqe_err(iodev_sqe, -ENOMEM);
+		return;
+	}
+
+	hdr = (struct adc_emul_stream_header *)buf;
+	*hdr = (struct adc_emul_stream_header){
+		.period_ns = config->sample_period_us * NSEC_PER_USEC,
+		.channels = seq->channels,
+		.frame_count = frames,
+		.num_channels = num,
+		.resolution = seq->resolution,
+		.trigger = trigger,
+	};
+	vrefs = (uint32_t *)adc_emul_stream_vrefs(hdr);
+	codes = (adc_emul_res_t *)adc_emul_stream_codes(hdr);
+
+	for (uint8_t i = 0, chan = 0; i < num; chan++) {
+		uint32_t ref_mv;
+
+		if ((seq->channels & BIT(chan)) == 0U) {
+			continue;
+		}
+
+		ref_mv = adc_emul_get_ref_voltage(data, data->chan_cfg[chan].ref);
+		(void)adc_gain_invert(data->chan_cfg[chan].gain, &ref_mv);
+		vrefs[i++] = ref_mv;
+	}
+
+	for (uint16_t f = 0; f < hdr->frame_count; f++) {
+		for (uint8_t chan = 0; chan < config->num_channels; chan++) {
+			if ((seq->channels & BIT(chan)) == 0U) {
+				continue;
+			}
+
+			err = adc_emul_get_chan_value(data, chan, BIT_MASK(seq->resolution),
+						      codes++);
+			if (err != 0) {
+				rtio_iodev_sqe_err(iodev_sqe, err);
+				return;
+			}
+		}
+	}
+
+	/* Samples were taken one period apart, ending now */
+	hdr->timestamp_ns = k_ticks_to_ns_floor64(k_uptime_ticks());
+	if (frames > 0) {
+		hdr->timestamp_ns -= (uint64_t)(frames - 1) * hdr->period_ns;
+	}
+
+	rtio_iodev_sqe_ok(iodev_sqe, 0);
+}
+
+static int adc_emul_stream_chan_pos(const struct adc_emul_stream_header *hdr, uint32_t channel)
+{
+	if (channel >= 32U || (hdr->channels & BIT(channel)) == 0U) {
+		return -ENOTSUP;
+	}
+
+	return POPCOUNT(hdr->channels & BIT_MASK(channel));
+}
+
+static int adc_emul_decoder_get_frame_count(const uint8_t *buffer, uint32_t channel,
+					    uint16_t *frame_count)
+{
+	const struct adc_emul_stream_header *hdr = (const void *)buffer;
+	int pos = adc_emul_stream_chan_pos(hdr, channel);
+
+	if (pos < 0) {
+		return pos;
+	}
+
+	*frame_count = hdr->frame_count;
+
+	return 0;
+}
+
+static int adc_emul_decoder_get_size_info(struct adc_dt_spec adc_spec, uint32_t channel,
+					  size_t *base_size, size_t *frame_size)
+{
+	ARG_UNUSED(adc_spec);
+	ARG_UNUSED(channel);
+
+	*base_size = sizeof(struct adc_data);
+	*frame_size = sizeof(struct adc_sample_data);
+
+	return 0;
+}
+
+static int adc_emul_decoder_decode(const uint8_t *buffer, uint32_t channel, uint32_t *fit,
+				   uint16_t max_count, void *data_out)
+{
+	const struct adc_emul_stream_header *hdr = (const void *)buffer;
+	const adc_emul_res_t *codes = adc_emul_stream_codes(hdr);
+	struct adc_data *out = data_out;
+	int pos = adc_emul_stream_chan_pos(hdr, channel);
+	uint32_t vref_mv;
+	uint64_t den;
+	int8_t shift;
+	uint16_t n;
+
+	if (pos < 0) {
+		return pos;
+	}
+
+	if (*fit >= hdr->frame_count) {
+		return 0;
+	}
+
+	/* volts = value * 2^(shift - 31), with |volts| < 2^shift */
+	vref_mv = adc_emul_stream_vrefs(hdr)[pos];
+	shift = (int8_t)(32 - __builtin_clz(MAX(DIV_ROUND_UP(vref_mv, 1000), 1)));
+	den = (uint64_t)1000 << hdr->resolution;
+
+	out->header.base_timestamp_ns = hdr->timestamp_ns + (uint64_t)*fit * hdr->period_ns;
+	out->shift = shift;
+
+	for (n = 0; n < max_count && *fit < hdr->frame_count; n++, (*fit)++) {
+		uint64_t num = ((uint64_t)codes[*fit * hdr->num_channels + pos] * vref_mv)
+			       << (31 - shift);
+
+		out->readings[n].timestamp_delta = n * hdr->period_ns;
+		out->readings[n].value = (q31_t)((num + den / 2) / den);
+	}
+
+	out->header.reading_count = n;
+
+	return n;
+}
+
+static bool adc_emul_decoder_has_trigger(const uint8_t *buffer, enum adc_trigger_type trigger)
+{
+	const struct adc_emul_stream_header *hdr = (const void *)buffer;
+
+	return hdr->trigger == (int16_t)trigger;
+}
+
+ADC_DECODER_API_DT_DEFINE() = {
+	.get_frame_count = adc_emul_decoder_get_frame_count,
+	.get_size_info = adc_emul_decoder_get_size_info,
+	.decode = adc_emul_decoder_decode,
+	.has_trigger = adc_emul_decoder_has_trigger,
+};
+
+static int adc_emul_get_decoder(const struct device *dev, const struct adc_decoder_api **api)
+{
+	ARG_UNUSED(dev);
+
+	*api = &ADC_DECODER_NAME();
+
+	return 0;
+}
+
+#endif /* CONFIG_ADC_EMUL_STREAM */
 
 /**
  * @brief Function called on init for each ADC emulator device. It setups all
@@ -637,6 +1000,11 @@ static int adc_emul_init(const struct device *dev)
 
 	adc_context_unlock_unconditionally(&data->ctx);
 
+#ifdef CONFIG_ADC_EMUL_STREAM
+	k_work_init_delayable(&data->stream_work, adc_emul_stream_work);
+	mpsc_init(&data->stream_reads);
+#endif
+
 	return 0;
 }
 
@@ -648,6 +1016,9 @@ static int adc_emul_init(const struct device *dev)
 		.ref_get = adc_emul_ref_get,				\
 		IF_ENABLED(CONFIG_ADC_ASYNC,				\
 			(.read_async = adc_emul_read_async,))		\
+		IF_ENABLED(CONFIG_ADC_EMUL_STREAM,			\
+			(.submit = adc_emul_submit,			\
+			 .get_decoder = adc_emul_get_decoder,))		\
 	};								\
 									\
 	static struct adc_emul_chan_cfg					\
@@ -655,6 +1026,10 @@ static int adc_emul_init(const struct device *dev)
 									\
 	static const struct adc_emul_config adc_emul_config_##_num = {	\
 		.num_channels = DT_INST_PROP(_num, nchannels),		\
+		IF_ENABLED(CONFIG_ADC_EMUL_STREAM,			\
+			(.sample_period_us =				\
+				DT_INST_PROP(_num, sample_period_us),	\
+			 .fifo_depth = DT_INST_PROP(_num, fifo_depth),))	\
 	};								\
 									\
 	static struct adc_emul_data adc_emul_data_##_num = {		\
