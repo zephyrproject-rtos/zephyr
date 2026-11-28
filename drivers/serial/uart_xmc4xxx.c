@@ -75,6 +75,8 @@ struct uart_xmc4xxx_data {
 
 static int uart_xmc4xxx_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 	bool fifo_empty;
 
@@ -94,6 +96,8 @@ static int uart_xmc4xxx_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_xmc4xxx_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 
 	/* XMC_UART_CH_Transmit() only blocks for UART to finish transmitting */
@@ -305,6 +309,9 @@ static void clear_pending_interrupt(int irq_num)
 static void uart_xmc4xxx_isr(void *arg)
 {
 	const struct device *dev = arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN)
@@ -373,6 +380,8 @@ static void uart_xmc4xxx_configure_service_requests(const struct device *dev)
 
 static int uart_xmc4xxx_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 
 	if (config->fifo_tx_size > 0) {
@@ -385,6 +394,8 @@ static int uart_xmc4xxx_irq_tx_ready(const struct device *dev)
 
 static void uart_xmc4xxx_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 
 	if (config->fifo_rx_size > 0) {
@@ -399,6 +410,8 @@ static void uart_xmc4xxx_irq_rx_disable(const struct device *dev)
 }
 static void uart_xmc4xxx_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 	uint32_t recv_status;
 
@@ -436,6 +449,8 @@ static void uart_xmc4xxx_irq_rx_enable(const struct device *dev)
 
 static int uart_xmc4xxx_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 	int i = 0;
 
@@ -457,6 +472,8 @@ static int uart_xmc4xxx_fifo_fill(const struct device *dev, const uint8_t *tx_da
 
 static int uart_xmc4xxx_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 	int i;
 
@@ -478,6 +495,8 @@ static int uart_xmc4xxx_fifo_read(const struct device *dev, uint8_t *rx_data, co
 
 static void uart_xmc4xxx_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 	const struct uart_xmc4xxx_data *data = dev->data;
 
@@ -491,6 +510,8 @@ static void uart_xmc4xxx_irq_tx_enable(const struct device *dev)
 
 static void uart_xmc4xxx_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 
 	if (config->fifo_tx_size > 0) {
@@ -503,6 +524,8 @@ static void uart_xmc4xxx_irq_tx_disable(const struct device *dev)
 
 static int uart_xmc4xxx_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 
 	if (config->fifo_rx_size > 0) {
@@ -515,6 +538,8 @@ static int uart_xmc4xxx_irq_rx_ready(const struct device *dev)
 static void uart_xmc4xxx_irq_callback_set(const struct device *dev,
 					  uart_irq_callback_user_data_t cb, void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -529,6 +554,8 @@ static void uart_xmc4xxx_irq_callback_set(const struct device *dev,
 #define NVIC_ISPR_BASE 0xe000e200u
 static int uart_xmc4xxx_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_xmc4xxx_config *config = dev->config;
 	uint32_t irq_num_tx = config->irq_num_tx;
 	uint32_t irq_num_rx = config->irq_num_rx;
@@ -695,6 +722,8 @@ static void uart_xmc4xxx_async_rx_timeout(struct k_work *work)
 
 static int uart_xmc4xxx_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 	struct dma_status stat;
 	size_t tx_buffer_len;
@@ -781,6 +810,8 @@ static int uart_xmc4xxx_async_init(const struct device *dev)
 static int uart_xmc4xxx_async_callback_set(const struct device *dev, uart_callback_t callback,
 					   void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 
 	data->async_cb = callback;
@@ -797,6 +828,8 @@ static int uart_xmc4xxx_async_callback_set(const struct device *dev, uart_callba
 static int uart_xmc4xxx_async_tx(const struct device *dev, const uint8_t *tx_data, size_t buf_size,
 				 int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 	const struct uart_xmc4xxx_config *config = dev->config;
 	int ret;
@@ -847,6 +880,8 @@ static int uart_xmc4xxx_async_tx(const struct device *dev, const uint8_t *tx_dat
 static int uart_xmc4xxx_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 					int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 	int ret;
 
@@ -947,6 +982,8 @@ done:
 
 static int uart_xmc4xxx_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 	struct dma_status stat;
 	unsigned int key;
@@ -1016,6 +1053,8 @@ static void uart_xmc4xxx_dma_tx_cb(const struct device *dma_dev, void *user_data
 
 static int uart_xmc4xxx_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_xmc4xxx_data *data = dev->data;
 	unsigned int key;
 	int ret = 0;
@@ -1044,6 +1083,8 @@ done:
 
 static int uart_xmc4xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct uart_xmc4xxx_config *config = dev->config;
 	struct uart_xmc4xxx_data *data = dev->data;
@@ -1103,6 +1144,8 @@ static int uart_xmc4xxx_init(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_xmc4xxx_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct uart_xmc4xxx_data *data = dev->data;
 	struct uart_config uart_cfg_bak = *data->uart_cfg;
@@ -1118,6 +1161,8 @@ static int uart_xmc4xxx_configure(const struct device *dev, const struct uart_co
 
 static int uart_xmc4xxx_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct uart_xmc4xxx_data *data = dev->data;
 

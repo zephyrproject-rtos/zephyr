@@ -235,6 +235,8 @@ bool ifx_cat1_uart_get_tx_active(const struct device *dev)
 
 static int ifx_cat1_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	cy_rslt_t rec;
 	struct ifx_cat1_uart_data *data = dev->data;
 
@@ -245,6 +247,8 @@ static int ifx_cat1_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void ifx_cat1_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *data = dev->data;
 
 	/* Refused while a power transition is pending, and nothing was queued. */
@@ -258,6 +262,8 @@ static void ifx_cat1_uart_poll_out(const struct device *dev, unsigned char c)
 
 static int ifx_cat1_uart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *data = dev->data;
 	uint32_t status = Cy_SCB_UART_GetRxFifoStatus(data->obj.base);
 	int errors = 0;
@@ -279,6 +285,8 @@ static int ifx_cat1_uart_err_check(const struct device *dev)
 
 static int ifx_cat1_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(cfg != NULL);
 
 	cy_rslt_t result;
@@ -314,6 +322,8 @@ static int ifx_cat1_uart_configure(const struct device *dev, const struct uart_c
 
 static int ifx_cat1_uart_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(dev);
 
 	struct ifx_cat1_uart_data *const data = dev->data;
@@ -344,6 +354,8 @@ static void _uart_event_callback_irq_mode(void *arg, cyhal_uart_event_t event)
 /* Fill FIFO with data */
 static int ifx_cat1_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	size_t _size = (size_t)size;
 
@@ -359,6 +371,8 @@ static int ifx_cat1_uart_fifo_fill(const struct device *dev, const uint8_t *tx_d
 /* Read data from FIFO */
 static int ifx_cat1_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	size_t _size = (size_t)size;
 
@@ -374,6 +388,8 @@ static int ifx_cat1_uart_fifo_read(const struct device *dev, uint8_t *rx_data, c
 /* Enable TX interrupt */
 static void ifx_cat1_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 
@@ -384,6 +400,8 @@ static void ifx_cat1_uart_irq_tx_enable(const struct device *dev)
 /* Disable TX interrupt */
 static void ifx_cat1_uart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 
@@ -394,6 +412,8 @@ static void ifx_cat1_uart_irq_tx_disable(const struct device *dev)
 /* Check if UART TX buffer can accept a new char */
 static int ifx_cat1_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 
 	if ((Cy_SCB_GetTxInterruptMask(data->obj.base) & CY_SCB_UART_TX_EMPTY) == 0u) {
@@ -406,6 +426,8 @@ static int ifx_cat1_uart_irq_tx_ready(const struct device *dev)
 /* Check if UART TX block finished transmission */
 static int ifx_cat1_uart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 
 	return (int)!(cyhal_uart_is_tx_active(&data->obj));
@@ -414,6 +436,8 @@ static int ifx_cat1_uart_irq_tx_complete(const struct device *dev)
 /* Enable RX interrupt */
 static void ifx_cat1_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 
@@ -424,6 +448,8 @@ static void ifx_cat1_uart_irq_rx_enable(const struct device *dev)
 /* Disable TX interrupt */
 static void ifx_cat1_uart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 
@@ -434,6 +460,8 @@ static void ifx_cat1_uart_irq_rx_disable(const struct device *dev)
 /* Check if UART RX buffer has a received char */
 static int ifx_cat1_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 
 	return cyhal_uart_readable(&data->obj) ? 1 : 0;
@@ -442,6 +470,8 @@ static int ifx_cat1_uart_irq_rx_ready(const struct device *dev)
 /* Enable Error interrupts */
 static void ifx_cat1_uart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 
@@ -453,6 +483,8 @@ static void ifx_cat1_uart_irq_err_enable(const struct device *dev)
 /* Disable Error interrupts */
 static void ifx_cat1_uart_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 
@@ -464,6 +496,8 @@ static void ifx_cat1_uart_irq_err_disable(const struct device *dev)
 /* Check if any IRQs is pending */
 static int ifx_cat1_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	int rx_pending = 0;
 
@@ -482,6 +516,8 @@ static int ifx_cat1_uart_irq_is_pending(const struct device *dev)
  */
 static void ifx_cat1_uart_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 
 	/*
@@ -497,6 +533,8 @@ static void ifx_cat1_uart_irq_update(const struct device *dev)
 static void ifx_cat1_uart_irq_callback_set(const struct device *dev,
 					   uart_irq_callback_user_data_t cb, void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *data = dev->data;
 	cyhal_uart_t *uart_obj = &data->obj;
 
@@ -514,6 +552,8 @@ static void ifx_cat1_uart_irq_callback_set(const struct device *dev,
 static int ifx_cat1_uart_async_callback_set(const struct device *dev, uart_callback_t callback,
 					    void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 
 	data->async.cb = callback;
@@ -551,6 +591,8 @@ static int ifx_cat1_uart_async_dma_config_buffer(const struct device *dev, bool 
 static int ifx_cat1_uart_async_tx(const struct device *dev, const uint8_t *tx_data,
 				  size_t tx_data_size, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct device *dev_dma = data->async.dma_tx.dev;
 	int err;
@@ -589,6 +631,8 @@ exit:
 
 static int ifx_cat1_uart_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *data = dev->data;
 	struct uart_event evt = {0};
 	struct dma_status stat;
@@ -753,6 +797,8 @@ static inline void async_evt_rx_stopped(struct ifx_cat1_uart_data *data,
 static int ifx_cat1_uart_async_rx_enable(const struct device *dev, uint8_t *rx_data,
 					 size_t rx_data_size, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	struct dma_status dma_status = {0};
 	int err = 0;
@@ -898,6 +944,8 @@ static void ifx_cat1_uart_async_rx_timeout(struct k_work *work)
 
 static int ifx_cat1_uart_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *data = dev->data;
 	struct dma_status stat;
 	unsigned int key;
@@ -932,6 +980,8 @@ static int ifx_cat1_uart_async_rx_disable(const struct device *dev)
 
 static int ifx_cat1_uart_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *data = dev->data;
 	unsigned int key;
 	int ret = 0;
@@ -962,23 +1012,31 @@ unlock:
 static int ifx_cat1_uart_async_tx_u16(const struct device *dev, const uint16_t *tx_data,
 				      size_t buf_size, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return ifx_cat1_uart_async_tx(dev, (const uint8_t *)tx_data, buf_size * 2, timeout);
 }
 
 static int ifx_cat1_uart_async_rx_enable_u16(const struct device *dev, uint16_t *buf, size_t len,
 					 int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return ifx_cat1_uart_async_rx_enable(dev, (uint8_t *)buf, len * 2, timeout);
 }
 
 static int ifx_cat1_uart_async_rx_buf_rsp_u16(const struct device *dev, uint16_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return ifx_cat1_uart_async_rx_buf_rsp(dev, (uint8_t *)buf, len * 2);
 }
 #endif /* CONFIG_UART_ASYNC_API && CONFIG_UART_WIDE_DATA */
 
 static int ifx_cat1_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_uart_data *const data = dev->data;
 	const struct ifx_cat1_uart_config *const config = dev->config;
 	cy_rslt_t result;
