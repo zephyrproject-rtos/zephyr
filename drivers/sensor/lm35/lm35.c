@@ -31,6 +31,8 @@ struct lm35_config {
 
 static int lm35_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_AMBIENT_TEMP) {
 		return -ENOTSUP;
 	}
@@ -43,6 +45,8 @@ static int lm35_sample_fetch(const struct device *dev, enum sensor_channel chan)
 static int lm35_channel_get(const struct device *dev, enum sensor_channel chan,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_AMBIENT_TEMP) {
 		return -ENOTSUP;
 	}
@@ -72,6 +76,8 @@ static DEVICE_API(sensor, lm35_driver_api) = {
 
 static int lm35_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lm35_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->adc)) {
