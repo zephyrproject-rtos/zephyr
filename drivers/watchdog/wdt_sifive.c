@@ -85,6 +85,8 @@ static void wdt_sifive_set_max_timeout(const struct device *dev)
 
 static void wdt_sifive_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct wdt_sifive_reg *wdt = DEV_REG(dev);
 	struct wdt_sifive_dev_data *data = dev->data;
 	uint32_t t;
@@ -105,6 +107,8 @@ static void wdt_sifive_isr(const struct device *dev)
 
 static int wdt_sifive_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_sifive_dev_data *data = dev->data;
 
 	wdt_sifive_set_max_timeout(dev);
@@ -116,6 +120,8 @@ static int wdt_sifive_disable(const struct device *dev)
 
 static int wdt_sifive_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct wdt_sifive_reg *wdt = DEV_REG(dev);
 	struct wdt_sifive_dev_data *data = dev->data;
 	uint32_t t, mode;
@@ -185,6 +191,8 @@ static int wdt_sifive_convtime(uint32_t timeout, int clk, int *scaler)
 static int wdt_sifive_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct wdt_sifive_reg *wdt = DEV_REG(dev);
 	struct wdt_sifive_dev_data *data = dev->data;
 	uint32_t mode = 0, t;
@@ -243,6 +251,8 @@ static int wdt_sifive_install_timeout(const struct device *dev,
 
 static int wdt_sifive_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct wdt_sifive_reg *wdt = DEV_REG(dev);
 
 	wdt->wdogkey = WDOG_KEY;
@@ -268,6 +278,8 @@ static void wdt_sifive_irq_config(void)
 
 static int wdt_sifive_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_WDT_DISABLE_AT_BOOT
 	wdt_sifive_disable(dev);
 #endif
