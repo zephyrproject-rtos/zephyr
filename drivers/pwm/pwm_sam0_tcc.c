@@ -41,6 +41,54 @@ static void wait_synchronization(Tcc *regs)
 	}
 }
 
+/* Number of waveform outputs (WO[x]) of a TCC instance */
+static uint32_t pwm_sam0_num_outputs(const Tcc *regs)
+{
+#ifdef TCC0_OW_NUM
+	if (regs == TCC0) {
+		return TCC0_OW_NUM;
+	}
+#endif
+#ifdef TCC1_OW_NUM
+	if (regs == TCC1) {
+		return TCC1_OW_NUM;
+	}
+#endif
+#ifdef TCC2_OW_NUM
+	if (regs == TCC2) {
+		return TCC2_OW_NUM;
+	}
+#endif
+#ifdef TCC3_OW_NUM
+	if (regs == TCC3) {
+		return TCC3_OW_NUM;
+	}
+#endif
+#ifdef TCC4_OW_NUM
+	if (regs == TCC4) {
+		return TCC4_OW_NUM;
+	}
+#endif
+	return 0;
+}
+
+/*
+ * Each bit in DRVCTRL.INVEN inverts one waveform output (WO[x]). With the
+ * default output matrix (WEXCTRL.OTMX = 0), compare channel n drives WO[n],
+ * WO[n + channels], and so on, so all of those outputs are inverted together.
+ */
+static uint32_t pwm_sam0_invert_mask(const struct pwm_sam0_config *cfg, uint32_t channel)
+{
+	uint32_t outputs = pwm_sam0_num_outputs(cfg->regs);
+	uint32_t mask = 0;
+
+	for (uint32_t wo = channel; wo < outputs; wo += cfg->channels) {
+		mask |= BIT(wo);
+	}
+
+	return mask;
+}
+
 static int pwm_sam0_get_cycles_per_sec(const struct device *dev,
 				       uint32_t channel, uint64_t *cycles)
 {
@@ -61,12 +109,19 @@ static int pwm_sam0_set_cycles(const struct device *dev, uint32_t channel,
 	const struct pwm_sam0_config *const cfg = dev->config;
 	Tcc *regs = cfg->regs;
 	uint32_t top = 1 << cfg->counter_size;
-	uint32_t invert_mask = 1 << channel;
-	bool invert = ((flags & PWM_POLARITY_INVERTED) != 0);
-	bool inverted = ((regs->DRVCTRL.vec.INVEN & invert_mask) != 0);
+	uint32_t invert_mask;
+	uint32_t inven;
 
 	if (channel >= cfg->channels) {
 		return -EINVAL;
+	}
+
+	invert_mask = pwm_sam0_invert_mask(cfg, channel);
+	inven = regs->DRVCTRL.vec.INVEN;
+	if ((flags & PWM_POLARITY_INVERTED) != 0) {
+		inven |= invert_mask;
+	} else {
+		inven &= ~invert_mask;
 	}
 	if (period_cycles >= top || pulse_cycles >= top) {
 		return -EINVAL;
@@ -86,11 +141,11 @@ static int pwm_sam0_set_cycles(const struct device *dev, uint32_t channel,
 	regs->PERB.reg = TCC_PERB_PERB(period_cycles);
 #endif
 
-	if (invert != inverted) {
+	if (inven != regs->DRVCTRL.vec.INVEN) {
 		regs->CTRLA.bit.ENABLE = 0;
 		wait_synchronization(regs);
 
-		regs->DRVCTRL.vec.INVEN ^= invert_mask;
+		regs->DRVCTRL.vec.INVEN = inven;
 		regs->CTRLA.bit.ENABLE = 1;
 		wait_synchronization(regs);
 	}
