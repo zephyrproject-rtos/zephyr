@@ -55,6 +55,8 @@ struct i2c_npcx_port_config {
 static int i2c_npcx_port_configure(const struct device *dev,
 							uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 
 	if (config->i2c_ctrl == NULL) {
@@ -77,6 +79,8 @@ static int i2c_npcx_port_configure(const struct device *dev,
 
 static int i2c_npcx_port_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	uint32_t speed;
 	int ret;
@@ -97,6 +101,8 @@ static int i2c_npcx_port_get_config(const struct device *dev, uint32_t *dev_conf
 static int i2c_npcx_port_transfer(const struct device *dev,
 		struct i2c_msg *msgs, uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	int ret = 0;
 	int idx_ctrl = (config->port & 0xF0) >> 4;
@@ -125,6 +131,8 @@ static int i2c_npcx_port_transfer(const struct device *dev,
 }
 static int i2c_npcx_port_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	int ret;
 
@@ -148,6 +156,8 @@ static int i2c_npcx_port_recover_bus(const struct device *dev)
 static int i2c_npcx_target_register(const struct device *dev,
 				  struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct i2c_npcx_port_config *const config = dev->config;
 
@@ -174,6 +184,8 @@ static int i2c_npcx_target_register(const struct device *dev,
 static int i2c_npcx_target_unregister(const struct device *dev,
 				     struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct i2c_npcx_port_config *const config = dev->config;
 
@@ -197,6 +209,8 @@ static int i2c_npcx_target_unregister(const struct device *dev,
 /* I2C driver registration */
 static int i2c_npcx_port_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	uint32_t i2c_config;
 	int ret;

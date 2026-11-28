@@ -641,6 +641,8 @@ static void i2c_ctrl_target_isr(const struct device *dev, uint8_t status)
 /* I2C controller isr function */
 static void i2c_ctrl_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct smb_reg *const inst = HAL_I2C_INSTANCE(dev);
 	struct i2c_ctrl_data *const data = dev->data;
 	uint8_t status = inst->SMBST & NPCX_VALID_SMBST_MASK;
