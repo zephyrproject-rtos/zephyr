@@ -166,6 +166,8 @@ static int i2c_clk_set(const struct device *dev, uint32_t speed)
 
 static int i2c_sam_twim_configure(const struct device *dev, uint32_t config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t bitrate;
 	int ret;
 
@@ -416,6 +418,8 @@ static void i2c_prepare_next(struct i2c_sam_twim_dev_data *data,
 
 static void i2c_sam_twim_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twim_dev_cfg *const cfg = dev->config;
 	struct i2c_sam_twim_dev_data *const data = dev->data;
 	Twim *const twim = cfg->regs;
@@ -503,6 +507,8 @@ static int i2c_sam_twim_transfer(const struct device *dev,
 				 struct i2c_msg *msgs,
 				 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sam_twim_dev_data *data = dev->data;
 	int ret = 0;
 
@@ -534,6 +540,8 @@ static int i2c_sam_twim_transfer(const struct device *dev,
 
 static int i2c_sam_twim_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twim_dev_cfg *const cfg = dev->config;
 	struct i2c_sam_twim_dev_data *data = dev->data;
 	Twim *const twim = cfg->regs;
