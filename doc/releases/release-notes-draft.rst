@@ -639,6 +639,11 @@ Other notable changes
   * Added :kconfig:option:`CONFIG_TIMER_SINGLE_OWNER` (supported by
     :kconfig:option:`CONFIG_RISCV_MACHINE_TIMER`) to pin system timer interrupt handling to the boot
     CPU in SMP mode and avoid timeout blackouts when secondary CPUs mask local interrupts.
+  * A thread's CPU affinity can be changed for a range of CPUs at once with
+    :c:func:`k_thread_cpu_mask_enable_range` and :c:func:`k_thread_cpu_mask_disable_range` instead
+    of calling :c:func:`k_thread_cpu_mask_enable` or :c:func:`k_thread_cpu_mask_disable` for each
+    CPU. Both ends of the range are included. The functions return ``-ENOTSUP`` with
+    :kconfig:option:`CONFIG_SCHED_CPU_MASK_PIN_ONLY`.
 
 * Memory controllers
 
