@@ -379,6 +379,8 @@ static void afbr_s50_submit_streaming(const struct device *dev,
 
 static void afbr_s50_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -417,6 +419,8 @@ int afbr_s50_platform_init(struct afbr_s50_platform_data *platform_data)
 
 static int afbr_s50_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct afbr_s50_data *data = dev->data;
 	int err;
 
