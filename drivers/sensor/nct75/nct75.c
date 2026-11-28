@@ -34,6 +34,8 @@ struct nct75_data {
 
 static int nct75_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nct75_config *config = dev->config;
 	struct nct75_data *data = dev->data;
 	int result;
@@ -68,6 +70,8 @@ static int nct75_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int nct75_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nct75_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -87,6 +91,8 @@ static DEVICE_API(sensor, nct75_api) = {
 
 static int nct75_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nct75_config *config = dev->config;
 	uint8_t configuration_register_value = BIT(NCT75_CONFIGURATION_ONESHOTMODE_POS);
 	int result;
