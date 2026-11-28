@@ -71,6 +71,8 @@ static uint8_t siwx91x_wdt_delay_to_hw(uint32_t delay, int clock_frequency)
 
 static int siwx91x_wdt_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct siwx91x_wdt_data *data = dev->data;
 
 	/* Check the WDT setup status */
@@ -134,6 +136,8 @@ static int siwx91x_wdt_install_timeout(const struct device *dev, const struct wd
 /* Function to setup and start WDT */
 static int siwx91x_wdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct siwx91x_wdt_config *config = dev->config;
 	struct siwx91x_wdt_data *data = dev->data;
 
@@ -161,6 +165,8 @@ static int siwx91x_wdt_setup(const struct device *dev, uint8_t options)
 
 static int siwx91x_wdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct siwx91x_wdt_config *config = dev->config;
 	struct siwx91x_wdt_data *data = dev->data;
 
@@ -179,6 +185,8 @@ static int siwx91x_wdt_disable(const struct device *dev)
 
 static int siwx91x_wdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct siwx91x_wdt_config *config = dev->config;
 	struct siwx91x_wdt_data *data = dev->data;
 
@@ -198,6 +206,8 @@ static int siwx91x_wdt_feed(const struct device *dev, int channel_id)
 
 static void siwx91x_wdt_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct siwx91x_wdt_config *config = dev->config;
 	struct siwx91x_wdt_data *data = dev->data;
 

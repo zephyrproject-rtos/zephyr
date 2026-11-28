@@ -37,6 +37,8 @@ struct wdt_silabs_data {
 
 static int wdt_silabs_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_silabs_config *config = dev->config;
 	struct wdt_silabs_data *data = dev->data;
 
@@ -77,6 +79,8 @@ static int wdt_silabs_setup(const struct device *dev, uint8_t options)
 
 static int wdt_silabs_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_silabs_config *config = dev->config;
 	struct wdt_silabs_data *data = dev->data;
 
@@ -93,6 +97,8 @@ static int wdt_silabs_disable(const struct device *dev)
 
 static int wdt_silabs_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_silabs_config *config = dev->config;
 	struct wdt_silabs_data *data = dev->data;
 
@@ -205,6 +211,8 @@ static int wdt_silabs_install_timeout(const struct device *dev, const struct wdt
 
 static int wdt_silabs_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_silabs_config *config = dev->config;
 
 	if (channel_id != 0) {
@@ -223,6 +231,8 @@ static int wdt_silabs_feed(const struct device *dev, int channel_id)
 
 static void wdt_silabs_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_silabs_config *config = dev->config;
 	struct wdt_silabs_data *data = dev->data;
 	uint32_t flags;

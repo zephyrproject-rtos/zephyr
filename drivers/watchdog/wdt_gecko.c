@@ -99,6 +99,8 @@ static bool wdt_gecko_is_enabled(WDOG_TypeDef *wdog)
 
 static int wdt_gecko_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	WDOG_TypeDef *wdog = config->base;
@@ -151,6 +153,8 @@ static int wdt_gecko_setup(const struct device *dev, uint8_t options)
 
 static int wdt_gecko_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	WDOG_TypeDef *wdog = config->base;
@@ -171,6 +175,8 @@ static int wdt_gecko_disable(const struct device *dev)
 static int wdt_gecko_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	uint32_t installed_timeout;
@@ -266,6 +272,8 @@ static int wdt_gecko_install_timeout(const struct device *dev,
 
 static int wdt_gecko_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	WDOG_TypeDef *wdog = config->base;
 
@@ -287,6 +295,8 @@ static int wdt_gecko_feed(const struct device *dev, int channel_id)
 #if defined(_WDOG_IF_MASK)
 static void wdt_gecko_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	WDOG_TypeDef *wdog = config->base;
