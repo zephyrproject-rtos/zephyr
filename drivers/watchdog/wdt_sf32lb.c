@@ -55,6 +55,8 @@ static inline bool wdt_sf32lb_is_enabled(const struct device *dev)
 
 static int wdt_sf32lb_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sf32lb_config *config = dev->config;
 
 	if (options != 0U) {
@@ -74,6 +76,8 @@ static int wdt_sf32lb_setup(const struct device *dev, uint8_t options)
 
 static int wdt_sf32lb_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sf32lb_config *config = dev->config;
 	struct wdt_sf32lb_data *data = dev->data;
 
@@ -90,6 +94,8 @@ static int wdt_sf32lb_disable(const struct device *dev)
 static int wdt_sf32lb_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *wdt_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sf32lb_config *config = dev->config;
 	struct wdt_sf32lb_data *data = dev->data;
 
@@ -126,6 +132,8 @@ static int wdt_sf32lb_install_timeout(const struct device *dev,
 
 static int wdt_sf32lb_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sf32lb_config *config = dev->config;
 	struct wdt_sf32lb_data *data = dev->data;
 
@@ -148,6 +156,8 @@ static DEVICE_API(wdt, wdt_sf32lb_api) = {
 
 static int wdt_sf32lb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sf32lb_config *config = dev->config;
 	uint32_t cr;
 
