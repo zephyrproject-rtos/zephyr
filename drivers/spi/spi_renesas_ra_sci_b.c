@@ -535,6 +535,8 @@ static int spi_renesas_ra_sci_b_transceive(const struct device *dev,
 					   const struct spi_buf_set *tx_bufs,
 					   const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -545,12 +547,16 @@ static int spi_renesas_ra_sci_b_transceive_async(const struct device *dev,
 						 const struct spi_buf_set *rx_bufs,
 						 spi_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
 
 static int spi_renesas_ra_sci_b_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	renesas_ra_spi_context_unlock_unconditionally(dev);
 
 	return 0;
