@@ -1,0 +1,10 @@
+tests:
+  mgmt.mcumgr.universal_flash_loader_full_chain.renode:
+    sysbuild: true
+    platform_allow:
+      - stm32h7_renode_reference_platform/stm32h753xx
+    integration_platforms:
+      - stm32h7_renode_reference_platform/stm32h753xx
+    harness: robot
+    harness_config:
+      robot_testsuite: universal_flash_loader_full_chain.robot
