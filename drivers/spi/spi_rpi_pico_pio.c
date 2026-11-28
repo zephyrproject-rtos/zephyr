@@ -960,11 +960,15 @@ static int spi_pico_pio_transceive(const struct device *dev, const struct spi_co
 				   const struct spi_buf_set *tx_bufs,
 				   const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_pico_pio_transceive_impl(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
 int spi_pico_pio_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_pico_pio_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->spi_ctx);
@@ -997,6 +1001,8 @@ static int config_gpio(const struct gpio_dt_spec *gpio, const char *tag, int mod
 
 int spi_pico_pio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_pico_pio_config *dev_cfg = dev->config;
 	struct spi_pico_pio_data *data = dev->data;
 	int rc;
