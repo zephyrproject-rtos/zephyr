@@ -37,6 +37,8 @@ struct i2c_sedi_config {
 
 static int i2c_sedi_api_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sedi_context *const context = dev->data;
 
 	*dev_config = context->cfg;
@@ -45,6 +47,8 @@ static int i2c_sedi_api_get_config(const struct device *dev, uint32_t *dev_confi
 
 static int i2c_sedi_api_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	int speed = I2C_SPEED_GET(dev_config);
 	int sedi_speed;
@@ -80,6 +84,8 @@ static int i2c_sedi_api_configure(const struct device *dev, uint32_t dev_config)
 static int i2c_sedi_api_full_io(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct i2c_sedi_context *context = dev->data;
 
@@ -193,6 +199,8 @@ static int i2c_sedi_pm_action(const struct device *dev, enum pm_device_action ac
 
 static int i2c_sedi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct i2c_sedi_config *const config = dev->config;
 	struct i2c_sedi_context *const context = dev->data;
@@ -223,6 +231,8 @@ static int i2c_sedi_init(const struct device *dev)
 
 static void i2c_sedi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sedi_context *const context = dev->data;
 
 	sedi_i2c_isr_handler(context->sedi_device);
