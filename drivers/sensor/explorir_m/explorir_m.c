@@ -299,6 +299,8 @@ unlock:
 static int explorir_m_attr_get(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_CO2) {
 		return -ENOTSUP;
 	}
@@ -315,6 +317,8 @@ static int explorir_m_attr_get(const struct device *dev, enum sensor_channel cha
 static int explorir_m_attr_set(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_CO2) {
 		return -ENOTSUP;
 	}
@@ -336,6 +340,8 @@ static int explorir_m_attr_set(const struct device *dev, enum sensor_channel cha
 
 static int explorir_m_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_CO2 && chan != SENSOR_CHAN_ALL) {
 		return -ENOTSUP;
 	}
@@ -347,6 +353,8 @@ static int explorir_m_sample_fetch(const struct device *dev, enum sensor_channel
 static int explorir_m_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct explorir_m_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_CO2) {
@@ -372,6 +380,8 @@ static DEVICE_API(sensor, explorir_m_api_funcs) = {
 
 static int explorir_m_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct explorir_m_cfg *cfg = dev->config;
 	struct explorir_m_data *data = dev->data;
 	struct sensor_value val;
