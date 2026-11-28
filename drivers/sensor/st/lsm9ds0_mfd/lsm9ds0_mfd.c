@@ -344,6 +344,8 @@ static inline int lsm9ds0_mfd_sample_fetch_all(const struct device *dev)
 static int lsm9ds0_mfd_sample_fetch(const struct device *dev,
 				    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 #if !defined(LSM9DS0_MFD_ACCEL_DISABLED)
 	case SENSOR_CHAN_ACCEL_XYZ:
@@ -532,6 +534,8 @@ static int lsm9ds0_mfd_channel_get(const struct device *dev,
 				   enum sensor_channel chan,
 				   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if !defined(LSM9DS0_MFD_TEMP_DISABLED)
 	struct lsm9ds0_mfd_data *data = dev->data;
 #endif
@@ -619,6 +623,7 @@ static int lsm9ds0_mfd_attr_set(const struct device *dev,
 				enum sensor_attribute attr,
 				const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	switch (chan) {
 #if defined(LSM9DS0_MFD_ATTR_SET_ACCEL)
@@ -745,6 +750,8 @@ static int lsm9ds0_mfd_init_chip(const struct device *dev)
 
 int lsm9ds0_mfd_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm9ds0_mfd_config * const config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

@@ -116,6 +116,8 @@ static int iis2mdc_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_MAGN_X:
 	case SENSOR_CHAN_MAGN_Y:
@@ -158,6 +160,8 @@ static int iis2mdc_attr_set(const struct device *dev,
 			      enum sensor_attribute attr,
 			      const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ALL:
 	case SENSOR_CHAN_MAGN_X:
@@ -213,6 +217,8 @@ static int iis2mdc_sample_fetch_temp(const struct device *dev)
 static int iis2mdc_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (chan) {
@@ -250,6 +256,8 @@ static DEVICE_API(sensor, iis2mdc_driver_api) = {
 
 static int iis2mdc_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct iis2mdc_dev_config *const cfg = dev->config;
 	struct iis2mdc_data *iis2mdc = dev->data;
 	uint8_t wai;

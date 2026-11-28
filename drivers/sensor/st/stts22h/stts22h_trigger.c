@@ -26,6 +26,8 @@ int stts22h_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts22h_data *stts22h = dev->data;
 	const struct stts22h_config *config = dev->config;
 

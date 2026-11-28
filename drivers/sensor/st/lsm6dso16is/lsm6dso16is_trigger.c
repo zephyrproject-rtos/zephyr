@@ -158,6 +158,8 @@ int lsm6dso16is_trigger_set(const struct device *dev,
 			  const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm6dso16is_config *cfg = dev->config;
 	struct lsm6dso16is_data *lsm6dso16is = dev->data;
 

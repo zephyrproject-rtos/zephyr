@@ -131,6 +131,8 @@ static int iis328dq_enable_int(const struct device *dev, const struct sensor_tri
 int iis328dq_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct iis328dq_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	struct iis328dq_data *iis328dq = dev->data;

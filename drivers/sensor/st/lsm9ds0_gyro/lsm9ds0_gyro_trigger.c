@@ -34,6 +34,8 @@ int lsm9ds0_gyro_trigger_set(const struct device *dev,
 			     const struct sensor_trigger *trig,
 			     sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm9ds0_gyro);
+
 	struct lsm9ds0_gyro_data *data = dev->data;
 	const struct lsm9ds0_gyro_config * const config =
 					 dev->config;

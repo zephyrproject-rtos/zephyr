@@ -150,6 +150,8 @@ static int lis2de12_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return lis2de12_accel_config(dev, chan, attr, val);
@@ -192,6 +194,8 @@ static int lis2de12_sample_fetch_temp(const struct device *dev)
 static int lis2de12_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (chan) {
@@ -287,6 +291,8 @@ static int lis2de12_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lis2de12_data *data = dev->data;
 
 	switch (chan) {
@@ -368,6 +374,8 @@ static int lis2de12_init_chip(const struct device *dev)
 
 static int lis2de12_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_LIS2DE12_TRIGGER
 	const struct lis2de12_config *cfg = dev->config;
 #endif

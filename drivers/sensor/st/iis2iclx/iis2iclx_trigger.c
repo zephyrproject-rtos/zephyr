@@ -92,6 +92,8 @@ int iis2iclx_trigger_set(const struct device *dev,
 			   const struct sensor_trigger *trig,
 			   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct iis2iclx_config *cfg = dev->config;
 	struct iis2iclx_data *iis2iclx = dev->data;
 

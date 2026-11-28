@@ -118,6 +118,8 @@ static int lsm9ds0_gyro_set_odr(const struct device *dev, int odr)
 static int lsm9ds0_gyro_sample_fetch(const struct device *dev,
 				     enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lsm9ds0_gyro_data *data = dev->data;
 	const struct lsm9ds0_gyro_config *config = dev->config;
 	uint8_t x_l, x_h, y_l, y_h, z_l, z_h;
@@ -193,6 +195,8 @@ static int lsm9ds0_gyro_channel_get(const struct device *dev,
 				    enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lsm9ds0_gyro_data *data = dev->data;
 
 #if defined(CONFIG_LSM9DS0_GYRO_FULLSCALE_RUNTIME)
@@ -220,6 +224,8 @@ static int lsm9ds0_gyro_attr_set(const struct device *dev,
 				 enum sensor_attribute attr,
 				 const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (attr) {
 #if defined(CONFIG_LSM9DS0_GYRO_FULLSCALE_RUNTIME)
 	case SENSOR_ATTR_FULL_SCALE:
@@ -312,6 +318,8 @@ err_poweroff:
 
 static int lsm9ds0_gyro_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm9ds0_gyro_config * const config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

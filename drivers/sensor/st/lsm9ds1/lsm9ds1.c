@@ -359,6 +359,8 @@ static int lsm9ds1_gyro_config(const struct device *dev, enum sensor_channel cha
 static int lsm9ds1_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return lsm9ds1_accel_config(dev, chan, attr, val);
@@ -422,6 +424,8 @@ static int lsm9ds1_sample_fetch_temp(const struct device *dev)
 
 static int lsm9ds1_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
@@ -546,6 +550,8 @@ static void lsm9ds1_temp_channel_get(struct sensor_value *val, struct lsm9ds1_da
 static int lsm9ds1_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lsm9ds1_data *data = dev->data;
 
 	switch (chan) {
@@ -618,6 +624,8 @@ static int lsm9ds1_pm_action(const struct device *dev, enum pm_device_action act
 
 static int lsm9ds1_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm9ds1_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	struct lsm9ds1_data *data = dev->data;

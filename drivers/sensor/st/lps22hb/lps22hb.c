@@ -32,6 +32,8 @@ static inline int lps22hb_set_odr_raw(const struct device *dev, uint8_t odr)
 static int lps22hb_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lps22hb_data *data = dev->data;
 	const struct lps22hb_config *config = dev->config;
 	uint8_t out[5];
@@ -75,6 +77,8 @@ static int lps22hb_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lps22hb_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PRESS) {
@@ -129,6 +133,8 @@ err_poweroff:
 
 static int lps22hb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lps22hb_config * const config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

@@ -70,6 +70,8 @@ static int lps2xdf_odr_set(const struct device *dev, uint16_t freq)
 static int lps2xdf_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_ilps22qs, st_lps22df, st_lps28dfw);
+
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() not supported on this channel.");
 		return -ENOTSUP;
@@ -124,6 +126,8 @@ static inline void lps2xdf_temp_convert(struct sensor_value *val, int16_t raw_va
 static int lps2xdf_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_ilps22qs, st_lps22df, st_lps28dfw);
+
 	struct lps2xdf_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PRESS) {
@@ -139,6 +143,8 @@ static int lps2xdf_channel_get(const struct device *dev, enum sensor_channel cha
 
 static int lps2xdf_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_ilps22qs, st_lps22df, st_lps28dfw);
+
 	const struct lps2xdf_config *const cfg = dev->config;
 	const struct lps2xdf_chip_api *chip_api = cfg->chip_api;
 
@@ -182,6 +188,8 @@ static int lps2xdf_pm_control(const struct device *dev, enum pm_device_action ac
 
 static int lps2xdf_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_ilps22qs, st_lps22df, st_lps28dfw);
+
 	return pm_device_driver_init(dev, lps2xdf_pm_control);
 }
 

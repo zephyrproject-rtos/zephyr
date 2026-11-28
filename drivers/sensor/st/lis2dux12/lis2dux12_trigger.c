@@ -112,6 +112,8 @@ int lis2dux12_trigger_init(const struct device *dev)
 int lis2dux12_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lis2dux12, st_lis2duxs12);
+
 	struct lis2dux12_data *data = dev->data;
 	const struct lis2dux12_config *cfg = dev->config;
 	const struct lis2dux12_chip_api *chip_api = cfg->chip_api;

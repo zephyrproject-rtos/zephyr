@@ -35,6 +35,8 @@ static inline int stts22h_set_odr_raw(const struct device *dev, stts22h_odr_temp
 
 static int stts22h_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts22h_data *data = dev->data;
 	const struct stts22h_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
@@ -65,6 +67,8 @@ static int stts22h_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts22h_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -134,6 +138,8 @@ static int stts22h_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_AMBIENT_TEMP) {
 		LOG_ERR("Invalid channel: %d", chan);
 		return -ENOTSUP;
@@ -221,6 +227,8 @@ static int stts22h_init_chip(const struct device *dev)
 
 static int stts22h_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts22h_data *data = dev->data;
 #ifdef CONFIG_STTS22H_TRIGGER
 	const struct stts22h_config *cfg = dev->config;

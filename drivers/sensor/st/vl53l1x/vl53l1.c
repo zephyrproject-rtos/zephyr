@@ -300,6 +300,8 @@ static int vl53l1x_get_roi(const struct device *dev,
 static int vl53l1x_sample_fetch(const struct device *dev,
 		enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l1x_data *drv_data = dev->data;
 	VL53L1_Error ret;
 
@@ -336,6 +338,8 @@ static int vl53l1x_channel_get(const struct device *dev,
 		enum sensor_channel chan,
 		struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l1x_data *drv_data = dev->data;
 	VL53L1_Error ret;
 
@@ -373,6 +377,8 @@ static int vl53l1x_attr_get(const struct device *dev,
 		enum sensor_attribute attr,
 		struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_DISTANCE);
 
 	int ret;
@@ -393,6 +399,8 @@ static int vl53l1x_attr_set(const struct device *dev,
 		enum sensor_attribute attr,
 		const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_DISTANCE);
 
 	int ret;
@@ -417,6 +425,8 @@ static DEVICE_API(sensor, vl53l1x_api_funcs) = {
 
 static int vl53l1x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct vl53l1x_data *drv_data = dev->data;
 	const struct vl53l1x_config *config = dev->config;
