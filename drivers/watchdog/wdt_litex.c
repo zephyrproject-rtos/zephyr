@@ -88,6 +88,8 @@ static void wdt_litex_enable(const struct device *dev)
 
 static int wdt_litex_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_litex_config *config = dev->config;
 
 	sys_write8(0, config->ev_enable_addr);
@@ -102,6 +104,8 @@ static int wdt_litex_disable(const struct device *dev)
 
 static int wdt_litex_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_litex_config *config = dev->config;
 
 	if (channel_id != 0) {
@@ -115,6 +119,8 @@ static int wdt_litex_feed(const struct device *dev, int channel_id)
 
 static int wdt_litex_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_litex_data *data = dev->data;
 
 	data->pause_halted = !!(options & WDT_OPT_PAUSE_HALTED_BY_DBG);
@@ -135,6 +141,8 @@ static int wdt_litex_setup(const struct device *dev, uint8_t options)
 
 static int wdt_litex_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_litex_config *config = dev->config;
 	struct wdt_litex_data *data = dev->data;
 
@@ -177,6 +185,9 @@ static int wdt_litex_install_timeout(const struct device *dev, const struct wdt_
 static void wdt_litex_isr(void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_litex_config *config = dev->config;
 	struct wdt_litex_data *data = dev->data;
 	unsigned int key = irq_lock();
@@ -192,6 +203,8 @@ static void wdt_litex_isr(void *arg)
 
 static int wdt_litex_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_litex_config *const config = dev->config;
 
 	config->irq_cfg_func();
