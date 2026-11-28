@@ -160,6 +160,8 @@ static int vcmp_ite_it8xxx2_attr_set(const struct device *dev,
 				     enum sensor_attribute attr,
 				     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcmp_it8xxx2_config *const config = dev->config;
 	int32_t reg_val, ret = 0;
 
@@ -202,6 +204,8 @@ static int vcmp_ite_it8xxx2_trigger_set(const struct device *dev,
 					const struct sensor_trigger *trig,
 					sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcmp_it8xxx2_config *const config = dev->config;
 	struct vcmp_it8xxx2_data *const data = dev->data;
 
@@ -222,6 +226,8 @@ static int vcmp_it8xxx2_channel_get(const struct device *dev,
 				    enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcmp_it8xxx2_config *const config = dev->config;
 
 	if (chan != SENSOR_CHAN_VOLTAGE) {
@@ -274,6 +280,8 @@ static void vcmp_it8xxx2_isr(const struct device *dev)
 
 static int vcmp_it8xxx2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcmp_it8xxx2_config *const config = dev->config;
 	struct vcmp_it8xxx2_data *const data = dev->data;
 	volatile uint8_t *reg_vcmpxctl = config->reg_vcmpxctl;
