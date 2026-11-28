@@ -910,11 +910,13 @@
 			/* Chip select GPIOs for reg 0 through 9. Children at
 			 * higher reg values, including MIPI DBI ones, take
 			 * the controller's native chip select instead.
+			 * Children's own GPIOs start at pin 10 so that none of
+			 * them doubles as another device's chip select.
 			 */
-			cs-gpios = <&test_gpio 0 0 &test_gpio 0 1 &test_gpio 0 2
-				    &test_gpio 0 3 &test_gpio 0 4 &test_gpio 0 5
-				    &test_gpio 0 6 &test_gpio 0 7 &test_gpio 0 8
-				    &test_gpio 0 9>;
+			cs-gpios = <&test_gpio 0 0 &test_gpio 1 0 &test_gpio 2 0
+				    &test_gpio 3 0 &test_gpio 4 0 &test_gpio 5 0
+				    &test_gpio 6 0 &test_gpio 7 0 &test_gpio 8 0
+				    &test_gpio 9 0>;
 			status = "okay";
 
 			test_led_strip_0: lpd8806@0 {
@@ -933,7 +935,7 @@
 				spi-max-frequency = <30000000>;
 				width = <320>;
 				height = <240>;
-				reset-gpios = <&test_gpio 0 0>;
+				reset-gpios = <&test_gpio 10 0>;
 				x-offset = <0>;
 				y-offset = <0>;
 				rotation = <180>;
@@ -972,9 +974,9 @@
 				spi-max-frequency = <2000000>;
 				width = <128>;
 				height = <128>;
-				extcomin-gpios = <&test_gpio 0 0>;
+				extcomin-gpios = <&test_gpio 10 0>;
 				extcomin-frequency = <60>;
-				disp-en-gpios = <&test_gpio 0 0>;
+				disp-en-gpios = <&test_gpio 11 0>;
 			};
 
 			test_max7219: max7219@8 {
@@ -992,8 +994,8 @@
 				spi-max-frequency = <10000000>;
 				width = <1872>;
 				height = <1404>;
-				busy-gpios = <&test_gpio 0 0>;
-				reset-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 10 0>;
+				reset-gpios = <&test_gpio 11 0>;
 				vcom-mv = <1400>;
 				initial-refresh-waveform = <0>;
 				refresh-waveform = <2>;
@@ -1007,7 +1009,7 @@
 				spi-cpha;
 				width = <240>;
 				height = <320>;
-				reset-gpios = <&test_gpio 0 1>;
+				reset-gpios = <&test_gpio 10 1>;
 				source-timing = [0c];
 				gate-timing = [07 04];
 				inversion-control = [01];
@@ -1035,8 +1037,8 @@
 				spi-max-frequency = <2000000>;
 				width = <176>;
 				height = <176>;
-				disp-gpios = <&test_gpio 2 0>;
-				extcomin-gpios = <&test_gpio 3 0>;
+				disp-gpios = <&test_gpio 10 0>;
+				extcomin-gpios = <&test_gpio 11 0>;
 				extcomin-frequency = <60>;
 			};
 
@@ -1046,10 +1048,10 @@
 				spi-max-frequency = <2000000>;
 				width = <32>;
 				height = <16>;
-				pa-gpios = <&test_gpio 4 0>;
-				pb-gpios = <&test_gpio 5 0>;
-				pe-gpios = <&test_gpio 6 0>;
-				plat-gpios = <&test_gpio 7 0>;
+				pa-gpios = <&test_gpio 10 0>;
+				pb-gpios = <&test_gpio 11 0>;
+				pe-gpios = <&test_gpio 12 0>;
+				plat-gpios = <&test_gpio 13 0>;
 			};
 		};
 
