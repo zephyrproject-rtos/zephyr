@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
 #include <sys/types.h>
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/internal/mm.h>
 #include <zephyr/net/ethernet.h>
 #include <ethernet/eth_stats.h>
 #include <zephyr/drivers/pcie/pcie.h>
@@ -102,7 +103,7 @@ static int e1000_tx(struct e1000_dev *dev, void *buf, size_t len)
 {
 	hexdump(buf, len, "%zu byte(s)", len);
 
-	dev->tx[dev->next_tx_desc].addr = POINTER_TO_UINT(buf);
+	dev->tx[dev->next_tx_desc].addr = k_mem_phys_addr(buf);
 	dev->tx[dev->next_tx_desc].len = len;
 	dev->tx[dev->next_tx_desc].cmd = TDESC_EOP | TDESC_RS;
 	dev->tx[dev->next_tx_desc].sta = 0;
@@ -149,7 +150,7 @@ static struct net_pkt *e1000_rx(struct e1000_dev *dev)
 		return NULL;
 	}
 
-	buf = INT_TO_POINTER((uint32_t)dev->rx[dev->next_rx_desc].addr);
+	buf = dev->rxb[dev->next_rx_desc];
 	len = dev->rx[dev->next_rx_desc].len - 4;
 
 	if (len <= 0) {
@@ -214,6 +215,8 @@ int e1000_probe(const struct device *ddev)
 	struct e1000_dev *dev = ddev->data;
 	uint32_t ral, rah;
 	struct pcie_bar mbar;
+	uint64_t tx_addr = k_mem_phys_addr((void *)dev->tx);
+	uint64_t rx_addr = k_mem_phys_addr((void *)dev->rx);
 
 	if (dev->pcie->bdf == PCIE_BDF_NONE) {
 		return -ENODEV;
@@ -228,8 +231,8 @@ int e1000_probe(const struct device *ddev)
 
 	/* Setup TX descriptors */
 
-	iow32(dev, TDBAL, (uint32_t)POINTER_TO_UINT(&dev->tx[0]));
-	iow32(dev, TDBAH, (uint32_t)((POINTER_TO_UINT(&dev->tx[0]) >> 16) >> 16));
+	iow32(dev, TDBAL, (uint32_t)tx_addr);
+	iow32(dev, TDBAH, (uint32_t)(tx_addr >> 32));
 	iow32(dev, TDLEN, (uint32_t)(CONFIG_ETH_E1000_TX_QUEUE_SIZE * sizeof(struct e1000_tx)));
 
 	iow32(dev, TDH, 0);
@@ -241,12 +244,12 @@ int e1000_probe(const struct device *ddev)
 	/* Setup RX descriptors */
 
 	for (int i = 0; i < CONFIG_ETH_E1000_RX_QUEUE_SIZE; i++) {
-		dev->rx[i].addr = POINTER_TO_UINT(dev->rxb[i]);
+		dev->rx[i].addr = k_mem_phys_addr(dev->rxb[i]);
 		dev->rx[i].len = sizeof(dev->rxb[i]);
 	}
 
-	iow32(dev, RDBAL, (uint32_t)POINTER_TO_UINT(&dev->rx[0]));
-	iow32(dev, RDBAH, (uint32_t)((POINTER_TO_UINT(&dev->rx[0]) >> 16) >> 16));
+	iow32(dev, RDBAL, (uint32_t)rx_addr);
+	iow32(dev, RDBAH, (uint32_t)(rx_addr >> 32));
 	iow32(dev, RDLEN, (uint32_t)(CONFIG_ETH_E1000_RX_QUEUE_SIZE * sizeof(struct e1000_rx)));
 
 	iow32(dev, RDH, 0);
