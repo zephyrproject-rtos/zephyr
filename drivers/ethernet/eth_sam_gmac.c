@@ -1802,7 +1802,8 @@ static void eth_iface_init(struct net_if *iface)
 	for (i = 0; i < CONFIG_NET_TC_RX_COUNT; ++i) {
 		gmac->GMAC_ST1RPQ[i] =
 			GMAC_ST1RPQ_DSTCM(i) |
-			GMAC_ST1RPQ_QNB(CONFIG_ETH_SAM_GMAC_FORCED_QUEUE);
+			GMAC_ST1RPQ_QNB(CONFIG_ETH_SAM_GMAC_FORCED_QUEUE) |
+			GMAC_ST1RPQ_DSTCE;
 	}
 #elif GMAC_ACTIVE_QUEUE_NUM == NET_TC_RX_COUNT
 	/* If TC configuration is compatible with HW configuration, setup the
@@ -1810,7 +1811,8 @@ static void eth_iface_init(struct net_if *iface)
 	 * Map them 1:1 - TC 0 -> Queue 0, TC 1 -> Queue 1 etc.
 	 */
 	for (i = 0; i < CONFIG_NET_TC_RX_COUNT; ++i) {
-		gmac->GMAC_ST1RPQ[i] = GMAC_ST1RPQ_DSTCM(i) | GMAC_ST1RPQ_QNB(i);
+		gmac->GMAC_ST1RPQ[i] = GMAC_ST1RPQ_DSTCM(i) | GMAC_ST1RPQ_QNB(i) |
+				       GMAC_ST1RPQ_DSTCE;
 	}
 #elif defined(CONFIG_NET_VLAN)
 	/* If VLAN is enabled, route packets according to VLAN priority */
