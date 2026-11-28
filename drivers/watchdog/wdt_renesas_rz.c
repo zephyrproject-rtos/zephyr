@@ -197,6 +197,8 @@ static int wdt_rz_timeout_calculate(const struct device *dev, const struct wdt_t
 
 static int wdt_rz_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_rz_config *cfg = dev->config;
 	struct wdt_rz_data *data = dev->data;
 	int ret = 0;
@@ -256,6 +258,8 @@ end:
 
 static int wdt_rz_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_rz_data *data = dev->data;
 
 	if (!atomic_test_bit(&data->device_state, WDT_RZ_ATOMIC_ENABLE)) {
@@ -269,6 +273,8 @@ static int wdt_rz_disable(const struct device *dev)
 
 static int wdt_rz_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_rz_data *data = dev->data;
 	int ret = 0;
 
@@ -306,6 +312,8 @@ end:
 
 static int wdt_rz_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_rz_config *cfg = dev->config;
 	struct wdt_rz_data *data = dev->data;
 
@@ -340,6 +348,8 @@ void wdt_rz_callback(wdt_callback_args_t *p_args)
 
 static void wdt_rz_isr_adapter(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_rz_config *cfg = dev->config;
 	struct wdt_rz_data *data = dev->data;
 
