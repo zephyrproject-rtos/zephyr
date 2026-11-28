@@ -60,6 +60,8 @@ static const struct device *first_wdt_dev;
 
 static int wdt_xilinx_axi_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xilinx_wdt_axi_config *config = dev->config;
 	struct xilinx_wdt_axi_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -91,6 +93,8 @@ out:
 
 static int wdt_xilinx_axi_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xilinx_wdt_axi_config *config = dev->config;
 	struct xilinx_wdt_axi_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -119,6 +123,8 @@ out:
 static int wdt_xilinx_axi_install_timeout(const struct device *dev,
 					  const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xilinx_wdt_axi_config *config = dev->config;
 	struct xilinx_wdt_axi_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -173,6 +179,8 @@ out:
 
 static int wdt_xilinx_axi_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xilinx_wdt_axi_config *config = dev->config;
 	struct xilinx_wdt_axi_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
