@@ -91,6 +91,17 @@ config FS_FATFS_TINY
 	  avoids reloading the shared window for small or unaligned file
 	  reads and writes.
 
+config FS_FATFS_TRUNCATE_FILL_SIZE
+	int "Zero buffer size used when truncate grows a file"
+	default 4
+	range 1 4096
+	depends on !FS_FATFS_READ_ONLY
+	help
+	  Size in bytes of the zero buffer used to fill a file when
+	  fs_truncate() grows it. The buffer is allocated on the stack.
+	  Larger values reduce the number of write calls. Values that are
+	  a multiple of the sector size allow whole-sector writes.
+
 config FS_FATFS_NUM_DIRS
 	int "Maximum number of opened directories"
 	default 4
