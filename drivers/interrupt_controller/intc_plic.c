@@ -521,6 +521,8 @@ static ALWAYS_INLINE uint16_t *get_irq_hit_count_total(const struct device *dev,
 
 static void plic_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct plic_config *config = dev->config;
 	mem_addr_t claim_complete_addr = get_claim_complete_addr(dev);
 	const struct _isr_table_entry *ite;
@@ -635,6 +637,8 @@ static void plic_irq_handler(const struct device *dev)
  */
 static int plic_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct plic_config *config = dev->config;
 	mem_addr_t en_addr, thres_prio_addr;
 #if !defined(CONFIG_PLIC_WARM_BOOT)
