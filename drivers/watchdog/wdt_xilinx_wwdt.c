@@ -53,6 +53,8 @@ struct xilinx_wwdt_data {
 
 static int wdt_xilinx_wwdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xilinx_wwdt_data *data = dev->data;
 	mm_reg_t reg = DEVICE_MMIO_GET(dev);
 	uint32_t reg_value;
@@ -89,6 +91,8 @@ out:
 static int wdt_xilinx_wwdt_install_timeout(const struct device *dev,
 					   const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xilinx_wwdt_config *config = dev->config;
 	struct xilinx_wwdt_data *data = dev->data;
 	mm_reg_t reg = DEVICE_MMIO_GET(dev);
@@ -163,6 +167,8 @@ out:
 
 static int wdt_xilinx_wwdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xilinx_wwdt_data *data = dev->data;
 	mm_reg_t reg = DEVICE_MMIO_GET(dev);
 	uint32_t control_status_reg;
@@ -200,6 +206,8 @@ out:
 
 static int wdt_xilinx_wwdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xilinx_wwdt_data *data = dev->data;
 	mm_reg_t reg = DEVICE_MMIO_GET(dev);
 	uint32_t is_wwdt_enable;
