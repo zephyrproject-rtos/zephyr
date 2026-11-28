@@ -78,6 +78,8 @@ struct ifx_xmc4_i2c_config {
 
 static int ifx_xmc4_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 
@@ -131,6 +133,8 @@ static int ifx_xmc4_i2c_configure(const struct device *dev, uint32_t dev_config)
 
 static int ifx_xmc4_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 
@@ -161,6 +165,8 @@ static int ifx_xmc4_i2c_msg_validate(struct i2c_msg *msg, uint8_t num_msgs)
 static int ifx_xmc4_i2c_transfer(const struct device *dev, struct i2c_msg *msg, uint8_t num_msgs,
 				 uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 	XMC_I2C_CH_CMD_t cmd_type;
@@ -281,6 +287,8 @@ static int ifx_xmc4_i2c_transfer(const struct device *dev, struct i2c_msg *msg, 
 
 static int ifx_xmc4_i2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 	int ret;
@@ -302,6 +310,8 @@ static int ifx_xmc4_i2c_init(const struct device *dev)
 
 static int ifx_xmc4_i2c_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 	uint32_t bitrate_cfg;
@@ -348,6 +358,8 @@ static int ifx_xmc4_i2c_target_register(const struct device *dev, struct i2c_tar
 
 static int ifx_xmc4_i2c_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 
@@ -367,6 +379,8 @@ static int ifx_xmc4_i2c_target_unregister(const struct device *dev, struct i2c_t
 
 static void i2c_xmc4_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_xmc4_i2c_data *data = dev->data;
 	const struct ifx_xmc4_i2c_config *config = dev->config;
 	const struct i2c_target_callbacks *callbacks = data->p_target_config->callbacks;

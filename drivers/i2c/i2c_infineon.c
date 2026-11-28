@@ -168,6 +168,8 @@ static void ifx_controller_event_handler(void *callback_arg, cyhal_i2c_event_t e
 
 static int ifx_cat1_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	cy_rslt_t rslt;
 	int ret;
@@ -219,6 +221,8 @@ static int ifx_cat1_i2c_configure(const struct device *dev, uint32_t dev_config)
 
 static int ifx_cat1_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	uint32_t config;
 
@@ -256,6 +260,8 @@ static int ifx_cat1_i2c_msg_validate(struct i2c_msg *msg, uint8_t num_msgs)
 static int ifx_cat1_i2c_transfer(const struct device *dev, struct i2c_msg *msg, uint8_t num_msgs,
 				 uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	cy_rslt_t rslt = CY_RSLT_SUCCESS;
 	int ret;
@@ -349,6 +355,8 @@ static int ifx_cat1_i2c_transfer(const struct device *dev, struct i2c_msg *msg, 
 
 static int ifx_cat1_i2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	const struct ifx_cat1_i2c_config *config = dev->config;
 	cy_rslt_t result;
@@ -419,6 +427,8 @@ static int ifx_cat1_i2c_init(const struct device *dev)
 
 static int ifx_cat1_i2c_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = (struct ifx_cat1_i2c_data *)dev->data;
 	const struct ifx_cat1_i2c_config *config = dev->config;
 
@@ -450,6 +460,8 @@ static int ifx_cat1_i2c_target_register(const struct device *dev, struct i2c_tar
 
 static int ifx_cat1_i2c_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = (struct ifx_cat1_i2c_data *)dev->data;
 	const struct ifx_cat1_i2c_config *config = dev->config;
 
