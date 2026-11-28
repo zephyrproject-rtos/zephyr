@@ -274,6 +274,8 @@ static int i2c_rts5912_recover_bus(const struct device *dev)
 
 static int i2c_rts5912_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_rts5912_config *const config = dev->config;
 	int ret = 0;
 

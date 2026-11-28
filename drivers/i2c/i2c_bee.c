@@ -270,6 +270,8 @@ static void i2c_bee_complete(const struct device *dev, int result)
 static int i2c_bee_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			    uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bee_config *cfg = dev->config;
 	I2C_TypeDef *i2c = (I2C_TypeDef *)cfg->reg;
@@ -322,6 +324,8 @@ static void i2c_bee_timeout(struct k_timer *timer)
 static int i2c_bee_transfer_cb(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr, i2c_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bee_config *cfg = dev->config;
 
@@ -406,6 +410,8 @@ static int i2c_bee_do_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_bee_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	int err;
 
@@ -430,6 +436,8 @@ static int i2c_bee_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_bee_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 
 	*dev_config = data->dev_config;
@@ -505,6 +513,8 @@ static void i2c_bee_target_isr(const struct device *dev)
 
 static int i2c_bee_target_register(const struct device *dev, struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bee_config *cfg = dev->config;
 	I2C_TypeDef *i2c = cfg->reg;
@@ -562,6 +572,8 @@ static int i2c_bee_target_register(const struct device *dev, struct i2c_target_c
 
 static int i2c_bee_target_unregister(const struct device *dev, struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bee_config *cfg = dev->config;
 	I2C_TypeDef *i2c = cfg->reg;
@@ -645,6 +657,8 @@ static int i2c_bee_bitbang_get_sda(void *io_context)
 
 static int i2c_bee_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_bee_config *cfg = dev->config;
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bitbang_io bitbang_io = {
@@ -704,6 +718,8 @@ static int i2c_bee_recover_bus(const struct device *dev)
 
 static void i2c_bee_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bee_config *cfg = dev->config;
 	I2C_TypeDef *i2c = cfg->reg;
@@ -741,6 +757,8 @@ static void i2c_bee_isr(const struct device *dev)
 
 static int i2c_bee_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bee_data *data = dev->data;
 	const struct i2c_bee_config *cfg = dev->config;
 	uint32_t bitrate_cfg;
