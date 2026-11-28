@@ -261,6 +261,8 @@ static void uart_esp32_pm_policy_state_lock_put(const struct device *dev, uint8_
 
 static int uart_esp32_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	int inout_rd_len = 1;
 
@@ -275,6 +277,8 @@ static int uart_esp32_poll_in(const struct device *dev, unsigned char *p_char)
 
 static void uart_esp32_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	uint32_t written;
 
@@ -299,6 +303,8 @@ static void uart_esp32_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_esp32_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	unsigned int key = irq_lock();
 	uint32_t raw_mask = uart_hal_get_intraw_mask(&data->hal) &
@@ -366,6 +372,8 @@ static uint32_t uart_esp32_get_standard_baud(uint32_t calc_baud)
 
 static int uart_esp32_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	uart_parity_t parity;
 	uart_stop_bits_t stop_bit;
@@ -451,6 +459,8 @@ static int uart_esp32_config_get(const struct device *dev, struct uart_config *c
 
 static int uart_esp32_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_esp32_config *config = dev->config;
 	struct uart_esp32_data *data = dev->data;
 	soc_module_clk_t src_clk;
@@ -600,6 +610,8 @@ static int uart_esp32_configure(const struct device *dev, const struct uart_conf
 
 static int uart_esp32_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	uint32_t written = 0;
 
@@ -613,6 +625,8 @@ static int uart_esp32_fifo_fill(const struct device *dev, const uint8_t *tx_data
 
 static int uart_esp32_fifo_read(const struct device *dev, uint8_t *rx_data, const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	const int num_rx = uart_hal_get_rxfifo_len(&data->hal);
 	int read = MIN(len, num_rx);
@@ -627,6 +641,8 @@ static int uart_esp32_fifo_read(const struct device *dev, uint8_t *rx_data, cons
 
 static void uart_esp32_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 #ifdef CONFIG_PM
@@ -639,6 +655,8 @@ static void uart_esp32_irq_tx_enable(const struct device *dev)
 
 static void uart_esp32_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	uart_hal_disable_intr_mask(&data->hal, UART_INTR_TXFIFO_EMPTY);
@@ -668,6 +686,8 @@ static void uart_esp32_irq_tx_disable(const struct device *dev)
 
 static int uart_esp32_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	return (uart_hal_get_txfifo_len(&data->hal) > 0 &&
@@ -676,6 +696,8 @@ static int uart_esp32_irq_tx_ready(const struct device *dev)
 
 static int uart_esp32_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	return uart_hal_is_tx_idle(&data->hal);
@@ -683,6 +705,8 @@ static int uart_esp32_irq_tx_complete(const struct device *dev)
 
 static int uart_esp32_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	return (uart_hal_get_rxfifo_len(&data->hal) > 0);
@@ -690,6 +714,8 @@ static int uart_esp32_irq_rx_ready(const struct device *dev)
 
 static void uart_esp32_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	uart_hal_ena_intr_mask(&data->hal, UART_ESP32_ERR_INTR_MASK);
@@ -697,6 +723,8 @@ static void uart_esp32_irq_err_enable(const struct device *dev)
 
 static void uart_esp32_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	uart_hal_disable_intr_mask(&data->hal, UART_ESP32_ERR_INTR_MASK);
@@ -704,6 +732,8 @@ static void uart_esp32_irq_err_disable(const struct device *dev)
 
 static int uart_esp32_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	/* Data ready or error-only interrupt (e.g. framing error with no data ready). */
@@ -714,6 +744,8 @@ static int uart_esp32_irq_is_pending(const struct device *dev)
 
 static void uart_esp32_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	uart_hal_clr_intsts_mask(&data->hal, UART_INTR_RXFIFO_FULL);
@@ -724,6 +756,8 @@ static void uart_esp32_irq_update(const struct device *dev)
 static void uart_esp32_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	data->irq_cb = cb;
@@ -794,6 +828,8 @@ static inline void uart_esp32_async_timer_start(struct k_work_delayable *work, i
 
 static void uart_esp32_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	uart_hal_clr_intsts_mask(&data->hal, UART_INTR_RXFIFO_FULL);
@@ -807,6 +843,8 @@ static void uart_esp32_irq_rx_enable(const struct device *dev)
 
 static void uart_esp32_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	uart_hal_disable_intr_mask(&data->hal, UART_INTR_RXFIFO_FULL);
@@ -1096,6 +1134,8 @@ static void IRAM_ATTR uart_esp32_dma_tx_done(const struct device *dma_dev, void 
 
 static int uart_esp32_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_esp32_config *config = dev->config;
 	struct uart_esp32_data *data = dev->data;
 	struct dma_status dma_status = {0};
@@ -1318,6 +1358,8 @@ static void uart_esp32_async_rx_timeout(struct k_work *work)
 static int uart_esp32_async_callback_set(const struct device *dev, uart_callback_t callback,
 					 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 
 	if (!callback) {
@@ -1359,6 +1401,8 @@ static bool uart_esp32_tx_dma_capable(const uint8_t *buf)
 static int uart_esp32_async_tx(const struct device *dev, const uint8_t *buf, size_t len,
 			       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_esp32_config *config = dev->config;
 	struct uart_esp32_data *data = dev->data;
 	struct dma_status dma_status = {0};
@@ -1458,6 +1502,8 @@ unlock:
 static int uart_esp32_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 				      int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_esp32_config *config = dev->config;
 	struct uart_esp32_data *data = dev->data;
 	struct dma_config dma_cfg = {0};
@@ -1589,6 +1635,8 @@ unlock:
 
 static int uart_esp32_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	unsigned int key;
 	int err = 0;
@@ -1613,6 +1661,8 @@ static int uart_esp32_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, s
 
 static int uart_esp32_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_esp32_data *data = dev->data;
 	unsigned int key = irq_lock();
 	int err = 0;
@@ -1701,6 +1751,8 @@ static void uart_esp32_uhci_hw_init(const struct device *dev)
 
 static int uart_esp32_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_esp32_config *config = dev->config;
 	int ret;
 
@@ -1750,6 +1802,8 @@ static int uart_esp32_pm_action(const struct device *dev, enum pm_device_action 
 
 static int uart_esp32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct uart_esp32_data *data = dev->data;
 	const struct uart_esp32_config *config = dev->config;
