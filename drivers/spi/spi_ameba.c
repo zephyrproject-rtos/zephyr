@@ -907,6 +907,8 @@ end:
 
 static int spi_ameba_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ameba_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -1057,6 +1059,8 @@ static int spi_ameba_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_SPI_AMEBA_DMA
 	struct spi_ameba_data *data = dev->data;
 
@@ -1074,6 +1078,8 @@ static int spi_ameba_transceive_async(const struct device *dev, const struct spi
 				      const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
