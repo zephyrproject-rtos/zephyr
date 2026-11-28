@@ -177,6 +177,8 @@ static void apds9306_worker(struct k_work *p_work)
 static int apds9306_attr_set(const struct device *dev, enum sensor_channel channel,
 			     enum sensor_attribute attribute, const struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t reg;
 	uint8_t mask;
 	uint8_t temp;
@@ -232,6 +234,8 @@ static int apds9306_attr_set(const struct device *dev, enum sensor_channel chann
 static int apds9306_attr_get(const struct device *dev, enum sensor_channel channel,
 			     enum sensor_attribute attribute, struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct apds9306_data *data = dev->data;
 
 	if ((channel != SENSOR_CHAN_ALL) && (channel != SENSOR_CHAN_LIGHT)) {
@@ -256,6 +260,8 @@ static int apds9306_attr_get(const struct device *dev, enum sensor_channel chann
 
 static int apds9306_sample_fetch(const struct device *dev, enum sensor_channel channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t delay;
 	struct apds9306_data *data = dev->data;
 
@@ -289,6 +295,8 @@ static int apds9306_sample_fetch(const struct device *dev, enum sensor_channel c
 static int apds9306_channel_get(const struct device *dev, enum sensor_channel channel,
 				struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct apds9306_data *data = dev->data;
 
 	switch (channel) {
@@ -356,6 +364,8 @@ static int apds9306_sensor_setup(const struct device *dev)
 
 static int apds9306_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t value;
 	const struct apds9306_config *config = dev->config;
 	struct apds9306_data *data = dev->data;
