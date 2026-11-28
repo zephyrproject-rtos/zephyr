@@ -548,11 +548,15 @@ static int spi_rz_transceive_sync(const struct device *dev, const struct spi_con
 				  const struct spi_buf_set *tx_bufs,
 				  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_spi, renesas_rz_spi_b);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
 static int spi_rz_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_spi, renesas_rz_spi_b);
+
 	struct spi_rz_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -566,6 +570,8 @@ static int spi_rz_transceive_async(const struct device *dev, const struct spi_co
 				   const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				   void *userdata)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_spi, renesas_rz_spi_b);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
@@ -657,6 +663,8 @@ static void spi_rz_iodev_complete(const struct device *dev, int status)
 
 static void spi_rz_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_spi, renesas_rz_spi_b);
+
 	struct spi_rz_data *data = dev->data;
 	struct spi_rtio *rtio_ctx = data->rtio_ctx;
 	int ret;
