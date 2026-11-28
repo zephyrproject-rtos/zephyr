@@ -429,6 +429,8 @@ static int rf2xx_cca(const struct device *dev)
 
 static int rf2xx_set_channel(const struct device *dev, uint16_t channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rf2xx_context *ctx = dev->data;
 	uint8_t reg;
 
@@ -466,6 +468,8 @@ static int rf2xx_set_channel(const struct device *dev, uint16_t channel)
 
 static int rf2xx_set_txpower(const struct device *dev, int16_t dbm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rf2xx_config *conf = dev->config;
 	struct rf2xx_context *ctx = dev->data;
 	float min, max, step;
@@ -606,6 +610,8 @@ static int rf2xx_filter(const struct device *dev,
 			bool set, enum ieee802154_filter_type type,
 			const struct ieee802154_filter *filter)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Applying filter %u", type);
 
 	if (type == IEEE802154_FILTER_TYPE_IEEE_ADDR) {
@@ -648,6 +654,8 @@ static int rf2xx_tx(const struct device *dev,
 		    struct net_pkt *pkt,
 		    struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(pkt);
 
 	struct rf2xx_context *ctx = dev->data;
@@ -727,6 +735,8 @@ static int rf2xx_tx(const struct device *dev,
 
 static int rf2xx_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rf2xx_config *conf = dev->config;
 
 	LOG_DBG("Start");
@@ -742,6 +752,8 @@ static int rf2xx_start(const struct device *dev)
 
 static int rf2xx_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rf2xx_config *conf = dev->config;
 
 	LOG_DBG("Stop");
@@ -802,6 +814,8 @@ int rf2xx_configure(const struct device *dev,
 		    enum ieee802154_config_type type,
 		    const struct ieee802154_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = -EINVAL;
 
 	LOG_DBG("Configure %d", type);
@@ -830,6 +844,8 @@ int rf2xx_configure(const struct device *dev,
 static int rf2xx_attr_get(const struct device *dev, enum ieee802154_attr attr,
 			   struct ieee802154_attr_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rf2xx_context *ctx = dev->data;
 
 	switch (attr) {
@@ -1051,6 +1067,9 @@ static int rf2xx_init(const struct device *dev)
 static void rf2xx_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rf2xx_context *ctx = dev->data;
 	uint8_t *mac = get_mac(dev);
 
