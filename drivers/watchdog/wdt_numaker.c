@@ -67,6 +67,8 @@ static uint32_t wdt_numaker_calc_ms(const struct device *dev, const uint32_t tou
 static int wdt_numaker_install_timeout(const struct device *dev,
 					const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_numaker_data *data = dev->data;
 
 	if (data->setup_done) {
@@ -117,6 +119,8 @@ static int wdt_numaker_install_timeout(const struct device *dev,
 
 static int wdt_numaker_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_numaker_data *data = dev->data;
 	const struct wdt_numaker_config *config = dev->config;
 
@@ -141,6 +145,8 @@ static int wdt_numaker_disable(const struct device *dev)
 
 static int wdt_numaker_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_numaker_data *data = dev->data;
 	const struct wdt_numaker_config *cfg = dev->config;
 	WDT_T *wdt_base = cfg->wdt_base;
@@ -192,6 +198,8 @@ static int wdt_numaker_setup(const struct device *dev, uint8_t options)
 
 static int wdt_numaker_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_numaker_data *data = dev->data;
 	const struct wdt_numaker_config *config = dev->config;
 
@@ -211,6 +219,8 @@ static int wdt_numaker_feed(const struct device *dev, int channel_id)
 
 static void wdt_numaker_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_numaker_data *data = dev->data;
 	const struct wdt_numaker_config *cfg = dev->config;
 	WDT_T *wdt_base = cfg->wdt_base;
@@ -235,6 +245,8 @@ static DEVICE_API(wdt, wdt_numaker_api) = {
 
 static int wdt_numaker_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_numaker_config *cfg = dev->config;
 	struct numicro_scc_subsys scc_subsys;
 	int err;
