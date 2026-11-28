@@ -139,6 +139,8 @@ static void wch_i2c_handle_rxne(const struct device *dev)
 
 static void i2c_wch_event_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_wch_config *config = dev->config;
 	struct i2c_wch_data *data = dev->data;
 	I2C_TypeDef *regs = config->regs;
@@ -160,6 +162,8 @@ static void i2c_wch_event_isr(const struct device *dev)
 
 static void i2c_wch_error_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_wch_config *config = dev->config;
 	struct i2c_wch_data *data = dev->data;
 	I2C_TypeDef *regs = config->regs;
@@ -310,6 +314,8 @@ static int wch_i2c_configure_timing(I2C_TypeDef *regs, uint32_t clock_rate,
 
 static int i2c_wch_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_wch_config *config = dev->config;
 	I2C_TypeDef *regs = config->regs;
 	clock_control_subsys_t clk_sys;
@@ -344,6 +350,8 @@ static int i2c_wch_configure(const struct device *dev, uint32_t dev_config)
 static int i2c_wch_transfer(const struct device *dev, struct i2c_msg *msg,
 			    uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	for (uint8_t i = 1; i < num_msgs; i++) {
@@ -369,6 +377,8 @@ static int i2c_wch_transfer(const struct device *dev, struct i2c_msg *msg,
 
 static int i2c_wch_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_wch_config *config = dev->config;
 	struct i2c_wch_data *data = dev->data;
 	clock_control_subsys_t clk_sys;
