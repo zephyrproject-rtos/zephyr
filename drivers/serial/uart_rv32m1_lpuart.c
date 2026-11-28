@@ -39,6 +39,8 @@ struct rv32m1_lpuart_data {
 
 static int rv32m1_lpuart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t flags = LPUART_GetStatusFlags(config->base);
 	int ret = -1;
@@ -53,6 +55,8 @@ static int rv32m1_lpuart_poll_in(const struct device *dev, unsigned char *c)
 
 static void rv32m1_lpuart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 
 	while (!(LPUART_GetStatusFlags(config->base)
@@ -64,6 +68,8 @@ static void rv32m1_lpuart_poll_out(const struct device *dev, unsigned char c)
 
 static int rv32m1_lpuart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t flags = LPUART_GetStatusFlags(config->base);
 	int err = 0;
@@ -92,6 +98,8 @@ static int rv32m1_lpuart_fifo_fill(const struct device *dev,
 				   const uint8_t *tx_data,
 				   int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	int num_tx = 0U;
 
@@ -108,6 +116,8 @@ static int rv32m1_lpuart_fifo_fill(const struct device *dev,
 static int rv32m1_lpuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 				   const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	int num_rx = 0U;
 
@@ -123,6 +133,8 @@ static int rv32m1_lpuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void rv32m1_lpuart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_TxDataRegEmptyInterruptEnable;
 
@@ -131,6 +143,8 @@ static void rv32m1_lpuart_irq_tx_enable(const struct device *dev)
 
 static void rv32m1_lpuart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_TxDataRegEmptyInterruptEnable;
 
@@ -139,6 +153,8 @@ static void rv32m1_lpuart_irq_tx_disable(const struct device *dev)
 
 static int rv32m1_lpuart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t flags = LPUART_GetStatusFlags(config->base);
 
@@ -147,6 +163,8 @@ static int rv32m1_lpuart_irq_tx_complete(const struct device *dev)
 
 static int rv32m1_lpuart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_TxDataRegEmptyInterruptEnable;
 
@@ -156,6 +174,8 @@ static int rv32m1_lpuart_irq_tx_ready(const struct device *dev)
 
 static void rv32m1_lpuart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_RxDataRegFullInterruptEnable;
 
@@ -164,6 +184,8 @@ static void rv32m1_lpuart_irq_rx_enable(const struct device *dev)
 
 static void rv32m1_lpuart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_RxDataRegFullInterruptEnable;
 
@@ -172,6 +194,8 @@ static void rv32m1_lpuart_irq_rx_disable(const struct device *dev)
 
 static int rv32m1_lpuart_irq_rx_full(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t flags = LPUART_GetStatusFlags(config->base);
 
@@ -189,6 +213,8 @@ static int rv32m1_lpuart_irq_rx_pending(const struct device *dev)
 
 static void rv32m1_lpuart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_NoiseErrorInterruptEnable |
 			kLPUART_FramingErrorInterruptEnable |
@@ -199,6 +225,8 @@ static void rv32m1_lpuart_irq_err_enable(const struct device *dev)
 
 static void rv32m1_lpuart_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	uint32_t mask = kLPUART_NoiseErrorInterruptEnable |
 			kLPUART_FramingErrorInterruptEnable |
@@ -209,6 +237,8 @@ static void rv32m1_lpuart_irq_err_disable(const struct device *dev)
 
 static int rv32m1_lpuart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (rv32m1_lpuart_irq_tx_ready(dev)
 		|| rv32m1_lpuart_irq_rx_pending(dev));
 }
@@ -217,6 +247,8 @@ static void rv32m1_lpuart_irq_callback_set(const struct device *dev,
 					   uart_irq_callback_user_data_t cb,
 					   void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rv32m1_lpuart_data *data = dev->data;
 
 	data->callback = cb;
@@ -225,6 +257,8 @@ static void rv32m1_lpuart_irq_callback_set(const struct device *dev,
 
 static void rv32m1_lpuart_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rv32m1_lpuart_data *data = dev->data;
 
 	if (data->callback) {
@@ -235,6 +269,8 @@ static void rv32m1_lpuart_isr(const struct device *dev)
 
 static int rv32m1_lpuart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpuart_config *config = dev->config;
 	lpuart_config_t uart_config;
 	uint32_t clock_freq;
