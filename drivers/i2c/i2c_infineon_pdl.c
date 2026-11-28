@@ -610,6 +610,8 @@ static int i2c_infineon_set_peri_divider(const struct device *dev, uint32_t freq
  */
 static int i2c_infineon_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_infineon_data *data = dev->data;
 	const struct i2c_infineon_config *config = dev->config;
 	cy_en_scb_i2c_status_t rslt;
@@ -763,6 +765,8 @@ static int i2c_infineon_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_infineon_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_infineon_data *data = dev->data;
 	uint32_t config;
 
@@ -1003,6 +1007,8 @@ static int i2c_infineon_controller_transfer_async(const struct device *dev, uint
 static int i2c_infineon_transfer(const struct device *dev, struct i2c_msg *msg, uint8_t num_msgs,
 				 uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_msg *tx_msg;
 	struct i2c_msg *rx_msg;
 	struct i2c_infineon_data *data = dev->data;
@@ -1179,6 +1185,8 @@ out:
 
 static int i2c_infineon_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_infineon_data *data = dev->data;
 	const struct i2c_infineon_config *config = dev->config;
 	int ret;
@@ -1325,6 +1333,8 @@ static void i2c_infineon_free(const struct device *dev)
 
 static int i2c_infineon_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_infineon_data *data = (struct i2c_infineon_data *)dev->data;
 
 	if (!cfg) {
@@ -1355,6 +1365,8 @@ static int i2c_infineon_target_register(const struct device *dev, struct i2c_tar
 
 static int i2c_infineon_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_infineon_data *data = (struct i2c_infineon_data *)dev->data;
 	const struct i2c_infineon_config *const config = dev->config;
 	int ret;
@@ -1406,6 +1418,8 @@ static int i2c_infineon_target_unregister(const struct device *dev, struct i2c_t
  */
 static void i2c_infineon_isr_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_infineon_data *data = (struct i2c_infineon_data *)dev->data;
 	const struct i2c_infineon_config *const config = dev->config;
 
@@ -1463,6 +1477,8 @@ static int i2c_infineon_bitbang_get_sda(void *io_context)
 
 static int i2c_infineon_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_infineon_config *config = dev->config;
 	struct i2c_infineon_data *data = dev->data;
 	struct i2c_bitbang bitbang_ctx;
