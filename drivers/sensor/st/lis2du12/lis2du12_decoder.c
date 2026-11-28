@@ -122,11 +122,20 @@ static int lis2du12_decoder_decode(const uint8_t *buffer, struct sensor_chan_spe
 	}
 }
 
-SENSOR_DECODER_API_DT_DEFINE() = {
-	.get_frame_count = lis2du12_decoder_get_frame_count,
-	.get_size_info = lis2du12_decoder_get_size_info,
-	.decode = lis2du12_decoder_decode,
-};
+#define LIS2DU12_DECODER_API                                                                       \
+	{                                                                                          \
+		.get_frame_count = lis2du12_decoder_get_frame_count,                               \
+		.get_size_info = lis2du12_decoder_get_size_info,                                   \
+		.decode = lis2du12_decoder_decode,                                                 \
+	}
+
+SENSOR_DECODER_API_DT_DEFINE() = LIS2DU12_DECODER_API;
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT st_mis2du12
+SENSOR_DECODER_API_DT_DEFINE() = LIS2DU12_DECODER_API;
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT st_lis2du12
 
 int lis2du12_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder)
 {
