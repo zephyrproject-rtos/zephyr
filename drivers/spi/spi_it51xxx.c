@@ -562,6 +562,8 @@ out:
 static int it51xxx_transceive(const struct device *dev, const struct spi_config *config,
 			      const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -571,12 +573,16 @@ static int it51xxx_transceive_async(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				    void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
 
 static int it51xxx_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(config);
 
 	struct spi_it51xxx_data *data = dev->data;
@@ -658,6 +664,9 @@ static void it51xxx_spi_byte_done_handle(const struct device *dev)
 static void it51xxx_spi_isr(const void *arg)
 {
 	const struct device *dev = arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_it51xxx_config *cfg = dev->config;
 	uint8_t int_sts;
 
