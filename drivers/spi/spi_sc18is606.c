@@ -81,6 +81,8 @@ static int sc18is606_spi_transceive(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *tx_buffer_set,
 				    const struct spi_buf_set *rx_buffer_set)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_sc18is606_config *cfg = dev->config;
 	int ret;
 
@@ -143,6 +145,8 @@ static int sc18is606_spi_transceive(const struct device *dev, const struct spi_c
 
 int sc18is606_spi_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_sc18is606_data *data = dev->data;
 
 	struct spi_context *ctx = &data->ctx;
@@ -159,6 +163,8 @@ static DEVICE_API(spi, sc18is606_api) = {
 
 static int sc18is606_spi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_sc18is606_data *data = dev->data;
 	int ret;
 

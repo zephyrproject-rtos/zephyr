@@ -160,6 +160,8 @@ static void spi_mcux_transfer_next_packet(const struct device *dev)
 #ifndef CONFIG_SPI_MCUX_FLEXCOMM_DMA
 static void spi_mcux_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_mcux_config *config = dev->config;
 	struct spi_mcux_data *data = dev->data;
 	SPI_Type *base = config->base;
@@ -841,6 +843,8 @@ static int spi_mcux_transceive(const struct device *dev,
 			       const struct spi_buf_set *tx_bufs,
 			       const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_SPI_MCUX_FLEXCOMM_DMA
 	return transceive_dma(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 #endif
@@ -855,6 +859,8 @@ static int spi_mcux_transceive_async(const struct device *dev,
 				     spi_callback_t cb,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_SPI_MCUX_FLEXCOMM_DMA
 	return transceive_dma(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 #endif
@@ -866,6 +872,8 @@ static int spi_mcux_transceive_async(const struct device *dev,
 static int spi_mcux_release(const struct device *dev,
 			    const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_mcux_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -926,6 +934,8 @@ static int spi_mcux_init_common(const struct device *dev)
 
 static int spi_mcux_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	switch (action) {
@@ -953,6 +963,8 @@ static int spi_mcux_flexcomm_pm_action(const struct device *dev, enum pm_device_
 
 static int spi_mcux_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Rest of the init is done from the PM_DEVICE_TURN_ON action
 	 * which is invoked by pm_device_driver_init().
 	 */
