@@ -149,6 +149,8 @@ static void mcux_flexcomm_pm_policy_state_lock_put(const struct device *dev)
 
 static int mcux_flexcomm_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t flags = USART_GetStatusFlags(config->base);
 	int ret = -1;
@@ -164,6 +166,8 @@ static int mcux_flexcomm_poll_in(const struct device *dev, unsigned char *c)
 static void mcux_flexcomm_poll_out(const struct device *dev,
 					     unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t clock_rate;
 
@@ -195,6 +199,8 @@ static void mcux_flexcomm_poll_out(const struct device *dev,
 
 static int mcux_flexcomm_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t flags = USART_GetStatusFlags(config->base);
 	int err = 0;
@@ -224,6 +230,8 @@ static int mcux_flexcomm_fifo_fill(const struct device *dev,
 				   const uint8_t *tx_data,
 				   int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	int num_tx = 0U;
 
@@ -240,6 +248,8 @@ static int mcux_flexcomm_fifo_fill(const struct device *dev,
 static int mcux_flexcomm_fifo_read(const struct device *dev, uint8_t *rx_data,
 				   const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	int num_rx = 0U;
 
@@ -255,6 +265,8 @@ static int mcux_flexcomm_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void mcux_flexcomm_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_TxLevelInterruptEnable;
 
@@ -271,6 +283,8 @@ static void mcux_flexcomm_irq_tx_enable(const struct device *dev)
 
 static void mcux_flexcomm_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_TxLevelInterruptEnable;
 
@@ -283,6 +297,8 @@ static void mcux_flexcomm_irq_tx_disable(const struct device *dev)
 
 static int mcux_flexcomm_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 
 	return (config->base->STAT & USART_STAT_TXIDLE_MASK) != 0;
@@ -290,6 +306,8 @@ static int mcux_flexcomm_irq_tx_complete(const struct device *dev)
 
 static int mcux_flexcomm_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_TxLevelInterruptEnable;
 	uint32_t flags = USART_GetStatusFlags(config->base);
@@ -300,6 +318,8 @@ static int mcux_flexcomm_irq_tx_ready(const struct device *dev)
 
 static void mcux_flexcomm_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_RxLevelInterruptEnable;
 
@@ -308,6 +328,8 @@ static void mcux_flexcomm_irq_rx_enable(const struct device *dev)
 
 static void mcux_flexcomm_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_RxLevelInterruptEnable;
 
@@ -316,6 +338,8 @@ static void mcux_flexcomm_irq_rx_disable(const struct device *dev)
 
 static int mcux_flexcomm_irq_rx_full(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t flags = USART_GetStatusFlags(config->base);
 
@@ -333,6 +357,8 @@ static int mcux_flexcomm_irq_rx_pending(const struct device *dev)
 
 static void mcux_flexcomm_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_NoiseErrorInterruptEnable |
 			kUSART_FramingErrorInterruptEnable |
@@ -343,6 +369,8 @@ static void mcux_flexcomm_irq_err_enable(const struct device *dev)
 
 static void mcux_flexcomm_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	uint32_t mask = kUSART_NoiseErrorInterruptEnable |
 			kUSART_FramingErrorInterruptEnable |
@@ -353,6 +381,8 @@ static void mcux_flexcomm_irq_err_disable(const struct device *dev)
 
 static int mcux_flexcomm_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (mcux_flexcomm_irq_tx_ready(dev)
 		|| mcux_flexcomm_irq_rx_pending(dev));
 }
@@ -361,6 +391,8 @@ static void mcux_flexcomm_irq_callback_set(const struct device *dev,
 					   uart_irq_callback_user_data_t cb,
 					   void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_flexcomm_data *data = dev->data;
 
 	data->irq_callback = cb;
@@ -376,6 +408,8 @@ static void mcux_flexcomm_irq_callback_set(const struct device *dev,
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int mcux_flexcomm_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	struct uart_config *uart_config = &data->uart_config;
@@ -464,6 +498,8 @@ static int mcux_flexcomm_uart_configure(const struct device *dev, const struct u
 static int mcux_flexcomm_uart_config_get(const struct device *dev,
 					struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_flexcomm_data *data = dev->data;
 	*cfg = data->uart_config;
 	return 0;
@@ -486,6 +522,8 @@ static int mcux_flexcomm_uart_callback_set(const struct device *dev,
 					   uart_callback_t callback,
 					   void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_flexcomm_data *data = dev->data;
 
 	data->async_callback = callback;
@@ -503,6 +541,8 @@ static int mcux_flexcomm_uart_callback_set(const struct device *dev,
 static int mcux_flexcomm_uart_tx(const struct device *dev, const uint8_t *buf,
 				 size_t len, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	int ret = 0;
@@ -581,6 +621,8 @@ static int mcux_flexcomm_uart_tx(const struct device *dev, const uint8_t *buf,
 
 static int mcux_flexcomm_uart_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	int ret = 0;
@@ -636,6 +678,8 @@ static int mcux_flexcomm_uart_tx_abort(const struct device *dev)
 static int mcux_flexcomm_uart_rx_enable(const struct device *dev, uint8_t *buf,
 					const size_t len, const int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	int ret = 0;
@@ -738,6 +782,8 @@ static void flexcomm_uart_rx_update(const struct device *dev)
 
 static int mcux_flexcomm_uart_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	int ret = 0;
@@ -809,6 +855,8 @@ static int mcux_flexcomm_uart_rx_disable(const struct device *dev)
 
 static int mcux_flexcomm_uart_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 
@@ -1048,6 +1096,8 @@ static int flexcomm_uart_async_init(const struct device *dev)
 #ifdef CONFIG_UART_MCUX_FLEXCOMM_ISR_SUPPORT
 static void mcux_flexcomm_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_flexcomm_data *data = dev->data;
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
@@ -1269,6 +1319,8 @@ static int mcux_flexcomm_pm_action(const struct device *dev, enum pm_device_acti
 
 static int mcux_flexcomm_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if FC_UART_IS_WAKEUP || defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
