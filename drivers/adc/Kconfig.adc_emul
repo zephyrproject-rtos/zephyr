@@ -26,4 +26,12 @@ config ADC_EMUL_ACQUISITION_THREAD_PRIO
 	help
 	  Priority level for the internal ADC data acquisition thread.
 
+config ADC_EMUL_STREAM
+	bool "ADC emulator streaming"
+	default y
+	depends on ADC_STREAM
+	help
+	  Stream emulated samples over RTIO, paced by the sample-period-us
+	  and fifo-depth devicetree properties.
+
 endif # ADC_EMUL
