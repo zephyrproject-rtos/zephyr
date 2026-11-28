@@ -163,6 +163,8 @@ static void wwdg_stm32_convert_timeout(const struct device *dev,
 
 static int wwdg_stm32_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	WWDG_TypeDef *wwdg = WWDG_STM32_STRUCT(dev);
 
 	/* Deactivate running when debugger is attached. */
@@ -210,6 +212,8 @@ static int wwdg_stm32_disable(const struct device *dev)
 static int wwdg_stm32_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdg_stm32_data *data = WWDG_STM32_DATA(dev);
 	WWDG_TypeDef *wwdg = WWDG_STM32_STRUCT(dev);
 	uint32_t timeout = config->window.max * USEC_PER_MSEC;
@@ -252,6 +256,8 @@ static int wwdg_stm32_install_timeout(const struct device *dev,
 
 static int wwdg_stm32_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	WWDG_TypeDef *wwdg = WWDG_STM32_STRUCT(dev);
 	struct wwdg_stm32_data *data = WWDG_STM32_DATA(dev);
 
@@ -263,6 +269,8 @@ static int wwdg_stm32_feed(const struct device *dev, int channel_id)
 
 void wwdg_stm32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdg_stm32_data *data = WWDG_STM32_DATA(dev);
 	WWDG_TypeDef *wwdg = WWDG_STM32_STRUCT(dev);
 
@@ -285,6 +293,8 @@ static DEVICE_API(wdt, wwdg_stm32_api) = {
 
 static int wwdg_stm32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
 	const struct wwdg_stm32_config *cfg = WWDG_STM32_CFG(dev);
 
