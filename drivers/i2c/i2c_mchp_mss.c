@@ -118,6 +118,8 @@ static void mss_i2c_reset(const struct mss_i2c_config *cfg)
 
 static int mss_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_i2c_config *cfg = dev->config;
 	uint8_t ctrl = sys_read8(cfg->i2c_base_addr + CORE_I2C_CTRL);
 
@@ -149,6 +151,8 @@ static uint8_t *mss_i2c_set_byte_end(struct mss_i2c_data *data, const struct i2c
 static int mss_i2c_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			    uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_i2c_config *cfg = dev->config;
 	struct mss_i2c_data *data = dev->data;
 
@@ -295,6 +299,8 @@ static uint8_t mss_i2c_set_ctrl_aa(struct mss_i2c_data *data, const struct i2c_m
 
 static void mss_i2c_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_i2c_config *cfg = dev->config;
 	struct mss_i2c_data *data = dev->data;
 	uintptr_t i2c_base_addr = cfg->i2c_base_addr;
