@@ -228,14 +228,16 @@ static int flash_cdns_nand_init(const struct device *nand_dev)
 		return ret;
 	}
 #endif
-	nand_param->page_count =
-		(nand_param->npages_per_block * nand_param->nblocks_per_lun * nand_param->nluns);
 	/* NAND Memory Controller init */
 	ret = cdns_nand_init(nand_param);
 	if (ret != 0) {
 		LOG_ERR("NAND initialization Failed");
 		return ret;
 	}
+	/* Geometry is filled by cdns_nand_init() / device_info */
+	nand_param->page_count =
+		(nand_param->npages_per_block * nand_param->nblocks_per_lun * nand_param->nluns);
+
 	return 0;
 }
 
