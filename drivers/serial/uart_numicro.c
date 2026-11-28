@@ -38,6 +38,8 @@ struct numicro_uart_data {
 
 static int numicro_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	if ((config->regs->FIFOSTS & UART_FIFOSTS_RXEMPTY_Msk) != 0) {
@@ -51,6 +53,8 @@ static int numicro_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void numicro_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_Write(config->regs, &c, 1);
@@ -58,6 +62,8 @@ static void numicro_uart_poll_out(const struct device *dev, unsigned char c)
 
 static int numicro_uart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 	uint32_t flags = config->regs->FIFOSTS;
 	int err = 0;
@@ -204,6 +210,8 @@ static int numicro_uart_set_config(const struct device *dev, const struct uart_c
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int numicro_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct numicro_uart_data *data = dev->data;
 	int rc;
 
@@ -219,6 +227,8 @@ static int numicro_uart_configure(const struct device *dev, const struct uart_co
 
 static int numicro_uart_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct numicro_uart_data *data = dev->data;
 
 	memcpy(cfg, &data->ucfg, sizeof(*cfg));
@@ -229,6 +239,8 @@ static int numicro_uart_config_get(const struct device *dev, struct uart_config 
 
 static int numicro_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 	struct numicro_uart_data *data = dev->data;
 	int err;
@@ -275,6 +287,8 @@ static int numicro_uart_init(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int numicro_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 	int tx_bytes = 0;
 
@@ -289,6 +303,8 @@ static int numicro_uart_fifo_fill(const struct device *dev, const uint8_t *tx_da
 
 static int numicro_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 	int rx_bytes = 0;
 
@@ -302,6 +318,8 @@ static int numicro_uart_fifo_read(const struct device *dev, uint8_t *rx_data, co
 
 static void numicro_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_ENABLE_INT(config->regs, UART_INTEN_THREIEN_Msk);
@@ -309,6 +327,8 @@ static void numicro_uart_irq_tx_enable(const struct device *dev)
 
 static void numicro_uart_irq_tx_disabled(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_DISABLE_INT(config->regs, UART_INTEN_THREIEN_Msk);
@@ -316,6 +336,8 @@ static void numicro_uart_irq_tx_disabled(const struct device *dev)
 
 static int numicro_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	return ((!UART_IS_TX_FULL(config->regs)) && (config->regs->INTEN & UART_INTEN_THREIEN_Msk));
@@ -323,6 +345,8 @@ static int numicro_uart_irq_tx_ready(const struct device *dev)
 
 static int numicro_uart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	return (config->regs->INTSTS & UART_INTSTS_THREINT_Msk);
@@ -330,6 +354,8 @@ static int numicro_uart_irq_tx_complete(const struct device *dev)
 
 static void numicro_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_ENABLE_INT(config->regs, UART_INTEN_RDAIEN_Msk);
@@ -337,6 +363,8 @@ static void numicro_uart_irq_rx_enable(const struct device *dev)
 
 static void numicro_uart_irq_rx_disabled(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_DISABLE_INT(config->regs, UART_INTEN_RDAIEN_Msk);
@@ -344,6 +372,8 @@ static void numicro_uart_irq_rx_disabled(const struct device *dev)
 
 static int numicro_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	return ((!UART_GET_RX_EMPTY(config->regs)) &&
@@ -352,6 +382,8 @@ static int numicro_uart_irq_rx_ready(const struct device *dev)
 
 static void numicro_uart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_ENABLE_INT(config->regs, UART_INTEN_BUFERRIEN_Msk | UART_INTEN_SWBEIEN_Msk);
@@ -359,6 +391,8 @@ static void numicro_uart_irq_err_enable(const struct device *dev)
 
 static void numicro_uart_irq_err_disabled(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct numicro_uart_config *config = dev->config;
 
 	UART_DISABLE_INT(config->regs, UART_INTEN_BUFERRIEN_Msk | UART_INTEN_SWBEIEN_Msk);
@@ -366,6 +400,8 @@ static void numicro_uart_irq_err_disabled(const struct device *dev)
 
 static int numicro_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (numicro_uart_irq_tx_ready(dev) || numicro_uart_irq_rx_ready(dev));
 }
 
@@ -379,6 +415,8 @@ static void numicro_uart_irq_update(const struct device *dev)
 static void numicro_uart_irq_callback_set(const struct device *dev,
 					  uart_irq_callback_user_data_t cb, void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct numicro_uart_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -387,6 +425,8 @@ static void numicro_uart_irq_callback_set(const struct device *dev,
 
 static void numicro_uart_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct numicro_uart_data *data = dev->data;
 
 	if (data->user_cb) {
