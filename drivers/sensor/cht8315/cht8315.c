@@ -138,6 +138,8 @@ static int cht8315_wait_busy(const struct device *dev)
 
 static int cht8315_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct cht8315_data *data = dev->data;
 	const struct cht8315_config *cfg = dev->config;
 	int ret;
@@ -288,6 +290,8 @@ static int cht8315_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cht8315_config *cfg = dev->config;
 	struct cht8315_data *data = dev->data;
 
@@ -342,6 +346,8 @@ static int cht8315_configure(const struct device *dev)
 
 static int cht8315_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cht8315_config *cfg = dev->config;
 	int ret;
 	uint16_t tmp;
@@ -420,6 +426,8 @@ static int cht8315_init(const struct device *dev)
 int cht8315_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cht8315_config *cfg = dev->config;
 	struct cht8315_data *data = dev->data;
 	int ret;
@@ -509,6 +517,8 @@ int cht8315_trigger_set(const struct device *dev, const struct sensor_trigger *t
 int cht8315_attr_set(const struct device *dev, enum sensor_channel chan, enum sensor_attribute attr,
 		     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cht8315_config *cfg = dev->config;
 	uint16_t tmp_val;
 	uint8_t reg = CHT8315_REG_CONVERSION_RATE;
@@ -565,6 +575,8 @@ int cht8315_attr_set(const struct device *dev, enum sensor_channel chan, enum se
 int cht8315_attr_get(const struct device *dev, enum sensor_channel chan, enum sensor_attribute attr,
 		     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cht8315_config *cfg = dev->config;
 	uint16_t tmp_val;
 	int ret;
