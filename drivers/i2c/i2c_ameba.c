@@ -98,6 +98,8 @@ static void i2c_take_sema(uint32_t IsWrite)
 #if defined(CONFIG_I2C_AMEBA_INTERRUPT)
 static void i2c_ameba_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ameba_data *data = dev->data;
 
 	uint32_t intr_status = I2C_GetINT(data->i2c_intctrl.I2Cx);
@@ -352,6 +354,8 @@ static int i2c_receive_dma_target(const struct device *dev, uint8_t *pdata, uint
 
 static int i2c_ameba_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_InitTypeDef I2C_InitStruct;
 
 	struct i2c_ameba_data *data = dev->data;
@@ -407,6 +411,8 @@ error:
 
 static int i2c_ameba_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ameba_data *data = dev->data;
 
 	if (!data->dev_config) {
@@ -460,6 +466,8 @@ static int i2c_ameba_validate_msgs(struct i2c_msg *msgs, uint8_t num_msgs)
 static int i2c_ameba_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			      uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ameba_data *data = dev->data;
 	const struct i2c_ameba_config *config = dev->config;
 	I2C_TypeDef *i2c = config->I2Cx;
@@ -571,6 +579,8 @@ static DEVICE_API(i2c, i2c_ameba_driver_api) = {
 
 static int i2c_ameba_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ameba_config *config = dev->config;
 
 	uint32_t bitrate_cfg;
