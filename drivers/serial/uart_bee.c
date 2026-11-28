@@ -157,6 +157,8 @@ static int uart_bee_cfg2mac_parity(enum uart_config_parity parity)
 
 static int uart_bee_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -231,6 +233,8 @@ static int uart_bee_configure(const struct device *dev, const struct uart_config
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_bee_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bee_data *data = dev->data;
 
 	*cfg = data->uart_config;
@@ -241,6 +245,8 @@ static int uart_bee_config_get(const struct device *dev, struct uart_config *cfg
 
 static int uart_bee_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -256,6 +262,8 @@ static int uart_bee_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_bee_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -270,6 +278,8 @@ static void uart_bee_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_bee_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -297,6 +307,8 @@ static int uart_bee_err_check(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int uart_bee_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	uint8_t num_tx = 0U;
@@ -321,6 +333,8 @@ static int uart_bee_fifo_fill(const struct device *dev, const uint8_t *tx_data, 
 
 static int uart_bee_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	uint8_t num_rx = 0U;
@@ -336,6 +350,8 @@ static int uart_bee_fifo_read(const struct device *dev, uint8_t *rx_data, const 
 
 static void uart_bee_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	struct uart_bee_data *data = dev->data;
@@ -346,6 +362,8 @@ static void uart_bee_irq_tx_enable(const struct device *dev)
 
 static void uart_bee_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	struct uart_bee_data *data = dev->data;
@@ -356,6 +374,8 @@ static void uart_bee_irq_tx_disable(const struct device *dev)
 
 static int uart_bee_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -365,11 +385,15 @@ static int uart_bee_irq_tx_ready(const struct device *dev)
 
 static int uart_bee_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_bee_irq_tx_ready(dev);
 }
 
 static void uart_bee_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	struct uart_bee_data *data = dev->data;
@@ -381,6 +405,8 @@ static void uart_bee_irq_rx_enable(const struct device *dev)
 
 static void uart_bee_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	struct uart_bee_data *data = dev->data;
@@ -392,6 +418,8 @@ static void uart_bee_irq_rx_disable(const struct device *dev)
 
 static int uart_bee_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -400,6 +428,8 @@ static int uart_bee_irq_rx_ready(const struct device *dev)
 
 static void uart_bee_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -408,6 +438,8 @@ static void uart_bee_irq_err_enable(const struct device *dev)
 
 static void uart_bee_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -416,6 +448,8 @@ static void uart_bee_irq_err_disable(const struct device *dev)
 
 static int uart_bee_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -427,6 +461,8 @@ static int uart_bee_irq_is_pending(const struct device *dev)
 static void uart_bee_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				      void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bee_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -489,6 +525,8 @@ static void uart_bee_dma_rx_control(UART_TypeDef *uart, bool en)
 static int uart_bee_async_callback_set(const struct device *dev, uart_callback_t callback,
 				       void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bee_data *data = dev->data;
 
 	data->async_cb = callback;
@@ -734,6 +772,8 @@ void uart_bee_dma_rx_cb(const struct device *dma_dev, void *user_data, uint32_t 
 static int uart_bee_async_tx(const struct device *dev, const uint8_t *tx_data, size_t buf_size,
 			     int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bee_data *data = dev->data;
 	int ret;
 
@@ -776,6 +816,8 @@ static int uart_bee_async_tx(const struct device *dev, const uint8_t *tx_data, s
 
 static int uart_bee_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -812,6 +854,8 @@ static int uart_bee_async_tx_abort(const struct device *dev)
 static int uart_bee_async_rx_enable(const struct device *dev, uint8_t *rx_buf, size_t buf_size,
 				    int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -873,6 +917,8 @@ static int uart_bee_async_rx_enable(const struct device *dev, uint8_t *rx_buf, s
 
 static int uart_bee_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bee_data *data = dev->data;
 
 	LOG_DBG("buf=0x%p len=%d", buf, len);
@@ -885,6 +931,8 @@ static int uart_bee_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, siz
 
 static int uart_bee_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -1080,6 +1128,8 @@ static void uart_bee_handle_async_rx_idle(const struct device *dev)
 
 static void uart_bee_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bee_data *data = dev->data;
 	const struct uart_bee_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
@@ -1108,6 +1158,8 @@ static void uart_bee_isr(const struct device *dev)
 
 static int uart_bee_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bee_config *config = dev->config;
 	struct uart_bee_data *data = dev->data;
 	int err;
