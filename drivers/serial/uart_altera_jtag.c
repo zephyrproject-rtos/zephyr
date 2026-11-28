@@ -64,6 +64,8 @@ struct uart_altera_jtag_device_config {
 static int uart_altera_jtag_poll_in(const struct device *dev,
 					       unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = -1;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	struct uart_altera_jtag_device_data *data = dev->data;
@@ -105,6 +107,8 @@ static int uart_altera_jtag_poll_in(const struct device *dev,
 static void uart_altera_jtag_poll_out(const struct device *dev,
 					       unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	struct uart_altera_jtag_device_data *data = dev->data;
 
@@ -130,6 +134,8 @@ static void uart_altera_jtag_poll_out(const struct device *dev,
  */
 static int uart_altera_jtag_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/*
 	 * Work around to clear interrupt enable bits
 	 * as it is not being done by HAL driver explicitly.
@@ -171,6 +177,8 @@ static int uart_altera_jtag_fifo_fill(const struct device *dev,
 									  const uint8_t *tx_data,
 									  int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	struct uart_altera_jtag_device_data *data = dev->data;
 	uint32_t ctrl_val;
@@ -217,6 +225,8 @@ static int uart_altera_jtag_fifo_fill(const struct device *dev,
 static int uart_altera_jtag_fifo_read(const struct device *dev, uint8_t *rx_data,
 									  const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	struct uart_altera_jtag_device_data *data = dev->data;
 	int i;
@@ -256,6 +266,8 @@ static int uart_altera_jtag_fifo_read(const struct device *dev, uint8_t *rx_data
  */
 static void uart_altera_jtag_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -275,6 +287,8 @@ static void uart_altera_jtag_irq_tx_enable(const struct device *dev)
  */
 static void uart_altera_jtag_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -297,6 +311,8 @@ static void uart_altera_jtag_irq_tx_disable(const struct device *dev)
  */
 static int uart_altera_jtag_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -328,6 +344,8 @@ static int uart_altera_jtag_irq_tx_ready(const struct device *dev)
  */
 static int uart_altera_jtag_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -354,6 +372,8 @@ static int uart_altera_jtag_irq_tx_complete(const struct device *dev)
  */
 static void uart_altera_jtag_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -373,6 +393,8 @@ static void uart_altera_jtag_irq_rx_enable(const struct device *dev)
  */
 static void uart_altera_jtag_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -394,6 +416,8 @@ static void uart_altera_jtag_irq_rx_disable(const struct device *dev)
  */
 static int uart_altera_jtag_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	const struct uart_altera_jtag_device_config *config = dev->config;
 	uint32_t ctrl_val = sys_read32(config->base + UART_ALTERA_JTAG_CTRL_OFFSET);
@@ -419,6 +443,8 @@ static int uart_altera_jtag_irq_rx_ready(const struct device *dev)
  */
 static int uart_altera_jtag_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 	const struct uart_altera_jtag_device_config *config = dev->config;
@@ -446,6 +472,8 @@ static void uart_altera_jtag_irq_callback_set(const struct device *dev,
 								  uart_irq_callback_user_data_t cb,
 								  void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 
 	/* generate fatal error if CONFIG_ASSERT is enabled. */
@@ -468,6 +496,8 @@ static void uart_altera_jtag_irq_callback_set(const struct device *dev,
  */
 static void uart_altera_jtag_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_altera_jtag_device_data *data = dev->data;
 	uart_irq_callback_user_data_t callback = data->cb;
 
