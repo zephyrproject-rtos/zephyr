@@ -428,6 +428,8 @@ static int axi_spi_engine_transceive(const struct device *dev,
 				     const struct spi_buf_set *tx_bufs,
 				     const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct axi_spi_engine_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	int ret;
@@ -462,6 +464,8 @@ out:
 static int axi_spi_engine_release(const struct device *dev,
 				  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct axi_spi_engine_data *data = dev->data;
 
 	ARG_UNUSED(config);
@@ -559,6 +563,8 @@ out:
 
 static int axi_spi_engine_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct axi_spi_engine_config *cfg = dev->config;
 	struct axi_spi_engine_data *data = dev->data;
 	uint32_t data_width_reg;
