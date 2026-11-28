@@ -1,0 +1,6 @@
+board:
+  name: pico_lipo2xl_w
+  full_name: Pimoroni Pico LiPo 2 XL W
+  vendor: pimoroni
+  socs:
+  - name: rp2350b
