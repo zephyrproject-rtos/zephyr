@@ -15,14 +15,6 @@
 
 #include "wifi_ncp.h"
 
-/* Send a command and wait for its confirmation. Returns the status of the
- * confirmation, or a negative error. resp_size is the capacity of resp on
- * entry and the length of the returned payload on success.
- */
-int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr, const void *head,
-		     size_t head_len, const void *body, size_t body_len, void *resp,
-		     size_t *resp_size);
-
 /* Information elements of a beacon, a probe response or an association:
  * the element of a given identifier, extended identifier, or vendor OUI and
  * type, NULL when absent

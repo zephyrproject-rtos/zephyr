@@ -245,4 +245,16 @@ void wifi_ncp_eth_recv(const struct device *dev, const uint8_t *frame, size_t le
 int wifi_ncp_nwp_send(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 		      const void *head, size_t head_len, const void *body, size_t body_len);
 
+/* Send a command and wait for its confirmation. Returns the status of the
+ * confirmation, or a negative error. resp_size is the capacity of resp on
+ * entry and the length of the returned payload on success.
+ */
+int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr, const void *head,
+		     size_t head_len, const void *body, size_t body_len, void *resp,
+		     size_t *resp_size);
+
+/* Deliver a confirmation to the command waiting for it: true when one was */
+bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			  const uint8_t *payload, size_t len);
+
 #endif /* ZEPHYR_DRIVERS_WIFI_SILABS_NCP_WIFI_NCP_H_ */

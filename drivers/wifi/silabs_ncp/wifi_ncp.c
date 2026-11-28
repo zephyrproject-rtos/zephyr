@@ -130,6 +130,68 @@ int wifi_ncp_nwp_send(const struct device *dev, const struct wifi_ncp_nwp_hdr *h
 	return 0;
 }
 
+int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr, const void *head,
+		     size_t head_len, const void *body, size_t body_len, void *resp,
+		     size_t *resp_size)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_cmd *cmd = &data->cmd;
+	int ret;
+
+	k_mutex_lock(&cmd->lock, K_FOREVER);
+
+	cmd->id = hdr->command_id;
+	cmd->status = 0;
+	cmd->resp = resp;
+	cmd->resp_size = resp ? *resp_size : 0;
+	k_sem_reset(&cmd->done);
+	cmd->pending = true;
+
+	ret = wifi_ncp_nwp_send(dev, hdr, head, head_len, body, body_len);
+	if (!ret && k_sem_take(&cmd->done, K_MSEC(CONFIG_WIFI_SILABS_NCP_CMD_TIMEOUT_MS))) {
+		LOG_ERR("%s: command 0x%02x: no confirmation", dev->name, hdr->command_id);
+		ret = -ETIMEDOUT;
+	}
+
+	/* A confirmation arriving after the timeout would be matched against
+	 * a command that is over; the co-processor is not expected to be that
+	 * late.
+	 */
+	cmd->pending = false;
+
+	if (!ret) {
+		ret = cmd->status;
+		if (resp_size) {
+			*resp_size = cmd->resp_size;
+		}
+		LOG_DBG("%s: command 0x%02x: status 0x%04x", dev->name, hdr->command_id, ret);
+	}
+
+	k_mutex_unlock(&cmd->lock);
+
+	return ret;
+}
+
+/* Deliver a confirmation to the command waiting for it, if any */
+bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			  const uint8_t *payload, size_t len)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_cmd *cmd = &data->cmd;
+
+	if (!cmd->pending || cmd->id != hdr->command_id) {
+		return false;
+	}
+
+	cmd->status = wifi_ncp_nwp_status(hdr);
+	cmd->resp_size = MIN(len, cmd->resp_size);
+	memcpy(cmd->resp, payload, cmd->resp_size);
+	cmd->pending = false;
+	k_sem_give(&cmd->done);
+
+	return true;
+}
+
 /* Runs in the CPC context: keep it short */
 static void wifi_ncp_mgmt_ep_event(sl_cpc_ep_t *ep, sl_cpc_ep_event_type_t type,
 				   const sl_cpc_ep_event_t *event, void *arg)
