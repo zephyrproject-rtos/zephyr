@@ -144,6 +144,8 @@ static int i2c_virtio_queue_msg(struct i2c_virtio_data *data, struct i2c_virtio_
 static int i2c_virtio_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_virtio_config *cfg = dev->config;
 	struct i2c_virtio_data *data = dev->data;
 	int ret = 0;
@@ -279,6 +281,8 @@ static uint16_t i2c_virtio_enum_queues_cb(uint16_t q_index, uint16_t q_size_max,
 
 static int i2c_virtio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_virtio_config *cfg = dev->config;
 	struct i2c_virtio_data *data = dev->data;
 	int ret;
