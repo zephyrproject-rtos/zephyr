@@ -101,6 +101,8 @@ static int api_sensor_trigger_set(const struct device *dev,
 				  const struct sensor_trigger *trig,
 				  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrfs_data *data = dev->data;
 	nrfs_err_t err;
 
@@ -148,6 +150,8 @@ static int api_sensor_attr_set(const struct device *dev,
 			       enum sensor_attribute attr,
 			       const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrfs_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_DIE_TEMP) {
@@ -208,6 +212,8 @@ static void sensor_handler(nrfs_temp_evt_t const *p_evt, void *context)
 static int api_sample_fetch(const struct device *dev,
 			    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrfs_data *data = dev->data;
 	int nrfs_rc;
 	int rc = 0;
@@ -241,6 +247,8 @@ static int api_channel_get(const struct device *dev,
 			   enum sensor_channel chan,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrfs_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -259,6 +267,8 @@ static int api_channel_get(const struct device *dev,
 
 static int temp_nrfs_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 
 	rc = nrfs_temp_init(sensor_handler);
