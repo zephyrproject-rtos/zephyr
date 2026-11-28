@@ -1,4 +1,4 @@
-/* ST Microelectronics LIS2DU12 3-axis accelerometer sensor driver
+/* ST Microelectronics LIS2DU12 / MIS2DU12 3-axis accelerometer sensor driver
  *
  * Copyright (c) 2023 STMicroelectronics
  * Copyright (c) 2025 8tronix GmbH
@@ -6,8 +6,9 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Datasheet:
+ * Datasheets:
  * https://www.st.com/resource/en/datasheet/lis2du12.pdf
+ * https://www.st.com/resource/en/datasheet/mis2du12.pdf
  */
 
 #include <zephyr/drivers/sensor.h>
@@ -54,44 +55,9 @@ static int lis2du12_accel_range_to_fs_val(int32_t range)
 	return -EINVAL;
 }
 
-static int lis2du12_accel_set_fs_raw(const struct device *dev, uint8_t fs)
-{
-	const struct lis2du12_config *cfg = dev->config;
-	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
-	lis2du12_md_t mode;
-
-	if (lis2du12_mode_get(ctx, &mode) < 0) {
-		return -EIO;
-	}
-
-	mode.fs = fs;
-	if (lis2du12_mode_set(ctx, &mode) < 0) {
-		return -EIO;
-	}
-
-	return 0;
-}
-
-static int lis2du12_accel_set_odr_raw(const struct device *dev, uint8_t odr)
-{
-	const struct lis2du12_config *cfg = dev->config;
-	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
-	lis2du12_md_t mode;
-
-	if (lis2du12_mode_get(ctx, &mode) < 0) {
-		return -EIO;
-	}
-
-	mode.odr = odr;
-	if (lis2du12_mode_set(ctx, &mode) < 0) {
-		return -EIO;
-	}
-
-	return 0;
-}
-
 static int lis2du12_accel_odr_set(const struct device *dev, uint16_t freq)
 {
+	const struct lis2du12_config *cfg = dev->config;
 	int odr;
 
 	odr = lis2du12_freq_to_odr_val(dev, freq);
@@ -99,7 +65,7 @@ static int lis2du12_accel_odr_set(const struct device *dev, uint16_t freq)
 		return odr;
 	}
 
-	if (lis2du12_accel_set_odr_raw(dev, odr) < 0) {
+	if (cfg->chip_api->set_odr_raw(dev, odr) < 0) {
 		LOG_ERR("failed to set accelerometer sampling rate");
 		return -EIO;
 	}
@@ -109,15 +75,16 @@ static int lis2du12_accel_odr_set(const struct device *dev, uint16_t freq)
 
 static int lis2du12_accel_range_set(const struct device *dev, int32_t range)
 {
-	int fs;
+	const struct lis2du12_config *cfg = dev->config;
 	struct lis2du12_data *data = dev->data;
+	int fs;
 
 	fs = lis2du12_accel_range_to_fs_val(range);
 	if (fs < 0) {
 		return fs;
 	}
 
-	if (lis2du12_accel_set_fs_raw(dev, fs) < 0) {
+	if (cfg->chip_api->set_fs_raw(dev, fs) < 0) {
 		LOG_ERR("failed to set accelerometer full-scale");
 		return -EIO;
 	}
@@ -144,40 +111,6 @@ static int lis2du12_accel_config(const struct device *dev, enum sensor_channel c
 	default:
 		LOG_WRN("Accel attribute %d not supported.", attr);
 		return -ENOTSUP;
-	}
-
-	return 0;
-}
-
-static inline int lis2du12_reboot(const struct device *dev)
-{
-	const struct lis2du12_config *cfg = dev->config;
-	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
-	lis2du12_status_t status;
-	uint8_t tries = 10;
-
-	if (lis2du12_accel_set_odr_raw(dev, LIS2DU12_OFF) < 0) {
-		return -EIO;
-	}
-
-	if (lis2du12_init_set(ctx, LIS2DU12_RESET) < 0) {
-		return -EIO;
-	}
-
-	do {
-		if (!--tries) {
-			LOG_ERR("sw reset timed out");
-			return -ETIMEDOUT;
-		}
-		k_usleep(50);
-
-		if (lis2du12_status_get(ctx, &status) < 0) {
-			return -EIO;
-		}
-	} while (status.sw_reset != 0);
-
-	if (lis2du12_init_set(ctx, LIS2DU12_DRV_RDY) < 0) {
-		return -EIO;
 	}
 
 	return 0;
@@ -224,8 +157,6 @@ static int lis2du12_sample_fetch(const struct device *dev, enum sensor_channel c
 
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
-		ret = lis2du12_sample_fetch_accel(dev);
-		break;
 	case SENSOR_CHAN_ALL:
 		ret = lis2du12_sample_fetch_accel(dev);
 		break;
@@ -316,32 +247,22 @@ static DEVICE_API(sensor, lis2du12_driver_api) = {
 static int lis2du12_init_chip(const struct device *dev)
 {
 	const struct lis2du12_config *cfg = dev->config;
-	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	struct lis2du12_data *lis2du12 = dev->data;
-	lis2du12_id_t chip_id;
 	uint8_t odr, fs;
 
-	if (lis2du12_id_get(ctx, &chip_id) < 0) {
-		LOG_ERR("Failed reading chip id");
-		return -EIO;
-	}
-
-	LOG_INF("chip id 0x%x", chip_id.whoami);
-
-	if (chip_id.whoami != LIS2DU12_ID) {
-		LOG_ERR("Invalid chip id 0x%x", chip_id.whoami);
+	if (cfg->chip_api->check_id(dev) < 0) {
 		return -EIO;
 	}
 
 	/* reboot device */
-	if (lis2du12_reboot(dev) < 0) {
+	if (cfg->chip_api->reboot(dev) < 0) {
 		return -EIO;
 	}
 
 	/* set FS from DT */
 	fs = cfg->accel_range;
 	LOG_DBG("accel range is %d", fs);
-	if (lis2du12_accel_set_fs_raw(dev, fs) < 0) {
+	if (cfg->chip_api->set_fs_raw(dev, fs) < 0) {
 		LOG_ERR("failed to set accelerometer range %d", fs);
 		return -EIO;
 	}
@@ -351,7 +272,7 @@ static int lis2du12_init_chip(const struct device *dev)
 	/* set odr from DT (the only way to go in high performance) */
 	odr = cfg->accel_odr;
 	LOG_DBG("accel odr is %d", odr);
-	if (lis2du12_accel_set_odr_raw(dev, odr) < 0) {
+	if (cfg->chip_api->set_odr_raw(dev, odr) < 0) {
 		LOG_ERR("failed to set accelerometer odr %d", odr);
 		return -EIO;
 	}
@@ -387,17 +308,13 @@ static int lis2du12_init(const struct device *dev)
 }
 
 /*
- * Device creation macro, shared by LIS2DU12_DEFINE_SPI() and
- * LIS2DU12_DEFINE_I2C().
+ * Device creation macro, shared by SPI and I2C configs.
  */
-#define LIS2DU12_DEVICE_INIT(inst)                                                                 \
-	SENSOR_DEVICE_DT_INST_DEFINE(inst, lis2du12_init, NULL, &lis2du12_data_##inst,             \
-				     &lis2du12_config_##inst, POST_KERNEL,                         \
+#define LIS2DU12_DEVICE_INIT(orig, inst)                                                           \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, lis2du12_init, NULL, &orig##_data_##inst,               \
+				     &orig##_config_##inst, POST_KERNEL,                           \
 				     CONFIG_SENSOR_INIT_PRIORITY, &lis2du12_driver_api);
 
-/*
- * Instantiation macros used when a device is on a SPI bus.
- */
 #ifdef CONFIG_LIS2DU12_TRIGGER
 #define LIS2DU12_CFG_IRQ(inst)                                                                     \
 	.trig_enabled = true, .int1_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, int1_gpios, {0}),        \
@@ -410,75 +327,77 @@ static int lis2du12_init(const struct device *dev)
 
 #define LIS2DU12_SPI_OP (SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | SPI_MODE_CPHA)
 
-#define LIS2DU12_CONFIG_COMMON(inst)                                                               \
-	.accel_odr = DT_INST_PROP(inst, accel_odr),                                                \
+#define LIS2DU12_CONFIG_COMMON(orig, inst)                                                         \
+	.chip_api = &orig##_api, .accel_odr = DT_INST_PROP(inst, accel_odr),                       \
 	.accel_range = DT_INST_PROP(inst, accel_range),                                            \
 	IF_ENABLED(UTIL_OR(DT_INST_NODE_HAS_PROP(inst, int1_gpios),	\
 			   DT_INST_NODE_HAS_PROP(inst, int2_gpios)),	\
 		   (LIS2DU12_CFG_IRQ(inst)))
 
-/*
- * Instantiation macros used when a device is on a SPI bus.
- */
 #if defined(CONFIG_SENSOR_ASYNC_API) && defined(CONFIG_SPI_RTIO)
-#define LIS2DU12_SPI_RTIO_DEFINE(inst)                                                             \
-	SPI_DT_IODEV_DEFINE(lis2du12_iodev_##inst, DT_DRV_INST(inst), LIS2DU12_SPI_OP);            \
-	RTIO_DEFINE(lis2du12_rtio_ctx_##inst, 4, 4);
-#define LIS2DU12_SPI_RTIO_DATA_INIT(inst)                                                          \
-	.rtio_ctx = &lis2du12_rtio_ctx_##inst, .iodev = &lis2du12_iodev_##inst,                    \
+#define LIS2DU12_SPI_RTIO_DEFINE(orig, inst)                                                       \
+	SPI_DT_IODEV_DEFINE(orig##_iodev_##inst, DT_DRV_INST(inst), LIS2DU12_SPI_OP);              \
+	RTIO_DEFINE(orig##_rtio_ctx_##inst, 4, 4);
+#define LIS2DU12_SPI_RTIO_DATA_INIT(orig, inst)                                                    \
+	.rtio_ctx = &orig##_rtio_ctx_##inst, .iodev = &orig##_iodev_##inst,                        \
 	.bus_type = RTIO_BUS_SPI,
 #else
-#define LIS2DU12_SPI_RTIO_DEFINE(inst)
-#define LIS2DU12_SPI_RTIO_DATA_INIT(inst)
+#define LIS2DU12_SPI_RTIO_DEFINE(orig, inst)
+#define LIS2DU12_SPI_RTIO_DATA_INIT(orig, inst)
 #endif
 
-#define LIS2DU12_CONFIG_SPI(inst)                                                                  \
-	{STMEMSC_CTX_SPI(&lis2du12_config_##inst.stmemsc_cfg),                                     \
+#define LIS2DU12_CONFIG_SPI(orig, inst)                                                            \
+	{STMEMSC_CTX_SPI(&orig##_config_##inst.stmemsc_cfg),                                       \
 	 .stmemsc_cfg = {.spi = SPI_DT_SPEC_INST_GET(inst, LIS2DU12_SPI_OP)},                      \
-	 LIS2DU12_CONFIG_COMMON(inst)}
+	 LIS2DU12_CONFIG_COMMON(orig, inst)}
 
-/*
- * Instantiation macros used when a device is on an I2C bus.
- */
 #if defined(CONFIG_SENSOR_ASYNC_API) && defined(CONFIG_I2C_RTIO)
-#define LIS2DU12_I2C_RTIO_DEFINE(inst)                                                             \
-	I2C_DT_IODEV_DEFINE(lis2du12_iodev_##inst, DT_DRV_INST(inst));                             \
-	RTIO_DEFINE(lis2du12_rtio_ctx_##inst, 4, 4);
-#define LIS2DU12_I2C_RTIO_DATA_INIT(inst)                                                          \
-	.rtio_ctx = &lis2du12_rtio_ctx_##inst, .iodev = &lis2du12_iodev_##inst,                    \
+#define LIS2DU12_I2C_RTIO_DEFINE(orig, inst)                                                       \
+	I2C_DT_IODEV_DEFINE(orig##_iodev_##inst, DT_DRV_INST(inst));                               \
+	RTIO_DEFINE(orig##_rtio_ctx_##inst, 4, 4);
+#define LIS2DU12_I2C_RTIO_DATA_INIT(orig, inst)                                                    \
+	.rtio_ctx = &orig##_rtio_ctx_##inst, .iodev = &orig##_iodev_##inst,                        \
 	.bus_type = RTIO_BUS_I2C,
 #else
-#define LIS2DU12_I2C_RTIO_DEFINE(inst)
-#define LIS2DU12_I2C_RTIO_DATA_INIT(inst)
+#define LIS2DU12_I2C_RTIO_DEFINE(orig, inst)
+#define LIS2DU12_I2C_RTIO_DATA_INIT(orig, inst)
 #endif
 
-#define LIS2DU12_CONFIG_I2C(inst)                                                                  \
-	{STMEMSC_CTX_I2C(&lis2du12_config_##inst.stmemsc_cfg),                                     \
+#define LIS2DU12_CONFIG_I2C(orig, inst)                                                            \
+	{STMEMSC_CTX_I2C(&orig##_config_##inst.stmemsc_cfg),                                       \
 	 .stmemsc_cfg =                                                                            \
 		 {                                                                                 \
 			 .i2c = I2C_DT_SPEC_INST_GET(inst),                                        \
 		 },                                                                                \
-	 LIS2DU12_CONFIG_COMMON(inst)}
+	 LIS2DU12_CONFIG_COMMON(orig, inst)}
 
-/*
- * Main instantiation macro. Use of COND_CODE_1() selects the right
- * bus-specific macro at preprocessor time.
- */
 /* clang-format off */
-#define LIS2DU12_DEFINE(inst)                                                                      \
+#define LIS2DU12_DEFINE(orig, inst)                                                          \
 	COND_CODE_1(DT_INST_ON_BUS(inst, spi),                                                     \
-		    (LIS2DU12_SPI_RTIO_DEFINE(inst)),                                              \
-		    (LIS2DU12_I2C_RTIO_DEFINE(inst)))                                              \
-	static struct lis2du12_data lis2du12_data_##inst = {                                       \
+		    (LIS2DU12_SPI_RTIO_DEFINE(orig, inst)),                                        \
+		    (LIS2DU12_I2C_RTIO_DEFINE(orig, inst)))                                        \
+	static struct lis2du12_data orig##_data_##inst = {                                         \
 		COND_CODE_1(DT_INST_ON_BUS(inst, spi),                                             \
-			    (LIS2DU12_SPI_RTIO_DATA_INIT(inst)),                                   \
-			    (LIS2DU12_I2C_RTIO_DATA_INIT(inst)))                                   \
+			    (LIS2DU12_SPI_RTIO_DATA_INIT(orig, inst)),                             \
+			    (LIS2DU12_I2C_RTIO_DATA_INIT(orig, inst)))                             \
 	};                                                                                         \
-	static const struct lis2du12_config lis2du12_config_##inst =	\
+	static const struct lis2du12_config orig##_config_##inst =	\
 		COND_CODE_1(DT_INST_ON_BUS(inst, spi),			\
-			(LIS2DU12_CONFIG_SPI(inst)),			\
-			(LIS2DU12_CONFIG_I2C(inst)));			\
-	LIS2DU12_DEVICE_INIT(inst)
+			(LIS2DU12_CONFIG_SPI(orig, inst)),	\
+			(LIS2DU12_CONFIG_I2C(orig, inst)));      \
+	LIS2DU12_DEVICE_INIT(orig, inst)
 /* clang-format on */
 
-DT_INST_FOREACH_STATUS_OKAY(LIS2DU12_DEFINE)
+/*
+ * Instantiate st,lis2du12 devices
+ */
+#define LIS2DU12_INST_DEFINE(inst) LIS2DU12_DEFINE(lis2du12, inst)
+DT_INST_FOREACH_STATUS_OKAY(LIS2DU12_INST_DEFINE)
+
+/*
+ * Instantiate st,mis2du12 devices
+ */
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT              st_mis2du12
+#define MIS2DU12_INST_DEFINE(inst) LIS2DU12_DEFINE(mis2du12, inst)
+DT_INST_FOREACH_STATUS_OKAY(MIS2DU12_INST_DEFINE)
