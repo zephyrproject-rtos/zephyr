@@ -314,6 +314,8 @@ static void uart_cdns_soft_isr(struct k_timer *timer)
  */
 static int uart_cdns_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused const struct uart_cdns_dev_config *dev_cfg = dev->config;
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uint32_t reg_val;
@@ -373,6 +375,8 @@ static int uart_cdns_init(const struct device *dev)
 
 static int uart_cdns_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_val = sys_read32(reg_base + CDNS_SR_OFFSET);
 
@@ -386,6 +390,8 @@ static int uart_cdns_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_cdns_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	/* wait for transmitter to be ready to accept a character */
@@ -397,6 +403,8 @@ static void uart_cdns_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_cdns_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_val = sys_read32(reg_base + CDNS_ISR_OFFSET);
 	int err = 0;
@@ -627,6 +635,8 @@ static inline bool uart_cdns_cfg2ll_hwctrl(uint32_t *modemcr_reg,
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_cdns_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
@@ -818,6 +828,8 @@ static inline enum uart_config_flow_control uart_cdns_ll2cfg_hwctrl(uint32_t mod
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_cdns_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
@@ -844,6 +856,8 @@ static int uart_cdns_config_get(const struct device *dev, struct uart_config *cf
 
 static int uart_cdns_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	int count = 0;
 
@@ -856,6 +870,8 @@ static int uart_cdns_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 
 static int uart_cdns_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	int count = 0;
 
@@ -868,6 +884,8 @@ static int uart_cdns_fifo_read(const struct device *dev, uint8_t *rx_data, const
 
 static void uart_cdns_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
@@ -885,6 +903,8 @@ static void uart_cdns_irq_tx_enable(const struct device *dev)
 
 static void uart_cdns_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	sys_write32((CDNS_IXR_TTRIG | CDNS_IXR_TXEMPTY), reg_base + CDNS_IDR_OFFSET);
@@ -892,6 +912,8 @@ static void uart_cdns_irq_tx_disable(const struct device *dev)
 
 static int uart_cdns_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_val = sys_read32(reg_base + CDNS_SR_OFFSET);
 
@@ -904,6 +926,8 @@ static int uart_cdns_irq_tx_ready(const struct device *dev)
 
 static int uart_cdns_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_val = sys_read32(reg_base + CDNS_SR_OFFSET);
 
@@ -912,6 +936,8 @@ static int uart_cdns_irq_tx_complete(const struct device *dev)
 
 static void uart_cdns_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
@@ -929,6 +955,8 @@ static void uart_cdns_irq_rx_enable(const struct device *dev)
 
 static void uart_cdns_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	sys_write32(CDNS_IXR_RTRIG, reg_base + CDNS_IDR_OFFSET);
@@ -936,6 +964,8 @@ static void uart_cdns_irq_rx_disable(const struct device *dev)
 
 static int uart_cdns_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_val = sys_read32(reg_base + CDNS_SR_OFFSET);
 
@@ -944,6 +974,8 @@ static int uart_cdns_irq_rx_ready(const struct device *dev)
 
 static void uart_cdns_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	sys_write32(CDNS_IXR_RBRK              /* [13] Receiver Break */
@@ -957,6 +989,8 @@ static void uart_cdns_irq_err_enable(const struct device *dev)
 
 static void uart_cdns_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	sys_write32(CDNS_IXR_RBRK              /* [13] Receiver Break */
@@ -970,6 +1004,8 @@ static void uart_cdns_irq_err_disable(const struct device *dev)
 
 static int uart_cdns_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t reg_imr = sys_read32(reg_base + CDNS_IMR_OFFSET);
 	uint32_t reg_isr = sys_read32(reg_base + CDNS_ISR_OFFSET);
@@ -983,6 +1019,8 @@ static int uart_cdns_irq_is_pending(const struct device *dev)
 
 static void uart_cdns_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	/* Clear RX/TX interrupts */
@@ -993,6 +1031,8 @@ static void uart_cdns_irq_update(const struct device *dev)
 static void uart_cdns_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 
 	dev_data->user_cb = cb;
@@ -1001,6 +1041,8 @@ static void uart_cdns_irq_callback_set(const struct device *dev, uart_irq_callba
 
 static void uart_cdns_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cdns_dev_data_t *data = dev->data;
 
 	if (data->user_cb) {
