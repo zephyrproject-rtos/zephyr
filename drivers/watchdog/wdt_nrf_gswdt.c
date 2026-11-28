@@ -48,6 +48,8 @@ struct wdt_nrf_gswdt_data {
 
 static int wdt_nrf_gswdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (options != 0U) {
 		return -ENOTSUP;
 	}
@@ -70,6 +72,8 @@ static int wdt_nrf_gswdt_setup(const struct device *dev, uint8_t options)
 
 static int wdt_nrf_gswdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_nrf_gswdt_data *data = dev->data;
 
 #if defined(CONFIG_NRFS_GSWDT_SERVICE_ENABLED)
@@ -132,6 +136,8 @@ static int wdt_nrf_gswdt_install_timeout(const struct device *dev,
 
 static int wdt_nrf_gswdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(channel_id);
 
 	const struct mbox_dt_spec *gswdt_mbox =
@@ -183,6 +189,8 @@ static void wdt_nrf_nrfs_gswdt_handler(nrfs_gswdt_evt_t const *p_evt, void *cont
 
 static int wdt_nrf_gswdt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mbox_dt_spec *gswdt_mbox =
 		&((const struct wdt_nrf_gswdt_config *)dev->config)->gswdt_mbox;
 

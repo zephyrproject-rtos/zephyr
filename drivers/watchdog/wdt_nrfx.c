@@ -33,6 +33,8 @@ struct wdt_nrfx_data {
 
 static int wdt_nrf_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_nrfx_data *data = dev->data;
 	int err_code;
 
@@ -66,6 +68,8 @@ static int wdt_nrf_setup(const struct device *dev, uint8_t options)
 
 static int wdt_nrf_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if NRFX_WDT_HAS_STOP
 	struct wdt_nrfx_data *data = dev->data;
 	int err_code;
@@ -100,6 +104,8 @@ static int wdt_nrf_disable(const struct device *dev)
 static int wdt_nrf_install_timeout(const struct device *dev,
 				   const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_nrfx_data *data = dev->data;
 	int err_code;
 	nrfx_wdt_channel_id channel_id;
@@ -151,6 +157,8 @@ static int wdt_nrf_install_timeout(const struct device *dev,
 
 static int wdt_nrf_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_nrfx_data *data = dev->data;
 
 	if ((channel_id >= data->m_allocated_channels) || (channel_id < 0)) {

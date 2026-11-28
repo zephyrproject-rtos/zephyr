@@ -49,6 +49,8 @@ static int wdt_npm6001_setup(const struct device *dev, uint8_t options)
 
 static int wdt_npm6001_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_npm6001_config *config = dev->config;
 	uint8_t buf[4] = {NPM6001_WDARMEDVALUE, 1U, NPM6001_WDARMEDSTROBE, 1U};
 
@@ -58,6 +60,8 @@ static int wdt_npm6001_disable(const struct device *dev)
 static int wdt_npm6001_install_timeout(const struct device *dev,
 				       const struct wdt_timeout_cfg *timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_npm6001_config *config = dev->config;
 	uint32_t window;
 	uint8_t buf[2];
@@ -149,6 +153,8 @@ static int wdt_npm6001_install_timeout(const struct device *dev,
 
 static int wdt_npm6001_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_npm6001_config *config = dev->config;
 	uint8_t buf[2] = {NPM6001_WDKICK, 1U};
 
