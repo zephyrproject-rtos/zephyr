@@ -132,6 +132,8 @@ static uint8_t dummy_dest;
 
 static void riic_eei_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 #ifdef CONFIG_RENESAS_RX_I2C_DTC
 	if (data->p_regs->ICSR2.BIT.TMOF) {
@@ -265,6 +267,8 @@ static void riic_eei_isr(const struct device *dev)
 }
 static void riic_rxi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_RENESAS_RX_I2C_DTC
 	struct i2c_rx_data *data = dev->data;
 
@@ -313,6 +317,8 @@ static void riic_rxi_isr(const struct device *dev)
 
 static void riic_txi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_RENESAS_RX_I2C_DTC
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 
@@ -370,6 +376,8 @@ static void riic_txi_isr(const struct device *dev)
 
 static void riic_tei_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_RENESAS_RX_I2C_DTC
 	struct i2c_rx_data *data = dev->data;
 
@@ -645,6 +653,8 @@ transfer_exit:
 
 static int i2c_rx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_rx_config *config = dev->config;
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 	int ret = 0;
@@ -675,6 +685,8 @@ static int i2c_rx_init(const struct device *dev)
 
 static int i2c_rx_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Setup bitrate */
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 	uint16_t speed; /* bitrate in kbps */
@@ -719,6 +731,8 @@ static int i2c_rx_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_rx_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 
 	*dev_config = data->dev_config;
@@ -728,6 +742,8 @@ static int i2c_rx_get_config(const struct device *dev, uint32_t *dev_config)
 static int i2c_rx_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			   uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 
 	data->user_callback = NULL;
@@ -742,6 +758,8 @@ static int i2c_rx_transfer(const struct device *dev, struct i2c_msg *msgs, uint8
 static int i2c_rx_transfer_cb(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			      uint16_t addr, i2c_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 
 	data->user_callback = cb;
@@ -755,6 +773,8 @@ static int i2c_rx_transfer_cb(const struct device *dev, struct i2c_msg *msgs, ui
 
 static int i2c_rx_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Recover I2C Bus\n");
 	struct i2c_rx_data *data = (struct i2c_rx_data *const)dev->data;
 	riic_return_t rdp_ret = RIIC_SUCCESS;

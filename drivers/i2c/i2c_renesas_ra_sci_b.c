@@ -110,6 +110,8 @@ void sci_b_i2c_tx_dmac_callback(sci_b_i2c_instance_ctrl_t *const p_ctrl);
 
 static int renesas_ra_sci_b_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = (struct sci_b_i2c_data *const)dev->data;
 
 	if (!(dev_config & I2C_MODE_CONTROLLER)) {
@@ -142,6 +144,8 @@ static int renesas_ra_sci_b_i2c_configure(const struct device *dev, uint32_t dev
 
 static int renesas_ra_sci_b_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = (struct sci_b_i2c_data *const)dev->data;
 	*dev_config = data->dev_config;
 	return 0;
@@ -152,6 +156,8 @@ static int renesas_ra_sci_b_i2c_get_config(const struct device *dev, uint32_t *d
 static int renesas_ra_sci_b_i2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 					 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = (struct sci_b_i2c_data *const)dev->data;
 	struct i2c_msg *current, *next;
 	fsp_err_t fsp_err;
@@ -401,6 +407,8 @@ static int renesas_ra_sci_b_i2c_transfer_cb(const struct device *dev, struct i2c
 					    uint8_t num_msgs, uint16_t addr, i2c_callback_t cb,
 					    void *p_context)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = dev->data;
 
 	int res = k_sem_take(&data->bus_lock, K_NO_WAIT);

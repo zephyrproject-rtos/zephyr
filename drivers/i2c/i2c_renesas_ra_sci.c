@@ -88,6 +88,8 @@ extern void sci_i2c_rxi_isr(void);
 
 static int renesas_ra_sci_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_i2c_data *data = (struct sci_i2c_data *const)dev->data;
 	fsp_err_t err;
 
@@ -130,6 +132,8 @@ static int renesas_ra_sci_i2c_configure(const struct device *dev, uint32_t dev_c
 
 static int renesas_ra_sci_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_i2c_data *data = (struct sci_i2c_data *const)dev->data;
 
 	*dev_config = data->dev_config;
@@ -141,6 +145,8 @@ static int renesas_ra_sci_i2c_get_config(const struct device *dev, uint32_t *dev
 static int renesas_ra_sci_i2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 					 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_i2c_data *data = (struct sci_i2c_data *const)dev->data;
 	struct i2c_msg *current, *next;
 	i2c_master_addr_mode_t addr_mode = 0;
@@ -389,6 +395,8 @@ static int renesas_ra_sci_i2c_transfer_cb(const struct device *dev, struct i2c_m
 					    uint8_t num_msgs, uint16_t addr, i2c_callback_t cb,
 					    void *p_context)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_i2c_data *data = dev->data;
 	int res = k_sem_take(&data->bus_lock, K_NO_WAIT);
 
@@ -438,6 +446,8 @@ static void renesas_ra_sci_i2c_callback(i2c_master_callback_args_t *p_args)
 
 static int renesas_ra_sci_i2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sci_i2c_config *config = dev->config;
 	struct sci_i2c_data *data = (struct sci_i2c_data *)dev->data;
 	fsp_err_t fsp_err;

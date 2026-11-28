@@ -163,6 +163,8 @@ struct rz_riic_controller_bitrate {
 
 static int i2c_rz_riic_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_riic, renesas_rz_iic);
+
 	const struct i2c_rz_riic_config *config = dev->config;
 	struct i2c_rz_riic_data *data = dev->data;
 	fsp_err_t err;
@@ -211,6 +213,8 @@ static int i2c_rz_riic_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_rz_riic_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_riic, renesas_rz_iic);
+
 	struct i2c_rz_riic_data *data = (struct i2c_rz_riic_data *const)dev->data;
 	*dev_config = data->dev_config;
 
@@ -222,6 +226,8 @@ static int i2c_rz_riic_get_config(const struct device *dev, uint32_t *dev_config
 static int i2c_rz_riic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				uint16_t addr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rz_riic, renesas_rz_iic);
+
 	const struct i2c_rz_riic_config *config = dev->config;
 	struct i2c_rz_riic_data *data = (struct i2c_rz_riic_data *const)dev->data;
 	struct i2c_msg *current, *next;
