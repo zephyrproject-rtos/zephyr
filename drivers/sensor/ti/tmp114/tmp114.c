@@ -107,6 +107,8 @@ static inline int tmp114_device_id_check(const struct device *dev, uint16_t *id)
 static int tmp114_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp114_data *drv_data = dev->data;
 	uint16_t value;
 	uint16_t cfg_reg = 0;
@@ -146,6 +148,8 @@ static int tmp114_sample_fetch(const struct device *dev,
 static int tmp114_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp114_data *drv_data = dev->data;
 	int32_t tmp;
 
@@ -167,6 +171,8 @@ static int tmp114_channel_get(const struct device *dev, enum sensor_channel chan
 static int tmp114_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t data;
 	int rc;
 
@@ -221,6 +227,8 @@ static int tmp114_odr_value(const struct sensor_value *frequency, uint16_t *conf
 static int tmp114_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t value = 0;
 	int rc = 0;
 
@@ -312,6 +320,8 @@ static int tmp114_pm_action(const struct device *dev, enum pm_device_action acti
 
 static int tmp114_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp114_dev_config *cfg = dev->config;
 
 	if (!i2c_is_ready_dt(&cfg->bus)) {

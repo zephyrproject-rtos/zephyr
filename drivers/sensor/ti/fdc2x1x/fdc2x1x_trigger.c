@@ -77,6 +77,8 @@ int fdc2x1x_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct fdc2x1x_data *drv_data = dev->data;
 	const struct fdc2x1x_config *cfg = dev->config;
 	uint16_t status, int_mask, int_en;

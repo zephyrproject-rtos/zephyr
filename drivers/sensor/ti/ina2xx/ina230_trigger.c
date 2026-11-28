@@ -32,6 +32,8 @@ int ina230_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_ina230, ti_ina232, ti_ina236);
+
 	struct ina230_data *ina230 = dev->data;
 
 	ARG_UNUSED(trig);

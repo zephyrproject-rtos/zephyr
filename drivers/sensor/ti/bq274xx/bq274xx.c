@@ -535,6 +535,8 @@ unlock:
 static int bq274xx_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bq274xx_data *data = dev->data;
 	int32_t int_temp;
 
@@ -612,6 +614,8 @@ static int bq274xx_channel_get(const struct device *dev, enum sensor_channel cha
 
 static int bq274xx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bq274xx_data *data = dev->data;
 	int64_t now = k_uptime_get();
 	int ret = -ENOTSUP;

@@ -78,6 +78,8 @@ static int set_threshold_attribute(const struct device *dev, uint8_t reg, int16_
 static int tmp1075_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
 		return -ENOTSUP;
 	}
@@ -128,6 +130,8 @@ static int get_threshold_attribute(const struct device *dev, uint8_t reg, struct
 static int tmp1075_attr_get(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
 		return -ENOTSUP;
 	}
@@ -150,6 +154,8 @@ static int tmp1075_attr_get(const struct device *dev, enum sensor_channel chan,
 
 static int tmp1075_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp1075_data *drv_data = dev->data;
 	const struct tmp1075_config *cfg = dev->config;
 	uint16_t val;
@@ -181,6 +187,8 @@ static int tmp1075_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int tmp1075_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp1075_data *drv_data = dev->data;
 	int32_t uval;
 
@@ -245,6 +253,8 @@ static int setup_interrupts(const struct device *dev)
 
 static int tmp1075_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp1075_config *cfg = dev->config;
 	struct tmp1075_data *data = dev->data;
 

@@ -125,6 +125,8 @@ static int tmp112_one_shot_convert(const struct device *dev)
 static int tmp112_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp112_data *drv_data = dev->data;
 	uint16_t value;
 	uint16_t cr;
@@ -209,6 +211,8 @@ static int tmp112_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int tmp112_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp112_data *drv_data = dev->data;
 	const struct tmp112_config *cfg = dev->config;
 	uint16_t val;
@@ -239,6 +243,8 @@ static int tmp112_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int tmp112_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp112_data *drv_data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -314,6 +320,8 @@ static int tmp112_pm_action(const struct device *dev, enum pm_device_action acti
 
 int tmp112_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp112_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->bus.bus)) {

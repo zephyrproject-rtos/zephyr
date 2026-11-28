@@ -108,6 +108,8 @@ int bq274xx_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bq274xx_config *config = dev->config;
 	struct bq274xx_data *data = dev->data;
 	int ret;

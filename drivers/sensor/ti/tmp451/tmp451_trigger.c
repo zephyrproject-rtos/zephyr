@@ -15,6 +15,8 @@ LOG_MODULE_DECLARE(TMP451, CONFIG_SENSOR_LOG_LEVEL);
 int tmp451_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp451);
+
 	struct tmp451_data *data = dev->data;
 	const struct tmp451_config *cfg = dev->config;
 	uint8_t status;

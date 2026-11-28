@@ -38,6 +38,8 @@ void tmp1075_trigger_handle_alert(const struct device *gpio, struct gpio_callbac
 int tmp1075_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp1075);
+
 	if (!device_is_ready(dev)) {
 		return -ENODEV;
 	}

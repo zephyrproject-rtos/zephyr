@@ -133,6 +133,8 @@ static inline int lm95234_fetch_temp(const struct lm95234_config *cfg, struct lm
 static int lm95234_sample_fetch(const struct device *dev,
 			     enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lm95234_data *data = dev->data;
 	const struct lm95234_config *cfg = dev->config;
 	int ret;
@@ -174,6 +176,8 @@ static int lm95234_channel_get(const struct device *dev,
 			    enum sensor_channel chan,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lm95234_data *data = dev->data;
 	int32_t raw_temp;
 
@@ -204,6 +208,8 @@ static DEVICE_API(sensor, lm95234_driver_api) = {
 
 static int lm95234_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lm95234_config *cfg = dev->config;
 	int ret = 0;
 	uint8_t value, model_select, model_status;
