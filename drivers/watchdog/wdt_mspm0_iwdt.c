@@ -138,6 +138,8 @@ static int wwdt_mspm_iwdt_calculate_timeout(const struct wdt_timeout_cfg *cfg,
 
 static int wwdt_mspm_iwdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm_iwdt_config *config = dev->config;
 	struct wwdt_mspm_iwdt_data *data = dev->data;
 	mm_reg_t base = config->base;
@@ -186,6 +188,8 @@ out:
 
 static int wwdt_mspm_iwdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm_iwdt_config *config = dev->config;
 	struct wwdt_mspm_iwdt_data *data = dev->data;
 	mm_reg_t base = config->base;
@@ -222,6 +226,8 @@ out:
 static int wwdt_mspm_iwdt_install_timeout(const struct device *dev,
 					  const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdt_mspm_iwdt_data *data = dev->data;
 	int ret;
 
@@ -257,6 +263,8 @@ out:
 
 static int wwdt_mspm_iwdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm_iwdt_config *config = dev->config;
 	struct wwdt_mspm_iwdt_data *data = dev->data;
 
@@ -274,6 +282,8 @@ static int wwdt_mspm_iwdt_feed(const struct device *dev, int channel_id)
 
 static int wwdt_mspm_iwdt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdt_mspm_iwdt_data *data = dev->data;
 
 	/* LFSS is always-on — no RSTCTL/PWREN sequence needed, unlike WWDT0. */

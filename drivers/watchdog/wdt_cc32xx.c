@@ -65,6 +65,8 @@ static int wdt_cc32xx_enable(const struct device *dev)
 
 static int wdt_cc32xx_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_cc32xx_cfg *config = dev->config;
 	int rv;
 
@@ -91,6 +93,8 @@ static int wdt_cc32xx_disable(const struct device *dev)
 static int wdt_cc32xx_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc32xx_data *data = dev->data;
 
 	if (COND_CODE_1(CONFIG_WDT_MULTISTAGE, (cfg->next), (0))) {
@@ -106,6 +110,8 @@ static int wdt_cc32xx_install_timeout(const struct device *dev,
 
 static int wdt_cc32xx_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc32xx_data *data = dev->data;
 	const struct wdt_cc32xx_cfg *config = dev->config;
 	const uint32_t reload = wdt_cc32xx_msToTicks(data->reload);
@@ -125,6 +131,8 @@ static int wdt_cc32xx_feed(const struct device *dev, int channel_id)
 
 static void wdt_cc32xx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc32xx_data *data = dev->data;
 
 	LOG_DBG("ISR");

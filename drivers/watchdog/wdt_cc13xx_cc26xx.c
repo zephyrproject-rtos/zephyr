@@ -55,6 +55,8 @@ struct wdt_cc13xx_cc26xx_cfg {
 static int wdt_cc13xx_cc26xx_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc13xx_cc26xx_data *data = dev->data;
 
 	/* window watchdog not supported */
@@ -78,6 +80,8 @@ static int wdt_cc13xx_cc26xx_install_timeout(const struct device *dev,
 
 static int wdt_cc13xx_cc26xx_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_cc13xx_cc26xx_cfg *config = dev->config;
 	struct wdt_cc13xx_cc26xx_data *data = dev->data;
 
@@ -141,6 +145,8 @@ static int wdt_cc13xx_cc26xx_setup(const struct device *dev, uint8_t options)
 
 static int wdt_cc13xx_cc26xx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc13xx_cc26xx_data *data = dev->data;
 
 	if (!WatchdogRunning()) {
@@ -163,6 +169,8 @@ static int wdt_cc13xx_cc26xx_disable(const struct device *dev)
 
 static int wdt_cc13xx_cc26xx_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc13xx_cc26xx_data *data = dev->data;
 
 	WatchdogUnlock();
@@ -175,6 +183,8 @@ static int wdt_cc13xx_cc26xx_feed(const struct device *dev, int channel_id)
 
 static void wdt_cc13xx_cc26xx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc13xx_cc26xx_data *data = dev->data;
 
 	/* Simulate the watchdog being disabled: don't call the handler. */
@@ -195,6 +205,8 @@ static void wdt_cc13xx_cc26xx_isr(const struct device *dev)
 
 static int wdt_cc13xx_cc26xx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_cc13xx_cc26xx_cfg *config = dev->config;
 
 	LOG_DBG("init");

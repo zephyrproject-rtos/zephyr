@@ -239,6 +239,8 @@ static int wwdt_mspm0_calculate_timeout_periods(const struct device *dev,
 
 static void wwdt_mspm0_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm0_config *config = dev->config;
 	struct wwdt_mspm0_data *data = dev->data;
 	struct wwdt_mspm0_regs *base = config->base;
@@ -269,6 +271,8 @@ static void wwdt_mspm0_isr(const struct device *dev)
 
 static int wwdt_mspm0_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm0_config *config = dev->config;
 	struct wwdt_mspm0_data *data = dev->data;
 	struct wwdt_mspm0_regs *base = config->base;
@@ -365,6 +369,8 @@ static int wwdt_mspm0_setup(const struct device *dev, uint8_t options)
 
 static int wwdt_mspm0_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm0_config *config = dev->config;
 	struct wwdt_mspm0_data *data = dev->data;
 	struct wwdt_mspm0_regs *base = config->base;
@@ -416,6 +422,8 @@ static int wwdt_mspm0_disable(const struct device *dev)
 
 static int wwdt_mspm0_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm0_config *config = dev->config;
 	struct wwdt_mspm0_data *data = dev->data;
 	wdt_callback_t cb = NULL;
@@ -490,6 +498,8 @@ static int wwdt_mspm0_install_timeout(const struct device *dev, const struct wdt
 
 static int wwdt_mspm0_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm0_config *config = dev->config;
 	struct wwdt_mspm0_data *data = dev->data;
 	struct wwdt_mspm0_regs *base = config->base;
@@ -530,6 +540,8 @@ static int wwdt_mspm0_feed(const struct device *dev, int channel_id)
 
 static int wwdt_mspm0_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_mspm0_config *config = dev->config;
 	struct wwdt_mspm0_data *data = dev->data;
 	struct wwdt_mspm0_regs *base = config->base;
