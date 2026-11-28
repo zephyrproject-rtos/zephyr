@@ -169,6 +169,8 @@ static void tx_work_handler(struct k_work *work)
 
 static int uart_bt_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 	size_t wrote;
 	int err;
@@ -204,6 +206,8 @@ static int uart_bt_fifo_fill(const struct device *dev, const uint8_t *tx_data, i
 
 static int uart_bt_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
 	return ring_buf_get(dev_data->uart.rx_ringbuf, rx_data, size);
@@ -211,6 +215,8 @@ static int uart_bt_fifo_read(const struct device *dev, uint8_t *rx_data, const i
 
 static int uart_bt_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err = uart_bt_fifo_read(dev, c, 1);
 
 	return err == 1 ? 0 : -1;
@@ -218,6 +224,8 @@ static int uart_bt_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_bt_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 	struct ring_buf *ringbuf = dev_data->uart.tx_ringbuf;
 	int err;
@@ -248,6 +256,8 @@ static void uart_bt_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_bt_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
 	if (((ring_buf_space_get(dev_data->uart.tx_ringbuf) > 0) ||
@@ -261,6 +271,8 @@ static int uart_bt_irq_tx_ready(const struct device *dev)
 
 static void uart_bt_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 	int err;
 
@@ -276,6 +288,8 @@ static void uart_bt_irq_tx_enable(const struct device *dev)
 
 static void uart_bt_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
 	dev_data->uart.tx_irq_ena = false;
@@ -283,6 +297,8 @@ static void uart_bt_irq_tx_disable(const struct device *dev)
 
 static int uart_bt_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
 	if (!ring_buf_is_empty(dev_data->uart.rx_ringbuf) && dev_data->uart.rx_irq_ena) {
@@ -294,6 +310,8 @@ static int uart_bt_irq_rx_ready(const struct device *dev)
 
 static void uart_bt_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 	int err;
 
@@ -307,6 +325,8 @@ static void uart_bt_irq_rx_enable(const struct device *dev)
 
 static void uart_bt_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
 	dev_data->uart.rx_irq_ena = false;
@@ -314,6 +334,8 @@ static void uart_bt_irq_rx_disable(const struct device *dev)
 
 static int uart_bt_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_bt_irq_rx_ready(dev);
 }
 
@@ -321,6 +343,8 @@ static void uart_bt_irq_callback_set(const struct device *dev,
 				     uart_irq_callback_user_data_t cb,
 				     void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
 	dev_data->uart.callback.cb = cb;
@@ -358,6 +382,8 @@ SYS_INIT(uart_bt_workqueue_init, POST_KERNEL, CONFIG_SERIAL_INIT_PRIORITY);
 
 static int uart_bt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	struct uart_bt_data *dev_data = (struct uart_bt_data *)dev->data;
 
