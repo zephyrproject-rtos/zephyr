@@ -44,6 +44,8 @@ static inline void adc_v2t_npcx_set_channel(const struct device *dev, uint32_t v
 static int adc_v2t_npcx_attr_set(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adc_v2t_npcx_config *const config = dev->config;
 	int ret;
 
@@ -72,6 +74,8 @@ static int adc_v2t_npcx_attr_set(const struct device *dev, enum sensor_channel c
 static int adc_v2t_npcx_attr_get(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adc_v2t_npcx_config *const config = dev->config;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -91,6 +95,8 @@ static int adc_v2t_npcx_attr_get(const struct device *dev, enum sensor_channel c
 
 static int adc_v2t_npcx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct adc_v2t_npcx_config *config = dev->config;
 	struct adc_v2t_npcx_data *data = dev->data;
@@ -111,6 +117,8 @@ static int adc_v2t_npcx_sample_fetch(const struct device *dev, enum sensor_chann
 static int adc_v2t_npcx_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adc_v2t_npcx_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -129,6 +137,8 @@ static int adc_v2t_npcx_channel_get(const struct device *dev, enum sensor_channe
 
 static int adc_v2t_npcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adc_v2t_npcx_config *const config = dev->config;
 
 	if (!device_is_ready(config->adc_dev)) {

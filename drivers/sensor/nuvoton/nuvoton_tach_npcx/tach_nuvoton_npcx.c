@@ -252,6 +252,8 @@ static int tach_npcx_configure(const struct device *dev)
 /* TACH api functions */
 int tach_npcx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(chan);
 	struct tach_npcx_data *const data = dev->data;
 
@@ -282,6 +284,8 @@ static int tach_npcx_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_npcx_config *const config = dev->config;
 	struct tach_npcx_data *const data = dev->data;
 
@@ -311,6 +315,8 @@ static int tach_npcx_channel_get(const struct device *dev,
 /* TACH driver registration */
 static int tach_npcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_npcx_config *const config = dev->config;
 	struct tach_npcx_data *const data = dev->data;
 	const struct device *const clk_dev = DEVICE_DT_GET(NPCX_CLK_CTRL_NODE);
