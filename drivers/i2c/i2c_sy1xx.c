@@ -105,6 +105,8 @@ static void sy1xx_i2c_ctrl_init(const struct device *dev)
 
 static int sy1xx_i2c_configure(const struct device *dev, uint32_t flags)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sy1xx_i2c_dev_config *const cfg = dev->config;
 	struct sy1xx_i2c_dev_data *const data = dev->data;
 
@@ -146,6 +148,8 @@ static int sy1xx_i2c_configure(const struct device *dev, uint32_t flags)
 
 static int sy1xx_i2c_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sy1xx_i2c_dev_config *const cfg = dev->config;
 	struct sy1xx_i2c_dev_data *const data = dev->data;
 	int ret;
@@ -346,6 +350,8 @@ static int sy1xx_i2c_write(const struct device *dev, struct i2c_msg *msg, uint16
 static int sy1xx_i2c_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			      uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sy1xx_i2c_dev_data *const data = dev->data;
 	int ret;
 
