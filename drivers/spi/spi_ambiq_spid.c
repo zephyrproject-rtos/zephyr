@@ -86,6 +86,8 @@ static void spi_ambiq_inform(const struct device *dev)
 
 static void spi_ambiq_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t ui32Status;
 	struct spi_ambiq_data *data = dev->data;
 
@@ -280,6 +282,8 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	int pm_ret;
 	int ret;
@@ -322,6 +326,8 @@ end:
 
 static int spi_ambiq_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 
 	if (!spi_context_configured(&data->ctx, config)) {
@@ -340,6 +346,8 @@ static DEVICE_API(spi, spi_ambiq_driver_api) = {
 
 static int spi_ambiq_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ambiq_data *data = dev->data;
 	const struct spi_ambiq_config *cfg = dev->config;
 	int ret = 0;
@@ -376,6 +384,8 @@ end:
 #ifdef CONFIG_PM_DEVICE
 static int spi_ambiq_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_ambiq_config *cfg = dev->config;
 	struct spi_ambiq_data *data = dev->data;
 	int err;
