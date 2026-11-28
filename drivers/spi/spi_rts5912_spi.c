@@ -206,6 +206,8 @@ static int rts5912_spi_transceive(const struct device *dev, const struct spi_con
 				  const struct spi_buf_set *tx_bufs,
 				  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rts5912_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	int ret;
@@ -241,6 +243,8 @@ static int rts5912_spi_transceive(const struct device *dev, const struct spi_con
 
 static int rts5912_spi_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rts5912_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
