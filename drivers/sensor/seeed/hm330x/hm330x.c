@@ -35,6 +35,8 @@ struct hm330x_config {
 static int hm330x_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hm330x_data *drv_data = dev->data;
 	const struct hm330x_config *config = dev->config;
 	uint8_t buf[HM330X_FRAME_LEN];
@@ -66,6 +68,8 @@ static int hm330x_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hm330x_data *drv_data = dev->data;
 
 	if (chan == SENSOR_CHAN_PM_1_0) {
@@ -91,6 +95,8 @@ static DEVICE_API(sensor, hm330x_driver_api) = {
 
 int hm330x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hm330x_config *config = dev->config;
 
 	if (!i2c_is_ready_dt(&config->i2c)) {
