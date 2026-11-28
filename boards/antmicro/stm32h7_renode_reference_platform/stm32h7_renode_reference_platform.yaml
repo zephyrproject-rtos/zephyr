@@ -7,6 +7,14 @@ toolchain:
   - gnuarmemb
 ram: 512
 flash: 2048
+simulation:
+  - name: renode
+    exec: renode
+testing:
+  renode:
+    uart: sysbus.usart2
+    resc: "boards/antmicro/stm32h7_renode_reference_platform/support/\
+      stm32h7_renode_reference_platform.resc"
 supported:
   - adc
   - can
