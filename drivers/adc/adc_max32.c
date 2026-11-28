@@ -277,15 +277,12 @@ static inline int adc_max32_convert_q31(q31_t *out, const uint8_t *buff,
 			uint16_t vref_mv, uint8_t adc_shift)
 {
 	int32_t data_in = 0;
-	uint32_t scale = BIT(adc_max32_resolution[mode]);
+	uint64_t den = (uint64_t)1000 << adc_max32_resolution[mode];
 
 	/* No Differential mode */
 	if (diff_mode) {
 		return -EINVAL;
 	}
-
-	uint32_t sensitivity = (vref_mv * (scale - 1)) / scale
-			 * 1000 / scale; /* uV / LSB */
 
 	if (mode == MAX32_12B_MODE) {
 		data_in = (buff[1] << 8) | buff[0];
@@ -296,7 +293,8 @@ static inline int adc_max32_convert_q31(q31_t *out, const uint8_t *buff,
 		data_in = sys_get_be16(buff);
 	}
 
-	*out =  BIT(31 - adc_shift) * sensitivity / 1000000 * data_in;
+	/* volts = data_in * vref_mv / (1000 * 2^resolution), in q31 with adc_shift */
+	*out = (q31_t)((((uint64_t)data_in * vref_mv << (31 - adc_shift)) + den / 2) / den);
 	return 0;
 }
 
