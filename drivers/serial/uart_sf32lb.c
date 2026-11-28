@@ -104,6 +104,8 @@ struct uart_sf32lb_config {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static void uart_sf32lb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	struct uart_sf32lb_data *data = dev->data;
 
@@ -235,6 +237,8 @@ static int uart_sf32lb_configure(const struct device *dev, const struct uart_con
 
 static int uart_sf32lb_poll_in(const struct device *dev, uint8_t *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	if ((sys_read32(config->base + UART_ISR) & USART_ISR_RXNE) != 0U) {
@@ -247,6 +251,8 @@ static int uart_sf32lb_poll_in(const struct device *dev, uint8_t *c)
 
 static void uart_sf32lb_poll_out(const struct device *dev, uint8_t c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_write32(USART_ISR_TC, config->base + UART_ICR);
@@ -258,6 +264,8 @@ static void uart_sf32lb_poll_out(const struct device *dev, uint8_t c)
 
 static int uart_sf32lb_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	uint32_t isr = sys_read32(config->base + UART_ISR);
 	int err = 0;
@@ -288,11 +296,15 @@ static int uart_sf32lb_err_check(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_sf32lb_configure_set(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_sf32lb_configure(dev, cfg);
 }
 
 static int uart_sf32lb_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sf32lb_data *data = dev->data;
 
 	*cfg = data->uart_config;
@@ -304,6 +316,8 @@ static int uart_sf32lb_config_get(const struct device *dev, struct uart_config *
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int uart_sf32lb_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	int i;
 
@@ -319,6 +333,8 @@ static int uart_sf32lb_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int uart_sf32lb_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	int i;
 
@@ -334,6 +350,8 @@ static int uart_sf32lb_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static void uart_sf32lb_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_set_bit(config->base + UART_CR1, USART_CR1_TXEIE_Pos);
@@ -341,6 +359,8 @@ static void uart_sf32lb_irq_tx_enable(const struct device *dev)
 
 static void uart_sf32lb_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_clear_bit(config->base + UART_CR1, USART_CR1_TXEIE_Pos);
@@ -348,6 +368,8 @@ static void uart_sf32lb_irq_tx_disable(const struct device *dev)
 
 static int uart_sf32lb_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	return sys_test_bit(config->base + UART_ISR, USART_ISR_TXE_Pos);
@@ -355,6 +377,8 @@ static int uart_sf32lb_irq_tx_ready(const struct device *dev)
 
 static int uart_sf32lb_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	return sys_test_bit(config->base + UART_ISR, USART_ISR_TC_Pos);
@@ -362,6 +386,8 @@ static int uart_sf32lb_irq_tx_complete(const struct device *dev)
 
 static int uart_sf32lb_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	return sys_test_bit(config->base + UART_ISR, USART_ISR_RXNE_Pos);
@@ -369,6 +395,8 @@ static int uart_sf32lb_irq_rx_ready(const struct device *dev)
 
 static void uart_sf32lb_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_set_bit(config->base + UART_CR1, USART_CR1_PEIE_Pos);
@@ -377,6 +405,8 @@ static void uart_sf32lb_irq_err_enable(const struct device *dev)
 
 static void uart_sf32lb_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_clear_bit(config->base + UART_CR1, USART_CR1_PEIE_Pos);
@@ -385,6 +415,8 @@ static void uart_sf32lb_irq_err_disable(const struct device *dev)
 
 static int uart_sf32lb_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	return sys_read32(config->base + UART_ISR) == 0U ? 0 : 1;
@@ -393,6 +425,8 @@ static int uart_sf32lb_irq_is_pending(const struct device *dev)
 static void uart_sf32lb_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sf32lb_data *data = dev->data;
 
 	data->irq_callback = cb;
@@ -401,6 +435,8 @@ static void uart_sf32lb_irq_callback_set(const struct device *dev, uart_irq_call
 
 static void uart_sf32lb_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_set_bit(config->base + UART_CR1, USART_CR1_RXNEIE_Pos);
@@ -408,6 +444,8 @@ static void uart_sf32lb_irq_rx_enable(const struct device *dev)
 
 static void uart_sf32lb_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 
 	sys_clear_bit(config->base + UART_CR1, USART_CR1_RXNEIE_Pos);
@@ -520,6 +558,8 @@ static void uart_sf32lb_dma_rx_done(const struct device *dma_dev, void *user_dat
 static int uart_async_sf32lb_callback_set(const struct device *dev, uart_callback_t callback,
 					  void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sf32lb_data *data = dev->data;
 
 	data->async.cb = callback;
@@ -531,6 +571,8 @@ static int uart_async_sf32lb_callback_set(const struct device *dev, uart_callbac
 static int uart_async_sf32lb_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 				       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	struct uart_sf32lb_data *data = dev->data;
 	unsigned int key;
@@ -570,6 +612,8 @@ static int uart_async_sf32lb_rx_enable(const struct device *dev, uint8_t *buf, s
 
 static int uart_async_sf32lb_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sf32lb_data *data = dev->data;
 	unsigned int key;
 	int ret = 0;
@@ -588,6 +632,8 @@ static int uart_async_sf32lb_rx_buf_rsp(const struct device *dev, uint8_t *buf, 
 
 static int uart_async_sf32lb_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	struct uart_sf32lb_data *data = dev->data;
 	unsigned int key;
@@ -667,6 +713,8 @@ unlock:
 static int uart_async_sf32lb_tx(const struct device *dev, const uint8_t *buf, size_t len,
 				int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	struct uart_sf32lb_data *data = dev->data;
 	unsigned int key;
@@ -706,6 +754,8 @@ static int uart_async_sf32lb_tx(const struct device *dev, const uint8_t *buf, si
 
 static int uart_async_sf32lb_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 	struct uart_sf32lb_data *data = dev->data;
 	struct uart_event evt = {0};
@@ -828,6 +878,8 @@ static DEVICE_API(uart, uart_sf32lb_api) = {
 
 static int uart_sf32lb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sf32lb_config *config = dev->config;
 #ifdef CONFIG_UART_ASYNC_API
 	struct uart_sf32lb_data *data = dev->data;
