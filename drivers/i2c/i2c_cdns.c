@@ -388,6 +388,8 @@ out:
  */
 static int32_t cdns_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 	struct cdns_i2c_data *i2c_bus = dev->data;
 	int32_t ret = 0;
 	uint32_t i2c_speed = 0U;
@@ -438,6 +440,8 @@ out:
  */
 static int32_t cdns_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 	int32_t ret = 0;
 	struct cdns_i2c_data *i2c_bus = dev->data;
 	uint32_t bus_speed = i2c_bus->i2c_clk;
@@ -875,6 +879,8 @@ static void cdns_i2c_controller_isr(const struct device *dev)
  */
 static void cdns_i2c_isr(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 #if defined(CONFIG_I2C_TARGET)
 	struct cdns_i2c_data *i2c_bus = dev->data;
 
@@ -1261,6 +1267,8 @@ static int32_t cdns_i2c_controller_handle_transfer_error(const struct device *de
 static int32_t cdns_i2c_controller_transfer(const struct device *dev, struct i2c_msg *msgs,
 					    uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 	struct cdns_i2c_data *i2c_bus = dev->data;
 	int32_t ret = 0;
 	uint32_t count;
@@ -1350,6 +1358,8 @@ out:
 static int32_t cdns_i2c_target_register(const struct device *dev,
 					struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 	struct cdns_i2c_data *i2c_bus = dev->data;
 
 	/* Return busy error if a target is already configured */
@@ -1379,6 +1389,8 @@ static int32_t cdns_i2c_target_register(const struct device *dev,
  */
 static int32_t cdns_i2c_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 	struct cdns_i2c_data *i2c_bus = dev->data;
 	(void)cfg;
 
@@ -1404,6 +1416,8 @@ static int32_t cdns_i2c_target_unregister(const struct device *dev, struct i2c_t
  */
 static int32_t cdns_i2c_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, cdns_i2c);
+
 	const struct cdns_i2c_config *config = dev->config;
 	struct cdns_i2c_data *i2c_bus = dev->data;
 	int32_t ret;
