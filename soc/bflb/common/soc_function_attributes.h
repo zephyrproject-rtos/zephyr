@@ -12,6 +12,8 @@
 #ifndef ZEPHYR_SOC_RISCV_BFLB_COMMON_SOC_MEMORY_ATTRIBUTES_H_
 #define ZEPHYR_SOC_RISCV_BFLB_COMMON_SOC_MEMORY_ATTRIBUTES_H_
 
+#include <zephyr/linker/sections.h>
+
 /** Enforce relocation of critical code into TCM coupled to CPU directly */
 #if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) \
 	|| defined(CONFIG_SOC_SERIES_BL616CL)
