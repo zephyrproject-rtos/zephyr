@@ -102,6 +102,8 @@ static void i2c_ambiq_ios_handle_genad(struct ambiq_i2c_ios_data *data)
 
 static void i2c_ambiq_ios_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ambiq_i2c_ios_data *data = dev->data;
 	uint32_t status = 0;
 
@@ -187,6 +189,8 @@ int i2c_ambiq_ios_test_read_lram(const struct device *dev, uint32_t offset, uint
 
 static void i2c_ambiq_ios_acc_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ambiq_i2c_ios_data *data = dev->data;
 	uint32_t acc_pend = 0;
 	int status;
@@ -286,6 +290,8 @@ static int i2c_ambiq_ios_pm_action(const struct device *dev, enum pm_device_acti
 #ifdef CONFIG_I2C_TARGET
 static int i2c_ambiq_ios_target_register(const struct device *dev, struct i2c_target_config *tcfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ambiq_i2c_ios_config *config = dev->config;
 	struct ambiq_i2c_ios_data *data = dev->data;
 	am_hal_ios_config_t ios = {0};
@@ -377,6 +383,8 @@ err_pm_put:
 
 static int i2c_ambiq_ios_target_unregister(const struct device *dev, struct i2c_target_config *tcfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ambiq_i2c_ios_config *config = dev->config;
 	struct ambiq_i2c_ios_data *data = dev->data;
 	uint32_t acc_mask = AM_HAL_IOS_ACCESS_INT_ALL;
@@ -408,6 +416,8 @@ static int i2c_ambiq_ios_target_unregister(const struct device *dev, struct i2c_
 
 static int i2c_ambiq_ios_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ambiq_i2c_ios_config *config = dev->config;
 	struct ambiq_i2c_ios_data *data = dev->data;
 	uint32_t ret = am_hal_ios_initialize(config->inst_idx, &data->i2c_ios_handle);
