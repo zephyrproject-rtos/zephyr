@@ -228,6 +228,8 @@ static void i2c_gd32_handle_addsend(const struct device *dev)
 
 static void i2c_gd32_event_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
 	uint32_t stat;
@@ -259,6 +261,8 @@ static void i2c_gd32_event_isr(const struct device *dev)
 
 static void i2c_gd32_error_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
 	uint32_t stat;
@@ -402,6 +406,8 @@ static int i2c_gd32_transfer(const struct device *dev,
 			     uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
 	struct i2c_msg *current, *next;
@@ -490,6 +496,8 @@ static int i2c_gd32_transfer(const struct device *dev,
 static int i2c_gd32_configure(const struct device *dev,
 			      uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
 	uint32_t pclk1, freq, clkc;
@@ -651,6 +659,8 @@ static DEVICE_API(i2c, i2c_gd32_driver_api) = {
 
 static int i2c_gd32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gd32_data *data = dev->data;
 	const struct i2c_gd32_config *cfg = dev->config;
 	uint32_t bitrate_cfg;
