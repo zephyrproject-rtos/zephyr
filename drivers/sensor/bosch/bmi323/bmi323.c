@@ -386,6 +386,8 @@ static int bosch_bmi323_driver_api_attr_set(const struct device *dev, enum senso
 						enum sensor_attribute attr,
 						const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
 	int ret;
 
@@ -728,6 +730,8 @@ static int bosch_bmi323_driver_api_get_gyro_feature_mask(const struct device *de
 static int bosch_bmi323_driver_api_attr_get(const struct device *dev, enum sensor_channel chan,
 				enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
 	int ret;
 
@@ -845,6 +849,8 @@ static int bosch_bmi323_driver_api_trigger_set(const struct device *dev,
 						   const struct sensor_trigger *trig,
 						   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
 	int ret = -ENODEV;
 
@@ -990,6 +996,8 @@ static int bosch_bmi323_driver_api_fetch_temperature(const struct device *dev)
 
 static int bosch_bmi323_driver_api_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
 	int ret;
 
@@ -1042,6 +1050,8 @@ static int bosch_bmi323_driver_api_sample_fetch(const struct device *dev, enum s
 static int bosch_bmi323_driver_api_channel_get(const struct device *dev, enum sensor_channel chan,
 						   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
 	int ret = 0;
 
@@ -1356,6 +1366,8 @@ static int bosch_bmi323_pm_action(const struct device *dev, enum pm_device_actio
 
 static int bosch_bmi323_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
 	int ret;
 

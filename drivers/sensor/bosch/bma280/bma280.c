@@ -19,6 +19,8 @@ LOG_MODULE_REGISTER(BMA280, CONFIG_SENSOR_LOG_LEVEL);
 static int bma280_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bma280_data *drv_data = dev->data;
 	const struct bma280_config *config = dev->config;
 	uint8_t buf[6];
@@ -78,6 +80,8 @@ static int bma280_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bma280_data *drv_data = dev->data;
 
 	/*
@@ -117,6 +121,8 @@ static DEVICE_API(sensor, bma280_driver_api) = {
 
 int bma280_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bma280_config *config = dev->config;
 	uint8_t id = 0U;
 

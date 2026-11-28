@@ -194,6 +194,8 @@ static int bmp388_attr_set(const struct device *dev,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmp388, bosch_bmp390);
+
 	int ret;
 
 	switch (attr) {
@@ -219,6 +221,8 @@ static int bmp388_attr_set(const struct device *dev,
 static int bmp388_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmp388, bosch_bmp390);
+
 	struct bmp388_data *bmp3xx = dev->data;
 	uint8_t raw[BMP388_SAMPLE_BUFFER_SIZE];
 	k_timepoint_t end;
@@ -389,6 +393,8 @@ static int bmp388_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmp388, bosch_bmp390);
+
 	switch (chan) {
 	case SENSOR_CHAN_PRESS:
 		bmp388_press_channel_get(dev, val);
@@ -467,6 +473,8 @@ static DEVICE_API(sensor, bmp388_api) = {
 
 static int bmp388_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmp388, bosch_bmp390);
+
 	struct bmp388_data *bmp3xx = dev->data;
 	const struct bmp388_config *cfg = dev->config;
 	uint8_t val = 0U;
