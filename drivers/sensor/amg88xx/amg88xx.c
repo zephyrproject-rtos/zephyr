@@ -24,6 +24,8 @@ LOG_MODULE_REGISTER(AMG88XX, CONFIG_SENSOR_LOG_LEVEL);
 static int amg88xx_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct amg88xx_data *drv_data = dev->data;
 	const struct amg88xx_config *config = dev->config;
 
@@ -43,6 +45,8 @@ static int amg88xx_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct amg88xx_data *drv_data = dev->data;
 	size_t len = ARRAY_SIZE(drv_data->sample);
 
@@ -104,6 +108,8 @@ static int amg88xx_init_device(const struct device *dev)
 
 int amg88xx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct amg88xx_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {
