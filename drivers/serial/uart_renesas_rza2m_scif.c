@@ -300,6 +300,8 @@ static int uart_rza2m_scif_set_baudrate(const struct device *dev, uint8_t channe
 
 static int uart_rza2m_scif_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 	uint16_t reg_16;
 	int ret = 0;
@@ -326,6 +328,8 @@ unlock:
 
 static void uart_rza2m_scif_poll_out(const struct device *dev, unsigned char out_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -344,6 +348,8 @@ static void uart_rza2m_scif_poll_out(const struct device *dev, unsigned char out
 
 static int uart_rza2m_scif_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 	struct uart_rza2m_scif_int int_data = data->int_data;
 	int err = 0;
@@ -366,6 +372,8 @@ static int uart_rza2m_scif_err_check(const struct device *dev)
 
 static int uart_rza2m_scif_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_rza2m_scif_cfg *config = dev->config;
 	struct uart_rza2m_scif_data *data = dev->data;
 	uint16_t reg_16;
@@ -465,6 +473,8 @@ static int uart_rza2m_scif_configure(const struct device *dev, const struct uart
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_rza2m_scif_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	*cfg = data->current_config;
@@ -475,6 +485,8 @@ static int uart_rza2m_scif_config_get(const struct device *dev, struct uart_conf
 
 static int uart_rza2m_scif_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_rza2m_scif_cfg *config = dev->config;
 	struct uart_rza2m_scif_data *data = dev->data;
 	int ret;
@@ -523,6 +535,8 @@ static bool uart_rza2m_scif_irq_is_enabled(const struct device *dev, uint32_t ir
 
 static int uart_rza2m_scif_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 	int num_tx = 0;
 	uint16_t reg_16;
@@ -546,6 +560,8 @@ static int uart_rza2m_scif_fifo_fill(const struct device *dev, const uint8_t *tx
 
 static int uart_rza2m_scif_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 	int num_rx = 0;
 	uint16_t reg_16;
@@ -567,6 +583,8 @@ static int uart_rza2m_scif_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_rza2m_scif_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	uint16_t reg_16;
@@ -581,6 +599,8 @@ static void uart_rza2m_scif_irq_tx_enable(const struct device *dev)
 
 static void uart_rza2m_scif_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	uint16_t reg_16;
@@ -595,11 +615,15 @@ static void uart_rza2m_scif_irq_tx_disable(const struct device *dev)
 
 static int uart_rza2m_scif_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return !!(uart_rza2m_scif_read_16(dev, RZA2M_FSR) & RZA2M_FSR_TDFE);
 }
 
 static void uart_rza2m_scif_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	uint16_t reg_16;
@@ -614,6 +638,8 @@ static void uart_rza2m_scif_irq_rx_enable(const struct device *dev)
 
 static void uart_rza2m_scif_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	uint16_t reg_16;
@@ -628,11 +654,15 @@ static void uart_rza2m_scif_irq_rx_disable(const struct device *dev)
 
 static int uart_rza2m_scif_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return !!(uart_rza2m_scif_read_16(dev, RZA2M_FSR) & RZA2M_FSR_RDF);
 }
 
 static void uart_rza2m_scif_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	uint16_t reg_16;
@@ -647,6 +677,8 @@ static void uart_rza2m_scif_irq_err_enable(const struct device *dev)
 
 static void uart_rza2m_scif_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	uint16_t reg_16;
@@ -661,6 +693,8 @@ static void uart_rza2m_scif_irq_err_disable(const struct device *dev)
 
 static int uart_rza2m_scif_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (uart_rza2m_scif_irq_rx_ready(dev) &&
 		uart_rza2m_scif_irq_is_enabled(dev, RZA2M_SCR_RIE)) ||
 	       (uart_rza2m_scif_irq_tx_ready(dev) &&
@@ -670,6 +704,8 @@ static int uart_rza2m_scif_irq_is_pending(const struct device *dev)
 static void uart_rza2m_scif_irq_callback_set(const struct device *dev,
 					     uart_irq_callback_user_data_t cb, void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	data->irq_cb = cb;
@@ -678,6 +714,8 @@ static void uart_rza2m_scif_irq_callback_set(const struct device *dev,
 
 void uart_rza2m_scif_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rza2m_scif_data *data = dev->data;
 
 	if (data->irq_cb) {
