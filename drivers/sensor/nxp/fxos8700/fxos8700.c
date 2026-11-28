@@ -245,6 +245,8 @@ static int fxos8700_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL) {
 		return -ENOTSUP;
 	}
@@ -263,6 +265,8 @@ static int fxos8700_attr_set(const struct device *dev,
 static int fxos8700_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxos8700_config *config = dev->config;
 	struct fxos8700_data *data = dev->data;
 	uint8_t buffer[FXOS8700_MAX_NUM_BYTES];
@@ -380,6 +384,8 @@ static int fxos8700_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxos8700_config *config = dev->config;
 	struct fxos8700_data *data = dev->data;
 	int start_channel;
@@ -510,6 +516,8 @@ int fxos8700_set_power(const struct device *dev, enum fxos8700_power power)
 
 static int fxos8700_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxos8700_config *config = dev->config;
 	struct fxos8700_data *data = dev->data;
 	struct sensor_value odr = {.val1 = 6, .val2 = 250000};

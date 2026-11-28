@@ -196,6 +196,8 @@ int fxos8700_trigger_set(const struct device *dev,
 			 const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxos8700_config *config = dev->config;
 	struct fxos8700_data *data = dev->data;
 	enum fxos8700_power power = FXOS8700_POWER_STANDBY;

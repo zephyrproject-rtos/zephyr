@@ -22,6 +22,8 @@ struct nxp_tmpsns_data {
 static int nxp_tmpsns_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_tmpsns_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_DIE_TEMP) {
@@ -33,6 +35,8 @@ static int nxp_tmpsns_channel_get(const struct device *dev, enum sensor_channel 
 
 static int nxp_tmpsns_channel_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_tmpsns_config *cfg = dev->config;
 	struct nxp_tmpsns_data *data = dev->data;
 
@@ -55,6 +59,8 @@ static DEVICE_API(sensor, tmpsns_driver_api) = {
 
 static int nxp_tmpsns_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	tmpsns_config_t config;
 
 	const struct nxp_tmpsns_config *cfg = dev->config;
