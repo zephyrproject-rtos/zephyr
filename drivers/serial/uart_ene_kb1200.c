@@ -28,6 +28,8 @@ struct kb1200_uart_data {
 
 static int kb1200_uart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 	int err = 0;
 
@@ -46,6 +48,8 @@ static int kb1200_uart_err_check(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int kb1200_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t reg_baudrate = 0;
 	uint8_t reg_parity = 0;
 	int ret = 0;
@@ -113,6 +117,8 @@ static int kb1200_uart_configure(const struct device *dev, const struct uart_con
 
 static int kb1200_uart_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb1200_uart_data *data = dev->data;
 
 	*cfg = data->current_config;
@@ -123,6 +129,8 @@ static int kb1200_uart_config_get(const struct device *dev, struct uart_config *
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int kb1200_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 	uint16_t tx_bytes = 0U;
 
@@ -139,6 +147,8 @@ static int kb1200_uart_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int kb1200_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 	uint16_t rx_bytes = 0U;
 
@@ -153,6 +163,8 @@ static int kb1200_uart_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static void kb1200_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 
 	config->ser->SERPF = SERPF_TX_EMPTY;
@@ -161,6 +173,8 @@ static void kb1200_uart_irq_tx_enable(const struct device *dev)
 
 static void kb1200_uart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 
 	config->ser->SERIE &= ~SERIE_TX_ENABLE;
@@ -169,6 +183,8 @@ static void kb1200_uart_irq_tx_disable(const struct device *dev)
 
 static int kb1200_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb1200_uart_data *data = dev->data;
 
 	return (data->pending_flag_data & SERPF_TX_EMPTY) ? 1 : 0;
@@ -176,6 +192,8 @@ static int kb1200_uart_irq_tx_ready(const struct device *dev)
 
 static void kb1200_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 
 	config->ser->SERPF = SERPF_RX_CNT_FULL;
@@ -184,6 +202,8 @@ static void kb1200_uart_irq_rx_enable(const struct device *dev)
 
 static void kb1200_uart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 
 	config->ser->SERIE &= (~SERIE_RX_ENABLE);
@@ -192,6 +212,8 @@ static void kb1200_uart_irq_rx_disable(const struct device *dev)
 
 static int kb1200_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb1200_uart_data *data = dev->data;
 
 	return (data->pending_flag_data & SERPF_RX_CNT_FULL) ? 1 : 0;
@@ -199,6 +221,8 @@ static int kb1200_uart_irq_rx_ready(const struct device *dev)
 
 static void kb1200_uart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 
 	config->ser->SERPF = SERPF_RX_ERROR;
@@ -207,6 +231,8 @@ static void kb1200_uart_irq_err_enable(const struct device *dev)
 
 static void kb1200_uart_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb1200_uart_config *config = dev->config;
 
 	config->ser->SERIE &= (~SERIE_RX_ERROR);
@@ -215,6 +241,8 @@ static void kb1200_uart_irq_err_disable(const struct device *dev)
 
 static int kb1200_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb1200_uart_data *data = dev->data;
 
 	return (data->pending_flag_data) ? 1 : 0;
@@ -222,6 +250,8 @@ static int kb1200_uart_irq_is_pending(const struct device *dev)
 
 static void kb1200_uart_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb1200_uart_data *data = dev->data;
 	const struct kb1200_uart_config *config = dev->config;
 
@@ -233,6 +263,8 @@ static void kb1200_uart_irq_update(const struct device *dev)
 static void kb1200_uart_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb1200_uart_data *data = dev->data;
 
 	data->callback = cb;
@@ -251,6 +283,8 @@ static void kb1200_uart_irq_handler(const struct device *dev)
 
 static int kb1200_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	return kb1200_uart_fifo_read(dev, c, 1) ? 0 : -1;
 #else
@@ -268,6 +302,8 @@ static int kb1200_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void kb1200_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	kb1200_uart_fifo_fill(dev, &c, 1);
 #else
@@ -327,6 +363,8 @@ static void kb1200_uart_isr_wrap(const struct device *dev)
 
 static int kb1200_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct kb1200_uart_config *config = dev->config;
 	struct kb1200_uart_data *data = dev->data;
