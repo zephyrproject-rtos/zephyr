@@ -58,6 +58,8 @@ static int i2c_nrfx_twim_transfer(const struct device *dev,
 				  struct i2c_msg *msgs,
 				  uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_nrf_twim);
+
 	struct i2c_nrfx_twim_data *dev_data = dev->data;
 	const struct i2c_nrfx_twim_common_config *dev_config = dev->config;
 	int ret = 0;
@@ -239,6 +241,8 @@ static void event_handler(nrfx_twim_event_t const *p_event, void *p_context)
 
 static int i2c_nrfx_twim_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_nrf_twim);
+
 	struct i2c_nrfx_twim_data *data = dev->data;
 
 	k_sem_init(&data->transfer_sync, 1, 1);
@@ -250,6 +254,8 @@ static int i2c_nrfx_twim_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int i2c_nrfx_twim_deinit(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_nrf_twim);
+
 	return i2c_nrfx_twim_common_deinit(dev);
 }
 #endif
