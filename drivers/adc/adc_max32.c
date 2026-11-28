@@ -308,6 +308,18 @@ static int adc_max32_decoder_get_frame_count(const uint8_t *buffer, uint32_t cha
 	return 0;
 }
 
+static int adc_max32_decoder_get_size_info(struct adc_dt_spec adc_spec, uint32_t channel,
+					   size_t *base_size, size_t *frame_size)
+{
+	ARG_UNUSED(adc_spec);
+	ARG_UNUSED(channel);
+
+	*base_size = sizeof(struct adc_data);
+	*frame_size = sizeof(struct adc_sample_data);
+
+	return 0;
+}
+
 static int adc_max32_decoder_decode(const uint8_t *buffer, uint32_t channel, uint32_t *fit,
 			  uint16_t max_count, void *data_out)
 {
@@ -325,7 +337,6 @@ static int adc_max32_decoder_decode(const uint8_t *buffer, uint32_t channel, uin
 
 	memset(data, 0, sizeof(struct adc_data));
 	data->header.base_timestamp_ns = enc_data->timestamp;
-	data->header.reading_count = 1;
 
 	/* 32 is used because input parameter for __builtin_clz func is
 	 * unsigneg int (32 bits) and func will consider any input value
@@ -340,7 +351,7 @@ static int adc_max32_decoder_decode(const uint8_t *buffer, uint32_t channel, uin
 		sample_num = *fit / sample_set_size;
 	}
 
-	while (count < max_count && buffer < buffer_end) {
+	while (count < max_count && buffer + *fit < buffer_end) {
 		/* 125 KSPS - this can be calculated from
 		 * cnt and idle dts parameters but it is hardcoded for now
 		 */
@@ -354,7 +365,9 @@ static int adc_max32_decoder_decode(const uint8_t *buffer, uint32_t channel, uin
 		count++;
 	}
 
-	return 0;
+	data->header.reading_count = count;
+
+	return count;
 
 }
 #endif /* CONFIG_ADC_MAX32_STREAM */
@@ -541,6 +554,7 @@ static void adc_max32_rtio_isr(const struct device *dev)
 
 ADC_DECODER_API_DT_DEFINE() = {
 	.get_frame_count = adc_max32_decoder_get_frame_count,
+	.get_size_info = adc_max32_decoder_get_size_info,
 	.decode = adc_max32_decoder_decode,
 };
 
