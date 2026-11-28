@@ -85,6 +85,8 @@ static void i2c_silabs_pm_policy_state_lock_put(void)
 /* Function to configure I2C peripheral */
 static int i2c_silabs_dev_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_silabs_dev_config *config = dev->config;
 	struct i2c_silabs_dev_data *data = dev->data;
 
@@ -475,6 +477,8 @@ static int i2c_silabs_transfer_impl(const struct device *dev, struct i2c_msg *ms
 static int i2c_silabs_dev_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				   uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_silabs_dev_data *data = dev->data;
 
 	data->asynchronous = false;
@@ -487,6 +491,8 @@ static int i2c_silabs_dev_transfer_cb(const struct device *dev, struct i2c_msg *
 				      uint8_t num_msgs, uint16_t addr, i2c_callback_t cb,
 				      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_silabs_dev_data *data = dev->data;
 
 	data->asynchronous = true;
@@ -545,6 +551,8 @@ static int i2c_silabs_pm_action(const struct device *dev, enum pm_device_action 
 /* Function to initialize the I2C peripheral */
 static int i2c_silabs_dev_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused struct i2c_silabs_dev_data *data = dev->data;
 	const struct i2c_silabs_dev_config *config = dev->config;
 	uint32_t bitrate_cfg;
@@ -597,6 +605,8 @@ static int i2c_silabs_dev_init(const struct device *dev)
 /* ISR to dispatch DMA interrupts */
 void i2c_silabs_isr_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_silabs_dev_data *data = dev->data;
 	sl_i2c_handle_t *sl_i2c_handle = &data->i2c_handle;
 
