@@ -70,6 +70,8 @@ static void i2c_xilinx_axi_target_setup(const struct device *dev, struct i2c_tar
 
 static int i2c_xilinx_axi_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, xlnx_xps_iic_2_1, xlnx_xps_iic_2_00_a);
+
 	struct i2c_xilinx_axi_data *data = dev->data;
 	k_spinlock_key_t key;
 	int ret;
@@ -100,6 +102,8 @@ out_unlock:
 
 static int i2c_xilinx_axi_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, xlnx_xps_iic_2_1, xlnx_xps_iic_2_00_a);
+
 	struct i2c_xilinx_axi_data *data = dev->data;
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 	k_spinlock_key_t key;
@@ -220,6 +224,8 @@ static void i2c_xilinx_axi_target_isr(const struct device *dev, uint32_t *int_st
 
 static void i2c_xilinx_axi_isr(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, xlnx_xps_iic_2_1, xlnx_xps_iic_2_00_a);
+
 	struct i2c_xilinx_axi_data *data = dev->data;
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 	const k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -257,6 +263,8 @@ static void i2c_xilinx_axi_isr(const struct device *dev)
 
 static int i2c_xilinx_axi_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, xlnx_xps_iic_2_1, xlnx_xps_iic_2_00_a);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	LOG_INF("Configuring %s at 0x%08" PRIxPTR, dev->name, base);
@@ -546,6 +554,8 @@ static int i2c_xilinx_axi_write(const struct device *dev, const struct i2c_msg *
 static int i2c_xilinx_axi_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				   uint16_t addr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, xlnx_xps_iic_2_1, xlnx_xps_iic_2_00_a);
+
 	const struct i2c_xilinx_axi_config *config = dev->config;
 	struct i2c_xilinx_axi_data *data = dev->data;
 	int ret;
@@ -608,6 +618,8 @@ out_unlock:
 
 static int i2c_xilinx_axi_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, xlnx_xps_iic_2_1, xlnx_xps_iic_2_00_a);
+
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 	const struct i2c_xilinx_axi_config *config = dev->config;
 	struct i2c_xilinx_axi_data *data = dev->data;
