@@ -119,6 +119,8 @@ static int m_wwdt_numaker_calc_window(const struct device *dev,
 static int wwdt_numaker_install_timeout(const struct device *dev,
 					const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdt_numaker_data *data = dev->data;
 	const struct wwdt_numaker_config *config = dev->config;
 	uint32_t timeout;
@@ -154,6 +156,8 @@ static int wwdt_numaker_install_timeout(const struct device *dev,
 
 static int wwdt_numaker_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdt_numaker_data *data = dev->data;
 
 	/* watchdog counting cannot be stopped once started */
@@ -169,6 +173,8 @@ static int wwdt_numaker_disable(const struct device *dev)
 
 static int wwdt_numaker_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdt_numaker_data *data = dev->data;
 	const struct wwdt_numaker_config *cfg = dev->config;
 	WWDT_T *wwdt_base = cfg->wwdt_base;
@@ -215,6 +221,8 @@ static int wwdt_numaker_setup(const struct device *dev, uint8_t options)
 
 static int wwdt_numaker_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_numaker_config *cfg = dev->config;
 	WWDT_T *wwdt_base = cfg->wwdt_base;
 
@@ -229,6 +237,8 @@ static int wwdt_numaker_feed(const struct device *dev, int channel_id)
 
 static void wwdt_numaker_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wwdt_numaker_data *data = dev->data;
 	const struct wwdt_numaker_config *cfg = dev->config;
 	WWDT_T *wwdt_base = cfg->wwdt_base;
@@ -253,6 +263,8 @@ static DEVICE_API(wdt, wwdt_numaker_api) = {
 
 static int wwdt_numaker_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wwdt_numaker_config *cfg = dev->config;
 	struct numaker_scc_subsys scc_subsys;
 	int err;
