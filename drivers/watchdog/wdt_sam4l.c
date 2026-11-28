@@ -143,6 +143,8 @@ static int wdt_sam4l_convert_timeout(const struct wdt_sam4l_dev_cfg *cfg,
 
 static int wdt_sam4l_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam4l_dev_cfg *cfg = dev->config;
 	Wdt *const wdt = cfg->regs;
 	volatile uint32_t reg;
@@ -187,6 +189,8 @@ static int wdt_sam4l_setup(const struct device *dev, uint8_t options)
 
 static int wdt_sam4l_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam4l_dev_cfg *cfg = dev->config;
 	Wdt *const wdt = cfg->regs;
 
@@ -209,6 +213,8 @@ static int wdt_sam4l_disable(const struct device *dev)
 static int wdt_sam4l_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam4l_dev_cfg *cfg = dev->config;
 	struct wdt_sam4l_dev_data *const data = dev->data;
 	Wdt *const wdt = cfg->regs;
@@ -259,6 +265,8 @@ static int wdt_sam4l_install_timeout(const struct device *dev,
 
 static int wdt_sam4l_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam4l_dev_cfg *cfg = dev->config;
 	Wdt *const wdt = cfg->regs;
 
@@ -279,6 +287,8 @@ static int wdt_sam4l_feed(const struct device *dev, int channel_id)
  */
 static void wdt_sam4l_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam4l_dev_cfg *cfg = dev->config;
 	struct wdt_sam4l_dev_data *const data = dev->data;
 	Wdt *const wdt = cfg->regs;
@@ -296,6 +306,8 @@ static DEVICE_API(wdt, wdt_sam4l_driver_api) = {
 
 static int wdt_sam4l_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam4l_dev_cfg *const cfg = dev->config;
 	Wdt *const wdt = cfg->regs;
 
