@@ -328,6 +328,8 @@ static void i2c_omap_target_isr(const struct device *dev)
 
 static int i2c_omap_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_omap_data *data = DEV_DATA(dev);
 	volatile i2c_omap_regs_t *i2c_base_addr = DEV_I2C_BASE(dev);
 
@@ -369,6 +371,8 @@ static int i2c_omap_target_register(const struct device *dev, struct i2c_target_
 
 static int i2c_omap_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_omap_data *data = DEV_DATA(dev);
 	volatile i2c_omap_regs_t *i2c_base_addr = DEV_I2C_BASE(dev);
 
@@ -399,6 +403,9 @@ static int i2c_omap_target_unregister(const struct device *dev, struct i2c_targe
 static void i2c_omap_isr(const void *arg)
 {
 	const struct device *dev = arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_omap_data *data = DEV_DATA(dev);
 	volatile i2c_omap_regs_t *i2c_base_addr = DEV_I2C_BASE(dev);
 	int result = RETRY;
@@ -631,6 +638,8 @@ static int i2c_omap_do_configure(const struct device *dev, uint32_t dev_config)
  */
 static int i2c_omap_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_I2C_RTIO
 	struct i2c_omap_data *data = DEV_DATA(dev);
 
@@ -649,6 +658,8 @@ static int i2c_omap_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_omap_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_omap_data *data = DEV_DATA(dev);
 
 	*config = data->dev_config;
@@ -811,6 +822,8 @@ static int i2c_omap_do_recover_bus(const struct device *dev)
 
 static int i2c_omap_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_I2C_RTIO
 	struct i2c_omap_data *data = DEV_DATA(dev);
 
@@ -1273,6 +1286,8 @@ static void i2c_omap_rtio_complete(const struct device *dev, int status)
 
 static void i2c_omap_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_omap_data *data = DEV_DATA(dev);
 	struct i2c_rtio *const ctx = data->ctx;
 
@@ -1284,6 +1299,8 @@ static void i2c_omap_iodev_submit(const struct device *dev, struct rtio_iodev_sq
 static int i2c_omap_transfer(const struct device *dev, struct i2c_msg msgs[], uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_omap_data *data = DEV_DATA(dev);
 
 	return i2c_rtio_transfer(data->ctx, msgs, num_msgs, addr);
@@ -1292,12 +1309,16 @@ static int i2c_omap_transfer(const struct device *dev, struct i2c_msg msgs[], ui
 static int i2c_omap_transfer(const struct device *dev, struct i2c_msg msgs[], uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return i2c_omap_transfer_main(dev, msgs, num_msgs, false, addr);
 }
 #else
 static int i2c_omap_transfer_polling(const struct device *dev, struct i2c_msg msgs[],
 				     uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return i2c_omap_transfer_main(dev, msgs, num_msgs, true, addr);
 }
 #endif
