@@ -15,6 +15,8 @@ LOG_MODULE_REGISTER(MAX30101, CONFIG_SENSOR_LOG_LEVEL);
 static int max30101_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_max30101, maxim_max30102);
+
 	struct max30101_data *data = dev->data;
 	const struct max30101_config *config = dev->config;
 	uint8_t buffer[MAX30101_MAX_BYTES_PER_SAMPLE];
@@ -63,6 +65,8 @@ static int max30101_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_max30101, maxim_max30102);
+
 	struct max30101_data *data = dev->data;
 	const struct max30101_config *config = dev->config;
 	enum max30101_led_channel led_chan;
@@ -203,6 +207,8 @@ static int max30101_configure(const struct device *dev)
 
 static int max30101_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_max30101, maxim_max30102);
+
 	const struct max30101_config *config = dev->config;
 	struct max30101_data *data = dev->data;
 	uint8_t part_id;

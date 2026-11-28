@@ -31,6 +31,8 @@ struct max6675_data {
 static int max6675_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max6675_data *data = dev->data;
 	const struct max6675_config *config = dev->config;
 
@@ -67,6 +69,8 @@ static int max6675_sample_fetch(const struct device *dev,
 static int max6675_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max6675_data *data = dev->data;
 
 	int32_t temperature;

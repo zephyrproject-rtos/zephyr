@@ -21,6 +21,8 @@ LOG_MODULE_REGISTER(MAX31790_FAN_SPEED, CONFIG_SENSOR_LOG_LEVEL);
 
 static int max31790_fan_speed_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max31790_fan_speed_config *config = dev->config;
 	struct max31790_fan_speed_data *data = dev->data;
 	uint16_t tach_count;
@@ -93,6 +95,8 @@ static int max31790_fan_speed_sample_fetch(const struct device *dev, enum sensor
 static int max31790_fan_speed_channel_get(const struct device *dev, enum sensor_channel chan,
 					  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31790_fan_speed_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_RPM) {
@@ -112,6 +116,8 @@ static DEVICE_API(sensor, max31790_fan_speed_api) = {
 
 static int max31790_fan_speed_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max31790_fan_speed_config *config = dev->config;
 
 	if (!i2c_is_ready_dt(&config->i2c)) {

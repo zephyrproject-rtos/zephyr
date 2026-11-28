@@ -218,6 +218,8 @@ static uint16_t measure_wait_ms(const struct device *dev)
 static int ds18b20_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_ds18b20, maxim_ds18s20);
+
 	struct ds18b20_data *data = dev->data;
 	int status;
 
@@ -245,6 +247,8 @@ static int ds18b20_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_ds18b20, maxim_ds18s20);
+
 	struct ds18b20_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -299,6 +303,8 @@ static int ds18b20_configure(const struct device *dev)
 int ds18b20_attr_set(const struct device *dev, enum sensor_channel chan,
 		     enum sensor_attribute attr, const struct sensor_value *thr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_ds18b20, maxim_ds18s20);
+
 	struct ds18b20_data *data = dev->data;
 
 	if ((enum sensor_attribute_w1)attr != SENSOR_ATTR_W1_ROM) {
@@ -318,6 +324,8 @@ static DEVICE_API(sensor, ds18b20_driver_api) = {
 
 static int ds18b20_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_ds18b20, maxim_ds18s20);
+
 	const struct ds18b20_config *cfg = dev->config;
 	struct ds18b20_data *data = dev->data;
 
