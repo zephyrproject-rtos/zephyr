@@ -8,7 +8,7 @@
 #include <xen/public/xen.h>
 #include <xen/public/event_channel.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/events.h>
 #include <zephyr/sys/barrier.h>
 
