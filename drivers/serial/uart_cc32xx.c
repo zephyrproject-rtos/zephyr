@@ -53,6 +53,8 @@ static void uart_cc32xx_isr(const struct device *dev);
  */
 static int uart_cc32xx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	const struct uart_cc32xx_dev_data_t *data = dev->data;
 	int ret;
@@ -94,6 +96,8 @@ static int uart_cc32xx_init(const struct device *dev)
 
 static int uart_cc32xx_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	if (MAP_UARTCharsAvail(config->base)) {
@@ -106,6 +110,8 @@ static int uart_cc32xx_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_cc32xx_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	MAP_UARTCharPut(config->base, c);
@@ -113,6 +119,8 @@ static void uart_cc32xx_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_cc32xx_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	unsigned long cc32xx_errs = 0L;
 	unsigned int z_err = 0U;
@@ -137,6 +145,8 @@ static int uart_cc32xx_fifo_fill(const struct device *dev,
 				 const uint8_t *tx_data,
 				 int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	unsigned int num_tx = 0U;
 
@@ -155,6 +165,8 @@ static int uart_cc32xx_fifo_fill(const struct device *dev,
 static int uart_cc32xx_fifo_read(const struct device *dev, uint8_t *rx_data,
 				 const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	unsigned int num_rx = 0U;
 
@@ -171,6 +183,8 @@ static int uart_cc32xx_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_cc32xx_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	MAP_UARTIntEnable(config->base, UART_INT_TX);
@@ -178,6 +192,8 @@ static void uart_cc32xx_irq_tx_enable(const struct device *dev)
 
 static void uart_cc32xx_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	MAP_UARTIntDisable(config->base, UART_INT_TX);
@@ -185,6 +201,8 @@ static void uart_cc32xx_irq_tx_disable(const struct device *dev)
 
 static int uart_cc32xx_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	unsigned int int_status;
 
@@ -195,6 +213,8 @@ static int uart_cc32xx_irq_tx_ready(const struct device *dev)
 
 static void uart_cc32xx_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	/* FIFOs are left disabled from reset, so UART_INT_RT flag not used. */
@@ -203,6 +223,8 @@ static void uart_cc32xx_irq_rx_enable(const struct device *dev)
 
 static void uart_cc32xx_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	MAP_UARTIntDisable(config->base, UART_INT_RX);
@@ -210,6 +232,8 @@ static void uart_cc32xx_irq_rx_disable(const struct device *dev)
 
 static int uart_cc32xx_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 
 	return (!MAP_UARTBusy(config->base));
@@ -217,6 +241,8 @@ static int uart_cc32xx_irq_tx_complete(const struct device *dev)
 
 static int uart_cc32xx_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	unsigned int int_status;
 
@@ -237,6 +263,8 @@ static void uart_cc32xx_irq_err_disable(const struct device *dev)
 
 static int uart_cc32xx_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	unsigned int int_status;
 
@@ -249,6 +277,8 @@ static void uart_cc32xx_irq_callback_set(const struct device *dev,
 					 uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cc32xx_dev_data_t * const dev_data = dev->data;
 
 	dev_data->cb = cb;
@@ -267,6 +297,8 @@ static void uart_cc32xx_irq_callback_set(const struct device *dev,
  */
 static void uart_cc32xx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc32xx_dev_config *config = dev->config;
 	struct uart_cc32xx_dev_data_t * const dev_data = dev->data;
 
