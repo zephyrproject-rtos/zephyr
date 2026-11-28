@@ -74,6 +74,8 @@ void i2c_stm32_combined_isr(void *arg)
 {
 	const struct device *dev = (const struct device *) arg;
 
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (i2c_stm32_error(dev)) {
 		return;
 	}
@@ -84,12 +86,16 @@ void i2c_stm32_event_isr(void *arg)
 {
 	const struct device *dev = (const struct device *) arg;
 
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	i2c_stm32_event(dev);
 }
 
 void i2c_stm32_error_isr(void *arg)
 {
 	const struct device *dev = (const struct device *) arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	(void)i2c_stm32_error(dev);
 }
@@ -146,6 +152,8 @@ int i2c_stm32_suspend(const struct device *dev)
 
 int i2c_stm32_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 
 	switch (action) {

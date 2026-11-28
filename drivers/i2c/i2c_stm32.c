@@ -28,6 +28,8 @@ LOG_MODULE_REGISTER(i2c_stm32, CONFIG_I2C_LOG_LEVEL);
 
 int i2c_stm32_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 
 	if (!data->is_configured) {
@@ -63,6 +65,8 @@ int i2c_stm32_get_config(const struct device *dev, uint32_t *config)
 static int i2c_stm32_transfer(const struct device *dev, struct i2c_msg *msg,
 			      uint8_t num_msgs, uint16_t target)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 	struct i2c_msg *current;
 	struct i2c_msg *next = NULL;
@@ -147,6 +151,8 @@ out_sem:
 static int i2c_stm32_configure(const struct device *dev,
 				uint32_t dev_config_raw)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 	int ret;
 
@@ -175,6 +181,8 @@ DEVICE_API(i2c, i2c_stm32_driver_api) = {
 
 int i2c_stm32_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
 	const struct i2c_stm32_config *cfg = dev->config;
 	uint32_t bitrate_cfg;
