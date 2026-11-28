@@ -461,6 +461,8 @@ ieee802154_cc13xx_cc26xx_subg_get_capabilities(const struct device *dev)
 
 static int ieee802154_cc13xx_cc26xx_subg_cca(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	bool was_rx_on = false;
 	RF_EventMask events;
@@ -583,6 +585,8 @@ static int drv_stop_rx(const struct device *dev)
 static int ieee802154_cc13xx_cc26xx_subg_set_channel(
 	const struct device *dev, uint16_t channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	uint16_t freq, fract;
 	RF_EventMask events;
@@ -646,6 +650,8 @@ ieee802154_cc13xx_cc26xx_subg_filter(const struct device *dev, bool set,
 static int ieee802154_cc13xx_cc26xx_subg_set_txpower(
 	const struct device *dev, int16_t dbm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	RF_TxPowerTable_Value power_table_value;
 	RF_Stat status;
@@ -684,6 +690,8 @@ static int ieee802154_cc13xx_cc26xx_subg_tx(const struct device *dev,
 					    struct net_pkt *pkt,
 					    struct net_buf *buf)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	RF_EventMask events;
 	int ret = 0;
@@ -765,6 +773,8 @@ static int ieee802154_cc13xx_cc26xx_subg_attr_get(const struct device *dev,
 
 static int ieee802154_cc13xx_cc26xx_subg_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	int ret;
 
@@ -813,6 +823,8 @@ static int drv_abort_commands(const struct device *dev)
  */
 static int ieee802154_cc13xx_cc26xx_subg_stop_if(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	int ret;
 
@@ -914,6 +926,9 @@ static void drv_data_init(struct ieee802154_cc13xx_cc26xx_subg_data *drv_data)
 static void ieee802154_cc13xx_cc26xx_subg_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 
 	net_if_set_link_addr(iface, drv_data->mac, sizeof(drv_data->mac),
@@ -941,6 +956,8 @@ static DEVICE_API(ieee802154_radio, ieee802154_cc13xx_cc26xx_subg_radio_api) = {
 
 static int ieee802154_cc13xx_cc26xx_subg_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_cc13xx_cc26xx_subg_data *drv_data = dev->data;
 	uint16_t freq, fract;
 	RF_Params rf_params;
