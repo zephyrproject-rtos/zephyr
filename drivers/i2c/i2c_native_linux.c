@@ -75,6 +75,8 @@ static int i2c_native_linux_error(int ret)
 
 static int i2c_native_linux_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_native_linux_data *data = dev->data;
 
 	/* i2c-dev has no target mode */
@@ -90,6 +92,8 @@ static int i2c_native_linux_configure(const struct device *dev, uint32_t dev_con
 
 static int i2c_native_linux_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_native_linux_data *data = dev->data;
 
 	*dev_config = data->dev_config;
@@ -166,6 +170,8 @@ static int i2c_native_linux_append(struct i2c_native_linux_data *data, int n, si
 static int i2c_native_linux_transfer_msgs(const struct device *dev, struct i2c_msg *msgs,
 					  uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_native_linux_data *data = dev->data;
 	struct i2c_native_linux_copy *copy;
 	struct i2c_native_linux_msg *hmsg;
@@ -268,6 +274,8 @@ static void i2c_native_linux_isr(const void *arg);
 
 static int i2c_native_linux_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_native_linux_config *config = dev->config;
 	struct i2c_native_linux_data *data = dev->data;
 	const char *path;
