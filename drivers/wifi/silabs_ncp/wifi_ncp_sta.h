@@ -23,7 +23,14 @@ int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hd
 		     size_t head_len, const void *body, size_t body_len, void *resp,
 		     size_t *resp_size);
 
-extern const uint8_t wifi_ncp_5ghz_channels[WIFI_NCP_5GHZ_CHANNELS];
+/* Information elements of a beacon, a probe response or an association:
+ * the element of a given identifier, extended identifier, or vendor OUI and
+ * type, NULL when absent
+ */
+const uint8_t *wifi_ncp_ie_find(const uint8_t *ies, size_t len, uint8_t eid);
+const uint8_t *wifi_ncp_ie_find_ext(const uint8_t *ies, size_t len, uint8_t ext_eid);
+const uint8_t *wifi_ncp_ie_find_vendor(const uint8_t *ies, size_t len, const uint8_t *oui,
+				       uint8_t type);
 
 int wifi_ncp_sta_init(const struct device *dev);
 
@@ -31,16 +38,6 @@ int wifi_ncp_sta_init(const struct device *dev);
 void wifi_ncp_sta_rx(const struct device *dev, const uint8_t *frame, size_t len);
 
 /* Supplicant operations */
-int wifi_ncp_sta_scan(void *if_priv, struct wpa_driver_scan_params *params);
-
-/* Wi-Fi management operation */
-int wifi_ncp_sta_mgmt_scan(const struct device *dev, struct net_if *iface,
-			   struct wifi_scan_params *params, scan_result_cb_t cb);
-
-int wifi_ncp_sta_scan_abort(void *if_priv);
-
-int wifi_ncp_sta_get_scan_results(void *if_priv);
-
 int wifi_ncp_sta_associate(void *if_priv, struct wpa_driver_associate_params *params);
 
 int wifi_ncp_sta_deauthenticate(void *if_priv, const char *addr, unsigned short reason_code);

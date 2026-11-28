@@ -23,6 +23,7 @@
 #include <zephyr/random/random.h>
 
 #include "wifi_ncp.h"
+#include "wifi_ncp_scan.h"
 #include "wifi_ncp_sta.h"
 #include "wifi_ncp_supp.h"
 
