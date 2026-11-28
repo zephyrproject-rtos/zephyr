@@ -702,7 +702,7 @@
 				height = <800>;
 				width = <480>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				data-lanes = <2>;
 				pixel-format = <0>;
 				rotation = <90>;
@@ -715,7 +715,7 @@
 				height = <800>;
 				width = <480>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				data-lanes = <2>;
 				pixel-format = <0>;
 				rotation = <90>;
@@ -726,8 +726,8 @@
 				compatible = "raydium,rm67162";
 				reg = <0x3>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
-				te-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
+				te-gpios = <&test_gpio 2 0>;
 				data-lanes = <1>;
 				width = <400>;
 				height = <392>;
@@ -801,8 +801,8 @@
 				compatible = "raydium,rm67162";
 				reg = <0x7>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
-				te-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
+				te-gpios = <&test_gpio 2 0>;
 				data-lanes = <1>;
 				width = <466>;
 				height = <466>;
@@ -813,7 +813,7 @@
 			test_rm67199: rm67199@8 {
 				compatible = "raydium,rm67199";
 				reg = <0x8>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				reset-gpios = <&test_gpio 0 0>;
 				data-lanes = <4>;
 				pixel-format = <0>;
@@ -823,7 +823,7 @@
 			test_rm692c9: rm692c9@9 {
 				compatible = "raydium,rm692c9";
 				reg = <9>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				reset-gpios = <&test_gpio 0 0>;
 				data-lanes = <4>;
 				pixel-format = <0>;
@@ -834,7 +834,7 @@
 				compatible = "fitipower,ek79007";
 				reg = <0xa>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				data-lanes = <2>;
 				width = <1024>;
 				height = <600>;
@@ -1204,7 +1204,7 @@
 				reg = <0x39>;
 				dsi-device = <&test_adv7535_dsi>;
 				pd-gpios = <&test_gpio 0 0>;
-				int-gpios = <&test_gpio 0 0>;
+				int-gpios = <&test_gpio 1 0>;
 			};
 		};
 
