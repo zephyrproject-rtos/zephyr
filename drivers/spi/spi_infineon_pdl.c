@@ -659,6 +659,8 @@ static int ifx_cat1_spi_transceive_sync(const struct device *dev, const struct s
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -668,6 +670,8 @@ static int ifx_cat1_spi_transceive_async(const struct device *dev, const struct 
 					 const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					 void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
@@ -689,6 +693,8 @@ static void ifx_cat1_spi_dma_stop(struct ifx_cat1_spi_data *data)
 
 static int ifx_cat1_spi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	spi_free(dev);
 
 #ifdef CONFIG_SPI_INFINEON_DMA
@@ -843,6 +849,8 @@ static int ifx_cat1_spi_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ifx_cat1_spi_config *const config = dev->config;
 	struct ifx_cat1_spi_data *const data = dev->data;
 
@@ -1390,6 +1398,8 @@ void spi_free(const struct device *dev)
 
 static void spi_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_spi_data *const data = dev->data;
 	const struct ifx_cat1_spi_config *const config = dev->config;
 
