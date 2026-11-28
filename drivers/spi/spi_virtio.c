@@ -414,6 +414,8 @@ static int spi_virtio_transceive(const struct device *dev, const struct spi_conf
 				 const struct spi_buf_set *tx_bufs,
 				 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_virtio_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	int ret;
@@ -472,6 +474,8 @@ static int spi_virtio_transceive_async(const struct device *dev, const struct sp
 
 static int spi_virtio_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_virtio_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -492,6 +496,8 @@ static DEVICE_API(spi, spi_virtio_api) = {
 
 static int spi_virtio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_virtio_config *cfg = dev->config;
 	struct spi_virtio_data *data = dev->data;
 	volatile struct virtio_spi_config *devcfg;
