@@ -64,6 +64,8 @@ struct i2c_litex_litei2c_data {
 
 static int i2c_litex_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_litex_litei2c_config *config = dev->config;
 	struct i2c_litex_litei2c_data *data = dev->data;
 
@@ -100,6 +102,8 @@ static int i2c_litex_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_litex_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_litex_litei2c_config *dev_config = dev->config;
 
 	*config = I2C_MODE_CONTROLLER;
@@ -312,6 +316,8 @@ static int i2c_litex_i2c_do_rx(const struct device *dev)
 static int i2c_litex_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			      uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_litex_litei2c_config *config = dev->config;
 	struct i2c_litex_litei2c_data *data = dev->data;
 	int ret = 0;
@@ -377,6 +383,8 @@ static int i2c_litex_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 
 static int i2c_litex_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_litex_litei2c_config *config = dev->config;
 	struct i2c_litex_litei2c_data *data = dev->data;
 
@@ -408,6 +416,8 @@ static int i2c_litex_recover_bus(const struct device *dev)
 #if I2C_LITEX_ANY_HAS_IRQ
 static void i2c_litex_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_litex_litei2c_config *config = dev->config;
 	struct i2c_litex_litei2c_data *data = dev->data;
 	int ret;
@@ -434,6 +444,8 @@ static void i2c_litex_irq_handler(const struct device *dev)
 
 static int i2c_litex_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_litex_litei2c_config *config = dev->config;
 	int ret;
 
