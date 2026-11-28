@@ -121,6 +121,8 @@ static int bh1750_get_wait_time_from_dts_device(const struct device *dev)
 static int bh1750_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bh1750_dev_config *cfg = dev->config;
 	struct bh1750_data *drv_data = dev->data;
 	const int max_wait = bh1750_get_wait_time_from_dts_device(dev);
@@ -162,6 +164,8 @@ static int bh1750_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bh1750_dev_config *cfg = dev->config;
 	struct bh1750_data *drv_data = dev->data;
 	uint32_t tmp;
@@ -194,6 +198,8 @@ static DEVICE_API(sensor, bh1750_driver_api) = {
 
 static int bh1750_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bh1750_dev_config *cfg = dev->config;
 	int rc;
 
