@@ -605,6 +605,39 @@ def test_testinstance_check_runnable_fixture_only_dut(
     assert testinstance.check_runnable(options, mock.Mock(duts=[dut])) == expected
 
 
+@pytest.mark.parametrize(
+    ('extra_args', 'cmake_extra_args', 'expected'),
+    [
+        ([], [], []),
+        (['CONF_FILE=prj.conf'], [], []),
+        (['SHIELD=shield1'], [], ['shield1']),
+        (['platform:board1/soc1:SHIELD=shield1'], [], ['shield1']),
+        (['platform:alias1:SHIELD=shield1'], [], ['shield1']),
+        (['platform:board2/soc2:SHIELD=shield1'], [], []),
+        (['arch:arm:SHIELD=shield1'], [], ['shield1']),
+        (['arch:riscv:SHIELD=shield1'], [], []),
+        (['simulation:qemu:SHIELD=shield1'], [], []),
+        (['platform:board1/soc1:SHIELD="shield1;shield2"'], [], ['shield1', 'shield2']),
+        (['SHIELD=shield1', 'platform:board1/soc1:SHIELD=shield2'], [], ['shield2']),
+        (['platform:board1/soc1:SHIELD=shield2', 'platform:board2/soc2:SHIELD=shield3'], [],
+         ['shield2']),
+        ([], ['SHIELD=shield1'], ['shield1']),
+        ([], ['SHIELD="shield1;shield2"'], ['shield1', 'shield2']),
+        ([], ['USE_CCACHE=0'], []),
+        (['SHIELD=shield1'], ['SHIELD=shield2'], ['shield1']),
+        (['platform:board2/soc2:SHIELD=shield1'], ['SHIELD=shield2'], ['shield2']),
+    ],
+)
+def test_testinstance_get_required_shields(extra_args, cmake_extra_args, expected):
+    testsuite = mock.Mock(extra_args=extra_args)
+    platform = mock.Mock(aliases=['alias1'], arch='arm', simulation='na')
+    platform.name = 'board1/soc1'
+
+    assert (
+        TestInstance._get_required_shields(testsuite, platform, cmake_extra_args) == expected
+    )
+
+
 TESTDATA_6 = [
     (True, 'build.log'),
     (False, ''),

@@ -2338,3 +2338,28 @@ def test_change_skip_to_error_if_integration(
 
     assert instance.status == expected_status
     assert instance.reason == expected_reason
+
+
+@pytest.mark.parametrize(
+    ('required_shields', 'expected_features'),
+    [
+        ([], {'gpio'}),
+        (['unknown_shield'], {'gpio'}),
+        (['shield1'], {'gpio', 'display', 'input'}),
+        (['shield1', 'shield2'], {'gpio', 'display', 'input', 'spi'}),
+        (['shield3'], {'gpio'}),
+    ],
+    ids=['no shield', 'unknown shield', 'shield features', 'several shields',
+         'no supported_features'],
+)
+def test_testplan_required_shields_features(required_shields, expected_features):
+    testplan = TestPlan(env=mock_twister_env())
+    testplan.shields = {
+        'shield1': mock.Mock(supported_features=['display:input']),
+        'shield2': mock.Mock(supported_features=['spi']),
+        'shield3': mock.Mock(supported_features=None),
+    }
+    instance = mock.Mock(required_shields=required_shields)
+    instance.platform.supported = ['gpio']
+
+    assert testplan._effective_supported_features(instance) == expected_features

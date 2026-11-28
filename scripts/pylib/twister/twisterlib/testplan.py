@@ -21,6 +21,7 @@ from collections import OrderedDict
 from itertools import islice
 from pathlib import Path
 
+import list_shields
 from twisterlib import ZEPHYR_BASE
 from twisterlib.testsuitedata import RequiredApplication
 
@@ -183,6 +184,7 @@ class TestPlan:
         self.platform_names = []
         self.selected_platforms = []
         self.default_platforms = []
+        self.shields = {}
         self.load_errors = 0
         self.instances: dict[str, TestInstance] = {}
         self.instance_fail_count = 0
@@ -497,6 +499,11 @@ class TestPlan:
         board_roots = [Path(os.path.dirname(root)) for root in self.env.board_roots]
         soc_roots = self.env.soc_roots
         arch_roots = self.env.arch_roots
+
+        shield_args = Namespace(board_roots=board_roots)
+        self.shields = {
+            shield.name: shield for shield in list_shields.find_shields(shield_args)
+        }
 
         for platform in generate_platforms(board_roots, soc_roots, arch_roots):
             self.platforms.append(platform)
@@ -839,7 +846,11 @@ class TestPlan:
                         continue
                     testsuite_id = testsuite.rsplit('/', 1)[-1]
                     instance = TestInstance(
-                        self.testsuites[testsuite_id], platform, toolchain, self.env.outdir
+                        self.testsuites[testsuite_id],
+                        platform,
+                        toolchain,
+                        self.env.outdir,
+                        cmake_extra_args=self.options.extra_args,
                     )
                     if ts.get("run_id"):
                         instance.run_id = ts.get("run_id")
@@ -965,6 +976,25 @@ class TestPlan:
         if plat.preferred_toolchain:
             return [plat.preferred_toolchain]
         return [self.env.toolchain if self.env.toolchain else "zephyr"]
+
+    def _get_required_shields(self, instance: TestInstance) -> list:
+        """Return the shield metadata of the shields required by the instance."""
+        shields = []
+        for name in instance.required_shields:
+            shield = self.shields.get(name)
+            if shield is None:
+                logger.debug(f"{instance.name}: no metadata found for shield '{name}'")
+                continue
+            shields.append(shield)
+        return shields
+
+    def _effective_supported_features(self, instance: TestInstance) -> set[str]:
+        """Return the platform features extended with the ones of the required shields."""
+        effective = set(instance.platform.supported)
+        for shield in self._get_required_shields(instance):
+            for feature in shield.supported_features or []:
+                effective.update(feature.split(":"))
+        return effective
 
     def apply_filters(self, **kwargs):
 
@@ -1178,7 +1208,9 @@ class TestPlan:
                     # Discard silently
                     continue
 
-                instance = TestInstance(ts, plat, toolchain, self.env.outdir)
+                instance = TestInstance(
+                    ts, plat, toolchain, self.env.outdir, cmake_extra_args=self.options.extra_args
+                )
                 instance.run = instance.check_runnable(
                     self.options,
                     self.hwm
@@ -1309,7 +1341,8 @@ class TestPlan:
                         )
 
                 if ts.depends_on:
-                    dep_intersection = ts.depends_on.intersection(set(plat.supported))
+                    effective_supported = self._effective_supported_features(instance)
+                    dep_intersection = ts.depends_on.intersection(effective_supported)
                     if dep_intersection != set(ts.depends_on):
                         instance.add_filter(
                             f"No hardware support for {set(ts.depends_on)-dep_intersection}",
