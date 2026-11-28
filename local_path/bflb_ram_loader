@@ -1,0 +1,861 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+# 8 Space tab size
+
+import argparse, binascii, enum, hashlib, logging, pathlib, pickle, re, serial, time, zlib
+import serial.tools.list_ports
+
+# Defines ------------------------------------------------------------------------------------------
+
+HANDSHAKE_MS = 6
+RESULT_OK = b"OK"
+RESULT_FAIL = b"FL"
+SETTLE_TIME = 0.2
+SEGMENT_SETTLE_TIME = 0.05
+PORT_TAGS = [ "SERIAL", "UART", "CMIS", "DAP", "LINK", "CDC", "COMPORT" ]
+PAYLOAD_SIZE_MAX = 4080
+SEGMENT_CHUNK_SIZE = 3072
+UNKNOWN_ERROR = "Unknown protocol error"
+BL808_HANDSHAKE = b"\x50\x00\x08\x00\x38\xF0\x00\x20\x00\x00\x00\x18"
+ANSI_RED = "\x1b[31;20m"
+ANSI_BOLD_RED = "\x1b[31;1m"
+ANSI_GREEN = "\x1b[32;20m"
+ANSI_RESET = "\x1b[0m"
+ANSI_CURSOR_UP = "\x1b[A"
+ANSI_ERASE_LINE = "\r\x1b[K"
+PROGRESS_LEN = 40
+HBN_RSV0_RESET_VALUE = 0x4e424845
+HEADER_MAGIC = "BFNP".encode()
+
+INTERFACE_ILLUSTRATION_NONE_QCC748M_EVK_J3 = '''
+1 ● |̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅|17
+2 ● |̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲|18
+'''
+
+INTERFACE_ILLUSTRATION_NONE_QCC748M_EVK_J4 = '''
+1|̅●̅|[●  ●] ● [●  ●] ●  ● |̅●̅|17
+2|̲●̲|[●  ●] ●  ● [●  ●] ● |̲●̲|18
+'''
+
+INTERFACE_ILLUSTRATION_QCOM_QCC748M_EVK_J3 = '''
+1|̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅||̅●̅|17
+2|̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲||̲●̲|18
+'''
+
+INTERFACE_ILLUSTRATION_QCOM_QCC748M_EVK_J4 = '''
+1|̅●̅|[●  ●] ●  ● [●  ●] ● |̅●̅|17
+2|̲●̲|[●  ●] ●  ● [●  ●] ● |̲●̲|18
+'''
+
+# Chip ID ------------------------------------------------------------------------------------------
+
+class Chips(enum.Enum):
+	BL60X = 'BL60X'
+	BL70X = 'BL70X'
+	BL70XL = 'BL70XL'
+	BL808 = 'BL808'
+	BL61X = 'BL61X'
+	BL616CL = 'BL616CL'
+	BL618DG = 'BL618DG'
+
+get_chip_regexes = {
+	#	       Canon     |WhiteLabel|WhiteLab|Modu|Module(Xiaomi)
+	Chips.BL60X: r"BL60[24x]$|LF68[68x]$|TG7100C$|WB2$|MHCWB5[GS]$",
+	#	       Canon      |Module(DOIT)
+	Chips.BL70X: r"BL70[246x]$|ZB[12]$",
+	Chips.BL70XL: r"BL70[246x]L$",
+	#	       Canon |Canon  |Module(Sipeed)
+	Chips.BL808: r"BL808$|BL606P$|M1S",
+	#	       Canon     |White|WhiteLabel+Mod|Module |Module(STM)|Module(Xiao|Module(X|Module(Sipeed)
+	Chips.BL61X: r"BL61[68x]$|Opal$|QCC74[348x]m?$|M6[12]$|ST67W611M1$|MHCWB8[GS]$|MHCWB9B$|M0[SP]$",
+	#		 Canon   |Module(Ai-Thinker)
+	Chips.BL616CL: r"BL616cl$|M64[LP]?$",
+	#		 Canon   |Module(Ai-Thinker)
+	Chips.BL618DG: r"BL618dg$|M65[PS]?$",
+}
+
+def get_chip(val):
+	for chip, reggie in get_chip_regexes.items():
+		if hasattr(re, "prefixmatch"):
+			matcher = re.prefixmatch
+		else:
+			matcher = re.match
+
+		matched = matcher(reggie, val, flags=re.I)
+		if matched is not None:
+			return chip
+	return None
+
+def abort_unsupported(chip):
+	if not chip in [Chips.BL60X, Chips.BL808, Chips.BL61X, Chips.BL616CL]:
+		raise ValueError("Not a supported chip(yet)")
+
+# Protocol -----------------------------------------------------------------------------------------
+
+class Commands:
+	CHIP_ID = 0x5
+	BOOT_INFOS = 0x10
+	LOAD_BOOT_HEADER = 0x11
+	LOAD_SEG_HEADER = 0x17
+	LOAD_SEG_DATA = 0x18
+	CHECK_IMAGE = 0x19
+	RUN_IMAGE = 0x1a
+	RESET = 0x21
+	HANDSHAKE = 0x55
+	JEDEC_ID = 0x36
+	MEM_WRITE = 0x50
+	MEM_READ = 0x51
+
+# Second Fail byte is 0
+FlashErrors = {
+	0x1:"Flash init error",
+	0x2:"Flash erase with parameters error",
+	0x3:"Flash erase error",
+	0x4:"Flash write with parameters error",
+	0x5:"Flash write with address error",
+	0x6:"Flase write error",
+	0x8:"Flash set parameters error",
+}
+
+# Second Fail byte is 1
+CommandErrors = {
+	0x1:"Command ID error",
+	0x2:"Command length error",
+	0x3:"Command crc error",
+	0x4:"Command sequence error",
+}
+
+# Second Fail byte is 2
+ImageErrors = {
+	0x1:"Bootheader length error",
+	0x2:"Bootheader not loaded error",
+	0x3:"Bootheader magic error",
+	0x4:"Bootheader CRC error",
+	0x7:"Segment Count error",
+	0xf:"Segment header length error",
+	0x10:"Segment header CRC error",
+	0x11:"Bad segment destination",
+	0x12:"Segment data length error",
+	0x16:"Image is not baked error",
+	0x17:"Image hash error",
+	0x18:"Image signature parsing error",
+	0x19:"Image signature error",
+}
+
+BootromErrors = [ FlashErrors, CommandErrors, ImageErrors ]
+
+# Bootinfo [1:4]
+VersionsIdentify = {
+	b"\x00\x00\x00" : Chips.BL60X,
+	b"\x00\x02\x07" : [ Chips.BL70X, Chips.BL70XL ],
+	b"\x00\x08\x08" : Chips.BL808,
+	b"\x00\x16\x06" : Chips.BL61X,
+	b"\xa0\x16\x06" : Chips.BL616CL,
+	b"\xd0\x16\x06" : Chips.BL618DG,
+}
+
+# Chip Data ----------------------------------------------------------------------------------------
+
+class Chip:
+	START_ADDR = None
+	RESET_METHOD_DIRECT = 0
+	RESET_METHOD_HBN = 1
+	RESET_METHOD = None
+	BOOTHEADER_SIZE = None
+	DEFAULT_LOAD_ADDR = None
+	# Some chips have dumb strict region boundaries
+	LOAD_REGIONS = None
+	NAME_STRING = "UNDEFINED"
+
+class BL60X(Chip):
+	# HBN_RSV1
+	START_ADDR = 0x104 + 0x4000f000
+	RESET_METHOD = Chip.RESET_METHOD_HBN
+	BOOTHEADER_SIZE = 0xb0
+	DEFAULT_LOAD_ADDR = 0x22014000
+	LOAD_REGIONS = [
+		(0x22008000, 0x2204C000),
+		(0x32008000, 0x3204C000),
+		(0x42008000, 0x4204C000),
+		(0x52008000, 0x5204C000),
+	]
+	NAME_STRING = "BL60x"
+
+class BL70X(Chip):
+	# HBN_RSV1
+	START_ADDR = 0x104 + 0x4000f000
+	RESET_METHOD = Chip.RESET_METHOD_HBN
+	BOOTHEADER_SIZE = 0xb0
+	DEFAULT_LOAD_ADDR = 0x42010000
+	LOAD_REGIONS = [
+		(0x22010000, 0x22020000),
+		(0x32010000, 0x32020000),
+		(0x42010000, 0x42020000),
+		(0x52010000, 0x52020000),
+		(0x22020000, 0x2202e000),
+		(0x32020000, 0x3202e000),
+		(0x42020000, 0x4202e000),
+		(0x52020000, 0x5202e000),
+	]
+	NAME_STRING = "BL70x"
+
+class BL70XL(Chip):
+	# HBN_RSV1
+	START_ADDR = 0x104 + 0x4000f000
+	RESET_METHOD = Chip.RESET_METHOD_HBN
+	BOOTHEADER_SIZE = 0xf0
+	DEFAULT_LOAD_ADDR = 0x42024000
+	NAME_STRING = "BL70xL"
+
+class BL808(Chip):
+	# PDS_E906_RST_ADDR
+	START_ADDR = 0x148 + 0x2000e000
+	RESET_METHOD = Chip.RESET_METHOD_DIRECT
+	BOOTHEADER_SIZE = 0x160
+	DEFAULT_LOAD_ADDR = 0x22020000
+	LOAD_REGIONS = [
+		(0x22020000, 0x22058000),
+		(0x62020000, 0x62058000),
+		(0x3ef00000, 0x3f000000),
+		(0x7ef00000, 0x7f000000),
+		(0x3f000000, 0x3f018000),
+		(0x7f000000, 0x7f018000),
+	]
+	NAME_STRING = "BL808/BL606p"
+
+class BL61X(Chip):
+	# PDS_E906_RST_ADDR
+	START_ADDR = 0x148 + 0x2000e000
+	RESET_METHOD = Chip.RESET_METHOD_DIRECT
+	BOOTHEADER_SIZE = 0x100
+	# Non-remapped, non-cache start of memory address
+	# Matches to 0x62fc0000 in normal use
+	# The remap has to be dealt with by pre-everything assembly Zephyr code
+	DEFAULT_LOAD_ADDR = 0x20fc0000
+	LOAD_REGIONS = [
+		(0x20fc0000, 0x21038000),
+		(0x22fc0000, 0x23038000),
+		(0x60fc0000, 0x61038000),
+		(0x62fc0000, 0x23038000),
+	]
+	NAME_STRING = "BL61x/Opal"
+
+class BL616CL(Chip):
+	# PDS_E906_RST_ADDR
+	START_ADDR = 0x88 + 0x2000e000
+	RESET_METHOD = Chip.RESET_METHOD_DIRECT
+	BOOTHEADER_SIZE = 0x100
+	# The normal non-cache memory address start
+	# Matches to 0x60fc0000 in normal use
+	DEFAULT_LOAD_ADDR = 0x20fc0000
+	LOAD_REGIONS = [
+		(0x20fc0000, 0x21020000),
+		(0x60fc0000, 0x61020000),
+	]
+	NAME_STRING = "BL616cl"
+
+class BL618DG(Chip):
+	# PDS_MAIN_MCU_RST_ADDR
+	START_ADDR = 0x148 + 0x2008e000
+	RESET_METHOD = Chip.RESET_METHOD_DIRECT
+	BOOTHEADER_SIZE = 0x100
+	NAME_STRING = "Opal Dual Band/BL618dg"
+
+ChipClasses = {
+	Chips.BL60X: BL60X,
+	Chips.BL70X: BL70X,
+	Chips.BL70XL: BL70XL,
+	Chips.BL808: BL808,
+	Chips.BL61X: BL61X,
+	Chips.BL616CL: BL616CL,
+	Chips.BL618DG: BL618DG,
+}
+
+# Logger -------------------------------------------------------------------------------------------
+
+class ColorLoggingFormatter(logging.Formatter):
+	grey = "\x1b[38;20m"
+	cyanish = "\x1b[36;20m"
+	yellow = "\x1b[33;20m"
+	red = ANSI_RED
+	bold_red = ANSI_BOLD_RED
+	reset = ANSI_RESET
+	format = "%(message)s"
+
+	FORMATS = {
+		logging.DEBUG: grey + format + reset,
+		logging.INFO: cyanish + format + reset,
+		logging.WARNING: yellow + format + reset,
+		logging.ERROR: red + format + reset,
+		logging.CRITICAL: bold_red + format + reset
+	}
+
+	def format(self, record):
+		log_fmt = self.FORMATS.get(record.levelno)
+		formatter = logging.Formatter(log_fmt)
+		return formatter.format(record)
+
+logger = logging.getLogger("Zephyr BFLB Flash")
+logger_stream = logging.StreamHandler()
+logger_stream.setFormatter(ColorLoggingFormatter())
+logger.addHandler(logger_stream)
+
+def progress_bar(percent, length = 32):
+	l = int(percent * length / 100)
+	logger.info(f"{ANSI_CURSOR_UP}{ANSI_ERASE_LINE}[{u'█'*l}{('.'*(length-l))}]")
+
+# Parsing ------------------------------------------------------------------------------------------
+
+class AddrFileAction(argparse.Action):
+	def __call__(self, parser, namespace, values, option_string=None):
+		path = None
+		addr = None
+		if len(values) > 1:
+			addr, path = values
+		else:
+			path = values[0]
+
+		if addr is not None:
+			try:
+				addr = int(addr, 0)
+			except ValueError:
+				parser.error(f"{option_string}: invalid address '{addr}'")
+		try:
+			path = pathlib.Path(path).resolve(strict=True)
+		except OSError:
+			parser.error(f"{option_string}: invalid file '{path}'")
+		items = list(getattr(namespace, self.dest) or [])
+		items.append((addr, path))
+		setattr(namespace, self.dest, items)
+
+class CustomArgumentParser(argparse.ArgumentParser):
+	import re
+	def _match_argument(self, action, arg_strings_pattern):
+		if type(action) is AddrFileAction:
+			# Match arg start, then end at either end of args or next arg
+			narg_pattern = '(-*A{1,2})(?:O|$)'
+			match = self.re.match(narg_pattern , arg_strings_pattern)
+
+			if match:
+				return len(match.group(1))
+			else:
+				raise argparse.ArgumentError(action, "expected {} or {} arguments".format(1, 2))
+		else:
+			return super()._match_argument(action, arg_strings_pattern)
+
+# Interface Objects --------------------------------------------------------------------------------
+
+# Everyone is doing whatever with the interfaces
+# Some are using DTS and RTS, some take commands, this breaks workflows
+class Interface(serial.Serial):
+	class AncillaryRole:
+		class Role(enum.Enum):
+			# Low = reset
+			RESET = "RESET"
+			# High = Bootrom
+			BOOTSEL = "BOOTSEL"
+
+		class Polarity(enum.Enum):
+			HIGH = "HIGH"
+			LOW = "LOW"
+
+		class Pin(enum.Enum):
+			DTS = "CTS"
+			RTS = "RTS"
+			DTR = "DTR"
+
+		def __init__(self, pin_or_command, role, polarity):
+			self.pin_or_command = pin_or_command
+			self.role = role
+			self.polarity = polarity
+
+	class AncillaryRoleSet:
+		def __init__(self, pins, commands = [], command_roles = []):
+			self.that = {}
+			for p in pins:
+				self.that[p.role] = p
+			for i in range(len(commands)):
+				self.that[command_roles[i]] = commands[i]
+
+
+	class AncillaryRoleNone(AncillaryRoleSet):
+		def __init__(self):
+			super().__init__([])
+
+	class AncillaryRoleQualcommEVK(AncillaryRoleSet):
+		def __init__(self):
+			rts = Interface.AncillaryRole(Interface.AncillaryRole.Pin.RTS, Interface.AncillaryRole.Role.RESET, Interface.AncillaryRole.Polarity.LOW)
+			dtr = Interface.AncillaryRole(Interface.AncillaryRole.Pin.DTR, Interface.AncillaryRole.Role.BOOTSEL, Interface.AncillaryRole.Polarity.HIGH)
+			super().__init__([rts, dtr])
+
+	InterfacePresets = {
+		"NONE" : AncillaryRoleNone,
+		"QCOM" : AncillaryRoleQualcommEVK,
+	}
+
+	def __init__(self, dev, roleset: AncillaryRoleSet):
+		# Copy Serial instance
+		vars(self).update(vars(dev))
+		self.roleset = roleset.that
+
+	def _do_DTR(self, asserted, polarity):
+		self.dtr = asserted if not polarity else not asserted
+		logger.debug("DTR {}".format("HIGH" if self.dtr else "LOW"))
+
+	def _do_RTS(self, asserted, polarity):
+		self.rts = asserted if not polarity else not asserted
+		logger.debug("RTS {}".format("HIGH" if self.rts else "LOW"))
+
+	def _do_CTS(self, asserted, polarity):
+		self.cts = asserted if not polarity else not asserted
+		logger.debug("CTS {}".format("HIGH" if self.cts else "LOW"))
+
+	def reset(self, asserted):
+		if not (Interface.AncillaryRole.Role.RESET in self.roleset):
+			return
+
+		reset = self.roleset[Interface.AncillaryRole.Role.RESET]
+		if issubclass(type(reset.pin_or_command), Interface.AncillaryRole.Pin):
+			meth = getattr(self, "_do_{}".format(reset.pin_or_command.value))
+			meth(asserted, reset.polarity is Interface.AncillaryRole.Polarity.HIGH)
+		else:
+			raise ValueError("Not supported")
+
+	def bootsel(self, bootrom):
+		if not (Interface.AncillaryRole.Role.BOOTSEL in self.roleset):
+			return
+
+		bootsel = self.roleset[Interface.AncillaryRole.Role.BOOTSEL]
+		if issubclass(type(bootsel.pin_or_command), Interface.AncillaryRole.Pin):
+			meth = getattr(self, "_do_{}".format(bootsel.pin_or_command.value))
+			meth(bootrom, bootsel.polarity is Interface.AncillaryRole.Polarity.HIGH)
+		else:
+			raise ValueError("Not supported")
+
+# Bootrom Objects ----------------------------------------------------------------------------------
+
+class BootRom:
+	class Segment:
+		def __init__(self, address, data: bytes):
+			self.length = len(data)
+			self.data = data
+			self.address = address
+			self.header = [address & 0xff, (address>>8) & 0xff, (address>>16) & 0xff, (address>>24) & 0xff]
+			self.header += [self.length & 0xff, (self.length>>8) & 0xff, (self.length>>16) & 0xff, (self.length>>24) & 0xff]
+			self.header += [0,0,0,0]
+			crc_val = zlib.crc32(bytes(self.header))
+			self.header += [crc_val & 0xff, (crc_val>>8) & 0xff, (crc_val>>16) & 0xff, (crc_val>>24) & 0xff]
+			self.header = bytes(self.header)
+
+	def __init__(self, itf, chip = None, timeout = 1.0, retries = 3):
+		self.chip = chip
+		self.retries = retries
+		self.segments = []
+		self.hash = hashlib.sha256()
+		self.itf = itf
+		self.itf.exclusive = True
+		self.itf.parity = serial.PARITY_NONE
+		self.itf.bytesize = serial.EIGHTBITS
+		self.itf.stopbits = serial.STOPBITS_ONE
+		self.itf.timeout = timeout
+		tries = 0
+
+		self.itf.bootsel(True)
+
+		while True:
+			self.itf.open()
+			self.itf.reset(False)
+			time.sleep(0.05)
+			self.itf.reset(True)
+			time.sleep(0.05)
+			self.itf.reset(False)
+			# Send 0x55 for at least 5ms to handshake the bootrom
+			handshake = int(self.itf.baudrate * HANDSHAKE_MS * 0.001) * [Commands.HANDSHAKE]
+			self.itf.write(handshake)
+			if chip is Chips.BL808:
+				# BL808 needs that for some reason
+				self.itf.write(BL808_HANDSHAKE)
+			handshaked = self.itf.read_until(RESULT_OK)
+			self.itf.flush()
+			time.sleep(SETTLE_TIME)
+			self.itf.read_all()
+			if handshaked[-2:] != RESULT_OK:
+				self.itf.close()
+				tries += 1
+				if tries >= self.retries:
+					raise Exception("Failed to handshake with Bootrom")
+			else:
+				break
+		self.itf.bootsel(False)
+
+	# Protocol Frame checksum, ignored mostly
+	def __checksum_frame(self, payload):
+		chksum = int((len(payload) & 0xff) + (len(payload) >> 8))
+		for val in bytes(payload):
+			chksum += int(val)
+		return chksum & 0xff
+
+	# Send a Protocol Frame
+	def __send_frame(self, command, payload = [], checksum = True):
+		if len(payload) > PAYLOAD_SIZE_MAX:
+			raise ValueError("Payload must be short than {}".format(PAYLOAD_SIZE_MAX))
+		frame = bytes([
+				command,
+				 self.__checksum_frame(payload) if checksum else 0,
+				len(payload) & 0xff,
+				len(payload) >> 8
+			]) + bytes(payload)
+		logger.debug("Sending frame {}".format(binascii.hexlify(frame)))
+		self.itf.write(frame)
+
+	# Receive a Protocol Frame
+	def __get_frame(self, has_data = False):
+		result = ""
+		tries = 0
+		while (len(result) != 2 or (result != RESULT_OK and result != RESULT_FAIL)) and tries < self.retries:
+			result = self.itf.read(2)
+			tries += 1
+		logger.debug("Got result {}".format(result))
+		if result != RESULT_OK:
+			if result == RESULT_FAIL:
+				result = self.itf.read(2)
+				logger.debug("Got fail code {}".format(result))
+				if result[1] > len(BootromErrors):
+					raise Exception(UNKNOWN_ERROR)
+				if result[0] in BootromErrors[result[1]]:
+					raise Exception(BootromErrors[result[1]][result[0]])
+				else:
+					raise Exception(UNKNOWN_ERROR)
+			else:
+				raise Exception("Failed to read frame result ({})".format(result))
+		if has_data:
+			length_data = self.itf.read(2)
+			length = length_data[0] | length_data[1] << 8
+			data = self.itf.read(length)
+			if len(data) != length:
+				raise Exception("Did not receive expected data length")
+			logger.debug("Got data {}".format(data))
+			return data
+
+	# Sometime there is a non-Protocol response
+	def __get_writeback(self, data):
+		result = self.itf.read(len(data)+2)
+		logger.debug("Got result {}".format(result))
+		if result[2:] != data:
+			raise Exception("Writeback data does not match")
+		self.__get_frame()
+
+	# Retrieve the boot infos
+	def boot_infos(self):
+		self.__send_frame(Commands.BOOT_INFOS)
+		boot_infos = self.__get_frame(True)
+		return boot_infos
+
+	# Correlate boot infos with the kind of chip, and set it in the class instance if not provided
+	def check_boot_infos(self):
+		# [0:4] = version, [0] is silicon revision (a0, a1), [1:4] is Chip ID
+		boot_infos = self.boot_infos()
+		chip_type = boot_infos[1:4]
+		if chip_type in VersionsIdentify:
+			if self.chip is None:
+				self.chip = VersionsIdentify[chip_type]
+				if type(self.chip) is list:
+					prt_str = ""
+					for i in self.chip:
+						prt_str += " and {}".format(str(self.chip))
+					logger.warning("Chip identification can not differenciate {}".format(prt_str))
+					self.chip = self.chip[0]
+			elif type(VersionsIdentify[chip_type]) is list:
+				if not (self.chip in VersionsIdentify[chip_type]):
+					raise Exception("Chip type did not match (Expected {})".format(ChipClasses[self.chip].NAME_STRING))
+			elif VersionsIdentify[chip_type] != self.chip:
+				raise Exception("Chip type does not match (Expected {}, got {})".format(ChipClasses[self.chip].NAME_STRING, ChipClasses[VersionsIdentify[chip_type]].NAME_STRING))
+		else:
+			raise Exception("Unknown chip type ({})".format(chip_type))
+		abort_unsupported(self.chip)
+		self.chip_class = ChipClasses[self.chip]
+		logger.info("Found {} revision {}".format(self.chip_class.NAME_STRING, boot_infos[0]))
+
+	# Retrieve an internal chip ID, does not work on most chips, ex: CHIPWB03A00_BL for QCC744
+	def get_chip_id(self):
+		self.__send_frame(Commands.CHIP_ID)
+		chip_id = self.__get_frame(True)
+		return chip_id
+
+	# Write to memory directly
+	def write_memory(self, address, data):
+		self.__send_frame(Commands.MEM_WRITE, [address & 0xff, (address >> 8 ) & 0xff, (address >> 16 ) & 0xff, (address >> 24 ) & 0xff, data & 0xff, (data >> 8 ) & 0xff, (data >> 16 ) & 0xff, (data >> 24 ) & 0xff])
+		self.__get_frame()
+
+	# Read from memory directly
+	def read_memory(self, address, length, progress = False):
+		data = bytes()
+		if progress:
+			logger.info("Reading...")
+			progress_bar(0)
+		for i in range(0, length, SEGMENT_CHUNK_SIZE):
+			addr = address + i
+			get_len = SEGMENT_CHUNK_SIZE
+			if length - i < SEGMENT_CHUNK_SIZE:
+				get_len = length - i
+			self.__send_frame(Commands.MEM_READ, [addr & 0xff, (addr >> 8 ) & 0xff, (addr >> 16 ) & 0xff, (addr >> 24 ) & 0xff, get_len & 0xff, (get_len >> 8 ) & 0xff, (get_len >> 16 ) & 0xff, (get_len >> 24 ) & 0xff])
+			data = data + self.__get_frame(True)
+			if progress:
+				progress_bar(i / length * 100)
+		if progress:
+			progress_bar(100)
+		return data
+
+	# Load a dummy bootheader required to use RAM segment load
+	def load_dummy_bootheader(self):
+		data = bytearray([0] * self.chip_class.BOOTHEADER_SIZE)
+		# Only provide the first magic so flash settings are ignored anyway
+		data[0:4] = HEADER_MAGIC
+		if self.chip in [ Chips.BL60X, Chips.BL70X, Chips.BL70XL ]:
+			length = 0
+			for seg in self.segments:
+				length += seg.length
+			seg_cnt = len(self.segments)
+			data[0x78] = seg_cnt & 0xff
+			data[0x79] = (seg_cnt >> 8) & 0xff
+			data[0x7a] = (seg_cnt >> 16) & 0xff
+			data[0x7b] = (seg_cnt >> 24) & 0xff
+			data[0x80] = self.segments[0].address & 0xff
+			data[0x81] = (self.segments[0].address >> 8) & 0xff
+			data[0x82] = (self.segments[0].address >> 16) & 0xff
+			data[0x83] = (self.segments[0].address >> 24) & 0xff
+			data[0x84:0xa4] = self.hash.digest()
+		if self.chip in [ Chips.BL808 ]:
+			seg_cnt = len(self.segments)
+			data[0x8c] = seg_cnt & 0xff
+			data[0x8d] = (seg_cnt >> 8) & 0xff
+			data[0x8e] = (seg_cnt >> 16) & 0xff
+			data[0x8f] = (seg_cnt >> 24) & 0xff
+			data[0x90:0xb0] = self.hash.digest()
+		else:
+			seg_cnt = len(self.segments)
+			data[0x84] = seg_cnt & 0xff
+			data[0x85] = (seg_cnt >> 8) & 0xff
+			data[0x86] = (seg_cnt >> 16) & 0xff
+			data[0x87] = (seg_cnt >> 24) & 0xff
+			data[0x88:0xa8] = self.hash.digest()
+		crc_val = zlib.crc32(data[:-4])
+		data = data[:-4] + bytes([crc_val & 0xff, (crc_val>>8) & 0xff, (crc_val>>16) & 0xff, (crc_val>>24) & 0xff])
+		self.__send_frame(Commands.LOAD_BOOT_HEADER, data)
+		self.__get_frame()
+
+	# Load a segment header
+	# Order of operation for RAM loading:
+	# 1. Bootheader with the correct number of segment and the full (all segments) data hash
+	# 2. Segment header x
+	# 3. Segment data x in SEGMENT_CHUNK_SIZE chunks
+	# 4. Repeat 2-3 for every segment (--ram address file pair)
+	def __load_segment_header(self, header: bytes):
+		self.__send_frame(Commands.LOAD_SEG_HEADER, header)
+		time.sleep(SETTLE_TIME)
+		self.__get_frame()
+
+	# Load some segment data
+	def __load_segment_data(self, data: bytes, writeback):
+		logger.info("Loading...")
+		progress_bar(0)
+		for i in range(0, len(data), SEGMENT_CHUNK_SIZE):
+			chunk = data[i:i+SEGMENT_CHUNK_SIZE]
+			self.__send_frame(Commands.LOAD_SEG_DATA, chunk)
+			time.sleep(SEGMENT_SETTLE_TIME)
+			if i == 0:
+				self.__get_writeback(writeback)
+			else:
+				self.__get_frame()
+			progress_bar(i / len(data) * 100)
+		progress_bar(100)
+
+	# Add a segment to load to instance
+	def add_segment(self, address, data: bytes):
+		splits = []
+		if self.chip_class.LOAD_REGIONS is not None:
+			address_end = address + len(data)
+			for start, end in self.chip_class.LOAD_REGIONS:
+				done = False
+				if address >= start and address_end <= end:
+					splits.append((address, data))
+					break
+				else:
+					# Handle (1) split regions
+					if address >= start and address <= end:
+						for start_, end_ in self.chip_class.LOAD_REGIONS:
+							if start_ == end and address_end <= end_:
+								seg_a = (address, data[:end - address])
+								seg_b = (end, data[end - address:])
+								splits.append(seg_a)
+								splits.append(seg_b)
+								logger.info("Segment requires split: to 0x{:x} length {} and to 0x{:x} length {}".format(seg_a[0], len(seg_a[1]), seg_b[0], len(seg_b[1]),))
+								done = True
+								break
+						if done:
+							break
+
+			if len(splits) == 0:
+				raise ValueError("Does not fit in regions")
+		else:
+			splits.append((address, data))
+		for s_addr, s_data in splits:
+			segment = BootRom.Segment(s_addr, s_data)
+			self.segments.append(segment)
+			self.hash.update(segment.header + segment.data)
+
+	# Load all the segments added to the class
+	def load_segments(self):
+		for i, segment in enumerate(self.segments):
+			logger.info("Loading segment {} of length {} to 0x{:x}".format(i, segment.length, segment.address))
+			self.__load_segment_header(segment.header)
+			self.__load_segment_data(segment.data, segment.header)
+
+	# Do a manual check of the segments' data
+	def check_segments(self):
+		for i, segment in enumerate(self.segments):
+			logger.info("Checking segment {} of length {}".format(i, segment.length))
+			check_data = self.read_memory(segment.address, segment.length, True)
+			if check_data == segment.data:
+				logger.info("Segment {} {}".format(i, ANSI_GREEN + "PASS" + ANSI_RESET))
+			else:
+				logger.error("Segment {} FAIL".format(i))
+
+	# Make the chip check the segment data via hash
+	def check_image(self):
+		self.__send_frame(Commands.CHECK_IMAGE)
+		self.__get_frame()
+
+	# Run a flash Image using the bootheader configuration
+	def run_image(self):
+		self.__send_frame(Commands.RUN_IMAGE)
+		self.__get_frame()
+
+	# Set the reset address for soft-resets
+	def set_reset_addr(self, address):
+		self.write_memory(self.chip_class.START_ADDR, address)
+		if self.chip_class.RESET_METHOD == Chip.RESET_METHOD_HBN:
+			self.write_memory(0x100 + 0x4000f000, HBN_RSV0_RESET_VALUE)
+
+	# Do a soft-reset
+	# Goes to the address directly (Direct Mode)
+	# Through bootrom (HBN Mode) to the targeted address
+	# Or if reset address was not set, reset to bootrom
+	def reset(self):
+		self.__send_frame(Commands.RESET)
+
+# Application --------------------------------------------------------------------------------------
+
+def detect_dev_id(baudrate: int, chip, timeout: float, retries: int, itf_preset):
+	port_infos = serial.tools.list_ports.comports()
+	for port_info in port_infos:
+		if any(i in port_info.description.upper() for i in PORT_TAGS):
+			logger.info("Trying {}".format(port_info.device))
+			try:
+				dev = serial.serial_for_url(port_info.device, baudrate=baudrate,
+					do_not_open=True)
+				itf = Interface(dev, itf_preset)
+				return BootRom(itf, chip, timeout, retries)
+			except Exception as e:
+				raise e
+
+if __name__ == "__main__":
+	parser = CustomArgumentParser(
+		formatter_class=argparse.RawTextHelpFormatter,
+		description="Flash Qualcomm and Bouffalo Lab SoCs via the serial bootrom protocol",
+	)
+
+	parser.add_argument('-v', '--verbose', action='store_true')
+	parser.add_argument('-p', '--dev-id', type=str, help="The interface device")
+	parser.add_argument('-b', '--baud-rate', type=int, default=460800)
+	parser.add_argument('-r', '--retries', type=int, default=3)
+	parser.add_argument('-t', '--timeout', type=float, default=1.0, help="Interface communication timeout")
+	parser.add_argument('-chk', '--check', action='store_true', help="Do an additional manual check of the segments' data after loading")
+	parser.add_argument('-nochk', '--no-check', action='store_true', help="Skip the chip's segment data checks after loading")
+	chip_choices = [i.value.upper() for i in Chips]
+	arg_chip = parser.add_argument('-c', '--chip', default=None, help="Select chip, {} and various formats".format(chip_choices))
+
+	interface_preset_choices = [k.upper() for k, v in Interface.InterfacePresets.items()]
+	interface_preset_choices += [k.lower() for k, v in Interface.InterfacePresets.items()]
+	parser.add_argument('-ip', '--interface-preset', choices=interface_preset_choices,
+		     default="NONE",
+	help=f'''
+QCC744m or QCC748m EVK pins:
+
+Button Flash:
+	NONE J3 pins: {INTERFACE_ILLUSTRATION_NONE_QCC748M_EVK_J3}
+	NONE J4 pins: {INTERFACE_ILLUSTRATION_NONE_QCC748M_EVK_J4}
+
+Auto-Flash {ANSI_BOLD_RED}NOT RECOMMENDED{ANSI_RESET}:
+	QCOM J3 pins: {INTERFACE_ILLUSTRATION_QCOM_QCC748M_EVK_J3}
+	QCOM J4 pins: {INTERFACE_ILLUSTRATION_QCOM_QCC748M_EVK_J4}
+	'''
+	)
+
+	parser.add_argument('--ram', nargs=2, action=AddrFileAction, metavar=("ADDR", "FILE"),
+		help="File to load to RAM at address, or only file to load at default address")
+
+	parser.add_argument('--start', type=lambda x: int(x,0), nargs='?',
+		help="Start execution at the specified address or default address", const=True, default=None)
+	reset_arg = parser.add_argument('-rst', '--reset', action='store_true',
+		help="Reset chip")
+
+	args = parser.parse_args()
+
+	if args.reset and args.start:
+		raise argparse.ArgumentError(reset_arg, "start and reset are mutually exclusive")
+
+	if args.verbose:
+		logger.setLevel(logging.DEBUG)
+	else:
+		logger.setLevel(logging.INFO)
+
+	logger_stream.setLevel(logging.DEBUG)
+
+	chip = None
+	if args.chip is not None:
+		chip = get_chip(args.chip)
+		if chip is None:
+			raise argparse.ArgumentError(arg_chip, f"{args.chip} is not identifiable as a valid Chip")
+		abort_unsupported(chip)
+
+	itf_preset = Interface.InterfacePresets[args.interface_preset.upper()]()
+
+	instance = None
+	if args.dev_id is not None:
+		dev = serial.serial_for_url(args.dev_id, do_not_open=True)
+		dev.baudrate = args.baud_rate
+		itf = Interface(dev, itf_preset)
+		instance = BootRom(itf, chip, args.timeout, args.retries)
+	else:
+		instance = detect_dev_id(args.baud_rate, chip, args.timeout, args.retries, itf_preset)
+
+	if instance is None:
+		raise ValueError("No port candidate")
+
+	instance.check_boot_infos()
+
+	if args.ram is not None:
+		for i in args.ram:
+			with open(i[1], "rb") as segment:
+				if i[0] is None and instance.chip_class is not None:
+					instance.add_segment(instance.chip_class.DEFAULT_LOAD_ADDR, segment.read())
+				else:
+					instance.add_segment(i[0], segment.read())
+
+		instance.load_dummy_bootheader()
+		instance.load_segments()
+		if args.check:
+			instance.check_segments()
+		if not args.no_check:
+			instance.check_image()
+
+	if args.start is not None:
+		if args.start is True and instance.chip_class is not None:
+			instance.set_reset_addr(instance.chip_class.DEFAULT_LOAD_ADDR)
+		else:
+			instance.set_reset_addr(args.start)
+		instance.reset()
+	elif args.reset:
+		instance.reset()

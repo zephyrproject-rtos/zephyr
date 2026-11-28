@@ -1,0 +1,1314 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+# 8 Space tab size
+
+import argparse, base64, enum, hashlib, json, logging, os, pathlib, pickle, re, struct, sys, yaml, zlib
+
+if sys.version_info[0] < 3 or (sys.version_info[0] == 3 and sys.version_info[1] < 7):
+    raise Exception("Must be using Python 3.6+ so the dict type keeps insertion order")
+
+# Defines ------------------------------------------------------------------------------------------
+
+HEADER_MAGIC = "BFNP".encode()
+FLASH_HEADER_MAGIC = "FCFG".encode()
+CLOCK_HEADER_MAGIC = "PCFG".encode()
+DUMMY_CRC = 0xdeadbeef
+DUMMY_HASH = b"\xef\xbe\xad\xde\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+ANSI_RED = "\x1b[31;20m"
+ANSI_BOLD_RED = "\x1b[31;1m"
+ANSI_GREEN = "\x1b[32;20m"
+ANSI_RESET = "\x1b[0m"
+ANSI_CURSOR_UP = "\x1b[A"
+ANSI_ERASE_LINE = "\r\x1b[K"
+BOOLEAN_TRUE_STR = ["1", "TRUE", "Y", "YES"]
+BOOLEAN_FALSE_STR = ["0", "FALSE", "N", "NO"]
+TUPLE_INPUT_SPLIT = ','
+BUILD_DIR_SYSBUILD_DOMAIN_FILE = "domains.yaml"
+# Do not consider to reference
+BUILD_DIR_DOMAINS_EXCLUSIONS = ["universal_flash_loader"]
+# Top priority as reference (bootloaders)
+BUILD_DIR_DOMAINS_PRIORITY = ["mcuboot"]
+BUILD_DIR_PICKLE = "edt.pickle"
+
+# Special settings
+class SETTINGS:
+	FLASH_IO_MODE = "flash_io_mode"
+	FLASH_CLK_DELAY = "flash_clk_delay"
+	FLASH_CLK_INVERT = "flash_clk_invert"
+	FLASH_CLK_RX_INVERT = "flash_clk_rx_invert"
+	CLOCK_XTAL = "clock_xtal"
+	BASIC_SF_OFFSET = "basic_sf_offset"
+	IMAGE_HASH = "basic_img_hash"
+	IMAGE_LEN = "basic_img_len"
+	IMAGE_HASH_IGNORE = "basic_cfg_hash_ignore"
+
+# Logger -------------------------------------------------------------------------------------------
+
+class ColorLoggingFormatter(logging.Formatter):
+	grey = "\x1b[38;20m"
+	cyanish = "\x1b[36;20m"
+	yellow = "\x1b[33;20m"
+	red = ANSI_RED
+	bold_red = ANSI_BOLD_RED
+	reset = ANSI_RESET
+	format = "%(message)s"
+
+	FORMATS = {
+		logging.DEBUG: cyanish + format + reset,
+		logging.INFO: grey + format + reset,
+		logging.WARNING: yellow + format + reset,
+		logging.ERROR: red + format + reset,
+		logging.CRITICAL: bold_red + format + reset
+	}
+
+	def format(self, record):
+		log_fmt = self.FORMATS.get(record.levelno)
+		formatter = logging.Formatter(log_fmt)
+		return formatter.format(record)
+
+logger = logging.getLogger("Zephyr BFLB bootheader generator")
+logger_stream = logging.StreamHandler()
+logger_stream.setFormatter(ColorLoggingFormatter())
+logger.addHandler(logger_stream)
+
+# Serializing --------------------------------------------------------------------------------------
+
+def bytes_to_hexstr(data):
+	str_out = ""
+	for i in data:
+		str_out += f'{i:02x}'
+	return str_out
+
+def bytes_to_list(data):
+	out = list()
+	for i in data:
+		out.append(int(i))
+	return out
+
+class BootheaderJSONEncoder(json.JSONEncoder):
+	def default(self, o):
+		if getattr(o.__class__, "__json__", None) is not None:
+			return o.__json__()
+		return super().default(o)
+
+# Chip ID ------------------------------------------------------------------------------------------
+
+class Chips(enum.Enum):
+	BL60X = 'BL60X'
+	BL70X = 'BL70X'
+	BL70XL = 'BL70XL'
+	BL808 = 'BL808'
+	BL61X = 'BL61X'
+	BL616CL = 'BL616CL'
+	BL618DG = 'BL618DG'
+
+get_chip_regexes = {
+	#	       Canon     |WhiteLabel|WhiteLab|Modu|Module(Xiaomi)
+	Chips.BL60X: r"BL60[24x]$|LF68[68x]$|TG7100C$|WB2$|MHCWB5[GS]$",
+	#	       Canon      |Module(DOIT)
+	Chips.BL70X: r"BL70[246x]$|ZB[12]$",
+	Chips.BL70XL: r"BL70[246x]L$",
+	#	       Canon |Canon  |Module(Sipeed)
+	Chips.BL808: r"BL808$|BL606P$|M1S",
+	#	       Canon     |White|WhiteLabel+Mod|Module |Module(STM)|Module(Xiao|Module(X|Module(Sipeed)
+	Chips.BL61X: r"BL61[68x]$|Opal$|QCC74[348x]m?$|M6[12]$|ST67W611M1$|MHCWB8[GS]$|MHCWB9B$|M0[SP]$",
+	#		 Canon   |Module(Ai-Thinker)
+	Chips.BL616CL: r"BL616cl$|M64[LP]?$",
+	#		 Canon   |Module(Ai-Thinker)
+	Chips.BL618DG: r"BL618dg$|M65[PS]?$",
+}
+
+def get_chip(val):
+	for chip, reggie in get_chip_regexes.items():
+		if hasattr(re, "prefixmatch"):
+			matcher = re.prefixmatch
+		else:
+			matcher = re.match
+
+		matched = matcher(reggie, val, flags=re.I)
+		if matched is not None:
+			return chip
+	return None
+
+def abort_unsupported(chip):
+	if not chip in [Chips.BL61X, Chips.BL616CL]:
+		raise ValueError("Not a supported chip(yet)")
+
+# Bootheader objects -------------------------------------------------------------------------------
+
+class Bootheader:
+	class Setting:
+		class Flags(enum.Enum):
+			# LIFO CRC
+			CRC_START = "CRC_START"
+			CRC_END = "CRC_END"
+
+		# ok may be a list, or a function as func(value)
+		def __init__(self, format, type, default = None, ok = None, flags = []):
+			self.format = format
+			self.type = type
+			self.value = default
+			self.ok = ok
+			self.flags = flags
+
+		def __repr__(self):
+			if type(self.type) is tuple:
+				return "<{} {}>".format(self.type, self.__str__())
+			else:
+				return "<{} {}>".format(self.type.__name__, self.__str__())
+
+		def __str__(self):
+			if type(self.type) is tuple:
+				return "{}".format(tuple(hex(v) for v in self.value))
+			elif self.type is int:
+				return "{}".format(hex(self.value))
+			elif self.type is bytes:
+				return bytes_to_hexstr(self.value)
+			else:
+				return "{}".format(self.value)
+
+		def set(self, value):
+			if type(value) is tuple and type(self.type) is tuple:
+				for i in range(len(self.type)):
+					if type(value[i]) is not self.type[i]:
+						raise TypeError("Invalid type, expected {}, got {}".format(self.type, type(value)))
+			elif type(value) is not self.type:
+				raise TypeError("Invalid type, expected {}, got {}".format(self.type, type(value)))
+			if self.ok is not None:
+				if type(self.ok) is list:
+					if not (value in self.ok):
+						raise ValueError("Invalid value, expected one of {}, got {}".format(self.ok, value))
+				else:
+					if not self.ok(value):
+						raise ValueError("Invalid value ({})".format(value))
+			self.value = value
+
+		def __try_set_convert(self, type, value):
+			if type is int:
+				return int(value, 0)
+			elif type is bytes:
+				return bytes.fromhex(value)
+			elif type is bool:
+				if value.upper() in BOOLEAN_TRUE_STR:
+					return True
+				elif value.upper() in BOOLEAN_FALSE_STR:
+					return False
+				else:
+					raise ValueError("Invalid value ({})".format(value))
+			return None
+
+		def try_set(self, value):
+			if type(value) is not str:
+				raise ValueError("Input value for try_set must be str")
+			if type(self.type) is tuple:
+				splits = value.split(TUPLE_INPUT_SPLIT)
+				length = len(self.type)
+				if length != len(splits):
+					raise ValueError("Values count does not match ({})".format(value))
+				to_set = [-1] * length
+				for i in range(length):
+					to_set[i] = self.__try_set_convert(self.type[i], splits[i])
+				self.set(tuple(to_set))
+			else:
+				self.set(self.__try_set_convert(self.type, value))
+
+
+		def set_json(self, value):
+			if self.type is bytes:
+				self.set(bytes(value))
+			elif type(self.type) is tuple:
+				self.set(tuple(value))
+			else:
+				self.set(value)
+
+		def get(self):
+			if self.value is None:
+				raise ValueError("No value")
+			return self.value
+
+		def get_json(self):
+			if self.type is bytes:
+				return bytes_to_list(self.get())
+			return self.get()
+
+		def pack(self):
+			if type(self.type) is tuple:
+				return struct.pack(self.format, *self.get())
+			else:
+				return struct.pack(self.format, self.get())
+
+		def unpack(self, data):
+			if type(self.type) is tuple:
+				self.set(struct.unpack(self.format, data))
+			else:
+				self.set(struct.unpack(self.format, data)[0])
+
+		def size(self):
+			return struct.calcsize(self.format)
+
+	class SettingBitFieldMember(Setting):
+		def __init__(self, parent, type, pos, len = 1, default = None, ok = None):
+			self.type = type
+			self.pos = pos
+			self.len = len
+			self.value = default
+			self.ok = ok
+			self.flags = []
+			self.parent = parent
+
+			if default is not None:
+				self.set(default)
+
+		def set(self, value):
+			super().set(value)
+			val = 0
+			try:
+				val = self.parent.get()
+			except ValueError:
+				pass
+			val = val & ~(((1 << self.len) - 1) << self.pos)
+			val = val | ((self.value & ((1 << self.len) - 1)) << self.pos)
+			self.parent.set(val)
+
+		def get(self):
+			val = (self.parent.get() >> self.pos) & ((1 << self.len) - 1)
+			self.value = self.type(val)
+			return super().get()
+
+		def pack(self):
+			return bytes()
+
+		def unpack(self, data):
+			val = (self.parent.get() >> self.pos) & ((1 << self.len) - 1)
+			self.value = self.type(val)
+
+		def size(self):
+			return 0
+
+	def __init__(self, settings):
+		if type(settings) is not dict:
+			raise TypeError("Invalid type, settings must be a dict")
+		self.settings = dict()
+		for k, v in settings.items():
+			gen = v()
+			if isinstance(gen, tuple):
+				self.settings[k] = gen[0]
+				for ki, vi in gen[1].items():
+					self.settings[ki] = vi
+			else:
+				self.settings[k] = v()
+			if not isinstance(self.settings[k], Bootheader.Setting):
+				raise TypeError("Invalid type, settings must be a dict of bound Bootheader.Setting generators")
+
+	def __json__(self):
+		data = dict()
+		for k, v in self.settings.items():
+			data[k] = v.get_json()
+		return data
+
+	def get_setting(self, key):
+		if not (key in self.settings):
+			raise KeyError("Not a setting ({})".format(key))
+		return self.settings[key]
+
+	def get(self, key):
+		setting = self.get_setting(key)
+		return setting.get()
+
+	def set(self, key, value):
+		setting = self.get_setting(key)
+		setting.set(value)
+
+	# For manual usage, try harder to set value
+	def try_set(self, key, value):
+		setting = self.get_setting(key)
+		setting.try_set(value)
+
+	def pack(self):
+		packed = bytes()
+		crc_starts = []
+
+		logger.debug("Packing...")
+		for k, v in self.settings.items():
+			logger.debug(f"{ANSI_CURSOR_UP}{ANSI_ERASE_LINE}Packing {k}")
+			if Bootheader.Setting.Flags.CRC_START in v.flags:
+				crc_starts.append(len(packed))
+			elif Bootheader.Setting.Flags.CRC_END in v.flags:
+				crc_started = crc_starts.pop()
+				crc = zlib.crc32(packed[crc_started:])
+				v.set(crc)
+			packed = packed + v.pack()
+
+		return packed
+
+	def unpack(self, data):
+		offset = 0
+		crc_starts = []
+
+		logger.debug("Unpacking...")
+		for k, v in self.settings.items():
+			logger.debug(f"{ANSI_CURSOR_UP}{ANSI_ERASE_LINE}Unpacking {k}")
+			v.unpack(data[offset:offset+v.size()])
+			if Bootheader.Setting.Flags.CRC_START in v.flags:
+				crc_starts.append(offset)
+			elif Bootheader.Setting.Flags.CRC_END in v.flags:
+				crc_started = crc_starts.pop()
+				crc = zlib.crc32(data[crc_started:offset])
+				if v.get() != crc and v.get() != DUMMY_CRC:
+					raise ValueError("CRC does not match, expected {} got {}".format(hex(crc), hex(v.get())))
+				elif v.get() == DUMMY_CRC:
+					logger.debug("CRC for {} is dummy".format(k))
+				elif v.get() == crc:
+					logger.debug("CRC for {} matches ({})".format(k, hex(crc)))
+
+			offset += v.size()
+
+	def compare(self, header):
+		diffs = {}
+
+		for k, v in self.settings.items():
+			this_val = v.get_json()
+			other_v = header.get_setting(k)
+			other_val = other_v.get_json()
+			if this_val != other_val:
+				logger.debug("{}: {} vs {}".format(k, v, other_v))
+				diffs[k] = (this_val, other_val)
+
+		return diffs
+
+	def import_json(self, data):
+		for k, v in self.settings.items():
+			v.set_json(data[k])
+
+# Bootheader data ----------------------------------------------------------------------------------
+
+def ok_uint8_t(value):
+	if value >= 0 and value < 0x100:
+		return True
+	return False
+
+def ok_uint16_t(value):
+	if value >= 0 and value < 0x10000:
+		return True
+	return False
+
+def ok_dummy_clk(value):
+	if value >= 0 and value < 32:
+		return True
+	return False
+
+def ok_basic_img_hash(value):
+	if len(value) != 32:
+		return False
+	return True
+
+def ok_basic_img_len(value):
+	if value < 1:
+		return False
+	return True
+
+def ok_basic_cfg(value):
+	return True
+
+def ok_cpu_cache(value):
+	return True
+
+def make_SettingBitField(format, type, default = None, ok = None, flags = [], members = {}):
+	output = dict()
+	field = Bootheader.Setting(format, type, default, ok, flags)
+	for k,v in members.items():
+		output[k] = v(field)
+	return field, output
+
+S = lambda format, type, default = None, ok = None, flags = []: lambda : Bootheader.Setting(format, type, default, ok, flags)
+B = lambda format, type, default = None, ok = None, flags = [], members = {}: lambda : make_SettingBitField(format, type, default, ok, flags, members)
+BM = lambda type, pos, len = 1, default = None, ok = None: lambda parent: Bootheader.SettingBitFieldMember(parent, type, pos, len, default, ok)
+
+flashheader_2 = {
+	"flash_header_magic":			S(">4s", bytes, FLASH_HEADER_MAGIC, ok=[FLASH_HEADER_MAGIC]),
+	SETTINGS.FLASH_IO_MODE:			S("B", int, 1, ok=[0,1,2,3,4,16,17,18,19,20,32,33,34,35,36,48,49,50,51,52], flags=[Bootheader.Setting.Flags.CRC_START]),
+	"flash_c_read_support":			S("B", int, 0, ok=[0,1,2,3]),
+	# These also hold pad delays but please just reduce the speed instead and let Zephyr handle it
+	SETTINGS.FLASH_CLK_DELAY:		S("B", int, 1, ok=ok_uint8_t),
+	"flash_clk_inverts":			B("B", int, ok=ok_uint8_t, members =
+	{
+		SETTINGS.FLASH_CLK_INVERT:	BM(bool, 0, 1, True),
+		SETTINGS.FLASH_CLK_RX_INVERT:	BM(bool, 1, 1, False),
+	}),
+	"flash_reset_en_cmd":			S("B", int, 0x66, ok=ok_uint8_t),
+	"flash_reset_cmd":			S("B", int, 0x99, ok=ok_uint8_t),
+	"flash_reset_c_read_cmd":		S("B", int, 0, ok=ok_uint8_t),
+	"flash_reset_c_read_cmd_size":		S("B", int, 0, ok=[0,1,2,3]),
+	"flash_jedec_id_cmd":			S("B", int, 0x9f, ok=ok_uint8_t),
+	"flash_jedec_id_cmd_dmy_clk":		S("B", int, 0, ok=ok_dummy_clk),
+	"flash_enter_32bits_addr_cmd":		S("B", int, 0xb7, ok=ok_uint8_t),
+	"flash_exit_32bits_addr_cmd":		S("B", int, 0xe9, ok=ok_uint8_t),
+	"flash_sector_size":			S("B", int, int(4096 / 1024), ok=ok_uint8_t),
+	"flash_mid":				S("B", int, 0, ok=ok_uint8_t),
+	"flash_page_size":			S("<H", int, 256, ok=ok_uint16_t),
+	"flash_chip_erase_cmd":			S("B", int, 0xc7, ok=ok_uint8_t),
+	"flash_sector_erase_cmd":		S("B", int, 0x20, ok=ok_uint8_t),
+	"flash_blk32_erase_cmd":		S("B", int, 0x52, ok=ok_uint8_t),
+	"flash_blk64_erase_cmd":		S("B", int, 0xd8, ok=ok_uint8_t),
+	"flash_write_enable_cmd":		S("B", int, 0x06, ok=ok_uint8_t),
+	"flash_page_program_cmd":		S("B", int, 0x02, ok=ok_uint8_t),
+	"flash_qpage_program_cmd":		S("B", int, 0x32, ok=ok_uint8_t),
+	"flash_qpp_addr_mode":			S("B", int, 0, ok=[0,1,2]),
+	"flash_fast_read_cmd":			S("B", int, 0x0b, ok=ok_uint8_t),
+	"flash_fr_dmy_clk":			S("B", int, 1, ok=ok_dummy_clk),
+	"flash_qpi_fast_read_cmd":		S("B", int, 0x0b, ok=ok_uint8_t),
+	"flash_qpi_fr_dmy_clk":			S("B", int, 1, ok=ok_dummy_clk),
+	"flash_fast_read_do_cmd":		S("B", int, 0x3b, ok=ok_uint8_t),
+	"flash_fr_do_dmy_clk":			S("B", int, 1, ok=ok_dummy_clk),
+	"flash_fast_read_dio_cmd":		S("B", int, 0xbb, ok=ok_uint8_t),
+	"flash_fr_dio_dmy_clk":			S("B", int, 0, ok=ok_dummy_clk),
+	"flash_fast_read_qo_cmd":		S("B", int, 0x6b, ok=ok_uint8_t),
+	"flash_fr_qo_dmy_clk":			S("B", int, 1, ok=ok_dummy_clk),
+	"flash_fast_read_qio_cmd":		S("B", int, 0xeb, ok=ok_uint8_t),
+	"flash_fr_qio_dmy_clk":			S("B", int, 2, ok=ok_dummy_clk),
+	"flash_qpi_fast_read_qio_cmd":		S("B", int, 0xeb, ok=ok_uint8_t),
+	"flash_qpi_fr_qio_dmy_clk":		S("B", int, 2, ok=ok_dummy_clk),
+	"flash_qpi_page_program_cmd":		S("B", int, 0x02, ok=ok_uint8_t),
+	"flash_write_vreg_enable_cmd":		S("B", int, 0x50, ok=ok_uint8_t),
+	"flash_wr_enable_index":		S("B", int, 0, ok=[0,1,2,3]),
+	"flash_qe_index":			S("B", int, 1, ok=[0,1,2,3]),
+	"flash_busy_index":			S("B", int, 0, ok=[0,1,2,3]),
+	"flash_wr_enable_bit":			S("B", int, 1, ok=[0,1,2,3,4,5,6,7]),
+	"flash_qe_bit":				S("B", int, 1, ok=[0,1,2,3,4,5,6,7]),
+	"flash_busy_bit":			S("B", int, 0, ok=[0,1,2,3,4,5,6,7]),
+	"flash_wr_enable_write_reg_len":	S("B", int, 2, ok=[0,1,2,3,4]),
+	"flash_wr_enable_read_reg_len":		S("B", int, 1, ok=[0,1,2,3,4]),
+	"flash_qe_write_reg_len":		S("B", int, 1, ok=[0,1,2,3,4]),
+	"flash_qe_read_reg_len":		S("B", int, 1, ok=[0,1,2,3,4]),
+	"flash_release_powerdown":		S("B", int, 0xab, ok=ok_uint8_t),
+	"flash_busy_read_reg_len":		S("B", int, 1, ok=[0,1,2,3,4]),
+	"flash_read_reg_cmd":			S("<BBBB", (int,int,int,int), (0x05,0x35,0x15,0)),
+	"flash_write_reg_cmd":			S("<BBBB", (int,int,int,int), (0x01,0x31,0x11,0)),
+	"flash_enter_qpi":			S("B", int, 0x38, ok=ok_uint8_t),
+	"flash_exit_qpi":			S("B", int, 0xff, ok=ok_uint8_t),
+	"flash_c_read_mode":			S("B", int, 0xa0, ok=ok_uint8_t),
+	"flash_c_rexit":			S("B", int, 0xff, ok=ok_uint8_t),
+	"flash_burst_wrap_cmd":			S("B", int, 0x77, ok=ok_uint8_t),
+	"flash_burst_wrap_cmd_dmy_clk":		S("B", int, 3, ok=ok_dummy_clk),
+	"flash_burst_wrap_data_mode":		S("B", int, 0x2, ok=[0,1,2]),
+	"flash_burst_wrap_data":		S("B", int, 0x40, ok=ok_uint8_t),
+	"flash_de_burst_wrap_cmd":		S("B", int, 0x77, ok=ok_uint8_t),
+	"flash_de_burst_wrap_cmd_dmy_clk":	S("B", int, 3, ok=ok_dummy_clk),
+	"flash_de_burst_wrap_data_mode":	S("B", int, 2, ok=[0,1,2]),
+	"flash_de_burst_wrap_data":		S("B", int, 0xf0, ok=ok_uint8_t),
+	"flash_time_e_sector":			S("<H", int, 300, ok=ok_uint16_t),
+	"flash_time_e_32k":			S("<H", int, 1200, ok=ok_uint16_t),
+	"flash_time_e_64k":			S("<H", int, 1200, ok=ok_uint16_t),
+	"flash_time_page_pgm":			S("<H", int, 50, ok=ok_uint16_t),
+	"flash_time_ce":			S("<H", int, 33000, ok=ok_uint16_t),
+	"flash_pd_delay":			S("B", int, 20, ok=ok_uint8_t),
+	"flash_qe_data":			S("B", int, 0, ok=ok_uint8_t),
+	"flash_header_crc": 			S("<L", int, DUMMY_CRC, flags=[Bootheader.Setting.Flags.CRC_END]),
+}
+bootheader_1 = {
+	"header_magic":				S(">4s", bytes, HEADER_MAGIC, ok=[HEADER_MAGIC], flags=[Bootheader.Setting.Flags.CRC_START]),
+	"header_revision":			S("<L", int, 1),
+}
+bootheader_2 = {
+	# Clock header
+	"clock_header_magic":			S(">4s", bytes, CLOCK_HEADER_MAGIC, ok=[CLOCK_HEADER_MAGIC]),
+	SETTINGS.CLOCK_XTAL:			S("B", int, 7, ok=[0,1,2,3,4,5,6,7], flags=[Bootheader.Setting.Flags.CRC_START]),
+	"clock_clk":				S("B", int, 0, ok=[0,1,2,3,4,5]),
+	"clock_clk_div":			S("B", int, 0, ok=ok_uint8_t),
+	# 'PBCLK' is actually blck (the next one), this is always 0 div on bl61x
+	"clock_rclk_div":			S("B", int, 0, ok=[0]),
+	"clock_bclk_div":			S("B", int, 0, ok=ok_uint8_t),
+	# EMI (External Memory Interface) clock is for PSRAM (0 = aupll?, 2 = wifipll, always 2)
+	"clock_emi_clk":			S("B", int, 2, ok=[0,2]),
+	"clock_emi_clk_div":			S("B", int, 1, ok=[0,1,2,3]),
+	# Flash clk 0 = wifipll 120m, 1 = xtal, 2: aupll div5, 3: muxpll 80m, 4: bclk, 5: wifipll 96m, sf_clk_sel and sf_clk_sel2
+	"clock_flash_clk":			S("B", int, 4, ok=[0,1,2,3,4,5]),
+	"clock_flash_clk_div":			S("B", int, 0, ok=[0,1,2,3,4,5,6,7]),
+	"clock_wifipll_en":			S("?", bool, False),
+	"clock_aupll_en":			S("?", bool, False),
+	"clock_reserved":			S("B", int, 0, ok=[0]),
+	"clock_header_crc": 			S("<L", int, DUMMY_CRC, flags=[Bootheader.Setting.Flags.CRC_END]),
+
+	# Basic config header
+	"basic_cfg":				B("<L", int, ok=ok_basic_cfg, members =
+	{
+		"basic_cfg_sign_type":		BM(int, 0, 2, 0, ok=[0,1,2,3]),
+		"basic_cfg_encrypt_type":	BM(int, 2, 2, 0, ok=[0,1,2,3]),
+		"basic_cfg_key_sel":		BM(int, 4, 2, 0, ok=[0,1,2,3]),
+		"basic_cfg_xts_mode":		BM(bool, 6, 1, False),
+		"basic_cfg_aes_region_lock":	BM(bool, 7, 1, False),
+		"basic_cfg_no_segment":		BM(bool, 8, 1, True),
+		"basic_cfg_boot2_enable":	BM(bool, 9, 1, False),
+		"basic_cfg_boot2_rollback":	BM(bool, 10, 1, False),
+		"basic_cfg_cpu_master_id":	BM(int, 11, 4, 0, ok=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]),
+		"basic_cfg_notload_in_bootrom":	BM(bool, 15, 1, False),
+		"basic_cfg_crc_ignore":		BM(bool, 16, 1, False),
+		SETTINGS.IMAGE_HASH_IGNORE:	BM(bool, 17, 1, True),
+		"basic_cfg_power_on_mm":	BM(bool, 18, 1, False),
+		# is 1 reg value 0 or does it match value to value?
+		"basic_cfg_em_sel":		BM(int, 19, 3, 1, ok=[0,1,2,3,4,5,6,7]),
+		"basic_cfg_cmds_en":		BM(bool, 22, 1, True),
+		"basic_cfg_cmds_wrap_mode":	BM(int, 23, 2, 1, ok=[0,1,2,3]),
+		"basic_cfg_cmds_wrap_len":	BM(int, 25, 4, 9, ok=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]),
+		"basic_cfg_icache_invalid":	BM(bool, 29, 1, True),
+		"basic_cfg_dcache_invalid":	BM(bool, 30, 1, True),
+		"basic_cfg_fpga_halt_release":	BM(bool, 31, 1, False),
+	}),
+	# Works, sets flash controller offset (eg what flash offset is it at 0 within flash mapping)
+	SETTINGS.BASIC_SF_OFFSET:		S("<L", int, 0x2000),
+	"basic_aes_len":			S("<L", int, 0),
+	# Image length / segment count (image length when used in flash). Must be at least 1
+	SETTINGS.IMAGE_LEN:			S("<L", int, 1, ok=ok_basic_img_len),
+	# Image SHA256 hash (32 bytes / 256 bits)
+	SETTINGS.IMAGE_HASH:			S("<32s", bytes, DUMMY_HASH, ok=ok_basic_img_hash),
+
+	# CPU config header
+	"cpu_cfg_en":				S("?", bool, True),
+	"cpu_halt":				S("?", bool, False),
+	"cpu_cache":				B("B", int, ok=ok_cpu_cache, members =
+	{
+		"cpu_cache_en":			BM(bool, 0, 1, False),
+		"cpu_cache_wa":			BM(bool, 1, 1, False),
+		"cpu_cache_wb":			BM(bool, 2, 1, False),
+		"cpu_cache_wt":			BM(bool, 3, 1, False),
+		"cpu_cache_way_dis":		BM(int, 4, 4, 0, ok=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]),
+	}),
+	"cpu_reserved":				S("B", int, 0, ok=[0]),
+	# Only ever observed to be 0, no visible effect
+	"cpu_img_offset":			S("<L", int, 0, ok=[0]),
+}
+BL61X_bootheader_1 = {
+	# No visible effect
+	"cpu_boot_addr":			S("<L", int, 0xa0000000, ok=[0xa0000000]),
+}
+BL616CL_bootheader_1 = {
+	# No visible effect
+	"cpu_boot_addr":			S("<L", int, 0x80000000, ok=[0x80000000]),
+}
+bootheader_3 = {
+	# Not a clue on that
+	"cpu_msp":				S("<L", int, 0, ok=[0]),
+
+	# Boot2 stuffs
+	"boot2_part_table_0_addr":		S("<L", int, 0),
+	"boot2_part_table_1_addr":		S("<L", int, 0),
+
+	# Additional flash header specifiers
+	# Offset of tables of format uint32_t(0[31:23] jedecID[23:0]) uint32_t(Offset) pointing to a FLASH_HEADER_MAGIC-starting flash header
+	# Bugfully required on BL61x
+	"flash_config_table_addr":		S("<L", int, 0),
+	# Length of the table pointed at by flash_config_table_addr
+	"flash_config_table_len":		S("<L", int, 0),
+}
+# Patch header, patch on read and patch on jump?
+# The defaults used by the flash tools are:
+# patch_read_0_addr = 0x20000548
+# patch_read_0_value = 0x1000000
+# This would clear resets and set PKA clock to muxpll160, for speed?
+# We keep it to clear resets just in case
+BL61X_bootheader_patch = {
+	"patch_read_0_addr":			S("<L", int, 0x20000548),
+	"patch_read_0_value":			S("<L", int, 0),
+	"patch_read_1_addr":			S("<L", int, 0),
+	"patch_read_1_value":			S("<L", int, 0),
+	"patch_read_2_addr":			S("<L", int, 0),
+	"patch_read_2_value":			S("<L", int, 0),
+	"patch_jump_0_addr":			S("<L", int, 0),
+	"patch_jump_0_value":			S("<L", int, 0),
+	"patch_jump_1_addr":			S("<L", int, 0),
+	"patch_jump_1_value":			S("<L", int, 0),
+	"patch_jump_2_addr":			S("<L", int, 0),
+	"patch_jump_2_value":			S("<L", int, 0),
+}
+# No patch on BL616CL
+BL616CL_bootheader_patch = {
+	"patch_read_0_addr":			S("<L", int, 0),
+	"patch_read_0_value":			S("<L", int, 0),
+	"patch_read_1_addr":			S("<L", int, 0),
+	"patch_read_1_value":			S("<L", int, 0),
+	"patch_read_2_addr":			S("<L", int, 0),
+	"patch_read_2_value":			S("<L", int, 0),
+	"patch_jump_0_addr":			S("<L", int, 0),
+	"patch_jump_0_value":			S("<L", int, 0),
+	"patch_jump_1_addr":			S("<L", int, 0),
+	"patch_jump_1_value":			S("<L", int, 0),
+	"patch_jump_2_addr":			S("<L", int, 0),
+	"patch_jump_2_value":			S("<L", int, 0),
+}
+# Tail of header
+bootheader_tail = {
+	"tail_reserved":			S("<L", int, 0, ok=[0]),
+	"tail_crc32":				S("<L", int, DUMMY_CRC, flags=[Bootheader.Setting.Flags.CRC_END]),
+}
+
+BL61X_bootheader = {}
+BL61X_bootheader.update(bootheader_1)
+BL61X_bootheader.update(flashheader_2)
+BL61X_bootheader.update(bootheader_2)
+BL61X_bootheader.update(BL61X_bootheader_1)
+BL61X_bootheader.update(bootheader_3)
+BL61X_bootheader.update(BL616CL_bootheader_patch)
+BL61X_bootheader.update(bootheader_tail)
+
+BL616CL_bootheader = {}
+BL616CL_bootheader.update(bootheader_1)
+BL616CL_bootheader.update(flashheader_2)
+BL616CL_bootheader.update(bootheader_2)
+BL616CL_bootheader.update(BL616CL_bootheader_1)
+BL616CL_bootheader.update(bootheader_3)
+BL616CL_bootheader.update(BL616CL_bootheader_patch)
+BL616CL_bootheader.update(bootheader_tail)
+
+CHIP_HEADERS = {
+	Chips.BL61X:	BL61X_bootheader,
+	Chips.BL616CL:	BL616CL_bootheader,
+}
+
+CHIP_FLASH_HEADERS = {
+	Chips.BL61X:	flashheader_2,
+	Chips.BL616CL:	flashheader_2,
+}
+
+# Build dir handling -------------------------------------------------------------------------------
+
+class ZephyrBuild:
+	def __search_directory(self, path):
+		if pathlib.Path(path, "zephyr").resolve().exists():
+			self.file = pathlib.Path(path, "zephyr", "zephyr.bin").resolve(True)
+			self.dts = pathlib.Path(path, "zephyr", BUILD_DIR_PICKLE).resolve(True)
+		else:
+			for item in path.iterdir():
+				if item.suffix == ".bin":
+					self.file = item.resolve(True)
+					if self.dts is not None:
+						break
+				elif item.name == BUILD_DIR_PICKLE:
+					self.dts = item.resolve(True)
+					if self.file is not None:
+						break
+				elif item.is_dir():
+					for item_item in item.iterdir():
+						if item_item.suffix == ".bin":
+							self.file = item_item.resolve(True)
+							if self.dts is not None:
+								break
+						elif item_item.name == BUILD_DIR_PICKLE:
+							self.dts = item_item.resolve(True)
+							if self.file is not None:
+								break
+					if self.dts is not None and self.file is not None:
+						break
+		if self.dts is None or self.file is None:
+			raise RuntimeError("Searching {} didn't yield the required data".format(path))
+
+	def __init__(self, path):
+		self.file = None
+		self.dts = None
+		try:
+			domains_path = pathlib.Path(path, BUILD_DIR_SYSBUILD_DOMAIN_FILE).resolve(True)
+			logger.debug(f"{path} is a sysbuild build directory")
+			domains = None
+			with open(domains_path, "rt") as domains_file:
+				domains = yaml.safe_load(domains_file)
+
+			domain_dict = {}
+			for d in domains["domains"]:
+				if not (d["name"] in BUILD_DIR_DOMAINS_EXCLUSIONS):
+					domain_dict[d["name"]] = d["build_dir"]
+
+			chosen_domain = None
+			chosen_domain_path = None
+
+			for d in BUILD_DIR_DOMAINS_PRIORITY:
+				for k, v in domain_dict.items():
+					chosen_domain = k
+					chosen_domain_path = pathlib.Path(v).resolve(True)
+
+			if chosen_domain is None:
+				if domains["default"] in domain_dict:
+					chosen_domain = domains["default"]
+					chosen_domain_path = pathlib.Path(domain_dict[domains["default"]]).resolve(True)
+				else:
+					raise RuntimeError("Invalid configuration")
+
+			logger.debug(f"{chosen_domain_path} is the domain build directory")
+			self.__search_directory(chosen_domain_path)
+		except Exception as e:
+			logger.debug(e)
+			self.__search_directory(path)
+
+	def get_file(self):
+		return self.file
+
+	def get_dts(self):
+		return self.dts
+
+# Devicetree handling ------------------------------------------------------------------------------
+
+def import_devicetree():
+	# Must use Zephyr's
+	zephyr_base_path = None
+	try:
+		zephyr_base_path = pathlib.Path(os.environ["ZEPHYR_BASE"]).resolve(True)
+	except KeyError as e:
+		logger.debug(f"No environ {e}")
+		try:
+			from west.util import west_topdir
+			west_base_path = pathlib.Path(west_topdir()).resolve(True)
+			zephyr_base_path = pathlib.Path(west_base_path, "zephyr").resolve()
+			if not zephyr_base_path.exists():
+				zephyr_base_path = None
+				logger.debug("No \"zephyr\" Folder at {}".format(west_base_path))
+				for item in west_base_path.iterdir():
+					try:
+						pathlib.Path(item, "MAINTAINERS.yml").resolve(True)
+						pathlib.Path(item, "Kconfig.zephyr").resolve(True)
+						pathlib.Path(item, "scripts", "dts", "python-devicetree", "src").resolve(True)
+						zephyr_base_path = item
+						break
+					except Exception as e_e_e:
+						logger.debug(e_e_e)
+				logger.debug(f"{zephyr_base_path} is probably a Zephyr folder")
+		except Exception as e_e:
+			logger.debug(e_e)
+
+	if zephyr_base_path is not None:
+		try:
+			dtlib_path = pathlib.Path(zephyr_base_path, "scripts", "dts", "python-devicetree", "src").resolve(True)
+			dtlib_lib_path = pathlib.Path(dtlib_path, "devicetree", "dtlib.py").resolve(True)
+			sys.path.insert(0, str(dtlib_path))
+		except Exception as e:
+			logger.debug(e)
+
+	try:
+		import devicetree
+		return devicetree
+	except:
+		raise RuntimeError("Unable to import devicetree library from any Zephyr directory. Set the ZEPHYR_BASE environment variable and verify the scripts folder tree is valid.")
+
+	return None
+
+class ZephyrDeviceTree:
+	class Schema:
+		class ConversionKind(enum.Enum):
+			# Value in DTS becomes value at key
+			DIRECT = "DIRECT"
+			# Value in DTS converted to value in dictionary
+			DICT = "DICT"
+			# Enum ID in dts to value at key
+			ENUM = "ENUM"
+			# NOT Value in DTS becomes value at key
+			DIRECT_INV = "DIRECT_INV"
+
+		class DiscriminationKind(enum.Enum):
+			# Node path
+			PATH = "PATH"
+			# Node compat
+			COMPAT = "COMPAT"
+			# Chosen
+			CHOSEN = "CHOSEN"
+			# Nodelabel
+			LABEL = "LABEL"
+
+		class SpecialProperty(enum.Enum):
+			REG_ADDR = "REG_ADDR"
+			REG_SIZE = "REG_SIZE"
+			# Local address to parent
+			LOCAL_REG_ADDR = "LOCAL_REG_ADDR"
+
+		class Entry:
+			def __init__(self, key, disckind, convkind, discdata, property, convdata = None):
+				if type(key) is not str:
+					raise TypeError("Key must be a string")
+				self.key = key
+				if not (convkind in ZephyrDeviceTree.Schema.ConversionKind):
+					raise TypeError("Schema entry conversion kind must be one of ConversionKind")
+				self.convkind = convkind
+				if not (disckind in ZephyrDeviceTree.Schema.DiscriminationKind):
+					raise TypeError("Schema entry discrimination kind must be one of DiscriminationKind")
+				self.disckind = disckind
+				if type(discdata) is not str:
+					raise TypeError("Discrimination data must be a string")
+				self.discdata = discdata
+				if type(property) is not str and not (property in ZephyrDeviceTree.Schema.SpecialProperty):
+					raise TypeError("Property name must be a string or special property")
+				self.property = property
+				if self.convkind is ZephyrDeviceTree.Schema.ConversionKind.DICT:
+					if type(convdata) is not dict:
+						raise ValueError("DICT entry data must be dictionary with string keys")
+					for k,v in convdata.items():
+						if type(k) is not str:
+							raise ValueError("DICT entry data must be dictionary with string keys")
+				self.convdata = convdata
+
+
+			def __json__(self):
+				data = dict()
+				data["key"] = self.key
+				data["conversion"] = self.convkind.value
+				data["discrimination"] = self.disckind.value
+				data["discriminator"] = self.discdata
+				if type(self.property) is str:
+					data["property"] = self.property
+				else:
+					data["property"] = self.property.value
+				if self.convdata is not None:
+					data["conversion_data"] = self.convdata
+				return data
+
+			def args_from_json(data):
+				return (
+					data["key"],
+					ZephyrDeviceTree.Schema.DiscriminationKind(data["discrimination"]),
+					ZephyrDeviceTree.Schema.ConversionKind(data["conversion"]),
+					data["discriminator"],
+					ZephyrDeviceTree.Schema.SpecialProperty(data["property"]) if data["property"] in ZephyrDeviceTree.Schema.SpecialProperty else data["property"],
+					data["conversion_data"] if "conversion_data" in data else None)
+
+			def apply(self, header, dts):
+				node = None
+				if self.disckind is ZephyrDeviceTree.Schema.DiscriminationKind.PATH:
+					node = dts.get_path(self.discdata)
+				elif self.disckind is ZephyrDeviceTree.Schema.DiscriminationKind.COMPAT:
+					nodes = dts.get_compats(self.discdata)
+					if len(nodes) > 1:
+						raise ValueError("Too many nodes for {}".format(self.discdata))
+					elif len(nodes) < 1:
+						raise ValueError("No nodes for {}".format(self.discdata))
+					node = nodes[0]
+				elif self.disckind is ZephyrDeviceTree.Schema.DiscriminationKind.CHOSEN:
+					node = dts.get_chosen(self.discdata)
+				elif self.disckind is ZephyrDeviceTree.Schema.DiscriminationKind.LABEL:
+					node = dts.get_label(self.discdata)
+
+				value_in = None
+				if self.property in ZephyrDeviceTree.Schema.SpecialProperty:
+					if self.property is ZephyrDeviceTree.Schema.SpecialProperty.REG_ADDR:
+						value_in = node.regs[0].addr
+					elif self.property is ZephyrDeviceTree.Schema.SpecialProperty.REG_SIZE:
+						value_in = node.regs[0].size
+					if self.property is ZephyrDeviceTree.Schema.SpecialProperty.LOCAL_REG_ADDR:
+
+						# Find first parent range
+						parent = node.parent
+						while (parent.ranges[0].parent_bus_addr is None if len(parent.ranges) != 0 else True) if parent is not None else False:
+							parent = parent.parent
+						if parent is None:
+							raise RuntimeError("Could not find parent range")
+						value_in = node.regs[0].addr - parent.ranges[0].parent_bus_addr
+				else:
+					property = node.props[self.property]
+					if self.convkind is ZephyrDeviceTree.Schema.ConversionKind.ENUM:
+						if property.spec.enum is None:
+							raise ValueError("ENUM conversion property {} is not an enum".format(self.property))
+						value_in = property.enum_indices[0]
+					else:
+						value_in = property.val
+
+				value = None
+				if self.convkind is ZephyrDeviceTree.Schema.ConversionKind.DICT:
+					value = self.convdata[str(value_in)]
+				elif self.convkind is ZephyrDeviceTree.Schema.ConversionKind.DIRECT_INV:
+					if type(value_in) is bool:
+						value = not value_in
+					else:
+						value = ~value_in
+				else:
+					value = value_in
+
+				logger.debug(f"Apply {value} as {self.property} from {node.name} to {self.key}")
+				header.set(self.key, value)
+
+		def __init__(self, entries = []):
+			self.entries = entries
+
+		def __json__(self):
+			return self.entries
+
+		def import_json(self, data):
+			for e in data:
+				self.entries.append(ZephyrDeviceTree.Schema.Entry(*ZephyrDeviceTree.Schema.Entry.args_from_json(e)))
+
+		def apply(self, header, dts):
+			for entry in self.entries:
+				entry.apply(header, dts)
+
+	class Identifiers:
+		E24_CPU = "sifive,e24"
+		E902_CPU = "xuantie,e902"
+		E907_CPU = "xuantie,e907"
+		C906_CPU = "xuantie,c906"
+		N900_CPU = "nuclei,n900"
+		BL60X_CLOCK_CONTROL = "bflb,bl60x-clock-controller"
+		BL70X_L_CLOCK_CONTROL = "bflb,bl70x_l-clock-controller"
+		BL808_CLOCK_CONTROL = "bflb,bl808-clock-controller"
+		BL61X_CLOCK_CONTROL = "bflb,bl61x-clock-controller"
+		BL616CL_CLOCK_CONTROL = "bflb,bl616cl-clock-controller"
+		BL618DG_CLOCK_CONTROL = "bflb,bl618dg-clock-controller"
+		PWM_1 = "bflb,pwm-1"
+		PWM_2 = "bflb,pwm-2"
+
+	cpu_chip = {
+		Chips.BL60X: [Identifiers.E24_CPU],
+		Chips.BL70X: [Identifiers.E24_CPU],
+		Chips.BL70XL: [Identifiers.E24_CPU],
+		Chips.BL808: [Identifiers.E902_CPU, Identifiers.E907_CPU, Identifiers.C906_CPU],
+		Chips.BL61X: [Identifiers.E907_CPU],
+		Chips.BL616CL: [Identifiers.E907_CPU],
+		Chips.BL618DG: [Identifiers.E902_CPU, Identifiers.N900_CPU],
+	}
+
+	clock_control_chip = {
+		Identifiers.BL60X_CLOCK_CONTROL: [Chips.BL60X],
+		Identifiers.BL70X_L_CLOCK_CONTROL: [Chips.BL70X, Chips.BL70XL],
+		Identifiers.BL808_CLOCK_CONTROL: [Chips.BL808],
+		Identifiers.BL61X_CLOCK_CONTROL: [Chips.BL61X],
+		Identifiers.BL616CL_CLOCK_CONTROL: [Chips.BL616CL],
+		Identifiers.BL618DG_CLOCK_CONTROL: [Chips.BL618DG],
+	}
+
+	pwm_chip = {
+		Chips.BL60X: [Identifiers.PWM_1],
+		Chips.BL70X: [Identifiers.PWM_1],
+		Chips.BL70XL: [Identifiers.PWM_1, Identifiers.PWM_2],
+		Chips.BL808: [Identifiers.PWM_2],
+		Chips.BL61X: [Identifiers.PWM_2],
+		Chips.BL616CL: [Identifiers.PWM_2],
+		Chips.BL618DG: [Identifiers.PWM_2],
+	}
+
+	def __init__(self, devicetree, build):
+		with open(build.get_dts(), "rb") as dts_file:
+			self.edt = pickle.load(dts_file)
+
+		# Dumb and mostly for exercising EDT
+		possibles_cpu = []
+		for cpu in self.edt.cpus:
+			for chip, compats in ZephyrDeviceTree.cpu_chip.items():
+				for compat in compats:
+					if compat in cpu.compats:
+						possibles_cpu.append(chip)
+
+		possibles_clock_control = []
+		for cc, chips in ZephyrDeviceTree.clock_control_chip.items():
+			if cc in self.edt.compat2nodes:
+				if len(self.edt.compat2nodes[cc]) > 0:
+					possibles_clock_control += chips
+
+		possibles_pwm = []
+		for chip, compats in ZephyrDeviceTree.pwm_chip.items():
+			has_all = True
+			for compat in compats:
+				if compat in self.edt.compat2nodes:
+					if len(self.edt.compat2nodes[compat]) > 0:
+						pass
+					else:
+						has_all = False
+				else:
+					has_all = False
+			if has_all:
+				possibles_pwm.append(chip)
+
+		chip_is = []
+		for chip in possibles_cpu:
+			if chip in possibles_clock_control and chip in possibles_pwm:
+				chip_is.append(chip)
+
+		if len(chip_is) != 1:
+			logger.debug("Inconclusive chip type dts?")
+			self.chip = None
+		else:
+			self.chip = chip_is[0]
+			logger.debug("DTS chip type is {}".format(self.chip.value))
+
+	def get_chip(self):
+		return self.chip
+
+	def get_compats(self, compat):
+		if compat in self.edt.compat2nodes:
+			return self.edt.compat2nodes[compat]
+		else:
+			raise ValueError("Compat {} not found".format(compat))
+
+	def get_chosen(self, chosen):
+		node = self.edt.chosen_node(chosen)
+		if node is None:
+			raise ValueError("Chosen {} not found".format(chosen))
+		return node
+
+	def get_label(self, label):
+		if label in self.edt.label2node:
+			return self.edt.label2node[label]
+		else:
+			raise ValueError("Label {} not found".format(label))
+
+	def get_path(self, path):
+		node = self.edt.get_node(path)
+		if node is None:
+			raise ValueError("Node at path {} not found".format(path))
+		return node
+
+DS = ZephyrDeviceTree.Schema.Entry
+CK = ZephyrDeviceTree.Schema.ConversionKind
+DK = ZephyrDeviceTree.Schema.DiscriminationKind
+SP = ZephyrDeviceTree.Schema.SpecialProperty
+
+example_dts_schema =  [
+	DS(SETTINGS.FLASH_IO_MODE, DK.CHOSEN, CK.DIRECT, "zephyr,flash", "spi-bus-mode"),
+	DS(SETTINGS.FLASH_CLK_DELAY, DK.CHOSEN, CK.DIRECT, "zephyr,flash", "read-delay"),
+	DS(SETTINGS.FLASH_CLK_INVERT, DK.CHOSEN, CK.DIRECT_INV, "zephyr,flash", "clock-invert"),
+	DS(SETTINGS.FLASH_CLK_RX_INVERT, DK.CHOSEN, CK.DIRECT, "zephyr,flash", "rx-clock-invert"),
+	DS(SETTINGS.CLOCK_XTAL, DK.LABEL, CK.DICT, "clk_crystal", "clock-frequency", {"24000000":1,"32000000":2,"38400000":3,"40000000":4,"26000000":5}),
+	DS(SETTINGS.BASIC_SF_OFFSET, DK.CHOSEN, CK.DIRECT, "zephyr,code-partition", SP.LOCAL_REG_ADDR),
+]
+
+CHIP_EXAMPLE_DTS_SCHEMA = {
+	Chips.BL61X:	example_dts_schema,
+	Chips.BL616CL:	example_dts_schema,
+}
+
+# Application --------------------------------------------------------------------------------------
+
+def is_bootheader(path):
+	with open(path, "rb") as fd:
+		data = fd.read(4)
+		unpack = struct.unpack(">4s", data)
+		if unpack[0] == HEADER_MAGIC:
+			return True
+	return False
+
+def is_flashheader(path):
+	with open(path, "rb") as fd:
+		data = fd.read(4)
+		unpack = struct.unpack(">4s", data)
+		if unpack[0] == FLASH_HEADER_MAGIC:
+			return True
+	return False
+
+class KeyValueAction(argparse.Action):
+	def __call__(self, parser, namespace, values, option_string=None):
+		key, value = values
+		if type(key) is not str:
+			parser.error(f"{option_string}: keys must be strings")
+		items = dict(getattr(namespace, self.dest) or {})
+		items[key] = value
+		setattr(namespace, self.dest, items)
+
+if __name__ == "__main__":
+	parser = argparse.ArgumentParser(
+		formatter_class=argparse.RawTextHelpFormatter,
+		description=
+"""
+Generate bootheaders for Qualcomm and Bouffalo Lab SoCs\n
+Behavior:
+Prints input data as JSON when no export or output file is specified.
+Prints comparison data as JSON when no compare export file is specified.
+Applies --set arguments before comparison and output, after file and devicetree runs
+Image and Hash are not filled in when no Firmware Image is provided, and their checks are disabled.
+--file override what --build-dir may pick.
+"""
+	)
+
+	parser.add_argument('-v', '--verbose', action='store_true')
+
+	chip_choices = [i.value.upper() for i in Chips]
+	arg_chip = parser.add_argument('-c', '--chip', default=None, help="Select chip, {} and various formats".format(chip_choices))
+
+	parser.add_argument('-s', '--set', nargs=2, action=KeyValueAction, metavar=("KEY", "VALUE"),
+		help=
+f"""Set a key/value pair of the bootheader
+Formats:
+	Booleans (bool): {BOOLEAN_TRUE_STR} {BOOLEAN_FALSE_STR}
+	Bytes (bytes): Hexadecimal string ("deadbeef")
+	Integer (int): 0x20, 32
+	Tuples ((int, int, int)): String containing the other formats split with commas ("32,31,35")
+""")
+
+	check_path_type = lambda p:pathlib.Path(p).resolve(True)
+	parser.add_argument('-o', '--output', default=None, help="Output binary to file")
+	parser.add_argument('-i', '--input', '--import', default=None, type=check_path_type, help="Read raw or JSON boot or flash header")
+	parser.add_argument('-e', '--export', default=None, help="Export JSON to file")
+	arg_compare = parser.add_argument('-cmp', '--compare', help="Compare input and specified files", default=None, type=check_path_type)
+	arg_compare_export = parser.add_argument('-cmpe', '--compare-export', help="Export comparison to a JSON file", default=None)
+
+	parser.add_argument('-f', '--file', default=None, type=check_path_type, help="Firmware image file to use to fill in image hash and size")
+	parser.add_argument('-b', '--build-dir', default=None, type=check_path_type, help="Build directory to use")
+	parser.add_argument('-nh', '--no-hash', action='store_true', help="Do not enable image hash verification when it is possible")
+	arg_dts_schema = parser.add_argument('-ds', '--dts-schema', default=None, type=check_path_type,
+		help=
+f"""Use a DTS configuration conversion scheme
+	conversion: {[i.value for i in ZephyrDeviceTree.Schema.ConversionKind]}
+	discrimination: {[i.value for i in ZephyrDeviceTree.Schema.DiscriminationKind]}
+	Special property values: {[i.value for i in ZephyrDeviceTree.Schema.SpecialProperty]}
+""")
+	parser.add_argument('--dts-schema-template', action='store_true',  help="Print a DTS configuration conversion template")
+
+	args = parser.parse_args()
+
+	if args.compare is not None and args.input is None:
+		raise argparse.ArgumentError(arg_compare, "Compare requires an input file")
+
+	if args.compare is None and args.compare_export is not None:
+		raise argparse.ArgumentError(arg_compare_export, "Compare export requires a compare")
+
+	if args.build_dir is None and args.chip is None:
+		raise argparse.ArgumentError(arg_chip, "Chip must be specified if not providing a build directory")
+
+	if args.dts_schema is not None and args.build_dir is None:
+		raise argparse.ArgumentError(arg_dts_schema, "Applying a DTS conversion schema requires a build directory")
+
+	if args.verbose:
+		logger.setLevel(logging.DEBUG)
+	else:
+		logger.setLevel(logging.INFO)
+
+	logger_stream.setLevel(logging.DEBUG)
+
+	chip = None
+	if args.chip is not None:
+		chip = get_chip(args.chip)
+		if chip is None:
+			raise argparse.ArgumentError(arg_chip, f"{args.chip} is not identifiable as a valid Chip")
+		abort_unsupported(chip)
+
+	build_directory = None
+	if args.build_dir is not None:
+		build_directory = ZephyrBuild(args.build_dir)
+		if args.file is None:
+			args.file = build_directory.get_file()
+
+	dts = None
+	if build_directory is not None:
+		dts = ZephyrDeviceTree(import_devicetree(), build_directory)
+		if chip is None:
+			chip = dts.get_chip()
+
+	bootheader_mode = False
+	flashheader_mode = False
+	json_mode = False
+
+	header_settings = None
+	primary_header = None
+	secondary_header = None
+
+	# Default to bootheader mode
+	if args.input is None:
+		bootheader_mode = True
+		header_settings = CHIP_HEADERS[chip]
+		primary_header = Bootheader(header_settings)
+	else:
+		bootheader = is_bootheader(args.input)
+		flashheader = is_flashheader(args.input)
+		json_data = None
+
+		if not bootheader and not flashheader:
+			json_mode = True
+			with open(args.input, "rt") as input_file:
+				json_data = json.load(input_file)
+			if "header_magic" in json_data:
+				bootheader_mode = True
+			else:
+				flashheader_mode = True
+		elif bootheader:
+			bootheader_mode = True
+		elif flashheader:
+			flashheader_mode = True
+		else:
+			raise RuntimeError("Unreachable code")
+
+		if bootheader_mode:
+			header_settings = CHIP_HEADERS[chip]
+		else:
+			header_settings = CHIP_FLASH_HEADERS[chip]
+
+		primary_header = Bootheader(header_settings)
+
+		if json_mode:
+			primary_header.import_json(json_data)
+		else:
+			with open(args.input, "rb") as input_file:
+				packed_header = input_file.read()
+				primary_header.unpack(packed_header)
+
+	if args.file is not None:
+		hash = hashlib.sha256()
+		file_size = None
+		with open(args.file, "rb") as fw_file:
+			hash.update(fw_file.read())
+			file_size = fw_file.tell()
+		digest = hash.digest()
+		logger.debug(f"Firmware image {args.file} of size {file_size} sha-256 {bytes_to_hexstr(digest)}")
+		primary_header.set(SETTINGS.IMAGE_LEN, file_size)
+		if args.no_hash:
+			primary_header.set(SETTINGS.IMAGE_HASH_IGNORE, True)
+		else:
+			primary_header.set(SETTINGS.IMAGE_HASH, digest)
+			primary_header.set(SETTINGS.IMAGE_HASH_IGNORE, False)
+
+	if args.dts_schema:
+		with open(args.dts_schema, "rt") as dts_schema_file:
+			schema_data = json.load(dts_schema_file)
+		schema = ZephyrDeviceTree.Schema()
+		schema.import_json(schema_data)
+		schema.apply(primary_header, dts)
+
+
+	if args.set is not None:
+		for k, v in args.set.items():
+			primary_header.try_set(k, v)
+
+	if args.compare is not None:
+		bootheader = is_bootheader(args.compare)
+		flashheader = is_flashheader(args.compare)
+		json_data = None
+
+		if not bootheader and not flashheader:
+			with open(args.compare, "rt") as input_file:
+				json_data = json.load(input_file)
+			if "header_magic" in json_data:
+				bootheader = True
+			else:
+				flashheader = True
+
+		if (flashheader and not flashheader_mode) or (bootheader and not bootheader_mode):
+			raise ValueError("Compare and input headers kinds do not match")
+
+		list_of_header_settings = CHIP_FLASH_HEADERS if flashheader_mode else CHIP_HEADERS
+
+		for key, settings in list_of_header_settings.items():
+			try:
+				secondary_header = Bootheader(settings)
+				if json_data is not None:
+					secondary_header.import_json(json_data)
+				else:
+					with open(args.compare, "rb") as input_file:
+						packed_header = input_file.read()
+						secondary_header.unpack(packed_header)
+				break
+			except Exception as e:
+				logger.debug(f"Parsing compare header as {key.value} failed: {str(e)}")
+
+
+		comparison = primary_header.compare(secondary_header)
+		if args.compare_export is not None:
+			with open(args.compare_export, "wt") as compare_export_file:
+				json.dump(comparison, compare_export_file, indent="\t", cls=BootheaderJSONEncoder)
+		else:
+			print(json.dumps(comparison, indent="\t", cls=BootheaderJSONEncoder))
+
+	if args.output is not None:
+		with open(args.output, "wb") as output_file:
+			packed_header = primary_header.pack()
+			output_file.write(packed_header)
+
+	if args.export is None and args.output is None and args.compare is None and not args.dts_schema_template:
+		print(json.dumps(primary_header, indent="\t", cls=BootheaderJSONEncoder))
+	elif args.export is not None:
+		with open(args.export, "wt") as export_file:
+			json.dump(primary_header, export_file, indent="\t", cls=BootheaderJSONEncoder)
+
+	if args.dts_schema_template:
+		schema_data = CHIP_EXAMPLE_DTS_SCHEMA[chip]
+		schema = ZephyrDeviceTree.Schema(schema_data)
+		print(json.dumps(schema, indent="\t", cls=BootheaderJSONEncoder))

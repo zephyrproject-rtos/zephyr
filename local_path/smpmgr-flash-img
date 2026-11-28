@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+from importlib.metadata import entry_points
+
+from flash_img_group import app as flash_img_group_app
+from settings_group import app as settings_group_app
+
+def _smpmgr_app():
+    # Resolve smpmgr's app through its own console script entry point,
+    # so this doesn't depend on which internal module defines it.
+    return entry_points(group="console_scripts")["smpmgr"].load()
+
+def main() -> None:
+    app = _smpmgr_app()
+    app.add_typer(flash_img_group_app)
+    app.add_typer(settings_group_app)
+    app()
+
+if __name__ == "__main__":
+	main()
