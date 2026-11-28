@@ -167,6 +167,8 @@ void uart_renesas_ra_sau_isr(struct device *dev)
 
 static int uart_renesas_ra_sau_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	int ret = -1;
 
@@ -181,6 +183,8 @@ static int uart_renesas_ra_sau_poll_in(const struct device *dev, unsigned char *
 
 static void uart_renesas_ra_sau_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	uart_renesas_ra_sau_regs_t *const regs = cfg->regs;
 
@@ -192,6 +196,8 @@ static void uart_renesas_ra_sau_poll_out(const struct device *dev, unsigned char
 
 static int uart_renesas_ra_sau_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	const uint16_t ssr_reg = cfg->regs->SSR[cfg->rx_channel];
 	int err = 0;
@@ -230,11 +236,15 @@ static int uart_renesas_ra_sau_err_check(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_renesas_ra_sau_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_renesas_ra_sau_apply_config(dev, cfg);
 }
 
 static int uart_renesas_ra_sau_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_renesas_ra_sau_data *data = dev->data;
 
 	*cfg = data->uart_cfg;
@@ -247,6 +257,8 @@ static int uart_renesas_ra_sau_config_get(const struct device *dev, struct uart_
 static void uart_renesas_ra_sau_irq_callback_set(const struct device *dev,
 						 uart_irq_callback_user_data_t cb, void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_renesas_ra_sau_data *data = dev->data;
 	unsigned int key;
 
@@ -258,6 +270,8 @@ static void uart_renesas_ra_sau_irq_callback_set(const struct device *dev,
 
 static void uart_renesas_ra_sau_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	struct uart_renesas_ra_sau_data *data = dev->data;
 
@@ -268,6 +282,8 @@ static void uart_renesas_ra_sau_irq_tx_enable(const struct device *dev)
 
 static void uart_renesas_ra_sau_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	struct uart_renesas_ra_sau_data *data = dev->data;
 
@@ -278,6 +294,8 @@ static void uart_renesas_ra_sau_irq_tx_disable(const struct device *dev)
 
 static void uart_renesas_ra_sau_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_renesas_ra_sau_data *data = dev->data;
 
 	/* Enable RX interrupt */
@@ -286,6 +304,8 @@ static void uart_renesas_ra_sau_irq_rx_enable(const struct device *dev)
 
 static void uart_renesas_ra_sau_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_renesas_ra_sau_data *data = dev->data;
 
 	/* Disable RX interrupt */
@@ -294,6 +314,8 @@ static void uart_renesas_ra_sau_irq_rx_disable(const struct device *dev)
 
 static void uart_renesas_ra_sau_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 
 	/* Enable error interrupt */
@@ -302,6 +324,8 @@ static void uart_renesas_ra_sau_irq_err_enable(const struct device *dev)
 
 static void uart_renesas_ra_sau_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 
 	/* Disable error interrupt */
@@ -310,6 +334,8 @@ static void uart_renesas_ra_sau_irq_err_disable(const struct device *dev)
 
 static int uart_renesas_ra_sau_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	struct uart_renesas_ra_sau_data *data = dev->data;
 	const uint16_t tx_ssr = cfg->regs->SSR[cfg->tx_channel];
@@ -334,6 +360,8 @@ static int uart_renesas_ra_sau_irq_is_pending(const struct device *dev)
 
 static int uart_renesas_ra_sau_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	uart_renesas_ra_sau_regs_t *const regs = cfg->regs;
 
@@ -347,6 +375,8 @@ static int uart_renesas_ra_sau_irq_tx_ready(const struct device *dev)
 
 static int uart_renesas_ra_sau_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 
 	/* Check whether the receive buffer is full */
@@ -355,6 +385,8 @@ static int uart_renesas_ra_sau_irq_rx_ready(const struct device *dev)
 
 static int uart_renesas_ra_sau_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	int ret = 0;
 
@@ -369,6 +401,8 @@ static int uart_renesas_ra_sau_fifo_fill(const struct device *dev, const uint8_t
 
 static int uart_renesas_ra_sau_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	int ret = 0;
 
@@ -383,6 +417,8 @@ static int uart_renesas_ra_sau_fifo_read(const struct device *dev, uint8_t *rx_d
 
 static int uart_renesas_ra_sau_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 
 	/* Check whether transmit is complete */
@@ -417,6 +453,8 @@ static DEVICE_API(uart, uart_renesas_ra_sau_driver_api) = {
 
 static int uart_renesas_ra_sau_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_ra_sau_config *cfg = dev->config;
 	struct uart_renesas_ra_sau_data *data = dev->data;
 	int ret;
