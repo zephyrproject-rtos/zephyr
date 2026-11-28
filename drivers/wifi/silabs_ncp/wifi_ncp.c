@@ -29,6 +29,11 @@
 
 LOG_MODULE_REGISTER(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
+/* Time given to the co-processor to report it is ready, once the endpoints are
+ * connected
+ */
+#define WIFI_NCP_CARD_READY_TIMEOUT K_SECONDS(5)
+
 #define WIFI_NCP_CONNECT_TIMEOUT K_SECONDS(5)
 
 BUILD_ASSERT(CONFIG_WIFI_SILABS_NCP_INIT_PRIORITY < CONFIG_NET_INIT_PRIO,
@@ -192,6 +197,19 @@ static bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp
 	k_sem_give(&cmd->done);
 
 	return true;
+}
+
+static void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+				const uint8_t *frame, size_t len)
+{
+	struct wifi_ncp_data *data = dev->data;
+
+	ARG_UNUSED(hdr);
+	ARG_UNUSED(frame);
+	ARG_UNUSED(len);
+
+	LOG_DBG("%s: network processor ready", dev->name);
+	k_sem_give(&data->card_ready);
 }
 
 /* Confirmations of the deferred commands and indications */
@@ -487,6 +505,92 @@ static int wifi_ncp_iface_status(const struct device *dev, struct net_if *iface,
 	return 0;
 }
 
+/* The co-processor is reachable: start the network processor, wait for it to
+ * be ready, configure it as a dual band station and learn its MAC address.
+ * The sequence is the one of the WiseConnect host SDK. A failure reported by
+ * the network processor is logged and leaves the device usable, as the
+ * firmware is still evolving.
+ */
+static int wifi_ncp_nwp_init(const struct device *dev)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_nwp_hdr hdr;
+	sl_wifi_system_boot_configuration_t boot = {
+		.vif_type = SLI_VIF_TYPE_STA,
+		.feature_bit_map = SL_WIFI_FEAT_AGGREGATION,
+		.custom_feature_bit_map = SL_WIFI_SYSTEM_CUSTOM_FEAT_EXTENSION_VALID,
+		/* Required by the WPA3 modes */
+		.ext_custom_feature_bit_map = SL_WIFI_EXT_FEAT_IEEE_80211W,
+	};
+	/* The fields are reserved, or ignored in station mode */
+	sli_wifi_feature_frame_request_t features = { };
+	sl_wifi_band_mode_t band = IS_ENABLED(CONFIG_WIFI_SILABS_NCP_BAND_5GHZ)
+				   ? SL_WIFI_BAND_MODE_5GHZ
+				   : SL_WIFI_BAND_MODE_2_4GHZ;
+	sli_wifi_set_region_request_t region = {
+		.set_region_code_from_user_cmd = SET_REGION_CODE_FROM_USER,
+		.region_code = SL_WIFI_DEFAULT_REGION,
+	};
+	/* One or two addresses, when the processor also runs an access point */
+	uint8_t mac[2 * NET_ETH_ADDR_LEN];
+	size_t mac_len = sizeof(mac);
+	uint8_t region_code;
+	size_t region_len = sizeof(region_code);
+	const struct {
+		uint8_t id;
+		const void *req;
+		size_t req_len;
+		void *resp;
+		size_t *resp_len;
+	} steps[] = {
+		{ SLI_WIFI_CMD_OPERMODE, &boot, sizeof(boot), NULL, NULL },
+		{ SLI_WIFI_COMMON_CMD_FEATURE_FRAME, &features, sizeof(features), NULL, NULL },
+		{ SLI_WIFI_CMD_BAND, &band, sizeof(band), NULL, NULL },
+		{ SLI_WIFI_CMD_INIT, NULL, 0, mac, &mac_len },
+		{ SLI_WIFI_CMD_SET_REGION, &region, sizeof(region), &region_code, &region_len },
+	};
+	int ret;
+
+	/* The ready indication answers this frame */
+	memset(&hdr, 0, sizeof(hdr));
+	hdr.command_id = SLI_WIFI_REQ_NWP_INIT;
+	ret = wifi_ncp_nwp_send(dev, &hdr, NULL, 0, NULL, 0);
+	if (ret) {
+		return ret;
+	}
+	if (k_sem_take(&data->card_ready, WIFI_NCP_CARD_READY_TIMEOUT) != 0) {
+		LOG_WRN("%s: no ready indication from the network processor", dev->name);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(steps); i++) {
+		memset(&hdr, 0, sizeof(hdr));
+		hdr.command_id = steps[i].id;
+		ret = wifi_ncp_nwp_cmd(dev, &hdr, steps[i].req, steps[i].req_len, NULL, 0,
+				       steps[i].resp, steps[i].resp_len);
+		if (ret < 0) {
+			return ret;
+		}
+		if (ret > 0) {
+			LOG_WRN("%s: command 0x%02x failed: 0x%04x", dev->name, steps[i].id, ret);
+			return 0;
+		}
+	}
+
+	if (mac_len < NET_ETH_ADDR_LEN) {
+		LOG_WRN("%s: init returned no MAC address", dev->name);
+	} else {
+		memcpy(data->mac, mac, NET_ETH_ADDR_LEN);
+		LOG_INF("%s: MAC %02x:%02x:%02x:%02x:%02x:%02x", dev->name, data->mac[0],
+			data->mac[1], data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
+	}
+	if (region_len == sizeof(region_code)) {
+		data->sta.region = region_code;
+		LOG_DBG("%s: region %u", dev->name, region_code);
+	}
+
+	return 0;
+}
+
 /* Open both endpoints and wait for their connection: the device is ready only
  * when the co-processor answers.
  */
@@ -541,7 +645,7 @@ static int wifi_ncp_init(const struct device *dev)
 		}
 	}
 
-	return wifi_ncp_sta_init(dev);
+	return wifi_ncp_nwp_init(dev);
 }
 
 /* Operations the Zephyr supplicant calls on the driver */

@@ -24,11 +24,7 @@ const uint8_t *wifi_ncp_ie_find_ext(const uint8_t *ies, size_t len, uint8_t ext_
 const uint8_t *wifi_ncp_ie_find_vendor(const uint8_t *ies, size_t len, const uint8_t *oui,
 				       uint8_t type);
 
-int wifi_ncp_sta_init(const struct device *dev);
-
 /* Frames of the management endpoint, dispatched by wifi_ncp.c */
-void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-			 const uint8_t *frame, size_t len);
 void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 			  const uint8_t *payload, size_t len);
 void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
