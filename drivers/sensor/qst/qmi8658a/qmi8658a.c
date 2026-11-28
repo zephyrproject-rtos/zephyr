@@ -220,6 +220,8 @@ static void qmi8658a_convert_temp(struct sensor_value *val, int16_t raw)
 
 static int qmi8658a_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qmi8658a_config *cfg = dev->config;
 	struct qmi8658a_data *data = dev->data;
 	uint8_t sample[QMI8658A_SAMPLE_BYTES];
@@ -250,6 +252,8 @@ static int qmi8658a_sample_fetch(const struct device *dev, enum sensor_channel c
 static int qmi8658a_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qmi8658a_data *data = dev->data;
 
 	switch (chan) {
@@ -292,6 +296,8 @@ static int qmi8658a_channel_get(const struct device *dev, enum sensor_channel ch
 static int qmi8658a_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qmi8658a_data *data = dev->data;
 
 	switch (attr) {
@@ -330,6 +336,8 @@ static int qmi8658a_attr_get(const struct device *dev, enum sensor_channel chan,
 static int qmi8658a_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qmi8658a_data *data = dev->data;
 	const struct qmi8658a_config *cfg = dev->config;
 
@@ -469,6 +477,8 @@ static DEVICE_API(sensor, qmi8658a_api) = {
 
 static int qmi8658a_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qmi8658a_config *cfg = dev->config;
 	struct qmi8658a_data *data = dev->data;
 	uint8_t chip_id;
