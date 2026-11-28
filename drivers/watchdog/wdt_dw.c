@@ -54,6 +54,8 @@ struct dw_wdt_dev_cfg {
 
 static int dw_wdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dw_wdt_dev_data *const dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	int ret;
@@ -73,6 +75,8 @@ static int dw_wdt_setup(const struct device *dev, uint8_t options)
 
 static int dw_wdt_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused const struct dw_wdt_dev_cfg *const dev_config = dev->config;
 	struct dw_wdt_dev_data *const dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
@@ -105,6 +109,8 @@ static int dw_wdt_install_timeout(const struct device *dev, const struct wdt_tim
 
 static int dw_wdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	/* Only channel 0 is supported */
@@ -119,6 +125,8 @@ static int dw_wdt_feed(const struct device *dev, int channel_id)
 
 int dw_wdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = -ENOTSUP;
 	/*
 	 * Once watchdog is enabled by setting WDT_EN bit watchdog cannot be disabled by clearing
@@ -203,6 +211,8 @@ static int dw_wdt_init(const struct device *dev)
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(interrupts)
 static void dw_wdt_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dw_wdt_dev_data *const dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
