@@ -7,6 +7,7 @@ import difflib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,11 +26,13 @@ RELEASES_DIR = ZEPHYR_BASE / "doc" / "releases"
 DRAFT_DIR = RELEASES_DIR / "draft"
 FRAGMENTS_DIR = DRAFT_DIR / "fragments"
 TEMPLATE_DIR = RELEASES_DIR / "template"
+FRAGMENT_TEMPLATE = TEMPLATE_DIR / "fragment.template"
 MAINTAINERS_FILE = ZEPHYR_BASE / "MAINTAINERS.yml"
 SECTIONS_FILE = RELEASES_DIR / "sections.yml"
 INVENTORY_SCRIPT = ZEPHYR_BASE / "scripts" / "release" / "gen_change_inventory.py"
 RELEASES_INDEX = RELEASES_DIR / "index.rst"
 DRAFT_TOCTREE_ENTRY = "   draft/index\n"
+BASE_CANDIDATES = ("upstream/main", "origin/main", "main")
 GITHUB_REPO = "zephyrproject-rtos/zephyr"
 BREAKING_LABEL = "Breaking API Change"
 
@@ -44,6 +47,7 @@ META_TAGS = ("area", "pr")
 DIRECTIVE = ".. release-fragments::"
 BLANK = ("", None, 0)
 
+FRAGMENT_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 TAG_PATTERN = re.compile(r"^::\s*([\w-]+)\s*::", re.MULTILINE)
 PR_PATTERN = re.compile(r"#?(\d+)")
 NON_PARAGRAPH = re.compile(r"\s|\.\.|[*+-]\s|#\.\s|\d+\.\s|[=+|]|:[^:`\s][^:`]*:(\s|$)")
@@ -342,11 +346,246 @@ def cmd_check(args):
     return 1 if problems else 0
 
 
+def new_fragment(area, prs, entries):
+    blocks = read_blocks(FRAGMENT_TEMPLATE)
+    entries = entries or {document: blocks[document][0] for document in DOCUMENTS}
+    lines = [f"::area:: {area}", f"::pr:: {', '.join(prs)}".rstrip()]
+    for document, text in entries.items():
+        lines += ["", f"::{document}::", text.strip()]
+    return "\n".join(lines) + "\n"
+
+
 def parse_prs(text):
     prs = text.replace(",", " ").split()
     if not all(PR_PATTERN.fullmatch(pr) for pr in prs):
         raise ValueError(f"{text!r}: expected pull request numbers, e.g. 12345")
     return [PR_PATTERN.fullmatch(pr).group(1) for pr in prs]
+
+
+def ask(prompt, default=""):
+    answer = input(f"{prompt} [{default}]: " if default else f"{prompt}: ").strip()
+    return answer or default
+
+
+def enable_completion(words):
+    try:
+        import readline
+    except ImportError:
+        return
+
+    def complete(text, state):
+        found = [word for word in words if word.casefold().startswith(text.casefold())]
+        return found[state] if state < len(found) else None
+
+    readline.set_completer(complete)
+    readline.set_completer_delims("")
+    if "libedit" in (readline.__doc__ or ""):
+        readline.parse_and_bind("bind ^I rl_complete")
+    else:
+        readline.parse_and_bind("tab: complete")
+
+
+def matching_areas(query, areas):
+    query = query.casefold()
+    found = [area for area in areas if query in area.casefold()]
+    return found or difflib.get_close_matches(query, areas, n=10, cutoff=0.5)
+
+
+def merge_base(base):
+    candidates = [base] if base else BASE_CANDIDATES
+    for candidate in candidates:
+        try:
+            return git("merge-base", candidate, "HEAD").strip()
+        except ValueError:
+            continue
+    if base:
+        raise ValueError(f"no merge base between {base!r} and HEAD")
+    return None
+
+
+def changed_files(base):
+    commit = merge_base(base)
+    if commit is None:
+        return []
+    changed = git("diff", "--name-only", commit).splitlines()
+    changed += git("ls-files", "--others", "--exclude-standard").splitlines()
+    releases = RELEASES_DIR.relative_to(ZEPHYR_BASE).as_posix() + "/"
+    return [path for path in dict.fromkeys(changed) if not path.startswith(releases)]
+
+
+def suggested_areas(base, areas):
+    files = changed_files(base)
+    if not files:
+        return []
+    sys.path.insert(0, str(ZEPHYR_BASE / "scripts"))
+    try:
+        from get_maintainer import Maintainers
+    except ImportError:
+        return []
+
+    maintainers = Maintainers(MAINTAINERS_FILE)
+    counts = Counter(
+        area.name
+        for path in files
+        for area in maintainers.path2areas(os.path.relpath(ZEPHYR_BASE / path))
+        if area.name in areas
+    )
+    return [(area, count) for area, count in counts.most_common()]
+
+
+def print_choices(choices, total=None):
+    for number, choice in enumerate(choices, 1):
+        print(f"  {number:2}. {choice}")
+    if total is not None and total > len(choices):
+        print(f"  ... {total - len(choices)} more, narrow the search")
+
+
+def ask_area(areas, suggested):
+    areas = sorted(areas, key=str.casefold)
+    enable_completion(areas)
+    shown = [area for area, _ in suggested[:20]]
+    if shown:
+        print("Areas of the files changed on this branch:")
+        print_choices([f"{area} ({count} changed)" for area, count in suggested[:20]])
+        query = ask("Area: number, name or search (Tab completes)", "1")
+    else:
+        query = ask("Area (Tab completes; part of a name lists the matches)")
+    while True:
+        if query.isdigit() and 1 <= int(query) <= len(shown):
+            return shown[int(query) - 1]
+        if query in areas:
+            return query
+        found = matching_areas(query, areas) if query else []
+        if len(found) == 1:
+            print(f"area: {found[0]}")
+            return found[0]
+        if not found:
+            shown = []
+            query = ask("No matching area, search again")
+            continue
+        shown = found[:20]
+        print_choices(shown, len(found))
+        query = ask("Number, or search again")
+
+
+def current_pr():
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "view", "--json", "number", "--jq", ".number"],
+            cwd=ZEPHYR_BASE,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def ask_prs(default):
+    while True:
+        try:
+            return parse_prs(ask("Pull request number (empty if not open yet)", default))
+        except ValueError as err:
+            print(err)
+
+
+def default_name(area, prs):
+    stem = "-".join([re.sub(r"[^a-z0-9]+", "-", area.casefold()).strip("-"), *prs])
+    name, counter = stem, 2
+    while (FRAGMENTS_DIR / f"{name}.rst").exists():
+        name, counter = f"{stem}-{counter}", counter + 1
+    return name
+
+
+def name_problem(name):
+    if not FRAGMENT_NAME.fullmatch(name):
+        return f"{name!r}: use lowercase letters, digits and dashes"
+    path = FRAGMENTS_DIR / f"{name}.rst"
+    if path.exists():
+        return f"{display_path(path)} already exists"
+    return None
+
+
+def ask_name(default):
+    while True:
+        name = ask("File name", default)
+        problem = name_problem(name)
+        if problem is None:
+            return name
+        print(problem)
+
+
+def fragments_for(prs):
+    found = []
+    for path in fragment_files(FRAGMENTS_DIR):
+        try:
+            text, _ = read_blocks(path).get("pr", ("", 1))
+            if set(parse_prs(text)) & set(prs):
+                found.append(path)
+        except ValueError:
+            continue
+    return found
+
+
+def area_from_args(area, areas, base):
+    if area is not None:
+        if area not in areas:
+            raise ValueError(unknown_area(area, areas))
+        return area
+    suggested = suggested_areas(base, areas)
+    if not sys.stdin.isatty():
+        names = ", ".join(repr(name) for name, _ in suggested)
+        hint = f": the changed files belong to {names}" if names else ""
+        raise ValueError(f"pass --area when not running in a terminal{hint}")
+    return ask_area(areas, suggested)
+
+
+def open_editor(path):
+    editor = git("var", "GIT_EDITOR").strip()
+    subprocess.run([*shlex.split(editor), str(path)], check=True)
+
+
+def cmd_new(args):
+    areas, sections = load_config()
+    interactive = sys.stdin.isatty()
+    entries = {
+        document: text
+        for document in DOCUMENTS
+        if (text := getattr(args, document.replace("-", "_"))) is not None
+    }
+    if args.name is not None and (problem := name_problem(args.name)):
+        raise ValueError(problem)
+    try:
+        area = area_from_args(args.area, areas, args.base)
+        pr = current_pr() if args.pr is None else args.pr
+        prs = ask_prs(pr) if args.pr is None and interactive else parse_prs(pr)
+        name = args.name or default_name(area, prs)
+        if args.name is None and interactive:
+            name = ask_name(name)
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return 1
+
+    path = FRAGMENTS_DIR / f"{name}.rst"
+    placement = placement_of({"area": area, "path": path, "area_line": 1}, areas, sections)
+    same_pr = fragments_for(prs)
+    try:
+        with path.open("x", encoding="utf-8") as fragment:
+            fragment.write(new_fragment(area, prs, entries))
+    except FileExistsError:
+        raise ValueError(f"{display_path(path)} already exists") from None
+
+    print(f"created {display_path(path)}, listed under {' / '.join(filter(None, placement))}")
+    for other in same_pr:
+        print(f"{display_path(other)} covers the same pull request: consider adding to it instead")
+    if not entries:
+        print("fill in the entries and delete the one you do not need")
+    if not prs:
+        print("fill in ::pr:: once the pull request is open")
+    if args.edit:
+        open_editor(path)
+    return 0
 
 
 def cmd_render(args):
@@ -595,6 +834,7 @@ def main(argv=None, prog=None):
     fragment_commands = fragment.add_subparsers(dest="fragment_command", required=True)
     parsers = {}
     for group, name, func, help_text in (
+        (fragment_commands, "new", cmd_new, "create a fragment, asking for the details"),
         (fragment_commands, "check", cmd_check, "validate the fragments"),
         (commands, "render", cmd_render, "print the generated draft documents"),
         (commands, "status", cmd_status, "summarize the draft for the release team"),
@@ -603,6 +843,23 @@ def main(argv=None, prog=None):
     ):
         parsers[name] = group.add_parser(name, help=help_text)
         parsers[name].set_defaults(func=func)
+    new = parsers["new"]
+    new.add_argument("--area", help="area from MAINTAINERS.yml, asked for when omitted")
+    new.add_argument(
+        "--pr",
+        help="pull request numbers, separated by commas (default: the open pull request of the "
+        "branch, found with gh)",
+    )
+    new.add_argument("--name", help="file name without .rst, derived from the area when omitted")
+    new.add_argument("--release-notes", metavar="TEXT", help="release notes entry")
+    new.add_argument("--migration-guide", metavar="TEXT", help="migration guide entry")
+    new.add_argument(
+        "--base",
+        metavar="REV",
+        help=f"branch the changed files are compared to when suggesting areas "
+        f"(default: the first of {', '.join(BASE_CANDIDATES)} that exists)",
+    )
+    new.add_argument("--edit", action="store_true", help="open the fragment in the git editor")
     parsers["status"].add_argument(
         "--github", action="store_true", help="check the pull requests on GitHub"
     )
