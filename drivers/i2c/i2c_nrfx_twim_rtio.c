@@ -159,6 +159,8 @@ static void i2c_nrfx_twim_rtio_complete(const struct device *dev, int status)
 
 static int i2c_nrfx_twim_rtio_configure(const struct device *dev, uint32_t i2c_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 
@@ -168,6 +170,8 @@ static int i2c_nrfx_twim_rtio_configure(const struct device *dev, uint32_t i2c_c
 static int i2c_nrfx_twim_rtio_transfer(const struct device *dev, struct i2c_msg *msgs,
 				       uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 
@@ -176,6 +180,8 @@ static int i2c_nrfx_twim_rtio_transfer(const struct device *dev, struct i2c_msg 
 
 static int i2c_nrfx_twim_rtio_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 
@@ -184,6 +190,8 @@ static int i2c_nrfx_twim_rtio_recover_bus(const struct device *dev)
 
 static void i2c_nrfx_twim_rtio_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_seq)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 	int ret;
@@ -234,6 +242,8 @@ static DEVICE_API(i2c, i2c_nrfx_twim_driver_api) = {
 
 static int i2c_nrfx_twim_rtio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 
 	i2c_rtio_init(config->ctx, dev);
@@ -243,6 +253,8 @@ static int i2c_nrfx_twim_rtio_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int i2c_nrfx_twim_rtio_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return i2c_nrfx_twim_common_deinit(dev);
 }
 #endif

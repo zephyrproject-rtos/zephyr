@@ -39,6 +39,8 @@ static int i2c_nrfx_twi_transfer(const struct device *dev,
 				 struct i2c_msg *msgs,
 				 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_nrfx_twi_data *data = dev->data;
 	int ret = 0;
 
