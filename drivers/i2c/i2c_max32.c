@@ -68,6 +68,8 @@ struct max32_i2c_data {
 
 static int api_configure(const struct device *dev, uint32_t dev_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct max32_i2c_config *const cfg = dev->config;
 	mxc_i2c_regs_t *i2c = cfg->regs;
@@ -104,6 +106,8 @@ static int api_configure(const struct device *dev, uint32_t dev_cfg)
 #ifdef CONFIG_I2C_TARGET
 static int api_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_i2c_config *config = dev->config;
 	struct max32_i2c_data *data = dev->data;
 	mxc_i2c_regs_t *i2c = config->regs;
@@ -123,6 +127,8 @@ static int api_target_register(const struct device *dev, struct i2c_target_confi
 
 static int api_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_i2c_config *config = dev->config;
 	struct max32_i2c_data *data = dev->data;
 	mxc_i2c_regs_t *i2c = config->regs;
@@ -189,6 +195,8 @@ static int i2c_max32_target_callback(const struct device *dev, mxc_i2c_regs_t *i
 
 static int api_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct max32_i2c_config *const cfg = dev->config;
 	mxc_i2c_regs_t *i2c = cfg->regs;
@@ -628,6 +636,8 @@ static int i2c_max32_transfer(const struct device *dev, struct i2c_msg *msgs, ui
 static int api_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			uint16_t target_address)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if CONFIG_I2C_MAX32_DMA
 	const struct max32_i2c_config *cfg = dev->config;
 
@@ -877,6 +887,8 @@ static void i2c_max32_isr_controller_dma(const struct device *dev, mxc_i2c_regs_
 #if defined(CONFIG_I2C_TARGET) || defined(CONFIG_I2C_MAX32_INTERRUPT)
 static void i2c_max32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_i2c_config *cfg = dev->config;
 	struct max32_i2c_data *data = dev->data;
 	mxc_i2c_regs_t *i2c = cfg->regs;
@@ -917,6 +929,8 @@ static DEVICE_API(i2c, api) = {
 
 static int i2c_max32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_i2c_config *const cfg = dev->config;
 	struct max32_i2c_data *data = dev->data;
 	mxc_i2c_regs_t *i2c = cfg->regs;

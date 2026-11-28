@@ -59,6 +59,8 @@ struct max32_i2c_data {
 static int max32_configure(const struct device *dev,
 				uint32_t dev_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct max32_i2c_data *)
 		dev->data)->ctx;
 
@@ -170,6 +172,8 @@ static int max32_msg_start(const struct device *dev, uint8_t flags,
 static int max32_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			uint16_t target_address)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct max32_i2c_data *)
 		dev->data)->ctx;
 	((struct max32_i2c_data *)dev->data)->second_msg_flag = 0;
@@ -344,6 +348,8 @@ static void max32_complete(const struct device *dev, int status)
 
 static void max32_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_i2c_data *data = dev->data;
 	struct i2c_rtio *const ctx = data->ctx;
 
@@ -354,6 +360,8 @@ static void max32_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_
 
 static void i2c_max32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_i2c_config *cfg = dev->config;
 	struct max32_i2c_data *data = dev->data;
 	mxc_i2c_regs_t *i2c = cfg->regs;
@@ -366,6 +374,8 @@ static void i2c_max32_isr(const struct device *dev)
 
 static int i2c_max32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_i2c_config *const cfg = dev->config;
 	struct max32_i2c_data *data = dev->data;
 	mxc_i2c_regs_t *i2c = cfg->regs;
