@@ -1,0 +1,9 @@
+# Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config BOOTHEADER_GENERATION
+	bool "Bootheader generation"
+	default y if (SOC_SERIES_BL616CL || SOC_SERIES_BL61X) && FLASH_LOADER_UNIVERSAL_FLASH_LOADER
+	help
+	  Generate the bank 1 Bootheader during sysbuild builds.

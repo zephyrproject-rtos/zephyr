@@ -1,0 +1,9 @@
+[
+	{
+		"key": "basic_sf_offset",
+		"conversion": "DIRECT",
+		"discrimination": "CHOSEN",
+		"discriminator": "zephyr,code-partition",
+		"property": "LOCAL_REG_ADDR"
+	}
+]

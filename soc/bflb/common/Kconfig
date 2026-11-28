@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+config BOOTHEADER_NO_HASH
+	bool "Disable image hash check"
+	help
+	  Do not check image hash at boot.
+	  Use this if you expect to switch the image without re-generating the bootheader.
+
+config BOOTHEADER_USE_SCHEMA
+	bool "Use a devicetree schema file for generation"
+	help
+	  Use a devicetree schema file to pull configuration from devicetree into bootheader values.
+
+if BOOTHEADER_USE_SCHEMA
+
+config BOOTHEADER_SCHEMA_FILE
+	string "Devicetree schema file path"
+	default "$(ZEPHYR_BASE)/soc/bflb/common/bootheader/basic_schema.json"
+	help
+	  Path to the schema file to use for devicetree to bootheader configuration.
+
+endif # BOOTHEADER_USE_SCHEMA
