@@ -79,6 +79,8 @@ struct mcux_lpi2c_data {
 static int mcux_lpi2c_configure(const struct device *dev,
 				uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpi2c_config *config = dev->config;
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base = (LPI2C_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
@@ -151,6 +153,8 @@ static uint32_t mcux_lpi2c_convert_flags(int msg_flags)
 static int mcux_lpi2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 				   uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpi2c_config *config = dev->config;
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base = (LPI2C_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
@@ -257,6 +261,8 @@ static int mcux_lpi2c_bitbang_get_sda(void *io_context)
 
 static int mcux_lpi2c_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpi2c_config *config = dev->config;
 	struct mcux_lpi2c_data *data = dev->data;
 	struct i2c_bitbang bitbang_ctx;
@@ -413,6 +419,8 @@ static void mcux_lpi2c_target_irq_handler(const struct device *dev)
 static int mcux_lpi2c_target_register(const struct device *dev,
 					  struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpi2c_config *config = dev->config;
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base = (LPI2C_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
@@ -462,6 +470,8 @@ static int mcux_lpi2c_target_register(const struct device *dev,
 static int mcux_lpi2c_target_unregister(const struct device *dev,
 					struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base = (LPI2C_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -486,6 +496,8 @@ static int mcux_lpi2c_target_unregister(const struct device *dev,
 
 static void mcux_lpi2c_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base = (LPI2C_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -546,6 +558,8 @@ static int mcux_lpi2c_pm_action(const struct device *dev, enum pm_device_action 
 
 static int mcux_lpi2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpi2c_config *config = dev->config;
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base;

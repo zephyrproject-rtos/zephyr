@@ -73,6 +73,8 @@ struct mcux_lpi2c_data {
 static int mcux_lpi2c_configure(const struct device *dev,
 				uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct mcux_lpi2c_data *)
 		dev->data)->ctx;
 
@@ -253,6 +255,8 @@ out:
 
 static void mcux_lpi2c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_lpi2c_data *data = dev->data;
 	struct i2c_rtio *const ctx = data->ctx;
 
@@ -276,6 +280,8 @@ static void mcux_lpi2c_controller_transfer_callback(LPI2C_Type *base,
 static int mcux_lpi2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 				   uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct mcux_lpi2c_data *)
 		dev->data)->ctx;
 
@@ -290,6 +296,8 @@ static int mcux_lpi2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 static void mcux_lpi2c_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base = (LPI2C_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
@@ -298,6 +306,8 @@ static void mcux_lpi2c_isr(const struct device *dev)
 
 static int mcux_lpi2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpi2c_config *config = dev->config;
 	struct mcux_lpi2c_data *data = dev->data;
 	LPI2C_Type *base;
