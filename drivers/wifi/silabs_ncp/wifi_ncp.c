@@ -26,7 +26,7 @@
 #include "wifi_ncp_sta.h"
 #include "wifi_ncp_supp.h"
 
-LOG_MODULE_REGISTER(wifi_ncp, CONFIG_WIFI_LOG_LEVEL);
+LOG_MODULE_REGISTER(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
 #define WIFI_NCP_CONNECT_TIMEOUT K_SECONDS(5)
 

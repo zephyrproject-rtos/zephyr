@@ -15,7 +15,7 @@
 #include "wifi_ncp.h"
 #include "wifi_ncp_sta.h"
 
-LOG_MODULE_DECLARE(wifi_ncp, CONFIG_WIFI_LOG_LEVEL);
+LOG_MODULE_DECLARE(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
 #define WIFI_NCP_2_4GHZ_CHANNELS 13
 #define WIFI_NCP_2_4GHZ_BASE_MHZ 2407

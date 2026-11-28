@@ -21,7 +21,7 @@
 /* After wifi_ncp.h, which brings the types of the supplicant */
 #include <common/eapol_common.h>
 
-LOG_MODULE_DECLARE(wifi_ncp, CONFIG_WIFI_LOG_LEVEL);
+LOG_MODULE_DECLARE(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
 /* Time given to the co-processor to report it is ready, once the endpoints are
  * connected
