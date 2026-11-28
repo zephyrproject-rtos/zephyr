@@ -40,6 +40,8 @@ static inline void rts_fp_write_reg(const struct device *dev, uint32_t value)
 
 static int rts_fp_wdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t value;
 
 	if (options & (WDT_OPT_PAUSE_IN_SLEEP | WDT_OPT_PAUSE_HALTED_BY_DBG)) {
@@ -56,6 +58,8 @@ static int rts_fp_wdt_setup(const struct device *dev, uint8_t options)
 
 static int rts_fp_wdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t value;
 
 	value = rts_fp_read_reg(dev);
@@ -67,6 +71,8 @@ static int rts_fp_wdt_disable(const struct device *dev)
 
 static int rts_fp_wdt_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t value;
 
 	if (cfg->window.min > 0 || cfg->window.max > 8000) {
@@ -116,6 +122,8 @@ static int rts_fp_wdt_install_timeout(const struct device *dev, const struct wdt
 
 static int rts_fp_wdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t value;
 
 	value = rts_fp_read_reg(dev);
