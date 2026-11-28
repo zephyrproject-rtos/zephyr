@@ -38,6 +38,8 @@ static void wdt_ameba_isr(const struct device *dev);
 
 static int wdt_ameba_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ameba_data *data = dev->data;
 
 	if (!data->started) {
@@ -54,6 +56,8 @@ static int wdt_ameba_disable(const struct device *dev)
 
 static int wdt_ameba_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ameba_data *data = dev->data;
 	WDG_TypeDef *wdg = wdt_ameba_get_base(dev);
 
@@ -72,6 +76,8 @@ static int wdt_ameba_feed(const struct device *dev, int channel_id)
 
 static int wdt_ameba_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_ameba_config *config = dev->config;
 	struct wdt_ameba_data *data = dev->data;
 	WDG_TypeDef *wdg = wdt_ameba_get_base(dev);
@@ -105,6 +111,8 @@ static int wdt_ameba_setup(const struct device *dev, uint8_t options)
 
 static int wdt_ameba_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ameba_data *data = dev->data;
 
 	if (data->started) {
@@ -127,6 +135,8 @@ static int wdt_ameba_install_timeout(const struct device *dev, const struct wdt_
 
 static int wdt_ameba_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_ameba_config *config = dev->config;
 	struct wdt_ameba_data *data = dev->data;
 
@@ -143,6 +153,8 @@ static int wdt_ameba_init(const struct device *dev)
 
 static void wdt_ameba_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ameba_data *data = dev->data;
 	WDG_TypeDef *wdg = wdt_ameba_get_base(dev);
 	wdt_callback_t cb = data->callback;
