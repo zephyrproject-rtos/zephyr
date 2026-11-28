@@ -87,6 +87,8 @@ static int set_no_reboot(const struct device *dev, bool set)
 
 static int tco_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tco_data *data = dev->data;
 	k_spinlock_key_t key;
 	uint16_t val;
@@ -121,6 +123,8 @@ static int tco_setup(const struct device *dev, uint8_t options)
 
 static int tco_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tco_data *data = dev->data;
 	k_spinlock_key_t key;
 	uint16_t val;
@@ -155,6 +159,8 @@ static uint16_t msec_to_ticks(uint32_t msec)
 static int tco_install_timeout(const struct device *dev,
 			       const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tco_data *data = dev->data;
 	k_spinlock_key_t key;
 	uint16_t val, ticks;
@@ -215,6 +221,8 @@ static int tco_install_timeout(const struct device *dev,
 
 static int tco_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tco_data *data = dev->data;
 	k_spinlock_key_t key;
 
@@ -239,6 +247,8 @@ static DEVICE_API(wdt, tco_driver_api) = {
 
 static int wdt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tco_config *config = dev->config;
 	struct tco_data *data = dev->data;
 	k_spinlock_key_t key;
