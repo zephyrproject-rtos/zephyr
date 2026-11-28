@@ -127,6 +127,8 @@ struct uart_intel_lw_device_config {
  */
 static int uart_intel_lw_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_intel_lw_device_config *config = dev->config;
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = -1;
@@ -180,6 +182,8 @@ static int uart_intel_lw_poll_in(const struct device *dev, unsigned char *p_char
  */
 static void uart_intel_lw_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_intel_lw_device_config *config = dev->config;
 	struct uart_intel_lw_device_data *data = dev->data;
 	uint32_t status;
@@ -233,6 +237,8 @@ static void uart_intel_lw_poll_out(const struct device *dev, unsigned char c)
  */
 static int uart_intel_lw_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
@@ -273,6 +279,8 @@ static int uart_intel_lw_init(const struct device *dev)
  */
 static int uart_intel_lw_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	int err = UART_INTEL_LW_NO_ERROR;
 
@@ -347,6 +355,8 @@ static bool uart_intel_lw_check_configuration(const struct uart_config *cfg_stor
 static int uart_intel_lw_configure(const struct device *dev,
 				   const struct uart_config *cfg_in)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_intel_lw_device_config *config = dev->config;
 	struct uart_intel_lw_device_data * const data = dev->data;
 	struct uart_config * const cfg_stored = &data->uart_cfg;
@@ -396,6 +406,8 @@ static int uart_intel_lw_configure(const struct device *dev,
 static int uart_intel_lw_config_get(const struct device *dev,
 				struct uart_config *cfg_out)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_intel_lw_device_data *data = dev->data;
 
 	/* generate fatal error if CONFIG_ASSERT is enabled. */
@@ -426,6 +438,8 @@ static int uart_intel_lw_fifo_fill(const struct device *dev,
 				  const uint8_t *tx_data,
 				  int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_intel_lw_device_config *config = dev->config;
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = 0;
@@ -475,6 +489,8 @@ static int uart_intel_lw_fifo_fill(const struct device *dev,
 static int uart_intel_lw_fifo_read(const struct device *dev, uint8_t *rx_data,
 				  const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_intel_lw_device_config *config = dev->config;
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = 0;
@@ -512,6 +528,8 @@ static int uart_intel_lw_fifo_read(const struct device *dev, uint8_t *rx_data,
  */
 static void uart_intel_lw_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
@@ -536,6 +554,8 @@ static void uart_intel_lw_irq_tx_enable(const struct device *dev)
  */
 static void uart_intel_lw_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
@@ -563,6 +583,8 @@ static void uart_intel_lw_irq_tx_disable(const struct device *dev)
  */
 static int uart_intel_lw_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = 0;
 
@@ -598,6 +620,8 @@ static int uart_intel_lw_irq_tx_ready(const struct device *dev)
  */
 static int uart_intel_lw_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = 0;
 
@@ -619,6 +643,8 @@ static int uart_intel_lw_irq_tx_complete(const struct device *dev)
  */
 static void uart_intel_lw_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
@@ -637,6 +663,8 @@ static void uart_intel_lw_irq_rx_enable(const struct device *dev)
  */
 static void uart_intel_lw_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
@@ -657,6 +685,8 @@ static void uart_intel_lw_irq_rx_disable(const struct device *dev)
  */
 static int uart_intel_lw_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = 0;
 
@@ -682,6 +712,8 @@ static int uart_intel_lw_irq_rx_ready(const struct device *dev)
  */
 static void uart_intel_lw_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
@@ -701,6 +733,8 @@ static void uart_intel_lw_irq_update(const struct device *dev)
  */
 static int uart_intel_lw_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	int ret_val = 0;
 
@@ -726,6 +760,8 @@ static void uart_intel_lw_irq_callback_set(const struct device *dev,
 					  uart_irq_callback_user_data_t cb,
 					  void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -793,6 +829,8 @@ static void uart_intel_lw_dcts_isr(const struct device *dev)
  */
 static void uart_intel_lw_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
@@ -839,6 +877,8 @@ static void uart_intel_lw_isr(const struct device *dev)
 static int uart_intel_lw_drv_cmd(const struct device *dev, uint32_t cmd,
 				 uint32_t p)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_intel_lw_device_data *data = dev->data;
 	const struct uart_intel_lw_device_config *config = dev->config;
 
