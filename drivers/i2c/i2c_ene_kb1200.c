@@ -232,6 +232,8 @@ static int i2c_kb1200_poll_read(const struct device *dev, struct i2c_msg msg, ui
 /* I2C Master api functions */
 static int i2c_kb1200_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_kb1200_config *config = dev->config;
 	uint32_t speed;
 
@@ -269,6 +271,8 @@ static int i2c_kb1200_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_kb1200_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_kb1200_config *config = dev->config;
 
 	if ((config->fsmbm->FSMBMCFG & FSMBM_FUNCTION_ENABLE) == 0x00) {
@@ -298,6 +302,8 @@ static int i2c_kb1200_get_config(const struct device *dev, uint32_t *dev_config)
 static int i2c_kb1200_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_kb1200_data *data = dev->data;
 	int ret = 0;
 
