@@ -79,6 +79,8 @@ static int f75303_fetch_remote2(const struct device *dev)
 static int f75303_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int res;
 
 	switch ((uint32_t)chan) {
@@ -110,6 +112,8 @@ static int f75303_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct f75303_data *data = dev->data;
 	uint16_t sample;
 
@@ -144,6 +148,8 @@ static DEVICE_API(sensor, f75303_driver_api) = {
 
 static int f75303_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct f75303_config *config = dev->config;
 	int res = 0;
 
