@@ -16,6 +16,7 @@
 #include <zephyr/init.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/dma/dma_stm32.h>
+#include <stm32_ll_system.h>
 
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -552,6 +553,59 @@ static int dma_stm32_get_memory_increment(enum dma_addr_adj increment,
 	return 0;
 }
 
+#if defined(CONFIG_SOC_SERIES_STM32H7X)
+/*
+ * Returns true if the device is affected by erratum "DMA stream locked when
+ * transferring data to/from USART" (section 2.20.4 in ES0392; affects whole STM32H7
+ * series) and @p request corresponds to the request from an UART/USART peripheral.
+ */
+static bool dma_stm32_needs_trbuff(uint32_t request)
+{
+	/* The devices with DEV_ID 0x450 (STM32H742/743/745/747/750/753/755/757) */
+#if defined(CONFIG_SOC_STM32H742XX) || defined(CONFIG_SOC_STM32H743XX) ||                          \
+	defined(CONFIG_SOC_STM32H745XX_M7) || defined(CONFIG_SOC_STM32H745XX_M4) ||                \
+	defined(CONFIG_SOC_STM32H747XX_M7) || defined(CONFIG_SOC_STM32H747XX_M4) ||                \
+	defined(CONFIG_SOC_STM32H750XX) || defined(CONFIG_SOC_STM32H753XX) ||                      \
+	defined(CONFIG_SOC_STM32H755XX_M7) || defined(CONFIG_SOC_STM32H755XX_M4) ||                \
+	defined(CONFIG_SOC_STM32H757XX_M7) || defined(CONFIG_SOC_STM32H757XX_M4)
+	/* Revision Y (REV_ID 0x1003) is not affected, as in HAL_DMA_Init() */
+	if (LL_DBGMCU_GetRevisionID() < 0x2000U) {
+		return false;
+	}
+#endif
+
+	switch (request) {
+	case LL_DMAMUX1_REQ_USART1_RX:
+	case LL_DMAMUX1_REQ_USART1_TX:
+	case LL_DMAMUX1_REQ_USART2_RX:
+	case LL_DMAMUX1_REQ_USART2_TX:
+	case LL_DMAMUX1_REQ_USART3_RX:
+	case LL_DMAMUX1_REQ_USART3_TX:
+	case LL_DMAMUX1_REQ_UART4_RX:
+	case LL_DMAMUX1_REQ_UART4_TX:
+	case LL_DMAMUX1_REQ_UART5_RX:
+	case LL_DMAMUX1_REQ_UART5_TX:
+	case LL_DMAMUX1_REQ_USART6_RX:
+	case LL_DMAMUX1_REQ_USART6_TX:
+	case LL_DMAMUX1_REQ_UART7_RX:
+	case LL_DMAMUX1_REQ_UART7_TX:
+	case LL_DMAMUX1_REQ_UART8_RX:
+	case LL_DMAMUX1_REQ_UART8_TX:
+#ifdef LL_DMAMUX1_REQ_UART9_RX
+	case LL_DMAMUX1_REQ_UART9_RX:
+	case LL_DMAMUX1_REQ_UART9_TX:
+#endif /* LL_DMAMUX1_REQ_UART9_RX */
+#ifdef LL_DMAMUX1_REQ_USART10_RX
+	case LL_DMAMUX1_REQ_USART10_RX:
+	case LL_DMAMUX1_REQ_USART10_TX:
+#endif /* LL_DMAMUX1_REQ_USART10_RX */
+		return true;
+	default:
+		return false;
+	}
+}
+#endif /* CONFIG_SOC_SERIES_STM32H7X */
+
 static int dma_stm32_get_periph_increment(enum dma_addr_adj increment,
 					  uint32_t *ll_increment)
 {
@@ -839,6 +893,14 @@ static int dma_stm32_configure(const struct device *dev,
 	DMA_InitStruct.PeriphRequest = config->dma_slot;
 #endif
 	LL_DMA_Init(dma, dma_stm32_id_to_stream(id), &DMA_InitStruct);
+
+#if defined(CONFIG_SOC_SERIES_STM32H7X)
+	if (dma_stm32_needs_trbuff(config->dma_slot)) {
+		LL_DMA_EnableBufferableTransfer(dma, dma_stm32_id_to_stream(id));
+	} else {
+		LL_DMA_DisableBufferableTransfer(dma, dma_stm32_id_to_stream(id));
+	}
+#endif
 
 	/* Always enable the transfer error interrupt */
 	LL_DMA_EnableIT_TE(dma, dma_stm32_id_to_stream(id));
