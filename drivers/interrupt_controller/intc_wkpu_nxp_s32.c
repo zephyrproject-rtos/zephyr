@@ -93,6 +93,8 @@ static void wkpu_nxp_s32_acknowledge(const struct device *dev, uint8_t bank, uin
 
 static void wkpu_nxp_s32_interrupt_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wkpu_nxp_s32_config *config = dev->config;
 	struct wkpu_nxp_s32_data *data = dev->data;
 	uint64_t pending = wkpu_nxp_s32_get_pending(dev);
