@@ -126,6 +126,8 @@ static void baudrate_set(const struct device *dev)
  */
 static int uart_cmsdk_apb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *const dev_cfg = dev->config;
 	int ret = pinctrl_apply_state(dev_cfg->pctrl, PINCTRL_STATE_DEFAULT);
 
@@ -176,6 +178,8 @@ static int uart_cmsdk_apb_init(const struct device *dev)
 
 static int uart_cmsdk_apb_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 
 	/* If the receiver is not ready returns -1 */
@@ -200,6 +204,8 @@ static int uart_cmsdk_apb_poll_in(const struct device *dev, unsigned char *c)
  */
 static void uart_cmsdk_apb_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 
 	/* Wait for transmitter to be ready */
@@ -223,6 +229,8 @@ static void uart_cmsdk_apb_poll_out(const struct device *dev, unsigned char c)
  */
 static int uart_cmsdk_apb_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 
 	/*
@@ -255,6 +263,8 @@ static int uart_cmsdk_apb_fifo_fill(const struct device *dev, const uint8_t *tx_
  */
 static int uart_cmsdk_apb_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 
 	/*
@@ -283,6 +293,8 @@ static int uart_cmsdk_apb_fifo_read(const struct device *dev, uint8_t *rx_data, 
  */
 static void uart_cmsdk_apb_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 	unsigned int key;
 
@@ -309,6 +321,8 @@ static void uart_cmsdk_apb_irq_tx_enable(const struct device *dev)
  */
 static void uart_cmsdk_apb_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 	unsigned int key;
 
@@ -328,6 +342,8 @@ static void uart_cmsdk_apb_irq_tx_disable(const struct device *dev)
  */
 static int uart_cmsdk_apb_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 
 	return !(dev_cfg->uart->state & UART_TX_BF) &&
@@ -341,6 +357,8 @@ static int uart_cmsdk_apb_irq_tx_ready(const struct device *dev)
  */
 static void uart_cmsdk_apb_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 	unsigned int key;
 
@@ -360,6 +378,8 @@ static void uart_cmsdk_apb_irq_rx_enable(const struct device *dev)
  */
 static void uart_cmsdk_apb_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 	unsigned int key;
 
@@ -379,6 +399,8 @@ static void uart_cmsdk_apb_irq_rx_disable(const struct device *dev)
  */
 static int uart_cmsdk_apb_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_cmsdk_apb_irq_tx_ready(dev);
 }
 
@@ -391,6 +413,8 @@ static int uart_cmsdk_apb_irq_tx_complete(const struct device *dev)
  */
 static int uart_cmsdk_apb_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cmsdk_apb_config *dev_cfg = dev->config;
 
 	return (dev_cfg->uart->state & UART_RX_BF) &&
@@ -426,6 +450,8 @@ static void uart_cmsdk_apb_irq_err_disable(const struct device *dev)
  */
 static int uart_cmsdk_apb_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_cmsdk_apb_irq_rx_ready(dev) || uart_cmsdk_apb_irq_tx_ready(dev);
 }
 
@@ -438,6 +464,8 @@ static int uart_cmsdk_apb_irq_is_pending(const struct device *dev)
 static void uart_cmsdk_apb_irq_callback_set(const struct device *dev,
 					    uart_irq_callback_user_data_t cb, void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cmsdk_apb_dev_data *data = dev->data;
 
 	data->irq_cb = cb;
@@ -453,6 +481,8 @@ static void uart_cmsdk_apb_irq_callback_set(const struct device *dev,
  */
 static void uart_cmsdk_apb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cmsdk_apb_dev_data *data = dev->data;
 
 	/* Verify if the callback has been registered */
