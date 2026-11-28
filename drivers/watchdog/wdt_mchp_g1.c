@@ -322,6 +322,8 @@ static int wdt_apply_options(wdt_registers_t *regs, uint8_t options)
 
 static void wdt_mchp_isr(const struct device *wdt_dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(wdt_dev);
+
 	struct wdt_mchp_dev_data *mchp_wdt_data = wdt_dev->data;
 	const struct wdt_mchp_dev_cfg *const mchp_wdt_cfg = wdt_dev->config;
 
@@ -333,6 +335,8 @@ static void wdt_mchp_isr(const struct device *wdt_dev)
 
 static int wdt_mchp_setup(const struct device *wdt_dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(wdt_dev);
+
 	struct wdt_mchp_dev_data *mchp_wdt_data = wdt_dev->data;
 	const struct wdt_mchp_dev_cfg *const mchp_wdt_cfg = wdt_dev->config;
 	wdt_registers_t *regs = mchp_wdt_cfg->regs;
@@ -370,6 +374,8 @@ static int wdt_mchp_setup(const struct device *wdt_dev, uint8_t options)
 
 static int wdt_mchp_disable(const struct device *wdt_dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(wdt_dev);
+
 	struct wdt_mchp_dev_data *mchp_wdt_data = wdt_dev->data;
 	const struct wdt_mchp_dev_cfg *const mchp_wdt_cfg = wdt_dev->config;
 	wdt_registers_t *regs = mchp_wdt_cfg->regs;
@@ -398,6 +404,8 @@ static int wdt_mchp_disable(const struct device *wdt_dev)
 
 static int wdt_mchp_install_timeout(const struct device *wdt_dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(wdt_dev);
+
 	struct wdt_mchp_dev_data *mchp_wdt_data = wdt_dev->data;
 	const struct wdt_mchp_dev_cfg *const mchp_wdt_cfg = wdt_dev->config;
 	wdt_registers_t *regs = mchp_wdt_cfg->regs;
@@ -502,6 +510,8 @@ static int wdt_mchp_install_timeout(const struct device *wdt_dev, const struct w
 
 static int wdt_mchp_feed(const struct device *wdt_dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(wdt_dev);
+
 	struct wdt_mchp_dev_data *mchp_wdt_data = wdt_dev->data;
 	const struct wdt_mchp_dev_cfg *const mchp_wdt_cfg = wdt_dev->config;
 	wdt_registers_t *regs = mchp_wdt_cfg->regs;
@@ -534,6 +544,8 @@ static int wdt_mchp_feed(const struct device *wdt_dev, int channel_id)
 
 static int wdt_mchp_init(const struct device *wdt_dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(wdt_dev);
+
 	struct wdt_mchp_dev_data *mchp_wdt_data = wdt_dev->data;
 	const struct wdt_mchp_dev_cfg *const mchp_wdt_cfg = wdt_dev->config;
 	int ret_val = 0;

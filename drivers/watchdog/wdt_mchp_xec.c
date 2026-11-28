@@ -37,6 +37,8 @@ struct wdt_xec_data {
 
 static int wdt_xec_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 	struct wdt_xec_data *data = dev->data;
 	struct wdt_regs *regs = cfg->regs;
@@ -67,6 +69,8 @@ static int wdt_xec_setup(const struct device *dev, uint8_t options)
 
 static int wdt_xec_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 	struct wdt_xec_data *data = dev->data;
 	struct wdt_regs *regs = cfg->regs;
@@ -87,6 +91,8 @@ static int wdt_xec_disable(const struct device *dev)
 static int wdt_xec_install_timeout(const struct device *dev,
 				   const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 	struct wdt_xec_data *data = dev->data;
 	struct wdt_regs *regs = cfg->regs;
@@ -131,6 +137,8 @@ static int wdt_xec_install_timeout(const struct device *dev,
 
 static int wdt_xec_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 	struct wdt_regs *regs = cfg->regs;
 
@@ -150,6 +158,8 @@ static int wdt_xec_feed(const struct device *dev, int channel_id)
 
 static void wdt_xec_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 	struct wdt_xec_data *data = dev->data;
 	struct wdt_regs *regs = cfg->regs;
@@ -201,6 +211,8 @@ static DEVICE_API(wdt, wdt_xec_api) = {
 
 static int wdt_xec_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xec_config const *cfg = dev->config;
 
 	soc_xec_pcr_sleep_en_clear(cfg->enc_pcr);
