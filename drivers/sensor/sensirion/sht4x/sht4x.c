@@ -94,6 +94,8 @@ int sht4x_fetch_with_heater(const struct device *dev)
 static int sht4x_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sht4x_config *cfg = dev->config;
 	struct sht4x_data *data = dev->data;
 	int rc;
@@ -125,6 +127,8 @@ static int sht4x_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sht4x_data *data = dev->data;
 
 	/*
@@ -155,6 +159,8 @@ static int sht4x_attr_set(const struct device *dev,
 				enum sensor_attribute attr,
 				const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sht4x_data *data = dev->data;
 
 	if (val->val1 < 0) {
@@ -221,6 +227,8 @@ static int sht4x_pm_action(const struct device *dev, enum pm_device_action actio
 
 static int sht4x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sht4x_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->bus.bus)) {

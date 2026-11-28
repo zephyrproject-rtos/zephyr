@@ -87,6 +87,8 @@ static int sts4x_read_sample(const struct device *dev, uint16_t *temp_sample)
 
 static int sts4x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sts4x_data *data = dev->data;
 	const struct sts4x_config *cfg = dev->config;
 	int ret;
@@ -115,6 +117,8 @@ static int sts4x_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int sts4x_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sts4x_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_AMBIENT_TEMP) {
@@ -131,6 +135,8 @@ static int sts4x_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int sts4x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sts4x_config *cfg = dev->config;
 	int ret;
 

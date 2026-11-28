@@ -37,6 +37,8 @@ int sht3xd_attr_set(const struct device *dev,
 		    enum sensor_attribute attr,
 		    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_sht3xd);
+
 	struct sht3xd_data *data = dev->data;
 	uint16_t set_cmd, clear_cmd, reg_val, temp, rh;
 
@@ -112,6 +114,8 @@ int sht3xd_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_sht3xd);
+
 	struct sht3xd_data *data = dev->data;
 	const struct sht3xd_config *cfg =
 		(const struct sht3xd_config *)dev->config;
