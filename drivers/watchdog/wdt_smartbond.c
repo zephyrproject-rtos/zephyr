@@ -62,6 +62,8 @@ static void wdog_smartbond_nmi_isr(void)
 static int wdg_smartbond_install_timeout(const struct device *dev,
 					 const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdog_smartbond_data *data = (struct wdog_smartbond_data *)(dev)->data;
 	uint32_t reload_val;
 
@@ -102,6 +104,8 @@ static int wdg_smartbond_install_timeout(const struct device *dev,
 
 static int wdg_smartbond_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdog_smartbond_data *data = (struct wdog_smartbond_data *)(dev)->data;
 
 	ARG_UNUSED(channel_id);
