@@ -365,6 +365,8 @@ static void b91_rf_isr(void)
 /* Driver initialization */
 static int b91_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct b91_data *b91 = dev->data;
 
 	/* init semaphores */
@@ -396,6 +398,9 @@ static int b91_init(const struct device *dev)
 static void b91_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct b91_data *b91 = dev->data;
 	uint8_t *mac = b91_get_mac(dev);
 
@@ -530,6 +535,8 @@ static int b91_tx(const struct device *dev,
 		  struct net_pkt *pkt,
 		  struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(pkt);
 
 	int status;
