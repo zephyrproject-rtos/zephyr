@@ -279,6 +279,8 @@ static enum ieee802154_hw_caps nrf5_get_capabilities(const struct device *dev)
 
 static int nrf5_cca(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nrf5_802154_data *nrf5_radio = NRF5_802154_DATA(dev);
 
 	if (!nrf_802154_cca()) {
@@ -379,6 +381,8 @@ static int nrf5_filter(const struct device *dev, bool set,
 		       enum ieee802154_filter_type type,
 		       const struct ieee802154_filter *filter)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Applying filter %u set=%d", type, set);
 
 	if (!set) {
@@ -586,6 +590,8 @@ static int nrf5_tx(const struct device *dev,
 		   struct net_pkt *pkt,
 		   struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nrf5_802154_data *nrf5_radio = NRF5_802154_DATA(dev);
 	uint8_t payload_len = frag->len;
 	uint8_t *payload = frag->data;
@@ -717,6 +723,8 @@ static int nrf5_start(const struct device *dev)
 
 static int nrf5_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_IEEE802154_CSL_ENDPOINT)
 	if (nrf_802154_sleep_if_idle() != NRF_802154_SLEEP_ERROR_NONE) {
 		if (nrf5_data.event_handler) {
@@ -798,6 +806,8 @@ static void nrf5_irq_config(const struct device *dev)
 
 static int nrf5_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nrf5_802154_config *nrf5_radio_cfg = NRF5_802154_CFG(dev);
 	struct nrf5_802154_data *nrf5_radio = NRF5_802154_DATA(dev);
 #if defined(CONFIG_IEEE802154_RAW_MODE)
@@ -830,6 +840,9 @@ static int nrf5_init(const struct device *dev)
 static void nrf5_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nrf5_802154_data *nrf5_radio = NRF5_802154_DATA(dev);
 
 	nrf5_get_eui64(nrf5_radio->mac);
