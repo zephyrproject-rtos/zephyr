@@ -119,6 +119,8 @@ static void spi_rz_rspi_retransmit(const struct device *dev)
 #ifdef CONFIG_SPI_RENESAS_RZ_RSPI_INTERRUPT
 static void spi_rz_rspi_rxi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rz_rspi_data *data = dev->data;
 
 	rspi_rxi_isr((void *)data->fsp_config->rxi_irq);
@@ -126,6 +128,8 @@ static void spi_rz_rspi_rxi_isr(const struct device *dev)
 
 static void spi_rz_rspi_txi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rz_rspi_data *data = dev->data;
 
 	rspi_txi_isr((void *)data->fsp_config->txi_irq);
@@ -133,6 +137,8 @@ static void spi_rz_rspi_txi_isr(const struct device *dev)
 
 static void spi_rz_rspi_eri_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rz_rspi_data *data = dev->data;
 
 	rspi_eri_isr((void *)data->fsp_config->eri_irq);
@@ -514,11 +520,15 @@ static int spi_rz_rspi_transceive_sync(const struct device *dev, const struct sp
 				       const struct spi_buf_set *tx_bufs,
 				       const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
 static int spi_rz_rspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rz_rspi_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -532,6 +542,8 @@ static int spi_rz_rspi_transceive_async(const struct device *dev, const struct s
 					const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
@@ -647,6 +659,8 @@ static void spi_rz_rspi_iodev_complete(const struct device *dev, int status)
 
 static void spi_rz_rspi_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rz_rspi_data *data = dev->data;
 	struct spi_rtio *rtio_ctx = data->rtio_ctx;
 

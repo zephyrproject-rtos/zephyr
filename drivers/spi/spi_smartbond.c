@@ -596,6 +596,8 @@ static int spi_smartbond_transceive_async(const struct device *dev,
 					  const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					  void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_smartbond_cfg *cfg = dev->config;
 	struct spi_smartbond_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -1049,6 +1051,8 @@ static int spi_smartbond_transceive(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *tx_bufs,
 				    const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_smartbond_cfg *cfg = dev->config;
 	struct spi_smartbond_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -1105,6 +1109,8 @@ static int spi_smartbond_transceive(const struct device *dev, const struct spi_c
 
 static int spi_smartbond_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_smartbond_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
@@ -1191,6 +1197,8 @@ static int spi_smartbond_suspend(const struct device *dev)
 static int spi_smartbond_pm_action(const struct device *dev,
 				   enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	switch (action) {
@@ -1244,6 +1252,8 @@ static int spi_smartbond_isr_connect(const struct device *dev)
 
 static int spi_smartbond_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct spi_smartbond_data *data = dev->data;
 
