@@ -1,0 +1,11 @@
+sample:
+  description: Universal Flash Loader sample
+  name: Universal Flash Loader
+common:
+  build_only: true
+tests:
+  sample.mcumgr.universal_flash_loader.shell:
+    platform_allow:
+      - stm32h7_renode_reference_platform/stm32h753xx
+    integration_platforms:
+      - stm32h7_renode_reference_platform/stm32h753xx
