@@ -555,6 +555,8 @@ static void spp_cb_work_handler(struct k_work *work)
 
 static int uart_bt_spp_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 	int err;
 
@@ -581,6 +583,8 @@ static bool spp_poll_out_must_drop(struct uart_bt_spp_data *data)
 
 static void uart_bt_spp_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 	atomic_val_t frames = atomic_get(&data->uart.tx_frames);
 	k_timepoint_t end = sys_timepoint_calc(K_MSEC(SPP_TX_STALL_TIMEOUT_MS));
@@ -623,6 +627,8 @@ static void uart_bt_spp_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_bt_spp_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 	size_t wrote;
 
@@ -647,6 +653,8 @@ static int uart_bt_spp_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int uart_bt_spp_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	if (size <= 0) {
@@ -658,6 +666,8 @@ static int uart_bt_spp_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static int uart_bt_spp_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 	const struct uart_bt_spp_config *cfg = dev->config;
 
@@ -666,6 +676,8 @@ static int uart_bt_spp_irq_tx_ready(const struct device *dev)
 
 static void uart_bt_spp_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	data->uart.tx_irq_ena = true;
@@ -676,6 +688,8 @@ static void uart_bt_spp_irq_tx_enable(const struct device *dev)
 
 static void uart_bt_spp_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	data->uart.tx_irq_ena = false;
@@ -683,6 +697,8 @@ static void uart_bt_spp_irq_tx_disable(const struct device *dev)
 
 static int uart_bt_spp_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	return spp_rx_has_data(data) && data->uart.rx_irq_ena ? 1 : 0;
@@ -690,6 +706,8 @@ static int uart_bt_spp_irq_rx_ready(const struct device *dev)
 
 static void uart_bt_spp_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	data->uart.rx_irq_ena = true;
@@ -698,6 +716,8 @@ static void uart_bt_spp_irq_rx_enable(const struct device *dev)
 
 static void uart_bt_spp_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	data->uart.rx_irq_ena = false;
@@ -705,6 +725,8 @@ static void uart_bt_spp_irq_rx_disable(const struct device *dev)
 
 static int uart_bt_spp_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_bt_spp_irq_rx_ready(dev) || uart_bt_spp_irq_tx_ready(dev);
 }
 
@@ -712,6 +734,8 @@ static void uart_bt_spp_irq_callback_set(const struct device *dev,
 					  uart_irq_callback_user_data_t cb,
 					  void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bt_spp_data *data = dev->data;
 
 	data->uart.callback.cb = cb;
@@ -753,6 +777,8 @@ SYS_INIT(uart_bt_spp_workqueue_init, POST_KERNEL, CONFIG_SERIAL_INIT_PRIORITY);
 
 static int uart_bt_spp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bt_spp_config *cfg = dev->config;
 	struct uart_bt_spp_data *data = dev->data;
 	int err;

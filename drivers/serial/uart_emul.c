@@ -132,6 +132,8 @@ static void uart_emul_tx_data_ready(const struct device *dev)
 
 static int uart_emul_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *drv_data = dev->data;
 	k_spinlock_key_t key;
 	uint32_t read;
@@ -150,6 +152,8 @@ static int uart_emul_poll_in(const struct device *dev, unsigned char *p_char)
 
 static void uart_emul_poll_out(const struct device *dev, unsigned char out_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *drv_data = dev->data;
 	const struct uart_emul_config *drv_cfg = dev->config;
 	k_spinlock_key_t key;
@@ -173,6 +177,8 @@ static void uart_emul_poll_out(const struct device *dev, unsigned char out_char)
 
 static int uart_emul_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *drv_data = dev->data;
 	int errors = drv_data->errors;
 
@@ -183,6 +189,8 @@ static int uart_emul_err_check(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_emul_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *drv_data = dev->data;
 
 	memcpy(&drv_data->cfg, cfg, sizeof(struct uart_config));
@@ -191,6 +199,8 @@ static int uart_emul_configure(const struct device *dev, const struct uart_confi
 
 static int uart_emul_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_emul_data *drv_data = dev->data;
 
 	memcpy(cfg, &drv_data->cfg, sizeof(struct uart_config));
@@ -201,6 +211,8 @@ static int uart_emul_config_get(const struct device *dev, struct uart_config *cf
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int uart_emul_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct uart_emul_data *data = dev->data;
 	const struct uart_emul_config *config = dev->config;
@@ -221,6 +233,8 @@ static int uart_emul_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 
 static int uart_emul_fifo_read(const struct device *dev, uint8_t *rx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 	const struct uart_emul_config *config = dev->config;
 	uint32_t bytes_to_read = 0;
@@ -236,6 +250,8 @@ static int uart_emul_fifo_read(const struct device *dev, uint8_t *rx_data, int s
 
 static int uart_emul_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int available = 0;
 	struct uart_emul_data *data = dev->data;
 
@@ -252,6 +268,8 @@ static int uart_emul_irq_tx_ready(const struct device *dev)
 
 static int uart_emul_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	bool ready = false;
 	struct uart_emul_data *data = dev->data;
 
@@ -307,11 +325,15 @@ static void uart_emul_irq_handler(struct k_work *work)
 
 static int uart_emul_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_emul_irq_tx_ready(dev) || uart_emul_irq_rx_ready(dev);
 }
 
 static void uart_emul_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	bool submit_irq_work = false;
 	struct uart_emul_data *const data = dev->data;
 
@@ -327,6 +349,8 @@ static void uart_emul_irq_tx_enable(const struct device *dev)
 
 static void uart_emul_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	bool submit_irq_work = false;
 	struct uart_emul_data *const data = dev->data;
 
@@ -342,6 +366,8 @@ static void uart_emul_irq_rx_enable(const struct device *dev)
 
 static void uart_emul_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *const data = dev->data;
 
 	K_SPINLOCK(&data->tx_lock) {
@@ -351,6 +377,8 @@ static void uart_emul_irq_tx_disable(const struct device *dev)
 
 static void uart_emul_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *const data = dev->data;
 
 	K_SPINLOCK(&data->rx_lock) {
@@ -360,6 +388,8 @@ static void uart_emul_irq_rx_disable(const struct device *dev)
 
 static int uart_emul_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	bool tx_complete = false;
 	struct uart_emul_data *const data = dev->data;
 
@@ -373,6 +403,8 @@ static int uart_emul_irq_tx_complete(const struct device *dev)
 static void uart_emul_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				       void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *const data = dev->data;
 
 	data->irq_cb = cb;
@@ -728,6 +760,8 @@ static void uart_emul_async_rx_disable_handler(struct k_work *work)
 static int uart_emul_callback_set(const struct device *dev, uart_callback_t callback,
 				  void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 
 	data->uart_callback = callback;
@@ -738,6 +772,8 @@ static int uart_emul_callback_set(const struct device *dev, uart_callback_t call
 
 static int uart_emul_tx(const struct device *dev, const uint8_t *buf, size_t len, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 	int ret = 0;
 
@@ -759,6 +795,8 @@ static int uart_emul_tx(const struct device *dev, const uint8_t *buf, size_t len
 
 static int uart_emul_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 	const uint8_t *tx_buf = NULL;
 	size_t tx_buf_sent;
@@ -793,6 +831,8 @@ static int uart_emul_tx_abort(const struct device *dev)
 
 static int uart_emul_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 	int ret = 0;
 
@@ -816,6 +856,8 @@ static int uart_emul_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t l
 
 static int uart_emul_rx_enable(const struct device *dev, uint8_t *buf, size_t len, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 	int ret = 0;
 	bool rx_stopping = false;
@@ -854,6 +896,8 @@ static int uart_emul_rx_enable(const struct device *dev, uint8_t *buf, size_t le
 
 static int uart_emul_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_emul_data *data = dev->data;
 	int ret = 0;
 
