@@ -1,4 +1,4 @@
-/* ST Microelectronics LIS2DU12 3-axis accelerometer sensor driver
+/* ST Microelectronics LIS2DU12 / MIS2DU12 3-axis accelerometer sensor driver
  *
  * Copyright (c) 2023 STMicroelectronics
  * Copyright (c) 2025 8tronix GmbH
@@ -6,8 +6,9 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Datasheet:
+ * Datasheets:
  * https://www.st.com/resource/en/datasheet/lis2du12.pdf
+ * https://www.st.com/resource/en/datasheet/mis2du12.pdf
  */
 
 #ifndef ZEPHYR_DRIVERS_SENSOR_LIS2DU12_LIS2DU12_H_
@@ -22,13 +23,17 @@
 #include <stmemsc.h>
 #include "lis2du12_reg.h"
 
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
-#include <zephyr/drivers/spi.h>
-#endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(spi) */
+#define LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(bus)                                                  \
+	(DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lis2du12, bus) ||                                     \
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_mis2du12, bus))
 
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+#include <zephyr/drivers/spi.h>
+#endif /* LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(spi) */
+
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
 #include <zephyr/drivers/i2c.h>
-#endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
+#endif /* LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
 
 #ifdef CONFIG_SENSOR_ASYNC_API
 #include <zephyr/rtio/rtio.h>
@@ -46,16 +51,24 @@
 
 #define SENSOR_G_DOUBLE (SENSOR_G / 1000000.0)
 
+struct lis2du12_chip_api {
+	int (*set_fs_raw)(const struct device *dev, uint8_t fs);
+	int (*set_odr_raw)(const struct device *dev, uint8_t odr);
+	int (*reboot)(const struct device *dev);
+	int (*check_id)(const struct device *dev);
+};
+
 struct lis2du12_config {
 	stmdev_ctx_t ctx;
 	union {
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
 		const struct i2c_dt_spec i2c;
 #endif
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(spi)
 		const struct spi_dt_spec spi;
 #endif
 	} stmemsc_cfg;
+	const struct lis2du12_chip_api *chip_api;
 	uint8_t accel_pm;
 	uint8_t accel_odr;
 	uint8_t accel_range;
@@ -115,8 +128,9 @@ struct lis2du12_encoded_data {
 	int16_t acc[3];
 };
 
-#include "lis2du12_async.h"
-int lis2du12_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
+extern const struct lis2du12_chip_api lis2du12_api;
+extern const struct lis2du12_chip_api mis2du12_api;
+
 #include "lis2du12_async.h"
 int lis2du12_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
 
