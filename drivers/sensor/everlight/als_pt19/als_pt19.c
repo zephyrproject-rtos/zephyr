@@ -27,6 +27,8 @@ struct als_pt19_config {
 
 static int als_pt19_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct als_pt19_config *config = dev->config;
 	struct als_pt19_data *data = dev->data;
 	int ret;
@@ -47,6 +49,8 @@ static int als_pt19_sample_fetch(const struct device *dev, enum sensor_channel c
 static int als_pt19_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct als_pt19_config *config = dev->config;
 	struct als_pt19_data *data = dev->data;
 	int32_t raw_val = data->raw;
