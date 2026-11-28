@@ -37,6 +37,8 @@ struct kb106x_uart_data {
 
 static int kb106x_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t reg_baudrate = 0;
 	int ret = 0;
 	const struct kb106x_uart_config *config = dev->config;
@@ -97,6 +99,8 @@ static int kb106x_uart_configure(const struct device *dev, const struct uart_con
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int kb106x_uart_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb106x_uart_data *data = dev->data;
 
 	*cfg = data->current_config;
@@ -123,6 +127,8 @@ static void tx_irq_trigger(struct k_timer *timer)
 
 static int kb106x_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 	struct kb106x_uart_data *data = dev->data;
 	uint16_t tx_bytes = 0U;
@@ -139,6 +145,8 @@ static int kb106x_uart_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static void kb106x_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 	struct kb106x_uart_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -153,6 +161,8 @@ static void kb106x_uart_irq_tx_enable(const struct device *dev)
 
 static void kb106x_uart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 	struct kb106x_uart_data *data = dev->data;
 
@@ -163,6 +173,8 @@ static void kb106x_uart_irq_tx_disable(const struct device *dev)
 
 static int kb106x_uart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 
 	return (config->ser->SERSTS & SERSTS_TX_BUSY) ? 0 : 1;
@@ -170,6 +182,8 @@ static int kb106x_uart_irq_tx_complete(const struct device *dev)
 
 static int kb106x_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 
 	if ((config->ser->SERIE & SERIE_TX_ENABLE) && !(config->ser->SERSTS & SERSTS_TX_FULL)) {
@@ -180,6 +194,8 @@ static int kb106x_uart_irq_tx_ready(const struct device *dev)
 
 static int kb106x_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 	int read_len = 0;
 
@@ -196,6 +212,8 @@ static int kb106x_uart_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static void kb106x_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 
 	config->ser->SERIE |= SERIE_RX_ENABLE;
@@ -203,6 +221,8 @@ static void kb106x_uart_irq_rx_enable(const struct device *dev)
 
 static void kb106x_uart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 
 	config->ser->SERIE &= ~SERIE_RX_ENABLE;
@@ -210,6 +230,8 @@ static void kb106x_uart_irq_rx_disable(const struct device *dev)
 
 static int kb106x_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 
 	if (config->ser->SERPF & SERPF_RX_CNT_FULL) {
@@ -220,6 +242,8 @@ static int kb106x_uart_irq_rx_ready(const struct device *dev)
 
 static int kb106x_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return kb106x_uart_irq_tx_ready(dev) || kb106x_uart_irq_rx_ready(dev);
 }
 
@@ -231,6 +255,8 @@ static void kb106x_uart_irq_update(const struct device *dev)
 static void kb106x_uart_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct kb106x_uart_data *data = dev->data;
 
 	data->callback = cb;
@@ -263,6 +289,8 @@ static void kb106x_uart_irq_handler(const struct device *dev)
 
 static int kb106x_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 
 	if (config->ser->SERPF & SERPF_RX_CNT_FULL) {
@@ -276,6 +304,8 @@ static int kb106x_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void kb106x_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct kb106x_uart_config *config = dev->config;
 	int try_count = 500;
 
@@ -336,6 +366,8 @@ static void kb106x_uart_isr_wrap(const struct device *dev)
 
 static int kb106x_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct kb106x_uart_config *config = dev->config;
 	struct kb106x_uart_data *data = dev->data;
