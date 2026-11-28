@@ -22,6 +22,7 @@
 #include <zephyr/dt-bindings/sensor/lis2dh.h>
 #include <zephyr/dt-bindings/sensor/iis2iclx.h>
 #include <zephyr/dt-bindings/sensor/lis2du12.h>
+#include <zephyr/dt-bindings/sensor/mis2du12.h>
 #include <zephyr/dt-bindings/sensor/lis2dux12.h>
 #include <zephyr/dt-bindings/sensor/lis2de12.h>
 #include <zephyr/dt-bindings/sensor/pac193x.h>
@@ -1831,4 +1832,13 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vbus-mode = <PAC193X_UNIPOLAR_FSR>;
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
+};
+
+test_i2c_mis2du12: mis2du12@eb {
+	compatible = "st,mis2du12";
+	reg = <0xeb>;
+	int1-gpios = <&test_gpio 0 0>;
+	int2-gpios = <&test_gpio 0 0>;
+	accel-range = <MIS2DU12_DT_FS_16G>;
+	accel-odr = <MIS2DU12_DT_ODR_AT_800Hz>;
 };
