@@ -45,6 +45,8 @@ struct mcux_cop_data {
 
 static int mcux_cop_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_cop_config *config = dev->config;
 	struct mcux_cop_data *data = dev->data;
 
@@ -86,6 +88,8 @@ static int mcux_cop_setup(const struct device *dev, uint8_t options)
 
 static int mcux_cop_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_cop_config *config = dev->config;
 	struct mcux_cop_data *data = dev->data;
 
@@ -105,6 +109,8 @@ static int mcux_cop_disable(const struct device *dev)
 
 static int mcux_cop_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_cop_config *config = dev->config;
 	struct mcux_cop_data *data = dev->data;
 
@@ -163,6 +169,8 @@ static int mcux_cop_install_timeout(const struct device *dev, const struct wdt_t
 
 static int mcux_cop_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_cop_config *config = dev->config;
 
 	if (channel_id != 0) {

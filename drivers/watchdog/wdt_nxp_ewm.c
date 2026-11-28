@@ -34,6 +34,8 @@ struct nxp_ewm_data {
 
 static int nxp_ewm_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_ewm_config *config = dev->config;
 	struct nxp_ewm_data *data = dev->data;
 	EWM_Type *base = config->base;
@@ -69,6 +71,8 @@ static int nxp_ewm_setup(const struct device *dev, uint8_t options)
 
 static int nxp_ewm_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_ewm_data *data = dev->data;
 
 	if (!data->is_watchdog_setup) {
@@ -81,6 +85,8 @@ static int nxp_ewm_disable(const struct device *dev)
 static int nxp_ewm_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_ewm_data *data = dev->data;
 
 	if (cfg->flags) {
@@ -112,6 +118,8 @@ static int nxp_ewm_install_timeout(const struct device *dev,
 
 static int nxp_ewm_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(channel_id);
 	const struct nxp_ewm_config *config = dev->config;
 	EWM_Type *base = config->base;
@@ -126,6 +134,8 @@ static int nxp_ewm_feed(const struct device *dev, int channel_id)
 
 static void nxp_ewm_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_ewm_config *config = dev->config;
 	struct nxp_ewm_data *data = dev->data;
 	EWM_Type *base = config->base;
@@ -139,6 +149,8 @@ static void nxp_ewm_isr(const struct device *dev)
 
 static int nxp_ewm_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_ewm_config *config = dev->config;
 	EWM_Type *base = config->base;
 
