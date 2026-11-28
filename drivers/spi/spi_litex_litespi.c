@@ -325,6 +325,8 @@ static int spi_litex_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -336,6 +338,8 @@ static int spi_litex_transceive_async(const struct device *dev,
 				      spi_callback_t cb,
 				      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if SPI_LITEX_ANY_HAS_IRQ
 #if !SPI_LITEX_ALL_HAS_IRQ
 	const struct spi_litex_dev_config *dev_config = dev->config;
@@ -351,6 +355,8 @@ static int spi_litex_transceive_async(const struct device *dev,
 
 static int spi_litex_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_litex_data *data = dev->data;
 	const struct spi_litex_dev_config *dev_config = dev->config;
 
@@ -367,6 +373,8 @@ static int spi_litex_release(const struct device *dev, const struct spi_config *
 #if SPI_LITEX_ANY_HAS_IRQ
 static void spi_litex_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_litex_data *data = dev->data;
 	const struct spi_litex_dev_config *dev_config = dev->config;
 	struct spi_context *ctx = &data->ctx;
@@ -394,6 +402,8 @@ static void spi_litex_irq_handler(const struct device *dev)
 
 static int spi_litex_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused const struct spi_litex_dev_config *dev_config = dev->config;
 	struct spi_litex_data *data = dev->data;
 
