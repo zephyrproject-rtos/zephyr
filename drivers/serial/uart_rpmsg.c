@@ -27,6 +27,8 @@ struct uart_rpmsg_config {
 
 static int uart_rpmsg_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_rpmsg_data *data = dev->data;
 	k_spinlock_key_t key;
 	uint32_t read;
@@ -40,6 +42,8 @@ static int uart_rpmsg_poll_in(const struct device *dev, unsigned char *p_char)
 
 static void uart_rpmsg_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_rpmsg_data *data = dev->data;
 
 	rpmsg_service_send(data->rpmsg_endpoint, &c, sizeof(c));
@@ -52,6 +56,8 @@ static DEVICE_API(uart, uart_rpmsg_driver_api) = {
 
 static int uart_rpmsg_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_rpmsg_config *conf = dev->config;
 	struct uart_rpmsg_data *data = dev->data;
 	int ret;
