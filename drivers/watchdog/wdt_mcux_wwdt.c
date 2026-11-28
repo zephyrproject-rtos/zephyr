@@ -89,6 +89,8 @@ static inline int mcux_wwdt_get_clock_frequency(const struct device *dev, uint32
 
 static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_wwdt_config *config = dev->config;
 	struct mcux_wwdt_data *data = dev->data;
 	WWDT_Type *base = config->base;
@@ -111,6 +113,8 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 
 static int mcux_wwdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_wwdt_config *config = dev->config;
 	struct mcux_wwdt_data *data = dev->data;
 	WWDT_Type *base = config->base;
@@ -140,6 +144,8 @@ static int mcux_wwdt_disable(const struct device *dev)
 static int mcux_wwdt_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_wwdt_data *data = dev->data;
 	uint32_t clock_freq;
 	int ret;
@@ -220,6 +226,8 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 
 static int mcux_wwdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_wwdt_config *config = dev->config;
 	WWDT_Type *base = config->base;
 
@@ -236,6 +244,8 @@ static int mcux_wwdt_feed(const struct device *dev, int channel_id)
 
 static void mcux_wwdt_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_wwdt_config *config = dev->config;
 	struct mcux_wwdt_data *data = dev->data;
 	WWDT_Type *base = config->base;
