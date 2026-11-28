@@ -34,6 +34,14 @@ LOG_MODULE_REGISTER(bt_driver);
 
 #define DT_DRV_COMPAT zephyr_bt_hci_uart
 
+#if defined(CONFIG_BT_H4_STARTUP_SYNC)
+#define H4_RESET_COMPLETE_HDR_SIZE \
+	(sizeof(struct bt_hci_evt_hdr) + sizeof(struct bt_hci_evt_cmd_complete))
+#define H4_RX_HDR_SIZE H4_RESET_COMPLETE_HDR_SIZE
+#else
+#define H4_RX_HDR_SIZE BT_HCI_ACL_HDR_SIZE
+#endif
+
 struct h4_data {
 	/* bt_hci_driver_data must be first */
 	struct bt_hci_driver_data common;
@@ -72,11 +80,17 @@ struct h4_data {
 		uint8_t         hdr_len;
 
 		uint8_t         type;
+#if defined(CONFIG_BT_H4_STARTUP_SYNC)
+		bool            syncing;
+		bool            reset_written;
+		uint8_t         sync_len;
+		uint8_t         sync_buf[1U + H4_RESET_COMPLETE_HDR_SIZE];
+#endif
 		union {
 			struct bt_hci_evt_hdr evt;
 			struct bt_hci_acl_hdr acl;
 			struct bt_hci_iso_hdr iso;
-			uint8_t hdr[4];
+			uint8_t hdr[H4_RX_HDR_SIZE];
 		};
 	} rx;
 
@@ -94,6 +108,9 @@ struct h4_config {
 	k_thread_stack_t *rx_thread_stack;
 	size_t rx_thread_stack_size;
 	struct k_thread *rx_thread;
+#if defined(CONFIG_BT_H4_STARTUP_SYNC)
+	bool startup_sync;
+#endif
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
 	struct gpio_dt_spec reset;
 	uint16_t reset_ms;
@@ -487,6 +504,121 @@ static inline void read_header(const struct device *dev)
 	}
 }
 
+#if defined(CONFIG_BT_H4_STARTUP_SYNC)
+static void startup_sync_init(struct h4_data *h4, const struct h4_config *cfg)
+{
+	/* The no-reset quirk makes the Host skip HCI Reset. */
+	h4->rx.syncing = cfg->startup_sync && (cfg->common.quirks & BT_HCI_QUIRK_NO_RESET) == 0U;
+	h4->rx.reset_written = false;
+	h4->rx.sync_len = 0U;
+}
+
+static bool startup_sync_waiting_for_tx(const struct h4_data *h4)
+{
+	return h4->rx.syncing && !h4->rx.reset_written;
+}
+
+static void startup_sync_tx_start(struct h4_data *h4)
+{
+	if (startup_sync_waiting_for_tx(h4)) {
+		const struct net_buf *buf = h4->tx.buf;
+
+		/* Cancel startup sync before sending a non-Reset first packet
+		 * so the normal RX path can handle its response.
+		 */
+		h4->rx.syncing = buf->len == 1U + sizeof(struct bt_hci_cmd_hdr) &&
+				 buf->data[0] == BT_HCI_H4_CMD &&
+				 sys_get_le16(&buf->data[1]) == BT_HCI_OP_RESET &&
+				 buf->data[1U + offsetof(struct bt_hci_cmd_hdr, param_len)] == 0U;
+	}
+}
+
+static void startup_sync_tx_done(struct h4_data *h4)
+{
+	if (startup_sync_waiting_for_tx(h4)) {
+		h4->rx.reset_written = true;
+	}
+}
+
+static bool startup_sync_rx(struct h4_data *h4, const struct device *uart)
+{
+	/* A single RX-ready notification can cover multiple bytes. */
+	while (h4->rx.syncing) {
+		uint8_t byte;
+
+		if (uart_fifo_read(uart, &byte, 1) != 1) {
+			return true;
+		}
+
+		/* Discard input until the UART has accepted the full Reset command. */
+		if (!h4->rx.reset_written) {
+			continue;
+		}
+
+		/* Keep a sliding window so the response can start at any byte. */
+		if (h4->rx.sync_len == sizeof(h4->rx.sync_buf)) {
+			(void)memmove(h4->rx.sync_buf, h4->rx.sync_buf + 1,
+				      sizeof(h4->rx.sync_buf) - 1U);
+			h4->rx.sync_len--;
+		}
+		h4->rx.sync_buf[h4->rx.sync_len] = byte;
+		h4->rx.sync_len++;
+
+		/* Reset Command Complete: H:4 type, event code, parameter length,
+		 * command credits, and opcode (little-endian). Normal RX reads the
+		 * status byte.
+		 */
+		if (h4->rx.sync_len == sizeof(h4->rx.sync_buf) &&
+		    h4->rx.sync_buf[0] == BT_HCI_H4_EVT &&
+		    h4->rx.sync_buf[1] == BT_HCI_EVT_CMD_COMPLETE &&
+		    h4->rx.sync_buf[2] == sizeof(struct bt_hci_evt_cmd_complete) +
+					  sizeof(struct bt_hci_evt_cc_status) &&
+		    sys_get_le16(&h4->rx.sync_buf[4]) == BT_HCI_OP_RESET) {
+			h4->rx.syncing = false;
+			h4->rx.type = BT_HCI_H4_EVT;
+			(void)memcpy(h4->rx.hdr, h4->rx.sync_buf + 1,
+				     H4_RESET_COMPLETE_HDR_SIZE);
+			h4->rx.hdr_len = H4_RESET_COMPLETE_HDR_SIZE;
+			h4->rx.remaining = sizeof(struct bt_hci_evt_cc_status);
+			h4->rx.have_hdr = true;
+		}
+	}
+
+	return false;
+}
+#else
+static void startup_sync_init(struct h4_data *h4, const struct h4_config *cfg)
+{
+	ARG_UNUSED(h4);
+	ARG_UNUSED(cfg);
+}
+
+static bool startup_sync_waiting_for_tx(const struct h4_data *h4)
+{
+	ARG_UNUSED(h4);
+
+	return false;
+}
+
+static void startup_sync_tx_start(struct h4_data *h4)
+{
+	ARG_UNUSED(h4);
+}
+
+static void startup_sync_tx_done(struct h4_data *h4)
+{
+	ARG_UNUSED(h4);
+}
+
+static bool startup_sync_rx(struct h4_data *h4, const struct device *uart)
+{
+	ARG_UNUSED(h4);
+	ARG_UNUSED(uart);
+
+	return false;
+}
+#endif
+
 static inline void process_tx(const struct device *dev)
 {
 	const struct h4_config *cfg = dev->config;
@@ -500,6 +632,8 @@ static inline void process_tx(const struct device *dev)
 			uart_irq_tx_disable(cfg->uart);
 			return;
 		}
+
+		startup_sync_tx_start(h4);
 	}
 
 	bytes = uart_fifo_fill(cfg->uart, h4->tx.buf->data, h4->tx.buf->len);
@@ -512,6 +646,8 @@ static inline void process_tx(const struct device *dev)
 	if (h4->tx.buf->len) {
 		return;
 	}
+
+	startup_sync_tx_done(h4);
 
 	h4->tx.type = BT_HCI_H4_NONE;
 	net_buf_unref(h4->tx.buf);
@@ -546,6 +682,10 @@ static inline void process_rx(const struct device *dev)
 		h4->rx.remaining, h4->rx.discard, h4->rx.have_hdr, h4->rx.buf,
 		h4->rx.buf ? h4->rx.buf->len : 0);
 
+	if (startup_sync_rx(h4, cfg->uart)) {
+		return;
+	}
+
 	if (h4->rx.discard) {
 		h4->rx.discard -= h4_discard(cfg->uart, h4->rx.discard);
 		return;
@@ -574,6 +714,11 @@ static void bt_uart_isr(const struct device *uart, void *user_data)
 
 		if (uart_irq_is_pending(uart) <= 0) {
 			break;
+		}
+
+		/* Drain pending RX before sending HCI Reset. */
+		if (startup_sync_waiting_for_tx(dev->data) && uart_irq_rx_ready(uart)) {
+			process_rx(dev);
 		}
 
 		if (uart_irq_tx_ready(uart)) {
@@ -711,6 +856,8 @@ static int h4_open(const struct device *dev)
 	bt_hci_lockstep_reset(&h4->lockstep);
 #endif
 
+	startup_sync_init(h4, cfg);
+
 	tid = k_thread_create(cfg->rx_thread, cfg->rx_thread_stack,
 			      cfg->rx_thread_stack_size,
 			      rx_thread, (void *)dev, NULL, NULL,
@@ -824,6 +971,8 @@ static DEVICE_API(bt_hci, h4_driver_api) = {
 		.rx_thread_stack = rx_thread_stack_##inst, \
 		.rx_thread_stack_size = K_KERNEL_STACK_SIZEOF(rx_thread_stack_##inst), \
 		.rx_thread = &rx_thread_##inst, \
+		IF_ENABLED(CONFIG_BT_H4_STARTUP_SYNC, \
+			   (.startup_sync = DT_INST_PROP(inst, bt_hci_h4_startup_sync),)) \
 		COND_CODE_1(DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios), \
 			(.reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}), \
 			.reset_ms = DT_INST_PROP_OR(inst, reset_assert_duration_ms, 0), \
