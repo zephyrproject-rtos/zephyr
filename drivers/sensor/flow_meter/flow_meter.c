@@ -123,6 +123,8 @@ static uint64_t read_counter_64(const atomic_t *low, const atomic_t *high)
 
 static int flow_meter_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct flow_meter_data *data = dev->data;
 	int64_t now_ms = k_uptime_get();
 
@@ -157,6 +159,8 @@ static int flow_meter_sample_fetch(const struct device *dev, enum sensor_channel
 static int flow_meter_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flow_meter_data *data = dev->data;
 
 	switch ((int)chan) {
@@ -177,6 +181,8 @@ static int flow_meter_channel_get(const struct device *dev, enum sensor_channel 
 static int flow_meter_attr_set(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct flow_meter_data *data = dev->data;
 
 	switch ((int)attr) {
@@ -238,6 +244,8 @@ static int flow_meter_attr_set(const struct device *dev, enum sensor_channel cha
 static int flow_meter_attr_get(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct flow_meter_data *data = dev->data;
 
 	switch ((int)attr) {
@@ -266,6 +274,8 @@ static int flow_meter_attr_get(const struct device *dev, enum sensor_channel cha
 static int flow_meter_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct flow_meter_data *data = dev->data;
 
 	if (trig->type == SENSOR_TRIG_THRESHOLD && trig->chan == SENSOR_CHAN_VOLUME) {
