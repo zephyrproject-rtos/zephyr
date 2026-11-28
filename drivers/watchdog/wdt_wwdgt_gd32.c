@@ -135,6 +135,8 @@ static int gd32_wwdgt_disable(const struct device *dev)
 static int gd32_wwdgt_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t prescaler = 0U;
 	uint32_t counter = 0U;
 	uint32_t window = 0U;
@@ -161,6 +163,8 @@ static int gd32_wwdgt_install_timeout(const struct device *dev,
 
 static int gd32_wwdgt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gd32_wwdgt_data *data = dev->data;
 
 	ARG_UNUSED(channel_id);
@@ -172,6 +176,8 @@ static int gd32_wwdgt_feed(const struct device *dev, int channel_id)
 
 static void gd32_wwdgt_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gd32_wwdgt_data *data = dev->data;
 
 	if (wwdgt_flag_get() != 0) {
@@ -201,6 +207,8 @@ static DEVICE_API(wdt, wwdgt_gd32_api) = {
 
 static int gd32_wwdgt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_wwdgt_config *config = dev->config;
 
 	(void)clock_control_on(GD32_CLOCK_CONTROLLER,
