@@ -283,6 +283,8 @@ static int wdt_max42500_set_up_voltage_monitors(const struct device *dev)
 
 static int wdt_max42500_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_max42500_dev_data *data = dev->data;
 	int r;
 
@@ -315,6 +317,8 @@ static int wdt_max42500_setup(const struct device *dev, uint8_t options)
 
 static int wdt_max42500_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int r;
 
 	r = wdt_max42500_is_enabled(dev);
@@ -348,6 +352,8 @@ static uint32_t wdt_max42500_timeout_to_period(uint32_t t_wdclk, uint32_t timeou
 
 static int wdt_max42500_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_max42500_dev_data *data = dev->data;
 	const struct wdt_max42500_dev_config *dev_cfg = dev->config;
 	int r;
@@ -425,6 +431,8 @@ static int wdt_max42500_get_challenge_response(const struct device *dev, uint8_t
 
 static int wdt_max42500_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_max42500_dev_config *cfg = dev->config;
 	struct wdt_max42500_dev_data *data = dev->data;
 	int r;
@@ -481,6 +489,8 @@ static DEVICE_API(wdt, wdt_max42500_api) = {
 
 static int wdt_max42500_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_max42500_dev_config *cfg = dev->config;
 	struct wdt_max42500_dev_data *data = dev->data;
 	int r;

@@ -52,6 +52,8 @@ static int wdt_max32_calculate_timeout(uint32_t timeout, uint32_t clock_src)
 
 static int wdt_max32_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_wdt_config *cfg = dev->config;
 
 	if (!(cfg->regs->ctrl & WRAP_MXC_F_WDT_CTRL_EN)) {
@@ -64,6 +66,8 @@ static int wdt_max32_disable(const struct device *dev)
 
 static int wdt_max32_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(channel_id);
 	const struct max32_wdt_config *cfg = dev->config;
 
@@ -73,6 +77,8 @@ static int wdt_max32_feed(const struct device *dev, int channel_id)
 
 static int wdt_max32_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_wdt_config *cfg = dev->config;
 
 	if (cfg->regs->ctrl & WRAP_MXC_F_WDT_CTRL_EN) {
@@ -90,6 +96,8 @@ static int wdt_max32_setup(const struct device *dev, uint8_t options)
 
 static int wdt_max32_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct max32_wdt_config *dev_cfg = dev->config;
 	struct max32_wdt_data *data = dev->data;
@@ -202,6 +210,9 @@ static int wdt_max32_install_timeout(const struct device *dev, const struct wdt_
 static void wdt_max32_isr(const void *param)
 {
 	const struct device *dev = (const struct device *)param;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_wdt_config *cfg = dev->config;
 	struct max32_wdt_data *data = dev->data;
 
@@ -214,6 +225,8 @@ static void wdt_max32_isr(const void *param)
 
 static int wdt_max32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct max32_wdt_config *cfg = dev->config;
 	mxc_wdt_regs_t *regs = cfg->regs;
