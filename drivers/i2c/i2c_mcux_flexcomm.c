@@ -75,6 +75,8 @@ struct mcux_flexcomm_data {
 static int mcux_flexcomm_configure(const struct device *dev,
 				   uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	I2C_Type *base = config->base;
@@ -172,6 +174,8 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 				  struct i2c_msg *msgs,
 				  uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	I2C_Type *base = config->base;
@@ -268,6 +272,8 @@ static int mcux_flexcomm_bitbang_get_sda(void *io_context)
 
 static int mcux_flexcomm_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	struct i2c_bitbang bitbang_ctx;
@@ -505,6 +511,8 @@ static int mcux_flexcomm_setup_target_config(const struct device *dev)
 int mcux_flexcomm_target_register(const struct device *dev,
 			     struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	struct mcux_flexcomm_target_data *target;
@@ -545,6 +553,8 @@ int mcux_flexcomm_target_register(const struct device *dev,
 int mcux_flexcomm_target_unregister(const struct device *dev,
 			       struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	struct mcux_flexcomm_target_data *target;
@@ -580,6 +590,8 @@ int mcux_flexcomm_target_unregister(const struct device *dev,
 
 static void mcux_flexcomm_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	I2C_Type *base = config->base;
@@ -690,6 +702,8 @@ static int i2c_mcux_flexcomm_pm_action(const struct device *dev, enum pm_device_
 
 static int mcux_flexcomm_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_flexcomm_data *data = dev->data;
 
 	k_sem_init(&data->lock, 1, 1);

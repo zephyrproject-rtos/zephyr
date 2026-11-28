@@ -31,6 +31,8 @@ static void lpc11u6x_i2c_set_bus_speed(const struct lpc11u6x_i2c_config *cfg,
 static int lpc11u6x_i2c_configure(const struct device *dev,
 				  uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc11u6x_i2c_config *cfg = dev->config;
 	struct lpc11u6x_i2c_data *data = dev->data;
 	uint32_t speed;
@@ -75,6 +77,8 @@ static int lpc11u6x_i2c_transfer(const struct device *dev,
 				 struct i2c_msg *msgs,
 				 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc11u6x_i2c_config *cfg = dev->config;
 	struct lpc11u6x_i2c_data *data = dev->data;
 	int ret = 0;
@@ -114,6 +118,8 @@ static int lpc11u6x_i2c_transfer(const struct device *dev,
 static int lpc11u6x_i2c_target_register(const struct device *dev,
 					struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc11u6x_i2c_config *dev_cfg = dev->config;
 	struct lpc11u6x_i2c_data *data = dev->data;
 	int ret = 0;
@@ -148,6 +154,8 @@ exit:
 static int lpc11u6x_i2c_target_unregister(const struct device *dev,
 					  struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc11u6x_i2c_config *dev_cfg = dev->config;
 	struct lpc11u6x_i2c_data *data = dev->data;
 
@@ -168,6 +176,8 @@ static int lpc11u6x_i2c_target_unregister(const struct device *dev,
 
 static void lpc11u6x_i2c_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc11u6x_i2c_data *data = dev->data;
 	struct lpc11u6x_i2c_regs *i2c = DEV_BASE(dev);
 	struct lpc11u6x_i2c_current_transfer *transfer = &data->transfer;
@@ -302,6 +312,8 @@ static void lpc11u6x_i2c_isr(const struct device *dev)
 
 static int lpc11u6x_i2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc11u6x_i2c_config *cfg = dev->config;
 	struct lpc11u6x_i2c_data *data = dev->data;
 	int err;

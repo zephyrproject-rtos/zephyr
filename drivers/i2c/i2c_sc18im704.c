@@ -90,6 +90,8 @@ int sc18im704_transfer(const struct device *dev,
 
 static int i2c_sc18im_configure(const struct device *dev, uint32_t config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sc18im_data *data = dev->data;
 
 	if (!(I2C_MODE_CONTROLLER & config)) {
@@ -135,6 +137,8 @@ static int i2c_sc18im_configure(const struct device *dev, uint32_t config)
 
 static int i2c_sc18im_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sc18im_data *data = dev->data;
 
 	*config = data->i2c_config;
@@ -194,6 +198,8 @@ static int i2c_sc18im_transfer(const struct device *dev,
 			       struct i2c_msg *msgs,
 			       uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	ret = sc18im704_claim(dev);
@@ -230,6 +236,8 @@ static int i2c_sc18im_transfer(const struct device *dev,
 
 static int i2c_sc18im_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sc18im_config *cfg = dev->config;
 	struct i2c_sc18im_data *data = dev->data;
 	int ret;
