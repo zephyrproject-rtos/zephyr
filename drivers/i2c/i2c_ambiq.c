@@ -96,6 +96,8 @@ static void i2c_ambiq_callback(void *callback_ctxt, uint32_t status)
 
 static void i2c_ambiq_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t ui32Status;
 	struct i2c_ambiq_data *data = dev->data;
 
@@ -214,6 +216,8 @@ static int i2c_ambiq_write(const struct device *dev, struct i2c_msg *hdr_msg,
 
 static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ambiq_data *data = dev->data;
 
 	if (!(I2C_MODE_CONTROLLER & dev_config)) {
@@ -242,6 +246,8 @@ static int i2c_ambiq_configure(const struct device *dev, uint32_t dev_config)
 static int i2c_ambiq_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			      uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ambiq_data *data = dev->data;
 	int ret = 0;
 
@@ -301,6 +307,8 @@ static int i2c_ambiq_bitbang_get_sda(void *io_context)
 
 static int i2c_ambiq_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ambiq_config *config = dev->config;
 	struct i2c_ambiq_data *data = dev->data;
 	struct i2c_bitbang bitbang_ctx;
@@ -363,6 +371,8 @@ restore:
 
 static int i2c_ambiq_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ambiq_data *data = dev->data;
 	const struct i2c_ambiq_config *config = dev->config;
 	uint32_t bitrate_cfg = i2c_map_dt_bitrate(config->bitrate);
