@@ -167,6 +167,8 @@ static void icm20689_submit_one_shot(const struct device *dev, struct rtio_iodev
 
 void icm20689_submit(const struct device *sensor, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(sensor, invensense_icm20689);
+
 	const struct sensor_read_config *read_cfg = iodev_sqe->sqe.iodev->data;
 
 	ARG_UNUSED(sensor);

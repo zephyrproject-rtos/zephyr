@@ -20,6 +20,8 @@ int mpu9250_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_mpu9250);
+
 	struct mpu9250_data *drv_data = dev->data;
 	const struct mpu9250_config *cfg = dev->config;
 	int ret;

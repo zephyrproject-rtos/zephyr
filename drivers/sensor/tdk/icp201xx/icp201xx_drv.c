@@ -109,6 +109,8 @@ void inv_icp201xx_app_warmup(inv_icp201xx_t *icp_device, icp201xx_op_mode_t op_m
 static int icp201xx_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icp201xx);
+
 	int err = 0;
 	struct icp201xx_data *data = (struct icp201xx_data *)dev->data;
 
@@ -153,6 +155,8 @@ static int icp201xx_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int icp201xx_sample_fetch(const struct device *dev, const enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icp201xx);
+
 	struct icp201xx_data *data = (struct icp201xx_data *)dev->data;
 	uint8_t fifo_packets;
 	uint8_t fifo_data[6];
@@ -212,6 +216,8 @@ static void icp201xx_convert_temperature(struct sensor_value *val, int32_t raw_v
 static int icp201xx_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icp201xx);
+
 	struct icp201xx_data *data = (struct icp201xx_data *)dev->data;
 
 	if (!(chan == SENSOR_CHAN_AMBIENT_TEMP || chan == SENSOR_CHAN_PRESS ||
@@ -279,6 +285,8 @@ static int icp201xx_set_drive_strength(const struct device *dev, uint8_t drive)
 
 static int icp201xx_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icp201xx);
+
 	struct icp201xx_data *data = (struct icp201xx_data *)dev->data;
 	struct icp201xx_config *config = (struct icp201xx_config *)dev->config;
 	inv_icp201xx_serif_t icp_serif;

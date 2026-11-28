@@ -18,6 +18,8 @@ LOG_MODULE_DECLARE(ICM20948, CONFIG_SENSOR_LOG_LEVEL);
 int icm20948_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm20948);
+
 	const struct icm20948_config *cfg = dev->config;
 	struct icm20948_data *data = dev->data;
 	uint8_t status;
