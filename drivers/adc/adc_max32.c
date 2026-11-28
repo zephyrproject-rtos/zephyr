@@ -264,6 +264,7 @@ void adc_max32_submit_stream(const struct device *dev, struct rtio_iodev_sqe *io
 
 	if (rc < 0) {
 		LOG_ERR("Error starting conversion (%d)", rc);
+		rtio_iodev_sqe_err(iodev_sqe, rc);
 	}
 }
 
