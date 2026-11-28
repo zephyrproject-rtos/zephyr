@@ -196,6 +196,18 @@ void soc_prep_hook(void)
 {
 	uint32_t tmp;
 
+	/* __bflb_reset leaves the caches off, and z_prep_c() zeroes .bss and
+	 * copies .data before arch_cache_init(). Uncached, that code runs from
+	 * flash at about 10 us per byte: 2.4 s for 256 KB of .bss. Turn the
+	 * I-cache on first. Inline, because the cache API functions are in
+	 * RAM that is not copied yet.
+	 */
+	__asm__ volatile("th.icache.iall\n\t"
+			 "fence\n\t"
+			 "fence.i" ::: "memory");
+	__asm__ volatile("csrs 0x7C1, %0\n\t" /* MHCR.IE */
+			 "fence.i" :: "r"(1U) : "memory");
+
 	tmp = sys_read32(GLB_BASE + GLB_SRAM_CFG3_OFFSET);
 	tmp &= GLB_EM_SEL_UMSK;
 #if defined(CONFIG_BT_BFLB_BL61X)
