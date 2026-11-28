@@ -65,6 +65,8 @@ static int s9706_convert_channel_to_index(enum sensor_channel chan, enum s9706_c
 static int s9706_attr_set(const struct device *dev, enum sensor_channel chan,
 			  enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s9706_config *config = dev->config;
 	struct s9706_data *data = dev->data;
 
@@ -131,6 +133,8 @@ static int s9706_attr_set(const struct device *dev, enum sensor_channel chan,
 static int s9706_attr_get(const struct device *dev, enum sensor_channel chan,
 			  enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct s9706_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_ALL) {
@@ -163,6 +167,8 @@ static int s9706_attr_get(const struct device *dev, enum sensor_channel chan,
 
 static int s9706_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s9706_config *config = dev->config;
 	struct s9706_data *data = dev->data;
 	int ret;
@@ -229,6 +235,8 @@ static int s9706_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int s9706_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s9706_data *data = dev->data;
 	enum s9706_channel mapped_channel;
 	const int ret = s9706_convert_channel_to_index(chan, &mapped_channel);
@@ -249,6 +257,8 @@ static int s9706_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int s9706_sensor_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s9706_config *config = dev->config;
 	struct s9706_data *data = dev->data;
 	int ret;
