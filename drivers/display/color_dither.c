@@ -111,7 +111,10 @@ static int decode_pixel_rgb(const struct display_buffer_descriptor *desc,
 			    pixel_format_t pixel_format, const void *buf, uint32_t x,
 			    uint32_t y, struct color_dither_rgb *rgb)
 {
+#if defined(CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB565) ||                                           \
+	defined(CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB888)
 	uint32_t pixel_idx = y * desc->pitch + x;
+#endif
 
 	switch (pixel_format) {
 #ifdef CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB565

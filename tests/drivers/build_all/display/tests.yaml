@@ -11,6 +11,13 @@ tests:
       - native_sim/native/64
     depends_on: display
 
+  drivers.display.build.no_dither_rgb:
+    platform_allow:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB565=n
+      - CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB888=n
+
   drivers.display.build.pm:
     platform_allow:
       - native_sim
