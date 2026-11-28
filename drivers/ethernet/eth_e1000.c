@@ -189,6 +189,7 @@ static void e1000_isr(const struct device *ddev)
 	struct e1000_dev *dev = ddev->data;
 	uint32_t icr = ior32(dev, ICR); /* Cleared upon read */
 
+	icr &= ior32(dev, IMS);
 	icr &= ~(ICR_TXDW | ICR_TXQE);
 
 	if (icr & (ICR_RXO | ICR_RXDMT0 | ICR_RXT0)) {
