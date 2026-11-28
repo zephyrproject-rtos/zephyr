@@ -367,6 +367,8 @@ static int spi_rts5817_transceive(const struct device *dev, const struct spi_con
 				  const struct spi_buf_set *tx_bufs,
 				  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("%p, %p, %p", dev, tx_bufs, rx_bufs);
 
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
@@ -378,6 +380,8 @@ static int spi_rts5817_transceive_async(const struct device *dev, const struct s
 					const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("%p, %p, %p, %p, %p", dev, tx_bufs, rx_bufs, cb, userdata);
 
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
@@ -386,6 +390,8 @@ static int spi_rts5817_transceive_async(const struct device *dev, const struct s
 
 static int spi_rts5817_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_rts5817_data *data = dev->data;
 
 	if (!spi_context_configured(&data->ctx, config)) {
@@ -399,6 +405,8 @@ static int spi_rts5817_release(const struct device *dev, const struct spi_config
 
 void spi_rts5817_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_rts5817_config *cfg = dev->config;
 	struct spi_rts5817_data *data = dev->data;
 	uint32_t int_status;
@@ -446,6 +454,8 @@ static DEVICE_API(spi, rts5817_spi_api) = {
 
 static int spi_rts5817_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_rts5817_config *cfg = dev->config;
 	struct spi_rts5817_data *data = dev->data;
 	int err;
