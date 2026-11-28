@@ -22,6 +22,8 @@ struct xmc4xxx_temp_data {
 
 static int xmc4xxx_temp_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xmc4xxx_temp_data *data = dev->data;
 	int32_t val;
 	int ret;
@@ -48,6 +50,8 @@ static int xmc4xxx_temp_sample_fetch(const struct device *dev, enum sensor_chann
 static int xmc4xxx_temp_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xmc4xxx_temp_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
