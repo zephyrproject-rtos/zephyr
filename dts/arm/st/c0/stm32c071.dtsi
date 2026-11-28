@@ -21,7 +21,7 @@
 		compatible = "st,stm32c071", "st,stm32c0", "simple-bus";
 
 		usb: usb@40005c00 {
-			compatible = "st,stm32-usb";
+			compatible = "st,stm32-usb-drd", "st,stm32-usb";
 			reg = <0x40005c00 0x400>;
 			interrupts = <8 0>;
 			interrupt-names = "usb";

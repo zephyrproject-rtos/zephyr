@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Hamza Bahri
+# SPDX-License-Identifier: Apache-2.0
+
+title: STM32 USB dual-role controller
+
+description: |
+  STM32 USB controller with support for Host and Device mode
+
+compatible: "st,stm32-usb-drd"
+
+include: st,stm32-usb.yaml
