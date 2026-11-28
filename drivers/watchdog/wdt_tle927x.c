@@ -44,6 +44,8 @@ static int wdt_tle927x_trigger(const struct device *dev)
 
 static int wdt_tle927x_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const uint16_t period_ms[] = {10U, 20U, 50U, 100U, 200U, 500U, 1000U};
 	const struct wdt_tle927x_config *config = dev->config;
 	struct wdt_tle927x_data *data = dev->data;
@@ -94,6 +96,8 @@ static int wdt_tle927x_install_timeout(const struct device *dev, const struct wd
 
 static int wdt_tle927x_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_tle927x_data *data = dev->data;
 	int ret;
 
@@ -128,6 +132,8 @@ static int wdt_tle927x_disable(const struct device *dev)
 
 static int wdt_tle927x_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_tle927x_data *data = dev->data;
 
 	if ((channel_id != WDT_TLE927X_PRIMARY_CHANNEL) ||
@@ -147,6 +153,8 @@ static DEVICE_API(wdt, wdt_tle927x_api) = {
 
 static int wdt_tle927x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_tle927x_config *config = dev->config;
 
 	if (!device_is_ready(config->parent)) {
