@@ -2302,3 +2302,41 @@ def test_testplan_required_shields_features(required_shields, expected_features)
     instance.platform.supported = ['gpio']
 
     assert testplan._effective_supported_features(instance) == expected_features
+
+
+@pytest.mark.parametrize(
+    ('required_shields', 'platform_name', 'expected_filtered'),
+    [
+        ([], 'board1@rev1/soc1', False),
+        (['unknown_shield'], 'board1@rev1/soc1', False),
+        (['shield1'], 'board1@rev1/soc1', False),
+        (['shield1'], 'board1@rev2/soc1', False),
+        (['shield2'], 'board1@rev1/soc1', True),
+        (['shield1', 'shield2'], 'board1@rev1/soc1', True),
+        (['shield3'], 'board1@rev1/soc1', False),
+        (['shield4'], 'board1@rev1/soc1', True),
+        (['shield4'], 'board1@rev2/soc1', False),
+    ],
+    ids=['no shield', 'unknown shield', 'supported board alias', 'supported board revision',
+         'unsupported board', 'one unsupported shield', 'no supported_boards',
+         'unsupported board revision', 'supported board with revision'],
+)
+def test_testplan_required_shields_boards(required_shields, platform_name, expected_filtered):
+    testplan = TestPlan(env=mock_twister_env())
+    testplan.shields = {
+        'shield1': mock.Mock(supported_boards=['board1/soc1']),
+        'shield2': mock.Mock(supported_boards=['board2/soc2']),
+        'shield3': mock.Mock(supported_boards=None),
+        'shield4': mock.Mock(supported_boards=['board1@rev2/soc1']),
+    }
+    for name, shield in testplan.shields.items():
+        shield.name = name
+    instance = mock.Mock(required_shields=required_shields)
+    # rev1 is the default revision, so only it has the alias without revision
+    instance.platform.name = platform_name
+    instance.platform.aliases = [platform_name]
+    if platform_name == 'board1@rev1/soc1':
+        instance.platform.aliases.append('board1/soc1')
+
+    testplan._validate_required_shields(instance)
+    assert instance.add_filter.called == expected_filtered
