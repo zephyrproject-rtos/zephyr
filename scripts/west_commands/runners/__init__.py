@@ -70,6 +70,7 @@ _names = [
     'rtsflash',
     'sftool',
     'silabs_commander',
+    'smpmgr',
     'spi_burn',
     'spsdk',
     'stlink_gdbserver',
