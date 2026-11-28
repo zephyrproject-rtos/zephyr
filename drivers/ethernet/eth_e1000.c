@@ -102,7 +102,7 @@ static int e1000_tx(struct e1000_dev *dev, void *buf, size_t len)
 {
 	hexdump(buf, len, "%zu byte(s)", len);
 
-	dev->tx[dev->next_tx_desc].addr = POINTER_TO_INT(buf);
+	dev->tx[dev->next_tx_desc].addr = POINTER_TO_UINT(buf);
 	dev->tx[dev->next_tx_desc].len = len;
 	dev->tx[dev->next_tx_desc].cmd = TDESC_EOP | TDESC_RS;
 	dev->tx[dev->next_tx_desc].sta = 0;
@@ -241,7 +241,7 @@ int e1000_probe(const struct device *ddev)
 	/* Setup RX descriptors */
 
 	for (int i = 0; i < CONFIG_ETH_E1000_RX_QUEUE_SIZE; i++) {
-		dev->rx[i].addr = POINTER_TO_INT(dev->rxb[i]);
+		dev->rx[i].addr = POINTER_TO_UINT(dev->rxb[i]);
 		dev->rx[i].len = sizeof(dev->rxb[i]);
 	}
 
