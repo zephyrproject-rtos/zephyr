@@ -2363,3 +2363,77 @@ def test_testplan_required_shields_features(required_shields, expected_features)
     instance.platform.supported = ['gpio']
 
     assert testplan._effective_supported_features(instance) == expected_features
+
+
+@pytest.mark.parametrize(
+    ('required_shields', 'platform_name', 'expected_filtered'),
+    [
+        ([], 'board1@rev1/soc1', False),
+        (['unknown_shield'], 'board1@rev1/soc1', False),
+        (['shield1'], 'board1@rev1/soc1', False),
+        (['shield1'], 'board1@rev2/soc1', False),
+        (['shield2'], 'board1@rev1/soc1', True),
+        (['shield1', 'shield2'], 'board1@rev1/soc1', True),
+        (['shield3'], 'board1@rev1/soc1', False),
+        (['shield4'], 'board1@rev1/soc1', True),
+        (['shield4'], 'board1@rev2/soc1', False),
+    ],
+    ids=['no shield', 'unknown shield', 'supported board alias', 'supported board revision',
+         'unsupported board', 'one unsupported shield', 'no supported_boards',
+         'unsupported board revision', 'supported board with revision'],
+)
+def test_testplan_required_shields_boards(required_shields, platform_name, expected_filtered):
+    testplan = TestPlan(env=mock_twister_env())
+    testplan.shields = {
+        'shield1': mock.Mock(supported_boards=['board1/soc1']),
+        'shield2': mock.Mock(supported_boards=['board2/soc2']),
+        'shield3': mock.Mock(supported_boards=None),
+        'shield4': mock.Mock(supported_boards=['board1@rev2/soc1']),
+    }
+    for name, shield in testplan.shields.items():
+        shield.name = name
+    instance = mock.Mock(required_shields=required_shields)
+    # rev1 is the default revision, so only it has the alias without revision
+    instance.platform.name = platform_name
+    instance.platform.aliases = [platform_name]
+    if platform_name == 'board1@rev1/soc1':
+        instance.platform.aliases.append('board1/soc1')
+
+    testplan._validate_required_shields(instance)
+    assert instance.add_filter.called == expected_filtered
+
+
+@pytest.mark.parametrize(
+    ('platform', 'force_platform', 'expected_filtered'),
+    [
+        (['demo_board_2/unit_testing'], False, True),
+        (['demo_board_2/unit_testing'], True, False),
+    ],
+    ids=['platform', 'forced platform'],
+)
+def test_apply_filters_required_shields_force_platform(
+    class_testplan, all_testsuites_dict, platforms_list, platform, force_platform,
+    expected_filtered
+):
+    plan = class_testplan
+    plan.platforms = platforms_list
+    plan.platform_names = [p.name for p in platforms_list]
+    plan.testsuites = all_testsuites_dict
+    plan.options.platform = platform
+    plan.options.force_platform = force_platform
+    shield = mock.Mock(supported_boards=['other_board/other_soc'], supported_features=None)
+    shield.name = 'shield1'
+    plan.shields = {'shield1': shield}
+    for testsuite in plan.testsuites.values():
+        testsuite.extra_args = ['SHIELD=shield1']
+
+    plan.apply_filters()
+
+    reason = "Shield 'shield1' does not support platform 'demo_board_2/unit_testing'"
+    instances = [
+        i for i in plan.instances.values() if i.platform.name == 'demo_board_2/unit_testing'
+    ]
+    assert instances
+    assert all(
+        any(f['reason'] == reason for f in i.filters) == expected_filtered for i in instances
+    )

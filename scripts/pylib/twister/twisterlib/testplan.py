@@ -996,6 +996,19 @@ class TestPlan:
                 effective.update(feature.split(":"))
         return effective
 
+    def _validate_required_shields(self, instance: TestInstance) -> None:
+        """Filter the instance out if a required shield does not support its platform."""
+        targets = {instance.platform.name, *instance.platform.aliases}
+        # A board target listed without revision applies to all board revisions
+        targets.update(re.sub(r"@[^/]+", "", target) for target in list(targets))
+        for shield in self._get_required_shields(instance):
+            if shield.supported_boards and not targets.intersection(shield.supported_boards):
+                instance.add_filter(
+                    f"Shield '{shield.name}' does not support platform "
+                    f"'{instance.platform.name}'",
+                    Filters.PLATFORM
+                )
+
     def apply_filters(self, **kwargs):
 
         platform_filter = self.options.platform
@@ -1339,6 +1352,9 @@ class TestPlan:
                             "No robot support for the selected platform",
                             Filters.SKIP
                         )
+
+                if not (platform_filter and force_platform):
+                    self._validate_required_shields(instance)
 
                 if ts.depends_on:
                     effective_supported = self._effective_supported_features(instance)
