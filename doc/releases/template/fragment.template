@@ -3,7 +3,8 @@
   SPDX-License-Identifier: CC-BY-4.0
 
 ..
-  Copy this file to doc/releases/draft/fragments/<descriptive-name>.rst and fill it in.
+  Create a fragment with: west release fragment new
+  or copy this file to doc/releases/draft/fragments/<descriptive-name>.rst and fill it in.
 
   ::area:: must name an area in MAINTAINERS.yml, or "Tree-wide changes" for a change that affects
   applications across the tree.
@@ -22,7 +23,7 @@
   reStructuredText: paragraphs, lists and code-block directives are all allowed, section
   headings are not.
 
-  Validate with: scripts/release/release_fragments.py fragment check
+  Validate with: west release fragment check
 
 ::area:: Component
 ::pr:: 12345

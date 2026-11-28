@@ -19,6 +19,7 @@ RELEASES_DIR = ZEPHYR_BASE / "doc" / "releases"
 DRAFT_DIR = RELEASES_DIR / "draft"
 FRAGMENTS_DIR = DRAFT_DIR / "fragments"
 TEMPLATE_DIR = RELEASES_DIR / "template"
+FRAGMENT_TEMPLATE = TEMPLATE_DIR / "fragment.template"
 MAINTAINERS_FILE = ZEPHYR_BASE / "MAINTAINERS.yml"
 SECTIONS_FILE = RELEASES_DIR / "sections.yml"
 INVENTORY_SCRIPT = ZEPHYR_BASE / "scripts" / "release" / "gen_change_inventory.py"
@@ -36,6 +37,7 @@ META_TAGS = ("area", "pr")
 DIRECTIVE = ".. release-fragments::"
 BLANK = ("", None, 0)
 
+FRAGMENT_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 TAG_PATTERN = re.compile(r"^::\s*([\w-]+)\s*::", re.MULTILINE)
 PR_PATTERN = re.compile(r"#?(\d+)")
 NON_PARAGRAPH = re.compile(r"\s|\.\.|[*+-]\s|#\.\s|\d+\.\s|[=+|]|:[^:`\s][^:`]*:(\s|$)")
@@ -317,11 +319,147 @@ def cmd_check(args):
     return 1 if problems else 0
 
 
+def new_fragment(area, prs):
+    blocks = read_blocks(FRAGMENT_TEMPLATE)
+    lines = [f"::area:: {area}", f"::pr:: {', '.join(prs)}".rstrip()]
+    for document in DOCUMENTS:
+        lines += ["", f"::{document}::", blocks[document][0]]
+    return "\n".join(lines) + "\n"
+
+
 def parse_prs(text):
     prs = text.replace(",", " ").split()
     if not all(PR_PATTERN.fullmatch(pr) for pr in prs):
         raise ValueError(f"{text!r}: expected pull request numbers, e.g. 12345")
     return [PR_PATTERN.fullmatch(pr).group(1) for pr in prs]
+
+
+def ask(prompt, default=""):
+    answer = input(f"{prompt} [{default}]: " if default else f"{prompt}: ").strip()
+    return answer or default
+
+
+def enable_completion(words):
+    try:
+        import readline
+    except ImportError:
+        return
+
+    def complete(text, state):
+        found = [word for word in words if word.casefold().startswith(text.casefold())]
+        return found[state] if state < len(found) else None
+
+    readline.set_completer(complete)
+    readline.set_completer_delims("")
+    if "libedit" in (readline.__doc__ or ""):
+        readline.parse_and_bind("bind ^I rl_complete")
+    else:
+        readline.parse_and_bind("tab: complete")
+
+
+def matching_areas(query, areas):
+    query = query.casefold()
+    found = [area for area in areas if query in area.casefold()]
+    return found or difflib.get_close_matches(query, areas, n=10, cutoff=0.5)
+
+
+def ask_area(areas):
+    areas = sorted(areas, key=str.casefold)
+    enable_completion(areas)
+    query = ask("Area (Tab completes; part of a name lists the matches)")
+    while True:
+        if query in areas:
+            return query
+        found = matching_areas(query, areas) if query else []
+        if len(found) == 1:
+            print(f"area: {found[0]}")
+            return found[0]
+        if not found:
+            query = ask("No matching area, search again")
+            continue
+        for number, area in enumerate(found[:20], 1):
+            print(f"  {number:2}. {area}")
+        if len(found) > 20:
+            print(f"  ... {len(found) - 20} more, narrow the search")
+        query = ask("Number, or search again")
+        if query.isdigit() and 1 <= int(query) <= min(len(found), 20):
+            return found[int(query) - 1]
+
+
+def ask_prs():
+    while True:
+        try:
+            return parse_prs(ask("Pull request number (empty if not open yet)"))
+        except ValueError as err:
+            print(err)
+
+
+def default_name(area, prs):
+    stem = "-".join([re.sub(r"[^a-z0-9]+", "-", area.casefold()).strip("-"), *prs])
+    name, counter = stem, 2
+    while (FRAGMENTS_DIR / f"{name}.rst").exists():
+        name, counter = f"{stem}-{counter}", counter + 1
+    return name
+
+
+def name_problem(name):
+    if not FRAGMENT_NAME.fullmatch(name):
+        return f"{name!r}: use lowercase letters, digits and dashes"
+    path = FRAGMENTS_DIR / f"{name}.rst"
+    if path.exists():
+        return f"{display_path(path)} already exists"
+    return None
+
+
+def ask_name(default):
+    while True:
+        name = ask("File name", default)
+        problem = name_problem(name)
+        if problem is None:
+            return name
+        print(problem)
+
+
+def fragments_for(prs):
+    found = []
+    for path in fragment_files(FRAGMENTS_DIR):
+        try:
+            text, _ = read_blocks(path).get("pr", ("", 1))
+            if set(parse_prs(text)) & set(prs):
+                found.append(path)
+        except ValueError:
+            continue
+    return found
+
+
+def cmd_new(args):
+    areas, sections = load_config()
+    if not sys.stdin.isatty():
+        raise ValueError("run in a terminal: the command asks for the area and pull request")
+    try:
+        area = ask_area(areas)
+        prs = ask_prs()
+        name = ask_name(default_name(area, prs))
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return 1
+
+    path = FRAGMENTS_DIR / f"{name}.rst"
+    placement = placement_of({"area": area, "path": path, "area_line": 1}, areas, sections)
+    same_pr = fragments_for(prs)
+    try:
+        with path.open("x", encoding="utf-8") as fragment:
+            fragment.write(new_fragment(area, prs))
+    except FileExistsError:
+        raise ValueError(f"{display_path(path)} already exists") from None
+
+    print(f"created {display_path(path)}, listed under {' / '.join(filter(None, placement))}")
+    for other in same_pr:
+        print(f"{display_path(other)} covers the same pull request: consider adding to it instead")
+    print("fill in the entries and delete the one you do not need")
+    if not prs:
+        print("fill in ::pr:: once the pull request is open")
+    return 0
 
 
 def cmd_render(args):
@@ -429,6 +567,7 @@ def main(argv=None, prog=None):
     fragment_commands = fragment.add_subparsers(dest="fragment_command", required=True)
     parsers = {}
     for group, name, func, help_text in (
+        (fragment_commands, "new", cmd_new, "create a fragment, asking for the details"),
         (fragment_commands, "check", cmd_check, "validate the fragments"),
         (commands, "render", cmd_render, "print the generated draft documents"),
         (commands, "inventory", cmd_inventory, "regenerate the draft change inventory"),
