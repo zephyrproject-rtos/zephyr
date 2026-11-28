@@ -230,7 +230,7 @@ endfunction()
    ExternalZephyrProject_Add(APPLICATION <name>
                              SOURCE_DIR <dir>
                              [BOARD <board> [BOARD_REVISION <revision>]]
-                             [APP_TYPE <MAIN|BOOTLOADER|FIRMWARE_LOADER>]
+                             [APP_TYPE <MAIN|BOOTLOADER|FIRMWARE_LOADER|FLASH_LOADER>]
                              [BUILD_ONLY <bool>]
    )
 
@@ -250,7 +250,7 @@ endfunction()
      Use ``<revision>`` of ``<board>`` for the application. Only valid if ``BOARD`` is also
      supplied.
 
-   ``APP_TYPE <MAIN|BOOTLOADER|FIRMWARE_LOADER>``
+   ``APP_TYPE <MAIN|BOOTLOADER|FIRMWARE_LOADER|FLASH_LOADER>``
      Application type.
 
      ``MAIN`` indicates this application is the main application, and where user defined settings
@@ -261,6 +261,8 @@ endfunction()
 
      ``FIRMWARE_LOADER`` indicates this application is a firmware loader image for MCUboot.
 
+     ``FLASH_LOADER`` indicates this application is a flash loader image to load in RAM.
+
    ``BUILD_ONLY <bool>``
      Mark the application as build-only. If ``<bool>`` evaluates to true, then this application
      will be excluded from flashing and debugging.
@@ -269,7 +271,7 @@ endfunction()
 
 #]=======================================================================]
 function(ExternalZephyrProject_Add)
-  set(app_types MAIN BOOTLOADER FIRMWARE_LOADER)
+  set(app_types MAIN BOOTLOADER FIRMWARE_LOADER FLASH_LOADER)
   cmake_parse_arguments(ZBUILD "" "APPLICATION;BOARD;BOARD_REVISION;SOURCE_DIR;APP_TYPE;BUILD_ONLY" "" ${ARGN})
 
   if(ZBUILD_UNPARSED_ARGUMENTS)

@@ -4,3 +4,4 @@
 
 rsource "bootloader/Kconfig"
 rsource "firmware_loader/Kconfig"
+rsource "flash_loader/Kconfig"
