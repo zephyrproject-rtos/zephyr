@@ -112,6 +112,8 @@ static int ms5607_get_measurement(const struct ms5607_config *config,
 static int ms5607_sample_fetch(const struct device *dev,
 			       enum sensor_channel channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ms5607_config *config = dev->config;
 	struct ms5607_data *data = dev->data;
 	int err;
@@ -143,6 +145,8 @@ static int ms5607_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ms5607_data *data = dev->data;
 
 	switch (chan) {
@@ -166,6 +170,8 @@ static int ms5607_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ms5607_data *data = dev->data;
 	uint8_t p_conv_cmd, t_conv_cmd, conv_delay;
 
@@ -228,6 +234,8 @@ static int ms5607_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int ms5607_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ms5607_config *const config = dev->config;
 	struct ms5607_data *data = dev->data;
 	struct sensor_value val;

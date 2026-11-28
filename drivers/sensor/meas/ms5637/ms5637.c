@@ -174,6 +174,8 @@ void ms5637_compensate(const struct ms5637_calibration *cal,
 
 static int ms5637_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ms5637_data *data = dev->data;
 	uint32_t adc_pressure;
 	uint32_t adc_temperature;
@@ -206,6 +208,8 @@ static int ms5637_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int ms5637_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ms5637_data *data = dev->data;
 
 	switch (chan) {
@@ -228,6 +232,8 @@ static int ms5637_channel_get(const struct device *dev, enum sensor_channel chan
 static int ms5637_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ms5637_data *data = dev->data;
 	uint8_t p_conv_cmd;
 	uint8_t t_conv_cmd;
@@ -297,6 +303,8 @@ static int ms5637_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int ms5637_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ms5637_config *cfg = dev->config;
 	struct ms5637_data *data = dev->data;
 	uint16_t prom[MS5637_PROM_WORD_COUNT];

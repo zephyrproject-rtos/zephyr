@@ -235,6 +235,8 @@ static int ms5637_validate_request(const struct sensor_read_config *cfg)
 
 void ms5637_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct ms5637_data *data = dev->data;
 	int ret;
