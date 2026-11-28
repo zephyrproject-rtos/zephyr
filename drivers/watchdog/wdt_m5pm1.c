@@ -38,6 +38,8 @@ struct wdt_m5pm1_data {
 
 static int wdt_m5pm1_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_m5pm1_config *config = dev->config;
 	struct wdt_m5pm1_data *data = dev->data;
 	int ret;
@@ -67,6 +69,8 @@ static int wdt_m5pm1_setup(const struct device *dev, uint8_t options)
 
 static int wdt_m5pm1_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_m5pm1_config *config = dev->config;
 	struct wdt_m5pm1_data *data = dev->data;
 	int ret;
@@ -85,6 +89,8 @@ static int wdt_m5pm1_disable(const struct device *dev)
 static int wdt_m5pm1_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_m5pm1_data *data = dev->data;
 	uint32_t seconds;
 
@@ -123,6 +129,8 @@ static int wdt_m5pm1_install_timeout(const struct device *dev,
 
 static int wdt_m5pm1_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_m5pm1_config *config = dev->config;
 	struct wdt_m5pm1_data *data = dev->data;
 
@@ -146,6 +154,8 @@ static DEVICE_API(wdt, wdt_m5pm1_api) = {
 
 static int wdt_m5pm1_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_m5pm1_config *config = dev->config;
 
 	if (!device_is_ready(config->mfd)) {
