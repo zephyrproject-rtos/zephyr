@@ -277,6 +277,8 @@ static int uart_npcx_tx_fifo_ready(const struct device *dev)
 
 static int uart_npcx_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	struct uart_npcx_data *data = dev->data;
@@ -300,6 +302,8 @@ static int uart_npcx_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 
 static int uart_npcx_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	unsigned int rx_bytes = 0U;
@@ -315,6 +319,8 @@ static int uart_npcx_fifo_read(const struct device *dev, uint8_t *rx_data, const
 
 static void uart_npcx_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	struct uart_npcx_data *data = dev->data;
@@ -331,6 +337,8 @@ static void uart_npcx_irq_tx_enable(const struct device *dev)
 
 static void uart_npcx_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	struct uart_npcx_data *data = dev->data;
@@ -359,11 +367,15 @@ static bool uart_npcx_irq_tx_is_enabled(const struct device *dev)
 
 static int uart_npcx_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_npcx_tx_fifo_ready(dev) && uart_npcx_irq_tx_is_enabled(dev);
 }
 
 static int uart_npcx_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -373,6 +385,8 @@ static int uart_npcx_irq_tx_complete(const struct device *dev)
 
 static void uart_npcx_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -385,6 +399,8 @@ static void uart_npcx_irq_rx_enable(const struct device *dev)
 
 static void uart_npcx_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -409,11 +425,15 @@ static bool uart_npcx_irq_rx_is_enabled(const struct device *dev)
 
 static int uart_npcx_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_npcx_rx_fifo_available(dev);
 }
 
 static void uart_npcx_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -422,6 +442,8 @@ static void uart_npcx_irq_err_enable(const struct device *dev)
 
 static void uart_npcx_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -430,6 +452,8 @@ static void uart_npcx_irq_err_disable(const struct device *dev)
 
 static int uart_npcx_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_npcx_irq_tx_ready(dev) ||
 	       (uart_npcx_irq_rx_ready(dev) && uart_npcx_irq_rx_is_enabled(dev));
 }
@@ -437,6 +461,8 @@ static int uart_npcx_irq_is_pending(const struct device *dev)
 static void uart_npcx_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_npcx_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -454,6 +480,8 @@ static void uart_npcx_irq_callback_set(const struct device *dev, uart_irq_callba
  */
 static int uart_npcx_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_npcx_fifo_read(dev, c, 1) ? 0 : -1;
 }
 
@@ -463,6 +491,8 @@ static int uart_npcx_poll_in(const struct device *dev, unsigned char *c)
  */
 static void uart_npcx_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	while (!uart_npcx_fifo_fill(dev, &c, 1)) {
 		continue;
 	}
@@ -476,6 +506,8 @@ static void uart_npcx_poll_out(const struct device *dev, unsigned char c)
  */
 static int uart_npcx_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -493,6 +525,8 @@ static int uart_npcx_poll_in(const struct device *dev, unsigned char *c)
  */
 static void uart_npcx_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 
@@ -600,6 +634,8 @@ static void async_evt_rx_buf_request(const struct device *dev)
 static int uart_npcx_async_callback_set(const struct device *dev, uart_callback_t callback,
 					void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_npcx_data *data = dev->data;
 
 	data->async.user_callback = callback;
@@ -639,6 +675,8 @@ static int uart_npcx_async_tx_dma_get_status(const struct device *dev, size_t *p
 static int uart_npcx_async_tx(const struct device *dev, const uint8_t *buf, size_t len,
 			      int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	struct mdma_reg *const mdma_reg_base = config->mdma_reg_base;
@@ -681,6 +719,8 @@ static int uart_npcx_async_tx(const struct device *dev, const uint8_t *buf, size
 
 static int uart_npcx_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_npcx_data *data = dev->data;
 	struct mdma_reg *const mdma_reg_base = config->mdma_reg_base;
@@ -724,6 +764,8 @@ static void uart_npcx_async_tx_timeout(struct k_work *work)
 static int uart_npcx_async_rx_enable(const struct device *dev, uint8_t *buf, const size_t len,
 				     const int32_t timeout_us)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	struct mdma_reg *const mdma_reg_base = config->mdma_reg_base;
@@ -781,6 +823,8 @@ static void async_evt_rx_buf_release(const struct device *dev)
 
 static int uart_npcx_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	struct uart_npcx_data *data = dev->data;
@@ -826,6 +870,8 @@ static int uart_npcx_async_rx_disable(const struct device *dev)
 
 static int uart_npcx_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_npcx_data *data = dev->data;
 
 	if (data->async.next_rx_buffer != NULL) {
@@ -905,6 +951,8 @@ static void uart_npcx_async_dma_rx_complete(const struct device *dev)
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN) || defined(CONFIG_UART_ASYNC_API)
 static void uart_npcx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_npcx_data *data = dev->data;
 
 	/*
@@ -1011,6 +1059,8 @@ static void uart_npcx_isr(const struct device *dev)
 /* UART api functions */
 static int uart_npcx_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_reg *const inst = config->inst;
 	uint32_t err = 0U;
@@ -1096,6 +1146,8 @@ static DEVICE_API(uart, uart_npcx_driver_api) = {
 
 static int uart_npcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_npcx_config *const config = dev->config;
 	struct uart_npcx_data *const data = dev->data;
 	const struct device *const clk_dev = DEVICE_DT_GET(NPCX_CLK_CTRL_NODE);
