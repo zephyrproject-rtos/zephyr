@@ -30,6 +30,8 @@ struct mchp_dbgu_dev_data {
 
 static int mchp_dbgu_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mchp_dbgu_dev_cfg *config = dev->config;
 
 	if (!(config->regs->DBGU_SR & DBGU_SR_RXRDY_Msk)) {
@@ -44,6 +46,8 @@ static int mchp_dbgu_poll_in(const struct device *dev, unsigned char *c)
 
 static void mchp_dbgu_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mchp_dbgu_dev_cfg *config = dev->config;
 	dbgu_registers_t *dbgu = (dbgu_registers_t *)config->regs;
 
@@ -57,6 +61,8 @@ static void mchp_dbgu_poll_out(const struct device *dev, unsigned char c)
 
 static int mchp_dbgu_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mchp_dbgu_dev_cfg *config = dev->config;
 	const dbgu_registers_t *dbgu = config->regs;
 	int errors = 0;

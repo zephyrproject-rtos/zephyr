@@ -48,6 +48,8 @@ struct mchp_uart_dev_data {
 
 static int mchp_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	if (FIELD_GET(UART_SR_RXRDY_Msk, sys_read32(base + UART_SR_REG_OFST)) == 0) {
@@ -62,6 +64,8 @@ static int mchp_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void mchp_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	/* Wait for transmitter to be ready */
@@ -74,6 +78,8 @@ static void mchp_uart_poll_out(const struct device *dev, unsigned char c)
 
 static int mchp_uart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 	uint32_t sr = sys_read32(base + UART_SR_REG_OFST);
 	int errors = 0;
@@ -134,6 +140,8 @@ static uint8_t mchp_uart_get_parity(const struct device *dev)
 
 static int mchp_uart_configure(const struct device *dev, const struct uart_config *uart_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	/* Only supports 8 data bits, 1 stop bit, and no flow control */
@@ -161,6 +169,8 @@ static int mchp_uart_configure(const struct device *dev, const struct uart_confi
 
 static int mchp_uart_config_get(const struct device *dev, struct uart_config *uart_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mchp_uart_dev_data *const dev_data = dev->data;
 
 	uart_cfg->baudrate = dev_data->baud_rate;
@@ -177,6 +187,8 @@ static int mchp_uart_config_get(const struct device *dev, struct uart_config *ua
 
 static int mchp_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	/* Wait for transmitter to be ready */
@@ -191,6 +203,8 @@ static int mchp_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 
 static int mchp_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 	int bytes_read = 0;
 
@@ -209,16 +223,22 @@ static int mchp_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const
 
 static void mchp_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sys_write32(UART_IER_TXRDY_Msk, DEVICE_MMIO_GET(dev) + UART_IER_REG_OFST);
 }
 
 static void mchp_uart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sys_write32(UART_IDR_TXRDY_Msk, DEVICE_MMIO_GET(dev) + UART_IDR_REG_OFST);
 }
 
 static int mchp_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	/* TX ready only if SR flag is set and the interrupt is also enabled */
@@ -228,16 +248,22 @@ static int mchp_uart_irq_tx_ready(const struct device *dev)
 
 static void mchp_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sys_write32(UART_IER_RXRDY_Msk, DEVICE_MMIO_GET(dev) + UART_IER_REG_OFST);
 }
 
 static void mchp_uart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sys_write32(UART_IDR_RXRDY_Msk, DEVICE_MMIO_GET(dev) + UART_IDR_REG_OFST);
 }
 
 static int mchp_uart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 
 	return ((sys_read32(base + UART_SR_REG_OFST) & UART_SR_TXEMPTY_Msk) &&
@@ -246,23 +272,31 @@ static int mchp_uart_irq_tx_complete(const struct device *dev)
 
 static int mchp_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return !!(sys_read32(DEVICE_MMIO_GET(dev) + UART_SR_REG_OFST) & UART_SR_RXRDY_Msk);
 }
 
 static void mchp_uart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sys_write32(UART_IER_OVRE_Msk | UART_IER_FRAME_Msk | UART_IER_PARE_Msk,
 		    DEVICE_MMIO_GET(dev) + UART_IER_REG_OFST);
 }
 
 static void mchp_uart_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sys_write32(UART_IDR_OVRE_Msk | UART_IDR_FRAME_Msk | UART_IDR_PARE_Msk,
 		    DEVICE_MMIO_GET(dev) + UART_IDR_REG_OFST);
 }
 
 static int mchp_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 	uint32_t imr = sys_read32(base + UART_IMR_REG_OFST);
 	uint32_t sr  = sys_read32(base + UART_SR_REG_OFST);
@@ -274,6 +308,8 @@ static int mchp_uart_irq_is_pending(const struct device *dev)
 static void mchp_uart_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mchp_uart_dev_data *const dev_data = dev->data;
 
 	dev_data->irq_cb = cb;
@@ -282,6 +318,8 @@ static void mchp_uart_irq_callback_set(const struct device *dev, uart_irq_callba
 
 static void mchp_uart_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mchp_uart_dev_data *const dev_data = dev->data;
 
 	if (dev_data->irq_cb) {
@@ -293,6 +331,8 @@ static void mchp_uart_isr(const struct device *dev)
 
 static int mchp_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused const struct mchp_uart_dev_cfg *const cfg = dev->config;
 	struct mchp_uart_dev_data *const dev_data = dev->data;
 
