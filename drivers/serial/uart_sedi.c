@@ -188,6 +188,8 @@ static int uart_resume_device_from_suspend(const struct device *dev)
 static int uart_sedi_pm_action(const struct device *dev,
 		enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (action) {
@@ -221,6 +223,8 @@ static int uart_sedi_pm_action(const struct device *dev,
 
 static int uart_sedi_poll_in(const struct device *dev, unsigned char *data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 	uint32_t status;
 	int ret = 0;
@@ -250,6 +254,8 @@ static int uart_sedi_poll_in(const struct device *dev, unsigned char *data)
 static void uart_sedi_poll_out(const struct device *dev,
 			       unsigned char data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	(void)pm_device_runtime_get(dev);
@@ -289,6 +295,8 @@ static int get_xfer_error(int bsp_err)
 
 static int uart_sedi_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 	uint32_t status;
 	int ret_status = 0;
@@ -323,6 +331,8 @@ static int uart_sedi_err_check(const struct device *dev)
 static int uart_sedi_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 			       int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 	int ret = 0;
 
@@ -338,6 +348,8 @@ static int uart_sedi_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 static int uart_sedi_fifo_read(const struct device *dev, uint8_t *rx_data,
 			       const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 	int ret = 0;
 
@@ -352,6 +364,8 @@ static int uart_sedi_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_sedi_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	pm_device_runtime_get(dev);
@@ -363,6 +377,8 @@ static void uart_sedi_irq_tx_enable(const struct device *dev)
 
 static void uart_sedi_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	pm_device_runtime_get(dev);
@@ -374,6 +390,8 @@ static void uart_sedi_irq_tx_disable(const struct device *dev)
 
 static int uart_sedi_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	return sedi_uart_irq_tx_ready(instance);
@@ -381,6 +399,8 @@ static int uart_sedi_irq_tx_ready(const struct device *dev)
 
 static int uart_sedi_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 	int ret = 0;
 
@@ -395,6 +415,8 @@ static int uart_sedi_irq_tx_complete(const struct device *dev)
 
 static void uart_sedi_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 #ifdef CONFIG_PM_DEVICE_RUNTIME
@@ -407,6 +429,8 @@ static void uart_sedi_irq_rx_enable(const struct device *dev)
 
 static void uart_sedi_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	sedi_uart_irq_rx_disable(instance);
@@ -419,6 +443,8 @@ static void uart_sedi_irq_rx_disable(const struct device *dev)
 
 static int uart_sedi_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	return sedi_uart_is_irq_rx_ready(instance);
@@ -426,6 +452,8 @@ static int uart_sedi_irq_rx_ready(const struct device *dev)
 
 static void uart_sedi_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	pm_device_runtime_get(dev);
@@ -437,6 +465,8 @@ static void uart_sedi_irq_err_enable(const struct device *dev)
 
 static void uart_sedi_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	pm_device_runtime_get(dev);
@@ -448,6 +478,7 @@ static void uart_sedi_irq_err_disable(const struct device *dev)
 
 static int uart_sedi_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
@@ -456,6 +487,8 @@ static int uart_sedi_irq_is_pending(const struct device *dev)
 
 static void uart_sedi_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sedi_uart_t instance = GET_CONTROLLER_INSTANCE(dev);
 
 	pm_device_runtime_get(dev);
@@ -469,6 +502,8 @@ static void uart_sedi_irq_callback_set(const struct device *dev,
 				       uart_irq_callback_user_data_t cb,
 				       void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sedi_drv_data *drv_data = dev->data;
 
 	drv_data->user_cb = cb;
@@ -617,6 +652,7 @@ static DEVICE_API(uart, api) = {
 
 static int uart_sedi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct uart_sedi_config_info *config = dev->config;
 	sedi_uart_config_t cfg;
