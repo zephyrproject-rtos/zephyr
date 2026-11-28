@@ -179,6 +179,8 @@ static int xen_wdt_stop_blocking_locked(struct xen_wdt_data *data, unsigned int 
 /* Arm every installed Zephyr channel as a Xen domain watchdog timer. */
 static int xen_wdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xen_wdt_config *config = dev->config;
 	struct xen_wdt_data *data = dev->data;
 	int ret;
@@ -213,6 +215,8 @@ out:
 /* Destroy active Xen watchdog timers and make installed channels reusable. */
 static int xen_wdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xen_wdt_config *config = dev->config;
 	struct xen_wdt_data *data = dev->data;
 	int ret;
@@ -242,6 +246,8 @@ out:
 static int xen_wdt_install_timeout(const struct device *dev,
 				   const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xen_wdt_config *config = dev->config;
 	struct xen_wdt_data *data = dev->data;
 	int ret;
@@ -308,6 +314,8 @@ out:
 /* Refresh one active Xen watchdog timer without stalling behind another call. */
 static int xen_wdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xen_wdt_config *config = dev->config;
 	struct xen_wdt_data *data = dev->data;
 	struct xen_wdt_channel *channel;
@@ -352,6 +360,8 @@ out:
 /* Prepare synchronization state before the watchdog device is used. */
 static int xen_wdt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xen_wdt_config *config = dev->config;
 	struct xen_wdt_data *data = dev->data;
 	int ret;
