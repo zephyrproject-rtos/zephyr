@@ -43,6 +43,8 @@ struct wdt_cc23x0_config {
 
 static int wdt_cc23x0_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_cc23x0_data *data = dev->data;
 
 	/* window watchdog not supported */
@@ -63,6 +65,8 @@ static int wdt_cc23x0_install_timeout(const struct device *dev, const struct wdt
 
 static int wdt_cc23x0_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_cc23x0_config *config = dev->config;
 
 	/* Stall the WDT counter when halted by debugger */
@@ -84,6 +88,8 @@ static int wdt_cc23x0_disable(const struct device *dev)
 
 static int wdt_cc23x0_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(channel_id);
 
 	const struct wdt_cc23x0_config *config = dev->config;
