@@ -36,6 +36,8 @@ struct uart_renesas_rx_sci_b_data {
 
 static int uart_renesas_rx_sci_b_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
 
 	if (cfg->regs->SSR_b.RDRF == 0U) {
@@ -51,6 +53,8 @@ static int uart_renesas_rx_sci_b_poll_in(const struct device *dev, unsigned char
 
 static void uart_renesas_rx_sci_b_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_renesas_rx_sci_b_config *cfg = dev->config;
 
 	while (cfg->regs->SSR_b.TEND == 0U) {

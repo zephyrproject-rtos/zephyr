@@ -80,6 +80,8 @@ struct uart_ra_sci_data {
 
 static int uart_ra_sci_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 
@@ -105,6 +107,8 @@ static int uart_ra_sci_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_ra_sci_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 
@@ -124,6 +128,8 @@ static void uart_ra_sci_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_ra_sci_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	int errors = 0;
@@ -263,6 +269,8 @@ static int uart_ra_sci_apply_config(const struct uart_config *config,
 
 static int uart_ra_sci_configure(const struct device *dev, const struct uart_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	fsp_err_t fsp_err;
 	struct uart_ra_sci_data *data = dev->data;
@@ -286,6 +294,8 @@ static int uart_ra_sci_configure(const struct device *dev, const struct uart_con
 
 static int uart_ra_sci_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 
 	memcpy(cfg, &data->uart_config, sizeof(*cfg));
@@ -298,6 +308,8 @@ static int uart_ra_sci_config_get(const struct device *dev, struct uart_config *
 
 static int uart_ra_sci_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	int num_tx = 0U;
@@ -323,6 +335,8 @@ static int uart_ra_sci_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int uart_ra_sci_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	int num_rx = 0U;
@@ -348,6 +362,8 @@ static int uart_ra_sci_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static void uart_ra_sci_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ra_sci_config *cfg = dev->config;
 #if CONFIG_UART_RA_SCI_UART_FIFO_ENABLE
 	struct uart_ra_sci_data *data = dev->data;
@@ -361,6 +377,8 @@ static void uart_ra_sci_irq_tx_enable(const struct device *dev)
 
 static void uart_ra_sci_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ra_sci_config *cfg = dev->config;
 
 	cfg->regs->SCR &= ~(R_SCI0_SCR_TIE_Msk | R_SCI0_SCR_TEIE_Msk);
@@ -368,6 +386,8 @@ static void uart_ra_sci_irq_tx_disable(const struct device *dev)
 
 static int uart_ra_sci_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	int ret;
@@ -386,6 +406,8 @@ static int uart_ra_sci_irq_tx_ready(const struct device *dev)
 
 static int uart_ra_sci_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 
@@ -394,6 +416,8 @@ static int uart_ra_sci_irq_tx_complete(const struct device *dev)
 
 static void uart_ra_sci_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 
@@ -407,6 +431,8 @@ static void uart_ra_sci_irq_rx_enable(const struct device *dev)
 
 static void uart_ra_sci_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ra_sci_config *cfg = dev->config;
 
 	cfg->regs->SCR_b.RIE = 0U;
@@ -414,6 +440,8 @@ static void uart_ra_sci_irq_rx_disable(const struct device *dev)
 
 static int uart_ra_sci_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	int ret;
@@ -432,6 +460,8 @@ static int uart_ra_sci_irq_rx_ready(const struct device *dev)
 
 static void uart_ra_sci_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 
 	irq_enable(data->fsp_config.eri_irq);
@@ -439,6 +469,8 @@ static void uart_ra_sci_irq_err_enable(const struct device *dev)
 
 static void uart_ra_sci_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 
 	irq_disable(data->fsp_config.eri_irq);
@@ -446,6 +478,8 @@ static void uart_ra_sci_irq_err_disable(const struct device *dev)
 
 static int uart_ra_sci_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	uint8_t scr;
@@ -479,6 +513,8 @@ static int uart_ra_sci_irq_is_pending(const struct device *dev)
 
 static void uart_ra_sci_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 
@@ -501,6 +537,8 @@ static void uart_ra_sci_irq_update(const struct device *dev)
 static void uart_ra_sci_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -537,6 +575,8 @@ static int fsp_err_to_errno(fsp_err_t fsp_err)
 static int uart_ra_sci_async_callback_set(const struct device *dev, uart_callback_t cb,
 					  void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 
 	data->async_user_cb = cb;
@@ -552,6 +592,8 @@ static int uart_ra_sci_async_callback_set(const struct device *dev, uart_callbac
 static int uart_ra_sci_async_tx(const struct device *dev, const uint8_t *buf, size_t len,
 				int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	int err;
 
@@ -680,6 +722,8 @@ static inline void enable_tx(const struct device *dev)
 
 static int uart_ra_sci_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	int err = 0;
 
@@ -717,6 +761,8 @@ unlock:
 static int uart_ra_sci_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 				       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	const struct uart_ra_sci_config *cfg = dev->config;
 	int err = 0;
@@ -758,6 +804,8 @@ unlock:
 
 static int uart_ra_sci_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 
 	data->rx_next_buf = buf;
@@ -768,6 +816,8 @@ static int uart_ra_sci_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, 
 
 static int uart_ra_sci_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 	uint32_t remaining_byte = 0;
 	int err = 0;
@@ -969,6 +1019,8 @@ static int uart_ra_sci_init(const struct device *dev)
 #if CONFIG_UART_INTERRUPT_DRIVEN || CONFIG_UART_ASYNC_API
 static void uart_ra_sci_rxi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ra_sci_data *data = dev->data;
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	if (data->user_cb != NULL) {
@@ -994,6 +1046,8 @@ out:
 
 static void uart_ra_sci_txi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	struct uart_ra_sci_data *data = dev->data;
 
@@ -1011,6 +1065,8 @@ static void uart_ra_sci_txi_isr(const struct device *dev)
 
 static void uart_ra_sci_tei_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	struct uart_ra_sci_data *data = dev->data;
 
@@ -1028,6 +1084,8 @@ static void uart_ra_sci_tei_isr(const struct device *dev)
 
 static void uart_ra_sci_eri_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	struct uart_ra_sci_data *data = dev->data;
 
