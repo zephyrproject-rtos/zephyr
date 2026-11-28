@@ -43,6 +43,8 @@ struct rv32m1_lpi2c_data {
 static int rv32m1_lpi2c_configure(const struct device *dev,
 				  uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpi2c_config *config = dev->config;
 	uint32_t baudrate;
 	uint32_t clk_freq;
@@ -123,6 +125,8 @@ static int rv32m1_lpi2c_transfer(const struct device *dev,
 				 struct i2c_msg *msgs,
 				 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpi2c_config *config = dev->config;
 	struct rv32m1_lpi2c_data *data = dev->data;
 	lpi2c_master_transfer_t transfer;
@@ -195,6 +199,8 @@ out:
 
 static void rv32m1_lpi2c_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpi2c_config *config = dev->config;
 	struct rv32m1_lpi2c_data *data = dev->data;
 
@@ -203,6 +209,8 @@ static void rv32m1_lpi2c_isr(const struct device *dev)
 
 static int rv32m1_lpi2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv32m1_lpi2c_config *config = dev->config;
 	struct rv32m1_lpi2c_data *data = dev->data;
 	lpi2c_master_config_t controller_config;
