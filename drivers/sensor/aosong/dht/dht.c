@@ -59,6 +59,8 @@ static int8_t dht_measure_signal_duration(const struct device *dev,
 static int dht_sample_fetch(const struct device *dev,
 			    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dht_data *drv_data = dev->data;
 	const struct dht_config *cfg = dev->config;
 	int ret = 0;
@@ -181,6 +183,8 @@ static int dht_channel_get(const struct device *dev,
 			   enum sensor_channel chan,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dht_data *drv_data = dev->data;
 	const struct dht_config *cfg = dev->config;
 
