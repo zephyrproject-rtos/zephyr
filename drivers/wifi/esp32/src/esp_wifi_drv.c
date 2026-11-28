@@ -1530,6 +1530,8 @@ static int esp32_wifi_enterprise_creds(const struct device *dev,
 						struct net_if *iface,
 						struct wifi_enterprise_creds_params *creds)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(iface);
 
 	struct esp32_wifi_runtime *data = dev->data;
@@ -2904,6 +2906,8 @@ static int esp32_wifi_btm_query(const struct device *dev __unused, struct net_if
 
 static int esp32_wifi_dev_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if CONFIG_SOC_SERIES_ESP32S2 || CONFIG_SOC_SERIES_ESP32C3
 	adc2_cal_include();
 #endif /* CONFIG_SOC_SERIES_ESP32S2 || CONFIG_SOC_SERIES_ESP32C3 */
