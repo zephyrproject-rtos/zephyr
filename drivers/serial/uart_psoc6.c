@@ -100,6 +100,8 @@ static const cy_stc_scb_uart_config_t uartConfig = {
  */
 static int uart_psoc6_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct cypress_psoc6_config *config = dev->config;
 
@@ -133,6 +135,8 @@ static int uart_psoc6_init(const struct device *dev)
 
 static int uart_psoc6_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t rec;
 
@@ -144,6 +148,8 @@ static int uart_psoc6_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_psoc6_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	while (Cy_SCB_UART_Put(config->base, (uint32_t)c) != 1UL) {
@@ -152,6 +158,8 @@ static void uart_psoc6_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_psoc6_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t status = Cy_SCB_UART_GetRxFifoStatus(config->base);
 	int errors = 0;
@@ -177,6 +185,8 @@ static int uart_psoc6_fifo_fill(const struct device *dev,
 				const uint8_t *tx_data,
 				int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	return Cy_SCB_UART_PutArray(config->base, (uint8_t *) tx_data, size);
@@ -186,6 +196,8 @@ static int uart_psoc6_fifo_read(const struct device *dev,
 				uint8_t *rx_data,
 				const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	return Cy_SCB_UART_GetArray(config->base, rx_data, size);
@@ -193,6 +205,8 @@ static int uart_psoc6_fifo_read(const struct device *dev,
 
 static void uart_psoc6_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	Cy_SCB_SetTxInterruptMask(config->base, CY_SCB_UART_TX_EMPTY);
@@ -200,6 +214,8 @@ static void uart_psoc6_irq_tx_enable(const struct device *dev)
 
 static void uart_psoc6_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	Cy_SCB_SetTxInterruptMask(config->base, 0);
@@ -207,6 +223,8 @@ static void uart_psoc6_irq_tx_disable(const struct device *dev)
 
 static int uart_psoc6_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t status = Cy_SCB_UART_GetTxFifoStatus(config->base);
 
@@ -217,6 +235,8 @@ static int uart_psoc6_irq_tx_ready(const struct device *dev)
 
 static int uart_psoc6_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t status = Cy_SCB_UART_GetTxFifoStatus(config->base);
 
@@ -227,6 +247,8 @@ static int uart_psoc6_irq_tx_complete(const struct device *dev)
 
 static void uart_psoc6_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	Cy_SCB_SetRxInterruptMask(config->base, CY_SCB_UART_RX_NOT_EMPTY);
@@ -234,6 +256,8 @@ static void uart_psoc6_irq_rx_enable(const struct device *dev)
 
 static void uart_psoc6_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 
 	Cy_SCB_SetRxInterruptMask(config->base, 0);
@@ -241,6 +265,8 @@ static void uart_psoc6_irq_rx_disable(const struct device *dev)
 
 static int uart_psoc6_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t status = Cy_SCB_UART_GetRxFifoStatus(config->base);
 
@@ -251,6 +277,8 @@ static int uart_psoc6_irq_rx_ready(const struct device *dev)
 
 static void uart_psoc6_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t intmask = Cy_SCB_GetRxInterruptMask(config->base) |
 			   CY_SCB_UART_RECEIVE_ERR;
@@ -260,6 +288,8 @@ static void uart_psoc6_irq_err_enable(const struct device *dev)
 
 static void uart_psoc6_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t intmask = Cy_SCB_GetRxInterruptMask(config->base) &
 			    ~(CY_SCB_UART_RECEIVE_ERR);
@@ -269,6 +299,8 @@ static void uart_psoc6_irq_err_disable(const struct device *dev)
 
 static int uart_psoc6_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cypress_psoc6_config *config = dev->config;
 	uint32_t intcause = Cy_SCB_GetInterruptCause(config->base);
 
@@ -279,6 +311,8 @@ static void uart_psoc6_irq_callback_set(const struct device *dev,
 					uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct cypress_psoc6_data *const dev_data = dev->data;
 
 	dev_data->irq_cb = cb;

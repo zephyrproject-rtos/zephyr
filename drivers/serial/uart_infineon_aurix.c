@@ -183,6 +183,8 @@ static inline void uart_asclin_set_framecfg(mem_addr_t base, uint8_t data_bits, 
 
 static int uart_asclin_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_asclin_config *config = dev->config;
 	struct uart_asclin_data *data = dev->data;
 	int ret_val = -1;
@@ -211,6 +213,8 @@ static int uart_asclin_poll_in(const struct device *dev, unsigned char *p_char)
 
 static void uart_asclin_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_asclin_config *config = dev->config;
 	struct uart_asclin_data *data = dev->data;
 
@@ -232,6 +236,8 @@ static void uart_asclin_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_asclin_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_asclin_config *cfg = dev->config;
 	const struct uart_asclin_data *data = dev->data;
 
