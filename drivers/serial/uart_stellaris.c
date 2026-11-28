@@ -222,6 +222,8 @@ static inline void line_control_defaults_set(const struct device *dev)
  */
 static int uart_stellaris_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stellaris_dev_data_t *data = dev->data;
 	const struct uart_stellaris_config *config = dev->config;
 	disable(dev);
@@ -264,6 +266,8 @@ static int poll_tx_ready(const struct device *dev)
 
 static int uart_stellaris_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	if (config->uart->fr & UARTFR_RXFE) {
@@ -288,6 +292,8 @@ static int uart_stellaris_poll_in(const struct device *dev, unsigned char *c)
 static void uart_stellaris_poll_out(const struct device *dev,
 					     unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	while (!poll_tx_ready(dev)) {
@@ -312,6 +318,8 @@ static int uart_stellaris_fifo_fill(const struct device *dev,
 				    const uint8_t *tx_data,
 				    int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 	int num_tx = 0U;
 
@@ -335,6 +343,8 @@ static int uart_stellaris_fifo_read(const struct device *dev,
 				    uint8_t *rx_data,
 				    const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 	int num_rx = 0U;
 
@@ -352,6 +362,8 @@ static int uart_stellaris_fifo_read(const struct device *dev,
  */
 static void uart_stellaris_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	static uint8_t first_time =
 		1U;	   /* used to allow the first transmission */
 	uint32_t saved_ctl;  /* saved UARTCTL (control) register */
@@ -404,6 +416,8 @@ static void uart_stellaris_irq_tx_enable(const struct device *dev)
  */
 static void uart_stellaris_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	config->uart->im &= ~UARTTIM_TXIM;
@@ -418,6 +432,8 @@ static void uart_stellaris_irq_tx_disable(const struct device *dev)
  */
 static int uart_stellaris_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	return ((config->uart->mis & UARTMIS_TXMIS) == UARTMIS_TXMIS);
@@ -430,6 +446,8 @@ static int uart_stellaris_irq_tx_ready(const struct device *dev)
  */
 static void uart_stellaris_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	config->uart->im |= UARTTIM_RXIM;
@@ -442,6 +460,8 @@ static void uart_stellaris_irq_rx_enable(const struct device *dev)
  */
 static void uart_stellaris_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	config->uart->im &= ~UARTTIM_RXIM;
@@ -456,6 +476,8 @@ static void uart_stellaris_irq_rx_disable(const struct device *dev)
  */
 static int uart_stellaris_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	return ((config->uart->mis & UARTMIS_RXMIS) == UARTMIS_RXMIS);
@@ -468,6 +490,8 @@ static int uart_stellaris_irq_rx_ready(const struct device *dev)
  */
 static void uart_stellaris_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	config->uart->im |= (UARTTIM_RTIM | UARTTIM_FEIM | UARTTIM_PEIM |
@@ -481,6 +505,8 @@ static void uart_stellaris_irq_err_enable(const struct device *dev)
  */
 static void uart_stellaris_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	config->uart->im &= ~(UARTTIM_RTIM | UARTTIM_FEIM | UARTTIM_PEIM |
@@ -496,6 +522,8 @@ static void uart_stellaris_irq_err_disable(const struct device *dev)
  */
 static int uart_stellaris_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_stellaris_config *config = dev->config;
 
 	/* Look only at Tx and Rx data interrupt flags */
@@ -512,6 +540,8 @@ static void uart_stellaris_irq_callback_set(const struct device *dev,
 					    uart_irq_callback_user_data_t cb,
 					    void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
 
 	dev_data->cb = cb;
@@ -527,6 +557,8 @@ static void uart_stellaris_irq_callback_set(const struct device *dev,
  */
 static void uart_stellaris_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_stellaris_dev_data_t * const dev_data = dev->data;
 
 	if (dev_data->cb) {

@@ -331,6 +331,8 @@ static void uart_mspm0_configure_baudrate(mspm0_uart_regs *regs, uint32_t uart_c
 
 static int uart_mspm0_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	mspm0_uart_regs *regs = config->regs;
 
@@ -348,6 +350,8 @@ static int uart_mspm0_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_mspm0_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	mspm0_uart_regs *regs = config->regs;
 	unsigned int key;
@@ -497,6 +501,8 @@ static int uart_mspm0_translate_out(const uint32_t value_array[], int value_arra
 
 static int uart_mspm0_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	struct uart_mspm0_data *data = dev->data;
 	uint32_t value;
@@ -551,6 +557,8 @@ static int uart_mspm0_configure(const struct device *dev, const struct uart_conf
 
 static int uart_mspm0_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mspm0_data *data = dev->data;
 	int ret;
 
@@ -588,6 +596,8 @@ static int uart_mspm0_config_get(const struct device *dev, struct uart_config *c
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int uart_mspm0_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mspm0_data *data = dev->data;
 
 	switch (data->pending_interrupt) {
@@ -605,6 +615,8 @@ static int uart_mspm0_err_check(const struct device *dev)
 
 static int uart_mspm0_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	int count = 0;
 
@@ -618,6 +630,8 @@ static int uart_mspm0_fifo_fill(const struct device *dev, const uint8_t *tx_data
 
 static int uart_mspm0_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	int count = 0;
 
@@ -635,6 +649,8 @@ static int uart_mspm0_fifo_read(const struct device *dev, uint8_t *rx_data, cons
 
 static void uart_mspm0_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	config->regs->cpu_int.imask |= UART_MSPM0_TX_INTERRUPTS;
@@ -652,6 +668,8 @@ static void uart_mspm0_irq_tx_enable(const struct device *dev)
 
 static void uart_mspm0_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	config->regs->cpu_int.imask &= ~UART_MSPM0_TX_INTERRUPTS;
@@ -659,6 +677,8 @@ static void uart_mspm0_irq_tx_disable(const struct device *dev)
 
 static int uart_mspm0_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	struct uart_mspm0_data *data = dev->data;
 
@@ -671,6 +691,8 @@ static int uart_mspm0_irq_tx_ready(const struct device *dev)
 
 static void uart_mspm0_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	config->regs->cpu_int.imask |= UART_MSPM0_RX_INTERRUPTS;
@@ -688,6 +710,8 @@ static void uart_mspm0_irq_rx_enable(const struct device *dev)
 
 static void uart_mspm0_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	config->regs->cpu_int.imask &= ~UART_MSPM0_RX_INTERRUPTS;
@@ -695,6 +719,8 @@ static void uart_mspm0_irq_rx_disable(const struct device *dev)
 
 static int uart_mspm0_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	return ((config->regs->stat & UART_STAT_TXFE_MASK) != 0) ? 1 : 0;
@@ -702,6 +728,8 @@ static int uart_mspm0_irq_tx_complete(const struct device *dev)
 
 static int uart_mspm0_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	struct uart_mspm0_data *data = dev->data;
 
@@ -714,6 +742,8 @@ static int uart_mspm0_irq_rx_ready(const struct device *dev)
 
 static int uart_mspm0_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mspm0_data *data = dev->data;
 
 	return data->pending_interrupt != UART_CPU_INT_IIDX_STAT_NO_INTR;
@@ -721,6 +751,8 @@ static int uart_mspm0_irq_is_pending(const struct device *dev)
 
 static void uart_mspm0_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mspm0_data *data = dev->data;
 	const struct uart_mspm0_config *config = dev->config;
 
@@ -730,6 +762,8 @@ static void uart_mspm0_irq_update(const struct device *dev)
 static void uart_mspm0_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mspm0_data *const dev_data = dev->data;
 
 	/* Set callback function and data */
@@ -741,6 +775,8 @@ static void uart_mspm0_irq_callback_set(const struct device *dev, uart_irq_callb
 
 static void uart_mspm0_irq_error_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	config->regs->cpu_int.imask |= UART_MSPM0_ERROR_INTERRUPTS;
@@ -748,6 +784,8 @@ static void uart_mspm0_irq_error_enable(const struct device *dev)
 
 static void uart_mspm0_irq_error_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 
 	config->regs->cpu_int.imask &= ~UART_MSPM0_ERROR_INTERRUPTS;
@@ -755,6 +793,8 @@ static void uart_mspm0_irq_error_disable(const struct device *dev)
 
 static void uart_mspm0_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mspm0_data *const dev_data = dev->data;
 
 	/* Perform callback if defined */
@@ -766,6 +806,8 @@ static void uart_mspm0_isr(const struct device *dev)
 
 static int uart_mspm0_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mspm0_config *config = dev->config;
 	int ret;
 
