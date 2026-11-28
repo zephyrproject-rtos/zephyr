@@ -68,6 +68,8 @@ static struct i2c_emul *i2c_emul_find(const struct device *dev, int addr)
 
 static int i2c_emul_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_emul_data *data = dev->data;
 
 	data->config = dev_config;
@@ -77,6 +79,8 @@ static int i2c_emul_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_emul_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_emul_data *data = dev->data;
 
 	*dev_config = data->config;
@@ -180,6 +184,8 @@ static int i2c_emul_send_to_target(const struct device *dev, struct i2c_msg *msg
 static int i2c_emul_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_emul_config *conf = dev->config;
 	struct i2c_emul *emul;
 	const struct i2c_emul_api *api;
@@ -243,6 +249,8 @@ static int i2c_emul_transfer(const struct device *dev, struct i2c_msg *msgs, uin
  */
 static int i2c_emul_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_emul_data *data = dev->data;
 	int rc;
 
@@ -271,6 +279,8 @@ int i2c_emul_register(const struct device *dev, struct i2c_emul *emul)
 #ifdef CONFIG_I2C_TARGET
 static int i2c_emul_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_emul_data *data = dev->data;
 
 	data->target_cfg = cfg;
@@ -279,6 +289,8 @@ static int i2c_emul_target_register(const struct device *dev, struct i2c_target_
 
 static int i2c_emul_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_emul_data *data = dev->data;
 
 	if (data->target_cfg != cfg) {
