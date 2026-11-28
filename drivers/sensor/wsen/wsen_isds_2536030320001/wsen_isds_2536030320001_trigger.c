@@ -214,6 +214,8 @@ static void isds_2536030320001_events_work_cb(struct k_work *work)
 int isds_2536030320001_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct isds_2536030320001_data *data = dev->data;
 	const struct isds_2536030320001_config *cfg = dev->config;
 

@@ -30,6 +30,8 @@ static const int32_t pads_2511020213301_odr_list[] = {
 
 static int pads_2511020213301_sample_fetch(const struct device *dev, enum sensor_channel channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pads_2511020213301_data *data = dev->data;
 	const struct pads_2511020213301_config *cfg = dev->config;
 
@@ -161,6 +163,8 @@ static int pads_2511020213301_sample_fetch(const struct device *dev, enum sensor
 static int pads_2511020213301_channel_get(const struct device *dev, enum sensor_channel channel,
 					  struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pads_2511020213301_data *data = dev->data;
 
 	switch (channel) {
@@ -252,6 +256,7 @@ static int pads_2511020213301_odr_get(const struct device *dev, struct sensor_va
 static int pads_2511020213301_attr_get(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	if (val == NULL) {
 		LOG_WRN("address of passed value is NULL.");
@@ -291,6 +296,8 @@ static int pads_2511020213301_attr_get(const struct device *dev, enum sensor_cha
 static int pads_2511020213301_attr_set(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch ((int)attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		if (chan != SENSOR_CHAN_ALL) {
@@ -331,6 +338,8 @@ static DEVICE_API(sensor, pads_2511020213301_driver_api) = {
 
 static int pads_2511020213301_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pads_2511020213301_config *config = dev->config;
 	struct pads_2511020213301_data *data = dev->data;
 	struct sensor_value odr;

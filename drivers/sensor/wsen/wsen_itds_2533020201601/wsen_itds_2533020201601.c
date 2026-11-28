@@ -55,6 +55,8 @@ static inline int16_t itds_2533020201601_raw_temp_to_celsius(int16_t raw_temp)
 
 static int itds_2533020201601_sample_fetch(const struct device *dev, enum sensor_channel channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct itds_2533020201601_data *data = dev->data;
 	const struct itds_2533020201601_config *cfg = dev->config;
 	int16_t temperature, acceleration_x, acceleration_y, acceleration_z;
@@ -279,6 +281,8 @@ static inline void itds_2533020201601_convert_acceleration(struct sensor_value *
 static int itds_2533020201601_channel_get(const struct device *dev, enum sensor_channel channel,
 					  struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct itds_2533020201601_data *data = dev->data;
 
 	switch (channel) {
@@ -418,6 +422,8 @@ static int itds_2533020201601_odr_get(const struct device *dev, struct sensor_va
 static int itds_2533020201601_attr_set(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch ((int)attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		if (chan != SENSOR_CHAN_ALL) {
@@ -446,6 +452,7 @@ static int itds_2533020201601_attr_set(const struct device *dev, enum sensor_cha
 static int itds_2533020201601_attr_get(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	if (val == NULL) {
 		LOG_WRN("address of passed value is NULL.");
@@ -489,6 +496,8 @@ static DEVICE_API(sensor, itds_2533020201601_driver_api) = {
 
 int itds_2533020201601_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct itds_2533020201601_config *config = dev->config;
 	struct itds_2533020201601_data *data = dev->data;
 	struct sensor_value fs;

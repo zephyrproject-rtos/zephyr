@@ -76,6 +76,8 @@ static void tids_2521020222501_process_interrupt(const struct device *dev)
 int tids_2521020222501_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tids_2521020222501_data *data = dev->data;
 	const struct tids_2521020222501_config *cfg = dev->config;
 

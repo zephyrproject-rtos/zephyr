@@ -80,6 +80,8 @@ static void pads_2511020213301_process_interrupt(const struct device *dev)
 int pads_2511020213301_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pads_2511020213301_data *data = dev->data;
 	const struct pads_2511020213301_config *cfg = dev->config;
 
