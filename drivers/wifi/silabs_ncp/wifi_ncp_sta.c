@@ -21,6 +21,7 @@
 
 /* After wifi_ncp.h, which brings the types of the supplicant */
 #include <common/eapol_common.h>
+#include <common/ieee802_11_common.h>
 
 LOG_MODULE_DECLARE(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
@@ -167,51 +168,6 @@ void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *h
 	}
 }
 
-const uint8_t *wifi_ncp_ie_find(const uint8_t *ies, size_t len, uint8_t eid)
-{
-	size_t off = 0;
-
-	while (off + 2 <= len && off + 2 + ies[off + 1] <= len) {
-		if (ies[off] == eid) {
-			return &ies[off];
-		}
-		off += 2 + ies[off + 1];
-	}
-
-	return NULL;
-}
-
-const uint8_t *wifi_ncp_ie_find_ext(const uint8_t *ies, size_t len, uint8_t ext_eid)
-{
-	size_t off = 0;
-
-	while (off + 2 <= len && off + 2 + ies[off + 1] <= len) {
-		if (ies[off] == WLAN_EID_EXTENSION && ies[off + 1] >= 1 &&
-		    ies[off + 2] == ext_eid) {
-			return &ies[off];
-		}
-		off += 2 + ies[off + 1];
-	}
-
-	return NULL;
-}
-
-const uint8_t *wifi_ncp_ie_find_vendor(const uint8_t *ies, size_t len, const uint8_t *oui,
-				       uint8_t type)
-{
-	size_t off = 0;
-
-	while (off + 2 <= len && off + 2 + ies[off + 1] <= len) {
-		if (ies[off] == WLAN_EID_VENDOR_SPECIFIC && ies[off + 1] >= 4 &&
-		    !memcmp(&ies[off + 2], oui, 3) && ies[off + 5] == type) {
-			return &ies[off];
-		}
-		off += 2 + ies[off + 1];
-	}
-
-	return NULL;
-}
-
 /* Describe the selected BSS to the co-processor, from the beacon kept during
  * the scan. This is what the WiseConnect management interface appends to the
  * join request.
@@ -219,7 +175,6 @@ const uint8_t *wifi_ncp_ie_find_vendor(const uint8_t *ies, size_t len, const uin
 static void wifi_ncp_join_ap_info(sli_wifi_sta_join_ap_info_t *info,
 				  const struct wifi_ncp_scan_entry *entry, uint8_t sec_mode)
 {
-	static const uint8_t wmm_oui[] = {0x00, 0x50, 0xf2};
 	/* First member of the packed structure, hence aligned */
 	sli_wifi_scan_result_t *res = (sli_wifi_scan_result_t *)info;
 	const uint8_t *ie;
@@ -233,31 +188,31 @@ static void wifi_ncp_join_ap_info(sli_wifi_sta_join_ap_info_t *info,
 	res->capability_info = entry->caps;
 	info->ap_rrm_capable = (entry->caps & WLAN_CAPABILITY_RADIO_MEASUREMENT) ? 1 : 0;
 
-	ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_SSID);
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_SSID);
 	if (ie && ie[1] < sizeof(res->ssid)) {
 		res->ssid_len = ie[1];
 		memcpy(res->ssid, &ie[2], ie[1]);
 	}
-	ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_SUPP_RATES);
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_SUPP_RATES);
 	if (ie) {
 		res->supported_rates.rates_len = MIN(ie[1], SLI_WIFI_RATES_LEN);
 		memcpy(res->supported_rates.rates, &ie[2], res->supported_rates.rates_len);
 	}
-	ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_EXT_SUPP_RATES);
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_EXT_SUPP_RATES);
 	if (ie) {
 		res->supported_rates.ext_rates_len = MIN(ie[1], SLI_WIFI_RATES_LEN);
 		memcpy(res->supported_rates.ext_rates, &ie[2], res->supported_rates.ext_rates_len);
 	}
-	ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_HT_CAP);
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_HT_CAP);
 	if (ie && 2 + ie[1] <= sizeof(res->ht_cap_ie)) {
 		memcpy(res->ht_cap_ie, ie, 2 + ie[1]);
 		res->ht_cap_present = 1;
 	}
-	ie = wifi_ncp_ie_find_vendor(entry->ie, entry->ie_len, wmm_oui, WMM_OUI_TYPE);
+	ie = get_vendor_ie(entry->ie, entry->ie_len, WMM_IE_VENDOR_TYPE);
 	if (ie) {
 		res->qos_enable = 1;
 	}
-	ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_RSN);
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_RSN);
 	if (ie && !wpa_parse_wpa_ie_rsn(ie, 2 + ie[1], &rsn)) {
 		/* Cipher suite selector of the group cipher */
 		if (rsn.group_cipher & WPA_CIPHER_CCMP) {
@@ -267,9 +222,9 @@ static void wifi_ncp_join_ap_info(sli_wifi_sta_join_ap_info_t *info,
 		}
 		res->mfpc = (rsn.capabilities & WPA_CAPABILITY_MFPC) ? 1 : 0;
 	}
-	res->vht_capable = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_VHT_CAP) ? 1 : 0;
+	res->vht_capable = get_ie(entry->ie, entry->ie_len, WLAN_EID_VHT_CAP) ? 1 : 0;
 	res->he_capable =
-		wifi_ncp_ie_find_ext(entry->ie, entry->ie_len, WLAN_EID_EXT_HE_CAPABILITIES) ? 1
+		get_ie_ext(entry->ie, entry->ie_len, WLAN_EID_EXT_HE_CAPABILITIES) ? 1
 											     : 0;
 }
 

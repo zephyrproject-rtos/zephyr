@@ -15,15 +15,6 @@
 
 #include "wifi_ncp.h"
 
-/* Information elements of a beacon, a probe response or an association:
- * the element of a given identifier, extended identifier, or vendor OUI and
- * type, NULL when absent
- */
-const uint8_t *wifi_ncp_ie_find(const uint8_t *ies, size_t len, uint8_t eid);
-const uint8_t *wifi_ncp_ie_find_ext(const uint8_t *ies, size_t len, uint8_t ext_eid);
-const uint8_t *wifi_ncp_ie_find_vendor(const uint8_t *ies, size_t len, const uint8_t *oui,
-				       uint8_t type);
-
 /* Frames of the management endpoint, dispatched by wifi_ncp.c */
 void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 			  const uint8_t *payload, size_t len);

@@ -19,6 +19,9 @@
 #include "wifi_ncp_scan.h"
 #include "wifi_ncp_sta.h"
 
+/* After wifi_ncp.h, which brings the types of the supplicant */
+#include <common/ieee802_11_common.h>
+
 LOG_MODULE_DECLARE(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
 /* Fixed fields of a beacon or probe response after the MAC header */
@@ -302,11 +305,10 @@ int wifi_ncp_sta_get_scan_results(void *if_priv)
 static void wifi_ncp_scan_security(const struct wifi_ncp_scan_entry *entry,
 				   struct wifi_scan_result *res)
 {
-	static const uint8_t wpa_oui[] = {0x00, 0x50, 0xf2};
 	const uint8_t *ie;
 	struct wpa_ie_data rsn;
 
-	ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_RSN);
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_RSN);
 	if (ie && !wpa_parse_wpa_ie_rsn(ie, 2 + ie[1], &rsn)) {
 		if (rsn.key_mgmt & WPA_KEY_MGMT_SAE) {
 			res->security = WIFI_SECURITY_TYPE_SAE;
@@ -324,7 +326,7 @@ static void wifi_ncp_scan_security(const struct wifi_ncp_scan_entry *entry,
 		}
 		return;
 	}
-	if (wifi_ncp_ie_find_vendor(entry->ie, entry->ie_len, wpa_oui, 1)) {
+	if (get_vendor_ie(entry->ie, entry->ie_len, WPA_IE_VENDOR_TYPE)) {
 		res->security = WIFI_SECURITY_TYPE_WPA_PSK;
 	} else if (entry->caps & WLAN_CAPABILITY_PRIVACY) {
 		res->security = WIFI_SECURITY_TYPE_WEP;
@@ -351,7 +353,7 @@ static void wifi_ncp_scan_report(const struct device *dev, scan_result_cb_t cb)
 			continue;
 		}
 		memset(&res, 0, sizeof(res));
-		ie = wifi_ncp_ie_find(entry->ie, entry->ie_len, WLAN_EID_SSID);
+		ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_SSID);
 		if (ie && ie[1] <= WIFI_SSID_MAX_LEN) {
 			res.ssid_length = ie[1];
 			memcpy(res.ssid, &ie[2], ie[1]);
