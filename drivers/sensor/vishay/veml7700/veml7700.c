@@ -355,6 +355,8 @@ static int veml7700_fetch_int_flags(const struct device *dev)
 static int veml7700_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_LIGHT) {
 		return -ENOTSUP;
 	}
@@ -403,6 +405,8 @@ static int veml7700_attr_set(const struct device *dev, enum sensor_channel chan,
 static int veml7700_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_LIGHT) {
 		return -ENOTSUP;
 	}
@@ -450,6 +454,8 @@ static int veml7700_perform_single_measurement(const struct device *dev)
 
 static int veml7700_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct veml7700_config *conf = dev->config;
 	struct veml7700_data *data;
 	int ret;
@@ -495,6 +501,8 @@ static int veml7700_sample_fetch(const struct device *dev, enum sensor_channel c
 static int veml7700_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct veml7700_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_LIGHT) {
@@ -540,6 +548,8 @@ static int veml7700_pm_action(const struct device *dev, enum pm_device_action ac
 
 static int veml7700_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct veml7700_config *conf = dev->config;
 	struct veml7700_data *data = dev->data;
 	int ret;

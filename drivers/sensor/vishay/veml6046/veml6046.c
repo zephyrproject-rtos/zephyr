@@ -284,6 +284,8 @@ static int veml6046_fetch(const struct device *dev)
 static int veml6046_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct veml6046_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_LIGHT) {
@@ -338,6 +340,8 @@ static int veml6046_attr_set(const struct device *dev, enum sensor_channel chan,
 static int veml6046_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct veml6046_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_LIGHT) {
@@ -424,6 +428,8 @@ static int veml6046_perform_single_measurement(const struct device *dev)
 
 static int veml6046_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	/* Start sensor for new measurement */
@@ -446,6 +452,8 @@ static int veml6046_sample_fetch(const struct device *dev, enum sensor_channel c
 static int veml6046_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct veml6046_data *data = dev->data;
 
 	switch ((int)chan) {
@@ -519,6 +527,8 @@ static int veml6046_pm_action(const struct device *dev, enum pm_device_action ac
 
 static int veml6046_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct veml6046_config *conf = dev->config;
 	int ret;
 	uint16_t val;
