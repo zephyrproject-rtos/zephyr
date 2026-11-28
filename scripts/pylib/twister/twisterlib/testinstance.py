@@ -14,6 +14,7 @@ import logging
 import os
 import random
 import re
+from functools import cached_property
 
 from twisterlib.constants import (
     PYTEST_HARNESSES,
@@ -54,7 +55,7 @@ class TestInstance(StatusMixin):
 
     __test__ = False
 
-    def __init__(self, testsuite, platform, toolchain, outdir):
+    def __init__(self, testsuite, platform, toolchain, outdir, cmake_extra_args=None):
 
         self.testsuite: TestSuite = testsuite
         self.platform: Platform = platform
@@ -76,6 +77,8 @@ class TestInstance(StatusMixin):
         self.suite_repeat = None
         self.test_repeat = None
         self.test_shuffle = None
+        # CMake arguments given on the command line with -x/--extra-args
+        self.cmake_extra_args: list[str] = cmake_extra_args or []
 
         if testsuite.detailed_test_id:
             self.build_dir = os.path.join(
@@ -248,6 +251,42 @@ class TestInstance(StatusMixin):
                 handler.ready = True
 
         self.handler = handler
+
+    @cached_property
+    def required_shields(self) -> list[str]:
+        """Shields the instance is built with, which a DUT must have mounted."""
+        return self._get_required_shields(self.testsuite, self.platform, self.cmake_extra_args)
+
+    @staticmethod
+    def _get_required_shields(testsuite, platform, cmake_extra_args=()) -> list[str]:
+        """Return the shields set with SHIELD= for this platform.
+
+        As on the CMake command line, the last SHIELD= wins and the testsuite
+        extra_args come after the ones given with -x/--extra-args.
+        """
+        shield_value = None
+        for arg in cmake_extra_args:
+            if arg.startswith("SHIELD="):
+                shield_value = arg.split("=", 1)[1]
+        for va in testsuite.extra_args:
+            cond_args = va.split(":")
+            if cond_args[0] == "platform" and len(cond_args) == 3:
+                if cond_args[1] in platform.name or cond_args[1] in platform.aliases:
+                    arg = cond_args[2]
+                else:
+                    continue
+            elif cond_args[0] in ["arch", "simulation"] and len(cond_args) == 3:
+                cond_value = platform.arch if cond_args[0] == "arch" else platform.simulation
+                if cond_value != cond_args[1]:
+                    continue
+                arg = cond_args[2]
+            else:
+                arg = va
+            if arg.startswith("SHIELD="):
+                shield_value = arg.split("=", 1)[1]
+        if not shield_value:
+            return []
+        return [s for s in re.split(r"[;\s]+", shield_value.strip('"')) if s]
 
     # Global testsuite parameters
     def check_runnable(self,
