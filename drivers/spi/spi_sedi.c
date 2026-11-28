@@ -223,6 +223,8 @@ static int spi_sedi_transceive(const struct device *dev,
 			       const struct spi_buf_set *tx_bufs,
 			       const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -234,6 +236,8 @@ static int spi_sedi_transceive_async(const struct device *dev,
 				     spi_callback_t cb,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
@@ -241,6 +245,8 @@ static int spi_sedi_transceive_async(const struct device *dev,
 static int spi_sedi_release(const struct device *dev,
 			    const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_sedi_data *spi = dev->data;
 
 	if (!spi_context_configured(&spi->ctx, config)) {
@@ -311,6 +317,8 @@ static DEVICE_API(spi, sedi_spi_api) = {
 
 static int spi_sedi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_sedi_config *info = dev->config;
 	struct spi_sedi_data *spi = dev->data;
 	int ret;
@@ -368,6 +376,8 @@ static int spi_resume_device_from_suspend(const struct device *dev)
 static int spi_sedi_device_ctrl(const struct device *dev,
 				enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (action) {
