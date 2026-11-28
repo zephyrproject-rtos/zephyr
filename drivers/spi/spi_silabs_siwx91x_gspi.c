@@ -623,6 +623,8 @@ static int gspi_siwx91x_transceive_sync(const struct device *dev, const struct s
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return gspi_siwx91x_transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -632,12 +634,16 @@ static int gspi_siwx91x_transceive_async(const struct device *dev, const struct 
 					 const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					 void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return gspi_siwx91x_transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
 
 static int gspi_siwx91x_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gspi_siwx91x_data *data = dev->data;
 
 	if (spi_context_configured(&data->ctx, config)) {

@@ -690,6 +690,8 @@ out:
 /* API Functions */
 static int spi_silabs_eusart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_silabs_eusart_data *data = dev->data;
 	int err;
 
@@ -708,6 +710,8 @@ static int spi_silabs_eusart_transceive_sync(const struct device *dev,
 					     const struct spi_buf_set *tx_bufs,
 					     const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_silabs_eusart_transceive(dev,
 					    config,
 					    tx_bufs,
@@ -725,12 +729,16 @@ static int spi_silabs_eusart_transceive_async(const struct device *dev,
 					      spi_callback_t cb,
 					      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_silabs_eusart_transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
 
 static int spi_silabs_eusart_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_silabs_eusart_config *eusart_config = dev->config;
 	struct spi_silabs_eusart_data *data = dev->data;
 
