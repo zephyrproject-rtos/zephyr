@@ -84,6 +84,8 @@ uint16_t get_temp(const struct i2c_dt_spec *i2c)
 static int th02_sample_fetch(const struct device *dev,
 			     enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct th02_data *drv_data = dev->data;
 	const struct th02_config *cfg = dev->config;
 
@@ -101,6 +103,8 @@ static int th02_channel_get(const struct device *dev,
 			    enum sensor_channel chan,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct th02_data *drv_data = dev->data;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_AMBIENT_TEMP ||
@@ -128,6 +132,8 @@ static DEVICE_API(sensor, th02_driver_api) = {
 
 static int th02_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct th02_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->i2c.bus)) {
