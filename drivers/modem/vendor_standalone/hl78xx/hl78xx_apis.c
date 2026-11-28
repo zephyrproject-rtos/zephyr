@@ -1240,10 +1240,15 @@ int hl78xx_api_func_set_phone_functionality(const struct device *dev,
 	 * the old state (a late +CREG in particular) arrive in the same instant
 	 * as the OK — hl78xx_on_cxreg() must be able to see the transition for
 	 * the whole window. Reverted if the send fails in the same session.
+	 *
+	 * A request for full functionality ends that window and opens none: the
+	 * registration reports that follow it are the ones to act on, and a
+	 * mark left on it would make the carrier-on state take a later
+	 * registration loss for the effect of a transition.
 	 */
 	struct hl78xx_phone_functionality_work prev = data->status.phone_functionality;
 
-	data->status.phone_functionality.in_progress = true;
+	data->status.phone_functionality.in_progress = (functionality != HL78XX_FULLY_FUNCTIONAL);
 	data->status.phone_functionality.functionality = functionality;
 
 	/* configure modem functionality with/without restart  */
@@ -1256,6 +1261,14 @@ int hl78xx_api_func_set_phone_functionality(const struct device *dev,
 		event_dispatcher_dispatch(&event);
 	} else if (data->status.phone_functionality.in_progress) {
 		data->status.phone_functionality = prev;
+	} else if (functionality == HL78XX_FULLY_FUNCTIONAL) {
+		/* A request for full functionality that failed: a command aborted
+		 * after it was sent may have reached the modem, so the mark of an
+		 * earlier transition is not put back. The record keeps the
+		 * requested value as the session reset leaves it, not confirmed
+		 * by the modem.
+		 */
+		data->status.phone_functionality.valid = false;
 	} else {
 		/* The modem restarted under the command and the session state was
 		 * reset, or the modem reported its functionality meanwhile: what
