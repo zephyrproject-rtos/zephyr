@@ -22,6 +22,8 @@ struct silabs_emu_temp_data {
 
 static int silabs_emu_temp_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct silabs_emu_temp_data *data;
 
 	if (dev == NULL || dev->data == NULL) {
@@ -45,6 +47,8 @@ static int silabs_emu_temp_sample_fetch(const struct device *dev, enum sensor_ch
 static int silabs_emu_temp_channel_get(const struct device *dev, enum sensor_channel chan,
 				       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct silabs_emu_temp_data *data;
 
 	if (dev == NULL || dev->data == NULL || val == NULL) {
