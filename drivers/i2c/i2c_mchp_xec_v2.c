@@ -559,6 +559,8 @@ static int do_start(const struct device *dev, uint8_t addr8, bool is_repeated)
 
 static int i2c_xec_v2_configure(const struct device *dev, uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_xec_data *const data = dev->data;
 
 	if ((dev_config_raw & I2C_MODE_CONTROLLER) == 0) {
@@ -948,6 +950,8 @@ static int ctrl_rx(const struct device *dev, struct i2c_msg *msg, uint16_t addr)
 static int i2c_xec_v2_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_xec_data *data = dev->data;
 	int ret = 0;
 
@@ -1118,6 +1122,8 @@ static void target_addr_handler(const struct device *dev)
 
 static void i2c_xec_v2_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_I2C_TARGET
 	struct i2c_xec_data *const data = dev->data;
 	const struct i2c_xec_config *drvcfg = dev->config;
@@ -1213,6 +1219,8 @@ static void i2c_xec_v2_isr(const struct device *dev)
 #ifdef CONFIG_I2C_TARGET
 static int i2c_xec_v2_target_register(const struct device *dev, struct i2c_target_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *drvcfg = dev->config;
 	struct i2c_xec_data *const data = dev->data;
 	unsigned int key = 0;
@@ -1271,6 +1279,8 @@ static int i2c_xec_v2_target_register(const struct device *dev, struct i2c_targe
 
 static int i2c_xec_v2_target_unregister(const struct device *dev, struct i2c_target_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *drvcfg = dev->config;
 	struct i2c_xec_data *const data = dev->data;
 	unsigned int key;
@@ -1391,6 +1401,8 @@ static DEVICE_API(i2c, i2c_xec_v2_driver_api) = {
 
 static int i2c_xec_v2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *drvcfg = dev->config;
 	struct i2c_xec_data *const data = dev->data;
 	int ret = 0;

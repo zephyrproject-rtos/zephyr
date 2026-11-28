@@ -1214,6 +1214,8 @@ static void i2c_target_isr(const struct device *dev)
 /* I2C interrupt handler - routes to target ISR or handles controller mode interrupts */
 static void i2c_mchp_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 
 #if defined(CONFIG_I2C_TARGET)
@@ -1276,6 +1278,8 @@ static void i2c_mchp_isr(const struct device *dev)
 static int i2c_mchp_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return i2c_transfer_internal(dev, msgs, num_msgs, addr, NULL, NULL);
 }
 
@@ -1285,6 +1289,8 @@ static int i2c_mchp_transfer(const struct device *dev, struct i2c_msg *msgs, uin
 static int i2c_mchp_transfer_cb(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				uint16_t addr, i2c_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (cb == NULL) {
 		return -EINVAL;
 	}
@@ -1296,6 +1302,8 @@ static int i2c_mchp_transfer_cb(const struct device *dev, struct i2c_msg *msgs, 
 /* Performs I2C bus recovery: force bus state to IDLE and re-init synchronization primitives */
 static int i2c_mchp_recover(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 	const struct i2c_mchp_dev_config *cfg = DEV_CFG(dev);
 	int ret;
@@ -1321,6 +1329,8 @@ static int i2c_mchp_recover(const struct device *dev)
 /* Gets current I2C device configuration */
 static int i2c_mchp_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 
 	if (config == NULL) {
@@ -1340,6 +1350,8 @@ static int i2c_mchp_get_config(const struct device *dev, uint32_t *config)
 /* Configures I2C controller mode and speed settings */
 static int i2c_mchp_configure(const struct device *dev, uint32_t config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 	int ret;
 
@@ -1374,6 +1386,8 @@ static int i2c_mchp_configure(const struct device *dev, uint32_t config)
 /* Registers I2C as target device */
 static int i2c_mchp_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 
 	if (data->target_mode) {
@@ -1417,6 +1431,8 @@ static int i2c_mchp_target_register(const struct device *dev, struct i2c_target_
 /* Unregisters I2C from target mode, returns to controller mode */
 static int i2c_mchp_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 
 	if (cfg == NULL) {
@@ -1452,6 +1468,8 @@ static int i2c_mchp_target_unregister(const struct device *dev, struct i2c_targe
 /* Initializes I2C peripheral */
 static int i2c_mchp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mchp_dev_data *data = DEV_DATA(dev);
 	const struct i2c_mchp_dev_config *cfg = DEV_CFG(dev);
 	int ret;

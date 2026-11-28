@@ -319,6 +319,8 @@ static bool check_lines_high(const struct device *dev)
 static int i2c_xec_configure(const struct device *dev,
 			     uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_xec_data *data =
 		(struct i2c_xec_data *const) (dev->data);
 
@@ -650,6 +652,8 @@ static int i2c_xec_poll_read(const struct device *dev, struct i2c_msg msg,
 static int i2c_xec_transfer(const struct device *dev, struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 #ifdef CONFIG_I2C_TARGET
@@ -683,6 +687,8 @@ static int i2c_xec_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 static void i2c_xec_bus_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_I2C_TARGET
 	const struct i2c_xec_config *config =
 		(const struct i2c_xec_config *const) (dev->config);
@@ -771,6 +777,8 @@ clear_iag:
 static int i2c_xec_target_register(const struct device *dev,
 				  struct i2c_target_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *cfg = dev->config;
 	struct i2c_xec_data *data = dev->data;
 	uint32_t ba = cfg->base_addr;
@@ -814,6 +822,8 @@ static int i2c_xec_target_register(const struct device *dev,
 static int i2c_xec_target_unregister(const struct device *dev,
 				    struct i2c_target_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *cfg = dev->config;
 	struct i2c_xec_data *data = dev->data;
 
@@ -843,6 +853,8 @@ static DEVICE_API(i2c, i2c_xec_driver_api) = {
 
 static int i2c_xec_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *cfg = dev->config;
 	struct i2c_xec_data *data =
 		(struct i2c_xec_data *const) (dev->data);
