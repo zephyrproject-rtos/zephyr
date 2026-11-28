@@ -2496,6 +2496,9 @@ static int silabs_efr32_attr_get(const struct device *dev, enum ieee802154_attr 
 static void silabs_efr32_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	uint8_t eui64[SL_802154_EUI64_BYTES] = {0};
 	ssize_t got;
@@ -2545,6 +2548,8 @@ static int silabs_efr32_cca(const struct device *dev)
 
 static int silabs_efr32_set_channel(const struct device *dev, uint16_t channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (channel < OT_RADIO_2P4GHZ_OQPSK_CHANNEL_MIN ||
@@ -2559,6 +2564,8 @@ static int silabs_efr32_set_channel(const struct device *dev, uint16_t channel)
 static int silabs_efr32_filter(const struct device *dev, bool set, enum ieee802154_filter_type type,
 			       const struct ieee802154_filter *filter)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (set && filter == NULL) {
@@ -2595,6 +2602,8 @@ static int silabs_efr32_filter(const struct device *dev, bool set, enum ieee8021
 
 static int silabs_efr32_set_txpower(const struct device *dev, int16_t dbm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	sl_rail_tx_power_t tx_power;
 	sl_rail_status_t status;
@@ -2836,6 +2845,8 @@ static sl_rail_status_t sl_802154_start_tx(struct sl_802154_data *data,
 
 static int silabs_efr32_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (!data->radio_data.rail_initialized) {
@@ -2853,6 +2864,8 @@ static int silabs_efr32_start(const struct device *dev)
 
 static int silabs_efr32_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (sl_802154_state_is_tx_data_ongoing(&data->radio_data.state)) {
@@ -2880,6 +2893,8 @@ static int silabs_efr32_stop(const struct device *dev)
 static int silabs_efr32_tx(const struct device *dev, enum ieee802154_tx_mode mode,
 			   struct net_pkt *pkt, struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	sl_rail_status_t status;
 	sl_rail_tx_options_t tx_options = SL_RAIL_TX_OPTIONS_DEFAULT;
@@ -2995,6 +3010,8 @@ static int silabs_efr32_tx(const struct device *dev, enum ieee802154_tx_mode mod
 static int silabs_efr32_energy_scan_start(const struct device *dev, uint16_t duration,
 					  energy_scan_done_cb_t done_cb)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_rail_status_t status;
 	struct sl_802154_data *data = dev->data;
 	sl_rail_handle_t handle = data->radio_data.rail_handle;
@@ -3059,6 +3076,8 @@ static int silabs_efr32_energy_scan_start(const struct device *dev, uint16_t dur
 
 static net_time_t silabs_efr32_get_time(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	uint32_t now_32_us;
 	uint64_t ns64;
@@ -3079,6 +3098,8 @@ static net_time_t silabs_efr32_get_time(const struct device *dev)
 
 static uint8_t silabs_efr32_get_acc(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sl_802154_config *cfg = dev->config;
 	uint32_t ppm = cfg->hfxo_accuracy_ppm;
 
@@ -3432,6 +3453,8 @@ static int sl_802154_configure_enh_ack_header_ie(const struct device *dev,
 static int silabs_efr32_configure(const struct device *dev, enum ieee802154_config_type type,
 				  const struct ieee802154_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (config == NULL) {
@@ -3499,6 +3522,8 @@ static int silabs_efr32_configure(const struct device *dev, enum ieee802154_conf
 #if defined(CONFIG_IEEE802154_CARRIER_FUNCTIONS)
 static int silabs_efr32_continuous_carrier(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_rail_tx_options_t tx_options = SL_RAIL_TX_OPTIONS_DEFAULT;
 	struct sl_802154_data *data = dev->data;
 	sl_rail_status_t ret;
@@ -3560,6 +3585,8 @@ static DEVICE_API(ieee802154_radio, silabs_efr32_radio_api) = {
 /* Returns 0 on success, negative errno on failure. */
 static int silabs_efr32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	const struct sl_802154_config *cfg = dev->config;
 	int r;
