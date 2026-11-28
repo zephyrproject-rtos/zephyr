@@ -183,6 +183,8 @@ static int bflb_wifi_eapol_msg_num(const uint8_t *buf, size_t len)
 
 static int bflb_wifi_send(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t *buf = bflb_tx_stage;
 	struct bflb_wifi_dev *d = dev->data;
 	size_t total;
@@ -230,6 +232,9 @@ static int bflb_wifi_send(const struct device *dev, struct net_pkt *pkt)
 static void bflb_wifi_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_wifi_dev *d = dev->data;
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
 	static const uint8_t bouffalo_oui[BFLB_OUI_LEN] = {0x18, 0xB9, 0x05};
@@ -275,6 +280,8 @@ static enum ethernet_hw_caps bflb_wifi_get_capabilities(const struct device *dev
 
 static int bflb_wifi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_wifi_dev *d = dev->data;
 	int ret;
 
