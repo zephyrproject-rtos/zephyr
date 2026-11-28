@@ -200,6 +200,8 @@ static int i2c_sifive_read_msg(const struct device *dev,
 
 static int i2c_sifive_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sifive_cfg *config = NULL;
 	uint32_t i2c_speed = 0U;
 	uint16_t prescale = 0U;
@@ -268,6 +270,8 @@ static int i2c_sifive_transfer(const struct device *dev,
 			       uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 
 	/* Check for NULL pointers */
@@ -301,6 +305,8 @@ static int i2c_sifive_transfer(const struct device *dev,
 
 static int i2c_sifive_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sifive_cfg *config = dev->config;
 	uint32_t dev_config = 0U;
 	int rc = 0;
