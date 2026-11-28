@@ -85,6 +85,8 @@ static void irq_process(const struct device *dev)
 
 static void irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	data->irq_rx_enabled = true;
@@ -94,6 +96,8 @@ static void irq_rx_enable(const struct device *dev)
 
 static void irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	data->irq_rx_enabled = false;
@@ -102,6 +106,8 @@ static void irq_rx_disable(const struct device *dev)
 
 static int irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 	bool ready = !ring_buf_is_empty(data->read_queue);
 
@@ -111,6 +117,8 @@ static int irq_rx_ready(const struct device *dev)
 
 static void irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	LOG_DBG("tx enabled");
@@ -120,6 +128,8 @@ static void irq_tx_enable(const struct device *dev)
 
 static void irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	data->irq_tx_enabled = false;
@@ -128,6 +138,8 @@ static void irq_tx_disable(const struct device *dev)
 
 static int irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 	int available = ring_buf_space_get(data->written);
 
@@ -137,6 +149,8 @@ static int irq_tx_ready(const struct device *dev)
 
 static int irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	return (data->irq_rx_enabled && !ring_buf_is_empty(data->read_queue)) ||
@@ -146,6 +160,8 @@ static int irq_is_pending(const struct device *dev)
 static void irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 			     void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 #if defined(CONFIG_UART_EXCLUSIVE_API_CALLBACKS) && defined(CONFIG_UART_ASYNC_API)
@@ -163,6 +179,8 @@ static void irq_callback_set(const struct device *dev, uart_irq_callback_user_da
 
 static int fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 	uint32_t write_len = ring_buf_put(data->written, tx_data, size);
 
@@ -174,6 +192,8 @@ static int fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 
 static int fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 	int read_len = ring_buf_get(data->read_queue, rx_data, size);
 
@@ -184,6 +204,8 @@ static int fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 
 static int serial_vnd_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 	uint32_t bytes_read;
 
@@ -199,6 +221,8 @@ static int serial_vnd_poll_in(const struct device *dev, unsigned char *c)
 
 static void serial_vnd_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 
@@ -305,6 +329,8 @@ static int serial_vnd_config_get(const struct device *dev, struct uart_config *c
 static int serial_vnd_callback_set(const struct device *dev, uart_callback_t callback,
 				   void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	if (data == NULL) {
@@ -328,6 +354,8 @@ static int serial_vnd_callback_set(const struct device *dev, uart_callback_t cal
 static int serial_vnd_api_tx(const struct device *dev, const uint8_t *tx_data, size_t len,
 			     int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 	struct uart_event evt;
 	uint32_t write_len;
@@ -399,6 +427,8 @@ static void async_rx_run(const struct device *dev)
 static int serial_vnd_rx_enable(const struct device *dev, uint8_t *read_buf, size_t read_size,
 				int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct serial_vnd_data *data = dev->data;
 
 	LOG_WRN("read_size %zd", read_size);
