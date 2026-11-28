@@ -8,7 +8,7 @@
 #include <xen/public/io/console.h>
 #include <xen/public/sched.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/console.h>
 #include <zephyr/xen/events.h>
 #include <zephyr/xen/generic.h>

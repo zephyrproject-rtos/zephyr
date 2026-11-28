@@ -11,7 +11,7 @@
 
 #include <xen/public/xen.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>

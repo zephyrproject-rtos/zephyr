@@ -7,7 +7,7 @@
 #include <xen/public/xen.h>
 #include <xen/public/version.h>
 
-#include <zephyr/arch/arm64/hypercall.h>
+#include <zephyr/xen/hypercall.h>
 #include <zephyr/xen/generic.h>
 #include <errno.h>
 #include <string.h>
