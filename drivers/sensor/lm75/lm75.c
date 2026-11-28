@@ -125,6 +125,8 @@ static void lm75_temp_to_sensor_value(int16_t temp, struct sensor_value *val)
 static int lm75_attr_set(const struct device *dev, enum sensor_channel chan,
 			 enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int16_t temp = 0;
 	uint8_t reg;
 	int err;
@@ -160,6 +162,8 @@ static int lm75_attr_set(const struct device *dev, enum sensor_channel chan,
 static int lm75_attr_get(const struct device *dev, enum sensor_channel chan,
 			 enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int16_t temp;
 	uint8_t reg;
 	int err;
@@ -196,6 +200,8 @@ static int lm75_attr_get(const struct device *dev, enum sensor_channel chan,
 static int lm75_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			    sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lm75_config *config = dev->config;
 	struct lm75_data *data = dev->data;
 	gpio_flags_t flags;
@@ -267,6 +273,8 @@ static inline int lm75_fetch_temp(const struct device *dev)
 
 static int lm75_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	switch (chan) {
@@ -285,6 +293,8 @@ static int lm75_sample_fetch(const struct device *dev, enum sensor_channel chan)
 static int lm75_channel_get(const struct device *dev, enum sensor_channel chan,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lm75_data *data = dev->data;
 
 	switch (chan) {
@@ -308,6 +318,8 @@ static DEVICE_API(sensor, lm75_driver_api) = {
 
 int lm75_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lm75_config *cfg = dev->config;
 	int ret = 0;
 #if LM75_TRIGGER_SUPPORT
