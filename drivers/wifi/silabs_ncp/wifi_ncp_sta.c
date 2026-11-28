@@ -70,8 +70,8 @@ static void wifi_ncp_disconnected(const struct device *dev, uint16_t status, con
  * supplicant, which then runs the key exchange. Once associated, the same
  * frame reports the loss of the connection.
  */
-static void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-				 const uint8_t *payload, size_t len)
+void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			  const uint8_t *payload, size_t len)
 {
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_sta *sta = &data->sta;
@@ -136,8 +136,8 @@ static void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp
 }
 
 /* Only the last EAPOL frame of the handshake is reported, not used yet */
-static void wifi_ncp_tx_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-			       const uint8_t *frame, size_t len)
+void wifi_ncp_tx_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			const uint8_t *frame, size_t len)
 {
 	ARG_UNUSED(frame);
 	ARG_UNUSED(len);
@@ -147,8 +147,8 @@ static void wifi_ncp_tx_status(const struct device *dev, const struct wifi_ncp_n
 }
 
 /* The key installation is confirmed only when it fails */
-static void wifi_ncp_set_keys_failed(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-				     const uint8_t *frame, size_t len)
+void wifi_ncp_set_keys_failed(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			      const uint8_t *frame, size_t len)
 {
 	ARG_UNUSED(frame);
 	ARG_UNUSED(len);
@@ -157,8 +157,8 @@ static void wifi_ncp_set_keys_failed(const struct device *dev, const struct wifi
 		wifi_ncp_nwp_status(hdr));
 }
 
-static void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-				const uint8_t *frame, size_t len)
+void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			 const uint8_t *frame, size_t len)
 {
 	struct wifi_ncp_data *data = dev->data;
 
@@ -171,8 +171,8 @@ static void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_
 }
 
 /* Authentication frame of the SAE exchange, for the supplicant */
-static void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-			     const uint8_t *frame, size_t len)
+void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		      const uint8_t *frame, size_t len)
 {
 	struct wifi_ncp_data *data = dev->data;
 	enum wifi_frequency_bands band = wifi_utils_chan_to_band(data->sta.channel);
@@ -183,55 +183,6 @@ static void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp
 		data->supp.cb.mgmt_rx(data->supp.if_ctx, (char *)frame, len,
 				      wifi_utils_chan_to_freq(band, data->sta.channel), 0);
 	}
-}
-
-/* Confirmations of the deferred commands and indications */
-static const struct {
-	uint8_t id;
-	void (*fn)(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-		   const uint8_t *frame, size_t len);
-} wifi_ncp_rx_handlers[] = {
-	{ SLI_WIFI_IND_CARD_READY, wifi_ncp_card_ready },
-	{ SLI_WIFI_IND_ON_AIR_MGMT, wifi_ncp_scan_add },
-	{ SLI_WIFI_CMD_SCAN, wifi_ncp_scan_done },
-	{ SLI_WIFI_CMD_JOIN, wifi_ncp_join_status },
-	{ SLI_NWP_IND_ON_AIR_MGMT, wifi_ncp_auth_rx },
-	{ SLI_NWP_IND_TX_STATUS, wifi_ncp_tx_status },
-	{ SLI_MGMTIF_CMD_SET_KEYS, wifi_ncp_set_keys_failed },
-};
-
-void wifi_ncp_sta_rx(const struct device *dev, const uint8_t *frame, size_t len)
-{
-	const struct wifi_ncp_nwp_hdr *hdr = (const struct wifi_ncp_nwp_hdr *)frame;
-	const uint8_t *payload;
-	size_t payload_len;
-
-	if (len < sizeof(*hdr) || len < sizeof(*hdr) + hdr->ext_desc_size) {
-		LOG_WRN("%s: short management frame (%u bytes)", dev->name, len);
-		return;
-	}
-	/* The extended descriptor is not used */
-	payload = frame + sizeof(*hdr) + hdr->ext_desc_size;
-	payload_len = len - sizeof(*hdr) - hdr->ext_desc_size;
-
-	/* EAPOL frames arrive on the management endpoint, as data frames */
-	if (wifi_ncp_nwp_queue(hdr) == WIFI_NCP_NWP_QUEUE_DATA) {
-		wifi_ncp_eth_recv(dev, payload, payload_len);
-		return;
-	}
-
-	if (wifi_ncp_cmd_confirm(dev, hdr, payload, payload_len)) {
-		return;
-	}
-
-	for (size_t i = 0; i < ARRAY_SIZE(wifi_ncp_rx_handlers); i++) {
-		if (wifi_ncp_rx_handlers[i].id == hdr->command_id) {
-			wifi_ncp_rx_handlers[i].fn(dev, hdr, payload, payload_len);
-			return;
-		}
-	}
-	LOG_WRN("%s: unhandled frame 0x%02x, status 0x%04x, %u bytes", dev->name, hdr->command_id,
-		wifi_ncp_nwp_status(hdr), payload_len);
 }
 
 const uint8_t *wifi_ncp_ie_find(const uint8_t *ies, size_t len, uint8_t eid)

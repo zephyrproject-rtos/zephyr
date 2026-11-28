@@ -26,8 +26,17 @@ const uint8_t *wifi_ncp_ie_find_vendor(const uint8_t *ies, size_t len, const uin
 
 int wifi_ncp_sta_init(const struct device *dev);
 
-/* Handle a frame of the management endpoint, on the work queue */
-void wifi_ncp_sta_rx(const struct device *dev, const uint8_t *frame, size_t len);
+/* Frames of the management endpoint, dispatched by wifi_ncp.c */
+void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			 const uint8_t *frame, size_t len);
+void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			  const uint8_t *payload, size_t len);
+void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		      const uint8_t *frame, size_t len);
+void wifi_ncp_tx_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			const uint8_t *frame, size_t len);
+void wifi_ncp_set_keys_failed(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+			      const uint8_t *frame, size_t len);
 
 /* Supplicant operations */
 int wifi_ncp_sta_associate(void *if_priv, struct wpa_driver_associate_params *params);

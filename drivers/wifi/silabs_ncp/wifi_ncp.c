@@ -68,6 +68,8 @@ static void wifi_ncp_ep_link_event(const struct device *dev, sl_cpc_ep_t *ep,
 	}
 }
 
+static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, size_t len);
+
 /* Handle the received management frames in order, on the work queue, then
  * give the buffers back to CPC.
  */
@@ -79,7 +81,7 @@ static void wifi_ncp_mgmt_rx_work(struct k_work *work)
 	int status;
 
 	while ((slot = k_fifo_get(&data->mgmt_rx_pending, K_NO_WAIT))) {
-		wifi_ncp_sta_rx(dev, slot->buf.ptr, slot->buf.len);
+		wifi_ncp_mgmt_rx(dev, slot->buf.ptr, slot->buf.len);
 
 		status = sl_cpc_ep_push_recv_buf(&data->mgmt_ep, &slot->buf);
 		if (status) {
@@ -173,8 +175,8 @@ int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hd
 }
 
 /* Deliver a confirmation to the command waiting for it, if any */
-bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-			  const uint8_t *payload, size_t len)
+static bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+				 const uint8_t *payload, size_t len)
 {
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_cmd *cmd = &data->cmd;
@@ -190,6 +192,55 @@ bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hd
 	k_sem_give(&cmd->done);
 
 	return true;
+}
+
+/* Confirmations of the deferred commands and indications */
+static const struct {
+	uint8_t id;
+	void (*fn)(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		   const uint8_t *frame, size_t len);
+} wifi_ncp_rx_handlers[] = {
+	{ SLI_WIFI_IND_CARD_READY, wifi_ncp_card_ready },
+	{ SLI_WIFI_IND_ON_AIR_MGMT, wifi_ncp_scan_add },
+	{ SLI_WIFI_CMD_SCAN, wifi_ncp_scan_done },
+	{ SLI_WIFI_CMD_JOIN, wifi_ncp_join_status },
+	{ SLI_NWP_IND_ON_AIR_MGMT, wifi_ncp_auth_rx },
+	{ SLI_NWP_IND_TX_STATUS, wifi_ncp_tx_status },
+	{ SLI_MGMTIF_CMD_SET_KEYS, wifi_ncp_set_keys_failed },
+};
+
+static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, size_t len)
+{
+	const struct wifi_ncp_nwp_hdr *hdr = (const struct wifi_ncp_nwp_hdr *)frame;
+	const uint8_t *payload;
+	size_t payload_len;
+
+	if (len < sizeof(*hdr) || len < sizeof(*hdr) + hdr->ext_desc_size) {
+		LOG_WRN("%s: short management frame (%u bytes)", dev->name, len);
+		return;
+	}
+	/* The extended descriptor is not used */
+	payload = frame + sizeof(*hdr) + hdr->ext_desc_size;
+	payload_len = len - sizeof(*hdr) - hdr->ext_desc_size;
+
+	/* EAPOL frames arrive on the management endpoint, as data frames */
+	if (wifi_ncp_nwp_queue(hdr) == WIFI_NCP_NWP_QUEUE_DATA) {
+		wifi_ncp_eth_recv(dev, payload, payload_len);
+		return;
+	}
+
+	if (wifi_ncp_cmd_confirm(dev, hdr, payload, payload_len)) {
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(wifi_ncp_rx_handlers); i++) {
+		if (wifi_ncp_rx_handlers[i].id == hdr->command_id) {
+			wifi_ncp_rx_handlers[i].fn(dev, hdr, payload, payload_len);
+			return;
+		}
+	}
+	LOG_WRN("%s: unhandled frame 0x%02x, status 0x%04x, %u bytes", dev->name, hdr->command_id,
+		wifi_ncp_nwp_status(hdr), payload_len);
 }
 
 /* Runs in the CPC context: keep it short */

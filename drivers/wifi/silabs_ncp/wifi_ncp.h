@@ -253,8 +253,4 @@ int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hd
 		     size_t head_len, const void *body, size_t body_len, void *resp,
 		     size_t *resp_size);
 
-/* Deliver a confirmation to the command waiting for it: true when one was */
-bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
-			  const uint8_t *payload, size_t len);
-
 #endif /* ZEPHYR_DRIVERS_WIFI_SILABS_NCP_WIFI_NCP_H_ */
