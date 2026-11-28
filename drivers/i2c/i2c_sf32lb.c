@@ -148,6 +148,8 @@ static void i2c_sf32lb_rx_helper(const struct device *dev, uint32_t sr)
 
 static void i2c_sf32lb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sf32lb_config *config = dev->config;
 	struct i2c_sf32lb_data *data = dev->data;
 	uint32_t sr = sys_read32(config->base + I2C_SR);
@@ -561,6 +563,8 @@ static int i2c_sf32lb_controller_recv(const struct device *dev, uint16_t addr, s
 
 static int i2c_sf32lb_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sf32lb_config *cfg = dev->config;
 	struct i2c_sf32lb_data *data = dev->data;
 	uint32_t cr;
@@ -609,6 +613,8 @@ static int i2c_sf32lb_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_sf32lb_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sf32lb_config *cfg = dev->config;
 	uint32_t cr = sys_read32(cfg->base + I2C_CR);
 
@@ -637,6 +643,8 @@ static int i2c_sf32lb_get_config(const struct device *dev, uint32_t *dev_config)
 static int i2c_sf32lb_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sf32lb_config *cfg = dev->config;
 	struct i2c_sf32lb_data *data = dev->data;
 	int ret = 0;
@@ -689,6 +697,8 @@ static int i2c_sf32lb_transfer(const struct device *dev, struct i2c_msg *msgs, u
 
 static int i2c_sf32lb_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sf32lb_config *config = dev->config;
 
 	sys_set_bit(config->base + I2C_CR, I2C_CR_RSTREQ_Pos);
@@ -707,6 +717,8 @@ static DEVICE_API(i2c, i2c_sf32lb_driver_api) = {
 
 static int i2c_sf32lb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sf32lb_config *config = dev->config;
 	struct i2c_sf32lb_data *data = dev->data;
 	int ret;
