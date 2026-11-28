@@ -24,6 +24,8 @@ static int sm351lt_trigger_set(const struct device *dev,
 			       const struct sensor_trigger *trig,
 			       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sm351lt_config *const config = dev->config;
 	struct sm351lt_data *data = dev->data;
 	int ret = -ENOTSUP;
@@ -104,6 +106,8 @@ static void sm351lt_work_cb(struct k_work *work)
 static int sm351lt_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sm351lt_config *config = dev->config;
 	struct sm351lt_data *data = dev->data;
 
@@ -120,6 +124,8 @@ static int sm351lt_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sm351lt_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PROX) {
@@ -138,6 +144,8 @@ static int sm351lt_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sm351lt_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PROX) {
@@ -159,6 +167,8 @@ static int sm351lt_attr_get(const struct device *dev,
 			    enum sensor_attribute attr,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sm351lt_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PROX) {
@@ -189,6 +199,8 @@ static DEVICE_API(sensor, sm351lt_api_funcs) = {
 
 static int sm351lt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sm351lt_config *const config = dev->config;
 	uint32_t ret;
 
