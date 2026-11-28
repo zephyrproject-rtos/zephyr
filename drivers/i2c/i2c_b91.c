@@ -77,6 +77,8 @@ static int i2c_b91_transfer(const struct device *dev,
 			    uint8_t num_msgs,
 			    uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int status = 0;
 	uint8_t send_stop = 0;
 	struct i2c_b91_data *data = dev->data;
@@ -121,6 +123,8 @@ static int i2c_b91_transfer(const struct device *dev,
 /* API implementation: init */
 static int i2c_b91_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int status = 0;
 	const struct i2c_b91_cfg *cfg = dev->config;
 	struct i2c_b91_data *data = dev->data;
