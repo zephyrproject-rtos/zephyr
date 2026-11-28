@@ -51,6 +51,8 @@ struct gd32_usart_data {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static void usart_gd32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gd32_usart_data *const data = dev->data;
 
 	if (data->user_cb) {
@@ -61,6 +63,8 @@ static void usart_gd32_isr(const struct device *dev)
 
 static int usart_gd32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 	struct gd32_usart_data *const data = dev->data;
 	uint32_t word_length;
@@ -123,6 +127,8 @@ static int usart_gd32_init(const struct device *dev)
 
 static int usart_gd32_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 	uint32_t status;
 
@@ -139,6 +145,8 @@ static int usart_gd32_poll_in(const struct device *dev, unsigned char *c)
 
 static void usart_gd32_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_data_transmit(cfg->reg, c);
@@ -150,6 +158,8 @@ static void usart_gd32_poll_out(const struct device *dev, unsigned char c)
 
 static int usart_gd32_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 	uint32_t status = USART_STAT(cfg->reg);
 	int errors = 0;
@@ -180,6 +190,8 @@ static int usart_gd32_err_check(const struct device *dev)
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int usart_gd32_configure(const struct device *dev, const struct uart_config *cfg_new)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 	struct gd32_usart_data *const data = dev->data;
 	uint32_t parity_bits;
@@ -277,6 +289,8 @@ static int usart_gd32_configure(const struct device *dev, const struct uart_conf
 
 static int usart_gd32_config_get(const struct device *dev, struct uart_config *cfg_out)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gd32_usart_data *const data = dev->data;
 
 	if (cfg_out == NULL) {
@@ -301,6 +315,8 @@ static int usart_gd32_config_get(const struct device *dev, struct uart_config *c
 int usart_gd32_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 			 int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 	int num_tx = 0U;
 
@@ -315,6 +331,8 @@ int usart_gd32_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 int usart_gd32_fifo_read(const struct device *dev, uint8_t *rx_data,
 			 const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 	int num_rx = 0U;
 
@@ -328,6 +346,8 @@ int usart_gd32_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 void usart_gd32_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_interrupt_enable(cfg->reg, USART_INT_TC);
@@ -335,6 +355,8 @@ void usart_gd32_irq_tx_enable(const struct device *dev)
 
 void usart_gd32_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_interrupt_disable(cfg->reg, USART_INT_TC);
@@ -342,6 +364,8 @@ void usart_gd32_irq_tx_disable(const struct device *dev)
 
 int usart_gd32_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	return usart_flag_get(cfg->reg, USART_FLAG_TBE) &&
@@ -350,6 +374,8 @@ int usart_gd32_irq_tx_ready(const struct device *dev)
 
 int usart_gd32_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	return usart_flag_get(cfg->reg, USART_FLAG_TC);
@@ -357,6 +383,8 @@ int usart_gd32_irq_tx_complete(const struct device *dev)
 
 void usart_gd32_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_interrupt_enable(cfg->reg, USART_INT_RBNE);
@@ -364,6 +392,8 @@ void usart_gd32_irq_rx_enable(const struct device *dev)
 
 void usart_gd32_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_interrupt_disable(cfg->reg, USART_INT_RBNE);
@@ -371,6 +401,8 @@ void usart_gd32_irq_rx_disable(const struct device *dev)
 
 int usart_gd32_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	return usart_flag_get(cfg->reg, USART_FLAG_RBNE);
@@ -378,6 +410,8 @@ int usart_gd32_irq_rx_ready(const struct device *dev)
 
 void usart_gd32_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_interrupt_enable(cfg->reg, USART_INT_ERR);
@@ -386,6 +420,8 @@ void usart_gd32_irq_err_enable(const struct device *dev)
 
 void usart_gd32_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	usart_interrupt_disable(cfg->reg, USART_INT_ERR);
@@ -394,6 +430,8 @@ void usart_gd32_irq_err_disable(const struct device *dev)
 
 int usart_gd32_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gd32_usart_config *const cfg = dev->config;
 
 	return ((usart_flag_get(cfg->reg, USART_FLAG_RBNE) &&
@@ -406,6 +444,8 @@ void usart_gd32_irq_callback_set(const struct device *dev,
 				 uart_irq_callback_user_data_t cb,
 				 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gd32_usart_data *const data = dev->data;
 
 	data->user_cb = cb;
