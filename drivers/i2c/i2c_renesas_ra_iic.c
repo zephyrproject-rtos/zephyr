@@ -98,6 +98,8 @@ struct ra_iic_ctrl_bitrate {
 
 static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ra_iic_config *config = dev->config;
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	uint32_t desire_bitrate;
@@ -160,6 +162,8 @@ static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	*dev_config = data->dev_config;
 
@@ -169,6 +173,8 @@ static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
 static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	struct i2c_msg *current, *next;
 	fsp_err_t fsp_err = FSP_SUCCESS;
@@ -736,6 +742,8 @@ static int calc_iic_target_clock_setting(const struct device *dev, const uint32_
 
 static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
 	int ret;
@@ -798,6 +806,8 @@ RELEASE_BUS:
 
 static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
 	int ret = 0;
@@ -860,6 +870,8 @@ static int i2c_ra_iic_bitbang_get_sda(void *io_context)
 
 static int i2c_ra_iic_recover(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ra_iic_config *config = dev->config;
 	struct i2c_ra_iic_data *data = dev->data;
 	struct i2c_bitbang bitbang_ctx;

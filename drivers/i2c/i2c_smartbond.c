@@ -160,6 +160,8 @@ static int i2c_smartbond_apply_configure(const struct device *dev, uint32_t dev_
 
 static int i2c_smartbond_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	pm_device_runtime_get(dev);
@@ -171,6 +173,8 @@ static int i2c_smartbond_configure(const struct device *dev, uint32_t dev_config
 
 static int i2c_smartbond_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_smartbond_cfg *config = dev->config;
 	struct i2c_smartbond_data *data = data = dev->data;
 	uint32_t reg;
@@ -343,6 +347,8 @@ static inline int i2c_smartbond_rx(const struct i2c_smartbond_cfg *const config,
 static int i2c_smartbond_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				  uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_smartbond_cfg *config = dev->config;
 	struct i2c_smartbond_data *data = dev->data;
 	int ret = 0;
@@ -420,6 +426,8 @@ static int i2c_smartbond_transfer_cb(const struct device *dev, struct i2c_msg *m
 				     uint8_t num_msgs, uint16_t addr, i2c_callback_t cb,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_smartbond_cfg *config = dev->config;
 	struct i2c_smartbond_data *data = dev->data;
 	int ret = 0;
@@ -513,6 +521,8 @@ static inline void i2c_smartbond_async_msg_done(const struct device *dev)
 
 static void i2c_smartbond_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_smartbond_cfg *config = dev->config;
 	struct i2c_smartbond_data *data = dev->data;
 	uint32_t flags = config->regs->I2C_INTR_STAT_REG;

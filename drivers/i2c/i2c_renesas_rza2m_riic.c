@@ -410,6 +410,8 @@ static int i2c_rza2m_riic_handle_msg(const struct device *dev, struct i2c_msg *m
 static int i2c_rza2m_riic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				   uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rza2m_riic_data *data = dev->data;
 	int ret = 0;
 
@@ -605,6 +607,8 @@ static void i2c_rza2m_riic_calc_clock_setting(const struct device *dev,
 
 static int i2c_rza2m_riic_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_rza2m_riic_config *config = dev->config;
 	struct i2c_rza2m_riic_data *data = dev->data;
 
@@ -669,6 +673,8 @@ static int i2c_rza2m_riic_configure(const struct device *dev, uint32_t dev_confi
 
 static int i2c_rza2m_riic_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rza2m_riic_data *data = dev->data;
 
 	*dev_config = data->dev_config;

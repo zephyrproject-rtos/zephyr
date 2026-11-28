@@ -91,6 +91,8 @@ static inline void i2c_rcar_write(const struct device *dev,
 
 static void i2c_rcar_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rcar_data *data = dev->data;
 
 	if (((i2c_rcar_read(dev, RCAR_I2C_ICMSR)) & data->status_mask) ==
@@ -207,6 +209,8 @@ static int i2c_rcar_transfer(const struct device *dev,
 			     struct i2c_msg *msgs, uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t timeout = 0;
 	int ret;
 
@@ -257,6 +261,8 @@ static int i2c_rcar_transfer(const struct device *dev,
 
 static int i2c_rcar_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t cdf, scgd;
 
 	/* We only support Controller mode */
@@ -304,6 +310,8 @@ static int i2c_rcar_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_rcar_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_rcar_cfg *config = dev->config;
 	struct i2c_rcar_data *data = dev->data;
 	uint32_t bitrate_cfg;
