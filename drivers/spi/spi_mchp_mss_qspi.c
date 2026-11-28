@@ -420,6 +420,8 @@ static inline int mss_qspi_hw_mode_set(const struct mss_qspi_config *s,
 static int mss_qspi_release(const struct device *dev,
 			    const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mss_qspi_data *data = dev->data;
 	const struct mss_qspi_config *cfg = dev->config;
 	uint32_t control = mss_qspi_read(cfg, MSS_QSPI_REG_CONTROL);
@@ -436,6 +438,8 @@ static int mss_qspi_release(const struct device *dev,
 
 static void mss_qspi_interrupt(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_qspi_config *cfg = dev->config;
 	struct mss_qspi_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -542,6 +546,8 @@ static int mss_qspi_transceive_blocking(const struct device *dev,
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mss_qspi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, false,
 				   NULL, NULL);
 }
@@ -554,6 +560,8 @@ static int mss_qspi_transceive_async(const struct device *dev,
 				     spi_callback_t cb,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mss_qspi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, true,
 				   cb, userdata);
 }
@@ -561,6 +569,8 @@ static int mss_qspi_transceive_async(const struct device *dev,
 
 static int mss_qspi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mss_qspi_config *cfg = dev->config;
 	struct mss_qspi_data *data = dev->data;
 	unsigned int ret = 0;
