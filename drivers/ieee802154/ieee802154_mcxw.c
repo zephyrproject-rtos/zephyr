@@ -429,6 +429,8 @@ static int mcxw_set_short_address(const struct device *dev, uint16_t aShortAddre
 static int mcxw_filter(const struct device *dev, bool set, enum ieee802154_filter_type type,
 		       const struct ieee802154_filter *filter)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Applying filter %u", type);
 
 	if (!set) {
@@ -483,6 +485,8 @@ static uint8_t mcxw_get_acc(const struct device *dev)
 
 static int mcxw_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	if (mcxw_radio->state == RADIO_STATE_RECEIVE) {
@@ -500,6 +504,8 @@ static int mcxw_start(const struct device *dev)
 
 static int mcxw_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	if (mcxw_radio->state == RADIO_STATE_DISABLED) {
@@ -679,6 +685,8 @@ static void mcxw_tx_started(const struct device *dev, struct net_pkt *pkt, struc
 static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struct net_pkt *pkt,
 		   struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 	/* tx_data buffer has reserved memory for both macToPdDataMessage_t and actual data frame
 	 * after
@@ -989,6 +997,7 @@ void mcxw_set_pan_coord(bool aEnable)
 static int mcxw_energy_scan(const struct device *dev, uint16_t duration,
 			    energy_scan_done_cb_t done_cb)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	int status = 0;
 	phyStatus_t phy_status;
@@ -1023,6 +1032,8 @@ static int mcxw_energy_scan(const struct device *dev, uint16_t duration,
 
 static int mcxw_set_txpower(const struct device *dev, int16_t dbm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	LOG_DBG("%d", dbm);
@@ -1290,6 +1301,8 @@ static void rf_abort(void)
 
 static int mcxw_cca(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	macToPlmeMessage_t msg;
 	phyStatus_t phy_status;
 
@@ -1310,6 +1323,8 @@ static int mcxw_cca(const struct device *dev)
 
 static int mcxw_set_channel(const struct device *dev, uint16_t channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 	int ret = 0;
 
@@ -1765,6 +1780,8 @@ static enum ieee802154_hw_caps mcxw_get_capabilities(const struct device *dev)
 
 static int mcxw_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	macToPlmeMessage_t msg;
@@ -1837,6 +1854,9 @@ static int mcxw_init(const struct device *dev)
 static void mcxw_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	mcxw_get_eui64(mcxw_radio->mac);
