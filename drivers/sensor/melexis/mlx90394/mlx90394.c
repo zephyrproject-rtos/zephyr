@@ -94,6 +94,8 @@ static void mlx90394_convert_temp(struct sensor_value *val, uint8_t sample_l, ui
 static int mlx90394_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mlx90394_data *data = dev->data;
 
 	switch (chan) {
@@ -375,12 +377,16 @@ static int mlx90394_attr_helper(const struct device *dev, enum sensor_channel ch
 static int mlx90394_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mlx90394_attr_helper(dev, chan, (unsigned int)attr, val, 0);
 }
 
 static int mlx90394_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/*
 	 * must be a copy because val is const
 	 */
@@ -546,6 +552,8 @@ int mlx90394_trigger_measurement_internal(const struct device *dev, enum sensor_
 
 static int mlx90394_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	struct mlx90394_data *data = dev->data;
 
@@ -562,6 +570,8 @@ static int mlx90394_sample_fetch(const struct device *dev, enum sensor_channel c
 
 static int mlx90394_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mlx90394_config *cfg = dev->config;
 	struct mlx90394_data *data = dev->data;
 	int rc;
