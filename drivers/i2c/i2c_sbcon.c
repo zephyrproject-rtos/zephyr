@@ -87,6 +87,8 @@ static const struct i2c_bitbang_io io_fns = {
 
 static int i2c_sbcon_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sbcon_context *context = dev->data;
 
 	return i2c_bitbang_configure(&context->bitbang, dev_config);
@@ -94,6 +96,8 @@ static int i2c_sbcon_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_sbcon_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sbcon_context *context = dev->data;
 
 	return i2c_bitbang_get_config(&context->bitbang, config);
@@ -102,6 +106,8 @@ static int i2c_sbcon_get_config(const struct device *dev, uint32_t *config)
 static int i2c_sbcon_transfer(const struct device *dev, struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t slave_address)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sbcon_context *context = dev->data;
 
 	return i2c_bitbang_transfer(&context->bitbang, msgs, num_msgs,
@@ -110,6 +116,8 @@ static int i2c_sbcon_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 static int i2c_sbcon_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sbcon_context *context = dev->data;
 
 	return i2c_bitbang_recover_bus(&context->bitbang);
@@ -127,6 +135,8 @@ static DEVICE_API(i2c, api) = {
 
 static int i2c_sbcon_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_sbcon_context *context = dev->data;
 	const struct i2c_sbcon_config *config = dev->config;
 	int ret;
