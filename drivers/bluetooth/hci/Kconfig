@@ -27,6 +27,17 @@ config BT_H4_VND_OPEN
 	  which the H:4 driver calls while opening the transport so that the
 	  extension configures its controller over HCI with the lockstep helper.
 
+config BT_H4_STARTUP_SYNC
+	def_bool y
+	depends on BT_H4 && BT_HCI_HOST
+	depends on !BT_WAIT_NOP && !BT_H4_VND_OPEN && !BT_HCI_SETUP
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_ZEPHYR_BT_HCI_UART),bt-hci-h4-startup-sync,True)
+	help
+	  Enable startup sync support if there are H:4 nodes with
+	  bt-hci-h4-startup-sync. The driver drops incoming bytes until the UART
+	  accepts HCI Reset, so startup sync is disabled when BT_WAIT_NOP or
+	  vendor open or setup hooks can require traffic before Reset.
+
 config BT_H5
 	bool "H:5 UART [EXPERIMENTAL]"
 	select BT_UART
