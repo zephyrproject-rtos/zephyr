@@ -47,6 +47,8 @@ int siwx91x_status(const struct device *dev,
 		   struct net_if *iface,
 		   struct wifi_iface_status *status)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	sl_wifi_interface_info_t wlan_info = { };
 	struct siwx91x_dev *sidev = dev->data;
@@ -204,6 +206,8 @@ static int siwx91x_mode(const struct device *dev,
 			struct net_if *iface __unused,
 			struct wifi_mode_info *mode)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	const struct siwx91x_config *siwx91x_cfg = dev->config;
 	struct siwx91x_dev *sidev = dev->data;
@@ -404,6 +408,8 @@ static int siwx91x_get_version(const struct device *dev,
 			       struct net_if *iface __unused,
 			       struct wifi_version *params)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_wifi_firmware_version_t fw_version = { };
 	struct siwx91x_dev *sidev = dev->data;
 	static char fw_version_str[32];
@@ -469,6 +475,8 @@ static int siwx91x_wifi_reg_domain(const struct device *dev,
 				   struct net_if *iface __unused,
 				   struct wifi_reg_domain *reg_domain)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct siwx91x_config *siwx91x_cfg = dev->config;
 	const sli_wifi_set_region_ap_request_t *sdk_reg = NULL;
 	sl_wifi_operation_mode_t oper_mode = sli_wifi_get_opermode();
@@ -578,6 +586,8 @@ int siwx91x_get_rts_threshold(const struct device *dev,
 			     struct net_if *iface __unused,
 			     unsigned int *rts_threshold)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	struct siwx91x_dev *sidev = dev->data;
 	unsigned short rts_val;
@@ -604,6 +614,8 @@ int siwx91x_set_rts_threshold(const struct device *dev,
 			      struct net_if *iface __unused,
 			      unsigned int rts_threshold)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	struct siwx91x_dev *sidev = dev->data;
 	int ret;
@@ -631,6 +643,8 @@ int siwx91x_set_rts_threshold(const struct device *dev,
 
 static int siwx91x_dev_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct siwx91x_config *siwx91x_cfg = dev->config;
 
 	if (!device_is_ready(siwx91x_cfg->nwp_dev)) {
