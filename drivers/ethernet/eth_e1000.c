@@ -348,7 +348,7 @@ static DEVICE_API(ethernet, e1000_api) = {
 			    E1000_DT_INST_IRQ_FLAGS(inst));		\
 									\
 		irq_enable(DT_INST_IRQN(inst));				\
-		iow32(dev, CTRL, CTRL_SLU); /* Set link up */		\
+		iow32(dev, CTRL, ior32(dev, CTRL) | CTRL_SLU);		\
 		iow32(dev, RCTL, RCTL_EN | RCTL_MPE | RCTL_BAM |		\
 		      DT_INST_PROP(inst, rdmts) << RDMTS_OFFSET);	\
 		iow32(dev, ITR, DT_INST_PROP(inst, itr) & (uint32_t)GENMASK(15, 0)); \
