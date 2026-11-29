@@ -21,9 +21,14 @@ LOG_MODULE_REGISTER(HMC5883L, CONFIG_SENSOR_LOG_LEVEL);
 static void hmc5883l_convert(struct sensor_value *val, int16_t raw_val,
 			     uint16_t divider)
 {
-	/* val = raw_val / divider */
+	/* val = raw_val / divider. Every gain divisor in hmc5883l_gain[] is
+	 * small enough that remainder * 1000000 fits in int32, so the
+	 * fraction is computed without the software 64-bit division helper.
+	 * The cast keeps the remainder signed on targets where int is
+	 * narrower.
+	 */
 	val->val1 = raw_val / divider;
-	val->val2 = (((int64_t)raw_val % divider) * 1000000L) / divider;
+	val->val2 = (((int32_t)raw_val % divider) * 1000000L) / divider;
 }
 
 static int hmc5883l_channel_get(const struct device *dev,
