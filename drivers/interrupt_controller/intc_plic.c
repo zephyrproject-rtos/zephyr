@@ -962,19 +962,48 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 		PLIC_IRQ_CPUMASK_BUF_INIT(n)                                                       \
 	};
 
+#ifdef CONFIG_RISCV_S_MODE
+/* Non-empty when entry @p i of `interrupts-extended` targets the supervisor external interrupt */
+#define PLIC_IRQ_IDX_IS_SEXT(i, n) IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), RISCV_IRQ_SEXT), (1))
+
+/*
+ * Hart-local interrupt line the PLIC handler is connected to, and whose `interrupts-extended`
+ * entries select the hart contexts. In S-mode this is the supervisor external interrupt line
+ * when the PLIC lists it, otherwise, as in M-mode, the line of the first entry.
+ *
+ * The multi-level IRQ numbers of the child devices, the parent entry and config->irq keep
+ * using the line of the first entry, DT_INST_IRQN(n), to identify the PLIC.
+ */
+#define PLIC_HART_IRQ(n)                                                                           \
+	COND_CODE_1(IS_EMPTY(LISTIFY(DT_INST_NUM_IRQS(n), PLIC_IRQ_IDX_IS_SEXT, (), n)),          \
+		    (DT_INST_IRQN(n)), (RISCV_IRQ_SEXT))
+#else
+#define PLIC_HART_IRQ(n) DT_INST_IRQN(n)
+#endif /* CONFIG_RISCV_S_MODE */
+
+/* Hart ID of the CPU whose HLIC entry @p i of `interrupts-extended` targets */
+#define PLIC_HART_ID_BY_IDX(n, i) DT_REG_ADDR(DT_PARENT(DT_INST_IRQ_INTC_BY_IDX(n, i)))
+
 #define PLIC_INTC_IRQ_FUNC_DECLARE(n) static void plic_irq_config_func_##n(void)
 
 #define PLIC_INTC_IRQ_FUNC_DEFINE(n)                                                               \
 	static void plic_irq_config_func_##n(void)                                                 \
 	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQN(n), 0, plic_irq_handler, DEVICE_DT_INST_GET(n), 0);       \
-		irq_enable(DT_INST_IRQN(n));                                                       \
+		IRQ_CONNECT(PLIC_HART_IRQ(n), 0, plic_irq_handler, DEVICE_DT_INST_GET(n), 0);      \
+		irq_enable(PLIC_HART_IRQ(n));                                                      \
 	}
 
-#define HART_CONTEXTS(i, n) IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), DT_INST_IRQN(n)), (i,))
+/*
+ * Context of each hart, indexed by hart ID. A hart without a context on @p hart_irq, such as
+ * the monitor core of the FU540 in S-mode, leaves its slot unset. @p hart_irq is an argument
+ * because PLIC_HART_IRQ() uses LISTIFY(), which does not expand inside another LISTIFY().
+ */
+#define HART_CONTEXTS(i, n, hart_irq)                                                              \
+	IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), hart_irq),                                     \
+		   ([PLIC_HART_ID_BY_IDX(n, i)] = i,))
 #define PLIC_HART_CONTEXT_DECLARE(n)                                                               \
 	INTC_PLIC_STATIC const uint32_t plic_hart_contexts_##n[DT_CHILD_NUM(DT_PATH(cpus))] = {    \
-		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n)}
+		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n, PLIC_HART_IRQ(n))}
 
 #define PLIC_INTC_CONFIG_INIT(n)                                                                   \
 	PLIC_INTC_IRQ_FUNC_DECLARE(n);                                                             \
