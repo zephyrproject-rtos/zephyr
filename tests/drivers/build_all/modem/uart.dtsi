@@ -66,6 +66,11 @@ test_sara_r4: sara_r4 {
 
 	mdm-power-gpios = <&test_gpio 0 0>;
 	mdm-reset-gpios = <&test_gpio 0 0>;
+
+	test_sara_r4_gnss: gnss {
+		compatible = "u-blox,m10";
+		zephyr,pm-device-runtime-auto;
+	};
 };
 
 test_lara_r6: lara_r6 {
