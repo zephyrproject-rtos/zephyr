@@ -237,6 +237,8 @@ struct modem_cellular_data {
 	bool cmux_bus_opened;
 	/** Uptime at which AWAIT_POWER_OFF stops polling the status GPIO. */
 	int64_t power_off_deadline;
+	/** Set by modem_cellular_restart(): power-cycle a modem still powered on resume. */
+	bool restart_requested;
 
 #if defined(CONFIG_MODEM_CELLULAR_STATS)
 	/** Operational statistics, exposed via cellular_get_stats(). */
