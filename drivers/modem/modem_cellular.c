@@ -1150,6 +1150,13 @@ static int modem_cellular_on_idle_state_enter(struct modem_cellular_data *data)
 	modem_pipe_close_async(data->uart_pipe);
 	k_sem_give(&data->suspended_sem);
 	modem_cellular_emit_event(data, CELLULAR_EVENT_MODEM_SUSPENDED, NULL);
+
+	if (data->resume_pending) {
+		/* Tagged, so that a SUSPEND queued before it cancels it */
+		modem_cellular_delegate_event_ptr(data, MODEM_CELLULAR_EVENT_RESUME,
+						  &data->resume_pending);
+	}
+
 	return 0;
 }
 
@@ -1161,6 +1168,7 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 	switch (evt) {
 	case MODEM_CELLULAR_EVENT_RESUME:
 		data->power_on_skipped = false;
+		data->resume_pending = false;
 
 		if (config->autostarts || config->vendor->common->force_autostart) {
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_POWER_ON);
@@ -2861,6 +2869,20 @@ static void modem_cellular_event_handler(struct modem_cellular_data *data,
 
 	modem_cellular_log_event(evt);
 
+	if (evt == MODEM_CELLULAR_EVENT_SUSPEND) {
+		data->resume_pending = false;
+	}
+
+	if ((evt == MODEM_CELLULAR_EVENT_RESUME) && (data->event_ptr == &data->resume_pending) &&
+	    !data->resume_pending) {
+		return;
+	}
+
+	if ((evt == MODEM_CELLULAR_EVENT_RESUME) && (state != MODEM_CELLULAR_STATE_IDLE)) {
+		data->resume_pending = true;
+		return;
+	}
+
 	if ((evt == MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS ||
 	     evt == MODEM_CELLULAR_EVENT_SCRIPT_FAILED) &&
 	    data->event_ptr != data->script_running) {
@@ -3347,6 +3369,10 @@ int modem_cellular_pm_action(const struct device *dev, enum pm_device_action act
 		}
 		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_SUSPEND);
 		ret = k_sem_take(&data->suspended_sem, K_SECONDS(30));
+		if (ret < 0) {
+			LOG_WRN("Suspend timed out, modem stays active");
+			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
+		}
 		break;
 
 	default:
@@ -3490,6 +3516,7 @@ void modem_cellular_ztest_halt(const struct device *dev)
 	data->suspend_pending = false;
 	data->cmux_connect_failed = false;
 	data->cmux_bus_opened = false;
+	data->resume_pending = false;
 	data->cmd_pipe = NULL;
 }
 #endif /* CONFIG_ZTEST && !CONFIG_MODEM_BACKEND_UART */

@@ -198,6 +198,8 @@ struct modem_cellular_data {
 
 	/* Power management */
 	struct k_sem suspended_sem;
+	/* RESUME to re-deliver on entry to IDLE, until a SUSPEND */
+	bool resume_pending;
 
 	/* Event dispatcher */
 	struct k_work event_dispatch_work;
