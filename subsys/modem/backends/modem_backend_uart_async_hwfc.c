@@ -229,6 +229,7 @@ static int modem_backend_uart_async_hwfc_open(void *data)
 	ret = pm_device_runtime_get(backend->uart);
 	if (ret < 0) {
 		LOG_ERR_PM_DEVICE_RUNTIME_GET(backend->uart, ret);
+		rx_buf_unref(&backend->async, buf->buf);
 		return ret;
 	}
 	if (backend->dtr_gpio) {
@@ -244,6 +245,10 @@ static int modem_backend_uart_async_hwfc_open(void *data)
 	if (ret < 0) {
 		rx_buf_unref(&backend->async, buf->buf);
 		atomic_clear(&backend->async.common.state);
+		if (backend->dtr_gpio != NULL) {
+			gpio_pin_set_dt(backend->dtr_gpio, 0);
+		}
+		(void)pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
 		return ret;
 	}
 

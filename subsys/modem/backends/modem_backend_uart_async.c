@@ -190,6 +190,10 @@ static int modem_backend_uart_async_open(void *data)
 			     CONFIG_MODEM_BACKEND_UART_ASYNC_RECEIVE_IDLE_TIMEOUT_MS * 1000L);
 	if (ret < 0) {
 		atomic_clear(&backend->async.common.state);
+		if (backend->dtr_gpio != NULL) {
+			gpio_pin_set_dt(backend->dtr_gpio, 0);
+		}
+		(void)pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
 		return ret;
 	}
 
