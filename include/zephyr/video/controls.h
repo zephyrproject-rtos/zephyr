@@ -428,7 +428,14 @@ enum video_camera_orientation {
  */
 #define VIDEO_CID_IMAGE_PROC_CLASS_BASE 0x009f0900
 
-/** Link frequency, applicable for the CSI2 based devices */
+/**
+ * @brief Link frequency
+ *
+ * Frequency of the data bus in Hz: the pixel clock of a parallel bus, the lane clock of a
+ * MIPI CSI-2 bus. This integer menu control is provided by the transmitter, such as an image
+ * sensor, and tells the receiver the frequency in use. The frequencies allowed on a board are
+ * listed by the @c link-frequencies devicetree property of the transmitter endpoint.
+ */
 #define VIDEO_CID_LINK_FREQ (VIDEO_CID_IMAGE_PROC_CLASS_BASE + 1)
 
 /** Pixel rate (pixels/second) in the device's pixel array. This control is read-only. */
