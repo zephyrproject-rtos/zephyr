@@ -1149,6 +1149,18 @@ static int init_reset(void)
 	 * initializations.
 	 */
 
+	/* A stream released by LE Terminate BIG keeps the last link of its Tx
+	 * queue in link_tx_free, for the next BIG to start its queue on. That
+	 * link is usually one of the ISO Tx link pool, which ull_iso_reset()
+	 * re-initializes on HCI Reset. Keeping it would then start the next
+	 * BIG's queue on a link that is also free in that pool, and enqueueing
+	 * a PDU with that link closes the queue on itself: the PDUs enqueued
+	 * are never transmitted and never acknowledged.
+	 */
+	ARRAY_FOR_EACH_PTR(stream_pool, stream) {
+		stream->link_tx_free = NULL;
+	}
+
 	mem_init((void *)stream_pool, sizeof(struct lll_adv_iso_stream),
 		 CONFIG_BT_CTLR_ADV_ISO_STREAM_COUNT, &stream_free);
 
