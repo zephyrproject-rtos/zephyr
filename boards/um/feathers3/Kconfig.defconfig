@@ -6,9 +6,8 @@ configdefault MAIN_STACK_SIZE
 
 if BOARD_UM_FEATHERS3_ESP32S3_PROCPU
 
-# The GPIO power domain driver needs multithreading, which MCUboot disables on ESP32
 configdefault POWER_DOMAIN
-	default y if !MCUBOOT
+	default y
 
 # i2c1 (vertical STEMMA QT) is in the ldo2_pwr domain and must init after it
 configdefault POWER_DOMAIN_GPIO_INIT_PRIORITY
