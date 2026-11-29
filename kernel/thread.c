@@ -800,18 +800,26 @@ static inline void init_thread_cpu_mask(struct k_thread *thread, k_thread_entry_
 /*
  * Give the new thread everything it inherits from the thread creating it:
  * the resource pool, the memory domain and, with K_INHERIT_PERMS, the
- * kernel object permissions. This is the only place where a thread's
+ * kernel object permissions. With SCHED_CPU_MASK_DEFAULT_INHERIT, it also
+ * inherits the cpu mask. This is the only place where a thread's
  * attributes are derived from another thread's. A NULL parent (main thread
  * creation on architectures without a dummy thread) inherits nothing.
  */
 static inline void init_thread_from_parent(struct k_thread *thread, struct k_thread *parent,
-					   uint32_t options)
+					   k_thread_entry_t entry, uint32_t options)
 {
 	if (parent == NULL) {
 		thread->resource_pool = NULL;
 		return;
 	}
 
+#ifdef CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT
+	if (!z_is_idle_thread_entry(entry)) {
+		thread->base.cpu_mask = parent->base.cpu_mask;
+	}
+#else
+	ARG_UNUSED(entry);
+#endif /* CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT */
 	thread->resource_pool = parent->resource_pool;
 	z_thread_user_perms_init(thread, parent, options);
 }
@@ -907,7 +915,7 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	add_thread_to_monitor(new_thread, entry, p1, p2, p3);
 	init_thread_name(new_thread, name);
 	init_thread_cpu_mask(new_thread, entry);
-	init_thread_from_parent(new_thread, _current, options);
+	init_thread_from_parent(new_thread, _current, entry, options);
 
 	/* _current may be NULL if the dummy thread is not used */
 	if (IS_ENABLED(CONFIG_ARCH_HAS_CUSTOM_SWAP_TO_MAIN) &&
@@ -1607,7 +1615,12 @@ void z_dummy_thread_init(struct k_thread *dummy_thread)
 {
 	dummy_thread->base.thread_state = _THREAD_DUMMY;
 #ifdef CONFIG_SCHED_CPU_MASK
-	dummy_thread->base.cpu_mask = -1;
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) ||
+	    IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU)) {
+		dummy_thread->base.cpu_mask = 1;
+	} else {
+		dummy_thread->base.cpu_mask = -1;
+	}
 #endif /* CONFIG_SCHED_CPU_MASK */
 	dummy_thread->base.user_options = K_ESSENTIAL;
 #if Z_MUTEX_PI_ENABLED
