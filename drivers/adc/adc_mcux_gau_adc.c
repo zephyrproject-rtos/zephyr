@@ -176,6 +176,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	const struct mcux_gau_adc_config *config = data->dev->config;
 	ADC_Type *base = config->base;
 
+	data->repeat = data->results;
 	ADC_StopConversion(base);
 	ADC_DoSoftwareTrigger(base);
 }
@@ -271,7 +272,6 @@ static int mcux_gau_adc_do_read(const struct device *dev,
 
 	data->results = sequence->buffer;
 	data->results_length = sequence->buffer_size / sizeof(uint16_t);
-	data->repeat = sequence->buffer;
 
 	adc_context_start_read(&data->ctx, sequence);
 
