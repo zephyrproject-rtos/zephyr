@@ -114,6 +114,7 @@ static void test_before(void *f)
 {
 	atomic_set(&callback_called, 0);
 	modem_backend_mock_reset(&mock);
+	mock.limit = 128;
 	restore_ubx_script();
 }
 
@@ -177,6 +178,29 @@ ZTEST(modem_ubx, test_cmd_no_rsp_is_non_blocking)
 	zassert_ok(test_script_runner.result.ret, "%d", test_script_runner.result.ret);
 	zassert_equal(UBX_FRAME_SZ(test_req.payload_size), len, "expected: %d, got: %d",
 		      UBX_FRAME_SZ(test_req.payload_size), len);
+}
+
+ZTEST(modem_ubx, test_cmd_sent_whole_through_small_pipe)
+{
+	const size_t frame_len = UBX_FRAME_SZ(test_req.payload_size);
+	uint8_t buf[256];
+	size_t len = 0;
+
+	/* A pipe that takes fewer bytes per transmit than the request has, as a CMUX DLCI */
+	mock.limit = 4;
+	test_script_runner.script.match.filter.class = 0;
+
+	script_runner_start(&test_script_runner, 0);
+	for (int i = 0; (i < 20) && !test_script_runner.result.done; i++) {
+		test_thread_yield();
+		len += modem_backend_mock_get(&mock, &buf[len], sizeof(buf) - len);
+	}
+	len += modem_backend_mock_get(&mock, &buf[len], sizeof(buf) - len);
+
+	zassert_true(test_script_runner.result.done, "Script should be done");
+	zassert_ok(test_script_runner.result.ret, "%d", test_script_runner.result.ret);
+	zassert_equal(frame_len, len, "expected: %d, got: %d", frame_len, len);
+	zassert_mem_equal(&test_req, buf, frame_len);
 }
 
 ZTEST(modem_ubx, test_cmd_rsp_retries_and_times_out)

@@ -45,15 +45,13 @@ int modem_ubx_run_script(struct modem_ubx *ubx, struct modem_ubx_script *script)
 
 	do {
 		k_sem_reset(&ubx->script_sent_sem);
+		ret = modem_pipe_transmit_blocking(ubx->pipe, script->request.buf, script->request.len,
+						   K_MSEC(ms_per_attempt));
+		if (ret == 0) {
+			struct k_sem *done =
+				wait_for_rsp ? &ubx->script_stopped_sem : &ubx->script_sent_sem;
 
-		ret = modem_pipe_transmit(ubx->pipe,
-					  (const uint8_t *)ubx->script->request.buf,
-					  ubx->script->request.len);
-
-		if (wait_for_rsp) {
-			ret = k_sem_take(&ubx->script_stopped_sem, K_MSEC(ms_per_attempt));
-		} else if (ret > 0) {
-			ret = k_sem_take(&ubx->script_sent_sem, K_MSEC(ms_per_attempt));
+			ret = k_sem_take(done, K_MSEC(ms_per_attempt));
 		}
 		tries--;
 	} while ((tries > 0) && (ret < 0));
