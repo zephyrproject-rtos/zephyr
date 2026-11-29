@@ -20,6 +20,8 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #include <zephyr/irq.h>
 #include "eth_e1000_priv.h"
 
+#define E1000_TX_TIMEOUT_US (100U * USEC_PER_MSEC)
+
 #if defined(CONFIG_ETH_E1000_PTP_CLOCK)
 #include <zephyr/drivers/ptp_clock.h>
 
@@ -110,13 +112,18 @@ static int e1000_tx(struct e1000_dev *dev, void *buf, size_t len)
 
 	uint32_t old_tx_desc = dev->next_tx_desc;
 
+	dev->pending_tx_desc = old_tx_desc;
+	dev->tx_pending = true;
 	dev->next_tx_desc = (dev->next_tx_desc + 1) % CONFIG_ETH_E1000_TX_QUEUE_SIZE;
 	iow32(dev, TDT, dev->next_tx_desc);
 
-	while (!(dev->tx[old_tx_desc].sta)) {
-		k_yield();
+	if (!WAIT_FOR((dev->tx[old_tx_desc].sta & TDESC_STA_DD) != 0U, E1000_TX_TIMEOUT_US,
+		      k_usleep(10))) {
+		LOG_ERR("TX descriptor %u timed out", old_tx_desc);
+		return -ETIMEDOUT;
 	}
 
+	dev->tx_pending = false;
 	LOG_DBG("tx.sta: 0x%02hx", dev->tx[old_tx_desc].sta);
 
 	return (dev->tx[old_tx_desc].sta & TDESC_STA_DD) ? 0 : -EIO;
@@ -127,11 +134,19 @@ static int e1000_send(const struct device *ddev, struct net_pkt *pkt)
 	struct e1000_dev *dev = ddev->data;
 	size_t len = net_pkt_get_len(pkt);
 
+	if (dev->tx_pending) {
+		if ((dev->tx[dev->pending_tx_desc].sta & TDESC_STA_DD) == 0U) {
+			return -EBUSY;
+		}
+
+		dev->tx_pending = false;
+	}
+
 	if (len > sizeof(dev->txb[dev->next_tx_desc])) {
 		return -EMSGSIZE;
 	}
 
-	if (net_pkt_read(pkt, dev->txb[dev->next_tx_desc], len)) {
+	if (net_pkt_read(pkt, dev->txb[dev->next_tx_desc], len) != 0) {
 		return -EIO;
 	}
 
@@ -241,6 +256,7 @@ int e1000_probe(const struct device *ddev)
 	iow32(dev, TDH, 0);
 	iow32(dev, TDT, 0);
 	dev->next_tx_desc = 0;
+	dev->tx_pending = false;
 
 	iow32(dev, TCTL, TCTL_EN);
 

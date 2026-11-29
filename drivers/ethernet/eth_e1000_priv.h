@@ -92,6 +92,8 @@ struct e1000_dev {
 
 	uint32_t next_rx_desc;
 	uint32_t next_tx_desc;
+	uint32_t pending_tx_desc;
+	bool tx_pending;
 
 	/* BDF & DID/VID */
 	struct pcie_dev *pcie;
