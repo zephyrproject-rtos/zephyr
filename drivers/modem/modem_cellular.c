@@ -1070,6 +1070,7 @@ static int modem_cellular_on_idle_state_enter(struct modem_cellular_data *data)
 		gpio_pin_set_dt(&config->reset_gpio, 1);
 	}
 
+	modem_cellular_stop_timer(data);
 	data->recovery_count = 0;
 	/* Modem is powered off, so no CMUX connect attempt is outstanding */
 	data->suspend_pending = false;
