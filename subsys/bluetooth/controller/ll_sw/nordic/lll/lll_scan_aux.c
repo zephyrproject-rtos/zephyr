@@ -1050,9 +1050,11 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		   lll_scan_ext_tgta_check(lll, false, true, pdu,
 					   rl_idx, NULL, NULL)) {
 		struct lll_scan_aux *lll_aux_to_use;
+		uint32_t conn_win_offset_us;
 		struct node_rx_pdu *rx;
 		struct pdu_adv *pdu_tx;
 		uint32_t conn_space_us;
+		uint32_t pdu_rx_end_us;
 		struct ull_hdr *ull;
 		uint32_t pdu_end_us;
 		uint8_t init_tx_addr;
@@ -1132,10 +1134,17 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 
 		pdu_tx = radio_pkt_scratch_get();
 
-		lll_scan_prepare_connect_req(lll, pdu_tx, phy_aux,
-					     phy_aux_flags_rx, pdu->tx_addr,
-					     pdu->adv_ext_ind.ext_hdr.data,
-					     init_tx_addr, init_addr,
+		/* The end of the received PDU on air, and the offset of the
+		 * free time space for the first connection event.
+		 */
+		pdu_rx_end_us = radio_tmr_end_get() -
+				radio_rx_chain_delay_get(phy_aux, phy_aux_flags_rx);
+		conn_win_offset_us = radio_tmr_start_latency_get() + lll->conn_win_offset_us +
+				     radio_rx_ready_delay_get(phy_aux, PHY_FLAGS_S8);
+
+		lll_scan_prepare_connect_req(lll, pdu_tx, phy_aux, pdu_rx_end_us,
+					     conn_win_offset_us, pdu->tx_addr,
+					     pdu->adv_ext_ind.ext_hdr.data, init_tx_addr, init_addr,
 					     &conn_space_us);
 
 		radio_pkt_tx_set(pdu_tx);
