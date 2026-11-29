@@ -965,7 +965,7 @@ static uint8_t ticker_resolve_collision(struct ticker_node *nodes,
 			uint8_t next_has_priority =
 				(!TICKER_HAS_SLOT_WINDOW(ticker_next) &&
 				((lazy_next - ticker_next->priority) >
-				 (lazy_current - ticker->priority));
+				 (lazy_current - ticker->priority)));
 #endif /* CONFIG_BT_TICKER_PRIORITY_SET */
 
 			/* Colliding next ticker does not use ticks_slot_window
