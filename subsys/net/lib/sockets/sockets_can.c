@@ -274,6 +274,16 @@ ssize_t zcan_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 	return len;
 }
 
+static void zcan_recv_finish_pkt(struct net_pkt *pkt, int flags)
+{
+	/* A peeked packet stays queued: keep its reference and rewind it */
+	if ((flags & ZSOCK_MSG_PEEK) == 0) {
+		net_pkt_unref(pkt);
+	} else {
+		net_pkt_cursor_init(pkt);
+	}
+}
+
 static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 				 size_t max_len, int flags,
 				 struct net_sockaddr *src_addr,
@@ -288,6 +298,11 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 		timeout = K_NO_WAIT;
 	} else {
 		net_context_get_option(ctx, NET_OPT_RCVTIMEO, &timeout, NULL);
+	}
+
+	if (buf == NULL || max_len < sizeof(struct socketcan_frame)) {
+		errno = EINVAL;
+		return -1;
 	}
 
 	if (flags & ZSOCK_MSG_PEEK) {
@@ -331,7 +346,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 	}
 
 	if (net_pkt_read(pkt, (void *)&zframe, sizeof(zframe))) {
-		net_pkt_unref(pkt);
+		zcan_recv_finish_pkt(pkt, flags);
 
 		errno = EIO;
 		return -1;
@@ -341,7 +356,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 
 	socketcan_from_can_frame(&zframe, (struct socketcan_frame *)buf);
 
-	net_pkt_unref(pkt);
+	zcan_recv_finish_pkt(pkt, flags);
 
 	return recv_len;
 }
