@@ -73,16 +73,14 @@ long semihost_read(long fd, void *buf, long len)
 	};
 	long ret;
 
+	/* The host reports the number of bytes that were not read. */
 	ret = semihost_exec(SEMIHOST_READ, &args);
 	/* No bytes read or a host error. */
-	if ((ret < 0) || (ret == len)) {
-		ret = -EIO;
+	if ((ret < 0) || (ret >= len)) {
+		return -EIO;
 	}
-	/* All bytes read */
-	else if (ret == 0) {
-		ret = len;
-	}
-	return ret;
+
+	return len - ret;
 }
 
 long semihost_write(long fd, const void *buf, long len)
