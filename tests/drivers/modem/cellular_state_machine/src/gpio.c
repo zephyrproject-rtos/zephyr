@@ -14,6 +14,7 @@
 
 #define AUTOSTART_STARTUP_TIME_MS DT_PROP(DT_NODELABEL(modem_autostart), startup_time_ms)
 #define SLOW_RESET_POWER_ON_DELAY_MS DT_PROP(DT_NODELABEL(modem_slow), reset_power_on_delay_ms)
+#define STATUS_SHUTDOWN_TIME_MS      DT_PROP(DT_NODELABEL(modem_status), shutdown_time_ms)
 
 static const struct device *const modem = DEVICE_DT_GET(DT_ALIAS(modem));
 static const struct device *const modem_hold = DEVICE_DT_GET(DT_NODELABEL(modem_hold));
@@ -28,6 +29,8 @@ static const struct device *const modem_slow = DEVICE_DT_GET(DT_NODELABEL(modem_
 
 static const struct gpio_dt_spec status_gpio =
 	GPIO_DT_SPEC_GET(DT_NODELABEL(modem_status), mdm_status_gpios);
+static const struct gpio_dt_spec wake_gpio =
+	GPIO_DT_SPEC_GET(DT_NODELABEL(modem_status), mdm_wake_gpios);
 
 enum gpio_role {
 	GPIO_ROLE_POWER,
@@ -440,6 +443,67 @@ ZTEST(modem_cellular_gpio, test_shutdown_script_failure)
 	respond_error(TEST_BACKEND_PIPE_UART);
 	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF);
 	finish_suspend(modem);
+	expect_no_edge();
+}
+
+/* The modem switched off on the shutdown command but its reply was lost: the power key would
+ * toggle it back on, so it is left alone as the status line reports it off
+ */
+ZTEST(modem_cellular_gpio, test_status_shutdown_reply_lost)
+{
+	set_modem_status(1);
+	boot_modem(modem_status);
+	advance_to(modem_status, BOOT_DLCI2_SETUP);
+	expect_no_edge();
+
+	start_suspend(modem_status);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	set_modem_status(0);
+	respond_error(TEST_BACKEND_PIPE_UART);
+	finish_suspend(modem_status);
+	expect_no_edge();
+}
+
+/* The modem acknowledged the shutdown command before switching off: the status line is polled
+ * until it reports the modem off, with the wake line released
+ */
+ZTEST(modem_cellular_gpio, test_status_shutdown_polled)
+{
+	set_modem_status(1);
+	boot_modem(modem_status);
+	advance_to(modem_status, BOOT_DLCI2_SETUP);
+	zassert_equal(1, gpio_emul_output_get_dt(&wake_gpio), "wake line not asserted");
+
+	start_suspend(modem_status);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	ok(TEST_BACKEND_PIPE_UART);
+
+	/* Still powered across more than one poll */
+	k_msleep(STATUS_SHUTDOWN_TIME_MS / 2);
+	expect_suspend_pending();
+	zassert_equal(0, gpio_emul_output_get_dt(&wake_gpio), "wake line held during power-off");
+	set_modem_status(0);
+	finish_suspend(modem_status);
+	expect_no_edge();
+}
+
+/* The status line never reports the modem off: the power-off ends at the shutdown time */
+ZTEST(modem_cellular_gpio, test_status_shutdown_deadline)
+{
+	int64_t start;
+
+	set_modem_status(1);
+	boot_modem(modem_status);
+	advance_to(modem_status, BOOT_DLCI2_SETUP);
+
+	start_suspend(modem_status);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	start = k_uptime_get();
+	ok(TEST_BACKEND_PIPE_UART);
+
+	finish_suspend(modem_status);
+	zassert_true(k_uptime_delta(&start) >= STATUS_SHUTDOWN_TIME_MS,
+		     "power-off finished before the shutdown time");
 	expect_no_edge();
 }
 

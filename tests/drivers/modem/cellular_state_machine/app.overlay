@@ -9,7 +9,7 @@
 		compatible = "zephyr,gpio-emul";
 		gpio-controller;
 		#gpio-cells = <2>;
-		ngpios = <26>;
+		ngpios = <27>;
 		/* The ring indicator interrupts on its rising edge */
 		rising-edge;
 		status = "okay";
@@ -130,6 +130,8 @@
 			mdm-power-gpios = <&test_gpio 12 0>;
 			mdm-reset-gpios = <&test_gpio 13 0>;
 			mdm-status-gpios = <&test_gpio 14 0>;
+			mdm-wake-gpios = <&test_gpio 26 0>;
+			shutdown-time-ms = <300>;
 			target-baudrate = <921600>;
 			status = "okay";
 		};

@@ -37,6 +37,7 @@ LOG_MODULE_REGISTER(modem_cellular, CONFIG_MODEM_LOG_LEVEL);
 
 /* Retry delay while waiting for a running chat script to complete */
 #define MODEM_CELLULAR_CHAT_BUSY_RETRY_TIMEOUT K_MSEC(100)
+#define MODEM_CELLULAR_STATUS_POLL_MS          100U
 
 /* Magic constants */
 #define CSQ_RSSI_UNKNOWN		     (99)
@@ -1078,7 +1079,9 @@ static void modem_cellular_begin_power_off_pulse(struct modem_cellular_data *dat
 
 	modem_pipe_close_async(data->uart_pipe);
 
-	if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
+	if (modem_cellular_gpio_is_enabled(&config->power_gpio) &&
+	    (!modem_cellular_gpio_is_enabled(&config->status_gpio) ||
+	     modem_cellular_modem_is_powered(config))) {
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_OFF_PULSE);
 	} else {
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
@@ -2597,7 +2600,7 @@ static void modem_cellular_run_shutdown_script_event_handler(struct modem_cellul
 	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
 		modem_pipe_close_async(data->uart_pipe);
 		data->cmd_pipe = NULL;
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_POWER_OFF);
 		break;
 
 	default:
@@ -2647,15 +2650,41 @@ static int modem_cellular_on_await_power_off_state_enter(struct modem_cellular_d
 {
 	const struct modem_cellular_config *config = data->dev->config;
 
-	modem_cellular_start_timer(data, K_MSEC(config->vendor->common->shutdown_time_ms));
+	/* Some modems only power off once the wake line is released */
+	if (modem_cellular_gpio_is_enabled(&config->wake_gpio)) {
+		gpio_pin_set_dt(&config->wake_gpio, 0);
+	}
+
+	if (modem_cellular_gpio_is_enabled(&config->status_gpio)) {
+		data->power_off_deadline =
+			k_uptime_get() + config->vendor->common->shutdown_time_ms;
+		modem_cellular_start_timer(data, K_MSEC(MODEM_CELLULAR_STATUS_POLL_MS));
+	} else {
+		modem_cellular_start_timer(data, K_MSEC(config->vendor->common->shutdown_time_ms));
+	}
+
 	return 0;
 }
 
 static void modem_cellular_await_power_off_event_handler(struct modem_cellular_data *data,
 							enum modem_cellular_event evt)
 {
+	const struct modem_cellular_config *config = data->dev->config;
+
 	switch (evt) {
 	case MODEM_CELLULAR_EVENT_TIMEOUT:
+		if (modem_cellular_gpio_is_enabled(&config->status_gpio) &&
+		    modem_cellular_modem_is_powered(config)) {
+			if (k_uptime_get() < data->power_off_deadline) {
+				modem_cellular_start_timer(data,
+							   K_MSEC(MODEM_CELLULAR_STATUS_POLL_MS));
+				break;
+			}
+
+			LOG_WRN("modem still powered %u ms after power-off",
+				config->vendor->common->shutdown_time_ms);
+		}
+
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
 		break;
 
