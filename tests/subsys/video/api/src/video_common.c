@@ -5,8 +5,11 @@
  */
 
 #include <zephyr/drivers/video.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/video/video.h>
 #include <zephyr/ztest.h>
+
+#include "video_common.h"
 
 enum {
 	RGB565,
@@ -203,6 +206,34 @@ ZTEST(video_common, test_video_buffer_release_bad_index)
 
 	ret = video_buffer_release(&vbuf);
 	zassert_equal(ret, -EINVAL, "expecting -EINVAL for an out-of-range buffer index");
+}
+
+ZTEST(video_common, test_video_link_freq_to_bitmap)
+{
+	static const int64_t drv_freqs[] = {MHZ(400), MHZ(200), MHZ(100)};
+	static const uint32_t dt_some[] = {MHZ(100), MHZ(300), MHZ(400)};
+	static const uint32_t dt_none[] = {MHZ(300)};
+	uint32_t bitmap = 0;
+	int ret;
+
+	ret = video_link_freq_to_bitmap(NULL, 0, drv_freqs, ARRAY_SIZE(drv_freqs), &bitmap);
+	zassert_ok(ret, "expecting no restriction without devicetree frequencies");
+	zassert_equal(bitmap, BIT_MASK(ARRAY_SIZE(drv_freqs)), "expecting every frequency allowed");
+
+	ret = video_link_freq_to_bitmap(dt_some, ARRAY_SIZE(dt_some), drv_freqs,
+					ARRAY_SIZE(drv_freqs), &bitmap);
+	zassert_ok(ret, "expecting a match with two of the devicetree frequencies");
+	zassert_equal(bitmap, BIT(0) | BIT(2), "expecting 400 MHz and 100 MHz allowed");
+
+	ret = video_link_freq_to_bitmap(dt_none, ARRAY_SIZE(dt_none), drv_freqs,
+					ARRAY_SIZE(drv_freqs), &bitmap);
+	zassert_equal(ret, -ENOENT, "expecting -ENOENT when no frequency is supported");
+
+	ret = video_link_freq_to_bitmap(dt_some, ARRAY_SIZE(dt_some), drv_freqs, 33, &bitmap);
+	zassert_equal(ret, -EINVAL, "expecting -EINVAL for more frequencies than bits");
+
+	ret = video_link_freq_to_bitmap(NULL, 1, drv_freqs, ARRAY_SIZE(drv_freqs), &bitmap);
+	zassert_equal(ret, -EINVAL, "expecting -EINVAL for a missing devicetree array");
 }
 
 ZTEST_SUITE(video_common, NULL, NULL, NULL, NULL, NULL);

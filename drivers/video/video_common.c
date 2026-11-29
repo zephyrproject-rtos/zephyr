@@ -279,6 +279,39 @@ int video_register_ctrls(struct video_ctrl *ctrls, size_t num, const struct devi
 	return 0;
 }
 
+int video_link_freq_to_bitmap(const uint32_t *dt_freqs, size_t dt_num, const int64_t *drv_freqs,
+			      size_t drv_num, uint32_t *bitmap)
+{
+	if (drv_freqs == NULL || bitmap == NULL || drv_num == 0 || drv_num > 32 ||
+	    (dt_freqs == NULL && dt_num > 0)) {
+		return -EINVAL;
+	}
+
+	/* A devicetree without the property does not restrict the driver */
+	if (dt_num == 0) {
+		*bitmap = (uint32_t)GENMASK(drv_num - 1, 0);
+		return 0;
+	}
+
+	*bitmap = 0;
+
+	for (size_t i = 0; i < dt_num; i++) {
+		for (size_t j = 0; j < drv_num; j++) {
+			if ((int64_t)dt_freqs[i] == drv_freqs[j]) {
+				*bitmap |= BIT(j);
+				break;
+			}
+		}
+	}
+
+	if (*bitmap == 0) {
+		LOG_ERR("No supported link frequency is listed in the devicetree");
+		return -ENOENT;
+	}
+
+	return 0;
+}
+
 static int video_read_reg_retry(const struct i2c_dt_spec *i2c, uint8_t *buf_w, size_t size_w,
 				uint8_t *buf_r, size_t size_r)
 {

@@ -101,6 +101,48 @@ int video_auto_cluster_ctrl(struct video_ctrl *ctrls, uint8_t sz, int32_t manual
 			    bool set_volatile);
 
 /**
+ * @brief Link frequencies allowed by a devicetree endpoint, as an array initializer
+ *
+ * Expands to the @c link-frequencies property of the endpoint, in Hz, or to a single zero when
+ * the endpoint does not have the property. @ref VIDEO_DT_LINK_FREQS_NUM gives the number of
+ * valid entries.
+ *
+ * @param endpoint Node identifier of the endpoint
+ */
+#define VIDEO_DT_LINK_FREQS(endpoint) DT_PROP_OR(endpoint, link_frequencies, {0})
+
+/**
+ * @brief Number of link frequencies allowed by a devicetree endpoint
+ *
+ * @param endpoint Node identifier of the endpoint
+ *
+ * @return Length of the @c link-frequencies property, 0 when the endpoint does not have it
+ */
+#define VIDEO_DT_LINK_FREQS_NUM(endpoint) DT_PROP_LEN_OR(endpoint, link_frequencies, 0)
+
+/**
+ * @brief Find which link frequencies of a driver the devicetree allows
+ *
+ * A transmitter driver, such as an image sensor, calls this at initialization with the
+ * @c link-frequencies of its endpoint and the link frequencies it can generate, usually the menu
+ * of its @ref VIDEO_CID_LINK_FREQ control. It must then only use the frequencies whose bit is
+ * set. A devicetree that does not list any frequency does not restrict the driver.
+ *
+ * @param dt_freqs Link frequencies of the endpoint in Hz, see @ref VIDEO_DT_LINK_FREQS
+ * @param dt_num Number of entries in @p dt_freqs, 0 when the endpoint lists none
+ * @param drv_freqs Link frequencies supported by the driver in Hz
+ * @param drv_num Number of entries in @p drv_freqs, 32 at most
+ * @param bitmap Set to one bit per entry of @p drv_freqs, bit 0 for the first one, set when the
+ *               frequency is allowed
+ *
+ * @retval 0 At least one frequency of the driver is allowed
+ * @retval -ENOENT The devicetree lists frequencies and the driver supports none of them
+ * @retval -EINVAL Invalid argument
+ */
+int video_link_freq_to_bitmap(const uint32_t *dt_freqs, size_t dt_num, const int64_t *drv_freqs,
+			      size_t drv_num, uint32_t *bitmap);
+
+/**
  * @}
  */
 
