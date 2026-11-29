@@ -6044,7 +6044,10 @@ Retention:
     - "area: Retention"
 
 Rockchip Platforms:
-  status: odd fixes
+  status: maintained
+  maintainers:
+    - zevorn
+    - hongquan-prog
   files:
     - dts/arm/rockchip/
     - dts/arm64/rockchip/
