@@ -1,0 +1,64 @@
+# Microchip PAC193x power monitor driver
+#
+# Copyright (c) 2026 Google LLC
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: Microchip PAC1931/PAC1932/PAC1933/PAC1934 Power Monitor
+
+compatible: "microchip,pac193x"
+
+include: [sensor-device.yaml, i2c-device.yaml]
+
+properties:
+  microchip,refresh-mode:
+    type: int
+    default: 0
+    description: |
+      Refresh mode for latching measurement registers and resetting
+      accumulators. Default mode prevents the sensor from automatically
+      resetting accumulators during sample fetches.
+    enum:
+      - 0 # PAC193X_REFRESH_MANUAL
+      - 1 # PAC193X_REFRESH_AUTO_WAIT
+      - 2 # PAC193X_REFRESH_AUTO_NOWAIT
+
+child-binding:
+  description: PAC193x channel configuration
+  properties:
+    reg:
+      type: int
+      required: true
+      min: 1
+      max: 4
+      description: Channel index (1 to 4).
+
+    friendly-name:
+      type: string
+      description: Optional human-readable channel name.
+
+    microchip,shunt-resistor-micro-ohms:
+      type: int
+      required: true
+      min: 1
+      description: Value of the shunt resistor in micro-ohms.
+
+    microchip,vbus-mode:
+      type: int
+      default: 0
+      description: |
+        VBUS voltage sampling mode.
+        The default corresponds to the reset value of the NEG_PWR register field.
+      enum:
+        - 0 # PAC193X_UNIPOLAR_FSR
+        - 1 # PAC193X_BIPOLAR_FSR
+
+    microchip,vsense-mode:
+      type: int
+      default: 0
+      description: |
+        VSENSE current sampling mode.
+        The default corresponds to the reset value of the NEG_PWR register field.
+      enum:
+        - 0 # PAC193X_UNIPOLAR_FSR
+        - 1 # PAC193X_BIPOLAR_FSR
