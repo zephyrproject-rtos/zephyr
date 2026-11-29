@@ -21,6 +21,7 @@ tests:
       tests_scripts:
         - tests_scripts/broadcast_iso_sequential.sh
         - tests_scripts/broadcast_iso_resync.sh
+        - tests_scripts/broadcast_iso_reset.sh
 
   bluetooth.controller.bis.interleaved:
     sysbuild: true
