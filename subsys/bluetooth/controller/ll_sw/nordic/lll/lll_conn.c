@@ -54,8 +54,6 @@ static inline int isr_rx_pdu(struct lll_conn *lll, struct pdu_data *pdu_data_rx,
 static void isr_tx_deferred_set(void *param);
 #endif /* CONFIG_BT_CTLR_TX_DEFER */
 
-static void empty_tx_init(void);
-
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
 static inline bool create_iq_report(struct lll_conn *lll, uint8_t rssi_ready,
 				    uint8_t packet_status);
@@ -123,8 +121,6 @@ int lll_conn_init(void)
 	if (err) {
 		return err;
 	}
-
-	empty_tx_init();
 
 	return 0;
 }
@@ -963,6 +959,19 @@ void lll_conn_pdu_tx_prep(struct lll_conn *lll, struct pdu_data **pdu_data_tx)
 		lll->empty = 1U;
 
 		p = (void *)radio_pkt_empty_get();
+		p->ll_id = PDU_DATA_LLID_DATA_CONTINUE;
+		p->len = 0U;
+
+#if defined(CONFIG_BT_CTLR_ADV_ISO) || defined(CONFIG_BT_CTLR_CONN_ISO)
+		/* The ISO roles store their own header fields in the shared empty
+		 * PDU buffer (BIS CSSN/CSTF, CIS CIE/NPI).
+		 */
+		p->rfu = 0U;
+#if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX) || defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
+		p->cp = 0U;
+#endif /* CONFIG_BT_CTLR_DF_CONN_CTE_TX || CONFIG_BT_CTLR_DF_CONN_CTE_RX */
+#endif /* CONFIG_BT_CTLR_ADV_ISO || CONFIG_BT_CTLR_CONN_ISO */
+
 		if (link || FORCE_MD_CNT_GET()) {
 			p->md = 1U;
 		} else {
@@ -1313,19 +1322,6 @@ static void isr_tx_deferred_set(void *param)
 	lll_conn_tx_pkt_set(lll, pdu_data_tx);
 }
 #endif /* CONFIG_BT_CTLR_TX_DEFER */
-
-static void empty_tx_init(void)
-{
-	struct pdu_data *p;
-
-	p = (void *)radio_pkt_empty_get();
-	p->ll_id = PDU_DATA_LLID_DATA_CONTINUE;
-
-	/* cp, rfu, and resv fields in the empty PDU buffer is statically
-	 * zero initialized at power up and these values in this buffer are
-	 * not modified at runtime.
-	 */
-}
 
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
 static inline bool create_iq_report(struct lll_conn *lll, uint8_t rssi_ready, uint8_t packet_status)
