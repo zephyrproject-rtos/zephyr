@@ -164,7 +164,8 @@ static void modem_ubx_process_handler(struct k_work *item)
 		switch (process_result) {
 		case UBX_PROCESS_RESULT_FRAME_FOUND:
 			/** Serve script first */
-			if (matches_filter(frame, &ubx->script->match.filter)) {
+			if ((ubx->script != NULL) &&
+			    matches_filter(frame, &ubx->script->match.filter)) {
 				memcpy(ubx->script->response.buf, frame, frame_len);
 				ubx->script->response.received_len = frame_len;
 
