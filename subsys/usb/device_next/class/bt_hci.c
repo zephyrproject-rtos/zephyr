@@ -190,6 +190,12 @@ static void bt_hci_tx_in(struct usbd_class_data *const c_data,
 	bi->ep = ep;
 
 	net_buf_add_mem(buf, bt_buf->data, bt_buf->len);
+
+	if (ep == bt_hci_get_bulk_in(c_data) &&
+	    buf->len % bt_hci_get_bulk_mps(c_data) == 0) {
+		udc_ep_buf_set_zlp(buf);
+	}
+
 	if (usbd_ep_enqueue(c_data, buf)) {
 		LOG_ERR("Failed to enqueue transfer");
 		net_buf_unref(buf);
