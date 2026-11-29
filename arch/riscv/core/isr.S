@@ -962,7 +962,19 @@ irq_done:
 	lw t2, ___cpu_t_nested_OFFSET(s0)
 	addi t2, t2, -1
 	sw t2, ___cpu_t_nested_OFFSET(s0)
+#if defined(CONFIG_CPU_XUANTIE_E907) && defined(CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL)
+	/*
+	 * Returning to an interrupted ISR: sp is this trap's own frame. Write
+	 * its mcause back, see the note at the trap exit below.
+	 */
+	beqz t2, 1f
+	lr t1, __struct_arch_esf_mcause_OFFSET(sp)
+	csrw RV_CAUSE, t1
+	j no_reschedule
+1:
+#else
 	bnez t2, no_reschedule
+#endif /* CONFIG_CPU_XUANTIE_E907 && CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL */
 
 #ifdef CONFIG_CUSTOM_STACK_GUARD
 	/* Disable the custom stack guard for interrupt stack */
@@ -971,6 +983,15 @@ irq_done:
 
 	/* nested count is back to 0: Return to thread stack */
 	lr sp, 0(sp)
+
+#if defined(CONFIG_CPU_XUANTIE_E907) && defined(CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL)
+	/*
+	 * sp is this trap's own frame again, before any context switch. Write
+	 * its mcause back, see the note at the trap exit below.
+	 */
+	lr t1, __struct_arch_esf_mcause_OFFSET(sp)
+	csrw RV_CAUSE, t1
+#endif /* CONFIG_CPU_XUANTIE_E907 && CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL */
 
 #ifdef CONFIG_CUSTOM_STACK_GUARD
 	/* Enable the custom stack guard for thread stack */
@@ -1067,9 +1088,27 @@ fp_trap_exit:
 	lr t2, __struct_arch_esf_mstatus_OFFSET(sp)
 
 #ifdef CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL
+	/*
+	 * Not on the XuanTie E907: its mret restores mintstatus.mil from
+	 * mcause.mpil only for an interrupt cause. After a context switch the
+	 * frame restored here is often the incoming thread's ECALL frame, while
+	 * the trap being left is an interrupt (mil = 255). Writing the ECALL
+	 * cause back made mret keep mil at 255, so that thread ran with every
+	 * interrupt masked until it next trapped: no tick, no preemption.
+	 *
+	 * So mcause must describe the trap being left, not the frame being
+	 * restored. For an exception it already does. For an interrupt, a
+	 * nested interrupt or an exception taken in the ISR has overwritten
+	 * it, so irq_done writes the interrupt's own saved mcause back, from
+	 * its own frame and before any context switch. Its mpil is the level
+	 * the interrupt was taken from: the outer ISR's level, or 0 for a
+	 * thread, which is right for whichever thread runs next.
+	 */
+#ifndef CONFIG_CPU_XUANTIE_E907
 	/* Restore RV_CAUSE register for previous interrupt level. */
 	lr t1, __struct_arch_esf_mcause_OFFSET(sp)
 	csrw RV_CAUSE, t1
+#endif /* !CONFIG_CPU_XUANTIE_E907 */
 #endif /* CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL */
 
 	csrw RV_EPC, t0
