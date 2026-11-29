@@ -448,15 +448,17 @@ static enum adc_action repeated_samplings_callback(const struct device *dev,
 						   const struct adc_sequence *sequence,
 						   uint16_t sampling_index)
 {
+	const int channel_count = MIN(adc_channels_count, 2);
+
 	++m_samplings_done;
 	TC_PRINT("%s: done %d\n", __func__, m_samplings_done);
 	if (m_samplings_done == 1U) {
-		check_samples(MIN(adc_channels_count, 2), m_sample_buffer, BUFFER_SIZE);
+		check_samples(channel_count, m_sample_buffer, BUFFER_SIZE);
 
 		/* After first sampling continue normally. */
 		return ADC_ACTION_CONTINUE;
 	} else {
-		check_samples(2 * MIN(adc_channels_count, 2), m_sample_buffer, BUFFER_SIZE);
+		check_samples(2 * channel_count, m_sample_buffer, BUFFER_SIZE);
 
 		/*
 		 * The second sampling is repeated 9 times (the samples are
@@ -464,6 +466,10 @@ static enum adc_action repeated_samplings_callback(const struct device *dev,
 		 * prematurely.
 		 */
 		if (m_samplings_done < 10) {
+			/* Each repeat must refill the second sampling's slots. */
+			for (int i = channel_count; i < 2 * channel_count; i++) {
+				m_sample_buffer[i] = INVALID_ADC_VALUE;
+			}
 			return ADC_ACTION_REPEAT;
 		} else {
 			return ADC_ACTION_FINISH;
