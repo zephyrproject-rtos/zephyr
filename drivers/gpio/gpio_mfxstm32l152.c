@@ -683,13 +683,38 @@ static int mfxstm32l152_init(const struct device *dev)
 	return ret;
 }
 
+static int mfxstm32l152_port_toggle_bits(const struct device *dev, gpio_port_pins_t mask)
+{
+	struct mfxstm32l152_drv_data *const drvdata =
+		(struct mfxstm32l152_drv_data *const)dev->data;
+	uint32_t state;
+	int ret;
+
+	/* Can't do I2C bus operations from an ISR */
+	if (k_is_in_isr()) {
+		return -EWOULDBLOCK;
+	}
+
+	k_sem_take(&drvdata->lock, K_FOREVER);
+	ret = read_port_regs(dev, REG_GPIO_STATE, &state);
+	if (ret == 0) {
+		ret = write_port_regs(dev, REG_GPIO_SET, mask & ~state);
+	}
+	if (ret == 0) {
+		ret = write_port_regs(dev, REG_GPIO_CLR, mask & state);
+	}
+	k_sem_give(&drvdata->lock);
+
+	return ret;
+}
+
 static DEVICE_API(gpio, mfxstm32l152_drv_api) = {
 	.pin_configure = mfxstm32l152_configure,
 	.port_get_raw = mfxstm32l152_port_get_raw,
 	.port_set_masked_raw = NULL,
 	.port_set_bits_raw = mfxstm32l152_port_set_bits_raw,
 	.port_clear_bits_raw = mfxstm32l152_port_clear_bits_raw,
-	.port_toggle_bits = NULL,
+	.port_toggle_bits = mfxstm32l152_port_toggle_bits,
 	.pin_interrupt_configure = mfxstm32l152_pin_interrupt_configure,
 	.manage_callback = mfxstm32l152_manage_callback,
 };
