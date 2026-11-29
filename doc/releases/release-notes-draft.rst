@@ -332,6 +332,11 @@ Other notable changes
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
     it is blocked or suspended).
 
+  * Threads can be created with the CPU mask of the thread that created them by instead of
+    being allowed on all CPUs, with :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT`. A
+    thread's mask can be widened with :c:func:`k_thread_cpu_mask_enable` while it is not runnable
+    (before it is started, or while it is blocked or suspended).
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
