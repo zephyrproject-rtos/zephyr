@@ -23,6 +23,7 @@ testing:
     - cmsis_rtos
     - coredump
     - heap
+    - hvx
     - introduction
     - log_api
     - log_output
