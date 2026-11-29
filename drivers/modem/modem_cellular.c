@@ -68,6 +68,7 @@ static void modem_cellular_event_handler(struct modem_cellular_data *data,
 					 enum modem_cellular_event evt);
 
 static void modem_cellular_connect_cmux_power_off(struct modem_cellular_data *data);
+static void modem_cellular_gnss_request_service(struct modem_cellular_data *data);
 
 static const char *modem_cellular_state_str(enum modem_cellular_state state)
 {
@@ -108,6 +109,8 @@ static const char *modem_cellular_state_str(enum modem_cellular_state state)
 		return "run dial script";
 	case MODEM_CELLULAR_STATE_REGISTERED:
 		return "registered";
+	case MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT:
+		return "run gnss request script";
 	case MODEM_CELLULAR_STATE_AWAIT_PPP_DEAD:
 		return "await PPP dead";
 	case MODEM_CELLULAR_STATE_INIT_POWER_OFF:
@@ -168,13 +171,23 @@ static const char *modem_cellular_event_str(enum modem_cellular_event event)
 		return "dial";
 	case MODEM_CELLULAR_EVENT_HANGUP:
 		return "hangup";
+	case MODEM_CELLULAR_EVENT_GNSS_REQUESTED:
+		return "gnss requested";
+	default:
+		break;
 	}
 
 	return "";
 }
 
-static bool modem_cellular_apn_change_allowed(enum modem_cellular_state st)
+static bool modem_cellular_apn_change_allowed(const struct modem_cellular_data *data)
 {
+	enum modem_cellular_state st = data->state;
+
+	if (st == MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT) {
+		st = data->gnss_return_state;
+	}
+
 	switch (st) {
 	case MODEM_CELLULAR_STATE_IDLE:
 	case MODEM_CELLULAR_STATE_RESET_PULSE:
@@ -413,6 +426,22 @@ static void modem_cellular_dlci2_pipe_handler(struct modem_pipe *pipe,
 	}
 }
 
+static bool modem_cellular_gnss_request_pending(struct modem_cellular_data *data)
+{
+	k_spinlock_key_t key = k_spin_lock(&data->gnss_lock);
+	bool pending = data->gnss_request != NULL;
+
+	k_spin_unlock(&data->gnss_lock, key);
+	return pending;
+}
+
+static void modem_cellular_gnss_request_kick(struct modem_cellular_data *data)
+{
+	if (modem_cellular_gnss_request_pending(data)) {
+		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_GNSS_REQUESTED);
+	}
+}
+
 void modem_cellular_chat_callback_handler(struct modem_chat *chat,
 					  enum modem_chat_script_result result,
 					  const struct modem_chat_script_completion_info *info,
@@ -427,6 +456,8 @@ void modem_cellular_chat_callback_handler(struct modem_chat *chat,
 	} else {
 		modem_cellular_delegate_event_ptr(data, MODEM_CELLULAR_EVENT_SCRIPT_FAILED, script);
 	}
+
+	modem_cellular_gnss_request_kick(data);
 }
 
 void modem_cellular_chat_on_modem_ready(struct modem_chat *chat, char **argv, uint16_t argc,
@@ -1085,6 +1116,76 @@ static void modem_cellular_begin_power_off_pulse(struct modem_cellular_data *dat
 	}
 }
 
+struct modem_cellular_gnss_request {
+	enum modem_cellular_gnss_request_op op;
+	int result;
+	struct k_sem done;
+	bool started;
+};
+
+static void modem_cellular_gnss_request_cancel(struct modem_cellular_data *data,
+					       bool keep_power_off)
+{
+	struct modem_cellular_gnss_request *request;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&data->gnss_lock);
+	request = data->gnss_request;
+	if ((request != NULL) && !request->started &&
+	    !(keep_power_off && (request->op == MODEM_CELLULAR_GNSS_REQUEST_POWER_OFF))) {
+		request->result = -ECANCELED;
+		k_sem_give(&request->done);
+		data->gnss_request = NULL;
+	}
+	k_spin_unlock(&data->gnss_lock, key);
+}
+
+static void modem_cellular_gnss_request_adopt_power_off(struct modem_cellular_data *data)
+{
+	struct modem_cellular_gnss_request *request;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&data->gnss_lock);
+	request = data->gnss_request;
+	if ((request != NULL) && !request->started &&
+	    (request->op == MODEM_CELLULAR_GNSS_REQUEST_POWER_OFF)) {
+		request->started = true;
+	}
+	k_spin_unlock(&data->gnss_lock, key);
+}
+
+static void modem_cellular_gnss_request_complete(struct modem_cellular_data *data, int result)
+{
+	struct modem_cellular_gnss_request *request;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&data->gnss_lock);
+	request = data->gnss_request;
+	if ((request != NULL) && request->started) {
+		request->result = result;
+		k_sem_give(&request->done);
+		data->gnss_request = NULL;
+	}
+	k_spin_unlock(&data->gnss_lock, key);
+}
+
+static void modem_cellular_enter_power_off_state(struct modem_cellular_data *data)
+{
+	const struct modem_cellular_config *config = data->dev->config;
+
+	if ((data->cmd_pipe != NULL) && (config->vendor->common->scripts.gnss_power_off != NULL)) {
+		modem_cellular_gnss_request_cancel(data, true);
+		modem_cellular_gnss_request_adopt_power_off(data);
+		modem_chat_release(&data->chat);
+		data->gnss_op = MODEM_CELLULAR_GNSS_REQUEST_POWER_OFF;
+		data->gnss_return_state = MODEM_CELLULAR_STATE_INIT_POWER_OFF;
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT);
+	} else {
+		modem_cellular_gnss_request_cancel(data, false);
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+	}
+}
+
 static void modem_cellular_begin_shutdown(struct modem_cellular_data *data)
 {
 	const struct modem_cellular_config *config = data->dev->config;
@@ -1147,6 +1248,7 @@ static int modem_cellular_on_idle_state_enter(struct modem_cellular_data *data)
 	modem_ppp_release(config->ppp);
 	modem_cmux_release(&data->cmux);
 	modem_pipe_close_async(data->uart_pipe);
+	data->gnss_powered_known = false;
 	k_sem_give(&data->suspended_sem);
 	modem_cellular_emit_event(data, CELLULAR_EVENT_MODEM_SUSPENDED, NULL);
 	return 0;
@@ -1249,6 +1351,9 @@ static int modem_cellular_on_reset_pulse_state_enter(struct modem_cellular_data 
 		modem_cellular_baudrate_update(data, data->original_baudrate);
 	}
 
+	data->gnss_powered = false;
+	data->gnss_powered_known = true;
+
 	gpio_pin_set_dt(&config->reset_gpio, 1);
 	modem_cellular_start_timer(data, K_MSEC(config->vendor->common->reset_pulse_duration_ms));
 	return 0;
@@ -1335,6 +1440,9 @@ static int modem_cellular_on_power_on_pulse_state_enter(struct modem_cellular_da
 	if (data->original_baudrate) {
 		modem_cellular_baudrate_update(data, data->original_baudrate);
 	}
+
+	data->gnss_powered = false;
+	data->gnss_powered_known = true;
 
 	gpio_pin_set_dt(&config->power_gpio, 1);
 	modem_cellular_start_timer(data, K_MSEC(config->vendor->common->power_pulse_duration_ms));
@@ -1484,6 +1592,7 @@ static int modem_cellular_on_recovery_state_enter(struct modem_cellular_data *da
 				  CONFIG_MODEM_CELLULAR_RECOVERY_BACKOFF_MAX_MS);
 
 	LOG_DBG("recovery attempt %u, backoff %u ms", data->recovery_count, backoff_ms);
+	data->gnss_powered_known = false;
 	modem_cellular_start_timer(data, K_MSEC(backoff_ms));
 	return 0;
 }
@@ -1701,7 +1810,7 @@ static void modem_cellular_connect_cmux_event_handler(struct modem_cellular_data
 		 */
 		data->recovery_count = 0;
 		if (data->suspend_pending) {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+			modem_cellular_enter_power_off_state(data);
 			break;
 		}
 		modem_cellular_notify_user_pipes_connected(data);
@@ -1752,7 +1861,7 @@ static void modem_cellular_open_dlci1_event_handler(struct modem_cellular_data *
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
 		modem_chat_release(&data->chat);
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 
 	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
@@ -1832,7 +1941,7 @@ static void modem_cellular_open_dlci2_event_handler(struct modem_cellular_data *
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
 		modem_chat_release(&data->chat);
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 
 	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
@@ -1853,6 +1962,12 @@ static int modem_cellular_on_open_dlci2_state_leave(struct modem_cellular_data *
 	return 0;
 }
 
+static int modem_cellular_on_wait_for_apn_state_enter(struct modem_cellular_data *data)
+{
+	modem_cellular_gnss_request_kick(data);
+	return 0;
+}
+
 static void modem_cellular_wait_for_apn_event_handler(struct modem_cellular_data *data,
 							enum modem_cellular_event evt)
 {
@@ -1862,9 +1977,12 @@ static void modem_cellular_wait_for_apn_event_handler(struct modem_cellular_data
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 
+	case MODEM_CELLULAR_EVENT_GNSS_REQUESTED:
+		modem_cellular_gnss_request_service(data);
+		break;
 	default:
 		break;
 	}
@@ -1926,7 +2044,7 @@ static void modem_cellular_run_board_init_script_event_handler(struct modem_cell
 		}
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	default:
 		break;
@@ -1962,7 +2080,7 @@ static void modem_cellular_run_apn_script_event_handler(struct modem_cellular_da
 		}
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
@@ -2002,7 +2120,7 @@ static void modem_cellular_run_network_script_event_handler(struct modem_cellula
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_REGISTERED);
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
@@ -2017,6 +2135,7 @@ static int modem_cellular_on_await_dial_state_enter(struct modem_cellular_data *
 	const struct modem_cellular_config *config = data->dev->config;
 
 	modem_chat_attach(&data->chat, data->dlci1_pipe);
+	modem_cellular_gnss_request_kick(data);
 
 	if (net_if_is_admin_up(modem_ppp_get_iface(config->ppp))) {
 		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_DIAL);
@@ -2119,10 +2238,13 @@ static void modem_cellular_await_dial_event_handler(struct modem_cellular_data *
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		modem_pipe_open_async(data->uart_pipe);
+		break;
+	case MODEM_CELLULAR_EVENT_GNSS_REQUESTED:
+		modem_cellular_gnss_request_service(data);
 		break;
 	default:
 		break;
@@ -2187,7 +2309,7 @@ static void modem_cellular_run_dial_script_event_handler(struct modem_cellular_d
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		LOG_DBG("RING received!");
@@ -2217,6 +2339,7 @@ static int modem_cellular_on_run_dial_script_state_leave(struct modem_cellular_d
 static int modem_cellular_on_await_registered_state_enter(struct modem_cellular_data *data)
 {
 	modem_chat_attach(&data->chat, data->dlci1_pipe);
+	modem_cellular_gnss_request_kick(data);
 	modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 	if (modem_cellular_is_attached(data)) {
 		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_REGISTERED);
@@ -2327,11 +2450,14 @@ static void modem_cellular_await_registered_event_handler(struct modem_cellular_
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_PPP_DEAD);
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		LOG_DBG("RING received!");
 		modem_pipe_open_async(data->uart_pipe);
+		break;
+	case MODEM_CELLULAR_EVENT_GNSS_REQUESTED:
+		modem_cellular_gnss_request_service(data);
 		break;
 	default:
 		break;
@@ -2349,6 +2475,7 @@ static int modem_cellular_on_registered_state_enter(struct modem_cellular_data *
 	const struct modem_cellular_config *config = data->dev->config;
 
 	net_if_dormant_off(modem_ppp_get_iface(config->ppp));
+	modem_cellular_gnss_request_kick(data);
 	modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 	return 0;
 }
@@ -2429,11 +2556,14 @@ static void modem_cellular_registered_event_handler(struct modem_cellular_data *
 	case MODEM_CELLULAR_EVENT_SUSPEND:
 		modem_chat_release(&data->chat);
 		modem_ppp_release(config->ppp);
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	case MODEM_CELLULAR_EVENT_RING:
 		LOG_DBG("RING received!");
 		modem_pipe_open_async(data->uart_pipe);
+		break;
+	case MODEM_CELLULAR_EVENT_GNSS_REQUESTED:
+		modem_cellular_gnss_request_service(data);
 		break;
 	default:
 		break;
@@ -2486,7 +2616,7 @@ static void modem_cellular_await_ppp_dead_event_handler(struct modem_cellular_da
 		}
 		break;
 	case MODEM_CELLULAR_EVENT_SUSPEND:
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_INIT_POWER_OFF);
+		modem_cellular_enter_power_off_state(data);
 		break;
 	default:
 		break;
@@ -2563,6 +2693,155 @@ static void modem_cellular_init_power_off_event_handler(struct modem_cellular_da
 	default:
 		break;
 	}
+}
+
+static const struct modem_chat_script *
+modem_cellular_gnss_script(const struct modem_cellular_config *config,
+			   enum modem_cellular_gnss_request_op op)
+{
+	switch (op) {
+	case MODEM_CELLULAR_GNSS_REQUEST_POWER_ON:
+		return config->vendor->common->scripts.gnss_power_on;
+	case MODEM_CELLULAR_GNSS_REQUEST_POWER_OFF:
+		return config->vendor->common->scripts.gnss_power_off;
+	default:
+		return NULL;
+	}
+}
+
+static int modem_cellular_on_run_gnss_request_script_state_enter(struct modem_cellular_data *data)
+{
+	const struct modem_cellular_config *config = data->dev->config;
+	const struct modem_chat_script *script = modem_cellular_gnss_script(config, data->gnss_op);
+	bool power_on = data->gnss_op == MODEM_CELLULAR_GNSS_REQUEST_POWER_ON;
+
+	data->gnss_deferred_count = 0;
+	data->gnss_suspend_pending = false;
+
+	modem_cellular_stop_timer(data);
+	modem_cellular_start_timer(data, K_SECONDS(script->timeout + 1U));
+
+	if (data->gnss_powered_known && (data->gnss_powered == power_on)) {
+		data->script_running = script;
+		modem_cellular_delegate_event_ptr(data, MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS,
+						  script);
+		return 0;
+	}
+
+	modem_chat_attach(&data->chat, data->dlci1_pipe);
+	if (modem_cellular_run_script(data, script) < 0) {
+		data->script_running = script;
+		modem_cellular_delegate_event_ptr(data, MODEM_CELLULAR_EVENT_SCRIPT_FAILED, script);
+	}
+
+	return 0;
+}
+
+static void modem_cellular_gnss_script_done(struct modem_cellular_data *data, int result)
+{
+	enum modem_cellular_event deferred[ARRAY_SIZE(data->gnss_deferred_events)];
+	uint8_t deferred_count = data->gnss_deferred_count;
+
+	if (result == 0) {
+		data->gnss_powered = data->gnss_op == MODEM_CELLULAR_GNSS_REQUEST_POWER_ON;
+		data->gnss_powered_known = true;
+	} else {
+		LOG_WRN("GNSS %s script failed",
+			(data->gnss_op == MODEM_CELLULAR_GNSS_REQUEST_POWER_ON) ? "power-on"
+										: "power-off");
+		data->gnss_powered_known = false;
+	}
+
+	modem_cellular_gnss_request_complete(data, result);
+
+	if (data->gnss_suspend_pending) {
+		modem_cellular_enter_power_off_state(data);
+		return;
+	}
+
+	memcpy(deferred, data->gnss_deferred_events, sizeof(deferred));
+	data->gnss_deferred_count = 0;
+
+	modem_cellular_enter_state(data, data->gnss_return_state);
+
+	for (uint8_t i = 0; i < deferred_count; i++) {
+		data->event_ptr = NULL;
+		modem_cellular_event_handler(data, deferred[i]);
+	}
+}
+
+static bool modem_cellular_gnss_event_deferred(const struct modem_cellular_data *data,
+					       enum modem_cellular_event evt)
+{
+	for (uint8_t i = 0; i < data->gnss_deferred_count; i++) {
+		if (data->gnss_deferred_events[i] == evt) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void modem_cellular_run_gnss_request_script_event_handler(struct modem_cellular_data *data,
+								 enum modem_cellular_event evt)
+{
+	const struct modem_cellular_config *config = data->dev->config;
+	const struct modem_chat_script *script = modem_cellular_gnss_script(config, data->gnss_op);
+	bool powering_off = data->gnss_return_state == MODEM_CELLULAR_STATE_INIT_POWER_OFF;
+
+	switch (evt) {
+	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
+		if (data->event_ptr == script) {
+			modem_cellular_gnss_script_done(data, 0);
+		}
+		break;
+
+	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
+		if (data->event_ptr == script) {
+			modem_cellular_gnss_script_done(data, -EIO);
+		}
+		break;
+
+	case MODEM_CELLULAR_EVENT_TIMEOUT:
+		if (k_work_delayable_is_pending(&data->timeout_work)) {
+			break;
+		}
+		modem_chat_release(&data->chat);
+		modem_chat_attach(&data->chat, data->dlci1_pipe);
+		modem_cellular_gnss_script_done(data, -EIO);
+		break;
+
+	case MODEM_CELLULAR_EVENT_SUSPEND:
+		if (powering_off) {
+			break;
+		}
+		/* Powering off during a GNSS command can keep the modem from connecting later */
+		data->gnss_suspend_pending = true;
+		data->gnss_deferred_count = 0;
+		break;
+
+	case MODEM_CELLULAR_EVENT_RING:
+		modem_pipe_open_async(data->uart_pipe);
+		break;
+
+	case MODEM_CELLULAR_EVENT_GNSS_REQUESTED:
+		break;
+
+	default:
+		if (powering_off || data->gnss_suspend_pending ||
+		    modem_cellular_gnss_event_deferred(data, evt)) {
+			break;
+		}
+		data->gnss_deferred_events[data->gnss_deferred_count] = evt;
+		data->gnss_deferred_count++;
+		break;
+	}
+}
+
+static int modem_cellular_on_run_gnss_request_script_state_leave(struct modem_cellular_data *data)
+{
+	modem_cellular_stop_timer(data);
+	return 0;
 }
 
 static int modem_cellular_on_run_shutdown_script_state_enter(struct modem_cellular_data *data)
@@ -2708,6 +2987,10 @@ static int modem_cellular_on_state_enter(struct modem_cellular_data *data)
 		ret = modem_cellular_on_run_board_init_script_state_enter(data);
 		break;
 
+	case MODEM_CELLULAR_STATE_WAIT_FOR_APN:
+		ret = modem_cellular_on_wait_for_apn_state_enter(data);
+		break;
+
 	case MODEM_CELLULAR_STATE_RUN_APN_SCRIPT:
 		ret = modem_cellular_on_run_apn_script_state_enter(data);
 		break;
@@ -2730,6 +3013,10 @@ static int modem_cellular_on_state_enter(struct modem_cellular_data *data)
 
 	case MODEM_CELLULAR_STATE_REGISTERED:
 		ret = modem_cellular_on_registered_state_enter(data);
+		break;
+
+	case MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT:
+		ret = modem_cellular_on_run_gnss_request_script_state_enter(data);
 		break;
 
 	case MODEM_CELLULAR_STATE_AWAIT_PPP_DEAD:
@@ -2809,6 +3096,10 @@ static int modem_cellular_on_state_leave(struct modem_cellular_data *data)
 		ret = modem_cellular_on_registered_state_leave(data);
 		break;
 
+	case MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT:
+		ret = modem_cellular_on_run_gnss_request_script_state_leave(data);
+		break;
+
 	case MODEM_CELLULAR_STATE_AWAIT_PPP_DEAD:
 		ret = modem_cellular_on_await_ppp_dead_state_leave(data);
 		break;
@@ -2827,6 +3118,31 @@ static int modem_cellular_on_state_leave(struct modem_cellular_data *data)
 	}
 
 	return ret;
+}
+
+static void modem_cellular_gnss_request_service(struct modem_cellular_data *data)
+{
+	struct modem_cellular_gnss_request *request;
+	k_spinlock_key_t key;
+
+	if (modem_chat_is_running(&data->chat)) {
+		return;
+	}
+
+	key = k_spin_lock(&data->gnss_lock);
+	request = data->gnss_request;
+	if (request != NULL) {
+		request->started = true;
+		data->gnss_op = request->op;
+	}
+	k_spin_unlock(&data->gnss_lock, key);
+
+	if (request == NULL) {
+		return;
+	}
+
+	data->gnss_return_state = data->state;
+	modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT);
 }
 
 static void modem_cellular_enter_state(struct modem_cellular_data *data,
@@ -2942,6 +3258,10 @@ static void modem_cellular_event_handler(struct modem_cellular_data *data,
 
 	case MODEM_CELLULAR_STATE_REGISTERED:
 		modem_cellular_registered_event_handler(data, evt);
+		break;
+
+	case MODEM_CELLULAR_STATE_RUN_GNSS_REQUEST_SCRIPT:
+		modem_cellular_run_gnss_request_script_event_handler(data, evt);
 		break;
 
 	case MODEM_CELLULAR_STATE_AWAIT_PPP_DEAD:
@@ -3224,7 +3544,7 @@ static int modem_cellular_set_apn(const struct device *dev, const char *apn)
 		goto out;
 	}
 
-	if (!modem_cellular_apn_change_allowed(data->state)) {
+	if (!modem_cellular_apn_change_allowed(data)) {
 		ret = -EBUSY;
 		goto out;
 	}
@@ -3295,6 +3615,61 @@ int cellular_modem_resume_periodic_script(const struct device *dev)
 	return 0;
 }
 
+static int modem_cellular_gnss_request(const struct device *dev,
+				       enum modem_cellular_gnss_request_op op)
+{
+	const struct modem_cellular_config *config = dev->config;
+	struct modem_cellular_data *data = dev->data;
+	struct modem_cellular_gnss_request request = {.op = op};
+	const struct modem_chat_script *script = modem_cellular_gnss_script(config, op);
+	k_timepoint_t end =
+		sys_timepoint_calc(K_SECONDS(CONFIG_MODEM_CELLULAR_GNSS_REQUEST_TIMEOUT_S));
+	k_spinlock_key_t key;
+
+	if (script == NULL) {
+		return -ENOTSUP;
+	}
+
+	if (k_current_get() == k_work_queue_thread_get(&k_sys_work_q)) {
+		LOG_ERR("Cannot run a GNSS request from system workqueue");
+		return -EDEADLK;
+	}
+
+	k_sem_init(&request.done, 0, 1);
+
+	if (k_mutex_lock(&data->gnss_request_lock, sys_timepoint_timeout(end)) != 0) {
+		return -ETIMEDOUT;
+	}
+
+	key = k_spin_lock(&data->gnss_lock);
+	data->gnss_request = &request;
+	k_spin_unlock(&data->gnss_lock, key);
+
+	modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_GNSS_REQUESTED);
+
+	if (k_sem_take(&request.done, sys_timepoint_timeout(end)) != 0) {
+		key = k_spin_lock(&data->gnss_lock);
+		if (data->gnss_request == &request) {
+			data->gnss_request = NULL;
+			request.result = -ETIMEDOUT;
+		}
+		k_spin_unlock(&data->gnss_lock, key);
+	}
+
+	k_mutex_unlock(&data->gnss_request_lock);
+	return request.result;
+}
+
+int modem_cellular_gnss_power_on(const struct device *dev)
+{
+	return modem_cellular_gnss_request(dev, MODEM_CELLULAR_GNSS_REQUEST_POWER_ON);
+}
+
+int modem_cellular_gnss_power_off(const struct device *dev)
+{
+	return modem_cellular_gnss_request(dev, MODEM_CELLULAR_GNSS_REQUEST_POWER_OFF);
+}
+
 #if defined(CONFIG_MODEM_CELLULAR_STATS)
 static const struct cellular_stats *modem_cellular_get_stats(const struct device *dev)
 {
@@ -3346,6 +3721,9 @@ int modem_cellular_pm_action(const struct device *dev, enum pm_device_action act
 		}
 		modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_SUSPEND);
 		ret = k_sem_take(&data->suspended_sem, K_SECONDS(30));
+		if (ret == 0) {
+			modem_cellular_gnss_request_cancel(data, false);
+		}
 		break;
 
 	default:
@@ -3489,6 +3867,11 @@ void modem_cellular_ztest_halt(const struct device *dev)
 	data->suspend_pending = false;
 	data->cmux_connect_failed = false;
 	data->cmux_bus_opened = false;
+	data->gnss_request = NULL;
+	data->gnss_deferred_count = 0;
+	data->gnss_powered = false;
+	data->gnss_powered_known = false;
+	data->gnss_suspend_pending = false;
 	data->cmd_pipe = NULL;
 }
 #endif /* CONFIG_ZTEST && !CONFIG_MODEM_BACKEND_UART */
@@ -3536,6 +3919,7 @@ int modem_cellular_init(const struct device *dev)
 	}
 
 	k_mutex_init(&data->api_lock);
+	k_mutex_init(&data->gnss_request_lock);
 	k_work_init_delayable(&data->timeout_work, modem_cellular_timeout_handler);
 	k_work_init(&data->event_dispatch_work, modem_cellular_event_dispatch_handler);
 	k_msgq_init(&data->event_queue, (void *)data->event_buf, sizeof(data->event_buf[0]),
