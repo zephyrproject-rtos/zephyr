@@ -61,8 +61,9 @@ int video_estimate_fmt_size(struct video_format *fmt)
 		break;
 	case VIDEO_PIX_FMT_NV12:
 	case VIDEO_PIX_FMT_NV21:
+		/* Full Y plane, then the interleaved CbCr plane at half height */
 		fmt->pitch = fmt->width;
-		fmt->size = fmt->pitch * fmt->height * 2U;
+		fmt->size = fmt->pitch * fmt->height * 3U / 2U;
 		break;
 	default:
 		/* Uncompressed format */
