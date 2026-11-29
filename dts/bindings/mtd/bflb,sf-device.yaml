@@ -170,6 +170,8 @@ properties:
 
   read-dummy-cycles:
     type: int
+    min: 0
+    max: 32
     description: |
       Dummy cycles for automatic read mode.
       They are expressed in bytes of the address: 8 cycles with NIO, DO, QO, 4 with DIO, 2 with QIO.
@@ -187,6 +189,8 @@ properties:
 
   write-dummy-cycles:
     type: int
+    min: 0
+    max: 32
     description: |
       Dummy cycles for automatic write mode.
       They are expressed in bytes of the address: 8 cycles with NIO, DO, QO, 4 with DIO, 2 with QIO.
@@ -203,6 +207,11 @@ properties:
       If using this on internal flash this can be VERY dangerous, devcube / eflash loader is able
       to recover register settings in case of needs.
 
+  initialization-sequence-delays:
+    type: array
+    description: |
+      Delay to apply after each initialization command in microseconds. No delays by default.
+
   enter-qpi-command:
     type: int
     description: Command to enter QPI
@@ -218,12 +227,8 @@ properties:
   read-delay:
     type: int
     default: 1
-    enum:
-      - 0
-      - 1
-      - 2
-      - 3
-      - 4
+    min: 0
+    max: 8
     description: Flash Read delay. The default is appropriate for standard flash speed.
 
   clock-invert:
@@ -233,6 +238,16 @@ properties:
   rx-clock-invert:
     type: boolean
     description: Invert RX Clock Signal.
+
+  manual-read-delay:
+    type: int
+    min: 0
+    max: 8
+    description: Flash Read delay in manual mode. Defaults to read-delay if unset.
+
+  manual-rx-clock-invert:
+    type: boolean
+    description: Inverts rx-clock-invert for manual mode.
 
   quirk-bytes-write:
     type: uint8-array
@@ -245,24 +260,34 @@ properties:
   tune-di:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for data in (0-3). Fine tuning is not usually necessary.
 
   tune-do:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for data out (0-3). Fine tuning is not usually necessary.
 
   tune-cs:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for CS (0-3). Fine tuning is not usually necessary.
 
   tune-clk:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for CLK (0-3). Fine tuning is not usually necessary.
 
   tune-oe:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for output enable (0-3). Fine tuning is not usually necessary.
