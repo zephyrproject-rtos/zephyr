@@ -210,7 +210,6 @@ config DEBUG_COREDUMP_SMP_FREEZE_CPUS
 
 config DEBUG_COREDUMP_CRC
 	bool "Append CRC-32 integrity trailer to coredump"
-	select CRC
 	help
 	  Append a CRC-32 (IEEE 802.3) trailer block to every coredump, covering
 	  all preceding bytes of the dump. Host tooling
@@ -218,7 +217,8 @@ config DEBUG_COREDUMP_CRC
 	  dump corrupted or truncated in transit (logging / UDP backends, which
 	  otherwise have no integrity check) or in storage can be detected before
 	  it is handed to GDB. The trailer is backend-agnostic and adds a few
-	  bytes plus one CRC pass over the emitted data on the fatal path.
+	  bytes plus one CRC pass over the emitted data on the fatal path. The
+	  CRC is always computed in software, as a hardware CRC driver may block.
 
 config DEBUG_COREDUMP_DUMP_THREAD_PRIV_STACK
 	bool "Dump privilege stack of user threads"
