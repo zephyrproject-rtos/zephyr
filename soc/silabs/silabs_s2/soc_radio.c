@@ -18,6 +18,12 @@
 #define RADIO_IRQN(name)     DT_IRQ_BY_NAME(DT_NODELABEL(radio), name, irq)
 #define RADIO_IRQ_PRIO(name) DT_IRQ_BY_NAME(DT_NODELABEL(radio), name, priority)
 
+/* RAIL has the Channel Sounding PHYs of the EFR32xG24 only for a 40 MHz HFXO crystal */
+BUILD_ASSERT(!IS_ENABLED(CONFIG_SOC_FAMILY_SILABS_S2_XG24) ||
+		     !DT_PROP(DT_NODELABEL(radio), ble_cs_supported) ||
+		     DT_PROP(DT_NODELABEL(hfxo), clock_frequency) == MHZ(40),
+	     "ble-cs-supported on the radio node requires a 40 MHz HFXO crystal");
+
 void rail_isr_installer(void)
 {
 	IRQ_CONNECT(RADIO_IRQN(agc), RADIO_IRQ_PRIO(agc), AGC_IRQHandler, NULL, 0);
