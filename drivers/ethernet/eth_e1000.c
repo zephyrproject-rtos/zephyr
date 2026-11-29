@@ -107,7 +107,7 @@ static int e1000_tx(struct e1000_dev *dev, void *buf, size_t len)
 
 	dev->tx[dev->next_tx_desc].addr = k_mem_phys_addr(buf);
 	dev->tx[dev->next_tx_desc].len = len;
-	dev->tx[dev->next_tx_desc].cmd = TDESC_EOP | TDESC_RS;
+	dev->tx[dev->next_tx_desc].cmd = TDESC_EOP | TDESC_IFCS | TDESC_RS;
 	dev->tx[dev->next_tx_desc].sta = 0;
 
 	uint32_t old_tx_desc = dev->next_tx_desc;
@@ -258,7 +258,7 @@ int e1000_probe(const struct device *ddev)
 	dev->next_tx_desc = 0;
 	dev->tx_pending = false;
 
-	iow32(dev, TCTL, TCTL_EN);
+	iow32(dev, TCTL, TCTL_EN | TCTL_PSP);
 
 	/* Setup RX descriptors */
 
