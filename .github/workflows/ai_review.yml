@@ -56,6 +56,9 @@ jobs:
           draft_ensemble: ${{ vars.AI_REVIEW_DRAFT_ENSEMBLE || 'deepseek/deepseek-v4.1-flash,z-ai/glm-5.3-flash' }}
           provider: '{"data_collection": "deny"}'
           specialist_max_steps: "25"
+          # Suggested code with a line wider than the coding style allows is shown as code to read,
+          # not as a suggestion block that commits it at a click.
+          suggestion_max_columns: "100"
           # Checked again by the action in case the label was removed before the run started.
           required_labels: ai-review
           # A push that carries the change already reviewed (a rebase) is not reviewed again, and
