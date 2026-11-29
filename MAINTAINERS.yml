@@ -4876,6 +4876,7 @@ Networking:
     - doc/services/connectivity/networking/api/ethernet*.rst
     - doc/services/connectivity/networking/api/lldp.rst
     - doc/services/connectivity/networking/api/vlan.rst
+    - doc/services/connectivity/networking/api/stun.rst
     - doc/services/connectivity/networking/dsa*
     - doc/services/connectivity/networking/eth_*.rst
     - include/zephyr/net/gptp.h
@@ -4888,6 +4889,7 @@ Networking:
     - include/zephyr/net/ethernet*.h
     - include/zephyr/net/dsa*.h
     - include/zephyr/net/lldp.h
+    - include/zephyr/net/stun*.h
     - samples/net/ethernet/
     - samples/net/sockets/coap_*/
     - samples/net/sockets/*http*/
@@ -4896,6 +4898,7 @@ Networking:
     - samples/net/ocpp/
     - samples/net/wifi/
     - samples/net/dhcpv4_client/
+    - samples/net/stun/
     - subsys/net/l2/ethernet/
     - subsys/net/l2/ieee802154/
     - subsys/net/l2/wifi/
@@ -4908,6 +4911,8 @@ Networking:
     - subsys/net/lib/ptp/
     - subsys/net/lib/tls_credentials/
     - subsys/net/lib/dhcpv4/
+    - subsys/net/lib/shell/stun_shell.c
+    - subsys/net/lib/stun/
     - tests/net/dhcpv4/
     - tests/net/ieee802154/
     - tests/net/lib/mcp/
@@ -4919,6 +4924,8 @@ Networking:
     - tests/net/bridge_stp/
     - tests/net/ethernet_mgmt/
     - tests/net/vlan/
+    - tests/net/lib/stun/
+    - tests/net/lib/stun_client/
   labels:
     - "area: Networking"
   tests:
@@ -5226,6 +5233,27 @@ Networking:
   tests:
     - sample.net.ptp
     - net.ptp
+
+"Networking: STUN":
+  status: maintained
+  maintainers:
+    - kshypachov
+  collaborators:
+    - rlubos
+    - jukkar
+  files:
+    - doc/services/connectivity/networking/api/stun.rst
+    - include/zephyr/net/stun*.h
+    - samples/net/stun/
+    - subsys/net/lib/shell/stun_shell.c
+    - subsys/net/lib/stun/
+    - tests/net/lib/stun/
+    - tests/net/lib/stun_client/
+  labels:
+    - "area: Networking"
+  tests:
+    - net.stun
+    - sample.net.stun
 
 "Networking: Wi-Fi":
   status: maintained
