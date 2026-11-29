@@ -38,6 +38,13 @@ LOG_MODULE_REGISTER(video_emul_imager, CONFIG_VIDEO_LOG_LEVEL);
 /* Custom control that is just an I2C write for example and test purpose */
 #define EMUL_IMAGER_CID_CUSTOM (VIDEO_CID_PRIVATE_BASE + 0x01)
 
+/* Link frequencies the imager can use, the devicetree endpoint lists the allowed ones */
+static const int64_t emul_imager_link_freqs[] = {
+	MHZ(200),
+	MHZ(100),
+	MHZ(50),
+};
+
 /* Emulated register bank */
 uint8_t emul_imager_fake_regs[20];
 
@@ -63,10 +70,14 @@ struct emul_imager_mode {
 
 struct emul_imager_config {
 	struct i2c_dt_spec i2c;
+	/* Link frequencies of the devicetree endpoint */
+	const uint32_t *dt_link_freqs;
+	size_t dt_link_freqs_num;
 };
 
 struct emul_imager_ctrls {
 	struct video_ctrl custom;
+	struct video_ctrl link_freq;
 };
 
 struct emul_imager_data {
@@ -339,7 +350,26 @@ static DEVICE_API(video, emul_imager_driver_api) = {
 
 static int emul_imager_init_controls(const struct device *dev)
 {
+	const struct emul_imager_config *cfg = dev->config;
 	struct emul_imager_data *drv_data = dev->data;
+	uint32_t bitmap;
+	int ret;
+
+	/* Only a link frequency allowed by the devicetree can be used: take the fastest one */
+	ret = video_link_freq_to_bitmap(cfg->dt_link_freqs, cfg->dt_link_freqs_num,
+					emul_imager_link_freqs, ARRAY_SIZE(emul_imager_link_freqs),
+					&bitmap);
+	if (ret < 0) {
+		return ret;
+	}
+
+	drv_data->ctrls.link_freq.range.def = find_lsb_set(bitmap) - 1;
+	drv_data->ctrls.link_freq.range.max = find_msb_set(bitmap) - 1;
+
+	ret = video_register_ctrl(&drv_data->ctrls.link_freq, dev);
+	if (ret < 0) {
+		return ret;
+	}
 
 	return video_register_ctrl(&drv_data->ctrls.custom, dev);
 }
@@ -381,14 +411,25 @@ int emul_imager_init(const struct device *dev)
 	return emul_imager_init_controls(dev);
 }
 
+#define EMUL_IMAGER_ENDPOINT(inst) DT_INST_ENDPOINT_BY_ID(inst, 0, 0)
+
 #define EMUL_IMAGER_DEFINE(inst)                                                                   \
+	static const uint32_t emul_imager_dt_link_freqs_##inst[] =                                 \
+		VIDEO_DT_LINK_FREQS(EMUL_IMAGER_ENDPOINT(inst));                                   \
+                                                                                                   \
 	static struct emul_imager_data emul_imager_data_##inst = {                                 \
 		.ctrls.custom = {.id = EMUL_IMAGER_CID_CUSTOM,                                     \
 				 .range = {.max = 255, .def = 128}},                               \
+		.ctrls.link_freq = {.id = VIDEO_CID_LINK_FREQ,                                     \
+				    .flags = VIDEO_CTRL_FLAG_READ_ONLY,                            \
+				    .range = {.max = ARRAY_SIZE(emul_imager_link_freqs) - 1},      \
+				    .int_menu = emul_imager_link_freqs},                           \
 	};                                                                                         \
                                                                                                    \
 	static const struct emul_imager_config emul_imager_cfg_##inst = {                          \
 		.i2c = /* I2C_DT_SPEC_INST_GET(inst) */ {0},                                       \
+		.dt_link_freqs = emul_imager_dt_link_freqs_##inst,                                 \
+		.dt_link_freqs_num = VIDEO_DT_LINK_FREQS_NUM(EMUL_IMAGER_ENDPOINT(inst)),          \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, &emul_imager_init, NULL, &emul_imager_data_##inst,             \

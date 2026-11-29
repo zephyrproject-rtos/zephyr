@@ -143,6 +143,26 @@ ZTEST(video_common, test_video_ctrl)
 	zexpect_equal(ctrl.val, 30);
 }
 
+ZTEST(video_common, test_video_link_freq)
+{
+	struct video_ctrl_query cq = {.dev = rx_dev, .id = VIDEO_CID_LINK_FREQ};
+	struct video_control ctrl = {.id = VIDEO_CID_LINK_FREQ};
+	int64_t dt_link_freq =
+		DT_PROP_BY_IDX(DT_NODELABEL(test_video_emul_imager_ep_out), link_frequencies, 0);
+
+	/* The imager reports the only link frequency that its devicetree endpoint allows */
+	zexpect_ok(video_query_ctrl(&cq));
+	zexpect_ok(video_get_ctrl(rx_dev, &ctrl));
+	zexpect_equal(cq.int_menu[ctrl.val], dt_link_freq);
+
+	/* Its menu ends at the last allowed link frequency */
+	zexpect_equal(cq.int_menu[cq.range.max], dt_link_freq);
+
+	/* A receiver reads it from its source, and cannot change it */
+	zexpect_equal(video_get_csi_link_freq(imager_dev, 16, 2), dt_link_freq);
+	zexpect_equal(video_set_ctrl(imager_dev, &ctrl), -EACCES);
+}
+
 ZTEST(video_common, test_video_vbuf)
 {
 	struct video_caps caps;
