@@ -1152,7 +1152,6 @@ static void send_state_machine(struct isotp_send_ctx *sctx)
 			sctx->state = ISOTP_TX_STATE_RESET;
 			free_send_ctx(&sctx);
 		} else {
-			sctx->state = ISOTP_TX_STATE_RESET;
 			k_sem_give(&sctx->fin_sem);
 		}
 
@@ -1289,6 +1288,7 @@ static int send(struct isotp_send_ctx *sctx, const struct device *can_dev,
 	if (!complete_cb) {
 		k_sem_take(&sctx->fin_sem, K_FOREVER);
 		ret = sctx->error_nr;
+		sctx->state = ISOTP_TX_STATE_RESET;
 		free_send_ctx(&sctx);
 		return ret;
 	}
