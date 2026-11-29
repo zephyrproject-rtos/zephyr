@@ -116,14 +116,23 @@ struct virtnet_data {
 
 static uint16_t virtnet_enum_queues_cb(uint16_t q_index, uint16_t q_size_max, void *priv)
 {
-	ARG_UNUSED(q_size_max);
 	ARG_UNUSED(priv);
 
-	if (q_index % 2 == 0) { /* receiving virtqueue (even-numbered) */
-		return CONFIG_ETH_VIRTIO_NET_RX_BUFFERS;
-	} else {
-		return 1;
+	if (q_size_max == 0U) {
+		/*
+		 * Request a non-zero size for an unavailable queue so the
+		 * transport rejects it and cleans up any earlier queues.
+		 */
+		return 1U;
 	}
+
+	if ((q_index % 2U) == 0U) { /* receiving virtqueue (even-numbered) */
+		uint16_t rx_size = (uint16_t)NHPOT((uint32_t)CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);
+
+		return MIN(rx_size, q_size_max);
+	}
+
+	return 1U;
 }
 
 static enum ethernet_hw_caps virtnet_get_capabilities(const struct device *dev __unused,
@@ -210,8 +219,15 @@ static void virtnet_if_init(struct net_if *iface)
 	data->iface = iface;
 	net_if_set_link_addr(iface, data->mac, sizeof(data->virtio_devcfg->mac), NET_LINK_ETHERNET);
 	struct virtq *vq = virtio_get_virtqueue(config->vdev, VIRTQ_RX(1));
+	const uint16_t configured_rx_bufs = (uint16_t)CONFIG_ETH_VIRTIO_NET_RX_BUFFERS;
+	uint16_t rx_bufs = MIN(configured_rx_bufs, vq->num);
 
-	for (int i = 0; i < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS; i++) {
+	if (rx_bufs < configured_rx_bufs) {
+		LOG_WRN("RX virtqueue size %u smaller than configured %u buffers, using %u",
+			(uint32_t)vq->num, (uint32_t)configured_rx_bufs, (uint32_t)rx_bufs);
+	}
+
+	for (uint16_t i = 0U; i < rx_bufs; i++) {
 		data->rx_cb_data[i].data = data;
 		data->rx_cb_data[i].buf_no = i;
 
