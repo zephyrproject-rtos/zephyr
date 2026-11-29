@@ -14,6 +14,7 @@ extern "C" {
 #define CTRL_SLU	(1 << 6) /* Set Link Up */
 
 #define TCTL_EN		(1 << 1)
+#define TCTL_PSP	(1 << 3)
 #define RCTL_EN		(1 << 1)
 #define RCTL_BAM	(1 << 15) /* Broadcast Accept Mode */
 
@@ -30,6 +31,7 @@ extern "C" {
 #define RCTL_MPE	(1 << 4) /* Multicast Promiscuous Enabled */
 
 #define TDESC_EOP	     (1) /* End Of Packet */
+#define TDESC_IFCS	(1 << 1)
 #define TDESC_RS	(1 << 3) /* Report Status */
 
 #define RDESC_STA_DD	     (1) /* Descriptor Done */
