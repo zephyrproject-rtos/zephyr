@@ -7,7 +7,9 @@
 
 #include <errno.h>
 
+#include <zephyr/drivers/can.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/net/net_if.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/socketcan.h>
 #include <zephyr/net/socketcan_utils.h>
@@ -207,5 +209,136 @@ ZTEST(socket_can_unbound, test_getsockopt_filter)
 
 ZTEST_SUITE(socket_can_unbound, NULL, NULL, socket_can_unbound_before, socket_can_unbound_after,
 	    NULL);
+
+#if defined(CONFIG_NET_CANBUS)
+
+#define TEST_RECV_CAN_ID 0x123U
+#define TEST_RECV_TIMEOUT_MS 1000
+
+static const struct device *const can_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
+
+static void *socket_can_recv_setup(void)
+{
+	int ret;
+
+	zassert_true(device_is_ready(can_dev), "CAN device not ready");
+
+	ret = can_set_mode(can_dev, CAN_MODE_LOOPBACK);
+	zassert_ok(ret, "can_set_mode() failed (%d)", ret);
+
+	ret = can_start(can_dev);
+	zassert_ok(ret, "can_start() failed (%d)", ret);
+
+	return NULL;
+}
+
+static void socket_can_recv_before(void *fixture)
+{
+	struct net_sockaddr_can can_addr = {
+		.can_family = NET_AF_CAN,
+	};
+	struct socketcan_filter sfilter = {
+		.can_id = TEST_RECV_CAN_ID,
+		.can_mask = CAN_STD_ID_MASK,
+	};
+	struct can_frame frame = {
+		.id = TEST_RECV_CAN_ID,
+		.dlc = 8U,
+		.data = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17},
+	};
+	struct zsock_pollfd pfd;
+	int ret;
+
+	ARG_UNUSED(fixture);
+
+	can_addr.can_ifindex =
+		net_if_get_by_iface(net_if_get_first_by_type(&NET_L2_GET_NAME(CANBUS_RAW)));
+	zassert_true(can_addr.can_ifindex > 0, "No CAN network interface");
+
+	fd = zsock_socket(NET_AF_CAN, NET_SOCK_RAW, NET_CAN_RAW);
+	zassert_true(fd >= 0, "socket() failed (%d)", errno);
+
+	ret = zsock_bind(fd, (struct net_sockaddr *)&can_addr, sizeof(can_addr));
+	zassert_ok(ret, "bind() failed (%d)", errno);
+
+	ret = zsock_setsockopt(fd, NET_SOL_CAN_RAW, NET_CAN_RAW_FILTER, &sfilter,
+			       sizeof(sfilter));
+	zassert_ok(ret, "setsockopt() failed (%d)", errno);
+
+	ret = can_send(can_dev, &frame, K_MSEC(TEST_RECV_TIMEOUT_MS), NULL, NULL);
+	zassert_ok(ret, "can_send() failed (%d)", ret);
+
+	pfd.fd = fd;
+	pfd.events = ZSOCK_POLLIN;
+	ret = zsock_poll(&pfd, 1, TEST_RECV_TIMEOUT_MS);
+	zassert_equal(ret, 1, "No CAN frame received (%d)", ret);
+}
+
+static void check_recv_frame(int flags)
+{
+	struct socketcan_frame sframe;
+	ssize_t len;
+
+	memset(&sframe, 0, sizeof(sframe));
+
+	len = zsock_recv(fd, &sframe, sizeof(sframe), flags | ZSOCK_MSG_DONTWAIT);
+	zassert_equal(len, sizeof(sframe), "recv() failed (%d)", errno);
+	zassert_equal(sframe.can_id, TEST_RECV_CAN_ID, "CAN ID not same");
+	zassert_equal(sframe.len, 8U, "Length not same");
+	zassert_equal(sframe.data[7], 0x17U, "Data not same");
+}
+
+static void check_recv_queue_empty(void)
+{
+	struct socketcan_frame sframe;
+	ssize_t len;
+
+	len = zsock_recv(fd, &sframe, sizeof(sframe), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(len, -1, "Unexpected CAN frame received");
+	zassert_equal(errno, EAGAIN, "Unexpected errno (%d)", errno);
+}
+
+/**
+ * @brief Test that recv() rejects a buffer that cannot hold a CAN frame
+ */
+ZTEST(socket_can_recv, test_recv_short_buffer)
+{
+	uint8_t buf[sizeof(struct socketcan_frame)];
+	ssize_t len;
+
+	memset(buf, 0xa5, sizeof(buf));
+
+	len = zsock_recv(fd, buf, 1U, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(len, -1, "recv() succeeded with a short buffer");
+	zassert_equal(errno, EINVAL, "Unexpected errno (%d)", errno);
+
+	for (size_t i = 0U; i < sizeof(buf); i++) {
+		zassert_equal(buf[i], 0xa5U, "Byte %zu written", i);
+	}
+
+	len = zsock_recv(fd, buf, sizeof(buf) - 1U, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(len, -1, "recv() succeeded with a short buffer");
+	zassert_equal(errno, EINVAL, "Unexpected errno (%d)", errno);
+
+	/* The rejected calls must not consume the queued frame */
+	check_recv_frame(0);
+	check_recv_queue_empty();
+}
+
+/**
+ * @brief Test that MSG_PEEK leaves the frame queued for the next recv()
+ */
+ZTEST(socket_can_recv, test_recv_peek)
+{
+	check_recv_frame(ZSOCK_MSG_PEEK);
+	check_recv_frame(ZSOCK_MSG_PEEK);
+	check_recv_frame(0);
+	check_recv_queue_empty();
+}
+
+ZTEST_SUITE(socket_can_recv, NULL, socket_can_recv_setup, socket_can_recv_before,
+	    socket_can_unbound_after, NULL);
+
+#endif /* CONFIG_NET_CANBUS */
 
 #endif /* CONFIG_NET_SOCKETS_CAN */
