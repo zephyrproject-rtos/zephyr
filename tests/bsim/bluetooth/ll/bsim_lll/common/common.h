@@ -6,6 +6,7 @@
 #ifndef ZEPHYR_TESTS_BSIM_BLUETOOTH_LL_BSIM_LLL_COMMON_COMMON_H_
 #define ZEPHYR_TESTS_BSIM_BLUETOOTH_LL_BSIM_LLL_COMMON_COMMON_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <zephyr/sys/byteorder.h>
@@ -47,6 +48,10 @@ enum test_step {
 	STEP_SCAN_FAL_REJECT,
 	/* Advertisers filtered by the scanner, the advertiser on its Filter Accept List */
 	STEP_SCAN_FAL_ACCEPT,
+	/* Connectable advertising, with a connection that the central ends */
+	STEP_CONN,
+	/* High duty cycle directed advertising, with a connection that the peripheral ends */
+	STEP_CONN_DIRECT,
 	STEP_COUNT,
 };
 
@@ -56,5 +61,16 @@ static inline void test_data_init(uint8_t *data, uint8_t kind, uint8_t step)
 	data[2] = kind;
 	data[3] = step;
 }
+
+/* Registers what both ends of a connection of the test need */
+void test_conn_init(void);
+
+/* Runs one end of a connection that is being set up until it is disconnected:
+ * data in both directions, a connection parameter update and a PHY update by
+ * the central, a data length update by each end and data again. The end with
+ * is_disconnect ends the connection, once the other end has told it over the
+ * backchannel that it has received everything.
+ */
+void test_conn_run(bool is_central, bool is_disconnect);
 
 #endif /* ZEPHYR_TESTS_BSIM_BLUETOOTH_LL_BSIM_LLL_COMMON_COMMON_H_ */

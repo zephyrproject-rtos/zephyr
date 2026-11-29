@@ -12,6 +12,7 @@ target_include_directories(app PRIVATE "../common")
 
 target_sources(app PRIVATE
   "src/main.c"
+  "../common/conn.c"
 )
 
 zephyr_include_directories(
