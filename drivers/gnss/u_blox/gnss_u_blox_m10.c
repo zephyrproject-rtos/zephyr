@@ -15,34 +15,42 @@
 #include <zephyr/modem/ubx/protocol.h>
 #include <zephyr/modem/ubx/keys.h>
 #include <zephyr/modem/backend/uart.h>
+#include <zephyr/pm/device.h>
 
 #include "gnss_u_blox_iface.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(ubx_m10, CONFIG_GNSS_LOG_LEVEL);
 
-UBX_FRAME_DEFINE(disable_nmea,
-	UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_UART1_PROTO_OUT_NMEA, 0));
-UBX_FRAME_DEFINE(enable_nav,
-	UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_MSG_OUT_UBX_NAV_PVT_UART1, 1));
-UBX_FRAME_DEFINE(nav_fix_mode_auto,
-	UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_NAV_CFG_FIX_MODE, UBX_FIX_MODE_AUTO));
-UBX_FRAME_DEFINE(enable_prot_in_ubx,
-	UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_UART1_PROTO_IN_UBX, 1));
-UBX_FRAME_DEFINE(enable_prot_out_ubx,
-	UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_UART1_PROTO_OUT_UBX, 1));
-#if CONFIG_GNSS_SATELLITES
-UBX_FRAME_DEFINE(enable_sat,
-	UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_MSG_OUT_UBX_NAV_SAT_UART1, 1));
-#endif
+#define UBX_M10_ON_MODEM(inst) DT_NODE_HAS_COMPAT(DT_INST_PARENT(inst), u_blox_sara_r4)
+#define UBX_M10_ON_MODEM_OR(inst) UBX_M10_ON_MODEM(inst) ||
+#define UBX_M10_ANY_ON_MODEM (DT_INST_FOREACH_STATUS_OKAY(UBX_M10_ON_MODEM_OR) 0)
 
-UBX_FRAME_ARRAY_DEFINE(u_blox_m10_init_seq,
-	&disable_nmea, &enable_nav, &nav_fix_mode_auto,
-	&enable_prot_in_ubx, &enable_prot_out_ubx,
-#if CONFIG_GNSS_SATELLITES
-	&enable_sat,
-#endif
-);
+#define UBX_M10_INIT_SEQ_DEFINE(port)								\
+	UBX_FRAME_DEFINE(disable_nmea_##port,							\
+		UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_##port##_PROTO_OUT_NMEA, 0));	\
+	UBX_FRAME_DEFINE(enable_nav_##port,							\
+		UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_MSG_OUT_UBX_NAV_PVT_##port, 1));	\
+	UBX_FRAME_DEFINE(nav_fix_mode_auto_##port,						\
+		UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_NAV_CFG_FIX_MODE,			\
+						     UBX_FIX_MODE_AUTO));			\
+	UBX_FRAME_DEFINE(enable_prot_in_ubx_##port,						\
+		UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_##port##_PROTO_IN_UBX, 1));	\
+	UBX_FRAME_DEFINE(enable_prot_out_ubx_##port,						\
+		UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(UBX_KEY_##port##_PROTO_OUT_UBX, 1));	\
+	IF_ENABLED(CONFIG_GNSS_SATELLITES,							\
+		   (UBX_FRAME_DEFINE(enable_sat_##port,						\
+			UBX_FRAME_CFG_VAL_SET_U8_INITIALIZER(					\
+				UBX_KEY_MSG_OUT_UBX_NAV_SAT_##port, 1));))			\
+												\
+	UBX_FRAME_ARRAY_DEFINE(u_blox_m10_init_seq_##port,					\
+		&disable_nmea_##port, &enable_nav_##port,				\
+		&nav_fix_mode_auto_##port, &enable_prot_in_ubx_##port,				\
+		&enable_prot_out_ubx_##port,							\
+		IF_ENABLED(CONFIG_GNSS_SATELLITES, (&enable_sat_##port,)))
+
+UBX_M10_INIT_SEQ_DEFINE(UART1)
+UBX_M10_INIT_SEQ_DEFINE(I2C)
 
 MODEM_UBX_MATCH_ARRAY_DEFINE(u_blox_m10_unsol_messages,
 	MODEM_UBX_MATCH_DEFINE(UBX_CLASS_ID_NAV, UBX_MSG_ID_NAV_PVT,
@@ -56,6 +64,10 @@ MODEM_UBX_MATCH_ARRAY_DEFINE(u_blox_m10_unsol_messages,
 static int ubx_m10_send_init_config(const struct device *dev)
 {
 	const struct u_blox_iface_config *cfg = dev->config;
+	const struct ubx_frame **init_seq =
+		(cfg->modem != NULL) ? u_blox_m10_init_seq_I2C : u_blox_m10_init_seq_UART1;
+	size_t init_seq_len = (cfg->modem != NULL) ? ARRAY_SIZE(u_blox_m10_init_seq_I2C)
+						   : ARRAY_SIZE(u_blox_m10_init_seq_UART1);
 	int err;
 
 	err = gnss_set_fix_rate(dev, cfg->fix_rate_ms);
@@ -64,13 +76,13 @@ static int ubx_m10_send_init_config(const struct device *dev)
 		return err;
 	}
 
-	for (size_t i = 0 ; i < ARRAY_SIZE(u_blox_m10_init_seq) ; i++) {
+	for (size_t i = 0 ; i < init_seq_len ; i++) {
 		err = u_blox_iface_msg_send(dev,
-				       u_blox_m10_init_seq[i],
-				       UBX_FRAME_SZ(u_blox_m10_init_seq[i]->payload_size),
+				       init_seq[i],
+				       UBX_FRAME_SZ(init_seq[i]->payload_size),
 				       true);
 		if (err < 0) {
-			LOG_ERR("Failed to send init sequence - idx: %d, result: %d", i, err);
+			LOG_ERR("Failed to send init sequence - idx: %zu, result: %d", i, err);
 			return err;
 		}
 	}
@@ -78,19 +90,12 @@ static int ubx_m10_send_init_config(const struct device *dev)
 	return 0;
 }
 
-static int u_blox_m10_init(const struct device *dev)
+static int ubx_m10_get_version(const struct device *dev)
 {
-	int err;
-
 	const static struct ubx_frame version_get = UBX_FRAME_GET_INITIALIZER(
 						UBX_CLASS_ID_MON, UBX_MSG_ID_MON_VER);
 	struct ubx_mon_ver ver;
-
-	err = u_blox_iface_init(dev, u_blox_m10_unsol_messages,
-			 ARRAY_SIZE(u_blox_m10_unsol_messages), true);
-	if (err < 0) {
-		return err;
-	}
+	int err;
 
 	err = u_blox_iface_msg_get(dev, &version_get,
 				   UBX_FRAME_SZ(version_get.payload_size),
@@ -101,8 +106,63 @@ static int u_blox_m10_init(const struct device *dev)
 	}
 	LOG_INF("SW Version %s, HW Version: %s", ver.sw_ver, ver.hw_ver);
 
+	return 0;
+}
+
+static int u_blox_m10_init(const struct device *dev)
+{
+	const struct u_blox_iface_config *cfg = dev->config;
+	int err;
+
+	err = u_blox_iface_init(dev, u_blox_m10_unsol_messages,
+			 ARRAY_SIZE(u_blox_m10_unsol_messages), true);
+	if (err < 0) {
+		return err;
+	}
+
+	if (cfg->modem != NULL) {
+		pm_device_init_suspended(dev);
+		return 0;
+	}
+
+	err = ubx_m10_get_version(dev);
+	if (err != 0) {
+		return err;
+	}
+
 	return ubx_m10_send_init_config(dev);
 }
+
+#if defined(CONFIG_PM_DEVICE) && UBX_M10_ANY_ON_MODEM
+static int ubx_m10_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	int err;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		err = u_blox_iface_modem_resume(dev);
+		if (err != 0) {
+			return err;
+		}
+
+		err = ubx_m10_get_version(dev);
+		if (err == 0) {
+			err = ubx_m10_send_init_config(dev);
+		}
+		if (err != 0) {
+			(void)u_blox_iface_modem_suspend(dev);
+		}
+
+		return err;
+
+	case PM_DEVICE_ACTION_SUSPEND:
+		return u_blox_iface_modem_suspend(dev);
+
+	default:
+		return -ENOTSUP;
+	}
+}
+#endif /* defined(CONFIG_PM_DEVICE) && UBX_M10_ANY_ON_MODEM */
 
 static int ubx_m10_start(const struct device *dev, enum gnss_start_mode mode)
 {
@@ -369,23 +429,48 @@ static DEVICE_API(gnss, ublox_m10_driver_api) = {
 	.get_supported_systems = ubx_m10_get_supported_systems,
 };
 
-#define UBX_M10(inst)										\
-												\
-	static const struct u_blox_iface_config u_blox_m10_cfg_##inst = {			\
-		.bus = DEVICE_DT_GET(DT_INST_BUS(inst)),					\
-		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {}),			\
-		.fix_rate_ms = DT_INST_PROP(inst, fix_rate),					\
-		.baudrate = {									\
+#define UBX_M10_BUS_CONFIG(inst)								\
+	COND_CODE_1(UBX_M10_ON_MODEM(inst),							\
+		    (.modem = DEVICE_DT_GET(DT_INST_PARENT(inst)),				\
+		     .pipelink = MODEM_PIPELINK_DT_GET(DT_INST_PARENT(inst), gnss_pipe),),	\
+		    (.bus = DEVICE_DT_GET(DT_INST_BUS(inst)),					\
+		     .baudrate = {								\
 			.initial = DT_INST_PROP(inst, initial_baudrate),			\
 			.desired = DT_PROP(DT_INST_BUS(inst), current_speed),			\
-		},										\
+		     },))
+
+#define UBX_M10(inst)										\
+												\
+	BUILD_ASSERT(!UBX_M10_ON_MODEM(inst) ||							\
+		     (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME) &&					\
+		      IS_ENABLED(CONFIG_MODEM_CELLULAR_U_BLOX_SARA_R4_GNSS)),			\
+		     "A u-blox M10 inside a cellular modem requires CONFIG_PM_DEVICE_RUNTIME "	\
+		     "and CONFIG_MODEM_CELLULAR_U_BLOX_SARA_R4_GNSS");				\
+	IF_ENABLED(CONFIG_MODEM_CELLULAR_U_BLOX_SARA_R4_GNSS,					\
+		   (BUILD_ASSERT(!UBX_M10_ON_MODEM(inst) ||					\
+				 (CONFIG_GNSS_INIT_PRIORITY >					\
+				  CONFIG_MODEM_CELLULAR_INIT_PRIORITY),			\
+				 "A u-blox M10 inside a cellular modem requires "		\
+				 "CONFIG_GNSS_INIT_PRIORITY above "				\
+				 "CONFIG_MODEM_CELLULAR_INIT_PRIORITY");))			\
+												\
+	IF_ENABLED(UBX_M10_ON_MODEM(inst),							\
+		   (MODEM_PIPELINK_DT_DECLARE(DT_INST_PARENT(inst), gnss_pipe);))		\
+												\
+	static const struct u_blox_iface_config u_blox_m10_cfg_##inst = {			\
+		UBX_M10_BUS_CONFIG(inst)							\
+		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {}),			\
+		.fix_rate_ms = DT_INST_PROP(inst, fix_rate),					\
 	};											\
 												\
 	static struct u_blox_iface_data u_blox_m10_data_##inst;					\
 												\
+	IF_ENABLED(UBX_M10_ON_MODEM(inst), (PM_DEVICE_DT_INST_DEFINE(inst, ubx_m10_pm_action);))\
+												\
 	DEVICE_DT_INST_DEFINE(inst,								\
 			      u_blox_m10_init,							\
-			      NULL,								\
+			      COND_CODE_1(UBX_M10_ON_MODEM(inst),				\
+					  (PM_DEVICE_DT_INST_GET(inst)), (NULL)),		\
 			      &u_blox_m10_data_##inst,						\
 			      &u_blox_m10_cfg_##inst,						\
 			      POST_KERNEL, CONFIG_GNSS_INIT_PRIORITY,				\

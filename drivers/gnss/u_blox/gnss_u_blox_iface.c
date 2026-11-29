@@ -13,12 +13,18 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/modem/ubx/protocol.h>
 #include <zephyr/modem/ubx/keys.h>
+#include <zephyr/pm/device_runtime.h>
+
+#if defined(CONFIG_MODEM_CELLULAR)
+#include <zephyr/drivers/modem/modem_cellular.h>
+#endif
 
 #include "gnss_u_blox_iface.h"
 
 LOG_MODULE_REGISTER(u_blox_iface, CONFIG_GNSS_LOG_LEVEL);
 
 #define RESET_PULSE_MS 100
+#define MODEM_PIPE_OPEN_TIMEOUT K_SECONDS(3)
 
 static void init_match(struct u_blox_iface_data *data, const struct device *gnss)
 {
@@ -130,6 +136,17 @@ static int init_modem(struct u_blox_iface_data *data, const struct u_blox_iface_
 
 	(void)modem_ubx_init(&data->ubx.inst, &ubx_config);
 
+	(void)k_sem_init(&data->script.lock, 1, 1);
+	(void)k_sem_init(&data->script.req_buf_lock, 1, 1);
+
+	data->script.inst.response.buf = data->script.response_buf;
+	data->script.inst.response.buf_len = sizeof(data->script.response_buf);
+
+	/* The modem's GNSS pipe is attached when the receiver is resumed */
+	if (cfg->modem != NULL) {
+		return 0;
+	}
+
 	data->backend.pipe = modem_backend_uart_init(&data->backend.uart_backend,
 						     &uart_backend_config);
 	err = modem_pipe_open(data->backend.pipe, K_SECONDS(1));
@@ -143,12 +160,6 @@ static int init_modem(struct u_blox_iface_data *data, const struct u_blox_iface_
 		LOG_ERR("Failed to attach UBX inst to modem pipe: %d", err);
 		return err;
 	}
-
-	(void)k_sem_init(&data->script.lock, 1, 1);
-	(void)k_sem_init(&data->script.req_buf_lock, 1, 1);
-
-	data->script.inst.response.buf = data->script.response_buf;
-	data->script.inst.response.buf_len = sizeof(data->script.response_buf);
 
 	return err;
 }
@@ -246,6 +257,11 @@ int u_blox_iface_init(const struct device *dev, const struct modem_ubx_match *un
 		return err;
 	}
 
+	/* Through a cellular modem the receiver stays unpowered until resumed */
+	if (cfg->modem != NULL) {
+		return 0;
+	}
+
 	mon_ver_len = ubx_frame_encode(UBX_CLASS_ID_MON, UBX_MSG_ID_MON_VER,
 			NULL, 0, mon_ver_buf, sizeof(mon_ver_buf));
 	if (mon_ver_len < 0) {
@@ -271,6 +287,106 @@ int u_blox_iface_init(const struct device *dev, const struct modem_ubx_match *un
 	if (err < 0) {
 		LOG_ERR("Failed to re-attach modem: %d", err);
 		return err;
+	}
+
+	return 0;
+}
+
+static int modem_gnss_power(const struct device *modem, bool on)
+{
+#if defined(CONFIG_MODEM_CELLULAR)
+	return on ? modem_cellular_gnss_power_on(modem) : modem_cellular_gnss_power_off(modem);
+#else
+	ARG_UNUSED(modem);
+	ARG_UNUSED(on);
+	return -ENOTSUP;
+#endif
+}
+
+int u_blox_iface_modem_resume(const struct device *dev)
+{
+	struct u_blox_iface_data *data = dev->data;
+	const struct u_blox_iface_config *cfg = dev->config;
+	int err;
+
+	if (!data->modem_held) {
+		err = pm_device_runtime_get(cfg->modem);
+		if (err < 0) {
+			LOG_ERR("Failed to resume modem: %d", err);
+			return err;
+		}
+
+		data->modem_held = true;
+	}
+
+	/* A failed request may still have powered the receiver on */
+	data->modem_powered = true;
+
+	err = modem_gnss_power(cfg->modem, true);
+	if (err != 0) {
+		LOG_ERR("Failed to power on receiver through modem: %d", err);
+		goto power_off;
+	}
+
+	/* The GNSS pipe is up once the modem has serviced the power on request */
+	if (!modem_pipelink_is_connected(cfg->pipelink)) {
+		LOG_ERR("Modem GNSS pipe not connected");
+		err = -EIO;
+		goto power_off;
+	}
+
+	data->backend.pipe = modem_pipelink_get_pipe(cfg->pipelink);
+
+	err = modem_pipe_open(data->backend.pipe, MODEM_PIPE_OPEN_TIMEOUT);
+	if (err != 0) {
+		LOG_ERR("Failed to open modem GNSS pipe: %d", err);
+		goto power_off;
+	}
+
+	err = modem_ubx_attach(&data->ubx.inst, data->backend.pipe);
+	if (err != 0) {
+		LOG_ERR("Failed to attach UBX inst to modem GNSS pipe: %d", err);
+		goto power_off;
+	}
+
+	return 0;
+
+power_off:
+	(void)u_blox_iface_modem_suspend(dev);
+	return err;
+}
+
+int u_blox_iface_modem_suspend(const struct device *dev)
+{
+	struct u_blox_iface_data *data = dev->data;
+	const struct u_blox_iface_config *cfg = dev->config;
+	int err;
+
+	modem_ubx_release(&data->ubx.inst);
+
+	if (data->backend.pipe != NULL) {
+		(void)modem_pipe_close(data->backend.pipe, MODEM_PIPE_OPEN_TIMEOUT);
+		data->backend.pipe = NULL;
+	}
+
+	if (data->modem_powered) {
+		/* The modem powers the receiver off itself before it powers off */
+		err = modem_gnss_power(cfg->modem, false);
+		if ((err != 0) && (err != -ECANCELED)) {
+			LOG_WRN("Failed to power off receiver through modem: %d", err);
+		}
+
+		data->modem_powered = false;
+	}
+
+	if (data->modem_held) {
+		/* On failure the reference is kept and reused by the next resume */
+		err = pm_device_runtime_put(cfg->modem);
+		if (err < 0) {
+			LOG_WRN("Failed to release modem: %d", err);
+		} else {
+			data->modem_held = false;
+		}
 	}
 
 	return 0;
