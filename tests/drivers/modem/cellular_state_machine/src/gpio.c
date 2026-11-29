@@ -416,6 +416,24 @@ ZTEST(modem_cellular_gpio, test_shutdown_script_failure)
 	expect_no_edge();
 }
 
+/* The modem switched off on the shutdown command but its reply was lost: the power key would
+ * toggle it back on, so it is left alone as the status line reports it off
+ */
+ZTEST(modem_cellular_gpio, test_status_shutdown_reply_lost)
+{
+	set_modem_status(1);
+	boot_modem(modem_status);
+	advance_to(modem_status, BOOT_DLCI2_SETUP);
+	expect_no_edge();
+
+	start_suspend(modem_status);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	set_modem_status(0);
+	respond_error(TEST_BACKEND_PIPE_UART);
+	finish_suspend(modem_status);
+	expect_no_edge();
+}
+
 ZTEST(modem_cellular_gpio, test_no_shutdown_script)
 {
 	boot_modem(modem_no_shutdown);

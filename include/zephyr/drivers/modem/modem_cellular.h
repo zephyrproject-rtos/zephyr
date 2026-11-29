@@ -235,6 +235,8 @@ struct modem_cellular_data {
 	bool cmux_connect_failed;
 	/** Set once the UART has opened for the CMUX connect attempt. */
 	bool cmux_bus_opened;
+	/** Uptime at which AWAIT_POWER_OFF stops polling the status GPIO. */
+	int64_t power_off_deadline;
 
 #if defined(CONFIG_MODEM_CELLULAR_STATS)
 	/** Operational statistics, exposed via cellular_get_stats(). */
