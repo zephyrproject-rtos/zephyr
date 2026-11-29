@@ -286,6 +286,130 @@ ZTEST(object_validation, test_kobj_release_uninitialized)
 	k_free(buf);
 }
 
+static K_THREAD_STACK_DEFINE(waiter_stack, 1024);
+
+/* Start a supervisor thread that blocks in wait() on obj, drop the last
+ * permission on obj while it waits, wake it with wake() and check that obj
+ * stayed allocated meanwhile. The waiter then exits, which drops its
+ * permissions on every object: check that this pass frees obj, now idle.
+ */
+static void check_release_with_waiter(void *obj, k_thread_entry_t wait, void (*wake)(void *obj))
+{
+	static struct k_thread waiter;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	int result = -1;
+	k_tid_t tid;
+
+	tid = k_thread_create(&waiter, waiter_stack, K_THREAD_STACK_SIZEOF(waiter_stack), wait,
+			      obj, &result, NULL, prio, 0, K_NO_WAIT);
+	k_sleep(K_MSEC(10));
+	zassert_true((waiter.base.thread_state & _THREAD_PENDING) != 0U,
+		     "waiter is not pending on the object");
+
+	k_object_access_revoke(obj, k_current_get());
+	zassert_not_null(k_object_find(obj), "object freed with a thread waiting on it");
+
+	wake(obj);
+	zassert_ok(k_thread_join(tid, K_SECONDS(1)), "waiter did not wake up");
+	zassert_ok(result, "waiter got an unexpected result");
+	zassert_is_null(k_object_find(obj), "idle object not freed when the waiter exited");
+}
+
+struct queue_item {
+	void *reserved;
+};
+
+static struct queue_item waiter_item;
+
+static void queue_wait(void *obj, void *p2, void *p3)
+{
+	int *result = p2;
+
+	ARG_UNUSED(p3);
+
+	*result = (k_queue_get(obj, K_FOREVER) == &waiter_item) ? 0 : -EIO;
+}
+
+static void queue_poll(void *obj, void *p2, void *p3)
+{
+	int *result = p2;
+	struct k_poll_event event = K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_FIFO_DATA_AVAILABLE,
+							     K_POLL_MODE_NOTIFY_ONLY, obj);
+
+	ARG_UNUSED(p3);
+
+	*result = k_poll(&event, 1, K_FOREVER);
+}
+
+static void queue_wake(void *obj)
+{
+	k_queue_append(obj, &waiter_item);
+}
+
+#define WAITER_EVENT BIT(0)
+
+static void event_wait(void *obj, void *p2, void *p3)
+{
+	int *result = p2;
+
+	ARG_UNUSED(p3);
+
+	*result = (k_event_wait(obj, WAITER_EVENT, false, K_FOREVER) == WAITER_EVENT) ? 0 : -EIO;
+}
+
+static void event_wake(void *obj)
+{
+	(void)k_event_post(obj, WAITER_EVENT);
+}
+
+/**
+ * @brief Verify that a queue or event object is not freed while a thread
+ *        waits on it.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * Supervisor threads can wait on a kernel object without holding permission
+ * on it, so the last permission on a dynamically allocated object can go
+ * while a thread is still pending on it. The object must then stay allocated,
+ * as freeing it would leave the waiter linked into freed memory that a new
+ * object could reuse.
+ *
+ * Test steps:
+ * - For a queue (waited on with k_queue_get() and with k_poll()) and an event
+ *   object: allocate and initialize the object, block a supervisor thread on
+ *   it and revoke the only permission on it.
+ * - Wake the waiter through the object and let it exit.
+ *
+ * Expected result:
+ * - The object stays allocated while the thread waits on it, the waiter
+ *   wakes up with the data given through the object, and the idle object is
+ *   freed when the waiter exits.
+ *
+ * @see k_object_alloc()
+ * @see k_object_access_revoke()
+ */
+ZTEST(object_validation, test_kobj_release_queue_event_with_waiter)
+{
+	struct k_queue *queue;
+	struct k_event *event;
+
+	queue = k_object_alloc(K_OBJ_QUEUE);
+	zassert_not_null(queue, "Can not allocate dynamic kernel object");
+	k_queue_init(queue);
+	check_release_with_waiter(queue, queue_wait, queue_wake);
+
+	queue = k_object_alloc(K_OBJ_QUEUE);
+	zassert_not_null(queue, "Can not allocate dynamic kernel object");
+	k_queue_init(queue);
+	check_release_with_waiter(queue, queue_poll, queue_wake);
+
+	event = k_object_alloc(K_OBJ_EVENT);
+	zassert_not_null(event, "Can not allocate dynamic kernel object");
+	k_event_init(event);
+	check_release_with_waiter(event, event_wait, event_wake);
+}
+
 void *object_validation_setup(void)
 {
 	k_thread_system_pool_assign(k_current_get());
