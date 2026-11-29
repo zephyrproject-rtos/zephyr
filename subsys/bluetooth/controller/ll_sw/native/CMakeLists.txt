@@ -24,6 +24,24 @@ if(CONFIG_BT_OBSERVER)
   )
 endif()
 
+if(CONFIG_BT_CONN)
+  zephyr_library_sources(
+    "lll/lll_conn.c"
+  )
+endif()
+
+if(CONFIG_BT_PERIPHERAL)
+  zephyr_library_sources(
+    "lll/lll_peripheral.c"
+  )
+endif()
+
+if(CONFIG_BT_CENTRAL)
+  zephyr_library_sources(
+    "lll/lll_central.c"
+  )
+endif()
+
 zephyr_library_sources(
   "hal/bsim/cntr.c"
   "hal/bsim/ecb.c"
