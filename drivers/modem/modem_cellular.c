@@ -37,6 +37,7 @@ LOG_MODULE_REGISTER(modem_cellular, CONFIG_MODEM_LOG_LEVEL);
 
 /* Retry delay while waiting for a running chat script to complete */
 #define MODEM_CELLULAR_CHAT_BUSY_RETRY_TIMEOUT K_MSEC(100)
+#define MODEM_CELLULAR_STATUS_POLL_TIMEOUT     K_MSEC(100)
 
 /* Magic constants */
 #define CSQ_RSSI_UNKNOWN		     (99)
@@ -291,25 +292,30 @@ static bool modem_cellular_gpio_is_enabled(const struct gpio_dt_spec *gpio)
 	return gpio->port != NULL;
 }
 
-static bool modem_cellular_modem_is_powered(const struct modem_cellular_config *config)
+/* Modem power as reported by the status GPIO */
+enum modem_cellular_power_status {
+	/* No status GPIO, or it could not be read: act as without one */
+	MODEM_CELLULAR_POWER_STATUS_UNKNOWN,
+	MODEM_CELLULAR_POWER_STATUS_OFF,
+	MODEM_CELLULAR_POWER_STATUS_ON,
+};
+
+static enum modem_cellular_power_status
+modem_cellular_get_power_status(const struct modem_cellular_config *config)
 {
 	int ret;
 
-	/* A status GPIO reads asserted while the modem is already powered on, e.g.
-	 * after an MCU-only reset that left the modem running. Without a status GPIO,
-	 * report the modem as off so the normal power-on path runs unchanged.
-	 */
 	if (!modem_cellular_gpio_is_enabled(&config->status_gpio)) {
-		return false;
+		return MODEM_CELLULAR_POWER_STATUS_UNKNOWN;
 	}
 
 	ret = gpio_pin_get_dt(&config->status_gpio);
 	if (ret < 0) {
 		LOG_WRN("Failed to read modem status GPIO (%d)", ret);
-		return false;
+		return MODEM_CELLULAR_POWER_STATUS_UNKNOWN;
 	}
 
-	return ret == 1;
+	return ret == 1 ? MODEM_CELLULAR_POWER_STATUS_ON : MODEM_CELLULAR_POWER_STATUS_OFF;
 }
 
 static bool modem_cellular_needs_apn(const struct modem_cellular_data *data)
@@ -1078,7 +1084,8 @@ static void modem_cellular_begin_power_off_pulse(struct modem_cellular_data *dat
 
 	modem_pipe_close_async(data->uart_pipe);
 
-	if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
+	if (modem_cellular_gpio_is_enabled(&config->power_gpio) &&
+	    modem_cellular_get_power_status(config) != MODEM_CELLULAR_POWER_STATUS_OFF) {
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_OFF_PULSE);
 	} else {
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
@@ -1182,7 +1189,8 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 		}
 
 		if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
-			if (!modem_cellular_modem_is_powered(config)) {
+			if (modem_cellular_get_power_status(config) !=
+			    MODEM_CELLULAR_POWER_STATUS_ON) {
 				modem_cellular_enter_state(data,
 							   MODEM_CELLULAR_STATE_POWER_ON_PULSE);
 				break;
@@ -1217,7 +1225,8 @@ static int modem_cellular_on_idle_state_leave(struct modem_cellular_data *data)
 	const struct modem_cellular_config *config = data->dev->config;
 	/* Without a status GPIO the modem stays powered unless a power GPIO can cycle it */
 	const bool powered = modem_cellular_gpio_is_enabled(&config->status_gpio)
-				     ? modem_cellular_modem_is_powered(config)
+				     ? (modem_cellular_get_power_status(config) ==
+					MODEM_CELLULAR_POWER_STATUS_ON)
 				     : !modem_cellular_gpio_is_enabled(&config->power_gpio);
 	const bool baudrate_kept = data->baudrate_kept && powered &&
 				   !(modem_cellular_gpio_is_enabled(&config->reset_gpio) &&
@@ -2611,7 +2620,7 @@ static void modem_cellular_run_shutdown_script_event_handler(struct modem_cellul
 	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
 		modem_pipe_close_async(data->uart_pipe);
 		data->cmd_pipe = NULL;
-		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_POWER_OFF);
 		break;
 
 	default:
@@ -2661,15 +2670,41 @@ static int modem_cellular_on_await_power_off_state_enter(struct modem_cellular_d
 {
 	const struct modem_cellular_config *config = data->dev->config;
 
-	modem_cellular_start_timer(data, K_MSEC(config->vendor->common->shutdown_time_ms));
+	/* Some modems only power off once the wake line is released */
+	if (modem_cellular_gpio_is_enabled(&config->wake_gpio)) {
+		gpio_pin_set_dt(&config->wake_gpio, 0);
+	}
+
+	if (modem_cellular_gpio_is_enabled(&config->status_gpio)) {
+		data->power_off_deadline =
+			k_uptime_get() + config->vendor->common->shutdown_time_ms;
+		modem_cellular_start_timer(data, MODEM_CELLULAR_STATUS_POLL_TIMEOUT);
+	} else {
+		modem_cellular_start_timer(data, K_MSEC(config->vendor->common->shutdown_time_ms));
+	}
+
 	return 0;
 }
 
 static void modem_cellular_await_power_off_event_handler(struct modem_cellular_data *data,
 							enum modem_cellular_event evt)
 {
+	const struct modem_cellular_config *config = data->dev->config;
+
 	switch (evt) {
 	case MODEM_CELLULAR_EVENT_TIMEOUT:
+		if (modem_cellular_gpio_is_enabled(&config->status_gpio) &&
+		    modem_cellular_get_power_status(config) != MODEM_CELLULAR_POWER_STATUS_OFF) {
+			if (k_uptime_get() < data->power_off_deadline) {
+				modem_cellular_start_timer(data,
+							   MODEM_CELLULAR_STATUS_POLL_TIMEOUT);
+				break;
+			}
+
+			LOG_WRN("modem still powered %u ms after power-off",
+				config->vendor->common->shutdown_time_ms);
+		}
+
 		modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
 		break;
 
