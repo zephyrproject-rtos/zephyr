@@ -4,6 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifdef CONFIG_RISCV_IMAGE_HEADER
+KEEP(*(.riscv_image_header))
+ASSERT(ABSOLUTE(.) == __rom_region_start + 64,
+       "RISC-V Image header must occupy the first 64 bytes");
+#endif
+
 #if LINKER_ZEPHYR_FINAL && defined(CONFIG_ISR_TABLES_LOCAL_DECLARATION)
 KEEP(*(.vectors.__start))
 . = ALIGN(CONFIG_ARCH_IRQ_VECTOR_TABLE_ALIGN);

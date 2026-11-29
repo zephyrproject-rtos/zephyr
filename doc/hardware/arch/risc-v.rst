@@ -12,6 +12,22 @@ litex_vexriscv.
 Zephyr support includes PMP, MMU, :ref:`user mode<usermode_api>`, several
 ISA extensions as well as :ref:`semihosting<semihost_guide>`.
 
+.. _riscv-boot-image:
+
+RV64 boot image
+***************
+
+Enable :kconfig:option:`CONFIG_RISCV_IMAGE_HEADER` to build a RAM-resident
+RV64 ``zephyr.bin`` for a loader that accepts the
+`RISC-V Linux boot Image format <https://docs.kernel.org/arch/riscv/boot-image-header.html>`_.
+The first instruction branches to the kernel entry point. The header gives
+the loader the memory footprint, including zero-initialized data and stacks.
+
+Set :kconfig:option:`CONFIG_RISCV_IMAGE_HEADER_LOAD_OFFSET` to the difference
+between Zephyr's linked address and the start of the loader's RAM bank.
+For example, the QEMU RV64 OpenSBI board variant reserves the first 2 MiB of RAM
+for firmware and sets this offset to ``0x200000``.
+
 User mode and PMP support
 **************************
 
