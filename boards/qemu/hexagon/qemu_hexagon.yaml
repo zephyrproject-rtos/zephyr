@@ -22,6 +22,7 @@ testing:
     - cbprintf
     - cmsis_rtos
     - heap
+    - hvx
     - introduction
     - log_api
     - log_output
