@@ -3,3 +3,11 @@
 
 configdefault MODEM_CHAT_COMMANDS_CONDITIONAL
 	default y if DT_HAS_NORDIC_NRF93M1_ENABLED
+
+config MODEM_CELLULAR_U_BLOX_SARA_R4_GNSS
+	bool "u-blox SARA-R4 GNSS receiver support"
+	depends on MODEM_CELLULAR && GNSS && DT_HAS_U_BLOX_SARA_R4_ENABLED
+	help
+	  Provide the on-demand GNSS power scripts of the SARA-R4 (AT+UGPS) and
+	  route the receiver's data to a CMUX virtual port (AT+UGPRF=2), for the
+	  driver of its integrated GNSS receiver.
