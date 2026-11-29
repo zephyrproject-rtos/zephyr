@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+config PCIE_EPC_LITEPCIE
+	bool "LitePCIe endpoint controller"
+	default y
+	depends on DT_HAS_LITEX_PCIE_EPC_ENABLED
+	depends on PCIE_EPC
+	help
+	  Single-function endpoint controller with a fixed BAR0 mapped on
+	  memory, an outbound window and MSI. The
+	  configuration space is fixed in the hard IP.
+
+if PCIE_EPC_LITEPCIE
+
+config PCIE_EPC_LITEPCIE_DMA_HEAP_SIZE
+	int "DMA heap size"
+	default 0
+	help
+	  Size in bytes of the heap the endpoint functions allocate BAR
+	  backing memory and transfer buffers from. 0 leaves the controller
+	  without a heap.
+
+endif # PCIE_EPC_LITEPCIE

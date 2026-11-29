@@ -39,6 +39,7 @@ config PCIE_EPC_INIT_PRIORITY
 endif # PCIE_EPC
 
 source "drivers/pcie/endpoint/Kconfig.iproc"
+source "drivers/pcie/endpoint/Kconfig.litex"
 source "drivers/pcie/endpoint/Kconfig.qemu"
 
 endif # PCIE_ENDPOINT
