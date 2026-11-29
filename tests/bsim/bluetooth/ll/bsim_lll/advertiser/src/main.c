@@ -149,6 +149,7 @@ static void test_advertiser(void)
 	TEST_ASSERT(err == 0, "Bluetooth init failed (err %d)", err);
 
 	scan_req_reports_enable();
+	test_conn_init();
 
 	adv_start(STEP_NONCONN, BT_LE_ADV_OPT_NONE);
 	step_run(STEP_NONCONN);
@@ -187,6 +188,21 @@ static void test_advertiser(void)
 	adv_stop();
 	TEST_ASSERT(atomic_get(&scan_req_count) > 0,
 		    "No scan request from a scanner that has the advertiser on its list");
+
+	/* The connection ends the advertising of the last two steps */
+	adv_start(STEP_CONN, BT_LE_ADV_OPT_CONN | BT_LE_ADV_OPT_USE_IDENTITY);
+	bk_sync_send();
+	test_conn_run(false, false);
+	bk_sync_wait();
+
+	err = bt_addr_le_from_str("R:" SCANNER_ADDR, &addr);
+	TEST_ASSERT(err == 0, "Invalid address (err %d)", err);
+
+	err = bt_le_adv_start(BT_LE_ADV_CONN_DIR(&addr), NULL, 0, NULL, 0);
+	TEST_ASSERT(err == 0, "Directed advertising start failed (err %d)", err);
+	bk_sync_send();
+	test_conn_run(false, true);
+	bk_sync_wait();
 
 	TEST_PASS_AND_EXIT("advertiser");
 }

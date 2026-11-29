@@ -8,6 +8,7 @@
 
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gap.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net_buf.h>
@@ -74,6 +75,23 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 {
 	enum test_step s = atomic_get(&step);
 	struct test_data td = { 0U, 0U };
+
+	/* Directed advertising has no data to tell the step by */
+	if (type == BT_GAP_ADV_TYPE_ADV_DIRECT_IND) {
+		bt_addr_le_t adv_addr;
+		int err;
+
+		err = bt_addr_le_from_str("R:" ADVERTISER_ADDR, &adv_addr);
+		TEST_ASSERT(err == 0, "Invalid address (err %d)", err);
+
+		if (bt_addr_le_eq(addr, &adv_addr)) {
+			TEST_ASSERT(s == STEP_CONN_DIRECT, "Unexpected ADV_DIRECT_IND in step %u",
+				    s);
+			SET_FLAG(flag_step_done);
+		}
+
+		return;
+	}
 
 	bt_data_parse(ad, test_data_parse, &td);
 
@@ -162,6 +180,39 @@ static void scan_start(enum test_step s)
 	TEST_ASSERT(err == 0, "Scan start failed for step %u (err %d)", s, err);
 }
 
+/* Scans until the scanner has seen what the step advertises */
+static void scan_run(enum test_step s)
+{
+	int err;
+
+	scan_start(s);
+
+	if (s == STEP_SCAN_FAL_REJECT) {
+		(void)k_sleep(SCAN_REJECT_WAIT);
+	} else {
+		WAIT_FOR_FLAG(flag_step_done);
+	}
+
+	err = bt_le_scan_stop();
+	TEST_ASSERT(err == 0, "Scan stop failed (err %d)", err);
+}
+
+static void conn_create(void)
+{
+	struct bt_conn *conn = NULL;
+	bt_addr_le_t addr;
+	int err;
+
+	err = bt_addr_le_from_str("R:" ADVERTISER_ADDR, &addr);
+	TEST_ASSERT(err == 0, "Invalid address (err %d)", err);
+
+	err = bt_conn_le_create(&addr, BT_CONN_LE_CREATE_CONN, BT_LE_CONN_PARAM_DEFAULT, &conn);
+	TEST_ASSERT(err == 0, "Connection create failed (err %d)", err);
+
+	/* The connection callbacks keep a reference of their own */
+	bt_conn_unref(conn);
+}
+
 static void test_scanner(void)
 {
 	bt_addr_le_t addr;
@@ -181,6 +232,8 @@ static void test_scanner(void)
 	err = bt_enable(NULL);
 	TEST_ASSERT(err == 0, "Bluetooth init failed (err %d)", err);
 
+	test_conn_init();
+
 	/* Advertise too, so that the scanning is preempted by another role */
 	err = bt_le_adv_start(BT_LE_ADV_NCONN_IDENTITY, NULL, 0, NULL, 0);
 	TEST_ASSERT(err == 0, "Advertising start failed (err %d)", err);
@@ -191,17 +244,18 @@ static void test_scanner(void)
 			bk_sync_wait();
 		}
 
-		scan_start(s);
-
-		if (s == STEP_SCAN_FAL_REJECT) {
-			(void)k_sleep(SCAN_REJECT_WAIT);
+		if (s < STEP_CONN) {
+			scan_run(s);
 		} else {
-			WAIT_FOR_FLAG(flag_step_done);
+			/* The directed advertising is first seen as that, in a report */
+			if (s == STEP_CONN_DIRECT) {
+				scan_run(s);
+			}
+
+			conn_create();
+			test_conn_run(true, s == STEP_CONN);
 		}
 		TEST_PRINT("Step %u done", s);
-
-		err = bt_le_scan_stop();
-		TEST_ASSERT(err == 0, "Scan stop failed (err %d)", err);
 
 		/* The reports of the step that is done are ignored from now on */
 		(void)atomic_set(&step, s + 1);
