@@ -197,7 +197,10 @@ static void e1000_isr(const struct device *ddev)
 		struct net_pkt *pkt = NULL;
 
 		while ((pkt = e1000_rx(dev))) {
-			net_recv_data(get_iface(dev), pkt);
+			if (net_recv_data(get_iface(dev), pkt) < 0) {
+				net_pkt_unref(pkt);
+				eth_stats_update_errors_rx(get_iface(dev));
+			}
 		}
 
 		icr &= ~(ICR_RXO | ICR_RXDMT0 | ICR_RXT0);
