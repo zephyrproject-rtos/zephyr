@@ -396,7 +396,6 @@ static int qemu_epc_init(const struct device *dev)
 	 */
 	win_pages = qemu_epc_ctl_read64(qep, QEMU_EPC_CTRL_OFF_WIN_SIZE) / QEMU_EPC_ALIGN_PAGE_SIZE;
 	win_pages = MIN(win_pages, CONFIG_PCIE_EPC_QEMU_WINDOW_PAGES);
-	size = win_pages * QEMU_EPC_ALIGN_PAGE_SIZE;
 
 	if (!pcie_get_mbar(cfg->pcie->bdf, QEMU_EPC_BAR_WINDOW, &window)) {
 		LOG_ERR("Outbound window memory BAR not found");
@@ -410,6 +409,7 @@ static int qemu_epc_init(const struct device *dev)
 		goto unmap_ctl;
 	}
 
+	size = win_pages * QEMU_EPC_ALIGN_PAGE_SIZE;
 	if (phys != window.phys_addr || size > window.size) {
 		LOG_ERR("Outbound window must start at the BAR base and fit within the BAR");
 		ret = -EINVAL;

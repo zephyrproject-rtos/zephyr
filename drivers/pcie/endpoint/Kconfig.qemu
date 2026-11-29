@@ -28,6 +28,7 @@ config PCIE_EPC_QEMU_WINDOW_PAGES
 config PCIE_EPC_QEMU_DMA_HEAP_SIZE
 	int "DMA heap size"
 	default 2097152
+	range 1 2147483647
 	help
 	  Size in bytes of the heap used to allocate the BAR backing memory
 	  of the endpoint functions bound to the QEMU EPC device.
