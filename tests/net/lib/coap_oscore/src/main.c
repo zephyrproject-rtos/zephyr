@@ -1543,6 +1543,70 @@ ZTEST(coap_oscore, test_oscore_required_answers_plain_ping)
 }
 
 /*
+ * On a required service, an Acknowledgment or Reset without OSCORE that is not
+ * Empty gets no reply, as an Acknowledgment or Reset is never answered, and does
+ * not stop the retransmissions of the response. That holds for an unassigned
+ * code too, which coap_header_get_code() reports as 0.00.
+ */
+ZTEST(coap_oscore, test_oscore_required_no_reply_to_plain_ack_or_reset)
+{
+	static const uint8_t types[] = {COAP_TYPE_ACK, COAP_TYPE_RESET};
+	static const uint8_t codes[] = {COAP_RESPONSE_CODE_CONTENT, COAP_MAKE_RESPONSE_CODE(2, 6)};
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct coap_packet msg;
+	int retransmissions;
+	uint16_t id;
+	int sock;
+	int ret;
+
+	zassert_ok(oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id),
+					  oscore_server_id, sizeof(oscore_server_id), true,
+					  client_ctx));
+	zassert_ok(oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					  oscore_client_id, sizeof(oscore_client_id),
+					  &oscore_secure_service_ctx));
+	zassert_ok(coap_service_start(&oscore_secure_service));
+
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	ARRAY_FOR_EACH(types, i) {
+		ARRAY_FOR_EACH(codes, j) {
+			ret = oscore_separate_con_response(sock, client_ctx, &dst,
+							   i * ARRAY_SIZE(codes) + j);
+			zassert_true(ret >= 0, "No Confirmable response (%d)", ret);
+			id = ret;
+
+			zassert_ok(oscore_send_plain_header(sock, &dst, types[i], codes[j], id));
+
+			retransmissions = 0;
+
+			while ((ret = oscore_recv(sock, SHORT_TIMEOUT, recvbuf,
+						  sizeof(recvbuf))) > 0) {
+				zassert_ok(coap_packet_parse(&msg, recvbuf, ret, NULL, 0));
+				zexpect_equal(coap_header_get_type(&msg), COAP_TYPE_CON,
+					      "Type %u code 0x%02x got a reply of type %u",
+					      types[i], codes[j], coap_header_get_type(&msg));
+				zexpect_equal(coap_header_get_id(&msg), id,
+					      "Unexpected message ID");
+				retransmissions++;
+			}
+
+			zexpect_true(retransmissions > 0,
+				     "Type %u code 0x%02x stopped the retransmissions", types[i],
+				     codes[j]);
+		}
+	}
+
+	zassert_ok(zsock_close(sock));
+	zassert_ok(coap_service_stop(&oscore_secure_service));
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx));
+	oscore_secure_service_ctx = NULL;
+}
+
+/*
  * On a required service, a deferred response whose exchange entry has expired is
  * dropped (fail-closed), never downgraded to plaintext.
  */
