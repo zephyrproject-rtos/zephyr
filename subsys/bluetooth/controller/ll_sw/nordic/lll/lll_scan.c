@@ -645,6 +645,43 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 			}
 #endif /* CONFIG_BT_CENTRAL */
 		} else {
+#if defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_CTLR_ADV_EXT)
+			/* If this primary scan event received the AUX_ADV_IND and set up
+			 * an AUX_CONNECT_REQ PDU, and it is being aborted, say by scan
+			 * disable, before the AUX_CONNECT_RSP was handled, then release
+			 * the reserved rx nodes that would be used for connection complete
+			 * and channel selection algorithm event.
+			 */
+			if ((lll->conn != NULL) && (lll->conn->central.initiated != 0U) &&
+			    (lll->is_aux_sched != 0U) && (lll->lll_aux != NULL) &&
+			    (lll->lll_aux->node_conn_rx != NULL)) {
+				struct node_rx_ftr *ftr;
+				struct node_rx_pdu *rx;
+
+				rx = lll->lll_aux->node_conn_rx;
+				lll->lll_aux->node_conn_rx = NULL;
+
+				ftr = &(rx->rx_ftr);
+
+				rx->hdr.type = NODE_RX_TYPE_RELEASE;
+				ull_rx_put(rx->hdr.link, rx);
+
+				rx = ftr->extra;
+				LL_ASSERT_DBG(rx);
+				rx->hdr.type = NODE_RX_TYPE_RELEASE;
+				ull_rx_put_sched(rx->hdr.link, rx);
+
+				/* Try again with connection initiation in the next
+				 * events, unless being cancelled, as is done when the
+				 * AUX_CONNECT_RSP is not received.
+				 */
+				if (lll->conn->central.cancelled == 0U) {
+					lll->conn->central.initiated = 0U;
+					lll->is_stop = 0U;
+				}
+			}
+#endif /* CONFIG_BT_CENTRAL && CONFIG_BT_CTLR_ADV_EXT */
+
 			radio_isr_set(isr_done_cleanup, param);
 			radio_disable();
 		}
