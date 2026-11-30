@@ -51,8 +51,8 @@ LOG_MODULE_REGISTER(cdce9xx, CONFIG_CDCE9XX_LOG_LEVEL);
 
 #define CDCE9XX_SSC_CENTER_RANGE_START 8U
 
-#define PLL_INDEX(x)    (((int)x / 2) - 1)
-#define OUTPUT_INDEX(x) ((int)x - (int)CLOCK_CONTROL_TI_CDCE9XX_Y2)
+#define PLL_INDEX(x)    (((int)(uintptr_t)(x) / 2) - 1)
+#define OUTPUT_INDEX(x) ((int)(uintptr_t)(x) - (int)(uintptr_t)CLOCK_CONTROL_TI_CDCE9XX_Y2)
 
 struct cdce9xx_pll_dts_config {
 	uint16_t m;
@@ -226,7 +226,7 @@ static int set_output_pdiv(const struct device *dev, struct cdce9xx_output *outp
 	struct cdce9xx_data *data = (struct cdce9xx_data *)dev->data;
 	int rc = 0;
 
-	uint32_t sys = (uint32_t)output->sys;
+	uint32_t sys = (uint32_t)(uintptr_t)output->sys;
 	uint8_t reg_ofs = data->pll[PLL_INDEX(sys)].reg_base;
 
 	if ((sys % 2) == 0) {
@@ -256,7 +256,7 @@ static int set_output_mux(const struct device *dev, struct cdce9xx_output *outpu
 	struct cdce9xx_data *data = (struct cdce9xx_data *)dev->data;
 	int rc = 0;
 
-	uint32_t sys = (uint32_t)output->sys;
+	uint32_t sys = (uint32_t)(uintptr_t)output->sys;
 	uint8_t reg_ofs = data->pll[PLL_INDEX(sys)].reg_base;
 
 	if ((sys % 2) == 0) {
@@ -756,7 +756,7 @@ static int configure_pll(const struct device *dev, const struct cdce9xx_pll_conf
 static struct cdce9xx_output *get_other_output(struct cdce9xx_output *output,
 					       clock_control_subsys_t sys)
 {
-	if ((int)sys % 2 == 0) {
+	if ((int)(uintptr_t)sys % 2 == 0) {
 		return ++output;
 	} else {
 		return --output;
@@ -935,10 +935,10 @@ static int cdce9xx_init(const struct device *dev)
 	for (int i = 0; i < cfg->num_plls; i++) {
 		/* Copy the reg_base from the const dts to the data struct. */
 		data->pll[i].reg_base = cfg->plls_dts[i].reg_base;
-		data->output[i * 2 + 0].sys =
-			(clock_control_subsys_t)((int)CLOCK_CONTROL_TI_CDCE9XX_Y2 + (i * 2 + 0));
-		data->output[i * 2 + 1].sys =
-			(clock_control_subsys_t)((int)CLOCK_CONTROL_TI_CDCE9XX_Y2 + (i * 2 + 1));
+		data->output[i * 2 + 0].sys = (clock_control_subsys_t)
+			((uintptr_t)CLOCK_CONTROL_TI_CDCE9XX_Y2 + (i * 2 + 0));
+		data->output[i * 2 + 1].sys = (clock_control_subsys_t)
+			((uintptr_t)CLOCK_CONTROL_TI_CDCE9XX_Y2 + (i * 2 + 1));
 	}
 
 	rc = verify_chip_id(dev);
