@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI high-speed 12-bit SAR ADC (HSADC), found on the MSPM33 and AM13 devices.
+
+compatible: "ti,mspm33-hsadc"
+
+include: [adc-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+    description: |
+      Control register block followed by the result register block.
+
+  reg-names:
+    required: true
+    description: |
+      Must be "ctrl" and "result", in any order.
+
+  interrupts:
+    required: true
+    description: |
+      ADCINT1 interrupt line. It signals the end of the last conversion of a
+      sequence.
+
+  clocks:
+    required: true
+    description: |
+      Clock feeding the ADC (MCLK). The acquisition window is expressed in
+      cycles of this clock.
+
+  "#io-channel-cells":
+    const: 1
+
+  ti,clk-prescale:
+    type: int
+    default: 1
+    enum: [1, 2, 3, 4, 5, 6, 7, 8]
+    description: |
+      Division ratio between the input clock and the ADC conversion clock. The
+      resulting ADC clock must stay within the limits given in the device data
+      sheet.
+
+  ti,num-channels:
+    type: int
+    default: 32
+    description: |
+      Number of ADC input channels (valid ADCIN indices) of the instance.
+
+  vref:
+    type: phandle
+    description: |
+      Phandle to the regulator providing the internal reference voltage. When
+      omitted, only an external reference on the VREF pins can be used.
+
+io-channel-cells:
+  - input
