@@ -327,6 +327,16 @@ static bool ack_or_reset_is_valid(const struct coap_packet *cpkt, uint8_t type)
 	return type == COAP_TYPE_ACK && (code_class == 2U || code_class == 4U || code_class == 5U);
 }
 
+/* Class 0 with a non-zero detail is a request, also when the method is unknown,
+ * which is answered with an error response rather than a Reset.
+ */
+static bool code_is_request(const struct coap_packet *cpkt)
+{
+	uint8_t code = coap_header_get_raw_code(cpkt);
+
+	return code != COAP_CODE_EMPTY && (code >> 5) == 0U;
+}
+
 static int coap_server_process(int sock_fd)
 {
 	static uint8_t buf[COAP_SERVER_WIRE_MESSAGE_SIZE];
@@ -751,6 +761,31 @@ static int coap_server_process(int sock_fd)
 
 		coap_server_free(pending->data);
 		coap_pending_clear(pending);
+		goto unlock;
+	}
+
+	/* RFC 7252, sections 4.2 and 4.3: a server only handles requests. A
+	 * Confirmable message that is Empty (a CoAP ping), carries a response or
+	 * has a code of a reserved class is rejected with a Reset, a
+	 * Non-confirmable one is ignored.
+	 */
+	if (!code_is_request(&request)) {
+		if (type == COAP_TYPE_CON) {
+			uint8_t rst_buf[COAP_FIXED_HEADER_SIZE];
+			struct coap_packet rst;
+
+			ret = coap_rst_init(&rst, &request, rst_buf, sizeof(rst_buf));
+			if (ret < 0) {
+				LOG_ERR("Failed to init RST (%d)", ret);
+				goto unlock;
+			}
+
+			ret = coap_service_send(service, &rst, net_sad(&client_addr),
+						client_addr_len, NULL);
+		} else {
+			ret = -EINVAL;
+		}
+
 		goto unlock;
 	}
 
