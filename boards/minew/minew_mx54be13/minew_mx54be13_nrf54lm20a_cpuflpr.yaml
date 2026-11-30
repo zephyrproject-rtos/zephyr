@@ -1,0 +1,15 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: minew_mx54be13/nrf54lm20a/cpuflpr
+name: Minew MX54BE13-nRF54LM20A-Fast-Lightweight-Peripheral-Processor
+type: mcu
+arch: riscv
+toolchain:
+  - zephyr
+sysbuild: true
+ram: 96
+flash: 96
+supported:
+  - counter
+  - gpio
