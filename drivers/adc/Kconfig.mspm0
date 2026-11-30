@@ -9,3 +9,13 @@ config ADC_MSPM0_ADC12
 	select PINCTRL
 	help
 	  Enable support for ADC12 on the TI MSPM0 series.
+
+config ADC_MSPM33_HSADC
+	bool "TI MSPM33 family HSADC driver"
+	default y
+	depends on DT_HAS_TI_MSPM33_HSADC_ENABLED
+	select PINCTRL
+	select REGULATOR if $(dt_compat_any_has_prop,ti,mspm33-hsadc,vref)
+	help
+	  Enable support for the high-speed 12-bit ADC (HSADC) found on the
+	  TI MSPM33 and AM13 devices.
