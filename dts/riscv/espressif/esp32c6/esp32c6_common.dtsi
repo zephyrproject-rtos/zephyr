@@ -93,6 +93,14 @@
 		status = "disabled";
 	};
 
+	brownout: brownout {
+		compatible = "espressif,esp32-brownout";
+		interrupts = <LP_RTC_TIMER_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+		interrupt-parent = <&intc>;
+		brown-out-threshold-microvolt = <2510000>;
+		status = "disabled";
+	};
+
 	soc {
 		compatible = "simple-bus";
 		ranges;
