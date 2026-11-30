@@ -427,7 +427,7 @@ static int qspi_flash_ra_write(const struct device *dev, off_t offset, const voi
 
 	acquire_device(dev);
 	while (remaining_bytes > 0) {
-		size = remaining_bytes > PAGE_SIZE_BYTE ? PAGE_SIZE_BYTE : remaining_bytes;
+		size = MIN(remaining_bytes, PAGE_SIZE_BYTE - ((uint32_t)offset % PAGE_SIZE_BYTE));
 		err = R_QSPI_Write(&qspi_data->qspi_ctrl, p_data,
 				   (uint8_t *)(QSPI_DEVICE_START_ADDRESS +
 					       (uintptr_t)offset), size);
