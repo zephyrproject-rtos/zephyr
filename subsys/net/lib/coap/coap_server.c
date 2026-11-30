@@ -663,10 +663,17 @@ static int coap_server_process(int sock_fd)
 
 	type = coap_header_get_type(&request);
 
-	pending = coap_pending_received(&request, service->data->pending, MAX_PENDINGS);
-	if (pending) {
-		switch (type) {
-		case COAP_TYPE_RESET:
+	if (type == COAP_TYPE_ACK || type == COAP_TYPE_RESET) {
+		/* RFC 7252, section 4.4: matched by message ID and endpoint. */
+		pending = coap_pending_received_from(&request, net_sad(&client_addr),
+						     service->data->pending, MAX_PENDINGS);
+		if (pending == NULL) {
+			LOG_WRN("Unexpected type %d without pending packet", type);
+			ret = -EINVAL;
+			goto unlock;
+		}
+
+		if (type == COAP_TYPE_RESET) {
 			/* A reset is an empty message, so it carries no token
 			 * that could say which observer it is about. It answers
 			 * a pending notification, and the address is what
@@ -674,21 +681,10 @@ static int coap_server_process(int sock_fd)
 			 */
 			coap_service_remove_observer(service, NULL, net_sad(&client_addr), NULL,
 						     0U);
-			__fallthrough;
-		case COAP_TYPE_ACK:
-			coap_server_free(pending->data);
-			coap_pending_clear(pending);
-			break;
-		default:
-			LOG_WRN("Unexpected pending type %d", type);
-			ret = -EINVAL;
-			goto unlock;
 		}
 
-		goto unlock;
-	} else if (type == COAP_TYPE_ACK || type == COAP_TYPE_RESET) {
-		LOG_WRN("Unexpected type %d without pending packet", type);
-		ret = -EINVAL;
+		coap_server_free(pending->data);
+		coap_pending_clear(pending);
 		goto unlock;
 	}
 
