@@ -297,9 +297,10 @@ int coap_client_tcp_csm_req(struct coap_client_tcp *client,
 void coap_client_tcp_cancel_requests(struct coap_client_tcp *client);
 
 /**
- * @brief Cancel and fully reset all requests when changing socket.
+ * @brief Cancel all requests and reset them, completed ones included.
  *
- * Use when tearing down a transport to ensure clean state for a new socket.
+ * The connection stays open, with the capabilities the server announced for
+ * it. @ref coap_client_tcp_close closes it.
  *
  * @param client Client instance.
  */
