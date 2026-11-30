@@ -1,0 +1,13 @@
+# AMD AXI CDMA driver configuration options
+
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config DMA_AMD_CDMA
+	bool "AMD AXI CDMA driver"
+	default y
+	depends on DT_HAS_AMD_AXI_CDMA_1_00_A_ENABLED
+	select CACHE_MANAGEMENT if DCACHE
+	help
+	  DMA driver for the AMD AXI Central DMA (CDMA) IP. Only memory to
+	  memory transfers of a single block in simple mode are supported.
