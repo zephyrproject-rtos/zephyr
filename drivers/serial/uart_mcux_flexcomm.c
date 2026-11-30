@@ -550,6 +550,8 @@ static int mcux_flexcomm_uart_tx(const struct device *dev, const uint8_t *buf,
 	ret = dma_config(config->tx_dma.dev, config->tx_dma.channel,
 				(struct dma_config *) &config->tx_dma.cfg);
 	if (ret) {
+		data->tx_data.xfer_len = 0;
+		data->tx_data.xfer_buf = NULL;
 		irq_unlock(key);
 		return ret;
 	}
@@ -568,6 +570,10 @@ static int mcux_flexcomm_uart_tx(const struct device *dev, const uint8_t *buf,
 	/* Trigger the DMA to start transfer */
 	ret = dma_start(config->tx_dma.dev, config->tx_dma.channel);
 	if (ret) {
+		USART_EnableTxDMA(config->base, false);
+		config->base->FIFOINTENCLR = USART_FIFOINTENCLR_TXLVL_MASK;
+		data->tx_data.xfer_len = 0;
+		data->tx_data.xfer_buf = NULL;
 		irq_unlock(key);
 #ifdef CONFIG_PM_POLICY_DEVICE_CONSTRAINTS
 		mcux_flexcomm_pm_policy_state_lock_put(dev);
@@ -678,6 +684,8 @@ static int mcux_flexcomm_uart_rx_enable(const struct device *dev, uint8_t *buf,
 	ret = dma_config(config->rx_dma.dev, config->rx_dma.channel,
 				(struct dma_config *) &config->rx_dma.cfg);
 	if (ret) {
+		data->rx_data.xfer_buf = NULL;
+		data->rx_data.xfer_len = 0;
 		return ret;
 	}
 
@@ -697,6 +705,10 @@ static int mcux_flexcomm_uart_rx_enable(const struct device *dev, uint8_t *buf,
 	/* Trigger the DMA to start transfer */
 	ret = dma_start(config->rx_dma.dev, config->rx_dma.channel);
 	if (ret) {
+		config->base->INTENCLR = USART_INTENCLR_STARTCLR_MASK;
+		USART_EnableRxDMA(config->base, false);
+		data->rx_data.xfer_buf = NULL;
+		data->rx_data.xfer_len = 0;
 		return ret;
 	}
 
