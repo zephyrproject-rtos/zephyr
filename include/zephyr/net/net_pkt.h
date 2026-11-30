@@ -420,7 +420,7 @@ static inline struct net_linkaddr *net_pkt_lladdr_if(struct net_pkt *pkt)
 	return net_if_get_link_addr(pkt->iface);
 }
 
-static inline struct net_context *net_pkt_context(struct net_pkt *pkt)
+static inline struct net_context *net_pkt_context(const struct net_pkt *pkt)
 {
 	return pkt->context;
 }
@@ -452,7 +452,7 @@ static inline void net_pkt_set_iface(struct net_pkt *pkt, struct net_if *iface)
 	}
 }
 
-static inline struct net_if *net_pkt_orig_iface(struct net_pkt *pkt)
+static inline struct net_if *net_pkt_orig_iface(const struct net_pkt *pkt)
 {
 #if defined(CONFIG_NET_PKT_ORIG_IFACE)
 	return pkt->orig_iface;
@@ -540,7 +540,7 @@ static inline uint16_t net_pkt_udp_opt_surplus_len(struct net_pkt *pkt)
 #define net_pkt_set_udp_opt_surplus_len(...)
 #endif /* CONFIG_NET_UDP_OPTIONS */
 
-static inline uint8_t net_pkt_family(struct net_pkt *pkt)
+static inline uint8_t net_pkt_family(const struct net_pkt *pkt)
 {
 	return pkt->family;
 }
@@ -550,7 +550,7 @@ static inline void net_pkt_set_family(struct net_pkt *pkt, uint8_t family)
 	pkt->family = family;
 }
 
-static inline bool net_pkt_is_tx_timestamping(struct net_pkt *pkt)
+static inline bool net_pkt_is_tx_timestamping(const struct net_pkt *pkt)
 {
 #if defined(CONFIG_NET_PKT_TIMESTAMP)
 	return !!(pkt->tx_timestamping);
@@ -571,7 +571,7 @@ static inline void net_pkt_set_tx_timestamping(struct net_pkt *pkt, bool is_time
 #endif
 }
 
-static inline bool net_pkt_is_rx_timestamping(struct net_pkt *pkt)
+static inline bool net_pkt_is_rx_timestamping(const struct net_pkt *pkt)
 {
 #if defined(CONFIG_NET_PKT_TIMESTAMP)
 	return !!(pkt->rx_timestamping);
@@ -592,7 +592,7 @@ static inline void net_pkt_set_rx_timestamping(struct net_pkt *pkt, bool is_time
 #endif
 }
 
-static inline bool net_pkt_is_captured(struct net_pkt *pkt)
+static inline bool net_pkt_is_captured(const struct net_pkt *pkt)
 {
 	return !!(pkt->captured);
 }
@@ -602,7 +602,7 @@ static inline void net_pkt_set_captured(struct net_pkt *pkt, bool is_captured)
 	pkt->captured = is_captured;
 }
 
-static inline bool net_pkt_is_l2_bridged(struct net_pkt *pkt)
+static inline bool net_pkt_is_l2_bridged(const struct net_pkt *pkt)
 {
 	return IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE) ? !!(pkt->l2_bridged) : 0;
 }
@@ -614,7 +614,7 @@ static inline void net_pkt_set_l2_bridged(struct net_pkt *pkt, bool is_l2_bridge
 	}
 }
 
-static inline bool net_pkt_is_l2_processed(struct net_pkt *pkt)
+static inline bool net_pkt_is_l2_processed(const struct net_pkt *pkt)
 {
 	return !!(pkt->l2_processed);
 }
@@ -642,7 +642,7 @@ static inline void net_pkt_set_l2_processed(struct net_pkt *pkt,
  *
  * @return true if the transport layer checksum is in the packet.
  */
-static inline bool net_pkt_is_chksum_done(struct net_pkt *pkt)
+static inline bool net_pkt_is_chksum_done(const struct net_pkt *pkt)
 {
 	return !!(pkt->chksum_done);
 }
@@ -653,7 +653,7 @@ static inline void net_pkt_set_chksum_done(struct net_pkt *pkt,
 	pkt->chksum_done = is_chksum_done;
 }
 
-static inline uint8_t net_pkt_ip_hdr_len(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ip_hdr_len(const struct net_pkt *pkt)
 {
 #if defined(CONFIG_NET_IP)
 	return pkt->ip_hdr_len;
@@ -674,7 +674,7 @@ static inline void net_pkt_set_ip_hdr_len(struct net_pkt *pkt, uint8_t len)
 #endif
 }
 
-static inline uint8_t net_pkt_ip_dscp(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ip_dscp(const struct net_pkt *pkt)
 {
 #if defined(CONFIG_NET_IP_DSCP_ECN)
 	return pkt->ip_dscp;
@@ -695,7 +695,7 @@ static inline void net_pkt_set_ip_dscp(struct net_pkt *pkt, uint8_t dscp)
 #endif
 }
 
-static inline uint8_t net_pkt_ip_ecn(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ip_ecn(const struct net_pkt *pkt)
 {
 #if defined(CONFIG_NET_IP_DSCP_ECN)
 	return pkt->ip_ecn;
@@ -716,7 +716,7 @@ static inline void net_pkt_set_ip_ecn(struct net_pkt *pkt, uint8_t ecn)
 #endif
 }
 
-static inline uint8_t net_pkt_eof(struct net_pkt *pkt)
+static inline uint8_t net_pkt_eof(const struct net_pkt *pkt)
 {
 	return pkt->eof;
 }
@@ -726,7 +726,7 @@ static inline void net_pkt_set_eof(struct net_pkt *pkt, bool eof)
 	pkt->eof = eof;
 }
 
-static inline bool net_pkt_forwarding(struct net_pkt *pkt)
+static inline bool net_pkt_forwarding(const struct net_pkt *pkt)
 {
 	return !!(pkt->forwarding);
 }
@@ -737,7 +737,7 @@ static inline void net_pkt_set_forwarding(struct net_pkt *pkt, bool forward)
 }
 
 #if defined(CONFIG_NET_IPV4)
-static inline uint8_t net_pkt_ipv4_ttl(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv4_ttl(const struct net_pkt *pkt)
 {
 	return pkt->ipv4_ttl;
 }
@@ -748,7 +748,7 @@ static inline void net_pkt_set_ipv4_ttl(struct net_pkt *pkt,
 	pkt->ipv4_ttl = ttl;
 }
 
-static inline uint8_t net_pkt_ipv4_opts_len(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv4_opts_len(const struct net_pkt *pkt)
 {
 	return pkt->ipv4_opts_len;
 }
@@ -759,7 +759,7 @@ static inline void net_pkt_set_ipv4_opts_len(struct net_pkt *pkt,
 	pkt->ipv4_opts_len = opts_len;
 }
 #else
-static inline uint8_t net_pkt_ipv4_ttl(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv4_ttl(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -773,7 +773,7 @@ static inline void net_pkt_set_ipv4_ttl(struct net_pkt *pkt,
 	ARG_UNUSED(ttl);
 }
 
-static inline uint8_t net_pkt_ipv4_opts_len(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv4_opts_len(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 	return 0;
@@ -788,7 +788,7 @@ static inline void net_pkt_set_ipv4_opts_len(struct net_pkt *pkt,
 #endif
 
 #if defined(CONFIG_NET_IPV6)
-static inline uint8_t net_pkt_ipv6_ext_opt_len(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv6_ext_opt_len(const struct net_pkt *pkt)
 {
 	return pkt->ipv6_ext_opt_len;
 }
@@ -799,7 +799,7 @@ static inline void net_pkt_set_ipv6_ext_opt_len(struct net_pkt *pkt,
 	pkt->ipv6_ext_opt_len = len;
 }
 
-static inline uint8_t net_pkt_ipv6_next_hdr(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv6_next_hdr(const struct net_pkt *pkt)
 {
 	return pkt->ipv6_next_hdr;
 }
@@ -810,7 +810,7 @@ static inline void net_pkt_set_ipv6_next_hdr(struct net_pkt *pkt,
 	pkt->ipv6_next_hdr = next_hdr;
 }
 
-static inline uint16_t net_pkt_ipv6_ext_len(struct net_pkt *pkt)
+static inline uint16_t net_pkt_ipv6_ext_len(const struct net_pkt *pkt)
 {
 	return pkt->ipv6_ext_len;
 }
@@ -820,7 +820,7 @@ static inline void net_pkt_set_ipv6_ext_len(struct net_pkt *pkt, uint16_t len)
 	pkt->ipv6_ext_len = len;
 }
 
-static inline uint16_t net_pkt_ipv6_hdr_prev(struct net_pkt *pkt)
+static inline uint16_t net_pkt_ipv6_hdr_prev(const struct net_pkt *pkt)
 {
 	return pkt->ipv6_prev_hdr_start;
 }
@@ -831,7 +831,7 @@ static inline void net_pkt_set_ipv6_hdr_prev(struct net_pkt *pkt,
 	pkt->ipv6_prev_hdr_start = offset;
 }
 
-static inline uint8_t net_pkt_ipv6_hop_limit(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv6_hop_limit(const struct net_pkt *pkt)
 {
 	return pkt->ipv6_hop_limit;
 }
@@ -842,7 +842,7 @@ static inline void net_pkt_set_ipv6_hop_limit(struct net_pkt *pkt,
 	pkt->ipv6_hop_limit = hop_limit;
 }
 #else /* CONFIG_NET_IPV6 */
-static inline uint8_t net_pkt_ipv6_ext_opt_len(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv6_ext_opt_len(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -856,7 +856,7 @@ static inline void net_pkt_set_ipv6_ext_opt_len(struct net_pkt *pkt,
 	ARG_UNUSED(len);
 }
 
-static inline uint8_t net_pkt_ipv6_next_hdr(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv6_next_hdr(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -870,7 +870,7 @@ static inline void net_pkt_set_ipv6_next_hdr(struct net_pkt *pkt,
 	ARG_UNUSED(next_hdr);
 }
 
-static inline uint16_t net_pkt_ipv6_ext_len(struct net_pkt *pkt)
+static inline uint16_t net_pkt_ipv6_ext_len(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -883,7 +883,7 @@ static inline void net_pkt_set_ipv6_ext_len(struct net_pkt *pkt, uint16_t len)
 	ARG_UNUSED(len);
 }
 
-static inline uint16_t net_pkt_ipv6_hdr_prev(struct net_pkt *pkt)
+static inline uint16_t net_pkt_ipv6_hdr_prev(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -897,7 +897,7 @@ static inline void net_pkt_set_ipv6_hdr_prev(struct net_pkt *pkt,
 	ARG_UNUSED(offset);
 }
 
-static inline uint8_t net_pkt_ipv6_hop_limit(struct net_pkt *pkt)
+static inline uint8_t net_pkt_ipv6_hop_limit(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -926,7 +926,7 @@ static inline uint16_t net_pkt_ip_opts_len(struct net_pkt *pkt)
 }
 
 #if defined(CONFIG_NET_IPV4_PMTU)
-static inline bool net_pkt_ipv4_pmtu(struct net_pkt *pkt)
+static inline bool net_pkt_ipv4_pmtu(const struct net_pkt *pkt)
 {
 	return !!pkt->ipv4_pmtu;
 }
@@ -936,7 +936,7 @@ static inline void net_pkt_set_ipv4_pmtu(struct net_pkt *pkt, bool value)
 	pkt->ipv4_pmtu = value;
 }
 #else
-static inline bool net_pkt_ipv4_pmtu(struct net_pkt *pkt)
+static inline bool net_pkt_ipv4_pmtu(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -951,7 +951,7 @@ static inline void net_pkt_set_ipv4_pmtu(struct net_pkt *pkt, bool value)
 #endif /* CONFIG_NET_IPV4_PMTU */
 
 #if defined(CONFIG_NET_IPV4_ROUTE)
-static inline const struct net_in_addr *net_pkt_ipv4_ll_resolve_addr(struct net_pkt *pkt)
+static inline const struct net_in_addr *net_pkt_ipv4_ll_resolve_addr(const struct net_pkt *pkt)
 {
 	return pkt->ipv4_ll_resolve_addr_set ? &pkt->ipv4_ll_resolve_addr : NULL;
 }
@@ -967,7 +967,7 @@ static inline void net_pkt_set_ipv4_ll_resolve_addr(struct net_pkt *pkt,
 	}
 }
 #else
-static inline const struct net_in_addr *net_pkt_ipv4_ll_resolve_addr(struct net_pkt *pkt)
+static inline const struct net_in_addr *net_pkt_ipv4_ll_resolve_addr(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -1140,7 +1140,7 @@ static inline void net_pkt_set_ipv6_fragment_id(struct net_pkt *pkt,
 }
 #endif /* CONFIG_NET_IPV6_FRAGMENT */
 
-static inline bool net_pkt_is_loopback(struct net_pkt *pkt)
+static inline bool net_pkt_is_loopback(const struct net_pkt *pkt)
 {
 	return !!(pkt->loopback);
 }
@@ -1152,7 +1152,7 @@ static inline void net_pkt_set_loopback(struct net_pkt *pkt,
 }
 
 #if defined(CONFIG_NET_IP_FRAGMENT)
-static inline bool net_pkt_is_ip_reassembled(struct net_pkt *pkt)
+static inline bool net_pkt_is_ip_reassembled(const struct net_pkt *pkt)
 {
 	return !!(pkt->ip_reassembled);
 }
@@ -1163,7 +1163,7 @@ static inline void net_pkt_set_ip_reassembled(struct net_pkt *pkt,
 	pkt->ip_reassembled = reassembled;
 }
 #else /* CONFIG_NET_IP_FRAGMENT */
-static inline bool net_pkt_is_ip_reassembled(struct net_pkt *pkt)
+static inline bool net_pkt_is_ip_reassembled(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -1178,7 +1178,7 @@ static inline void net_pkt_set_ip_reassembled(struct net_pkt *pkt,
 }
 #endif /* CONFIG_NET_IP_FRAGMENT */
 
-static inline uint8_t net_pkt_priority(struct net_pkt *pkt)
+static inline uint8_t net_pkt_priority(const struct net_pkt *pkt)
 {
 	return pkt->priority;
 }
@@ -1190,7 +1190,7 @@ static inline void net_pkt_set_priority(struct net_pkt *pkt,
 }
 
 #if defined(CONFIG_NET_CAPTURE_COOKED_MODE)
-static inline bool net_pkt_is_cooked_mode(struct net_pkt *pkt)
+static inline bool net_pkt_is_cooked_mode(const struct net_pkt *pkt)
 {
 	return pkt->cooked_mode_pkt;
 }
@@ -1200,7 +1200,7 @@ static inline void net_pkt_set_cooked_mode(struct net_pkt *pkt, bool value)
 	pkt->cooked_mode_pkt = value;
 }
 #else
-static inline bool net_pkt_is_cooked_mode(struct net_pkt *pkt)
+static inline bool net_pkt_is_cooked_mode(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -1215,7 +1215,7 @@ static inline void net_pkt_set_cooked_mode(struct net_pkt *pkt, bool value)
 #endif /* CONFIG_NET_CAPTURE_COOKED_MODE */
 
 #if defined(CONFIG_NET_VLAN)
-static inline uint16_t net_pkt_vlan_tag(struct net_pkt *pkt)
+static inline uint16_t net_pkt_vlan_tag(const struct net_pkt *pkt)
 {
 	return net_eth_vlan_get_vid(pkt->vlan_tci);
 }
@@ -1256,7 +1256,7 @@ static inline uint16_t net_pkt_vlan_tci(struct net_pkt *pkt)
 	return pkt->vlan_tci;
 }
 #else
-static inline uint16_t net_pkt_vlan_tag(struct net_pkt *pkt)
+static inline uint16_t net_pkt_vlan_tag(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -1493,7 +1493,7 @@ static inline void net_pkt_lladdr_clear(struct net_pkt *pkt)
 	(void)net_linkaddr_clear(net_pkt_lladdr_dst(pkt));
 }
 
-static inline uint16_t net_pkt_ll_proto_type(struct net_pkt *pkt)
+static inline uint16_t net_pkt_ll_proto_type(const struct net_pkt *pkt)
 {
 	return pkt->ll_proto_type;
 }
@@ -1504,7 +1504,7 @@ static inline void net_pkt_set_ll_proto_type(struct net_pkt *pkt, uint16_t type)
 }
 
 #if defined(CONFIG_NET_IPV4_ACD)
-static inline bool net_pkt_ipv4_acd(struct net_pkt *pkt)
+static inline bool net_pkt_ipv4_acd(const struct net_pkt *pkt)
 {
 	return !!(pkt->ipv4_acd_arp_msg);
 }
@@ -1515,7 +1515,7 @@ static inline void net_pkt_set_ipv4_acd(struct net_pkt *pkt,
 	pkt->ipv4_acd_arp_msg = is_acd_arp_msg;
 }
 #else /* CONFIG_NET_IPV4_ACD */
-static inline bool net_pkt_ipv4_acd(struct net_pkt *pkt)
+static inline bool net_pkt_ipv4_acd(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -1531,7 +1531,7 @@ static inline void net_pkt_set_ipv4_acd(struct net_pkt *pkt,
 #endif /* CONFIG_NET_IPV4_ACD */
 
 #if defined(CONFIG_NET_L2_PPP)
-static inline bool net_pkt_is_ppp(struct net_pkt *pkt)
+static inline bool net_pkt_is_ppp(const struct net_pkt *pkt)
 {
 	return !!(pkt->ppp_msg);
 }
@@ -1542,7 +1542,7 @@ static inline void net_pkt_set_ppp(struct net_pkt *pkt,
 	pkt->ppp_msg = is_ppp_msg;
 }
 #else /* CONFIG_NET_L2_PPP */
-static inline bool net_pkt_is_ppp(struct net_pkt *pkt)
+static inline bool net_pkt_is_ppp(const struct net_pkt *pkt)
 {
 	ARG_UNUSED(pkt);
 
@@ -1652,7 +1652,7 @@ static inline struct net_sockaddr *net_pkt_remote_address(struct net_pkt *pkt)
 }
 
 static inline void net_pkt_set_remote_address(struct net_pkt *pkt,
-					      struct net_sockaddr *address,
+					      const struct net_sockaddr *address,
 					      net_socklen_t len)
 {
 	memcpy(&pkt->remote, address, len);
