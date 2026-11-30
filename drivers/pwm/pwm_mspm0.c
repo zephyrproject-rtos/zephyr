@@ -148,6 +148,7 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
 
 /* COMMONREGS */
 #define GPTIMER_CCLKCTL_CLKEN_ENABLED   BIT(0)
+#define GPTIMER_GCTL_SHDWLDEN_ENABLE    BIT(0)
 
 /* CCCTL_01/23 */
 #define GPTIMER_CCCTL_01_CCOND               GENMASK(2, 0)
@@ -403,6 +404,11 @@ static void mspm0_setup_pwm_out(const struct pwm_mspm0_config *config,
 
 	base->commonregs.ccpd |= ccpd_mask;
 	base->commonregs.cclkctl = GPTIMER_CCLKCTL_CLKEN_ENABLED;
+	/*
+	 * Timers with a shadow load take a new LOAD value at the zero event, so a
+	 * period change does not cut the running period. Other timers ignore it.
+	 */
+	base->commonregs.gctl |= GPTIMER_GCTL_SHDWLDEN_ENABLE;
 	base->counterregs.ctrctl =
 		ctrctl | GPTIMER_CTRCTL_REPEAT_REPEAT_1 | GPTIMER_CTRCTL_EN_ENABLED;
 }
