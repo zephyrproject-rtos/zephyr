@@ -87,6 +87,13 @@ static int64_t suppressed_cmds_deadline = CONFIG_EC_HOST_CMD_LOG_SUPPRESSED_INTE
 static size_t suppressed_cmds_number;
 #endif /* CONFIG_EC_HOST_CMD_LOG_SUPPRESSED */
 
+#ifdef CONFIG_EC_HOST_CMD_RATE_LIMITING
+static struct k_spinlock rx_timestamp_lock;
+static int64_t rx_timestamp;
+static int64_t last_response_ticks;
+static bool has_prev_response;
+#endif /* CONFIG_EC_HOST_CMD_RATE_LIMITING */
+
 static uint8_t cal_checksum(const uint8_t *const buffer, const size_t size)
 {
 	uint8_t checksum = 0;
@@ -354,11 +361,68 @@ int ec_host_cmd_send_response(enum ec_host_cmd_status status,
 	return hc->backend->api->send(hc->backend);
 }
 
+static void ec_host_cmd_record_rx_time(void)
+{
+#ifdef CONFIG_EC_HOST_CMD_RATE_LIMITING
+	k_spinlock_key_t key = k_spin_lock(&rx_timestamp_lock);
+
+	rx_timestamp = k_uptime_ticks();
+	k_spin_unlock(&rx_timestamp_lock, key);
+#endif
+}
+
+static void ec_host_cmd_record_tx_time(void)
+{
+#ifdef CONFIG_EC_HOST_CMD_RATE_LIMITING
+	last_response_ticks = k_uptime_ticks();
+	has_prev_response = true;
+#endif
+}
+
+static void ec_host_cmd_rate_limit(void)
+{
+#ifdef CONFIG_EC_HOST_CMD_RATE_LIMITING
+	const int64_t period_ticks =
+		(int64_t)k_ms_to_ticks_ceil64(CONFIG_EC_HOST_CMD_RATE_LIMITING_PERIOD_MS);
+	const int64_t min_rest_ticks =
+		(int64_t)k_ms_to_ticks_ceil64(CONFIG_EC_HOST_CMD_RATE_LIMITING_MIN_REST_MS);
+	static int64_t recess_start_ticks;
+	k_spinlock_key_t key;
+	int64_t cmd_start_ticks;
+	int64_t now_ticks;
+
+	key = k_spin_lock(&rx_timestamp_lock);
+	cmd_start_ticks = rx_timestamp;
+	k_spin_unlock(&rx_timestamp_lock, key);
+
+	/*
+	 * Reset the burst window only when the host actually paused between
+	 * the previous response and the arrival of this command.
+	 */
+	if (!has_prev_response || ((cmd_start_ticks - last_response_ticks) > min_rest_ticks)) {
+		recess_start_ticks = cmd_start_ticks;
+	}
+
+	now_ticks = k_uptime_ticks();
+	if ((now_ticks - recess_start_ticks) >= period_ticks) {
+		/*
+		 * Sleep before sending the response so the host is held off
+		 * during the recess and lower-priority threads can run.
+		 */
+		k_msleep(CONFIG_EC_HOST_CMD_RATE_LIMITING_RECESS_MS);
+		recess_start_ticks = k_uptime_ticks();
+	}
+#endif
+}
+
 void ec_host_cmd_rx_notify(void)
 {
 	struct ec_host_cmd *hc = &ec_host_cmd;
 	struct ec_host_cmd_rx_ctx *rx = &hc->rx_ctx;
 
+	if (IS_ENABLED(CONFIG_EC_HOST_CMD_RATE_LIMITING)) {
+		ec_host_cmd_record_rx_time();
+	}
 	hc->rx_status = verify_rx(rx);
 
 	if (!hc->rx_status && hc->user_cb) {
@@ -478,23 +542,28 @@ FUNC_NORETURN static void ec_host_cmd_thread(void *hc_handle, void *arg2, void *
 		hc->state = EC_HOST_CMD_STATE_PROCESSING;
 
 		/* Check status of the rx data, that has been verified in
-		 * ec_host_cmd_send_received.
+		 * ec_host_cmd_rx_notify.
 		 */
 		if (hc->rx_status != EC_HOST_CMD_SUCCESS) {
-			ec_host_cmd_send_response(hc->rx_status, &args);
-			continue;
+			status = hc->rx_status;
+		} else {
+			ec_host_cmd_log_request(rx->buf);
+
+			args.command = rx_header->cmd_id;
+			args.version = rx_header->cmd_ver;
+			args.input_buf_size = rx_header->data_len;
+			args.output_buf_max = tx->len_max - TX_HEADER_SIZE;
+
+			status = ec_host_cmd_process(&args);
 		}
 
-		ec_host_cmd_log_request(rx->buf);
-
-		args.command = rx_header->cmd_id;
-		args.version = rx_header->cmd_ver;
-		args.input_buf_size = rx_header->data_len;
-		args.output_buf_max = tx->len_max - TX_HEADER_SIZE;
-
-		status = ec_host_cmd_process(&args);
-
+		if (IS_ENABLED(CONFIG_EC_HOST_CMD_RATE_LIMITING)) {
+			ec_host_cmd_rate_limit();
+		}
 		ec_host_cmd_send_response(status, &args);
+		if (IS_ENABLED(CONFIG_EC_HOST_CMD_RATE_LIMITING)) {
+			ec_host_cmd_record_tx_time();
+		}
 	}
 }
 
