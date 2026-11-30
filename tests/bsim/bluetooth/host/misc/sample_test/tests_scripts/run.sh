@@ -34,7 +34,7 @@ verbosity_level=2
 # The default is set in `sh_common.source`.
 # Guidelines to set this value:
 # - Do not set it to a value lower or equal to the default.
-# - If the test takes over 5 seconds of runtime, set `EXECUTE_TIMEOUT` to at
+# - If the test takes over 6 seconds of runtime, set `EXECUTE_TIMEOUT` to at
 #   least 5 times the run-time on your machine.
 EXECUTE_TIMEOUT=120
 
