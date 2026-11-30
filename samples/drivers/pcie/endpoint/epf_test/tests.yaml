@@ -9,3 +9,10 @@ tests:
       - qemu_cortex_a53
     tags:
       - pcie_epc
+  sample.drivers.pcie.endpoint.epf_test.doorbell:
+    build_only: true
+    extra_args: EXTRA_DTC_OVERLAY_FILE=doorbell.overlay
+    platform_allow:
+      - qemu_x86_64
+    tags:
+      - pcie_epc

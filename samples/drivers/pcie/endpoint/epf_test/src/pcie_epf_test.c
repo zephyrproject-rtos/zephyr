@@ -43,6 +43,8 @@ LOG_MODULE_REGISTER(pcie_epf_test, CONFIG_PCIE_EP_LOG_LEVEL);
 #define PCIE_EPF_TEST_COMMAND_READ             BIT(3)
 #define PCIE_EPF_TEST_COMMAND_WRITE            BIT(4)
 #define PCIE_EPF_TEST_COMMAND_COPY             BIT(5)
+#define PCIE_EPF_TEST_COMMAND_ENABLE_DOORBELL  BIT(6)
+#define PCIE_EPF_TEST_COMMAND_DISABLE_DOORBELL BIT(7)
 
 #define PCIE_EPF_TEST_STATUS_READ_SUCCESS     BIT(0)
 #define PCIE_EPF_TEST_STATUS_READ_FAIL        BIT(1)
@@ -53,6 +55,16 @@ LOG_MODULE_REGISTER(pcie_epf_test, CONFIG_PCIE_EP_LOG_LEVEL);
 #define PCIE_EPF_TEST_STATUS_IRQ_RAISED       BIT(6)
 #define PCIE_EPF_TEST_STATUS_SRC_ADDR_INVALID BIT(7)
 #define PCIE_EPF_TEST_STATUS_DST_ADDR_INVALID BIT(8)
+#define PCIE_EPF_TEST_STATUS_DOORBELL_SUCCESS         BIT(9)
+#define PCIE_EPF_TEST_STATUS_DOORBELL_ENABLE_SUCCESS  BIT(10)
+#define PCIE_EPF_TEST_STATUS_DOORBELL_ENABLE_FAIL     BIT(11)
+#define PCIE_EPF_TEST_STATUS_DOORBELL_DISABLE_SUCCESS BIT(12)
+#define PCIE_EPF_TEST_STATUS_DOORBELL_DISABLE_FAIL    BIT(13)
+
+#define PCIE_EPF_TEST_CAP_MSI                     BIT(1)
+#define PCIE_EPF_TEST_CAP_MSIX                    BIT(2)
+#define PCIE_EPF_TEST_CAP_DYNAMIC_INBOUND_MAPPING BIT(5)
+#define PCIE_EPF_TEST_CAP_BAR0_RESERVED           BIT(6)
 
 #define PCIE_EPF_TEST_WORK_PERIOD K_MSEC(10)
 
@@ -74,6 +86,10 @@ struct pcie_epf_test_reg {
 	uint32_t irq_type;
 	uint32_t irq_number;
 	uint32_t flags;
+	uint32_t caps;
+	uint32_t doorbell_bar;
+	uint32_t doorbell_offset;
+	uint32_t doorbell_data;
 } __packed;
 
 struct pcie_epf_test {
@@ -86,6 +102,11 @@ struct pcie_epf_test {
 	struct k_work core_init_work;
 	struct pcie_epf_header header;
 	int bar_size[PCIE_CONF_BAR_COUNT];
+	/* Answers a doorbell, which arrives in an ISR */
+	struct k_work doorbell_work;
+	/* BAR temporarily mapped onto the doorbell target */
+	struct pcie_epf_bar db_bar;
+	bool db_bar_programmed;
 };
 
 static void pcie_epf_test_unbind(struct pcie_epf_device *epf);
@@ -93,6 +114,7 @@ static int pcie_epf_test_bind(struct pcie_epf_device *epf);
 static int pcie_epf_test_setup(struct pcie_epf_device *epf);
 static void pcie_epf_test_core_init(struct pcie_epf_device *epf);
 static void pcie_epf_test_link_up(struct pcie_epf_device *epf);
+static void pcie_epf_test_doorbell(struct pcie_epf_device *epf, uint8_t index);
 
 static const struct pcie_epf_ops g_pcie_epf_test_ops = {
 	.unbind = pcie_epf_test_unbind,
@@ -102,6 +124,7 @@ static const struct pcie_epf_ops g_pcie_epf_test_ops = {
 static const struct pcie_epc_event_ops g_pcie_epf_test_event_ops = {
 	.core_init = pcie_epf_test_core_init,
 	.link_up = pcie_epf_test_link_up,
+	.doorbell = pcie_epf_test_doorbell,
 };
 
 static struct pcie_epf_test g_pcie_epf_test[CONFIG_PCIE_EPF_TEST_FUNC_COUNT];
@@ -320,6 +343,124 @@ static void pcie_epf_test_raise_irq(struct pcie_epf_test *test, uint8_t irq_type
 	}
 }
 
+static void pcie_epf_test_doorbell(struct pcie_epf_device *epf, uint8_t index)
+{
+	struct pcie_epf_test *test = CONTAINER_OF(epf, struct pcie_epf_test, epf);
+
+	ARG_UNUSED(index);
+	/* Raising the interrupt needs EPC APIs: answer in a thread */
+	(void)k_work_submit(&test->doorbell_work);
+}
+
+static void pcie_epf_test_doorbell_handler(struct k_work *work)
+{
+	struct pcie_epf_test *test = CONTAINER_OF(work, struct pcie_epf_test, doorbell_work);
+	struct pcie_epf_test_reg *reg = test->epf.bar[test->test_reg_bar].addr;
+
+	reg->status |= PCIE_EPF_TEST_STATUS_DOORBELL_SUCCESS;
+	pcie_epf_test_raise_irq(test, reg->irq_type, reg->irq_number);
+}
+
+static void pcie_epf_test_doorbell_cleanup(struct pcie_epf_test *test)
+{
+	struct pcie_epf_test_reg *reg = test->epf.bar[test->test_reg_bar].addr;
+	struct k_work_sync sync;
+
+	reg->doorbell_bar = (uint32_t)PCIE_EPF_NO_BAR;
+	pcie_epf_free_doorbell(&test->epf);
+	k_work_cancel_sync(&test->doorbell_work, &sync);
+}
+
+/* Like pci_epf_test_enable_doorbell() of Linux */
+static void pcie_epf_test_enable_doorbell(struct pcie_epf_test *test,
+					  struct pcie_epf_test_reg *reg)
+{
+	struct pcie_epf_device *epf = &test->epf;
+	const struct pcie_epc_features *features;
+	const struct pcie_epf_doorbell_msg *db;
+	size_t offset;
+	int bar;
+
+	if (pcie_epf_alloc_doorbell(epf, 1) != 0) {
+		goto set_status_err;
+	}
+
+	db = &epf->db_msg[0];
+	test->db_bar_programmed = false;
+
+	if (db->bar != PCIE_EPF_NO_BAR) {
+		/* The doorbell target is already exposed via a fixed BAR */
+		bar = db->bar;
+		offset = db->offset;
+	} else {
+		features = pcie_epc_get_features(epf->epc, epf->funcno);
+		bar = (features != NULL)
+			      ? pcie_epc_get_next_free_bar(features, test->test_reg_bar + 1)
+			      : -ENOTSUP;
+		if (bar < 0) {
+			goto err_doorbell_cleanup;
+		}
+
+		if (pcie_epf_align_inbound_addr(epf, bar, db->address, &test->db_bar.phys_addr,
+						&offset) != 0) {
+			goto err_doorbell_cleanup;
+		}
+	}
+
+	reg->doorbell_data = db->data;
+	reg->doorbell_bar = bar;
+	reg->doorbell_offset = offset;
+
+	if (db->bar == PCIE_EPF_NO_BAR) {
+		test->db_bar.barno = bar;
+		test->db_bar.size = epf->bar[bar].size;
+		test->db_bar.flags = epf->bar[bar].flags;
+
+		if (pcie_epc_set_bar(epf->epc, epf->funcno, &test->db_bar) != 0) {
+			goto err_doorbell_cleanup;
+		}
+
+		test->db_bar_programmed = true;
+	}
+
+	reg->status |= PCIE_EPF_TEST_STATUS_DOORBELL_ENABLE_SUCCESS;
+	return;
+
+err_doorbell_cleanup:
+	pcie_epf_test_doorbell_cleanup(test);
+set_status_err:
+	reg->status |= PCIE_EPF_TEST_STATUS_DOORBELL_ENABLE_FAIL;
+}
+
+/* Like pci_epf_test_disable_doorbell() of Linux */
+static void pcie_epf_test_disable_doorbell(struct pcie_epf_test *test,
+					   struct pcie_epf_test_reg *reg)
+{
+	struct pcie_epf_device *epf = &test->epf;
+	int bar = (int)reg->doorbell_bar;
+
+	if (bar < 0 || bar >= PCIE_CONF_BAR_COUNT) {
+		goto set_status_err;
+	}
+
+	pcie_epf_test_doorbell_cleanup(test);
+
+	if (test->db_bar_programmed) {
+		/* Restore the inbound mapping onto the memory of the BAR */
+		if (pcie_epc_set_bar(epf->epc, epf->funcno, &epf->bar[bar]) != 0) {
+			goto set_status_err;
+		}
+
+		test->db_bar_programmed = false;
+	}
+
+	reg->status |= PCIE_EPF_TEST_STATUS_DOORBELL_DISABLE_SUCCESS;
+	return;
+
+set_status_err:
+	reg->status |= PCIE_EPF_TEST_STATUS_DOORBELL_DISABLE_FAIL;
+}
+
 static void pcie_epf_test_cmd_handler(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -391,6 +532,12 @@ static void pcie_epf_test_cmd_handler(struct k_work *work)
 
 		reg->status = PCIE_EPF_TEST_STATUS_IRQ_RAISED;
 		pcie_epc_raise_irq(epc, epf->funcno, PCIE_EPC_IRQ_MSIX, reg->irq_number);
+	} else if ((command & PCIE_EPF_TEST_COMMAND_ENABLE_DOORBELL) != 0U) {
+		pcie_epf_test_enable_doorbell(test, reg);
+		pcie_epf_test_raise_irq(test, reg->irq_type, reg->irq_number);
+	} else if ((command & PCIE_EPF_TEST_COMMAND_DISABLE_DOORBELL) != 0U) {
+		pcie_epf_test_disable_doorbell(test, reg);
+		pcie_epf_test_raise_irq(test, reg->irq_type, reg->irq_number);
 	}
 
 reset_handler:
@@ -404,6 +551,8 @@ static void pcie_epf_test_unbind(struct pcie_epf_device *epf)
 
 	k_work_cancel_sync(&test->core_init_work, &sync);
 	k_work_cancel_delayable_sync(&test->work, &sync);
+	pcie_epf_free_doorbell(epf);
+	k_work_cancel_sync(&test->doorbell_work, &sync);
 	pcie_epf_test_release_bars(test);
 }
 
@@ -453,6 +602,36 @@ static void pcie_epf_test_core_init_handler(struct k_work *work)
 	}
 }
 
+/* Like pci_epf_test_set_capabilities() of Linux, for the features Zephyr reports */
+static void pcie_epf_test_set_capabilities(struct pcie_epf_test *test,
+					   const struct pcie_epc_features *features)
+{
+	struct pcie_epf_test_reg *reg = test->epf.bar[test->test_reg_bar].addr;
+	uint32_t caps = 0;
+
+	if (features != NULL) {
+		if (features->msi_capable) {
+			caps |= PCIE_EPF_TEST_CAP_MSI;
+		}
+
+		if (features->msix_capable) {
+			caps |= PCIE_EPF_TEST_CAP_MSIX;
+		}
+
+		if (features->dynamic_inbound_mapping) {
+			caps |= PCIE_EPF_TEST_CAP_DYNAMIC_INBOUND_MAPPING;
+		}
+
+		for (int bar = 0; bar < PCIE_CONF_BAR_COUNT; bar++) {
+			if ((features->bar_reserved & BIT(bar)) != 0U) {
+				caps |= PCIE_EPF_TEST_CAP_BAR0_RESERVED << bar;
+			}
+		}
+	}
+
+	reg->caps = caps;
+}
+
 static int pcie_epf_test_setup(struct pcie_epf_device *epf)
 {
 	struct pcie_epf_header *header = epf->header;
@@ -479,6 +658,8 @@ static int pcie_epf_test_setup(struct pcie_epf_device *epf)
 	if (ret < 0) {
 		return ret;
 	}
+
+	pcie_epf_test_set_capabilities(test, features);
 
 	if (msi_capable) {
 		ret = pcie_epc_set_msi(epc, epf->funcno, epf->msi_interrupts);
@@ -620,6 +801,7 @@ static void pcie_epf_test_init(struct pcie_epf_test *test)
 
 	k_work_init_delayable(&test->work, pcie_epf_test_cmd_handler);
 	k_work_init(&test->core_init_work, pcie_epf_test_core_init_handler);
+	k_work_init(&test->doorbell_work, pcie_epf_test_doorbell_handler);
 
 	epf->header = &test->header;
 	epf->msi_interrupts = 1;

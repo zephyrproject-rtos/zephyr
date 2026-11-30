@@ -83,4 +83,22 @@ The Linux guest runs :file:`tests/rc/test.sh` on boot and powers off when it
 finishes. Check the Linux console for the individual ``pcitest`` results for
 ``READ``, ``WRITE``, and ``COPY``.
 
+Doorbell
+********
+
+The test function implements the doorbell commands of the Linux
+``pci-epf-test`` function: it allocates a doorbell with
+``pcie_epf_alloc_doorbell()`` and reports where the host rings it. The QEMU EPC
+device provides the doorbell when its devicetree node has an interrupt and a
+doorbell range, which :file:`doorbell.overlay` adds:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/drivers/pcie/endpoint/epf_test
+   :board: qemu_x86_64
+   :gen-args: -DEXTRA_DTC_OVERLAY_FILE=doorbell.overlay
+   :goals: build run
+
+The host then passes the ``pcie_ep_doorbell`` test of the ``pci_endpoint_test``
+selftest. It needs a QEMU EPC device model with the doorbell registers.
+
 .. _linux-epf-autotest: https://github.com/soburi/linux-epf-autotest
