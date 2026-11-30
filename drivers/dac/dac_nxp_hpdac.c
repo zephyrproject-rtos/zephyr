@@ -47,7 +47,8 @@ static int nxp_hpdac_channel_setup(const struct device *dev,
 	config->base->RCR = HPDAC_RCR_FIFORST_MASK;
 	config->base->RCR = 0U;
 
-	config->base->GCR = HPDAC_GCR_DACEN_MASK;
+	config->base->GCR =
+		HPDAC_GCR_DACEN_MASK | (channel_cfg->buffered ? HPDAC_GCR_BUF_EN_MASK : 0U);
 
 	data->configured = true;
 
