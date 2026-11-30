@@ -486,12 +486,15 @@ def kconfig_build_resources(app: Sphinx) -> None:
 
                     menupath = "(Top)" + menupath
 
-                    filename = str(node.filename)
+                    filename = os.path.normpath(node.filename)
                     for name, path in module_paths.items():
                         path += "/"
-                        if str(node.filename).startswith(path):
-                            filename = str(node.filename).replace(path, f"<module:{name}>/")
+                        if filename.startswith(path):
+                            filename = filename.replace(path, f"<module:{name}>/")
                             break
+                    else:
+                        if Path(filename).is_relative_to(ZEPHYR_BASE):
+                            filename = os.path.relpath(filename, ZEPHYR_BASE)
 
                     db.append(
                         {
