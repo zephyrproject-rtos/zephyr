@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Xen VHost MMIO device for VIRTIO backends.
+
+  The reg property gives the guest physical address and size of the VIRTIO
+  MMIO register window that this backend emulates for the frontend domain
+  through the Xen ioreq server interface.
+
+compatible: "xen,vhost-mmio"
+
+include: xen-vhost-common.yaml
+
+properties:
+  vendor-id:
+    type: int
+    default: 0
+    description: |
+      Virtio vendor ID value reported by the device. A value of 0 selects the
+      implementation-defined or Xen-provided default vendor ID.
