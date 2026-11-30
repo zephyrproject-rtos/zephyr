@@ -593,17 +593,39 @@ static uint16_t send_confirmable(const struct net_sockaddr_in6 *dst)
 	return id;
 }
 
-static void send_empty(int sock, uint8_t type, uint16_t id)
+/* Sends a message with no token, options or payload to service_A. */
+static void send_header_only(int sock, uint8_t type, uint8_t code, uint16_t id)
 {
 	struct coap_packet cpkt;
 	uint8_t buf[4];
 
-	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, type, 0, NULL,
-				    COAP_CODE_EMPTY, id));
+	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, type, 0, NULL, code,
+				    id));
 	zassert_equal(zsock_sendto(sock, cpkt.data, cpkt.offset, 0,
 				   (const struct net_sockaddr *)&service_A_addr,
 				   sizeof(service_A_addr)),
 		      cpkt.offset);
+}
+
+static void send_empty(int sock, uint8_t type, uint16_t id)
+{
+	send_header_only(sock, type, COAP_CODE_EMPTY, id);
+}
+
+/* Registers or deregisters an observer of resource_0, depending on the value of
+ * the Observe option.
+ */
+static int observe_resource_0(const struct net_sockaddr_in6 *addr, uint32_t observe)
+{
+	struct coap_packet request;
+	uint8_t buf[16];
+
+	zassert_ok(coap_packet_init(&request, buf, sizeof(buf), COAP_VERSION_1, COAP_TYPE_CON,
+				    0, NULL, COAP_METHOD_GET, coap_next_id()));
+	zassert_ok(coap_append_option_int(&request, COAP_OPTION_OBSERVE, observe));
+
+	return coap_resource_parse_observe(&resource_0, &request,
+					   (const struct net_sockaddr *)addr);
 }
 
 /* Whether a message of the given type and ID arrives on the socket in time.
@@ -713,6 +735,63 @@ ZTEST(coap_service, test_request_with_pending_message_id)
 	send_empty(recipient, COAP_TYPE_ACK, id);
 	zassert_false(message_received(recipient, COAP_TYPE_CON, id),
 		      "the recipient did not stop the retransmissions");
+}
+
+/* RFC 7252, section 4.2: an Acknowledgment that carries a request or a code of
+ * a reserved class, and a Reset that is not Empty, are silently ignored. They
+ * leave the retransmissions of the Confirmable message running.
+ */
+ZTEST(coap_service, test_invalid_ack_or_reset_ignored)
+{
+	static const struct {
+		uint8_t type;
+		uint8_t code;
+	} invalid[] = {
+		{ COAP_TYPE_ACK, COAP_METHOD_GET },
+		{ COAP_TYPE_ACK, COAP_MAKE_RESPONSE_CODE(1, 0) },
+		{ COAP_TYPE_ACK, COAP_MAKE_RESPONSE_CODE(7, 0) },
+		{ COAP_TYPE_RESET, COAP_RESPONSE_CODE_CONTENT },
+		{ COAP_TYPE_RESET, COAP_MAKE_RESPONSE_CODE(7, 0) },
+	};
+	struct net_sockaddr_in6 recipient_addr;
+	int recipient;
+	uint16_t id;
+
+	wait_for_service(&service_A, 1);
+	zassert_equal(coap_service_is_running(&service_A), 1);
+
+	recipient = open_client(&recipient_addr);
+
+	ARRAY_FOR_EACH_PTR(invalid, msg) {
+		id = send_confirmable(&recipient_addr);
+		zassert_true(message_received(recipient, COAP_TYPE_CON, id),
+			     "the message did not arrive");
+
+		zassert_equal(observe_resource_0(&recipient_addr, 0U), 0,
+			      "the observer was not registered");
+
+		send_header_only(recipient, msg->type, msg->code, id);
+		zexpect_true(message_received(recipient, COAP_TYPE_CON, id),
+			     "type %u code 0x%02x stopped the retransmissions", msg->type,
+			     msg->code);
+		zexpect_equal(observe_resource_0(&recipient_addr, 1U), 1,
+			      "type %u code 0x%02x removed the observer", msg->type, msg->code);
+
+		send_empty(recipient, COAP_TYPE_ACK, id);
+		zexpect_false(message_received(recipient, COAP_TYPE_CON, id),
+			      "the recipient did not stop the retransmissions");
+	}
+
+	id = send_confirmable(&recipient_addr);
+	zassert_true(message_received(recipient, COAP_TYPE_CON, id), "the message did not arrive");
+	zassert_equal(observe_resource_0(&recipient_addr, 0U), 0,
+		      "the observer was not registered");
+
+	send_empty(recipient, COAP_TYPE_RESET, id);
+	zexpect_false(message_received(recipient, COAP_TYPE_CON, id),
+		      "the Reset did not stop the retransmissions");
+	zexpect_equal(observe_resource_0(&recipient_addr, 1U), -ENOENT,
+		      "the Reset did not remove the observer");
 }
 
 #ifdef CONFIG_NET_SOCKETS_ENABLE_DTLS
