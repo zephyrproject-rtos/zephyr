@@ -18,6 +18,10 @@ or management protocols themselves required to send the image to the target
 device. For information on these protocols and frameworks please refer to the
 :ref:`device_mgmt` section.
 
+Some parts apply an update through their own boot code instead of through a
+bootloader image: see :ref:`nxp_sb_dfu` for staging an NXP SB container that the
+boot ROM of the part executes.
+
 .. _flash_img_api:
 
 Flash Image
