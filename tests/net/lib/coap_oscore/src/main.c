@@ -457,13 +457,14 @@ static int oscore_separate_get(struct coap_resource *resource, struct coap_packe
 }
 
 /* Send the deferred (separate) response from outside the request handler. */
-static int oscore_send_deferred_response(struct coap_resource *resource)
+static int oscore_send_deferred(struct coap_resource *resource, uint8_t type,
+				const struct coap_transmission_parameters *params)
 {
 	uint8_t data[COAP_BUF_SIZE];
 	struct coap_packet response;
 	int ret;
 
-	ret = coap_packet_init(&response, data, sizeof(data), COAP_VERSION_1, COAP_TYPE_NON_CON,
+	ret = coap_packet_init(&response, data, sizeof(data), COAP_VERSION_1, type,
 			       oscore_deferred.tkl, oscore_deferred.token,
 			       COAP_RESPONSE_CODE_CONTENT, coap_next_id());
 	if (ret < 0) {
@@ -482,7 +483,12 @@ static int oscore_send_deferred_response(struct coap_resource *resource)
 	}
 
 	return coap_resource_send(resource, &response, net_sad(&oscore_deferred.addr),
-				  oscore_deferred.addr_len, NULL);
+				  oscore_deferred.addr_len, params);
+}
+
+static int oscore_send_deferred_response(struct coap_resource *resource)
+{
+	return oscore_send_deferred(resource, COAP_TYPE_NON_CON, NULL);
 }
 
 /* Synchronous (piggybacked) response used by the mixed-service tests. */
@@ -1381,6 +1387,158 @@ ZTEST(coap_oscore, test_oscore_empty_ack_and_deferred)
 	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
 	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx),
 		   "Should remove server context");
+	oscore_secure_service_ctx = NULL;
+}
+
+/* Sends a message with no token, options or payload, without OSCORE. */
+static int oscore_send_plain_header(int sock, const struct net_sockaddr_in6 *dst, uint8_t type,
+				    uint8_t code, uint16_t id)
+{
+	uint8_t buf[4];
+	struct coap_packet cpkt;
+	int ret;
+
+	ret = coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, type, 0, NULL, code, id);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return oscore_send_plain(sock, dst, &cpkt);
+}
+
+/* Has the client ask for the separate resource of the required service, and the
+ * service answer with a protected Confirmable response that is retransmitted
+ * quickly. Returns the message ID of the response, or a negative error.
+ */
+static int oscore_separate_con_response(int sock, struct context *client_ctx,
+					const struct net_sockaddr_in6 *dst, uint8_t token_id)
+{
+	struct coap_transmission_parameters params = coap_get_transmission_parameters();
+	uint8_t token[] = {0xC1, 0xC2, 0xC3, token_id};
+	uint8_t buf[COAP_BUF_SIZE];
+	struct coap_packet cpkt;
+	int ret;
+
+	params.ack_timeout = 100;
+	params.coap_backoff_percent = 200;
+	params.max_retransmission = 2;
+
+	ret = oscore_build_request(&cpkt, buf, sizeof(buf), COAP_TYPE_CON, COAP_METHOD_GET, token,
+				   sizeof(token), coap_next_id(), "separate", -1);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = oscore_send_protected(sock, client_ctx, dst, &cpkt);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* The empty ACK of the request */
+	ret = oscore_recv(sock, LONG_TIMEOUT, buf, sizeof(buf));
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = oscore_send_deferred(&oscore_separate_resource, COAP_TYPE_CON, &params);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = oscore_recv(sock, LONG_TIMEOUT, buf, sizeof(buf));
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = coap_packet_parse(&cpkt, buf, ret, NULL, 0);
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (coap_header_get_type(&cpkt) != COAP_TYPE_CON) {
+		return -EBADMSG;
+	}
+
+	return coap_header_get_id(&cpkt);
+}
+
+/*
+ * On a required service, the client's Empty Acknowledgment or Reset of a
+ * Confirmable response is plaintext, as OSCORE does not protect the messaging
+ * layer. It stops the retransmissions and gets no reply.
+ */
+ZTEST(coap_oscore, test_oscore_required_accepts_plain_empty_ack_and_reset)
+{
+	static const uint8_t types[] = {COAP_TYPE_ACK, COAP_TYPE_RESET};
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	int sock;
+	int ret;
+
+	zassert_ok(oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id),
+					  oscore_server_id, sizeof(oscore_server_id), true,
+					  client_ctx));
+	zassert_ok(oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					  oscore_client_id, sizeof(oscore_client_id),
+					  &oscore_secure_service_ctx));
+	zassert_ok(coap_service_start(&oscore_secure_service));
+
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	ARRAY_FOR_EACH(types, i) {
+		ret = oscore_separate_con_response(sock, client_ctx, &dst, i);
+		zassert_true(ret >= 0, "No Confirmable response (%d)", ret);
+
+		zassert_ok(oscore_send_plain_header(sock, &dst, types[i], COAP_CODE_EMPTY, ret));
+
+		ret = oscore_recv(sock, SHORT_TIMEOUT, recvbuf, sizeof(recvbuf));
+		zexpect_equal(ret, -ETIMEDOUT, "Type %u got a reply or a retransmission", types[i]);
+	}
+
+	zassert_ok(zsock_close(sock));
+	zassert_ok(coap_service_stop(&oscore_secure_service));
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx));
+	oscore_secure_service_ctx = NULL;
+}
+
+/*
+ * On a required service, a CoAP ping without OSCORE is not let through as an
+ * Empty Acknowledgment or Reset is. It still gets a reply that echoes its
+ * message ID.
+ */
+ZTEST(coap_oscore, test_oscore_required_answers_plain_ping)
+{
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct coap_packet msg;
+	uint16_t id = coap_next_id();
+	uint8_t type;
+	int sock;
+	int ret;
+
+	zassert_ok(oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id),
+					  oscore_client_id, sizeof(oscore_client_id),
+					  &oscore_secure_service_ctx));
+	zassert_ok(coap_service_start(&oscore_secure_service));
+
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	zassert_ok(oscore_send_plain_header(sock, &dst, COAP_TYPE_CON, COAP_CODE_EMPTY, id));
+
+	ret = oscore_recv(sock, SHORT_TIMEOUT, recvbuf, sizeof(recvbuf));
+	zassert_true(ret > 0, "Ping got no reply (%d)", ret);
+	zassert_ok(coap_packet_parse(&msg, recvbuf, ret, NULL, 0));
+
+	type = coap_header_get_type(&msg);
+	zexpect_true(type == COAP_TYPE_ACK || type == COAP_TYPE_RESET, "Reply of type %u", type);
+	zexpect_equal(coap_header_get_id(&msg), id, "Unexpected message ID");
+
+	zassert_ok(zsock_close(sock));
+	zassert_ok(coap_service_stop(&oscore_secure_service));
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx));
 	oscore_secure_service_ctx = NULL;
 }
 
