@@ -8457,6 +8457,73 @@ ZTEST(net_socket_quic, test_527_reset_stream_final_size_is_fixed)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+ZTEST(net_socket_quic, test_565_repeated_reset_stream_keeps_its_code)
+{
+	static struct quic_stream stream;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	const uint8_t first[] = {
+		QUIC_FRAME_TYPE_STOP_SENDING,
+		0x00,       /* Stream 0 */
+		0x41, 0x01, /* Error code 0x101 */
+	};
+	const uint8_t second[] = {
+		QUIC_FRAME_TYPE_STOP_SENDING,
+		0x00,       /* Stream 0 */
+		0x41, 0x02, /* Error code 0x102 */
+	};
+	struct quic_context *ctx;
+	bool ack_only = false;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54399");
+	ep->is_server = true;
+	link_test_stream(&stream, ctx, ep, 0);
+	/* A lookup takes a reference, so the stream needs one of its own */
+	atomic_set(&stream.refcount, 1);
+
+	stream.tx_buf.base_offset = 0U;
+	stream.tx_buf.len = 10U;
+	stream.bytes_sent = 10U;
+	ep->tx_fc.bytes_sent = 10U;
+
+	/* The parser drops a reference when it gives up on the connection */
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	/* RFC 9000 ch. 3.5: the RESET_STREAM carries the code of the
+	 * STOP_SENDING
+	 */
+	quic_test_reset_error_code = UINT64_MAX;
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, first,
+					 sizeof(first), sizeof(first), &ack_only);
+	zassert_true(ret >= 0, "STOP_SENDING handling failed (%d)", ret);
+	zexpect_true(stream.tx_reset, "Stream not reset");
+	zexpect_equal(quic_test_reset_error_code, 0x101U,
+		      "RESET_STREAM sent with code 0x%" PRIx64 ", expected 0x101",
+		      quic_test_reset_error_code);
+
+	/* RFC 9000 ch. 13.3: "The content of a RESET_STREAM frame MUST NOT
+	 * change when it is sent again", even when the repeated STOP_SENDING
+	 * carries another code.
+	 */
+	quic_test_reset_error_code = UINT64_MAX;
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, second,
+					 sizeof(second), sizeof(second), &ack_only);
+	zassert_true(ret >= 0, "STOP_SENDING handling failed (%d)", ret);
+	zexpect_equal(quic_test_reset_error_code, 0x101U,
+		      "Repeated RESET_STREAM sent with code 0x%" PRIx64 ", expected 0x101",
+		      quic_test_reset_error_code);
+
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	zexpect_equal(atomic_get(&stream.refcount), 1, "Stream reference not given back");
+	unlink_test_stream(&stream, ctx);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
 ZTEST(net_socket_quic, test_548_reset_during_rejected_early_data_replay)
 {
 	static struct quic_stream stream;
