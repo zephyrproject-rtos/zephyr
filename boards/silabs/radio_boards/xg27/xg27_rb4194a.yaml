@@ -16,6 +16,7 @@ supported:
   - entropy
   - gpio
   - flash
+  - i2s
   - pwm
   - spi
   - uart
