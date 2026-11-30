@@ -1234,6 +1234,9 @@ DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
  * compatible, hence the token passed to INFINEON_CAT1_UART_INIT() to keep symbol
  * names distinct.
  */
+#ifdef CONFIG_UART_INFINEON_DEPRECATED_COMPAT
+#warning "devicetree: 'infineon,uart' is deprecated, enable the SCB's 'infineon,scb-uart' child"
+#endif
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT infineon_uart
 DT_INST_FOREACH_STATUS_OKAY_VARGS(INFINEON_CAT1_UART_INIT, dep)
