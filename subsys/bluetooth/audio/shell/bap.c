@@ -3340,13 +3340,14 @@ static int cmd_select_broadcast_source(const struct shell *sh, size_t argc,
 	return 0;
 }
 
-static int cmd_create_broadcast(const struct shell *sh, size_t argc,
-				char *argv[])
+static int cmd_create_broadcast(const struct shell *sh, size_t argc, char *argv[])
 {
 	struct bt_bap_broadcast_source_stream_param
 		stream_params[ARRAY_SIZE(broadcast_source_streams)];
 	struct bt_bap_broadcast_source_subgroup_param subgroup_param;
-	struct bt_bap_broadcast_source_param create_param = {0};
+	struct bt_bap_broadcast_source_param create_param = {
+		.packing = BT_ISO_PACKING_SEQUENTIAL,
+	};
 	const struct named_lc3_preset *named_preset;
 	uint32_t broadcast_id = 0U;
 	size_t i;
@@ -3408,10 +3409,104 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc,
 
 				return -ENOEXEC;
 			}
+		} else if (strcmp(arg, "packing") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 || val > BT_ISO_PACKING_INTERLEAVED) {
+				shell_error(sh, "Invalid packing: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.packing = (uint8_t)val;
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+		} else if (strcmp(arg, "iso_interval") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 ||
+			    !IN_RANGE(val, BT_ISO_ISO_INTERVAL_MIN, BT_ISO_ISO_INTERVAL_MAX)) {
+				shell_error(sh, "Invalid iso_interval: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.iso_interval = (uint16_t)val;
+		} else if (strcmp(arg, "irc") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 || !IN_RANGE(val, BT_ISO_IRC_MIN, BT_ISO_IRC_MAX)) {
+				shell_error(sh, "Invalid irc: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.irc = (uint8_t)val;
+		} else if (strcmp(arg, "pto") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 || val > BT_ISO_PTO_MAX) {
+				shell_error(sh, "Invalid pto: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.pto = (uint8_t)val;
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+		} else {
+			shell_error(sh, "Invalid argument: %s", arg);
+			shell_help(sh);
+
+			return -ENOEXEC;
 		}
 
 		i++;
 	}
+
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+	if ((create_param.iso_interval != 0U || create_param.irc != 0U ||
+	     create_param.pto != 0U) &&
+	    (create_param.iso_interval == 0U || create_param.irc == 0U)) {
+		shell_error(sh, "ISO interval and IRC are required for BIG test parameters");
+
+		return -EINVAL;
+	}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
 	err = bt_rand(&broadcast_id, BT_AUDIO_BROADCAST_ID_SIZE);
 	if (err != 0) {
@@ -3423,7 +3518,6 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc,
 	shell_print(sh, "Generated broadcast_id 0x%06X", broadcast_id);
 
 	copy_broadcast_source_preset(&default_source, named_preset);
-
 	(void)memset(stream_params, 0, sizeof(stream_params));
 	for (i = 0U; i < ARRAY_SIZE(stream_params); i++) {
 		stream_params[i].stream =
@@ -3447,6 +3541,7 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc,
 	shell_print(sh, "Broadcast source created: preset %s",
 		    named_preset->name);
 	default_source.broadcast_id = broadcast_id;
+	default_source.is_cap = false;
 
 	if (default_stream == NULL) {
 		default_stream = bap_stream_from_shell_stream(&broadcast_source_streams[0]);
@@ -4035,14 +4130,22 @@ static int cmd_print_ase_info(const struct shell *sh, size_t argc, char *argv[])
 	"[program_info_uri <URI>]" HELP_SEP "[audio_active_state <state>]" HELP_SEP                \
 	"[bcast_flag]" HELP_SEP "[extended <meta>]" HELP_SEP "[vendor <meta>]]"
 
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+#define HELP_BIG_TEST_PARAMS " [iso_interval <interval>] [irc <irc>] [pto <pto>]"
+#else
+#define HELP_BIG_TEST_PARAMS ""
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	bap_cmds,
 	SHELL_CMD_ARG(init, NULL, NULL, cmd_init, 1,
 		      IS_ENABLED(CONFIG_BT_BAP_UNICAST_SERVER) ? 2 : 0),
 #if defined(CONFIG_BT_BAP_BROADCAST_SOURCE)
 	SHELL_CMD_ARG(select_broadcast, NULL, "<stream>", cmd_select_broadcast_source, 2, 0),
-	SHELL_CMD_ARG(create_broadcast, NULL, "[preset <preset_name>] [enc <broadcast_code>]",
-		      cmd_create_broadcast, 1, 2),
+	SHELL_CMD_ARG(create_broadcast, NULL,
+		      "[preset <preset_name>] [enc <broadcast_code>] [packing <packing>]"
+		      HELP_BIG_TEST_PARAMS,
+		      cmd_create_broadcast, 1, IS_ENABLED(CONFIG_BT_ISO_TEST_PARAMS) ? 12 : 6),
 	SHELL_CMD_ARG(start_broadcast, NULL, "", cmd_start_broadcast, 1, 0),
 	SHELL_CMD_ARG(stop_broadcast, NULL, "", cmd_stop_broadcast, 1, 0),
 	SHELL_CMD_ARG(delete_broadcast, NULL, "", cmd_delete_broadcast, 1, 0),
