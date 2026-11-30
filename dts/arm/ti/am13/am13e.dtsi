@@ -62,6 +62,13 @@
 		};
 	};
 
+	vref0: vref {
+		compatible = "ti,am13-vref";
+		off-on-delay-us = <5000>;
+		regulator-uv = <3300000>;
+		status = "disabled";
+	};
+
 	ckm: clock-module {
 		compatible = "ti,mspm0-ckm";
 		#clock-cells = <1>;
