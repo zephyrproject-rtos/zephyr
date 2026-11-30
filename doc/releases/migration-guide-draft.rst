@@ -1111,6 +1111,14 @@ Networking
   if it fails for all stored networks, instead of ``0`` (or ``-ENOEXEC`` for static credentials).
   Update applications that call this request to handle this error.
 
+* The DNS resolver sends the first query of a lookup from the networking work queue, or from the
+  system work queue if :kconfig:option:`CONFIG_NET_DEDICATED_WORKQUEUE` is disabled, after
+  :c:func:`dns_resolve_name` and :c:func:`dns_get_addr_info` have returned. A query that cannot
+  be sent is no longer reported by their return value, which was ``-ENOENT``; the callback is
+  called with ``DNS_EAI_SYSTEM`` instead, from that work queue. Callers that only check the
+  return value and wait for the callback with a timeout of their own now wait for it on a failed
+  send. A name that no configured server takes is still refused synchronously with ``-ENOENT``.
+
 Ethernet
 ========
 

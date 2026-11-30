@@ -101,6 +101,13 @@ enum dns_server_source {
 #define DNS_MAX_NAME_SIZE 20
 #endif /* CONFIG_DNS_RESOLVER_MAX_NAME_LEN */
 
+/** Max size of a name to resolve, including the terminating NUL. */
+#if defined(CONFIG_DNS_RESOLVER_MAX_QUERY_LEN)
+#define DNS_MAX_QUERY_SIZE CONFIG_DNS_RESOLVER_MAX_QUERY_LEN
+#else
+#define DNS_MAX_QUERY_SIZE 255
+#endif /* CONFIG_DNS_RESOLVER_MAX_QUERY_LEN */
+
 /** Max size of the resolved txt record. */
 #if defined(CONFIG_DNS_RESOLVER_MAX_TEXT_LEN)
 #define DNS_MAX_TEXT_SIZE CONFIG_DNS_RESOLVER_MAX_TEXT_LEN
@@ -465,9 +472,10 @@ enum dns_resolve_status {
  * for each resolved address.
  *
  * The callback is called from the thread that receives the DNS responses. For
- * a query that times out it is called from the networking work queue, or from
- * the system work queue if CONFIG_NET_DEDICATED_WORKQUEUE is disabled. Cached
- * and numeric results and canceled queries call it from the calling thread.
+ * a query that times out, or whose query could not be sent, it is called from
+ * the networking work queue, or from the system work queue if
+ * CONFIG_NET_DEDICATED_WORKQUEUE is disabled. Cached and numeric results and
+ * canceled queries call it from the calling thread.
  *
  * @param status The status of the query:
  *  DNS_EAI_INPROGRESS returned for each resolved address
@@ -476,6 +484,7 @@ enum dns_resolve_status {
  *  DNS_EAI_CANCELED   if the query was canceled manually or timeout happened
  *  DNS_EAI_FAIL       if the name cannot be resolved by the server
  *  DNS_EAI_NODATA     if there is no such name
+ *  DNS_EAI_SYSTEM     if the query could not be sent to any server
  *  other values means that an error happened.
  * @param info Query results are stored here.
  * @param user_data The user data given in dns_resolve_name() call.
@@ -584,10 +593,10 @@ struct dns_resolve_context {
 		/** User data */
 		void *user_data;
 
-		/** String containing the thing to resolve like www.example.com
+		/** The name to resolve, like www.example.com
 		 *
-		 * This is set to a non-null value when the query is started,
-		 * and is not used thereafter.
+		 * This points at @ref name while the query is active; the
+		 * caller's string is not used once the query is started.
 		 *
 		 * If the query completed at a point where the work item was
 		 * still pending the pointer is cleared to indicate that the
@@ -596,6 +605,9 @@ struct dns_resolve_context {
 		 * work item has been released.
 		 */
 		const char *query;
+
+		/** Copy of the name to resolve, which the queries are packed from */
+		char name[DNS_MAX_QUERY_SIZE];
 
 		/** Query type */
 		enum dns_query_type query_type;
@@ -664,6 +676,7 @@ struct mdns_probe_user_data {
 	struct mdns_responder_context *ctx;
 	char query[DNS_MAX_NAME_SIZE + 1];
 	uint16_t dns_id;
+	bool send_failed;
 };
 
 struct mdns_responder_context {

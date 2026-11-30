@@ -582,4 +582,63 @@ ZTEST(test_mdns_responder_probe, test_multi_question_compressed_query_after_prob
 		     "Response to Question 2 was not the expected PTR answer");
 }
 
+/* The DNS question of pkt is for zephyr.local with the ANY type: a probe */
+static bool pkt_is_probe(struct net_pkt *pkt)
+{
+	uint8_t qname[sizeof("\x06zephyr\x05local")];
+	uint16_t flags;
+	uint16_t qtype;
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+
+	if (net_pkt_skip(pkt, NET_IPV6UDPH_LEN) || net_pkt_skip(pkt, 2) ||
+	    net_pkt_read_be16(pkt, &flags) || net_pkt_skip(pkt, 8) ||
+	    net_pkt_read(pkt, qname, sizeof(qname)) || net_pkt_read_be16(pkt, &qtype)) {
+		return false;
+	}
+
+	return (flags & BIT(15)) == 0 && memcmp(qname, "\x06zephyr\x05local", sizeof(qname)) == 0 &&
+	       qtype == 0xffU;
+}
+
+/* A probe sent while the interface is down fails. The responder must not keep
+ * the resolver context of that probe, or the probe for the next address added
+ * cannot start.
+ */
+ZTEST(test_mdns_responder_probe, test_probe_after_failed_send)
+{
+	static struct net_in6_addr addr_down = {{{0xfe, 0x80, 0x43, 0xb8, 0, 0, 0, 0, 0x9f, 0x74,
+						  0x88, 0x9c, 0x1b, 0x44, 0x72, 0x40}}};
+	static struct net_in6_addr addr_up = {{{0xfe, 0x80, 0x43, 0xb8, 0, 0, 0, 0, 0x9f, 0x74,
+						0x88, 0x9c, 0x1b, 0x44, 0x72, 0x41}}};
+	struct net_if_addr *ifaddr;
+
+	net_if_down(iface1);
+
+	/* The probe for this address is due within 250 ms and cannot be sent */
+	ifaddr = net_if_ipv6_addr_add(iface1, &addr_down, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Failed to add the address while down");
+	k_sleep(K_MSEC(500));
+
+	net_if_up(iface1);
+	zassert_true(net_if_ipv6_addr_rm(iface1, &addr_down), "Failed to remove the address");
+	responses_count = 0;
+	while (k_sem_take(&wait_data, K_NO_WAIT) == 0) {
+	}
+
+	ifaddr = net_if_ipv6_addr_add(iface1, &addr_up, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Failed to add the address while up");
+
+	while (k_sem_take(&wait_data, K_MSEC(1000)) == 0) {
+		for (size_t i = 0; i < responses_count; i++) {
+			if (response_pkts[i] != NULL && pkt_is_probe(response_pkts[i])) {
+				return;
+			}
+		}
+	}
+
+	zassert_true(false, "No probe for the address added after the failed probe");
+}
+
 ZTEST_SUITE(test_mdns_responder_probe, NULL, test_setup, before, cleanup, NULL);
