@@ -112,6 +112,14 @@
 			status = "disabled";
 		};
 
+		ir0: ir@2001b000 {
+			compatible = "qcom,qcr373-ir", "bflb,irx";
+			reg = <0x2001b000 0x100>;
+			interrupts = <39 1>;
+			clocks = <&qcr373_clocks QCR373_CLK_IR>;
+			status = "disabled";
+		};
+
 		uart0: serial@20010000 {
 			compatible = "bflb,uart";
 			reg = <0x20010000 0x100>;

@@ -17,6 +17,7 @@
 #define BFLB_PINMUX_FUN_INST_uart1 0x0027
 #define BFLB_PINMUX_FUN_INST_uart2 0x0047
 #define BFLB_PINMUX_FUN_INST_gpio  0x000b
+#define BFLB_PINMUX_FUN_INST_irtx  0x000c
 #define BFLB_PINMUX_FUN_INST_pwm0  0x0010
 #define BFLB_PINMUX_FUN_INST_pwm1  0x0030
 #define BFLB_PINMUX_FUN_INST_clock_out0 0x001f

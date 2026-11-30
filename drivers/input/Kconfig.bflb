@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config INPUT_BFLB_IRX
-	bool "Bouffalolab Infrared Receiver"
+	bool "Bouffalo infrared controller"
 	default y
 	depends on DT_HAS_BFLB_IRX_ENABLED
-	select GPIO
+	select GPIO if !SOC_QCR373
+	select CLOCK_CONTROL if SOC_QCR373
+	select PINCTRL if SOC_QCR373
 	help
-	  This option enables the driver for the Bouffalolab Infrared Receiver Peripheral.
+	  Enable the Bouffalo infrared receiver and NEC transmission on QCR373.

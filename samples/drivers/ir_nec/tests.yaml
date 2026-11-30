@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: QCR373 NEC infrared transceiver
+tests:
+  sample.drivers.ir_nec:
+    tags:
+      - drivers
+      - input
+    platform_allow: qcr373_evk/qcr373/ap
+    integration_platforms:
+      - qcr373_evk/qcr373/ap
+    build_only: true

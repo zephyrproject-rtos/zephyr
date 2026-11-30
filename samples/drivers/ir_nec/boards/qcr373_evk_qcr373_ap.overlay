@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#define NEC_RX_PIN 7
+#define NEC_TX_PIN 6
+
+&pinctrl {
+	ir0_default: ir0-default {
+		group-rx {
+			pinmux = <BFLB_PINMUX(NEC_RX_PIN, gpio, gpio, input)>;
+			input-schmitt-enable;
+		};
+
+		group-tx {
+			pinmux = <BFLB_PINMUX(NEC_TX_PIN, irtx, tx, periph)>;
+			drive-strength = <1>;
+		};
+	};
+};
+
+&ir0 {
+	pinctrl-0 = <&ir0_default>;
+	pinctrl-names = "default";
+	qcom,rx-pin = <NEC_RX_PIN>;
+	protocol = "NEC";
+	invert;
+	tx-enabled;
+	status = "okay";
+};

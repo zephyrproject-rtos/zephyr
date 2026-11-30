@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Qualcomm QCR373 infrared transceiver
+
+compatible: "qcom,qcr373-ir"
+
+include:
+  - name: bflb,irx.yaml
+    property-blocklist: [ir-gpios]
+  - name: pinctrl-device.yaml
+
+properties:
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  qcom,rx-pin:
+    type: int
+    required: true
+    description: |
+      GPIO number selected by the IR input multiplexer. Use GPIO 1 through 15
+      and configure the same pad as a GPIO input in the default pinctrl state.
+
+  tx-enabled:
+    type: boolean
+    description: Enable transmission when the default pinctrl state routes IR TX.
+
+  tx-invert:
+    type: boolean
+    description: Invert the transmitter output for an active low LED driver.

@@ -9,5 +9,6 @@
 #include <zephyr/dt-bindings/clock/bflb_clock_common.h>
 
 #define QCR373_CLK_ADC BFLB_CLKID_CLK_PRIVATE
+#define QCR373_CLK_IR  (BFLB_CLKID_CLK_PRIVATE + 1)
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_QCR373_CLOCK_H_ */
