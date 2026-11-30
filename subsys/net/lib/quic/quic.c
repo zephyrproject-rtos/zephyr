@@ -4261,8 +4261,19 @@ ZTESTABLE_STATIC void quic_endpoint_discard_keys(struct quic_endpoint *ep,
 	__ASSERT_NO_MSG(level == QUIC_SECRET_LEVEL_INITIAL ||
 			level == QUIC_SECRET_LEVEL_HANDSHAKE);
 
+	/* The send path checks that the keys of a level are still there and
+	 * then encrypts with them, both under send_lock. A CONNECTION_CLOSE
+	 * can be sent at the Initial and Handshake levels from the
+	 * application thread while the RX thread discards those keys, so
+	 * serialize the discard with sends; otherwise a send can use a key
+	 * after it was destroyed. A client's send path discards its Initial
+	 * keys while it holds the lock, which the recursive mutex allows.
+	 */
+	k_mutex_lock(&ep->send_lock, K_FOREVER);
 	quic_crypto_context_discard(level == QUIC_SECRET_LEVEL_INITIAL ?
 				    &ep->crypto.initial : &ep->crypto.handshake);
+	k_mutex_unlock(&ep->send_lock);
+
 	quic_recovery_discard_pn_space(ep, level_to_pn_space(level));
 }
 
@@ -7271,6 +7282,41 @@ ZTESTABLE_STATIC void quic_close_frame_at_level(enum quic_secret_level level, ui
 	}
 }
 
+/*
+ * The packet protection levels to send a CONNECTION_CLOSE frame at, highest
+ * first. RFC 9000 ch. 10.2.3: "After the handshake is confirmed ..., an
+ * endpoint MUST send any CONNECTION_CLOSE frames in a 1-RTT packet." Before
+ * that the peer might not have the keys of the highest level yet: "an
+ * endpoint SHOULD send a CONNECTION_CLOSE frame in both Handshake and 1-RTT
+ * packets. A server SHOULD also send a CONNECTION_CLOSE frame in an Initial
+ * packet." Keys that were discarded are no longer initialized, which leaves
+ * out their level: a client discards its Initial keys when it first sends a
+ * Handshake packet (RFC 9001 ch. 4.9.1).
+ */
+ZTESTABLE_STATIC size_t quic_close_levels(const struct quic_endpoint *ep,
+					  enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX])
+{
+	size_t count = 0;
+
+	if (ep->crypto.application.initialized) {
+		levels[count++] = QUIC_SECRET_LEVEL_APPLICATION;
+
+		if (ep->handshake_confirmed) {
+			return count;
+		}
+	}
+
+	if (ep->crypto.handshake.initialized) {
+		levels[count++] = QUIC_SECRET_LEVEL_HANDSHAKE;
+	}
+
+	if (ep->crypto.initial.initialized) {
+		levels[count++] = QUIC_SECRET_LEVEL_INITIAL;
+	}
+
+	return count;
+}
+
 /**
  * Send CONNECTION_CLOSE frame to peer
  *
@@ -7283,15 +7329,16 @@ ZTESTABLE_STATIC void quic_close_frame_at_level(enum quic_secret_level level, ui
  *
  * For TLS alerts, use error code 0x100 + TLS_alert_code (RFC 9001 Section 4.8)
  */
-static int quic_endpoint_send_close(struct quic_endpoint *ep,
-				    uint8_t type,
-				    uint64_t error_code,
-				    uint64_t frame_type,
-				    const char *reason)
+ZTESTABLE_STATIC int quic_endpoint_send_close(struct quic_endpoint *ep,
+					      uint8_t type,
+					      uint64_t error_code,
+					      uint64_t frame_type,
+					      const char *reason)
 {
+	enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX];
 	uint8_t frame[128];
-	enum quic_secret_level level;
-	int len;
+	size_t count;
+	int ret = 0;
 
 	/* RFC 9000 ch. 10.2.2: a connection the peer closed is draining, and
 	 * a close of ours is not sent to it any more.
@@ -7301,36 +7348,58 @@ static int quic_endpoint_send_close(struct quic_endpoint *ep,
 		return 0;
 	}
 
-	/* Send at the highest available encryption level */
-	if (ep->crypto.application.initialized) {
-		level = QUIC_SECRET_LEVEL_APPLICATION;
-	} else if (ep->crypto.handshake.initialized) {
-		level = QUIC_SECRET_LEVEL_HANDSHAKE;
-	} else if (ep->crypto.initial.initialized) {
-		level = QUIC_SECRET_LEVEL_INITIAL;
-	} else {
+	count = quic_close_levels(ep, levels);
+	if (count == 0) {
 		NET_DBG("[EP:%p/%d] Skipping CONNECTION_CLOSE without crypto context",
 			ep, quic_get_by_ep(ep));
 		return 0;
 	}
-
-	quic_close_frame_at_level(level, &type, &error_code, &frame_type, &reason);
-
-	len = quic_build_connection_close(frame, sizeof(frame), type, error_code, frame_type,
-					  reason);
-	if (len < 0) {
-		return len;
-	}
-
-	NET_DBG("[EP:%p/%d] Sending CONNECTION_CLOSE (0x%02x): error=0x%" PRIx64 ", reason=%s",
-		ep, quic_get_by_ep(ep), type, error_code, reason != NULL ? reason : "(none)");
 
 	/* Cancel any PTO work to avoid unnecessary retransmissions after
 	 * connection close.
 	 */
 	quic_recovery_begin_shutdown(ep);
 
-	return quic_send_packet(ep, level, frame, len);
+	/* The highest level comes first, and its result is the one returned */
+	for (size_t i = 0; i < count; i++) {
+		uint8_t level_type = type;
+		uint64_t level_error_code = error_code;
+		uint64_t level_frame_type = frame_type;
+		const char *level_reason = reason;
+		int len;
+		int err;
+
+		/* A client discards its Initial keys when it first sends a
+		 * Handshake packet (RFC 9001 ch. 4.9.1), which can be the close
+		 * just sent at the Handshake level.
+		 */
+		if (levels[i] == QUIC_SECRET_LEVEL_INITIAL && ep->crypto.initial.discarded) {
+			continue;
+		}
+
+		quic_close_frame_at_level(levels[i], &level_type, &level_error_code,
+					  &level_frame_type, &level_reason);
+
+		len = quic_build_connection_close(frame, sizeof(frame), level_type,
+						  level_error_code, level_frame_type,
+						  level_reason);
+		if (len < 0) {
+			err = len;
+		} else {
+			NET_DBG("[EP:%p/%d] Sending CONNECTION_CLOSE (0x%02x) at level %d: "
+				"error=0x%" PRIx64 ", reason=%s",
+				ep, quic_get_by_ep(ep), level_type, levels[i], level_error_code,
+				level_reason != NULL ? level_reason : "(none)");
+
+			err = quic_send_packet(ep, levels[i], frame, len);
+		}
+
+		if (i == 0) {
+			ret = err;
+		}
+	}
+
+	return ret;
 }
 
 static int quic_endpoint_send_transport_close(struct quic_endpoint *ep,
