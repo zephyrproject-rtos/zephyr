@@ -2567,6 +2567,98 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 	return argn;
 }
 
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+static ssize_t parse_test_qos_args(const struct shell *sh, size_t argn, size_t argc, char *argv[],
+				   struct bt_bap_qos_cfg *qos, bool unicast)
+{
+	while (argn < argc) {
+		const char *arg = argv[argn];
+		unsigned long val;
+		int err = 0;
+
+		if (strcmp(arg, "nse") == 0) {
+			if (++argn == argc) {
+				shell_help(sh);
+
+				return -1;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err != 0) {
+				shell_error(sh, "Failed to parse NSE from %s: %d", argv[argn], err);
+
+				return -1;
+			}
+
+			if (val < BT_ISO_NSE_MIN || val > BT_ISO_NSE_MAX) {
+				shell_error(sh, "Invalid NSE %lu (range %u-%u)", val,
+					    BT_ISO_NSE_MIN, BT_ISO_NSE_MAX);
+
+				return -1;
+			}
+
+			qos->num_subevents = (uint8_t)val;
+		} else if (strcmp(arg, "bn") == 0) {
+			if (++argn == argc) {
+				shell_help(sh);
+
+				return -1;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err != 0) {
+				shell_error(sh, "Failed to parse BN from %s: %d", argv[argn], err);
+
+				return -1;
+			}
+
+			if (val < BT_ISO_BN_MIN || val > BT_ISO_BN_MAX) {
+				shell_error(sh, "Invalid BN %lu (range %u-%u)", val, BT_ISO_BN_MIN,
+					    BT_ISO_BN_MAX);
+
+				return -1;
+			}
+
+			qos->burst_number = (uint8_t)val;
+		} else if (strcmp(arg, "max_pdu") == 0) {
+			const uint16_t min_pdu =
+				unicast ? BT_ISO_CONNECTED_PDU_MIN : BT_ISO_BROADCAST_PDU_MIN;
+
+			if (++argn == argc) {
+				shell_help(sh);
+
+				return -1;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err != 0) {
+				shell_error(sh, "Failed to parse max PDU from %s: %d", argv[argn],
+					    err);
+
+				return -1;
+			}
+
+			if (val < min_pdu || val > BT_ISO_PDU_MAX) {
+				shell_error(sh, "Invalid max PDU %lu (range %u-%u)", val, min_pdu,
+					    BT_ISO_PDU_MAX);
+
+				return -1;
+			}
+
+			qos->max_pdu = (uint16_t)val;
+		} else { /* we are no longer parsing QoS values */
+			/* Decrement to return taken argument */
+			argn--;
+			break;
+		}
+
+		argn++;
+	}
+
+	return argn;
+}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+
 static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 {
 	/**
@@ -2612,7 +2704,9 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 		codec_cfg = &named_preset->preset.codec_cfg;
 
 		if (argc > 3) {
-			for (size_t argn = 3U; argn < argc; argn++) {
+			size_t argn = 3U;
+
+			while (argn < argc) {
 				const char *arg = argv[argn];
 
 				if (strcmp(arg, "config") == 0) {
@@ -2651,13 +2745,43 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 					}
 
 					argn = ret;
-				} else {
+
+				}
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+				else if (strcmp(arg, "qos") == 0) {
+					ssize_t ret;
+
+					if (++argn == argc) {
+						shell_help(sh);
+
+						err = SHELL_CMD_HELP_PRINTED;
+						goto restore;
+					}
+
+					ret = parse_test_qos_args(sh, argn, argc, argv,
+								  &named_preset->preset.qos,
+								  unicast);
+					if (ret < 0) {
+						err = -ENOEXEC;
+						goto restore;
+					}
+
+					argn = ret;
+				}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+				else {
 					shell_error(sh, "Invalid argument: %s", arg);
 					shell_help(sh);
 
 					err = -ENOEXEC;
 					goto restore;
 				}
+
+				if (argn >= argc) {
+					break;
+				}
+
+				argn++;
 			}
 		}
 	}
@@ -4186,9 +4310,12 @@ static int cmd_print_ase_info(const struct shell *sh, size_t argc, char *argv[])
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
 #define HELP_CIG_TEST_PARAMS " [iso_interval <interval>] [c_to_p_ft <ft>] [p_to_c_ft <ft>]"
 #define HELP_BIG_TEST_PARAMS " [iso_interval <interval>] [irc <irc>] [pto <pto>]"
+#define HELP_CFG_QOS                                                                               \
+	"\n[qos" HELP_SEP "[nse <nse>]" HELP_SEP "[bn <bn>]" HELP_SEP "[max_pdu <max_pdu>]]"
 #else
 #define HELP_CIG_TEST_PARAMS ""
 #define HELP_BIG_TEST_PARAMS ""
+#define HELP_CFG_QOS ""
 #endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
 SHELL_STATIC_SUBCMD_SET_CREATE(
@@ -4232,8 +4359,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 #endif /* CONFIG_BT_BAP_UNICAST */
 #if IS_BAP_INITIATOR
 	SHELL_CMD_ARG(preset, NULL,
-		      "<sink, source, broadcast> [preset] " HELP_CFG_DATA " " HELP_CFG_META,
-		      cmd_preset, 2, 34),
+		      "<sink, source, broadcast> [preset] " HELP_CFG_DATA " " HELP_CFG_META
+		      " " HELP_CFG_QOS,
+		      cmd_preset, 2, IS_ENABLED(CONFIG_BT_ISO_TEST_PARAMS) ? 41 : 34),
 #endif /* IS_BAP_INITIATOR */
 #if defined(CONFIG_BT_AUDIO_TX)
 	SHELL_CMD_ARG(send, NULL, "Send to Audio Stream [data]", cmd_send, 1, 1),
