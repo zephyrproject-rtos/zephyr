@@ -65,6 +65,7 @@ if(CONFIG_SOC_FAMILY_INFINEON_EDGE)
   if(CONFIG_CPU_CORTEX_M33 AND CONFIG_TRUSTED_EXECUTION_SECURE)
     # Use secure device in cy_device_headers
     zephyr_library_compile_definitions(COMPONENT_SECURE_DEVICE)
+    add_subdirectory(se-rt-services-utils)
   endif()
 
   if(CONFIG_CPU_CORTEX_M33 AND CONFIG_TRUSTED_EXECUTION_NONSECURE)
