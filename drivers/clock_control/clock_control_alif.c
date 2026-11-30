@@ -335,6 +335,16 @@ static int alif_enable_parent_clock(const struct device *dev, uint32_t clock_id)
 		mask |= ALIF_CLK_ENA_BIT(ALIF_PARENT_CLK_USB);
 	}
 
+	/*
+	 * The CAN controller accepts either the peripheral clock or HFOSC
+	 * as its functional clock. On Alif hardware it does not operate
+	 * unless HFOSC is enabled, even when the peripheral clock is the
+	 * selected source.
+	 */
+	if (ALIF_CLOCK_CFG_REG(clock_id) == ALIF_CAN_CTRL_REG) {
+		mask |= ALIF_CLK_ENA_BIT(ALIF_PARENT_CLK_HFOSC);
+	}
+
 	if (mask != 0U) {
 		sys_set_bits(cgu + CGU_CLK_ENA, mask);
 	}
@@ -447,6 +457,12 @@ static bool alif_clock_control_get_div_info(uint32_t clk_id,
 		*div_off = 16;
 		return true;
 #endif
+	case ALIF_CAN0_HFOSC_CLK:
+	case ALIF_CAN0_PERIPH_CLK:
+		*div_mask = ALIF_CAN0_CTRL_CKDIV_MASK;
+		*div_off = ALIF_CAN0_CTRL_CKDIV_POS;
+		return true;
+
 	/* Add cases for specific clock IDs if needed */
 	default:
 		return false;
