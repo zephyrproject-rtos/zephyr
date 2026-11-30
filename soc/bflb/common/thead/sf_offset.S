@@ -33,6 +33,7 @@
 
 #define MXSTATUS_OR	((1U << 22) | (1U << 15))
 #define MHCR_NOCACHE	(-32)
+#define MHCR_CACHE	(1)
 
 GTEXT(__start)
 
@@ -63,9 +64,14 @@ SECTION_FUNC(vectors, __bflb_reset_ram)
 	/* Set Flash Offset on core 1 */
 	li a5, CORE_1_OFFSET
 	sw a4, 0(a5)
-	/* Fence to clear pipeline of bad instructions */
-	fence
-	fence.i
+	/* z_prep_c() zeroes .bss and copies .data before arch_cache_init().
+	 * Uncached, that code runs from flash at about 4 us per byte, so
+	 * turn the I-cache on now that the flash offset is final.
+	 */
+	th.icache.iall
+	th.sync.i
+	csrsi THEAD_MHCR, MHCR_CACHE
+	th.sync.i
 	/* Get *absolute* address of __start and continue boot */
 	lui a2, %hi(__start)
 	addi a2, a2, %lo(__start)
