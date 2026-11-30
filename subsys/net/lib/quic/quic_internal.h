@@ -1267,11 +1267,16 @@ __net_socket struct quic_stream {
 		struct k_mutex data_available;
 	} cond;
 
-	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset and tx_final_size. */
+	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size
+	 * and tx_reset_error_code.
+	 */
 	struct k_mutex tx_lock;
 
 	/** Final size sent in RESET_STREAM, fixed when tx_reset is set */
 	uint64_t tx_final_size;
+
+	/** Error code sent in RESET_STREAM, fixed when tx_reset is set */
+	uint64_t tx_reset_error_code;
 
 	/** TX side reset because peer sent STOP_SENDING */
 	bool tx_reset;
@@ -1774,6 +1779,7 @@ extern uint16_t quic_test_reply_budget_spent;
 
 /* Final size of the last RESET_STREAM that was built */
 extern uint64_t quic_test_reset_final_size;
+extern uint64_t quic_test_reset_error_code;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,
