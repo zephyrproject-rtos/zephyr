@@ -386,6 +386,196 @@ void test_ipv6_so_bindtodevice(void)
 			     (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
 }
 
+struct tcp_device_binding {
+	struct net_if *iface;
+	net_sa_family_t family;
+	uint16_t port;
+	bool bound;
+	bool found;
+};
+
+static void check_tcp_device_binding(struct net_context *context, void *user_data)
+{
+	struct tcp_device_binding *expected = user_data;
+
+	if (net_context_get_family(context) != expected->family ||
+	    net_context_get_proto(context) != NET_IPPROTO_TCP ||
+	    net_context_get_state(context) != NET_CONTEXT_CONNECTED ||
+	    net_sin(&context->local)->sin_port != expected->port) {
+		return;
+	}
+
+	expected->found = true;
+	zexpect_equal(net_context_is_bound_to_iface(context), expected->bound);
+	zexpect_equal_ptr(net_context_get_iface(context), expected->iface);
+}
+
+static void tcp_bind_device(int sock, const char *name)
+{
+	struct net_ifreq dev = {0};
+
+	strcpy(dev.ifr_name, name);
+	zassert_ok(zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BINDTODEVICE, &dev,
+				    sizeof(dev)));
+}
+
+static void expect_tcp_data(int sender, int receiver, char data)
+{
+	struct zsock_pollfd pfd = {.fd = receiver, .events = ZSOCK_POLLIN};
+	char received = 0;
+
+	zassert_equal(zsock_send(sender, &data, sizeof(data), 0), sizeof(data));
+	zassert_equal(zsock_poll(&pfd, 1, 1000), 1);
+	zassert_equal(zsock_recv(receiver, &received, sizeof(received), ZSOCK_MSG_DONTWAIT),
+		       sizeof(received));
+	zexpect_equal(received, data);
+}
+
+static int accept_tcp_connection(int listener)
+{
+	struct zsock_pollfd pfd = {.fd = listener, .events = ZSOCK_POLLIN};
+	int accepted;
+
+	zassert_equal(zsock_poll(&pfd, 1, 1000), 1, "No connection arrived at the listener");
+	accepted = zsock_accept(listener, NULL, NULL);
+	zassert_true(accepted >= 0, "accept failed: %d", errno);
+
+	return accepted;
+}
+
+static void check_accepted_tcp_device(net_sa_family_t family, const char *name,
+				      const struct dummy_context *dummy, bool bound)
+{
+	struct net_sockaddr_storage local = {.ss_family = family};
+	struct tcp_device_binding binding = {
+		.iface = dummy->iface, .family = family, .bound = bound,
+	};
+	net_socklen_t len;
+	int listener = zsock_socket(family, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	int client = zsock_socket(family, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	int accepted;
+
+	if (family == NET_AF_INET6) {
+		net_sin6(net_sad(&local))->sin6_addr = *dummy->ipv6_addr;
+		len = sizeof(struct net_sockaddr_in6);
+	} else {
+		net_sin(net_sad(&local))->sin_addr = *dummy->ipv4_addr;
+		len = sizeof(struct net_sockaddr_in);
+	}
+
+	zassert_true(listener >= 0);
+	zassert_true(client >= 0);
+	if (bound) {
+		tcp_bind_device(listener, name);
+	}
+	zassert_ok(zsock_bind(listener, net_sad(&local), len));
+	zassert_ok(zsock_getsockname(listener, net_sad(&local), &len));
+	zassert_ok(zsock_listen(listener, 1));
+	zassert_ok(zsock_connect(client, net_sad(&local), len));
+	accepted = accept_tcp_connection(listener);
+
+	binding.port = net_sin(net_sad(&local))->sin_port;
+	net_context_foreach(check_tcp_device_binding, &binding);
+	zexpect_true(binding.found);
+	expect_tcp_data(client, accepted, 'q');
+	expect_tcp_data(accepted, client, 'r');
+	zexpect_equal_ptr(current_dev, net_if_get_device(dummy->iface));
+
+	zassert_ok(zsock_close(accepted));
+	zassert_ok(zsock_close(client));
+	zassert_ok(zsock_close(listener));
+	k_sleep(K_MSEC(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY));
+}
+
+ZTEST(socket_misc_test_suite, test_accepted_tcp_bindtodevice)
+{
+	check_accepted_tcp_device(NET_AF_INET, DEV1_NAME, &dummy_data1, true);
+	check_accepted_tcp_device(NET_AF_INET, DEV2_NAME, &dummy_data2, true);
+	check_accepted_tcp_device(NET_AF_INET, DEV2_NAME, &dummy_data2, false);
+	check_accepted_tcp_device(NET_AF_INET6, DEV1_NAME, &dummy_data1, true);
+	check_accepted_tcp_device(NET_AF_INET6, DEV2_NAME, &dummy_data2, true);
+	check_accepted_tcp_device(NET_AF_INET6, DEV2_NAME, &dummy_data2, false);
+}
+
+struct tcp_test_pair {
+	int listener;
+	int client;
+	int accepted;
+};
+
+struct tcp_accept_fixture {
+	struct tcp_test_pair pairs[2];
+	bool added_address;
+};
+
+ZTEST_F(tcp_accept, test_wildcard_listener_on_other_local_address)
+{
+	struct tcp_test_pair *pair = &fixture->pairs[0];
+	struct net_sockaddr_in server = {.sin_family = NET_AF_INET};
+	struct tcp_device_binding binding = {
+		.iface = dummy_data1.iface, .family = NET_AF_INET, .bound = true,
+	};
+	net_socklen_t len = sizeof(server);
+
+	pair->listener = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_true(pair->listener >= 0);
+	tcp_bind_device(pair->listener, DEV1_NAME);
+	zassert_ok(zsock_bind(pair->listener, (struct net_sockaddr *)&server, len));
+	zassert_ok(zsock_getsockname(pair->listener, (struct net_sockaddr *)&server, &len));
+	zassert_ok(zsock_listen(pair->listener, 1));
+
+	pair->client = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_true(pair->client >= 0);
+	tcp_bind_device(pair->client, DEV1_NAME);
+	server.sin_addr = my_ipv4_addr2;
+	zassert_ok(zsock_connect(pair->client, (struct net_sockaddr *)&server, len));
+	pair->accepted = accept_tcp_connection(pair->listener);
+	binding.port = server.sin_port;
+	net_context_foreach(check_tcp_device_binding, &binding);
+	zexpect_true(binding.found);
+	expect_tcp_data(pair->client, pair->accepted, 'x');
+	expect_tcp_data(pair->accepted, pair->client, 'y');
+}
+
+ZTEST_F(tcp_accept, test_accepted_tcp_same_tuple_on_two_devices)
+{
+	const char *const devices[] = {DEV1_NAME, DEV2_NAME};
+	struct net_sockaddr_in server = {.sin_family = NET_AF_INET, .sin_addr = my_ipv4_addr1};
+	struct net_sockaddr_in source = server;
+	net_socklen_t len = sizeof(server);
+
+	zassert_not_null(net_if_ipv4_addr_add(dummy_data2.iface, &my_ipv4_addr1,
+					      NET_ADDR_MANUAL, 0));
+	fixture->added_address = true;
+
+	/* Reuse both endpoints on the second interface while the first connection is live. */
+	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
+		struct tcp_test_pair *pair = &fixture->pairs[i];
+
+		pair->listener = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+		pair->client = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+		zassert_true(pair->listener >= 0);
+		zassert_true(pair->client >= 0);
+		tcp_bind_device(pair->listener, devices[i]);
+		tcp_bind_device(pair->client, devices[i]);
+
+		zassert_ok(zsock_bind(pair->listener, (struct net_sockaddr *)&server, len));
+		zassert_ok(zsock_getsockname(pair->listener, (struct net_sockaddr *)&server, &len));
+		zassert_ok(zsock_listen(pair->listener, 1));
+		zassert_ok(zsock_bind(pair->client, (struct net_sockaddr *)&source, len));
+		zassert_ok(zsock_getsockname(pair->client, (struct net_sockaddr *)&source, &len));
+		zassert_ok(zsock_connect(pair->client, (struct net_sockaddr *)&server, len));
+		pair->accepted = accept_tcp_connection(pair->listener);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
+		struct tcp_test_pair *pair = &fixture->pairs[i];
+
+		expect_tcp_data(pair->client, pair->accepted, "ab"[i]);
+		expect_tcp_data(pair->accepted, pair->client, "xy"[i]);
+	}
+}
+
 /* A socket bound to a given interface can only be bound to an address that is
  * assigned to that interface.
  */
@@ -1815,4 +2005,47 @@ ZTEST(socket_misc_test_suite, test_tcp_connect_not_unicast)
 	check_tcp_connect_not_unicast(NET_AF_INET, "192.0.1.255");
 }
 
+static void *tcp_accept_setup(void)
+{
+	static struct tcp_accept_fixture fixture;
+
+	(void)setup();
+	return &fixture;
+}
+
+static void tcp_accept_before(void *data)
+{
+	struct tcp_accept_fixture *fixture = data;
+
+	for (size_t i = 0; i < ARRAY_SIZE(fixture->pairs); i++) {
+		fixture->pairs[i] = (struct tcp_test_pair){.listener = -1, .client = -1,
+							   .accepted = -1};
+	}
+	fixture->added_address = false;
+}
+
+static void tcp_accept_after(void *data)
+{
+	struct tcp_accept_fixture *fixture = data;
+
+	for (size_t i = 0; i < ARRAY_SIZE(fixture->pairs); i++) {
+		struct tcp_test_pair *pair = &fixture->pairs[i];
+
+		if (pair->accepted >= 0) {
+			zexpect_ok(zsock_close(pair->accepted));
+		}
+		if (pair->client >= 0) {
+			zexpect_ok(zsock_close(pair->client));
+		}
+		if (pair->listener >= 0) {
+			zexpect_ok(zsock_close(pair->listener));
+		}
+	}
+	k_sleep(K_MSEC(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY));
+	if (fixture->added_address) {
+		zexpect_true(net_if_ipv4_addr_rm(dummy_data2.iface, &my_ipv4_addr1));
+	}
+}
+
+ZTEST_SUITE(tcp_accept, NULL, tcp_accept_setup, tcp_accept_before, tcp_accept_after, NULL);
 ZTEST_SUITE(socket_misc_test_suite, NULL, setup, NULL, NULL, NULL);
