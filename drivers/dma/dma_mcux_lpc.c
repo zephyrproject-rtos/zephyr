@@ -7,6 +7,7 @@
 /**
  * @brief Common part of DMA drivers for some NXP SoC.
  */
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <soc.h>
@@ -979,6 +980,11 @@ static int dma_mcux_lpc_get_status(const struct device *dev, uint32_t channel,
 	int virtual_channel = dma_mcux_lpc_get_channel_index(dev, channel);
 	struct channel_data *data;
 
+	if (virtual_channel == -ENOENT) {
+		/* An unconfigured channel is idle. */
+		memset(status, 0, sizeof(*status));
+		return 0;
+	}
 	if (virtual_channel < 0) {
 		return -EINVAL;
 	}
