@@ -8,6 +8,7 @@
 
 #include <soc.h>
 #include <string.h>
+#include <zephyr/cache.h>
 #include <zephyr/kernel.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
@@ -370,6 +371,8 @@ static int flash_mchp_write(const struct device *dev, off_t offset, const void *
 	int nvm_error = -EIO;
 	const uint8_t *src_data_buff_read_ptr = (const uint8_t *)data_buff;
 	uint32_t word;
+	const off_t start_offset = offset;
+	const size_t total_bytes = no_of_bytes;
 
 	if (no_of_bytes == 0) {
 		return 0;
@@ -392,6 +395,9 @@ static int flash_mchp_write(const struct device *dev, off_t offset, const void *
 		LOG_DBG("Number of bytes yet to be written %u", no_of_bytes);
 
 		if (no_of_bytes >= config->write_block_size_row) {
+			/* The controller reads the row from SRAM, bypassing the D-cache */
+			sys_cache_data_flush_range((void *)src_data_buff_read_ptr,
+							 config->write_block_size_row);
 			regs->FCW_SRCADDR = (uint32_t)src_data_buff_read_ptr;
 			LOG_DBG("Writing row-block at address %#08x",
 				(uint32_t)(config->base_addr + offset));
@@ -454,6 +460,9 @@ static int flash_mchp_write(const struct device *dev, off_t offset, const void *
 		}
 	}
 
+	/* Drop stale cached copies of the programmed flash range */
+	sys_cache_data_invd_range((void *)(config->base_addr + start_offset), total_bytes);
+
 	k_sem_give(&data->fcw_sem_lock);
 
 	return nvm_error;
@@ -465,6 +474,8 @@ static int flash_mchp_erase(const struct device *dev, off_t offset, size_t no_of
 	struct nvmctrl_data *data = dev->data;
 	fcw_registers_t *regs = config->fcw.regs;
 	int nvm_error = -EIO;
+	const off_t start_offset = offset;
+	const size_t total_bytes = no_of_bytes;
 
 	if (no_of_bytes == 0) {
 		return 0;
@@ -490,6 +501,9 @@ static int flash_mchp_erase(const struct device *dev, off_t offset, size_t no_of
 		no_of_bytes -= config->erase_block_size;
 		offset += config->erase_block_size;
 	}
+
+	/* Drop stale cached copies of the erased flash range */
+	sys_cache_data_invd_range((void *)(config->base_addr + start_offset), total_bytes);
 
 	return nvm_error;
 }
