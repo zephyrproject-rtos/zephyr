@@ -5559,7 +5559,7 @@ Precision Timing:
     - samples/subsys/precision_timing/
     - subsys/precision_timing/
     - tests/subsys/precision_timing/
-    - doc/kernel/precision_timing.rst
+    - doc/services/precision_timing/
   labels:
     - "area: Precision Timing"
   tests:
