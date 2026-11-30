@@ -586,7 +586,6 @@
 			remap-value = <0x4>;
 			panel-settings = <0x29>;
 			mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-			te-mode = "MIPI_DBI_TE_FALLING_EDGE";
 			hpm-gate-waveform = [e5 f6 17 77 77 77 77 77 77 71];
 			mono-color = <1>;
 			color-mode = "RBW";
