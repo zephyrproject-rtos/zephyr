@@ -450,8 +450,29 @@ static void avdtp_tx_remove(struct net_buf *buf)
 	k_sem_give(&avdtp_sem_lock);
 }
 
+static void avdtp_tx_fail_req(const struct avdtp_buf_user_data *user_data)
+{
+	struct bt_avdtp *session = user_data->session;
+	int err = 0;
+
+	if (user_data->req == NULL) {
+		return;
+	}
+
+	avdtp_lock(session);
+	if (session->req == user_data->req) {
+		err = bt_work_reschedule(&session->timeout_work, K_NO_WAIT);
+	}
+	avdtp_unlock(session);
+
+	if (err < 0) {
+		LOG_ERR("Failed to schedule request failure: err=%d", err);
+	}
+}
+
 static void avdtp_tx_rel_buf(struct net_buf *buf, struct net_buf *frag)
 {
+	avdtp_tx_fail_req(net_buf_user_data(buf));
 	avdtp_tx_remove(buf);
 	net_buf_unref(buf);
 	net_buf_unref(frag);
@@ -459,8 +480,11 @@ static void avdtp_tx_rel_buf(struct net_buf *buf, struct net_buf *frag)
 	avdtp_tx_raise();
 }
 
-static void avdtp_tx_single(struct bt_avdtp *session, struct net_buf *buf)
+static void avdtp_tx_single(struct bt_avdtp *session, struct net_buf *buf,
+			    const struct avdtp_buf_user_data *user_data)
 {
+	/* Preserve the request identity before handing the buffer to L2CAP. */
+	struct avdtp_buf_user_data tx = *user_data;
 	int err;
 
 	avdtp_tx_remove(buf);
@@ -468,6 +492,7 @@ static void avdtp_tx_single(struct bt_avdtp *session, struct net_buf *buf)
 
 	if (err != 0) {
 		LOG_ERR("Failed to send l2cap: err=%d", err);
+		avdtp_tx_fail_req(&tx);
 		net_buf_unref(buf);
 	}
 }
@@ -600,7 +625,7 @@ static void avdtp_tx_processor(struct k_work *item)
 
 	/* The buf can be sent directly */
 	if (user_data->frag_count == 1) {
-		avdtp_tx_single(session, buf);
+		avdtp_tx_single(session, buf, user_data);
 		avdtp_tx_raise();
 		return;
 	}

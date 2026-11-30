@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <string.h>
 
 #include <zephyr/bluetooth/l2cap.h>
@@ -24,8 +25,11 @@ static int retry_err;
 static bool timeout_armed_at_submit;
 static bool hold_tx;
 static struct k_work *held_tx;
+static int send_err;
+static int response_err;
 static unsigned int send_count;
 static unsigned int command_count;
+static unsigned int fail_on_send;
 
 K_THREAD_STACK_DEFINE(workq_stack, 2048);
 K_SEM_DEFINE(completed, 0, 1);
@@ -39,10 +43,21 @@ int __wrap_bt_l2cap_chan_connect(struct bt_conn *acl, struct bt_l2cap_chan *chan
 int __wrap_bt_l2cap_br_chan_send_cb(struct bt_l2cap_chan *chan, struct net_buf *buf,
 				    bt_conn_tx_cb_t cb, void *user_data)
 {
+	int err = (buf->data[0] & 0x03) == BT_AVDTP_CMD ? send_err : response_err;
+
 	send_count++;
 	if ((buf->data[0] & 0x03) == BT_AVDTP_CMD) {
 		command_count++;
 	}
+	if (fail_on_send != 0 && send_count != fail_on_send) {
+		err = 0;
+	}
+
+	if (err != 0) {
+		memset(net_buf_user_data(buf), 0, buf->user_data_size);
+		return err;
+	}
+
 	net_buf_unref(buf);
 	if (cb != NULL) {
 		cb(chan->conn, user_data, 0);
@@ -127,8 +142,11 @@ static void before(void *fixture)
 	timeout_armed_at_submit = false;
 	hold_tx = false;
 	held_tx = NULL;
+	send_err = 0;
+	response_err = 0;
 	send_count = 0;
 	command_count = 0;
+	fail_on_send = 0;
 	k_sem_reset(&completed);
 	zassert_ok(bt_avdtp_connect(&conn, &session));
 	session.br_chan.tx.mtu = CONFIG_BT_L2CAP_TX_MTU;
@@ -234,6 +252,42 @@ ZTEST(avdtp, test_timeout_is_armed_before_tx_submission)
 	zassert_equal(callback_count, 0);
 }
 
+ZTEST(avdtp, test_single_send_failure_notifies_immediately)
+{
+	struct bt_avdtp_discover_params param = {
+		.req.func = request_cb,
+	};
+	int64_t start = k_uptime_get();
+
+	send_err = -EIO;
+	zassert_ok(bt_avdtp_discover(&session, &param));
+	zassert_ok(k_sem_take(&completed, K_MSEC(100)));
+	zassert_true(k_uptime_get() - start < 100);
+	k_work_queue_drain(&workq, false);
+
+	zassert_equal(callback_count, 1);
+	zassert_equal(callback_status, BT_AVDTP_TIME_OUT);
+	zassert_is_null(session.req);
+}
+
+ZTEST(avdtp, test_response_send_failure_preserves_local_request)
+{
+	struct bt_avdtp_discover_params param = {
+		.req.func = request_cb,
+	};
+	hold_tx = true;
+	response_err = -EIO;
+	zassert_ok(bt_avdtp_discover(&session, &param));
+
+	receive_discover_cmd();
+	release_tx();
+
+	zassert_equal(send_count, 2);
+	zassert_equal(callback_count, 0);
+	zassert_equal(session.req, &param.req);
+	zassert_true(k_work_delayable_is_pending(&session.timeout_work));
+}
+
 ZTEST(avdtp, test_timeout_discards_command_before_reusing_request)
 {
 	hold_tx = true;
@@ -275,6 +329,36 @@ ZTEST(avdtp, test_reject_discards_queued_command)
 	zassert_equal(send_count, 0);
 	zassert_equal(callback_count, 1);
 	zassert_equal(callback_status, BT_AVDTP_BAD_LENGTH);
+	zassert_is_null(session.req);
+}
+
+ZTEST(avdtp, test_fragment_send_failure_notifies_immediately)
+{
+	static uint8_t codec_ie[] = {0, 0, 0, 0};
+	struct bt_avdtp_sep sep = {
+		.state = BT_AVDTP_STREAM_STATE_IDLE,
+	};
+	struct bt_avdtp_set_configuration_params param = {
+		.req.func = request_cb,
+		.sep = &sep,
+		.acp_stream_ep_id = 1,
+		.int_stream_endpoint_id = 2,
+		.codec_specific_ie = codec_ie,
+		.codec_specific_ie_len = sizeof(codec_ie),
+	};
+	int64_t start = k_uptime_get();
+
+	session.br_chan.tx.mtu = 8;
+	send_err = -EIO;
+	fail_on_send = 2;
+	zassert_ok(bt_avdtp_set_configuration(&session, &param));
+	zassert_ok(k_sem_take(&completed, K_MSEC(100)));
+	zassert_true(k_uptime_get() - start < 100);
+	k_work_queue_drain(&workq, false);
+
+	zassert_equal(send_count, 2);
+	zassert_equal(callback_count, 1);
+	zassert_equal(callback_status, BT_AVDTP_TIME_OUT);
 	zassert_is_null(session.req);
 }
 
