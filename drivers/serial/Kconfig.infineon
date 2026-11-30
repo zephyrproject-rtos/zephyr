@@ -52,3 +52,14 @@ config UART_INFINEON_PDL_BYTE_WIDTH_ONLY
 	  Hidden option enabled for SoC series whose SCB is the v2 (M0S8) IP
 	  block, which has no MEM_WIDTH field in the control register and
 	  only supports byte-width transfers.
+
+config UART_INFINEON_DEPRECATED_COMPAT
+	bool
+	default y
+	depends on DT_HAS_INFINEON_UART_ENABLED
+	help
+	  Set automatically when a devicetree node still uses the deprecated
+	  "infineon,uart" compatible for the Infineon SCB in UART mode.
+	  The driver raises a build warning while this is set.
+	  Enable the SCB's "infineon,scb-uart" child node instead. The old
+	  compatible will be removed in a future release.
