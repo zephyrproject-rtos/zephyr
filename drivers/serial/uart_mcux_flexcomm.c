@@ -519,18 +519,8 @@ static int mcux_flexcomm_uart_tx(const struct device *dev, const uint8_t *buf,
 
 	unsigned int key = irq_lock();
 
-	/* Getting DMA status to tell if channel is busy or not set up */
-	struct dma_status status;
-
-	ret = dma_get_status(config->tx_dma.dev, config->tx_dma.channel, &status);
-
-	if (ret < 0) {
-		irq_unlock(key);
-		return ret;
-	}
-
 	/* There is an ongoing transfer */
-	if (status.busy) {
+	if (data->tx_data.xfer_len != 0) {
 		irq_unlock(key);
 		return -EBUSY;
 	}
@@ -656,17 +646,8 @@ static int mcux_flexcomm_uart_rx_enable(const struct device *dev, uint8_t *buf,
 		return -ENODEV;
 	}
 
-	/* Getting DMA status to tell if channel is busy or not set up */
-	struct dma_status status;
-
-	ret = dma_get_status(config->rx_dma.dev, config->rx_dma.channel, &status);
-
-	if (ret < 0) {
-		return ret;
-	}
-
-	/* There is an ongoing transfer */
-	if (status.busy) {
+	/* Receiving is enabled or still being disabled */
+	if (data->rx_data.xfer_len != 0) {
 		return -EBUSY;
 	}
 
