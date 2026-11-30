@@ -4,10 +4,11 @@
 config SOC_FAMILY_ESPRESSIF_ENABLE_APPCPU
 	bool
 	default y
-	depends on (IPM || MBOX)
+	depends on ESP32_SOFT_IPM || MBOX_ESP32
 	depends on SOC_SERIES_ESP32 || SOC_SERIES_ESP32S3
 	help
-	  This hidden configuration lets PROCPU core to map and start APPCPU whenever IPM is enabled.
+	  This hidden configuration lets PROCPU core to map and start APPCPU whenever
+	  the ESP32 IPM or MBOX driver is enabled.
 
 config SOC_FAMILY_ESPRESSIF_APPCPU_TARGET
 	bool
