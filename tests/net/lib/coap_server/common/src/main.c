@@ -533,6 +533,7 @@ static void wait_for_service(const struct coap_service *service, int running)
 
 #define PENDING_ACK_TIMEOUT_MS 100U
 #define PENDING_RECV_TIMEOUT_MS 1000
+#define NO_REPLY_TIMEOUT_MS 300
 
 static const struct net_sockaddr_in6 service_A_addr = {
 	.sin6_family = NET_AF_INET6,
@@ -654,6 +655,24 @@ static bool message_received(int sock, uint8_t type, uint16_t id)
 	}
 
 	return false;
+}
+
+/* Whether any message arrives on the socket in a short while. */
+static bool any_message_received(int sock)
+{
+	struct zsock_pollfd pfd = {
+		.fd = sock,
+		.events = ZSOCK_POLLIN,
+	};
+	uint8_t buf[64];
+
+	if (zsock_poll(&pfd, 1, NO_REPLY_TIMEOUT_MS) != 1) {
+		return false;
+	}
+
+	(void)zsock_recv(sock, buf, sizeof(buf), 0);
+
+	return true;
 }
 
 /* RFC 7252, section 4.4: an Acknowledgment or Reset matches a Confirmable
@@ -792,6 +811,45 @@ ZTEST(coap_service, test_invalid_ack_or_reset_ignored)
 		      "the Reset did not stop the retransmissions");
 	zexpect_equal(observe_resource_0(&recipient_addr, 1U), -ENOENT,
 		      "the Reset did not remove the observer");
+}
+
+/* RFC 7252, section 4.2: a Confirmable message that is Empty (a CoAP ping),
+ * carries a response or has a code of a reserved class is rejected with a
+ * Reset. Section 4.3: a Non-confirmable one is ignored. A request with an
+ * unknown method is still a request and gets an error response.
+ */
+ZTEST(coap_service, test_non_request_rejected)
+{
+	static const uint8_t codes[] = {
+		COAP_CODE_EMPTY,
+		COAP_RESPONSE_CODE_CONTENT,
+		COAP_MAKE_RESPONSE_CODE(1, 0),
+		COAP_MAKE_RESPONSE_CODE(7, 0),
+	};
+	struct net_sockaddr_in6 client_addr;
+	int client;
+	uint16_t id;
+
+	wait_for_service(&service_A, 1);
+	zassert_equal(coap_service_is_running(&service_A), 1);
+
+	client = open_client(&client_addr);
+
+	ARRAY_FOR_EACH_PTR(codes, code) {
+		id = coap_next_id();
+		send_header_only(client, COAP_TYPE_CON, *code, id);
+		zexpect_true(message_received(client, COAP_TYPE_RESET, id),
+			     "no Reset for a Confirmable message with code 0x%02x", *code);
+
+		send_header_only(client, COAP_TYPE_NON_CON, *code, coap_next_id());
+		zexpect_false(any_message_received(client),
+			      "a Non-confirmable message with code 0x%02x got a reply", *code);
+	}
+
+	id = coap_next_id();
+	send_header_only(client, COAP_TYPE_CON, 0x1f, id);
+	zexpect_true(message_received(client, COAP_TYPE_ACK, id),
+		     "a request with an unknown method got no error response");
 }
 
 #ifdef CONFIG_NET_SOCKETS_ENABLE_DTLS
