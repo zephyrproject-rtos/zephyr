@@ -1225,7 +1225,8 @@ static void probe_cb(enum dns_resolve_status status,
 		return;
 	}
 
-	if (status != DNS_EAI_ALLDONE && status != DNS_EAI_CANCELED) {
+	if (status != DNS_EAI_ALLDONE && status != DNS_EAI_CANCELED &&
+	    status != DNS_EAI_SYSTEM) {
 		return;
 	}
 
