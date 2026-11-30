@@ -101,6 +101,11 @@
 /** UART control register offset in CLKCTL_PER_SLV */
 #define ALIF_UART_CTRL_REG		0x08U
 
+/** CAN control register offset in CLKCTL_PER_SLV */
+#define ALIF_CAN_CTRL_REG		0x0CU
+#define ALIF_CAN0_CTRL_CKDIV_MASK	BIT_MASK(8U)
+#define ALIF_CAN0_CTRL_CKDIV_POS	0U
+
 /** I2C0 control register offset in CLKCTL_PER_SLV */
 #define ALIF_I2C0_CTRL_REG		0x50U
 /** I2C1 control register offset in CLKCTL_PER_SLV */
@@ -294,6 +299,26 @@
 /** MIPI bypass clock (800MHz) */
 #define ALIF_MIPI_BYPASS_CLK_PLL1        \
 	ALIF_CLK_CFG(CLKCTL_PER_MST, MIPI_CKEN, 12U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_PLL_CLK1)
+
+/** @} */
+
+/**
+ * @name CAN clocks
+ *
+ * Ensemble SoCs have one CAN controller.
+ * CAN_CTRL enable is bit 12 and the source select is bit 16. Source 0
+ * is the 38.4 MHz HFOSC and source 1 is the 160 MHz clock. The output
+ * divider is the 8-bit field at bits [7:0], programmed with set_rate().
+ *
+ * @{
+ */
+
+/** CAN0 clock sourced from the 38.4 MHz HFOSC */
+#define ALIF_CAN0_HFOSC_CLK       \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, CAN_CTRL, 12U, 1U, 0U, 1U, 16U, ALIF_PARENT_CLK_HFOSC)
+/** CAN0 clock sourced from the 160 MHz clock */
+#define ALIF_CAN0_PERIPH_CLK      \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, CAN_CTRL, 12U, 1U, 1U, 1U, 16U, ALIF_PARENT_CLK_PERIPH)
 
 /** @} */
 
