@@ -139,6 +139,17 @@
 			clock-source = <ADI_MAX32_PRPH_CLK_SRC_PCLK>;
 			prescaler = <1>;
 			status = "disabled";
+
+			counter {
+				compatible = "adi,max32-counter";
+				status = "disabled";
+			};
+
+			pwm {
+				compatible = "adi,max32-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
 		};
 
 		timer5: timer@40015000 {
@@ -149,6 +160,17 @@
 			clock-source = <ADI_MAX32_PRPH_CLK_SRC_PCLK>;
 			prescaler = <1>;
 			status = "disabled";
+
+			counter {
+				compatible = "adi,max32-counter";
+				status = "disabled";
+			};
+
+			pwm {
+				compatible = "adi,max32-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
 		};
 
 		dma0: dma@40028000 {
