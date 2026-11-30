@@ -80,7 +80,7 @@ struct input_virtio_data {
 	uint16_t screen_res[2];
 };
 
-static int input_virtio_queue_buf(const struct device *dev, struct input_virtio_buf *buf);
+static int input_virtio_add_buf(const struct device *dev, struct input_virtio_buf *buf);
 
 static void input_virtio_flush_pending(const struct device *dev, bool sync)
 {
@@ -134,43 +134,38 @@ static void input_virtio_recv_cb(void *opaque, uint32_t used_len)
 {
 	struct input_virtio_buf *buf = opaque;
 	const struct device *dev = buf->dev;
+	const struct input_virtio_config *cfg = dev->config;
 
 	if (used_len == sizeof(buf->evt)) {
 		input_virtio_process(dev, &buf->evt);
 	}
 
-	if (input_virtio_queue_buf(dev, buf) != 0) {
+	if (input_virtio_add_buf(dev, buf) != 0) {
 		LOG_ERR("failed to requeue event buffer");
-	}
-}
-
-static int input_virtio_queue_buf(const struct device *dev, struct input_virtio_buf *buf)
-{
-	const struct input_virtio_config *cfg = dev->config;
-	struct input_virtio_data *data = dev->data;
-	struct virtq_buf vbuf[] = {{.addr = &buf->evt, .len = sizeof(buf->evt)}};
-	int ret;
-
-	ret = virtq_add_buffer_chain(data->vq, vbuf, 1, 0, input_virtio_recv_cb, buf,
-				     K_NO_WAIT);
-	if (ret != 0) {
-		return ret;
+		return;
 	}
 
 	virtio_notify_virtqueue(cfg->vdev, VIRTIO_INPUT_EVENTQ_IDX);
+}
 
-	return 0;
+static int input_virtio_add_buf(const struct device *dev, struct input_virtio_buf *buf)
+{
+	struct input_virtio_data *data = dev->data;
+	struct virtq_buf vbuf[] = {{.addr = &buf->evt, .len = sizeof(buf->evt)}};
+
+	return virtq_add_buffer_chain(data->vq, vbuf, 1U, 0U, input_virtio_recv_cb, buf, K_NO_WAIT);
 }
 
 static uint16_t input_virtio_enum_queues_cb(uint16_t q_index, uint16_t q_size_max, void *unused)
 {
 	ARG_UNUSED(unused);
 
-	if (q_index == VIRTIO_INPUT_EVENTQ_IDX) {
-		return min(CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT, q_size_max);
+	if (q_index != VIRTIO_INPUT_EVENTQ_IDX || q_size_max == 0U) {
+		return 0U;
 	}
 
-	return 0;
+	return min((uint16_t)NHPOT(CONFIG_INPUT_VIRTIO_EVENT_BUF_COUNT),
+		   (uint16_t)BIT(LOG2(q_size_max)));
 }
 
 static void input_virtio_setup_abs_scaling(const struct device *dev)
@@ -225,7 +220,13 @@ static int input_virtio_init(const struct device *dev)
 {
 	const struct input_virtio_config *cfg = dev->config;
 	struct input_virtio_data *data = dev->data;
+	size_t buf_count;
 	int ret;
+
+	if (!device_is_ready(cfg->vdev)) {
+		LOG_ERR_DEVICE_NOT_READY(cfg->vdev);
+		return -ENODEV;
+	}
 
 	ret = virtio_commit_feature_bits(cfg->vdev);
 	if (ret != 0) {
@@ -241,22 +242,29 @@ static int input_virtio_init(const struct device *dev)
 	}
 
 	data->vq = virtio_get_virtqueue(cfg->vdev, VIRTIO_INPUT_EVENTQ_IDX);
-	if (data->vq == NULL) {
-		LOG_ERR("failed to get virtqueue %d", VIRTIO_INPUT_EVENTQ_IDX);
+	if (data->vq == NULL || data->vq->num == 0U) {
+		LOG_ERR("event virtqueue unavailable");
 		return -ENODEV;
 	}
 
-	virtio_finalize_init(cfg->vdev);
+	buf_count = min(ARRAY_SIZE(data->bufs), (size_t)data->vq->num);
+	if (buf_count < ARRAY_SIZE(data->bufs)) {
+		LOG_WRN("capping event buffers from %zu to virtqueue size %zu",
+			ARRAY_SIZE(data->bufs), buf_count);
+	}
 
-	for (int i = 0; i < ARRAY_SIZE(data->bufs); i++) {
+	for (size_t i = 0U; i < buf_count; i++) {
 		data->bufs[i].dev = dev;
 
-		ret = input_virtio_queue_buf(dev, &data->bufs[i]);
+		ret = input_virtio_add_buf(dev, &data->bufs[i]);
 		if (ret != 0) {
-			LOG_ERR("failed to queue event buffer %d: %d", i, ret);
+			LOG_ERR("failed to queue event buffer %zu: %d", i, ret);
 			return ret;
 		}
 	}
+
+	virtio_finalize_init(cfg->vdev);
+	virtio_notify_virtqueue(cfg->vdev, VIRTIO_INPUT_EVENTQ_IDX);
 
 	return 0;
 }
