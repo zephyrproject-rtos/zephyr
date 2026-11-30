@@ -334,8 +334,8 @@ static uint32_t mem_manage_fault(struct arch_esf *esf, int from_hard_fault, bool
 	}
 #endif /* CONFIG_ARMV7_M_ARMV8_M_FP */
 
-	/* clear MMFSR sticky bits */
-	SCB->CFSR |= SCB_CFSR_MEMFAULTSR_Msk;
+	/* clear MMFSR sticky bits (write-one-to-clear, leave other fault status untouched) */
+	SCB->CFSR = SCB_CFSR_MEMFAULTSR_Msk;
 
 	/* Assess whether system shall ignore/recover from this MPU fault. */
 	*recoverable = memory_fault_recoverable(esf, true);
@@ -492,8 +492,8 @@ static int bus_fault(struct arch_esf *esf, int from_hard_fault, bool *recoverabl
 	}
 #endif /* defined(CONFIG_ARM_MPU) && defined(CONFIG_CPU_HAS_NXP_SYSMPU) */
 
-	/* clear BFSR sticky bits */
-	SCB->CFSR |= SCB_CFSR_BUSFAULTSR_Msk;
+	/* clear BFSR sticky bits (write-one-to-clear, leave other fault status untouched) */
+	SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
 
 	*recoverable = memory_fault_recoverable(esf, true);
 
@@ -556,8 +556,8 @@ static uint32_t usage_fault(const struct arch_esf *esf)
 		PR_FAULT_INFO("  Attempt to execute undefined instruction");
 	}
 
-	/* clear UFSR sticky bits */
-	SCB->CFSR |= SCB_CFSR_USGFAULTSR_Msk;
+	/* clear UFSR sticky bits (write-one-to-clear, leave other fault status untouched) */
+	SCB->CFSR = SCB_CFSR_USGFAULTSR_Msk;
 
 	return reason;
 }
