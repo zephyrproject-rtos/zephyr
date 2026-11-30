@@ -1417,7 +1417,9 @@ isr_rx_next_subevent:
 
 		start_us = hcto;
 		hcto = radio_tmr_start_us(0U, start_us);
-		LL_ASSERT_ERR(hcto == (start_us + 1U));
+		if (hcto != (start_us + 1U)) {
+			goto isr_rx_start_late;
+		}
 
 		/* Add 8 us * subevents so far, as radio was setup to listen
 		 * 4 us early and subevents could have a 4 us drift each until
@@ -1434,7 +1436,9 @@ isr_rx_next_subevent:
 
 		start_us = hcto;
 		hcto = radio_tmr_start_us(0U, start_us);
-		LL_ASSERT_ERR(hcto == (start_us + 1U));
+		if (hcto != (start_us + 1U)) {
+			goto isr_rx_start_late;
+		}
 
 		hcto += ((EVENT_JITTER_US + EVENT_TICKER_RES_MARGIN_US +
 			  lll->window_widening_event_us) << 1) +
@@ -1489,6 +1493,15 @@ isr_rx_next_subevent:
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR) && (trx_done != 0U)) {
 		lll_prof_send();
 	}
+
+	return;
+
+isr_rx_start_late:
+	/* The radio could not be started at the subevent start, which has already passed. Close
+	 * the BIG event; its remaining subevents are not received.
+	 */
+	radio_isr_set(isr_done, param);
+	radio_disable();
 }
 
 static void isr_rx_done(void *param)
