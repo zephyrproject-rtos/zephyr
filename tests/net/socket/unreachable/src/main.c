@@ -335,6 +335,23 @@ static struct net_if *vlan_iface_get(void)
 	return vlan_iface;
 }
 
+ZTEST(net_socket_unreachable, test_udp_reconnect_keeps_vlan_iface)
+{
+	static const struct net_in_addr peer_addr = {{{203, 0, 113, 4}}};
+	struct net_if *vlan_iface = vlan_iface_get();
+	struct net_sockaddr_in peer;
+	int sock = udp_socket();
+
+	net_if_ipv4_set_gw(vlan_iface, net_ipv4_unspecified_address());
+	make_peer(&peer, &peer_addr);
+	zexpect_ok(zsock_connect(sock, (struct net_sockaddr *)&peer, sizeof(peer)));
+	make_peer(&peer, &remote_addr);
+	zexpect_equal(zsock_connect(sock, (struct net_sockaddr *)&peer, sizeof(peer)), -1);
+	zexpect_equal(errno, ENETUNREACH);
+	zexpect_equal(zsock_send(sock, "x", 1, 0), 1, "Lost the route to the VLAN peer");
+	zexpect_ok(zsock_close(sock));
+}
+
 /* A VLAN interface hands its packets to the Ethernet interface it is attached
  * to, which here has a /32 address and no gateway. They are sent by what the
  * VLAN interface has for a next hop, not by what the Ethernet interface has.
