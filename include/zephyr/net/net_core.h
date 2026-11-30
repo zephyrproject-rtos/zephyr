@@ -40,7 +40,7 @@ extern "C" {
  * @brief Network core library
  * @defgroup net_core Network Core Library
  * @since 1.0
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup networking
  * @{
  */
@@ -202,10 +202,10 @@ struct net_l3_register {
 #define NET_L3_REGISTER(_l2_type, _name, _ptype, _handler)		\
 	static const STRUCT_SECTION_ITERABLE(net_l3_register,		\
 				    NET_L3_GET_NAME(_name, _ptype)) = { \
-		.ptype = _ptype,					\
-		.handler = _handler,					\
 		.name = STRINGIFY(_name),				\
 		.l2 = _l2_type,						\
+		.handler = _handler,					\
+		.ptype = _ptype,					\
 	};
 
 /* @endcond */
