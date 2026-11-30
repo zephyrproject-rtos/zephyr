@@ -116,6 +116,9 @@ tests:
       - SHIELD=tcan4550evm
     platform_allow:
       - frdm_k64f
+  drivers.can.build_all.xilinx_canfd:
+    platform_allow:
+      - versalnet_rpu
   drivers.can.build_all.xmc4xxx:
     platform_allow:
       - xmc47_relax_kit
