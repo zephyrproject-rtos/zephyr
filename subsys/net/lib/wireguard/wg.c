@@ -268,6 +268,27 @@ static bool should_destroy_keypair(struct wg_keypair *keypair)
 	return false;
 }
 
+/* keypair->expires is REJECT_AFTER_TIME after the keypair was created, so
+ * the keypair is REKEY_AFTER_TIME old once at most
+ * REJECT_AFTER_TIME - REKEY_AFTER_TIME of it remains.
+ */
+static bool should_rekey_keypair(struct wg_keypair *keypair)
+{
+	uint32_t remaining_sec;
+
+	if (keypair->sending_counter >= REKEY_AFTER_MESSAGES) {
+		return true;
+	}
+
+	if (!keypair->is_initiator) {
+		return false;
+	}
+
+	remaining_sec = k_ticks_to_sec_floor32(sys_timepoint_timeout(keypair->expires).ticks);
+
+	return remaining_sec <= (REJECT_AFTER_TIME - REKEY_AFTER_TIME);
+}
+
 static bool should_send_keepalive(struct wg_peer *peer)
 {
 	if (peer->passive_keepalive &&
@@ -1445,9 +1466,7 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 	}
 
 	/* Rekey if needed */
-	if (keypair->sending_counter >= REKEY_AFTER_MESSAGES) {
-		peer->send_handshake = true;
-	} else if (keypair->is_initiator && sys_timepoint_expired(keypair->expires)) {
+	if (should_rekey_keypair(keypair)) {
 		peer->send_handshake = true;
 	}
 

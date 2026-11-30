@@ -1413,15 +1413,8 @@ ZTESTABLE_STATIC int wg_process_data_message(struct wg_iface_context *ctx,
 	keypair_update(peer, keypair);
 
 	/* Check to see if we should rekey */
-	if (keypair->sending_counter >= REKEY_AFTER_MESSAGES) {
+	if (should_rekey_keypair(keypair)) {
 		peer->send_handshake = true;
-	} else if (keypair->is_initiator) {
-		uint32_t remaining_sec =
-			k_ticks_to_sec_floor32(sys_timepoint_timeout(keypair->expires).ticks);
-
-		if (remaining_sec <= (REJECT_AFTER_TIME - REKEY_AFTER_TIME)) {
-			peer->send_handshake = true;
-		}
 	}
 
 	/* A 16-byte payload decrypts to an empty plaintext, i.e. this is a
