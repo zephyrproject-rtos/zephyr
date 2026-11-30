@@ -20,8 +20,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
-/* drivers/flash/flash_stm32.h */
-#include <flash/flash_stm32.h>
+#include <stm32_flash_shared.h>
 
 #define DT_DRV_COMPAT st_stm32_nvm_otp
 
