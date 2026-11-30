@@ -10614,6 +10614,220 @@ ZTEST(net_socket_quic, test_557_close_frame_before_handshake_is_transport_close)
 			  "Converted close mismatch");
 }
 
+ZTEST(net_socket_quic, test_564_connection_close_levels)
+{
+	static const struct {
+		bool initial;
+		bool handshake;
+		bool application;
+		bool confirmed;
+		size_t count;
+		enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX];
+	} cases[] = {
+		/* Only the Initial keys */
+		{ true, false, false, false, 1, { QUIC_SECRET_LEVEL_INITIAL } },
+		/* A server before confirmation, with all keys */
+		{ true, true, true, false, 3,
+		  { QUIC_SECRET_LEVEL_APPLICATION, QUIC_SECRET_LEVEL_HANDSHAKE,
+		    QUIC_SECRET_LEVEL_INITIAL } },
+		/* A client before confirmation, Initial keys discarded */
+		{ false, true, true, false, 2,
+		  { QUIC_SECRET_LEVEL_APPLICATION, QUIC_SECRET_LEVEL_HANDSHAKE } },
+		/* Confirmed: 1-RTT only, even with lower keys still there */
+		{ true, true, true, true, 1, { QUIC_SECRET_LEVEL_APPLICATION } },
+		/* No keys at all */
+		{ false, false, false, false, 0, { 0 } },
+	};
+
+	/* RFC 9000 ch. 10.2.3: 1-RTT only after confirmation, before it also
+	 * Handshake and Initial.
+	 */
+	ARRAY_FOR_EACH(cases, i) {
+		struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+		enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX];
+		size_t count;
+
+		ep->crypto.initial.initialized = cases[i].initial;
+		ep->crypto.handshake.initialized = cases[i].handshake;
+		ep->crypto.application.initialized = cases[i].application;
+		ep->handshake_confirmed = cases[i].confirmed;
+
+		count = quic_close_levels(ep, levels);
+		zexpect_equal(count, cases[i].count, "Case %zu: %zu levels, expected %zu", i,
+			      count, cases[i].count);
+
+		for (size_t j = 0; j < MIN(count, cases[i].count); j++) {
+			zexpect_equal(levels[j], cases[i].levels[j],
+				      "Case %zu: level %zu is %d, expected %d", i, j, levels[j],
+				      cases[i].levels[j]);
+		}
+	}
+}
+
+ZTEST(net_socket_quic, test_576_connection_close_sent_at_each_level)
+{
+	static const uint8_t secret[32] = {
+		0x5e, 0x21, 0x9a, 0x0c, 0x73, 0xd4, 0x18, 0xb6,
+		0x2f, 0x8e, 0x45, 0xc1, 0x97, 0x3a, 0x6d, 0xf0,
+		0x0b, 0x64, 0xe8, 0x52, 0xaf, 0x1d, 0x39, 0xc7,
+		0x80, 0x4c, 0xd2, 0x16, 0x6b, 0xfe, 0x27, 0x93,
+	};
+	static const struct {
+		bool is_server;
+		bool initial;
+		bool confirmed;
+		uint32_t app_tx;
+		uint32_t handshake_tx;
+		uint32_t initial_tx;
+	} cases[] = {
+		/* A client that has sent a Handshake packet: no Initial keys */
+		{ false, false, false, 1, 1, 0 },
+		/* A client that has not sent a Handshake packet yet: the close
+		 * at the Handshake level discards the Initial keys
+		 */
+		{ false, true, false, 1, 1, 0 },
+		/* A server before confirmation */
+		{ true, true, false, 1, 1, 1 },
+		/* After confirmation, 1-RTT only */
+		{ true, true, true, 1, 0, 0 },
+	};
+	struct net_sockaddr_in local = {
+		.sin_family = NET_AF_INET,
+		.sin_addr = { { { 127, 0, 0, 1 } } },
+	};
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(54431),
+		.sin_addr = { { { 127, 0, 0, 1 } } },
+	};
+
+	/* RFC 9000 ch. 10.2.3: before confirmation a close goes in both
+	 * Handshake and 1-RTT packets, from a server also in an Initial
+	 * packet; after it in a 1-RTT packet only.
+	 */
+	ARRAY_FOR_EACH(cases, i) {
+		struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+		struct quic_crypto_context *levels[] = {
+			&ep->crypto.application, &ep->crypto.handshake, &ep->crypto.initial,
+		};
+		int ret;
+
+		ep->is_server = cases[i].is_server;
+		ep->handshake_confirmed = cases[i].confirmed;
+		memcpy(&ep->remote_addr, &remote, sizeof(remote));
+		ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+		zassert_true(ep->sock >= 0, "Cannot create a socket (%d)", errno);
+		ret = zsock_bind(ep->sock, (struct net_sockaddr *)&local, sizeof(local));
+		zassert_ok(ret, "Cannot bind the socket (%d)", -errno);
+
+		ARRAY_FOR_EACH(levels, j) {
+			if (levels[j] == &ep->crypto.initial && !cases[i].initial) {
+				ep->crypto.initial.discarded = true;
+				continue;
+			}
+
+			zassert_true(quic_setup_ciphers_ex(&levels[j]->tx, PSA_ALG_SHA_256,
+							   QUIC_CIPHER_AES_128_GCM, secret,
+							   sizeof(secret)),
+				     "Case %zu: cannot set up TX ciphers", i);
+			levels[j]->initialized = true;
+		}
+
+		ret = quic_endpoint_send_close(ep, QUIC_FRAME_TYPE_CONNECTION_CLOSE_TRANSPORT,
+					       QUIC_ERROR_NO_ERROR, 0, NULL);
+		zexpect_ok(ret, "Case %zu: close failed (%d)", i, ret);
+
+		zexpect_equal(ep->stats.valid_tx, cases[i].app_tx,
+			      "Case %zu: %u 1-RTT packets, expected %u", i, ep->stats.valid_tx,
+			      cases[i].app_tx);
+		zexpect_equal(ep->stats.handshake_resp_tx, cases[i].handshake_tx,
+			      "Case %zu: %u Handshake packets, expected %u", i,
+			      ep->stats.handshake_resp_tx, cases[i].handshake_tx);
+		zexpect_equal(ep->stats.handshake_init_tx, cases[i].initial_tx,
+			      "Case %zu: %u Initial packets, expected %u", i,
+			      ep->stats.handshake_init_tx, cases[i].initial_tx);
+		zexpect_equal(ep->stats.drop_tx, 0, "Case %zu: %u packets dropped", i,
+			      ep->stats.drop_tx);
+
+		ARRAY_FOR_EACH(levels, j) {
+			quic_test_destroy_ciphers(&levels[j]->tx);
+		}
+
+		zsock_close(ep->sock);
+		ep->sock = -1;
+	}
+
+	k_work_cancel_delayable(&test_ep_a.recovery.pto_work);
+}
+
+static void discard_handshake_keys_thread(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	quic_endpoint_discard_keys(p1, QUIC_SECRET_LEVEL_HANDSHAKE);
+}
+
+ZTEST(net_socket_quic, test_581_key_discard_waits_for_a_send)
+{
+	static const uint8_t secret[32] = {
+		0x3c, 0x91, 0x0e, 0x6a, 0xd7, 0x25, 0xb8, 0x4f,
+		0x72, 0x1d, 0xe3, 0x58, 0xa6, 0x0b, 0xc4, 0x39,
+		0x8d, 0x60, 0xf2, 0x17, 0x4b, 0xae, 0x05, 0xd9,
+		0x26, 0x7e, 0x93, 0xc1, 0x5a, 0x0f, 0xb4, 0x68,
+	};
+	static const uint8_t header[] = { 0xe0, 0x00, 0x00, 0x00, 0x01 };
+	static const uint8_t payload[] = { QUIC_FRAME_TYPE_CONNECTION_CLOSE_TRANSPORT, 0, 0, 0 };
+	static struct k_thread discard_thread_data;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	uint8_t ciphertext[sizeof(payload) + QUIC_AEAD_TAG_LEN];
+	size_t ciphertext_len;
+	k_tid_t tid;
+	int ret;
+
+	static K_THREAD_STACK_DEFINE(discard_thread_stack, TX_STRESS_THREAD_STACK);
+
+	zassert_true(quic_setup_ciphers_ex(&ep->crypto.handshake.tx, PSA_ALG_SHA_256,
+					   QUIC_CIPHER_AES_128_GCM, secret, sizeof(secret)),
+		     "Cannot set up TX ciphers");
+	ep->crypto.handshake.initialized = true;
+
+	/* A send checks that the keys of its level are there and encrypts
+	 * with them under send_lock, here from the test thread. The RX
+	 * thread discarding those keys in the meantime has to wait until the
+	 * send is done.
+	 */
+	k_mutex_lock(&ep->send_lock, K_FOREVER);
+	zassert_false(ep->crypto.handshake.discarded, "Handshake keys discarded already");
+	zassert_true(ep->crypto.handshake.initialized, "No Handshake keys");
+
+	tid = k_thread_create(&discard_thread_data, discard_thread_stack,
+			      K_THREAD_STACK_SIZEOF(discard_thread_stack),
+			      discard_handshake_keys_thread, ep, NULL, NULL,
+			      K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+
+	/* Let the discarding thread run as far as it can */
+	k_msleep(100);
+
+	zexpect_false(ep->crypto.handshake.discarded,
+		      "Handshake keys discarded while a send held send_lock");
+	ret = quic_encrypt_payload(&ep->crypto.handshake.tx.pp, 0, header, sizeof(header),
+				   payload, sizeof(payload), ciphertext, sizeof(ciphertext),
+				   &ciphertext_len);
+	zexpect_ok(ret, "Cannot encrypt with keys checked under send_lock (%d)", ret);
+
+	k_mutex_unlock(&ep->send_lock);
+
+	ret = k_thread_join(tid, K_MSEC(5000));
+	zassert_ok(ret, "Discarding thread did not finish (%d)", ret);
+
+	zexpect_true(ep->crypto.handshake.discarded, "Handshake keys not discarded");
+	zexpect_false(ep->crypto.handshake.tx.pp.initialized, "Handshake key not destroyed");
+
+	quic_test_destroy_ciphers(&ep->crypto.handshake.tx);
+	k_work_cancel_delayable(&ep->recovery.pto_work);
+}
+
 /* Wait for a CONNECTION_CLOSE from the peer and read it */
 static void wait_for_peer_close(int fd, struct quic_peer_close *close)
 {
