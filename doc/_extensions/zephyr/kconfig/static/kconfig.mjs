@@ -10,11 +10,14 @@ let zephyr_version;
 
 /* search state */
 let db;
+let scopes = [];
+let urlQuery = '';
 let searchOffset;
 let maxResults = RESULTS_PER_PAGE_OPTIONS[0];
 
 /* elements */
 let input;
+let scopeList;
 let searchTools;
 let summaryText;
 let results;
@@ -329,16 +332,166 @@ function renderKconfigEntry(entry) {
     return container;
 }
 
+/**
+ * Split a query into scopes and search terms.
+ *
+ * A scope restricts the search to the options below a ``path:<prefix>``, in a
+ * ``menu:<menu path>`` or of a ``module:<name>``, or excludes them when prefixed with ``-``.
+ * A value that contains spaces is enclosed in double quotes.
+ *
+ * @param {String} value Query.
+ * @returns {Object} Scopes and search terms of the query.
+ */
+function parseQuery(value) {
+    const query = { scopes: [], terms: [] };
+    const tokens = /(-?)(path|menu|module):(?:"((?:[^"\\]|\\.)*)"|([^\s"]\S*))|\S+/g;
+
+    for (const [token, exclude, kind, quoted, bare] of value.matchAll(tokens)) {
+        const scopeValue = quoted !== undefined ? quoted.replace(/\\(.)/g, '$1') : bare;
+
+        if (scopeValue) {
+            query.scopes.push({ kind: kind, value: scopeValue, exclude: exclude === '-' });
+        } else {
+            query.terms.push(token);
+        }
+    }
+
+    return query;
+}
+
+/**
+ * Format a query as a string that parseQuery() can read back.
+ * @param {Object} query Scopes and search terms.
+ * @returns {String} Query.
+ */
+function serializeQuery(query) {
+    return query.scopes.map(scope => {
+        let value = scope.value;
+        if (/[\s"]/.test(value)) {
+            value = '"' + value.replace(/(["\\])/g, '\\$1') + '"';
+        }
+
+        return (scope.exclude ? '-' : '') + scope.kind + ':' + value;
+    }).concat(query.terms).join(' ');
+}
+
+/**
+ * Get the query to search: the selected scopes and the content of the input.
+ * @returns {Object} Scopes, search terms and string value of the query.
+ */
+function getQuery() {
+    const typed = parseQuery(input.value);
+    const query = { scopes: scopes.concat(typed.scopes), terms: typed.terms };
+    query.value = serializeQuery(query);
+
+    return query;
+}
+
+/**
+ * Set the query to search.
+ * @param {String} value Query.
+ */
+function setQuery(value) {
+    const query = parseQuery(value);
+
+    scopes = query.scopes;
+    input.value = query.terms.join(' ');
+    renderScopes();
+}
+
+/** Move the scopes typed in the input to the selected scopes. */
+function selectTypedScopes() {
+    const typed = parseQuery(input.value);
+    if (typed.scopes.length === 0) {
+        return;
+    }
+
+    const separator = typed.terms.length > 0 && /\s$/.test(input.value) ? ' ' : '';
+
+    scopes.push(...typed.scopes);
+    input.value = typed.terms.join(' ') + separator;
+    renderScopes();
+}
+
+/**
+ * Remove a selected scope and search again.
+ * @param {number} index Index of the scope.
+ */
+function removeScope(index) {
+    scopes.splice(index, 1);
+    renderScopes();
+
+    searchOffset = 0;
+    doSearch();
+}
+
+/** Render the selected scopes. */
+function renderScopes() {
+    scopeList.replaceChildren();
+
+    scopes.forEach((scope, index) => {
+        const item = document.createElement('span');
+        item.className = 'scope';
+        scopeList.appendChild(item);
+
+        const kind = document.createElement('span');
+        kind.className = 'scope-kind';
+        kind.textContent = (scope.exclude ? 'not ' : '') + scope.kind;
+        item.appendChild(kind);
+
+        const value = document.createElement('span');
+        value.className = 'scope-value';
+        value.textContent = scope.value;
+        item.appendChild(value);
+
+        const remove = document.createElement('button');
+        remove.title = 'Remove';
+        remove.textContent = '\u00d7';
+        remove.onclick = () => removeScope(index);
+        item.appendChild(remove);
+    });
+}
+
+/**
+ * Check if a Kconfig entry is in a scope.
+ * @param {Object} entry Kconfig entry.
+ * @param {Object} scope Scope.
+ * @returns {boolean} Whether the entry is in the scope.
+ */
+function inScope(entry, scope) {
+    if (scope.kind === 'path') {
+        return entry.filename.startsWith(scope.value);
+    }
+
+    if (scope.kind === 'menu') {
+        const menu = '(Top) > ' + scope.value;
+        return entry.menupath === menu || entry.menupath.startsWith(menu + ' > ');
+    }
+
+    return entry.module === scope.value;
+}
+
 /** Perform a search and display the results. */
 function doSearch() {
-    /* replace current state (to handle back button) */
+    const query = getQuery();
+
+    /* replace current state (to handle back button), with the query in the URL */
+    let url = window.location;
+    if (query.value !== urlQuery) {
+        url = window.location.pathname + window.location.search;
+        if (query.value) {
+            url += '#!' + encodeURI(query.value);
+        }
+        urlQuery = query.value;
+    }
+
     history.replaceState({
-        value: input.value,
+        value: query.value,
         searchOffset: searchOffset
-    }, '', window.location);
+    }, '', url);
 
     /* nothing to search for */
-    if (!input.value) {
+    if (!query.value) {
         results.replaceChildren();
         navigation.style.visibility = 'hidden';
         searchTools.style.visibility = 'hidden';
@@ -346,11 +499,16 @@ function doSearch() {
     }
 
     /* perform search */
-    const regexes = input.value.trim().split(/\s+/).map(
+    const regexes = query.terms.map(
         element => new RegExp(element.toLowerCase())
     );
+    const included = query.scopes.filter(scope => !scope.exclude);
+    const excluded = query.scopes.filter(scope => scope.exclude);
 
-    const scoredResults = db.map(entry => {
+    const scoredResults = db.filter(entry =>
+        included.every(scope => inScope(entry, scope)) &&
+        !excluded.some(scope => inScope(entry, scope))
+    ).map(entry => {
         let nameMatches = 0;
         let promptMatches = 0;
         const name = entry.name.toLowerCase();
@@ -378,6 +536,14 @@ function doSearch() {
         return { entry, score };
     }).filter(result => result !== null)
       .sort((a, b) => b.score - a.score);
+
+    /* without search terms, follow the order of the Kconfig files */
+    if (regexes.length === 0) {
+        scoredResults.sort((a, b) =>
+            (a.entry.filename > b.entry.filename) - (a.entry.filename < b.entry.filename) ||
+            a.entry.linenr - b.entry.linenr
+        );
+    }
 
     const count = scoredResults.length;
     const searchResults = scoredResults.slice(searchOffset, searchOffset + maxResults)
@@ -411,11 +577,17 @@ function doSearchFromURL() {
     }
 
     const option = decodeURIComponent(rawOption);
-    if (option.startsWith('!')) {
-        input.value = option.substring(1);
-    } else {
-        input.value = '^' + option + '$';
+    const value = serializeQuery(
+        parseQuery(option.startsWith('!') ? option.substring(1) : '^' + option + '$')
+    );
+
+    /* nothing to do if the query was already restored from the history */
+    if (value === getQuery().value) {
+        return;
     }
+
+    urlQuery = value;
+    setQuery(value);
 
     searchOffset = 0;
     doSearch();
@@ -448,7 +620,7 @@ function setupKconfigSearch() {
         }
 
         const copyURL = window.location.protocol + '//' + window.location.host +
-        window.location.pathname + '#!' + input.value;
+        window.location.pathname + '#!' + getQuery().value;
 
         navigator.clipboard.writeText(encodeURI(copyURL));
     }
@@ -456,6 +628,11 @@ function setupKconfigSearch() {
 
     const copyLinkText = document.createTextNode('🔗');
     copyLinkButton.appendChild(copyLinkText);
+
+    /* create selected scopes container, in front of the input */
+    scopeList = document.createElement('span');
+    scopeList.className = 'search-scopes';
+    inputContainer.insertBefore(scopeList, input);
 
     /* create search tools container */
     searchTools = document.createElement('div');
@@ -560,8 +737,24 @@ function setupKconfigSearch() {
 
             /* install event listeners */
             input.addEventListener('input', () => {
+                if (/\s$/.test(input.value)) {
+                    selectTypedScopes();
+                }
+
                 searchOffset = 0;
                 doSearch();
+            });
+
+            input.addEventListener('change', selectTypedScopes);
+
+            input.addEventListener('keydown', (event) => {
+                if (event.key !== 'Backspace' || event.repeat || input.value) {
+                    return;
+                }
+
+                if (scopes.length > 0) {
+                    removeScope(scopes.length - 1);
+                }
             });
 
             /* install hash change listener (for links) */
@@ -573,7 +766,7 @@ function setupKconfigSearch() {
                     return;
                 }
 
-                input.value = event.state.value;
+                setQuery(event.state.value);
                 searchOffset = event.state.searchOffset;
                 doSearch();
             });
