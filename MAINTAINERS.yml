@@ -478,6 +478,7 @@ Antmicro platforms:
     - tgorochowik
   collaborators:
     - kgugala
+    - rosowskimik
   files:
     - boards/antmicro/
     - soc/antmicro/
