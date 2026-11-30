@@ -131,7 +131,7 @@ parse:
 	if (tkl > COAP_TOKEN_MAX_LEN) {
 		LOG_ERR("[RX/TCP] Invalid token length: %d", tkl);
 		client->recv_offset = 0;
-		return -EINVAL;
+		return -EBADMSG;
 	}
 
 	header_size = 1;
@@ -559,9 +559,6 @@ int coap_client_tcp_req(struct coap_client_tcp *client,
 
 	ret = send_request_tcp(client->fd, internal_req->request.data,
 			       internal_req->request.offset, 0);
-	if (ret < 0) {
-		ret = -errno;
-	}
 
 release:
 	if (ret < 0) {
@@ -760,7 +757,7 @@ static int handle_poll(void)
 					if (pkt_len == -EAGAIN) {
 						break;
 					}
-					cancel_requests_with(client, -EIO);
+					cancel_requests_with(client, pkt_len);
 					zsock_close(client->fd);
 					forget_connection(client);
 					break;
@@ -791,7 +788,7 @@ static int handle_poll(void)
 			zsock_close(client->fd);
 			forget_connection(client);
 		} else if (fds[i].revents & ZSOCK_POLLNVAL) {
-			cancel_requests_with(client, -EIO);
+			cancel_requests_with(client, -EBADF);
 			forget_connection(client);
 		} else {
 			/* Nothing went wrong */
@@ -820,7 +817,7 @@ static int recv_response_tcp(struct coap_client_tcp *client, struct coap_packet 
 	ret = coap_tcp_packet_parse(response, client->recv_buf, total_len, NULL, 0);
 	if (ret < 0) {
 		LOG_ERR("Invalid data received");
-		return ret;
+		return -EBADMSG;
 	}
 
 	return total_len;
@@ -1142,13 +1139,13 @@ static void cancel_requests_with(struct coap_client_tcp *client, int error)
 			report_callback_error(&client->requests[i], error);
 			release_internal_request(&client->requests[i]);
 		}
-		if (error == -EIO) {
+		if (error != -ECANCELED) {
 			reset_internal_request(&client->requests[i]);
 		}
 	}
 
 	/* Reset partial receive state on connection errors */
-	if (error == -EIO || error == -ECONNRESET) {
+	if (error != -ECANCELED) {
 		client->recv_offset = 0;
 	}
 
@@ -1268,9 +1265,10 @@ int coap_client_tcp_connect(struct coap_client_tcp *client,
 
 	ret = zsock_connect(client->fd, addr, addrlen);
 	if (ret < 0) {
+		ret = -errno;
 		zsock_close(client->fd);
 		client->fd = -1;
-		return -errno;
+		return ret;
 	}
 
 	/* Automatically send CSM to negotiate capabilities (best-effort) */
@@ -1299,6 +1297,9 @@ int coap_client_tcp_close(struct coap_client_tcp *client)
 
 	/* The receive thread may have dropped a connection that failed */
 	ret = (client->fd >= 0) ? zsock_close(client->fd) : 0;
+	if (ret < 0) {
+		ret = -errno;
+	}
 	forget_connection(client);
 
 	k_mutex_unlock(&client->lock);
@@ -1403,7 +1404,9 @@ int coap_client_tcp_release(struct coap_client_tcp *client,
 		return ret;
 	}
 
-	return send_request_tcp(client->fd, pkt.data, pkt.offset, 0);
+	ret = send_request_tcp(client->fd, pkt.data, pkt.offset, 0);
+
+	return (ret < 0) ? ret : 0;
 }
 
 void coap_client_tcp_set_event_cb(struct coap_client_tcp *client,
