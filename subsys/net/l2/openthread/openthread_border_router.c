@@ -335,6 +335,29 @@ NET_MGMT_REGISTER_EVENT_HANDLER(ot_ail_ipv4_address_events,
 				ail_ipv4_address_event_handler, NULL);
 #endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
 
+static void ail_mcast_filter_update(const struct net_in6_addr *addr, bool join)
+{
+#if defined(CONFIG_NET_L2_ETHERNET)
+	struct net_eth_addr mac_addr;
+
+	/* The group is only added to the OpenThread interface, so the receive
+	 * filter of the backbone interface has to be updated explicitly.
+	 * Otherwise inbound multicast for the group can be dropped by the
+	 * Ethernet controller before it is forwarded to the Thread network.
+	 */
+	net_eth_ipv6_mcast_to_mac_addr(addr, &mac_addr);
+
+	if (join) {
+		(void)net_eth_mcast_addr_add(ail_iface_ptr, &mac_addr);
+	} else {
+		(void)net_eth_mcast_addr_rm(ail_iface_ptr, &mac_addr);
+	}
+#else
+	ARG_UNUSED(addr);
+	ARG_UNUSED(join);
+#endif /* CONFIG_NET_L2_ETHERNET */
+}
+
 static void ot_bbr_multicast_listener_handler(void *context,
 					      otBackboneRouterMulticastListenerEvent event,
 					      const otIp6Address *address)
@@ -361,6 +384,8 @@ static void ot_bbr_multicast_listener_handler(void *context,
 				net_if_ipv6_maddr_join(ot_context->iface, mcast_addr);
 				net_if_mcast_monitor(ail_iface_ptr, &mcast_addr->address, true);
 			}
+
+			ail_mcast_filter_update(&recv_addr, true);
 		}
 	} else {
 		struct net_route_ipv6_entry_mcast *route_to_del =
@@ -370,6 +395,7 @@ static void ot_bbr_multicast_listener_handler(void *context,
 		addr_to_del = net_if_ipv6_maddr_lookup(&recv_addr, &(ot_context->iface));
 		if (route_to_del != NULL) {
 			net_route_ipv6_mcast_del(route_to_del);
+			ail_mcast_filter_update(&recv_addr, false);
 		}
 
 		if (addr_to_del != NULL && net_if_ipv6_maddr_is_joined(addr_to_del)) {
