@@ -192,8 +192,8 @@ static void reset_internal_request(struct coap_client_tcp_internal_request *requ
 static void release_internal_request(struct coap_client_tcp_internal_request *request)
 {
 	request->request_ongoing = false;
-	request->tcp_t0 = 0;
-	request->tcp_timeout_ms = 0;
+	request->timeout = sys_timepoint_calc(K_NO_WAIT);
+	request->lifetime_end = sys_timepoint_calc(K_NO_WAIT);
 }
 
 static int coap_client_tcp_schedule_poll(struct coap_client_tcp *client,
@@ -208,20 +208,22 @@ static int coap_client_tcp_schedule_poll(struct coap_client_tcp *client,
 	return 0;
 }
 
+/* Start the request timeout and the exchange lifetime of a request being sent */
+static void start_exchange(struct coap_client_tcp_internal_request *internal_req)
+{
+	internal_req->timeout =
+		sys_timepoint_calc(K_MSEC(CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT));
+	internal_req->lifetime_end =
+		sys_timepoint_calc(K_MSEC(CONFIG_COAP_CLIENT_TCP_EXCHANGE_LIFETIME));
+}
+
 static bool exchange_lifetime_exceeded(struct coap_client_tcp_internal_request *internal_req)
 {
-	int64_t time_since_t0;
-
 	if (internal_req->is_observe && internal_req->request_ongoing) {
 		return false;
 	}
 
-	if (internal_req->tcp_t0 == 0) {
-		return true;
-	}
-
-	time_since_t0 = k_uptime_get() - internal_req->tcp_t0;
-	return time_since_t0 > CONFIG_COAP_CLIENT_TCP_EXCHANGE_LIFETIME;
+	return sys_timepoint_expired(internal_req->lifetime_end);
 }
 
 static bool has_ongoing_exchange(struct coap_client_tcp *client)
@@ -253,7 +255,6 @@ static bool has_timeout_expired(struct coap_client_tcp *client)
 static struct coap_client_tcp_internal_request *get_free_request(struct coap_client_tcp *client)
 {
 	struct coap_client_tcp_internal_request *oldest = NULL;
-	int64_t oldest_time = INT64_MAX;
 
 	for (int i = 0; i < CONFIG_COAP_CLIENT_MAX_REQUESTS; i++) {
 		if (!client->requests[i].request_ongoing &&
@@ -267,10 +268,9 @@ static struct coap_client_tcp_internal_request *get_free_request(struct coap_cli
 		if (client->requests[i].request_ongoing &&
 		    !client->requests[i].is_observe &&
 		    exchange_lifetime_exceeded(&client->requests[i])) {
-			int64_t request_time = client->requests[i].tcp_t0;
-
-			if (request_time > 0 && request_time < oldest_time) {
-				oldest_time = request_time;
+			if (oldest == NULL ||
+			    sys_timepoint_cmp(client->requests[i].lifetime_end,
+					      oldest->lifetime_end) < 0) {
 				oldest = &client->requests[i];
 			}
 		}
@@ -551,8 +551,7 @@ int coap_client_tcp_req(struct coap_client_tcp *client,
 		goto release;
 	}
 
-	internal_req->tcp_t0 = k_uptime_get();
-	internal_req->tcp_timeout_ms = CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT;
+	start_exchange(internal_req);
 
 	internal_req->is_observe = coap_request_is_observe(&internal_req->request);
 	LOG_DBG("Request is_observe %d", internal_req->is_observe);
@@ -651,11 +650,7 @@ static void report_callback_error(struct coap_client_tcp_internal_request *inter
 
 static bool timeout_expired(struct coap_client_tcp_internal_request *internal_req)
 {
-	if (internal_req->tcp_timeout_ms == 0) {
-		return false;
-	}
-	return (internal_req->request_ongoing &&
-		internal_req->tcp_timeout_ms <= (k_uptime_get() - internal_req->tcp_t0));
+	return internal_req->request_ongoing && sys_timepoint_expired(internal_req->timeout);
 }
 
 static void coap_client_tcp_timeout_handler(struct coap_client_tcp *client)
@@ -1018,7 +1013,8 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		return 0;
 	}
 
-	internal_req->tcp_timeout_ms = 0;
+	/* A response came in: the request does not time out anymore */
+	internal_req->timeout = sys_timepoint_calc(K_FOREVER);
 
 	/* Check for Block2 option */
 	block_option = coap_get_option_int(response, COAP_OPTION_BLOCK2);
@@ -1107,8 +1103,7 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 			goto fail;
 		}
 
-		internal_req->tcp_t0 = k_uptime_get();
-		internal_req->tcp_timeout_ms = CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT;
+		start_exchange(internal_req);
 
 		ret = send_request_tcp(client->fd, internal_req->request.data,
 				       internal_req->request.offset, 0);

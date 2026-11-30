@@ -181,9 +181,10 @@ struct coap_client_tcp_internal_request {
 	uint8_t request_tag[COAP_TOKEN_MAX_LEN];
 	uint8_t send_buf[MAX_COAP_TCP_MSG_LEN];
 
-	/* TCP-specific timeout handling (no retransmission) */
-	int64_t tcp_t0;
-	uint32_t tcp_timeout_ms;
+	/* When the request times out for lack of a response (no retransmission) */
+	k_timepoint_t timeout;
+	/* End of the exchange lifetime, expired for a request that is not in use */
+	k_timepoint_t lifetime_end;
 
 	/* For blockwise transfers */
 	uint32_t last_payload_len;
