@@ -127,19 +127,27 @@ void npcx_i2c_target_start_wk_enable(int controller, bool enable)
 	}
 }
 
-void npcx_i2c_target_clear_detection_event(void)
+bool npcx_i2c_target_clear_detection_event(int controller)
 {
 	const uintptr_t base_glue = npcx_scfg_cfg.base_glue;
+	uint8_t bit;
+
+	/* Reject an out-of-range controller before it reads an unrelated bit */
+	if (controller < NPCX_SMB_WKUP_CTRL_FIRST || controller > NPCX_SMB_WKUP_CTRL_LAST) {
+		return false;
+	}
+
+	/* Controllers sharing one MIWU input only own the wake when their own bit is set */
+	bit = BIT(NPCX_SMB_WKUP_BIT(controller));
+	if ((NPCX_SMB_EEN(base_glue, controller) & bit) == 0 ||
+	    (NPCX_SMB_SBD(base_glue, controller) & bit) == 0) {
+		return false;
+	}
 
 	/* Clear Start condition detection status (W1C: write only this bit) */
-	for (int n = NPCX_SMB_WKUP_CTRL_FIRST; n <= NPCX_SMB_WKUP_CTRL_LAST; n++) {
-		uint8_t bit = BIT(NPCX_SMB_WKUP_BIT(n));
+	NPCX_SMB_SBD(base_glue, controller) = bit;
 
-		if ((NPCX_SMB_EEN(base_glue, n) & bit) != 0 &&
-		    (NPCX_SMB_SBD(base_glue, n) & bit) != 0) {
-			NPCX_SMB_SBD(base_glue, n) = bit;
-		}
-	}
+	return true;
 }
 
 int npcx_pinctrl_flash_write_protect_set(void)
