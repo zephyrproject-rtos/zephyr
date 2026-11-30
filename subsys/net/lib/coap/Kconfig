@@ -168,6 +168,7 @@ config COAP_CLIENT_MAX_EXTRA_OPTIONS
 
 config COAP_CLIENT_STACK_SIZE
 	int "Stack size of the CoAP client thread"
+	default 2048 if 64BIT
 	default 1024
 
 config COAP_CLIENT_MAX_INSTANCES
