@@ -90,6 +90,69 @@
     opacity: 1;
 }
 
+#__kconfig-search .search-narrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 0.75rem;
+    margin: 0.75rem 0.1rem;
+    font-size: 90%;
+}
+
+#__kconfig-search .narrow-kinds {
+    display: inline-flex;
+    border-radius: 5px;
+    border: 1px solid rgba(149, 157, 165, 0.4);
+    overflow: hidden;
+}
+
+#__kconfig-search .narrow-kinds button {
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    padding: 0.1rem 0.6rem;
+}
+
+#__kconfig-search .narrow-kinds button[aria-pressed="true"] {
+    background-color: rgba(149, 157, 165, 0.25);
+    font-weight: bold;
+}
+
+#__kconfig-search .narrow-scopes {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+#__kconfig-search .narrow-scopes a,
+#__kconfig-search .narrow-scopes button {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    border-radius: 1rem;
+    border: 1px solid rgba(149, 157, 165, 0.4);
+    padding: 0.1rem 0.7rem;
+    text-decoration: none;
+}
+
+#__kconfig-search .narrow-scopes a:hover {
+    border-color: currentColor;
+}
+
+#__kconfig-search .narrow-scopes a span {
+    font-size: 85%;
+    opacity: 0.7;
+}
+
+#__kconfig-search .narrow-scopes button {
+    border-style: dashed;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
 #__kconfig-search select {
     border-radius: 5px;
     border: 1px solid rgba(149, 157, 165, 0.2);

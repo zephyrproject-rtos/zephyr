@@ -5,6 +5,8 @@
 
 const DB_FILE = 'kconfig.json';
 const RESULTS_PER_PAGE_OPTIONS = [10, 25, 50];
+const NARROW_KINDS = { path: 'Path', menu: 'Menu', module: 'Module' };
+const NARROW_MAX_SCOPES = 10;
 let zephyr_gh_base_url;
 let zephyr_version;
 
@@ -12,12 +14,18 @@ let zephyr_version;
 let db;
 let scopes = [];
 let urlQuery = '';
+let narrowKind = 'path';
+let narrowExpanded = false;
 let searchOffset;
 let maxResults = RESULTS_PER_PAGE_OPTIONS[0];
 
 /* elements */
 let input;
 let scopeList;
+let narrow;
+let narrowTitle;
+let narrowKinds;
+let narrowList;
 let searchTools;
 let summaryText;
 let results;
@@ -246,10 +254,15 @@ function renderKconfigDefaults(parent, defaults, alt_defaults) {
  * @param {String} text Text of the link.
  * @param {String} kind Kind of scope (path, menu or module).
  * @param {String} value Value of the scope.
+ * @param {Object} [base] Query to narrow, the scope replaces its scopes of the same kind.
  * @returns {Element} Link.
  */
-function createScopeLink(text, kind, value) {
-    const query = { scopes: [{ kind: kind, value: value, exclude: false }], terms: [] };
+function createScopeLink(text, kind, value, base = { scopes: [], terms: [] }) {
+    const query = {
+        scopes: base.scopes.filter(scope => scope.kind !== kind || scope.exclude),
+        terms: base.terms
+    };
+    query.scopes.push({ kind: kind, value: value, exclude: false });
 
     const link = document.createElement('a');
     link.href = '#!' + encodeURI(serializeQuery(query));
@@ -517,6 +530,86 @@ function inScope(entry, scope) {
     return entry.module === scope.value;
 }
 
+/**
+ * Count the entries in each scope one level below a parent scope.
+ * @param {Array} entries Kconfig entries.
+ * @param {String} kind Kind of scope.
+ * @param {String} parent Value of the parent scope, empty for the top level.
+ * @returns {Array} Value and number of entries of each scope, largest first.
+ */
+function countScopes(entries, kind, parent) {
+    const counts = new Map();
+
+    entries.forEach(entry => {
+        let value;
+
+        if (kind === 'path') {
+            const end = entry.filename.indexOf('/', parent.length);
+            value = end < 0 ? entry.filename : entry.filename.substring(0, end + 1);
+        } else if (kind === 'menu') {
+            const menu = entry.menupath.substring('(Top) > '.length);
+            const end = menu.indexOf(' > ', parent ? parent.length + 3 : 0);
+            value = end < 0 ? menu : menu.substring(0, end);
+        } else {
+            value = entry.module;
+        }
+
+        if (value && value !== parent) {
+            counts.set(value, (counts.get(value) || 0) + 1);
+        }
+    });
+
+    return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
+/**
+ * Render the scopes that the search results can be narrowed to.
+ * @param {Array} entries Kconfig entries found by the search.
+ * @param {Object} query Query that was searched.
+ */
+function renderNarrow(entries, query) {
+    const kind = narrowKind;
+    const parent = query.scopes.filter(scope => scope.kind === kind && !scope.exclude)
+                               .map(scope => scope.value).pop() || '';
+    const counts = countScopes(entries, kind, parent);
+
+    let prefix = 0;
+    if (kind === 'path') {
+        prefix = parent.lastIndexOf('/') + 1;
+    } else if (kind === 'menu' && parent) {
+        prefix = parent.length + 3;
+    }
+
+    narrow.style.display = entries.length > 0 ? '' : 'none';
+    narrowTitle.textContent = query.value ? 'Narrow by' : 'Browse by';
+    narrowList.replaceChildren();
+
+    for (const button of narrowKinds.children) {
+        button.setAttribute('aria-pressed', button.value === kind);
+    }
+
+    const shown = narrowExpanded ? counts.length : NARROW_MAX_SCOPES;
+
+    counts.slice(0, shown).forEach(([value, count]) => {
+        const link = createScopeLink(value.substring(prefix), kind, value, query);
+        narrowList.appendChild(link);
+
+        const number = document.createElement('span');
+        number.textContent = count;
+        link.appendChild(number);
+    });
+
+    if (counts.length > shown) {
+        const more = document.createElement('button');
+        more.textContent = `${counts.length - shown} more`;
+        more.onclick = () => {
+            narrowExpanded = true;
+            renderNarrow(entries, query);
+        };
+        narrowList.appendChild(more);
+    }
+}
+
 /** Perform a search and display the results. */
 function doSearch() {
     const query = getQuery();
@@ -529,6 +622,7 @@ function doSearch() {
             url += '#!' + encodeURI(query.value);
         }
         urlQuery = query.value;
+        narrowExpanded = false;
     }
 
     history.replaceState({
@@ -541,6 +635,7 @@ function doSearch() {
         results.replaceChildren();
         navigation.style.visibility = 'hidden';
         searchTools.style.visibility = 'hidden';
+        renderNarrow(db, query);
         return;
     }
 
@@ -591,6 +686,8 @@ function doSearch() {
         );
     }
 
+    renderNarrow(scoredResults.map(result => result.entry), query);
+
     const count = scoredResults.length;
     const searchResults = scoredResults.slice(searchOffset, searchOffset + maxResults)
                                        .map(result => result.entry);
@@ -633,6 +730,7 @@ function doSearchFromURL() {
     }
 
     urlQuery = value;
+    narrowExpanded = false;
     setQuery(value);
 
     searchOffset = 0;
@@ -679,6 +777,35 @@ function setupKconfigSearch() {
     scopeList = document.createElement('span');
     scopeList.className = 'search-scopes';
     inputContainer.insertBefore(scopeList, input);
+
+    /* create container of the scopes to narrow the search to */
+    narrow = document.createElement('div');
+    narrow.className = 'search-narrow';
+    narrow.style.display = 'none';
+    container.appendChild(narrow);
+
+    narrowTitle = document.createElement('span');
+    narrow.appendChild(narrowTitle);
+
+    narrowKinds = document.createElement('span');
+    narrowKinds.className = 'narrow-kinds';
+    narrow.appendChild(narrowKinds);
+
+    Object.entries(NARROW_KINDS).forEach(([value, text]) => {
+        const button = document.createElement('button');
+        button.value = value;
+        button.textContent = text;
+        button.onclick = () => {
+            narrowKind = value;
+            narrowExpanded = false;
+            doSearch();
+        };
+        narrowKinds.appendChild(button);
+    });
+
+    narrowList = document.createElement('span');
+    narrowList.className = 'narrow-scopes';
+    narrow.appendChild(narrowList);
 
     /* create search tools container */
     searchTools = document.createElement('div');
@@ -779,6 +906,7 @@ function setupKconfigSearch() {
             results.replaceChildren();
 
             /* perform initial search */
+            renderNarrow(db, getQuery());
             doSearchFromURL();
 
             /* install event listeners */
