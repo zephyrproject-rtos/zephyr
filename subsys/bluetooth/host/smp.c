@@ -1417,7 +1417,9 @@ static bool smp_br_pairing_allowed(struct bt_smp_br *smp)
 	 * or MITM protection, then neither device shall generate an LE LTK using cross-transport
 	 * key derivation from a BR/EDR link key.
 	 */
-	if ((le_keys != NULL) && ((le_keys->flags & BT_KEYS_AUTHENTICATED) != 0) &&
+	if ((le_keys != NULL) &&
+	    ((le_keys->keys & (BT_KEYS_LTK | BT_KEYS_LTK_P256 | BT_KEYS_PERIPH_LTK)) != 0U) &&
+	    ((le_keys->flags & BT_KEYS_AUTHENTICATED) != 0) &&
 	    ((key->flags & BT_LINK_KEY_AUTHENTICATED) == 0)) {
 		LOG_WRN("Stronger LTK (MITM) cannot be overwrote by weaker LK");
 		return false;
