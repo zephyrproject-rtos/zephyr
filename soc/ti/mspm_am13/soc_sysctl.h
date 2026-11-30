@@ -46,6 +46,7 @@
 #define SYSCTL_BORTHRESHOLD_OFFSET   0x1308 /**< BOR threshold selection */
 #define SYSCTL_LFXTCTL_OFFSET        0x1314 /**< LFXT and LFCLK control */
 #define SYSCTL_EXLFCTL_OFFSET        0x1318 /**< LFCLK_IN control */
+#define SYSCTL_SHDNIOREL_OFFSET      0x131C /**< SHUTDOWN IO release control */
 #define SYSCTL_SHUTDNSTORE0_OFFSET   0x1400 /**< Shutdown storage memory 0 */
 
 #define SYSCTL_XTALCR_OFFSET 0x1474 /**< XTAL control */
@@ -192,5 +193,10 @@
 #define SYSCTL_EXLFCTL_KEY        GENMASK(31, 24)
 #define SYSCTL_EXLFCTL_KEY_VAL    (0x36)
 #define SYSCTL_EXLFCTL_SETUSEEXLF BIT(0)
+
+/* shdniorel bits: key 0x91 must be in bits[31:24] */
+#define SYSCTL_SHDNIOREL_KEY     GENMASK(31, 24)
+#define SYSCTL_SHDNIOREL_KEY_VAL 0x91U
+#define SYSCTL_SHDNIOREL_RELEASE BIT(0) /* Release the IO state held since SHUTDOWN entry */
 
 #endif /* ZEPHYR_SOC_TI_COMMON_SOC_SYSCTL_H_ */

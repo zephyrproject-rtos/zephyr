@@ -4,20 +4,34 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <soc.h>
+#include <cmsis_core.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/hwinfo.h>
+#include <zephyr/drivers/syscon.h>
+#include <zephyr/drivers/timer/system_timer.h>
+#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/toolchain.h>
 
-#include <ti/driverlib/driverlib.h>
+#include <soc_sysctl.h>
+
+static const struct device *const sysctl_dev = DEVICE_DT_GET(DT_NODELABEL(sysctl));
 
 void z_sys_poweroff(void)
 {
-	DL_SYSCTL_setPowerPolicySHUTDOWN();
-	__WFI();
+	syscon_write_reg(sysctl_dev, SYSCTL_PMODECFG_OFFSET, SYSCTL_PMODECFG_DSLEEP_VAL_SHUTDOWN);
+	SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
 
-	CODE_UNREACHABLE;
+	/* A pending tick interrupt would make WFI return, so stop the system timer first */
+	if (IS_ENABLED(CONFIG_SYSTEM_TIMER_HAS_DISABLE_SUPPORT)) {
+		sys_clock_disable();
+	}
+
+	for (;;) {
+		__WFI();
+	}
 }
 
 static int ti_mspm0_poweroff_init(void)
@@ -30,8 +44,11 @@ static int ti_mspm0_poweroff_init(void)
 		return ret;
 	}
 
-	if (RESET_LOW_POWER_WAKE == rst_cause) {
-		DL_SYSCTL_releaseShutdownIO();
+	if (rst_cause == RESET_LOW_POWER_WAKE) {
+		/* Release the IO state that was latched on SHUTDOWN entry */
+		return syscon_write_reg(sysctl_dev, SYSCTL_SHDNIOREL_OFFSET,
+					FIELD_PREP(SYSCTL_SHDNIOREL_KEY, SYSCTL_SHDNIOREL_KEY_VAL) |
+						SYSCTL_SHDNIOREL_RELEASE);
 	}
 
 	return 0;
