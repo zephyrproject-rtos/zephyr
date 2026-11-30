@@ -213,6 +213,16 @@ unsigned int arm_gic_get_active(void)
 void arm_gic_eoi(unsigned int irq)
 {
 	/*
+	 * Special INTIDs 1020-1023 are not real interrupts (spurious reads or
+	 * group acknowledges). The architecture requires no end-of-interrupt
+	 * for them, and reserved IDs 1020-1021 must not be written to
+	 * GICC_EOIR, so drop out before touching the CPU interface.
+	 */
+	if (irq >= 1020) {
+		return;
+	}
+
+	/*
 	 * Ensure the write to peripheral registers are *complete* before the write
 	 * to GIC_EOIR.
 	 *
@@ -224,6 +234,16 @@ void arm_gic_eoi(unsigned int irq)
 
 	/* set to inactive */
 	sys_write32(irq, GICC_EOIR);
+
+	/*
+	 * Order the priority drop before the next GICC_IAR read so the
+	 * running priority is up to date when the next interrupt is
+	 * acknowledged. On a posted-write interconnect the GICC_EOIR write
+	 * can otherwise still be in flight when the handler returns, leaving
+	 * the next same- or lower-priority interrupt masked by the stale
+	 * running priority.
+	 */
+	barrier_dsync_fence_full();
 }
 
 void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff,
