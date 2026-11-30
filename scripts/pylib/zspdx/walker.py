@@ -886,7 +886,9 @@ class Walker:
     # returns: SBOMFile
     def add_build_file(self, cfg_target, component):
         # assumes only one artifact in each target
-        artifact_path = os.path.join(component.base_dir, cfg_target.target.artifacts[0])
+        artifact_path = os.path.normpath(
+            os.path.join(component.base_dir, cfg_target.target.artifacts[0])
+        )
         _logger.debug(f"  - adding File {artifact_path}")
         _logger.debug(f"    - base_dir: {component.base_dir}")
         _logger.debug(f"    - artifacts[0]: {cfg_target.target.artifacts[0]}")
@@ -925,7 +927,8 @@ class Walker:
             # get absolute, normalized path if we don't have it
             src_abspath = src.path
             if not os.path.isabs(src.path):
-                src_abspath = os.path.normpath(os.path.join(self.cm.paths_source, src.path))
+                src_abspath = os.path.join(self.cm.paths_source, src.path)
+            src_abspath = os.path.normpath(src_abspath)
 
             # check whether it even exists
             if not (os.path.exists(src_abspath) and os.path.isfile(src_abspath)):
@@ -949,7 +952,7 @@ class Walker:
             if self.cfg.analyze_includes and self.compiler_path:
                 includes = self.collect_includes(cfg_target, component, bf, src)
                 for inc in includes:
-                    target_includes_set.add(inc)
+                    target_includes_set.add(os.path.normpath(inc))
 
         # make relationships for the overall included files,
         # avoiding duplicates for multiple source files including
@@ -992,9 +995,9 @@ class Walker:
             return []
 
         src_abspath = src.path
-        if src.path[0] != "/":
+        if not os.path.isabs(src.path):
             src_abspath = os.path.join(self.cm.paths_source, src.path)
-        return get_c_includes(self.compiler_path, src_abspath, cg)
+        return get_c_includes(self.compiler_path, os.path.normpath(src_abspath), cg)
 
     # collect prebuilt libraries (e.g. vendor blobs) linked into this target,
     # from the target's link command fragments. The codemodel only expresses
@@ -1101,7 +1104,9 @@ class Walker:
                     if len(ct.target.artifacts) == 0:
                         continue
                     # all targets use the same base_dir, so this works
-                    dep_abspath = os.path.join(component.base_dir, ct.target.artifacts[0])
+                    dep_abspath = os.path.normpath(
+                        os.path.join(component.base_dir, ct.target.artifacts[0])
+                    )
                     break
             if dep_abspath == "":
                 continue
@@ -1148,7 +1153,11 @@ class Walker:
         if not base_dir:
             return False
         try:
-            return os.path.commonpath([src_abspath, base_dir]) == base_dir
+            # Normalize both paths before commonpath: CMake can use forward
+            # slashes on Windows, and paths may contain parent components.
+            source = os.path.normcase(os.path.normpath(src_abspath))
+            base = os.path.normcase(os.path.normpath(base_dir))
+            return os.path.commonpath([source, base]) == base
         except ValueError:
             # Paths don't share a common ancestor (e.g. different drives)
             return False
