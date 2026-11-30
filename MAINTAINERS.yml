@@ -5614,14 +5614,21 @@ Precision Timing:
     - awojasinski
     - jukkar
   files:
+    - drivers/ethernet/Kconfig.stm32_hal
+    - drivers/ethernet/eth_stm32_hal_ptp.c
+    - drivers/ethernet/eth_stm32_hal_ptp_output.h
     - include/zephyr/precision_timing/
     - samples/subsys/precision_timing/
     - subsys/precision_timing/
+    - tests/drivers/ethernet/stm32_ptp_output/
+    - tests/drivers/ethernet/stm32_ptp_output_timing/
     - tests/subsys/precision_timing/
     - doc/services/precision_timing/
   labels:
     - "area: Precision Timing"
   tests:
+    - drivers.ethernet.stm32_ptp_output
+    - drivers.ethernet.stm32_ptp_output_timing
     - sample.subsys.precision_timing
     - subsys.precision_timing
 
