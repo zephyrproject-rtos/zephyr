@@ -77,6 +77,9 @@ struct mspm0_gptimer_counter_regs {
 	volatile uint32_t ccact_23[2]; /* +0x78 */
 	volatile uint32_t ifctl_01[2]; /* +0x80 (0x1880) */
 	volatile uint32_t ifctl_23[2]; /* +0x88 */
+	uint32_t reserved4[4];         /* +0x90 */
+	volatile uint32_t pl;          /* +0xA0 */
+	volatile uint32_t dbctl;       /* +0xA4 (0x18A4) */
 };
 
 struct mspm0_gptimer_regs {
@@ -117,6 +120,7 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, counterregs) == 0x1800U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ccctl_01) == 0x30U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ccact_01) == 0x70U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
+BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, dbctl) == 0xA4U);
 
 #ifndef CONFIG_HAS_MSPM0_SDK
 
@@ -185,6 +189,11 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
 
 #define GPTIMER_CCPD_OUTPUT_MASK(ch) BIT(ch)
 
+/* TIMA only: dead band */
+#define MSPM0_PWM_DBCTL_RISEDELAY(x) FIELD_PREP(GENMASK(11, 0), (x))
+#define MSPM0_PWM_DBCTL_FALLDELAY(x) FIELD_PREP(GENMASK(27, 16), (x))
+#define MSPM0_PWM_OCTL_CCPO_DEADBAND 0xCU
+
 /* CPU_INT interrupt bits — same position in IMASK, RIS, ICLR */
 #define GPTIMER_INT_ZERO_BIT     BIT(0) /* Z: zero/underflow event */
 #define GPTIMER_INT_CCD_MASK(ch) BIT(4U + (ch))
@@ -224,6 +233,9 @@ struct pwm_mspm0_config {
 	uint8_t	cc_idx[MSPM0_TIMER_CC_MAX];
 	uint8_t cc_idx_cnt;
 	bool is_capture;
+	/* Dead band, TIMA only. octl_src is the CCPO value written to every output channel. */
+	uint32_t dbctl;
+	uint8_t octl_src;
 };
 
 struct pwm_mspm0_data {
@@ -337,14 +349,15 @@ static inline uint32_t mspm0_pwm_center_align_cc(uint32_t load, uint32_t pulse)
 	return load - (pulse / 2U);
 }
 
-static void mspm0_pwm_setup_cc_chan(struct mspm0_gptimer_regs *base, uint8_t ch,
-				    enum pwm_mspm0_mode mode, uint32_t pulse)
+static void mspm0_pwm_setup_cc_chan(const struct pwm_mspm0_config *config, uint8_t ch,
+				    uint32_t pulse)
 {
+	struct mspm0_gptimer_regs *base = config->base;
 	uint32_t ccact;
 	uint32_t ccupd;
 	uint32_t cc_val = pulse;
 
-	switch (mode) {
+	switch (config->mode) {
 	case PWM_MSPM0_EDGE_ALIGN:
 		ccact = mspm0_pwm_edge_align_ccact(pulse, base->counterregs.load);
 		ccupd = GPTIMER_CCCTL_01_CCUPD_ZERO_EVT;
@@ -362,7 +375,7 @@ static void mspm0_pwm_setup_cc_chan(struct mspm0_gptimer_regs *base, uint8_t ch,
 
 	mspm0_pwm_write_ccact(base, ch, ccact);
 	mspm0_pwm_write_ccctl(base, ch, GPTIMER_CCCTL_01_COC_COMPARE | ccupd);
-	mspm0_pwm_write_octl(base, ch, 0U);
+	mspm0_pwm_write_octl(base, ch, config->octl_src);
 	mspm0_pwm_write_ifctl(base, ch, GPTIMER_IFCTL_01_ISEL_CCPX_INPUT);
 	mspm0_pwm_write_cc(base, ch, cc_val);
 }
@@ -398,8 +411,12 @@ static void mspm0_setup_pwm_out(const struct pwm_mspm0_config *config,
 	for (i = 0; i < config->cc_idx_cnt; i++) {
 		uint8_t ch = config->cc_idx[i];
 
-		mspm0_pwm_setup_cc_chan(base, ch, config->mode, data->pulse_cycle[i]);
+		mspm0_pwm_setup_cc_chan(config, ch, data->pulse_cycle[i]);
 		ccpd_mask |= GPTIMER_CCPD_OUTPUT_MASK(ch);
+	}
+
+	if (config->dbctl != 0U) {
+		base->counterregs.dbctl = config->dbctl;
 	}
 
 	base->commonregs.ccpd |= ccpd_mask;
@@ -1020,6 +1037,9 @@ static void mspm0_cc_isr(const struct device *dev)
 #define MSP_EVENT_IRQ_REGISTER_IF_OUTPUT(n)
 #endif
 
+#define MSP_DEADBAND_ON(n)                                                                         \
+	(DT_INST_NODE_HAS_PROP(n, ti_deadband_rise) || DT_INST_NODE_HAS_PROP(n, ti_deadband_fall))
+
 #define MSPM0_PWM_MODE(tok)     _CONCAT(PWM_MSPM0_, tok)
 #define MSPM0_CAPTURE_MODE(tok) _CONCAT(CMODE_, tok)
 
@@ -1039,6 +1059,9 @@ static void mspm0_cc_isr(const struct device *dev)
 				DT_STRING_TOKEN(DT_DRV_INST(n), ti_cc_mode)),),                    \
 			()))) };                                                                   \
                                                                                                    \
+	BUILD_ASSERT(DT_INST_PROP_OR(n, ti_deadband_rise, 0) <= 4095 &&                            \
+			     DT_INST_PROP_OR(n, ti_deadband_fall, 0) <= 4095,                      \
+		     "ti,deadband-rise and ti,deadband-fall must be 0 to 4095");                   \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
 	MSP_CC_IRQ_REGISTER_IF_CAPTURE(n)                                                          \
 	MSP_EVENT_IRQ_REGISTER_IF_OUTPUT(n)                                                        \
@@ -1066,6 +1089,9 @@ static void mspm0_cc_isr(const struct device *dev)
 			 .cc_idx_cnt = DT_INST_PROP_LEN(n, ti_cc_index),                           \
 		.is_capture = DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),                        \
 		MSP_EVENT_IRQ_FIELD(n)                                                             \
+		.dbctl = MSPM0_PWM_DBCTL_RISEDELAY(DT_INST_PROP_OR(n, ti_deadband_rise, 0)) |     \
+			 MSPM0_PWM_DBCTL_FALLDELAY(DT_INST_PROP_OR(n, ti_deadband_fall, 0)),      \
+		.octl_src = MSP_DEADBAND_ON(n) ? MSPM0_PWM_OCTL_CCPO_DEADBAND : 0U,                \
 		IF_ENABLED(CONFIG_PWM_CAPTURE,                                                     \
 		(.irq_config_func = COND_CODE_1(DT_NODE_HAS_PROP(DT_DRV_INST(n), ti_cc_mode),	   \
 						(mspm0_pwm_## n ##_irq_register), (NULL))))        \
