@@ -37,6 +37,7 @@ const struct rtio_iodev_api __adc_iodev_api = {
 	.submit = adc_iodev_submit,
 };
 
+#if CONFIG_RTIO_WORKQ
 /**
  * @brief Compute the required header size
  *
@@ -63,6 +64,7 @@ static inline uint32_t compute_read_buf_size(const struct adc_dt_spec *adc_spec,
 
 	return size;
 }
+#endif /* CONFIG_RTIO_WORKQ */
 
 /**
  * @brief Compute the required header size
@@ -79,6 +81,7 @@ static inline uint32_t compute_header_size(int num_output_samples)
 	return (size + 3) & ~0x3;
 }
 
+#if CONFIG_RTIO_WORKQ
 /**
  * @brief Compute the minimum number of bytes needed
  *
@@ -118,6 +121,7 @@ static inline void adc_convert_q31(q31_t *out, uint64_t data_in,
 
 	*out = BIT(31 - adc_shift)/* scaling to q_31*/ * sensitivity / 1000000/*uV to V*/ * data_in;
 }
+#endif /* CONFIG_RTIO_WORKQ */
 
 /**
  * @brief Compute the number of bits needed to represent the vref_mv
