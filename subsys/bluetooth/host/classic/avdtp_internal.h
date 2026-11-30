@@ -101,6 +101,9 @@ struct bt_avdtp_req {
 	uint8_t tid;
 	/* set it as 0 (BT_AVDTP_SUCCESS) before giving the req to avdtp */
 	uint8_t status;
+	/* On signalling disconnect, the request and all queued TX buffers for
+	 * the session are removed before this callback.
+	 */
 	bt_avdtp_func_t func;
 };
 
@@ -272,6 +275,8 @@ struct bt_avdtp {
 	struct net_buf *reasm_buf;
 	uint8_t num_of_signal_pkts;
 	uint8_t tid_sent;
+	/* L2CAP clears chan.conn only after the disconnected callback returns. */
+	bool connected;
 };
 
 struct bt_avdtp_event_cb {
