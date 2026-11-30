@@ -724,6 +724,18 @@ static int handle_poll(void)
 			continue;
 		}
 
+		/* The connection and the frame received on it so far change
+		 * under the client lock only, which coap_client_tcp_close()
+		 * takes too.
+		 */
+		k_mutex_lock(&client->lock, K_FOREVER);
+
+		if (client->fd != fds[i].fd) {
+			/* Closed while polled */
+			k_mutex_unlock(&client->lock);
+			continue;
+		}
+
 		if (fds[i].revents & ZSOCK_POLLIN) {
 			do {
 				struct coap_packet response;
@@ -740,9 +752,7 @@ static int handle_poll(void)
 					break;
 				}
 
-				k_mutex_lock(&client->lock, K_FOREVER);
 				handle_response_tcp(client, &response);
-				k_mutex_unlock(&client->lock);
 
 				/* Consume processed packet, preserve remaining */
 				if (client->recv_offset > pkt_len) {
@@ -756,22 +766,24 @@ static int handle_poll(void)
 			} while (client->recv_offset > 0);
 		}
 
-		if (fds[i].revents & ZSOCK_POLLERR) {
+		if (client->fd < 0) {
+			/* Dropped above, or closed by a callback */
+		} else if (fds[i].revents & ZSOCK_POLLERR) {
 			cancel_requests_with(client, -EIO);
 			zsock_close(client->fd);
 			client->fd = -1;
-		}
-
-		if (fds[i].revents & ZSOCK_POLLHUP) {
+		} else if (fds[i].revents & ZSOCK_POLLHUP) {
 			cancel_requests_with(client, -ECONNRESET);
 			zsock_close(client->fd);
 			client->fd = -1;
-		}
-
-		if (fds[i].revents & ZSOCK_POLLNVAL) {
+		} else if (fds[i].revents & ZSOCK_POLLNVAL) {
 			cancel_requests_with(client, -EIO);
 			client->fd = -1;
+		} else {
+			/* Nothing went wrong */
 		}
+
+		k_mutex_unlock(&client->lock);
 	}
 
 	return 0;
@@ -1274,10 +1286,15 @@ int coap_client_tcp_close(struct coap_client_tcp *client)
 		coap_client_tcp_cancel_and_reset_all(client);
 	}
 
-	ret = zsock_close(client->fd);
+	k_mutex_lock(&client->lock, K_FOREVER);
+
+	/* The receive thread may have dropped a connection that failed */
+	ret = (client->fd >= 0) ? zsock_close(client->fd) : 0;
 	client->fd = -1;
 	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
 	client->blockwise_enabled = false;
+
+	k_mutex_unlock(&client->lock);
 
 	return ret;
 }
