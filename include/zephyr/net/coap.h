@@ -1252,6 +1252,10 @@ struct coap_reply *coap_reply_next_unused(
  * retransmissions related to that response by calling
  * coap_pending_clear().
  *
+ * @note Only the message ID is matched. Unless the socket is connected to
+ * a single peer, use coap_pending_received_from(), which also checks where
+ * the response came from.
+ *
  * @param response The received response
  * @param pendings Pointer to the array of #coap_pending structures
  * @param len Size of the array of #coap_pending structures
@@ -1261,6 +1265,28 @@ struct coap_reply *coap_reply_next_unused(
  */
 struct coap_pending *coap_pending_received(
 	const struct coap_packet *response,
+	struct coap_pending *pendings, size_t len);
+
+/**
+ * @brief After a message is received from a peer, returns the pending
+ * message it acknowledges or rejects, if any.
+ *
+ * A pending message matches when the message ID is the same and the
+ * received message comes from the endpoint the pending message was sent
+ * to, as RFC 7252 section 4.4 requires. User has to clear the pending
+ * retransmissions by calling coap_pending_clear().
+ *
+ * @param response The received message
+ * @param from Address the message was received from
+ * @param pendings Pointer to the array of #coap_pending structures
+ * @param len Size of the array of #coap_pending structures
+ *
+ * @return pointer to the associated #coap_pending structure, NULL in
+ * case none could be found.
+ */
+struct coap_pending *coap_pending_received_from(
+	const struct coap_packet *response,
+	const struct net_sockaddr *from,
 	struct coap_pending *pendings, size_t len);
 
 /**
