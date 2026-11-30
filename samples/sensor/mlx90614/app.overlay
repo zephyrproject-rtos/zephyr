@@ -1,0 +1,22 @@
+/*
+ * Copyright (c) 2026 Florian Schuele
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Example wiring for a GY-906 on the board's first I2C bus.
+ * Change &i2c0 to the bus (and pins) your board actually uses.
+ */
+
+#include <zephyr/dt-bindings/i2c/i2c.h>
+
+&i2c0 {
+	/* The MLX90614 only supports 10 kHz to 100 kHz */
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
+
+	mlx90614: mlx90614@5a {
+		compatible = "melexis,mlx90614";
+		reg = <0x5a>;
+		/* dual-zone; */ /* uncomment for MLX90614xBx parts */
+	};
+};
