@@ -685,6 +685,20 @@ static struct coap_client_tcp *get_tcp_client(int sock)
 	return NULL;
 }
 
+/* Forget the connection, whose socket is closed or invalid, along with what
+ * belongs to it only: a frame partly received on it, the capabilities its
+ * server announced (RFC 8323, section 5.3) and a Ping waiting for its Pong.
+ * Called with the client lock held.
+ */
+static void forget_connection(struct coap_client_tcp *client)
+{
+	client->fd = -1;
+	client->recv_offset = 0;
+	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
+	client->blockwise_enabled = false;
+	client->ping_pending = false;
+}
+
 static int handle_poll(void)
 {
 	int ret = 0;
@@ -748,7 +762,7 @@ static int handle_poll(void)
 					}
 					cancel_requests_with(client, -EIO);
 					zsock_close(client->fd);
-					client->fd = -1;
+					forget_connection(client);
 					break;
 				}
 
@@ -771,14 +785,14 @@ static int handle_poll(void)
 		} else if (fds[i].revents & ZSOCK_POLLERR) {
 			cancel_requests_with(client, -EIO);
 			zsock_close(client->fd);
-			client->fd = -1;
+			forget_connection(client);
 		} else if (fds[i].revents & ZSOCK_POLLHUP) {
 			cancel_requests_with(client, -ECONNRESET);
 			zsock_close(client->fd);
-			client->fd = -1;
+			forget_connection(client);
 		} else if (fds[i].revents & ZSOCK_POLLNVAL) {
 			cancel_requests_with(client, -EIO);
-			client->fd = -1;
+			forget_connection(client);
 		} else {
 			/* Nothing went wrong */
 		}
@@ -1158,11 +1172,6 @@ void coap_client_tcp_cancel_and_reset_all(struct coap_client_tcp *client)
 		reset_internal_request(&client->requests[i]);
 	}
 
-	client->fd = -1;
-	client->recv_offset = 0;
-	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
-	client->blockwise_enabled = false;
-
 	k_mutex_unlock(&client->lock);
 
 	k_sleep(K_MSEC(COAP_PERIODIC_TIMEOUT));
@@ -1290,9 +1299,7 @@ int coap_client_tcp_close(struct coap_client_tcp *client)
 
 	/* The receive thread may have dropped a connection that failed */
 	ret = (client->fd >= 0) ? zsock_close(client->fd) : 0;
-	client->fd = -1;
-	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
-	client->blockwise_enabled = false;
+	forget_connection(client);
 
 	k_mutex_unlock(&client->lock);
 
