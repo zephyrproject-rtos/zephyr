@@ -243,6 +243,37 @@ int pcie_epc_get_next_free_bar(const struct pcie_epc_features *epc_features, int
 const struct pcie_epc_features *pcie_epc_get_features(const struct device *dev, uint8_t funcno);
 
 /**
+ * @brief Get the number of auxiliary resources of an EPC device
+ *
+ * Like pci_epc_get_aux_resources_count() of Linux.
+ *
+ * @param dev    The EPC device
+ * @param funcno The function the resources are for
+ *
+ * @return Number of resources on success, negative errno on failure
+ * @retval -EINVAL Invalid argument
+ * @retval -ENOTSUP The EPC device cannot report auxiliary resources
+ */
+int pcie_epc_get_aux_resources_count(const struct device *dev, uint8_t funcno);
+
+/**
+ * @brief Retrieve the auxiliary resources of an EPC device
+ *
+ * Like pci_epc_get_aux_resources() of Linux.
+ *
+ * @param dev           The EPC device
+ * @param funcno        The function the resources are for
+ * @param resources     Output array
+ * @param num_resources Number of entries of @p resources
+ *
+ * @retval 0 Success
+ * @retval -EINVAL Invalid argument
+ * @retval -ENOTSUP The EPC device cannot report auxiliary resources
+ */
+int pcie_epc_get_aux_resources(const struct device *dev, uint8_t funcno,
+			       struct pcie_epc_aux_resource *resources, int num_resources);
+
+/**
  * @brief Stop the PCI link
  *
  * Successful return guarantees that inbound BAR accesses have stopped.
@@ -569,6 +600,26 @@ void pcie_epc_init_notify(const struct device *dev);
  * @param dev The EPC device that received the BME event
  */
 void pcie_epc_bme_notify(const struct device *dev);
+
+/**
+ * @brief Notify an EPF device that the host rang one of its doorbells
+ *
+ * Invokes the doorbell callback of the EPF device bound to the function
+ * in the context of the caller, with the EPF list spinlock held. Can be
+ * called from an ISR. The callback must not block or call EPC APIs; defer
+ * processing to a thread. Removal waits for this callback to return.
+ *
+ * The EPC driver calls it when the host writes a PCIE_EPC_AUX_DOORBELL_MMIO
+ * resource of the function. It takes the place of the doorbell IRQ of Linux.
+ * Only an EPF device that holds @p index among the doorbells it allocated
+ * with pcie_epf_alloc_doorbell() receives it.
+ *
+ * @param dev    The EPC device that received the doorbell
+ * @param funcno The function the doorbell belongs to
+ * @param index  The index of the doorbell message, 0 for a doorbell whose
+ *               messages share one interrupt
+ */
+void pcie_epc_doorbell_notify(const struct device *dev, uint8_t funcno, uint8_t index);
 
 /**
  * @brief Initialize the EPC control structure of an EPC device

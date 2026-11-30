@@ -53,6 +53,145 @@ void pcie_epf_free_space(struct pcie_epf_device *epf, int barno, void *addr)
 	bar[barno].flags = 0;
 }
 
+int pcie_epf_align_inbound_addr(struct pcie_epf_device *epf, int bar, uint64_t addr,
+				uintptr_t *base, size_t *off)
+{
+	uint64_t align;
+
+	if (epf == NULL || bar < 0 || bar >= PCIE_CONF_BAR_COUNT || base == NULL || off == NULL) {
+		return -EINVAL;
+	}
+
+	/* Most EPC devices mask the low bits: align to the BAR size */
+	align = epf->bar[bar].size;
+	if (align == 0U || !IS_POWER_OF_TWO(align)) {
+		return -EINVAL;
+	}
+
+	*base = (uintptr_t)ROUND_DOWN(addr, align);
+	*off = (size_t)(addr & (align - 1U));
+
+	return 0;
+}
+
+/* Like pci_epf_alloc_doorbell_embedded() of Linux, without the IOMMU mapping */
+static int pcie_epf_alloc_doorbell_embedded(struct pcie_epf_device *epf, uint16_t num_db)
+{
+	const struct pcie_epc_aux_resource *doorbell = NULL;
+	struct pcie_epc_aux_resource *res;
+	struct pcie_epf_doorbell_msg *msg;
+	struct pcie_epc_ctrl *epc;
+	k_spinlock_key_t key;
+	int count;
+	int ret;
+
+	count = pcie_epc_get_aux_resources_count(epf->epc, epf->funcno);
+	if (count < 0) {
+		return count;
+	}
+
+	if (count == 0) {
+		return -ENODEV;
+	}
+
+	res = k_calloc(count, sizeof(*res));
+	if (res == NULL) {
+		return -ENOMEM;
+	}
+
+	ret = pcie_epc_get_aux_resources(epf->epc, epf->funcno, res, count);
+	if (ret != 0) {
+		goto out;
+	}
+
+	for (int i = 0; i < count; i++) {
+		if (res[i].type == PCIE_EPC_AUX_DOORBELL_MMIO) {
+			doorbell = &res[i];
+			break;
+		}
+	}
+
+	if (doorbell == NULL) {
+		ret = -ENODEV;
+		goto out;
+	}
+
+	if (!IS_ALIGNED(doorbell->phys_addr, sizeof(uint32_t))) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	msg = k_calloc(num_db, sizeof(*msg));
+	if (msg == NULL) {
+		ret = -ENOMEM;
+		goto out;
+	}
+
+	/* The resource has one interrupt, every message is the same kick */
+	for (uint16_t i = 0; i < num_db; i++) {
+		msg[i] = (struct pcie_epf_doorbell_msg){
+			.address = doorbell->phys_addr,
+			.data = doorbell->u.db_mmio.data,
+			.type = PCIE_EPF_DOORBELL_EMBEDDED,
+			.bar = doorbell->bar,
+			.offset = (doorbell->bar == PCIE_EPF_NO_BAR) ? 0 : doorbell->bar_offset,
+		};
+	}
+
+	/* The doorbell notification reads num_db from an ISR */
+	epc = epf->epc->data;
+	key = k_spin_lock(&epc->epf_lock);
+	epf->db_msg = msg;
+	epf->num_db = num_db;
+	k_spin_unlock(&epc->epf_lock, key);
+
+out:
+	k_free(res);
+	return ret;
+}
+
+int pcie_epf_alloc_doorbell(struct pcie_epf_device *epf, uint16_t num_db)
+{
+	int ret;
+
+	if (epf == NULL || epf->epc == NULL || num_db == 0U) {
+		return -EINVAL;
+	}
+
+	if (epf->db_msg != NULL) {
+		return -EBUSY;
+	}
+
+	/* Zephyr has no platform MSI domain: only the embedded doorbell */
+	ret = pcie_epf_alloc_doorbell_embedded(epf, num_db);
+	if (ret != 0) {
+		LOG_ERR("Failed to allocate doorbell: %d", ret);
+	}
+
+	return ret;
+}
+
+void pcie_epf_free_doorbell(struct pcie_epf_device *epf)
+{
+	struct pcie_epf_doorbell_msg *msg;
+	struct pcie_epc_ctrl *epc;
+	k_spinlock_key_t key;
+
+	if (epf == NULL || epf->epc == NULL || epf->db_msg == NULL) {
+		return;
+	}
+
+	/* A running notification returns before the messages are freed */
+	epc = epf->epc->data;
+	key = k_spin_lock(&epc->epf_lock);
+	msg = epf->db_msg;
+	epf->db_msg = NULL;
+	epf->num_db = 0;
+	k_spin_unlock(&epc->epf_lock, key);
+
+	k_free(msg);
+}
+
 void *pcie_epf_alloc_space(struct pcie_epf_device *epf, int barno, size_t size, size_t align)
 {
 	struct pcie_epf_bar *bar;

@@ -93,6 +93,41 @@ struct pcie_epf_bar {
 	int flags;
 };
 
+/** No BAR, like NO_BAR of Linux */
+#define PCIE_EPF_NO_BAR (-1)
+
+/**
+ * @brief Type of a doorbell, like enum pci_epf_doorbell_type of Linux
+ */
+enum pcie_epf_doorbell_type {
+	/** Doorbell backed by an MSI controller of the endpoint; no EPC provides it yet */
+	PCIE_EPF_DOORBELL_MSI = 0,
+	/** Doorbell provided by the EPC device itself, see PCIE_EPC_AUX_DOORBELL_MMIO */
+	PCIE_EPF_DOORBELL_EMBEDDED,
+};
+
+/**
+ * @brief Represents a doorbell message, like struct pci_epf_doorbell_msg of Linux
+ *
+ * The host rings the doorbell by writing @ref data to the doorbell target.
+ * When @ref bar is PCIE_EPF_NO_BAR, the target is @ref address on the bus of
+ * the endpoint and the EPF driver exposes it by mapping one of its BARs onto
+ * it. Otherwise the EPC device already exposes the target at @ref offset of
+ * @ref bar.
+ */
+struct pcie_epf_doorbell_msg {
+	/** Address of the doorbell target on the bus of the endpoint */
+	uint64_t address;
+	/** Value the host writes to ring the doorbell */
+	uint32_t data;
+	/** Doorbell type */
+	enum pcie_epf_doorbell_type type;
+	/** BAR where the doorbell target is already exposed, or PCIE_EPF_NO_BAR */
+	int bar;
+	/** Offset of the doorbell target in @ref bar, valid if it is not PCIE_EPF_NO_BAR */
+	size_t offset;
+};
+
 struct pcie_epf_ops;
 struct pcie_epc_event_ops;
 
@@ -110,6 +145,10 @@ struct pcie_epf_device {
 	uint16_t msix_interrupts;
 	/** Unique (physical) function number within this endpoint device */
 	uint8_t funcno;
+	/** Doorbell messages, see pcie_epf_alloc_doorbell() */
+	struct pcie_epf_doorbell_msg *db_msg;
+	/** Number of doorbells */
+	uint16_t num_db;
 
 	/** The EPC device to which this EPF device is bound */
 	const struct device *epc;
@@ -152,6 +191,11 @@ struct pcie_epc_event_ops {
 	void (*link_down)(struct pcie_epf_device *epf);
 	/** Callback for the EPC BME (Bus Master Enable) event */
 	void (*bme)(struct pcie_epf_device *epf);
+	/** Callback for a doorbell rung by the host, see pcie_epc_doorbell_notify().
+	 *  It takes the place of the interrupt handler a Linux EPF driver requests
+	 *  for the virq of a doorbell message.
+	 */
+	void (*doorbell)(struct pcie_epf_device *epf, uint8_t index);
 };
 
 /**
@@ -191,6 +235,61 @@ void *pcie_epf_alloc_space(struct pcie_epf_device *epf, int barno, size_t size, 
  * @param addr  The virtual address of the PCI EPF register space
  */
 void pcie_epf_free_space(struct pcie_epf_device *epf, int barno, void *addr);
+
+/**
+ * @brief Align an address for the inbound mapping of a BAR
+ *
+ * Like pci_epf_align_inbound_addr() of Linux. Most EPC devices require the
+ * BAR start address to be aligned to the BAR size. Use it to map a BAR onto a
+ * doorbell target, see struct pcie_epf_doorbell_msg.
+ *
+ * @param epf  The EPF device
+ * @param bar  The BAR, with its size set
+ * @param addr The address to map
+ * @param base Returns the address to map the BAR to
+ * @param off  Returns the offset of @p addr in the BAR
+ *
+ * @retval 0 Success
+ * @retval -EINVAL Invalid argument
+ */
+int pcie_epf_align_inbound_addr(struct pcie_epf_device *epf, int bar, uint64_t addr,
+				uintptr_t *base, size_t *off);
+
+/**
+ * @brief Allocate doorbells for an EPF device
+ *
+ * Like pci_epf_alloc_doorbell() of Linux. On success @p epf->db_msg holds
+ * @p num_db doorbell messages and the doorbell callback of the EPF device
+ * receives the doorbells, with the index of the message. The EPF driver tells
+ * the host where to write, see struct pcie_epf_doorbell_msg.
+ *
+ * The doorbells come from a PCIE_EPC_AUX_DOORBELL_MMIO resource of the EPC
+ * device. Such a doorbell has a single interrupt: all messages share its
+ * target and data, and the callback receives index 0. A doorbell can
+ * coalesce: after one, the function must look at everything the host may
+ * have written.
+ *
+ * @param epf    The EPF device, bound to an EPC device
+ * @param num_db Number of doorbells
+ *
+ * @retval 0 Success
+ * @retval -EINVAL Invalid argument, or misaligned doorbell target
+ * @retval -EBUSY Doorbells are already allocated
+ * @retval -ENOTSUP The EPC device cannot report its auxiliary resources
+ * @retval -ENODEV The EPC device has no doorbell for the function
+ * @retval -ENOMEM Out of memory
+ */
+int pcie_epf_alloc_doorbell(struct pcie_epf_device *epf, uint16_t num_db);
+
+/**
+ * @brief Free the doorbells of an EPF device
+ *
+ * Like pci_epf_free_doorbell() of Linux. The doorbell callback no longer
+ * receives the doorbells once this returns.
+ *
+ * @param epf The EPF device
+ */
+void pcie_epf_free_doorbell(struct pcie_epf_device *epf);
 
 /**
  * @}

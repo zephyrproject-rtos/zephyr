@@ -36,6 +36,13 @@ config PCIE_EPC_INIT_PRIORITY
 	  than the initialization priority of the PCIe host controller the
 	  EPC device is attached to, if any.
 
+config HEAP_MEM_POOL_ADD_SIZE_PCIE_EPC
+	int
+	default 256
+	help
+	  System heap the framework needs for the doorbell messages of the
+	  endpoint functions, see pcie_epf_alloc_doorbell().
+
 endif # PCIE_EPC
 
 source "drivers/pcie/endpoint/Kconfig.iproc"

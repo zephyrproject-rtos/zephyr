@@ -13,6 +13,7 @@ struct test_function {
 	struct k_sem running;
 	struct k_sem release;
 	int lock_result;
+	uint32_t doorbells;
 	uint32_t link_ups;
 	uint32_t unbinds;
 };
@@ -48,9 +49,43 @@ static int controller_init(const struct device *dev)
 	return pcie_epc_init(dev, &data->dma_heap);
 }
 
+static int aux_count = 1;
+
+static int controller_get_aux_resources_count(const struct device *dev, uint8_t funcno)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(funcno);
+	return aux_count;
+}
+
+static int controller_get_aux_resources(const struct device *dev, uint8_t funcno,
+					struct pcie_epc_aux_resource *resources, int num_resources)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(funcno);
+
+	if (num_resources < aux_count) {
+		return -EINVAL;
+	}
+
+	if (aux_count > 0) {
+		resources[0] = (struct pcie_epc_aux_resource){
+			.type = PCIE_EPC_AUX_DOORBELL_MMIO,
+			.phys_addr = 0x1000U,
+			.size = sizeof(uint32_t),
+			.bar = PCIE_EPF_NO_BAR,
+			.u.db_mmio.data = 0x5aU,
+		};
+	}
+
+	return 0;
+}
+
 static DEVICE_API(pcie_epc, controller_api) = {
 	.start = controller_start,
 	.stop = controller_stop,
+	.get_aux_resources_count = controller_get_aux_resources_count,
+	.get_aux_resources = controller_get_aux_resources,
 };
 
 DEVICE_DEFINE(test_epc, "test_epc", controller_init, NULL, &controller, &config, POST_KERNEL,
@@ -80,6 +115,7 @@ static int function_bind(struct pcie_epf_device *epf)
 
 	/* Functions being bound must not receive notifications yet. */
 	pcie_epc_linkup(epf->epc);
+	pcie_epc_doorbell_notify(epf->epc, epf->funcno, 0U);
 	k_work_init_delayable(&function->work, function_work);
 	k_sem_init(&function->running, 0, 1);
 	k_sem_init(&function->release, 0, 1);
@@ -93,10 +129,20 @@ static void function_unbind(struct pcie_epf_device *epf)
 	struct k_work_sync sync;
 
 	function->unbinds++;
+	pcie_epf_free_doorbell(epf);
 	/* Detached functions must no longer receive notifications. */
 	pcie_epc_linkup(epf->epc);
+	pcie_epc_doorbell_notify(epf->epc, epf->funcno, 0U);
 	k_sem_give(&function->release);
 	k_work_cancel_delayable_sync(&function->work, &sync);
+}
+
+static void function_doorbell(struct pcie_epf_device *epf, uint8_t index)
+{
+	struct test_function *function = CONTAINER_OF(epf, struct test_function, epf);
+
+	ARG_UNUSED(index);
+	function->doorbells++;
 }
 
 static void function_link_up(struct pcie_epf_device *epf)
@@ -120,6 +166,7 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 	};
 	static const struct pcie_epc_event_ops events = {
 		.link_up = function_link_up,
+		.doorbell = function_doorbell,
 	};
 	struct test_function function = {.epf = {.ops = &ops, .event_ops = &events}};
 	const struct device *dev = DEVICE_GET(test_epc);
@@ -129,8 +176,32 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 	for (uint32_t i = 0U; i < 2U; i++) {
 		zassert_ok(pcie_epc_add_epf(dev, &function.epf));
 		zassert_equal(function.link_ups, i);
+		zassert_equal(function.doorbells, i);
 		zassert_equal(function.epf.funcno, 0U);
 		zassert_ok(k_sem_take(&function.running, K_SECONDS(1)));
+		/* A doorbell the function did not allocate goes nowhere. */
+		pcie_epc_doorbell_notify(dev, 0U, 0U);
+		zassert_equal(function.doorbells, i);
+		zassert_ok(pcie_epf_alloc_doorbell(&function.epf, 2U));
+		zassert_equal(pcie_epf_alloc_doorbell(&function.epf, 1U), -EBUSY);
+		zassert_equal(function.epf.num_db, 2U);
+		for (uint16_t j = 0U; j < function.epf.num_db; j++) {
+			const struct pcie_epf_doorbell_msg *msg = &function.epf.db_msg[j];
+
+			zassert_equal(msg->type, PCIE_EPF_DOORBELL_EMBEDDED);
+			zassert_equal(msg->address, 0x1000U);
+			zassert_equal(msg->data, 0x5aU);
+			zassert_equal(msg->bar, PCIE_EPF_NO_BAR);
+			zassert_equal(msg->offset, 0U);
+		}
+		pcie_epc_doorbell_notify(dev, 0U, 0U);
+		zassert_equal(function.doorbells, i + 1U);
+		/* Beyond the allocated doorbells. */
+		pcie_epc_doorbell_notify(dev, 0U, 2U);
+		zassert_equal(function.doorbells, i + 1U);
+		/* Other functions have no target. */
+		pcie_epc_doorbell_notify(dev, 1U, 0U);
+		zassert_equal(function.doorbells, i + 1U);
 		zassert_ok(pcie_epc_start(dev));
 		k_timer_init(&timer, link_up_isr, NULL);
 		k_timer_user_data_set(&timer, (void *)dev);
@@ -149,6 +220,10 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 		zassert_ok(pcie_epc_stop(dev));
 		zassert_ok(pcie_epc_remove_epf(dev, &function.epf));
 		zassert_equal(function.unbinds, i + 1U);
+		zassert_is_null(function.epf.db_msg);
+		zassert_equal(function.epf.num_db, 0U);
+		pcie_epc_doorbell_notify(dev, 0U, 0U);
+		zassert_equal(function.doorbells, i + 1U);
 		pcie_epc_linkup(dev);
 		zassert_equal(function.link_ups, i + 1U);
 		zassert_ok(function.lock_result);
@@ -156,6 +231,37 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 		zassert_is_null(function.epf.epc);
 		zassert_false(function.epf.is_bound);
 	}
+}
+
+static int doorbell_bind(struct pcie_epf_device *epf)
+{
+	ARG_UNUSED(epf);
+	return 0;
+}
+
+ZTEST(pcie_epc, test_doorbell_alloc_errors)
+{
+	static const struct pcie_epf_ops ops = {.bind = doorbell_bind};
+	struct pcie_epf_device epf = {.ops = &ops};
+	const struct device *dev = DEVICE_GET(test_epc);
+
+	/* Not bound to an EPC device */
+	zassert_equal(pcie_epf_alloc_doorbell(&epf, 1U), -EINVAL);
+
+	zassert_ok(pcie_epc_add_epf(dev, &epf));
+	zassert_equal(pcie_epf_alloc_doorbell(&epf, 0U), -EINVAL);
+
+	aux_count = 0;
+	zassert_equal(pcie_epf_alloc_doorbell(&epf, 1U), -ENODEV);
+	aux_count = 1;
+	zassert_is_null(epf.db_msg);
+
+	zassert_ok(pcie_epf_alloc_doorbell(&epf, 1U));
+	pcie_epf_free_doorbell(&epf);
+	zassert_is_null(epf.db_msg);
+	/* Freeing twice is harmless */
+	pcie_epf_free_doorbell(&epf);
+	zassert_ok(pcie_epc_remove_epf(dev, &epf));
 }
 
 ZTEST(pcie_epc, test_fixed_header)

@@ -70,6 +70,16 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define QEMU_EPC_CTRL_OFF_OB_MAP_PHYS 0x28
 #define QEMU_EPC_CTRL_OFF_OB_MAP_PCI  0x30
 #define QEMU_EPC_CTRL_OFF_OB_MAP_SIZE 0x38
+#define QEMU_EPC_CTRL_OFF_DB_CTRL     0x40
+#define QEMU_EPC_CTRL_OFF_DB_OFFSET   0x44
+#define QEMU_EPC_CTRL_OFF_DB_SIZE     0x48
+#define QEMU_EPC_CTRL_OFF_DB_STATUS   0x4c
+
+#define QEMU_EPC_DB_CTRL_ENABLE    BIT(31)
+#define QEMU_EPC_DB_STATUS_PENDING BIT(0)
+
+/* The device model has the BARs, and so the doorbell, of one function */
+#define QEMU_EPC_DB_FUNCNO 0U
 
 #define QEMU_EPC_BAR_CFG_OFF_MASK      0x00
 #define QEMU_EPC_BAR_CFG_OFF_NUMBER    0x01
@@ -128,12 +138,23 @@ static const struct pcie_epc_features g_qemu_epc_features = {
 	.msi_capable = false,
 	.msix_capable = false,
 	.capability_writable = true,
+	/* The device model reads the BAR address at each host access */
+	.dynamic_inbound_mapping = true,
 };
 
 struct qemu_epc_config_s {
 	/* Must stay first, the device config starts with the EPC config */
 	struct pcie_epc_config epc;
 	struct pcie_dev *pcie;
+	/* The devicetree node has an interrupt */
+	bool has_irq;
+	/* The BAR range that raises the doorbell, valid with has_doorbell */
+	bool has_doorbell;
+	uint8_t doorbell_bar;
+	uint8_t doorbell_width;
+	uint32_t doorbell_offset;
+	unsigned int irq_priority;
+	uint32_t irq_flags;
 };
 
 BUILD_ASSERT(offsetof(struct qemu_epc_config_s, epc) == 0,
@@ -407,6 +428,44 @@ static int qemu_epc_stop(const struct device *dev)
 	return 0;
 }
 
+/*
+ * The doorbell range lies in a BAR of the function, which the device model
+ * watches for host writes: report it as a doorbell already exposed in that
+ * BAR. The range has no address on the bus of the endpoint, and any value
+ * written to it rings the doorbell.
+ */
+static int qemu_epc_get_aux_resources_count(const struct device *dev, uint8_t funcno)
+{
+	const struct qemu_epc_config_s *cfg = dev->config;
+
+	return (cfg->has_doorbell && funcno == QEMU_EPC_DB_FUNCNO) ? 1 : 0;
+}
+
+static int qemu_epc_get_aux_resources(const struct device *dev, uint8_t funcno,
+				      struct pcie_epc_aux_resource *resources, int num_resources)
+{
+	const struct qemu_epc_config_s *cfg = dev->config;
+
+	if (num_resources < qemu_epc_get_aux_resources_count(dev, funcno)) {
+		return -EINVAL;
+	}
+
+	if (!cfg->has_doorbell || funcno != QEMU_EPC_DB_FUNCNO) {
+		return 0;
+	}
+
+	resources[0] = (struct pcie_epc_aux_resource){
+		.type = PCIE_EPC_AUX_DOORBELL_MMIO,
+		.phys_addr = 0,
+		.size = cfg->doorbell_width,
+		.bar = cfg->doorbell_bar,
+		.bar_offset = cfg->doorbell_offset,
+		.u.db_mmio.data = 0,
+	};
+
+	return 0;
+}
+
 static DEVICE_API(pcie_epc, qemu_epc_api) = {
 	.write_header = qemu_epc_write_header,
 	.add_capability = qemu_epc_add_capability,
@@ -420,6 +479,62 @@ static DEVICE_API(pcie_epc, qemu_epc_api) = {
 	.stop = qemu_epc_stop,
 	.get_features = qemu_epc_get_features,
 };
+
+#ifdef CONFIG_PCIE_EPC_QEMU_INTERRUPT
+static void qemu_epc_isr(const void *arg)
+{
+	const struct device *dev = arg;
+	struct qemu_epc_s *qep = dev->data;
+	uint32_t status;
+
+	/* The interrupt line can be shared with other devices */
+	status = qemu_epc_ctl_read32(qep, QEMU_EPC_CTRL_OFF_DB_STATUS) &
+		 QEMU_EPC_DB_STATUS_PENDING;
+	if (status == 0U) {
+		return;
+	}
+
+	/* Acknowledge first, a later event then interrupts again */
+	qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_STATUS, status);
+
+	if ((status & QEMU_EPC_DB_STATUS_PENDING) != 0U) {
+		pcie_epc_doorbell_notify(dev, QEMU_EPC_DB_FUNCNO, 0);
+	}
+}
+
+static int qemu_epc_irq_init(const struct device *dev)
+{
+	const struct qemu_epc_config_s *cfg = dev->config;
+	struct qemu_epc_s *qep = dev->data;
+	uint32_t ctrl = 0;
+	unsigned int irq;
+
+	irq = pcie_alloc_irq(cfg->pcie->bdf);
+	if (irq == PCIE_CONF_INTR_IRQ_NONE) {
+		LOG_ERR("Cannot allocate the interrupt");
+		return -ENODEV;
+	}
+
+	if (!pcie_connect_dynamic_irq(cfg->pcie->bdf, irq, cfg->irq_priority, qemu_epc_isr, dev,
+				      cfg->irq_flags)) {
+		LOG_ERR("Cannot connect the interrupt");
+		return -EIO;
+	}
+
+	qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_STATUS, QEMU_EPC_DB_STATUS_PENDING);
+
+	if (cfg->has_doorbell) {
+		qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_OFFSET, cfg->doorbell_offset);
+		qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_SIZE, cfg->doorbell_width);
+		ctrl |= QEMU_EPC_DB_CTRL_ENABLE | cfg->doorbell_bar;
+	}
+
+	qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_CTRL, ctrl);
+	pcie_irq_enable(cfg->pcie->bdf, irq);
+
+	return 0;
+}
+#endif /* CONFIG_PCIE_EPC_QEMU_INTERRUPT */
 
 static int qemu_epc_map_bar(pcie_bdf_t bdf, uint8_t barno, mm_reg_t *base, size_t *size)
 {
@@ -508,8 +623,34 @@ static int qemu_epc_init(const struct device *dev)
 		return ret;
 	}
 
+#ifdef CONFIG_PCIE_EPC_QEMU_INTERRUPT
+	if (cfg->has_irq) {
+		ret = qemu_epc_irq_init(dev);
+		if (ret != 0) {
+			pcie_epc_mem_exit(dev);
+			return ret;
+		}
+	}
+#endif
+
 	return 0;
 }
+
+#define QEMU_EPC_IRQ_INIT(n)                                                                       \
+	.has_irq = true, .irq_priority = DT_INST_IRQ(n, priority),                                 \
+	.irq_flags = DT_INST_IRQ(n, flags),
+
+#define QEMU_EPC_HAS_IRQ(n)                                                                        \
+	UTIL_AND(IS_ENABLED(CONFIG_PCIE_EPC_QEMU_INTERRUPT), DT_INST_NODE_HAS_PROP(n, interrupts))
+
+/* The doorbell is the range of a BAR the devicetree node selects */
+#define QEMU_EPC_DOORBELL_INIT(n)                                                                  \
+	.has_doorbell = true, .doorbell_bar = DT_INST_PROP(n, doorbell_bar),                       \
+	.doorbell_width = DT_INST_PROP(n, doorbell_width),                                         \
+	.doorbell_offset = DT_INST_PROP(n, doorbell_offset),
+
+#define QEMU_EPC_HAS_DOORBELL(n)                                                                   \
+	UTIL_AND(QEMU_EPC_HAS_IRQ(n), DT_INST_NODE_HAS_PROP(n, doorbell_offset))
 
 #define QEMU_EPC_DEVICE_INIT(n)                                                                    \
 	BUILD_ASSERT(n == 0, "only one QEMU EPC instance is supported");                           \
@@ -522,6 +663,8 @@ static int qemu_epc_init(const struct device *dev)
 		.epc = {                                                                           \
 			.max_functions = DT_INST_PROP(n, max_functions),                           \
 		},                                                                                 \
+		IF_ENABLED(QEMU_EPC_HAS_IRQ(n), (QEMU_EPC_IRQ_INIT(n)))                            \
+		IF_ENABLED(QEMU_EPC_HAS_DOORBELL(n), (QEMU_EPC_DOORBELL_INIT(n)))                  \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, qemu_epc_init, NULL, &qemu_epc_data_##n, &qemu_epc_config_##n,    \
 			      POST_KERNEL, CONFIG_PCIE_EPC_INIT_PRIORITY, &qemu_epc_api);

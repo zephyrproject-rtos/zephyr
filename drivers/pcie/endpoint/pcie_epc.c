@@ -99,6 +99,51 @@ const struct pcie_epc_features *pcie_epc_get_features(const struct device *dev, 
 	return epc_features;
 }
 
+int pcie_epc_get_aux_resources_count(const struct device *dev, uint8_t funcno)
+{
+	struct pcie_epc_ctrl *epc;
+	int count;
+
+	if (dev == NULL || !pcie_epc_funcno_valid(dev, funcno)) {
+		return -EINVAL;
+	}
+
+	if (pcie_epc_api(dev)->get_aux_resources_count == NULL) {
+		return -ENOTSUP;
+	}
+
+	epc = dev->data;
+	k_mutex_lock(&epc->lock, K_FOREVER);
+	count = pcie_epc_api(dev)->get_aux_resources_count(dev, funcno);
+	k_mutex_unlock(&epc->lock);
+	return count;
+}
+
+int pcie_epc_get_aux_resources(const struct device *dev, uint8_t funcno,
+			       struct pcie_epc_aux_resource *resources, int num_resources)
+{
+	struct pcie_epc_ctrl *epc;
+	int ret;
+
+	if (resources == NULL || num_resources <= 0) {
+		return -EINVAL;
+	}
+
+	if (dev == NULL || !pcie_epc_funcno_valid(dev, funcno)) {
+		return -EINVAL;
+	}
+
+	if (pcie_epc_api(dev)->get_aux_resources == NULL) {
+		return -ENOTSUP;
+	}
+
+	epc = dev->data;
+	k_mutex_lock(&epc->lock, K_FOREVER);
+	ret = pcie_epc_api(dev)->get_aux_resources(dev, funcno, resources, num_resources);
+	k_mutex_unlock(&epc->lock);
+	return ret;
+}
+
 int pcie_epc_stop(const struct device *dev)
 {
 	struct pcie_epc_ctrl *epc;
@@ -647,6 +692,46 @@ void pcie_epc_init_notify(const struct device *dev)
 void pcie_epc_bme_notify(const struct device *dev)
 {
 	pcie_epc_notify_all(dev, PCIE_EPC_EVENT_BME);
+}
+
+/* Called with the EPF list spinlock held */
+static struct pcie_epf_device *pcie_epc_find_epf(struct pcie_epc_ctrl *epc, uint8_t funcno)
+{
+	struct pcie_epf_device *epf;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&epc->epf, epf, epc_node) {
+		if (epf->funcno == funcno && epf->event_ops != NULL) {
+			return epf;
+		}
+	}
+
+	return NULL;
+}
+
+void pcie_epc_doorbell_notify(const struct device *dev, uint8_t funcno, uint8_t index)
+{
+	struct pcie_epf_device *epf;
+	struct pcie_epc_ctrl *epc;
+	k_spinlock_key_t key;
+
+	if (dev == NULL) {
+		return;
+	}
+
+	epc = dev->data;
+
+	key = k_spin_lock(&epc->epf_lock);
+	epf = pcie_epc_find_epf(epc, funcno);
+
+	/* Keep the target alive until its ISR-safe callback returns. Like a
+	 * doorbell IRQ nobody requested, a doorbell the function did not
+	 * allocate goes nowhere.
+	 */
+	if (epf != NULL && index < epf->num_db && epf->event_ops->doorbell != NULL) {
+		epf->event_ops->doorbell(epf, index);
+	}
+
+	k_spin_unlock(&epc->epf_lock, key);
 }
 
 int pcie_epc_init(const struct device *dev, struct k_heap *dmaheap)
