@@ -106,7 +106,16 @@
 
 		efuse: efuse@2000c000 {
 			compatible = "syscon";
-			reg = <0x2000c000 0x804>;
+			reg = <0x2000c000 0x904>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+
+			otp0: otp@2000c000 {
+				compatible = "qcom,qcr373-efuse";
+				reg = <0x2000c000 0x904>;
+				size = <512>;
+			};
 
 			jtag-pin-groups {
 				compatible = "qcom,qcr373-jtag-pin-groups";

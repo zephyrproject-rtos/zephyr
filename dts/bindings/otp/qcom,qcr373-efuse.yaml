@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: Qualcomm QCR373 read-only eFuse interface
+
+compatible: "qcom,qcr373-efuse"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  size:
+    required: true
+    type: int
+    const: 512
+    description: Size of eFuse storage in bytes across the two equal regions.
