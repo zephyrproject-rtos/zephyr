@@ -1702,6 +1702,9 @@ DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
  * compatible, hence the token passed to I2C_INFINEON_INIT() to keep symbol
  * names distinct.
  */
+#ifdef CONFIG_I2C_INFINEON_DEPRECATED_COMPAT
+#warning "devicetree: 'infineon,i2c' is deprecated, enable the SCB's 'infineon,scb-i2c' child"
+#endif
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT infineon_i2c
 DT_INST_FOREACH_STATUS_OKAY_VARGS(I2C_INFINEON_INIT, dep)

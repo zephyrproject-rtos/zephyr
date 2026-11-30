@@ -583,6 +583,37 @@ Hardware Information
   :kconfig:option:`CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_DEVICE_ID_HASH` can no
   longer be read.
 
+I2C
+===
+
+* The devicetree compatible ``infineon,i2c`` is deprecated and will be removed in a future
+  release. A board selected I2C mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-i2c`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     i2c3: &scb3 {
+             compatible = "infineon,i2c";
+             clock-frequency = <I2C_BITRATE_STANDARD>;
+             status = "okay";
+     };
+
+     /* After */
+     i2c3: &scb3_i2c {
+             clock-frequency = <I2C_BITRATE_STANDARD>;
+             status = "okay";
+     };
+
+  ``infineon,scb-i2c`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,i2c`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_I2C_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_I2C_ENABLED` instead.
+
 I2S
 ===
 

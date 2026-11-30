@@ -47,3 +47,14 @@ config I2C_INFINEON_CAT1_TARGET_BUF
 	default 64
 	help
 	  Buffer to receive data as an I2C Target.
+
+config I2C_INFINEON_DEPRECATED_COMPAT
+	bool
+	default y
+	depends on DT_HAS_INFINEON_I2C_ENABLED
+	help
+	  Set automatically when a devicetree node still uses the deprecated
+	  "infineon,i2c" compatible for the Infineon SCB in I2C mode.
+	  The driver raises a build warning while this is set.
+	  Enable the SCB's "infineon,scb-i2c" child node instead. The old
+	  compatible will be removed in a future release.
