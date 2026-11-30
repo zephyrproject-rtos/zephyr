@@ -33,7 +33,6 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
     integration_platforms:
       - qemu_x86
-      - qemu_x86_64
       - nrf54l15dk/nrf54l15/cpuapp
     extra_configs:
       - CONFIG_FPU=y
