@@ -89,6 +89,14 @@
 		status = "okay";
 	};
 
+	brownout: brownout {
+		compatible = "espressif,esp32-brownout";
+		interrupts = <RTC_CORE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+		interrupt-parent = <&intc>;
+		brown-out-threshold-microvolt = <2430000>;
+		status = "disabled";
+	};
+
 	soc {
 		gpio: gpio {
 			compatible = "simple-bus";
