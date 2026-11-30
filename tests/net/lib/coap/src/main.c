@@ -1308,6 +1308,51 @@ ZTEST(coap, test_retransmit_second_round)
 	zassert_is_null(rsp_pending, "There should be no active pendings");
 }
 
+/* RFC 7252, section 4.4: an Acknowledgment matches a Confirmable message by
+ * the message ID and by the endpoint the message was sent to.
+ */
+ZTEST(coap, test_pending_received_from)
+{
+	struct net_sockaddr_storage other_addr = { 0 };
+	struct coap_packet cpkt;
+	struct coap_packet rsp;
+	struct coap_pending *pending;
+	uint8_t *data = data_buf[0];
+	uint8_t *rsp_data = data_buf[1];
+	uint16_t id = coap_next_id();
+
+	memcpy(&other_addr, &dummy_addr, sizeof(dummy_addr));
+	net_sin(net_sad(&other_addr))->sin_port = net_htons(MY_PORT);
+
+	zassert_ok(coap_packet_init(&cpkt, data, COAP_BUF_SIZE, COAP_VERSION_1, COAP_TYPE_CON, 0,
+				    NULL, COAP_METHOD_GET, id));
+
+	pending = coap_pending_next_unused(pendings, NUM_PENDINGS);
+	zassert_not_null(pending, "No free pending");
+	zassert_ok(coap_pending_init(pending, &cpkt, (struct net_sockaddr *)&dummy_addr, NULL));
+	zassert_true(coap_pending_cycle(pending), "Pending expired too early");
+
+	zassert_ok(coap_packet_init(&rsp, rsp_data, COAP_BUF_SIZE, COAP_VERSION_1, COAP_TYPE_ACK,
+				    0, NULL, COAP_CODE_EMPTY, id));
+
+	zassert_is_null(coap_pending_received_from(&rsp, net_sad(&other_addr), pendings,
+						   NUM_PENDINGS),
+			"Matched an ACK from another endpoint");
+	zassert_is_null(coap_pending_received_from(&rsp, NULL, pendings, NUM_PENDINGS),
+			"Matched an ACK from an unknown endpoint");
+	zassert_equal_ptr(coap_pending_received_from(&rsp, (struct net_sockaddr *)&dummy_addr,
+						     pendings, NUM_PENDINGS),
+			  pending, "Did not match the ACK of the recipient");
+
+	zassert_ok(coap_packet_init(&rsp, rsp_data, COAP_BUF_SIZE, COAP_VERSION_1, COAP_TYPE_ACK,
+				    0, NULL, COAP_CODE_EMPTY, id + 1U));
+	zassert_is_null(coap_pending_received_from(&rsp, (struct net_sockaddr *)&dummy_addr,
+						   pendings, NUM_PENDINGS),
+			"Matched an ACK with another message ID");
+
+	coap_pending_clear(pending);
+}
+
 static bool ipaddr_cmp(const struct net_sockaddr *a, const struct net_sockaddr *b)
 {
 	if (a->sa_family != b->sa_family) {
