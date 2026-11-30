@@ -2327,6 +2327,10 @@ class TwisterRunner:
         # Split by whitespaces
         filt = filt.split()
         for expression in filt:
+            if expression in ("==", "!=", "<", ">", "<=", ">=", ":"):
+                continue
+            if re.fullmatch(r'(0x[0-9a-fA-F]+|-?\d+|"[^"]*"|\'[^\']*\')', expression):
+                continue
             if expression.startswith("dt_"):
                 dts_required = True
             elif expression.startswith("CONFIG"):

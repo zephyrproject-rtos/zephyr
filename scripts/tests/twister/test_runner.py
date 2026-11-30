@@ -3469,12 +3469,16 @@ TESTDATA_20 = [
     ('dt_dummy(x, y)', ['dts']),
     ('not CONFIG_FOO', ['kconfig']),
     ('dt_dummy and CONFIG_FOO', ['dts', 'kconfig']),
+    ('(CONFIG_FOO > 1) and CONFIG_FOO_SETTING_1 == 0x10', ['kconfig']),
+    ('CONFIG_FOO == "bar"', ['kconfig']),
+    ('ARCH == "arm"', ['full']),
 ]
 
 @pytest.mark.parametrize(
     'filter, expected_result',
     TESTDATA_20,
-    ids=['none', 'full', 'dts', 'kconfig', 'dts+kconfig']
+    ids=['none', 'full', 'dts', 'kconfig', 'dts+kconfig', 'kconfig cmp', 'kconfig str',
+         'full cmp']
 )
 def test_twisterrunner_get_cmake_filter_stages(filter, expected_result):
     result = TwisterRunner.get_cmake_filter_stages(filter, ['not', 'and'])
