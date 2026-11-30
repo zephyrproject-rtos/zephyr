@@ -6,6 +6,7 @@ config CLOCK_CONTROL_AD9523
 	default y
 	depends on DT_HAS_ADI_AD9523_1_ENABLED
 	select SPI
+	select GPIO
 	help
 	  Enable the Analog Devices AD9523-1 driver: a 14-output, dual-PLL,
 	  SPI-programmed clock generator and JESD204 SYSREF distributor.
