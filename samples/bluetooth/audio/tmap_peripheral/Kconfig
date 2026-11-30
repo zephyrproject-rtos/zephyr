@@ -102,11 +102,12 @@ if BOARD_MIMXRT1170_EVK_MIMXRT1176_CM7 && BOARD_REVISION = "B"
 configdefault SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
 	default y
 
+# WM8962 headphone gain from -30 to 0 dB.
 configdefault SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN
-	default 0
+	default 91
 
 configdefault SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX
-	default 127
+	default 121
 
 configdefault SAMPLE_BT_AUDIO_CAPTURE
 	default y
