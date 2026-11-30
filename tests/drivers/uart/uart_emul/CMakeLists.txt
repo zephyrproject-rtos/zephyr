@@ -7,5 +7,6 @@ project(uart_emul)
 target_sources(app PRIVATE
     src/bus.c
     src/device.c
+    src/link.c
     src/modes.c
     )
