@@ -324,6 +324,8 @@ ZTEST(pcie_epc, test_unsupported_operations)
 	zassert_equal(pcie_epc_bar_access_get(dev, 0U, NULL), -EINVAL);
 	zassert_equal(pcie_epc_bar_access_complete(dev, 0U, &access, 0), -ENOTSUP);
 	zassert_equal(pcie_epc_bar_access_complete(dev, 1U, &access, 0), -EINVAL);
+	zassert_equal(pcie_epc_set_legacy_irq(dev, 0U, true), -ENOTSUP);
+	zassert_equal(pcie_epc_set_legacy_irq(dev, 1U, true), -EINVAL);
 	zassert_equal(pcie_epc_dma_xfer(dev, 0x1000U, 0x2000U, 16U, true), -ENOTSUP);
 	zassert_equal(pcie_epc_dma_xfer(dev, 0x1000U, 0x2000U, 0U, true), -EINVAL);
 }

@@ -111,6 +111,7 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define QEMU_EPC_ACCESS_OFFSET   0x5cU
 #define QEMU_EPC_ACCESS_DATA     0x60U
 #define QEMU_EPC_ACCESS_FEATURES 0x68U
+#define QEMU_EPC_INTX_LEVEL      0x6cU
 #define QEMU_EPC_ACCESS_ID       0x70U
 #define QEMU_EPC_ACCESS_DONE     0x74U
 #define QEMU_EPC_ACCESS_ERROR    0x78U
@@ -504,6 +505,18 @@ static int qemu_epc_bar_access_complete(const struct device *dev, uint8_t funcno
 	return 0;
 }
 
+static int qemu_epc_set_legacy_irq(const struct device *dev, uint8_t funcno, bool asserted)
+{
+	struct qemu_epc_s *qep = dev->data;
+
+	if (!qep->epc1) {
+		return -ENOTSUP;
+	}
+
+	qemu_epc_ctl_write32(qep, QEMU_EPC_INTX_LEVEL, asserted);
+	return 0;
+}
+
 static int qemu_epc_stop(const struct device *dev)
 {
 	struct qemu_epc_s *qep = dev->data;
@@ -512,6 +525,7 @@ static int qemu_epc_stop(const struct device *dev)
 		return -ENOTSUP;
 	}
 	qemu_epc_ctl_write8(qep, QEMU_EPC_CTRL_OFF_START, 0);
+	qemu_epc_ctl_write32(qep, QEMU_EPC_INTX_LEVEL, 0U);
 	return 0;
 }
 
@@ -570,6 +584,7 @@ static DEVICE_API(pcie_epc, qemu_epc_api) = {
 	.bar_access_enable = qemu_epc_bar_access_enable,
 	.bar_access_get = qemu_epc_bar_access_get,
 	.bar_access_complete = qemu_epc_bar_access_complete,
+	.set_legacy_irq = qemu_epc_set_legacy_irq,
 };
 
 #ifdef CONFIG_PCIE_EPC_QEMU_INTERRUPT

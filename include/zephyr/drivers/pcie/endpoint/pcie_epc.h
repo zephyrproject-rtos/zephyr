@@ -218,6 +218,8 @@ __subsystem struct pcie_epc_driver_api {
 	/** Ops to complete the outstanding host access */
 	int (*bar_access_complete)(const struct device *dev, uint8_t funcno,
 				   const struct pcie_epc_bar_access *access, int status);
+	/** Ops to set the level of the legacy interrupt */
+	int (*set_legacy_irq)(const struct device *dev, uint8_t funcno, bool asserted);
 	/** Ops to transfer data between mapped Host memory and device memory with "System DMA" */
 	int (*dma_xfer)(const struct device *dev, uintptr_t mapped_addr, uintptr_t local_addr,
 			uint32_t size, bool fromdev);
@@ -643,6 +645,24 @@ int pcie_epc_bar_access_get(const struct device *dev, uint8_t funcno,
  */
 int pcie_epc_bar_access_complete(const struct device *dev, uint8_t funcno,
 				 const struct pcie_epc_bar_access *access, int status);
+
+/**
+ * @brief Assert or deassert the legacy interrupt of a function
+ *
+ * Unlike pcie_epc_raise_irq() with PCIE_EPC_IRQ_LEGACY, which sends an
+ * interrupt event, this holds the INTx line of the function at the given
+ * level, as a device does while its interrupt status is set. Stopping the
+ * link deasserts the line.
+ *
+ * @param dev      The EPC device
+ * @param funcno   The function the interrupt belongs to
+ * @param asserted The level of the interrupt
+ *
+ * @retval 0 Success
+ * @retval -EINVAL Invalid function
+ * @retval -ENOTSUP The EPC device cannot hold the level of the interrupt
+ */
+int pcie_epc_set_legacy_irq(const struct device *dev, uint8_t funcno, bool asserted);
 
 /**
  * @brief Bind PCI endpoint function to an endpoint controller

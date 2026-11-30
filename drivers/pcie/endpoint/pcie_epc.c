@@ -124,6 +124,30 @@ int pcie_epc_bar_access_complete(const struct device *dev, uint8_t funcno,
 	return ret;
 }
 
+int pcie_epc_set_legacy_irq(const struct device *dev, uint8_t funcno, bool asserted)
+{
+	struct pcie_epc_ctrl *epc;
+	int ret;
+
+	if (dev == NULL) {
+		return -EINVAL;
+	}
+
+	if (!pcie_epc_funcno_valid(dev, funcno)) {
+		return -EINVAL;
+	}
+
+	if (pcie_epc_api(dev)->set_legacy_irq == NULL) {
+		return -ENOTSUP;
+	}
+
+	epc = dev->data;
+	k_mutex_lock(&epc->lock, K_FOREVER);
+	ret = pcie_epc_api(dev)->set_legacy_irq(dev, funcno, asserted);
+	k_mutex_unlock(&epc->lock);
+	return ret;
+}
+
 int pcie_epc_get_next_free_bar(const struct pcie_epc_features *epc_features, int barno)
 {
 	unsigned long free_bar;
