@@ -1529,6 +1529,122 @@ ZTEST(socket_misc_test_suite, test_ipv6_tcp_bound_any)
 			    sizeof(srv_addr));
 }
 
+enum udp_binding {
+	UDP_BIND_ANY,
+	UDP_BIND_DEVICE,
+	UDP_BIND_ADDRESS,
+};
+
+static void check_udp_reconnect(net_sa_family_t family, enum udp_binding binding)
+{
+	struct dummy_context *const devices[] = {&dummy_data1, &dummy_data2};
+	struct net_sockaddr_storage destination = {.ss_family = family};
+	struct net_sockaddr_storage local = {.ss_family = family};
+	const net_socklen_t len = ADDR_SIZE(family);
+	char payload = 'x';
+	char received = 0;
+	int sender = zsock_socket(family, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	int receiver = zsock_socket(family, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	struct zsock_pollfd pfd = {.fd = receiver, .events = ZSOCK_POLLIN};
+
+	zassert_true(sender >= 0);
+	zassert_true(receiver >= 0);
+	if (binding == UDP_BIND_DEVICE) {
+		struct net_ifreq dev = {.ifr_name = DEV1_NAME};
+
+		zassert_ok(zsock_setsockopt(sender, ZSOCK_SOL_SOCKET, ZSOCK_SO_BINDTODEVICE,
+					    &dev, sizeof(dev)));
+	} else if (binding == UDP_BIND_ADDRESS) {
+		if (family == NET_AF_INET) {
+			net_sin(net_sad(&local))->sin_addr = my_ipv4_addr1;
+		} else {
+			net_sin6(net_sad(&local))->sin6_addr = my_ipv6_addr1;
+		}
+	}
+	zassert_ok(zsock_bind(sender, net_sad(&local), len));
+	if (family == NET_AF_INET) {
+		net_sin(net_sad(&destination))->sin_port = net_htons(ANY_PORT);
+	} else {
+		net_sin6(net_sad(&destination))->sin6_port = net_htons(ANY_PORT);
+	}
+	zassert_ok(zsock_bind(receiver, net_sad(&destination), len));
+
+	for (size_t i = 0; i < ARRAY_SIZE(devices); i++) {
+		struct net_if *expected = dummy_data1.iface;
+		struct net_sockaddr_storage source = {0};
+		struct net_sockaddr *src = net_sad(&source);
+		net_socklen_t source_len = sizeof(source);
+		int ret;
+
+		if (family == NET_AF_INET) {
+			net_sin(net_sad(&destination))->sin_addr = *devices[i]->ipv4_addr;
+		} else {
+			net_sin6(net_sad(&destination))->sin6_addr = *devices[i]->ipv6_addr;
+		}
+
+		while (sys_sem_take(&send_sem, K_NO_WAIT) == 0) {
+		}
+		current_dev = NULL;
+		ret = zsock_connect(sender, net_sad(&destination), len);
+		zexpect_ok(ret, "connect failed: %d", errno);
+		if (ret != 0) {
+			break;
+		}
+
+		ret = zsock_send(sender, &payload, sizeof(payload), 0);
+		zexpect_equal(ret, sizeof(payload), "send failed: %d", errno);
+		if (ret != sizeof(payload)) {
+			break;
+		}
+
+		zexpect_ok(sys_sem_take(&send_sem, K_MSEC(100)));
+		if (binding == UDP_BIND_ANY) {
+			expected = devices[i]->iface;
+			ret = zsock_poll(&pfd, 1, 1000);
+			zexpect_equal(ret, 1);
+			if (ret == 1) {
+				zexpect_equal(zsock_recv(receiver, &received, sizeof(received),
+							 ZSOCK_MSG_DONTWAIT), sizeof(received));
+				zexpect_equal(received, payload);
+			}
+		} else if (binding == UDP_BIND_ADDRESS) {
+			zassert_ok(zsock_getsockname(sender, src, &source_len));
+			if (family == NET_AF_INET) {
+				zexpect_true(net_ipv4_addr_cmp(&net_sin(src)->sin_addr,
+							       &my_ipv4_addr1));
+			} else {
+				zexpect_true(net_ipv6_addr_cmp(&net_sin6(src)->sin6_addr,
+							       &my_ipv6_addr1));
+			}
+		}
+		zexpect_equal_ptr(current_dev, net_if_get_device(expected));
+	}
+	zassert_ok(zsock_close(receiver));
+	zassert_ok(zsock_close(sender));
+}
+
+ZTEST(socket_misc_test_suite, test_ipv4_udp_bound_any_reconnect)
+{
+	check_udp_reconnect(NET_AF_INET, UDP_BIND_ANY);
+}
+
+ZTEST(socket_misc_test_suite, test_ipv6_udp_bound_any_reconnect)
+{
+	check_udp_reconnect(NET_AF_INET6, UDP_BIND_ANY);
+}
+
+ZTEST(socket_misc_test_suite, test_udp_bound_device_reconnect)
+{
+	check_udp_reconnect(NET_AF_INET, UDP_BIND_DEVICE);
+	check_udp_reconnect(NET_AF_INET6, UDP_BIND_DEVICE);
+}
+
+ZTEST(socket_misc_test_suite, test_udp_bound_address_reconnect)
+{
+	check_udp_reconnect(NET_AF_INET, UDP_BIND_ADDRESS);
+	check_udp_reconnect(NET_AF_INET6, UDP_BIND_ADDRESS);
+}
+
 /* A client bound to 0.0.0.0 gets the interface of its peer at connect() time,
  * so the subnet broadcast of that interface is refused, also when it is not the
  * default one. An unbound client is covered by test_tcp_connect_not_unicast.
