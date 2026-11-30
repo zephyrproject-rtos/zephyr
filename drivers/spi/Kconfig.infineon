@@ -1,12 +1,14 @@
 # Infineon SPI configuration options
 
 # Copyright (c) 2022 Cypress Semiconductor Corporation.
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
 config SPI_INFINEON_HAL
 	bool "Infineon SPI driver"
 	default y
-	depends on DT_HAS_INFINEON_SPI_ENABLED
+	depends on DT_HAS_INFINEON_SCB_SPI_ENABLED || DT_HAS_INFINEON_SPI_ENABLED
 	depends on USE_INFINEON_LEGACY_HAL
 	select USE_INFINEON_SPI
 	select PINCTRL
@@ -17,7 +19,7 @@ config SPI_INFINEON_HAL
 config SPI_INFINEON_PDL
 	bool "Infineon SPI driver"
 	default y
-	depends on DT_HAS_INFINEON_SPI_ENABLED
+	depends on DT_HAS_INFINEON_SCB_SPI_ENABLED || DT_HAS_INFINEON_SPI_ENABLED
 	depends on !USE_INFINEON_LEGACY_HAL
 	select USE_INFINEON_SPI
 	select PINCTRL

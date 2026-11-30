@@ -3,7 +3,21 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-description: Infineon Serial Communication Blocks (SCB) node
+description: |
+  Infineon Serial Communication Block (SCB).
+
+  An SCB can act as a UART, an I2C or a SPI controller. This node describes the
+  block itself and owns what belongs to the block rather than to a mode: the
+  registers, the interrupt and the peripheral clock destination. The mode is
+  described by a child node whose compatible is "infineon,scb-uart",
+  "infineon,scb-i2c" or "infineon,scb-spi"; enabling one of those selects the
+  mode. Only one may be enabled, since the block is a single piece of
+  hardware; the drivers check that at build time.
+
+  Boards may instead override 'compatible' on this node with "infineon,uart",
+  "infineon,i2c" or "infineon,spi", which makes the one node both block and
+  mode. That legacy shape drops the "infineon,scb" compatible along with the
+  IP revision, and cannot express that only one mode is in use.
 
 compatible: "infineon,scb"
 

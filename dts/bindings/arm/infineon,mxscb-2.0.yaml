@@ -17,6 +17,17 @@ description: |
   inter-frame delay controls over version 1.0. Still has no I2C High-Speed
   support.
 
+  A board claims an SCB for a particular mode by enabling the matching child
+  node, which leaves this compatible in place:
+
+      &scb0_uart {
+              current-speed = <115200>;
+              status = "okay";
+      };
+
+  Only one mode child of an SCB may be enabled, since the block is one piece
+  of hardware in one mode; the drivers check that at build time.
+
 compatible: "infineon,mxscb-2.0"
 
 include: infineon,scb.yaml
