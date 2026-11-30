@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&timer {
+	status = "okay";
+};
+
+&timer0 {
+	interrupts = <55 2>;
+	status = "okay";
+};
+
+&timer1 {
+	interrupts = <56 1>;
+	status = "okay";
+};

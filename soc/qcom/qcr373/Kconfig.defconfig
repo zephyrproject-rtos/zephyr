@@ -12,4 +12,7 @@ config NUM_IRQS
 config RISCV_MCAUSE_EXCEPTION_MASK
 	default 0xfff
 
+config CLIC_PARAMETER_MNLBITS
+	default 2
+
 endif # SOC_QCR373

@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  boards.qcom.qcr373_irq:
+    platform_allow: qcr373_evk/qcr373/ap
+    integration_platforms:
+      - qcr373_evk/qcr373/ap
+    tags:
+      - drivers
+      - interrupt
+  boards.qcom.qcr373_irq.priority_only:
+    platform_allow: qcr373_evk/qcr373/ap
+    extra_configs:
+      - CONFIG_CLIC_PARAMETER_MNLBITS=0
+    tags:
+      - drivers
+      - interrupt

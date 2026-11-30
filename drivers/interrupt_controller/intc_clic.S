@@ -61,15 +61,16 @@ SECTION_FUNC(exception.other, __soc_handle_all_irqs)
 	addi sp, sp, -16
 	sr ra, 0(sp)
 
-	/* Read and clear mnxti to get highest current interrupt and enable interrupts. Will return
-	 * original interrupt if no others appear. */
+	/* Claim the highest pending interrupt while keeping interrupts disabled. */
 	csrrci a0, CSR_MNXTI, MSTATUS_IEN
 	beqz a0, irq_done /* Check if original interrupt vanished. */
 
 irq_loop:
 
 #ifdef CONFIG_TRACING_ISR
+	sr a0, RV_REGSIZE(sp)
 	call sys_trace_isr_enter
+	lr a0, RV_REGSIZE(sp)
 #endif
 
 	/* Call corresponding registered function in _sw_isr_table. a0 is offset in pointer with
@@ -87,13 +88,20 @@ irq_loop:
 	lr t1, RV_REGSIZE(t0)
 
 	/* Call ISR function */
+#if defined(CONFIG_NUCLEI_ECLIC) && CONFIG_CLIC_PARAMETER_MNLBITS > 0
+	/* The claimed level masks interrupts at or below it. */
+	csrsi mstatus, MSTATUS_IEN
+#endif
 	jalr ra, t1, 0
+#if defined(CONFIG_NUCLEI_ECLIC) && CONFIG_CLIC_PARAMETER_MNLBITS > 0
+	csrci mstatus, MSTATUS_IEN
+#endif
 
 #ifdef CONFIG_TRACING_ISR
 	call sys_trace_isr_exit
 #endif
 
-	/* Read and clear mnxti to get highest current interrupt and enable interrupts. */
+	/* Claim the next pending interrupt with interrupts disabled. */
 	csrrci a0, CSR_MNXTI, MSTATUS_IEN
 	bnez a0, irq_loop
 

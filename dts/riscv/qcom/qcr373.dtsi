@@ -76,6 +76,29 @@
 			interrupts-extended = <&hlic 7>;
 		};
 
+		timer: timer@2001a000 {
+			compatible = "bflb,timer";
+			reg = <0x2001a000 0x100>;
+			clocks = <&xtal>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			timer0: channel@0 {
+				compatible = "bflb,timer-channel";
+				reg = <0>;
+				interrupts = <55 1>;
+				status = "disabled";
+			};
+
+			timer1: channel@1 {
+				compatible = "bflb,timer-channel";
+				reg = <1>;
+				interrupts = <56 1>;
+				status = "disabled";
+			};
+		};
+
 		sram0: memory@a1000000 {
 			compatible = "mmio-sram";
 			reg = <0xa1000000 DT_SIZE_K(448)>;
