@@ -289,7 +289,7 @@ static bool should_rekey_keypair(struct wg_keypair *keypair)
 	return remaining_sec <= (REJECT_AFTER_TIME - REKEY_AFTER_TIME);
 }
 
-static bool should_send_keepalive(struct wg_peer *peer)
+ZTESTABLE_STATIC bool should_send_keepalive(struct wg_peer *peer)
 {
 	if (peer->passive_keepalive &&
 	    sys_timepoint_expired(peer->passive_keepalive_at) &&
@@ -315,7 +315,7 @@ static bool can_send_init(struct wg_peer *peer)
 		sys_timepoint_expired(peer->rekey_expires));
 }
 
-static bool should_send_init(struct wg_peer *peer)
+ZTESTABLE_STATIC bool should_send_init(struct wg_peer *peer)
 {
 	if (can_send_init(peer)) {
 		if (peer->send_handshake) {
