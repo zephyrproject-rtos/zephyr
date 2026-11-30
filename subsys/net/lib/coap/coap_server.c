@@ -20,6 +20,8 @@ LOG_MODULE_DECLARE(net_coap, CONFIG_COAP_LOG_LEVEL);
 #include <zephyr/sys/fdtable.h>
 #include <zephyr/zvfs/eventfd.h>
 
+#include "coap_internal.h"
+
 #if defined(CONFIG_COAP_OSCORE)
 #include <psa/crypto.h>
 #include <zephyr/net/coap_oscore.h>
@@ -308,6 +310,21 @@ static int coap_service_remove_observer(const struct coap_service *service,
 	}
 
 	return 0;
+}
+
+/* RFC 7252, section 4.2: a Reset is Empty, and an Acknowledgment is Empty or
+ * carries a response. Anything else is silently ignored.
+ */
+static bool ack_or_reset_is_valid(const struct coap_packet *cpkt, uint8_t type)
+{
+	uint8_t code = coap_header_get_raw_code(cpkt);
+	uint8_t code_class = code >> 5;
+
+	if (code == COAP_CODE_EMPTY) {
+		return true;
+	}
+
+	return type == COAP_TYPE_ACK && (code_class == 2U || code_class == 4U || code_class == 5U);
 }
 
 static int coap_server_process(int sock_fd)
@@ -706,6 +723,13 @@ static int coap_server_process(int sock_fd)
 	type = coap_header_get_type(&request);
 
 	if (type == COAP_TYPE_ACK || type == COAP_TYPE_RESET) {
+		if (!ack_or_reset_is_valid(&request, type)) {
+			LOG_WRN("Ignoring type %d with code 0x%02x", type,
+				coap_header_get_raw_code(&request));
+			ret = -EINVAL;
+			goto unlock;
+		}
+
 		/* RFC 7252, section 4.4: matched by message ID and endpoint. */
 		pending = coap_pending_received_from(&request, net_sad(&client_addr),
 						     service->data->pending, MAX_PENDINGS);
