@@ -1211,6 +1211,12 @@ test_i2c_mlx90394: mlx90394@a0 {
 	status = "okay";
 };
 
+test_i2c_mlx90614: mlx90614@e8 {
+	compatible = "melexis,mlx90614";
+	reg = <0xe8>;
+	dual-zone;
+};
+
 test_i2c_scd40: scd40@a1 {
 	compatible = "sensirion,scd40";
 	reg = <0xa1>;
