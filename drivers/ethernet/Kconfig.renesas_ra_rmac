@@ -33,4 +33,41 @@ config ETH_RENESAS_RA_USE_HW_WRITEBACK
 	  that the TX frame is written successfully. Note that enabling this option
 	  may cause ethernet write operations to take slightly longer.
 
+config ETH_RENESAS_RA_PTP
+	bool
+	default y
+	depends on PTP_CLOCK_RENESAS_RA_GPTP
+	depends on NET_L2_PTP_TIMESTAMPING
+	help
+	  Timestamp frames with the ESWM gPTP timer selected by the ptp-clock
+	  property of the Ethernet port.
+
+config ETH_RENESAS_RA_QBV
+	bool "Time-aware shaper (802.1Qbv)"
+	default y
+	depends on NET_QBV
+	depends on ETH_RENESAS_RA_PTP
+	help
+	  Enable TAS support in software.
+
+if ETH_RENESAS_RA_QBV
+
+config ETH_RENESAS_RA_QBV_GCL_LEN
+	int "Maximum gate control list length"
+	default 16
+	range 1 247
+	help
+	  Maximum number of rows in the gate control list of a port.
+
+config ETH_RENESAS_RA_QBV_SYNC_JITTER
+	int "gPTP synchronization jitter in nanoseconds"
+	default 0
+	range 0 65535
+	help
+	  Maximum gPTP synchronization and clock derivation jitter. It is
+	  added to the TAS jitter calibration, which closes each gate early
+	  by the total jitter.
+
+endif # ETH_RENESAS_RA_QBV
+
 endif
