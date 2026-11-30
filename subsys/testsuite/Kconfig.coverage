@@ -61,6 +61,22 @@ config COVERAGE_GCOV_HEAP_SIZE
 	  data to be dumped over serial. If the value is 0, no buffer will be used,
 	  data will be dumped directly over serial.
 
+config COVERAGE_GCOV_KEEP_EARLY_COUNTS
+	bool "Keep the gcov counters of code run before BSS is cleared"
+	depends on COVERAGE_GCOV
+	help
+	  By default the gcov counters are cleared together with BSS at boot,
+	  which discards the coverage of the code run before that, such as the
+	  early reset and SoC/EL3 platform init code of the boot CPU.
+
+	  Enable this to keep these counts. Only use it when the loader
+	  guarantees that the gcov counter area starts out zeroed, for example
+	  QEMU loading the ELF file, which zero-fills NOLOAD sections.
+
+	  Test-runner options that reset the gcov counters at run time, such as
+	  ZTEST_COVERAGE_PER_TEST and ZTEST_COVERAGE_RESET_BEFORE_TESTS, still
+	  discard these early counts before the coverage data is reported.
+
 if COVERAGE_GCOV
 
 choice COVERAGE_DUMP_METHOD
