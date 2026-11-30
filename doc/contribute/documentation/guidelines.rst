@@ -1258,6 +1258,22 @@ Make sure to use the full name of the Kconfig option, including the ``CONFIG_`` 
       Check out the :kconfig:option-regex:`ITS Kconfig options <CONFIG_SECURE_STORAGE_ITS_.*>`
       for more information.
 
+   The search query may also include scopes, which restrict the search to the Kconfig options
+   defined below a path (``path:drivers/sensor/``), in a menu
+   (``menu:"Device Drivers > Sensor drivers"``) or by a module (``module:mbedtls``). A scope that
+   starts with ``-`` excludes these options instead. The ``kind:sysbuild`` scope restricts the
+   search to the Kconfig options of :ref:`sysbuild <sysbuild>`, and ``kind:application`` to the
+   other ones. Menus and modules are those of applications, unless the query has the
+   ``kind:sysbuild`` scope. For example::
+
+      Check out the :kconfig:option-regex:`PSA options of Mbed TLS <module:mbedtls PSA>` and the
+      :kconfig:option-regex:`options of the Bosch sensor drivers <path:drivers/sensor/bosch/>`.
+
+   Will render as:
+
+      Check out the :kconfig:option-regex:`PSA options of Mbed TLS <module:mbedtls PSA>` and the
+      :kconfig:option-regex:`options of the Bosch sensor drivers <path:drivers/sensor/bosch/>`.
+
 Devicetree bindings
 ===================
 
