@@ -103,6 +103,10 @@ Libraries / Subsystems
 
 * Bluetooth
 
+  * The Bluetooth shell test application has an optional board audio backend
+    for unicast playback and microphone capture, with RT1170 EVKB configuration
+    and VCP volume/mute forwarding.
+
   * The :zephyr:code-sample:`ble_peripheral_tmap_peripheral` sample supports
     full-duplex headphone playback and microphone uplink on the RT1170 EVKB.
     Playback and capture share fixed-rate codec clocks, allowing either
