@@ -12,6 +12,7 @@ target_sources(app PRIVATE
   src/test_time_incrementing.c
   src/test_time.c
   src/test_y2k.c
+  src/test_leap_year.c
 )
 
 if(DEFINED CONFIG_RTC_ALARM)
