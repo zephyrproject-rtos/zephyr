@@ -246,6 +246,10 @@ Libraries / Subsystems
     Linux. Unlike NuttX, the port does not use dynamic allocation. A driver for the QEMU PCIe
     endpoint controller comes with it, and the :zephyr:code-sample:`pcie-epf-test` sample
     demonstrates testing a Zephyr endpoint from a Linux host using QEMU.
+  * The :zephyr:code-sample:`vhost-pci-epf` sample can serve virtio-rng through a QEMU
+    EPC with software-serviced BAR accesses. The extension preserves register access order,
+    implements ISR read-to-clear and reset, and controls INTx as a level. Both QEMU instances
+    require the EPC1 extensions described in the sample documentation.
 
 * PTP Clock
 
