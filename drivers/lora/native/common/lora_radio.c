@@ -618,19 +618,12 @@ uint32_t lora_radio_lora_airtime_ms(uint32_t bw_hz, uint8_t sf, uint8_t cr,
 				    uint32_t preamble_len, bool ldro, bool explicit_hdr,
 				    bool crc, uint32_t payload_len)
 {
-	uint64_t t_sym_us, t_preamble_us, t_payload_us;
+	uint64_t quarters;
 	uint32_t n_payload;
 	int32_t tmp;
 	int32_t de = ldro ? 1 : 0;
 	/* SF5 and SF6 add two symbols of fine synchronization to the preamble */
 	bool fine_sync = sf < 7;
-
-	/* Symbol time = 2^SF / BW */
-	t_sym_us = ((uint64_t)BIT(sf) * USEC_PER_SEC) / bw_hz;
-
-	/* Preamble time (4.25 extra symbols, 6.25 with fine synchronization) */
-	t_preamble_us = (uint64_t)(preamble_len + (fine_sync ? 6U : 4U)) * t_sym_us +
-			(t_sym_us / 4U);
 
 	/* Payload symbol count */
 	tmp = 8 * (int32_t)payload_len - 4 * sf + (fine_sync ? 0 : 8) + (explicit_hdr ? 20 : 0) +
@@ -641,9 +634,15 @@ uint32_t lora_radio_lora_airtime_ms(uint32_t bw_hz, uint8_t sf, uint8_t cr,
 
 	n_payload = 8U + (uint32_t)(((tmp + 4 * (sf - 2 * de) - 1) / (4 * (sf - 2 * de))) *
 				    (cr + 4));
-	t_payload_us = n_payload * t_sym_us;
 
-	return (uint32_t)((t_preamble_us + t_payload_us + 500U) / USEC_PER_MSEC);
+	/* Quarter symbols: preamble, 4.25 extra (6.25 with fine synchronization), payload */
+	quarters = 4ULL * ((uint64_t)preamble_len + n_payload) + (fine_sync ? 25U : 17U);
+
+	/*
+	 * A symbol lasts 2^SF / BW. Rounding it would shorten the total by up to
+	 * one microsecond per symbol, which shows at the widest bandwidths.
+	 */
+	return (uint32_t)((quarters * BIT(sf) * MSEC_PER_SEC + 2ULL * bw_hz) / (4ULL * bw_hz));
 }
 
 uint32_t lora_radio_gfsk_airtime_ms(const struct lora_modem_config_gfsk *cfg,
