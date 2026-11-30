@@ -52,6 +52,8 @@
 #define SYSCTL_XTALCR_OFFSET 0x1474 /**< XTAL control */
 #define SYSCTL_X1CNT_OFFSET  0x147C /**< X1 oscillator activity counter */
 
+#define SYSCTL_ANAREFCTL_OFFSET 0x1488 /**< Analog reference select (AM13) */
+
 /* sysosccfg bits */
 #define SYSCTL_SYSOSCCFG_DISABLE       BIT(10)
 #define SYSCTL_SYSOSCCFG_DISABLESTOP   BIT(9) /* Disable SYSOSC in STOP mode */
@@ -198,5 +200,9 @@
 #define SYSCTL_SHDNIOREL_KEY     GENMASK(31, 24)
 #define SYSCTL_SHDNIOREL_KEY_VAL 0x91U
 #define SYSCTL_SHDNIOREL_RELEASE BIT(0) /* Release the IO state held since SHUTDOWN entry */
+
+/* anarefctl bits */
+#define SYSCTL_ANAREFCTL_ANAREFSEL    BIT(0) /* 0: internal reference, 1: external reference */
+#define SYSCTL_ANAREFCTL_ANAREF2P5SEL BIT(8) /* 0: 1.65V (0-3.3V range), 1: 2.5V (0-2.5V range) */
 
 #endif /* ZEPHYR_SOC_TI_COMMON_SOC_SYSCTL_H_ */
