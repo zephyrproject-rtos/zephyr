@@ -1,0 +1,5 @@
+# Comment lines and blank lines must be skipped.
+
+shell_script_test_cmd one
+	shell_script_test_cmd two
+# shell_script_test_cmd skipped

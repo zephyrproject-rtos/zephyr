@@ -362,6 +362,121 @@ config SHELL_AUTOSTART
 	  Disable this option and call shell_start() from the application,
 	  e.g. from a SYS_INIT() hook, to control when the shell starts.
 
+config SHELL_INJECT
+	bool "Command injection API"
+	depends on SHELL_BACKENDS && !SHELL_REMOTE_CLI
+	default y if !SHELL_MINIMAL
+	help
+	  Enable shell_inject_cmd(). It feeds a command string into the shell
+	  input state machine so that the shell thread executes it in its own
+	  context. Unlike shell_execute_cmd() it is re-entrancy safe and can be
+	  called from any application thread while the shell is running.
+
+	  Disable this option to save the injection state (two semaphores and
+	  a few fields) in every shell instance when the API is not used.
+
+config SHELL_SCRIPT
+	bool "Embed and run a shell script"
+	depends on SHELL_BACKENDS
+	select SHELL_INJECT
+	help
+	  Embed a shell script into the image. The build system converts the
+	  script file given by SHELL_SCRIPT_PATH into a C string and compiles
+	  it into the image. Every non-empty line that does not start with '#'
+	  is executed as one shell command.
+
+	  The script is executed once, after SHELL_SCRIPT_DELAY_MS, on the
+	  shell backend selected by SHELL_SCRIPT_BACKEND. Other shell instances
+	  are not affected. Commands are injected into the shell input state
+	  machine, so the output looks like interactive input.
+
+if SHELL_SCRIPT
+
+config SHELL_SCRIPT_PATH
+	string "Shell script file"
+	help
+	  Path to the shell script. A relative path is interpreted relative to
+	  the application source directory, an absolute path is used as is.
+
+config SHELL_SCRIPT_DELAY_MS
+	int "Delay before running the shell script (ms)"
+	default 1000
+	range 0 600000
+	help
+	  Number of milliseconds to wait after boot before executing the
+	  embedded script. The script additionally waits until the selected
+	  shell backend has been started.
+
+choice SHELL_SCRIPT_BACKEND
+	prompt "Shell backend used to run the script"
+	default SHELL_SCRIPT_BACKEND_UART if SHELL_BACKEND_SERIAL
+	default SHELL_SCRIPT_BACKEND_RTT if SHELL_BACKEND_RTT
+	default SHELL_SCRIPT_BACKEND_DUMMY if SHELL_BACKEND_DUMMY
+	default SHELL_SCRIPT_BACKEND_TELNET if SHELL_BACKEND_TELNET
+	default SHELL_SCRIPT_BACKEND_RPMSG if SHELL_BACKEND_RPMSG
+	default SHELL_SCRIPT_BACKEND_MQTT if SHELL_BACKEND_MQTT
+	default SHELL_SCRIPT_BACKEND_ADSP_MEMORY_WINDOW if SHELL_BACKEND_ADSP_MEMORY_WINDOW
+	help
+	  Select the shell backend instance that executes the embedded script.
+
+config SHELL_SCRIPT_BACKEND_UART
+	bool "UART"
+	depends on SHELL_BACKEND_SERIAL
+
+config SHELL_SCRIPT_BACKEND_RTT
+	bool "RTT"
+	depends on SHELL_BACKEND_RTT
+
+config SHELL_SCRIPT_BACKEND_DUMMY
+	bool "Dummy"
+	depends on SHELL_BACKEND_DUMMY
+
+config SHELL_SCRIPT_BACKEND_TELNET
+	bool "Telnet"
+	depends on SHELL_BACKEND_TELNET
+
+config SHELL_SCRIPT_BACKEND_RPMSG
+	bool "RPMsg"
+	depends on SHELL_BACKEND_RPMSG
+
+config SHELL_SCRIPT_BACKEND_MQTT
+	bool "MQTT"
+	depends on SHELL_BACKEND_MQTT
+
+config SHELL_SCRIPT_BACKEND_ADSP_MEMORY_WINDOW
+	bool "ADSP memory window"
+	depends on SHELL_BACKEND_ADSP_MEMORY_WINDOW
+
+endchoice
+
+config SHELL_SCRIPT_STACK_SIZE
+	int "Stack size of the script execution thread"
+	default 2048
+	help
+	  Stack size of the thread that executes the embedded script. It must
+	  be large enough for the shell commands invoked by the script.
+
+config SHELL_SCRIPT_THREAD_PRIORITY_OVERRIDE
+	bool "Override the script thread priority"
+	help
+	  By default the script execution thread uses
+	  K_LOWEST_APPLICATION_THREAD_PRIO. Enable this option to select a
+	  different priority.
+
+if SHELL_SCRIPT_THREAD_PRIORITY_OVERRIDE
+
+config SHELL_SCRIPT_THREAD_PRIORITY
+	int "Script thread priority"
+	default 0
+	help
+	  Priority of the thread that executes the embedded script. The value
+	  must be a valid application thread priority for the selected
+	  architecture and kernel configuration.
+
+endif # SHELL_SCRIPT_THREAD_PRIORITY_OVERRIDE
+
+endif # SHELL_SCRIPT
+
 config SHELL_CMDS_RETURN_VALUE
 	bool "Retval command"
 	depends on SHELL_CMDS

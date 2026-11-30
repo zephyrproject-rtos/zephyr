@@ -1085,6 +1085,16 @@ struct shell_ctx {
 	struct sys_getopt_state getopt;
 #endif
 
+#if defined(CONFIG_SHELL_INJECT)
+	/** Injected command data consumed by the shell thread. */
+	const char *volatile inject_buf;
+	size_t inject_len;
+	size_t inject_pos;
+	bool inject_eol_sent;
+	struct k_sem inject_sem;   /*!< Serialises concurrent inject callers. */
+	struct k_sem inject_done;  /*!< Signalled when injection is consumed.  */
+#endif
+
 	uint16_t cmd_buff_len; /*!< Command length.*/
 	uint16_t cmd_buff_pos; /*!< Command buffer cursor position.*/
 
@@ -1504,6 +1514,39 @@ static inline void shell_help(const struct shell *sh)
  * @return		Result of the execution
  */
 int shell_execute_cmd(const struct shell *sh, const char *cmd);
+
+/**
+ * @brief Inject a command string into the shell input state machine.
+ *
+ * Unlike shell_execute_cmd(), this function does not execute the command in
+ * the caller's context. The string is fed into the shell input pipeline so
+ * that the shell thread processes it, which makes the call re-entrancy safe
+ * while the shell is running. The output therefore looks like interactive
+ * input: prompt, echo and command output appear naturally.
+ *
+ * The call blocks until the shell thread has consumed the whole string and
+ * all commands have finished executing, so the shell instance must stay
+ * active until the call returns. It must be called from thread
+ * context; calling it from an ISR or from a shell command handler is
+ * rejected. If a transport bypass is active, the injection is deferred until
+ * the bypass is disabled.
+ *
+ * A line longer than @kconfig{CONFIG_SHELL_CMD_BUFF_SIZE} minus one character
+ * is rejected with -E2BIG instead of being silently truncated and executed.
+ *
+ * @param[in] sh   Pointer to the shell instance.
+ * @param[in] cmd  Null-terminated string of command(s) to inject.
+ *
+ * @retval 0            Commands were executed.
+ * @retval -EINVAL      Invalid parameters.
+ * @retval -EWOULDBLOCK Called from ISR context.
+ * @retval -EDEADLK     Called from a shell command handler.
+ * @retval -EAGAIN      The shell instance is not ready yet.
+ * @retval -E2BIG       A line exceeds @kconfig{CONFIG_SHELL_CMD_BUFF_SIZE}
+ *                      minus one character.
+ * @retval -ENOTSUP     @kconfig{CONFIG_SHELL_INJECT} is disabled.
+ */
+int shell_inject_cmd(const struct shell *sh, const char *cmd);
 
 /** @brief Set root command for all shell instances.
  *

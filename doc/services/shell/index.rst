@@ -444,6 +444,45 @@ and a function :c:func:`shell_execute_cmd`, as shown in this example:
 				  "shell colors off");
 	}
 
+.. note::
+   :c:func:`shell_execute_cmd` runs the command directly in the caller's
+   context. For a re-entrancy-safe alternative, use :c:func:`shell_inject_cmd`,
+   which feeds the command into the shell's input state machine so that the
+   shell thread processes it. It is enabled with
+   :kconfig:option:`CONFIG_SHELL_INJECT`, which is selected automatically by
+   :kconfig:option:`CONFIG_SHELL_SCRIPT`.
+
+   :c:func:`shell_inject_cmd` is a blocking call: it returns after the shell
+   thread has consumed the whole string and finished executing the commands.
+   Only use it from thread context. It is rejected with ``-EWOULDBLOCK`` from
+   an ISR, with ``-EDEADLK`` from a shell command handler, with ``-EAGAIN``
+   while the shell instance is not ready, and with ``-E2BIG`` when a line is
+   longer than :kconfig:option:`CONFIG_SHELL_CMD_BUFF_SIZE` minus one
+   character. While a transport bypass is active, the injection is deferred
+   until the bypass is disabled. Do not inject while the user is in the middle
+   of typing a line, because the injected characters are appended to it.
+   Multiple concurrent callers are automatically serialised.
+
+.. code-block:: c
+
+	int main(void)
+	{
+		const struct shell *sh = shell_backend_uart_get_ptr();
+		int err;
+
+		/* Wait for the shell to be ready. */
+		while (!shell_ready(sh)) {
+			k_msleep(10);
+		}
+
+		/* Injected commands are processed by the shell thread. */
+		err = shell_inject_cmd(sh, "kernel version\n"
+					   "kernel uptime\n");
+		if (err != 0) {
+			printk("Injection failed: %d\n", err);
+		}
+	}
+
 Enable the DUMMY backend by setting the Kconfig
 :kconfig:option:`CONFIG_SHELL_BACKEND_DUMMY` option.
 
@@ -862,6 +901,89 @@ Example usage:
            shell_print(sh, "Secret input received (%d bytes)", ret);
            return 0;
    }
+
+.. _shell_script:
+
+Shell Script Feature
+********************
+
+The shell can embed a script into the image at build time and execute it
+automatically after boot. Each non-empty line whose first non-whitespace
+character is not ``#`` is executed as one shell command. Empty lines and
+comment lines are ignored.
+There is no shell scripting syntax support: variables, conditionals, loops and
+command separators such as ``;`` are not interpreted.
+
+This feature is activated by :kconfig:option:`CONFIG_SHELL_SCRIPT` set to ``y``,
+which also selects :kconfig:option:`CONFIG_SHELL_INJECT`.
+The script file is selected with :kconfig:option:`CONFIG_SHELL_SCRIPT_PATH`.
+A relative path is resolved against the application source directory
+(``APPLICATION_SOURCE_DIR``), while an absolute path is used as is. The build
+system converts the file into a C string and regenerates it when the script
+file changes.
+
+The script is started once, from a dedicated thread, and is not tied to the
+shell start hook. The commands themselves are executed by the shell thread
+through its input state machine. The script thread starts after the delay
+configured with :kconfig:option:`CONFIG_SHELL_SCRIPT_DELAY_MS` and waits until
+the selected shell backend is active before injecting the first command. With
+:kconfig:option:`CONFIG_SHELL_AUTOSTART` set to ``n``, the application must
+call :c:func:`shell_start` for that instance, otherwise the script keeps
+waiting. Only the selected shell instance runs the script; other instances are
+not affected.
+
+The shell backend that executes the script is selected with the
+``CONFIG_SHELL_SCRIPT_BACKEND_*`` choice, for example
+:kconfig:option:`CONFIG_SHELL_SCRIPT_BACKEND_UART`,
+:kconfig:option:`CONFIG_SHELL_SCRIPT_BACKEND_RTT` or
+:kconfig:option:`CONFIG_SHELL_SCRIPT_BACKEND_DUMMY`.
+
+The script thread uses :kconfig:option:`CONFIG_SHELL_SCRIPT_STACK_SIZE` for its
+stack and ``K_LOWEST_APPLICATION_THREAD_PRIO`` by default. Set
+:kconfig:option:`CONFIG_SHELL_SCRIPT_THREAD_PRIORITY_OVERRIDE` to ``y`` and
+:kconfig:option:`CONFIG_SHELL_SCRIPT_THREAD_PRIORITY` to use a different
+priority.
+
+Commands are fed into the shell input state machine with
+:c:func:`shell_inject_cmd`, so they are echoed at the prompt and the prompt is
+restored after each command, just like commands entered interactively. A
+command that fails does not stop the remaining commands. If a script line does
+not fit into :kconfig:option:`CONFIG_SHELL_CMD_BUFF_SIZE` minus one character,
+the build fails at configuration time instead of executing a truncated command.
+
+Example configuration:
+
+.. code-block:: cfg
+
+   CONFIG_SHELL=y
+   CONFIG_SHELL_SCRIPT=y
+   CONFIG_SHELL_SCRIPT_PATH="boot.sh"
+   CONFIG_SHELL_SCRIPT_DELAY_MS=1000
+   CONFIG_SHELL_SCRIPT_BACKEND_UART=y
+
+Example ``boot.sh``:
+
+.. code-block:: none
+
+   # Comments and empty lines are ignored.
+
+   kernel uptime
+   kernel version
+
+The resulting output resembles interactive input:
+
+.. code-block:: console
+
+   uart:~$ kernel uptime
+
+   Uptime: 1010 ms
+   uart:~$ kernel version
+
+   Zephyr version 4.5.99
+   uart:~$
+
+The test at :zephyr_file:`tests/subsys/shell/shell_script` provides a complete
+example using the dummy backend.
 
 Shell Logger Backend Feature
 ****************************

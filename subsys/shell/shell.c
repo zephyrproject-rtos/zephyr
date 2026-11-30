@@ -7,6 +7,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/minmax.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/shell/shell_remote.h>
@@ -1469,10 +1470,52 @@ static inline int ascii_filter(const char data)
 	}
 }
 
+
+#if defined(CONFIG_SHELL_INJECT)
+static inline bool inject_input_get(const struct shell *sh, char *data)
+{
+	const char *buf = (const char *)sh->ctx->inject_buf;
+	size_t pos;
+
+	if (buf == NULL) {
+		return false;
+	}
+
+	/* Pair with the release fence in shell_inject_cmd() so that inject_len
+	 * is visible before the buffer pointer is dereferenced.
+	 */
+	barrier_dmem_fence_full();
+
+	pos = sh->ctx->inject_pos;
+	if (pos < sh->ctx->inject_len) {
+		*data = buf[pos];
+		sh->ctx->inject_pos = pos + 1;
+		return true;
+	}
+
+	if (!sh->ctx->inject_eol_sent) {
+		sh->ctx->inject_eol_sent = true;
+		/* Terminate the last line if it has no newline. */
+		if ((sh->ctx->inject_len > 0) &&
+		    (buf[sh->ctx->inject_len - 1] != '\n')) {
+			*data = '\n';
+			return true;
+		}
+	}
+
+	/* Buffer fully consumed — notify the waiting caller. */
+	sh->ctx->inject_buf = NULL;
+	k_sem_give(&sh->ctx->inject_done);
+
+	return false;
+}
+#endif /* CONFIG_SHELL_INJECT */
+
 static void state_collect(const struct shell *sh)
 {
 	size_t count = 0;
 	char data;
+	bool got = false;
 	int ret;
 
 	while (true) {
@@ -1506,6 +1549,16 @@ static void state_collect(const struct shell *sh)
 				/* Check if bypass mode ended. */
 				if (!(volatile shell_bypass_cb_t *)sh->ctx->bypass) {
 					cond_print_prompt(sh);
+#if defined(CONFIG_SHELL_INJECT)
+					/* Wake the shell thread so that a pending
+					 * injection is executed now that raw data
+					 * forwarding has stopped.
+					 */
+					if (sh->ctx->inject_buf != NULL) {
+						k_event_post(&sh->ctx->signal_event,
+							     SHELL_SIGNAL_RXRDY);
+					}
+#endif
 				} else {
 					continue;
 				}
@@ -1514,18 +1567,24 @@ static void state_collect(const struct shell *sh)
 			return;
 		}
 
-		ret = sh->iface->api->read(sh->iface, &data,
+#if defined(CONFIG_SHELL_INJECT)
+		got = inject_input_get(sh, &data);
+#endif
+
+		if (!got) {
+			ret = sh->iface->api->read(sh->iface, &data,
 					   sizeof(data), &count);
-		if (ret < 0) {
-			return;
-		}
+			if (ret < 0) {
+				return;
+			}
 
-		if (count == 0) {
-			return;
-		}
+			if (count == 0) {
+				return;
+			}
 
-		if (ascii_filter(data) != 0) {
-			continue;
+			if (ascii_filter(data) != 0) {
+				continue;
+			}
 		}
 
 		switch (sh->ctx->receive_state) {
@@ -1768,6 +1827,10 @@ static int instance_init(const struct shell *sh,
 
 	k_event_init(&sh->ctx->signal_event);
 	k_mutex_init(&sh->ctx->lock_mtx);
+#if defined(CONFIG_SHELL_INJECT)
+	k_sem_init(&sh->ctx->inject_sem, 1, 1);
+	k_sem_init(&sh->ctx->inject_done, 0, 1);
+#endif
 
 	if (IS_ENABLED(CONFIG_SHELL_STATS)) {
 		sh->stats->log_lost_cnt = 0;
@@ -2231,6 +2294,91 @@ int shell_execute_cmd(const struct shell *sh, const char *cmd)
 	return ret_val;
 }
 
+#if defined(CONFIG_SHELL_INJECT)
+static int inject_cmd_lines_check(const char *cmd)
+{
+	size_t len = 0;
+
+	for (const char *p = cmd; ; p++) {
+		if ((*p == '\n') || (*p == '\0')) {
+			/* One byte is reserved for the string terminator. */
+			if (len >= CONFIG_SHELL_CMD_BUFF_SIZE) {
+				return -E2BIG;
+			}
+
+			if (*p == '\0') {
+				break;
+			}
+
+			len = 0;
+		} else {
+			len++;
+		}
+	}
+
+	return 0;
+}
+
+int shell_inject_cmd(const struct shell *sh, const char *cmd)
+{
+	int err;
+
+	if ((sh == NULL) || (cmd == NULL)) {
+		return -EINVAL;
+	}
+
+	if (k_is_in_isr()) {
+		return -EWOULDBLOCK;
+	}
+
+	/* The shell thread would wait for itself. */
+	if (z_flag_cmd_ctx_get(sh)) {
+		return -EDEADLK;
+	}
+
+	if (!shell_ready(sh)) {
+		return -EAGAIN;
+	}
+
+	err = inject_cmd_lines_check(cmd);
+	if (err != 0) {
+		return err;
+	}
+
+	/* Serialise: wait if another injection is still being consumed. */
+	k_sem_take(&sh->ctx->inject_sem, K_FOREVER);
+
+	sh->ctx->inject_len = strlen(cmd);
+	sh->ctx->inject_pos = 0;
+	sh->ctx->inject_eol_sent = false;
+
+	/* Publish the metadata before the buffer pointer so that the shell
+	 * thread never observes a partially initialised injection.
+	 */
+	barrier_dmem_fence_full();
+	sh->ctx->inject_buf = cmd;
+
+	/* Wake the shell thread so it consumes the injected data. */
+	k_event_post(&sh->ctx->signal_event, SHELL_SIGNAL_RXRDY);
+
+	/* Block until the shell thread has consumed all injected data. */
+	k_sem_take(&sh->ctx->inject_done, K_FOREVER);
+
+	k_sem_give(&sh->ctx->inject_sem);
+
+	return 0;
+}
+#else
+int shell_inject_cmd(const struct shell *sh, const char *cmd)
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(cmd);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_SHELL_INJECT */
+
+
 int shell_insert_mode_set(const struct shell *sh, bool val)
 {
 	if (sh == NULL) {
@@ -2303,6 +2451,12 @@ void shell_set_bypass(const struct shell *sh, shell_bypass_cb_t bypass, void *us
 
 	if (bypass == NULL) {
 		cmd_buffer_clear(sh);
+#if defined(CONFIG_SHELL_INJECT)
+		/* Wake the shell thread so that a deferred injection is not
+		 * left waiting for unrelated transport traffic.
+		 */
+		k_event_post(&sh->ctx->signal_event, SHELL_SIGNAL_RXRDY);
+#endif
 	}
 }
 
