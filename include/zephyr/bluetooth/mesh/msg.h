@@ -152,8 +152,8 @@ struct bt_mesh_msg_ctx {
 	{ \
 		.app_idx = (pub)->key, \
 		.addr = (pub)->addr, \
-		.send_ttl = (pub)->ttl, \
 		.uuid = (pub)->uuid, \
+		.send_ttl = (pub)->ttl, \
 	}
 
 /** @brief Initialize a model message.
