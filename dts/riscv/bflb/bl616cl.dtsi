@@ -381,6 +381,7 @@
 		memc: memc@20052000 {
 			compatible = "bflb,bl61x-psram";
 			reg = <0x20052000 DT_SIZE_K(4)>;
+			memory-region = <&psram>;
 			clock-divider = <1>;
 			status = "okay";
 		};

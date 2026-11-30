@@ -23,6 +23,12 @@
 		#size-cells = <1>;
 	};
 
+	psram: memory@b8000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0xb8000000 DT_SIZE_M(8)>;
+		zephyr,memory-region = "PSRAM";
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -157,6 +163,15 @@
 			compatible = "bflb,sec-eng-trng";
 			reg = <0x20080000 0x1000>;
 			interrupts = <29 1>;
+			status = "disabled";
+		};
+
+		psram_ctrl: memc@2000d000 {
+			compatible = "qcom,qcr373-psram";
+			reg = <0x2000d000 0x1000>;
+			memory-region = <&psram>;
+			qcom,efuse = <&otp0>;
+			clock-divider = <1>;
 			status = "disabled";
 		};
 

@@ -8,6 +8,11 @@ compatible: "bflb,bl61x-psram"
 include: base.yaml
 
 properties:
+  memory-region:
+    type: phandle
+    required: true
+    description: PSRAM address and usable size.
+
   clock-divider:
     type: int
     required: true

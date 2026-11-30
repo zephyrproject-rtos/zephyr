@@ -4,25 +4,46 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+#define DT_DRV_COMPAT qcom_qcr373_psram
+
+#include <zephyr/drivers/memc.h>
+#include <bouffalolab/bl61x/tzc_sec_reg.h>
+#include <psram.h>
+
+#define QCR373_GLB_BASE DT_REG_ADDR(DT_NODELABEL(qcr373_clocks))
+#define PSRAM_BUS_DISABLE BIT(30)
+#define PSRAM_CLOCK_CONTROL (QCR373_GLB_BASE + QCR373_GLB_SYS_CFG2_OFFSET)
+#else
 #define DT_DRV_COMPAT bflb_bl61x_psram
+#endif
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/otp.h>
 #include <zephyr/drivers/clock_control.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 LOG_MODULE_REGISTER(memc_bflb_bl61x, CONFIG_MEMC_LOG_LEVEL);
 
 #include <bflb_soc.h>
 #include <glb_reg.h>
 #include <psram_reg.h>
 
+#define PSRAM_NODE DT_INST_PHANDLE(0, memory_region)
+#define PSRAM_SIZE DT_REG_SIZE(PSRAM_NODE)
+#define PSRAM_ADDR_MASK ((PSRAM_SIZE / MB(1)) - 1U)
+
+BUILD_ASSERT(!DT_NODE_HAS_STATUS_OKAY(PSRAM_NODE) ||
+	     (PSRAM_SIZE >= MB(4) && PSRAM_SIZE <= MB(32) &&
+	      IS_POWER_OF_TWO(PSRAM_SIZE)),
+	     "PSRAM size must be 4, 8, 16 or 32 MiB");
+
 #if defined(CONFIG_SOC_SERIES_BL616CL)
 
 #include <zephyr/dt-bindings/clock/bflb_bl616cl_clock.h>
 
 #define EFUSE_DEV_INFOS_OFFSET 0x8
-#define EFUSE_PSRAM_SIZE_POS 24
-#define EFUSE_PSRAM_SIZE_MSK 3
 #define EFUSE_FLASH_SIZE_POS 26
 #define EFUSE_FLASH_SIZE_MSK 7
 
@@ -37,18 +58,23 @@ LOG_MODULE_REGISTER(memc_bflb_bl61x, CONFIG_MEMC_LOG_LEVEL);
 #include <zephyr/dt-bindings/clock/bflb_bl61x_clock.h>
 
 #define EFUSE_DEV_INFOS_OFFSET 0x18
-#define EFUSE_PSRAM_SIZE_POS 24
-#define EFUSE_PSRAM_SIZE_MSK 3
 #define EFUSE_FLASH_SIZE_POS 26
 #define EFUSE_FLASH_SIZE_MSK 7
 
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+#define EFUSE_PSRAM_TRIM_OFFSET 0x1f0
+#else
 #define EFUSE_PSRAM_TRIM_OFFSET 0xE8
+#endif
 #define EFUSE_PSRAM_TRIM_EN_POS 12
 #define EFUSE_PSRAM_TRIM_PARITY_POS 11
 #define EFUSE_PSRAM_TRIM_POS 0
 #define EFUSE_PSRAM_TRIM_MSK 0x7FF
 
 #endif
+
+#define EFUSE_PSRAM_SIZE_POS 24U
+#define EFUSE_PSRAM_SIZE_MSK 3U
 
 #define PSRAM_CONFIG_WAIT 4096
 
@@ -59,34 +85,46 @@ struct memc_bflb_bl61x_data {
 
 struct memc_bflb_bl61x_config {
 	uint32_t psram_clock_divider;
+	uint8_t psram_clock_source;
 	uintptr_t base;
 };
 
-/* source:
- * 0: WIFIPLL div1 (320Mhz)
- * 1: AUPLL div1
- */
 static void memc_bflb_bl61x_init_psram_clock(const struct device *dev, uint8_t source)
 {
 	const struct memc_bflb_bl61x_config *cfg = dev->config;
 	uint32_t tmp;
 
-	/* Turn off clock*/
-	tmp = sys_read32(GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
-	tmp &= GLB_REG_PSRAMB_CLK_EN_UMSK;
-	sys_write32(tmp, GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+	const uintptr_t clock_reg = PSRAM_CLOCK_CONTROL;
+	const uint32_t clock_mask =
+		QCR373_GLB_PSRAM_CLK_SEL_MSK | QCR373_GLB_PSRAM_CLK_DIV_MSK;
+	const uint32_t clock_bits =
+		FIELD_PREP(QCR373_GLB_PSRAM_CLK_SEL_MSK, source) |
+		FIELD_PREP(QCR373_GLB_PSRAM_CLK_DIV_MSK, cfg->psram_clock_divider - 1U);
+	const uint32_t clock_enable = QCR373_GLB_PSRAM_CLK_EN_MSK;
 
-	tmp = sys_read32(GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
-	tmp &= GLB_REG_PSRAMB_CLK_SEL_UMSK;
-	tmp &= GLB_REG_PSRAMB_CLK_DIV_UMSK;
-	tmp |= source << GLB_REG_PSRAMB_CLK_SEL_POS;
-	tmp |= (cfg->psram_clock_divider - 1) << GLB_REG_PSRAMB_CLK_DIV_POS;
-	sys_write32(tmp, GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
+	/* Set the controller divider before enabling its clock. */
+	tmp = sys_read32(cfg->base + PSRAM_CONFIGURE_OFFSET) & ~PSRAM_REG_PCK_S_DIV_MSK;
+	sys_write32(tmp | FIELD_PREP(PSRAM_REG_PCK_S_DIV_MSK, 1U),
+		    cfg->base + PSRAM_CONFIGURE_OFFSET);
+#else
+	const uintptr_t clock_reg = GLB_BASE + GLB_PSRAM_CFG0_OFFSET;
+	const uint32_t clock_mask = GLB_REG_PSRAMB_CLK_SEL_MSK | GLB_REG_PSRAMB_CLK_DIV_MSK;
+	/* source:
+	 * 0: WIFIPLL div1 (320Mhz)
+	 * 1: AUPLL div1
+	 */
+	const uint32_t clock_bits = (source << GLB_REG_PSRAMB_CLK_SEL_POS) |
+				    ((cfg->psram_clock_divider - 1) << GLB_REG_PSRAMB_CLK_DIV_POS);
+	const uint32_t clock_enable = GLB_REG_PSRAMB_CLK_EN_MSK;
 
-	/* Turn on clock*/
-	tmp = sys_read32(GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
-	tmp |= GLB_REG_PSRAMB_CLK_EN_MSK;
-	sys_write32(tmp, GLB_BASE + GLB_PSRAM_CFG0_OFFSET);
+	sys_clear_bits(clock_reg, clock_enable);
+#endif
+
+	tmp = sys_read32(clock_reg);
+	tmp &= ~clock_mask;
+	sys_write32(tmp | clock_bits, clock_reg);
+	sys_set_bits(clock_reg, clock_enable);
 }
 
 /* This initializes internal pins that are not exposed via pinctrl */
@@ -106,8 +144,13 @@ static void memc_bflb_bl61x_init_gpio(void)
 	uint32_t tmp;
 
 	for (uint8_t i = 0; i < 12; i++) {
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+		tmp = GLB_REG_GPIO_0_IE_MSK | GLB_REG_GPIO_0_SMT_MSK;
+		sys_write32(tmp, QCR373_GLB_BASE + GLB_GPIO_CFG59_OFFSET + i * sizeof(uint32_t));
+#else
 		tmp = GLB_REG_GPIO_41_IE_MSK | GLB_REG_GPIO_41_SMT_MSK;
 		sys_write32(tmp, GLB_BASE + GLB_GPIO_CFG41_OFFSET + i * 4);
+#endif
 	}
 }
 #endif
@@ -213,10 +256,10 @@ static const uint16_t dqs_delay_trims[16] = {
 	0xFFFF,
 };
 
-/* There is only one configuration sold with internal PSRAM */
 static int memc_bflb_bl61x_init_psram(const struct device *dev)
 {
-	const struct device *efuse = DEVICE_DT_GET_ONE(bflb_efuse);
+	/* Winbond ID0 for 4, 8, 16 and 32 MiB parts, respectively. */
+	static const uint16_t ids[] = {0x005fU, 0x0c86U, 0x0c96U, 0x0e86U};
 	const struct memc_bflb_bl61x_config *cfg = dev->config;
 	uint32_t psram_trim, psram_parity, a, b;
 	uint16_t dqs_d_t;
@@ -224,6 +267,12 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 	int err;
 	uint32_t tmp;
 	volatile int wait_ack = PSRAM_CONFIG_WAIT;
+
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+	const struct device *efuse = DEVICE_DT_GET(DT_INST_PHANDLE(0, qcom_efuse));
+#else
+	const struct device *efuse = DEVICE_DT_GET_ONE(bflb_efuse);
+#endif
 
 	err = otp_read(efuse, EFUSE_PSRAM_TRIM_OFFSET, &psram_trim, sizeof(uint32_t));
 	if (err < 0) {
@@ -246,6 +295,9 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 	dqs_d_t = dqs_d_t > ARRAY_SIZE(dqs_delay_trims) - 1 ?
 		ARRAY_SIZE(dqs_delay_trims) - 1 : dqs_d_t;
 	dqs_d_t = dqs_delay_trims[dqs_d_t];
+
+	/* Allow tPU to elapse before accessing the PSRAM. */
+	k_busy_wait(150U);
 
 	err = memc_bflb_bl61x_get_psram_ctrl(dev);
 	if (err < 0) {
@@ -270,8 +322,7 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 
 	tmp = sys_read32(cfg->base + PSRAM_MANUAL_CONTROL2_OFFSET);
 	tmp &= PSRAM_REG_ADDR_MASK_UMSK;
-	/* 4MB PSRAM */
-	tmp |= 0x3 << PSRAM_REG_ADDR_MASK_POS;
+	tmp |= FIELD_PREP(PSRAM_REG_ADDR_MASK_MSK, PSRAM_ADDR_MASK);
 	tmp &= PSRAM_REG_DQS_REL_VAL_UMSK;
 	tmp |= 0x1f << PSRAM_REG_DQS_REL_VAL_POS;
 	sys_write32(tmp, cfg->base + PSRAM_MANUAL_CONTROL2_OFFSET);
@@ -279,8 +330,8 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 	/* Prepare Winbond setup to send to PSRAM */
 	/* 6 CLK 166MHz Latency */
 	tmp = 1 << PSRAM_REG_WB_LATENCY_POS;
-	/* 35 Ohms for 4M */
-	tmp |= 1 << PSRAM_REG_WB_DRIVE_ST_POS;
+	/* Winbond defaults are 35 ohms (4 MiB), 25 ohms (8/16 MiB), and 34 ohms (32 MiB). */
+	tmp |= FIELD_PREP(PSRAM_REG_WB_DRIVE_ST_MSK, PSRAM_SIZE == MB(4) ? 1U : 0U);
 	/* Wrapped burst */
 	tmp |= 1 << PSRAM_REG_WB_HYBRID_EN_POS;
 	/* 64 bytes */
@@ -328,46 +379,68 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 		LOG_ERR("PSRAM check failed");
 		return err;
 	}
-	LOG_INF("PSRAM ID: %x", check_dat);
+	for (size_t i = 0; i < ARRAY_SIZE(ids); i++) {
+		uint32_t size_mib = 4U << i;
 
+		if (check_dat != ids[i]) {
+			continue;
+		}
+		if (MB(size_mib) != PSRAM_SIZE) {
+			LOG_ERR("PSRAM size mismatch: expected %u MiB, detected %u MiB",
+				(uint32_t)(PSRAM_SIZE / MB(1)), size_mib);
+			return -EINVAL;
+		}
+
+		LOG_INF("PSRAM ID: %x", check_dat);
+		return 0;
+	}
+
+	LOG_ERR("Unsupported PSRAM ID: 0x%04x", check_dat);
+	return -ENODEV;
+}
+
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+static int memc_qcr373_get_size(const struct device *dev, uint64_t *size)
+{
+	const struct memc_bflb_bl61x_data *data = dev->data;
+
+	*size = data->psram_size;
 	return 0;
 }
+
+static DEVICE_API(memc, memc_qcr373_api) = {
+	.get_size = memc_qcr373_get_size,
+};
+#endif
 
 static int memc_bflb_bl61x_init(const struct device *dev)
 {
 	struct memc_bflb_bl61x_data *data = dev->data;
+	uint8_t clock_source;
+	int err;
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+	const struct memc_bflb_bl61x_config *cfg = dev->config;
+#else
 	const struct device *efuse = DEVICE_DT_GET_ONE(bflb_efuse);
 	const struct device *clock_dev =  DEVICE_DT_GET_ANY(bflb_clock_controller);
 	uint32_t dev_infos;
-	int err;
-	uint32_t psram_size, flash_size;
+	uint32_t psram_size_code;
+	uint32_t flash_size;
 
 	err = otp_read(efuse, EFUSE_DEV_INFOS_OFFSET, &dev_infos, sizeof(uint32_t));
 	if (err < 0) {
 		LOG_ERR("Error: Couldn't read efuses: err: %d.\n", err);
 		return err;
 	}
-	psram_size = (dev_infos >> EFUSE_PSRAM_SIZE_POS) & EFUSE_PSRAM_SIZE_MSK;
-	if (psram_size) {
-		switch (psram_size) {
-		case 1:
-			data->psram_size = MB(4);
-		break;
-		case 2:
-			data->psram_size = MB(8);
-		break;
-		case 3:
-			data->psram_size = MB(16);
-		break;
-		default:
-			data->psram_size = 0;
-			LOG_WRN("Unknown PSRAM size");
-		break;
-		}
-		LOG_INF("Built-in PSRAM Present, size: 0x%x bytes", data->psram_size);
+	psram_size_code = (dev_infos >> EFUSE_PSRAM_SIZE_POS) & EFUSE_PSRAM_SIZE_MSK;
+	if (psram_size_code != 0U) {
+		const uint32_t psram_size = MB(4) << (psram_size_code - 1U);
+
+		LOG_INF("Built-in PSRAM Present, size: 0x%x bytes", psram_size);
 	} else {
 		LOG_INF("No Built-in PSRAM");
 	}
+
 	flash_size = (dev_infos >> EFUSE_FLASH_SIZE_POS) & EFUSE_FLASH_SIZE_MSK;
 	if (flash_size) {
 		switch (flash_size) {
@@ -416,21 +489,20 @@ static int memc_bflb_bl61x_init(const struct device *dev)
 	} else {
 		LOG_INF("No Built-in Flash");
 	}
+#endif
 
-	if (!psram_size) {
+	if (!DT_NODE_HAS_STATUS_OKAY(PSRAM_NODE)) {
 		return 0;
 	}
 
-	/* TODO: configurable values for other PSRAM sizes (QCC74x) */
-	if (data->psram_size != 0x400000) {
-		LOG_ERR("Only existing 4MB Winbond X8 PSRAM Config is supported");
-		return -ENOTSUP;
-	}
-
-#if defined(CONFIG_SOC_SERIES_BL616CL)
+#if defined(CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED)
+	sys_clear_bits(QCR373_GLB_BASE + GLB_BMX_CFG6_OFFSET, PSRAM_BUS_DISABLE);
+	sys_set_bits(HBN_BASE + QCR373_AON_PSW_OFFSET, QCR373_AON_PU_PSW18_PERI_AON_MSK);
+	clock_source = cfg->psram_clock_source;
+#elif defined(CONFIG_SOC_SERIES_BL616CL)
 	if (clock_control_get_status(clock_dev, (clock_control_subsys_t)BL616CL_CLKID_CLK_PLL)
 		== CLOCK_CONTROL_STATUS_ON) {
-		memc_bflb_bl61x_init_psram_clock(dev, 0);
+		clock_source = 0;
 	} else {
 		LOG_ERR("PLL must be enabled to use PSRAM");
 		return -ENOTSUP;
@@ -438,20 +510,30 @@ static int memc_bflb_bl61x_init(const struct device *dev)
 #else
 	if (clock_control_get_status(clock_dev, (clock_control_subsys_t)BL61X_CLKID_CLK_WIFIPLL)
 		== CLOCK_CONTROL_STATUS_ON) {
-		memc_bflb_bl61x_init_psram_clock(dev, 0);
+		clock_source = 0;
 	} else if (clock_control_get_status(clock_dev,
 		(clock_control_subsys_t)BL61X_CLKID_CLK_AUPLL) == CLOCK_CONTROL_STATUS_ON) {
-		memc_bflb_bl61x_init_psram_clock(dev, 1);
+		clock_source = 1;
 	} else {
 		LOG_ERR("WIFIPLL or AUPLL must be enabled to use PSRAM");
 		return -ENOTSUP;
 	}
 #endif
 
+	memc_bflb_bl61x_init_psram_clock(dev, clock_source);
 	memc_bflb_bl61x_init_gpio();
-	err = memc_bflb_bl61x_init_psram(dev);
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+	sys_clear_bits(QCR373_TZC_SEC_BASE + TZC_SEC_TZC_PSRAMB_TZSRG_CTRL_OFFSET,
+		       TZC_SEC_TZC_PSRAMB_TZSRG_R0_EN_MSK);
+#endif
 
-	return err;
+	err = memc_bflb_bl61x_init_psram(dev);
+	if (err < 0) {
+		return err;
+	}
+
+	data->psram_size = PSRAM_SIZE;
+	return 0;
 }
 
 static struct memc_bflb_bl61x_data data = {
@@ -459,8 +541,16 @@ static struct memc_bflb_bl61x_data data = {
 
 static const struct memc_bflb_bl61x_config config = {
 	.psram_clock_divider = DT_INST_PROP(0, clock_divider),
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+	.psram_clock_source = DT_INST_PROP(0, clock_source),
+#endif
 	.base = DT_INST_REG_ADDR(0),
 };
 
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+DEVICE_DT_INST_DEFINE(0, memc_bflb_bl61x_init, NULL, &data,
+		      &config, POST_KERNEL, CONFIG_MEMC_INIT_PRIORITY, &memc_qcr373_api);
+#else
 DEVICE_DT_INST_DEFINE(0, memc_bflb_bl61x_init, NULL, &data,
 	      &config, POST_KERNEL, CONFIG_MEMC_INIT_PRIORITY, NULL);
+#endif

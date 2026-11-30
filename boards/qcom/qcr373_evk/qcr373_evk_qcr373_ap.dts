@@ -72,6 +72,10 @@
 	status = "okay";
 };
 
+&psram_ctrl {
+	clock-source = <QCR373_PSRAM_CLK_SRC_480M>;
+};
+
 &sec_eng_trng {
 	status = "okay";
 };

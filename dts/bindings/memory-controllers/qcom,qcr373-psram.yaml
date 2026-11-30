@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Qualcomm QCR373 pseudo-static RAM controller
+
+compatible: "qcom,qcr373-psram"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  qcom,efuse:
+    type: phandle
+    required: true
+    description: OTP device containing the PSRAM DQS trim data.
+
+  memory-region:
+    type: phandle
+    required: true
+    description: PSRAM address and usable size.
+
+  clock-source:
+    type: int
+    required: true
+    enum: [1, 2]
+    description: |
+      PSRAM parent clock. Use QCR373_PSRAM_CLK_SRC_480M (1) or
+      QCR373_PSRAM_CLK_SRC_320M (2).
+
+  clock-divider:
+    type: int
+    required: true
+    enum: [1, 2, 3, 4]
+    description: Divide the PSRAM parent clock by this value.
