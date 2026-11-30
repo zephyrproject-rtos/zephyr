@@ -887,6 +887,36 @@ SPI
   :kconfig:option:`CONFIG_SPI_ESP32_DMA_BUF_SIZE` bytes, while 8-bit words keep zero-copy DMA.
   (:github:`127367`)
 
+* The devicetree compatible ``infineon,spi`` is deprecated and will be removed in a future
+  release. A board selected SPI mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-spi`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     spi1: &scb1 {
+             compatible = "infineon,spi";
+             #address-cells = <1>;
+             #size-cells = <0>;
+             status = "okay";
+     };
+
+     /* After */
+     spi1: &scb1_spi {
+             #address-cells = <1>;
+             #size-cells = <0>;
+             status = "okay";
+     };
+
+  ``infineon,scb-spi`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,spi`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_SPI_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_SPI_ENABLED` instead.
+
 STM32
 =====
 

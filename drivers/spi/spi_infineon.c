@@ -367,6 +367,9 @@ DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
  * compatible, hence the token passed to IFX_CAT1_SPI_INIT() to keep symbol
  * names distinct.
  */
+#ifdef CONFIG_SPI_INFINEON_DEPRECATED_COMPAT
+#warning "devicetree: 'infineon,spi' is deprecated, enable the SCB's 'infineon,scb-spi' child"
+#endif
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT infineon_spi
 DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_CAT1_SPI_INIT, dep)
