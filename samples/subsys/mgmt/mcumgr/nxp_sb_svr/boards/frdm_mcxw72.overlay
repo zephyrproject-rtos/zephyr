@@ -1,0 +1,23 @@
+/*
+ * Copyright (c) 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Staging area for NXP SB containers.
+ *
+ * slot1_partition (0x000fc000, 928 KiB) is unused without MCUboot, which makes it
+ * a convenient staging area for evaluation, and large enough for a container that
+ * carries both the application and the NBU firmware.
+ *
+ * frdm_mcxw72 has no zephyr,uart-mcumgr chosen node, so the serial SMP transport
+ * picks one here.
+ */
+
+/ {
+	chosen {
+		zephyr,nxp-sb-staging = &slot1_partition;
+		zephyr,uart-mcumgr = &lpuart0;
+	};
+};
