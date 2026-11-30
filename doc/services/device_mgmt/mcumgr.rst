@@ -18,6 +18,7 @@ The following management operations are available:
 * :ref:`Enumeration management<mcumgr_smp_group_10>`
 * :ref:`Transport management<mcumgr_smp_group_11>`
 * :ref:`Zephyr basic management<mcumgr_smp_group_63>`
+* :ref:`NXP SB staging<nxp_sb_mgmt_group>` (Zephyr-specific group, id 62)
 
 The management subsystem is based on the Simple Management Protocol (SMP)
 provided by `MCUmgr`_, an open source project that provides a

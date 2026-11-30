@@ -14,6 +14,7 @@ such as firmware updates and querying metadata embedded in the firmware image.
     mcumgr_callbacks.rst
     smp_protocol.rst
     smp_transport.rst
+    nxp_sb_mgmt.rst
     dfu.rst
     nxp_sb.rst
     ota.rst

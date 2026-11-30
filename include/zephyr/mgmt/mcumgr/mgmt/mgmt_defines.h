@@ -91,6 +91,9 @@ enum mcumgr_group_t {
 	 *  Zephyr-specific: Basic group
 	 */
 	ZEPHYR_MGMT_GRP_BASIC	= (MGMT_GROUP_ID_PERUSER - 1),
+
+	/** Zephyr-specific: NXP SB (secure-binary) container staging group */
+	ZEPHYR_MGMT_GRP_NXP_SB = (MGMT_GROUP_ID_PERUSER - 2),
 };
 
 /**
