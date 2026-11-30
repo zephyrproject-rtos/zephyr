@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: Cortex-R52 TCM region register enable configuration
+
+compatible: "arm,r52-tcm-config"
+
+include: base.yaml
+
+properties:
+  arm,el-enable:
+    type: int
+    required: true
+    enum: [0, 1, 2, 3]
+    description: |
+      Bit 0 enables the bank at EL1 and EL0. Bit 1 enables it at EL2.
+      The SoC's reset hook embeds this value as a 32-bit word with the
+      reset code. The image loader must place that code and its data
+      in memory readable at reset, before the referenced bank is set up.
