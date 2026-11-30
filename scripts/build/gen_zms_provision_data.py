@@ -210,9 +210,6 @@ def output_path_input_handle(output_path):
     if not os.path.exists(os.path.split(output_path)[0]):
         provision_error_handle('target directory does not exist', param_prefix)
 
-    if os.path.exists(output_path):
-        os.remove(output_path)
-
     return output_path
 
 
