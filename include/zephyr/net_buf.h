@@ -1059,7 +1059,7 @@ static inline void net_buf_simple_restore(struct net_buf_simple *buf,
  * @brief Network buffer library
  * @defgroup net_buf Network Buffer Library
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup os_services
  * @{
  */
@@ -1377,6 +1377,42 @@ extern const struct net_buf_data_cb net_buf_fixed_cb;
 		.cb = &net_buf_fixed_cb,                                       \
 		.alloc_data = (void *)&net_buf_fixed_##_name,                  \
 		.max_alloc_size = _data_size,                                  \
+	};                                                                     \
+	static STRUCT_SECTION_ITERABLE(net_buf_pool, _name) =                  \
+		NET_BUF_POOL_INITIALIZER(_name, &net_buf_fixed_alloc_##_name,  \
+					 _net_buf_##_name, _count, _ud_size,   \
+					 _destroy)
+
+/**
+ *
+ * @brief Define a new pool for buffers based on fixed-size data. Align the
+ *        start of each buffer's data to the specified alignment.
+ *
+ * Same as NET_BUF_POOL_FIXED_DEFINE(), except that the start of the data of
+ * each buffer is aligned to @p _align, and the data size of each buffer is
+ * @p _data_size rounded up to a multiple of @p _align. The alignment must be
+ * a power of 2.
+ *
+ * @param _name      Name of the pool variable.
+ * @param _count     Number of buffers in the pool.
+ * @param _data_size Minimum data payload per buffer.
+ * @param _ud_size   User data space to reserve per buffer.
+ * @param _destroy   Optional destroy callback when buffer is freed.
+ * @param _align     Alignment of the start of each buffer's data.
+ */
+#define NET_BUF_POOL_FIXED_ALIGN_DEFINE(_name, _count, _data_size, _ud_size,   \
+					_destroy, _align)                      \
+	BUILD_ASSERT(IS_POWER_OF_TWO(_align), "alignment must be a power of 2"); \
+	_NET_BUF_ARRAY_DEFINE(_name, _count, _ud_size);                        \
+	static uint8_t __noinit __aligned(MAX(_align, sizeof(void *)))         \
+		net_buf_data_##_name[_count][ROUND_UP(_data_size, _align)];    \
+	static const struct net_buf_pool_fixed net_buf_fixed_##_name = {       \
+		.data_pool = (uint8_t *)net_buf_data_##_name,                  \
+	};                                                                     \
+	static const struct net_buf_data_alloc net_buf_fixed_alloc_##_name = { \
+		.cb = &net_buf_fixed_cb,                                       \
+		.alloc_data = (void *)&net_buf_fixed_##_name,                  \
+		.max_alloc_size = ROUND_UP(_data_size, _align),                \
 	};                                                                     \
 	static STRUCT_SECTION_ITERABLE(net_buf_pool, _name) =                  \
 		NET_BUF_POOL_INITIALIZER(_name, &net_buf_fixed_alloc_##_name,  \

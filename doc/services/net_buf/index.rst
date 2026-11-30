@@ -147,6 +147,11 @@ The pool type determines where the data of its buffers comes from:
    * - :c:macro:`NET_BUF_POOL_FIXED_DEFINE`
      - A static array with one chunk of ``data_size`` bytes per buffer.
      - Always the full chunk. Never waits.
+   * - :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE`
+     - Same as :c:macro:`NET_BUF_POOL_FIXED_DEFINE`, with each chunk
+       starting at a multiple of ``align`` and ``data_size`` rounded up to
+       a multiple of it.
+     - Same as :c:macro:`NET_BUF_POOL_FIXED_DEFINE`.
    * - :c:macro:`NET_BUF_POOL_VAR_DEFINE`
      - A heap of ``data_size`` bytes shared by the buffers of the pool.
      - The size requested for each buffer. Waits for heap memory until the
