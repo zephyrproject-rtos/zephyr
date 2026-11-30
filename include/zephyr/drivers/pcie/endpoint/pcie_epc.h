@@ -72,6 +72,20 @@ struct pcie_epc_features {
 	unsigned int msix_capable: 1;
 	/** Indicate if pcie_epc_add_capability() is supported */
 	unsigned int capability_writable: 1;
+	/** Indicate if the EPC device delivers the host accesses to a BAR to the
+	 *  EPF driver, see pcie_epc_bar_access_enable()
+	 */
+	unsigned int bar_access: 1;
+	/** Indicate if the EPC device notifies the EPF driver of a host access
+	 *  to a software-serviced BAR. Without it the EPF driver polls
+	 *  pcie_epc_bar_access_get().
+	 */
+	unsigned int bar_access_notifier: 1;
+	/** Indicate if the EPC device can update the inbound mapping of a
+	 *  configured BAR, calling pcie_epc_set_bar() again without
+	 *  pcie_epc_clear_bar(), like dynamic_inbound_mapping of Linux
+	 */
+	unsigned int dynamic_inbound_mapping: 1;
 	/** Bitmap to indicate reserved BAR unavailable to function driver */
 	uint8_t bar_reserved;
 	/** Bitmap to indicate fixed 64bit BARs */
@@ -80,6 +94,59 @@ struct pcie_epc_features {
 	uint64_t bar_fixed_size[PCIE_CONF_BAR_COUNT];
 	/** Alignment size required for BAR buffer allocation */
 	size_t align;
+};
+
+/**
+ * @brief Type of an auxiliary resource, like enum pci_epc_aux_resource_type of Linux
+ */
+enum pcie_epc_aux_resource_type {
+	/** Doorbell MMIO: a write of the host to it raises a doorbell, see
+	 *  pcie_epc_doorbell_notify()
+	 */
+	PCIE_EPC_AUX_DOORBELL_MMIO,
+};
+
+/**
+ * @brief An auxiliary resource of an EPC device that may be exposed to the host
+ *
+ * Like struct pci_epc_aux_resource of Linux. The Linux doorbell IRQ has no
+ * field: the EPC driver reports the doorbell with pcie_epc_doorbell_notify().
+ */
+struct pcie_epc_aux_resource {
+	/** Resource type */
+	enum pcie_epc_aux_resource_type type;
+	/** Physical base address of the resource */
+	uint64_t phys_addr;
+	/** Size of the resource in bytes */
+	size_t size;
+	/** BAR where the resource is already exposed to the host, or PCIE_EPF_NO_BAR */
+	int bar;
+	/** Offset of the resource in @ref bar, valid if it is not PCIE_EPF_NO_BAR */
+	size_t bar_offset;
+	/** Type-specific metadata */
+	union {
+		/** PCIE_EPC_AUX_DOORBELL_MMIO */
+		struct {
+			/** Value the host writes to ring the doorbell */
+			uint32_t data;
+		} db_mmio;
+	} u;
+};
+
+/** @brief One host access to a software-serviced BAR */
+struct pcie_epc_bar_access {
+	/** Controller-assigned request identifier */
+	uint32_t id;
+	/** Byte offset within the BAR */
+	uint32_t offset;
+	/** Write value or read response, in CPU byte order */
+	uint64_t value;
+	/** BAR number */
+	uint8_t bar;
+	/** Access width in bytes: 1, 2, 4 or 8 */
+	uint8_t size;
+	/** True for a host write */
+	bool write;
 };
 
 /**
@@ -137,6 +204,20 @@ __subsystem struct pcie_epc_driver_api {
 	int (*stop)(const struct device *dev);
 	/** Ops to get the features supported by the EPC */
 	const struct pcie_epc_features *(*get_features)(const struct device *dev, uint8_t funcno);
+	/** Ops to get the number of auxiliary resources of the EPC device */
+	int (*get_aux_resources_count)(const struct device *dev, uint8_t funcno);
+	/** Ops to retrieve the auxiliary resources of the EPC device */
+	int (*get_aux_resources)(const struct device *dev, uint8_t funcno,
+				 struct pcie_epc_aux_resource *resources, int num_resources);
+	/** Ops to enable software handling of the host accesses to a BAR */
+	int (*bar_access_enable)(const struct device *dev, uint8_t funcno, uint8_t bar,
+				 bool enable);
+	/** Ops to get the next outstanding host access */
+	int (*bar_access_get)(const struct device *dev, uint8_t funcno,
+			      struct pcie_epc_bar_access *access);
+	/** Ops to complete the outstanding host access */
+	int (*bar_access_complete)(const struct device *dev, uint8_t funcno,
+				   const struct pcie_epc_bar_access *access, int status);
 	/** Ops to transfer data between mapped Host memory and device memory with "System DMA" */
 	int (*dma_xfer)(const struct device *dev, uintptr_t mapped_addr, uintptr_t local_addr,
 			uint32_t size, bool fromdev);
@@ -510,6 +591,60 @@ int pcie_epc_add_capability(const struct device *dev, uint8_t funcno, uint8_t id
 			    const void *body, size_t len);
 
 /**
+ * @brief Enable or disable software servicing of a BAR
+ *
+ * Call before starting the controller. The host accesses to an enabled BAR
+ * are delivered to the function one at a time, in host order, and host reads
+ * wait for their completion. Other BARs keep their direct memory access. One
+ * thread per function retrieves and completes the accesses. The controller
+ * stops delivering accesses and aborts the outstanding one when it is
+ * stopped. This function and the two below require thread context.
+ *
+ * @param dev    The EPC device
+ * @param funcno The function the BAR belongs to
+ * @param bar    The BAR number
+ * @param enable Enable software servicing
+ *
+ * @retval 0 Success
+ * @retval -EINVAL Invalid function or BAR
+ * @retval -EBUSY The link has been started
+ * @retval -ENOTSUP The EPC device cannot service BARs in software
+ */
+int pcie_epc_bar_access_enable(const struct device *dev, uint8_t funcno, uint8_t bar,
+			       bool enable);
+
+/**
+ * @brief Retrieve a host access to a software-serviced BAR without waiting
+ *
+ * @param dev    The EPC device
+ * @param funcno The function the BAR belongs to
+ * @param access Destination of the access
+ *
+ * @retval 0 An access is available
+ * @retval -EAGAIN No access is available
+ * @retval -EINVAL Invalid argument
+ * @retval -ENOTSUP The EPC device cannot service BARs in software
+ */
+int pcie_epc_bar_access_get(const struct device *dev, uint8_t funcno,
+			    struct pcie_epc_bar_access *access);
+
+/**
+ * @brief Complete a host access to a software-serviced BAR
+ *
+ * @param dev    The EPC device
+ * @param funcno The function the BAR belongs to
+ * @param access The access, with the read response in value
+ * @param status Zero on success, a negative errno to fail the access
+ *
+ * @retval 0 The response was submitted
+ * @retval -ESTALE The access expired or was aborted
+ * @retval -EINVAL Invalid argument
+ * @retval -ENOTSUP The EPC device cannot service BARs in software
+ */
+int pcie_epc_bar_access_complete(const struct device *dev, uint8_t funcno,
+				 const struct pcie_epc_bar_access *access, int status);
+
+/**
  * @brief Bind PCI endpoint function to an endpoint controller
  *
  * A PCI endpoint device can have one or more functions. In the case of PCIe,
@@ -620,6 +755,20 @@ void pcie_epc_bme_notify(const struct device *dev);
  *               messages share one interrupt
  */
 void pcie_epc_doorbell_notify(const struct device *dev, uint8_t funcno, uint8_t index);
+
+/**
+ * @brief Notify the EPF device of a host access to a software-serviced BAR
+ *
+ * Invokes the bar_access callback of the EPF device bound to the function,
+ * in the same context and under the same rules as
+ * pcie_epc_doorbell_notify(). Can be called from an ISR. Notifications can
+ * coalesce: after one, the function retrieves the accesses with
+ * pcie_epc_bar_access_get() until none is left.
+ *
+ * @param dev    The EPC device that received the access
+ * @param funcno The function the BAR belongs to
+ */
+void pcie_epc_bar_access_notify(const struct device *dev, uint8_t funcno);
 
 /**
  * @brief Initialize the EPC control structure of an EPC device

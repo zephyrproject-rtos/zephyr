@@ -75,8 +75,10 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define QEMU_EPC_CTRL_OFF_DB_SIZE     0x48
 #define QEMU_EPC_CTRL_OFF_DB_STATUS   0x4c
 
-#define QEMU_EPC_DB_CTRL_ENABLE    BIT(31)
-#define QEMU_EPC_DB_STATUS_PENDING BIT(0)
+#define QEMU_EPC_DB_CTRL_ENABLE     BIT(31)
+#define QEMU_EPC_DB_CTRL_ACCESS_IRQ BIT(30)
+#define QEMU_EPC_DB_STATUS_PENDING  BIT(0)
+#define QEMU_EPC_DB_STATUS_ACCESS   BIT(1)
 
 /* The device model has the BARs, and so the doorbell, of one function */
 #define QEMU_EPC_DB_FUNCNO 0U
@@ -103,6 +105,22 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define QEMU_EPC_ACCESS_ABI      0x50U
 #define QEMU_EPC_ACCESS_ABI_EPC1 0x45504331U
 
+/* Software BAR access mailbox of the EPC1 device model */
+#define QEMU_EPC_ACCESS_MASK     0x54U
+#define QEMU_EPC_ACCESS_INFO     0x58U
+#define QEMU_EPC_ACCESS_OFFSET   0x5cU
+#define QEMU_EPC_ACCESS_DATA     0x60U
+#define QEMU_EPC_ACCESS_FEATURES 0x68U
+#define QEMU_EPC_ACCESS_ID       0x70U
+#define QEMU_EPC_ACCESS_DONE     0x74U
+#define QEMU_EPC_ACCESS_ERROR    0x78U
+
+#define QEMU_EPC_ACCESS_INFO_PENDING  BIT(31)
+#define QEMU_EPC_ACCESS_INFO_WRITE    BIT(30)
+#define QEMU_EPC_ACCESS_INFO_BAR(info)  (((info) >> 16) & 0x7U)
+#define QEMU_EPC_ACCESS_INFO_SIZE(info) ((info) & 0xffU)
+#define QEMU_EPC_ACCESS_FEATURE_IRQ   BIT(0)
+
 struct qemu_epc_caps_s {
 	/* Offset the next capability is placed at, 0 when none was added */
 	uint8_t next;
@@ -121,7 +139,9 @@ struct qemu_epc_s {
 	uintptr_t ob_phys[QEMU_EPC_NUM_OB_WINDOWS];
 	struct pcie_epc_mem mem;
 	struct pcie_epc_features features;
-	/* The device model implements the EPC1 ABI, which can stop the link */
+	/* The device model implements the EPC1 ABI, which can stop the link and
+	 * deliver the host accesses to a BAR
+	 */
 	bool epc1;
 };
 
@@ -417,6 +437,73 @@ static const struct pcie_epc_features *qemu_epc_get_features(const struct device
 	return &qep->features;
 }
 
+static int qemu_epc_bar_access_enable(const struct device *dev, uint8_t funcno, uint8_t bar,
+				      bool enable)
+{
+	struct qemu_epc_s *qep = dev->data;
+	uint32_t mask;
+
+	if (!qep->epc1) {
+		return -ENOTSUP;
+	}
+
+	mask = qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_MASK);
+	mask = enable ? (mask | BIT(bar)) : (mask & ~BIT(bar));
+	qemu_epc_ctl_write32(qep, QEMU_EPC_ACCESS_MASK, mask);
+	return 0;
+}
+
+static int qemu_epc_bar_access_get(const struct device *dev, uint8_t funcno,
+				   struct pcie_epc_bar_access *access)
+{
+	struct qemu_epc_s *qep = dev->data;
+	uint32_t info;
+
+	if (!qep->epc1) {
+		return -ENOTSUP;
+	}
+
+	access->id = qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_ID);
+	info = qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_INFO);
+	if ((info & QEMU_EPC_ACCESS_INFO_PENDING) == 0U) {
+		return -EAGAIN;
+	}
+
+	access->offset = qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_OFFSET);
+	access->value = qemu_epc_ctl_read64(qep, QEMU_EPC_ACCESS_DATA);
+	access->bar = QEMU_EPC_ACCESS_INFO_BAR(info);
+	access->size = QEMU_EPC_ACCESS_INFO_SIZE(info);
+	access->write = (info & QEMU_EPC_ACCESS_INFO_WRITE) != 0U;
+
+	/* A new access may have replaced the one read above */
+	if (qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_ID) != access->id ||
+	    qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_INFO) != info) {
+		return -EAGAIN;
+	}
+
+	return 0;
+}
+
+static int qemu_epc_bar_access_complete(const struct device *dev, uint8_t funcno,
+					const struct pcie_epc_bar_access *access, int status)
+{
+	struct qemu_epc_s *qep = dev->data;
+
+	if (!qep->epc1) {
+		return -ENOTSUP;
+	}
+
+	if (qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_ID) != access->id ||
+	    (qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_INFO) & QEMU_EPC_ACCESS_INFO_PENDING) == 0U) {
+		return -ESTALE;
+	}
+
+	qemu_epc_ctl_write64(qep, QEMU_EPC_ACCESS_DATA, access->value);
+	qemu_epc_ctl_write32(qep, QEMU_EPC_ACCESS_ERROR, status != 0);
+	qemu_epc_ctl_write32(qep, QEMU_EPC_ACCESS_DONE, access->id);
+	return 0;
+}
+
 static int qemu_epc_stop(const struct device *dev)
 {
 	struct qemu_epc_s *qep = dev->data;
@@ -478,6 +565,11 @@ static DEVICE_API(pcie_epc, qemu_epc_api) = {
 	.start = qemu_epc_start,
 	.stop = qemu_epc_stop,
 	.get_features = qemu_epc_get_features,
+	.get_aux_resources_count = qemu_epc_get_aux_resources_count,
+	.get_aux_resources = qemu_epc_get_aux_resources,
+	.bar_access_enable = qemu_epc_bar_access_enable,
+	.bar_access_get = qemu_epc_bar_access_get,
+	.bar_access_complete = qemu_epc_bar_access_complete,
 };
 
 #ifdef CONFIG_PCIE_EPC_QEMU_INTERRUPT
@@ -489,7 +581,7 @@ static void qemu_epc_isr(const void *arg)
 
 	/* The interrupt line can be shared with other devices */
 	status = qemu_epc_ctl_read32(qep, QEMU_EPC_CTRL_OFF_DB_STATUS) &
-		 QEMU_EPC_DB_STATUS_PENDING;
+		 (QEMU_EPC_DB_STATUS_PENDING | QEMU_EPC_DB_STATUS_ACCESS);
 	if (status == 0U) {
 		return;
 	}
@@ -499,6 +591,10 @@ static void qemu_epc_isr(const void *arg)
 
 	if ((status & QEMU_EPC_DB_STATUS_PENDING) != 0U) {
 		pcie_epc_doorbell_notify(dev, QEMU_EPC_DB_FUNCNO, 0);
+	}
+
+	if ((status & QEMU_EPC_DB_STATUS_ACCESS) != 0U) {
+		pcie_epc_bar_access_notify(dev, QEMU_EPC_DB_FUNCNO);
 	}
 }
 
@@ -521,12 +617,20 @@ static int qemu_epc_irq_init(const struct device *dev)
 		return -EIO;
 	}
 
-	qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_STATUS, QEMU_EPC_DB_STATUS_PENDING);
+	qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_STATUS,
+			     QEMU_EPC_DB_STATUS_PENDING | QEMU_EPC_DB_STATUS_ACCESS);
 
 	if (cfg->has_doorbell) {
 		qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_OFFSET, cfg->doorbell_offset);
 		qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_SIZE, cfg->doorbell_width);
 		ctrl |= QEMU_EPC_DB_CTRL_ENABLE | cfg->doorbell_bar;
+	}
+
+	/* The device model reports whether it interrupts on BAR accesses */
+	if (qep->epc1 && (qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_FEATURES) &
+			  QEMU_EPC_ACCESS_FEATURE_IRQ) != 0U) {
+		ctrl |= QEMU_EPC_DB_CTRL_ACCESS_IRQ;
+		qep->features.bar_access_notifier = true;
 	}
 
 	qemu_epc_ctl_write32(qep, QEMU_EPC_CTRL_OFF_DB_CTRL, ctrl);
@@ -592,6 +696,7 @@ static int qemu_epc_init(const struct device *dev)
 	qep->features = g_qemu_epc_features;
 	qep->epc1 = ctl_size >= QEMU_EPC_ACCESS_ABI + sizeof(uint32_t) &&
 		    qemu_epc_ctl_read32(qep, QEMU_EPC_ACCESS_ABI) == QEMU_EPC_ACCESS_ABI_EPC1;
+	qep->features.bar_access = qep->epc1;
 
 	ret = pcie_epc_init(dev, &g_qemu_epc_dmaheap);
 	if (ret != 0) {

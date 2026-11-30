@@ -196,6 +196,10 @@ struct pcie_epc_event_ops {
 	 *  for the virq of a doorbell message.
 	 */
 	void (*doorbell)(struct pcie_epf_device *epf, uint8_t index);
+	/** Callback for a host access waiting on a software-serviced BAR; retrieve the access
+	 *  with pcie_epc_bar_access_get() in a thread, see pcie_epc_bar_access_notify()
+	 */
+	void (*bar_access)(struct pcie_epf_device *epf);
 };
 
 /**

@@ -15,7 +15,8 @@ description: |
   NuttX.
 
   With an interrupts property, the device model interrupts the endpoint on
-  the doorbell.
+  the doorbell and, when it provides them, on the host accesses to the BARs
+  serviced in software.
 
 compatible: "qemu,pcie-epc"
 

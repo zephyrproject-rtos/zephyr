@@ -26,7 +26,9 @@ config PCIE_EPC_QEMU_INTERRUPT
 	help
 	  Use the interrupt of the QEMU EPC device to report to the endpoint
 	  function the writes of the PCI host to the doorbell range selected
-	  in the devicetree node. Without it the device has no doorbell.
+	  in the devicetree node, and the host accesses to the BARs serviced
+	  in software. Without it the device has no doorbell and the endpoint
+	  function polls for BAR accesses.
 
 config PCIE_EPC_QEMU_WINDOW_PAGES
 	int "Number of outbound window pages"

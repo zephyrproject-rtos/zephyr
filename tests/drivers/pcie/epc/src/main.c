@@ -14,6 +14,7 @@ struct test_function {
 	struct k_sem release;
 	int lock_result;
 	uint32_t doorbells;
+	uint32_t accesses;
 	uint32_t link_ups;
 	uint32_t unbinds;
 };
@@ -145,6 +146,13 @@ static void function_doorbell(struct pcie_epf_device *epf, uint8_t index)
 	function->doorbells++;
 }
 
+static void function_bar_access(struct pcie_epf_device *epf)
+{
+	struct test_function *function = CONTAINER_OF(epf, struct test_function, epf);
+
+	function->accesses++;
+}
+
 static void function_link_up(struct pcie_epf_device *epf)
 {
 	struct test_function *function = CONTAINER_OF(epf, struct test_function, epf);
@@ -167,6 +175,7 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 	static const struct pcie_epc_event_ops events = {
 		.link_up = function_link_up,
 		.doorbell = function_doorbell,
+		.bar_access = function_bar_access,
 	};
 	struct test_function function = {.epf = {.ops = &ops, .event_ops = &events}};
 	const struct device *dev = DEVICE_GET(test_epc);
@@ -202,6 +211,10 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 		/* Other functions have no target. */
 		pcie_epc_doorbell_notify(dev, 1U, 0U);
 		zassert_equal(function.doorbells, i + 1U);
+		pcie_epc_bar_access_notify(dev, 0U);
+		zassert_equal(function.accesses, i + 1U);
+		pcie_epc_bar_access_notify(dev, 1U);
+		zassert_equal(function.accesses, i + 1U);
 		zassert_ok(pcie_epc_start(dev));
 		k_timer_init(&timer, link_up_isr, NULL);
 		k_timer_user_data_set(&timer, (void *)dev);
@@ -224,6 +237,8 @@ ZTEST(pcie_epc, test_remove_lifecycle)
 		zassert_equal(function.epf.num_db, 0U);
 		pcie_epc_doorbell_notify(dev, 0U, 0U);
 		zassert_equal(function.doorbells, i + 1U);
+		pcie_epc_bar_access_notify(dev, 0U);
+		zassert_equal(function.accesses, i + 1U);
 		pcie_epc_linkup(dev);
 		zassert_equal(function.link_ups, i + 1U);
 		zassert_ok(function.lock_result);
@@ -281,6 +296,7 @@ ZTEST(pcie_epc, test_unsupported_operations)
 	const struct device *dev = DEVICE_GET(test_epc);
 	uint32_t msi_data;
 	uint32_t msi_offset;
+	struct pcie_epc_bar_access access = {0};
 
 	/* An operation the controller lacks is unsupported, a bad argument is invalid. */
 	zassert_equal(pcie_epc_set_bar(dev, 0U, &bar), -ENOTSUP);
@@ -302,6 +318,12 @@ ZTEST(pcie_epc, test_unsupported_operations)
 	zassert_equal(pcie_epc_add_capability(dev, 0U, PCI_CAP_ID_VNDR, &msi_data, 2U), -ENOTSUP);
 	zassert_equal(pcie_epc_add_capability(dev, 0U, PCI_CAP_ID_VNDR, NULL, 2U), -EINVAL);
 	zassert_equal(pcie_epc_add_capability(dev, 1U, PCI_CAP_ID_VNDR, &msi_data, 2U), -EINVAL);
+	zassert_equal(pcie_epc_bar_access_enable(dev, 0U, 0U, true), -ENOTSUP);
+	zassert_equal(pcie_epc_bar_access_enable(dev, 0U, PCIE_CONF_BAR_COUNT, true), -EINVAL);
+	zassert_equal(pcie_epc_bar_access_get(dev, 0U, &access), -ENOTSUP);
+	zassert_equal(pcie_epc_bar_access_get(dev, 0U, NULL), -EINVAL);
+	zassert_equal(pcie_epc_bar_access_complete(dev, 0U, &access, 0), -ENOTSUP);
+	zassert_equal(pcie_epc_bar_access_complete(dev, 1U, &access, 0), -EINVAL);
 	zassert_equal(pcie_epc_dma_xfer(dev, 0x1000U, 0x2000U, 16U, true), -ENOTSUP);
 	zassert_equal(pcie_epc_dma_xfer(dev, 0x1000U, 0x2000U, 0U, true), -EINVAL);
 }

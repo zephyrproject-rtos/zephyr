@@ -7,8 +7,9 @@ config PCIE_EPC_LITEPCIE
 	depends on DT_HAS_LITEX_PCIE_EPC_ENABLED
 	depends on PCIE_EPC
 	help
-	  Single-function endpoint controller with a fixed BAR0 mapped on
-	  memory, an outbound window and MSI. The
+	  Single-function endpoint controller with a fixed BAR0, an
+	  outbound window and MSI. BAR0 is backed by memory the controller
+	  accesses as a bus master or is serviced by the endpoint function. The
 	  configuration space is fixed in the hard IP.
 
 if PCIE_EPC_LITEPCIE

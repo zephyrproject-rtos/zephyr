@@ -9,11 +9,14 @@ It requires the Tang Mega 138K Pro target's ``--with-pcie-epc`` option;
 the CSR interface v1 is not supported.
 
 The controller supports one function and one 32-bit, non-prefetchable BAR0
-of 1 MiB. The function supplies a physically contiguous BAR buffer of that
-size, which the controller accesses as a bus master. A BAR buffer of that
-size must be uncached, or the application must maintain cache
-coherence with host accesses. Configure the BAR before starting the controller. Stop the controller before changing or
-releasing the buffer.
+of 1 MiB. A physically contiguous BAR buffer of that size is accessed by the
+controller as a bus master; it must be uncached, or the application must
+maintain cache coherence with host accesses. The function can instead
+service the host accesses itself with :c:func:`pcie_epc_bar_access_enable`
+and a BAR without a buffer. If the devicetree node has an interrupt, the
+controller notifies the function of pending accesses. Otherwise, the
+function polls for them. Configure the BAR before starting the controller
+and stop the controller before changing or releasing the buffer.
 
 :kconfig:option:`CONFIG_PCIE_EPC_LITEPCIE_DMA_HEAP_SIZE` gives the controller a
 heap the functions allocate BAR buffers and transfer buffers from; it is
@@ -50,6 +53,10 @@ For the DDR AE350 build with SPI flash, JTAG and UART2, the devicetree node is::
 Enable ``CONFIG_PCIE_ENDPOINT`` and ``CONFIG_PCIE_EPC``. Verify the addresses
 against ``csr.csv`` for each bitstream, since other peripherals can change CSR
 allocation. The second ``reg`` entry is the ``pcie_outbound`` memory region.
+With an ``interrupts`` property, the controller notifies the function of each
+host access to a BAR it services; without it the function polls. The
+interrupt is the ``pcie_epc_interrupt`` user interrupt of the AE350, as a
+source of its PLIC.
 
 The CSR block starts with the control, BAR0 CPU base, BAR0 size and link
 status words. Control bit 0 releases the PHY and endpoint reset; bit 1 enables
