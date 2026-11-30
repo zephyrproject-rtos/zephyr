@@ -19,6 +19,17 @@ description: |
   target address matchers. Its register window is 0xfe0 rather than 0xfd0 to
   fit them.
 
+  A board claims an SCB for a particular mode by enabling the matching child
+  node, which leaves this compatible in place:
+
+      &scb0_uart {
+              current-speed = <115200>;
+              status = "okay";
+      };
+
+  Only one mode child of an SCB may be enabled, since the block is one piece
+  of hardware in one mode; the drivers check that at build time.
+
 compatible: "infineon,mxscb-4.5"
 
 include: infineon,scb.yaml

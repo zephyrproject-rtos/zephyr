@@ -1,6 +1,8 @@
 # Copyright (c) 2024 Cypress Semiconductor Corporation.
 # SPDX-License-Identifier: Apache-2.0
 
+zephyr_include_directories(${ZEPHYR_BASE}/soc/infineon/common/include)
+
 if(CONFIG_SOC_FAMILY_PSOC6)
   zephyr_include_directories(common)
   zephyr_sources(common/soc.c)
