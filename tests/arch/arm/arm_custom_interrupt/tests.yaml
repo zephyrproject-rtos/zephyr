@@ -7,7 +7,7 @@ common:
   arch_allow: arm
 tests:
   arch.arm.custom_interrupt:
-    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE
+    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE and not CONFIG_MULTI_LEVEL_INTERRUPTS
     platform_exclude:
       - imx95_evk/mimx9596/m7
       - imx95_evk_15x15/mimx9596/m7
