@@ -18,6 +18,8 @@ logic on top of it, optionally using the vringh helper declared in
 Only split virtqueues are supported; packed virtqueues, indirect descriptors and
 ``VIRTIO_RING_F_EVENT_IDX`` are not.
 
+The :zephyr:code-sample:`vhost` sample implements a virtio-rng backend for a Xen guest domain.
+
 API Reference
 *************
 
