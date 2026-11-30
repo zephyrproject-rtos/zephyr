@@ -916,6 +916,18 @@ static struct mqtt_publish_param publish_default = {
 	PUBLISH_COMMON,
 };
 
+static uint8_t expect_publish_dup[] = {
+	0x3a, 0x1b, ENCODED_PUBLISH_TOPIC, ENCODED_MID,
+	/* No properties */
+	0x00,
+	/* Payload */
+	ENCODED_PUBLISH_PAYLOAD,
+};
+static struct mqtt_publish_param publish_dup = {
+	PUBLISH_COMMON,
+	.dup_flag = 1,
+};
+
 static uint8_t expect_publish_prop_pfi[] = {
 	0x32, 0x1d, ENCODED_PUBLISH_TOPIC, ENCODED_MID,
 	/* Properties */
@@ -1031,6 +1043,10 @@ static struct mqtt_test publish_tests[] = {
 	  .ctx = &publish_default, .test_fcn = test_msg_publish,
 	  .expected = expect_publish_default,
 	  .expected_len = sizeof(expect_publish_default) },
+	{ .test_name = "PUBLISH, DUP flag",
+	  .ctx = &publish_dup, .test_fcn = test_msg_publish,
+	  .expected = expect_publish_dup,
+	  .expected_len = sizeof(expect_publish_dup) },
 	{ .test_name = "PUBLISH, property Payload Format Indicator",
 	  .ctx = &publish_prop_pfi, .test_fcn = test_msg_publish,
 	  .expected = expect_publish_prop_pfi,
