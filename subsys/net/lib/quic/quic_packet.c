@@ -28,6 +28,7 @@ struct quic_reply_budget {
 #if defined(CONFIG_NET_TEST)
 uint16_t quic_test_reply_budget_spent;
 uint64_t quic_test_reset_final_size;
+uint64_t quic_test_reset_error_code;
 #endif
 
 static bool quic_reply_budget_take(struct quic_reply_budget *budget)
@@ -665,6 +666,7 @@ static int quic_send_reset_stream(struct quic_endpoint *ep,
 
 #if defined(CONFIG_NET_TEST)
 	quic_test_reset_final_size = final_size;
+	quic_test_reset_error_code = error_code;
 #endif
 
 	NET_DBG("[EP:%p/%d] Sending RESET_STREAM: stream=%" PRIu64
@@ -810,12 +812,17 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 		return pos;
 	}
 
-	/* The final size is fixed by the first reset: the end of the data
-	 * queued for sending by then, which can be more than bytes_sent while
-	 * a send is under way or a rejected 0-RTT replay is pending. The send
-	 * paths check tx_reset under the same lock before they queue or
-	 * replay data, so nothing is sent past the final size, and every
-	 * RESET_STREAM for the stream carries the same value.
+	/* The final size and the error code are fixed by the first reset,
+	 * and every RESET_STREAM for the stream carries the same values: "The
+	 * content of a RESET_STREAM frame MUST NOT change when it is sent
+	 * again" (RFC 9000 ch. 13.3). A repeated STOP_SENDING can carry
+	 * another code.
+	 *
+	 * The final size is the end of the data queued for sending by then,
+	 * which can be more than bytes_sent while a send is under way or a
+	 * rejected 0-RTT replay is pending. The send paths check tx_reset
+	 * under the same lock before they queue or replay data, so nothing is
+	 * sent past the final size.
 	 *
 	 * The peer counts the final size against connection flow control
 	 * (RFC 9000 ch. 4.5), so the sent counters are raised to it here and
@@ -826,6 +833,7 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 	repeated = stream->tx_reset;
 	if (!repeated) {
 		stream->tx_reset = true;
+		stream->tx_reset_error_code = error_code;
 		stream->tx_final_size = stream->tx_buf.base_offset + stream->tx_buf.len;
 
 		if (stream->tx_final_size > stream->bytes_sent) {
@@ -834,6 +842,7 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 		}
 	}
 
+	error_code = stream->tx_reset_error_code;
 	final_size = stream->tx_final_size;
 
 	k_mutex_unlock(&stream->tx_lock);
