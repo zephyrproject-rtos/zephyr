@@ -1804,9 +1804,9 @@ struct coap_observer *coap_observer_next_unused(
 	return NULL;
 }
 
-struct coap_pending *coap_pending_received(
-	const struct coap_packet *response,
-	struct coap_pending *pendings, size_t len)
+static struct coap_pending *pending_received(const struct coap_packet *response,
+					     const struct net_sockaddr *from,
+					     struct coap_pending *pendings, size_t len)
 {
 	struct coap_pending *p;
 	uint16_t resp_id = coap_header_get_id(response);
@@ -1821,10 +1821,33 @@ struct coap_pending *coap_pending_received(
 			continue;
 		}
 
+		if (from != NULL && !net_sockaddr_cmp(net_sad(&p->addr_storage), from)) {
+			continue;
+		}
+
 		return p;
 	}
 
 	return NULL;
+}
+
+struct coap_pending *coap_pending_received(
+	const struct coap_packet *response,
+	struct coap_pending *pendings, size_t len)
+{
+	return pending_received(response, NULL, pendings, len);
+}
+
+struct coap_pending *coap_pending_received_from(
+	const struct coap_packet *response,
+	const struct net_sockaddr *from,
+	struct coap_pending *pendings, size_t len)
+{
+	if (from == NULL) {
+		return NULL;
+	}
+
+	return pending_received(response, from, pendings, len);
 }
 
 struct coap_pending *coap_pending_next_to_expire(
