@@ -24,6 +24,8 @@
 		sw0 = &pb1;
 		sw1 = &pb2;
 		watchdog0 = &wdt0;
+		watchdog1 = &wdt1;
+		watchdog2 = &wdt2;
 	};
 };
 
@@ -79,6 +81,14 @@
 };
 
 &wdt0 {
+	status = "okay";
+};
+
+&wdt1 {
+	status = "okay";
+};
+
+&wdt2 {
 	status = "okay";
 };
 
