@@ -274,7 +274,8 @@ Libraries / Subsystems
 
 * Virtualization
 
-  * Added the :ref:`VHost <vhost>` subsystem for implementing VIRTIO device backends.
+  * Added the :ref:`VHost <vhost>` subsystem for implementing VIRTIO device backends, with a
+    Xen MMIO controller (:dtcompatible:`xen,vhost-mmio`).
 
 Devicetree
 **********
