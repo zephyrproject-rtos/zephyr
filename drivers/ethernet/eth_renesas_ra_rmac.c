@@ -86,6 +86,8 @@ struct eth_renesas_ra_data {
 	ether_cfg_t fsp_cfg;
 	ether_callback_args_t fsp_cb;
 	bool phy_link_up;
+	/* Serializes link changes and RX filter changes */
+	struct k_mutex link_lock;
 #if defined(CONFIG_ETH_RENESAS_RA_PTP)
 	rmac_timestamp_t rx_timestamp;
 #endif /* CONFIG_ETH_RENESAS_RA_PTP */
@@ -111,9 +113,25 @@ extern void r_rmac_disable_reception(rmac_instance_ctrl_t *p_instance_ctrl);
 extern fsp_err_t rmac_do_link(rmac_instance_ctrl_t *const p_instance_ctrl,
 			      const layer3_switch_magic_packet_detection_t mode);
 
-static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *state, void *eth_dev)
+/* MRAFC bits that FSP sets for promiscuous reception only */
+#define ETH_MRAFC_PROMISC_ONLY                                                                     \
+	(R_RMAC0_MRAFC_UCENE_Msk | R_RMAC0_MRAFC_UCENP_Msk | R_RMAC0_MRAFC_BCACE_Msk |             \
+	 R_RMAC0_MRAFC_BCACP_Msk | R_RMAC0_MRAFC_NDAREE_Msk | R_RMAC0_MRAFC_NDAREP_Msk |           \
+	 R_RMAC0_MRAFC_SDSFREE_Msk | R_RMAC0_MRAFC_SDSFREP_Msk | R_RMAC0_MRAFC_NSAREE_Msk |        \
+	 R_RMAC0_MRAFC_NSAREP_Msk)
+
+static void eth_renesas_ra_rx_filter_set(struct eth_renesas_ra_data *data)
 {
-	const struct device *dev = (struct device *)eth_dev;
+	/* FSP leaves the promiscuous bits set when promiscuous mode is off, clear them */
+	if (data->fsp_cfg.promiscuous == ETHER_PROMISCUOUS_DISABLE) {
+		data->fsp_ctrl.p_reg_rmac->MRAFC &= ~ETH_MRAFC_PROMISC_ONLY;
+	}
+
+	rmac_configure_reception_filter(&data->fsp_ctrl);
+}
+
+static void eth_renesas_ra_link_change(const struct device *dev, struct phy_link_state *state)
+{
 	struct eth_renesas_ra_data *data = dev->data;
 	fsp_err_t fsp_err = FSP_SUCCESS;
 
@@ -169,7 +187,7 @@ static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *sta
 
 	rmac_init_buffers(&data->fsp_ctrl);
 	rmac_init_descriptors(&data->fsp_ctrl);
-	rmac_configure_reception_filter(&data->fsp_ctrl);
+	eth_renesas_ra_rx_filter_set(data);
 
 	fsp_err = rmac_do_link(&data->fsp_ctrl, LAYER3_SWITCH_MAGIC_PACKET_DETECTION_DISABLE);
 	if (fsp_err != FSP_SUCCESS) {
@@ -179,6 +197,18 @@ static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *sta
 
 	net_eth_carrier_on(data->iface);
 	data->phy_link_up = true;
+}
+
+static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *state, void *eth_dev)
+{
+	const struct device *dev = eth_dev;
+	struct eth_renesas_ra_data *data = dev->data;
+
+	ARG_UNUSED(phy_dev);
+
+	(void)k_mutex_lock(&data->link_lock, K_FOREVER);
+	eth_renesas_ra_link_change(dev, state);
+	(void)k_mutex_unlock(&data->link_lock);
 }
 
 static void eth_rmac_cb(ether_callback_args_t *args)
@@ -246,7 +276,39 @@ static void phy_type_setting(const struct device *dev)
 static enum ethernet_hw_caps eth_renesas_ra_get_capabilities(const struct device *dev __unused,
 							     struct net_if *iface __unused)
 {
-	return ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE | ETHERNET_LINK_1000BASE;
+	enum ethernet_hw_caps caps =
+		ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE | ETHERNET_LINK_1000BASE;
+
+	if (IS_ENABLED(CONFIG_NET_PROMISCUOUS_MODE)) {
+		caps |= ETHERNET_PROMISC_MODE;
+	}
+
+	return caps;
+}
+
+static int eth_renesas_ra_set_config(const struct device *dev, struct net_if *iface __unused,
+				     enum ethernet_config_type type,
+				     const struct ethernet_config *config)
+{
+	struct eth_renesas_ra_data *data = dev->data;
+
+	if (!IS_ENABLED(CONFIG_NET_PROMISCUOUS_MODE) ||
+	    (type != ETHERNET_CONFIG_TYPE_PROMISC_MODE)) {
+		return -ENOTSUP;
+	}
+
+	(void)k_mutex_lock(&data->link_lock, K_FOREVER);
+
+	data->fsp_cfg.promiscuous =
+		config->promisc_mode ? ETHER_PROMISCUOUS_ENABLE : ETHER_PROMISCUOUS_DISABLE;
+
+	if (data->phy_link_up) {
+		eth_renesas_ra_rx_filter_set(data);
+	}
+
+	(void)k_mutex_unlock(&data->link_lock);
+
+	return 0;
 }
 
 #if defined(CONFIG_ETH_RENESAS_RA_PTP)
@@ -675,6 +737,7 @@ static int renesas_ra_eth_init(const struct device *dev)
 	}
 
 	k_sem_init(&data->rx_sem, 0, K_SEM_MAX_LIMIT);
+	k_mutex_init(&data->link_lock);
 #if defined(CONFIG_ETH_RENESAS_RA_USE_HW_WRITEBACK)
 	k_sem_init(&data->tx_sem, 0, 1);
 #endif
@@ -688,6 +751,7 @@ static DEVICE_API(ethernet, eth_renesas_ra_api) = {
 	.get_stats = eth_renesas_ra_get_stats,
 #endif /* CONFIG_NET_STATISTICS_ETHERNET */
 	.get_capabilities = eth_renesas_ra_get_capabilities,
+	.set_config = eth_renesas_ra_set_config,
 	.get_phy = eth_renesas_ra_get_phy,
 	.send = eth_renesas_ra_tx,
 #if defined(CONFIG_ETH_RENESAS_RA_PTP)
