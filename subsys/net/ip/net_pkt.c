@@ -2222,19 +2222,19 @@ int net_pkt_copy(struct net_pkt *pkt_dst,
 }
 
 #if defined(CONFIG_NET_PKT_CONTROL_BLOCK)
-static inline void clone_pkt_cb(struct net_pkt *pkt, struct net_pkt *clone_pkt)
+static inline void clone_pkt_cb(const struct net_pkt *pkt, struct net_pkt *clone_pkt)
 {
-	memcpy(net_pkt_cb(clone_pkt), net_pkt_cb(pkt), sizeof(clone_pkt->cb));
+	memcpy(net_pkt_cb(clone_pkt), &pkt->cb, sizeof(clone_pkt->cb));
 }
 #else
-static inline void clone_pkt_cb(struct net_pkt *pkt, struct net_pkt *clone_pkt)
+static inline void clone_pkt_cb(const struct net_pkt *pkt, struct net_pkt *clone_pkt)
 {
 	ARG_UNUSED(pkt);
 	ARG_UNUSED(clone_pkt);
 }
 #endif
 
-static void clone_pkt_attributes(struct net_pkt *pkt, struct net_pkt *clone_pkt)
+static void clone_pkt_attributes(const struct net_pkt *pkt, struct net_pkt *clone_pkt)
 {
 	net_pkt_set_family(clone_pkt, net_pkt_family(pkt));
 	net_pkt_set_context(clone_pkt, net_pkt_context(pkt));
@@ -2242,7 +2242,6 @@ static void clone_pkt_attributes(struct net_pkt *pkt, struct net_pkt *clone_pkt)
 	net_pkt_set_ip_dscp(clone_pkt, net_pkt_ip_dscp(pkt));
 	net_pkt_set_ip_ecn(clone_pkt, net_pkt_ip_ecn(pkt));
 	net_pkt_set_vlan_tag(clone_pkt, net_pkt_vlan_tag(pkt));
-	net_pkt_set_timestamp(clone_pkt, net_pkt_timestamp(pkt));
 	net_pkt_set_priority(clone_pkt, net_pkt_priority(pkt));
 	net_pkt_set_orig_iface(clone_pkt, net_pkt_orig_iface(pkt));
 	net_pkt_set_captured(clone_pkt, net_pkt_is_captured(pkt));
@@ -2263,15 +2262,19 @@ static void clone_pkt_attributes(struct net_pkt *pkt, struct net_pkt *clone_pkt)
 	net_pkt_set_l2_processed(clone_pkt, net_pkt_is_l2_processed(pkt));
 	net_pkt_set_ll_proto_type(clone_pkt, net_pkt_ll_proto_type(pkt));
 
+#if defined(CONFIG_NET_PKT_TIMESTAMP) || defined(CONFIG_NET_PKT_TXTIME)
+	clone_pkt->timestamp = pkt->timestamp;
+#endif
+
 #if defined(CONFIG_NET_OFFLOAD) || defined(CONFIG_NET_L2_IPIP)
-	net_pkt_set_remote_address(clone_pkt, net_pkt_remote_address(pkt),
+	net_pkt_set_remote_address(clone_pkt, &pkt->remote,
 				   sizeof(struct net_sockaddr_storage));
 #endif
 
 	if (pkt->buffer && clone_pkt->buffer) {
-		memcpy(net_pkt_lladdr_src(clone_pkt), net_pkt_lladdr_src(pkt),
+		memcpy(net_pkt_lladdr_src(clone_pkt), &pkt->lladdr_src,
 		       sizeof(struct net_linkaddr));
-		memcpy(net_pkt_lladdr_dst(clone_pkt), net_pkt_lladdr_dst(pkt),
+		memcpy(net_pkt_lladdr_dst(clone_pkt), &pkt->lladdr_dst,
 		       sizeof(struct net_linkaddr));
 	}
 
