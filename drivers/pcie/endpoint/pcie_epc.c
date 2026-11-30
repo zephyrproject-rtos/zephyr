@@ -438,6 +438,37 @@ int pcie_epc_write_header(const struct device *dev, uint8_t funcno, struct pcie_
 	return ret;
 }
 
+int pcie_epc_add_capability(const struct device *dev, uint8_t funcno, uint8_t id,
+			    const void *body, size_t len)
+{
+	struct pcie_epc_ctrl *epc;
+	int ret;
+
+	if (dev == NULL || body == NULL || len == 0U) {
+		return -EINVAL;
+	}
+
+	epc = dev->data;
+	if (!pcie_epc_funcno_valid(dev, funcno)) {
+		return -EINVAL;
+	}
+
+	if (pcie_epc_api(dev)->add_capability == NULL) {
+		return -ENOTSUP;
+	}
+
+	k_mutex_lock(&epc->lock, K_FOREVER);
+	/* The host reads the capabilities once it enumerates the function */
+	if (epc->started) {
+		ret = -EBUSY;
+	} else {
+		ret = pcie_epc_api(dev)->add_capability(dev, funcno, id, body, len);
+	}
+
+	k_mutex_unlock(&epc->lock);
+	return ret;
+}
+
 int pcie_epc_add_epf(const struct device *dev, struct pcie_epf_device *epf)
 {
 	struct pcie_epc_ctrl *epc;
@@ -483,6 +514,10 @@ int pcie_epc_add_epf(const struct device *dev, struct pcie_epf_device *epf)
 	epf->is_bound = (ret >= 0);
 
 	if (ret < 0) {
+		if (pcie_epc_api(dev)->clear_capabilities != NULL) {
+			pcie_epc_api(dev)->clear_capabilities(dev, funcno);
+		}
+
 		epc->funcno_map &= ~BIT(funcno);
 		epf->epc = NULL;
 	} else {
@@ -529,6 +564,10 @@ int pcie_epc_remove_epf(const struct device *dev, struct pcie_epf_device *epf)
 	}
 
 	k_mutex_lock(&epc->lock, K_FOREVER);
+	if (pcie_epc_api(dev)->clear_capabilities != NULL) {
+		pcie_epc_api(dev)->clear_capabilities(dev, epf->funcno);
+	}
+
 	epc->funcno_map &= ~BIT(epf->funcno);
 	epf->epc = NULL;
 	k_mutex_unlock(&epc->lock);

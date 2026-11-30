@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/drivers/pcie/cap.h>
 #include <zephyr/drivers/pcie/endpoint/pcie_epc.h>
 #include <zephyr/ztest.h>
 
@@ -192,6 +193,9 @@ ZTEST(pcie_epc, test_unsupported_operations)
 	zassert_equal(pcie_epc_set_msix(dev, 0U, 1U, 0, 0U), -ENOTSUP);
 	zassert_equal(pcie_epc_set_msix(dev, 0U, 0U, 0, 0U), -EINVAL);
 	zassert_equal(pcie_epc_get_msix(dev, 0U), -ENOTSUP);
+	zassert_equal(pcie_epc_add_capability(dev, 0U, PCI_CAP_ID_VNDR, &msi_data, 2U), -ENOTSUP);
+	zassert_equal(pcie_epc_add_capability(dev, 0U, PCI_CAP_ID_VNDR, NULL, 2U), -EINVAL);
+	zassert_equal(pcie_epc_add_capability(dev, 1U, PCI_CAP_ID_VNDR, &msi_data, 2U), -EINVAL);
 	zassert_equal(pcie_epc_dma_xfer(dev, 0x1000U, 0x2000U, 16U, true), -ENOTSUP);
 	zassert_equal(pcie_epc_dma_xfer(dev, 0x1000U, 0x2000U, 0U, true), -EINVAL);
 }

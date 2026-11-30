@@ -39,6 +39,8 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 /* Byte offsets and fields used by the emulated PCI configuration space. */
 #define PCI_VENDOR_ID             0x00U
 #define PCI_DEVICE_ID             0x02U
+#define PCI_STATUS                0x06U
+#define PCI_STATUS_CAP_LIST       0x0010U
 #define PCI_REVISION_ID           0x08U
 #define PCI_CLASS_PROG            0x09U
 #define PCI_CLASS_DEVICE          0x0aU
@@ -47,7 +49,9 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define PCI_HEADER_TYPE_NORMAL    0U
 #define PCI_SUBSYSTEM_VENDOR_ID   0x2cU
 #define PCI_SUBSYSTEM_ID          0x2eU
+#define PCI_CAPABILITY_LIST       0x34U
 #define PCI_INTERRUPT_PIN         0x3dU
+#define PCI_CAP_LIST_NEXT         1U
 
 /* The epc register description */
 
@@ -75,6 +79,10 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define QEMU_EPC_BAR_CFG_OFF_SIZE      0x10
 #define QEMU_EPC_BAR_CFG_SIZE          0x8000
 
+/* Conventional PCI capability storage. */
+#define QEMU_EPC_CAP_AREA_START 0x80U
+#define QEMU_EPC_CAP_AREA_END   0x100U
+
 #define QEMU_EPC_CONFIG_SPACE_SIZE 0x1000
 #define QEMU_EPC_MAX_FUNCTIONS     1U
 #define QEMU_EPC_ALIGN_PAGE_SIZE   0x1000
@@ -85,9 +93,17 @@ LOG_MODULE_REGISTER(pcie_qemu_epc, CONFIG_PCIE_EP_LOG_LEVEL);
 #define QEMU_EPC_ACCESS_ABI      0x50U
 #define QEMU_EPC_ACCESS_ABI_EPC1 0x45504331U
 
+struct qemu_epc_caps_s {
+	/* Offset the next capability is placed at, 0 when none was added */
+	uint8_t next;
+	/* Offset of the last capability, 0 when none was added */
+	uint8_t tail;
+};
+
 struct qemu_epc_s {
 	/* Must stay first, the device data starts with the EPC control */
 	struct pcie_epc_ctrl epc;
+	struct qemu_epc_caps_s caps[QEMU_EPC_MAX_FUNCTIONS];
 	struct pcie_dev *pdev;
 	mm_reg_t ctl_base;
 	mm_reg_t cfg_base;
@@ -111,6 +127,7 @@ static const struct pcie_epc_features g_qemu_epc_features = {
 	.core_init_notifier = false,
 	.msi_capable = false,
 	.msix_capable = false,
+	.capability_writable = true,
 };
 
 struct qemu_epc_config_s {
@@ -145,6 +162,11 @@ static uint32_t qemu_epc_ctl_read32(struct qemu_epc_s *qep, unsigned int offset)
 static uint64_t qemu_epc_ctl_read64(struct qemu_epc_s *qep, unsigned int offset)
 {
 	return sys_read64(qep->ctl_base + offset);
+}
+
+static uint16_t qemu_epc_cfg_read16(struct qemu_epc_s *qep, unsigned int offset)
+{
+	return sys_read16(qep->cfg_base + offset);
 }
 
 static void qemu_epc_cfg_write8(struct qemu_epc_s *qep, unsigned int offset, uint8_t value)
@@ -199,6 +221,66 @@ static int qemu_epc_write_header(const struct device *dev, uint8_t funcno,
 	qemu_epc_cfg_write8(qep, base + PCI_INTERRUPT_PIN, hdr->interrupt_pin);
 
 	return 0;
+}
+
+static int qemu_epc_add_capability(const struct device *dev, uint8_t funcno, uint8_t id,
+				   const void *body, size_t len)
+{
+	struct qemu_epc_s *qep = dev->data;
+	struct qemu_epc_caps_s *caps = &qep->caps[funcno];
+	const uint8_t *bytes = body;
+	/* The capability is dword aligned and starts with its ID and link */
+	const size_t size = ROUND_UP(len + 2U, 4U);
+	uint32_t base = qemu_epc_func_base(qep, funcno);
+	uint8_t off = (caps->next != 0U) ? caps->next : QEMU_EPC_CAP_AREA_START;
+	uint16_t status;
+
+	if (size > QEMU_EPC_CAP_AREA_END - off) {
+		return -ENOSPC;
+	}
+
+	for (size_t i = 0; i < size; i++) {
+		/* The first two bytes link the capability, the tail is padding */
+		uint8_t val = (i >= 2U && i - 2U < len) ? bytes[i - 2U] : 0U;
+
+		qemu_epc_cfg_write8(qep, base + off + i, (i == 0U) ? id : val);
+	}
+
+	/* Link the capability once it is complete */
+	if (caps->tail == 0U) {
+		qemu_epc_cfg_write8(qep, base + PCI_CAPABILITY_LIST, off);
+		status = qemu_epc_cfg_read16(qep, base + PCI_STATUS);
+		qemu_epc_cfg_write16(qep, base + PCI_STATUS, status | PCI_STATUS_CAP_LIST);
+	} else {
+		qemu_epc_cfg_write8(qep, base + caps->tail + PCI_CAP_LIST_NEXT, off);
+	}
+
+	caps->tail = off;
+	caps->next = off + size;
+
+	return 0;
+}
+
+static void qemu_epc_clear_capabilities(const struct device *dev, uint8_t funcno)
+{
+	struct qemu_epc_s *qep = dev->data;
+	struct qemu_epc_caps_s *caps = &qep->caps[funcno];
+	uint32_t base = qemu_epc_func_base(qep, funcno);
+	uint16_t status;
+
+	if (caps->tail == 0U) {
+		return;
+	}
+
+	for (uint32_t off = QEMU_EPC_CAP_AREA_START; off < caps->next; off++) {
+		qemu_epc_cfg_write8(qep, base + off, 0U);
+	}
+
+	qemu_epc_cfg_write8(qep, base + PCI_CAPABILITY_LIST, 0U);
+	status = qemu_epc_cfg_read16(qep, base + PCI_STATUS);
+	qemu_epc_cfg_write16(qep, base + PCI_STATUS, status & ~PCI_STATUS_CAP_LIST);
+	caps->next = 0U;
+	caps->tail = 0U;
 }
 
 static int qemu_epc_set_bar(const struct device *dev, uint8_t funcno, struct pcie_epf_bar *bar)
@@ -327,6 +409,8 @@ static int qemu_epc_stop(const struct device *dev)
 
 static DEVICE_API(pcie_epc, qemu_epc_api) = {
 	.write_header = qemu_epc_write_header,
+	.add_capability = qemu_epc_add_capability,
+	.clear_capabilities = qemu_epc_clear_capabilities,
 	.set_bar = qemu_epc_set_bar,
 	.clear_bar = qemu_epc_clear_bar,
 	.map_addr = qemu_epc_map_addr,
