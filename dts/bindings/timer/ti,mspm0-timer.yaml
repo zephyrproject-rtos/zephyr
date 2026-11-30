@@ -35,3 +35,9 @@ properties:
       - 8
     description: |
       Clock divider selection value.
+
+  ti,run-in-debug:
+    type: boolean
+    description: |
+      Keep the timer running while the core is halted by a debugger. By default
+      the timer is frozen while the core is halted.

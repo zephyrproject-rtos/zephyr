@@ -132,6 +132,8 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
 #ifndef CONFIG_HAS_MSPM0_SDK
 
 /* GPRCM.PWREN */
+#define GPTIMER_PDBGCTL_FREE_RUN 0x00000001U
+
 #define GPTIMER_PWREN_KEY_UNLOCK_W 0x26000000U
 #define GPTIMER_PWREN_ENABLE_ENABLE 0x00000001U
 
@@ -245,6 +247,7 @@ struct counter_mspm0_config {
 	const struct device *clock_dev;
 	const struct mspm0_sys_clock clock_subsys;
 	uint32_t clk_sel;
+	bool run_in_debug;
 	uint32_t clk_div_reg; /* CLKDIV register value: 0 = div-by-1, 1 = div-by-2, ... */
 	uint32_t prescaler;
 	unsigned int irqn;
@@ -632,6 +635,8 @@ static int counter_mspm0_init(const struct device *dev)
 
 	base->clksel = config->clk_sel;
 	base->clkdiv = config->clk_div_reg;
+	/* Write both ways: the value at boot is not always the reset value */
+	base->pdbgctl = config->run_in_debug ? GPTIMER_PDBGCTL_FREE_RUN : 0U;
 	base->commonregs.cps = config->prescaler;
 	base->commonregs.cclkctl = GPTIMER_CCLKCTL_CLKEN_ENABLED;
 
@@ -789,6 +794,7 @@ static void counter_mspm0_isr(void *arg)
 		.irq_config_func = (mspm0_ ## n ##_irq_register),			\
 		.clk_sel = MSPM0_CLOCK_PERIPH_REG_MASK(					\
 				DT_CLOCKS_CELL_BY_IDX(DT_INST_PARENT(n), 0, clk)),	\
+		.run_in_debug = DT_PROP(DT_INST_PARENT(n), ti_run_in_debug),		\
 		.clk_div_reg = DT_PROP(DT_INST_PARENT(n), ti_clk_div) - 1U,		\
 		.prescaler = DT_PROP(DT_INST_PARENT(n), ti_clk_prescaler),		\
 		.irqn = DT_IRQN(DT_INST_PARENT(n)),					\
