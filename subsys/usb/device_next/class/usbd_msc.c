@@ -108,9 +108,11 @@ enum msc_bot_state {
 	MSC_BBB_SEND_CSW,
 	MSC_BBB_WAIT_FOR_CSW_SENT,
 	MSC_BBB_WAIT_FOR_RESET_RECOVERY,
+	MSC_BBB_WAIT_FOR_DEQUEUE,
 };
 
 struct msc_bot_ctx {
+	struct k_sem reset_sem;
 	struct usbd_class_data *class_node;
 	struct msc_bot_desc *const desc;
 	const struct usb_desc_header *const *const fs_desc;
@@ -356,13 +358,34 @@ static void msc_queue_cbw(struct usbd_class_data *const c_data)
 	}
 }
 
+static void msc_dequeue(struct usbd_class_data *const c_data, const uint8_t ep)
+{
+	int ret;
+
+	ret = usbd_ep_dequeue(usbd_class_get_ctx(c_data), ep);
+	if (ret != 0) {
+		LOG_ERR("Failed to dequeue 0x%02x, %d", ep, ret);
+	}
+}
+
 static void msc_reset_handler(struct usbd_class_data *c_data)
 {
 	struct msc_bot_ctx *ctx = usbd_class_get_private(c_data);
 	int i;
 
 	LOG_INF("Bulk-Only Mass Storage Reset");
-	ctx->state = MSC_BBB_EXPECT_CBW;
+
+	/* Cancel all queued transfers and wait for completion callbacks. */
+	ctx->state = MSC_BBB_WAIT_FOR_DEQUEUE;
+
+	if (ctx->num_in_queued > 0) {
+		msc_dequeue(c_data, msc_get_bulk_in(c_data));
+	}
+
+	if (ctx->num_out_queued > 0) {
+		msc_dequeue(c_data, msc_get_bulk_out(c_data));
+	}
+
 	for (i = 0; i < ctx->registered_luns; i++) {
 		scsi_reset(&ctx->luns[i]);
 	}
@@ -729,8 +752,14 @@ static void usbd_msc_thread(void *arg1, void *arg2, void *arg3)
 		ctx = usbd_class_get_private(evt.c_data);
 		if (evt.buf == NULL) {
 			msc_reset_handler(evt.c_data);
+			k_sem_give(&ctx->reset_sem);
 		} else {
 			usbd_msc_handle_request(evt.c_data, evt.buf, evt.err);
+		}
+
+		if (ctx->state == MSC_BBB_WAIT_FOR_DEQUEUE &&
+		    ctx->num_in_queued == 0 && ctx->num_out_queued == 0) {
+			ctx->state = MSC_BBB_EXPECT_CBW;
 		}
 
 		if (!atomic_test_bit(&ctx->bits, MSC_CLASS_ENABLED)) {
@@ -805,9 +834,14 @@ static int msc_bot_control_to_dev(struct usbd_class_data *const c_data,
 				  const struct usb_setup_packet *const setup,
 				  const struct net_buf *const buf)
 {
+	struct msc_bot_ctx *ctx = usbd_class_get_private(c_data);
+
 	if (setup->bRequest == BULK_ONLY_MASS_STORAGE_RESET &&
 	    setup->wValue == 0 && setup->wLength == 0) {
+		/* Delay status stage until reset is handled */
+		k_sem_reset(&ctx->reset_sem);
 		msc_bot_schedule_reset(c_data);
+		(void)k_sem_take(&ctx->reset_sem, K_FOREVER);
 	} else {
 		return -ENOTSUP;
 	}
@@ -1006,6 +1040,7 @@ static const struct usbd_class_api msc_bot_api = {
 	DEFINE_SCSI_BUFS(x)							\
 										\
 	static struct msc_bot_ctx msc_bot_ctx_##x = {				\
+		.reset_sem = Z_SEM_INITIALIZER(msc_bot_ctx_##x.reset_sem, 0, 1),\
 		.desc = &msc_bot_desc_##x,					\
 		.fs_desc = msc_bot_fs_desc_##x,					\
 		.hs_desc = msc_bot_hs_desc_##x,					\
