@@ -100,6 +100,24 @@
 			reg = <0x20084000 DT_SIZE_K(32)>;
 		};
 
+		wdt1: watchdog@40003400 {
+			compatible = "adi,max32-watchdog";
+			reg = <0x40003400 0x400>;
+			clocks = <&gcr ADI_MAX32_CLOCK_BUS1 28>;
+			clock-source = <ADI_MAX32_PRPH_CLK_SRC_PCLK>;
+			interrupts = <57 0>;
+			status = "disabled";
+		};
+
+		wdt2: watchdog@40003800 {
+			compatible = "adi,max32-watchdog";
+			reg = <0x40003800 0x400>;
+			clocks = <&gcr ADI_MAX32_CLOCK_BUS1 29>;
+			clock-source = <ADI_MAX32_PRPH_CLK_SRC_PCLK>;
+			interrupts = <81 0>;
+			status = "disabled";
+		};
+
 		wut0: timer@40006400 {
 			compatible = "adi,max32-timer";
 			reg = <0x40006400 0x400>;
