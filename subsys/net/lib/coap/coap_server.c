@@ -174,8 +174,13 @@ static int init_error_response_packet(struct coap_packet *response,
 	uint8_t token[COAP_TOKEN_MAX_LEN];
 	uint8_t tkl = coap_header_get_token(request, token);
 	uint16_t id = coap_header_get_id(request);
-	uint8_t type = (coap_header_get_type(request) == COAP_TYPE_CON) ? COAP_TYPE_ACK
-									: COAP_TYPE_NON_CON;
+	uint8_t request_type = coap_header_get_type(request);
+	uint8_t type = (request_type == COAP_TYPE_CON) ? COAP_TYPE_ACK : COAP_TYPE_NON_CON;
+
+	/* RFC 7252, section 4.2: an Acknowledgment or Reset is never answered. */
+	if (request_type == COAP_TYPE_ACK || request_type == COAP_TYPE_RESET) {
+		return -EINVAL;
+	}
 
 	return coap_packet_init(response, buf, buf_len, COAP_VERSION_1, type, tkl, token, code, id);
 }
