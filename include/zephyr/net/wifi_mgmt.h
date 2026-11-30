@@ -70,6 +70,18 @@ extern "C" {
 #define WIFI_NAN_RESP_SIZE              512
 #define WIFI_NAN_MAX_SET_PARAM_LEN      32
 #define WIFI_NAN_MAX_SET_VALUE_LEN      256
+/* Hex-encoded match filter, forwarded to hostap as-is */
+#define WIFI_NAN_MAX_MATCH_FILTER_LEN   64
+/* Comma-separated list of cipher suite IDs */
+#define WIFI_NAN_MAX_CIPHER_SUITES_LEN  32
+/* Hex-encoded ND-PMK (32 bytes) + NUL */
+#define WIFI_NAN_MAX_ND_PMK_LEN         65
+/* Comma-separated list of MAC addresses for the service response filter */
+#define WIFI_NAN_MAX_SRF_MAC_LIST_LEN   128
+/* "xx:xx:xx:xx:xx:xx" + NUL */
+#define WIFI_NAN_MAC_STR_LEN            18
+/* PBM methods defined by Wi-Fi Aware v4.0 Table 128 (bits 0-8, 14-15). */
+#define WIFI_NAN_PBM_VALID_MASK         0xC1FFU
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 /** @endcond */
 
@@ -1873,6 +1885,31 @@ struct wifi_nan_publish_params {
 	bool solicited;
 	/* Further Service Discovery (true by default) */
 	bool fsd;
+	/* Synchronized discovery (false by default) */
+	bool sync;
+	/* NAN device discovery via P2P */
+	bool p2p;
+	/* Proximity ranging */
+	bool pr;
+	/* Hex-encoded match filters, forwarded to hostap as-is */
+	char match_filter_tx[WIFI_NAN_MAX_MATCH_FILTER_LEN];
+	char match_filter_rx[WIFI_NAN_MAX_MATCH_FILTER_LEN];
+	/* Restrict discovery to the RSSI close-proximity range */
+	bool close_proximity;
+	/* Pairing Bootstrapping Methods bitmap (Wi-Fi Aware v4.0 Table 128) */
+	uint16_t pbm;
+	/* Comma-separated list of cipher suite IDs */
+	char cipher_suites[WIFI_NAN_MAX_CIPHER_SUITES_LEN];
+	/* Hex-encoded ND-PMK, forwarded to hostap as-is */
+	char nd_pmk[WIFI_NAN_MAX_ND_PMK_LEN];
+	/* GTK protection required for group-addressed Data frames */
+	bool gtk_required;
+	/* Request a NAN Data Path */
+	bool data_path;
+	/* Source MAC address override ("xx:xx:xx:xx:xx:xx"); empty = unset */
+	char forced_addr[WIFI_NAN_MAC_STR_LEN];
+	/* Allow an unsecured service; HostAP emits security_required=0 when true. */
+	bool security_optional;
 };
 
 /* This structure is used to configure nan update publish parameters */
@@ -1900,6 +1937,31 @@ struct wifi_nan_subscribe_params {
 	uint8_t ssi[WIFI_NAN_MAX_SSI_LEN];
 	/* Actual length of SSI data */
 	uint16_t ssi_len;
+	/* Synchronized discovery (false by default) */
+	bool sync;
+	/* NAN device discovery via P2P */
+	bool p2p;
+	/* Proximity ranging */
+	bool pr;
+	/* Hex-encoded match filters, forwarded to hostap as-is */
+	char match_filter_tx[WIFI_NAN_MAX_MATCH_FILTER_LEN];
+	char match_filter_rx[WIFI_NAN_MAX_MATCH_FILTER_LEN];
+	/* Service response filter include flag */
+	bool srf_include;
+	/* Comma-separated, colon-formatted MAC addresses for the service
+	 * response filter (up to 7 addresses)
+	 */
+	char srf_mac_list[WIFI_NAN_MAX_SRF_MAC_LIST_LEN];
+	/* Bloom filter length in octets; if 0, srf_mac_list is used instead */
+	uint8_t srf_bf_len;
+	/* Bloom filter index (0-3) */
+	uint8_t srf_bf_idx;
+	/* Restrict discovery to the RSSI close-proximity range */
+	bool close_proximity;
+	/* Pairing Bootstrapping Methods bitmap (Wi-Fi Aware v4.0 Table 128) */
+	uint16_t pbm;
+	/* Source MAC address override ("xx:xx:xx:xx:xx:xx"); empty = unset */
+	char forced_addr[WIFI_NAN_MAC_STR_LEN];
 };
 
 /** This structure is used to configure nan transmit parameters */

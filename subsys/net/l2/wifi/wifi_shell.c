@@ -13,6 +13,7 @@
 LOG_MODULE_REGISTER(net_wifi_shell, LOG_LEVEL_INF);
 
 #include <zephyr/kernel.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4764,16 +4765,6 @@ static int cmd_wifi_p2p_status(const struct shell *sh, size_t argc, char *argv[]
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_P2P */
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN
-/* Validate service protocol type */
-static int validate_srv_proto_type(int type)
-{
-	if (type < WIFI_NAN_SRV_PROTO_BONJOUR ||
-	    type > WIFI_NAN_SRV_PROTO_CSA_MATTER) {
-		return -EINVAL;
-	}
-	return 0;
-}
-
 /* Convert an SSI hex string into the caller's buffer */
 static int parse_nan_ssi(const struct shell *sh, const char *arg, uint8_t *ssi, size_t ssi_size,
 			 uint16_t *ssi_len)
@@ -4801,7 +4792,58 @@ static int parse_nan_ssi(const struct shell *sh, const char *arg, uint8_t *ssi, 
 	return 0;
 }
 
+static int parse_nan_pbm(const struct shell *sh, const char *arg, uint16_t *pbm)
+{
+	int ret = 0;
+	unsigned long value = shell_strtoul(arg, 0, &ret);
+
+	if (ret != 0 || value > UINT16_MAX ||
+	    (value & ~(unsigned long)WIFI_NAN_PBM_VALID_MASK) != 0UL) {
+		PR_ERROR("Invalid NAN PBM bitmap: %s\n", arg);
+		return -EINVAL;
+	}
+
+	*pbm = (uint16_t)value;
+	return 0;
+}
+
+static int parse_nan_bool(const char *arg, bool *value)
+{
+	int ret = 0;
+	long parsed = shell_strtol(arg, 10, &ret);
+
+	if (ret != 0 || (parsed != 0 && parsed != 1)) {
+		return -EINVAL;
+	}
+
+	*value = parsed == 1;
+	return 0;
+}
+
+static int copy_nan_string(const struct shell *sh, char *dst, size_t dst_size, const char *src,
+			   const char *name)
+{
+	size_t len = strlen(src);
+
+	if (len >= dst_size) {
+		PR_ERROR("%s is too long\n", name);
+		return -EINVAL;
+	}
+
+	memcpy(dst, src, len + 1U);
+	return 0;
+}
+
 /* Parse NAN publish arguments */
+/* Long-only options (no short letter) for parse_nan_args_publish() */
+enum nan_publish_long_opt {
+	NAN_PUB_OPT_MATCH_FILTER_TX = 0x100,
+	NAN_PUB_OPT_MATCH_FILTER_RX,
+	NAN_PUB_OPT_FORCED_ADDR,
+	NAN_PUB_OPT_ND_PMK,
+	NAN_PUB_OPT_CIPHER_SUITES,
+};
+
 static int parse_nan_args_publish(const struct shell *sh, size_t argc, char *argv[],
 				  struct wifi_nan_params *params)
 {
@@ -4818,37 +4860,68 @@ static int parse_nan_args_publish(const struct shell *sh, size_t argc, char *arg
 		{"unsolicited", sys_getopt_required_argument, 0, 'u'},
 		{"solicited", sys_getopt_required_argument, 0, 'o'},
 		{"fsd", sys_getopt_required_argument, 0, 'g'},
-		{0, 0, 0, 0}
-	};
+		{"sync", sys_getopt_required_argument, 0, 'y'},
+		{"p2p", sys_getopt_required_argument, 0, 'P'},
+		{"pr", sys_getopt_required_argument, 0, 'R'},
+		{"close_proximity", sys_getopt_required_argument, 0, 'C'},
+		{"pbm", sys_getopt_required_argument, 0, 'B'},
+		{"gtk_required", sys_getopt_required_argument, 0, 'K'},
+		{"data_path", sys_getopt_required_argument, 0, 'N'},
+		{"security_optional", sys_getopt_required_argument, 0, 'S'},
+		{"match_filter_tx", sys_getopt_required_argument, 0, NAN_PUB_OPT_MATCH_FILTER_TX},
+		{"match_filter_rx", sys_getopt_required_argument, 0, NAN_PUB_OPT_MATCH_FILTER_RX},
+		{"forced_addr", sys_getopt_required_argument, 0, NAN_PUB_OPT_FORCED_ADDR},
+		{"nd_pmk", sys_getopt_required_argument, 0, NAN_PUB_OPT_ND_PMK},
+		{"cipher_suites", sys_getopt_required_argument, 0, NAN_PUB_OPT_CIPHER_SUITES},
+		{0, 0, 0, 0}};
 	int ret = 0;
+	unsigned long value;
+	long signed_value;
 
-	while ((opt = sys_getopt_long(argc, argv, "s:p:t:f:l:d:u:o:g:",
-				  long_options, &opt_index)) != -1) {
+	while ((opt = sys_getopt_long(argc, argv, "s:p:t:f:l:d:u:o:g:y:P:R:C:B:K:N:S:",
+				      long_options, &opt_index)) != -1) {
 		state = sys_getopt_state_get();
 		switch (opt) {
 		case 's':
-			strncpy(params->publish.service_name, state->optarg,
-				WIFI_NAN_MAX_SERVICE_NAME_LEN - 1);
-			params->publish.service_name[WIFI_NAN_MAX_SERVICE_NAME_LEN - 1] = '\0';
+			if (copy_nan_string(sh, params->publish.service_name,
+					    sizeof(params->publish.service_name), state->optarg,
+					    "Service name") != 0) {
+				return -EINVAL;
+			}
 			break;
 		case 'p':
-			params->publish.srv_proto_type = shell_strtol(state->optarg, 10, &ret);
-			if (validate_srv_proto_type(params->publish.srv_proto_type) != 0) {
+			signed_value = shell_strtol(state->optarg, 10, &ret);
+			if (ret != 0 || signed_value < (long)WIFI_NAN_SRV_PROTO_BONJOUR ||
+			    signed_value > (long)WIFI_NAN_SRV_PROTO_CSA_MATTER) {
 				PR_ERROR("srv_proto_type must be 1 (Bonjour), "
 					 "2 (Generic), or 3 (Matter)\n");
 				return -EINVAL;
 			}
+			params->publish.srv_proto_type =
+				(enum wifi_nan_service_protocol_type)signed_value;
 			break;
 		case 't':
-			params->publish.ttl = shell_strtoul(state->optarg, 10, &ret);
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > UINT32_MAX) {
+				PR_ERROR("Invalid publish TTL\n");
+				return -EINVAL;
+			}
+			params->publish.ttl = (uint32_t)value;
 			break;
 		case 'f':
-			params->publish.freq = shell_strtoul(state->optarg, 10, &ret);
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > UINT32_MAX) {
+				PR_ERROR("Invalid publish frequency\n");
+				return -EINVAL;
+			}
+			params->publish.freq = (uint32_t)value;
 			break;
 		case 'l': {
-			strncpy(params->publish.freq_list, state->optarg,
-				sizeof(params->publish.freq_list) - 1);
-			params->publish.freq_list[sizeof(params->publish.freq_list) - 1] = '\0';
+			if (copy_nan_string(sh, params->publish.freq_list,
+					    sizeof(params->publish.freq_list), state->optarg,
+					    "Frequency list") != 0) {
+				return -EINVAL;
+			}
 			break;
 		}
 		case 'd':
@@ -4859,13 +4932,105 @@ static int parse_nan_args_publish(const struct shell *sh, size_t argc, char *arg
 			}
 			break;
 		case 'u':
-			params->publish.unsolicited = shell_strtol(state->optarg, 10, &ret) != 0;
+			if (parse_nan_bool(state->optarg, &params->publish.unsolicited) != 0) {
+				PR_ERROR("unsolicited must be 0 or 1\n");
+				return -EINVAL;
+			}
 			break;
 		case 'o':
-			params->publish.solicited = shell_strtol(state->optarg, 10, &ret) != 0;
+			if (parse_nan_bool(state->optarg, &params->publish.solicited) != 0) {
+				PR_ERROR("solicited must be 0 or 1\n");
+				return -EINVAL;
+			}
 			break;
 		case 'g':
-			params->publish.fsd = shell_strtol(state->optarg, 10, &ret) != 0;
+			if (parse_nan_bool(state->optarg, &params->publish.fsd) != 0) {
+				PR_ERROR("fsd must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'y':
+			if (parse_nan_bool(state->optarg, &params->publish.sync) != 0) {
+				PR_ERROR("sync must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'P':
+			if (parse_nan_bool(state->optarg, &params->publish.p2p) != 0) {
+				PR_ERROR("p2p must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'R':
+			if (parse_nan_bool(state->optarg, &params->publish.pr) != 0) {
+				PR_ERROR("pr must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'C':
+			if (parse_nan_bool(state->optarg, &params->publish.close_proximity) != 0) {
+				PR_ERROR("close_proximity must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'B':
+			if (parse_nan_pbm(sh, state->optarg, &params->publish.pbm) != 0) {
+				return -EINVAL;
+			}
+			break;
+		case 'K':
+			if (parse_nan_bool(state->optarg, &params->publish.gtk_required) != 0) {
+				PR_ERROR("gtk_required must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'N':
+			if (parse_nan_bool(state->optarg, &params->publish.data_path) != 0) {
+				PR_ERROR("data_path must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'S':
+			if (parse_nan_bool(state->optarg, &params->publish.security_optional) !=
+			    0) {
+				PR_ERROR("security_optional must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case NAN_PUB_OPT_MATCH_FILTER_TX:
+			if (copy_nan_string(sh, params->publish.match_filter_tx,
+					    sizeof(params->publish.match_filter_tx), state->optarg,
+					    "TX match filter") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_PUB_OPT_MATCH_FILTER_RX:
+			if (copy_nan_string(sh, params->publish.match_filter_rx,
+					    sizeof(params->publish.match_filter_rx), state->optarg,
+					    "RX match filter") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_PUB_OPT_FORCED_ADDR:
+			if (copy_nan_string(sh, params->publish.forced_addr,
+					    sizeof(params->publish.forced_addr), state->optarg,
+					    "Forced address") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_PUB_OPT_ND_PMK:
+			if (copy_nan_string(sh, params->publish.nd_pmk,
+					    sizeof(params->publish.nd_pmk), state->optarg,
+					    "ND-PMK") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_PUB_OPT_CIPHER_SUITES:
+			if (copy_nan_string(sh, params->publish.cipher_suites,
+					    sizeof(params->publish.cipher_suites), state->optarg,
+					    "Cipher suite list") != 0) {
+				return -EINVAL;
+			}
 			break;
 		default:
 			PR_ERROR("Invalid option %c\n", state->optopt);
@@ -4965,6 +5130,17 @@ static int parse_nan_args_update_publish(const struct shell *sh, size_t argc, ch
 	return 0;
 }
 
+/* Long-only options (no short letter) for parse_nan_args_subscribe() */
+enum nan_subscribe_long_opt {
+	NAN_SUB_OPT_MATCH_FILTER_TX = 0x100,
+	NAN_SUB_OPT_MATCH_FILTER_RX,
+	NAN_SUB_OPT_FORCED_ADDR,
+	NAN_SUB_OPT_SRF_INCLUDE,
+	NAN_SUB_OPT_SRF_MAC_LIST,
+	NAN_SUB_OPT_SRF_BF_LEN,
+	NAN_SUB_OPT_SRF_BF_IDX,
+};
+
 /* Parse NAN subscribe arguments */
 static int parse_nan_args_subscribe(const struct shell *sh, size_t argc, char *argv[],
 				    struct wifi_nan_params *params)
@@ -4979,35 +5155,66 @@ static int parse_nan_args_subscribe(const struct shell *sh, size_t argc, char *a
 		{"ttl", sys_getopt_required_argument, 0, 't'},
 		{"freq", sys_getopt_required_argument, 0, 'f'},
 		{"ssi", sys_getopt_required_argument, 0, 'd'},
-		{0, 0, 0, 0}
-	};
+		{"sync", sys_getopt_required_argument, 0, 'y'},
+		{"p2p", sys_getopt_required_argument, 0, 'P'},
+		{"pr", sys_getopt_required_argument, 0, 'R'},
+		{"close_proximity", sys_getopt_required_argument, 0, 'C'},
+		{"pbm", sys_getopt_required_argument, 0, 'B'},
+		{"match_filter_tx", sys_getopt_required_argument, 0, NAN_SUB_OPT_MATCH_FILTER_TX},
+		{"match_filter_rx", sys_getopt_required_argument, 0, NAN_SUB_OPT_MATCH_FILTER_RX},
+		{"forced_addr", sys_getopt_required_argument, 0, NAN_SUB_OPT_FORCED_ADDR},
+		{"srf_include", sys_getopt_required_argument, 0, NAN_SUB_OPT_SRF_INCLUDE},
+		{"srf_mac_list", sys_getopt_required_argument, 0, NAN_SUB_OPT_SRF_MAC_LIST},
+		{"srf_bf_len", sys_getopt_required_argument, 0, NAN_SUB_OPT_SRF_BF_LEN},
+		{"srf_bf_idx", sys_getopt_required_argument, 0, NAN_SUB_OPT_SRF_BF_IDX},
+		{0, 0, 0, 0}};
 	int ret = 0;
+	unsigned long value;
+	long signed_value;
 
-	while ((opt = sys_getopt_long(argc, argv, "s:p:a:t:f:d:",
-				      long_options, &opt_index)) != -1) {
+	while ((opt = sys_getopt_long(argc, argv, "s:p:a:t:f:d:y:P:R:C:B:", long_options,
+				      &opt_index)) != -1) {
 		state = sys_getopt_state_get();
 		switch (opt) {
 		case 's':
-			strncpy(params->subscribe.service_name, state->optarg,
-				WIFI_NAN_MAX_SERVICE_NAME_LEN - 1);
-			params->subscribe.service_name[WIFI_NAN_MAX_SERVICE_NAME_LEN - 1] = '\0';
+			if (copy_nan_string(sh, params->subscribe.service_name,
+					    sizeof(params->subscribe.service_name), state->optarg,
+					    "Service name") != 0) {
+				return -EINVAL;
+			}
 			break;
 		case 'p':
-			params->subscribe.srv_proto_type = shell_strtol(state->optarg, 10, &ret);
-			if (validate_srv_proto_type(params->subscribe.srv_proto_type) != 0) {
+			signed_value = shell_strtol(state->optarg, 10, &ret);
+			if (ret != 0 || signed_value < (long)WIFI_NAN_SRV_PROTO_BONJOUR ||
+			    signed_value > (long)WIFI_NAN_SRV_PROTO_CSA_MATTER) {
 				PR_ERROR("srv_proto_type must be 1 (Bonjour), "
 					 "2 (Generic), or 3 (Matter)\n");
 				return -EINVAL;
 			}
+			params->subscribe.srv_proto_type =
+				(enum wifi_nan_service_protocol_type)signed_value;
 			break;
 		case 'a':
-			params->subscribe.active = shell_strtol(state->optarg, 10, &ret) != 0;
+			if (parse_nan_bool(state->optarg, &params->subscribe.active) != 0) {
+				PR_ERROR("active must be 0 or 1\n");
+				return -EINVAL;
+			}
 			break;
 		case 't':
-			params->subscribe.ttl = shell_strtoul(state->optarg, 10, &ret);
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > UINT_MAX) {
+				PR_ERROR("Invalid subscribe TTL\n");
+				return -EINVAL;
+			}
+			params->subscribe.ttl = (unsigned int)value;
 			break;
 		case 'f':
-			params->subscribe.freq = shell_strtoul(state->optarg, 10, &ret);
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > UINT_MAX) {
+				PR_ERROR("Invalid subscribe frequency\n");
+				return -EINVAL;
+			}
+			params->subscribe.freq = (unsigned int)value;
 			break;
 		case 'd':
 			if (parse_nan_ssi(sh, state->optarg, params->subscribe.ssi,
@@ -5015,6 +5222,89 @@ static int parse_nan_args_subscribe(const struct shell *sh, size_t argc, char *a
 					  &params->subscribe.ssi_len) < 0) {
 				return -EINVAL;
 			}
+			break;
+		case 'y':
+			if (parse_nan_bool(state->optarg, &params->subscribe.sync) != 0) {
+				PR_ERROR("sync must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'P':
+			if (parse_nan_bool(state->optarg, &params->subscribe.p2p) != 0) {
+				PR_ERROR("p2p must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'R':
+			if (parse_nan_bool(state->optarg, &params->subscribe.pr) != 0) {
+				PR_ERROR("pr must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'C':
+			if (parse_nan_bool(state->optarg, &params->subscribe.close_proximity) !=
+			    0) {
+				PR_ERROR("close_proximity must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case 'B':
+			if (parse_nan_pbm(sh, state->optarg, &params->subscribe.pbm) != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_SUB_OPT_MATCH_FILTER_TX:
+			if (copy_nan_string(sh, params->subscribe.match_filter_tx,
+					    sizeof(params->subscribe.match_filter_tx),
+					    state->optarg, "TX match filter") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_SUB_OPT_MATCH_FILTER_RX:
+			if (copy_nan_string(sh, params->subscribe.match_filter_rx,
+					    sizeof(params->subscribe.match_filter_rx),
+					    state->optarg, "RX match filter") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_SUB_OPT_FORCED_ADDR:
+			if (copy_nan_string(sh, params->subscribe.forced_addr,
+					    sizeof(params->subscribe.forced_addr), state->optarg,
+					    "Forced address") != 0) {
+				return -EINVAL;
+			}
+			break;
+		case NAN_SUB_OPT_SRF_INCLUDE:
+			if (parse_nan_bool(state->optarg, &params->subscribe.srf_include) != 0) {
+				PR_ERROR("srf_include must be 0 or 1\n");
+				return -EINVAL;
+			}
+			break;
+		case NAN_SUB_OPT_SRF_MAC_LIST:
+			if (strlen(state->optarg) >= sizeof(params->subscribe.srf_mac_list)) {
+				PR_ERROR("SRF MAC list is too long\n");
+				return -EINVAL;
+			}
+			strncpy(params->subscribe.srf_mac_list, state->optarg,
+				sizeof(params->subscribe.srf_mac_list) - 1);
+			params->subscribe.srf_mac_list[sizeof(params->subscribe.srf_mac_list) - 1] =
+				'\0';
+			break;
+		case NAN_SUB_OPT_SRF_BF_LEN:
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > UINT8_MAX) {
+				PR_ERROR("srf_bf_len must be in the range 0-%u\n", UINT8_MAX);
+				return -EINVAL;
+			}
+			params->subscribe.srf_bf_len = (uint8_t)value;
+			break;
+		case NAN_SUB_OPT_SRF_BF_IDX:
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > 3UL) {
+				PR_ERROR("srf_bf_idx must be in the range 0-3\n");
+				return -EINVAL;
+			}
+			params->subscribe.srf_bf_idx = (uint8_t)value;
 			break;
 		default:
 			PR_ERROR("Invalid option %c\n", state->optopt);
@@ -5228,8 +5518,7 @@ static int cmd_wifi_nan_cancel_subscribe(const struct shell *sh, size_t argc, ch
 	struct wifi_nan_params params = {0};
 
 	params.op = WIFI_NAN_OP_CANCEL_SUBSCRIBE;
-	return cmd_wifi_nan_exec(sh, argc, argv, &params,
-				 parse_nan_args_cancel_subscribe,
+	return cmd_wifi_nan_exec(sh, argc, argv, &params, parse_nan_args_cancel_subscribe,
 				 "parse NAN cancel subscribe args fail",
 				 "Failed to cancel NAN subscribe",
 				 "NAN cancel subscribe command sent", false);
@@ -5241,10 +5530,8 @@ static int cmd_wifi_nan_transmit(const struct shell *sh, size_t argc, char *argv
 	struct wifi_nan_params params = {0};
 
 	params.op = WIFI_NAN_OP_TRANSMIT;
-	return cmd_wifi_nan_exec(sh, argc, argv, &params,
-				 parse_nan_args_transmit,
-				 "parse NAN transmit args fail",
-				 "Failed to send NAN transmit",
+	return cmd_wifi_nan_exec(sh, argc, argv, &params, parse_nan_args_transmit,
+				 "parse NAN transmit args fail", "Failed to send NAN transmit",
 				 "NAN transmit command sent", false);
 }
 
@@ -5890,8 +6177,25 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 				 "specific information\n"
 				 "[-u --unsolicited <0/1>]: Unsolicited transmission (default 1)\n"
 				 "[-o --solicited <0/1>]: Solicited transmission (default 1)\n"
-				 "[-g --fsd <0/1>]: Further service discovery (default 1)"),
-		      cmd_wifi_nan_publish, 3, 16),
+				 "[-g --fsd <0/1>]: Further service discovery (default 1)\n"
+				 "[-y --sync <0/1>]: Synchronized discovery (default 0)\n"
+				 "[-P --p2p <0/1>]: NAN device discovery via P2P\n"
+				 "[-R --pr <0/1>]: Proximity ranging\n"
+				 "[-C --close_proximity <0/1>]: Restrict to RSSI "
+				 "close-proximity range\n"
+				 "[-B --pbm <value>]: Pairing Bootstrapping Methods bitmap\n"
+				 "[--match_filter_tx <hex_string>]: TX match filter\n"
+				 "[--match_filter_rx <hex_string>]: RX match filter\n"
+				 "[-K --gtk_required <0/1>]: Require GTK protection for "
+				 "group-addressed Data frames\n"
+				 "[-N --data_path <0/1>]: Request a NAN Data Path\n"
+				 "[--forced_addr <xx:xx:xx:xx:xx:xx>]: Source MAC address "
+				 "override\n"
+				 "[--nd_pmk <hex_string>]: ND-PMK for the service\n"
+				 "[--cipher_suites <comma separated list>]: Cipher suite IDs\n"
+				 "[-S --security_optional <0/1>]: Allow an unsecured service "
+				 "(default 0)"),
+		      cmd_wifi_nan_publish, 3, 56),
 	SHELL_CMD_ARG(cancel_publish, NULL,
 		      SHELL_HELP("Cancel NAN publish",
 				 "-n --publish_id <id>: Publish ID (required)"),
@@ -5910,8 +6214,23 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 				 "[-t, --ttl=<time-to-live-in-sec>] : Time to live\n"
 				 "[-f, --freq=<freq in MHz>] : freq in MHz\n"
 				 "[-d, --ssi=<service specific information (hexdump)>]"
-				 " : service specific information"),
-		      cmd_wifi_nan_subscribe, 3, 10),
+				 " : service specific information\n"
+				 "[-y --sync <0/1>]: Synchronized discovery (default 0)\n"
+				 "[-P --p2p <0/1>]: NAN device discovery via P2P\n"
+				 "[-R --pr <0/1>]: Proximity ranging\n"
+				 "[-C --close_proximity <0/1>]: Restrict to RSSI "
+				 "close-proximity range\n"
+				 "[-B --pbm <value>]: Pairing Bootstrapping Methods bitmap\n"
+				 "[--match_filter_tx <hex_string>]: TX match filter\n"
+				 "[--match_filter_rx <hex_string>]: RX match filter\n"
+				 "[--forced_addr <xx:xx:xx:xx:xx:xx>]: Source MAC address "
+				 "override\n"
+				 "[--srf_include <0/1>]: Service response filter include flag\n"
+				 "[--srf_mac_list <mac1,mac2,...>]: up to 7 MACs in "
+				 "xx:xx:xx:xx:xx:xx form\n"
+				 "Example: --srf_mac_list 02:11:22:33:44:55,02:aa:bb:cc:dd:ee\n"
+				 "[--srf_bf_len <octets>] [--srf_bf_idx <0-3>]"),
+		      cmd_wifi_nan_subscribe, 3, 52),
 	SHELL_CMD_ARG(cancel_subscribe, NULL,
 		      SHELL_HELP("Cancel NAN subscribe",
 				 "-n --subscribe_id <id>: Subscribe ID (required)"),
