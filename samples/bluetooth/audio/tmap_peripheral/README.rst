@@ -87,10 +87,10 @@ in :file:`prj.conf`.
 
 When the peer adjusts volume through the Volume Control Service (VCS), the
 sample maps the 0..255 VCS volume linearly onto the codec output volume and
-applies mute. Codec volume registers are device-specific, so set
-``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN`` and
+applies mute. VCS volume zero also mutes the output. Codec volume registers are
+device-specific, so set ``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN`` and
 ``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX`` to your codec's range in the
-board :file:`.conf` (for example ``0`` and ``127`` for the WM8962 register).
+board :file:`.conf` (for example ``91`` and ``121`` for WM8962 headphone gain).
 
 RT1170 audio input and output
 *****************************
@@ -106,6 +106,10 @@ Enable the ``liblc3`` west module and build::
 
 Revision B is the default. The board provides both ``i2s-codec-rx`` and
 ``i2s-codec-tx`` aliases; no sample audio overlay is needed.
+
+Nonzero VCS volume maps to the WM8962 headphone gain range from -30 dB to 0 dB.
+The default VCS volume of 100 maps to register value 102 (-19 dB). Volume zero
+and the VCS mute state silence the output without stopping microphone capture.
 
 An external Bluetooth controller can be selected using a controller snippet or an
 additional devicetree overlay. It must set ``zephyr,bt-hci`` to the external HCI device,
