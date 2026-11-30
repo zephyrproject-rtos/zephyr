@@ -1,11 +1,13 @@
 /*
  * Copyright 2023 Cypress Semiconductor Corporation (an Infineon company) or
  * an affiliate of Cypress Semiconductor Corporation
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#define DT_DRV_COMPAT infineon_spi
+#define DT_DRV_COMPAT infineon_scb_spi
 
 #define LOG_LEVEL CONFIG_SPI_LOG_LEVEL
 #include <zephyr/logging/log.h>
@@ -17,6 +19,7 @@ LOG_MODULE_REGISTER(cat1_spi);
 #include <zephyr/drivers/spi.h>
 #include "spi_rtio.h"
 #include <zephyr/kernel.h>
+#include <infineon_scb.h>
 
 #include <cyhal_scb_common.h>
 #include <cyhal_spi.h>
@@ -325,14 +328,15 @@ static int ifx_cat1_spi_init(const struct device *dev)
 	return 0;
 }
 
-#define IFX_CAT1_SPI_INIT(n)                                                                       \
+#define IFX_CAT1_SPI_INIT(n, t)                                                                    \
+	IFX_SCB_ASSERT_SINGLE_MODE(n);                                                             \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
-	static struct ifx_cat1_spi_data spi_cat1_data_##n = {                                      \
-		SPI_CONTEXT_INIT_LOCK(spi_cat1_data_##n, ctx),                                     \
-		SPI_CONTEXT_INIT_SYNC(spi_cat1_data_##n, ctx),                                     \
+	static struct ifx_cat1_spi_data spi_cat1_data_##t##_##n = {                                \
+		SPI_CONTEXT_INIT_LOCK(spi_cat1_data_##t##_##n, ctx),                               \
+		SPI_CONTEXT_INIT_SYNC(spi_cat1_data_##t##_##n, ctx),                               \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)};                             \
-	static const struct ifx_cat1_spi_config spi_cat1_config_##n = {                            \
-		.reg_addr = (CySCB_Type *)DT_INST_REG_ADDR(n),                                     \
+	static const struct ifx_cat1_spi_config spi_cat1_config_##t##_##n = {                      \
+		.reg_addr = (CySCB_Type *)IFX_SCB_INST_REG_ADDR(n),                                \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.scb_spi_config =                                                                  \
 			{                                                                          \
@@ -346,10 +350,23 @@ static int ifx_cat1_spi_init(const struct device *dev)
 				.enableMisoLateSample = true,                                      \
 				.ssPolarity = CY_SCB_SPI_ACTIVE_LOW,                               \
 			},                                                                         \
-		.irq_priority = DT_INST_IRQ(n, priority),                                          \
+		.irq_priority = IFX_SCB_INST_IRQ(n, priority),                                     \
 	};                                                                                         \
-	SPI_DEVICE_DT_INST_DEFINE(n, ifx_cat1_spi_init, NULL, &spi_cat1_data_##n,                  \
-				  &spi_cat1_config_##n, POST_KERNEL,                               \
+	SPI_DEVICE_DT_INST_DEFINE(n, ifx_cat1_spi_init, NULL, &spi_cat1_data_##t##_##n,            \
+				  &spi_cat1_config_##t##_##n, POST_KERNEL,                         \
 				  CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &ifx_cat1_spi_api);
 
-DT_INST_FOREACH_STATUS_OKAY(IFX_CAT1_SPI_INIT)
+DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_SCB_INST_IF_CHILD, IFX_CAT1_SPI_INIT, scb)
+
+DT_INST_FOREACH_STATUS_OKAY(IFX_SCB_ASSERT_CHILD)
+DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
+
+/*
+ * A board may instead select the mode by overriding the SCB node's own
+ * compatible with "infineon,spi". Instance numbering restarts per
+ * compatible, hence the token passed to IFX_CAT1_SPI_INIT() to keep symbol
+ * names distinct.
+ */
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT infineon_spi
+DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_CAT1_SPI_INIT, dep)

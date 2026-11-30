@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon SPI mode for an SCB
+
+  This is a child of an "infineon,scb" node. The parent holds the block's
+  registers, interrupt and peripheral clock destination (clk-dst). This node
+  holds the pins, the peripheral clock divider ('clocks'), the DMA channels
+  ('dmas') and the SPI settings. Enabling it selects SPI mode for the parent
+  SCB; at most one mode child of an SCB may be enabled.
+
+compatible: "infineon,scb-spi"
+
+include:
+  - name: spi-controller.yaml
+  - name: pinctrl-device.yaml
+
+properties:
+  pinctrl-0:
+    required: true

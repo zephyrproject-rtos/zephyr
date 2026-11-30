@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#define DT_DRV_COMPAT infineon_spi
+#define DT_DRV_COMPAT infineon_scb_spi
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(cat1_spi, CONFIG_SPI_LOG_LEVEL);
@@ -23,6 +23,7 @@ LOG_MODULE_REGISTER(cat1_spi, CONFIG_SPI_LOG_LEVEL);
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/pm.h>
 #include <zephyr/pm/policy.h>
+#include <infineon_scb.h>
 
 #ifdef CONFIG_SPI_INFINEON_DMA
 #include <zephyr/drivers/dma.h>
@@ -1001,23 +1002,24 @@ static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_actio
 #define ADVANCED_SPI_FIELDS(n)
 #endif
 
-#define IFX_CAT1_SPI_INIT(n)                                                                       \
+#define IFX_CAT1_SPI_INIT(n, t)                                                                    \
+	IFX_SCB_ASSERT_SINGLE_MODE(n);                                                             \
                                                                                                    \
-	void spi_handle_events_func_##n(uint32_t event)                                            \
+	void spi_handle_events_func_##t##_##n(uint32_t event)                                      \
 	{                                                                                          \
 		ifx_cat1_spi_cb_wrapper(DEVICE_DT_INST_GET(n), event);                             \
 	}                                                                                          \
                                                                                                    \
-	static void ifx_cat1_spi_irq_config_func_##n(const struct device *dev)                     \
+	static void ifx_cat1_spi_irq_config_func_##t##_##n(const struct device *dev)               \
 	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority), spi_irq_handler,            \
+		IRQ_CONNECT(IFX_SCB_INST_IRQN(n), IFX_SCB_INST_IRQ(n, priority), spi_irq_handler,  \
 			    DEVICE_DT_INST_GET(n), 0);                                             \
 	}                                                                                          \
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
                                                                                                    \
-	static const struct ifx_cat1_spi_config spi_cat1_config_##n = {                            \
-		.reg_addr = (CySCB_Type *)DT_INST_REG_ADDR(n),                                     \
+	static const struct ifx_cat1_spi_config spi_cat1_config_##t##_##n = {                      \
+		.reg_addr = (CySCB_Type *)IFX_SCB_INST_REG_ADDR(n),                                \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.cs_oversample_cnt = DT_INST_PROP_LEN_OR(n, oversample, 0),                        \
 		.cs_oversample = DT_INST_PROP_OR(n, oversample, {0}),                              \
@@ -1045,37 +1047,50 @@ static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_actio
 			 .masterSlaveIntEnableMask =                                               \
 				 DT_INST_PROP_OR(n, master_slave_int_enable_mask, 0)},             \
                                                                                                    \
-		.clk_dst = DT_INST_PROP(n, clk_dst),                                               \
-		.irq_num = DT_INST_IRQN(n),                                                        \
-		.irq_config_func = ifx_cat1_spi_irq_config_func_##n,                               \
+		.clk_dst = IFX_SCB_INST_CLK_DST(n),                                                \
+		.irq_num = IFX_SCB_INST_IRQN(n),                                                   \
+		.irq_config_func = ifx_cat1_spi_irq_config_func_##t##_##n,                         \
                                                                                                    \
-		.spi_handle_events_func = spi_handle_events_func_##n,                              \
+		.spi_handle_events_func = spi_handle_events_func_##t##_##n,                        \
 	};                                                                                         \
                                                                                                    \
-	static struct ifx_cat1_spi_data spi_cat1_data_##n = {                                      \
-		SPI_CONTEXT_INIT_LOCK(spi_cat1_data_##n, ctx),                                     \
-		SPI_CONTEXT_INIT_SYNC(spi_cat1_data_##n, ctx),                                     \
+	static struct ifx_cat1_spi_data spi_cat1_data_##t##_##n = {                                \
+		SPI_CONTEXT_INIT_LOCK(spi_cat1_data_##t##_##n, ctx),                               \
+		SPI_CONTEXT_INIT_SYNC(spi_cat1_data_##t##_##n, ctx),                               \
 		SPI_DMA_CHANNEL(n, tx, MEMORY_TO_PERIPHERAL, 1, 1)                                 \
 			SPI_DMA_CHANNEL(n, rx, PERIPHERAL_TO_MEMORY, 1, 1)                         \
 				SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)               \
 					SPI_PERI_CLOCK_INIT(n)                                     \
 						.spi_deep_sleep_param = {                          \
-			(CySCB_Type *)DT_INST_REG_ADDR(n), NULL},                                 \
+			(CySCB_Type *)IFX_SCB_INST_REG_ADDR(n), NULL},                            \
 						.spi_deep_sleep = {                                \
 			&Cy_SCB_SPI_DeepSleepCallback, CY_SYSPM_DEEPSLEEP,                         \
 			CY_SYSPM_SKIP_BEFORE_TRANSITION,                                           \
-			&spi_cat1_data_##n.spi_deep_sleep_param, NULL, NULL, 1}};                  \
+			&spi_cat1_data_##t##_##n.spi_deep_sleep_param, NULL, NULL, 1}};            \
                                                                                                    \
-	PM_DEVICE_DT_INST_DEFINE(n, ifx_cat1_spi_pm_action);                                       \
+	PM_DEVICE_DT_INST_DEFINE_FROM(n, IFX_SCB_INST_HW_NODE(n), ifx_cat1_spi_pm_action);         \
                                                                                                    \
 	SPI_DEVICE_DT_INST_DEINIT_DEFINE(n, &ifx_cat1_spi_init,                                    \
 					 COND_CODE_1(CONFIG_DEVICE_DEINIT_SUPPORT,                 \
 						     (&ifx_cat1_spi_deinit), (NULL)),              \
-					 PM_DEVICE_DT_INST_GET(n), &spi_cat1_data_##n,             \
-					 &spi_cat1_config_##n, POST_KERNEL,                        \
+					 PM_DEVICE_DT_INST_GET(n), &spi_cat1_data_##t##_##n,       \
+					 &spi_cat1_config_##t##_##n, POST_KERNEL,                  \
 					 CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &ifx_cat1_spi_api);
 
-DT_INST_FOREACH_STATUS_OKAY(IFX_CAT1_SPI_INIT)
+DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_SCB_INST_IF_CHILD, IFX_CAT1_SPI_INIT, scb)
+
+DT_INST_FOREACH_STATUS_OKAY(IFX_SCB_ASSERT_CHILD)
+DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
+
+/*
+ * A board may instead select the mode by overriding the SCB node's own
+ * compatible with "infineon,spi". Instance numbering restarts per
+ * compatible, hence the token passed to IFX_CAT1_SPI_INIT() to keep symbol
+ * names distinct.
+ */
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT infineon_spi
+DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_CAT1_SPI_INIT, dep)
 
 cy_rslt_t ifx_cat1_spi_transfer_async(const struct device *dev, const uint8_t *tx, size_t tx_length,
 				      uint8_t *rx, size_t rx_length)

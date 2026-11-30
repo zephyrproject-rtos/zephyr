@@ -20,6 +20,17 @@ description: |
   Note that the version numbers are not chronological: this revision is a later
   one than version 2.0 despite the lower number.
 
+  A board claims an SCB for a particular mode by enabling the matching child
+  node, which leaves this compatible in place:
+
+      &scb0_uart {
+              current-speed = <115200>;
+              status = "okay";
+      };
+
+  Only one mode child of an SCB may be enabled, since the block is one piece
+  of hardware in one mode; the drivers check that at build time.
+
 compatible: "infineon,mxscb-3.0"
 
 include: infineon,scb.yaml
