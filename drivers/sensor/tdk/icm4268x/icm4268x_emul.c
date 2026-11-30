@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/** This test is exclusive for icm42688 so let's restrict it for now. */
-#define DT_DRV_COMPAT invensense_icm42688
+#define DT_DRV_COMPAT invensense_icm4268x
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/emul.h>
@@ -21,6 +20,13 @@ LOG_MODULE_DECLARE(ICM4268X, CONFIG_SENSOR_LOG_LEVEL);
 
 struct icm4268x_emul_data {
 	uint8_t reg[NUM_REGS];
+};
+
+struct icm4268x_emul_cfg {
+	uint8_t who_am_i;
+	/* Full-scale ranges selected by FS_SEL 0 */
+	uint8_t accel_fs_max_g;
+	uint32_t gyro_fs_max_mdps;
 };
 
 void icm4268x_emul_set_reg(const struct emul *target, uint8_t reg_addr, const uint8_t *val,
@@ -42,13 +48,14 @@ void icm4268x_emul_get_reg(const struct emul *target, uint8_t reg_addr, uint8_t 
 
 static void icm4268x_emul_handle_write(const struct emul *target, uint8_t regn, uint8_t value)
 {
+	const struct icm4268x_emul_cfg *cfg = target->cfg;
 	struct icm4268x_emul_data *data = target->data;
 
 	if (regn == REG_DEVICE_CONFIG && FIELD_GET(BIT_SOFT_RESET_CONFIG, value) == 1) {
 		/* Perform a soft reset */
 		memset(data->reg, 0, NUM_REGS);
 		/* Initialized the who-am-i register */
-		data->reg[REG_WHO_AM_I] = WHO_AM_I_ICM42688;
+		data->reg[REG_WHO_AM_I] = cfg->who_am_i;
 		/* Set the bit for the reset being done */
 		data->reg[REG_INT_STATUS] |= BIT_RESET_DONE_INT;
 	}
@@ -100,10 +107,11 @@ static int icm4268x_emul_io_spi(const struct emul *target, const struct spi_conf
 
 static int icm4268x_emul_init(const struct emul *target, const struct device *parent)
 {
+	const struct icm4268x_emul_cfg *cfg = target->cfg;
 	struct icm4268x_emul_data *data = target->data;
 
 	/* Initialized the who-am-i register */
-	data->reg[REG_WHO_AM_I] = WHO_AM_I_ICM42688;
+	data->reg[REG_WHO_AM_I] = cfg->who_am_i;
 
 	return 0;
 }
@@ -121,6 +129,7 @@ static const struct spi_emul_api icm4268x_emul_spi_api = {
 static void icm4268x_emul_get_accel_settings(const struct emul *target, int *fs_g, int *sensitivity,
 					     int8_t *shift)
 {
+	const struct icm4268x_emul_cfg *cfg = target->cfg;
 	uint8_t reg;
 
 	int sensitivity_out, fs_g_out;
@@ -128,27 +137,29 @@ static void icm4268x_emul_get_accel_settings(const struct emul *target, int *fs_
 
 	icm4268x_emul_get_reg(target, REG_ACCEL_CONFIG0, &reg, 1);
 
-	switch ((reg & MASK_ACCEL_UI_FS_SEL) >> 5) {
-	case BIT_ACCEL_UI_FS_16:
-		fs_g_out = 16;
+	fs_g_out = cfg->accel_fs_max_g >> FIELD_GET(MASK_ACCEL_UI_FS_SEL, reg);
+
+	switch (fs_g_out) {
+	case 32:
+		sensitivity_out = 1024;
+		shift_out = 9;
+		break;
+	case 16:
 		sensitivity_out = 2048;
 		/* shift is based on `fs_g * 9.8` since the final numbers will be in SI units of
 		 * m/s^2, not g's
 		 */
 		shift_out = 8;
 		break;
-	case BIT_ACCEL_UI_FS_8:
-		fs_g_out = 8;
+	case 8:
 		sensitivity_out = 4096;
 		shift_out = 7;
 		break;
-	case BIT_ACCEL_UI_FS_4:
-		fs_g_out = 4;
+	case 4:
 		sensitivity_out = 8192;
 		shift_out = 6;
 		break;
-	case BIT_ACCEL_UI_FS_2:
-		fs_g_out = 2;
+	case 2:
 		sensitivity_out = 16384;
 		shift_out = 5;
 		break;
@@ -193,6 +204,7 @@ static void icm4268x_emul_get_accel_ranges(const struct emul *target, q31_t *low
 static void icm4268x_emul_get_gyro_settings(const struct emul *target, int *fs_mdps,
 					    int *sensitivity, int8_t *shift)
 {
+	const struct icm4268x_emul_cfg *cfg = target->cfg;
 	uint8_t reg;
 
 	int sensitivity_out, fs_mdps_out;
@@ -200,47 +212,45 @@ static void icm4268x_emul_get_gyro_settings(const struct emul *target, int *fs_m
 
 	icm4268x_emul_get_reg(target, REG_GYRO_CONFIG0, &reg, 1);
 
-	switch ((reg & MASK_GYRO_UI_FS_SEL) >> 5) {
-	case BIT_GYRO_UI_FS_2000:
-		/* Milli-degrees per second */
-		fs_mdps_out = 2000000;
+	/* Milli-degrees per second */
+	fs_mdps_out = cfg->gyro_fs_max_mdps >> FIELD_GET(MASK_GYRO_UI_FS_SEL, reg);
+
+	switch (fs_mdps_out) {
+	case 4000000:
+		sensitivity_out = 82;
+		shift_out = 7; /* +/- 69.81317 */
+		break;
+	case 2000000:
 		/* 10x LSBs/deg/s */
 		sensitivity_out = 164;
 		/* Shifts are based on rad/s: `(fs_mdps * pi / 180 / 1000)` */
 		shift_out = 6; /* +/- 34.90659 */
 		break;
-	case BIT_GYRO_UI_FS_1000:
-		fs_mdps_out = 1000000;
+	case 1000000:
 		sensitivity_out = 328;
 		shift_out = 5; /* +/- 17.44444 */
 		break;
-	case BIT_GYRO_UI_FS_500:
-		fs_mdps_out = 500000;
+	case 500000:
 		sensitivity_out = 655;
 		shift_out = 4; /* +/- 8.72222 */
 		break;
-	case BIT_GYRO_UI_FS_250:
-		fs_mdps_out = 250000;
+	case 250000:
 		sensitivity_out = 1310;
 		shift_out = 3; /* +/- 4.36111 */
 		break;
-	case BIT_GYRO_UI_FS_125:
-		fs_mdps_out = 125000;
+	case 125000:
 		sensitivity_out = 2620;
 		shift_out = 2; /* +/- 2.18055 */
 		break;
-	case BIT_GYRO_UI_FS_62_5:
-		fs_mdps_out = 62500;
+	case 62500:
 		sensitivity_out = 5243;
 		shift_out = 1; /* +/- 1.09027 */
 		break;
-	case BIT_GYRO_UI_FS_31_25:
-		fs_mdps_out = 31250;
+	case 31250:
 		sensitivity_out = 10486;
 		shift_out = 0; /* +/- 0.54513 */
 		break;
-	case BIT_GYRO_UI_FS_15_625:
-		fs_mdps_out = 15625;
+	case 15625:
 		sensitivity_out = 20972;
 		shift_out = -1; /* +/- 0.27256 */
 		break;
@@ -406,11 +416,22 @@ static const struct emul_sensor_driver_api icm4268x_emul_sensor_driver_api = {
 };
 
 #define ICM4268X_EMUL_DEFINE(n, api)                                                               \
-	EMUL_DT_INST_DEFINE(n, icm4268x_emul_init, &icm4268x_emul_data_##n, NULL, &api,            \
-			    &icm4268x_emul_sensor_driver_api)
+	EMUL_DT_INST_DEFINE(n, icm4268x_emul_init, &icm4268x_emul_data_##n,                        \
+			    &icm4268x_emul_cfg_##n, &api, &icm4268x_emul_sensor_driver_api)
+
+#define ICM4268X_EMUL_WHO_AM_I(n)                                                                  \
+	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42686), (WHO_AM_I_ICM42686),         \
+		    (COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_iim42653),                  \
+				 (WHO_AM_I_IIM42653), (WHO_AM_I_ICM42688))))
 
 #define ICM4268X_EMUL_SPI(n)                                                                       \
 	static struct icm4268x_emul_data icm4268x_emul_data_##n;                                   \
+	static const struct icm4268x_emul_cfg icm4268x_emul_cfg_##n = {                            \
+		.who_am_i = ICM4268X_EMUL_WHO_AM_I(n),                                             \
+		.accel_fs_max_g = DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ? 16U : 32U,     \
+		.gyro_fs_max_mdps =                                                                \
+			DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ? 2000000U : 4000000U,     \
+	};                                                                                         \
 	ICM4268X_EMUL_DEFINE(n, icm4268x_emul_spi_api)
 
 DT_INST_FOREACH_STATUS_OKAY(ICM4268X_EMUL_SPI)
