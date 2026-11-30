@@ -238,6 +238,14 @@ Libraries / Subsystems
       the cache, and new events report added and removed entries. The hostap backend
       implements import, export, and selective flush. (:github:`115470`)
 
+* PCIe
+
+  * The PCIe endpoint framework ported from NuttX lets developers implement endpoint functions
+    (EPFs) independently of the endpoint controller (EPC). NuttX creates and registers EPC and
+    EPF devices dynamically, while Zephyr defines them statically and binds functions directly
+    to controllers at runtime. The :zephyr:code-sample:`pcie-epf-test` sample shows how to test
+    a Zephyr endpoint from a Linux host using the QEMU EPC driver and a patched QEMU build.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
