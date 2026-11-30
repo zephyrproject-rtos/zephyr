@@ -65,14 +65,23 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 #define ADDITIONAL_STATE_CONTEXT_R11_OFFSET 9
 
 #if defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
-/* helpers to access memory/bus/usage faults */
-#define SCB_CFSR_MEMFAULTSR                                                                        \
-	(uint32_t)((SCB->CFSR & SCB_CFSR_MEMFAULTSR_Msk) >> SCB_CFSR_MEMFAULTSR_Pos)
-#define SCB_CFSR_BUSFAULTSR                                                                        \
-	(uint32_t)((SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk) >> SCB_CFSR_BUSFAULTSR_Pos)
-#define SCB_CFSR_USGFAULTSR                                                                        \
-	(uint32_t)((SCB->CFSR & SCB_CFSR_USGFAULTSR_Msk) >> SCB_CFSR_USGFAULTSR_Pos)
+/* helpers to extract the memory/bus/usage fault status from a CFSR value */
+#define SCB_CFSR_MEMFAULTSR(cfsr)                                                                  \
+	(uint32_t)(((cfsr) & SCB_CFSR_MEMFAULTSR_Msk) >> SCB_CFSR_MEMFAULTSR_Pos)
+#define SCB_CFSR_BUSFAULTSR(cfsr)                                                                  \
+	(uint32_t)(((cfsr) & SCB_CFSR_BUSFAULTSR_Msk) >> SCB_CFSR_BUSFAULTSR_Pos)
+#define SCB_CFSR_USGFAULTSR(cfsr)                                                                  \
+	(uint32_t)(((cfsr) & SCB_CFSR_USGFAULTSR_Msk) >> SCB_CFSR_USGFAULTSR_Pos)
 #endif /* CONFIG_ARMV7_M_ARMV8_M_MAINLINE */
+
+/* Fault status registers, captured before the fault handlers clear their sticky bits */
+struct fault_status {
+	/* CFSR value, only captured on ARMv7-M and ARMv8-M Mainline */
+	uint32_t cfsr;
+#if defined(CONFIG_ARM_SECURE_FIRMWARE)
+	uint32_t sfsr;
+#endif /* CONFIG_ARM_SECURE_FIRMWARE */
+};
 
 /**
  *
@@ -107,15 +116,15 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
  */
 
 #if (CONFIG_FAULT_DUMP == 1)
-static void fault_show(const struct arch_esf *esf, int fault)
+static void fault_show(const struct arch_esf *esf, int fault, const struct fault_status *status)
 {
 	PR_EXC("Fault! EXC #%d", fault);
 
 #if defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
-	PR_EXC("MMFSR: 0x%x, BFSR: 0x%x, UFSR: 0x%x", SCB_CFSR_MEMFAULTSR, SCB_CFSR_BUSFAULTSR,
-	       SCB_CFSR_USGFAULTSR);
+	PR_EXC("MMFSR: 0x%x, BFSR: 0x%x, UFSR: 0x%x", SCB_CFSR_MEMFAULTSR(status->cfsr),
+	       SCB_CFSR_BUSFAULTSR(status->cfsr), SCB_CFSR_USGFAULTSR(status->cfsr));
 #if defined(CONFIG_ARM_SECURE_FIRMWARE)
-	PR_EXC("SFSR: 0x%x", SAU->SFSR);
+	PR_EXC("SFSR: 0x%x", status->sfsr);
 #endif /* CONFIG_ARM_SECURE_FIRMWARE */
 #endif /* CONFIG_ARMV7_M_ARMV8_M_MAINLINE */
 }
@@ -126,10 +135,11 @@ static void fault_show(const struct arch_esf *esf, int fault)
  *
  * For Dump level 0, no information needs to be generated.
  */
-static void fault_show(const struct arch_esf *esf, int fault)
+static void fault_show(const struct arch_esf *esf, int fault, const struct fault_status *status)
 {
 	(void)esf;
 	(void)fault;
+	(void)status;
 }
 #endif /* FAULT_DUMP == 1 */
 
@@ -801,8 +811,20 @@ static uint32_t fault_handle(struct arch_esf *esf, int fault, bool *recoverable,
 			     bool non_secure_esf)
 {
 	uint32_t reason = K_ERR_CPU_EXCEPTION;
+	struct fault_status status = {0};
 
 	*recoverable = false;
+
+	/*
+	 * The fault handlers below clear the sticky fault status bits once they
+	 * have decoded them, so capture the registers first for fault_show().
+	 */
+#if defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
+	status.cfsr = SCB->CFSR;
+#if defined(CONFIG_ARM_SECURE_FIRMWARE)
+	status.sfsr = SAU->SFSR;
+#endif /* CONFIG_ARM_SECURE_FIRMWARE */
+#endif /* CONFIG_ARMV7_M_ARMV8_M_MAINLINE */
 
 	switch (fault) {
 	case 3:
@@ -838,7 +860,7 @@ static uint32_t fault_handle(struct arch_esf *esf, int fault, bool *recoverable,
 
 	if ((*recoverable) == false) {
 		/* Dump generic information about the fault. */
-		fault_show(esf, fault);
+		fault_show(esf, fault, &status);
 	}
 
 	return reason;
