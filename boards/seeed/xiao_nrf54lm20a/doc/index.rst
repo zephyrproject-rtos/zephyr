@@ -32,7 +32,7 @@ Hardware
   PDM/DMIC, and PWM
 - Built-in PMIC (Nordic NPM1300) with battery charging
 - RGB LED (blue, red, green)
-- LSM6DS3TR-C 6-axis IMU (accelerometer + gyroscope)
+- LSM6DS3TR-C 6-axis IMU (accelerometer + gyroscope); see :ref:`mixed IMU BOM <xiao_nrf54lm20a_mixed_imu_bom>`
 - USB HS
 - NFCT (Near Field Communication)
 - External SPI flash (PY25Q64HA, 64 Mbit)
@@ -187,6 +187,36 @@ Reset the board and you should see the following message in the terminal:
 .. code-block:: console
 
    Hello World! xiao_nrf54lm20a/nrf54lm20a/cpuapp
+
+.. _xiao_nrf54lm20a_mixed_imu_bom:
+
+Mixed IMU BOM
+=============
+
+Some boards produced during the V1 production run carry an LSM6DSV16X IMU
+instead of the LSM6DS3TR-C, as a BOM transition towards later hardware
+revisions. The two parts sit on the same I2C bus and address (0x6A) with the
+same INT1 wiring, and cannot be distinguished other than by their WHO_AM_I
+register value (0x6A for LSM6DS3TR-C, 0x70 for LSM6DSV16X).
+
+By default the board devicetree keeps the LSM6DS3TR-C node enabled and the
+LSM6DSV16X node (``imu1``) disabled. If your board has the newer part, enable
+it with a devicetree overlay:
+
+.. code-block:: devicetree
+
+   &lsm6dsv16x {
+      status = "okay";
+   };
+
+   &lsm6ds3tr_c {
+      status = "disabled";
+   };
+
+Pass the overlay to the build (``-DEXTRA_DTC_OVERLAY_FILE=imu.overlay``);
+the ``CONFIG_LSM6DSV16X`` driver is selected automatically once the node is
+enabled. Note the LSM6DSV16X ODR ladder differs from the LSM6DS3TR-C (e.g.
+the closest setting to 104/208 Hz is 120 Hz).
 
 .. _xiao_nrf54lm20a_tfm:
 
