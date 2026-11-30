@@ -21,7 +21,15 @@ static bool channel_configured;
 static int completion_status;
 static K_SEM_DEFINE(completed, 0, 1);
 
-static void assert_unavailable_channel(uint32_t channel, int32_t stop_ret)
+static void assert_unavailable_channel(uint32_t channel)
+{
+	zassert_equal(dma_start(dma, channel), -EINVAL, "Starting channel %u", channel);
+	zassert_equal(dma_reload(dma, channel, (uintptr_t)&source, (uintptr_t)&destination,
+				 sizeof(source)),
+		      -EINVAL, "Reloading channel %u", channel);
+}
+
+static void assert_invalid_channel(uint32_t channel)
 {
 	struct dma_status status = {
 		.busy = true,
@@ -29,17 +37,29 @@ static void assert_unavailable_channel(uint32_t channel, int32_t stop_ret)
 		.pending_length = sizeof(source),
 	};
 
-	zassert_equal(dma_start(dma, channel), -EINVAL, "Starting channel %u", channel);
-	zassert_equal(dma_reload(dma, channel, (uintptr_t)&source, (uintptr_t)&destination,
-				 sizeof(source)),
-		      -EINVAL, "Reloading channel %u", channel);
+	assert_unavailable_channel(channel);
 	zassert_equal(dma_get_status(dma, channel, &status), -EINVAL, "Querying channel %u",
 		      channel);
 	zassert_true(status.busy);
 	zassert_equal(status.dir, MEMORY_TO_PERIPHERAL);
 	zassert_equal(status.pending_length, sizeof(source));
-	zassert_equal(dma_stop(dma, channel), stop_ret, "Stopping channel %u", channel);
-	zassert_equal(dma_stop(dma, channel), stop_ret, "Repeated stop of channel %u", channel);
+	zassert_equal(dma_stop(dma, channel), -EINVAL, "Stopping channel %u", channel);
+	zassert_equal(dma_stop(dma, channel), -EINVAL, "Repeated stop of channel %u", channel);
+}
+
+static void assert_unconfigured_channel(uint32_t channel)
+{
+	struct dma_status status = {
+		.busy = true,
+		.pending_length = sizeof(source),
+	};
+
+	assert_unavailable_channel(channel);
+	zassert_ok(dma_get_status(dma, channel, &status), "Querying channel %u", channel);
+	zassert_false(status.busy);
+	zassert_equal(status.pending_length, 0);
+	zassert_ok(dma_stop(dma, channel), "Stopping channel %u", channel);
+	zassert_ok(dma_stop(dma, channel), "Repeated stop of channel %u", channel);
 }
 
 static void transfer_done(const struct device *dev, void *user_data, uint32_t channel, int status)
@@ -65,8 +85,8 @@ static void run_transfer(uint32_t channel)
 ZTEST(dma_m2m, test_invalid_channel)
 {
 	zassert_true(device_is_ready(dma));
-	assert_unavailable_channel(DMA_CHANNELS, -EINVAL);
-	assert_unavailable_channel(UINT32_MAX, -EINVAL);
+	assert_invalid_channel(DMA_CHANNELS);
+	assert_invalid_channel(UINT32_MAX);
 }
 
 ZTEST(dma_m2m, test_channel_before_and_after_configure)
@@ -95,7 +115,7 @@ ZTEST(dma_m2m, test_channel_before_and_after_configure)
 	/* The configured slot survives stop and suite repetition. */
 	for (uint32_t i = 0; i < DMA_CHANNELS; i++) {
 		if (!channel_configured || i != channel) {
-			assert_unavailable_channel(i, 0);
+			assert_unconfigured_channel(i);
 		}
 	}
 
@@ -103,7 +123,7 @@ ZTEST(dma_m2m, test_channel_before_and_after_configure)
 	zassert_ok(dma_config(dma, channel, &config));
 	channel_configured = true;
 	for (uint32_t i = 0; i < channel; i++) {
-		assert_unavailable_channel(i, 0);
+		assert_unconfigured_channel(i);
 	}
 
 	zassert_ok(dma_get_status(dma, channel, &status));
