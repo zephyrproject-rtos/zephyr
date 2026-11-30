@@ -8730,6 +8730,220 @@ ZTEST(net_socket_quic, test_565_repeated_reset_stream_keeps_its_code)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+ZTEST(net_socket_quic, test_588_stream_reset_error_code)
+{
+	struct zsock_pollfd pfd;
+	net_socklen_t optlen;
+	uint64_t code;
+	int client_stream;
+	int server_stream;
+	int ret;
+
+	multi_server_start();
+	multi_client_connect(0);
+
+	/* The server thread would take the reset for an error */
+	multi_srv.done = true;
+	ret = k_thread_join(&multi_server_thread_data, K_MSEC(500));
+	multi_server_thread_started = false;
+	zassert_ok(ret, "Cannot join thread (%d)", ret);
+	zassert_ok(multi_srv.error, "Server thread reported error (%d)", multi_srv.error);
+
+	client_stream = multi_client_stream[0];
+	server_stream = multi_srv.stream[0];
+
+	/* Nothing to read before the peer reset the stream */
+	optlen = sizeof(code);
+	ret = zsock_getsockopt(server_stream, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE,
+			       &code, &optlen);
+	zexpect_equal(ret, -1, "A peer reset code before any reset");
+	zexpect_equal(errno, ENODATA, "Wrong error %d", errno);
+
+	/* The code has to fit a variable-length integer */
+	code = BIT64(62);
+	ret = zsock_setsockopt(client_stream, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_STREAM_RESET, &code,
+			       sizeof(code));
+	zexpect_equal(ret, -1, "A code too large for a varint was accepted");
+	zexpect_equal(errno, EINVAL, "Wrong error %d", errno);
+
+	ret = zsock_send(client_stream, "abc", 3, 0);
+	zassert_equal(ret, 3, "Cannot send before the reset (%d)", errno);
+
+	/* RFC 9000 ch. 3.1: the sending part goes to Reset Sent, with the
+	 * end of the data sent as its final size (ch. 4.5): the byte of the
+	 * echo at connect and the three bytes above.
+	 */
+	quic_test_reset_error_code = UINT64_MAX;
+	quic_test_reset_final_size = UINT64_MAX;
+	code = 0x1234U;
+	ret = zsock_setsockopt(client_stream, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_STREAM_RESET, &code,
+			       sizeof(code));
+	zassert_ok(ret, "Cannot reset the stream (%d)", errno);
+	zexpect_equal(quic_test_reset_error_code, 0x1234U, "RESET_STREAM sent with code 0x%" PRIx64,
+		      quic_test_reset_error_code);
+	zexpect_equal(quic_test_reset_final_size, 4U, "RESET_STREAM sent with final size %" PRIu64,
+		      quic_test_reset_final_size);
+
+	ret = zsock_send(client_stream, "x", 1, 0);
+	zexpect_equal(ret, -1, "Data sent on a reset stream");
+	zexpect_equal(errno, EPIPE, "Wrong error %d", errno);
+
+	/* A second reset sends the same frame again (ch. 13.3) */
+	quic_test_reset_error_code = UINT64_MAX;
+	code = 0x5678U;
+	ret = zsock_setsockopt(client_stream, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_STREAM_RESET, &code,
+			       sizeof(code));
+	zexpect_ok(ret, "A second reset failed (%d)", errno);
+	zexpect_equal(quic_test_reset_error_code, 0x1234U,
+		      "Repeated RESET_STREAM sent with code 0x%" PRIx64,
+		      quic_test_reset_error_code);
+
+	/* The data sent before the reset can arrive first. The reset ends
+	 * the stream, which reads as the end of the data.
+	 */
+	for (int i = 0; i < 10; i++) {
+		char buf[8];
+
+		pfd.fd = server_stream;
+		pfd.events = ZSOCK_POLLIN;
+		pfd.revents = 0;
+		ret = zsock_poll(&pfd, 1, 5 * POLL_TIMEOUT_MS);
+		zassert_true(ret > 0, "RESET_STREAM did not wake the peer (%d)", ret);
+
+		ret = zsock_recv(server_stream, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT);
+		if (ret <= 0 && !(ret < 0 && errno == EAGAIN)) {
+			break;
+		}
+	}
+
+	/* The peer gets the code of the first reset */
+	code = 0;
+	optlen = sizeof(code);
+	ret = zsock_getsockopt(server_stream, ZSOCK_SOL_QUIC, ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE,
+			       &code, &optlen);
+	zexpect_ok(ret, "No peer reset code after RESET_STREAM (%d)", errno);
+	zexpect_equal(code, 0x1234U, "Wrong peer reset code 0x%" PRIx64, code);
+
+	multi_server_stop(1);
+}
+
+ZTEST(net_socket_quic, test_589_lost_stream_reset_reaches_the_peer_after_close)
+{
+	net_socklen_t optlen;
+	uint64_t code;
+	int dropped;
+	int ret;
+
+	multi_server_start();
+	multi_client_connect(0);
+
+	/* The server thread would take the reset for an error */
+	multi_srv.done = true;
+	ret = k_thread_join(&multi_server_thread_data, K_MSEC(500));
+	multi_server_thread_started = false;
+	zassert_ok(ret, "Cannot join thread (%d)", ret);
+	zassert_ok(multi_srv.error, "Server thread reported error (%d)", multi_srv.error);
+
+	/* An application cancels a stream and closes it at once, and the
+	 * RESET_STREAM is lost.
+	 */
+	ret = loopback_set_packet_drop_ratio(1.0f);
+	zassert_ok(ret, "Cannot drop packets (%d)", ret);
+
+	dropped = loopback_get_num_dropped_packets();
+	code = 0x4321U;
+	ret = zsock_setsockopt(multi_client_stream[0], ZSOCK_SOL_QUIC,
+			       ZSOCK_QUIC_SO_STREAM_RESET, &code, sizeof(code));
+	zassert_ok(ret, "Cannot reset the stream (%d)", errno);
+
+	ret = quic_stream_close(multi_client_stream[0]);
+	multi_client_stream[0] = -1;
+	zassert_ok(ret, "Cannot close the client stream (%d)", ret);
+
+	/* A TX thread drops the packet later */
+	for (int i = 0; i < 100 && loopback_get_num_dropped_packets() == dropped; i++) {
+		k_msleep(10);
+	}
+
+	zexpect_true(loopback_get_num_dropped_packets() > dropped, "RESET_STREAM not dropped");
+
+	ret = loopback_set_packet_drop_ratio(0.0f);
+	zassert_ok(ret, "Cannot stop dropping packets (%d)", ret);
+
+	/* RFC 9000 ch. 13.3: the RESET_STREAM "is sent until acknowledged",
+	 * whether the stream is still open or not.
+	 */
+	for (int i = 0; i < 500; i++) {
+		optlen = sizeof(code);
+		ret = zsock_getsockopt(multi_srv.stream[0], ZSOCK_SOL_QUIC,
+				       ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE, &code, &optlen);
+		if (ret == 0) {
+			break;
+		}
+
+		k_msleep(10);
+	}
+
+	zexpect_ok(ret, "The lost RESET_STREAM was not sent again (%d)", errno);
+	zexpect_equal(code, 0x4321U, "Wrong peer reset code 0x%" PRIx64, code);
+
+	multi_server_cleanup();
+}
+
+ZTEST(net_socket_quic, test_591_peer_reset_keeps_the_first_code)
+{
+	static const uint8_t first[] = {
+		QUIC_FRAME_TYPE_RESET_STREAM,
+		0x00,       /* Stream 0 */
+		0x41, 0x01, /* Error code 0x101 */
+		0x00,       /* Final size 0 */
+	};
+	static const uint8_t second[] = {
+		QUIC_FRAME_TYPE_RESET_STREAM,
+		0x00,       /* Stream 0 */
+		0x41, 0x02, /* Error code 0x102 */
+		0x00,       /* Final size 0 */
+	};
+	static struct quic_stream stream;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_context *ctx;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54402");
+
+	ep->is_server = true;
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	link_test_stream(&stream, ctx, ep, 0);
+	atomic_set(&stream.refcount, 1);
+
+	ret = frame_for_stream_0(ep, first, sizeof(first));
+	zassert_true(ret >= 0, "RESET_STREAM handling failed (%d)", ret);
+	zexpect_equal(atomic_get(&stream.peer_reset_received), 1, "Peer reset not recorded");
+	zexpect_equal(stream.peer_reset_error_code, 0x101U, "Peer reset code 0x%" PRIx64,
+		      stream.peer_reset_error_code);
+
+	/* RFC 9000 ch. 13.3: a RESET_STREAM sent again carries the same
+	 * content. The application reads the code of the first one, also
+	 * when a repeat carries another.
+	 */
+	ret = frame_for_stream_0(ep, second, sizeof(second));
+	zassert_true(ret >= 0, "Repeated RESET_STREAM handling failed (%d)", ret);
+	zexpect_equal(stream.peer_reset_error_code, 0x101U,
+		      "Repeated RESET_STREAM changed the peer reset code to 0x%" PRIx64,
+		      stream.peer_reset_error_code);
+
+	zexpect_equal(atomic_get(&stream.refcount), 1, "Stream reference not given back");
+
+	unlink_test_stream(&stream, ctx);
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
 static K_THREAD_STACK_DEFINE(pollout_waiter_stack, 2048);
 static struct k_thread pollout_waiter_thread;
 static int pollout_waiter_ret;
