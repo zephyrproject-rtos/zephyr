@@ -1284,6 +1284,33 @@ static void rpa_adv_refresh(struct ll_adv_set *adv)
 
 		}
 	}
+
+	/* The scan response carries the same AdvA as the advertisement it is
+	 * answering (Core spec Vol 6 Part B 6.2.1, 6.2.3 and 6.2.5). Rotate it
+	 * with the advertising PDU: a scanner that answered the previous
+	 * address would otherwise drop every response.
+	 */
+#if defined(CONFIG_BT_CTLR_ADV_EXT)
+	if ((prev->type != PDU_ADV_TYPE_EXT_IND) ||
+	    (prev->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN)) {
+#else
+	if (1) {
+#endif
+		struct pdu_adv *prev_scan;
+		struct pdu_adv *pdu_scan;
+		uint8_t scan_idx;
+
+		prev_scan = lll_adv_scan_rsp_peek(lll);
+		if (prev_scan) {
+			pdu_scan = lll_adv_scan_rsp_alloc(lll, &scan_idx);
+			if (pdu_scan) {
+				(void)memcpy(pdu_scan, prev_scan,
+					     (PDU_AC_LL_HEADER_SIZE + prev_scan->len));
+				ull_adv_pdu_update_addrs(adv, pdu_scan);
+				lll_adv_scan_rsp_enqueue(lll, scan_idx);
+			}
+		}
+	}
 }
 #endif /* CONFIG_BT_BROADCASTER */
 
