@@ -96,12 +96,18 @@ struct bt_avdtp_sep_data {
 
 typedef int (*bt_avdtp_func_t)(struct bt_avdtp_req *req, struct net_buf *buf);
 
+/* A request may only be used by one pending operation at a time.
+ * The caller must keep it valid and unchanged until completion.
+ * It may be reused from its completion callback.
+ */
 struct bt_avdtp_req {
 	uint8_t sig;
 	uint8_t tid;
 	/* set it as 0 (BT_AVDTP_SUCCESS) before giving the req to avdtp */
 	uint8_t status;
-	/* Called after the request has been removed from the session. */
+	/* Called after the request is removed from the session and its queued
+	 * TX buffers have been discarded.
+	 */
 	bt_avdtp_func_t func;
 };
 
@@ -291,7 +297,10 @@ int bt_avdtp_disconnect(struct bt_avdtp *session);
 /* AVDTP SEP register function */
 int bt_avdtp_register_sep(uint8_t media_type, uint8_t sep_type, struct bt_avdtp_sep *sep);
 
-/* AVDTP Discover Request */
+/* AVDTP Discover Request.
+ * Keep param valid until completion, and do not submit it concurrently.
+ * It may be reused from the request's completion callback.
+ */
 int bt_avdtp_discover(struct bt_avdtp *session, struct bt_avdtp_discover_params *param);
 
 /* Parse the sep of discovered result */

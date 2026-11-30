@@ -68,6 +68,7 @@ K_SEM_DEFINE(avdtp_sem_lock, 1U, 1U);
 
 struct avdtp_buf_user_data {
 	struct bt_avdtp *session;
+	struct bt_avdtp_req *req;
 	struct bt_avdtp_single_sig_hdr hdr;
 	uint8_t frag_count;
 	uint8_t current_frag;
@@ -90,6 +91,7 @@ NET_BUF_POOL_DEFINE(avdtp_frag_pool, 1,
 /* tx list for packets */
 sys_slist_t avdtp_tx_list = SYS_SLIST_STATIC_INIT(&avdtp_tx_list);
 static void avdtp_tx_processor(struct k_work *item);
+static void avdtp_tx_raise(void);
 static K_WORK_DEFINE(avdtp_tx_work, avdtp_tx_processor);
 
 enum sep_state {
@@ -150,11 +152,37 @@ static void bt_avdtp_set_state_lock(struct bt_avdtp_sep *sep, uint8_t state)
 	avdtp_sep_unlock(sep);
 }
 
-static inline void bt_avdtp_clear_req(struct bt_avdtp *session)
+static struct bt_avdtp_req *bt_avdtp_clear_req(struct bt_avdtp *session)
 {
+	struct bt_avdtp_req *req;
+	struct net_buf *buf, *next;
+	bool removed = false;
+
 	avdtp_lock(session);
+	req = session->req;
+
+	if (req != NULL) {
+		k_sem_take(&avdtp_sem_lock, K_FOREVER);
+		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&avdtp_tx_list, buf, next, node) {
+			struct avdtp_buf_user_data *user_data = net_buf_user_data(buf);
+
+			if (user_data->session == session && user_data->req == req) {
+				sys_slist_find_and_remove(&avdtp_tx_list, &buf->node);
+				net_buf_unref(buf);
+				removed = true;
+			}
+		}
+		k_sem_give(&avdtp_sem_lock);
+	}
+
 	session->req = NULL;
 	avdtp_unlock(session);
+
+	if (removed) {
+		avdtp_tx_raise();
+	}
+
+	return req;
 }
 
 static int avdtp_media_disconnect(struct bt_avdtp_sep *sep)
@@ -279,7 +307,7 @@ void bt_avdtp_media_l2cap_connected(struct bt_l2cap_chan *chan)
 		struct bt_avdtp_req *req = session->req;
 
 		req->status = BT_AVDTP_SUCCESS;
-		bt_avdtp_clear_req(session);
+		(void)bt_avdtp_clear_req(session);
 
 		if (req->func != NULL) {
 			req->func(req, NULL);
@@ -313,7 +341,7 @@ void bt_avdtp_media_l2cap_disconnected(struct bt_l2cap_chan *chan)
 		bt_avdtp_set_state(sep, AVDTP_IDLE);
 		avdtp_sep_unlock(sep);
 		req->status = BT_AVDTP_SUCCESS;
-		bt_avdtp_clear_req(session);
+		(void)bt_avdtp_clear_req(session);
 
 		if (req->func != NULL) {
 			req->func(req, NULL);
@@ -580,12 +608,14 @@ static void avdtp_tx_processor(struct k_work *item)
 	avdtp_tx_multi(session, buf, user_data);
 }
 
-static void avdtp_buf_init_user_data(struct bt_avdtp *session, struct net_buf *buf)
+static void avdtp_buf_init_user_data(struct bt_avdtp *session, struct net_buf *buf,
+				     struct bt_avdtp_req *req)
 {
 	struct avdtp_buf_user_data *user_data;
 
 	user_data = net_buf_user_data(buf);
 	user_data->session = session;
+	user_data->req = req;
 	user_data->current_frag = 0;
 
 	if (buf->len > session->br_chan.tx.mtu) {
@@ -610,9 +640,10 @@ static void avdtp_buf_init_user_data(struct bt_avdtp *session, struct net_buf *b
 	}
 }
 
-static void avdtp_send_common(struct bt_avdtp *session, struct net_buf *buf)
+static void avdtp_send_common(struct bt_avdtp *session, struct net_buf *buf,
+			      struct bt_avdtp_req *req)
 {
-	avdtp_buf_init_user_data(session, buf);
+	avdtp_buf_init_user_data(session, buf, req);
 	k_sem_take(&avdtp_sem_lock, K_FOREVER);
 	sys_slist_append(&avdtp_tx_list, &buf->node);
 	k_sem_give(&avdtp_sem_lock);
@@ -627,7 +658,7 @@ static int avdtp_send_rsp(struct bt_avdtp *session, struct net_buf *buf)
 
 	LOG_DBG("Response sent: buf=%p", buf);
 
-	avdtp_send_common(session, buf);
+	avdtp_send_common(session, buf, NULL);
 
 	return 0;
 }
@@ -728,7 +759,7 @@ static void avdtp_discover_rsp(struct bt_avdtp *session, struct net_buf *buf, ui
 
 	k_work_cancel_delayable(&session->timeout_work);
 	avdtp_set_status(req, buf, msg_type);
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, buf);
@@ -846,7 +877,7 @@ static void avdtp_get_capabilities_rsp(struct bt_avdtp *session, struct net_buf 
 
 	k_work_cancel_delayable(&session->timeout_work);
 	avdtp_set_status(req, buf, msg_type);
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, buf);
@@ -1074,7 +1105,7 @@ static void avdtp_process_configuration_rsp(struct bt_avdtp *session, struct net
 		SET_CONF_REQ(req)->sep->session = session;
 	}
 
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, NULL);
@@ -1173,7 +1204,7 @@ static void avdtp_open_rsp(struct bt_avdtp *session, struct net_buf *buf, uint8_
 	}
 
 	if (req->status != BT_AVDTP_SUCCESS) {
-		bt_avdtp_clear_req(session);
+		(void)bt_avdtp_clear_req(session);
 
 		if (req->func != NULL) {
 			req->func(req, NULL);
@@ -1278,7 +1309,7 @@ static void avdtp_start_rsp(struct bt_avdtp *session, struct net_buf *buf, uint8
 		}
 	}
 
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, NULL);
@@ -1391,7 +1422,7 @@ static void avdtp_close_rsp(struct bt_avdtp *session, struct net_buf *buf, uint8
 		}
 	}
 
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, NULL);
@@ -1471,7 +1502,7 @@ static void avdtp_suspend_rsp(struct bt_avdtp *session, struct net_buf *buf, uin
 		bt_avdtp_set_state_lock(CTRL_REQ(req)->sep, AVDTP_OPEN);
 	}
 
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, NULL);
@@ -1576,7 +1607,7 @@ static void avdtp_abort_rsp(struct bt_avdtp *session, struct net_buf *buf, uint8
 		req->status = BT_AVDTP_BAD_STATE;
 	}
 
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, NULL);
@@ -1635,7 +1666,7 @@ static void avdtp_delay_report_rsp(struct bt_avdtp *session, struct net_buf *buf
 
 	k_work_cancel_delayable(&session->timeout_work);
 	avdtp_set_status(req, buf, msg_type);
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, buf);
@@ -1702,7 +1733,7 @@ static void avdtp_get_configuration_rsp(struct bt_avdtp *session, struct net_buf
 
 	k_work_cancel_delayable(&session->timeout_work);
 	avdtp_set_status(req, buf, msg_type);
-	bt_avdtp_clear_req(session);
+	(void)bt_avdtp_clear_req(session);
 
 	if (req->func != NULL) {
 		req->func(req, buf);
@@ -1712,12 +1743,7 @@ static void avdtp_get_configuration_rsp(struct bt_avdtp *session, struct net_buf
 static void avdtp_timeout(struct k_work *work)
 {
 	struct bt_avdtp *session = AVDTP_KWORK(work);
-	struct bt_avdtp_req *req;
-
-	avdtp_lock(session);
-	req = session->req;
-	session->req = NULL;
-	avdtp_unlock(session);
+	struct bt_avdtp_req *req = bt_avdtp_clear_req(session);
 
 	if (req == NULL) {
 		return;
@@ -1755,7 +1781,7 @@ static int avdtp_send_cmd(struct bt_avdtp *session, struct net_buf *buf, struct 
 
 	/* Arm the timeout before the TX worker can complete or fail the request. */
 	bt_work_reschedule(&session->timeout_work, AVDTP_TIMEOUT);
-	avdtp_send_common(session, buf);
+	avdtp_send_common(session, buf, req);
 	avdtp_unlock(session);
 
 	return 0;
@@ -1834,7 +1860,7 @@ void bt_avdtp_l2cap_disconnected(struct bt_l2cap_chan *chan)
 		struct bt_avdtp_req *req = session->req;
 
 		req->status = BT_AVDTP_BAD_STATE;
-		bt_avdtp_clear_req(session);
+		(void)bt_avdtp_clear_req(session);
 
 		if (req->func != NULL) {
 			req->func(req, NULL);
