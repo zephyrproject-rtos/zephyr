@@ -60,6 +60,8 @@
 		erase-block-size = <DT_SIZE_K(4)>;
 
 		spi-bus-mode = <4>;
+		wrap-mode = <2>;
+		wrap-length = <32>;
 		sf-pad = <2>;
 		jedec-id = [ef 40 18];
 
