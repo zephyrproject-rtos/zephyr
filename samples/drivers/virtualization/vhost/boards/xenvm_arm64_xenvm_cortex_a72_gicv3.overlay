@@ -1,0 +1,6 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "xenvm_arm64.overlay"
