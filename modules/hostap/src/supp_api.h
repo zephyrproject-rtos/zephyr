@@ -431,7 +431,7 @@ int supplicant_dpp_dispatch(const struct device *dev, struct net_if *iface,
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_DPP */
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN
-#define SUPPLICANT_NAN_CMD_BUF_SIZE 1024
+#define SUPPLICANT_NAN_CMD_BUF_SIZE 2048
 
 /**
  * @brief Dispatch NAN operations for STA

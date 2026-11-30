@@ -19,6 +19,7 @@
 #include <zephyr/net/wifi.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/offloaded_netdev.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -70,6 +71,33 @@ extern "C" {
 #define WIFI_NAN_RESP_SIZE              512
 #define WIFI_NAN_MAX_SET_PARAM_LEN      32
 #define WIFI_NAN_MAX_SET_VALUE_LEN      256
+/* Maximum binary match-filter size defined by Wi-Fi Aware */
+#define WIFI_NAN_MAX_MATCH_FILTER_LEN   255U
+/* Maximum number of MAC addresses in a service response filter */
+#define WIFI_NAN_MAX_SRF_MAC_COUNT     7
+/* ND-PMK size in bytes */
+#define WIFI_NAN_ND_PMK_LEN             32
+/* "xx:xx:xx:xx:xx:xx" + NUL */
+#define WIFI_NAN_MAC_STR_LEN            18
+/* Pairing bootstrapping methods defined by Wi-Fi Aware v4.0 Table 128. */
+#define WIFI_NAN_PBM_OPPORTUNISTIC      BIT(0)
+#define WIFI_NAN_PBM_PIN_CODE_DISPLAY   BIT(1)
+#define WIFI_NAN_PBM_PASSPHRASE_DISPLAY BIT(2)
+#define WIFI_NAN_PBM_QR_DISPLAY         BIT(3)
+#define WIFI_NAN_PBM_NFC_TAG            BIT(4)
+#define WIFI_NAN_PBM_PIN_CODE_KEYPAD    BIT(5)
+#define WIFI_NAN_PBM_PASSPHRASE_KEYPAD  BIT(6)
+#define WIFI_NAN_PBM_QR_SCAN            BIT(7)
+#define WIFI_NAN_PBM_NFC_READER         BIT(8)
+#define WIFI_NAN_PBM_SERVICE_MANAGED    BIT(14)
+#define WIFI_NAN_PBM_HANDSHAKE_SHIP     BIT(15)
+#define WIFI_NAN_PBM_VALID_MASK                                                                    \
+	(WIFI_NAN_PBM_OPPORTUNISTIC | WIFI_NAN_PBM_PIN_CODE_DISPLAY |                              \
+	 WIFI_NAN_PBM_PASSPHRASE_DISPLAY | WIFI_NAN_PBM_QR_DISPLAY | WIFI_NAN_PBM_NFC_TAG |        \
+	 WIFI_NAN_PBM_PIN_CODE_KEYPAD | WIFI_NAN_PBM_PASSPHRASE_KEYPAD | WIFI_NAN_PBM_QR_SCAN |    \
+	 WIFI_NAN_PBM_NFC_READER | WIFI_NAN_PBM_SERVICE_MANAGED | WIFI_NAN_PBM_HANDSHAKE_SHIP)
+/* NAN cipher suite identifiers are represented by their bit positions. */
+#define WIFI_NAN_CIPHER_SUITE_VALID_MASK 0xFFFEU
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 /** @endcond */
 
@@ -1873,6 +1901,35 @@ struct wifi_nan_publish_params {
 	bool solicited;
 	/* Further Service Discovery (true by default) */
 	bool fsd;
+	/* Synchronized discovery (false by default) */
+	bool sync;
+	/* NAN device discovery via P2P */
+	bool p2p;
+	/* Proximity ranging */
+	bool pr;
+	/* Binary NAN matching filter TLVs; valid until the request returns */
+	const uint8_t *match_filter_tx;
+	uint8_t match_filter_tx_len;
+	const uint8_t *match_filter_rx;
+	uint8_t match_filter_rx_len;
+	/* Restrict discovery to the RSSI close-proximity range */
+	bool close_proximity;
+	/* Pairing Bootstrapping Methods bitmap (Wi-Fi Aware v4.0 Table 128) */
+	uint16_t pbm;
+	/* Bitmask of NAN cipher suite IDs */
+	uint16_t cipher_suites;
+	/* Raw ND-PMK */
+	uint8_t nd_pmk[WIFI_NAN_ND_PMK_LEN];
+	bool nd_pmk_set;
+	/* GTK protection required for group-addressed Data frames */
+	bool gtk_required;
+	/* Request a NAN Data Path */
+	bool data_path;
+	/* Source MAC address override */
+	uint8_t forced_addr[WIFI_MAC_ADDR_LEN];
+	bool forced_addr_set;
+	/* Allow an unsecured service; HostAP emits security_required=0 when true. */
+	bool security_optional;
 };
 
 /* This structure is used to configure nan update publish parameters */
@@ -1900,6 +1957,33 @@ struct wifi_nan_subscribe_params {
 	uint8_t ssi[WIFI_NAN_MAX_SSI_LEN];
 	/* Actual length of SSI data */
 	uint16_t ssi_len;
+	/* Synchronized discovery (false by default) */
+	bool sync;
+	/* NAN device discovery via P2P */
+	bool p2p;
+	/* Proximity ranging */
+	bool pr;
+	/* Binary NAN matching filter TLVs; valid until the request returns */
+	const uint8_t *match_filter_tx;
+	uint8_t match_filter_tx_len;
+	const uint8_t *match_filter_rx;
+	uint8_t match_filter_rx_len;
+	/* Service response filter include flag */
+	bool srf_include;
+	/* MAC addresses for the service response filter */
+	uint8_t srf_mac_list[WIFI_NAN_MAX_SRF_MAC_COUNT][WIFI_MAC_ADDR_LEN];
+	uint8_t srf_mac_count;
+	/* Bloom filter length in octets; if 0, srf_mac_list is used instead */
+	uint8_t srf_bf_len;
+	/* Bloom filter index (0-3) */
+	uint8_t srf_bf_idx;
+	/* Restrict discovery to the RSSI close-proximity range */
+	bool close_proximity;
+	/* Pairing Bootstrapping Methods bitmap (Wi-Fi Aware v4.0 Table 128) */
+	uint16_t pbm;
+	/* Source MAC address override */
+	uint8_t forced_addr[WIFI_MAC_ADDR_LEN];
+	bool forced_addr_set;
 };
 
 /** This structure is used to configure nan transmit parameters */
