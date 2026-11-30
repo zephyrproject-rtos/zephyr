@@ -26,3 +26,9 @@ set_property(SOURCE ${ZEPHYR_BASE}/subsys/bluetooth/host/hci_core.c
   bt_work_submit=real_bt_work_submit
   bt_work_reschedule=real_bt_work_reschedule
 )
+
+set_property(SOURCE ${ZEPHYR_BASE}/subsys/bluetooth/host/classic/avdtp.c
+  DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host/classic
+  APPEND PROPERTY COMPILE_DEFINITIONS
+  bt_avdtp_discover=real_bt_avdtp_discover
+)

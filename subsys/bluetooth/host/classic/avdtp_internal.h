@@ -280,6 +280,11 @@ struct bt_avdtp {
 };
 
 struct bt_avdtp_event_cb {
+	/* Called for each incoming signalling or media channel.
+	 * Return an error if no suitable session is available. On success,
+	 * return a session with valid ops. For a media channel, the session
+	 * must also have a valid current_sep for the pending stream.
+	 */
 	int (*accept)(struct bt_conn *conn, struct bt_avdtp **session);
 };
 

@@ -2266,6 +2266,9 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 		return result;
 	}
 
+	__ASSERT_NO_MSG(session != NULL);
+	__ASSERT_NO_MSG(session->ops != NULL);
+
 	/* there are headsets that initiate the AVDTP signal l2cap connection
 	 * at the same time when DUT initiates the same l2cap connection.
 	 * Use the `conn` to check whether the l2cap creation is already started.
@@ -2281,6 +2284,7 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 		 */
 		if (k_work_busy_get(&session->_release_work) != 0) {
 			k_sem_give(&avdtp_sem_lock);
+			session->ops->disconnected(session);
 			return -ENOMEM;
 		}
 
@@ -2302,19 +2306,16 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 	} else {
 		k_sem_give(&avdtp_sem_lock);
 
-		/* get the current opening endpoint */
-		if (session->current_sep != NULL) {
-			session->current_sep->session = session;
-			session->current_sep->chan.chan.ops = &stream_chan_ops;
-			session->current_sep->chan.rx.mtu = BT_L2CAP_RX_MTU;
-			session->current_sep->chan.required_sec_level = BT_SECURITY_L2;
-			session->current_sep->chan.flushable =
-				(session->current_sep->sep_info.tsep == BT_AVDTP_SOURCE);
-			*chan = &session->current_sep->chan.chan;
-			session->current_sep = NULL;
-		} else {
-			return -ENOMEM;
-		}
+		/* Upper-layer accept and OPEN processing run on the Bluetooth RX workqueue. */
+		__ASSERT_NO_MSG(session->current_sep != NULL);
+		session->current_sep->session = session;
+		session->current_sep->chan.chan.ops = &stream_chan_ops;
+		session->current_sep->chan.rx.mtu = BT_L2CAP_RX_MTU;
+		session->current_sep->chan.required_sec_level = BT_SECURITY_L2;
+		session->current_sep->chan.flushable =
+			(session->current_sep->sep_info.tsep == BT_AVDTP_SOURCE);
+		*chan = &session->current_sep->chan.chan;
+		session->current_sep = NULL;
 	}
 
 	return 0;
@@ -2682,11 +2683,12 @@ int bt_avdtp_close(struct bt_avdtp *session, struct bt_avdtp_ctrl_params *param)
 
 int bt_avdtp_start(struct bt_avdtp *session, struct bt_avdtp_ctrl_params *param)
 {
+	struct bt_avdtp_sep *sep = param != NULL ? param->sep : NULL;
 	int err;
 
 	err = bt_avdtp_ctrl(session, param, BT_AVDTP_START, AVDTP_OPEN);
-	if (!err && param->sep->sep_info.tsep == BT_AVDTP_SINK) {
-		bt_avdtp_set_state_lock(param->sep, AVDTP_STREAMING);
+	if (!err && sep->sep_info.tsep == BT_AVDTP_SINK) {
+		bt_avdtp_set_state_lock(sep, AVDTP_STREAMING);
 	}
 
 	return err;
