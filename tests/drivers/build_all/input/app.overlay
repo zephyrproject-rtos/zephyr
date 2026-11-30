@@ -237,6 +237,7 @@
 				compatible = "sitronix,cf1133";
 				reg = <0x6>;
 				int-gpios = <&test_gpio 0 0>;
+				reset-gpios = <&test_gpio 1 0>;
 			};
 
 			chsc6x@7 {
