@@ -189,6 +189,72 @@ selected at build time.
 :c:func:`nxp_sb_erase` also calls ``nxp_sb_boot_cancel()``, because the request points at
 the area that is about to be erased.
 
+.. table::
+    :align: center
+
+    +----------------------------------------------+-------------------+------------------------------------+
+    | Kconfig option                               | Backend name      | Applies to                         |
+    +==============================================+===================+====================================+
+    | :kconfig:option:`CONFIG_NXP_SB_BOOT_MCXW7X`  | MCX W7x boot ROM  | MCX W71 and MCX W72 (``nxp,msf1``) |
+    +----------------------------------------------+-------------------+------------------------------------+
+
+MCX W71 and MCX W72 boot ROM
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+This backend writes the ``OTA_CFG`` sector, which is the fourth 8 KiB sector (index 3) of
+the first IFR bank (IFR0), at address ``0x02006000``. IFR0 has no flash device of its own
+in devicetree. It belongs to the same flash controller as program flash, and the MCUX flash
+driver attaches one Zephyr flash device to that controller for its whole address space, so
+the backend uses the ordinary flash API.
+
+.. table::
+    :align: center
+
+    +----------+--------------------+---------------------------------------------+
+    | Offset   | Field              | Value                                       |
+    +==========+====================+=============================================+
+    | ``0x00`` | Update available   | ``0x746f4278`` asks the ROM to run          |
+    |          |                    | the container                               |
+    +----------+--------------------+---------------------------------------------+
+    | ``0x10`` | Dump location      | left erased: container in internal flash    |
+    |          |                    | ``0x74784578``: container in external flash |
+    +----------+--------------------+---------------------------------------------+
+    | ``0x18`` | Dump address       | address the container was staged at         |
+    +----------+--------------------+---------------------------------------------+
+    | ``0x1C`` | File bytes         | container size                              |
+    +----------+--------------------+---------------------------------------------+
+    | ``0x20`` | FW update status   | written by the ROM:                         |
+    |          |                    | ``0x5AC3C35A``: success                     |
+    |          |                    | ``0x4412D283``: container refused           |
+    |          |                    | ``0x2D61E1AC``: page write failed           |
+    |          |                    | erased (``0xFFFFFFFF``): no result          |
+    +----------+--------------------+---------------------------------------------+
+    | ``0x30`` | Feature unlock key | 16 byte key the ROM requires for            |
+    |          |                    | its update path                             |
+    +----------+--------------------+---------------------------------------------+
+
+The ``ifr0`` devicetree node gives the base address, size, erase sector and write phrase of
+the bank. The one number the backend supplies is which sector carries an update request,
+index 3, and a build assertion checks that it lands inside IFR0. Sector 0 of IFR0 is
+write-once and sector 2 holds the CMAC and hash table the boot ROM maintains. The field block
+above is a packed structure whose size and field offsets are checked against the reference
+manual by build assertions. It reaches flash as a single phrase-aligned write once the
+sector has been erased.
+
+When the boot ROM acts on a request it erases the request and then writes the status word
+that reports the outcome. The backend does not rely on what else the ROM leaves in the sector
+after a refusal. It reads the status word as it starts up, remembers it in RAM and erases the
+sector, whatever the outcome. That keeps the ROM from running a rejected container after
+every reset (see `One attempt per container`_). The outcome stays readable through
+:c:func:`nxp_sb_get_result` for the rest of that boot, and :c:func:`nxp_sb_cancel` erases the
+sector and forgets the outcome. The sector is only erased when it holds a request or a
+status word, because every erase uses up one of its limited erase cycles.
+
+A part with a different sector or field layout, MCX W70 for example, needs its own backend
+file with the same four functions and a Kconfig option next to
+:kconfig:option:`CONFIG_NXP_SB_BOOT_MCXW7X`. The staging logic and the protocol layers on top
+of it stay as they are.
+
 Configuration options
 *********************
 
@@ -197,6 +263,9 @@ Configuration options
   :kconfig:option:`CONFIG_REBOOT` is theirs to enable.
 * :kconfig:option:`CONFIG_NXP_SB_BUF_SIZE` is the size of the RAM buffer that accumulates
   received data.
+* :kconfig:option:`CONFIG_NXP_SB_BOOT_MCXW7X` selects the MCX W71/MCX W72 boot loader
+  backend. It is enabled by default on those parts. Exactly one backend has to provide the
+  boot loader functions, so an application on another SoC supplies its own.
 * :kconfig:option:`CONFIG_NXP_SB_SHELL` adds the ``nxp_sb`` shell commands.
 * :kconfig:option:`CONFIG_NXP_SB_LOG_LEVEL` controls logging, as for any subsystem.
 

@@ -27,6 +27,18 @@ config NXP_SB_BUF_SIZE
 	  (64 bytes for SB3.1), so the staged header can be read back and compared
 	  when the container is committed.
 
+config NXP_SB_BOOT_MCXW7X
+	bool "MCX W71/MCX W72 boot ROM"
+	depends on SOC_SERIES_MCXW7XX && DT_HAS_NXP_MSF1_ENABLED
+	default y
+	help
+	  Boot loader backend that writes the OTA Configuration sector of the
+	  first IFR bank (sector 3 of IFR0), as expected by the MCX W71/MCX W72
+	  boot ROM. That sector belongs to the program-flash controller, so it is
+	  written through the controller's Zephyr flash driver.
+	  Other MCX W parts use a different sector and/or field layout and need
+	  their own backend.
+
 config NXP_SB_SHELL
 	bool "Shell commands for SB container staging"
 	depends on SHELL
