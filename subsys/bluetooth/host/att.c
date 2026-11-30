@@ -100,6 +100,8 @@ enum {
 	ATT_ENHANCED,
 	ATT_PENDING_SENT,
 	ATT_OUT_OF_SYNC_SENT,
+	ATT_MTU_REQ_SENT,
+	ATT_MTU_EXCHANGE_DONE,
 
 	/* Total number of flags - must be at the end of the enum */
 	ATT_NUM_FLAGS,
@@ -117,6 +119,8 @@ struct bt_att_tx_meta_data {
 	uint16_t attr_count;
 	uint8_t opcode;
 	enum bt_att_chan_opt chan_opt;
+	/* Accounts for a notification held back during the MTU exchange */
+	struct bt_att_req *held;
 };
 
 /* ATT channel specific data */
@@ -347,6 +351,10 @@ static void att_tx_destroy_work_handler(struct k_work *work)
 	 * metadata storage array is `static`.
 	 */
 	memset(p_meta, 0x00, sizeof(*p_meta));
+
+	if (meta.held != NULL) {
+		bt_att_req_free(meta.held);
+	}
 
 	/* After this point, p_meta doesn't belong to us. The user data will
 	 * be memset to 0 on allocation.
@@ -593,9 +601,23 @@ static bool att_chan_can_carry(struct bt_att_chan *chan, struct net_buf *buf)
 	return !bt_att_is_enhanced(chan) || buf->len <= chan->chan.tx.mtu;
 }
 
+/* Core 7.0 | Vol 3, Part F 3.4.2.2, item 5:
+ * Once the MTU Exchange Request has been sent, the initiating device shall not
+ * send an Attribute Protocol Indication or Notification until after the MTU
+ * Exchange Response has been received.
+ *
+ * A notification stays queued until then, and the PDUs behind it pass it.
+ */
+static bool att_chan_holds(struct bt_att_chan *chan, struct net_buf *buf)
+{
+	return atomic_test_bit(chan->flags, ATT_MTU_REQ_SENT) &&
+	       !atomic_test_bit(chan->flags, ATT_MTU_EXCHANGE_DONE) &&
+	       att_op_get_type(buf->data[0]) == ATT_NOTIFICATION;
+}
+
 static struct net_buf *get_first_buf_matching_chan(struct k_fifo *fifo, struct bt_att_chan *chan)
 {
-	if (IS_ENABLED(CONFIG_BT_EATT)) {
+	if (IS_ENABLED(CONFIG_BT_EATT) || atomic_test_bit(chan->flags, ATT_MTU_REQ_SENT)) {
 		struct k_fifo skipped;
 		struct net_buf *buf;
 		struct net_buf *ret = NULL;
@@ -605,7 +627,7 @@ static struct net_buf *get_first_buf_matching_chan(struct k_fifo *fifo, struct b
 
 		while ((buf = k_fifo_get(fifo, K_NO_WAIT))) {
 			meta = att_get_tx_meta_data(buf);
-			if (!ret &&
+			if (ret == NULL && !att_chan_holds(chan, buf) &&
 			    att_chan_matches_chan_opt(chan, meta->chan_opt) &&
 			    att_chan_can_carry(chan, buf)) {
 				ret = buf;
@@ -692,6 +714,7 @@ static int process_queue(struct bt_att_chan *chan, struct k_fifo *queue)
 static int bt_att_chan_req_send(struct bt_att_chan *chan, struct bt_att_req *req)
 {
 	struct net_buf *buf;
+	uint8_t op;
 	int err;
 
 	if (bt_att_mtu(chan) < net_buf_frags_len(req->buf)) {
@@ -704,6 +727,7 @@ static int bt_att_chan_req_send(struct bt_att_chan *chan, struct bt_att_req *req
 
 	/* Release since bt_l2cap_send_cb takes ownership of the buffer */
 	buf = net_buf_take(&req->buf);
+	op = buf->data[0];
 
 	/* This lock makes sure the value of `bt_att_mtu(chan)` does not
 	 * change; the scheduler lock keeps the RX-path request handling,
@@ -712,11 +736,16 @@ static int bt_att_chan_req_send(struct bt_att_chan *chan, struct bt_att_req *req
 	 */
 	bt_dev_lock();
 	k_sched_lock();
+	if (op == BT_ATT_OP_MTU_REQ) {
+		atomic_set_bit(chan->flags, ATT_MTU_REQ_SENT);
+	}
+
 	err = bt_att_chan_send(chan, buf);
 	if (err) {
 		/* We still have the ownership of the buffer */
 		req->buf = buf;
 		chan->req = NULL;
+		atomic_clear_bit(chan->flags, ATT_MTU_REQ_SENT);
 	} else {
 		bt_gatt_req_set_mtu(req, bt_att_mtu(chan));
 	}
@@ -1073,7 +1102,10 @@ static uint8_t att_mtu_req(struct bt_att_chan *chan, struct net_buf *buf)
 	 * Core 5.3 | Vol 3, Part F 3.4.2.2:
 	 * If MTU is exchanged in one direction, that is sufficient for both directions.
 	 */
-	atomic_set_bit(chan->att->conn->flags, BT_CONN_ATT_MTU_EXCHANGED);
+	/* A simultaneous local request may still be queued or awaiting its response. */
+	if (!atomic_test_and_set_bit(chan->att->conn->flags, BT_CONN_ATT_MTU_EXCHANGED)) {
+		atomic_set_bit(chan->flags, ATT_MTU_EXCHANGE_DONE);
+	}
 #endif /* CONFIG_BT_GATT_CLIENT */
 
 	att_chan_mtu_updated(chan);
@@ -1118,6 +1150,36 @@ static void att_req_send_process(struct bt_att *att)
 	}
 }
 
+static void att_chan_req_complete(struct bt_att_chan *chan)
+{
+	struct bt_att_req *req = chan->req;
+	bool mtu_req_sent = atomic_test_and_clear_bit(chan->flags, ATT_MTU_REQ_SENT);
+
+	if (mtu_req_sent) {
+		atomic_set_bit(chan->flags, ATT_MTU_EXCHANGE_DONE);
+	}
+
+	chan->req = NULL;
+	if (req != &cancel) {
+		bt_att_req_free(req);
+	}
+
+	/* Process pending requests */
+	att_req_send_process(chan->att);
+
+	if (mtu_req_sent) {
+		/* Send the notifications held back during the MTU exchange.
+		 * Start on this bearer, whose bt_att_sent() takes the rest:
+		 * another bearer cannot carry those restricted to this one.
+		 */
+		bt_dev_lock();
+		k_sched_lock();
+		(void)process_queue(chan, &chan->att->tx_queue);
+		k_sched_unlock();
+		bt_dev_unlock();
+	}
+}
+
 static uint8_t att_handle_rsp(struct bt_att_chan *chan, void *pdu, uint16_t len,
 			      int err)
 {
@@ -1137,7 +1199,6 @@ static uint8_t att_handle_rsp(struct bt_att_chan *chan, void *pdu, uint16_t len,
 
 	/* Check if request has been cancelled */
 	if (chan->req == &cancel) {
-		chan->req = NULL;
 		goto process;
 	}
 
@@ -1146,13 +1207,9 @@ static uint8_t att_handle_rsp(struct bt_att_chan *chan, void *pdu, uint16_t len,
 	chan->req->func = NULL;
 	params = chan->req->user_data;
 
-	/* free allocated request so its memory can be reused */
-	bt_att_req_free(chan->req);
-	chan->req = NULL;
-
 process:
-	/* Process pending requests */
-	att_req_send_process(chan->att);
+	att_chan_req_complete(chan);
+
 	if (func) {
 		func(chan->att->conn, err, pdu, len, params);
 	}
@@ -1189,6 +1246,9 @@ static uint8_t att_mtu_rsp(struct bt_att_chan *chan, struct net_buf *buf)
 
 	LOG_DBG("Negotiated MTU %u", bt_att_mtu(chan));
 
+	if (atomic_test_bit(chan->flags, ATT_MTU_REQ_SENT)) {
+		atomic_set_bit(chan->flags, ATT_MTU_EXCHANGE_DONE);
+	}
 	att_chan_mtu_updated(chan);
 
 	return att_handle_rsp(chan, rsp, buf->len, 0);
@@ -2762,7 +2822,7 @@ static uint8_t att_error_rsp(struct bt_att_chan *chan, struct net_buf *buf)
 	 * specification, then the ATT_ERROR_RSP PDU shall still be considered to
 	 * state that the given request cannot be performed for an unknown reason.
 	 */
-	if (!chan->req || chan->req == &cancel || !rsp->error) {
+	if (chan->req == NULL || chan->req->func == NULL || rsp->error == 0U) {
 		err = BT_ATT_ERR_UNLIKELY;
 		goto done;
 	}
@@ -3226,14 +3286,60 @@ static struct bt_att *att_get(struct bt_conn *conn)
 	return att_chan->att;
 }
 
+static bool att_notification_needs_slot(struct bt_conn *conn, uint8_t op)
+{
+	struct bt_att_chan *chan;
+
+	if (!IS_ENABLED(CONFIG_BT_GATT_CLIENT) || att_op_get_type(op) != ATT_NOTIFICATION) {
+		return false;
+	}
+
+	chan = att_get_uatt_chan(conn);
+	if (chan == NULL || atomic_test_bit(chan->flags, ATT_MTU_EXCHANGE_DONE)) {
+		return false;
+	}
+
+	if (op == BT_ATT_OP_NOTIFY_MULT) {
+		/* A batch can be accepted now and flushed during a later exchange. */
+		return true;
+	}
+
+	return atomic_test_bit(chan->flags, ATT_MTU_REQ_SENT);
+}
+
 struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
 {
 	struct bt_att *att;
 	struct bt_att_chan *chan, *tmp;
+	struct bt_att_req *held = NULL;
+	struct net_buf *buf = NULL;
+	bool fits = false;
 
 	att = att_get(conn);
-	if (!att) {
+	if (att == NULL) {
 		return NULL;
+	}
+
+	/* Reserve the slot before the buffer so a notification held during an
+	 * MTU exchange leaves room for the RX path to respond to the peer.
+	 */
+	if (att_notification_needs_slot(conn, op)) {
+		held = bt_att_req_alloc(BT_ATT_TIMEOUT);
+		if (held == NULL) {
+			LOG_DBG("No slot to hold a notification during the MTU exchange");
+			return NULL;
+		}
+
+		/* The exchange or the connection may have ended meanwhile */
+		att = att_get(conn);
+		if (att == NULL || !att_notification_needs_slot(conn, op)) {
+			bt_att_req_free(held);
+			held = NULL;
+		}
+
+		if (att == NULL) {
+			return NULL;
+		}
 	}
 
 	/* This allocator should _not_ be used for RSPs. */
@@ -3242,12 +3348,26 @@ struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
 			continue;
 		}
 
-		return bt_att_chan_create_pdu(chan, op, len);
+		fits = true;
+		buf = bt_att_chan_create_pdu(chan, op, len);
+		break;
 	}
 
-	LOG_WRN("No ATT channel for MTU %zu", len + sizeof(op));
+	if (!fits) {
+		LOG_WRN("No ATT channel for MTU %zu", len + sizeof(op));
+	}
 
-	return NULL;
+	if (buf == NULL) {
+		if (held != NULL) {
+			bt_att_req_free(held);
+		}
+
+		return NULL;
+	}
+
+	att_get_tx_meta_data(buf)->held = held;
+
+	return buf;
 }
 
 static struct net_buf *att_create_rsp_pdu(struct bt_att_chan *chan, uint8_t op)
@@ -3325,6 +3445,9 @@ static void att_chan_detach(struct bt_att_chan *chan)
 
 	/* Release pending buffers */
 	net_buf_fifo_purge(&chan->tx_queue);
+
+	/* Nothing held back is sent on a bearer that is going away */
+	atomic_clear_bit(chan->flags, ATT_MTU_REQ_SENT);
 
 	if (chan->req) {
 		/* Notify outstanding request */
@@ -4275,6 +4398,23 @@ int bt_att_send(struct bt_conn *conn, struct net_buf *buf)
 		return -ENOTCONN;
 	}
 
+	/* A single notification may have been allocated before the request
+	 * went out. It already owns a buffer, so it cannot wait for a slot.
+	 */
+	if (buf->data[0] == BT_ATT_OP_NOTIFY && att_notification_needs_slot(conn, buf->data[0])) {
+		struct bt_att_tx_meta_data *meta = att_get_tx_meta_data(buf);
+
+		if (meta->held == NULL) {
+			meta->held = bt_att_req_alloc(K_NO_WAIT);
+			if (meta->held == NULL) {
+				k_sched_unlock();
+				bt_dev_unlock();
+				net_buf_unref(buf);
+				return -ENOMEM;
+			}
+		}
+	}
+
 	k_fifo_put(&att->tx_queue, net_buf_take(&buf));
 	att_send_process(att);
 
@@ -4331,13 +4471,21 @@ static bool bt_att_chan_req_cancel(struct bt_att_chan *chan,
 	 * now and let the next queued request use it.
 	 */
 	if (req->retrying) {
-		chan->req = NULL;
-		bt_att_req_free(req);
-		att_req_send_process(chan->att);
+		att_chan_req_complete(chan);
 
 		return true;
 	}
 #endif /* CONFIG_BT_ATT_RETRY_ON_SEC_ERR */
+
+	/* Held notifications still need to leave a buffer for incoming responses.
+	 * Detach the caller now and release the slot on response or disconnect
+	 * (including an ATT timeout).
+	 */
+	if (atomic_test_bit(chan->flags, ATT_MTU_REQ_SENT)) {
+		req->func = NULL;
+		req->user_data = NULL;
+		return true;
+	}
 
 	chan->req = &cancel;
 
