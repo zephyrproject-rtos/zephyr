@@ -253,6 +253,10 @@ struct glue_reg {
 	volatile uint8_t I3CI_MAXRD;
 };
 
+/* SMBus wake-up register accessors (offsets are series-specific, from soc.h) */
+#define NPCX_SMB_SBD(base, n) (*(volatile uint8_t *)((base) + NPCX_SMB_SBD_OFFSET(n)))
+#define NPCX_SMB_EEN(base, n) (*(volatile uint8_t *)((base) + NPCX_SMB_EEN_OFFSET(n)))
+
 /* GLUE register fields */
 #define NPCX_EPURST_CTL_EPUR1_AHI             0
 #define NPCX_EPURST_CTL_EPUR1_EN              1

@@ -296,6 +296,10 @@ struct glue_reg {
 /* PSL input assertion events are reported by bits 3:0 of PSL_CTS */
 #define NPCX_PSL_CTS_EVENT_BIT(bit) BIT(bit)
 
+/* SMBus wake-up register accessors (offsets are series-specific, from soc.h) */
+#define NPCX_SMB_SBD(base, n) (*(volatile uint8_t *)((base) + NPCX_SMB_SBD_OFFSET(n)))
+#define NPCX_SMB_EEN(base, n) (*(volatile uint8_t *)((base) + NPCX_SMB_EEN_OFFSET(n)))
+
 /*
  * Universal Asynchronous Receiver-Transmitter (UART) device registers
  */
