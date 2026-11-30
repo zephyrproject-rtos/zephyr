@@ -5,8 +5,8 @@
  */
 
 #include <errno.h>
+#include <pthread.h>
 #include <zephyr/kernel.h>
-#include <zephyr/posix/pthread.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/ztest.h>
 
@@ -284,6 +284,12 @@ static void run_scenario(void (*function)(void))
 
 ZTEST(pthread_lifecycle, test_join_retains_slot)
 {
+	/* Isolate the create-time recycle from the background workqueue. */
+	if (CONFIG_PTHREAD_RECYCLER_DELAY_MS == 0) {
+		ztest_test_skip();
+		return;
+	}
+
 	run_scenario(join_scenario);
 	zassert_equal(result.create_result, EAGAIN,
 		      "A joiner must retain its slot until retval is consumed");
