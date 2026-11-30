@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - ethernet
+    - ptp
+  depends_on: ptp_clock
+tests:
+  drivers.ethernet.stm32_ptp_output:
+    platform_allow:
+      - nucleo_h563zi
+      - stm32h5f5j_dk
+    integration_platforms:
+      - nucleo_h563zi
+      - stm32h5f5j_dk
+  drivers.ethernet.stm32_ptp_output.saturated_addend: &fixed_pps
+    platform_allow: nucleo_h563zi
+    integration_platforms:
+      - nucleo_h563zi
+    extra_args: EXPECT_FIXED_PPS=ON
+    extra_configs:
+      - CONFIG_ETH_STM32_HAL_PTP_CLOCK_SRC_HZ=200000000
+  drivers.ethernet.stm32_ptp_output.no_rearm_window:
+    <<: *fixed_pps
+    extra_configs:
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=10
