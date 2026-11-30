@@ -383,6 +383,11 @@ def kconfig_build_resources(app: Sphinx) -> None:
         kconfig, sysbuild_kconfig, module_paths = kconfig_load(app)
         db = list()
 
+        # titles of the menus generated for the modules (see zephyr_module.kconfig_snippet())
+        module_menus = {
+            f"{name} ({Path(path).as_posix()})": name for name, path in module_paths.items()
+        }
+
         for kconfig_obj in [kconfig, sysbuild_kconfig]:
             os.environ["CONFIG_"] = kconfig_obj.config_prefix
             for sc in sorted(
@@ -475,6 +480,7 @@ def kconfig_build_resources(app: Sphinx) -> None:
                             choices.append(kconfiglib.expr_str(sym, sc_fmt))
 
                     menupath = ""
+                    module = None
                     iternode = node
                     while iternode.parent is not iternode.kconfig.top_node:
                         iternode = iternode.parent
@@ -482,6 +488,8 @@ def kconfig_build_resources(app: Sphinx) -> None:
                             title = iternode.prompt[0]
                         else:
                             title = kconfiglib.standard_sc_expr_str(iternode.item)
+                        if iternode.item == kconfiglib.MENU and title in module_menus:
+                            module = title = module_menus[title]
                         menupath = f" > {title}" + menupath
 
                     menupath = "(Top)" + menupath
@@ -491,10 +499,16 @@ def kconfig_build_resources(app: Sphinx) -> None:
                         path += "/"
                         if filename.startswith(path):
                             filename = filename.replace(path, f"<module:{name}>/")
+                            module = name
                             break
                     else:
                         if Path(filename).is_relative_to(ZEPHYR_BASE):
                             filename = os.path.relpath(filename, ZEPHYR_BASE)
+
+                        # integration code of a module, in modules/<name>/
+                        parts = Path(filename).parts
+                        if parts[0] == "modules" and parts[1] in module_paths:
+                            module = parts[1]
 
                     db.append(
                         {
@@ -514,6 +528,7 @@ def kconfig_build_resources(app: Sphinx) -> None:
                             "filename": filename,
                             "linenr": node.linenr,
                             "menupath": menupath,
+                            "module": module,
                         }
                     )
 
