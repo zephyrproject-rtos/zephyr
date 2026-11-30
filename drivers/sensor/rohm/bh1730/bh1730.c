@@ -11,25 +11,9 @@
 #include <zephyr/logging/log.h>
 
 #include <zephyr/drivers/sensor/bh1730.h>
+#include "bh1730_reg.h"
 
 LOG_MODULE_REGISTER(BH1730, CONFIG_SENSOR_LOG_LEVEL);
-
-#define BH1730_REG_CONTROL   0x00
-#define BH1730_REG_TIMING    0x01
-#define BH1730_REG_GAIN      0x07
-#define BH1730_REG_ID        0x12
-#define BH1730_REG_DATA0LOW  0x14
-#define BH1730_REG_DATA0HIGH 0x15
-#define BH1730_REG_DATA1LOW  0x16
-#define BH1730_REG_DATA1HIGH 0x17
-
-#define BH1730_PART_ID                                0x71
-#define BH1730_CONTROL_ADC_EN_POWER_ON_SINGLE_READING 0x0B
-#define BH1730_CONTROL_ADC_EN_POWER_ON                0x03
-#define BH1730_CONTROL_ADC_DATA_UPDATED               (1 << 4)
-
-#define BH1730_CMD           0x80 /* Command register CMD bit */
-#define BH1730_CMD_ADDR_MASK 0x1F
 
 #define BH1730_ITIME_MIN_MS 3U   /* ITIME = 255 → 2.7 ms */
 #define BH1730_ITIME_MAX_MS 688U /* ITIME = 1   → 688 ms (0 -> manual integration mode) */
