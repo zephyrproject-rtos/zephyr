@@ -13,6 +13,16 @@ properties:
 
   interrupts:
     required: true
+    description: |
+      NVIC interrupt of the T0OUT event. Used only when the MIWU driver is
+      disabled; otherwise the MIWU owns this interrupt.
+
+  t0-out:
+    type: phandle
+    required: true
+    description: |
+      MIWU wake-up input of the T0OUT event. Used when the MIWU driver is
+      enabled.
 
   nuvoton,scfg:
     type: phandle
