@@ -25,6 +25,7 @@ tests:
         - tests_scripts/connect_fal_adv_coded.sh
         - tests_scripts/scan_rl_adv.sh
         - tests_scripts/aux_connect_req.sh
+        - tests_scripts/connect_cancel.sh
 
   bluetooth.controller.advx.ticker_expire_info:
     extra_overlay_confs:
@@ -43,3 +44,4 @@ tests:
       bsim_exe_name: tests_bsim_bluetooth_ll_advx_prj_conf_overlay-scan_aux_use_chains_conf
       tests_scripts:
         - tests_scripts/basic_advx_scan_aux_use_chains.sh
+        - tests_scripts/connect_cancel_scan_aux_use_chains.sh
