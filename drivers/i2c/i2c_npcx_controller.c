@@ -951,12 +951,16 @@ int npcx_i2c_ctrl_target_register(const struct device *i2c_dev,
 		i2c_tgt_mask &= ~BIT(addr_idx);
 	}
 
+	/*
+	 * Set the port index before marking the address slot: the wake-up ISR takes the
+	 * controller index from data->port once registered_target_mask is non-zero.
+	 */
+	data->port = port;
+
 	/* Mark the selected address slot */
 	atomic_set_bit(&data->registered_target_mask, avail_addr_slot);
 
 	i2c_ctrl_irq_enable(i2c_dev, 0);
-
-	data->port = port; /* Update the I2C port index */
 
 	/* Config new address */
 	reg_smbaddr = npcx_i2c_ctrl_target_get_reg_smbaddr(i2c_dev, avail_addr_slot);
@@ -1079,8 +1083,20 @@ int npcx_i2c_ctrl_target_unregister(const struct device *i2c_dev,
 
 static void i2c_target_wk_isr(const struct device *dev, struct npcx_wui *wui)
 {
-	/* Clear wake up detection event status */
-	npcx_i2c_target_clear_detection_event();
+	struct i2c_ctrl_data *const data = dev->data;
+
+	/*
+	 * Controllers sharing one MIWU input all run this ISR. A controller without a
+	 * registered target has its wake up event disabled, so skip it.
+	 */
+	if (atomic_get(&data->registered_target_mask) == (atomic_val_t)0) {
+		return;
+	}
+
+	/* Bail out unless this controller owns the wake up event, then clear it */
+	if (!npcx_i2c_target_clear_detection_event((data->port & 0xF0) >> 4)) {
+		return;
+	}
 
 	/*
 	 * Suspend-to-idle stops SMB module clocks (derived from APB2/APB3), which must remain
