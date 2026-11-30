@@ -586,6 +586,7 @@ static int mcux_flexcomm_uart_tx_abort(const struct device *dev)
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	int ret = 0;
+	unsigned int key = irq_lock();
 
 	/* First disable DMA requests from UART to prevent transfer
 	 * status change during the abort routine
@@ -594,6 +595,7 @@ static int mcux_flexcomm_uart_tx_abort(const struct device *dev)
 
 	/* In case there is no transfer to abort */
 	if (data->tx_data.xfer_len == 0) {
+		irq_unlock(key);
 		return -EFAULT;
 	}
 
@@ -605,12 +607,14 @@ static int mcux_flexcomm_uart_tx_abort(const struct device *dev)
 
 	ret = dma_get_status(config->tx_dma.dev, config->tx_dma.channel, &status);
 	if (ret < 0) {
+		irq_unlock(key);
 		return ret;
 	}
 
 	/* Done with the DMA transfer, can stop it now */
 	ret = dma_stop(config->tx_dma.dev, config->tx_dma.channel);
 	if (ret) {
+		irq_unlock(key);
 		return ret;
 	}
 
@@ -629,6 +633,8 @@ static int mcux_flexcomm_uart_tx_abort(const struct device *dev)
 	 */
 	data->tx_data.xfer_len = 0;
 	data->tx_data.xfer_buf = NULL;
+
+	irq_unlock(key);
 
 	async_user_callback(dev, &tx_abort_event);
 
@@ -1098,18 +1104,21 @@ static void mcux_flexcomm_isr(const struct device *dev)
 			/* Disable interrupt */
 			config->base->FIFOINTENCLR = USART_FIFOINTENCLR_TXLVL_MASK;
 
-			/* Set up TX done event to notify the user of completion */
-			struct uart_event tx_done_event = {
-				.type = UART_TX_DONE,
-				.data.tx.buf = data->tx_data.xfer_buf,
-				.data.tx.len = data->tx_data.xfer_len,
-			};
+			/* An aborted transfer has already ended with UART_TX_ABORTED */
+			if (data->tx_data.xfer_len != 0) {
+				/* Set up TX done event to notify the user of completion */
+				struct uart_event tx_done_event = {
+					.type = UART_TX_DONE,
+					.data.tx.buf = data->tx_data.xfer_buf,
+					.data.tx.len = data->tx_data.xfer_len,
+				};
 
-			/* Reset TX data */
-			data->tx_data.xfer_len = 0;
-			data->tx_data.xfer_buf = NULL;
+				/* Reset TX data */
+				data->tx_data.xfer_len = 0;
+				data->tx_data.xfer_buf = NULL;
 
-			async_user_callback(dev, &tx_done_event);
+				async_user_callback(dev, &tx_done_event);
+			}
 
 #ifdef CONFIG_PM_POLICY_DEVICE_CONSTRAINTS
 			mcux_flexcomm_pm_policy_state_lock_put(dev);
