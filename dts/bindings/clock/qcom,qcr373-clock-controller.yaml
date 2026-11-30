@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-description: Qualcomm QCR373 application processor clock controller
+description: Qualcomm QCR373 AP and NP clock controller
 
 compatible: "qcom,qcr373-clock-controller"
 
@@ -13,7 +13,21 @@ properties:
 
   clocks:
     required: true
-    description: External crystal oscillator.
+    description: |
+      Clock nodes for the oscillators, PLLs, CPU root and bus.
+      The CPU root PLL selector encodes the corresponding AP or NP mux.
+
+  clock-names:
+    required: true
+    description: |
+      Names for the oscillators and clock nodes in clocks. Use rc32m,
+      crystal, rc32k, xtal32k, f32k, wifipll_top, cpupll_top, root and bclk.
+
+  qcom,efuse:
+    type: phandle
+    description: |
+      eFuse controller required for AP oscillator calibration.
+      RC32K calibration is used when F32K selects RC32K.
 
   "#clock-cells":
     const: 1

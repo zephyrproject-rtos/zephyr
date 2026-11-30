@@ -9,8 +9,14 @@ config OTP
 config MEMC
 	default y if DT_HAS_QCOM_QCR373_PSRAM_ENABLED
 
+config CACHE_MANAGEMENT
+	default y if DT_HAS_QCOM_QCR373_L1C_ENABLED
+
 config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus,timebase-frequency)
+
+config SYSCON_INIT_PRIORITY
+	default 25 if CLOCK_CONTROL_QCR373
 
 config NUM_IRQS
 	default 117

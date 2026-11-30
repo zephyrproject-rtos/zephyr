@@ -7,3 +7,6 @@ board:
   vendor: qcom
   socs:
     - name: qcr373
+      variants:
+        - name: ap
+        - name: np

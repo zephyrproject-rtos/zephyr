@@ -34,3 +34,6 @@ source "drivers/cache/Kconfig.stm32"
 # zephyr-keep-sorted-stop
 
 endif # CACHE
+
+# The QCR373 integrated cache is independent of external cache drivers.
+source "drivers/cache/Kconfig.qcr373"

@@ -149,6 +149,48 @@ struct bflb_irx_config {
 
 #ifdef CONFIG_SOC_QCR373
 
+static int qcr373_ir_init_clock(const struct bflb_irx_config *config, uint32_t *rate)
+{
+	const uintptr_t clock = GLB_BASE + GLB_IR_CFG0_OFFSET;
+	const uint32_t root = sys_read32(HBN_BASE + HBN_GLB_OFFSET);
+	const uintptr_t source = (root & BIT(HBN_ROOT_CLK_SEL_POS)) != 0U
+					 ? BFLB_CLKID_CLK_CRYSTAL : BFLB_CLKID_CLK_RC32M;
+	uint32_t xclk;
+	uint32_t divider;
+	uint32_t divider_bits;
+	int ret;
+
+	ret = clock_control_get_rate(config->clock, (clock_control_subsys_t)source, &xclk);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* The QCR373 IR divider takes AP XCLK as its input. */
+	divider = DIV_ROUND_CLOSEST(xclk, BFLB_IRX_CLOCK);
+	if (divider == 0U || divider > BIT(GLB_IR_CLK_DIV_LEN)) {
+		return -EINVAL;
+	}
+
+	divider_bits = FIELD_PREP(GLB_IR_CLK_DIV_MSK, divider - 1U);
+	if ((sys_read32(clock) & GLB_IR_CLK_DIV_MSK) != divider_bits) {
+		uint32_t val;
+
+		ret = clock_control_off(config->clock, config->clock_id);
+		if (ret != 0) {
+			return ret;
+		}
+		val = sys_read32(clock);
+		sys_write32((val & ~GLB_IR_CLK_DIV_MSK) | divider_bits, clock);
+	}
+
+	ret = clock_control_on(config->clock, config->clock_id);
+	if (ret == 0) {
+		*rate = xclk / divider;
+	}
+
+	return ret;
+}
+
 int qcr373_ir_send_nec(const struct device *dev, uint32_t frame)
 {
 	const struct bflb_irx_config *cfg = dev->config;
@@ -482,12 +524,11 @@ static int bflb_irx_init(struct device const *dev)
 	if (ret != 0) {
 		return ret;
 	}
-	ret = clock_control_on(config->clock, config->clock_id);
+	ret = qcr373_ir_init_clock(config, &data->clock_rate);
 	if (ret != 0) {
 		return ret;
 	}
-	ret = clock_control_get_rate(config->clock, config->clock_id, &data->clock_rate);
-	if (ret == 0 && config->tx_enabled) {
+	if (config->tx_enabled) {
 		k_mutex_init(&data->tx_lock);
 		ret = qcr373_ir_configure_tx(config, data->clock_rate);
 	}

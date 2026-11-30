@@ -5,7 +5,7 @@ identifier: qcr373_evk/qcr373/ap
 name: QCR373 Evaluation Kit AP
 type: mcu
 arch: riscv
-ram: 448
+ram: 320
 toolchain:
   - zephyr
 supported:

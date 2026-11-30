@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config HWINFO_QCR373
+	bool "Qualcomm QCR373 reset cause driver"
+	default y
+	depends on SOC_QCR373_AP
+	select HWINFO_HAS_DRIVER
+	help
+	  Enable reset cause reporting from the QCR373 top reset recorder.

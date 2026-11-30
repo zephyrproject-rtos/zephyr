@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Qualcomm QCR373 reset controller. The application processor controls the
+  shared reset registers. Use qcr373-reset.h for reset line IDs.
+
+  Peripheral, radio and NP reset lines support querying, asserting and
+  deasserting reset. Use reset_line_toggle() to pulse these lines. Keep the
+  corresponding clocks running during peripheral and radio resets.
+
+  Supply the NP firmware and boot address before releasing NP reset. An NP
+  already held in reset requires an explicit release.
+
+  AP, system and chip resets use reset_line_toggle() and restart the calling
+  core.
+
+compatible: "qcom,qcr373-reset"
+
+include: [base.yaml, reset-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+    const: [glb, wl]
+
+  "#reset-cells":
+    const: 1
+
+reset-cells:
+  - id

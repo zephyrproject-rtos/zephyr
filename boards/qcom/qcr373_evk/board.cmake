@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-if(NOT CONFIG_XIP OR NOT CONFIG_BUILD_OUTPUT_BIN)
+if(NOT CONFIG_SOC_QCR373_AP OR NOT CONFIG_XIP OR NOT CONFIG_BUILD_OUTPUT_BIN)
   return()
 endif()
 

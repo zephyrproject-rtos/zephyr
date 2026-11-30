@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config CACHE_QCR373_L1C
+	def_bool y
+	depends on DT_HAS_QCOM_QCR373_L1C_ENABLED
+	depends on ARCH_CACHE

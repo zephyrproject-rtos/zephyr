@@ -11,10 +11,73 @@
 	#address-cells = <1>;
 	#size-cells = <1>;
 
-	xtal: clock-xtal {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <DT_FREQ_M(40)>;
+	clocks {
+		clk_rc32m: clk-rc32m {
+			#clock-cells = <0>;
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(32)>;
+			status = "okay";
+		};
+
+		clk_xtal32k: clk-xtal32k {
+			#clock-cells = <0>;
+			compatible = "fixed-clock";
+			clock-frequency = <32768>;
+			status = "disabled";
+		};
+
+		clk_rc32k: clk-rc32k {
+			#clock-cells = <0>;
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_K(32)>;
+			status = "okay";
+		};
+
+		clk_f32k: clk-f32k {
+			#clock-cells = <0>;
+			compatible = "bflb,f32k";
+			clock-frequency = <DT_FREQ_K(32)>;
+			clocks = <&clk_rc32k>;
+			status = "okay";
+		};
+
+		clk_crystal: xtal: clk-crystal {
+			#clock-cells = <0>;
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(40)>;
+			status = "okay";
+		};
+
+		clk_wifipll: clk-wifipll {
+			#clock-cells = <1>;
+			compatible = "bflb,pll";
+			clocks = <&clk_crystal>;
+			top-frequency = <QCR373_WIFIPLL_TOP_FREQ>;
+			status = "okay";
+		};
+
+		clk_cpupll: clk-cpupll {
+			#clock-cells = <1>;
+			compatible = "bflb,pll";
+			clocks = <&clk_crystal>;
+			top-frequency = <QCR373_CPUPLL_TOP_FREQ>;
+			status = "okay";
+		};
+
+		clk_root: clk-root {
+			#clock-cells = <0>;
+			compatible = "bflb,root-clk";
+			clocks = <&clk_cpupll QCR373_AP_PLL_SEL_CPUPLL>;
+			divider = <1>;
+			status = "okay";
+		};
+
+		clk_bclk: clk-bclk {
+			#clock-cells = <0>;
+			compatible = "bflb,bclk";
+			divider = <4>;
+			status = "okay";
+		};
 	};
 
 	pinctrl: pin-controller {
@@ -42,6 +105,11 @@
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "zicsr", "zifencei";
 			i-cache-line-size = <64>;
 			d-cache-line-size = <64>;
+
+			qcr373_l1c: cache-controller {
+				compatible = "qcom,qcr373-l1c";
+				status = "disabled";
+			};
 
 			hlic: interrupt-controller {
 				compatible = "riscv,cpu-intc";
@@ -71,8 +139,27 @@
 		qcr373_clocks: clock-controller@20000000 {
 			compatible = "qcom,qcr373-clock-controller", "bflb,clock-controller";
 			reg = <0x20000000 DT_SIZE_K(4)>;
-			clocks = <&xtal>;
 			#clock-cells = <1>;
+			status = "okay";
+			clocks = <&clk_rc32m>, <&clk_crystal>,
+				 <&clk_rc32k>, <&clk_xtal32k>, <&clk_f32k>,
+				 <&clk_wifipll QCR373_PLL_SEL_TOP>,
+				 <&clk_cpupll QCR373_PLL_SEL_TOP>,
+				 <&clk_root>, <&clk_bclk>;
+			clock-names = "rc32m", "crystal",
+				      "rc32k", "xtal32k", "f32k",
+				      "wifipll_top",
+				      "cpupll_top",
+				      "root", "bclk";
+			qcom,efuse = <&efuse>;
+		};
+
+		qcr373_reset: reset-controller@20000540 {
+			compatible = "qcom,qcr373-reset";
+			reg = <0x20000540 0x8>, <0x24000020 0x4>;
+			reg-names = "glb", "wl";
+			#reset-cells = <1>;
+			status = "disabled";
 		};
 
 		mtimer: timer@18030000 {
@@ -179,6 +266,7 @@
 			compatible = "qcom,qcr373-adc";
 			reg = <0x2008f914 0x38>, <0x20002000 0x50>, <0x2008f90c 0x8>;
 			reg-names = "converter", "fifo", "common";
+			clocks = <&qcr373_clocks QCR373_CLK_ADC>;
 			qcom,efuse = <&efuse>;
 			qcom,converter-id = <0>;
 			#io-channel-cells = <1>;
@@ -191,6 +279,7 @@
 			compatible = "qcom,qcr373-adc";
 			reg = <0x2008f94c 0x30>, <0x20002000 0x50>, <0x2008f90c 0x8>;
 			reg-names = "converter", "fifo", "common";
+			clocks = <&qcr373_clocks QCR373_CLK_ADC>;
 			qcom,efuse = <&efuse>;
 			qcom,converter-id = <1>;
 			#io-channel-cells = <1>;
@@ -211,6 +300,13 @@
 			compatible = "bflb,uart";
 			reg = <0x20010000 0x100>;
 			interrupts = <47 1>;
+			status = "disabled";
+		};
+
+		uart1: serial@20011000 {
+			compatible = "bflb,uart";
+			reg = <0x20011000 0x100>;
+			interrupts = <48 1>;
 			status = "disabled";
 		};
 	};

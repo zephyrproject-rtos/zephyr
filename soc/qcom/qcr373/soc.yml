@@ -3,6 +3,4 @@
 
 socs:
 - name: qcr373
-  cpuclusters:
-  - name: ap
 vendor: qcom

@@ -1,0 +1,17 @@
+tests:
+  drivers.clock.qcr373.ap_xip:
+    tags:
+      - drivers
+      - clock_control
+    platform_allow:
+      - qcr373_evk/qcr373/ap
+    filter: CONFIG_XIP
+  drivers.clock.qcr373.ap_sram:
+    tags:
+      - drivers
+      - clock_control
+    platform_allow:
+      - qcr373_evk/qcr373/ap
+    extra_configs:
+      - CONFIG_XIP=n
+    filter: not CONFIG_XIP

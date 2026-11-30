@@ -14,6 +14,9 @@ properties:
   reg-names:
     required: true
 
+  clocks:
+    required: true
+
   qcom,efuse:
     type: phandle
     required: true

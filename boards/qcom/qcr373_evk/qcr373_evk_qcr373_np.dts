@@ -1,0 +1,61 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <qcom/qcr373.dtsi>
+#include <zephyr/dt-bindings/pinctrl/bflb-common-pinctrl.h>
+#include <zephyr/dt-bindings/pinctrl/qcr373-pinctrl.h>
+
+/ {
+	model = "Qualcomm QCR373 Evaluation Kit NP";
+	compatible = "qcom,qcr373-evk";
+
+	chosen {
+		zephyr,sram = &sram_np;
+		zephyr,console = &uart1;
+	};
+};
+
+/delete-node/ &sram0;
+
+&{/soc} {
+	sram_np: memory@a1050000 {
+		compatible = "mmio-sram";
+		reg = <0xa1050000 DT_SIZE_K(128)>;
+	};
+};
+
+&clk_root {
+	clocks = <&clk_wifipll QCR373_NP_PLL_SEL_WIFIPLL_DIV2>;
+};
+
+&clk_bclk {
+	divider = <2>;
+};
+
+&pinctrl {
+	uart1_default: uart1-default {
+		group-tx {
+			pinmux = <BFLB_PINMUX(20, uart1, tx, periph)>;
+			drive-strength = <1>;
+		};
+
+		group-rx {
+			pinmux = <BFLB_PINMUX(21, uart1, rx, periph)>;
+			bias-pull-up;
+			input-schmitt-enable;
+		};
+	};
+};
+
+&uart1 {
+	status = "okay";
+	current-speed = <115200>;
+
+	pinctrl-0 = <&uart1_default>;
+	pinctrl-1 = <&uart1_default>;
+	pinctrl-names = "default", "sleep";
+};

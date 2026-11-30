@@ -16,7 +16,13 @@
 
 #define SIZE	(4096)
 
-static ZTEST_BMEM uint8_t user_buffer[SIZE];
+#ifdef CONFIG_DCACHE_LINE_SIZE
+#define BUFFER_ALIGNMENT CONFIG_DCACHE_LINE_SIZE
+#else
+#define BUFFER_ALIGNMENT 1U
+#endif
+
+static ZTEST_BMEM uint8_t user_buffer[SIZE] __aligned(BUFFER_ALIGNMENT);
 
 /**
  * @brief Verify that the instruction-cache management API is callable and

@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.reset.qcr373:
+    harness: pytest
+    platform_allow: qcr373_evk/qcr373/ap
+    integration_platforms:
+      - qcr373_evk/qcr373/ap
+    timeout: 120
+    tags:
+      - drivers
+      - hwinfo
+      - reset

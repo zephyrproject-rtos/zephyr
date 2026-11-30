@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: qcr373_evk/qcr373/np
+name: QCR373 Evaluation Kit NP
+type: mcu
+arch: riscv
+ram: 128
+toolchain:
+  - zephyr
+supported:
+  - uart

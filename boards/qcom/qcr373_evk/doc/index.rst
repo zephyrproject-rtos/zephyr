@@ -6,8 +6,29 @@
 Overview
 ********
 
-The QCR373 Evaluation Kit supports running Zephyr on the RISC-V application processor.
-The default console is UART0 at 115200 baud.
+The QCR373 Evaluation Kit supports running Zephyr on the RISC-V application processor (AP)
+and network processor (NP). The AP console uses UART0. The NP console uses UART1 on GPIO20
+(TX) and GPIO21 (RX). Both consoles use 115200 baud.
+
+System Clock
+============
+
+During AP startup, Zephyr configures the PLLs, CPU and bus clocks from the
+devicetree clock graph before the NP starts.
+The AP uses the 638.976 MHz CPUPLL profile and divides the CPU clock by four for
+a BCLK of about 159.744 MHz. The shared UART clock is fixed to AP BCLK divided by four
+(about 39.936 MHz). The board selects RC32K for F32K.
+
+When Zephyr starts on the NP, it selects the WIFIPLL divided-by-two output.
+The NP CPU runs at 480 MHz, and a bus divider of two gives a BCLK of 240 MHz.
+Each core configures its machine timer to run at 1 MHz.
+
+The shared peripheral clock ID ``BFLB_CLKID_CLK_BCLK`` reports AP BCLK in either
+image. Use ``QCR373_CLK_NP_BCLK`` to query the NP bus clock.
+
+When the application runs from Flash, the clock driver switches the clock tree
+from internal SRAM and leaves Flash at a boot-compatible clock of 40 MHz or lower.
+The clock driver uses the boot firmware's Flash access timings.
 
 Supported Features
 ==================
@@ -17,11 +38,12 @@ Supported Features
 Building and Flashing
 *********************
 
-Build the :zephyr:code-sample:`hello_world` sample with the application processor target.
+The default ``qcr373_evk`` target runs Zephyr on the AP with 448 KiB of SRAM
+starting at ``0xa1000000``. The full target name is ``qcr373_evk/qcr373``.
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
-   :board: qcr373_evk/qcr373/ap
+   :board: qcr373_evk
    :goals: build
 
 Run ``west update hal_qualcomm`` to fetch the QConn tools. The build uses QConn Secure v1.3.9
@@ -106,6 +128,30 @@ building for another region. The board code reads the factory MAC address
 and oscillator and RC calibration trims from eFuse. It uses a fixed
 10 dBm RF power target for bring-up. Per-channel power calibration needs
 board validation.
+
+Building for both processors
+****************************
+
+Use ``qcr373_evk/qcr373/ap`` for the AP image when running an NP image. The AP
+target uses 320 KiB at ``0xa1000000``, and the NP target uses the next 128 KiB at
+``0xa1050000``. Build each application for its corresponding target.
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: qcr373_evk/qcr373/ap
+   :build-dir: ap
+   :goals: build
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: qcr373_evk/qcr373/np
+   :build-dir: np
+   :goals: build
+
+Use an AP bootloader or a debugger to load the NP ELF at ``0xa1050000`` and start the NP at
+the ELF entry point. The boot environment must give the NP access to the NP SRAM region
+and the UART1 registers, enable the crystal and WIFIPLL, and keep the shared UART clock and
+the UART1 gate enabled.
 
 ADC
 ***

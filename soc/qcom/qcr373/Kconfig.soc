@@ -8,5 +8,9 @@ config SOC_QCR373_AP
 	bool
 	select SOC_QCR373
 
+config SOC_QCR373_NP
+	bool
+	select SOC_QCR373
+
 config SOC
 	default "qcr373" if SOC_QCR373

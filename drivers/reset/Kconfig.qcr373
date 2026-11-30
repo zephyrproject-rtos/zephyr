@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config RESET_QCR373
+	bool "QCR373 reset controller"
+	default y
+	depends on SOC_QCR373_AP && DT_HAS_QCOM_QCR373_RESET_ENABLED
+	help
+	  Control QCR373 chip, core, peripheral, and radio resets from the AP.
