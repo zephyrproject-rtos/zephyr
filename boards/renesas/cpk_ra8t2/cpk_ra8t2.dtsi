@@ -1,0 +1,121 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "cpk_ra8t2-pinctrl.dtsi"
+
+/ {
+	compatible = "renesas,ra8t2", "renesas,ra8";
+	model = "Renesas CPK-RA8T2";
+
+	chosen {
+		zephyr,flash-controller = &mram_ctrl;
+	};
+
+	board_leds: leds {
+		compatible = "gpio-leds";
+		status = "disabled";
+
+		user_led: led-0 {
+			gpios = <&ioport1 10 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	board_buttons: buttons {
+		compatible = "gpio-keys";
+		status = "disabled";
+
+		user_button: button-0 {
+			gpios = <&ioport3 3 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		carrier_button: button-1 {
+			gpios = <&ioport9 3 GPIO_ACTIVE_LOW>;
+			zephyr,code = <INPUT_KEY_1>;
+		};
+	};
+
+	can_phy: can-phy {
+		compatible = "can-transceiver-gpio";
+		/* TCAN1057AV-Q1 silent mode is active high. */
+		standby-gpios = <&ioport9 10 GPIO_ACTIVE_HIGH>;
+		max-bitrate = <5000000>;
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+};
+
+&xtal {
+	clock-frequency = <DT_FREQ_M(24)>;
+	mosel = <0>;
+	status = "okay";
+};
+
+&subclk {
+	status = "okay";
+};
+
+&pll {
+	status = "okay";
+
+	pllp {
+		status = "okay";
+	};
+
+	pllq {
+		status = "okay";
+	};
+
+	pllr {
+		status = "okay";
+	};
+};
+
+&pll2 {
+	status = "okay";
+
+	pll2p {
+		status = "okay";
+	};
+
+	pll2q {
+		status = "okay";
+	};
+
+	pll2r {
+		status = "okay";
+	};
+};
+
+&sciclk {
+	status = "okay";
+};
+
+&canfd1 {
+	pinctrl-0 = <&canfd1_default>;
+	pinctrl-names = "default";
+	phys = <&can_phy>;
+	rx-max-filters = <16>;
+};
+
+&mdio0 {
+	pinctrl-0 = <&mdio0_default>;
+	pinctrl-names = "default";
+
+	/* The carrier's two YT8512H PHYs share the MDIO bus. */
+	eth_phy0: ethernet-phy@1 {
+		compatible = "ethernet-phy";
+		reg = <1>;
+		status = "disabled";
+	};
+
+	eth_phy1: ethernet-phy@2 {
+		compatible = "ethernet-phy";
+		reg = <2>;
+		status = "disabled";
+	};
+};
