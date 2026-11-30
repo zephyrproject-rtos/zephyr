@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig VHOST
+	bool "VHost (VIRTIO backend) controller drivers"
+	help
+	  Enable VHost controller drivers. A VHost controller provides the
+	  hypervisor-specific transport for implementing VIRTIO device
+	  backends that serve VIRTIO drivers running in guest virtual
+	  machines.
+
+if VHOST
+
+module = VHOST
+module-str = VHOST
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # VHOST
