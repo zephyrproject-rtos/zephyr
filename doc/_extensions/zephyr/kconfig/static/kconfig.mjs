@@ -242,6 +242,24 @@ function renderKconfigDefaults(parent, defaults, alt_defaults) {
 }
 
 /**
+ * Create a link that searches the options in a scope.
+ * @param {String} text Text of the link.
+ * @param {String} kind Kind of scope (path, menu or module).
+ * @param {String} value Value of the scope.
+ * @returns {Element} Link.
+ */
+function createScopeLink(text, kind, value) {
+    const query = { scopes: [{ kind: kind, value: value, exclude: false }], terms: [] };
+
+    const link = document.createElement('a');
+    link.href = '#!' + encodeURI(serializeQuery(query));
+    link.title = `Show the options of this ${kind}`;
+    link.textContent = text;
+
+    return link;
+}
+
+/**
  * Render a Kconfig entry.
  * @param {Object} entry Kconfig entry.
  */
@@ -313,21 +331,49 @@ function renderKconfigEntry(entry) {
     renderKconfigPropList(props, 'Ranges', entry.ranges, false);
     renderKconfigPropList(props, 'Choices', entry.choices, false);
 
-    /* symbol location with permalink */
-    const locationElement = document.createTextNode(`${entry.filename}:${entry.linenr}`);
-    locationElement.class = "pre";
+    /* symbol location, with the scope of each directory and a permalink to the file */
+    const locationElement = document.createDocumentFragment();
+    const directories = entry.filename.split('/');
+    const file = `${directories.pop()}:${entry.linenr}`;
 
-    let locationPermalink = getGithubLink(entry.filename, entry.linenr, "blob", zephyr_version);
-    if (locationPermalink) {
-        const locationPermalinkElement = document.createElement('a');
-        locationPermalinkElement.href = locationPermalink;
-        locationPermalinkElement.appendChild(locationElement);
-        renderKconfigPropLiteralElement(props, 'Location', locationPermalinkElement);
-    } else {
-        renderKconfigPropLiteralElement(props, 'Location', locationElement);
+    directories.forEach((directory, index) => {
+        const path = directories.slice(0, index + 1).join('/') + '/';
+        locationElement.append(createScopeLink(directory, 'path', path), '/');
+    });
+
+    let locationPermalink;
+    if (!entry.filename.startsWith('<module:')) {
+        locationPermalink = getGithubLink(entry.filename, entry.linenr, "blob", zephyr_version);
     }
 
-    renderKconfigPropLiteral(props, 'Menu path', entry.menupath);
+    if (locationPermalink) {
+        const locationPermalinkElement = document.createElement('a');
+        locationPermalinkElement.className = 'reference external';
+        locationPermalinkElement.href = locationPermalink;
+        locationPermalinkElement.textContent = file;
+        locationElement.append(locationPermalinkElement);
+    } else {
+        locationElement.append(file);
+    }
+
+    renderKconfigPropLiteralElement(props, 'Location', locationElement);
+
+    /* menu path, with the scope of each menu */
+    const menuPathElement = document.createDocumentFragment();
+    const menus = entry.menupath.split(' > ');
+
+    menuPathElement.append(menus.shift());
+    menus.forEach((menu, index) => {
+        const menuPath = menus.slice(0, index + 1).join(' > ');
+        menuPathElement.append(' > ', createScopeLink(menu, 'menu', menuPath));
+    });
+
+    renderKconfigPropLiteralElement(props, 'Menu path', menuPathElement);
+
+    if (entry.module) {
+        const moduleElement = createScopeLink(entry.module, 'module', entry.module);
+        renderKconfigPropLiteralElement(props, 'Module', moduleElement);
+    }
 
     return container;
 }
