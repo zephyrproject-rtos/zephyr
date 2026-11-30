@@ -3,5 +3,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+zephyr_include_directories(${ZEPHYR_BASE}/soc/infineon/common/include)
 add_subdirectory(${CONFIG_SOC_SERIES})
 zephyr_include_directories(${CMAKE_CURRENT_SOURCE_DIR}/common)
