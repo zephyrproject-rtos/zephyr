@@ -137,7 +137,7 @@ static void apply_volume(void)
 		LOG_ERR("codec volume set failed: %d", ret);
 	}
 
-	val.mute = cached_mute;
+	val.mute = cached_mute || cached_vcs_volume == 0U;
 	ret = audio_codec_set_property(codec_dev, AUDIO_PROPERTY_OUTPUT_MUTE,
 				       AUDIO_CHANNEL_ALL, val);
 	if (ret != 0) {
