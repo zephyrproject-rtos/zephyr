@@ -26,6 +26,7 @@ LOG_MODULE_REGISTER(uhc_dwc2, CONFIG_UHC_DRIVER_LOG_LEVEL);
 #define MAX_CHANNEL_DATA	(2U * MAX_CHANNELS)
 #define PERIODIC_FRAME_MASK	0x3FFFU
 #define PERIODIC_FRAME_HALF	0x2000U
+#define HALT_TIMEOUT_MS		10U
 
 enum uhc_dwc2_event {
 	/* A device has been connected to the port */
@@ -133,6 +134,11 @@ struct uhc_dwc2_channel {
 	uint8_t error_count;
 	/* Set while a halt was initiated to cancel the transfer. */
 	bool halt_cancel;
+	/* Systime, when a halt was initiated */
+	uint32_t halt_started_ms;
+	/* TODO: add description */
+	bool quarantined;
+	struct net_buf *quarantine_buf;
 	/* Used to save pending completion bits, while waiting channel to be halted. */
 	uint32_t hcint_cplt_pending;
 	/* Cached pointer to channel registers */
@@ -1488,7 +1494,7 @@ static uint32_t ch_handle_in_csplit(struct uhc_dwc2_channel *const ch, uint32_t 
 				 * Retrying Interrupt IN SSPLIT with DOPNG set
 				 * can leave the channel permanently enabled.
 				 *
-				 * TODO: Check, is we can move it to SSPLIT compeletely.
+				 * TODO: Review HCTSIZ restoration for all SPLIT retry paths.
 				 */
 				if (ch->xfer->type == USB_EP_TYPE_INTERRUPT &&
 				    USB_EP_DIR_IS_IN(ch->xfer->ep)) {
@@ -1994,6 +2000,52 @@ static inline void port_disable(const struct device *dev)
 	dwc2_set_power(base, false);
 }
 
+static bool cancellation_pending(struct uhc_dwc2_data *priv)
+{
+	for (uint32_t i = 0; i < priv->numhstchnl; i++) {
+		if (priv->ch[i].halt_cancel &&
+		    !priv->ch[i].quarantined) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void ch_reclaim_quarantined(const struct device *dev)
+{
+	struct uhc_dwc2_data *priv = uhc_get_private(dev);
+
+	for (uint32_t i = 0; i < priv->numhstchnl; i++) {
+		struct uhc_dwc2_channel *ch = &priv->ch[i];
+
+		if (!ch->quarantined) {
+			continue;
+		}
+
+		LOG_DBG("Reclaiming ch=%u, buf=%p, free_chs=%u",
+			ch->index, (void *)ch->quarantine_buf,
+			priv->free_chs);
+
+		/* Safe only after a successful full DWC2 core reset. */
+		if (ch->quarantine_buf != NULL) {
+			net_buf_unref(ch->quarantine_buf);
+			ch->quarantine_buf = NULL;
+		}
+
+		ch->quarantined = false;
+		ch->halt_cancel = false;
+		ch->xfer = NULL;
+		ch->data = NULL;
+		ch->hcint_cplt_pending = 0;
+
+		priv->free_chs++;
+
+		LOG_DBG("Reclaimed ch=%u, free_chs=%u",
+			ch->index, priv->free_chs);
+	}
+}
+
 static inline int soft_reset(const struct device *dev)
 {
 	const struct uhc_dwc2_config *const config = dev->config;
@@ -2010,6 +2062,9 @@ static inline int soft_reset(const struct device *dev)
 		LOG_ERR("Failed to perform soft reset: %d", ret);
 		return ret;
 	}
+
+	/* Reclaim */
+	ch_reclaim_quarantined(dev);
 
 	/* Re-config after reset */
 	dwc2_core_init_gahbcfg(dev);
@@ -2033,6 +2088,10 @@ static int ch_claim(const struct device *const dev,
 	 */
 	for (uint8_t idx = 0; idx < priv->numhstchnl; idx++) {
 		struct uhc_dwc2_channel *const cand = &priv->ch[idx];
+
+		if (cand->quarantined) {
+			continue;
+		}
 
 		if (cand->xfer == NULL) {
 			if (ch == NULL) {
@@ -2260,6 +2319,95 @@ static void ch_release(const struct device *dev, struct uhc_dwc2_channel *const 
 }
 
 /*
+ * Handle channels that have exceeded the halt timeout.
+ *
+ * Quarantine channels that remain enabled, otherwise release them.
+ *
+ * Must be called with the internal lock (uhc_lock_internal()) held.
+ */
+static void halt_timeout(const struct device *dev)
+{
+	const struct uhc_dwc2_config *const config = dev->config;
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
+
+	for (uint32_t i = 0; i < priv->numhstchnl; i++) {
+		struct uhc_dwc2_channel *ch = &priv->ch[i];
+		uint32_t hcchar;
+
+		if (!ch->halt_cancel || ch->quarantined) {
+			continue;
+		}
+
+		if ((uint32_t)(k_uptime_get_32() - ch->halt_started_ms) <
+		    HALT_TIMEOUT_MS) {
+			continue;
+		}
+
+		config->irq_disable_func(dev);
+
+		hcchar = sys_read32((mem_addr_t)&ch->regs->hcchar);
+
+		if (!(hcchar & USB_DWC2_HCCHAR_CHENA)) {
+			struct uhc_transfer *xfer = ch->xfer;
+
+			atomic_set(&ch->events, 0);
+			k_event_clear(&priv->events,
+				BIT(UHC_DWC2_EVENT_PORT_PEND_CHANNEL + i));
+
+			ch_release(dev, ch);
+			config->irq_enable_func(dev);
+
+			if (xfer != NULL) {
+				uhc_xfer_return(dev, xfer, -ECONNRESET);
+			}
+			continue;
+		}
+
+		struct uhc_transfer *xfer = ch->xfer;
+
+		/*
+		 * Retain a reference to the transfer buffer because the
+		 * channel remains enabled and DMA may still access it
+		 * even after the transfer is returned.
+		 */
+		if (xfer != NULL && xfer->buf != NULL) {
+			ch->quarantine_buf = net_buf_ref(xfer->buf);
+		}
+
+		ch->quarantined = true;
+		ch->split_scheduled = false;
+
+		if (ch->data != NULL) {
+			ch->data->scheduled_frame = 0;
+			ch->data->periodic_initialized = false;
+			ch->data->periodic_start_pending = false;
+		}
+
+		sys_write32(0, (mem_addr_t)&ch->regs->hcintmsk);
+		sys_clear_bits((mem_addr_t)&base->haintmsk, BIT(i));
+
+		atomic_set(&ch->events, 0);
+		k_event_clear(&priv->events,
+			BIT(UHC_DWC2_EVENT_PORT_PEND_CHANNEL + i));
+
+		ch->xfer = NULL;
+		ch->data = NULL;
+
+		config->irq_enable_func(dev);
+
+		LOG_WRN("Halt complete IRQ timeout (%u ms)", HALT_TIMEOUT_MS);
+		LOG_WRN("ch=%u quarantined, HCCHAR=%08x, free_chs=%u",
+			i, hcchar, priv->free_chs);
+
+		/* No need to increase the free_chs, as the channel is not available */
+		if (xfer != NULL) {
+			uhc_xfer_return(dev, xfer, -ECONNRESET);
+		}
+	}
+}
+
+/*
  * Initiate halting an enabled channel to cancel its transfer.
  *
  * Returns true if a halt was started and the CHHLTD interrupt is expected, or
@@ -2290,6 +2438,7 @@ static bool ch_halt_initiate(struct uhc_dwc2_channel *const ch)
 	}
 
 	ch->halt_cancel = true;
+	ch->halt_started_ms = k_uptime_get_32();
 
 	hcchar |= USB_DWC2_HCCHAR_CHENA | USB_DWC2_HCCHAR_CHDIS;
 	sys_write32(hcchar, (mem_addr_t)&ch->regs->hcchar);
@@ -2500,7 +2649,7 @@ static void port_sof(const struct device *dev)
 	for (uint8_t idx = 0; idx < priv->numhstchnl; idx++) {
 		struct uhc_dwc2_channel *const ch = &priv->ch[idx];
 
-		if (ch->xfer == NULL || ch->data == NULL) {
+		if (ch->xfer == NULL || ch->data == NULL || ch->halt_cancel) {
 			continue;
 		}
 
@@ -3225,10 +3374,13 @@ static void uhc_dwc2_thread(void *arg0, void *arg1, void *arg2)
 	uint32_t event_mask;
 
 	while (true) {
-		event_mask = k_event_wait_safe(&priv->events, UINT32_MAX, false, K_FOREVER);
+		k_timeout_t timeout = cancellation_pending(priv) ?
+				K_MSEC(1) : K_FOREVER;
+
+		event_mask = k_event_wait_safe(&priv->events,
+					UINT32_MAX, false, timeout);
 
 		uhc_lock_internal(dev, K_FOREVER);
-
 		/* Handle port events */
 		port_handle_events(dev, event_mask);
 
@@ -3243,6 +3395,9 @@ static void uhc_dwc2_thread(void *arg0, void *arg1, void *arg2)
 		if (event_mask & BIT(UHC_DWC2_EVENT_DEQUEUE)) {
 			dequeue_cancelled(dev);
 		}
+
+		/* Check if channel under halt is long enough */
+		halt_timeout(dev);
 
 		/* Check if a new transfer can be started */
 		submit_pending(dev);
