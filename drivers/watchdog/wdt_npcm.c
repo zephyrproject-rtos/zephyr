@@ -34,6 +34,9 @@
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
 
+#include <soc_dt.h>
+#include <soc_miwu.h>
+
 #include "wdt_npcm_registers.h"
 
 LOG_MODULE_REGISTER(wdt_npcm, CONFIG_WDT_LOG_LEVEL);
@@ -100,6 +103,8 @@ static const struct wdt_npcm_prescaler wdt_npcm_prescalers[] = {
 struct wdt_npcm_config {
 	struct twd_reg *base;
 	mm_reg_t scfg_base;
+	/* MIWU wake-up input of the T0OUT event */
+	struct npcm_wui t0out;
 };
 
 struct wdt_npcm_data {
@@ -113,7 +118,27 @@ struct wdt_npcm_data {
 	uint32_t timeout;
 	/* Indicate whether a watchdog timeout is installed */
 	bool timeout_installed;
+#ifdef CONFIG_NPCM_MIWU
+	/* MIWU callback of the T0OUT event */
+	struct miwu_callback t0out_cb;
+#endif
 };
+
+/*
+ * T0OUT is wired to the MIWU and to the NVIC. With the MIWU driver, the MIWU
+ * owns the NVIC interrupt and reports T0OUT through a callback; without it,
+ * this driver takes the NVIC interrupt directly.
+ */
+static void wdt_npcm_t0out_irq_disable(const struct device *dev)
+{
+	const struct wdt_npcm_config *config = dev->config;
+
+	if (IS_ENABLED(CONFIG_NPCM_MIWU)) {
+		npcm_miwu_irq_disable(&config->t0out);
+	} else {
+		irq_disable(DT_INST_IRQN(0));
+	}
+}
 
 static int wdt_npcm_t0_reload(const struct device *dev)
 {
@@ -190,8 +215,13 @@ static void wdt_npcm_t0out_irq_arm(const struct device *dev)
 	struct twd_reg *const inst = config->base;
 
 	(void)inst->t0csr;
-	NVIC_ClearPendingIRQ(DT_INST_IRQN(0));
-	irq_enable(DT_INST_IRQN(0));
+	if (IS_ENABLED(CONFIG_NPCM_MIWU)) {
+		(void)npcm_miwu_irq_get_and_clear_pending(&config->t0out);
+		npcm_miwu_irq_enable(&config->t0out);
+	} else {
+		NVIC_ClearPendingIRQ(DT_INST_IRQN(0));
+		irq_enable(DT_INST_IRQN(0));
+	}
 }
 
 static int wdt_npcm_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
@@ -318,7 +348,7 @@ static int wdt_npcm_disable(const struct device *dev)
 	struct twd_reg *const inst = config->base;
 
 	data->timeout_installed = false;
-	irq_disable(DT_INST_IRQN(0));
+	wdt_npcm_t0out_irq_disable(dev);
 
 	/* Stop the T0OUT event */
 	inst->t0csr = inst->t0csr & ~BIT(NPCM_T0CSR_T0EN);
@@ -395,12 +425,21 @@ static void wdt_npcm_t0out_isr(const struct device *dev)
 	 * T0OUT is periodic: report the timeout once, the SoC is reset after
 	 * the remaining watchdog delay cycles.
 	 */
-	irq_disable(DT_INST_IRQN(0));
+	wdt_npcm_t0out_irq_disable(dev);
 
 	if (data->cb != NULL) {
 		data->cb(dev, 0);
 	}
 }
+
+#ifdef CONFIG_NPCM_MIWU
+static void wdt_npcm_t0out_miwu_isr(const struct device *dev, struct npcm_wui *wui)
+{
+	ARG_UNUSED(wui);
+
+	wdt_npcm_t0out_isr(dev);
+}
+#endif
 
 static DEVICE_API(wdt, wdt_npcm_driver_api) = {
 	.setup = wdt_npcm_setup,
@@ -413,6 +452,10 @@ static int wdt_npcm_init(const struct device *dev)
 {
 	const struct wdt_npcm_config *config = dev->config;
 	struct twd_reg *const inst = config->base;
+#ifdef CONFIG_NPCM_MIWU
+	struct wdt_npcm_data *const data = dev->data;
+	int ret;
+#endif
 
 	if (IS_ENABLED(CONFIG_WDT_DISABLE_AT_BOOT)) {
 		wdt_npcm_disable(dev);
@@ -428,8 +471,23 @@ static int wdt_npcm_init(const struct device *dev)
 	/* Disable early touch functionality */
 	inst->t0csr = inst->t0csr | BIT(NPCM_T0CSR_WDRST_STS) | BIT(NPCM_T0CSR_TESDIS);
 
+#ifdef CONFIG_NPCM_MIWU
+	/* T0OUT is a rising edge on its MIWU wake-up input */
+	ret = npcm_miwu_interrupt_configure(&config->t0out, NPCM_MIWU_MODE_EDGE,
+					    NPCM_MIWU_TRIG_HIGH);
+	if (ret != 0) {
+		return ret;
+	}
+
+	npcm_miwu_init_dev_callback(&data->t0out_cb, &config->t0out, wdt_npcm_t0out_miwu_isr, dev);
+	ret = npcm_miwu_manage_callback(&data->t0out_cb, true);
+	if (ret != 0) {
+		return ret;
+	}
+#else
 	IRQ_CONNECT(DT_INST_IRQN(0), DT_INST_IRQ(0, priority), wdt_npcm_t0out_isr,
 		    DEVICE_DT_INST_GET(0), 0);
+#endif
 
 	return 0;
 }
@@ -437,6 +495,7 @@ static int wdt_npcm_init(const struct device *dev)
 static const struct wdt_npcm_config wdt_npcm_cfg_0 = {
 	.base = (struct twd_reg *)DT_INST_REG_ADDR(0),
 	.scfg_base = DT_REG_ADDR(DT_INST_PHANDLE(0, nuvoton_scfg)),
+	.t0out = NPCM_DT_WUI_ITEM_BY_NAME(0, t0_out),
 };
 
 static struct wdt_npcm_data wdt_npcm_data_0;
