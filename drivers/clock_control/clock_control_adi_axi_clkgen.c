@@ -6,6 +6,8 @@
  * Based on the no-OS reference driver by Analog Devices.
  */
 
+#include <stdlib.h>
+
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/sys_io.h>
