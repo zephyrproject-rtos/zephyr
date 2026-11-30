@@ -20,6 +20,7 @@
 #define BFLB_PINMUX_FUN_INST_irtx  0x000c
 #define BFLB_PINMUX_FUN_INST_pwm0  0x0010
 #define BFLB_PINMUX_FUN_INST_pwm1  0x0030
+#define BFLB_PINMUX_FUN_INST_jtag_ap 0x001a
 #define BFLB_PINMUX_FUN_INST_clock_out0 0x001f
 
 #define BFLB_PINMUX_SIGNAL_rts 0x00
@@ -39,6 +40,7 @@
 #define BFLB_PINMUX_SIGNAL_ch2  0x00
 #define BFLB_PINMUX_SIGNAL_ch3  0x00
 #define BFLB_PINMUX_SIGNAL_gpio 0x00
+#define BFLB_PINMUX_SIGNAL_jtag 0x00
 
 /* Analog pad configuration: pin number, analog mode, and function 10. */
 #define QCR373_PINMUX_ANALOG(pin) (((pin) << 22) | (3U << 16) | (10U << 8))

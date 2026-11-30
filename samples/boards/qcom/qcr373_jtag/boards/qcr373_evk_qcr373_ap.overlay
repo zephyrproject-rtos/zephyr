@@ -1,0 +1,34 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/bflb-common-pinctrl.h>
+#include <zephyr/dt-bindings/pinctrl/qcr373-pinctrl.h>
+
+/ {
+	zephyr,user {
+		use-efuse-jtag;
+		/* EF_SW_USAGE_0 offset from the eFuse base and bits <msb lsb>. */
+		jtag-cfg-offset = <0x5c>;
+		jtag-cfg-bits = <10 9>;
+	};
+
+	swj_port: swj-port {
+		compatible = "swj-connector";
+		pinctrl-0 = <&jtag_default>;
+		pinctrl-names = "default";
+	};
+};
+
+&pinctrl {
+	jtag_default: jtag-default {
+		group-jtag {
+			pinmux = <BFLB_PINMUX(0, jtag_ap, jtag, periph)>,
+				 <BFLB_PINMUX(1, jtag_ap, jtag, periph)>,
+				 <BFLB_PINMUX(2, jtag_ap, jtag, periph)>,
+				 <BFLB_PINMUX(3, jtag_ap, jtag, periph)>;
+			input-schmitt-enable;
+		};
+	};
+};

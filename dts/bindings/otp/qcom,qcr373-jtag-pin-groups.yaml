@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: QCR373 JTAG pin groups selected by the eFuse jtag_cfg field
+
+compatible: "qcom,qcr373-jtag-pin-groups"
+
+include: base.yaml
+
+child-binding:
+  description: GPIO pins for one nonzero jtag_cfg value
+
+  properties:
+    pins:
+      type: array
+      required: true
+      min-len: 4
+      max-len: 4
+      description: GPIO pin numbers in the order defined by the SoC

@@ -110,3 +110,9 @@ or 16 bits. The voltage conversion uses a nominal 1.8 V full-scale input.
 The stream sample prints volts and indexes channels in ``io-channels`` order.
 For the FIFO triggers, the driver buffers four scans by default and schedules
 each scan 50 ms after the previous one completes.
+
+JTAG
+****
+
+The :zephyr:code-sample:`qcr373-jtag` sample routes JTAG to GPIO0–3 and verifies
+debug access to the AP core through OpenOCD.

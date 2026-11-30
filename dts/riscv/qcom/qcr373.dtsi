@@ -84,6 +84,22 @@
 		efuse: efuse@2000c000 {
 			compatible = "syscon";
 			reg = <0x2000c000 0x804>;
+
+			jtag-pin-groups {
+				compatible = "qcom,qcr373-jtag-pin-groups";
+
+				jtag_cfg_1: jtag-cfg-1 {
+					pins = <4 5 6 7>;
+				};
+
+				jtag_cfg_2: jtag-cfg-2 {
+					pins = <32 29 30 31>;
+				};
+
+				jtag_cfg_3: jtag-cfg-3 {
+					pins = <44 45 46 47>;
+				};
+			};
 		};
 
 		core_id: core-id@f0000000 {
