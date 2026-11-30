@@ -350,6 +350,129 @@ ZTEST(flash_driver, test_flash_erase)
 	zassert_not_equal(expected[0], erase_value, "These values shall be different");
 }
 
+static void check_area(off_t offset, size_t len, const uint8_t *data, uint8_t value)
+{
+	uint8_t read_buf[EXPECTED_SIZE];
+	size_t chunk;
+	int rc;
+
+	for (size_t pos = 0; pos < len; pos += chunk) {
+		chunk = MIN(len - pos, sizeof(read_buf));
+		rc = flash_read(flash_dev, offset + pos, read_buf, chunk);
+		zassert_equal(rc, 0, "Cannot read flash at 0x%lx", (long)(offset + pos));
+
+		for (size_t i = 0; i < chunk; i++) {
+			uint8_t want = (data != NULL) ? data[pos + i] : value;
+
+			zassert_equal(read_buf[i], want,
+				      "Mismatch at 0x%lx: read 0x%02x, expected 0x%02x",
+				      (long)(offset + pos + i), read_buf[i], want);
+		}
+	}
+}
+
+/*
+ * Check that [offset, offset + len) can be erased within the test area: it must end on an
+ * erase page boundary, so that the test also skips on devices with non-uniform page layouts.
+ */
+static bool erase_range_usable(off_t offset, size_t len)
+{
+	struct flash_pages_info info;
+	off_t end = offset + len;
+
+	if (end > TEST_AREA_MAX) {
+		return false;
+	}
+
+	if (flash_get_page_info_by_offs(flash_dev, end, &info) != 0) {
+		/* No page at the end: only valid at the end of the device */
+		return end == TEST_AREA_MAX;
+	}
+
+	return info.start_offset == end;
+}
+
+/* Half of the smallest common program page size (256 B) */
+#define UNALIGNED_WRITE_OFFSET 128
+
+ZTEST(flash_driver, test_flash_write_unaligned_page_cross)
+{
+	const struct flash_parameters *fparams = flash_get_parameters(flash_dev);
+	const off_t start = page_info.start_offset;
+	const off_t write_offset = start + UNALIGNED_WRITE_OFFSET;
+	const size_t area = 2 * UNALIGNED_WRITE_OFFSET + EXPECTED_SIZE;
+	const size_t erase_len = ROUND_UP(area, page_info.size);
+	int rc;
+
+	if (!IS_ENABLED(CONFIG_FLASH_HAS_EXPLICIT_ERASE) || !ebw_required ||
+	    !flash_params_erase_value_readable(fparams)) {
+		ztest_test_skip();
+	}
+
+	if ((write_offset % fparams->write_block_size) != 0) {
+		TC_PRINT("Write offset not aligned to the write block size\n");
+		ztest_test_skip();
+	}
+
+	if (!erase_range_usable(start, erase_len)) {
+		TC_PRINT("Test area too small\n");
+		ztest_test_skip();
+	}
+
+	rc = flash_erase(flash_dev, start, erase_len);
+	zassert_equal(rc, 0, "Cannot erase flash");
+
+	/*
+	 * Write a buffer that starts in the middle of a 256 B program page and spans at
+	 * least one page boundary.
+	 */
+	rc = flash_write(flash_dev, write_offset, expected, EXPECTED_SIZE);
+	zassert_equal(rc, 0, "Cannot write to flash");
+
+	check_area(start, UNALIGNED_WRITE_OFFSET, NULL, fparams->erase_value);
+	check_area(write_offset, EXPECTED_SIZE, expected, 0);
+	check_area(write_offset + EXPECTED_SIZE, UNALIGNED_WRITE_OFFSET, NULL,
+		   fparams->erase_value);
+}
+
+ZTEST(flash_driver, test_flash_erase_large_unaligned)
+{
+	const struct flash_parameters *fparams = flash_get_parameters(flash_dev);
+	const off_t start = page_info.start_offset;
+	/* Large enough to let drivers use their block erase commands */
+	const size_t erase_len = ROUND_UP(KB(64), page_info.size);
+	const uint8_t pattern = 0xaa;
+	struct flash_pages_info next_page;
+	int rc;
+
+	if (!IS_ENABLED(CONFIG_FLASH_HAS_EXPLICIT_ERASE) || !ebw_required ||
+	    !flash_params_erase_value_readable(fparams) || (pattern == fparams->erase_value)) {
+		ztest_test_skip();
+	}
+
+	if (!erase_range_usable(start, erase_len) ||
+	    (flash_get_page_info_by_offs(flash_dev, start + erase_len, &next_page) != 0) ||
+	    !erase_range_usable(start, erase_len + next_page.size)) {
+		TC_PRINT("Test area too small\n");
+		ztest_test_skip();
+	}
+
+	rc = flash_flatten(flash_dev, start, erase_len + next_page.size);
+	zassert_equal(rc, 0, "Cannot erase flash");
+	rc = flash_fill(flash_dev, pattern, start, erase_len + next_page.size);
+	zassert_equal(rc, 0, "Cannot fill flash");
+
+	/*
+	 * The start offset is only aligned to the erase page size; the requested range
+	 * must be erased and the following page left untouched.
+	 */
+	rc = flash_erase(flash_dev, start, erase_len);
+	zassert_equal(rc, 0, "Cannot erase flash");
+
+	check_area(start, erase_len, NULL, fparams->erase_value);
+	check_area(start + erase_len, next_page.size, NULL, pattern);
+}
+
 #ifdef CONFIG_TEST_FLASH_WRITE_FROM_ISR
 static int isr_write_rc;
 
