@@ -217,6 +217,18 @@ void arm_gic_eoi(unsigned int irq)
 
 	/* set to inactive */
 	sys_write32(irq, GICC_EOIR);
+
+	/*
+	 * Force the posted GICC_EOIR write to complete before the next
+	 * interrupt is acknowledged by reading back a CPU interface
+	 * register. On a posted-write interconnect the priority drop can
+	 * otherwise still be in flight when the handler returns, leaving the
+	 * next same- or lower-priority interrupt masked by the stale running
+	 * priority; that interrupt is then never delivered and shows up as a
+	 * lost or spurious interrupt. GICC_RPR is read-only and side-effect
+	 * free.
+	 */
+	(void)sys_read32(GICC_RPR);
 }
 
 void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff,
