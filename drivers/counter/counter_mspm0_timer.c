@@ -10,6 +10,7 @@
 #include <zephyr/drivers/counter.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
+#include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -70,6 +71,19 @@ struct mspm0_gptimer_counter_regs {
 	uint32_t reserved0;
 	volatile uint32_t cc_01[2];
 	volatile uint32_t cc_23[2];
+	volatile uint32_t cc_45[2];
+	uint32_t reserved1[2];
+	volatile uint32_t ccctl_01[2];
+	volatile uint32_t ccctl_23[2];
+	volatile uint32_t ccctl_45[2];
+	uint32_t reserved2[2];
+	volatile uint32_t octl_01[2];
+	volatile uint32_t octl_23[2];
+	uint32_t reserved3[4];
+	volatile uint32_t ccact_01[2];
+	volatile uint32_t ccact_23[2];
+	volatile uint32_t ifctl_01[2];
+	volatile uint32_t ifctl_23[2];
 };
 
 struct mspm0_gptimer_regs {
@@ -107,6 +121,8 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, clkdiv) == 0x1000U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, cpu_int) == 0x1020U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, commonregs) == 0x1100U);
 BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, counterregs) == 0x1800U);
+BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ccctl_01) == 0x30U);
+BUILD_ASSERT(offsetof(struct mspm0_gptimer_counter_regs, ifctl_01) == 0x80U);
 
 /*
  * GPTIMER bit-field constants — TRM Chapter 34.
@@ -137,9 +153,39 @@ BUILD_ASSERT(offsetof(struct mspm0_gptimer_regs, counterregs) == 0x1800U);
 /* CPU_INT interrupt bits (IMASK / MIS / ICLR) */
 #define GPTIMER_CPU_INT_IMASK_L_SET 0x00000002U
 
+/* CCCTL_01/23: capture mode and capture condition */
+#define GPTIMER_CCCTL_01_COC_CAPTURE 0x00020000U
+
 #endif /* !CONFIG_HAS_MSPM0_SDK */
 /* CCU0..CCU3: computed, no single TRM constant covers all channels */
 #define GPTIMER_CPU_INT_CCU_MASK(ch) BIT(8U + (ch))
+
+#ifdef CONFIG_COUNTER_CAPTURE
+static inline uint32_t mspm0_timer_read_cc(struct mspm0_gptimer_regs *base, uint8_t chan)
+{
+	return (chan < 2U) ? base->counterregs.cc_01[chan] : base->counterregs.cc_23[chan - 2U];
+}
+
+static inline void mspm0_timer_write_ccctl(struct mspm0_gptimer_regs *base, uint8_t chan,
+					   uint32_t val)
+{
+	if (chan < 2U) {
+		base->counterregs.ccctl_01[chan] = val;
+	} else {
+		base->counterregs.ccctl_23[chan - 2U] = val;
+	}
+}
+
+static inline void mspm0_timer_write_ifctl(struct mspm0_gptimer_regs *base, uint8_t chan,
+					   uint32_t val)
+{
+	if (chan < 2U) {
+		base->counterregs.ifctl_01[chan] = val;
+	} else {
+		base->counterregs.ifctl_23[chan - 2U] = val;
+	}
+}
+#endif /* CONFIG_COUNTER_CAPTURE */
 
 static inline void mspm0_timer_write_cc(struct mspm0_gptimer_regs *base, uint8_t chan, uint32_t val)
 {
@@ -174,6 +220,12 @@ static uint32_t mspm0_ticks_sub(uint32_t val, uint32_t old, uint32_t top)
 struct counter_mspm0_ch_data {
 	counter_alarm_callback_t callback;
 	void *user_data;
+#ifdef CONFIG_COUNTER_CAPTURE
+	counter_capture_cb_t capture_cb;
+	void *capture_user_data;
+	counter_capture_flags_t capture_flags;
+	bool capture_enabled;
+#endif
 };
 
 struct counter_mspm0_data {
@@ -189,6 +241,7 @@ struct counter_mspm0_data {
 struct counter_mspm0_config {
 	struct counter_config_info counter_info;
 	struct mspm0_gptimer_regs *base;
+	const struct pinctrl_dev_config *pincfg;
 	const struct device *clock_dev;
 	const struct mspm0_sys_clock clock_subsys;
 	uint32_t clk_sel;
@@ -342,6 +395,12 @@ static int counter_mspm0_set_alarm(const struct device *dev,
 		return -EBUSY;
 	}
 
+#ifdef CONFIG_COUNTER_CAPTURE
+	if (data->ch[chan_id].capture_cb != NULL) {
+		return -EBUSY;
+	}
+#endif
+
 	data->ch[chan_id].callback = alarm_cfg->callback;
 	data->ch[chan_id].user_data = alarm_cfg->user_data;
 
@@ -435,6 +494,107 @@ static uint32_t counter_mspm0_get_guard_period(const struct device *dev, uint32_
 	return ((const struct counter_mspm0_data *)dev->data)->guard_period;
 }
 
+#ifdef CONFIG_COUNTER_CAPTURE
+static int counter_mspm0_capture_configure(const struct device *dev, uint8_t chan_id,
+					   counter_capture_flags_t flags, counter_capture_cb_t cb,
+					   void *user_data)
+{
+	const struct counter_mspm0_config *config = dev->config;
+	struct counter_mspm0_data *data = dev->data;
+	struct counter_mspm0_ch_data *ch = &data->ch[chan_id];
+	unsigned int key;
+	int ret = 0;
+
+	if (chan_id >= config->counter_info.channels || cb == NULL) {
+		return -EINVAL;
+	}
+
+	if ((flags & ~(COUNTER_CAPTURE_BOTH_EDGES | COUNTER_CAPTURE_SINGLE_SHOT)) != 0U ||
+	    (flags & COUNTER_CAPTURE_BOTH_EDGES) == 0U) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+
+	if (ch->callback != NULL || ch->capture_enabled) {
+		ret = -EBUSY;
+	} else {
+		ch->capture_cb = cb;
+		ch->capture_user_data = user_data;
+		ch->capture_flags = flags;
+	}
+
+	irq_unlock(key);
+
+	return ret;
+}
+
+static int counter_mspm0_enable_capture(const struct device *dev, uint8_t chan_id)
+{
+	const struct counter_mspm0_config *config = dev->config;
+	struct counter_mspm0_data *data = dev->data;
+	struct counter_mspm0_ch_data *ch = &data->ch[chan_id];
+	struct mspm0_gptimer_regs *base = config->base;
+	/* CCOND encodes rising as 1, falling as 2, either as 3, as the flags do */
+	uint32_t ccond = ch->capture_flags & COUNTER_CAPTURE_BOTH_EDGES;
+	unsigned int key;
+	int ret = 0;
+
+	if (chan_id >= config->counter_info.channels) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+
+	if (ch->capture_cb == NULL) {
+		ret = -EINVAL;
+	} else if (ch->capture_enabled) {
+		ret = -EBUSY;
+	} else {
+		/* Capture the counter value of the selected channel pin */
+		mspm0_timer_write_ifctl(base, chan_id, 0U);
+		mspm0_timer_write_ccctl(base, chan_id,
+					GPTIMER_CCCTL_01_COC_CAPTURE | ccond);
+		/* CCPD bit cleared makes the CCP pin an input */
+		base->commonregs.ccpd &= ~BIT(chan_id);
+		base->cpu_int.iclr = GPTIMER_CPU_INT_CCU_MASK(chan_id);
+		base->cpu_int.imask |= GPTIMER_CPU_INT_CCU_MASK(chan_id);
+		ch->capture_enabled = true;
+	}
+
+	irq_unlock(key);
+
+	return ret;
+}
+
+static int counter_mspm0_disable_capture(const struct device *dev, uint8_t chan_id)
+{
+	const struct counter_mspm0_config *config = dev->config;
+	struct counter_mspm0_data *data = dev->data;
+	struct counter_mspm0_ch_data *ch = &data->ch[chan_id];
+	struct mspm0_gptimer_regs *base = config->base;
+	unsigned int key;
+
+	if (chan_id >= config->counter_info.channels) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+
+	base->cpu_int.imask &= ~GPTIMER_CPU_INT_CCU_MASK(chan_id);
+	mspm0_timer_write_ccctl(base, chan_id, 0U);
+	base->cpu_int.iclr = GPTIMER_CPU_INT_CCU_MASK(chan_id);
+	ch->capture_enabled = false;
+	ch->capture_cb = NULL;
+	ch->capture_user_data = NULL;
+	ch->capture_flags = 0U;
+
+	irq_unlock(key);
+
+	return 0;
+}
+#endif /* CONFIG_COUNTER_CAPTURE */
+
 static int counter_mspm0_init(const struct device *dev)
 {
 	const struct counter_mspm0_config *config = dev->config;
@@ -453,6 +613,11 @@ static int counter_mspm0_init(const struct device *dev)
 				     &clock_rate);
 	if (ret != 0) {
 		LOG_ERR("clk get rate err %d", ret);
+		return ret;
+	}
+
+	ret = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
+	if (ret < 0 && ret != -ENOENT) {
 		return ret;
 	}
 
@@ -515,7 +680,31 @@ static DEVICE_API(counter, mspm0_counter_api) = {
 	.cancel_alarm = counter_mspm0_cancel_alarm,
 	.set_guard_period = counter_mspm0_set_guard_period,
 	.get_guard_period = counter_mspm0_get_guard_period,
+#ifdef CONFIG_COUNTER_CAPTURE
+	.capture_configure = counter_mspm0_capture_configure,
+	.enable_capture = counter_mspm0_enable_capture,
+	.disable_capture = counter_mspm0_disable_capture,
+#endif
 };
+
+#ifdef CONFIG_COUNTER_CAPTURE
+static void counter_mspm0_capture_isr(const struct device *dev, uint8_t chan_id)
+{
+	const struct counter_mspm0_config *config = dev->config;
+	struct counter_mspm0_data *data = dev->data;
+	struct counter_mspm0_ch_data *ch = &data->ch[chan_id];
+	counter_capture_cb_t cb = ch->capture_cb;
+	void *user_data = ch->capture_user_data;
+	counter_capture_flags_t flags = ch->capture_flags;
+	uint32_t ticks = mspm0_timer_read_cc(config->base, chan_id);
+
+	if ((flags & COUNTER_CAPTURE_SINGLE_SHOT) != 0U) {
+		counter_mspm0_disable_capture(dev, chan_id);
+	}
+
+	cb(dev, chan_id, flags, ticks, user_data);
+}
+#endif /* CONFIG_COUNTER_CAPTURE */
 
 static void counter_mspm0_isr(void *arg)
 {
@@ -544,6 +733,14 @@ static void counter_mspm0_isr(void *arg)
 
 	for (int i = 0; i < config->counter_info.channels; i++) {
 		bool hw = !!(mis & GPTIMER_CPU_INT_CCU_MASK(i));
+#ifdef CONFIG_COUNTER_CAPTURE
+		if (data->ch[i].capture_enabled) {
+			if (hw) {
+				counter_mspm0_capture_isr(dev, i);
+			}
+			continue;
+		}
+#endif
 		bool sw = !!(atomic_and(&data->cc_int_pending, ~BIT(i)) & BIT(i));
 
 		if (!hw && !sw) {
@@ -578,10 +775,12 @@ static void counter_mspm0_isr(void *arg)
 		     "channels exceeds hardware maximum of 4");				\
 	static struct counter_mspm0_data counter_mspm0_data_ ## n;			\
 	PM_DEVICE_DT_INST_DEFINE(n, counter_mspm0_pm_action);				\
+	PINCTRL_DT_INST_DEFINE(n);							\
 	MSPM0_COUNTER_IRQ_REGISTER(n)							\
 											\
 	static const struct counter_mspm0_config counter_mspm0_config_ ## n = {		\
 		.base = (struct mspm0_gptimer_regs *)DT_REG_ADDR(DT_INST_PARENT(n)),	\
+		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),				\
 		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR_BY_IDX(			\
 						DT_INST_PARENT(n), 0)),			\
 		.clock_subsys = {							\
