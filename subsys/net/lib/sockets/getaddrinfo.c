@@ -570,8 +570,10 @@ static inline int z_vrfy_z_zsock_getaddrinfo_internal(const char *host,
 				       struct zsock_addrinfo *res)
 {
 	struct zsock_addrinfo hints_copy;
+	struct zsock_addrinfo *ai_arr = NULL;
 	char *host_copy = NULL, *service_copy = NULL;
 	uint32_t ret;
+	int n = 0;
 
 	if (hints) {
 		K_OOPS(k_usermode_from_copy(&hints_copy, (void *)hints,
@@ -595,10 +597,31 @@ static inline int z_vrfy_z_zsock_getaddrinfo_internal(const char *host,
 		}
 	}
 
+	ai_arr = k_calloc(AI_ARR_MAX, sizeof(*ai_arr));
+	if (ai_arr == NULL) {
+		ret = DNS_EAI_MEMORY;
+		goto out;
+	}
+
 	ret = z_impl_z_zsock_getaddrinfo_internal(host_copy, service_copy,
-						 hints ? &hints_copy : NULL,
-						 (struct zsock_addrinfo *)res);
+						  hints ? &hints_copy : NULL, ai_arr);
+	if (ret != 0) {
+		goto out;
+	}
+
+	for (struct zsock_addrinfo *ai = ai_arr; ai != NULL; ai = ai->ai_next) {
+		n++;
+	}
+
+	for (int i = 0; i < n; i++) {
+		ai_arr[i].ai_addr = net_sad(&res[i]._ai_addr);
+		ai_arr[i].ai_canonname = res[i]._ai_canonname;
+		ai_arr[i].ai_next = (i + 1 < n) ? &res[i + 1] : NULL;
+	}
+
+	K_OOPS(k_usermode_to_copy(res, ai_arr, n * sizeof(ai_arr[0])));
 out:
+	k_free(ai_arr);
 	k_free(service_copy);
 	k_free(host_copy);
 
