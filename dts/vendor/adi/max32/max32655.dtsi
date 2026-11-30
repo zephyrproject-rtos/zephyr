@@ -120,6 +120,7 @@
 		i2s0: i2s0@40060000 {
 			compatible = "adi,max32-i2s";
 			reg = <0x40060000 0x1000>;
+			clocks = <&gcr ADI_MAX32_CLOCK_BUS1 23>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			/*
