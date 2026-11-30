@@ -13,6 +13,15 @@ tests:
   drivers.pwm.loopback:
     extra_args:
       - platform:am62l_evm/am62l3/a53:SNIPPET=ti-io-exp
+  drivers.pwm.loopback.capture_multiple:
+    platform_allow:
+      - nucleo_c5a3zg
+    depends_on:
+      - pwm
+      - dma
+    extra_configs:
+      - CONFIG_DMA=y
+      - CONFIG_PWM_CAPTURE_WITH_DMA=y
   drivers.pwm.s32k5xxcvb_s32k566_ftm.loopback:
     extra_args: DTC_OVERLAY_FILE="boards/s32k5xxcvb_s32k566_ftm.overlay"
     platform_allow:
