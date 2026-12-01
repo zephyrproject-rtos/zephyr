@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config VIDEO_LIBAVC_ENC
+	bool "libavc software H.264 encoder"
+	default y
+	depends on DT_HAS_ZEPHYR_VIDEO_LIBAVC_ENC_ENABLED
+	depends on VIDEO_ENCODER_H264
+	depends on ZEPHYR_LIBAVC_MODULE
+	select LIBAVC
+	select LIBAVC_ENCODER
+	select VIDEO_SW_M2M
+	help
+	  Enable a software H.264 encoder based on the libavc library. It
+	  produces Constrained Baseline or Main streams from YUV420, NV12,
+	  UYVY or YUYV frames, the first three without copying them, and runs
+	  on any platform with enough heap, including native_sim and QEMU.
+	  The encoder memory is allocated with malloc() when the stream
+	  starts, so CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE must fit the largest
+	  stream, for example about 1.4 MiB for 320x240. Encoding runs in the
+	  thread calling video_enqueue() and needs about 22 KiB of stack;
+	  stopping the stream frees the encoder and needs a few KiB as well.
