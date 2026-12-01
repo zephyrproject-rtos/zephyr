@@ -2470,6 +2470,47 @@ static inline int net_ipv6_pe_del_filter(struct net_in6_addr *addr)
 }
 #endif /* CONFIG_NET_IPV6_PE */
 
+/**
+ * @brief Turn the use of known-local ULA prefixes in address selection on
+ *        or off.
+ *
+ * @details The known-local ULA prefixes of @rfc{10076} are learned from Router
+ * Advertisements and interface addresses, and they are preferred over global
+ * addresses in address selection. They are used by default, this turns their
+ * use off and back on at runtime. The prefixes are learned also while their
+ * use is off.
+ *
+ * @param enable True to use the known-local ULA prefixes, false to not use
+ *        them.
+ *
+ * @return 0 if ok, -ENOTSUP if the support is not enabled.
+ */
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)
+int net_ipv6_addr_sel_known_local_enable(bool enable);
+#else
+static inline int net_ipv6_addr_sel_known_local_enable(bool enable)
+{
+	ARG_UNUSED(enable);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
+
+/**
+ * @brief Check whether known-local ULA prefixes are used in address selection.
+ *
+ * @return True if the known-local ULA prefixes of @rfc{10076} are used, false
+ *         otherwise.
+ */
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)
+bool net_ipv6_addr_sel_known_local_is_enabled(void);
+#else
+static inline bool net_ipv6_addr_sel_known_local_is_enabled(void)
+{
+	return false;
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
+
 #ifdef __cplusplus
 }
 #endif
