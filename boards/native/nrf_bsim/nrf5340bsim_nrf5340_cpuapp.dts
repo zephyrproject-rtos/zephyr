@@ -32,7 +32,6 @@
 		/delete-property/ pwm-2;
 		/delete-property/ pwm-3;
 		/delete-property/ pdm-0;
-		/delete-property/ i2s-0;
 		/delete-property/ qdec-0;
 		/delete-property/ qdec-1;
 	};
