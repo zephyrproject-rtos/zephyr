@@ -108,6 +108,31 @@
 		};
 	};
 
+	ospi1_default: ospi1_default {
+		group0 {
+			/* IS25WX octal NOR flash */
+			pinmux = <PIN_P5_5__OSPI1_SCLK_C>,
+				 <PIN_P5_7__OSPI1_SS0_C>;
+			drive-strength = <12>;
+			slew-rate = "fast";
+		};
+
+		group1 {
+			pinmux = <PIN_P9_5__OSPI1_D0_C>,
+				 <PIN_P9_6__OSPI1_D1_C>,
+				 <PIN_P9_7__OSPI1_D2_C>,
+				 <PIN_P10_0__OSPI1_D3_C>,
+				 <PIN_P10_1__OSPI1_D4_C>,
+				 <PIN_P10_2__OSPI1_D5_C>,
+				 <PIN_P10_3__OSPI1_D6_C>,
+				 <PIN_P10_4__OSPI1_D7_C>,
+				 <PIN_P10_7__OSPI1_RXDS0_C>;
+			input-enable;
+			drive-strength = <12>;
+			slew-rate = "fast";
+		};
+	};
+
 	spi3_default: spi3_default {
 		group0 {
 			pinmux = <PIN_P12_4__SPI3_MISO_A>;
@@ -167,6 +192,11 @@
 				 <PIN_P15_4__LPGPIO>;
 			input-enable;
 			bias-pull-up;
+		};
+
+		group1 {
+			/* OSPI1 flash reset, pulled up on the board */
+			pinmux = <PIN_P15_7__LPGPIO>;
 		};
 	};
 
