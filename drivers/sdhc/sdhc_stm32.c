@@ -797,44 +797,47 @@ static void sdhc_stm32_read_fifo_block(SDMMC_TypeDef *instance, uint8_t **p_buf)
 	*p_buf = buf;
 }
 
-static void sdhc_stm32_write_fifo_block(SDMMC_TypeDef *instance, const uint8_t **p_buf)
+/*
+ * Send data by polling, as RM0486 Rev 4 describes for a transmit FIFO handled
+ * by software: "wait until the FIFO is half empty (TXFIFOHE flag), write data
+ * to the FIFO until FIFO is full (TXFIFOF = 1), or last data has been
+ * written", then wait for DATAEND.
+ *
+ * Writing a fixed half-FIFO chunk per TXFIFOHE does not work on every SDMMC
+ * version: at BUSSPEED = 0 "the DPSM stays in the Wait_S state until FIFO is
+ * full (TXFIFOF = 1), or the number indicated by DATALENGTH". With the
+ * 256-word FIFO of STM32N6, eight words per TXFIFOHE stop just above half
+ * full, and a transfer longer than half the FIFO never starts. Filling the
+ * FIFO until TXFIFOF does not depend on the FIFO depth.
+ *
+ * len must be a multiple of 4 (block transfers). Returns 0 once DATAEND or
+ * an error flag is set (the caller checks which), -ETIMEDOUT if neither
+ * happens within timeout_ms.
+ */
+static int sdhc_stm32_poll_tx(SDMMC_TypeDef *instance, const uint8_t *buf, size_t len,
+			      uint32_t timeout_ms)
 {
-	__ASSERT_NO_MSG(p_buf != NULL);
-	__ASSERT_NO_MSG(*p_buf != NULL);
+	int64_t deadline = k_uptime_get() + timeout_ms;
+	size_t pos = 0U;
 
-	uint32_t data;
-	const uint8_t *buf = *p_buf;
+	__ASSERT_NO_MSG((len % sizeof(uint32_t)) == 0U);
 
-	for (uint32_t count = 0U; count < (SDMMC_HALFFIFOBYTES / sizeof(uint32_t)); count++) {
-		data = UNALIGNED_GET((const uint32_t *)buf);
-		SDMMC_WriteFIFO(instance, &data);
-		buf += 4;
+	while (!__SDMMC_GET_FLAG(instance, SDMMC_WAIT_TX_FLAGS)) {
+		if ((pos < len) && __SDMMC_GET_FLAG(instance, SDMMC_FLAG_TXFIFOHE)) {
+			while ((pos < len) && !__SDMMC_GET_FLAG(instance, SDMMC_FLAG_TXFIFOF)) {
+				uint32_t data = UNALIGNED_GET((const uint32_t *)&buf[pos]);
+
+				SDMMC_WriteFIFO(instance, &data);
+				pos += sizeof(data);
+			}
+			continue;
+		}
+		if (k_uptime_get() > deadline) {
+			return -ETIMEDOUT;
+		}
+		k_yield();
 	}
-	*p_buf = buf;
-}
 
-static int sdhc_stm32_poll_write_transfer(SDMMC_TypeDef *instance, const uint8_t **tempbuff,
-					  uint32_t *dataremaining, uint32_t timeout,
-					  struct sdhc_stm32_data *data)
-{
-	int ret;
-
-	ret = WAIT_FOR(__SDMMC_GET_FLAG(instance, SDMMC_WAIT_TX_FLAGS), timeout * USEC_PER_MSEC, ({
-				if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_TXFIFOHE) &&
-				    (*dataremaining >= SDMMC_HALFFIFOBYTES)) {
-					/* Write data to SDMMC Tx FIFO */
-					sdhc_stm32_write_fifo_block(instance, tempbuff);
-					*dataremaining -= SDMMC_HALFFIFOBYTES;
-				}
-				k_yield();
-		       }));
-
-	if (ret == 0) {
-		/* Clear all the static flags */
-		__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
-		data->error_code |= SDMMC_ERROR_TIMEOUT;
-		return -ETIMEDOUT;
-	}
 	return 0;
 }
 
@@ -866,7 +869,6 @@ static int sdhc_stm32_rw_blocks_poll(struct sdhc_stm32_data *dev_data, struct sd
 	int res;
 	SDMMC_DataInitTypeDef config = {0};
 	uint32_t errorstate;
-	uint32_t dataremaining;
 
 	if (p_data == NULL) {
 		dev_data->error_code |= SDMMC_ERROR_INVALID_PARAMETER;
@@ -899,20 +901,16 @@ static int sdhc_stm32_rw_blocks_poll(struct sdhc_stm32_data *dev_data, struct sd
 	}
 
 	/* Poll on SDMMC flags */
-	dataremaining = config.DataLength;
 	if (is_write) {
-		const uint8_t *tempbuff = p_data;
-
-		res = sdhc_stm32_poll_write_transfer(instance, &tempbuff, &dataremaining, timeout,
-						     dev_data);
+		res = sdhc_stm32_poll_tx(instance, p_data, config.DataLength, timeout);
 	} else {
-		res = sdhc_stm32_poll_rx(instance, p_data, dataremaining, timeout);
-		if (res != 0) {
-			dev_data->error_code |= SDMMC_ERROR_TIMEOUT;
-		}
+		res = sdhc_stm32_poll_rx(instance, p_data, config.DataLength, timeout);
 	}
 	if (res != 0) {
-		if (!is_write) {
+		dev_data->error_code |= SDMMC_ERROR_TIMEOUT;
+		if (is_write) {
+			__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
+		} else {
 			/* Abort, and stop a card still sending a multiple-block read */
 			(void)sdhc_stm32_reset_data_path(dev_data, instance, number_of_blocks > 1U);
 		}
