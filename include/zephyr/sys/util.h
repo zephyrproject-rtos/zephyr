@@ -1105,6 +1105,47 @@ static ALWAYS_INLINE uint64_t sys_lcm_s(int64_t a, int64_t b)
 	})
 
 /**
+ * @brief Wait for an expression to return true until a timepoint
+ *
+ * Behaves like WAIT_FOR(), except that the wait ends at an absolute
+ * timepoint instead of after a relative timeout. This suits deadlines that
+ * are calculated in one place and waited on in another, for example a
+ * device startup time recorded when power is applied.
+ *
+ * @p expr is always evaluated at least once, even if @p timepoint has
+ * already expired, and is evaluated one final time if @p timepoint expires
+ * while it is being evaluated.
+ *
+ * Expiry is checked against the system tick, so the wait has a resolution
+ * of one tick. Use WAIT_FOR() to wait for shorter periods.
+ *
+ * @param expr Truth expression upon which to poll, e.g.: XYZREG & XYZREG_EN
+ * @param timepoint Timepoint to stop waiting at, from sys_timepoint_calc()
+ * @param delay_stmt Delay statement to perform each poll iteration
+ *                   e.g.: NULL, k_yield(), k_msleep(1) or k_busy_wait(1)
+ *
+ * @return expr As a boolean return, if false then @p timepoint has expired.
+ *
+ * @see WAIT_FOR()
+ * @see sys_timepoint_calc()
+ */
+#define WAIT_FOR_TIMEPOINT(expr, timepoint, delay_stmt)                                            \
+	({                                                                                         \
+		k_timepoint_t _wft_end = (timepoint);                                              \
+		bool _wft_ret;                                                                     \
+		do {                                                                               \
+			bool _wft_expired = sys_timepoint_expired(_wft_end);                       \
+			_wft_ret = (expr);                                                         \
+			if (_wft_ret || _wft_expired) {                                            \
+				break;                                                             \
+			}                                                                          \
+			({ delay_stmt; });                                                         \
+			Z_SPIN_DELAY(10);                                                          \
+		} while (true);                                                                    \
+		(_wft_ret);                                                                        \
+	})
+
+/**
  * @brief Define symbol as static unless we are building with ZTEST.
  *
  * Define the annotated symbol (function or variable) as static (private to the translation unit),
