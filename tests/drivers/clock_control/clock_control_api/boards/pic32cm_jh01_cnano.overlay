@@ -8,8 +8,8 @@
 		compatible = "microchip,pic32cm-jh-mclkperiph";
 		#clock-cells = <1>;
 
-		sercom1 {
-			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_APBC_SERCOM1>;
+		sercom3 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_APBC_SERCOM3>;
 			mclk-en = <1>;
 		};
 	};
@@ -22,6 +22,18 @@
 			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_SERCOM3_CORE>;
 			gclkperiph-src = "gclk0";
 			gclkperiph-en = <1>;
+		};
+	};
+
+	gclkgen: gclkgen {
+		compatible = "microchip,pic32cm-jh-gclkgen";
+
+		gclkgen3 {
+			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN3>;
+			gclkgen-div-factor = <1>;
+			gclkgen-run-in-standby-en = <1>;
+			gclkgen-src = "osc48m";
+			gclkgen-en = <1>;
 		};
 	};
 };

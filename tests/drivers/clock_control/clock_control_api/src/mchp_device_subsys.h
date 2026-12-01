@@ -51,6 +51,15 @@ static const struct device_subsys_data subsys_data[] = {
 #endif /* CONFIG_SOC_FAMILY_MICROCHIP_SAM_D5X_E5X */
 
 #if defined CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH
+#if defined(CONFIG_BOARD_PIC32CM_JH01_CNANO)
+	/* cnano: SERCOM1 is the console UART and XOSC/XOSC32K crystals do not
+	 * start up, so test the internal OSC32K and a spare GCLK generator instead.
+	 */
+	{.subsys = (void *)CLOCK_MCHP_MCLKPERIPH_ID_APBC_SERCOM3},
+	{.subsys = (void *)CLOCK_MCHP_GCLKPERIPH_ID_SERCOM3_CORE},
+	{.subsys = (void *)CLOCK_MCHP_GCLKGEN_ID_GEN3},
+	{.subsys = (void *)CLOCK_MCHP_OSC32K_ID_OSC32K}
+#else
 	{.subsys = (void *)CLOCK_MCHP_MCLKPERIPH_ID_APBC_SERCOM1},
 	{.subsys = (void *)CLOCK_MCHP_GCLKPERIPH_ID_SERCOM3_CORE},
 	{
@@ -58,8 +67,9 @@ static const struct device_subsys_data subsys_data[] = {
 		.startup_us = XOSC_STARTUP_US,
 	},
 	{.subsys = (void *)CLOCK_MCHP_XOSC32K_ID_XOSC1K}
-#endif /* CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH */
+#endif /* CONFIG_BOARD_PIC32CM_JH01_CNANO */
 
+#endif /* CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH */
 #if defined CONFIG_SOC_FAMILY_MICROCHIP_PIC32CZ_CA
 	{.subsys = (void *)CLOCK_MCHP_MCLKPERIPH_ID_SERCOM3},
 	{.subsys = (void *)CLOCK_MCHP_GCLKPERIPH_ID_SERCOM4_CORE},
