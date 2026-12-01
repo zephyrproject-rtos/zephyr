@@ -9,6 +9,7 @@
 LOG_MODULE_REGISTER(net_ipv6_addr_sel, CONFIG_NET_IPV6_LOG_LEVEL);
 
 #include <errno.h>
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_log.h>
@@ -724,6 +725,16 @@ void net_ipv4_addr_sel_policy(const struct net_in_addr *addr,
 
 	net_ipv6_addr_create_v4_mapped(addr, &mapped);
 	net_ipv6_addr_sel_policy(&mapped, precedence, label);
+}
+
+void net_ipv6_addr_sel_policy_foreach(net_ipv6_addr_sel_policy_cb_t cb, void *user_data)
+{
+	ARRAY_FOR_EACH_PTR(policy_table, entry) {
+		struct net_in6_addr prefix;
+
+		memcpy(prefix.s6_addr, entry->prefix, sizeof(prefix.s6_addr));
+		cb(&prefix, entry->len, entry->precedence, entry->label, user_data);
+	}
 }
 
 uint8_t net_ipv4_addr_sel_scope(const struct net_in_addr *addr)
