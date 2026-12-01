@@ -1992,9 +1992,10 @@ fail:
 	if (response_type == COAP_TYPE_ACK) {
 		/* This is piggybacked ACK,
 		 * no need to wait for lifetime to expire, all data is already transferred
-		 * and acknowledged
+		 * and acknowledged. The slot stays reserved while another thread
+		 * runs its callback.
 		 */
-		reset_internal_request(internal_req);
+		cancel_internal_request(internal_req);
 	} else {
 		release_internal_request(internal_req);
 	}
