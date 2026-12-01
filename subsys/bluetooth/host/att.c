@@ -2781,8 +2781,26 @@ static uint8_t att_error_rsp(struct bt_att_chan *chan, struct net_buf *buf)
 		 */
 		k_work_cancel_delayable(&chan->timeout_work);
 
-		chan->req->retrying = true;
-		return 0;
+		/* Starting the security procedure can block on an HCI command.
+		 * A request cancelled meanwhile has left the cancel placeholder,
+		 * which this error response completes like any response to a
+		 * cancelled request. One completed meanwhile, for example by a
+		 * detach of the bearer, leaves nothing to do.
+		 */
+		bt_dev_lock();
+		if (chan->req == NULL) {
+			bt_dev_unlock();
+
+			return 0;
+		}
+
+		if (chan->req != &cancel) {
+			chan->req->retrying = true;
+			bt_dev_unlock();
+
+			return 0;
+		}
+		bt_dev_unlock();
 	}
 #endif /* CONFIG_BT_ATT_RETRY_ON_SEC_ERR */
 
