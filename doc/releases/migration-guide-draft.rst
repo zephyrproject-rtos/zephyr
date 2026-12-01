@@ -1162,6 +1162,14 @@ WiFi
 Other subsystems
 ****************
 
+Modbus
+======
+
+* ``CONFIG_MODBUS_WORKQUEUE`` and ``CONFIG_MODBUS_STACK_SIZE`` have been replaced by
+  :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE` and
+  :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
+  workqueue template. Update application configuration files to use the new options.
+
 Shell
 =====
 
