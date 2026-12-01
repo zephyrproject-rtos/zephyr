@@ -24,6 +24,7 @@
 #define ZEPHYR_INCLUDE_MODBUS_INTERNAL_H_
 
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/dedicated_workq.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/modbus/modbus.h>
 
@@ -175,17 +176,7 @@ int modbus_iface_get_by_ctx(const struct modbus_context *ctx);
  */
 void modbus_tx_adu(struct modbus_context *ctx);
 
-/**
- * @brief Submit received ADU processing to the Modbus work queue.
- *
- * Uses the dedicated work queue if CONFIG_MODBUS_WORKQUEUE is enabled,
- * the system work queue otherwise.
- *
- * @param work       Work item to submit
- *
- * @retval           Value as returned by k_work_submit_to_queue().
- */
-int modbus_work_submit(struct k_work *work);
+K_DEDICATED_WORK_QUEUE_DECLARE(modbus, MODBUS);
 
 /**
  * @brief Send ADU and wait certain time for response.
