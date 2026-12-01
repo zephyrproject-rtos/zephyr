@@ -24,14 +24,50 @@ The following flash encryption modes are available:
    Recommended for manufacturing and production to prevent physical readout of encrypted flash
    contents. When release mode is selected..
 
-With flash encryption enabled, the following types of data are encrypted by default:
-
-* Bootloader area
-* Application area
-* Storage area
+With flash encryption enabled, the bootloader partition and every ``status = "okay"`` sibling
+of ``boot_partition`` in the flash devicetree (image slots, scratch, storage, and any other
+enabled flash partitions under the same parent) are encrypted by default.
 
 For more details, check `ESP32 Flash Encryption`_ and the Hardware Flash
 Encryption section of your board's documentation (:ref:`boards-espressif`).
+
+What the sample does
+********************
+
+The sample exercises the Espressif flash driver under hardware flash encryption
+using the ``storage_partition``. Board overlays set ``write-block-size = <32>``
+(required for encrypted writes). Sysbuild applies the same overlay to MCUboot.
+
+After a short aligned encrypt/decrypt demo, it runs unaligned write and erase
+cases and verifies that data outside the operation window is preserved.
+
+Write cases (sector-relative, including spans across a sector boundary):
+
+* Head — write from sector start with a non-sector-aligned length
+* Middle — write entirely inside a sector
+* Tail — write ending at sector end from an unaligned start
+* Cross-sector — write spanning the end of one sector into the next
+
+Erase cases:
+
+* Preserve tail — erase from sector start
+* Preserve head — erase through sector end
+* Preserve head and tail — erase a middle window
+* Cross-sector — erase spanning two sectors
+* Cross-sector with middle — erase that also covers a full interior sector
+  (encrypted ``0xFF`` refill path)
+
+For each unaligned case the log prints ``address`` / ``length``, then one
+contiguous dump that includes a short preserved head and/or tail around the
+operation window when present. The dump shows:
+
+* plaintext (expected bytes)
+* ciphertext (``esp_flash_read``, no decrypt)
+* decrypted readback (``flash_read``)
+
+Log lines label which dump bytes are the preserved head, the operation window,
+and the preserved tail. Each case ends with ``PASS`` or an error; the sample
+finishes with ``flash encryption sample: all tests passed`` on success.
 
 Software Requirements
 *********************
@@ -44,10 +80,9 @@ The following Python modules are required when building flash encryption sample:
 Setup
 *****
 
-This sample code isn't enough to enable flash encryption as it only consists on displaying
-encrypted/decrypted data. It requires MCUBoot bootloader previously configured to enable the
-feature. Follow the Hardware Flash Encryption section of your board's documentation
-(:ref:`boards-espressif`) prior to running this sample.
+This sample does not enable flash encryption by itself. Build with MCUboot and
+Espressif flash-encryption sysbuild options as described in the Hardware Flash
+Encryption section of your board's documentation (:ref:`boards-espressif`).
 
 .. warning::
   When enabling the Flash Encryption, user can encrypt the content either using a device
@@ -71,8 +106,25 @@ Make sure you have your board connected over USB port.
 
 .. code-block:: console
 
-   west build -b esp32_devkitc/esp32/procpu samples/boards/espressif/flash_encryption
+   west build -b esp32_devkitc/esp32/procpu samples/boards/espressif/flash_encryption --sysbuild \
+     -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y \
+     -DSB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT=y
    west flash
+
+Twister configurations in :file:`tests.yaml` cover release and virtual eFuse
+builds. Virtual eFuse scenarios set
+``SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL`` and
+``SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH`` so hardware
+runs do not burn eFuses. Some SoCs need extra options so MCUboot fits the
+default boot partition:
+
+* ``sample.boards.espressif.flash_encryption.sysbuild.release.ecdsa`` and
+  ``sample.boards.espressif.flash_encryption.sysbuild.virtual.ecdsa`` select
+  ECDSA-P256 on ESP32-C5 (and ESP32-S31 for the virtual case).
+* ``sample.boards.espressif.flash_encryption.sysbuild.virtual.p4`` selects
+  ECDSA-P256 and trims MCUboot logging (``mcuboot_CONFIG_LOG=n``,
+  ``mcuboot_CONFIG_PRINTK=n``, and
+  ``mcuboot_CONFIG_ESP_HAL_EARLY_LOG_LEVEL=1``) on ESP32-P4.
 
 Sample Output
 =============
@@ -86,25 +138,33 @@ port at ``/dev/ttyUSB0``:
 
    $ west espressif monitor
 
-The sample code writes a known buffer into the storage area defined in DTS file.
-Then, it dumps 32-bytes of the same memory area in plaintext mode. The content is encrypted, meaning
-that a reading attack to the off-chip memory is safe. Last step is to perform the
-memory reading using proper spi_flash call, which decrypts the content as expected.
+The first case programs 32 aligned bytes in ``storage_partition`` and prints
+plaintext, ciphertext, and decrypted readback so ciphertext does not match the
+plaintext pattern while ``flash_read`` restores it. Later cases log unaligned
+write/erase windows (with surrounding bytes) and ``PASS`` when verification
+succeeds.
 
 .. code-block:: console
 
-   *** Booting Zephyr OS build v2.7.99-2729-geb08584393d6  ***
-   [00:00:00.453,000] <inf> flash_encryption: Found flash controller FLASH_CTRL.
-
-   [00:00:00.453,000] <inf> flash_encryption: BUFFER CONTENT
-                                           00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f |........ ........
-                                           10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f |........ ........
-   [00:00:00.482,000] <inf> flash_encryption: FLASH RAW DATA (Encrypted)
-                                           9a 06 93 76 12 cb 0f 7e  ec c5 12 6f 64 db d1 ff |...v...~ ...od...
-                                           08 e6 be 0c cd 06 6d ad  7d 55 3d 57 bf b7 be 0a |......m. }U=W....
-   [00:00:00.482,000] <inf> flash_encryption: FLASH DECRYPTED DATA
-                                           00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f |........ ........
-                                           10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f |........ ........
+   *** Booting Zephyr OS ***
+   [00:00:00.000,000] <inf> flash_encryption: --------
+   [00:00:00.000,000] <inf> flash_encryption: aligned write: program 32 aligned bytes, show encrypt vs decrypt
+   [00:00:00.000,000] <inf> flash_encryption: aligned write: address=0x3b0000 length=32
+   [00:00:00.000,000] <inf> flash_encryption: aligned write: plaintext
+                                            00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f |........ ........
+                                            10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f |........ ........
+   [00:00:00.000,000] <inf> flash_encryption: aligned write: ciphertext (raw flash)
+                                            9a 06 93 76 12 cb 0f 7e  ec c5 12 6f 64 db d1 ff |...v...~ ...od...
+                                            08 e6 be 0c cd 06 6d ad  7d 55 3d 57 bf b7 be 0a |......m. }U=W....
+   [00:00:00.000,000] <inf> flash_encryption: aligned write: decrypted readback
+                                            00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f |........ ........
+                                            10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f |........ ........
+   ...
+   [00:00:00.000,000] <inf> flash_encryption: write unaligned middle: PASS
+   ...
+   [00:00:00.000,000] <inf> flash_encryption: erase preserve head and tail: PASS
+   ...
+   [00:00:00.000,000] <inf> flash_encryption: flash encryption sample: all tests passed
 
 
 .. _ESP32 Flash Encryption:

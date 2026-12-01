@@ -14,9 +14,24 @@ tests:
     build_only: true
     platform_allow:
       - esp32s3_devkitc/esp32s3/procpu
-      - esp32c5_devkitc/esp32c5/hpcore
     integration_platforms:
       - esp32s3_devkitc/esp32s3/procpu
+    tags:
+      - esp32
+      - mcuboot
+    extra_args:
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE=y
+
+  # FE + RSA exceeds the default boot partition for some boards;
+  # Using ECDSA reduces the size of the bootloader so it helps to
+  # fit the boot partition.
+  sample.boards.espressif.flash_encryption.sysbuild.release.ecdsa:
+    sysbuild: true
+    build_only: true
+    platform_allow:
+      - esp32c5_devkitc/esp32c5/hpcore
+    integration_platforms:
       - esp32c5_devkitc/esp32c5/hpcore
     tags:
       - esp32
@@ -24,6 +39,7 @@ tests:
     extra_args:
       - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y
       - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_RELEASE=y
+      - SB_CONFIG_BOOT_SIGNATURE_TYPE_ECDSA_P256=y
 
   sample.boards.espressif.flash_encryption.sysbuild.virtual:
     sysbuild: true
@@ -33,15 +49,11 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
-      - esp32c5_devkitc/esp32c5/hpcore
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32c61_devkitc
       - esp32h2_devkitm
-      - esp32p4x_function_ev_board/esp32p4/hpcore
-      - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32s3_devkitc/esp32s3/procpu
-      - esp32c5_devkitc/esp32c5/hpcore
     tags:
       - esp32
       - mcuboot
@@ -51,19 +63,117 @@ tests:
       - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL=y
       - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH=y
     harness: console
-    harness_config:
+    harness_config: &fe_virtual_harness
       type: multi_line
       ordered: true
       regex:
         # Path A: first-boot encrypt -> reset -> app (left alts).
         # Path B: FE already enabled under --flash-before (right alts).
         - "Checking flash encryption|Loading virtual efuse blocks from flash"
-        - "Generating new flash encryption key|Using pre-loaded flash encryption key|flash encryption is enabled \\("
+        - "Generating new flash encryption key|Using pre-loaded flash encryption key|enabled \\("
         - "Encrypting bootloader|Booting Zephyr OS"
-        - "Bootloader encrypted successfully|WRITE BUFFER CONTENT"
+        - "Bootloader encrypted successfully|aligned write: plaintext"
         - "Flash encryption completed|00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f"
         - "Resetting with flash encryption enabled|10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f"
-        - "flash encryption is enabled \\(|FLASH RAW DATA \\(Encrypted\\)"
-        - "FLASH DECRYPTED DATA"
+        - "flash encryption is enabled \\(|aligned write: ciphertext \\(raw flash\\)"
+        - "aligned write: decrypted readback"
         - "00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f"
         - "10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f"
+        - "write unaligned head: address="
+        - "write unaligned head: PASS"
+        - "write unaligned middle: address="
+        - "write unaligned middle: PASS"
+        - "write unaligned tail: address="
+        - "write unaligned tail: PASS"
+        - "write unaligned cross-sector: address="
+        - "write unaligned cross-sector: PASS"
+        - "erase preserve tail: address="
+        - "erase preserve tail: PASS"
+        - "erase preserve head: address="
+        - "erase preserve head: PASS"
+        - "erase preserve head and tail: address="
+        - "erase preserve head and tail: PASS"
+        - "erase cross-sector: address="
+        - "erase cross-sector: PASS"
+        - "erase cross-sector with middle: address="
+        - "erase cross-sector with middle: PASS"
+        - "flash encryption sample: all tests passed"
+
+  # FE + RSA exceeds the default boot partition for some boards;
+  # Using ECDSA reduces the size of the bootloader so it helps to
+  # fit the boot partition.
+  # Shared Path A/B harness still applies.
+  sample.boards.espressif.flash_encryption.sysbuild.virtual.ecdsa:
+    sysbuild: true
+    timeout: 600
+    platform_allow:
+      - esp32c5_devkitc/esp32c5/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    integration_platforms:
+      - esp32c5_devkitc/esp32c5/hpcore
+    tags:
+      - esp32
+      - mcuboot
+    extra_args:
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH=y
+      - SB_CONFIG_BOOT_SIGNATURE_TYPE_ECDSA_P256=y
+    harness: console
+    harness_config: *fe_virtual_harness
+
+  # P4 needs both ECDSA, trimmed log and early-log to fit the boot
+  # partition. Without EARLY_LOG=3, MCUboot first-boot INFO lines are absent;
+  # match application output after encrypt + reset (Path B style).
+  sample.boards.espressif.flash_encryption.sysbuild.virtual.p4:
+    sysbuild: true
+    timeout: 600
+    platform_allow:
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    integration_platforms:
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    tags:
+      - esp32
+      - mcuboot
+    extra_args:
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION_DEVELOPMENT=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL=y
+      - SB_CONFIG_SOC_FAMILY_ESPRESSIF_EFUSE_VIRTUAL_KEEP_IN_FLASH=y
+      - SB_CONFIG_BOOT_SIGNATURE_TYPE_ECDSA_P256=y
+      - mcuboot_CONFIG_LOG=n
+      - mcuboot_CONFIG_PRINTK=n
+      - mcuboot_CONFIG_ESP_HAL_EARLY_LOG_LEVEL=1
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "Booting Zephyr OS"
+        - "aligned write: plaintext"
+        - "00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f"
+        - "10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f"
+        - "aligned write: ciphertext \\(raw flash\\)"
+        - "aligned write: decrypted readback"
+        - "00 01 02 03 04 05 06 07  08 09 0a 0b 0c 0d 0e 0f"
+        - "10 11 12 13 14 15 16 17  18 19 1a 1b 1c 1d 1e 1f"
+        - "write unaligned head: address="
+        - "write unaligned head: PASS"
+        - "write unaligned middle: address="
+        - "write unaligned middle: PASS"
+        - "write unaligned tail: address="
+        - "write unaligned tail: PASS"
+        - "write unaligned cross-sector: address="
+        - "write unaligned cross-sector: PASS"
+        - "erase preserve tail: address="
+        - "erase preserve tail: PASS"
+        - "erase preserve head: address="
+        - "erase preserve head: PASS"
+        - "erase preserve head and tail: address="
+        - "erase preserve head and tail: PASS"
+        - "erase cross-sector: address="
+        - "erase cross-sector: PASS"
+        - "erase cross-sector with middle: address="
+        - "erase cross-sector with middle: PASS"
+        - "flash encryption sample: all tests passed"
