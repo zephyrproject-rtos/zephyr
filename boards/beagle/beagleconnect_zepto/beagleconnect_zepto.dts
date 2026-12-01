@@ -7,6 +7,7 @@
 /dts-v1/;
 
 #include <ti/mspm0/l/mspm0l1117.dtsi>
+#include <ti/mspm0/l/mspm0l111x-pinctrl.dtsi>
 #include <zephyr/dt-bindings/led/led.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
@@ -59,75 +60,13 @@
 	status = "okay";
 };
 
-/* TODO: Remove these pinmux from here once upstream merges
- * https://github.com/zephyrproject-rtos/hal_ti/pull/80
- */
 &pinctrl {
 	status = "okay";
-
-	uart0_tx: uart0_tx {
-		pinmux = <MSP_PINMUX(21, MSPM0_PIN_FUNCTION_2)>;
-	};
-
-	uart0_rx: uart0_rx {
-		pinmux = <MSP_PINMUX(22, MSPM0_PIN_FUNCTION_2)>;
-		input-enable;
-	};
-
-	analog_pa12: analog_pa12 {
-		pinmux = <MSP_PINMUX(34, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa14: analog_pa14 {
-		pinmux = <MSP_PINMUX(36, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa16: analog_pa16 {
-		pinmux = <MSP_PINMUX(38, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa17: analog_pa17 {
-		pinmux = <MSP_PINMUX(39, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa18: analog_pa18 {
-		pinmux = <MSP_PINMUX(40, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa22: analog_pa22 {
-		pinmux = <MSP_PINMUX(47, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa24: analog_pa24 {
-		pinmux = <MSP_PINMUX(54, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa25: analog_pa25 {
-		pinmux = <MSP_PINMUX(55, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa26: analog_pa26 {
-		pinmux = <MSP_PINMUX(59, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
-
-	analog_pa27: analog_pa27 {
-		pinmux = <MSP_PINMUX(60, MSPM0_PIN_FUNCTION_ANALOG)>;
-		input-enable;
-	};
 };
 
 &uart0 {
 	pinctrl-names = "default";
-	pinctrl-0 = <&uart0_tx &uart0_rx>;
+	pinctrl-0 = <&uart0_tx_pa10 &uart0_rx_pa11>;
 	status = "okay";
 };
 
