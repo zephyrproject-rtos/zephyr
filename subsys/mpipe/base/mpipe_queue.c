@@ -46,16 +46,18 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 	struct mpipe_queue *queue = (struct mpipe_queue *)obj;
 
 	switch (id) {
-	case MPIPE_PROP_BASE_QUEUE_SIZE:
-		queue->size = *(const uint8_t *)val;
-		if (!IN_RANGE(queue->size, 1, CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE)) {
-			LOG_WRN("Requested size %u is out of range [1 %u]", queue->size,
+	case MPIPE_PROP_BASE_QUEUE_SIZE: {
+		uint8_t size = *(const uint8_t *)val;
+
+		if (!IN_RANGE(size, 1, CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE)) {
+			LOG_ERR("Requested size %u is out of range [1 %u]", size,
 				CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE);
-			queue->size = CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE;
 			return -EINVAL;
 		}
 
+		queue->size = size;
 		return 0;
+	}
 	case MPIPE_PROP_BASE_QUEUE_THREAD_PRIORITY:
 		queue->thread.priority = *(const int *)val;
 		return 0;

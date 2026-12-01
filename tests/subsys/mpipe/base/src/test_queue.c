@@ -111,12 +111,19 @@ static struct net_buf *queue_head(struct mpipe_queue *queue)
 ZTEST_F(test_queue, test_size_property_bounds_the_msgq)
 {
 	struct mpipe_queue *queue = &fixture->queue;
-	uint8_t size = CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE + 1;
+	uint8_t size = 1;
 	uint8_t read_back = 0;
 
+	zassert_ok(mpipe_object_set_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
+					       &size, MPIPE_PROP_LIST_END));
+
+	size = CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE + 1;
 	zassert_equal(mpipe_object_set_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
 						  &size, MPIPE_PROP_LIST_END),
 		      -EINVAL, "an out-of-range size is refused");
+	zassert_ok(mpipe_object_get_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
+					       &read_back, MPIPE_PROP_LIST_END));
+	zassert_equal(read_back, 1, "a refused size changed the queue");
 
 	queue_enter_paused(queue, 2, MPIPE_BASE_QUEUE_LEAK_NONE);
 
