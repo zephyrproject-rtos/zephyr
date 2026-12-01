@@ -995,6 +995,7 @@ static void spi_mchp_isr_controller(const struct device *dev)
 		    (spi_context_rx_on(&data->ctx) != true)) {
 			spi->SERCOM_INTENCLR = SERCOM_SPI_INTENCLR_DRE_Msk;
 			spi->SERCOM_INTENSET = SERCOM_SPI_INTENSET_TXC_Msk;
+			tx_complete = false;
 		}
 		spi_write_data(spi_reg_cfg, tx_data);
 	}
