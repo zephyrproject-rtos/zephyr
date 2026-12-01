@@ -683,6 +683,11 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 	struct usbd_class_data *const c_data = ctx->c_data;
 	struct net_buf *buf;
 
+	if ((rx_ctx == NULL) || (tx == NULL) || (rx_ctx->buf == NULL) || (tx->buf == NULL)) {
+		LOG_ERR("Buffers not provided");
+		return -EINVAL;
+	}
+
 	ctx->rx_ctx = rx_ctx;
 	ctx->tx_buf = tx;
 
@@ -692,11 +697,6 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 
 	k_work_init_delayable(&ctx->reset_work, ec_host_cmd_reset);
 	k_work_init_delayable(&ctx->wakeup_work, ec_host_cmd_wakeup);
-
-	if ((ctx->rx_ctx->buf == NULL) || (ctx->tx_buf->buf == NULL)) {
-		LOG_ERR("Buffers not provided");
-		return -EINVAL;
-	}
 
 	/* EPs addresses can be changed, but it is updated in the enable procedure. */
 	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_in_bulk_ep(c_data), ctx->tx_buf->len_max,
