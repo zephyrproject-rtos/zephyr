@@ -182,6 +182,38 @@
 	status = "okay";
 };
 
+/*
+ * Board targets whose core can reach the OSPI registers set the status of
+ * ospi1 and ospi_flash to "okay".
+ */
+&ospi1 {
+	pinctrl-0 = <&ospi1_default>;
+	pinctrl-names = "default";
+	/*
+	 * Without the data strobe, read data arrives too late to be sampled
+	 * at 50 MHz, so sample 4 OSPI_CLK cycles (10 ns) later.
+	 */
+	rx-sample-delay-initial = <4>;
+	alif,rxds-delay = <11>;
+
+	ospi_flash: flash@0 {
+		compatible = "issi,is25wx", "jedec,nor";
+		reg = <0>;
+		jedec-id = [9d 5b 1b];
+		size = <DT_SIZE_M(1024)>;
+		reset-gpios = <&lpgpio 7 GPIO_ACTIVE_LOW>;
+		t-reset-pulse = <1000>;
+		t-reset-recovery = <100000>;
+		mspi-max-frequency = <DT_FREQ_M(100)>;
+		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
+		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
+		mspi-hardware-ce-num = <0>;
+		mspi-endian = "MSPI_BIG_ENDIAN";
+		mspi-dqs-enable;
+		status = "disabled";
+	};
+};
+
 mikrobus_i2c: &i2c0 {};
 
 mikrobus_spi: &spi3 {

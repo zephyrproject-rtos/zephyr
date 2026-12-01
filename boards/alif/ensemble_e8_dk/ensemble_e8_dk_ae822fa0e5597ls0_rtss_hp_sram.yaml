@@ -13,5 +13,6 @@ supported:
   - gpio
   - i2c
   - i3c
+  - mspi
   - netif:eth
   - ptp_clock
