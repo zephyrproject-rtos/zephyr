@@ -296,7 +296,15 @@ struct z_shared_isr_table_entry z_shared_sw_isr_table[];
 
 #endif
 
+#ifdef CONFIG_MULTI_LEVEL_INTERRUPTS
+/* The last block only has z_irq_spurious(), for interrupt controllers whose IRQ line is not listed
+ * as an aggregator.
+ */
+#define IRQ_TABLE_SIZE                                                                             \
+	(CONFIG_NUM_IRQS - CONFIG_GEN_IRQ_START_VECTOR + CONFIG_MAX_IRQ_PER_AGGREGATOR)
+#else
 #define IRQ_TABLE_SIZE (CONFIG_NUM_IRQS - CONFIG_GEN_IRQ_START_VECTOR)
+#endif
 
 #ifdef CONFIG_DYNAMIC_INTERRUPTS
 void z_isr_install(unsigned int irq, void (*routine)(const void *parameter),
