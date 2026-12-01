@@ -82,7 +82,7 @@ static int mpipe_transform_enum_caps(struct mpipe_transform *self,
 	}
 
 	/* The search ends on -ENOENT, so one that is never reported would run forever */
-	LOG_ERR("element id = %u: transform_caps never reported the end of its transformations",
+	LOG_ERR("Element %u: transform_caps never reported the end of its transformations",
 		self->element.object.id);
 
 	return -ENOENT;
@@ -134,8 +134,7 @@ static int mpipe_transform_offer(struct mpipe_transform *self, struct mpipe_pad 
 
 	ret = mpipe_pad_query(other_pad->peer, query);
 	if (ret == -ENODATA) {
-		LOG_DBG("element id = %u: peer refused the transformed caps",
-			self->element.object.id);
+		LOG_DBG("Element %u: peer refused the transformed caps", self->element.object.id);
 	}
 
 	if (ret != 0) {
@@ -272,19 +271,22 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 		/* Configure/start the output buffer pool */
 		if (self->mode == MPIPE_TRANSFORM_MODE_NORMAL) {
 			if (self->out_pool == NULL) {
-				LOG_ERR("The transform has no output buffer pool");
+				LOG_ERR("Element %u: no output buffer pool",
+					self->element.object.id);
 				return -EINVAL;
 			}
 
 			ret = mpipe_buffer_pool_configure(self->out_pool, &self->src_pad.caps);
 			if (ret != 0) {
-				LOG_ERR("Failed to configure output transform buffer pool");
+				LOG_ERR("Element %u: failed to configure the output pool (%d)",
+					self->element.object.id, ret);
 				return ret;
 			}
 
 			ret = mpipe_buffer_pool_start(self->out_pool);
 			if (ret != 0) {
-				LOG_ERR("Failed to start output transform buffer pool");
+				LOG_ERR("Element %u: failed to start the output pool (%d)",
+					self->element.object.id, ret);
 				return ret;
 			}
 		}

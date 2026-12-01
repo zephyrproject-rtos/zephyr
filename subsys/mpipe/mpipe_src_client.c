@@ -30,7 +30,8 @@ int mpipe_src_client_fill(struct mpipe_src_client *src_client, struct net_buf *b
 	}
 
 	if (ret != 0 || used == 0U || used > buf->size) {
-		LOG_ERR("Failed to get a buffer from the server (%d)", ret);
+		LOG_ERR("Element %u: failed to get a buffer from the server (%d)",
+			src_client->src.element.object.id, ret);
 		return -EIO;
 	}
 
@@ -51,7 +52,8 @@ static int mpipe_src_client_change_state(struct mpipe_element *self,
 	if (transition != MPIPE_STATE_CHANGE_READY_TO_PAUSED) {
 		ret = mpipe_rpc_channel_set_state(src_client->channel, transition);
 		if (ret != 0) {
-			LOG_ERR("The server refused the state change (%d)", ret);
+			LOG_ERR("Element %u: the server refused the state change (%d)",
+				self->object.id, ret);
 			return ret;
 		}
 	}
@@ -85,7 +87,7 @@ int mpipe_src_client_init(struct mpipe_src_client *src_client, uint8_t id)
 
 	ret = mpipe_rpc_channel_open(src_client->channel);
 	if (ret != 0) {
-		LOG_ERR("Failed to reach the remote source (%d)", ret);
+		LOG_ERR("Element %u: failed to reach the remote source (%d)", id, ret);
 		return ret;
 	}
 

@@ -25,7 +25,8 @@ static int mpipe_sink_client_process_fn(struct mpipe_pad *pad, struct net_buf *i
 	if (sink_client->in_pool != NULL) {
 		ret = mpipe_buffer_move_to_pool(sink_client->in_pool, in_buf, &in_buf);
 		if (ret != 0) {
-			LOG_ERR("Failed to copy the input into the element's pool (%d)", ret);
+			LOG_ERR("Element %u: failed to copy the input into its pool (%d)",
+				sink_client->sink.element.object.id, ret);
 			return ret;
 		}
 	}
@@ -34,7 +35,8 @@ static int mpipe_sink_client_process_fn(struct mpipe_pad *pad, struct net_buf *i
 					mpipe_buffer_get_meta(in_buf)->bytes_used, 0U, 0U, NULL);
 	net_buf_unref(in_buf);
 	if (ret != 0) {
-		LOG_ERR("Failed to process buffer via RPC (%d)", ret);
+		LOG_ERR("Element %u: the server failed to process a buffer (%d)",
+			sink_client->sink.element.object.id, ret);
 		return -EIO;
 	}
 
@@ -50,7 +52,8 @@ static int mpipe_sink_client_event_fn(struct mpipe_pad *pad, struct mpipe_dispat
 	if (event->type == MPIPE_DISPATCH_EOS) {
 		ret = mpipe_rpc_channel_eos(sink_client->channel);
 		if (ret != 0) {
-			LOG_ERR("The server failed to end the stream (%d)", ret);
+			LOG_ERR("Element %u: the server failed to end the stream (%d)",
+				sink_client->sink.element.object.id, ret);
 			return ret;
 		}
 	}
@@ -78,7 +81,8 @@ static int mpipe_sink_client_change_state(struct mpipe_element *self,
 	if (transition != MPIPE_STATE_CHANGE_READY_TO_PAUSED) {
 		ret = mpipe_rpc_channel_set_state(sink_client->channel, transition);
 		if (ret != 0) {
-			LOG_ERR("The server refused the state change (%d)", ret);
+			LOG_ERR("Element %u: the server refused the state change (%d)",
+				self->object.id, ret);
 			return ret;
 		}
 	}
@@ -103,7 +107,7 @@ int mpipe_sink_client_init(struct mpipe_sink_client *sink_client, uint8_t id)
 
 	ret = mpipe_rpc_channel_open(sink_client->channel);
 	if (ret != 0) {
-		LOG_ERR("Failed to reach the remote sink (%d)", ret);
+		LOG_ERR("Element %u: failed to reach the remote sink (%d)", id, ret);
 		return ret;
 	}
 

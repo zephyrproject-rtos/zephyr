@@ -50,7 +50,7 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 		uint8_t size = *(const uint8_t *)val;
 
 		if (!IN_RANGE(size, 1, CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE)) {
-			LOG_ERR("Requested size %u is out of range [1 %u]", size,
+			LOG_ERR("Element %u: size %u is out of range [1 %u]", obj->id, size,
 				CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE);
 			return -EINVAL;
 		}
@@ -268,7 +268,8 @@ static int mpipe_queue_propose_buffer_pool(struct mpipe_transform *self,
 		int ret = mpipe_buffer_pool_set_config(queue->downstream_pool, &cfg);
 
 		if (ret != 0) {
-			LOG_WRN("Proposed pool refused %u more buffers (%d)", queue->size, ret);
+			LOG_WRN("Element %u: the proposed pool refused %u more buffers (%d)",
+				self->element.object.id, queue->size, ret);
 		}
 
 		/* The pool's own config is the proposal, accepted or not */
@@ -317,7 +318,8 @@ static void mpipe_queue_thread_func(void *p1, void *p2, void *p3)
 					.code = ret,
 				};
 
-				LOG_ERR("Failed to send EOS event downstream (%d)", ret);
+				LOG_ERR("Element %u: failed to send EOS downstream (%d)",
+					queue->transform.element.object.id, ret);
 
 				/* No sink behind this queue will post EOS now: report an error */
 				(void)mpipe_message_post(&msg);
@@ -352,7 +354,8 @@ static int mpipe_queue_change_state(struct mpipe_element *element,
 		atomic_set(&queue->flushing, 0);
 		if (mpipe_thread_create(&queue->thread, mpipe_queue_thread_func, queue, NULL, NULL,
 					queue->thread.priority, K_FOREVER) == NULL) {
-			LOG_ERR("Failed to create a new queue thread");
+			LOG_ERR("Element %u: failed to create the queue thread",
+				element->object.id);
 			return -EAGAIN;
 		}
 		break;

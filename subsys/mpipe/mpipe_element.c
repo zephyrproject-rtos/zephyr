@@ -83,9 +83,9 @@ int mpipe_element_link_pads(struct mpipe_element *src, uint8_t src_pad_id,
 	sink_pad = mpipe_element_get_unlinked_pad(sink, sink_pad_id, MPIPE_PAD_SINK);
 
 	if (src_pad == NULL || sink_pad == NULL) {
-		LOG_ERR("Link failed: no free %s pad on element %u",
-			src_pad == NULL ? "src" : "sink",
-			src_pad == NULL ? src->object.id : sink->object.id);
+		LOG_ERR("Element %u: no free %s pad to link",
+			src_pad == NULL ? src->object.id : sink->object.id,
+			src_pad == NULL ? "source" : "sink");
 		return -EINVAL;
 	}
 

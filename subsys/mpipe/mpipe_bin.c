@@ -138,7 +138,7 @@ static void mpipe_bin_undo_state_change(struct mpipe_element **changed, int num_
 		int ret = changed[i]->change_state(changed[i], undo);
 
 		if (ret != 0) {
-			LOG_ERR("Element %u could not go back down (%d)", changed[i]->object.id,
+			LOG_ERR("Element %u: could not go back down (%d)", changed[i]->object.id,
 				ret);
 			continue;
 		}
@@ -165,7 +165,8 @@ int mpipe_bin_change_state_func(struct mpipe_element *self, enum mpipe_state_cha
 	/* Build elements array and compute initial degrees */
 	SYS_DLIST_FOR_EACH_CONTAINER(&bin->children, obj, node) {
 		if (num_elements >= CONFIG_MPIPE_BIN_MAX_CHILDREN) {
-			LOG_ERR("Too many elements in bin (max %d)", CONFIG_MPIPE_BIN_MAX_CHILDREN);
+			LOG_ERR("Element %u: more than %d children", self->object.id,
+				CONFIG_MPIPE_BIN_MAX_CHILDREN);
 			return -ENOSPC;
 		}
 
@@ -218,7 +219,8 @@ int mpipe_bin_change_state_func(struct mpipe_element *self, enum mpipe_state_cha
 		}
 
 		if (!found) {
-			LOG_ERR("Cycle detected in pipeline topology or unlinked element");
+			LOG_ERR("Element %u: cycle in the topology, or an unlinked element",
+				self->object.id);
 			if (is_up_transition) {
 				mpipe_bin_undo_state_change(changed, processed, transition);
 			}

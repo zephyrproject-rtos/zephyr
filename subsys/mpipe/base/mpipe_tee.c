@@ -184,7 +184,8 @@ static int mpipe_tee_process_fn(struct mpipe_pad *pad, struct net_buf *in_buf,
 		/* The push consumes the branch's reference, success or failure */
 		ret = mpipe_push_buffer(&tee->src_pads[i], net_buf_ref(in_buf));
 		if (ret != 0) {
-			LOG_ERR("Tee pushes to src_pad[%u] failed (%d)", i, ret);
+			LOG_ERR("Element %u: push to source pad %u failed (%d)",
+				tee->element.object.id, i, ret);
 			if (first_err == 0) {
 				first_err = ret;
 			}

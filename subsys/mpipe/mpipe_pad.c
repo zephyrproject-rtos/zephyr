@@ -66,7 +66,7 @@ int mpipe_pad_enum_caps(struct mpipe_pad *pad, uint32_t index, const struct mpip
 	 * would run forever. Report it here rather than trust each element.
 	 */
 	if (index > UINT16_MAX) {
-		LOG_ERR("pad id = %u: enum_caps_fn never reported the end of its capabilities",
+		LOG_ERR("Pad %u: enum_caps_fn never reported the end of its capabilities",
 			pad->object.id);
 		return -ENOENT;
 	}

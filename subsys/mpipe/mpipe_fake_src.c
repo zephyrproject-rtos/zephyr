@@ -28,7 +28,8 @@ static int mpipe_fake_src_pool_acquire(struct mpipe_buffer_pool *pool, struct ne
 
 	nb = net_buf_alloc_len(pool->nb_pool, pool->config.size, K_NO_WAIT);
 	if (nb == NULL) {
-		LOG_ERR("Failed to acquire buffer from the pool");
+		LOG_ERR("Element %u: failed to acquire a buffer from the pool",
+			CONTAINER_OF(pool, struct mpipe_fake_src, pool)->src.element.object.id);
 		return -ENOBUFS;
 	}
 

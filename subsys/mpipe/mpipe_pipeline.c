@@ -36,7 +36,7 @@ static int mpipe_pipeline_set_property(struct mpipe_object *obj, uint32_t key, c
 		pipeline->thread.priority = *(const int *)val;
 		return 0;
 	default:
-		LOG_ERR("Property %d is unknown", key);
+		LOG_ERR("Element %u: unknown property %u", obj->id, key);
 		return -ENOTSUP;
 	}
 }
@@ -50,7 +50,7 @@ static int mpipe_pipeline_get_property(struct mpipe_object *obj, uint32_t key, v
 		*(int *)val = pipeline->thread.priority;
 		return 0;
 	default:
-		LOG_ERR("Property %d is unknown", key);
+		LOG_ERR("Element %u: unknown property %u", obj->id, key);
 		return -ENOTSUP;
 	}
 }
@@ -155,7 +155,8 @@ static int mpipe_push_one(struct mpipe_pad *src_pad, struct net_buf *buffer)
 				.code = -ENOTCONN,
 			};
 
-			LOG_ERR("src_pad has no peer");
+			LOG_ERR("Element %u: source pad has no peer",
+				cur_src_pad->object.container->id);
 			net_buf_unref(buffer);
 			(void)mpipe_message_post(&msg);
 			return -ENOTCONN;
@@ -181,7 +182,7 @@ static int mpipe_push_one(struct mpipe_pad *src_pad, struct net_buf *buffer)
 					.code = ret,
 				};
 
-				LOG_ERR("process_fn failed for element %u (%d)",
+				LOG_ERR("Element %u: process_fn failed (%d)",
 					next_sink_pad->object.container->id, ret);
 
 				/* No caller to return this to: the bus is the only way out */
@@ -266,7 +267,8 @@ static void mpipe_pipeline_send_eos(struct mpipe_src *src)
 			.code = ret,
 		};
 
-		LOG_ERR("Failed to send EOS event downstream (%d)", ret);
+		LOG_ERR("Element %u: failed to send EOS downstream (%d)", src->element.object.id,
+			ret);
 		(void)mpipe_message_post(&msg);
 	}
 }
@@ -306,7 +308,8 @@ static void mpipe_pipeline_stream_once(struct mpipe *pipeline, struct mpipe_src 
 			};
 
 			/* Neither EOS nor a forced-stop flush (-EPIPE): a real error */
-			LOG_ERR("Source failed to acquire a buffer (%d)", acq_ret);
+			LOG_ERR("Element %u: failed to acquire a buffer (%d)",
+				src->element.object.id, acq_ret);
 			(void)mpipe_message_post(&msg);
 		}
 		*count = 0;
@@ -322,7 +325,7 @@ static void mpipe_pipeline_stream_once(struct mpipe *pipeline, struct mpipe_src 
 	}
 
 	if (mpipe_push_buffer(&src->src_pad, buffer) != 0) {
-		LOG_ERR("Failed to push buffer downstream");
+		LOG_ERR("Element %u: failed to push a buffer downstream", src->element.object.id);
 		/* Fatal to the stream: stop producing so one error, not a flood */
 		*count = 0;
 		mpipe_thread_pause(&pipeline->thread);
@@ -363,7 +366,8 @@ static void mpipe_pipeline_thread_func(void *p1, void *p2, void *p3)
 		};
 
 		/* The application waits for EOS or an error: neither would come */
-		LOG_ERR("The pipeline has no source with a buffer pool");
+		LOG_ERR("Element %u: the pipeline has no source with a buffer pool",
+			pipeline->bin.element.object.id);
 		(void)mpipe_message_post(&msg);
 		return;
 	}
@@ -397,7 +401,8 @@ static int mpipe_pipeline_stop_streaming(struct mpipe *pipeline)
 	if (src != NULL && src->pool != NULL) {
 		ret = mpipe_buffer_pool_stop(src->pool);
 		if (ret != 0) {
-			LOG_ERR("Failed to stop source buffer pool");
+			LOG_ERR("Element %u: failed to stop the buffer pool (%d)",
+				src->element.object.id, ret);
 			return ret;
 		}
 	}
@@ -457,7 +462,8 @@ static int mpipe_pipeline_change_state(struct mpipe_element *element,
 		/* Create the thread but do not start it (K_FOREVER) */
 		if (mpipe_thread_create(&pipeline->thread, mpipe_pipeline_thread_func, element,
 					NULL, NULL, pipeline->thread.priority, K_FOREVER) == NULL) {
-			LOG_ERR("Failed to create a new pipeline thread");
+			LOG_ERR("Element %u: failed to create the pipeline thread",
+				element->object.id);
 			/* The children went up: bring them back, the pipeline stays READY */
 			(void)mpipe_bin_change_state_func(element,
 							  MPIPE_STATE_CHANGE_PAUSED_TO_READY);
