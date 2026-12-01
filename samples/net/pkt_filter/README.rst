@@ -122,8 +122,22 @@ like this:
 * Rule 16: Drop IPv6 packets where the source address is either ``2001:db8::2`` or
   ``2001:db8::100:2``.
 
-If you enable network packet priority option :kconfig:option:`CONFIG_NET_SAMPLE_USE_PACKET_PRIORITIES`
-then the sample will install extra rules for setting up the priorities.
+The extra config file :zephyr_file:`samples/net/pkt_filter/priority.conf` enables the network
+packet priority option :kconfig:option:`CONFIG_NET_SAMPLE_USE_PACKET_PRIORITIES`, with which
+the sample installs extra rules for setting up the priorities. It also creates two receive
+traffic class queues (:kconfig:option:`CONFIG_NET_TC_RX_COUNT`) and lets high priority packets
+skip them (:kconfig:option:`CONFIG_NET_TC_RX_SKIP_FOR_HIGH_PRIO`), which the ``Queue`` and
+``Thread-Prio`` columns below show:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/net/pkt_filter
+   :board: <board to use>
+   :conf: "prj.conf vlan.conf"
+   :gen-args: -DEXTRA_CONF_FILE=priority.conf
+   :goals: build
+   :compact:
+
+.. code-block:: console
 
    uart:~$ net filter
    Rule  Type        Verdict   Pkt-Prio  Queue  Thread-Prio  Tests
@@ -166,34 +180,47 @@ You can verify the rules from network shell:
    uart:~$ net ping 2001:db8:100::2 -c 2
    PING 2001:db8:100::2
    Ping timeout
+   --- ping statistics ---
+   2 packets transmitted, 0 received, 100% packet loss
    uart:~$ net stats 2
    Interface 0x8089c6c (Virtual) [2]
    ==================================
-   IPv6 recv      0        sent    3       drop    0       forwarded       0
-   IPv6 ND recv   0        sent    7       drop    1
-   IPv6 MLD recv  0        sent    0       drop    0
-   ICMP recv      0        sent    3       drop    0
+   IPv6 recv      0        sent    13      drop    0       forwarded       0
+   IPv6 ND recv   0        sent    7       drop    0
+   IPv6 MLD recv  0        sent    6       drop    1
    ...
-   Filter drop rx 10       tx      0
-   Bytes received 320
-   Bytes sent     660
+   ICMP recv      0        sent    15      drop    1
+   ...
+   Filter drop rx 10       IPv4    0       IPv6    0       local   0       tx      0
+   Bytes received 0
+   Bytes sent     904
    Processing err 10
 
    uart:~$ net ping 198.51.100.2 -c 1
    PING 198.51.100.2
-   28 bytes from 198.51.100.2 to 198.51.100.1: icmp_seq=1 ttl=64 time=100 ms
+   28 bytes from 198.51.100.2 to 198.51.100.1: icmp_seq=1 ttl=64 time=70 ms
+   --- ping statistics ---
+   1 packets transmitted, 1 received, 0% packet loss
+   rtt min/avg/max = 70/70/70 ms
 
    uart:~$ net ping 198.51.100.2 -c 1 -s 201
    PING 198.51.100.2
    Ping timeout
+   --- ping statistics ---
+   1 packets transmitted, 0 received, 100% packet loss
 
    uart:~$ net ping 203.0.113.2 -c 1
    PING 203.0.113.2
    Ping timeout
+   --- ping statistics ---
+   1 packets transmitted, 0 received, 100% packet loss
 
    uart:~$ net ping 203.0.113.2 -c 1 -s 101
    PING 203.0.113.2
-   125 bytes from 203.0.113.2 to 203.0.113.1: icmp_seq=1 ttl=64 time=20 ms
+   125 bytes from 203.0.113.2 to 203.0.113.1: icmp_seq=1 ttl=64 time=10 ms
+   --- ping statistics ---
+   1 packets transmitted, 1 received, 0% packet loss
+   rtt min/avg/max = 10/10/10 ms
 
 The UDP and TCP rules can be verified from the host, for example with ``nc``. A UDP datagram
 that the host sends to port 4242 of ``203.0.113.1`` is dropped without an answer, while one to
@@ -233,7 +260,10 @@ received from:
    Interface 0x8091ec8 (Virtual) [3]
    ==================================
    ...
-   Filter drop rx 0        IPv4    0       IPv6    0       local   1       tx      0
+   Filter drop rx 1        IPv4    0       IPv6    0       local   1       tx      0
+
+The ``Filter drop rx`` counter holds the answer to the ``net ping 203.0.113.2 -c 1`` command
+above, which rule 2 drops as it is smaller than 100 bytes.
 
 The ICMPv4 rule only drops the echo requests that are received. The last ``net ping`` command
 above still gets its answer because echo replies are not filtered, but a
