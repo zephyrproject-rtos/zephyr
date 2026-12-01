@@ -30,7 +30,7 @@ extern "C" {
  *        controllers.
  * @defgroup mspi_interface MSPI
  * @since 3.7
- * @version 0.10.0
+ * @version 0.11.0
  * @ingroup io_interfaces
  * @{
  */
@@ -203,7 +203,8 @@ enum mspi_dev_cfg_mask {
 	MSPI_DEVICE_CONFIG_ADDR_LEN     = BIT(13),
 	MSPI_DEVICE_CONFIG_MEM_BOUND    = BIT(14),
 	MSPI_DEVICE_CONFIG_BREAK_TIME   = BIT(15),
-	MSPI_DEVICE_CONFIG_ALL          = BIT_MASK(16),
+	MSPI_DEVICE_CONFIG_WRAP_CMD     = BIT(16), /**< Wrap command enable and wrap commands */
+	MSPI_DEVICE_CONFIG_ALL          = BIT_MASK(17),
 };
 
 /**
@@ -317,6 +318,20 @@ struct mspi_dev_cfg {
 	uint32_t                read_cmd;
 	/** @brief Configure write command      */
 	uint32_t                write_cmd;
+	/** @brief Use separate commands for wrapping bursts
+	 *
+	 * Bus masters fetch cache lines through a memory mapped region with
+	 * bursts that wrap around at the cache line size. A memory that is set
+	 * up to wrap at the same size serves them with its wrapping read and
+	 * write commands. When this is false, the controller uses the read and
+	 * write commands for wrapping bursts too. MSPI_DEVICE_CONFIG_WRAP_CMD
+	 * applies this field together with the two wrapping commands.
+	 */
+	bool                    wrap_cmd_enable;
+	/** @brief Read command for wrapping bursts */
+	uint32_t                read_wrap_cmd;
+	/** @brief Write command for wrapping bursts */
+	uint32_t                write_wrap_cmd;
 	/** @brief Configure command length     */
 	uint8_t                 cmd_length;
 	/** @brief Configure address length     */

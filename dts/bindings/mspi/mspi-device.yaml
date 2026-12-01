@@ -130,6 +130,23 @@ properties:
     description: |
       Write command to be sent in RX direction.
 
+  read-wrap-command:
+    type: int
+    description: |
+      Read command for bursts that wrap around, such as cache line fills
+      through a memory mapped region. The memory must wrap at the burst
+      length of the bus masters, usually the cache line size. Without this
+      property, read-command is used for those bursts too. Controllers
+      without separate commands for wrapping bursts ignore it.
+
+  write-wrap-command:
+    type: int
+    description: |
+      Write command for bursts that wrap around, such as cache line
+      write-backs through a memory mapped region. Without this property,
+      write-command is used for those bursts too. Controllers without
+      separate commands for wrapping bursts ignore it.
+
   command-length:
     type: string
     enum:
