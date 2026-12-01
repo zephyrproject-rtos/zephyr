@@ -50,6 +50,22 @@ LOG_MODULE_REGISTER(eth_renesas_ra, CONFIG_ETHERNET_LOG_LEVEL);
 #define ETH_ETHA_QUEUE_NUM   BSP_FEATURE_ESWM_ETHA_IPV_QUEUE_NUM
 #define ETH_ETHA_QUEUE_DEPTH (512U / ETH_ETHA_QUEUE_NUM)
 
+#if defined(CONFIG_ETH_RENESAS_RA_PTP)
+/* TX timestamp queue length, including the LINKFIX descriptor */
+#define ETH_TS_QUEUE_LEN (16U)
+#endif /* CONFIG_ETH_RENESAS_RA_PTP */
+
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+/* The max number of TX frame waiting for Timestamp */
+#define ETH_TS_PENDING_NUM (8U)
+
+/* FSP numbers the TX timestamps of a port with a 7-bit TSUN */
+#define ETH_TS_TSUN_MASK (0x7FU)
+
+/* Descriptor DIE bit: writing back the descriptor raises the TSDI interrupt */
+#define ETH_TS_DESC_DIE_ENABLE (1U)
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
 struct eswm_renesas_ra_data {
 	layer3_switch_instance_ctrl_t *fsp_ctrl;
 	ether_switch_cfg_t *fsp_cfg;
@@ -117,6 +133,43 @@ struct eth_renesas_ra_config {
 #endif /* CONFIG_ETH_RENESAS_RA_PTP */
 };
 
+#if defined(CONFIG_ETH_RENESAS_RA_PTP)
+/* TX timestamp descriptors per gPTP timer, shared by the ports using that timer */
+static layer3_switch_ts_reception_process_descriptor_t
+	eth_ts_desc_array[BSP_FEATURE_ESWM_GPTP_TIMER_NUM][ETH_TS_QUEUE_LEN] __eth_renesas_desc;
+
+BUILD_ASSERT((sizeof(eth_ts_desc_array[0]) % 32U) == 0U,
+	     "TX timestamp queue size must be a multiple of 32 bytes");
+#endif /* CONFIG_ETH_RENESAS_RA_PTP */
+
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+BUILD_ASSERT(BSP_FEATURE_ESWM_GPTP_TIMER_NUM == 2, "TSDI interrupts are set up for 2 timers");
+
+struct eth_ts_pending {
+	/* point to tx packet that need timestamp, NULL if free */
+	struct net_pkt *pkt;
+	/* How long to wait for ts, a newer frame may take the slot if this expires */
+	uint32_t deadline;
+	uint8_t port;
+	uint8_t tsun;
+};
+
+struct eth_ts_ring {
+	struct k_spinlock lock;
+	struct k_work work;
+	struct eth_ts_pending pending[ETH_TS_PENDING_NUM];
+	const struct device *ptp_clock;
+	IRQn_Type irq;
+	uint8_t timer;
+};
+
+static struct eth_ts_ring eth_ts_rings[BSP_FEATURE_ESWM_GPTP_TIMER_NUM];
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
+#if defined(CONFIG_ETH_RENESAS_RA_PTP)
+static void eth_renesas_ra_tx_timestamp_release_port(const struct device *dev);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP */
+
 extern void layer3_switch_gwdi_isr(void);
 extern void rmac_init_buffers(rmac_instance_ctrl_t *const p_instance_ctrl);
 extern void rmac_init_descriptors(rmac_instance_ctrl_t *const p_instance_ctrl);
@@ -173,6 +226,10 @@ static void eth_renesas_ra_link_change(const struct device *dev, struct phy_link
 			data->phy_link_up = false;
 
 			data->fsp_ctrl.link_establish_status = ETHER_LINK_ESTABLISH_STATUS_DOWN;
+
+#if defined(CONFIG_ETH_RENESAS_RA_PTP)
+			eth_renesas_ra_tx_timestamp_release_port(dev);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP */
 
 			net_eth_carrier_off(data->iface);
 		}
@@ -437,17 +494,223 @@ static void eth_renesas_ra_timestamp_rx_pkt(const struct device *dev, struct net
 	net_pkt_set_rx_timestamping(pkt, true);
 }
 
-/*
- * Free this port's stale TX timestamps.
- * The ts queue is shared with the other port on the same gPTP timer.
- */
-static void eth_renesas_ra_tx_timestamp_flush(const struct device *dev)
+/* Passes the TX timestamp of pkt to the network stack */
+static void eth_renesas_ra_tx_timestamp_deliver(const struct device *ptp_clock,
+						struct net_pkt *pkt, const rmac_timestamp_t *ts)
 {
+	struct net_ptp_time now;
+	struct net_ptp_time tm;
+
+	if (ptp_clock_get(ptp_clock, &now) != 0) {
+		return;
+	}
+
+	eth_renesas_ra_ptp_time(ts, &now, &tm);
+	net_pkt_set_timestamp(pkt, &tm);
+	net_if_add_tx_timestamp(pkt);
+}
+
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+/*
+ * TX timestamps
+ *
+ * send() registers a frame as pending before writing it. When the frame leaves the port, the
+ * TSDI interrupt runs a work item that matches the timestamp by port and TSUN, passes it up and
+ * frees the descriptor. A frame past its deadline keeps its slot until send() needs it.
+ */
+
+static inline bool eth_ts_is_expired(uint32_t deadline, uint32_t now)
+{
+	return (int32_t)(now - deadline) >= 0;
+}
+
+
+/*
+ * Picks the slot for a new frame. In order of preference:
+ * - the entry with the same port and TSUN: TSUN wrapped around, that frame is stale
+ * - a free slot
+ * - an entry past its deadline
+ * Returns NULL when every slot holds a frame within its deadline.
+ */
+static struct eth_ts_pending *eth_ts_pending_alloc(struct eth_ts_ring *ring, uint8_t port,
+						   uint8_t tsun, uint32_t now)
+{
+	struct eth_ts_pending *free_slot = NULL;
+	struct eth_ts_pending *expired = NULL;
+
+	for (size_t i = 0U; i < ETH_TS_PENDING_NUM; i++) {
+		struct eth_ts_pending *p = &ring->pending[i];
+
+		if (p->pkt == NULL) {
+			if (free_slot == NULL) {
+				free_slot = p;
+			}
+		} else if ((p->port == port) && (p->tsun == tsun)) {
+			return p;
+		} else if ((expired == NULL) && eth_ts_is_expired(p->deadline, now)) {
+			expired = p;
+		}
+	}
+
+	return (free_slot != NULL) ? free_slot : expired;
+}
+
+static void eth_ts_desc_free(layer3_switch_ts_reception_process_descriptor_t *desc)
+{
+  /* DIE is set again, in case the hardware write-back cleared it */
+	desc->ts_reception_descriptor_basic.die = ETH_TS_DESC_DIE_ENABLE;
+	desc->ts_reception_descriptor_basic.dt = LAYER3_SWITCH_DESCRIPTOR_TYPE_FEMPTY_ND;
+}
+
+/* Find a tx frame waiting for timestamp that match param */
+static struct net_pkt *eth_ts_pending_take(struct eth_ts_ring *ring, uint8_t port, uint8_t tsun)
+{
+	struct net_pkt *pkt = NULL;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&ring->lock);
+
+	for (size_t i = 0U; i < ETH_TS_PENDING_NUM; i++) {
+		struct eth_ts_pending *p = &ring->pending[i];
+
+		if ((p->pkt != NULL) && (p->port == port) && (p->tsun == tsun)) {
+			pkt = p->pkt;
+			p->pkt = NULL;
+			break;
+		}
+	}
+
+	k_spin_unlock(&ring->lock, key);
+
+	return pkt;
+}
+
+static void eth_ts_ring_process(struct k_work *work)
+{
+	struct eth_ts_ring *ring = CONTAINER_OF(work, struct eth_ts_ring, work);
+	layer3_switch_ts_reception_process_descriptor_t *desc = eth_ts_desc_array[ring->timer];
+
+	/* Only this work item reads the descriptors. Skip the last one, it is the LINKFIX. */
+	for (size_t i = 0U; i < (ETH_TS_QUEUE_LEN - 1U); i++) {
+		struct st_ts_reception_descriptor_result *res =
+			&desc[i].ts_reception_descriptor_result;
+		rmac_timestamp_t ts = {0};
+		struct net_pkt *pkt;
+		uint8_t tsun;
+
+		if (res->dt == LAYER3_SWITCH_DESCRIPTOR_TYPE_FEMPTY_ND) {
+			continue;
+		}
+
+		ts.sec_lower = res->tss;
+		ts.ns = res->tsns;
+		tsun = res->tsun;
+		pkt = eth_ts_pending_take(ring, res->dpn, tsun);
+		eth_ts_desc_free(&desc[i]);
+
+		if (pkt != NULL) {
+			eth_renesas_ra_tx_timestamp_deliver(ring->ptp_clock, pkt, &ts);
+			net_pkt_unref(pkt);
+		} else {
+			/* Its slot was taken by a newer frame after the deadline */
+			LOG_DBG("Dropped late TX timestamp, tsun %u", tsun);
+		}
+	}
+}
+
+static void __maybe_unused eth_ts_isr(const void *arg)
+{
+	struct eth_ts_ring *ring = &eth_ts_rings[(uintptr_t)arg];
+
+	R_GWCA0->GWTSDIS = BIT(ring->timer);
+	R_BSP_IrqStatusClear(ring->irq);
+
+	(void)k_work_submit(&ring->work);
+}
+
+static void eth_ts_ring_init(uint8_t timer)
+{
+	eth_ts_rings[timer].timer = timer;
+	k_work_init(&eth_ts_rings[timer].work, eth_ts_ring_process);
+}
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
+/* At init, after R_RMAC_Open() set up the timestamp queue */
+static void eth_renesas_ra_tx_timestamp_init(const struct device *dev)
+{
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	const struct eth_renesas_ra_config *config = dev->config;
+
+	if (config->ptp_clock == NULL) {
+		return;
+	}
+
+	eth_ts_rings[config->ptp_timer].ptp_clock = config->ptp_clock;
+	R_GWCA0->GWTSDIE |= BIT(config->ptp_timer);
+#else
+	ARG_UNUSED(dev);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+}
+
+/*
+ * Before pkt is written: sets *tx_ts when a TX timestamp is requested for pkt.
+ *
+ * Asynchronous: registers pkt in the pending table, so that its timestamp cannot arrive first.
+ * Returns -ENOBUFS when no slot is free.
+ *
+ * Otherwise: frees this port's stale timestamps, so that FSP does not match one of them. The
+ * queue is shared with the other port on the same gPTP timer.
+ */
+static int eth_renesas_ra_tx_timestamp_start(const struct device *dev, struct net_pkt *pkt,
+					     bool *tx_ts)
+{
+	const struct eth_renesas_ra_config *config = dev->config;
 	struct eth_renesas_ra_data *data = dev->data;
+
+	*tx_ts = false;
+
+	if ((config->ptp_clock == NULL) || !net_pkt_is_tx_timestamping(pkt)) {
+		return 0;
+	}
+
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	struct eth_ts_ring *ring = &eth_ts_rings[config->ptp_timer];
+	/* FSP puts this TSUN in the descriptor of the next frame, under tx_lock */
+	uint8_t tsun = (uint8_t)(data->fsp_ctrl.tx_timestamp_seq_num & ETH_TS_TSUN_MASK);
+	uint32_t now = (uint32_t)k_uptime_ticks();
+	struct eth_ts_pending *slot;
+	struct net_pkt *old_pkt = NULL;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&ring->lock);
+
+	slot = eth_ts_pending_alloc(ring, data->fsp_cfg.channel, tsun, now);
+	if (slot != NULL) {
+		old_pkt = slot->pkt;
+		slot->pkt = net_pkt_ref(pkt);
+		slot->deadline =
+			now + k_ms_to_ticks_ceil32(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_TIMEOUT);
+		slot->port = data->fsp_cfg.channel;
+		slot->tsun = tsun;
+	}
+
+	k_spin_unlock(&ring->lock, key);
+  /* This slot is an expired slot, so unref the packet */
+	if (old_pkt != NULL) {
+		LOG_DBG("No TX timestamp for pkt %p", old_pkt);
+		net_pkt_unref(old_pkt);
+	}
+
+	if (slot == NULL) {
+		LOG_WRN("No free TX timestamp slot");
+		return -ENOBUFS;
+	}
+
+#else
 	const rmac_extended_cfg_t *ext_cfg = data->fsp_cfg.p_extend;
 	const layer3_switch_descriptor_queue_cfg_t *queue_cfg = &ext_cfg->p_ts_queue->queue_cfg;
 
-	/* Skip the last descriptor, it is the LINKFIX */
+	/* Flush ts descriptor that match our port */
 	for (uint32_t i = 0U; i < (queue_cfg->array_length - 1U); i++) {
 		struct st_ts_reception_descriptor_result *result =
 			&queue_cfg->p_ts_descriptor_array[i].ts_reception_descriptor_result;
@@ -458,45 +721,92 @@ static void eth_renesas_ra_tx_timestamp_flush(const struct device *dev)
 			result->dt = LAYER3_SWITCH_DESCRIPTOR_TYPE_FEMPTY_ND;
 		}
 	}
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
+	*tx_ts = true;
+
+	return 0;
 }
 
-/* FSP polls for the TX timestamp in R_RMAC_Write() */
-static void eth_renesas_ra_tx_timestamp(const struct device *dev, struct net_pkt *pkt)
+static void eth_renesas_ra_tx_timestamp_cancel(const struct device *dev, struct net_pkt *pkt)
 {
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	const struct eth_renesas_ra_config *config = dev->config;
+	struct eth_ts_ring *ring = &eth_ts_rings[config->ptp_timer];
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&ring->lock);
+
+	for (size_t i = 0U; i < ETH_TS_PENDING_NUM; i++) {
+		if (ring->pending[i].pkt == pkt) {
+			net_pkt_unref(pkt);
+			ring->pending[i].pkt = NULL;
+			break;
+		}
+	}
+
+	k_spin_unlock(&ring->lock, key);
+#else
+	/* Nothing was registered */
+	ARG_UNUSED(dev);
+	ARG_UNUSED(pkt);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+}
+
+/* After the write-back of a frame that requested a TX timestamp */
+static void eth_renesas_ra_tx_timestamp_finish(const struct device *dev, struct net_pkt *pkt)
+{
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	/* The work item delivers the timestamp */
+	ARG_UNUSED(dev);
+	ARG_UNUSED(pkt);
+#else
 	const struct eth_renesas_ra_config *config = dev->config;
 	struct eth_renesas_ra_data *data = dev->data;
 	rmac_timestamp_t ts = {0};
-	struct net_ptp_time now;
-	struct net_ptp_time tm;
 
-	/* FSP returns 0 when no timestamp was found */
+	/* FSP polled for the timestamp in R_RMAC_Write(), it returns 0 when none was found */
 	if ((R_RMAC_GetTxTimestamp(&data->fsp_ctrl, &ts) != FSP_SUCCESS) ||
 	    ((ts.sec_lower == 0U) && (ts.ns == 0U))) {
 		LOG_DBG("No TX timestamp");
 		return;
 	}
 
-	if (ptp_clock_get(config->ptp_clock, &now) != 0) {
+	eth_renesas_ra_tx_timestamp_deliver(config->ptp_clock, pkt, &ts);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+}
+
+/* When Phy is down, release(unref) all pending tx frame 
+ * that is waiting for timestamp 
+ */
+static void eth_renesas_ra_tx_timestamp_release_port(const struct device *dev)
+{
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	const struct eth_renesas_ra_config *config = dev->config;
+	struct eth_renesas_ra_data *data = dev->data;
+	struct eth_ts_ring *ring;
+	k_spinlock_key_t key;
+
+	if (config->ptp_clock == NULL) {
 		return;
 	}
 
-	eth_renesas_ra_ptp_time(&ts, &now, &tm);
-	net_pkt_set_timestamp(pkt, &tm);
-	net_if_add_tx_timestamp(pkt);
-}
+	ring = &eth_ts_rings[config->ptp_timer];
+	key = k_spin_lock(&ring->lock);
 
-/* Returns true when a TX timestamp is to be requested for pkt */
-static bool eth_renesas_ra_tx_timestamp_start(const struct device *dev, struct net_pkt *pkt)
-{
-	const struct eth_renesas_ra_config *config = dev->config;
+	for (size_t i = 0U; i < ETH_TS_PENDING_NUM; i++) {
+		struct eth_ts_pending *p = &ring->pending[i];
 
-	if ((config->ptp_clock == NULL) || !net_pkt_is_tx_timestamping(pkt)) {
-		return false;
+		if ((p->pkt != NULL) && (p->port == data->fsp_cfg.channel)) {
+			net_pkt_unref(p->pkt);
+			p->pkt = NULL;
+		}
 	}
 
-	eth_renesas_ra_tx_timestamp_flush(dev);
-
-	return true;
+	k_spin_unlock(&ring->lock, key);
+#else
+	ARG_UNUSED(dev);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
 }
 #endif /* CONFIG_ETH_RENESAS_RA_PTP */
 
@@ -675,7 +985,11 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	}
 
 #if defined(CONFIG_ETH_RENESAS_RA_PTP)
-	tx_ts = eth_renesas_ra_tx_timestamp_start(dev, pkt);
+	ret = eth_renesas_ra_tx_timestamp_start(dev, pkt, &tx_ts);
+	if (ret != 0) {
+		goto tx_end;
+	}
+
 	write_cfg.tx_timestamp_enable = tx_ts ? 1U : 0U;
 #endif /* CONFIG_ETH_RENESAS_RA_PTP */
 
@@ -687,6 +1001,11 @@ static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 	if (fsp_err != FSP_SUCCESS) {
 		ret = (fsp_err == FSP_ERR_ETHER_ERROR_TRANSMIT_BUFFER_FULL) ? -ENOBUFS : -EIO;
 		LOG_DBG("Write to FIFO failed, err=%d", fsp_err);
+#if defined(CONFIG_ETH_RENESAS_RA_PTP)
+		if (tx_ts) {
+			eth_renesas_ra_tx_timestamp_cancel(dev, pkt);
+		}
+#endif /* CONFIG_ETH_RENESAS_RA_PTP */
 	}
 
 tx_end:
@@ -707,7 +1026,7 @@ tx_end:
 
 #if defined(CONFIG_ETH_RENESAS_RA_PTP)
 	if (tx_ts && (ret == 0)) {
-		eth_renesas_ra_tx_timestamp(dev, pkt);
+		eth_renesas_ra_tx_timestamp_finish(dev, pkt);
 	}
 #endif /* CONFIG_ETH_RENESAS_RA_PTP */
 
@@ -771,6 +1090,12 @@ static int renesas_ra_eswm_init(const struct device *dev)
 					(clock_control_subsys_t)&config->ethphyclk_subsys);
 	}
 
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	for (uint8_t t = 0U; t < BSP_FEATURE_ESWM_GPTP_TIMER_NUM; t++) {
+		eth_ts_ring_init(t);
+	}
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
 	config->en_irq();
 
 	return 0;
@@ -814,6 +1139,9 @@ static int renesas_ra_eth_init(const struct device *dev)
 	k_sem_init(&data->rx_sem, 0, K_SEM_MAX_LIMIT);
 	k_mutex_init(&data->tx_lock);
 	k_mutex_init(&data->link_lock);
+#if defined(CONFIG_ETH_RENESAS_RA_PTP)
+	eth_renesas_ra_tx_timestamp_init(dev);
+#endif /* CONFIG_ETH_RENESAS_RA_PTP */
 #if defined(CONFIG_ETH_RENESAS_RA_QBV)
 	eth_renesas_ra_tas_init(
 		&data->tas,
@@ -864,8 +1192,26 @@ static DEVICE_API(ethernet, eth_renesas_ra_api) = {
 
 PINCTRL_DT_INST_DEFINE(0);
 
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+/* Timestamp data interrupt of gPTP timer t, needed when a port uses that timer */
+#define ETH_TS_IRQ_INIT(t)                                                                         \
+	IF_ENABLED(DT_INST_IRQ_HAS_NAME(0, tsdi##t),                                               \
+		   (R_ICU->IELSR_b[DT_INST_IRQ_BY_NAME(0, tsdi##t, irq)].IELS =                    \
+			    BSP_PRV_IELS_ENUM(EVENT_ETHER_TSDI##t);                                \
+		    eth_ts_rings[t].irq = DT_INST_IRQ_BY_NAME(0, tsdi##t, irq);                    \
+		    IRQ_CONNECT(DT_INST_IRQ_BY_NAME(0, tsdi##t, irq),                              \
+				DT_INST_IRQ_BY_NAME(0, tsdi##t, priority), eth_ts_isr,             \
+				(const void *)(uintptr_t)t, 0);                                    \
+		    irq_enable(DT_INST_IRQ_BY_NAME(0, tsdi##t, irq));))
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
 static void renesas_ra_eswm_init_irq(void)
 {
+#if defined(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC)
+	ETH_TS_IRQ_INIT(0)
+	ETH_TS_IRQ_INIT(1)
+#endif /* CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC */
+
 	R_ICU->IELSR_b[DT_INST_IRQ_BY_NAME(0, gwdi, irq)].IELS =
 		BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0);
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(0, gwdi, irq), DT_INST_IRQ_BY_NAME(0, gwdi, priority),
@@ -985,22 +1331,21 @@ DEVICE_DT_INST_DEFINE(0, renesas_ra_eswm_init, NULL, &eswm_data, &eswm_config, P
 BUILD_ASSERT(sizeof(layer3_switch_descriptor_t) == ETH_DESC_SIZE,
 	     "descriptor size does not match the GWDCCi.ETS setting");
 
-#if defined(CONFIG_ETH_RENESAS_RA_PTP)
-/* TX timestamp queue length, including the LINKFIX descriptor */
-#define ETH_TS_QUEUE_LEN 8
-
-/* TX timestamp descriptors per gPTP timer, shared by the ports using that timer */
-static layer3_switch_ts_reception_process_descriptor_t
-	eth_ts_desc_array[BSP_FEATURE_ESWM_GPTP_TIMER_NUM][ETH_TS_QUEUE_LEN] __eth_renesas_desc;
-
-BUILD_ASSERT((sizeof(eth_ts_desc_array[0]) % 32U) == 0U,
-	     "TX timestamp queue size must be a multiple of 32 bytes");
-#endif /* CONFIG_ETH_RENESAS_RA_PTP */
+/* Asynchronous TX timestamps need the TSDI interrupt of the port's gPTP timer */
+#define ETH_TS_IRQ_CHECK(n)                                                                        \
+	BUILD_ASSERT(!IS_ENABLED(CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC) ||                  \
+			     !DT_INST_NODE_HAS_PROP(n, ptp_clock) ||                               \
+			     ((ETH_NODE_PTP_TIMER(DT_DRV_INST(n)) == 0)                            \
+				      ? DT_IRQ_HAS_NAME(DT_INST_PARENT(n), tsdi0)                  \
+				      : DT_IRQ_HAS_NAME(DT_INST_PARENT(n), tsdi1)),                \
+		     "CONFIG_ETH_RENESAS_RA_PTP_TX_TIMESTAMP_ASYNC needs the tsdi0 or tsdi1 "      \
+		     "interrupt of the port's gPTP timer in the ESWM node");
 
 /* For a TX timestamp queue, FSP ignores type and p_descriptor_array */
 #define ETH_TS_QUEUE_DECLARE(n)                                                                    \
 	BUILD_ASSERT(ETH_NODE_PTP_TIMER(DT_DRV_INST(n)) < BSP_FEATURE_ESWM_GPTP_TIMER_NUM,         \
 		     "ptp-clock is not a gPTP timer of this device");                              \
+	ETH_TS_IRQ_CHECK(n)                                                                        \
 	static rmac_queue_info_t eth##n##_ts_queue = {                                             \
 		.queue_cfg =                                                                       \
 			{                                                                          \
