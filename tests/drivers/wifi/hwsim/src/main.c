@@ -596,3 +596,18 @@ ZTEST(hwsim, test_10_connect_ft_not_built)
 	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
 	zexpect_equal(ret, -ENOTSUP, "FT connect without IEEE80211R returned %d", ret);
 }
+
+/*
+ * The connect API does not range check ssid_protection, wpa_supplicant does. A
+ * setting it answers with FAIL must fail the request.
+ */
+ZTEST(hwsim, test_11_connect_setting_rejected)
+{
+	struct wifi_connect_req_params params = default_ap_params;
+	int ret;
+
+	params.ssid_protection = 2U;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -EIO, "connect with a rejected setting returned %d", ret);
+}
