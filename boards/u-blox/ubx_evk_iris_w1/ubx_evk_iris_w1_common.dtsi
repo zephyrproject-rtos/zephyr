@@ -19,7 +19,6 @@
 		sw1 = &user_button_1;
 		watchdog0 = &wwdt;
 		usart-0 = &flexcomm3;
-		i2s-0 = &flexcomm0;
 		i2c-2 = &flexcomm2;
 		pwm-0 = &sctimer;
 	};
