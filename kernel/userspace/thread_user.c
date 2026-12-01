@@ -29,7 +29,6 @@ void z_thread_user_init(struct k_thread *thread, k_thread_stack_t *stack, uint32
 		 "user thread %p with kernel-only stack %p", thread, stack);
 	k_object_init(thread);
 	k_object_init(stack);
-	thread->stack_obj = stack;
 	thread->syscall_frame = NULL;
 
 	/* Any given thread has access to itself */
