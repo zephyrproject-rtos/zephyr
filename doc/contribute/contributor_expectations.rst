@@ -128,6 +128,13 @@ functions should have test cases, and there should be tests for the behavior
 contracts of the API. Maintainers and reviewers have the discretion to
 determine whether the provided tests are sufficient.
 
+Verify every change. Tests should provide meaningful coverage at a reasonable
+review, maintenance and execution cost: prefer extending existing tests, avoid
+redundant coverage, and focus on expected behavior rather than implementation
+details. A hardware-independent bug fix may come without a regression test only
+when even the smallest test would cost far more than the regression it guards
+against; the PR then says why and how the fix was verified.
+
 For examples, see the :zephyr_file:`kernel timer tests <tests/kernel/timer/timer_behavior>`
 and the :zephyr_file:`fuel gauge tests <tests/drivers/fuel_gauge/sbs_gauge>`,
 which use a :zephyr_file:`smart battery emulator <drivers/fuel_gauge/sbs_gauge/emul_sbs_gauge.c>`
