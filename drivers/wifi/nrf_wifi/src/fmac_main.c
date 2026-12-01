@@ -399,9 +399,11 @@ int nrf_wifi_reg_domain(const struct device *dev,
 	}
 
 	memcpy(reg_domain->country_code, reg_domain_info.alpha2, WIFI_COUNTRY_CODE_LEN);
-	reg_domain->num_channels = reg_domain_info.reg_chan_count;
-
-	for (chan_idx = 0; chan_idx < reg_domain_info.reg_chan_count; chan_idx++) {
+	/* num_channels is an output: callers pass a MAX_REG_CHAN_NUM buffer without setting it,
+	 * so bound each write by the buffer and report only what was written.
+	 */
+	for (chan_idx = 0; chan_idx < reg_domain_info.reg_chan_count &&
+			   chan_idx < MAX_REG_CHAN_NUM; chan_idx++) {
 		chan_info = &(reg_domain->chan_info[chan_idx]);
 		reg_domain_chan_info = &(reg_domain_info.reg_chan_info[chan_idx]);
 		chan_info->center_frequency = reg_domain_chan_info->center_frequency;
@@ -410,6 +412,13 @@ int nrf_wifi_reg_domain(const struct device *dev,
 		chan_info->passive_only = !!reg_domain_chan_info->passive_channel;
 		chan_info->supported = !!reg_domain_chan_info->supported;
 	}
+
+	if (reg_domain_info.reg_chan_count > MAX_REG_CHAN_NUM) {
+		LOG_WRN("%s: %u regulatory channels reported, truncated to %u", __func__,
+			(unsigned int)reg_domain_info.reg_chan_count, MAX_REG_CHAN_NUM);
+	}
+
+	reg_domain->num_channels = chan_idx;
 
 	ret = 0;
 out:
