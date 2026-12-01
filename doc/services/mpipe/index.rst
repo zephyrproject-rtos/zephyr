@@ -538,8 +538,10 @@ Configuration Options
 * :kconfig:option:`CONFIG_MPIPE_STRUCTURE_MAX_FIELDS` sizes one capability. Size
   it for the largest union of fields that can meet in one intersection, not for
   the number of fields an element sets.
-* :kconfig:option:`CONFIG_MPIPE_NET_BUF_POOL_COUNT` sizes the shared ``net_buf``
-  pool: the sum of the in-flight buffers of every pipeline.
+* :kconfig:option:`CONFIG_MPIPE_NET_BUF_POOL_COUNT` sizes the shared pool of
+  ``net_buf`` headers: the buffers that wrap memory owned elsewhere and the views,
+  counted over every pipeline. An element with a ``net_buf`` pool of its own is not
+  counted.
 * :kconfig:option:`CONFIG_MPIPE_BIN_MAX_CHILDREN` bounds the elements in one
   bin, which sizes the arrays used to order them during a state change.
 * :kconfig:option:`CONFIG_MPIPE_THREADS_NUM`,

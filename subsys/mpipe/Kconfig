@@ -100,9 +100,13 @@ config MPIPE_NET_BUF_POOL_COUNT
 	range 1 1024
 	default 1
 	help
-	  Number of net_buf buffers in the pool shared by every pipeline: the
-	  sum of the buffers each pipeline can have in flight at once, views a
-	  source or a parser cut from a buffer included (see mpipe_buffer_view()).
+	  Number of net_buf headers in the pool shared by every pipeline. A
+	  header carries no payload: it refers to memory that something else
+	  owns. Count the buffers that can be in flight at once from the pools
+	  that wrap such memory, the buffers of a video device for example,
+	  and the views cut from a buffer (see mpipe_buffer_view()). An element
+	  that defines a net_buf pool of its own, such as the application
+	  source, is sized by its own option and is not counted here.
 
 config MPIPE_ELEMENT_NAME
 	bool

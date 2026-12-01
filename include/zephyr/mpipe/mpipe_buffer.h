@@ -33,8 +33,9 @@
  * returns a buffer whose data is a range of its parent's, holding a reference
  * on the parent for as long as it lives. A source that receives into a large
  * chunk pushes one view per read, and a parser that finds a frame inside the
- * chunk emits a view of it, so the bytes never move. Views come from a
- * header-only pool sized by @kconfig{CONFIG_MPIPE_NET_BUF_POOL_COUNT}.
+ * chunk emits a view of it, so the bytes never move. Views come from the
+ * pool of headers sized by @kconfig{CONFIG_MPIPE_NET_BUF_POOL_COUNT}, which
+ * every buffer pool without a net_buf pool of its own shares.
  *
  * @section mpipe_buffer_negotiation Settling who provides the buffers
  *
