@@ -581,6 +581,12 @@ static int uhc_vrt_dequeue(const struct device *dev,
 	return 0;
 }
 
+/* UVB packets carry no data PID, there is no toggle to reset */
+static int uhc_vrt_ep_reset(const struct device *dev, struct usb_host_ep *const ep)
+{
+	return 0;
+}
+
 static int uhc_vrt_init(const struct device *dev)
 {
 	return 0;
@@ -647,6 +653,7 @@ static DEVICE_API(uhc, uhc_vrt_api) = {
 	.bus_suspend = uhc_vrt_bus_suspend,
 	.bus_resume = uhc_vrt_bus_resume,
 
+	.ep_reset = uhc_vrt_ep_reset,
 	.ep_enqueue = uhc_vrt_enqueue,
 	.ep_dequeue = uhc_vrt_dequeue,
 };

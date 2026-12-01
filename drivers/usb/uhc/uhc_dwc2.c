@@ -2461,6 +2461,15 @@ static int uhc_dwc2_ep_disable(const struct device *const dev, struct usb_host_e
 	return 0;
 }
 
+static int uhc_dwc2_ep_reset(const struct device *const dev, struct usb_host_ep *const ep)
+{
+	struct uhc_dwc2_channel_data *const data = ep->priv;
+
+	data->next_pid = USB_DWC2_HCTSIZ_PID_DATA0;
+
+	return 0;
+}
+
 static int uhc_dwc2_preinit(const struct device *const dev)
 {
 	DEVICE_MMIO_NAMED_MAP(dev, core, K_MEM_CACHE_NONE);
@@ -2649,6 +2658,7 @@ static DEVICE_API(uhc, uhc_dwc2_api) = {
 	/* EP related */
 	.ep_enable = uhc_dwc2_ep_enable,
 	.ep_disable = uhc_dwc2_ep_disable,
+	.ep_reset = uhc_dwc2_ep_reset,
 	.ep_enqueue = uhc_dwc2_enqueue,
 	.ep_dequeue = uhc_dwc2_dequeue,
 };

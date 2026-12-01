@@ -80,6 +80,32 @@ int uhc_xfer_append(const struct device *dev,
 	return 0;
 }
 
+/*
+ * A transfer is in one of the lists from uhc_xfer_append() until
+ * uhc_xfer_return(), both called with the UHC lock held.
+ * TODO: Renesas RA keeps queued transfers in per-pipe lists.
+ */
+static bool ep_has_queued_xfer(const struct device *dev,
+			       const struct usb_host_ep *const ep)
+{
+	struct uhc_data *data = dev->data;
+	struct uhc_transfer *xfer;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&data->ctrl_xfers, xfer, node) {
+		if (xfer->ep == ep) {
+			return true;
+		}
+	}
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&data->bulk_xfers, xfer, node) {
+		if (xfer->ep == ep) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 struct net_buf *uhc_xfer_buf_alloc(const struct device *dev,
 				   const size_t size)
 {
@@ -232,9 +258,21 @@ int uhc_ep_enable(const struct device *dev, struct usb_device *const udev, const
 		ret = api->ep_enable(dev, host_ep);
 	}
 
+	/*
+	 * An enabled endpoint starts with DATA0, like the device endpoint.
+	 * Nothing can be queued on an endpoint that was not enabled.
+	 */
+	if (ret == 0 && USB_EP_GET_IDX(ep) != 0U) {
+		ret = api->ep_reset(dev, host_ep);
+		if (ret != 0 && api->ep_disable != NULL) {
+			(void)api->ep_disable(dev, host_ep);
+		}
+	}
+
 	if (ret == 0) {
 		host_ep->enabled = true;
 	} else {
+		host_ep->priv = NULL;
 		host_ep->udev = NULL;
 	}
 
@@ -274,6 +312,42 @@ int uhc_ep_disable(const struct device *dev, struct usb_device *const udev, cons
 	}
 
 ep_disable_error:
+	api->unlock(dev);
+
+	return ret;
+}
+
+int uhc_ep_reset(const struct device *dev, struct usb_device *const udev, const uint8_t ep)
+{
+	const struct uhc_driver_api *api = DEVICE_API_GET(uhc, dev);
+	struct usb_host_ep *host_ep;
+	int ret;
+
+	if (USB_EP_GET_IDX(ep) == 0U) {
+		return -EINVAL;
+	}
+
+	api->lock(dev);
+
+	if (!uhc_is_initialized(dev)) {
+		ret = -EPERM;
+		goto ep_reset_error;
+	}
+
+	host_ep = uhc_get_udev_ep(udev, ep);
+	if (!host_ep->enabled) {
+		ret = -EIO;
+		goto ep_reset_error;
+	}
+
+	if (ep_has_queued_xfer(dev, host_ep)) {
+		ret = -EBUSY;
+		goto ep_reset_error;
+	}
+
+	ret = api->ep_reset(dev, host_ep);
+
+ep_reset_error:
 	api->unlock(dev);
 
 	return ret;

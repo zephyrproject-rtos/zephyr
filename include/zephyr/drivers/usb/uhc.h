@@ -363,6 +363,11 @@ __subsystem struct uhc_driver_api {
 	/* Optional, drivers without per-endpoint controller resources omit these */
 	int (*ep_enable)(const struct device *dev, struct usb_host_ep *const ep);
 	int (*ep_disable)(const struct device *dev, struct usb_host_ep *const ep);
+	/*
+	 * Mandatory, every controller tracks the data toggle of an endpoint.
+	 * Called with the lock held and no transfer queued for the endpoint.
+	 */
+	int (*ep_reset)(const struct device *dev, struct usb_host_ep *const ep);
 	int (*ep_enqueue)(const struct device *dev,
 			  struct uhc_transfer *const xfer);
 	int (*ep_dequeue)(const struct device *dev,
@@ -586,6 +591,9 @@ void uhc_xfer_buf_free(const struct device *dev, struct net_buf *const buf);
  * controller shares one resource between both directions of the control
  * endpoint claims it for the OUT direction, which is enabled first.
  *
+ * The first data packet of an enabled endpoint other than endpoint 0 uses
+ * DATA0.
+ *
  * @param[in] dev    Pointer to device struct of the driver instance
  * @param[in] udev   Pointer to USB device
  * @param[in] ep     Endpoint address
@@ -595,6 +603,28 @@ void uhc_xfer_buf_free(const struct device *dev, struct net_buf *const buf);
  * @retval -EALREADY endpoint is already enabled
  */
 int uhc_ep_enable(const struct device *dev, struct usb_device *const udev, const uint8_t ep);
+
+/**
+ * @brief Reset the data toggle of a device endpoint
+ *
+ * The next data packet the controller sends to or expects from the endpoint
+ * uses DATA0. Nothing is sent on the bus. The host stack calls this whenever
+ * the device resets the data toggle of the endpoint, e.g. after a successful
+ * ClearFeature(ENDPOINT_HALT) or SetInterface request.
+ *
+ * The endpoint must not have a queued transfer.
+ *
+ * @param[in] dev    Pointer to device struct of the driver instance
+ * @param[in] udev   Pointer to USB device
+ * @param[in] ep     Endpoint address, not endpoint 0
+ *
+ * @return 0 on success, all other values should be treated as error.
+ * @retval -EPERM controller is not initialized
+ * @retval -EINVAL endpoint 0
+ * @retval -EIO endpoint is not enabled
+ * @retval -EBUSY endpoint has a queued transfer
+ */
+int uhc_ep_reset(const struct device *dev, struct usb_device *const udev, const uint8_t ep);
 
 /**
  * @brief Disable a device endpoint at the controller level
