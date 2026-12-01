@@ -1315,6 +1315,11 @@ Networking
   information must read it in an event callback registered with
   :c:func:`net_mgmt_add_event_callback`.
 
+* The CoAP client now rejects a response that carries a critical option other than Block1 and
+  Block2, as :rfc:`7252` requires for unrecognized critical options. The request, or the
+  observation, ends and its callback is called with ``-EBADMSG``. Applications that handled such
+  an option of a response in their callback no longer receive the response.
+
 * Network interface driver APIs are now device API classes. Out-of-tree network drivers must define
   their API instances with :c:macro:`DEVICE_API` and use the renamed structs:
 
