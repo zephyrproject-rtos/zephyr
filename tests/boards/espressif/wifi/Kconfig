@@ -27,6 +27,8 @@ config WIFI_TEST_PSK
 	  during test scenarios. The device will use this password to authenticate
 	  with the specified test SSID.
 
+if WIFI_ESP32
+
 config WIFI_TEST_AUTH_MODE_WPA2
 	bool "WPA2 Security"
 	help
@@ -34,9 +36,11 @@ config WIFI_TEST_AUTH_MODE_WPA2
 
 config WIFI_TEST_AUTH_MODE_WPA3
 	bool "WPA3 Security"
-	select ESP_WIFI_ENABLE_WPA3_SAE
+	select ESP32_WIFI_ENABLE_WPA3_SAE
 	help
 	  Option to use WPA3 Security for Wi-Fi connections.
+
+endif # WIFI_ESP32
 
 config WIFI_CONNECT_ATTEMPTS
 	int "Wi-Fi Connect Attempts"
