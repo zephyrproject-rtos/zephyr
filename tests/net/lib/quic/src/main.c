@@ -11158,6 +11158,7 @@ ZTEST(net_socket_quic, test_574_handshake_ack_rides_on_a_reply)
 	 */
 	ep->handshake_ack[QUIC_SECRET_LEVEL_INITIAL].pkt_num = 7;
 	ep->handshake_ack[QUIC_SECRET_LEVEL_INITIAL].pending = true;
+	ep->max_tx_payload_size = QUIC_DPLPMTUD_BASE_PLPMTU;
 
 	ret = quic_tls_send_callback(ep, QUIC_SECRET_LEVEL_INITIAL, tls_data, sizeof(tls_data));
 	zassert_true(ret < 0, "A reply without keys was sent (%d)", ret);
@@ -11192,6 +11193,85 @@ ZTEST(net_socket_quic, test_568_handshake_packets_are_acknowledged)
 	 */
 	zexpect_equal(server_ep->tx_pn.initial, 1,
 		      "The server sent %" PRIu64 " Initial packets", server_ep->tx_pn.initial);
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	ret = quic_connection_close(peers.server_conn);
+	zassert_ok(ret, "Failed to close the server connection (%d)", ret);
+	ret = quic_connection_close(peers.client_sock);
+	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
+	ret = quic_connection_close(peers.server_sock);
+	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
+ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
+{
+	const enum quic_secret_level level = QUIC_SECRET_LEVEL_APPLICATION;
+	/* A handshake message of a type that the receiver skips, and that
+	 * one packet does not hold.
+	 */
+	static uint8_t msg[1700];
+	static uint8_t rx_buffer[sizeof(test_ep_a.crypto.rx_buffer)];
+	struct reset_test_peers peers;
+	struct quic_endpoint *client_ep;
+	struct quic_endpoint *server_ep;
+	uint32_t offset;
+	uint64_t packets;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54376", "127.0.0.1:19976");
+
+	client_ep = quic_test_sock_endpoint(peers.client_sock);
+	server_ep = quic_test_sock_endpoint(peers.server_conn);
+
+	/* What the server sent after the handshake has reached the client */
+	for (int i = 0; i < 100; i++) {
+		if (client_ep->crypto.stream[level].rx_offset ==
+		    server_ep->crypto.stream[level].tx_offset) {
+			break;
+		}
+
+		k_msleep(10);
+	}
+
+	offset = server_ep->crypto.stream[level].tx_offset;
+	zassert_equal(client_ep->crypto.stream[level].rx_offset, offset,
+		      "The client is at offset %u of %u",
+		      client_ep->crypto.stream[level].rx_offset, offset);
+
+	packets = server_ep->tx_pn.application;
+	memcpy(rx_buffer, server_ep->crypto.rx_buffer, sizeof(rx_buffer));
+
+	memset(msg, 0xa5, sizeof(msg));
+	msg[0] = 0xfe;
+	sys_put_be24(sizeof(msg) - 4U, &msg[1]);
+
+	ret = quic_tls_send_callback(server_ep, level, msg, sizeof(msg));
+	zassert_ok(ret, "Failed to send the message (%d)", ret);
+
+	zexpect_equal(server_ep->crypto.stream[level].tx_offset, offset + sizeof(msg),
+		      "The server is at offset %u", server_ep->crypto.stream[level].tx_offset);
+	zexpect_true(server_ep->tx_pn.application - packets >= 2,
+		     "The message went out in %" PRIu64 " packets",
+		     server_ep->tx_pn.application - packets);
+	zexpect_mem_equal(server_ep->crypto.rx_buffer, rx_buffer, sizeof(rx_buffer),
+			  "The message was written past the TX buffer");
+
+	/* The client has put the parts together again */
+	for (int i = 0; i < 100; i++) {
+		if (client_ep->crypto.stream[level].rx_offset == offset + sizeof(msg)) {
+			break;
+		}
+
+		k_msleep(10);
+	}
+
+	zexpect_equal(client_ep->crypto.stream[level].rx_offset, offset + sizeof(msg),
+		      "The client is at offset %u", client_ep->crypto.stream[level].rx_offset);
+	zexpect_false(client_ep->recovery.closing, "The client closed the connection");
 
 	ret = zsock_close(peers.client_stream);
 	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
