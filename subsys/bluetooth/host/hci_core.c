@@ -2896,7 +2896,8 @@ static void le_conn_complete_cancel(uint8_t err)
 	 */
 	conn = find_pending_connect(BT_HCI_ROLE_CENTRAL, NULL, NULL);
 	if (!conn) {
-		LOG_ERR("No pending central connection");
+		/* bt_conn_create_auto_stop() releases the object before the cancel is reported */
+		LOG_DBG("No pending central connection");
 		return;
 	}
 
