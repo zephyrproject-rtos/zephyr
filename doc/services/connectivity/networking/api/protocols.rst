@@ -24,4 +24,5 @@ Protocols
    rtp
    stun
    tftp
+   turn
    latmon
