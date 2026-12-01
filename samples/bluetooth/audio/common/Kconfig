@@ -3,7 +3,7 @@
 
 if SAMPLE_BT_AUDIO_PLAYBACK
 
-config SYSTEM_WORKQUEUE_STACK_SIZE
+configdefault SYSTEM_WORKQUEUE_STACK_SIZE
 	default 4096
 
 endif # SAMPLE_BT_AUDIO_PLAYBACK
@@ -26,7 +26,7 @@ menuconfig SAMPLE_BT_AUDIO_MPIPE
 menuconfig SAMPLE_BT_AUDIO_PLAYBACK
 	bool "Shared LE Audio native playback helper"
 	depends on LIBLC3 && FPU && !SAMPLE_BT_AUDIO_MPIPE && \
-	           !USE_USB_AUDIO_OUTPUT && !USE_CODEC_AUDIO_OUTPUT
+		!USE_USB_AUDIO_OUTPUT && !USE_CODEC_AUDIO_OUTPUT
 	default y if I2S && AUDIO_CODEC && \
 		$(dt_alias_enabled,i2s-codec-tx) && $(dt_nodelabel_enabled,audio_codec)
 	help

@@ -54,7 +54,7 @@ In that case you can pair this application core image with the
 :zephyr_file:`samples/bluetooth/hci_ipc/extra-iso-bt_ll_sw_split.conf` extra configuration.
 
 RT1060 EVK Rev.C with Murata 2EL
--------------------------------
+--------------------------------
 
 The board configuration enables SAI1 and WM8962 output and defaults to the
 shared mpipe playback engine. Only the first started BIS is rendered. Mono LC3

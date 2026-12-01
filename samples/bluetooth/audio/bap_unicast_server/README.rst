@@ -35,7 +35,7 @@ Building for an nrf52840dk
    :gen-args: -DEXTRA_CONF_FILE=overlay-bt_ll_sw_split.conf
 
 RT1060 EVK Rev.C with Murata 2EL
--------------------------------
+--------------------------------
 
 Two mutually exclusive engines share the LC3 decoder and PCM output backend:
 
