@@ -3677,6 +3677,7 @@ Infineon Platforms:
     - ifx-rmcs
     - parthitce
     - stites-infineon
+    - amartsan
   files:
     - boards/cypress/
     - boards/infineon/
