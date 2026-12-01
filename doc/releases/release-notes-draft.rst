@@ -180,6 +180,11 @@ Libraries / Subsystems
     the client then requests no IPv4 address for the time the server gives and raises
     :c:macro:`NET_EVENT_IPV4_DHCP_V6ONLY`. :c:func:`net_dhcpv4_set_ipv6_only_capable` selects
     the interfaces that can run without IPv4.
+  * :kconfig:option:`CONFIG_NET_IPV6_ADDR_SELECTION` selects source addresses and orders the
+    :c:func:`zsock_getaddrinfo` results with the rules of :rfc:`6724` and the policy table of
+    :rfc:`10076`, which prefers the known-local ULA prefixes learned from Router Advertisements
+    and interface addresses over global addresses. It is off by default, see
+    :ref:`ip_4_6_interface`.
   * Added the :ref:`STUN <stun_interface>` library, a codec for the messages of
     :rfc:`8489` with the attributes of ICE (:rfc:`8445`): parsing, building,
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out
