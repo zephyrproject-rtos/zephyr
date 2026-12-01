@@ -1,4 +1,4 @@
-identifier: nucleo_u3c5zi_q
+identifier: nucleo_u3c5zi_q/stm32u3c5xx/ns
 name: ST Nucleo U3C5ZI Q
 type: mcu
 arch: arm
