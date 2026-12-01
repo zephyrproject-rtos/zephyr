@@ -377,21 +377,15 @@ static bool erase_partial_sector(size_t addr, size_t sector_size, size_t erase_s
 	}
 	flush_cache(addr, sector_size);
 
-	/* Write back preserved head data up to erase_start */
-	if (erase_start > 0) {
-		if (!aligned_flash_write(addr, erase_aux_buf, erase_start, false)) {
-			LOG_ERR("%s: Flash write failed at 0x%08lx", __func__, (uintptr_t)addr);
-			return false;
-		}
-	}
-	/* Write back preserved tail data from erase_end up to sector end */
-	if (erase_end < sector_size) {
-		if (!aligned_flash_write(addr + erase_end, &erase_aux_buf[erase_end],
-								sector_size - erase_end, false)) {
-			LOG_ERR("%s: Flash write failed at 0x%08lx", __func__,
-					(uintptr_t)(addr + erase_end));
-			return false;
-		}
+	/*
+	 * One sector write onto blank flash: preserved head/tail plus 0xFF in the
+	 * erase window. Avoids a later 0xFF refill RMW that would rewrite the
+	 * restored edges without an erase (unsafe under flash encryption).
+	 */
+	memset(&erase_aux_buf[erase_start], 0xff, erase_end - erase_start);
+	if (!aligned_flash_write(addr, erase_aux_buf, sector_size, false)) {
+		LOG_ERR("%s: Flash write failed at 0x%08lx", __func__, (uintptr_t)addr);
+		return false;
 	}
 	return true;
 }
@@ -585,33 +579,38 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 	}
 
 	if ((ret == 0) && esp_efuse_is_flash_encryption_enabled()) {
-		uint8_t erased_val_buf[FLASH_BUFFER_SIZE];
-		uint32_t bytes_remaining = len;
-		uint32_t offset = start;
-
-		memset(erased_val_buf,
-			flash_get_parameters(dev)->erase_value, sizeof(erased_val_buf));
-
-		/* When hardware flash encryption is enabled, force expected erased
-		 * value (0xFF) into flash when erasing a region.
+		/*
+		 * Under FE, a physically erased region does not decrypt as 0xFF.
+		 * Program plaintext 0xFF so MCUboot sees the expected erase value.
 		 *
-		 * This is handled on this implementation because MCUboot's state
-		 * machine relies on erased valued data (0xFF) read from a
-		 * previously erased region that was not written yet, however when
-		 * hardware flash encryption is enabled, the flash read always
-		 * decrypts what is being read from flash, thus a region that was
-		 * erased would not be read as what MCUboot expected (0xFF).
+		 * Partial edge sectors already got head|0xFF|tail in
+		 * erase_partial_sector. Only refill fully erased interior sectors
+		 * so restored ciphertext is not rewritten without an erase.
 		 */
-		while (bytes_remaining != 0) {
-			uint32_t bytes_written = MIN(sizeof(erased_val_buf), bytes_remaining);
+		size_t ff_start = ROUND_UP((size_t)start, FLASH_SECTOR_SIZE);
+		size_t ff_end = ROUND_DOWN((size_t)start + len, FLASH_SECTOR_SIZE);
 
-			if (!aligned_flash_write(offset, erased_val_buf, bytes_written, false)) {
-				LOG_ERR("%s: Flash erase failed", __func__);
-				ret = -EIO;
-				break;
+		if (ff_start < ff_end) {
+			uint8_t erased_val_buf[FLASH_BUFFER_SIZE];
+			size_t bytes_remaining = ff_end - ff_start;
+			size_t offset = ff_start;
+
+			memset(erased_val_buf, flash_get_parameters(dev)->erase_value,
+			       sizeof(erased_val_buf));
+
+			while (bytes_remaining != 0) {
+				size_t bytes_written =
+					MIN(sizeof(erased_val_buf), bytes_remaining);
+
+				if (!aligned_flash_write(offset, erased_val_buf, bytes_written,
+							 false)) {
+					LOG_ERR("%s: Flash erase failed", __func__);
+					ret = -EIO;
+					break;
+				}
+				offset += bytes_written;
+				bytes_remaining -= bytes_written;
 			}
-			offset += bytes_written;
-			bytes_remaining -= bytes_written;
 		}
 	}
 #else
