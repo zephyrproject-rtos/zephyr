@@ -8,6 +8,8 @@ compatible: "microchip,lan865x"
 
 include: [spi-device.yaml, ethernet-controller.yaml]
 
+bus: lan865x
+
 properties:
   tx-cut-through-mode:
     type: boolean
