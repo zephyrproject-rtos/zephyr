@@ -28,6 +28,7 @@ struct max32_gpio_config {
 
 struct max32_gpio_data {
 	struct gpio_driver_data common;
+	struct k_spinlock lock;
 	sys_slist_t cb_list;
 };
 
@@ -43,24 +44,39 @@ static int api_port_set_masked_raw(const struct device *dev, gpio_port_pins_t ma
 				   gpio_port_value_t value)
 {
 	const struct max32_gpio_config *cfg = dev->config;
+	struct max32_gpio_data *data = dev->data;
+	k_spinlock_key_t key;
 
+	key = k_spin_lock(&data->lock);
 	MXC_GPIO_OutPut(cfg->regs, mask, value);
+	k_spin_unlock(&data->lock, key);
+
 	return 0;
 }
 
 static int api_port_set_bits_raw(const struct device *dev, gpio_port_pins_t pins)
 {
 	const struct max32_gpio_config *cfg = dev->config;
+	struct max32_gpio_data *data = dev->data;
+	k_spinlock_key_t key;
 
+	key = k_spin_lock(&data->lock);
 	MXC_GPIO_OutSet(cfg->regs, pins);
+	k_spin_unlock(&data->lock, key);
+
 	return 0;
 }
 
 static int api_port_clear_bits_raw(const struct device *dev, gpio_port_pins_t pins)
 {
 	const struct max32_gpio_config *cfg = dev->config;
+	struct max32_gpio_data *data = dev->data;
+	k_spinlock_key_t key;
 
+	key = k_spin_lock(&data->lock);
 	MXC_GPIO_OutClr(cfg->regs, pins);
+	k_spin_unlock(&data->lock, key);
+
 	return 0;
 }
 
@@ -68,14 +84,22 @@ static int api_port_toggle_bits(const struct device *dev, gpio_port_pins_t pins)
 {
 	const struct max32_gpio_config *cfg = dev->config;
 
+	struct max32_gpio_data *data = dev->data;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&data->lock);
 	MXC_GPIO_OutToggle(cfg->regs, pins);
+	k_spin_unlock(&data->lock, key);
+
 	return 0;
 }
 
 static int api_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_flags_t flags)
 {
 	const struct max32_gpio_config *cfg = dev->config;
+	struct max32_gpio_data *data = dev->data;
 	mxc_gpio_cfg_t gpio_cfg;
+	k_spinlock_key_t key;
 	int ret;
 
 	/* MAX32xxx MCUs does not support SINGLE_ENDED, open drain, mode */
@@ -88,7 +112,9 @@ static int api_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_flag
 
 	/* GPIO_DISCONNECTED leaves the pad floating with input buffer, interrupt and wakeup off */
 	if ((flags & (GPIO_INPUT | GPIO_OUTPUT)) == 0) {
+		key = k_spin_lock(&data->lock);
 		ret = MXC_GPIO_Disable(cfg->regs, gpio_cfg.mask);
+		k_spin_unlock(&data->lock, key);
 		if (ret != 0) {
 			return -ENOTSUP;
 		}
@@ -136,8 +162,11 @@ static int api_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_flag
 		break;
 	}
 
+	key = k_spin_lock(&data->lock);
+
 	ret = MXC_GPIO_Config(&gpio_cfg);
 	if (ret != 0) {
+		k_spin_unlock(&data->lock, key);
 		return -ENOTSUP;
 	}
 
@@ -149,6 +178,8 @@ static int api_pin_configure(const struct device *dev, gpio_pin_t pin, gpio_flag
 		}
 	}
 
+	k_spin_unlock(&data->lock, key);
+
 	return 0;
 }
 
@@ -156,13 +187,17 @@ static int api_pin_interrupt_configure(const struct device *dev, gpio_pin_t pin,
 				       enum gpio_int_mode mode, enum gpio_int_trig trig)
 {
 	const struct max32_gpio_config *cfg = dev->config;
+	struct max32_gpio_data *data = dev->data;
 	mxc_gpio_cfg_t gpio_cfg;
+	k_spinlock_key_t key;
 
 	gpio_cfg.port = cfg->regs;
 	gpio_cfg.mask = BIT(pin);
 	/* rest of the parameters not necessary */
 
 	if (mode == GPIO_INT_MODE_DISABLED) {
+		key = k_spin_lock(&data->lock);
+
 		MXC_GPIO_DisableInt(cfg->regs, gpio_cfg.mask);
 
 		/* clear interrupt flags */
@@ -173,9 +208,11 @@ static int api_pin_interrupt_configure(const struct device *dev, gpio_pin_t pin,
 		MXC_GPIO_ClearWakeEn(gpio_cfg.port, gpio_cfg.mask);
 #endif /* CONFIG_PM */
 
+		k_spin_unlock(&data->lock, key);
 		return 0;
 	}
 
+	key = k_spin_lock(&data->lock);
 	switch (mode) {
 	case GPIO_INT_MODE_LEVEL:
 		if ((trig & GPIO_INT_TRIG_BOTH) == GPIO_INT_TRIG_BOTH) {
@@ -186,6 +223,7 @@ static int api_pin_interrupt_configure(const struct device *dev, gpio_pin_t pin,
 			MXC_GPIO_IntConfig(&gpio_cfg, MXC_GPIO_INT_LOW);
 		} else {
 			LOG_ERR("Invalid trigger mode for level interrupt: %08x", trig);
+			k_spin_unlock(&data->lock, key);
 			return -EINVAL;
 		}
 		break;
@@ -198,10 +236,12 @@ static int api_pin_interrupt_configure(const struct device *dev, gpio_pin_t pin,
 			MXC_GPIO_IntConfig(&gpio_cfg, MXC_GPIO_INT_FALLING);
 		} else {
 			LOG_ERR("Invalid trigger mode for edge interrupt: %08x", trig);
+			k_spin_unlock(&data->lock, key);
 			return -EINVAL;
 		}
 		break;
 	default:
+		k_spin_unlock(&data->lock, key);
 		return -EINVAL;
 	}
 
@@ -217,6 +257,8 @@ static int api_pin_interrupt_configure(const struct device *dev, gpio_pin_t pin,
 
 	cfg->irq_func();
 	MXC_GPIO_EnableInt(cfg->regs, gpio_cfg.mask);
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
