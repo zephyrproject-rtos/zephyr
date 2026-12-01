@@ -23,6 +23,7 @@ zephyr_library_sources_ifdef(CONFIG_HW_STACK_PROTECTION stack_protect.c)
 zephyr_library_sources_ifdef(CONFIG_PM power.c)
 zephyr_library_sources_ifdef(CONFIG_ARCH_STACKWALK stacktrace.c)
 zephyr_library_sources_ifdef(CONFIG_DEBUG_COREDUMP coredump.c)
+zephyr_library_sources_ifdef(CONFIG_TIMING_FUNCTIONS timing.c)
 
 zephyr_library_sources_ifdef(CONFIG_HEXAGON_HVX hvx.c hvx_context.S)
 set_source_files_properties(hvx_context.S PROPERTIES
