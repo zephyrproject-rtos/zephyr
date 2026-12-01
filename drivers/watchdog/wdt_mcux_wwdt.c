@@ -15,6 +15,7 @@
 #include <zephyr/dt-bindings/clock/mcux_lpc_syscon_clock.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/clock.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/pm/device.h>
 #include <fsl_wwdt.h>
 #include <fsl_clock.h>
@@ -218,11 +219,11 @@ static int mcux_wwdt_disable(const struct device *dev)
 }
 
 /*
- * LPC55xxx WWDT has a fixed divide-by-4 clock prescaler.
+ * WWDT has an internal fixed divide-by-4 clock prescaler.
  * This prescaler is different from the clock divider specified in Device Tree.
  */
-#define MSEC_TO_WWDT_TICKS(clock_freq, msec) \
-	((uint32_t)((clock_freq / MSEC_PER_SEC) * msec) / 4)
+#define MSEC_TO_WWDT_TICKS(clock_freq, msec)                                                       \
+	DIV_ROUND_UP((uint64_t)(clock_freq) * (msec), 4U * MSEC_PER_SEC)
 
 static int mcux_wwdt_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *cfg)
@@ -230,6 +231,8 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct mcux_wwdt_data *data = dev->data;
+	uint64_t timeout_ticks;
+	uint64_t min_ticks;
 	uint32_t clock_freq;
 	int ret;
 
@@ -267,13 +270,15 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 
 	data->wwdt_config.clockFreq_Hz = clock_freq;
 
-	data->wwdt_config.timeoutValue =
-		MSEC_TO_WWDT_TICKS(clock_freq, cfg->window.max);
+	timeout_ticks = MSEC_TO_WWDT_TICKS(clock_freq, cfg->window.max);
+	if (timeout_ticks < MIN_TIMEOUT || timeout_ticks > MAX_TIMEOUT) {
+		LOG_ERR("Timeout %u ms out of range", cfg->window.max);
+		return -EINVAL;
+	}
 
-	if (data->wwdt_config.timeoutValue > MAX_TIMEOUT ||
-	    data->wwdt_config.timeoutValue < MIN_TIMEOUT) {
-		LOG_ERR("Timeout value %d out of range %d - %d", data->wwdt_config.timeoutValue,
-			MIN_TIMEOUT, MAX_TIMEOUT);
+	min_ticks = MSEC_TO_WWDT_TICKS(clock_freq, cfg->window.min);
+	if (min_ticks >= timeout_ticks) {
+		LOG_ERR("Invalid watchdog window: %u to %u ms", cfg->window.min, cfg->window.max);
 		return -EINVAL;
 	}
 
@@ -283,8 +288,8 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 	 * feed can occur. Therefore, calculate the window value as:
 	 * windowValue = timeoutValue - min_window_ticks (maybe 0)
 	 */
-	data->wwdt_config.windowValue =
-		data->wwdt_config.timeoutValue - MSEC_TO_WWDT_TICKS(clock_freq, cfg->window.min);
+	data->wwdt_config.timeoutValue = (uint32_t)timeout_ticks;
+	data->wwdt_config.windowValue = (uint32_t)(timeout_ticks - min_ticks);
 
 	if (cfg->flags & WDT_FLAG_RESET_SOC) {
 		data->wwdt_config.enableWatchdogReset = true;
