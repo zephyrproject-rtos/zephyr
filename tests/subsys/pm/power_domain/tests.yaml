@@ -13,3 +13,12 @@ tests:
     extra_configs:
       - CONFIG_TEST_PM_DEVICE_ISR_SAFE=y
     tags: pm
+  pm.power_domain.no_pm_device_power_domain:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_PM_DEVICE_POWER_DOMAIN=n
+      - CONFIG_PM_DEVICE_POWER_DOMAIN_DYNAMIC=n
+    tags: pm
