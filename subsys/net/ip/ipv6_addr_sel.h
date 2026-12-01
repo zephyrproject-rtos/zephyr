@@ -33,6 +33,19 @@
 struct net_if;
 
 /**
+ * @brief Callback used while iterating over the default policy table.
+ *
+ * @param prefix Prefix of the table row.
+ * @param len Length of the prefix.
+ * @param precedence Precedence of the row.
+ * @param label Label of the row.
+ * @param user_data A valid pointer to user data or NULL
+ */
+typedef void (*net_ipv6_addr_sel_policy_cb_t)(const struct net_in6_addr *prefix,
+					      uint8_t len, uint8_t precedence,
+					      uint8_t label, void *user_data);
+
+/**
  * @brief Callback used while iterating over the known-local ULA prefixes.
  *
  * @param iface Interface the prefix was learned on.
@@ -100,6 +113,15 @@ uint8_t net_ipv4_addr_sel_scope(const struct net_in_addr *addr);
 uint8_t net_addr_sel_common_prefix_len(const uint8_t *a, const uint8_t *b,
 				       uint8_t max_bits);
 
+/**
+ * @brief Go through the rows of the default policy table. The known-local
+ * ULA prefixes are not part of it, see net_ipv6_addr_sel_known_local_foreach().
+ *
+ * @param cb Callback called for each row.
+ * @param user_data User supplied data passed to the callback.
+ */
+void net_ipv6_addr_sel_policy_foreach(net_ipv6_addr_sel_policy_cb_t cb, void *user_data);
+
 #else /* CONFIG_NET_IPV6_ADDR_SELECTION */
 
 static inline void net_ipv6_addr_sel_policy(const struct net_in6_addr *addr,
@@ -141,6 +163,13 @@ static inline uint8_t net_addr_sel_common_prefix_len(const uint8_t *a,
 	ARG_UNUSED(max_bits);
 
 	return 0U;
+}
+
+static inline void net_ipv6_addr_sel_policy_foreach(net_ipv6_addr_sel_policy_cb_t cb,
+						    void *user_data)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(user_data);
 }
 
 #endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
