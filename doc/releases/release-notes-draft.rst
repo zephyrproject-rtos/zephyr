@@ -632,10 +632,13 @@ Other notable changes
 
 * Kernel
 
-  * Threads can be created pinned to CPU 0 by default instead of being allowed on all CPUs, with
-    :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
-    :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
-    it is blocked or suspended).
+  * Newly created non-idle threads can be restricted to a custom default CPU affinity bitmask
+    (defaulting to ``0x1`` for CPU 0) instead of all CPUs, with
+    :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM` and
+    :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT`. A thread's mask can be modified with
+    :c:func:`k_thread_cpu_mask_enable`, :c:func:`k_thread_cpu_mask_enable_all`, or
+    :c:func:`k_thread_cpu_pin` while it is not runnable (before it is started, or while it is
+    blocked or suspended).
   * Added :kconfig:option:`CONFIG_TIMER_SINGLE_OWNER` (supported by
     :kconfig:option:`CONFIG_RISCV_MACHINE_TIMER`) to pin system timer interrupt handling to the boot
     CPU in SMP mode and avoid timeout blackouts when secondary CPUs mask local interrupts.
