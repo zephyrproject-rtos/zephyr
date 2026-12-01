@@ -668,3 +668,31 @@ static ZTEST(l2cap_br_conf, test_acl_lost_while_disconnecting)
 
 	acl_lost_expect_released();
 }
+
+/* Without BR/EDR Secure Connections the Controller does not accept SMP over
+ * BR/EDR, so the Fixed Channels Information Response leaves that channel out.
+ */
+static ZTEST(l2cap_br_conf, test_fixed_chan_without_sc)
+{
+	struct bt_l2cap_info_rsp *rsp;
+	struct bt_l2cap_sig_hdr *sig;
+	struct net_buf *buf;
+
+	buf = sig_cmd(BT_L2CAP_INFO_REQ, PEER_IDENT);
+	net_buf_add_le16(buf, BT_L2CAP_INFO_FIXED_CHAN);
+	recv_sig(buf);
+
+	buf = k_fifo_get(&sent, TX_TIMEOUT);
+	zassert_not_null(buf, "No Information Response");
+
+	(void)net_buf_pull_mem(buf, sizeof(struct bt_l2cap_hdr));
+	sig = net_buf_pull_mem(buf, sizeof(*sig));
+	zassert_equal(sig->code, BT_L2CAP_INFO_RSP, "code 0x%02x", sig->code);
+
+	rsp = net_buf_pull_mem(buf, sizeof(*rsp));
+	zexpect_equal(sys_le16_to_cpu(rsp->type), BT_L2CAP_INFO_FIXED_CHAN);
+	zexpect_equal(sys_le16_to_cpu(rsp->result), BT_L2CAP_INFO_SUCCESS);
+	zexpect_equal(rsp->data[0] & BIT(BT_L2CAP_CID_BR_SMP), 0U, "SMP channel listed");
+
+	net_buf_unref(buf);
+}
