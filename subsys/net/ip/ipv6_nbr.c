@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(net_ipv6_nd, CONFIG_NET_IPV6_ND_LOG_LEVEL);
 #include "udp_internal.h"
 #include "tcp_internal.h"
 #include "ipv6.h"
+#include "ipv6_addr_sel.h"
 #include "nbr.h"
 #include "6lo.h"
 #include "route_ipv6.h"
@@ -3029,7 +3030,7 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 	}
 }
 
-static inline bool handle_ra_prefix(struct net_pkt *pkt)
+static inline bool handle_ra_prefix(struct net_pkt *pkt, bool is_snac)
 {
 	NET_PKT_DATA_ACCESS_DEFINE(rapfx_access,
 				   struct net_icmpv6_nd_opt_prefix_info);
@@ -3053,6 +3054,16 @@ static inline bool handle_ra_prefix(struct net_pkt *pkt)
 
 	if (valid_lifetime >= preferred_lifetime &&
 	    !net_ipv6_is_ll_addr_raw(pfx_info->prefix)) {
+		if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)) {
+			struct net_in6_addr prefix;
+
+			/* RFC 10076 ch 3.3 uses the PIOs whatever their flags */
+			net_ipv6_addr_copy_raw(prefix.s6_addr, pfx_info->prefix);
+			net_ipv6_addr_sel_known_local_pio(net_pkt_iface(pkt), &prefix,
+							  pfx_info->prefix_len, valid_lifetime,
+							  is_snac);
+		}
+
 		if (pfx_info->flags & NET_ICMPV6_RA_FLAG_ONLINK) {
 			handle_prefix_onlink(pkt, pfx_info);
 		}
@@ -3114,7 +3125,7 @@ static inline bool handle_ra_6co(struct net_pkt *pkt, uint8_t len)
 #endif
 
 static inline bool handle_ra_route_info(struct net_pkt *pkt, uint8_t len,
-					struct net_in6_addr *ra_src)
+					struct net_in6_addr *ra_src, bool is_snac)
 {
 	NET_PKT_DATA_ACCESS_DEFINE(routeinfo_access,
 				   struct net_icmpv6_nd_opt_route_info);
@@ -3152,6 +3163,11 @@ static inline bool handle_ra_route_info(struct net_pkt *pkt, uint8_t len,
 	if (preference == NET_ROUTE_PREFERENCE_RESERVED) {
 		NET_DBG("Reserved preference, route info option ignored");
 		return true;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)) {
+		net_ipv6_addr_sel_known_local_rio(net_pkt_iface(pkt), ra_src, &prefix_buf,
+						  prefix_len, route_lifetime, is_snac);
 	}
 
 	if (route_lifetime == 0) {
@@ -3269,6 +3285,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 	struct net_in6_addr ra_src;
 	struct net_pkt_cursor backup;
 	uint8_t ra_flags;
+	bool is_snac;
 	int ret;
 
 	ARG_UNUSED(user_data);
@@ -3315,6 +3332,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 	}
 
 	ra_flags = ra_hdr->flags;
+	is_snac = (ra_flags & NET_ICMPV6_RA_HDR_FLAG_SNAC) != 0U;
 	router_lifetime = net_ntohs(ra_hdr->router_lifetime);
 	reachable_time = net_ntohl(ra_hdr->reachable_time);
 	retrans_timer = net_ntohl(ra_hdr->retrans_timer);
@@ -3386,7 +3404,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 				goto drop;
 			}
 
-			if (!handle_ra_prefix(pkt)) {
+			if (!handle_ra_prefix(pkt, is_snac)) {
 				goto drop;
 			}
 
@@ -3419,7 +3437,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 				goto drop;
 			}
 
-			if (!handle_ra_route_info(pkt, nd_opt_hdr->len, &ra_src)) {
+			if (!handle_ra_route_info(pkt, nd_opt_hdr->len, &ra_src, is_snac)) {
 				goto drop;
 			}
 
