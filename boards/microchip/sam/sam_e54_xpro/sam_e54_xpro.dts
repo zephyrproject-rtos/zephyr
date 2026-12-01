@@ -213,7 +213,7 @@
 	dfll: dfll {
 		compatible = "microchip,sam-d5x-e5x-dfll";
 		dfll-closed-loop-en = <1>;
-		dfll-src-gclk = "gclk3";
+		dfll-src-gclk = "gclk6";
 		dfll-usb-recovery-en = <0>;
 		dfll-multiply-factor = <4>;
 		dfll-coarse-max-step = <1>;
@@ -285,8 +285,8 @@
 
 		gclkgen3 {
 			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN3>;
-			gclkgen-div-factor = <2>;
-			gclkgen-src = "fdpll1";
+			gclkgen-div-factor = <1>;
+			gclkgen-src = "dfll";
 			gclkgen-run-in-standby-en = <1>;
 			gclkgen-en = <1>;
 		};
@@ -305,6 +305,14 @@
 			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN5>;
 			gclkgen-div-factor = <10>;
 			gclkgen-src = "fdpll0";
+			gclkgen-run-in-standby-en = <1>;
+			gclkgen-en = <1>;
+		};
+
+		gclkgen6 {
+			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN6>;
+			gclkgen-div-factor = <1>;
+			gclkgen-src = "xosc1";
 			gclkgen-run-in-standby-en = <1>;
 			gclkgen-en = <1>;
 		};
