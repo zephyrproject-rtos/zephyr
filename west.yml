@@ -414,7 +414,8 @@ manifest:
       revision: ba7a3b7139e6a3d24513384b58fe8bfd6894f2a8
       path: modules/lib/zcbor
     - name: zephyr-xenlib
-      revision: da54b29abe8997ca6d89c5795f562e805e21e98c
+      url: https://github.com/xen-troops/zephyr-xenlib
+      revision: b5b1fd2dfd6f919c4f3a171c6eafe0fad18e37e3
       path: modules/lib/zephyr-xenlib
   # zephyr-keep-sorted-stop
 
