@@ -55,5 +55,51 @@
 				bias-disable;
 			};
 		};
+
+		/omit-if-no-ref/ spi2m2_cs0: spi2m2-cs0 {
+			group1 {
+				pinmux = <RK3588_PIN_SPI2_CS0_M2>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m2_cs1: spi2m2-cs1 {
+			group1 {
+				pinmux = <RK3588_PIN_SPI2_CS1_M2>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m2_pins: spi2m2-pins {
+			group1 {
+				pinmux = <RK3588_PIN_SPI2_CLK_M2>,
+					 <RK3588_PIN_SPI2_MOSI_M2>;
+				bias-disable;
+			};
+
+			group2 {
+				pinmux = <RK3588_PIN_SPI2_MISO_M2>;
+				bias-disable;
+				input-enable;
+				input-schmitt-enable;
+			};
+		};
+
+		/omit-if-no-ref/ spi2m2_pins_hs: spi2m2-pins-hs {
+			group1 {
+				pinmux = <RK3588_PIN_SPI2_CLK_M2>,
+					 <RK3588_PIN_SPI2_MOSI_M2>;
+				bias-pull-up;
+				rockchip,drive-strength-ohms = <33>;
+			};
+
+			group2 {
+				pinmux = <RK3588_PIN_SPI2_MISO_M2>;
+				bias-pull-up;
+				input-enable;
+				input-schmitt-enable;
+				rockchip,drive-strength-ohms = <33>;
+			};
+		};
 	};
 };

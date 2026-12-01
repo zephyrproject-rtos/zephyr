@@ -282,6 +282,58 @@
 		status = "okay";
 	};
 
+	spi0: spi@feb00000 {
+		compatible = "rockchip,rk3588-spi";
+		reg = <0xfeb00000 0x1000>;
+		interrupts = <GIC_SPI 326 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		clocks = <&cru_clk CLK_SPI0>, <&cru_clk PCLK_SPI0>;
+		clock-names = "spiclk", "apb_pclk";
+		resets = <&cru_rst SRST_SPI0>;
+		num-cs = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	spi1: spi@feb10000 {
+		compatible = "rockchip,rk3588-spi";
+		reg = <0xfeb10000 0x1000>;
+		interrupts = <GIC_SPI 327 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		clocks = <&cru_clk CLK_SPI1>, <&cru_clk PCLK_SPI1>;
+		clock-names = "spiclk", "apb_pclk";
+		resets = <&cru_rst SRST_SPI1>;
+		num-cs = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	spi2: spi@feb20000 {
+		compatible = "rockchip,rk3588-spi";
+		reg = <0xfeb20000 0x1000>;
+		interrupts = <GIC_SPI 328 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		clocks = <&cru_clk CLK_SPI2>, <&cru_clk PCLK_SPI2>;
+		clock-names = "spiclk", "apb_pclk";
+		resets = <&cru_rst SRST_SPI2>;
+		num-cs = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	spi3: spi@feb30000 {
+		compatible = "rockchip,rk3588-spi";
+		reg = <0xfeb30000 0x1000>;
+		interrupts = <GIC_SPI 329 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		clocks = <&cru_clk CLK_SPI3>, <&cru_clk PCLK_SPI3>;
+		clock-names = "spiclk", "apb_pclk";
+		resets = <&cru_rst SRST_SPI3>;
+		num-cs = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
 	uart2: serial@feb50000 {
 		compatible = "rockchip,rk3588-uart", "ns16550";
 		reg = <0xfeb50000 0x100>;
@@ -363,6 +415,19 @@
 		gpio-controller;
 		#gpio-cells = <2>;
 		ngpios = <32>;
+		status = "disabled";
+	};
+
+	spi4: spi@fecb0000 {
+		compatible = "rockchip,rk3588-spi";
+		reg = <0xfecb0000 0x1000>;
+		interrupts = <GIC_SPI 330 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		clocks = <&cru_clk CLK_SPI4>, <&cru_clk PCLK_SPI4>;
+		clock-names = "spiclk", "apb_pclk";
+		resets = <&cru_rst SRST_SPI4>;
+		num-cs = <2>;
+		#address-cells = <1>;
+		#size-cells = <0>;
 		status = "disabled";
 	};
 
