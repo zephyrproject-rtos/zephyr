@@ -348,6 +348,13 @@ static void clock_wakeup_before(void *fixture)
 	reset_clock_state();
 }
 
+ZTEST(ptp_clock_wakeup, test_clock_init_uses_configured_domain)
+{
+	zassert_not_null(ptp_clock_init(), "clock init failed");
+	zassert_equal(ptp_clock_default_ds()->domain, CONFIG_PTP_DOMAIN_NUMBER,
+		      "clock domain should match the configured domain");
+}
+
 ZTEST(ptp_clock_wakeup, test_pollfd_invalidate_is_quiet_before_init)
 {
 	ptp_clock_pollfd_invalidate();

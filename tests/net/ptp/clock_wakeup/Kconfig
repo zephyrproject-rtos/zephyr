@@ -20,6 +20,9 @@ config PTP_PRIORITY1
 config PTP_PRIORITY2
 	default 128
 
+configdefault PTP_DOMAIN_NUMBER
+	default 24
+
 config PRECISION_TIMING_PI_KP
 	default 600
 
@@ -37,5 +40,11 @@ config PTP_SYNC_LOG_INTERVAL
 
 config PTP_SERVO_SCALE_GAINS_BY_SYNC_INTERVAL
 	bool "Scale the PI gains by the Sync interval"
+
+if !PTP
+
+source "subsys/net/lib/ptp/Kconfig.domain"
+
+endif # !PTP
 
 source "Kconfig.zephyr"

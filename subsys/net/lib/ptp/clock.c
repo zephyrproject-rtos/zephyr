@@ -382,6 +382,7 @@ const struct ptp_clock *ptp_clock_init(void)
 
 	dds->priority1 = CONFIG_PTP_PRIORITY1;
 	dds->priority2 = CONFIG_PTP_PRIORITY2;
+	dds->domain = CONFIG_PTP_DOMAIN_NUMBER;
 
 	/* Initialize Parent Dataset. */
 	clock_update_grandmaster();
