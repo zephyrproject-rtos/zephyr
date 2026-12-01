@@ -157,12 +157,8 @@ static int xtensa_elf_relocate(struct llext_loader *ldr, struct llext *ext,
 		/* Apparently only actionable with LOCAL bindings */
 		;
 		elf_sym_t rsym;
-		int ret = llext_seek(ldr, ldr->sects[LLEXT_MEM_SYMTAB].sh_offset +
-				     ELF_R_SYM(rel->r_info) * sizeof(elf_sym_t));
+		int ret = llext_read_symbol(ldr, ext, rel, &rsym);
 
-		if (!ret) {
-			ret = llext_read(ldr, &rsym, sizeof(elf_sym_t));
-		}
 		if (ret) {
 			LOG_ERR("Failed to read a symbol table entry, LLEXT linking might fail.");
 			return ret;

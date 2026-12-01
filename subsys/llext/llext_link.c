@@ -354,11 +354,7 @@ static int llext_link_plt(struct llext_loader *ldr, struct llext *ext, elf_shdr_
 
 		elf_sym_t sym;
 
-		ret = llext_seek(ldr, sym_shdr->sh_offset + j * sizeof(elf_sym_t));
-		if (!ret) {
-			ret = llext_read(ldr, &sym, sizeof(sym));
-		}
-
+		ret = llext_read_symbol(ldr, ext, &rela, &sym);
 		if (ret != 0) {
 			LOG_WRN("PLT: failed to read symbol table #%u RELA #%u, trying to continue",
 				j, i);
