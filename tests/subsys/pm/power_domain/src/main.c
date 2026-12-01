@@ -123,6 +123,8 @@ ZTEST(power_domain_1cpu, test_power_domain_device_runtime)
 	int ret;
 	enum pm_device_state state;
 
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
 	devc = DEVICE_GET(devc);
 
 	pm_device_init_suspended(domain);
@@ -256,6 +258,8 @@ ZTEST(power_domain_1cpu, test_power_domain_device_balanced)
 	enum pm_device_state state;
 	int ret;
 
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
 	/* Init domain */
 	pm_device_init_suspended(balanced_domain);
 	pm_device_runtime_enable(balanced_domain);
@@ -360,6 +364,8 @@ ZTEST(power_domain_1cpu, test_power_domain_get_while_async_suspend)
 	enum pm_device_state state;
 	int ret;
 
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
 	pm_device_init_suspended(domain_async);
 	pm_device_init_suspended(dev_async);
 	domain_async_resume_count = 0;
@@ -444,6 +450,8 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure_with_references)
 
 	static K_THREAD_STACK_ARRAY_DEFINE(stacks, 2, 1024);
 
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
 	pm_device_init_suspended(domain_async);
 	pm_device_init_suspended(dev_async);
 	zassert_ok(pm_device_runtime_enable(domain_async));
@@ -522,6 +530,8 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure)
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV_RESUME_FAIL);
 	enum pm_device_state state;
 
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
 	pm_device_init_suspended(resume_fail_domain);
 	pm_device_init_suspended(dev);
 	zassert_ok(pm_device_runtime_enable(resume_fail_domain));
@@ -538,6 +548,8 @@ ZTEST(power_domain_1cpu, test_power_domain_resume_failure)
 
 ZTEST(power_domain_1cpu, test_on_power_domain)
 {
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
 	zassert_true(device_is_ready(domain), "Device is not ready!");
 	zassert_true(device_is_ready(deva), "Device is not ready!");
 	devc = DEVICE_GET(devc);
@@ -557,6 +569,8 @@ ZTEST(power_domain_1cpu, test_on_power_domain)
 ZTEST(power_domain_1cpu, test_power_domain_add_remove_duplicate)
 {
 	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
 
 	devc = DEVICE_GET(devc);
 	zassert_true(device_is_ready(devc), "Device is not ready!");
@@ -578,6 +592,25 @@ ZTEST(power_domain_1cpu, test_power_domain_add_remove_duplicate)
 
 	ret = pm_device_power_domain_remove(devc, domain);
 	zassert_equal(ret, -ENOENT);
+}
+
+/**
+ * @brief Test adding and removing devices without power domain support
+ *
+ * Without @kconfig{CONFIG_PM_DEVICE_POWER_DOMAIN}, adding a device to or
+ * removing it from a power domain is not supported, even when
+ * @kconfig{CONFIG_DEVICE_DEPS_DYNAMIC} is enabled.
+ */
+ZTEST(power_domain_1cpu, test_power_domain_add_remove_unsupported)
+{
+	Z_TEST_SKIP_IFDEF(CONFIG_PM_DEVICE_POWER_DOMAIN);
+
+	devc = DEVICE_GET(devc);
+	zassert_true(device_is_ready(devc), "Device is not ready!");
+
+	zassert_equal(pm_device_power_domain_add(devc, domain), -ENOSYS);
+	zassert_equal(pm_device_power_domain_remove(devc, domain), -ENOSYS);
+	zassert_false(pm_device_on_power_domain(devc));
 }
 
 ZTEST_SUITE(power_domain_1cpu, NULL, NULL, ztest_simple_1cpu_before,
