@@ -671,7 +671,7 @@ static bool adv_rpa_expired(struct bt_le_ext_adv *adv)
 	}
 #endif
 
-	return keep_rpa;
+	return !keep_rpa;
 }
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
