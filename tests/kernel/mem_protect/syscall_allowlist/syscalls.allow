@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# System calls of the test's user thread
+k_sem_give
+
+# Thread exit
+k_sched_current_thread_query
+k_thread_abort
