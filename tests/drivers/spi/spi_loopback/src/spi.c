@@ -1080,7 +1080,7 @@ ZTEST(spi_loopback, test_spi_transceive_cb_short)
 	int ret = spi_transceive_cb(spec->bus, &spec->config, &tx, &rx, spi_async_cb,
 				    &short_cb_sem);
 
-	if (ret == -ENOTSUP) {
+	if (ret == -ENOTSUP || ret == -ENOSYS) {
 		zassert_ok(pm_device_runtime_put(spec->bus));
 		ztest_test_skip();
 		return;
