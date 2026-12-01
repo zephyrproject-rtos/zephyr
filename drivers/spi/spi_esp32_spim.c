@@ -412,6 +412,13 @@ static void IRAM_ATTR spi_esp32_frames_to_bitstream(uint8_t *dst, const uint8_t 
 	uint32_t acc = 0U;
 	uint8_t bits = 0U;
 
+	if (!lsb && ((word_size % 8U) == 0U)) {
+		for (size_t i = 0; i < (frames * dfs); i += dfs) {
+			sys_memcpy_swap(&dst[i], &src[i], dfs);
+		}
+		return;
+	}
+
 	for (size_t i = 0; i < frames; i++) {
 		uint32_t word = spi_esp32_get_word(&src[i * dfs], dfs);
 		uint8_t left = word_size;
@@ -450,6 +457,13 @@ static void IRAM_ATTR spi_esp32_bitstream_to_frames(uint8_t *dst, const uint8_t 
 	uint32_t acc = 0U;
 	uint8_t bits = 0U;
 
+	if (!lsb && ((word_size % 8U) == 0U)) {
+		for (size_t i = 0; i < (frames * dfs); i += dfs) {
+			sys_memcpy_swap(&dst[i], &src[i], dfs);
+		}
+		return;
+	}
+
 	for (size_t i = 0; i < frames; i++) {
 		uint32_t word = 0U;
 		uint8_t left = word_size;
@@ -480,7 +494,9 @@ static void IRAM_ATTR spi_esp32_bitstream_to_frames(uint8_t *dst, const uint8_t 
 	}
 }
 
-/* Send words that are not a multiple of 8 bits as a contiguous bit stream */
+/* Send words that are not a multiple of 8 bits, or MSB first words wider than
+ * 8 bits, as a contiguous bit stream
+ */
 static int IRAM_ATTR spi_esp32_transfer_bitstream(const struct device *dev, size_t frames,
 						  bool cs_keep_active)
 {
@@ -559,7 +575,8 @@ static int IRAM_ATTR spi_esp32_transfer(const struct device *dev)
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_context *ctx = &data->ctx;
 	spi_hal_dev_config_t *hal_dev = &data->dev_config;
-	bool packed = (data->word_size % 8U) != 0U;
+	bool lsb = (ctx->config->operation & SPI_TRANSFER_LSB) != 0U;
+	bool packed = ((data->word_size % 8U) != 0U) || ((data->dfs > 1U) && !lsb);
 	size_t dma_max_sz = packed ? CONFIG_SPI_ESP32_DMA_BUF_SIZE : SPI_DMA_MAX_BUFFER_SIZE;
 	size_t max_buf_sz = cfg->dma_enabled ? dma_max_sz : SOC_SPI_MAXIMUM_BUFFER_SIZE;
 	size_t max_frames = packed ? (max_buf_sz * 8U) / data->word_size : max_buf_sz / data->dfs;
@@ -692,6 +709,7 @@ static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 	struct spi_context *ctx = &data->ctx;
 	spi_slave_hal_context_t *hal = &data->target_hal;
 	size_t max_frames = SOC_SPI_MAXIMUM_BUFFER_SIZE / data->dfs;
+	bool msb = (ctx->config->operation & SPI_TRANSFER_LSB) == 0U;
 	size_t off = 0;
 	size_t frames = 0;
 
@@ -712,7 +730,10 @@ static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 
 		chunk = MIN(chunk, max_frames - frames);
 
-		if (ctx->tx_buf) {
+		if ((ctx->tx_buf != NULL) && msb && (data->dfs > 1U)) {
+			spi_esp32_frames_to_bitstream(&data->target_tx_buf[off], ctx->tx_buf, chunk,
+						      data->word_size, data->dfs, false);
+		} else if (ctx->tx_buf != NULL) {
 			memcpy(&data->target_tx_buf[off], ctx->tx_buf, chunk * data->dfs);
 		} else {
 			memset(&data->target_tx_buf[off], 0, chunk * data->dfs);
@@ -775,13 +796,21 @@ static void IRAM_ATTR spi_esp32_target_transfer(const struct device *dev)
 	struct spi_esp32_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	spi_slave_hal_context_t *hal = &data->target_hal;
+	bool msb = (ctx->config->operation & SPI_TRANSFER_LSB) == 0U;
 	size_t rcv_bytes = 0;
 
 	spi_slave_hal_store_result(hal);
 
 	for (size_t i = 0; i < data->target_rx_seg_cnt; i++) {
-		memcpy(data->target_rx_seg[i].buf, &data->target_rx_buf[data->target_rx_seg[i].off],
-		       data->target_rx_seg[i].len);
+		uint8_t *src = &data->target_rx_buf[data->target_rx_seg[i].off];
+
+		if (msb && (data->dfs > 1U)) {
+			spi_esp32_bitstream_to_frames(data->target_rx_seg[i].buf, src,
+						      data->target_rx_seg[i].len / data->dfs,
+						      data->word_size, data->dfs, false);
+		} else {
+			memcpy(data->target_rx_seg[i].buf, src, data->target_rx_seg[i].len);
+		}
 		rcv_bytes += data->target_rx_seg[i].len;
 	}
 
