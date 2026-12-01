@@ -86,7 +86,7 @@ static const uint8_t rlc_register_map[2][8] = {
 		[MEMC_MSPI_APS_Z8_RLC_8] = 4,
 		[MEMC_MSPI_APS_Z8_RLC_9] = 5,
 	},
-	/* APS256/APS6408L (index 1) */
+	/* APS256/APS6408L/APS512XXN (index 1) */
 	{
 		[MEMC_MSPI_APS_Z8_RLC_3] = 0,
 		[MEMC_MSPI_APS_Z8_RLC_4] = 1,
@@ -97,6 +97,13 @@ static const uint8_t rlc_register_map[2][8] = {
 		[MEMC_MSPI_APS_Z8_RLC_9] = 6,
 	},
 };
+
+/* These chips share the latency codes and the register read quirk */
+static bool memc_mspi_aps_z8_is_aps256_family(enum memc_aps_version aps_version)
+{
+	return (aps_version == MEMC_APS256) || (aps_version == MEMC_APS6408L) ||
+	       (aps_version == MEMC_APS512XXN);
+}
 
 static int memc_mspi_aps_z8_command_write(const struct device *psram, uint8_t cmd,
 					  uint32_t addr, uint8_t *wdata, uint32_t length)
@@ -274,7 +281,7 @@ static int memc_mspi_aps_z8_get_vendor_id(const struct device *psram)
 	const struct memc_mspi_aps_z8_config *cfg = psram->config;
 	int ret;
 
-	if ((cfg->aps_version == MEMC_APS256) || (cfg->aps_version == MEMC_APS6408L)) {
+	if (memc_mspi_aps_z8_is_aps256_family(cfg->aps_version)) {
 		/*
 		 * Workaround for known issue when reading from odd addresses.
 		 * When reading MR1 (odd address), the controller returns 2 bytes:
@@ -305,7 +312,7 @@ static int memc_mspi_aps_z8_get_rlc(uint8_t rx_dummy, enum memc_mspi_aps_z8_rlc 
 	switch (rx_dummy) {
 
 	case 3:
-		if ((aps_version == MEMC_APS256) || (aps_version == MEMC_APS6408L)) {
+		if (memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*rlc = MEMC_MSPI_APS_Z8_RLC_3;
 			return 0;
 		}
@@ -323,13 +330,13 @@ static int memc_mspi_aps_z8_get_rlc(uint8_t rx_dummy, enum memc_mspi_aps_z8_rlc 
 		*rlc = MEMC_MSPI_APS_Z8_RLC_7;
 		break;
 	case 8:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*rlc = MEMC_MSPI_APS_Z8_RLC_8;
 			break;
 		}
 		return -EINVAL;
 	case 9:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*rlc = MEMC_MSPI_APS_Z8_RLC_9;
 			break;
 		}
@@ -344,7 +351,7 @@ static int memc_mspi_aps_z8_get_wlc(uint8_t tx_dummy, enum memc_mspi_aps_z8_wlc 
 {
 	switch (tx_dummy) {
 	case 3:
-		if ((aps_version == MEMC_APS256) || (aps_version == MEMC_APS6408L)) {
+		if (memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*wlc = MEMC_MSPI_APS_Z8_WLC_3;
 			return 0;
 		}
@@ -362,13 +369,13 @@ static int memc_mspi_aps_z8_get_wlc(uint8_t tx_dummy, enum memc_mspi_aps_z8_wlc 
 		*wlc = MEMC_MSPI_APS_Z8_WLC_7;
 		break;
 	case 8:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*wlc = MEMC_MSPI_APS_Z8_WLC_8;
 			break;
 		}
 		return -EINVAL;
 	case 9:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*wlc = MEMC_MSPI_APS_Z8_WLC_9;
 			break;
 		}
@@ -550,7 +557,7 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 
 	enum memc_mspi_aps_z8_rlc rlc;
 	int map_idx =
-		((cfg->aps_version == MEMC_APS256) || (cfg->aps_version == MEMC_APS6408L)) ? 1 : 0;
+		memc_mspi_aps_z8_is_aps256_family(cfg->aps_version) ? 1 : 0;
 
 	if (memc_mspi_aps_z8_get_rlc(cfg->tar_dev_cfg.rx_dummy, &rlc, cfg->aps_version)) {
 		LOG_ERR("rx_dummy:%d not supported/%u", cfg->tar_dev_cfg.rx_dummy, __LINE__);
