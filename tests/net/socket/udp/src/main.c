@@ -1932,6 +1932,83 @@ static void iface_cb(struct net_if *iface, void *user_data)
 	}
 }
 
+/* The IPV6_MTU of a socket bound to an address but not connected is the MTU
+ * of the interface of that address, through which its packets are sent.
+ */
+ZTEST(net_socket_udp, test_v6_mtu_bound_addr_iface)
+{
+	struct net_in6_addr addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0x02, 0, 0, 0,
+					 0, 0, 0, 0, 0, 0, 0, 0x1 } } };
+	struct net_sockaddr_in6 bind_addr = {
+		.sin6_family = NET_AF_INET6,
+	};
+	struct net_if *iface = NULL;
+	bool added = false;
+	net_socklen_t optlen;
+	uint16_t eth_mtu;
+	uint16_t lo_mtu;
+	int mtu;
+	int sock;
+	int rv;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_IPV6_PMTU);
+
+	net_if_foreach(iface_cb, &iface);
+	zassert_not_null(iface, "No ethernet interface found");
+	zassert_not_null(lo0, "No loopback interface found");
+
+	/* Use a global address of the interface, other tests may have taken
+	 * all the address slots.
+	 */
+	ARRAY_FOR_EACH_PTR(iface->config.ip.ipv6->unicast, ifaddr) {
+		if (ifaddr->is_used && !net_ipv6_is_ll_addr(&ifaddr->address.in6_addr)) {
+			net_ipaddr_copy(&addr, &ifaddr->address.in6_addr);
+			break;
+		}
+	}
+
+	if (net_if_ipv6_addr_lookup_by_iface(iface, &addr) == NULL) {
+		zassert_not_null(net_if_ipv6_addr_add(iface, &addr, NET_ADDR_MANUAL, 0),
+				 "Cannot add address");
+		added = true;
+	}
+
+	net_ipaddr_copy(&bind_addr.sin6_addr, &addr);
+
+	eth_mtu = net_if_get_mtu(iface);
+	lo_mtu = net_if_get_mtu(lo0);
+
+	sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "socket open failed");
+
+	rv = zsock_bind(sock, (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+
+	mtu = eth_mtu - 100;
+	rv = zsock_setsockopt(sock, NET_IPPROTO_IPV6, ZSOCK_IPV6_MTU, &mtu, sizeof(mtu));
+	zassert_equal(rv, 0, "setsockopt(IPV6_MTU) failed (%d)", errno);
+
+	zexpect_equal(net_if_get_mtu(iface), mtu, "Ethernet MTU %u",
+		      net_if_get_mtu(iface));
+	zexpect_equal(net_if_get_mtu(lo0), lo_mtu, "Loopback MTU %u", net_if_get_mtu(lo0));
+
+	mtu = 0;
+	optlen = sizeof(mtu);
+	rv = zsock_getsockopt(sock, NET_IPPROTO_IPV6, ZSOCK_IPV6_MTU, &mtu, &optlen);
+	zassert_equal(rv, 0, "getsockopt(IPV6_MTU) failed (%d)", errno);
+	zexpect_equal(mtu, eth_mtu - 100, "IPV6_MTU %d", mtu);
+
+	net_if_set_mtu(iface, eth_mtu);
+	net_if_set_mtu(lo0, lo_mtu);
+
+	rv = zsock_close(sock);
+	zassert_equal(rv, 0, "close failed");
+
+	if (added) {
+		zassert_true(net_if_ipv6_addr_rm(iface, &addr), "Cannot remove address");
+	}
+}
+
 enum bcast_send {
 	BCAST_SENDTO,
 	BCAST_SENDMSG,
