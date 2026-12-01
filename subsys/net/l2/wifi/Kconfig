@@ -81,6 +81,15 @@ config WIFI_MGMT_SCAN_CHAN_MAX_MANUAL
 	  There are approximately 100 channels allocated across the three supported bands.
 	  The default of 3 allows the 3 most common channels (2.4GHz: 1, 6, 11) to be specified.
 
+config WIFI_MGMT_MAX_REG_CHAN_NUM
+	int "Maximum number of regulatory channels reported by the Wi-Fi driver"
+	range 1 255
+	default 42
+	help
+	  Size of the per-channel regulatory information array used by the
+	  regulatory domain request. The default covers the 2.4 GHz (14) and
+	  5 GHz (28) channels. Drivers supporting the 6 GHz band need a larger value.
+
 config WIFI_SHELL_MAX_AP_STA
 	int "Maximum number of APs and STAs that can be managed in Wi-Fi shell"
 	range 1 8

@@ -1397,7 +1397,7 @@ struct wifi_11k_params {
 };
 
 /** Max regulatory channel number */
-#define MAX_REG_CHAN_NUM  42
+#define MAX_REG_CHAN_NUM  CONFIG_WIFI_MGMT_MAX_REG_CHAN_NUM
 
 /** @brief Per-channel regulatory attributes */
 struct wifi_reg_chan_info {
