@@ -39,6 +39,9 @@ struct gpio_stellaris_runtime {
 
 #define GPIO_DATA_OFFSET 0x000U
 #define GPIO_DIR_OFFSET  0x400U
+#define GPIO_ODR_OFFSET  0x50CU
+#define GPIO_PUR_OFFSET  0x510U
+#define GPIO_PDR_OFFSET  0x514U
 #define GPIO_DEN_OFFSET  0x51CU
 #define GPIO_IS_OFFSET   0x404U
 #define GPIO_IBE_OFFSET  0x408U
@@ -80,11 +83,8 @@ static int gpio_stellaris_configure(const struct device *dev,
 	uint32_t base = cfg->base;
 	k_spinlock_key_t key;
 
-	if ((flags & (GPIO_PULL_UP | GPIO_PULL_DOWN)) != 0) {
-		return -ENOTSUP;
-	}
-
-	if ((flags & GPIO_SINGLE_ENDED) != 0) {
+	/* Stellaris and Tiva GPIO have open drain but no open source */
+	if (((flags & GPIO_SINGLE_ENDED) != 0) && ((flags & GPIO_LINE_OPEN_DRAIN) == 0)) {
 		return -ENOTSUP;
 	}
 
@@ -94,6 +94,23 @@ static int gpio_stellaris_configure(const struct device *dev,
 	}
 
 	key = k_spin_lock(&context->lock);
+
+	/* Setting a GPIOPUR bit clears the GPIOPDR bit and the other way round */
+	if ((flags & GPIO_PULL_UP) != 0) {
+		sys_set_bit(GPIO_REG_ADDR(base, GPIO_PUR_OFFSET), pin);
+	} else if ((flags & GPIO_PULL_DOWN) != 0) {
+		sys_set_bit(GPIO_REG_ADDR(base, GPIO_PDR_OFFSET), pin);
+	} else {
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_PUR_OFFSET), pin);
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_PDR_OFFSET), pin);
+	}
+
+	/* Set before GPIODIR, so a pin turned into an open-drain output never drives high */
+	if ((flags & GPIO_SINGLE_ENDED) != 0) {
+		sys_set_bit(GPIO_REG_ADDR(base, GPIO_ODR_OFFSET), pin);
+	} else {
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_ODR_OFFSET), pin);
+	}
 
 	if ((flags & GPIO_OUTPUT) != 0) {
 		mm_reg_t mask_addr;
