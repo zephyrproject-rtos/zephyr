@@ -2358,6 +2358,241 @@ ZTEST(coap_client, test_truncated_con_not_rejected)
 	zassert_equal(rst_sent_cnt, 0, "Truncated message must not be rejected");
 }
 
+#define RESP_OPT_MESSAGE_ID 0x4321
+
+/* Message type and option of the response the fake below serves */
+static uint8_t resp_opt_type;
+static uint16_t resp_opt_code;
+
+/* 2.05 response with one option of value "x". A piggybacked one carries the
+ * message ID of the request, a separate one its own.
+ */
+static ssize_t z_impl_zsock_recvfrom_custom_fake_option(int sock, void *buf, size_t max_len,
+							int flags, struct net_sockaddr *src_addr,
+							net_socklen_t *addrlen)
+{
+	static const uint8_t token[COAP_TOKEN_MAX_LEN];
+	uint16_t message_id = get_next_pending_message_id();
+	struct coap_packet response;
+
+	if (resp_opt_type != COAP_TYPE_ACK) {
+		message_id = RESP_OPT_MESSAGE_ID;
+	}
+
+	zassert_ok(coap_packet_init(&response, buf, max_len, COAP_VERSION_1, resp_opt_type,
+				    COAP_TOKEN_MAX_LEN, token, COAP_RESPONSE_CODE_CONTENT,
+				    message_id));
+	zassert_ok(coap_packet_append_option(&response, resp_opt_code, "x", 1));
+
+	restore_token(buf);
+	fill_recv_src_addr(src_addr, addrlen);
+	clear_socket_events(sock, ZSOCK_POLLIN);
+
+	return response.offset;
+}
+
+/* RFC 7252, section 5.4.1: a piggybacked response with an unrecognized
+ * critical option is rejected, which for an Acknowledgment means silently.
+ * Options that are only defined for requests count as unrecognized
+ * (section 5.4), so does the OSCORE option for a client without OSCORE.
+ */
+ZTEST(coap_client, test_critical_option_piggybacked_rejected)
+{
+	static const uint16_t options[] = {
+		COAP_OPTION_IF_MATCH,
+		COAP_OPTION_URI_HOST,
+		COAP_OPTION_IF_NONE_MATCH,
+		COAP_OPTION_OSCORE,
+		13, /* Unassigned */
+		COAP_OPTION_ACCEPT,
+		COAP_OPTION_PROXY_URI,
+		COAP_OPTION_PROXY_SCHEME,
+	};
+
+	rst_sent_cnt = 0;
+	resp_opt_type = COAP_TYPE_ACK;
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_rst;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_option;
+
+	ARRAY_FOR_EACH(options, i) {
+		resp_opt_code = options[i];
+		last_response_code = 0;
+
+		zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &short_request,
+					   NULL));
+		zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+		zassert_equal(last_response_code, -EBADMSG, "Response with option %u accepted",
+			      options[i]);
+		wait_callbacks_done();
+	}
+
+	zassert_equal(rst_sent_cnt, 0, "An Acknowledgment must not be answered");
+	zassert_equal(z_impl_zsock_sendto_fake.call_count, ARRAY_SIZE(options),
+		      "The requests must not be sent again");
+}
+
+/* A Confirmable response with an unrecognized critical option is rejected
+ * with a Reset instead of being acknowledged (RFC 7252, section 4.2).
+ */
+ZTEST(coap_client, test_critical_option_con_rejected)
+{
+	rst_sent_cnt = 0;
+	resp_opt_type = COAP_TYPE_CON;
+	resp_opt_code = COAP_OPTION_IF_MATCH;
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_rst;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_option;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &short_request, NULL));
+
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_equal(last_response_code, -EBADMSG, "Unexpected response");
+	zassert_equal(rst_sent_cnt, 1, "Expected one Reset");
+	zassert_equal(rst_sent_id, RESP_OPT_MESSAGE_ID, "Reset must echo the message ID");
+	zassert_equal(z_impl_zsock_sendto_fake.call_count, 2,
+		      "Only the request and the Reset must be sent");
+}
+
+/* The same goes for a Non-confirmable response (RFC 7252, section 4.3) */
+ZTEST(coap_client, test_critical_option_non_rejected)
+{
+	struct coap_client_request req = short_request;
+
+	req.confirmable = false;
+
+	rst_sent_cnt = 0;
+	resp_opt_type = COAP_TYPE_NON_CON;
+	resp_opt_code = COAP_OPTION_IF_MATCH;
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_rst;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_option;
+	set_socket_events(client.fd, ZSOCK_POLLIN);
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_equal(last_response_code, -EBADMSG, "Unexpected response");
+	zassert_equal(rst_sent_cnt, 1, "Expected one Reset");
+	zassert_equal(rst_sent_id, RESP_OPT_MESSAGE_ID, "Reset must echo the message ID");
+}
+
+/* An unrecognized elective option is ignored (RFC 7252, section 5.4.1) */
+ZTEST(coap_client, test_elective_option_ignored)
+{
+	resp_opt_type = COAP_TYPE_ACK;
+	/* From the range reserved for experiments */
+	resp_opt_code = 65000;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_option;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &short_request, NULL));
+
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_equal(last_response_code, COAP_RESPONSE_CODE_CONTENT, "Unexpected response");
+}
+
+/* The registration is answered, then comes a notification with an option */
+static ssize_t z_impl_zsock_recvfrom_custom_fake_observe_option(int sock, void *buf,
+								size_t max_len, int flags,
+								struct net_sockaddr *src_addr,
+								net_socklen_t *addrlen)
+{
+	ssize_t ret = z_impl_zsock_recvfrom_custom_fake(sock, buf, max_len, flags, src_addr,
+							addrlen);
+
+	/* The notification comes on the token of the registration */
+	store_token(buf);
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_option;
+	set_socket_events(sock, ZSOCK_POLLIN);
+
+	return ret;
+}
+
+/* The Reset that rejects a notification ends the observation at the server
+ * (RFC 7641, section 3.6), so it ends at the client as well.
+ */
+ZTEST(coap_client, test_critical_option_notification_rejected)
+{
+	struct coap_client_request req = {
+		.method = COAP_METHOD_GET,
+		.confirmable = true,
+		.path = TEST_PATH,
+		.cb = coap_callback,
+		.options = {{ .code = COAP_OPTION_OBSERVE, .value[0] = 0, .len = 1 }},
+		.num_options = 1,
+		.user_data = &sem1,
+	};
+
+	rst_sent_cnt = 0;
+	resp_opt_type = COAP_TYPE_CON;
+	resp_opt_code = COAP_OPTION_IF_MATCH;
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_rst;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_observe_option;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+
+	/* The response to the registration, then the error */
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_equal(last_response_code, -EBADMSG, "Unexpected response");
+	zassert_equal(rst_sent_cnt, 1, "Expected one Reset");
+	zassert_equal(rst_sent_id, RESP_OPT_MESSAGE_ID, "Reset must echo the message ID");
+	wait_callbacks_done();
+
+	zassert_equal(coap_client_reregister_observe(&client, &req), -ENOENT,
+		      "Observation still ongoing");
+}
+
+static int deregister_on_error_ret;
+
+static void coap_callback_deregister_on_error(const struct coap_client_response_data *data,
+					      void *user_data);
+
+static struct coap_client_request deregister_on_error_req = {
+	.method = COAP_METHOD_GET,
+	.confirmable = true,
+	.path = TEST_PATH,
+	.cb = coap_callback_deregister_on_error,
+	.options = {{ .code = COAP_OPTION_OBSERVE, .value[0] = 0, .len = 1 }},
+	.num_options = 1,
+	.user_data = &sem1,
+};
+
+/* Deregisters the observation when it fails; the server answers with 2.05 */
+static void coap_callback_deregister_on_error(const struct coap_client_response_data *data,
+					      void *user_data)
+{
+	if (data->result_code == -EBADMSG) {
+		z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake;
+		deregister_on_error_ret =
+			coap_client_deregister_observe(&client, &deregister_on_error_req);
+	}
+
+	coap_callback(data, user_data);
+}
+
+/* A deregister sent from the callback of the rejected notification owns the
+ * request slot: it is not released under it, and its response is delivered.
+ */
+ZTEST(coap_client, test_critical_option_notification_deregister_in_callback)
+{
+	rst_sent_cnt = 0;
+	deregister_on_error_ret = -1;
+	resp_opt_type = COAP_TYPE_CON;
+	resp_opt_code = COAP_OPTION_IF_MATCH;
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_rst;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_observe_option;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &deregister_on_error_req,
+				   NULL));
+
+	/* The response to the registration, the error, the response to the deregister */
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)),
+		   "Deregister not completed");
+	zassert_equal(last_response_code, COAP_RESPONSE_CODE_CONTENT, "Unexpected response");
+	zassert_ok(deregister_on_error_ret, "Deregister refused");
+	zassert_equal(rst_sent_cnt, 1, "Expected one Reset");
+}
+
 ZTEST(coap_client, test_separate_response)
 {
 	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_empty_ack;
@@ -5373,6 +5608,64 @@ ZTEST(coap_client, test_multicast_con_response_rejected)
 	zassert_equal(multicast_response_count, 0,
 		      "CON responses must be rejected in multicast mode");
 	zassert_true(multicast_completed, "Expected completion callback after timeout");
+}
+
+/* Two servers answer, the second one with an If-Match option */
+static ssize_t z_impl_zsock_recvfrom_custom_fake_multicast_option(int sock, void *buf,
+								  size_t max_len, int flags,
+								  struct net_sockaddr *src_addr,
+								  net_socklen_t *addrlen)
+{
+	static const uint8_t if_match[] = {0x11, 0x78};
+	int index = multicast_recv_index;
+	ssize_t ret = zsock_recvfrom_custom_fake_multicast(sock, buf, max_len, flags, src_addr,
+							   addrlen, false);
+
+	if (index == 1) {
+		memcpy((uint8_t *)buf + ret, if_match, sizeof(if_match));
+		ret += sizeof(if_match);
+	}
+
+	return ret;
+}
+
+/* A response with an unrecognized critical option is dropped without ending
+ * the request the other servers of the group answer.
+ */
+ZTEST(coap_client, test_multicast_critical_option_response_dropped)
+{
+	multicast_response_count = 0;
+	multicast_completed = false;
+	multicast_recv_index = 0;
+
+	struct coap_client_request req = {
+		.method = COAP_METHOD_GET,
+		.confirmable = false,
+		.path = TEST_PATH,
+		.fmt = COAP_CONTENT_FORMAT_TEXT_PLAIN,
+		.cb = multicast_coap_callback,
+		.multicast_timeout_ms = MULTICAST_TIMEOUT_MS,
+		.user_data = &sem1,
+	};
+
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_multicast;
+	z_impl_zsock_recvfrom_fake.custom_fake =
+		z_impl_zsock_recvfrom_custom_fake_multicast_option;
+	set_socket_events(client.fd, ZSOCK_POLLIN | ZSOCK_POLLOUT);
+
+	zassert_ok(coap_client_req(&client, 0, (const struct net_sockaddr *)&mcast_address, &req,
+				   NULL));
+
+	/* The response of the first server, then the completion callback */
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_false(multicast_completed, "Request ended by the rejected response");
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+
+	zassert_equal(z_impl_zsock_recvfrom_fake.call_count, 2, "Expected 2 messages");
+	zassert_equal(multicast_response_count, 1, "Expected 1 streamed response");
+	zassert_true(multicast_completed, "Expected completion callback after timeout");
+	zassert_equal(z_impl_zsock_sendto_fake.call_count, 1,
+		      "A response to a multicast request must not be answered");
 }
 #else /* CONFIG_COAP_CLIENT_MULTICAST */
 /* NON response from a group member's unicast address */
