@@ -150,6 +150,8 @@ struct net_icmpv6_ptb {
 /* Router Advertisement header flags, RFC 4861 ch. 4.2 */
 #define NET_ICMPV6_RA_HDR_FLAG_MANAGED 0x80
 #define NET_ICMPV6_RA_HDR_FLAG_OTHER   0x40
+/* SNAC Router flag, RA flag bit 6, RFC 10075 ch 2 */
+#define NET_ICMPV6_RA_HDR_FLAG_SNAC    0x02
 
 #define NET_ICMPV6_RA_FLAG_ONLINK     0x80
 #define NET_ICMPV6_RA_FLAG_AUTONOMOUS 0x40
