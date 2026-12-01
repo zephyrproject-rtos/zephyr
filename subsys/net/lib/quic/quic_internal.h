@@ -182,10 +182,30 @@ struct quic_sent_pkt_info {
 	 * current quic_stream_send() behaviour.
 	 */
 	bool has_stream_frame;
-	bool stream_fin;
+
+	/* RESET_STREAM frame carried by this packet, sent again from the
+	 * values below when the packet is lost, until one RESET_STREAM for
+	 * the stream is acknowledged. A packet carries either this or a
+	 * STREAM frame.
+	 */
+	bool has_reset_stream;
+
 	uint64_t stream_id;
-	uint64_t stream_offset;   /* byte offset within the stream */
-	uint16_t stream_data_len; /* payload bytes in this frame */
+
+	union {
+		/* When has_stream_frame is true */
+		struct {
+			uint64_t stream_offset;   /* byte offset within the stream */
+			uint16_t stream_data_len; /* payload bytes in this frame */
+			bool stream_fin;
+		};
+
+		/* When has_reset_stream is true */
+		struct {
+			uint64_t reset_final_size;
+			uint64_t reset_error_code;
+		};
+	};
 };
 
 #include "quic_tls.h"
@@ -1701,6 +1721,7 @@ void quic_recovery_on_ack_received(struct quic_endpoint *ep,
 				   const struct quic_ack_range *ranges,
 				   int range_count,
 				   uint64_t ack_delay_us);
+int quic_pto_probe(struct quic_endpoint *ep);
 void quic_dplpmtud_refresh_state(struct quic_endpoint *ep);
 void quic_dplpmtud_on_probe_acked(struct quic_endpoint *ep, uint16_t probe_size);
 void quic_dplpmtud_on_probe_lost(struct quic_endpoint *ep, uint16_t probe_size);

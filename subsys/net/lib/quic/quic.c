@@ -398,6 +398,8 @@ ZTESTABLE_STATIC int quic_send_packet(struct quic_endpoint *ep,
 				      const uint8_t *payload,
 				      size_t payload_len);
 static int quic_send_streams_blocked(struct quic_endpoint *ep, bool bidi, uint64_t limit);
+static int quic_send_reset_stream(struct quic_endpoint *ep, uint64_t stream_id,
+				  uint64_t error_code, uint64_t final_size);
 static int quic_send_stop_sending(struct quic_endpoint *ep,
 				  uint64_t stream_id,
 				  uint64_t error_code);
@@ -4308,6 +4310,7 @@ static void quic_recovery_discard_pn_space(struct quic_endpoint *ep, int pn_spac
 		/* Clear the slot entirely so the ring buffer is clean for any reuse */
 		info->retransmit_pending = false;
 		info->has_stream_frame = false;
+		info->has_reset_stream = false;
 	}
 
 	ep->recovery.sent_pkts_idx[pn_space] = 0;
@@ -4383,6 +4386,7 @@ ZTESTABLE_STATIC void quic_recovery_init(struct quic_endpoint *ep)
 			ep->recovery.sent_pkts[pn_space][i].dplpmtud_probe = false;
 			ep->recovery.sent_pkts[pn_space][i].dplpmtud_probe_size = 0U;
 			ep->recovery.sent_pkts[pn_space][i].has_stream_frame = false;
+			ep->recovery.sent_pkts[pn_space][i].has_reset_stream = false;
 			ep->recovery.sent_pkts[pn_space][i].level = QUIC_SECRET_LEVEL_INITIAL;
 		}
 	}
@@ -4453,6 +4457,12 @@ static void quic_endpoint_note_ack_eliciting_tx(struct quic_endpoint *ep)
 	k_spin_unlock(&ep->idle.lock, key);
 }
 
+/* The packet carries a frame that loss recovery sends again */
+static bool quic_sent_pkt_has_frame_to_resend(const struct quic_sent_pkt_info *info)
+{
+	return info->has_stream_frame || info->has_reset_stream;
+}
+
 ZTESTABLE_STATIC void quic_recovery_on_packet_sent(struct quic_endpoint *ep,
 						   enum quic_secret_level level,
 						   uint64_t pkt_num,
@@ -4487,9 +4497,9 @@ ZTESTABLE_STATIC void quic_recovery_on_packet_sent(struct quic_endpoint *ep,
 	 * send paths refuse to send without free slots to spare, so a full
 	 * history only happens for control packets sent from paths that
 	 * cannot back off; those overwrites prefer a victim without a stream
-	 * annotation, whose loss is recoverable.
+	 * or RESET_STREAM annotation, whose loss is recoverable.
 	 *
-	 * A slot marked retransmit_pending is a stream entry that loss
+	 * A slot marked retransmit_pending is an annotated entry that loss
 	 * detection has taken out of flight but whose data has not yet been
 	 * copied to the retransmit queue. It is the only remaining record of
 	 * that pending retransmission, so it must be preserved exactly like an
@@ -4509,13 +4519,13 @@ ZTESTABLE_STATIC void quic_recovery_on_packet_sent(struct quic_endpoint *ep,
 				break;
 			}
 
-			if (victim == NULL && !entry->has_stream_frame) {
+			if (victim == NULL && !quic_sent_pkt_has_frame_to_resend(entry)) {
 				victim = entry;
 			}
 		}
 
 		if ((info->in_flight || info->retransmit_pending) && victim != NULL &&
-		    info->has_stream_frame) {
+		    quic_sent_pkt_has_frame_to_resend(info)) {
 			info = victim;
 		}
 	}
@@ -4539,6 +4549,7 @@ ZTESTABLE_STATIC void quic_recovery_on_packet_sent(struct quic_endpoint *ep,
 	info->dplpmtud_probe = dplpmtud_probe;
 	info->dplpmtud_probe_size = dplpmtud_probe_size;
 	info->has_stream_frame  = false;
+	info->has_reset_stream = false;
 
 	/* Update bytes in flight */
 	if (ack_eliciting) {
@@ -4925,6 +4936,68 @@ static void quic_annotate_sent_stream(struct quic_endpoint *ep,
 	}
 }
 
+/* Record the RESET_STREAM a packet carries, so that loss recovery can send it
+ * again without the stream, which the application can close in the meantime.
+ */
+static void quic_annotate_sent_reset_stream(struct quic_endpoint *ep,
+					    enum quic_secret_level level,
+					    uint64_t pkt_num,
+					    uint64_t stream_id,
+					    uint64_t error_code,
+					    uint64_t final_size)
+{
+	int pn_space = level_to_pn_space(level);
+	bool found = false;
+
+	k_mutex_lock(&ep->recovery.lock, K_FOREVER);
+
+	if (ep->recovery.closing) {
+		k_mutex_unlock(&ep->recovery.lock);
+		return;
+	}
+
+	for (int i = 0; i < CONFIG_QUIC_SENT_PKT_HISTORY_SIZE; i++) {
+		struct quic_sent_pkt_info *info = &ep->recovery.sent_pkts[pn_space][i];
+
+		if (info->pkt_num != pkt_num) {
+			continue;
+		}
+
+		info->has_reset_stream = true;
+		info->stream_id = stream_id;
+		info->reset_error_code = error_code;
+		info->reset_final_size = final_size;
+		found = true;
+		break;
+	}
+
+	k_mutex_unlock(&ep->recovery.lock);
+
+	if (!found) {
+		NET_DBG("[EP:%p/%d] Cannot annotate RESET_STREAM for pn=%" PRIu64,
+			ep, quic_get_by_ep(ep), pkt_num);
+	}
+}
+
+/* A RESET_STREAM for the stream was acknowledged, which ends its sending part
+ * (Reset Recvd, RFC 9000 ch. 3.1). The other packets that carry one need not
+ * be sent again. Called under ep->recovery.lock.
+ */
+static void quic_recovery_reset_stream_acked_locked(struct quic_endpoint *ep, int pn_space,
+						    uint64_t stream_id)
+{
+	for (int i = 0; i < CONFIG_QUIC_SENT_PKT_HISTORY_SIZE; i++) {
+		struct quic_sent_pkt_info *info = &ep->recovery.sent_pkts[pn_space][i];
+
+		if (!info->has_reset_stream || info->stream_id != stream_id) {
+			continue;
+		}
+
+		info->has_reset_stream = false;
+		info->retransmit_pending = false;
+	}
+}
+
 /* Scratch buffer for stream-frame retransmission. The lost payload is copied
  * out of the stream TX buffer under tx_lock, then sent from here. It is kept in
  * .bss (not on the stack) because it is up to CONFIG_QUIC_TX_BUFFER_SIZE bytes;
@@ -4937,7 +5010,8 @@ static void quic_annotate_sent_stream(struct quic_endpoint *ep,
 static uint8_t quic_retransmit_payload[CONFIG_QUIC_TX_BUFFER_SIZE];
 static K_MUTEX_DEFINE(quic_retransmit_lock);
 
-static void quic_retransmit_stream_frame(struct quic_endpoint *ep,
+/* Send a lost STREAM frame again. Returns false if it needs no resending. */
+static bool quic_retransmit_stream_frame(struct quic_endpoint *ep,
 					 const struct quic_sent_pkt_info *lost)
 {
 	/* Small fixed header, 1 + 8 + 8 + 8 bytes max */
@@ -4950,18 +5024,19 @@ static void quic_retransmit_stream_frame(struct quic_endpoint *ep,
 	size_t buf_off;
 	uint16_t payload_len;
 	uint64_t sent_pn;
+	bool resend = false;
 	int ret;
 
 	stream = quic_find_stream_by_id(ep, lost->stream_id);
 	if (stream == NULL) {
-		return;
+		return false;
 	}
 
 	if (lost->stream_data_len > sizeof(quic_retransmit_payload)) {
 		NET_WARN("[EP:%p/%d] Lost frame too large to retransmit (%u)",
 			 ep, quic_get_by_ep(ep), lost->stream_data_len);
 		quic_stream_unref(stream);
-		return;
+		return false;
 	}
 
 	level = quic_stream_send_level(ep);
@@ -4970,11 +5045,22 @@ static void quic_retransmit_stream_frame(struct quic_endpoint *ep,
 	k_mutex_lock(&quic_retransmit_lock, K_FOREVER);
 	k_mutex_lock(&stream->tx_lock, K_FOREVER);
 
+	/* "After sending a RESET_STREAM, an endpoint ceases transmission and
+	 * retransmission of STREAM frames on the identified stream"
+	 * (RFC 9000 ch. 19.4).
+	 */
+	if (stream->tx_reset) {
+		k_mutex_unlock(&stream->tx_lock);
+		k_mutex_unlock(&quic_retransmit_lock);
+		quic_stream_unref(stream);
+		return false;
+	}
+
 	if (lost->stream_offset < tx->base_offset) {
 		k_mutex_unlock(&stream->tx_lock);
 		k_mutex_unlock(&quic_retransmit_lock);
 		quic_stream_unref(stream);
-		return; /* already ACKed */
+		return false; /* already ACKed */
 	}
 
 	buf_off = (size_t)(lost->stream_offset - tx->base_offset);
@@ -4984,7 +5070,7 @@ static void quic_retransmit_stream_frame(struct quic_endpoint *ep,
 		quic_stream_unref(stream);
 		NET_WARN("[EP:%p/%d] Lost frame not in TX buffer",
 			 ep, quic_get_by_ep(ep));
-		return;
+		return false;
 	}
 
 	payload_len = lost->stream_data_len;
@@ -5023,6 +5109,7 @@ static void quic_retransmit_stream_frame(struct quic_endpoint *ep,
 	/* Send: header from stack, payload from the scratch buffer copied under
 	 * tx_lock above.
 	 */
+	resend = true;
 	ret = quic_send_packet_sg(ep, level, hdr, hdr_len,
 				  quic_retransmit_payload, payload_len,
 				  &sent_pn);
@@ -5036,6 +5123,28 @@ static void quic_retransmit_stream_frame(struct quic_endpoint *ep,
 
 unlock:
 	k_mutex_unlock(&quic_retransmit_lock);
+
+	return resend;
+}
+
+/* Send the frame of a lost packet again. Returns false if it needs no
+ * resending.
+ */
+static bool quic_retransmit_lost_frame(struct quic_endpoint *ep,
+				       const struct quic_sent_pkt_info *lost)
+{
+	if (lost->has_reset_stream) {
+		/* "Cancellation of stream transmission, as carried in a
+		 * RESET_STREAM frame, is sent until acknowledged" (RFC 9000
+		 * ch. 13.3). It is rebuilt from the values it was sent with,
+		 * as its content must not change.
+		 */
+		(void)quic_send_reset_stream(ep, lost->stream_id, lost->reset_error_code,
+					     lost->reset_final_size);
+		return true;
+	}
+
+	return quic_retransmit_stream_frame(ep, lost);
 }
 
 /* Maximum number of ACK ranges we track from a single ACK frame.
@@ -5113,7 +5222,7 @@ static bool quic_detect_lost_packets_locked(struct quic_endpoint *ep,
 			quic_dplpmtud_on_probe_lost_locked(ep, info->dplpmtud_probe_size);
 		}
 
-		if (info->has_stream_frame) {
+		if (quic_sent_pkt_has_frame_to_resend(info)) {
 			info->retransmit_pending = true;
 		}
 	}
@@ -5296,6 +5405,10 @@ ZTESTABLE_STATIC void quic_recovery_on_ack_received(struct quic_endpoint *ep,
 				info->stream_offset + info->stream_data_len);
 		}
 
+		if (info->has_reset_stream) {
+			quic_recovery_reset_stream_acked_locked(ep, pn_space, info->stream_id);
+		}
+
 		/* Track the largest acked packet's send time for RTT */
 		if (info->pkt_num == largest_ack) {
 			found_largest = true;
@@ -5373,7 +5486,7 @@ ZTESTABLE_STATIC void quic_recovery_on_ack_received(struct quic_endpoint *ep,
 	k_mutex_unlock(&ep->recovery.lock);
 
 	while (quic_recovery_take_pending_retransmit(ep, &lost)) {
-		quic_retransmit_stream_frame(ep, &lost);
+		(void)quic_retransmit_lost_frame(ep, &lost);
 	}
 
 	/* A lost packet may have carried a MAX_DATA / MAX_STREAM_DATA update;
@@ -5449,9 +5562,9 @@ static void quic_reset_pto_timer_locked(struct quic_endpoint *ep)
 }
 
 /* Send a PING to elicit an ACK, or retransmit the oldest unACKed
- * stream frame if one is available. RFC 9002 Section 6.2.4.
+ * stream or RESET_STREAM frame if one is available. RFC 9002 Section 6.2.4.
  */
-static int quic_pto_probe(struct quic_endpoint *ep)
+ZTESTABLE_STATIC int quic_pto_probe(struct quic_endpoint *ep)
 {
 	int pn_space = level_to_pn_space(QUIC_SECRET_LEVEL_APPLICATION);
 	struct quic_sent_pkt_info oldest = { 0 };
@@ -5478,7 +5591,7 @@ static int quic_pto_probe(struct quic_endpoint *ep)
 		struct quic_sent_pkt_info *info =
 			&ep->recovery.sent_pkts[pn_space][i];
 
-		if (!info->in_flight || !info->has_stream_frame) {
+		if (!info->in_flight || !quic_sent_pkt_has_frame_to_resend(info)) {
 			continue;
 		}
 
@@ -5495,22 +5608,25 @@ static int quic_pto_probe(struct quic_endpoint *ep)
 	k_mutex_unlock(&ep->recovery.lock);
 
 	if (found) {
-		NET_DBG("[EP:%p/%d] PTO: retransmitting oldest stream frame pn=%" PRIu64,
+		NET_DBG("[EP:%p/%d] PTO: retransmitting oldest frame pn=%" PRIu64,
 			ep, quic_get_by_ep(ep), oldest.pkt_num);
-		quic_retransmit_stream_frame(ep, &oldest);
-		return 0;
+
+		if (quic_retransmit_lost_frame(ep, &oldest)) {
+			return 0;
+		}
 	}
 
 	/* RFC 9002 Section 6.2.4: only send a probe when there is no in-flight
-	 * stream data to retransmit. Prefer a DPLPMTUD probe over a bare PING
-	 * when path MTU discovery is pending.
+	 * frame to retransmit, or it needs no resending: data that is
+	 * acknowledged already or on a stream that was reset. Prefer a
+	 * DPLPMTUD probe over a bare PING when path MTU discovery is pending.
 	 */
 	if (probe_pending) {
 		return quic_dplpmtud_maybe_probe(ep);
 	}
 
-	/* No stream frame to retransmit, send a PING to keep the
-	 * connection alive and elicit an ACK.
+	/* No frame to retransmit, send a PING to keep the connection alive
+	 * and elicit an ACK.
 	 */
 	{
 		uint8_t ping = QUIC_FRAME_TYPE_PING;
