@@ -3015,7 +3015,8 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 	}
 }
 
-static inline bool handle_ra_prefix(struct net_pkt *pkt, bool is_snac)
+static inline bool handle_ra_prefix(struct net_pkt *pkt, const struct net_in6_addr *ra_src,
+				    bool is_snac)
 {
 	NET_PKT_DATA_ACCESS_DEFINE(rapfx_access,
 				   struct net_icmpv6_nd_opt_prefix_info);
@@ -3039,14 +3040,19 @@ static inline bool handle_ra_prefix(struct net_pkt *pkt, bool is_snac)
 
 	if (valid_lifetime >= preferred_lifetime &&
 	    !net_ipv6_is_ll_addr_raw(pfx_info->prefix)) {
-		if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)) {
+		if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION)) {
 			struct net_in6_addr prefix;
 
-			/* RFC 10076 ch 3.3 uses the PIOs whatever their flags */
+			/* RFC 10076 ch 3.3 uses the PIOs whatever their flags,
+			 * and RFC 8028 ch 3.1 any advertised prefix.
+			 */
 			net_ipv6_addr_copy_raw(prefix.s6_addr, pfx_info->prefix);
 			net_ipv6_addr_sel_known_local_pio(net_pkt_iface(pkt), &prefix,
 							  pfx_info->prefix_len, valid_lifetime,
 							  is_snac);
+			net_ipv6_addr_sel_router_prefix_update(net_pkt_iface(pkt), ra_src,
+							       &prefix, pfx_info->prefix_len,
+							       valid_lifetime);
 		}
 
 		if (pfx_info->flags & NET_ICMPV6_RA_FLAG_ONLINK) {
@@ -3382,7 +3388,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 				goto drop;
 			}
 
-			if (!handle_ra_prefix(pkt, is_snac)) {
+			if (!handle_ra_prefix(pkt, &ra_src, is_snac)) {
 				goto drop;
 			}
 

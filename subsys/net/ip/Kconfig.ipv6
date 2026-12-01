@@ -632,6 +632,26 @@ config NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL_COUNT
 	  prefixes of PIOs seen only from SNAC routers are stored in the same
 	  list.
 
+config NET_IPV6_ADDR_SELECTION_NEXTHOP
+	bool "Prefer source addresses advertised by the next hop"
+	default y
+	depends on NET_IPV6_ND
+	help
+	  Remember which routers advertised which prefixes, and prefer a
+	  source address whose prefix the next hop to the destination
+	  advertised. This is rule 5.5 of RFC 6724, which RFC 10076 makes
+	  mandatory.
+
+config NET_IPV6_ADDR_SELECTION_NEXTHOP_COUNT
+	int "Max number of prefixes advertised by next hops"
+	default 4
+	range 1 64
+	depends on NET_IPV6_ADDR_SELECTION_NEXTHOP
+	help
+	  Number of advertised prefixes that can be remembered, shared by
+	  all the network interfaces. A prefix advertised by two routers
+	  takes two entries.
+
 endif # NET_IPV6_ADDR_SELECTION
 
 config NET_6LO

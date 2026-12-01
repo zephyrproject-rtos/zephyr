@@ -1358,6 +1358,7 @@ static void ipv6_config_cleanup(struct net_if *iface, struct net_if_ipv6 *ipv6)
 	iface_router_rm_all(iface, NET_AF_INET6);
 
 	net_ipv6_addr_sel_known_local_clear(iface);
+	net_ipv6_addr_sel_router_prefix_clear(iface);
 
 	net_ipv6_nbr_clear_cache(iface);
 
@@ -4064,6 +4065,11 @@ out:
 /* Destination of the source address selection, RFC 6724 ch 5 */
 struct addr_sel_dst {
 	const struct net_in6_addr *addr;
+	/* Next hop to the destination and its interface, or a NULL interface
+	 * if there is no router on the way.
+	 */
+	struct net_in6_addr nexthop;
+	struct net_if *nexthop_iface;
 	/* Length of the on-link prefix of the destination, or 128 */
 	uint8_t prefix_len;
 	uint8_t scope;
@@ -4079,6 +4085,9 @@ struct addr_sel_src {
 	uint8_t prefix_len;
 	bool is_dst;
 	bool is_deprecated;
+	/* The prefix was advertised by the next hop, or by another router */
+	bool by_nexthop;
+	bool by_other_router;
 	/* Temporary if those are preferred, public otherwise (rule 7) */
 	bool is_preferred_kind;
 };
@@ -4115,6 +4124,18 @@ static int addr_sel_src_cmp(const struct addr_sel_src *a,
 	 * is known.
 	 */
 
+	/* Rule 5.5: Prefer addresses in a prefix advertised by the next-hop,
+	 * when the other one is in a prefix advertised by a different
+	 * next-hop.
+	 */
+	if (a->by_nexthop && !b->by_nexthop && b->by_other_router) {
+		return 1;
+	}
+
+	if (b->by_nexthop && !a->by_nexthop && a->by_other_router) {
+		return -1;
+	}
+
 	/* Rule 6: Prefer matching label */
 	if ((a->label == dst->label) != (b->label == dst->label)) {
 		return a->label == dst->label ? 1 : -1;
@@ -4146,6 +4167,48 @@ static bool addr_sel_prefer_temporary(struct net_if *iface, int flags)
 	}
 
 	return IS_ENABLED(CONFIG_NET_IPV6_PE) && !iface->pe_prefer_public;
+}
+
+/* Find the next hop to dst, if dst is not on-link and a router is known for
+ * it. The lookup follows the one done when sending.
+ */
+static void addr_sel_find_nexthop(struct net_if *dst_iface, struct addr_sel_dst *dst)
+{
+	struct net_if_router *router = NULL;
+
+	if (!IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP) ||
+	    net_ipv6_is_addr_mcast(dst->addr) || net_if_ipv6_addr_onlink(NULL, dst->addr)) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_ROUTE)) {
+		struct net_route_entry *route;
+
+		route = net_route_ipv6_lookup(dst_iface, dst->addr);
+		if (route != NULL) {
+			struct net_in6_addr *nexthop = net_route_ipv6_get_nexthop(route);
+
+			if (nexthop != NULL) {
+				net_ipaddr_copy(&dst->nexthop, nexthop);
+				dst->nexthop_iface = route->iface;
+			}
+
+			return;
+		}
+	}
+
+	if (dst_iface != NULL) {
+		router = net_if_ipv6_router_find_default(dst_iface, dst->addr);
+	}
+
+	if (router == NULL) {
+		router = net_if_ipv6_router_find_default(NULL, dst->addr);
+	}
+
+	if (router != NULL) {
+		net_ipaddr_copy(&dst->nexthop, net_if_router_ipv6(router));
+		dst->nexthop_iface = router->iface;
+	}
 }
 
 /* Update best with the most preferred source address of iface for dst */
@@ -4203,6 +4266,9 @@ static void addr_sel_best_src(struct net_if *iface, const struct addr_sel_dst *d
 		cand.is_dst = net_ipv6_addr_cmp(addr, dst->addr);
 		cand.is_deprecated = ifaddr->addr_state == NET_ADDR_DEPRECATED;
 		cand.is_preferred_kind = ifaddr->is_temporary == prefer_temporary;
+		net_ipv6_addr_sel_router_prefix_match(iface, addr, dst->nexthop_iface,
+						      &dst->nexthop, &cand.by_nexthop,
+						      &cand.by_other_router);
 
 		/* When the rules do not order them, the later address is
 		 * selected as in the longest match selection.
@@ -4228,6 +4294,7 @@ static const struct net_in6_addr *addr_sel_select_src(struct net_if *dst_iface,
 	};
 
 	net_ipv6_addr_sel_policy(dst, NULL, &sel_dst.label);
+	addr_sel_find_nexthop(dst_iface, &sel_dst);
 
 	if (dst_iface != NULL) {
 		addr_sel_best_src(dst_iface, &sel_dst, flags,
@@ -4517,6 +4584,7 @@ static void iface_ipv6_stop(struct net_if *iface)
 
 	/* The link may come back on another network */
 	net_ipv6_addr_sel_known_local_clear(iface);
+	net_ipv6_addr_sel_router_prefix_clear(iface);
 
 	/* Drop cached neighbor entries: their reachability is no longer valid
 	 * once the link is down, so they are re-resolved when it comes back.

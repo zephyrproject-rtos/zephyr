@@ -51,6 +51,23 @@ static const struct addr_sel_policy policy_table[] = {
 	{ .prefix = { 0x3f, 0xfe }, .len = 16, .precedence = 1, .label = 12 },
 };
 
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL) || \
+	defined(CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP)
+/* Uptime in ms when the lifetime ends, 0 if it has ended already */
+static int64_t lifetime_to_expiry(uint32_t lifetime, int64_t now)
+{
+	if (lifetime == 0U) {
+		return 0;
+	}
+
+	if (lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+		return INT64_MAX;
+	}
+
+	return now + (int64_t)lifetime * MSEC_PER_SEC;
+}
+#endif
+
 #if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)
 
 /* RFC 10076 ch 3.3: known-local ULA prefixes are within fd00::/8, PIOs and
@@ -103,19 +120,6 @@ struct known_local {
 static struct known_local known_local[CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL_COUNT];
 static struct k_spinlock known_local_lock;
 static atomic_t known_local_disabled;
-
-static int64_t lifetime_to_expiry(uint32_t lifetime, int64_t now)
-{
-	if (lifetime == 0U) {
-		return 0;
-	}
-
-	if (lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
-		return INT64_MAX;
-	}
-
-	return now + (int64_t)lifetime * MSEC_PER_SEC;
-}
 
 /* An entry whose sources are all gone is removed, rule 7 */
 static bool known_local_is_used(const struct known_local *entry, int64_t now)
@@ -556,6 +560,122 @@ static inline bool known_local_match(const struct net_in6_addr *addr)
 	return false;
 }
 #endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
+
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP)
+
+/* Prefix advertised by a router in a PIO. The router is known by its address,
+ * as a router that is not a default router can be the next hop of a route.
+ */
+struct router_prefix {
+	struct net_in6_addr prefix;
+	struct net_in6_addr router;
+	struct net_if *iface;
+	/* Uptime in ms when the PIO becomes invalid */
+	int64_t expiry;
+	uint8_t len;
+};
+
+static struct router_prefix router_prefixes[CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP_COUNT];
+static struct k_spinlock router_prefixes_lock;
+
+void net_ipv6_addr_sel_router_prefix_update(struct net_if *iface,
+					    const struct net_in6_addr *router,
+					    const struct net_in6_addr *prefix,
+					    uint8_t prefix_len, uint32_t lifetime)
+{
+	int64_t now = k_uptime_get();
+	int64_t expiry = lifetime_to_expiry(lifetime, now);
+	struct router_prefix *found = NULL;
+	struct net_in6_addr masked;
+	k_spinlock_key_t key;
+
+	if (prefix_len == 0U || prefix_len > 128U) {
+		return;
+	}
+
+	net_ipv6_addr_prefix_mask(prefix->s6_addr, masked.s6_addr, prefix_len);
+
+	key = k_spin_lock(&router_prefixes_lock);
+
+	ARRAY_FOR_EACH_PTR(router_prefixes, entry) {
+		if (entry->expiry <= now) {
+			if (found == NULL) {
+				found = entry;
+			}
+
+			continue;
+		}
+
+		if (entry->iface == iface && entry->len == prefix_len &&
+		    net_ipv6_addr_cmp(&entry->router, router) &&
+		    net_ipv6_addr_cmp(&entry->prefix, &masked)) {
+			found = entry;
+			break;
+		}
+	}
+
+	if (found != NULL) {
+		*found = (struct router_prefix){
+			.prefix = masked,
+			.router = *router,
+			.iface = iface,
+			.expiry = expiry,
+			.len = prefix_len,
+		};
+	} else if (expiry != 0) {
+		NET_DBG("No room for router prefix %s/%u",
+			net_sprint_ipv6_addr(&masked), prefix_len);
+	}
+
+	k_spin_unlock(&router_prefixes_lock, key);
+}
+
+void net_ipv6_addr_sel_router_prefix_match(struct net_if *iface,
+					   const struct net_in6_addr *addr,
+					   struct net_if *nexthop_iface,
+					   const struct net_in6_addr *nexthop,
+					   bool *by_nexthop, bool *by_other)
+{
+	int64_t now = k_uptime_get();
+	k_spinlock_key_t key;
+
+	*by_nexthop = false;
+	*by_other = false;
+
+	key = k_spin_lock(&router_prefixes_lock);
+
+	ARRAY_FOR_EACH_PTR(router_prefixes, entry) {
+		if (entry->expiry <= now || entry->iface != iface ||
+		    !net_ipv6_is_prefix(addr->s6_addr, entry->prefix.s6_addr, entry->len)) {
+			continue;
+		}
+
+		if (iface == nexthop_iface && net_ipv6_addr_cmp(&entry->router, nexthop)) {
+			*by_nexthop = true;
+		} else {
+			*by_other = true;
+		}
+	}
+
+	k_spin_unlock(&router_prefixes_lock, key);
+}
+
+void net_ipv6_addr_sel_router_prefix_clear(struct net_if *iface)
+{
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&router_prefixes_lock);
+
+	ARRAY_FOR_EACH_PTR(router_prefixes, entry) {
+		if (entry->iface == iface) {
+			entry->expiry = 0;
+		}
+	}
+
+	k_spin_unlock(&router_prefixes_lock, key);
+}
+
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP */
 
 void net_ipv6_addr_sel_policy(const struct net_in6_addr *addr,
 			      uint8_t *precedence, uint8_t *label)

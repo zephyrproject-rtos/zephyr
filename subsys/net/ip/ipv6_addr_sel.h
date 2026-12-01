@@ -255,4 +255,82 @@ static inline int net_ipv6_addr_sel_known_local_foreach(
 
 #endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
 
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP)
+
+/**
+ * @brief Remember or forget a prefix advertised by a router.
+ *
+ * @param iface Interface the Router Advertisement was received on.
+ * @param router Router that sent the Router Advertisement.
+ * @param prefix Prefix of the PIO.
+ * @param prefix_len Prefix length of the PIO.
+ * @param lifetime Valid lifetime of the PIO in seconds.
+ */
+void net_ipv6_addr_sel_router_prefix_update(struct net_if *iface,
+					    const struct net_in6_addr *router,
+					    const struct net_in6_addr *prefix,
+					    uint8_t prefix_len, uint32_t lifetime);
+
+/**
+ * @brief Find out which routers advertised the prefix of an address.
+ *
+ * @param iface Interface of the address.
+ * @param addr Address.
+ * @param nexthop_iface Interface of the next hop.
+ * @param nexthop Address of the next hop.
+ * @param by_nexthop Set to true if the next hop advertised a prefix of the
+ *        address, to false otherwise.
+ * @param by_other Set to true if another router advertised a prefix of the
+ *        address, to false otherwise.
+ */
+void net_ipv6_addr_sel_router_prefix_match(struct net_if *iface,
+					   const struct net_in6_addr *addr,
+					   struct net_if *nexthop_iface,
+					   const struct net_in6_addr *nexthop,
+					   bool *by_nexthop, bool *by_other);
+
+/**
+ * @brief Forget the prefixes advertised by the routers of an interface.
+ *
+ * @param iface Network interface.
+ */
+void net_ipv6_addr_sel_router_prefix_clear(struct net_if *iface);
+
+#else /* CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP */
+
+static inline void net_ipv6_addr_sel_router_prefix_update(struct net_if *iface,
+							  const struct net_in6_addr *router,
+							  const struct net_in6_addr *prefix,
+							  uint8_t prefix_len,
+							  uint32_t lifetime)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(router);
+	ARG_UNUSED(prefix);
+	ARG_UNUSED(prefix_len);
+	ARG_UNUSED(lifetime);
+}
+
+static inline void net_ipv6_addr_sel_router_prefix_match(struct net_if *iface,
+							 const struct net_in6_addr *addr,
+							 struct net_if *nexthop_iface,
+							 const struct net_in6_addr *nexthop,
+							 bool *by_nexthop, bool *by_other)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(addr);
+	ARG_UNUSED(nexthop_iface);
+	ARG_UNUSED(nexthop);
+
+	*by_nexthop = false;
+	*by_other = false;
+}
+
+static inline void net_ipv6_addr_sel_router_prefix_clear(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+}
+
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_NEXTHOP */
+
 #endif /* __NET_IPV6_ADDR_SEL_H */
