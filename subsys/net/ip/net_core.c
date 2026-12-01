@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(net_core, CONFIG_NET_CORE_LOG_LEVEL);
 #include <zephyr/net/gptp.h>
 #include <zephyr/net/websocket.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_8021x.h>
 #if defined(CONFIG_NET_DSA)
 #include <zephyr/net/dsa_core.h>
 #endif
@@ -708,7 +709,15 @@ int net_recv_data(struct net_if *iface, struct net_pkt *pkt)
 
 	net_pkt_set_iface(pkt, iface);
 
-	if (!net_pkt_filter_recv_ok(pkt)) {
+	if (!net_pkt_is_l2_processed(pkt) && net_eth_8021x_frame_blocked(iface, pkt)) {
+		/* The frame of a port that is not authorized does not enter the stack:
+		 * nothing gets it, not the packet capture nor the packet sockets either.
+		 * A packet that is looped back has no L2 header to tell from.
+		 */
+		NET_DBG("Port of iface %d not authorized, pkt %p dropped",
+			net_if_get_by_iface(iface), pkt);
+		net_pkt_unref(pkt);
+	} else if (!net_pkt_filter_recv_ok(pkt)) {
 		/* Silently drop the packet, but update the statistics in order
 		 * to be able to monitor filter activity.
 		 */
