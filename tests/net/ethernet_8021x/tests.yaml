@@ -1,0 +1,12 @@
+common:
+  tags:
+    - net
+    - ethernet
+    - eap
+  depends_on: netif
+  timeout: 300
+tests:
+  net.ethernet.8021x:
+    min_ram: 32
+    integration_platforms:
+      - native_sim
