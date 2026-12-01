@@ -57,6 +57,8 @@ struct memc_mspi_aps_z8_config {
 	bool                           sw_multi_periph;
 	bool                           pm_dev_rt_auto;
 	uint8_t                        drive_strength;
+	uint8_t                        read_latency;
+	uint8_t                        write_latency;
 	enum memc_aps_version          aps_version;
 };
 
@@ -559,8 +561,8 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 	int map_idx =
 		memc_mspi_aps_z8_is_aps256_family(cfg->aps_version) ? 1 : 0;
 
-	if (memc_mspi_aps_z8_get_rlc(cfg->tar_dev_cfg.rx_dummy, &rlc, cfg->aps_version)) {
-		LOG_ERR("rx_dummy:%d not supported/%u", cfg->tar_dev_cfg.rx_dummy, __LINE__);
+	if (memc_mspi_aps_z8_get_rlc(cfg->read_latency, &rlc, cfg->aps_version) != 0) {
+		LOG_ERR("Read latency %u not supported/%u", cfg->read_latency, __LINE__);
 		return -EIO;
 	}
 
@@ -569,8 +571,8 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 
 	enum memc_mspi_aps_z8_wlc wlc;
 
-	if (memc_mspi_aps_z8_get_wlc(cfg->tar_dev_cfg.tx_dummy, &wlc, cfg->aps_version)) {
-		LOG_ERR("tx_dummy:%d not supported/%u", cfg->tar_dev_cfg.tx_dummy, __LINE__);
+	if (memc_mspi_aps_z8_get_wlc(cfg->write_latency, &wlc, cfg->aps_version) != 0) {
+		LOG_ERR("Write latency %u not supported/%u", cfg->write_latency, __LINE__);
 		return -EIO;
 	}
 	data->regs.MR4_b.WLC = wlc;
@@ -695,6 +697,10 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		.sw_multi_periph    = DT_PROP(DT_INST_BUS(n), software_multiperipheral),          \
 		.pm_dev_rt_auto     = DT_INST_PROP(n, zephyr_pm_device_runtime_auto),             \
 		.drive_strength = DT_INST_PROP_OR(n, drive_strength, 0),                          \
+		.read_latency = DT_INST_PROP_OR(n, read_latency,                                  \
+						DT_INST_PROP_OR(n, rx_dummy, 0)),                 \
+		.write_latency = DT_INST_PROP_OR(n, write_latency,                                \
+						 DT_INST_PROP_OR(n, tx_dummy, 0)),                \
 		.aps_version = DT_INST_ENUM_IDX_OR(n, aps_version, 0)                             \
 	};                                                                                        \
 	static struct memc_mspi_aps_z8_data                                                       \
