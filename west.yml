@@ -259,7 +259,7 @@ manifest:
       groups:
         - hal
     - name: hal_stm32
-      revision: 5aee29b8a7597b3208e141f6c5b1831a2132e3a6
+      revision: 3b74963cff00d81a1705fd7ba80bba54cfbc853c
       path: modules/hal/stm32
       groups:
         - hal
