@@ -73,6 +73,11 @@ config NET_SHELL_FTP_SUPPORTED
 	default y
 	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || FTP_CLIENT
 
+config NET_SHELL_8021X_SUPPORTED
+	bool "IEEE 802.1X supplicant"
+	default y
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || NET_ETHERNET_8021X
+
 config NET_SHELL_GPTP_SUPPORTED
 	bool "gPTP monitoring"
 	default y

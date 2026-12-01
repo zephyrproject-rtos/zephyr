@@ -226,6 +226,13 @@ static void iface_cb(struct net_if *iface, void *user_data)
 	if (!net_if_is_up(iface)) {
 		PR_INFO("Interface is down.\n");
 
+#if defined(CONFIG_NET_ETHERNET_8021X) && defined(CONFIG_NET_SHELL_8021X_SUPPORTED)
+		/* The supplicant may be what keeps the interface down */
+		if (data->user_data == NULL && net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
+			eth_8021x_iface_print(sh, iface);
+		}
+#endif
+
 		/* Show detailed information only when user asks information
 		 * about one specific network interface.
 		 */
@@ -420,6 +427,10 @@ static void iface_cb(struct net_if *iface, void *user_data)
 			print_phy_link_state(sh, phy_dev);
 		}
 #endif /* CONFIG_ETH_PHY_DRIVER */
+
+#if defined(CONFIG_NET_ETHERNET_8021X) && defined(CONFIG_NET_SHELL_8021X_SUPPORTED)
+		eth_8021x_iface_print(sh, iface);
+#endif
 	}
 #endif /* CONFIG_NET_L2_ETHERNET */
 

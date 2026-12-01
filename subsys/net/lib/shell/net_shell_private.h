@@ -94,6 +94,7 @@ void get_addresses(struct net_context *context,
 		   char addr_local[], int local_len,
 		   char addr_remote[], int remote_len);
 void events_enable(void);
+void eth_8021x_iface_print(const struct shell *sh, struct net_if *iface);
 int get_iface_idx(const struct shell *sh, char *index_str);
 const char *iface2str(struct net_if *iface, const char **extra);
 void ipv6_frag_cb(struct net_ipv6_reassembly *reass, void *user_data);
