@@ -844,6 +844,13 @@ STM32
   Refer to :zephyr_file:`dts/bindings/power/st,stm32n6-pwr.yaml` for detailed information.
   (:github:`119588`)
 
+* On STM32WBA, the pin controller node now uses the :dtcompatible:`st,stm32wba-pinctrl`
+  compatible, which no longer accepts ``very-high-speed`` as ``slew-rate`` value: the matching
+  ``GPIOx_OSPEED`` setting (``0b11``) is reserved on this series. The pin configurations provided
+  by the STM32 HAL module use ``high-speed``, the maximum available, instead. Boards, overlays and
+  applications that set ``slew-rate = "very-high-speed";`` on an STM32WBA pin must use
+  ``high-speed`` instead. (:github:`127854`)
+
 Timers
 ======
 
