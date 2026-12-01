@@ -8,6 +8,8 @@
 #include <mem.h>
 #include <ti/mspm0/l/mspm0l.dtsi>
 
+/delete-node/ &gpioc;
+
 &gpioa {
 	pinmux = <&gpio_pa0>,
 		 <&gpio_pa1>,
