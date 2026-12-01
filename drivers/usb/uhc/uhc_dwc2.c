@@ -97,7 +97,7 @@ enum uhc_dwc2_channel_event {
 					 USB_DWC2_GINTSTS_WKUPINT|		\
 					 USB_DWC2_GINTSTS_SOF)
 
-/* TODO: rename to pipe_data and expand with udev or to move one level higher */
+/* State of an enabled endpoint, referenced by usb_host_ep.priv */
 struct uhc_dwc2_channel_data {
 	/* Device this endpoint state belongs to */
 	struct usb_device *udev;
@@ -160,35 +160,26 @@ struct usb_dwc2_reg *uhc_dwc2_get_base(const struct device *dev)
 	return (struct usb_dwc2_reg *)DEVICE_MMIO_NAMED_GET(dev, core);
 }
 
-static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
-						 struct usb_device *udev,
-						 uint8_t ep)
+/* A slot with a non-NULL udev is owned by an enabled endpoint */
+static struct uhc_dwc2_channel_data *ch_data_alloc(struct uhc_dwc2_data *priv,
+						   struct usb_device *udev,
+						   uint8_t ep)
 {
-	struct uhc_dwc2_channel_data *ch_data = NULL;
-
 	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
 		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
 
-		if (data->udev == udev && data->ep == ep) {
+		if (data->udev == NULL) {
+			*data = (struct uhc_dwc2_channel_data) {
+				.udev = udev,
+				.ep = ep,
+				.next_pid = USB_DWC2_HCTSIZ_PID_DATA0,
+			};
+
 			return data;
 		}
-
-		if (data->udev == NULL && ch_data == NULL) {
-			ch_data = data;
-		}
 	}
 
-	if (ch_data == NULL) {
-		return NULL;
-	}
-
-	*ch_data = (struct uhc_dwc2_channel_data) {
-		.udev = udev,
-		.ep = ep,
-		.next_pid = USB_DWC2_HCTSIZ_PID_DATA0,
-	};
-
-	return ch_data;
+	return NULL;
 }
 
 static inline uint32_t calc_packet_count(const uint32_t size, const uint16_t mps)
@@ -646,8 +637,13 @@ static int port_reset(const struct device *dev)
 	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
 	int ret;
 
-	/* A bus reset returns every endpoint behind the port to DATA0 */
-	memset(priv->ch_data, 0, sizeof(priv->ch_data));
+	/*
+	 * A bus reset returns every endpoint behind the port to DATA0. The
+	 * slots stay owned by their endpoints until these are disabled.
+	 */
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		priv->ch_data[idx].next_pid = USB_DWC2_HCTSIZ_PID_DATA0;
+	}
 
 	/* Reset the port */
 	dwc2_set_reset(base, true);
@@ -1240,6 +1236,12 @@ static int ch_claim(const struct device *const dev,
 		return -EBUSY;
 	}
 
+	if (xfer->ep->priv == NULL) {
+		LOG_ERR("No endpoint data for addr %u ep 0x%02x",
+			xfer->udev->addr, xfer->ep->addr);
+		return -ENODEV;
+	}
+
 	LOG_DBG("Claimed channel%d for ep 0x%02x, xfer=%p, channel=%p",
 		ch->index, xfer->ep->addr, (void *)xfer, (void *)ch);
 
@@ -1248,13 +1250,7 @@ static int ch_claim(const struct device *const dev,
 
 	/* Save channel characteristics of the underlying channel */
 	ch->xfer = xfer;
-	ch->data = ch_data_get(priv, xfer->udev, xfer->ep->addr);
-
-	if (ch->data == NULL) {
-		LOG_ERR("No channel data slot for addr %u ep 0x%02x",
-			xfer->udev->addr, xfer->ep->addr);
-		return -ENOMEM;
-	}
+	ch->data = xfer->ep->priv;
 
 	ch->data->scheduled_frame = 0;
 	ch->data->periodic_started = false;
@@ -2440,6 +2436,31 @@ static int uhc_dwc2_dequeue(const struct device *const dev, struct uhc_transfer 
 	return 0;
 }
 
+static int uhc_dwc2_ep_enable(const struct device *const dev, struct usb_host_ep *const ep)
+{
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+	struct uhc_dwc2_channel_data *data;
+
+	data = ch_data_alloc(priv, ep->udev, ep->addr);
+	if (data == NULL) {
+		LOG_ERR("No endpoint data slot for addr %u ep 0x%02x", ep->udev->addr, ep->addr);
+		return -ENOMEM;
+	}
+
+	ep->priv = data;
+
+	return 0;
+}
+
+static int uhc_dwc2_ep_disable(const struct device *const dev, struct usb_host_ep *const ep)
+{
+	struct uhc_dwc2_channel_data *const data = ep->priv;
+
+	data->udev = NULL;
+
+	return 0;
+}
+
 static int uhc_dwc2_preinit(const struct device *const dev)
 {
 	DEVICE_MMIO_NAMED_MAP(dev, core, K_MEM_CACHE_NONE);
@@ -2626,6 +2647,8 @@ static DEVICE_API(uhc, uhc_dwc2_api) = {
 	.bus_suspend = uhc_dwc2_bus_suspend,
 	.bus_resume = uhc_dwc2_bus_resume,
 	/* EP related */
+	.ep_enable = uhc_dwc2_ep_enable,
+	.ep_disable = uhc_dwc2_ep_disable,
 	.ep_enqueue = uhc_dwc2_enqueue,
 	.ep_dequeue = uhc_dwc2_dequeue,
 };
