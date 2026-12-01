@@ -26,7 +26,7 @@ ZTEST(sys_ref, test_refcount_init)
 {
 	struct sys_refcount rc;
 
-	sys_refcount_init(&rc);
+	sys_refcount_init(&rc, 1);
 
 	zassert_true(sys_refcount_dec(&rc), "A single decrement should reach zero");
 }
@@ -36,7 +36,7 @@ ZTEST(sys_ref, test_refcount_inc_dec)
 {
 	struct sys_refcount rc;
 
-	sys_refcount_init(&rc);
+	sys_refcount_init(&rc, 1);
 	sys_refcount_inc(&rc);
 	sys_refcount_inc(&rc);
 
@@ -45,10 +45,10 @@ ZTEST(sys_ref, test_refcount_inc_dec)
 	zassert_true(sys_refcount_dec(&rc), "Last reference dropped");
 }
 
-/* SYS_REFCOUNT_INITIALIZER is equivalent to sys_refcount_init(). */
+/* SYS_REFCOUNT_INIT() is equivalent to sys_refcount_init(). */
 ZTEST(sys_ref, test_refcount_static_init)
 {
-	struct sys_refcount rc = SYS_REFCOUNT_INITIALIZER;
+	struct sys_refcount rc = SYS_REFCOUNT_INIT(1);
 
 	zassert_true(sys_refcount_dec(&rc), "A single decrement should reach zero");
 }
