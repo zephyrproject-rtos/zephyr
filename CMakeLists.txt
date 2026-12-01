@@ -58,6 +58,7 @@ set(CMAKE_EXECUTABLE_SUFFIX .elf)
 # - ISR tables must be generated (CONFIG_GEN_ISR_TABLES=y)
 # - Kernel objects hash tables (CONFIG_USERSPACE=y)
 # - Application memory partitions (CONFIG_USERSPACE=y)
+# - Symbol table (CONFIG_SYMTAB=y)
 #
 # Some generators require that memory locations has been fixed, thus those are
 # placed at the second linking stage.
@@ -84,7 +85,7 @@ zephyr_linker_include_var(VAR CMAKE_VERBOSE_MAKEFILE VALUE ${CMAKE_VERBOSE_MAKEF
 # existing variable to allow slowly cleanup of linking stage handling.
 # Three stage linking active: pre0 -> pre1 -> final, this will correspond to `pre1`
 # Two stage linking active:   pre0 -> final, this will correspond to `pre0`
-if(CONFIG_USERSPACE OR CONFIG_DEVICE_DEPS)
+if(CONFIG_USERSPACE OR CONFIG_DEVICE_DEPS OR CONFIG_SYMTAB)
   set(ZEPHYR_PREBUILT_EXECUTABLE zephyr_pre1)
 else()
   set(ZEPHYR_PREBUILT_EXECUTABLE zephyr_pre0)
@@ -1209,6 +1210,22 @@ if(CONFIG_DEVICE_DEPS)
   list(APPEND LINKER_PASS_${ZEPHYR_CURRENT_LINKER_PASS}_DEFINE "LINKER_DEVICE_DEPS_PASS1")
 endif()
 
+if(CONFIG_SYMTAB)
+  # ${ZEPHYR_LINK_STAGE_EXECUTABLE} has no symbol table yet. The next stage
+  # links the table generated from it, so that it has the layout of the final
+  # image: the addresses that later generators read from that stage (kernel
+  # objects, ISR table arguments) stay valid.
+  add_custom_command(
+    OUTPUT symtab_prebuilt.c
+    COMMAND
+    ${PYTHON_EXECUTABLE}
+    ${ZEPHYR_BASE}/scripts/build/gen_symtab.py
+    -k $<TARGET_FILE:${ZEPHYR_LINK_STAGE_EXECUTABLE}>
+    -o symtab_prebuilt.c
+    DEPENDS ${ZEPHYR_LINK_STAGE_EXECUTABLE}
+  )
+endif()
+
 if(CONFIG_CODE_DATA_RELOCATION)
   # @Intent: Linker script to relocate .text, data and .bss sections
   toolchain_ld_relocation()
@@ -1445,7 +1462,7 @@ if(CONFIG_USERSPACE)
   endforeach()
 endif()
 
-if(CONFIG_USERSPACE OR CONFIG_DEVICE_DEPS)
+if(CONFIG_USERSPACE OR CONFIG_DEVICE_DEPS OR CONFIG_SYMTAB)
   configure_linker_script(
     ${ZEPHYR_CURRENT_LINKER_CMD}
     "${LINKER_PASS_${ZEPHYR_CURRENT_LINKER_PASS}_DEFINE}"
@@ -1523,12 +1540,16 @@ if(CONFIG_GEN_ISR_TABLES)
 endif()
 
 if(CONFIG_SYMTAB)
+  # The final image links the symbol table of ${ZEPHYR_LINK_STAGE_EXECUTABLE},
+  # which has the final function addresses. It must be as large as the table
+  # that this stage links.
   add_custom_command(
     OUTPUT symtab.c
     COMMAND
     ${PYTHON_EXECUTABLE}
     ${ZEPHYR_BASE}/scripts/build/gen_symtab.py
     -k $<TARGET_FILE:${ZEPHYR_LINK_STAGE_EXECUTABLE}>
+    -p $<TARGET_FILE:zephyr_pre0>
     -o symtab.c
     DEPENDS ${ZEPHYR_LINK_STAGE_EXECUTABLE}
     COMMAND_EXPAND_LISTS
@@ -1688,6 +1709,7 @@ get_property(GKSF GLOBAL PROPERTY GENERATED_KERNEL_SOURCE_FILES)
 
 # FIXME: Is there any way to get rid of empty_file.c?
 add_executable(       ${ZEPHYR_LINK_STAGE_EXECUTABLE} misc/empty_file.c ${GASF})
+target_sources_ifdef(CONFIG_SYMTAB ${ZEPHYR_LINK_STAGE_EXECUTABLE} PRIVATE symtab_prebuilt.c)
 toolchain_ld_link_elf(
   TARGET_ELF            ${ZEPHYR_LINK_STAGE_EXECUTABLE}
   OUTPUT_MAP            ${PROJECT_BINARY_DIR}/${ZEPHYR_LINK_STAGE_EXECUTABLE}.map
