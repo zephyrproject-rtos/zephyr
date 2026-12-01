@@ -17,6 +17,9 @@ tests:
       - native_sim
       - apollo3p_evb
       - apollo510_evb
+      - ensemble_e8_dk/ae822fa0e5597ls0/apss
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp
       - nrf7120dk/nrf7120/cpuapp
       - nrf7120dk/nrf7120e/cpuapp
       - frdm_mcxe247@w25q64
