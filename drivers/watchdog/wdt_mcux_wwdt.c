@@ -170,6 +170,10 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 		return -EINVAL;
 	}
 
+	if (options != 0U) {
+		return -ENOTSUP;
+	}
+
 	WWDT_Init(base, &data->wwdt_config);
 	data->state = MCUX_WWDT_RUNNING;
 	LOG_DBG("Setup the watchdog");
@@ -231,6 +235,7 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct mcux_wwdt_data *data = dev->data;
+	uint8_t flags = cfg->flags;
 	uint64_t timeout_ticks;
 	uint64_t min_ticks;
 	uint32_t clock_freq;
@@ -259,6 +264,11 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 		LOG_ERR("Invalid window: min %u is above max %u", cfg->window.min,
 			cfg->window.max);
 		return -EINVAL;
+	}
+
+	if (flags != WDT_FLAG_RESET_NONE && flags != WDT_FLAG_RESET_SOC) {
+		LOG_ERR("The reset flag %u not supported", flags);
+		return -ENOTSUP;
 	}
 
 	ret = mcux_wwdt_get_clock_frequency(dev, &clock_freq);
@@ -291,7 +301,7 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 	data->wwdt_config.timeoutValue = (uint32_t)timeout_ticks;
 	data->wwdt_config.windowValue = (uint32_t)(timeout_ticks - min_ticks);
 
-	if (cfg->flags & WDT_FLAG_RESET_SOC) {
+	if (cfg->flags == WDT_FLAG_RESET_SOC) {
 		data->wwdt_config.enableWatchdogReset = true;
 		LOG_DBG("Enabling SoC reset");
 	}
@@ -306,7 +316,7 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 		if (CONFIG_WDT_MCUX_WWDT_WARNING_INTERRUPT_CFG > 0) {
 			data->wwdt_config.warningValue =
 				CONFIG_WDT_MCUX_WWDT_WARNING_INTERRUPT_CFG;
-		} else if ((cfg->flags & WDT_FLAG_RESET_MASK) != WDT_FLAG_RESET_NONE) {
+		} else if (flags == WDT_FLAG_RESET_SOC) {
 			LOG_ERR("Callback without warning requires WDT_FLAG_RESET_NONE or "
 				"CONFIG_WDT_MCUX_WWDT_WARNING_INTERRUPT_CFG > 0");
 			return -ENOTSUP;
