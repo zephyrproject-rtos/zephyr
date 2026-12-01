@@ -17,6 +17,7 @@
 
 LOG_MODULE_REGISTER(ams_as5048, CONFIG_SENSOR_LOG_LEVEL);
 
+#define AS5048_REG_CLEAR_ERROR  0x0001
 #define AS5048_REG_ANGLE        0x3FFF
 #define AS5048_READ_BIT         BIT(14)
 #define AS5048_PARITY_BIT       BIT(15)
@@ -94,8 +95,16 @@ static int as5048_sample_fetch(const struct device *dev, enum sensor_channel cha
 
 	raw = sys_be16_to_cpu(resp);
 
-	if (raw & AS5048_ERROR_BIT) {
+	if (__builtin_parity(raw) != 0) {
+		LOG_ERR("AS5048 reply parity error (0x%04x)", raw);
+		ret = -EIO;
+		goto out;
+	}
+
+	if ((raw & AS5048_ERROR_BIT) != 0U) {
 		LOG_ERR("AS5048 reported error (0x%04x)", raw);
+		cmd = sys_cpu_to_be16(as5048_build_read_command(AS5048_REG_CLEAR_ERROR));
+		(void)spi_write_dt(&cfg->spi, &cmd_set);
 		ret = -EIO;
 		goto out;
 	}
