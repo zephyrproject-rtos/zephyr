@@ -34,6 +34,12 @@ BUILD_ASSERT((CONFIG_SDHC_BUFFER_ALIGNMENT % sizeof(uint32_t)) == 0U);
 /* Wait for the response to the CMD12 that aborts a polled transfer */
 #define SDHC_STM32_ABORT_TIMEOUT_MS 100
 
+/* Wait for the card to end its busy signal after that CMD12 (SD write busy: up to 500 ms) */
+#define SDHC_STM32_ABORT_BUSY_TIMEOUT_MS 500
+
+/* Upper bound for filling the transmit FIFO (256 words on STM32N6, 16 on STM32H7) */
+#define SDHC_STM32_FIFO_MAX_WORDS 256U
+
 /* Set IDMA buffer address: adapts to series with IDMABASER vs IDMABASE0 */
 #if defined(SDMMC_IDMABASER_IDMABASER)
 #define SDHC_STM32_IDMA_SET_BUFFER(instance, addr) ((instance)->IDMABASER = (uint32_t)(addr))
@@ -633,6 +639,11 @@ static int sdhc_stm32_set_response(struct sdhc_stm32_data *dev_data, SDMMC_TypeD
 /* Read and drop whatever the receive FIFO holds (only while the DPSM is active). */
 static void sdhc_stm32_drop_rx_fifo(SDMMC_TypeDef *instance)
 {
+	/* Only when receiving: when sending, RXFIFOE stays clear */
+	if ((instance->DCTRL & SDMMC_DCTRL_DTDIR) == 0U) {
+		return;
+	}
+
 	while (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT) &&
 	       !__SDMMC_GET_FLAG(instance, SDMMC_FLAG_RXFIFOE)) {
 		(void)SDMMC_ReadFIFO(instance);
@@ -651,6 +662,11 @@ static void sdhc_stm32_drop_rx_fifo(SDMMC_TypeDef *instance)
  * ILLEGAL_COMMAND in the response to the next command. After a response
  * timeout, CMD13 is therefore sent to the selected card; its response
  * reports and clears that error, and its error bits are ignored.
+ *
+ * CMD12 has an R1b response: a card stopped during a write signals busy on D0
+ * until it has programmed the received data. As for any R1b response, BUSYD0
+ * is checked after CMDREND and, if set, BUSYD0END is awaited, so the next
+ * command does not reach a busy card.
  */
 static void sdhc_stm32_abort_transfer(struct sdhc_stm32_data *dev_data, SDMMC_TypeDef *instance)
 {
@@ -678,6 +694,18 @@ static void sdhc_stm32_abort_transfer(struct sdhc_stm32_data *dev_data, SDMMC_Ty
 		k_yield();
 	}
 
+	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_CMDREND) &&
+	    __SDMMC_GET_FLAG(instance, SDMMC_FLAG_BUSYD0)) {
+		deadline = k_uptime_get() + SDHC_STM32_ABORT_BUSY_TIMEOUT_MS;
+		while (!__SDMMC_GET_FLAG(instance, SDMMC_FLAG_BUSYD0END)) {
+			if (k_uptime_get() > deadline) {
+				LOG_ERR("Card still busy after CMD12");
+				break;
+			}
+			k_yield();
+		}
+	}
+
 	no_response = __SDMMC_GET_FLAG(instance, SDMMC_FLAG_CTIMEOUT);
 	__SDMMC_CMDSTOP_DISABLE(instance);
 	__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_CMD_FLAGS);
@@ -686,6 +714,19 @@ static void sdhc_stm32_abort_transfer(struct sdhc_stm32_data *dev_data, SDMMC_Ty
 		/* With the FIFO full, hardware flow control would stop the clock */
 		sdhc_stm32_drop_rx_fifo(instance);
 		(void)SDMMC_CmdSendStatus(instance, dev_data->rca_arg);
+	}
+}
+
+/* Fill the transmit FIFO with zeros until it is full (TXFIFOF) */
+static void sdhc_stm32_fill_tx_fifo(SDMMC_TypeDef *instance)
+{
+	uint32_t zero = 0U;
+
+	for (uint32_t n = 0U; n < SDHC_STM32_FIFO_MAX_WORDS; n++) {
+		if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_TXFIFOF)) {
+			break;
+		}
+		SDMMC_WriteFIFO(instance, &zero);
 	}
 }
 
@@ -700,8 +741,15 @@ static void sdhc_stm32_abort_transfer(struct sdhc_stm32_data *dev_data, SDMMC_Ty
  * DPSM then goes idle once the FIFO is empty or has been reset with FIFORST,
  * and sets DABORT.
  *
+ * A write that stopped in the Wait_S state with the FIFO partly filled does
+ * not react to the abort: at BUSSPEED = 0 "the DPSM stays in the Wait_S state
+ * until FIFO is full (TXFIFOF = 1), or the number indicated by DATALENGTH".
+ * After an abort the FIFO is therefore filled up; the DPSM then takes the
+ * abort without sending, and FIFORST returns it to idle. Without an abort the
+ * FIFO is not filled, since the DPSM could send the fill data to the card.
+ *
  * stop_card also sends CMD12 when an error flag is set, to stop a card that
- * is still sending a multiple-block read.
+ * is still sending a multiple-block read or receiving a multiple-block write.
  */
 static int sdhc_stm32_reset_data_path(struct sdhc_stm32_data *dev_data, SDMMC_TypeDef *instance,
 				      bool stop_card)
@@ -709,8 +757,15 @@ static int sdhc_stm32_reset_data_path(struct sdhc_stm32_data *dev_data, SDMMC_Ty
 	int ret = 0;
 
 	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT)) {
+		bool aborted = false;
+
 		if (stop_card || !__SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS)) {
 			sdhc_stm32_abort_transfer(dev_data, instance);
+			aborted = true;
+		}
+		if (aborted && __SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT) &&
+		    ((instance->DCTRL & SDMMC_DCTRL_DTDIR) == 0U)) {
+			sdhc_stm32_fill_tx_fifo(instance);
 		}
 		if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT)) {
 			instance->DCTRL |= SDMMC_DCTRL_FIFORST;
@@ -908,12 +963,8 @@ static int sdhc_stm32_rw_blocks_poll(struct sdhc_stm32_data *dev_data, struct sd
 	}
 	if (res != 0) {
 		dev_data->error_code |= SDMMC_ERROR_TIMEOUT;
-		if (is_write) {
-			__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
-		} else {
-			/* Abort, and stop a card still sending a multiple-block read */
-			(void)sdhc_stm32_reset_data_path(dev_data, instance, number_of_blocks > 1U);
-		}
+		/* Abort, and stop a card still in a multiple-block transfer */
+		(void)sdhc_stm32_reset_data_path(dev_data, instance, number_of_blocks > 1U);
 		return res;
 	}
 
