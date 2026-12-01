@@ -1058,8 +1058,9 @@ k_tid_t z_impl_k_thread_create(struct k_thread *new_thread,
 {
 	__ASSERT(!arch_is_in_isr(), "Threads may not be created in ISRs");
 
+	/* Idle threads are only created by the kernel at boot */
 	z_setup_new_thread(new_thread, stack, stack_size, entry, p1, p2, p3,
-			  prio, options, NULL);
+			  prio, options & ~(uint32_t)K_IDLE_THREAD, NULL);
 
 	thread_schedule_new(new_thread, delay);
 

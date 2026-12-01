@@ -382,7 +382,8 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  *
  * @details
  * Marks a thread as a per-CPU idle thread. Set by the kernel when it creates
- * the idle threads; it must not be passed to k_thread_create().
+ * the idle threads. It is masked out by k_thread_create() and the static
+ * thread definition macros, and rejected for user-mode threads.
  */
 #define K_IDLE_THREAD (BIT(5))
 
@@ -1000,7 +1001,7 @@ struct _static_thread_data {
 	.init_p2 = (void *)p2,                                   \
 	.init_p3 = (void *)p3,                                   \
 	.init_prio = (prio),                                     \
-	.init_options = (options),                               \
+	.init_options = ((options) & ~(uint32_t)K_IDLE_THREAD),  \
 	.init_name = STRINGIFY(tname),                           \
 	Z_THREAD_INIT_DELAY_INITIALIZER(delay)			 \
 	}
