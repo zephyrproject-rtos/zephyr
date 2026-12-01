@@ -198,6 +198,34 @@
 			write-block-size = <16>;
 		};
 	};
+
+	ospi0: mspi@83001000 {
+		compatible = "alif,ensemble-ospi", "snps,designware-ssi";
+		reg = <0x83001000 0x1000>, <0x83000000 0x1000>;
+		reg-names = "wrapper", "core";
+		clocks = <&clockctrl ALIF_OSPI0_SYST_ACLK>;
+		clock-frequency = <DT_FREQ_M(400)>;
+		fifo-depth = <256>;
+		packet-data-limit = <65536>;
+		no-clock-stretching;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	ospi1: mspi@83003000 {
+		compatible = "alif,ensemble-ospi", "snps,designware-ssi";
+		reg = <0x83003000 0x1000>, <0x83002000 0x1000>;
+		reg-names = "wrapper", "core";
+		clocks = <&clockctrl ALIF_OSPI1_SYST_ACLK>;
+		clock-frequency = <DT_FREQ_M(400)>;
+		fifo-depth = <256>;
+		packet-data-limit = <65536>;
+		no-clock-stretching;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
 };
 
 /* These devices carry the full eight pin wide LPGPIO. */
