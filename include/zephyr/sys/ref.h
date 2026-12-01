@@ -81,9 +81,11 @@ static inline void sys_refcount_init(struct sys_refcount *const rc)
  */
 static inline void sys_refcount_inc(struct sys_refcount *const rc)
 {
-	atomic_val_t old = atomic_get(&rc->value);
+	atomic_val_t old;
 
 	while (true) {
+		old = atomic_get(&rc->value);
+
 		__ASSERT(old != 0, "Increment of zero reference counter");
 
 		if (old == SYS_REFCOUNT_SATURATED) {
@@ -93,8 +95,6 @@ static inline void sys_refcount_inc(struct sys_refcount *const rc)
 		if (atomic_cas(&rc->value, old, old + 1)) {
 			return;
 		}
-
-		old = atomic_get(&rc->value);
 	}
 }
 
@@ -111,9 +111,11 @@ static inline void sys_refcount_inc(struct sys_refcount *const rc)
  */
 static inline bool sys_refcount_dec(struct sys_refcount *const rc)
 {
-	atomic_val_t old = atomic_get(&rc->value);
+	atomic_val_t old;
 
 	while (true) {
+		old = atomic_get(&rc->value);
+
 		if (old == SYS_REFCOUNT_SATURATED) {
 			return false;
 		}
@@ -123,8 +125,6 @@ static inline bool sys_refcount_dec(struct sys_refcount *const rc)
 		if (atomic_cas(&rc->value, old, old - 1)) {
 			return old == 1;
 		}
-
-		old = atomic_get(&rc->value);
 	}
 }
 
