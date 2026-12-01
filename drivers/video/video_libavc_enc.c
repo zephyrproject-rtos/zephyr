@@ -14,7 +14,6 @@
 
 #include <errno.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <libavc/ih264_typedefs.h>
@@ -31,6 +30,7 @@
 #include <zephyr/video/video.h>
 
 #include "video_common.h"
+#include "video_libavc_mem.h"
 #include "video_sw_m2m.h"
 
 LOG_MODULE_REGISTER(video_libavc_enc, CONFIG_VIDEO_LOG_LEVEL);
@@ -177,14 +177,14 @@ static void libavc_enc_release(struct libavc_enc_data *data)
 
 	if (data->mem_recs != NULL) {
 		for (uint32_t i = 0; i < data->num_mem_recs; i++) {
-			free(data->mem_recs[i].pv_base);
+			video_libavc_mem_free(data->mem_recs[i].pv_base);
 		}
-		free(data->mem_recs);
+		video_libavc_mem_free(data->mem_recs);
 	}
 	data->mem_recs = NULL;
 	data->num_mem_recs = 0;
 	data->enc = NULL;
-	free(data->uyvy);
+	video_libavc_mem_free(data->uyvy);
 	data->uyvy = NULL;
 	data->started = false;
 }
@@ -282,10 +282,12 @@ static int libavc_enc_alloc(struct libavc_enc_data *data, IV_COLOR_FORMAT_T colo
 	}
 
 	data->num_mem_recs = num_op.s_ive_op.u4_num_mem_rec;
-	data->mem_recs = calloc(data->num_mem_recs, sizeof(*data->mem_recs));
+	data->mem_recs = video_libavc_mem_alloc(sizeof(void *),
+						data->num_mem_recs * sizeof(*data->mem_recs));
 	if (data->mem_recs == NULL) {
 		return -ENOMEM;
 	}
+	memset(data->mem_recs, 0, data->num_mem_recs * sizeof(*data->mem_recs));
 	for (uint32_t i = 0; i < data->num_mem_recs; i++) {
 		data->mem_recs[i].u4_size = sizeof(iv_mem_rec_t);
 	}
@@ -312,15 +314,15 @@ static int libavc_enc_alloc(struct libavc_enc_data *data, IV_COLOR_FORMAT_T colo
 		iv_mem_rec_t *rec = &data->mem_recs[i];
 		size_t align = MAX(rec->u4_mem_alignment, sizeof(void *));
 
-		rec->pv_base = aligned_alloc(align, ROUND_UP(rec->u4_mem_size, align));
+		rec->pv_base = video_libavc_mem_alloc(align, rec->u4_mem_size);
 		if (rec->pv_base == NULL) {
-			LOG_ERR("Out of heap allocating %u bytes", rec->u4_mem_size);
+			LOG_ERR("Out of memory allocating %u bytes", rec->u4_mem_size);
 			return -ENOMEM;
 		}
 		total += rec->u4_mem_size;
 	}
 
-	LOG_DBG("%u memory records, %zu bytes", data->num_mem_recs, total);
+	LOG_DBG("Encoder memory: %u records, %zu bytes", data->num_mem_recs, total);
 
 	return 0;
 }
@@ -376,7 +378,9 @@ static int libavc_enc_create(struct libavc_enc_data *data)
 	data->enc = enc;
 
 	if (data->m2m.in_fmt.pixelformat == VIDEO_PIX_FMT_YUYV) {
-		data->uyvy = malloc(data->m2m.in_fmt.width * data->m2m.in_fmt.height * 2);
+		size_t size = data->m2m.in_fmt.width * data->m2m.in_fmt.height * 2;
+
+		data->uyvy = video_libavc_mem_alloc(sizeof(void *), size);
 		if (data->uyvy == NULL) {
 			return -ENOMEM;
 		}
@@ -742,6 +746,7 @@ static int libavc_enc_init(const struct device *dev)
 	};
 	int ret;
 
+	video_libavc_mem_init();
 	video_sw_m2m_init(dev, &libavc_enc_m2m_ops, in_fmts, out_fmts);
 	data->m2m.frmival = (struct video_frmival){.numerator = 1, .denominator = DEFAULT_FPS};
 

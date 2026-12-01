@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config VIDEO_LIBAVC
+	bool
+	help
+	  Code shared by the libavc video drivers, selected by them.
+
+if VIDEO_LIBAVC
+
+choice VIDEO_LIBAVC_MEM_ALLOC
+	prompt "Memory used by the libavc codecs"
+	default VIDEO_LIBAVC_LIBC_ALLOC
+	help
+	  libavc doesn't allocate memory itself: the drivers allocate all of
+	  it when a stream starts, and free it when the stream stops.
+
+config VIDEO_LIBAVC_LIBC_ALLOC
+	bool "C library heap"
+	help
+	  Allocate the codec memory with aligned_alloc().
+	  CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE must then fit the largest
+	  streams running at the same time.
+
+config VIDEO_LIBAVC_HEAP_ALLOC
+	bool "Dedicated heap"
+	help
+	  Allocate the codec memory from a heap of
+	  CONFIG_VIDEO_LIBAVC_HEAP_SIZE bytes reserved for the libavc devices,
+	  which can be placed in a memory region such as external PSRAM.
+
+config VIDEO_LIBAVC_SMH_ALLOC
+	bool "Shared multi-heap"
+	depends on SHARED_MULTI_HEAP
+	help
+	  Allocate the codec memory from the shared multi-heap region with
+	  the attribute CONFIG_VIDEO_LIBAVC_SMH_ATTRIBUTE.
+
+endchoice
+
+config VIDEO_LIBAVC_HEAP_SIZE
+	int "Size of the libavc heap in bytes"
+	depends on VIDEO_LIBAVC_HEAP_ALLOC
+	default 1572864
+	help
+	  Shared by all libavc devices. It must fit the memory of every
+	  stream that runs at the same time, see the help of each driver.
+
+config VIDEO_LIBAVC_HEAP_ZEPHYR_REGION
+	bool "Place the libavc heap in a Zephyr memory-region"
+	depends on VIDEO_LIBAVC_HEAP_ALLOC
+	help
+	  Place the heap in the region created from the 'zephyr,memory-region'
+	  node named by CONFIG_VIDEO_LIBAVC_HEAP_ZEPHYR_REGION_NAME.
+
+config VIDEO_LIBAVC_HEAP_ZEPHYR_REGION_NAME
+	string "Name of the Zephyr memory-region for the libavc heap"
+	depends on VIDEO_LIBAVC_HEAP_ZEPHYR_REGION
+
+config VIDEO_LIBAVC_SMH_ATTRIBUTE
+	int "Shared multi-heap attribute for the libavc memory"
+	depends on VIDEO_LIBAVC_SMH_ALLOC
+	default 0
+	range 0 2
+	help
+	  0: SMH_REG_ATTR_CACHEABLE, 1: SMH_REG_ATTR_NON_CACHEABLE,
+	  2: SMH_REG_ATTR_EXTERNAL.
+
+endif # VIDEO_LIBAVC
