@@ -464,11 +464,18 @@ static int sdhc_stm32_send_cmd(struct sdhc_stm32_data *dev_data, SDMMC_TypeDef *
 	return 0;
 }
 
+/*
+ * R1 card status bits that report an error. ERASE_RESET and CARD_ECC_DISABLED
+ * are status bits (the SD stack's SD_R1_ERR_FLAGS excludes them as well).
+ */
+#define SDHC_STM32_R1_ERRORBITS                                                                    \
+	(SDMMC_OCR_ERRORBITS & ~(SDMMC_OCR_ERASE_RESET | SDMMC_OCR_CARD_ECC_DISABLED))
+
 static uint32_t handle_r1_errors(uint32_t resp)
 {
 	uint32_t err = 0;
 
-	if ((resp & SDMMC_OCR_ERRORBITS) == 0U) {
+	if ((resp & SDHC_STM32_R1_ERRORBITS) == 0U) {
 		return 0;
 	}
 
@@ -491,8 +498,6 @@ static uint32_t handle_r1_errors(uint32_t resp)
 		{SDMMC_OCR_STREAM_WRITE_OVERRUN, SDMMC_ERROR_STREAM_WRITE_OVERRUN},
 		{SDMMC_OCR_CID_CSD_OVERWRITE, SDMMC_ERROR_CID_CSD_OVERWRITE},
 		{SDMMC_OCR_WP_ERASE_SKIP, SDMMC_ERROR_WP_ERASE_SKIP},
-		{SDMMC_OCR_CARD_ECC_DISABLED, SDMMC_ERROR_CARD_ECC_DISABLED},
-		{SDMMC_OCR_ERASE_RESET, SDMMC_ERROR_ERASE_RESET},
 		{SDMMC_OCR_AKE_SEQ_ERROR, SDMMC_ERROR_AKE_SEQ_ERR},
 	};
 
