@@ -640,7 +640,9 @@ static int quic_send_reset_stream(struct quic_endpoint *ep,
 				  uint64_t final_size)
 {
 	uint8_t frame[32];
+	uint64_t sent_pn = UINT64_MAX;
 	int pos = 0;
+	int ret;
 	int n;
 
 	frame[pos++] = QUIC_FRAME_TYPE_RESET_STREAM;
@@ -673,7 +675,18 @@ static int quic_send_reset_stream(struct quic_endpoint *ep,
 		" error=0x%" PRIx64,
 		ep, quic_get_by_ep(ep), stream_id, error_code);
 
-	return quic_send_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, frame, pos);
+	ret = quic_send_packet_with_pn(ep, QUIC_SECRET_LEVEL_APPLICATION, frame, pos, &sent_pn);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Loss recovery sends the frame again until a RESET_STREAM for the
+	 * stream is acknowledged (RFC 9000 ch. 13.3)
+	 */
+	quic_annotate_sent_reset_stream(ep, QUIC_SECRET_LEVEL_APPLICATION, sent_pn, stream_id,
+					error_code, final_size);
+
+	return 0;
 }
 
 /**
