@@ -375,7 +375,8 @@ static int gpio_mchp_evctrl_config(const struct device *dev, gpio_pin_t pin, gpi
 	evctrl_cfg.bits.pin_num = pin;
 
 	/* This mask is generated based on the custom flags created in `microchip-port-g1-gpio.h` */
-	flags &= GENMASK(6, 3);
+	flags &= (MCHP_GPIO_OUT_ON_EVENT | MCHP_GPIO_SET_ON_EVENT | MCHP_GPIO_CLR_ON_EVENT |
+		  MCHP_GPIO_TGL_ON_EVENT);
 
 	switch (flags) {
 	case MCHP_GPIO_OUT_ON_EVENT:
