@@ -835,6 +835,14 @@ static int uart_emul_rx_enable(const struct device *dev, uint8_t *buf, size_t le
 			K_SPINLOCK_BREAK;
 		}
 
+		if (!ring_buf_is_empty(data->rx_rb)) {
+			ret = k_work_submit_to_queue(&uart_emul_work_q, &data->rx_work);
+			if (ret < 0) {
+				K_SPINLOCK_BREAK;
+			}
+			ret = 0;
+		}
+
 		data->rx_async_en = true;
 		data->rx_buf = buf;
 		data->rx_buf_len = len;
@@ -843,10 +851,6 @@ static int uart_emul_rx_enable(const struct device *dev, uint8_t *buf, size_t le
 		data->rx_buf_data_len = 0;
 		data->rx_buf_next = NULL;
 		data->rx_buf_next_len = 0;
-
-		if (!ring_buf_is_empty(data->rx_rb)) {
-			(void)k_work_submit_to_queue(&uart_emul_work_q, &data->rx_work);
-		}
 	}
 
 	return ret;
