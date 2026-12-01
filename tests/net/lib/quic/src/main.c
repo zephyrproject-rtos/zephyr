@@ -8396,6 +8396,212 @@ ZTEST(net_socket_quic, test_543_ack_and_loss_keep_stream_references)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+/* Record 1-RTT packet pn as sent, carrying a RESET_STREAM for stream 0 */
+static void sent_test_reset_stream(struct quic_endpoint *ep, uint8_t pn, uint64_t error_code,
+				   uint64_t final_size)
+{
+	quic_recovery_on_packet_sent(ep, QUIC_SECRET_LEVEL_APPLICATION, pn, 100, true, false, 0);
+
+	for (int i = 0; i < CONFIG_QUIC_SENT_PKT_HISTORY_SIZE; i++) {
+		struct quic_sent_pkt_info *info = &ep->recovery.sent_pkts[2][i];
+
+		if (info->in_flight && info->pkt_num == pn) {
+			info->has_reset_stream = true;
+			info->stream_id = 0;
+			info->reset_error_code = error_code;
+			info->reset_final_size = final_size;
+			return;
+		}
+	}
+
+	zassert_unreachable("Packet %u not recorded", pn);
+}
+
+ZTEST(net_socket_quic, test_578_lost_reset_stream_is_sent_again)
+{
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_context *ctx;
+	uint8_t pn = 0U;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54400");
+
+	ep->is_server = true;
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	/* RFC 9000 ch. 13.3: a RESET_STREAM "is sent until acknowledged",
+	 * and "The content of a RESET_STREAM frame MUST NOT change when it is
+	 * sent again". No stream is linked, as the application can close the
+	 * stream after resetting it.
+	 */
+	quic_test_reset_error_code = UINT64_MAX;
+	quic_test_reset_final_size = UINT64_MAX;
+	sent_test_reset_stream(ep, pn, 0x101U, 10U);
+	sent_test_packet(ep, pn + 1U, 0U, 0U);
+	sent_test_packet(ep, pn + 2U, 0U, 0U);
+	sent_test_packet(ep, pn + 3U, 0U, 0U);
+	ack_test_packet(ep, pn + 3U);
+	pn += 4U;
+
+	zexpect_equal(quic_test_reset_error_code, 0x101U,
+		      "Lost RESET_STREAM sent again with code 0x%" PRIx64,
+		      quic_test_reset_error_code);
+	zexpect_equal(quic_test_reset_final_size, 10U,
+		      "Lost RESET_STREAM sent again with final size %" PRIu64,
+		      quic_test_reset_final_size);
+
+	/* Once a RESET_STREAM for the stream is acknowledged, the sending
+	 * part is in Reset Recvd (ch. 3.1), and a lost copy is not sent again.
+	 */
+	sent_test_reset_stream(ep, pn, 0x101U, 10U);
+	sent_test_reset_stream(ep, pn + 1U, 0x101U, 10U);
+	ack_test_packet(ep, pn + 1U);
+
+	quic_test_reset_error_code = UINT64_MAX;
+	sent_test_packet(ep, pn + 2U, 0U, 0U);
+	sent_test_packet(ep, pn + 3U, 0U, 0U);
+	sent_test_packet(ep, pn + 4U, 0U, 0U);
+	ack_test_packet(ep, pn + 4U);
+
+	zexpect_equal(quic_test_reset_error_code, UINT64_MAX,
+		      "RESET_STREAM sent again after one was acknowledged");
+
+	k_work_cancel_delayable(&ep->recovery.pto_work);
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+ZTEST(net_socket_quic, test_579_pto_probe_after_stream_reset)
+{
+	static struct quic_stream stream;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_context *ctx;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54401");
+
+	ep->is_server = true;
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	/* The oldest frame in flight is a RESET_STREAM, and the probe carries
+	 * it again (RFC 9002 ch. 6.2.4).
+	 */
+	quic_test_reset_error_code = UINT64_MAX;
+	quic_test_reset_final_size = UINT64_MAX;
+	sent_test_reset_stream(ep, 0U, 0x102U, 300U);
+	(void)quic_pto_probe(ep);
+
+	zexpect_equal(quic_test_reset_error_code, 0x102U,
+		      "PTO probe sent RESET_STREAM with code 0x%" PRIx64,
+		      quic_test_reset_error_code);
+	zexpect_equal(quic_test_reset_final_size, 300U,
+		      "PTO probe sent RESET_STREAM with final size %" PRIu64,
+		      quic_test_reset_final_size);
+
+	ack_test_packet(ep, 0U);
+
+	/* Stream 0 has 100 bytes in flight and is reset. RFC 9000 ch. 19.4:
+	 * "After sending a RESET_STREAM, an endpoint ceases transmission and
+	 * retransmission of STREAM frames on the identified stream". The
+	 * probe is a PING instead.
+	 */
+	link_test_stream(&stream, ctx, ep, 0);
+	stream.bytes_sent = 300U;
+	stream.tx_buf.len = 300U;
+	stream.tx_reset = true;
+	stream.tx_final_size = 300U;
+	atomic_set(&stream.refcount, 1);
+
+	sent_test_packet(ep, 1U, 200U, 100U);
+
+	memset(ep->crypto.tx_buffer, 0xaa, sizeof(ep->crypto.tx_buffer));
+	(void)quic_pto_probe(ep);
+	zexpect_equal(ep->crypto.tx_buffer[0], QUIC_FRAME_TYPE_PING,
+		      "PTO probe on a reset stream built frame 0x%02x, expected PING",
+		      ep->crypto.tx_buffer[0]);
+
+	/* The same data on a stream that is not reset is sent again */
+	stream.tx_reset = false;
+
+	memset(ep->crypto.tx_buffer, 0xaa, sizeof(ep->crypto.tx_buffer));
+	(void)quic_pto_probe(ep);
+	zexpect_equal(ep->crypto.tx_buffer[0] & ~0x07U, QUIC_FRAME_TYPE_STREAM_BASE,
+		      "PTO probe built frame 0x%02x, expected STREAM",
+		      ep->crypto.tx_buffer[0]);
+
+	zexpect_equal(atomic_get(&stream.refcount), 1, "PTO probe changed the stream references");
+
+	k_work_cancel_delayable(&ep->recovery.pto_work);
+	unlink_test_stream(&stream, ctx);
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+ZTEST(net_socket_quic, test_587_lost_reset_stream_reaches_the_peer)
+{
+	static const uint8_t stop_sending[] = {
+		QUIC_FRAME_TYPE_STOP_SENDING, 0x00, 0x00,
+	};
+	struct quic_stream *client;
+	struct quic_stream *server;
+	int dropped;
+	int ret;
+
+	multi_server_start();
+	multi_client_connect(0);
+
+	/* The server thread would read the stream the test stops */
+	multi_srv.done = true;
+	ret = k_thread_join(&multi_server_thread_data, K_MSEC(500));
+	multi_server_thread_started = false;
+	zassert_ok(ret, "Cannot join thread (%d)", ret);
+	zassert_ok(multi_srv.error, "Server thread reported error (%d)", multi_srv.error);
+
+	client = zvfs_get_fd_obj(multi_client_stream[0], NULL, 0);
+	zassert_not_null(client, "No client stream");
+	server = zvfs_get_fd_obj(multi_srv.stream[0], NULL, 0);
+	zassert_not_null(server, "No server stream");
+
+	/* Every packet is dropped, so the STOP_SENDING is handed to the client
+	 * directly. Only the RESET_STREAM of the client is lost then, whether
+	 * packets are sent by the calling thread or by a TX thread.
+	 */
+	dropped = loopback_get_num_dropped_packets();
+	ret = loopback_set_packet_drop_ratio(1.0f);
+	zassert_ok(ret, "Cannot drop packets (%d)", ret);
+	ret = frame_for_stream_0(quic_test_sock_endpoint(multi_client_sock[0]), stop_sending,
+				 sizeof(stop_sending));
+	zassert_true(ret >= 0, "STOP_SENDING handling failed (%d)", ret);
+
+	for (int i = 0; i < 100 && loopback_get_num_dropped_packets() == dropped; i++) {
+		k_msleep(10);
+	}
+
+	zexpect_true(client->tx_reset, "STOP_SENDING did not reset the client stream");
+	zexpect_true(loopback_get_num_dropped_packets() > dropped, "No packet dropped");
+	zexpect_false(server->rx_buf.fin_received, "RESET_STREAM not dropped");
+
+	ret = loopback_set_packet_drop_ratio(0.0f);
+	zassert_ok(ret, "Cannot stop dropping packets (%d)", ret);
+
+	/* RFC 9000 ch. 13.3: the RESET_STREAM "is sent until acknowledged" */
+	for (int i = 0; i < 500 && !server->rx_buf.fin_received; i++) {
+		k_msleep(10);
+	}
+
+	zexpect_true(server->rx_buf.fin_received, "The lost RESET_STREAM was not sent again");
+
+	multi_server_stop(1);
+}
+
 ZTEST(net_socket_quic, test_527_reset_stream_final_size_is_fixed)
 {
 	static struct quic_stream stream;
