@@ -1284,7 +1284,7 @@ int arch_mem_domain_thread_add(struct k_thread *thread)
 	 * the new domain must have the stack accessible.  The call is
 	 * idempotent if the stack is already mapped.
 	 */
-	if ((thread->base.user_options & K_USER) && thread->stack_info.start != 0) {
+	if (k_thread_is_user_thread(thread) && thread->stack_info.start != 0) {
 		z_riscv_mmu_map_user_stack(thread);
 	}
 
@@ -1395,7 +1395,7 @@ void z_riscv_mmu_switch_stack_perms(struct k_thread *old_thread,
 	key = k_spin_lock(&xlat_lock);
 
 	/* Remove PTE_USER from the outgoing thread's stack */
-	if ((old_thread->base.user_options & K_USER) &&
+	if (k_thread_is_user_thread(old_thread) &&
 	    old_thread->stack_info.start != 0 &&
 	    old_domain && old_domain->arch.ptables) {
 		uintptr_t start = old_thread->stack_info.start;
@@ -1408,7 +1408,7 @@ void z_riscv_mmu_switch_stack_perms(struct k_thread *old_thread,
 	}
 
 	/* Grant PTE_USER on the incoming thread's stack */
-	if ((new_thread->base.user_options & K_USER) &&
+	if (k_thread_is_user_thread(new_thread) &&
 	    new_thread->stack_info.start != 0 &&
 	    new_domain && new_domain->arch.ptables) {
 		uintptr_t start = new_thread->stack_info.start;
