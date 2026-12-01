@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The only UART carries the GDB remote protocol. */
+/ {
+	chosen {
+		zephyr,gdbstub-uart = &uart0;
+	};
+};
