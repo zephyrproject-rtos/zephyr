@@ -45,6 +45,15 @@ static struct net_sockaddr_in *in4_addr_my;
 #define POLL_TIMEOUT_MS         100
 #define UDP_REORDER_WINDOW_SIZE 64U
 
+/* Bound on the datagrams one handler call reads, so that the handler gives
+ * up the lock even if the client sends faster than the server reads. Data
+ * that is left over triggers the handler again.
+ */
+#define UDP_READ_BUDGET 8
+
+/* Serialises the server start and stop with the socket service handler */
+static K_MUTEX_DEFINE(udp_lock);
+
 static zperf_callback udp_session_cb;
 static void *udp_user_data;
 static bool udp_server_running;
@@ -354,7 +363,7 @@ static void udp_receiver_cleanup(void)
 static int udp_recv_data(struct net_socket_service_event *pev)
 {
 	static uint8_t buf[UDP_RECEIVER_BUF_SIZE];
-	int ret = 1;
+	int ret = 0;
 	int family, sock_error = 0;
 	int default_error = EIO;
 	struct net_sockaddr_storage addr = { 0 };
@@ -390,7 +399,7 @@ static int udp_recv_data(struct net_socket_service_event *pev)
 		return 0;
 	}
 
-	while (ret > 0) {
+	for (int i = 0; i < UDP_READ_BUDGET; i++) {
 		ret = zsock_recvfrom(pev->event.fd, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT,
 				     sa, &addrlen);
 		if ((ret < 0) && (errno == EAGAIN)) {
@@ -423,10 +432,14 @@ static void udp_svc_handler(struct net_socket_service_event *pev)
 {
 	int ret;
 
+	k_mutex_lock(&udp_lock, K_FOREVER);
+
 	ret = udp_recv_data(pev);
 	if (ret < 0) {
 		udp_receiver_cleanup();
 	}
+
+	k_mutex_unlock(&udp_lock);
 }
 
 static int zperf_udp_receiver_init(void)
@@ -570,9 +583,11 @@ int zperf_iperf2_udp_download(const struct zperf_download_params *param,
 {
 	int ret;
 
+	k_mutex_lock(&udp_lock, K_FOREVER);
 
 	if (udp_server_running) {
-		return -EALREADY;
+		ret = -EALREADY;
+		goto out;
 	}
 
 	udp_session_cb = callback;
@@ -595,23 +610,35 @@ int zperf_iperf2_udp_download(const struct zperf_download_params *param,
 	ret = zperf_udp_receiver_init();
 	if (ret < 0) {
 		udp_receiver_cleanup();
-		return ret;
+		goto out;
 	}
 
 	udp_server_running = true;
+	ret = 0;
 
-	return 0;
+out:
+	k_mutex_unlock(&udp_lock);
+
+	return ret;
 }
 
 int zperf_iperf2_udp_download_stop(void)
 {
+	int ret = 0;
+
+	k_mutex_lock(&udp_lock, K_FOREVER);
+
 	if (!udp_server_running) {
-		return -EALREADY;
+		ret = -EALREADY;
+		goto out;
 	}
 
 	udp_receiver_cleanup();
 
-	return 0;
+out:
+	k_mutex_unlock(&udp_lock);
+
+	return ret;
 }
 
 #endif /* CONFIG_NET_UDP */
