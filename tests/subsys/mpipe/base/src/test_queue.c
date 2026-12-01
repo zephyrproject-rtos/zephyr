@@ -21,6 +21,7 @@ NET_BUF_POOL_FIXED_DEFINE(test_pool, BUFS_NUM, BUF_SIZE, 0, NULL);
 struct test_queue_fixture {
 	struct mpipe_queue queue;
 	struct net_buf *bufs[BUFS_NUM];
+	bool paused;
 };
 
 static void *queue_suite_setup(void)
@@ -46,6 +47,12 @@ static void queue_before(void *f)
 static void queue_after(void *f)
 {
 	struct test_queue_fixture *fix = f;
+	struct mpipe_element *element = &fix->queue.transform.element;
+
+	/* A failed test leaves the queue PAUSED, with its thread and its buffers */
+	if (fix->paused) {
+		(void)element->change_state(element, MPIPE_STATE_CHANGE_PAUSED_TO_READY);
+	}
 
 	/* Whatever a failed test left in flight goes back to the pool */
 	for (uint8_t i = 0; i < BUFS_NUM; i++) {
@@ -81,12 +88,14 @@ static void queue_enter_paused(struct mpipe_queue *queue, uint8_t size, uint8_t 
 					       MPIPE_PROP_LIST_END));
 	zassert_ok(queue_element(queue)->change_state(queue_element(queue),
 						      MPIPE_STATE_CHANGE_READY_TO_PAUSED));
+	CONTAINER_OF(queue, struct test_queue_fixture, queue)->paused = true;
 }
 
 static void queue_leave_paused(struct mpipe_queue *queue)
 {
 	zassert_ok(queue_element(queue)->change_state(queue_element(queue),
 						      MPIPE_STATE_CHANGE_PAUSED_TO_READY));
+	CONTAINER_OF(queue, struct test_queue_fixture, queue)->paused = false;
 	zassert_equal(k_msgq_num_used_get(&queue->msgq), 0, "teardown left buffers queued");
 }
 
