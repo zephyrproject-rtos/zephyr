@@ -7500,6 +7500,115 @@ ZTEST(net_socket_quic, test_563_stream_frames_in_the_wrong_direction)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+#define TEST_PEER_STREAM_LIMIT 1000U
+
+/* Hand a payload with one frame for a stream to the frame parser, as
+ * frame_for_stream() does, from an endpoint that allows the peer
+ * TEST_PEER_STREAM_LIMIT streams of each type. The stream ID can be of
+ * any size.
+ */
+static int frame_for_stream_id(struct quic_context *ctx, bool is_server, uint8_t type,
+			       uint64_t stream_id)
+{
+	/* Type, stream ID and up to two fields after it, all 0 */
+	uint8_t payload[1 + 8 + 2] = { type };
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	bool ack_only = false;
+	size_t len;
+	int ret;
+
+	ret = quic_put_varint(&payload[1], 8, stream_id);
+	zassert_true(ret > 0, "Cannot encode stream ID %" PRIu64 " (%d)", stream_id, ret);
+
+	/* RESET_STREAM has an error code and a final size after the stream
+	 * ID, the other frames one field.
+	 */
+	len = 1 + ret + (type == QUIC_FRAME_TYPE_RESET_STREAM ? 2 : 1);
+
+	ep->is_server = is_server;
+	ep->rx_sl.max_bidi = TEST_PEER_STREAM_LIMIT;
+	ep->rx_sl.max_uni = TEST_PEER_STREAM_LIMIT;
+
+	/* The parser drops a reference when it gives up on the connection */
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION,
+					 payload, len, len, &ack_only);
+
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	return ret;
+}
+
+ZTEST(net_socket_quic, test_583_frames_beyond_the_stream_limit)
+{
+	/* Each frame for each type of stream of the peer that it can carry,
+	 * so that the stream limit is what decides (RFC 9000 ch. 19.4, 19.5,
+	 * 19.10 and 19.13).
+	 */
+	static const struct {
+		uint8_t type;
+		bool uni;
+	} cases[] = {
+		{ QUIC_FRAME_TYPE_RESET_STREAM, false },
+		{ QUIC_FRAME_TYPE_RESET_STREAM, true },
+		{ QUIC_FRAME_TYPE_STOP_SENDING, false },
+		{ QUIC_FRAME_TYPE_MAX_STREAM_DATA, false },
+		{ QUIC_FRAME_TYPE_STREAM_DATA_BLOCKED, false },
+		{ QUIC_FRAME_TYPE_STREAM_DATA_BLOCKED, true },
+	};
+	struct quic_context *ctx;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54442");
+
+	for (int role = 0; role < 2; role++) {
+		bool is_server = role == 0;
+
+		for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+			/* Bit 0 of a stream ID is set for a stream of the
+			 * server and bit 1 for a unidirectional stream
+			 * (ch. 2.1). As a server, stream 4000 is the client
+			 * bidirectional stream with sequence number 1000.
+			 */
+			uint64_t bits = is_server ? 0U : 1U;
+			uint64_t last;
+			uint64_t beyond;
+
+			if (cases[i].uni) {
+				bits |= 2U;
+			}
+
+			last = ((uint64_t)(TEST_PEER_STREAM_LIMIT - 1U) << 2) | bits;
+			beyond = ((uint64_t)TEST_PEER_STREAM_LIMIT << 2) | bits;
+
+			/* The last stream the peer may open is not open yet,
+			 * which is not an error.
+			 */
+			ret = frame_for_stream_id(ctx, is_server, cases[i].type, last);
+			zexpect_true(ret >= 0,
+				     "Frame 0x%02x for stream %" PRIu64 " within the limit "
+				     "failed (%d)", cases[i].type, last, ret);
+
+			/* RFC 9000 ch. 4.6: "An endpoint that receives a
+			 * frame with a stream ID exceeding the limit it has
+			 * sent MUST treat this as a connection error of type
+			 * STREAM_LIMIT_ERROR".
+			 */
+			ret = frame_for_stream_id(ctx, is_server, cases[i].type, beyond);
+			zexpect_equal(ret, -EPROTO,
+				      "Frame 0x%02x for stream %" PRIu64 " beyond the limit "
+				      "must close the connection (%d)", cases[i].type, beyond,
+				      ret);
+		}
+	}
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
 /* One STREAM frame with a length field, without offset and FIN */
 static int stream_frame_for(struct quic_endpoint *ep, uint8_t stream_id,
 			    const uint8_t *data, uint8_t len)
