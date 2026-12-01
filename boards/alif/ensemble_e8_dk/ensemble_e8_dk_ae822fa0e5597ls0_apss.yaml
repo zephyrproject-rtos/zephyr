@@ -13,6 +13,7 @@ supported:
   - crc
   - gpio
   - i2c
+  - i2s
   - i3c
   - mspi
   - spi

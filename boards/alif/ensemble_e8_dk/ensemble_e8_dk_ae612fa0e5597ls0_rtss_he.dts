@@ -29,3 +29,8 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&lpi2s {
+	pinctrl-0 = <&lpi2s_default>;
+	pinctrl-names = "default";
+};
