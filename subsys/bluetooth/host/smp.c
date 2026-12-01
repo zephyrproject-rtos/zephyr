@@ -5063,6 +5063,13 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 			/* Fail as if it happened during key distribution */
 			atomic_set_bit(smp->flags, SMP_FLAG_KEYS_DISTR);
 			smp_pairing_complete(smp, smp_err);
+		} else {
+			/* An encryption with existing keys failed, and
+			 * bt_conn_security_changed(), which this runs from,
+			 * reports it. As after one that succeeds, nothing of
+			 * the procedure that started it is pending any more.
+			 */
+			smp_reset(smp);
 		}
 
 		return;
