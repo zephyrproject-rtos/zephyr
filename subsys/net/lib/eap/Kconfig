@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig EAP_PEER
+	bool "Extensible Authentication Protocol (EAP) peer"
+	help
+	  EAP peer after RFC 3748. The transport of the EAP packets is left
+	  to the user of the library.
+
+if EAP_PEER
+
+module = EAP_PEER
+module-dep = NET_LOG
+module-str = Log level for the EAP peer
+module-help = Enables EAP peer debug messages.
+source "subsys/net/Kconfig.template.log_config.net"
+
+endif # EAP_PEER
