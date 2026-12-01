@@ -596,6 +596,15 @@ config NET_IPV6_PE_TEMP_IDGEN_RETRIES
 
 endif
 
+config NET_IPV6_ADDR_SELECTION
+	bool "Default address selection (RFC 6724, RFC 10076)"
+	help
+	  Select source addresses and order the getaddrinfo() results
+	  with the rules of RFC 6724 and the default policy table as
+	  updated by RFC 10076. With this disabled, the source address is
+	  the longest matching one and IPv6 results are ordered before
+	  IPv4 results.
+
 config NET_6LO
 	bool "6lowpan IPv6 Compression library"
 	default y if NET_L2_IEEE802154
