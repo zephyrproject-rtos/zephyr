@@ -85,7 +85,9 @@ config MPIPE_PIPELINE_SERVER
 	  state changes and end of stream.
 
 	  The server knows no media type and no transport. A plugin provides
-	  the adapter for its media type, and the transport binding with it.
+	  the adapter for its media type. The RPC server, built with it,
+	  receives the calls of the client elements from an RPC backend and
+	  answers them with the pipeline servers.
 
 config MPIPE_DUMP
 	bool "Pipeline topology dump"
