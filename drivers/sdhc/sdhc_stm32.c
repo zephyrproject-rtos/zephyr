@@ -577,22 +577,20 @@ static int validate_response_err_flags(struct sdhc_stm32_data *dev_data, struct 
 {
 	uint32_t err = 0;
 	uint32_t resp = cmd->response[0];
+	uint32_t native_type = cmd->response_type & SDHC_NATIVE_RESPONSE_MASK;
 
-	switch (cmd->response_type) {
-
-	case SD_RSP_TYPE_R1:
+	/*
+	 * The SD stack ORs the SPI response type into most R1 and R1b commands,
+	 * so these are matched on the native type. SDIO R5 responses with the SPI
+	 * type (CMD52, CMD53) are not checked.
+	 */
+	if ((native_type == SD_RSP_TYPE_R1) || (native_type == SD_RSP_TYPE_R1b)) {
 		err = handle_r1_errors(resp);
-		break;
-
-	case SD_RSP_TYPE_R5:
+	} else if (cmd->response_type == SD_RSP_TYPE_R5) {
 		err = handle_r5_errors(resp);
-		break;
-
-	case SD_RSP_TYPE_R6:
+	} else if (cmd->response_type == SD_RSP_TYPE_R6) {
 		err = handle_r6_errors(resp);
-		break;
-
-	default:
+	} else {
 		return 0;
 	}
 
