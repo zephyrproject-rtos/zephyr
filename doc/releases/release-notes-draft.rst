@@ -200,6 +200,10 @@ Libraries / Subsystems
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out
     its public address with the Binding transaction, the blocking socket client
     or the ``net stun`` shell commands.
+  * Added the :ref:`TURN <turn_interface>` client (:rfc:`8656`), which makes, refreshes
+    and deletes an allocation of a relayed address on a TURN server over UDP, with the
+    long-term credentials of :rfc:`8489`. It does not relay data and does no I/O:
+    the application owns the socket.
 
   * OCPP: the charge point can authenticate to the central system with HTTP Basic
     authentication (:kconfig:option:`CONFIG_OCPP_BASIC_AUTH`), with the credentials set in the
