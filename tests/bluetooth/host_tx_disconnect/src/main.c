@@ -706,12 +706,15 @@ static int send_during_disconnection(int (*send)(void))
 	return app_send_err;
 }
 
-/* A notification is refused */
+/* A notification is refused. It waits for the host lock in
+ * bt_att_create_pdu(), which then finds no bearer, and bt_gatt_notify()
+ * reports that as for a lack of buffers.
+ */
 static ZTEST(host_tx_disconnect, test_notify_during_disconnection)
 {
 	int err = send_during_disconnection(notify);
 
-	zassert_equal(err, -ENOTCONN, "The notification returned %d", err);
+	zassert_equal(err, -ENOMEM, "The notification returned %d", err);
 }
 
 /* A Security Request is refused */
@@ -724,7 +727,9 @@ static ZTEST(host_tx_disconnect, test_security_request_during_disconnection)
 
 /* The completion of a notification waits for the host lock while ATT times
  * out, on a connection that is being lost, with the response to a request of
- * the peer left to send. The completion is dropped, and no buffer stays in use.
+ * the peer left to send. The ATT timeout waits for the host lock as well
+ * before it detaches the bearer, so the completion runs first and reports the
+ * notification. No buffer stays in use.
  */
 static ZTEST(host_tx_disconnect, test_sent_during_att_timeout)
 {
@@ -757,8 +762,8 @@ static ZTEST(host_tx_disconnect, test_sent_during_att_timeout)
 	bt_dev_unlock();
 	zassert_ok(k_sem_take(&blocker_running_sem, K_SECONDS(1)), "bt_workq did not stop");
 
-	/* The completion of the notification waits for the host lock, while
-	 * bt_workq handles the ATT timeout
+	/* The completion of the notification waits for the host lock. Once
+	 * bt_workq goes on, its ATT timeout waits for the lock as well.
 	 */
 	bt_dev_lock();
 	net_buf_drop(&acl_held);
@@ -768,7 +773,8 @@ static ZTEST(host_tx_disconnect, test_sent_during_att_timeout)
 
 	zassert_ok(disconnected_wait(), "The connection did not go");
 	zassert_equal(atomic_get(&indicate_done), 1, "The indication did not complete");
-	zassert_equal(atomic_get(&notify_sent_count), 0, "The notification completed");
+	zassert_equal(atomic_get(&notify_sent_count), 1, "The notification was reported %ld times",
+		      atomic_get(&notify_sent_count));
 	zassert_equal(atomic_get(&indications), 1, "The controller got %ld indications",
 		      atomic_get(&indications));
 	zassert_equal(atomic_get(&notifications), 1, "The controller got %ld notifications",
