@@ -27,6 +27,8 @@ LOG_MODULE_REGISTER(mspi_dw, CONFIG_MSPI_LOG_LEVEL);
 struct xip_params {
 	uint32_t read_cmd;
 	uint32_t write_cmd;
+	uint32_t read_wrap_cmd;
+	uint32_t write_wrap_cmd;
 	uint16_t rx_dummy;
 	uint16_t tx_dummy;
 	uint8_t cmd_length;
@@ -1973,6 +1975,8 @@ static int _api_xip_config(const struct device *dev,
 			   const struct mspi_memmap_cfg *cfg)
 {
 	struct mspi_dw_data *dev_data = dev->data;
+	uint32_t read_wrap_cmd;
+	uint32_t write_wrap_cmd;
 	int rc;
 
 	if (!cfg->enable) {
@@ -2008,11 +2012,19 @@ static int _api_xip_config(const struct device *dev,
 		return 0;
 	}
 
+	/* Wrapping bursts use the device commands unless the map sets its own */
+	read_wrap_cmd = cfg->wrap_cmd_enable ? cfg->read_wrap_cmd
+					     : dev_data->xip_params_stored.read_cmd;
+	write_wrap_cmd = cfg->wrap_cmd_enable ? cfg->write_wrap_cmd
+					      : dev_data->xip_params_stored.write_cmd;
+
 	if (!dev_data->xip_enabled) {
 		struct xip_params *params = &dev_data->xip_params_active;
 		struct xip_ctrl ctrl = {0};
 
 		*params = dev_data->xip_params_stored;
+		params->read_wrap_cmd = read_wrap_cmd;
+		params->write_wrap_cmd = write_wrap_cmd;
 
 		if (!apply_xip_io_mode(dev_data, &ctrl) ||
 		    !apply_xip_cmd_length(dev_data, &ctrl) ||
@@ -2068,13 +2080,13 @@ static int _api_xip_config(const struct device *dev,
 		configure_txd_drive_edge(dev);
 
 		write_xip_incr_inst(dev, params->read_cmd);
-		write_xip_wrap_inst(dev, params->read_cmd);
+		write_xip_wrap_inst(dev, params->read_wrap_cmd);
 		write_xip_ctrl(dev, ctrl.read);
 
 		if (cfg->permission == MSPI_MEMMAP_READ_WRITE) {
 #if MEMMAP_WRITE_SUPPORT_INSTANCES != 0
 			write_xip_write_incr_inst(dev, params->write_cmd);
-			write_xip_write_wrap_inst(dev, params->write_cmd);
+			write_xip_write_wrap_inst(dev, params->write_wrap_cmd);
 			write_xip_write_ctrl(dev, ctrl.write);
 #else
 			LOG_ERR("XIP write access not supported by this controller");
@@ -2089,6 +2101,8 @@ static int _api_xip_config(const struct device *dev,
 		   dev_data->xip_params_stored.read_cmd ||
 		   dev_data->xip_params_active.write_cmd !=
 		   dev_data->xip_params_stored.write_cmd ||
+		   dev_data->xip_params_active.read_wrap_cmd != read_wrap_cmd ||
+		   dev_data->xip_params_active.write_wrap_cmd != write_wrap_cmd ||
 		   dev_data->xip_params_active.cmd_length !=
 		   dev_data->xip_params_stored.cmd_length ||
 		   dev_data->xip_params_active.addr_length !=
