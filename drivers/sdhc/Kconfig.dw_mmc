@@ -13,6 +13,16 @@ config SDHC_DW_MMC
 	  through the controller FIFO, or with the internal DMA controller if
 	  SDHC_DW_MMC_IDMAC is enabled.
 
+config SDHC_DW_MMC_ROCKCHIP
+	bool "Rockchip RK3568 SD/MMC host controller driver"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3568_DW_MSHC_ENABLED
+	select SDHC_DW_MMC
+	select SYSCON
+	help
+	  Enable the driver for the DesignWare Mobile Storage Host Controller
+	  found on the Rockchip RK3568 and RK3566 SoCs.
+
 config SDHC_DW_MMC_IDMAC
 	bool "Use the internal DMA controller for data transfers"
 	depends on SDHC_DW_MMC
