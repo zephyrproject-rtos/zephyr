@@ -290,7 +290,7 @@ static void tx_data(const struct device *dev)
 	 */
 	uint32_t room = 1;
 	uint8_t bytes_per_frame_exp = dev_data->bytes_per_frame_exp;
-	uint8_t tx_fifo_depth = dev_config->tx_fifo_depth_minus_1 + 1;
+	uint32_t tx_fifo_depth = dev_config->tx_fifo_depth_minus_1 + 1;
 	uint32_t data;
 
 	do {
@@ -331,9 +331,9 @@ static bool tx_dummy_bytes(const struct device *dev, bool *repeat)
 {
 	struct mspi_dw_data *dev_data = dev->data;
 	const struct mspi_dw_config *dev_config = dev->config;
-	uint8_t fifo_room = dev_config->max_queued_dummy_bytes
-			  - FIELD_GET(TXFLR_TXTFL_MASK, read_txflr(dev));
-	uint8_t rx_fifo_items = FIELD_GET(RXFLR_RXTFL_MASK, read_rxflr(dev));
+	uint32_t fifo_room = dev_config->max_queued_dummy_bytes
+			   - FIELD_GET(TXFLR_TXTFL_MASK, read_txflr(dev));
+	uint32_t rx_fifo_items = FIELD_GET(RXFLR_RXTFL_MASK, read_rxflr(dev));
 	uint32_t dummy_bytes = dev_data->dummy_bytes;
 	const uint8_t dummy_val = 0;
 
