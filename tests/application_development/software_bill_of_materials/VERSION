@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+VERSION_MAJOR = 1
+VERSION_MINOR = 2
+PATCHLEVEL = 3
+VERSION_TWEAK = 0
+EXTRAVERSION =
