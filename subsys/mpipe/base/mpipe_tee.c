@@ -93,13 +93,7 @@ static int mpipe_tee_sink_query_fn(struct mpipe_pad *pad, struct mpipe_dispatch 
 			/* Combine all downstream branch's pool config proposals */
 			merged.size = MAX(merged.size, cfg->size);
 			merged.min_buffers = MAX(merged.min_buffers, cfg->min_buffers);
-			int align = sys_lcm(merged.align, cfg->align);
-
-			if (align == 0 && cfg->align != 0) {
-				merged.align = cfg->align;
-			} else {
-				merged.align = align;
-			}
+			merged.align = MAX(merged.align, cfg->align);
 		}
 
 		/*

@@ -91,17 +91,7 @@ static int mpipe_transform_client_decide_buffer_pool(struct mpipe_transform *sel
 		}
 
 		/* Decide alignment */
-		int align = sys_lcm(qpc->align, pool_config->align);
-
-		if (align == -1) {
-			return -EINVAL;
-		} else if (align == 0 && qpc->align != 0) {
-			pool_config->align = qpc->align;
-		} else if (align != 0) {
-			pool_config->align = align;
-		} else {
-			/* align == 0 && qpc->align == 0: no change needed */
-		}
+		pool_config->align = MAX(pool_config->align, qpc->align);
 	}
 
 	return 0;
