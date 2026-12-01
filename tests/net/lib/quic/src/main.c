@@ -181,6 +181,12 @@ static struct quic_endpoint *reset_test_ep(struct quic_endpoint *ep)
 	k_mutex_init(&ep->pending.lock);
 	k_mutex_init(&ep->send_lock);
 
+	/* The stream limits a real endpoint starts with, so that frames for
+	 * the first streams of the peer are within them.
+	 */
+	ep->rx_sl.max_bidi = CONFIG_QUIC_INITIAL_MAX_STREAMS_BIDI;
+	ep->rx_sl.max_uni = CONFIG_QUIC_INITIAL_MAX_STREAMS_UNI;
+
 	return ep;
 }
 
