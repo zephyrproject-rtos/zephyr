@@ -48,13 +48,12 @@ extern "C" {
 struct input_event {
 	/** Device generating the event or NULL. */
 	const struct device *dev;
-	/** Sync flag. */
-	uint8_t sync;
 	/** Event type (see @ref INPUT_EV_CODES). */
 	uint8_t type;
 	/**
-	 * Event code (see @ref INPUT_KEY_CODES, @ref INPUT_BTN_CODES,
-	 * @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES, @ref INPUT_MSC_CODES).
+	 * Event code (see @ref INPUT_SYN_CODES, @ref INPUT_KEY_CODES,
+	 * @ref INPUT_BTN_CODES, @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES,
+	 * @ref INPUT_MSC_CODES).
 	 */
 	uint16_t code;
 	/** Event value. */
@@ -62,26 +61,39 @@ struct input_event {
 };
 
 /**
- * @brief Report a new input event.
+ * @brief Report a new input event with a custom timeout.
  *
  * This causes all the callbacks for the specified device to be executed,
  * either synchronously or through the input thread if utilized.
  *
  * @param dev Device generating the event or NULL.
  * @param type Event type (see @ref INPUT_EV_CODES).
- * @param code Event code (see @ref INPUT_KEY_CODES, @ref INPUT_BTN_CODES,
- *        @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES, @ref INPUT_MSC_CODES).
+ * @param code Event code (see @ref INPUT_SYN_CODES, @ref INPUT_KEY_CODES,
+ *        @ref INPUT_BTN_CODES, @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES,
+ *        @ref INPUT_MSC_CODES).
  * @param value Event value.
- * @param sync Set the synchronization bit for the event.
  * @param timeout Timeout for reporting the event, ignored if
  *                @kconfig{CONFIG_INPUT_MODE_SYNCHRONOUS} is used.
  * @retval 0 if the message has been processed.
  * @retval <0 negative if @kconfig{CONFIG_INPUT_MODE_THREAD} is enabled and the
  *         message failed to be enqueued.
  */
-int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value, bool sync,
-		 k_timeout_t timeout);
+int input_report_raw(const struct device *dev,
+		     uint8_t type, uint16_t code, int32_t value,
+		     k_timeout_t timeout);
+
+/**
+ * @brief Report a new input event.
+ *
+ * Reports an input event using @ref K_FOREVER as timeout.
+ *
+ * @see input_report_raw() for more details.
+ */
+static inline int input_report(const struct device *dev,
+			       uint8_t type, uint16_t code, int32_t value)
+{
+	return input_report_raw(dev, type, code, value, K_FOREVER);
+}
 
 /**
  * @brief Report a new @ref INPUT_EV_KEY input event, note that value is
@@ -90,10 +102,9 @@ int input_report(const struct device *dev,
  * @see input_report() for more details.
  */
 static inline int input_report_key(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_KEY, code, !!value, sync, timeout);
+	return input_report(dev, INPUT_EV_KEY, code, !!value);
 }
 
 /**
@@ -102,10 +113,9 @@ static inline int input_report_key(const struct device *dev,
  * @see input_report() for more details.
  */
 static inline int input_report_rel(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_REL, code, value, sync, timeout);
+	return input_report(dev, INPUT_EV_REL, code, value);
 }
 
 /**
@@ -114,10 +124,22 @@ static inline int input_report_rel(const struct device *dev,
  * @see input_report() for more details.
  */
 static inline int input_report_abs(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_ABS, code, value, sync, timeout);
+	return input_report(dev, INPUT_EV_ABS, code, value);
+}
+
+/**
+ * @brief Report a new @ref INPUT_EV_SYN synchronization event.
+ *
+ * Indicates that the device reached a stable state and marks the end of a
+ * group of related input events.
+ *
+ * @see input_report() for more details.
+ */
+static inline int input_sync(const struct device *dev)
+{
+	return input_report(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0);
 }
 
 /**

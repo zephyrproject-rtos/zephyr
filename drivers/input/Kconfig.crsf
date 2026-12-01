@@ -36,7 +36,7 @@ config INPUT_CRSF_SEND_SYNC
 	bool "Send Sync to input subsys on each CRSF frame"
 	default y
 	help
-	  Sends sync message to input subsys with sync bit.
+	  Sends an INPUT_EV_SYN event to the input subsystem after each frame.
 
 config INPUT_CRSF_CHANNEL_VALUE_ONE
 	int "Threshold value > for INPUT_EV_KEY value 1"

@@ -65,22 +65,23 @@ static void nunchuk_poll(struct k_work *work)
 	uint8_t buffer[NUNCHUK_READ_SIZE];
 	uint8_t joystick_x, joystick_y;
 	bool button_c, button_z;
-	bool y_changed;
+	bool reported = false;
 
 	nunchuk_read_registers(dev, buffer);
 
 	joystick_x = buffer[0];
 	joystick_y = buffer[1];
-	y_changed = (joystick_y != data->joystick_y);
 
 	if (joystick_x != data->joystick_x) {
 		data->joystick_x = joystick_x;
-		input_report_abs(dev, INPUT_ABS_X, data->joystick_x, !y_changed, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_X, data->joystick_x);
+		reported = true;
 	}
 
-	if (y_changed) {
+	if (joystick_y != data->joystick_y) {
 		data->joystick_y = joystick_y;
-		input_report_abs(dev, INPUT_ABS_Y, data->joystick_y, true, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_Y, data->joystick_y);
+		reported = true;
 	}
 
 #ifdef CONFIG_INPUT_NUNCHUK_ACCELERATION
@@ -88,37 +89,39 @@ static void nunchuk_poll(struct k_work *work)
 	uint16_t accel_y = (uint16_t)(buffer[3]) << 2 | ((buffer[5] >> 4) & 0x03);
 	uint16_t accel_z = (uint16_t)(buffer[4]) << 2 | ((buffer[5] >> 6) & 0x03);
 
-	bool x_accel_changed = accel_x != data->accel_x;
-	bool y_accel_changed = accel_y != data->accel_y;
-	bool z_accel_changed = accel_z != data->accel_z;
-
-	if (x_accel_changed) {
-		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_X, accel_x,
-			     !y_accel_changed && !z_accel_changed, K_FOREVER);
+	if (accel_x != data->accel_x) {
+		data->accel_x = accel_x;
+		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_X, accel_x);
+		reported = true;
 	}
-	if (y_accel_changed) {
-		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Y, accel_y, !z_accel_changed,
-			     K_FOREVER);
+	if (accel_y != data->accel_y) {
+		data->accel_y = accel_y;
+		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Y, accel_y);
+		reported = true;
 	}
-	if (z_accel_changed) {
-		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Z, accel_z, true, K_FOREVER);
+	if (accel_z != data->accel_z) {
+		data->accel_z = accel_z;
+		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Z, accel_z);
+		reported = true;
 	}
-
-	data->accel_x = accel_x;
-	data->accel_y = accel_y;
-	data->accel_z = accel_z;
 #endif /* CONFIG_INPUT_NUNCHUK_ACCELERATION */
 
 	button_z = buffer[5] & BIT(0);
 	if (button_z != data->button_z) {
 		data->button_z = button_z;
-		input_report_key(dev, INPUT_BTN_Z, !data->button_z, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_Z, !data->button_z);
+		reported = true;
 	}
 
 	button_c = buffer[5] & BIT(1);
 	if (button_c != data->button_c) {
 		data->button_c = button_c;
-		input_report_key(dev, INPUT_BTN_C, !data->button_c, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_C, !data->button_c);
+		reported = true;
+	}
+
+	if (reported) {
+		input_sync(dev);
 	}
 
 	if (data->interval_ms.ticks != 0) {

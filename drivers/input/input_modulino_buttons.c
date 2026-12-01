@@ -35,6 +35,7 @@ static void modulino_buttons_handler(struct k_work *work)
 			dwork, struct modulino_buttons_data, poll_work);
 	const struct device *dev = data->dev;
 	const struct modulino_buttons_config *cfg = dev->config;
+	bool reported = false;
 	int ret;
 	uint8_t buf[MODULINO_NUM_BUTTONS + 1];
 
@@ -48,8 +49,13 @@ static void modulino_buttons_handler(struct k_work *work)
 		uint8_t state = buf[i + 1];
 
 		if (data->prev_state[i] != state) {
-			input_report_key(dev, cfg->zephyr_code[i], state, true, K_FOREVER);
+			input_report_key(dev, cfg->zephyr_code[i], state);
+			reported = true;
 		}
+	}
+
+	if (reported) {
+		input_sync(dev);
 	}
 
 	memcpy(data->prev_state, &buf[1], sizeof(data->prev_state));

@@ -97,17 +97,14 @@ static void input_sbus_report(const struct device *dev, unsigned int sbus_channe
 		case INPUT_EV_ABS:
 		case INPUT_EV_MSC:
 			input_report(dev, config->channel_info[channel].type,
-				     config->channel_info[channel].zephyr_code, value, false,
-				     K_FOREVER);
+				     config->channel_info[channel].zephyr_code, value);
 			break;
 
 		default:
 			if (value > CHANNEL_VALUE_ONE) {
-				input_report_key(dev, config->channel_info[channel].zephyr_code, 1,
-						 false, K_FOREVER);
+				input_report_key(dev, config->channel_info[channel].zephyr_code, 1);
 			} else if (value < CHANNEL_VALUE_ZERO) {
-				input_report_key(dev, config->channel_info[channel].zephyr_code, 0,
-						 false, K_FOREVER);
+				input_report_key(dev, config->channel_info[channel].zephyr_code, 0);
 			}
 		}
 		data->last_reported_value[channel] = value;
@@ -192,9 +189,9 @@ static void input_sbus_input_report_thread(const struct device *dev, void *dummy
 			}
 		}
 
-#ifdef CONFIG_INPUT_SBUS_SEND_SYNC
-		input_report(dev, 0, 0, 0, true, K_FOREVER);
-#endif
+		if (IS_ENABLED(CONFIG_INPUT_SBUS_SEND_SYNC)) {
+			input_sync(dev);
+		}
 	}
 }
 

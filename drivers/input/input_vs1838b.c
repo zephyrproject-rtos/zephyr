@@ -273,8 +273,10 @@ static void vs1838b_decode_work_handler(struct k_work *item)
 		if (get_address_and_command(data->edges_ticks, &address_byte, &command_byte)) {
 			LOG_DBG("Address: [0x%X] | Command: [0x%X]", address_byte, command_byte);
 			if (input_report(data->dev, INPUT_EV_DEVICE, INPUT_MSC_SCAN,
-					 (address_byte << 8) | command_byte, true, K_FOREVER) < 0) {
+					 (address_byte << 8) | command_byte) < 0) {
 				LOG_ERR("Message failed to be enqueued");
+			} else {
+				input_sync(data->dev);
 			}
 		}
 	}

@@ -53,18 +53,20 @@ static bool input_dump_enabled(void)
 
 static void input_dump_cb(struct input_event *evt, void *user_data)
 {
+	const char *dev_name = evt->dev != NULL ? evt->dev->name : "NULL";
+
 	ARG_UNUSED(user_data);
 
 	if (!input_dump_enabled()) {
 		return;
 	}
 
-	LOG_INF("input event: dev=%-16s %3s type=%2x code=%3d value=%d",
-		evt->dev ? evt->dev->name : "NULL",
-		evt->sync ? "SYN" : "",
-		evt->type,
-		evt->code,
-		evt->value);
+	if (evt->type == INPUT_EV_SYN && evt->code == INPUT_SYN_REPORT) {
+		LOG_INF("input event: dev=%-16s --- SYN_REPORT ---", dev_name);
+	} else {
+		LOG_INF("input event: dev=%-16s type=%2x code=%3d value=%d",
+			dev_name, evt->type, evt->code, evt->value);
+	}
 }
 INPUT_CALLBACK_DEFINE(NULL, input_dump_cb, NULL);
 #endif /* CONFIG_INPUT_EVENT_DUMP */
@@ -72,22 +74,13 @@ INPUT_CALLBACK_DEFINE(NULL, input_dump_cb, NULL);
 #ifdef CONFIG_INPUT_SHELL
 static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 {
-	bool sync;
 	int err = 0;
 	uint32_t type, code, value;
 
-	if (argc == 5) {
-		sync = shell_strtobool(argv[4], 0, &err);
-		if (err) {
-			shell_error(sh, "Invalid argument: %s", argv[4]);
-			return err;
-		}
-	} else {
-		sync = true;
-	}
+	ARG_UNUSED(argc);
 
 	type = shell_strtoul(argv[1], 0, &err);
-	if (err) {
+	if (err != 0) {
 		shell_error(sh, "Invalid argument: %s", argv[1]);
 		return err;
 	}
@@ -97,7 +90,7 @@ static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 	}
 
 	code = shell_strtoul(argv[2], 0, &err);
-	if (err) {
+	if (err != 0) {
 		shell_error(sh, "Invalid argument: %s", argv[2]);
 		return err;
 	}
@@ -107,12 +100,23 @@ static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 	}
 
 	value = shell_strtoul(argv[3], 0, &err);
-	if (err) {
+	if (err != 0) {
 		shell_error(sh, "Invalid argument: %s", argv[3]);
 		return err;
 	}
 
-	input_report(NULL, type, code, value, sync, K_FOREVER);
+	input_report(NULL, type, code, value);
+
+	return 0;
+}
+
+static int input_cmd_sync(const struct shell *sh, size_t argc, char *argv[])
+{
+	ARG_UNUSED(sh);
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	input_sync(NULL);
 
 	return 0;
 }
@@ -178,19 +182,30 @@ static void kbd_matrix_state_log(struct input_event *evt, void *user_data)
 
 	cfg = kbd_matrix_state_dev->config;
 
-	switch (evt->code) {
-	case INPUT_ABS_X:
-		col = evt->value;
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		switch (evt->code) {
+		case INPUT_ABS_X:
+			col = evt->value;
+			break;
+		case INPUT_ABS_Y:
+			row = evt->value;
+			break;
+		default:
+			break;
+		}
+		return;
+	case INPUT_EV_KEY:
+		if (evt->code == INPUT_BTN_TOUCH) {
+			val = evt->value != 0;
+		}
+		return;
+	case INPUT_EV_SYN:
+		if (evt->code != INPUT_SYN_REPORT) {
+			return;
+		}
 		break;
-	case INPUT_ABS_Y:
-		row = evt->value;
-		break;
-	case INPUT_BTN_TOUCH:
-		val = evt->value;
-		break;
-	}
-
-	if (!evt->sync) {
+	default:
 		return;
 	}
 
@@ -282,8 +297,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 		      input_cmd_kbd_matrix_state_dump, 2, 0),
 #endif /* CONFIG_INPUT_SHELL_KBD_MATRIX_STATE */
 	SHELL_CMD_ARG(report, NULL,
-		      SHELL_HELP("Trigger an input report event", "<type> <code> <value> [sync]"),
-		      input_cmd_report, 4, 1),
+		      SHELL_HELP("Trigger an input report event", "<type> <code> <value>"),
+		      input_cmd_report, 4, 0),
+	SHELL_CMD_ARG(sync, NULL,
+		      SHELL_HELP("Trigger an input sync event", NULL),
+		      input_cmd_sync, 1, 0),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(input, &sub_input_cmds, "Input commands", NULL);

@@ -17,28 +17,33 @@ LOG_MODULE_REGISTER(sdl_input, CONFIG_INPUT_LOG_LEVEL);
 static void sdl_input_callback(struct sdl_input_data *data)
 {
 	if (data->just_released == true) {
-		input_report_key(data->dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(data->dev, INPUT_BTN_TOUCH, 0);
+		input_sync(data->dev);
 		data->just_released = false;
 	}
 
 	if (data->pressed) {
-		input_report_abs(data->dev, INPUT_ABS_X, data->x, false, K_FOREVER);
-		input_report_abs(data->dev, INPUT_ABS_Y, data->y, false, K_FOREVER);
-		input_report_key(data->dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_report_abs(data->dev, INPUT_ABS_X, data->x);
+		input_report_abs(data->dev, INPUT_ABS_Y, data->y);
+		input_report_key(data->dev, INPUT_BTN_TOUCH, 1);
+		input_sync(data->dev);
 	}
 
 	if (data->middle_pending) {
-		input_report_key(data->dev, INPUT_BTN_MIDDLE, data->middle, true, K_FOREVER);
+		input_report_key(data->dev, INPUT_BTN_MIDDLE, data->middle);
+		input_sync(data->dev);
 		data->middle_pending = false;
 	}
 
 	if (data->right_pending) {
-		input_report_key(data->dev, INPUT_BTN_RIGHT, data->right, true, K_FOREVER);
+		input_report_key(data->dev, INPUT_BTN_RIGHT, data->right);
+		input_sync(data->dev);
 		data->right_pending = false;
 	}
 
 	if (data->wheel != 0) {
-		input_report_rel(data->dev, INPUT_REL_WHEEL, data->wheel, true, K_FOREVER);
+		input_report_rel(data->dev, INPUT_REL_WHEEL, data->wheel);
+		input_sync(data->dev);
 		data->wheel = 0;
 	}
 }

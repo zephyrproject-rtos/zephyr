@@ -659,12 +659,10 @@ static int pinnacle_handle_interrupt(const struct device *dev)
 	}
 
 	if (config->relative_mode) {
-		input_report_rel(dev, INPUT_REL_X, sample->rel_x, false, K_FOREVER);
-		input_report_rel(dev, INPUT_REL_Y, sample->rel_y, !config->primary_tap_enabled,
-				 K_FOREVER);
+		input_report_rel(dev, INPUT_REL_X, sample->rel_x);
+		input_report_rel(dev, INPUT_REL_Y, sample->rel_y);
 		if (config->primary_tap_enabled) {
-			input_report_key(dev, INPUT_BTN_TOUCH, sample->btn_primary, true,
-					 K_FOREVER);
+			input_report_key(dev, INPUT_BTN_TOUCH, sample->btn_primary);
 		}
 	} else {
 		if (config->clipping_enabled && !pinnacle_is_idle_sample(sample)) {
@@ -674,10 +672,11 @@ static int pinnacle_handle_interrupt(const struct device *dev)
 			}
 		}
 
-		input_report_abs(dev, INPUT_ABS_X, sample->abs_x, false, K_FOREVER);
-		input_report_abs(dev, INPUT_ABS_Y, sample->abs_y, false, K_FOREVER);
-		input_report_abs(dev, INPUT_ABS_Z, sample->abs_z, true, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_X, sample->abs_x);
+		input_report_abs(dev, INPUT_ABS_Y, sample->abs_y);
+		input_report_abs(dev, INPUT_ABS_Z, sample->abs_z);
 	}
+	input_sync(dev);
 
 	return 0;
 }

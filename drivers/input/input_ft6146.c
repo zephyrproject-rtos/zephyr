@@ -115,10 +115,12 @@ static void ft6146_process_touch(const struct device *dev, uint8_t status)
 
 	LOG_DBG("event_flag:%d, x:%d, y:%d", event_flag, x, y);
 	if ((event_flag == CTP_DOWN) || (event_flag == CTP_MOVE)) {
-		input_touchscreen_report_pos(dev, x, y, K_FOREVER);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(dev, x, y);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
+		input_sync(dev);
 	} else if (event_flag == CTP_UP) {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
+		input_sync(dev);
 	}
 }
 

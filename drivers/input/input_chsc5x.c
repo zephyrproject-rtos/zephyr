@@ -96,7 +96,8 @@ static void chsc5x_work_handler(struct k_work *work)
 
 	/* No points: all fingers lifted */
 	if (FIELD_GET(CHSC5X_FINGER_NUMBER_MASK, read_buffer[CHSC5X_OFFSET_FINGER_NUMBER]) == 0U) {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
+		input_sync(dev);
 		return;
 	}
 
@@ -114,10 +115,11 @@ static void chsc5x_work_handler(struct k_work *work)
 	      ((read_buffer[CHSC5X_OFFSET_XY_COORDINATE] & 0xf0) << 4);
 
 	if (is_pressed) {
-		input_touchscreen_report_pos(dev, col, row, K_FOREVER);
+		input_touchscreen_report_pos(dev, col, row);
 	}
 
-	input_report_key(dev, INPUT_BTN_TOUCH, is_pressed, true, K_FOREVER);
+	input_report_key(dev, INPUT_BTN_TOUCH, is_pressed);
+	input_sync(dev);
 }
 
 static void chsc5x_isr_handler(const struct device *dev, struct gpio_callback *cb, uint32_t mask)

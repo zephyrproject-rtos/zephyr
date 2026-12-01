@@ -433,6 +433,26 @@ I2S
   :kconfig:option:`CONFIG_I2S_NATIVE_SIM_TX_PATH`, which also accept ALSA devices. Without the
   ALSA backend the old options still provide their default. (:github:`123474`)
 
+Input
+=====
+
+* Synchronization is now reported as a separate event (:c:macro:`INPUT_EV_SYN` with code
+  :c:macro:`INPUT_SYN_REPORT`) instead of a ``sync`` field on :c:struct:`input_event`:
+
+  * The ``sync`` field has been removed from :c:struct:`input_event`. Callbacks that wait for
+    synchronization must check ``evt->type == INPUT_EV_SYN && evt->code == INPUT_SYN_REPORT``,
+    and callbacks that switch on ``evt->code`` must check ``evt->type`` first because
+    :c:macro:`INPUT_SYN_REPORT` shares numeric value ``0`` with codes such as
+    :c:macro:`INPUT_ABS_X` and :c:macro:`INPUT_REL_X`.
+  * The ``sync`` and ``timeout`` parameters have been removed from :c:func:`input_report`,
+    :c:func:`input_report_key`, :c:func:`input_report_rel`, and :c:func:`input_report_abs`.
+    These functions now default to :c:macro:`K_FOREVER`. Drivers must call :c:func:`input_sync`
+    after reporting a batch of events, and callers requiring an explicit timeout (such as
+    :c:macro:`K_NO_WAIT` in ISR context) must use :c:func:`input_report_raw`.
+  * The ``timeout`` parameter has been removed from :c:func:`input_touchscreen_report_pos`.
+  * In the input shell, ``input report`` no longer accepts the optional ``[sync]`` argument; use
+    the new ``input sync`` command instead. The event dump log no longer prints a ``SYN`` column.
+
 Interrupt Controllers
 =====================
 

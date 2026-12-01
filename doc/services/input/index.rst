@@ -13,10 +13,11 @@ The subsystem is built around the :c:struct:`input_event` structure. An input
 event represents a change in an individual event entity, for example the state
 of a single button, or a movement in a single axis.
 
-The :c:struct:`input_event` structure describes the specific event, and
-includes a synchronization bit to indicate that the device reached a stable
-state, for example when the events corresponding to multiple axes of a
-multi-axis device have been reported.
+The :c:struct:`input_event` structure describes the specific event. Separate
+synchronization events (:c:macro:`INPUT_EV_SYN` with code
+:c:macro:`INPUT_SYN_REPORT`) indicate that the device reached a stable state,
+for example when the events corresponding to multiple axes of a multi-axis
+device have been reported.
 
 Input Devices
 *************
@@ -25,14 +26,21 @@ An input device can report input events directly using :c:func:`input_report`
 or any related function; for example buttons or other on-off input entities
 would use :c:func:`input_report_key`.
 
-Complex devices may use a combination of multiple events, and set the ``sync``
-bit once the output is stable.
+Complex devices may report a combination of multiple events and then call
+:c:func:`input_sync` once the output is stable to emit an
+:c:macro:`INPUT_EV_SYN` / :c:macro:`INPUT_SYN_REPORT` event.
 
-The ``input_report*`` functions take a :c:struct:`device` pointer, which is
-used to indicate which device reported the event and can be used by subscribers
-to only receive events from a specific device. If there's no actual device
-associated with the event, it can be set to ``NULL``, in which case only
-subscribers with no device filter will receive the event.
+The ``input_report*`` and :c:func:`input_sync` functions default to waiting
+indefinitely (:c:macro:`K_FOREVER`) when enqueueing events in thread mode.
+Callers that need an explicit timeout, such as interrupt handlers using
+:c:macro:`K_NO_WAIT`, can use :c:func:`input_report_raw`.
+
+The ``input_report*`` and :c:func:`input_sync` functions take a
+:c:struct:`device` pointer, which is used to indicate which device reported the
+event and can be used by subscribers to only receive events from a specific
+device. If there's no actual device associated with the event, it can be set to
+``NULL``, in which case only subscribers with no device filter will receive the
+event.
 
 Input drivers that use work items for deferred processing or periodic polling
 should submit them using ``input_work_submit()``,

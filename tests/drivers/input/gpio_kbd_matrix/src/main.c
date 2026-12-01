@@ -199,25 +199,31 @@ static void test_cb(struct input_event *evt, void *user_data)
 {
 	static int row, col, val;
 
-	switch (evt->code) {
-	case INPUT_ABS_X:
-		col = evt->value;
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		if (evt->code == INPUT_ABS_X) {
+			col = evt->value;
+		} else if (evt->code == INPUT_ABS_Y) {
+			row = evt->value;
+		}
 		break;
-	case INPUT_ABS_Y:
-		row = evt->value;
+	case INPUT_EV_KEY:
+		if (evt->code == INPUT_BTN_TOUCH) {
+			val = evt->value;
+		}
 		break;
-	case INPUT_BTN_TOUCH:
-		val = evt->value;
+	case INPUT_EV_SYN:
+		if (evt->code == INPUT_SYN_REPORT) {
+			test_event_data.row = row;
+			test_event_data.col = col;
+			test_event_data.val = val;
+			test_event_data.event_count++;
+			TC_PRINT("input event: count=%d row=%d col=%d val=%d\n",
+				 test_event_data.event_count, row, col, val);
+		}
 		break;
-	}
-
-	if (evt->sync) {
-		test_event_data.row = row;
-		test_event_data.col = col;
-		test_event_data.val = val;
-		test_event_data.event_count++;
-		TC_PRINT("input event: count=%d row=%d col=%d val=%d\n",
-			 test_event_data.event_count, row, col, val);
+	default:
+		break;
 	}
 }
 INPUT_CALLBACK_DEFINE(NULL, test_cb, NULL);

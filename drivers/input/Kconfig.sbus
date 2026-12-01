@@ -35,7 +35,8 @@ config INPUT_SBUS_SEND_SYNC
 	bool "Send Sync to input subsys on each SBUS frame"
 	default y
 	help
-	  Sends sync message to input subsys with sync bit.
+	  Send a sync event (INPUT_EV_SYN) to the input subsystem after each
+	  SBUS frame.
 
 config INPUT_SBUS_CHANNEL_VALUE_ONE
 	int "Threshold value > for INPUT_EV_KEY value 1"

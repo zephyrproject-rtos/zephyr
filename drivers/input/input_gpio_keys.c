@@ -64,7 +64,7 @@ struct gpio_keys_data {
 /**
  * Handle debounced gpio pin state.
  */
-static void gpio_keys_poll_pin(const struct device *dev, int key_index)
+static bool gpio_keys_poll_pin(const struct device *dev, int key_index)
 {
 	const struct gpio_keys_config *cfg = dev->config;
 	const struct gpio_keys_pin_config *pin_cfg = &cfg->pin_cfg[key_index];
@@ -75,7 +75,7 @@ static void gpio_keys_poll_pin(const struct device *dev, int key_index)
 	ret = gpio_pin_get_dt(&pin_cfg->spec);
 	if (ret < 0) {
 		LOG_ERR("key_index %d get failed: %d", key_index, ret);
-		return;
+		return false;
 	}
 
 	new_pressed = ret;
@@ -87,8 +87,11 @@ static void gpio_keys_poll_pin(const struct device *dev, int key_index)
 		pin_data->cb_data.pin_state = new_pressed;
 		LOG_DBG("Report event %s %d, code=%d", dev->name, new_pressed,
 			pin_cfg->zephyr_code);
-		input_report_key(dev, pin_cfg->zephyr_code, new_pressed, true, K_FOREVER);
+		input_report_key(dev, pin_cfg->zephyr_code, new_pressed);
+		return true;
 	}
+
+	return false;
 }
 
 static __maybe_unused void gpio_keys_poll_pins(struct k_work *work)
@@ -97,6 +100,7 @@ static __maybe_unused void gpio_keys_poll_pins(struct k_work *work)
 	struct gpio_keys_pin_data *pin_data = CONTAINER_OF(dwork, struct gpio_keys_pin_data, work);
 	const struct device *dev = pin_data->dev;
 	const struct gpio_keys_config *cfg = dev->config;
+	bool reported = false;
 
 #ifdef CONFIG_PM_DEVICE
 	struct gpio_keys_data *data = dev->data;
@@ -107,7 +111,13 @@ static __maybe_unused void gpio_keys_poll_pins(struct k_work *work)
 #endif
 
 	for (int i = 0; i < cfg->num_keys; i++) {
-		gpio_keys_poll_pin(dev, i);
+		if (gpio_keys_poll_pin(dev, i)) {
+			reported = true;
+		}
+	}
+
+	if (reported) {
+		input_sync(dev);
 	}
 
 	input_work_reschedule(dwork, K_MSEC(cfg->debounce_interval_ms));
@@ -130,7 +140,9 @@ static __maybe_unused void gpio_keys_change_deferred(struct k_work *work)
 	}
 #endif
 
-	gpio_keys_poll_pin(dev, key_index);
+	if (gpio_keys_poll_pin(dev, key_index)) {
+		input_sync(dev);
+	}
 }
 
 static void gpio_keys_interrupt(const struct device *dev, struct gpio_callback *cbdata,

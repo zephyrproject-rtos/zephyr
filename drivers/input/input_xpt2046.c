@@ -118,7 +118,8 @@ static void xpt2046_release_handler(struct k_work *kw)
 	/* Check if touch is still pressed */
 	if (gpio_pin_get_dt(&config->int_gpio) == 0) {
 		data->pressed = false;
-		input_report_key(data->dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(data->dev, INPUT_BTN_TOUCH, 0);
+		input_sync(data->dev);
 	} else {
 		/* Re-check later */
 		input_work_reschedule(&data->dwork, K_MSEC(10));
@@ -174,8 +175,9 @@ static void xpt2046_work_handler(struct k_work *kw)
 	if (pressed) {
 		LOG_DBG("raw: x=%4u y=%4u ==> x=%4d y=%4d", meas.x, meas.y, x, y);
 
-		input_touchscreen_report_pos(data->dev, x, y, K_FOREVER);
-		input_report_key(data->dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(data->dev, x, y);
+		input_report_key(data->dev, INPUT_BTN_TOUCH, 1);
+		input_sync(data->dev);
 
 		data->last_x = x;
 		data->last_y = y;

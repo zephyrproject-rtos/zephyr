@@ -106,11 +106,12 @@ static void ft5336_report_touch(const struct device *dev, const struct ft5336_to
 				bool pressed)
 {
 	if (CONFIG_INPUT_FT5336_MAX_TOUCH_POINTS > 1) {
-		input_report_abs(dev, INPUT_ABS_MT_SLOT, point->id, true, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_MT_SLOT, point->id);
 	}
 
-	input_touchscreen_report_pos(dev, point->col, point->row, K_FOREVER);
-	input_report_key(dev, INPUT_BTN_TOUCH, pressed ? 1 : 0, true, K_FOREVER);
+	input_touchscreen_report_pos(dev, point->col, point->row);
+	input_report_key(dev, INPUT_BTN_TOUCH, pressed ? 1 : 0);
+	input_sync(dev);
 }
 
 static int ft5336_process(const struct device *dev)

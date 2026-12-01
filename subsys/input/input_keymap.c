@@ -37,19 +37,30 @@ static void keymap_cb(struct input_event *evt, void *user_data)
 	const uint16_t *codes = cfg->codes;
 	uint32_t offset;
 
-	switch (evt->code) {
-	case INPUT_ABS_X:
-		data->col = evt->value;
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		switch (evt->code) {
+		case INPUT_ABS_X:
+			data->col = evt->value;
+			break;
+		case INPUT_ABS_Y:
+			data->row = evt->value;
+			break;
+		default:
+			break;
+		}
+		return;
+	case INPUT_EV_KEY:
+		if (evt->code == INPUT_BTN_TOUCH) {
+			data->pressed = evt->value != 0;
+		}
+		return;
+	case INPUT_EV_SYN:
+		if (evt->code != INPUT_SYN_REPORT) {
+			return;
+		}
 		break;
-	case INPUT_ABS_Y:
-		data->row = evt->value;
-		break;
-	case INPUT_BTN_TOUCH:
-		data->pressed = evt->value;
-		break;
-	}
-
-	if (!evt->sync) {
+	default:
 		return;
 	}
 
@@ -68,7 +79,8 @@ static void keymap_cb(struct input_event *evt, void *user_data)
 
 	LOG_DBG("input event: %3u %3u %d", data->row, data->col, data->pressed);
 
-	input_report_key(dev, codes[offset], data->pressed, true, K_FOREVER);
+	input_report_key(dev, codes[offset], data->pressed);
+	input_sync(dev);
 }
 
 static int keymap_init(const struct device *dev)

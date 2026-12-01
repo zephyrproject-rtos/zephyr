@@ -32,6 +32,12 @@ int main(void)
 			       err);
 		}
 
+		err = shell_execute_cmd(sh, "input sync");
+		if (err) {
+			printf("Failed to execute the shell command: %d.\n",
+			       err);
+		}
+
 		val = !val;
 
 		k_msleep(SLEEP_TIME_MS);

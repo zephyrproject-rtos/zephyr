@@ -233,8 +233,8 @@ static void esp32_touch_sensor_change_deferred(struct k_work *work)
 #if SOC_TOUCH_SENSOR_VERSION >= 2
 	if (channel_data->last_status != channel_data->status) {
 #endif
-		input_report_key(dev, channel_cfg->zephyr_code, channel_data->status, true,
-				 K_FOREVER);
+		input_report_key(dev, channel_cfg->zephyr_code, channel_data->status);
+		input_sync(dev);
 #if SOC_TOUCH_SENSOR_VERSION >= 2
 		channel_data->last_status = channel_data->status;
 	}

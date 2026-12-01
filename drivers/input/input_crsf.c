@@ -226,14 +226,13 @@ static void input_crsf_report(const struct device *dev, unsigned int crsf_channe
 	switch (channel_info->type) {
 	case INPUT_EV_ABS:
 	case INPUT_EV_MSC:
-		input_report(dev, channel_info->type, channel_info->zephyr_code, value, false,
-			     K_FOREVER);
+		input_report(dev, channel_info->type, channel_info->zephyr_code, value);
 		break;
 	default:
 		if (value > CHANNEL_VALUE_ONE) {
-			input_report_key(dev, channel_info->zephyr_code, 1, false, K_FOREVER);
+			input_report_key(dev, channel_info->zephyr_code, 1);
 		} else if (value < CHANNEL_VALUE_ZERO) {
-			input_report_key(dev, channel_info->zephyr_code, 0, false, K_FOREVER);
+			input_report_key(dev, channel_info->zephyr_code, 0);
 		}
 	}
 
@@ -268,7 +267,7 @@ static inline void input_crsf_parse_rc_channels(const struct device *dev,
 	}
 
 #ifdef CONFIG_INPUT_CRSF_SEND_SYNC
-	input_report(dev, 0, 0, 0, true, K_FOREVER);
+	input_sync(dev);
 #endif
 }
 

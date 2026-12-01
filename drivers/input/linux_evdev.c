@@ -83,12 +83,10 @@ static void linux_evdev_thread_fn(void *p1, void *p2, void *p3)
 
 		LOG_DBG("evdev event: type=%d code=%d val=%d", type, code, value);
 
-		if (type == 0) { /* EV_SYN */
-			input_report(dev, 0, 0, 0, true, K_FOREVER);
-		} else if (type == INPUT_EV_KEY && value == 2) {
+		if (type == INPUT_EV_KEY && value == 2) {
 			/* nothing, ignore key repeats */
 		} else {
-			input_report(dev, type, code, value, false, K_FOREVER);
+			input_report(dev, type, code, value);
 		}
 	}
 }
