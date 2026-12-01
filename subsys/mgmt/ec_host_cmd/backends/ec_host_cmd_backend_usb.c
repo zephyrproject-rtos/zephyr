@@ -420,6 +420,14 @@ static int ec_host_cmd_request(struct usbd_class_data *const c_data, struct net_
 			}
 		}
 
+		if ((ctx->rx_ctx->len > ctx->rx_ctx->len_max) ||
+		    (buf_len > (ctx->rx_ctx->len_max - ctx->rx_ctx->len))) {
+			LOG_ERR("OUT transfer exceeds RX buffer: %zu + %u > %zu",
+				ctx->rx_ctx->len, buf_len, ctx->rx_ctx->len_max);
+			k_work_reschedule(&ctx->reset_work, K_NO_WAIT);
+			return 0;
+		}
+
 		ctx->rx_ctx->len += buf_len;
 
 		return handle_out_transfer(c_data);

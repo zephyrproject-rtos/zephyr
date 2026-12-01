@@ -29,6 +29,7 @@
 #define WAKEUP_WAIT_TIMEOUT_MS    100
 #define NO_WAKEUP_WAIT_TIMEOUT_MS 20
 #define WAKEUP_TWTRSM_ELAPSED_MS  5
+#define IMMEDIATE_RESET_WAIT_US   (50 * USEC_PER_MSEC)
 
 struct test_req_payload {
 	uint8_t val;
@@ -1769,6 +1770,98 @@ ZTEST(ec_host_cmd_usb, test_usb_init_accepts_exact_min_rx_buffer)
 	zassert_equal(mock_ep_out_enqueue_count, 1);
 	zassert_not_null(mock_ep_out_buf);
 	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_out_transfer_overflow_triggers_reset)
+{
+	enum {
+		ARBITRARY_REQ_VAL = 0x15U,
+	};
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	const struct test_req_payload req = { .val = ARBITRARY_REQ_VAL };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x2aU }; /* 0x15 * 2 */
+	const uint16_t payload_len = (uint16_t)(hc->rx_ctx.len_max -
+						sizeof(struct ec_host_cmd_request_header));
+	struct net_buf *out_buf;
+
+	/* First OUT transfer: header expecting a full-buffer payload. */
+	send_usb_host_cmd_header(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, NULL, payload_len);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+
+	/* Simulate a UDC reporting a completion length 1 byte past len_max. */
+	out_buf = mock_ep_out_buf;
+	out_buf->len = payload_len + 1U;
+	zassert_ok(test_c_data->api->request(test_c_data, out_buf, 0));
+
+	/*
+	 * Wait less than OUT_TRANSFER_TIMEOUT_MS (100 ms) so this verifies
+	 * immediate k_work_reschedule(..., K_NO_WAIT) rather than timeout expiry.
+	 */
+	zassert_true(WAIT_FOR(mock_ep_out_enqueue_count == 3, IMMEDIATE_RESET_WAIT_US, k_msleep(1)),
+		     "Timeout waiting for reset_work to re-arm EP OUT");
+	zassert_is_null(mock_ep_in_buf);
+	zassert_equal(hc->rx_ctx.len, sizeof(struct ec_host_cmd_request_header));
+	zassert_not_null(mock_ep_out_buf);
+
+	/* Backend recovers and serves subsequent requests normally. */
+	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
+	zassert_equal(mock_ep_out_enqueue_count, 4);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_first_out_transfer_overflow_triggers_reset)
+{
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	struct net_buf *out_buf = mock_ep_out_buf;
+
+	/* Simulate a UDC reporting a first-transfer completion 1 byte past len_max. */
+	out_buf->len = (uint16_t)(hc->rx_ctx.len_max + 1U);
+	zassert_ok(test_c_data->api->request(test_c_data, out_buf, 0));
+
+	zassert_true(WAIT_FOR(mock_ep_out_enqueue_count == 2, IMMEDIATE_RESET_WAIT_US, k_msleep(1)),
+		     "Timeout waiting for reset_work to re-arm EP OUT");
+	zassert_is_null(mock_ep_in_buf);
+	zassert_equal(hc->rx_ctx.len, 0);
+	zassert_not_null(mock_ep_out_buf);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_out_transfer_exact_max_len_succeeds)
+{
+	enum {
+		ARBITRARY_REQ_VAL = 0x15U,
+	};
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	const struct test_req_payload req = { .val = ARBITRARY_REQ_VAL };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x2aU }; /* 0x15 * 2 */
+	const uint8_t tail_byte = 0x5AU;
+	const uint16_t payload_len = (uint16_t)(hc->rx_ctx.len_max -
+						sizeof(struct ec_host_cmd_request_header));
+	const uint16_t remaining = (uint16_t)(hc->rx_ctx.len_max - EP_BULK_SIZE);
+	struct ec_host_cmd_request_header hdr;
+	uint8_t first_pkt[EP_BULK_SIZE] = { 0 };
+	struct net_buf *out_buf;
+
+	/* Header checksum accounts for req at payload start and tail_byte at payload end. */
+	init_usb_host_cmd_header(&hdr, EC_HOST_REQUEST_VERSION, CMD_TEST_ID, NULL, payload_len);
+	hdr.checksum += calc_checksum((const uint8_t *)&req, sizeof(req));
+	hdr.checksum += calc_checksum(&tail_byte, sizeof(tail_byte));
+	memcpy(first_pkt, &hdr, sizeof(hdr));
+	memcpy(first_pkt + sizeof(hdr), &req, sizeof(req));
+	send_usb_out_transfer(first_pkt, sizeof(first_pkt));
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+
+	out_buf = mock_ep_out_buf;
+	zassert_equal(out_buf->size, remaining);
+	memset(out_buf->data, 0, remaining);
+	out_buf->data[remaining - 1U] = tail_byte;
+	out_buf->len = remaining;
+	zassert_ok(test_c_data->api->request(test_c_data, out_buf, 0));
+
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
+	zassert_equal(hc->rx_ctx.len, hc->rx_ctx.len_max);
+	zassert_equal(mock_ep_out_enqueue_count, 3);
 }
 
 ZTEST_SUITE(ec_host_cmd_usb, NULL, usb_test_setup, usb_test_before, NULL, NULL);
