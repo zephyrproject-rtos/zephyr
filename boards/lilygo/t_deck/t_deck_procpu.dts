@@ -22,7 +22,7 @@
 
 	aliases {
 		i2c-0 = &i2c0;
-		i2s-tx = &i2s0;
+		i2s-tx0 = &i2s0;
 		lora0 = &lora;
 		sdhc0 = &sdcard0;
 		sw0 = &trackball_press;

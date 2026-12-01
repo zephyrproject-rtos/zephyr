@@ -10,7 +10,7 @@
 	aliases {
 		accel0 = &icm40627;
 		eeprom0 = &eeprom0;
-		i2s-codec-tx = &sai1;
+		i2s-tx0 = &sai1;
 		led0 = &som_green_led;
 		led1 = &som_red_led;
 		led3 = &board_red_led;

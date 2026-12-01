@@ -13,7 +13,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(i2s_add, LOG_LEVEL_INF);
 
-#define I2S_DEV_NODE DT_ALIAS(i2s_node0)
+#define I2S_DEV_NODE DT_ALIAS(i2s_rxtx0)
 
 #define WORD_SIZE 16U
 #define NUMBER_OF_CHANNELS 2

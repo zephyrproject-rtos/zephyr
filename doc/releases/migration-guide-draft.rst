@@ -487,6 +487,13 @@ I2S
   :kconfig:option:`CONFIG_I2S_NATIVE_SIM_TX_PATH`, which also accept ALSA devices. Without the
   ALSA backend the old options still provide their default. (:github:`123474`)
 
+* I2S devicetree aliases used by boards, samples and tests now follow the
+  ``i2s-<direction><index>`` pattern (``i2s-tx0``, ``i2s-rx0``, ``i2s-rxtx0``).
+  ``i2s-codec-tx`` and ``i2s-tx`` became ``i2s-tx0``, ``i2s-codec-rx`` and ``i2s-rx`` became
+  ``i2s-rx0``, and ``i2s-node0``/``i2s-node1`` became ``i2s-rxtx0`` for a single full-duplex
+  device or ``i2s-rx0``/``i2s-tx0`` otherwise (separate devices, or one half-duplex device
+  pointed to by both). (:github:`118743`)
+
 Interrupt Controllers
 =====================
 

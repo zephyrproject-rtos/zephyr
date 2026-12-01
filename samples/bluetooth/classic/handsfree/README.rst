@@ -32,7 +32,7 @@ When the SCO connection is established, the application will initialize the code
 for voice streaming if the codec and pcm configurations are available.
 
 The HFP application requires the following optional configuration options:
-The codec depends on the devicetree alias named ``i2s-codec-rx`` and ``i2s-codec-tx``.
+The codec depends on the devicetree alias named ``i2s-rx0`` and ``i2s-tx0``.
 The PCM interface depends on the devicetree alias named ``pcm-rxtx``, or ``pcm-tx`` and ``pcm-rx``.
 
 This sample has been tested on :zephyr:board:`mimxrt1170_evk@B/mimxrt1176/cm7 <mimxrt1170_evk>`.

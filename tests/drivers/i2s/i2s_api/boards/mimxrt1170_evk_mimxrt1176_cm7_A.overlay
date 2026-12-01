@@ -1,12 +1,12 @@
 /* i2s_speed with CONFIG_I2S_TEST_SEPARATE_DEVICES=y uses two I2S peripherals:
- *	i2s-node0 is the receiver    - uses SAI1 peripheral on RT1170
- *	i2s-node1 is the transmitter - uses SAI4 peripheral
+ *	i2s-rx0 is the receiver    - uses SAI1 peripheral on RT1170
+ *	i2s-tx0 is the transmitter - uses SAI4 peripheral
  */
 
 / {
 	aliases {
-		i2s-node0 = &sai1;
-		i2s-node1 = &sai4;
+		i2s-rx0 = &sai1;
+		i2s-tx0 = &sai4;
 	};
 };
 

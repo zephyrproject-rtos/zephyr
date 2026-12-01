@@ -19,7 +19,7 @@
 
 	aliases {
 		dmic0 = &dmic_dev;
-		i2s-codec-tx = &sai1_a;
+		i2s-tx0 = &sai1_a;
 		led0 = &green_led_4;
 		sw0 = &joy_center;
 	};

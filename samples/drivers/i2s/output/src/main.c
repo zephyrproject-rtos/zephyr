@@ -62,7 +62,7 @@ int main(void)
 	struct i2s_config i2s_cfg;
 	int ret;
 	uint32_t tx_idx;
-	const struct device *dev_i2s = DEVICE_DT_GET(DT_ALIAS(i2s_tx));
+	const struct device *dev_i2s = DEVICE_DT_GET(DT_ALIAS(i2s_tx0));
 
 	if (!device_is_ready(dev_i2s)) {
 		printf("I2S device not ready\n");

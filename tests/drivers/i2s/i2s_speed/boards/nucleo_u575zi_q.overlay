@@ -6,8 +6,8 @@
 
 / {
 	aliases {
-		i2s-node0 = &sai1_b;
-		i2s-node1 = &sai1_a;
+		i2s-rx0 = &sai1_b;
+		i2s-tx0 = &sai1_a;
 	};
 };
 

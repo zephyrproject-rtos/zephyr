@@ -16,7 +16,7 @@
 #include "audio_buf.h"
 #include "codec_play.h"
 
-#if DT_HAS_ALIAS(i2s_codec_tx) && IS_ENABLED(CONFIG_I2S) && IS_ENABLED(CONFIG_AUDIO_CODEC)
+#if DT_HAS_ALIAS(i2s_tx0) && IS_ENABLED(CONFIG_I2S) && IS_ENABLED(CONFIG_AUDIO_CODEC)
 
 #if CONFIG_NOCACHE_MEMORY
 #define __NOCACHE	__attribute__((__section__(".nocache")))
@@ -34,7 +34,7 @@ static uint32_t audio_data_sync_buf_size[CONFIG_A2DP_BOARD_CODEC_PLAY_COUNT];
 static uint8_t audio_data_sync_buf_w;
 static uint8_t audio_data_sync_buf_r;
 static __NOCACHE __aligned(4) uint8_t a2dp_silence_data[A2DP_SBC_DATA_PLAY_SIZE_48K];
-#define I2S_CODEC_TX DT_ALIAS(i2s_codec_tx)
+#define I2S_CODEC_TX DT_ALIAS(i2s_tx0)
 #define I2S_TIMEOUT (2000U)
 
 const struct device *const codec_tx = DEVICE_DT_GET(I2S_CODEC_TX);

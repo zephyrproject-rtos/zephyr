@@ -6,7 +6,7 @@
 
 / {
 	aliases {
-		i2s-tx = &flexcomm1;
+		i2s-tx0 = &flexcomm1;
 	};
 };
 

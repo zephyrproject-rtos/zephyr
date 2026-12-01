@@ -6,7 +6,7 @@
 
 / {
 	aliases {
-		i2s-rx = &sai0;
-		i2s-tx = &sai0;
+		i2s-rx0 = &sai0;
+		i2s-tx0 = &sai0;
 	};
 };
