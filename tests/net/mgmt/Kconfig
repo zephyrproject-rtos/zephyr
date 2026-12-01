@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+source "Kconfig.zephyr"
+
+config TEST_NET_MGMT_OWNED_INFO
+	bool "Test owned network event info"
+	depends on NET_MGMT_EVENT_INFO
+	select NET_MGMT_EVENT_OWNED_INFO
