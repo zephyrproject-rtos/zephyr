@@ -25,7 +25,7 @@ extern "C" {
 /**
  * @defgroup sys_ref Reference counting
  * @ingroup utilities
- * @version 0.1.0
+ * @version 0.1.1
  * @{
  */
 
@@ -54,21 +54,27 @@ struct sys_refcount {
 };
 
 /**
- * @brief Static initializer for a @ref sys_refcount.
+ * @brief Initialize a reference counter variable.
  *
- * Initializes the counter to one at compile time, equivalent to calling
- * sys_refcount_init().
+ * This macro may be used to initialize a reference counter variable,
+ * and is equivalent to calling sys_refcount_init() with the same value.
+ *
+ * @param[in] count Initial value of the reference counter
+ * @note @p count must be less than <tt>SYS_REFCOUNT_SATURATED</tt>.
  */
-#define SYS_REFCOUNT_INITIALIZER { .value = ATOMIC_INIT(1) }
+#define SYS_REFCOUNT_INIT(count) { .value = ATOMIC_INIT(count) }
 
 /**
- * @brief Initialize a reference counter to one.
+ * @brief Initialize a reference counter.
  *
  * @param[in] rc Reference counter
+ * @param[in] count Initial value of the reference counter
+ * @note @p count must be less than <tt>SYS_REFCOUNT_SATURATED</tt>.
  */
-static inline void sys_refcount_init(struct sys_refcount *const rc)
+static inline void sys_refcount_init(struct sys_refcount *const rc,
+				     const atomic_val_t count)
 {
-	atomic_set(&rc->value, 1);
+	atomic_set(&rc->value, count);
 }
 
 /**
@@ -162,7 +168,7 @@ struct sys_ref {
  * };
  * @endcode
  */
-#define SYS_REF_INITIALIZER { .refcount = SYS_REFCOUNT_INITIALIZER }
+#define SYS_REF_INITIALIZER { .refcount = SYS_REFCOUNT_INIT(1) }
 
 /**
  * @brief Initialize a reference to one.
@@ -175,7 +181,7 @@ struct sys_ref {
  */
 static inline void sys_ref_init(struct sys_ref *const ref)
 {
-	sys_refcount_init(&ref->refcount);
+	sys_refcount_init(&ref->refcount, 1);
 }
 
 /**
