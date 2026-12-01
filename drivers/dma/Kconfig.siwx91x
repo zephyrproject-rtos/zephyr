@@ -5,6 +5,7 @@ config DMA_SILABS_SIWX91X_UDMA
 	bool "Silabs SiWx91x UDMA driver"
 	default y
 	select SYS_MEM_BLOCKS
+	select PM_DEVICE_RUNTIME_ASYNC if PM_DEVICE_RUNTIME
 	depends on DT_HAS_SILABS_UDMA_ENABLED
 	depends on CLOCK_CONTROL
 	help
@@ -23,6 +24,7 @@ config DMA_SILABS_SIWX91X_GPDMA
 	bool "Silabs SiWx91x GPDMA driver"
 	default y
 	select SYS_MEM_BLOCKS
+	select PM_DEVICE_RUNTIME_ASYNC if PM_DEVICE_RUNTIME
 	depends on DT_HAS_SILABS_GPDMA_ENABLED
 	depends on CLOCK_CONTROL
 	help
