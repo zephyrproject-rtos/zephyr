@@ -1,0 +1,6 @@
+board:
+  name: frdm_rw610fml
+  full_name: FRDM-RW610FML
+  vendor: nxp
+  socs:
+    - name: rw610
