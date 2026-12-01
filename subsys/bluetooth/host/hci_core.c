@@ -281,6 +281,7 @@ void bt_hci_cmd_state_set_init(struct net_buf *buf,
 	state->target = target;
 	state->bit = bit;
 	state->val = val;
+	state->next = NULL;
 	cmd(buf)->state = state;
 }
 
@@ -2102,10 +2103,15 @@ static uint8_t get_create_conn_filter_policy(uint32_t options)
 	return BT_HCI_LE_CREATE_CONN_FP_FILTER;
 }
 
-int bt_le_create_conn_ext(const struct bt_conn *conn)
+int bt_le_create_conn_ext(struct bt_conn *conn)
 {
 	struct bt_hci_cp_le_ext_create_conn *cp;
 	struct bt_hci_ext_conn_phy *phy;
+	const struct bt_hci_cmd_state_set started = {
+		.target = conn->flags,
+		.bit = BT_CONN_INITIATOR_STARTED,
+		.val = true,
+	};
 	struct bt_hci_cmd_state_set state;
 	bool use_filter = false;
 	struct net_buf *buf;
@@ -2171,6 +2177,7 @@ int bt_le_create_conn_ext(const struct bt_conn *conn)
 
 	bt_hci_cmd_state_set_init(buf, &state, bt_dev.flags,
 				  BT_DEV_INITIATING, true);
+	state.next = &started;
 
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_EXT_CREATE_CONN, net_buf_take_plain(&buf), NULL);
 }
@@ -2224,9 +2231,14 @@ int bt_le_create_conn_synced(const struct bt_conn *conn, const struct bt_le_ext_
 				    NULL);
 }
 
-static int bt_le_create_conn_legacy(const struct bt_conn *conn)
+static int bt_le_create_conn_legacy(struct bt_conn *conn)
 {
 	struct bt_hci_cp_le_create_conn *cp;
+	const struct bt_hci_cmd_state_set started = {
+		.target = conn->flags,
+		.bit = BT_CONN_INITIATOR_STARTED,
+		.val = true,
+	};
 	struct bt_hci_cmd_state_set state;
 	bool use_filter = false;
 	struct net_buf *buf;
@@ -2278,11 +2290,12 @@ static int bt_le_create_conn_legacy(const struct bt_conn *conn)
 
 	bt_hci_cmd_state_set_init(buf, &state, bt_dev.flags,
 				  BT_DEV_INITIATING, true);
+	state.next = &started;
 
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_CREATE_CONN, net_buf_take_plain(&buf), NULL);
 }
 
-int bt_le_create_conn(const struct bt_conn *conn)
+int bt_le_create_conn(struct bt_conn *conn)
 {
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 	    BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
@@ -2307,6 +2320,25 @@ int bt_le_create_conn_cancel(void)
 
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_CREATE_CONN_CANCEL, net_buf_take_plain(&buf),
 				    NULL);
+}
+
+/* Stop the initiator of a connection object that is no longer initiating. A cancel that fails with
+ * the initiator gone was overtaken by one for an RPA update, or by a connection.
+ */
+int bt_le_create_conn_stop(void)
+{
+	int err;
+
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING)) {
+		return 0;
+	}
+
+	err = bt_le_create_conn_cancel();
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING)) {
+		return 0;
+	}
+
+	return err;
 }
 #endif /* CONFIG_BT_CENTRAL */
 
@@ -2844,6 +2876,7 @@ static struct bt_conn *find_pending_connect(uint8_t role, const bt_addr_le_t *pe
 static void le_conn_complete_cancel(uint8_t err)
 {
 	int ret;
+	bool restart;
 	struct bt_conn *conn;
 
 	/* Handle create connection cancel.
@@ -2857,14 +2890,28 @@ static void le_conn_complete_cancel(uint8_t err)
 		return;
 	}
 
+	/* The report is late, and not for this connection object, if the Controller has
+	 * not accepted the start of its initiator yet, or if an initiator is running: a
+	 * cancel clears BT_DEV_INITIATING before it is reported.
+	 */
+	restart = atomic_test_bit(conn->flags, BT_CONN_INITIATOR_STARTED) &&
+		  !atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING);
+
 	if (atomic_test_bit(conn->flags, BT_CONN_AUTO_CONNECT)) {
 		if (!IS_ENABLED(CONFIG_BT_FILTER_ACCEPT_LIST)) {
 			/* Restart passive scanner for device */
 			bt_conn_set_state(conn, BT_CONN_SCAN_BEFORE_INITIATING);
-		} else {
+		} else if (restart) {
 			/* Restart FAL initiator after RPA timeout. */
 			ret = bt_le_create_conn(conn);
-			if (ret) {
+			if (conn->state != BT_CONN_INITIATING_FILTER_LIST) {
+				/* bt_conn_create_auto_stop() was called meanwhile. If the
+				 * restart failed, a running initiator is not from here.
+				 */
+				if (ret == 0 && bt_le_create_conn_stop() != 0) {
+					LOG_ERR("Failed to stop initiator");
+				}
+			} else if (ret != 0) {
 				LOG_ERR("Failed to restart initiator");
 			}
 		}
@@ -2875,7 +2922,7 @@ static void le_conn_complete_cancel(uint8_t err)
 			LOG_WRN("Connection creation timeout triggered");
 			conn->err = err;
 			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
-		} else {
+		} else if (restart) {
 			/* Restart initiator after RPA timeout. */
 			ret = bt_le_create_conn(conn);
 			if (ret) {
@@ -4402,9 +4449,12 @@ static void hci_cmd_done(uint16_t opcode, uint8_t status, struct net_buf *evt_bu
 	}
 
 	if (cmd(buf)->state && !status) {
-		struct bt_hci_cmd_state_set *update = cmd(buf)->state;
+		const struct bt_hci_cmd_state_set *update = cmd(buf)->state;
 
-		atomic_set_bit_to(update->target, update->bit, update->val);
+		do {
+			atomic_set_bit_to(update->target, update->bit, update->val);
+			update = update->next;
+		} while (update != NULL);
 	}
 
 	/* If the command was synchronous wake up bt_hci_cmd_send_sync() */
