@@ -227,8 +227,8 @@ arducam_ffc_40pin_dvp_interface: &ceu {};
 arducam_ffc_40pin_dvp_xclk: &cam_clock {};
 
 &eswm {
-	interrupts = <24 1>;
-	interrupt-names = "gwdi";
+	interrupts = <24 1>, <39 1>;
+	interrupt-names = "gwdi", "tsdi0";
 	status = "okay";
 };
 

@@ -11,6 +11,11 @@ properties:
   interrupts:
     required: true
 
+  interrupt-names:
+    description: |
+      "gwdi": GWCA data interrupt, required.
+      "tsdi0", "tsdi1": timestamp data interrupts of gPTP timers 0 and 1.
+
   clocks:
     required: true
 
