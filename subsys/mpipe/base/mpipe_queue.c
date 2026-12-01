@@ -78,11 +78,18 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 }
 
 /*
+ * From now on the processing function frees what it is given. A producer that
+ * waits for a slot is released and frees its buffer too.
+ */
+static void mpipe_queue_start_flushing(struct mpipe_queue *queue)
+{
+	atomic_set(&queue->flushing, 1);
+	k_sem_reset(&queue->free_slots);
+}
+
+/*
  * Free the buffers that the queue holds. The pause sentinel is put back: the
  * queue thread needs it to return from k_msgq_get() and to park.
- *
- * A k_msgq_put() that is blocked on a full queue completes as soon as a slot
- * is free, and its buffer is then freed by the next turn of the loop.
  */
 static void mpipe_queue_drop_buffers(struct mpipe_queue *queue)
 {
@@ -95,6 +102,7 @@ static void mpipe_queue_drop_buffers(struct mpipe_queue *queue)
 			had_pause = true;
 		} else if (entry != (void *)&eos_sentinel) {
 			net_buf_unref(entry);
+			k_sem_give(&queue->free_slots);
 		}
 	}
 
@@ -119,9 +127,17 @@ static int mpipe_queue_process_fn(struct mpipe_pad *pad, struct net_buf *in_buf,
 	*out_buf = NULL;
 
 	if (queue->leak == MPIPE_BASE_QUEUE_LEAK_NONE) {
-		ret = k_msgq_put(&queue->msgq, &in_buf, K_FOREVER);
+		/* Wait for one of the size slots; a flush ends the wait with an error */
+		ret = k_sem_take(&queue->free_slots, K_FOREVER);
 		if (ret != 0) {
-			/* Only a purge fails a K_FOREVER put: drop the buffer, not the stream */
+			net_buf_unref(in_buf);
+			return 0;
+		}
+
+		/* A slot was taken, so the message queue has room for the buffer */
+		if (atomic_get(&queue->flushing) != 0 ||
+		    k_msgq_put(&queue->msgq, &in_buf, K_NO_WAIT) != 0) {
+			k_sem_give(&queue->free_slots);
 			net_buf_unref(in_buf);
 		}
 
@@ -142,9 +158,9 @@ static int mpipe_queue_process_fn(struct mpipe_pad *pad, struct net_buf *in_buf,
 			break;
 		}
 
-		/* Sentinels are never dropped: put one back and stop making room */
+		/* Sentinels are never dropped: put one back where it was and stop making room */
 		if (oldest == (void *)&eos_sentinel || oldest == (void *)&pause_sentinel) {
-			(void)k_msgq_put(&queue->msgq, &oldest, K_NO_WAIT);
+			(void)k_msgq_put_front(&queue->msgq, &oldest);
 			break;
 		}
 
@@ -182,8 +198,7 @@ static int mpipe_queue_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatc
 		return ret;
 	}
 	case MPIPE_DISPATCH_FLUSH_START:
-		/* From now on mpipe_queue_process_fn() frees what it is given */
-		atomic_set(&queue->flushing, 1);
+		mpipe_queue_start_flushing(queue);
 		mpipe_queue_drop_buffers(queue);
 
 		if (queue->transform.src_pad.peer == NULL) {
@@ -310,6 +325,9 @@ static void mpipe_queue_thread_func(void *p1, void *p2, void *p3)
 			continue;
 		}
 
+		/* The buffer has left the queue: its slot is free for the producer */
+		k_sem_give(&queue->free_slots);
+
 		if (mpipe_push_buffer(&queue->transform.src_pad, buffer) != 0) {
 			/* Fatal to the stream: stop forwarding so one error, not a flood */
 			mpipe_thread_pause(&queue->thread);
@@ -329,6 +347,7 @@ static int mpipe_queue_change_state(struct mpipe_element *element,
 	case MPIPE_STATE_CHANGE_READY_TO_PAUSED:
 		/* Apply the configured size; two extra slots hold the sentinels */
 		k_msgq_init(&queue->msgq, queue->msgq_buffer, sizeof(void *), queue->size + 2);
+		k_sem_init(&queue->free_slots, queue->size, queue->size);
 
 		atomic_set(&queue->flushing, 0);
 		if (mpipe_thread_create(&queue->thread, mpipe_queue_thread_func, queue, NULL, NULL,
@@ -349,8 +368,8 @@ static int mpipe_queue_change_state(struct mpipe_element *element,
 	case MPIPE_STATE_CHANGE_PAUSED_TO_READY: {
 		struct net_buf *buffer;
 
-		/* Flush before joining: a producer the drain releases drops its buffer */
-		atomic_set(&queue->flushing, 1);
+		/* Flush before joining: a producer that waits for a slot is released */
+		mpipe_queue_start_flushing(queue);
 		mpipe_thread_join(&queue->thread, K_FOREVER);
 
 		while (k_msgq_get(&queue->msgq, &buffer, K_NO_WAIT) == 0) {
@@ -397,6 +416,7 @@ int mpipe_queue_init(struct mpipe_queue *queue, uint8_t id)
 
 	/* Sized for the default; READY -> PAUSED applies the configured size */
 	k_msgq_init(&queue->msgq, queue->msgq_buffer, sizeof(void *), queue->size + 2);
+	k_sem_init(&queue->free_slots, queue->size, queue->size);
 
 	return 0;
 }

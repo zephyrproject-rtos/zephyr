@@ -34,11 +34,10 @@ enum {
 #define PAYLOAD_SIZE (CONFIG_MPIPE_BASE_APP_SRC_BUF_SZ / 2)
 #define QUEUE_SIZE   1
 /*
- * One payload is in the callback. The msgq of the queue takes its size plus
- * the two slots it keeps for its sentinels. The next payload blocks the
- * pipeline thread.
+ * One payload is in the callback and the queue holds its size. The next payload
+ * blocks the pipeline thread.
  */
-#define PAYLOADS_NUM (1 + QUEUE_SIZE + 2 + 1)
+#define PAYLOADS_NUM (1 + QUEUE_SIZE + 1)
 
 BUILD_ASSERT(PAYLOADS_NUM <= CONFIG_MPIPE_BASE_APP_SRC_POOL_NUM);
 
@@ -127,7 +126,9 @@ ZTEST_F(test_queue_stop, test_stop_with_the_pipeline_thread_in_a_full_queue)
 
 		/* Let the queue fill up and the pipeline thread block in it */
 		k_sleep(K_MSEC(SLOW_SINK_MS / 2));
-		zassert_equal(k_msgq_num_free_get(&fixture->queue.msgq), 0,
+		zassert_equal(k_msgq_num_used_get(&fixture->queue.msgq), QUEUE_SIZE,
+			      "run %u: the queue does not hold its size", run);
+		zassert_equal(k_sem_count_get(&fixture->queue.free_slots), 0,
 			      "run %u: the queue is not full", run);
 
 		zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY),

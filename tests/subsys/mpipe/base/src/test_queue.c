@@ -143,7 +143,14 @@ ZTEST_F(test_queue, test_size_property_bounds_the_msgq)
 	zassert_equal(read_back, 2);
 	zassert_equal(queue->msgq.max_msgs, 2 + 2, "size plus the two sentinel slots");
 
+	/* A queue that never drops takes its size and no more: the next buffer would wait */
+	queue_process(queue, fixture->bufs[0]);
+	queue_process(queue, fixture->bufs[1]);
+	zassert_equal(k_msgq_num_used_get(&queue->msgq), 2);
+	zassert_equal(k_sem_count_get(&queue->free_slots), 0, "a third buffer would not wait");
+
 	queue_leave_paused(queue);
+	zassert_equal(fixture->bufs[0]->ref, 0, "the stop did not release the queued buffers");
 }
 
 ZTEST_F(test_queue, test_leak_oldest_keeps_the_freshest)
