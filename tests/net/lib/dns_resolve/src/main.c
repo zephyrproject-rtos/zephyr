@@ -1911,6 +1911,7 @@ ZTEST(dns_resolve, test_dns_hostname_resolve_ipv4)
 
 	DBG("Query %s -> address  %s\n", hostname,
 	    net_sprint_ipv4_addr(&net_sin(addrinfos[0].ai_addr)->sin_addr));
+	zsock_freeaddrinfo(addrinfos);
 
 	hostname[strlen(hostname) - 1] = '\0';
 	ret = zsock_getaddrinfo(hostname, NULL, &hints, &addrinfos);
@@ -1936,6 +1937,7 @@ ZTEST(dns_resolve, test_dns_hostname_resolve_ipv6)
 
 	DBG("Query %s -> address  %s\n", hostname,
 	    net_sprint_ipv6_addr(&net_sin6(addrinfos[0].ai_addr)->sin6_addr));
+	zsock_freeaddrinfo(addrinfos);
 
 	hostname[strlen(hostname) - 1] = '\0';
 	ret = zsock_getaddrinfo(hostname, NULL, &hints, &addrinfos);
@@ -1961,6 +1963,7 @@ ZTEST(dns_resolve, test_dns_localhost_resolve_ipv4)
 	zassert_equal(memcmp(&net_sin(addrinfos[0].ai_addr)->sin_addr,
 			     &addr, sizeof(struct net_in_addr)),
 		      0, "not loopback address");
+	zsock_freeaddrinfo(addrinfos);
 }
 
 ZTEST(dns_resolve, test_dns_localhost_resolve_ipv6)
@@ -1982,6 +1985,7 @@ ZTEST(dns_resolve, test_dns_localhost_resolve_ipv6)
 	zassert_equal(memcmp(&net_sin6(addrinfos[0].ai_addr)->sin6_addr,
 			     &addr, sizeof(struct net_in6_addr)),
 		      0, "not loopback address");
+	zsock_freeaddrinfo(addrinfos);
 }
 
 ZTEST(dns_resolve, test_dns_unpack_name)

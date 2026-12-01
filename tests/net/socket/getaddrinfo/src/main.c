@@ -45,12 +45,12 @@ static int sock_v6;
 static struct net_sockaddr_in addr_v4;
 static struct net_sockaddr_in6 addr_v6;
 
-static int queries_received;
+static ZTEST_BMEM int queries_received;
 static enum dns_rr_type first_qtype;
 static bool answer_queries;
 static int answer_count_v4 = 2;
 static int answer_count_v6 = 2;
-static int expected_query_count =
+static ZTEST_DMEM int expected_query_count =
 	CONFIG_NET_SOCKETS_DNS_BACKOFF_INTERVAL >= CONFIG_NET_SOCKETS_DNS_TIMEOUT ?
 	2 :
 	/* Calculate for both IPv4 and IPv6 so need to double the value */
@@ -326,7 +326,7 @@ static void *test_getaddrinfo_setup(void)
 	return NULL;
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_ok)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_ok)
 {
 	struct zsock_addrinfo *res = NULL;
 
@@ -350,7 +350,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_ok)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_cancelled)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_cancelled)
 {
 	struct zsock_addrinfo *res = NULL;
 	int ret;
@@ -625,7 +625,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_slots)
 	answer_queries = false;
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_no_host)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_no_host)
 {
 	struct zsock_addrinfo *res = NULL;
 	int ret;
@@ -639,7 +639,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_no_host)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_num_ipv4)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_num_ipv4)
 {
 	struct zsock_addrinfo *res = NULL;
 	struct net_sockaddr_in *saddr;
@@ -688,7 +688,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_num_ipv4)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_num_ipv6)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_num_ipv6)
 {
 	struct zsock_addrinfo *res = NULL;
 	struct net_sockaddr_in6 *saddr;
@@ -897,7 +897,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_num_ipv6)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_flags_numerichost)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_flags_numerichost)
 {
 	int ret;
 	struct zsock_addrinfo *res = NULL;
@@ -916,7 +916,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_flags_numerichost)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_ipv4_hints_ipv6)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_ipv4_hints_ipv6)
 {
 	struct zsock_addrinfo *res = NULL;
 	struct zsock_addrinfo hints = {
@@ -930,7 +930,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_ipv4_hints_ipv6)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_ipv6_hints_ipv4)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_ipv6_hints_ipv4)
 {
 	struct zsock_addrinfo *res = NULL;
 	struct zsock_addrinfo hints = {
@@ -944,7 +944,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_ipv6_hints_ipv4)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_port_invalid)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_port_invalid)
 {
 	int ret;
 	struct zsock_addrinfo *res = NULL;
@@ -954,7 +954,7 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_port_invalid)
 	zsock_freeaddrinfo(res);
 }
 
-ZTEST(net_socket_getaddrinfo, test_getaddrinfo_null_host)
+ZTEST_USER(net_socket_getaddrinfo, test_getaddrinfo_null_host)
 {
 	struct net_sockaddr_in *saddr;
 	struct net_sockaddr_in6 *saddr6;
