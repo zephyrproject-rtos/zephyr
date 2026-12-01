@@ -1,0 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	resources {
+		compatible = "test-gpio-basic-api";
+		out-gpios = <&gpio0 8 0>; /* P4 pin 13, wired to P4 pin 11 */
+		in-gpios = <&gpio0 9 0>;  /* P4 pin 11 */
+	};
+};
