@@ -2742,4 +2742,59 @@ ZTEST(coap, test_critical_option_length_after_other_options)
 	zassert_equal(bad, COAP_OPTION_ACCEPT);
 }
 
+/* RFC 7252, section 5.4.5: a further occurrence of an option that is not
+ * repeatable is treated like an unrecognized option.
+ */
+ZTEST(coap, test_critical_option_repeated)
+{
+	static const struct {
+		uint16_t option;
+		bool repeatable;
+	} options[] = {
+		{ COAP_OPTION_IF_MATCH, true },
+		{ COAP_OPTION_URI_HOST, false },
+		{ COAP_OPTION_IF_NONE_MATCH, false },
+		{ COAP_OPTION_URI_PORT, false },
+		{ COAP_OPTION_URI_PATH, true },
+		{ COAP_OPTION_URI_QUERY, true },
+		{ COAP_OPTION_ACCEPT, false },
+		{ COAP_OPTION_BLOCK2, false },
+		{ COAP_OPTION_BLOCK1, false },
+		{ COAP_OPTION_PROXY_URI, false },
+		{ COAP_OPTION_PROXY_SCHEME, false },
+	};
+	static const uint8_t codes[] = { COAP_METHOD_GET, COAP_RESPONSE_CODE_CONTENT };
+	static const uint8_t value[] = { 0x01 };
+	struct coap_packet cpkt;
+	uint8_t buf[COAP_BUF_SIZE];
+
+	ARRAY_FOR_EACH(options, i) {
+		uint16_t option = options[i].option;
+		/* If-None-Match is an empty option. */
+		uint16_t len = (option == COAP_OPTION_IF_NONE_MATCH) ? 0U : sizeof(value);
+
+		ARRAY_FOR_EACH(codes, j) {
+			uint16_t bad = 0U;
+
+			zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1,
+						    COAP_TYPE_CON, 0, NULL, codes[j], 0x1234));
+			zassert_ok(coap_packet_append_option(&cpkt, option, value, len));
+			zexpect_ok(coap_check_unsupported_critical_options(&cpkt, &bad),
+				   "single option %u rejected", option);
+
+			zassert_ok(coap_packet_append_option(&cpkt, option, value, len));
+
+			if (options[i].repeatable) {
+				zexpect_ok(coap_check_unsupported_critical_options(&cpkt, &bad),
+					   "repeated option %u rejected", option);
+				continue;
+			}
+
+			zexpect_equal(coap_check_unsupported_critical_options(&cpkt, &bad),
+				      -ENOTSUP, "repeated option %u accepted", option);
+			zexpect_equal(bad, option, "wrong option reported for %u", option);
+		}
+	}
+}
+
 ZTEST_SUITE(coap, NULL, NULL, NULL, NULL, NULL);

@@ -2663,6 +2663,24 @@ ZTEST(coap_oscore, test_oscore_option_length_range)
 	zassert_equal(bad, COAP_OPTION_OSCORE);
 }
 
+/* RFC 7252, section 5.4.5: the OSCORE option is not repeatable. */
+ZTEST(coap_oscore, test_oscore_option_repeated)
+{
+	static const uint8_t value[] = {0x09};
+	struct coap_packet cpkt;
+	uint8_t buf[COAP_BUF_SIZE];
+	uint16_t bad = 0U;
+
+	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, COAP_TYPE_CON, 0,
+				    NULL, COAP_METHOD_POST, 0x1234));
+	zassert_ok(coap_packet_append_option(&cpkt, COAP_OPTION_OSCORE, value, sizeof(value)));
+	zassert_ok(coap_check_unsupported_critical_options(&cpkt, &bad));
+
+	zassert_ok(coap_packet_append_option(&cpkt, COAP_OPTION_OSCORE, value, sizeof(value)));
+	zassert_equal(coap_check_unsupported_critical_options(&cpkt, &bad), -ENOTSUP);
+	zassert_equal(bad, COAP_OPTION_OSCORE);
+}
+
 #else
 static uint16_t coap_service_port = 56839;
 static const uint8_t plain_payload[] = "encrypted-response";
