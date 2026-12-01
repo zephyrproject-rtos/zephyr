@@ -10,6 +10,7 @@ menuconfig I2S_SILABS_SIWX91X
 	select DMA
 	select PINCTRL
 	select GPIO
+	select PM_DEVICE_RUNTIME_ASYNC if PM_DEVICE_RUNTIME
 	help
 	  Enable I2S support on the Siwx91x family.
 
