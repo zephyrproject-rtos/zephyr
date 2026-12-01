@@ -149,6 +149,8 @@ struct i2c_enhance_data {
 	/* Number of messages. */
 	uint8_t num_msgs;
 	uint8_t *buf;
+	uint8_t psr_l;
+	uint8_t psr_h;
 	/* NACK */
 	bool nack;
 #ifdef CONFIG_I2C_IT8XXX2_CQ_MODE
@@ -312,15 +314,48 @@ static void i2c_reset(const struct device *dev)
 	IT8XXX2_I2C_CTR(base) = E_STS_AND_HW_RST;
 }
 
-/* Set clock frequency for i2c port D, E , or F */
+/* Restore prescalers after resetting the controller. */
 IT8XXX2_I2C_CODE_IN_RAM
-static void i2c_enhanced_port_set_frequency(const struct device *dev,
-					    int freq_hz)
+static void i2c_enhance_restore_prescalers(const struct device *dev)
 {
 	const struct i2c_enhance_config *config = dev->config;
-	uint32_t clk_div, psr, pll_clock, psr_h, psr_l;
+	const struct i2c_enhance_data *data = dev->data;
 	uint8_t *base = config->base;
+
+	/* Set I2C Speed for SCL low period. */
+	IT8XXX2_I2C_PSR(base) = data->psr_l;
+	/* Set I2C Speed for SCL high period. */
+	IT8XXX2_I2C_HSPR(base) = data->psr_h;
+}
+
+static int i2c_enhance_configure(const struct device *dev, uint32_t dev_config_raw)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct i2c_enhance_config *config = dev->config;
+	struct i2c_enhance_data *const data = dev->data;
+	uint32_t freq_hz = config->bitrate;
+	uint32_t clk_div, psr, pll_clock, psr_h, psr_l;
 	uint8_t prescale_scl = config->prescale_scl_low;
+
+#ifdef CONFIG_I2C_TARGET
+	if (config->target_enable || data->target_attached) {
+		LOG_ERR("%s: Device is registered as target", dev->name);
+		return -EBUSY;
+	}
+#endif
+	if (!(I2C_MODE_CONTROLLER & dev_config_raw)) {
+		return -EINVAL;
+	}
+
+	if (I2C_ADDR_10_BITS & dev_config_raw) {
+		return -EINVAL;
+	}
+
+	/* Lock mutex of i2c configure */
+	k_mutex_lock(&data->mutex, K_FOREVER);
+
+	data->bus_freq = I2C_SPEED_GET(dev_config_raw);
 
 	pll_clock = chip_get_pll_freq();
 	/*
@@ -361,33 +396,14 @@ static void i2c_enhanced_port_set_frequency(const struct device *dev,
 			LOG_WRN("prescale_scl_low should be less than (psr - 2).");
 		}
 
-		/* Set I2C Speed for SCL low period. */
-		IT8XXX2_I2C_PSR(base) = psr_l & 0xFF;
-		/* Set I2C Speed for SCL high period. */
-		IT8XXX2_I2C_HSPR(base) = psr_h & 0xFF;
+		/* Cache I2C speed prescalers for transfer start */
+		data->psr_l = psr_l & 0xFF;
+		data->psr_h = psr_h & 0xFF;
 	}
 
-}
+	i2c_enhance_restore_prescalers(dev);
 
-static int i2c_enhance_configure(const struct device *dev,
-				 uint32_t dev_config_raw)
-{
-	DEVICE_DT_INST_ASSUME_ANY(dev);
-
-	const struct i2c_enhance_config *config = dev->config;
-	struct i2c_enhance_data *const data = dev->data;
-
-	if (!(I2C_MODE_CONTROLLER & dev_config_raw)) {
-		return -EINVAL;
-	}
-
-	if (I2C_ADDR_10_BITS & dev_config_raw) {
-		return -EINVAL;
-	}
-
-	data->bus_freq = I2C_SPEED_GET(dev_config_raw);
-
-	i2c_enhanced_port_set_frequency(dev, config->bitrate);
+	k_mutex_unlock(&data->mutex);
 
 	return 0;
 }
@@ -473,7 +489,7 @@ static void enhanced_i2c_start(const struct device *dev)
 	/* reset i2c port */
 	i2c_reset(dev);
 	/* Set i2c frequency */
-	i2c_enhanced_port_set_frequency(dev, config->bitrate);
+	i2c_enhance_restore_prescalers(dev);
 	/* Set SCL/SDA low timeout */
 	i2c_enhance_set_low_timeout(dev);
 	/* bit1: Enable enhanced i2c module */
@@ -866,7 +882,7 @@ static int enhanced_i2c_cmd_queue_trans(const struct device *dev)
 	/* State reset and hardware reset. */
 	IT8XXX2_I2C_CTR(base) = E_STS_AND_HW_RST;
 	/* Set "PSR" registers to decide the i2c speed. */
-	i2c_enhanced_port_set_frequency(dev, config->bitrate);
+	i2c_enhance_restore_prescalers(dev);
 	/* Set SCL/SDA low timeout */
 	i2c_enhance_set_low_timeout(dev);
 
