@@ -679,7 +679,7 @@ static int coap_server_process(int sock_fd)
 						service, &request,
 						COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
 						net_sad(&client_addr), client_addr_len, buf,
-						sizeof(buf), NULL);
+						sizeof(buf), oscore_ctx);
 					ret = -ENOMEM;
 					goto unlock;
 				}
