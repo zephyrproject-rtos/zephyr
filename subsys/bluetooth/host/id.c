@@ -642,6 +642,7 @@ static void adv_enable_rpa(struct bt_le_ext_adv *adv, void *data)
 		err = bt_le_adv_set_enable_ext(adv, true, NULL);
 		if (err) {
 			LOG_ERR("Failed to enable advertising (err %d)", err);
+			bt_le_adv_free_conn(adv);
 		}
 	}
 }
