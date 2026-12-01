@@ -8524,6 +8524,148 @@ ZTEST(net_socket_quic, test_565_repeated_reset_stream_keeps_its_code)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+static K_THREAD_STACK_DEFINE(pollout_waiter_stack, 2048);
+static struct k_thread pollout_waiter_thread;
+static int pollout_waiter_ret;
+static int pollout_waiter_revents;
+
+/* Wait in poll() for POLLOUT on the stream with fd p1. The ACK of data sent
+ * earlier wakes poll() up without an event, so it is called again until it
+ * reports one or the time is up.
+ */
+static void pollout_waiter(void *p1, void *p2, void *p3)
+{
+	k_timepoint_t end = sys_timepoint_calc(K_MSEC(10 * POLL_TIMEOUT_MS));
+	struct zsock_pollfd pfd = {
+		.fd = POINTER_TO_INT(p1),
+		.events = ZSOCK_POLLOUT,
+	};
+	int ret;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	do {
+		pfd.revents = 0;
+		ret = zsock_poll(&pfd, 1, 10 * POLL_TIMEOUT_MS);
+	} while (ret == 0 && !sys_timepoint_expired(end));
+
+	pollout_waiter_revents = pfd.revents;
+	pollout_waiter_ret = ret;
+}
+
+ZTEST(net_socket_quic, test_577_stream_reset_wakes_a_blocked_sender)
+{
+	struct quic_stream *stream;
+	struct quic_stream *server;
+	int client_stream;
+	int server_stream;
+	atomic_val_t refs;
+	int ret;
+
+	multi_server_start();
+	multi_client_connect(0);
+
+	/* The server thread would read the stream the test stops */
+	multi_srv.done = true;
+	ret = k_thread_join(&multi_server_thread_data, K_MSEC(500));
+	multi_server_thread_started = false;
+	zassert_ok(ret, "Cannot join thread (%d)", ret);
+	zassert_ok(multi_srv.error, "Server thread reported error (%d)", multi_srv.error);
+
+	client_stream = multi_client_stream[0];
+	server_stream = multi_srv.stream[0];
+
+	stream = zvfs_get_fd_obj(client_stream, NULL, 0);
+	zassert_not_null(stream, "No stream behind fd %d", client_stream);
+	server = zvfs_get_fd_obj(server_stream, NULL, 0);
+	zassert_not_null(server, "No stream behind fd %d", server_stream);
+
+	/* Fill the stream window up to the limit of the server, which counts
+	 * the byte of credit it only tells about in answer to
+	 * STREAM_DATA_BLOCKED. The server reads nothing, so there is no credit
+	 * beyond that and a send blocks. A peer sends no MAX_STREAM_DATA for a
+	 * stream it stopped either.
+	 */
+	for (int i = 0; i < 200 && stream->bytes_sent < server->local_max_data; i++) {
+		static const uint8_t data[512];
+
+		ret = zsock_send(client_stream, data, sizeof(data), ZSOCK_MSG_DONTWAIT);
+		if (ret < 0) {
+			zassert_equal(errno, EAGAIN, "Cannot fill the stream window (%d)", errno);
+		}
+
+		/* Let the packet through before the next one, as a burst runs
+		 * out of network buffers and loses packets.
+		 */
+		k_msleep(10);
+	}
+
+	zassert_true(stream->bytes_sent >= server->local_max_data,
+		     "Stream window not filled (%" PRIu64 " of %" PRIu64 " bytes)",
+		     stream->bytes_sent, server->local_max_data);
+
+	ret = zsock_send(client_stream, "x", 1, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "Data sent past the stream limit");
+	zassert_equal(errno, EAGAIN, "Wrong error %d", errno);
+
+	/* Once all data is acknowledged, no ACK wakes a sender up any more */
+	for (int i = 0; i < 300 && stream->bytes_acked < stream->bytes_sent; i++) {
+		k_msleep(10);
+	}
+
+	zassert_equal(stream->bytes_acked, stream->bytes_sent,
+		      "Data not acknowledged (%" PRIu64 " of %" PRIu64 " bytes)",
+		      stream->bytes_acked, stream->bytes_sent);
+
+	pollout_waiter_ret = INT_MIN;
+	pollout_waiter_revents = 0;
+	(void)k_thread_create(&pollout_waiter_thread, pollout_waiter_stack,
+			      K_THREAD_STACK_SIZEOF(pollout_waiter_stack), pollout_waiter,
+			      INT_TO_POINTER(client_stream), NULL, NULL, K_PRIO_PREEMPT(1), 0,
+			      K_NO_WAIT);
+
+	/* The sender waits in poll() before the stream is reset */
+	k_msleep(100);
+	zassert_equal(pollout_waiter_ret, INT_MIN,
+		      "poll() returned on a blocked stream (%d, revents 0x%x)",
+		      pollout_waiter_ret, pollout_waiter_revents);
+
+	/* The server stops reading, and the client answers the STOP_SENDING
+	 * with RESET_STREAM (RFC 9000 ch. 3.5). The handler holds a reference
+	 * to the stream while it does.
+	 */
+	refs = atomic_get(&stream->refcount);
+	ret = zsock_shutdown(server_stream, ZSOCK_SHUT_RD);
+	zassert_ok(ret, "Cannot shut the read half down (%d)", errno);
+
+	ret = k_thread_join(&pollout_waiter_thread, K_MSEC(5 * POLL_TIMEOUT_MS));
+	if (ret != 0) {
+		k_thread_abort(&pollout_waiter_thread);
+	}
+
+	zassert_ok(ret, "The reset did not wake the sender waiting in poll()");
+
+	/* The sender is woken before the handler is done with the stream */
+	for (int i = 0; i < 100 && atomic_get(&stream->refcount) > refs; i++) {
+		k_msleep(10);
+	}
+
+	zexpect_true(stream->tx_reset, "The stream was not reset");
+	zexpect_equal(pollout_waiter_ret, 1, "poll() returned %d", pollout_waiter_ret);
+	zexpect_true((pollout_waiter_revents & ZSOCK_POLLOUT) != 0,
+		     "poll() did not report POLLOUT (revents 0x%x)", pollout_waiter_revents);
+
+	/* RFC 9000 ch. 19.4: nothing more is sent on the stream. The send
+	 * fails although flow control still blocks the stream.
+	 */
+	ret = zsock_send(client_stream, "x", 1, ZSOCK_MSG_DONTWAIT);
+	zexpect_equal(ret, -1, "Data sent on a reset stream");
+	zexpect_equal(errno, EPIPE, "Wrong error %d", errno);
+
+	multi_server_stop(1);
+}
+
 ZTEST(net_socket_quic, test_548_reset_during_rejected_early_data_replay)
 {
 	static struct quic_stream stream;
