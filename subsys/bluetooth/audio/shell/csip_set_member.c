@@ -75,7 +75,7 @@ static struct bt_csip_set_member_cb csip_set_member_cbs = {
 
 static int cmd_csip_set_member_register(const struct shell *sh, size_t argc, char **argv)
 {
-	int err;
+	int err = 0;
 	struct bt_csip_set_member_register_param param = {
 		.set_size = 2,
 		.rank = 1,
