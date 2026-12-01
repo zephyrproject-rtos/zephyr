@@ -1721,4 +1721,54 @@ ZTEST(ec_host_cmd_usb, test_usb_init_reinit_preserves_in_flight_event_buf)
 	complete_usb_event_int_transfer();
 }
 
+ZTEST(ec_host_cmd_usb, test_usb_init_rejects_small_rx_buffer)
+{
+	enum {
+		ARBITRARY_REQ_VAL = 0x15U,
+	};
+	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
+	const struct test_req_payload req = { .val = ARBITRARY_REQ_VAL };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x2aU }; /* 0x15 * 2 */
+	struct test_alt_buffers alt;
+
+	init_alt_buffers(&alt);
+
+	alt.rx.len_max = EP_BULK_SIZE - 1U;
+	zassert_equal(backend->api->init(backend, &alt.rx, &alt.tx), -EINVAL);
+	alt.rx.len_max = 0;
+	zassert_equal(backend->api->init(backend, &alt.rx, &alt.tx), -EINVAL);
+
+	/* Failed init must not overwrite active backend state or buffer pointers. */
+	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
+	zassert_equal(mock_ep_in_buf->len,
+		      sizeof(struct ec_host_cmd_response_header) + sizeof(expected_resp));
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->data, ec_host_cmd_get_hc()->rx_ctx.buf);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_init_accepts_exact_min_rx_buffer)
+{
+	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	const size_t orig_len_max = hc->rx_ctx.len_max;
+	int ret;
+
+	/* Release the armed EP OUT buffer so ec_host_cmd_ep_pool has a free slot. */
+	usbd_ep_dequeue(NULL, EP_OUT_ADDR);
+	test_c_data->api->disable(test_c_data);
+
+	hc->rx_ctx.len_max = EP_BULK_SIZE;
+	ret = backend->api->init(backend, &hc->rx_ctx, &hc->tx);
+	hc->rx_ctx.len_max = orig_len_max;
+	zassert_ok(ret);
+
+	mock_ep_out_enqueue_count = 0;
+	test_c_data->api->enable(test_c_data);
+	zassert_equal(mock_ep_out_enqueue_count, 1);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf);
+}
+
 ZTEST_SUITE(ec_host_cmd_usb, NULL, usb_test_setup, usb_test_before, NULL, NULL);

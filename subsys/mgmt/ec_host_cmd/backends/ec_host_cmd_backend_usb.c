@@ -689,6 +689,11 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 		return -EINVAL;
 	}
 
+	if (rx_ctx->len_max < EP_BULK_SIZE) {
+		LOG_ERR("RX buffer too small: %zu < %u", rx_ctx->len_max, EP_BULK_SIZE);
+		return -EINVAL;
+	}
+
 	/* EPs addresses can be changed, but it is updated in the enable procedure. */
 	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_in_bulk_ep(c_data), tx->len_max, tx->buf);
 	if (buf == NULL) {
