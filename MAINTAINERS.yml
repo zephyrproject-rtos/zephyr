@@ -6104,6 +6104,7 @@ STM32 Platforms (MPU):
     - erwango
     - arnopo
   collaborators:
+    - eszSTM
     - avolmat-st
     - etienne-lms
     - juickar
