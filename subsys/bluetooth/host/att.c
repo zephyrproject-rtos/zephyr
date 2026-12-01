@@ -3494,9 +3494,23 @@ static void bt_att_encrypt_change(struct bt_l2cap_chan *chan,
 	}
 
 #if defined(CONFIG_BT_ATT_RETRY_ON_SEC_ERR)
+	bool is_retrying;
 	uint8_t err;
 
-	if (!(att_chan->req && att_chan->req->retrying)) {
+	/* Once resent, the request is completed by its response or the ATT
+	 * timeout like any other request, and one that cannot be resent fails
+	 * below. Check and clear the flag under the host lock, which
+	 * bt_att_req_cancel() runs under, so that a cancel finds the request
+	 * either waiting for its retry or resent.
+	 */
+	bt_dev_lock();
+	is_retrying = (att_chan->req != NULL) && att_chan->req->retrying;
+	if (is_retrying) {
+		att_chan->req->retrying = false;
+	}
+	bt_dev_unlock();
+
+	if (!is_retrying) {
 		return;
 	}
 
