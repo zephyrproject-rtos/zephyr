@@ -216,6 +216,46 @@ static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
 	return ch_data;
 }
 
+/*
+ * Release inactive non-control endpoint state after SET_CONFIGURATION,
+ * which resets the device's endpoint data toggles to DATA0.
+ *
+ * TODO: Release all endpoint resources as part of the device removal
+ * lifecycle in usbh_device_disconnect(), once the UHC endpoint
+ * enable/disable API is available.
+ *
+ * See https://github.com/zephyrproject-rtos/zephyr/pull/110899
+ */
+static void ch_data_release_device(struct uhc_dwc2_data *priv,
+				   struct usb_device *udev)
+{
+	for (uint32_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
+		bool in_use = false;
+
+		if (data->udev != udev || USB_EP_GET_IDX(data->ep) == 0U) {
+			continue;
+		}
+
+		for (uint32_t i = 0; i < priv->numhstchnl; i++) {
+			if (priv->ch[i].data == data) {
+				in_use = true;
+				break;
+			}
+		}
+
+		if (in_use) {
+			LOG_WRN("Endpoint 0x%02x state still in use", data->ep);
+			continue;
+		}
+
+		LOG_DBG("Release endpoint state: udev=%p, ep=0x%02x",
+			(void *)udev, data->ep);
+
+		*data = (struct uhc_dwc2_channel_data){0};
+	}
+}
+
 static inline uint32_t calc_packet_count(const uint32_t size, const uint16_t mps)
 {
 	if (size == 0) {
@@ -2149,6 +2189,7 @@ static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *
 
 static void ch_complete(const struct device *dev, struct uhc_dwc2_channel *const ch)
 {
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct uhc_transfer *const xfer = ch->xfer;
 	const struct usb_setup_packet *setup;
 
@@ -2158,6 +2199,21 @@ static void ch_complete(const struct device *dev, struct uhc_dwc2_channel *const
 		setup = (const struct usb_setup_packet *)xfer->setup_pkt;
 		if (setup->bRequest == USB_SREQ_SET_ADDRESS) {
 			k_msleep(SET_ADDR_DELAY_MS);
+		}
+
+		/*
+		 * Release inactive non-control endpoint state after SET_CONFIGURATION.
+		 *
+		 * TODO: Remove this workaround once endpoint lifecycle management
+		 * is implemented through the UHC API, including endpoint
+		 * reconfiguration and device removal in usbh_device_disconnect().
+		 *
+		 *  See https://github.com/zephyrproject-rtos/zephyr/pull/110899
+		 */
+		if (setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD &&
+		    setup->RequestType.recipient == USB_REQTYPE_RECIPIENT_DEVICE &&
+		    setup->bRequest == USB_SREQ_SET_CONFIGURATION) {
+			ch_data_release_device(priv, xfer->udev);
 		}
 		break;
 	case USB_EP_TYPE_BULK:
