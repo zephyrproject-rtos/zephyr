@@ -120,3 +120,15 @@ ZTEST_F(test_mock_pipeline, test_pipeline_fake_src_transform_sink)
 	zassert_ok(zbus_chan_rm_obs(bus, &test_pipeline_sub, K_FOREVER),
 		   "Failed to remove observer from pipeline channel");
 }
+
+/* A source whose pad has no peer fails the negotiation with a cause */
+ZTEST_F(test_mock_pipeline, test_unlinked_source_is_reported)
+{
+	zassert_ok(mpipe_bin_add((struct mpipe_bin *)&fixture->pipeline,
+				 (struct mpipe_element *)&fixture->fake_src, NULL),
+		   "Failed to add the source");
+
+	zassert_equal(mpipe_element_set_state((struct mpipe_element *)&fixture->pipeline,
+					      MPIPE_STATE_PAUSED),
+		      -ENOTCONN, "a source with no peer was negotiated");
+}
