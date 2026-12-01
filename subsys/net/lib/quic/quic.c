@@ -4043,7 +4043,18 @@ static void quic_check_idle_timeouts(struct k_work *work)
 
 		/* Check handshake timeout */
 		if (!ep->handshake.completed) {
-			int64_t handshake_time = now - ep->handshake.start_time;
+			int64_t handshake_time;
+
+			/* A client starts its handshake with the first
+			 * stream open, which can come any time after the
+			 * connection was opened. Until then there is nothing
+			 * to time out.
+			 */
+			if (!ep->handshake.started) {
+				continue;
+			}
+
+			handshake_time = now - ep->handshake.start_time;
 
 			if (handshake_time >= (int64_t)ep->handshake.timeout_ms) {
 				NET_DBG("[EP:%p/%d] Handshake timeout (%" PRId64 " ms), closing",
@@ -4198,6 +4209,12 @@ ZTESTABLE_STATIC void quic_endpoint_negotiate_idle_timeout(struct quic_endpoint 
 
 	NET_DBG("[EP:%p/%d] Negotiated idle timeout: %" PRIu64 " ms",
 		ep, quic_get_by_ep(ep), ep->idle.negotiated_timeout_ms);
+
+	/* The checker sleeps until the next timeout it knows of is due, and
+	 * this one can be due earlier. Run it now so that it takes this
+	 * timeout into account.
+	 */
+	quic_start_idle_timeout_checker();
 }
 
 /**
@@ -5563,12 +5580,17 @@ ZTESTABLE_STATIC void quic_endpoint_init_idle_timeout(struct quic_endpoint *ep)
 	k_spin_unlock(&ep->idle.lock, key);
 }
 
+/* Start the handshake timeout. Called where the handshake starts: when a
+ * client sends its first Initial, or when a server creates the endpoint for
+ * the Initial of a new connection.
+ */
 static void quic_endpoint_init_handshake_timeout(struct quic_endpoint *ep,
 						 uint64_t timeout_ms)
 {
 	ep->handshake.start_time = k_uptime_get();
 	ep->handshake.timeout_ms = timeout_ms;
 	ep->handshake.completed = false;
+	ep->handshake.started = true;
 }
 
 static void quic_endpoint_handshake_complete(struct quic_endpoint *ep)
@@ -5748,7 +5770,12 @@ static void quic_endpoint_init(struct quic_endpoint *ep)
 	ep->dplpmtud.path.in_use = false;
 
 	quic_endpoint_init_idle_timeout(ep);
-	quic_endpoint_init_handshake_timeout(ep, QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
+
+	/* The handshake timeout starts with the handshake */
+	ep->handshake.timeout_ms = QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS;
+	ep->handshake.completed = false;
+	ep->handshake.started = false;
+
 	quic_recovery_init(ep);
 
 	k_mutex_init(&ep->pending.lock);
@@ -6293,6 +6320,20 @@ void quic_test_check_idle_timeouts(void)
 
 	k_work_reschedule(&idle_timeout_work, K_NO_WAIT);
 	(void)k_work_flush_delayable(&idle_timeout_work, &sync);
+}
+
+/* Let tests stop the idle and handshake timeout check */
+void quic_test_stop_idle_timeout_checker(void)
+{
+	struct k_work_sync sync;
+
+	(void)k_work_cancel_delayable_sync(&idle_timeout_work, &sync);
+}
+
+/* Let tests see whether the idle and handshake timeout check will run */
+bool quic_test_idle_timeout_checker_is_pending(void)
+{
+	return k_work_delayable_is_pending(&idle_timeout_work);
 }
 #endif /* CONFIG_NET_TEST */
 
@@ -9649,6 +9690,9 @@ ZTESTABLE_STATIC int process_long_header(struct quic_endpoint *ep,
 
 		created = new_ep;
 
+		/* The Initial that created the endpoint starts the handshake */
+		quic_endpoint_init_handshake_timeout(new_ep, QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
+
 		/* Save the original DCID as it is used during handshake process */
 		if (new_ep->peer_orig_dcid_len == 0) {
 			if (retry_used) {
@@ -9674,8 +9718,8 @@ ZTESTABLE_STATIC int process_long_header(struct quic_endpoint *ep,
 		new_ep->anti_amplification.validated = token_validated;
 #endif
 
-		/* TODO: Recheck that the idle timeout checker is properly
-		 * running in all cases (where is it restarted after timeout?).
+		/* The handshake timeout counts from the creation of the
+		 * endpoint, so the checker has to run from here on
 		 */
 		quic_start_idle_timeout_checker();
 	} else {

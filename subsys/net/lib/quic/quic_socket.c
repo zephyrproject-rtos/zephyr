@@ -2796,6 +2796,11 @@ have_endpoint:
 			quic_endpoint_init_handshake_timeout(ep,
 							     QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
 
+			/* The handshake timeout counts from here, so the
+			 * checker has to run from here on too
+			 */
+			quic_start_idle_timeout_checker();
+
 			/* Derive Initial secrets from the server's connection ID */
 			if (!quic_conn_init_setup(ep, ep->peer_cid, ep->peer_cid_len)) {
 				NET_DBG("[EP:%p/%d] Failed to setup initial crypto",
