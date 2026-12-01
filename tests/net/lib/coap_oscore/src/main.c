@@ -2643,6 +2643,91 @@ ZTEST(coap_oscore, test_oscore_inner_critical_option_invalid_length)
 	oscore_secure_service_ctx = NULL;
 }
 
+/* A verified request that finds the exchange cache full is answered with a
+ * protected 5.03 (Service Unavailable).
+ */
+ZTEST(coap_oscore, test_oscore_exchange_cache_full_response_protected)
+{
+	struct net_sockaddr_in6 other = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_addr = {{{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x1}}},
+		.sin6_port = net_htons(5683),
+	};
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t innerbuf[COAP_BUF_SIZE];
+	uint32_t inner_len = sizeof(innerbuf);
+	uint8_t token[] = {0x61, 0x62, 0x63, 0x64};
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct coap_oscore_exchange *cache;
+	struct coap_packet req;
+	struct coap_packet inner;
+	uint8_t added;
+	int sock;
+	int ret;
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client_ctx);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id), oscore_client_id,
+				     sizeof(oscore_client_id), &oscore_secure_service_ctx);
+	zassert_ok(ret, "Server context init failed (%d)", ret);
+
+	ret = coap_service_start(&oscore_secure_service);
+	zassert_ok(ret, "Failed to start service (%d)", ret);
+
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x2201, "e2e", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+
+	/* Take the free entries with exchanges of another peer. Nothing below
+	 * may end the test before they are released.
+	 */
+	cache = oscore_secure_service.data->oscore_exchange_cache;
+	for (added = 0U; added < CONFIG_COAP_OSCORE_EXCHANGE_CACHE_SIZE; added++) {
+		ret = coap_oscore_exchange_add(cache, (struct net_sockaddr *)&other,
+					       sizeof(other), &added, sizeof(added),
+					       oscore_secure_service_ctx);
+		if (ret < 0) {
+			break;
+		}
+	}
+
+	ret = coap_oscore_exchange_add(cache, (struct net_sockaddr *)&other, sizeof(other),
+				       &added, sizeof(added), oscore_secure_service_ctx);
+	zexpect_equal(ret, -ENOMEM, "Exchange cache is not full (%d)", ret);
+
+	ret = oscore_send_protected(sock, client_ctx, &dst, &req);
+	zexpect_ok(ret, "Failed to send request (%d)", ret);
+
+	ret = oscore_recv_verify(sock, LONG_TIMEOUT, client_ctx, innerbuf, &inner_len, &inner);
+	zexpect_equal(ret, 0, "OSCORE response verify/parse failed (%d)", ret);
+	if (ret == 0) {
+		zexpect_equal(coap_header_get_code(&inner),
+			      COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
+			      "Unexpected inner response code");
+	}
+
+	/* The entry with the token "added" is released too, in case the cache
+	 * was not full.
+	 */
+	for (uint16_t i = 0U; i <= added; i++) {
+		uint8_t exchange_token = (uint8_t)i;
+
+		coap_oscore_exchange_remove(cache, (struct net_sockaddr *)&other, sizeof(other),
+					    &exchange_token, sizeof(exchange_token));
+	}
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx),
+		   "Should remove server context");
+	oscore_secure_service_ctx = NULL;
+}
+
 /* RFC 8613, section 2: the OSCORE option value is at most 255 bytes long. */
 ZTEST(coap_oscore, test_oscore_option_length_range)
 {
