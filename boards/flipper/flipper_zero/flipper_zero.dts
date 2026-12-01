@@ -136,11 +136,19 @@
 	clocks = <&rcc STM32_SRC_HSI48 CLK48_SEL(0)>;
 };
 
-&rcc {
+&pll {
+	div-m = <2>;
+	mul-n = <8>;
+	div-r = <2>;
 	clocks = <&clk_hse>;
-	clock-frequency = <DT_FREQ_M(32)>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll>;
+	clock-frequency = <DT_FREQ_M(64)>;
 	cpu1-prescaler = <1>;
-	cpu2-prescaler = <1>;
+	cpu2-prescaler = <2>;
 	ahb4-prescaler = <1>;
 	apb1-prescaler = <1>;
 	apb2-prescaler = <1>;
@@ -159,7 +167,7 @@
 };
 
 &timers16 {
-	st,prescaler = <31>;
+	st,prescaler = <63>;
 	status = "okay";
 
 	pwm16: pwm {

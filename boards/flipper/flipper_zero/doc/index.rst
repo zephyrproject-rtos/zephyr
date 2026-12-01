@@ -75,9 +75,9 @@ node, which is off at boot and can be enabled through the regulator API.
 System Clock
 ============
 
-The system clock is driven directly by the 32 MHz external crystal (HSE). The
-32.768 kHz crystal (LSE) clocks the RTC and LPTIM1, which is used as the system
-timer.
+The system clock runs at 64 MHz from the PLL, fed by the 32 MHz external
+crystal (HSE). The radio core runs at 32 MHz. The 32.768 kHz crystal (LSE)
+clocks the RTC and LPTIM1, which is used as the system timer.
 
 Serial Port
 ===========
