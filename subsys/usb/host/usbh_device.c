@@ -278,7 +278,7 @@ int usbh_device_interface_set(struct usb_device *const udev,
 error:
 	k_mutex_unlock(&udev->mutex);
 
-	return 0;
+	return err;
 }
 
 static int parse_configuration_descriptor(struct usb_device *const udev)
