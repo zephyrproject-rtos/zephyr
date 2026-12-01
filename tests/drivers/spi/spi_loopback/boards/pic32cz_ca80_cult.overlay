@@ -28,7 +28,7 @@
 	slow@0 {
 		compatible = "test-spi-loopback-slow";
 		reg = <0>;
-		spi-max-frequency = <500000>;
+		spi-max-frequency = <600000>;
 	};
 
 	fast@0 {
