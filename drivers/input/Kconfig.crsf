@@ -35,6 +35,7 @@ config INPUT_CRSF_REPORT_FILTER
 config INPUT_CRSF_SEND_SYNC
 	bool "Send Sync to input subsys on each CRSF frame"
 	default y
+	depends on INPUT_SYNC
 	help
 	  Sends an INPUT_EV_SYN event to the input subsystem after each frame.
 

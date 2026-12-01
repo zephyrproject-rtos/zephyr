@@ -110,6 +110,7 @@ static int input_cmd_report(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
+#ifdef CONFIG_INPUT_SYNC
 static int input_cmd_sync(const struct shell *sh, size_t argc, char *argv[])
 {
 	ARG_UNUSED(sh);
@@ -120,6 +121,7 @@ static int input_cmd_sync(const struct shell *sh, size_t argc, char *argv[])
 
 	return 0;
 }
+#endif /* CONFIG_INPUT_SYNC */
 
 #ifdef CONFIG_INPUT_SHELL_KBD_MATRIX_STATE
 static const struct device *kbd_matrix_state_dev;
@@ -299,9 +301,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(report, NULL,
 		      SHELL_HELP("Trigger an input report event", "<type> <code> <value>"),
 		      input_cmd_report, 4, 0),
+#ifdef CONFIG_INPUT_SYNC
 	SHELL_CMD_ARG(sync, NULL,
 		      SHELL_HELP("Trigger an input sync event", NULL),
 		      input_cmd_sync, 1, 0),
+#endif /* CONFIG_INPUT_SYNC */
 	SHELL_SUBCMD_SET_END);
 
 SHELL_CMD_REGISTER(input, &sub_input_cmds, "Input commands", NULL);

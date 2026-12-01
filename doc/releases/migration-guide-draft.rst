@@ -448,7 +448,9 @@ Input
     :c:func:`input_report_key`, :c:func:`input_report_rel`, and :c:func:`input_report_abs`.
     These functions now default to :c:macro:`K_FOREVER`. Drivers must call :c:func:`input_sync`
     after reporting a batch of events, and callers requiring an explicit timeout (such as
-    :c:macro:`K_NO_WAIT` in ISR context) must use :c:func:`input_report_raw`.
+    :c:macro:`K_NO_WAIT` in ISR context) must use :c:func:`input_report_raw`. Applications that
+    only use single-event inputs such as buttons can disable :kconfig:option:`CONFIG_INPUT_SYNC`
+    to make :c:func:`input_sync` a no-op.
   * The ``timeout`` parameter has been removed from :c:func:`input_touchscreen_report_pos`.
   * In the input shell, ``input report`` no longer accepts the optional ``[sync]`` argument; use
     the new ``input sync`` command instead. The event dump log no longer prints a ``SYN`` column.

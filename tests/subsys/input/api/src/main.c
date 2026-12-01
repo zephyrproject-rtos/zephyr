@@ -178,12 +178,19 @@ ZTEST(input_api, test_report_apis)
 	zassert_equal(last_event.code, 0x5555);
 	zassert_equal(last_event.value, 0x55555555);
 
+	message_count_unfiltered = 0;
 	ret = input_sync(&fake_dev);
 	zassert_equal(ret, 0);
-	zassert_equal(last_event.dev, &fake_dev);
-	zassert_equal(last_event.type, INPUT_EV_SYN);
-	zassert_equal(last_event.code, INPUT_SYN_REPORT);
-	zassert_equal(last_event.value, 0);
+	if (IS_ENABLED(CONFIG_INPUT_SYNC)) {
+		zassert_equal(message_count_unfiltered, 1);
+		zassert_equal(last_event.dev, &fake_dev);
+		zassert_equal(last_event.type, INPUT_EV_SYN);
+		zassert_equal(last_event.code, INPUT_SYN_REPORT);
+		zassert_equal(last_event.value, 0);
+	} else {
+		zassert_equal(message_count_unfiltered, 0);
+		zassert_equal(last_event.type, INPUT_EV_VENDOR_STOP);
+	}
 
 	ret = input_report_raw(&fake_dev, INPUT_EV_KEY, INPUT_KEY_C, 1, K_NO_WAIT);
 	zassert_equal(ret, 0);

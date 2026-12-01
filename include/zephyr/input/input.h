@@ -33,6 +33,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/kernel/dedicated_workq.h>
 #include <zephyr/sys/iterable_sections.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -133,12 +134,17 @@ static inline int input_report_abs(const struct device *dev,
  * @brief Report a new @ref INPUT_EV_SYN synchronization event.
  *
  * Indicates that the device reached a stable state and marks the end of a
- * group of related input events.
+ * group of related input events. This is a no-op when
+ * @kconfig{CONFIG_INPUT_SYNC} is disabled.
  *
  * @see input_report() for more details.
  */
 static inline int input_sync(const struct device *dev)
 {
+	if (!IS_ENABLED(CONFIG_INPUT_SYNC)) {
+		return 0;
+	}
+
 	return input_report(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0);
 }
 

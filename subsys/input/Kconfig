@@ -72,6 +72,18 @@ module = INPUT
 module-str = input
 source "kernel/Kconfig.template.workqueue"
 
+config INPUT_SYNC
+	bool "Emit input synchronization events"
+	default y
+	help
+	  Emit INPUT_EV_SYN (INPUT_SYN_REPORT) events from input_sync().
+
+	  When disabled, input_sync() becomes a no-op and no synchronization
+	  events are emitted. Applications that only use simple inputs such as
+	  buttons and do not rely on synchronization frames can disable this
+	  option to avoid the extra function call, event dispatch, and queue
+	  overhead.
+
 config INPUT_EVENT_DUMP
 	bool "Log all input events"
 	depends on LOG
@@ -96,6 +108,7 @@ config INPUT_LONGPRESS
 config INPUT_KEYMAP
 	bool "Input keymap"
 	default y
+	depends on INPUT_SYNC
 	depends on DT_HAS_INPUT_KEYMAP_ENABLED
 	help
 	  Enable the input keymap driver.

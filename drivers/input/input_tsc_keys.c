@@ -381,11 +381,17 @@ static void input_tsc_callback_handler(uint32_t count_value, void *user_data)
 		if (slope < -config->noise_threshold && !data->expect_release) {
 			data->expect_release = true;
 			input_report_raw(dev, INPUT_EV_KEY, config->zephyr_code, 1, K_NO_WAIT);
-			input_report_raw(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0, K_NO_WAIT);
+			if (IS_ENABLED(CONFIG_INPUT_SYNC)) {
+				input_report_raw(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0,
+						 K_NO_WAIT);
+			}
 		} else if (slope > config->noise_threshold && data->expect_release) {
 			data->expect_release = false;
 			input_report_raw(dev, INPUT_EV_KEY, config->zephyr_code, 0, K_NO_WAIT);
-			input_report_raw(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0, K_NO_WAIT);
+			if (IS_ENABLED(CONFIG_INPUT_SYNC)) {
+				input_report_raw(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0,
+						 K_NO_WAIT);
+			}
 		}
 	}
 	sys_ringq_put(&data->fifo, &count_value);

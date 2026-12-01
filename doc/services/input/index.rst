@@ -28,7 +28,10 @@ would use :c:func:`input_report_key`.
 
 Complex devices may report a combination of multiple events and then call
 :c:func:`input_sync` once the output is stable to emit an
-:c:macro:`INPUT_EV_SYN` / :c:macro:`INPUT_SYN_REPORT` event.
+:c:macro:`INPUT_EV_SYN` / :c:macro:`INPUT_SYN_REPORT` event. Applications that
+only use single-event inputs such as buttons and do not rely on synchronization
+events can disable :kconfig:option:`CONFIG_INPUT_SYNC` to turn
+:c:func:`input_sync` into a no-op and avoid the extra overhead.
 
 The ``input_report*`` and :c:func:`input_sync` functions default to waiting
 indefinitely (:c:macro:`K_FOREVER`) when enqueueing events in thread mode.

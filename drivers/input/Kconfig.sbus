@@ -34,6 +34,7 @@ config INPUT_SBUS_REPORT_FILTER
 config INPUT_SBUS_SEND_SYNC
 	bool "Send Sync to input subsys on each SBUS frame"
 	default y
+	depends on INPUT_SYNC
 	help
 	  Send a sync event (INPUT_EV_SYN) to the input subsystem after each
 	  SBUS frame.

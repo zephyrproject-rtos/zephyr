@@ -30,6 +30,7 @@ config LV_Z_POINTER_INPUT
 	bool "Input lvgl pointer"
 	default y
 	depends on INPUT
+	depends on INPUT_SYNC
 	depends on DT_HAS_ZEPHYR_LVGL_POINTER_INPUT_ENABLED || LV_Z_POINTER_FROM_CHOSEN_TOUCH
 
 config LV_Z_POINTER_INPUT_MSGQ_COUNT
