@@ -126,6 +126,21 @@ if(NOT "${ARCH}" STREQUAL "posix")
 
 endif()
 
+# arch/posix/x86_64.cmake adds -m32 in its own directory scope, which llext
+# targets do not see. Pass it to llext too so the compiler and linker match.
+# CMAKE_HOST_SYSTEM_PROCESSOR is not set yet at this point.
+if(CONFIG_ARCH_POSIX AND NOT CONFIG_64BIT)
+  if(NATIVE_TARGET_HOST)
+    set(llext_target_host ${NATIVE_TARGET_HOST})
+  else()
+    cmake_host_system_information(RESULT llext_target_host QUERY OS_PLATFORM)
+  endif()
+  if("${llext_target_host}" MATCHES ".*86.*")
+    list(APPEND LLEXT_APPEND_FLAGS -m32)
+  endif()
+  unset(llext_target_host)
+endif()
+
 # Override the default implementation in target_template.cmake.
 function(compiler_set_linker_properties)
 
