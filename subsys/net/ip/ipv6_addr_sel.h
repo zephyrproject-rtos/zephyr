@@ -25,6 +25,27 @@
 #define NET_ADDR_SEL_KNOWN_LOCAL_PRECEDENCE 45
 #define NET_ADDR_SEL_KNOWN_LOCAL_LABEL      14
 
+/* Sources of a known-local ULA prefix */
+#define NET_ADDR_SEL_KNOWN_LOCAL_PIO  BIT(0)
+#define NET_ADDR_SEL_KNOWN_LOCAL_RIO  BIT(1)
+#define NET_ADDR_SEL_KNOWN_LOCAL_ADDR BIT(2)
+
+struct net_if;
+
+/**
+ * @brief Callback used while iterating over the known-local ULA prefixes.
+ *
+ * @param iface Interface the prefix was learned on.
+ * @param prefix Known-local prefix.
+ * @param len Length of the prefix.
+ * @param sources NET_ADDR_SEL_KNOWN_LOCAL_* bits of the sources of the prefix.
+ * @param user_data A valid pointer to user data or NULL
+ */
+typedef void (*net_ipv6_addr_sel_known_local_cb_t)(struct net_if *iface,
+						   const struct net_in6_addr *prefix,
+						   uint8_t len, uint8_t sources,
+						   void *user_data);
+
 #if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
 
 /**
@@ -123,5 +144,115 @@ static inline uint8_t net_addr_sel_common_prefix_len(const uint8_t *a,
 }
 
 #endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
+
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)
+
+/**
+ * @brief Update the known-local ULA prefixes from a PIO.
+ *
+ * @param iface Interface the Router Advertisement was received on.
+ * @param prefix Prefix of the PIO.
+ * @param prefix_len Prefix length of the PIO.
+ * @param lifetime Valid lifetime of the PIO in seconds.
+ * @param is_snac True if the SNAC Router flag of the Router Advertisement
+ *        is set.
+ */
+void net_ipv6_addr_sel_known_local_pio(struct net_if *iface,
+				       const struct net_in6_addr *prefix,
+				       uint8_t prefix_len, uint32_t lifetime,
+				       bool is_snac);
+
+/**
+ * @brief Update the known-local ULA prefixes from an RIO.
+ *
+ * @param iface Interface the Router Advertisement was received on.
+ * @param router Router that sent the Router Advertisement.
+ * @param prefix Prefix of the RIO.
+ * @param prefix_len Prefix length of the RIO.
+ * @param lifetime Route lifetime of the RIO in seconds.
+ * @param is_snac True if the SNAC Router flag of the Router Advertisement
+ *        is set.
+ */
+void net_ipv6_addr_sel_known_local_rio(struct net_if *iface,
+				       const struct net_in6_addr *router,
+				       const struct net_in6_addr *prefix,
+				       uint8_t prefix_len, uint32_t lifetime,
+				       bool is_snac);
+
+/**
+ * @brief Forget what the Router Advertisements received on the interface have
+ * told about the known-local ULA prefixes.
+ *
+ * @param iface Network interface.
+ */
+void net_ipv6_addr_sel_known_local_clear(struct net_if *iface);
+
+/**
+ * @brief Update the known-local ULA prefixes of the interface addresses
+ * after the addresses of the interface have changed.
+ *
+ * @param iface Network interface.
+ */
+void net_ipv6_addr_sel_known_local_sync(struct net_if *iface);
+
+/**
+ * @brief Go through all the known-local ULA prefixes.
+ *
+ * @param cb Callback called for each prefix.
+ * @param user_data User supplied data passed to the callback.
+ *
+ * @return Number of prefixes passed to the callback.
+ */
+int net_ipv6_addr_sel_known_local_foreach(net_ipv6_addr_sel_known_local_cb_t cb,
+					  void *user_data);
+
+#else /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
+
+static inline void net_ipv6_addr_sel_known_local_pio(struct net_if *iface,
+						     const struct net_in6_addr *prefix,
+						     uint8_t prefix_len, uint32_t lifetime,
+						     bool is_snac)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(prefix);
+	ARG_UNUSED(prefix_len);
+	ARG_UNUSED(lifetime);
+	ARG_UNUSED(is_snac);
+}
+
+static inline void net_ipv6_addr_sel_known_local_rio(struct net_if *iface,
+						     const struct net_in6_addr *router,
+						     const struct net_in6_addr *prefix,
+						     uint8_t prefix_len, uint32_t lifetime,
+						     bool is_snac)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(router);
+	ARG_UNUSED(prefix);
+	ARG_UNUSED(prefix_len);
+	ARG_UNUSED(lifetime);
+	ARG_UNUSED(is_snac);
+}
+
+static inline void net_ipv6_addr_sel_known_local_clear(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+}
+
+static inline void net_ipv6_addr_sel_known_local_sync(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+}
+
+static inline int net_ipv6_addr_sel_known_local_foreach(
+	net_ipv6_addr_sel_known_local_cb_t cb, void *user_data)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(user_data);
+
+	return 0;
+}
+
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
 
 #endif /* __NET_IPV6_ADDR_SEL_H */

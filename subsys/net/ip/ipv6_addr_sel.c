@@ -10,8 +10,13 @@ LOG_MODULE_REGISTER(net_ipv6_addr_sel, CONFIG_NET_IPV6_LOG_LEVEL);
 
 #include <errno.h>
 #include <zephyr/kernel.h>
+#include <zephyr/net/net_core.h>
+#include <zephyr/net/net_log.h>
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/net_if.h>
 
+#include "net_private.h"
+#include "ipv6.h"
 #include "ipv6_addr_sel.h"
 
 struct addr_sel_policy {
@@ -46,10 +51,529 @@ static const struct addr_sel_policy policy_table[] = {
 	{ .prefix = { 0x3f, 0xfe }, .len = 16, .precedence = 1, .label = 12 },
 };
 
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)
+
+/* RFC 10076 ch 3.3: known-local ULA prefixes are within fd00::/8, PIOs and
+ * interface addresses give a /48 prefix (rules 4 and 5) and an RIO is used
+ * if it is /40 or longer (rule 3).
+ */
+#define KNOWN_LOCAL_ULA_LEN     8U
+#define KNOWN_LOCAL_ASSUMED_LEN 48U
+#define KNOWN_LOCAL_RIO_MIN_LEN 40U
+#define KNOWN_LOCAL_ADDR_LEN    64U
+
+enum known_local_type {
+	/* Prefix of a PIO, or the /64 of interface addresses */
+	KNOWN_LOCAL_PIO,
+	/* Prefix of an RIO, there is one entry for each router */
+	KNOWN_LOCAL_RIO,
+	/* Prefix of a PIO that has been seen only in Router Advertisements
+	 * of SNAC routers. It is not known-local, the entry tells which
+	 * addresses rule 5 does not use.
+	 */
+	KNOWN_LOCAL_SNAC,
+};
+
+/* What the conceptual known-local ULA prefix list of RFC 10076 ch 3.3 is made
+ * of. The prefixes are stored as they were learned, and the list is worked
+ * out from them when it is read, see known_local_get().
+ */
+struct known_local {
+	struct net_in6_addr prefix;
+	/* Router that sent the RIO */
+	struct net_in6_addr router;
+	struct net_if *iface;
+	/* Uptime in ms when the PIO or the RIO becomes invalid, 0 if there is
+	 * none.
+	 */
+	int64_t expiry;
+	enum known_local_type type;
+	uint8_t len;
+	/* An address that counts for rule 5 is within the prefix, or for
+	 * KNOWN_LOCAL_SNAC, an address made from the PIO.
+	 */
+	bool from_addr;
+	/* For KNOWN_LOCAL_PIO, the prefix has been seen in a PIO of a router
+	 * that is not a SNAC router.
+	 */
+	bool pio_seen;
+};
+
+/* The list is for the whole node, as the policy table is */
+static struct known_local known_local[CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL_COUNT];
+static struct k_spinlock known_local_lock;
+static atomic_t known_local_disabled;
+
+static int64_t lifetime_to_expiry(uint32_t lifetime, int64_t now)
+{
+	if (lifetime == 0U) {
+		return 0;
+	}
+
+	if (lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+		return INT64_MAX;
+	}
+
+	return now + (int64_t)lifetime * MSEC_PER_SEC;
+}
+
+/* An entry whose sources are all gone is removed, rule 7 */
+static bool known_local_is_used(const struct known_local *entry, int64_t now)
+{
+	return entry->from_addr || entry->expiry > now;
+}
+
+/* Find an entry, or allocate one if alloc is set. The router is NULL if the
+ * entry is not for an RIO. Called with known_local_lock held.
+ */
+static struct known_local *known_local_find(enum known_local_type type,
+					    struct net_if *iface,
+					    const struct net_in6_addr *router,
+					    const struct net_in6_addr *prefix,
+					    uint8_t len, int64_t now, bool alloc)
+{
+	struct known_local *unused = NULL;
+
+	ARRAY_FOR_EACH_PTR(known_local, entry) {
+		if (!known_local_is_used(entry, now)) {
+			if (unused == NULL) {
+				unused = entry;
+			}
+
+			continue;
+		}
+
+		if (entry->type == type && entry->iface == iface && entry->len == len &&
+		    net_ipv6_addr_cmp(&entry->prefix, prefix) &&
+		    (router == NULL || net_ipv6_addr_cmp(&entry->router, router))) {
+			return entry;
+		}
+	}
+
+	if (!alloc) {
+		return NULL;
+	}
+
+	if (unused == NULL) {
+		NET_DBG("No room for known-local prefix %s/%u",
+			net_sprint_ipv6_addr(prefix), len);
+		return NULL;
+	}
+
+	*unused = (struct known_local){
+		.prefix = *prefix,
+		.iface = iface,
+		.type = type,
+		.len = len,
+	};
+
+	if (router != NULL) {
+		unused->router = *router;
+	}
+
+	return unused;
+}
+
+/* Is the prefix of the entry within the prefix of an RIO. Called with
+ * known_local_lock held.
+ */
+static bool known_local_is_covered(const struct known_local *entry, int64_t now)
+{
+	ARRAY_FOR_EACH_PTR(known_local, rio) {
+		if (rio->type == KNOWN_LOCAL_RIO && rio->expiry > now &&
+		    rio->len <= entry->len &&
+		    net_ipv6_is_prefix(entry->prefix.s6_addr, rio->prefix.s6_addr, rio->len)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Get the known-local ULA prefix that the entry gives. Called with
+ * known_local_lock held.
+ */
+static bool known_local_get(const struct known_local *entry, int64_t now,
+			    struct net_in6_addr *prefix, uint8_t *len)
+{
+	if (entry->type == KNOWN_LOCAL_SNAC || !known_local_is_used(entry, now)) {
+		return false;
+	}
+
+	if (entry->type == KNOWN_LOCAL_RIO) {
+		*prefix = entry->prefix;
+		*len = entry->len;
+
+		return true;
+	}
+
+	/* The RIOs are preferred over the length assumed for the PIOs and the
+	 * addresses (rule 2), which are added only if the list does not cover
+	 * them already (rules 4 and 5).
+	 */
+	if (known_local_is_covered(entry, now)) {
+		return false;
+	}
+
+	net_ipv6_addr_prefix_mask(entry->prefix.s6_addr, prefix->s6_addr,
+				  KNOWN_LOCAL_ASSUMED_LEN);
+	*len = KNOWN_LOCAL_ASSUMED_LEN;
+
+	return true;
+}
+
+void net_ipv6_addr_sel_known_local_pio(struct net_if *iface,
+				       const struct net_in6_addr *prefix,
+				       uint8_t prefix_len, uint32_t lifetime,
+				       bool is_snac)
+{
+	int64_t now = k_uptime_get();
+	int64_t expiry = lifetime_to_expiry(lifetime, now);
+	struct known_local *pio;
+	struct known_local *snac;
+	struct net_in6_addr masked;
+	k_spinlock_key_t key;
+
+	if (prefix_len < KNOWN_LOCAL_ULA_LEN || prefix_len > 128U ||
+	    !net_ipv6_is_ula_addr(prefix)) {
+		return;
+	}
+
+	net_ipv6_addr_prefix_mask(prefix->s6_addr, masked.s6_addr, prefix_len);
+
+	key = k_spin_lock(&known_local_lock);
+
+	if (is_snac) {
+		/* Rule 1 ignores the PIO, but rule 5 needs its prefix if it
+		 * has been seen only from SNAC routers.
+		 */
+		pio = known_local_find(KNOWN_LOCAL_PIO, iface, NULL, &masked, prefix_len,
+				       now, false);
+		if (pio == NULL || !pio->pio_seen) {
+			snac = known_local_find(KNOWN_LOCAL_SNAC, iface, NULL, &masked,
+						prefix_len, now, expiry != 0);
+			if (snac != NULL) {
+				snac->expiry = expiry;
+			}
+		}
+	} else {
+		/* The prefix has now been seen from a router that is not a
+		 * SNAC router.
+		 */
+		snac = known_local_find(KNOWN_LOCAL_SNAC, iface, NULL, &masked, prefix_len,
+					now, false);
+		if (snac != NULL) {
+			snac->expiry = 0;
+			snac->from_addr = false;
+		}
+
+		/* Rule 4 */
+		pio = known_local_find(KNOWN_LOCAL_PIO, iface, NULL, &masked, prefix_len,
+				       now, expiry != 0);
+		if (pio != NULL) {
+			pio->expiry = expiry;
+			pio->pio_seen = true;
+		}
+	}
+
+	k_spin_unlock(&known_local_lock, key);
+
+	/* Which interface addresses rule 5 uses may have changed */
+	net_ipv6_addr_sel_known_local_sync(iface);
+}
+
+void net_ipv6_addr_sel_known_local_rio(struct net_if *iface,
+				       const struct net_in6_addr *router,
+				       const struct net_in6_addr *prefix,
+				       uint8_t prefix_len, uint32_t lifetime,
+				       bool is_snac)
+{
+	int64_t now = k_uptime_get();
+	int64_t expiry = lifetime_to_expiry(lifetime, now);
+	struct net_in6_addr masked;
+	struct known_local *entry;
+	k_spinlock_key_t key;
+
+	/* Rule 1 ignores the RIOs from SNAC routers and rule 3 the ones
+	 * shorter than /40.
+	 */
+	if (is_snac || prefix_len < KNOWN_LOCAL_RIO_MIN_LEN || prefix_len > 128U ||
+	    !net_ipv6_is_ula_addr(prefix)) {
+		return;
+	}
+
+	net_ipv6_addr_prefix_mask(prefix->s6_addr, masked.s6_addr, prefix_len);
+
+	key = k_spin_lock(&known_local_lock);
+
+	entry = known_local_find(KNOWN_LOCAL_RIO, iface, router, &masked, prefix_len, now,
+				 expiry != 0);
+	if (entry != NULL) {
+		entry->expiry = expiry;
+	}
+
+	k_spin_unlock(&known_local_lock, key);
+}
+
+void net_ipv6_addr_sel_known_local_clear(struct net_if *iface)
+{
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&known_local_lock);
+
+	ARRAY_FOR_EACH_PTR(known_local, entry) {
+		if (entry->iface == iface) {
+			entry->expiry = 0;
+			entry->pio_seen = false;
+		}
+	}
+
+	k_spin_unlock(&known_local_lock, key);
+}
+
+/* Was the address made from a PIO that has been seen only from SNAC routers.
+ * Called with known_local_lock held.
+ */
+static bool known_local_is_snac_addr(struct net_if *iface,
+				     const struct net_if_addr *ifaddr, int64_t now)
+{
+	if (ifaddr->addr_type != NET_ADDR_AUTOCONF) {
+		return false;
+	}
+
+	ARRAY_FOR_EACH_PTR(known_local, entry) {
+		if (entry->type == KNOWN_LOCAL_SNAC && entry->iface == iface &&
+		    known_local_is_used(entry, now) &&
+		    net_ipv6_is_prefix(ifaddr->address.in6_addr.s6_addr,
+				       entry->prefix.s6_addr, entry->len)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Does rule 5 use the address. Called with known_local_lock held. */
+static bool known_local_use_addr(struct net_if *iface, const struct net_if_addr *ifaddr,
+				 int64_t now)
+{
+	return ifaddr->is_used && ifaddr->is_added &&
+	       net_ipv6_is_ula_addr(&ifaddr->address.in6_addr) &&
+	       !known_local_is_snac_addr(iface, ifaddr, now);
+}
+
+/* Is an address of the interface behind the entry. Called with
+ * known_local_lock held.
+ */
+static bool known_local_has_addr(const struct known_local *entry,
+				 const struct net_if_ipv6 *ipv6, int64_t now)
+{
+	if (entry->type == KNOWN_LOCAL_RIO ||
+	    (entry->type == KNOWN_LOCAL_PIO && entry->len != KNOWN_LOCAL_ADDR_LEN)) {
+		return false;
+	}
+
+	ARRAY_FOR_EACH_PTR(ipv6->unicast, ifaddr) {
+		if (!ifaddr->is_used ||
+		    !net_ipv6_is_prefix(ifaddr->address.in6_addr.s6_addr,
+					entry->prefix.s6_addr, entry->len)) {
+			continue;
+		}
+
+		if (entry->type == KNOWN_LOCAL_SNAC) {
+			if (ifaddr->addr_type == NET_ADDR_AUTOCONF) {
+				return true;
+			}
+		} else if (known_local_use_addr(entry->iface, ifaddr, now)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void net_ipv6_addr_sel_known_local_sync(struct net_if *iface)
+{
+	int64_t now = k_uptime_get();
+	struct net_if_ipv6 *ipv6;
+	k_spinlock_key_t key;
+
+	net_if_lock(iface);
+
+	ipv6 = iface->config.ip.ipv6;
+
+	key = k_spin_lock(&known_local_lock);
+
+	ARRAY_FOR_EACH_PTR(known_local, entry) {
+		if (entry->iface == iface && known_local_is_used(entry, now)) {
+			entry->from_addr = ipv6 != NULL &&
+					   known_local_has_addr(entry, ipv6, now);
+		}
+	}
+
+	if (ipv6 == NULL) {
+		goto out;
+	}
+
+	ARRAY_FOR_EACH_PTR(ipv6->unicast, ifaddr) {
+		struct net_in6_addr prefix;
+		struct known_local *entry;
+
+		if (!known_local_use_addr(iface, ifaddr, now)) {
+			continue;
+		}
+
+		net_ipv6_addr_prefix_mask(ifaddr->address.in6_addr.s6_addr, prefix.s6_addr,
+					  KNOWN_LOCAL_ADDR_LEN);
+
+		entry = known_local_find(KNOWN_LOCAL_PIO, iface, NULL, &prefix,
+					 KNOWN_LOCAL_ADDR_LEN, now, true);
+		if (entry != NULL) {
+			entry->from_addr = true;
+		}
+	}
+
+out:
+	k_spin_unlock(&known_local_lock, key);
+	net_if_unlock(iface);
+}
+
+static bool known_local_match(const struct net_in6_addr *addr)
+{
+	int64_t now = k_uptime_get();
+	k_spinlock_key_t key;
+	bool found = false;
+
+	if (atomic_get(&known_local_disabled) != 0 || !net_ipv6_is_ula_addr(addr)) {
+		return false;
+	}
+
+	key = k_spin_lock(&known_local_lock);
+
+	ARRAY_FOR_EACH_PTR(known_local, entry) {
+		struct net_in6_addr prefix;
+		uint8_t len;
+
+		if (known_local_get(entry, now, &prefix, &len) &&
+		    net_ipv6_is_prefix(addr->s6_addr, prefix.s6_addr, len)) {
+			found = true;
+			break;
+		}
+	}
+
+	k_spin_unlock(&known_local_lock, key);
+
+	return found;
+}
+
+/* Get the known-local ULA prefix of an entry and all the sources it has on
+ * the interface, unless an earlier entry gives the same prefix. Called with
+ * known_local_lock held.
+ */
+static bool known_local_get_merged(size_t idx, int64_t now, struct net_in6_addr *prefix,
+				   uint8_t *len, uint8_t *sources)
+{
+	if (!known_local_get(&known_local[idx], now, prefix, len)) {
+		return false;
+	}
+
+	*sources = 0U;
+
+	ARRAY_FOR_EACH(known_local, i) {
+		const struct known_local *other = &known_local[i];
+		struct net_in6_addr other_prefix;
+		uint8_t other_len;
+
+		if (other->iface != known_local[idx].iface ||
+		    !known_local_get(other, now, &other_prefix, &other_len) ||
+		    other_len != *len || !net_ipv6_addr_cmp(&other_prefix, prefix)) {
+			continue;
+		}
+
+		if (i < idx) {
+			return false;
+		}
+
+		if (other->expiry > now) {
+			*sources |= other->type == KNOWN_LOCAL_RIO ?
+				    NET_ADDR_SEL_KNOWN_LOCAL_RIO :
+				    NET_ADDR_SEL_KNOWN_LOCAL_PIO;
+		}
+
+		if (other->from_addr) {
+			*sources |= NET_ADDR_SEL_KNOWN_LOCAL_ADDR;
+		}
+	}
+
+	return true;
+}
+
+int net_ipv6_addr_sel_known_local_foreach(net_ipv6_addr_sel_known_local_cb_t cb,
+					  void *user_data)
+{
+	int count = 0;
+
+	ARRAY_FOR_EACH(known_local, i) {
+		int64_t now = k_uptime_get();
+		struct net_in6_addr prefix;
+		struct net_if *iface;
+		k_spinlock_key_t key;
+		uint8_t sources;
+		uint8_t len;
+		bool found;
+
+		key = k_spin_lock(&known_local_lock);
+		found = known_local_get_merged(i, now, &prefix, &len, &sources);
+		iface = known_local[i].iface;
+		k_spin_unlock(&known_local_lock, key);
+
+		if (found) {
+			cb(iface, &prefix, len, sources, user_data);
+			count++;
+		}
+	}
+
+	return count;
+}
+
+int net_ipv6_addr_sel_known_local_enable(bool enable)
+{
+	atomic_set(&known_local_disabled, enable ? 0 : 1);
+
+	return 0;
+}
+
+bool net_ipv6_addr_sel_known_local_is_enabled(void)
+{
+	return atomic_get(&known_local_disabled) == 0;
+}
+
+#else
+static inline bool known_local_match(const struct net_in6_addr *addr)
+{
+	ARG_UNUSED(addr);
+
+	return false;
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
+
 void net_ipv6_addr_sel_policy(const struct net_in6_addr *addr,
 			      uint8_t *precedence, uint8_t *label)
 {
 	const struct addr_sel_policy *best = NULL;
+
+	/* Known-local ULA prefixes, RFC 10076 ch 3.3 rule 6 */
+	if (known_local_match(addr)) {
+		if (precedence != NULL) {
+			*precedence = NET_ADDR_SEL_KNOWN_LOCAL_PRECEDENCE;
+		}
+
+		if (label != NULL) {
+			*label = NET_ADDR_SEL_KNOWN_LOCAL_LABEL;
+		}
+
+		return;
+	}
 
 	ARRAY_FOR_EACH_PTR(policy_table, entry) {
 		if (best != NULL && entry->len <= best->len) {

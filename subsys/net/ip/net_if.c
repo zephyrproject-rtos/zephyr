@@ -1357,6 +1357,8 @@ static void ipv6_config_cleanup(struct net_if *iface, struct net_if_ipv6 *ipv6)
 
 	iface_router_rm_all(iface, NET_AF_INET6);
 
+	net_ipv6_addr_sel_known_local_clear(iface);
+
 	net_ipv6_nbr_clear_cache(iface);
 
 	ipv6_config_defaults_set(ipv6);
@@ -2605,10 +2607,18 @@ struct net_if_addr *net_if_ipv6_addr_add(struct net_if *iface,
 		}
 	}
 
+	if (ifaddr != NULL) {
+		net_ipv6_addr_sel_known_local_sync(iface);
+	}
+
 	return ifaddr;
 
 out:
 	net_if_unlock(iface);
+
+	if (ifaddr != NULL) {
+		net_ipv6_addr_sel_known_local_sync(iface);
+	}
 
 	return ifaddr;
 }
@@ -2664,6 +2674,8 @@ bool net_if_ipv6_addr_rm(struct net_if *iface, const struct net_in6_addr *addr)
 
 out:
 	net_if_unlock(iface);
+
+	net_ipv6_addr_sel_known_local_sync(iface);
 
 	return result;
 }
@@ -4502,6 +4514,9 @@ static void iface_ipv6_stop(struct net_if *iface)
 	}
 
 	net_if_unlock(iface);
+
+	/* The link may come back on another network */
+	net_ipv6_addr_sel_known_local_clear(iface);
 
 	/* Drop cached neighbor entries: their reachability is no longer valid
 	 * once the link is down, so they are re-resolved when it comes back.
@@ -6727,6 +6742,8 @@ static void remove_ipv6_ifaddr(struct net_if *iface,
 					sizeof(struct net_in6_addr));
 out:
 	net_if_unlock(iface);
+
+	net_ipv6_addr_sel_known_local_sync(iface);
 }
 
 static void remove_ipv4_ifaddr(struct net_if *iface,
