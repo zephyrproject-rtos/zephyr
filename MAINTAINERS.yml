@@ -6328,6 +6328,7 @@ Silabs Platforms:
   collaborators:
     - jerome-pouiller
     - Martinhoff-maker
+    - evkosenk
   files:
     - soc/silabs/
     - boards/silabs/
@@ -6343,7 +6344,8 @@ Silabs Platforms:
   file-groups:
     - name: Silabs IEEE 802.15.4
       collaborators:
-        - db00lean
+        - mitoryu-silabs
+        - sreerajatha94
       files:
         - drivers/ieee802154/
   labels:
