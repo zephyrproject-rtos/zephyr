@@ -10,7 +10,6 @@
 
 #include <zephyr/arch/common/sys_io.h>
 #include <zephyr/drivers/adc.h>
-#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/syscon.h>
 #include <zephyr/dt-bindings/adc/qcr373-adc.h>
@@ -20,8 +19,12 @@
 #ifdef CONFIG_ADC_STREAM
 #include <zephyr/rtio/rtio.h>
 #endif
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sys/util.h>
+
+#include <bflb_soc.h>
+#include <glb_reg.h>
 
 #define ADC_CONTEXT_USES_KERNEL_TIMER
 #include "adc_context.h"
@@ -36,6 +39,7 @@ LOG_MODULE_REGISTER(adc_qcr373, CONFIG_ADC_LOG_LEVEL);
 #define ADC_CMD2_MODE               GENMASK(1, 0)
 #define ADC_CMD2_CLOCK_DIV           GENMASK(18, 16)
 #define ADC_CLOCK_DIV_20            5U
+#define ADC_XCLK_DIV                2U
 
 #define ADC_CFG1                    0x00U
 #define ADC_CFG2                    0x04U
@@ -111,9 +115,7 @@ struct qcr373_adc_config {
 	uintptr_t converter;
 	uintptr_t fifo;
 	uintptr_t common;
-	const struct device *clock;
 	const struct device *efuse;
-	clock_control_subsys_t clock_subsys;
 	const struct pinctrl_dev_config *pinctrl;
 	bool second_converter;
 };
@@ -833,6 +835,29 @@ static uint32_t qcr373_adc_vref_trim(const struct device *dev)
 	return trim;
 }
 
+static void qcr373_adc_init_clock(void)
+{
+	static struct k_spinlock lock;
+	static bool initialized;
+	const uintptr_t clock = GLB_BASE + GLB_ADC_CFG0_OFFSET;
+	const uintptr_t gate = GLB_BASE + GLB_CGEN_CFG1_OFFSET;
+	k_spinlock_key_t key = k_spin_lock(&lock);
+
+	/* The two converters share this clock. Configure it on first use. */
+	if (!initialized) {
+		uint32_t val = sys_read32(clock) & ~GLB_GPADC_32M_DIV_EN_MSK;
+
+		sys_write32(val, clock);
+		val = (val & ~GLB_GPADC_32M_CLK_DIV_MSK) | GLB_GPADC_32M_CLK_SEL_MSK |
+		      FIELD_PREP(GLB_GPADC_32M_CLK_DIV_MSK, ADC_XCLK_DIV - 1U);
+		sys_write32(val | GLB_GPADC_32M_DIV_EN_MSK, clock);
+		sys_write32(sys_read32(gate) | GLB_CGEN_S1_GPIP_MSK, gate);
+		initialized = true;
+	}
+
+	k_spin_unlock(&lock, key);
+}
+
 static int qcr373_adc_init(const struct device *dev)
 {
 	const struct qcr373_adc_config *config = dev->config;
@@ -843,10 +868,6 @@ static int qcr373_adc_init(const struct device *dev)
 	uint32_t val;
 	int ret;
 
-	if (!device_is_ready(config->clock)) {
-		return -ENODEV;
-	}
-
 	if (config->pinctrl != NULL) {
 		ret = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_DEFAULT);
 		if (ret != 0) {
@@ -854,10 +875,7 @@ static int qcr373_adc_init(const struct device *dev)
 		}
 	}
 
-	ret = clock_control_on(config->clock, config->clock_subsys);
-	if (ret != 0) {
-		return ret;
-	}
+	qcr373_adc_init_clock();
 
 	vref_trim = qcr373_adc_vref_trim(dev);
 
@@ -928,9 +946,7 @@ static DEVICE_API(adc, qcr373_adc_api) = {
 		.converter = DT_INST_REG_ADDR_BY_NAME(n, converter),                          \
 		.fifo = DT_INST_REG_ADDR_BY_NAME(n, fifo),                                    \
 		.common = DT_INST_REG_ADDR_BY_NAME(n, common),                                \
-		.clock = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                               \
 		.efuse = DEVICE_DT_GET(DT_INST_PHANDLE(n, qcom_efuse)),                       \
-		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, id),           \
 		.second_converter = DT_INST_PROP(n, qcom_converter_id) == 1,                  \
 		.pinctrl = COND_CODE_1(QCR373_ADC_HAS_PINCTRL(n),                             \
 				     (PINCTRL_DT_INST_DEV_CONFIG_GET(n)), (NULL)),            \

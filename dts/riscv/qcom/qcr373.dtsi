@@ -90,7 +90,6 @@
 			compatible = "qcom,qcr373-adc";
 			reg = <0x2008f914 0x38>, <0x20002000 0x50>, <0x2008f90c 0x8>;
 			reg-names = "converter", "fifo", "common";
-			clocks = <&qcr373_clocks QCR373_CLK_ADC>;
 			qcom,efuse = <&efuse>;
 			qcom,converter-id = <0>;
 			#io-channel-cells = <1>;
@@ -103,7 +102,6 @@
 			compatible = "qcom,qcr373-adc";
 			reg = <0x2008f94c 0x30>, <0x20002000 0x50>, <0x2008f90c 0x8>;
 			reg-names = "converter", "fifo", "common";
-			clocks = <&qcr373_clocks QCR373_CLK_ADC>;
 			qcom,efuse = <&efuse>;
 			qcom,converter-id = <1>;
 			#io-channel-cells = <1>;

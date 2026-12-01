@@ -5,7 +5,6 @@ config ADC_QCR373
 	bool "Qualcomm QCR373 ADC driver"
 	default y
 	depends on DT_HAS_QCOM_QCR373_ADC_ENABLED
-	depends on CLOCK_CONTROL
 	depends on MULTITHREADING
 	select ADC_CONFIGURABLE_INPUTS
 	select PINCTRL
