@@ -130,7 +130,8 @@ static int as5048_channel_get(const struct device *dev,
 	int32_t scaled = (int32_t)data->angle_raw * AS5048_FULL_ANGLE_DEG;
 
 	val->val1 = scaled / AS5048_MAX_STEPS;
-	val->val2 = ((scaled % AS5048_MAX_STEPS) * AS5048_MICRO_DEGREE) / AS5048_MAX_STEPS;
+	val->val2 = (int32_t)(((int64_t)(scaled % AS5048_MAX_STEPS) * AS5048_MICRO_DEGREE) /
+			      AS5048_MAX_STEPS);
 
 	return 0;
 }
