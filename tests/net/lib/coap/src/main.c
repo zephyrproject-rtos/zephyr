@@ -2646,4 +2646,100 @@ ZTEST(coap, test_response_first_observe_value)
 	zassert_equal(observe_reply_cnt, 1, "First notification dropped");
 }
 
+static int check_critical_option(uint8_t code, uint16_t option, uint16_t len, uint16_t *bad)
+{
+	static uint8_t value[1035];
+	static uint8_t buf[1100];
+	static const uint8_t payload[] = "payload";
+	struct coap_packet cpkt;
+
+	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, COAP_TYPE_CON, 0,
+				    NULL, code, 0x1234));
+	zassert_ok(coap_packet_append_option(&cpkt, option, value, len));
+	zassert_ok(coap_packet_append_payload_marker(&cpkt));
+	zassert_ok(coap_packet_append_payload(&cpkt, payload, sizeof(payload)));
+
+	return coap_check_unsupported_critical_options(&cpkt, bad);
+}
+
+/* RFC 7252, section 5.4.3: an option of a request with a length outside the
+ * defined range is treated like an unrecognized option.
+ */
+ZTEST(coap, test_critical_option_length)
+{
+	static const struct {
+		uint16_t option;
+		uint16_t min_len;
+		uint16_t max_len;
+	} options[] = {
+		{ COAP_OPTION_IF_MATCH, 0U, 8U },
+		{ COAP_OPTION_URI_HOST, 1U, 255U },
+		{ COAP_OPTION_IF_NONE_MATCH, 0U, 0U },
+		{ COAP_OPTION_URI_PORT, 0U, 2U },
+		{ COAP_OPTION_URI_PATH, 0U, 255U },
+		{ COAP_OPTION_URI_QUERY, 0U, 255U },
+		{ COAP_OPTION_ACCEPT, 0U, 2U },
+		{ COAP_OPTION_BLOCK2, 0U, 3U },
+		{ COAP_OPTION_BLOCK1, 0U, 3U },
+		{ COAP_OPTION_PROXY_URI, 1U, 1034U },
+		{ COAP_OPTION_PROXY_SCHEME, 1U, 255U },
+	};
+
+	ARRAY_FOR_EACH(options, i) {
+		uint16_t option = options[i].option;
+		uint16_t bad = 0U;
+
+		zexpect_ok(check_critical_option(COAP_METHOD_GET, option, options[i].min_len, &bad),
+			   "option %u with the shortest length rejected", option);
+		zexpect_ok(check_critical_option(COAP_METHOD_GET, option, options[i].max_len, &bad),
+			   "option %u with the longest length rejected", option);
+
+		zexpect_equal(check_critical_option(COAP_METHOD_GET, option,
+						    options[i].max_len + 1U, &bad),
+			      -ENOTSUP, "too long option %u accepted", option);
+		zexpect_equal(bad, option, "wrong option reported for %u", option);
+
+		/* The rule covers requests only. */
+		zexpect_ok(check_critical_option(COAP_RESPONSE_CODE_CONTENT, option,
+						 options[i].max_len + 1U, &bad),
+			   "too long option %u rejected in a response", option);
+
+		if (options[i].min_len > 0U) {
+			bad = 0U;
+			zexpect_equal(check_critical_option(COAP_METHOD_GET, option,
+							    options[i].min_len - 1U, &bad),
+				      -ENOTSUP, "too short option %u accepted", option);
+			zexpect_equal(bad, option, "wrong option reported for %u", option);
+		}
+	}
+}
+
+/* Options before the offending one do not hide it, whatever their length and
+ * class.
+ */
+ZTEST(coap, test_critical_option_length_after_other_options)
+{
+	static const uint8_t host[] = "a-host-name-longer-than-twelve-bytes";
+	static const uint8_t etag[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09 };
+	static const uint8_t accept[] = { 0x00, 0x00, 0x00 };
+	struct coap_packet cpkt;
+	uint8_t buf[COAP_BUF_SIZE];
+	uint16_t bad = 0U;
+
+	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, COAP_TYPE_CON, 0,
+				    NULL, COAP_METHOD_GET, 0x1234));
+	zassert_ok(coap_packet_append_option(&cpkt, COAP_OPTION_URI_HOST, host,
+					     sizeof(host) - 1U));
+	/* An elective option is not checked, even with a length out of range. */
+	zassert_ok(coap_packet_append_option(&cpkt, COAP_OPTION_ETAG, etag, sizeof(etag)));
+	zassert_ok(coap_packet_append_option(&cpkt, COAP_OPTION_URI_PATH, "test", 4));
+
+	zassert_ok(coap_check_unsupported_critical_options(&cpkt, &bad));
+
+	zassert_ok(coap_packet_append_option(&cpkt, COAP_OPTION_ACCEPT, accept, sizeof(accept)));
+
+	zassert_equal(coap_check_unsupported_critical_options(&cpkt, &bad), -ENOTSUP);
+	zassert_equal(bad, COAP_OPTION_ACCEPT);
+}
+
 ZTEST_SUITE(coap, NULL, NULL, NULL, NULL, NULL);
