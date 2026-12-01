@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 ecom GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - mux
+  harness: ztest
+tests:
+  drivers.mux.gpio.enable_gpios_in_state:
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
