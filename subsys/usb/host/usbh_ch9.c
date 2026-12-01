@@ -295,8 +295,16 @@ int usbh_req_clear_sfs_halt(struct usb_device *const udev, const uint8_t ep)
 	const uint8_t bRequest = USB_SREQ_CLEAR_FEATURE;
 	const uint16_t wValue = USB_SFS_ENDPOINT_HALT;
 	const uint16_t wIndex = ep;
+	struct usbh_context *const uhs_ctx = udev->ctx;
+	int ret;
 
-	return usbh_req_setup(udev,
-			      bmRequestType, bRequest, wValue, wIndex, 0,
-			      NULL);
+	ret = usbh_req_setup(udev,
+			     bmRequestType, bRequest, wValue, wIndex, 0,
+			     NULL);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* The device resets the data toggle of a cleared endpoint */
+	return uhc_ep_reset(uhs_ctx->dev, udev, ep);
 }
