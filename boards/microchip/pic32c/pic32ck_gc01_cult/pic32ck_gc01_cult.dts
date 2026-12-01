@@ -24,7 +24,6 @@
 		zephyr,code-partition = &slot0_partition;
 		zephyr,console = &sercom5;
 		zephyr,shell-uart = &sercom5;
-		zephyr,canbus = &can0;
 		zephyr,entropy = &trng;
 		zephyr,sdhc = &sdhc0;
 	};
@@ -321,12 +320,6 @@
 		compatible = "microchip,pic32ck-sg-gc-gclkperiph";
 		#clock-cells = <1>;
 
-		can0 {
-			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_CAN0>;
-			gclkperiph-src = "gclk0";
-			gclkperiph-en = <1>;
-		};
-
 		usb0 {
 			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_USB>;
 			gclkperiph-src = "gclk2";
@@ -467,12 +460,6 @@
 			};
 		};
 	};
-};
-
-&can0 {
-	pinctrl-0 = <&can0_default>;
-	pinctrl-names = "default";
-	status = "okay";
 };
 
 &sercom2 {

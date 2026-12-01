@@ -51,13 +51,6 @@
 		};
 	};
 
-	can0_default: can0_default {
-		group1 {
-			pinmux = <PB16H_CAN0_TX>,
-				 <PB17H_CAN0_RX>;
-		};
-	};
-
 	sercom2_spi_ext1: sercom2_spi_ext1 {
 		group1 {
 			pinmux = <PC15C_SERCOM2_PAD0>,
