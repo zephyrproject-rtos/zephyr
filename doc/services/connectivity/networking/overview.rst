@@ -217,6 +217,10 @@ The protocol name links to its documentation, when there is one.
      - :rfc:`1350`
      - client
      - :zephyr:code-sample:`tftp-client`
+   * - :ref:`TURN <turn_interface>`
+     - :rfc:`8656`
+     - client (allocation only)
+     -
    * - :ref:`WebSocket <websocket_interface>`
      - :rfc:`6455`
      - client, HTTP server upgrade
