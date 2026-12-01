@@ -76,6 +76,16 @@ tests:
       - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
       - CONFIG_DYNAMIC_THREAD_ALLOC=y
       - CONFIG_USERSPACE=n
+  kernel.threads.dynamic_thread.stack.pool.alloc.no_user.hw_stack_protection:
+    # With a stack guard, the thread-writable area does not start at the
+    # stack object. test_dynamic_thread_stack_free_in_use covers that case.
+    filter: CONFIG_ARCH_HAS_STACK_PROTECTION
+    extra_configs:
+      - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
+      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
+      - CONFIG_DYNAMIC_THREAD_ALLOC=y
+      - CONFIG_USERSPACE=n
+      - CONFIG_HW_STACK_PROTECTION=y
   kernel.threads.dynamic_thread.stack.pool.alloc.user:
     tags: userspace
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
