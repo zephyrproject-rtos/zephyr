@@ -39,7 +39,7 @@ static int cmd_read(const struct shell *sh, size_t argc, char **argv)
 	const struct device *dev;
 	unsigned long addr;
 	uint32_t val;
-	int ret;
+	int ret = 0;
 
 	dev = shell_device_get_binding(argv[1]);
 	if (!device_is_ready(dev)) {
@@ -67,7 +67,7 @@ static int cmd_write(const struct shell *sh, size_t argc, char **argv)
 {
 	const struct device *dev;
 	unsigned long addr, val;
-	int ret;
+	int ret = 0;
 
 	dev = shell_device_get_binding(argv[1]);
 	if (!device_is_ready(dev)) {
