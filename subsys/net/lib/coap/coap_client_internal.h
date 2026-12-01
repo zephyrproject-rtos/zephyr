@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include <zephyr/net/coap.h>
+#include <zephyr/sys/util.h>
 
 /**
  * @brief Verify ETag consistency across the blocks of a block-wise response
@@ -71,6 +72,31 @@ static inline int coap_client_check_etag(const struct coap_packet *response, boo
 	}
 
 	return 0;
+}
+
+/**
+ * @brief Find a critical option of a response that the client does not recognize
+ *
+ * @rfc{7252,section-5.4.1} requires a response with an unrecognized critical
+ * option to be rejected. An option that is not defined for responses is
+ * treated like an unrecognized one (@rfc{7252,section-5.4}), which leaves the
+ * Block options as the critical ones a response may carry.
+ *
+ * @param response Response packet to check.
+ * @param opt Number of the first unrecognized critical option found.
+ *
+ * @retval true Unrecognized critical option found, or options not parsed.
+ * @retval false No unrecognized critical option found.
+ */
+static inline bool coap_client_find_unrecognized_option(const struct coap_packet *response,
+							uint16_t *opt)
+{
+	static const uint16_t recognized[] = { COAP_OPTION_BLOCK2, COAP_OPTION_BLOCK1 };
+
+	*opt = 0U;
+
+	return coap_find_unrecognized_critical_option(response, recognized,
+						      ARRAY_SIZE(recognized), opt) != 0;
 }
 
 #endif /* ZEPHYR_SUBSYS_NET_LIB_COAP_CLIENT_INTERNAL_H_ */

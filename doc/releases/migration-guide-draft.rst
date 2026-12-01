@@ -875,10 +875,11 @@ Networking
   :c:func:`zsock_poll` call takes a second entry for each listing, which can leave no entry for a
   later descriptor, and the call then fails with ``ENOMEM``.
 
-* The CoAP client now rejects a response that carries a critical option other than Block1 and
-  Block2, as :rfc:`7252` requires for unrecognized critical options. The request, or the
-  observation, ends and its callback is called with ``-EBADMSG``. Applications that handled such
-  an option of a response in their callback no longer receive the response.
+* The CoAP client and the CoAP over TCP client now reject a response that carries a critical option
+  other than Block1 and Block2, as :rfc:`7252` requires for unrecognized critical options. The
+  request ends and its callback is called with ``-EBADMSG``; with the CoAP client, so does an
+  observation. Applications that handled such an option of a response in their callback no longer
+  receive the response.
 
 * Network interface driver APIs are now device API classes. Out-of-tree network drivers must define
   their API instances with :c:macro:`DEVICE_API` and use the renamed structs:

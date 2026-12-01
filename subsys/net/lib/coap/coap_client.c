@@ -1340,17 +1340,11 @@ static bool select_reply_addr(const struct coap_client_internal_request *interna
 	return true;
 }
 
-/* RFC 7252, section 5.4: an option that is not defined for responses is
- * treated like an unrecognized one, which leaves the Block options as the
- * critical ones a response may carry.
- */
 static bool has_unrecognized_critical_option(const struct coap_packet *response)
 {
-	static const uint16_t recognized[] = { COAP_OPTION_BLOCK2, COAP_OPTION_BLOCK1 };
-	uint16_t opt = 0U;
+	uint16_t opt;
 
-	if (coap_find_unrecognized_critical_option(response, recognized, ARRAY_SIZE(recognized),
-						   &opt) == 0) {
+	if (!coap_client_find_unrecognized_option(response, &opt)) {
 		return false;
 	}
 

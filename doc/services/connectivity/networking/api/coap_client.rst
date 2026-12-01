@@ -87,6 +87,9 @@ answered with a Reset, which removes the observation at the server. A rejected r
 multicast request is dropped without calling the callback, and the request keeps collecting the
 responses of the other servers until its timeout.
 
+The CoAP over TCP client has no Reset to send, so there an observation continues: every rejected
+notification is reported with ``-EBADMSG``, and later notifications are delivered as usual.
+
 The following is an example of a very simple response handling function:
 
 .. code-block:: c
