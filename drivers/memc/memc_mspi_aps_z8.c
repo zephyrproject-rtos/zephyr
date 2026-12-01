@@ -639,7 +639,8 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		.io_mode            = MSPI_IO_MODE_OCTAL,                                         \
 		.data_rate          = MSPI_DATA_RATE_S_D_D,                                       \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
-		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
+		.endian             = DT_INST_ENUM_IDX_OR(n, mspi_endian,                         \
+							  MSPI_XFER_LITTLE_ENDIAN),               \
 		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = DT_INST_PROP(n, mspi_dqs_enable),                           \
 		.rx_dummy           = MEMC_MSPI_APS_Z8_RX_DUMMY_DEFAULT,                          \
