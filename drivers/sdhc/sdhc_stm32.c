@@ -1787,8 +1787,10 @@ static int sdhc_stm32_request(const struct device *dev, struct sdhc_command *cmd
 		 * Do not report timeout errors for CMD8 (SEND_IF_COND).
 		 * A response timeout here is expected if the card is legacy (SDSC)
 		 * and does not support CMD8, so this should not be treated as an error.
+		 * An unsupported command sets no error code; it is logged above.
 		 */
-		if (!((cmd->opcode == SD_SEND_IF_COND) && (data == NULL) &&
+		if ((res != -ENOTSUP) &&
+		    !((cmd->opcode == SD_SEND_IF_COND) && (data == NULL) &&
 		      (dev_data->error_code == SDMMC_ERROR_CMD_RSP_TIMEOUT))) {
 			sdhc_stm32_log_err_type(dev_data);
 		}
