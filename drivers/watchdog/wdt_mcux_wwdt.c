@@ -37,13 +37,18 @@ struct mcux_wwdt_config {
 	unsigned int irq;
 };
 
+enum mcux_wwdt_state {
+	MCUX_WWDT_IDLE,
+	MCUX_WWDT_INSTALLED,
+	MCUX_WWDT_RUNNING,
+	MCUX_WWDT_DISABLED
+};
+
 struct mcux_wwdt_data {
 	wdt_callback_t callback;
 	wwdt_config_t wwdt_config;
-	bool timeout_valid;
+	enum mcux_wwdt_state state;
 	bool active_before_sleep;
-	bool started;
-	bool disabled;
 };
 
 #if MCUX_WWDT_HAS_CLOCK_HALT
@@ -149,23 +154,23 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 	struct mcux_wwdt_data *data = dev->data;
 	WWDT_Type *base = config->base;
 
-	if (data->started) {
+	if (data->state == MCUX_WWDT_RUNNING) {
 		LOG_ERR("Cannot set up watchdog: already started");
 		return -EBUSY;
 	}
 
-	if (data->disabled) {
+	if (data->state == MCUX_WWDT_DISABLED) {
 		LOG_ERR("Cannot restart a disabled watchdog");
 		return -ENOTSUP;
 	}
 
-	if (!data->timeout_valid) {
+	if (data->state != MCUX_WWDT_INSTALLED) {
 		LOG_ERR("No valid timeouts installed");
 		return -EINVAL;
 	}
 
 	WWDT_Init(base, &data->wwdt_config);
-	data->started = true;
+	data->state = MCUX_WWDT_RUNNING;
 	LOG_DBG("Setup the watchdog");
 	return 0;
 }
@@ -176,7 +181,7 @@ static int mcux_wwdt_disable(const struct device *dev)
 
 	struct mcux_wwdt_data *data = dev->data;
 
-	if (!data->started) {
+	if (data->state != MCUX_WWDT_RUNNING) {
 		LOG_ERR("Cannot disable watchdog: not started");
 		return -EFAULT;
 	}
@@ -199,11 +204,9 @@ static int mcux_wwdt_disable(const struct device *dev)
 	}
 
 	/* Disabled instances cannot restart; keep their IRQ disabled. */
-	data->disabled = true;
-	data->timeout_valid = false;
+	data->state = MCUX_WWDT_DISABLED;
 	data->callback = NULL;
 	data->active_before_sleep = false;
-	data->started = false;
 	irq_unlock(key);
 	LOG_DBG("Disabled the watchdog");
 
@@ -230,12 +233,17 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 	uint32_t clock_freq;
 	int ret;
 
-	if (data->disabled) {
+	if (data->state == MCUX_WWDT_DISABLED) {
 		LOG_ERR("Cannot restart a disabled watchdog");
 		return -ENOTSUP;
 	}
 
-	if (data->timeout_valid) {
+	if (data->state == MCUX_WWDT_RUNNING) {
+		LOG_ERR("Cannot install timeout: already started");
+		return -EBUSY;
+	}
+
+	if (data->state == MCUX_WWDT_INSTALLED) {
 		LOG_ERR("No more timeouts can be installed");
 		return -ENOMEM;
 	}
@@ -302,7 +310,7 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 
 	data->callback = cfg->callback;
 
-	data->timeout_valid = true;
+	data->state = MCUX_WWDT_INSTALLED;
 	LOG_DBG("Installed timeout (timeoutValue = %d)",
 		data->wwdt_config.timeoutValue);
 
@@ -339,7 +347,7 @@ static void mcux_wwdt_isr(const struct device *dev)
 	flags = WWDT_GetStatusFlags(base);
 	WWDT_ClearStatusFlags(base, flags);
 
-	if (!data->started) {
+	if (data->state != MCUX_WWDT_RUNNING) {
 		return;
 	}
 
@@ -373,10 +381,13 @@ static int mcux_wwdt_driver_pm_action(const struct device *dev,
 	case PM_DEVICE_ACTION_SUSPEND:
 		break;
 	case PM_DEVICE_ACTION_TURN_OFF:
-		data->started = false;
-		if (data->disabled) {
+		if (data->state == MCUX_WWDT_DISABLED) {
 			data->active_before_sleep = false;
 			break;
+		}
+
+		if (data->state == MCUX_WWDT_RUNNING) {
+			data->state = MCUX_WWDT_INSTALLED;
 		}
 		if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
 			data->active_before_sleep = true;
