@@ -506,20 +506,25 @@ static int hapd_config_chan_center_seg0(struct hostapd_iface *iface,
 		}
 	}
 
-	if (!hostapd_cli_cmd_v("set vht_oper_chwidth %d", oper_chwidth)) {
-		goto out;
+	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_11AC)) {
+		if (!hostapd_cli_cmd_v("set vht_oper_chwidth %d", oper_chwidth)) {
+			goto out;
+		}
+		if (!hostapd_cli_cmd_v("set vht_oper_centr_freq_seg0_idx %d",
+				     center_freq_seg0_idx)) {
+			goto out;
+		}
 	}
-	if (!hostapd_cli_cmd_v("set vht_oper_centr_freq_seg0_idx %d", center_freq_seg0_idx)) {
-		goto out;
+
+	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_11AX)) {
+		if (!hostapd_cli_cmd_v("set he_oper_chwidth %d", oper_chwidth)) {
+			goto out;
+		}
+		if (!hostapd_cli_cmd_v("set he_oper_centr_freq_seg0_idx %d",
+				     center_freq_seg0_idx)) {
+			goto out;
+		}
 	}
-#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_11AX
-	if (!hostapd_cli_cmd_v("set he_oper_chwidth %d", oper_chwidth)) {
-		goto out;
-	}
-	if (!hostapd_cli_cmd_v("set he_oper_centr_freq_seg0_idx %d", center_freq_seg0_idx)) {
-		goto out;
-	}
-#endif
 
 	return ret;
 out:
