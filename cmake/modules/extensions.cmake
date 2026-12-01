@@ -7259,8 +7259,11 @@ function(add_llext_target target_name)
       # lld does not group sections by type in -r mode; an explicit grouping
       # script is required to prevent section interleaving that would cause
       # the LLEXT loader to see overlapping file-offset regions.
+      # -fuse-ld=lld and -nostdlib keep the compiler driver from picking
+      # its default linker and adding C library startup files or scripts.
       target_link_options(${llext_lib_target} PRIVATE
         $<TARGET_PROPERTY:linker,partial_linking>
+        -fuse-ld=lld -nostdlib
         -T ${ZEPHYR_BASE}/cmake/linker/llext_relocatable.ld)
     else()
       # GNU ld naturally groups sections by type; no grouping script is needed.
