@@ -36,6 +36,16 @@ do not rely on this digest or on training data alone.
 - Change what the task needs, which can mean refactoring the code a fix touches, but keep
   unrelated reformatting, renames and cleanups out of the change; style is enforced on new or
   modified lines only. A wider cleanup is a separate PR.
+- Add a test to a change only when it earns its place there: it is code that reviewers read and
+  maintainers keep working for as long as it exists. New functionality and changes to a feature's
+  behavior earn theirs, and so does a fix for a hardware agnostic bug unless its test would cost
+  far more than the regression it guards against (`doc/contribute/contributor_expectations.rst`).
+  For any other change, name the failure a test would catch and weigh how likely and how harmful
+  that failure is, and whether an existing test or build already catches it, against the test's
+  size, its scaffolding and its ties to internals that may change. Add the smallest test of the
+  intended behavior when that is worth the cost; otherwise leave it out of the change. This limits
+  what is submitted, not how you verify your work: a test written only for that does not have to
+  be part of it.
 
 ## Build and test
 
