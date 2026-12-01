@@ -106,7 +106,7 @@ const cy_stc_mpc_regions_t m33s_mpc_regions[] = {
 	{
 		.base = (MPC_Type *)RRAMC0_MPC0,
 		.offset = 0x00011000,
-		.size = 0x0004A000,
+		.size = 0x00052000,
 	},
 	{
 		.base = (MPC_Type *)SMIF0_CACHE_BLOCK_CACHEBLK_AHB_MPC0,
@@ -169,11 +169,6 @@ const cy_stc_mpc_regions_t m55_mpc_regions[] = {
 const cy_stc_mpc_regions_t m33nsc_mpc_regions[] = {0};
 
 const cy_stc_mpc_regions_t m33_m55_mpc_regions[] = {
-	{
-		.base = (MPC_Type *)RRAMC0_MPC0,
-		.offset = 0x0005B000,
-		.size = 0x00008000,
-	},
 	{
 		.base = (MPC_Type *)SOCMEM_SRAM_MPC0,
 		.offset = 0x00040000,
