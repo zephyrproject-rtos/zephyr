@@ -185,11 +185,19 @@ static int init_error_response_packet(struct coap_packet *response,
 	return coap_packet_init(response, buf, buf_len, COAP_VERSION_1, type, tkl, token, code, id);
 }
 
+/* Send an error response. It is protected with ctx, or sent as a plain CoAP
+ * message if ctx is NULL.
+ */
 static int send_error_response(const struct coap_service *service,
 			       const struct coap_packet *request, uint8_t code,
 			       const struct net_sockaddr *client_addr,
-			       net_socklen_t client_addr_len, uint8_t *buf, size_t buf_len)
+			       net_socklen_t client_addr_len, uint8_t *buf, size_t buf_len,
+			       struct coap_oscore_context *ctx)
 {
+	struct coap_oscore_protect_params oscore_params = {
+		.mode = (ctx != NULL) ? OSCORE_PROTECT_FORCE : OSCORE_PROTECT_SKIP,
+		.ctx = ctx,
+	};
 	struct coap_packet response;
 	int ret;
 
@@ -198,10 +206,6 @@ static int send_error_response(const struct coap_service *service,
 		return ret;
 	}
 
-	struct coap_oscore_protect_params oscore_params = {
-		.mode = OSCORE_PROTECT_SKIP,
-		.ctx = NULL,
-	};
 	return coap_service_send_internal(service, &response, client_addr, client_addr_len, NULL,
 					  &oscore_params);
 }
@@ -593,7 +597,8 @@ static int coap_server_process(int sock_fd)
 		 */
 		LOG_WRN("OSCORE request on non-OSCORE service %s, rejecting", service->name);
 		(void)send_error_response(service, &request, COAP_RESPONSE_CODE_BAD_OPTION,
-					  net_sad(&client_addr), client_addr_len, buf, sizeof(buf));
+					  net_sad(&client_addr), client_addr_len, buf, sizeof(buf),
+					  NULL);
 		ret = -ENOTSUP;
 		goto unlock;
 	}
@@ -621,7 +626,7 @@ static int coap_server_process(int sock_fd)
 				 */
 				(void)send_error_response(service, &request, error_code,
 							  net_sad(&client_addr), client_addr_len,
-							  buf, sizeof(buf));
+							  buf, sizeof(buf), NULL);
 			}
 			goto unlock;
 		}
@@ -636,6 +641,25 @@ static int coap_server_process(int sock_fd)
 		}
 
 		LOG_DBG("OSCORE request verified and decrypted");
+
+		/* The options of the inner message are only visible now. */
+		ret = coap_check_unsupported_critical_options(&request, &unsupported_opt);
+		if (ret == -ENOTSUP) {
+			LOG_WRN("Unsupported critical option %u in OSCORE request",
+				unsupported_opt);
+
+			if (coap_header_get_type(&request) == COAP_TYPE_CON) {
+				/* RFC 8613 Section 8.2: an error from processing a
+				 * verified request is sent as a protected response.
+				 */
+				(void)send_error_response(service, &request,
+							  COAP_RESPONSE_CODE_BAD_OPTION,
+							  net_sad(&client_addr), client_addr_len,
+							  buf, sizeof(buf), oscore_ctx);
+			}
+
+			goto unlock;
+		}
 
 		/* RFC 8613 Section 8.3: Track OSCORE exchanges to protect responses */
 		uint8_t token[COAP_TOKEN_MAX_LEN];
@@ -655,7 +679,7 @@ static int coap_server_process(int sock_fd)
 						service, &request,
 						COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
 						net_sad(&client_addr), client_addr_len, buf,
-						sizeof(buf));
+						sizeof(buf), NULL);
 					ret = -ENOMEM;
 					goto unlock;
 				}
@@ -672,7 +696,8 @@ static int coap_server_process(int sock_fd)
 	} else if (service->oscore_required && !is_empty_ack_or_reset(&request)) {
 		LOG_WRN("Service requires OSCORE but request is not protected");
 		(void)send_error_response(service, &request, COAP_RESPONSE_CODE_UNAUTHORIZED,
-					  net_sad(&client_addr), client_addr_len, buf, sizeof(buf));
+					  net_sad(&client_addr), client_addr_len, buf, sizeof(buf),
+					  NULL);
 		ret = -EACCES;
 		goto unlock;
 	}
