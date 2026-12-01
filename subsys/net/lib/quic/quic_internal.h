@@ -1010,7 +1010,7 @@ struct quic_endpoint {
 
 	/** Handshake timeout tracking */
 	struct {
-		/** Time when endpoint was created / handshake started */
+		/** Time when the handshake started */
 		int64_t start_time;
 
 		/** Maximum time allowed for handshake completion (milliseconds) */
@@ -1018,6 +1018,11 @@ struct quic_endpoint {
 
 		/** Flag indicating handshake is complete */
 		bool completed;
+
+		/** Flag indicating the handshake has started, and start_time
+		 * with it
+		 */
+		bool started;
 
 		/** Semaphore to wait for handshake completion */
 		struct k_sem sem;
@@ -1810,6 +1815,8 @@ void quic_release_orphan_client_endpoints(const struct net_sockaddr *remote_addr
 struct quic_endpoint *quic_test_endpoint_alloc(void);
 void quic_test_endpoint_unref(struct quic_endpoint *ep);
 void quic_test_check_idle_timeouts(void);
+void quic_test_stop_idle_timeout_checker(void);
+bool quic_test_idle_timeout_checker_is_pending(void);
 void quic_test_receive_data(int sock, struct quic_endpoint *ep_hint);
 void quic_readvertise_flow_control(struct quic_endpoint *ep);
 
