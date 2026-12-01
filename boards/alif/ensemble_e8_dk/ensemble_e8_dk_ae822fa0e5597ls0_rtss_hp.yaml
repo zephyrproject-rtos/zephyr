@@ -14,5 +14,6 @@ supported:
   - gpio
   - i2c
   - i3c
+  - memc
   - mspi
   - spi

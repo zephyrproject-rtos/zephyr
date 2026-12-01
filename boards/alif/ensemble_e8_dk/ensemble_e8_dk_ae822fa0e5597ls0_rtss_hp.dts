@@ -41,6 +41,18 @@ slot1_partition: &rtss_hp_slot1_partition {};
 	status = "okay";
 };
 
+&ospi0 {
+	status = "okay";
+};
+
+&ospi_psram {
+	status = "okay";
+};
+
+&psram {
+	status = "okay";
+};
+
 &ospi1 {
 	status = "okay";
 };
