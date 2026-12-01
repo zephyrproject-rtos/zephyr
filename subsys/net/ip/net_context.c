@@ -2286,6 +2286,44 @@ static int get_context_timestamping(struct net_context *context,
 #endif
 }
 
+static struct net_if *get_bound_addr_iface(struct net_context *context,
+					   net_sa_family_t family);
+
+/* The interface whose MTU applies to the context when it is not bound to an
+ * interface. Without a remote address, that is the interface of the bound
+ * local address, the one packets are sent through.
+ */
+static struct net_if *get_mtu_iface(struct net_context *context, net_sa_family_t family)
+{
+	struct net_if *iface = NULL;
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
+		const struct net_in6_addr *remote = &net_sin6(&context->remote)->sin6_addr;
+
+		if (net_ipv6_is_addr_unspecified(remote)) {
+			iface = get_bound_addr_iface(context, family);
+		}
+
+		if (iface == NULL) {
+			iface = net_if_ipv6_select_src_iface(remote);
+		}
+	} else if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+		const struct net_in_addr *remote = &net_sin(&context->remote)->sin_addr;
+
+		if (net_ipv4_is_addr_unspecified(remote)) {
+			iface = get_bound_addr_iface(context, family);
+		}
+
+		if (iface == NULL) {
+			iface = net_if_ipv4_select_src_iface(remote);
+		}
+	} else {
+		/* No other family has an interface MTU here. */
+	}
+
+	return iface;
+}
+
 static int get_context_mtu(struct net_context *context,
 			   void *value, uint32_t *len)
 {
@@ -2305,16 +2343,12 @@ static int get_context_mtu(struct net_context *context,
 
 		mtu = net_if_get_mtu(iface);
 	} else {
-		if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
-			iface = net_if_ipv6_select_src_iface(
-				&net_sin6(&context->remote)->sin6_addr);
-		} else if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
-			iface = net_if_ipv4_select_src_iface(
-				&net_sin(&context->remote)->sin_addr);
-		} else {
+		if ((!IS_ENABLED(CONFIG_NET_IPV6) || family != NET_AF_INET6) &&
+		    (!IS_ENABLED(CONFIG_NET_IPV4) || family != NET_AF_INET)) {
 			return -EAFNOSUPPORT;
 		}
 
+		iface = get_mtu_iface(context, family);
 		mtu = net_if_get_mtu(iface);
 	}
 
@@ -5544,15 +5578,10 @@ static int set_context_ipv6_mtu(struct net_context *context,
 
 	if (net_context_is_bound_to_iface(context)) {
 		iface = net_context_get_iface(context);
+	} else if (net_context_get_family(context) == NET_AF_INET6) {
+		iface = get_mtu_iface(context, NET_AF_INET6);
 	} else {
-		net_sa_family_t family = net_context_get_family(context);
-
-		if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
-			iface = net_if_ipv6_select_src_iface(
-				&net_sin6(&context->remote)->sin6_addr);
-		} else {
-			return -EAFNOSUPPORT;
-		}
+		return -EAFNOSUPPORT;
 	}
 
 	net_if_set_mtu(iface, (uint16_t)mtu);
