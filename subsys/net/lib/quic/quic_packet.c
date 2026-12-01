@@ -228,6 +228,35 @@ static int quic_check_not_send_only(struct quic_endpoint *ep, uint64_t stream_id
 	return -EPROTO;
 }
 
+/* A frame for a stream of the peer with an ID beyond the stream limit we
+ * advertised is a connection error of type STREAM_LIMIT_ERROR (RFC 9000
+ * ch. 4.6). The limit only grows, so no stream with such an ID can exist,
+ * and the check needs no lookup.
+ */
+static int quic_check_stream_limit(struct quic_endpoint *ep, uint64_t stream_id,
+				   const char *frame_name)
+{
+	bool is_bidi = (stream_id & 2U) == 0U;
+	uint64_t limit;
+
+	/* Our own streams count against the limit of the peer */
+	if (((stream_id & 1U) != 0U) == ep->is_server) {
+		return 0;
+	}
+
+	limit = is_bidi ? ep->rx_sl.max_bidi : ep->rx_sl.max_uni;
+	if ((stream_id >> 2) < limit) {
+		return 0;
+	}
+
+	NET_DBG("[EP:%p/%d] %s for stream %" PRIu64 " beyond our %s limit %" PRIu64,
+		ep, quic_get_by_ep(ep), frame_name, stream_id, is_bidi ? "bidi" : "uni", limit);
+	quic_endpoint_send_connection_close(ep, QUIC_ERROR_STREAM_LIMIT_ERROR,
+					    "stream limit exceeded");
+
+	return -EPROTO;
+}
+
 /*
  * Handle STREAM frame (frame types 0x08 - 0x0f)
  *
@@ -576,6 +605,11 @@ static int handle_reset_stream_frame(struct quic_endpoint *ep,
 		return ret;
 	}
 
+	ret = quic_check_stream_limit(ep, stream_id, "RESET_STREAM");
+	if (ret < 0) {
+		return ret;
+	}
+
 	/*
 	 * Wake any thread blocked in quic_stream_recv() so it gets
 	 * -ECONNRESET rather than blocking forever. Also mark the stream's
@@ -727,6 +761,11 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 		quic_endpoint_send_connection_close(ep, QUIC_ERROR_STREAM_STATE_ERROR,
 						    "STOP_SENDING for a receive-only stream");
 		return -EPROTO;
+	}
+
+	ret = quic_check_stream_limit(ep, stream_id, "STOP_SENDING");
+	if (ret < 0) {
+		return ret;
 	}
 
 	/*
@@ -943,6 +982,11 @@ static int handle_max_stream_data_frame(struct quic_endpoint *ep,
 		quic_endpoint_send_connection_close(ep, QUIC_ERROR_STREAM_STATE_ERROR,
 						    "MAX_STREAM_DATA for a receive-only stream");
 		return -EPROTO;
+	}
+
+	ret = quic_check_stream_limit(ep, stream_id, "MAX_STREAM_DATA");
+	if (ret < 0) {
+		return ret;
 	}
 
 	/* Find the stream and update its TX flow control */
@@ -1218,6 +1262,11 @@ static int handle_stream_data_blocked_frame(struct quic_endpoint *ep,
 		ep, quic_get_by_ep(ep), stream_id, max_stream_data);
 
 	ret = quic_check_not_send_only(ep, stream_id, "STREAM_DATA_BLOCKED");
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = quic_check_stream_limit(ep, stream_id, "STREAM_DATA_BLOCKED");
 	if (ret < 0) {
 		return ret;
 	}
