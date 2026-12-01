@@ -131,6 +131,7 @@ enum ep_op {
 	EP_OP_TEST, /* Verify endpoint descriptor */
 	EP_OP_UP,   /* Enable endpoint and update endpoint pointers */
 	EP_OP_DOWN, /* Disable endpoint and update endpoint pointers */
+	EP_OP_RESET, /* Reset endpoint data toggle */
 };
 
 static void assign_ep(struct usb_device *const udev, const uint8_t ep,
@@ -197,6 +198,8 @@ static int handle_ep_op(struct usb_device *const udev,
 
 		assign_ep(udev, ep, NULL);
 		break;
+	case EP_OP_RESET:
+		return uhc_ep_reset(uhs_ctx->dev, udev, ep);
 	}
 
 	return 0;
@@ -346,7 +349,13 @@ int usbh_device_interface_set(struct usb_device *const udev,
 	cur_alt = udev->ifaces[iface].alternate;
 	LOG_INF("Set Interfaces %u, alternate %d -> %u", iface, cur_alt, alt);
 	if (alt == cur_alt) {
+		/* The device resets the data toggles of the alternate endpoints */
 		LOG_DBG("Already active interface alternate");
+		err = device_interface_modify(udev, EP_OP_RESET, iface, alt);
+		if (err) {
+			LOG_ERR("Failed to reset interface %u alternate %u", iface, alt);
+		}
+
 		goto error;
 	}
 
