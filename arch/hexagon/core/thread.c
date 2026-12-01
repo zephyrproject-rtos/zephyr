@@ -52,7 +52,7 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack, char *sta
 	thread->arch.priv_level = 0;
 	thread->arch.trap0_active = 0;
 
-	if ((thread->base.user_options & K_USER) != 0) {
+	if (k_thread_is_user_thread(thread)) {
 		thread->arch.user_entry = entry;
 		thread->arch.user_p1 = p1;
 		thread->arch.user_p2 = p2;
