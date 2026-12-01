@@ -249,7 +249,11 @@ static int mpipe_tee_set_property(struct mpipe_object *obj, uint32_t id, const v
 		}
 
 		while (tee->src_pads_num < requested) {
-			mpipe_tee_add_src_pad(tee);
+			int ret = mpipe_tee_add_src_pad(tee);
+
+			if (ret != 0) {
+				return ret;
+			}
 		}
 
 		return 0;
@@ -287,7 +291,10 @@ int mpipe_tee_init(struct mpipe_tee *tee, uint8_t id)
 	/* Initialize the default source pads */
 	tee->src_pads_num = 0;
 	while (tee->src_pads_num < DEFAULT_SRC_PADS_NUM) {
-		mpipe_tee_add_src_pad(tee);
+		ret = mpipe_tee_add_src_pad(tee);
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	return 0;
