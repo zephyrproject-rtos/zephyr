@@ -36,22 +36,29 @@
  *
  * SP-44  Saved SAR special register
  *
- * SP-48  Saved LBEG special register (if loops enabled)
- * SP-52  Saved LEND special register (if loops enabled)
- * SP-56  Saved LCOUNT special register (if loops enabled)
+ * - Saved LBEG special register (if loops enabled)
+ * - Saved LEND special register (if loops enabled)
+ * - Saved LCOUNT special register (if loops enabled)
  *
- * SP-60  Saved SCOMPARE special register (if S32C1I enabled)
+ * - Saved EXCVADDR special register
+ * - Saved EXCCAUSE special register
  *
- * SP-64  Saved BR special register (if booleans enabled)
+ * - Saved BR special register (if booleans enabled)
  *
- * SP-68  Saved EXCCAUSE special register
+ * - Saved SCOMPARE special register (if S32C1I enabled)
  *
- * SP-72  Saved THREADPTR special register (if processor has thread pointer)
+ * - Saved THREADPTR special register (if processor has thread pointer)
  *
- *       (The above fixed-size region is known as the "base save area" in the
- *        code below)
+ * - Coprocessor save area (if CONFIG_XTENSA_EAGER_CP_SHARING enabled)
  *
  * - 18 FPU registers (if FPU is present and CONFIG_FPU_SHARING enabled)
+ *
+ * - Padding to keep the frame size a multiple of 16 bytes
+ *
+ *       (The above fixed-size region is known as the "base save area" in the
+ *        code below.  The variable-size parts are at its low end, so the
+ *        fields from SP-4 to SP-44 are at fixed offsets from the
+ *        interrupted stack pointer in every configuration.)
  *
  * - Saved A7 \
  * - Saved A6 |
@@ -68,8 +75,8 @@
  * - Saved A13 +- If not in-use by another frame
  * - Saved A12 /
  *
- * - Saved intermediate stack pointer (points to low word of base save
- *   area, i.e. the saved LCOUNT or SAR).  The pointer to this value
+ * - Saved intermediate stack pointer (points to the low end of the base
+ *   save area).  The pointer to this value
  *   (i.e. the final stack pointer) is stored externally as the
  *   "restore handle" in the thread context.
  *
@@ -80,6 +87,7 @@
 
 #ifndef __ASSEMBLER__
 
+#include <stddef.h>
 #include <stdint.h>
 #include <zephyr/toolchain.h>
 
@@ -162,34 +170,7 @@
  * are saved after the BSA.
  */
 struct xtensa_irq_base_save_area {
-#if XCHAL_HAVE_THREADPTR
-	uintptr_t threadptr;
-#endif
-
-#if XCHAL_HAVE_S32C1I
-	uintptr_t scompare1;
-#endif
-
-#if XCHAL_HAVE_BOOLEANS
-	uintptr_t br;
-#endif
-
-	uintptr_t exccause;
-	uintptr_t excvaddr;
-
-#if XCHAL_HAVE_LOOPS
-	uintptr_t lcount;
-	uintptr_t lend;
-	uintptr_t lbeg;
-#endif
-
-	uintptr_t sar;
-	uintptr_t ps;
-	uintptr_t pc;
-	uintptr_t a0;
-	uintptr_t scratch;
-	uintptr_t a2;
-	uintptr_t a3;
+	uintptr_t padding[_BSA_PADDING_NEEDED / sizeof(uintptr_t)];
 
 #if XCHAL_HAVE_FP && defined(CONFIG_CPU_HAS_FPU) && defined(CONFIG_FPU_SHARING)
 	uintptr_t fcr;
@@ -223,7 +204,34 @@ struct xtensa_irq_base_save_area {
 	uint8_t  cp[XTENSA_CP_SA_SIZE + XTENSA_CP_SA_ALIGN];
 #endif
 
-	uintptr_t padding[_BSA_PADDING_NEEDED / sizeof(uintptr_t)];
+#if XCHAL_HAVE_THREADPTR
+	uintptr_t threadptr;
+#endif
+
+#if XCHAL_HAVE_S32C1I
+	uintptr_t scompare1;
+#endif
+
+#if XCHAL_HAVE_BOOLEANS
+	uintptr_t br;
+#endif
+
+	uintptr_t exccause;
+	uintptr_t excvaddr;
+
+#if XCHAL_HAVE_LOOPS
+	uintptr_t lcount;
+	uintptr_t lend;
+	uintptr_t lbeg;
+#endif
+
+	uintptr_t sar;
+	uintptr_t ps;
+	uintptr_t pc;
+	uintptr_t a0;
+	uintptr_t scratch;
+	uintptr_t a2;
+	uintptr_t a3;
 
 	uintptr_t caller_a0;
 	uintptr_t caller_a1;
@@ -232,6 +240,12 @@ struct xtensa_irq_base_save_area {
 };
 
 typedef struct xtensa_irq_base_save_area _xtensa_irq_bsa_t;
+
+BUILD_ASSERT(sizeof(_xtensa_irq_bsa_t) - offsetof(_xtensa_irq_bsa_t, sar) == 44U,
+	     "BSA fields from SAR upwards must be at fixed offsets from the top");
+
+BUILD_ASSERT(sizeof(_xtensa_irq_bsa_t) <= 1024U,
+	     "BSA fields must be in reach of l32i/s32i from the BSA base");
 
 #undef _BSA_PADDING_NEEDED
 #undef _BSA_PADDING_PADDED_SIZE
