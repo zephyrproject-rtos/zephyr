@@ -1340,6 +1340,85 @@ static bool select_reply_addr(const struct coap_client_internal_request *interna
 	return true;
 }
 
+/* RFC 7252, section 5.4: an option that is not defined for responses is
+ * treated like an unrecognized one, which leaves the Block options as the
+ * critical ones a response may carry.
+ */
+static bool has_unrecognized_critical_option(const struct coap_packet *response)
+{
+	static const uint16_t recognized[] = { COAP_OPTION_BLOCK2, COAP_OPTION_BLOCK1 };
+	uint16_t opt = 0U;
+
+	if (coap_find_unrecognized_critical_option(response, recognized, ARRAY_SIZE(recognized),
+						   &opt) == 0) {
+		return false;
+	}
+
+	LOG_WRN("Unrecognized critical option %u in response", opt);
+
+	return true;
+}
+
+/* Reject a response to this request (RFC 7252, sections 4.2 and 4.3): a
+ * Confirmable or Non-confirmable one with a Reset, a piggybacked one silently.
+ * The Reset ends an observation at the server, and a repeated request would
+ * get the same response, so the exchange ends with an error. A response to a
+ * multicast request is dropped alone: other servers may still answer.
+ */
+static void reject_response(struct coap_client *client,
+			    struct coap_client_internal_request *internal_req,
+			    const struct net_sockaddr *addr, net_socklen_t addrlen,
+			    const struct coap_packet *response)
+{
+	bool piggybacked = coap_header_get_type(response) == COAP_TYPE_ACK;
+	const struct net_sockaddr *rst_addr;
+	net_socklen_t rst_addrlen;
+	bool was_observe;
+
+	if (sent_to_group(internal_req)) {
+		return;
+	}
+
+	if (!piggybacked &&
+	    select_reply_addr(internal_req, addr, addrlen, &rst_addr, &rst_addrlen)) {
+		(void)send_rst(client->fd, rst_addr, rst_addrlen, response);
+	}
+
+	if (!internal_req->request_ongoing) {
+		return;
+	}
+
+	was_observe = internal_req->is_observe;
+
+	report_callback_error(client, internal_req, -EBADMSG);
+
+	if (!internal_req->request_ongoing) {
+		/* Cancelled while the callback ran with the lock dropped */
+		if (internal_req->unreported_error != 0) {
+			report_callback_error(client, internal_req,
+					      internal_req->unreported_error);
+		}
+		reset_internal_request(internal_req);
+		return;
+	}
+
+	if (was_observe && !internal_req->is_observe) {
+		/* A deregister sent while the callback ran owns the slot now */
+		return;
+	}
+
+	internal_req->is_observe = false;
+
+	if (piggybacked) {
+		/* Nothing more comes for an acknowledged request. The slot stays
+		 * reserved while another thread runs its callback.
+		 */
+		cancel_internal_request(internal_req);
+	} else {
+		release_internal_request(internal_req);
+	}
+}
+
 static void settle_pending(struct coap_client_internal_request *internal_req,
 			   uint8_t response_type, uint16_t response_id)
 {
@@ -1574,6 +1653,14 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 	 */
 	if (response_type == COAP_TYPE_ACK && response_id != (uint16_t)internal_req->last_id) {
 		LOG_WRN("Piggybacked response ID mismatch, dropping");
+		return 0;
+	}
+
+	/* RFC 7252, section 5.4.1: checked before the response is acknowledged
+	 * or any of its options is used.
+	 */
+	if (has_unrecognized_critical_option(response)) {
+		reject_response(client, internal_req, addr, addrlen, response);
 		return 0;
 	}
 
