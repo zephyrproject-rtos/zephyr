@@ -481,7 +481,7 @@ static int validate_and_parse_cmd_cap_handover_broadcast_to_unicast(
 	i = 1U;
 	while (i < argc) {
 		const char *arg = argv[i];
-		int err;
+		int err = 0;
 
 		if (strcmp(arg, "conns") == 0) {
 			i++;
