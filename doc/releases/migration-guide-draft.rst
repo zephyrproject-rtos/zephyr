@@ -1002,6 +1002,21 @@ Networking
   if it fails for all stored networks, instead of ``0`` (or ``-ENOEXEC`` for static credentials).
   Update applications that call this request to handle this error.
 
+* :c:func:`zsock_getaddrinfo` allocates the list it returns from the C library heap with
+  ``calloc()``, and :c:func:`zsock_freeaddrinfo` frees it with ``free()``, instead of the kernel
+  heap. An image that resolves names needs a C library heap: with
+  :kconfig:option:`CONFIG_MINIMAL_LIBC` its size, :kconfig:option:`CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE`,
+  defaults to ``0``, and every :c:func:`zsock_getaddrinfo` call then fails with ``DNS_EAI_MEMORY``,
+  numeric hosts included. The kernel heap no longer grows by
+  ``HEAP_MEM_POOL_ADD_SIZE_GETADDRINFO`` for the list; it does so only with
+  :kconfig:option:`CONFIG_USERSPACE`, for the copy of the results the system call collects for a
+  user thread. An image with IP networking used to get a kernel heap of at least 280 bytes from
+  that option alone. One that sets no :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` and enables
+  nothing else that adds to the kernel heap now has none, and code that calls ``k_malloc()``
+  regardless, such as the websocket client without
+  :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`, fails to link. Such applications need to set
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
+
 Ethernet
 ========
 
