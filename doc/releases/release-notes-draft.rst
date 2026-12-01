@@ -137,6 +137,9 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer
     exhaust the global TX net_pkt pool.
+  * CoAP: :c:func:`coap_find_unrecognized_critical_option` finds the first critical option of
+    a message that is not in a list of recognized ones, so that the message can be rejected
+    as :rfc:`7252` requires.
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request

@@ -1399,6 +1399,29 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
 int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint16_t *opt);
 
 /**
+ * @brief Find a critical option the caller does not recognize in a CoAP packet.
+ *
+ * Per @rfc{7252,section-5.4.1}, a message with an unrecognized critical option
+ * must be rejected. This function goes through all options of a parsed CoAP
+ * packet and reports the first critical one, that is one with an odd option
+ * number (@rfc{7252,section-5.4.6}), that is not in the list of options the
+ * caller recognizes for this message.
+ *
+ * @param cpkt Parsed CoAP packet to check
+ * @param recognized Numbers of the critical options the caller recognizes, can
+ *                   be NULL if @p recognized_len is 0
+ * @param recognized_len Number of entries in @p recognized
+ * @param opt Pointer to store the number of the first unrecognized critical option found
+ *
+ * @retval 0 No unrecognized critical option found
+ * @retval -ENOTSUP Unrecognized critical option found, option number stored in *opt
+ * @retval -EINVAL Invalid input parameters, or options of the packet could not be parsed
+ */
+int coap_find_unrecognized_critical_option(const struct coap_packet *cpkt,
+					   const uint16_t *recognized, size_t recognized_len,
+					   uint16_t *opt);
+
+/**
  * @brief Returns the token (if any) in the CoAP TCP packet.
  *
  * @param cpkt CoAP TCP packet representation

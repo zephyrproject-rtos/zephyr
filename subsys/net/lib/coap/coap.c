@@ -989,6 +989,52 @@ int coap_find_options(const struct coap_packet *cpkt, uint16_t code,
 	return num;
 }
 
+int coap_find_unrecognized_critical_option(const struct coap_packet *cpkt,
+					   const uint16_t *recognized, size_t recognized_len,
+					   uint16_t *opt)
+{
+	uint16_t opt_len = 0U;
+	uint16_t code = 0U;
+	uint16_t offset;
+	uint16_t end;
+	int r;
+
+	if (cpkt == NULL || opt == NULL || (recognized == NULL && recognized_len > 0U)) {
+		return -EINVAL;
+	}
+
+	offset = cpkt->hdr_len;
+	end = cpkt->hdr_len + cpkt->opt_len;
+
+	while (offset < end) {
+		bool found = false;
+
+		r = parse_option(cpkt->data, offset, &offset, end, &code, &opt_len, NULL);
+		if (r < 0) {
+			return -EINVAL;
+		}
+
+		/* RFC 7252, section 5.4.6: odd option numbers are critical */
+		if ((code & 1U) == 0U) {
+			continue;
+		}
+
+		for (size_t i = 0; i < recognized_len; i++) {
+			if (recognized[i] == code) {
+				found = true;
+				break;
+			}
+		}
+
+		if (!found) {
+			*opt = code;
+			return -ENOTSUP;
+		}
+	}
+
+	return 0;
+}
+
 uint8_t coap_header_get_version(const struct coap_packet *cpkt)
 {
 	if (!cpkt || !cpkt->data) {
