@@ -2181,7 +2181,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 
 		if (false) {
 
-#if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
+#if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX) && !defined(CONFIG_SOC_COMPATIBLE_NRF54LX)
 		} else if (pdu_type == RADIO_PKT_CONF_PDU_TYPE_DC) {
 			/* When direction finding CTE receive feature is enabled then on-the-fly
 			 * PDU parsing for CTEInfo is always done. In such situation, the CCM
@@ -2192,7 +2192,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 			radio_bc_status_reset();
 			hal_trigger_crypt_by_bcmatch_ppi_config();
 			hal_radio_nrf_ppi_channels_enable(BIT(HAL_TRIGGER_CRYPT_DELAY_PPI));
-#endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX */
+#endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX && !CONFIG_SOC_COMPATIBLE_NRF54LX */
 		} else {
 			hal_trigger_crypt_ppi_config();
 			hal_radio_nrf_ppi_channels_enable(BIT(HAL_TRIGGER_CRYPT_PPI));
