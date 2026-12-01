@@ -681,11 +681,26 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 {
 	struct ec_host_cmd_usb_ctx *ctx = backend->ctx;
 	struct usbd_class_data *const c_data = ctx->c_data;
+	struct net_buf *event_buf;
 	struct net_buf *buf;
 
 	if ((rx_ctx == NULL) || (tx == NULL) || (rx_ctx->buf == NULL) || (tx->buf == NULL)) {
 		LOG_ERR("Buffers not provided");
 		return -EINVAL;
+	}
+
+	/* EPs addresses can be changed, but it is updated in the enable procedure. */
+	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_in_bulk_ep(c_data), tx->len_max, tx->buf);
+	if (buf == NULL) {
+		LOG_ERR("Failed to allocate buf IN");
+		return -ENOMEM;
+	}
+
+	event_buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
+	if (event_buf == NULL) {
+		LOG_ERR("Failed to allocate buf IN INT event");
+		net_buf_unref(buf);
+		return -ENOMEM;
 	}
 
 	ctx->rx_ctx = rx_ctx;
@@ -698,23 +713,8 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 	k_work_init_delayable(&ctx->reset_work, ec_host_cmd_reset);
 	k_work_init_delayable(&ctx->wakeup_work, ec_host_cmd_wakeup);
 
-	/* EPs addresses can be changed, but it is updated in the enable procedure. */
-	buf = ec_host_cmd_buf_alloc(ec_host_cmd_get_in_bulk_ep(c_data), ctx->tx_buf->len_max,
-				    ctx->tx_buf->buf);
-	if (buf == NULL) {
-		LOG_ERR("Failed to allocate buf IN");
-		return -ENOMEM;
-	}
 	ctx->usb_tx_buf = buf;
-
-	buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
-	if (buf == NULL) {
-		LOG_ERR("Failed to allocate buf IN INT event");
-		net_buf_unref(ctx->usb_tx_buf);
-		ctx->usb_tx_buf = NULL;
-		return -ENOMEM;
-	}
-	ctx->usb_int_event_buf = buf;
+	ctx->usb_int_event_buf = event_buf;
 
 	return 0;
 }
