@@ -10,6 +10,6 @@
  */
 / {
 	aliases {
-		i2s-node0 = &sai_0;
+		i2s-rxtx0 = &sai_0;
 	};
 };

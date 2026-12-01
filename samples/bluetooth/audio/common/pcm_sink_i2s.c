@@ -38,7 +38,7 @@
 
 LOG_MODULE_DECLARE(sample_bt_audio_playback, CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_LOG_LEVEL);
 
-#define I2S_CODEC_TX_NODE DT_ALIAS(i2s_codec_tx)
+#define I2S_CODEC_TX_NODE DT_ALIAS(i2s_tx0)
 #define I2S_TIMEOUT_MS    2000U
 #define SAMPLE_BIT_WIDTH  16U
 

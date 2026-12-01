@@ -7,7 +7,7 @@
 
 / {
 	aliases {
-		i2s-codec-tx = &i2s0;
+		i2s-tx0 = &i2s0;
 		i2c-dev = &i2c0;
 	};
 };

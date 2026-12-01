@@ -1,6 +1,6 @@
 / {
 	aliases {
-		i2s-node0 = &sai1;
+		i2s-rxtx0 = &sai1;
 	};
 };
 

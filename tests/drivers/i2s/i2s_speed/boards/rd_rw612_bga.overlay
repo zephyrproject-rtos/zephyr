@@ -2,8 +2,8 @@
 
 / {
 	aliases {
-		i2s-node0 = &flexcomm0;
-		i2s-node1 = &flexcomm1;
+		i2s-rx0 = &flexcomm0;
+		i2s-tx0 = &flexcomm1;
 	};
 };
 

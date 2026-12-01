@@ -8,7 +8,7 @@
 
 / {
 	aliases {
-		i2s-tx = &i2s1;
+		i2s-tx0 = &i2s1;
 	};
 };
 

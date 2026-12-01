@@ -9,7 +9,7 @@ menuconfig SAMPLE_BT_AUDIO_PLAYBACK
 	bool "Shared LE Audio playback helper"
 	depends on LIBLC3 && FPU
 	default y if I2S && AUDIO_CODEC && \
-		$(dt_alias_enabled,i2s-codec-tx) && $(dt_nodelabel_enabled,audio_codec)
+		$(dt_alias_enabled,i2s-tx0) && $(dt_nodelabel_enabled,audio_codec)
 	help
 	  Compile the shared LE Audio playback helper under
 	  samples/bluetooth/audio/common/. The helper decodes LC3 SDUs to PCM and
@@ -24,11 +24,11 @@ choice SAMPLE_BT_AUDIO_PLAYBACK_SINK
 config SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 	bool "I2S with external audio codec"
 	depends on I2S && AUDIO_CODEC
-	depends on $(dt_alias_enabled,i2s-codec-tx) && $(dt_nodelabel_enabled,audio_codec)
+	depends on $(dt_alias_enabled,i2s-tx0) && $(dt_nodelabel_enabled,audio_codec)
 	help
 	  Stream decoded PCM out of the SoC I2S peripheral to an external codec
-	  driven through the audio_codec API. Requires the i2s_codec_tx DT alias
-	  and an audio_codec node.
+	  driven through the audio_codec API. Requires an i2s-tx0 DT alias for the
+	  I2S that feeds the codec and an audio_codec node.
 
 config SAMPLE_BT_AUDIO_PLAYBACK_SINK_NONE
 	bool "None (decode only)"

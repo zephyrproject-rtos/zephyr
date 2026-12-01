@@ -19,8 +19,7 @@
 	model = "NXP MIMXRT700-EVK HiFi4 DSP";
 
 	aliases {
-		i2s-codec-tx = &sai0;
-		i2s-tx = &sai0;
+		i2s-tx0 = &sai0;
 	};
 
 	chosen {

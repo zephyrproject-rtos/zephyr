@@ -16,7 +16,7 @@
 	aliases {
 		mipi-dsi = &mipi_dsi;
 		watchdog0 = &wdog1;
-		i2s-codec-tx = &sai1;
+		i2s-tx0 = &sai1;
 		memc0 = &sdram0;
 	};
 

@@ -56,7 +56,7 @@ audio.
 To enable playback on a new board, provide the following in a board overlay
 (or board :file:`.dts`):
 
-* an ``i2s-codec-tx`` DT alias pointing at the I2S peripheral wired to the codec
+* an ``i2s-tx0`` DT alias pointing at the I2S peripheral wired to the codec
 * a devicetree node labelled ``audio_codec`` implementing the Zephyr
   :ref:`audio_codec_api`
 

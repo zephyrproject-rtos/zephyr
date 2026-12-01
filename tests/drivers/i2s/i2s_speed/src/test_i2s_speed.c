@@ -10,11 +10,14 @@
 #include <zephyr/drivers/i2s.h>
 #include <zephyr/sys/iterable_sections.h>
 
-#define I2S_DEV_NODE_RX DT_ALIAS(i2s_node0)
 #ifdef CONFIG_I2S_TEST_SEPARATE_DEVICES
-#define I2S_DEV_NODE_TX DT_ALIAS(i2s_node1)
+#define I2S_DEV_NODE_RX DT_ALIAS(i2s_rx0)
+#define I2S_DEV_NODE_TX DT_ALIAS(i2s_tx0)
 #else
-#define I2S_DEV_NODE_TX DT_ALIAS(i2s_node0)
+/* Half-duplex devices and overlays shared with separate-device scenarios have no i2s-rxtx0 */
+#define I2S_DEV_NODE_RX                                                                            \
+	COND_CODE_1(DT_HAS_ALIAS(i2s_rxtx0), (DT_ALIAS(i2s_rxtx0)), (DT_ALIAS(i2s_rx0)))
+#define I2S_DEV_NODE_TX I2S_DEV_NODE_RX
 #endif
 
 #define NUM_BLOCKS 20

@@ -7,7 +7,7 @@
 
 / {
 	aliases {
-		i2s-node0 = &i2s0;
+		i2s-rxtx0 = &i2s0;
 	};
 };
 

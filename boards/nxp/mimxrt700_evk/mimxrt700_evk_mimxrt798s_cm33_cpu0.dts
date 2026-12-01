@@ -23,8 +23,7 @@
 		sw1 = &user_button_2;
 		watchdog0 = &wwdt0;
 		pwm-0 = &sc_timer;
-		i2s-codec-tx = &sai0;
-		i2s-tx = &sai0;
+		i2s-tx0 = &sai0;
 		sdhc0 = &usdhc1;
 		rtc = &rtc0;
 		sram-ext = &psram0;

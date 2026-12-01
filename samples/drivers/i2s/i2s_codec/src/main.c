@@ -16,7 +16,7 @@
 #include "sine.h"
 #endif
 
-#define I2S_CODEC_TX DT_ALIAS(i2s_codec_tx)
+#define I2S_CODEC_TX DT_ALIAS(i2s_tx0)
 
 #define SAMPLE_FREQUENCY CONFIG_SAMPLE_FREQ
 #define SAMPLE_BIT_WIDTH CONFIG_SAMPLE_WIDTH

@@ -7,7 +7,7 @@ common:
     - i2s
 tests:
   sample.drivers.i2s.output:
-    filter: dt_alias_exists("i2s-tx")
+    filter: dt_alias_exists("i2s-tx0")
     integration_platforms:
       - mimxrt1060_evk@B/mimxrt1062/qspi
     harness: console
@@ -16,7 +16,7 @@ tests:
       regex:
         - "All I2S blocks written"
   sample.drivers.i2s.output.pdm:
-    filter: dt_alias_exists("i2s-tx")
+    filter: dt_alias_exists("i2s-tx0")
     platform_allow:
       - esp32c6_devkitc/esp32c6/hpcore
     integration_platforms:

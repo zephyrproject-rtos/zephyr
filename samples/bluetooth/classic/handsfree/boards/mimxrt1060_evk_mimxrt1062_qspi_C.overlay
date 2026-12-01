@@ -6,7 +6,7 @@
 
 / {
 	aliases {
-		i2s-codec-rx = &sai1;
+		i2s-rx0 = &sai1;
 		pcm-rxtx = &sai2;
 	};
 };
