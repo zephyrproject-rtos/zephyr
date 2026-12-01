@@ -1065,7 +1065,7 @@ static DEVICE_API(sensor, max30210_driver_api) = {
 #ifdef CONFIG_MAX30210_TRIGGER
 	.trigger_set = max30210_trigger_set,
 #endif
-#ifdef CONFIG_MAX30210_STREAM
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
 	.submit = max30210_submit,
 	.get_decoder = max30210_get_decoder,
 #endif

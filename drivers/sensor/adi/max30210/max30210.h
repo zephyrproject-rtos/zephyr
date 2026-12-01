@@ -16,7 +16,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/device.h>
 #include <zephyr/sys/byteorder.h>
-#ifdef CONFIG_MAX30210_STREAM
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
 #include <zephyr/rtio/rtio.h>
 #endif
 
@@ -263,14 +263,13 @@ struct max30210_data {
 	struct k_work work;
 #endif /* CONFIG_MAX30210_TRIGGER_OWN_THREAD || CONFIG_MAX30210_TRIGGER_GLOBAL_THREAD*/
 
-#ifdef CONFIG_MAX30210_STREAM
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
 	struct rtio_iodev_sqe *stream_sqe;
 #endif
 
 #endif /* CONFIG_MAX30210_TRIGGER */
 };
 
-#ifdef CONFIG_MAX30210_STREAM
 struct max30210_fifo_data {
 	uint64_t timestamp_ns;
 	uint64_t sample_period_ns;
@@ -279,9 +278,11 @@ struct max30210_fifo_data {
 	uint8_t status;
 };
 
+int max30210_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
+
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
 void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe);
 void max30210_stream_process(const struct device *dev, uint8_t status);
-int max30210_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
 #endif
 
 #ifdef CONFIG_MAX30210_TRIGGER
