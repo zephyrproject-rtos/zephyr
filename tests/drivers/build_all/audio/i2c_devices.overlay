@@ -111,9 +111,9 @@
 				status = "okay";
 			};
 
-			test_i2c_tas2560: tas2560@4c {
+			test_i2c_tas2560: tas2560@b {
 				compatible = "ti,tas2560";
-				reg = <0x4c>;
+				reg = <0xb>;
 				status = "okay";
 			};
 		};
