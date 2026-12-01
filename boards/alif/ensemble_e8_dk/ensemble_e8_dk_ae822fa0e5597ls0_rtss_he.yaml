@@ -13,5 +13,6 @@ supported:
   - flash
   - gpio
   - i2c
+  - memc
   - mspi
   - spi
