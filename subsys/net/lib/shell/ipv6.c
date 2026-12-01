@@ -12,6 +12,7 @@ LOG_MODULE_DECLARE(net_shell);
 
 #include "net_shell_private.h"
 #include "../ip/ipv6.h"
+#include "../ip/ipv6_addr_sel.h"
 
 #if defined(CONFIG_NET_IPV6_FRAGMENT)
 void ipv6_frag_cb(struct net_ipv6_reassembly *reass, void *user_data)
@@ -207,6 +208,19 @@ static int cmd_net_ipv6(const struct shell *sh, size_t argc, char *argv[])
 	PR("SLAAC IID generation method               : %s\n",
 	   IS_ENABLED(CONFIG_NET_IPV6_IID_STABLE) ?
 	   "stable (RFC 7217)" : "EUI-64 (RFC 4862)");
+	PR("Address selection (RFC 6724)              : %s\n",
+	   IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION) ? "enabled" : "disabled");
+	if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION)) {
+		const char *status = "disabled";
+
+		if (net_ipv6_addr_sel_known_local_is_enabled()) {
+			status = "enabled";
+		} else if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)) {
+			status = "enabled, not in use";
+		}
+
+		PR("Known-local ULA prefixes (RFC 10076)      : %s\n", status);
+	}
 
 #if defined(CONFIG_NET_IPV6_PE)
 	PR("Max number of IPv6 privacy extension filters "
@@ -490,6 +504,89 @@ static int cmd_net_ip6_pe(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+#define POLICY_PREFIX_LEN (NET_INET6_ADDRSTRLEN + sizeof("/128"))
+
+static void addr_sel_policy_cb(const struct net_in6_addr *prefix, uint8_t len,
+			       uint8_t precedence, uint8_t label, void *user_data)
+{
+	struct net_shell_user_data *data = user_data;
+	const struct shell *sh = data->sh;
+	char buf[POLICY_PREFIX_LEN];
+
+	snprintk(buf, sizeof(buf), "%s/%u", net_sprint_ipv6_addr(prefix), len);
+	PR("%-30s %10u %5u\n", buf, precedence, label);
+}
+
+static void addr_sel_known_local_cb(struct net_if *iface, const struct net_in6_addr *prefix,
+				    uint8_t len, uint8_t sources, void *user_data)
+{
+	struct net_shell_user_data *data = user_data;
+	const struct shell *sh = data->sh;
+	char buf[POLICY_PREFIX_LEN];
+
+	snprintk(buf, sizeof(buf), "%s/%u", net_sprint_ipv6_addr(prefix), len);
+	PR("%-30s %10u %5u  known-local, iface %d%s%s%s\n", buf,
+	   NET_ADDR_SEL_KNOWN_LOCAL_PRECEDENCE, NET_ADDR_SEL_KNOWN_LOCAL_LABEL,
+	   net_if_get_by_iface(iface),
+	   (sources & NET_ADDR_SEL_KNOWN_LOCAL_PIO) != 0U ? " PIO" : "",
+	   (sources & NET_ADDR_SEL_KNOWN_LOCAL_RIO) != 0U ? " RIO" : "",
+	   (sources & NET_ADDR_SEL_KNOWN_LOCAL_ADDR) != 0U ? " address" : "");
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
+
+static int cmd_net_ip6_policy(const struct shell *sh, size_t argc, char *argv[])
+{
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+	struct net_shell_user_data user_data = { .sh = sh };
+	bool enable;
+	int ret;
+
+	if (argc == 1) {
+		PR("%-30s %10s %5s\n", "Prefix", "Precedence", "Label");
+		(void)net_ipv6_addr_sel_known_local_foreach(addr_sel_known_local_cb, &user_data);
+		net_ipv6_addr_sel_policy_foreach(addr_sel_policy_cb, &user_data);
+
+		if (IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL) &&
+		    !net_ipv6_addr_sel_known_local_is_enabled()) {
+			PR("Known-local ULA prefixes are not in use.\n");
+		}
+
+		return 0;
+	}
+
+	if (argc != 3 || strcmp(argv[1], "known-local") != 0) {
+		PR_ERROR("Correct usage: net ipv6 policy [known-local on|off]\n");
+		return -EINVAL;
+	}
+
+	if (strcmp(argv[2], "on") == 0) {
+		enable = true;
+	} else if (strcmp(argv[2], "off") == 0) {
+		enable = false;
+	} else {
+		PR_ERROR("Correct usage: net ipv6 policy [known-local on|off]\n");
+		return -EINVAL;
+	}
+
+	ret = net_ipv6_addr_sel_known_local_enable(enable);
+	if (ret < 0) {
+		PR_INFO("Set %s to enable %s support.\n",
+			"CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL", "known-local ULA");
+		return 0;
+	}
+
+	PR("Known-local ULA prefixes are %s.\n", enable ? "in use" : "not in use");
+#else
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	PR_INFO("Set %s to enable %s support.\n", "CONFIG_NET_IPV6_ADDR_SELECTION",
+		"address selection");
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
+	return 0;
+}
+
 SHELL_STATIC_SUBCMD_SET_CREATE(net_cmd_ip6,
 	SHELL_CMD(add, NULL,
 		  SHELL_HELP("Adds the address to the interface",
@@ -507,6 +604,11 @@ SHELL_STATIC_SUBCMD_SET_CREATE(net_cmd_ip6,
 			     "allow listed (accepted) or deny listed (declined) prefix.\n"
 			     "Default is to allow list the prefix"),
 		  cmd_net_ip6_pe),
+	SHELL_CMD(policy, NULL,
+		  SHELL_HELP("Show the address selection policy table, or turn the "
+			     "use of known-local ULA prefixes on or off",
+			     "[known-local on|off]"),
+		  cmd_net_ip6_policy),
 	SHELL_SUBCMD_SET_END
 );
 
