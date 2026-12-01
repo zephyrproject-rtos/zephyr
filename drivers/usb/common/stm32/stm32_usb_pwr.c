@@ -10,6 +10,7 @@
 #include <stm32_ll_rcc.h>
 #include <stm32_ll_system.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/ref.h>
 #include <zephyr/sys/util.h>
 
 #include <zephyr/logging/log.h>
@@ -20,6 +21,8 @@ LOG_MODULE_REGISTER(stm32_usb_pwr, CONFIG_STM32_USB_COMMON_LOG_LEVEL);
  * enabled here to simplify the USB drivers.
  */
 static K_SEM_DEFINE(pwr_refcount_mutex, 1, 1);
+static struct sys_refcount usb_pwr_refcount = SYS_REFCOUNT_INIT(0);
+
 static uint32_t usb_pwr_refcount;
 
 int stm32_usb_pwr_enable(void)
@@ -32,8 +35,7 @@ int stm32_usb_pwr_enable(void)
 		return err;
 	}
 
-	old_count = usb_pwr_refcount++;
-	if (old_count > 0) {
+	if (!sys_refcount_inc(&usb_pwr_refcount)) {
 		/* Already enabled - nothing to do */
 		err = 0;
 		goto fini;
@@ -159,7 +161,7 @@ int stm32_usb_pwr_enable(void)
 fini:
 	if (err != 0) {
 		/* An error occurred - drop reference before unlocking */
-		usb_pwr_refcount--;
+		sys_refcount_dec(&usb_pwr_refcount);
 	}
 
 	k_sem_give(&pwr_refcount_mutex);
@@ -169,7 +171,6 @@ fini:
 
 int stm32_usb_pwr_disable(void)
 {
-	uint32_t new_count;
 	int err;
 
 	err = k_sem_take(&pwr_refcount_mutex, K_FOREVER);
@@ -177,8 +178,7 @@ int stm32_usb_pwr_disable(void)
 		return err;
 	}
 
-	new_count = --usb_pwr_refcount;
-	if (new_count > 0) {
+	if (!sys_refcount_dec(&usb_pwr_refcount)) {
 		/* There are other users - don't disable now */
 		err = 0;
 		goto fini;
