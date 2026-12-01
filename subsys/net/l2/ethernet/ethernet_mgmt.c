@@ -50,8 +50,19 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_MAC_ADDRESS) {
-		if (net_if_is_admin_up(iface)) {
+		bool live_addr_change = is_hw_caps_supported(dev, iface,
+							    ETHERNET_HW_LIVE_MAC_ADDR_CHANGE);
+
+		if (net_if_is_admin_up(iface) && !live_addr_change) {
 			return -EACCES;
+		}
+
+		if (net_if_flag_is_set(iface, NET_IF_RUNNING)) {
+			return -EPERM;
+		}
+
+		if (!net_eth_is_addr_valid(&params->mac_address)) {
+			return -EINVAL;
 		}
 
 		/* We need to remove the old IPv6 link layer address, that is
