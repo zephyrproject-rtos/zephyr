@@ -541,7 +541,7 @@ int main(void)
 	struct i2s_config config;
 	int ret;
 
-	main_ctx.i2s_dev = DEVICE_DT_GET(DT_NODELABEL(i2s_rxtx));
+	main_ctx.i2s_dev = DEVICE_DT_GET(DT_NODELABEL(i2s_rxtx0));
 
 	if (!device_is_ready(main_ctx.i2s_dev)) {
 		printk("%s is not ready\n", main_ctx.i2s_dev->name);

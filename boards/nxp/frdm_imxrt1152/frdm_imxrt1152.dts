@@ -119,7 +119,7 @@ arduino_serial: &lpuart8 {
 	};
 };
 
-i2s_rx: &sai1 {
+i2s_rx0: &sai1 {
 	pinctrl-0 = <&pinmux_sai1>;
 	pinctrl-names = "default";
 	mclk-output;
@@ -128,7 +128,7 @@ i2s_rx: &sai1 {
 	status = "okay";
 };
 
-i2s_tx: &sai1 {};
+i2s_tx0: &sai1 {};
 
 &edma0 {
 	status = "okay";

@@ -13,12 +13,12 @@
 #include <string.h>
 
 
-#if DT_NODE_EXISTS(DT_NODELABEL(i2s_rxtx))
-#define I2S_RX_NODE  DT_NODELABEL(i2s_rxtx)
+#if DT_NODE_EXISTS(DT_NODELABEL(i2s_rxtx0))
+#define I2S_RX_NODE  DT_NODELABEL(i2s_rxtx0)
 #define I2S_TX_NODE  I2S_RX_NODE
 #else
-#define I2S_RX_NODE  DT_NODELABEL(i2s_rx)
-#define I2S_TX_NODE  DT_NODELABEL(i2s_tx)
+#define I2S_RX_NODE  DT_NODELABEL(i2s_rx0)
+#define I2S_TX_NODE  DT_NODELABEL(i2s_tx0)
 #endif
 
 #define RAM_SIZE (DT_CHOSEN_SRAM_ADDR / 1024)

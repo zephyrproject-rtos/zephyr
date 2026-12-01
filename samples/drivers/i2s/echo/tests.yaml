@@ -3,8 +3,8 @@ sample:
 tests:
   sample.drivers.i2s.echo.legacy:
     tags: i2s
-    filter: dt_nodelabel_enabled("i2s_rxtx") or
-            (dt_nodelabel_enabled("i2s_rx") and dt_nodelabel_enabled("i2s_tx"))
+    filter: dt_nodelabel_enabled("i2s_rxtx0") or
+            (dt_nodelabel_enabled("i2s_rx0") and dt_nodelabel_enabled("i2s_tx0"))
     integration_platforms:
       - nrf52840dk/nrf52840
       - nrf5340dk/nrf5340/cpuapp
@@ -20,8 +20,8 @@ tests:
 
   sample.drivers.i2s.echo:
     tags: i2s
-    filter: dt_nodelabel_enabled("i2s_rxtx") or
-            (dt_nodelabel_enabled("i2s_rx") and dt_nodelabel_enabled("i2s_tx"))
+    filter: dt_nodelabel_enabled("i2s_rxtx0") or
+            (dt_nodelabel_enabled("i2s_rx0") and dt_nodelabel_enabled("i2s_tx0"))
     integration_platforms:
       - nrf52840dk/nrf52840
       - nrf5340dk/nrf5340/cpuapp

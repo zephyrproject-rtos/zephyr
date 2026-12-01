@@ -42,7 +42,7 @@
 	};
 };
 
-i2s_rxtx: &i2s0 {
+i2s_rxtx0: &i2s0 {
 	pinctrl-0 = <&i2s0_default_alt>;
 	pinctrl-names = "default";
 	status = "okay";

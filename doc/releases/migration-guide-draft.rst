@@ -494,6 +494,12 @@ I2S
   device or ``i2s-rx0``/``i2s-tx0`` otherwise (separate devices, or one half-duplex device
   pointed to by both). (:github:`118743`)
 
+* I2S node labels that name a device by its role follow the same pattern: ``i2s_rxtx``,
+  ``i2s_rx`` and ``i2s_tx`` became ``i2s_rxtx0``, ``i2s_rx0`` and ``i2s_tx0`` on
+  :zephyr:board:`native_sim` and :zephyr:board:`frdm_imxrt1152`, and in the I2S echo and
+  USB Audio Class 2 samples. Overlays that reference the old labels must be updated.
+  (:github:`118743`)
+
 Interrupt Controllers
 =====================
 
