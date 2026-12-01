@@ -50,19 +50,44 @@ static void buffer_before(void *f)
 
 ZTEST_SUITE(mpipe_buffer_api, NULL, buffer_suite_setup, buffer_before, NULL, NULL);
 
-/* A pool with no hook has nothing to do, which is a state and not an error */
-ZTEST_F(mpipe_buffer_api, test_a_pool_without_hooks_reports_enosys)
+/* A pool with no hook has nothing to do: each step succeeds and the state follows */
+ZTEST_F(mpipe_buffer_api, test_a_pool_without_hooks_succeeds)
 {
 	struct mpipe_structure config;
 
 	zassert_ok(mpipe_structure_init(&config, MPIPE_MEDIA_AUDIO_PCM), "config init failed");
 
-	zassert_equal(mpipe_buffer_pool_configure(&fixture->pool, &config), -ENOSYS,
-		      "configure without a hook did not report -ENOSYS");
-	zassert_equal(mpipe_buffer_pool_start(&fixture->pool), -ENOSYS,
-		      "start without a hook did not report -ENOSYS");
-	zassert_equal(mpipe_buffer_pool_stop(&fixture->pool), -ENOSYS,
-		      "stop without a hook did not report -ENOSYS");
+	zassert_ok(mpipe_buffer_pool_configure(&fixture->pool, &config),
+		   "configure without a hook failed");
+	zassert_ok(mpipe_buffer_pool_start(&fixture->pool), "start without a hook failed");
+	zassert_true(fixture->pool.started, "the pool is not marked started");
+	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool), "stop without a hook failed");
+	zassert_false(fixture->pool.started, "the pool is not marked stopped");
+}
+
+static int failing_stop(struct mpipe_buffer_pool *pool)
+{
+	ARG_UNUSED(pool);
+
+	return -EBUSY;
+}
+
+/* A stop that fails leaves the pool started, with the config it runs on */
+ZTEST_F(mpipe_buffer_api, test_a_failed_stop_leaves_the_pool_started)
+{
+	const struct mpipe_buffer_pool_config negotiated = {.min_buffers = 5, .align = 4};
+
+	zassert_ok(mpipe_buffer_pool_set_config(&fixture->pool, &negotiated));
+	zassert_ok(mpipe_buffer_pool_start(&fixture->pool));
+
+	fixture->pool.stop = failing_stop;
+	zassert_equal(mpipe_buffer_pool_stop(&fixture->pool), -EBUSY, "the failure was hidden");
+	zassert_true(fixture->pool.started, "a pool that did not stop is marked stopped");
+	zassert_equal(fixture->pool.config.min_buffers, 5, "the config was reset");
+
+	fixture->pool.stop = NULL;
+	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool));
+	zassert_equal(fixture->pool.config.min_buffers, 2, "the config was not restored");
 }
 
 /* The requirement is the floor a run starts from, so init seeds both configs */

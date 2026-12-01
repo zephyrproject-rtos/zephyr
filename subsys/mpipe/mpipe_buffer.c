@@ -95,7 +95,7 @@ int mpipe_buffer_move_to_pool(struct mpipe_buffer_pool *pool, struct net_buf *bu
 		pool->config.min_buffers = MAX(pool->req_config.min_buffers, 1U);
 
 		ret = mpipe_buffer_pool_start(pool);
-		if (ret != 0 && ret != -ENOSYS) {
+		if (ret != 0) {
 			net_buf_unref(buf);
 			return ret;
 		}
@@ -130,8 +130,9 @@ int mpipe_buffer_pool_configure(struct mpipe_buffer_pool *pool, const struct mpi
 {
 	__ASSERT_NO_MSG(pool != NULL);
 
+	/* A pool with nothing to configure is configured */
 	if (pool->configure == NULL) {
-		return -ENOSYS;
+		return 0;
 	}
 
 	return pool->configure(pool, caps);
@@ -182,12 +183,8 @@ int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool)
 		return 0;
 	}
 
-	if (pool->start == NULL) {
-		pool->started = true;
-		return -ENOSYS;
-	}
-
-	ret = pool->start(pool);
+	/* A pool with nothing to start is started */
+	ret = (pool->start != NULL) ? pool->start(pool) : 0;
 	if (ret == 0) {
 		pool->started = true;
 	}
@@ -198,28 +195,21 @@ int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool)
 int mpipe_buffer_pool_stop(struct mpipe_buffer_pool *pool)
 {
 	int ret;
-	bool was_started;
 
 	__ASSERT_NO_MSG(pool != NULL);
 
-	was_started = pool->started;
+	if (pool->started && pool->stop != NULL) {
+		ret = pool->stop(pool);
+		if (ret != 0) {
+			/* The pool is still started, with the config it runs on */
+			return ret;
+		}
+	}
+
 	pool->started = false;
 	pool->config = pool->req_config;
 
-	if (!was_started) {
-		return 0;
-	}
-
-	if (pool->stop == NULL) {
-		return -ENOSYS;
-	}
-
-	ret = pool->stop(pool);
-	if (ret != 0) {
-		pool->started = true;
-	}
-
-	return ret;
+	return 0;
 }
 
 void mpipe_buffer_pool_init(struct mpipe_buffer_pool *pool)

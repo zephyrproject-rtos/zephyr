@@ -121,6 +121,10 @@ struct mpipe_buffer_pool {
 	 * relies on it to stop its thread.
 	 *
 	 * A buffer acquired before the stop may still be released after it.
+	 *
+	 * The pool is marked stopped once this hook has returned 0, not before.
+	 * A pool whose other hooks must know that a stop is in progress keeps
+	 * a flag of its own, which this hook sets.
 	 */
 	int (*stop)(struct mpipe_buffer_pool *pool);
 	/** Acquire a buffer from the pool */
@@ -237,11 +241,12 @@ int mpipe_buffer_move_to_pool(struct mpipe_buffer_pool *pool, struct net_buf *bu
 /**
  * @brief Configure a buffer pool
  *
+ * A pool without a configure hook has nothing to configure, which is a success.
+ *
  * @param pool Pointer to the buffer pool to configure
  * @param caps Capability the pool's buffers must hold
  *
  * @retval 0 Success.
- * @retval -ENOSYS The pool has no configure hook
  * @return Any negative errno the hook returns
  */
 int mpipe_buffer_pool_configure(struct mpipe_buffer_pool *pool, const struct mpipe_structure *caps);
@@ -294,13 +299,13 @@ int mpipe_buffer_pool_set_config(struct mpipe_buffer_pool *pool,
 /**
  * @brief Start a buffer pool
  *
- * A pool already started is left alone.
+ * A pool already started is left alone, and a pool without a start hook is
+ * marked started.
  *
  * @param pool Pointer to the buffer pool to start
  *
  * @retval 0 Success.
- * @retval -ENOSYS The pool has no start hook; it is marked started anyway
- * @return Any negative errno the hook returns
+ * @return Any negative errno the hook returns; the pool is then not started
  */
 int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool);
 
@@ -310,13 +315,14 @@ int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool);
  * Also restores @ref mpipe_buffer_pool::config from
  * @ref mpipe_buffer_pool::req_config, which is what keeps one run's negotiated
  * demands out of the next. It happens whether or not the pool was ever started,
- * so a pool that was proposed and turned down is reset too.
+ * so a pool that was proposed and turned down is reset too. A pool without a
+ * stop hook is marked stopped.
  *
  * @param pool Pointer to the buffer pool to stop
  *
  * @retval 0 Success.
- * @retval -ENOSYS The pool was started and has no stop hook
- * @return Any negative errno the hook returns
+ * @return Any negative errno the hook returns; the pool then stays started and
+ *         keeps its config
  */
 int mpipe_buffer_pool_stop(struct mpipe_buffer_pool *pool);
 

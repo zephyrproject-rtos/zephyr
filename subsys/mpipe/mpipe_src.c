@@ -196,9 +196,11 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 			return neg_ret;
 		}
 
-		/* Config buffer pool */
-		pool_ret = mpipe_buffer_pool_configure(src->pool, &src->src_pad.caps);
-		if (pool_ret != 0 && pool_ret != -ENOSYS) {
+		/* A source cannot stream without a pool to take its buffers from */
+		pool_ret = (src->pool != NULL)
+				   ? mpipe_buffer_pool_configure(src->pool, &src->src_pad.caps)
+				   : -EINVAL;
+		if (pool_ret != 0) {
 			struct mpipe_message msg = {
 				.origin = self,
 				.type = MPIPE_MESSAGE_ERROR,
@@ -213,7 +215,7 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 
 		/* Start buffer pool */
 		pool_ret = mpipe_buffer_pool_start(src->pool);
-		if (pool_ret != 0 && pool_ret != -ENOSYS) {
+		if (pool_ret != 0) {
 			struct mpipe_message msg = {
 				.origin = self,
 				.type = MPIPE_MESSAGE_ERROR,
@@ -228,14 +230,17 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 
 		break;
 	case MPIPE_STATE_CHANGE_PAUSED_TO_READY:
-		/* Stop the pool started on READY -> PAUSED; -ENOSYS means no stop hook */
-		pool_ret = mpipe_buffer_pool_stop(src->pool);
-		if (pool_ret != 0 && pool_ret != -ENOSYS) {
-			LOG_ERR("Failed to stop source buffer pool");
-			return pool_ret;
-		}
-
+		/* The pads are reset whether or not the pool stops */
 		mpipe_element_reset_pad_caps(self);
+
+		/* Stop the pool started on READY -> PAUSED */
+		if (src->pool != NULL) {
+			pool_ret = mpipe_buffer_pool_stop(src->pool);
+			if (pool_ret != 0) {
+				LOG_ERR("Failed to stop source buffer pool");
+				return pool_ret;
+			}
+		}
 
 		break;
 	default:

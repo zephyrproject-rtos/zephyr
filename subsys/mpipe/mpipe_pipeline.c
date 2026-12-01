@@ -396,7 +396,7 @@ static int mpipe_pipeline_stop_streaming(struct mpipe *pipeline)
 
 	if (src != NULL && src->pool != NULL) {
 		ret = mpipe_buffer_pool_stop(src->pool);
-		if (ret != 0 && ret != -ENOSYS) {
+		if (ret != 0) {
 			LOG_ERR("Failed to stop source buffer pool");
 			return ret;
 		}
