@@ -11,6 +11,7 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
   esp.wifi.sec.wpa2:
     tags: wifi
     filter: CONFIG_WIFI_ESP32
@@ -22,6 +23,7 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
   esp.wifi.sec.wpa2.pm:
     tags: wifi
     filter: CONFIG_WIFI_ESP32
@@ -52,3 +54,4 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
