@@ -1710,28 +1710,6 @@ static int adc_stm32_convert_poll(const struct device *dev, uint16_t *raw)
 	return 0;
 }
 
-static void adc_stm32_vrefint_enable_path(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-				       path | LL_ADC_PATH_INTERNAL_VREFINT);
-
-#ifdef LL_ADC_DELAY_VREFINT_STAB_US
-	k_busy_wait(LL_ADC_DELAY_VREFINT_STAB_US);
-#endif
-}
-
-#if !IS_ENABLED(CONFIG_STM32_VREF_INJECTED)
-static void adc_stm32_vrefint_disable_path(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-				       path & ~LL_ADC_PATH_INTERNAL_VREFINT);
-}
-#endif
-
 struct adc_stm32_smpr_save {
 	int8_t acq_time_index[2];
 	uint32_t common[2];
@@ -1747,9 +1725,9 @@ static void adc_stm32_sampling_time_restore(const struct device *dev, uint8_t ch
 static int adc_stm32_vrefint_measure(const struct device *dev)
 {
 	const struct adc_sub_stm32_cfg *cfg = dev->config;
-	ADC_TypeDef *adc = cfg->base;
 	struct adc_stm32_smpr_save smpr_save;
 	struct adc_sub_stm32_data *data = dev->data;
+	bool vrefint_enabled = (data->internal_channel_mask & BIT(STM32_ADC_INPUT_VREFINT)) != 0U;
 	uint16_t raw = 0;
 	uint16_t vrefint_cal = 0;
 	uint16_t vref_mv;
@@ -1801,7 +1779,7 @@ static int adc_stm32_vrefint_measure(const struct device *dev)
 	}
 #endif
 
-	adc_stm32_vrefint_enable_path(adc);
+	adc_stm32_set_internal_channel(dev, STM32_ADC_INPUT_VREFINT);
 
 	err = adc_stm32_convert_poll(dev, &raw);
 	if (err != 0) {
@@ -1823,9 +1801,17 @@ static int adc_stm32_vrefint_measure(const struct device *dev)
 	k_mutex_unlock(&stm32_adc_vref_lock);
 
 disable_path:
-#if !IS_ENABLED(CONFIG_STM32_VREF_INJECTED)
-	adc_stm32_vrefint_disable_path(adc);
-#endif
+	/* Keep the path if already enabled, or if the injected Vref sensor needs it permanently
+	 * (the reference taken here is then held on purpose, at most once per ADC).
+	 */
+	if (!IS_ENABLED(CONFIG_STM32_VREF_INJECTED) && !vrefint_enabled) {
+		struct adc_stm32_data *parent_data = cfg->parent->data;
+
+		adc_stm32_clear_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_VREFINT,
+							&parent_data->vref_refcounter);
+		data->internal_channel_mask &= ~BIT(STM32_ADC_INPUT_VREFINT);
+	}
+
 restore_sampling_time:
 	adc_stm32_sampling_time_restore(dev, cfg->vrefint_channel, &smpr_save);
 	return err;
