@@ -177,6 +177,14 @@ zephyr_udc0: &usb {
 
 #include <../boards/common/usb/cdc_acm_serial.dtsi>
 
+&dma2 {
+	status = "okay";
+};
+
+&dmamux1 {
+	status = "okay";
+};
+
 /* GPIO header pins 13 (TX) and 14 (RX) */
 &usart1 {
 	pinctrl-0 = <&usart1_tx_pb6 &usart1_rx_pb7>;
@@ -232,6 +240,9 @@ zephyr_udc0: &usb {
 	pinctrl-names = "default";
 	cs-gpios = <&gpioc 11 GPIO_ACTIVE_LOW>,
 		   <&gpioc 12 GPIO_ACTIVE_LOW>;
+	dmas = <&dmamux1 13 9 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
+	       <&dmamux1 12 8 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+	dma-names = "tx", "rx";
 	status = "okay";
 
 	sdhc0: sdhc@1 {

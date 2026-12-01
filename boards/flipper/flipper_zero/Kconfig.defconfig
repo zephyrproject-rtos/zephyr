@@ -5,4 +5,7 @@ if BOARD_FLIPPER_ZERO
 
 source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
 
+configdefault SPI_STM32_DMA
+	default y
+
 endif # BOARD_FLIPPER_ZERO
