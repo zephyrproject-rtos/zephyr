@@ -104,15 +104,23 @@ thread, indicating on which CPUs it can run.
 
 By default, new threads can run on any CPU. If
 :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU` is enabled, new
-threads instead start with only a single CPU enabled in their mask and run on
-other CPUs only after :c:func:`k_thread_cpu_mask_enable` or
+threads instead start with only a single CPU enabled in their mask. If
+:kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM` is enabled, new threads
+instead start with the bitmask specified by
+:kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT` (which must include CPU 0 and
+only reference CPUs below :kconfig:option:`CONFIG_MP_MAX_NUM_CPUS`), allowing
+a subset of CPUs to serve as a general scheduling pool while isolating other
+CPUs for dedicated work. In either restricted default mode, threads run on
+excluded CPUs only after :c:func:`k_thread_cpu_mask_enable`,
 :c:func:`k_thread_cpu_mask_enable_all`, or :c:func:`k_thread_cpu_pin` is called
 on them while they are prevented from running (before being started, or while
 blocked or suspended). Kernel threads that start before application code runs,
-such as the system workqueue, remain on a single CPU; the idle threads are not
-affected. Combined with :kconfig:option:`CONFIG_IPI_OPTIMIZE`, this avoids
-unnecessary scheduling IPIs to secondary cores unless a thread has been
-explicitly allowed to run on them.  This option cannot be combined with
+such as the system workqueue, inherit the configured default mask; the idle
+threads are not affected. Combined with :kconfig:option:`CONFIG_IPI_OPTIMIZE`
+(and :kconfig:option:`CONFIG_ARCH_HAS_DIRECTED_IPIS` when the custom default
+mask includes multiple CPUs), this avoids unnecessary scheduling IPIs to
+excluded cores unless a thread has been explicitly allowed to run on them.
+These options cannot be combined with
 :kconfig:option:`CONFIG_SCHED_CPU_MASK_PIN_ONLY`, which already pins
 threads to a single CPU.
 
