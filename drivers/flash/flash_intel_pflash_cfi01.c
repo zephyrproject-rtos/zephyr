@@ -105,7 +105,7 @@ static void pflash_read_array(uintptr_t addr, uint8_t bank_width)
 static int pflash_read(const struct device *dev, off_t offset, void *data, size_t len)
 {
 	const struct pflash_config *cfg = dev->config;
-	uint32_t base_addr = DEVICE_MMIO_GET(dev);
+	uintptr_t base_addr = DEVICE_MMIO_GET(dev);
 	uint8_t *src;
 
 	if (len == 0) {
