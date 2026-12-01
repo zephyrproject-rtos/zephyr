@@ -638,6 +638,16 @@ static int sdhc_stm32_set_response(struct sdhc_stm32_data *dev_data, SDMMC_TypeD
 /* Read and drop whatever the receive FIFO holds (only while the DPSM is active). */
 static void sdhc_stm32_drop_rx_fifo(SDMMC_TypeDef *instance)
 {
+	/* Only when receiving: when sending, RXFIFOE stays clear */
+	if ((instance->DCTRL & SDMMC_DCTRL_DTDIR) == 0U) {
+		return;
+	}
+
+	/* With IDMA enabled, the IDMA empties the FIFO */
+	if ((instance->IDMACTRL & SDMMC_IDMA_IDMAEN) != 0U) {
+		return;
+	}
+
 	while (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT) &&
 	       !__SDMMC_GET_FLAG(instance, SDMMC_FLAG_RXFIFOE)) {
 		(void)SDMMC_ReadFIFO(instance);
@@ -717,7 +727,9 @@ static int sdhc_stm32_reset_data_path(struct sdhc_stm32_data *dev_data, SDMMC_Ty
 		if (stop_card || !__SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS)) {
 			sdhc_stm32_abort_transfer(dev_data, instance);
 		}
-		if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT)) {
+		/* FIFORST can only be written while IDMAEN = 0 */
+		if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT) &&
+		    ((instance->IDMACTRL & SDMMC_IDMA_IDMAEN) == 0U)) {
 			instance->DCTRL |= SDMMC_DCTRL_FIFORST;
 		}
 		if (!WAIT_FOR(!__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DPSMACT), 1000,
@@ -899,6 +911,8 @@ static int sdhc_stm32_rw_blocks_poll(struct sdhc_stm32_data *dev_data, struct sd
 		res = sdhc_stm32_set_response(dev_data, instance, cmd);
 	}
 	if (res != 0) {
+		/* The command armed the data path; the card may be in a data state */
+		(void)sdhc_stm32_reset_data_path(dev_data, instance, number_of_blocks > 1U);
 		__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
 		return -EIO;
 	}
@@ -992,6 +1006,12 @@ static int sdhc_stm32_rw_blocks_dma(struct sdhc_command *cmd, SDMMC_TypeDef *ins
 		res = sdhc_stm32_set_response(dev_data, instance, cmd);
 	}
 	if (res != 0) {
+		/*
+		 * The command armed the data path; the card may be in a data state.
+		 * IDMAEN can only be cleared once the DPSM is idle.
+		 */
+		(void)sdhc_stm32_reset_data_path(dev_data, instance, number_of_blocks > 1U);
+		instance->IDMACTRL = SDMMC_DISABLE_IDMA;
 		/* Clear all the static flags */
 		__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
 		dev_data->is_multi_block = false;
@@ -1174,6 +1194,7 @@ static int sdhc_stm32_mmc_read_ext_csd(struct sdhc_stm32_data *dev_data, SDMMC_T
 		res = sdhc_stm32_set_response(dev_data, instance, cmd);
 	}
 	if (res != 0) {
+		(void)sdhc_stm32_reset_data_path(dev_data, instance, false);
 		__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_FLAGS);
 		__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_DATA_FLAGS);
 		return res;
@@ -1230,6 +1251,7 @@ static int sdhc_stm32_find_scr(struct sdhc_command *cmd, SDMMC_TypeDef *instance
 	}
 
 	if (ret != 0) {
+		(void)sdhc_stm32_reset_data_path(dev_data, instance, false);
 		return ret;
 	}
 
