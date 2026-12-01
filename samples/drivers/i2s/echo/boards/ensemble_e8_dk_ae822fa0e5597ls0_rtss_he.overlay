@@ -1,0 +1,40 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The two I2S microphones on LPI2S are echoed to the WM8904 audio codec on
+ * I2S3, which plays them on the headphone jack J12.
+ */
+
+/ {
+	/* 12.288 MHz oscillator on the MCLK pin of the codec */
+	codec_mclk: codec-mclk {
+		compatible = "fixed-clock";
+		clock-frequency = <12288000>;
+		#clock-cells = <0>;
+	};
+};
+
+i2s_rx0: &lpi2s {
+	status = "okay";
+};
+
+i2s_tx0: &i2s3 {
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	audio_codec: wm8904@1a {
+		compatible = "wolfson,wm8904";
+		reg = <0x1a>;
+		clocks = <&codec_mclk>;
+		clock-names = "mclk";
+		clock-source = "MCLK";
+	};
+};
