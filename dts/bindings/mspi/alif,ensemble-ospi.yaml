@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: Alif Ensemble OSPI controller
+
+description: |
+  Synopsys DesignWare SSI with enhanced SPI of the Alif Ensemble SoCs. Every
+  instance has an AES block in front of the SSI core that holds the XIP
+  enable, the decryption engine and the receive data strobe delay. The
+  first register block is the AES block and the second one is the SSI core.
+
+compatible: "alif,ensemble-ospi"
+
+include: snps,designware-ssi.yaml
+
+properties:
+  op-mode:
+    default: "MSPI_OP_MODE_CONTROLLER"
+
+  reg-names:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-frequency:
+    required: true
+
+  alif,rxds-delay:
+    type: int
+    min: 0
+    max: 23
+    default: 0
+    description: |
+      Delay added to the receive data strobe (RXDS) inputs, in steps of about
+      350 ps, from 0 to 23. The data lines are delayed inside the SoC with
+      respect to the strobe, so this delay centers the strobe on the data
+      eye. The value depends on the board layout and the bus frequency. The
+      default of 0 is the hardware reset value.
