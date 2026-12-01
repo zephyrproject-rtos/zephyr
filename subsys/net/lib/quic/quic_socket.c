@@ -1519,6 +1519,19 @@ static ssize_t quic_stream_send(struct quic_stream *stream, const uint8_t *buf,
 		return -EPIPE;
 	}
 
+	/* A stream that RESET_STREAM ended fails before flow control is
+	 * looked at. A full window would return EAGAIN for good, while poll()
+	 * reports the stream as writable. The check under tx_lock below is
+	 * the one that keeps data past the final size from being sent.
+	 */
+	k_mutex_lock(&stream->tx_lock, K_FOREVER);
+	ret = stream->tx_reset ? -EPIPE : 0;
+	k_mutex_unlock(&stream->tx_lock);
+
+	if (ret < 0) {
+		return ret;
+	}
+
 	/* Handle QUIC Flow Control.
 	 * We cannot send more data than the peer's MAX_STREAM_DATA limit
 	 * or the connection-level MAX_DATA limit.
