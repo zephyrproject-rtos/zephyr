@@ -652,6 +652,15 @@ SPI
   alone for DMA-driven GSPI transfers must enable one of these options, as they otherwise fall
   back to polled transfers.
 
+* The Espressif SPI driver (:dtcompatible:`espressif,esp32-spi`) now sends and receives 16, 24 and
+  32-bit words with :c:macro:`SPI_TRANSFER_MSB` most significant byte first, as other SPI drivers
+  do. It used to keep them in memory byte order, so the 16-bit word ``0x1234`` went out as
+  ``0x34 0x12``. Applications that swapped the bytes of each sent or received word to compensate
+  must drop the swap, or use 8-bit words with a big-endian buffer. With DMA, such words are now
+  copied through bounce buffers and sent in chunks of
+  :kconfig:option:`CONFIG_SPI_ESP32_DMA_BUF_SIZE` bytes, while 8-bit words keep zero-copy DMA.
+  (:github:`127367`)
+
 Timers
 ======
 

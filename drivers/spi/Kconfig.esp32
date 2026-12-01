@@ -26,11 +26,11 @@ config SPI_ESP32_DMA_BUF_SIZE
 	help
 	  Size in bytes of each of the TX and RX bounce buffers reserved
 	  for every SPI instance with dma-enabled. They hold the bit
-	  stream of words that are not a multiple of 8 bits, and longer
-	  transfers are split into chunks of this size. Must be a
-	  multiple of 4 of at least 8, or 0 to reserve no buffers, in
-	  which case such words are rejected on instances with
-	  dma-enabled.
+	  stream of words that are not a multiple of 8 bits, or of MSB
+	  first words wider than 8 bits, and longer transfers are split
+	  into chunks of this size. Must be a multiple of 4 of at least
+	  8, or 0 to reserve no buffers, in which case such words are
+	  rejected on instances with dma-enabled.
 
 config ESP32_SPI_TARGET
 	bool "ESP32 SPI target mode"
