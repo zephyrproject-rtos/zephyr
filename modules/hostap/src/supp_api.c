@@ -846,6 +846,16 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 		goto out;
 	}
 
+	/* Without CONFIG_IEEE80211R wpa_supplicant is built without fast BSS
+	 * transition. It rejects the FT-PSK and FT-EAP key management types,
+	 * and for the FT-SAE types it accepts it has no FT key derivation.
+	 */
+	if (params->ft_used && !IS_ENABLED(CONFIG_IEEE80211R)) {
+		wpa_printf(MSG_ERROR, "FT requested but CONFIG_IEEE80211R is not enabled");
+		ret = -ENOTSUP;
+		goto out;
+	}
+
 	if (!wpa_cli_cmd_v("remove_network all")) {
 		ret = -EINVAL;
 		goto out;
