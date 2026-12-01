@@ -504,8 +504,17 @@ static inline bool vendor_specific_read_dma_irq(const struct device *dev)
 #elif DT_HAS_COMPAT_STATUS_OKAY(alif_ensemble_ospi)
 #include <zephyr/drivers/clock_control.h>
 
-/* Register of the AES block in front of the SSI core */
+/* Registers of the AES block in front of the SSI core */
+#define ALIF_OSPI_AES_CONTROL		0x00U
 #define ALIF_OSPI_AES_RXDS_DELAY	0x20U
+
+#define ALIF_OSPI_AES_CONTROL_DECRYPT_EN	BIT(0)
+#define ALIF_OSPI_AES_CONTROL_XIP_EN	BIT(4)
+#define ALIF_OSPI_AES_CONTROL_ARRAY_MODE	BIT(5)
+
+/* SS0 is mapped to the first 256 MB of the XIP window, SS1 to the second */
+#define ALIF_OSPI_XIP_NUM_SS		2U
+#define ALIF_OSPI_XIP_SS_SIZE		0x10000000U
 
 #define ALIF_OSPI_RXDS_DELAY_0_MASK	GENMASK(4, 0)
 #define ALIF_OSPI_RXDS_DELAY_1_MASK	GENMASK(12, 8)
@@ -571,6 +580,14 @@ static inline void vendor_specific_resume(const struct device *dev)
 	sys_write32(FIELD_PREP(ALIF_OSPI_RXDS_DELAY_0_MASK, vendor_data->rxds_delay) |
 		    FIELD_PREP(ALIF_OSPI_RXDS_DELAY_1_MASK, vendor_data->rxds_delay),
 		    *vendor_data->aes + ALIF_OSPI_AES_RXDS_DELAY);
+
+	/*
+	 * A reset of the core alone leaves XIP enabled by the software that
+	 * ran before. The controller is never suspended while XIP is in use.
+	 */
+	sys_clear_bits(*vendor_data->aes + ALIF_OSPI_AES_CONTROL,
+		       ALIF_OSPI_AES_CONTROL_DECRYPT_EN | ALIF_OSPI_AES_CONTROL_XIP_EN |
+		       ALIF_OSPI_AES_CONTROL_ARRAY_MODE);
 }
 
 static inline void vendor_specific_dev_config(const struct device *dev,
@@ -587,27 +604,51 @@ static inline void vendor_specific_irq_clear(const struct device *dev)
 	ARG_UNUSED(dev);
 }
 
+#if defined(CONFIG_MSPI_MEMMAP)
 static inline int vendor_specific_xip_enable(const struct device *dev,
 					     const struct mspi_dev_id *dev_id,
 					     const struct mspi_memmap_cfg *cfg)
 {
-	ARG_UNUSED(dev);
-	ARG_UNUSED(dev_id);
-	ARG_UNUSED(cfg);
+	const struct mspi_dw_config *config = dev->config;
+	const struct alif_ospi_vendor_data *vendor_data = config->vendor_specific_data;
+	mem_addr_t aes = *vendor_data->aes;
 
-	return -ENOTSUP;
+	if (dev_id->dev_idx >= ALIF_OSPI_XIP_NUM_SS ||
+	    cfg->address_offset >= ALIF_OSPI_XIP_SS_SIZE ||
+	    cfg->size > ALIF_OSPI_XIP_SS_SIZE - cfg->address_offset) {
+		LOG_ERR("XIP is supported on SS0 and SS1, within %u bytes each",
+			ALIF_OSPI_XIP_SS_SIZE);
+		return -EINVAL;
+	}
+
+	/* XIP without decryption, which needs keys from the Secure Enclave */
+	sys_write32((sys_read32(aes + ALIF_OSPI_AES_CONTROL) &
+		     ~(ALIF_OSPI_AES_CONTROL_DECRYPT_EN | ALIF_OSPI_AES_CONTROL_ARRAY_MODE)) |
+		    ALIF_OSPI_AES_CONTROL_XIP_EN,
+		    aes + ALIF_OSPI_AES_CONTROL);
+
+	return 0;
 }
 
 static inline int vendor_specific_xip_disable(const struct device *dev,
 					      const struct mspi_dev_id *dev_id,
 					      const struct mspi_memmap_cfg *cfg)
 {
-	ARG_UNUSED(dev);
-	ARG_UNUSED(dev_id);
+	const struct mspi_dw_config *config = dev->config;
+	const struct alif_ospi_vendor_data *vendor_data = config->vendor_specific_data;
+	const struct mspi_dw_data *dev_data = dev->data;
+
 	ARG_UNUSED(cfg);
+
+	/* The XIP enable is shared by SS0 and SS1 */
+	if (dev_data->xip_enabled == BIT(dev_id->dev_idx)) {
+		sys_clear_bits(*vendor_data->aes + ALIF_OSPI_AES_CONTROL,
+			       ALIF_OSPI_AES_CONTROL_XIP_EN);
+	}
 
 	return 0;
 }
+#endif /* defined(CONFIG_MSPI_MEMMAP) */
 
 #else /* Supply empty vendor specific macros for generic case */
 
