@@ -9887,6 +9887,178 @@ ZTEST(net_socket_quic, test_562_local_idle_timeout_is_the_advertised_one)
 		      ep->idle.idle_timeout_disabled, advertised_ms);
 }
 
+ZTEST(net_socket_quic, test_582_client_connection_idle_timeout)
+{
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(54441),
+		.sin_addr = { { { 192, 0, 2, 2 } } },
+	};
+	struct quic_endpoint *ep;
+	int64_t start;
+	int sock;
+	int ret;
+
+	/* A device with client connections only: no server connection has
+	 * started the idle timeout check
+	 */
+	quic_test_stop_idle_timeout_checker();
+
+	sock = quic_connection_open((struct net_sockaddr *)&remote,
+				    (struct net_sockaddr *)&local_addr_ipv4);
+	zassert_true(sock >= 0, "Failed to open QUIC connection (%d)", sock);
+
+	/* Hold the endpoint as the receive path would, so that it can be
+	 * looked at after the timeout drops the list reference
+	 */
+	ep = quic_test_sock_endpoint(sock);
+	atomic_inc(&ep->refcount);
+
+	/* The handshake is done and its last packet came from the peer,
+	 * which then goes silent. Leave out the PTO floor to keep the
+	 * negotiated 100 ms as the idle timeout.
+	 */
+	ep->handshake.completed = true;
+	ep->idle.local_max_idle_timeout_ms = 100;
+	ep->peer_params.max_idle_timeout = 200;
+	ep->idle.pto_floor_ms = 0;
+
+	/* The check skips an idle period that starts at uptime 0 */
+	k_msleep(10);
+	quic_endpoint_restart_idle_timer(ep);
+	start = k_uptime_get();
+	quic_endpoint_negotiate_idle_timeout(ep);
+
+	k_msleep(50);
+	zexpect_false(ep->list_ref_dropped, "Closed before the idle timeout");
+
+	/* RFC 9000 ch. 10.1: closed once idle for longer than the minimum of
+	 * the advertised values
+	 */
+	while (!ep->list_ref_dropped && k_uptime_get() - start < 1000) {
+		k_msleep(10);
+	}
+
+	zexpect_true(ep->list_ref_dropped,
+		     "Client connection still open %" PRId64 " ms into a 100 ms idle timeout",
+		     k_uptime_get() - start);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+
+	/* Let the receive path go */
+	quic_test_endpoint_unref(ep);
+}
+
+ZTEST(net_socket_quic, test_586_client_without_streams_has_no_handshake_timeout)
+{
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(54441),
+		.sin_addr = { { { 192, 0, 2, 2 } } },
+	};
+	struct quic_endpoint *ep;
+	int sock;
+	int ret;
+
+	sock = quic_connection_open((struct net_sockaddr *)&remote,
+				    (struct net_sockaddr *)&local_addr_ipv4);
+	zassert_true(sock >= 0, "Failed to open QUIC connection (%d)", sock);
+
+	/* Hold the endpoint as the receive path would, so that it can be
+	 * looked at if the check drops the list reference
+	 */
+	ep = quic_test_sock_endpoint(sock);
+	atomic_inc(&ep->refcount);
+
+	/* No stream has been opened, so the client has not started its
+	 * handshake. Let more than a short handshake timeout pass with the
+	 * check running.
+	 */
+	ep->handshake.timeout_ms = 50;
+	quic_test_check_idle_timeouts();
+	k_msleep(100);
+	quic_test_check_idle_timeouts();
+
+	zexpect_false(ep->list_ref_dropped,
+		      "Handshake timeout for a client that has not started its handshake");
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+
+	/* Let the receive path go */
+	quic_test_endpoint_unref(ep);
+}
+
+static int client_handshake_open_ret;
+
+static void client_handshake_open_thread(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	client_handshake_open_ret = quic_stream_open(POINTER_TO_INT(p1), QUIC_STREAM_CLIENT,
+						     QUIC_STREAM_BIDIRECTIONAL, 0);
+}
+
+ZTEST(net_socket_quic, test_585_client_handshake_starts_the_timeout_check)
+{
+	static K_THREAD_STACK_DEFINE(open_thread_stack, 16384);
+	static struct k_thread open_thread_data;
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(54441),
+		.sin_addr = { { { 192, 0, 2, 2 } } },
+	};
+	struct quic_endpoint *ep;
+	bool pending = false;
+	k_tid_t tid;
+	int sock;
+	int ret;
+
+	/* A device with client connections only: no server connection has
+	 * started the idle timeout check
+	 */
+	quic_test_stop_idle_timeout_checker();
+	zassert_false(quic_test_idle_timeout_checker_is_pending(),
+		      "Idle timeout check still scheduled");
+
+	sock = quic_connection_open((struct net_sockaddr *)&remote,
+				    (struct net_sockaddr *)&local_addr_ipv4);
+	zassert_true(sock >= 0, "Failed to open QUIC connection (%d)", sock);
+	ep = quic_test_sock_endpoint(sock);
+
+	/* The first stream open sends the first Initial and waits for the
+	 * handshake. Nothing listens at the remote address, so the peer
+	 * never answers.
+	 */
+	client_handshake_open_ret = 0;
+	tid = k_thread_create(&open_thread_data, open_thread_stack,
+			      K_THREAD_STACK_SIZEOF(open_thread_stack),
+			      client_handshake_open_thread, INT_TO_POINTER(sock), NULL, NULL,
+			      K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+
+	/* The handshake timeout counts from the first Initial, so the check
+	 * that enforces it has to run from then on
+	 */
+	for (int i = 0; i < 100 && !pending; i++) {
+		k_msleep(10);
+		pending = quic_test_idle_timeout_checker_is_pending();
+	}
+
+	zexpect_true(pending, "No timeout check for the handshake of a client connection");
+
+	/* Fail the handshake to let the stream open return */
+	k_sem_give(&ep->handshake.sem);
+	ret = k_thread_join(tid, K_MSEC(5000));
+	zassert_ok(ret, "Stream open did not return (%d)", ret);
+	zexpect_equal(client_handshake_open_ret, -ECONNREFUSED,
+		      "Stream open returned %d", client_handshake_open_ret);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
 ZTEST(net_socket_quic, test_488_token_replay_entry_survives_the_expiry_second)
 {
 	uint8_t nonce[8] = {
