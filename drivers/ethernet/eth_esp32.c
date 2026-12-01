@@ -530,6 +530,7 @@ FUNC_NORETURN static void eth_esp32_rx_thread(void *arg1, void *arg2, void *arg3
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct eth_esp32_dev_data *const dev_data = dev->data;
+	uint32_t rx_work = 0U;
 
 	ARG_UNUSED(arg2);
 	ARG_UNUSED(arg3);
@@ -552,6 +553,12 @@ FUNC_NORETURN static void eth_esp32_rx_thread(void *arg1, void *arg2, void *arg3
 					/* Upper layers are not ready to receive packets */
 					net_pkt_unref(pkt);
 				}
+			}
+
+			rx_work++;
+			if (rx_work == CONFIG_ETH_ESP32_DMA_RX_BUFFER_NUM) {
+				rx_work = 0U;
+				k_yield();
 			}
 		} while (frames_remaining > 0);
 
