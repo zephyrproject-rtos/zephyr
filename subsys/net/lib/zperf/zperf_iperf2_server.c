@@ -649,6 +649,9 @@ out:
 #define TCP_SOCK_ID_IPV6_LISTEN 1
 #define TCP_SOCK_ID_MAX         (CONFIG_NET_ZPERF_MAX_SESSIONS + 2)
 
+/* Serialises the server start and stop with the socket service handler */
+static K_MUTEX_DEFINE(tcp_lock);
+
 static zperf_callback tcp_session_cb;
 static void *tcp_user_data;
 static bool tcp_server_running;
@@ -818,6 +821,11 @@ static int tcp_recv_data(struct net_socket_service_event *pev)
 		sock = zsock_accept(pev->event.fd,
 				    net_sad(&addr_incoming_conn),
 				    &addrlen);
+		if ((sock < 0) && (errno == EAGAIN)) {
+			/* A stale event, there is nothing to accept */
+			return 0;
+		}
+
 		if (sock < 0) {
 			ret = -errno;
 			(void)zsock_getsockopt(pev->event.fd, ZSOCK_SOL_SOCKET,
@@ -848,7 +856,11 @@ static int tcp_recv_data(struct net_socket_service_event *pev)
 		}
 
 	} else {
-		ret = zsock_recv(pev->event.fd, buf, sizeof(buf), 0);
+		ret = zsock_recv(pev->event.fd, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT);
+		if ((ret < 0) && (errno == EAGAIN)) {
+			return 0;
+		}
+
 		if (ret < 0) {
 			(void)zsock_getsockopt(pev->event.fd, ZSOCK_SOL_SOCKET,
 					       ZSOCK_SO_DOMAIN, &family, &optlen);
@@ -894,10 +906,14 @@ static void tcp_svc_handler(struct net_socket_service_event *pev)
 {
 	int ret;
 
+	k_mutex_lock(&tcp_lock, K_FOREVER);
+
 	ret = tcp_recv_data(pev);
 	if (ret < 0) {
 		tcp_receiver_cleanup();
 	}
+
+	k_mutex_unlock(&tcp_lock);
 }
 
 static int tcp_bind_listen_connection(struct zsock_pollfd *pollfd,
@@ -917,6 +933,15 @@ static int tcp_bind_listen_connection(struct zsock_pollfd *pollfd,
 		NET_ERR("Cannot bind IPv%d TCP port %d (%d)",
 			address->sa_family == NET_AF_INET ? 4 : 6, port, errno);
 		goto out;
+	}
+
+	/* The handler must not block in accept while it holds the lock. Not
+	 * all offloaded sockets support this, and they can work without it.
+	 */
+	ret = zsock_fcntl(pollfd->fd, ZVFS_F_SETFL, ZVFS_O_NONBLOCK);
+	if (ret < 0) {
+		NET_DBG("Cannot set IPv%d TCP socket non-blocking (%d)",
+			address->sa_family == NET_AF_INET ? 4 : 6, errno);
 	}
 
 	ret = zsock_listen(pollfd->fd, 1);
@@ -1055,9 +1080,11 @@ int zperf_iperf2_tcp_download(const struct zperf_download_params *param,
 {
 	int ret;
 
+	k_mutex_lock(&tcp_lock, K_FOREVER);
 
 	if (tcp_server_running) {
-		return -EALREADY;
+		ret = -EALREADY;
+		goto out;
 	}
 
 	tcp_session_cb = callback;
@@ -1068,23 +1095,35 @@ int zperf_iperf2_tcp_download(const struct zperf_download_params *param,
 	ret = zperf_tcp_receiver_init();
 	if (ret < 0) {
 		tcp_receiver_cleanup();
-		return ret;
+		goto out;
 	}
 
 	tcp_server_running = true;
+	ret = 0;
 
-	return 0;
+out:
+	k_mutex_unlock(&tcp_lock);
+
+	return ret;
 }
 
 int zperf_iperf2_tcp_download_stop(void)
 {
+	int ret = 0;
+
+	k_mutex_lock(&tcp_lock, K_FOREVER);
+
 	if (!tcp_server_running) {
-		return -EALREADY;
+		ret = -EALREADY;
+		goto out;
 	}
 
 	tcp_receiver_cleanup();
 
-	return 0;
+out:
+	k_mutex_unlock(&tcp_lock);
+
+	return ret;
 }
 
 #endif /* CONFIG_NET_TCP */
