@@ -17,6 +17,7 @@
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
+		zephyr,code-partition = &code_partition;
 		zephyr,system-timer = &lptim1;
 		zephyr,display = &st7567;
 	};
@@ -284,4 +285,32 @@ zephyr_udc0: &usb {
 
 &vbat {
 	status = "okay";
+};
+
+/*
+ * The radio stack shipped with the Flipper Zero starts at 0x080d7000, so the
+ * radio core takes 164 KiB of the flash, more than the 148 KiB the SoC dtsi
+ * leaves it.
+ */
+&flash0 {
+	reg = <0x08000000 DT_SIZE_K(860)>;
+	ranges = <0 0x8000000 DT_SIZE_K(860)>;
+
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		code_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00000000 DT_SIZE_K(796)>;
+			label = "code-partition";
+		};
+
+		storage_partition: partition@c7000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x000c7000 DT_SIZE_K(64)>;
+			label = "storage";
+		};
+	};
 };
