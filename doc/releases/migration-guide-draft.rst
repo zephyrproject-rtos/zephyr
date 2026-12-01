@@ -1888,6 +1888,12 @@ Modules
 HostAP
 ======
 
+* A connection request that sets ``ft_used`` in :c:struct:`wifi_connect_req_params`, such as
+  ``wifi connect -R``, now fails with ``-ENOTSUP`` for WPA-PSK, WPA2-PSK, WPA3-SAE and enterprise
+  networks if the Wi-Fi supplicant is built without fast BSS transition. Such a request used to
+  connect without it. Enable :kconfig:option:`CONFIG_WIFI_NM_WPA_SUPPLICANT_ROAMING` to use fast
+  BSS transition, or leave ``ft_used`` unset.
+
 * RSA support is now only enabled by
   :kconfig:option:`CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE`. Without it,
   :kconfig:option:`CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ALT` no longer selects the
