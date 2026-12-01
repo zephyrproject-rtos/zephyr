@@ -316,13 +316,10 @@ static int app_setup_video_buffers(const struct device *const camera_dev,
 
 	for (uint8_t i = 0; i < CONFIG_VIDEO_CAM_NUM_BUFS; i++) {
 		struct video_buffer *vbuf;
+		/* Use the larger of the alignments the driver and the application ask for */
+		size_t align = MAX(caps->buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN);
 
-		/*
-		 * For some hardwares, such as the PxP used on i.MX RT1170 to do image rotation,
-		 * buffer alignment is needed in order to achieve the best performance
-		 */
-		vbuf = video_buffer_aligned_alloc(fmt->size, CONFIG_VIDEO_BUFFER_POOL_ALIGN,
-						  K_NO_WAIT);
+		vbuf = video_buffer_aligned_alloc(fmt->size, align, K_NO_WAIT);
 		if (vbuf == NULL) {
 			LOG_ERR("Unable to alloc video buffer");
 			return -ENOMEM;
