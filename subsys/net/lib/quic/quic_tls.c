@@ -6369,17 +6369,55 @@ static int quic_send_prepared_frame(struct quic_endpoint *ep,
 	return ret;
 }
 
-/* Updated TLS send callback, zero copy for TLS data */
+/* Room for frames in a packet of a level. The datagram stays within the
+ * size that the path is known to carry (RFC 9000 ch. 14.2), and the payload
+ * within the TX buffer, where the AEAD tag follows it.
+ */
+static size_t quic_packet_frame_room(struct quic_endpoint *ep, enum quic_secret_level level)
+{
+	size_t room = sizeof(ep->crypto.tx_buffer) - QUIC_AEAD_TAG_LEN;
+	size_t datagram_len = ep->max_tx_payload_size;
+	size_t overhead;
+
+	if (level == QUIC_SECRET_LEVEL_APPLICATION) {
+		/* Short header: the first byte and the connection ID */
+		overhead = 1U + ep->peer_cid_len;
+	} else {
+		/* Long header: the first byte, the version, both connection
+		 * IDs with their lengths and a Length field of two bytes.
+		 */
+		overhead = 1U + 4U + 1U + ep->peer_cid_len + 1U + ep->my_cid_len + 2U;
+
+		if (level == QUIC_SECRET_LEVEL_INITIAL) {
+			size_t token_len = ep->token.initial_type != QUIC_TOKEN_NONE ?
+					   ep->token.initial_len : 0U;
+
+			overhead += quic_get_varint_size(token_len) + token_len;
+		}
+	}
+
+	overhead += QUIC_HP_MAX_PN_LEN + QUIC_AEAD_TAG_LEN;
+	if (overhead >= datagram_len) {
+		return 0;
+	}
+
+	return MIN(room, datagram_len - overhead);
+}
+
+/* TLS send callback: sends a handshake message as CRYPTO data */
 ZTESTABLE_STATIC int quic_tls_send_callback(void *user_data,
 					    enum quic_secret_level level,
 					    const uint8_t *data, size_t len)
 {
 	struct quic_endpoint *ep = user_data;
 	size_t frame_header_len;
-	size_t used;
-	size_t ack_len = 0;
+	size_t sent = 0;
+	size_t overhead;
+	size_t ack_len;
+	size_t chunk;
+	size_t room;
 	uint8_t *dest;
-	int ret;
+	int ret = 0;
 
 	if (ep == NULL || data == NULL || len == 0) {
 		return -EINVAL;
@@ -6394,40 +6432,59 @@ ZTESTABLE_STATIC int quic_tls_send_callback(void *user_data,
 
 	k_mutex_lock(&ep->send_lock, K_FOREVER);
 
-	/* Prepare frame header, get destination for TLS data */
-	dest = quic_prepare_crypto_frame(ep, level, len, &frame_header_len);
-	if (dest == NULL) {
-		k_mutex_unlock(&ep->send_lock);
-		return -ENOBUFS;
-	}
+	room = quic_packet_frame_room(ep, level);
 
-	/* Copy TLS data into frame */
-	memcpy(dest, data, len);
-
-	/* A packet of the peer that waits for its acknowledgment at this
-	 * level gets it with this one, where the frame fits with the AEAD
-	 * tag of the packet. The frame follows the CRYPTO frame: the first
-	 * frame is what tells that the packet has to be acknowledged in turn.
-	 *
-	 * The frames behind the one that this replies to are not handled
-	 * yet, while a packet is acknowledged only once all of its frames
-	 * are (RFC 9000 ch. 13.1). Should one of them fail, the handshake
-	 * ends and the connection with it, so the peer has no use for what
-	 * was acknowledged.
+	/* A message that does not fit a packet is spread over several, each
+	 * with a CRYPTO frame for its part of it (RFC 9000 ch. 19.6).
 	 */
-	used = frame_header_len + len + QUIC_AEAD_TAG_LEN;
-	if (used < sizeof(ep->crypto.tx_buffer)) {
-		ack_len = quic_take_handshake_ack(ep, level, dest + len,
-						  sizeof(ep->crypto.tx_buffer) - used);
-	}
+	while (sent < len) {
+		/* The frame type, the offset and a length of two bytes */
+		overhead = 1U + quic_get_varint_size(ep->crypto.stream[level].tx_offset) + 2U;
+		if (room <= overhead) {
+			ret = -ENOBUFS;
+			break;
+		}
 
-	/* Send */
-	ret = quic_send_prepared_frame(ep, level, frame_header_len, len, ack_len);
-	if (ret != 0 && ack_len > 0U) {
-		/* The packet was neither sent nor queued, so the
-		 * acknowledgment is pending again.
+		chunk = MIN(len - sent, room - overhead);
+
+		/* Prepare frame header, get destination for TLS data */
+		dest = quic_prepare_crypto_frame(ep, level, chunk, &frame_header_len);
+		if (dest == NULL) {
+			ret = -ENOBUFS;
+			break;
+		}
+
+		/* Copy TLS data into frame */
+		memcpy(dest, &data[sent], chunk);
+
+		/* A packet of the peer that waits for its acknowledgment at
+		 * this level gets it with this one, where the frame fits.
+		 * The frame follows the CRYPTO frame: the first frame is what
+		 * tells that the packet has to be acknowledged in turn.
+		 *
+		 * The frames behind the one that this replies to are not
+		 * handled yet, while a packet is acknowledged only once all
+		 * of its frames are (RFC 9000 ch. 13.1). Should one of them
+		 * fail, the handshake ends and the connection with it, so
+		 * the peer has no use for what was acknowledged.
 		 */
-		ep->handshake_ack[level].pending = true;
+		ack_len = quic_take_handshake_ack(ep, level, dest + chunk,
+						  room - frame_header_len - chunk);
+
+		/* Send */
+		ret = quic_send_prepared_frame(ep, level, frame_header_len, chunk, ack_len);
+		if (ret != 0) {
+			if (ack_len > 0U) {
+				/* The packet was neither sent nor queued, so
+				 * the acknowledgment is pending again.
+				 */
+				ep->handshake_ack[level].pending = true;
+			}
+
+			break;
+		}
+
+		sent += chunk;
 	}
 
 	k_mutex_unlock(&ep->send_lock);
