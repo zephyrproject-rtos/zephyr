@@ -254,7 +254,8 @@ databases:
 
 - a **supplier**, the owner of the repository the sources were checked out from: The Zephyr
   Project for Zephyr and the modules hosted under ``zephyrproject-rtos``, the repository's
-  namespace otherwise.
+  namespace otherwise. For the application, ``--supplier`` and then ``--creator-name`` take
+  precedence.
 
 - a **PURL** (Package URL) built from the repository the sources were checked out from, pinned to
   the release tag when the checked-out revision is tagged and to the revision itself otherwise. It
@@ -273,6 +274,10 @@ Zephyr entry in ``modules-deps`` carry it.
 Modules are identified the same way, and can additionally declare curated references (for instance
 the upstream project's CPE, when the module is a fork) in their :file:`zephyr/module.yml`. See
 :ref:`modules <modules-vulnerability-monitoring>`.
+
+The application's version is read from its :ref:`VERSION file <app-version-details>` or, if it has
+none, is the git revision of its sources, with a ``-dirty`` suffix if they have been modified. The
+packages in the ``build`` document have the same supplier and version as the application.
 
 Each module, and Zephyr itself, appears as two packages:
 
@@ -389,6 +394,12 @@ Command-line options
   Defaults to ``2.3``. See :ref:`west-spdx-versions` for the differences between
   the versions.
 
+- ``--supplier SUPPLIER``: the organization supplying the application and the files the
+  build produced, for example ``--supplier "Example Corp"``. If omitted, the supplier is the
+  organization given with ``--creator-name``. Without either, it is derived from the
+  application's git remote where possible, and otherwise unknown: ``NOASSERTION`` in SPDX 2.x,
+  no supplier in SPDX 3.
+
 - ``--analyze-includes``: in addition to recording the compiled source code
   files (e.g. ``.c``, ``.S``) in the bills-of-materials, also attempt to
   determine the specific header files that are included for each ``.c`` file.
@@ -402,7 +413,9 @@ Command-line options
   included from the SDK.
 
 - ``--creator-name NAME``: the organization named as the author of the SBOM documents instead of
-  The Zephyr Project, typically the manufacturer of the product the build is part of.
+  The Zephyr Project, typically the manufacturer of the product the build is part of. An
+  organization that generates the SBOM of someone else's application must also pass
+  ``--supplier``, or it is recorded as the supplier of that application.
 
 - ``--creator-email EMAIL`` and ``--creator-url URL``: contact details of that organization. Both
   require ``--creator-name``.

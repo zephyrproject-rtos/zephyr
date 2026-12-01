@@ -55,6 +55,9 @@ class SBOMConfig:
     # creation time to record in the documents; the current time if None
     created: datetime | None = None
 
+    # organization supplying the application and the build outputs
+    supplier: str = ""
+
 
 # create Cmake file-based API directories and query file
 # Arguments:
@@ -174,6 +177,7 @@ def make_spdx(cfg):
     walker_cfg.creator_name = cfg.creator_name
     walker_cfg.creator_email = cfg.creator_email
     walker_cfg.creator_url = cfg.creator_url
+    walker_cfg.supplier = cfg.supplier
 
     # make and run the walker
     w = Walker(walker_cfg)

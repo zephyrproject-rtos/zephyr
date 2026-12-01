@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 from west.util import WestNotFound, west_topdir
@@ -134,6 +135,11 @@ class WalkerConfig:
     creator_name: str = ""
     creator_email: str = ""
     creator_url: str = ""
+
+    # organization supplying the application and the build outputs; when empty it is
+    # creator_name or, failing that, derived from the application's git remote, and
+    # left unasserted if that fails too
+    supplier: str = ""
 
 
 # Walker is the main analysis class: it walks through the CMake codemodel,
@@ -265,17 +271,84 @@ class Walker:
                 component.add_external_reference(purl)
 
     @staticmethod
-    def _read_zephyr_version(zephyr_path):
-        """Read the Zephyr version (e.g. "4.4.99") from the repo VERSION file.
+    def _git_output(path, *args):
+        """Run a git command in ``path`` and return its stripped stdout, or "" on failure."""
+        if not path or not os.path.isdir(path):
+            return ""
+        try:
+            result = subprocess.run(
+                ["git", *args],
+                capture_output=True,
+                text=True,
+                timeout=5,  # avoid hanging on a slow or wedged repository
+                cwd=path,
+            )
+        except (subprocess.SubprocessError, OSError) as e:
+            _logger.debug(f"git {' '.join(args)} in {path} failed: {e}")
+            return ""
+        if result.returncode != 0:
+            return ""
+        return result.stdout.strip()
+
+    @staticmethod
+    def _shareable_url(url):
+        """Strip from a git remote URL what must not end up in a published document.
+
+        Drops credentials, which CI systems commonly put in the remote URL. Returns ""
+        for a remote that is not a network location, e.g. a local path.
+        """
+        try:
+            parts = urlsplit(url)
+        except ValueError:  # malformed, e.g. unbalanced brackets in the host
+            return ""
+        if parts.scheme in ("http", "https", "ssh", "git") and parts.hostname:
+            host = parts.netloc.rpartition("@")[2]
+            if parts.scheme == "ssh" and parts.username:
+                # the login name is part of the address, e.g. ssh://git@github.com/
+                host = f"{parts.username}@{host}"
+            return urlunsplit((parts.scheme, host, parts.path, "", ""))
+        # scp-like form, e.g. git@github.com:zephyrproject-rtos/zephyr
+        if re.match(r"[\w.-]+@[\w.-]+:", url):
+            return url
+        return ""
+
+    def _scm_identity_of_tree(self, path):
+        """Get the (url, revision) of the git checkout containing ``path``.
+
+        The application is not necessarily a west project, so its provenance has to come
+        from git directly. The revision ends in "-dirty" when tracked files have been
+        modified. Either value is "" when it is not known.
+        """
+        revision = self._git_output(path, "rev-parse", "HEAD")
+        if revision and self._git_output(path, "status", "--porcelain", "--untracked-files=no"):
+            revision += "-dirty"
+
+        # Without an "origin", only a sole remote says where the tree comes from.
+        remotes = self._git_output(path, "remote").split()
+        if "origin" in remotes:
+            remote = "origin"
+        elif len(remotes) == 1:
+            remote = remotes[0]
+        else:
+            return "", revision
+        return self._shareable_url(self._git_output(path, "remote", "get-url", remote)), revision
+
+    @staticmethod
+    def _read_version_file(path, with_tweak=False):
+        """Read a version (e.g. "4.4.99") from the VERSION file in ``path``.
+
+        Zephyr and Zephyr applications both describe their version with a VERSION file
+        in this format, so the same reader serves the Zephyr repo and the application.
+        ``with_tweak`` appends a non-zero VERSION_TWEAK, e.g. "1.2.3+4".
 
         Returns "" when the path is missing or the file cannot be parsed.
         """
-        if not zephyr_path:
+        if not path:
             return ""
-        version_file = os.path.join(zephyr_path, "VERSION")
+        version_file = os.path.join(path, "VERSION")
         values = {}
         try:
-            with open(version_file) as f:
+            with open(version_file, encoding="utf-8", errors="replace") as f:
                 for line in f:
                     key, sep, val = line.partition("=")
                     if sep:
@@ -295,6 +368,9 @@ class Walker:
         extra = values.get("EXTRAVERSION", "")
         if extra:
             version += f"-{extra}"
+        tweak = values.get("VERSION_TWEAK", "")
+        if with_tweak and tweak.isdecimal() and int(tweak) != 0:
+            version += f"+{int(tweak)}"
         return version
 
     @staticmethod
@@ -323,7 +399,7 @@ class Walker:
             if match:
                 return match.group("version")
 
-        return self._read_zephyr_version(zephyr.get("path", ""))
+        return self._read_version_file(zephyr.get("path", ""))
 
     def _apply_zephyr_identity(self, component, zephyr):
         """Attach the version, package URLs and CPE identifying Zephyr itself.
@@ -374,7 +450,7 @@ class Walker:
         self.sbom_graph.metadata["creator_email"] = self.cfg.creator_email
         self.sbom_graph.metadata["creator_url"] = self.cfg.creator_url
         self.sbom_graph.metadata["tool_name"] = SPDX_TOOL_NAME
-        self.sbom_graph.metadata["tool_version"] = self._read_zephyr_version(
+        self.sbom_graph.metadata["tool_version"] = self._read_version_file(
             (zephyr or {}).get("path", "")
         )
 
@@ -609,12 +685,38 @@ class Walker:
         return True
 
     def setup_app_component(self):
-        """Set up app sources component."""
+        """Set up app sources component.
+
+        The application is the one component ``west spdx`` cannot look up in the west
+        manifest, yet a name, version and supplier for it are exactly what an SBOM
+        consumer needs. Its version comes from the application's own VERSION file (the
+        file Zephyr's application versioning already reads) or, failing that, from its
+        git revision; its supplier comes from ``--supplier``, from ``--creator-name`` or
+        from the git remote, in that order.
+        """
+        app_dir = self.cm.paths_source
         component = SBOMComponent(
             name="app-sources",
             purpose=ComponentPurpose.SOURCE,
-            base_dir=self.cm.paths_source,
+            base_dir=app_dir,
         )
+
+        app_url, app_revision = self._scm_identity_of_tree(app_dir)
+        component.version = self._read_version_file(app_dir, with_tweak=True)
+        if app_revision:
+            component.revision = app_revision
+        if app_url:
+            component.url = app_url
+
+        # An explicit --supplier always wins: only whoever runs the build knows which
+        # organization is shipping the resulting firmware. That is usually the SBOM
+        # creator, whose name says more than the namespace of a git remote. The remote
+        # still gives the application its purl, and a supplier when no name was passed.
+        component.supplier = self.cfg.supplier or self.cfg.creator_name
+        self._apply_scm_identity(component, app_url, app_revision)
+
+        if not component.supplier:
+            _logger.info("no supplier for the application; pass --supplier to record one")
 
         self.sbom_graph.add_component(component, "app")
         self.doc_app.add_described_component(component)
@@ -888,6 +990,13 @@ class Walker:
             name=cfg_target.name,
             base_dir=self.cm.paths_build,
         )
+
+        # Build outputs did not exist before this build: they are supplied and versioned
+        # by whoever ran it, which is what the application component already records.
+        if self.component_app:
+            component.supplier = self.component_app.supplier
+            component.version = self.component_app.version
+            component.revision = self.component_app.revision
 
         # add Component to SBOM data and build document
         self.sbom_graph.add_component(component, "build")
