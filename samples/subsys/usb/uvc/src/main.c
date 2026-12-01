@@ -273,8 +273,10 @@ static int app_configure_videoenc(const struct device *const dev,
 	LOG_INF("Preparing %u buffers of %u bytes for encoder output", nb_buffer, fmt.size);
 
 	for (int i = 0; i < nb_buffer; i++) {
-		buf = video_buffer_aligned_alloc(fmt.size, CONFIG_VIDEO_BUFFER_POOL_ALIGN,
-						 K_NO_WAIT);
+		/* Use the larger of the alignments the encoder and the application ask for */
+		buf = video_buffer_aligned_alloc(
+			fmt.size, MAX(videoenc_out_caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN),
+			K_NO_WAIT);
 		if (buf == NULL) {
 			LOG_ERR("Could not allocate the encoder output buffer");
 			return -ENOMEM;
@@ -439,8 +441,10 @@ int main(void)
 	LOG_INF("Preparing %u buffers of %u bytes", uvc_buf_count, fmt.size);
 
 	for (int i = 0; i < uvc_buf_count; i++) {
-		vbuf = video_buffer_aligned_alloc(fmt.size, CONFIG_VIDEO_BUFFER_POOL_ALIGN,
-						  K_NO_WAIT);
+		/* Use the larger of the alignments the driver and the application ask for */
+		vbuf = video_buffer_aligned_alloc(
+			fmt.size, MAX(video_caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN),
+			K_NO_WAIT);
 		if (vbuf == NULL) {
 			LOG_ERR("Could not allocate the video buffer");
 			return -ENOMEM;
