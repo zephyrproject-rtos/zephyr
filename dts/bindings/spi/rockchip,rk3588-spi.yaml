@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Rockchip RK3588 SPI controller
+
+description: |
+  Rockchip RK3588 SPI controller supporting interrupt-driven and polling PIO
+  transfers with native or GPIO chip select.
+
+compatible: "rockchip,rk3588-spi"
+
+include: [spi-controller.yaml, reset-device.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+  interrupts:
+    required: true
+  clocks:
+    required: true
+  clock-names:
+    required: true
+    description: |
+      Clock names corresponding to the clocks property ("spiclk" and "apb_pclk").
+  resets:
+    required: true
+  pinctrl-0:
+    required: true
+  pinctrl-names:
+    required: true
+  num-cs:
+    type: int
+    default: 2
+    description: |
+      Number of native chip-select lines exposed by this controller instance
+      (at most 2 on RK3588).
+  rockchip,csm:
+    type: int
+    default: 0
+    description: |
+      Native chip-select-to-SCLK delay selector. Valid hardware values are
+      0..2; larger values are clamped by the driver.
+  rx-sample-delay-ns:
+    type: int
+    default: 0
+    description: |
+      RX sample delay in nanoseconds. The driver converts this to the
+      controller's 0..3 input-clock-cycle delay field.
