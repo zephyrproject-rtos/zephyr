@@ -18,8 +18,8 @@ Requirements
 The sample uses the WM8731 audio CODEC that can be found, for example,
 on the Audio Codec Shield, but it can be easily adapted to use other
 CODECs. The I2S device to be used by the sample is specified by defining
-a devicetree node label named ``i2s_rxtx`` or separate node labels ``i2s_rx``
-and ``i2s_tx`` if separate I2S devices are to be used for the RX and TX
+a devicetree node label named ``i2s_rxtx0`` or separate node labels ``i2s_rx0``
+and ``i2s_tx0`` if separate I2S devices are to be used for the RX and TX
 streams.
 
 This sample has been tested on :zephyr:board:`nrf52840dk` (nrf52840dk/nrf52840)

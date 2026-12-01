@@ -16,7 +16,7 @@
 	};
 };
 
-i2s_tx: &tdm130 {
+i2s_tx0: &tdm130 {
 	pinctrl-0 = <&tdm130_default_alt>;
 	pinctrl-names = "default";
 	memory-regions = <&cpuapp_dma_region>;

@@ -13,7 +13,7 @@
 	};
 };
 
-i2s_rxtx: &i2s0 {
+i2s_rxtx0: &i2s0 {
 
 	dmas = <&dma 2>, <&dma 3>;
 	dma-names = "rx", "tx";

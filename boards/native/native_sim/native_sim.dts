@@ -36,7 +36,7 @@
 		eeprom-0 = &eeprom0;
 		fuel-gauge0 = &fuel_gauge0;
 		i2c-0 = &i2c0;
-		i2s-rxtx0 = &i2s_rxtx;
+		i2s-rxtx0 = &i2s_rxtx0;
 		i2s-tx0 = &i2s_tx0;
 		spi-0 = &spi0;
 		led0 = &led0;
@@ -239,7 +239,7 @@
 		status = "okay";
 	};
 
-	i2s_rxtx: i2s_rxtx {
+	i2s_rxtx0: i2s_rxtx {
 		compatible = "zephyr,native-sim-i2s";
 		stream-direction = "both";
 		status = "okay";
