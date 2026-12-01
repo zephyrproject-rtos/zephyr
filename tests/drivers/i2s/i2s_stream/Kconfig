@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "I2S Stream Test"
+
+source "Kconfig.zephyr"
+
+config I2S_TEST_USE_GPIO_LOOPBACK
+	bool "Use GPIO loopback"
+	help
+	  Use wiring between the data-out and data-in pins for looping back
+	  data, instead of the I2S_OPT_LOOPBACK option of the driver.
+
+config I2S_TEST_FRAME_CLK_FREQ
+	int "Frame clock frequency in Hz"
+	default 48000
+	help
+	  Frame clock frequency of every stream in the test.
+
+config I2S_TEST_BLOCK_FRAMES
+	int "Frames per block"
+	default 480
+	help
+	  Frames in each 16-bit stereo block. The default is 10 ms at 48 kHz.
+
+config I2S_TEST_STREAM_DURATION_MS
+	int "Duration of the continuous stream in ms"
+	default 2000
+	help
+	  How long the continuous loopback stream runs.
+
+config I2S_TEST_TX_BLOCKS
+	int "Blocks in the TX memory slab"
+	default 4
+	help
+	  Number of TX blocks. When it exceeds the number of blocks the driver
+	  can hold, the thread that keeps the TX queue full waits in
+	  i2s_write() rather than in k_mem_slab_alloc() when the queue is
+	  dropped.
