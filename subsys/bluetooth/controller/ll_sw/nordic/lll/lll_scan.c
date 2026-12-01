@@ -132,6 +132,11 @@ void lll_scan_isr_resume(void *param)
 	/* Clear radio status and events */
 	lll_isr_status_reset();
 
+	/* Stop the event timer, radio_tmr_start() in resume_prepare_cb() expects
+	 * the timer to be stopped.
+	 */
+	radio_tmr_stop();
+
 	p.param = param;
 	resume_prepare_cb(&p);
 }

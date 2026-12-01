@@ -1433,6 +1433,14 @@ uint32_t radio_tmr_start(uint8_t trx, uint32_t ticks_start, uint32_t remainder)
 	remainder_us += latency_us;
 #endif /* CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 
+	/* NOTE: EVENT_TIMER is expected to be stopped here, i.e. the previous
+	 *       radio event shall have called radio_tmr_stop(). If it is still
+	 *       running, it is only cleared here and starts counting from now
+	 *       instead of from the start compare, offsetting all timestamps
+	 *       of the new radio event. The TIMER peripheral has no status
+	 *       register, hence this is not asserted, as detecting a running
+	 *       timer requires two samples spaced at least one timer tick apart.
+	 */
 	nrf_timer_task_trigger(EVENT_TIMER, NRF_TIMER_TASK_CLEAR);
 	EVENT_TIMER->MODE = 0;
 	EVENT_TIMER->PRESCALER = HAL_EVENT_TIMER_PRESCALER_VALUE;
