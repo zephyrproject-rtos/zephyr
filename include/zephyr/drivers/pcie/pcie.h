@@ -479,6 +479,13 @@ extern bool pcie_connect_dynamic_irq(pcie_bdf_t bdf,
 #define PCIE_CONF_BAR_IO(w)		(((w) & 0x00000001U) == 0x00000001U)
 #define PCIE_CONF_BAR_MEM(w)		(((w) & 0x00000001U) != 0x00000001U)
 #define PCIE_CONF_BAR_64(w)		(((w) & 0x00000006U) == 0x00000004U)
+/**
+ * @brief Test whether a memory BAR configuration word is prefetchable.
+ *
+ * @param w BAR configuration word read from PCIe configuration space.
+ * @return True if the prefetchable bit (bit 3) is set, false otherwise.
+ */
+#define PCIE_CONF_BAR_PREFETCH(w)	(((w) & 0x00000008U) == 0x00000008U)
 #define PCIE_CONF_BAR_ADDR(w)		((w) & ~0xfUL)
 #define PCIE_CONF_BAR_IO_ADDR(w)	((w) & ~0x3UL)
 #define PCIE_CONF_BAR_FLAGS(w)		((w) & 0xfUL)
