@@ -195,6 +195,11 @@ class gen_isr_config:
                 + " Recheck interrupt configuration."
             )
 
+    def check_table_index(self, index, offset, nvec):
+        num_irqs = nvec - (self.get_sym("CONFIG_MAX_IRQ_PER_AGGREGATOR") or 0)
+        if not 0 <= index < num_irqs:
+            self.__log.error(f"IRQ {index} (offset={offset}) exceeds the maximum of {num_irqs - 1}")
+
     def get_swt_table_index(self, offset, irq):
         if not self.check_multi_level_interrupts():
             return irq - offset
