@@ -243,7 +243,7 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 	switch (query->type) {
 	case MPIPE_DISPATCH_CAPS:
 		return mpipe_transform_query_caps(self, pad->direction, query);
-	case MPIPE_DISPATCH_BUFFER_POOL:
+	case MPIPE_DISPATCH_BUFFER_POOL: {
 		struct mpipe_dispatch peer_query = {
 			.type = MPIPE_DISPATCH_BUFFER_POOL,
 			.caps = &self->src_pad.caps,
@@ -287,6 +287,7 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 		}
 
 		return 0;
+	}
 	default:
 		return -ENOTSUP;
 	}

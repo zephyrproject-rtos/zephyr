@@ -61,7 +61,7 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 	case MPIPE_PROP_BASE_QUEUE_THREAD_PRIORITY:
 		queue->thread.priority = *(const int *)val;
 		return 0;
-	case MPIPE_PROP_BASE_QUEUE_LEAK:
+	case MPIPE_PROP_BASE_QUEUE_LEAK: {
 		enum mpipe_base_queue_leak leak = *(const enum mpipe_base_queue_leak *)val;
 
 		if (leak != MPIPE_BASE_QUEUE_LEAK_NONE && leak != MPIPE_BASE_QUEUE_LEAK_OLDEST &&
@@ -71,6 +71,7 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 
 		queue->leak = leak;
 		return 0;
+	}
 	default:
 		return -ENOTSUP;
 	}
@@ -138,7 +139,7 @@ static int mpipe_queue_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatc
 	int ret;
 
 	switch (event->type) {
-	case MPIPE_DISPATCH_EOS:
+	case MPIPE_DISPATCH_EOS: {
 		void *eos_ptr = &eos_sentinel;
 
 		/* Drop EOS if flushing (teardown); nothing downstream needs it. */
@@ -153,6 +154,7 @@ static int mpipe_queue_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatc
 		}
 
 		return ret;
+	}
 	case MPIPE_DISPATCH_CAPS: {
 		struct mpipe_structure *caps = event->caps;
 		struct mpipe_pad *peer = queue->transform.src_pad.peer;
@@ -263,7 +265,7 @@ static int mpipe_queue_change_state(struct mpipe_element *element,
 		mpipe_thread_pause(&queue->thread);
 		k_msgq_put(&queue->msgq, &pause_ptr, K_NO_WAIT);
 		break;
-	case MPIPE_STATE_CHANGE_PAUSED_TO_READY:
+	case MPIPE_STATE_CHANGE_PAUSED_TO_READY: {
 		struct net_buf *buffer;
 
 		/* Flush before joining: a producer the drain releases drops its buffer */
@@ -276,6 +278,7 @@ static int mpipe_queue_change_state(struct mpipe_element *element,
 			}
 		}
 		break;
+	}
 	default:
 		break;
 	}
