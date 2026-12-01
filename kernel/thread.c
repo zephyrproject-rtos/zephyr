@@ -1061,8 +1061,13 @@ k_tid_t z_impl_k_thread_create(struct k_thread *new_thread,
 {
 	__ASSERT(!arch_is_in_isr(), "Threads may not be created in ISRs");
 
-	(void)z_setup_new_thread(new_thread, stack, stack_size, entry, p1, p2, p3, prio, options,
-				 NULL);
+	/* Reserved options, such as the idle thread mark, are only set by the
+	 * kernel. Mask them out should a caller pass them with assertions off.
+	 */
+	__ASSERT((options & K_THREAD_OPTIONS_RESERVED) == 0U,
+		 "thread options 0x%x use bits reserved for the kernel", options);
+	(void)z_setup_new_thread(new_thread, stack, stack_size, entry, p1, p2, p3, prio,
+				 options & ~(uint32_t)K_THREAD_OPTIONS_RESERVED, NULL);
 
 	thread_schedule_new(new_thread, delay);
 
