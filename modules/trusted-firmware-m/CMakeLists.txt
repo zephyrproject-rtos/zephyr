@@ -509,15 +509,15 @@ if(CONFIG_BUILD_WITH_TFM)
       ${TFM_INTERFACE_INCLUDE_DIR}/crypto_keys
     )
 
-    # Add interface include directory (exported by TF-M) to zephyr_interface
-    zephyr_include_directories(
-      ${TFM_INTERFACE_INCLUDE_DIR}
-    )
-
     zephyr_library_link_libraries(
       ${TFM_INTERFACE_LIB_DIR}/s_veneers.o
     )
   endif(NOT CONFIG_TFM_USE_NS_APP)
+
+  # Add interface include directory (exported by TF-M) to zephyr_interface
+  zephyr_include_directories(
+    ${TFM_INTERFACE_INCLUDE_DIR}
+  )
 
   # Ensure that the generated syscall include headers of Zephyr are available to TF-M
   # because some platforms might use the same source files for both builds.
