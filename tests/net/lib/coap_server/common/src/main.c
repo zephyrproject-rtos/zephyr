@@ -875,6 +875,77 @@ ZTEST(coap_service, test_unknown_version_ignored)
 	zsock_close(sock);
 }
 
+/* RFC 7252, sections 5.4.1 and 5.4.3: a critical option with a length outside
+ * the defined range is treated like an unrecognized one. A Confirmable request
+ * is answered with 4.02 (Bad Option) and a Non-confirmable request is rejected.
+ */
+ZTEST(coap_service, test_critical_option_invalid_length)
+{
+	static const struct {
+		uint8_t type;
+		uint8_t accept_len;
+		uint8_t code;
+	} requests[] = {
+		{ COAP_TYPE_CON, 3U, COAP_RESPONSE_CODE_BAD_OPTION },
+		{ COAP_TYPE_NON_CON, 3U, 0U },
+		{ COAP_TYPE_CON, 2U, COAP_RESPONSE_CODE_CONTENT },
+	};
+	static const uint8_t accept[] = { 0x00, 0x00, 0x00 };
+	struct net_sockaddr_in dst = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(5700),
+	};
+	struct zsock_pollfd pfd;
+	struct coap_packet request;
+	uint8_t buf[64];
+	uint8_t rsp[64];
+	int sock;
+	ssize_t len;
+
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &dst.sin_addr), 1);
+
+	for (int i = 0; i < 100 && coap_service_is_running(&service_D) != 1; i++) {
+		k_sleep(K_MSEC(10));
+	}
+	zassert_equal(coap_service_is_running(&service_D), 1);
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0);
+
+	pfd.fd = sock;
+	pfd.events = ZSOCK_POLLIN;
+
+	ARRAY_FOR_EACH(requests, i) {
+		zassert_ok(coap_packet_init(&request, buf, sizeof(buf), COAP_VERSION_1,
+					    requests[i].type, 0, NULL, COAP_METHOD_GET,
+					    coap_next_id()));
+		zassert_ok(coap_packet_append_option(&request, COAP_OPTION_URI_PATH, "ping", 4));
+		zassert_ok(coap_packet_append_option(&request, COAP_OPTION_ACCEPT, accept,
+						     requests[i].accept_len));
+
+		len = zsock_sendto(sock, request.data, request.offset, 0,
+				   (struct net_sockaddr *)&dst, sizeof(dst));
+		zassert_equal(len, request.offset);
+
+		if (requests[i].code == 0U) {
+			zexpect_equal(zsock_poll(&pfd, 1, 200), 0,
+				      "reply to a rejected Non-confirmable request");
+			continue;
+		}
+
+		zassert_equal(zsock_poll(&pfd, 1, 1000), 1, "no reply to request %zu", i);
+
+		len = zsock_recv(sock, rsp, sizeof(rsp), 0);
+		zassert_true(len >= 4, "short reply");
+		zexpect_equal(rsp[0] & 0x30, COAP_TYPE_ACK << 4, "reply %zu is not an ACK", i);
+		zexpect_equal(rsp[1], requests[i].code, "wrong code in reply %zu", i);
+		zexpect_equal(sys_get_be16(&rsp[2]), coap_header_get_id(&request),
+			      "reply %zu is for another request", i);
+	}
+
+	zsock_close(sock);
+}
+
 static void coap_service_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
