@@ -1442,8 +1442,6 @@ Devicetree:
 
 Devicetree Bindings:
   status: odd fixes
-  collaborators:
-    - JarmouniA
   files-regex:
     - ^dts/bindings/.*zephyr.*
   files:
@@ -6162,7 +6160,6 @@ Samples:
     - kartben
   collaborators:
     - nashif
-    - JarmouniA
   files:
     - samples/sample_definition_and_criteria.rst
     - samples/
