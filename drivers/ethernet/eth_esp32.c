@@ -391,18 +391,19 @@ static struct net_pkt *eth_esp32_receive_frame(struct eth_esp32_dev_data *dev_da
 			if (frame_count == 1 && first_desc != NULL) {
 				frame_len = eth_esp32_validate_rx_frame(dev_data, first_desc,
 									desc_iter);
-				if (frame_len == 0) {
-					return NULL;
-				}
 				last_desc = desc_iter;
 			}
 		}
 		desc_iter = rx_desc_next(dev_data, desc_iter);
 	}
 
-	*frames_remaining = (frame_count > 1) ? (frame_count - 1) : 0;
-
 	if (last_desc == NULL) {
+		return NULL;
+	}
+
+	*frames_remaining = frame_count - 1;
+
+	if (frame_len == 0) {
 		return NULL;
 	}
 
@@ -530,13 +531,12 @@ FUNC_NORETURN static void eth_esp32_rx_thread(void *arg1, void *arg2, void *arg3
 
 		do {
 			struct net_pkt *pkt = eth_esp32_receive_frame(dev_data, &frames_remaining);
-			if (pkt == NULL) {
-				break;
-			}
 
-			if (net_recv_data(dev_data->iface, pkt) < 0) {
-				/* Upper layers are not ready to receive packets */
-				net_pkt_unref(pkt);
+			if (pkt != NULL) {
+				if (net_recv_data(dev_data->iface, pkt) < 0) {
+					/* Upper layers are not ready to receive packets */
+					net_pkt_unref(pkt);
+				}
 			}
 		} while (frames_remaining > 0);
 
