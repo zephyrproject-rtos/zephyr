@@ -2308,25 +2308,27 @@ int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint
 		uint16_t code;
 		uint16_t min_len;
 		uint16_t max_len;
-	} lengths[] = {
-		{ COAP_OPTION_IF_MATCH, 0U, 8U },
-		{ COAP_OPTION_URI_HOST, 1U, 255U },
-		{ COAP_OPTION_IF_NONE_MATCH, 0U, 0U },
-		{ COAP_OPTION_URI_PORT, 0U, 2U },
-		{ COAP_OPTION_OSCORE, 0U, 255U },
-		{ COAP_OPTION_URI_PATH, 0U, 255U },
-		{ COAP_OPTION_URI_QUERY, 0U, 255U },
-		{ COAP_OPTION_ACCEPT, 0U, 2U },
-		{ COAP_OPTION_BLOCK2, 0U, 3U },
-		{ COAP_OPTION_BLOCK1, 0U, 3U },
-		{ COAP_OPTION_PROXY_URI, 1U, 1034U },
-		{ COAP_OPTION_PROXY_SCHEME, 1U, 255U },
+		bool repeatable;
+	} options[] = {
+		{ COAP_OPTION_IF_MATCH, 0U, 8U, true },
+		{ COAP_OPTION_URI_HOST, 1U, 255U, false },
+		{ COAP_OPTION_IF_NONE_MATCH, 0U, 0U, false },
+		{ COAP_OPTION_URI_PORT, 0U, 2U, false },
+		{ COAP_OPTION_OSCORE, 0U, 255U, false },
+		{ COAP_OPTION_URI_PATH, 0U, 255U, true },
+		{ COAP_OPTION_URI_QUERY, 0U, 255U, true },
+		{ COAP_OPTION_ACCEPT, 0U, 2U, false },
+		{ COAP_OPTION_BLOCK2, 0U, 3U, false },
+		{ COAP_OPTION_BLOCK1, 0U, 3U, false },
+		{ COAP_OPTION_PROXY_URI, 1U, 1034U, false },
+		{ COAP_OPTION_PROXY_SCHEME, 1U, 255U, false },
 	};
 	uint16_t opt_len = 0U;
 	uint16_t code = 0U;
 	uint16_t offset;
 	uint16_t end;
 	bool check_len;
+	bool first = true;
 
 	if (cpkt == NULL || opt == NULL) {
 		return -EINVAL;
@@ -2340,12 +2342,18 @@ int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint
 	end = cpkt->hdr_len + cpkt->opt_len;
 
 	while (offset < end) {
+		uint16_t prev = code;
 		uint16_t len = 0U;
+		bool repeated;
 
 		if (parse_option_len(cpkt->data, offset, &offset, end, &code, &opt_len, NULL,
 				     &len) < 0) {
 			return -EINVAL;
 		}
+
+		/* Options are sorted by number, so a repeated one follows itself. */
+		repeated = !first && (code == prev);
+		first = false;
 
 		/* RFC 8613 Section 2: the OSCORE option is critical, so it is
 		 * unrecognized when OSCORE support is not enabled.
@@ -2355,16 +2363,23 @@ int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint
 			return -ENOTSUP;
 		}
 
-		if (!check_len) {
-			continue;
-		}
+		ARRAY_FOR_EACH(options, i) {
+			if (code != options[i].code) {
+				continue;
+			}
 
-		ARRAY_FOR_EACH(lengths, i) {
-			if (code == lengths[i].code &&
-			    (len < lengths[i].min_len || len > lengths[i].max_len)) {
+			/* RFC 7252 Section 5.4.5: a further occurrence of an option
+			 * that is not repeatable is treated like an unrecognized
+			 * option.
+			 */
+			if ((repeated && !options[i].repeatable) ||
+			    (check_len &&
+			     (len < options[i].min_len || len > options[i].max_len))) {
 				*opt = code;
 				return -ENOTSUP;
 			}
+
+			break;
 		}
 	}
 
