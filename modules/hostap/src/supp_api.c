@@ -886,6 +886,35 @@ static int psk_validate(struct wifi_connect_req_params *params,
 	return 0;
 }
 
+/* Tell if ft_used adds an FT key management type to the network. The other
+ * security types and WPA3-Enterprise modes ignore it.
+ */
+static bool ft_key_mgmt_requested(const struct wifi_connect_req_params *params)
+{
+	if (!params->ft_used) {
+		return false;
+	}
+
+	switch (params->security) {
+	case WIFI_SECURITY_TYPE_PSK:
+	case WIFI_SECURITY_TYPE_WPA_PSK:
+	case WIFI_SECURITY_TYPE_SAE_HNP:
+	case WIFI_SECURITY_TYPE_SAE_H2E:
+	case WIFI_SECURITY_TYPE_SAE_AUTO:
+	case WIFI_SECURITY_TYPE_SAE_EXT_KEY:
+		return true;
+	case WIFI_SECURITY_TYPE_EAP_TLS:
+	case WIFI_SECURITY_TYPE_EAP_PEAP_MSCHAPV2:
+	case WIFI_SECURITY_TYPE_EAP_PEAP_GTC:
+	case WIFI_SECURITY_TYPE_EAP_TTLS_MSCHAPV2:
+	case WIFI_SECURITY_TYPE_EAP_PEAP_TLS:
+		return params->wpa3_ent_mode != WIFI_WPA3_ENTERPRISE_SUITEB &&
+		       params->wpa3_ent_mode != WIFI_WPA3_ENTERPRISE_ONLY;
+	default:
+		return false;
+	}
+}
+
 static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				       struct wifi_connect_req_params *params,
 				       bool mode_ap)
@@ -918,6 +947,16 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 	if (wpa_s->ctrl_conn == NULL) {
 		wpa_printf(MSG_ERROR, "Control interface not ready");
 		ret = -EAGAIN;
+		goto out;
+	}
+
+	/* Without CONFIG_IEEE80211R wpa_supplicant is built without fast BSS
+	 * transition. It rejects the FT-PSK and FT-EAP key management types,
+	 * and for the FT-SAE types it accepts it has no FT key derivation.
+	 */
+	if (ft_key_mgmt_requested(params) && !IS_ENABLED(CONFIG_IEEE80211R)) {
+		wpa_printf(MSG_ERROR, "FT requested but CONFIG_IEEE80211R is not enabled");
+		ret = -ENOTSUP;
 		goto out;
 	}
 
