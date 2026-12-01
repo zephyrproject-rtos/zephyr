@@ -80,6 +80,35 @@
 		};
 	};
 
+	i2s3_default: i2s3_default {
+		group0 {
+			/* ADCDAT of the WM8904 audio codec */
+			pinmux = <PIN_P9_0__I2S3_SDI_B>;
+			input-enable;
+		};
+
+		group1 {
+			/* DACDAT, BCLK and LRCLK of the WM8904 audio codec */
+			pinmux = <PIN_P9_3__I2S3_SDO_A>,
+				 <PIN_P8_6__I2S3_SCLK_B>,
+				 <PIN_P8_7__I2S3_WS_B>;
+		};
+	};
+
+	lpi2s_default: lpi2s_default {
+		group0 {
+			/* Data from the two I2S microphones */
+			pinmux = <PIN_P13_4__LPI2S_SDI_C>;
+			input-enable;
+		};
+
+		group1 {
+			/* Clocks to the two I2S microphones */
+			pinmux = <PIN_P13_6__LPI2S_SCLK_C>,
+				 <PIN_P13_7__LPI2S_WS_C>;
+		};
+	};
+
 	eth_default: eth_default {
 		group0 {
 			/* RMII transmit and MDIO clock to the RTL8201FR PHY */

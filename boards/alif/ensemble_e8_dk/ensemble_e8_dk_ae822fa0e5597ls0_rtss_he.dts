@@ -51,6 +51,11 @@ slot1_partition: &rtss_he_slot1_partition {};
 	status = "okay";
 };
 
+&lpi2s {
+	pinctrl-0 = <&lpi2s_default>;
+	pinctrl-names = "default";
+};
+
 /*
  * Ethernet DMA to DTCM, which is zephyr,sram here, is not supported. The
  * sram variant of this board target enables the three nodes below

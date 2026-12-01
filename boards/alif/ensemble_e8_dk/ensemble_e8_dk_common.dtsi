@@ -152,6 +152,11 @@
 	status = "okay";
 };
 
+&i2s3 {
+	pinctrl-0 = <&i2s3_default>;
+	pinctrl-names = "default";
+};
+
 &i3c0 {
 	pinctrl-0 = <&pinctrl_i3c0>;
 	pinctrl-names = "default";
