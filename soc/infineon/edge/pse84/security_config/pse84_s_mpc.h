@@ -15,5 +15,6 @@
 #include <cy_mpc.h>
 
 cy_rslt_t cy_mpc_init(void);
+int mpc_rram_init(void);
 
 #endif /* #ifndef pse84_s_mpc_h */
