@@ -132,3 +132,26 @@ ZTEST_F(test_mock_pipeline, test_unlinked_source_is_reported)
 					      MPIPE_STATE_PAUSED),
 		      -ENOTCONN, "a source with no peer was negotiated");
 }
+
+/* A pipeline without a source cannot stream: the application is told so on the bus */
+ZTEST_F(test_mock_pipeline, test_pipeline_without_source_posts_an_error)
+{
+	struct mpipe_element *pipeline = (struct mpipe_element *)&fixture->pipeline;
+	struct zbus_channel *bus = mpipe_element_get_bus_chan(pipeline);
+	const struct zbus_channel *chan;
+	struct mpipe_message msg;
+
+	zassert_ok(zbus_chan_add_obs(bus, &test_pipeline_sub, K_FOREVER),
+		   "Failed to add observer to pipeline channel");
+
+	zassert_ok(mpipe_element_set_state(pipeline, MPIPE_STATE_PLAYING),
+		   "Failed to start PLAYING");
+
+	zassert_ok(zbus_sub_wait_msg(&test_pipeline_sub, &chan, &msg, K_SECONDS(2)),
+		   "No message from a pipeline that has nothing to drive");
+	zassert_equal(msg.type, MPIPE_MESSAGE_ERROR, "expected an error, got %d", msg.type);
+	zassert_equal(msg.code, -ENOENT, "expected -ENOENT, got %d", msg.code);
+
+	zassert_ok(mpipe_element_set_state(pipeline, MPIPE_STATE_READY),
+		   "Failed to return to READY");
+}

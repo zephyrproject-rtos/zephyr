@@ -251,6 +251,16 @@ static void mpipe_pipeline_thread_func(void *p1, void *p2, void *p3)
 	}
 
 	if (src == NULL || src->pool == NULL || src->pool->acquire_buffer == NULL) {
+		struct mpipe_message msg = {
+			.origin = &pipeline->bin.element,
+			.type = MPIPE_MESSAGE_ERROR,
+			.domain = MPIPE_ERROR_FAILED,
+			.code = -ENOENT,
+		};
+
+		/* The application waits for EOS or an error: neither would come */
+		LOG_ERR("The pipeline has no source with a buffer pool");
+		(void)mpipe_message_post(&msg);
 		return;
 	}
 
