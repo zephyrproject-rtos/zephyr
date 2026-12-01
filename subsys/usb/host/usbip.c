@@ -135,6 +135,18 @@ static void check_ctrl_request(struct usb_device *const udev,
 	}
 
 	switch (setup.bRequest) {
+	case USB_SREQ_CLEAR_FEATURE:
+		if (setup.RequestType.recipient == USB_REQTYPE_RECIPIENT_ENDPOINT &&
+		    setup.wValue == USB_SFS_ENDPOINT_HALT) {
+			const struct usbh_context *const uhs_ctx = udev->ctx;
+			const uint8_t halt_ep = setup.wIndex & 0xFFU;
+
+			LOG_INF("Clear Halt 0x%02x", halt_ep);
+			if (uhc_ep_reset(uhs_ctx->dev, udev, halt_ep) != 0) {
+				LOG_ERR("Failed to reset endpoint 0x%02x", halt_ep);
+			}
+		}
+		break;
 	case USB_SREQ_SET_ADDRESS:
 		LOG_INF("Set Address");
 		break;
@@ -200,7 +212,7 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 	}
 
 
-	if (USB_EP_GET_IDX(xfer->ep->addr) == 0U) {
+	if (xfer->err == 0 && USB_EP_GET_IDX(xfer->ep->addr) == 0U) {
 		check_ctrl_request(dev_ctx->udev, xfer->ep->addr, xfer->setup_pkt);
 	}
 
