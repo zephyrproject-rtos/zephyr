@@ -714,6 +714,8 @@ int bt_hci_cmd_send_sync(uint16_t opcode, struct net_buf *buf,
 			return -EINVAL;
 		case BT_HCI_ERR_CMD_DISALLOWED:
 			return -EACCES;
+		case BT_HCI_ERR_LIMIT_REACHED:
+			return -ENOSPC;
 		default:
 			return -EIO;
 		}
