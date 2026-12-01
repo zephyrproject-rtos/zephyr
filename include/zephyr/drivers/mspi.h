@@ -30,7 +30,7 @@ extern "C" {
  *        controllers.
  * @defgroup mspi_interface MSPI
  * @since 3.7
- * @version 0.10.0
+ * @version 0.11.0
  * @ingroup io_interfaces
  * @{
  */
@@ -341,6 +341,19 @@ struct mspi_memmap_cfg {
 	uint32_t                size;
 	/** @brief Memory map access permission */
 	enum mspi_memmap_permit permission;
+	/** @brief Use separate commands for wrapping bursts
+	 *
+	 * Bus masters fetch cache lines with bursts that wrap around at the
+	 * cache line size. A memory that is set up to wrap at the same size
+	 * serves them with its wrapping read and write commands. When this is
+	 * false, the controller uses the device read and write commands for
+	 * wrapping bursts too.
+	 */
+	bool                    wrap_cmd_enable;
+	/** @brief Read command for wrapping bursts */
+	uint32_t                read_wrap_cmd;
+	/** @brief Write command for wrapping bursts */
+	uint32_t                write_wrap_cmd;
 };
 
 /**
