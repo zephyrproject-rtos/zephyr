@@ -1065,6 +1065,10 @@ Bluetooth Mesh
 Networking
 **********
 
+* The :ref:`IEEE 1588 PTP stack <ptp_interface>` now discards messages with a domain number other
+  than the configured value. On networks using a nonzero PTP domain number, set
+  :kconfig:option:`CONFIG_PTP_DOMAIN_NUMBER` to match the network.
+
 * The ``ZFD_IOCTL_POLL_PREPARE``, ``ZFD_IOCTL_POLL_UPDATE``, and
   ``ZFD_IOCTL_POLL_OFFLOAD`` requests have been deprecated. Implement ``poll_prepare``,
   ``poll_update``, and ``poll_offload`` in :c:struct:`fd_op_vtable` instead. Out-of-tree ioctl

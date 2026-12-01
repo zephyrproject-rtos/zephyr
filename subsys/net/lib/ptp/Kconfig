@@ -21,6 +21,8 @@ menuconfig PTP
 
 if PTP
 
+rsource "Kconfig.domain"
+
 config ZVFS_EVENTFD_ADD_SIZE_PTP
 	int "Number of eventfds needed by the PTP stack"
 	default 1

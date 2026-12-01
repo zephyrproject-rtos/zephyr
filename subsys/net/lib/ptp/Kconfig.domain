@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config PTP_DOMAIN_NUMBER
+	int "Domain number"
+	default 0
+	# IEEE 1588-2019 Table 2 for sdoId 0.
+	range 0 127
+	help
+	  Set the domain number of the PTP instance. Outgoing messages use this
+	  value. Received messages with a different domain number are discarded.
