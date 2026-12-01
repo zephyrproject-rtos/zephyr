@@ -557,9 +557,12 @@ static int decode_delta(uint8_t *data, uint16_t offset, uint16_t *pos, uint16_t 
 	return ret;
 }
 
-static int parse_option(uint8_t *data, uint16_t offset, uint16_t *pos,
-			uint16_t max_len, uint16_t *opt_delta, uint16_t *opt_len,
-			struct coap_option *option)
+/* Parse one option. The value is copied to option if it is not NULL, and its
+ * length is stored in value_len if that is not NULL.
+ */
+static int parse_option_len(uint8_t *data, uint16_t offset, uint16_t *pos,
+			    uint16_t max_len, uint16_t *opt_delta, uint16_t *opt_len,
+			    struct coap_option *option, uint16_t *value_len)
 {
 	uint16_t hdr_len;
 	uint16_t delta;
@@ -630,6 +633,10 @@ static int parse_option(uint8_t *data, uint16_t offset, uint16_t *pos,
 		return -EINVAL;
 	}
 
+	if (value_len != NULL) {
+		*value_len = len;
+	}
+
 	if (option) {
 		/*
 		 * Make sure the option data will fit into the value field of
@@ -659,6 +666,13 @@ static int parse_option(uint8_t *data, uint16_t offset, uint16_t *pos,
 	}
 
 	return r;
+}
+
+static int parse_option(uint8_t *data, uint16_t offset, uint16_t *pos,
+			uint16_t max_len, uint16_t *opt_delta, uint16_t *opt_len,
+			struct coap_option *option)
+{
+	return parse_option_len(data, offset, pos, max_len, opt_delta, opt_len, option, NULL);
 }
 
 /* Remove the raw data of an option. Also adjusting offsets.
@@ -2289,25 +2303,70 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
 
 int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint16_t *opt)
 {
+	/* RFC 7252 Section 5.10, RFC 7959 Section 2.1 and RFC 8613 Section 2 */
+	static const struct {
+		uint16_t code;
+		uint16_t min_len;
+		uint16_t max_len;
+	} lengths[] = {
+		{ COAP_OPTION_IF_MATCH, 0U, 8U },
+		{ COAP_OPTION_URI_HOST, 1U, 255U },
+		{ COAP_OPTION_IF_NONE_MATCH, 0U, 0U },
+		{ COAP_OPTION_URI_PORT, 0U, 2U },
+		{ COAP_OPTION_OSCORE, 0U, 255U },
+		{ COAP_OPTION_URI_PATH, 0U, 255U },
+		{ COAP_OPTION_URI_QUERY, 0U, 255U },
+		{ COAP_OPTION_ACCEPT, 0U, 2U },
+		{ COAP_OPTION_BLOCK2, 0U, 3U },
+		{ COAP_OPTION_BLOCK1, 0U, 3U },
+		{ COAP_OPTION_PROXY_URI, 1U, 1034U },
+		{ COAP_OPTION_PROXY_SCHEME, 1U, 255U },
+	};
+	uint16_t opt_len = 0U;
+	uint16_t code = 0U;
+	uint16_t offset;
+	uint16_t end;
+	bool check_len;
+
 	if (cpkt == NULL || opt == NULL) {
 		return -EINVAL;
 	}
 
-	/* RFC 8613 Section 2: OSCORE option (9) is critical.
-	 * RFC 7252 Section 5.4.1: Unrecognized critical options must be rejected.
-	 * If OSCORE support is not enabled, treat OSCORE option as unrecognized critical.
+	/* RFC 7252 Section 5.4.3: an option of a request with a length outside
+	 * the defined range is treated like an unrecognized option.
 	 */
-#if !defined(CONFIG_COAP_OSCORE)
-	struct coap_option option;
-	int ret;
+	check_len = coap_packet_is_request(cpkt);
+	offset = cpkt->hdr_len;
+	end = cpkt->hdr_len + cpkt->opt_len;
 
-	ret = coap_find_options(cpkt, COAP_OPTION_OSCORE, &option, 1);
-	if (ret > 0) {
-		/* OSCORE option found but not supported in this build */
-		*opt = COAP_OPTION_OSCORE;
-		return -ENOTSUP;
+	while (offset < end) {
+		uint16_t len = 0U;
+
+		if (parse_option_len(cpkt->data, offset, &offset, end, &code, &opt_len, NULL,
+				     &len) < 0) {
+			return -EINVAL;
+		}
+
+		/* RFC 8613 Section 2: the OSCORE option is critical, so it is
+		 * unrecognized when OSCORE support is not enabled.
+		 */
+		if (!IS_ENABLED(CONFIG_COAP_OSCORE) && (code == COAP_OPTION_OSCORE)) {
+			*opt = code;
+			return -ENOTSUP;
+		}
+
+		if (!check_len) {
+			continue;
+		}
+
+		ARRAY_FOR_EACH(lengths, i) {
+			if (code == lengths[i].code &&
+			    (len < lengths[i].min_len || len > lengths[i].max_len)) {
+				*opt = code;
+				return -ENOTSUP;
+			}
+		}
 	}
-#endif
 
 	return 0;
 }
