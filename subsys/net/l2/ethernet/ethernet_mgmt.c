@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(net_ethernet_mgmt, CONFIG_NET_L2_ETHERNET_LOG_LEVEL);
 
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/ethernet_8021x.h>
 #include <zephyr/net/ethernet_mgmt.h>
 
 static inline bool is_hw_caps_supported(const struct device *dev,
@@ -464,6 +465,30 @@ void ethernet_mgmt_raise_carrier_on_event(struct net_if *iface)
 void ethernet_mgmt_raise_carrier_off_event(struct net_if *iface)
 {
 	net_mgmt_event_notify(NET_EVENT_ETHERNET_CARRIER_OFF, iface);
+}
+
+static void raise_8021x_event(uint64_t mgmt_event, struct net_if *iface,
+			      const struct net_eth_8021x_status *status)
+{
+#if defined(CONFIG_NET_MGMT_EVENT_INFO)
+	net_mgmt_event_notify_with_info(mgmt_event, iface, status, sizeof(*status));
+#else
+	ARG_UNUSED(status);
+
+	net_mgmt_event_notify(mgmt_event, iface);
+#endif
+}
+
+void ethernet_mgmt_raise_8021x_authorized_event(struct net_if *iface,
+						const struct net_eth_8021x_status *status)
+{
+	raise_8021x_event(NET_EVENT_ETHERNET_8021X_AUTHORIZED, iface, status);
+}
+
+void ethernet_mgmt_raise_8021x_failed_event(struct net_if *iface,
+					    const struct net_eth_8021x_status *status)
+{
+	raise_8021x_event(NET_EVENT_ETHERNET_8021X_FAILED, iface, status);
 }
 
 void ethernet_mgmt_raise_vlan_enabled_event(struct net_if *iface, uint16_t tag)

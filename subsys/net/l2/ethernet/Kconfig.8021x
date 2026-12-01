@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig NET_ETHERNET_8021X
+	bool "IEEE 802.1X supplicant"
+	depends on NET_NATIVE
+	select EAP_PEER
+	imply EAP_PEER_TLS
+	help
+	  Supplicant of IEEE Std 802.1X-2004: the device authenticates to
+	  the bridge port it is connected to. An interface the supplicant is
+	  enabled on stays dormant until its port is authorized.
+
+if NET_ETHERNET_8021X
+
+module = NET_ETHERNET_8021X
+module-dep = NET_LOG
+module-str = Log level for the IEEE 802.1X supplicant
+module-help = Enables IEEE 802.1X supplicant debug messages.
+source "subsys/net/Kconfig.template.log_config.net"
+
+config NET_L2_ETHERNET_MCAST_FILTER_ADD_COUNT_8021X
+	int
+	default 1
+	help
+	  The supplicant listens to the PAE group address.
+
+config NET_ETHERNET_8021X_STACK_SIZE
+	int "Stack size of the supplicant thread"
+	default 6144 if EAP_PEER_TLS
+	default 2048
+	help
+	  Stack size of the thread that runs the authentication method. With
+	  a TLS handshake the need depends on the cryptographic algorithms.
+
+config NET_ETHERNET_8021X_THREAD_PRIORITY
+	int "Priority of the supplicant thread"
+	default 7
+	range 0 NUM_PREEMPT_PRIORITIES
+	help
+	  Preemptible priority of the thread that runs the authentication
+	  method.
+
+config NET_ETHERNET_8021X_START_DELAY
+	int "Time between carrier and the first EAPOL-Start frame in milliseconds"
+	default 1000
+	range 0 60000
+	help
+	  Time the supplicant waits after the interface got its carrier
+	  before it sends the first EAPOL-Start frame, as a link partner can
+	  drop the frames it receives right after the link came up.
+
+config NET_ETHERNET_8021X_START_PERIOD
+	int "Time between EAPOL-Start frames in seconds (startPeriod)"
+	default 30
+	range 1 3600
+	help
+	  Time the supplicant waits for an authenticator to react to an
+	  EAPOL-Start frame before it sends the next one.
+
+config NET_ETHERNET_8021X_MAX_START
+	int "Number of EAPOL-Start frames (maxStart)"
+	default 3
+	range 1 255
+	help
+	  Number of EAPOL-Start frames without a reaction after which the
+	  supplicant concludes that there is no authenticator.
+
+config NET_ETHERNET_8021X_AUTH_PERIOD
+	int "Time to wait for the authenticator in seconds (authPeriod)"
+	default 30
+	range 1 3600
+	help
+	  Time the supplicant waits for the next request of a running
+	  authentication before it starts over.
+
+config NET_ETHERNET_8021X_HELD_PERIOD
+	int "Time to wait after a failed authentication in seconds (heldPeriod)"
+	default 60
+	range 1 3600
+	help
+	  Time the supplicant waits after a failed authentication before it
+	  tries again.
+
+endif # NET_ETHERNET_8021X

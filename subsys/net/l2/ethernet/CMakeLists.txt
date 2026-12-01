@@ -40,6 +40,7 @@ if(CONFIG_NET_NATIVE)
   zephyr_library_sources_ifdef(CONFIG_NET_ARP              arp.c)
   zephyr_library_sources_ifdef(CONFIG_NET_VLAN             vlan.c)
   zephyr_library_sources_ifdef(CONFIG_NET_STATISTICS_ETHERNET ethernet_stats.c)
+  zephyr_library_sources_ifdef(CONFIG_NET_ETHERNET_8021X  ethernet_8021x.c)
 
   if(CONFIG_NET_GPTP)
     add_subdirectory(gptp)

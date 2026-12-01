@@ -156,6 +156,7 @@ endif # NET_ARP
 source "subsys/net/l2/ethernet/dsa/Kconfig"
 source "subsys/net/l2/ethernet/gptp/Kconfig"
 source "subsys/net/l2/ethernet/lldp/Kconfig"
+source "subsys/net/l2/ethernet/Kconfig.8021x"
 source "subsys/net/l2/ethernet/bridge/Kconfig"
 
 config NET_ETHERNET_FORWARD_UNRECOGNISED_ETHERTYPE
