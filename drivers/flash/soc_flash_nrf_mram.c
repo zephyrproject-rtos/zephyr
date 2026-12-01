@@ -37,8 +37,13 @@ LOG_MODULE_REGISTER(flash_nrf_mram, CONFIG_FLASH_LOG_LEVEL);
 #define MRAM_WORD_SIZE 16
 #define MRAM_WORD_MASK 0xf
 
-#define WRITE_BLOCK_SIZE DT_PROP_OR(MRAM_NVM_CHILD_NODE, write_block_size, MRAM_WORD_SIZE)
-#define ERASE_BLOCK_SIZE DT_PROP_OR(MRAM_NVM_CHILD_NODE, erase_block_size, WRITE_BLOCK_SIZE)
+#define MRAM_EMULATE_UNALIGNED IS_ENABLED(CONFIG_SOC_FLASH_NRF_EMULATE_ONE_BYTE_WRITE_ACCESS)
+
+#define WRITE_BLOCK_SIZE_FROM_DT                                                                   \
+	DT_PROP_OR(MRAM_NVM_CHILD_NODE, write_block_size, MRAM_WORD_SIZE)
+/* When unaligned accesses are emulated, the driver accepts single byte writes. */
+#define WRITE_BLOCK_SIZE (MRAM_EMULATE_UNALIGNED ? 1 : WRITE_BLOCK_SIZE_FROM_DT)
+#define ERASE_BLOCK_SIZE DT_PROP_OR(MRAM_NVM_CHILD_NODE, erase_block_size, WRITE_BLOCK_SIZE_FROM_DT)
 
 #define ERASE_VALUE 0xff
 
@@ -47,9 +52,9 @@ LOG_MODULE_REGISTER(flash_nrf_mram, CONFIG_FLASH_LOG_LEVEL);
 #define IRONSIDE_SE_SUPPORT_READY_VER IRONSIDE_SE_V23_1_2_21
 
 BUILD_ASSERT(MRAM_START > 0, "nordic,mram: start address expected to be non-zero");
-BUILD_ASSERT((WRITE_BLOCK_SIZE % MRAM_WORD_SIZE) == 0,
+BUILD_ASSERT((WRITE_BLOCK_SIZE_FROM_DT % MRAM_WORD_SIZE) == 0,
 	     "write-block-size expected to be a multiple of MRAM_WORD_SIZE");
-BUILD_ASSERT((ERASE_BLOCK_SIZE % WRITE_BLOCK_SIZE) == 0,
+BUILD_ASSERT((ERASE_BLOCK_SIZE % WRITE_BLOCK_SIZE_FROM_DT) == 0,
 	     "erase-block-size expected to be a multiple of write-block-size");
 
 struct nrf_mram_data_t {
@@ -151,6 +156,38 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_
 	return -EIO;
 }
 
+#if MRAM_EMULATE_UNALIGNED
+/**
+ * Write a partial MRAM word using read-modify-write and verify the result.
+ *
+ * Reads the containing MRAM word into a temporary buffer, updates only the
+ * requested byte range, then writes and verifies the full word. Working on a
+ * copy also means the bytes outside of the range are intact on every retry.
+ *
+ * @param addr  Destination address of the partial write.
+ * @param data  Source data to write.
+ * @param len   Number of bytes to write from @p data.
+ *
+ * @retval 0        Partial write and verification succeeded.
+ * @retval -EINVAL  Provided range does not fit in the containing MRAM word.
+ * @retval -EIO     Verification failed after retries.
+ */
+static int nrf_mram_write_and_verify_partial(uint32_t addr, const void *data, size_t len)
+{
+	uint8_t rbuf[MRAM_WORD_SIZE] __aligned(sizeof(uint32_t));
+
+	if (unlikely(len > (MRAM_WORD_SIZE - (addr & MRAM_WORD_MASK)))) {
+		LOG_ERR("invalid partial write length: addr=0x%x len=%zu", addr, len);
+		return -EINVAL;
+	}
+
+	memcpy(rbuf, (void *)(addr & ~MRAM_WORD_MASK), MRAM_WORD_SIZE);
+	memcpy(rbuf + (addr & MRAM_WORD_MASK), data, len);
+
+	return nrf_mram_write_and_verify_word(addr & ~MRAM_WORD_MASK, rbuf, MRAM_WORD_SIZE);
+}
+#endif /* MRAM_EMULATE_UNALIGNED */
+
 /**
  * Erase an aligned MRAM word region and verify the erase succeeded.
  *
@@ -183,6 +220,37 @@ static int nrf_mram_erase_and_verify_word(uint32_t addr, size_t len)
 
 	return -EIO;
 }
+
+#if MRAM_EMULATE_UNALIGNED
+/**
+ * Erase a partial MRAM word using read-modify-write and verify the result.
+ *
+ * Reads the containing MRAM word into a temporary buffer, applies the erase
+ * value only to the requested byte range, then writes and verifies the full
+ * word.
+ *
+ * @param addr  Destination address of the partial erase.
+ * @param len   Number of bytes to erase.
+ *
+ * @retval 0        Partial erase and verification succeeded.
+ * @retval -EINVAL  Provided range does not fit in the containing MRAM word.
+ * @retval -EIO     Verification failed after retries.
+ */
+static int nrf_mram_erase_and_verify_partial(uint32_t addr, size_t len)
+{
+	uint8_t rbuf[MRAM_WORD_SIZE] __aligned(sizeof(uint32_t));
+
+	if (unlikely(len > (MRAM_WORD_SIZE - (addr & MRAM_WORD_MASK)))) {
+		LOG_ERR("invalid partial erase length: addr=0x%x len=%zu", addr, len);
+		return -EINVAL;
+	}
+
+	memcpy(rbuf, (void *)(addr & ~MRAM_WORD_MASK), MRAM_WORD_SIZE);
+	memset(rbuf + (addr & MRAM_WORD_MASK), ERASE_VALUE, len);
+
+	return nrf_mram_write_and_verify_word(addr & ~MRAM_WORD_MASK, rbuf, MRAM_WORD_SIZE);
+}
+#endif /* MRAM_EMULATE_UNALIGNED */
 
 #if USE_MRAM_LATENCY_SERVICE
 static inline bool nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
@@ -249,13 +317,35 @@ static int nrf_mram_read(const struct device *dev, off_t offset, void *data, siz
 	return 0;
 }
 
+#if MRAM_EMULATE_UNALIGNED
+/**
+ * @brief Split an operation into a partial head, whole MRAM words and a partial tail.
+ */
+struct nrf_mram_length_breakdown {
+	size_t head_bytes;    /**< Bytes in the first, partially covered MRAM word */
+	size_t aligned_bytes; /**< Bytes in fully covered MRAM words */
+	size_t tail_bytes;    /**< Bytes in the last, partially covered MRAM word */
+};
+
+static inline struct nrf_mram_length_breakdown nrf_mram_divide_length(uintptr_t addr, size_t len)
+{
+	struct nrf_mram_length_breakdown lb;
+
+	lb.head_bytes = MIN((MRAM_WORD_SIZE - (addr & MRAM_WORD_MASK)) & MRAM_WORD_MASK, len);
+	lb.aligned_bytes = (len - lb.head_bytes) & ~(size_t)MRAM_WORD_MASK;
+	lb.tail_bytes = len - lb.head_bytes - lb.aligned_bytes;
+
+	return lb;
+}
+#endif /* MRAM_EMULATE_UNALIGNED */
+
 static int nrf_mram_write(const struct device *dev, off_t offset, const void *data, size_t len)
 {
 	struct nrf_mram_data_t *nrf_mram_data = dev->data;
 	uint32_t ironside_se_ver = nrf_mram_data->ironside_se_ver;
 	int ret = 0;
 
-	const uintptr_t addr = validate_and_map_addr(offset, len, true);
+	uintptr_t addr = validate_and_map_addr(offset, len, true);
 
 	if (!addr) {
 		return -EINVAL;
@@ -277,6 +367,22 @@ static int nrf_mram_write(const struct device *dev, off_t offset, const void *da
 #endif
 	}
 
+#if MRAM_EMULATE_UNALIGNED
+	const struct nrf_mram_length_breakdown lb = nrf_mram_divide_length(addr, len);
+
+	if (lb.head_bytes) {
+		while (!nrf_mram_ready(addr, ironside_se_ver)) {
+			/* Wait until MRAM controller is ready */
+		}
+		ret = nrf_mram_write_and_verify_partial(addr, data, lb.head_bytes);
+		if (ret) {
+			goto latency_release;
+		}
+		addr += lb.head_bytes;
+		data = (const void *)((uintptr_t)data + lb.head_bytes);
+	}
+	len = lb.aligned_bytes;
+#endif
 	for (uint32_t i = 0; i < (len / MRAM_WORD_SIZE); i++) {
 		while (!nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
 			/* Wait until MRAM controller is ready */
@@ -288,6 +394,17 @@ static int nrf_mram_write(const struct device *dev, off_t offset, const void *da
 			goto latency_release;
 		}
 	}
+
+#if MRAM_EMULATE_UNALIGNED
+	if (lb.tail_bytes) {
+		while (!nrf_mram_ready(addr + len, ironside_se_ver)) {
+			/* Wait until MRAM controller is ready */
+		}
+		ret = nrf_mram_write_and_verify_partial(addr + len,
+							(const void *)((uintptr_t)data + len),
+							lb.tail_bytes);
+	}
+#endif
 
 latency_release:
 	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
@@ -313,7 +430,7 @@ static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 	uint32_t ironside_se_ver = nrf_mram_data->ironside_se_ver;
 	int ret = 0;
 
-	const uintptr_t addr = validate_and_map_addr(offset, size, true);
+	uintptr_t addr = validate_and_map_addr(offset, size, true);
 
 	if (!addr) {
 		return -EINVAL;
@@ -336,6 +453,21 @@ static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 #endif
 	}
 
+#if MRAM_EMULATE_UNALIGNED
+	const struct nrf_mram_length_breakdown lb = nrf_mram_divide_length(addr, size);
+
+	if (lb.head_bytes) {
+		while (!nrf_mram_ready(addr, ironside_se_ver)) {
+			/* Wait until MRAM controller is ready */
+		}
+		ret = nrf_mram_erase_and_verify_partial(addr, lb.head_bytes);
+		if (ret) {
+			goto latency_release;
+		}
+		addr += lb.head_bytes;
+	}
+	size = lb.aligned_bytes;
+#endif
 	for (uint32_t i = 0; i < (size / MRAM_WORD_SIZE); i++) {
 		while (!nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
 			/* Wait until MRAM controller is ready */
@@ -345,6 +477,15 @@ static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 			goto latency_release;
 		}
 	}
+
+#if MRAM_EMULATE_UNALIGNED
+	if (lb.tail_bytes) {
+		while (!nrf_mram_ready(addr + size, ironside_se_ver)) {
+			/* Wait until MRAM controller is ready */
+		}
+		ret = nrf_mram_erase_and_verify_partial(addr + size, lb.tail_bytes);
+	}
+#endif
 
 latency_release:
 	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {

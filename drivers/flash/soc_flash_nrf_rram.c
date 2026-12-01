@@ -53,6 +53,7 @@ LOG_MODULE_REGISTER(flash_nrf_rram, CONFIG_FLASH_LOG_LEVEL);
 #define PAGE_COUNT ((RRAM_SIZE) / (PAGE_SIZE))
 
 #define WRITE_BLOCK_SIZE_FROM_DT DT_PROP(RRAM, write_block_size)
+#define RRAM_EMULATE_UNALIGNED   IS_ENABLED(CONFIG_SOC_FLASH_NRF_EMULATE_ONE_BYTE_WRITE_ACCESS)
 #define ERASE_VALUE              0xFF
 
 #ifdef CONFIG_MULTITHREADING
@@ -408,6 +409,72 @@ static int nrf_rram_fill_impl(off_t addr, uint8_t val, size_t len)
 #endif /* CONFIG_NRF_RRAM_FILL_SKIP_IF_FILLED */
 }
 
+#if RRAM_EMULATE_UNALIGNED
+/**
+ * @brief Write or fill an arbitrarily aligned range.
+ *
+ * The part of the range that does not cover a whole write line is written with
+ * a read-modify-write of the line, so the neighbouring bytes are preserved.
+ * The whole lines in between take the regular path. If @p data is NULL the
+ * range is filled with @p val.
+ */
+static int nrf_rram_write_unaligned(off_t addr, const void *data, uint8_t val, size_t len)
+{
+	uint8_t line[WRITE_LINE_SIZE] __aligned(sizeof(uint32_t));
+	const size_t head_max = (WRITE_LINE_SIZE - (addr % WRITE_LINE_SIZE)) % WRITE_LINE_SIZE;
+	const size_t head = MIN(head_max, len);
+	const size_t body = (len - head) - ((len - head) % WRITE_LINE_SIZE);
+	const size_t tail = len - head - body;
+	int ret;
+
+	if (head) {
+		const size_t line_off = addr % WRITE_LINE_SIZE;
+		const off_t line_addr = addr - line_off;
+
+		memcpy(line, (void *)(uintptr_t)(RRAM_START + line_addr), WRITE_LINE_SIZE);
+		if (data) {
+			memcpy(&line[line_off], data, head);
+			data = (const uint8_t *)data + head;
+		} else {
+			memset(&line[line_off], val, head);
+		}
+
+		ret = nrf_write(line_addr, line, 0, WRITE_LINE_SIZE);
+		if (ret) {
+			return ret;
+		}
+		addr += head;
+	}
+
+	if (body) {
+		ret = data ? nrf_write(addr, data, 0, body) : nrf_rram_fill_impl(addr, val, body);
+		if (ret) {
+			return ret;
+		}
+		addr += body;
+		if (data) {
+			data = (const uint8_t *)data + body;
+		}
+	}
+
+	if (tail) {
+		memcpy(line, (void *)(uintptr_t)(RRAM_START + addr), WRITE_LINE_SIZE);
+		if (data) {
+			memcpy(line, data, tail);
+		} else {
+			memset(line, val, tail);
+		}
+
+		ret = nrf_write(addr, line, 0, WRITE_LINE_SIZE);
+		if (ret) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+#endif /* RRAM_EMULATE_UNALIGNED */
+
 static int nrf_rram_read(const struct device *dev, off_t addr, void *data, size_t len)
 {
 	ARG_UNUSED(dev);
@@ -433,15 +500,19 @@ static int nrf_rram_write(const struct device *dev, off_t addr, const void *data
 		return -EINVAL;
 	}
 
-	if ((addr % WRITE_LINE_SIZE) != 0 || (len % WRITE_LINE_SIZE) != 0) {
-		return -EINVAL;
-	}
-
 	if (!is_within_bounds(addr, len, 0, RRAM_SIZE)) {
 		return -EINVAL;
 	}
 
+#if RRAM_EMULATE_UNALIGNED
+	return nrf_rram_write_unaligned(addr, data, 0, len);
+#else
+	if ((addr % WRITE_LINE_SIZE) != 0 || (len % WRITE_LINE_SIZE) != 0) {
+		return -EINVAL;
+	}
+
 	return nrf_write(addr, data, 0 /* fill_val unused for data writes */, len);
+#endif
 }
 
 static int nrf_rram_erase(const struct device *dev, off_t addr, size_t len)
@@ -472,15 +543,19 @@ static int nrf_rram_fill(const struct device *dev, uint8_t val, off_t addr, size
 		return 0;
 	}
 
-	if ((addr % WRITE_LINE_SIZE) != 0 || (len % WRITE_LINE_SIZE) != 0) {
-		return -EINVAL;
-	}
-
 	if (!is_within_bounds(addr, len, 0, RRAM_SIZE)) {
 		return -EINVAL;
 	}
 
+#if RRAM_EMULATE_UNALIGNED
+	return nrf_rram_write_unaligned(addr, NULL, val, len);
+#else
+	if ((addr % WRITE_LINE_SIZE) != 0 || (len % WRITE_LINE_SIZE) != 0) {
+		return -EINVAL;
+	}
+
 	return nrf_rram_fill_impl(addr, val, len);
+#endif
 }
 #endif /* CONFIG_FLASH_HAS_DRIVER_FILL */
 
@@ -498,7 +573,7 @@ static const struct flash_parameters *nrf_rram_get_parameters(const struct devic
 	ARG_UNUSED(dev);
 
 	static const struct flash_parameters parameters = {
-		.write_block_size = WRITE_LINE_SIZE,
+		.write_block_size = RRAM_EMULATE_UNALIGNED ? 1 : WRITE_LINE_SIZE,
 		.erase_value = ERASE_VALUE,
 		.caps = {
 			.no_explicit_erase = true,
