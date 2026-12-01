@@ -563,6 +563,33 @@ The following constraints need to be met:
         return z_impl_get_data_from_kernel(buf, size);
     }
 
+Limiting the System Calls of User Threads
+=========================================
+
+By default, every system call of every enabled subsystem gets an entry in the
+dispatch table, so its marshalling and verification functions are linked in
+even if no user thread ever invokes it.
+
+:kconfig:option:`CONFIG_SYSCALL_ALLOWLIST` names a file that lists the system
+calls user threads may invoke, one per line, with ``#`` starting a comment.
+A relative path is resolved against the application source directory:
+
+.. code-block:: none
+
+    # System calls of the application's user threads
+    k_sem_take
+    k_sem_give
+    k_sleep
+
+The dispatch table entries of all other system calls point to
+:c:func:`handler_no_syscall()`, so the linker discards their marshalling and
+verification functions. This reduces the image size and the kernel entry points
+reachable from user mode. A user thread invoking a system call that is not
+listed is killed with :c:macro:`K_OOPS()`, like for a system call that is not
+compiled. Supervisor threads call the implementation functions directly and
+are not affected. The build fails if the file names a function that is not a
+system call.
+
 Verification Return Value Policies
 ==================================
 
@@ -635,6 +662,7 @@ Related configuration options:
 
 * :kconfig:option:`CONFIG_USERSPACE`
 * :kconfig:option:`CONFIG_EMIT_ALL_SYSCALLS`
+* :kconfig:option:`CONFIG_SYSCALL_ALLOWLIST`
 
 APIs
 ****
