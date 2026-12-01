@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Synopsys DesignWare Cores Mobile Storage Host Controller (DWC MSHC)
+
+include: [sdhc.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  bus-width:
+    default: 1
+    description: |
+      Data bus width in bits. Defaults to 1, the minimum bus width
+      supported by all SD and eMMC devices.
+
+  non-removable:
+    type: boolean
+    description: Indicates a non-removable device such as a soldered eMMC.
