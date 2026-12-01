@@ -855,3 +855,71 @@ ZTEST(hwsim, test_13_if_down_during_disconnect)
 	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not re-added");
 	hwsim_waiter_cleanup(&w);
 }
+
+/*
+ * Channel 36 is not in the 2.4 GHz band. The supplicant finds that out only
+ * after it has added the network, and the request must still fail.
+ */
+ZTEST(hwsim, test_14_connect_channel_not_in_band)
+{
+	struct wifi_connect_req_params params = default_ap_params;
+	int ret;
+
+	params.channel = 36;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -EINVAL, "connect on a channel outside the band returned %d", ret);
+}
+
+/* Fast BSS transition cannot be requested when the supplicant is built without it */
+ZTEST(hwsim, test_15_connect_ft_not_built)
+{
+	struct wifi_connect_req_params params = wpa2_psk_params;
+	int ret;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_IEEE80211R);
+
+	params.ft_used = true;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -ENOTSUP, "FT connect without IEEE80211R returned %d", ret);
+}
+
+/* An open network has no FT key management, so ft_used makes no difference */
+ZTEST(hwsim, test_16_connect_ft_open_network)
+{
+	struct wifi_connect_req_params params = default_ap_params;
+	struct hwsim_waiter w;
+
+	params.ft_used = true;
+
+	ap_stop();
+	ap_start(&default_ap_params);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_CONNECT_RESULT);
+	zexpect_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params)), 0,
+		      "connect request failed");
+	zexpect_equal(hwsim_waiter_wait(&w, K_SECONDS(CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2)),
+		      0, "connect result not received");
+	hwsim_waiter_cleanup(&w);
+	zexpect_equal(w.status, 0, "connect failed with status %d", w.status);
+}
+
+/* A channel that is in no band, and a security type the supplicant does not handle */
+ZTEST(hwsim, test_17_connect_invalid_params)
+{
+	struct wifi_connect_req_params params = default_ap_params;
+	int ret;
+
+	params.band = WIFI_FREQ_BAND_UNKNOWN;
+	params.channel = 200;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -EINVAL, "connect on an invalid channel returned %d", ret);
+
+	params = default_ap_params;
+	params.security = WIFI_SECURITY_TYPE_WAPI;
+
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params));
+	zexpect_equal(ret, -EINVAL, "connect with an unsupported security returned %d", ret);
+}
