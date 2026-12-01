@@ -1,0 +1,10 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <nxp/rw/nxp_rw6xx.dtsi>
+#include "frdm_rw610fml_common.dtsi"
