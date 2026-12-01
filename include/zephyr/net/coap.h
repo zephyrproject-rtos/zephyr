@@ -1417,6 +1417,9 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
  * - In a request, a critical option defined by @rfc{7252}, @rfc{7959} or
  *   @rfc{8613} with a value length outside its defined range, which
  *   @rfc{7252,section-5.4.3} requires to be treated like an unrecognized option
+ * - A critical option defined by those RFCs that is not repeatable and occurs
+ *   more than once, which @rfc{7252,section-5.4.5} requires to be treated
+ *   like an unrecognized option
  *
  * @param cpkt Parsed CoAP packet to check
  * @param opt Pointer to store the option number of the first unsupported critical option found
