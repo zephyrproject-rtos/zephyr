@@ -790,7 +790,7 @@ TESTDATA_11 = [
     TESTDATA_11,
     ids=['proper script', 'error', 'timeout']
 )
-def test_devicehandler_run_custom_script(caplog, mock_process, raise_timeout):
+def test_devicehandler_run_custom_script(caplog, mocked_instance, mock_process, raise_timeout):
     def raise_timeout_fn(timeout=-1):
         if raise_timeout and timeout != -1:
             raise subprocess.TimeoutExpired(None, timeout)
@@ -798,6 +798,7 @@ def test_devicehandler_run_custom_script(caplog, mock_process, raise_timeout):
             return mock.Mock(), mock.Mock()
 
     def assert_popen(command, *args, **kwargs):
+        assert command == [script, '--build-dir', handler.build_dir, '--board-id', '12345']
         return mock.Mock(
             __enter__=mock.Mock(return_value=mock_process),
             __exit__=mock.Mock(return_value=None)
@@ -805,11 +806,14 @@ def test_devicehandler_run_custom_script(caplog, mock_process, raise_timeout):
 
     mock_process.communicate = mock.Mock(side_effect=raise_timeout_fn)
 
-    script = [os.path.join('test','script', 'path'), 'arg']
+    script = os.path.join('test', 'script', 'path')
     timeout = 60
 
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.reserved_duts = [mock.Mock(probe_id=None, id='12345')]
+
     with mock.patch('subprocess.Popen', side_effect=assert_popen):
-        DeviceHandler.run_custom_script(script, timeout)
+        handler.run_custom_script(script, timeout)
 
     if raise_timeout:
         assert all(

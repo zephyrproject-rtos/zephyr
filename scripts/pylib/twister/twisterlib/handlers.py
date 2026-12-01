@@ -553,9 +553,20 @@ class DeviceHandler(Handler):
                     ser.close()
                     break
 
-    @staticmethod
-    def run_custom_script(script, timeout):
-        with subprocess.Popen(script, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+    def _create_device_args(self, hardware):
+        """Arguments with the build directory and the board id, as given to the scripts."""
+        args = ['--build-dir', self.build_dir]
+
+        board_id = hardware.probe_id or hardware.id
+        if board_id:
+            args.extend(['--board-id', board_id])
+
+        return args
+
+    def run_custom_script(self, script, timeout):
+        hardware = self.instance.reserved_duts[0]
+        command = [script, *self._create_device_args(hardware)]
+        with subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)
                 logger.debug(stdout.decode())
@@ -570,13 +581,7 @@ class DeviceHandler(Handler):
     def _create_flash_command(self, hardware):
         flash_command = next(csv.reader([self.options.flash_command]))
 
-        command = [flash_command[0]]
-        command.extend(['--build-dir', self.build_dir])
-
-        board_id = hardware.probe_id or hardware.id
-        if board_id:
-            command.extend(['--board-id', board_id])
-
+        command = [flash_command[0], *self._create_device_args(hardware)]
         command.extend(flash_command[1:])
 
         return command
