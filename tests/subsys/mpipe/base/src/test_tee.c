@@ -209,3 +209,37 @@ ZTEST(test_tee, test_pool_query_merges_the_branches)
 	zassert_equal(query.pool_cfg.min_buffers, 3,
 		      "the count is not the largest of the branches");
 }
+
+static void tee_width_caps(struct mpipe_app_sink *sink, uint32_t width)
+{
+	struct mpipe_structure caps;
+
+	zassert_ok(mpipe_structure_init_fields(&caps, MPIPE_MEDIA_VIDEO, MPIPE_CAPS_IMAGE_WIDTH,
+					       MPIPE_TYPE_UINT, width, MPIPE_CAPS_END));
+	zassert_ok(mpipe_object_set_properties((struct mpipe_object *)sink,
+					       MPIPE_PROP_BASE_APP_SINK_CAPS, &caps,
+					       MPIPE_PROP_LIST_END));
+}
+
+/* Branches that agree on no capability refuse the candidate: the asker tries its next one */
+ZTEST(test_tee, test_caps_query_refuses_what_the_branches_do_not_share)
+{
+	static struct mpipe_tee tee;
+	static struct mpipe_app_sink sink_a;
+	static struct mpipe_app_sink sink_b;
+	struct mpipe_structure caps;
+	struct mpipe_dispatch query = {.type = MPIPE_DISPATCH_CAPS, .caps = &caps};
+
+	zassert_ok(mpipe_tee_init(&tee, TEE_ID));
+	zassert_ok(mpipe_app_sink_init(&sink_a, TEE_SINK_A_ID));
+	zassert_ok(mpipe_app_sink_init(&sink_b, TEE_SINK_B_ID));
+	tee_width_caps(&sink_a, 8);
+	tee_width_caps(&sink_b, 16);
+
+	zassert_ok(mpipe_element_link(&tee.element, &sink_a.sink.element, NULL));
+	zassert_ok(mpipe_element_link(&tee.element, &sink_b.sink.element, NULL));
+	zassert_ok(mpipe_structure_init_any(&caps));
+
+	zassert_equal(tee.sink_pad.query_fn(&tee.sink_pad, &query), -ENODATA,
+		      "branches with nothing in common did not refuse");
+}

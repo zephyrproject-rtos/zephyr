@@ -53,7 +53,8 @@ static int mpipe_tee_sink_query_fn(struct mpipe_pad *pad, struct mpipe_dispatch 
 				ret = mpipe_structure_intersect(&result, &branch_caps,
 								&intersected);
 				if (ret != 0) {
-					return ret;
+					/* Branches that agree on nothing refuse the candidate */
+					return (ret == -ENOSPC) ? ret : -ENODATA;
 				}
 
 				result = intersected;

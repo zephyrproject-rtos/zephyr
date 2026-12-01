@@ -167,10 +167,17 @@ struct mpipe_pad {
 	/**
 	 * @brief Answer a query
 	 *
+	 * In a capability query, -ENODATA means that the pad refuses the
+	 * capability it is asked about, and the asker goes on with its next
+	 * one. Any other error ends the negotiation and is reported with its
+	 * cause.
+	 *
 	 * @param pad Pad the query arrives on
 	 * @param query Query to answer in place
 	 *
-	 * @return 0 on success, negative errno on failure
+	 * @retval 0 Success.
+	 * @retval -ENODATA The capability of a capability query is refused
+	 * @return Another negative errno on failure
 	 */
 	int (*query_fn)(struct mpipe_pad *pad, struct mpipe_dispatch *query);
 	/**

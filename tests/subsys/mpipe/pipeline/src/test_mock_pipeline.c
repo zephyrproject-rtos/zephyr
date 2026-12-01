@@ -155,3 +155,29 @@ ZTEST_F(test_mock_pipeline, test_pipeline_without_source_posts_an_error)
 	zassert_ok(mpipe_element_set_state(pipeline, MPIPE_STATE_READY),
 		   "Failed to return to READY");
 }
+
+static int failing_query(struct mpipe_pad *pad, struct mpipe_dispatch *query)
+{
+	ARG_UNUSED(pad);
+	ARG_UNUSED(query);
+
+	return -EIO;
+}
+
+/* A peer that fails for another reason than a refusal ends the negotiation with its error */
+ZTEST_F(test_mock_pipeline, test_a_peer_error_fails_the_negotiation_with_its_cause)
+{
+	zassert_ok(mpipe_bin_add((struct mpipe_bin *)&fixture->pipeline,
+				 (struct mpipe_element *)&fixture->fake_src,
+				 (struct mpipe_element *)&fixture->sink, NULL),
+		   "Failed to add elements");
+	zassert_ok(mpipe_element_link((struct mpipe_element *)&fixture->fake_src,
+				      (struct mpipe_element *)&fixture->sink, NULL),
+		   "Failed to link elements");
+
+	fixture->sink.sink_pad.query_fn = failing_query;
+
+	zassert_equal(mpipe_element_set_state((struct mpipe_element *)&fixture->pipeline,
+					      MPIPE_STATE_PAUSED),
+		      -EIO, "the error of the peer was replaced by a refusal");
+}

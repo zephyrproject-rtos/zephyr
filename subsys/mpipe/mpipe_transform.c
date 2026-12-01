@@ -100,19 +100,23 @@ static int mpipe_transform_narrow_to_candidate(struct mpipe_transform *self,
 
 	for (uint32_t index = 0;; index++) {
 		ret = mpipe_transform_enum_caps(self, this_pad->direction, answer, &index, &back);
-		if (ret != 0) {
+		if (ret == -ENOENT) {
 			return -ENODATA;
+		}
+
+		if (ret != 0) {
+			return ret;
 		}
 
 		/* Narrow by the candidate this attempt started from */
 		ret = mpipe_structure_intersect(&back, candidate, out);
-		if (ret == 0) {
-			return 0;
+		if (ret == 0 || ret == -ENOSPC) {
+			return ret;
 		}
 	}
 }
 
-/* Offer one transformation to the peer; -ENODATA says try the next one */
+/* Offer one transformation to the peer; -ENODATA says try the next one, the rest is an error */
 static int mpipe_transform_offer(struct mpipe_transform *self, struct mpipe_pad *this_pad,
 				 struct mpipe_pad *other_pad,
 				 const struct mpipe_structure *candidate,
@@ -129,14 +133,13 @@ static int mpipe_transform_offer(struct mpipe_transform *self, struct mpipe_pad 
 	*query->caps = *transformed;
 
 	ret = mpipe_pad_query(other_pad->peer, query);
-	if (ret < 0) {
+	if (ret == -ENODATA) {
 		LOG_DBG("element id = %u: peer refused the transformed caps",
 			self->element.object.id);
-		return -ENODATA;
 	}
 
-	if (mpipe_structure_is_empty(query->caps)) {
-		return -ENODATA;
+	if (ret != 0) {
+		return ret;
 	}
 
 	ret = mpipe_transform_narrow_to_candidate(self, this_pad, query->caps, candidate, out);
