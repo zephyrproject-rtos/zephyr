@@ -234,8 +234,9 @@ static void *test_pattern_setup(void)
 		"buffers too large");
 
 	for (int i = 0; i < CONFIG_VIDEO_BUFFER_POOL_NUM_MAX; i++) {
-		vbuf = video_buffer_aligned_alloc(fmt.size, CONFIG_VIDEO_BUFFER_POOL_ALIGN,
-						  K_NO_WAIT);
+		/* Use the larger of the alignments the driver and the application ask for */
+		vbuf = video_buffer_aligned_alloc(
+			fmt.size, MAX(caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN), K_NO_WAIT);
 		zassert_not_null(vbuf);
 
 		vbuf->type = VIDEO_BUF_TYPE_OUTPUT;
