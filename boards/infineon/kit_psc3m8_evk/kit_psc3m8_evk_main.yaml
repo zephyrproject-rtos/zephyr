@@ -16,5 +16,6 @@ supported:
   - gpio
   - uart
   - clock_control
+  - comparator
   - pinctrl
 vendor: infineon
