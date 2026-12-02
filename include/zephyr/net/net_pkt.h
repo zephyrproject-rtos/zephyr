@@ -267,6 +267,9 @@ struct net_pkt {
 				  * Used only if defined(CONFIG_NET_IPV6_ROUTE)
 				  */
 	uint8_t family : 3;	 /* Address family, see net_ip.h */
+#if defined(CONFIG_NET_IPV6_NBR_CACHE)
+	uint8_t ipv6_iface_bound : 1; /* Keep explicit IPv6 interface through resolution. */
+#endif
 
 	/* bitfield byte alignment boundary */
 
@@ -461,6 +464,26 @@ static inline void net_pkt_set_context(struct net_pkt *pkt,
 				       struct net_context *ctx)
 {
 	pkt->context = ctx;
+}
+
+static inline bool net_pkt_ipv6_iface_bound(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_IPV6_NBR_CACHE)
+	return pkt->ipv6_iface_bound != 0U;
+#else
+	ARG_UNUSED(pkt);
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_ipv6_iface_bound(struct net_pkt *pkt, bool bound)
+{
+#if defined(CONFIG_NET_IPV6_NBR_CACHE)
+	pkt->ipv6_iface_bound = bound;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(bound);
+#endif
 }
 
 static inline struct net_if *net_pkt_iface(struct net_pkt *pkt)

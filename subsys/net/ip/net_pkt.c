@@ -2284,6 +2284,8 @@ static void clone_pkt_attributes(const struct net_pkt *pkt, struct net_pkt *clon
 					  net_pkt_ipv4_opts_len(pkt));
 	} else if (IS_ENABLED(CONFIG_NET_IPV6) &&
 		   net_pkt_family(pkt) == NET_AF_INET6) {
+		/* IPv6 TCP segments cloned for 6Lo carry the binding without a context. */
+		net_pkt_set_ipv6_iface_bound(clone_pkt, net_pkt_ipv6_iface_bound(pkt));
 		net_pkt_set_ipv6_hop_limit(clone_pkt,
 					   net_pkt_ipv6_hop_limit(pkt));
 		net_pkt_set_ipv6_ext_len(clone_pkt, net_pkt_ipv6_ext_len(pkt));

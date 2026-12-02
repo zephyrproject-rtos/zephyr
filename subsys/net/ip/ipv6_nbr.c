@@ -869,8 +869,8 @@ static inline bool dad_failed(struct net_if *iface, struct net_in6_addr *addr)
 #endif /* CONFIG_NET_IPV6_DAD */
 
 #if defined(CONFIG_NET_IPV6_NBR_CACHE)
-/* pref_iface, if not NULL, is the interface whose default router is tried
- * first, when no route matches.
+/* iface restricts the route and default router lookup. When iface is NULL,
+ * pref_iface selects the default router to try first.
  */
 static struct net_in6_addr *check_route(struct net_if *iface,
 				    struct net_if *pref_iface,
@@ -914,7 +914,7 @@ static struct net_in6_addr *check_route(struct net_if *iface,
 			router = net_if_ipv6_router_find_default(pref_iface, dst);
 		}
 
-		if (router == NULL) {
+		if (router == NULL && iface == NULL) {
 			router = net_if_ipv6_router_find_default(NULL, dst);
 		}
 
@@ -942,14 +942,12 @@ static struct net_in6_addr *check_route(struct net_if *iface,
 
 /* Whether a packet whose destination has the longest on-link prefix on best
  * stays on its own interface instead: if the destination is on-link there
- * too, and the packet's context is bound to that interface (SO_BINDTODEVICE)
- * or the prefix there is as long.
+ * too, and the prefix there is at least as long.
  */
 static bool keep_onlink_pkt_iface(struct net_pkt *pkt, struct net_if *best,
 				  const struct net_in6_addr *dst)
 {
 	struct net_if *pkt_iface = net_pkt_iface(pkt);
-	struct net_context *context = net_pkt_context(pkt);
 	struct net_if_ipv6_prefix *own;
 	struct net_if_ipv6_prefix *other;
 
@@ -960,10 +958,6 @@ static bool keep_onlink_pkt_iface(struct net_pkt *pkt, struct net_if *best,
 	own = net_if_ipv6_prefix_get(pkt_iface, dst);
 	if (own == NULL) {
 		return false;
-	}
-
-	if (context != NULL && net_context_is_bound_to_iface(context)) {
-		return true;
 	}
 
 	other = net_if_ipv6_prefix_get(best, dst);
@@ -984,6 +978,11 @@ enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 	int ret;
 
 	NET_ASSERT(pkt && pkt->buffer);
+
+	pkt_iface = net_pkt_iface(pkt);
+	if (net_ipv6_pkt_iface_bound(pkt)) {
+		iface = pkt_iface;
+	}
 
 	ip_hdr = (struct net_ipv6_hdr *)net_pkt_get_data(pkt, &ipv6_access);
 	if (!ip_hdr) {
@@ -1006,7 +1005,7 @@ enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 	if ((net_pkt_lladdr_dst(pkt)->len > 0 &&
 	     ((IS_ENABLED(CONFIG_NET_IPV6_FORWARDING) &&
 	      (net_ipv6_is_ll_addr(&dst_ip) ||
-	       net_if_ipv6_addr_onlink(NULL, &dst_ip) ||
+	       net_if_ipv6_addr_onlink(iface != NULL ? &iface : NULL, &dst_ip) ||
 	       net_pkt_forwarding(pkt))) ||
 	      !IS_ENABLED(CONFIG_NET_IPV6_FORWARDING))) ||
 	    net_ipv6_is_addr_mcast(&dst_ip) ||
@@ -1019,12 +1018,11 @@ enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 	}
 
 	/* Several interfaces can have the destination on-link, for example two
-	 * on one subnet. The longest prefix decides, but on a tie, or with
-	 * SO_BINDTODEVICE, the packet keeps the interface it was given, which
-	 * may have been chosen for its source address. Off-link, its default
-	 * router and neighbours are tried first, for the same reason.
+	 * on one subnet. The longest prefix decides. On a tie the packet keeps
+	 * its interface, which may have been chosen for its source address.
+	 * Off-link, try its default router and neighbours first. An explicit
+	 * binding restricts the route and default router lookup to that interface.
 	 */
-	pkt_iface = net_pkt_iface(pkt);
 	if (net_if_ipv6_addr_onlink(&iface, &dst_ip)) {
 		if (keep_onlink_pkt_iface(pkt, iface, &dst_ip)) {
 			iface = pkt_iface;
@@ -1040,7 +1038,7 @@ enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 		 */
 		bool try_route = false;
 
-		nexthop = check_route(NULL, pkt_iface, &dst_ip, &try_route);
+		nexthop = check_route(iface, pkt_iface, &dst_ip, &try_route);
 		if (!nexthop) {
 			return NET_DROP;
 		}

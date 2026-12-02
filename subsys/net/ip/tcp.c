@@ -1756,6 +1756,7 @@ static int ip_header_add(struct tcp *conn, struct net_pkt *pkt)
 	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV6) && net_pkt_family(pkt) == NET_AF_INET6) {
+		net_pkt_set_ipv6_iface_bound(pkt, net_context_is_bound_to_iface(conn->context));
 		return net_context_create_ipv6_new(conn->context, pkt,
 						&conn->src.sin6.sin6_addr,
 						&conn->dst.sin6.sin6_addr);
