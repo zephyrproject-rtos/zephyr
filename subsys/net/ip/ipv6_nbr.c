@@ -3468,9 +3468,12 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 			net_if_ipv6_router_update_lifetime(
 					router, router_lifetime);
 		}
-	} else {
-		net_if_ipv6_router_add(net_pkt_iface(pkt), &ra_src,
-				       router_lifetime != 0, router_lifetime);
+	} else if (router_lifetime != 0U) {
+		/* RFC 4861 ch 6.3.4, a router with a zero lifetime is not a
+		 * default router and no entry is created for it.
+		 */
+		net_if_ipv6_router_add(net_pkt_iface(pkt), &ra_src, true,
+				       router_lifetime);
 	}
 
 	net_ipv6_nbr_lock();
