@@ -65,13 +65,17 @@ static const uint8_t veml7700_it_values[VEML7700_ALS_IT_ELEM_COUNT] = {
  * These values depend on the current gain and integration time settings.
  * The enumerators of <tt>enum veml7700_als_gain</tt> and <tt>enum veml7700_als_it</tt>
  * are used for indices into this matrix.
+ *
+ * Values are from the "Resolution and maximum detection range" table of the
+ * "Designing the VEML7700 Into an Application" application note (Rev. 06-Mar-2025),
+ * matching the 0.0042 lx/ct and 140 klx figures of datasheet Rev. 1.8.
  */
 static const float veml7700_resolution[VEML7700_ALS_GAIN_ELEM_COUNT][VEML7700_ALS_IT_ELEM_COUNT] = {
 	/* 25ms    50ms    100ms   200ms   400ms   800ms  Integration Time */
-	{0.2304f, 0.1152f, 0.0576f, 0.0288f, 0.0144f, 0.0072f}, /* Gain 1 */
-	{0.1152f, 0.0576f, 0.0288f, 0.0144f, 0.0072f, 0.0036f}, /* Gain 2 */
-	{1.8432f, 0.9216f, 0.4608f, 0.2304f, 0.1152f, 0.0576f}, /* Gain 1/8 */
-	{0.9216f, 0.4608f, 0.2304f, 0.1152f, 0.0576f, 0.0288f}, /* Gain 1/4 */
+	{0.2688f, 0.1344f, 0.0672f, 0.0336f, 0.0168f, 0.0084f}, /* Gain 1 */
+	{0.1344f, 0.0672f, 0.0336f, 0.0168f, 0.0084f, 0.0042f}, /* Gain 2 */
+	{2.1504f, 1.0752f, 0.5376f, 0.2688f, 0.1344f, 0.0672f}, /* Gain 1/8 */
+	{1.0752f, 0.5376f, 0.2688f, 0.1344f, 0.0672f, 0.0336f}, /* Gain 1/4 */
 };
 
 struct veml7700_config {
