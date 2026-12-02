@@ -41,6 +41,7 @@ struct xip_ctrl {
 #endif
 
 struct mspi_dw_data {
+	DEVICE_MMIO_RAM;
 	const struct mspi_dev_id *dev_id;
 	uint32_t packets_done;
 	uint8_t *buf_pos;
