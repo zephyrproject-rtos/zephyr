@@ -625,6 +625,69 @@
 		status = "disabled";
 	};
 
+	main_i2c0: i2c0@2000000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02000000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c1: i2c1@2010000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02010000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c2: i2c2@2020000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02020000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c3: i2c3@2030000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02030000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c4: i2c4@2040000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02040000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c5: i2c5@2050000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02050000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c6: i2c@2060000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02060000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
 	main_timer12: timer@24c0000 {
 		compatible = "ti,am654-timer";
 		reg = <0x24c0000 0x70>;

@@ -64,7 +64,7 @@
 	};
 };
 
-&i2c6 {
+&main_i2c6 {
 	pinctrl-0 = <&i2c6_scl_default &i2c6_sda_default>;
 	pinctrl-names = "default";
 	status = "okay";
