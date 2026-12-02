@@ -934,11 +934,9 @@ static void ch_rewind(const struct device *dev, struct uhc_dwc2_channel *const c
 	sys_write32(ch->dma_addr, (mem_addr_t)&ch->regs->hcdma);
 
 	/*
-	 * TODO: Verify whether HCTSIZ must also be restored when
-	 * retrying split transactions. Testing confirmed that HCTSIZ
-	 * retains its programmed value after CSPLIT NAK on Nordic nRF54,
-	 * but other retry/error paths and platforms remain unverified.
+	 * HCTSIZ may be modified by the controller during a transaction.
 	 */
+	sys_write32(ch->hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 }
 
 /*
@@ -1225,6 +1223,7 @@ start_transfer:
 	uhc_dwc2_quirk_dma_addr_xlate(dev, &dma_addr);
 	sys_write32(hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 	sys_write32((uint32_t)dma_addr, (mem_addr_t)&ch->regs->hcdma);
+	ch->hctsiz = hctsiz;
 	ch->dma_addr = dma_addr;
 
 	/* Prepare channel direcion */
@@ -1313,6 +1312,7 @@ static inline bool ch_process_bulk(const struct device *dev,
 			uhc_dwc2_quirk_dma_addr_xlate(dev, &dma_addr);
 			sys_write32(hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 			sys_write32((uint32_t)dma_addr, (mem_addr_t)&ch->regs->hcdma);
+			ch->hctsiz = hctsiz;
 			ch->dma_addr = dma_addr;
 
 			ch_enable(dev, ch);
@@ -1365,6 +1365,7 @@ static inline bool ch_process_bulk(const struct device *dev,
 			uhc_dwc2_quirk_dma_addr_xlate(dev, &dma_addr);
 			sys_write32(hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 			sys_write32((uint32_t)dma_addr, (mem_addr_t)&ch->regs->hcdma);
+			ch->hctsiz = hctsiz;
 			ch->dma_addr = dma_addr;
 
 			ch_enable(dev, ch);
@@ -2481,6 +2482,7 @@ static void ch_start_control(const struct device *dev,
 	uhc_dwc2_quirk_dma_addr_xlate(dev, &dma_addr);
 	sys_write32(hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 	sys_write32((uint32_t)dma_addr, (mem_addr_t)&ch->regs->hcdma);
+	ch->hctsiz = hctsiz;
 	ch->dma_addr = dma_addr;
 
 	ch_enable(dev, ch);
@@ -2539,6 +2541,7 @@ static void ch_start_bulk(const struct device *dev,
 	uhc_dwc2_quirk_dma_addr_xlate(dev, &dma_addr);
 	sys_write32(hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 	sys_write32((uint32_t)dma_addr, (mem_addr_t)&ch->regs->hcdma);
+	ch->hctsiz = hctsiz;
 	ch->dma_addr = dma_addr;
 
 	ch_enable(dev, ch);
@@ -2583,6 +2586,7 @@ static void ch_start_interrupt(const struct device *dev,
 	uhc_dwc2_quirk_dma_addr_xlate(dev, &dma_addr);
 	sys_write32(hctsiz, (mem_addr_t)&ch->regs->hctsiz);
 	sys_write32((uint32_t)dma_addr, (mem_addr_t)&ch->regs->hcdma);
+	ch->hctsiz = hctsiz;
 	ch->dma_addr = dma_addr;
 
 	hfnum = sys_read32((mem_addr_t)&base->hfnum);
