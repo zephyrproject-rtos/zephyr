@@ -9,6 +9,7 @@
 #include <arm/armv7-r.dtsi>
 #include <zephyr/dt-bindings/interrupt-controller/ti-vim.h>
 #include <ti/j721e_mcu.dtsi>
+#include <ti/j721e_main.dtsi>
 
 / {
 	#address-cells = <1>;
@@ -41,23 +42,18 @@
 		status = "okay";
 	};
 
-	/* MAIN NAVSS mailbox cluster 0 (Linux mailbox0_cluster0) */
-	mbox0: mailbox@31f80000 {
-		compatible = "ti,omap-mailbox";
-		reg = <0x31f80000 0x200>;
-		/* NAVSS0_INTR_ROUTER_0 out to MCU R5F VIM 376; TISCI irq_dsts */
-		interrupts = <0 376 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
-		#mbox-cells = <1>;
-		status = "disabled";
-	};
-
 	btcm: memory@41010000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x41010000 DT_SIZE_K(32)>;
 		device_type = "memory";
 		zephyr,memory-region = "BTCM";
 	};
+};
+
+&main_mbox0 {
+	/* NAVSS0_INTR_ROUTER_0 out to MCU R5F VIM 376; TISCI irq_dsts */
+	interrupts = <0 376 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
 };
 
 &mcu_timer0 {

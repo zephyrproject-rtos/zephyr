@@ -619,4 +619,25 @@
 		ngpios = <4>;
 		status = "disabled";
 	};
+
+	main_mbox0: mailbox@31f80000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x31f80000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox1: mailbox@31f81000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x31f81000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox2: mailbox@31f82000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x31f82000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
 };

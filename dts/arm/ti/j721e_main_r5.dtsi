@@ -182,32 +182,24 @@
 		status = "okay";
 	};
 
-	mbox1: mailbox@31f81000 {
-		compatible = "ti,omap-mailbox";
-		reg = <0x31f81000 0x200>;
-		/* TODO: Use interrupt router to map this */
-		/* R5FSS0_INTROUTER0_OUTL_0; TRM Table 9-47 */
-		interrupts = <0 256 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
-		#mbox-cells = <1>;
-		status = "disabled";
-	};
-
-	mbox2: mailbox@31f82000 {
-		compatible = "ti,omap-mailbox";
-		reg = <0x31f82000 0x200>;
-		/* TODO: Use interrupt router to map this */
-		/* R5FSS1_INTROUTER0_OUTL_0; TRM Table 9-49 */
-		interrupts = <0 256 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
-		#mbox-cells = <1>;
-		status = "disabled";
-	};
-
 	btcm: memory@41010000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x41010000 DT_SIZE_K(32)>;
 		device_type = "memory";
 		zephyr,memory-region = "BTCM";
 	};
+};
+
+&main_mbox1 {
+	/* TODO: Use interrupt router to map this */
+	/* R5FSS0_INTROUTER0_OUTL_0; TRM Table 9-47 */
+	interrupts = <0 256 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
+
+&main_mbox2 {
+	/* TODO: Use interrupt router to map this */
+	/* R5FSS1_INTROUTER0_OUTL_0; TRM Table 9-49 */
+	interrupts = <0 256 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
 };
