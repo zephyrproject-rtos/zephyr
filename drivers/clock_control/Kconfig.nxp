@@ -37,11 +37,15 @@ config CLOCK_CONTROL_MCUX_SCG
 	  Enable support for mcux scg driver.
 
 config CLOCK_CONTROL_MCUX_SCG_K4
-	bool "MCUX driver for K4 Generation SCG"
+	bool "MCUX driver for K4 Generation SCG [DEPRECATED]"
 	default y
 	depends on DT_HAS_NXP_SCG_K4_ENABLED
+	select DEPRECATED
 	help
-	  Enable support for SCG K4 driver
+	  Enable support for SCG K4 driver. This driver is deprecated and will
+	  be removed in a future release. It is currently scheduled to be
+	  removed in Zephyr 5.1, as it has been superseded by
+	  CONFIG_CLOCK_CONTROL_NXP_MCXW7X.
 
 config CLOCK_CONTROL_MCUX_SIM
 	bool "MCUX SIM driver"
