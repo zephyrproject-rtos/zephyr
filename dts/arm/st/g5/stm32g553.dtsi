@@ -54,6 +54,19 @@
 			};
 		};
 
+		spi3: spi@40003c00 {
+			compatible = "st,stm32h7-spi", "st,stm32-spi-fifo", "st,stm32-spi";
+			reg = <0x40003c00 DT_SIZE_K(1)>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupts = <64 0>;
+			clocks = <&rcc STM32_CLOCK(APB1, 15)>;
+			fifo-size = <16>;
+			fifo-max-transfer-size = <65535>;
+			st,spi-data-width = "full-4-to-32-bit";
+			status = "disabled";
+		};
+
 		usart3: serial@40004800 {
 			compatible = "st,stm32-usart", "st,stm32-uart";
 			reg = <0x40004800 DT_SIZE_K(1)>;
