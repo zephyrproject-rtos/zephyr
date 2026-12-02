@@ -22,6 +22,9 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
 #ifdef CONFIG_USERSPACE
 
+/* Unused-stack fill byte that z_stack_space_get() counts */
+#define STACK_FILL_BYTE 0xaa
+
 /*
  * Defined near the arch_mem_domain_* hooks below. Called from here,
  * switch.S, and event_handlers.S.
@@ -224,6 +227,12 @@ void arch_user_mode_enter(k_thread_entry_t user_entry, void *p1, void *p2, void 
 	uintptr_t kernel_sp = ROUND_DOWN((uintptr_t)thread->arch.priv_stack +
 					 sizeof(thread->arch.priv_stack),
 					 ARCH_STACK_PTR_ALIGN);
+
+	/* Unused until the first event from user mode */
+	if (IS_ENABLED(CONFIG_INIT_STACKS)) {
+		(void)memset(thread->arch.priv_stack, STACK_FILL_BYTE,
+			     sizeof(thread->arch.priv_stack));
+	}
 
 	/*
 	 * Zero only the unused portion below the live C call chain, on this
@@ -678,6 +687,23 @@ void z_hexagon_mem_domain_switch(void)
 
 	thread->arch.map_stale = 0;
 	hexagon_map_thread = thread;
+}
+
+int arch_thread_priv_stack_space_get(const struct k_thread *thread, size_t *stack_size,
+				     size_t *unused_ptr)
+{
+	if (!IS_ENABLED(CONFIG_INIT_STACKS) || !IS_ENABLED(CONFIG_THREAD_STACK_INFO)) {
+		/* Lets the linker drop z_stack_space_get(), see #98491 */
+		return -EINVAL;
+	}
+
+	if (!k_thread_is_user_thread(thread)) {
+		return -EINVAL;
+	}
+
+	*stack_size = sizeof(thread->arch.priv_stack);
+
+	return z_stack_space_get(thread->arch.priv_stack, *stack_size, unused_ptr);
 }
 
 #endif /* CONFIG_USERSPACE */
