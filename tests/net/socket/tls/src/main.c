@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #include <zephyr/ztest_assert.h>
 #include <zephyr/net/loopback.h>
+#include <zephyr/net/net_if.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/tls_credentials.h>
 
@@ -3041,6 +3042,112 @@ static void remove_bad_cred(void)
 	(void)tls_credential_delete(BAD_CA_CERT_TAG, TLS_CREDENTIAL_CA_CERTIFICATE);
 	(void)tls_credential_delete(BAD_OWN_CERT_TAG, TLS_CREDENTIAL_PUBLIC_CERTIFICATE);
 	(void)tls_credential_delete(BAD_PRIV_KEY_TAG, TLS_CREDENTIAL_PRIVATE_KEY);
+}
+
+static void test_netif_up(struct net_if *iface)
+{
+	struct net_in6_addr ipv6_loopback = NET_IN6ADDR_LOOPBACK_INIT;
+
+	zassert_ok(net_if_up(iface), "Failed to bring the interface up");
+
+	/* net_if_down() removed ::1, restore it for the other tests */
+	zassert_not_null(net_if_ipv6_addr_add(iface, &ipv6_loopback, NET_ADDR_AUTOCONF, 0),
+			 "Failed to restore the IPv6 loopback address");
+}
+
+ZTEST(net_socket_tls, test_recv_on_netif_down)
+{
+	struct net_if *iface = net_if_get_default();
+	uint8_t rx_buf;
+	int ret;
+
+	test_prepare_tls_connection(NET_AF_INET);
+
+	zassert_ok(net_if_down(iface), "Failed to bring the interface down");
+
+	/* recv() reports the error of the underlying socket */
+	ret = zsock_recv(c_sock, &rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_recv() should've failed");
+	zassert_equal(errno, ENETRESET, "Unexpected errno value: %d", errno);
+
+	test_netif_up(iface);
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+ZTEST(net_socket_tls, test_poll_recv_on_netif_down)
+{
+	struct net_if *iface = net_if_get_default();
+	struct zsock_pollfd fds[1];
+	uint8_t rx_buf;
+	int ret;
+
+	test_prepare_tls_connection(NET_AF_INET);
+
+	zassert_ok(net_if_down(iface), "Failed to bring the interface down");
+
+	fds[0].fd = c_sock;
+	fds[0].events = ZSOCK_POLLIN;
+	ret = zsock_poll(fds, 1, 0);
+	zassert_equal(ret, 1, "Expected one event, got %d", ret);
+
+	/* recv() after poll() still reports the error of the underlying socket */
+	ret = zsock_recv(c_sock, &rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_recv() should've failed");
+	zassert_equal(errno, ENETRESET, "Unexpected errno value: %d", errno);
+
+	test_netif_up(iface);
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+ZTEST(net_socket_tls, test_send_on_netif_down)
+{
+	struct net_if *iface = net_if_get_default();
+	int ret;
+
+	test_prepare_tls_connection(NET_AF_INET);
+
+	zassert_ok(net_if_down(iface), "Failed to bring the interface down");
+
+	/* send() reports the error of the underlying socket */
+	ret = zsock_send(c_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	zassert_equal(ret, -1, "zsock_send() should've failed");
+	zassert_equal(errno, ENETDOWN, "Unexpected errno value: %d", errno);
+
+	test_netif_up(iface);
+
+	/* The session was reset, so the socket stays aborted after the interface is back up */
+	ret = zsock_send(c_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	zassert_equal(ret, -1, "zsock_send() should've failed");
+	zassert_equal(errno, ECONNABORTED, "Unexpected errno value: %d", errno);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+ZTEST(net_socket_tls, test_dtls_send_on_netif_down)
+{
+	struct net_if *iface = net_if_get_default();
+	int ret;
+
+	test_prepare_dtls_connection(NET_AF_INET);
+
+	zassert_ok(net_if_down(iface), "Failed to bring the interface down");
+
+	/* send() reports the error of the underlying socket */
+	ret = zsock_send(c_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	zassert_equal(ret, -1, "zsock_send() should've failed");
+	zassert_equal(errno, ENETDOWN, "Unexpected errno value: %d", errno);
+
+	test_netif_up(iface);
+	test_sockets_close();
+
+	/* Small delay for the final alert exchange */
+	k_msleep(10);
 }
 
 static void test_bad_cred_common(bool test_dtls)
