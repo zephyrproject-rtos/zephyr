@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 rsource "../../../common/Kconfig.nbu"
+rsource "../../../common/Kconfig.rom_img_install"
 
 config MCUX_CORE_SUFFIX
 	default "_cm33_core0" if SOC_MCXW727C
@@ -14,6 +15,7 @@ config SOC_MCXW716C
 	select HAS_POWEROFF
 	select CPU_HAS_ICACHE
 	select HAS_MCUX_MCM_LPCAC
+	select SOC_NXP_HAS_ROM_IMG_INSTALL
 
 config SOC_MCXW727C
 	select NXP_MULTICORE if NXP_NBU
@@ -22,6 +24,7 @@ config SOC_MCXW727C
 	select HAS_POWEROFF
 	select CPU_HAS_ICACHE
 	select HAS_MCUX_MCM_LPCAC
+	select SOC_NXP_HAS_ROM_IMG_INSTALL
 
 config SOC_MCXW70AC
 	bool
