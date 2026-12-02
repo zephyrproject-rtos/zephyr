@@ -4319,8 +4319,10 @@ __syscall int k_sem_take(struct k_sem *sem, k_timeout_t timeout);
 /**
  * @brief Give a semaphore.
  *
- * This routine gives @a sem, unless the semaphore is already at its maximum
- * permitted count.
+ * This routine gives @a sem. If threads are waiting on the semaphore, the
+ * highest-priority waiter acquires it directly and the count is left
+ * unchanged; otherwise the count is incremented, unless it is already at
+ * the maximum permitted count.
  *
  * @isr_ok
  *
@@ -4329,6 +4331,7 @@ __syscall int k_sem_take(struct k_sem *sem, k_timeout_t timeout);
  * @satisfies ZEP-SRS-5-13
  * @satisfies ZEP-SRS-5-14
  * @satisfies ZEP-SRS-5-19
+ * @satisfies ZEP-SRS-5-22
  */
 __syscall void k_sem_give(struct k_sem *sem);
 
