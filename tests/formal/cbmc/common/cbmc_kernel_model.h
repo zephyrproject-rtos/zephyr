@@ -72,11 +72,11 @@ struct cbmc_kernel_model {
 	unsigned int prio_sets;
 	/** A z_thread_prio_set() call asked for the scheduler to be invoked. */
 	bool prio_resched;
-	/** z_handle_obj_poll_events() calls. */
+	/** z_handle_obj_poll_events() and z_handle_obj_poll_events_all() calls. */
 	unsigned int polls;
-	/** State passed to the last z_handle_obj_poll_events() call. */
+	/** State passed to the last of these calls. */
 	uint32_t poll_state;
-	/** Value returned by the last z_handle_obj_poll_events() call. */
+	/** Value returned by the last of these calls. */
 	bool poll_ret;
 	/** Value returned by the last sys_timepoint_timeout() call. */
 	k_timeout_t timepoint_timeout;

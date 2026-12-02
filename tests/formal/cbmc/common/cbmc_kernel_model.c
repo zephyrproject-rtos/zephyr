@@ -181,6 +181,19 @@ bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
 	return cbmc_km.poll_ret;
 }
 
+bool z_handle_obj_poll_events_all(sys_dlist_t *events, uint32_t state)
+{
+	ARG_UNUSED(events);
+
+	__CPROVER_assert(cbmc_km.irq_locked, "poll events are signaled with the lock held");
+
+	cbmc_km.polls++;
+	cbmc_km.poll_state = state;
+	cbmc_km.poll_ret = nondet_bool();
+
+	return cbmc_km.poll_ret;
+}
+
 /* A time point other than "now" and "never" is an arbitrary tick. */
 k_timepoint_t sys_timepoint_calc(k_timeout_t timeout)
 {
