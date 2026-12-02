@@ -40,20 +40,34 @@ int cache_instr_flush_all(void)
 	return -ENOTSUP;
 }
 
+/*
+ * Toggle the clock gate to clear all cached lines. The cache restarts empty
+ * after re-enabling. Follow with an ISB to flush the Cortex-M4 instruction
+ * pipeline.
+ *
+ * Accesses to the QSPI flash stall or return stale data while the clock is
+ * gated. Run from RAM, and mask all interrupts, zero latency ones included,
+ * because the vector table is in flash.
+ */
+static __ramfunc void icache_toggle_clock(void)
+{
+	uint32_t primask = __get_PRIMASK();
+
+	__disable_irq();
+	M4CLK->CLK_ENABLE_CLEAR_REG3 = ICACHE_ENABLE;
+	M4CLK->CLK_ENABLE_SET_REG3 = ICACHE_ENABLE;
+	barrier_dsync_fence_full();
+	barrier_isync_fence_full();
+	__set_PRIMASK(primask);
+}
+
 int cache_instr_invd_all(void)
 {
 	if (!icache_is_enabled()) {
 		return -EAGAIN;
 	}
 
-	/*
-	 * Toggle the clock gate to clear all cached lines. The cache restarts
-	 * empty after re-enabling. Follow with an ISB to flush the Cortex-M4
-	 * instruction pipeline.
-	 */
-	M4CLK->CLK_ENABLE_CLEAR_REG3 = ICACHE_ENABLE;
-	M4CLK->CLK_ENABLE_SET_REG3 = ICACHE_ENABLE;
-	barrier_isync_fence_full();
+	icache_toggle_clock();
 
 	return 0;
 }
