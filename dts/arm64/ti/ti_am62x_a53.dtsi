@@ -10,7 +10,7 @@
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 #include <zephyr/dt-bindings/pinctrl/ti-k3-pinctrl.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
-#include <ti/k3-am62-main.dtsi>
+#include <ti/am62-main.dtsi>
 
 / {
 	#address-cells = <1>;
