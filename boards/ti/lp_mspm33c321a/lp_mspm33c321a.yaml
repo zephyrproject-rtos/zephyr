@@ -8,8 +8,10 @@ ram: 256
 flash: 1024
 supported:
   - gpio
+  - flash
   - hwinfo
   - watchdog
+  - mspi
   - rtc
   - uart
   - gpio
