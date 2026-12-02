@@ -10,6 +10,7 @@
 #include <ti/mspm0/l/mspm0l2228.dtsi>
 #include <ti/mspm0/l/mspm0l222x-pinctrl.dtsi>
 #include <zephyr/dt-bindings/auxdisplay/ti-mspm0-lcd.h>
+#include <zephyr/dt-bindings/clock-monitor/mspm0-fcc.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
@@ -23,6 +24,7 @@
 		led1 = &led1;
 		watchdog0 = &wdt0;
 		rtc = &rtc;
+		clock-meter = &fcc;
 	};
 
 	chosen {
@@ -217,4 +219,9 @@ auxdisplay_0: &lcd0 {
 		/* '.' COL4 degree symbol at gap4 only */
 		upper-dot-indicators = <0xff 0xff 0xff 0xff 7>;
 	};
+};
+
+&fcc {
+	ti,target-clock = <MSPM0_FCC_TARGET_MCLK>;
+	status = "okay";
 };
