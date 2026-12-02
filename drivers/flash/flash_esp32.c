@@ -728,6 +728,7 @@ static int flash_esp32_init(const struct device *dev)
 	struct flash_esp32_dev_data *const data = dev->data;
 
 #ifdef CONFIG_ESP_FLASH_ASYNC
+	data->dev = dev;
 	k_mutex_init(&data->lock);
 	k_sem_init(&data->sem, 0, 1);
 	k_sem_init(&data->sync, 0, 1);
