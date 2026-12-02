@@ -38,7 +38,6 @@
 #include <zephyr/pm/policy.h>
 #include <os_wrapper.h>
 #include <ll_sys.h>
-#include <app_conf.h>
 #endif
 
 LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
@@ -162,10 +161,6 @@ static struct nvic_context nvic_state;
 #if defined(CONFIG_ARM_MPU)
 static struct z_mpu_context_retained mpu_state;
 #endif
-#endif
-
-#if defined(RADIO_LL_ACTIVE)
-static uint32_t radio_wkup_us;
 #endif
 
 static int enter_low_power_mode(void)
@@ -298,8 +293,9 @@ void stm32wba_radio_pm_suspend(void)
 		const struct pm_state_info *pm_state = pm_state_next_get(_current_cpu->id);
 
 		if (pm_state->state == PM_STATE_SUSPEND_TO_RAM) {
-			if (radio_wkup_us > 0) {
-				(void)ll_sys_dp_slp_enter(radio_wkup_us);
+			/* The system timer wakes the SoC before the next radio event. */
+			if (ll_sys_dp_slp_enter() != LL_SYS_OK) {
+				LOG_ERR("Failed to put radio in low-power sleep mode");
 			}
 		}
 	}
@@ -445,26 +441,24 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 }
 
 #ifdef CONFIG_PM_CUSTOM_TICKS_HOOK
+/* Value returned by os_timer_get_earliest_time() when no timer is pending. */
+#define RADIO_TIMER_NOT_SET UINT64_MAX
+
 int64_t pm_policy_next_custom_ticks(void)
 {
-	int64_t ret;
+	uint64_t next_radio_evt_us;
 
 	if (LL_PWR_GetRadioMode() == LL_PWR_RADIO_ACTIVE_MODE) {
-		ret = 0; /* Radio is active - inhibit sleep */
-	} else {
-		uint64_t next_radio_evt_us = os_timer_get_earliest_time();
-
-		if (next_radio_evt_us >= LL_DP_SLP_NO_WAKEUP) {
-			ret = -1LL; /* No radio event pending */
-			radio_wkup_us = LL_DP_SLP_NO_WAKEUP;
-		} else {
-			ret = k_us_to_ticks_floor64(next_radio_evt_us);
-			radio_wkup_us = (next_radio_evt_us > CFG_LPM_STDBY_WAKEUP_TIME) ?
-				next_radio_evt_us - CFG_LPM_STDBY_WAKEUP_TIME :
-				UINT32_C(0);
-		}
+		return 0; /* Radio is active - inhibit sleep */
 	}
-	return ret;
+
+	next_radio_evt_us = os_timer_get_earliest_time();
+	if (next_radio_evt_us == RADIO_TIMER_NOT_SET) {
+		return -1; /* No radio event pending */
+	}
+
+	/* System PM applies the selected state's exit latency to this deadline. */
+	return k_us_to_ticks_floor64(next_radio_evt_us);
 }
 #endif /* CONFIG_PM_CUSTOM_TICKS_HOOK */
 
