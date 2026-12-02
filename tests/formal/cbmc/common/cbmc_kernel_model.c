@@ -30,14 +30,14 @@ void cbmc_kernel_model_init(void (*on_release)(void))
 	_kernel.cpus[0].current = NULL;
 }
 
-static void irq_restore(unsigned int key)
+static void irq_restore(unsigned int key, bool notify)
 {
 	__CPROVER_assert(cbmc_km.irq_locked, "the interrupt lock is held when it is released");
 
 	if (key == 0U) {
 		cbmc_km.irq_locked = false;
 		cbmc_km.releases++;
-		if (cbmc_km.on_release != NULL) {
+		if (notify && (cbmc_km.on_release != NULL)) {
 			cbmc_km.on_release();
 		}
 	}
@@ -54,7 +54,7 @@ unsigned int posix_irq_lock(void)
 
 void posix_irq_unlock(unsigned int key)
 {
-	irq_restore(key);
+	irq_restore(key, true);
 }
 
 void z_reschedule(struct k_spinlock *lock, k_spinlock_key_t key)
@@ -62,7 +62,7 @@ void z_reschedule(struct k_spinlock *lock, k_spinlock_key_t key)
 	ARG_UNUSED(lock);
 
 	cbmc_km.reschedules++;
-	irq_restore(key.key);
+	irq_restore(key.key, true);
 }
 
 int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q,
@@ -78,10 +78,15 @@ int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q
 	cbmc_km.pend_ret = nondet_int();
 
 	/* Other contexts run while the thread pends, whatever the lock state it restores. */
-	if ((key.key != 0U) && (cbmc_km.on_release != NULL)) {
-		cbmc_km.on_release();
+	if (cbmc_km.on_pend != NULL) {
+		cbmc_km.on_pend();
+		irq_restore(key.key, false);
+	} else {
+		if ((key.key != 0U) && (cbmc_km.on_release != NULL)) {
+			cbmc_km.on_release();
+		}
+		irq_restore(key.key, true);
 	}
-	irq_restore(key.key);
 
 	return cbmc_km.pend_ret;
 }
@@ -127,9 +132,44 @@ bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
 
 	cbmc_km.polls++;
 	cbmc_km.poll_state = state;
-	cbmc_km.poll_ret = nondet_bool();
+	/* No more than CBMC_MAX_WAITERS pollers wait on an object. */
+	cbmc_km.poll_ret = (cbmc_km.polls <= CBMC_MAX_WAITERS) && nondet_bool();
 
 	return cbmc_km.poll_ret;
+}
+
+/* A time point other than "now" and "never" is an arbitrary tick. */
+k_timepoint_t sys_timepoint_calc(k_timeout_t timeout)
+{
+	k_timepoint_t timepoint;
+
+	if (K_TIMEOUT_EQ(timeout, K_FOREVER)) {
+		timepoint.tick = UINT64_MAX;
+	} else if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
+		timepoint.tick = 0U;
+	} else {
+		timepoint.tick = nondet_uint64();
+		__CPROVER_assume(timepoint.tick != UINT64_MAX);
+	}
+
+	return timepoint;
+}
+
+/* An arbitrary time has passed since the time point was computed: it may have expired. */
+k_timeout_t sys_timepoint_timeout(k_timepoint_t timepoint)
+{
+	if (timepoint.tick == UINT64_MAX) {
+		cbmc_km.timepoint_timeout = K_FOREVER;
+	} else if (timepoint.tick == 0U) {
+		cbmc_km.timepoint_timeout = K_NO_WAIT;
+	} else {
+		k_ticks_t remaining = nondet_ticks();
+
+		__CPROVER_assume(remaining >= 0);
+		cbmc_km.timepoint_timeout = K_TICKS(remaining);
+	}
+
+	return cbmc_km.timepoint_timeout;
 }
 
 /* The heap may fail any request and never serves more than CBMC_MAX_ALLOC bytes. */

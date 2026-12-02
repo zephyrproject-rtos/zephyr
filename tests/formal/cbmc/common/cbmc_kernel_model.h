@@ -9,10 +9,10 @@
  *
  * A proof analyzes one kernel source file as built, including every inline
  * helper it pulls in. The functions that file calls but does not define (the
- * interrupt lock, the scheduler entry points, the timeout queue, memcpy()) are
- * replaced by the model declared here. The model checks how they are called
- * and records the calls so that a proof can state what the object asked the
- * scheduler to do.
+ * interrupt lock, the scheduler entry points, the timeout queue, the clock,
+ * memcpy()) are replaced by the model declared here. The model checks how
+ * they are called and records the calls so that a proof can state what the
+ * object asked the scheduler to do.
  */
 
 #ifndef ZEPHYR_TESTS_FORMAL_CBMC_COMMON_CBMC_KERNEL_MODEL_H_
@@ -78,6 +78,8 @@ struct cbmc_kernel_model {
 	uint32_t poll_state;
 	/** Value returned by the last z_handle_obj_poll_events() call. */
 	bool poll_ret;
+	/** Value returned by the last sys_timepoint_timeout() call. */
+	k_timeout_t timepoint_timeout;
 	/** z_thread_malloc() calls. */
 	unsigned int mallocs;
 	/** Size passed to the last z_thread_malloc() call. */
@@ -94,6 +96,11 @@ struct cbmc_kernel_model {
 	 * NULL.
 	 */
 	void (*on_release)(void);
+	/**
+	 * Called in place of on_release when the current thread pends, for a
+	 * proof that tells a wait from the end of the call. May be NULL.
+	 */
+	void (*on_pend)(void);
 };
 
 extern struct cbmc_kernel_model cbmc_km;
@@ -103,6 +110,7 @@ bool nondet_bool(void);
 int nondet_int(void);
 unsigned int nondet_uint(void);
 size_t nondet_size(void);
+uint64_t nondet_uint64(void);
 k_ticks_t nondet_ticks(void);
 
 /**
