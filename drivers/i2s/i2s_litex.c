@@ -308,7 +308,7 @@ static int i2s_litex_configure(const struct device *dev, enum i2s_dir dir,
 	struct i2s_litex_data *const dev_data = dev->data;
 	const struct i2s_litex_cfg *const cfg = dev->config;
 	struct stream *stream;
-	int channels_concatenated = sys_read8(cfg->base + I2S_STATUS_OFFSET);
+	int channels_concatenated = sys_read32(cfg->base + I2S_STATUS_OFFSET);
 	int dev_audio_freq = i2s_get_audio_freq(cfg->base);
 	int channel_div;
 
