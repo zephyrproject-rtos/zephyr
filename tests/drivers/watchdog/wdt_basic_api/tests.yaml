@@ -237,3 +237,44 @@ tests:
       - xenvm
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="boards/xenvm.overlay"
+  drivers.watchdog.renesas_ra_iwdt:
+    filter: dt_compat_enabled("renesas,ra-iwdt")
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="boards/renesas_ra_iwdt.overlay"
+      - EXTRA_CONF_FILE="boards/renesas_ra_iwdt.conf"
+    platform_allow:
+      - ek_ra2a1
+      - ek_ra2l1
+      - rssk_ra2l1
+      - ek_ra4c1
+      - ek_ra4e2
+      - ek_ra4l1
+      - ek_ra4m1
+      - ek_ra4m2
+      - ek_ra4m3
+      - ek_ra4w1
+      - fpb_ra4e1
+      - voice_ra4e1
+      - mck_ra4t1
+      - ek_ra6e2
+      - ek_ra6m1
+      - ek_ra6m2
+      - ek_ra6m3
+      - ek_ra6m4
+      - ek_ra6m5
+      - fpb_ra6e1
+      - fpb_ra6e2
+      - aik_ra8d1
+      - cpkcor_ra8d1b
+      - ek_ra8d1
+      - ek_ra8m1
+      - fpb_ra8e1
+      - mck_ra8t1
+      - ek_ra8d2/r7ka8d2kflcac/cm85
+      - ek_ra8m2/r7ka8m2jflcac/cm85
+      - ek_ra8p1/r7ka8p1kflcac/cm85
+      - ek_ra8t2/r7ka8t2lflcac/cm85
+      - mck_ra8t2/r7ka8t2lflcac/cm85
+      - fpb_ra0e1
+    integration_platforms:
+      - ek_ra6m5
