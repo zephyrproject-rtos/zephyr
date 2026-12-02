@@ -127,6 +127,9 @@ void cbmc_kernel_model_init(void (*on_release)(void));
 /**
  * @brief Pend arbitrary threads on a wait queue.
  *
+ * The threads are neither dead nor aborting, as no such thread is left on a
+ * wait queue.
+ *
  * @param wait_q Initialized, empty wait queue.
  * @param threads Array defined with CBMC_WAITERS_DEFINE(). Every thread of it
  *                is made arbitrary and the first @p n are pended, in order.
