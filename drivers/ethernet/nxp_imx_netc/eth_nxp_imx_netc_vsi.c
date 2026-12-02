@@ -110,6 +110,11 @@ static int netc_eth_vsi_si_bringup(const struct device *dev)
 	uint8_t ring;
 
 	config->bdr_init(&bdr_config, &rx_bdr_config, &tx_bdr_config);
+#ifdef CONFIG_PTP_CLOCK_NXP_NETC
+	if (netc_eth_get_ptp_clock(dev, data->iface) != NULL) {
+		bdr_config.rxBdrConfig[0].extendDescEn = true;
+	}
+#endif
 
 	/* Read the SI capabilities from the PF. */
 	NETC_EnetcGetCapability(handle->hw.base, &handle->capability);
@@ -601,6 +606,9 @@ static DEVICE_API(ethernet, netc_eth_vsi_api) = {
 #if defined(CONFIG_NET_VLAN)
 	.vlan_setup = netc_eth_vsi_vlan_setup,
 #endif
+#ifdef CONFIG_PTP_CLOCK_NXP_NETC
+	.get_ptp_clock = netc_eth_get_ptp_clock,
+#endif
 	.send = netc_eth_vsi_tx,
 };
 
@@ -684,6 +692,8 @@ static DEVICE_API(ethernet, netc_eth_vsi_api) = {
 			(.tx_intr_msg_data = NETC_TX_INTR_MSG_DATA_START + n,                      \
 			.rx_intr_msg_data = NETC_RX_INTR_MSG_DATA_START + n,                       \
 			.msg_intr_msg_data = NETC_MSG_INTR_MSG_DATA_START + n,))                   \
+		IF_ENABLED(CONFIG_PTP_CLOCK_NXP_NETC,                                          \
+			(.ptp_clock = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(n, ptp_clock)),))      \
 	};                                                                                         \
 	ETH_NET_DEVICE_DT_INST_DEFINE(n, netc_eth_vsi_init, NULL, &netc_eth_vsi##n##_data,         \
 				      &netc_eth_vsi##n##_config,                                   \
