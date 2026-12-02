@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test {
+		test_st7567_backlights {
+			compatible = "gpio-leds";
+
+			test_st7567_backlight: led {
+				gpios = <&test_gpio 3 0>;
+			};
+		};
+	};
+};
+
+&test_st7567 {
+	backlight-leds = <&test_st7567_backlight>;
+	brightness = <200>;
+};
