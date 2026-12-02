@@ -281,7 +281,7 @@ static void send_input_report(void)
 {
 	int err;
 
-	err = bt_hids_send_report(server_conn, TEST_REPORT_ID_INPUT, test_input_data,
+	err = bt_hids_report_send(server_conn, TEST_REPORT_ID_INPUT, test_input_data,
 				  TEST_INPUT_REPORT_LEN, NULL, NULL);
 	TEST_ASSERT(err == 0, "Failed to notify the Input Report: %d", err);
 }
@@ -291,21 +291,21 @@ static void test_send_report_validation(void)
 	static uint8_t too_long[CONFIG_BT_HIDS_MAX_REPORT_LEN + 1];
 	int err;
 
-	err = bt_hids_send_report(server_conn, TEST_REPORT_ID_INPUT, NULL, TEST_INPUT_REPORT_LEN,
+	err = bt_hids_report_send(server_conn, TEST_REPORT_ID_INPUT, NULL, TEST_INPUT_REPORT_LEN,
 				  NULL, NULL);
 	TEST_ASSERT(err == -EINVAL, "Notified without a payload: %d", err);
 
-	err = bt_hids_send_report(server_conn, TEST_REPORT_ID_INPUT, test_input_data, 0U, NULL,
+	err = bt_hids_report_send(server_conn, TEST_REPORT_ID_INPUT, test_input_data, 0U, NULL,
 				  NULL);
 	TEST_ASSERT(err == -EINVAL, "Notified an empty Report: %d", err);
 
 	/* CONFIG_BT_HIDS_MAX_REPORT_LEN bounds the payload in both directions */
-	err = bt_hids_send_report(server_conn, TEST_REPORT_ID_INPUT, too_long, sizeof(too_long),
+	err = bt_hids_report_send(server_conn, TEST_REPORT_ID_INPUT, too_long, sizeof(too_long),
 				  NULL, NULL);
 	TEST_ASSERT(err == -EINVAL, "Notified a Report of %zu octets: %d", sizeof(too_long), err);
 
 	/* Only Input Reports are notified */
-	err = bt_hids_send_report(server_conn, TEST_REPORT_ID_OUTPUT, test_output_data,
+	err = bt_hids_report_send(server_conn, TEST_REPORT_ID_OUTPUT, test_output_data,
 				  TEST_OUTPUT_REPORT_LEN, NULL, NULL);
 	TEST_ASSERT(err == -ENOENT, "Notified an Output Report: %d", err);
 }
@@ -673,7 +673,7 @@ static void test_hids_server(void)
 	k_sleep(K_MSEC(500));
 	TEST_ASSERT(!IS_FLAG_SET(flag_disconnected), "Unregistering disconnected the Host");
 
-	err = bt_hids_send_report(server_conn, TEST_REPORT_ID_INPUT, test_input_data,
+	err = bt_hids_report_send(server_conn, TEST_REPORT_ID_INPUT, test_input_data,
 				  TEST_INPUT_REPORT_LEN, NULL, NULL);
 	TEST_ASSERT(err == -ESRCH, "Notified after unregistering: %d", err);
 	verify_conn_state_error(-ESRCH);

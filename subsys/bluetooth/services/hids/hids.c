@@ -910,7 +910,7 @@ int bt_hids_report_get(enum bt_hids_report_type report_type, uint8_t report_id, 
 	return 0;
 }
 
-int bt_hids_send_report(struct bt_conn *conn, uint8_t report_id, const uint8_t *data, uint16_t len,
+int bt_hids_report_send(struct bt_conn *conn, uint8_t report_id, const uint8_t *data, uint16_t len,
 			bt_gatt_complete_func_t func, void *user_data)
 {
 	const struct bt_gatt_attr *attr;
