@@ -30,7 +30,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox0 0>, <&mbox0 1>;
+		mboxes = <&main_mbox0 0>, <&main_mbox0 1>;
 		mbox-names = "tx", "rx";
 	};
 
@@ -50,10 +50,6 @@
 		reg = <0x9cc01000 (DT_SIZE_M(14) - DT_SIZE_K(4))>;
 		zephyr,memory-region = "DDR";
 	};
-};
-
-&mbox0 {
-	status = "okay";
 };
 
 &pinctrl {

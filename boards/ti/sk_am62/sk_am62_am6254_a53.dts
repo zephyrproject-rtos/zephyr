@@ -67,7 +67,7 @@
 	/* A53 -> M4F */
 	ipc0: ipc0 {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox0 1>, <&mbox0 0>;
+		mboxes = <&main_mbox0 1>, <&main_mbox0 0>;
 		mbox-names = "tx", "rx";
 	};
 
