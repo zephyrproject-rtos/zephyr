@@ -59,3 +59,21 @@
 		zephyr,memory-region = "BTCM";
 	};
 };
+
+&mcu_timer0 {
+	/* MCU_TIMER0_INTR_PEND_0; TRM Table 9-43 */
+	interrupts = <0 28 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
+
+&mcu_timer1 {
+	/* MCU_TIMER1_INTR_PEND_0; TRM Table 9-43 */
+	interrupts = <0 29 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
+
+&mcu_uart0 {
+	/* MCU_UART0_USART_IRQ; TRM Table 9-43 */
+	interrupts = <0 45 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+};
