@@ -291,3 +291,93 @@ properties:
     min: 0
     max: 3
     description: Fine tune pad delay for output enable (0-3). Fine tuning is not usually necessary.
+
+  reg-write-enable-index:
+    type: int
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    default: 0
+    description: |
+      Status register command to use when setting the Write Enable (WE) bit.
+
+      Possible values are:
+        - SPI_NOR_CMD_RDSR <0> = Read Status Register 1
+        - SPI_NOR_CMD_RDSR2 <1> = Read Status Register 2
+        - SPI_NOR_CMD_RDSR3 <2> = Read Status Register 3
+        - SPI_NOR_CMD_RDFLSR <3> = Read Flash Status Register (only when discovered via SFDP)
+
+  reg-write-enable-bit:
+    type: int
+    default: 0
+    description: Set the position of the Write Enable (WE) bit in the status register.
+
+  reg-write-enable-read-length:
+    type: int
+    default: 0
+    description: Number of bytes to read when reading the status register back for confirmation.
+
+  reg-quad-enable-index:
+    type: int
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    default: 0
+    description: |
+      Status register command to use when setting the Quad Enable (QE) bit.
+
+      Possible values are the same as reg-write-enable-index.
+
+  reg-quad-enable-bit:
+    type: int
+    default: 0
+    description: Set the position of the Quad Enable (QE) bit in the status register.
+
+  reg-quad-enable-read-length:
+    type: int
+    default: 0
+    description: Number of bytes to read when reading the status register back for confirmation.
+
+  reg-quad-enable-write-length:
+    type: int
+    default: 0
+    description: |
+      Number of bytes to write in the status register  when setting the Quad Enable (QE) bit.
+
+  reg-busy-index:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      Status register command to use when setting the Busy bit.
+
+      Possible values are the same as reg-write-enable-index.
+
+  reg-busy-bit:
+    type: int
+    default: 0
+    description: Set the position of the Busy bit in the status register.
+
+  reg-busy-read-length:
+    type: int
+    default: 0
+    description: Number of bytes to read when reading the status register.
+
+  reg-busy-bit-value:
+    type: int
+    default: 0
+    description: |
+      Value of the masked register when the device is ready (NOT busy anymore) to continue.
+
+      If reg-busy-bit = <4>, then reg-busy-bit-value needs to be:
+
+      - 0x10 (1 << 4) if the device has completed the operation when STATUS_REGISTER & BIT(4) == 1
+      - 0x00 (0 << 4) if the device has completed the operation when STATUS_REGISTER & BIT(4) == 0
