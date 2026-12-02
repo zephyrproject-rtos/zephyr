@@ -1483,6 +1483,18 @@ static uint32_t ch_handle_in_csplit(struct uhc_dwc2_channel *const ch, uint32_t 
 				ch_events |= BIT(UHC_DWC2_CHANNEL_DO_RELEASE);
 				ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_ERROR);
 			} else {
+				/*
+				 * DWC2 may set DOPNG after CSPLIT XACTERR.
+				 * Retrying Interrupt IN SSPLIT with DOPNG set
+				 * can leave the channel permanently enabled.
+				 *
+				 * TODO: Check, is we can move it to SSPLIT compeletely.
+				 */
+				if (ch->xfer->type == USB_EP_TYPE_INTERRUPT &&
+				    USB_EP_DIR_IS_IN(ch->xfer->ep)) {
+					sys_clear_bits((mem_addr_t)&ch->regs->hctsiz,
+						USB_DWC2_HCTSIZ_DOPNG);
+				}
 				/* Retry */
 				ch->split_state = UHC_DWC2_SPLIT_SSPLIT;
 				ch->split_scheduled = true;
