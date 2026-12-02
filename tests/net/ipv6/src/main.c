@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_LOG_LEVEL);
 #include <errno.h>
 #include <zephyr/linker/sections.h>
 #include <zephyr/random/random.h>
+#include <zephyr/sys/byteorder.h>
 
 #include <zephyr/ztest.h>
 
@@ -3802,6 +3803,101 @@ ZTEST(net_ipv6, test_ra_no_options)
 	if (!had_router) {
 		net_if_ipv6_router_rm(router);
 		(void)net_ipv6_nbr_rm(iface, &test_router_addr);
+	}
+}
+
+/* Receive icmpv6_ra_no_options from fe80::5:<id> with another lifetime */
+static void recv_ra_from(struct net_in6_addr *router, uint8_t id, uint16_t lifetime)
+{
+	/* 00-00-5E-00-53-xx Documentation RFC 7042 */
+	const uint8_t mac[] = { 0x00, 0x00, 0x5e, 0x00, 0x53, id };
+	struct net_linkaddr lladdr = { .type = NET_LINK_ETHERNET };
+	uint8_t ra[sizeof(icmpv6_ra_no_options)];
+	uint8_t *icmp = &ra[sizeof(struct net_ipv6_hdr)];
+	uint16_t len = sizeof(ra) - sizeof(struct net_ipv6_hdr);
+	uint32_t sum = 0U;
+
+	net_ipv6_addr_create(router, 0xfe80, 0, 0, 0, 0, 0, 5, id);
+
+	/* A known link address, so that no NS is sent for the router. That
+	 * would need a preferred link-local address.
+	 */
+	zassert_ok(net_linkaddr_set(&lladdr, mac, sizeof(mac)));
+	zassert_not_null(net_ipv6_nbr_add(TEST_NET_IF, router, &lladdr, true,
+					  NET_IPV6_NBR_STATE_REACHABLE),
+			 "Cannot add neighbor");
+
+	memcpy(ra, icmpv6_ra_no_options, sizeof(ra));
+	net_ipv6_addr_copy_raw(&ra[offsetof(struct net_ipv6_hdr, src)], router->s6_addr);
+	sys_put_be16(lifetime, &icmp[6]);
+
+	/* Checksum over the pseudo header and the message */
+	sys_put_be16(0U, &icmp[2]);
+	for (size_t i = offsetof(struct net_ipv6_hdr, src); i < sizeof(ra); i += 2U) {
+		sum += sys_get_be16(&ra[i]);
+	}
+
+	sum += len + NET_IPPROTO_ICMPV6;
+	sum = (sum & 0xffffU) + (sum >> 16);
+	sum = (sum & 0xffffU) + (sum >> 16);
+	sys_put_be16((uint16_t)~sum, &icmp[2]);
+
+	test_nd_packet_accept(ra, sizeof(ra));
+}
+
+/* RFC 4861 section 6.3.4: an entry is created in the Default Router List only
+ * when the Router Lifetime is not zero, and a zero lifetime removes the entry.
+ */
+ZTEST(net_ipv6, test_ra_zero_router_lifetime)
+{
+	struct net_if *iface = TEST_NET_IF;
+	struct net_in6_addr router_addr;
+	struct net_if_router *router;
+
+	for (int i = 0; i < 4; i++) {
+		recv_ra_from(&router_addr, 1U, 0U);
+		zexpect_is_null(net_if_ipv6_router_lookup(iface, &router_addr),
+				"Router added by RA %d with zero lifetime", i);
+	}
+
+	recv_ra_from(&router_addr, 1U, 1800U);
+	router = net_if_ipv6_router_lookup(iface, &router_addr);
+	zexpect_not_null(router, "Router not added");
+	if (router != NULL) {
+		zexpect_true(router->is_default, "Not a default router");
+	}
+
+	recv_ra_from(&router_addr, 1U, 0U);
+	zexpect_is_null(net_if_ipv6_router_lookup(iface, &router_addr), "Router not removed");
+
+	(void)net_ipv6_nbr_rm(iface, &router_addr);
+}
+
+/* Routers that are not default routers leave the room in the router list for
+ * the ones that are.
+ */
+ZTEST(net_ipv6, test_ra_zero_router_lifetime_no_room)
+{
+	struct net_if *iface = TEST_NET_IF;
+	struct net_in6_addr router_addr;
+	struct net_if_router *router;
+
+	for (uint8_t id = 1U; id <= CONFIG_NET_MAX_ROUTERS; id++) {
+		recv_ra_from(&router_addr, id, 0U);
+		(void)net_ipv6_nbr_rm(iface, &router_addr);
+	}
+
+	recv_ra_from(&router_addr, CONFIG_NET_MAX_ROUTERS + 1U, 1800U);
+	zexpect_not_null(net_if_ipv6_router_lookup(iface, &router_addr),
+			 "No room for the default router");
+	(void)net_ipv6_nbr_rm(iface, &router_addr);
+
+	for (uint8_t id = 1U; id <= CONFIG_NET_MAX_ROUTERS + 1U; id++) {
+		net_ipv6_addr_create(&router_addr, 0xfe80, 0, 0, 0, 0, 0, 5, id);
+		router = net_if_ipv6_router_lookup(iface, &router_addr);
+		if (router != NULL) {
+			(void)net_if_ipv6_router_rm(router);
+		}
 	}
 }
 
