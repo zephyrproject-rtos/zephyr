@@ -341,6 +341,14 @@ static inline enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 }
 #endif
 
+static inline bool net_ipv6_pkt_iface_bound(struct net_pkt *pkt)
+{
+	struct net_context *context = net_pkt_context(pkt);
+
+	return net_pkt_ipv6_iface_bound(pkt) ||
+	       (context != NULL && net_context_is_bound_to_iface(context));
+}
+
 /**
  * @brief Lock IPv6 Neighbor table mutex
  *
