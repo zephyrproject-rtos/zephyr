@@ -620,6 +620,30 @@
 		status = "disabled";
 	};
 
+	main_timer12: timer@24c0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24c0000 0x70>;
+		status = "disabled";
+	};
+
+	main_timer13: timer@24d0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24d0000 0x70>;
+		status = "disabled";
+	};
+
+	main_timer14: timer@24e0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24e0000 0x70>;
+		status = "disabled";
+	};
+
+	main_timer15: timer@24f0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24f0000 0x70>;
+		status = "disabled";
+	};
+
 	main_mbox0: mailbox@31f80000 {
 		compatible = "ti,omap-mailbox";
 		reg = <0x31f80000 0x200>;
