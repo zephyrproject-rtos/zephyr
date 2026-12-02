@@ -14,6 +14,7 @@
 	compatible = "alif,balletto-b1-sk-ab1c1f4m51820ph0";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart2;
@@ -78,5 +79,9 @@
 &lpgpio {
 	pinctrl-0 = <&lpgpio_default>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&crc0 {
 	status = "okay";
 };
