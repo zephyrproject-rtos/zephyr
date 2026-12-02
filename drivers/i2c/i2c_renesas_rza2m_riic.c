@@ -14,7 +14,7 @@
 #include <zephyr/drivers/interrupt_controller/gic.h>
 #include <zephyr/logging/log.h>
 
-LOG_MODULE_REGISTER(renesas_rza2m_riic);
+LOG_MODULE_REGISTER(renesas_rza2m_riic, CONFIG_I2C_LOG_LEVEL);
 
 #include "i2c-priv.h"
 
@@ -262,6 +262,8 @@ static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask,
 	}
 
 	data->interrupt_mask = 0;
+	LOG_ERR("Timeout waiting for SR2 0x%02x (SR2 0x%02x, CR2 0x%02x)", mask,
+		i2c_rza2m_riic_read(dev, RIIC_SR2), i2c_rza2m_riic_read(dev, RIIC_CR2));
 	return ret;
 }
 
@@ -331,6 +333,7 @@ static int i2c_rza2m_riic_issue_stop(const struct device *dev, bool dummy_read)
 	clear_ret =
 		i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START | RIIC_SR2_NACKF | RIIC_SR2_STOP);
 	if (ret != 0) {
+		/* The wait has already logged the timeout */
 		return -EIO;
 	}
 
@@ -396,6 +399,8 @@ static int i2c_rza2m_riic_wait_for_state_or_nack(const struct device *dev, uint8
 	}
 
 	if ((i2c_rza2m_riic_read(dev, RIIC_SR2) & RIIC_SR2_NACKF) != 0U) {
+		/* A NACK is a normal answer (address probe, EEPROM busy), so debug level only */
+		LOG_DBG("NACK");
 		return -EIO;
 	}
 
