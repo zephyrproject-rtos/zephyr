@@ -197,6 +197,39 @@ use of it.
     work items being executed in a cooperative context. Therefore, a separate
     workqueue with lower priority may be appropriate for low-priority tasks.
 
+System Workqueue Stack Sizing
+=============================
+
+By default, :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE` is ``0``, which
+instructs the build system to derive the stack size automatically. Subsystems,
+drivers, or boards that submit work items requiring a larger stack must not
+override the default value of :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE`
+directly. Instead, each component should declare its minimum stack size
+requirement by defining a hidden Kconfig symbol with the prefix
+``CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_`` (in bytes). For example:
+
+.. code-block:: kconfig
+
+   config SYSTEM_WORKQUEUE_MIN_STACK_SIZE_MY_SUBSYS
+       int
+       default 2048 if MY_SUBSYS
+
+During configuration, the build system aggregates all active
+``CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_*`` symbols and takes the maximum across
+all requested minimums (falling back to ``1024`` bytes when no larger minimum is
+active).
+
+Any non-zero :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE` always takes
+precedence over subsystem minimums, so final products should set an explicit
+size tailored to their workload rather than relying on automatic calculation. If
+a non-zero :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE` is smaller than
+an active subsystem minimum, CMake emits a warning. Enable
+:kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN` to suppress that
+warning once you have verified the configured size is sufficient.
+
+The resolved stack size compiled into the kernel is also recorded in
+:file:`build_info.yml` under ``cmake.kernel.system-workqueue-stack-size``.
+
 How to Use Workqueues
 *********************
 
@@ -525,6 +558,7 @@ Configuration Options
 Related configuration options:
 
 * :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE`
+* :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN`
 * :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_PRIORITY`
 * :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_NO_YIELD`
 

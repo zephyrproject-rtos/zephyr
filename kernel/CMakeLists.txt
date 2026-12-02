@@ -130,6 +130,59 @@ else()
     __ZEPHYR_SUPERVISOR__
     )
 
+  if(CONFIG_MULTITHREADING)
+    get_cmake_property(min_stack_size_keys VARIABLES)
+    list(FILTER min_stack_size_keys INCLUDE REGEX "^CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_.*")
+
+    set(max_req_stack_size 0)
+    set(max_req_symbol "")
+    foreach(min_stack_key ${min_stack_size_keys})
+      if("${${min_stack_key}}" MATCHES "^[0-9]+$")
+        if(${${min_stack_key}} GREATER ${max_req_stack_size})
+          set(max_req_stack_size "${${min_stack_key}}")
+          set(max_req_symbol "${min_stack_key}")
+        endif()
+      elseif(NOT "${${min_stack_key}}" STREQUAL "")
+        message(FATAL_ERROR
+          "Invalid ${min_stack_key} value '${${min_stack_key}}' (expected non-negative integer)")
+      endif()
+    endforeach()
+
+    if(CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE LESS 0)
+      message(FATAL_ERROR
+        "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE (${CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE}) must be >= 0")
+    elseif(CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE EQUAL 0)
+      if(CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN)
+        message(FATAL_ERROR
+          "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN=y requires a non-zero "
+          "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE")
+      endif()
+
+      set(final_workq_stack_size 1024)
+      if(max_req_stack_size GREATER final_workq_stack_size)
+        set(final_workq_stack_size "${max_req_stack_size}")
+        message(STATUS
+          "Adjusting system workqueue stack size to ${final_workq_stack_size} "
+          "(required by ${max_req_symbol})")
+      endif()
+    else()
+      set(final_workq_stack_size "${CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE}")
+      if(CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE LESS "${max_req_stack_size}"
+         AND NOT CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN)
+        message(WARNING
+          "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE (${CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE}) is less\n"
+          "than requested minimum ${max_req_stack_size} (required by ${max_req_symbol}).\n"
+          "Keep this size only if verified safe. Enable\n"
+          "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN=y to suppress this warning.")
+      endif()
+    endif()
+
+    set_property(SOURCE system_work_q.c APPEND PROPERTY
+      COMPILE_DEFINITIONS K_SYSTEM_WORKQUEUE_STACK_SIZE=${final_workq_stack_size}
+    )
+    build_info(kernel system-workqueue-stack-size VALUE "${final_workq_stack_size}")
+  endif()
+
   target_sources_ifdef(CONFIG_REQUIRES_STACK_CANARIES   kernel PRIVATE compiler_stack_protect.c)
   target_sources_ifdef(CONFIG_SYS_CLOCK_EXISTS      kernel PRIVATE timeout.c timer.c)
   if(CONFIG_TIMER_READS_ITS_FREQUENCY_AT_RUNTIME OR CONFIG_SYSTEM_CLOCK_HW_CYCLES_PER_SEC_RUNTIME_UPDATE)
