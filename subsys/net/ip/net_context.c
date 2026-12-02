@@ -1822,6 +1822,11 @@ static int context_setup_udp_packet(struct net_context *context,
 	int ret = -EINVAL;
 	uint16_t dst_port = 0U;
 
+	ret = bind_default(context);
+	if (ret < 0) {
+		return ret;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV6) && family == AF_INET6) {
 		struct sockaddr_in6 *addr6 = (struct sockaddr_in6 *)dst_addr;
 
@@ -1839,11 +1844,6 @@ static int context_setup_udp_packet(struct net_context *context,
 	}
 
 	if (ret < 0) {
-		return ret;
-	}
-
-	ret = bind_default(context);
-	if (ret) {
 		return ret;
 	}
 
