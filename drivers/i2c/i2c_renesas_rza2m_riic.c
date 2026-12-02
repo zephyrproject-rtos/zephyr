@@ -165,6 +165,13 @@ struct i2c_rza2m_riic_data {
 /* Bound for a register write to reach the RIIC; a peripheral write lands in a few bus cycles */
 #define RIIC_REG_WRITE_TIMEOUT_US 10U
 
+/* wait_for_state() takes an RIICnIER mask and tests it against RIICnSR2. This works because each
+ * enable bit sits at the position of the flag it enables (HWUM 23.3.8 and 23.3.10).
+ */
+BUILD_ASSERT((RIIC_IER_TIE == RIIC_SR2_TDRE) && (RIIC_IER_TEIE == RIIC_SR2_TEND) &&
+	     (RIIC_IER_RIE == RIIC_SR2_RDRF) && (RIIC_IER_NAKIE == RIIC_SR2_NACKF) &&
+	     (RIIC_IER_SPIE == RIIC_SR2_STOP) && (RIIC_IER_STIE == RIIC_SR2_START));
+
 static void i2c_rza2m_riic_write(const struct device *dev, uint32_t offs, uint32_t value)
 {
 	sys_write32(value, DEVICE_MMIO_GET(dev) + offs);
@@ -195,6 +202,7 @@ static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask,
 	struct i2c_rza2m_riic_data *data = dev->data;
 	int ret;
 	uint32_t int_backup;
+	uint32_t status;
 
 	data->interrupt_mask = mask;
 	data->status_bits = i2c_rza2m_riic_read(dev, RIIC_SR2);
@@ -213,8 +221,22 @@ static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask,
 	/* Enable additionally interrupts */
 	i2c_rza2m_riic_write(dev, RIIC_IER, mask | int_backup);
 
-	/* Wait for the interrupts */
-	ret = k_sem_take(&data->sem, (forever) ? K_FOREVER : K_USEC(MAX_WAIT_US));
+	/* INTRIICTI and INTRIICRI are edge-detected (HWUM 23.4, caution 2): a flag that rises
+	 * before the enable reaches the RIIC raises no interrupt. Confirm the enable by reading it
+	 * back (caution 1), then test the flag again before sleeping so that such a flag is not
+	 * missed. If the read-back times out the semaphore timeout below still bounds the wait.
+	 */
+	(void)WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_IER) & mask) == mask),
+		       RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1));
+	status = i2c_rza2m_riic_read(dev, RIIC_SR2) & mask;
+	if (status != 0U) {
+		data->status_bits = status;
+		data->interrupt_mask = 0;
+		ret = 0;
+	} else {
+		/* Wait for the interrupts */
+		ret = k_sem_take(&data->sem, (forever) ? K_FOREVER : K_USEC(MAX_WAIT_US));
+	}
 
 	/* Restore the previous interrupt enables and confirm the write by reading it back (HWUM
 	 * 23.4, caution 1). The write reaches the RIIC within a few bus cycles, so a short bounded
