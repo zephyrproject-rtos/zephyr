@@ -17,8 +17,8 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
-		zephyr,console = &uart1;
-		zephyr,shell-uart = &uart1;
+		zephyr,console = &main_uart1;
+		zephyr,shell-uart = &main_uart1;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 	};
@@ -53,13 +53,13 @@
 	};
 };
 
-&uart1 {
+&main_uart1 {
 	pinctrl-0 = <&uart1_tx_default &uart1_rx_default>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
 	status = "okay";
 };
 
-&spinlock0 {
+&main_spinlock0 {
 	status = "okay";
 };
