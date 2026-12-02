@@ -77,6 +77,16 @@
 #define ILPS22QS_DT_FS_MODE_2_4060		1 /**< ILPS22QS mode 2 (4060 hPa) */
 /** @} */
 
+/**
+ * @name Output register addresses
+ *
+ * Output registers shared by LPS22DF, LPS28DFW and ILPS22QS.
+ * @{
+ */
+#define LPS2XDF_PRESS_OUT_XL 0x28U /**< Pressure output, least significant byte */
+#define LPS2XDF_TEMP_OUT_L   0x2BU /**< Temperature output, least significant byte */
+/** @} */
+
 /** @} */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_SENSOR_LPS2XDF_H_ */
