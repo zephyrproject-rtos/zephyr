@@ -11156,12 +11156,32 @@ static bool closed_stream_followed(struct quic_endpoint *ep, uint64_t stream_id)
 	return false;
 }
 
+/* Wait until the peer's data charged to a connection reaches a count */
+static void wait_for_bytes_received(struct quic_endpoint *ep, uint64_t count)
+{
+	for (int i = 0; i < 100; i++) {
+		if (ep->rx_fc.bytes_received >= count) {
+			return;
+		}
+
+		k_msleep(10);
+	}
+
+	zassert_unreachable("Timed out waiting for %" PRIu64 " bytes, got %" PRIu64,
+			    count, ep->rx_fc.bytes_received);
+}
+
 ZTEST(net_socket_quic, test_572_closed_stream_returns_credit)
 {
 	static struct quic_stream test_stream;
 	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
 	const uint8_t data[] = { 'a', 'b', 'c' };
+	const uint8_t more[] = "sixteen bytes...";
+	struct reset_test_peers peers;
+	struct quic_stream *stream;
 	struct quic_context *ctx;
+	uint64_t stream_id;
+	uint64_t credit;
 	int sock;
 	int ret;
 
@@ -11298,6 +11318,82 @@ ZTEST(net_socket_quic, test_572_closed_stream_returns_credit)
 
 	ret = quic_connection_close(sock);
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+
+	/* Over loopback: the server closes a stream with data unread, which
+	 * tells the client to stop sending. The client ends the stream with
+	 * RESET_STREAM, the credit comes back and the stream is not followed
+	 * any more; nothing more goes out on it.
+	 */
+	reset_test_connect(&peers, "127.0.0.1:54360", "127.0.0.1:19960");
+
+	ret = quic_stream_get_id(peers.client_stream, &stream_id);
+	zassert_ok(ret, "Failed to get the stream id (%d)", ret);
+	stream = find_stream(stream_id, true);
+	ep = stream->ep;
+	zassert_not_null(ep, "The server stream has no endpoint");
+	credit = ep->rx_fc.max_data;
+
+	ret = quic_test_send_all(peers.client_stream, more, sizeof(more));
+	zassert_ok(ret, "Failed to send on the client stream (%d)", ret);
+	wait_for_bytes_received(ep, 1 + sizeof(more));
+
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+	wait_for_streams(1);
+
+	stream = find_stream(stream_id, false);
+	for (int i = 0; i < 100 && !stream->tx_reset; i++) {
+		k_msleep(10);
+	}
+
+	zassert_true(stream->tx_reset, "The client was not told to stop sending");
+
+	for (int i = 0; i < 100 && closed_stream_followed(ep, stream_id); i++) {
+		k_msleep(10);
+	}
+
+	zassert_false(closed_stream_followed(ep, stream_id), "The reset stream is still followed");
+	zassert_equal(ep->rx_fc.max_data, credit + 1 + sizeof(more),
+		      "Connection credit %" PRIu64 " after the close, expected %" PRIu64,
+		      ep->rx_fc.max_data, credit + 1 + sizeof(more));
+
+	ret = zsock_send(peers.client_stream, more, sizeof(more), 0);
+	zassert_equal(ret, -1, "Expected the send to fail on a reset stream (%d)", ret);
+	zassert_equal(errno, EPIPE, "Expected EPIPE on a reset stream (%d)", errno);
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+
+	reset_test_disconnect(&peers);
+
+	/* Once the connection socket is closed, closing its streams tells
+	 * the peer nothing: the connection ends with the last of them.
+	 */
+	reset_test_connect(&peers, "127.0.0.1:54361", "127.0.0.1:19961");
+
+	ret = quic_stream_get_id(peers.client_stream, &stream_id);
+	zassert_ok(ret, "Failed to get the stream id (%d)", ret);
+	stream = find_stream(stream_id, false);
+
+	ret = quic_connection_close(peers.server_conn);
+	zassert_ok(ret, "Failed to close the server connection (%d)", ret);
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	for (int i = 0; i < 100 && stream->ep != NULL; i++) {
+		k_msleep(10);
+	}
+
+	zassert_is_null(stream->ep, "The connection was not closed");
+	zassert_false(stream->tx_reset, "The client was told to stop sending");
+	zassert_false(stream->final_size_known, "The client was sent a FIN");
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+	ret = quic_connection_close(peers.client_sock);
+	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
+	ret = quic_connection_close(peers.server_sock);
+	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
 }
 
 ZTEST_SUITE(net_socket_quic, NULL, setup, before, after, NULL);
