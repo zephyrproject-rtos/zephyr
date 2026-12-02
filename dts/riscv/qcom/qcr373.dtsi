@@ -104,6 +104,21 @@
 			reg = <0xa1000000 DT_SIZE_K(448)>;
 		};
 
+		wifi_ram: memory@21070000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x21070000 DT_SIZE_K(320)>;
+			zephyr,memory-region = "WIFI_RAM";
+			status = "disabled";
+		};
+
+		wifi0: wifi@24800000 {
+			compatible = "qcom,qcr373-wifi";
+			reg = <0x24800000 DT_SIZE_K(4)>;
+			interrupts = <23 1>, <82 1>;
+			interrupt-names = "wifi", "wifi-ipc";
+			status = "disabled";
+		};
+
 		efuse: efuse@2000c000 {
 			compatible = "syscon";
 			reg = <0x2000c000 0x904>;

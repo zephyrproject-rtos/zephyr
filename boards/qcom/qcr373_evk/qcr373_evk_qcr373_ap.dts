@@ -17,6 +17,7 @@
 		zephyr,sram = &sram0;
 		zephyr,flash = &app_xip;
 		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
 		zephyr,entropy = &sec_eng_trng;
 	};
 
@@ -72,5 +73,13 @@
 };
 
 &sec_eng_trng {
+	status = "okay";
+};
+
+&wifi0 {
+	status = "okay";
+};
+
+&wifi_ram {
 	status = "okay";
 };

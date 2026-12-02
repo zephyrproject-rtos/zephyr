@@ -1,0 +1,76 @@
+menuconfig WIFI_QCR373
+	bool "Qualcomm QCR373 Wi-Fi support"
+	default y
+	depends on SOC_QCR373_AP && DT_HAS_QCOM_QCR373_WIFI_ENABLED
+	select ENTROPY_GENERATOR
+	select FPU
+	select FPU_SHARING
+	select NET_L2_ETHERNET
+	select NET_L2_ETHERNET_MGMT
+	select REQUIRES_FULL_LIBC
+	select CSPRNG_NEEDED
+	select DYNAMIC_THREAD
+	select DYNAMIC_THREAD_ALLOC
+	select NET_L2_WIFI_MGMT
+	select SYS_HEAP_RUNTIME_STATS
+	select THREAD_CUSTOM_DATA
+	select THREAD_STACK_INFO
+	select WIFI_USE_NATIVE_NETWORKING
+	help
+	  Enable the integrated QCR373 Wi-Fi 6 driver. The driver supports the
+	  native Zephyr network stack through FHOST and MACSW.
+
+if WIFI_QCR373
+
+config HEAP_MEM_POOL_ADD_SIZE_WIFI_QCR373
+	int
+	default 98304
+
+config QCR373_WIFI_DEFAULT_COUNTRY
+	string "Default regulatory country code"
+	default "US"
+
+config SOC_WIFI_DEBUG_PRINT
+	bool "Print debug messages from WPA Supplicant"
+	default n
+	help
+	  Enable WPA supplicant debug output, including security-sensitive
+	  handshake information at sufficiently verbose log levels.
+
+config QCR373_WIFI_STA_AUTO_DHCPV4
+	bool "Automatically start DHCPv4 negotiation"
+	depends on NET_DHCPV4
+	depends on NET_IPV4
+	help
+	  Start DHCPv4 automatically after the station connects.
+
+config QCR373_WIFI_AP_STA_MODE
+	bool "Enable simultaneous station and access point mode"
+	depends on WIFI_NM
+	select NET_DHCPV4_SERVER if NET_IPV4 && NET_UDP
+	help
+	  Allow the QCR373 to operate as a station and an access point at the
+	  same time.
+
+if QCR373_WIFI_AP_STA_MODE
+
+config QCR373_WIFI_SOFTAP_IP_ADDRESS
+	string "QCR373 SoftAP IPv4 address"
+	default "192.168.4.1"
+
+config QCR373_WIFI_SOFTAP_IP_MASK
+	string "QCR373 SoftAP IPv4 netmask"
+	default "255.255.255.0"
+
+config QCR373_WIFI_SOFTAP_IP_BASE
+	string "QCR373 SoftAP DHCPv4 base address"
+	default "192.168.4.2"
+
+endif # QCR373_WIFI_AP_STA_MODE
+
+config SOC_WIFI_STA_RECONNECT
+	bool "Reconnect the station automatically"
+	help
+	  Reconnect automatically after the station is disconnected.
+
+endif # WIFI_QCR373

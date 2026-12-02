@@ -224,7 +224,7 @@ manifest:
         - hal
     - name: hal_qualcomm
       url: ssh://gerrit.bouffalolab.com:29418/zephyr/hal_qualcomm
-      revision: refs/changes/71/12671/2
+      revision: 20574deb84da5d573b1bb76d7312575fe9d6bba4
       path: modules/hal/qualcomm
       groups:
         - hal
