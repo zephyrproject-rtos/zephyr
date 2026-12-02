@@ -41,9 +41,6 @@ LOG_MODULE_REGISTER(counter_renesas_ra_ulpt, CONFIG_COUNTER_LOG_LEVEL);
 /* Cycles required for register write synchronization with count source */
 #define RENESAS_RA_ULPT_SYNC_CYCLES 5U
 
-/* Absolute minimum guard to guarantee hardware compare latching */
-#define RENESAS_RA_ULPT_GUARD_PERIOD_MIN 10U
-
 struct counter_renesas_ra_ulpt_config {
 	struct counter_config_info info;
 	void (*irq_config_func)(void);
@@ -222,15 +219,15 @@ static inline uint32_t renesas_ra_ulpt_ticks_sub_mod(uint32_t now, uint32_t sub,
 }
 
 static inline bool renesas_ra_ulpt_is_alarm_late(uint32_t now, uint32_t compare, uint32_t top,
-						 uint32_t guard)
+						 uint32_t max_rel_val)
 {
 	uint32_t diff = renesas_ra_ulpt_ticks_sub_mod(now, compare, top);
 
 	/* Late conditions on the down-counter:
-	 * diff <= guard       : Target is too close ahead to latch in time.
-	 * diff >= top - guard : Target has already been passed.
+	 * diff <= RENESAS_RA_ULPT_SYNC_CYCLES : Target is too close ahead to latch in time.
+	 * diff >  max_rel_val                 : Target has already been passed.
 	 */
-	return (diff <= guard) || (diff >= (top - guard));
+	return (diff <= RENESAS_RA_ULPT_SYNC_CYCLES) || (diff > max_rel_val);
 }
 
 static inline uint8_t renesas_ra_ulpt_match_flag(uint8_t chan_id)
@@ -276,13 +273,14 @@ static int counter_renesas_ra_ulpt_set_alarm(const struct device *dev, uint8_t c
 	const struct counter_renesas_ra_ulpt_config *config = dev->config;
 	const uint32_t ticks = alarm_cfg->ticks;
 	const bool absolute = alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE;
-	const bool expire_when_late = alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE;
+	bool expire_when_late;
 	k_spinlock_key_t key;
 	timer_status_t status;
 	uint32_t top;
 	uint32_t guard;
 	uint32_t compare;
 	uint32_t now;
+	uint32_t max_rel_val;
 	bool stopped = false;
 	bool running;
 
@@ -323,10 +321,19 @@ static int counter_renesas_ra_ulpt_set_alarm(const struct device *dev, uint8_t c
 	}
 
 	now = status.counter;
-	compare = absolute ? ticks : renesas_ra_ulpt_ticks_sub_mod(now, ticks, top);
+
+	if (absolute) {
+		compare = ticks;
+		expire_when_late = alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE;
+		max_rel_val = top + 1U - guard;
+	} else {
+		compare = renesas_ra_ulpt_ticks_sub_mod(now, ticks, top);
+		expire_when_late = ticks < (top / 2U);
+		max_rel_val = expire_when_late ? (top / 2U) : top;
+	}
 
 	/* Check if the target is already late before hardware access */
-	if (unlikely(renesas_ra_ulpt_is_alarm_late(now, compare, top, guard))) {
+	if (unlikely(renesas_ra_ulpt_is_alarm_late(now, compare, top, max_rel_val))) {
 		goto late_alarm;
 	}
 
@@ -377,7 +384,7 @@ static int counter_renesas_ra_ulpt_set_alarm(const struct device *dev, uint8_t c
 	/* Re-check if accumulated latency pushed now into the late zone. The
 	 * compare match stays enabled; its interrupt is not unmasked.
 	 */
-	if (unlikely(renesas_ra_ulpt_is_alarm_late(now, compare, top, guard))) {
+	if (unlikely(renesas_ra_ulpt_is_alarm_late(now, compare, top, max_rel_val))) {
 		goto late_alarm;
 	}
 
@@ -387,8 +394,8 @@ static int counter_renesas_ra_ulpt_set_alarm(const struct device *dev, uint8_t c
 	return 0;
 
 late_alarm:
-	/* Discard late absolute alarm when expiration is not requested */
-	if (absolute && !expire_when_late) {
+	/* Discard late alarm when expiration is not requested */
+	if (!expire_when_late) {
 		data->alarm[chan_id].callback = NULL;
 		data->alarm[chan_id].user_data = NULL;
 		k_spin_unlock(&data->lock, key);
@@ -579,8 +586,7 @@ static int counter_renesas_ra_ulpt_set_guard_period(const struct device *dev, ui
 		return -EINVAL;
 	}
 
-	/* Enforce minimum guard period for hardware safe latching */
-	data->guard_period = MAX(ticks, RENESAS_RA_ULPT_GUARD_PERIOD_MIN);
+	data->guard_period = ticks;
 
 	k_spin_unlock(&data->lock, key);
 
@@ -735,7 +741,6 @@ static DEVICE_API(counter, counter_renesas_ra_ulpt_driver_api) = {
 				.trigger_edge = ULPT_TRIGGER_EDGE_RISING,                          \
 				.event_pin = ULPT_EVENT_PIN_RISING,                                \
 			},                                                                         \
-		.guard_period = RENESAS_RA_ULPT_GUARD_PERIOD_MIN,                                  \
 		.top_value = UINT32_MAX - 1U,                                                      \
 	};                                                                                         \
                                                                                                    \
