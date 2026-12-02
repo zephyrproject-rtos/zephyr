@@ -158,14 +158,14 @@ enum bt_hids_ctrl_point {
  *                    @kconfig{CONFIG_BT_HIDS_MAX_REPORT_LEN}.
  *
  * @retval 0 Accept the write.
- * @retval BT_ATT_ERR_* Reject the write with this ATT error, for example
+ * @return @ref BT_GATT_ERR with a specific ``BT_ATT_ERR_*`` error code to
+ *         reject the write with that error, for example
  *         @ref BT_ATT_ERR_VALUE_NOT_ALLOWED for a value the Device does not
  *         accept or @ref BT_ATT_ERR_INSUFFICIENT_RESOURCES if it cannot handle
  *         the value now.
  */
-typedef uint8_t (*bt_hids_set_report_cb)(struct bt_conn *conn,
-					 enum bt_hids_report_type report_type, uint8_t report_id,
-					 const uint8_t *data, uint16_t len);
+typedef int (*bt_hids_set_report_cb)(struct bt_conn *conn, enum bt_hids_report_type report_type,
+				     uint8_t report_id, const uint8_t *data, uint16_t len);
 
 /**
  * @brief Callback for a Host changing the Protocol Mode.
