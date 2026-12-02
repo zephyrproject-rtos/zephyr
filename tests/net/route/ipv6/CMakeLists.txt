@@ -5,5 +5,5 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(route)
 
 target_include_directories(app PRIVATE ${ZEPHYR_BASE}/subsys/net/ip)
-FILE(GLOB app_sources src/*.c)
-target_sources(app PRIVATE ${app_sources})
+target_sources(app PRIVATE src/main.c)
+target_sources_ifdef(CONFIG_TEST_NET_ROUTE_RIO app PRIVATE src/rio.c)
