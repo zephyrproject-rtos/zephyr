@@ -41,10 +41,13 @@ endchoice
 config VIDEO_LIBAVC_HEAP_SIZE
 	int "Size of the libavc heap in bytes"
 	depends on VIDEO_LIBAVC_HEAP_ALLOC
+	default 9961472 if VIDEO_LIBAVC_DEC && VIDEO_LIBAVC_ENC
+	default 8388608 if VIDEO_LIBAVC_DEC
 	default 1572864
 	help
 	  Shared by all libavc devices. It must fit the memory of every
-	  stream that runs at the same time, see the help of each driver.
+	  stream that runs at the same time, see the help of each driver. The
+	  default fits one 320x240 stream per enabled driver.
 
 config VIDEO_LIBAVC_HEAP_ZEPHYR_REGION
 	bool "Place the libavc heap in a Zephyr memory-region"
