@@ -249,11 +249,20 @@ int siwx91x_scan(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (IS_ENABLED(CONFIG_WIFI_MGMT_SCAN_SSID_FILT_MAX)) {
-		if (z_scan_config->ssids[0]) {
-			strncpy(ssid.value, z_scan_config->ssids[0], WIFI_SSID_MAX_LEN);
-			ssid.length = strnlen(z_scan_config->ssids[0], WIFI_SSID_MAX_LEN);
+	ARRAY_FOR_EACH(z_scan_config->ssids, i) {
+		if (z_scan_config->ssids[i] == NULL) {
+			break;
 		}
+
+		if (i > 0) {
+			/* sl_wifi_start_scan() takes a single SSID */
+			LOG_WRN("Cannot filter on several SSIDs, scanning for all networks");
+			ssid.length = 0U;
+			break;
+		}
+
+		(void)strncpy(ssid.value, z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
+		ssid.length = strnlen(z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
 	}
 
 	sidev->scan_max_bss_cnt = z_scan_config->max_bss_cnt;
