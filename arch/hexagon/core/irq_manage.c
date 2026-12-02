@@ -16,6 +16,7 @@
 #include <irq.h>
 #include <event_context.h>
 #include <hexagon_hvx.h>
+#include <zephyr/tracing/tracing.h>
 #ifdef CONFIG_USERSPACE
 extern void z_hexagon_syscall_handler(struct arch_esf *esf);
 extern void z_hexagon_user_mode_sync(void);
@@ -220,7 +221,15 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 #if defined(CONFIG_GEN_SW_ISR_TABLE)
 	const struct _isr_table_entry *entry = &_sw_isr_table[irq_num];
 
+	if (IS_ENABLED(CONFIG_TRACING_ISR)) {
+		sys_trace_isr_enter();
+	}
+
 	entry->isr(entry->arg);
+
+	if (IS_ENABLED(CONFIG_TRACING_ISR)) {
+		sys_trace_isr_exit();
+	}
 #else
 	ARG_UNUSED(irq_num);
 	z_irq_spurious(NULL);
