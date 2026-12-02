@@ -2446,6 +2446,11 @@ static int context_setup_udp_packet(struct net_context *context,
 	struct net_in_addr src4;
 	bool have_src = get_msg_src_addr_hint(msg, family, &src6, &src4);
 
+	ret = bind_default(context);
+	if (ret < 0) {
+		return ret;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)dst_addr;
 
@@ -2477,11 +2482,6 @@ static int context_setup_udp_packet(struct net_context *context,
 	}
 
 	if (ret < 0) {
-		return ret;
-	}
-
-	ret = bind_default(context);
-	if (ret) {
 		return ret;
 	}
 
