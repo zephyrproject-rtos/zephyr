@@ -70,7 +70,7 @@
 	status = "okay";
 };
 
-&uart2 {
+&main_uart2 {
 	pinctrl-0 = <&uart2_tx_default &uart2_rx_default>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
