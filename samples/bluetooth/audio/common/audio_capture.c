@@ -48,6 +48,8 @@ static const struct device *const i2s_rx = DEVICE_DT_GET(DT_ALIAS(i2s_rx0));
 static K_MUTEX_DEFINE(tx_lock);
 static K_MUTEX_DEFINE(encoder_lock);
 static struct bt_bap_stream *tx_stream;
+static sample_bt_audio_pcm_cb_t pcm_callback;
+static void *pcm_user_data;
 static lc3_encoder_t encoder;
 static uint16_t octets_per_frame;
 static uint16_t seq_num;
@@ -80,7 +82,7 @@ static void queue_pcm(const int16_t *samples)
 	int16_t *frame;
 
 	capture_lock_take(&tx_lock);
-	if (tx_stream == NULL) {
+	if (tx_stream == NULL && pcm_callback == NULL) {
 		capture_lock_give(&tx_lock);
 		return;
 	}
@@ -98,7 +100,7 @@ static void queue_pcm(const int16_t *samples)
 	}
 
 	pcm_count++;
-	if (!primed && pcm_count == PCM_PREFILL) {
+	if (pcm_callback != NULL || (!primed && pcm_count == PCM_PREFILL)) {
 		primed = true;
 	}
 	if (primed && pending_sdu < TX_WINDOW) {
@@ -107,32 +109,37 @@ static void queue_pcm(const int16_t *samples)
 	capture_lock_give(&tx_lock);
 }
 
-static void capture_send(uint32_t generation)
+static void capture_send(uint32_t generation, bool raw_pcm)
 {
 	NET_BUF_POOL_FIXED_DEFINE(tx_pool, MIN(CONFIG_BT_ISO_TX_BUF_COUNT, TX_WINDOW),
 				  BT_ISO_SDU_BUF_SIZE(AUDIO_CAPTURE_MAX_OCTETS),
 				  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 	static int16_t pcm[CAPTURE_SAMPLES];
-	struct net_buf *buf;
+	struct net_buf *buf = NULL;
 	bool have_pcm;
 	bool active;
 	int err = 0;
 
 	/* Stop and reconfiguration must not wait for controller buffers. */
-	buf = net_buf_alloc(&tx_pool, K_FOREVER);
-	if (buf == NULL) {
-		LOG_ERR_RATELIMIT("ISO TX buffer allocation failed");
-		k_usleep(AUDIO_CAPTURE_FRAME_DURATION_US);
-		return;
+	if (!raw_pcm) {
+		buf = net_buf_alloc(&tx_pool, K_FOREVER);
+		if (buf == NULL) {
+			LOG_ERR_RATELIMIT("ISO TX buffer allocation failed");
+			k_usleep(AUDIO_CAPTURE_FRAME_DURATION_US);
+			return;
+		}
+		net_buf_reserve(buf, BT_ISO_CHAN_SEND_RESERVE);
 	}
-	net_buf_reserve(buf, BT_ISO_CHAN_SEND_RESERVE);
 
 	capture_lock_take(&encoder_lock);
 	capture_lock_take(&tx_lock);
-	if (tx_stream == NULL || generation != stream_generation) {
+	if (generation != stream_generation ||
+	    (raw_pcm ? pcm_callback == NULL : tx_stream == NULL)) {
 		capture_lock_give(&tx_lock);
 		capture_lock_give(&encoder_lock);
-		net_buf_unref(buf);
+		if (buf != NULL) {
+			net_buf_unref(buf);
+		}
 		return;
 	}
 
@@ -141,6 +148,13 @@ static void capture_send(uint32_t generation)
 		memcpy(pcm, pcm_queue[pcm_head], sizeof(pcm));
 		pcm_head = (pcm_head + 1U) % PCM_QUEUE_DEPTH;
 		pcm_count--;
+	}
+	if (raw_pcm) {
+		primed = pcm_count > 0U;
+		capture_lock_give(&tx_lock);
+		pcm_callback(pcm, CAPTURE_SAMPLES, pcm_user_data);
+		capture_lock_give(&encoder_lock);
+		return;
 	}
 	capture_lock_give(&tx_lock);
 
@@ -177,6 +191,7 @@ static void tx_thread_fn(void *arg1, void *arg2, void *arg3)
 
 	while (true) {
 		uint32_t generation;
+		bool raw_pcm;
 
 		/* HCI can release a buffer before the controller completes its SDU. */
 		capture_lock_take(&tx_lock);
@@ -188,9 +203,10 @@ static void tx_thread_fn(void *arg1, void *arg2, void *arg3)
 			__ASSERT_NO_MSG(err == 0);
 		}
 		generation = stream_generation;
+		raw_pcm = pcm_callback != NULL;
 		capture_lock_give(&tx_lock);
 
-		capture_send(generation);
+		capture_send(generation, raw_pcm);
 	}
 }
 
@@ -272,8 +288,9 @@ static int configure_codec(const struct i2s_config *rx_cfg)
 	return audio_codec_configure(codec, &cfg);
 }
 
-int sample_bt_audio_capture_init(void)
+static int init_capture(void)
 {
+	static bool initialized;
 	static K_THREAD_STACK_DEFINE(capture_stack, CONFIG_SAMPLE_BT_AUDIO_CAPTURE_STACK_SIZE);
 	static K_THREAD_STACK_DEFINE(tx_stack, CONFIG_SAMPLE_BT_AUDIO_CAPTURE_TX_STACK_SIZE);
 	static struct k_thread capture_thread;
@@ -295,7 +312,7 @@ int sample_bt_audio_capture_init(void)
 	}
 
 	err = configure_codec(&rx_cfg);
-	if (err != 0) {
+	if (err != 0 || initialized) {
 		return err;
 	}
 
@@ -313,8 +330,20 @@ int sample_bt_audio_capture_init(void)
 			      capture_thread_fn, NULL, NULL, NULL, K_PRIO_PREEMPT(6), 0, K_NO_WAIT);
 	(void)k_thread_create(&tx_thread, tx_stack, K_THREAD_STACK_SIZEOF(tx_stack), tx_thread_fn,
 			      NULL, NULL, NULL, K_PRIO_PREEMPT(7), 0, K_NO_WAIT);
+	initialized = true;
 	LOG_INF("Mono microphone on I2S slot %d", MIC_SLOT);
 	return 0;
+}
+
+int sample_bt_audio_capture_init(void)
+{
+	static K_MUTEX_DEFINE(init_lock);
+	int err;
+
+	capture_lock_take(&init_lock);
+	err = init_capture();
+	capture_lock_give(&init_lock);
+	return err;
 }
 
 int sample_bt_audio_capture_configure(const struct bt_audio_codec_cfg *codec_cfg)
@@ -338,7 +367,7 @@ int sample_bt_audio_capture_configure(const struct bt_audio_codec_cfg *codec_cfg
 
 	capture_lock_take(&encoder_lock);
 	capture_lock_take(&tx_lock);
-	if (tx_stream != NULL) {
+	if (tx_stream != NULL || pcm_callback != NULL) {
 		capture_lock_give(&tx_lock);
 		capture_lock_give(&encoder_lock);
 		return -EBUSY;
@@ -373,7 +402,7 @@ enum bt_bap_ascs_reason sample_bt_audio_capture_check_qos(const struct bt_bap_qo
 void sample_bt_audio_capture_start(struct bt_bap_stream *stream)
 {
 	capture_lock_take(&tx_lock);
-	if (tx_stream != NULL) {
+	if (tx_stream != NULL || pcm_callback != NULL) {
 		LOG_ERR("Microphone source is already active");
 		capture_lock_give(&tx_lock);
 		return;
@@ -388,6 +417,40 @@ void sample_bt_audio_capture_start(struct bt_bap_stream *stream)
 		LOG_ERR("Invalid microphone codec or QoS configuration");
 	}
 	capture_lock_give(&tx_lock);
+}
+
+int sample_bt_audio_capture_start_pcm(sample_bt_audio_pcm_cb_t callback, void *user_data)
+{
+	int err = 0;
+
+	if (callback == NULL) {
+		return -EINVAL;
+	}
+
+	capture_lock_take(&tx_lock);
+	if (tx_stream != NULL || pcm_callback != NULL) {
+		err = -EBUSY;
+	} else {
+		stream_generation++;
+		pcm_callback = callback;
+		pcm_user_data = user_data;
+	}
+	capture_lock_give(&tx_lock);
+	return err;
+}
+
+void sample_bt_audio_capture_stop_pcm(void *user_data)
+{
+	capture_lock_take(&encoder_lock);
+	capture_lock_take(&tx_lock);
+	if (pcm_callback != NULL && pcm_user_data == user_data) {
+		pcm_callback = NULL;
+		pcm_user_data = NULL;
+		pcm_count = 0U;
+		primed = false;
+	}
+	capture_lock_give(&tx_lock);
+	capture_lock_give(&encoder_lock);
 }
 
 void sample_bt_audio_capture_sent(struct bt_bap_stream *stream)

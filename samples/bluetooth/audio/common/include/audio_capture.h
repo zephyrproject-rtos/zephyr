@@ -70,4 +70,23 @@ void sample_bt_audio_capture_sent(struct bt_bap_stream *stream);
  */
 void sample_bt_audio_capture_stop(struct bt_bap_stream *stream);
 
+/** Receive one 10 ms block of mono 48 kHz PCM on the TX thread. */
+typedef void (*sample_bt_audio_pcm_cb_t)(const int16_t *samples, size_t count, void *user_data);
+
+/**
+ * @brief Deliver microphone samples to an external encoder instead of LC3.
+ * @param callback Consumer of each block, valid only for the duration of the call.
+ * @param user_data Consumer context.
+ * @retval 0 Capture enabled.
+ * @retval -EINVAL Missing callback.
+ * @retval -EBUSY Another consumer is active.
+ */
+int sample_bt_audio_capture_start_pcm(sample_bt_audio_pcm_cb_t callback, void *user_data);
+
+/**
+ * @brief Stop PCM delivery and wait for an active callback to finish.
+ * @param user_data Consumer context passed at start.
+ */
+void sample_bt_audio_capture_stop_pcm(void *user_data);
+
 #endif /* ZEPHYR_SAMPLES_BLUETOOTH_AUDIO_COMMON_AUDIO_CAPTURE_H_ */

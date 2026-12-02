@@ -20,4 +20,10 @@ if(CONFIG_BT_SHELL AND CONFIG_SAMPLE_BT_AUDIO_BIDIRECTIONAL)
   target_sources_ifdef(CONFIG_BT_TMAP app PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/shell/tmap_shell_audio.c"
   )
+  if(CONFIG_BT_A2DP)
+    target_include_directories(app PRIVATE
+      "${ZEPHYR_BASE}/subsys/bluetooth/host/classic/shell"
+    )
+    target_sources(app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/shell/a2dp_shell_audio.c")
+  endif()
 endif()

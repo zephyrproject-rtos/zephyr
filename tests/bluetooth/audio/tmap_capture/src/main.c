@@ -289,6 +289,7 @@ static void tmap_capture_after(void *f)
 	void *block;
 
 	/* Release the source left active by a failed test. */
+	sample_bt_audio_capture_stop_pcm(fixture);
 	sample_bt_audio_capture_stop(&fixture->stream);
 	sample_bt_audio_capture_stop(&fixture->other);
 	if (in_flight != NULL) {
@@ -319,6 +320,34 @@ static void feed_pcm(struct tmap_capture_fixture *fixture, const int16_t *right)
 	zassert_ok(k_msgq_put(&input_blocks, &fixture->pending_block, K_NO_WAIT));
 	fixture->pending_block = NULL;
 	zassert_ok(k_sem_take(&block_consumed, K_SECONDS(1)));
+}
+
+static K_SEM_DEFINE(pcm_received, 0, 1);
+static int16_t mono_pcm[PCM_SAMPLES];
+
+static void receive_pcm(const int16_t *samples, size_t count, void *user_data)
+{
+	ARG_UNUSED(user_data);
+	if (count == PCM_SAMPLES) {
+		memcpy(mono_pcm, samples, sizeof(mono_pcm));
+		k_sem_give(&pcm_received);
+	}
+}
+
+ZTEST_F(tmap_capture, test_pcm_consumer)
+{
+	static const int16_t right[PCM_SAMPLES] = {321, -123};
+	struct bt_audio_codec_cfg cfg = capture_cfg();
+
+	zassert_ok(sample_bt_audio_capture_start_pcm(receive_pcm, fixture));
+	zassert_equal(sample_bt_audio_capture_configure(&cfg), -EBUSY);
+	feed_pcm(fixture, right);
+	zassert_ok(k_sem_take(&pcm_received, K_SECONDS(1)));
+	zassert_mem_equal(mono_pcm, right, sizeof(right));
+	sample_bt_audio_capture_stop_pcm(fixture);
+	zassert_ok(sample_bt_audio_capture_configure(&cfg));
+	sample_bt_audio_capture_start(&fixture->stream);
+	zassert_equal(sample_bt_audio_capture_start_pcm(receive_pcm, fixture), -EBUSY);
 }
 
 static void expect_sdu(uint16_t seq, size_t size)
