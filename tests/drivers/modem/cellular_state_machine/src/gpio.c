@@ -270,6 +270,27 @@ static void set_modem_status(int value)
 	zassert_ok(gpio_emul_input_set_dt(&status_gpio, value));
 }
 
+/* The rest of a power cycle, once the power key was pressed to switch the modem off: the
+ * status line follows the modem, as on hardware, and the UART stays closed
+ */
+static void expect_power_cycle_rest(void)
+{
+	set_modem_status(0);
+	expect_edge(GPIO_ROLE_POWER, 0, TEST_BACKEND_STATE_OFF);
+	expect_edge(GPIO_ROLE_POWER, 1, TEST_BACKEND_STATE_OFF);
+	set_modem_status(1);
+	expect_edge(GPIO_ROLE_POWER, 0, TEST_BACKEND_STATE_OFF);
+}
+
+/* A modem the status line reports powered but that does not respond is power cycled: the
+ * power key switches it off, then on again
+ */
+static void expect_power_cycle(void)
+{
+	expect_edge(GPIO_ROLE_POWER, 1, TEST_BACKEND_STATE_OFF);
+	expect_power_cycle_rest();
+}
+
 ZTEST(modem_cellular_gpio, test_status_unpowered)
 {
 	set_modem_status(0);
@@ -300,20 +321,24 @@ ZTEST(modem_cellular_gpio, test_status_powered_unresponsive)
 	advance_to(modem_status, BOOT_INIT);
 	expect_no_edge();
 
-	/* The status line was wrong, so power the modem on without the recovery backoff */
+	/* The modem is powered but does not respond, e.g. still in CMUX mode, so power cycle
+	 * it without the recovery backoff
+	 */
 	start = k_uptime_get();
 	respond_error(TEST_BACKEND_PIPE_UART);
-	expect_edge(GPIO_ROLE_POWER, 1, TEST_BACKEND_STATE_AT);
+	expect_edge(GPIO_ROLE_POWER, 1, TEST_BACKEND_STATE_OFF);
 	zassert_true(k_uptime_delta(&start) < CONFIG_MODEM_CELLULAR_RECOVERY_BACKOFF_MS,
 		     "recovery was entered");
-	expect_edge(GPIO_ROLE_POWER, 0, TEST_BACKEND_STATE_AT);
+	expect_power_cycle_rest();
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
 	zassert_equal(modem_power_up_baudrate(modem_status), uart_baudrate(modem_status),
 		      "UART baudrate was not restored on power up");
 	expect_no_edge();
 }
 
-/* A restart that skips the power-on pulse still configures the baudrate from the original */
+/* A restart of the still powered modem power cycles it, then configures the baudrate from the
+ * original
+ */
 ZTEST(modem_cellular_gpio, test_status_powered_restart)
 {
 	set_modem_status(1);
@@ -325,16 +350,7 @@ ZTEST(modem_cellular_gpio, test_status_powered_restart)
 		expect_line(TEST_BACKEND_PIPE_DLCI1, MODEM_CELLULAR_TEST_PERIODIC_CMD);
 		respond_error(TEST_BACKEND_PIPE_DLCI1);
 	}
-	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
-	zassert_equal(modem_power_up_baudrate(modem_status), uart_baudrate(modem_status),
-		      "baudrate script sent at the new baudrate");
-	expect_no_edge();
-	ok(TEST_BACKEND_PIPE_UART);
-
-	/* The modem does not respond, so it is powered on at its power up baudrate */
-	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_INIT_CMD);
-	respond_error(TEST_BACKEND_PIPE_UART);
-	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_AT);
+	expect_power_cycle();
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
 	zassert_equal(modem_power_up_baudrate(modem_status), uart_baudrate(modem_status),
 		      "UART baudrate was not restored on power up");
@@ -360,10 +376,10 @@ ZTEST(modem_cellular_gpio, test_status_powered_resume_keeps_baudrate)
 	expect_no_edge();
 	ok(TEST_BACKEND_PIPE_UART);
 
-	/* The original baudrate is still restored when the modem is powered on */
+	/* The original baudrate is still restored when the modem is power cycled */
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_INIT_CMD);
 	respond_error(TEST_BACKEND_PIPE_UART);
-	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_AT);
+	expect_power_cycle();
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
 	zassert_equal(modem_power_up_baudrate(modem_status), uart_baudrate(modem_status),
 		      "UART baudrate was not restored on power up");
@@ -379,9 +395,9 @@ ZTEST(modem_cellular_gpio, test_status_powered_resume_after_exhausted_recoveries
 	boot_modem(modem_status);
 	advance_to(modem_status, BOOT_INIT);
 
-	/* The first failure powers the modem on, every later one is a recovery */
+	/* The first failure power cycles the modem, every later one is a recovery */
 	respond_error(TEST_BACKEND_PIPE_UART);
-	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_AT);
+	expect_power_cycle();
 	for (int i = 0; i <= CONFIG_MODEM_CELLULAR_MAX_RECOVERIES; i++) {
 		expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
 		ok(TEST_BACKEND_PIPE_UART);
@@ -389,7 +405,8 @@ ZTEST(modem_cellular_gpio, test_status_powered_resume_after_exhausted_recoveries
 		respond_error(TEST_BACKEND_PIPE_UART);
 	}
 	expect_state(modem_status, TEST_BACKEND_STATE_OFF);
-	/* Recovery power cycles are covered elsewhere */
+	/* Recovery power cycles, and the power-off that parks the modem, are covered elsewhere */
+	k_msleep(50);
 	k_msgq_purge(&gpio_edges);
 
 	zassert_ok(modem_cellular_pm_action(modem_status, PM_DEVICE_ACTION_RESUME));
@@ -413,6 +430,24 @@ ZTEST(modem_cellular_gpio, test_shutdown_script_failure)
 	respond_error(TEST_BACKEND_PIPE_UART);
 	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF);
 	finish_suspend(modem);
+	expect_no_edge();
+}
+
+/* The modem switched off on the shutdown command but its reply was lost: the power key would
+ * toggle it back on, so it is left alone as the status line reports it off
+ */
+ZTEST(modem_cellular_gpio, test_status_shutdown_reply_lost)
+{
+	set_modem_status(1);
+	boot_modem(modem_status);
+	advance_to(modem_status, BOOT_DLCI2_SETUP);
+	expect_no_edge();
+
+	start_suspend(modem_status);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SHUTDOWN_CMD);
+	set_modem_status(0);
+	respond_error(TEST_BACKEND_PIPE_UART);
+	finish_suspend(modem_status);
 	expect_no_edge();
 }
 
