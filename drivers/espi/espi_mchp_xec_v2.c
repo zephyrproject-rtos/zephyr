@@ -1549,7 +1549,7 @@ static int espi_xec_init(const struct device *dev)
 	 * RESET_VCC to de-assert. Host facing peripherals will no longer
 	 * be held in reset.
 	 */
-	sys_set_bit(pcr_base + XEC_CC_PRC_OFS, XEC_CC_PRC_HRST_PIN_POS);
+	sys_clear_bit(pcr_base + XEC_CC_PRC_OFS, XEC_CC_PRC_HRST_PIN_POS);
 	sys_clear_bit(pcr_base + XEC_CC_PRC_OFS, XEC_CC_PRC_PWR_INV_POS);
 
 	capregs->PLTSRC = MCHP_ESPI_PLTRST_SRC_IS_VW;
