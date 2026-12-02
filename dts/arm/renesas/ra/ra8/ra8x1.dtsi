@@ -364,6 +364,13 @@
 			status = "disabled";
 		};
 
+		iwdt: iwdt@40202200 {
+			compatible = "renesas,ra-iwdt";
+			reg = <0x40202200 0xc>;
+			clocks = <&iwdtclk>;
+			status = "disabled";
+		};
+
 		ulpt0: ulpt@40220000 {
 			compatible = "renesas,ra-ulpt";
 			reg = <0x40220000 0x100>;

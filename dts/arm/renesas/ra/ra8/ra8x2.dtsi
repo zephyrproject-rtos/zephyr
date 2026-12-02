@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Renesas Electronics Corporation
+ * Copyright (c) 2025-2026 Renesas Electronics Corporation
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -514,6 +514,13 @@
 			reg = <0x40202000 0x80>;
 			clocks = <&subclk>;
 			alarms-count = <1>;
+			status = "disabled";
+		};
+
+		iwdt: iwdt@40202200 {
+			compatible = "renesas,ra-iwdt";
+			reg = <0x40202200 0xc>;
+			clocks = <&iwdtclk>;
 			status = "disabled";
 		};
 
