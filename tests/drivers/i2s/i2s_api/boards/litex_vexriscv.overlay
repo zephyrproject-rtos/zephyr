@@ -4,7 +4,7 @@
 
 / {
 	aliases {
-		i2s-rx0 = &i2s_rx;
-		i2s-tx0 = &i2s_tx;
+		i2s-rx0 = &i2s_rx0;
+		i2s-tx0 = &i2s_tx0;
 	};
 };
