@@ -162,6 +162,7 @@ enum {
 	L2CAP_FLAG_CONN_RCONF_DONE,       /* remote config accepted by local */
 	L2CAP_FLAG_CONN_ACCEPTOR,         /* getting incoming connection req */
 	L2CAP_FLAG_CONN_PENDING,          /* conn req waits for security or features */
+	L2CAP_FLAG_CONN_WAIT_PAIRING,     /* waiting for an existing pairing's security result */
 	L2CAP_FLAG_CONN_CONF_RSP_SENDING, /* waiting for config response sent */
 	L2CAP_FLAG_CONN_CONF_RSP_SENT,    /* config response sent, complete it */
 	L2CAP_FLAG_CONN_CONF_RSP_FAILED,  /* config response failed, disconnect */
@@ -2884,8 +2885,7 @@ enum l2cap_br_conn_security_result {
  * - existing security on link is applicable for requested PSM in connection,
  * - legacy (non SSP) devices connecting with low security requirements,
  * Returns L2CAP_CONN_SECURITY_PENDING if:
- * - channel connection process is on hold since there were valid security
- *   conditions triggering authentication indirectly in subcall,
+ * - authentication is already in progress or was started for the channel,
  * - a channel at low security level needs the remote's features, which are not known yet.
  * Returns L2CAP_CONN_SECURITY_REJECT if:
  * - bt_conn_set_security API returns < 0,
@@ -2900,6 +2900,7 @@ l2cap_br_conn_security(struct bt_conn *conn, struct bt_l2cap_chan *chan, const u
 	struct bt_l2cap_br_chan *br_chan = BR_CHAN(chan);
 	enum l2cap_br_conn_security_result result;
 	bt_security_t required_sec_level;
+	bool pairing_pending;
 
 	/* For SDP PSM there's no need to change existing security on link */
 	if (br_chan->required_sec_level == BT_SECURITY_L0) {
@@ -2965,6 +2966,25 @@ l2cap_br_conn_security(struct bt_conn *conn, struct bt_l2cap_chan *chan, const u
 	}
 
 	required_sec_level = br_chan->required_sec_level;
+
+	/* Publish the wait before the security result can run on bt_workq. */
+	k_sched_lock();
+	pairing_pending = (conn->state == BT_CONN_CONNECTED) &&
+			  (conn->sec_level < required_sec_level) &&
+			  atomic_test_bit(conn->flags, BT_CONN_BR_PAIRING);
+	if (pairing_pending) {
+		atomic_set_bit(br_chan->flags, L2CAP_FLAG_CONN_PENDING);
+		atomic_set_bit(br_chan->flags, L2CAP_FLAG_CONN_WAIT_PAIRING);
+		if (!atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_ACCEPTOR)) {
+			/* Simple Pairing Complete need not be followed by Encryption Change. */
+			bt_work_schedule(&br_chan->rtx_work, L2CAP_BR_CONN_TIMEOUT);
+		}
+	}
+	k_sched_unlock();
+
+	if (pairing_pending) {
+		return L2CAP_CONN_SECURITY_PENDING;
+	}
 
 	check = bt_conn_set_security(conn, required_sec_level);
 	if (check != 0) {
@@ -6321,6 +6341,10 @@ static void l2cap_br_retry_sec_block(struct bt_l2cap_br *l2cap)
 		return;
 	}
 
+	/*
+	 * An existing pairing need not raise required_sec_level, and its security result
+	 * can arrive after Simple Pairing Complete clears BT_CONN_BR_PAIRING.
+	 */
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&conn->channels, chan, next, node) {
 		const bt_security_t required_sec_level = BR_CHAN(chan)->required_sec_level;
 
@@ -6330,7 +6354,8 @@ static void l2cap_br_retry_sec_block(struct bt_l2cap_br *l2cap)
 		} else if ((BR_CHAN(chan)->state == BT_L2CAP_CONNECTING) &&
 			   atomic_test_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_PENDING) &&
 			   (conn->sec_level < required_sec_level) &&
-			   (conn->required_sec_level < required_sec_level)) {
+			   (conn->required_sec_level < required_sec_level) &&
+			   !atomic_test_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_WAIT_PAIRING)) {
 			/* What this channel waited for did not start: no result will come */
 			(void)l2cap_br_conn_sec_failed(l2cap, chan);
 		}
