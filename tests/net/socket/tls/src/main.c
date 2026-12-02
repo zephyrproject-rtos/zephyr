@@ -2441,10 +2441,10 @@ ZTEST(net_socket_tls, test_send_on_close)
 	/* Small delay for packets to propagate. */
 	k_msleep(10);
 
-	/* Verify send() reports an error after connection is closed. */
+	/* Verify send() reports the error of the underlying socket after connection is closed. */
 	ret = zsock_send(c_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
 	zassert_equal(ret, -1, "zsock_send() should've failed");
-	zassert_equal(errno, ECONNABORTED, "Unexpected errno value: %d", errno);
+	zassert_equal(errno, ENOTCONN, "Unexpected errno value: %d", errno);
 
 	/* recv() on closed connection marked error on a socket. */
 	ret = zsock_recv(c_sock, rx_buf, sizeof(rx_buf), 0);
