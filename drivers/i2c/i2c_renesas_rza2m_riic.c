@@ -280,40 +280,96 @@ static int i2c_rza2m_riic_clear_flags(const struct device *dev, uint32_t flags)
 	return 0;
 }
 
+/* Issue a stop condition, steps [7] to [9] of HWUM Figures 23.6, 23.10 and 23.14: STOP = 0,
+ * SP = 1, wait for STOP = 1, then NACKF = 0 and STOP = 0. NACKF is cleared only after STOP
+ * (23.5.3 step (7), caution).
+ */
 static int i2c_rza2m_riic_finish(const struct device *dev)
 {
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_SP);
-	i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE, false);
+	int ret;
+	int clear_ret;
 
-	return i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START | RIIC_SR2_NACKF | RIIC_SR2_STOP);
+	ret = i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_STOP);
+	if (ret != 0) {
+		return ret;
+	}
+
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_SP);
+
+	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE, false);
+
+	clear_ret =
+		i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START | RIIC_SR2_NACKF | RIIC_SR2_STOP);
+	if (ret != 0) {
+		return -EIO;
+	}
+
+	return clear_ret;
 }
 
+/* Issue a RESTART and wait until it is on the bus, as the HWUM 23.12.2 caution asks: clear START,
+ * request RS, wait for START, then clear START before the address is written to RIICnDRT. Waiting
+ * for TDRE is not enough here, because TDRE is still 1 from the last byte of a write message.
+ */
+static int i2c_rza2m_riic_restart(const struct device *dev)
+{
+	int ret;
+
+	ret = i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START);
+	if (ret != 0) {
+		return ret;
+	}
+
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_RS);
+
+	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_STIE, false);
+	if (ret != 0) {
+		return -EIO;
+	}
+
+	return i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START);
+}
+
+/* Write the target address once RIICnDRT is empty (HWUM 23.5.3 step (3)). The ACK is not awaited
+ * here: the next wait in transfer_msg() also ends on a NACK and checks NACKF, as the flowcharts in
+ * HWUM Figures 23.6, 23.10 and 23.14 do.
+ */
 static int i2c_rza2m_riic_set_addr(const struct device *dev, uint16_t chip, uint16_t flags)
 {
 	uint8_t read = !!(flags & I2C_MSG_READ);
-	struct i2c_rza2m_riic_data *data = dev->data;
 
-	k_busy_wait(MAX_WAIT_US);
-	if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false)) {
-		i2c_rza2m_riic_finish(dev);
-		return 1;
+	if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false) != 0) {
+		return -EIO;
 	}
 	/* Set target address & transfer mode */
 	if (flags & I2C_MSG_ADDR_10_BITS) {
 		i2c_rza2m_riic_write(dev, RIIC_DRT, 0xf0 | ((chip >> 7) & 0x6) | read);
-		i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false);
+		if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false) != 0) {
+			return -EIO;
+		}
 		i2c_rza2m_riic_write(dev, RIIC_DRT, chip & 0xff);
 	} else {
 		i2c_rza2m_riic_write(dev, RIIC_DRT, ((chip & 0x7f) << 1) | read);
 	}
-	i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_NAKIE, false);
-	if (data->status_bits & RIIC_SR2_NACKF) {
-		return 1;
+
+	return 0;
+}
+
+/* Wait for the flag enabled by @p mask, or for a NACK. With RIICnFER.NACKE = 1 (reset value) a
+ * NACK suspends the transfer and TDRE is not set again (HWUM 23.3.10, TDRE caution), so the NACK
+ * has to end the wait. NACKF = 1 then means the target rejected its address or the last byte.
+ */
+static int i2c_rza2m_riic_wait_for_state_or_nack(const struct device *dev, uint8_t mask)
+{
+	if (i2c_rza2m_riic_wait_for_state(dev, (uint8_t)(mask | RIIC_IER_NAKIE), false) != 0) {
+		return -EIO;
 	}
-	if ((i2c_rza2m_riic_read(dev, RIIC_MR3) & RIIC_MR3_ACKBR) == 0) {
-		return 0;
+
+	if ((i2c_rza2m_riic_read(dev, RIIC_SR2) & RIIC_SR2_NACKF) != 0U) {
+		return -EIO;
 	}
-	return 1;
+
+	return 0;
 }
 
 static int i2c_rza2m_riic_transfer_msg(const struct device *dev, struct i2c_msg *msg)
@@ -322,8 +378,10 @@ static int i2c_rza2m_riic_transfer_msg(const struct device *dev, struct i2c_msg 
 
 	if ((msg->flags & I2C_MSG_RW_MASK) == I2C_MSG_READ) {
 		/* Controller read operation in sync mode */
-		/* Before reading, wait for target address transmission to complete */
-		if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_RIE, false)) {
+		/* Before reading, wait for the address to be sent and check its ACK
+		 * (HWUM Figures 23.10 and 23.14, step [3]: RDRF = 1, then NACKF = 0)
+		 */
+		if (i2c_rza2m_riic_wait_for_state_or_nack(dev, RIIC_IER_RIE) != 0) {
 			return -EIO;
 		}
 
@@ -352,14 +410,19 @@ static int i2c_rza2m_riic_transfer_msg(const struct device *dev, struct i2c_msg 
 			msg->buf[i] = i2c_rza2m_riic_read(dev, RIIC_DRR) & 0xff;
 		}
 	} else {
-		/* Controller write operation in sync mode */
+		/* Controller write operation in sync mode: NACKF = 0, TDRE = 1, write data, and
+		 * TEND = 1 after the last byte (HWUM Figure 23.6, steps [3] to [5]). A zero-length
+		 * message only waits for TEND, which checks the ACK of the address.
+		 */
 		for (i = 0; i < msg->len; i++) {
-			if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false)) {
+			if (i2c_rza2m_riic_wait_for_state_or_nack(dev, RIIC_IER_TIE) != 0) {
 				return -EIO;
 			}
 			i2c_rza2m_riic_write(dev, RIIC_DRT, msg->buf[i]);
 		}
-		i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TEIE, false);
+		if (i2c_rza2m_riic_wait_for_state_or_nack(dev, RIIC_IER_TEIE) != 0) {
+			return -EIO;
+		}
 	}
 
 	return 0;
@@ -374,6 +437,15 @@ static int i2c_rza2m_riic_validate_msgs(const struct device *dev, struct i2c_msg
 	current = msgs;
 	current->flags |= I2C_MSG_RESTART;
 	for (int i = 1; i <= num_msgs; i++) {
+		/* A controller read needs at least one byte to send NACK and STOP
+		 * (HWUM Figure 23.14)
+		 */
+		if ((OPERATION(current) == I2C_MSG_READ) && (current->len == 0U)) {
+			LOG_ERR("%s: zero-length read is not supported. Current/Total: [%d/%d]",
+				__func__, i, num_msgs);
+			return -EINVAL;
+		}
+
 		if (i < num_msgs) {
 			next = current + 1;
 
@@ -405,22 +477,32 @@ static int i2c_rza2m_riic_validate_msgs(const struct device *dev, struct i2c_msg
 }
 
 static int i2c_rza2m_riic_start_and_set_addr(const struct device *dev, struct i2c_msg *msg,
-					     uint16_t addr)
+					     uint16_t addr, bool first)
 {
-	if (msg->flags & I2C_MSG_RESTART) {
-		if (i2c_rza2m_riic_read(dev, RIIC_SR2) & RIIC_SR2_START) {
-			/* Generate RESTART condition */
-			i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_RS);
-		} else {
-			/* Generate START condition */
-			i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_ST);
-		}
+	int ret;
 
-		/* Send target address */
-		if (i2c_rza2m_riic_set_addr(dev, addr, msg->flags)) {
-			i2c_rza2m_riic_finish(dev);
-			return -EIO; /* No ACK received */
-		}
+	if ((msg->flags & I2C_MSG_RESTART) == 0U) {
+		return 0;
+	}
+
+	if (first) {
+		/* START on a free bus. TDRE rises once the START is on the bus
+		 * (HWUM 23.5.3 step (2)), so set_addr() needs no other wait.
+		 */
+		i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_ST);
+		ret = 0;
+	} else {
+		ret = i2c_rza2m_riic_restart(dev);
+	}
+
+	if (ret == 0) {
+		ret = i2c_rza2m_riic_set_addr(dev, addr, msg->flags);
+	}
+
+	if (ret != 0) {
+		/* The transfer has already failed; finish() only releases the bus */
+		(void)i2c_rza2m_riic_finish(dev);
+		return -EIO;
 	}
 
 	return 0;
@@ -430,9 +512,16 @@ static int i2c_rza2m_riic_handle_msg(const struct device *dev, struct i2c_msg *m
 {
 	int ret = 0;
 
-	if (msg->len) {
+	/* A zero-length message right after its address is an address probe: it still goes
+	 * through transfer_msg(), which checks the ACK.
+	 */
+	if ((msg->len != 0U) || ((msg->flags & I2C_MSG_RESTART) != 0U)) {
 		ret = i2c_rza2m_riic_transfer_msg(dev, msg);
 		if (ret != 0) {
+			/* On a NACK the HWUM asks for a STOP (23.5.3 step (3)). The transfer has
+			 * already failed, so the result of finish() is not needed.
+			 */
+			(void)i2c_rza2m_riic_finish(dev);
 			return ret;
 		}
 	}
@@ -453,12 +542,14 @@ static int i2c_rza2m_riic_transfer(const struct device *dev, struct i2c_msg *msg
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct i2c_rza2m_riic_data *data = dev->data;
+	const struct i2c_msg *const first_msg = msgs;
 	int ret = 0;
 
 	ret = i2c_rza2m_riic_validate_msgs(dev, msgs, num_msgs);
 	if (ret) {
 		return ret;
 	}
+
 	k_mutex_lock(&data->i2c_lock_mtx, K_FOREVER);
 
 	/* Wait for the bus to be available */
@@ -470,7 +561,7 @@ static int i2c_rza2m_riic_transfer(const struct device *dev, struct i2c_msg *msg
 	}
 
 	while (num_msgs) {
-		ret = i2c_rza2m_riic_start_and_set_addr(dev, msgs, addr);
+		ret = i2c_rza2m_riic_start_and_set_addr(dev, msgs, addr, msgs == first_msg);
 		if (ret) {
 			break;
 		}
@@ -782,9 +873,10 @@ static void i2c_rza2m_riic_isr(const struct device *dev)
 
 /* The flag of each level-triggered source is cleared in its ISR (HWUM 23.4, cautions 3 to 8)
  * with clear_flags(): no read-modify-write of RIICnSR2, so a flag that rises during the clear is
- * kept. clear_flags() also reads the flag back, bounded by RIIC_REG_WRITE_TIMEOUT_US, before the
- * ISR returns (23.4, caution 1). If the clear does not complete, nothing more can be done in the
- * ISR: the level interrupt is raised again.
+ * kept. NACKF rises on the same ninth SCL clock as TEND and must survive until finish() has seen
+ * STOP (23.5.3 step (7), caution). clear_flags() also reads the flag back, bounded by
+ * RIIC_REG_WRITE_TIMEOUT_US, before the ISR returns (23.4, caution 1). If the clear does not
+ * complete, nothing more can be done in the ISR: the level interrupt is raised again.
  */
 static void i2c_rza2m_riic_isr_tei(const struct device *dev)
 {
@@ -807,7 +899,15 @@ static void i2c_rza2m_riic_isr_sti(const struct device *dev)
 static void i2c_rza2m_riic_isr_naki(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_NACKF);
+
+	/* Mask the source instead of clearing NACKF: clearing NACKF before STOP restarts the
+	 * suspended transfer (HWUM 23.5.3 step (7), caution). finish() clears NACKF after STOP.
+	 * Masking is allowed by HWUM 23.4: "Clear or mask the each flag during interrupt handling".
+	 */
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_IER, RIIC_IER_NAKIE, 0);
+
+	/* Read back so the mask is in effect before returning (HWUM 23.4, caution 1) */
+	(void)i2c_rza2m_riic_read(dev, RIIC_IER);
 }
 
 static void i2c_rza2m_riic_isr_ali(const struct device *dev)
