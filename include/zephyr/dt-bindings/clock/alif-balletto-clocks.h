@@ -164,6 +164,18 @@
 /** @} */
 
 /**
+ * @name CRC peripheral clocks
+ *
+ * The CRC accelerator has no clock-enable bit. It runs from the system HCLK.
+ * @{
+ */
+
+/** CRC clock sourced from system HCLK */
+#define ALIF_CRC_SYST_HCLK          ALIF_CLK_CFG_FIXED(ALIF_PARENT_CLK_SYST_HCLK)
+
+/** @} */
+
+/**
  * @name I3C peripheral clock
  * @{
  */

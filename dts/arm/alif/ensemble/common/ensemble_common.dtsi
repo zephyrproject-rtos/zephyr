@@ -226,6 +226,17 @@
 			status = "disabled";
 		};
 
+		/*
+		 * One CRC accelerator. E4, E6 and E8 add a second instance in
+		 * ensemble_e4_e6_e8.dtsi. E1C has this instance only.
+		 */
+		crc0: crc@48107000 {
+			compatible = "alif,crc";
+			reg = <0x48107000 0x1000>;
+			clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
+			status = "disabled";
+		};
+
 		gpio0: gpio@49000000 {
 			compatible = "snps,designware-gpio";
 			reg = <0x49000000 0x1000>;

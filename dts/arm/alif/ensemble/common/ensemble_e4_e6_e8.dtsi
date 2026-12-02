@@ -75,6 +75,13 @@
 		status = "disabled";
 	};
 
+	crc1: crc@48108000 {
+		compatible = "alif,crc";
+		reg = <0x48108000 0x1000>;
+		clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
+		status = "disabled";
+	};
+
 	gpio9: gpio@49009000 {
 		compatible = "snps,designware-gpio";
 		reg = <0x49009000 0x1000>;
