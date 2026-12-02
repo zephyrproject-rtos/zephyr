@@ -3675,16 +3675,6 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc, char *argv[
 		i++;
 	}
 
-#if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	if ((create_param.iso_interval != 0U || create_param.irc != 0U ||
-	     create_param.pto != 0U) &&
-	    (create_param.iso_interval == 0U || create_param.irc == 0U)) {
-		shell_error(sh, "ISO interval and IRC are required for BIG test parameters");
-
-		return -EINVAL;
-	}
-#endif /* CONFIG_BT_ISO_TEST_PARAMS */
-
 	err = bt_rand(&broadcast_id, BT_AUDIO_BROADCAST_ID_SIZE);
 	if (err != 0) {
 		bt_shell_error("Unable to generate broadcast ID: %d", err);
