@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_vlan.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_ip.h>
@@ -20,6 +21,7 @@
 #include "nbr.h"
 #include "route_ipv6.h"
 
+#define VLAN_TAG        100U
 #define RIO_LIFETIME    1800U
 #define ROUTER_LIFETIME 1800U
 #define MAX_ROUTER      3U
@@ -27,11 +29,12 @@
 #define RA_LEN    (sizeof(struct net_icmp_hdr) + sizeof(struct net_icmpv6_ra_hdr))
 #define RIO_LEN   24U
 #define MSG_LEN   (RA_LEN + RIO_LEN)
-#define MAX_FRAME (sizeof(struct net_eth_hdr) + sizeof(struct net_ipv6_hdr) + MSG_LEN)
+#define MAX_FRAME (sizeof(struct net_eth_vlan_hdr) + sizeof(struct net_ipv6_hdr) + MSG_LEN)
 
 BUILD_ASSERT(CONFIG_NET_TC_RX_COUNT == 0, "The RA must be handled in net_recv_data()");
 
 static struct net_if *eth_iface;
+static struct net_if *vlan_iface;
 
 static void eth_iface_init(struct net_if *iface)
 {
@@ -40,6 +43,14 @@ static void eth_iface_init(struct net_if *iface)
 
 	net_if_set_link_addr(iface, mac, sizeof(mac), NET_LINK_ETHERNET);
 	ethernet_init(iface);
+}
+
+static enum ethernet_hw_caps eth_capabilities(const struct device *dev, struct net_if *iface)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+
+	return ETHERNET_HW_VLAN;
 }
 
 static int eth_send(const struct device *dev, struct net_pkt *pkt)
@@ -52,6 +63,7 @@ static int eth_send(const struct device *dev, struct net_pkt *pkt)
 
 static DEVICE_API(ethernet, eth_api) = {
 	.iface_api.init = eth_iface_init,
+	.get_capabilities = eth_capabilities,
 	.send = eth_send,
 };
 
@@ -78,9 +90,9 @@ static struct net_in6_addr prefix_addr(uint16_t subnet)
 	return addr;
 }
 
-/* Receive an RA of the router with one RIO */
-static void recv_rio(uint8_t router, const struct net_in6_addr *prefix, uint8_t prefix_len,
-		     uint32_t lifetime)
+/* Receive an RA of the router with one RIO, without a VLAN tag if the tag is 0 */
+static void recv_rio(uint16_t tag, uint8_t router, const struct net_in6_addr *prefix,
+		     uint8_t prefix_len, uint32_t lifetime)
 {
 	struct net_in6_addr src = router_addr(router);
 	uint8_t frame[MAX_FRAME] = { 0 };
@@ -95,6 +107,12 @@ static void recv_rio(uint8_t router, const struct net_in6_addr *prefix, uint8_t 
 	sys_put_be48(0x333300000001ULL, &frame[0]);
 	sys_put_be48(0x00005e005380ULL + router, &frame[6]);
 	len += 2U * sizeof(struct net_eth_addr);
+
+	if (tag != 0U) {
+		sys_put_be16(NET_ETH_PTYPE_VLAN, &frame[len]);
+		sys_put_be16(tag, &frame[len + sizeof(uint16_t)]);
+		len += 2U * sizeof(uint16_t);
+	}
 
 	sys_put_be16(NET_ETH_PTYPE_IPV6, &frame[len]);
 	len += sizeof(uint16_t);
@@ -192,10 +210,10 @@ ZTEST(route_ipv6_rio, test_withdraw)
 {
 	struct net_in6_addr prefix = prefix_addr(1U);
 
-	recv_rio(1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
 	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
 
-	recv_rio(1U, &prefix, 48U, 0U);
+	recv_rio(0U, 1U, &prefix, 48U, 0U);
 	zexpect_false(has_route(eth_iface, &prefix, 48U, 1U), "Route not removed");
 }
 
@@ -205,11 +223,11 @@ ZTEST(route_ipv6_rio, test_withdraw_ignored_bits)
 	struct net_in6_addr prefix = prefix_addr(1U);
 	struct net_in6_addr other = prefix;
 
-	recv_rio(1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
 	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
 
 	other.s6_addr[15] = 1U;
-	recv_rio(1U, &other, 48U, 0U);
+	recv_rio(0U, 1U, &other, 48U, 0U);
 	zexpect_false(has_route(eth_iface, &prefix, 48U, 1U), "Route not removed");
 }
 
@@ -217,10 +235,10 @@ ZTEST(route_ipv6_rio, test_withdraw_other_router)
 {
 	struct net_in6_addr prefix = prefix_addr(1U);
 
-	recv_rio(1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
 	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
 
-	recv_rio(2U, &prefix, 48U, 0U);
+	recv_rio(0U, 2U, &prefix, 48U, 0U);
 	zexpect_true(has_route(eth_iface, &prefix, 48U, 1U), "Route of another router removed");
 }
 
@@ -229,11 +247,11 @@ ZTEST(route_ipv6_rio, test_withdraw_replaced)
 {
 	struct net_in6_addr prefix = prefix_addr(1U);
 
-	recv_rio(1U, &prefix, 48U, RIO_LIFETIME);
-	recv_rio(2U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 2U, &prefix, 48U, RIO_LIFETIME);
 	zassert_true(has_route(eth_iface, &prefix, 48U, 2U), "Route not replaced");
 
-	recv_rio(1U, &prefix, 48U, 0U);
+	recv_rio(0U, 1U, &prefix, 48U, 0U);
 	zexpect_true(has_route(eth_iface, &prefix, 48U, 2U), "Route of another router removed");
 }
 
@@ -243,7 +261,7 @@ ZTEST(route_ipv6_rio, test_withdraw_keeps_shorter)
 
 	add_static_route(&prefix, 40U, 1U);
 
-	recv_rio(1U, &prefix, 48U, 0U);
+	recv_rio(0U, 1U, &prefix, 48U, 0U);
 	zexpect_true(has_route(eth_iface, &prefix, 40U, 1U), "Shorter route removed");
 }
 
@@ -252,10 +270,10 @@ ZTEST(route_ipv6_rio, test_withdraw_keeps_longer)
 	struct net_in6_addr prefix = prefix_addr(1U);
 
 	add_static_route(&prefix, 64U, 1U);
-	recv_rio(1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
 	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
 
-	recv_rio(1U, &prefix, 48U, 0U);
+	recv_rio(0U, 1U, &prefix, 48U, 0U);
 	zexpect_true(has_route(eth_iface, &prefix, 64U, 1U), "Longer route removed");
 	zexpect_false(has_route(eth_iface, &prefix, 48U, 1U), "Route not removed");
 }
@@ -264,17 +282,37 @@ ZTEST(route_ipv6_rio, test_withdraw_invalid_prefix_len)
 {
 	struct net_in6_addr prefix = prefix_addr(1U);
 
-	recv_rio(1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
 	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
 
-	recv_rio(1U, &prefix, 129U, 0U);
+	recv_rio(0U, 1U, &prefix, 129U, 0U);
 	zexpect_true(has_route(eth_iface, &prefix, 48U, 1U), "Route removed");
+}
+
+ZTEST(route_ipv6_rio, test_vlan)
+{
+	struct net_in6_addr prefix = prefix_addr(1U);
+
+	recv_rio(VLAN_TAG, 1U, &prefix, 48U, RIO_LIFETIME);
+	zexpect_true(has_route(vlan_iface, &prefix, 48U, 1U), "Route not added to the VLAN");
+	zexpect_false(has_route(eth_iface, &prefix, 48U, 1U), "Route added to the main interface");
+
+	recv_rio(0U, 1U, &prefix, 48U, 0U);
+	zexpect_true(has_route(vlan_iface, &prefix, 48U, 1U), "Route of the VLAN removed");
+
+	recv_rio(VLAN_TAG, 1U, &prefix, 48U, 0U);
+	zexpect_false(has_route(vlan_iface, &prefix, 48U, 1U), "Route not removed");
 }
 
 static void *rio_setup(void)
 {
 	eth_iface = net_if_lookup_by_dev(DEVICE_GET(route_rio_eth));
 	zassert_not_null(eth_iface, "No interface");
+
+	zassert_ok(net_eth_vlan_enable(eth_iface, VLAN_TAG), "Cannot enable VLAN");
+	vlan_iface = net_eth_get_vlan_iface(eth_iface, VLAN_TAG);
+	zassert_not_null(vlan_iface, "No VLAN interface");
+	zassert_ok(net_if_up(vlan_iface), "Cannot take the VLAN interface up");
 
 	return NULL;
 }
@@ -307,6 +345,7 @@ static void rio_after(void *fixture)
 
 	(void)net_route_ipv6_foreach(del_route, NULL);
 	del_routers(eth_iface);
+	del_routers(vlan_iface);
 }
 
 ZTEST_SUITE(route_ipv6_rio, NULL, rio_setup, NULL, rio_after, NULL);
