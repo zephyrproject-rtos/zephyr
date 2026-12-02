@@ -119,15 +119,13 @@ static uint32_t rel_target(uint32_t pc, uint32_t field, uint32_t bits, bool ext,
 /* dealloc_return loads the return address from Rs + 4, xor FRAMEKEY. */
 static bool return_target(const uint32_t *regs, uint32_t rs, uint32_t *target)
 {
-	uint32_t key;
 	uint32_t w;
 
 	if (!word_read(regs[rs] + sizeof(uint32_t), &w)) {
 		return false;
 	}
 
-	__asm__ volatile("%0 = framekey" : "=r"(key));
-	*target = w ^ key;
+	*target = w ^ regs[HEXAGON_GDB_FRAMEKEY];
 
 	return true;
 }

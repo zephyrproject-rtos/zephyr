@@ -21,7 +21,7 @@ config MAIN_STACK_SIZE
 	default 2048
 
 config GDBSTUB_BUF_SZ
-	default 352 if GDBSTUB
+	default 1024 if GDBSTUB
 
 config PRIVILEGED_STACK_SIZE
 	# Sizes thread->arch.priv_stack, the kernel-side stack each K_USER

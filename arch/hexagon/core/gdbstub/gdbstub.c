@@ -58,14 +58,14 @@ BUILD_ASSERT(offsetof(struct event_context, pred_regs) == (HEXAGON_GDB_R16 * siz
 BUILD_ASSERT(sizeof(((struct event_context *)0)->r16_r27) ==
 	     ((HEXAGON_GDB_R28 - HEXAGON_GDB_R16) * sizeof(uint32_t)));
 
-/* All registers are written back, except the user SP, kept in GOSP. */
+/* Registers up to CS1 are written back, except the user SP, kept in GOSP. */
 static bool reg_writable(uint32_t regno)
 {
 	if ((regno == HEXAGON_GDB_SP) && stub.stop_user) {
 		return false;
 	}
 
-	return (regno < HEXAGON_GDB_NUM_REGS);
+	return (regno <= HEXAGON_GDB_CS1);
 }
 
 /* FP and LR as pushed by EVENT_ENTRY, and popped by EVENT_EXIT */
@@ -196,7 +196,7 @@ static void regs_from_ctx(const struct event_context *ctx, uint32_t pc)
 {
 	uint32_t *regs = stub.ctx.regs;
 	const uint32_t *frame = event_frame(ctx);
-	uint64_t ctrl;
+	uint64_t ctrl[(HEXAGON_GDB_UTIMERHI + 1U - HEXAGON_GDB_UGP) / 2U];
 
 	memcpy(regs, ctx, HEXAGON_GDB_R16 * sizeof(uint32_t));
 	memcpy(&regs[HEXAGON_GDB_R16], ctx->r16_r27, sizeof(ctx->r16_r27));
@@ -215,15 +215,26 @@ static void regs_from_ctx(const struct event_context *ctx, uint32_t pc)
 	regs[HEXAGON_GDB_M0] = ctx->m0;
 	regs[HEXAGON_GDB_M1] = ctx->m1;
 	regs[HEXAGON_GDB_USR] = ctx->usr;
-	__asm__ volatile("%0 = c11:10" : "=r"(ctrl));
-	memcpy(&regs[HEXAGON_GDB_UGP], &ctrl, sizeof(ctrl));
+	__asm__ volatile("%0 = c11:10\n\t"
+			 "%1 = c13:12\n\t"
+			 "%2 = c15:14\n\t"
+			 "%3 = c17:16\n\t"
+			 "%4 = c19:18\n\t"
+			 "%5 = c31:30"
+			 : "=r"(ctrl[0]), "=r"(ctrl[1]), "=r"(ctrl[2]), "=r"(ctrl[3]),
+			   "=r"(ctrl[4]), "=r"(ctrl[5]));
+	memcpy(&regs[HEXAGON_GDB_UGP], ctrl, sizeof(ctrl));
+	regs[HEXAGON_GDB_GELR] = ctx->gelr;
+	regs[HEXAGON_GDB_GSR] = ctx->gsr;
+	regs[HEXAGON_GDB_GOSP] = ctx->gosp;
+	regs[HEXAGON_GDB_BADVA] = ctx->badva;
 }
 
 static void regs_to_ctx(struct event_context *ctx)
 {
 	const uint32_t *regs = stub.ctx.regs;
 	uint32_t *frame = event_frame(ctx);
-	uint64_t ctrl;
+	uint64_t ctrl[(HEXAGON_GDB_CS1 + 1U - HEXAGON_GDB_UGP) / 2U];
 
 	memcpy(ctx, regs, HEXAGON_GDB_R16 * sizeof(uint32_t));
 	memcpy(ctx->r16_r27, &regs[HEXAGON_GDB_R16], sizeof(ctx->r16_r27));
@@ -242,8 +253,10 @@ static void regs_to_ctx(struct event_context *ctx)
 	ctx->m0 = regs[HEXAGON_GDB_M0];
 	ctx->m1 = regs[HEXAGON_GDB_M1];
 	ctx->usr = regs[HEXAGON_GDB_USR];
-	memcpy(&ctrl, &regs[HEXAGON_GDB_UGP], sizeof(ctrl));
-	__asm__ volatile("c11:10 = %0" : : "r"(ctrl));
+	memcpy(ctrl, &regs[HEXAGON_GDB_UGP], sizeof(ctrl));
+	__asm__ volatile("c11:10 = %0\n\t"
+			 "c13:12 = %1"
+			 : : "r"(ctrl[0]), "r"(ctrl[1]));
 }
 
 /* Report a stop at pc and run the debugger loop */
