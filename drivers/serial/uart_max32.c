@@ -276,11 +276,18 @@ static int api_configure(const struct device *dev, const struct uart_config *uar
 
 	/*
 	 *  Set flow control
-	 *  Flow control not implemented yet so that only support no flow mode
+	 *  Only RTS/CTS hardware flow control is supported. The RTS and CTS
+	 *  pins are configured through pinctrl.
 	 */
-	if (uart_cfg->flow_ctrl != UART_CFG_FLOW_CTRL_NONE) {
+	if (uart_cfg->flow_ctrl != UART_CFG_FLOW_CTRL_NONE &&
+	    uart_cfg->flow_ctrl != UART_CFG_FLOW_CTRL_RTS_CTS) {
 		return -ENOTSUP;
 	}
+	err = Wrap_MXC_UART_SetFlowCtrl(regs, uart_cfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS);
+	if (err < 0) {
+		return -ENOTSUP;
+	}
+	/* in case of success keep configuration */
 	data->conf.flow_ctrl = uart_cfg->flow_ctrl;
 
 	/*
