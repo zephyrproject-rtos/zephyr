@@ -109,14 +109,12 @@
 		reg-shift = <2>;
 		status = "disabled";
 	};
+};
 
-	mbox0: mailbox@29000000 {
-		compatible = "ti,omap-mailbox";
-		reg = <0x29000000 0x200>;
-		interrupts = <50 4>;
-		usr-id = <2>;
-		#mbox-cells = <1>;
-	};
+&main_mbox0 {
+	interrupts = <50 4>;
+	usr-id = <2>;
+	status = "okay";
 };
 
 &nvic {
