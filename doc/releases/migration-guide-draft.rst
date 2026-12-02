@@ -490,6 +490,28 @@ Flash
   :kconfig:option:`CONFIG_ESP32_FLASH_ENCRYPTION`, defined by the ESP32 flash driver. The old name
   is kept as a deprecated option and will be removed in a future release.
 
+* On STM32U3 SoCs, the ``write-block-size`` of the internal flash
+  (:dtcompatible:`st,stm32-nv-flash`) has been corrected from 16 to 8 bytes, matching the
+  actual double-word programming granularity of the flash. This changes the on-flash layout of:
+
+  * the :ref:`MCUboot <mcuboot>` image trailer, whose alignment and boot magic depend on the write
+    block size.
+  * :ref:`NVS <nvs_api>`, whose physical ATE size is taken from the write block size,
+  * :ref:`FCB <fcb_api>`, which aligns all its elements to the write block size,
+
+  :ref:`ZMS <zms_api>` keeps its on-flash layout because its ATE size is 16 bytes regardless
+  of whether ``write-block-size`` is 8 or 16. However, writes into a sector that was partially
+  filled by an earlier version may fail.
+
+  Firmware that must keep reading data written by an earlier Zephyr version, or run with a
+  bootloader built by one, must restore the previous value in its board DTS:
+
+  .. code-block:: devicetree
+
+     &flash0 {
+             write-block-size = <16>;
+     };
+
 GPIO
 ====
 
