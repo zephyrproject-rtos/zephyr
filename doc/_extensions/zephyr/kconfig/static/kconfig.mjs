@@ -6,6 +6,7 @@
 const DB_FILE = 'kconfig.json';
 const RESULTS_PER_PAGE_OPTIONS = [10, 25, 50];
 const NARROW_KINDS = { path: 'Path', menu: 'Menu', module: 'Module' };
+const SYSBUILD = 'sysbuild';
 const NARROW_MAX_SCOPES = 10;
 let zephyr_gh_base_url;
 let zephyr_version;
@@ -28,6 +29,7 @@ let narrowKinds;
 let narrowList;
 let searchTools;
 let summaryText;
+let summaryTrees;
 let results;
 let navigation;
 let navigationPagesText;
@@ -252,7 +254,7 @@ function renderKconfigDefaults(parent, defaults, alt_defaults) {
 /**
  * Create a link that searches the options in a scope.
  * @param {String} text Text of the link.
- * @param {String} kind Kind of scope (path, menu or module).
+ * @param {String} kind Kind of scope (path, menu, module or kind).
  * @param {String} value Value of the scope.
  * @param {Object} [base] Query to narrow, the scope replaces its scopes of the same kind.
  * @returns {Element} Link.
@@ -266,7 +268,11 @@ function createScopeLink(text, kind, value, base = { scopes: [], terms: [] }) {
 
     const link = document.createElement('a');
     link.href = '#!' + encodeURI(serializeQuery(query));
-    link.title = `Show the options of this ${kind}`;
+    if (kind === 'kind') {
+        link.title = `Show only the ${value} options`;
+    } else {
+        link.title = `Show the options of this ${kind}`;
+    }
     link.textContent = text;
 
     return link;
@@ -291,6 +297,12 @@ function renderKconfigEntry(entry) {
 
     const nameText = document.createTextNode(entry.name);
     name.appendChild(nameText);
+
+    if (entry.tree === SYSBUILD) {
+        const sysbuild = createScopeLink(SYSBUILD, 'kind', SYSBUILD);
+        sysbuild.className = 'kconfig-sysbuild';
+        title.appendChild(sysbuild);
+    }
 
     const permalink = document.createElement('a');
     permalink.className = 'headerlink';
@@ -372,19 +384,24 @@ function renderKconfigEntry(entry) {
     renderKconfigPropLiteralElement(props, 'Location', locationElement);
 
     /* menu path, with the scope of each menu */
+    const tree = { scopes: [], terms: [] };
+    if (entry.tree === SYSBUILD) {
+        tree.scopes.push({ kind: 'kind', value: SYSBUILD, exclude: false });
+    }
+
     const menuPathElement = document.createDocumentFragment();
     const menus = entry.menupath.split(' > ');
 
     menuPathElement.append(menus.shift());
     menus.forEach((menu, index) => {
         const menuPath = menus.slice(0, index + 1).join(' > ');
-        menuPathElement.append(' > ', createScopeLink(menu, 'menu', menuPath));
+        menuPathElement.append(' > ', createScopeLink(menu, 'menu', menuPath, tree));
     });
 
     renderKconfigPropLiteralElement(props, 'Menu path', menuPathElement);
 
     if (entry.module) {
-        const moduleElement = createScopeLink(entry.module, 'module', entry.module);
+        const moduleElement = createScopeLink(entry.module, 'module', entry.module, tree);
         renderKconfigPropLiteralElement(props, 'Module', moduleElement);
     }
 
@@ -395,15 +412,16 @@ function renderKconfigEntry(entry) {
  * Split a query into scopes and search terms.
  *
  * A scope restricts the search to the options below a ``path:<prefix>``, in a
- * ``menu:<menu path>`` or of a ``module:<name>``, or excludes them when prefixed with ``-``.
- * A value that contains spaces is enclosed in double quotes.
+ * ``menu:<menu path>``, of a ``module:<name>`` or of a ``kind:<application|sysbuild>``, or
+ * excludes them when prefixed with ``-``. A value that contains spaces is enclosed in double
+ * quotes.
  *
  * @param {String} value Query.
  * @returns {Object} Scopes and search terms of the query.
  */
 function parseQuery(value) {
     const query = { scopes: [], terms: [] };
-    const tokens = /(-?)(path|menu|module):(?:"((?:[^"\\]|\\.)*)"|([^\s"]\S*))|\S+/g;
+    const tokens = /(-?)(path|menu|module|kind):(?:"((?:[^"\\]|\\.)*)"|([^\s"]\S*))|\S+/g;
 
     for (const [token, exclude, kind, quoted, bare] of value.matchAll(tokens)) {
         const scopeValue = quoted !== undefined ? quoted.replace(/\\(.)/g, '$1') : bare;
@@ -512,14 +530,37 @@ function renderScopes() {
 }
 
 /**
+ * Get the Kconfig tree that the menu and module scopes of a query refer to.
+ * @param {Object} query Scopes and search terms.
+ * @returns {String} The sysbuild tree if the query selects it, else the application one.
+ */
+function getTree(query) {
+    const sysbuild = query.scopes.some(
+        scope => scope.kind === 'kind' && scope.value === SYSBUILD && !scope.exclude
+    );
+
+    return sysbuild ? SYSBUILD : 'application';
+}
+
+/**
  * Check if a Kconfig entry is in a scope.
  * @param {Object} entry Kconfig entry.
  * @param {Object} scope Scope.
+ * @param {String} tree Kconfig tree that menu and module scopes refer to.
  * @returns {boolean} Whether the entry is in the scope.
  */
-function inScope(entry, scope) {
+function inScope(entry, scope, tree) {
     if (scope.kind === 'path') {
         return entry.filename.startsWith(scope.value);
+    }
+
+    if (scope.kind === 'kind') {
+        return entry.tree === scope.value;
+    }
+
+    /* each tree has its own menus and modules */
+    if (entry.tree !== tree) {
+        return false;
     }
 
     if (scope.kind === 'menu') {
@@ -571,7 +612,12 @@ function renderNarrow(entries, query) {
     const kind = narrowKind;
     const parent = query.scopes.filter(scope => scope.kind === kind && !scope.exclude)
                                .map(scope => scope.value).pop() || '';
-    const counts = countScopes(entries, kind, parent);
+    const tree = getTree(query);
+    const counts = countScopes(
+        kind === 'menu' || kind === 'module' ? entries.filter(entry => entry.tree === tree)
+                                             : entries,
+        kind, parent
+    );
 
     let prefix = 0;
     if (kind === 'path') {
@@ -610,6 +656,44 @@ function renderNarrow(entries, query) {
     }
 }
 
+/**
+ * Render the links that tell the application options and the sysbuild ones apart.
+ * @param {Array} entries Kconfig entries found by the search, in either tree.
+ * @param {Object} query Query that was searched.
+ */
+function renderTrees(entries, query) {
+    const sysbuild = entries.filter(entry => entry.tree === SYSBUILD).length;
+
+    summaryTrees.replaceChildren();
+    if (sysbuild === 0 || sysbuild === entries.length) {
+        return;
+    }
+
+    const base = {
+        scopes: query.scopes.filter(scope => scope.kind !== 'kind'),
+        terms: query.terms
+    };
+    const selected = query.scopes.filter(scope => scope.kind === 'kind' && !scope.exclude)
+                                 .map(scope => scope.value).pop();
+
+    const all = document.createElement('a');
+    all.href = '#!' + encodeURI(serializeQuery(base));
+    all.textContent = 'All';
+
+    [
+        [all, entries.length, !selected],
+        [createScopeLink('Application', 'kind', 'application', base),
+         entries.length - sysbuild, selected === 'application'],
+        [createScopeLink('Sysbuild', 'kind', SYSBUILD, base), sysbuild, selected === SYSBUILD]
+    ].forEach(([link, count, current]) => {
+        const number = document.createElement('span');
+        number.textContent = count;
+        link.appendChild(number);
+        link.setAttribute('aria-current', current);
+        summaryTrees.appendChild(link);
+    });
+}
+
 /** Perform a search and display the results. */
 function doSearch() {
     const query = getQuery();
@@ -643,12 +727,14 @@ function doSearch() {
     const regexes = query.terms.map(
         element => new RegExp(element.toLowerCase())
     );
-    const included = query.scopes.filter(scope => !scope.exclude);
-    const excluded = query.scopes.filter(scope => scope.exclude);
+    const kinds = query.scopes.filter(scope => scope.kind === 'kind');
+    const included = query.scopes.filter(scope => !scope.exclude && scope.kind !== 'kind');
+    const excluded = query.scopes.filter(scope => scope.exclude && scope.kind !== 'kind');
+    const tree = getTree(query);
 
-    const scoredResults = db.filter(entry =>
-        included.every(scope => inScope(entry, scope)) &&
-        !excluded.some(scope => inScope(entry, scope))
+    const found = db.filter(entry =>
+        included.every(scope => inScope(entry, scope, tree)) &&
+        !excluded.some(scope => inScope(entry, scope, tree))
     ).map(entry => {
         let nameMatches = 0;
         let promptMatches = 0;
@@ -675,8 +761,12 @@ function doSearch() {
                       (promptMatches * PROMPT_WEIGHT * promptFieldNorm);
 
         return { entry, score };
-    }).filter(result => result !== null)
-      .sort((a, b) => b.score - a.score);
+    }).filter(result => result !== null);
+
+    /* the kind scope comes last, to count the options of the other kind */
+    const scoredResults = found.filter(
+        result => kinds.every(scope => inScope(result.entry, scope, tree) !== scope.exclude)
+    ).sort((a, b) => b.score - a.score);
 
     /* without search terms, follow the order of the Kconfig files */
     if (regexes.length === 0) {
@@ -694,6 +784,7 @@ function doSearch() {
 
     /* show results count and search tools */
     summaryText.nodeValue = `${count} options match your search.`;
+    renderTrees(found.map(result => result.entry), query);
     searchTools.style.visibility = 'visible';
 
     /* update navigation */
@@ -815,6 +906,7 @@ function setupKconfigSearch() {
 
     /* create search summary */
     const searchSummaryContainer = document.createElement('div');
+    searchSummaryContainer.className = 'search-summary';
     searchTools.appendChild(searchSummaryContainer);
 
     const searchSummary = document.createElement('p');
@@ -822,6 +914,10 @@ function setupKconfigSearch() {
 
     summaryText = document.createTextNode('');
     searchSummary.appendChild(summaryText);
+
+    summaryTrees = document.createElement('span');
+    summaryTrees.className = 'search-trees';
+    searchSummaryContainer.appendChild(summaryTrees);
 
     /* create results per page selector */
     const resultsPerPageContainer = document.createElement('div');

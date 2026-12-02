@@ -99,7 +99,8 @@
     font-size: 90%;
 }
 
-#__kconfig-search .narrow-kinds {
+#__kconfig-search .narrow-kinds,
+#__kconfig-search .search-trees {
     display: inline-flex;
     border-radius: 5px;
     border: 1px solid rgba(149, 157, 165, 0.4);
@@ -114,7 +115,8 @@
     padding: 0.1rem 0.6rem;
 }
 
-#__kconfig-search .narrow-kinds button[aria-pressed="true"] {
+#__kconfig-search .narrow-kinds button[aria-pressed="true"],
+#__kconfig-search .search-trees a[aria-current="true"] {
     background-color: rgba(149, 157, 165, 0.25);
     font-weight: bold;
 }
@@ -141,7 +143,8 @@
     border-color: currentColor;
 }
 
-#__kconfig-search .narrow-scopes a span {
+#__kconfig-search .narrow-scopes a span,
+#__kconfig-search .search-trees a span {
     color: var(--body-color, inherit);
     font-size: 85%;
     opacity: 0.75;
@@ -163,8 +166,56 @@
 
 #__kconfig-search .search-tools {
     display: flex;
-    flex-direction: row;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 0.5rem 1rem;
     margin: 0.25rem 0.1rem 1.5rem;
+}
+
+#__kconfig-search .search-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 0.75rem;
+}
+
+#__kconfig-search .search-summary p {
+    margin: 0;
+}
+
+#__kconfig-search .search-trees {
+    font-size: 90%;
+}
+
+#__kconfig-search .search-trees:empty {
+    display: none;
+}
+
+#__kconfig-search .search-trees a {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    padding: 0.35rem 0.6rem;
+    text-decoration: none;
+}
+
+#__kconfig-search .search-trees a[aria-current="true"] {
+    color: inherit;
+}
+
+@media (max-width: 480px) {
+    #__kconfig-search .search-trees {
+        display: flex;
+        flex: 1 1 100%;
+        font-size: 100%;
+    }
+
+    #__kconfig-search .search-trees a {
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: center;
+        gap: 0;
+    }
 }
 
 #__kconfig-search .results-per-page-container {
@@ -187,6 +238,24 @@
 }
 
 /* Kconfig entries */
+
+.kconfig dt .kconfig-sysbuild {
+    margin-left: 0.75rem;
+    border-radius: 1rem;
+    border: 1px solid rgba(149, 157, 165, 0.4);
+    padding: 0.05rem 0.6rem;
+    font-family: var(--system-font-family, sans-serif);
+    font-size: 75%;
+    font-weight: normal;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    text-decoration: none;
+    vertical-align: middle;
+}
+
+.kconfig dt .kconfig-sysbuild:hover {
+    border-color: currentColor;
+}
 
 .kconfig ul {
     margin-bottom: 0 !important;
