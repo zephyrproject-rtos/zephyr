@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ZEPHYR_LIBAVC_MODULE
+	bool
+
+menuconfig LIBAVC
+	bool "libavc H.264 codec library"
+	depends on ZEPHYR_LIBAVC_MODULE
+	# libavc builds against pthreads and semaphores even when it runs on
+	# one core, and calls sched_yield(), usleep() and sleep().
+	select POSIX_SYSTEM_INTERFACES
+	select POSIX_THREADS
+	select POSIX_SEMAPHORES
+	select POSIX_TIMERS
+	select POSIX_MULTI_PROCESS
+	help
+	  Build the libavc H.264 library from Ittiam, as used by Android
+	  (https://github.com/ittiam-systems/libavc). Only the portable C
+	  code is built, without SIMD. The library does not allocate memory
+	  itself: the caller provides every buffer it asks for.
+
+if LIBAVC
+
+config LIBAVC_ENCODER
+	bool "H.264 encoder"
+	default y
+
+if LIBAVC_ENCODER
+
+config LIBAVC_ENC_MAX_CORES
+	int "Maximum number of cores used by the encoder"
+	default 1
+	range 1 8
+	help
+	  Sizes the per-core buffers. Encoding with more than one core also
+	  needs that many threads.
+
+config LIBAVC_ENC_MAX_CONFIG_SETS
+	int "Maximum number of pending configuration sets"
+	default 16
+	help
+	  Every control call queues a copy of the configuration (about
+	  21 KiB each) until the next frame is encoded. A caller that issues
+	  N control calls before a frame needs at least N + 1 sets.
+
+config LIBAVC_ENC_LOG2_MAX_SLICE_HDRS
+	int "Log2 of the number of slice headers kept by the encoder"
+	default 2
+	range 1 8
+
+config LIBAVC_ENC_MAX_PARAM_SETS
+	int "Number of SPS and PPS slots"
+	default 2
+	range 2 257
+	help
+	  The encoder rotates its parameter set IDs over this many slots.
+
+endif # LIBAVC_ENCODER
+
+config LIBAVC_DECODER
+	bool "H.264 decoder"
+	help
+	  Build the libavc H.264 decoder. It decodes on the calling thread
+	  and gets all its memory through allocation callbacks passed at
+	  creation.
+
+endif # LIBAVC
+
+# Each libavc encoder creates 8 pthread mutexes (control, entropy, two job
+# queues and four buffer managers) and each decoder 2 (buffer managers, once it
+# has parsed a sequence). tests/modules/libavc counts them. Keep Zephyr's
+# default of 5 for the application on top of one encoder and one decoder.
+# Module Kconfig files are parsed before subsys/, so this default takes
+# precedence.
+config MAX_PTHREAD_MUTEX_COUNT
+	default 15 if LIBAVC_ENCODER && LIBAVC_DECODER
+	default 13 if LIBAVC_ENCODER
+	default 7 if LIBAVC_DECODER
