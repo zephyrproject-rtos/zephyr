@@ -1,3 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
+# Console over semihosting until the UART driver is available
+CONFIG_CONSOLE=y
+CONFIG_SEMIHOST=y
+CONFIG_SEMIHOST_CONSOLE=y
+
 CONFIG_CLOCK_CONTROL=y
