@@ -78,10 +78,57 @@ static const float veml7700_resolution[VEML7700_ALS_GAIN_ELEM_COUNT][VEML7700_AL
 	{1.0752f, 0.5376f, 0.2688f, 0.1344f, 0.0672f, 0.0336f}, /* Gain 1/4 */
 };
 
+/*
+ * Auto-ranging thresholds from the "Designing the VEML7700 Into an
+ * Application" application note flow chart (Fig. 23).
+ */
+#define VEML7700_AUTO_RANGE_COUNTS_LOW        100
+#define VEML7700_AUTO_RANGE_COUNTS_HIGH       10000
+/* Gain 1 and 2 become non-linear above this illuminance */
+#define VEML7700_AUTO_RANGE_HIGH_GAIN_LUX_MAX 100
+
+struct veml7700_range {
+	enum veml7700_als_gain gain;
+	enum veml7700_als_it int_time;
+};
+
+/*
+ * Auto-ranging steps, ordered from least to most sensitive.
+ *
+ * The application note flow chart starts at gain 1/8 and 100 ms. While the
+ * counts are too low it increases the gain up to 2, then the integration time
+ * up to 800 ms. While the counts are too high it decreases the integration
+ * time down to 25 ms. Both directions are a walk along this table, which
+ * allows each measurement to start from the previously chosen step.
+ */
+static const struct veml7700_range veml7700_auto_ranges[] = {
+	{.gain = VEML7700_ALS_GAIN_1_8, .int_time = VEML7700_ALS_IT_25},
+	{.gain = VEML7700_ALS_GAIN_1_8, .int_time = VEML7700_ALS_IT_50},
+	{.gain = VEML7700_ALS_GAIN_1_8, .int_time = VEML7700_ALS_IT_100},
+	{.gain = VEML7700_ALS_GAIN_1_4, .int_time = VEML7700_ALS_IT_100},
+	{.gain = VEML7700_ALS_GAIN_1, .int_time = VEML7700_ALS_IT_100},
+	{.gain = VEML7700_ALS_GAIN_2, .int_time = VEML7700_ALS_IT_100},
+	{.gain = VEML7700_ALS_GAIN_2, .int_time = VEML7700_ALS_IT_200},
+	{.gain = VEML7700_ALS_GAIN_2, .int_time = VEML7700_ALS_IT_400},
+	{.gain = VEML7700_ALS_GAIN_2, .int_time = VEML7700_ALS_IT_800},
+};
+
+/* Starting step of the application note flow chart (gain 1/8, 100 ms) */
+#define VEML7700_AUTO_RANGE_DEFAULT_IDX 2
+
 struct veml7700_config {
 	struct i2c_dt_spec bus;
 	uint8_t psm;
 };
+
+/*
+ * Auto-ranging needs a fresh measurement after each settings change, so it is
+ * only used in single shot mode (power saving mode disabled).
+ */
+static bool veml7700_use_auto_range(const struct veml7700_config *conf)
+{
+	return IS_ENABLED(CONFIG_SENSOR_VEML7700_AUTO_RANGE) && conf->psm == VEML7700_PSM_DISABLED;
+}
 
 struct veml7700_data {
 	uint8_t shut_down;
@@ -490,6 +537,70 @@ static int veml7700_perform_single_measurement(const struct device *dev)
 	return veml7700_set_shutdown_flag(dev, 1);
 }
 
+static size_t veml7700_auto_range_index(const struct veml7700_data *data)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(veml7700_auto_ranges); i++) {
+		if (veml7700_auto_ranges[i].gain == data->gain &&
+		    veml7700_auto_ranges[i].int_time == data->it) {
+			return i;
+		}
+	}
+	/* Settings not on the auto-ranging path, restart from the default step */
+	return VEML7700_AUTO_RANGE_DEFAULT_IDX;
+}
+
+static bool veml7700_auto_range_counts_high(const struct veml7700_data *data, uint16_t counts)
+{
+	if (counts > VEML7700_AUTO_RANGE_COUNTS_HIGH) {
+		return true;
+	}
+	return veml7700_is_high_gain(data->gain) &&
+	       (counts * veml7700_resolution[data->gain][data->it] >
+		VEML7700_AUTO_RANGE_HIGH_GAIN_LUX_MAX);
+}
+
+/*
+ * Perform single shot measurements, stepping through veml7700_auto_ranges
+ * from the previously chosen settings until the result is within range or
+ * the end of the table is reached. On return, the gain and integration time
+ * in the device data match the settings of the latest measurement.
+ */
+static int veml7700_perform_auto_range_measurement(const struct device *dev)
+{
+	struct veml7700_data *data = dev->data;
+	size_t idx = veml7700_auto_range_index(data);
+	uint16_t counts;
+	int ret;
+
+	for (size_t i = 0; i < ARRAY_SIZE(veml7700_auto_ranges); i++) {
+		data->gain = veml7700_auto_ranges[idx].gain;
+		data->it = veml7700_auto_ranges[idx].int_time;
+
+		ret = veml7700_perform_single_measurement(dev);
+		if (ret < 0) {
+			return ret;
+		}
+
+		ret = veml7700_read(dev, VEML7700_CMDCODE_ALS, &counts);
+		if (ret < 0) {
+			return ret;
+		}
+
+		LOG_DBG("Auto-range step %zu: counts=%d", idx, counts);
+
+		if (counts <= VEML7700_AUTO_RANGE_COUNTS_LOW &&
+		    idx < ARRAY_SIZE(veml7700_auto_ranges) - 1) {
+			idx++;
+		} else if (veml7700_auto_range_counts_high(data, counts) && idx > 0) {
+			idx--;
+		} else {
+			break;
+		}
+	}
+
+	return 0;
+}
+
 static int veml7700_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
 	const struct veml7700_config *conf = dev->config;
@@ -499,7 +610,11 @@ static int veml7700_sample_fetch(const struct device *dev, enum sensor_channel c
 	/* Start sensor for new measurement if power saving mode is disabled */
 	if ((chan == SENSOR_CHAN_LIGHT || chan == SENSOR_CHAN_ALL) &&
 	    conf->psm == VEML7700_PSM_DISABLED) {
-		ret = veml7700_perform_single_measurement(dev);
+		if (veml7700_use_auto_range(conf)) {
+			ret = veml7700_perform_auto_range_measurement(dev);
+		} else {
+			ret = veml7700_perform_single_measurement(dev);
+		}
 		if (ret < 0) {
 			return ret;
 		}
@@ -600,8 +715,13 @@ static int veml7700_init(const struct device *dev)
 	/* Set initial data values */
 	data->thresh_low = 0;
 	data->thresh_high = 0xFFFF;
-	data->gain = VEML7700_ALS_GAIN_1_4;
-	data->it = VEML7700_ALS_IT_100;
+	if (veml7700_use_auto_range(conf)) {
+		data->gain = veml7700_auto_ranges[VEML7700_AUTO_RANGE_DEFAULT_IDX].gain;
+		data->it = veml7700_auto_ranges[VEML7700_AUTO_RANGE_DEFAULT_IDX].int_time;
+	} else {
+		data->gain = VEML7700_ALS_GAIN_1_4;
+		data->it = VEML7700_ALS_IT_100;
+	}
 	data->int_mode = VEML7700_INT_DISABLED;
 	data->als_counts = 0;
 	data->als_lux = 0;
@@ -638,7 +758,9 @@ static DEVICE_API(sensor, veml7700_api) = {
 	static struct veml7700_data veml7700_data_##n;                                             \
                                                                                                    \
 	static const struct veml7700_config veml7700_config_##n = {                                \
-		.bus = I2C_DT_SPEC_INST_GET(n), .psm = DT_INST_PROP(n, psm_mode)};                 \
+		.bus = I2C_DT_SPEC_INST_GET(n),                                                    \
+		.psm = DT_INST_PROP(n, psm_mode),                                                  \
+	};                                                                                         \
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(n, veml7700_pm_action);                                           \
                                                                                                    \
