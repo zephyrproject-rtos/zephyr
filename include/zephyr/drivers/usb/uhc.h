@@ -342,10 +342,8 @@ __subsystem struct uhc_driver_api {
 	int (*bus_suspend)(const struct device *dev);
 	int (*bus_resume)(const struct device *dev);
 
-	int (*ep_enqueue)(const struct device *dev,
-			  struct uhc_transfer *const xfer);
-	int (*ep_dequeue)(const struct device *dev,
-			  struct uhc_transfer *const xfer);
+	int (*ep_enqueue)(const struct device *dev, struct uhc_transfer *const xfer);
+	int (*ep_dequeue)(const struct device *dev, struct uhc_transfer *const xfer);
 	/**
 	 * Optional: commit active endpoint state for @a udev.
 	 *
@@ -732,6 +730,35 @@ int uhc_endpoints_commit(const struct device *dev, struct usb_device *udev);
  */
 int uhc_endpoint_recover(const struct device *dev, struct usb_device *udev, uint8_t ep,
 			 enum uhc_ep_recovery_reason reason);
+/**
+ * @brief Root default-state transition after root connect or port reset
+ *
+ * Serialize host-controller root reset and device preparation under one
+ * controller lock so no other UHC operation can interleave between physical
+ * port reset and default control-endpoint readiness.
+ *
+ * Root-tier @a udev only (@c udev->hub == NULL). Does not perform USB Chapter 9
+ * enumeration (no GET_DESCRIPTOR, SET_ADDRESS, or SET_CONFIGURATION).
+ *
+ * When both @c root_port_reset and @c device_prepare are non-NULL, they run
+ * in that order under the controller lock. If either split hook is missing
+ * but @c bus_reset is implemented, falls back to @a bus_reset only (no partial
+ * split). Hub-tier port reset is host Chapter 11 policy, not this API.
+ *
+ * @param dev UHC device
+ * @param udev Root USB device being enumerated
+ *
+ * @retval 0 Device is ready for DEFAULT-state control transfers
+ * @retval -EINVAL Invalid argument or hub-tier @a udev
+ * @retval -ENOTSUP No transition implementation on this controller
+ * @retval -EPERM Controller is not initialized
+ * @retval negative errno HCD failure from reset or preparation
+ *
+ * When a split @c root_port_reset and @c device_prepare pair runs, an error from
+ * either step is returned as-is. The wrapper does not fall back to
+ * @c bus_reset after a split step has already started.
+ */
+int uhc_root_default_state_reset(const struct device *dev, struct usb_device *udev);
 /**
  * @brief Optional: allocate HCD resources for @a udev.
  *
