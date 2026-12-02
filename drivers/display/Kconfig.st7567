@@ -7,8 +7,12 @@ menuconfig ST7567
 	depends on DT_HAS_SITRONIX_ST7567_ENABLED
 	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_SITRONIX_ST7567),i2c)
 	select MIPI_DBI if $(dt_compat_on_bus,$(DT_COMPAT_SITRONIX_ST7567),mipi-dbi)
+	select LED if $(dt_compat_any_has_prop,$(DT_COMPAT_SITRONIX_ST7567),backlight-leds)
 	help
 	  Enable driver for ST7567 display controller.
+
+	  When using backlight LEDs, set DISPLAY_INIT_PRIORITY so the display
+	  initializes after the backlight LED controllers.
 
 if ST7567
 
