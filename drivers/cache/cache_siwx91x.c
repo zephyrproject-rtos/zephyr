@@ -30,8 +30,10 @@ void cache_instr_enable(void)
 
 void cache_instr_disable(void)
 {
-	M4CLK->CLK_ENABLE_CLEAR_REG3 = ICACHE_ENABLE;
-	barrier_isync_fence_full();
+	/*
+	 * Not supported: instruction fetches from the QSPI flash stall while the
+	 * cache clock is gated, so the caller would never resume.
+	 */
 }
 
 int cache_instr_flush_all(void)
