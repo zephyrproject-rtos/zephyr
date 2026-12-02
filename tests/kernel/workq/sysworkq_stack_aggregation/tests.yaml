@@ -1,0 +1,70 @@
+# Copyright (c) 2026 Priyanshu Singh <singhpriyanshu9838@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - kernel
+    - workqueue
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+
+tests:
+  kernel.workq.stack_aggregation.default_floor:
+    extra_args:
+      - EXPECT_MIN_WARNING=FALSE
+    extra_configs:
+      - CONFIG_TEST_SYSWORKQ_MIN_2048=n
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=1024
+
+  kernel.workq.stack_aggregation.default_subsys:
+    extra_args:
+      - EXPECT_MIN_WARNING=FALSE
+    extra_configs:
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=2048
+
+  kernel.workq.stack_aggregation.multi_subsys:
+    extra_args:
+      - EXPECT_MIN_WARNING=FALSE
+    extra_configs:
+      - CONFIG_TEST_ENABLE_SUBSYS_B=y
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=3072
+
+  kernel.workq.stack_aggregation.explicit_smaller.prj_conf:
+    extra_args:
+      - EXPECT_MIN_WARNING=TRUE
+      - CONF_FILE=conf_prj/prj.conf
+    extra_configs:
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=1024
+
+  kernel.workq.stack_aggregation.explicit_smaller.cli_arg:
+    extra_args:
+      - EXPECT_MIN_WARNING=TRUE
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=1024
+    extra_configs:
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=1024
+
+  kernel.workq.stack_aggregation.ignore_min:
+    extra_args:
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=1024
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN=y
+      - EXPECT_MIN_WARNING=FALSE
+    extra_configs:
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=1024
+
+  kernel.workq.stack_aggregation.below_1024_no_subsys:
+    extra_args:
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=512
+      - EXPECT_MIN_WARNING=FALSE
+    extra_configs:
+      - CONFIG_TEST_SYSWORKQ_MIN_2048=n
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=512
+
+  kernel.workq.stack_aggregation.user_larger:
+    extra_args:
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096
+      - EXPECT_MIN_WARNING=FALSE
+    extra_configs:
+      - CONFIG_TEST_EXPECTED_STACK_SIZE=4096
