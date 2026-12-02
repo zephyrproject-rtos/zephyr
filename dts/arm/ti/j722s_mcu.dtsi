@@ -7,7 +7,6 @@
 
 #include <mem.h>
 #include <freq.h>
-#include <zephyr/dt-bindings/interrupt-controller/ti-vim.h>
 
 / {
 	#address-cells = <1>;
@@ -47,8 +46,6 @@
 	mcu_i2c0: i2c@4900000 {
 		compatible = "ti,omap-i2c";
 		reg = <0x04900000 0x100>;
-		interrupts = <0 197 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		clock-frequency = <100000>;
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -59,8 +56,6 @@
 		compatible = "ns16550";
 		reg = <0x04a00000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 217 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
