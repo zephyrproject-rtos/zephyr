@@ -64,10 +64,6 @@
 	status = "okay";
 };
 
-&systick_timer {
-	status = "okay";
-};
-
 &mcu_rti0 {
 	status = "okay";
 };
