@@ -37,6 +37,9 @@ DECLARE_FAKE_VALUE_FUNC(int, coap_find_options, const struct coap_packet *, uint
 			struct coap_option *, uint16_t);
 int coap_find_options_do_registration_reply_cb_ok(const struct coap_packet *cpkt, uint16_t code,
 						  struct coap_option *options, uint16_t veclen);
+void stub_set_location_path(const char *segment, uint16_t len);
+int coap_find_options_location_path(const struct coap_packet *cpkt, uint16_t code,
+				    struct coap_option *options, uint16_t veclen);
 DECLARE_FAKE_VALUE_FUNC(uint16_t, coap_next_id);
 
 /* zephyr/net/lwm2m.h */
