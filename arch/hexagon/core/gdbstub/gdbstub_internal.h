@@ -42,6 +42,9 @@ static inline bool hexagon_gdb_is_text(uint32_t addr)
 /* trap0(#imm) as a single-instruction packet */
 uint32_t hexagon_gdb_trap0_insn(uint8_t imm);
 
+/* Start of the packet holding the text word at addr */
+uint32_t hexagon_gdb_packet_start(uint32_t addr);
+
 /* Read the packet at pc into words, up to its end or an unreadable word */
 size_t hexagon_gdb_packet_read(uint32_t pc, uint32_t words[HEXAGON_GDB_MAX_PACKET_WORDS]);
 
