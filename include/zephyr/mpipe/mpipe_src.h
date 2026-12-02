@@ -54,7 +54,7 @@
  * Enumeration of properties that can be configured for base source
  */
 enum mpipe_prop_src {
-	/** Number of buffers that the source outputs before sending EOS */
+	/** Number of buffers that the source outputs before sending EOS (uint32_t, by value) */
 	MPIPE_PROP_SRC_NUM_BUFS,
 	/** Last source property marker (for validation/iteration) */
 	MPIPE_PROP_SRC_LAST,

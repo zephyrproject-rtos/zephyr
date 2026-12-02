@@ -204,7 +204,7 @@ static void chain_before(void *f)
 	fix->sink.sink.sink_pad.process_fn = sink_process_fn;
 
 	zassert_ok(mpipe_object_set_properties((struct mpipe_object *)&fix->fake_src,
-					       MPIPE_PROP_SRC_NUM_BUFS, SRC_BUFS,
+					       MPIPE_PROP_SRC_NUM_BUFS, MPIPE_PROP_INT(SRC_BUFS),
 					       MPIPE_PROP_LIST_END));
 
 	zassert_ok(mpipe_bin_add(

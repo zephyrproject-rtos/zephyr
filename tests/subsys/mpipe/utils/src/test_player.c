@@ -76,8 +76,8 @@ static void test_player_pipe_init(struct test_player_pipe *p, uint8_t pipe_id, u
 	zassert_ok(mpipe_sink_init(&p->sink, sink_id));
 
 	zassert_ok(mpipe_object_set_properties((struct mpipe_object *)&p->fake_src,
-					       MPIPE_PROP_SRC_NUM_BUFS, TEST_BUFS_NUM,
-					       MPIPE_PROP_LIST_END),
+					       MPIPE_PROP_SRC_NUM_BUFS,
+					       MPIPE_PROP_INT(TEST_BUFS_NUM), MPIPE_PROP_LIST_END),
 		   "Failed to set fake_src MPIPE_PROP_SRC_NUM_BUFS");
 
 	zassert_ok(mpipe_bin_add((struct mpipe_bin *)&p->pipeline,

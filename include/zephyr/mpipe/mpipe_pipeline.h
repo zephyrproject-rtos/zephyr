@@ -55,6 +55,7 @@ enum mpipe_prop_pipeline {
 	/**
 	 * Thread scheduling priority used when the pipeline thread is created.
 	 * Defaults to @kconfig{CONFIG_MPIPE_THREAD_DEFAULT_PRIORITY}.
+	 * An int, by value.
 	 */
 	MPIPE_PROP_PIPELINE_THREAD_PRIORITY,
 };

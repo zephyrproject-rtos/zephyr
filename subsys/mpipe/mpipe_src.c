@@ -25,7 +25,7 @@ int mpipe_src_set_property(struct mpipe_object *obj, uint32_t key, const void *v
 
 	switch (key) {
 	case MPIPE_PROP_SRC_NUM_BUFS:
-		src->num_buffers = (uint32_t)(uintptr_t)val;
+		src->num_buffers = (uint32_t)POINTER_TO_UINT(val);
 		return 0;
 	default:
 		LOG_ERR("Element %u: unknown property %u", obj->id, key);

@@ -35,11 +35,11 @@
  * @brief Queue property identifiers
  */
 enum {
-	/** Number of buffers the queue can hold */
+	/** Number of buffers the queue can hold (uint8_t, by value) */
 	MPIPE_PROP_BASE_QUEUE_SIZE = MPIPE_PROP_TRANSFORM_LAST,
-	/** Scheduling priority of the queue's thread */
+	/** Scheduling priority of the queue's thread (int, by value) */
 	MPIPE_PROP_BASE_QUEUE_THREAD_PRIORITY,
-	/** What a full queue does with a new buffer, an @ref mpipe_base_queue_leak */
+	/** What a full queue does with a new buffer, an @ref mpipe_base_queue_leak by value */
 	MPIPE_PROP_BASE_QUEUE_LEAK,
 };
 

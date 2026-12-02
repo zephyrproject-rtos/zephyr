@@ -1110,6 +1110,13 @@ Other subsystems
 Multimedia Pipeline
 ===================
 
+* A property whose value is an integer, a boolean or an enumeration is now set by value, wrapped
+  in :c:macro:`MPIPE_PROP_INT`, instead of through a pointer to a variable. This applies to the
+  integer properties of the pipeline, the queue, the tee and the base source. Replace
+  ``MPIPE_PROP_BASE_QUEUE_SIZE, &size`` with ``MPIPE_PROP_BASE_QUEUE_SIZE, MPIPE_PROP_INT(size)``.
+  A call that still passes a pointer compiles and sets a wrong value. Properties whose value is a
+  string, a structure, a device or a callback are unchanged, and so is reading a property.
+
 * The answer to a buffer pool query is now always its ``pool_cfg``, and the ``pool`` it may carry
   is an offer on top of it. An element that offers its pool must do it with
   :c:func:`mpipe_dispatch_propose_pool` instead of setting ``pool`` alone, or the elements

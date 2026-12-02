@@ -82,7 +82,11 @@ concrete type:
 
    ret = mpipe_object_set_properties((struct mpipe_object *)&source,
                                      MY_SRC_PROP_PATH, "/SD:/in.bin",
+                                     MPIPE_PROP_SRC_NUM_BUFS, MPIPE_PROP_INT(100),
                                      MPIPE_PROP_LIST_END);
+
+A property whose value is an integer, a boolean or an enumeration takes it by value,
+wrapped in :c:macro:`MPIPE_PROP_INT`. Any other property takes a pointer to its value.
 
 They are then added to the pipeline, in any order, and linked in stream order:
 

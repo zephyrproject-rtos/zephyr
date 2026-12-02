@@ -243,7 +243,7 @@ static int mpipe_tee_set_property(struct mpipe_object *obj, uint32_t id, const v
 
 	switch (id) {
 	case MPIPE_PROP_BASE_TEE_SRC_PADS_NUM: {
-		uint8_t requested = *(const uint8_t *)val;
+		uint32_t requested = (uint32_t)POINTER_TO_UINT(val);
 
 		if (!IN_RANGE(requested, DEFAULT_SRC_PADS_NUM,
 			      CONFIG_MPIPE_BASE_TEE_MAX_SRC_PADS_NUM)) {

@@ -31,7 +31,7 @@
  * Enumeration of properties that can be configured for a tee element
  */
 enum mpipe_prop_base_tee {
-	/** Number of source pads */
+	/** Number of source pads (uint8_t, by value) */
 	MPIPE_PROP_BASE_TEE_SRC_PADS_NUM,
 };
 

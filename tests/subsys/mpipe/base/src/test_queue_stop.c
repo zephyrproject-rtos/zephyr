@@ -70,9 +70,7 @@ static void queue_stop_before(void *f)
 	struct mpipe_element *src = (struct mpipe_element *)&fix->app_src;
 	struct mpipe_element *queue = (struct mpipe_element *)&fix->queue;
 	struct mpipe_element *sink = (struct mpipe_element *)&fix->app_sink;
-	enum mpipe_base_queue_leak leak = MPIPE_BASE_QUEUE_LEAK_NONE;
 	struct mpipe_structure caps;
-	uint8_t size = QUEUE_SIZE;
 
 	memset(fix, 0, sizeof(*fix));
 
@@ -87,9 +85,10 @@ static void queue_stop_before(void *f)
 		MPIPE_CAPS_IMAGE_HEIGHT, MPIPE_TYPE_UINT, 8, MPIPE_CAPS_END));
 	zassert_ok(mpipe_object_set_properties(&src->object, MPIPE_PROP_BASE_APP_SRC_CAPS, &caps,
 					       MPIPE_PROP_LIST_END));
-	zassert_ok(mpipe_object_set_properties(&queue->object, MPIPE_PROP_BASE_QUEUE_SIZE, &size,
-					       MPIPE_PROP_BASE_QUEUE_LEAK, &leak,
-					       MPIPE_PROP_LIST_END));
+	zassert_ok(mpipe_object_set_properties(
+		&queue->object, MPIPE_PROP_BASE_QUEUE_SIZE, MPIPE_PROP_INT(QUEUE_SIZE),
+		MPIPE_PROP_BASE_QUEUE_LEAK, MPIPE_PROP_INT(MPIPE_BASE_QUEUE_LEAK_NONE),
+		MPIPE_PROP_LIST_END));
 	zassert_ok(mpipe_object_set_properties(&sink->object, MPIPE_PROP_BASE_APP_SINK_CAPS, &caps,
 					       MPIPE_PROP_BASE_APP_SINK_CB, &cb,
 					       MPIPE_PROP_LIST_END));

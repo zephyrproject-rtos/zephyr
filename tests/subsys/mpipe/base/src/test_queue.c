@@ -84,11 +84,9 @@ static struct mpipe_object *queue_object(struct mpipe_queue *queue)
  */
 static void queue_enter_paused(struct mpipe_queue *queue, uint8_t size, uint8_t leak)
 {
-	enum mpipe_base_queue_leak policy = leak;
-
 	zassert_ok(mpipe_object_set_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
-					       &size, MPIPE_PROP_BASE_QUEUE_LEAK, &policy,
-					       MPIPE_PROP_LIST_END));
+					       MPIPE_PROP_INT(size), MPIPE_PROP_BASE_QUEUE_LEAK,
+					       MPIPE_PROP_INT(leak), MPIPE_PROP_LIST_END));
 	zassert_ok(queue_element(queue)->change_state(queue_element(queue),
 						      MPIPE_STATE_CHANGE_READY_TO_PAUSED));
 	CONTAINER_OF(queue, struct test_queue_fixture, queue)->paused = true;
@@ -123,16 +121,20 @@ static struct net_buf *queue_head(struct mpipe_queue *queue)
 ZTEST_F(test_queue, test_size_property_bounds_the_msgq)
 {
 	struct mpipe_queue *queue = &fixture->queue;
-	uint8_t size = 1;
 	uint8_t read_back = 0;
 
 	zassert_ok(mpipe_object_set_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
-					       &size, MPIPE_PROP_LIST_END));
+					       MPIPE_PROP_INT(1), MPIPE_PROP_LIST_END));
 
-	size = CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE + 1;
+	zassert_equal(
+		mpipe_object_set_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
+					    MPIPE_PROP_INT(CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE + 1),
+					    MPIPE_PROP_LIST_END),
+		-EINVAL, "an out-of-range size is refused");
 	zassert_equal(mpipe_object_set_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
-						  &size, MPIPE_PROP_LIST_END),
-		      -EINVAL, "an out-of-range size is refused");
+						  MPIPE_PROP_INT(UINT8_MAX + 2),
+						  MPIPE_PROP_LIST_END),
+		      -EINVAL, "a size that only fits once truncated is refused");
 	zassert_ok(mpipe_object_get_properties(queue_object(queue), MPIPE_PROP_BASE_QUEUE_SIZE,
 					       &read_back, MPIPE_PROP_LIST_END));
 	zassert_equal(read_back, 1, "a refused size changed the queue");

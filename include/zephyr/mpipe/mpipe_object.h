@@ -41,6 +41,7 @@
 #include <stdint.h>
 
 #include <zephyr/sys/dlist.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
 
 /** Base flag of the object */
@@ -55,6 +56,32 @@
 
 /** Sentinel value to mark the end of property lists */
 #define MPIPE_PROP_LIST_END UINT32_MAX
+
+/**
+ * @brief Pass an integer as the value of a property
+ *
+ * The value of a property travels as a pointer. A property whose value is an
+ * integer, a boolean or an enumeration takes it by value, wrapped in this
+ * macro, so that the caller needs no variable to point at:
+ *
+ * @code
+ * mpipe_object_set_properties(&queue.transform.element.object,
+ *                             MPIPE_PROP_BASE_QUEUE_SIZE, MPIPE_PROP_INT(4),
+ *                             MPIPE_PROP_LIST_END);
+ * @endcode
+ *
+ * A property whose value is a string, a structure, a device, a callback or a
+ * floating point number takes a pointer to it. The documentation of each
+ * property says which of the two it is. Reading a property always takes a
+ * pointer to the storage the value is written to.
+ *
+ * A setter reads the value back with POINTER_TO_INT() or POINTER_TO_UINT().
+ * A negative value keeps its sign.
+ *
+ * @param x The value: an integer, a boolean or an enumeration constant, of
+ *          the width of a pointer at most.
+ */
+#define MPIPE_PROP_INT(x) ((const void *)UINT_TO_POINTER(x))
 
 /**
  * @brief Base object structure
@@ -78,7 +105,9 @@ struct mpipe_object {
 	 *
 	 * @param self Pointer to the object
 	 * @param key Property identifier from the element's property enumeration
-	 * @param val Value to set, only read during the call
+	 * @param val Value to set: the value itself for a property set with
+	 *            @ref MPIPE_PROP_INT, a pointer that is only read during
+	 *            the call otherwise
 	 *
 	 * @retval 0 Success.
 	 * @retval -ENOTSUP The object has no such property
@@ -125,7 +154,8 @@ void mpipe_object_init(struct mpipe_object *obj);
  * @param obj Pointer to a @ref mpipe_object.
  * @param ... A variable list of {uint32_t key, const void *val} pairs, the keys
  *            taken from the element's property enumeration, terminated by
- *            MPIPE_PROP_LIST_END.
+ *            MPIPE_PROP_LIST_END. An integer value is wrapped in
+ *            @ref MPIPE_PROP_INT.
  *
  * @return 0 on success, else the first failing setter's error, leaving the
  *         remaining pairs unapplied

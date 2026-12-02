@@ -47,7 +47,7 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 
 	switch (id) {
 	case MPIPE_PROP_BASE_QUEUE_SIZE: {
-		uint8_t size = *(const uint8_t *)val;
+		uint32_t size = (uint32_t)POINTER_TO_UINT(val);
 
 		if (!IN_RANGE(size, 1, CONFIG_MPIPE_BASE_QUEUE_MAX_SIZE)) {
 			LOG_ERR("Element %u: size %u is out of range [1 %u]", obj->id, size,
@@ -55,14 +55,14 @@ static int mpipe_queue_set_property(struct mpipe_object *obj, uint32_t id, const
 			return -EINVAL;
 		}
 
-		queue->size = size;
+		queue->size = (uint8_t)size;
 		return 0;
 	}
 	case MPIPE_PROP_BASE_QUEUE_THREAD_PRIORITY:
-		queue->thread.priority = *(const int *)val;
+		queue->thread.priority = (int)POINTER_TO_INT(val);
 		return 0;
 	case MPIPE_PROP_BASE_QUEUE_LEAK: {
-		enum mpipe_base_queue_leak leak = *(const enum mpipe_base_queue_leak *)val;
+		enum mpipe_base_queue_leak leak = (enum mpipe_base_queue_leak)POINTER_TO_UINT(val);
 
 		if (leak != MPIPE_BASE_QUEUE_LEAK_NONE && leak != MPIPE_BASE_QUEUE_LEAK_OLDEST &&
 		    leak != MPIPE_BASE_QUEUE_LEAK_NEWEST) {
