@@ -585,7 +585,7 @@
 				compatible = "st,stm32-nv-flash", "soc-nv-flash";
 				#address-cells = <1>;
 				#size-cells = <1>;
-				write-block-size = <16>;
+				write-block-size = <8>;
 				erase-block-size = <4096>;
 				/* maximum erase time(ms) for a 4KB page */
 				max-erase-time = <14>;
