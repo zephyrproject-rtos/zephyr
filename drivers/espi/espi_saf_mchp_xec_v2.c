@@ -181,7 +181,7 @@ static inline void mchp_taf_poll2_mask_wr(mm_reg_t taf_base, uint8_t cs, uint16_
 	}
 
 	rval = xec_tafs_field_prep(msk, (uint32_t)val);
-	soc_mmcr_mask_set(taf_base + 0, rval, msk);
+	soc_mmcr_mask_set(taf_base + XEC_TAFS_CFG_CS_POLL2_MASK_OFS, rval, msk);
 }
 
 /* Program the continuous mode entry opcode and optional prefix byte for the flash connect to
