@@ -1,0 +1,85 @@
+/*
+ * Copyright (c) 2026 Zhanfei Wang <hkdwzfy@gmail.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <gd/gd32f30x/gd32f303xg.dtsi>
+#include "gd32f303r_start-pinctrl.dtsi"
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/ {
+	compatible = "gd,gd32f303r-start";
+	model = "GigaDevice GD32F303R-START";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,console = &uart4;
+		zephyr,shell-uart = &uart4;
+		zephyr,flash-controller = &fmc;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led1: led1 {
+			label = "LED1";
+			gpios = <&gpioa 7 GPIO_ACTIVE_HIGH>;
+		};
+
+		led2: led2 {
+			label = "LED2";
+			gpios = <&gpioa 8 GPIO_ACTIVE_HIGH>;
+		};
+
+		led3: led3 {
+			label = "LED3";
+			gpios = <&gpioa 9 GPIO_ACTIVE_HIGH>;
+		};
+
+		led4: led4 {
+			label = "LED4";
+			gpios = <&gpioa 10 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		user_key: user-key {
+			label = "USER_KEY";
+			gpios = <&gpioa 0 GPIO_ACTIVE_LOW>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	aliases {
+		led0 = &led1;
+		led1 = &led2;
+		led2 = &led3;
+		led3 = &led4;
+		sw0 = &user_key;
+	};
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};
+
+&gpiod {
+	status = "okay";
+};
+
+&uart4 {
+	current-speed = <115200>;
+	pinctrl-0 = <&uart4_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
