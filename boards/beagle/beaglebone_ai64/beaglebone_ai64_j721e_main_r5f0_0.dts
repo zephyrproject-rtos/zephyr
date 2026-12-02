@@ -32,7 +32,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox1 0>, <&mbox1 1>;
+		mboxes = <&main_mbox1 0>, <&main_mbox1 1>;
 		mbox-names = "tx", "rx";
 	};
 

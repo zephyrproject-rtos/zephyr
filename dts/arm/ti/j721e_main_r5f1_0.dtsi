@@ -12,7 +12,7 @@
 	};
 };
 
-&mbox2 {
+&main_mbox2 {
 	usr-id = <1>;
 	status = "okay";
 };
