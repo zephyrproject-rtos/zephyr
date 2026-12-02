@@ -467,6 +467,10 @@ config MBEDTLS_THREADING_C
 	# ull_sync_iso_setup() invokes PSA Crypto from ISR context, where kernel
 	# mutexes cannot be locked.
 	depends on !(BT_LL_SW_SPLIT && BT_CTLR_SYNC_ISO && BT_CTLR_BROADCAST_ISO_ENC)
+	# hal_nxp exports a legacy Mbed TLS 3.x osal/threading_alt.h onto
+	# zephyr_interface and these driver targets, ahead of
+	# psa_crypto_interface, shadowing Zephyr's header.
+	depends on !(MCUX_PSA_CRYPTO_DRIVER_ELS_PKC || PSA_CRYPTO_DRIVER_SGI_PKC)
 	default y
 	help
 	  Enable the Mbed TLS and TF-PSA-Crypto threading abstraction layer.
