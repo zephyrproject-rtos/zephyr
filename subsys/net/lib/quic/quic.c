@@ -6563,6 +6563,7 @@ static struct quic_stream *quic_stream_init(struct quic_stream *stream)
 	stream->tx_reset_error_code = 0;
 	stream->peer_reset_error_code = 0;
 	atomic_clear(&stream->peer_reset_received);
+	stream->peer_final_size = 0;
 
 	return stream;
 }
