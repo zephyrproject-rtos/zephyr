@@ -127,11 +127,6 @@ int dwmac_platform_init(const struct device *dev)
 	p->tx_descs = dwmac_tx_descs;
 	p->rx_descs = dwmac_rx_descs;
 
-#ifdef CONFIG_SOC_SERIES_ESP32P4
-	/* Enable OSF (Operate on Second Frame) to improve performance */
-	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_DMAOMR_OSF);
-#endif
-
 	/* Configure ISR */
 	ret = esp_intr_alloc(DT_INST_IRQ_BY_IDX(0, 0, irq),
 			     ESP_PRIO_TO_FLAGS(DT_INST_IRQ_BY_IDX(0, 0, priority)) |
