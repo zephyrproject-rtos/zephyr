@@ -33,6 +33,7 @@ struct i3g4250d_device_config {
 		const struct spi_dt_spec spi;
 	#endif
 	} stmemsc_cfg;
+	bool hp_filter_path;
 };
 
 /* sensor data */
