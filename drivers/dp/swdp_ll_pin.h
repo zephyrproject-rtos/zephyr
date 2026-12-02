@@ -52,6 +52,10 @@ static ALWAYS_INLINE void pin_delay_asm(uint32_t delay)
 
 #include "swdp_ll_pin_mcx.h"
 
+#elif defined(CONFIG_SOC_FAMILY_RPI_PICO)
+
+#include "swdp_ll_pin_rpi_pico.h"
+
 #else
 
 #define CPU_CLOCK CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC
