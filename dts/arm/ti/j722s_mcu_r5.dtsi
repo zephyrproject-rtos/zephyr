@@ -57,16 +57,6 @@
 		status = "okay";
 	};
 
-	mbox1: mailbox@29010000 {
-		compatible = "ti,omap-mailbox";
-		reg = <0x29010000 0x200>;
-		interrupts = <0 241 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
-		usr-id = <2>;
-		#mbox-cells = <1>;
-		status = "okay";
-	};
-
 	btcm: memory@41010000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x41010000 DT_SIZE_K(32)>;
@@ -138,4 +128,11 @@
 &main_i2c3 {
 	interrupts = <0 196 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 	interrupt-parent = <&vim>;
+};
+
+&main_mbox1 {
+	interrupts = <0 241 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&vim>;
+	usr-id = <2>;
+	status = "okay";
 };

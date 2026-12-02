@@ -259,6 +259,62 @@
 		status = "disabled";
 	};
 
+	main_mbox0: mailbox@29000000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29000000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox1: mailbox@29010000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29010000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox2: mailbox@29020000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29020000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox3: mailbox@29030000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29030000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox4: mailbox@29040000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29040000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox5: mailbox@29050000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29050000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox6: mailbox@29060000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29060000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox7: mailbox@29070000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29070000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
 	main_spinlock0: hwspinlock@2a000000 {
 		compatible = "ti,k3-hwspinlock";
 		reg = <0x2a000000 0x1000>;
