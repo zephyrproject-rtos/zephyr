@@ -21,6 +21,7 @@
 	};
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,sram = &dtcm;
