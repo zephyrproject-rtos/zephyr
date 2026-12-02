@@ -297,8 +297,6 @@ struct stream {
 	struct dma_config dma_cfg;
 	struct dma_block_config dma_blk_cfg;
 	uint8_t priority;
-	bool src_addr_increment;
-	bool dst_addr_increment;
 };
 #endif /* CONFIG_ADC_STM32_DMA */
 
@@ -2771,10 +2769,6 @@ static int adc_stm32_get_decoder(const struct device *dev, const struct adc_deco
 			.dma_callback = dma_callback,					\
 			.block_count = 2,						\
 		},									\
-		.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(		\
-			STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),		\
-		.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(		\
-			STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),		\
 	}
 
 #else /* CONFIG_ADC_STM32_DMA */
