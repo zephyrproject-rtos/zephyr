@@ -77,8 +77,19 @@ static int mpipe_sink_client_change_state(struct mpipe_element *self,
 	struct mpipe_sink_client *sink_client = (struct mpipe_sink_client *)self;
 	int ret;
 
-	/* READY to PAUSED is the server's own business, see mpipe_sink_client_init() */
-	if (transition != MPIPE_STATE_CHANGE_READY_TO_PAUSED) {
+	if (transition == MPIPE_STATE_CHANGE_READY_TO_PAUSED) {
+		/*
+		 * The server is first needed here, not when the element is initialized.
+		 * The transition itself is the server's own business, see
+		 * mpipe_sink_client_init().
+		 */
+		ret = mpipe_rpc_channel_open(sink_client->channel);
+		if (ret != 0) {
+			LOG_ERR("Element %u: failed to reach the remote sink (%d)", self->object.id,
+				ret);
+			return ret;
+		}
+	} else {
 		ret = mpipe_rpc_channel_set_state(sink_client->channel, transition);
 		if (ret != 0) {
 			LOG_ERR("Element %u: the server refused the state change (%d)",
@@ -104,12 +115,6 @@ int mpipe_sink_client_init(struct mpipe_sink_client *sink_client, uint8_t id)
 	int ret;
 
 	__ASSERT_NO_MSG(sink_client->channel != NULL);
-
-	ret = mpipe_rpc_channel_open(sink_client->channel);
-	if (ret != 0) {
-		LOG_ERR("Element %u: failed to reach the remote sink (%d)", id, ret);
-		return ret;
-	}
 
 	ret = mpipe_sink_init(sink, id);
 	if (ret != 0) {

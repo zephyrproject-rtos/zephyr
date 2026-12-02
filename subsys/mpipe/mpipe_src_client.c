@@ -48,8 +48,19 @@ static int mpipe_src_client_change_state(struct mpipe_element *self,
 	struct mpipe_src_client *src_client = (struct mpipe_src_client *)self;
 	int ret;
 
-	/* READY to PAUSED is the server's own business, see mpipe_src_client_init() */
-	if (transition != MPIPE_STATE_CHANGE_READY_TO_PAUSED) {
+	if (transition == MPIPE_STATE_CHANGE_READY_TO_PAUSED) {
+		/*
+		 * The server is first needed here, not when the element is initialized.
+		 * The transition itself is the server's own business, see
+		 * mpipe_src_client_init().
+		 */
+		ret = mpipe_rpc_channel_open(src_client->channel);
+		if (ret != 0) {
+			LOG_ERR("Element %u: failed to reach the remote source (%d)",
+				self->object.id, ret);
+			return ret;
+		}
+	} else {
 		ret = mpipe_rpc_channel_set_state(src_client->channel, transition);
 		if (ret != 0) {
 			LOG_ERR("Element %u: the server refused the state change (%d)",
@@ -84,12 +95,6 @@ int mpipe_src_client_init(struct mpipe_src_client *src_client, uint8_t id)
 
 	struct mpipe_element *self = &src_client->src.element;
 	int ret;
-
-	ret = mpipe_rpc_channel_open(src_client->channel);
-	if (ret != 0) {
-		LOG_ERR("Element %u: failed to reach the remote source (%d)", id, ret);
-		return ret;
-	}
 
 	ret = mpipe_src_init(&src_client->src, id);
 	if (ret != 0) {

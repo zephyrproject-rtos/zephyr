@@ -20,12 +20,24 @@ void mpipe_rpc_channel_init(struct mpipe_rpc_channel *channel,
 	__ASSERT_NO_MSG(api != NULL && api->open != NULL && api->process != NULL);
 
 	channel->api = api;
+	channel->opened = false;
 	k_mutex_init(&channel->lock);
 }
 
 int mpipe_rpc_channel_open(struct mpipe_rpc_channel *channel)
 {
-	return channel->api->open(channel);
+	int ret = 0;
+
+	(void)k_mutex_lock(&channel->lock, K_FOREVER);
+
+	if (!channel->opened) {
+		ret = channel->api->open(channel);
+		channel->opened = (ret == 0);
+	}
+
+	(void)k_mutex_unlock(&channel->lock);
+
+	return ret;
 }
 
 int mpipe_rpc_channel_process(struct mpipe_rpc_channel *channel, uintptr_t in_buf, uint32_t in_sz,
@@ -47,7 +59,9 @@ int mpipe_rpc_channel_process(struct mpipe_rpc_channel *channel, uintptr_t in_bu
 	}
 
 	(void)k_mutex_lock(&channel->lock, K_FOREVER);
-	ret = channel->api->process(channel, in_buf, in_sz, out_buf, out_cap, out_sz);
+	ret = channel->opened
+		      ? channel->api->process(channel, in_buf, in_sz, out_buf, out_cap, out_sz)
+		      : -ENOTCONN;
 	(void)k_mutex_unlock(&channel->lock);
 
 	return ret;
@@ -62,8 +76,9 @@ int mpipe_rpc_channel_set_state(struct mpipe_rpc_channel *channel,
 		return 0;
 	}
 
+	/* A server that was never reached has no state to change */
 	(void)k_mutex_lock(&channel->lock, K_FOREVER);
-	ret = channel->api->set_state(channel, transition);
+	ret = channel->opened ? channel->api->set_state(channel, transition) : 0;
 	(void)k_mutex_unlock(&channel->lock);
 
 	/* A server that fails, or no longer answers, does not hold a stop */
@@ -85,7 +100,7 @@ int mpipe_rpc_channel_eos(struct mpipe_rpc_channel *channel)
 	}
 
 	(void)k_mutex_lock(&channel->lock, K_FOREVER);
-	ret = channel->api->eos(channel);
+	ret = channel->opened ? channel->api->eos(channel) : 0;
 	(void)k_mutex_unlock(&channel->lock);
 
 	return ret;

@@ -48,9 +48,10 @@ struct mpipe_src_client {
 /**
  * @brief Initialize a source client element
  *
- * The channel must already be set when this is called: it is opened before
- * the base element is initialized, so a server that cannot be reached is
- * reported through the return value and nothing is left half-built.
+ * The channel must already be set when this is called. It is not opened here:
+ * the element opens it when it first goes from READY to PAUSED, so the element
+ * can be initialized before its server runs, and a server that cannot be
+ * reached fails that state change.
  *
  * The server is taken through every state transition but READY to PAUSED: a
  * server that negotiates does so when the element applies its format, which

@@ -47,6 +47,9 @@ struct mpipe_rpc_channel_api {
 	/**
 	 * @brief Connect to the server
 	 *
+	 * Called once, by mpipe_rpc_channel_open(), and again only after it
+	 * failed.
+	 *
 	 * @param channel The channel
 	 *
 	 * @return 0 on success, a negative errno on failure
@@ -113,6 +116,8 @@ struct mpipe_rpc_channel {
 	 * server takes one call at a time.
 	 */
 	struct k_mutex lock;
+	/** Whether the channel is connected to its server */
+	bool opened;
 };
 
 /**
@@ -127,9 +132,14 @@ void mpipe_rpc_channel_init(struct mpipe_rpc_channel *channel,
 /**
  * @brief Connect a channel to its server
  *
+ * A channel is connected once: the call does nothing on a channel that is
+ * open. A client element calls it each time it goes from READY to PAUSED, so
+ * the server is first needed when the pipeline of the element starts, not when
+ * the element is initialized. The call may wait for the server to come up.
+ *
  * @param channel The channel
  *
- * @return 0 on success, a negative errno on failure
+ * @return 0 on success, a negative errno on failure; the next call tries again
  */
 int mpipe_rpc_channel_open(struct mpipe_rpc_channel *channel);
 
@@ -143,7 +153,9 @@ int mpipe_rpc_channel_open(struct mpipe_rpc_channel *channel);
  * invalidated over the output buffer, so an output buffer must start and end
  * on a cache line of this core. The server maintains its own cache.
  *
- * @return 0 on success, a negative errno on failure
+ * @retval 0 Success.
+ * @retval -ENOTCONN The channel is not open
+ * @return Another negative errno on failure
  */
 int mpipe_rpc_channel_process(struct mpipe_rpc_channel *channel, uintptr_t in_buf, uint32_t in_sz,
 			      uintptr_t out_buf, uint32_t out_cap, uint32_t *out_sz);
@@ -157,8 +169,8 @@ int mpipe_rpc_channel_process(struct mpipe_rpc_channel *channel, uintptr_t in_bu
  * @param channel The channel
  * @param transition The transition the client element goes through
  *
- * @return 0 on success or when the channel has no such function, a negative
- *         errno when the server fails a transition towards PLAYING
+ * @return 0 on success, when the channel has no such function or is not open,
+ *         a negative errno when the server fails a transition towards PLAYING
  */
 int mpipe_rpc_channel_set_state(struct mpipe_rpc_channel *channel,
 				enum mpipe_state_change transition);
@@ -168,8 +180,8 @@ int mpipe_rpc_channel_set_state(struct mpipe_rpc_channel *channel,
  *
  * @param channel The channel
  *
- * @return 0 on success or when the channel has no such function, a negative
- *         errno on failure
+ * @return 0 on success, when the channel has no such function or is not open,
+ *         a negative errno on failure
  */
 int mpipe_rpc_channel_eos(struct mpipe_rpc_channel *channel);
 
