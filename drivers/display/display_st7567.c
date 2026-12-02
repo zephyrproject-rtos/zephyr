@@ -12,6 +12,7 @@ LOG_MODULE_REGISTER(display_st7567, CONFIG_DISPLAY_LOG_LEVEL);
 #include <zephyr/init.h>
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/led.h>
 #include <zephyr/drivers/mipi_dbi.h>
 #include <zephyr/kernel.h>
 
@@ -42,6 +43,8 @@ struct st7567_config {
 	st7567_release_bus_fn release_bus;
 	st7567_reset_fn reset;
 	st7567_bus_name_fn bus_name;
+	const struct led_dt_spec *backlights;
+	size_t num_backlights;
 	uint16_t height;
 	uint16_t width;
 	uint8_t column_offset;
@@ -51,10 +54,13 @@ struct st7567_config {
 	bool segment_invdir;
 	bool inversion_on;
 	bool bias;
+	uint8_t brightness;
 };
 
 struct st7567_data {
 	pixel_format_t pf;
+	uint8_t brightness;
+	bool blanked;
 };
 
 #if DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(sitronix_st7567, i2c)
@@ -284,6 +290,77 @@ static int st7567_suspend(const struct device *dev)
 	return st7567_write_cmd_bus(dev, cmd_buf, sizeof(cmd_buf));
 }
 
+static int st7567_backlight(const struct device *dev, uint8_t brightness)
+{
+	const struct st7567_config *config = dev->config;
+
+	for (size_t i = 0U; i < config->num_backlights; i++) {
+		int ret = led_set_brightness_dt(&config->backlights[i],
+						DIV_ROUND_CLOSEST(brightness * 100U, 255U));
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+static int st7567_blanking_on(const struct device *dev)
+{
+	struct st7567_data *data = dev->data;
+	int ret;
+
+	ret = st7567_backlight(dev, 0U);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = st7567_suspend(dev);
+	if (ret == 0) {
+		data->blanked = true;
+	}
+
+	return ret;
+}
+
+static int st7567_blanking_off(const struct device *dev)
+{
+	struct st7567_data *data = dev->data;
+	int ret;
+
+	ret = st7567_resume(dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	data->blanked = false;
+
+	return st7567_backlight(dev, data->brightness);
+}
+
+static int st7567_set_brightness(const struct device *dev, const uint8_t brightness)
+{
+	const struct st7567_config *config = dev->config;
+	struct st7567_data *data = dev->data;
+
+	if (config->num_backlights == 0U) {
+		return -ENOTSUP;
+	}
+
+	if (!data->blanked) {
+		int ret = st7567_backlight(dev, brightness);
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	data->brightness = brightness;
+
+	return 0;
+}
+
 static int st7567_write_default(const struct device *dev, const uint16_t x, const uint16_t y,
 				const uint8_t *buf, const size_t buf_len)
 {
@@ -498,9 +575,10 @@ static int st7567_init_device(const struct device *dev)
 	if (ret < 0) {
 		return ret;
 	}
-	ret = st7567_resume(dev);
 
-	return ret;
+	data->brightness = config->brightness;
+
+	return st7567_blanking_off(dev);
 }
 
 static int st7567_init(const struct device *dev)
@@ -512,6 +590,13 @@ static int st7567_init(const struct device *dev)
 		return -EINVAL;
 	}
 
+	for (size_t i = 0U; i < config->num_backlights; i++) {
+		if (!led_is_ready_dt(&config->backlights[i])) {
+			LOG_ERR("Backlight LED %s not ready", config->backlights[i].dev->name);
+			return -ENODEV;
+		}
+	}
+
 	if (st7567_init_device(dev)) {
 		LOG_ERR("Failed to initialize device!");
 		return -EIO;
@@ -521,10 +606,11 @@ static int st7567_init(const struct device *dev)
 }
 
 static DEVICE_API(display, st7567_driver_api) = {
-	.blanking_on = st7567_suspend,
-	.blanking_off = st7567_resume,
+	.blanking_on = st7567_blanking_on,
+	.blanking_off = st7567_blanking_off,
 	.write = st7567_write,
 	.clear = st7567_clear,
+	.set_brightness = st7567_set_brightness,
 	.set_contrast = st7567_set_contrast,
 	.get_capabilities = st7567_get_capabilities,
 	.set_pixel_format = st7567_set_pixel_format,
@@ -549,7 +635,12 @@ static DEVICE_API(display, st7567_driver_api) = {
 	.bus_name = st7567_bus_name_i2c, .release_bus = st7567_release_bus_i2c,                    \
 	.reset = st7567_reset_i2c,
 
+#define ST7567_BACKLIGHT(node_id, prop, idx) LED_DT_SPEC_GET(DT_PHANDLE_BY_IDX(node_id, prop, idx)),
+
 #define ST7567_DEFINE(node_id)                                                                     \
+	IF_ENABLED(DT_NODE_HAS_PROP(node_id, backlight_leds),                                      \
+		   (static const struct led_dt_spec st7567_backlights##node_id[] = {               \
+			   DT_FOREACH_PROP_ELEM(node_id, backlight_leds, ST7567_BACKLIGHT)};))     \
 	static struct st7567_data data##node_id;                                                   \
 	static const struct st7567_config config##node_id = {                                      \
 		.height = DT_PROP(node_id, height),                                                \
@@ -561,6 +652,10 @@ static DEVICE_API(display, st7567_driver_api) = {
 		.inversion_on = DT_PROP(node_id, inversion_on),                                    \
 		.bias = DT_PROP(node_id, bias),                                                    \
 		.regulation_ratio = DT_PROP(node_id, regulation_ratio),                            \
+		.brightness = DT_PROP(node_id, brightness),                                        \
+		.backlights = COND_CODE_1(DT_NODE_HAS_PROP(node_id, backlight_leds),               \
+					  (st7567_backlights##node_id), (NULL)),                   \
+		.num_backlights = DT_PROP_LEN_OR(node_id, backlight_leds, 0),                      \
 		COND_CODE_1(DT_ON_BUS(node_id, mipi_dbi), (ST7567_CONFIG_DBI(node_id)),            \
 			    (ST7567_CONFIG_I2C(node_id))) }; \
                                                                                                    \
