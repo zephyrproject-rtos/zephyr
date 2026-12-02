@@ -235,7 +235,7 @@ static int mqtt_read_message_chunk(struct mqtt_client *client,
 	len = mqtt_transport_read(client, buf->end, remaining, false);
 	if (len < 0) {
 		if (len != -EAGAIN) {
-			NET_ERR("[CID %p]: Transport read error: %d", client, len);
+			NET_DBG("[CID %p]: Transport read error: %d", client, len);
 		}
 		return len;
 	}
