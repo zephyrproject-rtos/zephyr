@@ -471,6 +471,33 @@ int net_route_table_del(struct net_route_table *table,
 	return ret;
 }
 
+int net_route_table_del_exact(struct net_route_table *table,
+			      struct net_if *iface,
+			      const struct net_addr *addr,
+			      uint8_t prefix_len,
+			      const struct net_addr *nexthop)
+{
+	struct net_addr normalized_addr;
+	struct net_route_entry *route;
+	int ret = -ENOENT;
+
+	route_copy_addr(&normalized_addr, addr);
+	if (!route_apply_prefix(&normalized_addr, prefix_len)) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&table->lock, K_FOREVER);
+
+	route = route_find_exact_locked(table, iface, &normalized_addr, prefix_len);
+	if (route != NULL && route_addr_cmp(&route->nexthop, nexthop)) {
+		ret = route_delete_locked(table, route);
+	}
+
+	k_mutex_unlock(&table->lock);
+
+	return ret;
+}
+
 int net_route_table_del_by_nexthop(struct net_route_table *table,
 				   struct net_if *iface,
 				   const struct net_addr *nexthop)
