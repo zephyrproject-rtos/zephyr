@@ -19,6 +19,7 @@ config TEST_DRIVER_COUNTER_TOLERANCE
 config TEST_GUARD_PERIOD_US
 	int "Guard Period in us"
 	default 16000 if COUNTER_MCHP_RTC_G1
+	default 500 if COUNTER_RENESAS_RA_ULPT
 	default 200
 	help
 	  Guard period in us
