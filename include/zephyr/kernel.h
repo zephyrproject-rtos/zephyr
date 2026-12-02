@@ -4073,6 +4073,11 @@ __syscall int k_mutex_init(struct k_mutex *mutex);
  * @satisfies ZEP-SRS-6-8
  * @satisfies ZEP-SRS-6-9
  * @satisfies ZEP-SRS-6-12
+ * @satisfies ZEP-SRS-6-14
+ * @satisfies ZEP-SRS-6-15
+ * @satisfies ZEP-SRS-6-16
+ * @satisfies ZEP-SRS-6-18
+ * @satisfies ZEP-SRS-6-19
  */
 __syscall int k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout);
 
@@ -4098,6 +4103,8 @@ __syscall int k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout);
  * @satisfies ZEP-SRS-6-10
  * @satisfies ZEP-SRS-6-11
  * @satisfies ZEP-SRS-6-13
+ * @satisfies ZEP-SRS-6-17
+ * @satisfies ZEP-SRS-6-19
  */
 __syscall int k_mutex_unlock(struct k_mutex *mutex);
 
