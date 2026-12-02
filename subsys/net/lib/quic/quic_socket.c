@@ -2604,6 +2604,33 @@ static int quic_stream_setsockopt_ctx(void *obj, int level, int optname,
 	return 0;
 }
 
+/* Tell the peer to stop sending on a stream that is closed before its final
+ * size is known (RFC 9000 ch. 3.5): it then ends the stream with RESET_STREAM,
+ * and the credit of what it sent since comes back with it. Not when the peer
+ * was told at a shutdown already or cannot send on the stream, nor once the
+ * application closed the connection socket, so that a stream which has to
+ * stay open for the life of the connection can be closed after it.
+ */
+static void quic_stream_close_stop_peer(struct quic_stream *stream, struct quic_endpoint *ep,
+					bool app_closed)
+{
+	bool stop_peer;
+
+	if (app_closed || !ep->crypto.application.initialized ||
+	    quic_stream_id_is_send_only(ep, stream->id)) {
+		return;
+	}
+
+	/* The receive thread sets both as the peer ends or resets the stream */
+	k_mutex_lock(&stream->cond.data_available, K_FOREVER);
+	stop_peer = !stream->final_size_known && !stream->read_closed;
+	k_mutex_unlock(&stream->cond.data_available);
+
+	if (stop_peer) {
+		(void)quic_send_stop_sending(ep, stream->id, stream->stop_sending_error_code);
+	}
+}
+
 static int quic_stream_close_vmeth(void *obj)
 {
 	struct quic_stream *stream = obj;
@@ -2649,6 +2676,7 @@ static int quic_stream_close_vmeth(void *obj)
 	}
 
 	if (ep != NULL) {
+		quic_stream_close_stop_peer(stream, ep, app_closed);
 		quic_endpoint_unref(ep);
 	}
 

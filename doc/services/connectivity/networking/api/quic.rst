@@ -191,6 +191,22 @@ descriptor for a new stream initiated by a peer.
    }
 
 
+Ending Streams
+--------------
+
+:c:func:`zsock_shutdown` on a stream socket maps to the stream states of
+:rfc:`9000` Section 3:
+
+* ``ZSOCK_SHUT_WR`` ends the sending half with a FIN. The peer reads the data
+  sent so far, then an end of stream (``zsock_recv()`` returns 0).
+* ``ZSOCK_SHUT_RD`` asks the peer to stop sending with STOP_SENDING, carrying
+  the error code set with ``ZSOCK_QUIC_SO_STOP_SENDING_CODE``. Data still in
+  flight is discarded.
+
+``zsock_close()`` on a stream whose end the peer has not sent yet asks the
+peer to stop sending the same way, unless the connection socket is closed
+already.
+
 Socket Options of the Connection
 --------------------------------
 
