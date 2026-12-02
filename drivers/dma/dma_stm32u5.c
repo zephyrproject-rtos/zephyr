@@ -245,16 +245,27 @@ static void stm32_dma_enable_stream_irq(const struct device *dev, uint32_t id)
 	}
 }
 
+/*
+ * Modify the control register of a channel that may be running. EN is always written as
+ * 0, which the hardware ignores, so that a channel that completed meanwhile is not enabled
+ * again.
+ */
+static void stm32_dma_modify_ccr(DMA_TypeDef *dma, uint32_t id, uint32_t clear, uint32_t set)
+{
+	DMA_Channel_TypeDef *ch = LL_DMA_GET_CHANNEL_INSTANCE(dma, dma_stm32_id_to_stream(id));
+
+	ch->CCR = (ch->CCR & ~(clear | DMA_CCR_EN)) | set;
+}
+
 static void stm32_dma_disable_stream_irq(const struct device *dev, uint32_t id)
 {
 	const struct dma_stm32_config *config = dev->config;
 	DMA_TypeDef *dma = (DMA_TypeDef *)config->base;
 
-	LL_DMA_DisableIT_TC(STM32_DMA_GET_CHANNEL(dma, id));
-	LL_DMA_DisableIT_USE(STM32_DMA_GET_CHANNEL(dma, id));
-	LL_DMA_DisableIT_ULE(STM32_DMA_GET_CHANNEL(dma, id));
-	LL_DMA_DisableIT_DTE(STM32_DMA_GET_CHANNEL(dma, id));
-	LL_DMA_DisableIT_HT(STM32_DMA_GET_CHANNEL(dma, id));
+	stm32_dma_modify_ccr(dma, id,
+			     DMA_CCR_TCIE | DMA_CCR_USEIE | DMA_CCR_ULEIE | DMA_CCR_DTEIE |
+				     DMA_CCR_HTIE,
+			     0);
 }
 
 bool stm32_dma_is_irq_happened(DMA_TypeDef *dma, uint32_t id)
@@ -282,7 +293,7 @@ bool stm32_dma_is_enabled_stream(DMA_TypeDef *dma, uint32_t id)
 int stm32_dma_disable_stream(DMA_TypeDef *dma, uint32_t id)
 {
 	/* GPDMA channel abort sequence */
-	LL_DMA_SuspendChannel(STM32_DMA_GET_CHANNEL(dma, id));
+	stm32_dma_modify_ccr(dma, id, 0, DMA_CCR_SUSP);
 
 	/* reset the channel will disable it */
 	LL_DMA_ResetChannel(STM32_DMA_GET_CHANNEL(dma, id));
@@ -984,7 +995,7 @@ static int dma_stm32_suspend(const struct device *dev, uint32_t id)
 	}
 
 	/* Request channel suspension */
-	LL_DMA_SuspendChannel(STM32_DMA_GET_CHANNEL(dma, id));
+	stm32_dma_modify_ccr(dma, id, 0, DMA_CCR_SUSP);
 
 	/*
 	 * Wait until the channel becomes effectively suspended (SUSPF).
