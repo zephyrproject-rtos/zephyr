@@ -52,7 +52,7 @@ static void *uhc_api_setup(void)
 
 ZTEST_SUITE(uhc_api, NULL, uhc_api_setup, NULL, NULL, NULL);
 
-ZTEST(uhc_api, test_optional_device_wrappers_without_hcd_hooks)
+ZTEST(uhc_api, test_optional_wrappers_without_hcd_hooks)
 {
 	const struct device *uhc = test_uhc_dev();
 	struct usb_device udev;
@@ -60,6 +60,9 @@ ZTEST(uhc_api, test_optional_device_wrappers_without_hcd_hooks)
 
 	memset(&udev, 0, sizeof(udev));
 
+	zassert_ok(uhc_endpoints_commit(uhc, &udev));
+	zassert_ok(uhc_endpoint_recover(uhc, &udev, 0x81, UHC_EP_RECOVERY_CLEAR_HALT));
+	zassert_ok(uhc_endpoint_recover(uhc, &udev, 0x81, UHC_EP_RECOVERY_TRANSPORT_RESET));
 	zassert_ok(uhc_device_alloc(uhc, &udev));
 	zassert_equal(uhc_device_address(uhc, &udev, &addr), -ENOTSUP);
 	zassert_ok(uhc_device_free(uhc, &udev));
@@ -72,6 +75,13 @@ ZTEST(uhc_api, test_optional_device_wrappers_without_hcd_hooks)
 	zassert_equal(uhc_device_address(uhc, &udev, NULL), -EINVAL);
 	zassert_equal(uhc_device_free(NULL, &udev), -EINVAL);
 	zassert_equal(uhc_device_free(uhc, NULL), -EINVAL);
+
+	zassert_equal(uhc_endpoints_commit(NULL, &udev), -EINVAL);
+	zassert_equal(uhc_endpoints_commit(uhc, NULL), -EINVAL);
+	zassert_equal(uhc_endpoint_recover(NULL, &udev, 0x81, UHC_EP_RECOVERY_CLEAR_HALT), -EINVAL);
+	zassert_equal(uhc_endpoint_recover(uhc, NULL, 0x81, UHC_EP_RECOVERY_CLEAR_HALT), -EINVAL);
+	zassert_equal(uhc_endpoint_recover(uhc, &udev, 0x81, (enum uhc_ep_recovery_reason)99),
+		      -EINVAL);
 }
 
 ZTEST(uhc_api, test_xfer_return_ignores_duplicate_completion)
