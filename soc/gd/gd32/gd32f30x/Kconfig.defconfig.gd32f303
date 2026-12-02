@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Zhanfei Wang <hkdwzfy@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_GD32F303
+
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency)
+
+configdefault NUM_IRQS
+	default 68 if SOC_GD32F303_CL
+	default 60
+
+endif # SOC_GD32F303
