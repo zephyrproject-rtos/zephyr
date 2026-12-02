@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-/* r0-r31 and pc as in the coredump, then the saved control registers */
+/* r0-r31 and pc as in the coredump, then control and guest registers */
 enum hexagon_gdb_reg {
 	HEXAGON_GDB_R0 = 0,
 	HEXAGON_GDB_R16 = 16,
@@ -31,6 +31,20 @@ enum hexagon_gdb_reg {
 	HEXAGON_GDB_USR,
 	HEXAGON_GDB_UGP,
 	HEXAGON_GDB_GP,
+	HEXAGON_GDB_CS0,
+	HEXAGON_GDB_CS1,
+	HEXAGON_GDB_UPCYCLELO,
+	HEXAGON_GDB_UPCYCLEHI,
+	HEXAGON_GDB_FRAMELIMIT,
+	HEXAGON_GDB_FRAMEKEY,
+	HEXAGON_GDB_PKTCOUNTLO,
+	HEXAGON_GDB_PKTCOUNTHI,
+	HEXAGON_GDB_UTIMERLO,
+	HEXAGON_GDB_UTIMERHI,
+	HEXAGON_GDB_GELR,
+	HEXAGON_GDB_GSR,
+	HEXAGON_GDB_GOSP,
+	HEXAGON_GDB_BADVA,
 	HEXAGON_GDB_NUM_REGS
 };
 
