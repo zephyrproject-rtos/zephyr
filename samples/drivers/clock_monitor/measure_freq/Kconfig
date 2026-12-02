@@ -5,6 +5,7 @@ mainmenu "Clock Monitor - Frequency Meter sample"
 
 config SAMPLE_WINDOW_NS
 	int "Measurement window duration (ns)"
+	default 500000 if CLOCK_MONITOR_MSPM0_FCC # FCC window is at most 32 LFCLK periods
 	default 1000000
 	help
 	  Measurement window in nanoseconds. Longer windows give
