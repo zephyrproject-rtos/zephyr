@@ -51,6 +51,22 @@ family:
       cpuclusters:
       - name: cm33
       - name: cm7
+    - name: mimxrt1184
+      cpuclusters:
+      - name: cm33
+      - name: cm7
+    - name: mimxrt1183
+      cpuclusters:
+      - name: cm33
+      - name: cm7
+    - name: mimxrt118d
+      cpuclusters:
+      - name: cm33
+      - name: cm7
+    - name: mimxrt118e
+      cpuclusters:
+      - name: cm33
+      - name: cm7
     - name: mimxrt1182
     - name: mimxrt1181
   - name: imxrt266x
@@ -134,6 +150,18 @@ runners:
         - mimxrt1187/cm33
         - mimxrt1187/cm7
       - qualifiers:
+        - mimxrt1184/cm33
+        - mimxrt1184/cm7
+      - qualifiers:
+        - mimxrt1183/cm33
+        - mimxrt1183/cm7
+      - qualifiers:
+        - mimxrt118d/cm33
+        - mimxrt118d/cm7
+      - qualifiers:
+        - mimxrt118e/cm33
+        - mimxrt118e/cm7
+      - qualifiers:
         - mimxrt1182
       - qualifiers:
         - mimxrt1181
@@ -188,6 +216,18 @@ runners:
       - qualifiers:
         - mimxrt1187/cm33
         - mimxrt1187/cm7
+      - qualifiers:
+        - mimxrt1184/cm33
+        - mimxrt1184/cm7
+      - qualifiers:
+        - mimxrt1183/cm33
+        - mimxrt1183/cm7
+      - qualifiers:
+        - mimxrt118d/cm33
+        - mimxrt118d/cm7
+      - qualifiers:
+        - mimxrt118e/cm33
+        - mimxrt118e/cm7
       - qualifiers:
         - mimxrt1182
       - qualifiers:
