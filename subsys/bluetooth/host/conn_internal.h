@@ -6,6 +6,7 @@
  * Copyright (c) 2015 Intel Corporation
  * Copyright (c) 2021 Nordic Semiconductor ASA
  * Copyright (c) 2025 Xiaomi Corporation
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -511,6 +512,9 @@ struct bt_conn *bt_conn_lookup_index(uint8_t index);
  */
 struct bt_conn *bt_conn_lookup_state_le(uint8_t id, const bt_addr_le_t *peer,
 					const bt_conn_state_t state);
+
+/* Look up a BR/EDR connection by peer and state. The caller owns the returned reference. */
+struct bt_conn *bt_conn_lookup_state_br(const bt_addr_t *peer, bt_conn_state_t state);
 
 /* Set connection object in certain state and perform action related to state */
 void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state);

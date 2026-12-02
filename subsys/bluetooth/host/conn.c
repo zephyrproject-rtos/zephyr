@@ -4,6 +4,7 @@
  * Copyright (c) 2015-2016 Intel Corporation
  * Copyright (c) 2025 Nordic Semiconductor ASA
  * Copyright (c) 2025 Xiaomi Corporation
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -2706,7 +2707,7 @@ struct bt_conn *bt_conn_lookup_addr_sco(const bt_addr_t *peer)
 	return NULL;
 }
 
-struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
+static struct bt_conn *conn_lookup_addr_br(const bt_addr_t *peer, const bt_conn_state_t *state)
 {
 	int i;
 
@@ -2732,10 +2733,25 @@ struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
 			continue;
 		}
 
+		if (state != NULL && conn->state != *state) {
+			bt_conn_unref(conn);
+			continue;
+		}
+
 		return conn;
 	}
 
 	return NULL;
+}
+
+struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
+{
+	return conn_lookup_addr_br(peer, NULL);
+}
+
+struct bt_conn *bt_conn_lookup_state_br(const bt_addr_t *peer, bt_conn_state_t state)
+{
+	return conn_lookup_addr_br(peer, &state);
 }
 
 struct bt_conn *bt_conn_add_sco(const bt_addr_t *peer, int link_type)
