@@ -3426,6 +3426,22 @@ static int send_msg(struct net_in6_addr *src, struct net_in6_addr *dst)
 	return net_send_data(pkt);
 }
 
+/* Like send_msg() but with caller-chosen ports so a test can tell the
+ * queued packets apart once they are sent.
+ */
+static int send_msg_port(struct net_in6_addr *src, struct net_in6_addr *dst,
+			 uint16_t sport, uint16_t dport)
+{
+	struct net_pkt *pkt;
+	struct net_if *iface;
+
+	iface = TEST_NET_IF;
+
+	pkt = setup_ipv6_udp(iface, src, dst, sport, dport);
+
+	return net_send_data(pkt);
+}
+
 ZTEST(net_ipv6, test_src_localaddr_recv)
 {
 	struct net_in6_addr localaddr = { { { 0, 0, 0, 0, 0, 0, 0, 0,
@@ -4682,6 +4698,156 @@ ZTEST(net_ipv6, test_set_base_reachable_time_clamp)
 		      "Base reachable time not clamped");
 
 	net_if_ipv6_set_base_reachable_time(iface, saved);
+}
+
+
+/* Records the destination ports of the IPv6 UDP packets the stack sends,
+ * in transmission order, so a test can assert FIFO delivery.
+ */
+struct test_tx_ports {
+	uint16_t ports[CONFIG_NET_IPV6_ND_PENDING_MAX + 4];
+	int count;
+};
+
+/* On the TX path the first fragment holds the link-layer header, so the L3/L4
+ * headers must be located past it with the packet cursor, the same way
+ * get_icmp_hdr() does for ICMPv6.
+ */
+static struct net_ipv6_hdr *get_ipv6_hdr(struct net_pkt *pkt)
+{
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv6_access, struct net_ipv6_hdr);
+	struct net_buf *bak = pkt->buffer;
+	struct net_pkt_cursor backup;
+	struct net_ipv6_hdr *hdr;
+
+	pkt->buffer = bak->frags;
+
+	net_pkt_cursor_backup(pkt, &backup);
+	net_pkt_cursor_init(pkt);
+
+	hdr = (struct net_ipv6_hdr *)net_pkt_get_data(pkt, &ipv6_access);
+
+	pkt->buffer = bak;
+	net_pkt_cursor_restore(pkt, &backup);
+
+	return hdr;
+}
+
+static struct net_udp_hdr *get_udp_hdr(struct net_pkt *pkt)
+{
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(udp_access, struct net_udp_hdr);
+	struct net_buf *bak = pkt->buffer;
+	struct net_pkt_cursor backup;
+	struct net_udp_hdr *hdr;
+
+	pkt->buffer = bak->frags;
+
+	net_pkt_cursor_backup(pkt, &backup);
+	net_pkt_cursor_init(pkt);
+
+	if (net_pkt_skip(pkt, net_pkt_ip_hdr_len(pkt) +
+			 net_pkt_ipv6_ext_len(pkt))) {
+		hdr = NULL;
+		goto out;
+	}
+
+	hdr = (struct net_udp_hdr *)net_pkt_get_data(pkt, &udp_access);
+
+out:
+	pkt->buffer = bak;
+	net_pkt_cursor_restore(pkt, &backup);
+
+	return hdr;
+}
+
+static bool record_udp_dst_port(struct net_pkt *pkt, void *user_data)
+{
+	struct test_tx_ports *ctx = user_data;
+	struct net_ipv6_hdr *ipv6 = get_ipv6_hdr(pkt);
+
+	/* The neighbor solicitation is ICMPv6, not UDP: record only the
+	 * data packets.
+	 */
+	if (ipv6 != NULL && ipv6->nexthdr == NET_IPPROTO_UDP) {
+		struct net_udp_hdr *udp = get_udp_hdr(pkt);
+
+		zassert_not_null(udp, "UDP header missing");
+		zassert_true(ctx->count < (int)ARRAY_SIZE(ctx->ports),
+			     "Too many packets sent");
+		ctx->ports[ctx->count++] = net_ntohs(udp->dst_port);
+	}
+
+	/* Consume every frame: the test only reads the recorded ports. */
+	return true;
+}
+
+/* A neighbour that never answers must not pin the whole TX packet pool:
+ * at most CONFIG_NET_IPV6_ND_PENDING_MAX packets stay queued for it, the
+ * latest ones are the ones kept, and they are delivered oldest-first.
+ */
+ZTEST(net_ipv6, test_pending_queue_bounded)
+{
+	static struct test_tx_ports ctx;
+	static struct test_tx_handler handler = {
+		.fn = record_udp_dst_port,
+		.user_data = &ctx,
+	};
+	static const uint8_t mac[] = { 0x00, 0x60, 0x97, 0x07, 0x69, 0xea };
+	struct tx_pool_snapshot before;
+	struct net_linkaddr lladdr;
+	struct net_nbr *nbr;
+	const int max = CONFIG_NET_IPV6_ND_PENDING_MAX;
+
+	(void)net_ipv6_nbr_rm(TEST_NET_IF, &test_router_addr);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	tx_pool_snapshot(&before);
+	memset(&ctx, 0, sizeof(ctx));
+	tx_handler = &handler;
+
+	/* Flood the unresolved neighbour. The first packet triggers the NS,
+	 * the rest are queued; once the queue is full the oldest ones are
+	 * dropped, keeping the latest max.
+	 */
+	for (int i = 0; i < max + 4; i++) {
+		zassert_equal(send_msg_port(&my_addr, &test_router_addr,
+					    MY_PORT, PEER_PORT + i),
+			      0, "Packet %d was dropped", i);
+	}
+
+	nbr = net_ipv6_nbr_lookup(TEST_NET_IF, &test_router_addr);
+	zassert_not_null(nbr, "Neighbor not found.");
+
+	zassert_equal(net_ipv6_nbr_data(nbr)->pending_count, max,
+		      "Pending queue holds %d packets, expected %d",
+		      net_ipv6_nbr_data(nbr)->pending_count, max);
+
+	/* Resolve the neighbour: the reply timer then sends the queued
+	 * packets in FIFO order.
+	 */
+	zassert_ok(net_linkaddr_set(&lladdr, mac, sizeof(mac)));
+	nbr = net_ipv6_nbr_add(TEST_NET_IF, &test_router_addr, &lladdr, false,
+			       NET_IPV6_NBR_STATE_STALE);
+	zassert_not_null(nbr, "Neighbor not found.");
+	zassert_not_equal(nbr->idx, NET_NBR_LLADDR_UNKNOWN,
+			  "Link address not set");
+
+	zassert_true(wait_for_pending_queue_empty(nbr, 2 * WAIT_TIME_LONG),
+		     "Pending queue not drained");
+	zassert_equal(net_ipv6_nbr_data(nbr)->pending_count, 0,
+		      "Pending counter not zero after drain");
+
+	/* Only the latest max packets survive, delivered oldest-first. */
+	zassert_equal(ctx.count, max, "Sent %d packets, expected %d",
+		      ctx.count, max);
+	for (int i = 0; i < max; i++) {
+		zassert_equal(ctx.ports[i], PEER_PORT + 4 + i,
+			      "Packet %d has wrong port %d", i, ctx.ports[i]);
+	}
+
+	tx_handler = NULL;
+	(void)net_ipv6_nbr_rm(TEST_NET_IF, &test_router_addr);
+	assert_tx_pool_restored(&before);
 }
 
 ZTEST_SUITE(net_ipv6, NULL, ipv6_setup, ipv6_before, NULL, ipv6_teardown);
