@@ -46,16 +46,14 @@ LOG_MODULE_REGISTER(dwmac_plat, CONFIG_ETHERNET_LOG_LEVEL);
 
 #if defined(CONFIG_SOC_SERIES_IMXRT11XX)
 /*
- * FB limits AXI bursts to the enabled BLEN sizes; with none the DMA cannot
- * drain the RX FIFO at 1 Gbit. OSR_LMT stays at its reset value of 1; a soak
- * with 3 showed memory corruption that was not root-caused.
+ * The fixed burst mode of the devicetree node limits AXI bursts to the enabled
+ * BLEN sizes; with none the DMA cannot drain the RX FIFO at 1 Gbit. OSR_LMT
+ * stays at its reset value of 1; a soak with 3 showed memory corruption that
+ * was not root-caused.
  */
 #define NXP_ETH_DMA_SYSBUS_MODE                                                                    \
-	(DMA_SYSBUS_MODE_AAL | DMA_SYSBUS_MODE_FB |                                                \
-	 DMA_SYSBUS_MODE_BLEN16 | DMA_SYSBUS_MODE_BLEN8 | DMA_SYSBUS_MODE_BLEN4 |                  \
+	(DMA_SYSBUS_MODE_BLEN16 | DMA_SYSBUS_MODE_BLEN8 | DMA_SYSBUS_MODE_BLEN4 |                  \
 	 FIELD_PREP(DMA_SYSBUS_MODE_RD_OSR_LMT, 1) | FIELD_PREP(DMA_SYSBUS_MODE_WR_OSR_LMT, 1))
-#else
-#define NXP_ETH_DMA_SYSBUS_MODE (DMA_SYSBUS_MODE_AAL | DMA_SYSBUS_MODE_FB)
 #endif
 
 DWMAC_ASSERT_BUFFER_ALIGNMENT(DATA_BUS_WIDTH);
@@ -367,7 +365,9 @@ int dwmac_platform_init(const struct device *dev)
 			MAC_CONF_PS |
 			MAC_CONF_FES |
 			MAC_CONF_DM);
+#if defined(NXP_ETH_DMA_SYSBUS_MODE)
 	DWMAC_REG_WRITE(DMA_SYSBUS_MODE, NXP_ETH_DMA_SYSBUS_MODE);
+#endif
 
 	/* Set up IRQs (still masked for now) */
 #if defined(CONFIG_SOC_SERIES_MCXE31X) || defined(CONFIG_SOC_SERIES_MCXE32X) ||                    \

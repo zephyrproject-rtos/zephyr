@@ -43,14 +43,14 @@ BUILD_ASSERT(!DT_NODE_HAS_COMPAT(DT_CHOSEN(zephyr_sram), arm_dtcm),
 	     "Ethernet DMA to DTCM is not supported, choose a system SRAM as zephyr,sram");
 
 /*
- * Address-aligned, undefined-length INCR bursts; with BLEN32 to BLEN256 clear,
- * a burst is at most 16 beats. Four outstanding reads, but only two outstanding
- * writes, as the DWC EQoS databook recommends: when a received frame ends early,
- * the master still completes the write bursts already issued, with dummy beats.
+ * The devicetree node selects undefined-length INCR bursts; with BLEN32 to
+ * BLEN256 clear, a burst is at most 16 beats. Four outstanding reads, but only
+ * two outstanding writes, as the DWC EQoS databook recommends: when a received
+ * frame ends early, the master still completes the write bursts already issued,
+ * with dummy beats.
  */
 #define ALIF_ETH_DMA_SYSBUS_MODE                                                                   \
-	(DMA_SYSBUS_MODE_AAL | FIELD_PREP(DMA_SYSBUS_MODE_RD_OSR_LMT, 3) |                         \
-	 FIELD_PREP(DMA_SYSBUS_MODE_WR_OSR_LMT, 1))
+	(FIELD_PREP(DMA_SYSBUS_MODE_RD_OSR_LMT, 3) | FIELD_PREP(DMA_SYSBUS_MODE_WR_OSR_LMT, 1))
 
 #define ALIF_ETH_CLOCK_SUBSYS(name)                                                                \
 	((clock_control_subsys_t)DT_INST_CLOCKS_CELL_BY_NAME(0, name, clkid))

@@ -93,6 +93,45 @@ BUILD_ASSERT(DT_HAS_COMPAT_STATUS_OKAY(snps_dwmac),
 /* MAC address entry 0 holds the station address */
 #define DWMAC_MULTICAST_PERFECT_SLOTS	(DWMAC_PERFECT_FILTER_ENTRIES - 1)
 
+/* DMA configuration */
+#define DWMAC_DMA_PBL		DT_PROP_OR(DWMAC_DT_NODE, snps_pbl, 8)
+#define DWMAC_DMA_TXPBL		DT_PROP_OR(DWMAC_DT_NODE, snps_txpbl, DWMAC_DMA_PBL)
+#define DWMAC_DMA_RXPBL		DT_PROP_OR(DWMAC_DT_NODE, snps_rxpbl, DWMAC_DMA_PBL)
+#define DWMAC_DMA_PBLX8		(!DT_PROP(DWMAC_DT_NODE, snps_no_pbl_x8))
+#define DWMAC_DMA_AAL		DT_PROP(DWMAC_DT_NODE, snps_aal)
+#define DWMAC_DMA_FIXED_BURST	DT_PROP(DWMAC_DT_NODE, snps_fixed_burst)
+#define DWMAC_DMA_MIXED_BURST	DT_PROP(DWMAC_DT_NODE, snps_mixed_burst)
+/*
+ * Threshold mode if forced. Otherwise RX is store and forward, and TX is too
+ * if forced or if the checksum insertion needs the whole frame in the FIFO.
+ */
+#define DWMAC_DMA_RX_SF		(!DT_PROP(DWMAC_DT_NODE, snps_force_thresh_dma_mode))
+#define DWMAC_DMA_TX_SF                                                                            \
+	(DWMAC_DMA_RX_SF && (DT_PROP(DWMAC_DT_NODE, snps_force_sf_dma_mode) ||                     \
+			     IS_ENABLED(CONFIG_ETH_DWC_ETHER_TX_HW_CHECKSUM_EN)))
+
+/* FIFO thresholds in bytes and their TTC and RTC field values, -1 if not supported */
+#define DWMAC_DMA_TX_THRESHOLD	DT_PROP(DWMAC_DT_NODE, snps_tx_threshold)
+#define DWMAC_DMA_RX_THRESHOLD	DT_PROP(DWMAC_DT_NODE, snps_rx_threshold)
+#ifdef CONFIG_ETH_DWC_ETHER_QOS_CORE
+#define DWMAC_DMA_TTC_VAL                                                                          \
+	((DWMAC_DMA_TX_THRESHOLD == 32) ? 0 : (DWMAC_DMA_TX_THRESHOLD == 64) ? 1 :                 \
+	 (DWMAC_DMA_TX_THRESHOLD == 96) ? 2 : (DWMAC_DMA_TX_THRESHOLD == 128) ? 3 :                \
+	 (DWMAC_DMA_TX_THRESHOLD == 192) ? 4 : (DWMAC_DMA_TX_THRESHOLD == 256) ? 5 :               \
+	 (DWMAC_DMA_TX_THRESHOLD == 384) ? 6 : (DWMAC_DMA_TX_THRESHOLD == 512) ? 7 : -1)
+#else
+#define DWMAC_DMA_TTC_VAL                                                                          \
+	((DWMAC_DMA_TX_THRESHOLD == 64) ? 0 : (DWMAC_DMA_TX_THRESHOLD == 128) ? 1 :                \
+	 (DWMAC_DMA_TX_THRESHOLD == 192) ? 2 : (DWMAC_DMA_TX_THRESHOLD == 256) ? 3 :               \
+	 (DWMAC_DMA_TX_THRESHOLD == 40) ? 4 : (DWMAC_DMA_TX_THRESHOLD == 32) ? 5 :                 \
+	 (DWMAC_DMA_TX_THRESHOLD == 24) ? 6 : (DWMAC_DMA_TX_THRESHOLD == 16) ? 7 : -1)
+#endif
+BUILD_ASSERT(DWMAC_DMA_TTC_VAL >= 0, "snps,tx-threshold is not supported by this core");
+/* the RTC field has the same encoding in both cores */
+#define DWMAC_DMA_RTC_VAL                                                                          \
+	((DWMAC_DMA_RX_THRESHOLD == 64) ? 0 : (DWMAC_DMA_RX_THRESHOLD == 32) ? 1 :                 \
+	 (DWMAC_DMA_RX_THRESHOLD == 96) ? 2 : 3)
+
 /* stack size for RX refill thread */
 #define RX_REFILL_STACK_SIZE	1024
 
