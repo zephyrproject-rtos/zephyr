@@ -55,7 +55,9 @@ BUILD_ASSERT(HIDS_REPORT_COUNT > 0, "The HID Service needs at least one Report c
 /* Encrypting an LE link takes an entry of the key pool, bonded or not, so
  * normally no more than CONFIG_BT_MAX_PAIRED links reach a security level above
  * L1 at once. A pairing that fails during key distribution frees the entry
- * while the link stays encrypted.
+ * while the link stays encrypted. With CONFIG_BT_CONN_DISABLE_SECURITY a link
+ * needs no encryption for the permissions, see HIDS_SEC_LEVEL, so every
+ * connection can be a client, as with CONFIG_BT_HIDS_SECURITY_NONE.
  */
 #if defined(CONFIG_BT_HIDS_SECURITY_NONE) || defined(CONFIG_BT_CONN_DISABLE_SECURITY)
 #define HIDS_MAX_INSTS CONFIG_BT_MAX_CONN
