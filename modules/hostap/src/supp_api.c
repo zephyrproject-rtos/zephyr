@@ -3759,6 +3759,47 @@ static int nan_set_to_cmd(struct wifi_nan_params *params, char *cmd, size_t max_
 	return 0;
 }
 
+static int nan_bootstrap_to_cmd(struct wifi_nan_params *params, char *cmd, size_t max_len,
+				bool reset)
+{
+	int ret;
+
+	if (reset) {
+		ret = snprintf(cmd, max_len, "NAN_BOOTSTRAP_RESET %02x:%02x:%02x:%02x:%02x:%02x",
+			       (unsigned int)params->bootstrap.peer_nmi[0],
+			       (unsigned int)params->bootstrap.peer_nmi[1],
+			       (unsigned int)params->bootstrap.peer_nmi[2],
+			       (unsigned int)params->bootstrap.peer_nmi[3],
+			       (unsigned int)params->bootstrap.peer_nmi[4],
+			       (unsigned int)params->bootstrap.peer_nmi[5]);
+	} else {
+		if (params->bootstrap.handle == 0U || params->bootstrap.method == 0U ||
+		    (params->bootstrap.method & ~WIFI_NAN_PBM_VALID_MASK) != 0U) {
+			return -EINVAL;
+		}
+
+		ret = snprintf(cmd, max_len,
+			       "NAN_BOOTSTRAP %02x:%02x:%02x:%02x:%02x:%02x "
+			       "handle=%u req_instance_id=%u method=%u%s",
+			       (unsigned int)params->bootstrap.peer_nmi[0],
+			       (unsigned int)params->bootstrap.peer_nmi[1],
+			       (unsigned int)params->bootstrap.peer_nmi[2],
+			       (unsigned int)params->bootstrap.peer_nmi[3],
+			       (unsigned int)params->bootstrap.peer_nmi[4],
+			       (unsigned int)params->bootstrap.peer_nmi[5],
+			       (unsigned int)params->bootstrap.handle,
+			       (unsigned int)params->bootstrap.req_instance_id,
+			       (unsigned int)params->bootstrap.method,
+			       params->bootstrap.auth ? " auth" : "");
+	}
+
+	if (ret < 0 || (size_t)ret >= max_len) {
+		return -ENOBUFS;
+	}
+
+	return 0;
+}
+
 static int nan_params_to_cmd(struct wifi_nan_params *params, char *cmd, size_t max_len)
 {
 	char *pos = cmd;
@@ -3827,6 +3868,12 @@ static int nan_params_to_cmd(struct wifi_nan_params *params, char *cmd, size_t m
 			return -EINVAL;
 		}
 		return nan_transmit_to_cmd(params, &pos, end);
+
+	case WIFI_NAN_OP_BOOTSTRAP:
+		return nan_bootstrap_to_cmd(params, pos, end - pos, false);
+
+	case WIFI_NAN_OP_BOOTSTRAP_RESET:
+		return nan_bootstrap_to_cmd(params, pos, end - pos, true);
 
 	default:
 		wpa_printf(MSG_ERROR, "Unknown NAN action: %d", params->op);
