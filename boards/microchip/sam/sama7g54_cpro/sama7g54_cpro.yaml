@@ -12,6 +12,7 @@ supported:
   - crypto
   - dma
   - eeprom
+  - ethernet
   - entropy
   - gpio
   - i2c
