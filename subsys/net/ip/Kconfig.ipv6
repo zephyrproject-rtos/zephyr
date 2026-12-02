@@ -596,6 +596,64 @@ config NET_IPV6_PE_TEMP_IDGEN_RETRIES
 
 endif
 
+config NET_IPV6_ADDR_SELECTION
+	bool "Default address selection (RFC 6724, RFC 10076)"
+	help
+	  Select source addresses and order the getaddrinfo() results
+	  with the rules of RFC 6724 and the default policy table as
+	  updated by RFC 10076. With this disabled, the source address is
+	  the longest matching one and IPv6 results are ordered before
+	  IPv4 results.
+
+if NET_IPV6_ADDR_SELECTION
+
+config NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL
+	bool "Prefer known-local ULA prefixes (RFC 10076)"
+	default y
+	help
+	  Learn the known-local ULA prefixes of RFC 10076 from the PIOs and
+	  RIOs of Router Advertisements and from the ULA addresses of the
+	  interfaces, and give them a precedence above global addresses in
+	  address selection. RFC 10076 makes this mandatory and requires it
+	  to be on by default. RIOs are used only with CONFIG_NET_IPV6_ROUTE.
+	  Their use can be turned off and on at runtime with
+	  net_ipv6_addr_sel_known_local_enable().
+
+config NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL_COUNT
+	int "Max number of prefixes to learn known-local ULA prefixes from"
+	default 6
+	range 1 32
+	depends on NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL
+	help
+	  Number of entries the known-local ULA prefixes are worked out from,
+	  shared by all the network interfaces. Each PIO prefix takes one
+	  entry, and so does each /64 of the ULA interface addresses that is
+	  not the prefix of a PIO, and each RIO prefix of each router. The
+	  prefixes of PIOs seen only from SNAC routers are stored in the same
+	  list.
+
+config NET_IPV6_ADDR_SELECTION_NEXTHOP
+	bool "Prefer source addresses advertised by the next hop"
+	default y
+	depends on NET_IPV6_ND
+	help
+	  Remember which routers advertised which prefixes, and prefer a
+	  source address whose prefix the next hop to the destination
+	  advertised. This is rule 5.5 of RFC 6724, which RFC 10076 makes
+	  mandatory.
+
+config NET_IPV6_ADDR_SELECTION_NEXTHOP_COUNT
+	int "Max number of prefixes advertised by next hops"
+	default 4
+	range 1 64
+	depends on NET_IPV6_ADDR_SELECTION_NEXTHOP
+	help
+	  Number of advertised prefixes that can be remembered, shared by
+	  all the network interfaces. A prefix advertised by two routers
+	  takes two entries.
+
+endif # NET_IPV6_ADDR_SELECTION
+
 config NET_6LO
 	bool "6lowpan IPv6 Compression library"
 	default y if NET_L2_IEEE802154
