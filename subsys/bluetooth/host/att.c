@@ -3479,12 +3479,8 @@ static void bt_att_status(struct bt_l2cap_chan *ch, atomic_t *status)
 	sys_slist_prepend(&chan->att->reqs, &req->node);
 }
 
-static void bt_att_released(struct bt_l2cap_chan *ch)
+static void att_chan_free(struct bt_att_chan *chan)
 {
-	struct bt_att_chan *chan = ATT_CHAN(ch);
-
-	LOG_DBG("chan %p", chan);
-
 	/* Drop any pending/in-flight ATT TX metadata still referencing this
 	 * channel, so the deferred att_on_sent_cb()/bt_att_sent() work cannot
 	 * dereference the channel after it is freed here. Bluetooth uses a
@@ -3498,6 +3494,15 @@ static void bt_att_released(struct bt_l2cap_chan *ch)
 	}
 
 	k_mem_slab_free(&chan_slab, (void *)chan);
+}
+
+static void bt_att_released(struct bt_l2cap_chan *ch)
+{
+	struct bt_att_chan *chan = ATT_CHAN(ch);
+
+	LOG_DBG("chan %p", chan);
+
+	att_chan_free(chan);
 }
 
 #if defined(CONFIG_BT_EATT)
@@ -3778,14 +3783,61 @@ static void ecred_connect_rsp_cb(struct bt_conn *conn, uint16_t result,
 	handle_potential_collision(att);
 }
 
-int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
+/* Allocate up to @p count bearers and give them to L2CAP with the request
+ * @p buf, which is consumed. Called with the scheduler lock held, so that the
+ * ATT context is not freed meanwhile and a bearer is never attached to it
+ * without L2CAP having it as well. Returns the number of bearers, or a negative
+ * error.
+ */
+static int eatt_chans_connect(struct bt_conn *conn, size_t count, struct net_buf *buf)
 {
+	struct bt_l2cap_chan *chan[BT_L2CAP_ECRED_CHAN_MAX_PER_REQ + 1] = {};
 	struct bt_att_chan *att_chan;
 	struct bt_att *att;
-	struct bt_l2cap_chan *chan[CONFIG_BT_EATT_MAX + 1] = {};
-	size_t offset = 0;
-	size_t i = 0;
+	size_t i;
 	int err;
+
+	att = att_get(conn);
+	if (att == NULL) {
+		net_buf_unref(buf);
+		return -ENOTCONN;
+	}
+
+	for (i = 0U; i < count; i++) {
+		att_chan = att_chan_new(att, BIT(ATT_ENHANCED));
+		if (att_chan == NULL) {
+			break;
+		}
+
+		chan[i] = &att_chan->chan.chan;
+	}
+
+	if (i == 0U) {
+		net_buf_unref(buf);
+		return 0;
+	}
+
+	err = bt_l2cap_ecred_chan_connect_req(conn, chan, BT_EATT_PSM, buf);
+	if (err < 0) {
+		/* L2CAP has none of them */
+		while (i > 0U) {
+			i--;
+			att_chan_detach(ATT_CHAN(chan[i]));
+			att_chan_free(ATT_CHAN(chan[i]));
+		}
+
+		return err;
+	}
+
+	return (int)i;
+}
+
+int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
+{
+	struct net_buf *buf;
+	bool requested = false;
+	size_t count;
+	int ret;
 
 	if (!conn) {
 		return -EINVAL;
@@ -3803,33 +3855,38 @@ int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
 		return -EINVAL;
 	}
 
-	att_chan = att_get_fixed_chan(conn);
-	att = att_chan->att;
+	/* One request at a time. The allocation of the request may wait, so it
+	 * comes first, without the scheduler lock.
+	 */
+	while (num_channels > 0U) {
+		count = MIN(num_channels, BT_L2CAP_ECRED_CHAN_MAX_PER_REQ);
 
-	while (num_channels--) {
-		att_chan = att_chan_new(att, BIT(ATT_ENHANCED));
-		if (!att_chan) {
+		buf = bt_l2cap_ecred_conn_req_alloc(count);
+		if (buf == NULL) {
+			return -ENOMEM;
+		}
+
+		k_sched_lock();
+		ret = eatt_chans_connect(conn, count, buf);
+		k_sched_unlock();
+
+		if (ret < 0) {
+			return ret;
+		}
+
+		if (ret == 0) {
+			/* No bearer left */
+			return requested ? 0 : -ENOMEM;
+		}
+
+		requested = true;
+
+		if ((size_t)ret < count) {
+			/* No bearer left for another request */
 			break;
 		}
 
-		chan[i] = &att_chan->chan.chan;
-		i++;
-	}
-
-	if (!i) {
-		return -ENOMEM;
-	}
-
-	while (offset < i) {
-		/* bt_l2cap_ecred_chan_connect() uses the first BT_L2CAP_ECRED_CHAN_MAX_PER_REQ
-		 * elements of the array or until a null-terminator is reached.
-		 */
-		err = bt_l2cap_ecred_chan_connect(conn, &chan[offset], BT_EATT_PSM);
-		if (err < 0) {
-			return err;
-		}
-
-		offset += BT_L2CAP_ECRED_CHAN_MAX_PER_REQ;
+		num_channels -= count;
 	}
 
 	return 0;
