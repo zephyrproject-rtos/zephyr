@@ -153,8 +153,11 @@
  */
 #define SDHC_ERROR_INT_STAT_CMD_TIMEOUT  BIT(0)
 #define SDHC_ERROR_INT_STAT_CMD_CRC      BIT(1)
+#define SDHC_ERROR_INT_STAT_CMD_END_BIT  BIT(2)
+#define SDHC_ERROR_INT_STAT_CMD_INDEX    BIT(3)
 #define SDHC_ERROR_INT_STAT_DATA_TIMEOUT BIT(4)
 #define SDHC_ERROR_INT_STAT_DATA_CRC     BIT(5)
+#define SDHC_ERROR_INT_STAT_DATA_END_BIT BIT(6)
 #define SDHC_ERROR_INT_STAT_AUTO_CMD     BIT(8)
 #define SDHC_ERROR_INT_STAT_MASK         GENMASK(15, 0)
 /** @} */
@@ -175,10 +178,15 @@
  * @name Command Register Bits
  * @{
  */
-#define SDHC_COMMAND_CRC   BIT(3)
-#define SDHC_COMMAND_INDEX BIT(4)
-#define SDHC_COMMAND_DATA  BIT(5)
-#define SDHC_COMMAND_ABORT (3U << 6)
+#define SDHC_COMMAND_RSP_NONE     0U
+#define SDHC_COMMAND_RSP_136      1U
+#define SDHC_COMMAND_RSP_48       2U
+#define SDHC_COMMAND_RSP_48_BUSY  3U
+#define SDHC_COMMAND_CRC          BIT(3)
+#define SDHC_COMMAND_INDEX        BIT(4)
+#define SDHC_COMMAND_DATA         BIT(5)
+#define SDHC_COMMAND_ABORT        (3U << 6)
+#define SDHC_COMMAND_OPCODE_SHIFT 8
 /** @} */
 
 /**
