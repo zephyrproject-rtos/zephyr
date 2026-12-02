@@ -6563,6 +6563,7 @@ static struct quic_stream *quic_stream_init(struct quic_stream *stream)
 	stream->tx_reset_error_code = 0;
 	stream->peer_reset_error_code = 0;
 	atomic_clear(&stream->peer_reset_received);
+	stream->final_size_known = false;
 	stream->peer_final_size = 0;
 
 	return stream;
@@ -8337,6 +8338,30 @@ void quic_stream_foreach(quic_stream_cb_t cb, void *user_data)
 	k_mutex_unlock(&streams_lock);
 }
 
+/* Whether stream data ending at the given offset agrees with the final size
+ * of the stream (RFC 9000 ch. 4.5). Called with the stream mutex held.
+ */
+static bool quic_stream_data_fits_final_size(const struct quic_stream *stream,
+					     uint64_t end, bool is_fin)
+{
+	/* The final size cannot be below the data already received */
+	if (is_fin && end < stream->highest_offset_received) {
+		return false;
+	}
+
+	if (!stream->final_size_known) {
+		return true;
+	}
+
+	/* Once known, the final size cannot change */
+	if (is_fin) {
+		return end == stream->peer_final_size;
+	}
+
+	/* No data lies beyond the final size */
+	return end <= stream->peer_final_size;
+}
+
 /*
  * Deliver received data to a stream
  */
@@ -8354,6 +8379,41 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 	size_t available;
 	int ret = 0;
 
+	if (len > UINT64_MAX - offset) {
+		NET_ERR("[ST:%p/%d] Stream offset overflow: offset=%" PRIu64
+			" len=%zu", stream, quic_get_by_stream(stream), offset, len);
+		ret = -EPROTO;
+		goto connection_error;
+	}
+
+	end = offset + len;
+
+	k_mutex_lock(&stream->cond.data_available, K_FOREVER);
+
+	/* Checked before anything is discarded, so that it holds after a
+	 * reset too.
+	 */
+	if (!quic_stream_data_fits_final_size(stream, end, is_fin)) {
+		NET_ERR("[ST:%p/%d] Stream data against the final size: "
+			"end=%" PRIu64 " received=%" PRIu64 " final=%" PRIu64,
+			stream, quic_get_by_stream(stream), end, stream->highest_offset_received,
+			stream->final_size_known ? stream->peer_final_size : 0U);
+		k_mutex_unlock(&stream->cond.data_available);
+
+		if (ep != NULL && ep->sock >= 0) {
+			quic_endpoint_send_connection_close(ep, QUIC_ERROR_FINAL_SIZE_ERROR,
+							    "stream data against the final size");
+		}
+
+		return -EPROTO;
+	}
+
+	/* Kept also when the data of the frame is discarded or held back */
+	if (is_fin) {
+		stream->peer_final_size = end;
+		stream->final_size_known = true;
+	}
+
 	/*
 	 * If the application shut down the read half (SHUT_RD), discard
 	 * incoming data silently. We have already sent STOP_SENDING so the
@@ -8364,19 +8424,9 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 		NET_DBG("[ST:%p/%d] stream %" PRIu64 ": discarding %zu bytes "
 			"(read half closed)", stream, quic_get_by_stream(stream),
 			stream->id, len);
-		return 0;
+		goto unlock;
 	}
 
-	k_mutex_lock(&stream->cond.data_available, K_FOREVER);
-
-	if (len > UINT64_MAX - offset) {
-		NET_ERR("[ST:%p/%d] Stream offset overflow: offset=%" PRIu64
-			" len=%zu", stream, quic_get_by_stream(stream), offset, len);
-		ret = -EPROTO;
-		goto flow_control_error;
-	}
-
-	end = offset + len;
 	if (end > stream->local_max_data) {
 		NET_ERR("[ST:%p/%d] Stream data exceeds MAX_STREAM_DATA: "
 			"end=%" PRIu64 " limit=%" PRIu64,
@@ -8606,6 +8656,15 @@ unlock:
 flow_control_error:
 	k_mutex_unlock(&stream->cond.data_available);
 
+	if (ep != NULL && ep->sock >= 0) {
+		quic_endpoint_send_connection_close(ep,
+						    QUIC_ERROR_FLOW_CONTROL_ERROR,
+						    "stream data exceeds flow control");
+	}
+
+	return ret;
+
+connection_error:
 	if (ep != NULL && ep->sock >= 0) {
 		quic_endpoint_send_connection_close(ep,
 						    QUIC_ERROR_FLOW_CONTROL_ERROR,
