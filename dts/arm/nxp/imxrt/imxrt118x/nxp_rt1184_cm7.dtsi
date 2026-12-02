@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <nxp/imxrt/imxrt118x/nxp_rt118x_cm7.dtsi>
+#include <nxp/imxrt/imxrt118x/nxp_rt1184.dtsi>
