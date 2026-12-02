@@ -357,6 +357,45 @@ ZTEST_F(test_app, test_stop_with_pending)
 	}
 }
 
+/* What the application did not pull is released by the stop, and the next run starts empty */
+ZTEST_F(test_app, test_stop_releases_what_was_not_pulled)
+{
+	struct mpipe_element *pipe = (struct mpipe_element *)&fixture->pipeline;
+	struct net_buf *bufs[CONFIG_MPIPE_BASE_APP_SRC_POOL_NUM];
+	uint8_t payload[TEST_PAYLOAD] = {0};
+	struct net_buf *buf;
+	int ret;
+
+	set_caps(&fixture->app_src, &fixture->app_sink);
+	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_PLAYING));
+
+	for (uint8_t i = 0; i < CONFIG_MPIPE_BASE_APP_SINK_QUEUE_DEPTH; i++) {
+		zassert_ok(mpipe_app_src_push(&fixture->app_src, payload, sizeof(payload),
+					      K_SECONDS(1)));
+	}
+
+	/* Let the buffers reach the pull queue, where nobody takes them */
+	k_sleep(K_MSEC(50));
+	zassert_equal(k_msgq_num_used_get(&fixture->app_sink.msgq),
+		      CONFIG_MPIPE_BASE_APP_SINK_QUEUE_DEPTH, "the pull queue is not full");
+
+	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY));
+
+	for (uint8_t i = 0; i < CONFIG_MPIPE_BASE_APP_SRC_POOL_NUM; i++) {
+		ret = mpipe_app_src_alloc(&fixture->app_src, TEST_PAYLOAD, K_NO_WAIT, &bufs[i]);
+		zassert_ok(ret, "buffer %u was not released by the stop", i);
+	}
+	for (uint8_t i = 0; i < CONFIG_MPIPE_BASE_APP_SRC_POOL_NUM; i++) {
+		net_buf_unref(bufs[i]);
+	}
+
+	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_PLAYING));
+	zassert_equal(mpipe_app_sink_pull(&fixture->app_sink, &buf, K_MSEC(20)), -EAGAIN,
+		      "a buffer of the last run was kept");
+
+	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY));
+}
+
 /* Stopping while the pipeline thread waits for a payload must not wait for one */
 ZTEST_F(test_app, test_stop_idle)
 {
