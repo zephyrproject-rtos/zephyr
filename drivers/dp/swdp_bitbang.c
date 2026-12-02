@@ -524,7 +524,16 @@ static int sw_set_clock(const struct device *dev, const uint32_t clock)
 	struct sw_cfg_data *sw_data = dev->data;
 	uint32_t delay;
 
-	if (clock >= MAX_SWJ_CLOCK(DELAY_FAST_CYCLES, config->port_write_cycles)) {
+	if (SWDP_BIT_OVERHEAD_CYCLES != 0U) {
+		const uint32_t delay_step = 2U * DELAY_SLOW_CYCLES;
+
+		if (clock >= CPU_CLOCK / (SWDP_BIT_OVERHEAD_CYCLES + delay_step)) {
+			delay = 1U;
+		} else {
+			delay = DIV_ROUND_CLOSEST(CPU_CLOCK - clock * SWDP_BIT_OVERHEAD_CYCLES,
+						  clock * delay_step);
+		}
+	} else if (clock >= MAX_SWJ_CLOCK(DELAY_FAST_CYCLES, config->port_write_cycles)) {
 		sw_data->fast_clock = true;
 		delay = 1U;
 	} else {

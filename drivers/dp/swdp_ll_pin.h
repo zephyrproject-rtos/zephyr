@@ -92,3 +92,7 @@ static ALWAYS_INLINE uint32_t swdp_ll_pin_get(void *const base, uint8_t pin)
 #ifndef FAST_BITBANG_HW_SUPPORT
 #error "FAST_BITBANG_HW_SUPPORT not defined by any soc specific driver"
 #endif
+
+#ifndef SWDP_BIT_OVERHEAD_CYCLES
+#define SWDP_BIT_OVERHEAD_CYCLES 0U
+#endif

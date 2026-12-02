@@ -11,6 +11,15 @@
 #define CPU_CLOCK DT_PROP(DT_NODELABEL(clk_sys), clock_frequency)
 #define FAST_BITBANG_HW_SUPPORT 1
 
+/* Fixed SIO cost measured across a 1024-bit SWD output sequence. */
+#if defined(CONFIG_SOC_SERIES_RP2040)
+#define SWDP_BIT_OVERHEAD_CYCLES 54U
+#elif defined(CONFIG_SOC_SERIES_RP2350) && defined(CONFIG_CPU_CORTEX_M33)
+#define SWDP_BIT_OVERHEAD_CYCLES 40U
+#elif defined(CONFIG_SOC_SERIES_RP2350) && defined(CONFIG_RISCV)
+#define SWDP_BIT_OVERHEAD_CYCLES 46U
+#endif
+
 /* The GPIO port's reg cell is a bank index. Bank 0 is encoded as NULL. */
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(gpio0_hi))
 #define SWDP_RPI_PICO_SIO_REG(base, reg) \
