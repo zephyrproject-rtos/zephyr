@@ -692,6 +692,52 @@ static bool valid_broadcast_source_param(const struct bt_bap_broadcast_source_pa
 		return false;
 	}
 
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+	{
+		const uint16_t iso_interval = source != NULL ? source->iso_interval :
+							       param->iso_interval;
+		const uint8_t irc = source != NULL ? source->irc : param->irc;
+		const uint8_t pto = source != NULL ? source->pto : param->pto;
+		const bool has_test_params =
+			iso_interval != 0U || irc != 0U || pto != 0U ||
+			qos->num_subevents != 0U || qos->burst_number != 0U ||
+			qos->max_pdu != 0U;
+
+		if (has_test_params) {
+			if (!IN_RANGE(iso_interval, BT_ISO_ISO_INTERVAL_MIN,
+				      BT_ISO_ISO_INTERVAL_MAX)) {
+				LOG_DBG("iso_interval %u is invalid", iso_interval);
+				return false;
+			}
+
+			if (!IN_RANGE(irc, BT_ISO_IRC_MIN, BT_ISO_IRC_MAX)) {
+				LOG_DBG("irc %u is invalid", irc);
+				return false;
+			}
+
+			if (!IN_RANGE(pto, BT_ISO_PTO_MIN, BT_ISO_PTO_MAX)) {
+				LOG_DBG("pto %u is invalid", pto);
+				return false;
+			}
+
+			if (!IN_RANGE(qos->num_subevents, BT_ISO_NSE_MIN, BT_ISO_NSE_MAX)) {
+				LOG_DBG("qos->num_subevents %u is invalid", qos->num_subevents);
+				return false;
+			}
+
+			if (!IN_RANGE(qos->burst_number, BT_ISO_BN_MIN, BT_ISO_BN_MAX)) {
+				LOG_DBG("qos->burst_number %u is invalid", qos->burst_number);
+				return false;
+			}
+
+			if (!IN_RANGE(qos->max_pdu, BT_ISO_BROADCAST_PDU_MIN, BT_ISO_PDU_MAX)) {
+				LOG_DBG("qos->max_pdu %u is invalid", qos->max_pdu);
+				return false;
+			}
+		}
+	}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+
 	if (param->params == NULL) {
 		LOG_DBG("param->params is NULL");
 		return false;
