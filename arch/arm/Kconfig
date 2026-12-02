@@ -267,4 +267,8 @@ config ARCH_HAS_SIGNAL_KILL
 	bool
 	default y if USERSPACE && ARMV7_M_ARMV8_M_MAINLINE && !USE_SWITCH
 
+config ARCH_HAS_SIGNAL_FAULT
+	bool
+	default y if USERSPACE && ARMV7_M_ARMV8_M_MAINLINE && !USE_SWITCH
+
 endmenu

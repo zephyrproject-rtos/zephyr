@@ -782,7 +782,7 @@ static void fault_store(void *addr)
 	*(volatile int *)addr = 1;
 }
 
-#if defined(CONFIG_ARM64) || defined(CONFIG_RISCV)
+#if defined(CONFIG_ARM64) || defined(CONFIG_RISCV) || defined(CONFIG_CPU_CORTEX_M)
 #define FAULT_INSTRUCTIONS 1
 
 static void fault_undefined(void *addr)
@@ -793,6 +793,8 @@ static void fault_undefined(void *addr)
 	__asm__ volatile(".inst 0x00000000" ::: "memory");
 #elif defined(CONFIG_RISCV)
 	__asm__ volatile("unimp" ::: "memory");
+#elif defined(CONFIG_CPU_CORTEX_M)
+	__asm__ volatile("udf #0" ::: "memory");
 #endif
 }
 
@@ -804,9 +806,24 @@ static void fault_breakpoint(void *addr)
 	__asm__ volatile("brk #0" ::: "memory");
 #elif defined(CONFIG_RISCV)
 	__asm__ volatile("ebreak" ::: "memory");
+#elif defined(CONFIG_CPU_CORTEX_M)
+	__asm__ volatile("bkpt #0" ::: "memory");
 #endif
 }
 #endif
+
+#if defined(CONFIG_CPU_CORTEX_M)
+#define FAULT_DIVIDE 1
+
+static void fault_divide(void *addr)
+{
+	volatile unsigned int zero = (unsigned int)(uintptr_t)addr;
+	unsigned int quotient;
+
+	/* traps with SCB->CCR.DIV_0_TRP, which the fault setup enables */
+	__asm__ volatile("udiv %0, %1, %2" : "=r"(quotient) : "r"(1U), "r"(zero));
+}
+#endif /* CONFIG_CPU_CORTEX_M */
 
 static void fault_entry(void *arg1, void *arg2, void *arg3)
 {
@@ -874,6 +891,14 @@ static void k_sig_fault_breakpoint(void)
 }
 #endif /* FAULT_INSTRUCTIONS */
 
+#ifdef FAULT_DIVIDE
+static void k_sig_fault_divide(void)
+{
+	k_sig_fault_run(fault_divide, K_SIG_FPE, NULL, true);
+	zassert_equal(fault_code, K_FPE_INTDIV, "code %d", fault_code);
+}
+#endif /* FAULT_DIVIDE */
+
 ZTEST(signal, test_k_sig_fault)
 {
 	k_sig_fault_unmapped();
@@ -883,6 +908,9 @@ ZTEST(signal, test_k_sig_fault)
 	k_sig_fault_undefined_instruction();
 	k_sig_fault_breakpoint();
 #endif /* FAULT_INSTRUCTIONS */
+#ifdef FAULT_DIVIDE
+	k_sig_fault_divide();
+#endif /* FAULT_DIVIDE */
 }
 #endif /* CONFIG_SIGNAL_FAULT */
 
