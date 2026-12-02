@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Renesas Electronics Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Run the test against the RA Independent Watchdog (IWDT).
+ *
+ * The IWDT starts at reset in auto start mode and cannot be stopped. The default (longest)
+ * count period of about 35 s is kept so that the suite finishes before the IWDT fires.
+ */
+
+/ {
+	aliases {
+		watchdog0 = &iwdt;
+	};
+};
+
+&iwdt {
+	status = "okay";
+};
