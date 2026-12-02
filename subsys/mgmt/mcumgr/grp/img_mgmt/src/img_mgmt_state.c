@@ -687,6 +687,19 @@ static int img_mgmt_set_next_boot_slot_common(int slot, int active_slot, bool co
 		(void)mgmt_callback_notify(MGMT_EVT_OP_IMG_MGMT_DFU_CONFIRMED, &confirmed_data,
 					   sizeof(confirmed_data), &err_rc, &err_group);
 	}
+
+	if (rc == 0 && slot != active_slot) {
+		int32_t err_rc;
+		uint16_t err_group;
+		struct img_mgmt_image_scheduled scheduled_data = {
+			.image = img_mgmt_slot_to_image(slot),
+			.slot = slot,
+			.confirm = confirm,
+		};
+
+		(void)mgmt_callback_notify(MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED, &scheduled_data,
+					   sizeof(scheduled_data), &err_rc, &err_group);
+	}
 #endif
 
 	return rc;

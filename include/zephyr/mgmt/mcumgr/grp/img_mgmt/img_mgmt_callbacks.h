@@ -74,6 +74,13 @@ enum img_mgmt_group_events {
 	 */
 	MGMT_EVT_OP_IMG_MGMT_SLOT_INFO_SLOT		= MGMT_DEF_EVT_OP_ID(MGMT_EVT_GRP_IMG, 8),
 
+	/**
+	 * Callback when a non-active slot has been successfully scheduled for the next boot, with
+	 * the image state write command, either for test or confirmed. Data is
+	 * @ref img_mgmt_image_scheduled.
+	 */
+	MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED		= MGMT_DEF_EVT_OP_ID(MGMT_EVT_GRP_IMG, 9),
+
 	/** Used to enable all img_mgmt_group events. */
 	MGMT_EVT_OP_IMG_MGMT_ALL			= MGMT_DEF_EVT_OP_ALL(MGMT_EVT_GRP_IMG),
 };
@@ -100,6 +107,24 @@ struct img_mgmt_upload_check {
 struct img_mgmt_image_confirmed {
 	/** Image number which has been confirmed */
 	const uint8_t image;
+};
+
+/**
+ * Structure provided in the #MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED notification callback: This
+ * callback function is used to notify the application that a non-active slot has been set to be
+ * used at the next boot. The application can use it to start whatever mechanism applies the
+ * image, for example a boot loader that does not use the MCUboot image trailer. The return value
+ * of the handlers is ignored.
+ */
+struct img_mgmt_image_scheduled {
+	/** Image number which has been scheduled */
+	const uint8_t image;
+
+	/** Slot number, as used by the image management group, which has been scheduled */
+	const uint8_t slot;
+
+	/** True if the slot was confirmed, false if it was marked for test */
+	const bool confirm;
 };
 
 /**

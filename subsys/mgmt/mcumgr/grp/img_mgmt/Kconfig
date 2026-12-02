@@ -118,18 +118,23 @@ config MCUMGR_GRP_IMG_REJECT_DIRECT_XIP_MISMATCHED_SLOT
 config MCUMGR_GRP_IMG_ALLOW_CONFIRM_NON_ACTIVE_SLOT
 	bool "Allow to confirm non-active slots of any image" if !MCUBOOT_BOOTLOADER_MODE_OVERWRITE_ONLY
 	depends on MCUBOOT_BOOTLOADER_MODE_DIRECT_XIP_WITH_REVERT || \
-		   MCUBOOT_BOOTLOADER_MODE_RAM_LOAD_WITH_REVERT || \
-		   MCUBOOT_BOOTLOADER_MODE_SWAP_SCRATCH || \
-		   MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE || \
-		   MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET || \
-		   MCUBOOT_BOOTLOADER_MODE_OVERWRITE_ONLY
-	default y
+		MCUBOOT_BOOTLOADER_MODE_RAM_LOAD_WITH_REVERT || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_SCRATCH || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET || \
+		MCUBOOT_BOOTLOADER_MODE_OVERWRITE_ONLY || \
+		!BOOTLOADER_MCUBOOT
+	default y if BOOTLOADER_MCUBOOT
 	help
 	  Allows to confirm non-active slot of any image. Normally it should not be allowed to
 	  confirm any slots via MCUmgr commands, to prevent confirming something that is broken
 	  and was not verified to boot correctly. Option is always enabled when in overwrite only
 	  mode, because updates are permanent and using the confirm flag is the intended method for
 	  updates.
+
+	  When MCUboot is not the boot loader the option can be enabled by an application or a
+	  SoC that applies the image by other means and does not revert it. It is disabled by
+	  default in that case.
 
 config MCUMGR_GRP_IMG_FRUGAL_LIST
 	bool "Omit zero, empty or false values from status list"
