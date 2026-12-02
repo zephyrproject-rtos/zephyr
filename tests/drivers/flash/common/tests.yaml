@@ -422,3 +422,10 @@ tests:
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
     integration_platforms:
       - stm32h7s78_dk/stm32h7s7xx/ext_flash_app
+  drivers.flash.common.ti_mspm_qspi:
+    platform_allow:
+      - lp_mspm33c321a
+    extra_configs:
+      - CONFIG_TEST_DRIVER_FLASH_SIZE=16777216
+    integration_platforms:
+      - lp_mspm33c321a
