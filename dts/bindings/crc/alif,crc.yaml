@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Alif Semiconductor
+# SPDX-License-Identifier: Apache-2.0
+
+title: Alif CRC accelerator
+
+description: |
+  CRC accelerator on Alif Ensemble and Balletto SoCs. The algorithm,
+  polynomial, seed and reflection are selected at runtime through the CRC
+  driver API. Ensemble E1C and Balletto B1 have one instance. Ensemble E4,
+  E6 and E8 have two.
+
+compatible: "alif,crc"
+
+include: [base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
