@@ -86,6 +86,9 @@ struct sdhc_stm32_data {
 	uint32_t rx_xfer_size; /* SD Rx Transfer size */
 	uint32_t tx_xfer_size; /* SD Tx Transfer size */
 	bool is_multi_block;   /* Flag for multi-block transfers */
+
+	sdhc_interrupt_cb_t card_int_cb; /* Card interrupt callback */
+	void *card_int_user_data;        /* User data of the card interrupt callback */
 };
 
 static SDMMC_TypeDef *sdhc_stm32_get_instance(const struct device *dev)
@@ -1856,11 +1859,33 @@ static int sdhc_stm32_reset(const struct device *dev)
 	return 0;
 }
 
+/* The card interrupt is masked until the user enables it again, once the card
+ * has been serviced: an SDIO card keeps the line asserted until then.
+ */
+static void sdhc_stm32_card_isr(const struct device *dev, SDMMC_TypeDef *instance)
+{
+	struct sdhc_stm32_data *data = dev->data;
+
+	sdhc_stm32_disable_it(instance, SDMMC_IT_SDIOIT);
+	__SDMMC_CLEAR_FLAG(instance, SDMMC_FLAG_SDIOIT);
+	if (data->card_int_cb) {
+		data->card_int_cb(dev, SDHC_INT_SDIO, data->card_int_user_data);
+	}
+}
+
 void sdhc_stm32_event_isr(const struct device *dev)
 {
 	struct sdhc_stm32_data *data = dev->data;
 	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
-	uint32_t pending = instance->STA;
+	uint32_t pending = instance->STA & instance->MASK;
+
+	if (pending & SDMMC_FLAG_SDIOIT) {
+		sdhc_stm32_card_isr(dev, instance);
+		pending &= ~SDMMC_FLAG_SDIOIT;
+	}
+	if (!pending) {
+		return;
+	}
 
 	/* Stop the transfer and record the errors before their flags are cleared,
 	 * then wake up the waiting request.
@@ -1928,6 +1953,42 @@ static int sdhc_stm32_init(const struct device *dev)
 	return ret;
 }
 
+static int sdhc_stm32_enable_interrupt(const struct device *dev, sdhc_interrupt_cb_t callback,
+				       int sources, void *user_data)
+{
+	struct sdhc_stm32_data *data = dev->data;
+	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
+	unsigned int key;
+
+	if (sources & ~SDHC_INT_SDIO) {
+		/* Card insertion and removal are not detected */
+		return -ENOTSUP;
+	}
+
+	data->card_int_cb = callback;
+	data->card_int_user_data = user_data;
+	if (sources & SDHC_INT_SDIO) {
+		/* Make the data path state machine watch the interrupt line DAT1 */
+		key = irq_lock();
+		__SDMMC_OPERATION_ENABLE(instance);
+		__SDMMC_ENABLE_IT(instance, SDMMC_IT_SDIOIT);
+		irq_unlock(key);
+	}
+
+	return 0;
+}
+
+static int sdhc_stm32_disable_interrupt(const struct device *dev, int sources)
+{
+	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
+
+	if (sources & SDHC_INT_SDIO) {
+		sdhc_stm32_disable_it(instance, SDMMC_IT_SDIOIT);
+	}
+
+	return 0;
+}
+
 static DEVICE_API(sdhc, sdhc_stm32_api) = {
 	.request = sdhc_stm32_request,
 	.set_io = sdhc_stm32_set_io,
@@ -1935,6 +1996,8 @@ static DEVICE_API(sdhc, sdhc_stm32_api) = {
 	.get_card_present = sdhc_stm32_get_card_present,
 	.card_busy = sdhc_stm32_card_busy,
 	.reset = sdhc_stm32_reset,
+	.enable_interrupt = sdhc_stm32_enable_interrupt,
+	.disable_interrupt = sdhc_stm32_disable_interrupt,
 };
 
 #ifdef CONFIG_PM_DEVICE
