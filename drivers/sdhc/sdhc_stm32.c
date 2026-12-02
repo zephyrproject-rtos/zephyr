@@ -305,18 +305,34 @@ static int sdhc_stm32_activate(const struct device *dev)
 	return 0;
 }
 
+/* The interrupt mask register is also updated from the interrupt handler */
+static void sdhc_stm32_enable_it(SDMMC_TypeDef *instance, uint32_t it)
+{
+	unsigned int key = irq_lock();
+
+	__SDMMC_ENABLE_IT(instance, it);
+	irq_unlock(key);
+}
+
+static void sdhc_stm32_disable_it(SDMMC_TypeDef *instance, uint32_t it)
+{
+	unsigned int key = irq_lock();
+
+	__SDMMC_DISABLE_IT(instance, it);
+	irq_unlock(key);
+}
+
 static void sdhc_stm32_disable_data_interrupts(SDMMC_TypeDef *instance)
 {
-	__SDMMC_DISABLE_IT(instance, SDMMC_IT_DATAEND | SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
-					     SDMMC_IT_TXUNDERR | SDMMC_IT_RXOVERR |
-					     SDMMC_IT_IDMABTC | SDMMC_IT_TXFIFOHE |
-					     SDMMC_IT_RXFIFOHF);
+	sdhc_stm32_disable_it(instance, SDMMC_IT_DATAEND | SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
+					SDMMC_IT_TXUNDERR | SDMMC_IT_RXOVERR | SDMMC_IT_IDMABTC |
+					SDMMC_IT_TXFIFOHE | SDMMC_IT_RXFIFOHF);
 }
 
 static void sdhc_stm32_abort_dma_transfer(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev_data)
 {
 	sdhc_stm32_disable_data_interrupts(instance);
-	__SDMMC_DISABLE_IT(instance, SDMMC_IT_IDMABTC);
+	sdhc_stm32_disable_it(instance, SDMMC_IT_IDMABTC);
 	__SDMMC_CMDTRANS_DISABLE(instance);
 
 	instance->DLEN = 0U;
@@ -862,8 +878,8 @@ static int sdhc_stm32_rw_blocks_dma(struct sdhc_command *cmd, SDMMC_TypeDef *ins
 	}
 
 	/* Enable transfer interrupts */
-	__SDMMC_ENABLE_IT(instance, (SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT | data_error_it |
-				     SDMMC_IT_DATAEND));
+	sdhc_stm32_enable_it(instance, SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT | data_error_it |
+				       SDMMC_IT_DATAEND);
 
 	return 0;
 }
@@ -1168,7 +1184,7 @@ void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev
 	__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_DATA_FLAGS);
 
 	sdhc_stm32_disable_data_interrupts(instance);
-	__SDMMC_DISABLE_IT(instance, SDMMC_IT_IDMABTC);
+	sdhc_stm32_disable_it(instance, SDMMC_IT_IDMABTC);
 
 	__SDMMC_CMDTRANS_DISABLE(instance);
 
@@ -1375,9 +1391,9 @@ static int sdhc_stm32_sdio_rw_extended_dma(struct sdhc_command *cmd, SDMMC_TypeD
 	}
 
 	/* Enable interrupts for DMA transfer */
-	__SDMMC_ENABLE_IT(instance,
-			  (SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
-			   (is_write ? SDMMC_IT_TXUNDERR : SDMMC_IT_RXOVERR) | SDMMC_IT_DATAEND));
+	sdhc_stm32_enable_it(instance, SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
+				       (is_write ? SDMMC_IT_TXUNDERR : SDMMC_IT_RXOVERR) |
+				       SDMMC_IT_DATAEND);
 
 	return 0;
 }
