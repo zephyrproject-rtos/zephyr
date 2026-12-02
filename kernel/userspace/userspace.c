@@ -378,6 +378,7 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 
 	if (otype == K_OBJ_THREAD_STACK_ELEMENT) {
 		size_t adjusted_size;
+		size_t stack_align;
 
 		if (size == 0) {
 			k_free(dyn);
@@ -393,8 +394,14 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 			return NULL;
 		}
 
-		dyn->data = z_thread_aligned_alloc(DYN_OBJ_DATA_ALIGN_K_THREAD_STACK,
-						     adjusted_size);
+		/* The stack object is at the start of the allocation, and the
+		 * alignment it needs can depend on its size, as with MPU or
+		 * PMP regions that must be power-of-two aligned.
+		 */
+		stack_align = MAX(DYN_OBJ_DATA_ALIGN_K_THREAD_STACK,
+				  Z_THREAD_STACK_OBJ_ALIGN(size));
+
+		dyn->data = z_thread_aligned_alloc(stack_align, adjusted_size);
 		if (dyn->data == NULL) {
 			k_free(dyn);
 			return NULL;
