@@ -596,6 +596,8 @@ device.
      - UART used for :ref:`device_mgmt`
    * - zephyr,uart-pipe
      - Sets UART device used by serial pipe driver
+   * - zephyr,videodec
+     - Video decoder device, such as an H264, JPEG or PNG video decoder.
    * - zephyr,videoenc
      - Video encoder device, typically an H264 or MJPEG video encoder.
 

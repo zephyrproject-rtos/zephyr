@@ -1,0 +1,6 @@
+name: video-libavc-dec
+description: |
+  Instantiates the libavc software H.264 decoder as the zephyr,videodec
+  chosen node.
+append:
+  EXTRA_DTC_OVERLAY_FILE: video-libavc-dec.overlay

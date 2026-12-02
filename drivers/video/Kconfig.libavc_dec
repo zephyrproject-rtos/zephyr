@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config VIDEO_LIBAVC_DEC
+	bool "libavc software H.264 decoder"
+	default y
+	depends on DT_HAS_ZEPHYR_VIDEO_LIBAVC_DEC_ENABLED
+	depends on ZEPHYR_LIBAVC_MODULE
+	select LIBAVC
+	select LIBAVC_DECODER
+	select VIDEO_LIBAVC
+	select VIDEO_SW_M2M
+	help
+	  Enable a software H.264 decoder based on the libavc library. It
+	  decodes one access unit per input buffer into NV12 or YUV420
+	  frames, output in decoding order, so streams with B-frames are not
+	  reordered. The output format must match the stream resolution.
+
+	  The decoder memory is allocated when the stream starts and freed
+	  when it stops, see CONFIG_VIDEO_LIBAVC_MEM_ALLOC: about 6.2 MiB
+	  when the decoder is created, whatever the resolution, and in total
+	  about 6.9 MiB for 176x144, 7.5 MiB for 320x240, 10.3 MiB for
+	  640x480 and 18 MiB for 1280x720. Decoding runs in the thread
+	  calling video_enqueue() and needs about 22 KiB of stack.
