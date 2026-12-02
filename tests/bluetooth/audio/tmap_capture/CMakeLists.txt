@@ -7,9 +7,8 @@ project(tmap_capture)
 
 target_include_directories(app PRIVATE
   "${ZEPHYR_BASE}/samples/bluetooth/audio/common/include"
-  "${ZEPHYR_BASE}/samples/bluetooth/audio/tmap_peripheral/src"
 )
 target_sources(app PRIVATE
   src/main.c
-  "${ZEPHYR_BASE}/samples/bluetooth/audio/tmap_peripheral/src/audio_capture.c"
+  "${ZEPHYR_BASE}/samples/bluetooth/audio/common/audio_capture.c"
 )

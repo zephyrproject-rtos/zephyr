@@ -7,10 +7,9 @@ project(shell_audio_backend)
 
 target_include_directories(app PRIVATE
   "${ZEPHYR_BASE}/samples/bluetooth/audio/common/include"
-  "${ZEPHYR_BASE}/samples/bluetooth/audio/tmap_peripheral/src"
   "${ZEPHYR_BASE}/subsys/bluetooth/audio/shell"
 )
 target_sources(app PRIVATE
   src/main.c
-  "${ZEPHYR_BASE}/tests/bluetooth/shell/src/tmap_audio.c"
+  "${ZEPHYR_BASE}/samples/bluetooth/audio/common/shell/tmap_shell_audio.c"
 )

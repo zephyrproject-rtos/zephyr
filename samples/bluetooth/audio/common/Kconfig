@@ -145,3 +145,5 @@ module-str = LE Audio playback helper
 source "subsys/logging/Kconfig.template.log_config"
 
 endif # SAMPLE_BT_AUDIO_PLAYBACK
+
+rsource "Kconfig.capture"

@@ -43,7 +43,6 @@ endif # BT_AUDIO && BT_LL_SW_SPLIT
 source "Kconfig.zephyr"
 
 source "samples/bluetooth/audio/common/Kconfig"
-source "samples/bluetooth/audio/tmap_peripheral/Kconfig.capture"
 
 config TEST_BT_SHELL_TMAP_AUDIO
 	bool "Use the board codec for TMAP unicast server streams"
