@@ -15,6 +15,8 @@
 	aliases {
 		watchdog0 = &wdt0;
 		rtc = &rtc;
+		mspi0 = &qspi0;
+		ext-nor0 = &mx25l12833f;
 	};
 
 	chosen {
@@ -76,4 +78,57 @@
 
 &rtc {
 	status = "okay";
+};
+
+/*
+ * In quad modes all four data pins are bidirectional, so the input path must
+ * be enabled on them. Pull-ups keep chip select and the WP#/HOLD# lines (IO2,
+ * IO3) from floating while the controller is not driving the bus.
+ */
+&qspi_pico_pa12 {
+	input-enable;
+};
+
+&qspi_io2_pa13 {
+	input-enable;
+	bias-pull-up;
+};
+
+&qspi_io3_pb15 {
+	input-enable;
+	bias-pull-up;
+};
+
+&qspi_cs0_pc0 {
+	bias-pull-up;
+};
+
+&qspi0 {
+	pinctrl-0 = <&qspi_sclk_pb16 &qspi_pico_pa12 &qspi_poci_pa14
+		     &qspi_io2_pa13 &qspi_io3_pb15 &qspi_cs0_pc0>;
+	pinctrl-names = "default";
+	clock-frequency = <DT_FREQ_M(40)>;
+	status = "okay";
+
+	/* Macronix MX25L12833F, powered through jumper J12 */
+	mx25l12833f: flash@0 {
+		compatible = "jedec,nor";
+		reg = <0>;
+		jedec-id = [c2 20 18];
+		size = <DT_SIZE_M(128)>;
+		quad-enable-requirements = "S1B6";
+		initial-soft-reset;
+		t-reset-recovery = <12000000>;
+
+		mspi-max-frequency = <DT_FREQ_M(40)>;
+		mspi-io-mode = "MSPI_IO_MODE_SINGLE";
+		read-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
+		read-command = <0xeb>;
+		rx-dummy = <6>;
+		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+		mspi-hardware-ce-num = <0>;
+		mspi-cpp-mode = "MSPI_CPP_MODE_0";
+		mspi-endian = "MSPI_BIG_ENDIAN";
+		mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
+	};
 };

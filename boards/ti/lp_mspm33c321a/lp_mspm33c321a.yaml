@@ -7,7 +7,9 @@ toolchain:
 ram: 256
 flash: 1024
 supported:
+  - flash
   - hwinfo
   - watchdog
+  - mspi
   - rtc
 vendor: ti
