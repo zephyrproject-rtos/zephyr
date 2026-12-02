@@ -9,9 +9,9 @@
  *
  * A proof analyzes one kernel source file as built, including every inline
  * helper it pulls in. The functions that file calls but does not define (the
- * interrupt lock, the scheduler entry points, the timeout queue) are replaced
- * by the model declared here. The model checks how they are called and
- * records the calls so that a proof can state what the object asked the
+ * interrupt lock, the scheduler entry points, the timeout queue, memcpy()) are
+ * replaced by the model declared here. The model checks how they are called
+ * and records the calls so that a proof can state what the object asked the
  * scheduler to do.
  */
 

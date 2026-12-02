@@ -151,6 +151,38 @@ void k_free(void *ptr)
 	cbmc_km.freed = ptr;
 }
 
+/*
+ * Copies are byte loops, which CBMC handles far better than its own memcpy()
+ * when the length is not a constant. A copy longer than the unwinding bound of
+ * a proof fails its unwinding assertion.
+ */
+static void *copy_bytes(void *dst, const void *src, size_t n)
+{
+	__CPROVER_assert(!__CPROVER_same_object(dst, src) ||
+			 ((const char *)dst >= ((const char *)src + n)) ||
+			 ((const char *)src >= ((const char *)dst + n)),
+			 "the source and the destination of a copy do not overlap");
+
+	for (size_t i = 0; i < n; i++) {
+		((char *)dst)[i] = ((const char *)src)[i];
+	}
+
+	return dst;
+}
+
+void *memcpy(void *dst, const void *src, size_t n)
+{
+	return copy_bytes(dst, src, n);
+}
+
+/* What memcpy() is compiled to in a build with fortified string functions. */
+void *__builtin___memcpy_chk(void *dst, const void *src, size_t n, size_t size)
+{
+	ARG_UNUSED(size);
+
+	return copy_bytes(dst, src, n);
+}
+
 /* A failing kernel __ASSERT() is a proof failure. */
 void zassert_fail(const char *cond, const char *file, unsigned int line, const char *fmt, ...)
 {
