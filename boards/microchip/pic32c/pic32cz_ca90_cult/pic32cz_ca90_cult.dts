@@ -132,9 +132,9 @@
 			dpll-en = <1>;
 
 			dpll0out0: dpll0out0 {
-				/* CPU = 1200/5 = 240Mhz */
+				/* CPU = 1200/4 = 300Mhz */
 				subsystem = <CLOCK_MCHP_DPLL0_ID_OUT0>;
-				dpll-output-division-factor = <5>;
+				dpll-output-division-factor = <4>;
 				dpll-output-en = <1>;
 			};
 
@@ -225,6 +225,14 @@
 			gclkgen-src = "pll0-clkout2";
 			gclkgen-en = <1>;
 		};
+
+		gclkgen5 {
+			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN5>;
+			gclkgen-div-factor = <2>;
+			gclkgen-run-in-standby-en = <1>;
+			gclkgen-src = "pll0-clkout0";
+			gclkgen-en = <1>;
+		};
 	};
 
 	gclkperiph: gclkperiph {
@@ -233,7 +241,7 @@
 
 		sercom1 {
 			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_SERCOM1_CORE>;
-			gclkperiph-src = "gclk0";
+			gclkperiph-src = "gclk5";
 			gclkperiph-en = <1>;
 		};
 
@@ -245,7 +253,7 @@
 
 		sercom2 {
 			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_SERCOM2_CORE>;
-			gclkperiph-src = "gclk0";
+			gclkperiph-src = "gclk5";
 			gclkperiph-en = <1>;
 		};
 
