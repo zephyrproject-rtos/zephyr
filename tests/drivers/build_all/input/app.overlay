@@ -320,6 +320,19 @@
 				irq-gpios = <&test_gpio 0 0>;
 				reset-gpios = <&test_gpio 1 0>;
 			};
+
+			iqs211b@12 {
+				compatible = "azoteq,iqs211b";
+				reg = <0x12>;
+				touch-code = <INPUT_KEY_POWER>;
+				prox-code = <INPUT_KEY_WAKEUP>;
+				touch-threshold = <20>;
+				prox-threshold = <10>;
+				low-power-period = <8>;
+				auto-reseed-limit-seconds = <10>;
+				touch-late-release;
+				prox-timeout-20s;
+			};
 		};
 
 		spi@2 {
