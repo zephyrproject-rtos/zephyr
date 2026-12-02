@@ -39,10 +39,16 @@ LOG_MODULE_REGISTER(adc_ad4170, CONFIG_ADC_LOG_LEVEL);
 #define AD4170_PRODUCT_ID_L_MASK 0x00FF
 
 #define AD4170_CHIP_ID   0x40
+#define AD4171_8_CHIP_ID 0x41
 #define AD4190_CHIP_ID   0x48
 #define AD4195_CHIP_ID   0x48
 #define AD4190_8_CHIP_ID 0x49
 #define AD4195_8_CHIP_ID 0x4D
+
+/* Number of valid external input codes: AIN0-AIN8 */
+#define AD4170_4_NUM_AIN 9
+/* AIN0-AIN15 + AINCOM (8-channel parts) */
+#define AD4170_8_NUM_AIN 17
 
 /* AD4170_CONFIG_A_REG - INTERFACE_CONFIG_A REGISTER */
 #define AD4170_SW_RESET_MSK (BIT(7) | BIT(0))
@@ -173,6 +179,7 @@ enum ad4170_input {
 	AD4170_AIN13,
 	AD4170_AIN14,
 	AD4170_AIN15,
+	AD4170_AINCOM,
 	AD4170_TEMP = 0b10001,
 	AD4170_AVDD_AVSS_5,
 	AD4170_IOVDD_DGND_5,
@@ -255,6 +262,7 @@ struct ad4170_config {
 	uint16_t chip_id;
 	uint8_t resolution;
 	uint8_t clock_select;
+	uint8_t num_ain;
 	enum ad4170_adc_mode adc_mode;
 	enum ad4170_filter_type filter_type;
 	bool bipolar;
@@ -752,13 +760,23 @@ static int adc_ad4170_channel_en(const struct device *dev, uint8_t channel_id, b
 				    FIELD_PREP(AD4170_CHAN_EN(channel_id), enable));
 }
 
+static bool ad4170_input_valid(const struct ad4170_config *config, enum ad4170_input in)
+{
+	if (in >= AD4170_TEMP) {
+		return in <= AD4170_REFOUT;
+	}
+
+	return in < config->num_ain;
+}
+
 static int adc_ad4170_connect_analog_input(const struct device *dev, uint8_t channel_id,
 					   enum ad4170_input ainp, enum ad4170_input ainm)
 {
+	const struct ad4170_config *config = dev->config;
 	int ret;
 
-	if (ainp < AD4170_AIN0 || ainp > AD4170_REFOUT || ainm < AD4170_AIN0 ||
-	    ainm > AD4170_REFOUT) {
+	if (!ad4170_input_valid(config, ainp) || !ad4170_input_valid(config, ainm)) {
+		LOG_ERR("Invalid input (ainp %u, ainm %u)", ainp, ainm);
 		return -EINVAL;
 	}
 
@@ -1238,7 +1256,7 @@ static DEVICE_API(adc, adc_ad4170_driver_api) = {
 
 #define DT_INST_AD4170(inst, compat) DT_INST(inst, compat)
 
-#define AD4170_ADC_INIT(compat, inst, id)                                                          \
+#define AD4170_ADC_INIT(compat, inst, id, n_ain)                                                   \
 	static const struct ad4170_config ad4170_config_##compat##_##inst = {                      \
 		.bus = SPI_DT_SPEC_GET(DT_INST_AD4170(inst, compat),                               \
 				       SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | SPI_MODE_CPHA |    \
@@ -1250,6 +1268,7 @@ static DEVICE_API(adc, adc_ad4170_driver_api) = {
 		.clock_select = DT_INST_PROP_OR(inst, clock_select, AD4170_CLKSEL_INT),            \
 		.mclk_hz = DT_INST_PROP_OR(inst, clock_frequency, AD4170_INT_CLOCK_16MHZ),         \
 		.chip_id = id,                                                                     \
+		.num_ain = n_ain,                                                                  \
 	};                                                                                         \
 	static struct adc_ad4170_data ad4170_data_##compat##_##inst = {                            \
 		ADC_CONTEXT_INIT_LOCK(ad4170_data_##compat##_##inst, ctx),                         \
@@ -1263,29 +1282,38 @@ static DEVICE_API(adc, adc_ad4170_driver_api) = {
 /* AD4170-4 */
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT     adi_ad4170_adc
-#define AD4170_INIT(inst) AD4170_ADC_INIT(adi_ad4170_adc, inst, AD4170_CHIP_ID)
+#define AD4170_INIT(inst) AD4170_ADC_INIT(adi_ad4170_adc, inst, AD4170_CHIP_ID, AD4170_4_NUM_AIN)
 DT_INST_FOREACH_STATUS_OKAY(AD4170_INIT)
 
 /* AD4190-4 */
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT     adi_ad4190_adc
-#define AD4190_INIT(inst) AD4170_ADC_INIT(adi_ad4190_adc, inst, AD4190_CHIP_ID)
+#define AD4190_INIT(inst) AD4170_ADC_INIT(adi_ad4190_adc, inst, AD4190_CHIP_ID, AD4170_4_NUM_AIN)
 DT_INST_FOREACH_STATUS_OKAY(AD4190_INIT)
 
 /* AD4195-4 */
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT     adi_ad4195_adc
-#define AD4195_INIT(inst) AD4170_ADC_INIT(adi_ad4195_adc, inst, AD4195_CHIP_ID)
+#define AD4195_INIT(inst) AD4170_ADC_INIT(adi_ad4195_adc, inst, AD4195_CHIP_ID, AD4170_4_NUM_AIN)
 DT_INST_FOREACH_STATUS_OKAY(AD4195_INIT)
 
 /* AD4190-8 */
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT       adi_ad4190_8_adc
-#define AD4190_8_INIT(inst) AD4170_ADC_INIT(adi_ad4190_8_adc, inst, AD4190_8_CHIP_ID)
+#define AD4190_8_INIT(inst)                                                                        \
+	AD4170_ADC_INIT(adi_ad4190_8_adc, inst, AD4190_8_CHIP_ID, AD4170_8_NUM_AIN)
 DT_INST_FOREACH_STATUS_OKAY(AD4190_8_INIT)
 
 /* AD4195-8 */
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT       adi_ad4195_8_adc
-#define AD4195_8_INIT(inst) AD4170_ADC_INIT(adi_ad4195_8_adc, inst, AD4195_8_CHIP_ID)
+#define AD4195_8_INIT(inst)                                                                        \
+	AD4170_ADC_INIT(adi_ad4195_8_adc, inst, AD4195_8_CHIP_ID, AD4170_8_NUM_AIN)
 DT_INST_FOREACH_STATUS_OKAY(AD4195_8_INIT)
+
+/* AD4171-8 */
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT adi_ad4171_8_adc
+#define AD4171_8_INIT(inst)                                                                        \
+	AD4170_ADC_INIT(adi_ad4171_8_adc, inst, AD4171_8_CHIP_ID, AD4170_8_NUM_AIN)
+DT_INST_FOREACH_STATUS_OKAY(AD4171_8_INIT)
