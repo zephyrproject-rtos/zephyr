@@ -27,6 +27,7 @@
 
 #include <host/shell/bt.h>
 #include <common/bt_shell_private.h>
+#include "a2dp_audio.h"
 
 struct bt_a2dp *default_a2dp;
 static uint8_t a2dp_sink_sdp_registered;
@@ -42,6 +43,21 @@ static struct bt_a2dp_ep *found_peer_sbc_endpoint;
 static struct bt_a2dp_ep *registered_sbc_endpoint;
 static struct bt_a2dp_stream sbc_stream;
 static struct bt_a2dp_stream_ops stream_ops;
+static const struct bt_shell_a2dp_audio_ops *audio_ops;
+
+int bt_shell_a2dp_audio_register(const struct bt_shell_a2dp_audio_ops *ops)
+{
+	if (ops == NULL || ops->configure == NULL || ops->start == NULL || ops->stop == NULL ||
+	    ops->release == NULL || ops->recv == NULL) {
+		return -EINVAL;
+	}
+	if (audio_ops != NULL) {
+		return -EALREADY;
+	}
+
+	audio_ops = ops;
+	return 0;
+}
 
 #if defined(CONFIG_BT_A2DP_SOURCE)
 static uint8_t media_data[] = {
@@ -414,6 +430,13 @@ static void app_suspend_rsp(struct bt_a2dp_stream *stream, uint8_t rsp_err_code)
 static void stream_configured(struct bt_a2dp_stream *stream)
 {
 	bt_shell_print("stream configured");
+	if (audio_ops != NULL) {
+		int err = audio_ops->configure(stream);
+
+		if (err != 0) {
+			bt_shell_error("audio backend configuration failed (%d)", err);
+		}
+	}
 }
 
 static void stream_established(struct bt_a2dp_stream *stream)
@@ -424,16 +447,29 @@ static void stream_established(struct bt_a2dp_stream *stream)
 static void stream_released(struct bt_a2dp_stream *stream)
 {
 	bt_shell_print("stream released");
+	if (audio_ops != NULL) {
+		audio_ops->release(stream);
+	}
 }
 
 static void stream_started(struct bt_a2dp_stream *stream)
 {
 	bt_shell_print("stream started");
+	if (audio_ops != NULL) {
+		int err = audio_ops->start(stream);
+
+		if (err != 0) {
+			bt_shell_error("audio backend start failed (%d)", err);
+		}
+	}
 }
 
 static void stream_suspended(struct bt_a2dp_stream *stream)
 {
 	bt_shell_print("stream suspended");
+	if (audio_ops != NULL) {
+		audio_ops->stop(stream);
+	}
 }
 
 #if defined(CONFIG_BT_A2DP_SINK)
@@ -455,6 +491,10 @@ static void sink_sbc_streamer_data(struct bt_a2dp_stream *stream, struct net_buf
 static void stream_recv(struct bt_a2dp_stream *stream,
 			struct net_buf *buf, uint16_t seq_num, uint32_t ts)
 {
+	if (audio_ops != NULL) {
+		audio_ops->recv(stream, buf, seq_num, ts);
+		return;
+	}
 	sink_sbc_streamer_data(stream, buf, seq_num, ts);
 }
 
@@ -696,7 +736,11 @@ static struct bt_a2dp_stream_ops stream_ops = {
 #endif
 };
 
+#if defined(CONFIG_TEST_BT_SHELL_A2DP_AUDIO)
+BT_A2DP_SBC_EP_CFG_DEFAULT(sbc_cfg_default, A2DP_SBC_SAMP_FREQ_48000);
+#else
 BT_A2DP_SBC_EP_CFG_DEFAULT(sbc_cfg_default, A2DP_SBC_SAMP_FREQ_44100);
+#endif
 static int cmd_configure(const struct shell *sh, int32_t argc, char *argv[])
 {
 	int err;
@@ -861,6 +905,10 @@ static int cmd_send_media(const struct shell *sh, int32_t argc, char *argv[])
 
 	if (check_cb_registration(sh) != 0) {
 		return -ENOEXEC;
+	}
+	if (audio_ops != NULL) {
+		bt_shell_print("microphone audio is sent while the stream is started");
+		return 0;
 	}
 
 	buf = bt_a2dp_stream_create_pdu(&a2dp_tx_pool, K_FOREVER);

@@ -960,13 +960,12 @@ static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_
 	}
 
 	bt_shell_print("ASE Codec Config stream %p", *stream);
-
 	if (audio_ops != NULL) {
 		int err = audio_ops->config(*stream, dir, codec_cfg);
 
 		if (err != 0) {
 			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_UNSUPPORTED,
-					      BT_BAP_ASCS_REASON_CODEC_DATA);
+					       BT_BAP_ASCS_REASON_CODEC_DATA);
 			return err;
 		}
 		shell_stream_from_bap_stream(*stream)->external_audio = true;
@@ -986,7 +985,6 @@ static int lc3_reconfig(struct bt_bap_stream *stream, enum bt_audio_dir dir,
 	bt_shell_print("ASE Codec Reconfig: stream %p", stream);
 
 	print_codec_cfg(0, codec_cfg);
-
 	/* ASCS only verifies non-CC data (codec ID etc.), so check if we support the supported LC3
 	 * parameters
 	 */
@@ -1033,7 +1031,6 @@ static int lc3_qos(struct bt_bap_stream *stream, const struct bt_bap_qos_cfg *qo
 	bt_shell_print("QoS: stream %p %p", stream, qos);
 
 	print_qos(qos);
-
 	if (shell_stream_from_bap_stream(stream)->external_audio) {
 		return audio_ops->qos(stream, qos, rsp);
 	}
@@ -3188,6 +3185,10 @@ static void audio_recv(struct bt_bap_stream *stream,
 	if (!sh_stream->is_rx) {
 		return;
 	}
+	if (sh_stream->external_audio) {
+		audio_ops->recv(stream, info, buf);
+		return;
+	}
 
 	sh_stream->rx.rx_cnt++;
 
@@ -3351,6 +3352,15 @@ static void stream_started_cb(struct bt_bap_stream *bap_stream)
 
 	sh_stream->is_rx = info.can_recv;
 	sh_stream->is_tx = info.can_send;
+	if (sh_stream->external_audio) {
+		ret = audio_ops->start(bap_stream);
+		if (ret != 0) {
+			bt_shell_error("Board audio start failed: %d", ret);
+			sh_stream->is_rx = false;
+			sh_stream->is_tx = false;
+			return;
+		}
+	}
 
 	if (sh_stream->external_audio) {
 		ret = audio_ops->start(bap_stream);
@@ -3563,6 +3573,10 @@ static void update_usb_streams(struct shell_stream *sh_stream)
 
 static void clear_stream_data(struct shell_stream *sh_stream)
 {
+	if (sh_stream->external_audio) {
+		audio_ops->stop(bap_stream_from_shell_stream(sh_stream));
+	}
+
 #if defined(CONFIG_BT_BAP_BROADCAST_SINK)
 	if (IS_ARRAY_ELEMENT(broadcast_sink_streams, sh_stream)) {
 		if (default_broadcast_sink.stream_cnt != 0U) {
@@ -3628,6 +3642,10 @@ static void stream_released_cb(struct bt_bap_stream *stream)
 	struct shell_stream *sh_stream = shell_stream_from_bap_stream(stream);
 
 	bt_shell_print("Stream %p released", stream);
+	if (sh_stream->external_audio) {
+		audio_ops->release(stream);
+		sh_stream->external_audio = false;
+	}
 
 #if defined(CONFIG_BT_BAP_UNICAST_CLIENT)
 	if ((IS_ENABLED(CONFIG_BT_CAP_INITIATOR) && default_unicast_group.is_cap &&
@@ -4343,6 +4361,11 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 
 		return SHELL_CMD_HELP_PRINTED;
 	}
+	err = bt_shell_audio_init();
+	if (err != 0) {
+		shell_error(sh, "Board audio initialization failed: %d", err);
+		return err;
+	}
 
 	err = bt_shell_audio_init();
 	if (err != 0) {
@@ -4363,6 +4386,15 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 		static struct bt_pacs_cap cap_source = {
 			.codec_cap = &bap_lc3_codec_cap,
 		};
+		enum bt_audio_context sink_contexts = DEFAULT_CONTEXT;
+		enum bt_audio_context source_contexts = DEFAULT_CONTEXT;
+
+		if (audio_ops != NULL) {
+			cap_sink.codec_cap = audio_ops->sink_cap;
+			cap_source.codec_cap = audio_ops->source_cap;
+			sink_contexts = audio_ops->sink_contexts;
+			source_contexts = audio_ops->source_contexts;
+		}
 
 		if (audio_ops != NULL) {
 			cap_sink.codec_cap = audio_ops->sink_cap;
