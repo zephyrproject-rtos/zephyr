@@ -1243,6 +1243,12 @@ __net_socket struct quic_stream {
 	 */
 	uint64_t stop_sending_error_code;
 
+	/** Error code of the RESET_STREAM received from the peer */
+	uint64_t peer_reset_error_code;
+
+	/** Final size of the receiving half, from the peer's RESET_STREAM */
+	uint64_t peer_final_size;
+
 	/** BSD socket private data */
 	void *socket_data;
 
@@ -1291,6 +1297,9 @@ __net_socket struct quic_stream {
 	 * bit-field rewrites the bits next to it as well.
 	 */
 	bool read_closed;
+
+	/** RX side reset by a RESET_STREAM from the peer */
+	bool rx_reset : 1;
 
 	/** A rejected 0-RTT FIN must be replayed after queued data is resent. */
 	bool replay_fin_pending : 1;
@@ -1743,6 +1752,8 @@ size_t quic_close_levels(const struct quic_endpoint *ep,
 			 enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX]);
 int quic_endpoint_send_close(struct quic_endpoint *ep, uint8_t type, uint64_t error_code,
 			     uint64_t frame_type, const char *reason);
+int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
+		     size_t buf_len, int32_t timeout);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,
