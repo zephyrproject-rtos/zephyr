@@ -129,12 +129,12 @@ static int create_free_list(struct k_mem_slab *slab)
 	}
 
 	slab->free_list = NULL;
-	p = (char *)(total_size - slab->info.block_size);
+	p = (char *)total_size;
 
 	for (uint32_t i = 0; i < slab->info.num_blocks; i++) {
+		p -= slab->info.block_size;
 		*(char **)p = slab->free_list;
 		slab->free_list = p;
-		p -= slab->info.block_size;
 	}
 
 	return 0;
