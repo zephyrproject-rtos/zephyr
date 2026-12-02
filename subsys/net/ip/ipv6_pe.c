@@ -716,10 +716,36 @@ static uint32_t ipv6_pe_renew_in(const struct net_if_ipv6 *ipv6, const struct ne
 	return ifaddr->addr_preferred_lifetime - regen - age;
 }
 
+/* Remaining valid lifetime of the public address with the prefix in seconds,
+ * 0 if there is no such address.
+ */
+static uint32_t ipv6_pe_public_lifetime(const struct net_if_ipv6 *ipv6,
+					const struct net_in6_addr *prefix)
+{
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		const struct net_if_addr *ifaddr = &ipv6->unicast[i];
+
+		if (!ifaddr->is_used || ifaddr->address.family != NET_AF_INET6 ||
+		    ifaddr->is_temporary || ifaddr->addr_type != NET_ADDR_AUTOCONF ||
+		    !net_ipv6_is_prefix(ifaddr->address.in6_addr.s6_addr, prefix->s6_addr, 64)) {
+			continue;
+		}
+
+		if (ifaddr->is_infinite) {
+			return NET_IPV6_ND_INFINITE_LIFETIME;
+		}
+
+		return net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	}
+
+	return 0U;
+}
+
 static void renewal_cb(struct net_if *iface, void *user_data)
 {
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr prefix;
+	uint32_t vlifetime;
 
 	net_if_lock(iface);
 
@@ -759,10 +785,16 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		 * re-connect to use the new address. We cannot send deprecated
 		 * event immediately because the new IPv6 will need to do DAD
 		 * and that takes a bit time.
+		 *
+		 * The lifetimes are derived from the prefix, RFC 8981 ch 3.4
+		 * step 4. The public address has its valid lifetime. The
+		 * preferred lifetime of the prefix is not stored.
 		 */
-		net_ipv6_pe_start(iface, &prefix,
-				  TEMP_VALID_LIFETIME,
-				  TEMP_PREFERRED_LIFETIME);
+		vlifetime = ipv6_pe_public_lifetime(ipv6, &prefix);
+		if (vlifetime > 0U) {
+			net_ipv6_pe_start(iface, &prefix, vlifetime,
+					  MIN(vlifetime, TEMP_PREFERRED_LIFETIME));
+		}
 
 		/* It is very unlikely but still a small possibility that there
 		 * could be another work already pending.
