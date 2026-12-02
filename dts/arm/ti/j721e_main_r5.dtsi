@@ -34,12 +34,6 @@
 		zephyr,memory-region = "ATCM";
 	};
 
-	pinctrl: pinctrl@11c000 {
-		compatible = "ti,k3-pinctrl";
-		reg = <0x0011c000 0x2b4>;
-		status = "okay";
-	};
-
 	i2c0: i2c0@2000000 {
 		compatible = "ti,omap-i2c";
 		reg = <0x02000000 0x1000>;

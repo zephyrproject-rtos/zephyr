@@ -404,6 +404,11 @@
 		gpio-map-pass-thru = <0x0 0x1>;
 	};
 
+	main_pinctrl: pinctrl@11c000 {
+		compatible = "ti,k3-pinctrl";
+		reg = <0x0011c000 0x2b4>;
+	};
+
 	main_gpio0_0: gpio@600010 {
 		compatible = "ti,davinci-gpio";
 		reg = <0x00600010 0x28>;
