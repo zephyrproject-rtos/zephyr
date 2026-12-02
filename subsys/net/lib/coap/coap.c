@@ -29,6 +29,8 @@ LOG_MODULE_REGISTER(net_coap, CONFIG_COAP_LOG_LEVEL);
 #include <zephyr/net/coap.h>
 #include <zephyr/net/coap_mgmt.h>
 
+#include "coap_internal.h"
+
 #if defined(CONFIG_COAP_OSCORE)
 #include "coap_oscore_internal.h"
 #endif /* CONFIG_COAP_OSCORE */
@@ -1021,7 +1023,7 @@ uint8_t coap_header_get_type(const struct coap_packet *cpkt)
 	return (cpkt->data[0] & 0x30) >> 4;
 }
 
-static uint8_t coap_header_get_raw_code(const struct coap_packet *cpkt)
+uint8_t coap_header_get_raw_code(const struct coap_packet *cpkt)
 {
 	if (!cpkt || !cpkt->data) {
 		return 0;
