@@ -413,6 +413,22 @@ config NET_IPV6_DAD
 	  The value depends on your network needs. DAD should normally
 	  be active.
 
+config NET_IPV6_ND_PENDING_MAX
+	int "Maximum number of packets queued per unresolved neighbour"
+	depends on NET_IPV6_NBR_CACHE
+	default 3
+	range 1 32
+	help
+	  Maximum number of packets parked in a neighbour entry's pending
+	  queue while address resolution is in flight. Each queued packet
+	  pins one entry of the global TX net_pkt pool
+	  (CONFIG_NET_PKT_TX_COUNT), so an unreachable neighbour can
+	  otherwise starve every other sender. When the queue is full, the
+	  oldest queued packet is dropped. Only the last
+	  CONFIG_NET_IPV6_ND_PENDING_MAX packets are kept, so a datagram
+	  fragmented into more packets than the queue holds loses its early
+	  fragments.
+
 config NET_IPV6_NS_TIMEOUT
 	int "Timeout of Neighbor Solicitation messaging (in ms)"
 	depends on NET_IPV6_NBR_CACHE
