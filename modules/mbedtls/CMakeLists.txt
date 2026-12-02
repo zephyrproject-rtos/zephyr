@@ -93,6 +93,15 @@ if(CONFIG_MBEDTLS)
       $<$<BOOL:${CONFIG_MBEDTLS_THREADING_ZEPHYR}>:${CMAKE_CURRENT_LIST_DIR}/include/threading_alt>
     )
 
+    if(CONFIG_MBEDTLS_THREADING_ZEPHYR)
+      # Prepend Zephyr's threading_alt directory ahead of vendor HAL
+      # zephyr_include_directories() entries (such as hal_silabs) that ship
+      # legacy Mbed TLS 3.x threading_alt.h headers.
+      target_include_directories(zephyr_interface BEFORE INTERFACE
+        ${CMAKE_CURRENT_LIST_DIR}/include/threading_alt
+      )
+    endif()
+
     if(CONFIG_TF_PSA_CRYPTO_BUILTIN)
       # Add some support for legacy crypto that unfortunately is still required
       # in some scenarios.
