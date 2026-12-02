@@ -391,6 +391,9 @@
 		interrupts = <90 0>, <91 0>;
 		interrupt-names = "mac", "power";
 		snps,perfect-filter-entries = <1>;
+		snps,aal;
+		snps,pbl = <4>;
+		snps,fixed-burst;
 		status = "disabled";
 
 		enet_mdio: mdio {

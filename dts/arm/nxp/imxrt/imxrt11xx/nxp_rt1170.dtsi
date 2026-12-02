@@ -38,6 +38,9 @@
 			interrupt-names = "mac";
 			snps,multicast-filter-bins = <64>;
 			snps,perfect-filter-entries = <64>;
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
 			status = "disabled";
 
 			enet_qos_mdio: mdio {
