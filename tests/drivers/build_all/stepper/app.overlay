@@ -31,7 +31,10 @@
 				   <&test_gpio 0 0>,	/* 0x02 */
 				   <&test_gpio 0 0>,	/* 0x03 */
 				   <&test_gpio 0 0>,	/* 0x04 */
-				   <&test_gpio 0 0>;	/* 0x05 */
+				   <&test_gpio 0 0>,	/* 0x05 */
+				   <&test_gpio 0 0>,	/* 0x06 */
+				   <&test_gpio 0 0>,	/* 0x07 */
+				   <&test_gpio 0 0>;	/* 0x08 */
 			status = "okay";
 
 #include "spi.dtsi"
