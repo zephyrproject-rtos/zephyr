@@ -634,6 +634,71 @@ static void wifi_mgmt_raise_nan_receive_event(struct net_if *iface,
 	net_mgmt_event_notify_with_info(NET_EVENT_WIFI_NAN_RECEIVE,
 					iface, &event, sizeof(event));
 }
+
+static void wifi_mgmt_raise_nan_bootstrap_event(struct net_if *iface, const char *event_str,
+						enum net_event_wifi_cmd event_cmd)
+{
+	struct wifi_nan_bootstrap_event event = {0};
+	char peer_nmi[WIFI_NAN_MAC_STR_LEN];
+	unsigned int pbm;
+	unsigned int reason = 0;
+	unsigned int requestor_instance_id;
+	int parsed;
+
+	if (event_cmd == NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE) {
+		parsed = sscanf(event_str,
+				"NAN-BOOTSTRAP-FAILURE peer_nmi=%17s pbm=0x%x "
+				"reason=%u handle=%d requestor_instance_id=%u",
+				peer_nmi, &pbm, &reason, &event.handle, &requestor_instance_id);
+		if (parsed != 5) {
+			wpa_printf(MSG_ERROR, "Failed to parse NAN bootstrap failure event: %s",
+				   event_str);
+			return;
+		}
+	} else {
+		const char *format =
+			event_cmd == NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST
+				? "NAN-BOOTSTRAP-REQUEST peer_nmi=%17s pbm=0x%x handle=%d "
+				  "requestor_instance_id=%u"
+				: "NAN-BOOTSTRAP-SUCCESS peer_nmi=%17s pbm=0x%x handle=%d "
+				  "requestor_instance_id=%u";
+
+		parsed = sscanf(event_str, format, peer_nmi, &pbm, &event.handle,
+				&requestor_instance_id);
+		if (parsed != 4) {
+			wpa_printf(MSG_ERROR, "Failed to parse NAN bootstrap event: %s", event_str);
+			return;
+		}
+	}
+
+	if (hwaddr_aton(peer_nmi, event.peer_nmi) < 0 || pbm > UINT16_MAX || event.handle <= 0 ||
+	    requestor_instance_id > UINT8_MAX || reason > UINT8_MAX) {
+		wpa_printf(MSG_ERROR, "Invalid NAN bootstrap event fields: %s", event_str);
+		return;
+	}
+
+	event.pbm = (uint16_t)pbm;
+	event.requestor_instance_id = (uint8_t)requestor_instance_id;
+	event.reason = (uint8_t)reason;
+
+	switch (event_cmd) {
+	case NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST:
+		net_mgmt_event_notify_with_info(NET_EVENT_WIFI_NAN_BOOTSTRAP_REQUEST, iface, &event,
+						sizeof(event));
+		break;
+	case NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS:
+		net_mgmt_event_notify_with_info(NET_EVENT_WIFI_NAN_BOOTSTRAP_SUCCESS, iface, &event,
+						sizeof(event));
+		break;
+	case NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE:
+		net_mgmt_event_notify_with_info(NET_EVENT_WIFI_NAN_BOOTSTRAP_FAILURE, iface, &event,
+						sizeof(event));
+		break;
+	default:
+		wpa_printf(MSG_ERROR, "Unsupported NAN bootstrap event %d", event_cmd);
+		break;
+	}
+}
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 
 #ifdef CONFIG_AP
@@ -820,6 +885,11 @@ int supplicant_send_wifi_mgmt_event(const char *ifname, enum net_event_wifi_cmd 
 	case NET_EVENT_WIFI_CMD_NAN_RECEIVE:
 		wifi_mgmt_raise_nan_receive_event(iface,
 			(const char *)supplicant_status);
+		break;
+	case NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST:
+	case NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS:
+	case NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE:
+		wifi_mgmt_raise_nan_bootstrap_event(iface, (const char *)supplicant_status, event);
 		break;
 #endif
 #ifdef CONFIG_AP

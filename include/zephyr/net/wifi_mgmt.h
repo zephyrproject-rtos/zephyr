@@ -451,6 +451,9 @@ enum {
 	NET_EVENT_WIFI_CMD_NAN_RECEIVE_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_ADDED_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_REMOVED_VAL,
+	NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST_VAL,
+	NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS_VAL,
+	NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE_VAL,
 
 	NET_EVENT_WIFI_CMD_MAX,
 };
@@ -515,6 +518,12 @@ enum net_event_wifi_cmd {
 	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_SUBSCRIBE_TERMINATED),
 	/** Supplicant specific event */
 	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_RECEIVE),
+	/** NAN bootstrap request received */
+	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST),
+	/** NAN bootstrap exchange completed successfully */
+	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS),
+	/** NAN bootstrap exchange failed */
+	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE),
 #endif
 };
 
@@ -649,6 +658,18 @@ struct wifi_p2p_device_info {
 /** Event emitted NAN follow-up message is received */
 #define NET_EVENT_WIFI_NAN_RECEIVE				\
 	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_NAN_RECEIVE)
+
+/** Event emitted when a NAN bootstrap request is received */
+#define NET_EVENT_WIFI_NAN_BOOTSTRAP_REQUEST                                                       \
+	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST)
+
+/** Event emitted when a NAN bootstrap exchange succeeds */
+#define NET_EVENT_WIFI_NAN_BOOTSTRAP_SUCCESS                                                       \
+	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS)
+
+/** Event emitted when a NAN bootstrap exchange fails */
+#define NET_EVENT_WIFI_NAN_BOOTSTRAP_FAILURE                                                       \
+	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE)
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 
 /** @brief Wi-Fi version */
@@ -1544,6 +1565,20 @@ struct wifi_nan_receive_event {
 	/** Service Specific Info length */
 	size_t ssi_len;
 };
+
+/** @brief NAN bootstrap request/completion event details */
+struct wifi_nan_bootstrap_event {
+	/** Peer NAN Management Interface (NMI) MAC address */
+	uint8_t peer_nmi[WIFI_MAC_ADDR_LEN];
+	/** Peer Bootstrap Methods bitmap */
+	uint16_t pbm;
+	/** Local service handle */
+	int handle;
+	/** Requestor's NAN service instance ID */
+	uint8_t requestor_instance_id;
+	/** Bootstrap failure reason; meaningful for failure events only */
+	uint8_t reason;
+};
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 
 /** @cond INTERNAL_HIDDEN */
@@ -1568,6 +1603,7 @@ union wifi_mgmt_events {
 	struct wifi_nan_terminated_event nan_publish_terminated;
 	struct wifi_nan_terminated_event nan_subscribe_terminated;
 	struct wifi_nan_receive_event nan_receive;
+	struct wifi_nan_bootstrap_event nan_bootstrap;
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 };
 
@@ -1851,6 +1887,8 @@ enum wifi_nan_operation {
 	WIFI_NAN_OP_SUBSCRIBE,
 	WIFI_NAN_OP_CANCEL_SUBSCRIBE,
 	WIFI_NAN_OP_TRANSMIT,
+	WIFI_NAN_OP_BOOTSTRAP,
+	WIFI_NAN_OP_BOOTSTRAP_RESET,
 };
 
 /** NAN service protocol types */
@@ -1978,6 +2016,20 @@ struct wifi_nan_transmit_params {
 	uint16_t ssi_len;
 };
 
+/** This structure is used to request or reset NAN bootstrapping. */
+struct wifi_nan_bootstrap_params {
+	/** Peer NAN Management Interface (NMI) MAC address */
+	uint8_t peer_nmi[WIFI_MAC_ADDR_LEN];
+	/** Local service handle (required for a bootstrap request) */
+	uint8_t handle;
+	/** Peer service instance ID; zero when unspecified */
+	uint8_t req_instance_id;
+	/** Bootstrap Methods bitmap (required for a bootstrap request) */
+	uint16_t method;
+	/** Authorize this peer's incoming bootstrap request instead of initiating one */
+	bool auth;
+};
+
 /** This structure is used to configure a NAN_SET parameter. */
 struct wifi_nan_set_params {
 	/** NAN configuration parameter name. */
@@ -2001,6 +2053,8 @@ struct wifi_nan_params {
 		struct wifi_nan_subscribe_params subscribe;
 		/** Transmit parameters */
 		struct wifi_nan_transmit_params transmit;
+		/** Bootstrap request or reset parameters */
+		struct wifi_nan_bootstrap_params bootstrap;
 		/** NAN_SET parameter and value */
 		struct wifi_nan_set_params set;
 		/** For cancel operations */

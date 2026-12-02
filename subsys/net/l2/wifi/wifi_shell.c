@@ -60,12 +60,11 @@ LOG_MODULE_REGISTER(net_wifi_shell, LOG_LEVEL_INF);
 				NET_EVENT_WIFI_P2P_DEVICE_FOUND)
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN
-#define WIFI_SHELL_NAN_EVENTS (                        \
-				NET_EVENT_WIFI_NAN_DISCOVERY_RESULT |\
-				NET_EVENT_WIFI_NAN_REPLIED          |\
-				NET_EVENT_WIFI_NAN_PUBLISH_TERMINATED |\
-				NET_EVENT_WIFI_NAN_SUBSCRIBE_TERMINATED |\
-				NET_EVENT_WIFI_NAN_RECEIVE)
+#define WIFI_SHELL_NAN_EVENTS                                                                      \
+	(NET_EVENT_WIFI_NAN_DISCOVERY_RESULT | NET_EVENT_WIFI_NAN_REPLIED |                        \
+	 NET_EVENT_WIFI_NAN_PUBLISH_TERMINATED | NET_EVENT_WIFI_NAN_SUBSCRIBE_TERMINATED |         \
+	 NET_EVENT_WIFI_NAN_RECEIVE | NET_EVENT_WIFI_NAN_BOOTSTRAP_REQUEST |                       \
+	 NET_EVENT_WIFI_NAN_BOOTSTRAP_SUCCESS | NET_EVENT_WIFI_NAN_BOOTSTRAP_FAILURE)
 #endif
 
 #ifdef CONFIG_WIFI_MGMT_RAW_SCAN_RESULTS_ONLY
@@ -834,6 +833,28 @@ static void handle_wifi_nan_receive(struct net_mgmt_event_callback *cb)
 	}
 	PR_INFO("\n");
 }
+
+static void handle_wifi_nan_bootstrap_event(struct net_mgmt_event_callback *cb,
+					    const char *event_name, bool failed)
+{
+	const struct wifi_nan_bootstrap_event *event =
+		(const struct wifi_nan_bootstrap_event *)cb->info;
+	const struct shell *sh = context.sh;
+
+	PR_INFO("\n");
+	PR_INFO("NAN Bootstrap %s\n", event_name);
+	PR_INFO("Peer NMI:          %02x:%02x:%02x:%02x:%02x:%02x\n",
+		(unsigned int)event->peer_nmi[0], (unsigned int)event->peer_nmi[1],
+		(unsigned int)event->peer_nmi[2], (unsigned int)event->peer_nmi[3],
+		(unsigned int)event->peer_nmi[4], (unsigned int)event->peer_nmi[5]);
+	PR_INFO("Bootstrap methods: 0x%04x\n", (unsigned int)event->pbm);
+	PR_INFO("Handle:            %d\n", event->handle);
+	PR_INFO("Requestor ID:      %u\n", (unsigned int)event->requestor_instance_id);
+	if (failed) {
+		PR_INFO("Failure reason:    %u\n", (unsigned int)event->reason);
+	}
+	PR_INFO("\n");
+}
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 
 static void wifi_mgmt_event_handler(struct net_mgmt_event_callback *cb,
@@ -889,6 +910,15 @@ static void wifi_mgmt_event_handler(struct net_mgmt_event_callback *cb,
 		break;
 	case NET_EVENT_WIFI_NAN_RECEIVE:
 		handle_wifi_nan_receive(cb);
+		break;
+	case NET_EVENT_WIFI_NAN_BOOTSTRAP_REQUEST:
+		handle_wifi_nan_bootstrap_event(cb, "Request", false);
+		break;
+	case NET_EVENT_WIFI_NAN_BOOTSTRAP_SUCCESS:
+		handle_wifi_nan_bootstrap_event(cb, "Success", false);
+		break;
+	case NET_EVENT_WIFI_NAN_BOOTSTRAP_FAILURE:
+		handle_wifi_nan_bootstrap_event(cb, "Failure", true);
 		break;
 #endif
 	default:
@@ -5416,6 +5446,112 @@ static int parse_nan_args_transmit(const struct shell *sh, size_t argc, char *ar
 	return 0;
 }
 
+static int parse_nan_args_bootstrap(const struct shell *sh, size_t argc, char *argv[],
+				    struct wifi_nan_params *params)
+{
+	int opt;
+	int opt_index = 0;
+	int ret = 0;
+	bool have_peer_nmi = false;
+	bool have_handle = false;
+	bool have_method = false;
+	unsigned long value;
+	struct sys_getopt_state *state;
+	static const struct sys_getopt_option long_options[] = {
+		{"peer_nmi", sys_getopt_required_argument, 0, 'a'},
+		{"handle", sys_getopt_required_argument, 0, 'n'},
+		{"req_instance_id", sys_getopt_required_argument, 0, 'r'},
+		{"method", sys_getopt_required_argument, 0, 'm'},
+		{"auth", sys_getopt_no_argument, 0, 'A'},
+		{0, 0, 0, 0}};
+
+	ARG_UNUSED(sh);
+
+	while ((opt = sys_getopt_long(argc, argv, "a:n:r:m:A", long_options, &opt_index)) != -1) {
+		state = sys_getopt_state_get();
+		switch (opt) {
+		case 'a':
+			if (net_bytes_from_str(params->bootstrap.peer_nmi, WIFI_MAC_ADDR_LEN,
+					       state->optarg) < 0) {
+				PR_ERROR("Invalid peer NMI MAC address\n");
+				return -EINVAL;
+			}
+			have_peer_nmi = true;
+			break;
+		case 'n':
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value == 0 || value > UINT8_MAX) {
+				PR_ERROR("Invalid bootstrap handle\n");
+				return -EINVAL;
+			}
+			params->bootstrap.handle = (uint8_t)value;
+			have_handle = true;
+			break;
+		case 'r':
+			value = shell_strtoul(state->optarg, 10, &ret);
+			if (ret != 0 || value > UINT8_MAX) {
+				PR_ERROR("Invalid requestor instance ID\n");
+				return -EINVAL;
+			}
+			params->bootstrap.req_instance_id = (uint8_t)value;
+			break;
+		case 'm':
+			if (parse_nan_pbm(sh, state->optarg, &params->bootstrap.method) != 0) {
+				return -EINVAL;
+			}
+			if (params->bootstrap.method == 0U) {
+				PR_ERROR("Bootstrap method bitmap must be nonzero\n");
+				return -EINVAL;
+			}
+			have_method = true;
+			break;
+		case 'A':
+			params->bootstrap.auth = true;
+			break;
+		default:
+			PR_ERROR("Invalid bootstrap option %c\n", state->optopt);
+			return -EINVAL;
+		}
+	}
+
+	if (!have_peer_nmi || !have_handle || !have_method) {
+		PR_ERROR("Peer NMI, handle, and method are required\n");
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static int parse_nan_args_bootstrap_reset(const struct shell *sh, size_t argc, char *argv[],
+					  struct wifi_nan_params *params)
+{
+	int opt;
+	int opt_index = 0;
+	bool have_peer_nmi = false;
+	struct sys_getopt_state *state;
+	static const struct sys_getopt_option long_options[] = {
+		{"peer_nmi", sys_getopt_required_argument, 0, 'a'}, {0, 0, 0, 0}};
+
+	ARG_UNUSED(sh);
+
+	while ((opt = sys_getopt_long(argc, argv, "a:", long_options, &opt_index)) != -1) {
+		state = sys_getopt_state_get();
+		if (opt != 'a' || net_bytes_from_str(params->bootstrap.peer_nmi, WIFI_MAC_ADDR_LEN,
+						     state->optarg) < 0) {
+			PR_ERROR("Invalid or missing peer NMI MAC address\n");
+			return -EINVAL;
+		}
+		have_peer_nmi = true;
+	}
+
+	if (!have_peer_nmi) {
+		PR_ERROR("Peer NMI is required\n");
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
 /* Common NAN command dispatcher */
 static int cmd_wifi_nan_exec(const struct shell *sh, size_t argc, char *argv[],
 			     struct wifi_nan_params *params,
@@ -5533,6 +5669,30 @@ static int cmd_wifi_nan_transmit(const struct shell *sh, size_t argc, char *argv
 	return cmd_wifi_nan_exec(sh, argc, argv, &params, parse_nan_args_transmit,
 				 "parse NAN transmit args fail", "Failed to send NAN transmit",
 				 "NAN transmit command sent", false);
+}
+
+static int cmd_wifi_nan_bootstrap(const struct shell *sh, size_t argc, char *argv[])
+{
+	struct wifi_nan_params params = {
+		.op = WIFI_NAN_OP_BOOTSTRAP,
+	};
+
+	return cmd_wifi_nan_exec(sh, argc, argv, &params, parse_nan_args_bootstrap,
+				 "invalid NAN bootstrap arguments",
+				 "Failed to request NAN bootstrap", "NAN bootstrap request sent",
+				 false);
+}
+
+static int cmd_wifi_nan_bootstrap_reset(const struct shell *sh, size_t argc, char *argv[])
+{
+	struct wifi_nan_params params = {
+		.op = WIFI_NAN_OP_BOOTSTRAP_RESET,
+	};
+
+	return cmd_wifi_nan_exec(sh, argc, argv, &params, parse_nan_args_bootstrap_reset,
+				 "invalid NAN bootstrap reset arguments",
+				 "Failed to reset NAN bootstrap state", "NAN bootstrap reset sent",
+				 false);
 }
 
 static int parse_nan_args_set(const struct shell *sh, size_t argc, char *argv[],
@@ -6242,6 +6402,18 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 				 "-a --address <MAC>: Peer MAC address\n"
 				 "-d --ssi <hex_string>: Service specific info"),
 		      cmd_wifi_nan_transmit, 9, 0),
+	SHELL_CMD_ARG(bootstrap, NULL,
+		      SHELL_HELP("Request NAN bootstrapping",
+				 "-a, --peer_nmi <MAC>: Peer NAN Management Interface address\n"
+				 "-n, --handle <id>: Local service handle\n"
+				 "-m, --method <bitmap>: Bootstrap method bitmap\n"
+				 "[-r, --req_instance_id <id>]: Peer service instance ID\n"
+				 "[-A, --auth]: Authorize this peer's incoming bootstrap request"),
+		      cmd_wifi_nan_bootstrap, 4, 10),
+	SHELL_CMD_ARG(bootstrap_reset, NULL,
+		      SHELL_HELP("Reset NAN bootstrap state for a peer",
+				 "-a, --peer_nmi <MAC>: Peer NAN Management Interface address"),
+		      cmd_wifi_nan_bootstrap_reset, 2, 3),
 	SHELL_SUBCMD_SET_END);
 
 SHELL_SUBCMD_ADD((wifi), nan, &wifi_cmd_nan,

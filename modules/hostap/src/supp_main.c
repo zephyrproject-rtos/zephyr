@@ -339,10 +339,21 @@ static void zephyr_wpa_supplicant_msg(void *ctx, const char *txt, size_t len)
 		supplicant_send_wifi_mgmt_event(wpa_s->ifname,
 			NET_EVENT_WIFI_CMD_NAN_RECEIVE,
 			(void *)txt, len);
+	} else if (strncmp(txt, "NAN-BOOTSTRAP-REQUEST", 21) == 0) {
+		/* NAN bootstrap request received */
+		supplicant_send_wifi_mgmt_event(
+			wpa_s->ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST, (void *)txt, len);
+	} else if (strncmp(txt, "NAN-BOOTSTRAP-SUCCESS", 21) == 0) {
+		/* NAN bootstrap exchange succeeded */
+		supplicant_send_wifi_mgmt_event(
+			wpa_s->ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS, (void *)txt, len);
+	} else if (strncmp(txt, "NAN-BOOTSTRAP-FAILURE", 21) == 0) {
+		/* NAN bootstrap exchange failed */
+		supplicant_send_wifi_mgmt_event(
+			wpa_s->ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE, (void *)txt, len);
 	} else {
 		/* Unhandled NAN message */
-		wpa_printf(MSG_DEBUG, "Unhandled NAN event: %.*s",
-			(int)len, txt);
+		wpa_printf(MSG_DEBUG, "Unhandled NAN event: %.*s", (int)len, txt);
 	}
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_NAN */
 }
