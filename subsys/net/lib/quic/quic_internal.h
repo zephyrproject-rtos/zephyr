@@ -1263,7 +1263,7 @@ __net_socket struct quic_stream {
 	 */
 	uint64_t stop_sending_error_code;
 
-	/** Final size of the receiving half, from the peer's RESET_STREAM */
+	/** Final size of the receiving half, from the peer's FIN or RESET_STREAM */
 	uint64_t peer_final_size;
 
 	/** BSD socket private data */
@@ -1329,6 +1329,11 @@ __net_socket struct quic_stream {
 	 * bit-field rewrites the bits next to it as well.
 	 */
 	bool read_closed;
+
+	/** peer_final_size is known (RFC 9000 ch. 4.5). Not a bit-field: it
+	 * is written under the stream mutex, the bit-fields below are not.
+	 */
+	bool final_size_known;
 
 	/** A rejected 0-RTT FIN must be replayed after queued data is resent. */
 	bool replay_fin_pending : 1;
