@@ -157,6 +157,11 @@ struct i2c_rza2m_riic_data {
 #define TRANSFER_TIMEOUT_MS 10 /* Timeout for @i2c_rza2m_riic_data::transfer_mtx */
 #define RIIC_MAX_TIMEOUT    (10 * USEC_PER_MSEC) /* Timeout for clearing status bits in us */
 
+/* RIICnSR2 flags that software may clear: bits 6 to 0 accept only 0, TDRE (bit 7) is read-only
+ * and bits 31 to 8 must be written as 0 (HWUM Table 23.15).
+ */
+#define RIIC_SR2_CLEARABLE GENMASK(6, 0)
+
 /* Bound for a register write to reach the RIIC; a peripheral write lands in a few bus cycles */
 #define RIIC_REG_WRITE_TIMEOUT_US 10U
 
@@ -252,15 +257,35 @@ static inline void riic_transmit_nack(const struct device *dev)
 	i2c_rza2m_riic_clear_set_bit(dev, RIIC_MR3, RIIC_MR3_ACKWP, 0);
 }
 
+/* Clear RIICnSR2 flags without a read-modify-write. A flag accepts 0 only after it was read as 1,
+ * and writing 1 leaves a flag unchanged (HWUM Table 23.15), so a flag that rises between the read
+ * and the write is not lost. Reading the flag back until it is 0 confirms that the write has
+ * reached the RIIC before the next step (HWUM 23.4, caution 1).
+ */
+static int i2c_rza2m_riic_clear_flags(const struct device *dev, uint32_t flags)
+{
+	if ((i2c_rza2m_riic_read(dev, RIIC_SR2) & flags) == 0U) {
+		return 0;
+	}
+
+	i2c_rza2m_riic_write(dev, RIIC_SR2, RIIC_SR2_CLEARABLE & ~flags);
+
+	if (!WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_SR2) & flags) == 0U),
+		      RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1))) {
+		LOG_ERR("SR2 flags 0x%02x not cleared (SR2 0x%02x)", flags,
+			i2c_rza2m_riic_read(dev, RIIC_SR2));
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int i2c_rza2m_riic_finish(const struct device *dev)
 {
 	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_SP);
 	i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE, false);
-	if (i2c_rza2m_riic_read(dev, RIIC_SR2) & RIIC_SR2_START) {
-		i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_START, 0);
-	}
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_NACKF | RIIC_SR2_STOP, 0);
-	return 0;
+
+	return i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START | RIIC_SR2_NACKF | RIIC_SR2_STOP);
 }
 
 static int i2c_rza2m_riic_set_addr(const struct device *dev, uint16_t chip, uint16_t flags)
@@ -755,46 +780,46 @@ static void i2c_rza2m_riic_isr(const struct device *dev)
 	}
 }
 
+/* The flag of each level-triggered source is cleared in its ISR (HWUM 23.4, cautions 3 to 8)
+ * with clear_flags(): no read-modify-write of RIICnSR2, so a flag that rises during the clear is
+ * kept. clear_flags() also reads the flag back, bounded by RIIC_REG_WRITE_TIMEOUT_US, before the
+ * ISR returns (23.4, caution 1). If the clear does not complete, nothing more can be done in the
+ * ISR: the level interrupt is raised again.
+ */
 static void i2c_rza2m_riic_isr_tei(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_TEND, 0);
-	i2c_rza2m_riic_wait_for_clear(dev, RIIC_SR2, RIIC_SR2_TEND);
+	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_TEND);
 }
 
 static void i2c_rza2m_riic_isr_spi(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_STOP, 0);
-	i2c_rza2m_riic_wait_for_clear(dev, RIIC_SR2, RIIC_SR2_STOP);
+	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_STOP);
 }
 
 static void i2c_rza2m_riic_isr_sti(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_START, 0);
-	i2c_rza2m_riic_wait_for_clear(dev, RIIC_SR2, RIIC_SR2_START);
+	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START);
 }
 
 static void i2c_rza2m_riic_isr_naki(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_NACKF, 0);
-	i2c_rza2m_riic_wait_for_clear(dev, RIIC_SR2, RIIC_SR2_NACKF);
+	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_NACKF);
 }
 
 static void i2c_rza2m_riic_isr_ali(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_AL, 0);
-	i2c_rza2m_riic_wait_for_clear(dev, RIIC_SR2, RIIC_SR2_AL);
+	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_AL);
 }
 
 static void i2c_rza2m_riic_isr_tmoi(const struct device *dev)
 {
 	i2c_rza2m_riic_isr(dev);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_SR2, RIIC_SR2_TMOF, 0);
-	i2c_rza2m_riic_wait_for_clear(dev, RIIC_SR2, RIIC_SR2_TMOF);
+	(void)i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_TMOF);
 }
 
 static DEVICE_API(i2c, i2c_rza2m_riic_driver_api) = {
