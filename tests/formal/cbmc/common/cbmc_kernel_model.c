@@ -1,0 +1,181 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/kernel.h>
+#include <zephyr/sys/dlist.h>
+#include <ksched.h>
+#include <timeout_q.h>
+
+#include "cbmc_kernel_model.h"
+
+BUILD_ASSERT(IS_ENABLED(CONFIG_ARCH_POSIX), "the interrupt lock is modeled for the POSIX arch");
+BUILD_ASSERT(IS_ENABLED(CONFIG_WAITQ_SIMPLE), "wait queues are modeled as lists");
+
+struct cbmc_kernel_model cbmc_km;
+
+/* Holds the interrupt nesting level and the current thread. */
+struct z_kernel _kernel;
+
+void cbmc_kernel_model_init(void (*on_release)(void))
+{
+	cbmc_km = (struct cbmc_kernel_model){
+		.irq_locked = nondet_bool(),
+		.on_release = on_release,
+	};
+	_kernel.cpus[0].nested = nondet_uint();
+	_kernel.cpus[0].current = NULL;
+}
+
+static void irq_restore(unsigned int key)
+{
+	__CPROVER_assert(cbmc_km.irq_locked, "the interrupt lock is held when it is released");
+
+	if (key == 0U) {
+		cbmc_km.irq_locked = false;
+		cbmc_km.releases++;
+		if (cbmc_km.on_release != NULL) {
+			cbmc_km.on_release();
+		}
+	}
+}
+
+unsigned int posix_irq_lock(void)
+{
+	unsigned int key = cbmc_km.irq_locked ? 1U : 0U;
+
+	cbmc_km.irq_locked = true;
+
+	return key;
+}
+
+void posix_irq_unlock(unsigned int key)
+{
+	irq_restore(key);
+}
+
+void z_reschedule(struct k_spinlock *lock, k_spinlock_key_t key)
+{
+	ARG_UNUSED(lock);
+
+	cbmc_km.reschedules++;
+	irq_restore(key.key);
+}
+
+int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q,
+		k_timeout_t timeout)
+{
+	ARG_UNUSED(lock);
+
+	__CPROVER_assert(!K_TIMEOUT_EQ(timeout, K_NO_WAIT), "a thread pends only if it may wait");
+
+	cbmc_km.pends++;
+	cbmc_km.pend_wait_q = wait_q;
+	cbmc_km.pend_timeout = timeout;
+	cbmc_km.pend_ret = nondet_int();
+
+	/* Other contexts run while the thread pends, whatever the lock state it restores. */
+	if ((key.key != 0U) && (cbmc_km.on_release != NULL)) {
+		cbmc_km.on_release();
+	}
+	irq_restore(key.key);
+
+	return cbmc_km.pend_ret;
+}
+
+void z_sched_ready_locked(struct k_thread *thread)
+{
+	__CPROVER_assert(cbmc_km.irq_locked, "a thread is readied with the lock held");
+	__CPROVER_assert((thread->base.thread_state & _THREAD_PENDING) == 0U,
+			 "a readied thread is not pending");
+	__CPROVER_assert(cbmc_km.readied < CBMC_MAX_WAITERS, "no more threads readied than pended");
+
+	cbmc_km.ready[cbmc_km.readied] = thread;
+	cbmc_km.readied++;
+}
+
+bool z_thread_prio_set(struct k_thread *thread, int prio)
+{
+	__CPROVER_assert(cbmc_km.irq_locked, "a priority is changed with the lock held");
+	__CPROVER_assert((prio >= INT8_MIN) && (prio <= INT8_MAX), "a priority fits its type");
+
+	thread->base.prio = (int8_t)prio;
+	cbmc_km.prio_sets++;
+	if (nondet_bool()) {
+		cbmc_km.prio_resched = true;
+		return true;
+	}
+
+	return false;
+}
+
+int z_try_abort_timeout(struct _timeout *to)
+{
+	ARG_UNUSED(to);
+
+	return nondet_int();
+}
+
+bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
+{
+	ARG_UNUSED(events);
+
+	__CPROVER_assert(cbmc_km.irq_locked, "poll events are signaled with the lock held");
+
+	cbmc_km.polls++;
+	cbmc_km.poll_state = state;
+	cbmc_km.poll_ret = nondet_bool();
+
+	return cbmc_km.poll_ret;
+}
+
+/* A failing kernel __ASSERT() is a proof failure. */
+void zassert_fail(const char *cond, const char *file, unsigned int line, const char *fmt, ...)
+{
+	ARG_UNUSED(cond);
+	ARG_UNUSED(file);
+	ARG_UNUSED(line);
+	ARG_UNUSED(fmt);
+
+	__CPROVER_assert(false, "no kernel __ASSERT() fails");
+	__CPROVER_assume(false);
+}
+
+void cbmc_waitq_fill(_wait_q_t *wait_q, struct k_thread *const threads[], size_t n)
+{
+	for (size_t i = 0; i < CBMC_MAX_WAITERS; i++) {
+		__CPROVER_havoc_object(threads[i]);
+	}
+
+	for (size_t i = 0; i < n; i++) {
+		threads[i]->base.thread_state |= _THREAD_PENDING;
+		threads[i]->base.pended_on = wait_q;
+		sys_dlist_append(&wait_q->waitq, &threads[i]->base.qnode_dlist);
+	}
+}
+
+bool cbmc_waitq_is(const _wait_q_t *wait_q, struct k_thread *const threads[], size_t n)
+{
+	const sys_dnode_t *prev = &wait_q->waitq;
+
+	for (size_t i = 0; i < n; i++) {
+		const sys_dnode_t *node = &threads[i]->base.qnode_dlist;
+
+		if ((prev->next != node) || (node->prev != prev) ||
+		    (threads[i]->base.pended_on != wait_q) ||
+		    ((threads[i]->base.thread_state & _THREAD_PENDING) == 0U)) {
+			return false;
+		}
+		prev = node;
+	}
+
+	return (prev->next == &wait_q->waitq) && (wait_q->waitq.tail == prev);
+}
+
+bool cbmc_thread_woken_with(const struct k_thread *thread, int retval)
+{
+	return ((thread->base.thread_state & _THREAD_PENDING) == 0U) &&
+	       (thread->base.pended_on == NULL) &&
+	       (thread->callee_saved.retval == (unsigned int)retval);
+}
