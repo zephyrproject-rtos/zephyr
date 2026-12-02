@@ -41,9 +41,15 @@ uint32_t sys_hash32_murmur3(const void *data, size_t n)
 		_LOOP(UNALIGNED_GET((const uint32_t *)str));
 	}
 
-	for (k = 0; n != 0; --n, ++str) {
+	/* Pack the tail with its first byte in the least significant bits. */
+	k = 0;
+	while (n != 0U) {
+		uint8_t byte;
+
+		--n;
+		byte = (uint8_t)str[n];
 		k <<= 8;
-		k |= *str;
+		k |= byte;
 	}
 
 	h ^= murmur_32_scramble(k);
