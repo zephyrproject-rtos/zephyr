@@ -53,10 +53,12 @@
 	};
 
 	aliases {
+		die-temp0 = &die_temp;
 		led0 = &green_led;
 		pwm-led0 = &green_pwm_led;
 		rtc = &rtc;
 		sw0 = &user_button;
+		volt-sensor0 = &vref;
 		watchdog0 = &iwdg;
 	};
 };
@@ -129,6 +131,18 @@
 };
 
 &iwdg {
+	status = "okay";
+};
+
+&die_temp {
+	status = "okay";
+};
+
+&vref {
+	status = "okay";
+};
+
+&vddcore {
 	status = "okay";
 };
 
