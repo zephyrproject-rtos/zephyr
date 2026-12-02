@@ -11,6 +11,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 
+#include <fsl_dma.h>
+
 #define DMA_NODE     DT_COMPAT_GET_ANY_STATUS_OKAY(nxp_lpc_dma)
 #define DMA_CHANNELS DT_PROP(DMA_NODE, dma_channels)
 
@@ -145,5 +147,58 @@ ZTEST(dma_m2m, test_channel_before_and_after_configure)
 	zassert_false(status.busy);
 	zassert_equal(status.pending_length, 0);
 	zassert_equal(status.dir, MEMORY_TO_MEMORY);
+	zassert_ok(dma_stop(dma, channel));
+}
+
+ZTEST(dma_m2m, test_invalid_block_size)
+{
+	static const uint32_t invalid_sizes[] = {0, sizeof(source) / 2U, sizeof(source) + 2U};
+	struct dma_block_config block = {
+		.source_address = (uintptr_t)&source,
+		.dest_address = (uintptr_t)&destination,
+	};
+	struct dma_block_config second_block = {
+		.source_address = (uintptr_t)&source,
+		.dest_address = (uintptr_t)&destination,
+		.block_size = sizeof(source) / 2U,
+	};
+	struct dma_config config = {
+		.channel_direction = MEMORY_TO_MEMORY,
+		.source_data_size = sizeof(source),
+		.dest_data_size = sizeof(destination),
+		.source_burst_length = sizeof(source),
+		.dest_burst_length = sizeof(destination),
+		.block_count = 1,
+		.head_block = &block,
+		.dma_callback = transfer_done,
+		.user_data = &completed,
+	};
+	uint32_t channel = DMA_CHANNELS - 1U;
+
+	zassert_true(device_is_ready(dma));
+	for (size_t i = 0; i < ARRAY_SIZE(invalid_sizes); i++) {
+		block.block_size = invalid_sizes[i];
+		zassert_equal(dma_config(dma, channel, &config), -EINVAL, "Block size %u",
+			      invalid_sizes[i]);
+	}
+
+	block.block_size = sizeof(source);
+	block.next_block = &second_block;
+	config.block_count = 2;
+	zassert_equal(dma_config(dma, channel, &config), -EINVAL, "Second block size %u",
+		      second_block.block_size);
+
+	block.next_block = NULL;
+	config.block_count = 1;
+	zassert_ok(dma_config(dma, channel, &config));
+	channel_configured = true;
+	for (size_t i = 0; i < ARRAY_SIZE(invalid_sizes); i++) {
+		zassert_equal(dma_reload(dma, channel, (uintptr_t)&source, (uintptr_t)&destination,
+					 invalid_sizes[i]),
+			      -EINVAL, "Reload size %u", invalid_sizes[i]);
+	}
+	zassert_equal(dma_reload(dma, channel, (uintptr_t)&source, (uintptr_t)&destination,
+				 (DMA_MAX_TRANSFER_COUNT + 1U) * sizeof(source)),
+		      -EINVAL);
 	zassert_ok(dma_stop(dma, channel));
 }
