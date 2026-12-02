@@ -220,16 +220,16 @@ static int i3g4250d_init(const struct device *dev)
 				POST_KERNEL,	\
 				CONFIG_SENSOR_INIT_PRIORITY,	\
 				&i3g4250d_driver_api);
-#define I3G4250D_CONFIG_SPI(inst)	\
-	{	\
-		STMEMSC_CTX_SPI_INCR(&i3g4250d_device_config_##inst.stmemsc_cfg),	\
-		.stmemsc_cfg = {	\
-			.spi = SPI_DT_SPEC_INST_GET(	\
-				inst,	\
-				SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | \
-				SPI_MODE_CPHA | SPI_WORD_SET(8) |	\
-				SPI_LINES_SINGLE),	\
-		},	\
+#define I3G4250D_CONFIG_SPI(inst)                                                                  \
+	{                                                                                          \
+		STMEMSC_CTX_SPI_INCR(&i3g4250d_device_config_##inst.stmemsc_cfg),                  \
+		.stmemsc_cfg =                                                                     \
+			{                                                                          \
+				.spi = SPI_DT_SPEC_INST_GET(                                       \
+					inst, SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL |             \
+						      SPI_MODE_CPHA | SPI_WORD_SET(8) |            \
+						      SPI_LINES_SINGLE),                           \
+			},                                                                         \
 	}
 
 #define I3G4250D_DEFINE_SPI(inst)	\
