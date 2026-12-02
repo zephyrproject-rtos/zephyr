@@ -8,7 +8,7 @@
 
 / {
 	chosen {
-		zephyr,system-timer = &timer15;
+		zephyr,system-timer = &main_timer15;
 	};
 };
 
@@ -17,6 +17,6 @@
 	status = "okay";
 };
 
-&timer15 {
+&main_timer15 {
 	status = "okay";
 };
