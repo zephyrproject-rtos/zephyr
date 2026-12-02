@@ -3122,7 +3122,17 @@ static DEVICE_API(flash, flash_bflb_api) = {
 	.cfg.parameters.write_block_size = DT_PROP_OR(_n, write_block_size,			\
 							DUMMY_WRITE_ALIGN),			\
 	.cfg.parameters.erase_value = ERASE_VALUE,						\
-	.cfg.reg = {0}
+	.cfg.reg.write_enable_index = DT_PROP_OR(_n, reg_write_enable_index, 0),		\
+	.cfg.reg.write_enable_bit = DT_PROP_OR(_n, reg_write_enable_bit, 0),			\
+	.cfg.reg.write_enable_read_len = DT_PROP_OR(_n, reg_write_enable_read_length, 0),	\
+	.cfg.reg.quad_enable_index = DT_PROP_OR(_n, reg_quad_enable_index, 0),			\
+	.cfg.reg.quad_enable_bit = DT_PROP_OR(_n, reg_quad_enable_bit, 0),			\
+	.cfg.reg.quad_enable_read_len = DT_PROP_OR(_n, reg_quad_enable_read_length, 0),		\
+	.cfg.reg.quad_enable_write_len = DT_PROP_OR(_n, reg_quad_enable_write_length, 0),	\
+	.cfg.reg.busy_index = DT_PROP_OR(_n, reg_busy_index, 0),				\
+	.cfg.reg.busy_bit = DT_PROP_OR(_n, reg_busy_bit, 0),					\
+	.cfg.reg.busy_read_len = DT_PROP_OR(_n, reg_busy_read_length, 0),			\
+	.cfg.reg.busy_bit_value = DT_PROP_OR(_n, reg_busy_bit_value, 0)
 
 #define FLASH_BFLB_PAD_SET_CFG(_n)								\
 	.cfg.pad.id = DT_PROP(_n, sf_pad),							\
