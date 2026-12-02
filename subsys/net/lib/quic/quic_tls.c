@@ -6193,6 +6193,25 @@ static int quic_send_packet_from_txbuf_ex(struct quic_endpoint *ep,
 		return -ENOBUFS;
 	}
 
+	total_len = header_len + plaintext_len + QUIC_AEAD_TAG_LEN;
+
+	/* This is checked before the encryption, which is done in place: a
+	 * CRYPTO frame that does not fit the budget is queued from the TX
+	 * buffer.
+	 */
+	if (!quic_endpoint_can_send_unvalidated(ep, total_len)) {
+#if defined(CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT)
+		NET_WARN("[EP:%p/%d] Anti-amplification budget exhausted "
+			 "(rx=%" PRIu32 ", tx=%" PRIu32 ", attempted=%zu)",
+			 ep, quic_get_by_ep(ep),
+			 ep->anti_amplification.bytes_received,
+			 ep->anti_amplification.bytes_sent,
+			 total_len);
+#endif
+		QUIC_EP_STAT_INC(ep, drop_tx);
+		return -EAGAIN;
+	}
+
 	/*
 	 * For AEAD encryption, we need header as AAD.
 	 * The payload needs to be in a buffer we can pass to PSA.
@@ -6234,19 +6253,6 @@ static int quic_send_packet_from_txbuf_ex(struct quic_endpoint *ep,
 	}
 
 	total_len = header_len + ciphertext_len;
-
-	if (!quic_endpoint_can_send_unvalidated(ep, total_len)) {
-#if defined(CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT)
-		NET_WARN("[EP:%p/%d] Anti-amplification budget exhausted "
-			 "(rx=%" PRIu32 ", tx=%" PRIu32 ", attempted=%zu)",
-			 ep, quic_get_by_ep(ep),
-			 ep->anti_amplification.bytes_received,
-			 ep->anti_amplification.bytes_sent,
-			 total_len);
-#endif
-		QUIC_EP_STAT_INC(ep, drop_tx);
-		return -EAGAIN;
-	}
 
 	/* Send using scatter-gather I/O */
 	struct net_iovec iov[2] = {
