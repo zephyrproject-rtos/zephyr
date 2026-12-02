@@ -837,3 +837,98 @@ static ZTEST(host_tx_disconnect, test_sdu_during_chan_disconnection)
 		      atomic_get(&acl_unexpected));
 	pools_full_expect();
 }
+
+static atomic_t out_chan_disconnected;
+
+static void out_chan_disconnected_cb(struct bt_l2cap_chan *chan)
+{
+	ARG_UNUSED(chan);
+
+	(void)atomic_inc(&out_chan_disconnected);
+}
+
+static struct bt_l2cap_le_chan out_chan;
+
+/* An enhanced credit-based channel that the application connects */
+static int ecred_chan_connect(void)
+{
+	static const struct bt_l2cap_chan_ops ops = {
+		.disconnected = out_chan_disconnected_cb,
+		.recv = chan_recv,
+	};
+	struct bt_l2cap_chan *chans[] = {&out_chan.chan, NULL};
+
+	out_chan = (struct bt_l2cap_le_chan){.chan.ops = &ops};
+
+	return bt_l2cap_ecred_chan_connect(test_conn, chans, TEST_PSM);
+}
+
+/* An application thread connects while no buffer is left for a signalling
+ * PDU, and the connection is lost while it waits for one. Returns what the
+ * connect returned. No buffer stays in use.
+ */
+static int connect_during_disconnection(int (*connect)(void))
+{
+	static K_THREAD_STACK_DEFINE(app_stack, 2048);
+	static struct k_thread app_thread;
+	struct net_buf *held[CONFIG_BT_L2CAP_TX_BUF_COUNT];
+	size_t count = 0U;
+
+	/* No buffer is left for a signalling PDU */
+	while (count < ARRAY_SIZE(held)) {
+		held[count] = bt_l2cap_create_pdu_timeout(NULL, 0U, K_NO_WAIT);
+		if (held[count] == NULL) {
+			break;
+		}
+
+		count++;
+	}
+
+	zassert_is_null(bt_l2cap_create_pdu_timeout(NULL, 0U, K_NO_WAIT),
+			"A signalling buffer is left");
+
+	/* The application thread, which preempts the test, waits for a buffer
+	 * for the request
+	 */
+	app_send = connect;
+	(void)k_thread_create(&app_thread, app_stack, K_THREAD_STACK_SIZEOF(app_stack), app_entry,
+			      NULL, NULL, NULL, K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	zassert_equal(atomic_get(&app_send_done), 0, "The connect did not wait");
+
+	/* The connection is lost meanwhile, and the buffers come back */
+	disconn_complete_send();
+	zassert_ok(k_sem_take(&disconnected_sem, K_SECONDS(1)), "The connection did not go");
+	k_sem_give(&disconnected_sem);
+
+	for (size_t i = 0U; i < count; i++) {
+		net_buf_unref(held[i]);
+	}
+
+	zassert_ok(k_thread_join(&app_thread, K_SECONDS(3)), "The connect did not return");
+	zassert_ok(disconnected_wait(), "The connection did not go");
+	zassert_equal(atomic_get(&acl_unexpected), 0, "The controller got %ld unexpected packets",
+		      atomic_get(&acl_unexpected));
+	pools_full_expect();
+
+	return app_send_err;
+}
+
+/* The application connects an enhanced credit-based channel while no buffer
+ * is left for the connection request, and the connection is lost while it
+ * waits. The channel is refused without being added to the connection, so its
+ * disconnected callback does not run.
+ */
+static ZTEST(host_tx_disconnect, test_ecred_chan_connect_during_disconnection)
+{
+	int err;
+
+	pools_full_expect();
+	connect_as_peripheral();
+	(void)atomic_clear(&out_chan_disconnected);
+
+	err = connect_during_disconnection(ecred_chan_connect);
+
+	zassert_equal(err, -ENOTCONN, "The connect returned %d", err);
+	zassert_equal(atomic_get(&out_chan_disconnected), 0,
+		      "The channel was disconnected %ld times", atomic_get(&out_chan_disconnected));
+}
