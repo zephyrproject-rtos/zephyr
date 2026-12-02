@@ -5,24 +5,19 @@ common:
     - eeprom
 tests:
   drivers.eeprom.api:
-    # Tests overwrite EEPROM content, only run on select boards
-    platform_allow:
+    # Tests overwrite EEPROM content, require a fixture to be set in order not to corrupt EEPROM
+    # contents on MCU targets.
+    platform_type:
+      - mcu
+    harness_config:
+      fixture: eeprom
+  drivers.eeprom.api.simulation:
+    # Tests overwrite EEPROM content, limit fixture-less tests to simulated/emulated targets.
+    platform_type:
+      - qemu
+      - sim
+      - native
+    integration_platforms:
       - native_sim
       - native_sim/native/64
       - qemu_x86
-      - nucleo_l152re
-      - nucleo_l073rz
-      - sama7g54_ek
-      - sama7d65_curiosity
-    integration_platforms:
-      - qemu_x86
-  drivers.eeprom.api.w_at2x_emul:
-    # Tests overwrite EEPROM content, only run on select boards
-    extra_args:
-      - DTC_OVERLAY_FILE=at2x_emul.overlay
-      - EXTRA_CONF_FILE=at2x_emul.conf
-    platform_allow:
-      - native_sim
-      - native_sim/native/64
-    integration_platforms:
-      - native_sim
