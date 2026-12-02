@@ -8,7 +8,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/dlist.h>
 #include <ksched.h>
+#include <scheduler.h>
 #include <timeout_q.h>
+#include <wait_q.h>
 
 #include "cbmc_kernel_model.h"
 
@@ -100,6 +102,47 @@ void z_sched_ready_locked(struct k_thread *thread)
 
 	cbmc_km.ready[cbmc_km.readied] = thread;
 	cbmc_km.readied++;
+}
+
+void z_sched_wake_thread_locked(struct k_thread *thread)
+{
+	__CPROVER_assert(cbmc_km.irq_locked, "a thread is woken with the lock held");
+	__CPROVER_assert((thread->base.thread_state & (_THREAD_DEAD | _THREAD_ABORTING)) == 0U,
+			 "a woken thread is neither dead nor aborting");
+
+	if (thread->base.pended_on != NULL) {
+		unpend_thread_no_timeout(thread);
+	}
+	z_sched_ready_locked(thread);
+}
+
+/* The walk visits the threads in queue order and lets the callback unpend the one it visits. */
+int z_sched_waitq_walk(_wait_q_t *wait_q, _waitq_walk_cb_t walk_func,
+		       _waitq_post_walk_cb_t post_func, void *data)
+{
+	struct k_thread *thread;
+	struct k_thread *next;
+	int status = 0;
+
+	__CPROVER_assert(cbmc_km.irq_locked, "a wait queue is walked with the lock held");
+
+	_WAIT_Q_FOR_EACH_SAFE(wait_q, thread, next) {
+		status = walk_func(thread, data);
+		if (status != 0) {
+			break;
+		}
+	}
+
+	if (post_func != NULL) {
+		post_func(status, data);
+	}
+
+	return status;
+}
+
+k_tid_t z_impl_k_sched_current_thread_query(void)
+{
+	return _kernel.cpus[0].current;
 }
 
 bool z_thread_prio_set(struct k_thread *thread, int prio)
@@ -242,6 +285,7 @@ void cbmc_waitq_fill(_wait_q_t *wait_q, struct k_thread *const threads[], size_t
 	}
 
 	for (size_t i = 0; i < n; i++) {
+		threads[i]->base.thread_state &= ~(_THREAD_DEAD | _THREAD_ABORTING);
 		threads[i]->base.thread_state |= _THREAD_PENDING;
 		threads[i]->base.pended_on = wait_q;
 		sys_dlist_append(&wait_q->waitq, &threads[i]->base.qnode_dlist);
