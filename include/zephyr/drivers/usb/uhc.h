@@ -89,6 +89,8 @@ struct usb_device {
 	uint8_t actual_cfg;
 	/** Device address */
 	uint8_t addr;
+	/** HCD opaque per-device binding; 0 until the controller claims the device */
+	uint8_t slot_id;
 	/** Pointer to actual device configuration descriptor */
 	void *cfg_desc;
 	/** Pointers to device interfaces */
@@ -174,6 +176,8 @@ enum uhc_event_type {
 	UHC_EVT_DEV_CONNECTED_FS,
 	/** High speed device connected */
 	UHC_EVT_DEV_CONNECTED_HS,
+	/** SuperSpeed device connected */
+	UHC_EVT_DEV_CONNECTED_SS,
 	/** Device (peripheral) removed */
 	UHC_EVT_DEV_REMOVED,
 	/** Bus reset operation finished */
@@ -322,6 +326,28 @@ __subsystem struct uhc_driver_api {
 			  struct uhc_transfer *const xfer);
 	int (*ep_dequeue)(const struct device *dev,
 			  struct uhc_transfer *const xfer);
+	/**
+	 * Optional: allocate controller resources for @a udev.
+	 *
+	 * Root devices: called before @ref uhc_bus_reset. Hub-tier children:
+	 * called after hub port reset (no root bus reset). NULL is success.
+	 */
+	int (*device_alloc)(const struct device *dev, struct usb_device *udev);
+	/**
+	 * Optional: perform controller-managed USB addressing.
+	 *
+	 * On success writes the wire address to @a assigned_addr. NULL returns
+	 * @c -ENOTSUP so the host stack uses Chapter 9 SET_ADDRESS.
+	 */
+	int (*device_address)(const struct device *dev, struct usb_device *udev,
+			      uint8_t *assigned_addr);
+	/**
+	 * Optional: release controller resources for @a udev (disconnect).
+	 *
+	 * No-op success when no private state exists. Must be safe to call
+	 * repeatedly.
+	 */
+	int (*device_free)(const struct device *dev, struct usb_device *udev);
 };
 /**
  * @endcond
@@ -612,6 +638,53 @@ int uhc_disable(const struct device *dev);
  */
 int uhc_shutdown(const struct device *dev);
 
+/**
+ * @brief Optional: allocate HCD resources for @a udev.
+ *
+ * Controller-private allocation state, including :c:member:`usb_device.slot_id`,
+ * is owned by the HCD. The common layer does not track allocation success.
+ *
+ * @retval 0 Success, or hook not implemented (optional no-op without invoking
+ *         the HCD or taking the controller lock)
+ * @retval -EINVAL @a dev or @a udev is NULL
+ * @retval -EPERM Controller is not initialized (hook present only)
+ * @retval negative errno HCD allocation failure
+ */
+int uhc_device_alloc(const struct device *dev, struct usb_device *udev);
+/**
+ * @brief Optional: controller-managed USB device addressing.
+ *
+ * When implemented, the HCD assigns or reports the wire address in
+ * @a assigned_addr. When the hook is unset, :c:func:`uhc_device_address`
+ * returns @c -ENOTSUP without taking the controller lock. The host stack
+ * decides whether to use Chapter 9 SET_ADDRESS; this UHC layer does not
+ * perform SET_ADDRESS.
+ *
+ * @param dev UHC controller device
+ * @param udev USB device whose address is assigned
+ * @param assigned_addr Output USB address (1–127) on success only
+ *
+ * @retval 0 Address assigned; @a assigned_addr is valid
+ * @retval -EINVAL @a dev, @a udev, or @a assigned_addr is NULL
+ * @retval -ENOTSUP Hook not implemented (use CH9 SET_ADDRESS; lock not taken)
+ * @retval -EPERM Controller is not initialized (hook present)
+ * @retval negative errno HCD failure (no silent CH9 fallback)
+ *
+ * @note @a assigned_addr is valid only when this function returns @c 0.
+ *       On non-zero return, callers must not rely on @a assigned_addr.
+ */
+int uhc_device_address(const struct device *dev, struct usb_device *udev, uint8_t *assigned_addr);
+/**
+ * @brief Release HCD resources for @a udev on disconnect.
+ *
+ * When the optional hook is implemented, the HCD must tolerate repeated calls.
+ *
+ * @retval 0 Success, hook not implemented, or controller uninitialized (hook
+ *         skipped to permit teardown after controller shutdown)
+ * @retval -EINVAL @a dev or @a udev is NULL
+ * @retval negative errno HCD teardown failure
+ */
+int uhc_device_free(const struct device *dev, struct usb_device *udev);
 /**
  * @brief Get USB host controller capabilities
  *

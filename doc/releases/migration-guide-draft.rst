@@ -1240,6 +1240,13 @@ WiFi
   :kconfig:option:`CONFIG_WIFI_MGMT_PMKSA_IMPORT` disabled returns ``-ENOTSUP``.
   (:github:`115470`)
 
+USB
+===
+
+* :c:struct:`usb_device` gained :c:member:`usb_device.slot_id`, an opaque per-device
+  host-controller binding written only by the HCD (initialize to @c 0 until the
+  controller claims the device).
+
 Other subsystems
 ****************
 
