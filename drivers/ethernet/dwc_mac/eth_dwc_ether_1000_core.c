@@ -731,7 +731,8 @@ int dwmac_probe(const struct device *dev)
 	memset(p->tx_descs, 0, NB_TX_DESCS * sizeof(struct dwmac_dma_desc));
 	memset(p->rx_descs, 0, NB_RX_DESCS * sizeof(struct dwmac_dma_desc));
 
-	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_REG_READ(DWMAC_DMAOMR) |
+	/* fetch the next frame while the current one is still being transmitted */
+	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_DMAOMR_OSF |
 			(DWMAC_DMA_TX_SF ? DWMAC_DMAOMR_TSF
 					 : FIELD_PREP(DWMAC_DMAOMR_TTC, DWMAC_DMA_TTC_VAL)) |
 			(DWMAC_DMA_RX_SF ? DWMAC_DMAOMR_RSF
