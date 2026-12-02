@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 
+config HEXAGON_EVENT_SAVE_CALLEE_REGS
+	bool
+	default y if DEBUG_COREDUMP || EXTRA_EXCEPTION_INFO
+	help
+	  Save r16-r27 in the event frame of fault events, for the coredump
+	  and the fault register dump.
+
 config TEST_EXTRA_STACK_SIZE
 	default 2048
 
