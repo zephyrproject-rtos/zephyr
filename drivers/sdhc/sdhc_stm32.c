@@ -1806,6 +1806,8 @@ static void sdhc_stm32_init_props(const struct device *dev)
 	props->host_caps.vol_180_support = sdhc_config->support_1_8_v;
 	props->host_caps.bus_8_bit_support = (sdhc_config->bus_width == SDHC_BUS_WIDTH8BIT);
 	props->bus_4_bit_support = (sdhc_config->bus_width == SDHC_BUS_WIDTH4BIT);
+	/* High speed mode (50 MHz) only when the board allows that bus clock */
+	props->host_caps.high_spd_support = (sdhc_config->max_freq >= MHZ(50));
 }
 
 static int sdhc_stm32_get_host_props(const struct device *dev, struct sdhc_host_props *props)
