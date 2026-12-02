@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Packet decoding for single-stepping */
+/* Packet decoding for breakpoints and single-stepping */
 
 #include <zephyr/kernel.h>
 #include <zephyr/debug/gdbstub.h>
@@ -73,6 +73,24 @@ uint32_t hexagon_gdb_trap0_insn(uint8_t imm)
 {
 	return OP_TRAP | FIELD_PREP(PARSE_MASK, PARSE_PKT_END) |
 	       FIELD_PREP(GENMASK(12, 8), imm >> 3) | FIELD_PREP(GENMASK(4, 2), imm);
+}
+
+uint32_t hexagon_gdb_packet_start(uint32_t addr)
+{
+	uint32_t start = addr;
+
+	for (size_t i = 1; i < HEXAGON_GDB_MAX_PACKET_WORDS; i++) {
+		uint32_t prev = start - sizeof(uint32_t);
+
+		/* The previous word ends a packet, or is part of this one. */
+		if (!hexagon_gdb_is_text(prev) || insn_ends_packet(*(volatile uint32_t *)prev)) {
+			break;
+		}
+
+		start = prev;
+	}
+
+	return start;
 }
 
 size_t hexagon_gdb_packet_read(uint32_t pc, uint32_t words[HEXAGON_GDB_MAX_PACKET_WORDS])
