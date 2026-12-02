@@ -1,4 +1,5 @@
 # Copyright 2022 NXP
+# Copyright (c) 2026 Renesas Electronics Corporation
 # SPDX-License-Identifier: Apache-2.0
 
 tests:
@@ -82,6 +83,25 @@ tests:
     extra_args: DTC_OVERLAY_FILE="boards/realtek_bee_core_wdt.overlay"
     extra_configs:
       - CONFIG_TEST_WDT_SETUP_FLAGS=0
+  drivers.watchdog.reset_none.renesas_ra_iwdt:
+    filter: dt_compat_enabled("renesas,ra-iwdt")
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="boards/renesas_ra_iwdt.overlay"
+      - EXTRA_CONF_FILE="boards/renesas_ra_iwdt.conf"
+    platform_allow:
+      - aik_ra8d1
+      - cpkcor_ra8d1b
+      - ek_ra8d1
+      - ek_ra8m1
+      - fpb_ra8e1
+      - mck_ra8t1
+      - ek_ra8d2/r7ka8d2kflcac/cm85
+      - ek_ra8m2/r7ka8m2jflcac/cm85
+      - ek_ra8p1/r7ka8p1kflcac/cm85
+      - ek_ra8t2/r7ka8t2lflcac/cm85
+      - mck_ra8t2/r7ka8t2lflcac/cm85
+    integration_platforms:
+      - ek_ra8m1
   drivers.watchdog.reset_none.ti_mspm0:
     platform_allow:
       - lp_mspm0g3507/mspm0g3507
