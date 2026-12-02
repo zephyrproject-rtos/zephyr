@@ -12,6 +12,8 @@
 #include <event_context.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/fatal.h>
+#include <zephyr/arch/exception.h>
+#include <zephyr/debug/symtab.h>
 #include <kswap.h>
 #include <hexagon_vm.h>
 #include <hexagon_fatal.h>
@@ -188,6 +190,35 @@ static void z_hexagon_dump_esf(const struct arch_esf *esf)
 		esf->pc, esf->event_info[1], esf->event_info[2], esf->event_info[3]);
 }
 
+static bool z_hexagon_print_trace_address(void *arg, unsigned long addr)
+{
+	int *i = arg;
+
+	if (IS_ENABLED(CONFIG_SYMTAB)) {
+		uint32_t offset = 0;
+		const char *name = symtab_find_symbol_name(addr, &offset);
+
+		EXCEPTION_DUMP("     %d: pc: 0x%08lx [%s+0x%x]", (*i)++, addr, name, offset);
+	} else {
+		EXCEPTION_DUMP("     %d: pc: 0x%08lx", (*i)++, addr);
+	}
+
+	return true;
+}
+
+static void z_hexagon_unwind_stack(const struct arch_esf *esf)
+{
+	int i = 0;
+
+	if (!IS_ENABLED(CONFIG_EXCEPTION_STACK_TRACE)) {
+		return;
+	}
+
+	EXCEPTION_DUMP("call trace:");
+	arch_stack_walk(z_hexagon_print_trace_address, &i, _current, esf);
+	EXCEPTION_DUMP("");
+}
+
 /*
  * Unlike the trap-based ARCH_EXCEPT() of other arches, ours is a plain
  * noreturn call, so the compiler drops whatever code follows k_panic()
@@ -223,6 +254,7 @@ FUNC_NORETURN void z_hexagon_fatal_error(unsigned int reason)
 	esf.pc = esf.r31_lr - 4;
 	esf.r30_fp = frame[0];
 	esf.r29_sp = (uint32_t)(uintptr_t)&frame[2];
+	z_hexagon_unwind_stack(&esf);
 	z_fatal_error(reason, &esf);
 
 	z_hexagon_fatal_error_return(reason);
@@ -236,6 +268,7 @@ FUNC_NORETURN void z_hexagon_fatal_error_ctx(unsigned int reason,
 
 	z_hexagon_esf_from_ctx(&esf, event_type, ctx);
 	z_hexagon_dump_esf(&esf);
+	z_hexagon_unwind_stack(&esf);
 	z_fatal_error(reason, &esf);
 
 	z_hexagon_fatal_error_return(reason);
