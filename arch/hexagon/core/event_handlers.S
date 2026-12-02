@@ -20,6 +20,7 @@
 #include <zephyr/toolchain.h>
 #include <zephyr/linker/sections.h>
 #include <hexagon_vm.h>
+#include <irq.h>
 
 /* Event context structure offsets */
 #define EVENT_CTX_R0_R1     0x00
@@ -46,7 +47,7 @@
 #define EVENT_CTX_GBADVA    0x74
 /* EVENT_EXIT reuses the GOSP slot after the handler returns. */
 #define EVENT_CTX_SCRATCH   EVENT_CTX_GOSP
-#ifdef CONFIG_DEBUG_COREDUMP
+#ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
 #define EVENT_CTX_R16_R17   0x78
 #define EVENT_CTX_R18_R19   0x80
 #define EVENT_CTX_R20_R21   0x88
@@ -160,10 +161,10 @@ GDATA(_kernel)
 	/* Save r28 (caller-saved, not part of r0-r15 register pairs) */
 	memw(r29+#EVENT_CTX_R28) = r28
 
-#ifdef CONFIG_DEBUG_COREDUMP
-.if \event_num <= 3
+#ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
+.if \event_num <= HEXAGON_EVENT_DEBUG
 	/*
-	 * The coredump wants r16-r27 too. C handlers preserve them, so
+	 * For the coredump or fault dump. C handlers preserve them, so
 	 * EVENT_EXIT has nothing to restore.
 	 */
 	{

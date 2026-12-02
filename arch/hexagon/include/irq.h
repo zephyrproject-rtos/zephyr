@@ -7,8 +7,10 @@
 #ifndef ZEPHYR_ARCH_HEXAGON_INCLUDE_IRQ_H_
 #define ZEPHYR_ARCH_HEXAGON_INCLUDE_IRQ_H_
 
+#ifndef _ASMLANGUAGE
 #include <zephyr/irq.h>
 #include <zephyr/sw_isr_table.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {

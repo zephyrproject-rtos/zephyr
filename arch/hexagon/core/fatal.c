@@ -142,7 +142,7 @@ static void z_hexagon_esf_from_ctx(struct arch_esf *esf,
 	esf->r13 = ctx->r12_r13[1];
 	esf->r14 = ctx->r14_r15[0];
 	esf->r15 = ctx->r14_r15[1];
-#ifdef CONFIG_DEBUG_COREDUMP
+#ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
 	/* Only fault events have r16-r27 in the frame. */
 	if (event_type <= HEXAGON_EVENT_DEBUG) {
 		esf->r16 = ctx->r16_r27[0];
@@ -184,6 +184,14 @@ static void z_hexagon_dump_esf(const struct arch_esf *esf)
 		esf->r8, esf->r9, esf->r10, esf->r11);
 	LOG_ERR("r12: 0x%08x r13: 0x%08x r14: 0x%08x r15: 0x%08x",
 		esf->r12, esf->r13, esf->r14, esf->r15);
+	if (IS_ENABLED(CONFIG_EXTRA_EXCEPTION_INFO) && (esf->event_type <= HEXAGON_EVENT_DEBUG)) {
+		LOG_ERR("r16: 0x%08x r17: 0x%08x r18: 0x%08x r19: 0x%08x",
+			esf->r16, esf->r17, esf->r18, esf->r19);
+		LOG_ERR("r20: 0x%08x r21: 0x%08x r22: 0x%08x r23: 0x%08x",
+			esf->r20, esf->r21, esf->r22, esf->r23);
+		LOG_ERR("r24: 0x%08x r25: 0x%08x r26: 0x%08x r27: 0x%08x",
+			esf->r24, esf->r25, esf->r26, esf->r27);
+	}
 	LOG_ERR("r28: 0x%08x sp: 0x%08x fp: 0x%08x lr: 0x%08x",
 		esf->r28, esf->r29_sp, esf->r30_fp, esf->r31_lr);
 	LOG_ERR(" pc: 0x%08x gsr: 0x%08x gosp: 0x%08x gbadva: 0x%08x",
