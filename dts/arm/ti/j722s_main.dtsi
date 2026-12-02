@@ -7,7 +7,6 @@
 
 #include <mem.h>
 #include <freq.h>
-#include <zephyr/dt-bindings/interrupt-controller/ti-vim.h>
 
 / {
 	#address-cells = <1>;
@@ -172,8 +171,6 @@
 		compatible = "ns16550";
 		reg = <0x02800000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 210 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -182,8 +179,6 @@
 		compatible = "ns16550";
 		reg = <0x02810000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 211 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -192,8 +187,6 @@
 		compatible = "ns16550";
 		reg = <0x02820000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 212 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -202,8 +195,6 @@
 		compatible = "ns16550";
 		reg = <0x02830000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 213 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -212,8 +203,6 @@
 		compatible = "ns16550";
 		reg = <0x02840000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 214 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -222,8 +211,6 @@
 		compatible = "ns16550";
 		reg = <0x02850000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 215 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -232,8 +219,6 @@
 		compatible = "ns16550";
 		reg = <0x02860000 0x100>;
 		clock-frequency = <48000000>;
-		interrupts = <0 216 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		reg-shift = <2>;
 		status = "disabled";
 	};
@@ -241,8 +226,6 @@
 	main_i2c0: i2c@20000000 {
 		compatible = "ti,omap-i2c";
 		reg = <0x20000000 0x100>;
-		interrupts = <0 193 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		clock-frequency = <100000>;
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -252,8 +235,6 @@
 	main_i2c1: i2c@20010000 {
 		compatible = "ti,omap-i2c";
 		reg = <0x20010000 0x100>;
-		interrupts = <0 194 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		clock-frequency = <100000>;
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -263,8 +244,6 @@
 	main_i2c2: i2c@20020000 {
 		compatible = "ti,omap-i2c";
 		reg = <0x20020000 0x100>;
-		interrupts = <0 195 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		clock-frequency = <100000>;
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -274,8 +253,6 @@
 	main_i2c3: i2c@20030000 {
 		compatible = "ti,omap-i2c";
 		reg = <0x20030000 0x100>;
-		interrupts = <0 196 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&vim>;
 		clock-frequency = <100000>;
 		#address-cells = <1>;
 		#size-cells = <0>;
