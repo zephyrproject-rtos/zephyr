@@ -878,6 +878,7 @@ static int sdhc_stm32_rw_blocks(struct sdhc_command *cmd, const struct device *d
 	if (IS_ENABLED(CONFIG_SDHC_STM32_DMA_MODE)) {
 		sys_cache_data_flush_range(data->data, data->blocks * data->block_size);
 
+		k_sem_reset(&dev_data->device_sync_sem);
 		ret = sdhc_stm32_rw_blocks_dma(cmd, instance, data->data, data->blocks, dev_data,
 					       is_write);
 	} else {
@@ -891,6 +892,9 @@ static int sdhc_stm32_rw_blocks(struct sdhc_command *cmd, const struct device *d
 			sdhc_stm32_abort_dma_transfer(instance, dev_data);
 			LOG_ERR("Timed out waiting for transfer completion");
 			return -ETIMEDOUT;
+		}
+		if (dev_data->error_code != SDMMC_ERROR_NONE) {
+			return -EIO;
 		}
 
 		if (!is_write) {
@@ -1152,7 +1156,7 @@ static int sdhc_stm32_find_scr(struct sdhc_command *cmd, SDMMC_TypeDef *instance
 
 void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev_data)
 {
-	uint32_t errorcode = __SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS);
+	uint32_t errorcode = instance->STA & SDMMC_DATA_ERROR_FLAGS;
 	bool data_end = __SDMMC_GET_FLAG(instance, SDMMC_FLAG_DATAEND) != 0U;
 
 	if ((errorcode == 0U) && !data_end) {
@@ -1202,7 +1206,18 @@ void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev
 	}
 
 	if (errorcode != 0U) {
-		dev_data->error_code |= errorcode;
+		if (errorcode & SDMMC_FLAG_DTIMEOUT) {
+			dev_data->error_code |= SDMMC_ERROR_DATA_TIMEOUT;
+		}
+		if (errorcode & SDMMC_FLAG_DCRCFAIL) {
+			dev_data->error_code |= SDMMC_ERROR_DATA_CRC_FAIL;
+		}
+		if (errorcode & SDMMC_FLAG_RXOVERR) {
+			dev_data->error_code |= SDMMC_ERROR_RX_OVERRUN;
+		}
+		if (errorcode & SDMMC_FLAG_TXUNDERR) {
+			dev_data->error_code |= SDMMC_ERROR_TX_UNDERRUN;
+		}
 		LOG_ERR("DMA transfer error: 0x%x", dev_data->error_code);
 	} else {
 		LOG_DBG("DMA transfer completed");
@@ -1475,6 +1490,7 @@ static int sdhc_stm32_rw_extended(const struct device *dev, struct sdhc_command 
 		}
 
 		sys_cache_data_flush_range(dev_data->sdio_dma_buf, dev_data->total_transfer_bytes);
+		k_sem_reset(&dev_data->device_sync_sem);
 		res = sdhc_stm32_sdio_rw_extended_dma(cmd, instance, is_block_mode, dev_data,
 						      direction);
 
@@ -1490,6 +1506,10 @@ static int sdhc_stm32_rw_extended(const struct device *dev, struct sdhc_command 
 			sdhc_stm32_abort_dma_transfer(instance, dev_data);
 			k_free(dev_data->sdio_dma_buf);
 			return -ETIMEDOUT;
+		}
+		if (dev_data->error_code != SDMMC_ERROR_NONE) {
+			k_free(dev_data->sdio_dma_buf);
+			return -EIO;
 		}
 
 		if (direction == SDIO_IO_READ) {
@@ -1820,47 +1840,19 @@ static int sdhc_stm32_reset(const struct device *dev)
 	return 0;
 }
 
-static void sdhc_stm32_clear_icr_flags(SDMMC_TypeDef *instance)
-{
-	uint32_t icr_clear_flag = 0;
-	uint32_t sta = instance->STA;
-
-	if ((sta & SDMMC_STA_DCRCFAIL) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_DCRCFAILC;
-	}
-
-	if ((sta & SDMMC_STA_DTIMEOUT) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_DTIMEOUTC;
-	}
-
-	if ((sta & SDMMC_STA_TXUNDERR) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_TXUNDERRC;
-	}
-
-	if ((sta & SDMMC_STA_RXOVERR) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_RXOVERRC;
-	}
-
-	if (icr_clear_flag != 0U) {
-		LOG_ERR("SDMMC interrupt err flag raised: 0x%08X", icr_clear_flag);
-		instance->ICR = icr_clear_flag;
-	}
-}
-
 void sdhc_stm32_event_isr(const struct device *dev)
 {
 	struct sdhc_stm32_data *data = dev->data;
 	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
+	uint32_t pending = instance->STA;
 
-	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DATAEND | SDMMC_FLAG_DCRCFAIL |
-						       SDMMC_FLAG_DTIMEOUT | SDMMC_FLAG_RXOVERR |
-						       SDMMC_FLAG_TXUNDERR)) {
+	/* Stop the transfer and record the errors before their flags are cleared,
+	 * then wake up the waiting request.
+	 */
+	sdhc_stm32_irq_handler(instance, data);
+	if (pending & (SDMMC_FLAG_DATAEND | SDMMC_DATA_ERROR_FLAGS)) {
 		k_sem_give(&data->device_sync_sem);
 	}
-
-	sdhc_stm32_clear_icr_flags(instance);
-
-	sdhc_stm32_irq_handler(instance, data);
 
 	if (data->error_code != SDMMC_ERROR_NONE) {
 		LOG_ERR("Error Interrupt");
