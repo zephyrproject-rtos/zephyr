@@ -21,6 +21,9 @@ LOG_MODULE_REGISTER(adc_mspm0);
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
+#ifdef CONFIG_ADC_MSPM0_ADC12_EVENT
+#include <zephyr/drivers/misc/mspm0_event/mspm0_event.h>
+#endif
 
 #define ADC_CONTEXT_USES_KERNEL_TIMER
 #include "adc_context.h"
@@ -152,6 +155,7 @@ struct adc_mspm0_regs {
 /* ctl1 bits */
 #define ADC12_CTL1_TRIGSRC              BIT(0)
 #define ADC12_CTL1_TRIGSRC_VAL_SOFTWARE 0U
+#define ADC12_CTL1_TRIGSRC_VAL_EVENT    ADC12_CTL1_TRIGSRC
 #define ADC12_CTL1_SC                   BIT(8)
 #define ADC12_CTL1_CONSEQ               GENMASK(17, 16)
 #define ADC12_CTL1_CONSEQ_VAL_SEQUENCE  FIELD_PREP(ADC12_CTL1_CONSEQ, 1)
@@ -272,7 +276,26 @@ struct adc_mspm0_cfg {
 	const uint8_t max_result;
 	const uint8_t num_channels;
 	bool auto_pwdn;
+#ifdef CONFIG_ADC_MSPM0_ADC12_EVENT
+	uint8_t event_sub;
+	uint8_t event_pub;
+	uint32_t event_pub_events;
+#endif
 };
+
+#ifdef CONFIG_ADC_MSPM0_ADC12_EVENT
+static inline bool adc_mspm0_event_triggered(const struct adc_mspm0_cfg *config)
+{
+	return config->event_sub != MSPM0_EVENT_CHAN_NONE;
+}
+#else
+static inline bool adc_mspm0_event_triggered(const struct adc_mspm0_cfg *config)
+{
+	ARG_UNUSED(config);
+
+	return false;
+}
+#endif /* CONFIG_ADC_MSPM0_ADC12_EVENT */
 
 static inline uint16_t adc_mspm0_get_mem_result(struct adc_mspm0_regs *regs, uint8_t idx)
 {
@@ -353,7 +376,10 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	regs->cpu_int.iclr |= memresifg;
 	regs->cpu_int.imask |= memresifg;
 	regs->ctl0 |= ADC12_CTL0_ENC;
-	regs->ctl1 |= ADC12_CTL1_SC;
+	/* With an event trigger the conversion starts on the published event instead */
+	if (!adc_mspm0_event_triggered(config)) {
+		regs->ctl1 |= ADC12_CTL1_SC;
+	}
 }
 
 static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repeat)
@@ -546,6 +572,8 @@ static int adc_mspm0_config_sequence(const struct device *dev, const struct adc_
 	uint32_t stime;
 	uint8_t mem_ctl_count = 0;
 	uint8_t ch;
+	uint8_t trigger = adc_mspm0_event_triggered(config) ? ADC12_CTL1_TRIGSRC_VAL_EVENT
+							    : ADC12_CTL1_TRIGSRC_VAL_SOFTWARE;
 
 	switch (seq->resolution) {
 	case ADC_MSPM0_RESOLUTION_14:
@@ -635,8 +663,7 @@ static int adc_mspm0_config_sequence(const struct device *dev, const struct adc_
 
 	regs->ctl1 =
 		(regs->ctl1 & ~(ADC12_CTL1_SAMPMODE | ADC12_CTL1_CONSEQ | ADC12_CTL1_TRIGSRC)) |
-		ADC12_CTL1_CONSEQ_VAL_SEQUENCE | ADC12_CTL1_SAMPMODE_VAL_AUTO |
-		ADC12_CTL1_TRIGSRC_VAL_SOFTWARE;
+		ADC12_CTL1_CONSEQ_VAL_SEQUENCE | ADC12_CTL1_SAMPMODE_VAL_AUTO | trigger;
 
 	regs->ctl2 = (regs->ctl2 &
 		      ~(ADC12_CTL2_ENDADD | ADC12_CTL2_STARTADD | ADC12_CTL2_RES | ADC12_CTL2_DF)) |
@@ -725,6 +752,22 @@ static int adc_mspm0_read_async(const struct device *dev, const struct adc_seque
 }
 #endif
 
+#ifdef CONFIG_ADC_MSPM0_ADC12_EVENT
+static void adc_mspm0_event_init(const struct adc_mspm0_cfg *config)
+{
+	struct adc_mspm0_regs *regs = config->regs;
+
+	if (config->event_sub != MSPM0_EVENT_CHAN_NONE) {
+		mspm0_event_subscribe((mem_addr_t)&regs->fsub_0, config->event_sub);
+	}
+
+	if (config->event_pub != MSPM0_EVENT_CHAN_NONE) {
+		regs->gen_event.imask = config->event_pub_events;
+		mspm0_event_publish((mem_addr_t)&regs->fpub_1, config->event_pub);
+	}
+}
+#endif /* CONFIG_ADC_MSPM0_ADC12_EVENT */
+
 static int adc_mspm0_init(const struct device *dev)
 {
 	struct adc_mspm0_data *data = dev->data;
@@ -775,6 +818,10 @@ static int adc_mspm0_init(const struct device *dev)
 	for (int i = 0; i < config->num_channels; i++) {
 		data->channel_cfg[i].configured = false;
 	}
+#ifdef CONFIG_ADC_MSPM0_ADC12_EVENT
+	adc_mspm0_event_init(config);
+#endif
+
 	config->irq_cfg_func();
 
 	adc_context_unlock_unconditionally(&data->ctx);
@@ -842,6 +889,10 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 		.max_result = DT_INST_PROP(index, max_result_reg),                                 \
 		.num_channels = DT_INST_PROP(index, ti_num_channels),                              \
 		.auto_pwdn = DT_INST_PROP_OR(index, auto_powerdown, false),                        \
+		IF_ENABLED(CONFIG_ADC_MSPM0_ADC12_EVENT,                                           \
+		(.event_sub = MSPM0_EVENT_DT_INST_SUB(index, 0),                                   \
+		 .event_pub = MSPM0_EVENT_DT_INST_PUB(index, 0),                                   \
+		 .event_pub_events = MSPM0_EVENT_DT_INST_PUB_EVENTS(index, 0),))                   \
 		COND_CODE_1(DT_INST_NODE_HAS_PROP(index, vref),					   \
 		(.vref_config = DEVICE_DT_GET(DT_PHANDLE(DT_DRV_INST(index), vref)),),		   \
 		(.vref_config = NULL)) };							   \
