@@ -91,8 +91,8 @@ static struct net_in6_addr prefix_addr(uint16_t subnet)
 }
 
 /* Receive an RA of the router with one RIO, without a VLAN tag if the tag is 0 */
-static void recv_rio(uint16_t tag, uint8_t router, const struct net_in6_addr *prefix,
-		     uint8_t prefix_len, uint32_t lifetime)
+static void recv_rio_prf(uint16_t tag, uint8_t router, const struct net_in6_addr *prefix,
+			 uint8_t prefix_len, uint8_t prf, uint32_t lifetime)
 {
 	struct net_in6_addr src = router_addr(router);
 	uint8_t frame[MAX_FRAME] = { 0 };
@@ -136,6 +136,7 @@ static void recv_rio(uint16_t tag, uint8_t router, const struct net_in6_addr *pr
 	rio[0] = NET_ICMPV6_ND_OPT_ROUTE;
 	rio[1] = RIO_LEN / 8U;
 	rio[2] = prefix_len;
+	rio[3] = prf << 3;
 	sys_put_be32(lifetime, &rio[4]);
 	net_ipv6_addr_copy_raw(&rio[8], prefix->s6_addr);
 	len += RIO_LEN;
@@ -159,6 +160,12 @@ static void recv_rio(uint16_t tag, uint8_t router, const struct net_in6_addr *pr
 
 	/* There is no RX thread, the RA has been handled when this returns */
 	zassert_ok(net_recv_data(eth_iface, pkt), "Cannot receive frame");
+}
+
+static void recv_rio(uint16_t tag, uint8_t router, const struct net_in6_addr *prefix,
+		     uint8_t prefix_len, uint32_t lifetime)
+{
+	recv_rio_prf(tag, router, prefix, prefix_len, NET_ROUTE_PREFERENCE_MEDIUM, lifetime);
 }
 
 struct route_match {
@@ -286,6 +293,43 @@ ZTEST(route_ipv6_rio, test_withdraw_invalid_prefix_len)
 	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
 
 	recv_rio(0U, 1U, &prefix, 129U, 0U);
+	zexpect_true(has_route(eth_iface, &prefix, 48U, 1U), "Route removed");
+}
+
+/* An RIO with the reserved preference is ignored, RFC 4191 section 2.3 */
+ZTEST(route_ipv6_rio, test_reserved_preference)
+{
+	struct net_in6_addr prefix = prefix_addr(1U);
+	struct net_in6_addr router = router_addr(3U);
+
+	recv_rio_prf(0U, 3U, &prefix, 48U, NET_ROUTE_PREFERENCE_RESERVED, RIO_LIFETIME);
+	zexpect_false(has_route(eth_iface, &prefix, 48U, 3U), "Route added");
+
+	/* The rest of the RA is not ignored */
+	zexpect_not_null(net_if_ipv6_router_lookup(eth_iface, &router), "Router not added");
+}
+
+/* The preference of the route does not change, so a higher one replaces it */
+ZTEST(route_ipv6_rio, test_reserved_preference_refresh)
+{
+	struct net_in6_addr prefix = prefix_addr(1U);
+
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
+	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
+
+	recv_rio_prf(0U, 1U, &prefix, 48U, NET_ROUTE_PREFERENCE_RESERVED, RIO_LIFETIME);
+	recv_rio_prf(0U, 2U, &prefix, 48U, NET_ROUTE_PREFERENCE_HIGH, RIO_LIFETIME);
+	zexpect_true(has_route(eth_iface, &prefix, 48U, 2U), "Route not replaced");
+}
+
+ZTEST(route_ipv6_rio, test_reserved_preference_withdraw)
+{
+	struct net_in6_addr prefix = prefix_addr(1U);
+
+	recv_rio(0U, 1U, &prefix, 48U, RIO_LIFETIME);
+	zassert_true(has_route(eth_iface, &prefix, 48U, 1U), "Route not added");
+
+	recv_rio_prf(0U, 1U, &prefix, 48U, NET_ROUTE_PREFERENCE_RESERVED, 0U);
 	zexpect_true(has_route(eth_iface, &prefix, 48U, 1U), "Route removed");
 }
 
