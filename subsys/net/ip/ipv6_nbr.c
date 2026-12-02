@@ -3148,6 +3148,12 @@ static inline bool handle_ra_route_info(struct net_pkt *pkt, uint8_t len,
 		return false;
 	}
 
+	/* RFC 4191 ch 2.3, the option is ignored */
+	if (preference == NET_ROUTE_PREFERENCE_RESERVED) {
+		NET_DBG("Reserved preference, route info option ignored");
+		return true;
+	}
+
 	if (route_lifetime == 0) {
 		/* RFC 4191 ch 3.1, the route is located by the prefix, the
 		 * prefix length and the next hop router.
