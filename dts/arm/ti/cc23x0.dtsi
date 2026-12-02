@@ -60,14 +60,14 @@
 		wdt0: watchdog@40001000 {
 			compatible = "ti,cc23x0-wdt";
 			reg = <0x40001000 0x310>;
-			status = "disabled";
+			status = "okay";
 		};
 
 		rtc0: rtc@40002000 {
 			compatible = "ti,cc23x0-rtc";
 			reg = <0x40002000 0x64>;
 			interrupts = <3 0>;
-			status = "disabled";
+			status = "okay";
 		};
 
 		pinctrl: pinctrl@40003000 {
@@ -106,7 +106,7 @@
 			gpio-controller;
 			#gpio-cells = <2>;	/* Pin (ID), and flags */
 			ngpios = <26>;		/* Only [DIO0, DIO25] are available */
-			status = "disabled";
+			status = "okay";
 		};
 
 		dma: dma@40026000 {
@@ -115,7 +115,7 @@
 			interrupts = <8 0>;
 			#dma-cells = <2>;
 			zephyr,pm-device-runtime-auto;
-			status = "disabled";
+			status = "okay";
 		};
 
 		spi0: spi@40030000 {
@@ -273,7 +273,7 @@
 			interrupts = <9 0>;
 			dmas = <&dma 4 3>, <&dma 5 4>;
 			dma-names = "cha", "chb";
-			status = "disabled";
+			status = "okay";
 		};
 	};
 
