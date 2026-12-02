@@ -283,8 +283,12 @@ static int i2c_rza2m_riic_clear_flags(const struct device *dev, uint32_t flags)
 /* Issue a stop condition, steps [7] to [9] of HWUM Figures 23.6, 23.10 and 23.14: STOP = 0,
  * SP = 1, wait for STOP = 1, then NACKF = 0 and STOP = 0. NACKF is cleared only after STOP
  * (23.5.3 step (7), caution).
+ *
+ * @p dummy_read is the "NACKF = 0? No" branch of a controller read: after a NACK of the address
+ * the RIIC is in receive mode with RDRF = 1, and it issues the stop only once RIICnDRR is read
+ * (23.5.4 step (7)). The read also clears RDRF, so the next transfer does not see a stale flag.
  */
-static int i2c_rza2m_riic_finish(const struct device *dev)
+static int i2c_rza2m_riic_issue_stop(const struct device *dev, bool dummy_read)
 {
 	int ret;
 	int clear_ret;
@@ -295,6 +299,10 @@ static int i2c_rza2m_riic_finish(const struct device *dev)
 	}
 
 	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_SP);
+	if (dummy_read) {
+		/* The value is not data: the address was not acknowledged */
+		(void)i2c_rza2m_riic_read(dev, RIIC_DRR);
+	}
 
 	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE, false);
 
@@ -382,6 +390,12 @@ static int i2c_rza2m_riic_transfer_msg(const struct device *dev, struct i2c_msg 
 		 * (HWUM Figures 23.10 and 23.14, step [3]: RDRF = 1, then NACKF = 0)
 		 */
 		if (i2c_rza2m_riic_wait_for_state_or_nack(dev, RIIC_IER_RIE) != 0) {
+			if ((i2c_rza2m_riic_read(dev, RIIC_SR2) & RIIC_SR2_NACKF) != 0U) {
+				/* NACK branch of Figures 23.10 and 23.14. The transfer has already
+				 * failed, so the result of the stop is not needed.
+				 */
+				(void)i2c_rza2m_riic_issue_stop(dev, true);
+			}
 			return -EIO;
 		}
 
@@ -500,8 +514,8 @@ static int i2c_rza2m_riic_start_and_set_addr(const struct device *dev, struct i2
 	}
 
 	if (ret != 0) {
-		/* The transfer has already failed; finish() only releases the bus */
-		(void)i2c_rza2m_riic_finish(dev);
+		/* The transfer has already failed; the stop only releases the bus */
+		(void)i2c_rza2m_riic_issue_stop(dev, false);
 		return -EIO;
 	}
 
@@ -518,16 +532,20 @@ static int i2c_rza2m_riic_handle_msg(const struct device *dev, struct i2c_msg *m
 	if ((msg->len != 0U) || ((msg->flags & I2C_MSG_RESTART) != 0U)) {
 		ret = i2c_rza2m_riic_transfer_msg(dev, msg);
 		if (ret != 0) {
-			/* On a NACK the HWUM asks for a STOP (23.5.3 step (3)). The transfer has
-			 * already failed, so the result of finish() is not needed.
+			/* On a NACK the HWUM asks for a STOP (23.5.3 step (3)). Skip it when the
+			 * read path has already issued it: SP is set only while MST = 1, and the
+			 * stop clears MST (23.3.2, SP bit; 23.5.3 step (6)). The transfer has
+			 * already failed, so the result of the stop is not needed.
 			 */
-			(void)i2c_rza2m_riic_finish(dev);
+			if ((i2c_rza2m_riic_read(dev, RIIC_CR2) & RIIC_CR2_MST) != 0U) {
+				(void)i2c_rza2m_riic_issue_stop(dev, false);
+			}
 			return ret;
 		}
 	}
 
 	if ((msg->flags & I2C_MSG_STOP) == I2C_MSG_STOP) {
-		ret = i2c_rza2m_riic_finish(dev);
+		ret = i2c_rza2m_riic_issue_stop(dev, false);
 		if (ret != 0) {
 			return ret;
 		}
@@ -873,7 +891,7 @@ static void i2c_rza2m_riic_isr(const struct device *dev)
 
 /* The flag of each level-triggered source is cleared in its ISR (HWUM 23.4, cautions 3 to 8)
  * with clear_flags(): no read-modify-write of RIICnSR2, so a flag that rises during the clear is
- * kept. NACKF rises on the same ninth SCL clock as TEND and must survive until finish() has seen
+ * kept. NACKF rises on the same ninth SCL clock as TEND and must survive until issue_stop() sees
  * STOP (23.5.3 step (7), caution). clear_flags() also reads the flag back, bounded by
  * RIIC_REG_WRITE_TIMEOUT_US, before the ISR returns (23.4, caution 1). If the clear does not
  * complete, nothing more can be done in the ISR: the level interrupt is raised again.
@@ -901,7 +919,7 @@ static void i2c_rza2m_riic_isr_naki(const struct device *dev)
 	i2c_rza2m_riic_isr(dev);
 
 	/* Mask the source instead of clearing NACKF: clearing NACKF before STOP restarts the
-	 * suspended transfer (HWUM 23.5.3 step (7), caution). finish() clears NACKF after STOP.
+	 * suspended transfer (HWUM 23.5.3 step (7), caution). issue_stop() clears NACKF after STOP.
 	 * Masking is allowed by HWUM 23.4: "Clear or mask the each flag during interrupt handling".
 	 */
 	i2c_rza2m_riic_clear_set_bit(dev, RIIC_IER, RIIC_IER_NAKIE, 0);
