@@ -124,6 +124,12 @@
 	status = "okay";
 };
 
+&spi1 {
+	pinctrl-0 = <&spi1_sck_pg3 &spi1_miso_pc11 &spi1_mosi_pb2>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &rtc {
 	clocks = <&rcc STM32_CLOCK(APB3, 23)>,
 		 <&rcc STM32_SRC_LSE RTC_SEL(1)>;
