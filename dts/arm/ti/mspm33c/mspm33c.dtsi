@@ -57,6 +57,11 @@
 		memcfg = <&memcfg>;
 	};
 
+	fcc: frequency-clock-counter {
+		compatible = "ti,mspm0-fcc";
+		status = "disabled";
+	};
+
 	clocks: clocks {
 		hfclk: hfclk {
 			compatible = "ti,mspm0-clk";

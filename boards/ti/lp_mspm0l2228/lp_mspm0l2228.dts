@@ -9,6 +9,7 @@
 
 #include <ti/mspm0/l/mspm0l2228.dtsi>
 #include <zephyr/dt-bindings/auxdisplay/ti-mspm0-lcd.h>
+#include <zephyr/dt-bindings/clock-monitor/mspm0-fcc.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
@@ -25,6 +26,7 @@
 		rtc = &rtc;
 		sw0 = &btn0;
 		sw1 = &btn1;
+		clock-meter = &fcc;
 	};
 
 	chosen {
@@ -243,4 +245,9 @@ auxdisplay_0: &lcd0 {
 	pinctrl-0 = <&i2c0_scl_pa1 &i2c0_sda_pa0>;
 	pinctrl-names = "default";
 	status = "disabled";
+};
+
+&fcc {
+	ti,target-clock = <MSPM0_FCC_TARGET_MCLK>;
+	status = "okay";
 };
