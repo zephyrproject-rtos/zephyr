@@ -853,6 +853,7 @@ ZTEST(semaphore_1cpu, test_sem_take_timeout_isr)
  * @see k_sem_take()
  * @verifies ZEP-SRS-5-14
  * @verifies ZEP-SRS-5-22
+ * @verifies ZEP-SRS-5-24
  */
 ZTEST_USER(semaphore, test_sem_take_multiple)
 {
@@ -1024,6 +1025,7 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
  * @verifies ZEP-SRS-5-3
  * @verifies ZEP-SRS-5-4
  * @verifies ZEP-SRS-5-19
+ * @verifies ZEP-SRS-5-23
  */
 ZTEST_USER(semaphore, test_k_sem_correct_count_limit)
 {

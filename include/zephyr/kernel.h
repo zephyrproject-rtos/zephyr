@@ -4286,6 +4286,7 @@ struct k_sem {
  * @satisfies ZEP-SRS-5-4
  * @satisfies ZEP-SRS-5-5
  * @satisfies ZEP-SRS-5-18
+ * @satisfies ZEP-SRS-5-23
  */
 __syscall int k_sem_init(struct k_sem *sem, unsigned int initial_count,
 			  unsigned int limit);
@@ -4313,6 +4314,7 @@ __syscall int k_sem_init(struct k_sem *sem, unsigned int initial_count,
  * @satisfies ZEP-SRS-5-9
  * @satisfies ZEP-SRS-5-10
  * @satisfies ZEP-SRS-5-11
+ * @satisfies ZEP-SRS-5-24
  */
 __syscall int k_sem_take(struct k_sem *sem, k_timeout_t timeout);
 
@@ -4332,6 +4334,8 @@ __syscall int k_sem_take(struct k_sem *sem, k_timeout_t timeout);
  * @satisfies ZEP-SRS-5-14
  * @satisfies ZEP-SRS-5-19
  * @satisfies ZEP-SRS-5-22
+ * @satisfies ZEP-SRS-5-23
+ * @satisfies ZEP-SRS-5-24
  */
 __syscall void k_sem_give(struct k_sem *sem);
 
