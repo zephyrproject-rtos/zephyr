@@ -169,6 +169,37 @@ static int mpipe_src_negotiate(struct mpipe_src *src)
 	return 0;
 }
 
+/* Start the pool of the source, then let the elements downstream start theirs */
+static int mpipe_src_start_pools(struct mpipe_src *src)
+{
+	struct mpipe_dispatch pool_event = {.type = MPIPE_DISPATCH_BUFFER_POOL};
+	uint8_t id = src->element.object.id;
+	int ret;
+
+	/* A source cannot stream without a pool to take its buffers from */
+	ret = (src->pool != NULL) ? mpipe_buffer_pool_configure(src->pool, &src->src_pad.caps)
+				  : -EINVAL;
+	if (ret != 0) {
+		LOG_ERR("Element %u: failed to configure the buffer pool (%d)", id, ret);
+		return ret;
+	}
+
+	ret = mpipe_buffer_pool_start(src->pool);
+	if (ret != 0) {
+		LOG_ERR("Element %u: failed to start the buffer pool (%d)", id, ret);
+		return ret;
+	}
+
+	/* The source starts first: a pool it adopted is started when its owner gets the event */
+	ret = mpipe_pad_send_event(src->src_pad.peer, &pool_event);
+	if (ret != 0) {
+		LOG_ERR("Element %u: a buffer pool downstream failed to start (%d)", id, ret);
+		(void)mpipe_buffer_pool_stop(src->pool);
+	}
+
+	return ret;
+}
+
 int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change transition)
 {
 	struct mpipe_src *src = (struct mpipe_src *)self;
@@ -192,10 +223,8 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 			return neg_ret;
 		}
 
-		/* A source cannot stream without a pool to take its buffers from */
-		pool_ret = (src->pool != NULL)
-				   ? mpipe_buffer_pool_configure(src->pool, &src->src_pad.caps)
-				   : -EINVAL;
+		/* The pool query settled every pool: start them */
+		pool_ret = mpipe_src_start_pools(src);
 		if (pool_ret != 0) {
 			struct mpipe_message msg = {
 				.origin = self,
@@ -204,24 +233,6 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 				.code = pool_ret,
 			};
 
-			LOG_ERR("Element %u: failed to configure the buffer pool (%d)",
-				self->object.id, pool_ret);
-			(void)mpipe_message_post(&msg);
-			return pool_ret;
-		}
-
-		/* Start buffer pool */
-		pool_ret = mpipe_buffer_pool_start(src->pool);
-		if (pool_ret != 0) {
-			struct mpipe_message msg = {
-				.origin = self,
-				.type = MPIPE_MESSAGE_ERROR,
-				.domain = MPIPE_ERROR_BUFFER_POOL,
-				.code = pool_ret,
-			};
-
-			LOG_ERR("Element %u: failed to start the buffer pool (%d)", self->object.id,
-				pool_ret);
 			(void)mpipe_message_post(&msg);
 			return pool_ret;
 		}

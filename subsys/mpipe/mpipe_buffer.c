@@ -73,7 +73,6 @@ int mpipe_buffer_move_to_pool(struct mpipe_buffer_pool *pool, struct net_buf *bu
 	const struct mpipe_buffer_meta *bm;
 	struct mpipe_buffer_meta *cm;
 	struct net_buf *copy = NULL;
-	int ret;
 
 	__ASSERT_NO_MSG(pool != NULL);
 	__ASSERT_NO_MSG(buf != NULL);
@@ -87,18 +86,10 @@ int mpipe_buffer_move_to_pool(struct mpipe_buffer_pool *pool, struct net_buf *bu
 
 	*out = NULL;
 
+	/* The owner starts its pool on the pool event, before any buffer flows */
 	if (!pool->started) {
-		/*
-		 * Nothing upstream adopted the pool, so what upstream asked of it
-		 * does not apply: its owner is the only one holding its buffers.
-		 */
-		pool->config.min_buffers = MAX(pool->req_config.min_buffers, 1U);
-
-		ret = mpipe_buffer_pool_start(pool);
-		if (ret != 0) {
-			net_buf_unref(buf);
-			return ret;
-		}
+		net_buf_unref(buf);
+		return -EPERM;
 	}
 
 	if (pool->acquire_buffer == NULL || pool->acquire_buffer(pool, &copy) != 0 ||
@@ -190,6 +181,24 @@ int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool)
 	}
 
 	return ret;
+}
+
+int mpipe_buffer_pool_start_unadopted(struct mpipe_buffer_pool *pool)
+{
+	__ASSERT_NO_MSG(pool != NULL);
+
+	/* Whoever adopted the pool started it, with the demands it collected */
+	if (pool->started) {
+		return 0;
+	}
+
+	/*
+	 * Nothing upstream adopted the pool, so what upstream asked of it does
+	 * not apply: its owner is the only one holding its buffers.
+	 */
+	pool->config.min_buffers = MAX(pool->req_config.min_buffers, 1U);
+
+	return mpipe_buffer_pool_start(pool);
 }
 
 int mpipe_buffer_pool_stop(struct mpipe_buffer_pool *pool)

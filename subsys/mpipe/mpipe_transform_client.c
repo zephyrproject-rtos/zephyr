@@ -118,7 +118,18 @@ static int mpipe_transform_client_event_fn(struct mpipe_pad *pad, struct mpipe_d
 {
 	struct mpipe_transform_client *transform_client =
 		(struct mpipe_transform_client *)pad->object.container;
+	struct mpipe_buffer_pool *in_pool = transform_client->transform.in_pool;
 	int ret;
+
+	/* The event comes from upstream: an element there that adopted the pool started it */
+	if (event->type == MPIPE_DISPATCH_BUFFER_POOL && in_pool != NULL) {
+		ret = mpipe_buffer_pool_start_unadopted(in_pool);
+		if (ret != 0) {
+			LOG_ERR("Element %u: failed to start the input pool (%d)",
+				transform_client->transform.element.object.id, ret);
+			return ret;
+		}
+	}
 
 	/* The server flushes first, so its last buffer precedes the event downstream */
 	if (event->type == MPIPE_DISPATCH_EOS) {

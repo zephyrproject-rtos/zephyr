@@ -12,6 +12,7 @@
 #include <zephyr/mpipe/mpipe_element.h>
 #include <zephyr/mpipe/mpipe_pad.h>
 #include <zephyr/mpipe/mpipe_object.h>
+#include <zephyr/mpipe/mpipe_transform.h>
 #include <zephyr/mpipe/base/mpipe_queue.h>
 
 #define QUEUE_ID 1
@@ -280,5 +281,100 @@ ZTEST_F(test_queue, test_a_proposed_pool_passes_through_with_the_demand)
 	zassert_equal(query.pool_cfg.min_buffers, 4, "pool_cfg must mirror the pool");
 
 	queue_leave_paused(queue);
+	peer_pool = NULL;
+}
+
+/* An element that takes its buffers from the pool downstream offers, and offers it on */
+static int adopter_decide_buffer_pool(struct mpipe_transform *self, struct mpipe_dispatch *query)
+{
+	self->out_pool = query->pool;
+
+	return 0;
+}
+
+static int adopter_propose_buffer_pool(struct mpipe_transform *self, struct mpipe_dispatch *query)
+{
+	query->pool = self->out_pool;
+
+	return 0;
+}
+
+static uint8_t pool_starts;
+static uint8_t pool_buffers_at_start;
+static uint8_t peer_pool_events;
+
+static int counting_pool_start(struct mpipe_buffer_pool *pool)
+{
+	pool_starts++;
+	pool_buffers_at_start = pool->config.min_buffers;
+
+	return 0;
+}
+
+static int fake_peer_pool_event(struct mpipe_pad *pad, struct mpipe_dispatch *event)
+{
+	ARG_UNUSED(pad);
+
+	if (event->type == MPIPE_DISPATCH_BUFFER_POOL) {
+		peer_pool_events++;
+	}
+
+	return 0;
+}
+
+/*
+ * The pool query starts no pool. The element below the queue adopts the pool
+ * its downstream offers and offers it on, so the queue adds its demand after
+ * that element has decided: a pool started at that point would refuse it. The
+ * buffer pool event starts the pool afterwards, once, with the whole demand.
+ */
+ZTEST_F(test_queue, test_an_adopted_pool_starts_after_the_queue_demand)
+{
+	static struct mpipe_transform adopter;
+	struct mpipe_queue *queue = &fixture->queue;
+	struct mpipe_buffer_pool pool = {0};
+	struct mpipe_pad peer;
+	struct mpipe_structure caps;
+	struct mpipe_dispatch query = {.type = MPIPE_DISPATCH_BUFFER_POOL, .caps = &caps};
+	struct mpipe_dispatch event = {.type = MPIPE_DISPATCH_BUFFER_POOL};
+	const struct mpipe_buffer_pool_config req = {.size = 64, .min_buffers = 2};
+
+	mpipe_buffer_pool_init(&pool);
+	zassert_ok(mpipe_buffer_pool_set_req_config(&pool, &req));
+	pool.start = counting_pool_start;
+	peer_pool = &pool;
+	pool_starts = 0;
+	pool_buffers_at_start = 0;
+	peer_pool_events = 0;
+
+	zassert_ok(mpipe_transform_init(&adopter, QUEUE_ID + 1));
+	adopter.mode = MPIPE_TRANSFORM_MODE_NORMAL;
+	adopter.decide_buffer_pool = adopter_decide_buffer_pool;
+	adopter.propose_buffer_pool = adopter_propose_buffer_pool;
+
+	mpipe_pad_init(&peer, 0, MPIPE_PAD_SINK, MPIPE_PAD_ALWAYS);
+	peer.query_fn = fake_peer_pool_query;
+	peer.event_fn = fake_peer_pool_event;
+	mpipe_pad_link(&queue->transform.src_pad, &adopter.sink_pad);
+	mpipe_pad_link(&adopter.src_pad, &peer);
+
+	queue_enter_paused(queue, 2, MPIPE_BASE_QUEUE_LEAK_NONE);
+	zassert_ok(mpipe_pad_query(&queue->transform.sink_pad, &query), "pool query failed");
+
+	zassert_equal_ptr(query.pool, &pool, "the adopted pool must reach upstream");
+	zassert_false(pool.started, "the query started the pool");
+	zassert_equal(pool.config.min_buffers, 4, "2 required + 2 queued, got %u",
+		      pool.config.min_buffers);
+
+	zassert_ok(mpipe_pad_send_event(&queue->transform.sink_pad, &event), "pool event failed");
+
+	zassert_true(pool.started, "the event did not start the pool");
+	zassert_equal(pool_starts, 1, "the pool was started %u times", pool_starts);
+	zassert_equal(pool_buffers_at_start, 4, "the pool started with %u buffers",
+		      pool_buffers_at_start);
+	zassert_equal(peer_pool_events, 1, "the event did not go on downstream");
+
+	queue_leave_paused(queue);
+	zassert_ok(mpipe_buffer_pool_stop(&pool));
 	peer_pool = NULL;
 }

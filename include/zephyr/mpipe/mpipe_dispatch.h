@@ -38,9 +38,23 @@
  * | Type | As a query | As an event |
  * | :--- | :--- | :--- |
  * | CAPS | what do you accept, given this filter? | this is the format, apply it |
- * | BUFFER_POOL | what buffers do you need? | - |
+ * | BUFFER_POOL | what buffers do you need? | the pools are settled, start yours |
  * | EOS | - | the stream is over |
  * | FLUSH_START | - | the pipeline is stopping: free what you hold |
+ *
+ * The buffer pools are settled like the format, in two passes. The query
+ * collects what every element needs and starts nothing, because a pool that an
+ * element adopts and offers on upstream still receives demands until the query
+ * is back at the source. The source then sends MPIPE_DISPATCH_BUFFER_POOL as
+ * an event, and each element starts its pools when the event reaches it:
+ *
+ * - a transform or a parser starts its output pool, its own or one it adopted;
+ * - an element that offered a pool nobody adopted starts it for itself, see
+ *   mpipe_buffer_pool_start_unadopted();
+ * - every element forwards the event downstream, a tee to all its branches.
+ *
+ * A pool that fails to start fails the event, and with it the change of the
+ * pipeline from READY to PAUSED.
  *
  * A pipeline sends MPIPE_DISPATCH_FLUSH_START from the pad of its source when
  * it goes from PAUSED to READY, before it joins its thread. That thread may be
@@ -69,7 +83,7 @@ enum mpipe_dispatch_type {
 	MPIPE_DISPATCH_UNKNOWN = 0,     /**< Uninitialized dispatch */
 	MPIPE_DISPATCH_EOS,             /**< End of stream, an event */
 	MPIPE_DISPATCH_CAPS,            /**< Capability, a query or an event */
-	MPIPE_DISPATCH_BUFFER_POOL,     /**< Buffer pool, a query */
+	MPIPE_DISPATCH_BUFFER_POOL,     /**< Buffer pool, a query or an event */
 	MPIPE_DISPATCH_FLUSH_START,     /**< The pipeline is stopping, an event */
 	MPIPE_DISPATCH_END = UINT8_MAX, /**< Maximum dispatch type identifier */
 };

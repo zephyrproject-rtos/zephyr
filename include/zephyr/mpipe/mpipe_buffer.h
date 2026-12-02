@@ -50,6 +50,10 @@
  * owner is free to clamp or refuse it. Nobody writes another pool's config
  * fields directly, and whoever starts a pool is who stops it.
  *
+ * The query starts no pool. When it is back at the source, every pool has the
+ * demands of all the elements that hold its buffers, and the source sends the
+ * buffer pool event that starts them, see @ref mpipe_dispatch.
+ *
  * The two configs a pool carries, @c req_config and @c config, are what keep
  * one run's negotiated demands out of the next; see the fields below.
  *
@@ -222,18 +226,17 @@ struct net_buf *mpipe_buffer_view(struct net_buf *parent, uint32_t offset, uint3
  * belongs to @p pool, otherwise a buffer of @p pool holding a copy of the
  * payload and the PTS, with @p buf released.
  *
- * The pool is started if it is not: a pool nobody upstream adopted was not
- * started by anyone. It is then started for its own requirement, whatever the
- * elements upstream asked of it while it was proposed to them.
+ * The pool must be started: its owner does that on the buffer pool event, with
+ * mpipe_buffer_pool_start_unadopted().
  *
  * @param pool Pool the payload must live in.
  * @param buf Buffer to move, consumed on success and on failure.
  * @param[out] out The buffer holding the payload in @p pool.
  *
  * @retval 0 Success.
+ * @retval -EPERM @p pool is not started
  * @retval -ENOBUFS No buffer of @p pool could be acquired
  * @retval -EMSGSIZE The payload does not fit in a buffer of @p pool
- * @return Any negative errno the pool's start hook returns
  */
 int mpipe_buffer_move_to_pool(struct mpipe_buffer_pool *pool, struct net_buf *buf,
 			      struct net_buf **out);
@@ -308,6 +311,25 @@ int mpipe_buffer_pool_set_config(struct mpipe_buffer_pool *pool,
  * @return Any negative errno the hook returns; the pool is then not started
  */
 int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool);
+
+/**
+ * @brief Start a pool that its owner proposed upstream, if nobody adopted it
+ *
+ * For the owner of a proposed pool, on the buffer pool event. The event comes
+ * from upstream, so an element there that adopted the pool has started it,
+ * with the demands the pool collected, and the call changes nothing.
+ *
+ * A pool that is not started was adopted by nobody: behind a tee, for example,
+ * no pool travels up. Its owner alone holds its buffers, so it is started for
+ * its own requirement, whatever the elements upstream asked of it while it was
+ * proposed to them, and for one buffer at least.
+ *
+ * @param pool Pointer to the buffer pool to start
+ *
+ * @retval 0 Success.
+ * @return Any negative errno the hook returns; the pool is then not started
+ */
+int mpipe_buffer_pool_start_unadopted(struct mpipe_buffer_pool *pool);
 
 /**
  * @brief Stop a buffer pool

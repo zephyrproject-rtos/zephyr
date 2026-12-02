@@ -27,7 +27,8 @@
  * on the READY to PAUSED transition. It offers the capabilities it supports
  * downstream one at a time, keeps the first the whole chain accepts, reduces it
  * to a single format and announces it as an event; then it runs the buffer pool
- * query and configures and starts its pool. A derived source supplies the
+ * query, configures and starts its pool, and sends the buffer pool event that
+ * starts the pools of the elements downstream. A derived source supplies the
  * pieces - what it supports, what to do when a format is chosen, what buffers
  * it needs - and the base performs the walk.
  *

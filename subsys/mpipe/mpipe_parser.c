@@ -102,6 +102,22 @@ static int mpipe_parser_event(struct mpipe_pad *pad, struct mpipe_dispatch *even
 	case MPIPE_DISPATCH_EOS:
 	case MPIPE_DISPATCH_FLUSH_START:
 		return mpipe_pad_send_event_default(pad, event);
+	case MPIPE_DISPATCH_BUFFER_POOL:
+		/* Every demand has reached the pool by now, its own or an adopted one */
+		if (parser->out_pool != NULL) {
+			ret = mpipe_buffer_pool_start(parser->out_pool);
+			if (ret != 0) {
+				LOG_ERR("Element %u: failed to start the output pool (%d)",
+					parser->element.object.id, ret);
+				return ret;
+			}
+		}
+
+		if (parser->src_pad.peer == NULL) {
+			return -ENOTCONN;
+		}
+
+		return mpipe_pad_send_event(parser->src_pad.peer, event);
 	case MPIPE_DISPATCH_CAPS:
 		/* No capability means upstream could not fixate: announce the parser's own */
 		if (event->caps == NULL) {
@@ -160,18 +176,11 @@ static int mpipe_parser_query(struct mpipe_pad *pad, struct mpipe_dispatch *quer
 			}
 		}
 
-		/* Configure/start the output buffer pool */
+		/* Configure the output pool; the pool event starts it */
 		if (parser->out_pool != NULL && !parser->out_pool->started) {
 			ret = mpipe_buffer_pool_configure(parser->out_pool, &parser->src_pad.caps);
 			if (ret != 0) {
 				LOG_ERR("Element %u: failed to configure the output pool (%d)",
-					parser->element.object.id, ret);
-				return ret;
-			}
-
-			ret = mpipe_buffer_pool_start(parser->out_pool);
-			if (ret != 0) {
-				LOG_ERR("Element %u: failed to start the output pool (%d)",
 					parser->element.object.id, ret);
 				return ret;
 			}

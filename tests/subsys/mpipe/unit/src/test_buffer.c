@@ -139,6 +139,40 @@ ZTEST_F(mpipe_buffer_api, test_stop_resets_a_pool_that_never_started)
 	zassert_equal(fixture->pool.config.min_buffers, 2, "an unstarted pool kept the demand");
 }
 
+/*
+ * The owner of a pool that was proposed upstream starts it on the buffer pool
+ * event. A pool nobody adopted is still stopped then: the demands written into
+ * it while it was proposed are those of elements that hold no buffer of it.
+ */
+ZTEST_F(mpipe_buffer_api, test_an_unadopted_pool_starts_for_its_own_requirement)
+{
+	struct mpipe_buffer_pool_config negotiated = fixture->pool.config;
+
+	negotiated.min_buffers = 7;
+	zassert_ok(mpipe_buffer_pool_set_config(&fixture->pool, &negotiated), "set_config failed");
+
+	zassert_ok(mpipe_buffer_pool_start_unadopted(&fixture->pool));
+	zassert_true(fixture->pool.started, "the pool is not started");
+	zassert_equal(fixture->pool.config.min_buffers, 2, "the pool kept a demand of upstream");
+
+	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool), "stop failed");
+}
+
+/* A pool that an element upstream adopted is started already, with the demands it took */
+ZTEST_F(mpipe_buffer_api, test_an_adopted_pool_keeps_its_demands)
+{
+	struct mpipe_buffer_pool_config negotiated = fixture->pool.config;
+
+	negotiated.min_buffers = 7;
+	zassert_ok(mpipe_buffer_pool_set_config(&fixture->pool, &negotiated), "set_config failed");
+	zassert_ok(mpipe_buffer_pool_start(&fixture->pool), "the adopter could not start it");
+
+	zassert_ok(mpipe_buffer_pool_start_unadopted(&fixture->pool));
+	zassert_equal(fixture->pool.config.min_buffers, 7, "the demands were dropped");
+
+	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool), "stop failed");
+}
+
 /* A started pool cannot be reconfigured under the elements already using it */
 ZTEST_F(mpipe_buffer_api, test_a_started_pool_refuses_reconfiguration)
 {

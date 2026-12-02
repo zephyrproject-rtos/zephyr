@@ -210,6 +210,60 @@ ZTEST(test_tee, test_pool_query_merges_the_branches)
 		      "the count is not the largest of the branches");
 }
 
+static uint8_t pool_events_a;
+static uint8_t pool_events_b;
+
+static int pool_event_a(struct mpipe_pad *pad, struct mpipe_dispatch *event)
+{
+	ARG_UNUSED(pad);
+
+	if (event->type == MPIPE_DISPATCH_BUFFER_POOL) {
+		pool_events_a++;
+	}
+
+	/* A pool of this branch cannot be started */
+	return -ENOMEM;
+}
+
+static int pool_event_b(struct mpipe_pad *pad, struct mpipe_dispatch *event)
+{
+	ARG_UNUSED(pad);
+
+	if (event->type == MPIPE_DISPATCH_BUFFER_POOL) {
+		pool_events_b++;
+	}
+
+	return 0;
+}
+
+/*
+ * The buffer pool event starts the pools of every branch, so the tee sends it
+ * to each of them and reports the branch that failed.
+ */
+ZTEST(test_tee, test_pool_event_reaches_every_branch)
+{
+	static struct mpipe_tee tee;
+	static struct mpipe_sink sink_a;
+	static struct mpipe_sink sink_b;
+	struct mpipe_dispatch event = {.type = MPIPE_DISPATCH_BUFFER_POOL};
+
+	zassert_ok(mpipe_tee_init(&tee, TEE_ID));
+	zassert_ok(mpipe_sink_init(&sink_a, TEE_SINK_A_ID));
+	zassert_ok(mpipe_sink_init(&sink_b, TEE_SINK_B_ID));
+	sink_a.sink_pad.event_fn = pool_event_a;
+	sink_b.sink_pad.event_fn = pool_event_b;
+	pool_events_a = 0;
+	pool_events_b = 0;
+
+	zassert_ok(mpipe_element_link(&tee.element, &sink_a.element, NULL));
+	zassert_ok(mpipe_element_link(&tee.element, &sink_b.element, NULL));
+
+	zassert_equal(mpipe_pad_send_event(&tee.sink_pad, &event), -ENOMEM,
+		      "the failure of a branch was not reported");
+	zassert_equal(pool_events_a, 1, "the first branch got %u events", pool_events_a);
+	zassert_equal(pool_events_b, 1, "the second branch got %u events", pool_events_b);
+}
+
 static void tee_width_caps(struct mpipe_app_sink *sink, uint32_t width)
 {
 	struct mpipe_structure caps;

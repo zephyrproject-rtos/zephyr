@@ -268,7 +268,7 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 			}
 		}
 
-		/* Configure/start the output buffer pool */
+		/* Configure the output pool; the pool event starts it, see below */
 		if (self->mode == MPIPE_TRANSFORM_MODE_NORMAL) {
 			if (self->out_pool == NULL) {
 				LOG_ERR("Element %u: no output buffer pool",
@@ -279,13 +279,6 @@ static int mpipe_transform_query(struct mpipe_pad *pad, struct mpipe_dispatch *q
 			ret = mpipe_buffer_pool_configure(self->out_pool, &self->src_pad.caps);
 			if (ret != 0) {
 				LOG_ERR("Element %u: failed to configure the output pool (%d)",
-					self->element.object.id, ret);
-				return ret;
-			}
-
-			ret = mpipe_buffer_pool_start(self->out_pool);
-			if (ret != 0) {
-				LOG_ERR("Element %u: failed to start the output pool (%d)",
 					self->element.object.id, ret);
 				return ret;
 			}
@@ -344,6 +337,28 @@ static int mpipe_transform_event(struct mpipe_pad *pad, struct mpipe_dispatch *e
 		return mpipe_pad_send_event_default(pad, event);
 	case MPIPE_DISPATCH_FLUSH_START:
 		return mpipe_pad_send_event_default(pad, event);
+	case MPIPE_DISPATCH_BUFFER_POOL: {
+		struct mpipe_transform *self = (struct mpipe_transform *)pad->object.container;
+
+		/*
+		 * Not in the query: an adopted pool goes on upstream, and the
+		 * elements there add their demand to it until the query is over.
+		 */
+		if (self->mode == MPIPE_TRANSFORM_MODE_NORMAL && self->out_pool != NULL) {
+			ret = mpipe_buffer_pool_start(self->out_pool);
+			if (ret != 0) {
+				LOG_ERR("Element %u: failed to start the output pool (%d)",
+					self->element.object.id, ret);
+				return ret;
+			}
+		}
+
+		if (self->src_pad.peer == NULL) {
+			return -ENOTCONN;
+		}
+
+		return mpipe_pad_send_event(self->src_pad.peer, event);
+	}
 	case MPIPE_DISPATCH_CAPS:
 		LOG_DBG("MPIPE_DISPATCH_CAPS");
 		struct mpipe_transform *transform = (struct mpipe_transform *)pad->object.container;

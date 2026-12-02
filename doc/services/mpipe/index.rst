@@ -348,8 +348,9 @@ that, immediately after the format is fixed and in the same transition:
    :align: center
    :caption: Buffer pool negotiation.
    :alt: Sequence diagram showing a buffer pool query traveling downstream to
-       the sink, the sink proposing a pool or a config, and each element
-       deciding and starting its own pool as the proposals come back upstream.
+       the sink, the sink proposing a pool or a config, each element deciding
+       as the proposals come back upstream, and a buffer pool event that then
+       travels downstream and starts the pools.
 
    %%{init: {'themeVariables': {'fontSize': '18px'}, 'sequence': {'actorFontSize': 18, 'messageFontSize': 18, 'noteFontSize': 18}}}%%
    sequenceDiagram
@@ -373,13 +374,28 @@ that, immediately after the format is fixed and in the same transition:
      ti ->> to: forwarded downstream first
      to ->> si: buffer pool query
      si -->> to: propose_buffer_pool()
-     to ->> to: decide_buffer_pool(), start out_pool
+     to ->> to: decide_buffer_pool()
      ti -->> so: propose_buffer_pool()
      so ->> so: decide_buffer_pool(), start pool
+     so ->> ti: buffer pool event
+     to ->> to: start out_pool
+     to ->> si: buffer pool event
 
 The query travels down to the sink and proposals are written on the way back up,
 so an element always has its downstream's proposal in hand before it decides
 anything.
+
+The query starts no pool. An element that adopts the pool its downstream offers
+may offer that same pool on upstream, and the elements there, a queue for example,
+add what they hold to it. A pool has all its demands only when the query is back at
+the source. The source then starts its pool and sends a buffer pool event
+downstream, and each element starts its pools when the event reaches it. A pool
+that cannot be started fails the transition to ``PAUSED``.
+
+An element that offered a pool finds it started when an element upstream adopted
+it. When nobody did, behind a tee for example, the element starts the pool for its
+own use with :c:func:`mpipe_buffer_pool_start_unadopted` and copies its input into
+it, see :c:func:`mpipe_buffer_move_to_pool`.
 
 A transform's two sides are settled independently: ``decide_buffer_pool`` uses
 what its downstream proposed to settle the **output** pool, while

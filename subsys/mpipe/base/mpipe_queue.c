@@ -206,6 +206,13 @@ static int mpipe_queue_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatc
 		}
 
 		return mpipe_pad_send_event(queue->transform.src_pad.peer, event);
+	case MPIPE_DISPATCH_BUFFER_POOL:
+		/* The queue has no pool to start: it holds the buffers of others */
+		if (queue->transform.src_pad.peer == NULL) {
+			return -ENOTCONN;
+		}
+
+		return mpipe_pad_send_event(queue->transform.src_pad.peer, event);
 	case MPIPE_DISPATCH_CAPS: {
 		struct mpipe_structure *caps = event->caps;
 		struct mpipe_pad *peer = queue->transform.src_pad.peer;
