@@ -7,8 +7,11 @@ project(l2cap_sig)
 
 target_sources(app PRIVATE src/main.c)
 target_include_directories(app PRIVATE ${ZEPHYR_BASE}/subsys/bluetooth)
-target_link_options(app PUBLIC
-  -Wl,--wrap=bt_work_submit
-  -Wl,--wrap=bt_work_schedule
-  -Wl,--wrap=bt_work_reschedule
+set_property(SOURCE ${ZEPHYR_BASE}/subsys/bluetooth/host/hci_core.c
+  DIRECTORY ${ZEPHYR_BASE}/subsys/bluetooth/host
+  APPEND PROPERTY COMPILE_DEFINITIONS
+  bt_hci_cmd_send_sync=real_bt_hci_cmd_send_sync
+  bt_work_submit=real_bt_work_submit
+  bt_work_schedule=real_bt_work_schedule
+  bt_work_reschedule=real_bt_work_reschedule
 )

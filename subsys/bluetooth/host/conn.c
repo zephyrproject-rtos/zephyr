@@ -3794,6 +3794,12 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec)
 		return 0;
 	}
 
+	/* An existing BR pairing must not see the settings of a new request. */
+	if (IS_ENABLED(CONFIG_BT_CLASSIC) && bt_conn_is_br(conn) &&
+	    atomic_test_bit(conn->flags, BT_CONN_BR_PAIRING)) {
+		return -EBUSY;
+	}
+
 	prev_sec_level = conn->required_sec_level;
 	prev_force_pair = atomic_test_bit(conn->flags, BT_CONN_FORCE_PAIR);
 
