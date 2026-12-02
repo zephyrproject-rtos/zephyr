@@ -80,6 +80,7 @@ struct udc_mcux_data {
 	uint32_t ep_dequeue;
 	struct k_condvar dequeue_cond;
 	bool setup_received;
+	bool vbus_present;
 	uint8_t setup[8];
 	uint8_t controller_id; /* 0xFF is invalid value */
 };
@@ -445,6 +446,51 @@ static void udc_mcux_thread_handler(void *arg1, void *arg2, void *arg3)
 	}
 }
 
+static int udc_mcux_update_vbus(const struct device *dev, bool present)
+{
+	struct udc_mcux_data *priv = udc_get_private(dev);
+	int ret;
+
+	if (priv->vbus_present == present) {
+		return 0;
+	}
+
+	ret = udc_submit_event(dev, present ? UDC_EVT_VBUS_READY : UDC_EVT_VBUS_REMOVED, 0);
+	if (ret != 0) {
+		LOG_ERR("Failed to submit VBUS event: %d", ret);
+		return ret;
+	}
+
+	priv->vbus_present = present;
+	return 0;
+}
+
+static int udc_mcux_sample_vbus(const struct device *dev, uintptr_t base)
+{
+#if (defined USB_DEVICE_CONFIG_DETACH_ENABLE) && (USB_DEVICE_CONFIG_DETACH_ENABLE > 0U)
+	const struct udc_mcux_config *config = dev->config;
+	struct udc_mcux_data *priv = udc_get_private(dev);
+	usb_status_t status;
+	int ret;
+
+	/* Sample before enabling the IRQ; a pending change is deduplicated by the callback. */
+	ret = udc_mcux_update_vbus(dev, (((USBHS_Type *)base)->OTGSC &
+					 USBHS_OTGSC_BSV_MASK) != 0U);
+	if (ret != 0) {
+		status = config->mcux_if->deviceDeinit(priv->mcux_device.controllerHandle);
+		if (status != kStatus_USB_Success) {
+			LOG_ERR("Failed to deinitialize USB controller");
+		}
+		return ret;
+	}
+#else
+	ARG_UNUSED(dev);
+	ARG_UNUSED(base);
+#endif
+
+	return 0;
+}
+
 /* NXP MCUX controller driver notify transfers/status through this interface */
 usb_status_t USB_DeviceNotificationTrigger(void *handle, void *msg)
 {
@@ -480,10 +526,14 @@ usb_status_t USB_DeviceNotificationTrigger(void *handle, void *msg)
 	case kUSB_DeviceNotifyLPMSleep:
 		break;
 	case kUSB_DeviceNotifyDetach:
-		udc_submit_event(dev, UDC_EVT_VBUS_REMOVED, 0);
+		if (udc_mcux_update_vbus(dev, false) != 0) {
+			mcux_status = kStatus_USB_Error;
+		}
 		break;
 	case kUSB_DeviceNotifyAttach:
-		udc_submit_event(dev, UDC_EVT_VBUS_READY, 0);
+		if (udc_mcux_update_vbus(dev, true) != 0) {
+			mcux_status = kStatus_USB_Error;
+		}
 		break;
 	case kUSB_DeviceNotifySOF:
 		udc_submit_sof_event(dev);
@@ -723,6 +773,7 @@ static int udc_mcux_init(const struct device *dev)
 	const usb_device_controller_interface_struct_t *mcux_if = config->mcux_if;
 	struct udc_mcux_data *priv = udc_get_private(dev);
 	usb_status_t status;
+	int ret;
 	uintptr_t base;
 
 	if (priv->controller_id == 0xFFu) {
@@ -730,6 +781,8 @@ static int udc_mcux_init(const struct device *dev)
 	}
 
 	base = (uintptr_t)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+	config->irq_disable_func(dev);
+	priv->vbus_present = false;
 
 #ifdef CONFIG_DT_HAS_NXP_USBPHY_ENABLED
 	if (config->phy_config != NULL) {
@@ -748,6 +801,11 @@ static int udc_mcux_init(const struct device *dev)
 		USBHS_Type *usbBase = (USBHS_Type *)base;
 
 		usbBase->PORTSC1 |= USBHS_PORTSC1_PFSC_MASK;
+	}
+
+	ret = udc_mcux_sample_vbus(dev, base);
+	if (ret != 0) {
+		return ret;
 	}
 
 	/* enable USB interrupt */
