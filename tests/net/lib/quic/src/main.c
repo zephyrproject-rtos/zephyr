@@ -13016,4 +13016,127 @@ ZTEST(net_socket_quic, test_592_peer_reset_stream_reads_as_error)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+/* Read exactly len bytes from a stream */
+static void recv_exactly(int fd, size_t len)
+{
+	uint8_t buf[32];
+	size_t total = 0;
+	int ret;
+
+	while (total < len) {
+		wait_for_revents(fd, ZSOCK_POLLIN, "the data");
+		ret = zsock_recv(fd, buf, MIN(sizeof(buf), len - total), 0);
+		zassert_true(ret > 0, "Failed to receive (%d)", -errno);
+		total += ret;
+	}
+}
+
+struct stream_lookup {
+	uint64_t id;
+	bool is_server;
+	struct quic_stream *stream;
+};
+
+static void stream_lookup_cb(struct quic_stream *stream, void *user_data)
+{
+	struct stream_lookup *lookup = user_data;
+
+	if (stream->id == lookup->id && stream->ep != NULL &&
+	    stream->ep->is_server == lookup->is_server) {
+		lookup->stream = stream;
+	}
+}
+
+/* The stream with the given id at the server or the client end */
+static struct quic_stream *find_stream(uint64_t id, bool is_server)
+{
+	struct stream_lookup lookup = {
+		.id = id,
+		.is_server = is_server,
+	};
+
+	quic_stream_foreach(stream_lookup_cb, &lookup);
+	zassert_not_null(lookup.stream, "Stream %" PRIu64 " not found", id);
+
+	return lookup.stream;
+}
+
+ZTEST(net_socket_quic, test_571_reset_stream_carries_final_size)
+{
+	/* Stream 0, error code 0x3f and a final size of one byte */
+	static const uint8_t short_reset[] = {
+		QUIC_FRAME_TYPE_RESET_STREAM, 0x00, 0x3f, 0x01,
+	};
+	struct reset_test_peers peers;
+	struct quic_peer_close close;
+	struct quic_stream *stream;
+	const uint8_t data[] = "a few more bytes";
+	uint64_t code = 0x10c;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54356", "127.0.0.1:19956");
+
+	ret = quic_test_send_all(peers.client_stream, data, sizeof(data));
+	zassert_ok(ret, "Failed to send on the client stream (%d)", ret);
+	recv_exactly(peers.server_stream, 1 + sizeof(data));
+
+	/* The server asks the client to stop sending. The client answers
+	 * with a RESET_STREAM that carries the code and, as the final size,
+	 * the number of bytes it sent on the stream.
+	 */
+	ret = zsock_setsockopt(peers.server_stream, ZSOCK_SOL_QUIC,
+			       ZSOCK_QUIC_SO_STOP_SENDING_CODE, &code, sizeof(code));
+	zassert_ok(ret, "Failed to set the STOP_SENDING code (%d)", -errno);
+
+	ret = zsock_shutdown(peers.server_stream, ZSOCK_SHUT_RD);
+	zassert_ok(ret, "Failed to shut the read half down (%d)", -errno);
+
+	wait_for_revents(peers.server_stream, ZSOCK_POLLIN | ZSOCK_POLLHUP, "the reset");
+
+	stream = find_stream(0, true);
+	zassert_equal(atomic_get(&stream->peer_reset_received), 1,
+		      "The server stream was not reset");
+	zassert_equal(stream->peer_reset_error_code, code,
+		      "RESET_STREAM with error code 0x%" PRIx64, stream->peer_reset_error_code);
+	zassert_equal(stream->peer_final_size, 1 + sizeof(data),
+		      "RESET_STREAM with final size %" PRIu64 ", expected %zu",
+		      stream->peer_final_size, 1 + sizeof(data));
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	reset_test_disconnect(&peers);
+
+	/* A RESET_STREAM with a final size below the data sent before it
+	 * closes the connection with FINAL_SIZE_ERROR, and not with the flow
+	 * control error that a final size is held to as well (RFC 9000
+	 * ch. 4.5). The client reads how the server closed.
+	 */
+	reset_test_connect(&peers, "127.0.0.1:54362", "127.0.0.1:19964");
+
+	ret = quic_test_send_all(peers.client_stream, data, sizeof(data));
+	zassert_ok(ret, "Failed to send on the client stream (%d)", ret);
+	recv_exactly(peers.server_stream, 1 + sizeof(data));
+
+	stream = find_stream(0, false);
+	zassert_not_null(stream->ep, "The client stream has no endpoint");
+	ret = quic_send_packet(stream->ep, QUIC_SECRET_LEVEL_APPLICATION, short_reset,
+			       sizeof(short_reset));
+	zassert_ok(ret, "Failed to send the RESET_STREAM (%d)", ret);
+
+	wait_for_peer_close(peers.client_sock, &close);
+	zassert_false(close.application, "Expected a transport close");
+	zassert_equal(close.error_code, QUIC_ERROR_FINAL_SIZE_ERROR,
+		      "Closed with error code 0x%" PRIx64, close.error_code);
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	reset_test_disconnect(&peers);
+}
+
 ZTEST_SUITE(net_socket_quic, NULL, setup, before, after, NULL);
