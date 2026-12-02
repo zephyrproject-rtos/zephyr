@@ -339,6 +339,13 @@
 			status = "disabled";
 		};
 
+		iwdt: iwdt@40202200 {
+			compatible = "renesas,ra-iwdt";
+			reg = <0x40202200 0xc>;
+			clocks = <&iwdtclk>;
+			status = "disabled";
+		};
+
 		faci: faci@40100000 {
 			compatible = "renesas,ra-faci";
 			reg = <0x40100000 0x20000>;

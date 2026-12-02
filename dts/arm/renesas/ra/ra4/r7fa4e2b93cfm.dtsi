@@ -201,6 +201,12 @@
 			#clock-cells = <0>;
 		};
 
+		iwdtclk: clock-iwdtclk {
+			compatible = "fixed-clock";
+			clock-frequency = <15000>;
+			#clock-cells = <0>;
+		};
+
 		subclk: clock-subclk {
 			compatible = "renesas,ra-cgc-subclk";
 			clock-frequency = <32768>;

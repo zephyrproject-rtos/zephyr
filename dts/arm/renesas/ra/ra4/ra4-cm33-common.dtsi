@@ -278,6 +278,13 @@
 			status = "disabled";
 		};
 
+		iwdt: iwdt@40083200 {
+			compatible = "renesas,ra-iwdt";
+			reg = <0x40083200 0x8>;
+			clocks = <&iwdtclk>;
+			status = "disabled";
+		};
+
 		usbfs: usbfs@40090000 {
 			compatible = "renesas,ra-usbfs";
 			reg = <0x40090000 0x2000>;
