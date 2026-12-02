@@ -36,3 +36,5 @@
 			   <ARDUINO_HEADER_R3_D15 0 &gpioa 15 0>;
 	};
 };
+
+arduino_spi: &spi1 {};

@@ -15,5 +15,6 @@ supported:
   - gpio
   - pwm
   - rtc
+  - spi
   - uart
   - watchdog
