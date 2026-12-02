@@ -512,6 +512,14 @@
 			status = "disabled";
 		};
 
+		touch: touch@20816000 {
+			compatible = "espressif,esp32-touch";
+			reg = <0x20816000 0x1000 0x20705000 0x1000>;
+			interrupts = <LP_TOUCH_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
 		coretemp: coretemp@20818000 {
 			compatible = "espressif,esp32-temp";
 			reg = <0x20818000 0x4>;
