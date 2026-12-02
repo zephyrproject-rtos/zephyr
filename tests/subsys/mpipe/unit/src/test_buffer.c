@@ -38,7 +38,6 @@ static void buffer_before(void *f)
 		.size = 1024,
 		.align = 4,
 		.min_buffers = 2,
-		.max_buffers = 8,
 	};
 
 	memset(fix, 0, sizeof(*fix));

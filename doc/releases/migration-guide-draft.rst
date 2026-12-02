@@ -1119,6 +1119,10 @@ Multimedia Pipeline
   :c:func:`mpipe_buffer_pool_adopt` and keep a pool of its own for the case where the count is
   refused. See :ref:`mpipe` for the whole contract.
 
+* The ``max_buffers`` member of :c:struct:`mpipe_buffer_pool_config` has been removed. Nothing
+  read it: a pool has the number of buffers given in ``min_buffers`` once it is started. Remove
+  the member from the initializers of buffer pool configurations.
+
 Shell
 =====
 

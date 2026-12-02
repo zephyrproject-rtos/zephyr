@@ -162,8 +162,8 @@ static int propose_a(struct mpipe_sink *self, struct mpipe_dispatch *query)
 {
 	ARG_UNUSED(self);
 
-	query->pool_cfg = (struct mpipe_buffer_pool_config){
-		.size = 64, .align = 16, .min_buffers = 3, .max_buffers = 8};
+	query->pool_cfg =
+		(struct mpipe_buffer_pool_config){.size = 64, .align = 16, .min_buffers = 3};
 
 	return 0;
 }
@@ -172,8 +172,8 @@ static int propose_b(struct mpipe_sink *self, struct mpipe_dispatch *query)
 {
 	ARG_UNUSED(self);
 
-	query->pool_cfg = (struct mpipe_buffer_pool_config){
-		.size = 128, .align = 0, .min_buffers = 2, .max_buffers = 6};
+	query->pool_cfg =
+		(struct mpipe_buffer_pool_config){.size = 128, .align = 0, .min_buffers = 2};
 
 	return 0;
 }

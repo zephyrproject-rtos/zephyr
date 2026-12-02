@@ -89,10 +89,8 @@ struct mpipe_buffer_pool_config {
 	uint32_t size;
 	/** Alignment of each buffer in bytes: a power of two, or 0 for no requirement */
 	uint16_t align;
-	/** Minimum number of buffers for the pool to work */
+	/** Number of buffers the pool has once it is started */
 	uint8_t min_buffers;
-	/** Maximum number of buffers in the pool */
-	uint8_t max_buffers;
 };
 
 struct mpipe_structure;

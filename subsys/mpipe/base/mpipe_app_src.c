@@ -292,7 +292,6 @@ int mpipe_app_src_init(struct mpipe_app_src *app_src, uint8_t id)
 	const struct mpipe_buffer_pool_config pool_req = {
 		.size = CONFIG_MPIPE_BASE_APP_SRC_BUF_SZ,
 		.min_buffers = 1,
-		.max_buffers = CONFIG_MPIPE_BASE_APP_SRC_POOL_NUM,
 	};
 
 	mpipe_buffer_pool_init(&app_src->pool);

@@ -100,7 +100,6 @@ int mpipe_pipeline_server_init(struct mpipe_pipeline_server *server, struct mpip
 	const struct mpipe_buffer_pool_config pool_req = {
 		.align = 1,
 		.min_buffers = 1,
-		.max_buffers = 1,
 	};
 
 	__ASSERT_NO_MSG(server != NULL);
