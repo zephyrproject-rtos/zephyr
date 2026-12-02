@@ -38,7 +38,6 @@ LOG_MODULE_REGISTER(swdp, CONFIG_DP_DRIVER_LOG_LEVEL);
 #define SWDP_DEFAULT_SWCLK_FREQUENCY	1000000U
 
 #define DELAY_FAST_CYCLES		2U
-#define DELAY_SLOW_CYCLES		3U
 
 struct sw_config {
 	struct gpio_dt_spec clk;

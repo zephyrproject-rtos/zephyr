@@ -8,6 +8,12 @@
 #include <zephyr/drivers/gpio.h>
 #include <soc.h>
 
+#if defined(CONFIG_SOC_SERIES_RP2350) && defined(CONFIG_RISCV)
+#define DELAY_SLOW_CYCLES 2U
+#else
+#define DELAY_SLOW_CYCLES 3U
+#endif
+
 static ALWAYS_INLINE void pin_delay_asm(uint32_t delay)
 {
 #if defined(CONFIG_CPU_CORTEX_M)
@@ -19,6 +25,16 @@ static ALWAYS_INLINE void pin_delay_asm(uint32_t delay)
 			:
 			: "cc"
 			);
+#elif defined(CONFIG_SOC_SERIES_RP2350) && defined(CONFIG_RISCV)
+	/* Keep the loop word-aligned with fixed-width instructions. */
+	__asm volatile (".balign 4\n"
+			".option push\n"
+			".option norvc\n"
+			".start_%=:\n"
+			"addi %0, %0, -1\n"
+			"bnez %0, .start_%=\n"
+			".option pop\n"
+			: "+r" (delay));
 #else
 #warning "Pin delay is not defined"
 #endif
