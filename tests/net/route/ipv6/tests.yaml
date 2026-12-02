@@ -6,9 +6,18 @@ common:
     - route
 tests:
   net.route.ipv6: {}
+  net.route.ipv6.tcp:
+    extra_configs:
+      - CONFIG_NET_TCP=y
+      - CONFIG_NET_SOCKETS=y
+      - CONFIG_NET_INTERFACE_NAME=y
+      # Exercise the dummy drivers even when both socket addresses are local.
+      - CONFIG_NET_IP_ADDR_CHECK=n
   net.route.ipv6.forwarding:
     extra_configs:
       - CONFIG_NET_IPV6_FORWARDING=y
+      - CONFIG_NET_IPV6_FRAGMENT=y
+      - CONFIG_NET_BUF_TX_COUNT=32
   net.route.ipv6.unknown_ll:
     extra_configs:
       - CONFIG_NET_L2_ETHERNET=y
