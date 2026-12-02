@@ -561,6 +561,10 @@ I2S
   USB Audio Class 2 samples. Overlays that reference the old labels must be updated.
   (:github:`118743`)
 
+* The :zephyr:board:`litex_vexriscv` I2S nodes are now ``i2s_rx0: i2s@e000a800`` and
+  ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
+  names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
+
 Interrupt Controllers
 =====================
 
