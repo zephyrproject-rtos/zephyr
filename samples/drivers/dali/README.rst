@@ -13,8 +13,8 @@ Building and Running
 
 The interface to the DALI bus is defined in the board's devicetree.
 
-The board's devicetree must have a ``dali0`` node that provides the
-access to the DALI bus. See the predefined overlays in
+The board's devicetree must have a ``dali`` alias that points to the node
+providing access to the DALI bus. See the predefined overlays in
 :zephyr_file:`samples/drivers/dali/boards` for examples.
 
 .. note:: For proper operation a DALI specific physical interface is required.
