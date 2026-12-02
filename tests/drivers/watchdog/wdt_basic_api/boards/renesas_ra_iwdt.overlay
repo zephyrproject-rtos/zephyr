@@ -1,0 +1,21 @@
+/*
+ * Copyright (c) 2026 Renesas Electronics Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Run the test against the RA Independent Watchdog (IWDT).
+ *
+ * The IWDT starts at reset in auto start mode, so its timeout is fixed in OFS0 (generated
+ * from the Kconfig options in renesas_ra_iwdt.conf) and install_timeout() values are not applied.
+ */
+
+/ {
+	aliases {
+		watchdog0 = &iwdt;
+	};
+};
+
+&iwdt {
+	status = "okay";
+};
