@@ -1,0 +1,107 @@
+# Copyright (c) 2026 Renesas Electronics Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Renesas RX PVD (Programmable Voltage Detection) Controller
+
+  The following example displays the minimum node layout:
+
+    pvd1: pvd@87019a58 {
+            compatible = "renesas,rx-pvd";
+            reg = <0x87019a58 0x04>;
+            channel = <1>;
+            status = "disabled";
+    };
+
+  Enabling the comparator controller node requires setting the minimum
+  default configuration of the comparator. This includes selecting the
+  positive and negative inputs.
+  Note: negative input of this controller is selected through specific
+  voltage threshold levels, and positive input is Vcc
+
+    &pvd1 {
+          pvd-action = "maskable-interrupt";
+          voltage_level = <308>;
+          pvd-trigger = "rising";
+          reset-negation-timing = <0>;
+          status = "okay";
+    };
+
+compatible: "renesas,rx-pvd"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  channel:
+    type: int
+    required: true
+
+  voltage-level:
+    required: true
+    type: int
+    description: |
+      Specifies the voltage detection level for each channel, as an integer
+      value that represents the voltage in hundredths of a volt.
+      Example:
+        - To set the voltage detection level to 3.86 V, specify '386'.
+        - To set the voltage detection level to 3.08 V, specify '308'.
+       Note:
+        - Do not set to a value that is prohibited in the HWM.
+      For specific voltage detection support levels of each RX MCU series,
+      please refer to the HWM.
+
+  noise-filter:
+    type: int
+    enum: [1, 2, 4, 8, 16]
+    default: 16
+    description: |
+      Select the LOCO divisor for the hardware digital debounce filter.
+      Larger divisors provide a longer debounce and take longer for the output to update.
+      Set to 1 to disable the filter (or if the filter is not supported).
+
+  pvd-trigger:
+    default: "falling"
+    type: string
+    enum:
+      - "rising"
+      - "falling"
+      - "both"
+    description: |
+      Specifies the voltage detection conditions and influences interrupt conditions.
+
+  reset-only:
+    type: boolean
+    description: |
+      This property indicate that the channel only support the reset action
+      (no interrupt and monitoring).
+
+  pvd-action:
+    required: true
+    type: string
+    enum:
+      - "non-maskable-interrupt"
+      - "maskable-interrupt"
+      - "reset"
+      - "no-action"
+    description: |
+      Choose the action to be taken when the LVD is detected.
+      If "reset-only" properties is true, action will always be "reset".
+
+  reset-negation-timing:
+    type: int
+    default: 0
+    enum: [0, 1]
+    description: |
+      Specifies the time when the system release (negate) from reset
+      When action is "reset", trigger is "falling" (system reset when Vcc < Vdet):
+        - 0: Reset negation occurs after Vcc > Vdet + stabilization time.
+        - 1: Reset negation occurs after assertion of the reset + stabilization time.
+      When action is "reset", trigger is "rising" (system reset when Vcc > Vdet):
+        - 0: Reset negation occurs after Vcc < Vdet - stabilization time.
+        - 1: DO NOT set this value.
+      For PVD channels 4 and 5, only 0 is supported when action is "reset".
+      Do not set this property to 1 for these channels.
+      When action is other than "reset", this property is ignored.
