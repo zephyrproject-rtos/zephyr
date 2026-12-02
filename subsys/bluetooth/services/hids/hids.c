@@ -458,13 +458,17 @@ static ssize_t write_report(struct bt_conn *conn, const struct bt_gatt_attr *att
 	 * without the mutex held
 	 */
 	if (set_report_cb != NULL) {
-		uint8_t err = set_report_cb(conn, (enum bt_hids_report_type)ref.type, ref.id, buf,
-					    len);
+		int err = set_report_cb(conn, (enum bt_hids_report_type)ref.type, ref.id, buf, len);
 
-		if (err != 0U) {
-			LOG_DBG("SET_REPORT for Report ID %u type %u rejected (0x%02x)", ref.id,
+		/* A positive value would reach the Host as a successful write
+		 * of that many octets, without the value being stored
+		 */
+		__ASSERT(err <= 0, "set_report returned %d, not 0 or BT_GATT_ERR()", err);
+
+		if (err != 0) {
+			LOG_DBG("SET_REPORT for Report ID %u type %u rejected (%d)", ref.id,
 				ref.type, err);
-			return BT_GATT_ERR(err);
+			return err;
 		}
 	}
 

@@ -180,8 +180,8 @@ static struct bt_conn_cb server_conn_cb = {
 	.security_changed = server_security_changed,
 };
 
-static uint8_t set_report(struct bt_conn *conn, enum bt_hids_report_type report_type,
-			  uint8_t report_id, const uint8_t *data, uint16_t len)
+static int set_report(struct bt_conn *conn, enum bt_hids_report_type report_type, uint8_t report_id,
+		      const uint8_t *data, uint16_t len)
 {
 	ARG_UNUSED(conn);
 
@@ -189,7 +189,7 @@ static uint8_t set_report(struct bt_conn *conn, enum bt_hids_report_type report_
 
 	if (report_type == BT_HIDS_REPORT_TYPE_FEATURE && len == sizeof(test_feature_rejected) &&
 	    memcmp(data, test_feature_rejected, len) == 0) {
-		return BT_ATT_ERR_VALUE_NOT_ALLOWED;
+		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
 	}
 
 	set_report_type = report_type;
@@ -203,7 +203,7 @@ static uint8_t set_report(struct bt_conn *conn, enum bt_hids_report_type report_
 
 	SET_FLAG(flag_set_report);
 
-	return 0U;
+	return 0;
 }
 
 static void protocol_mode_changed(struct bt_conn *conn, enum bt_hids_protocol_mode protocol)
