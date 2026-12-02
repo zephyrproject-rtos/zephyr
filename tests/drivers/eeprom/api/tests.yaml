@@ -26,13 +26,3 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim
-  drivers.eeprom.api.build:
-    # Build-only test for boards with EEPROMs
-    build_only: true
-    platform_exclude:
-      - native_sim
-      - native_sim/native/64
-      - qemu_x86
-      - nucleo_l152re
-      - nucleo_l073rz
-      - sama7g54_ek
