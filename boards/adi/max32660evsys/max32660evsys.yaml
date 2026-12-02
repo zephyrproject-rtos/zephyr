@@ -8,6 +8,7 @@ toolchain:
   - gnuarmemb
 supported:
   - gpio
+  - i2c
   - serial
   - spi
 ram: 32
