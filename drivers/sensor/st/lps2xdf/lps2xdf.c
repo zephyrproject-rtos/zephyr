@@ -147,7 +147,24 @@ static int lps2xdf_sample_fetch(const struct device *dev, enum sensor_channel ch
 	return chip_api->sample_fetch(dev, chan);
 }
 
-static DEVICE_API(sensor, lps2xdf_driver_api) = {
+static DEVICE_API(sensor, lps2xdf_driver_api) __unused = {
+#ifdef CONFIG_SENSOR_ASYNC_API
+	.submit = lps2xdf_submit,
+	.get_decoder = lps2xdf_get_decoder,
+#endif
+	.attr_set = lps2xdf_attr_set,
+	.sample_fetch = lps2xdf_sample_fetch,
+	.channel_get = lps2xdf_channel_get,
+#if CONFIG_LPS2XDF_TRIGGER
+	.trigger_set = lps2xdf_trigger_set,
+#endif
+};
+
+/*
+ * Keep the generic Read & Decode path for instances without a native
+ * RTIO backend. Its encoded data requires the default sensor decoder.
+ */
+static DEVICE_API(sensor, lps2xdf_fallback_driver_api) __unused = {
 	.attr_set = lps2xdf_attr_set,
 	.sample_fetch = lps2xdf_sample_fetch,
 	.channel_get = lps2xdf_channel_get,
@@ -182,7 +199,16 @@ static int lps2xdf_pm_control(const struct device *dev, enum pm_device_action ac
 
 static int lps2xdf_init(const struct device *dev)
 {
+#ifdef CONFIG_SENSOR_ASYNC_API
+	int ret = pm_device_driver_init(dev, lps2xdf_pm_control);
+
+	if (ret != 0) {
+		return ret;
+	}
+	return lps2xdf_async_init(dev);
+#else
 	return pm_device_driver_init(dev, lps2xdf_pm_control);
+#endif
 }
 
 #ifdef CONFIG_LPS2XDF_TRIGGER
@@ -207,8 +233,36 @@ static int lps2xdf_init(const struct device *dev)
 #define LPS2XDF_SPI_OPERATION (SPI_WORD_SET(8) | SPI_OP_MODE_CONTROLLER |      \
 			       SPI_MODE_CPOL | SPI_MODE_CPHA)
 
+#ifdef CONFIG_SENSOR_ASYNC_API
+#define LPS2XDF_RTIO_SPI_DEFINE(inst, name)                                  \
+	SPI_DT_IODEV_DEFINE(lps2xdf_iodev_##name##_##inst,                   \
+			   DT_DRV_INST(inst), LPS2XDF_SPI_OPERATION);       \
+	RTIO_DEFINE(lps2xdf_rtio_##name##_##inst, 6, 4);
+
+#define LPS2XDF_RTIO_I2C_DEFINE(inst, name)                                  \
+	I2C_DT_IODEV_DEFINE(lps2xdf_iodev_##name##_##inst,                   \
+			   DT_DRV_INST(inst));                             \
+	RTIO_DEFINE(lps2xdf_rtio_##name##_##inst, 6, 4);
+
+#define LPS2XDF_RTIO_DEFINE(inst, name)                                      \
+	COND_CODE_1(DT_INST_ON_BUS(inst, spi),                              \
+		    (LPS2XDF_RTIO_SPI_DEFINE(inst, name)),                  \
+		    (COND_CODE_1(DT_INST_ON_BUS(inst, i2c),                 \
+				 (LPS2XDF_RTIO_I2C_DEFINE(inst, name)), ())))
+
+#define LPS2XDF_RTIO_CFG(inst, name, bus)                                    \
+	.rtio_ctx = &lps2xdf_rtio_##name##_##inst,                               \
+	.iodev = &lps2xdf_iodev_##name##_##inst,                             \
+	.bus_type = bus,
+#else
+#define LPS2XDF_RTIO_DEFINE(inst, name)
+#define LPS2XDF_RTIO_CFG(inst, name, bus)
+#endif
+
 #define LPS2XDF_CONFIG_SPI(inst, name)                                         \
 {                                                                              \
+	IF_ENABLED(DT_INST_ON_BUS(inst, spi),                                  \
+		  (LPS2XDF_RTIO_CFG(inst, name, RTIO_BUS_SPI)))                \
 	STMEMSC_CTX_SPI(&lps2xdf_config_##name##_##inst.stmemsc_cfg),          \
 	.stmemsc_cfg = {                                                       \
 		.spi = SPI_DT_SPEC_INST_GET(inst, LPS2XDF_SPI_OPERATION),      \
@@ -218,6 +272,8 @@ static int lps2xdf_init(const struct device *dev)
 
 #define LPS2XDF_CONFIG_I2C(inst, name)                                         \
 {                                                                              \
+	IF_ENABLED(DT_INST_ON_BUS(inst, i2c),                                  \
+		   (LPS2XDF_RTIO_CFG(inst, name, RTIO_BUS_I2C)))                \
 	STMEMSC_CTX_I2C(&lps2xdf_config_##name##_##inst.stmemsc_cfg),          \
 	.stmemsc_cfg = {                                                       \
 		.i2c = I2C_DT_SPEC_INST_GET(inst),                             \
@@ -241,7 +297,19 @@ static int lps2xdf_init(const struct device *dev)
 		    (LPS2XDF_CONFIG_I2C(inst, name)),                          \
 		    (LPS2XDF_CONFIG_I3C(inst, name)))
 
+#ifdef CONFIG_SENSOR_ASYNC_API
+#define LPS2XDF_DRIVER_API(inst)                                      \
+	COND_CODE_1(DT_INST_ON_BUS(inst, spi),                         \
+		    (&lps2xdf_driver_api),                            \
+		    (COND_CODE_1(DT_INST_ON_BUS(inst, i2c),            \
+				 (&lps2xdf_driver_api),               \
+				 (&lps2xdf_fallback_driver_api))))
+#else
+#define LPS2XDF_DRIVER_API(inst) (&lps2xdf_fallback_driver_api)
+#endif
+
 #define LPS2XDF_DEFINE(inst, name)                                                           \
+	LPS2XDF_RTIO_DEFINE(inst, name)                                                     \
 	static struct lps2xdf_data lps2xdf_data_##name##_##inst;                             \
 	static const struct lps2xdf_config lps2xdf_config_##name##_##inst = COND_CODE_1(     \
 		DT_INST_ON_BUS(inst, spi),                                                   \
@@ -255,7 +323,7 @@ static int lps2xdf_init(const struct device *dev)
 				     PM_DEVICE_DT_INST_GET(inst),                            \
 				     &lps2xdf_data_##name##_##inst,                          \
 				     &lps2xdf_config_##name##_##inst, POST_KERNEL,           \
-				     CONFIG_SENSOR_INIT_PRIORITY, &lps2xdf_driver_api);
+				     CONFIG_SENSOR_INIT_PRIORITY, LPS2XDF_DRIVER_API(inst));
 
 #define DT_DRV_COMPAT st_ilps22qs
 DT_INST_FOREACH_STATUS_OKAY_VARGS(LPS2XDF_DEFINE, DT_DRV_COMPAT)

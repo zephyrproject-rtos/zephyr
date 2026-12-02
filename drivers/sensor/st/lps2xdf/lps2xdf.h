@@ -29,6 +29,10 @@
 #include <zephyr/drivers/i3c.h>
 #include <zephyr/drivers/sensor.h>
 
+#ifdef CONFIG_SENSOR_ASYNC_API
+#include "lps2xdf_rtio.h"
+#endif
+
 #define LPS2XDF_SWRESET_WAIT_TIME_US 50
 
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps22df, i3c) || \
@@ -70,6 +74,11 @@ enum sensor_variant {
 
 
 struct lps2xdf_config {
+#ifdef CONFIG_SENSOR_ASYNC_API
+	struct rtio *rtio_ctx;
+	struct rtio_iodev *iodev;
+	rtio_bus_type bus_type;
+#endif
 	stmdev_ctx_t ctx;
 	union {
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps22df, i2c) || \
@@ -109,6 +118,9 @@ struct lps2xdf_config {
 };
 
 struct lps2xdf_data {
+#ifdef CONFIG_SENSOR_ASYNC_API
+	struct lps2xdf_async async;
+#endif
 	int32_t sample_press;
 	int16_t sample_temp;
 	uint8_t odr;
