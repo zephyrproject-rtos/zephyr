@@ -135,7 +135,9 @@ static int mpipe_app_sink_propose_buffer_pool(struct mpipe_sink *self, struct mp
 {
 	struct mpipe_app_sink *app_sink = (struct mpipe_app_sink *)self;
 
-	query->pool = app_sink->pool;
+	if (app_sink->pool != NULL) {
+		mpipe_dispatch_propose_pool(query, app_sink->pool);
+	}
 
 	return 0;
 }

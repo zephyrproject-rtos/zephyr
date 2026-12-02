@@ -44,15 +44,30 @@
  * downstream to the sink, and proposals are written on the way back up, so an
  * element always has its downstream's proposal in hand before it decides.
  *
- * A proposal is either an entire pool or a bare config by value. The
- * distinction matters for ownership: a demand may only reach a pool the
- * proposing element still owns through @ref mpipe_buffer_pool_set_config, whose
- * owner is free to clamp or refuse it. Nobody writes another pool's config
- * fields directly, and whoever starts a pool is who stops it.
+ * The answer is a configuration by value, @ref mpipe_dispatch::pool_cfg: how
+ * many of the buffers pushed to them the elements downstream hold at once, and
+ * the size and the alignment they ask for. An element that holds buffers, a
+ * queue for example, adds its count to the answer it passes on upstream.
  *
- * The query starts no pool. When it is back at the source, every pool has the
- * demands of all the elements that hold its buffers, and the source sends the
- * buffer pool event that starts them, see @ref mpipe_dispatch.
+ * An element that needs its input in memory of its own may also offer its pool
+ * in the answer, with mpipe_dispatch_propose_pool(). The element that provides
+ * the buffers then has two ways to go:
+ *
+ * - it takes its buffers from the offered pool, which saves a copy, and gives
+ *   that pool the count of the answer with mpipe_buffer_pool_adopt();
+ * - it keeps a pool of its own and adds the count of the answer to what that
+ *   pool requires.
+ *
+ * The elements between the two only pass the offer on. Nobody but the element
+ * that adopts a pool writes into it, and then only through
+ * @ref mpipe_buffer_pool_set_config, so its owner is free to clamp or refuse
+ * the count. An adopter that is refused keeps a pool of its own.
+ *
+ * The query starts no pool. When it is back at the source, every pool has its
+ * count, and the source sends the buffer pool event that starts them, see
+ * @ref mpipe_dispatch. Each element starts the pools it owns and the pools it
+ * takes buffers from, and stops them when it goes from PAUSED to READY. A pool
+ * that two elements start and stop this way is started and stopped once.
  *
  * The two configs a pool carries, @c req_config and @c config, are what keep
  * one run's negotiated demands out of the next; see the fields below.
@@ -226,8 +241,7 @@ struct net_buf *mpipe_buffer_view(struct net_buf *parent, uint32_t offset, uint3
  * belongs to @p pool, otherwise a buffer of @p pool holding a copy of the
  * payload and the PTS, with @p buf released.
  *
- * The pool must be started: its owner does that on the buffer pool event, with
- * mpipe_buffer_pool_start_unadopted().
+ * The pool must be started: its owner does that on the buffer pool event.
  *
  * @param pool Pool the payload must live in.
  * @param buf Buffer to move, consumed on success and on failure.
@@ -300,6 +314,29 @@ int mpipe_buffer_pool_set_config(struct mpipe_buffer_pool *pool,
 				 const struct mpipe_buffer_pool_config *cfg);
 
 /**
+ * @brief Adopt a pool that an element downstream offered
+ *
+ * For the element that takes its buffers from the offered pool, in its
+ * @c decide_buffer_pool hook. The pool gets the count the buffer pool query
+ * collected on its way up: what the pool requires of its own accord, plus
+ * what the elements between its owner and the caller hold. The size and the
+ * alignment of the pool stay what its owner set, and the count never goes
+ * below the requirement of the pool.
+ *
+ * The count goes through @ref mpipe_buffer_pool_set_config, so the owner of the
+ * pool may refuse it. The caller then keeps a pool of its own.
+ *
+ * @param pool  The offered pool, @ref mpipe_dispatch::pool
+ * @param asked What the query collected, @ref mpipe_dispatch::pool_cfg
+ *
+ * @retval 0       Success, the pool holds the count.
+ * @retval -EBUSY  The pool is started.
+ * @return Any negative errno the pool's set_config returns to refuse.
+ */
+int mpipe_buffer_pool_adopt(struct mpipe_buffer_pool *pool,
+			    const struct mpipe_buffer_pool_config *asked);
+
+/**
  * @brief Start a buffer pool
  *
  * A pool already started is left alone, and a pool without a start hook is
@@ -311,25 +348,6 @@ int mpipe_buffer_pool_set_config(struct mpipe_buffer_pool *pool,
  * @return Any negative errno the hook returns; the pool is then not started
  */
 int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool);
-
-/**
- * @brief Start a pool that its owner proposed upstream, if nobody adopted it
- *
- * For the owner of a proposed pool, on the buffer pool event. The event comes
- * from upstream, so an element there that adopted the pool has started it,
- * with the demands the pool collected, and the call changes nothing.
- *
- * A pool that is not started was adopted by nobody: behind a tee, for example,
- * no pool travels up. Its owner alone holds its buffers, so it is started for
- * its own requirement, whatever the elements upstream asked of it while it was
- * proposed to them, and for one buffer at least.
- *
- * @param pool Pointer to the buffer pool to start
- *
- * @retval 0 Success.
- * @return Any negative errno the hook returns; the pool is then not started
- */
-int mpipe_buffer_pool_start_unadopted(struct mpipe_buffer_pool *pool);
 
 /**
  * @brief Stop a buffer pool

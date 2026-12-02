@@ -143,18 +143,17 @@ struct mpipe_transform {
 	/**
 	 * @brief Propose a buffer pool to upstream
 	 *
-	 * The transform element may propose either its entire input buffer pool
-	 * (set the query's pool pointer; the pool's own config is the proposal)
-	 * or a bare config (write the query's pool_cfg). A proposed pool's ops
-	 * are then intended to be called by the upstream element. Rebuild the
-	 * pool's config from its requirement before proposing it: the live config
-	 * is the previous negotiation's result, and proposing it as is accumulates
-	 * peer demands across replays.
+	 * The answer is the query's pool_cfg: how many of the buffers pushed to
+	 * it the element holds at once, on top of what its downstream holds when
+	 * the same buffers go on, and the size and the alignment it asks for.
+	 *
+	 * A transform that needs its input in memory of its own also offers its
+	 * input pool, with mpipe_dispatch_propose_pool(). The element upstream
+	 * that takes its buffers from that pool calls its functions.
 	 *
 	 * An in-place transform may use one pool for input and output. When that
-	 * pool is proposed upstream, point @ref mpipe_transform::in_pool at it and
-	 * leave @ref mpipe_transform::out_pool NULL, so the pool is configured and
-	 * started by upstream only.
+	 * pool is offered upstream, point @ref mpipe_transform::in_pool at it and
+	 * leave @ref mpipe_transform::out_pool NULL.
 	 *
 	 * @param self Pointer to the transform element
 	 * @param query Buffer pool query (@ref mpipe_dispatch)
@@ -165,13 +164,14 @@ struct mpipe_transform {
 	/**
 	 * @brief Decide the buffer pool for downstream
 	 *
-	 * The downstream proposal is either an entire pool (the query's pool
-	 * pointer; its config is the proposal) or a bare config (the query's
-	 * pool_cfg). Apply a demand to a proposed pool only through
-	 * @ref mpipe_buffer_pool_set_config, which the pool may refuse - keep a
-	 * fallback. An element deciding for its own pool rebuilds its config
-	 * baseline here on every negotiation before absorbing the query's
-	 * demands, so nothing accumulates across replays.
+	 * The answer of downstream is the query's pool_cfg, and with it an
+	 * offered pool when the query's pool pointer is set. To take its output
+	 * buffers from the offered pool, the element gives it the count with
+	 * mpipe_buffer_pool_adopt() and points @ref mpipe_transform::out_pool at
+	 * it. The pool may refuse the count - keep a fallback. An element
+	 * deciding for its own pool rebuilds its config baseline here on every
+	 * negotiation before it adds the count of the answer, so nothing
+	 * accumulates across replays.
 	 *
 	 * @param self Pointer to the transform element
 	 * @param query Buffer pool query (@ref mpipe_dispatch)

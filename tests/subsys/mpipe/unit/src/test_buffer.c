@@ -17,6 +17,7 @@
 #include <zephyr/ztest.h>
 
 #include <zephyr/mpipe/mpipe_buffer.h>
+#include <zephyr/mpipe/mpipe_dispatch.h>
 #include <zephyr/mpipe/mpipe_structure.h>
 
 struct mpipe_buffer_api_fixture {
@@ -139,40 +140,6 @@ ZTEST_F(mpipe_buffer_api, test_stop_resets_a_pool_that_never_started)
 	zassert_equal(fixture->pool.config.min_buffers, 2, "an unstarted pool kept the demand");
 }
 
-/*
- * The owner of a pool that was proposed upstream starts it on the buffer pool
- * event. A pool nobody adopted is still stopped then: the demands written into
- * it while it was proposed are those of elements that hold no buffer of it.
- */
-ZTEST_F(mpipe_buffer_api, test_an_unadopted_pool_starts_for_its_own_requirement)
-{
-	struct mpipe_buffer_pool_config negotiated = fixture->pool.config;
-
-	negotiated.min_buffers = 7;
-	zassert_ok(mpipe_buffer_pool_set_config(&fixture->pool, &negotiated), "set_config failed");
-
-	zassert_ok(mpipe_buffer_pool_start_unadopted(&fixture->pool));
-	zassert_true(fixture->pool.started, "the pool is not started");
-	zassert_equal(fixture->pool.config.min_buffers, 2, "the pool kept a demand of upstream");
-
-	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool), "stop failed");
-}
-
-/* A pool that an element upstream adopted is started already, with the demands it took */
-ZTEST_F(mpipe_buffer_api, test_an_adopted_pool_keeps_its_demands)
-{
-	struct mpipe_buffer_pool_config negotiated = fixture->pool.config;
-
-	negotiated.min_buffers = 7;
-	zassert_ok(mpipe_buffer_pool_set_config(&fixture->pool, &negotiated), "set_config failed");
-	zassert_ok(mpipe_buffer_pool_start(&fixture->pool), "the adopter could not start it");
-
-	zassert_ok(mpipe_buffer_pool_start_unadopted(&fixture->pool));
-	zassert_equal(fixture->pool.config.min_buffers, 7, "the demands were dropped");
-
-	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool), "stop failed");
-}
-
 /* A started pool cannot be reconfigured under the elements already using it */
 ZTEST_F(mpipe_buffer_api, test_a_started_pool_refuses_reconfiguration)
 {
@@ -229,6 +196,81 @@ ZTEST_F(mpipe_buffer_api, test_the_owner_decides_what_it_accepts)
 	/* Stopping still restores the requirement, whatever the owner accepted */
 	zassert_ok(mpipe_buffer_pool_stop(&fixture->pool), "stop failed");
 	zassert_equal(fixture->pool.config.min_buffers, 2, "stop did not restore the requirement");
+}
+
+/*
+ * An offered pool travels in the answer with its configuration, and with the
+ * count it requires of its own accord: the count of the last negotiation, if
+ * one is still written in the pool, is not offered again.
+ */
+ZTEST_F(mpipe_buffer_api, test_an_offer_carries_the_requirement_of_the_pool)
+{
+	struct mpipe_dispatch query = {.type = MPIPE_DISPATCH_BUFFER_POOL};
+	struct mpipe_buffer_pool_config negotiated = fixture->pool.config;
+
+	negotiated.min_buffers = 7;
+	zassert_ok(mpipe_buffer_pool_set_config(&fixture->pool, &negotiated), "set_config failed");
+
+	mpipe_dispatch_propose_pool(&query, &fixture->pool);
+
+	zassert_equal_ptr(query.pool, &fixture->pool);
+	zassert_equal(query.pool_cfg.min_buffers, 2, "the offer carries %u buffers",
+		      query.pool_cfg.min_buffers);
+	zassert_equal(query.pool_cfg.size, 1024);
+	zassert_equal(query.pool_cfg.align, 4);
+}
+
+/* A pool that is offered gives one buffer at least, whatever it requires */
+ZTEST_F(mpipe_buffer_api, test_an_offer_is_for_one_buffer_at_least)
+{
+	struct mpipe_dispatch query = {.type = MPIPE_DISPATCH_BUFFER_POOL};
+	const struct mpipe_buffer_pool_config req = {.size = 64};
+
+	zassert_ok(mpipe_buffer_pool_set_req_config(&fixture->pool, &req));
+
+	mpipe_dispatch_propose_pool(&query, &fixture->pool);
+
+	zassert_equal(query.pool_cfg.min_buffers, 1);
+}
+
+/*
+ * The adopter gives the pool the count the query collected. The size and the
+ * alignment are not the adopter's to change, whatever the query carries.
+ */
+ZTEST_F(mpipe_buffer_api, test_an_adopted_pool_takes_the_count_of_the_query)
+{
+	const struct mpipe_buffer_pool_config asked = {.size = 16, .align = 64, .min_buffers = 5};
+
+	zassert_ok(mpipe_buffer_pool_adopt(&fixture->pool, &asked));
+
+	zassert_equal(fixture->pool.config.min_buffers, 5);
+	zassert_equal(fixture->pool.config.size, 1024, "the adopter changed the size");
+	zassert_equal(fixture->pool.config.align, 4, "the adopter changed the alignment");
+}
+
+/* A count below what the pool requires does not shrink the pool */
+ZTEST_F(mpipe_buffer_api, test_an_adopted_pool_keeps_its_requirement)
+{
+	const struct mpipe_buffer_pool_config asked = {.min_buffers = 1};
+
+	zassert_ok(mpipe_buffer_pool_adopt(&fixture->pool, &asked));
+
+	zassert_equal(fixture->pool.config.min_buffers, 2);
+}
+
+/* The owner may refuse the count: the pool is then as it was, for its owner alone */
+ZTEST_F(mpipe_buffer_api, test_a_pool_may_refuse_its_adoption)
+{
+	const struct mpipe_buffer_pool_config asked = {.min_buffers = 5};
+
+	fixture->pool.set_config = refusing_set_config;
+	zassert_equal(mpipe_buffer_pool_adopt(&fixture->pool, &asked), -ENOSPC);
+	zassert_equal(fixture->pool.config.min_buffers, 2);
+
+	fixture->pool.set_config = NULL;
+	fixture->pool.started = true;
+	zassert_equal(mpipe_buffer_pool_adopt(&fixture->pool, &asked), -EBUSY);
+	zassert_equal(fixture->pool.config.min_buffers, 2);
 }
 
 /* A parent for the views: one buffer, so its return to the pool is observable */

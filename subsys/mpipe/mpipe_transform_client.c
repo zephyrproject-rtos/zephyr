@@ -121,9 +121,9 @@ static int mpipe_transform_client_event_fn(struct mpipe_pad *pad, struct mpipe_d
 	struct mpipe_buffer_pool *in_pool = transform_client->transform.in_pool;
 	int ret;
 
-	/* The event comes from upstream: an element there that adopted the pool started it */
+	/* An element upstream that fills the pool has started it: this start then does nothing */
 	if (event->type == MPIPE_DISPATCH_BUFFER_POOL && in_pool != NULL) {
-		ret = mpipe_buffer_pool_start_unadopted(in_pool);
+		ret = mpipe_buffer_pool_start(in_pool);
 		if (ret != 0) {
 			LOG_ERR("Element %u: failed to start the input pool (%d)",
 				transform_client->transform.element.object.id, ret);
@@ -183,7 +183,9 @@ static int mpipe_transform_client_change_state(struct mpipe_element *self,
 static int mpipe_transform_client_propose_buffer_pool(struct mpipe_transform *self,
 						      struct mpipe_dispatch *query)
 {
-	query->pool = self->in_pool;
+	if (self->in_pool != NULL) {
+		mpipe_dispatch_propose_pool(query, self->in_pool);
+	}
 
 	return 0;
 }
@@ -192,8 +194,7 @@ static int mpipe_transform_client_propose_buffer_pool(struct mpipe_transform *se
 static int mpipe_transform_client_decide_buffer_pool(struct mpipe_transform *self,
 						     struct mpipe_dispatch *query)
 {
-	const struct mpipe_buffer_pool_config *asked =
-		(query->pool != NULL) ? &query->pool->config : &query->pool_cfg;
+	const struct mpipe_buffer_pool_config *asked = &query->pool_cfg;
 	struct mpipe_buffer_pool_config *config = &self->out_pool->config;
 
 	/* What downstream holds comes on top of what the server needs */

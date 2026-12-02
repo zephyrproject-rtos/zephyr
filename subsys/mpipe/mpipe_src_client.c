@@ -76,8 +76,7 @@ static int mpipe_src_client_change_state(struct mpipe_element *self,
 /* The element keeps its own pool: only the configuration is negotiated */
 static int mpipe_src_client_decide_buffer_pool(struct mpipe_src *self, struct mpipe_dispatch *query)
 {
-	const struct mpipe_buffer_pool_config *asked =
-		(query->pool != NULL) ? &query->pool->config : &query->pool_cfg;
+	const struct mpipe_buffer_pool_config *asked = &query->pool_cfg;
 	struct mpipe_buffer_pool_config *config = &self->pool->config;
 
 	/* What downstream holds comes on top of what the server needs */

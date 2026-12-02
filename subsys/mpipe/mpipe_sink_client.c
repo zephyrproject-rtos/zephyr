@@ -48,9 +48,9 @@ static int mpipe_sink_client_event_fn(struct mpipe_pad *pad, struct mpipe_dispat
 	struct mpipe_sink_client *sink_client = (struct mpipe_sink_client *)pad->object.container;
 	int ret;
 
-	/* The event comes from upstream: an element there that adopted the pool started it */
+	/* An element upstream that fills the pool has started it: this start then does nothing */
 	if (event->type == MPIPE_DISPATCH_BUFFER_POOL && sink_client->in_pool != NULL) {
-		ret = mpipe_buffer_pool_start_unadopted(sink_client->in_pool);
+		ret = mpipe_buffer_pool_start(sink_client->in_pool);
 		if (ret != 0) {
 			LOG_ERR("Element %u: failed to start the input pool (%d)",
 				sink_client->sink.element.object.id, ret);
@@ -76,7 +76,9 @@ static int mpipe_sink_client_propose_buffer_pool(struct mpipe_sink *self,
 {
 	struct mpipe_sink_client *sink_client = (struct mpipe_sink_client *)self;
 
-	query->pool = sink_client->in_pool;
+	if (sink_client->in_pool != NULL) {
+		mpipe_dispatch_propose_pool(query, sink_client->in_pool);
+	}
 
 	return 0;
 }

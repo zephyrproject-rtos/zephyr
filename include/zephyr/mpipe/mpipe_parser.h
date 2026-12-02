@@ -84,6 +84,10 @@ struct mpipe_parser {
 	/**
 	 * @brief Propose a buffer pool to upstream.
 	 *
+	 * The answer is the query's pool_cfg: how many of the buffers pushed
+	 * to it the parser holds at once, and the size and the alignment it
+	 * asks for.
+	 *
 	 * @param self Pointer to the parser element.
 	 * @param query Buffer pool query (see @ref mpipe_dispatch).
 	 *
@@ -93,10 +97,11 @@ struct mpipe_parser {
 	/**
 	 * @brief Decide the buffer pool for downstream.
 	 *
-	 * A demand reaches a proposed pool only through
-	 * @ref mpipe_buffer_pool_set_config, which the pool may refuse - keep a
-	 * fallback. An element deciding for its own pool rebuilds its config
-	 * baseline here on every negotiation.
+	 * The answer of downstream is the query's pool_cfg, and with it an
+	 * offered pool when the query's pool pointer is set. The parser adopts
+	 * such a pool with mpipe_buffer_pool_adopt(), which the pool may refuse -
+	 * keep a fallback. An element deciding for its own pool rebuilds its
+	 * config baseline here on every negotiation.
 	 *
 	 * @param self Pointer to the parser element.
 	 * @param query Buffer pool query (see @ref mpipe_dispatch).

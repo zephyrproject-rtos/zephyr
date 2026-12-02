@@ -43,14 +43,16 @@
  * | FLUSH_START | - | the pipeline is stopping: free what you hold |
  *
  * The buffer pools are settled like the format, in two passes. The query
- * collects what every element needs and starts nothing, because a pool that an
- * element adopts and offers on upstream still receives demands until the query
- * is back at the source. The source then sends MPIPE_DISPATCH_BUFFER_POOL as
- * an event, and each element starts its pools when the event reaches it:
+ * collects what every element needs and starts nothing: the count of a pool is
+ * known only when the answer has reached the element that takes its buffers
+ * from that pool, see @ref mpipe_buffer_negotiation. The source then sends
+ * MPIPE_DISPATCH_BUFFER_POOL as an event, and each element starts its pools
+ * when the event reaches it:
  *
- * - a transform or a parser starts its output pool, its own or one it adopted;
- * - an element that offered a pool nobody adopted starts it for itself, see
- *   mpipe_buffer_pool_start_unadopted();
+ * - a source, a transform or a parser starts the pool it takes its buffers
+ *   from, its own or one it adopted;
+ * - an element that offered a pool starts it too, which does nothing when an
+ *   element upstream adopted it and has started it already;
  * - every element forwards the event downstream, a tee to all its branches.
  *
  * A pool that fails to start fails the event, and with it the change of the
@@ -130,11 +132,40 @@ struct mpipe_dispatch {
 	 * announces it downstream.
 	 */
 	struct mpipe_structure *caps;
-	/** Buffer pool its proposer makes available (not owned) */
+	/**
+	 * A pool the answering element offers, or NULL. The element that asked
+	 * may take its buffers from it instead of from a pool of its own, see
+	 * mpipe_buffer_pool_adopt(). The dispatch does not own it.
+	 */
 	struct mpipe_buffer_pool *pool;
-	/** A pool config proposed without a pool, negotiated by value */
+	/**
+	 * What the elements downstream need of the buffers pushed to them: how
+	 * many they hold at once, and the size and the alignment they ask for.
+	 * With a pool offered, it starts from the configuration of that pool,
+	 * see mpipe_dispatch_propose_pool().
+	 */
 	struct mpipe_buffer_pool_config pool_cfg;
 };
+
+/**
+ * @brief Offer a pool in the answer to a buffer pool query
+ *
+ * For the @c propose_buffer_pool hook of the element that owns @p pool. The
+ * answer carries the pool, and with it the configuration of the pool, with the
+ * count the pool requires of its own accord and one buffer at least. The
+ * elements upstream add what they hold to that count, and the one that adopts
+ * the pool gives it the total.
+ *
+ * @param query The buffer pool query to answer
+ * @param pool  The pool to offer
+ */
+static inline void mpipe_dispatch_propose_pool(struct mpipe_dispatch *query,
+					       struct mpipe_buffer_pool *pool)
+{
+	query->pool = pool;
+	query->pool_cfg = pool->config;
+	query->pool_cfg.min_buffers = MAX(pool->req_config.min_buffers, 1U);
+}
 
 /** @} */
 

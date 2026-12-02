@@ -164,6 +164,21 @@ int mpipe_buffer_pool_set_config(struct mpipe_buffer_pool *pool,
 	return 0;
 }
 
+int mpipe_buffer_pool_adopt(struct mpipe_buffer_pool *pool,
+			    const struct mpipe_buffer_pool_config *asked)
+{
+	struct mpipe_buffer_pool_config cfg;
+
+	__ASSERT_NO_MSG(pool != NULL);
+	__ASSERT_NO_MSG(asked != NULL);
+
+	/* The size and the alignment are the owner's: only the count is asked of it */
+	cfg = pool->config;
+	cfg.min_buffers = MAX(asked->min_buffers, pool->req_config.min_buffers);
+
+	return mpipe_buffer_pool_set_config(pool, &cfg);
+}
+
 int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool)
 {
 	int ret;
@@ -181,24 +196,6 @@ int mpipe_buffer_pool_start(struct mpipe_buffer_pool *pool)
 	}
 
 	return ret;
-}
-
-int mpipe_buffer_pool_start_unadopted(struct mpipe_buffer_pool *pool)
-{
-	__ASSERT_NO_MSG(pool != NULL);
-
-	/* Whoever adopted the pool started it, with the demands it collected */
-	if (pool->started) {
-		return 0;
-	}
-
-	/*
-	 * Nothing upstream adopted the pool, so what upstream asked of it does
-	 * not apply: its owner is the only one holding its buffers.
-	 */
-	pool->config.min_buffers = MAX(pool->req_config.min_buffers, 1U);
-
-	return mpipe_buffer_pool_start(pool);
 }
 
 int mpipe_buffer_pool_stop(struct mpipe_buffer_pool *pool)

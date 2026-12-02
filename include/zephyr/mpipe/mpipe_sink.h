@@ -72,6 +72,11 @@ struct mpipe_sink {
 	/**
 	 * @brief Propose a buffer pool to the upstream peer
 	 *
+	 * The answer is the query's pool_cfg: how many of the buffers pushed
+	 * to it the sink holds at once, and the size and the alignment it asks
+	 * for. A sink that needs its input in memory of its own also offers
+	 * its pool, with mpipe_dispatch_propose_pool().
+	 *
 	 * @param self Pointer to the sink element
 	 * @param query Buffer pool query to answer
 	 *

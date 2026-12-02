@@ -348,9 +348,9 @@ that, immediately after the format is fixed and in the same transition:
    :align: center
    :caption: Buffer pool negotiation.
    :alt: Sequence diagram showing a buffer pool query traveling downstream to
-       the sink, the sink proposing a pool or a config, each element deciding
-       as the proposals come back upstream, and a buffer pool event that then
-       travels downstream and starts the pools.
+       the sink, the sink answering with a config and possibly a pool, each
+       element deciding as the answers come back upstream, and a buffer pool
+       event that then travels downstream and starts the pools.
 
    %%{init: {'themeVariables': {'fontSize': '18px'}, 'sequence': {'actorFontSize': 18, 'messageFontSize': 18, 'noteFontSize': 18}}}%%
    sequenceDiagram
@@ -381,36 +381,49 @@ that, immediately after the format is fixed and in the same transition:
      to ->> to: start out_pool
      to ->> si: buffer pool event
 
-The query travels down to the sink and proposals are written on the way back up,
-so an element always has its downstream's proposal in hand before it decides
+The query travels down to the sink and the answers are written on the way back up,
+so an element always has the answer of its downstream in hand before it decides
 anything.
 
-The query starts no pool. An element that adopts the pool its downstream offers
-may offer that same pool on upstream, and the elements there, a queue for example,
-add what they hold to it. A pool has all its demands only when the query is back at
-the source. The source then starts its pool and sends a buffer pool event
-downstream, and each element starts its pools when the event reaches it. A pool
-that cannot be started fails the transition to ``PAUSED``.
+The answer is a configuration, the ``pool_cfg`` of the query: how many of the
+buffers pushed to them the elements downstream hold at once, and the size and the
+alignment they ask for. A sink that keeps a frame on screen answers one, a queue
+adds its size to the answer it passes on, and a tee answers the largest count of
+its branches.
 
-An element that offered a pool finds it started when an element upstream adopted
-it. When nobody did, behind a tee for example, the element starts the pool for its
-own use with :c:func:`mpipe_buffer_pool_start_unadopted` and copies its input into
-it, see :c:func:`mpipe_buffer_move_to_pool`.
+An element that needs its input in memory of its own, a client element that hands
+the payload to another core for example, also offers its pool in the answer, with
+:c:func:`mpipe_dispatch_propose_pool`. The element that provides the buffers then
+has two ways to go:
+
+* It takes its buffers from the offered pool, which saves a copy. It gives that
+  pool the count of the answer with :c:func:`mpipe_buffer_pool_adopt`. The owner
+  of the pool may refuse the count, and the element then keeps a pool of its own.
+* It keeps a pool of its own, and adds the count of the answer to what that pool
+  requires.
+
+The elements between the two, a queue for example, pass the offer on and write
+nothing into the pool. An element that adopts a pool may offer that same pool on
+upstream, as the overlay does when it draws a frame in place.
+
+The query starts no pool. When it is back at the source, every pool has its count.
+The source then starts its pool and sends a buffer pool event downstream, and each
+element starts its pools when the event reaches it: the pool it takes its buffers
+from, its own or one it adopted, and the pool it offered. A pool that an element
+upstream adopted is started already, and a pool that nobody adopted, behind a tee
+for example, is started by its owner, which copies its input into it, see
+:c:func:`mpipe_buffer_move_to_pool`. A pool that cannot be started fails the
+transition to ``PAUSED``.
 
 A transform's two sides are settled independently: ``decide_buffer_pool`` uses
-what its downstream proposed to settle the **output** pool, while
+the answer of its downstream to settle the **output** pool, while
 ``propose_buffer_pool`` answers the upstream query with what the element needs on
 its **input**. The exception is passthrough, where one buffer crosses the element
 and there is only one pool to settle.
 
-A proposal is either an entire pool or a bare config. Offering the pool lets the
-upstream element adopt it and avoid a copy; offering a config states requirements
-without handing anything over. Either way, a demand reaches a pool its proposer
-still owns only through :c:func:`mpipe_buffer_pool_set_config`, and the pool's
-owner validates, clamps or refuses it.
-
-Whoever starts a pool is who stops it, on ``PAUSED`` to ``READY``. That symmetry
-is what makes a stop and replay behave like a first run.
+An element stops the pools it started on ``PAUSED`` to ``READY``, and a stop puts
+the count of a pool back to what the pool requires. That symmetry is what makes a
+stop and replay behave like a first run.
 
 Buffer flow
 ***********

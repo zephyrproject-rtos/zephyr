@@ -249,8 +249,10 @@ static int mpipe_queue_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatc
 /*
  * A queue holds up to its size in buffers between the thread that fills it
  * and the one that drains it, so whoever provides the buffers must have that
- * many more to spare. The proposal from downstream passes through with the
- * queue's size added; the queue itself offers no pool.
+ * many more to spare. The answer from downstream passes through with the size
+ * of the queue added to its count. The queue itself offers no pool and writes
+ * into none: a pool offered downstream goes on upstream, and the element that
+ * takes its buffers from it gives it the count.
  */
 static int mpipe_queue_decide_buffer_pool(struct mpipe_transform *self,
 					  struct mpipe_dispatch *query)
@@ -258,7 +260,7 @@ static int mpipe_queue_decide_buffer_pool(struct mpipe_transform *self,
 	struct mpipe_queue *queue = (struct mpipe_queue *)self;
 
 	queue->downstream_pool = query->pool;
-	queue->downstream_cfg = (query->pool != NULL) ? query->pool->config : query->pool_cfg;
+	queue->downstream_cfg = query->pool_cfg;
 
 	return 0;
 }
@@ -267,24 +269,11 @@ static int mpipe_queue_propose_buffer_pool(struct mpipe_transform *self,
 					   struct mpipe_dispatch *query)
 {
 	struct mpipe_queue *queue = (struct mpipe_queue *)self;
-	struct mpipe_buffer_pool_config cfg = queue->downstream_cfg;
 
-	cfg.min_buffers = (uint8_t)MIN((uint32_t)cfg.min_buffers + queue->size, UINT8_MAX);
-
-	if (queue->downstream_pool != NULL) {
-		int ret = mpipe_buffer_pool_set_config(queue->downstream_pool, &cfg);
-
-		if (ret != 0) {
-			LOG_WRN("Element %u: the proposed pool refused %u more buffers (%d)",
-				self->element.object.id, queue->size, ret);
-		}
-
-		/* The pool's own config is the proposal, accepted or not */
-		query->pool = queue->downstream_pool;
-		query->pool_cfg = queue->downstream_pool->config;
-	} else {
-		query->pool_cfg = cfg;
-	}
+	query->pool = queue->downstream_pool;
+	query->pool_cfg = queue->downstream_cfg;
+	query->pool_cfg.min_buffers =
+		(uint8_t)MIN((uint32_t)queue->downstream_cfg.min_buffers + queue->size, UINT8_MAX);
 
 	return 0;
 }

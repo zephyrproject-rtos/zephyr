@@ -86,10 +86,8 @@ static int mpipe_tee_sink_query_fn(struct mpipe_pad *pad, struct mpipe_dispatch 
 				return ret;
 			}
 
-			/* The proposal is a pool's config or a standalone one */
-			const struct mpipe_buffer_pool_config *cfg =
-				(peer_query.pool != NULL) ? &peer_query.pool->config
-							  : &peer_query.pool_cfg;
+			/* What the branch needs, whether or not it offers a pool with it */
+			const struct mpipe_buffer_pool_config *cfg = &peer_query.pool_cfg;
 
 			/* Combine all downstream branch's pool config proposals */
 			merged.size = MAX(merged.size, cfg->size);

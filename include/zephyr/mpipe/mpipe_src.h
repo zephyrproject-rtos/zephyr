@@ -82,9 +82,12 @@ struct mpipe_src {
 	int (*set_caps)(struct mpipe_src *self, const struct mpipe_structure *caps);
 	/**
 	 * Decide the buffer pool for the downstream peer.
-	 * A demand reaches a proposed pool only through
-	 * @ref mpipe_buffer_pool_set_config; an element deciding for its own
-	 * pool rebuilds its config baseline here on every negotiation.
+	 * The answer of downstream is the query's pool_cfg, and with it an
+	 * offered pool when the query's pool pointer is set. A source with a
+	 * @c fill hook may take its buffers from the offered pool: it gives it
+	 * the count with mpipe_buffer_pool_adopt() and points @c pool at it,
+	 * on every negotiation. An element deciding for its own pool rebuilds
+	 * its config baseline here on every negotiation.
 	 */
 	int (*decide_buffer_pool)(struct mpipe_src *self, struct mpipe_dispatch *query);
 	/**

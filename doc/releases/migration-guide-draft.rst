@@ -1107,6 +1107,18 @@ WiFi
 Other subsystems
 ****************
 
+Multimedia Pipeline
+===================
+
+* The answer to a buffer pool query is now always its ``pool_cfg``, and the ``pool`` it may carry
+  is an offer on top of it. An element that offers its pool must do it with
+  :c:func:`mpipe_dispatch_propose_pool` instead of setting ``pool`` alone, or the elements
+  upstream read a count of 0. An element that reads the count asked of it must read
+  ``pool_cfg``, also when a pool is offered, and no longer the configuration of that pool. An
+  element that takes its buffers from an offered pool must give it the count with
+  :c:func:`mpipe_buffer_pool_adopt` and keep a pool of its own for the case where the count is
+  refused. See :ref:`mpipe` for the whole contract.
+
 Shell
 =====
 
