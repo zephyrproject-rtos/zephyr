@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/interrupt-controller/intel-ioapic.h>
+#include <zephyr/dt-bindings/pcie/pcie.h>
+
+/* The host rings the doorbell by writing the register at 0x100 of BAR 0, past
+ * the test registers.
+ */
+&epc0 {
+	interrupts = <PCIE_IRQ_DETECT IRQ_TYPE_LOWEST_LEVEL_LOW 3>;
+	interrupt-parent = <&intc>;
+	doorbell-bar = <0>;
+	doorbell-offset = <0x100>;
+};

@@ -248,6 +248,19 @@ Libraries / Subsystems
       the cache, and new events report added and removed entries. The hostap backend
       implements import, export, and selective flush. (:github:`115470`)
 
+* PCIe
+
+  * The PCIe endpoint framework of NuttX has been ported, so Zephyr can act as a PCIe endpoint.
+    Endpoint functions are implemented independently of the endpoint controller, through
+    endpoint controller (EPC) and endpoint function (EPF) interfaces that follow NuttX and
+    Linux. Unlike NuttX, the port does not use dynamic allocation. A driver for the QEMU PCIe
+    endpoint controller comes with it, and the :zephyr:code-sample:`pcie-epf-test` sample
+    demonstrates testing a Zephyr endpoint from a Linux host using QEMU.
+  * The :zephyr:code-sample:`vhost-pci-epf` sample can serve virtio-rng through a QEMU
+    EPC with software-serviced BAR accesses. The extension preserves register access order,
+    implements ISR read-to-clear and reset, and controls INTx as a level. Both QEMU instances
+    require the EPC1 extensions described in the sample documentation.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
@@ -281,6 +294,15 @@ Libraries / Subsystems
     that matches no subcommand is now passed to the command handler unchanged. Previously the
     command was run without that argument and its remaining arguments, which usually failed
     with a wrong argument count.
+
+* Virtualization
+
+  * Zephyr can now act as the device (host) side of VIRTIO. The new :ref:`VHost <vhost>`
+    subsystem provides a controller API that abstracts hypervisor-specific guest memory access
+    and notification delivery, a vringh helper for host-side split virtqueue processing, and a
+    controller for the Xen hypervisor based on its MMIO transport
+    (:dtcompatible:`xen,vhost-mmio`). The :zephyr:code-sample:`vhost` sample implements a
+    virtio-rng backend serving a guest domain.
 
 Devicetree
 **********
