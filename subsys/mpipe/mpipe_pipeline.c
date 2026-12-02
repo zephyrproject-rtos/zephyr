@@ -274,8 +274,9 @@ static void mpipe_pipeline_send_eos(struct mpipe_src *src)
 }
 
 /*
- * One iteration of the pipeline thread: acquire a buffer from the source and
- * push it through the elements with mpipe_push_buffer().
+ * One iteration of the pipeline thread: acquire a buffer from the pool of the
+ * source, let the source fill it when it has a hook for that, and push it
+ * through the elements with mpipe_push_buffer().
  */
 static void mpipe_pipeline_stream_once(struct mpipe *pipeline, struct mpipe_src *src,
 				       uint32_t *count)
@@ -286,6 +287,14 @@ static void mpipe_pipeline_stream_once(struct mpipe *pipeline, struct mpipe_src 
 
 	if (!reached_limit) {
 		acq_ret = src->pool->acquire_buffer(src->pool, &buffer);
+	}
+
+	/* A pool that gives free buffers: the source puts its data in this one */
+	if (!reached_limit && acq_ret == 0 && src->fill != NULL) {
+		acq_ret = src->fill(src, buffer);
+		if (acq_ret != 0) {
+			net_buf_unref(buffer);
+		}
 	}
 
 	/* A live source that had to drop what it captured: nothing to push this time */

@@ -434,9 +434,13 @@ buffer it is given and releases it even when it fails.
 Pipeline runtime
 ****************
 
-The pipeline's own thread drives the source: it acquires a buffer and pushes it
-downstream until the source reports the end of its data. It then sends an
-end-of-stream event downstream and pauses itself. A pipeline that needs two
+The pipeline's own thread drives the source: it acquires a buffer from the pool
+of the source and pushes it downstream until the source reports the end of its
+data. It then sends an end-of-stream event downstream and pauses itself. The pool
+of a capture device gives buffers that already hold data. A source whose pool
+gives free buffers, its own or a pool an element downstream offered, sets the
+``fill`` hook of :c:struct:`mpipe_src`, and the thread calls it on each buffer
+before it pushes it. A pipeline that needs two
 parts of its graph to run on separate threads places a queue element between
 them.
 
@@ -515,7 +519,8 @@ The hooks, in the order a pipeline exercises them:
 * **Processing function**: ``process_fn`` on the sink pad is the heart of the
   element. It receives a buffer, owns it, and hands back the buffer it
   produced, or NULL when it consumed it. A source has no processing function: the
-  pipeline thread acquires buffers from its pool.
+  pipeline thread acquires buffers from its pool, and calls its ``fill`` hook on
+  them when it has one.
 
 Base elements
 *************

@@ -61,8 +61,8 @@ struct mpipe_src_client {
  * server that negotiates does so when the element applies its format, which
  * happens later in that transition.
  *
- * The derived element sets the pool of the source, whose @c acquire_buffer
- * takes a free buffer and has the server fill it with
+ * The derived element sets the pool of the source, which gives free buffers,
+ * and the @c fill hook of the source, which has the server fill one with
  * mpipe_src_client_fill().
  *
  * @param src_client Pointer to the @ref mpipe_src_client to initialize.
@@ -75,8 +75,8 @@ int mpipe_src_client_init(struct mpipe_src_client *src_client, uint8_t id);
 /**
  * @brief Have the server fill one buffer
  *
- * For the @c acquire_buffer of the pool of the derived element. The values
- * returned are those the pipeline expects from the pool of a source.
+ * For the @c fill hook of the derived element. The values returned are those
+ * the pipeline expects from that hook.
  *
  * @param src_client The source client.
  * @param buf A free buffer of the element's pool.

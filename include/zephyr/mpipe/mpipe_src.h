@@ -32,6 +32,12 @@
  * pieces - what it supports, what to do when a format is chosen, what buffers
  * it needs - and the base performs the walk.
  *
+ * The pipeline takes each buffer from the pool of the source and pushes it. A
+ * source produces its data in one of two ways: its pool gives buffers that
+ * already hold data, as a capture device does, or its pool gives free buffers
+ * and the @c fill hook puts the data in them, as a source that reads a file
+ * does.
+ *
  * The @c num_buffers property bounds how many buffers are produced before the
  * source declares the end of the stream; 0 means it runs until it is stopped.
  *
@@ -81,6 +87,19 @@ struct mpipe_src {
 	 * pool rebuilds its config baseline here on every negotiation.
 	 */
 	int (*decide_buffer_pool)(struct mpipe_src *self, struct mpipe_dispatch *query);
+	/**
+	 * Put the next data of the stream in a free buffer of the pool.
+	 * Optional: a source whose pool gives buffers that already hold data
+	 * leaves it NULL. With it, the pool of the source only has to give free
+	 * buffers, so it can be a pool another element offered.
+	 *
+	 * The hook sets the used size of the buffer, and may set its timestamp.
+	 * It returns 0 when the buffer is to be pushed, -EAGAIN when there is no
+	 * data this time, -ENODATA at the end of the stream, -EPIPE when the
+	 * source is being stopped, and another negative errno on an error. The
+	 * caller releases the buffer in every case but the first.
+	 */
+	int (*fill)(struct mpipe_src *self, struct net_buf *buf);
 };
 
 /**

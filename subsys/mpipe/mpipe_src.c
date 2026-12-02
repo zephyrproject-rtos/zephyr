@@ -283,6 +283,7 @@ int mpipe_src_init(struct mpipe_src *src, uint8_t id)
 	src->set_caps = mpipe_src_set_caps;
 	src->src_pad.query_fn = mpipe_src_query;
 	src->decide_buffer_pool = NULL;
+	src->fill = NULL;
 
 	return 0;
 }
