@@ -692,6 +692,7 @@ static int quic_ctx_close_vmeth(void *obj)
 	 * context.
 	 */
 	ctx->sock = -1;
+	ctx->app_closed = true;
 
 	quic_ctx_release_unaccepted(ctx);
 
@@ -1732,8 +1733,8 @@ static ssize_t quic_stream_send(struct quic_stream *stream, const uint8_t *buf,
 	return (ssize_t)to_send;
 }
 
-static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
-			    size_t buf_len, int32_t timeout)
+ZTESTABLE_STATIC int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
+				      size_t buf_len, int32_t timeout)
 {
 	struct quic_stream_rx_buffer *rx = &stream->rx_buf;
 	struct quic_endpoint *ep;
@@ -1794,9 +1795,13 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		}
 	}
 
-	/* Check for end of data */
+	/* End of data: what the peer sent is read. A stream the peer reset
+	 * is reported as an error once the data received before the reset
+	 * is read, so that it is not taken for a complete one (RFC 9000
+	 * ch. 3.2, the reset is read).
+	 */
 	if (quic_stream_is_eof(stream)) {
-		ret = 0;   /* EOF */
+		ret = stream->rx_reset ? -ECONNRESET : 0;
 		goto out;
 	}
 
@@ -1807,6 +1812,7 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 	memcpy(buf, &rx->data[rx->head], to_copy);
 	rx->head += to_copy;
 	rx->read_offset += to_copy;
+	stream->rx_credited += to_copy;
 
 	/* Compact buffer if needed */
 	if (rx->head == rx->tail) {
@@ -1876,8 +1882,12 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		}
 	}
 
-	/* Also advance connection-level flow control window */
+	/* Also advance connection-level flow control window, which the
+	 * receive thread grows too when a stream is reset.
+	 */
 	if (ep != NULL) {
+		k_spinlock_key_t key = k_spin_lock(&ep->rx_fc.lock);
+		bool update = false;
 		int conn_threshold;
 
 		ep->rx_fc.max_data += to_copy;
@@ -1891,7 +1901,7 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 				ep, quic_get_by_ep(ep), ep->rx_fc.max_data,
 				ep->rx_fc.max_data_sent);
 			ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
-			quic_send_max_data(ep);
+			update = true;
 		} else if (buffer_empty &&
 			   ep->rx_fc.max_data > ep->rx_fc.max_data_sent) {
 			uint64_t unadvertised = ep->rx_fc.max_data -
@@ -1900,8 +1910,14 @@ static int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 				NET_DBG("[EP:%p/%d] Buffer empty, sending conn window update",
 					ep, quic_get_by_ep(ep));
 				ep->rx_fc.max_data_sent = ep->rx_fc.max_data;
-				quic_send_max_data(ep);
+				update = true;
 			}
+		}
+
+		k_spin_unlock(&ep->rx_fc.lock, key);
+
+		if (update) {
+			quic_send_max_data(ep);
 		}
 	}
 
@@ -2220,7 +2236,10 @@ static int quic_stream_getsockopt_ctx(void *obj, int level, int optname,
 				return -1;
 			}
 
-			*(int *)optval = 0; /* TODO: FIXME */
+			/* The connection is gone, or nothing is wrong: a reset
+			 * of the stream itself is read from it.
+			 */
+			*(int *)optval = stream->ep == NULL ? ECONNRESET : 0;
 			return 0;
 		}
 
@@ -2394,6 +2413,7 @@ static int quic_stream_setsockopt_ctx(void *obj, int level, int optname,
 static int quic_stream_close_vmeth(void *obj)
 {
 	struct quic_stream *stream = obj;
+	struct quic_context *conn = stream->conn;
 	struct quic_endpoint *ep;
 	int sock = stream->sock;
 	int state;
@@ -2410,21 +2430,37 @@ static int quic_stream_close_vmeth(void *obj)
 	 * Send FIN to the peer to cleanly terminate the send side of the stream.
 	 * Skip if:
 	 *   - No endpoint (connection already gone)
+	 *   - The application closed the connection: it ends with its last
+	 *     stream, and the peer is told nothing about the streams
 	 *   - Stream was reset (RESET_STREAM already sent/received)
 	 *   - FIN was already sent (DATA_SENT or DATA_RECVD)
 	 *   - The stream is receive-only, a unidirectional stream of the peer
 	 */
 	if (ep != NULL && ep->crypto.application.initialized &&
-	    !quic_stream_id_is_receive_only(ep, stream->id)) {
-		state = quic_stream_get_state(stream);
+	    (conn == NULL || !conn->app_closed)) {
+		if (!quic_stream_id_is_receive_only(ep, stream->id)) {
+			state = quic_stream_get_state(stream);
 
-		if (state != STATE_RESET_SENT &&
-		    state != STATE_RESET_RECVD &&
-		    state != STATE_RESET_READ &&
-		    state != STATE_DATA_SENT &&
-		    state != STATE_DATA_RECVD &&
-		    state != STATE_DATA_READ) {
-			(void)quic_send_stream_fin(stream, ep);
+			if (state != STATE_RESET_SENT &&
+			    state != STATE_RESET_RECVD &&
+			    state != STATE_RESET_READ &&
+			    state != STATE_DATA_SENT &&
+			    state != STATE_DATA_RECVD &&
+			    state != STATE_DATA_READ) {
+				(void)quic_send_stream_fin(stream, ep);
+			}
+		}
+
+		/* The peer is told to stop sending on a stream closed before
+		 * its final size is known (RFC 9000 ch. 3.5), unless it was
+		 * told at a shutdown already or cannot send on the stream: it
+		 * then ends the stream with RESET_STREAM, and the credit of
+		 * what it sent since comes back with it.
+		 */
+		if (!stream->final_size_known && !stream->read_closed &&
+		    !quic_stream_id_is_send_only(ep, stream->id)) {
+			(void)quic_send_stop_sending(ep, stream->id,
+						     stream->stop_sending_error_code);
 		}
 	}
 
@@ -2706,6 +2742,7 @@ int quic_connection_close(int sock)
 	 * quic_context_unref() below never reaches zero, leaving the context
 	 * pool slot occupied.
 	 */
+	ctx->app_closed = true;
 	quic_ctx_release_unaccepted(ctx);
 
 	(void)sock_obj_core_dealloc(ctx->sock);
@@ -2884,6 +2921,7 @@ have_endpoint:
 	stream->local_max_data_sent = stream->local_max_data;
 	stream->fc_bytes_received = 0;
 	stream->highest_offset_received = 0;
+	stream->rx_credited = 0;
 
 	/* Initialize TX flow control from peer transport parameters */
 	if (ep->peer_params.parsed) {
