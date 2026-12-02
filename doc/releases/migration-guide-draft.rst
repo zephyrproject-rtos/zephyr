@@ -637,7 +637,11 @@ Sensor
 
 * The :dtcompatible:`vishay,veml7700` driver converts sensor counts to lux with the resolution
   table from datasheet Rev. 1.8. Reported illuminance increases by a factor of 7/6 at every gain
-  and integration time, and lux thresholds map to correspondingly fewer counts.
+  and integration time, and lux thresholds map to correspondingly fewer counts. Readings at gain
+  1/4 and 1/8 are also corrected for the sensor's non-linearity above about 1000 lx: an
+  uncorrected reading of 10000 lx is now reported as about 14800 lx, and readings are limited to
+  about 140 klx. Lux thresholds are not corrected, so at these gains they are reached at a higher
+  reported illuminance than the value set.
 
 Serial
 ======
