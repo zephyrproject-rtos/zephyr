@@ -49,7 +49,7 @@ int coap_find_options_do_registration_reply_cb_ok(const struct coap_packet *cpkt
 
 	options[1].len = sizeof(options0);
 	memcpy(&options[1].value, &options0, sizeof(options0));
-	options[1].len = sizeof(options1);
+	options[1].len = sizeof(options1) - 1U;
 	memcpy(&options[1].value, &options1, sizeof(options1));
 	return 3;
 }
