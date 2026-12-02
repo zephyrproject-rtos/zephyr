@@ -5,7 +5,8 @@ name: silabs-ncp-uart
 description: |
   Silicon Labs network co-processor wired on a UART, with its Bluetooth HCI
   controller as the Zephyr Bluetooth HCI. On the Nucleo-H755ZI-Q, USART2 on
-  the ST Zio connector CN9; on the BRD4186C, EUSART1 on the expansion header.
+  the ST Zio connector CN9; on the BRD4186C, EUSART1 on the expansion header;
+  on the MIMXRT1170-EVKB, LPUART2 on the M.2 connector.
 
 append:
   EXTRA_CONF_FILE: silabs-ncp-uart.conf
@@ -18,3 +19,8 @@ boards:
   xg24_rb4186c/efr32mg24b210f1536im48:
     append:
       EXTRA_DTC_OVERLAY_FILE: boards/xg24_rb4186c.overlay
+  mimxrt1170_evk/mimxrt1176/cm7:
+    revisions:
+      B:
+        append:
+          EXTRA_DTC_OVERLAY_FILE: boards/mimxrt1170_evk_mimxrt1176_cm7_B.overlay

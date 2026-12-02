@@ -1,0 +1,32 @@
+/*
+ * Copyright (c) 2026 Silicon Laboratories Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,bt-hci = &ncp_hci;
+	};
+};
+
+/* LPUART2, the HCI UART of the M.2 connector */
+&m2_hci_uart {
+	current-speed = <921600>;
+	pinctrl-0 = <&pinmux_lpuart2_flowcontrol>;
+	pinctrl-names = "default", "sleep";
+	hw-flow-control;
+	status = "okay";
+
+	ncp: ncp {
+		compatible = "silabs,ncp";
+
+		ncp_hci: bt-hci {
+			compatible = "silabs,ncp-hci";
+		};
+	};
+};
+
+/* The Bluetooth controller is the one of the co-processor */
+&bt_hci_uart {
+	status = "disabled";
+};
