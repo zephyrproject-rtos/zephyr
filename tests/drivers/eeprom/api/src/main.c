@@ -211,11 +211,13 @@ static void run_tests_on_eeprom(const struct device *dev)
 
 void test_main(void)
 {
-	run_tests_on_eeprom(DEVICE_DT_GET(DT_ALIAS(eeprom_0)));
+	const struct device *eeproms[] = {
+		DT_FOREACH_CLASS_STATUS_OKAY(eeprom, DEVICE_DT_GET_COMMA)
+	};
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(eeprom_1))
-	run_tests_on_eeprom(DEVICE_DT_GET(DT_ALIAS(eeprom_1)));
-#endif /* DT_NODE_HAS_STATUS_OKAY(DT_ALIAS(eeprom_1)) */
+	for (int i = 0; i < ARRAY_SIZE(eeproms); i++) {
+		run_tests_on_eeprom(eeproms[i]);
+	}
 
 	ztest_verify_all_test_suites_ran();
 }
