@@ -47,6 +47,10 @@ extern "C" {
 #define NDS_MCACHE_CTL_DC_COHEN      0x80000
 #define NDS_MCACHE_CTL_DC_COHSTA     0x100000
 
+/* Fields of the mxstatus CSR */
+#define NDS_MXSTATUS_TYP             0xC0
+#define NDS_MXSTATUS_TYP_INTERRUPT   0x40
+
 /* Control and Status Registers (CSRs) available for Andes V5 PMA */
 #define NDS_PMACFG0                  0xBC0
 #define NDS_PMACFG1                  0xBC1
