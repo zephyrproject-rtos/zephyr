@@ -1,0 +1,24 @@
+common:
+  modules:
+    - libavc
+  tags:
+    - libavc
+    - video
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  libraries.libavc.encoder:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+      - qemu_x86
+      - mps2/an521/cpu0
+  # The decoder allocates about 6.5 MB when created, whatever the resolution,
+  # so the round trip only runs where that much memory is available.
+  libraries.libavc.codec:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_LIBAVC_DECODER=y
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=8388608
