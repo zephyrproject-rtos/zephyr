@@ -629,10 +629,19 @@ static void unref_check(struct k_object *ko, uintptr_t index)
 		break;
 #endif /* CONFIG_PIPES */
 	case K_OBJ_MSGQ:
-		k_msgq_cleanup((struct k_msgq *)ko->name);
+		/* Objects from k_object_alloc() are not zeroed: a queue that
+		 * was never initialized would have stale heap contents taken
+		 * for its flags and buffer, so only clean up initialized ones.
+		 */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			k_msgq_cleanup((struct k_msgq *)ko->name);
+		}
 		break;
 	case K_OBJ_STACK:
-		k_stack_cleanup((struct k_stack *)ko->name);
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			k_stack_cleanup((struct k_stack *)ko->name);
+		}
 		break;
 	default:
 		/* Nothing to do */
