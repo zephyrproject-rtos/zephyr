@@ -8,4 +8,6 @@ target_include_directories(app PRIVATE ${ZEPHYR_BASE}/drivers/usb/uhc)
 
 target_sources(app PRIVATE
   src/main.c
+  src/uhc_lifecycle_tests.c
+  src/uhc_api_mock.c
 )
