@@ -89,6 +89,30 @@ static K_MUTEX_DEFINE(ipv6_pe_lock);
 static void ipv6_pe_renew(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(temp_lifetime, ipv6_pe_renew);
 
+/* The addresses of different interfaces share the timer, so the interface lock
+ * is not enough to protect the check of the timeout and its update.
+ */
+static K_MUTEX_DEFINE(temp_lifetime_lock);
+
+/* There is one timer for all temporary addresses. Make sure that it expires in
+ * the given time at the latest. The interface lock is held by the caller.
+ */
+static void ipv6_pe_schedule_renewal(uint32_t seconds)
+{
+	k_timeout_t timeout = K_SECONDS(seconds);
+	k_ticks_t remaining;
+
+	k_mutex_lock(&temp_lifetime_lock, K_FOREVER);
+
+	remaining = k_work_delayable_remaining_get(&temp_lifetime);
+	if (remaining == 0 || remaining > timeout.ticks) {
+		NET_DBG("Next check for temp addresses in %u seconds", seconds);
+		net_work_reschedule(&temp_lifetime, timeout);
+	}
+
+	k_mutex_unlock(&temp_lifetime_lock);
+}
+
 static bool ipv6_pe_use_this_prefix(const struct net_in6_addr *prefix)
 {
 #if CONFIG_NET_IPV6_PE_FILTER_PREFIX_COUNT > 0
@@ -299,8 +323,6 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	struct net_if_addr *ifaddr;
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr addr;
-	k_ticks_t remaining;
-	k_timeout_t vlifetimeout;
 	int i, ret, dad_count = 1;
 	uint32_t desync, regen;
 	int32_t lifetime;
@@ -429,14 +451,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 
 	net_if_ipv6_start_dad(iface, ifaddr);
 
-	vlifetimeout = K_SECONDS(ifaddr->addr_timeout);
-
-	remaining = k_work_delayable_remaining_get(&temp_lifetime);
-	if (remaining == 0 || remaining > vlifetimeout.ticks) {
-		NET_DBG("Next check for temp addresses in %d seconds",
-			ifaddr->addr_timeout);
-		net_work_schedule(&temp_lifetime, vlifetimeout);
-	}
+	ipv6_pe_schedule_renewal(ifaddr->addr_timeout);
 
 out:
 	net_if_unlock(iface);
@@ -706,12 +721,14 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr prefix;
 
+	net_if_lock(iface);
+
 	if (net_if_config_ipv6_get(iface, &ipv6) < 0) {
-		return;
+		goto out;
 	}
 
 	if (!ipv6) {
-		return;
+		goto out;
 	}
 
 	ARRAY_FOR_EACH(ipv6->unicast, i) {
@@ -765,6 +782,43 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		/* 500ms should be enough for DAD to pass */
 		net_work_schedule(&trigger_deprecated_event.work, K_MSEC(500));
 	}
+
+out:
+	net_if_unlock(iface);
+}
+
+static void next_renewal_cb(struct net_if *iface, void *user_data)
+{
+	const struct net_if_ipv6 *ipv6;
+	uint32_t next = UINT32_MAX;
+	uint32_t renew_in;
+
+	ARG_UNUSED(user_data);
+
+	net_if_lock(iface);
+
+	ipv6 = iface->config.ip.ipv6;
+	if (ipv6 == NULL) {
+		goto out;
+	}
+
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		if (!ipv6->unicast[i].is_used || ipv6->unicast[i].address.family != NET_AF_INET6 ||
+		    !ipv6->unicast[i].is_temporary ||
+		    ipv6->unicast[i].addr_state == NET_ADDR_DEPRECATED) {
+			continue;
+		}
+
+		renew_in = ipv6_pe_renew_in(ipv6, &ipv6->unicast[i]);
+		next = MIN(next, renew_in);
+	}
+
+	if (next != UINT32_MAX) {
+		ipv6_pe_schedule_renewal(next);
+	}
+
+out:
+	net_if_unlock(iface);
 }
 
 static void ipv6_pe_renew(struct k_work *work)
@@ -772,6 +826,9 @@ static void ipv6_pe_renew(struct k_work *work)
 	ARG_UNUSED(work);
 
 	net_if_foreach(renewal_cb, NULL);
+
+	/* Set the timer for the address that is renewed next. */
+	net_if_foreach(next_renewal_cb, NULL);
 }
 
 int net_ipv6_pe_init(struct net_if *iface)
