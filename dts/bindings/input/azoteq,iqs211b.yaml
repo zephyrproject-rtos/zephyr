@@ -1,0 +1,108 @@
+# Copyright (c) 2026 Dotcom IoT LLP
+# Copyright (c) 2026 Mahendra Sondagar <mahendra@dotcom.co.in>
+# Copyright (c) 2026 Milan Pipaliya <milan.pipaliya@dnkmail.in>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Azoteq IQS211B capacitive touch and proximity sensor
+
+description: |
+  Single channel capacitive touch and proximity sensor.
+
+  The driver uses the I2C polling interface of the sensor. It reports the
+  TOUCH flag as an INPUT_EV_KEY event with the code given in touch-code and,
+  optionally, the PROX flag with the code given in prox-code.
+
+  The sensor only answers on I2C during a short communication window after
+  each conversion and does not acknowledge its address otherwise, so the
+  driver retries transfers for a limited time. The part must be ordered with
+  an I2C user interface (the sensor switches to it during initialization); a
+  part that is already running in a standalone (IO1/IO2 output) mode needs a
+  power cycle before it can be configured.
+
+  Settings left out of the devicetree use the chip power-on defaults.
+
+compatible: "azoteq,iqs211b"
+
+include: i2c-device.yaml
+
+properties:
+  touch-code:
+    type: int
+    required: true
+    description: |
+      Input event code (INPUT_KEY_* or INPUT_BTN_*) reported when a touch is
+      detected.
+
+  prox-code:
+    type: int
+    description: |
+      Input event code (INPUT_KEY_* or INPUT_BTN_*) reported when proximity
+      is detected. No proximity event is generated when this property is
+      absent.
+
+  touch-threshold:
+    type: int
+    min: 0
+    max: 255
+    default: 10
+    description: |
+      Touch threshold (register CCH), as a ratio of 256 applied to the
+      long-term average of the counts. Lower values make the sensor more
+      sensitive. Values of 15 and above make the touch output undebounced.
+
+  prox-threshold:
+    type: int
+    min: 0
+    max: 255
+    default: 4
+    description: |
+      Proximity threshold (register CBH), as a ratio of 256 applied to the
+      long-term average of the counts. Lower values make the sensor more
+      sensitive.
+
+  low-power-period:
+    type: int
+    min: 0
+    max: 255
+    default: 16
+    description: |
+      Sleep time between conversions in low power mode (register CAH). See
+      the datasheet for the time represented by one step. Larger values
+      reduce the power consumption and increase the response time.
+
+  auto-reseed-limit-seconds:
+    type: int
+    min: 1
+    max: 255
+    default: 8
+    description: |
+      Time in seconds after which a touch or proximity event that did not
+      change is considered stuck and the reference is reseeded (register
+      CEH, 1 to 255). Set it longer than the longest expected touch.
+
+  touch-late-release:
+    type: boolean
+    description: |
+      Release the touch output at 50% of the touch threshold instead of at the
+      threshold (PROX_SETTINGS2 bit 3), which adds hysteresis.
+
+  prox-timeout-20s:
+    type: boolean
+    description: |
+      Use a 20 s filter halt timeout instead of 2 s (PROX_SETTINGS2 bit 7).
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/input/input-event-codes.h>
+
+    &i2c0 {
+      touch@47 {
+        compatible = "azoteq,iqs211b";
+        reg = <0x47>;
+        touch-code = <INPUT_KEY_POWER>;
+        prox-code = <INPUT_KEY_WAKEUP>;
+        touch-threshold = <20>;
+        auto-reseed-limit-seconds = <10>;
+      };
+    };
