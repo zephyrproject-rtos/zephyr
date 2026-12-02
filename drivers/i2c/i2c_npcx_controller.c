@@ -1065,14 +1065,17 @@ int npcx_i2c_ctrl_target_unregister(const struct device *i2c_dev,
 		/* Reconfigure SMBCTL1 */
 		inst->SMBCTL1 |= BIT(NPCX_SMBCTL1_INTEN);
 
-		/* Disable irq of smb wake-up event */
-		if (IS_ENABLED(CONFIG_PM)) {
+		/*
+		 * Disable the smb wake-up event. Only this controller's SMB_EEN bit is
+		 * cleared; its MIWU input is left enabled because it might be shared with
+		 * another controller that still has a target registered. With the SMB_EEN
+		 * bit cleared, this controller no longer generates an event on that input.
+		 */
+		if (IS_ENABLED(CONFIG_PM) && config->wakeup_source) {
 			/* Disable SMB wake up detection */
 			npcx_i2c_target_start_wk_enable(idx_ctrl, false);
 			/* Disable start detect in IDLE */
 			inst->SMBCTL3 &= ~BIT(NPCX_SMBCTL3_IDL_START);
-			/* Disable SMB's MIWU interrupts */
-			npcx_miwu_irq_disable(&config->smb_wui);
 		}
 	}
 
