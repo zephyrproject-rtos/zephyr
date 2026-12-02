@@ -89,6 +89,17 @@ typedef uint32_t zms_id_t;
 /** Iterator predicate callback type used by @ref zms_iter_init_with_config. */
 typedef bool (*zms_iter_predicate_t)(zms_id_t id);
 
+/**
+ * @brief Lookup cache hash function.
+ *
+ * Hash function used to derive a lookup cache position from a ZMS ID.
+ *
+ * @param id ZMS ID.
+ *
+ * @return Hash of the ZMS ID.
+ */
+typedef uint32_t (*zms_lookup_cache_hash_t)(zms_id_t id);
+
 /** Zephyr Memory Storage file system structure */
 struct zms_fs {
 	/** File system offset in flash */
@@ -133,6 +144,12 @@ struct zms_fs {
 	/** Lookup table used to cache ATE addresses of written IDs */
 	uint64_t lookup_cache[CONFIG_ZMS_LOOKUP_CACHE_SIZE];
 #endif
+#endif
+#if CONFIG_ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	/** Lookup cache hash function. If NULL, the default hash function is used.
+	 * Must not change after zms_mount() has been called.
+	 */
+	zms_lookup_cache_hash_t lookup_cache_hash;
 #endif
 };
 
