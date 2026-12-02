@@ -635,6 +635,10 @@ Sensor
   ``threshold-int-pad`` property. Remove ``CONFIG_IIS328DQ_THRESHOLD`` from application
   configurations.
 
+* The :dtcompatible:`vishay,veml7700` driver converts sensor counts to lux with the resolution
+  table from datasheet Rev. 1.8. Reported illuminance increases by a factor of 7/6 at every gain
+  and integration time, and lux thresholds map to correspondingly fewer counts.
+
 Serial
 ======
 
