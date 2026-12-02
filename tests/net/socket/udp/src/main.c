@@ -2621,4 +2621,159 @@ static void after(void *arg)
 	}
 }
 
+/* A datagram from a socket that is neither bound nor connected comes from an
+ * ephemeral port, and the reply to that port reaches the socket.
+ */
+static void check_sendmsg_unbound(int client_sock, int server_sock,
+				  struct sockaddr *server_addr,
+				  socklen_t server_addrlen)
+{
+	struct sockaddr_storage client_addr = { 0 };
+	socklen_t client_addrlen = sizeof(client_addr);
+	struct iovec io_vector = {
+		.iov_base = TEST_STR_SMALL,
+		.iov_len = STRLEN(TEST_STR_SMALL),
+	};
+	struct msghdr msg = {
+		.msg_name = server_addr,
+		.msg_namelen = server_addrlen,
+		.msg_iov = &io_vector,
+		.msg_iovlen = 1,
+	};
+	struct zsock_pollfd pfd = {
+		.events = ZSOCK_POLLIN,
+	};
+	char buf[10];
+	ssize_t len;
+	int rv;
+
+	rv = zsock_bind(server_sock, server_addr, server_addrlen);
+	zassert_ok(rv, "server bind failed (%d)", errno);
+
+	len = zsock_sendmsg(client_sock, &msg, 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendmsg failed (%d)", errno);
+
+	pfd.fd = server_sock;
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The datagram was not received");
+
+	clear_buf(buf);
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0, (struct sockaddr *)&client_addr,
+			     &client_addrlen);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zassert_mem_equal(buf, BUF_AND_SIZE(TEST_STR_SMALL), "Wrong data");
+	zassert_not_equal(net_sin((struct sockaddr *)&client_addr)->sin_port, 0,
+			  "The datagram has no source port");
+
+	len = zsock_sendto(server_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct sockaddr *)&client_addr, client_addrlen);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Reply failed (%d)", errno);
+
+	pfd.fd = client_sock;
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The reply was not received");
+
+	clear_buf(buf);
+	len = zsock_recv(client_sock, buf, sizeof(buf), 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zassert_mem_equal(buf, BUF_AND_SIZE(TEST_STR_SMALL), "Wrong data");
+
+	rv = zsock_close(client_sock);
+	zassert_ok(rv, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_ok(rv, "close failed");
+}
+
+/* The IPv4 tests run before test_30_setup_eth_for_ipv4(). Once the Ethernet
+ * interface has an IPv4 address, an unbound socket sending to 127.0.0.1 gets
+ * that address as its source and the datagram is not delivered.
+ */
+ZTEST_USER(net_socket_udp, test_02a_v4_sendmsg_unbound)
+{
+	struct sockaddr_in client_addr;
+	struct sockaddr_in server_addr;
+	int client_sock;
+	int server_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	check_sendmsg_unbound(client_sock, server_sock, (struct sockaddr *)&server_addr,
+			      sizeof(server_addr));
+}
+
+ZTEST_USER(net_socket_udp, test_02b_v6_sendmsg_unbound)
+{
+	struct sockaddr_in6 client_addr;
+	struct sockaddr_in6 server_addr;
+	int client_sock;
+	int server_sock;
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	check_sendmsg_unbound(client_sock, server_sock, (struct sockaddr *)&server_addr,
+			      sizeof(server_addr));
+}
+
+/* The same for a context that is used without a socket */
+static void check_context_sendto_unbound(int server_sock, const struct sockaddr *server_addr,
+					 socklen_t server_addrlen)
+{
+	struct sockaddr_storage client_addr = { 0 };
+	socklen_t client_addrlen = sizeof(client_addr);
+	struct zsock_pollfd pfd = {
+		.fd = server_sock,
+		.events = ZSOCK_POLLIN,
+	};
+	struct net_context *ctx;
+	char buf[10];
+	ssize_t len;
+	int rv;
+
+	rv = zsock_bind(server_sock, server_addr, server_addrlen);
+	zassert_ok(rv, "server bind failed (%d)", errno);
+
+	rv = net_context_get(server_addr->sa_family, SOCK_DGRAM, IPPROTO_UDP, &ctx);
+	zassert_ok(rv, "Cannot get a context (%d)", rv);
+
+	rv = net_context_sendto(ctx, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), server_addr,
+				server_addrlen, NULL, K_NO_WAIT, NULL);
+	zexpect_equal(rv, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", rv);
+
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The datagram was not received");
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0, (struct sockaddr *)&client_addr,
+			     &client_addrlen);
+	zexpect_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zexpect_not_equal(net_sin((struct sockaddr *)&client_addr)->sin_port, 0,
+			  "The datagram has no source port");
+
+	rv = net_context_put(ctx);
+	zexpect_ok(rv, "Cannot release the context (%d)", rv);
+	rv = zsock_close(server_sock);
+	zexpect_ok(rv, "close failed");
+}
+
+ZTEST(net_socket_udp, test_02c_v4_context_sendto_unbound)
+{
+	struct sockaddr_in server_addr;
+	int server_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+	check_context_sendto_unbound(server_sock, (struct sockaddr *)&server_addr,
+				     sizeof(server_addr));
+}
+
+ZTEST(net_socket_udp, test_02d_v6_context_sendto_unbound)
+{
+	struct sockaddr_in6 server_addr;
+	int server_sock;
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SERVER_PORT, &server_sock, &server_addr);
+	check_context_sendto_unbound(server_sock, (struct sockaddr *)&server_addr,
+				     sizeof(server_addr));
+}
+
 ZTEST_SUITE(net_socket_udp, NULL, NULL, NULL, after, NULL);
