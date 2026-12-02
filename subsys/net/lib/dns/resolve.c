@@ -524,6 +524,19 @@ static void dns_postprocess_server(struct dns_resolve_context *ctx, int idx)
 	}
 }
 
+static bool dns_resolve_lock(struct dns_resolve_context *ctx)
+{
+	bool owned = ctx->lock.owner == k_current_get();
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	while (!owned && ctx->renewing) {
+		(void)k_condvar_wait(&ctx->renewed, &ctx->lock, K_FOREVER);
+	}
+
+	return owned;
+}
+
 static int dispatcher_cb(struct dns_socket_dispatcher *my_ctx, int sock,
 			 struct net_sockaddr *addr, size_t addrlen,
 			 struct net_buf *dns_data, size_t len)
@@ -540,7 +553,7 @@ static int dispatcher_cb(struct dns_socket_dispatcher *my_ctx, int sock,
 	ARG_UNUSED(addr);
 	ARG_UNUSED(addrlen);
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 
 	if (ctx->state != DNS_RESOLVE_CONTEXT_ACTIVE) {
 		goto unlock;
@@ -721,6 +734,10 @@ static bool is_server_name_found(struct dns_resolve_context *ctx,
 				 const char *iface_str)
 {
 	ARRAY_FOR_EACH(ctx->servers, i) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET ||
 		    ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6) {
 			char addr_str[NET_INET6_ADDRSTRLEN];
@@ -763,6 +780,10 @@ static int idx_of_server_addr(struct dns_resolve_context *ctx,
 			      int if_index)
 {
 	ARRAY_FOR_EACH(ctx->servers, i) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (ctx->servers[i].dns_server_addr.ss_family == addr->sa_family &&
 		    memcmp(&ctx->servers[i].dns_server_addr, addr,
 			   ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6 ?
@@ -1029,6 +1050,10 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 	for (i = 0, count = 0;
 	     i < SERVER_COUNT && ctx->servers[i].dns_server_addr.ss_family != 0; i++) {
 
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6) {
 #if defined(CONFIG_NET_IPV6)
 			local_addr = (struct net_sockaddr *)&local_addr6;
@@ -1239,10 +1264,11 @@ int dns_resolve_init_with_svc(struct dns_resolve_context *ctx, const char *serve
 		(void)memset(ctx, 0, sizeof(*ctx));
 
 		(void)k_mutex_init(&ctx->lock);
+		(void)k_condvar_init(&ctx->renewed);
 		ctx->state = DNS_RESOLVE_CONTEXT_INACTIVE;
 	}
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 	ret = dns_resolve_init_locked(ctx, servers, servers_sa, svc, port,
 				      interfaces, true, DNS_SOURCE_UNKNOWN);
 
@@ -2111,18 +2137,13 @@ static int set_ttl_hop_limit(int sock, int level, int option, int new_limit)
 /* True when no query is still waiting to hear from this server, so its socket
  * can be replaced without losing an answer that is on its way.
  */
-static bool dns_server_is_idle(struct dns_resolve_context *ctx, int server_idx,
-			       int except_query_idx)
+static bool dns_server_is_idle(struct dns_resolve_context *ctx, int server_idx)
 {
 	for (int i = 0; i < CONFIG_DNS_NUM_CONCUR_QUERIES; i++) {
-		/* The query about to be sent is already marked as awaiting a
-		 * reply by the time it gets here, so it does not count.
-		 */
-		if (i == except_query_idx) {
-			continue;
-		}
+		const struct dns_pending_query *pending_query = &ctx->queries[i];
 
-		if (dns_server_awaiting_reply(&ctx->queries[i], server_idx)) {
+		if (pending_query->cb != NULL && pending_query->query != NULL &&
+		    dns_server_awaiting_reply(pending_query, server_idx)) {
 			return false;
 		}
 	}
@@ -2130,7 +2151,8 @@ static bool dns_server_is_idle(struct dns_resolve_context *ctx, int server_idx,
 	return true;
 }
 
-/* Give the server's socket a new local port.
+/* Detach the server's socket so that it can be given a new local port, and
+ * return it for the caller to close, or -1 when the server keeps its socket.
  *
  * RFC 5452 9.2: an attacker who cannot see a query has to guess the identifier
  * and the source port together to forge an answer to it. The identifier is
@@ -2143,54 +2165,41 @@ static bool dns_server_is_idle(struct dns_resolve_context *ctx, int server_idx,
  * to zero is what the resolver already does at startup, and the dispatcher
  * reads back the port that was chosen.
  *
- * A server whose socket cannot be replaced is left without one, which the
- * resolver already treats as unavailable: the query goes to the next server
- * instead. Getting here means the system is out of sockets, in which case the
- * old one could not have been kept either.
+ * A server whose socket dns_reopen_source_port() cannot replace is left
+ * without one, which the resolver already treats as unavailable: the query
+ * goes to the next server instead. That means the system is out of sockets,
+ * in which case the old one could not have been kept either.
  */
-static void dns_randomize_source_port(struct dns_resolve_context *ctx,
-				      int server_idx, int query_idx)
+static int dns_randomize_source_port(struct dns_resolve_context *ctx, int server_idx)
 {
 	struct dns_server_info *server = &ctx->servers[server_idx];
-	struct net_sockaddr_storage local;
-	net_socklen_t local_len;
+	net_sa_family_t family = server->dispatcher.local_addr_storage.ss_family;
 	int old_sock = server->sock;
 	int old_idx = -1;
-	int sock;
-	int ret;
 
 	/* Multicast DNS and LLMNR are spoken on a fixed port, and the
 	 * dispatcher pairs a resolver with a responder by that port.
 	 */
 	if (server->is_mdns || server->is_llmnr) {
-		return;
+		return -1;
 	}
 
-	/* A query sent while this server's own reply is being dispatched (a
-	 * CNAME re-query, or a lookup started from the result callback) runs
-	 * inside that dispatch, which holds the dispatcher's lock. Renewing
-	 * the socket there would unregister and register that dispatcher and
-	 * re-initialize the lock under the dispatch, so keep the port.
+	/* A server whose own reply is being dispatched keeps its port: the
+	 * dispatch holds the dispatcher's lock, and renewing the socket there
+	 * would unregister and register that dispatcher and re-initialize the
+	 * lock under the dispatch.
 	 */
 	if (server->in_dispatch) {
-		return;
+		return -1;
 	}
 
-	if (old_sock < 0 || !dns_server_is_idle(ctx, server_idx, query_idx)) {
-		return;
+	if (old_sock < 0 || !dns_server_is_idle(ctx, server_idx)) {
+		return -1;
 	}
 
-	/* Keep the address the dispatcher was bound to, drop the port. */
-	memcpy(&local, &server->dispatcher.local_addr_storage, sizeof(local));
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && local.ss_family == NET_AF_INET6) {
-		net_sin6(net_sad(&local))->sin6_port = 0;
-		local_len = sizeof(struct net_sockaddr_in6);
-	} else if (IS_ENABLED(CONFIG_NET_IPV4) && local.ss_family == NET_AF_INET) {
-		net_sin(net_sad(&local))->sin_port = 0;
-		local_len = sizeof(struct net_sockaddr_in);
-	} else {
-		return;
+	if (!(IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) &&
+	    !(IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET)) {
+		return -1;
 	}
 
 	/* Give the old socket up first. Its descriptor is then free for the
@@ -2220,11 +2229,32 @@ static void dns_randomize_source_port(struct dns_resolve_context *ctx,
 			ctx->fds[old_idx].fd = old_sock;
 		}
 
-		return;
+		return -1;
 	}
 
-	zsock_close(old_sock);
 	server->sock = -1;
+
+	return old_sock;
+}
+
+static void dns_reopen_source_port(struct dns_resolve_context *ctx, int server_idx)
+{
+	struct dns_server_info *server = &ctx->servers[server_idx];
+	struct net_sockaddr_storage local;
+	net_socklen_t local_len;
+	int sock;
+	int ret;
+
+	/* Keep the address the dispatcher was bound to, drop the port. */
+	memcpy(&local, &server->dispatcher.local_addr_storage, sizeof(local));
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && local.ss_family == NET_AF_INET6) {
+		net_sin6(net_sad(&local))->sin6_port = 0;
+		local_len = sizeof(struct net_sockaddr_in6);
+	} else {
+		net_sin(net_sad(&local))->sin_port = 0;
+		local_len = sizeof(struct net_sockaddr_in);
+	}
 
 	sock = zsock_socket(server->dns_server_addr.ss_family, NET_SOCK_DGRAM,
 			    NET_IPPROTO_UDP);
@@ -2275,6 +2305,48 @@ static void dns_randomize_source_port(struct dns_resolve_context *ctx,
 	}
 }
 
+static void dns_renew_source_ports(struct dns_resolve_context *ctx)
+{
+	uint32_t generation = ctx->generation;
+	int old_sock[SERVER_COUNT];
+	bool detached = false;
+
+	for (int i = 0; i < SERVER_COUNT; i++) {
+		old_sock[i] = dns_randomize_source_port(ctx, i);
+		if (old_sock[i] >= 0) {
+			detached = true;
+		}
+	}
+
+	if (!detached) {
+		return;
+	}
+
+	ctx->renewing = true;
+
+	k_mutex_unlock(&ctx->lock);
+
+	for (int i = 0; i < SERVER_COUNT; i++) {
+		if (old_sock[i] >= 0) {
+			zsock_close(old_sock[i]);
+		}
+	}
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	for (int i = 0; i < SERVER_COUNT; i++) {
+		if (old_sock[i] >= 0 && ctx->state == DNS_RESOLVE_CONTEXT_ACTIVE &&
+		    ctx->generation == generation &&
+		    ctx->servers[i].dns_server_addr.ss_family != 0 &&
+		    !ctx->servers[i].removing && ctx->servers[i].sock < 0) {
+			dns_reopen_source_port(ctx, i);
+		}
+	}
+
+	ctx->renewing = false;
+	(void)k_condvar_broadcast(&ctx->renewed);
+}
+
 /* Must be invoked with context lock held */
 static int dns_write(struct dns_resolve_context *ctx,
 		     int server_idx,
@@ -2290,10 +2362,6 @@ static int dns_write(struct dns_resolve_context *ctx,
 	int ret, sock, family;
 	int free_slot;
 	char *query_name;
-
-	if (IS_ENABLED(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT)) {
-		dns_randomize_source_port(ctx, server_idx, query_idx);
-	}
 
 	sock = ctx->servers[server_idx].sock;
 	if (sock < 0) {
@@ -2453,7 +2521,7 @@ static int dns_resolve_cancel_with_orig_hash(struct dns_resolve_context *ctx,
 	int ret = 0;
 	int i;
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 
 	if (ctx->state == DNS_RESOLVE_CONTEXT_DEACTIVATING) {
 		/*
@@ -2558,6 +2626,11 @@ static void query_timeout(struct k_work *work)
 	 * containing structure that must be protected.
 	 */
 	ret = k_mutex_lock(&pending_query->ctx->lock, K_NO_WAIT);
+	if (ret == 0 && ctx->renewing) {
+		k_mutex_unlock(&ctx->lock);
+		ret = -EBUSY;
+	}
+
 	if (ret != 0) {
 		struct k_work_delayable *dwork2 = k_work_delayable_from_work(work);
 
@@ -2626,6 +2699,7 @@ int dns_resolve_name_internal(struct dns_resolve_context *ctx,
 	struct net_sockaddr *sa = net_sad(&addr);
 	int ret, i = -1;
 	bool mdns_query = false;
+	bool owned;
 #ifdef CONFIG_DNS_RESOLVER_CACHE
 	struct dns_addrinfo cached_info[CONFIG_DNS_RESOLVER_AI_MAX_ENTRIES] = {0};
 #endif /* CONFIG_DNS_RESOLVER_CACHE */
@@ -2816,7 +2890,13 @@ try_resolve:
 		}
 	}
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	owned = dns_resolve_lock(ctx);
+
+	if (IS_ENABLED(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT) && !owned &&
+	    ctx->state == DNS_RESOLVE_CONTEXT_ACTIVE && !dns_query_is_mdns(query) &&
+	    !dns_query_is_llmnr(query)) {
+		dns_renew_source_ports(ctx);
+	}
 
 	if (ctx->state != DNS_RESOLVE_CONTEXT_ACTIVE) {
 		ret = -EINVAL;
@@ -2934,39 +3014,61 @@ int dns_resolve_name(struct dns_resolve_context *ctx,
 					 user_data, timeout, true);
 }
 
-static int dns_server_close(struct dns_resolve_context *ctx,
-			    int server_idx)
+static int dns_server_take(struct dns_resolve_context *ctx, int server_idx,
+			   struct net_sockaddr_storage *server_addr)
 {
-	struct net_sockaddr_storage server_addr = { 0 };
-	struct net_if *iface;
-	int closed_sock;
+	int closed_sock = ctx->servers[server_idx].sock;
 
-	if (ctx->servers[server_idx].sock < 0) {
+	*server_addr = ctx->servers[server_idx].dns_server_addr;
+
+	if (server_addr->ss_family == 0 || ctx->servers[server_idx].removing ||
+	    (closed_sock < 0 && !ctx->renewing)) {
+		server_addr->ss_family = 0;
 		return -ENOENT;
 	}
 
-	closed_sock = ctx->servers[server_idx].sock;
-
 	ARRAY_FOR_EACH(ctx->fds, j) {
-		if (ctx->fds[j].fd == closed_sock) {
+		if (closed_sock >= 0 && ctx->fds[j].fd == closed_sock) {
 			ctx->fds[j].fd = -1;
 			break;
 		}
 	}
 
-	(void)dns_dispatcher_unregister(&ctx->servers[server_idx].dispatcher);
-
-	server_addr = ctx->servers[server_idx].dns_server_addr;
-
-	zsock_close(closed_sock);
-
 	ctx->servers[server_idx].sock = -1;
-	ctx->servers[server_idx].dns_server_addr.ss_family = 0;
+	ctx->servers[server_idx].removing = true;
 
-	if (server_addr.ss_family == NET_AF_INET6) {
-		iface = net_if_ipv6_select_src_iface(&net_sin6(net_sad(&server_addr))->sin6_addr);
+	return closed_sock;
+}
+
+static void dns_server_free(struct dns_resolve_context *ctx, int server_idx,
+			    const struct net_sockaddr_storage *server_addr)
+{
+	if (server_addr->ss_family != 0) {
+		ctx->servers[server_idx].dns_server_addr.ss_family = 0;
+		ctx->servers[server_idx].removing = false;
+	}
+}
+
+static int dns_server_release(struct dns_resolve_context *ctx, int server_idx,
+			      int closed_sock,
+			      const struct net_sockaddr_storage *server_addr)
+{
+	struct net_if *iface;
+
+	if (server_addr->ss_family == 0) {
+		return -ENOENT;
+	}
+
+	if (closed_sock >= 0) {
+		(void)dns_dispatcher_unregister(&ctx->servers[server_idx].dispatcher);
+
+		zsock_close(closed_sock);
+	}
+
+	if (server_addr->ss_family == NET_AF_INET6) {
+		iface = net_if_ipv6_select_src_iface(&net_sin6(net_sad(server_addr))->sin6_addr);
 	} else {
-		iface = net_if_ipv4_select_src_iface(&net_sin(net_sad(&server_addr))->sin_addr);
+		iface = net_if_ipv4_select_src_iface(&net_sin(net_sad(server_addr))->sin_addr);
 	}
 
 	/* Emitted last so listeners only see the remaining servers */
@@ -2974,13 +3076,27 @@ static int dns_server_close(struct dns_resolve_context *ctx,
 		net_mgmt_event_notify_with_info(
 			NET_EVENT_DNS_SERVER_DEL,
 			iface,
-			(void *)&server_addr,
-			sizeof(server_addr));
+			server_addr,
+			sizeof(*server_addr));
 	} else {
 		net_mgmt_event_notify(NET_EVENT_DNS_SERVER_DEL, iface);
 	}
 
 	return 0;
+}
+
+static int dns_server_close(struct dns_resolve_context *ctx,
+			    int server_idx)
+{
+	struct net_sockaddr_storage server_addr;
+	int closed_sock;
+	int ret;
+
+	closed_sock = dns_server_take(ctx, server_idx, &server_addr);
+	ret = dns_server_release(ctx, server_idx, closed_sock, &server_addr);
+	dns_server_free(ctx, server_idx, &server_addr);
+
+	return ret;
 }
 
 /* Must be invoked with context lock held */
@@ -2993,6 +3109,7 @@ static int dns_resolve_close_locked(struct dns_resolve_context *ctx)
 	}
 
 	ctx->state = DNS_RESOLVE_CONTEXT_DEACTIVATING;
+	ctx->generation++;
 
 	/* Cancel any queries still in flight so their timers are unlinked
 	 * from the kernel timeout list before this context is torn down
@@ -3032,7 +3149,7 @@ int dns_resolve_close(struct dns_resolve_context *ctx)
 {
 	int ret;
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 	ret = dns_resolve_close_locked(ctx);
 	k_mutex_unlock(&ctx->lock);
 
@@ -3047,7 +3164,7 @@ bool dns_resolve_is_active(struct dns_resolve_context *ctx)
 		return false;
 	}
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 	active = (ctx->state == DNS_RESOLVE_CONTEXT_ACTIVE);
 	k_mutex_unlock(&ctx->lock);
 
@@ -3068,7 +3185,7 @@ uint32_t dns_resolve_get_server_families(struct dns_resolve_context *ctx, int if
 		goto unlock;
 	}
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 
 	if (ctx->state != DNS_RESOLVE_CONTEXT_ACTIVE) {
 		goto unlock_ctx;
@@ -3105,6 +3222,10 @@ static bool dns_server_exists(struct dns_resolve_context *ctx,
 			      const struct net_sockaddr *addr)
 {
 	for (int i = 0; i < SERVER_COUNT; i++) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_IPV4) && (addr->sa_family == NET_AF_INET) &&
 		    (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET)) {
 			if (net_ipv4_addr_cmp(&net_sin(addr)->sin_addr,
@@ -3171,7 +3292,7 @@ static int do_dns_resolve_reconfigure(struct dns_resolve_context *ctx,
 	}
 
 	k_mutex_lock(&lock, K_FOREVER);
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 
 	if (dns_servers_exists(ctx, servers, servers_sa)) {
 		/* DNS servers did not change. */
@@ -3244,6 +3365,8 @@ static int dns_resolve_remove_and_check_source(struct dns_resolve_context *ctx, 
 					       bool check_source,
 					       enum dns_server_source source)
 {
+	struct net_sockaddr_storage server_addr;
+	int closed_sock;
 	int i;
 	int ret = -ENOENT;
 	int st = 0;
@@ -3260,7 +3383,7 @@ static int dns_resolve_remove_and_check_source(struct dns_resolve_context *ctx, 
 		return -EINVAL;
 	}
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 
 	for (i = 0; i < SERVER_COUNT; i++) {
 		if (ctx->servers[i].if_index != if_index) {
@@ -3272,15 +3395,18 @@ static int dns_resolve_remove_and_check_source(struct dns_resolve_context *ctx, 
 		}
 
 		ctx->servers[i].if_index = 0;
+		closed_sock = dns_server_take(ctx, i, &server_addr);
 
 		/* See comment in dns_resolve_close_locked() about
 		 * releasing the lock before closing the server socket.
 		 */
 		k_mutex_unlock(&ctx->lock);
 
-		ret = dns_server_close(ctx, i);
+		ret = dns_server_release(ctx, i, closed_sock, &server_addr);
 
-		k_mutex_lock(&ctx->lock, K_FOREVER);
+		(void)dns_resolve_lock(ctx);
+
+		dns_server_free(ctx, i, &server_addr);
 
 		if (ret < 0) {
 			st = ret;
@@ -3308,6 +3434,8 @@ int dns_resolve_remove_server_addresses(struct dns_resolve_context *ctx,
 					const struct net_sockaddr *servers_sa[],
 					int interfaces[])
 {
+	struct net_sockaddr_storage server_addr;
+	int closed_sock;
 	int ret = -ENOENT;
 	int i = 0;
 	int server_idx = -1;
@@ -3316,17 +3444,19 @@ int dns_resolve_remove_server_addresses(struct dns_resolve_context *ctx,
 		return -ENOENT;
 	}
 
-	k_mutex_lock(&ctx->lock, K_FOREVER);
+	(void)dns_resolve_lock(ctx);
 
 	do {
 		server_idx = idx_of_server_addr(ctx, servers_sa[i],
 						interfaces == NULL ? 0 : interfaces[i]);
 		if (server_idx != -1) {
 			ctx->servers[server_idx].if_index = 0;
+			closed_sock = dns_server_take(ctx, server_idx, &server_addr);
 
 			k_mutex_unlock(&ctx->lock);
-			ret = dns_server_close(ctx, server_idx);
-			k_mutex_lock(&ctx->lock, K_FOREVER);
+			ret = dns_server_release(ctx, server_idx, closed_sock, &server_addr);
+			(void)dns_resolve_lock(ctx);
+			dns_server_free(ctx, server_idx, &server_addr);
 		}
 		i++;
 	} while (servers_sa[i] != NULL);

@@ -546,6 +546,9 @@ struct dns_resolve_context {
 
 		/** A reply from this server is being dispatched */
 		bool in_dispatch;
+
+		/** The server is being removed and keeps its slot until then */
+		bool removing;
 /** @endcond */
 	} servers[DNS_RESOLVER_MAX_POLL]; /**< List of configured DNS servers */
 
@@ -556,6 +559,17 @@ struct dns_resolve_context {
 
 	/** Prevent concurrent access */
 	struct k_mutex lock;
+
+/** @cond INTERNAL_HIDDEN */
+	/** Signalled when a source port renewal has taken the lock back */
+	struct k_condvar renewed;
+
+	/** Incremented each time the context stops being active */
+	uint32_t generation;
+
+	/** A source port renewal has the lock released */
+	bool renewing;
+/** @endcond */
 
 	/** This timeout is also used when a buffer is required from the
 	 * buffer pools.
