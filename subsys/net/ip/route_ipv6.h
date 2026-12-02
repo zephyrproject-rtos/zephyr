@@ -76,6 +76,23 @@ struct net_route_entry *net_route_ipv6_add(struct net_if *iface,
 int net_route_ipv6_del(struct net_route_entry *entry);
 
 /**
+ * @brief Delete the route with the given prefix, prefix length and nexthop.
+ *
+ * @param iface Network interface that the route is tied to.
+ * @param addr IPv6 prefix. The bits after the prefix length are ignored.
+ * @param prefix_len Length of the IPv6 prefix.
+ * @param nexthop IPv6 address of the nexthop device.
+ *
+ * @retval 0 Route deleted
+ * @retval -EINVAL Invalid prefix length
+ * @retval -ENOENT No such route
+ */
+int net_route_ipv6_del_exact(struct net_if *iface,
+			     const struct net_in6_addr *addr,
+			     uint8_t prefix_len,
+			     const struct net_in6_addr *nexthop);
+
+/**
  * @brief Delete a route from routing table by nexthop.
  *
  * @param iface Network interface to use.
