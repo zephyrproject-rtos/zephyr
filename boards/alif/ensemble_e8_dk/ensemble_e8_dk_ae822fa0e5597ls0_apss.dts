@@ -19,6 +19,7 @@
 	};
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &sram0;
 		zephyr,console = &uart2;

@@ -222,3 +222,7 @@ mikrobus_spi: &spi3 {
 	cs-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_LOW>;
 	status = "okay";
 };
+
+&crc0 {
+	status = "okay";
+};
