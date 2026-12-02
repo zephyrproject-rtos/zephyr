@@ -387,9 +387,8 @@ anything.
 
 The answer is a configuration, the ``pool_cfg`` of the query: how many of the
 buffers pushed to them the elements downstream hold at once, and the size and the
-alignment they ask for. A sink that keeps a frame on screen answers one, a queue
-adds its size to the answer it passes on, and a tee answers the largest count of
-its branches.
+alignment they ask for. What each kind of element answers is described under
+"What the buffer count is" below.
 
 An element that needs its input in memory of its own, a client element that hands
 the payload to another core for example, also offers its pool in the answer, with
@@ -424,6 +423,48 @@ and there is only one pool to settle.
 An element stops the pools it started on ``PAUSED`` to ``READY``, and a stop puts
 the count of a pool back to what the pool requires. That symmetry is what makes a
 stop and replay behave like a first run.
+
+**What the buffer count is.** Three numbers are easy to take for one another:
+
+* What a pool requires of its own accord. For an element that wraps a device, it is
+  the number of buffers its driver needs queued in order to work. It is the floor
+  the pool starts every run from.
+* The compile-time limit of a pool, such as the size of a heap or a Kconfig count. It
+  is never negotiated: a pool that is asked for more refuses the count or fails to
+  start.
+* The ``min_buffers`` of the answer, the only one of the three that is negotiated. It
+  is the number of the buffers pushed to it that an element keeps at the same time.
+
+So an element answers the query with what it holds, not with what the graph needs:
+
+* a sink that consumes each buffer at once answers nothing, and one that keeps a
+  buffer between two calls, a display that shows a frame until the next one for
+  example, answers 1;
+* a queue passes on the answer of the element behind it with its own size added;
+* a tee gives the same buffer to every branch, so branches that keep up with each
+  other hold the same buffers: it answers the largest count of its branches;
+* an element with an output pool of its own answers nothing for its input, which it
+  releases once it has produced its output. When it offers its input pool, its
+  answer carries what that pool requires instead.
+
+A pool is therefore settled over one stretch of the graph: from the element that
+takes its buffers from it down to the next element that has an output pool of its
+own. Only the elements in between, which pass the buffers on, add to the count. The
+pool then has what it requires plus the answer its user received. The two are added
+because they count buffers that are in two places at the same moment: those the
+device holds and those the elements downstream hold.
+
+For example, a camera whose driver needs 2 buffers feeds a tee. One branch is a queue
+of size 1 and a display sink that keeps the frame on screen, which answers 2. The
+other branch is a queue of size 1 and an element with its own output pool, which
+answers 1. The tee answers 2 and the camera allocates 4 buffers.
+
+The count is what the elements hold, so it leaves out the buffer that a thread is
+carrying from one element to the next: the thread of a queue takes a buffer out of
+the queue and holds it while the elements behind it work. When one of them is slow,
+the owner of the pool is short of that buffer until the work is done. Nothing stalls,
+since the buffer comes back, but a device that captures continuously may drop a frame
+in the meantime.
 
 Buffer flow
 ***********
