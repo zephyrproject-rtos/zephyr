@@ -157,6 +157,9 @@ struct i2c_rza2m_riic_data {
 #define TRANSFER_TIMEOUT_MS 10 /* Timeout for @i2c_rza2m_riic_data::transfer_mtx */
 #define RIIC_MAX_TIMEOUT    (10 * USEC_PER_MSEC) /* Timeout for clearing status bits in us */
 
+/* Bound for a register write to reach the RIIC; a peripheral write lands in a few bus cycles */
+#define RIIC_REG_WRITE_TIMEOUT_US 10U
+
 static void i2c_rza2m_riic_write(const struct device *dev, uint32_t offs, uint32_t value)
 {
 	sys_write32(value, DEVICE_MMIO_GET(dev) + offs);
@@ -208,9 +211,19 @@ static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask,
 	/* Wait for the interrupts */
 	ret = k_sem_take(&data->sem, (forever) ? K_FOREVER : K_USEC(MAX_WAIT_US));
 
-	/* Restore previous interrupts and wait for the changes to take effect */
+	/* Restore the previous interrupt enables and confirm the write by reading it back (HWUM
+	 * 23.4, caution 1). The write reaches the RIIC within a few bus cycles, so a short bounded
+	 * spin is enough. If it cannot be confirmed the interrupt state is unknown, so the wait
+	 * fails instead of reporting success.
+	 */
 	i2c_rza2m_riic_write(dev, RIIC_IER, int_backup);
-	WAIT_FOR((i2c_rza2m_riic_read(dev, RIIC_IER) != int_backup), RIIC_MAX_TIMEOUT, k_msleep(1));
+	if (!WAIT_FOR((i2c_rza2m_riic_read(dev, RIIC_IER) == int_backup), RIIC_REG_WRITE_TIMEOUT_US,
+		      k_busy_wait(1))) {
+		data->interrupt_mask = 0;
+		LOG_ERR("IER restore not confirmed: 0x%02x, expected 0x%02x",
+			i2c_rza2m_riic_read(dev, RIIC_IER), int_backup);
+		return -EIO;
+	}
 
 	if (!ret) {
 		return 0;
@@ -220,6 +233,8 @@ static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask,
 		data->interrupt_mask = 0;
 		return 0;
 	}
+
+	data->interrupt_mask = 0;
 	return ret;
 }
 
