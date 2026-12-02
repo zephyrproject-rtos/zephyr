@@ -757,6 +757,18 @@ out:
 	return -1;
 }
 
+/* Register the callback before sending in order to receive the response
+ * from the peer.
+ */
+static int sock_register_recv(struct net_context *ctx)
+{
+	if (sock_is_eof(ctx)) {
+		return 0;
+	}
+
+	return net_context_recv(ctx, zsock_received_cb, K_NO_WAIT, ctx->user_data);
+}
+
 ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 			 int flags,
 			 const struct net_sockaddr *dest_addr, net_socklen_t addrlen)
@@ -775,16 +787,10 @@ ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 	}
 	end = sys_timepoint_calc(timeout);
 
-	/* Register the callback before sending in order to receive the response
-	 * from the peer.
-	 */
-	if (!sock_is_eof(ctx)) {
-		status = net_context_recv(ctx, zsock_received_cb,
-					  K_NO_WAIT, ctx->user_data);
-		if (status < 0) {
-			errno = -status;
-			return -1;
-		}
+	status = sock_register_recv(ctx);
+	if (status < 0) {
+		errno = -status;
+		return -1;
 	}
 
 	while (1) {
@@ -832,6 +838,12 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 		buf_timeout = sys_timepoint_calc(MAX_WAIT_BUFS);
 	}
 	end = sys_timepoint_calc(timeout);
+
+	status = sock_register_recv(ctx);
+	if (status < 0) {
+		errno = -status;
+		return -1;
+	}
 
 	while (1) {
 		status = net_context_sendmsg(ctx, msg, flags, NULL, timeout, NULL);
