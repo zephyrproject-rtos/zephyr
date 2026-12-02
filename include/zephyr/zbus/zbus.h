@@ -11,6 +11,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/check.h>
 #include <zephyr/sys/iterable_sections.h>
+#include <zephyr/toolchain.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,7 +21,7 @@ extern "C" {
  * @brief Zbus API
  * @defgroup zbus_apis Zbus APIs
  * @since 3.3.0
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup os_services
  * @{
  */
@@ -284,6 +285,12 @@ struct zbus_channel_observation {
 #define ZBUS_INTERNAL_CPP_ONLY(...)
 #endif
 
+/* An observer can be declared explicitly or appear in several channel observer lists. */
+#define ZBUS_INTERNAL_DECLARE_CHANNEL_OBSERVERS(...)                                               \
+	TOOLCHAIN_DISABLE_GCC_WARNING(TOOLCHAIN_WARNING_REDUNDANT_DECLS)                           \
+	ZBUS_OBS_DECLARE(__VA_ARGS__);                                                             \
+	TOOLCHAIN_ENABLE_GCC_WARNING(TOOLCHAIN_WARNING_REDUNDANT_DECLS)
+
 #define ZBUS_REF(_value) &(_value)
 
 #define FOR_EACH_FIXED_ARG_NONEMPTY_TERM(F, sep, fixed_arg, ...)                                   \
@@ -437,7 +444,7 @@ struct zbus_channel_observation {
 	static _type _ZBUS_MESSAGE_NAME(_name) = _init_val;                                        \
 	_ZBUS_CHAN_DEFINE(_name, ZBUS_CHAN_ID_INVALID, _type, _validator, _user_data);             \
 	/* Extern declaration of observers */                                                      \
-	ZBUS_OBS_DECLARE(_observers);                                                              \
+	ZBUS_INTERNAL_DECLARE_CHANNEL_OBSERVERS(_observers)                                        \
 	/* Create all channel observations from observers list */                                  \
 	FOR_EACH_FIXED_ARG_NONEMPTY_TERM(_ZBUS_CHAN_OBSERVATION, (;), _name, _observers)
 
@@ -461,7 +468,7 @@ struct zbus_channel_observation {
 	static _type _ZBUS_MESSAGE_NAME(_name) = _init_val;                                        \
 	_ZBUS_CHAN_DEFINE(_name, _id, _type, _validator, _user_data);                              \
 	/* Extern declaration of observers */                                                      \
-	ZBUS_OBS_DECLARE(_observers);                                                              \
+	ZBUS_INTERNAL_DECLARE_CHANNEL_OBSERVERS(_observers)                                        \
 	/* Create all channel observations from observers list */                                  \
 	FOR_EACH_FIXED_ARG_NONEMPTY_TERM(_ZBUS_CHAN_OBSERVATION, (;), _name, _observers)
 

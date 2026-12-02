@@ -30,9 +30,40 @@ ZBUS_CHAN_DEFINE_WITH_ID(chan_d, CHAN_D, struct msg, NULL, NULL, ZBUS_OBSERVERS_
 			 ZBUS_MSG_INIT(0));
 ZBUS_CHAN_DEFINE_WITH_ID(chan_e, CHAN_E, struct msg, NULL, NULL, ZBUS_OBSERVERS_EMPTY,
 			 ZBUS_MSG_INIT(0));
-ZBUS_CHAN_DEFINE_WITH_ID(chan_f, CHAN_F, struct msg, NULL, NULL, ZBUS_OBSERVERS_EMPTY,
+
+/* Both channel macros must accept a listener that has already been declared. */
+ZBUS_OBS_DECLARE(shared_listener);
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wredundant-decls"
+#endif
+ZBUS_CHAN_DEFINE_WITH_ID(chan_f, CHAN_F, struct msg, NULL, NULL, ZBUS_OBSERVERS(shared_listener),
 			 ZBUS_MSG_INIT(0));
-ZBUS_CHAN_DEFINE(chan_g, struct msg, NULL, NULL, ZBUS_OBSERVERS_EMPTY, ZBUS_MSG_INIT(0));
+ZBUS_CHAN_DEFINE(chan_g, struct msg, NULL, NULL, ZBUS_OBSERVERS(shared_listener), ZBUS_MSG_INIT(0));
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+static const struct zbus_channel *notifying_channel;
+
+static void record_notification(const struct zbus_channel *chan)
+{
+	notifying_channel = chan;
+}
+
+ZBUS_LISTENER_DEFINE(shared_listener, record_notification);
+
+ZTEST(channel_id, test_shared_listener)
+{
+	const struct msg message = {0};
+
+	zassert_ok(zbus_chan_pub(&chan_f, &message, K_NO_WAIT));
+	zassert_equal_ptr(notifying_channel, &chan_f);
+
+	zassert_ok(zbus_chan_pub(&chan_g, &message, K_NO_WAIT));
+	zassert_equal_ptr(notifying_channel, &chan_g);
+}
 
 ZTEST(channel_id, test_channel_retrieval)
 {
