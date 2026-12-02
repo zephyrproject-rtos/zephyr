@@ -12695,4 +12695,105 @@ ZTEST(net_socket_quic, test_575_failed_connection_is_over_with_its_socket_open)
 	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
 }
 
+ZTEST(net_socket_quic, test_590_deferred_crypto_is_sent_as_it_was)
+{
+#if defined(CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT)
+	static const uint8_t dcid[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+	static uint8_t plaintext[CONFIG_QUIC_TX_BUFFER_SIZE];
+	static uint8_t packet[CONFIG_QUIC_TX_BUFFER_SIZE];
+	static uint8_t msg[200];
+	/* The frame type, the offset and a length of two bytes */
+	const uint8_t frame_header[] = {
+		QUIC_FRAME_TYPE_CRYPTO, 0x00, 0x40, sizeof(msg),
+	};
+	struct quic_endpoint *client_ep = reset_test_ep(&test_ep_a);
+	struct quic_endpoint *server_ep = reset_test_ep(&test_ep_b);
+	struct quic_decrypted_packet decrypted;
+	struct net_sockaddr_in addr = {
+		.sin_family = NET_AF_INET,
+		.sin_addr = NET_INADDR_LOOPBACK_INIT,
+	};
+	struct net_sockaddr_in server_addr = addr;
+	net_socklen_t addrlen = sizeof(addr);
+	struct zsock_pollfd pfd = { .events = ZSOCK_POLLIN };
+	size_t pos;
+	ssize_t len;
+	int ret;
+
+	memset(msg, 0xa5, sizeof(msg));
+
+	pfd.fd = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(pfd.fd >= 0, "Cannot create a socket (%d)", -errno);
+	ret = zsock_bind(pfd.fd, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_ok(ret, "Cannot bind (%d)", -errno);
+
+	/* An endpoint of a server that has received nothing to send against */
+	server_ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(server_ep->sock >= 0, "Cannot create a socket (%d)", -errno);
+	ret = zsock_bind(server_ep->sock, (struct net_sockaddr *)&server_addr,
+			 sizeof(server_addr));
+	zassert_ok(ret, "Cannot bind (%d)", -errno);
+
+	ret = zsock_getsockname(pfd.fd, (struct net_sockaddr *)&addr, &addrlen);
+	zassert_ok(ret, "Cannot get the bound address (%d)", -errno);
+
+	memcpy(&server_ep->remote_addr, &addr, sizeof(addr));
+	server_ep->is_server = true;
+	server_ep->parent = client_ep;
+	server_ep->peer_cid_len = sizeof(dcid);
+	server_ep->my_cid_len = sizeof(dcid);
+	server_ep->max_tx_payload_size = 1200;
+
+	zassert_true(quic_conn_init_setup(client_ep, dcid, sizeof(dcid)),
+		     "Failed to set up the client keys");
+	zassert_true(quic_conn_init_setup(server_ep, dcid, sizeof(dcid)),
+		     "Failed to set up the server keys");
+
+	ret = quic_tls_send_callback(server_ep, QUIC_SECRET_LEVEL_INITIAL, msg, sizeof(msg));
+	zexpect_ok(ret, "The message was not queued (%d)", ret);
+	zexpect_equal(server_ep->anti_amplification.bytes_sent, 0,
+		      "The message was sent past the budget");
+	zexpect_equal(zsock_poll(&pfd, 1, 100), 0, "A datagram was sent past the budget");
+
+	/* With something received, the message goes out */
+	quic_endpoint_note_unvalidated_rx(server_ep, 1200);
+	ret = quic_flush_deferred_crypto(server_ep);
+	zexpect_ok(ret, "The queued message was not sent (%d)", ret);
+	zexpect_true(server_ep->anti_amplification.bytes_sent > 0,
+		     "The sent message was not counted");
+
+	ret = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(ret, 1, "No datagram was received (%d)", ret);
+	len = zsock_recv(pfd.fd, packet, sizeof(packet), ZSOCK_MSG_DONTWAIT);
+	zassert_true(len > 0, "No datagram was received (%d)", -errno);
+
+	/* The first byte, the version, both connection IDs with their
+	 * lengths, the empty token and the Length field are ahead of the
+	 * packet number.
+	 */
+	pos = 1U + 4U + 2U * (1U + sizeof(dcid)) + 1U;
+	pos += 1U << (packet[pos] >> 6);
+
+	ret = quic_decrypt_packet(client_ep, packet, len, pos, QUIC_PACKET_TYPE_INITIAL,
+				  plaintext, sizeof(plaintext), &decrypted);
+	zassert_ok(ret, "Failed to decrypt the packet (%d)", ret);
+
+	zexpect_equal(decrypted.payload_len, sizeof(frame_header) + sizeof(msg),
+		      "Unexpected payload length %zu", decrypted.payload_len);
+	zexpect_mem_equal(decrypted.payload, frame_header, sizeof(frame_header),
+			  "The packet does not start with the CRYPTO frame");
+	zexpect_mem_equal(&decrypted.payload[sizeof(frame_header)], msg, sizeof(msg),
+			  "The message was changed");
+
+	k_work_cancel_delayable(&server_ep->recovery.pto_work);
+	quic_crypto_context_destroy(&client_ep->crypto.initial);
+	quic_crypto_context_destroy(&server_ep->crypto.initial);
+	(void)zsock_close(server_ep->sock);
+	server_ep->sock = -1;
+	(void)zsock_close(pfd.fd);
+#else
+	ztest_test_skip();
+#endif
+}
+
 ZTEST_SUITE(net_socket_quic, NULL, setup, before, after, NULL);
