@@ -7374,6 +7374,10 @@ static int frame_for_stream(struct quic_context *ctx, bool is_server, uint8_t ty
 
 	ep->is_server = is_server;
 
+	/* Room for the stream that a RESET_STREAM of the peer opens */
+	ep->rx_sl.max_bidi = 1;
+	ep->rx_sl.max_uni = 1;
+
 	/* The parser drops a reference when it gives up on the connection */
 	atomic_set(&ep->refcount, 2);
 	sys_slist_append(&ctx->endpoints, &ep->node);
@@ -7532,6 +7536,12 @@ static int frame_for_stream_id(struct quic_context *ctx, bool is_server, uint8_t
 	ep->is_server = is_server;
 	ep->rx_sl.max_bidi = TEST_PEER_STREAM_LIMIT;
 	ep->rx_sl.max_uni = TEST_PEER_STREAM_LIMIT;
+
+	/* The peer used the streams below the last one: a limit leaves no
+	 * more streams unused than the endpoint can remember.
+	 */
+	ep->rx_sl.opened_bidi.next = TEST_PEER_STREAM_LIMIT - 1U;
+	ep->rx_sl.opened_uni.next = TEST_PEER_STREAM_LIMIT - 1U;
 
 	/* The parser drops a reference when it gives up on the connection */
 	atomic_set(&ep->refcount, 2);
