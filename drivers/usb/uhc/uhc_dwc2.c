@@ -153,6 +153,8 @@ struct uhc_dwc2_channel {
 	uint32_t offset;
 	/* Channel transfer helpers: translated DMA/bus address of the current transaction. */
 	uint32_t dma_addr;
+	/* Channel transfer helpers: programmed HCTSIZ value of the current transaction*/
+	uint32_t hctsiz;
 	/* Split transaction enabled flag */
 	bool do_split;
 	/* Split state */
@@ -2151,12 +2153,14 @@ static int ch_configure(const struct device *const dev, struct uhc_dwc2_channel 
 	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
 	struct uhc_transfer *const xfer = ch->xfer;
 	struct usb_device *const udev = xfer->udev;
+	uint32_t ghwcfg2 = sys_read32((mem_addr_t)&base->ghwcfg2);
 	struct uhc_dwc2_split_info split;
 	uint32_t hcint;
 	uint32_t hcintmsk;
 	uint32_t hcchar;
 	uint32_t hcsplt;
 	uint32_t hfnum;
+	bool hs_phy = (usb_dwc2_get_ghwcfg2_hsphytype(ghwcfg2) != USB_DWC2_GHWCFG2_HSPHYTYPE_NO_HS);
 
 	/* Clear the interrupt bits by writing them back */
 	hcint = sys_read32((mem_addr_t)&ch->regs->hcint);
@@ -2191,7 +2195,7 @@ static int ch_configure(const struct device *const dev, struct uhc_dwc2_channel 
 		hcchar |= USB_DWC2_HCCHAR_LSPDDEV;
 	}
 
-	if (get_split_info(udev, &split)) {
+	if (hs_phy && get_split_info(udev, &split)) {
 		/*
 		 * If device is connected via downstream port of the hub,
 		 * request the hub and port values and configure the HCSPLT register.
