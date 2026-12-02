@@ -320,7 +320,7 @@ int bt_hids_register(const struct bt_hids_register_param *param);
  * Connected Hosts stay connected and are notified through the Service Changed
  * characteristic.
  *
- * Must not be called while another thread is in bt_hids_send_report(): the
+ * Must not be called while another thread is in bt_hids_report_send(): the
  * notification is sent without the service lock, so the application
  * serializes unregistering with sending Input Reports.
  *
@@ -428,7 +428,7 @@ int bt_hids_report_get(enum bt_hids_report_type report_type, uint8_t report_id, 
  * @retval -ENOMEM No buffer is available for the notification, or @p len is
  *                 greater than the ATT_MTU of the Host minus 3.
  */
-int bt_hids_send_report(struct bt_conn *conn, uint8_t report_id, const uint8_t *data, uint16_t len,
+int bt_hids_report_send(struct bt_conn *conn, uint8_t report_id, const uint8_t *data, uint16_t len,
 			bt_gatt_complete_func_t func, void *user_data);
 
 /**
