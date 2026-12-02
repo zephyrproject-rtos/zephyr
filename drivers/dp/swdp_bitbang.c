@@ -448,7 +448,7 @@ static int sw_set_pins(const struct device *dev,
 		}
 	}
 
-	if (config->dout_reg != NULL) {
+	if (config->dout.port != NULL) {
 		if (pins & BIT(SWDP_SWDIO_PIN)) {
 			if (value & BIT(SWDP_SWDIO_PIN)) {
 				gpio_pin_set_dt(&config->dout, 1);
