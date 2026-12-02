@@ -3,10 +3,12 @@
 
 config BM_MESSAGE_SIZE
 	int "Message size"
+	range 2 4096
 	default 256
 
 config BM_ONE_TO
 	int "Number of consumers"
+	range 1 8
 	default 8
 
 choice BM_OBSERVER_TYPE
@@ -21,6 +23,10 @@ config BM_SUBSCRIBERS
 config BM_MSG_SUBSCRIBERS
 	bool "Asynchronous using message subscribers"
 	select ZBUS_MSG_SUBSCRIBER
+
+config BM_ASYNC_LISTENERS
+	bool "Asynchronous using async listeners"
+	select ZBUS_ASYNC_LISTENER
 
 endchoice
 
