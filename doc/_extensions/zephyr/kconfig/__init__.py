@@ -390,6 +390,7 @@ def kconfig_build_resources(app: Sphinx) -> None:
 
         for kconfig_obj in [kconfig, sysbuild_kconfig]:
             os.environ["CONFIG_"] = kconfig_obj.config_prefix
+            tree = "sysbuild" if kconfig_obj is sysbuild_kconfig else "application"
             for sc in sorted(
                 chain(kconfig_obj.unique_defined_syms, kconfig_obj.unique_choices),
                 key=lambda sc: sc.name if sc.name else "",
@@ -529,6 +530,7 @@ def kconfig_build_resources(app: Sphinx) -> None:
                             "linenr": node.linenr,
                             "menupath": menupath,
                             "module": module,
+                            "tree": tree,
                         }
                     )
 
