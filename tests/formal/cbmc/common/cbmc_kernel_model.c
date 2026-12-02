@@ -116,6 +116,25 @@ void z_sched_wake_thread_locked(struct k_thread *thread)
 	z_sched_ready_locked(thread);
 }
 
+/* Every thread of the queue is unpended and readied; the values their waits return are kept. */
+int z_unpend_all(_wait_q_t *wait_q)
+{
+	struct k_thread *thread;
+	int need_sched = 0;
+
+	__CPROVER_assert(cbmc_km.irq_locked, "threads are unpended with the lock held");
+
+	for (thread = z_waitq_head_locked(wait_q); thread != NULL;
+	     thread = z_waitq_head_locked(wait_q)) {
+		unpend_thread_no_timeout(thread);
+		(void)z_try_abort_thread_timeout(thread);
+		z_sched_ready_locked(thread);
+		need_sched = 1;
+	}
+
+	return need_sched;
+}
+
 /* The walk visits the threads in queue order and lets the callback unpend the one it visits. */
 int z_sched_waitq_walk(_wait_q_t *wait_q, _waitq_walk_cb_t walk_func,
 		       _waitq_post_walk_cb_t post_func, void *data)
