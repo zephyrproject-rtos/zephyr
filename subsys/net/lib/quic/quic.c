@@ -342,7 +342,6 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 					      bool is_fin);
 static struct quic_stream *quic_find_stream_by_id(struct quic_endpoint *ep,
 						  uint64_t stream_id);
-static struct quic_endpoint *quic_stream_endpoint_get(struct quic_stream *stream);
 static void quic_tls_cleanup(struct quic_tls_context *tls);
 static struct quic_tls_context *tls_init(struct quic_endpoint *ep);
 static int quic_handshake_complete(struct quic_endpoint *ep);
@@ -364,7 +363,11 @@ static int quic_send_max_data(struct quic_endpoint *ep);
 static int quic_send_max_stream_data(struct quic_endpoint *ep,
 				     struct quic_stream *stream);
 static int quic_send_max_streams(struct quic_endpoint *ep, bool bidi);
+static int quic_rx_closed_stream_data(struct quic_endpoint *ep, uint64_t stream_id,
+				      uint64_t end, bool is_fin);
 ZTESTABLE_STATIC void quic_rx_stream_closed(struct quic_endpoint *ep, struct quic_stream *stream);
+ZTESTABLE_STATIC void quic_rx_stream_follow(struct quic_endpoint *ep, struct quic_stream *stream);
+static bool quic_endpoint_ref_unless_zero(struct quic_endpoint *ep);
 static int quic_send_data_blocked(struct quic_endpoint *ep);
 static int quic_send_stream_data_blocked(struct quic_endpoint *ep,
 					 struct quic_stream *stream);
@@ -3254,6 +3257,33 @@ static bool quic_stream_ref_if_used(struct quic_stream *stream)
 	return true;
 }
 
+/* Drop the last reference of a stream. The stream lookup of the receive
+ * path is locked out meanwhile, so that a frame for the stream finds either
+ * the stream or, once it is released, what is followed of it. Returns false
+ * when another reference was taken in between. The endpoint of the stream
+ * is handed out with a reference held, NULL when the stream has none.
+ */
+static bool quic_stream_drop_last_ref(struct quic_stream *stream, struct quic_endpoint **ep)
+{
+	bool dropped;
+
+	k_mutex_lock(&contexts_lock, K_FOREVER);
+	k_mutex_lock(&streams_lock, K_FOREVER);
+
+	dropped = atomic_cas(&stream->refcount, 1, 0);
+	if (dropped && stream->ep != NULL) {
+		if (quic_endpoint_ref_unless_zero(stream->ep)) {
+			*ep = stream->ep;
+			quic_rx_stream_follow(*ep, stream);
+		}
+	}
+
+	k_mutex_unlock(&streams_lock);
+	k_mutex_unlock(&contexts_lock);
+
+	return dropped;
+}
+
 #if defined(CONFIG_QUIC_LOG_LEVEL_DBG)
 static int quic_stream_unref_debug(struct quic_stream *stream, const char *caller, int line)
 #define quic_stream_unref(stream) quic_stream_unref_debug(stream, __func__, __LINE__)
@@ -3261,9 +3291,10 @@ static int quic_stream_unref_debug(struct quic_stream *stream, const char *calle
 static int quic_stream_unref(struct quic_stream *stream)
 #endif
 {
+	struct quic_endpoint *ep = NULL;
 	struct quic_context *conn;
-	struct quic_endpoint *ep;
 	atomic_val_t ref;
+	bool dropped;
 
 	do {
 		ref = atomic_get(&stream->refcount);
@@ -3272,7 +3303,14 @@ static int quic_stream_unref(struct quic_stream *stream)
 				stream, quic_get_by_stream(stream), stream->id);
 			return 0;
 		}
-	} while (!atomic_cas(&stream->refcount, ref, ref - 1));
+
+		/* A stream without an ID is not looked up by the receive path */
+		if (ref == 1 && stream->id != QUIC_STREAM_ID_UNASSIGNED) {
+			dropped = quic_stream_drop_last_ref(stream, &ep);
+		} else {
+			dropped = atomic_cas(&stream->refcount, ref, ref - 1);
+		}
+	} while (!dropped);
 
 	if (ref > 1) {
 #if defined(CONFIG_QUIC_LOG_LEVEL_DBG)
@@ -3300,10 +3338,9 @@ static int quic_stream_unref(struct quic_stream *stream)
 	 * Bidi streams have bit 1 == 0; uni streams have bit 1 == 1.
 	 *
 	 * The connection can be torn down by another thread while this runs,
-	 * which clears stream->ep, so one endpoint is taken with a reference
-	 * and used throughout.
+	 * which clears stream->ep, so the endpoint taken with a reference as
+	 * the last reference of the stream was dropped is used throughout.
 	 */
-	ep = stream->id != QUIC_STREAM_ID_UNASSIGNED ? quic_stream_endpoint_get(stream) : NULL;
 	if (ep != NULL) {
 		bool is_server = ep->is_server;
 		bool peer_init = ((stream->id & 1u) == 0u) == is_server;
@@ -5612,6 +5649,10 @@ static void quic_endpoint_init(struct quic_endpoint *ep)
 	ep->rx_fc.max_data = CONFIG_QUIC_INITIAL_MAX_DATA;
 	ep->rx_fc.bytes_received = 0;
 	ep->rx_fc.max_data_sent = CONFIG_QUIC_INITIAL_MAX_DATA;
+	ARRAY_FOR_EACH_PTR(ep->rx_fc.closed, closed) {
+		closed->stream_id = QUIC_STREAM_ID_UNASSIGNED;
+	}
+	ep->rx_fc.closed_next = 0;
 	ep->rx_sl.max_bidi = CONFIG_QUIC_INITIAL_MAX_STREAMS_BIDI;
 	ep->rx_sl.max_uni = CONFIG_QUIC_INITIAL_MAX_STREAMS_UNI;
 	ep->rx_sl.open_bidi = 0;
