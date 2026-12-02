@@ -1728,10 +1728,10 @@ static int sdhc_stm32_set_io(const struct device *dev, struct sdhc_io *ios)
 			goto end;
 		}
 
-		/* Calculate clock divider
-		 * Formula: clock_div = PeripheralClock / (2 * DesiredClock)
+		/* Bus clock = PeripheralClock / (2 * clock_div), rounded up so the
+		 * bus never runs faster than requested (0 would bypass the divider)
 		 */
-		uint32_t clock_div = data->sdmmc_clk / (2U * ios->clock);
+		uint32_t clock_div = DIV_ROUND_UP(data->sdmmc_clk, 2U * ios->clock);
 
 		stm32_reg_modify_bits(&instance->CLKCR, SDMMC_CLKCR_CLKDIV, clock_div);
 
