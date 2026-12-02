@@ -453,6 +453,10 @@ I2S
   :kconfig:option:`CONFIG_I2S_NATIVE_SIM_TX_PATH`, which also accept ALSA devices. Without the
   ALSA backend the old options still provide their default. (:github:`123474`)
 
+* The :zephyr:board:`litex_vexriscv` I2S nodes are now ``i2s_rx0: i2s@e000a800`` and
+  ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
+  names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
+
 Interrupt Controllers
 =====================
 
