@@ -14,6 +14,7 @@
 #include <zephyr/bluetooth/buf.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gap.h>
+#include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/bluetooth/l2cap.h>
@@ -28,6 +29,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
+#include "host/att_internal.h"
 #include "host/conn_internal.h"
 #include "host/l2cap_internal.h"
 
@@ -690,4 +692,48 @@ static ZTEST(host_tx_disconnect, test_ecred_chan_connect_during_disconnection)
 	zassert_equal(err, -ENOTCONN, "The connect returned %d", err);
 	zassert_equal(atomic_get(&out_chan_disconnected), 0,
 		      "The channel was disconnected %ld times", atomic_get(&out_chan_disconnected));
+}
+
+static int eatt_connect(void)
+{
+#if defined(CONFIG_BT_EATT)
+	return bt_eatt_connect(test_conn, 1U);
+#else
+	/* Not built without EATT */
+	return -ENOTSUP;
+#endif
+}
+
+/* The application connects an EATT bearer while no buffer is left for the
+ * connection request, and the connection is lost while it waits. The bearer
+ * is refused with -ENOTCONN, and the ATT context of the connection is freed:
+ * there is one for each connection, and the next connection gets it.
+ */
+static ZTEST(host_tx_disconnect, test_eatt_connect_during_disconnection)
+{
+	int err;
+
+	if (!IS_ENABLED(CONFIG_BT_EATT)) {
+		ztest_test_skip();
+	}
+
+	pools_full_expect();
+	connect_as_peripheral();
+
+	/* EATT needs an encrypted link. Nothing that the test checks depends
+	 * on the keys, so the link is only marked as encrypted.
+	 */
+	test_conn->sec_level = BT_SECURITY_L2;
+
+	err = connect_during_disconnection(eatt_connect);
+
+	zassert_equal(err, -ENOTCONN, "The connect returned %d", err);
+
+	connect_as_peripheral();
+	zassert_equal(bt_gatt_get_mtu(test_conn), BT_ATT_DEFAULT_LE_MTU,
+		      "The next connection has no ATT");
+
+	disconn_complete_send();
+	zassert_ok(disconnected_wait(), "The connection did not go");
+	pools_full_expect();
 }
