@@ -4,5 +4,10 @@
  */
 
 &enetc_psi3_vsi2 {
+	ptp-clock = <&netc_ptp_clock0>;
+	status = "okay";
+};
+
+&netc_ptp_clock0 {
 	status = "okay";
 };
