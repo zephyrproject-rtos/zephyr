@@ -229,7 +229,7 @@ def test_test_item_updates_source_dir(tmp_path, monkeypatch):
     b.build_dir = str(tmp_path / 'build')
 
     b._run_cmake(board='native_sim', origin=None)
-    assert captured_env.get('APP_DIR') == str(sample_dir)
+    assert captured_env.get('APP_DIR') == Path(str(sample_dir)).as_posix()
 
 
 cwd = Path(os.getcwd())
