@@ -45,6 +45,9 @@
 	static struct k_thread *const name[] = {&name##_0, &name##_1, &name##_2};                  \
 	BUILD_ASSERT(ARRAY_SIZE(name) == CBMC_MAX_WAITERS)
 
+/** Largest allocation the modeled thread heap can serve, in bytes. */
+#define CBMC_MAX_ALLOC 4096
+
 /** Calls recorded by the model since cbmc_kernel_model_init(). */
 struct cbmc_kernel_model {
 	/** Interrupts are locked. */
@@ -75,6 +78,16 @@ struct cbmc_kernel_model {
 	uint32_t poll_state;
 	/** Value returned by the last z_handle_obj_poll_events() call. */
 	bool poll_ret;
+	/** z_thread_malloc() calls. */
+	unsigned int mallocs;
+	/** Size passed to the last z_thread_malloc() call. */
+	size_t malloc_size;
+	/** Value returned by the last z_thread_malloc() call. */
+	void *malloc_ret;
+	/** k_free() calls. */
+	unsigned int frees;
+	/** Pointer passed to the last k_free() call. */
+	void *freed;
 	/**
 	 * Called when other contexts can run: when the interrupt lock is
 	 * dropped back to unlocked and when the current thread pends. May be

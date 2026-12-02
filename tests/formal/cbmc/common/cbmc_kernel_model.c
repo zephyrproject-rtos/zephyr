@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdlib.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/sys/dlist.h>
 #include <ksched.h>
@@ -128,6 +130,25 @@ bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
 	cbmc_km.poll_ret = nondet_bool();
 
 	return cbmc_km.poll_ret;
+}
+
+/* The heap may fail any request and never serves more than CBMC_MAX_ALLOC bytes. */
+void *z_thread_malloc(size_t size)
+{
+	cbmc_km.mallocs++;
+	cbmc_km.malloc_size = size;
+	cbmc_km.malloc_ret = NULL;
+	if ((size <= CBMC_MAX_ALLOC) && nondet_bool()) {
+		cbmc_km.malloc_ret = malloc(size);
+	}
+
+	return cbmc_km.malloc_ret;
+}
+
+void k_free(void *ptr)
+{
+	cbmc_km.frees++;
+	cbmc_km.freed = ptr;
 }
 
 /* A failing kernel __ASSERT() is a proof failure. */
