@@ -706,7 +706,7 @@ class Build(Forceable):
         if self.args.sysbuild is True or (config_sysbuild and self.args.sysbuild is not False):
             cmake_opts.extend([f'-S{SYSBUILD_PROJ_DIR}'])
             cmake_env = os.environ.copy()
-            cmake_env["APP_DIR"] = str(self.source_dir)
+            cmake_env["APP_DIR"] = pathlib.Path(str(self.source_dir)).as_posix()
         else:
             # self.args.sysbuild == False or config sysbuild False
             cmake_opts.extend([f'-S{self.source_dir}'])
