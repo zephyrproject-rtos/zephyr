@@ -107,6 +107,7 @@ tests:
       - nucleo_f767zi
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
@@ -184,6 +185,7 @@ tests:
       - nucleo_f767zi
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
@@ -215,6 +217,7 @@ tests:
       - nucleo_f767zi
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
@@ -242,6 +245,7 @@ tests:
       - nucleo_f746zg
       - nucleo_f767zi
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
