@@ -4,7 +4,7 @@ Semaphores
 ##########
 
 .. design:: DESIGN-SEMAPHORES Semaphores
-   :fulfills: ZEP-SRS-5-1 ZEP-SRS-5-2 ZEP-SRS-5-3 ZEP-SRS-5-4 ZEP-SRS-5-5 ZEP-SRS-5-6 ZEP-SRS-5-7 ZEP-SRS-5-8 ZEP-SRS-5-9 ZEP-SRS-5-10 ZEP-SRS-5-11 ZEP-SRS-5-12 ZEP-SRS-5-13 ZEP-SRS-5-14 ZEP-SRS-5-15 ZEP-SRS-5-16 ZEP-SRS-5-17 ZEP-SRS-5-18 ZEP-SRS-5-19 ZEP-SRS-5-20
+   :fulfills: ZEP-SRS-5-1 ZEP-SRS-5-2 ZEP-SRS-5-3 ZEP-SRS-5-4 ZEP-SRS-5-5 ZEP-SRS-5-6 ZEP-SRS-5-7 ZEP-SRS-5-8 ZEP-SRS-5-9 ZEP-SRS-5-10 ZEP-SRS-5-11 ZEP-SRS-5-12 ZEP-SRS-5-13 ZEP-SRS-5-14 ZEP-SRS-5-15 ZEP-SRS-5-16 ZEP-SRS-5-17 ZEP-SRS-5-18 ZEP-SRS-5-19 ZEP-SRS-5-20 ZEP-SRS-5-22
 
 
 A :dfn:`semaphore` is a kernel object that implements a traditional
@@ -31,8 +31,11 @@ A semaphore has the following key properties:
 A semaphore must be initialized before it can be used. Its count must be set
 to a non-negative value that is less than or equal to its limit.
 
-A semaphore may be **given** by a thread or an ISR. Giving the semaphore
-increments its count, unless the count is already equal to the limit.
+A semaphore may be **given** by a thread or an ISR. If no thread is waiting
+on the semaphore, giving it increments its count, unless the count is already
+equal to the limit. If threads are waiting, giving the semaphore passes it
+directly to one of them, leaving the count unchanged; the count is zero
+whenever threads are waiting.
 
 A semaphore may be **taken** by a thread. Taking the semaphore
 decrements its count, unless the semaphore is unavailable (i.e. at zero).
@@ -46,7 +49,7 @@ that has waited longest.
     of threads able to execute the critical section at the same time. You may also
     initialize an empty semaphore (count equal to 0, with a limit greater than 0)
     to create a gate through which no waiting thread may pass until the semaphore
-    is incremented. All standard use cases of the common semaphore are supported.
+    is given. All standard use cases of the common semaphore are supported.
 
 .. note::
     The kernel does allow an ISR to take a semaphore, however the ISR must
