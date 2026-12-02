@@ -283,6 +283,11 @@
 				 <&clock ESP32_EMAC_PTP_MODULE>;
 			clock-names = "mac", "ptp";
 			snps,perfect-filter-entries = <9>;
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
+			snps,force_thresh_dma_mode;
+			snps,rx-threshold = <128>;
 			status = "disabled";
 
 			mdio: mdio {
