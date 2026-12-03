@@ -27,3 +27,11 @@
 &ptp_clock {
 	status = "okay";
 };
+
+&sdmmc {
+	status = "okay";
+
+	sdmmc {
+		status = "okay";
+	};
+};
