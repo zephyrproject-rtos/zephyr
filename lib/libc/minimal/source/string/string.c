@@ -6,6 +6,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Common string and memory routines
+ *
+ * Implements the string handling (strcpy(), strlen(), strcmp(), ...) and
+ * memory block (memcpy(), memmove(), memset(), memcmp()) functions of
+ * the minimal libc.
+ *
+ * @satisfies ZEP-SRS-18-5
+ * @satisfies ZEP-SRS-18-6
+ */
+
 #include <string.h>
 #include <stdint.h>
 #include <sys/types.h>

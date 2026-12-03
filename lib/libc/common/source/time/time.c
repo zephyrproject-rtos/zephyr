@@ -5,6 +5,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Standard UNIX time() interface
+ *
+ * @satisfies ZEP-SRS-18-4
+ */
+
 #include <time.h>
 
 #include <zephyr/sys/clock.h>
