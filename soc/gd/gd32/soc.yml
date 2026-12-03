@@ -28,6 +28,10 @@ family:
   - name: gd32f527
     socs:
     - name: gd32f527
+  - name: gd32h73x_75x
+    socs:
+    - name: gd32h759
+    - name: gd32h75e
   - name: gd32l23x
     socs:
     - name: gd32l233
