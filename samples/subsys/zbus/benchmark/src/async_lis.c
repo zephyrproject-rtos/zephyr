@@ -19,7 +19,7 @@ ZBUS_CHAN_DECLARE(bm_channel);
 
 #define SFY(i, _) s##i
 
-#define CONSUMERS_NAME_LIST LISTIFY(CONFIG_BM_ONE_TO, SFY, (, /* separator */))
+#define CONSUMERS_NAME_LIST LISTIFY(CONFIG_SAMPLE_BM_ONE_TO, SFY, (, /* separator */))
 
 #define CREATE_OBSERVER(s) ZBUS_ASYNC_LISTENER_DEFINE(s, s_cb)
 

@@ -60,8 +60,10 @@ Measure Results
 Benchmark
     [Arguments]    ${message_size}=256    ${one_to}=1    ${observer_type}=LISTENERS
     ${result}    Run Process
-    ...    west build -b ${board} -p always -- -DCONFIG_BM_MESSAGE_SIZE\=${message_size} -DCONFIG_BM_ONE_TO\=${one_to} -DCONFIG_BM_${observer_type}\=y
-    ...    shell=True
+    ...    west    build    -b    ${board}    -p    always    --
+    ...    -DCONFIG_SAMPLE_BM_MESSAGE_SIZE\=${message_size}
+    ...    -DCONFIG_SAMPLE_BM_ONE_TO\=${one_to}
+    ...    -DCONFIG_SAMPLE_BM_${observer_type}\=y
     Should Be Equal As Integers    ${result.rc}    0
     ${duration}    Measure Results
     RETURN    ${duration}

@@ -23,8 +23,8 @@
 
 LOG_MODULE_DECLARE(zbus, CONFIG_ZBUS_LOG_LEVEL);
 
-#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
-#define PRODUCER_STACK_SIZE (CONFIG_MAIN_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
+#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
+#define PRODUCER_STACK_SIZE (CONFIG_MAIN_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
 
 ZBUS_CHAN_DEFINE(bm_channel,    /* Name */
 		 struct bm_msg, /* Message type */
@@ -36,7 +36,7 @@ ZBUS_CHAN_DEFINE(bm_channel,    /* Name */
 );
 
 #define BYTES_TO_BE_SENT (256LLU * 1024LLU)
-#define BYTES_PER_PUBLISH (CONFIG_BM_ONE_TO * (uint64_t)CONFIG_BM_MESSAGE_SIZE)
+#define BYTES_PER_PUBLISH (CONFIG_SAMPLE_BM_ONE_TO * (uint64_t)CONFIG_SAMPLE_BM_MESSAGE_SIZE)
 
 BUILD_ASSERT(BYTES_TO_BE_SENT % BYTES_PER_PUBLISH == 0U,
 	     "Message size times consumer count must divide the 256 KiB benchmark total");
@@ -46,18 +46,19 @@ atomic_t count;
 static void producer_thread(void)
 {
 	LOG_INF("Benchmark 1 to %d using %s to transmit with message size: %u bytes",
-		CONFIG_BM_ONE_TO,
-		IS_ENABLED(CONFIG_BM_LISTENERS)
+		CONFIG_SAMPLE_BM_ONE_TO,
+		IS_ENABLED(CONFIG_SAMPLE_BM_LISTENERS)
 			? "LISTENERS"
-			: (IS_ENABLED(CONFIG_BM_SUBSCRIBERS)
+			: (IS_ENABLED(CONFIG_SAMPLE_BM_SUBSCRIBERS)
 				   ? "SUBSCRIBERS"
-				   : (IS_ENABLED(CONFIG_BM_MSG_SUBSCRIBERS) ? "MSG_SUBSCRIBERS"
-									    : "ASYNC_LISTENERS")),
-		CONFIG_BM_MESSAGE_SIZE);
+				   : (IS_ENABLED(CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS)
+					      ? "MSG_SUBSCRIBERS"
+					      : "ASYNC_LISTENERS")),
+		CONFIG_SAMPLE_BM_MESSAGE_SIZE);
 
 	struct bm_msg msg = {{0}};
 
-	uint16_t message_size = CONFIG_BM_MESSAGE_SIZE;
+	uint16_t message_size = CONFIG_SAMPLE_BM_MESSAGE_SIZE;
 
 	(void)memcpy(msg.bytes, &message_size, sizeof(message_size));
 

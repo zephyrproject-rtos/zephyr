@@ -15,17 +15,17 @@ Building and Running
    :zephyr-app: samples/subsys/zbus/benchmark
    :host-os: unix
    :board: qemu_cortex_m3
-   :gen-args: -DCONFIG_BM_MESSAGE_SIZE=512 -DCONFIG_BM_ONE_TO=1 -DCONFIG_BM_LISTENERS=y
+   :gen-args: -DCONFIG_SAMPLE_BM_MESSAGE_SIZE=512 -DCONFIG_SAMPLE_BM_ONE_TO=1 -DCONFIG_SAMPLE_BM_LISTENERS=y
    :goals: build run
 
 Notice we have the following parameters:
 
-* **CONFIG_BM_MESSAGE_SIZE** the payload size of each message (2 to 4096 bytes);
-* **CONFIG_BM_ONE_TO** the number of consumers (1 to 8);
-* **CONFIG_BM_LISTENERS** Use y to perform the benchmark listeners;
-* **CONFIG_BM_SUBSCRIBERS** Use y to perform the benchmark subscribers;
-* **CONFIG_BM_MSG_SUBSCRIBERS** Use y to perform the benchmark message subscribers;
-* **CONFIG_BM_ASYNC_LISTENERS** Use y to perform the benchmark async listeners.
+* **CONFIG_SAMPLE_BM_MESSAGE_SIZE** the payload size of each message (2 to 4096 bytes);
+* **CONFIG_SAMPLE_BM_ONE_TO** the number of consumers (1 to 8);
+* **CONFIG_SAMPLE_BM_LISTENERS** Use y to perform the benchmark listeners;
+* **CONFIG_SAMPLE_BM_SUBSCRIBERS** Use y to perform the benchmark subscribers;
+* **CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS** Use y to perform the benchmark message subscribers;
+* **CONFIG_SAMPLE_BM_ASYNC_LISTENERS** Use y to perform the benchmark async listeners.
 
 The payload size multiplied by the consumer count must divide 262144 bytes exactly. The build
 rejects combinations that would require a partial final message.
