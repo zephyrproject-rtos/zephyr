@@ -634,7 +634,7 @@ static int sai_trigger_stop(const struct device *dev,
 	struct sai_data *data;
 	const struct sai_config *cfg;
 	int ret, pm_ret;
-	uint32_t old_state;
+	uint32_t old_state, other_state;
 
 	data = dev->data;
 	cfg = dev->config;
@@ -700,7 +700,13 @@ out_dmareq_disable:
 	SAI_TX_RX_ENABLE_DISABLE_IRQ(dir, data->regmap,
 				     kSAI_FIFOErrorInterruptEnable, false);
 
-	irq_disable(cfg->irq);
+	/* TX and RX share the interrupt, so only turn it off once the other
+	 * direction is neither running nor paused.
+	 */
+	other_state = sai_get_state(dir == DAI_DIR_TX ? DAI_DIR_RX : DAI_DIR_TX, data);
+	if (other_state != DAI_STATE_RUNNING && other_state != DAI_STATE_PAUSED) {
+		irq_disable(cfg->irq);
+	}
 
 	/*
 	 * The teardown above has to happen on the failure path too, so a
@@ -817,8 +823,6 @@ static int sai_trigger_start(const struct device *dev,
 
 	sai_tx_rx_sw_reset(data, cfg, dir);
 
-	irq_enable(cfg->irq);
-
 	/* enable error interrupt */
 	SAI_TX_RX_ENABLE_DISABLE_IRQ(dir, data->regmap,
 				     kSAI_FIFOErrorInterruptEnable, true);
@@ -834,6 +838,11 @@ static int sai_trigger_start(const struct device *dev,
 	SAI_TX_RX_DMA_ENABLE_DISABLE(dir, data->regmap, true);
 
 out_enable_dline:
+	/* the other direction's STOP may have turned the shared interrupt off
+	 * while this one was paused, so a resume needs it as much as a start
+	 */
+	irq_enable(cfg->irq);
+
 	/* enable TX/RX data line. This translates to TX_DLINE0/RX_DLINE0
 	 * being enabled.
 	 *
