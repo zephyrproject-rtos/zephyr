@@ -64,10 +64,3 @@
 		timer = <0>;
 	};
 };
-
-&rtc_timer {
-
-	/* Configure device as wakeup source */
-	wakeup-source;
-	status = "okay";
-};
