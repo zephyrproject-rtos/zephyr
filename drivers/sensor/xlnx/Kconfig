@@ -1,0 +1,13 @@
+# Xilinx Zynq-7000 XADC sensor configuration options
+
+# Copyright (c) 2026 Zephyr-RTOS-PYNC-Z1 contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ZYNQ7000_XADC
+	bool "Xilinx Zynq-7000 XADC (die temperature and supply voltages)"
+	default y
+	depends on DT_HAS_XLNX_ZYNQ_XADC_1_00_A_ENABLED
+	select SYSCON
+	help
+	  Enable the polled driver for the Zynq-7000 PS-XADC interface. It
+	  reports the on-die temperature and the internal supply monitors.
