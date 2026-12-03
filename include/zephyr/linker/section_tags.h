@@ -57,6 +57,14 @@
 #define __nocache_noinit __noinit
 #endif /* CONFIG_NOCACHE_MEMORY */
 
+/**
+ * With @kconfig{CONFIG_KERNEL_COHERENCE}, data lives in cache-coherent
+ * memory by default on a cache-incoherent multiprocessor; only storage
+ * marked @c __incoherent, such as thread stacks, is placed in the cached,
+ * incoherent sections.
+ *
+ * @satisfies ZEP-SRS-34-19
+ */
 #if defined(CONFIG_KERNEL_COHERENCE)
 #define __incoherent __in_section_unique(cached)
 #if defined(CONFIG_USERSPACE)
