@@ -194,14 +194,16 @@ class HardwareAdapter(DeviceAdapter):
                 stdout_decoded = stdout.decode(errors='ignore')
                 with open(self.device_log_path, 'a+') as log_file:
                     log_file.write(stdout_decoded)
-            if self.device_config.dut.run_hook('post_flash', extra_env=extra_env) is False:
-                raise TwisterHarnessException('post_flash hook failed')
-            if process is not None and process.returncode == 0:
-                logger.debug('Flashing finished')
-            else:
-                msg = f'Could not flash device {self.device_config.id}'
-                logger.error(msg)
-                raise TwisterHarnessException(msg)
+            post_flash_ok = (
+                self.device_config.dut.run_hook('post_flash', extra_env=extra_env) is not False
+            )
+        if process is None or process.returncode != 0:
+            msg = f'Could not flash device {self.device_config.id}'
+            logger.error(msg)
+            raise TwisterHarnessException(msg)
+        if not post_flash_ok:
+            raise TwisterHarnessException('post_flash hook failed')
+        logger.debug('Flashing finished')
 
     def _close_device(self) -> None:
         if self.is_reader_started():

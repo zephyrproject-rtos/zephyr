@@ -127,11 +127,12 @@ class TwisterHarnessConfig:
                     dut.entries.append(core_dut)
             test_params.duts.append(dut)
 
-        hooks_from_cli = cls._hooks_from_deprecated_options(config)
+        base_timeout = config.option.base_timeout or test_params.base_timeout or 60.0
+        hooks_from_cli = cls._hooks_from_deprecated_options(config, base_timeout)
 
         for dut_number, dut in enumerate(test_params.duts):
-            if hooks_from_cli and not dut.hooks:
-                dut.hooks = hooks_from_cli
+            if hooks_from_cli:
+                dut.hooks = {**(dut.hooks or {}), **hooks_from_cli}
 
             serial_configs: list[DeviceSerialConfig] = []
             for _dut in [dut] + dut.entries:
@@ -147,7 +148,7 @@ class TwisterHarnessConfig:
                 type=device_type,
                 build_dir=build_dir,
                 current_build_dir=get_path(dut.build_dir),
-                base_timeout=config.option.base_timeout or test_params.base_timeout or 60.0,
+                base_timeout=base_timeout,
                 flash_timeout=config.option.flash_timeout or dut.flash_timeout or 60.0,
                 platform=dut.platform or config.option.platform or test_params.platform,
                 serial_configs=serial_configs,
@@ -168,7 +169,7 @@ class TwisterHarnessConfig:
         return cls(devices=devices, test_params=test_params)
 
     @staticmethod
-    def _hooks_from_deprecated_options(config: pytest.Config) -> dict:
+    def _hooks_from_deprecated_options(config: pytest.Config, timeout: float) -> dict:
         hooks = {}
         for opt, hook_type in (
             ('pre_script', 'pre'),
@@ -183,7 +184,7 @@ class TwisterHarnessConfig:
                     DeprecationWarning,
                     stacklevel=3,
                 )
-                hooks[hook_type] = {'script': str(value), 'args': [], 'timeout': 60}
+                hooks[hook_type] = {'script': str(value), 'args': [], 'timeout': timeout}
         return hooks
 
 
