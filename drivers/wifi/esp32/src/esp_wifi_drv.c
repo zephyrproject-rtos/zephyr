@@ -2530,13 +2530,25 @@ static int esp32_wifi_status(const struct device *dev __unused,
 			if (err == ESP_OK) {
 				if (phy_mode == WIFI_PHY_MODE_11B) {
 					status->link_mode = WIFI_1;
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_20MHZ;
 				} else if (phy_mode == WIFI_PHY_MODE_11G) {
 					status->link_mode = WIFI_3;
-				} else if ((phy_mode == WIFI_PHY_MODE_HT20) ||
-					   (phy_mode == WIFI_PHY_MODE_HT40)) {
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_20MHZ;
+				} else if (phy_mode == WIFI_PHY_MODE_11A) {
+					status->link_mode = WIFI_2;
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_20MHZ;
+				} else if (phy_mode == WIFI_PHY_MODE_HT20) {
 					status->link_mode = WIFI_4;
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_20MHZ;
+				} else if (phy_mode == WIFI_PHY_MODE_HT40) {
+					status->link_mode = WIFI_4;
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_40MHZ;
+				} else if (phy_mode == WIFI_PHY_MODE_VHT20) {
+					status->link_mode = WIFI_5;
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_20MHZ;
 				} else if (phy_mode == WIFI_PHY_MODE_HE20) {
 					status->link_mode = WIFI_6;
+					status->bandwidth = WIFI_FREQ_BANDWIDTH_20MHZ;
 				}
 			}
 
