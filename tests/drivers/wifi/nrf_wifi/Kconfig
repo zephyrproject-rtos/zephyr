@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-if !CONFIG_WIFI_USAGE_MODE_SCAN_ONLY
+if !WIFI_USAGE_MODE_SCAN_ONLY
 
 configdefault WIFI_NM_WPA_SUPPLICANT
 	default y if NETWORKING
@@ -40,6 +40,6 @@ configdefault NET_PKT_RX_COUNT
 configdefault NET_PKT_TX_COUNT
 	default 8
 
-endif # !CONFIG_WIFI_USAGE_MODE_SCAN_ONLY
+endif # !WIFI_USAGE_MODE_SCAN_ONLY
 
 source "Kconfig.zephyr"
