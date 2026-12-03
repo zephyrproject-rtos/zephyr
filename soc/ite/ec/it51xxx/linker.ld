@@ -106,6 +106,11 @@
 
 #include <zephyr/linker/linker-devnull.h>
 
+#define ITE_ILM_EXCLUDE_FILES \
+	*libclang_rt.builtins*.a:save.* \
+	*libclang_rt.builtins*.a:restore.* \
+	*libgcc.a:save-restore.*
+
 MEMORY
 {
 #ifdef CONFIG_XIP
@@ -185,8 +190,12 @@ SECTIONS
 
 		__text_region_start = .;
 
-		*(.text)
-		*(".text.*")
+		/* GNU ld scopes EXCLUDE_FILE to a single section pattern while lld only
+		 * parses EXCLUDE_FILE inside *(...), so apply it to .text and .text.*
+		 * separately.
+		 */
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text)
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text.*)
 		*(.gnu.linkonce.t.*)
 #include <zephyr/linker/kobject-text.ld>
 		. = ALIGN(0x1000);
@@ -195,6 +204,11 @@ SECTIONS
 		/* Specially-tagged functions in SoC sources */
 		KEEP(*(.__ram_code))
 		*(.__ram_code.*)
+		/* Keep RISC-V -msave-restore millicode in ILM so __soc_ram_code
+		 * never fetches from flash while SPI flash is busy. */
+		*libclang_rt.builtins*.a:save.*(.text .text.*)
+		*libclang_rt.builtins*.a:restore.*(.text .text.*)
+		*libgcc.a:save-restore.*(.text .text.*)
 		__ilm_flash_end = .;
 		/* ILM mapping is always a multiple of 4k size; ensure following
 		 * sections won't incorrectly redirect to RAM. */

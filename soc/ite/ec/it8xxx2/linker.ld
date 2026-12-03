@@ -67,6 +67,35 @@
 
 #include <zephyr/linker/linker-devnull.h>
 
+#ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
+#define ITE_ILM_SWITCH_FILES *libarch__riscv__core.a:*
+#else
+#define ITE_ILM_SWITCH_FILES
+#endif
+#ifdef CONFIG_SOC_IT8XXX2_SERIAL_IN_RAM
+#define ITE_ILM_SERIAL_FILES *libdrivers__serial.a:*
+#else
+#define ITE_ILM_SERIAL_FILES
+#endif
+#ifdef CONFIG_SOC_IT8XXX2_KERNEL_IN_RAM
+#define ITE_ILM_KERNEL_FILES *libkernel.a:*
+#else
+#define ITE_ILM_KERNEL_FILES
+#endif
+#ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
+#define ITE_ILM_ZEPHYR_FILES *libzephyr.a:*
+#else
+#define ITE_ILM_ZEPHYR_FILES
+#endif
+#define ITE_ILM_EXCLUDE_FILES \
+	*libclang_rt.builtins*.a:save.* \
+	*libclang_rt.builtins*.a:restore.* \
+	*libgcc.a:save-restore.* \
+	ITE_ILM_SWITCH_FILES \
+	ITE_ILM_SERIAL_FILES \
+	ITE_ILM_KERNEL_FILES \
+	ITE_ILM_ZEPHYR_FILES
+
 MEMORY
 {
 #ifdef CONFIG_XIP
@@ -162,52 +191,12 @@ SECTIONS
 		KEEP(*(".openocd_debug.*"))
 
 		__text_region_start = .;
-#ifndef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(.text)
-		*(".text.*")
-#endif
-
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(EXCLUDE_FILE (
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
-			*libarch__riscv__core.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SERIAL_IN_RAM
-			*libdrivers__serial.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_KERNEL_IN_RAM
-			*libkernel.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
-			*libzephyr.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		)
-			.text
-		)
-#endif
-
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(EXCLUDE_FILE (
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
-			*libarch__riscv__core.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SERIAL_IN_RAM
-			*libdrivers__serial.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_KERNEL_IN_RAM
-			*libkernel.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
-			*libzephyr.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		)
-			.text.*
-		)
-#endif
+		/* GNU ld scopes EXCLUDE_FILE to a single section pattern while lld only
+		 * parses EXCLUDE_FILE inside *(...), so apply it to .text and .text.*
+		 * separately.
+		 */
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text)
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text.*)
 		*(.gnu.linkonce.t.*)
 #include <zephyr/linker/kobject-text.ld>
 
@@ -226,6 +215,12 @@ SECTIONS
 		/* Specially-tagged functions in SoC sources */
 		KEEP(*(.__ram_code))
 		*(.__ram_code.*)
+		/* Keep RISC-V -msave-restore millicode in ILM so __soc_ram_code
+		 * (e.g. flash_ite_it8xxx2) never fetches from flash while SPI
+		 * flash is in follow/erase/write mode. */
+		*libclang_rt.builtins*.a:save.*(.text .text.*)
+		*libclang_rt.builtins*.a:restore.*(.text .text.*)
+		*libgcc.a:save-restore.*(.text .text.*)
 #ifdef CONFIG_SOC_IT8XXX2_EXCEPTIONS_IN_RAM
 		KEEP(*(".exception.entry.*"))
 		*(".exception.other.*")
