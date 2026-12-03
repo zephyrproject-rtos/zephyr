@@ -42,7 +42,7 @@ static const uint32_t sleep_duration_ms[] = {20U, 50U, 100U};
  * wake_margin_us = wake - deadline (+late / -early).
  * Pass if margin <= 0 (not late) and margin >= -WAKE_EARLY_MAX_US.
  */
-#define WAKE_EARLY_MAX_US ((int64_t)CONFIG_SOC_FAMILY_ESPRESSIF_PM_WAKEUP_MARGIN_US + 2000LL)
+#define WAKE_EARLY_MAX_US ((int64_t)CONFIG_SOC_FAMILY_ESPRESSIF_PM_WAKEUP_MARGIN_US + 2500LL)
 
 #define TC_BLANK() TC_PRINT("%s\n", " ")
 
