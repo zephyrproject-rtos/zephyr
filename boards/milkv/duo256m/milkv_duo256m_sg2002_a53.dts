@@ -1,0 +1,35 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Dhamu Pradeep
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <sophgo/sg2002.dtsi>
+
+/ {
+	compatible = "milkv,duo256m", "sophgo,sg2002";
+	model = "Milk-V Duo 256M";
+
+	chosen {
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+		zephyr,sram = &dram0;
+	};
+
+	/*
+	 * Starts above the region used by the Arm trusted firmware and ends
+	 * below the 2 MiB reserved for the second RISC-V core at the top of DRAM.
+	 */
+	dram0: memory@80200000 {
+		compatible = "mmio-sram";
+		reg = <0x80200000 DT_SIZE_M(252)>;
+		device_type = "memory";
+	};
+};
+
+&uart0 {
+	current-speed = <115200>;
+	status = "okay";
+};
