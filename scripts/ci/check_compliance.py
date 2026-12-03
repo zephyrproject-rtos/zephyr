@@ -3484,6 +3484,44 @@ class DeviceAPICheck(ComplianceTest):
                         )
 
 
+class RequirementTags(ComplianceTest):
+    """
+    Checks that requirement traceability links (@satisfies / @verifies) in C
+    sources are placed inside Doxygen comments (/** ... */). The requirement
+    traceability pipeline only reads Doxygen comments, so a link in a plain
+    comment is silently dropped.
+    """
+
+    name = "RequirementTags"
+    doc = "Place @satisfies / @verifies links inside Doxygen '/** ... */' comments."
+
+    DOC_COMMENT_RE = re.compile(r"/\*\*.*?\*/", re.DOTALL)
+    LINK_TAG_RE = re.compile(r"[@\\](?:satisfies|verifies)\s+ZEP-[A-Za-z0-9-]+")
+
+    def run(self):
+        for fname in get_files(filter="d"):
+            if not fname.endswith((".c", ".h")):
+                continue
+
+            text = (GIT_TOP / fname).read_text(encoding="utf-8", errors="ignore")
+            if "satisfies" not in text and "verifies" not in text:
+                continue
+
+            spans = [m.span() for m in self.DOC_COMMENT_RE.finditer(text)]
+            for match in self.LINK_TAG_RE.finditer(text):
+                if any(start <= match.start() < end for start, end in spans):
+                    continue
+                self.fmtd_failure(
+                    "error",
+                    "RequirementTags",
+                    fname,
+                    line=text.count("\n", 0, match.start()) + 1,
+                    desc=f"Requirement link '{match.group(0)}' is outside a "
+                    "Doxygen '/** ... */' comment, where the requirement "
+                    "traceability pipeline cannot see it.",
+                )
+
+
 def init_logs(cli_arg):
     # Initializes logging
 
