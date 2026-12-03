@@ -288,9 +288,12 @@ static int qmspi_freq_div_from_mhz(uint32_t freqmhz, uint32_t *fdiv)
 	return qmspi_freq_div(freqhz, fdiv);
 }
 
-static void qspi_soft_reset(mm_reg_t qbase)
+#define XEC_QSPI_SRST_POLL_MAX 100000U
+
+static int qspi_soft_reset(mm_reg_t qbase)
 {
 	uint32_t reg_save_restore[4] = {0};
+	uint32_t n = 0;
 
 	reg_save_restore[0] = sys_read32(qbase + XEC_QSPI_CSTM_OFS);
 	reg_save_restore[1] = sys_read32(qbase + XEC_QSPI_TAPS_OFS);
@@ -299,12 +302,17 @@ static void qspi_soft_reset(mm_reg_t qbase)
 
 	sys_set_bit(qbase + XEC_QSPI_MODE_OFS, XEC_QSPI_MODE_SRST_POS);
 	while (sys_test_bit(qbase + XEC_QSPI_MODE_OFS, XEC_QSPI_MODE_SRST_POS) != 0) {
+		if (++n > XEC_QSPI_SRST_POLL_MAX) {
+			return -ETIMEDOUT;
+		}
 	}
 
 	sys_write32(reg_save_restore[0], qbase + XEC_QSPI_CSTM_OFS);
 	sys_write32(reg_save_restore[1], qbase + XEC_QSPI_TAPS_OFS);
 	sys_write32(reg_save_restore[2], qbase + XEC_QSPI_TAPS_ADJ_OFS);
 	sys_write32(reg_save_restore[3], qbase + XEC_QSPI_TAPS_CR2_OFS);
+
+	return 0;
 }
 
 #define XEC_QSPI_LD_FLAG_UPDATE_NEXT_POS 0
@@ -363,6 +371,7 @@ static int taf_qmspi_init(const struct espi_taf_xec_config *xcfg, const struct e
 	mm_reg_t qbase = xcfg->qspi_base;
 	const struct espi_saf_hw_cfg *hwcfg = &cfg->hwcfg;
 	uint32_t qmode = 0, qfdiv = 0, rval = 0;
+	int rc;
 
 	qmode = sys_read32(qbase + XEC_QSPI_MODE_OFS);
 
@@ -383,7 +392,11 @@ static int taf_qmspi_init(const struct espi_taf_xec_config *xcfg, const struct e
 	}
 
 	/* reset QMSPI */
-	qspi_soft_reset(qbase);
+	rc = qspi_soft_reset(qbase);
+	if (rc != 0) {
+		LOG_ERR("QMSPI soft reset timed out");
+		return rc;
+	}
 
 	soc_ecia_girq_ctrl(XEC_QSPI0_GIRQ, XEC_QSPI0_GIRQ_POS, MCHP_MEC_ECIA_GIRQ_DIS);
 	soc_ecia_girq_status_clear(XEC_QSPI0_GIRQ, XEC_QSPI0_GIRQ_POS);
@@ -836,7 +849,10 @@ static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_sa
 		return -EAGAIN;
 	}
 
-	taf_qmspi_init(xcfg, cfg);
+	ret = taf_qmspi_init(xcfg, cfg);
+	if (ret != 0) {
+		return ret;
+	}
 
 	/* Not masking out any flash status bits returned by OP2 status poll */
 	sys_write32(0, tb + XEC_TAFS_CFG_CS_POLL2_MASK_OFS);
