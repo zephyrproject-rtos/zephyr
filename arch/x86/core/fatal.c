@@ -250,10 +250,12 @@ static inline uintptr_t get_cr3(const struct arch_esf *esf)
 	return z_x86_cr3_get();
 }
 
+#ifdef CONFIG_X86_MMU
 static inline pentry_t *get_ptables(const struct arch_esf *esf)
 {
 	return k_mem_virt_addr(get_cr3(esf));
 }
+#endif
 
 #ifdef CONFIG_X86_64
 static void dump_regs(const struct arch_esf *esf)
