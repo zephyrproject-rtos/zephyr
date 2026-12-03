@@ -58,6 +58,7 @@ typedef int (*api_lps2xdf_trigger_set)(const struct device *dev,
 enum lps2xdf_irq_route {
 	LPS2XDF_IRQ_ROUTE_NONE,
 	LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK,
+	LPS2XDF_IRQ_ROUTE_DRDY,
 };
 #endif
 
@@ -70,6 +71,7 @@ struct lps2xdf_chip_api {
 			     enum lps2xdf_irq_route route);
 	int (*fifo_configure)(const struct device *dev,
 			      uint8_t watermark, bool enable);
+	int (*drdy_latched_set)(const struct device *dev);
 #endif
 #ifdef CONFIG_LPS2XDF_TRIGGER
 	api_lps2xdf_config_interrupt config_interrupt;

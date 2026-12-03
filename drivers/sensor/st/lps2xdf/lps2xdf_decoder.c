@@ -75,7 +75,8 @@ static int lps2xdf_decoder_frame_count(const uint8_t *buffer,
 	}
 #endif
 	if (sample.fs > 1 ||
-	    (sample.channels & ~(LPS2XDF_SAMPLE_PRESS | LPS2XDF_SAMPLE_TEMP)) != 0) {
+	    (sample.channels & ~(LPS2XDF_SAMPLE_PRESS | LPS2XDF_SAMPLE_TEMP |
+				 LPS2XDF_SAMPLE_DRDY)) != 0) {
 		return -EINVAL;
 	}
 
@@ -211,9 +212,21 @@ static bool lps2xdf_decoder_has_trigger(const uint8_t *buffer,
 				       enum sensor_trigger_type trigger)
 {
 #ifdef CONFIG_LPS2XDF_STREAM
-	return buffer != NULL && trigger == SENSOR_TRIG_FIFO_WATERMARK &&
-	       (buffer[offsetof(struct lps2xdf_encoded_sample, channels)] &
-		LPS2XDF_SAMPLE_FIFO) != 0;
+	uint8_t flags;
+
+	if (buffer == NULL) {
+		return false;
+	}
+	flags = buffer[offsetof(struct lps2xdf_encoded_sample, channels)];
+
+	switch (trigger) {
+	case SENSOR_TRIG_DATA_READY:
+		return (flags & LPS2XDF_SAMPLE_DRDY) != 0;
+	case SENSOR_TRIG_FIFO_WATERMARK:
+		return (flags & LPS2XDF_SAMPLE_FIFO) != 0;
+	default:
+		return false;
+	}
 #else
 	ARG_UNUSED(buffer);
 	ARG_UNUSED(trigger);
