@@ -25,6 +25,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -118,6 +119,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -149,6 +151,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -183,6 +186,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -219,6 +223,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -254,6 +259,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
