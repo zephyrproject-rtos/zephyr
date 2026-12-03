@@ -1,0 +1,148 @@
+/*
+ * Copyright (c) 2026 GigaDevice Semiconductor Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <gd/gd32h73x_75x/gd32h759im.dtsi>
+#include "gd32h759i_eval-pinctrl.dtsi"
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/ {
+	compatible = "gd,gd32h759i-eval";
+	model = "GigaDevice GD32H759I-EVAL";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,dtcm = &dtcm;
+		zephyr,flash = &flash0;
+		zephyr,console = &usart0;
+		zephyr,shell-uart = &usart0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led0 {
+			gpios = <&gpiof 10 GPIO_ACTIVE_HIGH>;
+			label = "LED1";
+		};
+
+		led1: led1 {
+			gpios = <&gpioa 6 GPIO_ACTIVE_HIGH>;
+			label = "LED2";
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		wakeup_key: wakeup-key {
+			label = "WAKEUP_KEY";
+			gpios = <&gpioa 0 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_WAKEUP>;
+		};
+
+		tamper_key: tamper-key {
+			label = "TAMPER_KEY";
+			gpios = <&gpioc 13 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		user_key: user-key {
+			label = "USER_KEY";
+			gpios = <&gpiof 8 GPIO_ACTIVE_HIGH>;
+			zephyr,code = <INPUT_KEY_1>;
+		};
+	};
+
+	aliases {
+		led0 = &led0;
+		led1 = &led1;
+		sw0 = &user_key;
+		sw1 = &tamper_key;
+		sw2 = &wakeup_key;
+	};
+};
+
+&ckout0 {
+	clocks = <&cctl GD32_CKOUT0SRC_PLL0P>;
+	clock-names = "clksel";
+	prescaler = <GD32_CKOUT0_DIV12>;
+	pinctrl-0 = <&ckout0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&hxtal {
+	clock-frequency = <DT_FREQ_M(25)>;
+	status = "okay";
+};
+
+&pll0 {
+	pll-psc = <5>;
+	pll-n = <120>;
+	pll-p = <1>;
+	pll-q = <2>;
+	pll-r = <2>;
+	status = "okay";
+};
+
+&rcu {
+	clocks = <&pll0>;
+	clock-frequency = <DT_FREQ_M(600)>;
+	ahb-prescaler = <2>;
+	apb1-prescaler = <2>;
+	apb2-prescaler = <1>;
+	apb3-prescaler = <2>;
+	apb4-prescaler = <2>;
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpiob {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};
+
+&gpiod {
+	status = "okay";
+};
+
+&gpioe {
+	status = "okay";
+};
+
+&gpiof {
+	status = "okay";
+};
+
+&gpiog {
+	status = "okay";
+};
+
+&gpioh {
+	status = "okay";
+};
+
+&gpioj {
+	status = "okay";
+};
+
+&gpiok {
+	status = "okay";
+};
+
+&usart0 {
+	current-speed = <115200>;
+	pinctrl-0 = <&usart0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};

@@ -1,0 +1,5 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_GD32H759I_EVAL
+	select SOC_GD32H759
