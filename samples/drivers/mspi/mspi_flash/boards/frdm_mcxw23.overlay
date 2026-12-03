@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&flexcomm2 {
+	status = "disabled";
+};
+
+&spifi {
+	status = "okay";
+};
+
+&mx25r64 {
+	status = "okay";
+};
