@@ -2,13 +2,16 @@
  * Copyright (c) 2021 Golioth, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
- *
- * @verifies ZEP-SRS-18-4
  */
 
 #include <zephyr/ztest.h>
 #include <time.h>
 
+/**
+ * @brief Test that time() advances with the system clock
+ *
+ * @verifies ZEP-SRS-18-4
+ */
 ZTEST(libc_time, test_time_passing)
 {
 	time_t time_initial_unaligned;
@@ -19,9 +22,7 @@ ZTEST(libc_time, test_time_passing)
 	time_initial_unaligned = time(NULL);
 	zassert_true(time_initial_unaligned >= 0, "Fail to get time");
 
-	/* Wait until time() will return new value, which should be aligned *
- * @verifies ZEP-SRS-18-4
- */
+	/* Wait until time() will return new value, which should be aligned */
 	for (i = 0; i < 100; i++) {
 		k_sleep(K_MSEC(10));
 
@@ -45,6 +46,11 @@ ZTEST(libc_time, test_time_passing)
 	}
 }
 
+/**
+ * @brief Test that time() stores the result through its parameter
+ *
+ * @verifies ZEP-SRS-18-4
+ */
 ZTEST(libc_time, test_time_param)
 {
 	time_t time_result;

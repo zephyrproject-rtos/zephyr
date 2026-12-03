@@ -85,6 +85,11 @@ static int isnanf(float x)
 #define MAX_FLOAT_ERROR_PERCENT		(3.5e-5f)
 #define MAX_DOUBLE_ERROR_PERCENT	(4.5e-14)
 
+/**
+ * @brief Test single-precision square root accuracy
+ *
+ * @verifies ZEP-SRS-18-2
+ */
 ZTEST(libc_common, test_sqrtf)
 {
 	int i;
@@ -139,9 +144,7 @@ ZTEST(libc_common, test_sqrtf)
 		}
 	}
 	zassert_true(max_error < 0x03, "huge errors in sqrt implementation");
-	/* print the max error *
- * @verifies ZEP-SRS-18-2
- */
+	/* print the max error */
 	TC_PRINT("test_sqrtf max error %d counts\n", max_error);
 }
 

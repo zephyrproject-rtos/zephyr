@@ -442,7 +442,10 @@ ZTEST_USER_OR_NOT(mutex_complex, test_mutex)
 	TC_PRINT("Recursive locking tests successful\n");
 }
 
-/* We deliberately disable userspace, even on platforms that
+/**
+ * @brief Test sys_mutex locking in supervisor mode
+ *
+ * We deliberately disable userspace, even on platforms that
  * support it, so that the alternate implementation of sys_mutex
  * (which is just a very thin wrapper to k_mutex) is exercised.
  * This requires us to not attempt to start the tests in user
