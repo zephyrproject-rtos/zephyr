@@ -210,6 +210,19 @@ _restore_ps_after:
 	call0 _xtensa_cp_load
 #endif
 
+#if defined(CONFIG_USERSPACE) && XCHAL_HAVE_LOOPS
+	/* Set PS.EXCM before restoring the zero-overhead loop registers,
+	 * which user code can write: it disables the loop-back, which
+	 * would otherwise be taken at a LEND chosen by the user code in
+	 * the code below.  ZSR_EPS holds the PS to return with.
+	 */
+	rsr.ps a0
+	movi a2, PS_EXCM_MASK
+	or a0, a0, a2
+	wsr.ps a0
+	rsync
+#endif /* CONFIG_USERSPACE && XCHAL_HAVE_LOOPS */
+
 	ODD_REG_RESTORE a0, a1
 
 	rsync
