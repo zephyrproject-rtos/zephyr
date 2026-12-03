@@ -708,10 +708,13 @@ ZTEST(k_heap_api, test_k_heap_aligned_alloc)
  *
  * @ingroup k_heap_api_tests
  *
- * @details The test validates that double-freeing a pointer asserts
+ * @details The test validates that double-freeing a pointer raises a
+ * fatal error through the heap hardening checks.
  *
  * @see k_heap_alloc, k_heap_free()
  * @verifies ZEP-SRS-9-10
+ * @verifies ZEP-SRS-9-26
+ * @verifies ZEP-SRS-9-29
  */
 ZTEST(k_heap_api, test_z_k_heap_double_free)
 {

@@ -6817,9 +6817,12 @@ struct k_mem_slab {
  * @param num_blocks Number of memory blocks.
  *
  * @retval 0 on success
- * @retval -EINVAL invalid data supplied
+ * @retval -EINVAL A block size of zero, a block size or buffer that is not
+ *         pointer-aligned, or a total size that cannot be represented was
+ *         supplied.
  *
  * @satisfies ZEP-SRS-9-13
+ * @satisfies ZEP-SRS-9-42
  */
 int k_mem_slab_init(struct k_mem_slab *slab, void *buffer,
 			   size_t block_size, uint32_t num_blocks);
@@ -6848,6 +6851,7 @@ int k_mem_slab_init(struct k_mem_slab *slab, void *buffer,
  * @satisfies ZEP-SRS-9-2
  * @satisfies ZEP-SRS-9-14
  * @satisfies ZEP-SRS-9-15
+ * @satisfies ZEP-SRS-9-43
  */
 int k_mem_slab_alloc(struct k_mem_slab *slab, void **mem,
 			    k_timeout_t timeout);
@@ -6864,6 +6868,7 @@ int k_mem_slab_alloc(struct k_mem_slab *slab, void **mem,
  * @param mem Pointer to the memory block (as returned by k_mem_slab_alloc()).
  *
  * @satisfies ZEP-SRS-9-16
+ * @satisfies ZEP-SRS-9-44
  */
 void k_mem_slab_free(struct k_mem_slab *slab, void *mem);
 
