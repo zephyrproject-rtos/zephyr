@@ -8,8 +8,11 @@
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/ztest.h>
 #include <kernel_internal.h>
+#include <wait_q.h>
 
 #define SEM_ARRAY_SIZE	16
+#define HELPER_STACK_SIZE	(1024 + CONFIG_TEST_EXTRA_STACK_SIZE)
+#define HELPER_TIMEOUT	K_SECONDS(5)
 
 /* Show that extern declarations don't interfere with detecting kernel
  * objects, this was at one point a problem.
@@ -20,6 +23,21 @@ static struct k_sem semarray[SEM_ARRAY_SIZE];
 static struct k_sem *dyn_sem[SEM_ARRAY_SIZE];
 
 static struct k_mutex *test_dyn_mutex;
+
+K_THREAD_STACK_DEFINE(mutex_user_stack, HELPER_STACK_SIZE);
+static struct k_thread mutex_user_thread;
+K_SEM_DEFINE(mutex_released_sem, 0, 1);
+K_SEM_DEFINE(mutex_resume_sem, 0, 1);
+K_MUTEX_DEFINE(other_mutex);
+ZTEST_BMEM static struct k_mutex *user_dyn_mutex;
+ZTEST_BMEM static int user_mutex_ret[5];
+
+K_THREAD_STACK_DEFINE(msgq_user_stack, HELPER_STACK_SIZE);
+static struct k_thread msgq_user_thread;
+K_KERNEL_STACK_DEFINE(msgq_waiter_stack, HELPER_STACK_SIZE);
+static struct k_thread msgq_waiter_thread;
+static int waiter_ret;
+static uint32_t waiter_data;
 
 K_SEM_DEFINE(sem1, 0, 1);
 static struct k_sem sem2;
@@ -284,6 +302,190 @@ ZTEST(object_validation, test_kobj_release_uninitialized)
 	zassert_equal(k_object_validate(k_object_find(stack), K_OBJ_STACK, 0), -EBADF,
 		      "Dynamic kernel object not released");
 	k_free(buf);
+}
+
+static void locked_mutex_user_entry(void *p1, void *p2, void *p3)
+{
+	struct k_mutex *mutex;
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	mutex = k_object_alloc(K_OBJ_MUTEX);
+	user_dyn_mutex = mutex;
+	if (mutex == NULL) {
+		k_sem_give(&mutex_released_sem);
+		return;
+	}
+
+	user_mutex_ret[0] = k_mutex_init(mutex);
+	user_mutex_ret[1] = k_mutex_lock(mutex, K_NO_WAIT);
+	k_object_release(mutex);
+	k_sem_give(&mutex_released_sem);
+
+	/* Go on only once the supervisor has checked the mutex is still
+	 * allocated and granted access to it again.
+	 */
+	if (k_sem_take(&mutex_resume_sem, HELPER_TIMEOUT) != 0) {
+		return;
+	}
+
+	user_mutex_ret[2] = k_mutex_lock(&other_mutex, K_NO_WAIT);
+	user_mutex_ret[3] = k_mutex_unlock(&other_mutex);
+	user_mutex_ret[4] = k_mutex_unlock(mutex);
+	k_object_release(mutex);
+}
+
+/**
+ * @brief Verify that releasing the last permission on a locked dynamic mutex
+ *        does not free it.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * A locked mutex is referenced by its owner: with priority inheritance it is
+ * linked into the owner's list of held mutexes. Dropping the last permission
+ * on a dynamically allocated mutex while it is locked must therefore keep it
+ * allocated, and the owner must still be able to lock and unlock other
+ * mutexes afterwards. Once unlocked, releasing it frees it as usual.
+ *
+ * Test steps:
+ * - From a user thread, allocate, initialize and lock a mutex, then release
+ *   the thread's permission on it, the only one.
+ * - From the supervisor, look the mutex up.
+ * - Grant the user thread access again; let it lock and unlock a second
+ *   mutex, then unlock and release the first one.
+ * - Look the first mutex up again.
+ *
+ * Expected result:
+ * - The locked mutex stays in the object table, owned by the user thread,
+ *   the second mutex locks and unlocks, and the first mutex is freed once it
+ *   is unlocked and released.
+ *
+ * @see k_object_alloc()
+ * @see k_object_release()
+ */
+ZTEST(object_validation, test_kobj_locked_mutex_kept)
+{
+	struct k_mutex *mutex;
+
+	k_thread_create(&mutex_user_thread, mutex_user_stack, HELPER_STACK_SIZE,
+			locked_mutex_user_entry, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(1), K_USER, K_FOREVER);
+	k_thread_system_pool_assign(&mutex_user_thread);
+	k_thread_access_grant(&mutex_user_thread, &mutex_released_sem,
+			      &mutex_resume_sem, &other_mutex);
+	k_thread_start(&mutex_user_thread);
+
+	zassert_equal(k_sem_take(&mutex_released_sem, HELPER_TIMEOUT), 0,
+		      "user thread did not release the mutex");
+	mutex = user_dyn_mutex;
+	zassert_not_null(mutex, "Can not allocate dynamic kernel object");
+	zassert_equal(user_mutex_ret[0], 0, "k_mutex_init() failed");
+	zassert_equal(user_mutex_ret[1], 0, "k_mutex_lock() failed");
+
+	zassert_not_null(k_object_find(mutex), "Locked mutex was freed");
+	zassert_equal_ptr(mutex->owner, &mutex_user_thread,
+			  "Locked mutex lost its owner");
+
+	k_object_access_grant(mutex, &mutex_user_thread);
+	k_sem_give(&mutex_resume_sem);
+	zassert_equal(k_thread_join(&mutex_user_thread, HELPER_TIMEOUT), 0,
+		      "user thread did not finish");
+
+	zassert_equal(user_mutex_ret[2], 0, "locking the second mutex failed");
+	zassert_equal(user_mutex_ret[3], 0, "unlocking the second mutex failed");
+	zassert_equal(user_mutex_ret[4], 0, "unlocking the first mutex failed");
+	zassert_is_null(k_object_find(mutex),
+			"Unlocked mutex not freed when unreferenced");
+}
+
+static void msgq_waiter_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	waiter_ret = k_msgq_get(p1, &waiter_data, HELPER_TIMEOUT);
+}
+
+static void msgq_user_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_object_release(p1);
+}
+
+/**
+ * @brief Verify that releasing the last permission on a dynamic message queue
+ *        with a waiting thread does not free it.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * A thread pending on a message queue is referenced from the queue's wait
+ * queue, and does not need a permission on the queue if it is a supervisor
+ * thread. Dropping the last permission while such a thread waits must keep
+ * the queue allocated, so the waiter can still be woken through it.
+ *
+ * Test steps:
+ * - Allocate and initialize a message queue, and move the only permission
+ *   on it to a user thread.
+ * - Have a supervisor thread wait on the queue.
+ * - Let the user thread release its permission.
+ * - Look the queue up, then put a message on it.
+ *
+ * Expected result:
+ * - The queue stays in the object table and the waiting thread receives the
+ *   message.
+ *
+ * @see k_object_alloc()
+ * @see k_object_release()
+ * @see k_msgq_cleanup()
+ */
+ZTEST(object_validation, test_kobj_waited_msgq_kept)
+{
+	struct k_msgq *msgq;
+	uint32_t data = 0x5a5a1234U;
+	int i;
+
+	msgq = k_object_alloc(K_OBJ_MSGQ);
+	zassert_not_null(msgq, "Can not allocate dynamic kernel object");
+	zassert_equal(k_msgq_alloc_init(msgq, sizeof(data), 1), 0,
+		      "k_msgq_alloc_init() failed");
+
+	k_thread_create(&msgq_user_thread, msgq_user_stack, HELPER_STACK_SIZE,
+			msgq_user_entry, msgq, NULL, NULL,
+			K_PRIO_PREEMPT(1), K_USER, K_FOREVER);
+	k_object_access_grant(msgq, &msgq_user_thread);
+	k_object_access_revoke(msgq, k_current_get());
+
+	waiter_ret = -EINVAL;
+	waiter_data = 0U;
+	k_thread_create(&msgq_waiter_thread, msgq_waiter_stack, HELPER_STACK_SIZE,
+			msgq_waiter_entry, msgq, NULL, NULL,
+			K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	for (i = 0; (i < 1000) && (z_waitq_head(&msgq->wait_q) == NULL); i++) {
+		k_msleep(1);
+	}
+	zassert_not_null(z_waitq_head(&msgq->wait_q),
+			 "waiter did not pend on the queue");
+
+	k_thread_start(&msgq_user_thread);
+	zassert_equal(k_thread_join(&msgq_user_thread, HELPER_TIMEOUT), 0,
+		      "user thread did not finish");
+
+	zassert_not_null(k_object_find(msgq), "Waited-on message queue was freed");
+
+	zassert_equal(k_msgq_put(msgq, &data, K_NO_WAIT), 0, "k_msgq_put() failed");
+	zassert_equal(k_thread_join(&msgq_waiter_thread, HELPER_TIMEOUT), 0,
+		      "waiter did not finish");
+	zassert_equal(waiter_ret, 0, "waiter was not woken by the message");
+	zassert_equal(waiter_data, data, "waiter received the wrong message");
+
+	zassert_equal(k_msgq_cleanup(msgq), 0, "k_msgq_cleanup() failed");
+	k_object_free(msgq);
 }
 
 void *object_validation_setup(void)
