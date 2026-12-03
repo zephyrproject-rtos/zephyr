@@ -48,7 +48,7 @@ extern "C" {
  */
 #define TFTPC_SUCCESS             0 /**< Success. */
 #define TFTPC_DUPLICATE_DATA     -1 /**< Duplicate data received. */
-#define TFTPC_BUFFER_OVERFLOW    -2 /**< User buffer is too small. */
+#define TFTPC_BUFFER_OVERFLOW    -2 /**< User buffer is too small or the file is too large. */
 #define TFTPC_UNKNOWN_FAILURE    -3 /**< Unknown failure. */
 #define TFTPC_REMOTE_ERROR       -4 /**< Remote server error. */
 #define TFTPC_RETRIES_EXHAUSTED  -5 /**< Retries exhausted. */
@@ -155,7 +155,8 @@ struct tftpc {
  * @param mode        TFTP Client "mode" setting.
  *
  * @return The size of data being received if the operation completed successfully.
- * @retval TFTPC_BUFFER_OVERFLOW if the file is larger than the user buffer.
+ * @retval TFTPC_BUFFER_OVERFLOW if no callback is registered or the file is larger than INT_MAX
+ *         bytes.
  * @retval TFTPC_REMOTE_ERROR if the server failed to process our request.
  * @retval TFTPC_RETRIES_EXHAUSTED if the client timed out waiting for server.
  * @retval -EINVAL if `client` is NULL, or if `remote_file` or `mode` is too long to fit in a
@@ -182,8 +183,9 @@ int tftp_get(struct tftpc *client,
  * @return The size of data being sent if the operation completed successfully.
  * @retval TFTPC_REMOTE_ERROR if the server failed to process our request.
  * @retval TFTPC_RETRIES_EXHAUSTED if the client timed out waiting for server.
- * @retval -EINVAL if `client` or `user_buf` is NULL, if `user_buf_size` is zero, or if
- *         `remote_file` or `mode` is too long to fit in a request. Nothing is sent in that case.
+ * @retval -EINVAL if `client` or `user_buf` is NULL, if `user_buf_size` is zero or larger than
+ *         INT_MAX, or if `remote_file` or `mode` is too long to fit in a request. Nothing is sent
+ *         in that case.
  *
  * @note This function blocks until the transfer is completed or network error happens. The
  *       integrity of the `client` structure must be ensured until the function returns.
