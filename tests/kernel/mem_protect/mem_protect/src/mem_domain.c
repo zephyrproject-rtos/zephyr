@@ -524,6 +524,74 @@ ZTEST(mem_protect_domain, test_mem_part_overlap)
 }
 
 /**
+ * @brief Test rejection of a writable and executable partition
+ *
+ * @details
+ * With write-XOR-execute enforcement enabled, a memory partition that is
+ * both writable and executable must not make it into a memory domain,
+ * whether it is added to an existing domain or included at
+ * initialization.
+ *
+ * Test steps:
+ * - Build a partition whose attribute allows both write and execute.
+ * - Try to add it to a freshly initialized, empty domain.
+ * - Try to initialize another domain containing it.
+ *
+ * Expected result:
+ * - Both calls reject the partition with -EINVAL.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_add_partition()
+ * @see k_mem_domain_init()
+ */
+ZTEST(mem_protect_domain, test_mem_part_wx_rejected)
+{
+#if defined(CONFIG_EXECUTE_XOR_WRITE) && defined(K_MEM_PARTITION_P_RWX_U_RWX)
+	static volatile uint8_t __aligned(MEM_REGION_ALLOC) wx_buf[MEM_REGION_ALLOC];
+	static struct k_mem_domain wx_domain;
+	struct k_mem_partition wx_part = {
+		.start = (uintptr_t)wx_buf,
+		.size = sizeof(wx_buf),
+		.attr = K_MEM_PARTITION_P_RWX_U_RWX,
+	};
+	struct k_mem_partition *wx_parts[] = {&wx_part};
+
+	if (!(K_MEM_PARTITION_IS_WRITABLE(wx_part.attr) &&
+	      K_MEM_PARTITION_IS_EXECUTABLE(wx_part.attr))) {
+		/* The MPU attribute macros do not classify this attribute as
+		 * both writable and executable, so rejection does not apply.
+		 */
+		ztest_test_skip();
+	}
+
+	set_fault_valid(false);
+
+	/* Use an empty domain: test_domain is already at the partition limit
+	 * and would reject any partition with -ENOSPC.
+	 */
+	zassert_equal(k_mem_domain_init(&wx_domain, 0, NULL), 0,
+		      "failed to initialize an empty domain");
+
+	zassert_equal(k_mem_domain_add_partition(&wx_domain, &wx_part), -EINVAL,
+		      "writable and executable partition was accepted");
+
+	zassert_equal(k_mem_domain_init(&wx_domain, ARRAY_SIZE(wx_parts), wx_parts), -EINVAL,
+		      "domain init accepted a writable and executable partition");
+
+	if (IS_ENABLED(CONFIG_ARCH_MEM_DOMAIN_SUPPORTS_DEINIT)) {
+		/* Release the architecture state the successful empty
+		 * initialization allocated for the scratch domain.
+		 */
+		zassert_ok(k_mem_domain_deinit(&wx_domain),
+			   "failed to release the scratch domain");
+	}
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
  * @brief Test overlap detection after a partition has been removed
  *
  * @details
