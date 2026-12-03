@@ -72,6 +72,8 @@ static void tThread_entry(void *p1, void *p2, void *p3)
  *
  * @see k_queue_append_list()
  * @verifies ZEP-SRS-20-11
+ * @verifies ZEP-SRS-20-25
+ * @verifies ZEP-SRS-20-26
  */
 ZTEST(queue_api, test_queue_append_list_error)
 {
@@ -119,6 +121,7 @@ ZTEST(queue_api, test_queue_append_list_error)
  *
  * @see k_queue_merge_slist()
  * @verifies ZEP-SRS-20-12
+ * @verifies ZEP-SRS-20-26
  */
 ZTEST(queue_api, test_queue_merge_list_error)
 {

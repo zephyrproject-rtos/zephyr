@@ -2631,6 +2631,8 @@ void k_queue_append(struct k_queue *queue, void *data);
  * @retval 0 on success
  * @retval -ENOMEM The resource pool of the calling thread has insufficient RAM
  * @satisfies ZEP-SRS-20-14
+ * @satisfies ZEP-SRS-20-21
+ * @satisfies ZEP-SRS-20-22
  */
 __syscall int32_t k_queue_alloc_append(struct k_queue *queue, void *data);
 
@@ -2692,6 +2694,8 @@ void k_queue_prepend(struct k_queue *queue, void *data);
  * @retval 0 on success
  * @retval -ENOMEM The resource pool of the calling thread has insufficient RAM
  * @satisfies ZEP-SRS-20-14
+ * @satisfies ZEP-SRS-20-21
+ * @satisfies ZEP-SRS-20-22
  */
 __syscall int32_t k_queue_alloc_prepend(struct k_queue *queue, void *data);
 
@@ -2728,6 +2732,7 @@ __syscall int32_t k_queue_alloc_prepend(struct k_queue *queue, void *data);
  *             queued without an allocated link.
  * @param data Address of the data item.
  * @satisfies ZEP-SRS-20-10
+ * @satisfies ZEP-SRS-20-24
  */
 void k_queue_insert(struct k_queue *queue, void *prev, void *data);
 
@@ -2754,6 +2759,8 @@ void k_queue_insert(struct k_queue *queue, void *prev, void *data);
  * @retval -EINVAL @a head or @a tail is a null pointer
  *
  * @satisfies ZEP-SRS-20-11
+ * @satisfies ZEP-SRS-20-25
+ * @satisfies ZEP-SRS-20-26
  */
 int k_queue_append_list(struct k_queue *queue, void *head, void *tail);
 
@@ -2777,6 +2784,8 @@ int k_queue_append_list(struct k_queue *queue, void *head, void *tail);
  * @retval 0 on success
  * @retval -EINVAL @a list is empty
  * @satisfies ZEP-SRS-20-12
+ * @satisfies ZEP-SRS-20-25
+ * @satisfies ZEP-SRS-20-26
  */
 int k_queue_merge_slist(struct k_queue *queue, sys_slist_t *list);
 
@@ -2806,6 +2815,7 @@ int k_queue_merge_slist(struct k_queue *queue, sys_slist_t *list);
  *              period expired, or the wait was cancelled by
  *              k_queue_cancel_wait().
  * @satisfies ZEP-SRS-20-6
+ * @satisfies ZEP-SRS-20-22
  */
 __syscall void *k_queue_get(struct k_queue *queue, k_timeout_t timeout);
 
@@ -2830,6 +2840,8 @@ __syscall void *k_queue_get(struct k_queue *queue, k_timeout_t timeout);
  * @retval true @a data was found and removed.
  * @retval false @a data was not queued.
  * @satisfies ZEP-SRS-20-5
+ * @satisfies ZEP-SRS-20-22
+ * @satisfies ZEP-SRS-20-23
  */
 bool k_queue_remove(struct k_queue *queue, void *data);
 
@@ -2859,6 +2871,7 @@ bool k_queue_remove(struct k_queue *queue, void *data);
  * @retval true @a data was added, or handed directly to a waiting thread.
  * @retval false An item carrying the same data pointer was already queued.
  * @satisfies ZEP-SRS-20-13
+ * @satisfies ZEP-SRS-20-20
  */
 bool k_queue_unique_append(struct k_queue *queue, void *data);
 
@@ -2895,6 +2908,8 @@ static inline int z_impl_k_queue_is_empty(struct k_queue *queue)
  * @retval non-NULL Address of the head element.
  * @retval NULL @a queue is empty.
  * @satisfies ZEP-SRS-20-9
+ * @satisfies ZEP-SRS-20-27
+ * @satisfies ZEP-SRS-20-28
  */
 __syscall void *k_queue_peek_head(struct k_queue *queue);
 
@@ -2910,6 +2925,8 @@ __syscall void *k_queue_peek_head(struct k_queue *queue);
  * @retval non-NULL Address of the tail element.
  * @retval NULL @a queue is empty.
  * @satisfies ZEP-SRS-20-8
+ * @satisfies ZEP-SRS-20-27
+ * @satisfies ZEP-SRS-20-28
  */
 __syscall void *k_queue_peek_tail(struct k_queue *queue);
 
@@ -3333,6 +3350,8 @@ struct k_fifo {
  *       and must not be initialized again while it is in use.
  *
  * @param fifo Address of the FIFO queue.
+ *
+ * @satisfies ZEP-SRS-24-12
  */
 #define k_fifo_init(fifo)                                    \
 	({                                                   \
@@ -3387,6 +3406,7 @@ struct k_fifo {
  * @param fifo Address of the FIFO.
  * @param data Address of the data item.
  * @satisfies ZEP-SRS-24-3
+ * @satisfies ZEP-SRS-24-11
  */
 #define k_fifo_put(fifo, data) \
 	({ \
@@ -3522,6 +3542,7 @@ struct k_fifo {
  *              period expired, or the wait was cancelled by
  *              k_fifo_cancel_wait().
  * @satisfies ZEP-SRS-24-7
+ * @satisfies ZEP-SRS-24-11
  */
 #define k_fifo_get(fifo, timeout) \
 	({ \
@@ -3663,6 +3684,8 @@ struct k_lifo {
  *       and must not be initialized again while it is in use.
  *
  * @param lifo Address of the LIFO queue.
+ *
+ * @satisfies ZEP-SRS-23-5
  */
 #define k_lifo_init(lifo)                                    \
 	({                                                   \
@@ -3860,6 +3883,7 @@ void k_stack_init(struct k_stack *stack,
  * @retval 0 on success
  * @retval -ENOMEM if memory couldn't be allocated
  * @satisfies ZEP-SRS-30-3
+ * @satisfies ZEP-SRS-30-13
  */
 
 __syscall int32_t k_stack_alloc_init(struct k_stack *stack,
@@ -3876,6 +3900,7 @@ __syscall int32_t k_stack_alloc_init(struct k_stack *stack,
  * @retval 0 on success
  * @retval -EAGAIN when object is still in use
  * @satisfies ZEP-SRS-30-4
+ * @satisfies ZEP-SRS-30-14
  */
 int k_stack_cleanup(struct k_stack *stack);
 
@@ -3893,6 +3918,8 @@ int k_stack_cleanup(struct k_stack *stack);
  * @retval -ENOMEM if stack is full
  * @satisfies ZEP-SRS-30-5
  * @satisfies ZEP-SRS-30-7
+ * @satisfies ZEP-SRS-30-8
+ * @satisfies ZEP-SRS-30-12
  */
 __syscall int k_stack_push(struct k_stack *stack, stack_data_t data);
 
@@ -3916,6 +3943,7 @@ __syscall int k_stack_push(struct k_stack *stack, stack_data_t data);
  * @retval -EBUSY Returned without waiting.
  * @retval -EAGAIN Waiting period timed out.
  * @satisfies ZEP-SRS-30-6
+ * @satisfies ZEP-SRS-30-8
  * @satisfies ZEP-SRS-30-9
  * @satisfies ZEP-SRS-30-11
  */

@@ -320,6 +320,7 @@ static void high_prio_t2_wait_for_stack(void *p1, void *p2, void *p3)
  *
  * @ingroup kernel_stack_tests
  * @verifies ZEP-SRS-30-6
+ * @verifies ZEP-SRS-30-12
  */
 ZTEST(stack_contexts, test_stack_multithread_competition)
 {
@@ -380,6 +381,7 @@ ZTEST(stack_contexts, test_stack_multithread_competition)
  *
  * @ingroup kernel_stack_tests
  * @verifies ZEP-SRS-30-3
+ * @verifies ZEP-SRS-30-13
  */
 ZTEST(stack_contexts, test_stack_alloc_null)
 {
@@ -393,6 +395,9 @@ ZTEST(stack_contexts, test_stack_alloc_null)
 
 /**
  * @brief Reject stack entry counts that overflow the allocation size.
+ *
+ * @ingroup kernel_stack_tests
+ * @verifies ZEP-SRS-30-13
  */
 ZTEST(stack_contexts, test_stack_alloc_size_overflow)
 {

@@ -156,6 +156,7 @@ static void tfifo_is_empty(void *p)
  * @see k_fifo_get()
  * @verifies ZEP-SRS-24-3
  * @verifies ZEP-SRS-24-7
+ * @verifies ZEP-SRS-24-11
  */
 ZTEST(fifo_api_1cpu, test_fifo_thread2thread)
 {
@@ -364,6 +365,7 @@ ZTEST(fifo_api, test_fifo_isr2thread)
  *
  * @see k_fifo_is_empty()
  * @verifies ZEP-SRS-24-8
+ * @verifies ZEP-SRS-24-12
  */
 ZTEST(fifo_api, test_fifo_is_empty_thread)
 {
@@ -412,6 +414,7 @@ ZTEST(fifo_api, test_fifo_is_empty_isr)
  * @see k_fifo_peek_head(), k_fifo_peek_tail()
  * @verifies ZEP-SRS-24-9
  * @verifies ZEP-SRS-24-10
+ * @verifies ZEP-SRS-20-28
  */
 ZTEST(fifo_api, test_fifo_peek)
 {

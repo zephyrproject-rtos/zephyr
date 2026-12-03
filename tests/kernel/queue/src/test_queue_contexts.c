@@ -436,6 +436,7 @@ static void tqueue_merge_slist_wake_entry(void *p1, void *p2, void *p3)
  *
  * @see k_queue_merge_slist()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-25
  */
 ZTEST(queue_api_1cpu, test_queue_merge_slist_wake)
 {
@@ -656,6 +657,8 @@ static void tqueue_alloc(struct k_queue *pqueue)
  * @verifies ZEP-SRS-20-5
  * @verifies ZEP-SRS-20-7
  * @verifies ZEP-SRS-20-14
+ * @verifies ZEP-SRS-20-21
+ * @verifies ZEP-SRS-20-23
  */
 ZTEST(queue_api, test_queue_alloc)
 {
@@ -830,6 +833,7 @@ static void queue_append_list_poll_produce(void *p1, void *p2, void *p3)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_append_list(), k_queue_get(), k_poll()
+ * @verifies ZEP-SRS-20-25
  */
 ZTEST(queue_api_1cpu, test_queue_append_list_poll_wakeup)
 {
@@ -1087,6 +1091,7 @@ ZTEST(queue_api_1cpu, test_queue_multithread_competition)
  * @see k_queue_unique_append()
  * @see k_queue_alloc_append()
  * @verifies ZEP-SRS-20-13
+ * @verifies ZEP-SRS-20-20
  */
 ZTEST(queue_api, test_queue_unique_append)
 {

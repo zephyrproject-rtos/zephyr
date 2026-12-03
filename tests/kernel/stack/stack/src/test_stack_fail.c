@@ -55,6 +55,7 @@ ZTEST(stack_fail, test_stack_pop_fail)
  * thread.
  * @see k_stack_cleanup()
  * @verifies ZEP-SRS-30-4
+ * @verifies ZEP-SRS-30-14
  */
 ZTEST(stack_fail, test_stack_cleanup_error)
 {
