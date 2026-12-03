@@ -3608,7 +3608,7 @@ struct net_if_ipv6_prefix *net_if_ipv6_prefix_lookup(struct net_if *iface,
 	}
 
 	ARRAY_FOR_EACH(ipv6->prefix, i) {
-		if (!ipv6->prefix[i].is_used) {
+		if (!ipv6->prefix[i].is_used || ipv6->prefix[i].len != len) {
 			continue;
 		}
 
