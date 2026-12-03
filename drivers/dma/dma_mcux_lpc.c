@@ -961,7 +961,8 @@ static int dma_mcux_lpc_reload(const struct device *dev, uint32_t channel,
 	assert(src == ROUND_UP(src, data->width));
 	assert(dst == ROUND_UP(dst, data->width));
 
-	if (!data->descriptors_queued) {
+	/* A chain without a loop back has finished and has no next descriptor */
+	if (!data->descriptors_queued || (data->curr_descriptor == NULL)) {
 		dma_handle_t *p_handle;
 
 		if (size > (NXP_LPC_DMA_MAX_XFER * data->width)) {
