@@ -430,6 +430,7 @@ ZTEST_USER(events_api, test_event_post)
  *
  * @verifies ZEP-SRS-27-5
  * @verifies ZEP-SRS-27-8
+ * @verifies ZEP-SRS-27-3
  */
 ZTEST_USER(events_api, test_event_set)
 {
@@ -727,6 +728,7 @@ ZTEST(events_api, test_event_reset_on_wait)
  *
  * @see k_event_wait(), k_event_wait_all(), k_event_wait_safe(),
  *      k_event_wait_all_safe(), k_event_test()
+ * @verifies ZEP-SRS-27-18
  */
 ZTEST(events_api, test_event_zero_mask_reset)
 {
@@ -837,6 +839,7 @@ ZTEST(events_api, test_event_wake_multiple)
  * @see k_event_wait_safe()
  *
  * @verifies ZEP-SRS-27-10
+ * @verifies ZEP-SRS-27-16
  */
 ZTEST_USER(events_api, test_k_event_wait_safe)
 {
@@ -880,6 +883,7 @@ ZTEST_USER(events_api, test_k_event_wait_safe)
  * @see k_event_wait_all_safe()
  *
  * @verifies ZEP-SRS-27-11
+ * @verifies ZEP-SRS-27-16
  */
 ZTEST_USER(events_api, test_k_event_wait_all_safe)
 {
