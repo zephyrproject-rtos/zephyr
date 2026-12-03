@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright 2026 u-blox AG
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: ubx_evkalmab2
+  full_name: u-blox ALMA-B2 EVK
+  vendor: u-blox
+  socs:
+  - name: nrf54lm20a
+    variants:
+    - name: ns
+      cpucluster: cpuapp
+  - name: nrf54lm20b
+    variants:
+    - name: ns
+      cpucluster: cpuapp
+runners:
+  run_once:
+    '--recover':
+    - runners:
+      - nrfjprog
+      - nrfutil
+      run: first
+      groups:
+      - boards:
+        - ubx_evkalmab2/nrf54lm20a/cpuapp
+        - ubx_evkalmab2/nrf54lm20a/cpuapp/ns
+        - ubx_evkalmab2/nrf54lm20a/cpuflpr
+        - ubx_evkalmab2/nrf54lm20b/cpuapp
+        - ubx_evkalmab2/nrf54lm20b/cpuapp/ns
+        - ubx_evkalmab2/nrf54lm20b/cpuflpr
+    '--erase':
+    - runners:
+      - nrfjprog
+      - jlink
+      - nrfutil
+      run: first
+      groups:
+      - boards:
+        - ubx_evkalmab2/nrf54lm20a/cpuapp
+        - ubx_evkalmab2/nrf54lm20a/cpuapp/ns
+        - ubx_evkalmab2/nrf54lm20a/cpuflpr
+        - ubx_evkalmab2/nrf54lm20b/cpuapp
+        - ubx_evkalmab2/nrf54lm20b/cpuapp/ns
+        - ubx_evkalmab2/nrf54lm20b/cpuflpr
+    '--reset':
+    - runners:
+      - nrfjprog
+      - jlink
+      - nrfutil
+      run: last
+      groups:
+      - boards:
+        - ubx_evkalmab2/nrf54lm20a/cpuapp
+        - ubx_evkalmab2/nrf54lm20a/cpuapp/ns
+        - ubx_evkalmab2/nrf54lm20a/cpuflpr
+        - ubx_evkalmab2/nrf54lm20b/cpuapp
+        - ubx_evkalmab2/nrf54lm20b/cpuapp/ns
+        - ubx_evkalmab2/nrf54lm20b/cpuflpr
