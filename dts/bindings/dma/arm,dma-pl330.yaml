@@ -1,21 +1,25 @@
 # Copyright 2020 Broadcom
+# Copyright (c) 2026 Process Mission
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
   PL330 DMA Controller
 
   A phandle to the DMA controller plus "channel" integer cell specifying
-  channel to be used for data transfer
+  channel to be used for data transfer.
 
-  Example for pl330 DMA Controller
-     pl330: pl330@48300000 {
+  Example for pl330 DMA Controller:
+     dmac0: dma-controller@fea10000 {
                   compatible = "arm,dma-pl330";
-                  ...
+                  reg = <0x0 0xfea10000 0x0 0x4000>;
+                  interrupts = <GIC_SPI 86 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>,
+                               <GIC_SPI 87 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+                  interrupt-names = "event", "abort";
                   dma-channels = <8>;
                   #dma-cells = <1>;
             };
 
-  If PCIe EP client uses channel 0 for Tx DMA and channel 1 for Rx DMA
+  If PCIe EP client uses channel 0 for Tx DMA and channel 1 for Rx DMA:
      pcie0_ep: pcie@4e100000 {
                   compatible = "brcm,iproc-pcie-ep";
                   ...
@@ -24,15 +28,25 @@ description: |
             };
 compatible: "arm,dma-pl330"
 
-include: dma-controller.yaml
+include: [dma-controller.yaml, reset-device.yaml]
 
 properties:
   reg:
     required: true
+  interrupts:
+    description: |
+      Controller interrupt lines (event and/or abort). When provided, the driver
+      uses interrupt-driven completion; when omitted, it falls back to polling
+      completion.
+  clocks:
+    description: Optional clock gate feeding the DMAC APB/AXI interface.
+  resets:
+    description: Optional reset line for the DMAC controller.
   microcode:
     type: array
-    required: true
-    description: microcode's physical memory address
+    description: |
+      Optional static physical memory address for PL330 microcode. When omitted,
+      the driver allocates an internal cache-line-aligned RAM buffer.
   "#dma-cells":
     const: 1
 
