@@ -552,23 +552,26 @@ int ifx_autanalog_pause_autonomous_control(const struct device *dev)
 /**
  * @brief Shared ISR for the AutAnalog subsystem
  *
- * Reads the interrupt cause register and dispatches to registered child handlers
- * based on the interrupt source.
+ * Reads the interrupt cause register, acknowledges it, and dispatches the cause to
+ * the registered child handlers.  The acknowledge comes first because a child may
+ * start new work from its handler, for example the SAR ADC starting the next
+ * sampling, and that work can raise the same cause bits before the handler
+ * returns.  Clearing after dispatch would discard them.
  */
 static void autanalog_mfd_isr(const struct device *dev)
 {
 	struct ifx_autanalog_mfd_data *data = dev->data;
 	uint32_t int_source = Cy_AutAnalog_GetInterruptCause();
 
+	Cy_AutAnalog_ClearInterrupt(int_source);
+
 	for (int i = 0; i < IFX_AUTANALOG_PERIPH_COUNT; i++) {
 		if ((int_source & ifx_autanalog_intr_masks[i]) != 0) {
 			if (data->children[i].isr != NULL) {
-				data->children[i].isr(data->children[i].dev);
+				data->children[i].isr(data->children[i].dev, int_source);
 			}
 		}
 	}
-
-	Cy_AutAnalog_ClearInterrupt(int_source);
 }
 
 /**
@@ -582,7 +585,7 @@ static void autanalog_mfd_fifo_isr(const struct device *dev)
 	struct ifx_autanalog_mfd_data *data = dev->data;
 
 	if (data->fifo_child.isr != NULL) {
-		data->fifo_child.isr(data->fifo_child.dev);
+		data->fifo_child.isr(data->fifo_child.dev, 0U);
 	}
 }
 
