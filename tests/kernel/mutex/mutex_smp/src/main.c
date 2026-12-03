@@ -6,14 +6,15 @@
 
 /**
  * @file
- * @brief Cross-CPU mutex priority inheritance test
+ * @brief Cross-CPU mutex tests
  *
  * Verifies that a priority boost reaches a mutex owner that is genuinely
  * executing on another core, not just one that has been scheduled out in
- * favor of the waiter. This requires two real CPUs running concurrently
- * (CONFIG_MP_MAX_NUM_CPUS=2, CONFIG_SCHED_CPU_MASK=y), which the other
- * mutex test suites in this tree are not written to tolerate -- it stays
- * in its own test app rather than sharing a binary with them.
+ * favor of the waiter, and that aborting a mutex owner executing on
+ * another core releases the mutex. This requires two real CPUs running
+ * concurrently (CONFIG_MP_MAX_NUM_CPUS=2, CONFIG_SCHED_CPU_MASK=y), which
+ * the other mutex test suites in this tree are not written to tolerate --
+ * it stays in its own test app rather than sharing a binary with them.
  */
 
 #include <zephyr/ztest.h>
@@ -116,6 +117,78 @@ ZTEST(mutex_smp, test_cross_cpu_priority_boost)
 #else
 	ztest_test_skip();
 #endif /* Z_MUTEX_PI_ENABLED */
+}
+
+static K_MUTEX_DEFINE(mutex_b);
+static K_THREAD_STACK_DEFINE(stack_aborter, STACK_SIZE);
+static struct k_thread t_aborter;
+static int aborter_lock_ret;
+
+static void t_owner_spin_fn(void *p1, void *p2, void *p3)
+{
+	k_mutex_lock(&mutex_b, K_FOREVER);
+	k_sem_give(&sem_owner_running);
+
+	/* Hold mutex_b and keep running on this core until aborted */
+	while (true) {
+		atomic_inc(&owner_spin_count);
+	}
+}
+
+static void t_aborter_fn(void *p1, void *p2, void *p3)
+{
+	atomic_val_t spins;
+
+	k_sem_take(&sem_owner_running, K_FOREVER);
+
+	/* Only abort once the owner is seen running on the other core */
+	spins = atomic_get(&owner_spin_count);
+	while (atomic_get(&owner_spin_count) == spins) {
+		k_busy_wait(1);
+	}
+
+	k_thread_abort(&t_owner);
+
+	aborter_lock_ret = k_mutex_lock(&mutex_b, K_NO_WAIT);
+	if (aborter_lock_ret == 0) {
+		k_mutex_unlock(&mutex_b);
+	}
+}
+
+/**
+ * @brief Verify aborting a mutex owner running on another core releases it
+ *
+ * T_owner is pinned to CPU 1 and holds mutex_b while busy-spinning.
+ * T_aborter, pinned to CPU 0, aborts it while it is running, which makes
+ * T_owner halt itself on its own core. Once k_thread_abort() returns,
+ * mutex_b must be unlocked.
+ */
+ZTEST(mutex_smp, test_abort_running_owner_releases_mutex)
+{
+	k_mutex_init(&mutex_b);
+	atomic_set(&owner_spin_count, 0);
+	k_sem_reset(&sem_owner_running);
+	aborter_lock_ret = -1;
+
+	k_thread_create(&t_owner, stack_owner, STACK_SIZE,
+			t_owner_spin_fn, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(PRIO_LOW), 0, K_FOREVER);
+	k_thread_cpu_pin(&t_owner, 1);
+
+	k_thread_create(&t_aborter, stack_aborter, STACK_SIZE,
+			t_aborter_fn, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(PRIO_HIGH), 0, K_FOREVER);
+	k_thread_cpu_pin(&t_aborter, 0);
+
+	k_thread_start(&t_owner);
+	k_thread_start(&t_aborter);
+
+	zassert_ok(k_thread_join(&t_aborter, K_MSEC(1000)));
+	zassert_ok(k_thread_join(&t_owner, K_NO_WAIT));
+
+	zassert_ok(aborter_lock_ret,
+		   "mutex still locked after its running owner was aborted");
+	zassert_is_null(mutex_b.owner);
 }
 
 ZTEST_SUITE(mutex_smp, NULL, NULL, NULL, NULL, NULL);
