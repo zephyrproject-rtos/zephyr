@@ -105,12 +105,13 @@ static inline void z_vrfy_k_queue_init(struct k_queue *queue)
 #ifdef CONFIG_DYNAMIC_OBJECTS
 /*
  * Called when the last permission on a dynamically allocated queue is
- * cleared. Refuse while a thread is pended on the queue, so that it is not
- * freed under the waiter. The caller keeps it allocated.
+ * cleared. Refuse while a thread is pended on the queue or a k_poll() event
+ * is registered on it, so that it is not freed under the waiter. The caller
+ * keeps it allocated.
  *
  * queue->lock is not taken, for the reason given at z_mutex_cleanup(): the
  * caller may hold the scheduler spinlock, which the queue code takes after
- * queue->lock.
+ * queue->lock. poll_lock is not taken either, see z_poll_signal_cleanup().
  */
 int z_queue_cleanup(struct k_queue *queue, bool locked)
 {
@@ -121,6 +122,12 @@ int z_queue_cleanup(struct k_queue *queue, bool locked)
 	if (!locked && (z_waitq_head(&queue->wait_q) != NULL)) {
 		return -EBUSY;
 	}
+
+#ifdef CONFIG_POLL
+	if (!sys_dlist_is_empty(&queue->poll_events)) {
+		return -EBUSY;
+	}
+#endif /* CONFIG_POLL */
 
 	return 0;
 }

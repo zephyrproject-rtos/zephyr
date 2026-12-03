@@ -88,6 +88,9 @@ extern int z_sem_cleanup(struct k_sem *sem, bool locked);
 extern int z_condvar_cleanup(struct k_condvar *condvar, bool locked);
 extern int z_pipe_cleanup(struct k_pipe *pipe, bool locked);
 extern int z_mem_slab_cleanup(struct k_mem_slab *slab, bool locked);
+#ifdef CONFIG_POLL
+extern int z_poll_signal_cleanup(struct k_poll_signal *sig, bool locked);
+#endif /* CONFIG_POLL */
 #endif /* CONFIG_DYNAMIC_OBJECTS */
 
 static void unref_check(struct k_object *ko, uintptr_t index, bool locked);
@@ -817,6 +820,14 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 			ret = z_mem_slab_cleanup((struct k_mem_slab *)ko->name, locked);
 		}
 		break;
+#ifdef CONFIG_POLL
+	case K_OBJ_POLL_SIGNAL:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_poll_signal_cleanup((struct k_poll_signal *)ko->name, locked);
+		}
+		break;
+#endif /* CONFIG_POLL */
 	default:
 		/* Nothing to do */
 		break;

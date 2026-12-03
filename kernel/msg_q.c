@@ -127,6 +127,13 @@ int z_msgq_cleanup(struct k_msgq *msgq, __maybe_unused bool locked)
 		goto out;
 	}
 
+#ifdef CONFIG_POLL
+	if (!sys_dlist_is_empty(&msgq->poll_events)) {
+		ret = -EBUSY;
+		goto out;
+	}
+#endif /* CONFIG_POLL */
+
 	if ((msgq->flags & K_MSGQ_FLAG_ALLOC) != 0U) {
 		k_free(msgq->buffer_start);
 		msgq->flags &= ~K_MSGQ_FLAG_ALLOC;
