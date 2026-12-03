@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
+# SPDX-FileCopyrightText: Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 common:
@@ -13,3 +14,7 @@ common:
 
 tests:
   bluetooth.host_br_reject: {}
+  bluetooth.host_br_reject.retained_connection:
+    extra_configs:
+      - CONFIG_BT_MAX_CONN=2
+      - CONFIG_BT_MAX_SCO_CONN=2

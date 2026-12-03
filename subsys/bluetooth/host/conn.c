@@ -4,6 +4,7 @@
  * Copyright (c) 2015-2016 Intel Corporation
  * Copyright (c) 2025 Nordic Semiconductor ASA
  * Copyright (c) 2025 Xiaomi Corporation
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -2555,7 +2556,7 @@ static int send_conn_le_param_update(struct bt_conn *conn,
 }
 
 #if defined(CONFIG_BT_CLASSIC)
-static struct bt_conn *conn_lookup_sco(struct bt_conn *conn)
+static struct bt_conn *conn_lookup_sco(const struct bt_conn *acl, const bt_conn_state_t *state)
 {
 	int i;
 
@@ -2566,7 +2567,7 @@ static struct bt_conn *conn_lookup_sco(struct bt_conn *conn)
 			continue;
 		}
 
-		if (sco->sco.acl == conn) {
+		if (sco->sco.acl == acl && (state == NULL || sco->state == *state)) {
 			return sco;
 		}
 
@@ -2574,6 +2575,11 @@ static struct bt_conn *conn_lookup_sco(struct bt_conn *conn)
 	}
 
 	return NULL;
+}
+
+struct bt_conn *bt_conn_lookup_sco(const struct bt_conn *acl)
+{
+	return conn_lookup_sco(acl, NULL);
 }
 #endif /* CONFIG_BT_CLASSIC */
 
@@ -2636,7 +2642,7 @@ static void deferred_work(struct k_work *work)
 		 * with ACL conn as not connected, and
 		 * remove ACL reference
 		 */
-		sco = conn_lookup_sco(conn);
+		sco = bt_conn_lookup_sco(conn);
 		while (sco != NULL) {
 			struct bt_sco_chan *chan = sco->sco.chan;
 
@@ -2648,7 +2654,7 @@ static void deferred_work(struct k_work *work)
 			bt_sco_cleanup_acl(sco);
 
 			bt_conn_unref(sco);
-			sco = conn_lookup_sco(conn);
+			sco = bt_conn_lookup_sco(conn);
 		}
 #endif /* CONFIG_BT_CLASSIC */
 		bt_l2cap_disconnected(conn);
@@ -2741,34 +2747,39 @@ static struct bt_conn *sco_conn_new(void)
 	return bt_conn_new(sco_conns, ARRAY_SIZE(sco_conns));
 }
 
-struct bt_conn *bt_conn_lookup_addr_sco(const bt_addr_t *peer)
+struct bt_conn *bt_conn_lookup_state_sco(const bt_addr_t *peer, bt_conn_state_t state)
 {
 	int i;
 
-	for (i = 0; i < ARRAY_SIZE(sco_conns); i++) {
-		struct bt_conn *conn = bt_conn_ref(&sco_conns[i]);
+	if (peer == NULL) {
+		LOG_DBG("Invalid peer address");
+		return NULL;
+	}
 
-		if (!conn) {
+	for (i = 0; i < ARRAY_SIZE(acl_conns); i++) {
+		struct bt_conn *acl = bt_conn_ref(&acl_conns[i]);
+		struct bt_conn *sco;
+
+		if (acl == NULL) {
 			continue;
 		}
 
-		if (!bt_conn_is_sco(conn)) {
-			bt_conn_unref(conn);
+		if (!bt_conn_is_br(acl) || !bt_addr_eq(peer, &acl->br.dst)) {
+			bt_conn_unref(acl);
 			continue;
 		}
 
-		if (!bt_addr_eq(peer, &conn->sco.acl->br.dst)) {
-			bt_conn_unref(conn);
-			continue;
+		sco = conn_lookup_sco(acl, &state);
+		bt_conn_unref(acl);
+		if (sco != NULL) {
+			return sco;
 		}
-
-		return conn;
 	}
 
 	return NULL;
 }
 
-struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
+static struct bt_conn *conn_lookup_addr_br(const bt_addr_t *peer, const bt_conn_state_t *state)
 {
 	int i;
 
@@ -2794,13 +2805,28 @@ struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
 			continue;
 		}
 
+		if (state != NULL && conn->state != *state) {
+			bt_conn_unref(conn);
+			continue;
+		}
+
 		return conn;
 	}
 
 	return NULL;
 }
 
-struct bt_conn *bt_conn_add_sco(const bt_addr_t *peer, int link_type)
+struct bt_conn *bt_conn_lookup_addr_br(const bt_addr_t *peer)
+{
+	return conn_lookup_addr_br(peer, NULL);
+}
+
+struct bt_conn *bt_conn_lookup_state_br(const bt_addr_t *peer, bt_conn_state_t state)
+{
+	return conn_lookup_addr_br(peer, &state);
+}
+
+struct bt_conn *bt_conn_add_sco(struct bt_conn *acl, int link_type)
 {
 	struct bt_conn *sco_conn = sco_conn_new();
 
@@ -2808,12 +2834,7 @@ struct bt_conn *bt_conn_add_sco(const bt_addr_t *peer, int link_type)
 		return NULL;
 	}
 
-	sco_conn->sco.acl = bt_conn_lookup_addr_br(peer);
-	if (!sco_conn->sco.acl) {
-		bt_conn_unref(sco_conn);
-		return NULL;
-	}
-
+	sco_conn->sco.acl = bt_conn_ref(acl);
 	sco_conn->type = BT_CONN_TYPE_SCO;
 
 	if (link_type == BT_HCI_SCO) {

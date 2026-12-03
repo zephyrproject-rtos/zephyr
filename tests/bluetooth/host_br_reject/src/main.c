@@ -1,10 +1,13 @@
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
 /* Requests of the peer that the Host turns down on a BR/EDR connection, and the
- * commands that a test HCI driver gets from the Host for them.
+ * commands that a test HCI driver gets from the Host for them. Connection
+ * completion events must not affect another link or a retained connection,
+ * and failed SCO completions must not leave requests pending.
  */
 
 #include <errno.h>
@@ -28,6 +31,8 @@
 #include <zephyr/ztest.h>
 
 #include "host/classic/sco_internal.h"
+#include "host/conn_internal.h"
+#include "host/hci_core.h"
 
 #define DT_DRV_COMPAT zephyr_bt_hci_test
 
@@ -37,6 +42,7 @@
 #define GENERIC_RP_SIZE 64U
 
 #define CONN_HANDLE 0x0001U
+#define SCO_HANDLE  0x0002U
 #define ACL_MAX_LEN 255U
 #define ACL_PKTS    4U
 
@@ -64,6 +70,13 @@ struct sent_cmd {
 struct br_reject_fixture {
 	/* The ACL connection of the test */
 	struct bt_conn *conn;
+	struct bt_conn *retained_conn;
+	struct bt_conn *sco_conn;
+	struct bt_conn *retained_sco_conn;
+	struct bt_sco_chan sco_chan;
+	unsigned int sco_connected_count;
+	unsigned int sco_disconnected_count;
+	uint8_t sco_disconnected_reason;
 	/* The SCO server that the test registered */
 	struct bt_sco_server *sco_server;
 };
@@ -90,6 +103,56 @@ static atomic_t is_io_capa_req_open;
 
 static K_SEM_DEFINE(pairing_failed_sem, 0, 1);
 static enum bt_security_err pairing_failed_reason;
+static K_SEM_DEFINE(rx_done_sem, 0, 1);
+static K_SEM_DEFINE(disconnected_sem, 0, 1);
+static K_SEM_DEFINE(recycled_sem, 0, 1);
+static K_SEM_DEFINE(sco_disconnected_sem, 0, 1);
+static atomic_t connected_count;
+static atomic_t disconnected_count;
+static atomic_t defer_disconnect_complete;
+static uint8_t connected_error;
+
+static void rx_done(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	k_sem_give(&rx_done_sem);
+}
+
+static K_WORK_DEFINE(rx_done_work, rx_done);
+
+static void sync_rx(void)
+{
+	zassert_true(bt_work_submit(&rx_done_work) >= 0, "Submitting RX barrier failed");
+	zassert_ok(k_sem_take(&rx_done_sem, HOST_TIMEOUT), "RX processing did not finish");
+}
+
+static void connected(struct bt_conn *conn, uint8_t err)
+{
+	ARG_UNUSED(conn);
+
+	connected_error = err;
+	(void)atomic_inc(&connected_count);
+}
+
+static void disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	ARGS_UNUSED(conn, reason);
+
+	(void)atomic_inc(&disconnected_count);
+	k_sem_give(&disconnected_sem);
+}
+
+static void recycled(void)
+{
+	k_sem_give(&recycled_sem);
+}
+
+BT_CONN_CB_DEFINE(conn_callbacks) = {
+	.connected = connected,
+	.disconnected = disconnected,
+	.recycled = recycled,
+};
 
 static void evt_send(struct net_buf *buf)
 {
@@ -264,21 +327,29 @@ static void io_capa_neg_reply(const uint8_t *params, struct sent_cmd *sent)
 	}
 }
 
-static void disconnect(const uint8_t *params, struct sent_cmd *sent)
+static void disconn_complete(uint16_t handle)
 {
-	const struct bt_hci_cp_disconnect *cp = (const void *)params;
 	struct bt_hci_evt_disconn_complete *evt;
 	struct net_buf *buf;
-
-	sent->reason = cp->reason;
-	cmd_status(sent->opcode, BT_HCI_ERR_SUCCESS);
 
 	buf = evt_create(BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*evt));
 	evt = net_buf_add(buf, sizeof(*evt));
 	evt->status = BT_HCI_ERR_SUCCESS;
-	evt->handle = cp->handle;
+	evt->handle = sys_cpu_to_le16(handle);
 	evt->reason = BT_HCI_ERR_LOCALHOST_TERM_CONN;
 	evt_send(buf);
+}
+
+static void disconnect(const uint8_t *params, struct sent_cmd *sent)
+{
+	const struct bt_hci_cp_disconnect *cp = (const void *)params;
+	uint16_t handle = sys_le16_to_cpu(cp->handle);
+
+	sent->reason = cp->reason;
+	cmd_status(sent->opcode, BT_HCI_ERR_SUCCESS);
+	if (!atomic_get(&defer_disconnect_complete)) {
+		disconn_complete(handle);
+	}
 }
 
 static void cmd_handle(struct net_buf *buf)
@@ -289,6 +360,9 @@ static void cmd_handle(struct net_buf *buf)
 		{ BT_HCI_OP_READ_BD_ADDR, read_bd_addr },
 		{ BT_HCI_OP_READ_BUFFER_SIZE, read_buffer_size },
 		{ BT_HCI_OP_CONNECT, status_success },
+		{ BT_HCI_OP_ACCEPT_CONN_REQ, status_success },
+		{ BT_HCI_OP_SETUP_SYNC_CONN, status_success },
+		{ BT_HCI_OP_ACCEPT_SYNC_CONN_REQ, status_success },
 		{ BT_HCI_OP_READ_REMOTE_FEATURES, status_success },
 		{ BT_HCI_OP_REJECT_SYNC_CONN_REQ, reject_sync_conn },
 		{ BT_HCI_OP_AUTH_REQUESTED, status_success },
@@ -376,7 +450,7 @@ static void conn_request(uint8_t link_type)
 	evt_send(buf);
 }
 
-static void conn_complete(void)
+static void conn_complete(uint8_t link_type, uint8_t status, uint16_t handle)
 {
 	struct bt_hci_evt_conn_complete *evt;
 	struct net_buf *buf;
@@ -384,10 +458,25 @@ static void conn_complete(void)
 	buf = evt_create(BT_HCI_EVT_CONN_COMPLETE, sizeof(*evt));
 	evt = net_buf_add(buf, sizeof(*evt));
 	(void)memset(evt, 0, sizeof(*evt));
-	evt->status = BT_HCI_ERR_SUCCESS;
-	evt->handle = sys_cpu_to_le16(CONN_HANDLE);
+	evt->status = status;
+	evt->handle = sys_cpu_to_le16(handle);
 	bt_addr_copy(&evt->bdaddr, &peer);
-	evt->link_type = BT_HCI_ACL;
+	evt->link_type = link_type;
+	evt_send(buf);
+}
+
+static void sync_conn_complete(uint8_t link_type, uint8_t status)
+{
+	struct bt_hci_evt_sync_conn_complete *evt;
+	struct net_buf *buf;
+
+	buf = evt_create(BT_HCI_EVT_SYNC_CONN_COMPLETE, sizeof(*evt));
+	evt = net_buf_add(buf, sizeof(*evt));
+	(void)memset(evt, 0, sizeof(*evt));
+	evt->status = status;
+	evt->handle = sys_cpu_to_le16(SCO_HANDLE);
+	bt_addr_copy(&evt->bdaddr, &peer);
+	evt->link_type = link_type;
 	evt_send(buf);
 }
 
@@ -447,7 +536,7 @@ static void connect(struct br_reject_fixture *fixture)
 	zassert_not_null(fixture->conn, "Creating the connection failed");
 	expect_cmd(BT_HCI_OP_CONNECT, &sent);
 
-	conn_complete();
+	conn_complete(BT_HCI_ACL, BT_HCI_ERR_SUCCESS, CONN_HANDLE);
 	/* Sent once the connection is up */
 	expect_cmd(BT_HCI_OP_READ_REMOTE_FEATURES, &sent);
 }
@@ -474,11 +563,57 @@ static void sco_server_register(struct br_reject_fixture *fixture, struct bt_sco
 	fixture->sco_server = server;
 }
 
+static void sco_connected(struct bt_sco_chan *chan)
+{
+	struct br_reject_fixture *fixture =
+		CONTAINER_OF(chan, struct br_reject_fixture, sco_chan);
+
+	fixture->sco_connected_count++;
+}
+
+static void sco_disconnected(struct bt_sco_chan *chan, uint8_t reason)
+{
+	struct br_reject_fixture *fixture =
+		CONTAINER_OF(chan, struct br_reject_fixture, sco_chan);
+
+	fixture->sco_disconnected_count++;
+	fixture->sco_disconnected_reason = reason;
+	k_sem_give(&sco_disconnected_sem);
+}
+
+static void start_sco(struct br_reject_fixture *fixture)
+{
+	static const struct bt_sco_chan_ops ops = {
+		.connected = sco_connected,
+		.disconnected = sco_disconnected,
+	};
+	struct sent_cmd sent;
+
+	fixture->sco_chan.ops = &ops;
+	fixture->sco_conn = bt_conn_create_sco(&peer, &fixture->sco_chan);
+	zassert_not_null(fixture->sco_conn, "Creating SCO failed");
+	expect_cmd(BT_HCI_OP_SETUP_SYNC_CONN, &sent);
+	zassert_equal(fixture->sco_conn->state, BT_CONN_INITIATING);
+}
+
 static int sco_accept_refused(const struct bt_sco_accept_info *info, struct bt_sco_chan **chan)
 {
 	ARGS_UNUSED(info, chan);
 
 	return -ENOMEM;
+}
+
+static int sco_accept_allowed(const struct bt_sco_accept_info *info, struct bt_sco_chan **chan)
+{
+	static const struct bt_sco_chan_ops ops;
+	static struct bt_sco_chan channel = {
+		.ops = &ops,
+	};
+
+	ARG_UNUSED(info);
+
+	*chan = &channel;
+	return 0;
 }
 
 static void pairing_failed(struct bt_conn *conn, enum bt_security_err reason)
@@ -524,6 +659,9 @@ static void after(void *f)
 	}
 
 	bt_conn_drop(&fixture->conn);
+	bt_conn_drop(&fixture->retained_conn);
+	bt_conn_drop(&fixture->sco_conn);
+	bt_conn_drop(&fixture->retained_sco_conn);
 
 	/* Also what a failed test left */
 	(void)atomic_clear(&is_recording);
@@ -533,9 +671,292 @@ static void after(void *f)
 	(void)atomic_clear(&is_io_capa_req_open);
 	k_sem_reset(&pairing_failed_sem);
 	pairing_failed_reason = BT_SECURITY_ERR_SUCCESS;
+	sync_rx();
+	k_sem_reset(&disconnected_sem);
+	k_sem_reset(&recycled_sem);
+	k_sem_reset(&sco_disconnected_sem);
+	(void)atomic_clear(&connected_count);
+	(void)atomic_clear(&disconnected_count);
+	(void)atomic_clear(&defer_disconnect_complete);
+	connected_error = BT_HCI_ERR_SUCCESS;
+	fixture->sco_connected_count = 0U;
+	fixture->sco_disconnected_count = 0U;
+	fixture->sco_disconnected_reason = BT_HCI_ERR_SUCCESS;
 }
 
 ZTEST_SUITE(br_reject, NULL, setup, before, after, NULL);
+
+static void expect_acl_connected(struct br_reject_fixture *fixture)
+{
+	struct bt_conn_info info;
+	uint16_t handle;
+
+	sync_rx();
+	zassert_ok(bt_conn_get_info(fixture->conn, &info));
+	zassert_equal(info.state, BT_CONN_STATE_CONNECTED, "ACL state changed");
+	zassert_ok(bt_hci_get_conn_handle(fixture->conn, &handle));
+	zassert_equal(handle, CONN_HANDLE, "ACL handle changed");
+	zassert_equal(atomic_get(&connected_count), 1, "Unexpected connected callback");
+	zassert_equal(atomic_get(&disconnected_count), 0, "Unexpected disconnected callback");
+}
+
+static ZTEST_F(br_reject, test_sco_failed_conn_complete_preserves_acl)
+{
+	connect(fixture);
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_INSUFFICIENT_RESOURCES, 0U);
+	expect_acl_connected(fixture);
+
+	(void)atomic_clear(&is_recording);
+	zassert_ok(bt_disable());
+	zassert_ok(k_sem_take(&disconnected_sem, HOST_TIMEOUT), "ACL cleanup was skipped");
+	sync_rx();
+	zassert_equal(atomic_get(&fixture->conn->ref), 1, "ACL lifetime reference leaked");
+	bt_conn_drop(&fixture->conn);
+	zassert_ok(k_sem_take(&recycled_sem, HOST_TIMEOUT), "ACL reference leaked");
+	zassert_ok(bt_enable(NULL));
+	(void)atomic_set(&is_recording, 1);
+	connect(fixture);
+}
+
+static ZTEST_F(br_reject, test_sco_successful_conn_complete_preserves_acl)
+{
+	struct sent_cmd sent;
+
+	connect(fixture);
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS, SCO_HANDLE);
+	expect_acl_connected(fixture);
+	zassert_not_equal(k_msgq_get(&sent_cmds, &sent, K_NO_WAIT), 0,
+			  "Unexpected successful SCO completion sent a command");
+}
+
+static ZTEST_F(br_reject, test_failed_conn_complete_cleans_pending_sco)
+{
+	uint8_t status = BT_HCI_ERR_INSUFFICIENT_RESOURCES;
+
+	connect(fixture);
+	start_sco(fixture);
+	conn_complete(BT_HCI_SCO, status, SCO_HANDLE);
+
+	zassert_ok(k_sem_take(&sco_disconnected_sem, HOST_TIMEOUT), "SCO request was left pending");
+	sync_rx();
+	zassert_equal(fixture->sco_disconnected_count, 1U);
+	zassert_equal(fixture->sco_disconnected_reason, status);
+	zassert_equal(fixture->sco_connected_count, 0U);
+	zassert_is_null(fixture->sco_chan.sco);
+	zassert_equal(fixture->sco_chan.state, BT_SCO_STATE_DISCONNECTED);
+	zassert_equal(atomic_get(&fixture->sco_conn->ref), 1, "SCO lifetime reference leaked");
+	zassert_is_null(fixture->sco_conn->sco.acl);
+	expect_acl_connected(fixture);
+
+	/* A retained, cleaned SCO must not be matched by a duplicate failure. */
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_INSUFFICIENT_RESOURCES, 0U);
+	sync_conn_complete(BT_HCI_SCO, BT_HCI_ERR_INSUFFICIENT_RESOURCES);
+	sync_rx();
+	zassert_equal(fixture->sco_disconnected_count, 1U);
+
+	fixture->retained_sco_conn = bt_conn_take(&fixture->sco_conn);
+	if (CONFIG_BT_MAX_SCO_CONN < 2) {
+		fixture->sco_conn = bt_conn_create_sco(&peer, &fixture->sco_chan);
+		zassert_is_null(fixture->sco_conn, "Retained SCO should occupy the only slot");
+		bt_conn_drop(&fixture->retained_sco_conn);
+	}
+	start_sco(fixture);
+	zassert_not_equal(fixture->sco_conn, fixture->retained_sco_conn,
+			  "Retained SCO was reused");
+	sync_conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS);
+	sync_rx();
+	zassert_equal(fixture->sco_conn->state, BT_CONN_CONNECTED);
+	zassert_equal(fixture->sco_connected_count, 1U);
+	expect_acl_connected(fixture);
+}
+
+static void failed_sco_complete_while_acl_disconnecting(struct br_reject_fixture *fixture,
+						       bool synchronous)
+{
+	struct sent_cmd sent;
+	uint8_t status = BT_HCI_ERR_INSUFFICIENT_RESOURCES;
+
+	connect(fixture);
+	start_sco(fixture);
+	(void)atomic_set(&defer_disconnect_complete, 1);
+	zassert_ok(bt_conn_disconnect(fixture->conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN));
+	expect_cmd(BT_HCI_OP_DISCONNECT, &sent);
+	sync_rx();
+	zassert_equal(fixture->conn->state, BT_CONN_DISCONNECTING);
+
+	if (synchronous) {
+		sync_conn_complete(BT_HCI_SCO, status);
+	} else {
+		conn_complete(BT_HCI_SCO, status, 0U);
+	}
+
+	zassert_ok(k_sem_take(&sco_disconnected_sem, HOST_TIMEOUT),
+		   "SCO failure was lost while the ACL was disconnecting");
+	sync_rx();
+	zassert_equal(fixture->sco_disconnected_count, 1U);
+	zassert_equal(fixture->sco_disconnected_reason, status);
+	zassert_equal(fixture->sco_connected_count, 0U);
+	zassert_is_null(fixture->sco_chan.sco);
+	zassert_equal(fixture->sco_chan.state, BT_SCO_STATE_DISCONNECTED);
+	zassert_equal(fixture->sco_conn->state, BT_CONN_DISCONNECTED);
+	zassert_equal(atomic_get(&fixture->sco_conn->ref), 1, "SCO lifetime reference leaked");
+	zassert_is_null(fixture->sco_conn->sco.acl);
+	zassert_equal(fixture->conn->state, BT_CONN_DISCONNECTING);
+	zassert_equal(atomic_get(&fixture->conn->ref), 2, "SCO retained its ACL reference");
+
+	disconn_complete(CONN_HANDLE);
+	zassert_ok(k_sem_take(&disconnected_sem, HOST_TIMEOUT));
+	sync_rx();
+	zassert_equal(atomic_get(&fixture->conn->ref), 1, "ACL lifetime reference leaked");
+}
+
+static ZTEST_F(br_reject, test_failed_sco_complete_while_acl_disconnecting)
+{
+	failed_sco_complete_while_acl_disconnecting(fixture, false);
+}
+
+static ZTEST_F(br_reject, test_failed_sync_complete_while_acl_disconnecting)
+{
+	failed_sco_complete_while_acl_disconnecting(fixture, true);
+}
+
+static ZTEST_F(br_reject, test_conn_complete_preserves_established_sco)
+{
+	struct sent_cmd sent;
+
+	connect(fixture);
+	start_sco(fixture);
+	sync_conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS);
+	sync_rx();
+	zassert_equal(fixture->sco_connected_count, 1U);
+
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS, SCO_HANDLE);
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_INSUFFICIENT_RESOURCES, 0U);
+	sync_rx();
+	zassert_equal(fixture->sco_conn->state, BT_CONN_CONNECTED);
+	zassert_equal(fixture->sco_connected_count, 1U);
+	zassert_equal(fixture->sco_disconnected_count, 0U);
+	zassert_not_equal(k_msgq_get(&sent_cmds, &sent, K_NO_WAIT), 0,
+			  "Established SCO was disconnected");
+	expect_acl_connected(fixture);
+}
+
+static ZTEST_F(br_reject, test_sco_conn_complete_cannot_disconnect_acl_handle)
+{
+	struct sent_cmd sent;
+
+	connect(fixture);
+	start_sco(fixture);
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS, SCO_HANDLE);
+	conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS, CONN_HANDLE);
+	sync_rx();
+	zassert_equal(fixture->sco_conn->state, BT_CONN_INITIATING);
+	zassert_equal(fixture->sco_disconnected_count, 0U);
+	zassert_not_equal(k_msgq_get(&sent_cmds, &sent, K_NO_WAIT), 0,
+			  "SCO event disconnected the ACL handle");
+	expect_acl_connected(fixture);
+
+	sync_conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS);
+	sync_rx();
+	zassert_equal(fixture->sco_conn->state, BT_CONN_CONNECTED);
+	zassert_equal(fixture->sco_connected_count, 1U);
+	zassert_equal(fixture->sco_disconnected_count, 0U);
+}
+
+static ZTEST_F(br_reject, test_unexpected_acl_conn_complete_preserves_acl)
+{
+	connect(fixture);
+	conn_complete(BT_HCI_ACL, BT_HCI_ERR_SUCCESS, CONN_HANDLE + 1U);
+	expect_acl_connected(fixture);
+	conn_complete(BT_HCI_ACL, BT_HCI_ERR_INSUFFICIENT_RESOURCES, 0U);
+	expect_acl_connected(fixture);
+}
+
+static void complete_with_retained_conn(struct br_reject_fixture *fixture, uint8_t status)
+{
+	struct sent_cmd sent;
+	struct bt_conn_info info;
+
+	if (CONFIG_BT_MAX_CONN < 2) {
+		ztest_test_skip();
+		return;
+	}
+
+	connect(fixture);
+	zassert_ok(bt_conn_disconnect(fixture->conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN));
+	expect_cmd(BT_HCI_OP_DISCONNECT, &sent);
+	zassert_ok(k_sem_take(&disconnected_sem, HOST_TIMEOUT));
+	fixture->retained_conn = bt_conn_take(&fixture->conn);
+
+	conn_request(BT_HCI_ACL);
+	expect_cmd(BT_HCI_OP_ACCEPT_CONN_REQ, &sent);
+	conn_complete(BT_HCI_ACL, status, CONN_HANDLE + 1U);
+	sync_rx();
+	zassert_ok(bt_conn_get_info(fixture->retained_conn, &info));
+	zassert_equal(info.state, BT_CONN_STATE_DISCONNECTED, "Retained object was reused");
+	zassert_equal(atomic_get(&connected_count), 2, "Completion was not reported");
+	zassert_equal(connected_error, status);
+
+	if (status == BT_HCI_ERR_SUCCESS) {
+		expect_cmd(BT_HCI_OP_READ_REMOTE_FEATURES, &sent);
+		fixture->conn = bt_conn_lookup_handle(CONN_HANDLE + 1U, BT_CONN_TYPE_BR);
+		zassert_not_null(fixture->conn, "New ACL did not connect");
+		zassert_not_equal(fixture->conn, fixture->retained_conn);
+	} else {
+		zassert_ok(k_sem_take(&recycled_sem, HOST_TIMEOUT), "Failed attempt leaked");
+	}
+}
+
+static ZTEST_F(br_reject, test_acl_conn_complete_with_retained_conn)
+{
+	complete_with_retained_conn(fixture, BT_HCI_ERR_SUCCESS);
+}
+
+static ZTEST_F(br_reject, test_acl_failed_conn_complete_with_retained_conn)
+{
+	complete_with_retained_conn(fixture, BT_HCI_ERR_INSUFFICIENT_RESOURCES);
+}
+
+static ZTEST_F(br_reject, test_sco_setup_with_retained_acl)
+{
+	complete_with_retained_conn(fixture, BT_HCI_ERR_SUCCESS);
+	start_sco(fixture);
+	zassert_equal(fixture->sco_conn->sco.acl, fixture->conn,
+		      "SCO was associated with the retained ACL");
+
+	sync_conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS);
+	sync_rx();
+	zassert_equal(fixture->sco_conn->state, BT_CONN_CONNECTED);
+	zassert_equal(fixture->sco_connected_count, 1U);
+	zassert_equal(fixture->sco_disconnected_count, 0U);
+	zassert_equal(atomic_get(&fixture->retained_conn->ref), 1,
+		      "SCO retained the old ACL reference");
+}
+
+static ZTEST_F(br_reject, test_sco_accept_with_retained_acl)
+{
+	static struct bt_sco_server server = {
+		.sec_level = BT_SECURITY_L1,
+		.accept = sco_accept_allowed,
+	};
+	struct sent_cmd sent;
+
+	complete_with_retained_conn(fixture, BT_HCI_ERR_SUCCESS);
+	sco_server_register(fixture, &server);
+	conn_request(BT_HCI_SCO);
+	expect_cmd(BT_HCI_OP_ACCEPT_SYNC_CONN_REQ, &sent);
+	sync_rx();
+	fixture->sco_conn = bt_conn_lookup_sco(fixture->conn);
+	zassert_not_null(fixture->sco_conn, "SCO was not associated with the connected ACL");
+	zassert_equal(fixture->sco_conn->state, BT_CONN_INITIATING);
+
+	sync_conn_complete(BT_HCI_SCO, BT_HCI_ERR_SUCCESS);
+	sync_rx();
+	zassert_equal(fixture->sco_conn->state, BT_CONN_CONNECTED);
+	zassert_equal(fixture->sco_conn->sco.chan->state, BT_SCO_STATE_CONNECTED);
+	zassert_equal(atomic_get(&fixture->retained_conn->ref), 1,
+		      "SCO retained the old ACL reference");
+}
 
 /* A request on a link below the level that the SCO server requires gets the
  * reject command for synchronous links, with the reason of that check.
@@ -555,6 +976,8 @@ static void sync_req_below_server_level(struct br_reject_fixture *fixture, uint8
 	expect_cmd(BT_HCI_OP_REJECT_SYNC_CONN_REQ, &sent);
 	zassert_equal(sent.reason, BT_HCI_ERR_INSUFFICIENT_SECURITY, "Rejected with 0x%02x",
 		      sent.reason);
+	sync_conn_complete(link_type, sent.reason);
+	expect_acl_connected(fixture);
 }
 
 static ZTEST_F(br_reject, test_esco_req_below_server_level)
@@ -576,6 +999,10 @@ static ZTEST_F(br_reject, test_esco_req_without_server)
 
 	conn_request(BT_HCI_ESCO);
 	expect_cmd(BT_HCI_OP_REJECT_SYNC_CONN_REQ, &sent);
+	zassert_equal(sent.reason, BT_HCI_ERR_INSUFFICIENT_RESOURCES, "Rejected with 0x%02x",
+		      sent.reason);
+	sync_conn_complete(BT_HCI_ESCO, sent.reason);
+	expect_acl_connected(fixture);
 }
 
 /* The SCO server does not accept the request */
@@ -592,6 +1019,10 @@ static ZTEST_F(br_reject, test_esco_req_refused_by_server)
 
 	conn_request(BT_HCI_ESCO);
 	expect_cmd(BT_HCI_OP_REJECT_SYNC_CONN_REQ, &sent);
+	zassert_equal(sent.reason, BT_HCI_ERR_INSUFFICIENT_RESOURCES, "Rejected with 0x%02x",
+		      sent.reason);
+	sync_conn_complete(BT_HCI_ESCO, sent.reason);
+	expect_acl_connected(fixture);
 }
 
 /* A responder gets the IO capabilities of the peer before the request for its

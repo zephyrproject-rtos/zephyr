@@ -6,6 +6,7 @@
  * Copyright (c) 2015 Intel Corporation
  * Copyright (c) 2021 Nordic Semiconductor ASA
  * Copyright (c) 2025 Xiaomi Corporation
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -459,8 +460,8 @@ void bt_iso_reset(void);
 /* Add a new BR/EDR connection */
 struct bt_conn *bt_conn_add_br(const bt_addr_t *peer);
 
-/* Add a new SCO connection */
-struct bt_conn *bt_conn_add_sco(const bt_addr_t *peer, int link_type);
+/* Add a new SCO connection, taking its own reference to the connected ACL. */
+struct bt_conn *bt_conn_add_sco(struct bt_conn *acl, int link_type);
 
 /* Cleanup SCO ACL reference */
 void bt_sco_cleanup_acl(struct bt_conn *sco_conn);
@@ -468,8 +469,8 @@ void bt_sco_cleanup_acl(struct bt_conn *sco_conn);
 /* Cleanup SCO references */
 void bt_sco_cleanup(struct bt_conn *sco_conn);
 
-/* Look up an existing sco connection by BT address */
-struct bt_conn *bt_conn_lookup_addr_sco(const bt_addr_t *peer);
+/* Look up a SCO connection associated with the ACL. Caller owns the returned reference. */
+struct bt_conn *bt_conn_lookup_sco(const struct bt_conn *acl);
 
 /* Allocate new connection object */
 struct bt_conn *bt_conn_new(struct bt_conn *conns, size_t size);
@@ -511,6 +512,12 @@ struct bt_conn *bt_conn_lookup_index(uint8_t index);
  */
 struct bt_conn *bt_conn_lookup_state_le(uint8_t id, const bt_addr_le_t *peer,
 					const bt_conn_state_t state);
+
+/* Look up a BR/EDR connection by peer and state. The caller owns the returned reference. */
+struct bt_conn *bt_conn_lookup_state_br(const bt_addr_t *peer, bt_conn_state_t state);
+
+/* Look up a SCO by peer and state regardless of ACL state. Caller owns the returned reference. */
+struct bt_conn *bt_conn_lookup_state_sco(const bt_addr_t *peer, bt_conn_state_t state);
 
 /* Set connection object in certain state and perform action related to state */
 void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state);

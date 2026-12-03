@@ -360,15 +360,23 @@ static int accept_sco_conn(const bt_addr_t *bdaddr, struct bt_conn *sco_conn)
 
 uint8_t bt_esco_conn_req(struct bt_hci_evt_conn_request *evt)
 {
+	struct bt_conn *acl;
 	struct bt_conn *sco_conn;
 	uint8_t sec_err;
 
 	if (sco_server == NULL) {
 		LOG_ERR("No SCO server registered");
-		return BT_HCI_ERR_UNSPECIFIED;
+		return BT_HCI_ERR_INSUFFICIENT_RESOURCES;
 	}
 
-	sco_conn = bt_conn_add_sco(&evt->bdaddr, evt->link_type);
+	acl = bt_conn_lookup_state_br(&evt->bdaddr, BT_CONN_CONNECTED);
+	if (acl == NULL) {
+		LOG_ERR("No connected ACL for %s", bt_addr_str(&evt->bdaddr));
+		return BT_HCI_ERR_INSUFFICIENT_RESOURCES;
+	}
+
+	sco_conn = bt_conn_add_sco(acl, evt->link_type);
+	bt_conn_unref(acl);
 	if (!sco_conn) {
 		return BT_HCI_ERR_INSUFFICIENT_RESOURCES;
 	}
@@ -377,7 +385,7 @@ uint8_t bt_esco_conn_req(struct bt_hci_evt_conn_request *evt)
 	if (BT_HCI_ERR_SUCCESS != sec_err) {
 		LOG_DBG("Insufficient security %u", sec_err);
 		bt_sco_cleanup(bt_conn_take(&sco_conn));
-		return sec_err;
+		return BT_HCI_ERR_INSUFFICIENT_SECURITY;
 	}
 
 	memcpy(sco_conn->sco.dev_class, evt->dev_class, sizeof(sco_conn->sco.dev_class));
@@ -400,7 +408,7 @@ uint8_t bt_esco_conn_req(struct bt_hci_evt_conn_request *evt)
 		}
 
 		bt_sco_cleanup(bt_conn_take(&sco_conn));
-		return BT_HCI_ERR_UNSPECIFIED;
+		return BT_HCI_ERR_INSUFFICIENT_RESOURCES;
 	}
 
 	sco_conn->role = BT_HCI_ROLE_PERIPHERAL;
@@ -452,11 +460,19 @@ static int sco_setup_sync_conn(struct bt_conn *sco_conn)
 
 struct bt_conn *bt_conn_create_sco(const bt_addr_t *peer, struct bt_sco_chan *chan)
 {
+	struct bt_conn *acl;
 	struct bt_conn *sco_conn;
 	int link_type;
 
-	sco_conn = bt_conn_lookup_addr_sco(peer);
+	acl = bt_conn_lookup_state_br(peer, BT_CONN_CONNECTED);
+	if (acl == NULL) {
+		LOG_ERR("No connected ACL for %s", bt_addr_str(peer));
+		return NULL;
+	}
+
+	sco_conn = bt_conn_lookup_sco(acl);
 	if (sco_conn) {
+		bt_conn_unref(acl);
 		switch (sco_conn->state) {
 		case BT_CONN_INITIATING:
 		case BT_CONN_CONNECTED:
@@ -473,7 +489,8 @@ struct bt_conn *bt_conn_create_sco(const bt_addr_t *peer, struct bt_sco_chan *ch
 		link_type = BT_HCI_SCO;
 	}
 
-	sco_conn = bt_conn_add_sco(peer, link_type);
+	sco_conn = bt_conn_add_sco(acl, link_type);
+	bt_conn_unref(acl);
 	if (!sco_conn) {
 		return NULL;
 	}
