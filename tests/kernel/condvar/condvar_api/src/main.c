@@ -454,6 +454,7 @@ ZTEST(condvar_tests, test_condvar_wait_forever_wake_from_isr)
  * @see k_condvar_wait()
  * @verifies ZEP-SRS-21-4
  * @verifies ZEP-SRS-21-9
+ * @verifies ZEP-SRS-21-12
  */
 ZTEST_USER(condvar_tests, test_condvar_multiple_threads_wait_wake)
 {
@@ -1168,6 +1169,7 @@ ZTEST_USER(condvar_tests, test_condvar_signal_wakes_highest_priority)
  * @see k_mutex_unlock()
  * @verifies ZEP-SRS-21-5
  * @verifies ZEP-SRS-21-10
+ * @verifies ZEP-SRS-21-11
  */
 ZTEST(condvar_tests, test_condvar_wait_nowait_keeps_mutex)
 {
@@ -1281,6 +1283,7 @@ ZTEST(condvar_tests, test_condvar_static_define)
  * @see k_condvar_broadcast()
  * @verifies ZEP-SRS-21-3
  * @verifies ZEP-SRS-21-4
+ * @verifies ZEP-SRS-21-12
  */
 ZTEST_USER(condvar_tests, test_condvar_wake_no_waiters)
 {

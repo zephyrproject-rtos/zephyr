@@ -4205,6 +4205,7 @@ __syscall int k_condvar_init(struct k_condvar *condvar);
  * @retval 0 On success
  * @satisfies ZEP-SRS-21-3
  * @satisfies ZEP-SRS-21-9
+ * @satisfies ZEP-SRS-21-13
  */
 __syscall int k_condvar_signal(struct k_condvar *condvar);
 
@@ -4215,6 +4216,7 @@ __syscall int k_condvar_signal(struct k_condvar *condvar);
  * @param condvar pointer to a @p k_condvar structure
  * @return An integer with number of woken threads on success
  * @satisfies ZEP-SRS-21-4
+ * @satisfies ZEP-SRS-21-12
  */
 __syscall int k_condvar_broadcast(struct k_condvar *condvar);
 
@@ -4228,6 +4230,9 @@ __syscall int k_condvar_broadcast(struct k_condvar *condvar);
  * The waiting thread unblocks only after another thread calls
  * k_condvar_signal, or k_condvar_broadcast with the same condition variable.
  *
+ * With a timeout of K_NO_WAIT the mutex is not released and -EAGAIN is
+ * returned.
+ *
  * @param condvar pointer to a @p k_condvar structure
  * @param mutex Address of the mutex.
  * @param timeout Waiting period for the condition variable
@@ -4239,6 +4244,7 @@ __syscall int k_condvar_broadcast(struct k_condvar *condvar);
  * @satisfies ZEP-SRS-21-7
  * @satisfies ZEP-SRS-21-8
  * @satisfies ZEP-SRS-21-10
+ * @satisfies ZEP-SRS-21-11
  */
 __syscall int k_condvar_wait(struct k_condvar *condvar, struct k_mutex *mutex,
 			     k_timeout_t timeout);
