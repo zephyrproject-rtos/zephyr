@@ -1316,14 +1316,14 @@ static int espi_taf_xec_v2_init(const struct device *dev)
 	temp8 = cap_regs->CAPFC & ~(MCHP_ESPI_FC_CAP_SHARE_MASK);
 	cap_regs->CAPFC = temp8 | MCHP_ESPI_FC_CAP_SHARE_CAF_TAF;
 
+	k_mutex_init(&data->ecp_lock);
+	k_sem_init(&data->sync, 0, 1);
+
 	if (xcfg->irq_config_func != NULL) {
 		xcfg->irq_config_func();
 		soc_ecia_girq_ctrl(xcfg->girq, xcfg->girq_pos, MCHP_MEC_ECIA_GIRQ_EN);
 		soc_ecia_girq_ctrl(xcfg->girq_bmon, xcfg->girq_bmon_pos, MCHP_MEC_ECIA_GIRQ_EN);
 	}
-
-	k_mutex_init(&data->ecp_lock);
-	k_sem_init(&data->sync, 0, 1);
 
 	return 0;
 }
@@ -1365,7 +1365,7 @@ static int espi_taf_xec_v2_init(const struct device *dev)
 		.girq_bmon_pos = XEC_TAF_DT_GIRQ_POS(n, 1),                                        \
 		.enc_pcr = DT_INST_PROP(n, pcr_scr),                                               \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(0, &espi_taf_xec_v2_init, NULL, &espi_taf_xec_drv_data##n,           \
+	DEVICE_DT_INST_DEFINE(n, &espi_taf_xec_v2_init, NULL, &espi_taf_xec_drv_data##n,           \
 			      &espi_taf_xec_drv_cfg##n, POST_KERNEL,                               \
 			      CONFIG_ESPI_TAF_INIT_PRIORITY, &espi_taf_xec_v2_driver_api);
 
