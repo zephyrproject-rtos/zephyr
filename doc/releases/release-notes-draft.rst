@@ -177,6 +177,9 @@ Libraries / Subsystems
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
     only) with the O flag.
+  * Ethernet interfaces can authenticate to the network with IEEE 802.1X and EAP-TLS. The
+    interface stays dormant until the bridge port is authorized. See
+    :ref:`ethernet_8021x_interface` and :ref:`eap_peer_interface`.
   * HTTP server: accepted connections now have ``TCP_NODELAY`` set, so a response
     sent in several pieces (every TLS response, every websocket frame) is no
     longer held back by the client's delayed acknowledgements. Applications that
