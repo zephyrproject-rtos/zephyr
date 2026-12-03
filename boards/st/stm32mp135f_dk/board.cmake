@@ -34,6 +34,18 @@ if(CONFIG_BUILD_WITH_TFA)
   include(${ZEPHYR_BASE}/boards/common/stm32cubeprogrammer.board.cmake)
 endif()
 
-include(${ZEPHYR_BASE}/boards/common/openocd-stm32.board.cmake)
-
 board_runner_args(openocd "--config=${BOARD_DIR}/support/openocd.cfg")
+
+# A reset would undo the DDR setup, so openocd.cfg has no reset and the runner
+# only halts the CPU.
+board_runner_args(openocd "--cmd-reset-halt=halt")
+
+# west debug cannot set up the DDR, so it loads the image over the one already
+# running. It turns off the MMU and the caches first, then starts at the entry
+# point in SVC mode with interrupts masked.
+board_runner_args(openocd "--no-load"
+                  "--gdb-pre-debug=monitor stm32mp13x_restart_prepare"
+                  "--gdb-pre-debug=load" "--gdb-pre-debug=set $cpsr = 0x1d3"
+)
+
+include(${ZEPHYR_BASE}/boards/common/openocd-stm32.board.cmake)

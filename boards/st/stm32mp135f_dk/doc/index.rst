@@ -142,14 +142,16 @@ The build writes BL2 to ``tfa/stm32mp1/release/tf-a-stm32mp135f-dk.stm32`` and t
 Debugging
 =========
 
-You can debug an application using OpenOCD and GDB.
+You can debug an application using OpenOCD and GDB. Zephyr runs in secure state, so the debugger
+can only halt it when :kconfig:option:`CONFIG_SOC_STM32MP13X_SECURE_DEBUG` is enabled. That
+option is off by default.
 
 - Build and flash the sample:
 
   .. zephyr-app-commands::
      :zephyr-app: samples/hello_world
      :board: stm32mp135f_dk
-     :gen-args: -DCONFIG_BUILD_WITH_TFA=y
+     :gen-args: -DCONFIG_BUILD_WITH_TFA=y -DCONFIG_SOC_STM32MP13X_SECURE_DEBUG=y
      :goals: build flash
 
 - Attach to the target:
@@ -157,6 +159,10 @@ You can debug an application using OpenOCD and GDB.
   .. code-block:: console
 
       west attach
+
+``west debug`` relies on the DDR setup done by TF-A, so start the image with ``west flash``
+first. ``west debug`` then halts it, turns off the MMU and the caches, reloads the image and stops
+at its entry point.
 
 .. note::
   The ``run`` command of GDB isn't supported at the moment for this board.
