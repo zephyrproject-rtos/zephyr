@@ -190,6 +190,16 @@
 			status = "disabled";
 		};
 
+		sdmmc: sdmmc@48102000 {
+			compatible = "alif,dwcmshc";
+			reg = <0x48102000 0x1000>;
+			clocks = <&clockctrl ALIF_SDMMC_BCLK_CLK_100M>,
+				 <&clockctrl ALIF_SDMMC_TMCLK_USB>,
+				 <&clockctrl ALIF_SDMMC_AXI_HCLK_CLK>;
+			clock-names = "bclk", "tmclk", "hclk";
+			status = "disabled";
+		};
+
 		spi0: spi@48103000 {
 			compatible = "snps,designware-spi";
 			reg = <0x48103000 0x1000>;
