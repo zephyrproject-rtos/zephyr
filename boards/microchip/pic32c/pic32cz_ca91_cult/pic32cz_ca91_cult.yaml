@@ -19,6 +19,7 @@ supported:
   - gpio
   - hwinfo
   - i2c
+  - interrupt_controller
   - netif:eth
   - pinctrl
   - pwm

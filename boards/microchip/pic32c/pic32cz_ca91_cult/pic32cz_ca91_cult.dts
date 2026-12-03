@@ -545,3 +545,7 @@ zephyr_udc1: &hsusb1 {
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&eic {
+	status = "okay";
+};
