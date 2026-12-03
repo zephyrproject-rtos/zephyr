@@ -47,6 +47,9 @@
 	reg = <0xa0000000 0x400000>;
 	ranges = <0x0 0xa0000000 0x400000>;
 
+	pinctrl-0 = <&sf1_default>;
+	pinctrl-names = "default";
+
 	gd25lq32d: flash@0 {
 		compatible = "bflb,sf-flash", "soc-nv-flash";
 		reg = <0 0x400000>;
@@ -57,11 +60,11 @@
 		erase-block-size = <DT_SIZE_K(4)>;
 
 		spi-bus-mode = <4>;
-		wrap-mode = <2>;
-		wrap-length = <32>;
 		sf-pad = <1>;
 		jedec-id = [c8 60 16];
 		use-sfdp;
+		wrap-mode = <2>;
+		wrap-length = <32>;
 
 		partitions {
 			ranges;
