@@ -40,6 +40,8 @@ struct lpc84x_uart_data {
 
 static int lpc84x_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Return -1 if no data is available */
 	if ((USART_GetStatusFlags(DEV_BASE(dev)) & kUSART_RxReady) == 0) {
 		return -1;
@@ -51,6 +53,8 @@ static int lpc84x_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void lpc84x_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	while (!(USART_GetStatusFlags(DEV_BASE(dev)) & kUSART_TxReady)) {
 	}
 
@@ -59,6 +63,8 @@ static void lpc84x_uart_poll_out(const struct device *dev, unsigned char c)
 
 static int lpc84x_uart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t flags = USART_GetStatusFlags(DEV_BASE(dev));
 	int error_status = 0;
 
@@ -88,26 +94,36 @@ static int lpc84x_uart_err_check(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static void lpc84x_uart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	USART_EnableInterrupts(DEV_BASE(dev), kUSART_TxReadyInterruptEnable);
 }
 
 static void lpc84x_uart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	USART_DisableInterrupts(DEV_BASE(dev), kUSART_TxReadyInterruptEnable);
 }
 
 static void lpc84x_uart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	USART_EnableInterrupts(DEV_BASE(dev), kUSART_RxReadyInterruptEnable);
 }
 
 static void lpc84x_uart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	USART_DisableInterrupts(DEV_BASE(dev), kUSART_RxReadyInterruptEnable);
 }
 
 static int lpc84x_uart_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int tx_size = 0;
 
 	while (tx_size < size && (USART_GetStatusFlags(DEV_BASE(dev)) & kUSART_TxReady)) {
@@ -119,6 +135,8 @@ static int lpc84x_uart_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int lpc84x_uart_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rx_size = 0;
 
 	while (rx_size < size && (USART_GetStatusFlags(DEV_BASE(dev)) & kUSART_RxReady)) {
@@ -130,6 +148,8 @@ static int lpc84x_uart_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static int lpc84x_uart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc84x_uart_data *data = dev->data;
 
 	return (data->irq_status & kUSART_TxReady) &&
@@ -138,6 +158,8 @@ static int lpc84x_uart_irq_tx_ready(const struct device *dev)
 
 static int lpc84x_uart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc84x_uart_data *data = dev->data;
 
 	return (data->irq_status & kUSART_RxReady) &&
@@ -157,6 +179,8 @@ static int lpc84x_uart_irq_err_ready(const struct device *dev)
 
 static void lpc84x_uart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUSART_HardwareOverRunInterruptEnable | kUSART_FramErrorInterruptEnable |
 			kUSART_ParityErrorInterruptEnable | kUSART_RxNoiseInterruptEnable;
 
@@ -165,6 +189,8 @@ static void lpc84x_uart_irq_err_enable(const struct device *dev)
 
 static void lpc84x_uart_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUSART_HardwareOverRunInterruptEnable | kUSART_FramErrorInterruptEnable |
 			kUSART_ParityErrorInterruptEnable | kUSART_RxNoiseInterruptEnable;
 
@@ -173,12 +199,16 @@ static void lpc84x_uart_irq_err_disable(const struct device *dev)
 
 static int lpc84x_uart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return lpc84x_uart_irq_tx_ready(dev) || lpc84x_uart_irq_rx_ready(dev) ||
 	       lpc84x_uart_irq_err_ready(dev);
 }
 
 static void lpc84x_uart_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc84x_uart_data *data = dev->data;
 
 	data->irq_status = USART_GetStatusFlags(DEV_BASE(dev));
@@ -188,6 +218,8 @@ static void lpc84x_uart_irq_callback_set(const struct device *dev,
 					 uart_irq_callback_user_data_t callback,
 					 void *callback_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc84x_uart_data *data = dev->data;
 
 	data->callback = callback;
@@ -196,6 +228,8 @@ static void lpc84x_uart_irq_callback_set(const struct device *dev,
 
 static void lpc84x_uart_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc84x_uart_data *data = dev->data;
 	USART_Type *base = DEV_BASE(dev);
 
@@ -232,6 +266,8 @@ static void lpc84x_uart_wait_for_idle(const struct device *dev)
 
 static int lpc84x_uart_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc84x_uart_config *config = dev->config;
 	struct lpc84x_uart_data *data = dev->data;
 	uint32_t clock_freq;
@@ -309,6 +345,8 @@ static int lpc84x_uart_configure(const struct device *dev, const struct uart_con
 
 static int lpc84x_uart_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpc84x_uart_data *data = dev->data;
 
 	memset(cfg, 0, sizeof(struct uart_config));
@@ -364,6 +402,8 @@ static int lpc84x_uart_config_get(const struct device *dev, struct uart_config *
 
 static int lpc84x_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpc84x_uart_config *config = dev->config;
 	struct lpc84x_uart_data *data = dev->data;
 	uint32_t clock_freq = 0;

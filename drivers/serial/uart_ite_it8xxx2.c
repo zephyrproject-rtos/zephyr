@@ -127,6 +127,8 @@ static void uart_it8xxx2_rx_refresh_timeout(struct k_work *work)
 
 static int uart_it8xxx2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_it8xxx2_config *const config = dev->config;
 	int status;
 

@@ -251,6 +251,8 @@ static int uart_bridge_pm_action(const struct device *dev,
 
 static int uart_bridge_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bridge_data *data = dev->data;
 
 	ring_buf_init(&data->peer[0].rb, RING_BUF_SIZE, data->peer[0].buf);

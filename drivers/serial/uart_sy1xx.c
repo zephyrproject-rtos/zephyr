@@ -210,6 +210,8 @@ int32_t sy1xx_uart_write(const struct device *dev, sy1xx_uartTransfer_t *request
  */
 static int sy1xx_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sy1xx_uartTransfer_t request = {
 		.data_len = 1,
 		.data = c,
@@ -227,6 +229,8 @@ static int sy1xx_uart_poll_in(const struct device *dev, unsigned char *c)
  */
 static void sy1xx_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sy1xx_uartTransfer_t request = {
 		.data_len = 1,
 		.data = &c,
@@ -248,6 +252,8 @@ static int sy1xx_uart_err_check(const struct device *dev)
 
 static int sy1xx_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sy1xx_uart_config *config = (struct sy1xx_uart_config *)dev->config;
 	struct sy1xx_uart_data *data = (struct sy1xx_uart_data *)dev->data;
 

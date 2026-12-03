@@ -114,6 +114,8 @@ static int pio_uart_rx_init(PIO pio, uint32_t sm, uint32_t rx_pin, float div)
 
 static int pio_uart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pio_uart_config *config = dev->config;
 	PIO pio = pio_rpi_pico_get_pio(config->piodev);
 	struct pio_uart_data *data = dev->data;
@@ -135,6 +137,8 @@ static int pio_uart_poll_in(const struct device *dev, unsigned char *c)
 
 static void pio_uart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pio_uart_config *config = dev->config;
 	struct pio_uart_data *data = dev->data;
 
@@ -143,6 +147,8 @@ static void pio_uart_poll_out(const struct device *dev, unsigned char c)
 
 static int pio_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pio_uart_config *config = dev->config;
 	struct pio_uart_data *data = dev->data;
 	float sm_clock_div;

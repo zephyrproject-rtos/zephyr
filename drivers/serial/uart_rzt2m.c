@@ -36,6 +36,8 @@ struct rzt2m_device_data {
 
 static int rzt2m_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (!dev || !dev->config || !dev->data) {
 		return -ENODEV;
 	}
@@ -62,6 +64,8 @@ static int rzt2m_poll_in(const struct device *dev, unsigned char *c)
 
 static void rzt2m_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (!dev || !dev->config || !dev->data) {
 		return;
 	}
@@ -87,6 +91,8 @@ static void rzt2m_poll_out(const struct device *dev, unsigned char c)
 
 static int rzt2m_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 
 	uint32_t status = *CSR(config->base);
@@ -110,6 +116,8 @@ static int uart_rzt2m_irq_tx_ready(const struct device *dev);
 
 static int rzt2m_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rzt2m_device_data *data = dev->data;
 	const struct rzt2m_device_config *config = dev->config;
 	int num_tx = 0;
@@ -125,6 +133,8 @@ static int rzt2m_fifo_fill(const struct device *dev, const uint8_t *tx_data, int
 
 static int rzt2m_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rzt2m_device_data *data = dev->data;
 	const struct rzt2m_device_config *config = dev->config;
 	int num_rx = 0;
@@ -141,18 +151,24 @@ static int rzt2m_fifo_read(const struct device *dev, uint8_t *rx_data, const int
 
 static void uart_rzt2m_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 	*CCR0(config->base) |= CCR0_MASK_RIE | CCR0_MASK_RE;
 }
 
 static void uart_rzt2m_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 	*CCR0(config->base) &= ~CCR0_MASK_RIE;
 }
 
 static void uart_rzt2m_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 	/* These bits must be set simultaneously. */
 	*CCR0(config->base) |= CCR0_MASK_TE | CCR0_MASK_TIE | CCR0_MASK_TEIE;
@@ -160,12 +176,16 @@ static void uart_rzt2m_irq_tx_enable(const struct device *dev)
 
 static void uart_rzt2m_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 	*CCR0(config->base) &= ~(CCR0_MASK_TIE | CCR0_MASK_TEIE);
 }
 
 static int uart_rzt2m_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 
 	if (FTSR_T(*FTSR(config->base)) == MAX_FIFO_DEPTH ||
@@ -178,6 +198,8 @@ static int uart_rzt2m_irq_tx_ready(const struct device *dev)
 
 static int uart_rzt2m_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 
 	if (FRSR_R(*FRSR(config->base))) {
@@ -189,6 +211,8 @@ static int uart_rzt2m_irq_rx_ready(const struct device *dev)
 
 static int uart_rzt2m_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 
 	if ((*CSR(config->base) & (CSR_MASK_RDRF)) || (*FRSR(config->base) & FRSR_MASK_DR)) {
@@ -200,6 +224,8 @@ static int uart_rzt2m_irq_is_pending(const struct device *dev)
 static void uart_rzt2m_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rzt2m_device_data *data = dev->data;
 
 	data->callback = cb;
@@ -208,6 +234,8 @@ static void uart_rzt2m_irq_callback_set(const struct device *dev, uart_irq_callb
 
 static void uart_rzt2m_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 
 	*CFCLR(config->base) = CFCLR_MASK_RDRFC;
@@ -273,6 +301,8 @@ static int rzt2m_module_start(const struct device *dev)
 
 static int rzt2m_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 	struct rzt2m_device_data *data = dev->data;
 	uint32_t baud_setting = 0;
@@ -392,6 +422,8 @@ static int rzt2m_uart_init(const struct device *dev)
 
 static void uart_rzt2m_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rzt2m_device_config *config = dev->config;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	struct rzt2m_device_data *data = dev->data;

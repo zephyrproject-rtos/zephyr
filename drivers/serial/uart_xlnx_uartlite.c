@@ -103,6 +103,8 @@ static inline void xlnx_uartlite_write_tx_fifo(const struct device *dev,
 
 static int xlnx_uartlite_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status;
 	k_spinlock_key_t key;
 	struct xlnx_uartlite_data *data = dev->data;
@@ -121,6 +123,8 @@ static int xlnx_uartlite_poll_in(const struct device *dev, unsigned char *c)
 
 static void xlnx_uartlite_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status;
 	k_spinlock_key_t key;
 	struct xlnx_uartlite_data *data = dev->data;
@@ -139,6 +143,8 @@ static void xlnx_uartlite_poll_out(const struct device *dev, unsigned char c)
 
 static int xlnx_uartlite_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status = xlnx_uartlite_read_status(dev);
 	int err = 0;
 
@@ -182,6 +188,8 @@ static int xlnx_uartlite_fifo_fill(const struct device *dev,
 				   const uint8_t *tx_data,
 				   int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status;
 	k_spinlock_key_t key;
 	struct xlnx_uartlite_data *data = dev->data;
@@ -202,6 +210,8 @@ static int xlnx_uartlite_fifo_fill(const struct device *dev,
 static int xlnx_uartlite_fifo_read(const struct device *dev, uint8_t *rx_data,
 				   const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status;
 	k_spinlock_key_t key;
 	struct xlnx_uartlite_data *data = dev->data;
@@ -234,6 +244,8 @@ static void xlnx_uartlite_tx_soft_isr(struct k_timer *timer)
 
 static void xlnx_uartlite_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 	uint32_t status;
 
@@ -253,6 +265,8 @@ static void xlnx_uartlite_irq_tx_enable(const struct device *dev)
 
 static void xlnx_uartlite_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 
 	data->tx_irq_enabled = false;
@@ -261,6 +275,8 @@ static void xlnx_uartlite_irq_tx_disable(const struct device *dev)
 
 static int xlnx_uartlite_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 	uint32_t status = xlnx_uartlite_read_status(dev);
 
@@ -270,6 +286,8 @@ static int xlnx_uartlite_irq_tx_ready(const struct device *dev)
 
 static int xlnx_uartlite_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status = xlnx_uartlite_read_status(dev);
 
 	return (status & STAT_REG_TX_FIFO_EMPTY);
@@ -277,6 +295,8 @@ static int xlnx_uartlite_irq_tx_complete(const struct device *dev)
 
 static void xlnx_uartlite_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 
 	data->rx_irq_enabled = true;
@@ -286,6 +306,8 @@ static void xlnx_uartlite_irq_rx_enable(const struct device *dev)
 
 static void xlnx_uartlite_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 
 	data->rx_irq_enabled = false;
@@ -294,6 +316,8 @@ static void xlnx_uartlite_irq_rx_disable(const struct device *dev)
 
 static int xlnx_uartlite_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 	uint32_t status = xlnx_uartlite_read_status(dev);
 
@@ -303,6 +327,8 @@ static int xlnx_uartlite_irq_rx_ready(const struct device *dev)
 
 static int xlnx_uartlite_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (xlnx_uartlite_irq_tx_ready(dev) ||
 		xlnx_uartlite_irq_rx_ready(dev));
 }
@@ -311,6 +337,8 @@ static void xlnx_uartlite_irq_callback_set(const struct device *dev,
 					   uart_irq_callback_user_data_t cb,
 					   void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 
 	data->callback = cb;
@@ -319,6 +347,8 @@ static void xlnx_uartlite_irq_callback_set(const struct device *dev,
 
 static __unused void xlnx_uartlite_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_uartlite_data *data = dev->data;
 
 	if (data->callback) {
@@ -330,6 +360,8 @@ static __unused void xlnx_uartlite_isr(const struct device *dev)
 
 static int xlnx_uartlite_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xlnx_uartlite_config *config = dev->config;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	struct xlnx_uartlite_data *data = dev->data;

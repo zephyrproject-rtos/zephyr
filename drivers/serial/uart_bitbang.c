@@ -231,6 +231,8 @@ static void uart_bitbang_rx_callback(const struct device *dev, struct gpio_callb
 
 static int uart_bitbang_poll_in_u16(const struct device *dev, uint16_t *in_u16)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	uint32_t s = ring_buf_get(data->rx_ringbuf, (uint8_t *)in_u16, sizeof(uint16_t));
@@ -240,6 +242,8 @@ static int uart_bitbang_poll_in_u16(const struct device *dev, uint16_t *in_u16)
 
 static int uart_bitbang_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t in_u16;
 	int rc;
 
@@ -341,6 +345,8 @@ static void uart_bitbang_tx_counter_top_interrupt(const struct device *dev, void
 
 static void uart_bitbang_poll_out_u16(const struct device *dev, uint16_t out_u16)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bitbang_config *config = dev->config;
 	struct uart_bitbang_data *data = dev->data;
 
@@ -358,6 +364,8 @@ static void uart_bitbang_poll_out_u16(const struct device *dev, uint16_t out_u16
 
 static void uart_bitbang_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uart_bitbang_poll_out_u16(dev, (uint16_t)c);
 }
 
@@ -380,6 +388,8 @@ static void uart_bitbang_tx_rx_counter_top_interrupt(const struct device *dev, v
 
 static int uart_bitbang_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 	int err;
 
@@ -394,6 +404,8 @@ static int uart_bitbang_err_check(const struct device *dev)
 
 static int uart_bitbang_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bitbang_config *config = dev->config;
 
 	/* Copy configuration */
@@ -405,6 +417,8 @@ static int uart_bitbang_configure(const struct device *dev, const struct uart_co
 
 static int uart_bitbang_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bitbang_config *config = dev->config;
 
 	/* Copy configuration */
@@ -419,6 +433,8 @@ static int uart_bitbang_config_get(const struct device *dev, struct uart_config 
 
 static int uart_bitbang_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int index = 0;
 
 	while (size - index > 0) {
@@ -433,6 +449,8 @@ static int uart_bitbang_fifo_fill(const struct device *dev, const uint8_t *tx_da
 
 static int uart_bitbang_fifo_fill_u16(const struct device *dev, const uint16_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int index = 0;
 
 	while (size - index > 0) {
@@ -447,6 +465,8 @@ static int uart_bitbang_fifo_fill_u16(const struct device *dev, const uint16_t *
 
 static int uart_bitbang_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int index = 0;
 
 	while (size - index > 0) {
@@ -463,6 +483,8 @@ static int uart_bitbang_fifo_read(const struct device *dev, uint8_t *rx_data, co
 
 static int uart_bitbang_fifo_read_u16(const struct device *dev, uint16_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int index = 0;
 
 	while (size - index > 0) {
@@ -479,6 +501,8 @@ static int uart_bitbang_fifo_read_u16(const struct device *dev, uint16_t *rx_dat
 
 static void uart_bitbang_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	/* Enable Transmission Complete interrupt */
@@ -487,6 +511,8 @@ static void uart_bitbang_irq_tx_enable(const struct device *dev)
 
 static void uart_bitbang_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	/* Disable Transmission Complete interrupt */
@@ -495,6 +521,8 @@ static void uart_bitbang_irq_tx_disable(const struct device *dev)
 
 static int uart_bitbang_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	return (int)(ring_buf_space_get(data->tx_ringbuf) / sizeof(uint16_t));
@@ -502,6 +530,8 @@ static int uart_bitbang_irq_tx_ready(const struct device *dev)
 
 static void uart_bitbang_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	/* Enable Receive data register Not Empty interrupt */
@@ -510,6 +540,8 @@ static void uart_bitbang_irq_rx_enable(const struct device *dev)
 
 static void uart_bitbang_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	/* Disable Receive data register Not Empty interrupt */
@@ -518,6 +550,8 @@ static void uart_bitbang_irq_rx_disable(const struct device *dev)
 
 static int uart_bitbang_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	return ring_buf_is_empty(data->tx_ringbuf) ? 1 : 0;
@@ -525,6 +559,8 @@ static int uart_bitbang_irq_tx_complete(const struct device *dev)
 
 static int uart_bitbang_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	return (ring_buf_size_get(data->rx_ringbuf) > 0) ? 1 : 0;
@@ -532,6 +568,8 @@ static int uart_bitbang_irq_rx_ready(const struct device *dev)
 
 static void uart_bitbang_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	/* Enable Parity Error interrupt */
@@ -540,6 +578,8 @@ static void uart_bitbang_irq_err_enable(const struct device *dev)
 
 static void uart_bitbang_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	/* Disable Parity Error interrupt */
@@ -554,6 +594,8 @@ static int uart_bitbang_irq_is_pending(const struct device *dev)
 static void uart_bitbang_irq_callback_set(const struct device *dev,
 					  uart_irq_callback_user_data_t cb, void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bitbang_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -599,6 +641,8 @@ static DEVICE_API(uart, uart_bitbang_api) = {
 
 static int uart_bitbang_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bitbang_config *config = dev->config;
 	struct uart_bitbang_data *data = dev->data;
 	int rc;
