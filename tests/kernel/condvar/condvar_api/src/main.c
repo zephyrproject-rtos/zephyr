@@ -1099,7 +1099,6 @@ ZTEST_USER(condvar_tests, test_condvar_signal_wakes_one)
  *       run concurrently, so a strict wakeup order is not guaranteed.
  *
  * @see k_condvar_signal()
- * @verifies ZEP-SRS-21-3
  * @verifies ZEP-SRS-21-9
  */
 ZTEST_USER(condvar_tests, test_condvar_signal_wakes_highest_priority)
