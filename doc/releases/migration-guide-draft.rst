@@ -554,6 +554,17 @@ GPIO
   ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
   otherwise the interrupt configuration returns ``-ENOTSUP``.
 
+Hardware Information
+====================
+
+* On TI MSPM0, MSPM33C and AM13E SoCs, :c:func:`hwinfo_get_device_id` now returns the 12 bytes
+  of the TRACEID, DEVICEID and USERID factory registers, each in big-endian order, with the
+  per-device TRACEID first. It previously returned a 16-byte structure in which the TRACEID
+  followed the part number. Values derived from the device ID, such as USB serial numbers or
+  MAC addresses, change on these SoCs, and secure storage entries encrypted with
+  :kconfig:option:`CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_DEVICE_ID_HASH` can no
+  longer be read.
+
 I2S
 ===
 
