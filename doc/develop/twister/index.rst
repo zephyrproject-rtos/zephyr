@@ -1753,11 +1753,13 @@ Hook scripts receive the following environment variables:
 - ``TWISTER_HARDWARE_MAP``: The path to the hardware map file (twister
   native handler only; not available in ``pytest-twister-harness``).
 
-If a ``pre`` or ``pre_flash`` hook fails (non-zero exit, timeout,
-permission error, or script not found), the test instance is set to
-ERROR and execution stops.  A ``post_flash`` failure also sets ERROR
-but allows the test run to complete.  The ``post`` hook always runs
-for cleanup.
+If a ``pre``, ``pre_flash`` or ``post_flash`` hook fails (non-zero exit,
+timeout, permission error, or script not found), the test instance is set
+to ERROR and the remaining steps are skipped.  A ``post`` hook failure is
+logged and does not change the test result.  In the twister device
+handler the ``post`` hook always runs for cleanup, also after hook, flash
+or serial port errors.  In ``pytest-twister-harness`` it runs when the
+device is closed, if the serial reader was started.
 
 Legacy Script Fields (Deprecated)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1814,8 +1816,9 @@ remove the legacy fields.
 The legacy fields ``pre_script``, ``post_script``, ``post_flash_script``
 and ``script_param`` emit ``DeprecationWarning`` when loaded.  The
 ``--pre-script``, ``--post-script`` and ``--post-flash-script`` CLI options
-in ``pytest-twister-harness`` are also deprecated; they are only applied to
-DUTs that have no ``hooks`` defined in the hardware map.
+in ``pytest-twister-harness`` are also deprecated.  When given, each option
+replaces the hook of the same stage in the hardware map and uses the
+``--base-timeout`` value as its timeout.
 
 .. _twister_fixtures:
 
