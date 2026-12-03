@@ -9,14 +9,25 @@ config ESP32_BT_LE_BTDM_CTRL
 	  options that this port does not read are hidden.
 
 config HEAP_MEM_POOL_ADD_SIZE_ESP_BT
-	int
+	int "Heap reserved for the Bluetooth controller"
 	default 65536 if SOC_SERIES_ESP32S31
-	default 50000 if SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || \
-		SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2
+	default 16384 if SOC_SERIES_ESP32 && BT_CLASSIC
+	default 13312 if SOC_SERIES_ESP32
+	default 31744 if SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3
+	default 36864 if SOC_SERIES_ESP32C2
+	default 37888 if SOC_SERIES_ESP32H2
 	default 25600
 	default 0
 	help
-	  Additional heap size reserved for Bluetooth driver usage.
+	  System heap reserved for the Bluetooth controller and host. The
+	  default covers the default host configuration, one connection with
+	  legacy advertising. Applications that use more connections,
+	  advertising sets or extended advertising need a larger value.
+	  Each connection adds about 1 KB on ESP32 (1.3 KB per BR/EDR link),
+	  each activity about 830 bytes on ESP32-C3 and ESP32-S3, and each
+	  active connection about 4 to 5 KB on ESP32-C2, ESP32-C5, ESP32-C6,
+	  ESP32-C61 and ESP32-H2, where extended advertising adds about
+	  3.5 KB.
 
 configdefault BT_BUF_ACL_RX_SIZE
 	default 255 if BT_CONN && !BT_CLASSIC
