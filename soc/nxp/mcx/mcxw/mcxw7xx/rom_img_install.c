@@ -46,7 +46,7 @@
 #include <bootutil/bootutil_public.h>
 #include <bootutil/image.h>
 
-#include <nxp_rom_img_install.h>
+#include <zephyr/dfu/nxp_rom_img_install.h>
 
 #include <errno.h>
 #include <stddef.h>

@@ -9,19 +9,20 @@
  * @brief Hand a firmware update staged in slot 1 to the NXP boot ROM.
  *
  * The update is a container in the format of the boot ROM, for example an SB3.1 container on
- * MCX W71 and MCX W72, wrapped with imgtool --non-bootable. Each SoC that selects
- * CONFIG_SOC_NXP_HAS_ROM_IMG_INSTALL implements these functions for its boot ROM.
+ * MCX W71 and MCX W72, wrapped with imgtool --non-bootable. The SoC code enabled by
+ * CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM implements these functions for its boot ROM.
  *
- * With CONFIG_SOC_NXP_ROM_IMG_INSTALL_MCUMGR the MCUmgr image group calls them itself. An
- * application that receives the update over another transport calls
- * nxp_rom_img_install_cancel(), checks the first chunk with nxp_rom_img_install_check(), writes
- * the image to slot 1, for example with flash_img, then calls nxp_rom_img_install_arm() and
- * resets the device. The boot ROM installs the container at that reset. At the next boot the SoC
- * code logs the result of the boot ROM and clears slot 1.
+ * boot_set_next_slot() calls nxp_rom_img_install_arm() when it selects slot 1, and
+ * CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR adds the checks of MCUmgr uploads. An application
+ * that receives the update over another transport calls nxp_rom_img_install_cancel(), checks the
+ * first chunk with nxp_rom_img_install_check(), writes the image to slot 1, for example with
+ * flash_img, then selects slot 1 with boot_set_next_slot() and resets the device. The boot ROM
+ * installs the container at that reset. At the next boot the SoC code logs the result of the boot
+ * ROM and clears slot 1.
  */
 
-#ifndef ZEPHYR_SOC_NXP_COMMON_NXP_ROM_IMG_INSTALL_H_
-#define ZEPHYR_SOC_NXP_COMMON_NXP_ROM_IMG_INSTALL_H_
+#ifndef ZEPHYR_INCLUDE_DFU_NXP_ROM_IMG_INSTALL_H_
+#define ZEPHYR_INCLUDE_DFU_NXP_ROM_IMG_INSTALL_H_
 
 #include <stddef.h>
 
@@ -66,4 +67,4 @@ void nxp_rom_img_install_cancel(void);
 }
 #endif
 
-#endif /* ZEPHYR_SOC_NXP_COMMON_NXP_ROM_IMG_INSTALL_H_ */
+#endif /* ZEPHYR_INCLUDE_DFU_NXP_ROM_IMG_INSTALL_H_ */

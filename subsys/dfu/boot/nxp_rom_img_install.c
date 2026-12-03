@@ -6,24 +6,43 @@
 
 /**
  * @file
- * @brief Install images uploaded with the MCUmgr image group using the NXP boot ROM.
+ * @brief Hand slot 1 to the NXP boot ROM when it is selected for the next boot.
  *
- * The image group stages the upload in slot 1. This file checks the first chunk of each upload,
- * drops a boot ROM request that has not run yet when a new upload starts, and asks the boot ROM
- * to install slot 1 when a client selects it with "image test" or "image confirm". The SoC
- * implements the functions of nxp_rom_img_install.h for its boot ROM.
+ * boot_set_next_slot() calls the hook below when a client selects slot 1, for a test or
+ * permanently. The hook asks the boot ROM to install the container in slot 1 at the next reset.
+ * With CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR this file also checks the first chunk of each
+ * MCUmgr upload and drops a boot ROM request that has not run yet when a new upload starts. The
+ * SoC implements the functions of zephyr/dfu/nxp_rom_img_install.h for its boot ROM.
  */
 
 #include <zephyr/init.h>
+#include <zephyr/dfu/mcuboot.h>
+#include <zephyr/dfu/nxp_rom_img_install.h>
+#include <zephyr/storage/flash_map.h>
+
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR)
 #include <zephyr/mgmt/mcumgr/mgmt/callbacks.h>
 #include <zephyr/mgmt/mcumgr/mgmt/mgmt_defines.h>
 #include <zephyr/mgmt/mcumgr/grp/img_mgmt/img_mgmt.h>
 #include <zephyr/mgmt/mcumgr/grp/img_mgmt/img_mgmt_callbacks.h>
-
-#include <nxp_rom_img_install.h>
+#endif
 
 #include <errno.h>
 
+static void nxp_rom_boot_requested(uint8_t area_id, bool active, bool confirm)
+{
+	ARG_UNUSED(confirm);
+
+	if (!active && area_id == PARTITION_ID(slot1_partition)) {
+		(void)nxp_rom_img_install_arm();
+	}
+}
+
+static struct mcuboot_img_manager_hook nxp_rom_hook = {
+	.boot_requested = nxp_rom_boot_requested,
+};
+
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR)
 static int upload_check(const struct img_mgmt_upload_req *req)
 {
 	if (req->off != 0U) {
@@ -55,6 +74,7 @@ static enum mgmt_cb_return img_event(uint32_t event, enum mgmt_cb_return prev_st
 		/* Slot 1 is about to be overwritten, so a request that points to it is stale. */
 		nxp_rom_img_install_cancel();
 		break;
+
 	case MGMT_EVT_OP_IMG_MGMT_DFU_CHUNK: {
 		const struct img_mgmt_upload_check *check = data;
 		int err = upload_check(check->req);
@@ -66,14 +86,7 @@ static enum mgmt_cb_return img_event(uint32_t event, enum mgmt_cb_return prev_st
 		}
 		break;
 	}
-	case MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED: {
-		const struct img_mgmt_image_scheduled *sched = data;
 
-		if (sched->image == 0U) {
-			(void)nxp_rom_img_install_arm();
-		}
-		break;
-	}
 	default:
 		break;
 	}
@@ -83,15 +96,18 @@ static enum mgmt_cb_return img_event(uint32_t event, enum mgmt_cb_return prev_st
 
 static struct mgmt_callback img_callback = {
 	.callback = img_event,
-	.event_id = MGMT_EVT_OP_IMG_MGMT_DFU_STARTED | MGMT_EVT_OP_IMG_MGMT_DFU_CHUNK |
-		    MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED,
+	.event_id = MGMT_EVT_OP_IMG_MGMT_DFU_STARTED | MGMT_EVT_OP_IMG_MGMT_DFU_CHUNK,
 };
+#endif /* CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR */
 
-static int rom_img_install_mcumgr_init(void)
+static int nxp_rom_img_install_hooks_init(void)
 {
+	mcuboot_img_manager_hook_register(&nxp_rom_hook);
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR)
 	mgmt_callback_register(&img_callback);
+#endif
 
 	return 0;
 }
 
-SYS_INIT(rom_img_install_mcumgr_init, POST_KERNEL, 999);
+SYS_INIT(nxp_rom_img_install_hooks_init, POST_KERNEL, 999);
