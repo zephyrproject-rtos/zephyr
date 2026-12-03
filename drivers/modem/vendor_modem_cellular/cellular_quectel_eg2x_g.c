@@ -17,16 +17,10 @@ MODEM_CELLULAR_COMMON_CHAT_MATCHES();
 MODEM_CHAT_MATCHES_DEFINE(quectel_eg2x_g_unsol, MODEM_CELLULAR_COMMON_UNSOL_MATCHES,
 			  MODEM_CHAT_MATCH("+QENG: ", ",", quectel_eg2x_g_on_qeng));
 
-#define BUS_HAS_FLOW_CONTROL(modem)                                                                \
-	DT_PROP_OR(DT_BUS(DT_COMPAT_GET_ANY_STATUS_OKAY(modem)), hw_flow_control, 0)
-
 MODEM_CHAT_SCRIPT_CMDS_DEFINE(
 	quectel_eg2x_g_init_chat_script_cmds, MODEM_CHAT_SCRIPT_CMD_RESP("ATE0", ok_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CFUN=4", ok_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CMEE=1", ok_match),
-#if BUS_HAS_FLOW_CONTROL(quectel_eg21_g) || BUS_HAS_FLOW_CONTROL(quectel_eg25_g)
-	MODEM_CHAT_SCRIPT_CMD_RESP("AT+IFC=2,2", ok_match),
-#endif
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CREG=1", ok_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CGREG=1", ok_match),
 	MODEM_CHAT_SCRIPT_CMD_RESP("AT+CEREG=1", ok_match),
@@ -161,6 +155,23 @@ static const struct modem_cellular_vendor_config_common quectel_eg2x_g_vendor = 
 		DT_INST_PROP_OR(inst, target_baudrate, DT_PROP(DT_INST_BUS(inst), current_speed)))
 
 /*
+ * Enable hardware flow control before the common init script, so that all further traffic on the
+ * UART runs with RTS/CTS. Only instances whose UART has `hw-flow-control` run the script.
+ */
+#define QUECTEL_HAS_FLOW_CONTROL(inst) DT_PROP_OR(DT_INST_BUS(inst), hw_flow_control, 0)
+
+#define QUECTEL_INIT_FLOW_CONTROL_SCRIPT(inst)                                                     \
+	IF_ENABLED(QUECTEL_HAS_FLOW_CONTROL(inst), (                                               \
+		MODEM_CHAT_SCRIPT_CMDS_DEFINE(                                                     \
+			MODEM_CELLULAR_INST_NAME(flow_control_cmds, inst),                         \
+			MODEM_CHAT_SCRIPT_CMD_RESP("ATE0", ok_match),                              \
+			MODEM_CHAT_SCRIPT_CMD_RESP("AT+IFC=2,2", ok_match));                       \
+		_MODEM_CELLULAR_CHAT_SCRIPT_DEFINE(                                                \
+			MODEM_CELLULAR_INST_NAME(flow_control_script, inst),                       \
+			MODEM_CELLULAR_INST_NAME(flow_control_cmds, inst), abort_matches,          \
+			modem_cellular_chat_callback_handler, 10);))
+
+/*
  * AT+CMUX <port_speed> is specified in 3GPP TS 27.007 defining values 1..6 (up to 230400);
  * the EG2X-G accepts vendor values for higher rates. The modem moves its multiplexer UART
  * to the named rate on CMUX entry, so it must track the host rate selected by devicetree.
@@ -178,9 +189,12 @@ static const struct modem_cellular_vendor_config_common quectel_eg2x_g_vendor = 
 	MODEM_DT_INST_PPP_DEFINE(inst, MODEM_CELLULAR_INST_NAME(ppp, inst), NULL, 1500, 64);       \
                                                                                                    \
 	MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT(inst);                                          \
+	QUECTEL_INIT_FLOW_CONTROL_SCRIPT(inst)                                                     \
 	QUECTEL_INIT_CMUX_SCRIPT(inst);                                                            \
                                                                                                    \
 	static const struct modem_chat_script *MODEM_CELLULAR_INST_NAME(init_scripts, inst)[] = {  \
+		IF_ENABLED(QUECTEL_HAS_FLOW_CONTROL(inst),                                         \
+			   (&MODEM_CELLULAR_INST_NAME(flow_control_script, inst),))                \
 		&quectel_eg2x_g_init_chat_script,                                                  \
 		&MODEM_CELLULAR_INST_NAME(cmux_script, inst),                                      \
 	};                                                                                         \
