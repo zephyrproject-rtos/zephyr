@@ -116,6 +116,13 @@ static size_t heap_max_alloc(void)
 	return lo;
 }
 
+/* Frees the given heap block after a short delay */
+static void thread_free_heap(void *p1, void *p2, void *p3)
+{
+	k_msleep(20);
+	k_heap_free(&k_heap_test, p1);
+}
+
 /* Start a thread waiting for a block that does not fit yet */
 static k_tid_t start_heap_waiter(size_t bytes)
 {
@@ -625,7 +632,9 @@ ZTEST(k_heap_api, test_k_heap_realloc_move_wakes_waiter)
  * @ingroup k_heap_api_tests
  *
  * @details The test validates that k_heap_realloc() returns NULL when
- * trying to reallocate to a size larger than the heap.
+ * trying to reallocate to a size larger than the heap, and that the
+ * failed reallocation leaves the original block and its contents
+ * unchanged.
  *
  * @see k_heap_realloc()
  */
@@ -636,12 +645,84 @@ ZTEST(k_heap_api, test_k_heap_realloc_fail)
 
 	p = (char *)k_heap_alloc(&k_heap_test, ALLOC_SIZE_1, timeout);
 	zassert_not_null(p, "k_heap_alloc operation failed");
+	memset(p, 0xa5, ALLOC_SIZE_1);
 
 	/* Try to reallocate to a size larger than the heap */
 	p2 = (char *)k_heap_realloc(&k_heap_test, p, HEAP_SIZE + 1, timeout);
 	zassert_is_null(p2, "k_heap_realloc should fail for size larger than heap");
 
+	/* The failed reallocation left the block and its contents alone */
+	for (size_t i = 0; i < ALLOC_SIZE_1; i++) {
+		zassert_equal(p[i], (char)0xa5, "contents changed at %zu after failed realloc", i);
+	}
+
 	k_heap_free(&k_heap_test, p);
+}
+
+/**
+ * @brief Test that a blocking k_heap_realloc() waits out its timeout.
+ *
+ * @ingroup k_heap_api_tests
+ *
+ * @details With the heap exhausted by another allocation, growing a block
+ * cannot succeed. The call pends on the heap for the full timeout before
+ * giving up and the block stays usable.
+ *
+ * @see k_heap_realloc()
+ */
+ZTEST(k_heap_api, test_k_heap_realloc_pending_timeout)
+{
+	int64_t start;
+	char *p, *p2, *filler;
+
+	p = (char *)k_heap_alloc(&k_heap_test, ALLOC_SIZE_1, K_NO_WAIT);
+	zassert_not_null(p, "k_heap_alloc operation failed");
+	filler = (char *)k_heap_alloc(&k_heap_test, heap_max_alloc(), K_NO_WAIT);
+	zassert_not_null(filler, "k_heap_alloc operation failed");
+
+	start = k_uptime_get();
+	p2 = (char *)k_heap_realloc(&k_heap_test, p, ALLOC_SIZE_1 + ALLOC_SIZE_2, K_MSEC(50));
+	zassert_is_null(p2, "k_heap_realloc should fail with the heap exhausted");
+	zassert_true(k_uptime_get() - start >= 50, "k_heap_realloc gave up before its timeout");
+
+	k_heap_free(&k_heap_test, filler);
+	k_heap_free(&k_heap_test, p);
+}
+
+/**
+ * @brief Test that a blocking k_heap_realloc() succeeds once memory frees up.
+ *
+ * @ingroup k_heap_api_tests
+ *
+ * @details Growing a block cannot succeed until another thread releases
+ * the allocation exhausting the heap. The pending k_heap_realloc() then
+ * completes within its timeout, with the block contents carried over.
+ *
+ * @see k_heap_realloc()
+ */
+ZTEST(k_heap_api, test_k_heap_realloc_pending)
+{
+	char *p, *p2, *filler;
+
+	p = (char *)k_heap_alloc(&k_heap_test, ALLOC_SIZE_1, K_NO_WAIT);
+	zassert_not_null(p, "k_heap_alloc operation failed");
+	memset(p, 0x5a, ALLOC_SIZE_1);
+	filler = (char *)k_heap_alloc(&k_heap_test, heap_max_alloc(), K_NO_WAIT);
+	zassert_not_null(filler, "k_heap_alloc operation failed");
+
+	k_tid_t tid = k_thread_create(&tdata, tstack, STACK_SIZE, thread_free_heap, filler, NULL,
+				      NULL, K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+
+	p2 = (char *)k_heap_realloc(&k_heap_test, p, ALLOC_SIZE_1 + 512, K_MSEC(500));
+	zassert_not_null(p2, "k_heap_realloc did not succeed after memory was freed");
+
+	for (size_t i = 0; i < ALLOC_SIZE_1; i++) {
+		zassert_equal(p2[i], (char)0x5a, "contents changed at %zu after blocking realloc",
+			      i);
+	}
+
+	k_thread_join(tid, K_FOREVER);
+	k_heap_free(&k_heap_test, p2);
 }
 
 /**
@@ -688,7 +769,8 @@ ZTEST(k_heap_api, test_k_heap_aligned_alloc)
  *
  * @ingroup k_heap_api_tests
  *
- * @details The test validates that double-freeing a pointer asserts
+ * @details The test validates that double-freeing a pointer raises a
+ * fatal error through the heap hardening checks.
  *
  * @see k_heap_alloc, k_heap_free()
  */
