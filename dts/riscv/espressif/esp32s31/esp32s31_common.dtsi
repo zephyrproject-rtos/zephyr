@@ -42,10 +42,17 @@
 			compatible = "espressif,riscv", "riscv";
 			reg = <0>;
 			device_type = "cpu";
-			cpu-power-states = <&deep_sleep>;
+			cpu-power-states = <&light_sleep &deep_sleep>;
 		};
 
 		power-states {
+			light_sleep: light_sleep {
+				compatible = "zephyr,power-state";
+				power-state-name = "standby";
+				min-residency-us = <3000>;
+				exit-latency-us = <0>;
+			};
+
 			deep_sleep: deep_sleep {
 				/* Deep sleep must be entered using pm_state_force()
 				 * or sys_poweroff() calls only
@@ -60,7 +67,7 @@
 			compatible = "espressif,riscv", "riscv";
 			reg = <1>;
 			device_type = "cpu";
-			cpu-power-states = <&deep_sleep>;
+			cpu-power-states = <&light_sleep &deep_sleep>;
 		};
 	};
 
