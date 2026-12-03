@@ -33,6 +33,18 @@ config SDHC_DWCMSHC_ROCKCHIP
 	  compatible-to-variant table selects the SoC-specific operations and
 	  tuning parameters.
 
+config SDHC_DWCMSHC_ALIF
+	bool "Alif DWC MSHC SDHCI controllers"
+	default y
+	depends on DT_HAS_ALIF_DWCMSHC_ENABLED
+	select CLOCK_CONTROL
+	select PINCTRL
+	select REGULATOR
+	select GPIO
+	select SDHC_DWCMSHC
+	help
+	  Enable Alif DWC MSHC SDHCI platform support.
+
 # ADMA2 reads invalidate the data cache over the buffer: keep the buffers of the SD
 # stack on whole cache lines so that an invalidate cannot discard adjacent data.
 config SDHC_BUFFER_ALIGNMENT
