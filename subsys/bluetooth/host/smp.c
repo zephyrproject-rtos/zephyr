@@ -143,6 +143,7 @@ enum {
 	SMP_FLAG_BR_PAIR,	/* if should start BR/EDR pairing */
 	SMP_FLAG_CT2,		/* if should use H7 for keys derivation */
 	SMP_FLAG_DERIVE_LTK,	/* if LTK should be derived */
+	SMP_FLAG_LE_KEYS_NEW,	/* if no LE key of an earlier bond is left */
 
 	/* Total number of flags - must be at the end */
 	SMP_NUM_FLAGS,
@@ -854,10 +855,14 @@ static void smp_le_keys_free_empty(struct bt_keys *keys)
 	}
 }
 
-/* For a pairing that ends without smp_pairing_br_complete() */
+/* For a pairing that fails or ends early. It can only have left an IRK in the
+ * device's LE key entry, next to the keys of an earlier bond unless the entry
+ * held none when the key distribution started.
+ */
 static void smp_br_pairing_abort(struct bt_smp_br *smp)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
+	struct bt_keys *keys;
 	bt_addr_le_t addr;
 
 	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
@@ -865,7 +870,31 @@ static void smp_br_pairing_abort(struct bt_smp_br *smp)
 	}
 
 	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
-	smp_le_keys_free_empty(bt_keys_find_addr(conn->id, &addr));
+	keys = bt_keys_find_addr(conn->id, &addr);
+
+	if ((keys != NULL) && (keys->keys == BT_KEYS_IRK) &&
+	    atomic_test_bit(smp->flags, SMP_FLAG_LE_KEYS_NEW)) {
+		bt_keys_clear_keep_entry(keys);
+	}
+
+	smp_le_keys_free_empty(keys);
+}
+
+/* Whether the device's LE key entry holds keys of an earlier bond when the key
+ * distribution starts, after smp_br_derive_ltk_prepare() may have dropped them
+ */
+static void smp_br_le_keys_check_new(struct bt_smp_br *smp)
+{
+	struct bt_conn *conn = smp->chan.chan.conn;
+	const struct bt_keys *keys;
+	bt_addr_le_t addr;
+
+	bt_addr_le_copy_addr(&addr, &conn->br.dst, BT_ADDR_LE_PUBLIC);
+	keys = bt_keys_find_addr(conn->id, &addr);
+
+	if ((keys == NULL) || (keys->keys == 0U)) {
+		atomic_set_bit(smp->flags, SMP_FLAG_LE_KEYS_NEW);
+	}
 }
 
 static bool ltk_derive_link_key_allowed(struct bt_smp *smp)
@@ -1151,9 +1180,7 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 	if (status) {
 		struct bt_conn_auth_info_cb *listener, *next;
 
-		if (keys) {
-			smp_le_keys_clear(keys);
-		}
+		smp_br_pairing_abort(smp);
 
 		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs, listener,
 						  next, node) {
@@ -1517,6 +1544,7 @@ static uint8_t smp_br_pairing_req(struct bt_smp_br *smp, struct net_buf *buf)
 	    (smp->remote_dist & BT_SMP_DIST_ENC_KEY)) {
 		smp_br_derive_ltk_prepare(smp);
 	}
+	smp_br_le_keys_check_new(smp);
 	smp->local_dist &= ~BT_SMP_DIST_ENC_KEY;
 	smp->remote_dist &= ~BT_SMP_DIST_ENC_KEY;
 
@@ -1581,6 +1609,7 @@ static uint8_t smp_br_pairing_rsp(struct bt_smp_br *smp, struct net_buf *buf)
 	    (smp->remote_dist & BT_SMP_DIST_ENC_KEY)) {
 		smp_br_derive_ltk_prepare(smp);
 	}
+	smp_br_le_keys_check_new(smp);
 	smp->local_dist &= ~BT_SMP_DIST_ENC_KEY;
 	smp->remote_dist &= ~BT_SMP_DIST_ENC_KEY;
 
