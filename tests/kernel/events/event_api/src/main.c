@@ -97,7 +97,6 @@ static void entry_extra2(void *p1, void *p2, void *p3)
  *
  * @see k_event_init()
  *
- * @verifies ZEP-SRS-27-1
  * @verifies ZEP-SRS-27-2
  * @verifies ZEP-SRS-27-3
  */
