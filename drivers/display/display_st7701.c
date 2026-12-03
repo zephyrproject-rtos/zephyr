@@ -493,9 +493,16 @@ static int st7701_pm_action(const struct device *dev, enum pm_device_action acti
 }
 #endif
 
+static int st7701_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, st7701_api) = {
 	.blanking_on = st7701_blanking_on,
 	.blanking_off = st7701_blanking_off,
+	.write = st7701_write,
 	.set_brightness = st7701_set_brightness,
 	.get_capabilities = st7701_get_capabilities,
 };
