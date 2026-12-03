@@ -64,7 +64,6 @@
  * @satisfies ZEP-SRS-10-1
  * @satisfies ZEP-SRS-10-2
  * @satisfies ZEP-SRS-10-3
- * @satisfies ZEP-SRS-10-4
  * @satisfies ZEP-SRS-10-5
  * @satisfies ZEP-SRS-10-6
  * @satisfies ZEP-SRS-10-8
