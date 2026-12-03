@@ -9,11 +9,11 @@
  * @brief Interrupt-locking C implementation of the atomic operations API.
  *
  * The public documentation for these operations lives in <zephyr/sys/atomic.h>.
- */
-
-/* IWYU pragma: private, include "zephyr/sys/atomic.h" *
+ *
  * @satisfies ZEP-SRS-26-7
  */
+
+/* IWYU pragma: private, include "zephyr/sys/atomic.h" */
 
 #ifndef ZEPHYR_INCLUDE_SYS_ATOMIC_C_H_
 #define ZEPHYR_INCLUDE_SYS_ATOMIC_C_H_
