@@ -180,6 +180,10 @@ struct sdhc_dwcmshc_ops {
 	void (*set_ios_post)(const struct device *dev, struct sdhc_io *ios);
 	/* Optional platform-specific register dump used after request failures. */
 	void (*dump_regs)(const struct device *dev, const char *reason);
+	/* Optional platform-specific card detect callback. When present,
+	 * SDHCI_CARD_INSERTED is ignored and this callback is used instead
+	 */
+	int (*card_detect)(const struct device *dev);
 };
 
 struct sdhc_dwcmshc_host_config {

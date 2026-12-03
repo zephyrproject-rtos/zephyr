@@ -1106,6 +1106,10 @@ int sdhc_dwcmshc_get_card_present(const struct device *dev)
 {
 	const struct sdhc_dwcmshc_host_config *config = sdhc_dwcmshc_get_config(dev);
 
+	if ((config->ops != NULL) && (config->ops->card_detect != NULL)) {
+		return config->ops->card_detect(dev);
+	}
+
 	if (config->non_removable) {
 		return 1;
 	}
