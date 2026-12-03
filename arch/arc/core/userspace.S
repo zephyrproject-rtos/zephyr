@@ -136,7 +136,7 @@ _arc_go_to_user_space:
 #endif
 	mov_s sp, blink
 
-	/* clear the core registers, except sp and gp */
+	/* clear the core registers, except ilink, sp and gp */
 	mov_s r0, 0
 	mov_s r1, 0
 	mov_s r2, 0
@@ -164,7 +164,6 @@ _arc_go_to_user_space:
 	mov_s r24, 0
 	mov_s r25, 0
 	mov fp, 0
-	mov r29, 0
 	mov r30, 0
 	mov blink, 0
 
@@ -202,8 +201,6 @@ SECTION_FUNC(TEXT, _arc_do_syscall)
 
 	/* save return value */
 	st_s r0, [sp, ___isf_t_r0_OFFSET]
-
-	mov r29, 0
 
 	/* through fake exception return, go back to the caller */
 	lr r0, [_ARC_V2_STATUS32]
