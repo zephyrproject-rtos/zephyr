@@ -274,7 +274,7 @@ void bt_hci_synchronous_conn_complete(struct net_buf *buf)
 
 	LOG_DBG("status 0x%02x, handle %u, type 0x%02x", evt->status, handle, evt->link_type);
 
-	sco_conn = bt_conn_lookup_addr_sco(&evt->bdaddr);
+	sco_conn = bt_conn_lookup_state_sco(&evt->bdaddr, BT_CONN_INITIATING);
 	if (!sco_conn) {
 		LOG_ERR("Unable to find conn for %s", bt_addr_str(&evt->bdaddr));
 		return;
@@ -298,6 +298,22 @@ void bt_hci_synchronous_conn_complete(struct net_buf *buf)
 	bt_conn_unref(sco_conn);
 }
 
+static void unexpected_sco_conn_complete(const struct bt_hci_evt_conn_complete *evt)
+{
+	struct bt_conn *sco;
+
+	if (evt->status == BT_HCI_ERR_SUCCESS) {
+		return;
+	}
+
+	sco = bt_conn_lookup_state_sco(&evt->bdaddr, BT_CONN_INITIATING);
+	if (sco != NULL) {
+		sco->err = evt->status;
+		bt_conn_set_state(sco, BT_CONN_DISCONNECTED);
+		bt_conn_unref(sco);
+	}
+}
+
 void bt_hci_conn_complete(struct net_buf *buf)
 {
 	struct bt_hci_evt_conn_complete *evt = (void *)buf->data;
@@ -309,6 +325,9 @@ void bt_hci_conn_complete(struct net_buf *buf)
 
 	if (evt->link_type != BT_HCI_ACL) {
 		LOG_WRN("Unexpected connection complete link type 0x%02x", evt->link_type);
+		if (evt->link_type == BT_HCI_SCO) {
+			unexpected_sco_conn_complete(evt);
+		}
 		return;
 	}
 

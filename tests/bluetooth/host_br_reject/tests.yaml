@@ -17,3 +17,4 @@ tests:
   bluetooth.host_br_reject.retained_connection:
     extra_configs:
       - CONFIG_BT_MAX_CONN=2
+      - CONFIG_BT_MAX_SCO_CONN=2

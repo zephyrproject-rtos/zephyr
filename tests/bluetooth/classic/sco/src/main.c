@@ -31,16 +31,23 @@ static unsigned int send_count;
 static unsigned int cleanup_count;
 static int send_result;
 
-struct bt_conn *__wrap_bt_conn_add_sco(const bt_addr_t *addr, int link_type)
+struct bt_conn *__wrap_bt_conn_add_sco(struct bt_conn *conn, int link_type)
 {
-	zassert_mem_equal(addr, &peer, sizeof(peer));
+	zassert_equal_ptr(conn, &acl);
 	return &sco;
 }
 
-struct bt_conn *__wrap_bt_conn_lookup_addr_sco(const bt_addr_t *addr)
+struct bt_conn *__wrap_bt_conn_lookup_sco(const struct bt_conn *conn)
+{
+	zassert_equal_ptr(conn, &acl);
+	return NULL;
+}
+
+struct bt_conn *__wrap_bt_conn_lookup_state_br(const bt_addr_t *addr, bt_conn_state_t state)
 {
 	zassert_mem_equal(addr, &peer, sizeof(peer));
-	return NULL;
+	zassert_equal(state, BT_CONN_CONNECTED);
+	return &acl;
 }
 
 void __wrap_bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state)
@@ -51,7 +58,7 @@ void __wrap_bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state)
 
 void __wrap_bt_conn_unref(struct bt_conn *conn)
 {
-	zassert_equal_ptr(conn, &sco);
+	zassert_true(conn == &sco || conn == &acl);
 }
 
 void __wrap_bt_sco_cleanup(struct bt_conn *conn)
@@ -238,7 +245,7 @@ ZTEST(sco_hooks, test_setup_send_error)
 ZTEST(sco_hooks, test_accept_send_error)
 {
 	send_result = -EIO;
-	zassert_equal(accept_connection(), BT_HCI_ERR_UNSPECIFIED);
+	zassert_equal(accept_connection(), BT_HCI_ERR_INSUFFICIENT_RESOURCES);
 	zassert_equal(chan.state, BT_SCO_STATE_DISCONNECTED);
 	zassert_is_null(chan.sco);
 	zassert_equal(cleanup_count, 1);
