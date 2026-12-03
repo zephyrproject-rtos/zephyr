@@ -179,7 +179,6 @@ static void ro_write_entry(void *p1, void *p2, void *p3)
  *
  * @see k_mem_domain_add_thread()
  * @verifies ZEP-SRS-8-1
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-24
  */
 ZTEST(mem_protect_domain, test_mem_domain_valid_access)
@@ -208,7 +207,6 @@ ZTEST(mem_protect_domain, test_mem_domain_valid_access)
  * - Both accesses fault.
  *
  * @verifies ZEP-SRS-8-1
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-24
  */
 ZTEST(mem_protect_domain, test_mem_domain_invalid_access)
@@ -236,7 +234,7 @@ ZTEST(mem_protect_domain, test_mem_domain_invalid_access)
  * Expected result:
  * - The write faults.
  *
- * @verifies ZEP-SRS-8-17
+ * @verifies ZEP-SRS-8-24
  */
 ZTEST(mem_protect_domain, test_mem_domain_no_writes_to_ro)
 {
@@ -265,7 +263,6 @@ ZTEST(mem_protect_domain, test_mem_domain_no_writes_to_ro)
  *
  * @see k_mem_domain_remove_partition()
  * @see k_mem_domain_add_partition()
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-21
  * @verifies ZEP-SRS-8-22
  */

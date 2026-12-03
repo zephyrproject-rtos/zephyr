@@ -1166,7 +1166,6 @@ static void drop_user(volatile bool *to_modify)
  * @see k_mem_domain_init()
  * @see k_mem_domain_add_thread()
  * @verifies ZEP-SRS-8-1
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-20
  */
 ZTEST(userspace_domain, test_userspace_1st_init_and_access_other_memdomain)
@@ -1215,7 +1214,6 @@ extern uint8_t *z_priv_stack_find(void *obj);
  * @see k_mem_domain_add_thread()
  * @see k_thread_user_mode_enter()
  * @verifies ZEP-SRS-8-1
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-23
  */
 ZTEST(userspace_domain, test_userspace_domain_add_thread_drop_to_user)
@@ -1243,7 +1241,6 @@ ZTEST(userspace_domain, test_userspace_domain_add_thread_drop_to_user)
  *
  * @see k_mem_domain_add_partition()
  * @see k_thread_user_mode_enter()
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-21
  */
 ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
@@ -1284,7 +1281,6 @@ ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
  * - The write faults with K_ERR_CPU_EXCEPTION.
  *
  * @see k_mem_domain_remove_partition()
- * @verifies ZEP-SRS-8-17
  * @verifies ZEP-SRS-8-22
  */
 ZTEST(userspace_domain, test_userspace_domain_remove_part_drop_to_user)
@@ -1328,7 +1324,6 @@ ZTEST(userspace_domain, test_userspace_domain_remove_part_drop_to_user)
  *
  * @see k_mem_domain_add_thread()
  * @verifies ZEP-SRS-8-1
- * @verifies ZEP-SRS-8-17
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_add_thread_context_switch)
 {
@@ -1354,7 +1349,7 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_thread_context_switch)
  * - The spawned thread's write succeeds with no fault.
  *
  * @see k_mem_domain_add_partition()
- * @verifies ZEP-SRS-8-17
+ * @verifies ZEP-SRS-8-21
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
 {
@@ -1394,7 +1389,7 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
  * - The spawned thread's write faults with K_ERR_CPU_EXCEPTION.
  *
  * @see k_mem_domain_remove_partition()
- * @verifies ZEP-SRS-8-17
+ * @verifies ZEP-SRS-8-22
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_remove_part_context_switch)
 {
