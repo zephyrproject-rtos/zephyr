@@ -163,9 +163,9 @@ static void common_obj_core_test(uint32_t type_id, const char *str,
  * @verifies ZEP-SRS-35-3
  * @verifies ZEP-SRS-35-4
  * @verifies ZEP-SRS-35-8
- * @verifies ZEP-SRS-35-9
  * @verifies ZEP-SRS-35-15
  * @verifies ZEP-SRS-35-16
+ * @verifies ZEP-SRS-35-27
  */
 ZTEST(obj_core, test_obj_core_thread)
 {
@@ -238,6 +238,7 @@ ZTEST(obj_core, test_obj_core_thread)
  * @verifies ZEP-SRS-35-1
  * @verifies ZEP-SRS-35-3
  * @verifies ZEP-SRS-35-4
+ * @verifies ZEP-SRS-35-27
  */
 ZTEST(obj_core, test_obj_core_system)
 {
@@ -689,6 +690,8 @@ static int count_walk(uint32_t type_id, struct k_obj_core *obj_core)
  *
  * @ingroup obj_core_tests
  * @verifies ZEP-SRS-35-8
+ * @verifies ZEP-SRS-35-24
+ * @verifies ZEP-SRS-35-25
  */
 ZTEST(obj_core, test_obj_core_reinit)
 {
@@ -757,6 +760,7 @@ static struct k_sem extra_sem;
  *
  * @ingroup obj_core_tests
  * @verifies ZEP-SRS-35-11
+ * @verifies ZEP-SRS-35-26
  */
 ZTEST(obj_core, test_obj_core_registry_full)
 {
@@ -906,7 +910,7 @@ ZTEST(obj_core, test_obj_core_cleanup)
  * @brief Verify a freed dynamic kernel object stops being reported.
  *
  * @ingroup obj_core_tests
- * @verifies ZEP-SRS-35-13
+ * @verifies ZEP-SRS-9-45
  */
 ZTEST(obj_core, test_obj_core_object_free)
 {
@@ -937,7 +941,7 @@ K_MEM_SLAB_DEFINE(slab3, ROUND_UP(sizeof(struct embedded), 8), 2, 8);
  *
  * @ingroup obj_core_tests
  * @verifies ZEP-SRS-35-12
- * @verifies ZEP-SRS-35-13
+ * @verifies ZEP-SRS-9-45
  */
 ZTEST(obj_core, test_obj_core_released_memory)
 {

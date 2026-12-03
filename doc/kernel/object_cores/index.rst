@@ -3,6 +3,10 @@
 Object Cores
 ############
 
+.. design:: DESIGN-OBJECT-CORES Object Cores
+   :fulfills: ZEP-SRS-35-1 ZEP-SRS-35-2 ZEP-SRS-35-3 ZEP-SRS-35-4 ZEP-SRS-35-5 ZEP-SRS-35-6 ZEP-SRS-35-7 ZEP-SRS-35-8 ZEP-SRS-35-10 ZEP-SRS-35-11 ZEP-SRS-35-12 ZEP-SRS-35-14 ZEP-SRS-35-15 ZEP-SRS-35-16 ZEP-SRS-35-17 ZEP-SRS-35-18 ZEP-SRS-35-19 ZEP-SRS-35-20 ZEP-SRS-35-21 ZEP-SRS-35-22 ZEP-SRS-35-23 ZEP-SRS-35-24 ZEP-SRS-35-25 ZEP-SRS-35-26 ZEP-SRS-35-27 ZEP-SRS-9-45
+
+
 Object cores are a kernel debugging tool that can be used to both identify and
 perform operations on registered objects.
 
