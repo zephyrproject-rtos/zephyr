@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -33,6 +33,17 @@
 				 <FC2_SCK_PIO0_10>,
 				 <FC2_CTS_SDA_SSEL0_PIO0_5>;
 			slew-rate = "standard";
+		};
+	};
+
+	pinmux_spifi: pinmux_spifi {
+		group0 {
+			pinmux = <SPIFI_CSN_PIO0_5>,
+				 <SPIFI0_IO0_PIO0_6>,
+				 <SPIFI0_IO1_PIO0_7>,
+				 <SPIFI_CLK_PIO0_10>;
+			slew-rate = "standard";
+			bias-pull-up;
 		};
 	};
 
