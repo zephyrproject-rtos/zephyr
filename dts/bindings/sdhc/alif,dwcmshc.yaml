@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, Analog Devices Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: Alif DWC MSHC SDHCI controller
+
+compatible: "alif,dwcmshc"
+
+include: [sdhc.yaml, pinctrl-device.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+    description: |
+      Clock sources for the SDMMC controller. Must include the block
+      clock, timeout clock, and AXI/AHB HCLK.
+
+  clock-names:
+    required: true
+    description: |
+      Names of the clocks provided in the 'clocks' property.
+      Must include "bclk", "tmclk", and "hclk".
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  bus-width:
+    required: true
+
+  non-removable:
+    type: boolean
+    description: Indicates a soldered eMMC device.
+
+  vmmc-supply:
+    type: phandle
+    description: |
+      Regulator supplying power to the card. The driver enables it when
+      the card is powered on and disables it when the card is powered off.
+
+  vqmmc-supply:
+    type: phandle
+    description: |
+      Regulator supplying the I/O voltage to the card. Switched between 1.8V and
+      3.3V as the SD stack requests.
+
+  cd-gpios:
+    type: phandle-array
+    description: |
+      Card detect GPIO. If not provided, the driver will rely on the non-removable
+      property or the SDHCI_PRESENT_STATE register to detect card presence.
