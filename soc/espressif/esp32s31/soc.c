@@ -62,6 +62,8 @@ void IRAM_ATTR __esp_platform_app_start(void)
 	esp_flash_config();
 	esp_mspi_pin_reserve();
 
+	esp_mspi_pin_reserve();
+
 	esp_efuse_init_virtual();
 
 #if defined(CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM)
