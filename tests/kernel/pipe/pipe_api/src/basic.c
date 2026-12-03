@@ -200,6 +200,7 @@ ZTEST(k_pipe_basic, test_pipe_read_empty)
  *
  * @verifies ZEP-SRS-32-3
  * @verifies ZEP-SRS-32-4
+ * @verifies ZEP-SRS-32-17
  */
 ZTEST(k_pipe_basic, test_pipe_read_write_full)
 {
@@ -238,6 +239,7 @@ ZTEST(k_pipe_basic, test_pipe_read_write_full)
  *
  * @verifies ZEP-SRS-32-3
  * @verifies ZEP-SRS-32-4
+ * @verifies ZEP-SRS-32-17
  */
 ZTEST(k_pipe_basic, test_pipe_read_write_wrap_around)
 {
@@ -322,6 +324,8 @@ ZTEST(k_pipe_basic, test_pipe_reset)
  * @see k_pipe_write()
  *
  * @verifies ZEP-SRS-32-8
+ * @verifies ZEP-SRS-32-13
+ * @verifies ZEP-SRS-32-14
  */
 ZTEST(k_pipe_basic, test_pipe_close)
 {
@@ -365,6 +369,7 @@ ZTEST(k_pipe_basic, test_pipe_close)
  *
  * @see k_pipe_read()
  * @see k_pipe_write()
+ * @verifies ZEP-SRS-32-18
  */
 ZTEST(k_pipe_basic, test_pipe_len_above_int_max)
 {

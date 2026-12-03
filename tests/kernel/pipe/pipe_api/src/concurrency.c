@@ -70,6 +70,7 @@ static void thread_read(void *arg1, void *arg2, void *arg3)
  * @verifies ZEP-SRS-32-6
  * @verifies ZEP-SRS-32-8
  * @verifies ZEP-SRS-32-9
+ * @verifies ZEP-SRS-32-13
  */
 ZTEST(k_pipe_concurrency, test_pipe_close_on_read)
 {
@@ -341,6 +342,7 @@ static void zero_thread_read_write(void *arg1, void *arg2, void *arg3)
  *
  * @verifies ZEP-SRS-32-3
  * @verifies ZEP-SRS-32-4
+ * @verifies ZEP-SRS-32-19
  */
 ZTEST(k_pipe_concurrency, test_pipe_zero_size_read_write)
 {

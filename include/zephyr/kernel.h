@@ -6496,6 +6496,7 @@ void k_mbox_data_get(struct k_mbox_msg *rx_msg, void *buffer);
  * @param buffer Address of the pipe's buffer, or NULL if no ring buffer is used.
  * @param buffer_size Size of the pipe's buffer, or zero if no ring buffer is used.
  * @satisfies ZEP-SRS-32-2
+ * @satisfies ZEP-SRS-32-19
  */
 __syscall void k_pipe_init(struct k_pipe *pipe, uint8_t *buffer, size_t buffer_size);
 
@@ -6592,6 +6593,10 @@ struct k_pipe {
  * @satisfies ZEP-SRS-32-5
  * @satisfies ZEP-SRS-32-9
  * @satisfies ZEP-SRS-32-11
+ * @satisfies ZEP-SRS-32-15
+ * @satisfies ZEP-SRS-32-17
+ * @satisfies ZEP-SRS-32-18
+ * @satisfies ZEP-SRS-32-19
  */
 __syscall int k_pipe_write(struct k_pipe *pipe, const uint8_t *data, size_t len,
 			   k_timeout_t timeout);
@@ -6615,6 +6620,11 @@ __syscall int k_pipe_write(struct k_pipe *pipe, const uint8_t *data, size_t len,
  * @satisfies ZEP-SRS-32-6
  * @satisfies ZEP-SRS-32-9
  * @satisfies ZEP-SRS-32-12
+ * @satisfies ZEP-SRS-32-13
+ * @satisfies ZEP-SRS-32-14
+ * @satisfies ZEP-SRS-32-16
+ * @satisfies ZEP-SRS-32-17
+ * @satisfies ZEP-SRS-32-18
  */
 __syscall int k_pipe_read(struct k_pipe *pipe, uint8_t *data, size_t len,
 			  k_timeout_t timeout);
