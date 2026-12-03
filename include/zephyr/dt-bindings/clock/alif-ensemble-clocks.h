@@ -353,5 +353,30 @@
 
 /** @} */
 
+/**
+ * @name SDMMC clocks
+ *
+ * SDMMC clocks have no selector or divider, clock division is handled
+ * internally by the SDMMC driver.
+ *
+ * @{
+ */
+
+/** SDMMC block clock, used to drive card clock. Sourced from CLK100M. */
+#define ALIF_SDMMC_BCLK_CLK_100M      \
+	ALIF_CLK_CFG_FIXED(ALIF_PARENT_CLK_100M)
+
+/** SDMMC Timeout clock, used for card timeout detection.
+ * needs USB clk (CLK20M) and CLK10M enabled, so set CLK10M as the gate bit
+ */
+#define ALIF_SDMMC_TMCLK_USB \
+	ALIF_CLK_CFG(CGU, CLK_ENA, 9U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_USB)
+
+/** SDMMC AXI master and AHB slave clock (shared) */
+#define ALIF_SDMMC_AXI_HCLK_CLK       \
+	ALIF_CLK_CFG(CLKCTL_PER_MST, PERIPH_CLK_ENA, 16U, 1U, 0U, 0U, 0U, \
+		     ALIF_PARENT_CLK_SYST_HCLK)
+
+/** @} */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_ALIF_ENSEMBLE_CLOCKS_H_ */
