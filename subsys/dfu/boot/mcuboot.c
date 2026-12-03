@@ -458,22 +458,39 @@ bool boot_is_img_confirmed(void)
 	return state.image_ok == BOOT_FLAG_SET;
 }
 
-int boot_write_img_confirmed(void)
+int boot_set_next_slot(uint8_t area_id, bool active, bool confirm)
 {
 	const struct flash_area *fa;
-	int rc = 0;
+	int rc;
 
-	if (flash_area_open(ACTIVE_SLOT_FLASH_AREA_ID, &fa) != 0) {
+	if (flash_area_open(area_id, &fa) != 0) {
+		return -ENOENT;
+	}
+
+	rc = boot_set_next(fa, active, confirm);
+	flash_area_close(fa);
+
+	switch (rc) {
+	case 0:
+		return 0;
+	case BOOT_EFLASH:
+		return -EIO;
+	case BOOT_EBADVECT:
+		return -EFAULT;
+	case BOOT_EBADIMAGE:
+		return -EBADMSG;
+	default:
+		return -EINVAL;
+	}
+}
+
+int boot_write_img_confirmed(void)
+{
+	if (boot_set_next_slot(ACTIVE_SLOT_FLASH_AREA_ID, true, true) != 0) {
 		return -EIO;
 	}
 
-	if (boot_set_next(fa, true, true) != 0) {
-		rc = -EIO;
-	}
-
-	flash_area_close(fa);
-
-	return rc;
+	return 0;
 }
 
 int boot_write_img_confirmed_multi(int image_index)

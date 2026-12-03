@@ -292,6 +292,26 @@ ssize_t boot_get_area_trailer_status_offset(uint8_t area_id);
  */
 ssize_t boot_get_trailer_status_offset(size_t area_size);
 
+/**
+ * @brief Select an image bank for the next boot
+ *
+ * Writes the image trailer of the bank so that the boot loader boots it
+ * next, either once for a test or permanently.
+ *
+ * @param area_id flash_area ID of the image bank
+ * @param active true if the bank holds the running image
+ * @param confirm true to make the selection permanent, false to boot the
+ *		  bank once (test)
+ *
+ * @retval 0 on success
+ * @retval -ENOENT if the flash area cannot be opened
+ * @retval -EIO on a flash write failure
+ * @retval -EFAULT if the image has an invalid vector table
+ * @retval -EBADMSG if the image has an invalid header
+ * @retval -EINVAL on any other failure
+ */
+int boot_set_next_slot(uint8_t area_id, bool active, bool confirm);
+
 #if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET) || defined(__DOXYGEN__)
 /**
  * @brief Get the offset of the image header, this should be used in swap using offset mode to
