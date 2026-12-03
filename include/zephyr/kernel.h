@@ -6092,6 +6092,8 @@ void k_msgq_init(struct k_msgq *msgq, char *buffer, size_t msg_size,
  *	thread's resource pool, or -EINVAL if @p msg_size or @p max_msgs is
  *	zero or the size parameters cause an integer overflow.
  * @satisfies ZEP-SRS-31-3
+ * @satisfies ZEP-SRS-31-28
+ * @satisfies ZEP-SRS-31-29
  */
 __syscall int k_msgq_alloc_init(struct k_msgq *msgq, size_t msg_size,
 				uint32_t max_msgs);
@@ -6135,6 +6137,7 @@ int k_msgq_cleanup(struct k_msgq *msgq);
  * @satisfies ZEP-SRS-31-4
  * @satisfies ZEP-SRS-31-6
  * @satisfies ZEP-SRS-31-7
+ * @satisfies ZEP-SRS-31-25
  */
 __syscall int k_msgq_put(struct k_msgq *msgq, const void *data, k_timeout_t timeout);
 
@@ -6145,8 +6148,8 @@ __syscall int k_msgq_put(struct k_msgq *msgq, const void *data, k_timeout_t time
  * Messages sent with this method will be retrieved before any pre-existing
  * messages in the queue.
  *
- * @note if there is no space in the message queue, this function will
- * behave the same as k_msgq_put.
+ * @note If there is no space in the message queue, this function returns
+ * -ENOMSG without waiting.
  *
  * @note The message content is copied from @a data into @a msgq and the @a data
  * pointer is not retained, so the message content will not be modified
@@ -6163,6 +6166,8 @@ __syscall int k_msgq_put(struct k_msgq *msgq, const void *data, k_timeout_t time
  * @retval -ENOMSG Returned without waiting or queue purged.
  * @satisfies ZEP-SRS-31-5
  * @satisfies ZEP-SRS-31-9
+ * @satisfies ZEP-SRS-31-22
+ * @satisfies ZEP-SRS-31-25
  */
 __syscall int k_msgq_put_front(struct k_msgq *msgq, const void *data);
 
@@ -6189,6 +6194,7 @@ __syscall int k_msgq_put_front(struct k_msgq *msgq, const void *data);
  * @satisfies ZEP-SRS-31-9
  * @satisfies ZEP-SRS-31-10
  * @satisfies ZEP-SRS-31-11
+ * @satisfies ZEP-SRS-31-26
  */
 __syscall int k_msgq_get(struct k_msgq *msgq, void *data, k_timeout_t timeout);
 
@@ -6206,6 +6212,7 @@ __syscall int k_msgq_get(struct k_msgq *msgq, void *data, k_timeout_t timeout);
  * @retval 0 Message read.
  * @retval -ENOMSG Returned when the queue has no message.
  * @satisfies ZEP-SRS-31-12
+ * @satisfies ZEP-SRS-31-23
  */
 __syscall int k_msgq_peek(struct k_msgq *msgq, void *data);
 
@@ -6225,6 +6232,7 @@ __syscall int k_msgq_peek(struct k_msgq *msgq, void *data);
  * @retval 0 Message read.
  * @retval -ENOMSG Returned when the queue has no message at index.
  * @satisfies ZEP-SRS-31-13
+ * @satisfies ZEP-SRS-31-24
  */
 __syscall int k_msgq_peek_at(struct k_msgq *msgq, void *data, uint32_t idx);
 
@@ -6232,12 +6240,14 @@ __syscall int k_msgq_peek_at(struct k_msgq *msgq, void *data, uint32_t idx);
  * @brief Purge a message queue.
  *
  * This routine discards all unreceived messages in a message queue's ring
- * buffer. Any threads that are blocked waiting to send a message to the
- * message queue are unblocked and see an -ENOMSG error code.
+ * buffer. Any threads that are blocked waiting to send a message to or
+ * receive a message from the message queue are unblocked and see an
+ * -ENOMSG error code.
  *
  * @param msgq Address of the message queue.
  * @satisfies ZEP-SRS-31-14
  * @satisfies ZEP-SRS-31-19
+ * @satisfies ZEP-SRS-31-27
  */
 __syscall void k_msgq_purge(struct k_msgq *msgq);
 

@@ -439,6 +439,7 @@ ZTEST_USER(msgq_api, test_msgq_put_front_order)
  *
  * @see k_msgq_peek()
  * @verifies ZEP-SRS-31-12
+ * @verifies ZEP-SRS-31-23
  */
 ZTEST_USER(msgq_api, test_msgq_peek)
 {
@@ -639,6 +640,7 @@ ZTEST(msgq_api, test_msgq_isr)
  * @see k_msgq_put_front()
  * @see k_msgq_get()
  * @verifies ZEP-SRS-31-6
+ * @verifies ZEP-SRS-31-22
  */
 ZTEST(msgq_api_1cpu, test_msgq_pend_thread)
 {
@@ -671,6 +673,8 @@ ZTEST(msgq_api_1cpu, test_msgq_pend_thread)
  * @see k_msgq_cleanup()
  * @verifies ZEP-SRS-31-3
  * @verifies ZEP-SRS-31-17
+ * @verifies ZEP-SRS-31-28
+ * @verifies ZEP-SRS-31-29
  */
 ZTEST(msgq_api, test_msgq_alloc)
 {
@@ -805,6 +809,7 @@ ZTEST(msgq_api_1cpu, test_msgq_full)
  * @see k_msgq_put()
  * @see k_msgq_put_front()
  * @verifies ZEP-SRS-31-6
+ * @verifies ZEP-SRS-31-22
  */
 ZTEST(msgq_api_1cpu, test_msgq_thread_pending)
 {
@@ -853,6 +858,7 @@ ZTEST(msgq_api_1cpu, test_msgq_thread_pending)
  *
  * @see k_msgq_peek_at()
  * @verifies ZEP-SRS-31-13
+ * @verifies ZEP-SRS-31-24
  */
 ZTEST_USER(msgq_api, test_msgq_peek_at)
 {

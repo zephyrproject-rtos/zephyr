@@ -119,6 +119,7 @@ ZTEST_USER(msgq_api, test_msgq_user_put_fail)
  *   with valid sizes.
  *
  * @see k_msgq_alloc_init()
+ * @verifies ZEP-SRS-31-28
  */
 ZTEST_USER(msgq_api, test_msgq_user_alloc_init_zero_size)
 {
