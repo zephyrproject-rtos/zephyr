@@ -16,7 +16,7 @@ static atomic_val_t cpu_pending_ipi[CONFIG_MP_MAX_NUM_CPUS];
 static int send_ipi(unsigned long hart_mask, unsigned long hart_mask_base)
 {
 	struct sbiret ret =
-		sbi_ecall(hart_mask, hart_mask_base, 0, 0, 0, 0, SBI_FUNC_SEND_IPI, SBI_EXT_IPI);
+		sbi_ecall(hart_mask, hart_mask_base, 0, 0, 0, 0, SBI_EXT_IPI_SEND_IPI, SBI_EXT_IPI);
 
 	return sbi_err_to_errno(ret.error);
 }
