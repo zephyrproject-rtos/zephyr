@@ -957,6 +957,202 @@ ZTEST(mbox_api, test_mbox_multiple_waiting_get)
 	}
 }
 
+K_MBOX_DEFINE(order_mbox);
+
+/** Order in which the receivers of test_mbox_waiting_get_order got a message. */
+static struct {
+	k_tid_t tid;
+	uint32_t info;
+} rx_order[2];
+static atomic_t rx_order_count;
+
+static void mbox_ordered_get_entry(void *pmbox, void *p2, void *p3)
+{
+	struct k_mbox_msg mmsg = {
+		.size = 0,
+		.rx_source_thread = K_ANY,
+	};
+
+	zassert_equal(k_mbox_get((struct k_mbox *)pmbox, &mmsg, NULL, K_MSEC(1000)), 0,
+		      "receiver timed out");
+
+	atomic_val_t i = atomic_inc(&rx_order_count);
+
+	rx_order[i].tid = k_current_get();
+	rx_order[i].info = mmsg.info;
+}
+
+/**
+ * @brief Verify equal-priority receivers are served longest-waiting first.
+ *
+ * @details
+ * When several receivers of equal priority wait on an empty mailbox, each
+ * sent message must go to the receiver that has waited the longest.
+ *
+ * Test steps:
+ * - Block two equal-priority receivers on the mailbox in a known order.
+ * - Send two messages with distinct info values, letting each delivery
+ *   finish.
+ * - Record which receiver got which message.
+ *
+ * Expected result:
+ * - The first message goes to the receiver that started waiting first,
+ *   the second to the other one.
+ *
+ * @see k_mbox_get()
+ * @see k_mbox_put()
+ */
+ZTEST(mbox_api, test_mbox_waiting_get_order)
+{
+	struct k_mbox_msg mmsg = {
+		.size = 0,
+		.tx_data = NULL,
+		.tx_target_thread = K_ANY,
+	};
+
+	atomic_clear(&rx_order_count);
+
+	k_tid_t first = k_thread_create(&waiting_get_tid[0], waiting_get_stack[0], STACK_SIZE,
+					mbox_ordered_get_entry, &order_mbox, NULL, NULL,
+					K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	k_msleep(10);
+	k_tid_t second = k_thread_create(&waiting_get_tid[1], waiting_get_stack[1], STACK_SIZE,
+					 mbox_ordered_get_entry, &order_mbox, NULL, NULL,
+					 K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	k_msleep(10);
+
+	mmsg.info = 1;
+	zassert_equal(k_mbox_put(&order_mbox, &mmsg, K_NO_WAIT), 0);
+	k_msleep(10);
+
+	/* Matching rewrote the descriptor's target and info: start over. */
+	mmsg.size = 0;
+	mmsg.tx_data = NULL;
+	mmsg.tx_target_thread = K_ANY;
+	mmsg.info = 2;
+	zassert_equal(k_mbox_put(&order_mbox, &mmsg, K_NO_WAIT), 0);
+
+	zassert_equal(k_thread_join(first, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(second, K_MSEC(100)), 0);
+
+	zassert_equal(atomic_get(&rx_order_count), 2, "a receiver got no message");
+
+	/** TESTPOINT: equal priorities are served longest-waiting first */
+	zassert_equal(rx_order[0].tid, first, "tie not broken by waiting time");
+	zassert_equal(rx_order[0].info, 1);
+	zassert_equal(rx_order[1].tid, second, "second message went to the wrong receiver");
+	zassert_equal(rx_order[1].info, 2);
+}
+
+static void mbox_ordered_put_entry(void *pmbox, void *info_p, void *p3)
+{
+	struct k_mbox_msg mmsg = {
+		.info = POINTER_TO_UINT(info_p),
+		.size = 0,
+		.tx_data = NULL,
+		.tx_target_thread = K_ANY,
+	};
+
+	zassert_equal(k_mbox_put((struct k_mbox *)pmbox, &mmsg, K_MSEC(1000)), 0,
+		      "sender timed out");
+}
+
+/**
+ * @brief Verify the message of the highest-priority waiting sender is taken.
+ *
+ * @details
+ * When the messages of several waiting senders are eligible for a
+ * receiver, the receiver must take the message of the highest-priority
+ * sender, regardless of the order the senders started waiting in.
+ *
+ * Test steps:
+ * - Block a low-priority sender on a synchronous send, then a
+ *   higher-priority sender.
+ * - Receive twice.
+ *
+ * Expected result:
+ * - The first receive returns the higher-priority sender's message
+ *   although that sender arrived last, the second the remaining one.
+ *
+ * @see k_mbox_put()
+ * @see k_mbox_get()
+ */
+ZTEST(mbox_api, test_mbox_waiting_put_priority)
+{
+	struct k_mbox_msg mmsg;
+
+	k_tid_t low = k_thread_create(&waiting_get_tid[0], waiting_get_stack[0], STACK_SIZE,
+				      mbox_ordered_put_entry, &order_mbox, UINT_TO_POINTER(1), NULL,
+				      K_PRIO_PREEMPT(2), 0, K_NO_WAIT);
+	k_msleep(10);
+	k_tid_t high = k_thread_create(&waiting_get_tid[1], waiting_get_stack[1], STACK_SIZE,
+				       mbox_ordered_put_entry, &order_mbox, UINT_TO_POINTER(2),
+				       NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_msleep(10);
+
+	mmsg.size = 0;
+	mmsg.rx_source_thread = K_ANY;
+	zassert_equal(k_mbox_get(&order_mbox, &mmsg, NULL, TIMEOUT), 0);
+	/** TESTPOINT: the higher-priority sender's message is taken first */
+	zassert_equal(mmsg.info, 2, "priority order was not honored");
+
+	mmsg.size = 0;
+	mmsg.rx_source_thread = K_ANY;
+	zassert_equal(k_mbox_get(&order_mbox, &mmsg, NULL, TIMEOUT), 0);
+	zassert_equal(mmsg.info, 1, "remaining sender's message not taken");
+
+	zassert_equal(k_thread_join(low, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(high, K_MSEC(100)), 0);
+}
+
+/**
+ * @brief Verify equal-priority waiting senders are served longest-waiting first.
+ *
+ * @details
+ * When the messages of several waiting senders of equal priority are
+ * eligible for a receiver, the receiver must take the message of the
+ * sender that has waited the longest.
+ *
+ * Test steps:
+ * - Block two equal-priority senders on synchronous sends in a known
+ *   order.
+ * - Receive twice.
+ *
+ * Expected result:
+ * - The receives return the messages in the order the senders started
+ *   waiting.
+ *
+ * @see k_mbox_put()
+ * @see k_mbox_get()
+ */
+ZTEST(mbox_api, test_mbox_waiting_put_order)
+{
+	struct k_mbox_msg mmsg;
+
+	k_tid_t first = k_thread_create(&waiting_get_tid[0], waiting_get_stack[0], STACK_SIZE,
+					mbox_ordered_put_entry, &order_mbox, UINT_TO_POINTER(1),
+					NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_msleep(10);
+	k_tid_t second = k_thread_create(&waiting_get_tid[1], waiting_get_stack[1], STACK_SIZE,
+					 mbox_ordered_put_entry, &order_mbox, UINT_TO_POINTER(2),
+					 NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_msleep(10);
+
+	mmsg.size = 0;
+	mmsg.rx_source_thread = K_ANY;
+	zassert_equal(k_mbox_get(&order_mbox, &mmsg, NULL, TIMEOUT), 0);
+	/** TESTPOINT: the longest-waiting sender's message is taken first */
+	zassert_equal(mmsg.info, 1, "tie not broken by waiting time");
+
+	mmsg.size = 0;
+	mmsg.rx_source_thread = K_ANY;
+	zassert_equal(k_mbox_get(&order_mbox, &mmsg, NULL, TIMEOUT), 0);
+	zassert_equal(mmsg.info, 2, "remaining sender's message not taken");
+
+	zassert_equal(k_thread_join(first, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(second, K_MSEC(100)), 0);
+}
+
 /**
  * @}
  */
