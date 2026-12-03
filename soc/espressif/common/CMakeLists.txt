@@ -92,6 +92,13 @@ if((CONFIG_SOC_FAMILY_ESPRESSIF_SIMPLE_BOOT OR CONFIG_MCUBOOT) AND NOT CONFIG_SO
       --flash-size ${esptoolpy_flashsize}MB
       -o ${CMAKE_BINARY_DIR}/zephyr/${KERNEL_BIN_NAME}
       ${CMAKE_BINARY_DIR}/zephyr/${KERNEL_ELF_NAME})
+
+    if(NOT CONFIG_MCUBOOT)
+      set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
+        COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/esp_image_digest.py
+        --elf ${CMAKE_BINARY_DIR}/zephyr/${KERNEL_ELF_NAME}
+        ${CMAKE_BINARY_DIR}/zephyr/${KERNEL_BIN_NAME})
+    endif()
   endif()
 endif()
 
