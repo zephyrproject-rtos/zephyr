@@ -1,0 +1,53 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Vestas Wind Systems A/S
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <freq.h>
+#include <mem.h>
+
+/ {
+	test {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_fake_eeprom: fake_eeprom {
+			compatible = "zephyr,fake-eeprom";
+			size = <DT_SIZE_K(8)>;
+		};
+
+		test_emu_eeprom: emu_eeprom {
+			compatible = "zephyr,emu-eeprom";
+			size = <DT_SIZE_K(4)>;
+			pagesize = <DT_SIZE_K(8)>;
+			partition = <&storage_partition>;
+			rambuf;
+		};
+
+		test_i2c: i2c@11112222 {
+			compatible = "vnd,i2c";
+			reg = <0x11112222 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <DT_FREQ_K(100)>;
+
+			test_at24_emul: at24@0 {
+				compatible = "atmel,at24";
+				reg = <0x0>;
+				size = <32768>;
+				pagesize = <64>;
+				address-width = <16>;
+				timeout = <5>;
+				wp-gpios = <&test_gpio 0 0>;
+			};
+		};
+
+		test_gpio: gpio@deadbeef {
+			compatible = "vnd,gpio";
+			reg = <0xdeadbeef 0x1000>;
+			gpio-controller;
+			#gpio-cells = <0x2>;
+		};
+	};
+};

@@ -4,23 +4,34 @@ common:
     - drivers
     - eeprom
 tests:
-  drivers.eeprom.build:
-    min_ram: 32
-    min_flash: 128
-    platform_exclude: serpente
-    depends_on:
-      - gpio
-      - i2c
-      - spi
-
-  drivers.eeprom.emul.build:
-    min_ram: 64
-    min_flash: 128
-    platform_exclude: serpente
-    depends_on:
-      - gpio
-      - i2c
-      - spi
+  # One test definition per EEPROM driver/EEPROM driver type, listed in alphanumeric order.
+  # Typically only one board needed per test definition, unless driver handles multiple IP variants.
+  drivers.eeprom.build_all.emulated:
+    # Emulated EEPROMs
     extra_configs:
-      - CONFIG_EMUL=y
+      - CONFIG_EEPROM_AT24=n
       - CONFIG_EEPROM_AT2X_EMUL=y
+      - CONFIG_EMUL=y
+    extra_dtc_overlay_files:
+      - emulated.overlay
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+  drivers.eeprom.build_all.lpc11u6x:
+    platform_allow:
+      - lpcxpresso11u68
+  drivers.eeprom.build_all.mchp_xec:
+    platform_allow:
+      - mec172xmodular_assy6930
+  drivers.eeprom.build_all.peripherals:
+    # Peripheral EEPROMs (I2C, SPI, ...)
+    extra_configs:
+      - CONFIG_EEPROM_SIMULATOR=n
+    extra_dtc_overlay_files:
+      - peripherals.overlay
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+  drivers.eeprom.build_all.stm32:
+    platform_allow:
+      - nucleo_l152re
