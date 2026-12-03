@@ -163,6 +163,9 @@ struct tftpc {
  *
  * @note This function blocks until the transfer is completed or network error happens. The
  *       integrity of the `client` structure must be ensured until the function returns.
+ *
+ * @note A transfer of more than 65535 blocks (about 32 MiB) relies on the server rolling the
+ *       block number over to 0.
  */
 int tftp_get(struct tftpc *client,
 	     const char *remote_file, const char *mode);
@@ -184,6 +187,9 @@ int tftp_get(struct tftpc *client,
  *
  * @note This function blocks until the transfer is completed or network error happens. The
  *       integrity of the `client` structure must be ensured until the function returns.
+ *
+ * @note A transfer of more than 65535 blocks (about 32 MiB) relies on the server accepting
+ *       block number 0 after block 65535.
  */
 int tftp_put(struct tftpc *client,
 	     const char *remote_file, const char *mode,
