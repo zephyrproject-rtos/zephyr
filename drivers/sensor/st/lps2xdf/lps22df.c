@@ -167,7 +167,8 @@ static int lps22df_stream_pin_route_set(const struct device *dev,
 	int ret;
 
 	if (selection != LPS2XDF_IRQ_ROUTE_NONE &&
-	    selection != LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK) {
+	    selection != LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK &&
+	    selection != LPS2XDF_IRQ_ROUTE_DRDY) {
 		return -EINVAL;
 	}
 
@@ -187,6 +188,9 @@ static int lps22df_stream_pin_route_set(const struct device *dev,
 		break;
 	case LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK:
 		route.fifo_th = 1;
+		break;
+	case LPS2XDF_IRQ_ROUTE_DRDY:
+		route.drdy_pres = 1;
 		break;
 	default:
 		return -EINVAL;
@@ -250,6 +254,21 @@ static int lps22df_stream_fifo_configure(const struct device *dev,
 		return ret;
 	}
 	return lps22df_fifo_mode_set(ctx, LPS22DF_STREAM);
+}
+
+static int lps22df_stream_drdy_latched_set(const struct device *dev)
+{
+	const struct lps2xdf_config *cfg = dev->config;
+	const stmdev_ctx_t *ctx = &cfg->ctx;
+	lps22df_int_mode_t mode;
+	int ret;
+
+	ret = lps22df_interrupt_mode_get(ctx, &mode);
+	if (ret != 0) {
+		return ret;
+	}
+	mode.drdy_latched = 1;
+	return lps22df_interrupt_mode_set(ctx, &mode);
 }
 #endif /* CONFIG_LPS2XDF_STREAM */
 
@@ -355,6 +374,7 @@ const struct lps2xdf_chip_api st_lps22df_chip_api = {
 	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps22df, spi))
 	.pin_route_set = lps22df_stream_pin_route_set,
 	.fifo_configure = lps22df_stream_fifo_configure,
+	.drdy_latched_set = lps22df_stream_drdy_latched_set,
 #endif
 #if CONFIG_LPS2XDF_TRIGGER
 	.config_interrupt = lps22df_config_interrupt,

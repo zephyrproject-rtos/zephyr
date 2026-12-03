@@ -92,6 +92,7 @@
 #define LPS2XDF_FIFO_CTRL               0x14U
 #define LPS2XDF_FIFO_WTM                0x15U
 #define LPS2XDF_FIFO_STATUS1            0x25U
+#define LPS2XDF_STATUS                  0x27U
 #define LPS2XDF_FIFO_DATA_OUT_PRESS_XL   0x78U
 
 /** @} */

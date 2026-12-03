@@ -38,7 +38,7 @@ menuconfig LPS2XDF
 if LPS2XDF
 
 config LPS2XDF_STREAM
-	bool "FIFO watermark streaming"
+	bool "Data-ready and FIFO watermark streaming"
 	depends on SENSOR_ASYNC_API
 	depends on I2C_RTIO || SPI_RTIO
 	depends on $(dt_compat_on_bus,$(DT_COMPAT_ST_LPS22DF),i2c) || \
@@ -50,8 +50,9 @@ config LPS2XDF_STREAM
 		$(dt_compat_any_has_prop,$(DT_COMPAT_ST_LPS28DFW),drdy-gpios)
 	select LPS2XDF_TRIGGER
 	help
-	  Enable pressure FIFO streaming on watermark interrupts for
-	  LPS22DF and LPS28DFW over SPI or I2C.
+	  Enable pressure and temperature streaming on data-ready interrupts,
+	  or pressure FIFO streaming on watermark interrupts, for LPS22DF
+	  and LPS28DFW over SPI or I2C. The two modes are mutually exclusive.
 	  ILPS22QS and asynchronous I3C streaming are not supported.
 
 choice LPS2XDF_TRIGGER_MODE
