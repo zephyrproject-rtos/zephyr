@@ -188,7 +188,15 @@ struct net_l3_register {
 	 * NET_CONTINUE. If instead something is wrong with the packet (for
 	 * example, a multicast address that does not match the protocol type)
 	 * it must return NET_DROP so that the statistics can be updated
-	 * accordingly
+	 * accordingly.
+	 *
+	 * Several handlers can be registered for a protocol type. They are
+	 * called in no particular order until one returns NET_OK or NET_DROP,
+	 * so a handler returns NET_CONTINUE for a packet it has no use for.
+	 *
+	 * A packet that every handler returned NET_CONTINUE for is processed
+	 * further, by the packet sockets and the IP stack, and is not counted
+	 * as one of an unknown protocol.
 	 */
 	enum net_verdict (*handler)(struct net_if *iface,
 				    uint16_t ptype,
