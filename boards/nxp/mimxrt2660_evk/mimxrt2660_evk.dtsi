@@ -114,20 +114,17 @@
 };
 
 /*
- * W958D6NMYA 32 MB Xccela PSRAM on XSPI1, direct AHB window 0x80000000.
+ * W958D6NMYA 32 MB Xccela PSRAM on XSPI1, LLC window 0x88000000.
  * Initialized by boot ROM from the external memory configuration data block
  * (xip/); no Zephyr driver programs it.
  *
- * The LLC-cached alias 0x88000000 is deliberately not used: nothing in tree
- * manages LLC coherency, so a bus master other than the CPU -- eDMA, for one --
- * writes past the cache and the CPU reads stale data, and sys_cache_* only
- * reaches the L1 caches. Switch back to the alias once an LLC cache driver
- * exists to maintain it.
+ * CPU and DMA must use the same window for each buffer. The HAL preserves XSPI
+ * addresses, and sys_cache_* maintains the CPU's private L1 caches.
  */
 / {
-	psram: memory@80000000 {
+	psram: memory@88000000 {
 		compatible = "zephyr,memory-region";
-		reg = <0x80000000 DT_SIZE_M(32)>;
+		reg = <0x88000000 DT_SIZE_M(32)>;
 		device_type = "memory";
 		zephyr,memory-region = "PSRAM";
 		status = "disabled";
