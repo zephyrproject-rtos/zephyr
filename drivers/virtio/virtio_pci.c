@@ -57,9 +57,9 @@ struct virtio_pci_common_cfg {
 	uint16_t queue_msix_vector; /* read-write */
 	uint16_t queue_enable;      /* read-write */
 	uint16_t queue_notify_off;  /* read-only for driver */
-	uint64_t queue_desc;        /* read-write */
-	uint64_t queue_driver;      /* read-write */
-	uint64_t queue_device;      /* read-write */
+	uint32_t queue_desc[2];     /* read-write */
+	uint32_t queue_driver[2];   /* read-write */
+	uint32_t queue_device[2];   /* read-write */
 	uint16_t queue_notify_data; /* read-only for driver */
 	uint16_t queue_reset;       /* read-write */
 
@@ -232,10 +232,10 @@ static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx
  * except for 64 bit fields where 32 bit accesses have to be used, so we are using this
  * function to write 64 bit values to 64 bit fields
  */
-static void virtio_pci_write64(uint64_t val, uint64_t *dst)
+static void virtio_pci_write64(uint64_t val, volatile uint32_t *dst)
 {
-	((uint32_t *)dst)[0] = sys_cpu_to_le32((uint32_t)val);
-	((uint32_t *)dst)[1] = sys_cpu_to_le32((uint32_t)(val >> 32));
+	dst[0] = sys_cpu_to_le32((uint32_t)val);
+	dst[1] = sys_cpu_to_le32((uint32_t)(val >> 32U));
 }
 
 static int virtio_pci_set_virtqueue(
@@ -258,15 +258,9 @@ static int virtio_pci_set_virtqueue(
 		return -EINVAL;
 	}
 	data->common_cfg->queue_size = sys_cpu_to_le16(virtqueue->num);
-	virtio_pci_write64(
-		k_mem_phys_addr(virtqueue->desc), (void *)&data->common_cfg->queue_desc
-	);
-	virtio_pci_write64(
-		k_mem_phys_addr(virtqueue->avail), (void *)&data->common_cfg->queue_driver
-	);
-	virtio_pci_write64(
-		k_mem_phys_addr(virtqueue->used), (void *)&data->common_cfg->queue_device
-	);
+	virtio_pci_write64(k_mem_phys_addr(virtqueue->desc), data->common_cfg->queue_desc);
+	virtio_pci_write64(k_mem_phys_addr(virtqueue->avail), data->common_cfg->queue_driver);
+	virtio_pci_write64(k_mem_phys_addr(virtqueue->used), data->common_cfg->queue_device);
 	data->common_cfg->queue_msix_vector = sys_cpu_to_le16(VIRTIO_PCI_MSIX_NO_VECTOR);
 	data->common_cfg->queue_enable = sys_cpu_to_le16(1);
 
