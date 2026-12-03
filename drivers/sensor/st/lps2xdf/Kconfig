@@ -37,6 +37,23 @@ menuconfig LPS2XDF
 
 if LPS2XDF
 
+config LPS2XDF_STREAM
+	bool "FIFO watermark streaming"
+	depends on SENSOR_ASYNC_API
+	depends on I2C_RTIO || SPI_RTIO
+	depends on $(dt_compat_on_bus,$(DT_COMPAT_ST_LPS22DF),i2c) || \
+		$(dt_compat_on_bus,$(DT_COMPAT_ST_LPS22DF),spi) || \
+		$(dt_compat_on_bus,$(DT_COMPAT_ST_LPS28DFW),i2c)
+	depends on GPIO
+	depends on !LPS2XDF_TRIGGER_NONE
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_ST_LPS22DF),drdy-gpios) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_ST_LPS28DFW),drdy-gpios)
+	select LPS2XDF_TRIGGER
+	help
+	  Enable pressure FIFO streaming on watermark interrupts for
+	  LPS22DF and LPS28DFW over SPI or I2C.
+	  ILPS22QS and asynchronous I3C streaming are not supported.
+
 choice LPS2XDF_TRIGGER_MODE
 	prompt "Trigger mode"
 	default LPS2XDF_TRIGGER_GLOBAL_THREAD

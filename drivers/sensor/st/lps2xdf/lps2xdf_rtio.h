@@ -18,6 +18,9 @@ static inline uint8_t lps2xdf_bus_reg(rtio_bus_type bus, uint8_t addr)
 
 #define LPS2XDF_SAMPLE_PRESS BIT(0)
 #define LPS2XDF_SAMPLE_TEMP BIT(1)
+#define LPS2XDF_SAMPLE_FIFO BIT(7)
+#define LPS2XDF_FIFO_CAPACITY 128
+#define LPS2XDF_FIFO_READ_BATCH 8
 
 /*
  * Raw output bytes retain the sensor's little-endian representation.
@@ -33,7 +36,47 @@ struct lps2xdf_encoded_sample {
 enum lps2xdf_request_state {
 	LPS2XDF_REQUEST_IDLE,
 	LPS2XDF_REQUEST_POLLING,
+	LPS2XDF_REQUEST_STREAMING,
 };
+
+#ifdef CONFIG_LPS2XDF_STREAM
+/* Preserve the polling prefix so the decoder can identify either format. */
+struct lps2xdf_encoded_fifo {
+	struct lps2xdf_encoded_sample sample;
+	uint64_t period_ns;
+	uint16_t count;
+} __packed;
+
+/*
+ * Pending operations for FIFO watermark acquisition.
+ * IDLE means no operation is scheduled, not that the stream has stopped.
+ */
+enum lps2xdf_stream_action {
+	LPS2XDF_STREAM_IDLE,
+	LPS2XDF_STREAM_STATUS,
+	LPS2XDF_STREAM_DATA,
+	LPS2XDF_STREAM_COMPLETE,
+};
+
+struct lps2xdf_stream {
+	const struct device *dev;
+	struct rtio_iodev_sqe *request;
+	/* Current multishot iteration, including waiting for the watermark. */
+	bool request_pending;
+	atomic_t active;
+	bool driving;
+	bool nop_hold;
+	enum lps2xdf_stream_action action;
+	enum sensor_stream_data_opt opt;
+	uint8_t status[2];
+	/* Separate receive storage for each read in a FIFO DROP batch. */
+	uint8_t fifo_discard[LPS2XDF_FIFO_READ_BATCH][3];
+	uint16_t count;
+	uint16_t read_count;
+	uint8_t *buffer;
+	int result;
+};
+#endif
 
 /*
  * Per-device RTIO acquisition state shared by submission and completion paths.
@@ -52,11 +95,25 @@ struct lps2xdf_async {
 	 * transfer is pending after the submission helper has returned.
 	 */
 	atomic_t request_state;
+
+#ifdef CONFIG_LPS2XDF_STREAM
+	/* Protect streaming runner and request state, not polling request reservation. */
+	struct k_spinlock lock;
+
+	/* FIFO streaming configuration and asynchronous acquisition state. */
+	struct lps2xdf_stream stream;
+#endif
 };
 
 int lps2xdf_async_init(const struct device *dev);
 void lps2xdf_submit(const struct device *dev, struct rtio_iodev_sqe *request);
 int lps2xdf_get_decoder(const struct device *dev,
 			const struct sensor_decoder_api **decoder);
+
+#ifdef CONFIG_LPS2XDF_STREAM
+void lps2xdf_submit_stream(const struct device *dev,
+			   struct rtio_iodev_sqe *request);
+void lps2xdf_stream_irq(const struct device *dev);
+#endif
 
 #endif /* ZEPHYR_DRIVERS_SENSOR_LPS2XDF_RTIO_H_ */

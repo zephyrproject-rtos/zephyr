@@ -70,6 +70,11 @@ static int lps2xdf_odr_set(const struct device *dev, uint16_t freq)
 static int lps2xdf_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+#ifdef CONFIG_LPS2XDF_STREAM
+	if (atomic_get(&((struct lps2xdf_data *)dev->data)->async.stream.active)) {
+		return -EBUSY;
+	}
+#endif
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() not supported on this channel.");
 		return -ENOTSUP;
@@ -142,6 +147,12 @@ static int lps2xdf_sample_fetch(const struct device *dev, enum sensor_channel ch
 	const struct lps2xdf_config *const cfg = dev->config;
 	const struct lps2xdf_chip_api *chip_api = cfg->chip_api;
 
+#ifdef CONFIG_LPS2XDF_STREAM
+	if (atomic_get(&((struct lps2xdf_data *)dev->data)->async.stream.active)) {
+		return -EBUSY;
+	}
+#endif
+
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_PRESS || chan == SENSOR_CHAN_ALL);
 
 	return chip_api->sample_fetch(dev, chan);
@@ -165,6 +176,12 @@ static int lps2xdf_pm_control(const struct device *dev, enum pm_device_action ac
 	const struct lps2xdf_config *const cfg = dev->config;
 	const struct lps2xdf_chip_api *chip_api = cfg->chip_api;
 	struct lps2xdf_data *data = dev->data;
+
+#ifdef CONFIG_LPS2XDF_STREAM
+	if (atomic_get(&data->async.stream.active)) {
+		return -EBUSY;
+	}
+#endif
 
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
@@ -208,6 +225,9 @@ static int lps2xdf_init(const struct device *dev)
 #endif /* CONFIG_LPS2XDF_TRIGGER */
 
 #define LPS2XDF_CONFIG_COMMON(inst, name)                                      \
+	IF_ENABLED(CONFIG_LPS2XDF_STREAM,                                      \
+		   (.fifo_watermark =                                          \
+			DT_INST_PROP_OR(inst, fifo_watermark, 32),))             \
 	.odr = DT_INST_PROP(inst, odr),                                        \
 	.lpf = DT_INST_PROP(inst, lpf),                                        \
 	.avg = DT_INST_PROP(inst, avg),                                        \
@@ -221,15 +241,26 @@ static int lps2xdf_init(const struct device *dev)
 			       SPI_MODE_CPOL | SPI_MODE_CPHA)
 
 #ifdef CONFIG_SENSOR_ASYNC_API
+#ifdef CONFIG_LPS2XDF_STREAM
+/* Eight FIFO chunks plus callback, with one preceding callback still live. */
+#define LPS2XDF_RTIO_SQ_SIZE 18
+#define LPS2XDF_RTIO_CQ_SIZE 16
+#else
+#define LPS2XDF_RTIO_SQ_SIZE 6
+#define LPS2XDF_RTIO_CQ_SIZE 4
+#endif
+
 #define LPS2XDF_RTIO_SPI_DEFINE(inst, name)                                  \
 	SPI_DT_IODEV_DEFINE(lps2xdf_iodev_##name##_##inst,                   \
 			   DT_DRV_INST(inst), LPS2XDF_SPI_OPERATION);       \
-	RTIO_DEFINE(lps2xdf_rtio_##name##_##inst, 6, 4);
+	RTIO_DEFINE(lps2xdf_rtio_##name##_##inst,                             \
+		    LPS2XDF_RTIO_SQ_SIZE, LPS2XDF_RTIO_CQ_SIZE);
 
 #define LPS2XDF_RTIO_I2C_DEFINE(inst, name)                                  \
 	I2C_DT_IODEV_DEFINE(lps2xdf_iodev_##name##_##inst,                   \
 			   DT_DRV_INST(inst));                             \
-	RTIO_DEFINE(lps2xdf_rtio_##name##_##inst, 6, 4);
+	RTIO_DEFINE(lps2xdf_rtio_##name##_##inst,                             \
+		    LPS2XDF_RTIO_SQ_SIZE, LPS2XDF_RTIO_CQ_SIZE);
 
 #define LPS2XDF_RTIO_DEFINE(inst, name)                                      \
 	COND_CODE_1(DT_INST_ON_BUS(inst, spi),                              \

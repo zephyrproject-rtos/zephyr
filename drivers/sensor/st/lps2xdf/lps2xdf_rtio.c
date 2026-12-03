@@ -194,6 +194,17 @@ void lps2xdf_submit(const struct device *dev, struct rtio_iodev_sqe *request)
 	struct lps2xdf_data *data = dev->data;
 	struct lps2xdf_async *a = &data->async;
 
+#ifdef CONFIG_LPS2XDF_STREAM
+	if (read_cfg->is_streaming) {
+		lps2xdf_submit_stream(dev, request);
+		return;
+	}
+	if (atomic_get(&a->stream.active)) {
+		rtio_iodev_sqe_err(request, -EBUSY);
+		return;
+	}
+#endif
+
 	if (read_cfg->is_streaming ||
 	    (request->sqe.flags & RTIO_SQE_MULTISHOT) != 0 ||
 	    cfg->rtio_ctx == NULL || cfg->iodev == NULL) {
@@ -230,6 +241,9 @@ int lps2xdf_async_init(const struct device *dev)
 
 	atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
 	atomic_clear(&a->submit_busy);
+#ifdef CONFIG_LPS2XDF_STREAM
+	a->stream.dev = dev;
+#endif
 
 	return 0;
 }

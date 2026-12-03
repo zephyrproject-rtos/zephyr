@@ -62,6 +62,18 @@ static int lps2xdf_decoder_frame_count(const uint8_t *buffer,
 	}
 
 	memcpy(&sample, buffer, sizeof(sample));
+#ifdef CONFIG_LPS2XDF_STREAM
+	if ((sample.channels & LPS2XDF_SAMPLE_FIFO) != 0) {
+		struct lps2xdf_encoded_fifo fifo;
+
+		memcpy(&fifo, buffer, sizeof(fifo));
+		if (fifo.count > LPS2XDF_FIFO_CAPACITY || sample.fs > 1) {
+			return -EINVAL;
+		}
+		*count = chan.chan_type == SENSOR_CHAN_PRESS ? fifo.count : 0;
+		return 0;
+	}
+#endif
 	if (sample.fs > 1 ||
 	    (sample.channels & ~(LPS2XDF_SAMPLE_PRESS | LPS2XDF_SAMPLE_TEMP)) != 0) {
 		return -EINVAL;
@@ -88,6 +100,56 @@ static int lps2xdf_decoder_size_info(struct sensor_chan_spec chan,
 	return 0;
 }
 
+#ifdef CONFIG_LPS2XDF_STREAM
+static int lps2xdf_decode_fifo(const uint8_t *buffer,
+			       struct sensor_chan_spec chan, uint32_t *fit,
+			       uint16_t max_count, void *data_out)
+{
+	struct lps2xdf_encoded_fifo fifo;
+	struct sensor_q31_data *out = data_out;
+	uint16_t decoded = 0;
+	uint64_t history;
+
+	memcpy(&fifo, buffer, sizeof(fifo));
+	if (chan.chan_type != SENSOR_CHAN_PRESS || fifo.count == 0) {
+		return -ENODATA;
+	}
+	if (*fit >= fifo.count) {
+		return 0;
+	}
+	if (fifo.period_ns == 0 || fifo.period_ns > UINT32_MAX) {
+		return -EINVAL;
+	}
+
+	history = (uint64_t)(fifo.count - 1 - *fit) * fifo.period_ns;
+	if (history > fifo.sample.timestamp_ns) {
+		return -EINVAL;
+	}
+	out->header.base_timestamp_ns = fifo.sample.timestamp_ns - history;
+	out->shift = LPS2XDF_PRESS_Q31_SHIFT;
+
+	while (*fit < fifo.count && decoded < max_count) {
+		const uint8_t *raw_bytes = buffer + sizeof(fifo) + 3U * *fit;
+		uint64_t delta = (uint64_t)decoded * fifo.period_ns;
+		int32_t raw = (int32_t)sys_get_le24(raw_bytes);
+
+		if (delta > UINT32_MAX) {
+			break;
+		}
+		if ((raw & BIT(23)) != 0) {
+			raw -= INT32_C(16777216);
+		}
+		out->readings[decoded].pressure =
+			LPS2XDF_PRESS_TO_Q31(raw, fifo.sample.fs);
+		out->readings[decoded].timestamp_delta = (uint32_t)delta;
+		++decoded;
+		++*fit;
+	}
+	out->header.reading_count = decoded;
+	return decoded;
+}
+#endif
+
 static int lps2xdf_decoder_decode(const uint8_t *buffer,
 				 struct sensor_chan_spec chan,
 				 uint32_t *fit, uint16_t max_count, void *data_out)
@@ -105,6 +167,12 @@ static int lps2xdf_decoder_decode(const uint8_t *buffer,
 	if (ret != 0) {
 		return ret;
 	}
+#ifdef CONFIG_LPS2XDF_STREAM
+	if ((buffer[offsetof(struct lps2xdf_encoded_sample, channels)] &
+	     LPS2XDF_SAMPLE_FIFO) != 0) {
+		return lps2xdf_decode_fifo(buffer, chan, fit, max_count, data_out);
+	}
+#endif
 	if (count == 0) {
 		return -ENODATA;
 	}
@@ -142,10 +210,16 @@ static int lps2xdf_decoder_decode(const uint8_t *buffer,
 static bool lps2xdf_decoder_has_trigger(const uint8_t *buffer,
 				       enum sensor_trigger_type trigger)
 {
+#ifdef CONFIG_LPS2XDF_STREAM
+	return buffer != NULL && trigger == SENSOR_TRIG_FIFO_WATERMARK &&
+	       (buffer[offsetof(struct lps2xdf_encoded_sample, channels)] &
+		LPS2XDF_SAMPLE_FIFO) != 0;
+#else
 	ARG_UNUSED(buffer);
 	ARG_UNUSED(trigger);
 
 	return false;
+#endif
 }
 
 #define LPS2XDF_DECODER_INITIALIZER                                          \

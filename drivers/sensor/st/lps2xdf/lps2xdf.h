@@ -54,10 +54,23 @@ typedef int (*api_lps2xdf_trigger_set)(const struct device *dev,
 				       sensor_trigger_handler_t handler);
 #endif
 
+#ifdef CONFIG_LPS2XDF_STREAM
+enum lps2xdf_irq_route {
+	LPS2XDF_IRQ_ROUTE_NONE,
+	LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK,
+};
+#endif
+
 struct lps2xdf_chip_api {
 	api_lps2xdf_mode_set_odr_raw mode_set_odr_raw;
 	api_lps2xdf_sample_fetch sample_fetch;
 	api_lps2xdf_power_on power_on;
+#ifdef CONFIG_LPS2XDF_STREAM
+	int (*pin_route_set)(const struct device *dev,
+			     enum lps2xdf_irq_route route);
+	int (*fifo_configure)(const struct device *dev,
+			      uint8_t watermark, bool enable);
+#endif
 #ifdef CONFIG_LPS2XDF_TRIGGER
 	api_lps2xdf_config_interrupt config_interrupt;
 	api_lps2xdf_handle_interrupt handle_interrupt;
@@ -78,6 +91,9 @@ struct lps2xdf_config {
 	struct rtio *rtio_ctx;
 	struct rtio_iodev *iodev;
 	rtio_bus_type bus_type;
+#endif
+#ifdef CONFIG_LPS2XDF_STREAM
+	uint8_t fifo_watermark;
 #endif
 	stmdev_ctx_t ctx;
 	union {
