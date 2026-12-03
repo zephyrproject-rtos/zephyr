@@ -10,5 +10,9 @@ tests:
       - nrf52840dk/nrf52840
       - frdm_k64f
       - nucleo_c071rb
+    tags: dap
+  sample.dap.bulk.rpi_pico:
+    build_only: true
+    platform_allow:
       - rpi_debug_probe
     tags: dap
