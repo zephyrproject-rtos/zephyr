@@ -74,6 +74,8 @@ static volatile bool wake_up_by_poll = true;
  * @verifies ZEP-SRS-33-3
  * @verifies ZEP-SRS-33-4
  * @verifies ZEP-SRS-33-11
+ * @verifies ZEP-SRS-33-13
+ * @verifies ZEP-SRS-33-14
  */
 ZTEST_USER(poll_api_1cpu, test_poll_no_wait)
 {
@@ -472,6 +474,8 @@ void check_results(struct k_poll_event *events, uint32_t event_type, bool is_ava
  * @verifies ZEP-SRS-33-2
  * @verifies ZEP-SRS-33-4
  * @verifies ZEP-SRS-33-11
+ * @verifies ZEP-SRS-33-13
+ * @verifies ZEP-SRS-33-14
  */
 ZTEST(poll_api_1cpu, test_poll_wait)
 {
@@ -764,6 +768,15 @@ static void cancel_poll_waiter_thread(void *p1, void *p2, void *p3)
 	waiter->rc = k_poll(&waiter->event, 1, K_MSEC(CANCEL_POLL_TIMEOUT_MS));
 }
 
+/**
+ * @brief Test that a cancelled FIFO wait ends every poll wait on it
+ *
+ * @details Two threads poll the same FIFO for data; k_queue_cancel_wait()
+ * must end both waits with -EINTR and mark the events K_POLL_STATE_CANCELLED.
+ *
+ * @see k_queue_cancel_wait()
+ * @verifies ZEP-SRS-33-17
+ */
 ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
 {
 	k_fifo_init(&cancel_all_fifo);
@@ -808,6 +821,15 @@ static void cancel_work_poll_handler(struct k_work *work)
 	k_sem_give(&item->done);
 }
 
+/**
+ * @brief Test that a cancelled FIFO wait triggers every waiting work poll
+ *
+ * @details Triggered work items polling the same FIFO must all be submitted
+ * with a K_POLL_STATE_CANCELLED result when the wait is cancelled.
+ *
+ * @see k_queue_cancel_wait()
+ * @verifies ZEP-SRS-33-17
+ */
 ZTEST(poll_api, test_poll_cancel_submits_every_work_poll)
 {
 	int rc[ARRAY_SIZE(cancel_work_polls)];
@@ -1279,6 +1301,7 @@ static struct k_poll_signal lifecycle_signal;
  * @verifies ZEP-SRS-33-5
  * @verifies ZEP-SRS-33-6
  * @verifies ZEP-SRS-33-7
+ * @verifies ZEP-SRS-33-10
  */
 ZTEST(poll_api, test_poll_signal_raise)
 {
@@ -1335,6 +1358,7 @@ static struct k_poll_signal persist_signal;
  * after k_poll_signal_reset() does it return to the unsignaled state.
  *
  * @see k_poll_signal_raise(), k_poll_signal_check(), k_poll_signal_reset()
+ * @verifies ZEP-SRS-33-5
  * @verifies ZEP-SRS-33-8
  */
 ZTEST(poll_api, test_poll_signal_persist)

@@ -250,6 +250,8 @@ ZTEST(mheap_api, test_mheap_realloc)
  *
  * @see k_calloc()
  * @verifies ZEP-SRS-9-11
+ * @verifies ZEP-SRS-9-46
+ * @verifies ZEP-SRS-9-47
  */
 ZTEST(mheap_api, test_mheap_calloc)
 {

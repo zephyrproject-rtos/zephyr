@@ -196,6 +196,7 @@ static void status_stop(struct k_timer *timer)
  * @verifies ZEP-SRS-4-2
  * @verifies ZEP-SRS-4-5
  * @verifies ZEP-SRS-4-6
+ * @verifies ZEP-SRS-4-22
  */
 ZTEST_USER(timer_api, test_timer_duration_period)
 {
@@ -231,6 +232,7 @@ ZTEST_USER(timer_api, test_timer_duration_period)
  * @verifies ZEP-SRS-4-2
  * @verifies ZEP-SRS-4-3
  * @verifies ZEP-SRS-4-4
+ * @verifies ZEP-SRS-4-8
  */
 ZTEST(timer_api, test_timer_init_runtime)
 {
@@ -273,6 +275,7 @@ ZTEST(timer_api, test_timer_init_runtime)
  * @see k_busy_wait()
  *
  * @verifies ZEP-SRS-4-8
+ * @verifies ZEP-SRS-4-19
  */
 ZTEST_USER(timer_api, test_timer_restart)
 {
@@ -311,6 +314,7 @@ ZTEST_USER(timer_api, test_timer_restart)
  * @see k_uptime_get()
  * @see k_busy_wait()
  * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-21
  */
 ZTEST_USER(timer_api, test_timer_period_0)
 {
@@ -352,6 +356,7 @@ ZTEST_USER(timer_api, test_timer_period_0)
  * @see k_uptime_get()
  * @see k_busy_wait()
  * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-21
  */
 ZTEST_USER(timer_api, test_timer_period_k_forever)
 {
@@ -447,6 +452,7 @@ static void tick_sync(void)
  * @see k_uptime_get()
  * @see k_uptime_delta()
  * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-22
  */
 ZTEST_USER(timer_api, test_timer_periodicity)
 {
@@ -553,6 +559,7 @@ ZTEST_USER(timer_api, test_timer_status_get)
  * @see k_timer_stop()
  * @see k_busy_wait()
  * @verifies ZEP-SRS-4-7
+ * @verifies ZEP-SRS-4-8
  */
 ZTEST_USER(timer_api, test_timer_status_get_anytime)
 {
@@ -590,6 +597,7 @@ ZTEST_USER(timer_api, test_timer_status_get_anytime)
  * @see k_timer_status_sync()
  * @see k_timer_stop()
  * @verifies ZEP-SRS-4-9
+ * @verifies ZEP-SRS-4-25
  */
 ZTEST_USER(timer_api, test_timer_status_sync)
 {
@@ -634,6 +642,7 @@ ZTEST_USER(timer_api, test_timer_status_sync)
  * @see k_uptime_get()
  * @see k_busy_wait()
  * @verifies ZEP-SRS-4-1
+ * @verifies ZEP-SRS-4-19
  */
 ZTEST_USER(timer_api, test_timer_k_define)
 {

@@ -868,6 +868,7 @@ ZTEST(cpu_mask, test_cpu_mask_pin_persists_across_yield)
  * - The CPU mask is BIT(0) and the thread runs on CPU 0.
  *
  * @see CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
+ * @verifies ZEP-SRS-34-22
  */
 ZTEST(cpu_mask, test_cpu_mask_default_single_cpu)
 {

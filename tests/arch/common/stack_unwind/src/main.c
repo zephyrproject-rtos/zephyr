@@ -4,6 +4,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @defgroup arch_stack_unwind_tests Stack Unwinding
+ * @ingroup all_tests
+ *
+ * Triggers fatal errors from nested calls and lets the console harness
+ * check that the resulting backtrace names the functions on the call
+ * stack (see the suite's tests.yaml regular expressions).
+ *
+ * @verifies ZEP-SRS-19-10
+ * @{
+ * @}
+ */
+
 #include <stdio.h>
 #include <stdbool.h>
 

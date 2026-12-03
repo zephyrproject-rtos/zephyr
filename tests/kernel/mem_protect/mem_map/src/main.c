@@ -399,6 +399,7 @@ ZTEST(mem_map, test_k_mem_map_phys_bare_unmap_reclaim_addr)
  * @see k_mem_map()
  * @see k_mem_unmap()
  * @verifies ZEP-SRS-36-4
+ * @verifies ZEP-SRS-36-16
  */
 ZTEST(mem_map_api, test_k_mem_map_unmap)
 {

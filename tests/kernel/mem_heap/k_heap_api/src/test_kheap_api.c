@@ -152,6 +152,7 @@ volatile uint32_t heap_guard1;
  * @see k_heap_alloc()
  * @verifies ZEP-SRS-9-3
  * @verifies ZEP-SRS-9-5
+ * @verifies ZEP-SRS-9-50
  */
 ZTEST(k_heap_api, test_k_heap_min_size)
 {
@@ -192,6 +193,7 @@ ZTEST(k_heap_api, test_k_heap_min_size)
  * @see k_heap_alloc, k_heap_free()
  * @verifies ZEP-SRS-9-5
  * @verifies ZEP-SRS-9-10
+ * @verifies ZEP-SRS-9-51
  */
 ZTEST(k_heap_api, test_k_heap_free)
 {
@@ -245,6 +247,7 @@ ZTEST(k_heap_api, test_kheap_alloc_in_isr_nowait)
  * @see k_heap_free()
  * @verifies ZEP-SRS-9-5
  * @verifies ZEP-SRS-9-7
+ * @verifies ZEP-SRS-9-48
  */
 ZTEST(k_heap_api, test_k_heap_alloc_pending)
 {
@@ -366,6 +369,8 @@ ZTEST(k_heap_api, test_k_heap_alloc_pending_deadline)
  * @see k_heap_calloc(), k_heap_free()
  * @verifies ZEP-SRS-9-5
  * @verifies ZEP-SRS-9-10
+ * @verifies ZEP-SRS-9-46
+ * @verifies ZEP-SRS-9-47
  */
 ZTEST(k_heap_api, test_k_heap_calloc)
 {
@@ -495,6 +500,7 @@ ZTEST(k_heap_api, test_k_heap_realloc_null)
  * @see k_heap_realloc()
  * @verifies ZEP-SRS-9-9
  * @verifies ZEP-SRS-9-10
+ * @verifies ZEP-SRS-9-52
  */
 ZTEST(k_heap_api, test_k_heap_realloc_zero)
 {
@@ -544,6 +550,9 @@ ZTEST(k_heap_api, test_k_heap_realloc_zero_timeout)
  * @ingroup k_heap_api_tests
  *
  * @see k_heap_realloc()
+ *
+ * @verifies ZEP-SRS-9-48
+ * @verifies ZEP-SRS-9-52
  */
 ZTEST(k_heap_api, test_k_heap_realloc_zero_wakes_waiter)
 {
@@ -574,6 +583,8 @@ ZTEST(k_heap_api, test_k_heap_realloc_zero_wakes_waiter)
  * @ingroup k_heap_api_tests
  *
  * @see k_heap_realloc()
+ *
+ * @verifies ZEP-SRS-9-48
  */
 ZTEST(k_heap_api, test_k_heap_realloc_shrink_wakes_waiter)
 {
@@ -603,6 +614,8 @@ ZTEST(k_heap_api, test_k_heap_realloc_shrink_wakes_waiter)
  * joins the free block before it, which is then large enough for the waiter.
  *
  * @see k_heap_realloc()
+ *
+ * @verifies ZEP-SRS-9-48
  */
 ZTEST(k_heap_api, test_k_heap_realloc_move_wakes_waiter)
 {

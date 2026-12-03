@@ -671,6 +671,8 @@ ZTEST(mbox_api, test_mbox_async_put_get_buffer)
  * @see k_mbox_get()
  * @verifies ZEP-SRS-25-7
  * @verifies ZEP-SRS-25-10
+ * @verifies ZEP-SRS-25-25
+ * @verifies ZEP-SRS-25-26
  */
 ZTEST(mbox_api, test_mbox_async_put_get_block)
 {
@@ -697,6 +699,8 @@ ZTEST(mbox_api, test_mbox_async_put_get_block)
  * @see k_mbox_get()
  * @verifies ZEP-SRS-25-4
  * @verifies ZEP-SRS-25-13
+ * @verifies ZEP-SRS-25-18
+ * @verifies ZEP-SRS-25-19
  */
 ZTEST(mbox_api, test_mbox_target_source_thread_buffer)
 {
@@ -721,6 +725,8 @@ ZTEST(mbox_api, test_mbox_target_source_thread_buffer)
  * @see k_mbox_get()
  * @verifies ZEP-SRS-25-13
  * @verifies ZEP-SRS-25-17
+ * @verifies ZEP-SRS-25-19
+ * @verifies ZEP-SRS-25-24
  */
 ZTEST(mbox_api, test_mbox_incorrect_receiver_tid)
 {
@@ -744,6 +750,8 @@ ZTEST(mbox_api, test_mbox_incorrect_receiver_tid)
  * @see k_mbox_put()
  * @verifies ZEP-SRS-25-13
  * @verifies ZEP-SRS-25-17
+ * @verifies ZEP-SRS-25-18
+ * @verifies ZEP-SRS-25-23
  */
 ZTEST(mbox_api, test_mbox_incorrect_transmit_tid)
 {
@@ -847,6 +855,7 @@ ZTEST(mbox_api, test_mbox_put_timeout)
  * @verifies ZEP-SRS-25-6
  * @verifies ZEP-SRS-25-13
  * @verifies ZEP-SRS-25-17
+ * @verifies ZEP-SRS-25-20
  */
 ZTEST(mbox_api, test_mbox_msg_tid_mismatch)
 {
@@ -924,6 +933,7 @@ ZTEST(mbox_api, test_mbox_async_put_to_waiting_get)
  * @see k_mbox_get()
  * @verifies ZEP-SRS-25-13
  * @verifies ZEP-SRS-25-17
+ * @verifies ZEP-SRS-25-20
  */
 ZTEST(mbox_api, test_mbox_get_waiting_put_incorrect_tid)
 {
@@ -977,6 +987,7 @@ ZTEST(mbox_api, test_mbox_async_multiple_put)
  * @verifies ZEP-SRS-25-9
  * @verifies ZEP-SRS-25-11
  * @verifies ZEP-SRS-25-14
+ * @verifies ZEP-SRS-25-20
  */
 ZTEST(mbox_api, test_mbox_multiple_waiting_get)
 {

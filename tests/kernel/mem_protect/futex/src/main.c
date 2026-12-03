@@ -566,6 +566,7 @@ ZTEST(futex, test_futex_multiple_threads_wait_wake)
  *
  * @see k_futex_wake()
  * @see k_futex_wait()
+ * @verifies ZEP-SRS-37-2
  */
 ZTEST(futex, test_futex_multiple_threads_wait_wake_one_priority)
 {

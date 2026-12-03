@@ -4,6 +4,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @defgroup debug_coredump_tests Core Dump
+ * @ingroup all_tests
+ *
+ * Crashes a thread and lets the console harness check that a core dump
+ * with the architecture-specific processor state is emitted (see the
+ * suite's tests.yaml regular expressions).
+ *
+ * @verifies ZEP-SRS-19-11
+ * @{
+ * @}
+ */
+
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/debug/coredump.h>

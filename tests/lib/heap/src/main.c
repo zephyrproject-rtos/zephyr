@@ -171,6 +171,7 @@ static void log_result(size_t sz, struct z_heap_stress_result *r)
  * @ingroup lib_heap_tests
  * @see sys_heap_usable_size()
  * @verifies ZEP-SRS-9-22
+ * @verifies ZEP-SRS-9-50
  */
 ZTEST(lib_heap, test_small_heap)
 {
@@ -229,6 +230,7 @@ ZTEST(lib_heap, test_fragmentation)
  * @ingroup lib_heap_tests
  * @see sys_heap_usable_size()
  * @verifies ZEP-SRS-9-22
+ * @verifies ZEP-SRS-9-50
  */
 ZTEST(lib_heap, test_big_heap)
 {
