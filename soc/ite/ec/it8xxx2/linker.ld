@@ -162,14 +162,10 @@ SECTIONS
 		KEEP(*(".openocd_debug.*"))
 
 		__text_region_start = .;
-#ifndef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(.text)
-		*(".text.*")
-#endif
-
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
 		*(EXCLUDE_FILE (
-#endif
+			*libclang_rt.builtins*.a:save.*
+			*libclang_rt.builtins*.a:restore.*
+			*libgcc.a:save-restore.*
 #ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
 			*libarch__riscv__core.a:*
 #endif
@@ -182,15 +178,14 @@ SECTIONS
 #ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
 			*libzephyr.a:*
 #endif
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
 		)
 			.text
 		)
-#endif
 
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
 		*(EXCLUDE_FILE (
-#endif
+			*libclang_rt.builtins*.a:save.*
+			*libclang_rt.builtins*.a:restore.*
+			*libgcc.a:save-restore.*
 #ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
 			*libarch__riscv__core.a:*
 #endif
@@ -203,11 +198,9 @@ SECTIONS
 #ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
 			*libzephyr.a:*
 #endif
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
 		)
 			.text.*
 		)
-#endif
 		*(.gnu.linkonce.t.*)
 #include <zephyr/linker/kobject-text.ld>
 
@@ -226,6 +219,12 @@ SECTIONS
 		/* Specially-tagged functions in SoC sources */
 		KEEP(*(.__ram_code))
 		*(.__ram_code.*)
+		/* Keep RISC-V -msave-restore millicode in ILM so __soc_ram_code
+		 * (e.g. flash_ite_it8xxx2) never fetches from flash while SPI
+		 * flash is in follow/erase/write mode. */
+		*libclang_rt.builtins*.a:save.*(.text .text.*)
+		*libclang_rt.builtins*.a:restore.*(.text .text.*)
+		*libgcc.a:save-restore.*(.text .text.*)
 #ifdef CONFIG_SOC_IT8XXX2_EXCEPTIONS_IN_RAM
 		KEEP(*(".exception.entry.*"))
 		*(".exception.other.*")
