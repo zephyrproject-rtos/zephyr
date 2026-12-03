@@ -965,6 +965,13 @@ config ARCH_HAS_SEMIHOST
 	  implementation (arch/*/core/semihost.c). It is a prerequisite for
 	  CONFIG_SEMIHOST.
 
+config ARCH_HAS_LLEXT_VENEERS
+	bool
+	help
+	  This option is selected by architectures whose arch_elf_relocate()
+	  can redirect out-of-range branches through veneer stubs. It is a
+	  prerequisite for CONFIG_LLEXT_VENEERS.
+
 config ARCH_HAS_ISR_TABLES_LOCAL_DECLARATION
 	bool
 	help
