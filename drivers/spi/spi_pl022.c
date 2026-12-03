@@ -317,7 +317,7 @@ static inline uint32_t spi_pl022_calc_prescale(const uint32_t pclk, const uint32
 
 	/* prescale only can take even number */
 	for (prescale = CPSDVR_MIN; prescale < CPSDVR_MAX; prescale += 2) {
-		if ((uint64_t)pclk <= (uint64_t)prescale * (SCR_MAX + 1) * baud){
+		if ((uint64_t)pclk <= (uint64_t)prescale * (SCR_MAX + 1) * baud) {
 			break;
 		}
 	}
