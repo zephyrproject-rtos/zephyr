@@ -5,23 +5,23 @@
  */
 
 #include <cmsis_core.h>
-#include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/hwinfo.h>
-#include <zephyr/drivers/syscon.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/poweroff.h>
+#include <zephyr/sys/sys_io.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
 #include <soc_sysctl.h>
 
-static const struct device *const sysctl_dev = DEVICE_DT_GET(DT_NODELABEL(sysctl));
+#define MSPM_SYSCTL_ADDR DT_REG_ADDR(DT_NODELABEL(sysctl))
 
 void z_sys_poweroff(void)
 {
-	syscon_write_reg(sysctl_dev, SYSCTL_PMODECFG_OFFSET, SYSCTL_PMODECFG_DSLEEP_VAL_SHUTDOWN);
+	sys_write32(SYSCTL_PMODECFG_DSLEEP_VAL_SHUTDOWN, MSPM_SYSCTL_ADDR + SYSCTL_PMODECFG_OFFSET);
 	SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
 
 	/* A pending tick interrupt would make WFI return, so stop the system timer first */
@@ -46,9 +46,9 @@ static int ti_mspm0_poweroff_init(void)
 
 	if (rst_cause == RESET_LOW_POWER_WAKE) {
 		/* Release the IO state that was latched on SHUTDOWN entry */
-		return syscon_write_reg(sysctl_dev, SYSCTL_SHDNIOREL_OFFSET,
-					FIELD_PREP(SYSCTL_SHDNIOREL_KEY, SYSCTL_SHDNIOREL_KEY_VAL) |
-						SYSCTL_SHDNIOREL_RELEASE);
+		sys_write32(FIELD_PREP(SYSCTL_SHDNIOREL_KEY, SYSCTL_SHDNIOREL_KEY_VAL) |
+				    SYSCTL_SHDNIOREL_RELEASE,
+			    MSPM_SYSCTL_ADDR + SYSCTL_SHDNIOREL_OFFSET);
 	}
 
 	return 0;
