@@ -133,8 +133,16 @@ _id_ok:
 	 * thinking it is possibly running in user mode.
 	 */
 #ifdef CONFIG_THREAD_LOCAL_STORAGE
+	/* THREADPTR can be written by user code. Run the kernel with
+	 * the TLS pointer of the thread instead, ODD_REG_RESTORE puts
+	 * back the user value on exit.
+	 */
+	rsr a3, ZSR_CPU
+	l32i a3, a3, ___cpu_t_current_OFFSET
+	l32i a3, a3, ___thread_t_tls_OFFSET
+	wur.THREADPTR a3
+
 	movi a0, is_user_mode@tpoff
-	rur.THREADPTR a3
 	add a0, a3, a0
 
 	movi a3, 0
@@ -210,17 +218,19 @@ _syscall_returned:
 
 	call0 xtensa_restore_high_regs
 
-	ODD_REG_RESTORE a3, a1
-
 #if XCHAL_HAVE_THREADPTR
 #ifdef CONFIG_THREAD_LOCAL_STORAGE
-	l32i a3, a1, ___xtensa_irq_bsa_t_threadptr_OFFSET
+	rsr a3, ZSR_CPU
+	l32i a3, a3, ___cpu_t_current_OFFSET
+	l32i a3, a3, ___thread_t_tls_OFFSET
 	movi a0, is_user_mode@tpoff
 	add a0, a3, a0
 	movi a3, 1
 	s32i a3, a0, 0
 #endif
 #endif /* XCHAL_HAVE_THREADPTR */
+
+	ODD_REG_RESTORE a3, a1
 
 	l32i a3, a1, ___xtensa_irq_bsa_t_ps_OFFSET
 	wsr.ZSR_EPS a3
