@@ -209,6 +209,9 @@ static __ramfunc void flash_bflb_nxip_message_set(struct flash_bflb_bank_data *d
 					enum flash_bflb_nxip_message_id id,
 					uint32_t arg1, uint32_t arg2, uint32_t arg3)
 {
+	if (data->nxip_message != 0) {
+		return;
+	}
 	data->nxip_message = id >= NXIP_MSG_MAX ? NXIP_MSG_MAX - 1 : id;
 	data->nxip_message_args[0] = arg1;
 	data->nxip_message_args[1] = arg2;
