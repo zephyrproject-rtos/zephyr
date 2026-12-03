@@ -233,6 +233,13 @@ void k_obj_core_evict_range(const void *addr, size_t len)
 }
 
 #ifdef CONFIG_OBJ_CORE_EVICT_ON_FREE
+/**
+ * Unregister the registered kernel objects located in memory released to a
+ * kernel heap, so that a walk never reports an object whose storage was
+ * freed.
+ *
+ * @satisfies ZEP-SRS-9-45
+ */
 void sys_heap_release_hook(void *mem, size_t bytes)
 {
 	/* The registry is kernel data; user mode releases never hold

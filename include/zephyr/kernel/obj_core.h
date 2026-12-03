@@ -17,8 +17,6 @@
  * @defgroup obj_core_apis Object Core APIs
  * @ingroup kernel_apis
  * @{
- *
- * @satisfies ZEP-SRS-35-9
  */
 
 /**
@@ -95,6 +93,8 @@ struct k_obj_core;
  * at boot, those initialized with z_obj_type_init() as they are initialized.
  * Tools may use it as an entry point to identify all object types and the
  * object cores registered with them.
+ *
+ * @satisfies ZEP-SRS-35-27
  */
 extern sys_slist_t z_obj_type_list;
 
@@ -300,6 +300,8 @@ struct k_obj_core {
  * @param off Offset of object core within the structure
  *
  * @return Pointer to initialized object type
+ *
+ * @satisfies ZEP-SRS-35-27
  */
 struct k_obj_type *z_obj_type_init(struct k_obj_type *type,
 				   uint32_t id, size_t off);
@@ -410,15 +412,19 @@ void k_obj_core_init(struct k_obj_core *obj_core, struct k_obj_type *type);
  * interrupt stack is not registered and the type's @a skipped count is
  * incremented. The registry holds no reference inside the object, so an
  * object may be discarded without unregistering it; the stale entry is
- * dropped when its storage is reused or when the registry is full. When the
- * registry is full the object is not registered and the type's @a dropped
- * count is incremented.
+ * dropped when its storage is reused or when the registry is full. The
+ * registry holds at most @kconfig{CONFIG_OBJ_CORE_MAX_DYNAMIC_OBJECTS}
+ * objects; when it is full the object is not registered and the type's
+ * @a dropped count is incremented.
  *
  * @param obj_core Pointer to the kernel object
  *
  * @satisfies ZEP-SRS-35-8
  * @satisfies ZEP-SRS-35-10
  * @satisfies ZEP-SRS-35-11
+ * @satisfies ZEP-SRS-35-24
+ * @satisfies ZEP-SRS-35-25
+ * @satisfies ZEP-SRS-35-26
  */
 void k_obj_core_link(struct k_obj_core *obj_core);
 
@@ -460,7 +466,6 @@ void k_obj_core_unlink(struct k_obj_core *obj_core);
  * @param len Size of the released memory in bytes
  *
  * @satisfies ZEP-SRS-35-12
- * @satisfies ZEP-SRS-35-13
  */
 void k_obj_core_evict_range(const void *addr, size_t len);
 
