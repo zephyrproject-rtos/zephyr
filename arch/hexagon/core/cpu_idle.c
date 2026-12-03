@@ -8,6 +8,7 @@
 #include <zephyr/arch/hexagon/arch.h>
 #include <hexagon_vm.h>
 
+#ifndef CONFIG_ARCH_HAS_CUSTOM_CPU_IDLE
 /*
  * Simple idle -- wait for an interrupt, then re-enable guest interrupts.
  *
@@ -25,7 +26,9 @@ void arch_cpu_idle(void)
 	hexagon_vm_wait();
 	hexagon_vm_setie(VM_INT_ENABLE);
 }
+#endif /* CONFIG_ARCH_HAS_CUSTOM_CPU_IDLE */
 
+#ifndef CONFIG_ARCH_HAS_CUSTOM_CPU_ATOMIC_IDLE
 /*
  * Atomic idle -- re-enable interrupts and enter low-power state
  * atomically to avoid a race between the enable and the wait.
@@ -46,3 +49,4 @@ void arch_cpu_atomic_idle(unsigned int key)
 	hexagon_vm_wait();
 	hexagon_vm_setie(key);
 }
+#endif /* CONFIG_ARCH_HAS_CUSTOM_CPU_ATOMIC_IDLE */
