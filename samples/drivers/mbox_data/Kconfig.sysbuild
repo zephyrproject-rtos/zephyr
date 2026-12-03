@@ -26,5 +26,6 @@ string
 	default "kit_t2g_c2d6m_lite/cyt4dnjbzs/m7_0" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "kit_t2g_c2d6m_lite/cyt4dnjbzs/m0p"
 	default "kit_t2g_c2d6m_lite/cyt4dnjbzs/m7_1" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "kit_t2g_c2d6m_lite/cyt4dnjbzs/m7_0"
 	default "kit_t2g_c2d6m_lite/cyt4dnjbzs/m0p" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "kit_t2g_c2d6m_lite/cyt4dnjbzs/m7_1"
+	default "rpi_pico2/rp2350a/m33_1" if "$(BOARD)/$(BOARD_QUALIFIERS)" = "rpi_pico2/rp2350a/m33_0"
 	default "versalnet_rpu" if SOC_AMD_VERSALNET_RPU
 	default "versal2_rpu" if SOC_AMD_VERSAL2_RPU
