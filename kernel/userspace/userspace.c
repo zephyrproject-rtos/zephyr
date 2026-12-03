@@ -731,6 +731,8 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		}
 	}
 
+	int ret = 0;
+
 	/* This object has no more references. Some objects may have
 	 * dynamically allocated resources, require cleanup, or need to be
 	 * marked as uninitialized when all references are gone. What
@@ -743,13 +745,13 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		 * for its flags and buffer, so only clean up initialized ones.
 		 */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
-			(void)z_msgq_cleanup((struct k_msgq *)ko->name, locked);
+			ret = z_msgq_cleanup((struct k_msgq *)ko->name, locked);
 		}
 		break;
 	case K_OBJ_STACK:
 		/* Same as K_OBJ_MSGQ */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
-			(void)z_stack_cleanup((struct k_stack *)ko->name, locked);
+			ret = z_stack_cleanup((struct k_stack *)ko->name, locked);
 		}
 		break;
 	case K_OBJ_TIMER:
@@ -759,12 +761,23 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		 * explicitly here.
 		 */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
-			(void)z_timer_cleanup((struct k_timer *)ko->name, locked);
+			ret = z_timer_cleanup((struct k_timer *)ko->name, locked);
 		}
 		break;
 	default:
 		/* Nothing to do */
 		break;
+	}
+
+	if (ret != 0) {
+		/* The cleanup refused because a thread still waits on the
+		 * object. Freeing it now would leave that thread pointing
+		 * into freed memory, so keep it allocated and on the list.
+		 * No thread holds a permission on it any more. It is
+		 * freed by k_object_free(), or here again if a thread is
+		 * granted access and drops it once the object is idle.
+		 */
+		goto out;
 	}
 
 	sys_dlist_remove(&dyn->dobj_list);
