@@ -179,28 +179,6 @@ static bool ipv6_pe_prefix_already_exists(struct net_if_ipv6 *ipv6,
 	return false;
 }
 
-static int ipv6_pe_prefix_remove(struct net_if *iface,
-				 struct net_if_ipv6 *ipv6,
-				 const struct net_in6_addr *prefix)
-{
-	int count = 0;
-
-	ARRAY_FOR_EACH(ipv6->unicast, i) {
-		if (ipv6->unicast[i].is_used &&
-		    ipv6->unicast[i].address.family == NET_AF_INET6 &&
-		    ipv6->unicast[i].is_temporary &&
-		    net_ipv6_is_prefix(
-			    (uint8_t *)&ipv6->unicast[i].address.in6_addr,
-			    (uint8_t *)prefix, 64)) {
-			net_if_ipv6_addr_rm(iface,
-					    &ipv6->unicast[i].address.in6_addr);
-			count++;
-		}
-	}
-
-	return count;
-}
-
 static void ipv6_pe_prefix_update_lifetimes(struct net_if *iface,
 					    struct net_if_ipv6 *ipv6,
 					    const struct net_in6_addr *prefix,
@@ -331,7 +309,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	struct net_if_addr *ifaddr;
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr addr;
-	int i, ret, dad_count = 1;
+	int ret, dad_count = 1;
 	uint32_t desync, regen;
 	int32_t lifetime;
 	bool valid = false;
@@ -358,16 +336,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	 * deprecated, then we do not try to add it again.
 	 */
 	if (ipv6_pe_prefix_already_exists(ipv6, prefix)) {
-		if (vlifetime == 0) {
-			i = ipv6_pe_prefix_remove(iface, ipv6, prefix);
-
-			NET_DBG("Removed %d addresses using prefix %s/64",
-				i, net_sprint_ipv6_addr(prefix));
-		} else {
-			ipv6_pe_prefix_update_lifetimes(iface, ipv6, prefix, vlifetime,
-							preferred_lifetime);
-		}
-
+		ipv6_pe_prefix_update_lifetimes(iface, ipv6, prefix, vlifetime, preferred_lifetime);
 		goto out;
 	}
 

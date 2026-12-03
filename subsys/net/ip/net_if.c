@@ -3350,6 +3350,25 @@ static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
 	k_mutex_unlock(&global_lock);
 }
 
+void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr *prefix,
+				uint8_t len)
+{
+	struct net_if_ipv6_prefix *ifprefix;
+
+	net_if_lock(iface);
+
+	/* Looked up with the lock held, so that the prefix cannot expire or
+	 * its slot be given to another prefix before it is timed out.
+	 */
+	ifprefix = net_if_ipv6_prefix_lookup(iface, prefix, len);
+	if (ifprefix != NULL) {
+		prefix_timer_remove(ifprefix);
+		prefix_lifetime_expired(ifprefix);
+	}
+
+	net_if_unlock(iface);
+}
+
 static void prefix_lifetime_timeout(struct k_work *work)
 {
 	uint32_t next_update = UINT32_MAX;
