@@ -111,6 +111,35 @@ ZTEST(power_states_1cpu, test_power_states)
 	assert_state_infos(cpu_states);
 }
 
+/**
+ * @brief Verify the set of defined system power states.
+ *
+ * @details
+ * The power management subsystem defines an active state, a runtime idle
+ * state, a suspend-to-idle state, a standby state, a suspend-to-RAM
+ * state, a suspend-to-disk state and a soft-off state. The test checks
+ * each state is defined, that the states are distinct, and that they are
+ * ordered from shallowest to deepest so policy comparisons hold.
+ *
+ * @ingroup power_tests
+ */
+ZTEST(power_states_1cpu, test_power_states_definition)
+{
+	static const enum pm_state all_states[] = {
+		PM_STATE_ACTIVE,   PM_STATE_RUNTIME_IDLE,   PM_STATE_SUSPEND_TO_IDLE,
+		PM_STATE_STANDBY,  PM_STATE_SUSPEND_TO_RAM, PM_STATE_SUSPEND_TO_DISK,
+		PM_STATE_SOFT_OFF,
+	};
+
+	zassert_equal(ARRAY_SIZE(all_states), PM_STATE_COUNT,
+		      "set of defined power states changed");
+
+	for (size_t i = 1; i < ARRAY_SIZE(all_states); i++) {
+		zassert_true(all_states[i - 1] < all_states[i],
+			     "states must be distinct and ordered by depth");
+	}
+}
+
 ZTEST(power_states_1cpu, test_device_power_state_constraints)
 {
 	static const struct device *const dev =
