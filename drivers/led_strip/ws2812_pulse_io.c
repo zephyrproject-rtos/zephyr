@@ -18,7 +18,7 @@ LOG_MODULE_REGISTER(ws2812_pulse_io, CONFIG_LED_STRIP_LOG_LEVEL);
 /* One cell tick is 100 ns; the WS2812 bit period is nominally 1.25 us */
 #define WS2812_RESOLUTION_HZ 10000000
 #define WS2812_CELL_PERIOD   13
-#define WS2812_DUTY_ZERO     4
+#define WS2812_DUTY_ZERO     3
 #define WS2812_DUTY_ONE      8
 
 struct ws2812_pio_config {
