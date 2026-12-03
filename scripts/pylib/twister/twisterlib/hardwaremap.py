@@ -279,18 +279,18 @@ class HardwareMap:
         """Resolve relative hook script paths against the hardware map directory.
 
         Expands environment variables first, then resolves relative paths
-        that contain a directory separator.  Bare command names (no separator)
-        are left for PATH lookup.
+        that contain a directory separator ('/' or os.sep).  Bare command
+        names (no separator) are left for PATH lookup.
         """
         for hook_type, hook in hooks.items():
             if isinstance(hook, str):
                 script = os.path.expandvars(hook)
-                if not os.path.isabs(script) and os.sep in script:
+                if not os.path.isabs(script) and ('/' in script or os.sep in script):
                     script = str(hwmap_dir / script)
                 hooks[hook_type] = script
             elif isinstance(hook, dict) and 'script' in hook:
                 script = os.path.expandvars(hook['script'])
-                if not os.path.isabs(script) and os.sep in script:
+                if not os.path.isabs(script) and ('/' in script or os.sep in script):
                     script = str(hwmap_dir / script)
                 hook['script'] = script
 
@@ -326,6 +326,7 @@ class HardwareMap:
 
             if has_hooks:
                 hooks = dut['hooks']
+                self._resolve_hook_scripts(hooks, hwmap_dir)
             elif has_legacy:
                 hooks = self._prepare_hooks_from_scripts(
                     pre_script=pre_script,
@@ -335,8 +336,6 @@ class HardwareMap:
                 )
             else:
                 hooks = {}
-
-            self._resolve_hook_scripts(hooks, hwmap_dir)
 
             flash_timeout = dut.get('flash_timeout') or self.options.device_flash_timeout
 
