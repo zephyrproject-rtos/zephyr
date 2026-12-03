@@ -56,6 +56,7 @@ struct test_backend {
 	bool dlci_setup_script;
 	bool periodic_script;
 	bool modem_info_script;
+	bool multi_init_script;
 	bool default_pdp_context;
 	struct modem_cmux *cmux;
 	bool cmux_connecting;
@@ -99,6 +100,7 @@ K_MSGQ_DEFINE(line_msgq, sizeof(struct test_backend_line), 16, 4);
 		.dlci_setup_script = !DT_INST_PROP(inst, no_dlci_setup_script),                    \
 		.periodic_script = !DT_INST_PROP(inst, no_periodic_script),                        \
 		.modem_info_script = DT_INST_PROP(inst, modem_info_script),                        \
+		.multi_init_script = DT_INST_PROP(inst, multi_init_script),                        \
 		.default_pdp_context = DT_INST_PROP_OR(inst, zephyr_use_default_pdp_ctx, 0),       \
 		.uart_pipe = {.id = TEST_BACKEND_PIPE_UART},                                       \
 		.dlci1_pipe = {.id = TEST_BACKEND_PIPE_DLCI1},                                     \
@@ -315,6 +317,11 @@ bool test_backend_has_periodic_script(const struct device *modem)
 bool test_backend_has_modem_info_script(const struct device *modem)
 {
 	return test_backend_from_modem(modem)->modem_info_script;
+}
+
+bool test_backend_has_multi_init_script(const struct device *modem)
+{
+	return test_backend_from_modem(modem)->multi_init_script;
 }
 
 bool test_backend_uses_default_pdp_context(const struct device *modem)

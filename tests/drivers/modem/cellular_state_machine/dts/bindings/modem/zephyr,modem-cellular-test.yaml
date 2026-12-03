@@ -30,6 +30,12 @@ properties:
     type: boolean
     description: Omit the optional DLCI setup script
 
+  multi-init-script:
+    type: boolean
+    description: |
+      Run the init sequence as three per-instance scripts instead of the
+      common init script
+
   modem-info-script:
     type: boolean
     description: Query every modem info string as part of the init script
