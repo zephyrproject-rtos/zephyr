@@ -39,21 +39,22 @@ For more information about the i.MX RT266x SoC and this board, see the
 Memory Layout
 =============
 
-This board executes in place from external flash and uses external RAM:
+Code executes in place from the XSPI0 NOR flash. By default, ``zephyr,sram``
+selects the 32 MiB XSPI1 PSRAM through the last-level cache (LLC) at
+``0x88000000``. Clock initialization uses ITCM for code and DTCM for its
+temporary stack while the XSPI controllers are unavailable.
 
-- ``zephyr,flash`` is the 64 MB XSPI0 NOR flash; code runs in place from it.
-- ``zephyr,sram`` is the 32 MB XSPI1 PSRAM; ``.data``, ``.bss`` and the kernel
-  stacks and heap live there.
-- ITCM holds the clock bring-up window code, and a scratch stack in the DTCM
-  carries the window itself: reprogramming the PLLs requires parking both XSPI
-  controllers, so for as long as the window is open neither the code nor the
-  stack it runs on may be in external memory. Nothing else has to move, so an
-  application keeps the full PSRAM for its own stacks and heap and the TCMs stay
-  free for it to use.
+To use all 768 KiB of on-chip SRAM instead, set ``zephyr,sram = &sys_sram;``
+in the devicetree ``chosen`` node. Keep all three banks fully enabled and do
+not place objects in their individual linker sections. To use just one bank,
+select ``&sram0``, ``&sram1``, or ``&sram2`` instead.
 
-The boot ROM initializes both memories from the boot header before this image
-runs -- the flash configuration block for the NOR and the external memory
-configuration data for the PSRAM.
+For DMA buffers in PSRAM, use the same LLC-window address for both the CPU
+and DMA. The direct window at ``0x80000000`` reaches the same storage; it is
+not extra RAM. With :kconfig:option:`CONFIG_NOCACHE_MEMORY`, the nocache
+section follows the chosen RAM and bypasses the CPU's L1 cache. In PSRAM it
+remains cacheable in the LLC. Other cacheable DMA buffers still require L1
+cache maintenance.
 
 .. note::
    This SoC's boot ROM uses a container-based (AHAB) image format and does not
