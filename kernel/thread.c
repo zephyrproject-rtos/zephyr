@@ -795,7 +795,16 @@ static inline void init_thread_name(struct k_thread *thread, const char *name)
 #endif /* CONFIG_THREAD_NAME */
 }
 
-/* Set the thread's initial SMP CPU affinity mask. */
+/**
+ * Set the thread's initial SMP CPU affinity mask: pin-only affinity
+ * assigns new threads to the first CPU, default single-CPU assignment
+ * restricts new threads other than the idle threads to the first CPU,
+ * and otherwise a new thread may run on any CPU.
+ *
+ * @satisfies ZEP-SRS-34-21
+ * @satisfies ZEP-SRS-34-22
+ * @satisfies ZEP-SRS-34-24
+ */
 static inline void init_thread_cpu_mask(struct k_thread *thread, k_thread_entry_t entry)
 {
 #ifdef CONFIG_SCHED_CPU_MASK
