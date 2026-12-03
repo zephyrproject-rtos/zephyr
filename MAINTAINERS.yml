@@ -3690,7 +3690,6 @@ Infineon Platforms:
     - MerinMGeorge
     - ifx-rmcs
     - parthitce
-    - stites-infineon
     - amartsan
   files:
     - boards/cypress/
@@ -7411,7 +7410,6 @@ West:
     - lauracarlesso
     - MerinMGeorge
     - ifx-rmcs
-    - stites-infineon
   files:
     - modules/Kconfig.infineon
     - modules/hal_infineon/
