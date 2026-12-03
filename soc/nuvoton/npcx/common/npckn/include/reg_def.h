@@ -1317,9 +1317,11 @@ struct smb_reg {
 #define NPCX_SMBCST3_MATCHA8F            0
 #define NPCX_SMBCST3_MATCHA9F            1
 #define NPCX_SMBCST3_MATCHA10F           2
+#define NPCX_SMBCST3_EO_BUSY             7
 #define NPCX_SMBCTL1_START               0
 #define NPCX_SMBCTL1_STOP                1
 #define NPCX_SMBCTL1_INTEN               2
+#define NPCX_SMBCTL1_EOBINTE             3
 #define NPCX_SMBCTL1_ACK                 4
 #define NPCX_SMBCTL1_GCMEN               5
 #define NPCX_SMBCTL1_NMINTE              6
