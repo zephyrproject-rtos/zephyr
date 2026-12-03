@@ -5,6 +5,7 @@
  */
 
 #include <errno.h>
+#include <limits.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -110,6 +111,17 @@ ZTEST(tftp_client, test_filename_one_over_budget_is_rejected)
 		      -EINVAL, "tftp_put() accepted a filename one byte over budget");
 	zexpect_equal(first_request_size(fd), 0,
 		      "a request was sent for a filename one byte over budget");
+
+	(void)zsock_close(fd);
+}
+
+ZTEST(tftp_client, test_put_size_over_int_max_is_rejected)
+{
+	int fd = bind_server();
+
+	zexpect_equal(tftp_put(&api_client, "file", NULL, put_data, (uint32_t)INT_MAX + 1),
+		      -EINVAL, "tftp_put() accepted a size it cannot report");
+	zexpect_equal(first_request_size(fd), 0, "a request was sent for an oversized upload");
 
 	(void)zsock_close(fd);
 }
