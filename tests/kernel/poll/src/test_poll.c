@@ -1481,3 +1481,81 @@ ZTEST(poll_api_1cpu, test_poll_pipe_close_wakes)
 
 	k_thread_abort(tid);
 }
+
+static K_SEM_DEFINE(order_sem, 0, 1);
+static K_THREAD_STACK_ARRAY_DEFINE(order_poll_stacks, 3, STACK_SIZE);
+static struct k_thread order_poll_threads[3];
+/** Order in which the pollers of test_poll_waiter_order were served. */
+static k_tid_t poll_order[3];
+static atomic_t poll_order_count;
+
+static void ordered_poll_entry(void *p1, void *p2, void *p3)
+{
+	struct k_poll_event event = K_POLL_EVENT_INITIALIZER(K_POLL_TYPE_SEM_AVAILABLE,
+							     K_POLL_MODE_NOTIFY_ONLY, &order_sem);
+
+	zassert_equal(k_poll(&event, 1, K_MSEC(1000)), 0, "poller timed out");
+	zassert_equal(k_sem_take(&order_sem, K_NO_WAIT), 0,
+		      "woken poller could not take the semaphore");
+
+	poll_order[atomic_inc(&poll_order_count)] = k_current_get();
+}
+
+/**
+ * @brief Verify poll events go to the highest-priority, longest-waiting poller.
+ *
+ * @details
+ * When an object condition occurs while several threads poll it, the
+ * event must be reported to the highest-priority poller, and among
+ * pollers of equal priority to the one that has waited the longest.
+ *
+ * Test steps:
+ * - Block two equal-priority pollers on a semaphore in a known order,
+ *   then a third poller with higher priority.
+ * - Give the semaphore three times; each woken poller takes it and
+ *   records its position.
+ *
+ * Expected result:
+ * - The high-priority poller is served first although it arrived last,
+ *   then the equal-priority pollers in the order they started polling.
+ *
+ * @see k_poll()
+ * @see k_sem_give()
+ */
+ZTEST(poll_api_1cpu, test_poll_waiter_order)
+{
+	atomic_clear(&poll_order_count);
+	k_sem_reset(&order_sem);
+
+	/* Two equal-priority pollers register first, in a known order... */
+	k_tid_t first = k_thread_create(&order_poll_threads[0], order_poll_stacks[0], STACK_SIZE,
+					ordered_poll_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(2), 0,
+					K_NO_WAIT);
+	k_msleep(10);
+	k_tid_t second = k_thread_create(&order_poll_threads[1], order_poll_stacks[1], STACK_SIZE,
+					 ordered_poll_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(2), 0,
+					 K_NO_WAIT);
+	k_msleep(10);
+	/* ...then a higher-priority poller registers last. */
+	k_tid_t highest = k_thread_create(&order_poll_threads[2], order_poll_stacks[2], STACK_SIZE,
+					  ordered_poll_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(1),
+					  0, K_NO_WAIT);
+	k_msleep(10);
+
+	for (int i = 0; i < 3; i++) {
+		k_sem_give(&order_sem);
+		k_msleep(10);
+	}
+
+	zassert_equal(k_thread_join(first, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(second, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(highest, K_MSEC(100)), 0);
+
+	zassert_equal(atomic_get(&poll_order_count), 3, "a poller was not served");
+
+	/* Priority wins over waiting time... */
+	zassert_equal(poll_order[0], highest, "first event bypassed the priority order");
+	/* ...and equal priorities are served longest-waiting first. */
+	zassert_equal(poll_order[1], first, "tie not broken by waiting time");
+	zassert_equal(poll_order[2], second, "last event went to the wrong poller");
+}
