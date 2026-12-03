@@ -623,6 +623,7 @@ _DoubleExceptionVector:
 	rsync
 
 	rsr.exccause a0
+	beqi a0, EXCCAUSE_ITLB_MISS, _handle_tlb_miss_dblexc
 	addi a0, a0, -EXCCAUSE_DTLB_MISS
 	beqz a0, _handle_tlb_miss_dblexc
 
@@ -639,9 +640,37 @@ _DoubleExceptionVector:
 
 	j _Level1Vector
 
-_TripleFault:
-#endif /* CONFIG_XTENSA_MMU */
+_handle_tlb_miss_dblexc:
+	/* Handle all TLB misses here.
+	 * These data TLB misses are mostly caused by preloading
+	 * page table entries in the level 1 exception handler.
+	 * Instruction TLB misses come from code running with
+	 * PS.EXCM set outside of the vectors, such as the syscall
+	 * entry and exit paths.
+	 * Failure to load the PTE will result in another exception
+	 * with different failure (exccause), which can be handled
+	 * when the CPU re-enters the double exception handler.
+	 */
+	rsr.ptevaddr a0
+	l32i a0, a0, 0
 
+	/* Restore EXCCAUSE and a0 values */
+	rsr a0, ZSR_EXCCAUSE_SAVE
+	wsr.exccause a0
+
+	rsr a0, ZSR_DBLEXC
+	rfde
+#else
+	j _TripleFault
+#endif /* CONFIG_XTENSA_MMU */
+.popsection
+
+/* Unrecoverable exceptions end here.  Kept out of the double
+ * exception vector, which has little room on some cores.
+ */
+.pushsection .iram0.text, "ax"
+.align 4
+_TripleFault:
 #if XCHAL_HAVE_DEBUG && defined(CONFIG_XTENSA_BREAK_ON_UNRECOVERABLE_EXCEPTIONS)
 	/* Signals an unhandled double exception, and unrecoverable exceptions.
 	 * Definitely needs debugger to be attached to the hardware or simulator
@@ -658,29 +687,19 @@ _TripleFault:
 	movi a2, SYS_exit
 	simcall
 #endif
-	call0 xtensa_triple_fault_breadcrumb
+	/* Load the address from an inline literal, as in the vectors:
+	 * not every linker script places .iram0.literal below
+	 * .iram0.text, in reach of l32r.
+	 */
+	j _triple_fault_call
+.align 4
+_triple_fault_breadcrumb_imm:
+	.word xtensa_triple_fault_breadcrumb
+_triple_fault_call:
+	l32r a0, _triple_fault_breadcrumb_imm
+	callx0 a0
 1:
 	j	1b
-
-#ifdef CONFIG_XTENSA_MMU
-_handle_tlb_miss_dblexc:
-	/* Handle all data TLB misses here.
-	 * These data TLB misses are mostly caused by preloading
-	 * page table entries in the level 1 exception handler.
-	 * Failure to load the PTE will result in another exception
-	 * with different failure (exccause), which can be handled
-	 * when the CPU re-enters the double exception handler.
-	 */
-	rsr.ptevaddr a0
-	l32i a0, a0, 0
-
-	/* Restore EXCCAUSE and a0 values */
-	rsr a0, ZSR_EXCCAUSE_SAVE
-	wsr.exccause a0
-
-	rsr a0, ZSR_DBLEXC
-	rfde
-#endif
 .popsection
 
 #endif
