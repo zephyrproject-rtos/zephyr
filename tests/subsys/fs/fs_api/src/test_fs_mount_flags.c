@@ -15,7 +15,19 @@ static struct fs_mount_t mp = {
 		.fs_data = &test_data,
 };
 
-void test_mount_flags(void)
+/**
+ * @brief Test the mount-flags policy of the file system core
+ *
+ * @details On a volume mounted read-write, create a file and a directory.
+ * Remount the volume with FS_MOUNT_FLAG_READ_ONLY and verify every
+ * modifying operation (create, mkdir, rename, unlink, read-write open) is
+ * refused with -EROFS while a read-only open still succeeds.
+ *
+ * @ingroup filesystem_api
+ * @see fs_mount()
+ * @see fs_open()
+ */
+ZTEST(fs_api_mount_flags, test_mount_flags)
 {
 	int ret = 0;
 	struct fs_file_t fs;
@@ -65,3 +77,16 @@ void test_mount_flags(void)
 	ret = fs_unmount(&mp);
 	zassert_equal(ret, 0, "Expected fs_unmount success (%d)", ret);
 }
+
+static void *mount_flags_setup(void)
+{
+	zassert_ok(fs_register(TEST_FS_1, &temp_fs), "failed to register test file system");
+	return NULL;
+}
+
+static void mount_flags_teardown(void *fixture)
+{
+	(void)fs_unregister(TEST_FS_1, &temp_fs);
+}
+
+ZTEST_SUITE(fs_api_mount_flags, NULL, mount_flags_setup, NULL, NULL, mount_flags_teardown);
