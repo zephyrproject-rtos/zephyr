@@ -115,6 +115,7 @@ ZTEST(system_timer_lpm, test_timekeeping_accuracy)
 	uint8_t substates[ARRAY_SIZE(sleep_durations_ms)];
 	int32_t total_wakeups = 0;
 	bool state_mismatch = false;
+	bool overshoot_exceeded = false;
 
 	for (size_t i = 0; i < count; i++) {
 		int64_t start;
@@ -154,10 +155,15 @@ ZTEST(system_timer_lpm, test_timekeeping_accuracy)
 
 		zassert_true(elapsed[i] >= (int64_t)requested - 1,
 			     "woke early: requested %u ms, elapsed %lld ms", requested, elapsed[i]);
-		zassert_true(elapsed[i] <= (int64_t)requested + overshoot_tolerance_ms,
-			     "overshoot too large: requested %u ms, elapsed %lld ms "
-			     "(tolerance %u ms)",
-			     requested, elapsed[i], overshoot_tolerance_ms);
+		/* Not asserted here so that every sleep duration is still reported;
+		 * the failure is raised after the loop.
+		 */
+		if (elapsed[i] > (int64_t)requested + overshoot_tolerance_ms) {
+			TC_PRINT("  overshoot too large: %lld ms over the request "
+				 "(tolerance %u ms)\n",
+				 elapsed[i] - (int64_t)requested, overshoot_tolerance_ms);
+			overshoot_exceeded = true;
+		}
 		zassert_equal(entries[i], exits[i],
 			      "unbalanced transitions on %u ms sleep: %d entries, "
 			      "%d exits",
@@ -194,6 +200,7 @@ ZTEST(system_timer_lpm, test_timekeeping_accuracy)
 		total_wakeups += entries[i];
 	}
 
+	zassert_false(overshoot_exceeded, "woke later than the tolerance, see log above");
 	zassert_false(state_mismatch, "unexpected power state entered, see log above");
 
 	if (total_wakeups == 0) {
