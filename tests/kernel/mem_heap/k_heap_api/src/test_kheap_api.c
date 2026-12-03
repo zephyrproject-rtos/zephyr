@@ -856,6 +856,7 @@ struct heap_alloc_case {
  *
  * Expected result:
  * - In-capacity sizes allocate, preserve data, and free cleanly.
+ * - Successful allocations lie within the heap's backing region.
  * - Over-capacity sizes return NULL.
  *
  * @see k_heap_alloc()
@@ -869,8 +870,13 @@ ZTEST_P(k_heap_api, test_k_heap_alloc_size)
 	char *p = (char *)k_heap_alloc(&k_heap_test, tc->alloc_size, timeout);
 
 	if (tc->expect_success) {
+		const char *region = (const char *)k_heap_test.heap.init_mem;
+
 		zassert_not_null(p, "k_heap_alloc(%zu) failed unexpectedly",
 				 tc->alloc_size);
+		zassert_true(p >= region &&
+				     p + tc->alloc_size <= region + k_heap_test.heap.init_bytes,
+			     "allocation outside the heap region");
 		for (size_t i = 0; i < tc->alloc_size; i++) {
 			p[i] = (char)(i & 0xFFU);
 		}
