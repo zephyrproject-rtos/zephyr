@@ -259,7 +259,12 @@ static void z_static_init_gnu(void)
  *
  * This is the entry point of the kernel's main system thread.
  *
+ * When multithreading is disabled, z_cstart() calls this routine directly
+ * instead of switching to the main thread, so the application runs as the
+ * only thread of control.
+ *
  * @satisfies ZEP-SRS-1-31
+ * @satisfies ZEP-SRS-1-22
  */
 __boot_func
 static void bg_thread_main(void *unused1, void *unused2, void *unused3)

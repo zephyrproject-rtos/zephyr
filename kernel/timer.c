@@ -117,6 +117,8 @@ static inline void z_timer_observer_on_expiry(struct k_timer *timer)
  * @param t  Timeout used by the timer.
  *
  * @satisfies ZEP-SRS-4-15
+ * @satisfies ZEP-SRS-4-21
+ * @satisfies ZEP-SRS-4-22
  */
 void z_timer_expiration_handler(struct _timeout *t)
 {

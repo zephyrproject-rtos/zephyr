@@ -4,6 +4,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Scheduler ready queue implementations
+ *
+ * Maps the _priq_run_*() operations the scheduler uses onto the ready queue
+ * implementation selected at build time by the SCHED_ALGORITHM Kconfig
+ * choice (simple list, red/black tree or multi queue).
+ *
+ * @satisfies ZEP-SRS-2-21
+ */
+
 #ifndef ZEPHYR_KERNEL_INCLUDE_PRIORITY_Q_H_
 #define ZEPHYR_KERNEL_INCLUDE_PRIORITY_Q_H_
 
