@@ -7222,7 +7222,7 @@ West:
   labels:
     - "area: Storage"
 
-"West project: hal_abov":
+"West project: hal_abov32":
   status: maintained
   maintainers:
     - abovsemic
