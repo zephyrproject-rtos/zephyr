@@ -456,8 +456,8 @@ static int flash_renesas_ra_ospi_b_erase(const struct device *dev, off_t offset,
 		return -EINVAL;
 	}
 
-	ret = flash_get_page_info_by_offs(dev, (offset + len), &page_info_end);
-	if ((ret != 0) || ((offset + len) != page_info_end.start_offset)) {
+	ret = flash_get_page_info_by_offs(dev, offset + len - 1, &page_info_end);
+	if ((ret != 0) || ((offset + len) != (page_info_end.start_offset + page_info_end.size))) {
 		LOG_ERR("The size %zu is not aligned with the ending sector", len);
 		return -EINVAL;
 	}
