@@ -4,6 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Single-precision square root
+ *
+ * @satisfies ZEP-SRS-18-2
+ */
+
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

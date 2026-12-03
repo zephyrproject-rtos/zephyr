@@ -6,6 +6,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Formatted string output (sprintf family)
+ *
+ * Implements sprintf(), snprintf(), vsprintf() and vsnprintf() on top of
+ * the cbprintf() formatting engine.
+ *
+ * @satisfies ZEP-SRS-18-1
+ */
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <zephyr/sys/cbprintf.h>

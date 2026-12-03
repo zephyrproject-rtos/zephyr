@@ -6,6 +6,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief C99 fixed-width integer types
+ *
+ * @satisfies ZEP-SRS-18-8
+ */
+
 #ifndef ZEPHYR_LIB_LIBC_MINIMAL_INCLUDE_STDINT_H_
 #define ZEPHYR_LIB_LIBC_MINIMAL_INCLUDE_STDINT_H_
 
