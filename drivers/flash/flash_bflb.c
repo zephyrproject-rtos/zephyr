@@ -34,6 +34,7 @@
 #include <zephyr/arch/common/sys_io.h>
 #include <zephyr/cache.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
 
 #include <soc.h>
 #include <bflb_soc.h>
@@ -44,7 +45,16 @@
 #include <zephyr/drivers/clock_control/clock_control_bflb_common.h>
 
 #include "spi_nor.h"
+
+/* The compiler MUST inline the functions in this header regardless of what it thinks is best!
+ * They are only used in no-XIP context.
+ */
+#ifdef inline
+#error "inline is already a macro here, it should not be the case"
+#endif
+#define inline ALWAYS_INLINE
 #include "jesd216.h"
+#undef inline
 
 #if defined(CONFIG_SOC_SERIES_BL60X) || defined(CONFIG_SOC_SERIES_BL70X) || \
 	defined(CONFIG_SOC_SERIES_BL70XL)
