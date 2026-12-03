@@ -67,6 +67,12 @@ extern "C" {
 #define NETC_SWITCH_TAG_SUPPORT 1
 #endif
 
+#if defined(CONFIG_DT_HAS_NXP_IMX_NETC_VSI_ENABLED) && \
+	!defined(CONFIG_DT_HAS_NXP_IMX_NETC_PSI_ENABLED)
+/** NETC VSI used only, for multi-core case */
+#define NETC_VSI_USED_ONLY 1
+#endif
+
 #if defined(CONFIG_DSA_NXP_IMX_NETC) && (!defined(NETC_SWITCH_TAG_SUPPORT))
 /** NETC switch uses no-tag driver implemented in host driver */
 #define NETC_SWITCH_NO_TAG_DRIVER_SUPPORT 1
@@ -102,8 +108,17 @@ void dsa_netc_port_txtsid(const struct device *dev, uint16_t id);
 void dsa_netc_port_twostep_timestamp(struct dsa_switch_context *dsa_switch_ctx, uint16_t ts_req_id,
 				     uint32_t timestamp);
 #endif /* CONFIG_PTP_CLOCK_NXP_NETC */
-
 #endif /* CONFIG_DSA_NXP_IMX_NETC && !NETC_SWITCH_TAG_SUPPORT */
+
+#if defined(CONFIG_PTP_CLOCK_NXP_NETC)
+/**
+ * @brief PTP clock initialization.
+ *
+ * @param dev PTP clock device.
+ * @return 0 on success, negative errno code on failure.
+ */
+int ptp_clock_nxp_netc_init(const struct device *dev);
+#endif
 
 #ifdef __cplusplus
 }

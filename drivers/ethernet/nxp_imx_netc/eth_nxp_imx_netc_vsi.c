@@ -112,6 +112,16 @@ static int netc_eth_vsi_si_bringup(const struct device *dev)
 	config->bdr_init(&bdr_config, &rx_bdr_config, &tx_bdr_config);
 #ifdef CONFIG_PTP_CLOCK_NXP_NETC
 	if (netc_eth_get_ptp_clock(dev, data->iface) != NULL) {
+#ifdef NETC_VSI_USED_ONLY
+		int ret = 0;
+
+		/* PSI is ready. Need to initialize PTP clock now */
+		ret = ptp_clock_nxp_netc_init(netc_eth_get_ptp_clock(dev, data->iface));
+		if (ret != 0) {
+			LOG_ERR("Failed to initialize PTP clock");
+			return ret;
+		}
+#endif
 		bdr_config.rxBdrConfig[0].extendDescEn = true;
 	}
 #endif
