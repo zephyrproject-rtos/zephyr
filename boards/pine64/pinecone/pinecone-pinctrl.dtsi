@@ -34,4 +34,18 @@
 			drive-strength = <1>;
 		};
 	};
+
+	sf1_default: sf1_default {
+		group1 {
+			pinmux = <GPIO23_SF1_CLK>,
+				 <GPIO24_SF1_CS>,
+				 <GPIO28_SF1_D0>,
+				 <GPIO26_SF1_D1>,
+				 <GPIO27_SF1_D2>,
+				 <GPIO25_SF1_D3>;
+			bias-pull-up;
+			input-schmitt-enable;
+			drive-strength = <0>;
+		};
+	};
 };
