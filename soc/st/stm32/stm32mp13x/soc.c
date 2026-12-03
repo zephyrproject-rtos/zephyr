@@ -15,6 +15,7 @@
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/linker/linker-defs.h>
+#include <zephyr/sys/printk.h>
 
 #include <stm32_ll_bus.h>
 #include <cmsis_core.h>
@@ -63,7 +64,27 @@ void soc_early_init_hook(void)
 	 */
 	gic_secure_group_init();
 
+	if (IS_ENABLED(CONFIG_SOC_SERIES_STM32MP13X_SECURE_DEBUG)) {
+		BSEC->BSEC_DENABLE |= BSEC_DENABLE_DBGEN | BSEC_DENABLE_NIDEN |
+				      BSEC_DENABLE_DEVICEEN | BSEC_DENABLE_SPIDEN |
+				      BSEC_DENABLE_SPNIDEN | BSEC_DENABLE_DBGSWENABLE;
+	}
 }
+
+#ifdef CONFIG_SOC_SERIES_STM32MP13X_SECURE_DEBUG
+static int stm32mp13_secure_debug_warning(void)
+{
+	printk("*****************************************************\n"
+	       "** SECURE DEBUG IS ENABLED: the debug port has     **\n"
+	       "** full access to the secure state. This image is  **\n"
+	       "** for debugging only and unsafe for production.   **\n"
+	       "*****************************************************\n");
+
+	return 0;
+}
+
+SYS_INIT(stm32mp13_secure_debug_warning, POST_KERNEL, 0);
+#endif
 
 static const struct arm_mmu_region mmu_regions[] = {
 	MMU_REGION_FLAT_ENTRY("APB1", 0x40000000, 0x19400, MPERM_R | MPERM_W | MT_DEVICE),
