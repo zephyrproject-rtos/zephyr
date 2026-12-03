@@ -1767,3 +1767,9 @@ test_i2c_ictx53xx: ictx53xx@e5 {
 	compatible = "invensense,ictx53xx";
 	reg = <0xe5>;
 };
+
+test_i2c_max40109: max40109@e6 {
+	compatible = "adi,max40109";
+	reg = <0xe6>;
+	interrupt-gpios = <&test_gpio 0 GPIO_ACTIVE_LOW>;
+};
