@@ -1089,12 +1089,15 @@ static int start_read(const struct device *dev, const struct adc_sequence *seque
  * @brief ADC interrupt handler
  *
  * @param dev Pointer to the device structure for the driver instance.
+ * @param intr_cause AutAnalog interrupt cause, already acknowledged by the MFD.
  *
  * All interrupts for the AutAnalog subsystem are handled by a single IRQ.  This function implements
  * the AutAnalog SAR ADC interrupt handling, and is expected to be called from the AutAnalog ISR.
  */
-static void ifx_autanalog_sar_adc_isr(const struct device *dev)
+static void ifx_autanalog_sar_adc_isr(const struct device *dev, uint32_t intr_cause)
 {
+	ARG_UNUSED(intr_cause);
+
 #if defined(CONFIG_ADC_ASYNC)
 	struct ifx_autanalog_sar_adc_data *data = dev->data;
 	const struct adc_sequence *sequence = &data->ctx.sequence;
@@ -1132,6 +1135,7 @@ static void ifx_autanalog_sar_adc_isr(const struct device *dev)
  * @brief FIFO interrupt handler
  *
  * @param dev Pointer to the device structure for the driver instance.
+ * @param intr_cause Unused; the FIFO line has no AutAnalog cause, so the MFD passes 0.
  *
  * The FIFO has its own dedicated interrupt line that is separate from
  * the main autanalog interrupt.
@@ -1140,10 +1144,12 @@ static void ifx_autanalog_sar_adc_isr(const struct device *dev)
 static void ifx_autanalog_sar_stream_fifo_handler(const struct device *dev, uint32_t fifo_status);
 #endif
 
-static void ifx_autanalog_sar_fifo_isr(const struct device *dev)
+static void ifx_autanalog_sar_fifo_isr(const struct device *dev, uint32_t intr_cause)
 {
 	struct ifx_autanalog_sar_adc_data *data = dev->data;
 	uint32_t fifo_status = Cy_AutAnalog_FIFO_GetInterruptStatusMasked(0);
+
+	ARG_UNUSED(intr_cause);
 
 	Cy_AutAnalog_FIFO_ClearInterrupt(0, fifo_status);
 
