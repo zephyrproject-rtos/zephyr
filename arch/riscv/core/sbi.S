@@ -114,7 +114,7 @@ SECTION_FUNC(TEXT, __m_mode_sbi_handler)
 
 m_mode_ext_time:
     /* Dispatch on function ID in a6 */
-    li t0, SBI_FUNC_SET_TIMER
+    li t0, SBI_EXT_TIME_SET_TIMER
     beq a6, t0, m_mode_set_timer
 
     /* Unknown function within SBI_EXT_TIME — a1 undefined on error */
@@ -150,8 +150,8 @@ m_mode_set_timer:
     j m_mode_return
 
 m_mode_ext_srst:
-    /* Only function 0 (SBI_FUNC_SYSTEM_RESET) is defined */
-    li t0, SBI_FUNC_SYSTEM_RESET
+    /* Only function 0 (SBI_EXT_SRST_RESET) is defined */
+    li t0, SBI_EXT_SRST_RESET
     bne a6, t0, m_mode_srst_unsupported
 
 #ifdef CONFIG_QEMU_TARGET

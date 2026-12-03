@@ -24,7 +24,7 @@ static void sbi_set_timer(uint64_t deadline)
 	unsigned long deadline_hi = IS_ENABLED(CONFIG_64BIT) ? 0 : (unsigned long)(deadline >> 32);
 
 	(void)sbi_ecall((unsigned long)deadline, deadline_hi, 0, 0, 0, 0,
-			SBI_FUNC_SET_TIMER, SBI_EXT_TIME);
+			SBI_EXT_TIME_SET_TIMER, SBI_EXT_TIME);
 }
 
 static uint64_t stime(void)
