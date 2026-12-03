@@ -80,6 +80,16 @@ struct cbmc_kernel_model {
 	bool poll_ret;
 	/** Value returned by the last sys_timepoint_timeout() call. */
 	k_timeout_t timepoint_timeout;
+	/** z_add_timeout() calls. */
+	unsigned int timeout_adds;
+	/** Timeout, handler and duration passed to the last z_add_timeout() call. */
+	struct _timeout *timeout;
+	_timeout_func_t timeout_fn;
+	k_timeout_t timeout_duration;
+	/** z_try_abort_timeout() calls. */
+	unsigned int timeout_aborts;
+	/** Timeout passed to the last z_try_abort_timeout() call. */
+	struct _timeout *timeout_aborted;
 	/** z_thread_malloc() calls. */
 	unsigned int mallocs;
 	/** Size passed to the last z_thread_malloc() call. */
@@ -123,6 +133,17 @@ k_ticks_t nondet_ticks(void);
  * @param on_release Value for cbmc_kernel_model.on_release.
  */
 void cbmc_kernel_model_init(void (*on_release)(void));
+
+/**
+ * @brief Make a timeout active or inactive.
+ *
+ * The model keeps track of whether a timeout is queued from this call on:
+ * z_add_timeout() makes it active and z_try_abort_timeout() inactive.
+ *
+ * @param timeout Timeout to track.
+ * @param active Whether the timeout is queued.
+ */
+void cbmc_timeout_set(struct _timeout *timeout, bool active);
 
 /**
  * @brief Pend arbitrary threads on a wait queue.
