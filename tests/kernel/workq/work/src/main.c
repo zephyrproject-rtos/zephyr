@@ -637,7 +637,6 @@ ZTEST(work, test_workq_smp_simple_queue)
  * @see k_work_init()
  * @see k_work_busy_get()
  * @see k_work_submit_to_queue()
- * @verifies ZEP-SRS-38-15
  */
 ZTEST(work_1cpu, test_workq_1cpu_sync_queue)
 {
@@ -694,7 +693,6 @@ ZTEST(work_1cpu, test_workq_1cpu_sync_queue)
  * @ingroup kernel_workqueue_tests
  * @see k_work_init()
  * @see k_work_submit_to_queue()
- * @verifies ZEP-SRS-38-14
  * @verifies ZEP-SRS-38-47
  * @verifies ZEP-SRS-38-48
  */
@@ -1821,7 +1819,6 @@ static void handle_1cpu_basic_schedule_running(struct k_work *work)
  * @ingroup kernel_workqueue_tests
  * @see k_work_init_delayable()
  * @see k_work_schedule_for_queue()
- * @verifies ZEP-SRS-38-23
  */
 ZTEST(work_1cpu, test_workq_1cpu_basic_schedule_running)
 {

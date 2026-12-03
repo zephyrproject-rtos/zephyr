@@ -78,7 +78,6 @@ atomic_t total_atomic;
  * @verifies ZEP-SRS-26-8
  * @verifies ZEP-SRS-26-9
  * @verifies ZEP-SRS-26-10
- * @verifies ZEP-SRS-26-11
  * @verifies ZEP-SRS-26-12
  * @verifies ZEP-SRS-26-13
  * @verifies ZEP-SRS-26-14
@@ -455,6 +454,7 @@ ZTEST(atomic, test_atomic_from_isr)
  * @verifies ZEP-SRS-19-1
  * @verifies ZEP-SRS-26-1
  * @verifies ZEP-SRS-26-2
+ * @verifies ZEP-SRS-26-11
  * @verifies ZEP-SRS-26-19
  * @verifies ZEP-SRS-26-20
  */

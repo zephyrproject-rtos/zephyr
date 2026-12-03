@@ -343,7 +343,6 @@ ZTEST_USER(sys_sem, test_sys_sem_take_no_wait)
  * - Every take returns -ETIMEDOUT and the count stays 0.
  *
  * @see sys_sem_take()
- * @verifies ZEP-SRS-5-11
  */
 ZTEST_USER(sys_sem, test_sys_sem_take_no_wait_fails)
 {
@@ -764,7 +763,6 @@ ZTEST(sys_sem, test_sys_sem_give_take_from_isr)
  *
  * @see sys_sem_give()
  * @see sys_sem_count_get()
- * @verifies ZEP-SRS-5-3
  * @verifies ZEP-SRS-5-19
  */
 ZTEST_USER(sys_sem, test_sys_sem_give_limit)

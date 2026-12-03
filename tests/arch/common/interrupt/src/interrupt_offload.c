@@ -251,7 +251,6 @@ static void run_test_offload(int case_type, int real_irq)
  *   jobs will not execute immediately.
  *
  * We test this by irq_offload().
- * @verifies ZEP-SRS-7-13
  */
 ZTEST(interrupt_feature, test_isr_offload_job_multiple)
 {
@@ -277,7 +276,6 @@ ZTEST(interrupt_feature, test_isr_offload_job_multiple)
  *   jobs will not execute immediately.
  *
  * We test this by irq_offload().
- * @verifies ZEP-SRS-7-13
  */
 ZTEST(interrupt_feature, test_isr_offload_job_identi)
 {
@@ -297,7 +295,6 @@ ZTEST(interrupt_feature, test_isr_offload_job_identi)
  * offload jobs could execute immediately base on it's priority.
  * We test this by dynamic interrupt.
  * @verifies ZEP-SRS-7-5
- * @verifies ZEP-SRS-7-13
  */
 ZTEST(interrupt_feature, test_isr_offload_job)
 {

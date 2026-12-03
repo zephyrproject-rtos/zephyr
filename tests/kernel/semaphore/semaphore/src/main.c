@@ -373,6 +373,7 @@ struct sem_init_case {
  * @ingroup kernel_semaphore_tests
  * @see k_sem_init()
  * @verifies ZEP-SRS-5-2
+ * @verifies ZEP-SRS-5-3
  * @verifies ZEP-SRS-5-4
  * @verifies ZEP-SRS-5-5
  * @verifies ZEP-SRS-5-18
@@ -1022,7 +1023,6 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
  * @ingroup kernel_semaphore_tests
  * @see k_sem_count_get()
  * @see k_sem_give()
- * @verifies ZEP-SRS-5-3
  * @verifies ZEP-SRS-5-4
  * @verifies ZEP-SRS-5-19
  * @verifies ZEP-SRS-5-23

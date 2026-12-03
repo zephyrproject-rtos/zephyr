@@ -516,8 +516,6 @@ static ZTEST_BMEM char __aligned(4) buffer[8];
  * @see k_msgq_put()
  * @see k_mbox_async_put()
  * @see k_mbox_get()
- * @verifies ZEP-SRS-25-14
- * @verifies ZEP-SRS-25-15
  */
 ZTEST(mbox_api, test_mbox_enhanced_capabilities)
 {
@@ -979,7 +977,6 @@ ZTEST(mbox_api, test_mbox_async_multiple_put)
  * @verifies ZEP-SRS-25-9
  * @verifies ZEP-SRS-25-11
  * @verifies ZEP-SRS-25-14
- * @verifies ZEP-SRS-25-15
  */
 ZTEST(mbox_api, test_mbox_multiple_waiting_get)
 {

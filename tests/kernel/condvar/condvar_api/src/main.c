@@ -1319,7 +1319,6 @@ ZTEST_USER(condvar_tests, test_condvar_wake_no_waiters)
  *
  * @see k_condvar_wait()
  * @see k_mutex_lock()
- * @verifies ZEP-SRS-21-8
  * @verifies ZEP-SRS-21-10
  */
 ZTEST(condvar_tests, test_condvar_wait_recursive_mutex_not_released)

@@ -948,8 +948,6 @@ void user_access_queue_private_data(void *p1, void *p2, void *p3)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_is_empty()
- * @verifies ZEP-SRS-20-8
- * @verifies ZEP-SRS-20-10
  */
 ZTEST(queue_api, test_access_kernel_obj_with_priv_data)
 {

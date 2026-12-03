@@ -910,7 +910,6 @@ ZTEST(obj_core, test_obj_core_cleanup)
  * @brief Verify a freed dynamic kernel object stops being reported.
  *
  * @ingroup obj_core_tests
- * @verifies ZEP-SRS-9-45
  */
 ZTEST(obj_core, test_obj_core_object_free)
 {

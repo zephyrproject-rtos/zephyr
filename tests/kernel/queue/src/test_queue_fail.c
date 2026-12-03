@@ -245,7 +245,6 @@ ZTEST_USER(queue_api, test_queue_is_empty_null)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_peek_head()
- * @verifies ZEP-SRS-20-9
  */
 ZTEST_USER(queue_api, test_queue_peek_head_null)
 {
@@ -262,7 +261,6 @@ ZTEST_USER(queue_api, test_queue_peek_head_null)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_peek_tail()
- * @verifies ZEP-SRS-20-8
  */
 ZTEST_USER(queue_api, test_queue_peek_tail_null)
 {
@@ -273,13 +271,12 @@ ZTEST_USER(queue_api, test_queue_peek_tail_null)
 /**
  * @brief Test k_queue_cancel_wait() error scenario
  *
- * @details Verify that cancelling the wait on a queue causes a blocked
- * k_queue_get() to return without an item.
+ * @details Verify that cancelling the wait on a queue with no waiting
+ * threads succeeds and that cancelling the wait on a NULL queue faults.
  *
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_cancel_wait()
- * @verifies ZEP-SRS-20-15
  */
 ZTEST_USER(queue_api, test_queue_cancel_wait_error)
 {

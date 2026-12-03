@@ -1107,7 +1107,6 @@ ZTEST(fs_api_dir_file, test_fs_dir)
  * back, seeking and reporting the position, truncating it and closing it.
  *
  * @ingroup filesystem_api
- * @verifies ZEP-SRS-17-1
  * @verifies ZEP-SRS-17-2
  * @verifies ZEP-SRS-17-3
  * @verifies ZEP-SRS-17-4

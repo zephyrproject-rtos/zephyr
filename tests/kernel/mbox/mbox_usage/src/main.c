@@ -224,7 +224,6 @@ static void thread_high_prio(void *p1, void *p2, void *p3)
  * @see k_mbox_get()
  * @verifies ZEP-SRS-25-4
  * @verifies ZEP-SRS-25-14
- * @verifies ZEP-SRS-25-15
  */
 ZTEST(mbox_usage_1cpu, test_multi_thread_send_get)
 {

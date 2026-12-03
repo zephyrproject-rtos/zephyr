@@ -845,7 +845,6 @@ ZTEST_USER(device, test_device_is_ready_null_user)
  * @see device_deinit
  * @ingroup kernel_device_tests
  * @verifies ZEP-SRS-14-10
- * @verifies ZEP-SRS-14-30
  */
 ZTEST(device, test_deinit_not_supported)
 {

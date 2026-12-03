@@ -535,7 +535,6 @@ ZTEST(smp, test_smp_coop_resched_threads)
  *
  * @verifies ZEP-SRS-34-1
  * @verifies ZEP-SRS-34-10
- * @verifies ZEP-SRS-34-21
  */
 ZTEST(smp, test_smp_preempt_resched_threads)
 {

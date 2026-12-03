@@ -82,8 +82,12 @@ void child_thread_get(void *p1, void *p2, void *p3)
  * @see k_queue_alloc_append()
  * @see k_queue_get()
  * @see k_queue_cancel_wait()
+ * @see k_queue_peek_head()
+ * @see k_queue_peek_tail()
  * @verifies ZEP-SRS-20-3
  * @verifies ZEP-SRS-20-6
+ * @verifies ZEP-SRS-20-8
+ * @verifies ZEP-SRS-20-9
  * @verifies ZEP-SRS-20-15
  * @verifies ZEP-SRS-20-27
  */
