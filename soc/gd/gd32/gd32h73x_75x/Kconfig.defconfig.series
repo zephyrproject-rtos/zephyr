@@ -1,0 +1,15 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_SERIES_GD32H73X_75X
+
+rsource "Kconfig.defconfig.gd32h759"
+rsource "Kconfig.defconfig.gd32h75e"
+
+configdefault CACHE_MANAGEMENT
+	default y if CPU_CORTEX_M7
+
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_nodelabel_int_prop,rcu,clock-frequency)
+
+endif # SOC_SERIES_GD32H73X_75X
