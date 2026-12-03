@@ -10,6 +10,7 @@
 #include <zephyr/sd/sdmmc.h>
 #include <zephyr/sd/sd_spec.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/net_buf.h>
 
 #include "sd_ops.h"
 #include "sd_utils.h"
@@ -126,7 +127,8 @@ static int sdio_io_rw_extended(struct sd_card *card,
 			       enum sdio_func_num func,
 			       uint32_t reg_addr,
 			       bool increment,
-			       uint8_t *buf,
+			       void *buf,
+			       bool sg,
 			       uint32_t blocks,
 			       uint32_t block_size)
 {
@@ -163,6 +165,11 @@ static int sdio_io_rw_extended(struct sd_card *card,
 	/* Host expects blocks to be at least 1 */
 	data.blocks = blocks ? blocks : 1;
 	data.data = buf;
+#if defined(CONFIG_SDHC_SCATTER_GATHER_TRANSFER)
+	data.is_sg_data = sg;
+#else
+	ARG_UNUSED(sg);
+#endif
 	data.timeout_ms = CONFIG_SD_DATA_TIMEOUT;
 	return sdhc_request(card->sdhc, &cmd, &data);
 }
@@ -193,7 +200,7 @@ static int sdio_io_rw_extended_helper(struct sdio_func *func,
 			blocks = remaining / func->block_size;
 			size = blocks * func->block_size;
 			ret = sdio_io_rw_extended(func->card, direction,
-				func->num, reg_addr, increment, buf, blocks,
+				func->num, reg_addr, increment, buf, false, blocks,
 				func->block_size);
 			if (ret) {
 				return ret;
@@ -217,7 +224,7 @@ static int sdio_io_rw_extended_helper(struct sdio_func *func,
 		size = MIN(remaining, func->cis.max_blk_size);
 
 		ret = sdio_io_rw_extended(func->card, direction, func->num,
-			reg_addr, increment, buf, 0, size);
+			reg_addr, increment, buf, false, 0, size);
 		if (ret) {
 			return ret;
 		}
@@ -228,6 +235,65 @@ static int sdio_io_rw_extended_helper(struct sdio_func *func,
 		}
 	}
 	return 0;
+}
+
+/*
+ * Issues one CMD53 for a whole net_buf chain. Block mode is used when its
+ * length is a multiple of the block size, as sdio_io_rw_extended_helper()
+ * does, byte mode when it fits in one byte mode transfer. Anything else is
+ * rejected, not split.
+ */
+static int sdio_io_rw_extended_sg(struct sdio_func *func,
+				  enum sdio_io_dir direction,
+				  uint32_t reg_addr,
+				  bool increment,
+				  struct net_buf *buf)
+{
+	uint32_t byte_max;
+	size_t len;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_SDHC_SCATTER_GATHER_TRANSFER)) {
+		return -ENOTSUP;
+	}
+
+	if ((func->card->type != CARD_SDIO) && (func->card->type != CARD_COMBO)) {
+		LOG_WRN("Card does not support SDIO commands");
+		return -ENOTSUP;
+	}
+
+	if ((buf == NULL) || (func->num > SDIO_FUNC_NUM_7)) {
+		return -EINVAL;
+	}
+
+	len = net_buf_frags_len(buf);
+	if (len == 0U) {
+		return -EINVAL;
+	}
+
+	byte_max = MIN(func->cis.max_blk_size, 512U);
+
+	ret = k_mutex_lock(&func->card->lock, K_MSEC(CONFIG_SD_DATA_TIMEOUT));
+	if (ret != 0) {
+		LOG_WRN("Could not get SD card mutex");
+		return -EBUSY;
+	}
+
+	if (((func->card->cccr_flags & SDIO_SUPPORT_MULTIBLOCK) != 0U) &&
+	    (func->block_size != 0U) && (len >= func->block_size) &&
+	    ((len % func->block_size) == 0U)) {
+		ret = sdio_io_rw_extended(func->card, direction, func->num, reg_addr,
+					  increment, buf, true, (uint32_t)(len / func->block_size),
+					  func->block_size);
+	} else if (len <= byte_max) {
+		ret = sdio_io_rw_extended(func->card, direction, func->num, reg_addr,
+					  increment, buf, true, 0U, (uint32_t)len);
+	} else {
+		ret = -EINVAL;
+	}
+
+	k_mutex_unlock(&func->card->lock);
+	return ret;
 }
 
 /*
@@ -878,7 +944,7 @@ int sdio_read_blocks_fifo(struct sdio_func *func, uint32_t reg, uint8_t *data,
 		return -EBUSY;
 	}
 	ret = sdio_io_rw_extended(func->card, SDIO_IO_READ, func->num, reg,
-		false, data, blocks, func->block_size);
+		false, data, false, blocks, func->block_size);
 	k_mutex_unlock(&func->card->lock);
 	return ret;
 }
@@ -898,7 +964,7 @@ int sdio_write_blocks_fifo(struct sdio_func *func, uint32_t reg, uint8_t *data,
 		return -EBUSY;
 	}
 	ret = sdio_io_rw_extended(func->card, SDIO_IO_WRITE, func->num, reg,
-		false, data, blocks, func->block_size);
+		false, data, false, blocks, func->block_size);
 	k_mutex_unlock(&func->card->lock);
 	return ret;
 }
@@ -941,4 +1007,24 @@ int sdio_write_addr(struct sdio_func *func, uint32_t reg, uint8_t *data,
 		data, len);
 	k_mutex_unlock(&func->card->lock);
 	return ret;
+}
+
+int sdio_read_sg_fifo(struct sdio_func *func, uint32_t reg, struct net_buf *buf)
+{
+	return sdio_io_rw_extended_sg(func, SDIO_IO_READ, reg, false, buf);
+}
+
+int sdio_write_sg_fifo(struct sdio_func *func, uint32_t reg, struct net_buf *buf)
+{
+	return sdio_io_rw_extended_sg(func, SDIO_IO_WRITE, reg, false, buf);
+}
+
+int sdio_read_sg_addr(struct sdio_func *func, uint32_t reg, struct net_buf *buf)
+{
+	return sdio_io_rw_extended_sg(func, SDIO_IO_READ, reg, true, buf);
+}
+
+int sdio_write_sg_addr(struct sdio_func *func, uint32_t reg, struct net_buf *buf)
+{
+	return sdio_io_rw_extended_sg(func, SDIO_IO_WRITE, reg, true, buf);
 }
