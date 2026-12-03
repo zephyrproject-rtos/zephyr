@@ -585,6 +585,85 @@ ZTEST(mutex_api_1cpu, test_mutex_timeout_race_during_priority_inversion)
 	k_mutex_unlock(&tmutex);
 }
 
+#if (CONFIG_PRIORITY_CEILING > 0) && (CONFIG_PRIORITY_CEILING < 10)
+static K_SEM_DEFINE(ceiling_release_sem, 0, 1);
+static struct k_mutex ceiling_mutex;
+static int ceiling_prio_after_unlock;
+
+static void ceiling_holder_entry(void *p1, void *p2, void *p3)
+{
+	zassert_equal(k_mutex_lock(&ceiling_mutex, K_NO_WAIT), 0,
+		      "holder could not take the mutex");
+
+	/* Hold the mutex until the test has checked our priority. */
+	k_sem_take(&ceiling_release_sem, K_FOREVER);
+
+	zassert_equal(k_mutex_unlock(&ceiling_mutex), 0);
+
+	ceiling_prio_after_unlock = k_thread_priority_get(k_current_get());
+}
+
+static void ceiling_waiter_entry(void *p1, void *p2, void *p3)
+{
+	zassert_equal(k_mutex_lock(&ceiling_mutex, K_MSEC(2000)), 0, "waiter never got the mutex");
+	zassert_equal(k_mutex_unlock(&ceiling_mutex), 0);
+}
+#endif /* 0 < CONFIG_PRIORITY_CEILING < 10 */
+
+/**
+ * @brief Test the priority inheritance ceiling
+ *
+ * @details
+ * With a priority inheritance ceiling configured, a mutex owner boosted
+ * by a higher-priority waiter must not be raised above the ceiling, and
+ * must return to its original priority once it releases the mutex.
+ *
+ * Test steps:
+ * - Let a low-priority thread take the mutex.
+ * - Block a waiter whose priority is above the configured ceiling on
+ *   the mutex.
+ * - Check the owner's boosted priority, then release the mutex.
+ *
+ * Expected result:
+ * - The owner is boosted exactly to the ceiling, not to the waiter's
+ *   priority, and drops back to its original priority after unlocking.
+ *
+ * @ingroup kernel_mutex_tests
+ *
+ * @see k_mutex_lock()
+ * @see k_mutex_unlock()
+ */
+ZTEST(mutex_api_1cpu, test_mutex_priority_ceiling)
+{
+#if (CONFIG_PRIORITY_CEILING > 0) && (CONFIG_PRIORITY_CEILING < 10)
+	k_mutex_init(&ceiling_mutex);
+	k_sem_reset(&ceiling_release_sem);
+
+	/* The holder sits below the ceiling, the waiter above it. */
+	k_tid_t holder = k_thread_create(&tdata, tstack, STACK_SIZE, ceiling_holder_entry, NULL,
+					 NULL, NULL, K_PRIO_PREEMPT(10), 0, K_NO_WAIT);
+	k_msleep(50);
+
+	k_tid_t waiter = k_thread_create(&tdata2, tstack2, STACK_SIZE, ceiling_waiter_entry, NULL,
+					 NULL, NULL, K_PRIO_PREEMPT(0), 0, K_NO_WAIT);
+	k_msleep(50);
+
+	/** TESTPOINT: the boost stops at the configured ceiling */
+	zassert_equal(k_thread_priority_get(holder), CONFIG_PRIORITY_CEILING,
+		      "owner was boosted past the priority ceiling");
+
+	k_sem_give(&ceiling_release_sem);
+	zassert_equal(k_thread_join(holder, K_MSEC(1000)), 0);
+	zassert_equal(k_thread_join(waiter, K_MSEC(1000)), 0);
+
+	/** TESTPOINT: the owner is back at its original priority */
+	zassert_equal(ceiling_prio_after_unlock, K_PRIO_PREEMPT(10),
+		      "owner kept the inherited priority after unlocking");
+#else
+	ztest_test_skip();
+#endif
+}
+
 static void *mutex_api_tests_setup(void)
 {
 #ifdef CONFIG_USERSPACE
