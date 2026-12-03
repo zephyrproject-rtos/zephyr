@@ -10,6 +10,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(tftp_client, CONFIG_TFTP_LOG_LEVEL);
 
+#include <limits.h>
 #include <stddef.h>
 #include <string.h>
 #include <zephyr/net/tftp.h>
@@ -407,6 +408,17 @@ int tftp_get(struct tftpc *client, const char *remote_file, const char *mode)
 				goto get_end;
 			}
 
+			/* The byte count is returned as an int. */
+			if (data_size > (uint32_t)INT_MAX - tftpc_index) {
+				LOG_ERR("File too large.");
+				if (send_err(sock, client, TFTP_ERROR_DISK_FULL, NULL) < 0) {
+					LOG_ERR("Failed to send error response, err: %d",
+						-errno);
+				}
+				ret = TFTPC_BUFFER_OVERFLOW;
+				goto get_end;
+			}
+
 			/* Send received data to client */
 			struct tftp_evt evt = {
 				.type = TFTP_EVT_DATA
@@ -472,7 +484,7 @@ int tftp_put(struct tftpc *client, const char *remote_file, const char *mode,
 	int ret;
 
 	if (client == NULL || user_buf == NULL || user_buf_size == 0 ||
-	    !request_fits(remote_file, mode)) {
+	    user_buf_size > (uint32_t)INT_MAX || !request_fits(remote_file, mode)) {
 		return -EINVAL;
 	}
 
