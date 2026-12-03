@@ -36,6 +36,21 @@ bool z_sched_slice_keeps_current(struct k_thread *curr)
 	return (next == NULL) || z_is_idle_thread_object(next);
 }
 
+/**
+ * @brief Select the thread that should run next on this CPU.
+ *
+ * SMP selection of the next thread, made by each CPU for itself at the
+ * context switch: picks the highest-priority ready thread, longest
+ * waiting first within a priority level, comparing against _current,
+ * which is not in the run queue. A scheduling change made on another
+ * CPU takes effect here at the latest at this CPU's next scheduling
+ * decision, whether or not an inter-processor interrupt announced it.
+ *
+ * @return The thread to make current.
+ *
+ * @satisfies ZEP-SRS-34-10
+ * @satisfies ZEP-SRS-34-23
+ */
 static ALWAYS_INLINE struct k_thread *next_up(void)
 {
 	bool ipi_idle_target_rebound = false;
