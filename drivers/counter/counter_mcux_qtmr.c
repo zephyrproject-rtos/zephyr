@@ -216,7 +216,7 @@ static int mcux_qtmr_reset(const struct device *dev)
 
 	if ((config->base->CHANNEL[config->channel].CTRL &
 	     TMR_CTRL_DIR_MASK) != 0U) {
-		config->base->CHANNEL[config->channel].CNTR = UINT16_MAX;
+		config->base->CHANNEL[config->channel].CNTR = config->info.max_top_value;
 	} else {
 		config->base->CHANNEL[config->channel].CNTR = 0U;
 	}
@@ -239,6 +239,11 @@ static int mcux_qtmr_set_alarm(const struct device *dev, uint8_t chan_id,
 
 	if (chan_id != 0) {
 		LOG_ERR("Invalid channel id");
+		return -EINVAL;
+	}
+
+	if (alarm_cfg->ticks > top_val) {
+		LOG_ERR("Alarm ticks exceed top value");
 		return -EINVAL;
 	}
 
@@ -271,11 +276,12 @@ static int mcux_qtmr_set_alarm(const struct device *dev, uint8_t chan_id,
 		target += now;
 	}
 
+	target &= top_val;
+
 	data->alarm_callback = alarm_cfg->callback;
 	data->alarm_user_data = alarm_cfg->user_data;
 
-	/* this timer always counts up (16-bit compare register). */
-	config->base->CHANNEL[config->channel].COMP1 = (uint16_t)target;
+	config->base->CHANNEL[config->channel].COMP1 = target;
 
 	/* Clear any stale compare flag to prevent alarm firing immediately */
 	QTMR_ClearStatusFlags(config->base, config->channel, kQTMR_Compare1Flag);
@@ -285,14 +291,13 @@ static int mcux_qtmr_set_alarm(const struct device *dev, uint8_t chan_id,
 			      kQTMR_Compare1InterruptEnable);
 
 	/*
-	 * Late detection (counter counts up, wraps at 16 bits): re-read the
-	 * counter after programming the compare register. If it has already
-	 * advanced past the target by fewer than guard ticks, the alarm is
-	 * late and would otherwise only expire after a full 16-bit wrap.
+	 * Re-read the counter after programming the compare register. If it
+	 * has already advanced past the target by fewer than guard ticks,
+	 * the alarm is late and would otherwise only expire after a full wrap.
 	 */
 	if (guard != 0U &&
-	    (uint16_t)((uint16_t)QTMR_GetCurrentTimerCount(config->base, config->channel) -
-		       (uint16_t)target) < guard) {
+	    ((QTMR_GetCurrentTimerCount(config->base, config->channel) - target) & top_val) <
+		    guard) {
 		if (flags & COUNTER_ALARM_CFG_ABSOLUTE) {
 			err = -ETIME;
 		}
@@ -381,8 +386,8 @@ static int mcux_qtmr_set_top_value(const struct device *dev,
 
 	if ((cfg->flags & COUNTER_TOP_CFG_DONT_RESET) == 0) {
 		if ((config->base->CHANNEL[config->channel].CTRL & TMR_CTRL_DIR_MASK) != 0U) {
-			/* counting down, reset to UINT16MAX */
-			config->base->CHANNEL[config->channel].CNTR = UINT16_MAX;
+			/* counting down, reset to the maximum count */
+			config->base->CHANNEL[config->channel].CNTR = config->info.max_top_value;
 		} else {
 			/* counting up, reset to 0 */
 			config->base->CHANNEL[config->channel].CNTR = 0;
@@ -617,7 +622,7 @@ static DEVICE_API(counter, mcux_qtmr_driver_api) = {
 		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(DT_INST_PARENT(n))),			\
 		.clock_subsys = MCUX_QTMR_CLK_SUBSYS(n),				\
 		.info = {									\
-			.max_top_value = UINT16_MAX,						\
+			.max_top_value = TMR_CNTR_COUNTER_MASK,					\
 			.freq = DT_INST_PROP_OR(n, freq, 0),					\
 			.channels = 1,								\
 			.flags = COUNTER_CONFIG_INFO_COUNT_UP,					\
