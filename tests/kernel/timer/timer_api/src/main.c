@@ -63,6 +63,7 @@ static struct k_timer sync_timer;
 static struct k_timer periodicity_timer;
 static struct k_timer status_timer;
 static struct k_timer status_anytime_timer;
+static struct k_timer status_stop_timer;
 static struct k_timer status_sync_timer;
 static struct k_timer remain_timer;
 static struct k_timer overdue_timer;
@@ -553,6 +554,35 @@ ZTEST_USER(timer_api, test_timer_status_get_anytime)
 
 	/* cleanup environment */
 	k_timer_stop(&status_anytime_timer);
+}
+
+/**
+ * @brief Test timer status preserved across a stop
+ *
+ * Validate that stopping a running timer does not discard the expirations
+ * accumulated so far, so k_timer_status_get() still reports them after
+ * the stop.
+ *
+ * It starts a periodic timer, busy-waits for a known number of
+ * expirations, stops the timer and only then reads the status.
+ *
+ * @ingroup kernel_timer_tests
+ *
+ * @see k_timer_start()
+ * @see k_timer_stop()
+ * @see k_timer_status_get()
+ * @see k_busy_wait()
+ */
+ZTEST_USER(timer_api, test_timer_status_preserved_by_stop)
+{
+	init_timer_data();
+	k_timer_start(&status_stop_timer, K_MSEC(DURATION), K_MSEC(PERIOD));
+	busy_wait_ms(DURATION + PERIOD * (EXPIRE_TIMES - 1) + PERIOD / 2);
+
+	k_timer_stop(&status_stop_timer);
+
+	/** TESTPOINT: the expiration count survives the stop */
+	TIMER_ASSERT(k_timer_status_get(&status_stop_timer) == EXPIRE_TIMES, &status_stop_timer);
 }
 
 /**
@@ -1230,6 +1260,7 @@ void *setup_timer_api(void)
 	timer_init(&periodicity_timer, NULL, NULL);
 	timer_init(&status_timer, status_expire, status_stop);
 	timer_init(&status_anytime_timer, NULL, NULL);
+	timer_init(&status_stop_timer, NULL, NULL);
 	timer_init(&status_sync_timer, duration_expire, duration_stop);
 	timer_init(&remain_timer, duration_expire, duration_stop);
 	timer_init(&overdue_timer, NULL, NULL);
