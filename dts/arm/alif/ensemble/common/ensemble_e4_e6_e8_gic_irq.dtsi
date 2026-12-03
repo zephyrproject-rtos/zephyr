@@ -133,3 +133,8 @@
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 137 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
+
+&sdmmc {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 59 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
