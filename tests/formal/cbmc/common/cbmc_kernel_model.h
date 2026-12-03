@@ -13,6 +13,10 @@
  * memcpy()) are replaced by the model declared here. The model checks how
  * they are called and records the calls so that a proof can state what the
  * object asked the scheduler to do.
+ *
+ * The model includes the signaling of the threads that poll an object. A proof
+ * of kernel/poll.c, which defines it, builds the model with
+ * CBMC_KERNEL_MODEL_WITHOUT_POLL defined.
  */
 
 #ifndef ZEPHYR_TESTS_FORMAL_CBMC_COMMON_CBMC_KERNEL_MODEL_H_
