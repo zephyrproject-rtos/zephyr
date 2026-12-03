@@ -322,6 +322,8 @@ static inline void ring_buf_init(struct ring_buf *rb, uint32_t size, uint8_t *da
  * @return Number of bytes available for writing. May be smaller than the
  *         total free space if the free region wraps around the end of the
  *         buffer.
+ *
+ * @satisfies ZEP-SRS-40-5
  */
 static inline uint32_t ring_buf_put_ptr(struct ring_buf *rb, uint8_t **data, size_t offset)
 {
@@ -353,6 +355,8 @@ static inline uint32_t ring_buf_put_ptr(struct ring_buf *rb, uint8_t **data, siz
  *
  * @param rb   Address of ring buffer.
  * @param size Number of bytes that have been written.
+ *
+ * @satisfies ZEP-SRS-40-11
  */
 static inline void ring_buf_commit(struct ring_buf *rb, size_t size)
 {
@@ -378,6 +382,8 @@ static inline void ring_buf_commit(struct ring_buf *rb, size_t size)
  * @return Number of bytes available for reading. May be smaller than the
  *         total amount of valid data if the data wraps around the end of the
  *         buffer.
+ *
+ * @satisfies ZEP-SRS-40-6
  */
 static inline uint32_t ring_buf_get_ptr(struct ring_buf *rb, uint8_t **data, size_t offset)
 {
@@ -409,6 +415,8 @@ static inline uint32_t ring_buf_get_ptr(struct ring_buf *rb, uint8_t **data, siz
  *
  * @param rb   Address of ring buffer.
  * @param size Number of bytes that have been consumed.
+ *
+ * @satisfies ZEP-SRS-40-12
  */
 static inline void ring_buf_consume(struct ring_buf *rb, size_t size)
 {
@@ -632,9 +640,7 @@ static inline uint32_t ring_buf_item_space_get(const struct ring_buf *rb)
  * @return Size of allocated buffer which can be smaller than requested if
  *	   there is not enough free space or buffer wraps.
  */
-__deprecated /* use ring_buf_put_ptr(...) & ring_buf_commit(...) instead *
- * @satisfies ZEP-SRS-40-5
- */
+__deprecated /* use ring_buf_put_ptr(...) & ring_buf_commit(...) instead */
 static inline uint32_t ring_buf_put_claim(struct ring_buf *rb, uint8_t **data, uint32_t size)
 {
 	uint32_t claimed = MIN(ring_buf_put_ptr(rb, data, rb->put_claimed), size);
@@ -665,9 +671,7 @@ static inline uint32_t ring_buf_put_claim(struct ring_buf *rb, uint8_t **data, u
  * @retval 0 Successful operation.
  * @retval -EINVAL Provided @a size exceeds free space in the ring buffer.
  */
-__deprecated /* use ring_buf_put_ptr(...) & ring_buf_commit(...) instead *
- * @satisfies ZEP-SRS-40-11
- */
+__deprecated /* use ring_buf_put_ptr(...) & ring_buf_commit(...) instead */
 static inline int ring_buf_put_finish(struct ring_buf *rb, uint32_t size)
 {
 	if (rb->put_claimed < size) {
@@ -703,9 +707,7 @@ static inline int ring_buf_put_finish(struct ring_buf *rb, uint32_t size)
  * @return Number of valid bytes in the provided buffer which can be smaller
  *	   than requested if there is not enough free space or buffer wraps.
  */
-__deprecated /* use ring_buf_get_ptr(...) & ring_buf_consume(...) instead *
- * @satisfies ZEP-SRS-40-6
- */
+__deprecated /* use ring_buf_get_ptr(...) & ring_buf_consume(...) instead */
 static inline uint32_t ring_buf_get_claim(struct ring_buf *rb, uint8_t **data, uint32_t size)
 {
 	uint32_t claimed = MIN(ring_buf_get_ptr(rb, data, rb->get_claimed), size);
@@ -736,9 +738,7 @@ static inline uint32_t ring_buf_get_claim(struct ring_buf *rb, uint8_t **data, u
  * @retval 0 Successful operation.
  * @retval -EINVAL Provided @a size exceeds valid bytes in the ring buffer.
  */
-__deprecated /* use ring_buf_get_ptr(...) & ring_buf_consume(...) instead *
- * @satisfies ZEP-SRS-40-12
- */
+__deprecated /* use ring_buf_get_ptr(...) & ring_buf_consume(...) instead */
 static inline int ring_buf_get_finish(struct ring_buf *rb, uint32_t size)
 {
 	if (rb->get_claimed < size) {
@@ -801,10 +801,10 @@ static inline void z_rb_write_no_commit(struct ring_buf *rb, const uint8_t *data
  *
  * @retval 0 Data item was written.
  * @retval -EMSGSIZE Ring buffer has insufficient free space.
- */
-__deprecated /* use #include <zephyr/sys/ringq.h> instead *
+ *
  * @satisfies ZEP-SRS-40-7
  */
+__deprecated /* use #include <zephyr/sys/ringq.h> instead */
 static inline int ring_buf_item_put(struct ring_buf *buf, uint16_t type, uint8_t value,
 					uint32_t *data, uint8_t size32)
 {
@@ -847,10 +847,10 @@ static inline int ring_buf_item_put(struct ring_buf *buf, uint16_t type, uint8_t
  * @retval -EAGAIN Ring buffer is empty.
  * @retval -EMSGSIZE Data area @a data is too small; @a size32 now contains
  *         the number of 32-bit words needed.
- */
-__deprecated /* use #include <zephyr/sys/ringq.h> instead *
+ *
  * @satisfies ZEP-SRS-40-13
  */
+__deprecated /* use #include <zephyr/sys/ringq.h> instead */
 static inline int ring_buf_item_get(struct ring_buf *buf, uint16_t *type, uint8_t *value,
 					uint32_t *data, uint8_t *size32)
 {
