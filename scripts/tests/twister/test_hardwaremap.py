@@ -6,6 +6,7 @@
 Tests for hardwaremap.py classes' methods
 """
 
+import os
 import signal
 import subprocess
 import sys
@@ -1195,3 +1196,122 @@ def test_run_hook_returns_none_for_missing_type(dut_with_hooks):
         popen_mock.assert_not_called()
 
     assert result is None
+
+
+def test_run_hook_timeout_without_killpg(caplog, dut_with_hooks):
+    """run_hook should fall back to proc.kill() where os.killpg is missing."""
+    proc_mock = mock.Mock()
+    proc_mock.pid = 12345
+    proc_mock.communicate.side_effect = [
+        subprocess.TimeoutExpired(cmd='cmd', timeout=10),
+        (b'', b''),
+    ]
+    proc_mock.__enter__ = mock.Mock(return_value=proc_mock)
+    proc_mock.__exit__ = mock.Mock(return_value=False)
+
+    with mock.patch('subprocess.Popen', return_value=proc_mock), \
+         mock.patch('twisterlib.hardwaredata.os', wraps=os) as os_mock:
+        del os_mock.killpg
+        result = dut_with_hooks.run_hook('pre')
+
+    assert result is False
+    proc_mock.kill.assert_called_once()
+    assert '/usr/bin/pre_script.sh timed out' in caplog.text
+
+
+def test_resolve_hook_scripts_forward_slash_with_backslash_sep(monkeypatch):
+    """Forward slashes should mark a relative path even if os.sep is a backslash."""
+    monkeypatch.setattr('twisterlib.hardwaremap.os.sep', '\\')
+    hooks = {'pre': 'hooks/pre.sh'}
+    HardwareMap._resolve_hook_scripts(hooks, Path('/maps'))
+
+    assert hooks['pre'] == str(Path('/maps') / 'hooks/pre.sh')
+
+
+# ── HardwareMap.load hook handling tests ───────────────────────────────────
+
+def _load_map(map_file, map_filename='/maps/map-file.yaml'):
+    builtin_open = open
+
+    def mock_open(*args, **kwargs):
+        if args[0] == map_filename:
+            return mock.mock_open(read_data=map_file)(*args, **kwargs)
+        return builtin_open(*args, **kwargs)
+
+    hm = HardwareMap(options=mock.Mock())
+    hm.options.device_flash_timeout = 30
+    hm.options.device_flash_with_test = False
+
+    with mock.patch('builtins.open', mock_open):
+        hm.load(map_filename)
+    return hm
+
+
+def test_hardwaremap_load_legacy_scripts():
+    """Legacy script fields are converted to hooks, keep CWD-relative paths and warn."""
+    map_file = """
+- id: id0
+  platform: p0
+  product: pr0
+  runner: r0
+  connected: True
+  serial: 'dummy'
+  pre_script: scripts/pre.sh
+  post_flash_script: /abs/post_flash.sh
+  post_script: /abs/post.sh
+  script_param:
+    pre_script_timeout: 5
+    post_flash_timeout: 6
+    post_script_timeout: 7
+"""
+    with pytest.warns(DeprecationWarning) as record:
+        hm = _load_map(map_file)
+
+    messages = [str(w.message) for w in record]
+    for field_name in ('pre_script', 'post_script', 'post_flash_script', 'script_param'):
+        assert f"DUT 'id0': '{field_name}' is deprecated, use 'hooks' instead" in messages
+
+    assert hm.duts[0].hooks == {
+        'pre': {'script': 'scripts/pre.sh', 'args': [], 'timeout': 5},
+        'post_flash': {'script': '/abs/post_flash.sh', 'args': [], 'timeout': 6},
+        'post': {'script': '/abs/post.sh', 'args': [], 'timeout': 7},
+    }
+
+
+def test_hardwaremap_load_hooks_resolved_against_map_dir():
+    """Relative hook paths are resolved against the hardware map directory."""
+    map_file = """
+- id: id0
+  platform: p0
+  product: pr0
+  runner: r0
+  connected: True
+  serial: 'dummy'
+  hooks:
+    pre: scripts/pre.sh
+    post:
+      script: python3
+      args: [post.py]
+"""
+    hm = _load_map(map_file)
+
+    hooks = hm.duts[0].hooks
+    assert hooks['pre'] == str(Path('/maps').resolve() / 'scripts/pre.sh')
+    assert hooks['post']['script'] == 'python3'
+
+
+def test_hardwaremap_load_mixed_legacy_and_hooks():
+    """Mixing legacy script fields with hooks is a load error."""
+    map_file = """
+- id: id0
+  platform: p0
+  product: pr0
+  runner: r0
+  connected: True
+  serial: 'dummy'
+  pre_script: /abs/pre.sh
+  hooks:
+    post: /abs/post.sh
+"""
+    with pytest.raises(ValueError, match="DUT 'id0': cannot mix legacy script fields"):
+        _load_map(map_file)

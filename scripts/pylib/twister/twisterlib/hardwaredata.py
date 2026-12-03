@@ -87,7 +87,10 @@ class HardwareData:
                         logger.error(f"Custom script failure: {stderr.decode(errors='ignore')}")
                         return False
                 except subprocess.TimeoutExpired:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                    if hasattr(os, 'killpg'):
+                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                    else:
+                        proc.kill()
                     proc.communicate()
                     logger.error(f"{script} timed out")
                     return False
