@@ -175,6 +175,7 @@ config IDLE_STACK_SIZE
 
 config ISR_STACK_SIZE
 	int "ISR and initialization stack size (in bytes)"
+	default 4096 if COVERAGE_GCOV_LLVM
 	default 2048
 	help
 	  This option specifies the size of the stack used by interrupt
