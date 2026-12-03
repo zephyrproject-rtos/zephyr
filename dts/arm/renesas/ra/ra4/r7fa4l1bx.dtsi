@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Renesas Electronics Corporation
+ * Copyright (c) 2025-2026 Renesas Electronics Corporation
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -373,6 +373,13 @@
 			compatible = "renesas,ra-wdt";
 			reg = <0x40083400 0x200>;
 			clocks = <&pclkb 0 0>;
+			status = "disabled";
+		};
+
+		iwdt: iwdt@40083200 {
+			compatible = "renesas,ra-iwdt";
+			reg = <0x40083200 0x8>;
+			clocks = <&iwdtclk>;
 			status = "disabled";
 		};
 
@@ -767,6 +774,12 @@
 		loco: clock-loco {
 			compatible = "fixed-clock";
 			clock-frequency = <32768>;
+			#clock-cells = <0>;
+		};
+
+		iwdtclk: clock-iwdtclk {
+			compatible = "fixed-clock";
+			clock-frequency = <15000>;
 			#clock-cells = <0>;
 		};
 
