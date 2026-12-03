@@ -1205,7 +1205,7 @@ static void smp_br_drop_derived_ltk(struct bt_smp_br *smp)
 	}
 }
 
-/* For a pairing that ends without smp_pairing_br_complete() */
+/* For a pairing that fails or ends early */
 static void smp_br_pairing_abort(struct bt_smp_br *smp)
 {
 	struct bt_conn *conn = smp->chan.chan.conn;
@@ -1253,9 +1253,7 @@ static void smp_pairing_br_complete(struct bt_smp_br *smp, uint8_t status)
 	if (status) {
 		struct bt_conn_auth_info_cb *listener, *next;
 
-		if (keys) {
-			smp_le_keys_clear(keys);
-		}
+		smp_br_pairing_abort(smp);
 
 		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs, listener,
 						  next, node) {
