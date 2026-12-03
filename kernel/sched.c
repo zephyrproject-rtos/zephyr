@@ -658,6 +658,23 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 					(void)z_sched_spinlock_lock();
 				} while (z_try_abort_thread_timeout(thread) == -EAGAIN);
 			}
+			/* Release the mutexes the thread holds before joiners
+			 * can see it dead and free it. The mutex code takes
+			 * its own lock ahead of ours, so drop ours around the
+			 * call, keeping interrupts masked as above. The thread
+			 * is dead and off every wait queue, so it cannot take
+			 * another mutex meanwhile. Flag the halt as still in
+			 * progress on SMP, as above. NULL key: the remote
+			 * aborter in z_smp_halt_remote() releases them instead.
+			 */
+			if ((key != NULL) && z_mutex_thread_exit_needed(thread)) {
+				if (IS_ENABLED(CONFIG_SMP) && (CONFIG_MP_MAX_NUM_CPUS > 1)) {
+					thread->base.thread_state |= _THREAD_ABORTING;
+				}
+				z_sched_spinlock_release();
+				z_mutex_thread_exit(thread);
+				(void)z_sched_spinlock_lock();
+			}
 			unpend_all(&thread->join_queue);
 
 			/* Edge case: aborting _current from within an
