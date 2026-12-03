@@ -1,0 +1,7 @@
+tests:
+  drivers.clock.nrf_clock_control_xo_lq:
+    tags:
+      - drivers
+      - clock_control
+    platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
