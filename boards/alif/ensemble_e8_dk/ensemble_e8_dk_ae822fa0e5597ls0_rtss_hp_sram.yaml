@@ -17,3 +17,4 @@ supported:
   - mspi
   - netif:eth
   - ptp_clock
+  - sdhc
