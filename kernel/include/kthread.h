@@ -77,7 +77,15 @@ static inline int thread_is_preemptible(const struct k_thread *thread)
 	return thread->base.preempt <= _PREEMPT_THRESHOLD;
 }
 
-
+/**
+ * @brief Test whether a thread runs at a deferred interrupt processing priority.
+ *
+ * A thread whose priority lies within the CONFIG_NUM_METAIRQ_PRIORITIES
+ * highest cooperative priorities is a meta-IRQ thread: the scheduler runs
+ * it ahead of all other threads, preempting even cooperative threads.
+ *
+ * @satisfies ZEP-SRS-2-29
+ */
 static inline int thread_is_metairq(const struct k_thread *thread)
 {
 #if CONFIG_NUM_METAIRQ_PRIORITIES > 0
