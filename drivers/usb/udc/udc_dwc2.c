@@ -2445,9 +2445,11 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 	struct udc_dwc2_data *const priv = udc_get_private(dev);
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
 	uint32_t bcnt;
+	uint32_t pkts;
 	struct net_buf *buf;
 	uint32_t doeptsiz;
 	const bool is_iso = dwc2_ep_is_iso(ep_cfg);
+	bool zlp;
 
 	doeptsiz = sys_read32((mem_addr_t)&base->out_ep[ep_idx].doeptsiz);
 
@@ -2463,13 +2465,12 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 	 */
 	bcnt = usb_dwc2_get_doeptsizn_xfersize(priv->rx_siz[ep_idx]) -
 	       usb_dwc2_get_doeptsizn_xfersize(doeptsiz);
+	pkts = usb_dwc2_get_doeptsizn_pktcnt(priv->rx_siz[ep_idx]) -
+	       usb_dwc2_get_doeptsizn_pktcnt(doeptsiz);
 
 	if (is_iso) {
-		uint32_t pkts;
 		bool valid;
 
-		pkts = usb_dwc2_get_doeptsizn_pktcnt(priv->rx_siz[ep_idx]) -
-			usb_dwc2_get_doeptsizn_pktcnt(doeptsiz);
 		switch (usb_dwc2_get_doeptsizn_rxdpid(doeptsiz)) {
 		case USB_DWC2_DOEPTSIZN_RXDPID_DATA0:
 			valid = (pkts == 1);
@@ -2503,7 +2504,10 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 		net_buf_add(buf, bcnt);
 	}
 
-	if (!is_iso && bcnt && (bcnt % udc_mps_ep_size(ep_cfg)) == 0 &&
+	/* Determine if transfer ended due to ZLP. */
+	zlp = pkts != (bcnt / udc_mps_ep_size(ep_cfg));
+
+	if (!is_iso && !zlp && (bcnt % udc_mps_ep_size(ep_cfg)) == 0 &&
 	    net_buf_tailroom(buf)) {
 		dwc2_prep_rx(dev, buf, ep_cfg);
 	} else {
