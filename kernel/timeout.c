@@ -173,6 +173,15 @@ static void reprogram_next(sys_clock_ticks_t ticks_elapsed)
 	}
 }
 
+/**
+ * @brief Add a timeout to the timeout queue
+ *
+ * The timeout is inserted into the queue in expiry order and the announce
+ * loop pops due timeouts from the head, so timeouts expire in ascending
+ * order of their scheduled expiration.
+ *
+ * @satisfies ZEP-SRS-28-20
+ */
 k_ticks_t z_add_timeout(struct _timeout *to, _timeout_func_t fn, k_timeout_t timeout)
 {
 	k_ticks_t ticks = 0;
