@@ -51,7 +51,7 @@ class STLinkGDBServerRunner(ZephyrBinaryRunner):
             return most_recent_install[1]
 
         # Attempt to find using STM32CubeCLI
-        stm32cubecli = STM32CubeCLI.getTool(self.logger)
+        stm32cubecli = STM32CubeCLI.getTool(self.logger, self.cfg.build_dir)
         if stm32cubecli is not None:
             stlink = stm32cubecli.search_tool("stlink-gdbserver")
             programmer = stm32cubecli.search_tool("programmer")

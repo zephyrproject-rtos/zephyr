@@ -89,7 +89,7 @@ class STM32CubeProgrammerBinaryRunner(ZephyrBinaryRunner):
         """Obtain path of the STM32CubeProgrammer CLI tool."""
 
         # Attempt to find using STM32CubeCLI
-        stm32cubecli = STM32CubeCLI.getTool(self.logger)
+        stm32cubecli = STM32CubeCLI.getTool(self.logger, self.cfg.build_dir)
         if stm32cubecli is not None:
             programmer = stm32cubecli.search_tool("programmer")
             if programmer is not None:
