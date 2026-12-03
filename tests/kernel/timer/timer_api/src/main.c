@@ -398,8 +398,9 @@ ZTEST_USER(timer_api, test_timer_expirefn_null)
 	/** TESTPOINT: stop handler is invoked */
 	TIMER_ASSERT(tdata.stop_cnt == 1, &expire_timer);
 
-	/* cleanup environment */
+	/** TESTPOINT: stopping a stopped timer does not invoke the stop handler */
 	k_timer_stop(&expire_timer);
+	TIMER_ASSERT(tdata.stop_cnt == 1, &expire_timer);
 }
 
 /* Wait for the next expiration of an OS timer tick, to synchronize
