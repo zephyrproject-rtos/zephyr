@@ -4,9 +4,9 @@
 description: |
   Texas Instruments AM13E Programmable Gain Amplifier (PGA).
 
-  Register and field names (PGACTL, MUXSEL, PWREN_SYSPERIPH, ...) are those of
-  the AM13E230x Technical Reference Manual (SPRUJF2), chapter "Programmable
-  Gain Amplifier (PGA)" and section "Peripheral Power Control".
+  Register and field names (PGACTL, MUXSEL, ...) are those of the AM13E230x
+  Technical Reference Manual (SPRUJF2), chapter "Programmable Gain Amplifier
+  (PGA)".
 
   An op-amp with an internal resistor ladder. Mux topology, filter resistor
   and output routing are set in devicetree; only gain changes at runtime via
@@ -31,16 +31,8 @@ properties:
   reg:
     required: true
 
-  sysctl:
-    type: phandle
+  power-domains:
     required: true
-    description: SYSCTL syscon containing the peripheral power control register.
-
-  ti,power-bit:
-    type: int
-    required: true
-    enum: [1, 2, 3]
-    description: PGA instance bit in SYSCTL PWREN_SYSPERIPH.
 
   ti,pmux-input:
     type: string

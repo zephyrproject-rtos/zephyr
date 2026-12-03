@@ -10,16 +10,11 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/opamp.h>
 #include <zephyr/drivers/pinctrl.h>
-#include <zephyr/drivers/syscon.h>
 #include <zephyr/kernel.h>
+#include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
-
-#include <soc.h>
-
-#define AM13_SYSCTL_PWREN_SYSPERIPH_OFFSET 0x1434U
-#define AM13_SYSCTL_PWREN_KEY_MASK         GENMASK(31, 24)
-#define AM13_SYSCTL_PWREN_KEY              FIELD_PREP(AM13_SYSCTL_PWREN_KEY_MASK, 0x26U)
 
 /* Register offsets from instance base */
 #define AM13_PGA_PGACTL_OFFSET 0x00U
@@ -41,11 +36,9 @@
 
 struct am13_pga_config {
 	mm_reg_t base;
-	const struct device *sysctl;
 	const struct pinctrl_dev_config *pinctrl;
 	uint16_t pgactl_init; /* pre-computed; excludes PGAEN bit */
 	uint16_t muxsel_init;
-	uint8_t power_mask;
 	uint8_t max_gain_code; /* limited by the output filter resistor */
 	uint8_t mode;
 };
@@ -141,14 +134,35 @@ static DEVICE_API(opamp, am13_pga_api) = {
 	.set_gain = am13_pga_set_gain,
 };
 
+static int am13_pga_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	const struct am13_pga_config *config = dev->config;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		/* Configure the input topology before enabling the amplifier. */
+		sys_write16(config->muxsel_init, config->base + AM13_PGA_MUXSEL_OFFSET);
+		sys_write16(config->pgactl_init, config->base + AM13_PGA_PGACTL_OFFSET);
+		sys_write16(config->pgactl_init | AM13_PGA_PGACTL_PGAEN,
+			    config->base + AM13_PGA_PGACTL_OFFSET);
+		break;
+	case PM_DEVICE_ACTION_SUSPEND:
+		sys_write16(config->pgactl_init, config->base + AM13_PGA_PGACTL_OFFSET);
+		break;
+	case PM_DEVICE_ACTION_TURN_ON:
+	case PM_DEVICE_ACTION_TURN_OFF:
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
 static int am13_pga_init(const struct device *dev)
 {
 	const struct am13_pga_config *config = dev->config;
 	int ret;
-
-	if (!device_is_ready(config->sysctl)) {
-		return -ENODEV;
-	}
 
 	if (config->pinctrl != NULL) {
 		ret = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_DEFAULT);
@@ -157,23 +171,21 @@ static int am13_pga_init(const struct device *dev)
 		}
 	}
 
-	/* Enable peripheral power before accessing PGA registers. */
-	ret = syscon_update_bits(config->sysctl, AM13_SYSCTL_PWREN_SYSPERIPH_OFFSET,
-				 AM13_SYSCTL_PWREN_KEY_MASK | config->power_mask,
-				 AM13_SYSCTL_PWREN_KEY | config->power_mask);
-	if (ret < 0) {
+	ret = pm_device_driver_init(dev, am13_pga_pm_action);
+	if (ret != 0) {
 		return ret;
 	}
 
-	msp_delay_peripheral_startup();
+	/*
+	 * The opamp API has no call that marks the amplifier as in use, so keep the PGA and its
+	 * power domain active for as long as the device exists.
+	 */
+	ret = pm_device_runtime_enable(dev);
+	if (ret != 0) {
+		return ret;
+	}
 
-	/* Configure the input topology before enabling the amplifier. */
-	sys_write16(config->muxsel_init, config->base + AM13_PGA_MUXSEL_OFFSET);
-	sys_write16(config->pgactl_init, config->base + AM13_PGA_PGACTL_OFFSET);
-	sys_write16(config->pgactl_init | AM13_PGA_PGACTL_PGAEN,
-		    config->base + AM13_PGA_PGACTL_OFFSET);
-
-	return 0;
+	return pm_device_runtime_get(dev);
 }
 
 #define AM13_PGA_PINCTRL_DT_INST_DEFINE(inst)                                                      \
@@ -227,8 +239,6 @@ static int am13_pga_init(const struct device *dev)
 	AM13_PGA_PINCTRL_DT_INST_DEFINE(inst);                                                     \
 	static const struct am13_pga_config am13_pga_cfg_##inst = {                                \
 		.base = DT_INST_REG_ADDR(inst),                                                    \
-		.sysctl = DEVICE_DT_GET(DT_INST_PHANDLE(inst, sysctl)),                            \
-		.power_mask = BIT(DT_INST_PROP(inst, ti_power_bit)),                               \
 		.pinctrl = AM13_PGA_PINCTRL_DT_INST_GET(inst),                                     \
 		.pgactl_init =                                                                     \
 			FIELD_PREP(AM13_PGA_PGACTL_GAIN_MASK,                                      \
@@ -251,8 +261,9 @@ static int am13_pga_init(const struct device *dev)
 		.mode = DT_INST_ENUM_IDX(inst, functional_mode),                                   \
 	};                                                                                         \
 	static struct am13_pga_data am13_pga_data_##inst;                                          \
-	DEVICE_DT_INST_DEFINE(inst, am13_pga_init, NULL, &am13_pga_data_##inst,                    \
-			      &am13_pga_cfg_##inst, POST_KERNEL, CONFIG_OPAMP_INIT_PRIORITY,       \
-			      &am13_pga_api);
+	PM_DEVICE_DT_INST_DEFINE(inst, am13_pga_pm_action);                                        \
+	DEVICE_DT_INST_DEFINE(inst, am13_pga_init, PM_DEVICE_DT_INST_GET(inst),                    \
+			      &am13_pga_data_##inst, &am13_pga_cfg_##inst, POST_KERNEL,            \
+			      CONFIG_OPAMP_INIT_PRIORITY, &am13_pga_api);
 
 DT_INST_FOREACH_STATUS_OKAY(AM13_PGA_INIT)
