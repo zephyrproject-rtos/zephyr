@@ -742,11 +742,11 @@ static void taf_tagmap_init(mm_reg_t taf_base, const struct espi_saf_cfg *cfg)
 	uint32_t tagm_ofs = XEC_TAFS_TAG_MAP0_OFS;
 	uint32_t tagm_val = 0;
 
-	for (size_t n = 0; n < MCHP_ESPI_SAF_TAGMAP_MAX; n++) {
+	for (size_t n = 0; n < MCHP_ESPI_TAF_TAGMAP_MAX; n++) {
 		tagm_val = tag_map_dflt[n];
 
 		if (hwcfg->tag_map[n] & MCHP_SAF_HW_CFG_TAGMAP_USE) {
-			tagm_val = hwcfg->tag_map[n];
+			tagm_val = hwcfg->tag_map[n] & ~MCHP_SAF_HW_CFG_TAGMAP_USE;
 		}
 
 		sys_write32(tagm_val, taf_base + tagm_ofs);
@@ -754,6 +754,13 @@ static void taf_tagmap_init(mm_reg_t taf_base, const struct espi_saf_cfg *cfg)
 		LOG_DBG("TAF TAGM[%u]=0x%x", n, sys_read32(taf_base + tagm_ofs));
 
 		tagm_ofs += 4U;
+	}
+
+	/* tagm_val holds the tag map 2 value written by the last iteration */
+	if ((hwcfg->flags & MCHP_SAF_HW_CFG_FLAG_TAGMAP_LK) != 0) {
+		sys_write32(tagm_val | XEC_TAFS_TAG_MAP2_TM_LK, taf_base + XEC_TAFS_TAG_MAP2_OFS);
+
+		LOG_DBG("TAF TAGM[2]=0x%x locked", sys_read32(taf_base + XEC_TAFS_TAG_MAP2_OFS));
 	}
 }
 
