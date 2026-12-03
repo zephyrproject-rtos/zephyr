@@ -4,7 +4,6 @@
  */
 
 #include <errno.h>
-#include <stdbool.h>
 #include <stdint.h>
 
 #include <lc3.h>
@@ -38,15 +37,12 @@ LOG_MODULE_REGISTER(tmap_audio_capture, LOG_LEVEL_INF);
 BUILD_ASSERT(DT_SAME_NODE(DT_ALIAS(i2s_codec_rx), DT_ALIAS(i2s_codec_tx)),
 	     "Capture and playback must share an I2S peripheral");
 
-K_MEM_SLAB_DEFINE_IN_SECT_STATIC(capture_slab, __nocache, CAPTURE_BLOCK_SIZE, CAPTURE_BLOCK_COUNT,
-				 4);
+K_MEM_SLAB_DEFINE_IN_SECT_STATIC(capture_slab, __nocache, CAPTURE_BLOCK_SIZE,
+			       CAPTURE_BLOCK_COUNT, 4);
 
 static const struct device *const i2s_rx = DEVICE_DT_GET(DT_ALIAS(i2s_codec_rx));
 static K_MUTEX_DEFINE(tx_lock);
 static struct bt_bap_stream *tx_stream;
-static audio_capture_pcm_cb_t pcm_callback;
-static void *pcm_callback_user_data;
-static bool capture_initialized;
 static lc3_encoder_t encoder;
 static uint16_t octets_per_frame;
 static uint16_t seq_num;
@@ -123,9 +119,7 @@ static void capture_thread_fn(void *arg1, void *arg2, void *arg3)
 		}
 		if (size == CAPTURE_BLOCK_SIZE) {
 			tx_lock_take();
-			if (pcm_callback != NULL) {
-				pcm_callback(block, CAPTURE_SAMPLES, pcm_callback_user_data);
-			} else if (tx_stream != NULL) {
+			if (tx_stream != NULL) {
 				capture_send(block);
 			}
 			tx_lock_give();
@@ -159,35 +153,24 @@ int audio_capture_init(void)
 	};
 	int err;
 
-	tx_lock_take();
-	if (capture_initialized) {
-		tx_lock_give();
-		return 0;
-	}
-
 	if (!device_is_ready(i2s_rx)) {
-		tx_lock_give();
 		return -ENODEV;
 	}
 
 	/* Set the shared codec format once, including for a source-only connection. */
 	err = sample_bt_audio_pcm_sink_configure(&sink_cfg);
 	if (err != 0) {
-		tx_lock_give();
 		return err;
 	}
 	err = i2s_configure(i2s_rx, I2S_DIR_RX, &rx_cfg);
 	if (err != 0) {
-		tx_lock_give();
 		return err;
 	}
 	err = i2s_trigger(i2s_rx, I2S_DIR_RX, I2S_TRIGGER_START);
 	if (err != 0) {
-		tx_lock_give();
 		return err;
 	}
 
-	capture_initialized = true;
 	k_thread_create(&capture_thread, capture_stack, K_THREAD_STACK_SIZEOF(capture_stack),
 			capture_thread_fn, NULL, NULL, NULL, K_PRIO_PREEMPT(6), 0, K_NO_WAIT);
 	LOG_INF("Microphone input: onboard; uplink is mono");
@@ -212,7 +195,7 @@ int audio_capture_configure(const struct bt_audio_codec_cfg *codec_cfg)
 	}
 
 	tx_lock_take();
-	if (tx_stream != NULL || pcm_callback != NULL) {
+	if (tx_stream != NULL) {
 		tx_lock_give();
 		return -EBUSY;
 	}
@@ -251,36 +234,6 @@ void audio_capture_stop(struct bt_bap_stream *stream)
 	tx_lock_take();
 	if (tx_stream == stream) {
 		tx_stream = NULL;
-	}
-	tx_lock_give();
-}
-
-int audio_capture_start_pcm(audio_capture_pcm_cb_t callback, void *user_data)
-{
-	int err = 0;
-
-	if (callback == NULL) {
-		return -EINVAL;
-	}
-
-	tx_lock_take();
-	if (tx_stream != NULL || pcm_callback != NULL) {
-		err = -EBUSY;
-	} else {
-		pcm_callback = callback;
-		pcm_callback_user_data = user_data;
-	}
-	tx_lock_give();
-
-	return err;
-}
-
-void audio_capture_stop_pcm(void *user_data)
-{
-	tx_lock_take();
-	if (pcm_callback_user_data == user_data) {
-		pcm_callback = NULL;
-		pcm_callback_user_data = NULL;
 	}
 	tx_lock_give();
 }
