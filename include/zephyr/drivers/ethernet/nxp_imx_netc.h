@@ -22,6 +22,11 @@ extern "C" {
 /** Buffer descriptor alignment */
 #define NETC_BD_ALIGN 128
 
+/** NXP switch tag - Tag Protocol Identifier */
+#define NETC_SWITCH_ETHER_TYPE 0x3AFD
+/** NXP switch tag - forward type tag length */
+#define NETC_SWITCH_TAG_FORWARD_LEN 6
+
 /**
  * @brief Get phy mode from dts property.
  *
