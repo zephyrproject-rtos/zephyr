@@ -153,6 +153,7 @@ rsource "Kconfig.nrfs_gdpwr"
 rsource "Kconfig.nrfs_swext"
 rsource "Kconfig.rpi_bcm283x"
 rsource "Kconfig.silabs_siwx91x"
+rsource "Kconfig.ti_am13"
 # zephyr-keep-sorted-stop
 
 endif #POWER_DOMAIN
