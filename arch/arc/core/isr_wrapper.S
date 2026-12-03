@@ -265,11 +265,6 @@ _skip_pm_save_idle_exit:
 SECTION_FUNC(TEXT, _isr_demux)
 	PUSHR r3
 
-/* with a vector DSP unit, r25 is a scratch register, possibly used by
- * interrupt handlers
- */
-	PUSHR r25
-
 #ifdef CONFIG_SCHED_THREAD_USAGE
 	bl z_sched_usage_stop
 #endif
@@ -303,8 +298,6 @@ irq_hint_handled:
 #ifdef CONFIG_TRACING_ISR
 	bl sys_trace_isr_exit
 #endif
-
-	POPR r25
 
 	/* back from ISR, jump to exit stub */
 	POPR r3
