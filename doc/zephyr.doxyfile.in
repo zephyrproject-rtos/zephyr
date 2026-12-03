@@ -1118,6 +1118,8 @@ INPUT                  = @ZEPHYR_BASE@/doc/_doxygen/mainpage.md \
 			 @ZEPHYR_BASE@/tests/lib/shared_multi_heap \
 			 @ZEPHYR_BASE@/tests/lib/sprintf \
 			 @ZEPHYR_BASE@/tests/lib/devicetree/devices \
+			 @ZEPHYR_BASE@/tests/subsys/debug/coredump \
+			 @ZEPHYR_BASE@/tests/subsys/debug/gdbstub \
 			 @ZEPHYR_BASE@/tests/subsys/logging \
 			 @ZEPHYR_BASE@/tests/subsys/pm \
 			 @ZEPHYR_BASE@/tests/subsys/fs/fs_api \
