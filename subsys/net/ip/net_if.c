@@ -3219,6 +3219,12 @@ static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
 	k_mutex_unlock(&global_lock);
 }
 
+void net_if_ipv6_prefix_timeout(struct net_if_ipv6_prefix *ifprefix)
+{
+	prefix_timer_remove(ifprefix);
+	prefix_lifetime_expired(ifprefix);
+}
+
 static void prefix_lifetime_timeout(struct k_work *work)
 {
 	uint32_t next_update = UINT32_MAX;
