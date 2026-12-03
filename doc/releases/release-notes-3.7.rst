@@ -342,6 +342,16 @@ Release notes can be found at: https://github.com/Mbed-TLS/mbedtls/releases/tag/
 
 Mbed TLS 3.6 is an LTS release that will be supported with security and bug fixes until March 2027.
 
+zcbor
+*****
+
+zcbor was updated to version 0.8.3 (from 0.8.2). It fixes several issues in ``zcbor_any_skip()``,
+which is used for example by MCUmgr to skip unknown elements in maps. The recursion depth of
+``zcbor_any_skip()`` is now limited: it fails with ``ZCBOR_ERR_MAX_DEPTH`` if lists and maps are
+nested more than ``ZCBOR_MAX_SKIP_DEPTH`` (default 8) levels deep.
+The release notes can be found at:
+https://github.com/nordicsemi/zcbor/blob/0.8.3/RELEASE_NOTES.md
+
 Issues fixed
 ************
 
