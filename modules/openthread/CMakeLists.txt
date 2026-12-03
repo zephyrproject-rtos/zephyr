@@ -234,9 +234,12 @@ target_compile_options(ot-config INTERFACE
 # https://github.com/Mbed-TLS/mbedtls/pull/10112).
 target_compile_options(ot-config INTERFACE -Wno-undef)
 
-# Openthread depends on errno.h, which includes errno_private.h in minimal libc.
-# errno_private.h is generated as part of ${SYSCALL_LIST_H_TARGET} target.
-add_dependencies(ot-config ${SYSCALL_LIST_H_TARGET})
+# Ensure generated Zephyr headers (including syscall_list.h, kobj-types-enum.h,
+# and heap_constants.h) exist before targets linking ot-config are compiled.
+add_dependencies(ot-config
+  zephyr_interface
+  zephyr_generated_headers
+)
 
 # Make sure C library, in case of newlib, is linked after OpenThread libraries
 # (to prevent linker errors)
