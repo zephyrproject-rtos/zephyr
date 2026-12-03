@@ -41,8 +41,16 @@ enum ifx_autanalog_periph {
 	IFX_AUTANALOG_PERIPH_COUNT,   /**< Number of AutAnalog peripheral types */
 };
 
-/** ISR handler type for AutAnalog child devices */
-typedef void (*ifx_autanalog_child_isr_t)(const struct device *dev);
+/**
+ * @brief ISR handler type for AutAnalog child devices
+ *
+ * @param dev Child device
+ * @param intr_cause Interrupt cause read by the AutAnalog MFD.  The MFD acknowledges
+ *        these bits before calling the handler, so the handler must use this value
+ *        rather than reading the cause register again.  Always 0 for the FIFO
+ *        handler, which has its own interrupt line and status.
+ */
+typedef void (*ifx_autanalog_child_isr_t)(const struct device *dev, uint32_t intr_cause);
 
 /**
  * @brief Register a child peripheral ISR handler with the AutAnalog MFD

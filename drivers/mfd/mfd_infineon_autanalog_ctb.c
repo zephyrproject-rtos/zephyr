@@ -148,13 +148,12 @@ static const uint32_t ctb_comp_intr_mask[2][IFX_AUTANALOG_CTB_OA_COUNT] = {
  * @brief CTB MFD ISR — dispatches to the correct child opamp
  *
  * Called by the parent AutAnalog MFD when any CTB interrupt fires.
- * Reads the interrupt cause and fans out to opamp0 and/or opamp1 handlers.
+ * Fans out to opamp0 and/or opamp1 handlers based on the cause from the parent.
  */
-static void autanalog_ctb_isr(const struct device *dev)
+static void autanalog_ctb_isr(const struct device *dev, uint32_t int_source)
 {
 	const struct ifx_autanalog_ctb_config *cfg = dev->config;
 	struct ifx_autanalog_ctb_data *data = dev->data;
-	uint32_t int_source = Cy_AutAnalog_GetInterruptCause();
 
 	for (int i = 0; i < IFX_AUTANALOG_CTB_OA_COUNT; i++) {
 		if ((int_source & ctb_comp_intr_mask[cfg->ctb_idx][i]) != 0 &&
