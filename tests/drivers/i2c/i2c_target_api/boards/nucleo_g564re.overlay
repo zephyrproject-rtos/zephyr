@@ -1,0 +1,65 @@
+/*
+ * Copyright (c) 2026 STMicroelectronics
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/* Both buses on APB1 — avoids APB3 secure/NS access issues.
+ *
+ *  Bus   SDA              SCL
+ *  i2c1  PB9  (D14)       PA15 (D15)   -- Arduino I2C header, board pull-ups
+ *  i2c2  PB3  (D3)        PB4  (right morpho connector, GPIO B pin 4)
+ *
+ * Wire D14 <-> D3        (SDA shared bus)
+ * Wire D15 <-> PB4 pin   (SCL shared bus)
+ *
+ */
+
+/ {
+	zephyr,user {
+		/* i2c1 bus GPIOs (eeprom0 bus) */
+		sda0-gpios = <&gpiob 9 GPIO_ACTIVE_HIGH>;  /* D14 = i2c1 SDA */
+		scl0-gpios = <&gpioa 15 GPIO_ACTIVE_HIGH>; /* D15 = i2c1 SCL */
+		/* i2c2 bus GPIOs (eeprom1 bus) */
+		sda1-gpios = <&gpiob 3 GPIO_ACTIVE_HIGH>;  /* D3  = i2c2 SDA */
+		scl1-gpios = <&gpiob 4 GPIO_ACTIVE_HIGH>;  /* PB4 = i2c2 SCL (right morpho) */
+	};
+};
+
+#define IC2_TEST_0_DMA_TX <&gpdma1 0 13 STM32_DMA_PERIPH_TX>
+#define IC2_TEST_0_DMA_RX <&gpdma1 1 12 STM32_DMA_PERIPH_RX>
+
+/* i2c1 is already enabled in board DTS with PA15/PB9 — just add the eeprom. */
+i2c_test_0: &i2c1 {
+	dmas = IC2_TEST_0_DMA_TX, IC2_TEST_0_DMA_RX;
+	dma-names = "tx", "rx";
+
+	eeprom0: eeprom@54 {
+		compatible = "zephyr,i2c-target-eeprom";
+		reg = <0x54>;
+		size = <256>;
+	};
+};
+
+#define IC2_TEST_1_DMA_TX <&gpdma1 2 16 STM32_DMA_PERIPH_TX>
+#define IC2_TEST_1_DMA_RX <&gpdma1 3 15 STM32_DMA_PERIPH_RX>
+
+i2c_test_1: &i2c2 {
+	pinctrl-0 = <&i2c2_scl_pb4 &i2c2_sda_pb3>;
+	pinctrl-names = "default";
+	dmas = IC2_TEST_1_DMA_TX, IC2_TEST_1_DMA_RX;
+	dma-names = "tx", "rx";
+	status = "okay";
+
+	eeprom1: eeprom@56 {
+		compatible = "zephyr,i2c-target-eeprom";
+		reg = <0x56>;
+		size = <256>;
+	};
+};
+
+&gpdma1 {
+	status = "okay";
+};
