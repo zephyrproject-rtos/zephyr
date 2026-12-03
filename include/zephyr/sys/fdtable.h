@@ -463,6 +463,8 @@ int zvfs_close(int fd);
  * current offset will be used if NULL
  *
  * @return Number of bytes read successfully, or -1 with errno set on failure
+ *
+ * @satisfies ZEP-SRS-18-7
  */
 ssize_t zvfs_read(int fd, void *buf, size_t sz, const size_t *from_offset);
 
@@ -476,6 +478,8 @@ ssize_t zvfs_read(int fd, void *buf, size_t sz, const size_t *from_offset);
  * current offset will be used if NULL
  *
  * @return Number of bytes written successfully, or -1 with errno set on failure
+ *
+ * @satisfies ZEP-SRS-18-7
  */
 ssize_t zvfs_write(int fd, const void *buf, size_t sz, const size_t *from_offset);
 
