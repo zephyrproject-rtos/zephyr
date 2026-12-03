@@ -195,10 +195,17 @@ static const struct modem_cellular_vendor_config_common nrf93m1_vendor = {
 	static const struct nrf93m1_modem_cellular_config nrf93m1_vendor_cfg##inst = {             \
 		.bus_has_hwfc = DT_PROP(DT_INST_BUS(inst), hw_flow_control),                       \
 	};                                                                                         \
+	MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT(inst);                                          \
+                                                                                                   \
+	static const struct modem_cellular_vendor_config_inst MODEM_CELLULAR_INST_NAME(            \
+		vendor_config_inst, inst) = {                                                      \
+		MODEM_CELLULAR_VENDOR_CONFIG_INST_TARGET_BAUDRATE(inst),                           \
+	};                                                                                         \
                                                                                                    \
 	static const struct modem_cellular_vendor_config MODEM_CELLULAR_INST_NAME(vendor_config,   \
 										  inst) = {        \
 		.common = &nrf93m1_vendor,                                                         \
+		.instance = &MODEM_CELLULAR_INST_NAME(vendor_config_inst, inst),                   \
 		.vendor_inst = &nrf93m1_vendor_cfg##inst,                                          \
 	};                                                                                         \
                                                                                                    \
