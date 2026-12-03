@@ -6,6 +6,7 @@
  */
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
+#include <zephyr/ztest_error_hook.h>
 #include <zephyr/sys/sys_heap.h>
 #include <zephyr/sys/heap_listener.h>
 #include <inttypes.h>
@@ -656,6 +657,95 @@ ZTEST(lib_heap, test_runtime_stats)
 		      "reset did not lower the maximum to the current usage");
 
 	sys_heap_free(&heap, p1);
+#else
+	ztest_test_skip();
+#endif
+}
+
+#if defined(CONFIG_SYS_HEAP_HARDENING_LEVEL) && (CONFIG_SYS_HEAP_HARDENING_LEVEL >= 1)
+/* Heap deliberately corrupted by the detection tests, never reused. */
+static uint8_t corrupt_heap_mem[512] __aligned(8);
+#endif
+
+/**
+ * @brief Verify heap metadata corruption is detected on free.
+ *
+ * @details
+ * With heap hardening enabled, a write past the end of an allocated
+ * block destroys the following chunk header (or, with canaries, the
+ * block's trailer canary). Releasing the block must detect the damage
+ * and panic instead of acting on the corrupted metadata.
+ *
+ * Test steps:
+ * - Allocate a block from a dedicated heap and overwrite the bytes
+ *   directly after its usable size.
+ * - Free the block with the fault expected.
+ *
+ * Expected result:
+ * - The free panics; reaching the end of the test is a failure.
+ *
+ * @ingroup lib_heap_tests
+ * @see sys_heap_free()
+ */
+ZTEST(lib_heap, test_heap_corrupt_metadata)
+{
+#if defined(CONFIG_SYS_HEAP_HARDENING_LEVEL) && (CONFIG_SYS_HEAP_HARDENING_LEVEL >= 1)
+	struct sys_heap h;
+	char *p;
+
+	sys_heap_init(&h, corrupt_heap_mem, sizeof(corrupt_heap_mem));
+	p = sys_heap_alloc(&h, 64);
+	zassert_not_null(p, "sys_heap_alloc failed");
+
+	/* Scribble over the metadata that follows the usable bytes. */
+	memset(p + sys_heap_usable_size(&h, p), 0xff, 8);
+
+	ztest_set_fault_valid(true);
+	sys_heap_free(&h, p);
+
+	ztest_test_fail();
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
+ * @brief Verify a write beyond an allocated block trips the canary.
+ *
+ * @details
+ * With heap canaries enabled, every allocation carries a trailer canary
+ * directly after its usable bytes. A single-byte write past the end of
+ * the block must be detected when the block is released.
+ *
+ * Test steps:
+ * - Allocate a block from a dedicated heap and write one byte past its
+ *   usable size.
+ * - Free the block with the fault expected.
+ *
+ * Expected result:
+ * - The free panics on the canary check; reaching the end of the test
+ *   is a failure.
+ *
+ * @ingroup lib_heap_tests
+ * @see sys_heap_free()
+ */
+ZTEST(lib_heap, test_heap_overflow_canary)
+{
+#ifdef CONFIG_SYS_HEAP_CANARIES
+	struct sys_heap h;
+	char *p;
+
+	sys_heap_init(&h, corrupt_heap_mem, sizeof(corrupt_heap_mem));
+	p = sys_heap_alloc(&h, 64);
+	zassert_not_null(p, "sys_heap_alloc failed");
+
+	/* One byte past the usable bytes lands on the trailer canary. */
+	p[sys_heap_usable_size(&h, p)] = 0xff;
+
+	ztest_set_fault_valid(true);
+	sys_heap_free(&h, p);
+
+	ztest_test_fail();
 #else
 	ztest_test_skip();
 #endif
