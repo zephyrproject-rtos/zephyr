@@ -580,8 +580,8 @@ BeagleBoard Platforms:
   status: maintained
   maintainers:
     - jadonk
-  collaborators:
     - ayush1325
+  collaborators:
     - con-pax
     - vaishnavachath
     - glneo
