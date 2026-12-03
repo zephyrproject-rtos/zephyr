@@ -12,9 +12,14 @@ configdefault CACHE_MANAGEMENT
 
 DT_STM32_CPU_CLOCK_PATH := $(dt_nodelabel_path,cpusw)
 DT_STM32_CPU_CLOCK_FREQ := $(dt_node_int_prop_int,$(DT_STM32_CPU_CLOCK_PATH),clock-frequency)
+DT_STM32_HSE_PATH := $(dt_nodelabel_path,clk_hse)
+DT_STM32_HSE_FREQ := $(dt_node_int_prop_int,$(DT_STM32_HSE_PATH),clock-frequency)
 
-# For STM32MP13, override the default value defined in STM32 Kconfig
+# For STM32MP13, override the default value defined in STM32 Kconfig.
+# The system counter (STGEN) keeps the clock that the boot stage before Zephyr
+# set: the HSI after the Boot ROM, the HSE after TF-A.
 config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(DT_STM32_HSE_FREQ) if BUILD_WITH_TFA
 	default $(DT_STM32_CPU_CLOCK_FREQ) if $(dt_nodelabel_enabled,cpusw)
 
 endif # SOC_SERIES_STM32MP13X
