@@ -97,6 +97,7 @@ class Handler:
         TIMEOUT = "Timeout"
         CRASH = "Crash"
         FLASH = "Flash Error"
+        HOOK = "Hook Error"
         NONE = "None"
     def __init__(self, instance: TestInstance, type_str: str, options: argparse.Namespace,
                  generator_cmd: str | None = None, suite_name_check: bool = True):
@@ -209,11 +210,7 @@ class Handler:
 
     def _update_instance_info(self, harness, failure_type=FailureType.NONE):
         self.instance.execution_time = self.execution_time
-        if (
-            self.instance.status == TwisterStatus.ERROR
-            and self.instance.reason
-            and self.instance.reason.endswith("hook failed")
-        ):
+        if failure_type == self.FailureType.HOOK:
             self.instance.add_missing_case_status(TwisterStatus.BLOCK, self.instance.reason)
             return
         if (not self.terminated and self.returncode != 0 and not self.ignore_crash) or \
@@ -746,7 +743,7 @@ class DeviceHandler(Handler):
             self.instance.reason = "pre_flash hook failed"
             if halt_monitor_evt:
                 halt_monitor_evt.set()
-            return Handler.FailureType.FLASH
+            return Handler.FailureType.HOOK
 
         logger.debug(f'Flash command: {command}')
         failure_type = Handler.FailureType.NONE
@@ -784,43 +781,54 @@ class DeviceHandler(Handler):
             self.instance.reason = "Device issue (Flash error)"
             failure_type = Handler.FailureType.FLASH
 
-        if hardware.run_hook("post_flash", extra_env=extra_env) is False:
+        if (
+            hardware.run_hook("post_flash", extra_env=extra_env) is False
+            and failure_type == Handler.FailureType.NONE
+        ):
             self.instance.status = TwisterStatus.ERROR
             self.instance.reason = "post_flash hook failed"
-            failure_type = Handler.FailureType.FLASH
+            failure_type = Handler.FailureType.HOOK
+            if halt_monitor_evt:
+                halt_monitor_evt.set()
 
         return failure_type
 
     def _handle_robot_test(self, harness, hardware, command, serial_device, serial_pty,
                             flash_timeout):
         """Flash device and run Robot Framework test directly without serial monitoring."""
-        extra_env = self._hook_extra_env()
         start_time = time.time()
 
         failure_type = self._flash(hardware, command, flash_timeout)
 
         self.execution_time = time.time() - start_time
 
-        if failure_type == Handler.FailureType.NONE:
+        if failure_type == Handler.FailureType.HOOK:
+            self.instance.add_missing_case_status(TwisterStatus.BLOCK, self.instance.reason)
+        elif failure_type == Handler.FailureType.NONE:
             robot_command = ["robot",
                              "--variable", f"SERIAL:{serial_device}",
                              "--variable", f"BAUD:{hardware.serial_baud}",
                              "--variable", f"BUILD_DIR:{self.build_dir}"]
             harness.run_robot_test(robot_command, self)
 
-        hardware.run_hook("post", extra_env=extra_env)
-
     def handle(self, harness):
-        robot_test = getattr(harness, "is_robot_test", False) is True
         hardware: CompoundHardwareData = self.instance.reserved_duts[0]
         extra_env = self._hook_extra_env()
 
         if hardware.run_hook("pre", extra_env=extra_env) is False:
             self.instance.status = TwisterStatus.ERROR
             self.instance.reason = "pre hook failed"
+            self.instance.add_missing_case_status(TwisterStatus.BLOCK, self.instance.reason)
             hardware.run_hook("post", extra_env=extra_env)
             return
 
+        try:
+            self._flash_and_monitor(harness, hardware)
+        finally:
+            hardware.run_hook("post", extra_env=extra_env)
+
+    def _flash_and_monitor(self, harness, hardware):
+        robot_test = getattr(harness, "is_robot_test", False) is True
         runner = hardware.runner or self.options.west_runner
         serial_pty = hardware.serial_pty
 
@@ -920,7 +928,7 @@ class DeviceHandler(Handler):
                 self._stop_monitor(t, ser, halt_monitor_evt)
                 return
 
-        if failure_type != Handler.FailureType.FLASH:
+        if failure_type == Handler.FailureType.NONE:
             # Always wait at most the test timeout here after flashing.
             t.join(self.get_test_timeout())
             if t.is_alive():
@@ -940,8 +948,6 @@ class DeviceHandler(Handler):
         self._update_instance_info(harness, failure_type=failure_type)
 
         self._final_handle_actions(harness)
-
-        hardware.run_hook("post", extra_env=extra_env)
 
 
 class QEMUHandlerBase(Handler):
