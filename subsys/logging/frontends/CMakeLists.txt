@@ -15,7 +15,6 @@ zephyr_sources_ifdef(
   log_frontend_stmesp_demux.c
 )
 
-zephyr_include_directories_ifdef(
-  CONFIG_LOG_FRONTEND_STMESP_FSC
-  stmesp
-)
+if(CONFIG_LOG_FRONTEND_STMESP_FSC OR CONFIG_LOG_FRONTEND_STMESP_TURBO_LOG)
+  zephyr_include_directories(stmesp)
+endif()
