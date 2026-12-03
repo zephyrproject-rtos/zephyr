@@ -1068,6 +1068,11 @@ Networking
   :c:func:`zsock_poll` call takes a second entry for each listing, which can leave no entry for a
   later descriptor, and the call then fails with ``ENOMEM``.
 
+* When the underlying socket of a TLS or DTLS socket fails, :c:func:`zsock_send` and
+  :c:func:`zsock_recv` now fail with its ``errno``, for example ``ECONNRESET``, ``ENETRESET`` or
+  ``ENETDOWN``, instead of ``ECONNABORTED`` or ``EIO``. Applications that check for
+  ``ECONNABORTED`` or ``EIO`` to detect a broken connection must also handle these errors.
+
 * Network interface driver APIs are now device API classes. Out-of-tree network drivers must define
   their API instances with :c:macro:`DEVICE_API` and use the renamed structs:
 
