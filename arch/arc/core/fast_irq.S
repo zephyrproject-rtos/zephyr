@@ -25,13 +25,13 @@ GTEXT(_firq_exit)
 
 #if CONFIG_RGF_NUM_BANKS != 1
 /*
- * save lp_count, lp_start, lp_end in r23-r25 and r58/r59 in r20/r21
+ * save lp_count, lp_start, lp_end in r22-r24 and r58/r59 in r20/r21
  * must run before the first C call of the FIRQ
  */
 .macro _firq_save_unbanked_regs
-	mov r23, lp_count
-	lr r24, [_ARC_V2_LP_START]
-	lr r25, [_ARC_V2_LP_END]
+	mov r22, lp_count
+	lr r23, [_ARC_V2_LP_START]
+	lr r24, [_ARC_V2_LP_END]
 #ifdef CONFIG_ARC_HAS_ACCL_REGS
 	mov r20, r58
 #ifndef CONFIG_64BIT
@@ -41,13 +41,13 @@ GTEXT(_firq_exit)
 .endm
 
 /*
- * restore lp_count, lp_start, lp_end from r23-r25 and r58/r59 from r20/r21
+ * restore lp_count, lp_start, lp_end from r22-r24 and r58/r59 from r20/r21
  * must run after the last C call of the FIRQ
  */
 .macro _firq_restore_unbanked_regs
-	mov lp_count, r23
-	sr r24, [_ARC_V2_LP_START]
-	sr r25, [_ARC_V2_LP_END]
+	mov lp_count, r22
+	sr r23, [_ARC_V2_LP_START]
+	sr r24, [_ARC_V2_LP_END]
 #ifdef CONFIG_ARC_HAS_ACCL_REGS
 	mov r58, r20
 #ifndef CONFIG_64BIT

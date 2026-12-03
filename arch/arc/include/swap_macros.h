@@ -164,15 +164,18 @@ fpu_skip_load :
 
 /*
  * Caller-saved registers of the IRQ stack frame that the processor does not
- * save on a regular IRQ: r30 and r58/r59. sp must be pointing to the stack
- * frame. On a regular IRQ, store them before any C code runs and load them
- * after the last C call, right before rtie.
+ * save on a regular IRQ: r30, r58/r59 and, with a vector DSP unit, r25. sp
+ * must be pointing to the stack frame. On a regular IRQ, store them before
+ * any C code runs and load them after the last C call, right before rtie.
  * With GCC TLS on ARCv3, r30 is the thread pointer and is kept only in the
  * callee-saved frame.
  */
 .macro _store_irq_sw_regs
 #if !(defined(CONFIG_ISA_ARCV3) && defined(CONFIG_THREAD_LOCAL_STORAGE) && !defined(__CCAC__))
 	STR r30, sp, ___isf_t_r30_OFFSET
+#endif
+#ifdef __Xvdsp
+	STR r25, sp, ___isf_t_r25_OFFSET
 #endif
 #ifdef CONFIG_ARC_HAS_ACCL_REGS
 	STR r58, sp, ___isf_t_r58_OFFSET
@@ -188,6 +191,9 @@ fpu_skip_load :
 	LDR r59, sp, ___isf_t_r59_OFFSET
 #endif /* !CONFIG_64BIT */
 	LDR r58, sp, ___isf_t_r58_OFFSET
+#endif
+#ifdef __Xvdsp
+	LDR r25, sp, ___isf_t_r25_OFFSET
 #endif
 #if !(defined(CONFIG_ISA_ARCV3) && defined(CONFIG_THREAD_LOCAL_STORAGE) && !defined(__CCAC__))
 	LDR r30, sp, ___isf_t_r30_OFFSET
