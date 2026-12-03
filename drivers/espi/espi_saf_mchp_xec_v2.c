@@ -276,7 +276,7 @@ static int qmspi_freq_div(uint32_t freqhz, uint32_t *fdiv)
 		return -EDOM;
 	}
 
-	*fdiv = core_clock / freqhz;
+	*fdiv = DIV_ROUND_UP(core_clock, freqhz);
 
 	return 0u;
 }
@@ -373,7 +373,7 @@ static int taf_qmspi_init(const struct espi_taf_xec_config *xcfg, const struct e
 		/* This path expects SPI flash devices are Quad enabled if TAF is
 		 * configured for quad SPI operation
 		 */
-		if (qmspi_freq_div_from_mhz(XEC_TAF_QSPI_DFLT_FREQ, &qfdiv) != 0) {
+		if (qmspi_freq_div(XEC_TAF_QSPI_DFLT_FREQ, &qfdiv) != 0) {
 			LOG_ERR("Bad default QMSPI freq");
 			return -EINVAL;
 		}
