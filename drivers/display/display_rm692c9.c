@@ -203,9 +203,16 @@ static int rm692c9_set_orientation(const struct device *dev,
 	return -ENOTSUP;
 }
 
+static int rm692c9_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			 const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, rm692c9_api) = {
 	.blanking_on = rm692c9_blanking_on,
 	.blanking_off = rm692c9_blanking_off,
+	.write = rm692c9_write,
 	.set_orientation = rm692c9_set_orientation,
 };
 

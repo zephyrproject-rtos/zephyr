@@ -443,8 +443,7 @@ static int hx8394_write(const struct device *dev, const uint16_t x,
 			 const struct display_buffer_descriptor *desc,
 			 const void *buf)
 {
-	LOG_WRN("Write not supported, use LCD controller display driver");
-	return 0;
+	return -ENOTSUP;
 }
 
 static int hx8394_blanking_off(const struct device *dev)
