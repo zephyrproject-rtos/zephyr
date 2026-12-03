@@ -43,6 +43,8 @@ tests:
       - bl54l15_dvk/nrf54l15/cpuapp/ns
       - frdm_mcxa156
       - frdm_mcxa344
+      - frdm_mcxa346
+      - frdm_mcxa366
       - frdm_mcxw71
       - frdm_mcxw72
       - raytac_an54lq_db_15/nrf54l15/cpuapp/ns
@@ -184,6 +186,8 @@ tests:
     platform_allow:
       - frdm_mcxa156
       - frdm_mcxa344
+      - frdm_mcxa346
+      - frdm_mcxa366
       - frdm_mcxw71
       - frdm_mcxw72
   drivers.watchdog.nxp_mcxw2xx_bypass_first_32k:
