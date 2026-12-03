@@ -25,3 +25,10 @@ config DMA_LOOP_TRANSFER_NUMBER_OF_DMAS
 config DMA_TRANSFER_BURST16
 	bool "Enable loop transfers of 16-beat bursts"
 	default y
+
+config DMA_TEST_CHANNEL_API
+	bool "Test DMA channel API state and bounds"
+	depends on DMA_MCUX_LPC
+	help
+	  Run channel validation and transfer restart tests instead of burst tests.
+	  These cases check the LPC driver's channel-state expectations.
