@@ -68,7 +68,6 @@ struct st7701_config {
 	uint16_t width;
 	uint16_t height;
 	uint8_t channel;
-	uint16_t rotation;
 	uint32_t hbp;
 	uint32_t hsync;
 	uint32_t hfp;
@@ -130,13 +129,7 @@ struct st7701_config {
 	uint8_t pvgamctrl_len;
 	uint8_t nvgamctrl_len;
 	const pixel_format_t *supported_pixel_formats;
-};
-
-struct st7701_data {
-	uint16_t xres;
-	uint16_t yres;
 	uint8_t dsi_pixel_format;
-	pixel_format_t pixel_format;
 	enum display_orientation orientation;
 };
 
@@ -230,7 +223,6 @@ static int st7701_check_id(const struct device *dev)
 
 static int st7701_configure(const struct device *dev)
 {
-	struct st7701_data *data = dev->data;
 	const struct st7701_config *cfg = dev->config;
 	uint8_t buf[4];
 	int ret;
@@ -339,7 +331,7 @@ static int st7701_configure(const struct device *dev)
 	k_msleep(120);
 
 	/* Set pixel color format */
-	switch (data->dsi_pixel_format) {
+	switch (cfg->dsi_pixel_format) {
 	case MIPI_DSI_PIXFMT_RGB565:
 		buf[0] = MIPI_DCS_PIXEL_FORMAT_16BIT;
 		break;
@@ -347,7 +339,7 @@ static int st7701_configure(const struct device *dev)
 		buf[0] = MIPI_DCS_PIXEL_FORMAT_24BIT;
 		break;
 	default:
-		LOG_ERR("Unsupported pixel format 0x%x!", data->dsi_pixel_format);
+		LOG_ERR("Unsupported pixel format 0x%x!", cfg->dsi_pixel_format);
 		return -ENOTSUP;
 	}
 
@@ -368,7 +360,12 @@ static int st7701_configure(const struct device *dev)
 
 	buf[0] = 0x00;
 	buf[1] = 0x00;
-	sys_put_be16(data->xres, (uint8_t *)&buf[2]);
+	if (cfg->orientation == DISPLAY_ORIENTATION_NORMAL ||
+	    cfg->orientation == DISPLAY_ORIENTATION_ROTATED_180) {
+		sys_put_be16(cfg->width, (uint8_t *)&buf[2]);
+	} else {
+		sys_put_be16(cfg->height, (uint8_t *)&buf[2]);
+	}
 	ret = st7701_dcs_write(dev, MIPI_DCS_SET_COLUMN_ADDRESS, buf, 4);
 	if (ret < 0) {
 		return ret;
@@ -376,7 +373,12 @@ static int st7701_configure(const struct device *dev)
 
 	buf[0] = 0x00;
 	buf[1] = 0x00;
-	sys_put_be16(data->yres, (uint8_t *)&buf[2]);
+	if (cfg->orientation == DISPLAY_ORIENTATION_NORMAL ||
+	    cfg->orientation == DISPLAY_ORIENTATION_ROTATED_180) {
+		sys_put_be16(cfg->height, (uint8_t *)&buf[2]);
+	} else {
+		sys_put_be16(cfg->width, (uint8_t *)&buf[2]);
+	}
 	ret = st7701_dcs_write(dev, MIPI_DCS_SET_PAGE_ADDRESS, buf, 4);
 	if (ret < 0) {
 		return ret;
@@ -460,7 +462,6 @@ static void st7701_get_capabilities(const struct device *dev,
 				    struct display_capabilities *capabilities)
 {
 	const struct st7701_config *cfg = dev->config;
-	struct st7701_data *data = dev->data;
 
 	if (!capabilities) {
 		return;
@@ -469,8 +470,9 @@ static void st7701_get_capabilities(const struct device *dev,
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
 	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
-	capabilities->current_pixel_format = data->pixel_format;
-	capabilities->current_orientation = data->orientation;
+	capabilities->current_pixel_format = cfg->dsi_pixel_format == MIPI_DSI_PIXFMT_RGB565 ?
+					     PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888;
+	capabilities->current_orientation = cfg->orientation;
 }
 
 #ifdef CONFIG_PM_DEVICE
@@ -493,9 +495,16 @@ static int st7701_pm_action(const struct device *dev, enum pm_device_action acti
 }
 #endif
 
+static int st7701_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, st7701_api) = {
 	.blanking_on = st7701_blanking_on,
 	.blanking_off = st7701_blanking_off,
+	.write = st7701_write,
 	.set_brightness = st7701_set_brightness,
 	.get_capabilities = st7701_get_capabilities,
 };
@@ -503,7 +512,6 @@ static DEVICE_API(display, st7701_api) = {
 static int st7701_init(const struct device *dev)
 {
 	const struct st7701_config *cfg = dev->config;
-	struct st7701_data *data = dev->data;
 	struct mipi_dsi_device mdev;
 	int ret;
 
@@ -529,28 +537,9 @@ static int st7701_init(const struct device *dev)
 		k_msleep(100);
 	}
 
-	/* store x/y resolution & rotation */
-	if (cfg->rotation == 0) {
-		data->xres = cfg->width;
-		data->yres = cfg->height;
-		data->orientation = DISPLAY_ORIENTATION_NORMAL;
-	} else if (cfg->rotation == 90) {
-		data->xres = cfg->height;
-		data->yres = cfg->width;
-		data->orientation = DISPLAY_ORIENTATION_ROTATED_90;
-	} else if (cfg->rotation == 180) {
-		data->xres = cfg->width;
-		data->yres = cfg->height;
-		data->orientation = DISPLAY_ORIENTATION_ROTATED_180;
-	} else if (cfg->rotation == 270) {
-		data->xres = cfg->height;
-		data->yres = cfg->width;
-		data->orientation = DISPLAY_ORIENTATION_ROTATED_270;
-	}
-
 	/* attach to MIPI-DSI host */
 	mdev.data_lanes = cfg->data_lanes;
-	mdev.pixfmt = data->dsi_pixel_format;
+	mdev.pixfmt = cfg->dsi_pixel_format;
 	mdev.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_LPM;
 
 	mdev.timings.hactive = cfg->width;
@@ -630,7 +619,6 @@ static int st7701_init(const struct device *dev)
 		.width = DT_INST_PROP(inst, width),                                                \
 		.height = DT_INST_PROP(inst, height),                                              \
 		.channel = DT_INST_REG_ADDR(inst),                                                 \
-		.rotation = DT_INST_PROP(inst, rotation),                                          \
 		.hbp = DT_PROP(DT_INST_CHILD(inst, display_timings), hback_porch),                 \
 		.hsync = DT_PROP(DT_INST_CHILD(inst, display_timings), hsync_len),                 \
 		.hfp = DT_PROP(DT_INST_CHILD(inst, display_timings), hfront_porch),                \
@@ -691,13 +679,15 @@ static int st7701_init(const struct device *dev)
 		.gip_ef_len = DT_INST_PROP_LEN_OR(inst, gip_ef, 0),                                \
 		.pvgamctrl_len = DT_INST_PROP_LEN_OR(inst, pvgamctrl, 0),                          \
 		.nvgamctrl_len = DT_INST_PROP_LEN_OR(inst, nvgamctrl, 0),                          \
-		.supported_pixel_formats = st7701_pf_##inst, \
-	};                                                                                         \
-	static struct st7701_data st7701_data_##inst = {                                           \
+		.supported_pixel_formats = st7701_pf_##inst,                                       \
+		.orientation = DT_INST_PROP(inst, rotation) == 0 ? DISPLAY_ORIENTATION_NORMAL :    \
+		       DT_INST_PROP(inst, rotation) == 90 ? DISPLAY_ORIENTATION_ROTATED_90 :       \
+		       DT_INST_PROP(inst, rotation) == 180 ? DISPLAY_ORIENTATION_ROTATED_180 :     \
+		       DISPLAY_ORIENTATION_ROTATED_270,                                            \
 		.dsi_pixel_format = DT_INST_PROP(inst, pixel_format),                              \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, st7701_pm_action);                                          \
-	DEVICE_DT_INST_DEFINE(inst, &st7701_init, PM_DEVICE_DT_INST_GET(inst), &st7701_data_##inst,\
+	DEVICE_DT_INST_DEFINE(inst, &st7701_init, PM_DEVICE_DT_INST_GET(inst), NULL,               \
 			      &st7701_config_##inst, POST_KERNEL,                                  \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &st7701_api);
 
