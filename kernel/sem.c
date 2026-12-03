@@ -103,6 +103,30 @@ int z_vrfy_k_sem_init(struct k_sem *sem, unsigned int initial_count,
 #include <zephyr/syscalls/k_sem_init_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated semaphore is
+ * cleared. Refuse while a thread is pended on it, so that it is not freed
+ * under the waiter. The caller keeps it allocated.
+ *
+ * The semaphore lock is not taken, for the reason given at
+ * z_mutex_cleanup(): the caller may hold the scheduler spinlock, which the
+ * semaphore code takes after the semaphore lock.
+ */
+int z_sem_cleanup(struct k_sem *sem, bool locked)
+{
+	if (locked && (z_waitq_head_locked(&sem->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	if (!locked && (z_waitq_head(&sem->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 static inline bool sem_handle_poll_events(struct k_sem *sem)
 {
 #ifdef CONFIG_POLL

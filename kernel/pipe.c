@@ -95,6 +95,40 @@ void z_impl_k_pipe_init(struct k_pipe *pipe, uint8_t *buffer, size_t buffer_size
 	SYS_PORT_TRACING_OBJ_INIT(k_pipe, pipe, buffer, buffer_size);
 }
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated pipe is
+ * cleared. Refuse while a thread waits on the pipe, so that it is not freed
+ * under the waiter. The caller keeps it allocated.
+ *
+ * Besides the threads pended on the data and space wait queues, waiting
+ * counts a thread that has been woken but has not yet taken pipe->lock again
+ * in wait_for(), which still updates the pipe.
+ *
+ * pipe->lock is not taken, for the reason given at z_mutex_cleanup(): the
+ * caller may hold the scheduler spinlock, which the pipe code takes after
+ * pipe->lock.
+ */
+int z_pipe_cleanup(struct k_pipe *pipe, bool locked)
+{
+	if (pipe->waiting != 0U) {
+		return -EBUSY;
+	}
+
+	if (locked && ((z_waitq_head_locked(&pipe->data) != NULL) ||
+		       (z_waitq_head_locked(&pipe->space) != NULL))) {
+		return -EBUSY;
+	}
+
+	if (!locked && ((z_waitq_head(&pipe->data) != NULL) ||
+			(z_waitq_head(&pipe->space) != NULL))) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 static size_t copy_to_pending_readers(struct k_pipe *pipe, bool *need_resched,
 				      const uint8_t *data, size_t len)
 {

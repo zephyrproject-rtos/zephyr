@@ -80,6 +80,14 @@ extern int z_msgq_cleanup(struct k_msgq *q, bool locked);
 extern int z_stack_cleanup(struct k_stack *stack, bool locked);
 extern int z_timer_cleanup(struct k_timer *timer, bool locked);
 extern int z_mutex_cleanup(struct k_mutex *mutex, bool locked);
+extern int z_queue_cleanup(struct k_queue *queue, bool locked);
+#ifdef CONFIG_EVENTS
+extern int z_event_cleanup(struct k_event *event, bool locked);
+#endif /* CONFIG_EVENTS */
+extern int z_sem_cleanup(struct k_sem *sem, bool locked);
+extern int z_condvar_cleanup(struct k_condvar *condvar, bool locked);
+extern int z_pipe_cleanup(struct k_pipe *pipe, bool locked);
+extern int z_mem_slab_cleanup(struct k_mem_slab *slab, bool locked);
 #endif /* CONFIG_DYNAMIC_OBJECTS */
 
 static void unref_check(struct k_object *ko, uintptr_t index, bool locked);
@@ -769,6 +777,44 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 		/* Same as K_OBJ_MSGQ */
 		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
 			ret = z_mutex_cleanup((struct k_mutex *)ko->name, locked);
+		}
+		break;
+	case K_OBJ_QUEUE:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_queue_cleanup((struct k_queue *)ko->name, locked);
+		}
+		break;
+#ifdef CONFIG_EVENTS
+	case K_OBJ_EVENT:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_event_cleanup((struct k_event *)ko->name, locked);
+		}
+		break;
+#endif /* CONFIG_EVENTS */
+	case K_OBJ_SEM:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_sem_cleanup((struct k_sem *)ko->name, locked);
+		}
+		break;
+	case K_OBJ_CONDVAR:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_condvar_cleanup((struct k_condvar *)ko->name, locked);
+		}
+		break;
+	case K_OBJ_PIPE:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_pipe_cleanup((struct k_pipe *)ko->name, locked);
+		}
+		break;
+	case K_OBJ_MEM_SLAB:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_mem_slab_cleanup((struct k_mem_slab *)ko->name, locked);
 		}
 		break;
 	default:
