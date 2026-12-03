@@ -849,6 +849,19 @@ int z_impl_zsock_fcntl_impl(int sock, int cmd, int flags)
 #ifdef CONFIG_USERSPACE
 static inline int z_vrfy_zsock_fcntl_impl(int sock, int cmd, int flags)
 {
+	/* Only blocking mode can be queried or set. Other commands would
+	 * reach the socket ioctl method, where some take a pointer argument.
+	 */
+	switch (cmd) {
+	case ZVFS_F_GETFL:
+	case ZVFS_F_SETFL:
+		break;
+
+	default:
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+
 	return z_impl_zsock_fcntl_impl(sock, cmd, flags);
 }
 #include <zephyr/syscalls/zsock_fcntl_impl_mrsh.c>
