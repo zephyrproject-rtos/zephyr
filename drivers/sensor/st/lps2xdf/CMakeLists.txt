@@ -15,5 +15,6 @@ zephyr_library_sources_ifdef(CONFIG_LPS2XDF_TRIGGER            lps2xdf_trigger.c
 
 zephyr_library_sources_ifdef(CONFIG_SENSOR_ASYNC_API
                             lps2xdf_rtio.c lps2xdf_decoder.c)
+zephyr_library_sources_ifdef(CONFIG_LPS2XDF_STREAM lps2xdf_stream.c)
 
 zephyr_library_include_directories(../stmemsc)

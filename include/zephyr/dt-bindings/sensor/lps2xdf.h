@@ -87,6 +87,13 @@
 #define LPS2XDF_TEMP_OUT_L   0x2BU /**< Temperature output, least significant byte */
 /** @} */
 
+/** Register addresses used for pressure FIFO streaming. */
+#define LPS2XDF_CTRL_REG4               0x13U
+#define LPS2XDF_FIFO_CTRL               0x14U
+#define LPS2XDF_FIFO_WTM                0x15U
+#define LPS2XDF_FIFO_STATUS1            0x25U
+#define LPS2XDF_FIFO_DATA_OUT_PRESS_XL   0x78U
+
 /** @} */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_SENSOR_LPS2XDF_H_ */
