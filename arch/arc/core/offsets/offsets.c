@@ -52,6 +52,9 @@ GEN_OFFSET_SYM(_isf_t, r58);
 GEN_OFFSET_SYM(_isf_t, r59);
 #endif /* !CONFIG_64BIT */
 #endif
+#ifdef __Xvdsp
+GEN_OFFSET_SYM(_isf_t, r25);
+#endif
 GEN_OFFSET_SYM(_isf_t, r30);
 GEN_OFFSET_SYM(_isf_t, r0);
 GEN_OFFSET_SYM(_isf_t, r1);
