@@ -9,6 +9,7 @@
  */
 #include <zephyr/toolchain.h>
 #include <zephyr/ztest.h>
+#include <zephyr/irq_offload.h>
 
 #define STACK_SIZE (1024 + CONFIG_TEST_EXTRA_STACK_SIZE)
 #define COOPHI_PRIORITY K_PRIO_COOP(0) /* = -4 */
@@ -599,6 +600,67 @@ ZTEST(work, test_workq_smp_simple_queue)
 	/* Flush the sync state from completion */
 	rc = k_sem_take(&sync_sem, K_NO_WAIT);
 	zassert_equal(rc, 0);
+}
+
+/* Results of the irq_offload() handler, asserted in thread context: a
+ * failed assertion cannot cleanly terminate the test from an ISR.
+ */
+static volatile int isr_submit_rc;
+static volatile int isr_submit_busy;
+
+static void isr_submit(const void *arg)
+{
+	ARG_UNUSED(arg);
+
+	isr_submit_rc = k_work_submit(&common_work);
+	isr_submit_busy = k_work_busy_get(&common_work);
+}
+
+/**
+ * @brief Verify a work item submitted from an interrupt handler runs.
+ *
+ * @details
+ * Work item submission is allowed from an interrupt service routine as
+ * well as from a thread, so a submission made in interrupt context must
+ * be accepted and the handler must then run on the queue's thread.
+ *
+ * Test steps:
+ * - Submit a work item to the system queue from an interrupt handler
+ *   entered with irq_offload(), recording the submission result and the
+ *   item's busy state in the handler.
+ * - Assert in thread context that the submission was accepted and had
+ *   queued the item.
+ * - Wait for the work handler to signal completion.
+ *
+ * Expected result:
+ * - The ISR submission is accepted and the handler runs exactly once on
+ *   the system work queue.
+ *
+ * @ingroup kernel_workqueue_tests
+ * @see k_work_submit()
+ * @see irq_offload()
+ */
+ZTEST(work_1cpu, test_workq_1cpu_isr_submit)
+{
+	int rc;
+
+	/* Reset state and use the non-blocking handler */
+	reset_counters();
+	k_work_init(&common_work, counter_handler);
+	zassert_equal(k_work_busy_get(&common_work), 0);
+
+	irq_offload(isr_submit, NULL);
+
+	/** TESTPOINT: the ISR submission is accepted while the item is queued */
+	zassert_equal(isr_submit_rc, 1, "ISR submission was not accepted");
+	zassert_equal(isr_submit_busy, K_WORK_QUEUED,
+		      "work not queued after the ISR submission");
+
+	/* Wait for the handler to have run on the system queue. */
+	rc = k_sem_take(&sync_sem, DELAY_TIMEOUT);
+	zassert_equal(rc, 0, "work submitted from ISR never ran");
+	zassert_equal(system_counter(), 1);
+	zassert_equal(k_work_busy_get(&common_work), 0);
 }
 
 /**
