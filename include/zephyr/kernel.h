@@ -2004,8 +2004,6 @@ struct k_timer_observer {
  * @defgroup timer_apis Timer APIs
  * @ingroup kernel_apis
  * @{
- *
- * @satisfies ZEP-SRS-28-20
  */
 
 /**
@@ -4318,6 +4316,7 @@ struct k_sem {
  * an explicit maximum limit, and instead is just used for
  * counting purposes.
  *
+ * @satisfies ZEP-SRS-5-3
  */
 #define K_SEM_MAX_LIMIT UINT_MAX
 
@@ -4336,7 +4335,6 @@ struct k_sem {
  * @retval -EINVAL Invalid values
  *
  * @satisfies ZEP-SRS-5-2
- * @satisfies ZEP-SRS-5-3
  * @satisfies ZEP-SRS-5-4
  * @satisfies ZEP-SRS-5-5
  * @satisfies ZEP-SRS-5-18
@@ -6437,6 +6435,7 @@ void k_mbox_init(struct k_mbox *mbox);
  * @satisfies ZEP-SRS-25-5
  * @satisfies ZEP-SRS-25-6
  * @satisfies ZEP-SRS-25-13
+ * @satisfies ZEP-SRS-25-14
  */
 int k_mbox_put(struct k_mbox *mbox, struct k_mbox_msg *tx_msg,
 		      k_timeout_t timeout);
@@ -6639,7 +6638,6 @@ __syscall int k_pipe_write(struct k_pipe *pipe, const uint8_t *data, size_t len,
  * @retval -EOVERFLOW if @a len is greater than INT_MAX
  * @satisfies ZEP-SRS-32-4
  * @satisfies ZEP-SRS-32-6
- * @satisfies ZEP-SRS-32-9
  * @satisfies ZEP-SRS-32-12
  * @satisfies ZEP-SRS-32-13
  * @satisfies ZEP-SRS-32-14
