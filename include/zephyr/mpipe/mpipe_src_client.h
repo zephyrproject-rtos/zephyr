@@ -37,6 +37,10 @@
  * call. The server waits for a buffer for a bounded time, so the element
  * asks again until one comes, and a stop is never held by a source that has
  * nothing to give.
+ *
+ * A buffer is stamped with the running time of this pipeline when the answer
+ * of the server arrives. The two cores share no clock, so the time the buffer
+ * spent on the other core before that is not counted.
  */
 struct mpipe_src_client {
 	/** Base source structure */

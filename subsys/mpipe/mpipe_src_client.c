@@ -36,6 +36,7 @@ int mpipe_src_client_fill(struct mpipe_src_client *src_client, struct net_buf *b
 	}
 
 	meta->bytes_used = used;
+	/* Left for the pipeline to stamp with its running time, now that the buffer is here */
 	meta->pts = 0;
 	buf->len = used;
 
