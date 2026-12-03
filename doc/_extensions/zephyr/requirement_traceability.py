@@ -228,7 +228,7 @@ def _collect(xml_dir: Path) -> dict[str, dict]:
 
 # Source directories (relative to ZEPHYR_BASE) scanned by the fallback pass for
 # requirement links Doxygen dropped (EXCLUDE_SYMBOLS, undocumented internals).
-FALLBACK_SOURCE_DIRS = ("kernel", "include/zephyr")
+FALLBACK_SOURCE_DIRS = ("kernel", "include/zephyr", "lib")
 
 # Doc comment followed by the start of the documented declaration. The
 # declaration window must not run into the next comment, or it would swallow
