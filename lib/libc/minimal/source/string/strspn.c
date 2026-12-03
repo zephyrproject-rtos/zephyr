@@ -4,6 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief String span functions strspn() and strcspn()
+ *
+ * @satisfies ZEP-SRS-18-5
+ */
+
 #include <string.h>
 
 size_t strspn(const char *s,

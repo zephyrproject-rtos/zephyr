@@ -15,6 +15,8 @@
 /**
  * @file
  * @brief System error numbers
+ *
+ * @satisfies ZEP-SRS-18-9
  */
 
 #ifndef ZEPHYR_LIB_LIBC_MINIMAL_INCLUDE_ERRNO_H_

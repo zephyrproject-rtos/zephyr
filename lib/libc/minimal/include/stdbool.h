@@ -6,6 +6,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Boolean type and values
+ *
+ * @satisfies ZEP-SRS-18-3
+ */
+
 #ifndef ZEPHYR_LIB_LIBC_MINIMAL_INCLUDE_STDBOOL_H_
 #define ZEPHYR_LIB_LIBC_MINIMAL_INCLUDE_STDBOOL_H_
 

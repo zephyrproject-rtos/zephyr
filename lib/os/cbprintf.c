@@ -4,6 +4,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file
+ * @brief Callback-based formatted output
+ *
+ * Implements cbprintf() and cbvprintf(), the formatting engine behind the
+ * libc printf() family and the logging subsystem.
+ *
+ * @satisfies ZEP-SRS-18-1
+ */
+
 #include <stdarg.h>
 #include <stddef.h>
 #include <zephyr/sys/cbprintf.h>
