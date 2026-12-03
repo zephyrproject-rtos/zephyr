@@ -130,6 +130,16 @@ struct k_thread *z_unpend1_no_timeout(_wait_q_t *wait_q)
 	return thread;
 }
 
+void z_unpend_thread(struct k_thread *thread)
+{
+	__CPROVER_assert(cbmc_km.irq_locked, "a thread is unpended with the lock held");
+
+	if (thread->base.pended_on != NULL) {
+		unpend_thread_no_timeout(thread);
+	}
+	(void)z_try_abort_thread_timeout(thread);
+}
+
 void z_ready_thread(struct k_thread *thread)
 {
 	z_sched_ready_locked(thread);
@@ -256,6 +266,7 @@ int64_t z_impl_k_uptime_ticks(void)
 	return ticks;
 }
 
+#ifndef CBMC_KERNEL_MODEL_WITHOUT_POLL
 bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
 {
 	ARG_UNUSED(events);
@@ -282,6 +293,7 @@ bool z_handle_obj_poll_events_all(sys_dlist_t *events, uint32_t state)
 
 	return cbmc_km.poll_ret;
 }
+#endif /* CBMC_KERNEL_MODEL_WITHOUT_POLL */
 
 /* A time point other than "now" and "never" is an arbitrary tick. */
 k_timepoint_t sys_timepoint_calc(k_timeout_t timeout)
