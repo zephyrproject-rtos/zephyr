@@ -840,14 +840,6 @@ ZTEST(sprintf, test_vfprintf)
 
 }
 
-/**
- *
- * @brief Test vprintf function
- *
- *
- * @verifies ZEP-SRS-18-1
- */
-
 static int WriteFrmtd_v(char *format, ...)
 {
 	int ret;
@@ -860,6 +852,13 @@ static int WriteFrmtd_v(char *format, ...)
 	return ret;
 }
 
+/**
+ *
+ * @brief Test vprintf function
+ *
+ *
+ * @verifies ZEP-SRS-18-1
+ */
 ZTEST(sprintf, test_vprintf)
 {
 	int ret;
@@ -885,8 +884,6 @@ ZTEST(sprintf, test_vprintf)
  * @brief Test put function
  *
  * @see fputs(), puts(), fputc(), putc().
- *
- * @verifies ZEP-SRS-18-1
  */
 ZTEST(sprintf, test_put)
 {
@@ -935,9 +932,6 @@ ZTEST(sprintf, test_put_unsigned_char)
 /**
  *
  * @brief Test fwrite function
- *
- *
- * @verifies ZEP-SRS-18-1
  */
 ZTEST(sprintf, test_fwrite)
 {
