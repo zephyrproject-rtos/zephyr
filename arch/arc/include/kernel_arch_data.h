@@ -47,6 +47,10 @@ struct arch_esf {
 	uintptr_t r59;
 #endif /* !CONFIG_64BIT */
 #endif
+#ifdef __Xvdsp
+	/* the compiler uses r25 as scratch with a vector DSP unit */
+	uintptr_t r25;
+#endif
 	uintptr_t r30;
 #ifdef CONFIG_ARC_HAS_ZOL
 	uintptr_t lp_end;
@@ -93,6 +97,10 @@ struct arch_esf {
 #ifndef CONFIG_64BIT
 	uintptr_t r59;
 #endif /* !CONFIG_64BIT */
+#endif
+#ifdef __Xvdsp
+	/* the compiler uses r25 as scratch with a vector DSP unit */
+	uintptr_t r25;
 #endif
 	uintptr_t r30;
 	uintptr_t r0;
