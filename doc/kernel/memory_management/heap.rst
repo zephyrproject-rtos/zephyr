@@ -10,7 +10,7 @@ Synchronized Heap Allocator
 ***************************
 
 .. design:: DESIGN-HEAP-SYNC Synchronized Heap Allocator
-   :fulfills: ZEP-SRS-9-3 ZEP-SRS-9-4 ZEP-SRS-9-5 ZEP-SRS-9-6 ZEP-SRS-9-7 ZEP-SRS-9-8 ZEP-SRS-9-9 ZEP-SRS-9-10
+   :fulfills: ZEP-SRS-9-3 ZEP-SRS-9-4 ZEP-SRS-9-5 ZEP-SRS-9-6 ZEP-SRS-9-7 ZEP-SRS-9-8 ZEP-SRS-9-9 ZEP-SRS-9-10 ZEP-SRS-9-26 ZEP-SRS-9-27 ZEP-SRS-9-28 ZEP-SRS-9-29
 
 Creating a Heap
 ===============

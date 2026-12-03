@@ -152,6 +152,9 @@ void sys_heap_init(struct sys_heap *heap, void *mem, size_t bytes);
  * @param heap Heap from which to allocate
  * @param bytes Number of bytes requested
  * @return Pointer to memory the caller can now use
+ *
+ * @satisfies ZEP-SRS-9-27
+ * @satisfies ZEP-SRS-9-29
  */
 void *sys_heap_alloc(struct sys_heap *heap, size_t bytes);
 
@@ -188,12 +191,22 @@ void *sys_heap_noalign_alloc(struct sys_heap *heap, size_t align, size_t bytes);
  * sys_heap_alloc such that it can be used for other purposes.  The
  * caller must not use the memory region after entry to this function.
  *
+ * With heap hardening enabled, releasing a block that is not currently
+ * allocated and corruption of the heap metadata are detected, as are,
+ * with heap canaries, writes beyond the end of the block; detected
+ * corruption is reported as a fatal error.
+ *
  * @note The sys_heap implementation is not internally synchronized.
  * No two sys_heap functions should operate on the same heap at the
  * same time.  All locking must be provided by the user.
  *
  * @param heap Heap to which to return the memory
  * @param mem A pointer previously returned from sys_heap_alloc()
+ *
+ * @satisfies ZEP-SRS-9-26
+ * @satisfies ZEP-SRS-9-27
+ * @satisfies ZEP-SRS-9-28
+ * @satisfies ZEP-SRS-9-29
  */
 void sys_heap_free(struct sys_heap *heap, void *mem);
 
@@ -213,6 +226,11 @@ void sys_heap_free(struct sys_heap *heap, void *mem);
  * @param ptr Original pointer returned from a previous allocation
  * @param bytes Number of bytes requested for the new block
  * @return Pointer to memory the caller can now use, or NULL
+ *
+ * @satisfies ZEP-SRS-9-26
+ * @satisfies ZEP-SRS-9-27
+ * @satisfies ZEP-SRS-9-28
+ * @satisfies ZEP-SRS-9-29
  */
 void *sys_heap_realloc(struct sys_heap *heap, void *ptr, size_t bytes);
 
