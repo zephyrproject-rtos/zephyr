@@ -168,6 +168,11 @@
 			compatible = "syscon";
 			reg = <0x400af000 0x2000>;
 			status = "okay";
+
+			rst: reset-controller {
+				compatible = "ti,am13-sysctl-reset";
+				#reset-cells = <1>;
+			};
 		};
 
 		unicomm0: unicomm0@40630000 {
