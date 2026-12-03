@@ -9,3 +9,9 @@ tests:
       - kernel
     extra_configs:
       - CONFIG_WAITQ_SCALABLE=y
+
+  kernel.mutex.priority_ceiling:
+    tags:
+      - kernel
+    extra_configs:
+      - CONFIG_PRIORITY_CEILING=1
