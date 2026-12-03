@@ -35,6 +35,11 @@ LOG_MODULE_REGISTER(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 #define WIFI_NCP_CARD_READY_TIMEOUT K_SECONDS(5)
 
 #define WIFI_NCP_CONNECT_TIMEOUT K_SECONDS(5)
+/* A frame slot is released when the co-processor acknowledges the frame, at
+ * the pace of the bus: waiting for one is flow control. The timeout only
+ * guards against a co-processor that stopped acknowledging, so it is long.
+ */
+#define WIFI_NCP_DATA_TX_TIMEOUT K_SECONDS(3)
 
 BUILD_ASSERT(CONFIG_WIFI_SILABS_NCP_INIT_PRIORITY < CONFIG_NET_INIT_PRIO,
 	     "The driver must be initialized before the network interfaces");
@@ -453,14 +458,11 @@ static int wifi_ncp_send(const struct device *dev, struct net_pkt *pkt)
 		return -EMSGSIZE;
 	}
 
-	/* The slots are released by the send-done events, which the
-	 * co-processor returns within a few polling periods of the bus: wait for
-	 * one rather than drop the packet, the sender is a thread.
-	 */
-	ret = k_mem_slab_alloc(cfg->data_tx_slab, (void **)&slot,
-			       K_MSEC(CONFIG_WIFI_SILABS_NCP_DATA_TX_TIMEOUT_MS));
+	/* The sender is a thread: wait for a slot rather than drop the packet */
+	ret = k_mem_slab_alloc(cfg->data_tx_slab, (void **)&slot, WIFI_NCP_DATA_TX_TIMEOUT);
 	if (ret < 0) {
-		LOG_DBG("%s: no TX slot", dev->name);
+		LOG_ERR("%s: no TX slot, the co-processor stopped acknowledging frames",
+			dev->name);
 		return -ENOMEM;
 	}
 
