@@ -62,6 +62,20 @@ SECTION_FUNC(TEXT, z_hexagon_arch_switch)
 	memw(r2+#_callee_saved_offset_to_gosp) = r4
 #endif
 
+#ifdef CONFIG_HEXAGON_HVX
+	{
+		r16 = r0
+		r17 = r1
+		r18 = r3
+		call ##z_hexagon_hvx_switch
+	}
+	{
+		r0 = r16
+		r1 = r17
+		r3 = r18
+	}
+#endif
+
 #ifdef CONFIG_SMP
 	/*
 	 * Another CPU may resume the old thread as soon as its handle is
@@ -71,15 +85,6 @@ SECTION_FUNC(TEXT, z_hexagon_arch_switch)
 #endif
 
 	memw(r1) = r3
-
-#ifdef CONFIG_HEXAGON_HVX
-	/* Point HVX at the new thread's context */
-	{
-		r16 = r0
-		call ##z_hexagon_hvx_switch
-	}
-	r0 = r16
-#endif
 
 #ifdef CONFIG_HW_STACK_PROTECTION
 	{
