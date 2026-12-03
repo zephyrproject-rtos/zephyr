@@ -1508,7 +1508,7 @@ static int connect_irq_p80bd0(const struct device *dev)
 {
 	xec_ecia_info_girq_src_clear(xec_p80bd0_cfg.ecia_info);
 
-	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(p80bd0)), DT_IRQ(DT_NODELABEL(acpi_ec1), priority),
+	IRQ_CONNECT(DT_IRQN(DT_NODELABEL(p80bd0)), DT_IRQ(DT_NODELABEL(p80bd0), priority),
 		    p80bd0_isr, DEVICE_DT_GET(DT_NODELABEL(espi0)), 0);
 	irq_enable(DT_IRQN(DT_NODELABEL(p80bd0)));
 
