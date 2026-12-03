@@ -432,6 +432,12 @@ static int gpio_stm32_pin_interrupt_configure(const struct device *dev,
 		goto exit;
 	}
 
+	/* Any EXTI interrupt wakes the core from the Sleep and Stop modes, so
+	 * the wake-up request is always satisfied; the Standby mode is only
+	 * left through the dedicated wake-up pins, handled by STM32_GPIO_WKUP.
+	 */
+	trig &= ~GPIO_INT_WAKEUP;
+
 	if (mode == GPIO_INT_MODE_LEVEL) {
 		/* Level-sensitive interrupts are only supported on specific series. */
 		if (!DT_HAS_COMPAT_STATUS_OKAY(st_stm32wb0_gpio_intc)) {
