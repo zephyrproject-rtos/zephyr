@@ -3023,8 +3023,11 @@ __syscall int k_futex_wake(struct k_futex *futex, bool wake_all);
 /**
  * @brief Kernel Event structure
  *
- * This structure is used to represent kernel events. All the members
- * are internal and should not be accessed directly.
+ * This structure is used to represent kernel events. An event object
+ * tracks up to 32 distinct events. All the members are internal and
+ * should not be accessed directly.
+ *
+ * @satisfies ZEP-SRS-27-3
  */
 
 struct k_event {
@@ -3086,6 +3089,7 @@ __syscall void k_event_init(struct k_event *event);
  * @satisfies ZEP-SRS-27-4
  * @satisfies ZEP-SRS-27-8
  * @satisfies ZEP-SRS-27-9
+ * @satisfies ZEP-SRS-27-17
  */
 __syscall uint32_t k_event_post(struct k_event *event, uint32_t events);
 
@@ -3106,6 +3110,7 @@ __syscall uint32_t k_event_post(struct k_event *event, uint32_t events);
  *
  * @return Previous value of the events in @a event
  * @satisfies ZEP-SRS-27-5
+ * @satisfies ZEP-SRS-27-17
  */
 __syscall uint32_t k_event_set(struct k_event *event, uint32_t events);
 
@@ -3176,6 +3181,7 @@ __syscall uint32_t k_event_clear(struct k_event *event, uint32_t events);
  * @satisfies ZEP-SRS-27-13
  * @satisfies ZEP-SRS-27-14
  * @satisfies ZEP-SRS-27-15
+ * @satisfies ZEP-SRS-27-18
  */
 __syscall uint32_t k_event_wait(struct k_event *event, uint32_t events,
 				bool reset, k_timeout_t timeout);
@@ -3211,6 +3217,7 @@ __syscall uint32_t k_event_wait(struct k_event *event, uint32_t events,
  * @satisfies ZEP-SRS-27-13
  * @satisfies ZEP-SRS-27-14
  * @satisfies ZEP-SRS-27-15
+ * @satisfies ZEP-SRS-27-18
  */
 __syscall uint32_t k_event_wait_all(struct k_event *event, uint32_t events,
 				    bool reset, k_timeout_t timeout);
@@ -3236,6 +3243,9 @@ __syscall uint32_t k_event_wait_all(struct k_event *event, uint32_t events,
  *
  * @retval non-zero set of matching events upon success
  * @retval 0 if no matching event was received within the specified time
+ *
+ * @satisfies ZEP-SRS-27-16
+ * @satisfies ZEP-SRS-27-18
  */
 __syscall uint32_t k_event_wait_safe(struct k_event *event, uint32_t events,
 				     bool reset, k_timeout_t timeout);
@@ -3261,6 +3271,9 @@ __syscall uint32_t k_event_wait_safe(struct k_event *event, uint32_t events,
  *
  * @retval non-zero set of matching events upon success
  * @retval 0 if all matching events were not received within the specified time
+ *
+ * @satisfies ZEP-SRS-27-16
+ * @satisfies ZEP-SRS-27-18
  */
 __syscall uint32_t k_event_wait_all_safe(struct k_event *event, uint32_t events,
 					 bool reset, k_timeout_t timeout);
