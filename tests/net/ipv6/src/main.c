@@ -1862,6 +1862,25 @@ ZTEST(net_ipv6, test_prefix_timeout_ipv6_off)
 			"Prefix %s/%d should have expired", net_sprint_ipv6_addr(&addr), len);
 }
 
+/* The lookup finds the prefix with the given length only */
+ZTEST(net_ipv6, test_prefix_lookup_len)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4b}}};
+	struct net_in6_addr addr = prefix;
+	struct net_if *iface = TEST_NET_IF;
+
+	zassert_not_null(net_if_ipv6_prefix_add(iface, &prefix, 64, NET_IPV6_ND_INFINITE_LIFETIME),
+			 "Prefix cannot be added");
+
+	/* The bits after the prefix do not matter */
+	addr.s6_addr[15] = 1U;
+	zexpect_not_null(net_if_ipv6_prefix_lookup(iface, &addr, 64), "Prefix not found");
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 48), "Shorter length matched");
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 80), "Longer length matched");
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
 ZTEST(net_ipv6, test_prefix_timeout_long)
 {
 	struct net_if_ipv6_prefix *ifprefix;
@@ -2102,6 +2121,80 @@ ZTEST(net_ipv6, test_ra_prefix_lifetime_onlink_timeout)
 	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
 }
 
+/* Find the temporary address of the prefix that is not deprecated */
+static struct net_if_addr *temp_addr_lookup(struct net_if *iface, const struct net_in6_addr *prefix)
+{
+	struct net_if_ipv6 *ipv6 = iface->config.ip.ipv6;
+
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		if (ipv6->unicast[i].is_used && ipv6->unicast[i].is_temporary &&
+		    ipv6->unicast[i].addr_state != NET_ADDR_DEPRECATED &&
+		    net_ipv6_is_prefix(ipv6->unicast[i].address.in6_addr.s6_addr, prefix->s6_addr,
+				       64)) {
+			return &ipv6->unicast[i];
+		}
+	}
+
+	return NULL;
+}
+
+/* A Valid Lifetime of zero times the prefix out at once, RFC 4861 ch 6.3.4. The
+ * rules of RFC 4862 ch 5.5.3 e) hold for its addresses: rule 3 resets their
+ * lifetime to two hours, and rule 2 ignores the option after that. It adds no
+ * address.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_zero)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4c}}};
+	const struct net_in6_addr unknown = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4d}}};
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr, *temp;
+	struct net_in6_addr addr;
+	uint32_t remaining;
+
+	ifaddr = check_ra_prefix_lifetime(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	addr = ifaddr->address.in6_addr;
+
+	for (int i = 0; i < 2; i++) {
+		inject_ra_prefix(iface, &prefix, 0U, 0U);
+		k_sleep(K_MSEC(WAIT_TIME));
+
+		zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 64),
+				"Prefix did not time out");
+
+		zassert_equal_ptr(net_if_ipv6_addr_lookup_by_iface(iface, &addr), ifaddr,
+				  "Address removed with the prefix");
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+		zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+			       remaining);
+
+		if (!IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+			continue;
+		}
+
+		temp = temp_addr_lookup(iface, &prefix);
+		zassert_not_null(temp, "Temporary address removed with the prefix");
+		remaining = net_timeout_remaining(&temp->lifetime, k_uptime_get_32());
+		zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+			       remaining);
+	}
+
+	/* A prefix that is not known is ignored */
+	inject_ra_prefix(iface, &unknown, 0U, 0U);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, unknown.s6_addr, 8);
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &unknown, 64), "Prefix added");
+	zexpect_is_null(net_if_ipv6_addr_lookup_by_iface(iface, &addr), "Address added");
+
+	/* The addresses are removed with a prefix, add it again for that */
+	zassert_not_null(net_if_ipv6_prefix_add(iface, &prefix, 64, NET_IPV6_ND_INFINITE_LIFETIME),
+			 "Prefix cannot be added");
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
 /* A lifetime that becomes infinite stops the lifetime timers of the prefix and
  * of the address, so that neither of them expires.
  */
@@ -2123,23 +2216,6 @@ ZTEST(net_ipv6, test_ra_prefix_lifetime_to_infinite)
 			  ifaddr, "Address expired");
 
 	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
-}
-
-/* Find the temporary address of the prefix that is not deprecated */
-static struct net_if_addr *temp_addr_lookup(struct net_if *iface, const struct net_in6_addr *prefix)
-{
-	struct net_if_ipv6 *ipv6 = iface->config.ip.ipv6;
-
-	ARRAY_FOR_EACH(ipv6->unicast, i) {
-		if (ipv6->unicast[i].is_used && ipv6->unicast[i].is_temporary &&
-		    ipv6->unicast[i].addr_state != NET_ADDR_DEPRECATED &&
-		    net_ipv6_is_prefix(ipv6->unicast[i].address.in6_addr.s6_addr, prefix->s6_addr,
-				       64)) {
-			return &ipv6->unicast[i];
-		}
-	}
-
-	return NULL;
 }
 
 /* The maximum valid lifetime of a temporary address in seconds */
