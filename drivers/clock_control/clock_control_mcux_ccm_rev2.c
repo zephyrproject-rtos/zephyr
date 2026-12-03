@@ -18,7 +18,15 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(clock_control);
 
-#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s)
+/*
+ * SAI clock root rate queries. The i.MX93 DAI case further down handles its
+ * own SAI roots, so this one is left out there.
+ */
+#define MCUX_CCM_SAI_ROOT_RATE                                                     \
+	(DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s) ||                                 \
+	 (DT_HAS_COMPAT_STATUS_OKAY(nxp_dai_sai) && !IS_ENABLED(CONFIG_SOC_MIMX9352)))
+
+#if MCUX_CCM_SAI_ROOT_RATE
 /*
  * The SAI cases select the clock root with the SAI instance
  * (kCLOCK_Root_Sai1 + instance). Stop the build if the HAL does not
@@ -265,11 +273,11 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 		break;
 #endif
 
-#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s)
+#if MCUX_CCM_SAI_ROOT_RATE
 	/*
 	 * Audio codec drivers read the SAI clock root rate (MCLK), also when
-	 * the I2S driver is not built. Thus an enabled SAI node is sufficient
-	 * for this case.
+	 * the I2S driver is not built, and the DAI driver reads it too. Thus an
+	 * enabled SAI node of either binding is sufficient for this case.
 	 *
 	 * The switch compares only the peripheral part of the clock name, so
 	 * IMX_CCM_SAI1_CLK to IMX_CCM_SAI4_CLK all come here. The instance
