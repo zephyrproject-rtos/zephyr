@@ -188,7 +188,6 @@ int k_mem_domain_deinit(struct k_mem_domain *domain);
  * @retval -EINVAL if invalid parameters supplied
  * @retval -ENOSPC if no free partition slots available
  *
- * @satisfies ZEP-SRS-8-17
  * @satisfies ZEP-SRS-8-21
  * @satisfies ZEP-SRS-8-28
  * @satisfies ZEP-SRS-8-29
