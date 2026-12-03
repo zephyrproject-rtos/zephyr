@@ -67,10 +67,65 @@ static int lps2xdf_odr_set(const struct device *dev, uint16_t freq)
 	return 0;
 }
 
+#ifdef CONFIG_LPS2XDF_STREAM
+static int lps2xdf_watermark_set(const struct device *dev,
+				enum sensor_channel chan,
+				const struct sensor_value *val)
+{
+	const struct lps2xdf_config *cfg = dev->config;
+	struct lps2xdf_data *data = dev->data;
+	struct lps2xdf_async *a = &data->async;
+
+
+	/*
+	 * Streaming is enabled build-wide, but support depends on
+	 * the individual device's bus, interrupt and chip capabilities.
+	 */
+	if (cfg->rtio_ctx == NULL || cfg->iodev == NULL ||
+	    ON_I3C_BUS(cfg) || !cfg->trig_enabled ||
+	    !gpio_is_ready_dt(&cfg->gpio_int)) {
+		return -ENOTSUP;
+	}
+
+	if (!cfg->fifo_supported) {
+		return -ENOTSUP;
+	}
+
+	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_PRESS) {
+		return -ENOTSUP;
+	}
+	if (val->val2 != 0 || val->val1 < 1 || val->val1 > 127) {
+		return -EINVAL;
+	}
+
+	/*
+	 * Reserve the device while changing the runtime watermark.
+	 * Update only the runtime setting; hardware is configured at stream start.
+	 */
+	if (!atomic_cas(&a->request_state, LPS2XDF_REQUEST_IDLE,
+			LPS2XDF_REQUEST_CONFIG)) {
+		return -EBUSY;
+	}
+
+	if (atomic_get(&a->submit_busy)) {
+		atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
+		return -EBUSY;
+	}
+
+	a->stream.watermark = (uint8_t)val->val1;
+	atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
+
+	return 0;
+}
+#endif
+
 static int lps2xdf_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
 #ifdef CONFIG_LPS2XDF_STREAM
+	if (attr == SENSOR_ATTR_FIFO_WATERMARK) {
+		return lps2xdf_watermark_set(dev, chan, val);
+	}
 	if (atomic_get(&((struct lps2xdf_data *)dev->data)->async.stream.active)) {
 		return -EBUSY;
 	}
@@ -237,9 +292,18 @@ static int lps2xdf_init(const struct device *dev)
 #define LPS2XDF_CFG_IRQ(inst)
 #endif /* CONFIG_LPS2XDF_TRIGGER */
 
+#ifdef CONFIG_LPS2XDF_STREAM
+#define LPS2XDF_FIFO_SUPPORTED(inst)                                       \
+	((DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_lps22df) &&              \
+	  (DT_INST_ON_BUS(inst, i2c) || DT_INST_ON_BUS(inst, spi))) ||      \
+	 (DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_lps28dfw) &&             \
+	  DT_INST_ON_BUS(inst, i2c)))
+#endif
+
 #define LPS2XDF_CONFIG_COMMON(inst, name)                                      \
 	IF_ENABLED(CONFIG_LPS2XDF_STREAM,                                      \
-		   (.fifo_watermark =                                          \
+		   (.fifo_supported = LPS2XDF_FIFO_SUPPORTED(inst),             \
+		    .fifo_watermark =                                          \
 			DT_INST_PROP_OR(inst, fifo_watermark, 32),))             \
 	.odr = DT_INST_PROP(inst, odr),                                        \
 	.lpf = DT_INST_PROP(inst, lpf),                                        \

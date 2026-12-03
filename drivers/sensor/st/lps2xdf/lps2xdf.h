@@ -93,6 +93,8 @@ struct lps2xdf_config {
 	rtio_bus_type bus_type;
 #endif
 #ifdef CONFIG_LPS2XDF_STREAM
+	/* FIFO support implemented for this sensor instance and bus. */
+	bool fifo_supported;
 	uint8_t fifo_watermark;
 #endif
 	stmdev_ctx_t ctx;
