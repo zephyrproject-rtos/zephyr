@@ -5,12 +5,13 @@ config NXP_PMC_TMPSNS
 	bool "NXP PMC Temperature Sensor (TMPSNS)"
 	default y
 	depends on DT_HAS_NXP_PMC_TMPSNS_ENABLED
-	imply OTP
 	select FPU if CPU_HAS_FPU
 	select NVMEM if $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_PMC_TMPSNS),nvmem-cells)
 	help
 	  Enable driver for the NXP PMC temperature sensor.
 	  This is used to retrieve on-die operational temperature.
+
+	  The NVMEM provider for the calibration cell must be enabled.
 
 if NXP_PMC_TMPSNS
 config NXP_PMC_TMPSNS_USE_FLOAT_CALC
