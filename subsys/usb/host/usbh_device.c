@@ -14,6 +14,9 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(usbh_dev, CONFIG_USBH_LOG_LEVEL);
 
+/* Reset recovery time TRSTRCY, USB 2.0 section 7.1.7.5 */
+#define USBH_RESET_RECOVERY_MS 10
+
 K_MEM_SLAB_DEFINE_STATIC_TYPE(usb_device_slab, struct usb_device,
 			      CONFIG_USBH_USB_DEVICE_MAX);
 
@@ -534,6 +537,12 @@ int usbh_device_init(struct usb_device *const udev)
 			LOG_ERR("Failed to signal bus reset");
 			goto error;
 		}
+
+		/*
+		 * The device may ignore requests during the reset recovery
+		 * interval, give it this time before the first request.
+		 */
+		k_msleep(USBH_RESET_RECOVERY_MS);
 	}
 
 	/*
