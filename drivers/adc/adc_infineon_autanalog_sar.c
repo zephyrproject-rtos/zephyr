@@ -1054,7 +1054,13 @@ static int start_read(const struct device *dev, const struct adc_sequence *seque
 	}
 #endif
 
-	if (sequence->buffer_size < (sizeof(int32_t) * POPCOUNT(sequence->channels))) {
+	size_t required_size = sizeof(int32_t) * POPCOUNT(sequence->channels);
+
+	if (sequence->options != NULL) {
+		required_size *= 1U + sequence->options->extra_samplings;
+	}
+
+	if (sequence->buffer_size < required_size) {
 		LOG_ERR("Buffer too small");
 		return -ENOMEM;
 	}
