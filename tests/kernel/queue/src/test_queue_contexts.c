@@ -1094,3 +1094,75 @@ ZTEST(queue_api, test_queue_unique_append)
 	zassert_true(k_queue_remove(&queue, &alloc_unique),
 		     "k_queue_remove failed after alloc_append");
 }
+
+/** Order in which the waiters of test_queue_cancel_wait_order were released. */
+static k_tid_t cancel_order[3];
+static atomic_t cancel_count;
+
+static void cancel_wait_entry(void *pq, void *p2, void *p3)
+{
+	struct k_queue *q = pq;
+
+	zassert_is_null(k_queue_get(q, K_MSEC(1000)),
+			"waiter got an item instead of the cancellation");
+
+	cancel_order[atomic_inc(&cancel_count)] = k_current_get();
+}
+
+/**
+ * @brief Verify cancel wait releases the highest-priority, longest-waiting thread.
+ *
+ * @details
+ * Each k_queue_cancel_wait() call releases exactly one blocked getter: the
+ * highest-priority one, and among waiters of equal priority the one that
+ * has waited the longest.
+ *
+ * Test steps:
+ * - Block two equal-priority getters on an empty queue in a known order,
+ *   then a third getter with higher priority.
+ * - Cancel the wait three times, letting each released thread run.
+ * - Record the order in which the waiters were released.
+ *
+ * Expected result:
+ * - The high-priority waiter is released first although it arrived last,
+ *   then the equal-priority waiters in the order they started waiting.
+ *
+ * @ingroup tests_kernel_queue
+ *
+ * @see k_queue_get()
+ * @see k_queue_cancel_wait()
+ */
+ZTEST(queue_api_1cpu, test_queue_cancel_wait_order)
+{
+	k_queue_init(&queue);
+	atomic_clear(&cancel_count);
+
+	/* Two equal-priority waiters pend first, in a known order... */
+	k_tid_t first = k_thread_create(&tdata, tstack, STACK_SIZE, cancel_wait_entry, &queue, NULL,
+					NULL, K_PRIO_PREEMPT(2), 0, K_NO_WAIT);
+	k_msleep(10);
+	k_tid_t second = k_thread_create(&tdata1, tstack1, STACK_SIZE, cancel_wait_entry, &queue,
+					 NULL, NULL, K_PRIO_PREEMPT(2), 0, K_NO_WAIT);
+	k_msleep(10);
+	/* ...then a higher-priority waiter pends last. */
+	k_tid_t highest = k_thread_create(&tdata2, tstack2, STACK_SIZE, cancel_wait_entry, &queue,
+					  NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_msleep(10);
+
+	for (int i = 0; i < 3; i++) {
+		k_queue_cancel_wait(&queue);
+		k_msleep(10);
+	}
+
+	zassert_equal(k_thread_join(first, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(second, K_MSEC(100)), 0);
+	zassert_equal(k_thread_join(highest, K_MSEC(100)), 0);
+
+	zassert_equal(atomic_get(&cancel_count), 3, "a waiter was not released");
+
+	/* Priority wins over waiting time... */
+	zassert_equal(cancel_order[0], highest, "first cancel bypassed the priority order");
+	/* ...and equal priorities are released longest-waiting first. */
+	zassert_equal(cancel_order[1], first, "tie not broken by waiting time");
+	zassert_equal(cancel_order[2], second, "last cancel released the wrong waiter");
+}
