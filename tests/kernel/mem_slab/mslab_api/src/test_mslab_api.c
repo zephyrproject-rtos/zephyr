@@ -216,6 +216,7 @@ static void helper_thread(void *p0, void *p1, void *p2)
  * @ingroup kernel_memory_slab_tests
  * @verifies ZEP-SRS-9-13
  * @verifies ZEP-SRS-9-17
+ * @verifies ZEP-SRS-9-42
  */
 ZTEST(mslab_api, test_mslab_kinit)
 {
@@ -240,6 +241,7 @@ ZTEST(mslab_api, test_mslab_kinit)
  *
  * @see k_mem_slab_init(), k_mem_slab_alloc(), k_mem_slab_free()
  * @verifies ZEP-SRS-9-2
+ * @verifies ZEP-SRS-9-43
  */
 ZTEST(mslab_api, test_mslab_object)
 {
