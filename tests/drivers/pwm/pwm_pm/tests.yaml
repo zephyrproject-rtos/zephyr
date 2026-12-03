@@ -78,6 +78,7 @@ tests:
       - esp32_devkitc/esp32/procpu
       - esp32s3_devkitc/esp32s3/procpu
       - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
     extra_configs:
       - CONFIG_TEST_PWM_PM_LOW_POWER=y
       - CONFIG_LOG=y
@@ -105,6 +106,7 @@ tests:
       - SNIPPET=espressif-pm
     platform_allow:
       - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
     extra_configs:
       - CONFIG_TEST_PWM_PM_LOW_POWER=y
       - CONFIG_LOG=y
