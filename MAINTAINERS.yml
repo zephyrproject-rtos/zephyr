@@ -3682,7 +3682,6 @@ Infineon Platforms:
     - sreeramIfx
     - teburd
   collaborators:
-    - mcatee-infineon
     - talih0
     - billwatersiii
     - jsbatch
@@ -7354,7 +7353,6 @@ West:
     - sreeramIfx
   collaborators:
     - nashif
-    - mcatee-infineon
   files:
     - modules/Kconfig.cypress
   labels:
@@ -7407,7 +7405,6 @@ West:
   collaborators:
     - parthitce
     - talih0
-    - mcatee-infineon
     - billwatersiii
     - jsbatch
     - Peterson-Brett
