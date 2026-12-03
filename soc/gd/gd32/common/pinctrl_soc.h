@@ -105,7 +105,7 @@ typedef uint32_t pinctrl_soc_pin_t;
  */
 
 #ifdef CONFIG_PINCTRL_GD32_AF
-#if !defined(CONFIG_SOC_SERIES_GD32C2X1)
+#if !defined(CONFIG_SOC_SERIES_GD32C2X1) && !defined(CONFIG_SOC_SERIES_GD32H73X_75X)
 /** Maximum 2MHz */
 #define GD32_OSPEED_2MHZ 0U
 #endif
@@ -129,6 +129,15 @@ typedef uint32_t pinctrl_soc_pin_t;
 #define GD32_OSPEED_LEVEL_0 0U
 /** Speed level 1 */
 #define GD32_OSPEED_LEVEL_1 1U
+#elif defined(CONFIG_SOC_SERIES_GD32H73X_75X)
+/** Maximum 12MHz */
+#define GD32_OSPEED_12MHZ      0U
+/** Maximum 60MHz */
+#define GD32_OSPEED_60MHZ      1U
+/** Maximum 85MHz */
+#define GD32_OSPEED_85MHZ      2U
+/** Maximum 100-220MHz */
+#define GD32_OSPEED_100_220MHZ 3U
 #else
 /** Maximum 25MHz */
 #define GD32_OSPEED_25MHZ 1U
