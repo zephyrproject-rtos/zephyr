@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Dhamu Pradeep
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: milkv_duo256m
+  full_name: Duo 256M
+  vendor: milkv
+  socs:
+    - name: sg2002
