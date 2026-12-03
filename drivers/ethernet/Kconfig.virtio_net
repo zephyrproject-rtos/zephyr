@@ -21,4 +21,23 @@ config ETH_VIRTIO_NET_RX_BUFFERS
 	int "VIRTIO network device receive buffers"
 	default 4
 
+config ETH_VIRTIO_NET_USO
+	bool "UDP segmentation offload"
+	default y
+	depends on NET_UDP_GSO
+	help
+	  Hand the blocks sent with the UDP_SEGMENT socket option to the
+	  device as they are, if the device can split them. If it cannot,
+	  the network stack splits them.
+
+config ETH_VIRTIO_NET_USO_MAX_SIZE
+	int "Largest UDP block handed to the device"
+	default 16384
+	range 1500 65535
+	depends on ETH_VIRTIO_NET_USO
+	help
+	  Size in bytes, counted from the start of the IP header. The network
+	  stack splits larger blocks. The transmit buffer of every device
+	  instance has this size.
+
 endif
