@@ -79,6 +79,7 @@ extern uint8_t _thread_idx_map[CONFIG_MAX_THREAD_BYTES];
 extern int z_msgq_cleanup(struct k_msgq *q, bool locked);
 extern int z_stack_cleanup(struct k_stack *stack, bool locked);
 extern int z_timer_cleanup(struct k_timer *timer, bool locked);
+extern int z_mutex_cleanup(struct k_mutex *mutex, bool locked);
 #endif /* CONFIG_DYNAMIC_OBJECTS */
 
 static void unref_check(struct k_object *ko, uintptr_t index, bool locked);
@@ -764,16 +765,22 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 			ret = z_timer_cleanup((struct k_timer *)ko->name, locked);
 		}
 		break;
+	case K_OBJ_MUTEX:
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			ret = z_mutex_cleanup((struct k_mutex *)ko->name, locked);
+		}
+		break;
 	default:
 		/* Nothing to do */
 		break;
 	}
 
 	if (ret != 0) {
-		/* The cleanup refused because a thread still waits on the
-		 * object. Freeing it now would leave that thread pointing
-		 * into freed memory, so keep it allocated and on the list.
-		 * No thread holds a permission on it any more. It is
+		/* The cleanup refused because a thread still waits on or
+		 * holds the object. Freeing it now would leave that thread
+		 * pointing into freed memory, so keep it allocated and on the
+		 * list. No thread holds a permission on it any more. It is
 		 * freed by k_object_free(), or here again if a thread is
 		 * granted access and drops it once the object is idle.
 		 */
