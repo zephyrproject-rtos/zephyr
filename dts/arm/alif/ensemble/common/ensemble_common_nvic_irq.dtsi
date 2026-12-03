@@ -197,3 +197,8 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <136 0>;
 };
+
+&sdmmc {
+	interrupt-parent = <&nvic>;
+	interrupts = <102 0>;
+};
