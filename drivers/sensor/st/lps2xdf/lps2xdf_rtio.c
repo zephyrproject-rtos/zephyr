@@ -243,6 +243,8 @@ int lps2xdf_async_init(const struct device *dev)
 	atomic_clear(&a->submit_busy);
 #ifdef CONFIG_LPS2XDF_STREAM
 	a->stream.dev = dev;
+	a->stream.watermark =
+		((const struct lps2xdf_config *)dev->config)->fifo_watermark;
 #endif
 
 	return 0;

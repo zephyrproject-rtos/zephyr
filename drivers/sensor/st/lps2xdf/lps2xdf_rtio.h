@@ -37,6 +37,7 @@ enum lps2xdf_request_state {
 	LPS2XDF_REQUEST_IDLE,
 	LPS2XDF_REQUEST_POLLING,
 	LPS2XDF_REQUEST_STREAMING,
+	LPS2XDF_REQUEST_CONFIG,
 };
 
 #ifdef CONFIG_LPS2XDF_STREAM
@@ -61,8 +62,12 @@ enum lps2xdf_stream_action {
 struct lps2xdf_stream {
 	const struct device *dev;
 	struct rtio_iodev_sqe *request;
+
 	/* Current multishot iteration, including waiting for the watermark. */
 	bool request_pending;
+
+	uint8_t watermark;
+
 	atomic_t active;
 	bool driving;
 	bool nop_hold;

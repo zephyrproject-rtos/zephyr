@@ -67,10 +67,49 @@ static int lps2xdf_odr_set(const struct device *dev, uint16_t freq)
 	return 0;
 }
 
+#ifdef CONFIG_LPS2XDF_STREAM
+static int lps2xdf_watermark_set(const struct device *dev,
+				enum sensor_channel chan,
+				const struct sensor_value *val)
+{
+	struct lps2xdf_data *data = dev->data;
+	struct lps2xdf_async *a = &data->async;
+
+	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_PRESS) {
+		return -ENOTSUP;
+	}
+	if (val->val2 != 0 || val->val1 < 1 || val->val1 > 127) {
+		return -EINVAL;
+	}
+
+	/*
+	 * Reserve the device while changing the runtime watermark.
+	 * Update only the runtime setting; hardware is configured at stream start.
+	 */
+	if (!atomic_cas(&a->request_state, LPS2XDF_REQUEST_IDLE,
+			LPS2XDF_REQUEST_CONFIG)) {
+		return -EBUSY;
+	}
+
+	if (atomic_get(&a->submit_busy)) {
+		atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
+		return -EBUSY;
+	}
+
+	a->stream.watermark = (uint8_t)val->val1;
+	atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
+
+	return 0;
+}
+#endif
+
 static int lps2xdf_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
 #ifdef CONFIG_LPS2XDF_STREAM
+	if (attr == SENSOR_ATTR_FIFO_WATERMARK) {
+		return lps2xdf_watermark_set(dev, chan, val);
+	}
 	if (atomic_get(&((struct lps2xdf_data *)dev->data)->async.stream.active)) {
 		return -EBUSY;
 	}
