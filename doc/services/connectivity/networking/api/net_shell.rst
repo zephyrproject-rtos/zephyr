@@ -38,6 +38,8 @@ The following net-shell commands are implemented:
    :kconfig:option:`CONFIG_NET_DHCPV6` is set."
    "net dns", "Show how DNS is configured. The command can also be used to
    resolve a DNS name. Only available if :kconfig:option:`CONFIG_DNS_RESOLVER` is set."
+   "net 8021x", "Show and control the IEEE 802.1X supplicant of Ethernet interfaces.
+   Only available if :kconfig:option:`CONFIG_NET_ETHERNET_8021X` is set."
    "net events", "Enable network event monitoring. Only available if
    :kconfig:option:`CONFIG_NET_MGMT_EVENT_MONITOR` is set."
    "net filter", "View network packet filter rules. Only available if
