@@ -25,4 +25,8 @@ config PMBUS_GENERIC
 	  Enable the generic PMBus controller running the PMBus commands on an
 	  SMBus controller.
 
+module = PMBUS
+module-str = pmbus
+source "subsys/logging/Kconfig.template.log_config"
+
 endif # PMBUS
