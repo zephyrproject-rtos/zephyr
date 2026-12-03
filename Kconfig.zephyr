@@ -341,6 +341,14 @@ config LINKER_LLD
 	help
 	  Hidden symbol selected by toolchains when the LLVM lld or a LLVM lld based linker is used.
 
+config LINKER_RODATA_REGIONS
+	bool
+	help
+	  Hidden symbol, selected by code that registers read-only memory outside of the default
+	  rodata region with LINKER_RODATA_REGION_DEFINE(). linker_is_in_rodata() reports addresses
+	  in a registered region as read-only, so for example logging can pass strings located
+	  there by pointer instead of copying them.
+
 endmenu # "Linker Sections"
 
 config LINKER_ITERABLE_SUBALIGN

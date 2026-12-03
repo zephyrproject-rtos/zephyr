@@ -56,6 +56,10 @@
 	ITERABLE_SECTION_ROM(llext_const_symbol, Z_LINK_ITERABLE_SUBALIGN)
 #endif /* CONFIG_LLEXT */
 
+#ifdef CONFIG_LINKER_RODATA_REGIONS
+	ITERABLE_SECTION_ROM(linker_rodata_region, Z_LINK_ITERABLE_SUBALIGN)
+#endif /* CONFIG_LINKER_RODATA_REGIONS */
+
 	SECTION_DATA_PROLOGUE(symbol_to_keep,,)
 	{
 		PLACE_SYMBOL_HERE(__symbol_to_keep_start);

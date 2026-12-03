@@ -160,6 +160,10 @@ if(CONFIG_MCUMGR)
   zephyr_iterable_section(NAME mcumgr_handler KVMA RAM_REGION GROUP RODATA_REGION)
 endif()
 
+if(CONFIG_LINKER_RODATA_REGIONS)
+  zephyr_iterable_section(NAME linker_rodata_region KVMA RAM_REGION GROUP RODATA_REGION)
+endif()
+
 zephyr_iterable_section(NAME k_p4wq_initparam KVMA RAM_REGION GROUP RODATA_REGION)
 
 if(CONFIG_EMUL)
