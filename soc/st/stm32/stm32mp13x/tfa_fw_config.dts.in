@@ -1,0 +1,43 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * FW_CONFIG for TF-A BL2. BL2 loads Zephyr as BL32 at its own load address;
+ * there is no BL33. The zephyr,flash and zephyr,sram regions of the DDR are
+ * open to secure accesses and to all non-secure bus masters. BL2 needs the
+ * memory encryption node on parts with secure boot, so the node is here but
+ * lists no regions.
+ */
+
+#include <drivers/arm/tzc_common.h>
+#include <dt-bindings/soc/stm32mp13-tzc400.h>
+
+/dts-v1/;
+
+/ {
+	dtb-registry {
+		compatible = "fconf,dyn_cfg-dtb_registry";
+
+		tos_fw {
+			load-address = <0x0 @load_address@>;
+			max-size = <@bl32_max_size@>;
+			id = <4>;
+		};
+	};
+
+	/* Each TZC-400 region is <base size secure-attributes non-secure-access>. */
+	st-mem-firewall {
+		compatible = "st,mem-firewall";
+		memory-ranges = <@flash_base@ @flash_size@ TZC_REGION_S_RDWR
+				 TZC_REGION_NSEC_ALL_ACCESS_RDWR>,
+				<@sram_base@ @sram_size@ TZC_REGION_S_RDWR
+				 TZC_REGION_NSEC_ALL_ACCESS_RDWR>;
+	};
+
+	st-mem-encrypt {
+		compatible = "st,mem-encrypt";
+		memory-ranges;
+	};
+};
