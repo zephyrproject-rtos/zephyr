@@ -1270,9 +1270,10 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 	}
 
 	/* If the peer is not yet active, then we need to start the
-	 * handshake with the peer.
+	 * handshake with the peer. A responder has a session before it has
+	 * sent anything, so send on the session when there is one.
 	 */
-	if (peer->last_tx == 0) {
+	if (peer->last_tx == 0 && !peer->session.keypair.current.is_valid) {
 		peer->send_handshake = true;
 		memcpy(&peer->endpoint, &peer->cfg_endpoint, sizeof(peer->endpoint));
 		if (defer_handshake()) {
