@@ -446,6 +446,9 @@ K_PIPE_DEFINE(timeout_pipe, 16, 4);
  * then write with a finite timeout: the call must block for at least the
  * timeout and return -EAGAIN without storing anything.
  *
+ * The pipe is defined at compile time with K_PIPE_DEFINE() and used without
+ * any runtime initialization, so the statically defined pipe is operational.
+ *
  * Test steps:
  * - Fill the pipe to capacity with a no-wait write.
  * - Write one more byte with a 100 ms timeout, measuring the elapsed time.
@@ -454,6 +457,7 @@ K_PIPE_DEFINE(timeout_pipe, 16, 4);
  * - The timed write returns -EAGAIN after at least 100 ms.
  *
  * @see k_pipe_write()
+ * @see K_PIPE_DEFINE
  */
 ZTEST(k_pipe_basic, test_pipe_write_timeout)
 {
