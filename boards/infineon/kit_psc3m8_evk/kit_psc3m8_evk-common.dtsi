@@ -75,6 +75,13 @@
 			zephyr,code = <INPUT_KEY_1>;
 		};
 	};
+
+	can_phy: can-phy {
+		compatible = "can-transceiver-gpio";
+		standby-gpios = <&gpio_prt7 6 GPIO_ACTIVE_HIGH>;
+		max-bitrate = <5000000>;
+		#phy-cells = <0>;
+	};
 };
 
 &gpio_prt0 {
@@ -128,6 +135,19 @@ spi4: &scb4 {
 	pinctrl-names = "default";
 	cs-gpios = <&gpio_prt6 2 GPIO_ACTIVE_LOW>;
 	clocks = <&peri0_group3_16bit_0>;
+	status = "okay";
+};
+
+&canfd0 {
+	status = "okay";
+};
+
+&can1 {
+	clocks = <&peri0_group3_16_5bit_0>;
+	pinctrl-0 = <&p7_5_can1_ttcan_rx &p7_4_can1_ttcan_tx>;
+	pinctrl-names = "default";
+	phys = <&can_phy>;
+	status = "okay";
 };
 
 /* Peripheral clock dividers */
@@ -137,6 +157,10 @@ spi4: &scb4 {
 };
 
 &peri0_group3_16bit_0 {
+	status = "okay";
+};
+
+&peri0_group3_16_5bit_0 {
 	status = "okay";
 };
 
