@@ -177,7 +177,7 @@ struct sdhc_dwcmshc_ops {
 	 * enable the internal and card clocks.
 	 */
 	int (*set_clock)(const struct device *dev, uint32_t clock);
-	void (*set_ios_post)(const struct device *dev);
+	void (*set_ios_post)(const struct device *dev, struct sdhc_io *ios);
 	/* Optional platform-specific register dump used after request failures. */
 	void (*dump_regs)(const struct device *dev, const char *reason);
 };

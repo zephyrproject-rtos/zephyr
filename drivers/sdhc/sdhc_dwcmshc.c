@@ -1071,7 +1071,7 @@ static int sdhc_dwcmshc_apply_io(const struct device *dev, struct sdhc_io *ios)
 
 	/* Apply SoC-specific settings after the common host controls are programmed. */
 	if ((config->ops != NULL) && (config->ops->set_ios_post != NULL)) {
-		config->ops->set_ios_post(dev);
+		config->ops->set_ios_post(dev, ios);
 	}
 	LOG_DBG("done: clock=%u timing=%s width=%u voltage=%u mV power=%s", host->clock,
 		sdhc_dwcmshc_timing_name(host->ios.timing), host->ios.bus_width,

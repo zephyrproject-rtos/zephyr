@@ -383,13 +383,15 @@ exit:
 	return ret;
 }
 
-static void rockchip_dwcmshc_set_ios_post(const struct device *dev)
+static void rockchip_dwcmshc_set_ios_post(const struct device *dev, struct sdhc_io *ios)
 {
 	struct sdhc_dwcmshc_host *host = sdhc_dwcmshc_get_host(dev);
 	mm_reg_t base = DEVICE_MMIO_GET(dev);
 	uint32_t reg = rockchip_dwcmshc_vendor_area1(dev) + DWCMSHC_EMMC_CONTROL;
 	uint32_t vendor = sdhc_dwcmshc_read32(base, reg);
 	bool enhanced_strobe = (host->ios.timing == SDHC_TIMING_HS400) && host->ios.enhanced_strobe;
+
+	ARG_UNUSED(ios);
 
 	if (host->ios.timing == SDHC_TIMING_HS400) {
 		vendor |= DWCMSHC_CARD_IS_EMMC;
