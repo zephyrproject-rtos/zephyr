@@ -1,0 +1,15 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: gd32h75ey_eval
+name: GigaDevice GD32H75EY-EVAL
+type: mcu
+arch: arm
+ram: 832
+flash: 3840
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+  - uart
