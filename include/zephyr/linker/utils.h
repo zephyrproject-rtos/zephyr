@@ -49,17 +49,14 @@ struct linker_rodata_region {
 /**
  * @brief Check if address is in a read only section.
  *
- * Checks the default .rodata region as well as any relocated
- * rodata sections (CCM_RODATA, SMEM_RODATA) whose linker symbols
- * are exposed via weak references.  This ensures that string
- * literals placed in custom rodata sections by
- * zephyr_code_relocate(LOCATION ..._RODATA) are still recognised
- * as read-only by cbprintf, preventing the deferred-logging
- * packager from NULLing their pointers and appending copies that
- * downstream IPC log transports may not reconstruct correctly.
- *
- * With @kconfig{CONFIG_LINKER_RODATA_REGIONS}, it also checks the regions
- * registered with LINKER_RODATA_REGION_DEFINE().
+ * Checks the default .rodata region and, with
+ * @kconfig{CONFIG_LINKER_RODATA_REGIONS}, the regions registered with
+ * LINKER_RODATA_REGION_DEFINE(). Rodata sections relocated by
+ * zephyr_code_relocate(LOCATION ..._RODATA) are registered by
+ * gen_relocate_app.py, so string literals in them are still recognised
+ * as read-only by cbprintf. This prevents the deferred-logging packager
+ * from NULLing their pointers and appending copies that downstream IPC
+ * log transports may not reconstruct correctly.
  *
  * @param addr Address.
  *
@@ -76,37 +73,6 @@ static inline bool linker_is_in_rodata(const void *addr)
 
 	if (((const char *)addr >= (const char *)__rodata_region_start) &&
 	    ((const char *)addr < (const char *)__rodata_region_end)) {
-		return true;
-	}
-
-	/* Relocated rodata sections (CCM, SMEM) live outside the default
-	 * __rodata_region.  zephyr_code_relocate(... CCM_RODATA/SMEM_RODATA)
-	 * brackets the actual strings with __<mem>_rodata_reloc_start/end
-	 * (gen_relocate_app.py).  The bare __<mem>_rodata_start/end markers
-	 * are zero-sized and never span the strings, so they must NOT be used
-	 * here.  Weak symbols let builds without these sections skip the check.
-	 *
-	 * This is kept under the same arch guard as __rodata_region: on the
-	 * native/POSIX targets the symbols never exist, and the native
-	 * simulator's "objcopy --localize-symbol" link step strips the weak
-	 * binding off the undefined references, turning them into hard
-	 * undefined references that break the final link.
-	 */
-	extern char __weak __ccm_rodata_reloc_start[];
-	extern char __weak __ccm_rodata_reloc_end[];
-
-	if (((const char *)__ccm_rodata_reloc_start != NULL) &&
-	    ((const char *)addr >= (const char *)__ccm_rodata_reloc_start) &&
-	    ((const char *)addr < (const char *)__ccm_rodata_reloc_end)) {
-		return true;
-	}
-
-	extern char __weak __smem_rodata_reloc_start[];
-	extern char __weak __smem_rodata_reloc_end[];
-
-	if (((const char *)__smem_rodata_reloc_start != NULL) &&
-	    ((const char *)addr >= (const char *)__smem_rodata_reloc_start) &&
-	    ((const char *)addr < (const char *)__smem_rodata_reloc_end)) {
 		return true;
 	}
 #endif

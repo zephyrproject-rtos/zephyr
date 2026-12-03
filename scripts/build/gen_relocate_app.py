@@ -189,6 +189,12 @@ SOURCE_CODE_INCLUDES = """
 #include <zephyr/linker/linker-defs.h>
 #include <kernel_internal.h>
 #include <zephyr/arch/common/init.h>
+#include <zephyr/linker/utils.h>
+"""
+
+RODATA_REGION_TEMPLATE = """
+LINKER_RODATA_REGION_DEFINE({mem}_rodata_reloc, __{mem}_rodata_reloc_start,
+                            __{mem}_rodata_reloc_end);
 """
 
 EXTERN_LINKER_VAR_DECLARATION = """
@@ -532,6 +538,7 @@ def dump_header_file(header_file, code_generation):
     # bss/data/text regions
 
     code_string += code_generation["extern"]
+    code_string += code_generation["rodata_regions"]
     code_string += DATA_COPY_FUNCTION.format(code_generation["copy_code"] or "\treturn;")
     code_string += BSS_ZEROING_FUNCTION.format(code_generation["zero_code"] or "\treturn;")
 
@@ -709,11 +716,24 @@ def main():
         linker_file, sram_data_linker_file, sram_bss_linker_file, complete_list_of_sections, phdrs
     )
 
-    code_generation = {"copy_code": '', "zero_code": '', "extern": ''}
+    code_generation = {"copy_code": '', "zero_code": '', "extern": '', "rodata_regions": ''}
     for mem_type, list_of_sections in sorted(complete_list_of_sections.items()):
         if "|COPY" in mem_type:
             mem_type = mem_type.split("|", 1)[0]
             code_generation = generate_memcpy_code(mem_type, list_of_sections, code_generation)
+
+    # Register every relocated rodata section, copied or not, as read-only for
+    # linker_is_in_rodata(). A region can appear more than once with different
+    # flags but has a single output section.
+    rodata_regions = sorted(
+        {
+            mem_type.split("|", 1)[0].lower()
+            for mem_type, list_of_sections in complete_list_of_sections.items()
+            if list_of_sections[SectionKind.RODATA]
+        }
+    )
+    for mem in rodata_regions:
+        code_generation["rodata_regions"] += RODATA_REGION_TEMPLATE.format(mem=mem)
 
     dump_header_file(args.output_code, code_generation)
 
