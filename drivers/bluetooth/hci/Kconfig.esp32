@@ -833,8 +833,9 @@ config ESP32_BT_LE_CTLR_ADV_EVENT_INC_ON_FULL_TX_EN
 config ESP32_BT_LE_CTLR_ADV_FAST_TX_EN
 	bool "Fast advertising TX"
 	help
-	  Reduce inter-PDU spacing on advertising channels to increase
-	  advertisement rate. Higher power; may increase coex pressure.
+	  Run the BLE controller advertising code from IRAM to reduce the
+	  latency from advertising enable to the first packet on air.
+	  This places about 18 KB of controller code in IRAM.
 
 config ESP32_BT_LE_CTLR_ADV_RAND_CH_IDX_EN
 	bool "Randomize advertising channel index"
