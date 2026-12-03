@@ -18,6 +18,7 @@ tests:
     - esp32c5_devkitc/esp32c5/hpcore
     - esp32c6_devkitc/esp32c6/hpcore
     - esp32h2_devkitm
+    - esp32s31_function_coreboard/esp32s31/hpcore
     tags: esp32
     build_only: true
     extra_configs:
