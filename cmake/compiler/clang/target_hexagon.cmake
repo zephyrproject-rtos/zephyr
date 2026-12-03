@@ -23,3 +23,19 @@ list(APPEND CMAKE_REQUIRED_FLAGS --no-default-config)
 # HVX code generation, used for CONFIG_HEXAGON_HVX. A compiler that leaves
 # this unset has no HVX support.
 set_compiler_property(PROPERTY hexagon_hvx -mhvx -mhvx-length=128b)
+
+# Flags not supported by llext linker
+# (regexps are supported and match whole word)
+set(LLEXT_REMOVE_FLAGS
+  -ffunction-sections
+  -fdata-sections
+)
+
+# Flags to be added to llext code compilation
+# -G0: no small-data (GP-relative) accesses.
+# --no-default-config: keep the toolchain config file's linker script and
+# C library out of ELF_RELOCATABLE partial links.
+set(LLEXT_APPEND_FLAGS
+  --no-default-config
+  -G0
+)
