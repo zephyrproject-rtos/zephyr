@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,bt-hci = &bt_hci_uart;
+	};
+
+	uart-emul {
+		compatible = "zephyr,uart-emul";
+
+		bt_hci_uart: bt-hci {
+			compatible = "zephyr,bt-hci-uart";
+			bt-hci-h4-startup-sync;
+		};
+	};
+};
+
+&bt_hci_userchan {
+	status = "disabled";
+};
