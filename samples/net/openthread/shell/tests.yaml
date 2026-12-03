@@ -84,7 +84,7 @@ tests:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
     platform_allow:
       - bl618g0
-      - ai_m61_32s_kit
+      - ai_m61_32s_kit/bl618m05q2i
       - ai_m62_12f_kit
       - aipi_eyes_s2
       - maix_m0s_dock

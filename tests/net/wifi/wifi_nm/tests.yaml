@@ -22,7 +22,8 @@ tests:
       - arduino_portenta_h7/stm32h747xx/m7 # Requires binary blobs to build
       - arduino_portenta_h7@4.10.0/stm32h747xx/m7 # Requires binary blobs to build
       - bl618g0 # Requires binary blobs to build
-      - ai_m61_32s_kit # Requires binary blobs to build
+      - ai_m61_32s_kit/bl618m05q2i # Requires binary blobs to build
+      - ai_m61_32s_kit/bl618m65q2i # Requires binary blobs to build
       - ai_m62_12f_kit # Requires binary blobs to build
       - ai_m64p_32s_kit # Requires binary blobs to build
       - maix_m0s_dock # Requires binary blobs to build
