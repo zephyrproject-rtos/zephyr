@@ -22,7 +22,11 @@ Kernel internals (``z_*``/``_*`` symbols) are excluded from the Doxygen output
 by ``EXCLUDE_SYMBOLS``, so requirement links carried by their doc comments never
 reach the XML. A source-level fallback scan picks those up from the kernel
 sources directly; their UIDs are validated against the requirement compounds in
-the Doxygen XML, keeping the "only real requirements" guarantee.
+the Doxygen XML, keeping the "only real requirements" guarantee. The fallback
+also anchors links in a ``@file`` doc block to the file itself: alternative
+implementation headers (for example the atomic operation backends) document
+their public symbols elsewhere, so the file is the only place such a link can
+live.
 
 Everything is gated on the ``reqmgmt`` Sphinx tag (set by the doc CMake build
 when the reqmgmt module is present); when the tag is absent the extension is a
@@ -61,6 +65,7 @@ REQ_PREFIX_RE = re.compile(r"^(ZEP-S\w*-\d+)-\d+$")
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "component"
+
 
 # Map Doxygen link element -> needs link (test/impl need -> requirement).
 LINK_RELATIONSHIPS = {
@@ -165,7 +170,7 @@ def _description_to_rst(desc: ET.Element | None) -> list[str]:
 
 def _link_uids(member: ET.Element, tag: str) -> set[str]:
     uids = {
-        req.get("refid", "")[len(REQ_REFID_PREFIX):]
+        req.get("refid", "")[len(REQ_REFID_PREFIX) :]
         for link in member.findall(tag)
         for req in link.findall("requirement")
         if req.get("refid", "").startswith(REQ_REFID_PREFIX)
@@ -228,11 +233,13 @@ FALLBACK_SOURCE_DIRS = ("kernel", "include/zephyr")
 # Doc comment followed by the start of the documented declaration. The
 # declaration window must not run into the next comment, or it would swallow
 # adjacent doc blocks (finditer matches are non-overlapping).
-DOC_BLOCK_RE = re.compile(
-    r"/\*\*(?P<block>.*?)\*/\s*(?P<decl>[^/](?:(?!/\*).){0,300})", re.S
-)
+DOC_BLOCK_RE = re.compile(r"/\*\*(?P<block>.*?)\*/\s*(?P<decl>[^/](?:(?!/\*).){0,300})", re.S)
+# Any doc comment, wherever it stands (even directly before another comment).
+ANY_DOC_BLOCK_RE = re.compile(r"/\*\*(?P<block>.*?)\*/", re.S)
 LINK_TAG_RE = re.compile(r"[@\\](verifies|satisfies)\s+(ZEP-[A-Za-z0-9-]+)")
 BRIEF_RE = re.compile(r"[@\\]brief\s+(.+)")
+FILE_TAG_RE = re.compile(r"[@\\]file\b")
+GROUP_TAG_RE = re.compile(r"[@\\](defgroup|addtogroup)\b")
 IDENT = r"[A-Za-z_][A-Za-z0-9_]*"
 
 
@@ -241,6 +248,9 @@ def _decl_name(decl: str) -> str | None:
     # Preprocessor conditionals and attributes may precede the declaration.
     decl = re.sub(r"^\s*#\s*(?:if|ifdef|ifndef|el|endif)[^\n]*$", "", decl, flags=re.M)
     decl = re.sub(r"__attribute__\s*\(\(.*?\)\)", "", decl, flags=re.S)
+    # An annotation followed by a comment (``__deprecated /* use ... */``) cuts
+    # the declaration window short; never take the annotation for the name.
+    decl = re.sub(r"\b__deprecated\b", "", decl)
     decl = decl.lstrip()
     m = re.match(rf"#\s*define\s+({IDENT})", decl)
     if m:
@@ -257,59 +267,80 @@ def _decl_name(decl: str) -> str | None:
     return idents[-1] if idents else None
 
 
-def _collect_source_fallback(
-    xml_dir: Path, symbols: dict[str, dict]
-) -> dict[str, dict]:
+def _collect_source_fallback(xml_dir: Path, symbols: dict[str, dict]) -> dict[str, dict]:
     """Scan the kernel sources for requirement links whose symbols never made
     it into the Doxygen XML (e.g. internals hidden by ``EXCLUDE_SYMBOLS``).
+    Links in a ``@file`` doc block are anchored to the file itself, unless the
+    block also opens a Doxygen group (the group compound carries them then).
     UIDs are validated against the requirement compounds in the XML."""
     zephyr_base = Path(__file__).resolve().parents[3]
     extra: dict[str, dict] = {}
+
+    def _rels(block: str, src: Path, anchor: str) -> dict[str, set[str]]:
+        rels: dict[str, set[str]] = {}
+        for tag, uid in LINK_TAG_RE.findall(block):
+            if not (xml_dir / f"{REQ_REFID_PREFIX}{uid}.xml").is_file():
+                logger.warning(
+                    "%s: reference to unknown requirement '%s' (on %s)",
+                    src.relative_to(zephyr_base),
+                    uid,
+                    anchor,
+                )
+                continue
+            rels.setdefault(LINK_RELATIONSHIPS[tag], set()).add(uid)
+        return rels
+
+    def _brief(block: str) -> str:
+        brief_m = BRIEF_RE.search(block)
+        if brief_m:
+            return " ".join(brief_m.group(1).split())
+        # No @brief: use the block's first plain text line.
+        return next(
+            (
+                stripped
+                for line in block.splitlines()
+                if (stripped := line.strip(" \t*")) and not stripped.startswith(("@", "\\"))
+            ),
+            "",
+        )
+
+    def _add(name: str, block: str, src: Path, line: int) -> None:
+        if name in symbols or name in extra:
+            return
+        rels = _rels(block, src, name)
+        if not rels:
+            return
+        extra[name] = {
+            "rels": rels,
+            "brief": _brief(block),
+            "body": [],
+            "role": None,
+            "source": f"{src.relative_to(zephyr_base)}:{line}",
+        }
+
     for src_dir in FALLBACK_SOURCE_DIRS:
         for src in sorted((zephyr_base / src_dir).rglob("*.[ch]")):
             text = src.read_text(encoding="utf-8", errors="ignore")
             if "satisfies" not in text and "verifies" not in text:
                 continue
             for m in DOC_BLOCK_RE.finditer(text):
-                links = LINK_TAG_RE.findall(m.group("block"))
-                if not links:
+                block = m.group("block")
+                if FILE_TAG_RE.search(block):
+                    # Documents the file, not the following declaration.
+                    continue
+                if not LINK_TAG_RE.search(block):
                     continue
                 name = _decl_name(m.group("decl"))
-                if not name or name in symbols or name in extra:
+                if not name:
                     continue
-                rels: dict[str, set[str]] = {}
-                for tag, uid in links:
-                    if not (xml_dir / f"{REQ_REFID_PREFIX}{uid}.xml").is_file():
-                        logger.warning(
-                            "%s: reference to unknown requirement '%s' (on %s)",
-                            src.relative_to(zephyr_base), uid, name,
-                        )
-                        continue
-                    rels.setdefault(LINK_RELATIONSHIPS[tag], set()).add(uid)
-                if not rels:
+                _add(name, block, src, text.count("\n", 0, m.start("decl")) + 1)
+            for m in ANY_DOC_BLOCK_RE.finditer(text):
+                block = m.group("block")
+                if not FILE_TAG_RE.search(block) or GROUP_TAG_RE.search(block):
                     continue
-                brief_m = BRIEF_RE.search(m.group("block"))
-                if brief_m:
-                    brief = " ".join(brief_m.group(1).split())
-                else:
-                    # No @brief: use the block's first plain text line.
-                    brief = next(
-                        (
-                            stripped
-                            for line in m.group("block").splitlines()
-                            if (stripped := line.strip(" \t*"))
-                            and not stripped.startswith(("@", "\\"))
-                        ),
-                        "",
-                    )
-                line = text.count("\n", 0, m.start("decl")) + 1
-                extra[name] = {
-                    "rels": rels,
-                    "brief": brief,
-                    "body": [],
-                    "role": None,
-                    "source": f"{src.relative_to(zephyr_base)}:{line}",
-                }
+                if not LINK_TAG_RE.search(block):
+                    continue
+                _add(src.name, block, src, text.count("\n", 0, m.start()) + 1)
     return extra
 
 
@@ -526,7 +557,8 @@ def generate_traceability(app: Sphinx) -> None:
 
     logger.info(
         "requirement_traceability: %d symbols across %d component pages",
-        len(symbols), len(symbol_pages),
+        len(symbols),
+        len(symbol_pages),
     )
 
 
@@ -591,9 +623,7 @@ class DesignDirective(Directive):
             lines.append(f"   {line}" if line else "")
 
         container = nodes.container()
-        self.state.nested_parse(
-            StringList(lines, source="design"), self.content_offset, container
-        )
+        self.state.nested_parse(StringList(lines, source="design"), self.content_offset, container)
         return container.children
 
 
