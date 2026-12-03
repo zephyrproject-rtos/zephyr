@@ -59,7 +59,6 @@ static void test_thread_entry(void *p1, void *p2, void *p3)
  * - Both calls return -ENOTSUP.
  *
  * @see k_obj_core_stats_enable()
- * @verifies ZEP-SRS-35-6
  * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_api, test_obj_core_stats_enable)

@@ -219,7 +219,7 @@ ZTEST(obj_core_stats_system, test_obj_core_stats_cpu_reset)
  * - Each call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_disable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_system, test_obj_core_stats_cpu_disable)
 {
@@ -248,7 +248,7 @@ ZTEST(obj_core_stats_system, test_obj_core_stats_cpu_disable)
  * - Each call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_enable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_system, test_obj_core_stats_cpu_enable)
 {
@@ -302,7 +302,7 @@ ZTEST(obj_core_stats_system, test_obj_core_stats_kernel_reset)
  * - The call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_disable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_system, test_obj_core_stats_kernel_disable)
 {
@@ -328,7 +328,7 @@ ZTEST(obj_core_stats_system, test_obj_core_stats_kernel_disable)
  * - The call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_enable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_system, test_obj_core_stats_kernel_enable)
 {
@@ -390,6 +390,7 @@ void test_thread_entry(void *p1, void *p2, void *p3)
  * @verifies ZEP-SRS-35-5
  * @verifies ZEP-SRS-35-6
  * @verifies ZEP-SRS-35-7
+ * @verifies ZEP-SRS-35-20
  */
 ZTEST(obj_core_stats_thread, test_obj_core_stats_thread_test)
 {
@@ -569,7 +570,7 @@ ZTEST(obj_core_stats_thread, test_obj_core_stats_thread_test)
  * - The call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_enable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_mem_block, test_sys_mem_block_enable)
 {
@@ -596,7 +597,7 @@ ZTEST(obj_core_stats_mem_block, test_sys_mem_block_enable)
  * - The call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_disable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_mem_block, test_sys_mem_block_disable)
 {
@@ -782,20 +783,19 @@ ZTEST(obj_core_stats_mem_block, test_obj_core_stats_mem_block)
  * implement a toggle operation. Confirm the request is rejected.
  *
  * Test steps:
- * - Request the toggle operation for the memory slab object core.
+ * - Call k_obj_core_stats_enable() for the memory slab object core.
  *
  * Expected result:
  * - The call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_enable()
- * @see k_obj_core_stats_disable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_mem_slab,  test_mem_slab_enable)
 {
 	int  status;
 
-	status = k_obj_core_stats_disable(K_OBJ_CORE(&mem_slab));
+	status = k_obj_core_stats_enable(K_OBJ_CORE(&mem_slab));
 	zassert_equal(status, -ENOTSUP,
 		      "Not supposed to be supported. Got %d, not %d\n",
 		      status, -ENOTSUP);
@@ -816,7 +816,7 @@ ZTEST(obj_core_stats_mem_slab,  test_mem_slab_enable)
  * - The call returns -ENOTSUP.
  *
  * @see k_obj_core_stats_disable()
- * @verifies ZEP-SRS-35-6
+ * @verifies ZEP-SRS-35-21
  */
 ZTEST(obj_core_stats_mem_slab,  test_mem_slab_disable)
 {
