@@ -7,18 +7,3 @@ project(bluetooth_shell)
 zephyr_library_include_directories(${ZEPHYR_BASE}/samples/bluetooth)
 
 target_sources(app PRIVATE src/main.c)
-
-if(CONFIG_TEST_BT_SHELL_TMAP_AUDIO)
-  set(audio_common "${ZEPHYR_BASE}/samples/bluetooth/audio/common")
-  set(tmap_sample "${ZEPHYR_BASE}/samples/bluetooth/audio/tmap_peripheral")
-  target_sources(app PRIVATE
-    src/tmap_audio.c
-    "${tmap_sample}/src/audio_capture.c"
-  )
-  target_include_directories(app PRIVATE
-    "${audio_common}/include"
-    "${tmap_sample}/src"
-    "${ZEPHYR_BASE}/subsys/bluetooth/audio/shell"
-  )
-  add_subdirectory("${audio_common}" "${CMAKE_CURRENT_BINARY_DIR}/audio_common")
-endif()

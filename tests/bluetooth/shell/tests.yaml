@@ -151,16 +151,6 @@ tests:
       - native_sim
 
   # Bluetooth Audio Compile validation tests
-  bluetooth.audio.shell.tmap_board_audio:
-    platform_allow:
-      - native_sim/native/64
-    integration_platforms:
-      - native_sim/native/64
-    extra_conf_files:
-      - tmap-audio.conf
-    extra_args:
-      - EXTRA_DTC_OVERLAY_FILE=tmap-audio.overlay
-    build_only: true
   bluetooth.audio.shell: &audio_shell_config
     integration_platforms:
       - native_sim
