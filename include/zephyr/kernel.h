@@ -6455,6 +6455,7 @@ void k_mbox_init(struct k_mbox *mbox);
  * @satisfies ZEP-SRS-25-6
  * @satisfies ZEP-SRS-25-13
  * @satisfies ZEP-SRS-25-14
+ * @satisfies ZEP-SRS-25-15
  * @satisfies ZEP-SRS-25-18
  * @satisfies ZEP-SRS-25-23
  * @satisfies ZEP-SRS-25-26
