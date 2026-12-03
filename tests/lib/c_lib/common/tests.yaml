@@ -37,12 +37,18 @@ tests:
     extra_configs:
       - CONFIG_PICOLIBC=y
   libraries.libc.common.picolibc.module:
+    # picolibc module lacks Hexagon support
+    arch_exclude:
+      - hexagon
     filter: CONFIG_ZEPHYR_PICOLIBC_MODULE
     tags: picolibc
     extra_configs:
       - CONFIG_PICOLIBC=y
       - CONFIG_PICOLIBC_USE_MODULE=y
   libraries.libc.common.picolibc.notls:
+    # picolibc module lacks Hexagon support
+    arch_exclude:
+      - hexagon
     filter: CONFIG_ZEPHYR_PICOLIBC_MODULE
     tags: picolibc
     extra_configs:
