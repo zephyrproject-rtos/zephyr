@@ -1855,6 +1855,15 @@ static inline struct k_mem_page_frame *do_eviction_select(bool *dirty)
 	return pf;
 }
 
+/**
+ * @brief Service a page fault on a demand-paged region
+ *
+ * Brings the page holding the faulting address into physical memory from
+ * the backing store, evicting another page through the configured eviction
+ * algorithm when no free page frame is available.
+ *
+ * @satisfies ZEP-SRS-36-8
+ */
 static bool do_page_fault(void *addr, bool pin)
 {
 	struct k_mem_page_frame *pf;

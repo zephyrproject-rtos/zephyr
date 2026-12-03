@@ -2103,6 +2103,7 @@ typedef void (*k_timer_stop_t)(struct k_timer *timer);
  * @satisfies ZEP-SRS-4-2
  * @satisfies ZEP-SRS-4-3
  * @satisfies ZEP-SRS-4-4
+ * @satisfies ZEP-SRS-4-8
  */
 void k_timer_init(struct k_timer *timer,
 			 k_timer_expiry_t expiry_fn,
@@ -2126,6 +2127,10 @@ void k_timer_init(struct k_timer *timer,
  * @param period    Timer period.
  *
  * @satisfies ZEP-SRS-4-5
+ * @satisfies ZEP-SRS-4-8
+ * @satisfies ZEP-SRS-4-19
+ * @satisfies ZEP-SRS-4-20
+ * @satisfies ZEP-SRS-4-21
  */
 __syscall void k_timer_start(struct k_timer *timer,
 			     k_timeout_t duration, k_timeout_t period);
@@ -2147,6 +2152,8 @@ __syscall void k_timer_start(struct k_timer *timer,
  * @param timer     Address of timer.
  *
  * @satisfies ZEP-SRS-4-6
+ * @satisfies ZEP-SRS-4-23
+ * @satisfies ZEP-SRS-4-24
  */
 __syscall void k_timer_stop(struct k_timer *timer);
 
@@ -2184,7 +2191,9 @@ __syscall uint32_t k_timer_status_get(struct k_timer *timer);
  *
  * @return Timer status.
  *
+ * @satisfies ZEP-SRS-4-8
  * @satisfies ZEP-SRS-4-9
+ * @satisfies ZEP-SRS-4-25
  */
 __syscall uint32_t k_timer_status_sync(struct k_timer *timer);
 
@@ -2986,6 +2995,12 @@ struct k_futex {
  * @retval 0 if the caller went to sleep and was woken up. The caller
  *	     should check the futex's value on wakeup to determine if it needs
  *	     to block again.
+ *
+ * @satisfies ZEP-SRS-37-1
+ * @satisfies ZEP-SRS-37-3
+ * @satisfies ZEP-SRS-37-4
+ * @satisfies ZEP-SRS-37-5
+ * @satisfies ZEP-SRS-37-6
  */
 __syscall int k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeout_t timeout);
 
@@ -3001,6 +3016,10 @@ __syscall int k_futex_wait(struct k_futex *futex, atomic_val_t expected, k_timeo
  *                 wakeup the highest priority thread.
  * @retval -EACCES Caller does not have access to the futex address.
  * @retval >=0 Number of threads that were woken up.
+ *
+ * @satisfies ZEP-SRS-37-2
+ * @satisfies ZEP-SRS-37-3
+ * @satisfies ZEP-SRS-37-5
  */
 __syscall int k_futex_wake(struct k_futex *futex, bool wake_all);
 
@@ -6436,6 +6455,10 @@ void k_mbox_init(struct k_mbox *mbox);
  * @satisfies ZEP-SRS-25-6
  * @satisfies ZEP-SRS-25-13
  * @satisfies ZEP-SRS-25-14
+ * @satisfies ZEP-SRS-25-18
+ * @satisfies ZEP-SRS-25-23
+ * @satisfies ZEP-SRS-25-26
+ * @satisfies ZEP-SRS-25-27
  */
 int k_mbox_put(struct k_mbox *mbox, struct k_mbox_msg *tx_msg,
 		      k_timeout_t timeout);
@@ -6478,6 +6501,13 @@ void k_mbox_async_put(struct k_mbox *mbox, struct k_mbox_msg *tx_msg,
  * @satisfies ZEP-SRS-25-11
  * @satisfies ZEP-SRS-25-12
  * @satisfies ZEP-SRS-25-14
+ * @satisfies ZEP-SRS-25-19
+ * @satisfies ZEP-SRS-25-21
+ * @satisfies ZEP-SRS-25-22
+ * @satisfies ZEP-SRS-25-24
+ * @satisfies ZEP-SRS-25-25
+ * @satisfies ZEP-SRS-25-27
+ * @satisfies ZEP-SRS-25-28
  */
 int k_mbox_get(struct k_mbox *mbox, struct k_mbox_msg *rx_msg,
 		      void *buffer, k_timeout_t timeout);
@@ -6496,6 +6526,8 @@ int k_mbox_get(struct k_mbox *mbox, struct k_mbox_msg *rx_msg,
  *               the data.
  * @satisfies ZEP-SRS-25-4
  * @satisfies ZEP-SRS-25-10
+ * @satisfies ZEP-SRS-25-26
+ * @satisfies ZEP-SRS-25-29
  */
 void k_mbox_data_get(struct k_mbox_msg *rx_msg, void *buffer);
 
@@ -7124,6 +7156,7 @@ void *k_heap_aligned_alloc(struct k_heap *h, size_t align, size_t bytes,
  * @satisfies ZEP-SRS-9-5
  * @satisfies ZEP-SRS-9-7
  * @satisfies ZEP-SRS-9-8
+ * @satisfies ZEP-SRS-9-50
  */
 void *k_heap_alloc(struct k_heap *h, size_t bytes,
 		k_timeout_t timeout) __attribute_nonnull(1);
@@ -7149,6 +7182,9 @@ void *k_heap_alloc(struct k_heap *h, size_t bytes,
  * @param size Desired size of each object to allocate
  * @param timeout How long to wait, or K_NO_WAIT
  * @return A pointer to valid heap memory, or NULL
+ *
+ * @satisfies ZEP-SRS-9-46
+ * @satisfies ZEP-SRS-9-47
  */
 void *k_heap_calloc(struct k_heap *h, size_t num, size_t size, k_timeout_t timeout)
 	__attribute_nonnull(1);
@@ -7177,6 +7213,10 @@ void *k_heap_calloc(struct k_heap *h, size_t num, size_t size, k_timeout_t timeo
  * @return Pointer to memory the caller can now use, or NULL
  *
  * @satisfies ZEP-SRS-9-9
+ * @satisfies ZEP-SRS-9-48
+ * @satisfies ZEP-SRS-9-49
+ * @satisfies ZEP-SRS-9-52
+ * @satisfies ZEP-SRS-9-53
  */
 void *k_heap_realloc(struct k_heap *h, void *ptr, size_t bytes, k_timeout_t timeout)
 	__attribute_nonnull(1);
@@ -7192,6 +7232,8 @@ void *k_heap_realloc(struct k_heap *h, void *ptr, size_t bytes, k_timeout_t time
  * @param mem A valid memory block, or NULL
  *
  * @satisfies ZEP-SRS-9-10
+ * @satisfies ZEP-SRS-9-48
+ * @satisfies ZEP-SRS-9-51
  */
 void k_heap_free(struct k_heap *h, void *mem) __attribute_nonnull(1);
 
@@ -7433,6 +7475,9 @@ void k_free(void *ptr);
  * @param size Size of each array element (in bytes).
  *
  * @return Address of the allocated memory if successful; otherwise NULL.
+ *
+ * @satisfies ZEP-SRS-9-46
+ * @satisfies ZEP-SRS-9-47
  */
 void *k_calloc(size_t nmemb, size_t size);
 
@@ -7545,7 +7590,11 @@ enum _poll_states_bits {
  * @{
  */
 
-/** Event is ignored by k_poll(). */
+/**
+ * Event is ignored by k_poll().
+ *
+ * @satisfies ZEP-SRS-33-14
+ */
 #define K_POLL_TYPE_IGNORE 0
 /** Poll for a raised poll signal. */
 #define K_POLL_TYPE_SIGNAL Z_POLL_TYPE_BIT(_POLL_TYPE_SIGNAL)
@@ -7804,6 +7853,9 @@ void k_poll_event_init(struct k_poll_event *event, uint32_t type,
  * @satisfies ZEP-SRS-33-1
  * @satisfies ZEP-SRS-33-3
  * @satisfies ZEP-SRS-33-4
+ * @satisfies ZEP-SRS-33-12
+ * @satisfies ZEP-SRS-33-13
+ * @satisfies ZEP-SRS-33-17
  */
 
 __syscall int k_poll(struct k_poll_event *events, int num_events,

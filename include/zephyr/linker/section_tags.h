@@ -94,7 +94,21 @@
 #endif /* CONFIG_LINKER_USE_BOOT_SECTION */
 
 #if defined(CONFIG_LINKER_USE_ONDEMAND_SECTION)
+/**
+ * @brief Place a function in the on-demand section.
+ *
+ * The code is loaded into physical memory on demand and may be evicted.
+ *
+ * @satisfies ZEP-SRS-36-15
+ */
 #define __ondemand_func	Z_GENERIC_DOT_SECTION(ONDEMAND_TEXT_SECTION_NAME)
+/**
+ * @brief Place read-only data in the on-demand section.
+ *
+ * The data is loaded into physical memory on demand and may be evicted.
+ *
+ * @satisfies ZEP-SRS-36-15
+ */
 #define __ondemand_rodata	Z_GENERIC_DOT_SECTION(ONDEMAND_RODATA_SECTION_NAME)
 #else
 #define __ondemand_func
