@@ -26,6 +26,9 @@ static struct k_work_q hub_work_q;
 static int hub_interrupt_in_cb(struct usb_device *const udev,
 			       struct uhc_transfer *const xfer);
 
+/* USB 2.0 7.1.7.5: reset recovery time TRSTRCY */
+#define HUB_PORT_RESET_RECOVERY_TIME	10
+
 /*
  * USB 2.0 11.23.1: the hub status change endpoint advertises the maximum
  * allowable interval, 255 ms at full speed. A high-speed interval is a power
@@ -697,6 +700,8 @@ static void hub_port_process(struct usbh_hub_data *const hub_data,
 				port_instance->state = PORT_STATE_DISABLED;
 				return;
 			}
+
+			k_sleep(K_MSEC(HUB_PORT_RESET_RECOVERY_TIME));
 
 			ret = enumerate_port_device(hub_data, port_instance, port_num,
 						    &port_sts);
