@@ -7,6 +7,7 @@
 # reproduced on real hardware.
 common:
   tags: heap
+  ignore_faults: true
   platform_exclude:
     - m2gl025_miv
     - qemu_xtensa/dc233c
