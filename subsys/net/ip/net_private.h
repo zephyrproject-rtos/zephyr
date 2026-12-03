@@ -448,6 +448,12 @@ void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated
  */
 void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
 					    bool deprecated);
+
+/* Time out an IPv6 prefix of the interface if it is there, the addresses with
+ * the prefix are left alone.
+ */
+void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr *prefix,
+				uint8_t len);
 #endif
 
 #if defined(CONFIG_NET_IPV6_PE)
