@@ -585,6 +585,12 @@ static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
 	}
 #endif
 
+#if defined(CONFIG_MSPI_NXP_SPIFI)
+	if ((uintptr_t)sub_system == MCUX_SPIFI_CLK) {
+		CLOCK_EnableClock(kCLOCK_Spifi);
+	}
+#endif
+
 	return 0;
 }
 
@@ -702,6 +708,12 @@ static int mcux_lpc_syscon_clock_control_off(const struct device *dev,
 		if (mcux_lpc_syscon_ctimer_gate((uint32_t)sub_system, &gate)) {
 			CLOCK_DisableClock(gate);
 		}
+	}
+#endif
+
+#if defined(CONFIG_MSPI_NXP_SPIFI)
+	if ((uintptr_t)sub_system == MCUX_SPIFI_CLK) {
+		CLOCK_DisableClock(kCLOCK_Spifi);
 	}
 #endif
 
@@ -1320,6 +1332,18 @@ static int mcux_lpc_syscon_clock_control_get_subsys_rate(const struct device *de
 		break;
 #endif
 
+#if defined(CONFIG_MSPI_NXP_SPIFI)
+	case MCUX_SPIFI_CLK:
+		/* MCXW returns the SPIFI source before the divider. */
+		*rate = CLOCK_GetSpifiClkFreq();
+		if (*rate == 0U) {
+			return -ENODEV;
+		}
+		*rate /= ((SYSCON->SPIFICLKDIV & SYSCON_SPIFICLKDIV_DIV_MASK) >>
+			  SYSCON_SPIFICLKDIV_DIV_SHIFT) + 1U;
+		break;
+#endif
+
 #if defined(CONFIG_EQDC_MCUX)
 	case MCUX_EQDC_CLK:
 	case MCUX_EQDC0_CLK:
@@ -1441,6 +1465,25 @@ static int SYSCON_SET_FUNC_ATTR mcux_lpc_syscon_clock_control_set_subsys_rate(
 		return 0;
 	case MCUX_USBPHY_REF_CLK:
 		return CLOCK_EnableUsbhs0PhyPllClock(kCLOCK_Usbphy480M, clock_rate) ? 0 : -EINVAL;
+#endif
+#if defined(CONFIG_MSPI_NXP_SPIFI)
+	case MCUX_SPIFI_CLK: {
+		if (clock_rate == 0U) {
+			return -EINVAL;
+		}
+		uint32_t source = CLOCK_GetSpifiClkFreq();
+		uint32_t divider;
+
+		if (source == 0U) {
+			return -ENODEV;
+		}
+		divider = source / clock_rate + (source % clock_rate != 0U);
+		if (divider > 256U) {
+			return -EINVAL;
+		}
+		CLOCK_SetClkDiv(kCLOCK_DivSpifiClk, divider, false);
+		return 0;
+	}
 #endif
 	case MCUX_FLEXSPI_CLK:
 #if defined(CONFIG_MEMC)
