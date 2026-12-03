@@ -201,5 +201,29 @@
 				status = "disabled";
 			};
 		};
+
+		i2c3: i2c@44002800 {
+			compatible = "st,stm32-i2c-v2";
+			reg = <0x44002800 DT_SIZE_K(1)>;
+			clock-frequency = <I2C_BITRATE_STANDARD>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&rcc STM32_CLOCK(APB3, 7)>;
+			interrupts = <87 0>, <88 0>;
+			interrupt-names = "event", "error";
+			status = "disabled";
+		};
+
+		i2c4: i2c@44002c00 {
+			compatible = "st,stm32-i2c-v2";
+			reg = <0x44002c00 DT_SIZE_K(1)>;
+			clock-frequency = <I2C_BITRATE_STANDARD>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&rcc STM32_CLOCK(APB3, 8)>;
+			interrupts = <128 0>, <129 0>;
+			interrupt-names = "event", "error";
+			status = "disabled";
+		};
 	};
 };
