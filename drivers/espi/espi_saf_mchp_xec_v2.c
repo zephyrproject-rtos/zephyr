@@ -96,6 +96,7 @@ struct espi_taf_xec_data {
 	uint32_t ecp_hwstatus;
 	uint32_t hwstatus;
 	sys_slist_t callbacks;
+	bool configured;
 };
 
 static void clear_ecp_mem(const struct device *dev)
@@ -830,6 +831,7 @@ static bool espi_taf_xec_v2_channel_ready(const struct device *dev)
 static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_saf_cfg *cfg)
 {
 	const struct espi_taf_xec_config *xcfg = dev->config;
+	struct espi_taf_xec_data *const xdat = dev->data;
 	mm_reg_t tb = xcfg->taf_base;
 	mm_reg_t tcommb = xcfg->taf_comm_base;
 	const struct espi_saf_hw_cfg *hwcfg = NULL;
@@ -855,6 +857,8 @@ static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_sa
 	if (espi_taf_xec_v2_channel_ready(dev) == true) {
 		return -EAGAIN;
 	}
+
+	xdat->configured = false;
 
 	ret = taf_qmspi_init(xcfg, cfg);
 	if (ret != 0) {
@@ -941,6 +945,8 @@ static int espi_taf_xec_v2_config(const struct device *dev, const struct espi_sa
 	LOG_DBG("%s TAF CommMode: %x", __func__, sys_read32(tcommb + XEC_TAFS_COMM_MODE_OFS));
 
 	taf_qmspi_ldma_cfg(dev);
+
+	xdat->configured = true;
 
 	return 0;
 }
@@ -1220,7 +1226,13 @@ static int espi_taf_xec_v2_manage_callback(const struct device *dev, struct espi
 static int espi_taf_xec_v2_activate(const struct device *dev)
 {
 	const struct espi_taf_xec_config *const xcfg = dev->config;
+	struct espi_taf_xec_data *const xdat = dev->data;
 	mm_reg_t tb = xcfg->taf_base;
+
+	if (!xdat->configured) {
+		LOG_ERR("TAF is not configured");
+		return -EINVAL;
+	}
 
 	/* clear any eSPI bus monitor or portal status */
 	sys_write32(XEC_TAFS_ECP_SR_MSK, tb + XEC_TAFS_ECP_SR_OFS);
