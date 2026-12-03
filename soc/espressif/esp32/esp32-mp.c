@@ -461,27 +461,34 @@ int IRAM_ATTR esp_appcpu_image_load(unsigned int hdr_offset, unsigned int *entry
 	return 0;
 }
 
+static bool appcpu_started;
+
 void esp_appcpu_image_stop(void)
 {
 	esp_cpu_stall(1);
+	appcpu_started = false;
 }
 
-void esp_appcpu_image_start(unsigned int hdr_offset)
+int esp_appcpu_image_start(unsigned int hdr_offset)
 {
-	static int started;
 	unsigned int entry_addr = 0;
+	int ret;
 
-	if (started) {
+	if (appcpu_started) {
 		printk("APPCPU already started.\r\n");
-		return;
+		return -EALREADY;
 	}
 
 	/* Input image meta header, output appcpu entry point */
-	if (esp_appcpu_image_load(hdr_offset, &entry_addr) != 0) {
-		return;
+	ret = esp_appcpu_image_load(hdr_offset, &entry_addr);
+	if (ret != 0) {
+		return ret;
 	}
 
 	esp_appcpu_start2((void *)entry_addr);
+	appcpu_started = true;
+
+	return 0;
 }
 
 int esp_appcpu_init(void)
@@ -489,7 +496,7 @@ int esp_appcpu_init(void)
 	/* Load APPCPU image using image header offset
 	 * (skipping the MCUBoot header)
 	 */
-	esp_appcpu_image_start(0x20);
+	(void)esp_appcpu_image_start(0x20);
 
 	return 0;
 }

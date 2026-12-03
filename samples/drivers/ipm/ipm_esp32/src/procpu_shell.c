@@ -6,6 +6,7 @@
 
 #if defined(CONFIG_IPM) || defined(CONFIG_MBOX)
 
+#include <errno.h>
 #include <stdlib.h>
 
 #include <zephyr/device.h>
@@ -16,18 +17,26 @@
 #define START_HELP ("<cmd>\n\nStart the APPCPU")
 #define STOP_HELP  ("<cmd>\n\nStop the APPCPU")
 
-void esp_appcpu_image_start(unsigned int hdr_offset);
+int esp_appcpu_image_start(unsigned int hdr_offset);
 void esp_appcpu_image_stop(void);
 
 static int cmd_appcpu_start(const struct shell *sh, size_t argc, char *argv[])
 {
+	int ret;
+
 	ARG_UNUSED(sh);
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
 	printk("start appcpu\n");
 
-	esp_appcpu_image_start(0x20);
+	ret = esp_appcpu_image_start(0x20);
+	if (ret != 0) {
+		if (ret != -EALREADY) {
+			printk("APPCPU not started: %d\n", ret);
+		}
+		return ret;
+	}
 
 	return 0;
 }
