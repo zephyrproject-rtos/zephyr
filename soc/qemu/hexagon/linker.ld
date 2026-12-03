@@ -41,6 +41,7 @@ ENTRY(__start)
 SECTIONS
 {
     #include <zephyr/linker/rel-sections.ld>
+    #include <zephyr/linker/llext-sections.ld>
 
     SECTION_PROLOGUE(.plt,,)
     {
