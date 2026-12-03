@@ -115,6 +115,8 @@ void k_mbox_init(struct k_mbox *mbox)
  *
  * @retval 0 Success.
  * @retval -1 Not matched.
+ *
+ * @satisfies ZEP-SRS-25-20
  */
 static int mbox_message_match(struct k_mbox_msg *tx_msg,
 			       struct k_mbox_msg *rx_msg)

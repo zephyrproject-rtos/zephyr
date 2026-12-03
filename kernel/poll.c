@@ -137,6 +137,17 @@ static int32_t poller_prio_cmp(struct z_poller *p1, struct z_poller *p2)
 	return z_sched_prio_cmp(t1, t2);
 }
 
+/**
+ * @brief Register a poll event on an object's poller list
+ *
+ * The event is inserted in poller priority order, appending behind equal
+ * priorities, so a pollable object delivers its event to the
+ * highest-priority poller and, among equal priorities, to the one that
+ * has waited longest.
+ *
+ * @satisfies ZEP-SRS-33-15
+ * @satisfies ZEP-SRS-33-16
+ */
 static inline void add_event(sys_dlist_t *events, struct k_poll_event *event,
 			     struct z_poller *poller)
 {

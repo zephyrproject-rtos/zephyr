@@ -103,6 +103,8 @@ extern "C" {
  * @retval 0 Success
  * @retval -ENOMEM Insufficient space in backing store to satisfy request.
  *         The region may be partially paged out.
+ *
+ * @satisfies ZEP-SRS-36-9
  */
 int k_mem_page_out(void *addr, size_t size);
 
@@ -118,6 +120,8 @@ int k_mem_page_out(void *addr, size_t size);
  *
  * @param addr Base page-aligned virtual address
  * @param size Page-aligned data region size
+ *
+ * @satisfies ZEP-SRS-36-10
  */
 void k_mem_page_in(void *addr, size_t size);
 
@@ -133,6 +137,8 @@ void k_mem_page_in(void *addr, size_t size);
  *
  * @param addr Base page-aligned virtual address
  * @param size Page-aligned data region size
+ *
+ * @satisfies ZEP-SRS-36-11
  */
 void k_mem_pin(void *addr, size_t size);
 
@@ -145,6 +151,8 @@ void k_mem_pin(void *addr, size_t size);
  *
  * @param addr Base page-aligned virtual address
  * @param size Page-aligned data region size
+ *
+ * @satisfies ZEP-SRS-36-12
  */
 void k_mem_unpin(void *addr, size_t size);
 
@@ -155,6 +163,8 @@ void k_mem_unpin(void *addr, size_t size);
  * as argument.
  *
  * @param[in,out] stats Paging statistics struct to be filled.
+ *
+ * @satisfies ZEP-SRS-36-13
  */
 __syscall void k_mem_paging_stats_get(struct k_mem_paging_stats_t *stats);
 
@@ -167,6 +177,8 @@ struct k_thread;
  *
  * @param[in] thread Thread
  * @param[in,out] stats Paging statistics struct to be filled.
+ *
+ * @satisfies ZEP-SRS-36-18
  */
 __syscall
 void k_mem_paging_thread_stats_get(struct k_thread *thread,
@@ -179,6 +191,8 @@ void k_mem_paging_thread_stats_get(struct k_thread *thread,
  * as argument.
  *
  * @param[in,out] hist Timing histogram struct to be filled.
+ *
+ * @satisfies ZEP-SRS-36-14
  */
 __syscall void k_mem_paging_histogram_eviction_get(
 	struct k_mem_paging_histogram_t *hist);
@@ -190,6 +204,8 @@ __syscall void k_mem_paging_histogram_eviction_get(
  * as argument.
  *
  * @param[in,out] hist Timing histogram struct to be filled.
+ *
+ * @satisfies ZEP-SRS-36-19
  */
 __syscall void k_mem_paging_histogram_backing_store_page_in_get(
 	struct k_mem_paging_histogram_t *hist);
@@ -201,6 +217,8 @@ __syscall void k_mem_paging_histogram_backing_store_page_in_get(
  * as argument.
  *
  * @param[in,out] hist Timing histogram struct to be filled.
+ *
+ * @satisfies ZEP-SRS-36-19
  */
 __syscall void k_mem_paging_histogram_backing_store_page_out_get(
 	struct k_mem_paging_histogram_t *hist);

@@ -188,6 +188,12 @@ size_t k_mem_free_get(void);
  * @return The mapped memory location, or NULL if insufficient virtual address
  *         space, insufficient physical memory to establish the mapping,
  *         or insufficient memory for paging structures.
+ *
+ * @satisfies ZEP-SRS-36-4
+ * @satisfies ZEP-SRS-36-5
+ * @satisfies ZEP-SRS-36-6
+ * @satisfies ZEP-SRS-36-7
+ * @satisfies ZEP-SRS-36-17
  */
 static inline void *k_mem_map(size_t size, uint32_t flags)
 {
@@ -254,6 +260,9 @@ static inline void *k_mem_map_unpaged(uintptr_t location, size_t size, uint32_t 
  *
  * @param addr Page-aligned memory region base virtual address
  * @param size Page-aligned memory region size
+ *
+ * @satisfies ZEP-SRS-36-3
+ * @satisfies ZEP-SRS-36-16
  */
 static inline void k_mem_unmap(void *addr, size_t size)
 {

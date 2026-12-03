@@ -95,6 +95,8 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf);
  * @satisfies ZEP-SRS-16-12
  * @satisfies ZEP-SRS-16-13
  * @satisfies ZEP-SRS-8-11
+ * @satisfies ZEP-SRS-8-32
+ * @satisfies ZEP-SRS-36-17
  */
 void z_fatal_error(unsigned int reason, const struct arch_esf *esf);
 
