@@ -401,6 +401,11 @@ static void thm_movs_handler(elf_word reloc_type, uint32_t loc,
 }
 
 #ifdef CONFIG_LLEXT_VENEERS
+static bool arm_needs_veneer(uint32_t type)
+{
+	return type == R_ARM_THM_CALL || type == R_ARM_THM_JUMP24;
+}
+
 /**
  * @brief ARM Thumb-2 veneer table initialization
  *
@@ -412,53 +417,8 @@ static void thm_movs_handler(elf_word reloc_type, uint32_t loc,
  */
 int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext)
 {
-	size_t n = 0;
-
-	for (int i = 0; i < ext->sect_cnt; i++) {
-		elf_shdr_t *shdr = &ext->sect_hdrs[i];
-
-		if (shdr->sh_type != SHT_REL) {
-			continue;
-		}
-		if (!(ext->sect_hdrs[shdr->sh_info].sh_flags & SHF_ALLOC)) {
-			continue;
-		}
-
-		for (int j = 0; j < (shdr->sh_size / shdr->sh_entsize); j++) {
-			elf_rel_t rel;
-			elf_sym_t sym;
-
-			if (llext_seek(ldr, shdr->sh_offset + j * shdr->sh_entsize) ||
-			    llext_read(ldr, &rel, sizeof(rel))) {
-				continue;
-			}
-
-			if (ELF32_R_TYPE(rel.r_info) != R_ARM_THM_CALL &&
-			    ELF32_R_TYPE(rel.r_info) != R_ARM_THM_JUMP24) {
-				continue;
-			}
-
-			if (llext_read_symbol(ldr, ext, (elf_rela_t *)&rel, &sym)) {
-				continue;
-			}
-
-			if (sym.st_shndx == SHN_UNDEF) {
-				n++;
-			}
-		}
-	}
-
-	if (n == 0) {
-		return 0;
-	}
-
-	ldr->sects[LLEXT_MEM_VENEER].sh_size = n * sizeof(struct arm_veneer_entry);
-	ldr->sects[LLEXT_MEM_VENEER].sh_addralign = 4;
-	ldr->sects[LLEXT_MEM_VENEER].sh_type = SHT_NOBITS;
-	ldr->sects[LLEXT_MEM_VENEER].sh_flags = SHF_ALLOC | SHF_EXECINSTR;
-
-	LOG_DBG("Veneer table: %zu slot(s)", n);
-	return 0;
+	return llext_reserve_veneers(ldr, ext, arm_needs_veneer, sizeof(struct arm_veneer_entry),
+				     sizeof(uint32_t));
 }
 #endif /* CONFIG_LLEXT_VENEERS */
 
