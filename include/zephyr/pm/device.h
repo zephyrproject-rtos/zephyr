@@ -503,7 +503,6 @@ const char *pm_device_state_str(enum pm_device_state state);
  * @retval -ENOTSUP Requested action is not supported from the device's
  *         current state.
  * @retval -EALREADY Device is already in the state implied by the requested action.
- * @retval -EBUSY Device is changing its state.
  * @retval -ENOSYS Device does not support PM.
  * @retval -EPERM Device has power state locked.
  *
