@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <stdlib.h>
 
 #include <zephyr/kernel.h>
@@ -116,6 +117,24 @@ void z_sched_wake_thread_locked(struct k_thread *thread)
 	z_sched_ready_locked(thread);
 }
 
+struct k_thread *z_unpend1_no_timeout(_wait_q_t *wait_q)
+{
+	struct k_thread *thread = _priq_wait_best(&wait_q->waitq);
+
+	__CPROVER_assert(cbmc_km.irq_locked, "a thread is unpended with the lock held");
+
+	if (thread != NULL) {
+		unpend_thread_no_timeout(thread);
+	}
+
+	return thread;
+}
+
+void z_ready_thread(struct k_thread *thread)
+{
+	z_sched_ready_locked(thread);
+}
+
 /* Every thread of the queue is unpended and readied; the values their waits return are kept. */
 int z_unpend_all(_wait_q_t *wait_q)
 {
@@ -179,11 +198,62 @@ bool z_thread_prio_set(struct k_thread *thread, int prio)
 	return false;
 }
 
+BUILD_ASSERT(IS_ENABLED(CONFIG_TIMEOUT_BACKEND_DLIST), "timeouts are modeled as list nodes");
+BUILD_ASSERT(!IS_ENABLED(CONFIG_SMP), "no timeout handler runs on another CPU");
+
+/* A timeout is active exactly if its node is linked; the model links it to itself. */
+void cbmc_timeout_set(struct _timeout *timeout, bool active)
+{
+	sys_dnode_init(&timeout->node);
+	if (active) {
+		timeout->node.next = &timeout->node;
+		timeout->node.prev = &timeout->node;
+	}
+	cbmc_km.timeout = timeout;
+}
+
+k_ticks_t z_add_timeout(struct _timeout *to, _timeout_func_t fn, k_timeout_t timeout)
+{
+	__CPROVER_assert(!K_TIMEOUT_EQ(timeout, K_FOREVER),
+			 "a timeout that never expires is not queued");
+
+	cbmc_timeout_set(to, true);
+	to->fn = fn;
+	cbmc_km.timeout_adds++;
+	cbmc_km.timeout_fn = fn;
+	cbmc_km.timeout_duration = timeout;
+
+	return nondet_ticks();
+}
+
+/*
+ * A timeout the model tracks is removed if it is active, and reported as
+ * inactive otherwise. The outcome for any other timeout is arbitrary.
+ */
 int z_try_abort_timeout(struct _timeout *to)
 {
-	ARG_UNUSED(to);
+	cbmc_km.timeout_aborts++;
+	cbmc_km.timeout_aborted = to;
 
-	return nondet_int();
+	if (to != cbmc_km.timeout) {
+		return nondet_int();
+	}
+	if (z_is_inactive_timeout(to)) {
+		return -EINVAL;
+	}
+	sys_dnode_init(&to->node);
+
+	return 0;
+}
+
+/* The uptime is an arbitrary tick count that a timeout can be added to. */
+int64_t z_impl_k_uptime_ticks(void)
+{
+	int64_t ticks = nondet_ticks();
+
+	__CPROVER_assume((ticks >= 0) && (ticks <= (INT64_MAX / 4)));
+
+	return ticks;
 }
 
 bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
