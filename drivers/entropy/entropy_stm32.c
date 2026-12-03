@@ -284,11 +284,13 @@ static void release_rng(void)
  * ignore the check on this series.
  */
 #if defined(PKA) && !defined(CONFIG_SOC_SERIES_STM32WB0X)
-#if defined(CONFIG_STM32_HAL2)
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	uint32_t pka_clock_enabled = LL_AHB5_GRP1_IsEnabledClock(LL_AHB5_GRP1_PERIPH_PKA);
+#elif defined(CONFIG_STM32_HAL2)
 	uint32_t pka_clock_enabled = HAL_RCC_PKA_IsEnabledClock();
 #else /* CONFIG_STM32_HAL2 */
 	uint32_t pka_clock_enabled = __HAL_RCC_PKA_IS_CLK_ENABLED();
-#endif /* CONFIG_STM32_HAL2 */
+#endif /* CONFIG_SOC_SERIES_STM32MP13X || CONFIG_STM32_HAL2 */
 
 	if (pka_clock_enabled && LL_PKA_IsEnabled(PKA)) {
 		/* PKA needs RNG clock, so exit here if in use */

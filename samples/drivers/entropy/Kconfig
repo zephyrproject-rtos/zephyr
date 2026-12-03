@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+source "Kconfig.zephyr"
+
+config SAMPLE_ENTROPY_CHECK_KB
+	int "Amount of entropy to analyze (KiB)"
+	default 64
+	range 1 4096
+	help
+	  Amount of entropy collected for the on-target statistical checks.
+
+config SAMPLE_ENTROPY_CHECK_DUMP
+	bool "Dump the collected entropy as hex"
+	help
+	  Print the collected entropy to the console as hexadecimal lines
+	  between "ENTROPY DUMP BEGIN" and "ENTROPY DUMP END" markers, for
+	  analysis with an external tool such as ent or the NIST statistical
+	  test suite. A large SAMPLE_ENTROPY_CHECK_KB takes a long time to
+	  print on a slow console.

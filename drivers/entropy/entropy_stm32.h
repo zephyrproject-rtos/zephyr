@@ -8,6 +8,81 @@
 #include <stm32_bitops.h>
 #include <stm32_ll_rng.h>
 
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+/* STM32MP13 provides no LL RNG or PKA headers. */
+static inline void LL_RNG_EnableIT(RNG_TypeDef *rng)
+{
+	SET_BIT(rng->CR, RNG_CR_IE);
+}
+
+static inline uint32_t LL_RNG_IsActiveFlag_SEIS(const RNG_TypeDef *rng)
+{
+	return (READ_BIT(rng->SR, RNG_SR_SEIS) == RNG_SR_SEIS) ? 1U : 0U;
+}
+
+static inline void LL_RNG_ClearFlag_SEIS(RNG_TypeDef *rng)
+{
+	WRITE_REG(rng->SR, ~RNG_SR_SEIS);
+}
+
+static inline uint32_t LL_RNG_IsActiveFlag_SECS(const RNG_TypeDef *rng)
+{
+	return (READ_BIT(rng->SR, RNG_SR_SECS) == RNG_SR_SECS) ? 1U : 0U;
+}
+
+static inline uint32_t LL_RNG_IsActiveFlag_DRDY(const RNG_TypeDef *rng)
+{
+	return (READ_BIT(rng->SR, RNG_SR_DRDY) == RNG_SR_DRDY) ? 1U : 0U;
+}
+
+static inline uint32_t LL_RNG_ReadRandData32(const RNG_TypeDef *rng)
+{
+	return READ_REG(rng->DR);
+}
+
+static inline void LL_RNG_Disable(RNG_TypeDef *rng)
+{
+	CLEAR_BIT(rng->CR, RNG_CR_RNGEN);
+}
+
+static inline void LL_RNG_Enable(RNG_TypeDef *rng)
+{
+	SET_BIT(rng->CR, RNG_CR_RNGEN);
+}
+
+static inline uint32_t LL_RNG_IsEnabled(const RNG_TypeDef *rng)
+{
+	return (READ_BIT(rng->CR, RNG_CR_RNGEN) == RNG_CR_RNGEN) ? 1U : 0U;
+}
+
+static inline uint32_t LL_RNG_IsActiveFlag_CECS(const RNG_TypeDef *rng)
+{
+	return (READ_BIT(rng->SR, RNG_SR_CECS) == RNG_SR_CECS) ? 1U : 0U;
+}
+
+static inline void LL_RNG_EnableCondReset(RNG_TypeDef *rng)
+{
+	SET_BIT(rng->CR, RNG_CR_CONDRST);
+}
+
+static inline void LL_RNG_DisableCondReset(RNG_TypeDef *rng)
+{
+	CLEAR_BIT(rng->CR, RNG_CR_CONDRST);
+}
+
+static inline uint32_t LL_RNG_IsEnabledCondReset(const RNG_TypeDef *rng)
+{
+	return (READ_BIT(rng->CR, RNG_CR_CONDRST) == RNG_CR_CONDRST) ? 1U : 0U;
+}
+
+#if defined(PKA)
+static inline uint32_t LL_PKA_IsEnabled(const PKA_TypeDef *pka)
+{
+	return (READ_BIT(pka->CR, PKA_CR_EN) == PKA_CR_EN) ? 1U : 0U;
+}
+#endif /* PKA */
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+
 /**
  * This driver supports two compatibles:
  *	- "st,stm32-rng" for TRNG with IRQ lines
