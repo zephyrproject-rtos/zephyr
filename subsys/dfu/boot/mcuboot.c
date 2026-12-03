@@ -458,6 +458,26 @@ bool boot_is_img_confirmed(void)
 	return state.image_ok == BOOT_FLAG_SET;
 }
 
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER_HOOKS)
+static sys_slist_t img_manager_hooks = SYS_SLIST_STATIC_INIT(&img_manager_hooks);
+
+void mcuboot_img_manager_hook_register(struct mcuboot_img_manager_hook *hook)
+{
+	sys_slist_append(&img_manager_hooks, &hook->node);
+}
+
+static void img_manager_hooks_boot_requested(uint8_t area_id, bool active, bool confirm)
+{
+	struct mcuboot_img_manager_hook *hook;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&img_manager_hooks, hook, node) {
+		if (hook->boot_requested != NULL) {
+			hook->boot_requested(area_id, active, confirm);
+		}
+	}
+}
+#endif /* CONFIG_MCUBOOT_IMG_MANAGER_HOOKS */
+
 int boot_set_next_slot(uint8_t area_id, bool active, bool confirm)
 {
 	const struct flash_area *fa;
@@ -472,6 +492,9 @@ int boot_set_next_slot(uint8_t area_id, bool active, bool confirm)
 
 	switch (rc) {
 	case 0:
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER_HOOKS)
+		img_manager_hooks_boot_requested(area_id, active, confirm);
+#endif
 		return 0;
 	case BOOT_EFLASH:
 		return -EIO;

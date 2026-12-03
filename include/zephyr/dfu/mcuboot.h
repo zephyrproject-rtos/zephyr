@@ -21,6 +21,7 @@
 #include <sys/types.h>
 
 #include <zephyr/types.h>
+#include <zephyr/sys/slist.h>
 
 /**
  * @brief MCUboot public API for MCUboot control of image boot process
@@ -311,6 +312,34 @@ ssize_t boot_get_trailer_status_offset(size_t area_size);
  * @retval -EINVAL on any other failure
  */
 int boot_set_next_slot(uint8_t area_id, bool active, bool confirm);
+
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER_HOOKS) || defined(__DOXYGEN__)
+/**
+ * @brief Boot request hook
+ *
+ * Registered with mcuboot_img_manager_hook_register().
+ */
+struct mcuboot_img_manager_hook {
+	/** @cond INTERNAL_HIDDEN */
+	sys_snode_t node;
+	/** @endcond */
+	/**
+	 * @brief Called after boot_set_next_slot() has selected a slot.
+	 *
+	 * @param area_id flash_area ID of the selected image bank
+	 * @param active true if the bank holds the running image
+	 * @param confirm true if the selection is permanent
+	 */
+	void (*boot_requested)(uint8_t area_id, bool active, bool confirm);
+};
+
+/**
+ * @brief Register a boot request hook
+ *
+ * @param hook hook to register, must stay valid while registered
+ */
+void mcuboot_img_manager_hook_register(struct mcuboot_img_manager_hook *hook);
+#endif
 
 #if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET) || defined(__DOXYGEN__)
 /**
