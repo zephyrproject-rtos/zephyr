@@ -146,9 +146,9 @@ manifest:
       path: modules/fs/fatfs
       groups:
         - fs
-    - name: hal_abov
-      url: https://github.com/abovsemiconductor/zephyr_hal.git
-      revision: main
+    - name: hal_abov32
+      url: https://github.com/abovsemiconductor/hal_abov32.git
+      revision: d514b846a91f85062d90a4af9085bf345c10bd35
       path: modules/hal/abov32
       groups:
         - hal
