@@ -12,15 +12,14 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
-/* The wiring the test runs on is the test-gpio-basic-api node the board
- * describes in its boards/<board>.overlay; see the binding in dts/bindings/
- * and README.rst.
+/* The wiring the test runs on is the one test-gpio-basic-api node the
+ * board describes in its boards/<board>.overlay or a scenario stacks on it;
+ * see the binding in dts/bindings/ and README.rst.
  */
 #define TEST_NODE DT_INST(0, test_gpio_basic_api)
 
-#if !DT_NODE_HAS_STATUS_OKAY(TEST_NODE)
-#error "No test-gpio-basic-api node: the board does not describe its GPIO loopback"
-#endif
+BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(test_gpio_basic_api) == 1,
+	     "The test needs exactly one test-gpio-basic-api node");
 
 #define DEV_OUT       DT_GPIO_CTLR(TEST_NODE, out_gpios)
 #define DEV_IN        DT_GPIO_CTLR(TEST_NODE, in_gpios)
