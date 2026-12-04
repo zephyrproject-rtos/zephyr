@@ -29,6 +29,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(modem_cellular, CONFIG_MODEM_LOG_LEVEL);
 
+#include <ctype.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -606,9 +607,19 @@ void modem_cellular_chat_on_imsi(struct modem_chat *chat, char **argv, uint16_t 
 				 void *user_data)
 {
 	struct modem_cellular_data *data = (struct modem_cellular_data *)user_data;
+	const char *c;
 
-	if (argc != 2) {
+	if ((argc != 2) || (argv[1][0] == '\0')) {
 		return;
+	}
+
+	/* The IMSI is answered without a prefix, so the match catches any line: skip the echo
+	 * of the command, which some modems send on a CMUX channel, or an error
+	 */
+	for (c = argv[1]; *c != '\0'; c++) {
+		if (!isdigit((unsigned char)*c)) {
+			return;
+		}
 	}
 
 	strncpy(data->imsi, argv[1], sizeof(data->imsi) - 1);
