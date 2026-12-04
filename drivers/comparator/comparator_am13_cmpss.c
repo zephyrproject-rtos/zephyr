@@ -213,9 +213,10 @@ static void comparator_am13_cmpss_configure(const struct device *dev)
 	cmpss_update16(dacctl, CMPSS_COMPDACCTL_RAMPSOURCE,
 		       FIELD_PREP(CMPSS_COMPDACCTL_RAMPSOURCE, config->sync_source));
 
-	sys_write16(config->dac_value, cmpss_dacvals(dev));
-
-	if (config->pin_source) {
+	/* a pin input does not use the DAC */
+	if (!config->pin_source) {
+		sys_write16(config->dac_value, cmpss_dacvals(dev));
+	} else {
 		compctl |= CMPSS_COMPCTL_SOURCE << shift;
 	}
 	if (config->invert) {

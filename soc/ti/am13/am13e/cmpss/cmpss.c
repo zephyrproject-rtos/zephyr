@@ -85,7 +85,19 @@ static int cmpss_module_init(const struct device *dev)
 	return pm_device_runtime_get(dev);
 }
 
+#define CMPSS_DAC_TERM(child) + DT_NODE_HAS_COMPAT(child, ti_am13_cmpss_dac)
+
+#define CMPSS_LOW_INTERNAL_TERM(child)                                                             \
+	+ COND_CODE_1(DT_NODE_HAS_COMPAT(child, ti_am13_cmpss_comparator),                         \
+		      ((DT_REG_ADDR(child) == 1) && (DT_ENUM_IDX(child, ti_negative_input) != 1)), \
+		      (0))
+
 #define CMPSS_MODULE_DEFINE(node)                                                                  \
+	BUILD_ASSERT((0 DT_FOREACH_CHILD_STATUS_OKAY(node, CMPSS_DAC_TERM)) == 0 ||                \
+			     (0 DT_FOREACH_CHILD_STATUS_OKAY(node, CMPSS_LOW_INTERNAL_TERM)) == 0, \
+		     "the low comparator needs ti,negative-input = \"pin\" if the CMPSS DAC is "   \
+		     "enabled");                                                                   \
+                                                                                                   \
 	static const struct cmpss_module_config cmpss_module_config_##node = {                     \
 		.base = DT_REG_ADDR(node),                                                         \
 		.reset = RESET_DT_SPEC_GET(node),                                                  \
