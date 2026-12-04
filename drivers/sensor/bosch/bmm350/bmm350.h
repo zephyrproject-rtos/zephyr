@@ -552,6 +552,20 @@ static inline int bmm350_bus_check(const struct device *dev)
 	return cfg->bus_io->check(&cfg->bus);
 }
 
+/**
+ * @brief Read one or more registers from the BMM350.
+ *
+ * BMM350 I2C/I3C register reads prepend 2 dummy bytes before the actual
+ * register data. Callers must size @p buf to at least (2 + N) bytes to
+ * read N register bytes; the first valid register byte is at buf[2].
+ *
+ * @param dev   BMM350 device instance.
+ * @param start Starting register address.
+ * @param buf   Destination buffer (must include space for 2 leading dummy bytes).
+ * @param size  Total number of bytes to read, including the 2 dummy bytes.
+ *
+ * @return 0 on success, negative errno on failure.
+ */
 static inline int bmm350_reg_read(const struct device *dev, uint8_t start, uint8_t *buf, int size)
 {
 	const struct bmm350_config *cfg = dev->config;

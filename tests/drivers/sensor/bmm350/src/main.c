@@ -124,10 +124,26 @@ ZTEST_F(bmm350, test_attr_sampling_frequency)
 ZTEST_F(bmm350, test_self_test)
 {
 	struct bmm350_self_test_result result = {0};
+	struct sensor_value odr = { .val1 = 100, .val2 = 0 };
+	uint8_t pmu_cmd[3] = {0};
+
+	/* Put sensor in normal mode so self-test must save and restore it. */
+	zassert_ok(sensor_attr_set(fixture->dev, SENSOR_CHAN_MAGN_XYZ,
+				   SENSOR_ATTR_SAMPLING_FREQUENCY, &odr));
+	zassert_ok(bmm350_reg_read(fixture->dev, BMM350_REG_PMU_CMD,
+				   pmu_cmd, sizeof(pmu_cmd)));
+	zassert_equal(pmu_cmd[2], BMM350_PMU_CMD_NM,
+		      "Expected normal mode before self-test (got 0x%02x)", pmu_cmd[2]);
 
 	zassert_ok(bmm350_self_test(fixture->dev, &result));
 	zassert_true(result.x_delta >= 260, "x_delta=%d too small", result.x_delta);
 	zassert_true(result.y_delta >= 260, "y_delta=%d too small", result.y_delta);
+
+	/* Verify normal mode was restored after self-test. */
+	zassert_ok(bmm350_reg_read(fixture->dev, BMM350_REG_PMU_CMD,
+				   pmu_cmd, sizeof(pmu_cmd)));
+	zassert_equal(pmu_cmd[2], BMM350_PMU_CMD_NM,
+		      "Normal mode was not restored after self-test (got 0x%02x)", pmu_cmd[2]);
 }
 
 static K_SEM_DEFINE(drdy_sem, 0, 1);
