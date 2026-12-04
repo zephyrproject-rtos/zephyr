@@ -8,3 +8,12 @@ config ALTERA_AGILEX_BRIDGE_FPGA
 	depends on ARM_SIP_SVC_SUBSYS
 	help
 	  Enable ALTERA FPGA driver.
+
+config ALTERA_AGILEX_BRIDGE_FPGA_BUF_POOL_SIZE
+	int "Number of fixed command and response buffers"
+	depends on ALTERA_AGILEX_BRIDGE_FPGA
+	default 2
+	range 1 16
+	help
+	  Number of statically allocated command and response buffers in the
+	  driver's memory slabs for asynchronous SiP SVC mailbox transactions.

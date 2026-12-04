@@ -15,10 +15,10 @@
 #define MBOX_CMD_HEADER_INDEX       0x00
 /* Mailbox command memory size */
 #define FPGA_MB_CMD_ADDR_MEM_SIZE   20
-/* Mailbox command response memory size */
-#define FPGA_MB_RESPONSE_MEM_SIZE   20
-/* Config status response length */
+/* Config status response length (in 32-bit words) */
 #define FPGA_CONFIG_STATUS_RESPONSE_LEN	   0x07
+/* Mailbox command response memory size (matches struct fpga_config_status) */
+#define FPGA_MB_RESPONSE_MEM_SIZE   (FPGA_CONFIG_STATUS_RESPONSE_LEN * sizeof(uint32_t))
 
 #define MBOX_CMD_CODE_OFFSET 0x00
 #define MBOX_CMD_ID_MASK     0x7FF
@@ -196,7 +196,9 @@ enum smc_request {
 /* SIP SVC response private data */
 struct sip_svc_private_data {
 	struct sip_svc_response response;
-	uint32_t *mbox_response_data;
+	uint32_t *cmd_addr;
+	uint32_t *resp_addr;
+	uint32_t mbox_response_data[FPGA_CONFIG_STATUS_RESPONSE_LEN];
 	uint32_t mbox_response_len;
 	struct k_sem smc_sem;
 	struct fpga_config_status config_status;
