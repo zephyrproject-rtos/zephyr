@@ -10,4 +10,7 @@ supported:
   - hwinfo
   - watchdog
   - rtc
+  - uart
+  - gpio
+  - i2c
 vendor: ti
