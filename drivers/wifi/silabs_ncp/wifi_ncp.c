@@ -23,6 +23,7 @@
 #include <zephyr/random/random.h>
 
 #include "wifi_ncp.h"
+#include "wifi_ncp_scan.h"
 #include "wifi_ncp_supp.h"
 
 LOG_MODULE_REGISTER(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
@@ -210,7 +211,9 @@ static const struct {
 	void (*fn)(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 		   const uint8_t *frame, size_t len);
 } wifi_ncp_rx_handlers[] = {
-	{ WIFI_NCP_IND_CARD_READY, wifi_ncp_card_ready },
+	{ WIFI_NCP_IND_CARD_READY,      wifi_ncp_card_ready },
+	{ WIFI_NCP_IND_ON_AIR_MGMT_PKT, wifi_ncp_scan_add },
+	{ WIFI_NCP_CMD_SCAN,            wifi_ncp_scan_done },
 };
 
 static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, size_t len)
@@ -600,6 +603,7 @@ static int wifi_ncp_nwp_init(const struct device *dev)
 			data->mac[1], data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
 	}
 	if (region_len == sizeof(region_code)) {
+		data->sta.region = region_code;
 		LOG_DBG("%s: region %u", dev->name, region_code);
 	}
 
@@ -625,6 +629,7 @@ static int wifi_ncp_init(const struct device *dev)
 	k_work_init(&data->mgmt_rx_work, wifi_ncp_mgmt_rx_work);
 	(void)k_mutex_init(&data->cmd.lock);
 	(void)k_sem_init(&data->cmd.done, 0, 1);
+	(void)k_mutex_init(&data->sta.lock);
 
 	if (!device_is_ready(cfg->parent)) {
 		LOG_ERR("%s: co-processor not ready", dev->name);
@@ -668,6 +673,9 @@ static const struct zep_wpa_supp_dev_ops wifi_ncp_supp_ops = {
 	.deinit = wifi_ncp_supp_deinit,
 	.get_capa = wifi_ncp_supp_get_capa,
 	.get_wiphy = wifi_ncp_supp_get_wiphy,
+	.scan2 = wifi_ncp_sta_scan,
+	.scan_abort = wifi_ncp_sta_scan_abort,
+	.get_scan_results2 = wifi_ncp_sta_get_scan_results,
 };
 
 static const struct wifi_mgmt_ops wifi_ncp_mgmt_ops = {

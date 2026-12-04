@@ -137,8 +137,42 @@ struct wifi_ncp_cmd {
 	size_t resp_size;
 };
 
-/* Channels of the 5 GHz band */
+/* Beacon or probe response kept from the last scan */
+struct wifi_ncp_scan_entry {
+	bool used;
+	uint8_t bssid[NET_ETH_ADDR_LEN];
+	uint8_t channel;
+	uint16_t beacon_int;
+	uint16_t caps;
+	uint16_t ie_len;
+	uint8_t ie[CONFIG_WIFI_SILABS_NCP_SCAN_IE_MAX];
+};
+
+/* Channels of the 5 GHz band the network processor may scan, in the order of
+ * its scan bitmap
+ */
 #define WIFI_NCP_5GHZ_CHANNELS 25
+
+/* Channels of a scan, one bit per channel: bit 0 for channel 1 of the 2.4 GHz
+ * band, bit n for the nth channel of wifi_ncp_5ghz_channels
+ */
+struct wifi_ncp_channels {
+	uint16_t band_2_4;
+	uint32_t band_5;
+};
+
+/* Station state driven by the supplicant */
+struct wifi_ncp_sta {
+	struct k_mutex lock;
+	bool scanning;
+	struct wifi_ncp_scan_entry scan[CONFIG_WIFI_SILABS_NCP_SCAN_RESULTS];
+	/* Results not kept during the current scan, the array being full */
+	unsigned int scan_dropped;
+	/* Regulatory region reported by the co-processor, enum wifi_ncp_region */
+	uint8_t region;
+	/* Scan result handed to the supplicant, built from one entry */
+	uint8_t scratch[sizeof(struct wpa_scan_res) + CONFIG_WIFI_SILABS_NCP_SCAN_IE_MAX] __aligned(4);
+};
 
 /* State shared with the Zephyr supplicant */
 struct wifi_ncp_supp {
@@ -172,6 +206,7 @@ struct wifi_ncp_data {
 	struct k_work mgmt_rx_work;
 	struct k_fifo mgmt_rx_pending;
 	struct wifi_ncp_cmd cmd;
+	struct wifi_ncp_sta sta;
 	struct wifi_ncp_supp supp;
 	struct wifi_ncp_data_rx_slot data_rx[CONFIG_WIFI_SILABS_NCP_DATA_RX_COUNT];
 	struct wifi_ncp_mgmt_rx_slot mgmt_rx[CONFIG_WIFI_SILABS_NCP_MGMT_RX_COUNT];
