@@ -171,6 +171,38 @@ Demonstrate the abort operation:
                         receive requesting abort and accept
                         stream released
 
+Board Audio Backend
+*******************
+
+The Bluetooth shell test application can optionally route an A2DP sink stream
+to board playback and an A2DP source stream from the board microphone. Enable
+``CONFIG_TEST_BT_SHELL_A2DP_AUDIO`` together with the audio capture and I2S
+playback configuration. The backend declares the SBC sampling frequencies and
+channel modes it supports, and the SBC endpoints registered with
+``a2dp register_ep`` advertise only those. ``a2dp configure`` and
+``a2dp reconfigure`` use the SBC configuration of the backend. The board audio
+backend accepts SBC at 48 kHz stereo only. Configure and establish the
+stream using the commands above, then start it. Sink streams play received
+media, while source streams send microphone audio automatically. In this
+configuration, ``a2dp send_media`` is disabled because it sends test data
+instead of captured audio.
+
+For the RT1170 EVKB, supply a BR/EDR-capable controller configuration and
+devicetree overlay:
+
+.. code-block:: console
+
+   CONF_FILE=$(printf '%s' \
+     'prj.conf;prj_br.conf;tmap-audio.conf;a2dp-audio.conf;' \
+     'tmap-audio-rt1170.conf')
+   west build -b mimxrt1170_evk@B/mimxrt1176/cm7 tests/bluetooth/shell -- \
+     -DCONF_FILE="$CONF_FILE" \
+     -DEXTRA_CONF_FILE=/path/to/controller.conf \
+     -DEXTRA_DTC_OVERLAY_FILE="tmap-audio-rt1170.overlay;/path/to/controller.overlay"
+
+The controller must support BR/EDR. With an LE-only controller, the ``br`` and
+``a2dp`` connection commands fail.
+
 Get Configuration and Reconfigure Operation
 ********************************************
 
