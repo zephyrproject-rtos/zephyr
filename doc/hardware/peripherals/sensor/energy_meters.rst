@@ -68,6 +68,10 @@ clear on read or from ADC samples, keeps the remainder below 1 mWh, so that no
 energy is lost between readings. :c:macro:`SENSOR_CHANNEL_IS_ENERGY` tells the
 energy channels apart.
 
+A driver that implements :ref:`sensor-fetch-and-get` returns energy in whole units in ``val1``
+of a :c:struct:`sensor_value`, which limits it to ``INT32_MAX`` mWh, about 2.1 MWh. The default
+decoder converts it to a :c:struct:`sensor_uint64_data` counter.
+
 Lines
 *****
 

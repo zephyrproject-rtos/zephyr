@@ -384,6 +384,7 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 		int count;
 		uint64_t timestamp_delta;
 		int64_t values[3];
+		uint64_t counter;
 		int8_t shift;
 	} accumulator_buffer;
 	int rc;
@@ -485,6 +486,21 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 					break;
 				}
 				default: {
+					if (SENSOR_CHANNEL_IS_ENERGY(ch.chan_type)) {
+						struct sensor_uint64_data *data =
+							(struct sensor_uint64_data *)decoded_buffer;
+
+						/* Keep the last reading of a counter */
+						accumulator_buffer.count++;
+						accumulator_buffer.base_timestamp_ns =
+							data->header.base_timestamp_ns;
+						accumulator_buffer.timestamp_delta =
+							data->readings[0].timestamp_delta;
+						accumulator_buffer.counter =
+							data->readings[0].value;
+						break;
+					}
+
 					struct sensor_q31_data *data =
 						(struct sensor_q31_data *)decoded_buffer;
 
@@ -554,6 +570,26 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 				break;
 			}
 			default: {
+				if (SENSOR_CHANNEL_IS_ENERGY(ch.chan_type)) {
+					struct sensor_uint64_data *data =
+						(struct sensor_uint64_data *)decoded_buffer;
+
+					data->header.base_timestamp_ns =
+						accumulator_buffer.base_timestamp_ns;
+					data->header.reading_count = 1;
+					data->readings[0].timestamp_delta =
+						(uint32_t)accumulator_buffer.timestamp_delta;
+					data->readings[0].value = accumulator_buffer.counter;
+
+					shell_print(ctx->sh,
+						    "channel type=%d(%s) index=%d num_samples=%d "
+						    "value=%" PRIsensor_uint64_data,
+						    ch.chan_type, sensor_channel_name[ch.chan_type],
+						    ch.chan_idx, accumulator_buffer.count,
+						    PRIsensor_uint64_data_arg(*data, 0));
+					break;
+				}
+
 				struct sensor_q31_data *data =
 					(struct sensor_q31_data *)decoded_buffer;
 
