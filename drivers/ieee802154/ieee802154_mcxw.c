@@ -104,6 +104,27 @@ static uint64_t waiting_ack_until_us;
  */
 static uint8_t phy_channel = DEFAULT_CHANNEL;
 
+/* CSL RX slots are requested by OpenThread from its own thread, while CCA and
+ * TX run from the radio workqueue. A CSL RX slot on another channel aborts the
+ * radio, so skip the slot while a CCA or a TX is in progress.
+ */
+static K_MUTEX_DEFINE(radio_op_lock);
+static bool radio_op_busy;
+
+static void radio_op_begin(void)
+{
+	k_mutex_lock(&radio_op_lock, K_FOREVER);
+	radio_op_busy = true;
+	k_mutex_unlock(&radio_op_lock);
+}
+
+static void radio_op_end(void)
+{
+	k_mutex_lock(&radio_op_lock, K_FOREVER);
+	radio_op_busy = false;
+	k_mutex_unlock(&radio_op_lock);
+}
+
 /* Private functions */
 static void rf_abort(void);
 static void rf_set_channel(uint8_t channel);
@@ -682,8 +703,8 @@ static void mcxw_tx_started(const struct device *dev, struct net_pkt *pkt, struc
 	}
 }
 
-static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struct net_pkt *pkt,
-		   struct net_buf *frag)
+static int mcxw_tx_internal(const struct device *dev, enum ieee802154_tx_mode mode,
+			    struct net_pkt *pkt, struct net_buf *frag)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
@@ -883,6 +904,18 @@ static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struc
 	default:
 		return -(mcxw_radio->tx_status);
 	}
+}
+
+static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struct net_pkt *pkt,
+		   struct net_buf *frag)
+{
+	int ret;
+
+	radio_op_begin();
+	ret = mcxw_tx_internal(dev, mode, pkt, frag);
+	radio_op_end();
+
+	return ret;
 }
 
 void mcxw_rx_thread(void *arg1, void *arg2, void *arg3)
@@ -1135,6 +1168,13 @@ static void mcxw_receive_at(uint8_t channel, uint32_t start, uint32_t duration)
 {
 	macToPlmeMessage_t msg;
 
+	k_mutex_lock(&radio_op_lock, K_FOREVER);
+	if (radio_op_busy) {
+		/* The parent retries on a next CSL slot */
+		k_mutex_unlock(&radio_op_lock);
+		return;
+	}
+
 	__ASSERT_NO_MSG(mcxw_ctx.state == RADIO_STATE_SLEEP);
 	mcxw_ctx.state = RADIO_STATE_RECEIVE;
 
@@ -1158,6 +1198,8 @@ static void mcxw_receive_at(uint8_t channel, uint32_t start, uint32_t duration)
 	msg.msgData.setTRxStateReq.startTime = start / IEEE802154_SYMBOL_TIME_US;
 
 	(void)MAC_PLME_SapHandler(&msg, ot_phy_ctx);
+
+	k_mutex_unlock(&radio_op_lock);
 }
 
 static void mcxw_enable_csl(uint16_t period)
@@ -1308,6 +1350,8 @@ static int mcxw_cca(const struct device *dev)
 
 	struct mcxw_context *mcxw_radio = dev->data;
 
+	radio_op_begin();
+
 	msg.msgType = gPlmeCcaReq_c;
 	msg.msgData.ccaReq.ccaType = gPhyCCAMode1_c;
 	msg.msgData.ccaReq.contCcaMode = gPhyContCcaDisabled;
@@ -1317,6 +1361,8 @@ static int mcxw_cca(const struct device *dev)
 	__ASSERT_NO_MSG(phy_status == gPhySuccess_c);
 
 	k_sem_take(&mcxw_radio->cca_wait, K_FOREVER);
+
+	radio_op_end();
 
 	return (mcxw_radio->tx_status > 0) ? -EBUSY : 0;
 }
@@ -1330,7 +1376,11 @@ static int mcxw_set_channel(const struct device *dev, uint16_t channel)
 
 	LOG_DBG("Set channel: %u -> %u", mcxw_radio->channel, channel);
 
-	if (channel == mcxw_radio->channel) {
+	/* After a CSL RX slot on another channel, the PHY may still be on the
+	 * CSL channel: only skip the change if the PHY is on the requested
+	 * channel too.
+	 */
+	if (channel == mcxw_radio->channel && channel == phy_channel) {
 		return 0;
 	}
 
