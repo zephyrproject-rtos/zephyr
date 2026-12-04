@@ -27,8 +27,11 @@ static struct audio_stream source;
 static bool ready;
 static K_MUTEX_DEFINE(audio_lock);
 
-#define SINK_CONTEXTS   (BT_AUDIO_CONTEXT_TYPE_MEDIA | BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL)
-#define SOURCE_CONTEXTS BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL
+#define SINK_CONTEXTS                                                                              \
+	(BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED | BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL |                \
+	 BT_AUDIO_CONTEXT_TYPE_MEDIA | BT_AUDIO_CONTEXT_TYPE_GAME |                                \
+	 BT_AUDIO_CONTEXT_TYPE_INSTRUCTIONAL)
+#define SOURCE_CONTEXTS SINK_CONTEXTS
 
 static const struct bt_audio_codec_cap sink_cap = BT_AUDIO_CODEC_CAP_LC3(
 	BT_AUDIO_CODEC_CAP_FREQ_16KHZ | BT_AUDIO_CODEC_CAP_FREQ_32KHZ |
