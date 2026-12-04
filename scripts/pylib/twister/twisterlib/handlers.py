@@ -502,6 +502,8 @@ class DeviceHandler(Handler):
 
         # Wait for serial connection
         while not ser.isOpen():
+            if halt_event.is_set():
+                return
             time.sleep(0.1)
 
         # Clear serial leftover.
@@ -511,7 +513,6 @@ class DeviceHandler(Handler):
             while ser.isOpen():
                 if halt_event.is_set():
                     logger.debug('halted')
-                    ser.close()
                     break
 
                 try:
@@ -550,8 +551,17 @@ class DeviceHandler(Handler):
                             harness.handle(sl)
 
                 if harness.status != TwisterStatus.NONE and not harness.capture_coverage:
-                    ser.close()
                     break
+
+    @staticmethod
+    def _stop_monitor(thread, ser, halt_event):
+        # Only handle() closes the serial port, and only once monitor_serial()
+        # stopped reading it. Closing it under a readline() waiting for the
+        # rest of a line would not wake that readline() up: cancel it.
+        halt_event.set()
+        if ser.isOpen():
+            ser.cancel_read()
+        thread.join(5)
 
     def _create_device_args(self, hardware):
         """Arguments with the build directory and the board id, as given to the scripts."""
@@ -932,24 +942,18 @@ class DeviceHandler(Handler):
 
             except serial.SerialException as e:
                 self._handle_serial_exception(e, serial_pty, ser_pty_process)
+                self._stop_monitor(t, ser, halt_monitor_evt)
                 return
 
         if failure_type != Handler.FailureType.FLASH:
             # Always wait at most the test timeout here after flashing.
             t.join(self.get_test_timeout())
-        else:
-            # When the flash error is due exceptions,
-            # twister tell the monitor serial thread
-            # to close the serial. But it is necessary
-            # for this thread being run first and close
-            # have the change to close the serial.
-            t.join(0.1)
+            if t.is_alive():
+                logger.debug(
+                    f"Timed out while monitoring serial output on {self.instance.platform.name}"
+                )
 
-        if t.is_alive():
-            logger.debug(
-                f"Timed out while monitoring serial output on {self.instance.platform.name}"
-            )
-
+        self._stop_monitor(t, ser, halt_monitor_evt)
         if ser.isOpen():
             ser.close()
 
