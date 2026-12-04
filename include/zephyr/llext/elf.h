@@ -65,6 +65,44 @@ typedef uint64_t elf64_xword;
  */
 #define EI_NIDENT 16
 
+/** Index of the ELF class byte in e_ident */
+#define EI_CLASS 4
+/** Index of the ELF data-encoding byte in e_ident */
+#define EI_DATA  5
+
+/** Invalid ELF class */
+#define ELFCLASSNONE 0
+/** 32-bit ELF */
+#define ELFCLASS32   1
+/** 64-bit ELF */
+#define ELFCLASS64   2
+
+/** Invalid data encoding */
+#define ELFDATANONE 0
+/** Little-endian ELF */
+#define ELFDATA2LSB 1
+/** Big-endian ELF */
+#define ELFDATA2MSB 2
+
+/** No machine */
+#define EM_NONE 0
+/** Intel 80386 */
+#define EM_386  3
+/** ARM 32-bit */
+#define EM_ARM  40
+/** AMD x86-64 */
+#define EM_X86_64 62
+/** AArch64 */
+#define EM_AARCH64 183
+/** ARC Cores ARCv2 */
+#define EM_ARC_COMPACT2 195
+/** RISC-V */
+#define EM_RISCV 243
+/** Synopsys ARCv3 64-bit (HS6x) */
+#define EM_ARC_COMPACT3_64 253
+/** Synopsys ARCv3 32-bit (HS5x) */
+#define EM_ARC_COMPACT3 255
+
 /**
  * @brief ELF Header(32-bit)
  */
@@ -434,6 +472,10 @@ struct elf64_phdr {
  * @brief Program segment type
  */
 #define PT_LOAD 1
+
+#define PF_X 0x1 /**< Segment is executable */
+#define PF_W 0x2 /**< Segment is writable */
+#define PF_R 0x4 /**< Segment is readable */
 
 /**
  * @brief Dynamic section entry(32-bit)

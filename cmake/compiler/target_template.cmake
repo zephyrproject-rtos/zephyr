@@ -109,3 +109,7 @@ if(NOT COMMAND compiler_set_linker_properties)
   endfunction()
 
 endif()
+
+if(CONFIG_LLEXT_BUILD_PIC AND NOT "-fPIC" IN_LIST LLEXT_APPEND_FLAGS)
+  list(APPEND LLEXT_APPEND_FLAGS -fPIC)
+endif()
