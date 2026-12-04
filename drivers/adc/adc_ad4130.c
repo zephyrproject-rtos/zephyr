@@ -982,7 +982,7 @@ static int adc_ad4130_read(const struct device *dev, const struct adc_sequence *
 
 	status = adc_ad4130_start_read(dev, sequence, false);
 
-	while (status == 0 && k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0) {
+	while (k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0 && status == 0) {
 		status = adc_ad4130_perform_read(dev);
 	}
 
