@@ -304,9 +304,59 @@ static int i2c_rza2m_riic_clear_flags(const struct device *dev, uint32_t flags)
 	return 0;
 }
 
+/* Internal reset (RIICnCR1.ICE = 1, IICRST = 1): clears RIICnSR1, RIICnSR2 (NACKF included), MST,
+ * TRS and the bit counter and releases SCL and SDA, but keeps the bit rate, mode and interrupt
+ * settings (HWUM 23.3.1, IICRST bit; Table 23.24). IICRST is then cleared again (23.13.3). CR1 is
+ * written by read-modify-write: SOWP reads as 1, so SCLO and SDAO are not changed (Table 23.5).
+ * Each write is read back before the next step (23.4, caution 1).
+ *
+ * IICRST = 1 is an internal reset only while ICE = 1; with ICE = 0 it is an RIIC reset that also
+ * clears the bit rate and mode registers (Table 23.6). configure() sets ICE and nothing clears it
+ * afterwards, so ICE = 0 here means that the RIIC was never configured.
+ */
+static int i2c_rza2m_riic_internal_reset(const struct device *dev)
+{
+	bool set_ok;
+	bool clear_ok;
+
+	if ((i2c_rza2m_riic_read(dev, RIIC_CR1) & RIIC_CR1_ICE) == 0U) {
+		LOG_ERR("Internal reset skipped: ICE = 0, RIIC not configured (CR1 0x%02x)",
+			i2c_rza2m_riic_read(dev, RIIC_CR1));
+		return -EIO;
+	}
+
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, 0, RIIC_CR1_IICRST);
+	set_ok = WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_CR1) & RIIC_CR1_IICRST) != 0U),
+			  RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1));
+
+	/* Cleared even if the set was not confirmed, so the RIIC is not left in reset */
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, RIIC_CR1_IICRST, 0);
+	clear_ok = WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_CR1) & RIIC_CR1_IICRST) == 0U),
+			    RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1));
+
+	if (!set_ok) {
+		LOG_ERR("Internal reset: IICRST = 1 not confirmed (CR1 0x%02x)",
+			i2c_rza2m_riic_read(dev, RIIC_CR1));
+	}
+	if (!clear_ok) {
+		LOG_ERR("Internal reset: IICRST = 0 not confirmed (CR1 0x%02x)",
+			i2c_rza2m_riic_read(dev, RIIC_CR1));
+	}
+	if (!set_ok || !clear_ok) {
+		return -EIO;
+	}
+
+	/* The bus state after the recovery: BBSY and MST in CR2, NACKF and STOP in SR2 */
+	LOG_DBG("Internal reset done (CR2 0x%02x, SR2 0x%02x)", i2c_rza2m_riic_read(dev, RIIC_CR2),
+		i2c_rza2m_riic_read(dev, RIIC_SR2));
+
+	return 0;
+}
+
 /* Issue a stop condition, steps [7] to [9] of HWUM Figures 23.6, 23.10 and 23.14: STOP = 0,
  * SP = 1, wait for STOP = 1, then NACKF = 0 and STOP = 0. NACKF is cleared only after STOP
- * (23.5.3 step (7), caution).
+ * (23.5.3 step (7), caution). If STOP does not come, NACKF is not cleared and an internal reset
+ * clears it instead.
  *
  * @p dummy_read is the "NACKF = 0? No" branch of a controller read: after a NACK of the address
  * the RIIC is in receive mode with RDRF = 1, and it issues the stop only once RIICnDRR is read
@@ -315,7 +365,6 @@ static int i2c_rza2m_riic_clear_flags(const struct device *dev, uint32_t flags)
 static int i2c_rza2m_riic_issue_stop(const struct device *dev, bool dummy_read)
 {
 	int ret;
-	int clear_ret;
 
 	ret = i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_STOP);
 	if (ret != 0) {
@@ -329,15 +378,17 @@ static int i2c_rza2m_riic_issue_stop(const struct device *dev, bool dummy_read)
 	}
 
 	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE, false);
-
-	clear_ret =
-		i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START | RIIC_SR2_NACKF | RIIC_SR2_STOP);
 	if (ret != 0) {
-		/* The wait has already logged the timeout */
+		/* STOP is not confirmed, so NACKF must stay 1: clearing it would resume the
+		 * suspended transfer (HWUM 23.5.3 step (7), caution; 23.10.2). The internal reset
+		 * clears NACKF with the rest of RIICnSR2 and releases the bus, so the next transfer
+		 * starts from a known state (23.13.3).
+		 */
+		(void)i2c_rza2m_riic_internal_reset(dev);
 		return -EIO;
 	}
 
-	return clear_ret;
+	return i2c_rza2m_riic_clear_flags(dev, RIIC_SR2_START | RIIC_SR2_NACKF | RIIC_SR2_STOP);
 }
 
 /* Issue a RESTART and wait until it is on the bus, as the HWUM 23.12.2 caution asks: clear START,
