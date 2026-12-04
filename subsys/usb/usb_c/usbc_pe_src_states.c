@@ -24,6 +24,18 @@ LOG_MODULE_DECLARE(usbc_stack, CONFIG_USBC_STACK_LOG_LEVEL);
 #include "usbc_stack.h"
 
 /**
+ * @brief Initialize the Source timers
+ */
+void pe_src_init_timers(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	usbc_timer_init(&pe->pd_t_typec_send_source_cap, PD_T_TYPEC_SEND_SOURCE_CAP_MIN_MS);
+	usbc_timer_init(&pe->pd_t_ps_hard_reset, PD_T_PS_HARD_RESET_MAX_MS);
+}
+
+/**
  * @brief Initialize the Source Policy Engine layer
  */
 void pe_src_init(const struct device *dev)
@@ -38,9 +50,7 @@ void pe_src_init(const struct device *dev)
 	/* Reject Sink Request by default */
 	pe->snk_request_reply = SNK_REQUEST_REJECT;
 
-	/* Initialize timers */
-	usbc_timer_init(&pe->pd_t_typec_send_source_cap, PD_T_TYPEC_SEND_SOURCE_CAP_MIN_MS);
-	usbc_timer_init(&pe->pd_t_ps_hard_reset, PD_T_PS_HARD_RESET_MAX_MS);
+	pe_src_init_timers(dev);
 
 	/* Goto startup state */
 	pe_set_state(dev, PE_SRC_STARTUP);
@@ -53,6 +63,11 @@ bool source_dpm_requests(const struct device *dev)
 {
 	struct usbc_port_data *data = dev->data;
 	struct policy_engine *pe = data->pe;
+
+	/* Requests common to both power roles, as sink_dpm_requests() does */
+	if (common_dpm_requests(dev)) {
+		return true;
+	}
 
 	if (pe->dpm_request == REQUEST_GET_SNK_CAPS) {
 		atomic_set_bit(pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
@@ -460,6 +475,11 @@ enum smf_state_result pe_src_ready_run(void *obj)
 			case PD_CTRL_DR_SWAP:
 				pe_set_state(dev, PE_DRS_EVALUATE_SWAP);
 				break;
+#ifdef CONFIG_USBC_CSM_DRP
+			case PD_CTRL_PR_SWAP:
+				pe_set_state(dev, PE_PRS_SRC_SNK_EVALUATE_SWAP);
+				break;
+#endif /* CONFIG_USBC_CSM_DRP */
 			/*
 			 * USB PD 3.0 6.8.1:
 			 * Receiving an unexpected message shall be responded
