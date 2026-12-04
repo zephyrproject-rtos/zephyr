@@ -564,9 +564,10 @@ static int bridge_iface_stop(const struct device *dev)
  * the bridge interface before it is flooded to the member ports.
  *
  * A bridge interface can own an IP address and therefore originate traffic of
- * its own. For IPv6 the neighbor is resolved in net_ipv6_prepare_for_send() on
- * the interface the packet is sent on, so the destination link address is
- * already known by the time it reaches this layer. IPv4 is different: its
+ * its own. For IPv6 unicast the neighbor is resolved in
+ * net_ipv6_prepare_for_send() on the interface the packet is sent on, so the
+ * destination link address is already known by the time it reaches this layer.
+ * IPv6 multicast is left unresolved there and is mapped here. IPv4 is different: its
  * destination link address is normally resolved later, in the Ethernet L2 send
  * routine. But the bridge forwards packets to its member ports with the family
  * reset to AF_UNSPEC (so the already-built header of *forwarded* frames is not
@@ -584,6 +585,24 @@ static int bridge_iface_stop(const struct device *dev)
  */
 static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct net_pkt *pkt)
 {
+#if defined(CONFIG_NET_IPV6)
+	/* The ports no longer see the IPv6 family, so they would send a
+	 * multicast destination to the broadcast address: map it here.
+	 */
+	if (!net_pkt_is_l2_bridged(pkt) &&
+	    net_pkt_ll_proto_type(pkt) == NET_ETH_PTYPE_IPV6 &&
+	    net_pkt_lladdr_dst(pkt)->len == 0 &&
+	    net_ipv6_is_addr_mcast_raw(NET_IPV6_HDR(pkt)->dst)) {
+		struct net_eth_addr mac;
+
+		net_eth_ipv6_mcast_to_mac_addr((struct net_in6_addr *)NET_IPV6_HDR(pkt)->dst,
+					       &mac);
+		(void)net_linkaddr_create(net_pkt_lladdr_dst(pkt), mac.addr, sizeof(mac.addr),
+					  NET_LINK_ETHERNET);
+		return pkt;
+	}
+#endif /* CONFIG_NET_IPV6 */
+
 #if defined(CONFIG_NET_IPV4) && defined(CONFIG_NET_ARP)
 	struct net_pkt *arp_pkt = NULL;
 	int ret;
@@ -670,7 +689,7 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 
 	ctx = dev->data;
 
-	/* Resolve the destination link address of locally originated IPv4
+	/* Resolve the destination link address of locally originated
 	 * traffic before flooding, otherwise the Ethernet layer defaults it to
 	 * broadcast (see bridge_resolve_local_dst).
 	 */
