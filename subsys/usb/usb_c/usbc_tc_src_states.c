@@ -217,7 +217,9 @@ enum smf_state_result tc_attach_wait_src_run(void *obj)
 	if (usbc_vbus_check_level(vbus, TC_VBUS_SAFE0V)) {
 		if (new_cc_state == TC_CC_UFP_ATTACHED) {
 #ifdef CONFIG_USBC_CSM_DRP_TRY_SNK
-			tc_set_state(dev, TC_TRY_SNK_STATE);
+			/* Only a port that can be a Sink has the Sink role to try */
+			tc_set_state(dev,
+				     tc_is_drp(dev) ? TC_TRY_SNK_STATE : TC_ATTACHED_SRC_STATE);
 #else
 			tc_set_state(dev, TC_ATTACHED_SRC_STATE);
 #endif

@@ -183,23 +183,29 @@ static int tc_init(const struct device *dev)
 	}
 
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SOURCE
-	/* Stop sourcing VBUS by policy callback and/or TCPC */
-	ret = usbc_policy_src_en(dev, tcpc, false);
-	if (ret != 0) {
-		LOG_ERR("Couldn't disable vbus sourcing: %d", ret);
-		return ret;
-	}
+	/*
+	 * A sink-only port in a DRP build has no sourcing to stop, and may have
+	 * no source path or VCONN control at all.
+	 */
+	if (!IS_ENABLED(CONFIG_USBC_CSM_DRP) || tc_role_cap(dev) != TC_ROLE_CAP_SINK) {
+		/* Stop sourcing VBUS by policy callback and/or TCPC */
+		ret = usbc_policy_src_en(dev, tcpc, false);
+		if (ret != 0) {
+			LOG_ERR("Couldn't disable vbus sourcing: %d", ret);
+			return ret;
+		}
 
-	/* Disable VBUS sourcing by the PPC */
-	if (data->ppc != NULL) {
-		ppc_set_src_ctrl(data->ppc, false);
-	}
+		/* Disable VBUS sourcing by the PPC */
+		if (data->ppc != NULL) {
+			ppc_set_src_ctrl(data->ppc, false);
+		}
 
-	/* Stop sourcing VCONN */
-	ret = tcpc_set_vconn(tcpc, false);
-	if (ret != 0 && ret != -ENOTSUP) {
-		LOG_ERR("Couldn't disable vconn: %d", ret);
-		return ret;
+		/* Stop sourcing VCONN */
+		ret = tcpc_set_vconn(tcpc, false);
+		if (ret != 0 && ret != -ENOTSUP) {
+			LOG_ERR("Couldn't disable vconn: %d", ret);
+			return ret;
+		}
 	}
 #endif
 
@@ -208,10 +214,13 @@ static int tc_init(const struct device *dev)
 	/* Check if dead battery support is enabled */
 	bool dead_battery = false;
 
-	ret = tcpc_dead_battery_enabled(tcpc, &dead_battery);
-	if (ret != 0 && ret != -ENOSYS) {
-		LOG_ERR("Couldn't get the dead battery configuration: %d", ret);
-		return ret;
+	/* A source-only port in a DRP build is never powered as a Sink */
+	if (!IS_ENABLED(CONFIG_USBC_CSM_DRP) || tc_role_cap(dev) != TC_ROLE_CAP_SOURCE) {
+		ret = tcpc_dead_battery_enabled(tcpc, &dead_battery);
+		if (ret != 0 && ret != -ENOSYS) {
+			LOG_ERR("Couldn't get the dead battery configuration: %d", ret);
+			return ret;
+		}
 	}
 
 	if (dead_battery) {
