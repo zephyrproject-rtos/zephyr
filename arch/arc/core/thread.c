@@ -358,10 +358,11 @@ void arc_vpx_unlock(void)
 	unsigned int id;
 
 	key = k_spin_lock(&lock);
+
+	id = _current_cpu->id;
 #if (CONFIG_MP_MAX_NUM_CPUS > 1) && defined(CONFIG_SCHED_CPU_MASK)
 	__ASSERT(!arch_is_in_isr() && (_current->base.cpu_mask == BIT(id)), "");
 #endif
-	id = _current_cpu->id;
 	k_spin_unlock(&lock, key);
 
 	/*
