@@ -305,13 +305,13 @@ static int wdt_npcx_disable(const struct device *dev)
 	const struct wdt_npcx_config *const config = dev->config;
 	struct wdt_npcx_data *const data = dev->data;
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
-	uint16_t min_wnd_t;
+	uint32_t min_wnd_t;
 
 	/*
 	 * Ensure we have waited at least 3 watchdog ticks before
 	 * stopping watchdog
 	 */
-	min_wnd_t = DIV_ROUND_UP(3 * NPCX_WDT_CLK, 32 * (1 << inst->WDCP));
+	min_wnd_t = DIV_ROUND_UP(3U * MSEC_PER_SEC * (1U << inst->WDCP), NPCX_WDT_CLK / 32U);
 	while (k_uptime_get() - data->last_watchdog_touch < min_wnd_t) {
 		continue;
 	}
