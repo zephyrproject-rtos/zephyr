@@ -30,6 +30,7 @@ tests:
       - CONFIG_RTIO_SUBMIT_SEM=n
     arch_exclude:
       - posix
+    ignore_faults: true
     tags:
       - rtio
       - userspace
@@ -42,6 +43,7 @@ tests:
       - CONFIG_RTIO_SUBMIT_SEM=y
     arch_exclude:
       - posix
+    ignore_faults: true
     tags:
       - rtio
       - userspace

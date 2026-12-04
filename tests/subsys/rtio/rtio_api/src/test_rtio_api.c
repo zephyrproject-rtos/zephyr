@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <zephyr/ztest.h>
+#include <zephyr/ztest_error_hook.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/kobject.h>
@@ -1984,6 +1985,89 @@ ZTEST_USER(rtio_api, test_rtio_copy_in_rollback_user)
 		zassert_equal(1, rtio_cqe_copy_out(r, &cqe, 1, K_FOREVER),
 			      "Expected every copied sqe to complete");
 	}
+}
+
+#ifdef CONFIG_USERSPACE
+RTIO_DEFINE(r_vrfy_reject, SQE_POOL_SIZE, CQE_POOL_SIZE);
+
+#define VRFY_REJECT_STACK_SIZE (1024 + CONFIG_TEST_EXTRA_STACK_SIZE)
+static K_THREAD_STACK_DEFINE(vrfy_reject_stack, VRFY_REJECT_STACK_SIZE);
+static struct k_thread vrfy_reject_thread;
+
+static void vrfy_reject_entry(void *p1, void *p2, void *p3)
+{
+	struct rtio *r = p1;
+	int not_an_iodev;
+	struct rtio_sqe sqes[2];
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	rtio_sqe_prep_nop(&sqes[0], (struct rtio_iodev *)&iodev_test_simple, &not_an_iodev);
+	if (rtio_sqe_copy_in(r, sqes, 1) != 0) {
+		return;
+	}
+
+	/* Only the second entry is bad, so the first is already in the pool when
+	 * the verifier rejects the batch.
+	 */
+	rtio_sqe_prep_nop(&sqes[1], (struct rtio_iodev *)&not_an_iodev, NULL);
+
+	ztest_set_fault_valid(true);
+	(void)rtio_sqe_copy_in(r, sqes, ARRAY_SIZE(sqes));
+	ztest_set_fault_valid(false);
+}
+#endif /* CONFIG_USERSPACE */
+
+/**
+ * @brief The syscall copy gives back a batch the verifier rejects
+ *
+ * A user thread queues one good submission and then copies in a batch whose
+ * second entry names something that is not an iodev. The call must oops, give
+ * back both entries it took and leave the earlier submission queued.
+ */
+ZTEST(rtio_api, test_rtio_copy_in_vrfy_reject)
+{
+#ifdef CONFIG_USERSPACE
+	struct rtio *r = &r_vrfy_reject;
+	struct rtio_sqe *sqes[SQE_POOL_SIZE - 1];
+	struct rtio_cqe cqe;
+	size_t queued_userdata = 0;
+	k_tid_t tid;
+
+	tid = k_thread_create(&vrfy_reject_thread, vrfy_reject_stack,
+			      K_THREAD_STACK_SIZEOF(vrfy_reject_stack), vrfy_reject_entry, r, NULL,
+			      NULL, K_PRIO_PREEMPT(0), K_USER, K_FOREVER);
+	zassert_ok(k_mem_domain_add_thread(&rtio_domain, tid));
+	rtio_access_grant(r, tid);
+	k_object_access_grant(&iodev_test_simple, tid);
+	k_thread_start(tid);
+	zassert_ok(k_thread_join(tid, K_FOREVER));
+
+	/* The rejected batch gave back both of its entries and the good one is
+	 * still queued, so exactly one entry is missing from the pool.
+	 */
+	zassert_ok(rtio_sqe_acquire_array(r, ARRAY_SIZE(sqes), sqes),
+		   "Expected the rejected batch to have returned its entries");
+	zassert_is_null(rtio_sqe_acquire(r), "Expected the earlier submission to stay queued");
+
+	for (size_t i = 0; i < ARRAY_SIZE(sqes); i++) {
+		rtio_sqe_prep_nop(sqes[i], NULL, NULL);
+	}
+
+	zassert_ok(rtio_submit(r, SQE_POOL_SIZE));
+
+	for (size_t i = 0; i < SQE_POOL_SIZE; i++) {
+		zassert_equal(1, rtio_cqe_copy_out(r, &cqe, 1, K_FOREVER));
+		if (cqe.userdata != NULL) {
+			queued_userdata++;
+		}
+	}
+
+	zassert_equal(1, queued_userdata, "Expected the earlier submission to complete");
+#else
+	ztest_test_skip();
+#endif /* CONFIG_USERSPACE */
 }
 
 RTIO_DEFINE(r_cqe_callback, SQE_POOL_SIZE, CQE_POOL_SIZE);
