@@ -128,9 +128,14 @@ static bool try_change_dialing_call_to_alerting(struct tbs_inst *inst);
 
 #define BEARER_PROVIDER_NAME_MAX_SIZE CONFIG_BT_TBS_MAX_PROVIDER_NAME_LENGTH
 
+/* Size of an entry in the Bearer List Current Calls characteristic value */
+#define CURRENT_CALL_ITEM_SIZE(_uri_len)                                                           \
+	(1U /* length */ + 1U /* call index */ + 1U /* call state */ + 1U /* flags */ + (_uri_len))
+
 /* GTBS contains a union of all calls from all TBS bearers plus its own calls */
 #define BEARER_LIST_CURRENT_CALLS_MAX_SIZE                                                         \
-	((CONFIG_BT_TBS_MAX_CALLS * sizeof(struct bt_tbs_current_call_item)) * TOTAL_BEARERS)
+	((CONFIG_BT_TBS_MAX_CALLS * CURRENT_CALL_ITEM_SIZE(CONFIG_BT_TBS_MAX_URI_LENGTH)) *        \
+	 TOTAL_BEARERS)
 
 /* GTBS contains a union of all URI supported lists from all TBS bearers plus its own list */
 #define BEARER_URI_SCHEMES_SUPPORTS_LIST_MAX_SIZE                                                  \
@@ -138,17 +143,18 @@ static bool try_change_dialing_call_to_alerting(struct tbs_inst *inst);
 
 #define CALL_FRIENDLY_NAME_MAX_SIZE (1U /* index */ + CONFIG_BT_TBS_MAX_FRIENDLY_NAME_LENGTH)
 
-/* Define the buffer size based on the maximum possible characteristic value. Any other
- * characteristic besides these 4 are either constant size, or a subset of the current call list or
- * URI schemes list
+/* Define the buffer size based on the maximum possible characteristic value, but never larger than
+ * the maximum attribute length. Any other characteristic besides these 4 are either constant size,
+ * or a subset of the current call list or URI schemes list. The list of current calls can be larger
+ * than a characteristic value in the worst case, which is not reachable with realistic URI
+ * lengths, so new calls are rejected at runtime if the list would no longer fit in the buffer.
  */
 #define READ_BUF_SIZE                                                                              \
-	MAX(BEARER_PROVIDER_NAME_MAX_SIZE,                                                         \
-	    MAX(BEARER_LIST_CURRENT_CALLS_MAX_SIZE,                                                \
-		MAX(BEARER_URI_SCHEMES_SUPPORTS_LIST_MAX_SIZE, CALL_FRIENDLY_NAME_MAX_SIZE)))
+	MIN(BT_ATT_MAX_ATTRIBUTE_LEN,                                                              \
+	    MAX(BEARER_PROVIDER_NAME_MAX_SIZE,                                                     \
+		MAX(BEARER_LIST_CURRENT_CALLS_MAX_SIZE,                                            \
+		    MAX(BEARER_URI_SCHEMES_SUPPORTS_LIST_MAX_SIZE, CALL_FRIENDLY_NAME_MAX_SIZE))))
 
-BUILD_ASSERT(READ_BUF_SIZE <= BT_ATT_MAX_ATTRIBUTE_LEN,
-	     "Current configuration cannot fit data in a characteristic value (max 512 octets)");
 /* Several functions in this file use string functions on this buffer, so append memory for the NULL
  * terminator at the end of the buffer to ensure correctness
  */
@@ -579,10 +585,39 @@ static uint8_t next_free_call_index(void)
 	return BT_TBS_FREE_CALL_INDEX;
 }
 
+static size_t inst_current_calls_size(const struct tbs_inst *inst)
+{
+	size_t size = 0U;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(inst->calls); i++) {
+		if (inst->calls[i].index != BT_TBS_FREE_CALL_INDEX) {
+			size += CURRENT_CALL_ITEM_SIZE(strlen(inst->calls[i].remote_uri));
+		}
+	}
+
+	return size;
+}
+
+/* The GTBS list contains the calls of all bearers and is thus the largest list of current calls.
+ * The Call State characteristic is always smaller than the list of current calls.
+ */
+static size_t gtbs_current_calls_size(void)
+{
+	size_t size = inst_current_calls_size(&gtbs_inst);
+
+	for (size_t i = 0U; i < ARRAY_SIZE(svc_insts); i++) {
+		size += inst_current_calls_size(&svc_insts[i]);
+	}
+
+	return size;
+}
+
 static struct bt_tbs_call *call_alloc(struct tbs_inst *inst, uint8_t state, const uint8_t *uri,
 				      uint16_t uri_len)
 {
 	struct bt_tbs_call *free_call = NULL;
+	size_t list_size;
+	size_t item_size;
 
 	for (size_t i = 0U; i < ARRAY_SIZE(inst->calls); i++) {
 		if (inst->calls[i].index == BT_TBS_FREE_CALL_INDEX) {
@@ -592,6 +627,15 @@ static struct bt_tbs_call *call_alloc(struct tbs_inst *inst, uint8_t state, cons
 	}
 
 	if (free_call == NULL) {
+		return NULL;
+	}
+
+	list_size = gtbs_current_calls_size();
+	item_size = CURRENT_CALL_ITEM_SIZE(uri_len);
+	if (list_size + item_size > READ_BUF_SIZE) {
+		LOG_WRN("New call of %zu octets would not fit in the list of current calls "
+			"(%zu of %zu octets used)",
+			item_size, list_size, (size_t)READ_BUF_SIZE);
 		return NULL;
 	}
 
