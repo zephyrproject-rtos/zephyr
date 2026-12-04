@@ -170,6 +170,19 @@ static struct net_pkt *create_pkt(uint8_t *data, int len,
 	return pkt;
 }
 
+static enum net_verdict icmpv6_input(struct net_pkt *pkt, struct net_ipv6_hdr *hdr)
+{
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
+	struct net_icmp_hdr *icmp_hdr;
+
+	icmp_hdr = net_icmpv6_input(pkt, &icmp_access);
+	if (icmp_hdr == NULL) {
+		return NET_DROP;
+	}
+
+	return net_icmpv6_process(pkt, hdr, icmp_hdr);
+}
+
 ZTEST(icmpv6_fn, test_icmpv6)
 {
 	struct net_icmp_ctx ctx1;
@@ -191,7 +204,7 @@ ZTEST(icmpv6_fn, test_icmpv6)
 	pkt = create_pkt(icmpv6_inval_chksum, ICMPV6_MSG_SIZE, &hdr);
 	zassert_not_null(pkt, "Cannot create pkt");
 
-	ret = net_icmpv6_input(pkt, hdr);
+	ret = icmpv6_input(pkt, hdr);
 
 	/**TESTPOINT: Check input*/
 	zassert_true(ret == NET_DROP, "Callback not called properly");
@@ -201,7 +214,7 @@ ZTEST(icmpv6_fn, test_icmpv6)
 	pkt = create_pkt(icmpv6_echo_rep, ICMPV6_MSG_SIZE, &hdr);
 	zassert_not_null(pkt, "Cannot create pkt");
 
-	ret = net_icmpv6_input(pkt, hdr);
+	ret = icmpv6_input(pkt, hdr);
 
 	/**TESTPOINT: Check input*/
 	zassert_true(!(ret == NET_DROP || handler_status != 0),
@@ -212,7 +225,7 @@ ZTEST(icmpv6_fn, test_icmpv6)
 	pkt = create_pkt(icmpv6_echo_req, ICMPV6_MSG_SIZE, &hdr);
 	zassert_not_null(pkt, "Cannot create pkt");
 
-	ret = net_icmpv6_input(pkt, hdr);
+	ret = icmpv6_input(pkt, hdr);
 
 	/**TESTPOINT: Check input*/
 	zassert_true(!(ret == NET_DROP || handler_status != 0),

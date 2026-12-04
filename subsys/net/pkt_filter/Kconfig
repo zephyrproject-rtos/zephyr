@@ -28,11 +28,12 @@ config NET_PKT_FILTER_IPV6_HOOK
 	  rules on the IP packet.
 
 config NET_PKT_FILTER_LOCAL_IN_HOOK
-	bool "Additional network packet filtering hook for connection input"
+	bool "Additional network packet filtering hook for local input"
 	depends on NET_IP
 	help
 	  This additional hook provides infrastructure to construct custom
-	  rules for e.g. TCP/UDP packets.
+	  rules for the UDP, TCP, ICMPv4, ICMPv6 and IGMP packets that are
+	  delivered to this host.
 
 module = NET_PKT_FILTER
 module-dep = NET_LOG

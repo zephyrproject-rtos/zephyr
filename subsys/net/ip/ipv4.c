@@ -24,6 +24,7 @@ LOG_MODULE_REGISTER(net_ipv4, CONFIG_NET_IPV4_LOG_LEVEL);
 #include "connection.h"
 #include "net_stats.h"
 #include "icmpv4.h"
+#include "igmp.h"
 #include "udp_internal.h"
 #include "tcp_internal.h"
 #include "dhcpv4/dhcpv4_internal.h"
@@ -333,8 +334,12 @@ static inline enum net_verdict ipv4_route_packet(struct net_pkt *pkt,
 enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
+#if defined(CONFIG_NET_IPV4_IGMP)
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(igmp_access, struct net_igmp_hdr);
+#endif
 	int real_len = net_pkt_get_len(pkt);
 	enum net_verdict verdict = NET_DROP;
 	union net_proto_header proto_hdr;
@@ -516,18 +521,18 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 
 	switch (hdr->proto) {
 	case NET_IPPROTO_ICMP:
-		verdict = net_icmpv4_input(pkt, hdr);
-		if (verdict == NET_DROP) {
-			goto drop;
+		proto_hdr.icmp = net_icmpv4_input(pkt, &icmp_access);
+		if (proto_hdr.icmp) {
+			verdict = NET_OK;
 		}
-		return verdict;
+		break;
 #if defined(CONFIG_NET_IPV4_IGMP)
 	case NET_IPPROTO_IGMP:
-		verdict = net_ipv4_igmp_input(pkt, hdr);
-		if (verdict == NET_DROP) {
-			goto drop;
+		proto_hdr.igmp = net_ipv4_igmp_input(pkt, &igmp_access);
+		if (proto_hdr.igmp) {
+			verdict = NET_OK;
 		}
-		return verdict;
+		break;
 #endif
 	case NET_IPPROTO_TCP:
 		proto_hdr.tcp = net_tcp_input(pkt, &tcp_access);
@@ -571,7 +576,20 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		goto drop;
 	}
 
-	verdict = net_conn_input(pkt, &ip, hdr->proto, &proto_hdr);
+	if (!net_pkt_filter_local_in_recv_ok(pkt)) {
+		NET_DBG("DROP: pkt filter");
+		net_stats_update_filter_rx_local_drop(net_pkt_iface(pkt));
+		goto drop;
+	}
+
+	if (hdr->proto == NET_IPPROTO_ICMP) {
+		verdict = net_icmpv4_process(pkt, hdr, proto_hdr.icmp);
+	} else if (IS_ENABLED(CONFIG_NET_IPV4_IGMP) && hdr->proto == NET_IPPROTO_IGMP) {
+		verdict = net_ipv4_igmp_process(pkt, hdr, proto_hdr.igmp);
+	} else {
+		verdict = net_conn_input(pkt, &ip, hdr->proto, &proto_hdr);
+	}
+
 	if (verdict != NET_DROP) {
 		return verdict;
 	}
