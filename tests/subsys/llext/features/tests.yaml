@@ -1,0 +1,129 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Tests for optional LLEXT features (heap types, symbol linking modes, device
+# identifiers, loaders). Memory protection hardware is disabled via
+# no_mem_protection.conf to focus on LLEXT issues.
+#
+# These features have no ISA-specific code, so they run on one emulated
+# platform per architecture; the core suite covers the relocation code on
+# every platform.
+common:
+  tags: llext
+  platform_allow:
+    - mps2/an385
+    - qemu_xtensa/dc233c
+    - qemu_riscv32
+    - qemu_riscv64            # 64-bit pointers
+    - qemu_arc/qemu_arc_em
+    - nsim/nsim_em            # Harvard memory layout
+    - qemu_x86
+    - qemu_or1k
+    - qemu_cortex_a53
+  extra_configs:
+    - arch:arm64:CONFIG_LLEXT_HEAP_SIZE=128
+    - arch:arm64:CONFIG_LLEXT_EXT_HEAP_SIZE=64
+  # Configuration files, board overlays and Kconfig are shared by all the
+  # LLEXT test suites; also passed here for twister's Kconfig filter stage.
+  extra_args:
+    - APPLICATION_CONFIG_DIR=..
+    - KCONFIG_ROOT=../Kconfig
+  extra_conf_files:
+    - prj.conf
+    - no_mem_protection.conf
+  min_ram: 172                # Size on arm: max: 145, min: 79
+  min_flash: 172              # Size on arm: max: 140, min: 105
+
+tests:
+  llext.readonly.memblk:
+    arch_allow: &all_arches
+      - arm
+      - xtensa
+      - riscv
+      - arc
+      - x86
+      - openrisc
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms: &integration_platforms
+      - mps2/an385
+      - qemu_xtensa/dc233c
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_LLEXT_RODATA_NO_RELOC=y
+      - CONFIG_LLEXT_HEAP_MEMBLK=y
+  llext.writable.memblk:
+    arch_allow: *all_arches
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms: *integration_platforms
+    extra_configs:
+      - CONFIG_LLEXT_STORAGE_WRITABLE=y
+      - CONFIG_LLEXT_HEAP_MEMBLK=y
+
+  # Test the Symbol Link Identifier (SLID) linking feature. The storage mode
+  # does not interact with it, so the default one is used.
+  llext.slid_linking:
+    arch_allow: *all_arches
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms: *integration_platforms
+    extra_configs:
+      - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
+  llext.writable_relocatable_slid_linking:
+    arch_allow: xtensa
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms:
+      - qemu_xtensa/dc233c
+    extra_configs:
+      - CONFIG_LLEXT_STORAGE_WRITABLE=y
+      - CONFIG_LLEXT_TYPE_ELF_RELOCATABLE=y
+      - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
+
+  # Test the export device IDs by hash feature in both normal and SLID mode.
+  llext.devices_by_hash:
+    arch_allow:
+      - arm
+      - riscv
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_LLEXT_EXPORT_DEV_IDS_BY_HASH=y
+  llext.devices_by_hash_slid_linking:
+    arch_allow:
+      - arm
+      - riscv
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_LLEXT_EXPORT_DEV_IDS_BY_HASH=y
+      - CONFIG_LLEXT_EXPORT_BUILTINS_BY_SLID=y
+
+  # Test dynamic heap allocation
+  llext.dynamic_heap:
+    arch_allow:
+      - arm
+      - arc
+      - riscv
+    filter: not CONFIG_MPU and not CONFIG_MMU
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_LLEXT_HEAP_DYNAMIC=y
+
+  # Load extensions from the host via semihosting, on the platforms above
+  # that support it.
+  llext.semihost:
+    arch_allow:
+      - arm
+      - arm64
+      - riscv
+      - xtensa
+    integration_platforms:
+      - mps2/an385
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_SEMIHOST=y
+      - CONFIG_LLEXT_SEMIHOST_LOADER=y
