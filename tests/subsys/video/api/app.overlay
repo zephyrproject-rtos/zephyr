@@ -24,6 +24,7 @@
 				port {
 					test_video_emul_imager_ep_out: endpoint {
 						remote-endpoint-label = "test_video_emul_rx_ep_in";
+						link-frequencies = <100000000>;
 					};
 				};
 			};
