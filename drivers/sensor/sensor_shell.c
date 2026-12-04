@@ -129,6 +129,17 @@ static const char *const sensor_channel_name[SENSOR_CHAN_COMMON_COUNT] = {
 	[SENSOR_CHAN_GBIAS_XYZ] = "gbias_xyz",
 	[SENSOR_CHAN_ENCODER_COUNT] = "encoder_count",
 	[SENSOR_CHAN_ENCODER_REVOLUTIONS] = "encoder_revolutions",
+	[SENSOR_CHAN_VOLTAGE_LL] = "voltage_ll",
+	[SENSOR_CHAN_REACTIVE_POWER] = "reactive_power",
+	[SENSOR_CHAN_APPARENT_POWER] = "apparent_power",
+	[SENSOR_CHAN_POWER_FACTOR] = "power_factor",
+	[SENSOR_CHAN_PHASE_ANGLE] = "phase_angle",
+	[SENSOR_CHAN_VOLTAGE_ANGLE] = "voltage_angle",
+	[SENSOR_CHAN_ACTIVE_ENERGY_IMPORT] = "active_energy_import",
+	[SENSOR_CHAN_ACTIVE_ENERGY_EXPORT] = "active_energy_export",
+	[SENSOR_CHAN_REACTIVE_ENERGY_IMPORT] = "reactive_energy_import",
+	[SENSOR_CHAN_REACTIVE_ENERGY_EXPORT] = "reactive_energy_export",
+	[SENSOR_CHAN_APPARENT_ENERGY] = "apparent_energy",
 	[SENSOR_CHAN_ALL] = "all",
 };
 
@@ -152,6 +163,10 @@ static const char *const sensor_attribute_name[SENSOR_ATTR_COMMON_COUNT] = {
 	[SENSOR_ATTR_GAIN] = "gain",
 	[SENSOR_ATTR_RESOLUTION] = "resolution",
 	[SENSOR_ATTR_CHIP_ID] = "chip_id",
+	[SENSOR_ATTR_AC_TOPOLOGY] = "ac_topology",
+	[SENSOR_ATTR_AC_NOMINAL_FREQUENCY] = "ac_nominal_frequency",
+	[SENSOR_ATTR_AC_CT_RATIO] = "ac_ct_ratio",
+	[SENSOR_ATTR_AC_VT_RATIO] = "ac_vt_ratio",
 };
 
 enum sample_stats_state {
