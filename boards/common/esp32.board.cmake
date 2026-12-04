@@ -28,6 +28,83 @@ board_runner_args(openocd  "--flash-address=${CONFIG_FLASH_LOAD_OFFSET}")
 board_runner_args(openocd  --cmd-load "program_esp")
 board_runner_args(openocd  --cmd-verify "esp verify_bank_hash 0")
 
+# Use Espressif's OpenOCD from the openocd-esp32 Python package, which
+# 'west packages pip --install' installs. It replaces the OpenOCD found by FindHostTools,
+# unless the user set OPENOCD or OPENOCD_DEFAULT_PATH (CMake cache, sysbuild or
+# environment), so that the OpenOCD binary and its scripts always come as a pair.
+set(esp_openocd_cached "$CACHE{OPENOCD}")
+find_program(esp_openocd_autodetected openocd NO_CACHE)
+zephyr_get(esp_openocd_selected VAR OPENOCD)
+zephyr_get(esp_openocd_scripts_selected VAR OPENOCD_DEFAULT_PATH)
+# The Zephyr SDK sets OPENOCD_DEFAULT_PATH to the scripts in its host tools: any other value
+# is the user's, whether set as a CMake variable, in the cache, by sysbuild or in the environment.
+set(esp_openocd_sdk_scripts FALSE)
+if(HOST_TOOLS_HOME AND OPENOCD_DEFAULT_PATH)
+  cmake_path(IS_PREFIX HOST_TOOLS_HOME "${OPENOCD_DEFAULT_PATH}" NORMALIZE esp_openocd_sdk_scripts)
+endif()
+
+set(esp_openocd_use_package TRUE)
+if((esp_openocd_cached AND NOT esp_openocd_cached STREQUAL esp_openocd_autodetected) OR
+   NOT "${esp_openocd_selected}" STREQUAL "${esp_openocd_cached}")
+  set(esp_openocd_use_package FALSE)
+elseif(DEFINED ENV{OPENOCD})
+  # Let zephyr_get() fall through to the OPENOCD environment variable.
+  unset(OPENOCD CACHE)
+  set(esp_openocd_use_package FALSE)
+endif()
+if(DEFINED CACHE{OPENOCD_DEFAULT_PATH} OR
+   NOT "${esp_openocd_scripts_selected}" STREQUAL "${OPENOCD_DEFAULT_PATH}" OR
+   (OPENOCD_DEFAULT_PATH AND NOT esp_openocd_sdk_scripts))
+  set(esp_openocd_use_package FALSE)
+endif()
+# Under sysbuild, an OPENOCD or OPENOCD_DEFAULT_PATH in the sysbuild cache comes from the user,
+# and zephyr_get() prefers it over the values set here.
+if(SYSBUILD)
+  get_property(esp_openocd_image TARGET sysbuild_cache PROPERTY SYSBUILD_NAME)
+  foreach(esp_openocd_var OPENOCD OPENOCD_DEFAULT_PATH)
+    get_property(esp_openocd_sb_local TARGET sysbuild_cache
+                 PROPERTY ${esp_openocd_image}_${esp_openocd_var} SET)
+    get_property(esp_openocd_sb_global TARGET sysbuild_cache PROPERTY ${esp_openocd_var} SET)
+    if(esp_openocd_sb_local OR esp_openocd_sb_global)
+      set(esp_openocd_use_package FALSE)
+    endif()
+  endforeach()
+endif()
+
+if(esp_openocd_use_package)
+  set(esp_openocd_bin "")
+  execute_process(
+    COMMAND ${PYTHON_EXECUTABLE} -c
+      "import openocd_esp32 as o; print(o.get_openocd_path()); print(o.get_scripts_path())"
+    OUTPUT_VARIABLE esp_openocd_paths
+    RESULT_VARIABLE esp_openocd_result
+    ERROR_QUIET
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if(esp_openocd_result EQUAL 0)
+    string(REGEX REPLACE "\r?\n" ";" esp_openocd_paths "${esp_openocd_paths}")
+    list(GET esp_openocd_paths 0 esp_openocd_bin)
+    list(GET esp_openocd_paths 1 esp_openocd_scripts)
+    file(TO_CMAKE_PATH "${esp_openocd_bin}" esp_openocd_bin)
+    file(TO_CMAKE_PATH "${esp_openocd_scripts}" esp_openocd_scripts)
+  endif()
+  if(esp_openocd_bin AND EXISTS "${esp_openocd_bin}")
+    # zephyr_get() prefers the cache, so drop the cached search result for the value set
+    # here to be used. FindHostTools searches again on the next CMake run.
+    unset(OPENOCD CACHE)
+    set(OPENOCD "${esp_openocd_bin}")
+    set(OPENOCD_DEFAULT_PATH "${esp_openocd_scripts}")
+    message(STATUS "Found openocd-esp32: ${esp_openocd_bin}")
+  else()
+    message(STATUS "openocd-esp32 not found, run 'west packages pip --install' to use it")
+  endif()
+else()
+  # Do not pass the Zephyr SDK scripts to a user-selected OpenOCD: they would shadow its own.
+  if(esp_openocd_sdk_scripts)
+    set(OPENOCD_DEFAULT_PATH "")
+  endif()
+endif()
+
 set(ESP_IDF_PATH ${ZEPHYR_HAL_ESPRESSIF_MODULE_DIR})
 assert(ESP_IDF_PATH "ESP_IDF_PATH is not set")
 
