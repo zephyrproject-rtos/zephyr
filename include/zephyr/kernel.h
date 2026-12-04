@@ -4129,7 +4129,6 @@ struct k_mutex {
  */
 __syscall int k_mutex_init(struct k_mutex *mutex);
 
-
 /**
  * @brief Lock a mutex.
  *
@@ -4168,6 +4167,10 @@ __syscall int k_mutex_init(struct k_mutex *mutex);
  * @satisfies ZEP-SRS-6-16
  * @satisfies ZEP-SRS-6-18
  * @satisfies ZEP-SRS-6-19
+ * @satisfies ZEP-SRS-6-20
+ * @satisfies ZEP-SRS-6-21
+ * @satisfies ZEP-SRS-6-22
+ * @satisfies ZEP-SRS-6-23
  */
 __syscall int k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout);
 
