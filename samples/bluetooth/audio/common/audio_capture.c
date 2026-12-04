@@ -50,6 +50,7 @@ static bool capture_initialized;
 static lc3_encoder_t encoder;
 static uint16_t octets_per_frame;
 static uint16_t seq_num;
+static uint32_t last_frame_time;
 
 static void tx_lock_take(void)
 {
@@ -102,6 +103,8 @@ static void capture_thread_fn(void *arg1, void *arg2, void *arg3)
 	ARG_UNUSED(arg2);
 	ARG_UNUSED(arg3);
 
+	bool recovered = false;
+
 	while (true) {
 		void *block;
 		size_t size;
@@ -110,6 +113,7 @@ static void capture_thread_fn(void *arg1, void *arg2, void *arg3)
 		if (err != 0) {
 			LOG_ERR_RATELIMIT("I2S capture failed: %d", err);
 			if (err == -EIO) {
+				recovered = true;
 				err = i2s_trigger(i2s_rx, I2S_DIR_RX, I2S_TRIGGER_PREPARE);
 				if (err == 0) {
 					err = i2s_trigger(i2s_rx, I2S_DIR_RX, I2S_TRIGGER_START);
@@ -126,8 +130,25 @@ static void capture_thread_fn(void *arg1, void *arg2, void *arg3)
 			if (pcm_callback != NULL) {
 				pcm_callback(block, CAPTURE_SAMPLES, pcm_callback_user_data);
 			} else if (tx_stream != NULL) {
+				uint32_t now = k_uptime_get_32();
+
+				/* An RX overrun drops the queued blocks. Skip the sequence
+				 * numbers of the intervals lost before capture restarted.
+				 */
+				if (recovered) {
+					uint32_t interval_ms = AUDIO_CAPTURE_FRAME_DURATION_US /
+							       USEC_PER_MSEC;
+					uint32_t elapsed_intervals =
+						(now - last_frame_time) / interval_ms;
+
+					if (elapsed_intervals > 1U) {
+						seq_num += elapsed_intervals - 1U;
+					}
+				}
+				last_frame_time = now;
 				capture_send(block);
 			}
+			recovered = false;
 			tx_lock_give();
 		} else {
 			LOG_ERR("Unexpected capture block size: %zu", size);
@@ -241,6 +262,7 @@ void audio_capture_start(struct bt_bap_stream *stream)
 	    stream->qos->sdu >= octets_per_frame) {
 		tx_stream = stream;
 		seq_num = 0U;
+		last_frame_time = k_uptime_get_32();
 	} else {
 		LOG_ERR("Invalid microphone codec or QoS configuration");
 	}
