@@ -11,6 +11,13 @@
 #include <mesh/access.h>
 #include <mesh/net.h>
 
+#if defined(CONFIG_BT_MESH_GATT_PROXY)
+#include <mesh/proxy.h>
+
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/uuid.h>
+#endif
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(test_suspend, LOG_LEVEL_INF);
 
@@ -193,6 +200,7 @@ extern const struct bt_mesh_comp comp;
 /* For legacy adv, pb-gatt advs are sent with a 1000ms interval. For ext adv, they are sent
  * with a 100ms interval.
  */
+#if defined(CONFIG_BT_MESH_GATT_PROXY)
 static struct bt_mesh_test_gatt gatt_param = {
 #if !defined(CONFIG_BT_CTLR_LOW_LAT)
 	/* (total transmit duration) / (transmit interval) */
@@ -204,6 +212,8 @@ static struct bt_mesh_test_gatt gatt_param = {
 #endif
 	.service = MESH_SERVICE_PROVISIONING,
 };
+
+static bt_addr_le_t proxy_dut_addr;
 
 static bool gatt_check_rx_count(uint8_t transmit)
 {
@@ -238,6 +248,7 @@ static void gatt_scan_cb(const bt_addr_le_t *addr, int8_t rssi,
 	} else {
 		LOG_DBG("Parsing proxy adv");
 		bt_mesh_test_parse_mesh_proxy_service(buf);
+		bt_addr_le_copy(&proxy_dut_addr, addr);
 	}
 
 	if (gatt_check_rx_count(gatt_param.transmits)) {
@@ -256,9 +267,16 @@ static void suspend_state_change_cb(const bt_addr_le_t *addr, int8_t rssi, uint8
 	}
 
 	length = net_buf_simple_pull_u8(buf);
-	ASSERT_EQUAL(buf->len, length);
-	ASSERT_EQUAL(length, sizeof(uint8_t) + sizeof(enum dut_mesh_status));
-	ASSERT_EQUAL(BT_DATA_MESH_MESSAGE, net_buf_simple_pull_u8(buf));
+	/* Secure Network Beacons are also non-connectable (AD length 23).
+	 * Ignore them and keep scanning for the status advert.
+	 */
+	if (buf->len != length || length != sizeof(uint8_t) + sizeof(enum dut_mesh_status)) {
+		return;
+	}
+
+	if (net_buf_simple_pull_u8(buf) != BT_DATA_MESH_MESSAGE) {
+		return;
+	}
 
 	enum dut_mesh_status *msg_status =
 		net_buf_simple_pull_mem(buf, sizeof(enum dut_mesh_status));
@@ -273,6 +291,287 @@ static void suspend_state_change_cb(const bt_addr_le_t *addr, int8_t rssi, uint8
 		*msg_status, (dut_status == DUT_SUSPENDED) ? "true" : "false");
 	k_sem_give(&publish_sem);
 }
+
+#define GATT_WAIT 120
+
+static void send_start(uint16_t duration, int err, void *cb_data)
+{
+	if (err) {
+		FAIL("Failed to send message (err %d)", err);
+	}
+}
+
+static void send_end(int err, void *cb_data)
+{
+	k_sem_give((struct k_sem *)cb_data);
+}
+
+static void dut_gatt_suspend_cycle(bool disable_bt, struct k_sem *send_sem,
+				   const struct bt_mesh_send_cb *send_cb,
+				   bool wait_reconnect)
+{
+	WAIT_FOR_COND(bt_mesh_proxy_srv_connected_cnt() == 1, 30);
+
+	/* Let the tester finish discovery and CCC subscription before
+	 * bt_mesh_suspend() unregisters the GATT Proxy service.
+	 */
+	k_sleep(K_SECONDS(1));
+
+	dut_status = DUT_SUSPENDED;
+	bt_mesh_test_send_over_adv_cb(&dut_status, sizeof(enum dut_mesh_status), send_cb, send_sem);
+	ASSERT_OK(k_sem_take(send_sem, K_MSEC(200)));
+
+	ASSERT_OK_MSG(bt_mesh_suspend(), "Failed to suspend Mesh.");
+
+	if (disable_bt) {
+		ASSERT_OK_MSG(bt_disable(), "Failed to disable Bluetooth.");
+	}
+
+	WAIT_FOR_COND(bt_mesh_proxy_srv_connected_cnt() == 0, 30);
+
+	k_sleep(K_SECONDS(SUSPEND_DURATION));
+
+	if (disable_bt) {
+		ASSERT_OK_MSG(bt_enable(NULL), "Failed to enable Bluetooth.");
+	}
+
+	ASSERT_OK_MSG(bt_mesh_resume(), "Failed to resume Mesh.");
+
+	dut_status = DUT_RUNNING;
+	bt_mesh_test_send_over_adv(&dut_status, sizeof(enum dut_mesh_status));
+
+	if (wait_reconnect) {
+		/* Tester reconnects and subscribes after resume. */
+		WAIT_FOR_COND(bt_mesh_proxy_srv_connected_cnt() == 1, 30);
+	}
+#if !defined(CONFIG_BT_EXT_ADV)
+	else {
+		/* Legacy proxy advertising (overlay_low_lat) needs margin after resume
+		 * before the tester begins the next cycle.
+		 */
+		k_sleep(K_SECONDS(2));
+	}
+#endif
+}
+
+static void dut_gatt_common(bool disable_bt)
+{
+	struct k_sem send_sem;
+
+	k_sem_init(&send_sem, 0, 1);
+
+	const struct bt_mesh_send_cb send_cb = {
+		.start = send_start,
+		.end = send_end,
+	};
+
+	bt_mesh_test_cfg_set(NULL, GATT_WAIT);
+	bt_mesh_device_setup(&prov, &comp);
+	ASSERT_OK_MSG(bt_mesh_prov_enable(BT_MESH_PROV_GATT), "Failed to enable GATT provisioner");
+	dut_status = DUT_RUNNING;
+	/* Let the Tester observe pb gatt advertisements before provisioning. The node should
+	 * advertise pb gatt service with 100 msec (ext adv) or 1000msec (legacy adv) interval.
+	 */
+	k_sleep(K_MSEC(1800));
+
+	ASSERT_OK(bt_mesh_provision(test_net_key, 0, 0, 0, dut_cfg.addr, dut_cfg.dev_key));
+
+	/* Let the Tester observe proxy advertisements */
+	k_sleep(K_MSEC(6500));
+#if !defined(CONFIG_BT_EXT_ADV)
+	k_sleep(K_SECONDS(2));
+#endif
+
+	/* Subscribed client: bt_mesh_suspend() disconnects it. */
+	dut_gatt_suspend_cycle(disable_bt, &send_sem, &send_cb, false);
+
+#if !defined(CONFIG_BT_EXT_ADV)
+	k_sleep(K_SECONDS(2));
+#endif
+
+	/* Unsubscribed client disconnects itself while Mesh is suspended. */
+	dut_gatt_suspend_cycle(disable_bt, &send_sem, &send_cb, true);
+	k_sleep(K_SECONDS(2));
+}
+
+static void test_dut_gatt_suspend_resume(void)
+{
+	dut_gatt_common(false);
+	PASS();
+}
+
+static void test_dut_gatt_suspend_disable_resume(void)
+{
+	dut_gatt_common(true);
+	PASS();
+}
+
+static K_SEM_DEFINE(proxy_conn_sem, 0, 1);
+static K_SEM_DEFINE(proxy_disconn_sem, 0, 1);
+static struct bt_conn *proxy_link;
+static uint8_t proxy_connect_err;
+
+static void proxy_link_connected(struct bt_conn *conn, uint8_t err)
+{
+	proxy_connect_err = err;
+	k_sem_give(&proxy_conn_sem);
+}
+
+static void proxy_link_disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	if (proxy_link) {
+		bt_conn_unref(proxy_link);
+		proxy_link = NULL;
+	}
+	k_sem_give(&proxy_disconn_sem);
+}
+
+static struct bt_conn_cb proxy_conn_cb = {
+	.connected = proxy_link_connected,
+	.disconnected = proxy_link_disconnected,
+};
+
+static void tester_proxy_disconnect(void)
+{
+	if (!proxy_link) {
+		return;
+	}
+
+	bt_conn_disconnect(proxy_link, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	ASSERT_OK(k_sem_take(&proxy_disconn_sem, K_SECONDS(WAIT_TIME)));
+}
+
+static void tester_proxy_connect(bool subscribe)
+{
+#if !defined(CONFIG_BT_EXT_ADV)
+	const int max_attempts = 5;
+
+	for (int attempt = 0; attempt < max_attempts; attempt++) {
+		if (proxy_link) {
+			tester_proxy_disconnect();
+		}
+
+		k_sem_reset(&proxy_conn_sem);
+		k_sem_reset(&proxy_disconn_sem);
+
+		if (bt_conn_le_create(&proxy_dut_addr, BT_CONN_LE_CREATE_CONN,
+				      BT_LE_CONN_PARAM_DEFAULT, &proxy_link)) {
+			k_sleep(K_MSEC(500));
+			continue;
+		}
+
+		if (k_sem_take(&proxy_conn_sem, K_SECONDS(15)) || proxy_connect_err) {
+			k_sleep(K_MSEC(500));
+			continue;
+		}
+
+		bt_mesh_test_gatt_discover(proxy_link, BT_UUID_MESH_PROXY,
+					   BT_UUID_MESH_PROXY_DATA_IN,
+					   BT_UUID_MESH_PROXY_DATA_OUT, subscribe, NULL,
+					   NULL);
+		return;
+	}
+
+	FAIL("Proxy connect failed after %d attempts", max_attempts);
+#else
+	if (proxy_link) {
+		tester_proxy_disconnect();
+	}
+
+	k_sem_reset(&proxy_conn_sem);
+	k_sem_reset(&proxy_disconn_sem);
+
+	ASSERT_OK(bt_conn_le_create(&proxy_dut_addr, BT_CONN_LE_CREATE_CONN,
+				    BT_LE_CONN_PARAM_DEFAULT, &proxy_link));
+	ASSERT_OK(k_sem_take(&proxy_conn_sem, K_SECONDS(WAIT_TIME)));
+	ASSERT_EQUAL(0, proxy_connect_err);
+	bt_mesh_test_gatt_discover(proxy_link, BT_UUID_MESH_PROXY, BT_UUID_MESH_PROXY_DATA_IN,
+				   BT_UUID_MESH_PROXY_DATA_OUT, subscribe, NULL, NULL);
+#endif
+}
+
+static void tester_expect_no_proxy_adv(void)
+{
+	int err;
+
+	k_sleep(K_MSEC(500));
+	err = bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 10);
+	ASSERT_FALSE(err && err != -ETIMEDOUT);
+}
+
+static void tester_wait_status(enum dut_mesh_status expect)
+{
+	ASSERT_OK(bt_mesh_test_wait_for_packet(suspend_state_change_cb, &publish_sem, 40));
+	ASSERT_EQUAL(dut_status, expect);
+}
+
+static void tester_scan_proxy(void)
+{
+	gatt_param.transmits = 5000 / 1000;
+	gatt_param.interval = 1000;
+	gatt_param.service = MESH_SERVICE_PROXY;
+
+#if !defined(CONFIG_BT_EXT_ADV)
+	for (int attempt = 0; attempt < 3; attempt++) {
+		int err = bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 25);
+
+		if (err == 0) {
+			return;
+		}
+		k_sleep(K_MSEC(500));
+	}
+	FAIL("Proxy scan timed out");
+#else
+	ASSERT_OK(bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 20));
+#endif
+}
+
+static void test_tester_gatt(void)
+{
+	k_sem_init(&publish_sem, 0, 1);
+	dut_status = DUT_RUNNING;
+
+	ASSERT_OK_MSG(bt_enable(NULL), "Bluetooth init failed");
+
+	bt_mesh_test_cfg_set(NULL, GATT_WAIT);
+	ASSERT_OK(bt_conn_cb_register(&proxy_conn_cb));
+
+	/* Scan pb gatt beacons. */
+	ASSERT_OK(bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 10));
+
+	/* Delay to provision DUT */
+	k_sleep(K_MSEC(1000));
+
+	tester_scan_proxy();
+
+#if !defined(CONFIG_BT_EXT_ADV)
+	k_sleep(K_SECONDS(2));
+#endif
+
+	/* Subscribed client: suspend disconnects the link. */
+	tester_proxy_connect(true);
+	tester_wait_status(DUT_SUSPENDED);
+	tester_expect_no_proxy_adv();
+	tester_wait_status(DUT_RUNNING);
+
+#if !defined(CONFIG_BT_EXT_ADV)
+	k_sleep(K_SECONDS(2));
+#endif
+
+	/* Unsubscribed client disconnects itself while the DUT is suspended. */
+	tester_scan_proxy();
+	tester_proxy_connect(false);
+	tester_wait_status(DUT_SUSPENDED);
+	tester_expect_no_proxy_adv();
+	tester_proxy_disconnect();
+	tester_wait_status(DUT_RUNNING);
+	tester_scan_proxy();
+	tester_proxy_connect(true);
+
+	PASS();
+}
+
+#endif /* CONFIG_BT_MESH_GATT_PROXY */
 
 static void dut_pub_common(bool disable_bt)
 {
@@ -321,71 +620,6 @@ static void dut_pub_common(bool disable_bt)
 	ASSERT_OK(bt_mesh_suspend());
 }
 
-static void send_start(uint16_t duration, int err, void *cb_data)
-{
-	if (err) {
-		FAIL("Failed to send message (err %d)", err);
-	}
-}
-
-static void send_end(int err, void *cb_data)
-{
-	k_sem_give((struct k_sem *)cb_data);
-}
-
-static void dut_gatt_common(bool disable_bt)
-{
-	struct k_sem send_sem;
-
-	k_sem_init(&send_sem, 0, 1);
-
-	const struct bt_mesh_send_cb send_cb = {
-		.start = send_start,
-		.end = send_end,
-	};
-
-	bt_mesh_test_cfg_set(NULL, WAIT_TIME);
-	bt_mesh_device_setup(&prov, &comp);
-	ASSERT_OK_MSG(bt_mesh_prov_enable(BT_MESH_PROV_GATT), "Failed to enable GATT provisioner");
-	dut_status = DUT_RUNNING;
-	/* Let the Tester observe pb gatt advertisements before provisioning. The node should
-	 * advertise pb gatt service with 100 msec (ext adv) or 1000msec (legacy adv) interval.
-	 */
-	k_sleep(K_MSEC(1800));
-
-	ASSERT_OK(bt_mesh_provision(test_net_key, 0, 0, 0, dut_cfg.addr, dut_cfg.dev_key));
-
-	/* Let the Tester observe proxy advertisements */
-	k_sleep(K_MSEC(6500));
-
-	/* Send a mesh message to notify Tester that DUT is about to be suspended. */
-	dut_status = DUT_SUSPENDED;
-	bt_mesh_test_send_over_adv_cb(&dut_status, sizeof(enum dut_mesh_status), &send_cb,
-				      &send_sem);
-	ASSERT_OK(k_sem_take(&send_sem, K_MSEC(200)));
-
-	ASSERT_OK_MSG(bt_mesh_suspend(), "Failed to suspend Mesh.");
-
-	if (disable_bt) {
-		ASSERT_OK_MSG(bt_disable(), "Failed to disable Bluetooth.");
-	}
-
-	k_sleep(K_SECONDS(SUSPEND_DURATION));
-
-	if (disable_bt) {
-		ASSERT_OK_MSG(bt_enable(NULL), "Failed to enable Bluetooth.");
-	}
-
-	ASSERT_OK_MSG(bt_mesh_resume(), "Failed to resume Mesh.");
-
-	/* Send a mesh message to notify Tester that device is resumed */
-	dut_status = DUT_RUNNING;
-	bt_mesh_test_send_over_adv(&dut_status, sizeof(enum dut_mesh_status));
-
-	/* Let the Tester observe that proxy advertisement resumes */
-	k_sleep(K_MSEC(6000));
-}
-
 static void test_dut_suspend_resume(void)
 {
 	dut_pub_common(false);
@@ -412,59 +646,6 @@ static void test_tester_pub(void)
 	for (int i = 0; i < NUM_PUB * 2 - 1; i++) {
 		ASSERT_OK_MSG(k_sem_take(&publish_sem, K_SECONDS(30)), "Receiver timed out");
 	}
-
-	PASS();
-}
-
-static void test_dut_gatt_suspend_resume(void)
-{
-	dut_gatt_common(false);
-	PASS();
-}
-
-static void test_dut_gatt_suspend_disable_resume(void)
-{
-	dut_gatt_common(true);
-	PASS();
-}
-
-static void test_tester_gatt(void)
-{
-	k_sem_init(&publish_sem, 0, 1);
-	dut_status = DUT_RUNNING;
-	int err;
-
-	ASSERT_OK_MSG(bt_enable(NULL), "Bluetooth init failed");
-
-	/* Scan pb gatt beacons. */
-	ASSERT_OK(bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 10));
-
-	/* Delay to provision DUT */
-	k_sleep(K_MSEC(1000));
-
-	/* Scan gatt proxy beacons. */
-	/* (total transmit duration) / (transmit interval) */
-	gatt_param.transmits = 5000 / 1000;
-	gatt_param.interval = 1000;
-	gatt_param.service = MESH_SERVICE_PROXY;
-	ASSERT_OK(bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 10));
-
-	/* Delay for low latency feature */
-	#if defined(CONFIG_BT_CTLR_LOW_LAT)
-	k_sleep(K_MSEC(100));
-	#endif
-
-	/* Allow DUT to suspend before scanning for gatt proxy beacons */
-	ASSERT_OK(bt_mesh_test_wait_for_packet(suspend_state_change_cb, &publish_sem, 20));
-	ASSERT_EQUAL(dut_status, DUT_SUSPENDED);
-	k_sleep(K_MSEC(500));
-	err = bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 10);
-	ASSERT_FALSE(err && err != -ETIMEDOUT);
-
-	/* Wait for DUT to resume Mesh and notify Tester, then scan for gatt proxy beacons */
-	ASSERT_OK(bt_mesh_test_wait_for_packet(suspend_state_change_cb, &publish_sem, 20));
-	ASSERT_EQUAL(dut_status, DUT_RUNNING);
-	ASSERT_OK(bt_mesh_test_wait_for_packet(gatt_scan_cb, &publish_sem, 10));
 
 	PASS();
 }
@@ -508,15 +689,19 @@ static const struct bst_test_instance test_suspend[] = {
 			 "Suspend and resume Mesh with periodic pub"),
 	TEST_CASE(dut, suspend_disable_resume,
 			 "Suspend and resume Mesh (and disable/enable BT) with periodic pub"),
+#if defined(CONFIG_BT_MESH_GATT_PROXY)
 	TEST_CASE(dut, gatt_suspend_resume,
 			 "Suspend and resume Mesh with GATT proxy advs"),
 	TEST_CASE(dut, gatt_suspend_disable_resume,
 			 "Suspend and resume Mesh (and disable/enable BT) with GATT proxy advs"),
+#endif
 	TEST_CASE(dut, suspend_resume_unref,
 			 "Suspend and resume Mesh twice adv more than advertiser pool size times"),
 
 	TEST_CASE(tester, pub, "Scan and verify behavior of periodic publishing adv"),
+#if defined(CONFIG_BT_MESH_GATT_PROXY)
 	TEST_CASE(tester, gatt, "Scan and verify behavior of GATT proxy adv"),
+#endif
 
 	BSTEST_END_MARKER};
 
