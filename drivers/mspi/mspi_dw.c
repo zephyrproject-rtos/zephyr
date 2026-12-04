@@ -27,11 +27,15 @@ LOG_MODULE_REGISTER(mspi_dw, CONFIG_MSPI_LOG_LEVEL);
 struct xip_params {
 	uint32_t read_cmd;
 	uint32_t write_cmd;
+	uint32_t read_wrap_cmd;
+	uint32_t write_wrap_cmd;
 	uint16_t rx_dummy;
 	uint16_t tx_dummy;
 	uint8_t cmd_length;
 	uint8_t addr_length;
 	enum mspi_io_mode io_mode;
+	enum mspi_data_rate data_rate;
+	bool dqs_enable;
 };
 
 struct xip_ctrl {
@@ -41,6 +45,7 @@ struct xip_ctrl {
 #endif
 
 struct mspi_dw_data {
+	DEVICE_MMIO_RAM;
 	const struct mspi_dev_id *dev_id;
 	uint32_t packets_done;
 	uint8_t *buf_pos;
@@ -61,6 +66,7 @@ struct mspi_dw_data {
 
 #if defined(CONFIG_MSPI_MEMMAP)
 	uint32_t xip_freq;
+	bool xip_fixed_dfs;
 	struct xip_params xip_params_stored;
 	struct xip_params xip_params_active;
 	uint16_t xip_enabled;
@@ -122,6 +128,8 @@ struct mspi_dw_config {
 	uint8_t tx_fifo_threshold;
 	uint8_t rx_fifo_threshold;
 	uint8_t rx_sample_dly;
+	/* RX FIFO depth when the core has no clock stretching, 0 otherwise. */
+	uint16_t rx_fifo_depth_no_stretch;
 #ifdef CONFIG_MSPI_DMA
 	uint8_t dma_tx_data_level;
 	uint8_t dma_rx_data_level;
@@ -289,7 +297,7 @@ static void tx_data(const struct device *dev)
 	 */
 	uint32_t room = 1;
 	uint8_t bytes_per_frame_exp = dev_data->bytes_per_frame_exp;
-	uint8_t tx_fifo_depth = dev_config->tx_fifo_depth_minus_1 + 1;
+	uint32_t tx_fifo_depth = dev_config->tx_fifo_depth_minus_1 + 1;
 	uint32_t data;
 
 	do {
@@ -330,9 +338,9 @@ static bool tx_dummy_bytes(const struct device *dev, bool *repeat)
 {
 	struct mspi_dw_data *dev_data = dev->data;
 	const struct mspi_dw_config *dev_config = dev->config;
-	uint8_t fifo_room = dev_config->max_queued_dummy_bytes
-			  - FIELD_GET(TXFLR_TXTFL_MASK, read_txflr(dev));
-	uint8_t rx_fifo_items = FIELD_GET(RXFLR_RXTFL_MASK, read_rxflr(dev));
+	uint32_t fifo_room = dev_config->max_queued_dummy_bytes
+			   - FIELD_GET(TXFLR_TXTFL_MASK, read_txflr(dev));
+	uint32_t rx_fifo_items = FIELD_GET(RXFLR_RXTFL_MASK, read_rxflr(dev));
 	uint32_t dummy_bytes = dev_data->dummy_bytes;
 	const uint8_t dummy_val = 0;
 
@@ -840,6 +848,44 @@ static bool apply_xip_addr_length(const struct mspi_dw_data *dev_data,
 
 	return true;
 }
+
+static bool apply_xip_data_rate(const struct mspi_dw_data *dev_data,
+				struct xip_ctrl *ctrl)
+{
+	const struct xip_params *params = &dev_data->xip_params_active;
+
+	if (params->dqs_enable) {
+		ctrl->read |= XIP_CTRL_RXDS_EN_BIT;
+	}
+
+	switch (params->data_rate) {
+	case MSPI_DATA_RATE_SINGLE:
+		return true;
+#if defined(CONFIG_MSPI_DW_DDR)
+	case MSPI_DATA_RATE_DUAL:
+		ctrl->read |= XIP_CTRL_INST_DDR_EN_BIT;
+		ctrl->write |= XIP_WRITE_CTRL_INST_DDR_EN_BIT;
+		__fallthrough;
+	case MSPI_DATA_RATE_S_D_D:
+		/* A DDR transfer moves at least two bytes per clock cycle, so
+		 * use the fixed frame size from CTRLR0 instead of the size of
+		 * the bus access. Narrower writes then rely on the data mask,
+		 * which DDR memories with a data strobe take on that strobe
+		 * line.
+		 */
+		ctrl->read |= XIP_CTRL_DDR_EN_BIT | XIP_CTRL_DFS_HC_BIT;
+		ctrl->write |= XIP_WRITE_CTRL_SPI_DDR_EN_BIT |
+			       XIP_WRITE_CTRL_DFS_HC_BIT;
+		if (params->dqs_enable) {
+			ctrl->write |= XIP_WRITE_CTRL_DM_EN_BIT;
+		}
+		return true;
+#endif
+	default:
+		LOG_ERR("Data rate %d not supported", params->data_rate);
+		return false;
+	}
+}
 #endif /* defined(CONFIG_MSPI_MEMMAP) */
 
 static int _api_dev_config(const struct device *dev,
@@ -946,6 +992,16 @@ static int _api_dev_config(const struct device *dev,
 	}
 
 	if (param_mask & MSPI_DEVICE_CONFIG_DATA_RATE) {
+#if defined(CONFIG_MSPI_MEMMAP)
+		/* The TXD drive edge used by XIP depends on the data rate */
+		if (dev_data->xip_enabled != 0U &&
+		    dev_data->xip_params_active.data_rate != cfg->data_rate) {
+			LOG_ERR("Conflict with configuration used for XIP.");
+			return -EINVAL;
+		}
+		dev_data->xip_params_stored.data_rate = cfg->data_rate;
+#endif
+
 		dev_data->spi_ctrlr0 &= ~(SPI_CTRLR0_SPI_DDR_EN_BIT |
 					  SPI_CTRLR0_INST_DDR_EN_BIT);
 		switch (cfg->data_rate) {
@@ -968,6 +1024,10 @@ static int _api_dev_config(const struct device *dev,
 	}
 
 	if (param_mask & MSPI_DEVICE_CONFIG_DQS) {
+#if defined(CONFIG_MSPI_MEMMAP)
+		dev_data->xip_params_stored.dqs_enable = cfg->dqs_enable;
+#endif
+
 		dev_data->spi_ctrlr0 &= ~SPI_CTRLR0_SPI_RXDS_EN_BIT;
 
 		if (cfg->dqs_enable) {
@@ -998,8 +1058,10 @@ static int _api_dev_config(const struct device *dev,
 
 	/* Always use Motorola SPI frame format. */
 	dev_data->ctrlr0 |= FIELD_PREP(CTRLR0_FRF_MASK, CTRLR0_FRF_SPI);
-	/* Enable clock stretching. */
-	dev_data->spi_ctrlr0 |= SPI_CTRLR0_CLK_STRETCH_EN_BIT;
+	/* Enable clock stretching if the core has it. */
+	if (dev_config->rx_fifo_depth_no_stretch == 0) {
+		dev_data->spi_ctrlr0 |= SPI_CTRLR0_CLK_STRETCH_EN_BIT;
+	}
 
 	/* Precompute max clock cycles per CE assertion from tCEM budget. */
 	if (dev_data->time_to_break && dev_data->baudr) {
@@ -1101,6 +1163,25 @@ static int api_get_channel_status(const struct device *dev, uint8_t ch)
 #endif
 
 	return 0;
+}
+
+static void configure_txd_drive_edge(const struct device *dev)
+{
+#if defined(CONFIG_MSPI_DW_DDR)
+	struct mspi_dw_data *dev_data = dev->data;
+
+	if ((dev_data->spi_ctrlr0 & (SPI_CTRLR0_SPI_DDR_EN_BIT |
+				     SPI_CTRLR0_INST_DDR_EN_BIT)) != 0U) {
+		uint32_t txd = (CONFIG_MSPI_DW_TXD_MUL * dev_data->baudr) /
+			       CONFIG_MSPI_DW_TXD_DIV;
+
+		write_txd_drive_edge(dev, txd);
+	} else {
+		write_txd_drive_edge(dev, 0);
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
 }
 
 static void tx_control_field(const struct device *dev,
@@ -1285,17 +1366,7 @@ static int start_next_packet(const struct device *dev)
 	write_spi_ctrlr0(dev, dev_data->spi_ctrlr0);
 	write_baudr(dev, dev_data->baudr);
 	write_rx_sample_dly(dev, dev_data->rx_sample_dly);
-#if defined(CONFIG_MSPI_DW_DDR)
-	if (dev_data->spi_ctrlr0 & (SPI_CTRLR0_SPI_DDR_EN_BIT |
-				    SPI_CTRLR0_INST_DDR_EN_BIT)) {
-		int txd = (CONFIG_MSPI_DW_TXD_MUL * dev_data->baudr) /
-			CONFIG_MSPI_DW_TXD_DIV;
-
-		write_txd_drive_edge(dev, txd);
-	} else {
-		write_txd_drive_edge(dev, 0);
-	}
-#endif
+	configure_txd_drive_edge(dev);
 
 	if (xip_enabled) {
 		write_ssienr(dev, SSIENR_SSIC_EN_BIT);
@@ -1475,10 +1546,37 @@ static int start_next_packet(const struct device *dev)
  * For async transfers, mem_boundary splitting is not supported and is
  * rejected before reaching this function.
  */
+/*
+ * Without clock stretching, the core keeps clocking in RX data even when the RX
+ * FIFO is full. Limit an RX chunk to what fits in the FIFO with the frame size
+ * that start_next_packet() selects for the chunk length.
+ */
+static size_t rx_fifo_chunk(size_t chunk, uint32_t fifo_depth)
+{
+	if (chunk > 4U * fifo_depth) {
+		return 4U * fifo_depth;
+	}
+
+	if ((chunk % 4U) == 0U) {
+		return chunk;
+	}
+
+	if ((chunk % 2U) == 0U) {
+		return MIN(chunk, 2U * fifo_depth);
+	}
+
+	return MIN(chunk, fifo_depth);
+}
+
 static int run_one_packet(const struct device *dev, const struct mspi_xfer_packet *src)
 {
+	const struct mspi_dw_config *dev_config = dev->config;
 	struct mspi_dw_data *dev_data = dev->data;
 	const uint32_t boundary = dev_data->mem_boundary;
+	/* In Standard SPI mode, RX is paced by the dummy bytes the driver sends. */
+	const uint32_t rx_fifo_depth = (src->dir == MSPI_RX && !dev_data->standard_spi)
+				     ? dev_config->rx_fifo_depth_no_stretch
+				     : 0U;
 	uint32_t max_data_bytes = 0;
 	size_t done = 0;
 	int rc;
@@ -1562,8 +1660,10 @@ static int run_one_packet(const struct device *dev, const struct mspi_xfer_packe
 		((src->address & (boundary - 1)) + src->num_bytes) > boundary;
 	bool exceeds_ce_limit = max_data_bytes &&
 		(src->num_bytes > max_data_bytes);
+	bool exceeds_rx_fifo = (rx_fifo_depth != 0U) &&
+		(rx_fifo_chunk(src->num_bytes, rx_fifo_depth) < src->num_bytes);
 
-	if (!crosses_boundary && !exceeds_ce_limit) {
+	if (!crosses_boundary && !exceeds_ce_limit && !exceeds_rx_fifo) {
 		dev_data->sub_pkt = *src;
 		return start_next_packet(dev);
 	}
@@ -1581,6 +1681,10 @@ static int run_one_packet(const struct device *dev, const struct mspi_xfer_packe
 
 		if (max_data_bytes) {
 			chunk = MIN(chunk, (size_t)max_data_bytes);
+		}
+
+		if (rx_fifo_depth != 0U) {
+			chunk = rx_fifo_chunk(chunk, rx_fifo_depth);
 		}
 
 		dev_data->sub_pkt = (struct mspi_xfer_packet){
@@ -1657,8 +1761,19 @@ static int finalize_packet(const struct device *dev, int rc)
 static int _api_transceive(const struct device *dev,
 			   const struct mspi_xfer *req)
 {
+	const struct mspi_dw_config *dev_config = dev->config;
 	struct mspi_dw_data *dev_data = dev->data;
 	int rc;
+
+#if defined(CONFIG_MSPI_MEMMAP)
+	/* XIP transfers with a fixed frame size take it from CTRLR0, which
+	 * other transfers overwrite.
+	 */
+	if (dev_data->xip_enabled != 0U && dev_data->xip_fixed_dfs) {
+		LOG_ERR("Transfers are not possible while DDR XIP is enabled");
+		return -EBUSY;
+	}
+#endif
 
 	if (dev_data->standard_spi) {
 		if (req->tx_dummy) {
@@ -1700,6 +1815,20 @@ static int _api_transceive(const struct device *dev,
 	 * are started by ISR.
 	 */
 	if (req->async) {
+		if (dev_config->rx_fifo_depth_no_stretch != 0U && !dev_data->standard_spi) {
+			for (uint32_t i = 0; i < req->num_packet; i++) {
+				const struct mspi_xfer_packet *packet = &req->packets[i];
+
+				if (packet->dir == MSPI_RX &&
+				    rx_fifo_chunk(packet->num_bytes,
+						  dev_config->rx_fifo_depth_no_stretch) <
+				    packet->num_bytes) {
+					LOG_ERR("Async RX packet exceeds the RX FIFO");
+					return -ENOTSUP;
+				}
+			}
+		}
+
 		dev_data->packets_done = 0;
 		dev_data->sub_pkt = req->packets[0];
 		return start_next_packet(dev);
@@ -1846,9 +1975,16 @@ static int _api_xip_config(const struct device *dev,
 			   const struct mspi_memmap_cfg *cfg)
 {
 	struct mspi_dw_data *dev_data = dev->data;
+	uint32_t read_wrap_cmd;
+	uint32_t write_wrap_cmd;
 	int rc;
 
 	if (!cfg->enable) {
+		/* Nothing to undo, and no usage count to drop */
+		if ((dev_data->xip_enabled & BIT(dev_id->dev_idx)) == 0U) {
+			return 0;
+		}
+
 		rc = vendor_specific_xip_disable(dev, dev_id, cfg);
 		if (rc < 0) {
 			return rc;
@@ -1876,15 +2012,24 @@ static int _api_xip_config(const struct device *dev,
 		return 0;
 	}
 
+	/* Wrapping bursts use the device commands unless the map sets its own */
+	read_wrap_cmd = cfg->wrap_cmd_enable ? cfg->read_wrap_cmd
+					     : dev_data->xip_params_stored.read_cmd;
+	write_wrap_cmd = cfg->wrap_cmd_enable ? cfg->write_wrap_cmd
+					      : dev_data->xip_params_stored.write_cmd;
+
 	if (!dev_data->xip_enabled) {
 		struct xip_params *params = &dev_data->xip_params_active;
 		struct xip_ctrl ctrl = {0};
 
 		*params = dev_data->xip_params_stored;
+		params->read_wrap_cmd = read_wrap_cmd;
+		params->write_wrap_cmd = write_wrap_cmd;
 
 		if (!apply_xip_io_mode(dev_data, &ctrl) ||
 		    !apply_xip_cmd_length(dev_data, &ctrl) ||
-		    !apply_xip_addr_length(dev_data, &ctrl)) {
+		    !apply_xip_addr_length(dev_data, &ctrl) ||
+		    !apply_xip_data_rate(dev_data, &ctrl)) {
 			return -EINVAL;
 		}
 
@@ -1893,6 +2038,14 @@ static int _api_xip_config(const struct device *dev,
 			LOG_ERR("Unsupported RX (%u) or TX (%u) dummy cycles",
 				params->rx_dummy, params->tx_dummy);
 			return -EINVAL;
+		}
+
+		/* Writes narrower than the fixed frame need the data mask */
+		if (cfg->permission == MSPI_MEMMAP_READ_WRITE &&
+		    (ctrl.write & XIP_WRITE_CTRL_DFS_HC_BIT) != 0U &&
+		    (ctrl.write & XIP_WRITE_CTRL_DM_EN_BIT) == 0U) {
+			LOG_ERR("DDR XIP writes need DQS");
+			return -ENOTSUP;
 		}
 
 		/* Increase usage count additionally to prevent the controller
@@ -1911,20 +2064,29 @@ static int _api_xip_config(const struct device *dev,
 
 		/* Make sure the baud rate, serial clock phase/polarity and RX
 		 * sample delay registers are configured properly. They may not
-		 * be if non-XIP transfers have not been performed yet.
+		 * be if non-XIP transfers have not been performed yet. With
+		 * a fixed frame size, XIP transfers use 32-bit frames.
 		 */
+		dev_data->xip_fixed_dfs = (ctrl.read & XIP_CTRL_DFS_HC_BIT) != 0U;
+		if (dev_data->xip_fixed_dfs) {
+			dev_data->ctrlr0 &= ~(CTRLR0_DFS_MASK | CTRLR0_DFS32_MASK);
+			dev_data->ctrlr0 |= FIELD_PREP(CTRLR0_DFS_MASK, 31) |
+					    FIELD_PREP(CTRLR0_DFS32_MASK, 31);
+		}
+
 		write_ctrlr0(dev, dev_data->ctrlr0);
 		write_baudr(dev, dev_data->baudr);
 		write_rx_sample_dly(dev, dev_data->rx_sample_dly);
+		configure_txd_drive_edge(dev);
 
 		write_xip_incr_inst(dev, params->read_cmd);
-		write_xip_wrap_inst(dev, params->read_cmd);
+		write_xip_wrap_inst(dev, params->read_wrap_cmd);
 		write_xip_ctrl(dev, ctrl.read);
 
 		if (cfg->permission == MSPI_MEMMAP_READ_WRITE) {
 #if MEMMAP_WRITE_SUPPORT_INSTANCES != 0
 			write_xip_write_incr_inst(dev, params->write_cmd);
-			write_xip_write_wrap_inst(dev, params->write_cmd);
+			write_xip_write_wrap_inst(dev, params->write_wrap_cmd);
 			write_xip_write_ctrl(dev, ctrl.write);
 #else
 			LOG_ERR("XIP write access not supported by this controller");
@@ -1939,6 +2101,8 @@ static int _api_xip_config(const struct device *dev,
 		   dev_data->xip_params_stored.read_cmd ||
 		   dev_data->xip_params_active.write_cmd !=
 		   dev_data->xip_params_stored.write_cmd ||
+		   dev_data->xip_params_active.read_wrap_cmd != read_wrap_cmd ||
+		   dev_data->xip_params_active.write_wrap_cmd != write_wrap_cmd ||
 		   dev_data->xip_params_active.cmd_length !=
 		   dev_data->xip_params_stored.cmd_length ||
 		   dev_data->xip_params_active.addr_length !=
@@ -1946,13 +2110,24 @@ static int _api_xip_config(const struct device *dev,
 		   dev_data->xip_params_active.rx_dummy !=
 		   dev_data->xip_params_stored.rx_dummy ||
 		   dev_data->xip_params_active.tx_dummy !=
-		   dev_data->xip_params_stored.tx_dummy) {
+		   dev_data->xip_params_stored.tx_dummy ||
+		   dev_data->xip_params_active.data_rate !=
+		   dev_data->xip_params_stored.data_rate ||
+		   dev_data->xip_params_active.dqs_enable !=
+		   dev_data->xip_params_stored.dqs_enable) {
 		LOG_ERR("Conflict with configuration already used for XIP.");
 		return -EINVAL;
 	}
 
 	rc = vendor_specific_xip_enable(dev, dev_id, cfg);
 	if (rc < 0) {
+		if (dev_data->xip_enabled == 0U) {
+			int rc2 = pm_device_runtime_put(dev);
+
+			if (rc2 < 0) {
+				LOG_ERR_PM_DEVICE_RUNTIME_PUT(dev, rc2);
+			}
+		}
 		return rc;
 	}
 
@@ -2196,7 +2371,10 @@ static DEVICE_API(mspi, drv_api) = {
 	.rx_fifo_threshold =						\
 		DT_INST_PROP_OR(inst, rx_fifo_threshold,		\
 				1 * RX_FIFO_DEPTH(inst) / 8 - 1),	\
-	.rx_sample_dly = DT_INST_PROP_OR(inst, rx_sample_delay_initial, 0)
+	.rx_sample_dly = DT_INST_PROP_OR(inst, rx_sample_delay_initial, 0), \
+	.rx_fifo_depth_no_stretch =					\
+		COND_CODE_1(DT_INST_PROP(inst, no_clock_stretching),	\
+			    (RX_FIFO_DEPTH(inst)), (0))
 
 #define MSPI_DW_DMA_DATA_LEVELS(inst)					\
 	.dma_tx_data_level =						\

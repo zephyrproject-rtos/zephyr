@@ -5,7 +5,7 @@ description: STM32 PSRAM device on mspi bus
 
 compatible: "st,psram-device"
 
-include: ["mspi-device.yaml", "jedec,jesd216.yaml"]
+include: aps-z8-mspi.yaml
 
 properties:
   st,timing-config:
@@ -30,16 +30,6 @@ properties:
       - 1
       - 2
       - 3
-
-  aps-version:
-    type: string
-    default: generic
-    enum:
-      - generic
-      - APS256
-      - APS6408L
-    description: |
-      Specifies the AP Memory pSRAM variant connected to the MSPI interface.
 
   read-command:
     required: true

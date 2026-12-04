@@ -6,3 +6,45 @@ description: AP Memory pSRAM Version Z8 on MSPI bus
 compatible: "aps-z8"
 
 include: [mspi-device.yaml, "jedec,jesd216.yaml"]
+
+properties:
+  aps-version:
+    type: string
+    default: generic
+    enum:
+      - generic
+      - APS256
+      - APS6408L
+      - APS512XXN
+    description: |
+      AP Memory pSRAM variant. APS256, APS6408L and the octal APS512XXN
+      share one set of latency codes, and their mode registers are read two
+      at a time from an even address. Other parts, such as the APS51216BA,
+      use generic.
+
+  read-latency:
+    type: int
+    description: |
+      Read latency of the pSRAM in clock cycles, written to MR0. Defaults
+      to rx-dummy. Set it when the controller counts its dummy cycles
+      differently from the pSRAM latency.
+
+  write-latency:
+    type: int
+    description: |
+      Write latency of the pSRAM in clock cycles, written to MR4. Defaults
+      to tx-dummy. Set it when the controller counts its dummy cycles
+      differently from the pSRAM latency.
+
+  wrap-size:
+    type: int
+    enum:
+      - 16
+      - 32
+      - 64
+      - 2048
+    description: |
+      Size in bytes at which wrapping bursts wrap around, written to the
+      burst length field of MR8. Set it to the cache line size of the bus
+      masters when memmap-wrap-commands is used. Without it, MR8 keeps its
+      reset value, 32 bytes on most parts.

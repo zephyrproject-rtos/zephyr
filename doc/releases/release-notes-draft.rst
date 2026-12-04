@@ -142,6 +142,12 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* MSPI
+
+  * A memory mapped region can serve wrapping bursts, such as cache line fills, with the
+    wrapping commands of the memory, set in :c:struct:`mspi_memmap_cfg` or with the
+    ``memmap-wrap-commands`` devicetree property.
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
