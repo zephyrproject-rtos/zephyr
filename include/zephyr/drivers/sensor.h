@@ -16,7 +16,7 @@
  * @brief Interfaces for sensors.
  * @defgroup sensor_interface Sensor
  * @since 1.2
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup io_interfaces
  * @{
  *
@@ -238,6 +238,39 @@ enum sensor_channel {
 	/** Number of revolutions for quadrature decoder */
 	SENSOR_CHAN_ENCODER_REVOLUTIONS,
 
+	/**
+	 * Line-to-line RMS voltage of an AC power line, in volts.
+	 *
+	 * The channel index selects the pair of lines, see
+	 * sensor_ac_topology_lines().
+	 */
+	SENSOR_CHAN_VOLTAGE_LL,
+	/** Reactive power, in volt-amperes reactive (var). */
+	SENSOR_CHAN_REACTIVE_POWER,
+	/** Apparent power, in volt-amperes (VA). */
+	SENSOR_CHAN_APPARENT_POWER,
+	/** Power factor, from -1 to 1, dimensionless. */
+	SENSOR_CHAN_POWER_FACTOR,
+	/** Phase angle between the voltage and the current of a line, in degrees. */
+	SENSOR_CHAN_PHASE_ANGLE,
+	/** Angle of the voltage of a line relative to the voltage of line A, in degrees. */
+	SENSOR_CHAN_VOLTAGE_ANGLE,
+	/**
+	 * Imported (consumed) active energy, in milliwatt-hours (mWh).
+	 *
+	 * Energy channels are unsigned counters decoded as
+	 * @ref sensor_uint64_data, see @ref SENSOR_CHANNEL_IS_ENERGY.
+	 */
+	SENSOR_CHAN_ACTIVE_ENERGY_IMPORT,
+	/** Exported (generated) active energy, in milliwatt-hours (mWh). */
+	SENSOR_CHAN_ACTIVE_ENERGY_EXPORT,
+	/** Imported reactive energy, in millivolt-ampere-reactive-hours (mvarh). */
+	SENSOR_CHAN_REACTIVE_ENERGY_IMPORT,
+	/** Exported reactive energy, in millivolt-ampere-reactive-hours (mvarh). */
+	SENSOR_CHAN_REACTIVE_ENERGY_EXPORT,
+	/** Apparent energy, in millivolt-ampere-hours (mVAh). */
+	SENSOR_CHAN_APPARENT_ENERGY,
+
 	/** All channels. */
 	SENSOR_CHAN_ALL,
 
@@ -293,6 +326,23 @@ enum sensor_channel {
 #define SENSOR_CHANNEL_IS_GYRO(chan)                                           \
 	((chan) == SENSOR_CHAN_GYRO_XYZ || (chan) == SENSOR_CHAN_GYRO_X ||     \
 	 (chan) == SENSOR_CHAN_GYRO_Y || (chan) == SENSOR_CHAN_GYRO_Z)
+
+/**
+ * @brief Checks if a given channel is an energy channel
+ *
+ * Energy channels are monotonic counters. They are decoded as
+ * @ref sensor_uint64_data rather than @ref sensor_q31_data.
+ *
+ * @param[in] chan The channel to check
+ * @retval true if @p chan is an energy channel
+ * @retval false otherwise
+ */
+#define SENSOR_CHANNEL_IS_ENERGY(chan)                                                             \
+	((chan) >= SENSOR_CHAN_ACTIVE_ENERGY_IMPORT && (chan) <= SENSOR_CHAN_APPARENT_ENERGY)
+
+/* SENSOR_CHANNEL_IS_ENERGY() needs the five energy channels to be contiguous */
+BUILD_ASSERT(SENSOR_CHAN_APPARENT_ENERGY - SENSOR_CHAN_ACTIVE_ENERGY_IMPORT == 4,
+	     "a channel was added among the energy channels");
 
 /**
  * @brief Sensor trigger types.
@@ -437,6 +487,20 @@ enum sensor_attribute {
 	SENSOR_ATTR_RESOLUTION,
 	/** Chip ID of a sensor */
 	SENSOR_ATTR_CHIP_ID,
+	/**
+	 * Wiring of an AC power line, one of @ref sensor_ac_topology in val1.
+	 *
+	 * It selects which channels and indexes an energy meter reports, see
+	 * sensor_ac_topology_lines(). Energy meters implement getting it; setting
+	 * it is optional.
+	 */
+	SENSOR_ATTR_AC_TOPOLOGY,
+	/** Nominal frequency of an AC power line, in Hz. */
+	SENSOR_ATTR_AC_NOMINAL_FREQUENCY,
+	/** Ratio of a current transformer, primary over secondary current. */
+	SENSOR_ATTR_AC_CT_RATIO,
+	/** Ratio of a voltage transformer, primary over secondary voltage. */
+	SENSOR_ATTR_AC_VT_RATIO,
 	/**
 	 * Number of all common sensor attributes.
 	 */
