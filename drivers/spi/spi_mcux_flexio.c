@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, STRIM, ALC
- * Copyright 2024-2025 NXP
+ * Copyright 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -262,6 +262,10 @@ static int spi_mcux_flexio_configure(const struct device *dev,
 	}
 
 	FLEXIO_SPI_MasterGetDefaultConfig(&controller_config);
+#if !(defined(FSL_FEATURE_FLEXIO_HAS_DOZE_MODE_SUPPORT) && \
+		(FSL_FEATURE_FLEXIO_HAS_DOZE_MODE_SUPPORT == 0))
+	controller_config.enableInDoze = true;
+#endif
 
 	word_size = SPI_WORD_SIZE_GET(spi_cfg->operation);
 	if ((word_size != 8) && (word_size != 16) && (word_size != 32)) {
