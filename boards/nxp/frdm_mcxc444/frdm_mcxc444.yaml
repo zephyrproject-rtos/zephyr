@@ -1,5 +1,5 @@
 #
-# Copyright 2024-2025 NXP
+# Copyright 2024-2026 NXP
 #
 # SPDX-License-Identifier: Apache-2.0
 #
@@ -19,6 +19,7 @@ supported:
   - flash
   - gpio
   - i2c
+  - spi
   - uart
   - pwm
   - regulator
