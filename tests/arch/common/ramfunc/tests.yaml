@@ -4,8 +4,10 @@ tests:
     tags:
       - arm
       - userspace
+      - xip
     arch_allow:
       - arm
+      - arm64
       - riscv
     platform_exclude:
       - adp_xc7k/ae350_d25f/lm
