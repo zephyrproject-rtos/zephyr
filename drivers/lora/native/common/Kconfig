@@ -5,3 +5,8 @@ config LORA_NATIVE_RADIO
 	bool
 	help
 	  Operation handling shared by the native radio drivers.
+
+config LORA_LR_HAL
+	bool
+	help
+	  Enable shared HAL for LoRa gen 3 and 4 radios' native drivers.
