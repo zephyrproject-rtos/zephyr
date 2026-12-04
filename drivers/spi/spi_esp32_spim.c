@@ -72,6 +72,9 @@ BUILD_ASSERT(((CONFIG_SPI_ESP32_DMA_BUF_SIZE % 4U) == 0U) &&
 #define SPI_DMA_RX 0
 #define SPI_DMA_TX 1
 
+/* Chunks this short on the wire end before their interrupt would be handled */
+#define SPI_ESP32_CHUNK_POLL_US 32U
+
 #if CONFIG_PM
 static void spi_esp32_pm_policy_state_lock_get(const struct device *dev)
 {
@@ -230,8 +233,10 @@ static void spi_esp32_dma_tx_start(const struct device *dev, uint8_t *buf, size_
 }
 #endif /* SOC_GDMA_SUPPORTED */
 
-static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *tx_buf,
-					     uint8_t *rx_buf, size_t bit_len, bool cs_keep_active)
+/* Set up one hardware transaction and start it on the wire */
+static int IRAM_ATTR spi_esp32_transfer_bits_start(const struct device *dev, uint8_t *tx_buf,
+						   uint8_t *rx_buf, size_t bit_len,
+						   bool cs_keep_active)
 {
 	struct spi_esp32_data *data = dev->data;
 	const struct spi_esp32_config *cfg = dev->config;
@@ -357,9 +362,15 @@ static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *
 	spi_ll_master_select_cs(hal->hw, hal_dev->cs_pin_id);
 	spi_hal_user_start(hal);
 
-	while (!spi_hal_usr_is_done(hal)) {
-		/* nop */
-	}
+	return 0;
+}
+
+/* Complete the transaction the hardware reported done, reading rx_buf without DMA */
+static void IRAM_ATTR spi_esp32_transfer_bits_end(const struct device *dev, uint8_t *rx_buf)
+{
+	struct spi_esp32_data *data = dev->data;
+	const struct spi_esp32_config *cfg = dev->config;
+	spi_hal_trans_config_t *hal_trans = &data->trans_config;
 
 #if defined(SOC_GDMA_SUPPORTED)
 	if (cfg->dma_enabled) {
@@ -369,7 +380,8 @@ static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *
 			 * data the DMA just wrote to memory. No-op when CACHE_MANAGEMENT
 			 * is disabled.
 			 */
-			sys_cache_data_invd_range(hal_trans->rcv_buffer, len_bytes);
+			sys_cache_data_invd_range(hal_trans->rcv_buffer,
+						  DIV_ROUND_UP(hal_trans->rx_bitlen, 8U));
 		}
 		if (hal_trans->send_buffer) {
 			dma_stop(cfg->dma_dev, cfg->dma_tx_ch);
@@ -377,10 +389,28 @@ static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *
 	}
 #endif
 
-	if (!cfg->dma_enabled) {
+	if (!cfg->dma_enabled && (rx_buf != NULL)) {
 		/* read data */
-		spi_hal_fetch_result(hal);
+		spi_ll_read_buffer(data->hal.hw, rx_buf, hal_trans->rx_bitlen);
 	}
+}
+
+static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *tx_buf,
+					     uint8_t *rx_buf, size_t bit_len, bool cs_keep_active)
+{
+	struct spi_esp32_data *data = dev->data;
+	int err;
+
+	err = spi_esp32_transfer_bits_start(dev, tx_buf, rx_buf, bit_len, cs_keep_active);
+	if (err != 0) {
+		return err;
+	}
+
+	while (!spi_hal_usr_is_done(&data->hal)) {
+		/* nop */
+	}
+
+	spi_esp32_transfer_bits_end(dev, rx_buf);
 
 	return 0;
 }
@@ -494,11 +524,12 @@ static void IRAM_ATTR spi_esp32_bitstream_to_frames(uint8_t *dst, const uint8_t 
 	}
 }
 
-/* Send words that are not a multiple of 8 bits, or MSB first words wider than
- * 8 bits, as a contiguous bit stream
+/* Start words that are not a multiple of 8 bits, or MSB first words wider than
+ * 8 bits, on the wire as a contiguous bit stream. A single frame of 8n + 1 bits
+ * is sent in two transactions before returning.
  */
-static int IRAM_ATTR spi_esp32_transfer_bitstream(const struct device *dev, size_t frames,
-						  bool cs_keep_active)
+static int IRAM_ATTR spi_esp32_transfer_bitstream_start(const struct device *dev, size_t frames,
+							bool cs_keep_active)
 {
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_esp32_data *data = dev->data;
@@ -552,24 +583,59 @@ static int IRAM_ATTR spi_esp32_transfer_bitstream(const struct device *dev, size
 			}
 			memcpy(ctx->rx_buf, &word, data->dfs);
 		}
-	} else {
-		if (ctx->tx_buf != NULL) {
-			spi_esp32_frames_to_bitstream(tx, ctx->tx_buf, frames, word_size, data->dfs,
-						      lsb);
+
+		if (err == 0) {
+			spi_context_update_tx(ctx, data->dfs, frames);
+			spi_context_update_rx(ctx, data->dfs, frames);
 		}
 
-		err = spi_esp32_transfer_bits(dev, tx, rx, bit_len, cs_keep_active);
-
-		if ((err == 0) && (rx != NULL)) {
-			spi_esp32_bitstream_to_frames(ctx->rx_buf, rx, frames, word_size, data->dfs,
-						      lsb);
-		}
+		return err;
 	}
 
-	return err;
+	if (ctx->tx_buf != NULL) {
+		spi_esp32_frames_to_bitstream(tx, ctx->tx_buf, frames, word_size, data->dfs, lsb);
+	}
+
+	err = spi_esp32_transfer_bits_start(dev, tx, rx, bit_len, cs_keep_active);
+	if (err != 0) {
+		return err;
+	}
+
+	spi_context_update_tx(ctx, data->dfs, frames);
+
+	data->chunk_packed = true;
+	data->chunk_tx_temp = NULL;
+	data->chunk_rx_temp = NULL;
+	data->chunk_frames = frames;
+	data->chunk_active = true;
+
+	return 0;
 }
 
-static int IRAM_ATTR spi_esp32_transfer(const struct device *dev)
+/* Complete a bit stream chunk, converting what it received back to frames */
+static void IRAM_ATTR spi_esp32_transfer_bitstream_finish(const struct device *dev)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+	struct spi_esp32_data *data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+	bool lsb = (ctx->config->operation & SPI_TRANSFER_LSB) != 0U;
+	uint8_t cpu_buf[SOC_SPI_MAXIMUM_BUFFER_SIZE] __aligned(4);
+	uint8_t *rx = NULL;
+
+	if (ctx->rx_buf != NULL) {
+		rx = cfg->dma_enabled ? &cfg->dma_buf[SPI_DMA_BUF_RX_OFFSET] : cpu_buf;
+	}
+
+	spi_esp32_transfer_bits_end(dev, rx);
+
+	if (rx != NULL) {
+		spi_esp32_bitstream_to_frames(ctx->rx_buf, rx, data->chunk_frames, data->word_size,
+					      data->dfs, lsb);
+	}
+}
+
+/* Set up one chunk and start it on the wire */
+static int IRAM_ATTR spi_esp32_transfer_start(const struct device *dev)
 {
 	struct spi_esp32_data *data = dev->data;
 	const struct spi_esp32_config *cfg = dev->config;
@@ -632,12 +698,7 @@ static int IRAM_ATTR spi_esp32_transfer(const struct device *dev)
 		!spi_cs_is_gpio(ctx->config) && (tx_remaining > 0 || rx_remaining > 0);
 
 	if (packed && (transfer_len_frames > 0U)) {
-		err = spi_esp32_transfer_bitstream(dev, transfer_len_frames, cs_keep_active);
-		if (err == 0) {
-			spi_context_update_tx(&data->ctx, data->dfs, transfer_len_frames);
-			spi_context_update_rx(&data->ctx, data->dfs, transfer_len_frames);
-		}
-		return err;
+		return spi_esp32_transfer_bitstream_start(dev, transfer_len_frames, cs_keep_active);
 	}
 
 	if (cfg->dma_enabled) {
@@ -676,26 +737,73 @@ static int IRAM_ATTR spi_esp32_transfer(const struct device *dev)
 		}
 	}
 
-	err = spi_esp32_transfer_bits(dev, (tx_temp != NULL) ? tx_temp : (uint8_t *)ctx->tx_buf,
-				      (rx_temp != NULL) ? rx_temp : ctx->rx_buf, bit_len,
-				      cs_keep_active);
+	err = spi_esp32_transfer_bits_start(dev,
+					    (tx_temp != NULL) ? tx_temp : (uint8_t *)ctx->tx_buf,
+					    (rx_temp != NULL) ? rx_temp : ctx->rx_buf, bit_len,
+					    cs_keep_active);
 	if (err != 0) {
 		goto free;
 	}
 
 	spi_context_update_tx(&data->ctx, data->dfs, transfer_len_frames);
 
-	if (rx_temp) {
-		memcpy(&ctx->rx_buf[0], rx_temp, transfer_len_bytes);
-	}
+	data->chunk_packed = false;
+	data->chunk_tx_temp = tx_temp;
+	data->chunk_rx_temp = rx_temp;
+	data->chunk_frames = transfer_len_frames;
+	data->chunk_active = true;
 
-	spi_context_update_rx(&data->ctx, data->dfs, transfer_len_frames);
+	return 0;
 
 free:
 	k_free(tx_temp);
 	k_free(rx_temp);
 
 	return err;
+}
+
+/* Complete the chunk the hardware reported done */
+static void IRAM_ATTR spi_esp32_transfer_finish(const struct device *dev)
+{
+	struct spi_esp32_data *data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+	uint8_t *rx_temp = data->chunk_rx_temp;
+
+	if (data->chunk_packed) {
+		spi_esp32_transfer_bitstream_finish(dev);
+	} else {
+		spi_esp32_transfer_bits_end(dev, data->trans_config.rcv_buffer);
+
+		if (rx_temp != NULL) {
+			memcpy(&ctx->rx_buf[0], rx_temp, data->chunk_frames * data->dfs);
+		}
+	}
+
+	spi_context_update_rx(ctx, data->dfs, data->chunk_frames);
+
+	k_free(data->chunk_tx_temp);
+	k_free(rx_temp);
+	data->chunk_active = false;
+}
+
+/* Send one chunk and wait for it on the wire */
+static int IRAM_ATTR __maybe_unused spi_esp32_transfer(const struct device *dev)
+{
+	struct spi_esp32_data *data = dev->data;
+	int err;
+
+	err = spi_esp32_transfer_start(dev);
+	if ((err != 0) || !data->chunk_active) {
+		return err;
+	}
+
+	while (!spi_hal_usr_is_done(&data->hal)) {
+		/* nop */
+	}
+
+	spi_esp32_transfer_finish(dev);
+
+	return 0;
 }
 
 #ifdef CONFIG_ESP32_SPI_TARGET
@@ -821,12 +929,18 @@ static void IRAM_ATTR spi_esp32_target_transfer(const struct device *dev)
 #endif /* CONFIG_ESP32_SPI_TARGET */
 
 #ifdef CONFIG_SPI_ESP32_INTERRUPT
+static bool IRAM_ATTR spi_esp32_chunk_is_short(const struct spi_esp32_data *data)
+{
+	return ((uint64_t)data->trans_config.tx_bitlen * USEC_PER_SEC) <=
+	       ((uint64_t)SPI_ESP32_CHUNK_POLL_US * data->ctx.config->frequency);
+}
+
 static void IRAM_ATTR spi_esp32_isr(void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_esp32_data *data = dev->data;
-	int ret;
+	int ret = 0;
 
 #ifdef CONFIG_ESP32_SPI_TARGET
 	if (data->target_mode) {
@@ -846,9 +960,33 @@ static void IRAM_ATTR spi_esp32_isr(void *arg)
 	}
 #endif /* CONFIG_ESP32_SPI_TARGET */
 
-	do {
-		ret = spi_esp32_transfer(dev);
-	} while (ret == 0 && spi_esp32_transfer_ongoing(data));
+	/*
+	 * One chunk per interrupt: finish the chunk that raised it, if any, and
+	 * start the next, so that no thread waits for the wire time. A short
+	 * chunk is waited for here instead.
+	 */
+	spi_ll_clear_int_stat(cfg->spi);
+
+	if (data->chunk_active) {
+		spi_esp32_transfer_finish(dev);
+	}
+
+	while ((ret == 0) && spi_esp32_transfer_ongoing(data)) {
+		ret = spi_esp32_transfer_start(dev);
+		if ((ret != 0) || !data->chunk_active) {
+			continue;
+		}
+
+		if (!spi_esp32_chunk_is_short(data)) {
+			return;
+		}
+
+		while (!spi_hal_usr_is_done(&data->hal)) {
+			/* nop */
+		}
+
+		spi_esp32_transfer_finish(dev);
+	}
 
 	spi_esp32_complete(dev, data, cfg->spi, ret);
 
@@ -1397,7 +1535,21 @@ static int transceive(const struct device *dev,
 			 * the next transfer
 			 */
 			spi_ll_disable_int(cfg->spi);
+			if (data->chunk_active) {
+				/* Let the chunk on the wire end before releasing its buffers */
+				uint32_t wait_us =
+					(uint64_t)data->trans_config.tx_bitlen * USEC_PER_SEC /
+						data->ctx.config->frequency +
+					CONFIG_SPI_COMPLETION_TIMEOUT_TOLERANCE * USEC_PER_MSEC;
+
+				if (!WAIT_FOR(spi_hal_usr_is_done(&data->hal), wait_us,
+					      k_busy_wait(1))) {
+					LOG_ERR("Chunk did not end");
+				}
+				spi_esp32_transfer_finish(dev);
+			}
 			spi_ll_clear_int_stat(cfg->spi);
+			spi_context_clear_completion(&data->ctx);
 			spi_context_cs_control(&data->ctx, false);
 #ifdef CONFIG_PM
 			spi_esp32_pm_policy_state_lock_put(dev);
