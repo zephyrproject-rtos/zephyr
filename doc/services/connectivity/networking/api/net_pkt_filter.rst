@@ -42,7 +42,7 @@ appended to or removed from a rule list contained in a
 There are different sets of rules for different layers in the network stack.
 Some of the rules are applied for L2 layer like Ethernet, and some for L3 layer
 where IPv4 or IPv6 protocol is handled. The ``local_in`` rules are for matching
-the UDP, TCP, ICMPv4 and ICMPv6 packets that are delivered to this host. They are applied
+the UDP, TCP, ICMPv4, ICMPv6 and IGMP packets that are delivered to this host. They are applied
 after the IP headers have been processed and a fragmented packet has been reassembled.
 The rule support for different layers can be controlled by relevant Kconfig options
 mentioned below.
@@ -53,8 +53,8 @@ mentioned below.
   enabled or disabled by :kconfig:option:`CONFIG_NET_PKT_FILTER_IPV4_HOOK` option.
 * ``npf_ipv6_recv_rules`` is a rule list applied for incoming IPv6 packets. Can be
   enabled or disabled by :kconfig:option:`CONFIG_NET_PKT_FILTER_IPV6_HOOK` option.
-* ``npf_local_in_recv_rules`` is a rule list applied for incoming UDP, TCP, ICMPv4 and ICMPv6
-  packets that are delivered to this host.
+* ``npf_local_in_recv_rules`` is a rule list applied for incoming UDP, TCP, ICMPv4, ICMPv6 and
+  IGMP packets that are delivered to this host.
   Can be enabled or disabled by :kconfig:option:`CONFIG_NET_PKT_FILTER_LOCAL_IN_HOOK` option.
 
 If a filter rule list is empty then ``NET_OK`` is assumed. If a non-empty
