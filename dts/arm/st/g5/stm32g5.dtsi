@@ -528,6 +528,14 @@
 			};
 		};
 
+		crc: crc@40023000 {
+			compatible = "st,stm32-crc";
+			reg = <0x40023000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB1, 12)>;
+			resets = <&rctl STM32_RESET(AHB1, 12)>;
+			status = "disabled";
+		};
+
 		adc12_common: adc@42020000 {
 			compatible = "st,stm32n6-adc", "st,stm32-adc";
 			reg = <0x42020000 DT_SIZE_K(1)>;
@@ -721,6 +729,40 @@
 				#gpio-cells = <2>;
 				clocks = <&rcc STM32_CLOCK(AHB4, 16)>;
 			};
+		};
+
+		aes: crypto@46006000 {
+			compatible = "st,stm32-aes";
+			reg = <0x46006000 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB4, 0)>;
+			resets = <&rctl STM32_RESET(AHB4, 0)>;
+			interrupts = <119 0>;
+			interrupt-names = "global";
+			status = "disabled";
+		};
+
+		hash: crypto@46006400 {
+			compatible = "st,stm32-hash";
+			reg = <0x46006400 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB4, 1)>;
+			resets = <&rctl STM32_RESET(AHB4, 1)>;
+			interrupts = <120 0>;
+			interrupt-names = "global";
+			st,has-sha384-algorithm;
+			st,has-sha512-algorithm;
+			status = "disabled";
+		};
+
+		rng: rng@46006800 {
+			compatible = "st,stm32-rng";
+			reg = <0x46006800 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB4, 2)>;
+			interrupts = <117 0>;
+			interrupt-names = "global";
+			nist-config = <0x00100100>;
+			health-test-config = <0xaac7>;
+			noise-source-control = <0x1ff>;
+			status = "disabled";
 		};
 	};
 
