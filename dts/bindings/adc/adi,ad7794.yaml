@@ -19,19 +19,8 @@ description: |
   - zephyr,vbias-pins: AD7794_VBIAS_*
   - zephyr,resolution: 24
 
-compatible: "adi,ad7794"
+  Example:
 
-include: [adc-controller.yaml, spi-device.yaml]
-
-properties:
-  "#io-channel-cells":
-    const: 1
-
-io-channel-cells:
-  - input
-
-examples:
-  - |
     #include <zephyr/dt-bindings/adc/adc.h>
     #include <zephyr/dt-bindings/adc/ad7794-adc.h>
 
@@ -55,3 +44,14 @@ examples:
         zephyr,current-source-pin = [AD7794_IEXCDIR_IOUT1_IOUT2 AD7794_IEXCEN_1_MA];
       };
     };
+
+compatible: "adi,ad7794"
+
+include: [adc-controller.yaml, spi-device.yaml]
+
+properties:
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input
