@@ -31,4 +31,8 @@ int wifi_ncp_sta_scan_abort(void *if_priv);
 
 int wifi_ncp_sta_get_scan_results(void *if_priv);
 
+/* Wi-Fi management operation */
+int wifi_ncp_sta_mgmt_scan(const struct device *dev, struct net_if *iface,
+			   struct wifi_scan_params *params, scan_result_cb_t cb);
+
 #endif /* ZEPHYR_DRIVERS_WIFI_SILABS_NCP_WIFI_NCP_SCAN_H_ */
