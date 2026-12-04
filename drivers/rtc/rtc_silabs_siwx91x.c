@@ -13,6 +13,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 #include "rtc_utils.h"
+#include <sl_wiseconnect_config.h>
 #include "sl_si91x_calendar.h"
 
 LOG_MODULE_REGISTER(siwx91x_rtc, CONFIG_RTC_LOG_LEVEL);

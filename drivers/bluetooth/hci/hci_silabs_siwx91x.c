@@ -12,6 +12,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_hci_driver_siwg917);
 
+#include <sl_wiseconnect_config.h>
 #include "rsi_ble.h"
 #include "rsi_ble_common_config.h"
 #include "siwx91x_nwp.h"

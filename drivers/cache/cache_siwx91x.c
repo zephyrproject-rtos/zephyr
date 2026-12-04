@@ -8,6 +8,9 @@
 #include <zephyr/sys/barrier.h>
 #include <zephyr/sys/sys_io.h>
 
+#include <sl_wiseconnect_config.h>
+#include "rsi_pll.h"
+
 /*
  * The SiWx91x has an external AHB instruction cache for the QSPI flash. It
  * has no data cache. While the cache is disabled, instruction fetches bypass

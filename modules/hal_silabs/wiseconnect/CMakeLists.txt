@@ -1,6 +1,8 @@
 # Copyright (c) 2024 Silicon Laboratories Inc.
 # SPDX-License-Identifier: Apache-2.0
 
+zephyr_library_named(wiseconnect)
+
 set(SISDK       ${ZEPHYR_HAL_SILABS_MODULE_DIR}/simplicity_sdk)
 set(WISECONNECT ${ZEPHYR_HAL_SILABS_MODULE_DIR}/wiseconnect)
 
@@ -24,24 +26,10 @@ function(wiseconnect_get_ram_config node_var out_var)
 endfunction()
 wiseconnect_get_ram_config("sram0" RAM_MEM_CONFIG)
 
-# Keep these values sync with
+# WiseConnect macros are generated into sl_wiseconnect_config.h.
+# Keep the values in sync with
 # components/device/silabs/si91x/mcu/core/chip/component/siwg917*.slcc
-zephyr_compile_definitions(
-  SL_SI91X_ENABLE_LITTLE_ENDIAN
-  SL_SI91X_SI917_RAM_MEM_CONFIG=${RAM_MEM_CONFIG}
-  SLI_CODE_CLASSIFICATION_DISABLE
-  SL_SI91X_REQUIRES_INTF_PLL
-  SLI_SI91X_MCU_COMMON_FLASH_MODE
-  SLI_SI91X_MCU_CONFIG_RADIO_BOARD_VER2
-  SLI_SI91X_MCU_CONFIG_RADIO_BOARD_BASE_VER
-  SLI_SI91X_MCU_ENABLE_FLASH_BASED_EXECUTION
-  SLI_SI91X_MCU_ENABLE_IPMU_APIS
-  SLI_SI91X_MCU_INTERFACE
-  SLI_SI91X_ENABLE_OS
-  SLI_SI917
-  SLI_SI917B0
-  SLI_POWER_MANAGER_USE_CRITICAL_IRQ_FOR_PS_API=1
-)
+set(WC_RAM_MEM_CONFIG ${RAM_MEM_CONFIG})
 
 zephyr_include_directories(
   inc
@@ -118,9 +106,9 @@ zephyr_library_sources_ifdef(CONFIG_ADC_SILABS_SIWX91X
   ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/peripheral_drivers/src/rsi_adc.c
 )
 
-zephyr_compile_definitions_ifdef(CONFIG_BT_SILABS_SIWX91X
-  SLI_SI91X_ENABLE_BLE
-)
+if(CONFIG_BT_SILABS_SIWX91X)
+  set(SLI_SI91X_ENABLE_BLE ON)
+endif()
 zephyr_library_sources_ifdef(CONFIG_BT_SILABS_SIWX91X
   ${WISECONNECT}/components/device/silabs/si91x/wireless/ble/src/rsi_bt_ble.c
   ${WISECONNECT}/components/device/silabs/si91x/wireless/ble/src/rsi_common_apis.c
@@ -129,10 +117,10 @@ zephyr_library_sources_ifdef(CONFIG_BT_SILABS_SIWX91X
 )
 
 if(CONFIG_CLOCK_CONTROL_SILABS_SIWX91X OR CONFIG_PM)
-  zephyr_compile_definitions(
-    ULPSS_CLOCK_ROMDRIVER_PRESENT # replace rsi_ulpss_clk.c
-    CLOCK_ROMDRIVER_PRESENT # replace rsi_pll.c
-  )
+  # ULPSS_CLOCK_ROMDRIVER_PRESENT: replace rsi_ulpss_clk.c
+  # CLOCK_ROMDRIVER_PRESENT: replace rsi_pll.c
+  set(ULPSS_CLOCK_ROMDRIVER_PRESENT ON)
+  set(CLOCK_ROMDRIVER_PRESENT ON)
   zephyr_library_sources(
     # Some functions are not provided by ULPSS_CLOCK_ROMDRIVER_PRESENT
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/systemlevel/src/rsi_ulpss_clk.c
@@ -163,29 +151,33 @@ if(CONFIG_CLOCK_CONTROL_SILABS_SIWX91X OR CONFIG_RTC_SILABS_SIWX91X OR
   )
 endif()
 
-zephyr_compile_definitions_ifdef(CONFIG_DMA_SILABS_SIWX91X_UDMA
-  UDMA_ROMDRIVER_PRESENT # replace rsi_udma.c and rsi_udma_wrapper.c
-)
+if(CONFIG_DMA_SILABS_SIWX91X_UDMA)
+  # replace rsi_udma.c and rsi_udma_wrapper.c
+  set(UDMA_ROMDRIVER_PRESENT ON)
+endif()
 
-zephyr_compile_definitions_ifdef(CONFIG_DMA_SILABS_SIWX91X_GPDMA
-  GPDMA_ROMDRIVER_PRESENT # replace rsi_gpdma.c
-)
+if(CONFIG_DMA_SILABS_SIWX91X_GPDMA)
+  # replace rsi_gpdma.c
+  set(GPDMA_ROMDRIVER_PRESENT ON)
+endif()
 
-zephyr_compile_definitions_ifdef(CONFIG_ENTROPY_SILABS_SIWX91X
-  RNG_ROMDRIVER_PRESENT # replace rsi_rng.c
-)
+if(CONFIG_ENTROPY_SILABS_SIWX91X)
+  # replace rsi_rng.c
+  set(RNG_ROMDRIVER_PRESENT ON)
+endif()
 
 zephyr_library_sources_ifdef(CONFIG_GPIO_SILABS_SIWX91X
   ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/unified_api/src/sl_si91x_driver_gpio.c
 )
 
-zephyr_compile_definitions_ifdef(CONFIG_MEMC_SILABS_SIWX91X_QSPI
-  QSPI_ROMDRIVER_PRESENT # replace rsi_qspi.c
-)
-zephyr_library_sources_ifdef(CONFIG_MEMC_SILABS_SIWX91X_QSPI
-  ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/unified_api/src/rsi_d_cache.c
-  ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/unified_api/src/sl_si91x_psram.c
-)
+if(CONFIG_MEMC_SILABS_SIWX91X_QSPI)
+  # replace rsi_qspi.c
+  set(QSPI_ROMDRIVER_PRESENT ON)
+  zephyr_library_sources(
+    ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/unified_api/src/rsi_d_cache.c
+    ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/unified_api/src/sl_si91x_psram.c
+  )
+endif() # CONFIG_MEMC_SILABS_SIWX91X_QSPI
 
 zephyr_library_sources_ifdef(CONFIG_PWM_SILABS_SIWX91X
   # Do not use PWM_ROMDRIVER_PRESENT since ROM of siwx917b0 is buggy
@@ -216,17 +208,15 @@ if(CONFIG_WIFI_SILABS_SIWX91X)
     ${WISECONNECT}/components/service/network_manager/src/sli_net_credentials.c
     ${WISECONNECT}/components/service/network_manager/src/si91x/sl_net_credentials.c
   )
-  zephyr_compile_definitions(
-    SLI_SI91X_CONFIG_WIFI6_PARAMS
-    SLI_SI91X_ENABLE_TWT_FEATURE
-  )
-  zephyr_compile_definitions_ifdef(CONFIG_NET_IPV6
-    SLI_SI91X_ENABLE_IPV6
-  )
-  zephyr_compile_definitions_ifdef(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_OFFLOAD
-    SLI_SI91X_OFFLOAD_NETWORK_STACK
-    SLI_SI91X_SOCKETS
-  )
+  set(SLI_SI91X_CONFIG_WIFI6_PARAMS ON)
+  set(SLI_SI91X_ENABLE_TWT_FEATURE ON)
+  if(CONFIG_NET_IPV6)
+    set(SLI_SI91X_ENABLE_IPV6 ON)
+  endif()
+  if(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_OFFLOAD)
+    set(SLI_SI91X_OFFLOAD_NETWORK_STACK ON)
+    set(SLI_SI91X_SOCKETS ON)
+  endif()
   zephyr_include_directories_ifdef(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_OFFLOAD
     # Needed for <sys/socket.h>
     ${ZEPHYR_BASE}/include/zephyr/posix
@@ -243,9 +233,8 @@ endif() # CONFIG_WIFI_SILABS_SIWX91X
 
 
 if(CONFIG_SILABS_SIWX91X_NWP)
-  zephyr_compile_definitions(
-    SL_WIFI_COMPONENT_INCLUDED # Depite de the name, required for everything
-  )
+  # Despite the name, required for everything
+  set(SL_WIFI_COMPONENT_INCLUDED ON)
   zephyr_include_directories(
     # FIXME: find why this directory is not included when CMSIS_RTOS_V2=y
     ${ZEPHYR_BASE}/include/zephyr/portability
@@ -299,9 +288,7 @@ if(CONFIG_SILABS_SISDK_SLEEPTIMER)
     ${SISDK}/platform/service/sleeptimer/src/sl_sleeptimer.c
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/service/sleeptimer/src/sl_sleeptimer_hal_si91x_sysrtc.c
   )
-  zephyr_compile_definitions(
-    SL_CATALOG_SLEEPTIMER_PRESENT
-  )
+  set(SL_CATALOG_SLEEPTIMER_PRESENT ON)
   zephyr_code_relocate(FILES
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/service/sleeptimer/src/sl_sleeptimer_hal_si91x_sysrtc.c
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/peripheral_drivers/src/rsi_sysrtc.c
@@ -320,11 +307,9 @@ if(CONFIG_PM)
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/systemlevel/src/rsi_temp_sensor.c
     ${SISDK}/platform/common/src/sl_slist.c
   )
-  zephyr_compile_definitions(
-    SL_SI91X_TICKLESS_MODE
-    SL_SLEEP_TIMER
-    SLI_WIRELESS_COMPONENT_PRESENT
-  )
+  set(SL_SI91X_TICKLESS_MODE ON)
+  set(SL_SLEEP_TIMER ON)
+  set(SLI_WIRELESS_COMPONENT_PRESENT ON)
   zephyr_code_relocate(FILES
     # if CLOCK_ROMDRIVER_PRESENT is not defined, rsi_pll.c needs to be in RAM for QSPI clock reconfiguration
     ${WISECONNECT}/components/device/silabs/si91x/mcu/drivers/systemlevel/src/rsi_pll.c
@@ -339,3 +324,17 @@ if(CONFIG_PM)
     NOKEEP
   )
 endif() # CONFIG_PM
+
+# Generate the WiseConnect configuration header. It is pre-included only when
+# compiling the WiseConnect library. Zephyr sources must include it explicitly
+# before any WiseConnect header, so the HAL does not need to be patched.
+configure_file(
+  ${CMAKE_CURRENT_LIST_DIR}/inc/sl_wiseconnect_config.h.in
+  ${CMAKE_CURRENT_BINARY_DIR}/include/sl_wiseconnect_config.h
+  @ONLY
+)
+
+zephyr_include_directories(${CMAKE_CURRENT_BINARY_DIR}/include)
+zephyr_library_compile_options(
+  "SHELL:$<TARGET_PROPERTY:compiler,include_file> ${CMAKE_CURRENT_BINARY_DIR}/include/sl_wiseconnect_config.h"
+)
