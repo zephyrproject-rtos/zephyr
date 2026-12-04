@@ -342,7 +342,7 @@ static struct icbmsg_packet *heap_get_packet(const struct icbmsg_buf_heap *heap,
 
 	packet = heap_packet_from_index(heap, blk_idx);
 	sys_cache_data_invd_range(packet, ICBMSG_BLOCK_HEADER_SIZE);
-	compiler_barrier();
+	barrier_dmem_fence_full();
 
 	packet_size = packet->header.size;
 	packet_blk_cnt = DIV_ROUND_UP(packet_size + ICBMSG_BLOCK_HEADER_SIZE, heap->block_size);
@@ -350,7 +350,7 @@ static struct icbmsg_packet *heap_get_packet(const struct icbmsg_buf_heap *heap,
 	__ASSERT_NO_MSG(blk_idx + packet_blk_cnt <= heap->block_count);
 
 	sys_cache_data_invd_range(packet->data, packet_size);
-	compiler_barrier();
+	barrier_dmem_fence_full();
 
 	return packet;
 }
@@ -558,7 +558,9 @@ static int msg_q_consume(const struct device *instance, uint8_t block_index)
 
 	K_SPINLOCK(&data->lock) {
 		idx = config->rx_msg_q.cons_shmq->hdr.block_idx % slot_count;
+		barrier_dmem_fence_full();
 		config->rx_msg_q.cons_shmq->slots[idx] = block_index;
+		barrier_dmem_fence_full();
 		config->rx_msg_q.cons_shmq->hdr.block_idx++;
 		LOG_DBG("%p Consume index: %d, block_index: %d, %p",
 			(void *)config->rx_msg_q.cons_shmq, idx,
@@ -584,6 +586,7 @@ static void msg_q_garbage_collect(const struct device *instance)
 	/* Get all pending consumed blocks. */
 	K_SPINLOCK(&data->lock) {
 		remote_idx = config->tx_msg_q.cons_shmq->hdr.block_idx;
+		barrier_dmem_fence_full();
 		local_idx = data->msg_q.tx_local_cons_idx;
 		cnt = remote_idx - local_idx;
 		LOG_DBG("%p Garbage collect remote_idx: %d local_idx: %d cnt:%d",
@@ -640,10 +643,14 @@ static int msg_q_produce(const struct device *instance, uint8_t block_index, int
 			   heap_packet_from_index(&config->tx, block_index)->header.size);
 		STATS_SET(data->stats, tx_max_active_count,
 			  MAX(data->stats.tx_max_active_count, data->msg_q.tx_active_count));
+		/* The packet must be visible to the remote before its slot. */
+		barrier_dmem_fence_full();
 		config->tx_msg_q.prod_shmq->slots[idx] = slot_entry;
 		LOG_DBG("addr:%p Produce index: %d, block_index: %d, active_count: %d",
 			(void *)&config->tx_msg_q.prod_shmq->slots[idx], idx, block_index,
 			active_count);
+		/* The slot must be visible before the index that publishes it. */
+		barrier_dmem_fence_full();
 		if (priority != 0) {
 			config->tx_msg_q.prod_shmq->hdr.hi_prio_cnt++;
 		}
@@ -718,6 +725,8 @@ static int send_packet(const struct device *instance, struct icbmsg_packet *pack
 	do {
 		rv = msg_q_produce(instance, packet->header.index, priority);
 		if (rv == 0) {
+			/* Complete the shared memory writes before signalling the remote. */
+			barrier_dsync_fence_full();
 			rv = mbox_send_dt(&config->mbox_tx, NULL);
 			if (rv != 0) {
 				return rv;
@@ -950,6 +959,8 @@ static void handle_pending_messages(const struct device *instance)
 	MSG_QUEUE_CACHE_INV(config->rx_msg_q.prod_shmq, config, rx);
 	local_idx = data->msg_q.rx_local_prod_idx;
 	new_msgs = config->rx_msg_q.prod_shmq->hdr.block_idx - local_idx;
+	/* Read the slots and packets only after the index that published them. */
+	barrier_dmem_fence_full();
 	LOG_DBG("new_msgs: %d local_idx: %d block_idx: %d",
 		new_msgs, local_idx, config->rx_msg_q.prod_shmq->hdr.block_idx);
 	if (likely(new_msgs == 1)) {
