@@ -776,6 +776,8 @@ void k_thread_system_pool_assign(struct k_thread *thread);
  * @retval -EDEADLK target thread is joining on the caller, or target thread
  *                  is the caller
  * @satisfies ZEP-SRS-1-20
+ * @satisfies ZEP-SRS-1-45
+ * @satisfies ZEP-SRS-1-46
  */
 __syscall int k_thread_join(struct k_thread *thread, k_timeout_t timeout);
 
@@ -947,6 +949,9 @@ static inline bool k_thread_is_user_thread(const struct k_thread *thread)
  *
  * @param thread ID of thread to abort.
  * @satisfies ZEP-SRS-1-6
+ * @satisfies ZEP-SRS-1-41
+ * @satisfies ZEP-SRS-1-42
+ * @satisfies ZEP-SRS-1-43
  */
 __syscall void k_thread_abort(k_tid_t thread);
 
@@ -1167,6 +1172,7 @@ __syscall int k_thread_priority_get(k_tid_t thread);
  * @warning Changing the priority of a thread currently involved in mutex
  * priority inheritance may result in undefined behavior.
  * @satisfies ZEP-SRS-1-2
+ * @satisfies ZEP-SRS-2-31
  */
 __syscall void k_thread_priority_set(k_tid_t thread, int prio);
 
@@ -1397,6 +1403,9 @@ int k_thread_cpu_pin(k_tid_t thread, int cpu);
  *
  * @param thread ID of thread to suspend.
  * @satisfies ZEP-SRS-1-3
+ * @satisfies ZEP-SRS-1-36
+ * @satisfies ZEP-SRS-1-37
+ * @satisfies ZEP-SRS-1-38
  */
 __syscall void k_thread_suspend(k_tid_t thread);
 
@@ -1411,6 +1420,8 @@ __syscall void k_thread_suspend(k_tid_t thread);
  *
  * @param thread ID of thread to resume.
  * @satisfies ZEP-SRS-1-4
+ * @satisfies ZEP-SRS-1-39
+ * @satisfies ZEP-SRS-1-40
  */
 __syscall void k_thread_resume(k_tid_t thread);
 
