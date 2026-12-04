@@ -1769,20 +1769,35 @@ static int soft_reset(const struct device *dev)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;
 	struct flash_mspi_nor_data *dev_data = dev->data;
+	const struct mspi_dev_cfg *multi_io_cfg = NULL;
+	struct mspi_dev_cfg quad_cfg;
 	int rc;
 
-	/* If the flash may expect commands sent in multi-line mode,
-	 * send additionally the reset sequence this way.
-	 */
 	if (dev_config->multi_io_cmd) {
+		/* The flash may expect commands sent in multi-line mode. */
+		multi_io_cfg = &dev_config->mspi_nor_cfg;
+	} else if (dev_config->mspi_nor_cfg.io_mode == MSPI_IO_MODE_QUAD_1_1_4 ||
+		   dev_config->mspi_nor_cfg.io_mode == MSPI_IO_MODE_QUAD_1_4_4) {
+		/* Commands are sent on a single line, but a bootloader or an
+		 * external loader may have left the flash in a mode where it
+		 * expects commands on four lines.
+		 */
+		quad_cfg = dev_config->mspi_control_cfg;
+		quad_cfg.io_mode = MSPI_IO_MODE_QUAD;
+		multi_io_cfg = &quad_cfg;
+	}
+
+	/* Send additionally the reset sequence in multi-line mode. */
+	if (multi_io_cfg != NULL) {
 		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
 				     MSPI_DEVICE_CONFIG_IO_MODE,
-				     &dev_config->mspi_nor_cfg);
+				     multi_io_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 			return rc;
 		}
-		dev_data->last_applied_cfg = &dev_config->mspi_nor_cfg;
+		/* Do not keep a pointer to the local configuration. */
+		dev_data->last_applied_cfg = (multi_io_cfg == &quad_cfg) ? NULL : multi_io_cfg;
 
 		rc = soft_reset_66_99(dev);
 		if (rc < 0) {
