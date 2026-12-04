@@ -247,6 +247,21 @@ neighbor discovery, path MTU discovery and the pings to and from the device work
         npf_append_local_in_recv_rule(&npf_default_drop);
     }
 
+The IGMP condition matches the IGMP messages of any type. It is for the ``local_in`` rules as
+well. A device that joins IPv4 multicast groups has to accept IGMP in a rule list that ends
+with ``npf_default_drop``, or it does not answer the membership queries for its groups:
+
+.. code-block:: c
+
+    static NPF_IGMP_MATCH(is_igmp);
+
+    static NPF_RULE(accept_igmp, NET_OK, is_igmp);
+
+    void install_my_filter(void) {
+        npf_append_local_in_recv_rule(&accept_igmp);
+        npf_append_local_in_recv_rule(&npf_default_drop);
+    }
+
 API Reference
 *************
 
@@ -263,3 +278,5 @@ API Reference
 .. doxygengroup:: npf_tcp_cond
 
 .. doxygengroup:: npf_icmp_cond
+
+.. doxygengroup:: npf_igmp_cond
