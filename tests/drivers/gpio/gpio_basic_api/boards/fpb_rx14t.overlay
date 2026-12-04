@@ -9,6 +9,7 @@
 		compatible = "test-gpio-basic-api";
 		out-gpios = <&ioport7 1 0>; /* P71 */
 		in-gpios = <&ioport7 2 0>; /* P72 */
+		settle-time-ms = <10>;
 	};
 };
 

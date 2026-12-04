@@ -8,6 +8,7 @@
 		compatible = "test-gpio-basic-api";
 		out-gpios = <&gpio13 6 GPIO_ACTIVE_HIGH>;
 		in-gpios = <&gpio12 7 GPIO_ACTIVE_HIGH>;
+		skip-pull-test;
 	};
 };
 

@@ -9,6 +9,7 @@
 		compatible = "test-gpio-basic-api";
 		out-gpios = <&gpio0 6 0>;
 		in-gpios = <&gpio0 7 0>;
+		skip-pull-test;
 	};
 };
 

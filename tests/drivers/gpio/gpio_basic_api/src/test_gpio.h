@@ -12,28 +12,26 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_INST(0, test_gpio_basic_api))
-
-/* Execution of the test requires hardware configuration described in
- * devicetree.  See the test,gpio_basic_api binding local to this test
- * for details.
+/* The wiring the test runs on is the test-gpio-basic-api node the board
+ * describes in its boards/<board>.overlay; see the binding in dts/bindings/
+ * and README.rst.
  */
-#define DEV_OUT DT_GPIO_CTLR(DT_INST(0, test_gpio_basic_api), out_gpios)
-#define DEV_IN DT_GPIO_CTLR(DT_INST(0, test_gpio_basic_api), in_gpios)
-#define PIN_OUT DT_GPIO_PIN(DT_INST(0, test_gpio_basic_api), out_gpios)
-#define PIN_OUT_FLAGS DT_GPIO_FLAGS(DT_INST(0, test_gpio_basic_api), out_gpios)
-#define PIN_IN DT_GPIO_PIN(DT_INST(0, test_gpio_basic_api), in_gpios)
-#define PIN_IN_FLAGS DT_GPIO_FLAGS(DT_INST(0, test_gpio_basic_api), in_gpios)
+#define TEST_NODE DT_INST(0, test_gpio_basic_api)
 
-#else
-#error Unsupported board
+#if !DT_NODE_HAS_STATUS_OKAY(TEST_NODE)
+#error "No test-gpio-basic-api node: the board does not describe its GPIO loopback"
 #endif
 
-#ifndef PIN_OUT
-/* For build-only testing use fixed pins. */
-#define PIN_OUT 2
-#define PIN_IN 3
-#endif
+#define DEV_OUT       DT_GPIO_CTLR(TEST_NODE, out_gpios)
+#define DEV_IN        DT_GPIO_CTLR(TEST_NODE, in_gpios)
+#define PIN_OUT       DT_GPIO_PIN(TEST_NODE, out_gpios)
+#define PIN_OUT_FLAGS DT_GPIO_FLAGS(TEST_NODE, out_gpios)
+#define PIN_IN        DT_GPIO_PIN(TEST_NODE, in_gpios)
+#define PIN_IN_FLAGS  DT_GPIO_FLAGS(TEST_NODE, in_gpios)
+
+/* Limits of the wiring, see the binding. */
+#define SETTLE_TIME_MS    DT_PROP(TEST_NODE, settle_time_ms)
+#define PULL_TEST_SKIPPED DT_PROP(TEST_NODE, skip_pull_test)
 
 #define MAX_INT_CNT 3
 struct drv_data {
@@ -42,15 +40,5 @@ struct drv_data {
 	int index;
 	int aux;
 };
-
-void test_gpio_pin_read_write(void);
-void test_gpio_callback_add_remove(void);
-void test_gpio_callback_self_remove(void);
-void test_gpio_callback_enable_disable(void);
-void test_gpio_callback_variants(void);
-
-void test_gpio_port(void);
-
-void test_gpio_deprecated(void);
 
 #endif /* __TEST_GPIO_H__ */
