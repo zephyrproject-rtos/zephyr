@@ -93,25 +93,13 @@ static int dma_silabs_get_blocksize(uint32_t src_blen, uint32_t dst_blen, uint32
 	return -EINVAL;
 }
 
-static int dma_silabs_block_to_descriptor(struct dma_config *config,
-					  struct dma_silabs_channel *chan_conf,
-					  struct dma_block_config *block,
-					  sl_hal_ldma_descriptor_t *desc, int *offset)
+static void dma_silabs_block_to_descriptor(struct dma_config *config,
+					   struct dma_block_config *block,
+					   sl_hal_ldma_descriptor_t *desc, int *offset)
 {
-	int ret, src_size, xfer_count, loc_offset, mod, rem_bsize;
-
-	loc_offset = *offset;
-
-	if (block->dest_scatter_count || block->source_gather_count ||
-	    block->source_gather_interval || block->dest_scatter_interval ||
-	    block->dest_reload_en || block->source_reload_en) {
-		return -ENOTSUP;
-	}
-
-	if ((block->source_gather_en || block->dest_scatter_en) && config->block_count == 1) {
-		LOG_WRN("DMA scatter_gather enabled but there is only one descriptor "
-			"configured");
-	}
+	int src_size = config->source_data_size;
+	int loc_offset = *offset;
+	int xfer_count = (block->block_size - loc_offset * src_size) / src_size;
 
 	memset(desc, 0, sizeof(*desc));
 
@@ -119,51 +107,21 @@ static int dma_silabs_block_to_descriptor(struct dma_config *config,
 		desc->xfer.struct_req = 1;
 	}
 
-	if (config->source_data_size != config->dest_data_size) {
-		LOG_ERR("Source data size(%u) and destination data size(%u) must be equal",
-			config->source_data_size, config->dest_data_size);
-		return -ENOTSUP;
-	}
-
-	if (config->source_data_size < 1 || config->source_data_size > 4) {
-		return -ENOTSUP;
-	}
-
-	src_size = config->source_data_size;
 	desc->xfer.size = LOG2(src_size);
-
-	if (loc_offset) {
-		rem_bsize = block->block_size - loc_offset * config->source_data_size;
-	} else {
-		rem_bsize = block->block_size;
-	}
-
-	xfer_count = rem_bsize / config->source_data_size;
-	mod = rem_bsize % config->source_data_size;
 
 	if (xfer_count > SL_HAL_LDMA_DESCRIPTOR_MAX_XFER_SIZE) {
 		desc->xfer.xfer_count = SL_HAL_LDMA_DESCRIPTOR_MAX_XFER_SIZE - 1;
 		*offset = loc_offset + SL_HAL_LDMA_DESCRIPTOR_MAX_XFER_SIZE;
-
 	} else {
-		if (!mod || xfer_count == SL_HAL_LDMA_DESCRIPTOR_MAX_XFER_SIZE) {
-			xfer_count--;
-		}
-
-		desc->xfer.xfer_count = xfer_count;
+		desc->xfer.xfer_count = xfer_count - 1;
 		*offset = 0;
 	}
 
 	/* Warning : High LDMA block size (high burst) means a large transfer
 	 *           without LDMA controller re-arbitration.
 	 */
-	ret = dma_silabs_get_blocksize(config->source_burst_length, config->dest_burst_length,
-				       config->source_data_size);
-	if (ret < 0) {
-		return ret;
-	}
-
-	desc->xfer.block_size = ret;
+	desc->xfer.block_size = dma_silabs_get_blocksize(config->source_burst_length,
+							 config->dest_burst_length, src_size);
 
 	/* if complete_callbacks_enabled, callback is called at then end of each descriptor
 	 * in the list (block for zephyr)
@@ -181,17 +139,6 @@ static int dma_silabs_block_to_descriptor(struct dma_config *config,
 		desc->xfer.req_mode = SL_HAL_LDMA_CTRL_REQ_MODE_ALL;
 	}
 
-	/* In silabs LDMA, increment sign is managed with the transfer configuration
-	 * which is common for all descs of the channel. Zephyr DMA API allows
-	 * to manage increment sign for each block desc which can't be done with
-	 * silabs LDMA. If increment sign is different in 2 block desc, then an
-	 * error is returned.
-	 */
-	if (block->source_addr_adj != DMA_ADDR_ADJ_NO_CHANGE &&
-	    block->source_addr_adj != chan_conf->xfer_config.src_inc_sign) {
-		return -ENOTSUP;
-	}
-
 	if (block->source_addr_adj == DMA_ADDR_ADJ_NO_CHANGE) {
 		desc->xfer.src_inc = SL_HAL_LDMA_CTRL_SRC_INC_NONE;
 	} else {
@@ -207,15 +154,84 @@ static int dma_silabs_block_to_descriptor(struct dma_config *config,
 	desc->xfer.src_addr_mode = SL_HAL_LDMA_CTRL_SRC_ADDR_MODE_ABS;
 	desc->xfer.dst_addr_mode = SL_HAL_LDMA_CTRL_DST_ADDR_MODE_ABS;
 
+	desc->xfer.src_addr = block->source_address + loc_offset * config->source_data_size;
+	desc->xfer.dst_addr = block->dest_address + loc_offset * config->dest_data_size;
+}
+
+static int dma_silabs_check_config(struct dma_config *config)
+{
+	if (config->head_block == NULL) {
+		return -EINVAL;
+	}
+
+	if (config->source_data_size != config->dest_data_size) {
+		LOG_ERR("Source data size(%u) and destination data size(%u) must be equal",
+			config->source_data_size, config->dest_data_size);
+		return -ENOTSUP;
+	}
+
+	/* The LDMA moves BYTE, HALFWORD and WORD units only. */
+	if (config->source_data_size != 1 && config->source_data_size != 2 &&
+	    config->source_data_size != 4) {
+		return -ENOTSUP;
+	}
+
+	if (dma_silabs_get_blocksize(config->source_burst_length, config->dest_burst_length,
+				     config->source_data_size) < 0) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static bool dma_silabs_adj_matches_sign(uint16_t addr_adj, bool negative)
+{
+	if (addr_adj == DMA_ADDR_ADJ_NO_CHANGE) {
+		return true;
+	}
+
+	return (addr_adj == DMA_ADDR_ADJ_DECREMENT) == negative;
+}
+
+static int dma_silabs_check_block(struct dma_config *config, struct dma_silabs_channel *chan_conf,
+				  struct dma_block_config *block)
+{
+	const sl_hal_ldma_transfer_init_t *xfer = &chan_conf->xfer_config;
+
+	if (block->dest_scatter_count != 0U || block->source_gather_count != 0U ||
+	    block->source_gather_interval != 0U || block->dest_scatter_interval != 0U ||
+	    block->dest_reload_en != 0U || block->source_reload_en != 0U) {
+		return -ENOTSUP;
+	}
+
+	/* The LDMA moves whole units, at least one. */
+	if (block->block_size == 0U || block->block_size % config->source_data_size != 0U) {
+		return -EINVAL;
+	}
+
+	if (block->source_addr_adj > DMA_ADDR_ADJ_NO_CHANGE ||
+	    block->dest_addr_adj > DMA_ADDR_ADJ_NO_CHANGE) {
+		return -EINVAL;
+	}
+
+	/* The sign of source/destination address changes must be the same for all blocks */
+	if (!dma_silabs_adj_matches_sign(block->source_addr_adj,
+					 xfer->src_inc_sign == SL_HAL_LDMA_CFG_SRC_INC_SIGN_NEG) ||
+	    !dma_silabs_adj_matches_sign(block->dest_addr_adj,
+					 xfer->dst_inc_sign == SL_HAL_LDMA_CFG_DST_INC_SIGN_NEG)) {
+		return -ENOTSUP;
+	}
+
+	if ((block->source_gather_en != 0U || block->dest_scatter_en != 0U) &&
+	    config->block_count == 1U) {
+		LOG_WRN("DMA scatter-gather enabled but there is only one descriptor configured");
+	}
 	if (block->source_address == 0) {
 		LOG_WRN("source_buffer address is null.");
 	}
 	if (block->dest_address == 0) {
 		LOG_WRN("dest_buffer address is null.");
 	}
-
-	desc->xfer.src_addr = block->source_address + loc_offset * config->source_data_size;
-	desc->xfer.dst_addr = block->dest_address + loc_offset * config->dest_data_size;
 
 	return 0;
 }
@@ -261,15 +277,20 @@ static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma
 	prev_desc = NULL;
 	offset = 0;
 	while (block) {
+		/* Each block is checked before its first descriptor. */
+		if (offset == 0) {
+			ret = dma_silabs_check_block(config, chan_conf, block);
+			if (ret != 0) {
+				goto err;
+			}
+		}
+
 		ret = sys_mem_blocks_alloc(data->dma_desc_pool, 1, (void **)&desc);
 		if (ret) {
 			goto err;
 		}
 
-		ret = dma_silabs_block_to_descriptor(config, chan_conf, block, desc, &offset);
-		if (ret) {
-			goto err;
-		}
+		dma_silabs_block_to_descriptor(config, block, desc, &offset);
 
 		if (!prev_desc) {
 			chan_conf->desc = desc;
@@ -400,9 +421,9 @@ static int dma_silabs_configure(const struct device *dev, uint32_t channel,
 		return ret;
 	}
 
-	if (config->dest_data_size != config->source_data_size) {
-		LOG_ERR("source and dest data size differ");
-		return -ENOTSUP;
+	ret = dma_silabs_check_config(config);
+	if (ret != 0) {
+		return ret;
 	}
 
 	if (config->source_handshake || config->dest_handshake || config->source_chaining_en ||
@@ -618,6 +639,11 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 		return -EINVAL;
 	}
 
+	ret = dma_silabs_check_config(config);
+	if (ret != 0) {
+		return ret;
+	}
+
 	/* DMA Channel already have loaded a descriptor with a linkaddr
 	 * so we can't append a new block just after the current transfer.
 	 * You can't also append a descriptor list.
@@ -632,16 +658,20 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 		return -EINVAL;
 	}
 
-	ret = dma_silabs_block_to_descriptor(config, chan_conf, block_config, desc, &offset);
+	ret = dma_silabs_check_block(config, chan_conf, block_config);
 	if (ret) {
 		return ret;
-	} else if (offset) {
-		/* If the offset is not 0, it means that the block size is larger than the transfer
-		 * capacity of a single hardware LDMA descriptor. It is not supported with the
-		 * append function.
-		 */
+	}
+
+	/* A block larger than the transfer capacity of a single hardware LDMA descriptor is
+	 * not supported with the append function.
+	 */
+	if (block_config->block_size / config->source_data_size >
+	    SL_HAL_LDMA_DESCRIPTOR_MAX_XFER_SIZE) {
 		return -EINVAL;
 	}
+
+	dma_silabs_block_to_descriptor(config, block_config, desc, &offset);
 
 	key = irq_lock();
 	if (sl_hal_ldma_channel_is_enabled(cfg->ldma, channel) ||
