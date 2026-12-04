@@ -649,6 +649,8 @@ static int pwm_stm32_lptim_set_cycles(const struct device *dev, uint32_t channel
 				      uint32_t period_cycles, uint32_t pulse_cycles,
 				      pwm_flags_t flags)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pwm_stm32_lptim_config *cfg = dev->config;
 	struct pwm_stm32_lptim_data *data = dev->data;
 	uint32_t num_channels = IS_LPTIM_CC2_INSTANCE(cfg->timer) ? 2U : 1U;
@@ -684,6 +686,8 @@ static int pwm_stm32_lptim_set_cycles(const struct device *dev, uint32_t channel
 static int pwm_stm32_lptim_get_cycles_per_sec(const struct device *dev, uint32_t channel,
 					      uint64_t *cycles)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pwm_stm32_lptim_config *cfg = dev->config;
 	struct pwm_stm32_lptim_data *data = dev->data;
 	uint32_t rate = data->tim_clk / cfg->prescaler;
@@ -738,6 +742,8 @@ static int init_channel_gpio(const struct device *dev, uint32_t ch)
 
 static int pwm_stm32_lptim_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pwm_stm32_lptim_config *cfg = dev->config;
 	struct pwm_stm32_lptim_data *data = dev->data;
 	const struct device *clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
