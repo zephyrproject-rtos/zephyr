@@ -59,6 +59,8 @@ struct memc_mspi_aps_z8_config {
 	uint8_t                        drive_strength;
 	uint8_t                        read_latency;
 	uint8_t                        write_latency;
+	/* MR8 burst length code, or -1 to keep the reset value */
+	int8_t                         wrap_size_bl;
 	enum memc_aps_version          aps_version;
 };
 
@@ -589,8 +591,13 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		return -EIO;
 	}
 
-	if (cfg->tar_dev_cfg.io_mode == MSPI_IO_MODE_HEX_8_8_16) {
-		data->regs.MR8_b.IOM = 1;
+	if (cfg->wrap_size_bl >= 0 || cfg->tar_dev_cfg.io_mode == MSPI_IO_MODE_HEX_8_8_16) {
+		if (cfg->wrap_size_bl >= 0) {
+			data->regs.MR8_b.BL = (uint8_t)cfg->wrap_size_bl;
+		}
+		if (cfg->tar_dev_cfg.io_mode == MSPI_IO_MODE_HEX_8_8_16) {
+			data->regs.MR8_b.IOM = 1;
+		}
 		if (memc_mspi_aps_z8_command_write(psram, APS_Z8_WRITE_REGISTER, 8,
 						   &data->regs.MR8, 1)) {
 			LOG_ERR("Could not write MR8 register/%u", __LINE__);
@@ -701,6 +708,7 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 						DT_INST_PROP_OR(n, rx_dummy, 0)),                 \
 		.write_latency = DT_INST_PROP_OR(n, write_latency,                                \
 						 DT_INST_PROP_OR(n, tx_dummy, 0)),                \
+		.wrap_size_bl = DT_INST_ENUM_IDX_OR(n, wrap_size, -1),                            \
 		.aps_version = DT_INST_ENUM_IDX_OR(n, aps_version, 0)                             \
 	};                                                                                        \
 	static struct memc_mspi_aps_z8_data                                                       \

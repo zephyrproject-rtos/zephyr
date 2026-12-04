@@ -35,3 +35,16 @@ properties:
       Write latency of the pSRAM in clock cycles, written to MR4. Defaults
       to tx-dummy. Set it when the controller counts its dummy cycles
       differently from the pSRAM latency.
+
+  wrap-size:
+    type: int
+    enum:
+      - 16
+      - 32
+      - 64
+      - 2048
+    description: |
+      Size in bytes at which wrapping bursts wrap around, written to the
+      burst length field of MR8. Set it to the cache line size of the bus
+      masters when memmap-wrap-commands is used. Without it, MR8 keeps its
+      reset value, 32 bytes on most parts.
