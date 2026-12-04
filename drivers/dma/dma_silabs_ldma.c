@@ -221,11 +221,13 @@ static int dma_silabs_block_to_descriptor(struct dma_config *config,
 }
 
 static int dma_silabs_release_descriptor(struct dma_silabs_data *data,
-					 sl_hal_ldma_descriptor_t *desc)
+					 sl_hal_ldma_descriptor_t **list)
 {
 	sl_hal_ldma_descriptor_t *head_desc, *next_desc;
+	sl_hal_ldma_descriptor_t *desc = *list;
 	int ret;
 
+	*list = NULL;
 	head_desc = desc;
 	while (desc) {
 		next_desc = SL_HAL_LDMA_DESCRIPTOR_LINKABS_LINKADDR_TO_ADDR(desc->xfer.link_addr);
@@ -295,7 +297,7 @@ static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma
 	return 0;
 err:
 	/* Free all eventually allocated descriptor */
-	dma_silabs_release_descriptor(data, chan_conf->desc);
+	dma_silabs_release_descriptor(data, &chan_conf->desc);
 
 	return ret;
 }
@@ -393,7 +395,7 @@ static int dma_silabs_configure(const struct device *dev, uint32_t channel,
 	}
 
 	/* Release previously owned descriptor for this channel*/
-	ret = dma_silabs_release_descriptor(data, chan_conf->desc);
+	ret = dma_silabs_release_descriptor(data, &chan_conf->desc);
 	if (ret) {
 		return ret;
 	}
