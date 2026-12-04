@@ -13,18 +13,13 @@
 #include <zephyr/net/net_if.h>
 
 #include "wifi_ncp.h"
+#include "wifi_ncp_scan.h"
 
 LOG_MODULE_DECLARE(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
 #define WIFI_NCP_2_4GHZ_CHANNELS 13
 #define WIFI_NCP_2_4GHZ_BASE_MHZ 2407
 #define WIFI_NCP_5GHZ_BASE_MHZ   5000
-
-/* The 5 GHz channels, as the network processor numbers them */
-static const uint8_t wifi_ncp_5ghz_channels[WIFI_NCP_5GHZ_CHANNELS] = {
-	36,  40,  44,  48,  52,  56,  60,  64,  100, 104, 108, 112, 116,
-	120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165,
-};
 
 void *wifi_ncp_supp_init(void *supp_drv_if_ctx, const char *iface_name,
 			 struct zep_wpa_supp_dev_callbk_fns *callbk_fns)

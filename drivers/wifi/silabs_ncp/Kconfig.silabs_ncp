@@ -57,4 +57,23 @@ config WIFI_SILABS_NCP_WQ_PRIORITY
 	int "Priority of the work queue handling the management frames"
 	default 7
 
+config WIFI_SILABS_NCP_SCAN_RESULTS
+	int "Number of scan results kept for the supplicant"
+	default 16
+	help
+	  The results are allocated statically, each one holding
+	  WIFI_SILABS_NCP_SCAN_IE_MAX bytes of information elements. In a
+	  dense environment, a value too small drops the access points found
+	  last, among them maybe the one to join.
+
+config WIFI_SILABS_NCP_SCAN_IE_MAX
+	int "Bytes of information elements kept per scan result"
+	default 512
+	help
+	  The information elements of a beacon are kept up to this size, in
+	  whole elements, in each of the WIFI_SILABS_NCP_SCAN_RESULTS results
+	  allocated statically. A value too small drops the last elements of
+	  a long beacon, which may misreport the security of the access point
+	  or prevent joining it.
+
 endif # WIFI_SILABS_NCP

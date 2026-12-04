@@ -30,13 +30,15 @@
  * indication of the processor.
  */
 #define WIFI_NCP_FRAMES(X)                                                                     \
-	X(IND_CARD_READY,    0x00, WIFI_NCP_DIR_RX)                                            \
-	X(CMD_NWP_INIT,      0x0D, WIFI_NCP_DIR_TX)                                            \
-	X(CMD_BOOT_CONFIG,   0x10, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                          \
-	X(CMD_BAND,          0x11, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                          \
-	X(CMD_INIT,          0x12, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                          \
-	X(CMD_SET_REGION,    0x1D, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                          \
-	X(CMD_FEATURE_FRAME, 0xC8, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)
+	X(IND_CARD_READY,      0x00, WIFI_NCP_DIR_RX)                                          \
+	X(CMD_NWP_INIT,        0x0D, WIFI_NCP_DIR_TX)                                          \
+	X(CMD_BOOT_CONFIG,     0x10, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
+	X(CMD_BAND,            0x11, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
+	X(CMD_INIT,            0x12, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
+	X(CMD_SCAN,            0x13, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
+	X(CMD_SET_REGION,      0x1D, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
+	X(IND_ON_AIR_MGMT_PKT, 0xAA, WIFI_NCP_DIR_RX)                                          \
+	X(CMD_FEATURE_FRAME,   0xC8, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)
 
 enum wifi_ncp_frame {
 #define WIFI_NCP_FRAME_ENUM(name, id, dirs) WIFI_NCP_##name = id,
@@ -47,6 +49,11 @@ enum wifi_ncp_frame {
 /* Interface a frame of the descriptor belongs to */
 #define WIFI_NCP_STA_MODE 0
 #define WIFI_NCP_AP_MODE 1
+
+/* Longest SSID, with its terminator */
+#define WIFI_NCP_SSID_LEN 34
+/* Transmit power, in tenths of dBm */
+#define WIFI_NCP_TX_POWER_MAX 310
 
 /* Boot configuration, the first command of the network processor */
 #define WIFI_NCP_VIF_STA 1
@@ -106,6 +113,19 @@ struct wifi_ncp_set_region_req {
 	/* enum wifi_ncp_region */
 	uint8_t region_code;
 	uint16_t module_type;
+} __packed;
+
+/* Scan. Without a channel, every channel of the bitmaps */
+struct wifi_ncp_scan_req {
+	uint8_t channel[4];
+	uint8_t ssid[WIFI_NCP_SSID_LEN];
+	uint16_t pscan_bitmap;
+	int16_t power_level;
+	uint8_t reserved;
+	uint8_t features;
+	uint8_t channel_bitmap_2_4[2];
+	uint8_t channel_bitmap_5[4];
+	uint8_t bssid[6];
 } __packed;
 
 #endif /* ZEPHYR_DRIVERS_WIFI_SILABS_NCP_WIFI_NCP_API_H_ */
