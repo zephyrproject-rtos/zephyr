@@ -213,11 +213,11 @@ static void avrcp_subunit_info_rsp(struct bt_avrcp_ct *ct, uint8_t tid,
 {
 	int i;
 
-	bt_shell_print("AVRCP subunit info received, subunit type = 0x%02x, extended subunit = %d",
-		       rsp->subunit_type, rsp->max_subunit_id);
-	for (i = 0; i < rsp->max_subunit_id; i++) {
-		bt_shell_print("extended subunit id = %d, subunit type = 0x%02x",
-			       rsp->extended_subunit_id[i], rsp->extended_subunit_type[i]);
+	bt_shell_print("AVRCP subunit info received, page = %u, ext = %u, entries = %u", rsp->page,
+		       rsp->extension_code, rsp->entry_cnt);
+	for (i = 0; i < rsp->entry_cnt; i++) {
+		bt_shell_print("subunit type = 0x%02x, max subunit id = %u",
+			       rsp->entries[i].subunit_type, rsp->entries[i].max_subunit_id);
 	}
 }
 
