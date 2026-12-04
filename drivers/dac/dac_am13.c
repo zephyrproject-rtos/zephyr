@@ -10,6 +10,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/dac.h>
 #include <zephyr/drivers/syscon.h>
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
@@ -70,9 +71,6 @@ BUILD_ASSERT(offsetof(struct cmpss_lite_regs, ctriphfilclkctl2) == 0x72U);
  */
 #define CMPSS_COMPCTL_DAC_BITS (CMPSS_COMPCTL_COMPDACE | CMPSS_COMPCTL_COMPLSOURCE)
 
-/* COMPDACHCTL, shared by DACH and DACL */
-#define CMPSS_COMPDACHCTL_SWLOADSEL BIT(7) /* 0: DACxVALA loads from DACxVALS on SYSCLK */
-
 /* DACLVALS / DACLVALA */
 #define CMPSS_DACVAL_MASK GENMASK(11, 0)
 
@@ -84,8 +82,6 @@ struct dac_am13_config {
 	DEVICE_MMIO_ROM;
 	const struct device *sysctl;
 	uint8_t ldacouten_bit;
-	uint8_t pwren_bit;
-	uint8_t reset_bit;
 };
 
 struct dac_am13_data {
@@ -105,6 +101,7 @@ static int dac_am13_channel_setup(const struct device *dev,
 	const struct dac_am13_config *config = dev->config;
 	struct dac_am13_data *data = dev->data;
 	struct cmpss_lite_regs *regs = dac_am13_regs(dev);
+	unsigned int key;
 	int ret = 0;
 
 	if (channel_cfg->channel_id != CMPSS_DAC_CHANNEL_ID) {
@@ -124,10 +121,13 @@ static int dac_am13_channel_setup(const struct device *dev,
 
 	regs->daclvals = 0;
 
-	/* Load DACLVALA from DACLVALS on SYSCLK, without any MCPWMSYNCPER */
-	regs->compdachctl &= ~CMPSS_COMPDACHCTL_SWLOADSEL;
-
+	/*
+	 * DACLVALA loads from DACLVALS as set by ti,dac-load-sync of the CMPSS module. COMPCTL is
+	 * shared with the comparators of the module, so only set the bits used by the DAC.
+	 */
+	key = irq_lock();
 	regs->compctl |= CMPSS_COMPCTL_DAC_BITS;
+	irq_unlock(key);
 
 	/* Route DACL to its pin last, once the DAC is configured */
 	ret = syscon_update_bits(config->sysctl, SYSCTL_CMPSSCTL_OFFSET,
@@ -173,17 +173,6 @@ static int dac_am13_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	syscon_update_bits(config->sysctl, SYSCTL_RSTCTL_ASSERT_MCPERIPH_OFFSET,
-			   SYSCTL_RSTCTL_MCPERIPH_KEY_UNLOCK | BIT(config->reset_bit),
-			   SYSCTL_RSTCTL_MCPERIPH_KEY_UNLOCK | BIT(config->reset_bit));
-
-	syscon_update_bits(config->sysctl, SYSCTL_RSTCTL_CLEAR_MCPERIPH_OFFSET,
-			   SYSCTL_RSTCTL_MCPERIPH_KEY_UNLOCK | BIT(config->reset_bit),
-			   SYSCTL_RSTCTL_MCPERIPH_KEY_UNLOCK | BIT(config->reset_bit));
-
-	syscon_update_bits(config->sysctl, SYSCTL_PWREN_MCPERIPH_OFFSET,
-			   SYSCTL_PWREN_MCPERIPH_KEY_UNLOCK | BIT(config->pwren_bit),
-			   SYSCTL_PWREN_MCPERIPH_KEY_UNLOCK | BIT(config->pwren_bit));
 	return 0;
 }
 
@@ -195,11 +184,9 @@ static DEVICE_API(dac, dac_am13_driver_api) = {
 #define DAC_AM13_DEFINE(id)                                                                        \
                                                                                                    \
 	static const struct dac_am13_config dac_am13_config_##id = {                               \
-		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(id)),                                             \
+		DEVICE_MMIO_ROM_INIT(DT_INST_PARENT(id)),                                          \
 		.sysctl = DEVICE_DT_GET(DT_INST_PHANDLE(id, ti_sysctl)),                           \
 		.ldacouten_bit = DT_INST_PROP(id, ti_ldacouten_bit),                               \
-		.pwren_bit = DT_INST_PROP(id, ti_pwren_bit),                                       \
-		.reset_bit = DT_INST_PROP(id, ti_reset_bit),                                       \
 	};                                                                                         \
                                                                                                    \
 	static struct dac_am13_data dac_am13_data_##id = {                                         \
