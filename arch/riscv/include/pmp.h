@@ -24,6 +24,7 @@ void z_riscv_pmp_kernelmode_disable(void);
 void z_riscv_pmp_usermode_init(struct k_thread *thread);
 void z_riscv_pmp_usermode_prepare(struct k_thread *thread);
 void z_riscv_pmp_usermode_enable(struct k_thread *thread);
+uintptr_t z_riscv_pmp_stack_guard_start(struct k_thread *thread);
 
 #ifdef CONFIG_ZTEST
 void z_riscv_pmp_read_config(unsigned long *pmp_cfg, size_t pmp_cfg_size);
