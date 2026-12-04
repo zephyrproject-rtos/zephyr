@@ -1416,18 +1416,12 @@ int handle_http_frame_data(struct http_client_ctx *client)
 		}
 	}
 
-	ret = dynamic_post_put_req_v2(
-		(struct http_resource_detail_dynamic *)client->current_stream->current_detail,
-		client, false);
-	if (ret < 0 && ret == -ENOENT) {
-		ret = send_http2_404(client, frame);
-	}
-
-	if (ret < 0) {
-		goto error;
-	}
-
-	if (frame->length == 0) {
+	/* The rest of the frame is in the buffer, so the handler consumes it and
+	 * may answer. Give the window back before that: a WINDOW_UPDATE sent after
+	 * the response reaches a client that may have read its answer and closed
+	 * the connection, and data it does not read makes it reset the connection.
+	 */
+	if (frame->length <= client->data_len) {
 		struct http2_stream_ctx *stream =
 			find_http_stream_context(client, frame->stream_identifier);
 
@@ -1447,7 +1441,20 @@ int handle_http_frame_data(struct http_client_ctx *client)
 		if (ret < 0) {
 			goto error;
 		}
+	}
 
+	ret = dynamic_post_put_req_v2(
+		(struct http_resource_detail_dynamic *)client->current_stream->current_detail,
+		client, false);
+	if (ret < 0 && ret == -ENOENT) {
+		ret = send_http2_404(client, frame);
+	}
+
+	if (ret < 0) {
+		goto error;
+	}
+
+	if (frame->length == 0) {
 		if (is_header_flag_set(frame->flags, HTTP2_FLAG_END_STREAM)) {
 			client->current_stream->current_detail = NULL;
 			release_http_stream_context(client, frame->stream_identifier);
