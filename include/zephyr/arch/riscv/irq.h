@@ -29,6 +29,8 @@ extern "C" {
 
 /* Exceptions 0-15 (MCAUSE interrupt=0) */
 
+/** Illegal instruction */
+#define RISCV_EXC_ILLEGAL_INSTR    2
 /** Breakpoint exception */
 #define RISCV_EXC_BREAKPOINT 3
 /* Environment Call from U-mode */

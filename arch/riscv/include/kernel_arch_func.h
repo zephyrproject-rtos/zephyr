@@ -46,6 +46,18 @@ bool z_riscv_custom_stack_guard_is_fault(struct arch_esf *esf);
 bool z_riscv_custom_check_reschedule(const struct arch_esf *esf);
 #endif /* CONFIG_RISCV_HAS_CUSTOM_CHECK_RESCHEDULE */
 
+#ifdef CONFIG_RISCV_HAS_CUSTOM_FAULT_HANDLER
+/* Called first by z_riscv_fault(). Return true when the exception is
+ * resolved and the faulting context can resume.
+ */
+bool z_riscv_custom_fault_handler(struct arch_esf *esf);
+#endif /* CONFIG_RISCV_HAS_CUSTOM_FAULT_HANDLER */
+
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+void z_riscv_custom_thread_init(struct k_thread *thread);
+void z_riscv_custom_thread_abort(struct k_thread *thread);
+#endif /* CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
