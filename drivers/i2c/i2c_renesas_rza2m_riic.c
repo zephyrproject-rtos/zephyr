@@ -215,7 +215,7 @@ static int i2c_rza2m_riic_cr1_update(const struct device *dev, uint16_t clear, u
 	return 0;
 }
 
-static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask, bool forever)
+static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask)
 {
 	struct i2c_rza2m_riic_data *data = dev->data;
 	int ret;
@@ -253,7 +253,7 @@ static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask,
 		ret = 0;
 	} else {
 		/* Wait for the interrupts */
-		ret = k_sem_take(&data->sem, (forever) ? K_FOREVER : K_USEC(MAX_WAIT_US));
+		ret = k_sem_take(&data->sem, K_USEC(MAX_WAIT_US));
 	}
 
 	/* Restore the previous interrupt enables and confirm the write by reading it back (HWUM
@@ -379,7 +379,7 @@ static int i2c_rza2m_riic_wait_stop(const struct device *dev)
 {
 	int ret;
 
-	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE, false);
+	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_SPIE);
 	if (ret != 0) {
 		/* STOP is not confirmed, so NACKF must stay 1: clearing it would resume the
 		 * suspended transfer (HWUM 23.5.3 step (7), caution; 23.10.2). The internal reset
@@ -444,7 +444,7 @@ static int i2c_rza2m_riic_restart(const struct device *dev)
 
 	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR2, 0, RIIC_CR2_RS);
 
-	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_STIE, false);
+	ret = i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_STIE);
 	if (ret != 0) {
 		return -EIO;
 	}
@@ -460,13 +460,13 @@ static int i2c_rza2m_riic_set_addr(const struct device *dev, uint16_t chip, uint
 {
 	uint8_t read = !!(flags & I2C_MSG_READ);
 
-	if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false) != 0) {
+	if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE) != 0) {
 		return -EIO;
 	}
 	/* Set target address & transfer mode */
 	if (flags & I2C_MSG_ADDR_10_BITS) {
 		i2c_rza2m_riic_write(dev, RIIC_DRT, 0xf0 | ((chip >> 7) & 0x6) | read);
-		if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE, false) != 0) {
+		if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_TIE) != 0) {
 			return -EIO;
 		}
 		i2c_rza2m_riic_write(dev, RIIC_DRT, chip & 0xff);
@@ -483,7 +483,7 @@ static int i2c_rza2m_riic_set_addr(const struct device *dev, uint16_t chip, uint
  */
 static int i2c_rza2m_riic_wait_for_state_or_nack(const struct device *dev, uint8_t mask)
 {
-	if (i2c_rza2m_riic_wait_for_state(dev, (uint8_t)(mask | RIIC_IER_NAKIE), false) != 0) {
+	if (i2c_rza2m_riic_wait_for_state(dev, (uint8_t)(mask | RIIC_IER_NAKIE)) != 0) {
 		return -EIO;
 	}
 
@@ -523,7 +523,7 @@ static int i2c_rza2m_riic_transfer_msg(const struct device *dev, struct i2c_msg 
 		i2c_rza2m_riic_read(dev, RIIC_DRR);
 
 		for (i = 0; i < msg->len; i++) {
-			if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_RIE, false)) {
+			if (i2c_rza2m_riic_wait_for_state(dev, RIIC_IER_RIE)) {
 				return -EIO;
 			}
 			if (msg->len == i + 2) {
@@ -686,12 +686,9 @@ static int i2c_rza2m_riic_handle_msg(const struct device *dev, struct i2c_msg *m
 		} else {
 			ret = i2c_rza2m_riic_issue_stop(dev, false);
 		}
-		if (ret != 0) {
-			return ret;
-		}
 	}
 
-	return 0;
+	return ret;
 }
 
 /* RIIC reset (ICE = 0, IICRST = 1) and register setup, the steps of HWUM Figure 23.5. The RIIC
