@@ -38,7 +38,7 @@ from twisterlib.environment import TwisterEnv
 from twisterlib.error import TwisterRuntimeError
 from twisterlib.hardwaremap import HardwareMap
 from twisterlib.modulevars import expand_zephyr_vars
-from twisterlib.platform import Platform, generate_platforms
+from twisterlib.platform import Platform, generate_platforms, split_board_revision
 from twisterlib.quarantine import Quarantine
 from twisterlib.sidecars import sidecar_config_schema
 from twisterlib.statuses import TwisterStatus
@@ -178,6 +178,7 @@ class TestPlan:
         self.testsuites: dict[str, TestSuite] = {}
         self.quarantine = None
         self.platforms = []
+        self._custom_revision_platforms: dict[str, Platform] = {}
         self.platform_names = []
         self.selected_platforms = []
         self.default_platforms = []
@@ -303,13 +304,17 @@ class TestPlan:
             connected_list = []
             excluded_list = []
             for _cp in self.options.platform:
-                if _cp in self.platform_names:
-                    connected_list.append(self.get_platform(_cp).name)
+                if (_cp in self.platform_names or split_board_revision(_cp)) and (
+                    p := self.get_platform(_cp)
+                ):
+                    connected_list.append(p.name)
 
             if self.options.exclude_platform:
                 for _p in self.options.exclude_platform:
-                    if _p in self.platform_names:
-                        excluded_list.append(self.get_platform(_p).name)
+                    if (_p in self.platform_names or split_board_revision(_p)) and (
+                        p := self.get_platform(_p)
+                    ):
+                        excluded_list.append(p.name)
                 for excluded in excluded_list:
                     if excluded in connected_list:
                         connected_list.remove(excluded)
@@ -523,8 +528,10 @@ class TestPlan:
 
         # Convert short platform names from hardware map to full target names.
         for d in self.hwm.duts:
-            if d.platform in self.platform_names:
-                d.platform = self.get_platform(d.platform).name
+            if (d.platform in self.platform_names or split_board_revision(d.platform)) and (
+                p := self.get_platform(d.platform)
+            ):
+                d.platform = p.name
 
     def get_all_tests(self):
         testcases = []
@@ -740,12 +747,41 @@ class TestPlan:
         return self.name
 
     def get_platform(self, name):
-        selected_platform = None
         for platform in self.platforms:
             if name in platform.aliases:
-                selected_platform = platform
+                return platform
+        for platform in self._custom_revision_platforms.values():
+            if name in platform.aliases:
+                return platform
+
+        parsed = split_board_revision(name)
+        if parsed is None:
+            return None
+
+        base_name, revision = parsed
+        base_platform = None
+        for platform in self.platforms:
+            if base_name in platform.aliases:
+                base_platform = platform
                 break
-        return selected_platform
+
+        if base_platform is None or getattr(base_platform, "revision_format", None) != "custom":
+            return None
+
+        custom_platform = base_platform.with_revision(revision)
+        self._custom_revision_platforms[custom_platform.name] = custom_platform
+        return custom_platform
+
+    def _get_platforms_by_names(self, names):
+        """Resolve platform names to unique Platform objects, including custom revisions."""
+        resolved = []
+        seen = set()
+        for name in names:
+            platform = self.get_platform(name)
+            if platform and platform.name not in seen:
+                seen.add(platform.name)
+                resolved.append(platform)
+        return resolved
 
     def handle_quarantined_tests(self, instance: TestInstance, plat: Platform):
         if self.quarantine:
@@ -927,7 +963,7 @@ class TestPlan:
             logger.debug(f"Checking platform filter: {platform_filter}")
             # find in aliases and rename
             platform_filter = self.verify_platforms_existence(platform_filter, "platform_filter")
-            platforms = list(filter(lambda p: p.name in platform_filter, self.platforms))
+            platforms = self._get_platforms_by_names(platform_filter)
         elif platform_pattern:
             platforms = list(
                 filter(lambda p: any(re.match(pat, alias) for pat in platform_pattern \
@@ -965,9 +1001,7 @@ class TestPlan:
         keyed_tests = {}
         for _, ts in self.testsuites.items():
             if ts.integration_platforms:
-                _integration_platforms = list(
-                    filter(lambda item: item.name in ts.integration_platforms, self.platforms)
-                )
+                _integration_platforms = self._get_platforms_by_names(ts.integration_platforms)
             else:
                 _integration_platforms = []
 
@@ -999,12 +1033,11 @@ class TestPlan:
                 and self.test_config.increased_platform_scope
             ):
                 a = set(platform_scope)
-                b = set(filter(lambda item: item.name in ts.platform_allow, self.platforms))
+                allowed_platforms = self._get_platforms_by_names(ts.platform_allow)
+                b = set(allowed_platforms)
                 c = a.intersection(b)
                 if not c:
-                    platform_scope = list(
-                        filter(lambda item: item.name in ts.platform_allow, self.platforms)
-                    )
+                    platform_scope = allowed_platforms
 
             # Discover required snippet YAML files and load them once per testsuite
             found_snippets = None
@@ -1526,6 +1559,8 @@ class TestPlan:
                 p = self.get_platform(platform)
                 if p:
                     _platforms.append(p.name)
+            elif (p := self.get_platform(platform)):
+                _platforms.append(p.name)
             else:
                 logger.error(f"{log_info} - unrecognized platform - {platform}")
                 sys.exit(2)
