@@ -93,6 +93,18 @@ static int dma_silabs_get_blocksize(uint32_t src_blen, uint32_t dst_blen, uint32
 	return -EINVAL;
 }
 
+static int32_t dma_silabs_desc_offset(uint16_t addr_adj, uint32_t bytes)
+{
+	switch (addr_adj) {
+	case DMA_ADDR_ADJ_INCREMENT:
+		return bytes;
+	case DMA_ADDR_ADJ_DECREMENT:
+		return -(int32_t)bytes;
+	default:
+		return 0;
+	}
+}
+
 static void dma_silabs_block_to_descriptor(struct dma_config *config,
 					   struct dma_block_config *block,
 					   sl_hal_ldma_descriptor_t *desc, int *offset)
@@ -154,8 +166,10 @@ static void dma_silabs_block_to_descriptor(struct dma_config *config,
 	desc->xfer.src_addr_mode = SL_HAL_LDMA_CTRL_SRC_ADDR_MODE_ABS;
 	desc->xfer.dst_addr_mode = SL_HAL_LDMA_CTRL_DST_ADDR_MODE_ABS;
 
-	desc->xfer.src_addr = block->source_address + loc_offset * config->source_data_size;
-	desc->xfer.dst_addr = block->dest_address + loc_offset * config->dest_data_size;
+	desc->xfer.src_addr = block->source_address +
+			      dma_silabs_desc_offset(block->source_addr_adj, loc_offset * src_size);
+	desc->xfer.dst_addr = block->dest_address +
+			      dma_silabs_desc_offset(block->dest_addr_adj, loc_offset * src_size);
 }
 
 static int dma_silabs_check_config(struct dma_config *config)
