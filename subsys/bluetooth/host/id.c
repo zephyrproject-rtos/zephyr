@@ -569,22 +569,56 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 }
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
+static bool adv_has_pending_conn(const struct bt_le_ext_adv *adv)
+{
+	struct bt_conn *conn;
+
+	if (bt_addr_le_eq(&adv->target_addr, BT_ADDR_LE_ANY)) {
+		conn = bt_conn_lookup_state_le(adv->id, BT_ADDR_LE_NONE,
+					       BT_CONN_ADV_CONNECTABLE);
+	} else {
+		conn = bt_conn_lookup_state_le(adv->id, &adv->target_addr,
+					       BT_CONN_ADV_DIR_CONNECTABLE);
+	}
+
+	if (!conn) {
+		return false;
+	}
+
+	bt_conn_unref(conn);
+	return true;
+}
+
 static void adv_pause_rpa(struct bt_le_ext_adv *adv, void *data)
 {
 	bool *adv_enabled = data;
 
 	/* Disable advertising sets to prepare them for RPA update. */
 	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
+	    !atomic_test_bit(adv->flags, BT_ADV_STOPPING) &&
 	    !atomic_test_bit(adv->flags, BT_ADV_LIMITED) &&
 	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
 		int err;
 
+		atomic_set_bit(adv->flags, BT_ADV_RPA_UPDATE);
+		if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+		    atomic_test_bit(adv->flags, BT_ADV_STOPPING)) {
+			atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+			return;
+		}
+
 		err = bt_le_adv_set_enable_ext(adv, false, NULL);
 		if (err) {
 			LOG_ERR("Failed to disable advertising (err %d)", err);
+			atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+			return;
 		}
 
-		atomic_set_bit(adv->flags, BT_ADV_RPA_UPDATE);
+		if (atomic_test_bit(adv->flags, BT_ADV_STOPPING)) {
+			atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+			return;
+		}
+
 		*adv_enabled = true;
 	}
 }
@@ -609,19 +643,44 @@ static bool le_adv_rpa_timeout(void)
 
 static void adv_enable_rpa(struct bt_le_ext_adv *adv, void *data)
 {
-	if (atomic_test_and_clear_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
-		int err;
+	int err;
 
-		err = bt_id_set_adv_private_addr(adv, adv->options);
-		if (err) {
-			LOG_WRN("Failed to update advertiser RPA address (%d)", err);
-		}
-
-		err = bt_le_adv_set_enable_ext(adv, true, NULL);
-		if (err) {
-			LOG_ERR("Failed to enable advertising (err %d)", err);
-		}
+	if (!atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
+		return;
 	}
+
+	if (atomic_test_bit(adv->flags, BT_ADV_STOPPING) ||
+	    (IS_ENABLED(CONFIG_BT_PERIPHERAL) &&
+	     atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE) &&
+	     !adv_has_pending_conn(adv))) {
+		atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+		return;
+	}
+
+	err = bt_id_set_adv_private_addr(adv, adv->options);
+	if (err) {
+		LOG_WRN("Failed to update advertiser RPA address (%d)", err);
+	}
+
+	/* Keep BT_ADV_RPA_UPDATE set until re-enabling completes so concurrent
+	 * bt_le_ext_adv_stop/start/delete calls observe the set as active and
+	 * can cancel this re-enable if a stop occurred while updating the RPA.
+	 */
+	if (!atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE) ||
+	    atomic_test_bit(adv->flags, BT_ADV_STOPPING) ||
+	    (IS_ENABLED(CONFIG_BT_PERIPHERAL) &&
+	     atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE) &&
+	     !adv_has_pending_conn(adv))) {
+		atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+		return;
+	}
+
+	err = bt_le_adv_set_enable_ext(adv, true, NULL);
+	if (err) {
+		LOG_ERR("Failed to enable advertising (err %d)", err);
+	}
+
+	atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
 }
 
 static void le_update_private_addr(void)
