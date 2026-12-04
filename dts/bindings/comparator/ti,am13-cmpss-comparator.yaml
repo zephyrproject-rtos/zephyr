@@ -1,0 +1,124 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments AM13 CMPSS comparator, either the high or the low one of
+  a CMPSS module. The node must be a child of a ti,am13-cmpss node. The
+  filtered comparator output is available through the comparator API. The
+  CMPSS has no interrupt, so callbacks are not supported.
+
+compatible: "ti,am13-cmpss-comparator"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+    description: |
+      0 selects the high comparator (COMPH), 1 selects the low comparator
+      (COMPL).
+
+  ti,negative-input:
+    type: string
+    default: "dac"
+    enum:
+      - "dac"
+      - "pin"
+    description: |
+      Source of the inverting input. "dac" selects the internal 12-bit DAC
+      programmed with ti,reference-level, "pin" selects the external pin input.
+
+  ti,reference-level:
+    type: int
+    default: 1
+    min: 1
+    max: 4096
+    description: |
+      Threshold of the internal reference DAC as a fraction of VDDA in steps
+      of 1/4096, so the threshold voltage is (ti,reference-level / 4096) * VDDA.
+      Only used when ti,negative-input is "dac".
+
+  ti,invert-output:
+    type: boolean
+    description: Invert the comparator output.
+
+  ti,ctrip-source:
+    type: string
+    default: "async"
+    enum:
+      - "async"
+      - "sync"
+      - "filter"
+      - "latched"
+    description: |
+      Signal driving the the PWM X-BAR. "async" is the raw comparator
+      output, "sync" the output synchronized to MCLK, "filter" the digital
+      filter output and "latched" the latched digital filter output.
+
+  ti,ctripout-source:
+    type: string
+    default: "async"
+    enum:
+      - "async"
+      - "sync"
+      - "filter"
+      - "latched"
+    description: |
+      Signal driving the output X-BAR, same choices as ti,ctrip-source.
+
+  ti,filter-samples:
+    type: int
+    default: 1
+    min: 1
+    max: 64
+    description: |
+      Number of samples the digital filter looks at.
+
+  ti,filter-threshold:
+    type: int
+    default: 1
+    min: 1
+    max: 64
+    description: |
+      Number of samples in ti,filter-samples that have to differ from the
+      current filter output to change it.
+
+  ti,filter-clock-divider:
+    type: int
+    default: 1
+    min: 1
+    max: 16777216
+    description: |
+      Divider of the system clock that sets the sampling rate of the digital
+      filter, one sample is taken every ti,filter-clock-divider system clocks.
+
+  ti,filter-external-input:
+    type: int
+    min: 1
+    max: 7
+    description: |
+      Feed the digital filter from the external signal instead of the
+      comparator output.
+
+  ti,async-path:
+    type: boolean
+    description: |
+      Feed the asynchronous comparator output into an OR gate with the latched
+      digital filter output. Only has an effect for the "latched" choice of
+      ti,ctrip-source and ti,ctripout-source.
+
+  ti,pwm-sync-source:
+    type: int
+    default: 0
+    min: 0
+    max: 4
+    description: |
+      MCPWM instance whose SYNCPER signal loads the DAC when
+      ti,dac-load-sync is set on the module, and clears the latch when
+      ti,latch-clear-on-sync is set.
+
+  ti,latch-clear-on-sync:
+    type: boolean
+    description: |
+      Clear the latched digital filter output on the MCPWMSYNCPER event
+      selected by ti,pwm-sync-source.

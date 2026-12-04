@@ -1,0 +1,50 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments AM13 comparator subsystem (CMPSS_LITE) module.
+
+  Each module contains a high (H) and a low (L) comparator that share the
+  module registers. The comparators are described as child nodes, see
+  ti,am13-cmpss-comparator.yaml. The positive comparator inputs are selected
+  in the analog subsystem, not in the CMPSS module.
+
+  The module is powered through its SYSCTL power domain and reset through
+  the SYSCTL reset controller when it is initialized.
+
+compatible: "ti,am13-cmpss"
+
+include: [base.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  power-domains:
+    required: true
+
+  resets:
+    required: true
+
+  "#address-cells":
+    const: 1
+
+  "#size-cells":
+    const: 0
+
+  ti,hysteresis:
+    type: int
+    default: 0
+    enum: [0, 1, 2, 3, 4]
+    description: |
+      Input hysteresis of both comparators, in multiples of the typical
+      hysteresis given in the data sheet. 0 disables the hysteresis.
+
+  ti,dac-load-sync:
+    type: boolean
+    description: |
+      Load the active DAC values (DACHVALA and DACLVALA) from the shadow
+      registers on the MCPWMSYNCPER event selected by ti,pwm-sync-source of
+      the respective comparator instead of on every system clock. The MCPWM
+      must be running before the comparators are initialized, see the
+      CMPSS chapter of the TRM.
