@@ -252,7 +252,7 @@ SECTION_FUNC(exception.entry, _isr_wrapper)
 	la t1, z_riscv_kernel_satp_val
 	lr t1, 0(t1)
 	csrw satp, t1
-	sfence.vma
+	RISCV_MMU_SWITCH_FENCE
 #endif /* CONFIG_RISCV_MMU */
 
 	/* Make sure tls pointer is sane */
@@ -1238,7 +1238,7 @@ fp_trap_exit:
 	lr t0, ___cpu_t_current_OFFSET(s0)
 	lr t0, _thread_offset_to_satp(t0)
 	csrw satp, t0
-	sfence.vma
+	RISCV_MMU_SWITCH_FENCE
 #endif /* CONFIG_RISCV_MMU */
 
 	j 2f
@@ -1285,12 +1285,12 @@ fp_trap_exit:
  *                                uintptr_t domain_satp);
  * Arguments: a0=entry, a1=p1, a2=p2, a3=p3, a4=user_sp, a5=domain_satp
  *
- * MUST live in exception.entry so that the csrw+sfence.vma+sret sequence
+ * MUST live in exception.entry so that the csrw satp + sret sequence
  * executes from a page with PTE_USER=0 in the domain SATP.
  */
 SECTION_FUNC(exception.entry, z_riscv_userspace_enter)
 	csrw satp, a5
-	sfence.vma
+	RISCV_MMU_SWITCH_FENCE
 	mv sp, a4
 	TRAP_RET
 #endif /* CONFIG_RISCV_MMU */
