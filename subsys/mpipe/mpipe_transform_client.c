@@ -23,34 +23,40 @@ static int mpipe_transform_client_process_fn(struct mpipe_pad *pad, struct net_b
 	struct mpipe_buffer_meta *out_meta;
 	uint32_t in_used;
 	uint32_t out_used;
+	int ret;
 
-	if (in_buf == NULL || out_buf == NULL || transform->out_pool == NULL ||
-	    transform->out_pool->acquire_buffer == NULL) {
+	__ASSERT_NO_MSG(in_buf != NULL);
+	__ASSERT_NO_MSG(out_buf != NULL);
+
+	/* The processing function owns in_buf: every return path releases it */
+	if (transform->out_pool == NULL || transform->out_pool->acquire_buffer == NULL) {
+		net_buf_unref(in_buf);
 		return -EINVAL;
 	}
 
 	in_meta = mpipe_buffer_get_meta(in_buf);
 	in_used = in_meta->bytes_used;
 
-	if (transform->out_pool->acquire_buffer(transform->out_pool, out_buf) != 0 ||
-	    *out_buf == NULL) {
-		LOG_ERR("Failed to acquire an output buffer");
-		return -ENOMEM;
+	ret = transform->out_pool->acquire_buffer(transform->out_pool, out_buf);
+	if (ret != 0 || *out_buf == NULL) {
+		LOG_ERR("Failed to acquire an output buffer (%d)", ret);
+		net_buf_unref(in_buf);
+		return (ret != 0) ? ret : -ENOMEM;
 	}
 
 	out_meta = mpipe_buffer_get_meta(*out_buf);
 	out_used = out_meta->bytes_used;
 
 	/* The RPC interface carries 32-bit addresses */
-	if (transform_client->process_fn_rpc((uint32_t)(uintptr_t)in_buf->data, in_used,
-					     (uint32_t)(uintptr_t)(*out_buf)->data,
-					     &out_used) != 0) {
-		LOG_ERR("Failed to process buffer via RPC");
+	ret = transform_client->process_fn_rpc((uint32_t)(uintptr_t)in_buf->data, in_used,
+					       (uint32_t)(uintptr_t)(*out_buf)->data, &out_used);
+	if (ret != 0) {
+		LOG_ERR("Failed to process buffer via RPC (%d)", ret);
 		net_buf_unref(*out_buf);
 		*out_buf = NULL;
 		net_buf_unref(in_buf);
 
-		return -EIO;
+		return ret;
 	}
 
 	out_meta->bytes_used = out_used;
@@ -91,17 +97,7 @@ static int mpipe_transform_client_decide_buffer_pool(struct mpipe_transform *sel
 		}
 
 		/* Decide alignment */
-		int align = sys_lcm(qpc->align, pool_config->align);
-
-		if (align == -1) {
-			return -EINVAL;
-		} else if (align == 0 && qpc->align != 0) {
-			pool_config->align = qpc->align;
-		} else if (align != 0) {
-			pool_config->align = align;
-		} else {
-			/* align == 0 && qpc->align == 0: no change needed */
-		}
+		pool_config->align = MAX(pool_config->align, qpc->align);
 	}
 
 	return 0;
