@@ -8,6 +8,7 @@
 
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/mbox.h>
+#include <zephyr/drivers/mbox/mbox_nxp_imx_mu.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/util_macro.h>
 #include <zephyr/sys/device_mmio.h>
@@ -55,6 +56,21 @@ struct nxp_imx_mu_config {
 static inline MU_Type *get_base(const struct device *dev)
 {
 	return (MU_Type *)DEVICE_MMIO_GET(dev);
+}
+
+bool mbox_nxp_imx_mu_signal_pending(const struct device *dev, mbox_channel_id_t channel)
+{
+	MU_Type *base = get_base(dev);
+
+	if (channel >= MU_MAX_CHANNELS) {
+		return false;
+	}
+
+#ifdef MU_CR_GIRn_MASK
+	return (base->CR & g_gen_int_trig_mask[channel]) != 0U;
+#else
+	return (base->GCR & BIT(channel)) != 0U;
+#endif
 }
 
 static int nxp_imx_mu_send(const struct device *dev, uint32_t channel, const struct mbox_msg *msg)
