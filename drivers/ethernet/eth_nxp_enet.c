@@ -272,9 +272,13 @@ static void eth_nxp_enet_clear_tx_chksum(uint8_t *frame, size_t len)
 static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	struct nxp_enet_mac_data *data = dev->data;
-	uint16_t total_len = net_pkt_get_len(pkt);
+	size_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
 	status_t ret;
+
+	if (total_len > NET_ETH_MAX_FRAME_SIZE) {
+		return -EMSGSIZE;
+	}
 
 	/* Wait for a TX buffer descriptor to be available */
 	k_sem_take(&data->tx_buf_sem, K_FOREVER);
