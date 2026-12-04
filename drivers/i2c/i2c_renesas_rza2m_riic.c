@@ -197,6 +197,24 @@ static inline void i2c_rza2m_riic_clear_set_bit(const struct device *dev, uint32
 	i2c_rza2m_riic_write(dev, offs, (i2c_rza2m_riic_read(dev, offs) & ~clear) | set);
 }
 
+/* Read-modify-write of RIICnCR1, read back until the write has reached the RIIC (HWUM 23.4,
+ * caution 1). SOWP reads as 1, so SCLO and SDAO are not changed (Table 23.5).
+ *
+ * @retval 0 the cleared bits read 0 and the set bits read 1
+ * @retval -EIO not confirmed within RIIC_REG_WRITE_TIMEOUT_US
+ */
+static int i2c_rza2m_riic_cr1_update(const struct device *dev, uint16_t clear, uint16_t set)
+{
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, clear, set);
+
+	if (!WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_CR1) & (clear | set)) == set),
+		      RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1))) {
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int i2c_rza2m_riic_wait_for_state(const struct device *dev, uint8_t mask, bool forever)
 {
 	struct i2c_rza2m_riic_data *data = dev->data;
@@ -306,9 +324,12 @@ static int i2c_rza2m_riic_clear_flags(const struct device *dev, uint32_t flags)
 
 /* Internal reset (RIICnCR1.ICE = 1, IICRST = 1): clears RIICnSR1, RIICnSR2 (NACKF included), MST,
  * TRS and the bit counter and releases SCL and SDA, but keeps the bit rate, mode and interrupt
- * settings (HWUM 23.3.1, IICRST bit; Table 23.24). IICRST is then cleared again (23.13.3). CR1 is
- * written by read-modify-write: SOWP reads as 1, so SCLO and SDAO are not changed (Table 23.5).
- * Each write is read back before the next step (23.4, caution 1).
+ * settings (HWUM 23.3.1, IICRST bit; Table 23.24). IICRST is then cleared again (23.13.3). Each
+ * CR1 write is read back before the next step (cr1_update()).
+ *
+ * BBSY is cleared only if the bus is free (Table 23.24, note 1). If a target still holds SCL low,
+ * SDA is released while SCL is low, so no stop condition follows and BBSY stays 1 (23.3.2, BBSY
+ * flag). wait_bus_free() recovers from that before the next transfer.
  *
  * IICRST = 1 is an internal reset only while ICE = 1; with ICE = 0 it is an RIIC reset that also
  * clears the bit rate and mode registers (Table 23.6). configure() sets ICE and nothing clears it
@@ -325,14 +346,10 @@ static int i2c_rza2m_riic_internal_reset(const struct device *dev)
 		return -EIO;
 	}
 
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, 0, RIIC_CR1_IICRST);
-	set_ok = WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_CR1) & RIIC_CR1_IICRST) != 0U),
-			  RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1));
+	set_ok = (i2c_rza2m_riic_cr1_update(dev, 0, RIIC_CR1_IICRST) == 0);
 
 	/* Cleared even if the set was not confirmed, so the RIIC is not left in reset */
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, RIIC_CR1_IICRST, 0);
-	clear_ok = WAIT_FOR(((i2c_rza2m_riic_read(dev, RIIC_CR1) & RIIC_CR1_IICRST) == 0U),
-			    RIIC_REG_WRITE_TIMEOUT_US, k_busy_wait(1));
+	clear_ok = (i2c_rza2m_riic_cr1_update(dev, RIIC_CR1_IICRST, 0) == 0);
 
 	if (!set_ok) {
 		LOG_ERR("Internal reset: IICRST = 1 not confirmed (CR1 0x%02x)",
@@ -366,8 +383,7 @@ static int i2c_rza2m_riic_wait_stop(const struct device *dev)
 	if (ret != 0) {
 		/* STOP is not confirmed, so NACKF must stay 1: clearing it would resume the
 		 * suspended transfer (HWUM 23.5.3 step (7), caution; 23.10.2). The internal reset
-		 * clears NACKF with the rest of RIICnSR2 and releases the bus, so the next transfer
-		 * starts from a known state (23.13.3).
+		 * clears NACKF with the rest of RIICnSR2 and releases SCL and SDA (23.13.3).
 		 */
 		(void)i2c_rza2m_riic_internal_reset(dev);
 		return -EIO;
@@ -678,6 +694,102 @@ static int i2c_rza2m_riic_handle_msg(const struct device *dev, struct i2c_msg *m
 	return 0;
 }
 
+/* RIIC reset (ICE = 0, IICRST = 1) and register setup, the steps of HWUM Figure 23.5. The RIIC
+ * reset clears all registers (Table 23.6), so every setting of this driver is written again.
+ * Every step runs even if an earlier CR1 write was not confirmed, so that IICRST is cleared and
+ * the RIIC is not left in reset.
+ */
+static int i2c_rza2m_riic_hw_setup(const struct device *dev, uint32_t dev_config)
+{
+	const struct i2c_rza2m_riic_config *config = dev->config;
+	struct i2c_rza2m_riic_data *data = dev->data;
+	bool reset_ok;
+	bool release_ok;
+
+	/* Perform RIIC reset */
+	reset_ok = (i2c_rza2m_riic_cr1_update(dev, RIIC_CR1_ICE, 0) == 0);
+	reset_ok = (i2c_rza2m_riic_cr1_update(dev, 0, RIIC_CR1_IICRST) == 0) && reset_ok;
+	reset_ok = (i2c_rza2m_riic_cr1_update(dev, 0, RIIC_CR1_ICE) == 0) && reset_ok;
+
+	/* Configure the clock settings */
+	/* Set the internal reference clock source for generating RIIC clock */
+	i2c_rza2m_riic_write(dev, RIIC_MR1, RIIC_MR1_CKS(data->clk_settings.cks_value));
+
+	/* Set the number of counts that the clock remains high, bit 7 to 5 should be written as 1
+	 */
+	i2c_rza2m_riic_write(dev, RIIC_BRH, data->clk_settings.brh_value | RIIC_BR_RESERVED);
+
+	/* Set the number of counts that the clock remains low, bit 7 to 5 should be written as 1 */
+	i2c_rza2m_riic_write(dev, RIIC_BRL, data->clk_settings.brl_value | RIIC_BR_RESERVED);
+
+	/* Ensure the HW is in controller mode and does not behave as a target to another controller
+	 * on the same channel.
+	 */
+	i2c_rza2m_riic_write(dev, RIIC_SER, 0);
+
+	/* Set Noise Filter Stage Selection. */
+	i2c_rza2m_riic_write(dev, RIIC_MR3, config->noise_filter_stage - 1);
+	i2c_rza2m_riic_clear_set_bit(dev, RIIC_MR3, 0, RIIC_MR3_RDRFS);
+
+	/* Enable FM+ slope circuit if fast mode plus is enabled. */
+	if (I2C_SPEED_GET(dev_config) == I2C_SPEED_FAST_PLUS) {
+		i2c_rza2m_riic_clear_set_bit(dev, RIIC_FER, 0, RIIC_FER_FMPE);
+	}
+
+	/* RIIC reset */
+	release_ok = (i2c_rza2m_riic_cr1_update(dev, RIIC_CR1_IICRST, 0) == 0);
+
+	if (!reset_ok) {
+		LOG_ERR("RIIC reset not confirmed (CR1 0x%02x)",
+			i2c_rza2m_riic_read(dev, RIIC_CR1));
+	}
+	if (!release_ok) {
+		LOG_ERR("RIIC reset: IICRST = 0 not confirmed (CR1 0x%02x)",
+			i2c_rza2m_riic_read(dev, RIIC_CR1));
+	}
+
+	return (reset_ok && release_ok) ? 0 : -EIO;
+}
+
+/* Wait for BBSY = 0, as a start condition needs a free bus (HWUM 23.3.2, ST bit, caution).
+ *
+ * After an internal reset on a busy bus, BBSY can stay 1 on an idle bus: the stop condition that
+ * would clear it never comes (Table 23.24, note 1). When SCL and SDA are both high, no device
+ * holds the bus, and the RIIC reset clears BBSY (23.3.2, BBSY flag). A line held low needs bus
+ * recovery instead (23.13.2) and is reported as busy.
+ */
+static int i2c_rza2m_riic_wait_bus_free(const struct device *dev)
+{
+	struct i2c_rza2m_riic_data *data = dev->data;
+	const uint32_t lines_high = RIIC_CR1_SCLI | RIIC_CR1_SDAI;
+	uint32_t cr1;
+
+	if (i2c_rza2m_riic_wait_for_clear(dev, RIIC_CR2, RIIC_CR2_BBSY) == 0) {
+		return 0;
+	}
+
+	cr1 = i2c_rza2m_riic_read(dev, RIIC_CR1);
+	if ((cr1 & lines_high) != lines_high) {
+		LOG_ERR("Bus is busy: SCL or SDA held low (CR1 0x%02x, CR2 0x%02x)", cr1,
+			i2c_rza2m_riic_read(dev, RIIC_CR2));
+		return -EIO;
+	}
+
+	LOG_DBG("BBSY = 1 with SCL and SDA high, RIIC reset (CR2 0x%02x)",
+		i2c_rza2m_riic_read(dev, RIIC_CR2));
+	if (i2c_rza2m_riic_hw_setup(dev, data->dev_config) != 0) {
+		return -EIO;
+	}
+
+	if ((i2c_rza2m_riic_read(dev, RIIC_CR2) & RIIC_CR2_BBSY) != 0U) {
+		LOG_ERR("Bus is busy: BBSY = 1 after the RIIC reset (CR1 0x%02x, CR2 0x%02x)",
+			i2c_rza2m_riic_read(dev, RIIC_CR1), i2c_rza2m_riic_read(dev, RIIC_CR2));
+		return -EIO;
+	}
+
+	return 0;
+}
+
 static int i2c_rza2m_riic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				   uint16_t addr)
 {
@@ -694,11 +806,8 @@ static int i2c_rza2m_riic_transfer(const struct device *dev, struct i2c_msg *msg
 
 	k_mutex_lock(&data->i2c_lock_mtx, K_FOREVER);
 
-	/* Wait for the bus to be available */
-	ret = i2c_rza2m_riic_wait_for_clear(dev, RIIC_CR2, RIIC_CR2_BBSY);
+	ret = i2c_rza2m_riic_wait_bus_free(dev);
 	if (ret < 0) {
-		LOG_ERR("Bus is busy. Another transfer was in progress.");
-		ret = -EIO;
 		goto exit;
 	}
 
@@ -882,8 +991,8 @@ static int i2c_rza2m_riic_configure(const struct device *dev, uint32_t dev_confi
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct i2c_rza2m_riic_config *config = dev->config;
 	struct i2c_rza2m_riic_data *data = dev->data;
+	int ret;
 
 	if (data->dev_config == dev_config) {
 		return 0;
@@ -897,7 +1006,6 @@ static int i2c_rza2m_riic_configure(const struct device *dev, uint32_t dev_confi
 			dev->name);
 		return -EIO;
 	}
-	i2c_rza2m_riic_calc_clock_setting(dev, &data->clk_settings);
 
 	/* Prohibiting the bus configuration during transfer. */
 	if (k_mutex_lock(&data->i2c_lock_mtx, K_MSEC(TRANSFER_TIMEOUT_MS))) {
@@ -905,43 +1013,15 @@ static int i2c_rza2m_riic_configure(const struct device *dev, uint32_t dev_confi
 		return -EIO;
 	}
 
-	/* Perform RIIC reset */
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, RIIC_CR1_ICE, 0);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, 0, RIIC_CR1_IICRST);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, 0, RIIC_CR1_ICE);
+	i2c_rza2m_riic_calc_clock_setting(dev, &data->clk_settings);
 
-	/* Configure the clock settings */
-	/* Set the internal reference clock source for generating RIIC clock */
-	i2c_rza2m_riic_write(dev, RIIC_MR1, RIIC_MR1_CKS(data->clk_settings.cks_value));
-
-	/* Set the number of counts that the clock remains high, bit 7 to 5 should be written as 1
-	 */
-	i2c_rza2m_riic_write(dev, RIIC_BRH, data->clk_settings.brh_value | RIIC_BR_RESERVED);
-
-	/* Set the number of counts that the clock remains low, bit 7 to 5 should be written as 1 */
-	i2c_rza2m_riic_write(dev, RIIC_BRL, data->clk_settings.brl_value | RIIC_BR_RESERVED);
-
-	/* Ensure the HW is in controller mode and does not behave as a target to another controller
-	 * on the same channel.
-	 */
-	i2c_rza2m_riic_write(dev, RIIC_SER, 0);
-
-	/* Set Noise Filter Stage Selection. */
-	i2c_rza2m_riic_write(dev, RIIC_MR3, config->noise_filter_stage - 1);
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_MR3, 0, RIIC_MR3_RDRFS);
-
-	/* Enable FM+ slope circuit if fast mode plus is enabled. */
-	if (I2C_SPEED_GET(dev_config) == I2C_SPEED_FAST_PLUS) {
-		i2c_rza2m_riic_clear_set_bit(dev, RIIC_FER, 0, RIIC_FER_FMPE);
+	ret = i2c_rza2m_riic_hw_setup(dev, dev_config);
+	if (ret == 0) {
+		data->dev_config = dev_config;
 	}
-
-	/* RIIC reset */
-	i2c_rza2m_riic_clear_set_bit(dev, RIIC_CR1, RIIC_CR1_IICRST, 0);
-
-	data->dev_config = dev_config;
 	k_mutex_unlock(&data->i2c_lock_mtx);
 
-	return 0;
+	return ret;
 }
 
 static int i2c_rza2m_riic_get_config(const struct device *dev, uint32_t *dev_config)
