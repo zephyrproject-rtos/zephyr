@@ -34,9 +34,9 @@ static int ret;
 static void init(void)
 {
 	/*configure rx device*/
-	host_i2s_rx_dev = device_get_binding("i2s_rx");
-	if (!host_i2s_rx_dev) {
-		printk("unable to find i2s_rx device\n");
+	host_i2s_rx_dev = DEVICE_DT_GET(DT_NODELABEL(i2s_rx0));
+	if (!device_is_ready(host_i2s_rx_dev)) {
+		printk("i2s_rx device not ready\n");
 		exit(-1);
 	}
 	k_mem_slab_init(&i2s_rx_mem_slab, rx_buffers, AUDIO_FRAME_BUF_BYTES,
@@ -59,9 +59,9 @@ static void init(void)
 	}
 
 	/*configure tx device*/
-	host_i2s_tx_dev = device_get_binding("i2s_tx");
-	if (!host_i2s_tx_dev) {
-		printk("unable to find i2s_tx device\n");
+	host_i2s_tx_dev = DEVICE_DT_GET(DT_NODELABEL(i2s_tx0));
+	if (!device_is_ready(host_i2s_tx_dev)) {
+		printk("i2s_tx device not ready\n");
 		exit(-1);
 	}
 	k_mem_slab_init(&i2s_tx_mem_slab, tx_buffer, AUDIO_FRAME_BUF_BYTES,
