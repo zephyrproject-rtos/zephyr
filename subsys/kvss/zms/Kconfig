@@ -47,6 +47,15 @@ config ZMS_LOOKUP_CACHE_MANUAL
 	  Enable manual ZMS cache configuration. This allows to have multiple
 	  ZMS partitions each with its own cache.
 
+config ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	bool "ZMS lookup cache custom hash function"
+	depends on ZMS_LOOKUP_CACHE
+	help
+	  Allow providing a custom lookup cache hash function per file system
+	  instance via the lookup_cache_hash field of struct zms_fs. This lets
+	  ZMS users reduce the number of lookup cache collisions if the ZMS IDs
+	  are allocated in a known pattern.
+
 config ZMS_DATA_CRC
 	bool "ZMS data CRC"
 	depends on !ZMS_ID_64BIT
@@ -68,14 +77,13 @@ config ZMS_CUSTOM_BLOCK_SIZE
 	  Changes the internal buffer size of ZMS
 
 config ZMS_LOOKUP_CACHE_FOR_SETTINGS
-	bool "ZMS Storage lookup cache optimized for settings"
+	bool "ZMS Storage lookup cache optimized for settings [DEPRECATED]"
 	depends on ZMS_LOOKUP_CACHE && SETTINGS_ZMS
 	depends on !ZMS_ID_64BIT
+	select SETTINGS_ZMS_LOOKUP_CACHE_HASH
+	select DEPRECATED
 	help
-	  Enable usage of lookup cache based on hashes to get, the best ZMS performance,
-	  provided that the ZMS is used only for the purpose of providing the settings
-	  backend. This option should NOT be enabled if the ZMS is also written to
-	  directly, outside the settings layer.
+	  Deprecated. Use CONFIG_SETTINGS_ZMS_LOOKUP_CACHE_HASH instead.
 
 config ZMS_NO_DOUBLE_WRITE
 	bool "Avoid writing the same data again in the storage"
