@@ -8,6 +8,7 @@
 
 #include <ti/am13/am13e23019.dtsi>
 #include <ti/am13/am13e23019-pinctrl.dtsi>
+#include <zephyr/dt-bindings/clock-monitor/mspm0-fcc.h>
 
 / {
 	compatible = "ti,am13e23019";
@@ -15,6 +16,7 @@
 
 	aliases {
 		watchdog0 = &wdt0;
+		clock-meter = &fcc;
 	};
 
 	chosen {
@@ -42,5 +44,10 @@
 };
 
 &wdt0 {
+	status = "okay";
+};
+
+&fcc {
+	ti,target-clock = <MSPM0_FCC_TARGET_MCLK_DIV4>;
 	status = "okay";
 };

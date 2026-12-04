@@ -37,6 +37,7 @@
 #define SYSCTL_PMODECFG_OFFSET  0x1140 /**< Power mode configuration */
 #endif
 
+#define SYSCTL_FCC_OFFSET            0x1150 /**< Frequency clock counter (FCC) count */
 #define SYSCTL_SYSOSCTRIMUSER_OFFSET 0x1170 /**< SYSOSC user-specified trim */
 #define SYSCTL_CLKSTATUS_OFFSET      0x1204 /**< Clock module status */
 #define SYSCTL_SYSSTATUS_OFFSET      0x1208 /**< System status */
@@ -47,6 +48,7 @@
 #define SYSCTL_LFXTCTL_OFFSET        0x1314 /**< LFXT and LFCLK control */
 #define SYSCTL_EXLFCTL_OFFSET        0x1318 /**< LFCLK_IN control */
 #define SYSCTL_SHDNIOREL_OFFSET      0x131C /**< SHUTDOWN IO release control */
+#define SYSCTL_FCCCMD_OFFSET         0x132C /**< FCC start capture */
 #define SYSCTL_SHUTDNSTORE0_OFFSET   0x1400 /**< Shutdown storage memory 0 */
 
 #define SYSCTL_XTALCR_OFFSET 0x1474 /**< XTAL control */
@@ -123,6 +125,11 @@
 #define SYSCTL_PMODECFG_DSLEEP_VAL_SHUTDOWN 0x2U /* DEEPSLEEP enters SHUTDOWN */
 
 /* genclkcfg bits */
+#define SYSCTL_GENCLKCFG_FCCTRIGCNT             GENMASK(28, 24)
+#define SYSCTL_GENCLKCFG_FCCLVLTRIG             BIT(21)
+#define SYSCTL_GENCLKCFG_FCCTRIGSRC             BIT(20)
+#define SYSCTL_GENCLKCFG_FCCTRIGSRC_VAL_LFCLK   0x1U
+#define SYSCTL_GENCLKCFG_FCCSELCLK              GENMASK(19, 16)
 #define SYSCTL_GENCLKCFG_HFCLK4MFPCLKDIV        GENMASK(15, 12)
 #define SYSCTL_GENCLKCFG_HFCLK4MFPCLKDIV_VAL(x) (x - 1)
 #define SYSCTL_GENCLKCFG_MFPCLKSRC              BIT(9)
@@ -158,7 +165,15 @@
 #define SYSCTL_HFCLKCLKCFG_HFXTTIME           GENMASK(7, 0)
 #define SYSCTL_HFCLKCLKCFG_HFXTTIME_VAL(x)    (x >> 6)
 
+/* fcc bits */
+#define SYSCTL_FCC_DATA GENMASK(21, 0)
+
+/* fcccmd bits: key 0x0E must be in bits[31:24], GO in bit[0] */
+#define SYSCTL_FCCCMD_KEY 0x0E000000U
+#define SYSCTL_FCCCMD_GO  BIT(0)
+
 /* clkstatus bits */
+#define SYSCTL_CLKSTATUS_FCCDONE              BIT(25)
 #define SYSCTL_CLKSTATUS_LFCLKFAIL            BIT(23)
 #define SYSCTL_CLKSTATUS_HSCLKGOOD            BIT(21)
 #define SYSCTL_CLKSTATUS_HSCLKDEAD            BIT(20)
