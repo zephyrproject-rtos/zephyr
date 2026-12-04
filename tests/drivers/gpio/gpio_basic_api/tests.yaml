@@ -1,3 +1,7 @@
+# The board describes the wired pin pair the test runs on in
+# boards/<board>.overlay (or socs/<soc>.overlay), or is wired on its Arduino
+# header; see README.rst. Scenarios vary how the GPIO driver is built or
+# which of a board's pin pairs is used, never which boards are wired.
 common:
   tags:
     - drivers
@@ -7,17 +11,19 @@ common:
   harness: ztest
   harness_config:
     fixture: gpio_loopback
+  min_flash: 34
+  filter: dt_compat_enabled("test-gpio-basic-api")
 
 tests:
+  # The board's own wiring.
   drivers.gpio.2pin:
-    min_flash: 34
-    filter: dt_compat_enabled("test-gpio-basic-api")
+    integration_platforms:
+      - mimxrt595_evk/mimxrt595s/cm33
 
   # Boards without a pair of their own are wired on the Arduino R3 header.
   # The overlay stacks on the board's devicetree and the filter leaves out
   # the boards whose own pair makes it a second node.
   drivers.gpio.2pin.arduino_d2d3:
-    min_flash: 34
     depends_on:
       - gpio
       - arduino_gpio
@@ -27,7 +33,6 @@ tests:
       - frdm_k64f
 
   drivers.gpio.2pin.arduino_d9d10:
-    min_flash: 34
     depends_on:
       - gpio
       - arduino_gpio
@@ -36,6 +41,7 @@ tests:
     integration_platforms:
       - disco_l475_iot1
 
+  # Simulated boards connect the pair in software and need no fixture.
   drivers.gpio.2pin.bsim:
     platform_allow:
       - nrf52_bsim
@@ -44,19 +50,31 @@ tests:
       - nrf54l15bsim/nrf54l15/cpuapp
     integration_platforms:
       - nrf52_bsim
-    harness_config: {} # The GPIO loopback is set programmatically at runtime in the test
+    harness_config: {}
 
-  drivers.gpio.nrf_sense_edge:
+  # Driver configuration variants on the board's own wiring. The overlays
+  # stack on the board's; the boards listed are those whose driver has the
+  # feature.
+  drivers.gpio.2pin.pm_runtime:
+    platform_allow:
+      - siwx917_rb4338a
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_ZTEST_NO_YIELD=n
+
+  drivers.gpio.2pin.nrf_sense_edge:
     platform_allow:
       - nrf52840dk/nrf52840
       - nrf5340dk/nrf5340/cpuapp
       - nrf5340dk/nrf5340/cpunet
+      - nrf54l15dk/nrf54l15/cpuapp
+      - nrf54l15dk/nrf54l15/cpuapp/ns
     integration_platforms:
       - nrf52840dk/nrf52840
-    extra_args: "DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840.overlay;\
-                 boards/nrf52840dk_nrf52840_sense_edge.overlay"
+    extra_args: EXTRA_DTC_OVERLAY_FILE=nrf_sense_edge.overlay
 
-  drivers.gpio.nrf_sense_edge.bsim:
+  drivers.gpio.2pin.nrf_sense_edge.bsim:
     platform_allow:
       - nrf52_bsim
       - nrf5340bsim/nrf5340/cpuapp
@@ -64,72 +82,65 @@ tests:
       - nrf54l15bsim/nrf54l15/cpuapp
     integration_platforms:
       - nrf52_bsim
-    extra_args: "EXTRA_DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_sense_edge.overlay"
-    harness_config: {} # The GPIO loopback is set programmatically at runtime in the test
+    extra_args: EXTRA_DTC_OVERLAY_FILE=nrf_sense_edge.overlay
+    harness_config: {}
 
-  drivers.gpio.nrf_sense_edge.nrf54l:
+  drivers.gpio.2pin.wkpu:
     platform_allow:
-      - nrf54l15dk/nrf54l15/cpuapp
-      - nrf54l15dk/nrf54l15/cpuapp/ns
-    extra_args: "EXTRA_DTC_OVERLAY_FILE=boards/nrf54l_sense_edge.overlay"
+      - mr_canhubk3
+    extra_args: EXTRA_DTC_OVERLAY_FILE=wkpu.overlay
 
-  drivers.gpio.mr_canhubk3_wkpu:
-    platform_allow: mr_canhubk3
-    extra_args: "DTC_OVERLAY_FILE=boards/mr_canhubk3_wkpu.overlay"
+  # Other pin pairs of a board, each its own fixture. The overlay replaces
+  # the board's, so one scenario exists per overlay until a board can offer
+  # more than one wiring.
+  drivers.gpio.2pin.fgpio.frdm_ke15z:
+    platform_allow:
+      - frdm_ke15z
+    extra_dtc_overlay_files:
+      - fgpio_frdm_ke15z.overlay
+    harness_config:
+      fixture: fgpio_loopback
 
-  drivers.gpio.2pin_ke17z_fgpio:
-    min_flash: 34
-    filter: dt_compat_enabled("test-gpio-basic-api")
+  drivers.gpio.2pin.fgpio.frdm_ke17z:
     platform_allow:
       - frdm_ke17z
       - frdm_ke17z512
-    extra_args: "DTC_OVERLAY_FILE=boards/frdm_ke17z_fgpio.overlay"
+    extra_dtc_overlay_files:
+      - fgpio_frdm_ke17z.overlay
     harness_config:
       fixture: fgpio_loopback
 
-  drivers.gpio.2pin_ke15z_fgpio:
-    min_flash: 34
+  drivers.gpio.2pin.hsgpio.frdm_rw612:
     platform_allow:
-      - frdm_ke15z
-    extra_args: "DTC_OVERLAY_FILE=boards/frdm_ke15z_fgpio.overlay"
+      - frdm_rw612
+    extra_dtc_overlay_files:
+      - hsgpio_frdm_rw612.overlay
     harness_config:
-      fixture: fgpio_loopback
+      fixture: hsgpio_loopback
 
-  drivers.gpio.2pin_aw9523b:
+  drivers.gpio.2pin.uulp.siwx917_rb4338a:
+    platform_allow:
+      - siwx917_rb4338a
+    extra_dtc_overlay_files:
+      - uulp_siwx917_rb4338a.overlay
+
+  drivers.gpio.2pin.gpiote0.nrf54h20dk_cpurad:
+    platform_allow:
+      - nrf54h20dk/nrf54h20/cpurad
+    extra_dtc_overlay_files:
+      - gpiote0_nrf54h20dk_cpurad.overlay
+    harness_config:
+      fixture: i2s_loopback # Loopback includes the pin pair needed for that test
+
+  drivers.gpio.2pin.aw9523b:
     depends_on:
       - gpio
       - arduino_gpio
       - i2c
       - arduino_i2c
-    harness_config:
-      fixture: aw9523b_on_arduino_header
     filter: dt_compat_enabled("test-gpio-basic-api") and dt_compat_enabled("arduino-header-r3") and
             dt_nodelabel_enabled("arduino_i2c")
     extra_dtc_overlay_files:
-      - boards/aw9523b_on_arduino_header.overlay
-  drivers.gpio.2pin_siwx91x_uulp:
-    platform_allow:
-      - siwx917_rb4338a
-    extra_args: "DTC_OVERLAY_FILE=boards/siwx917_rb4338a-uulp.overlay"
-  drivers.gpio.2pin.nrf54h20_cpurad_gpiote0:
+      - aw9523b_arduino_header.overlay
     harness_config:
-      fixture: i2s_loopback # Loopback includes the pin pair needed for that test
-    platform_allow:
-      - nrf54h20dk/nrf54h20/cpurad
-    extra_args:
-      - DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpurad_gpiote0.overlay"
-  drivers.gpio.2pin_hsgpio:
-    min_flash: 34
-    filter: dt_compat_enabled("test-gpio-basic-api")
-    platform_allow:
-      - frdm_rw612
-    extra_args: "DTC_OVERLAY_FILE=boards/frdm_rw612_hsgpio.overlay"
-    harness_config:
-      fixture: hsgpio_loopback
-  drivers.gpio.device_runtime_pm:
-    platform_allow:
-      - siwx917_rb4338a
-    extra_configs:
-      - CONFIG_PM=y
-      - CONFIG_PM_DEVICE=y
-      - CONFIG_ZTEST_NO_YIELD=n
+      fixture: aw9523b_on_arduino_header
