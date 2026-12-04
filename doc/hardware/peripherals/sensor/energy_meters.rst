@@ -67,6 +67,10 @@ clear on read or from ADC samples, keeps the remainder below 1 mWh, so that no
 energy is lost between readings. :c:macro:`SENSOR_CHANNEL_IS_ENERGY` tells the
 energy channels apart.
 
+Energy channels are only read from a driver with its own decoder. The default decoder, which
+reads a driver that implements :ref:`sensor-fetch-and-get`, does not report them: a counter does not
+fit in the q31 values of its frames.
+
 Lines
 *****
 
