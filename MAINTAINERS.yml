@@ -5143,6 +5143,7 @@ Networking:
     - include/zephyr/dt-bindings/ethernet/dsa*.h
     - samples/net/ethernet/dsa/
     - tests/net/dsa/
+    - tests/net/dsa_tag/
   labels:
     - "area: Networking"
     - "area: DSA"

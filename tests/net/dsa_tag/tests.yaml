@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+# A scenario enables the tag protocol it tests, which the switch of the test then uses
+common:
+  tags:
+    - net
+    - dsa
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  net.dsa.tag.ksz9477:
+    extra_configs:
+      - CONFIG_DSA_TAG_PROTOCOL_KSZ9477=y
+  net.dsa.tag.ksz9477.variable_buf:
+    extra_configs:
+      - CONFIG_DSA_TAG_PROTOCOL_KSZ9477=y
+      - CONFIG_NET_BUF_VARIABLE_DATA_SIZE=y
