@@ -1125,6 +1125,10 @@ static void pe_send_not_supported_entry(void *obj)
 	/* Notify the Device Policy Manager of unsupported message reception */
 	policy_notify(dev, MSG_NOT_SUPPORTED_RECEIVED);
 
+	/* The run handler acts on these, so forget any from an earlier message */
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+
 	/* Request the Protocol Layer to send a Not_Supported or Reject Message. */
 	if (prl_get_rev(dev, PD_PACKET_SOP) > PD_REV20) {
 		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_NOT_SUPPORTED);
@@ -1138,10 +1142,17 @@ static enum smf_state_result pe_send_not_supported_run(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
+	/*
+	 * Back to Ready once the reply is sent, discarded because a message
+	 * arrived first, or not sent after retries. The partner's own timer
+	 * covers a reply that never arrived.
+	 */
 	if (atomic_test_bit(pe->flags, PE_FLAGS_TX_COMPLETE) ||
-	    atomic_test_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)) {
+	    atomic_test_bit(pe->flags, PE_FLAGS_MSG_DISCARDED) ||
+	    atomic_test_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
 		atomic_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
 		atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+		atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
 		pe_set_ready_state(dev);
 	}
 	return SMF_EVENT_PROPAGATE;
