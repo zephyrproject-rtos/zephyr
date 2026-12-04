@@ -303,11 +303,36 @@ struct bt_avrcp_unit_info_rsp {
 	uint32_t company_id;
 };
 
-struct bt_avrcp_subunit_info_rsp {
+/** @brief Number of page_data entries in one SUBUNIT INFO page */
+#define BT_AVRCP_SUBUNIT_INFO_PAGE_ENTRIES 4
+
+/** @brief One page_data entry of a SUBUNIT INFO response */
+struct bt_avrcp_subunit_entry {
+	/**
+	 * Raw 5-bit subunit_type field as received; values not listed in
+	 * @ref bt_avrcp_subunit_type_t are passed through unchanged.
+	 */
 	bt_avrcp_subunit_type_t subunit_type;
+	/** Highest instance ID of this subunit type */
 	uint8_t max_subunit_id;
-	const uint8_t *extended_subunit_type; /**< contains max_subunit_id items */
-	const uint8_t *extended_subunit_id;   /**< contains max_subunit_id items */
+};
+
+/** @brief SUBUNIT INFO response */
+struct bt_avrcp_subunit_info_rsp {
+	/**
+	 * Page number as received. AVRCP only requests page 0, so further pages
+	 * cannot be requested.
+	 */
+	uint8_t page;
+	/**
+	 * Extension code as received, 0x07 means no further pages. Reported for
+	 * information only since AVRCP only requests page 0.
+	 */
+	uint8_t extension_code;
+	/** Number of valid items in entries, parsing stops at the first unused (0xFF) slot */
+	uint8_t entry_cnt;
+	/** Parsed page_data entries */
+	struct bt_avrcp_subunit_entry entries[BT_AVRCP_SUBUNIT_INFO_PAGE_ENTRIES];
 };
 
 #define BT_AVRCP_PASSTHROUGH_GET_STATE(payload)                                                    \
@@ -919,7 +944,8 @@ struct bt_avrcp_ct_cb {
 	 *
 	 *  @param ct AVRCP CT connection object.
 	 *  @param tid The transaction label of the response.
-	 *  @param rsp The response for SUBUNIT INFO command.
+	 *  @param rsp The response for SUBUNIT INFO command. Only
+	 *             rsp->entries[0 .. rsp->entry_cnt - 1] are valid.
 	 */
 	void (*subunit_info_rsp)(struct bt_avrcp_ct *ct, uint8_t tid,
 				 struct bt_avrcp_subunit_info_rsp *rsp);
