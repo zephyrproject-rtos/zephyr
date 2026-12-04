@@ -150,8 +150,7 @@ static int ifx_peri_set_rate(const struct device *dev,
 	clock_id_pclk = (en_clk_dst_t)(cfg->peri_clk_inst | clk->rootclk_id);
 
 	if ((req == NULL) || (*req == 0U) || (*req > data->src_clk_freq)) {
-		ret = -EINVAL;
-		goto out;
+		return -EINVAL;
 	}
 
 	int_div = data->src_clk_freq / *req;
