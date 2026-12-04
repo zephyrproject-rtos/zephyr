@@ -276,6 +276,8 @@ struct wifi_ncp_disconnect_req {
 } __packed;
 
 /* Statuses of the join confirmation */
+#define WIFI_NCP_STATUS_DEAUTH_FROM_AP 0x08
+#define WIFI_NCP_STATUS_DEAUTH_FROM_SUPPLICANT 0x45
 #define WIFI_NCP_STATUS_JOIN_SAE_TRIGGER 0x68
 
 /* Payload of the SAE commit status, one byte */
