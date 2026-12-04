@@ -11,15 +11,15 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/dt-bindings/clock/abov32-clock.h>
 #include <zephyr/kernel.h>
+#include <zephyr/pm/device.h>
 
 #include <hal_scu_clk.h>
 #include <type/scu_clk_type.h>
 
-#include "clock_control_abov32.h"
-
 struct clock_control_abov32_config {
 	uint32_t hsi_frequency;
 	uint32_t lsi_frequency;
+	bool lsi_enabled;
 	bool hse_enabled;
 	uint32_t hse_frequency;
 	bool lse_enabled;
@@ -117,6 +117,10 @@ static int clock_control_abov32_configure(const struct clock_control_abov32_conf
 		return -EIO;
 	}
 
+	if (cfg->lsi_enabled && HAL_SCU_CLK_SetSrcEnable(SCUCLK_SRC_LSI, true) != HAL_ERR_OK) {
+		return -EIO;
+	}
+
 	if (cfg->pll_enabled) {
 		SCUCLK_PLL_CFG_t pll_cfg = cfg->pll_cfg;
 
@@ -143,7 +147,8 @@ static int clock_control_abov32_init(const struct device *dev)
 
 static const struct clock_control_abov32_config clock_control_abov32_cfg_0 = {
 	.hsi_frequency = DT_INST_PROP(0, hsi_frequency),
-	.lsi_frequency = DT_INST_PROP(0, lsi_frequency),
+	.lsi_frequency = DT_INST_PROP_OR(0, lsi_frequency, 0),
+	.lsi_enabled = DT_INST_NODE_HAS_PROP(0, lsi_frequency),
 	.hse_enabled = DT_INST_NODE_HAS_PROP(0, hse_frequency),
 	.hse_frequency = DT_INST_PROP_OR(0, hse_frequency, 0),
 	.lse_enabled = DT_INST_NODE_HAS_PROP(0, lse_frequency),
@@ -168,19 +173,29 @@ static const struct clock_control_abov32_config clock_control_abov32_cfg_0 = {
 	.pclk_div = DT_INST_PROP_OR(0, pclk_div, 0),
 };
 
-DEVICE_DT_INST_DEFINE(0, clock_control_abov32_init, NULL, NULL, &clock_control_abov32_cfg_0,
-		       PRE_KERNEL_1, CONFIG_CLOCK_CONTROL_INIT_PRIORITY,
-		       &clock_control_abov32_api);
-
-void clock_control_abov32_reinit(void)
+static int clock_control_abov32_pm_action(const struct device *dev, enum pm_device_action action)
 {
-	/*
-	 * Only one cctl instance exists on this SoC (DT_DRV_COMPAT is
-	 * single-instance here), so there's no device pointer to look up --
-	 * go straight at the same config struct clock_control_abov32_init()
-	 * used. A failure here has nowhere useful to report to (this runs
-	 * from pm_state_exit_post_ops(), which returns void), so it's
-	 * intentionally not checked.
-	 */
-	(void)clock_control_abov32_configure(&clock_control_abov32_cfg_0);
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		/*
+		 * DEEP-SLEEP wake-up on this SoC leaves MCLK on its HSI
+		 * fallback with the HCLK divider back at its power-on-reset
+		 * default (A31C15x user's manual section 4.7.5) -- everything
+		 * clock_control_abov32_init() set up at boot (MCLK source/
+		 * dividers, PCLK divider, and any configured HSE/LSE/PLL
+		 * enables) needs to be redone.
+		 */
+		return clock_control_abov32_configure(dev->config);
+	case PM_DEVICE_ACTION_SUSPEND:
+		/* Nothing to save; state is fully redone on resume. */
+		return 0;
+	default:
+		return -ENOTSUP;
+	}
 }
+
+PM_DEVICE_DT_INST_DEFINE(0, clock_control_abov32_pm_action);
+
+DEVICE_DT_INST_DEFINE(0, clock_control_abov32_init, PM_DEVICE_DT_INST_GET(0), NULL,
+		       &clock_control_abov32_cfg_0, PRE_KERNEL_1,
+		       CONFIG_CLOCK_CONTROL_INIT_PRIORITY, &clock_control_abov32_api);

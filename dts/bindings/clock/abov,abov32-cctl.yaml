@@ -44,17 +44,18 @@ properties:
 
   hsi-frequency:
     type: int
-    default: 8000000
-    description: HSI (high-speed internal) oscillator frequency in Hz. Fixed by the SoC.
+    required: true
+    description: |
+      HSI (high-speed internal) oscillator frequency in Hz. Fixed by the
+      SoC, but the fixed value differs across the ABOV32 family (e.g. 48
+      MHz on A31C15x per its user's manual section 4.4.4, vs. 32/40/16 MHz
+      on other series per their respective HAL startup_*.h HSI_CLOCK), so
+      there is no single correct default here -- it must be set per SoC in
+      the SoC's own dtsi, not left to this shared binding.
 
   lsi-frequency:
     type: int
-    default: 0
-    description: |
-      LSI (low-speed internal) oscillator frequency in Hz. Must be set to
-      the value from the SoC datasheet before any LSI-derived clock is
-      used; the default of 0 is a placeholder, not a valid oscillator
-      frequency.
+    description: LSI (low-speed internal) oscillator frequency in Hz. Enables LSI if present.
 
   pll-source-hse:
     type: boolean
