@@ -21,3 +21,12 @@
 &p3_1_scb2_uart_cts {
 	input-enable;
 };
+
+/* Configure pin drive mode for can pins */
+&p7_5_can1_ttcan_rx {
+	input-enable;
+};
+
+&p7_4_can1_ttcan_tx {
+	drive-push-pull;
+};
