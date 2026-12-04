@@ -21,6 +21,7 @@ tests:
       - sama7d65_curiosity
       - sama7g54_ek
       - nucleo_c562re
+      - nucleo_g564re
       - nucleo_h753zi
       - sf32lb52_devkit_lcd
       - stm32h573i_dk
