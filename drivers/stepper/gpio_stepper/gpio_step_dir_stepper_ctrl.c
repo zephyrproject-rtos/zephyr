@@ -272,7 +272,7 @@ static int gpio_step_dir_stepper_init(const struct device *dev)
 			return -ENODEV;
 		}
 	} else {
-		LOG_DBG("Steper driver not specified");
+		LOG_DBG("Stepper driver not specified");
 	}
 
 	return gpio_stepper_common_init(dev);
