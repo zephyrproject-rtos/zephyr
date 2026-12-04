@@ -9,7 +9,7 @@
 &pinctrl {
 	ir0_default: ir0-default {
 		group-rx {
-			pinmux = <BFLB_PINMUX(NEC_RX_PIN, gpio, gpio, input)>;
+			pinmux = <BFLB_PINMUX(NEC_RX_PIN, irrx, rx, input)>;
 			input-schmitt-enable;
 		};
 
@@ -23,7 +23,6 @@
 &ir0 {
 	pinctrl-0 = <&ir0_default>;
 	pinctrl-names = "default";
-	qcom,rx-pin = <NEC_RX_PIN>;
 	protocol = "NEC";
 	invert;
 	tx-enabled;

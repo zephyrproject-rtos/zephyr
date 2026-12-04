@@ -171,6 +171,26 @@ void pinctrl_bflb_configure_sf_pads(pinctrl_soc_pin_t pin)
 }
 #endif
 
+#ifdef CONFIG_SOC_QCR373
+int pinctrl_bflb_configure_ir_rx(pinctrl_soc_pin_t pin)
+{
+	uint8_t gpio = BFLB_PINMUX_GET_PIN(pin);
+	uintptr_t reg = GLB_BASE + GLB_IR_CFG1_OFFSET;
+	uint32_t val;
+
+	if (BFLB_PINMUX_GET_MODE(pin) != BFLB_PINMUX_MODE_input || gpio < 1U || gpio > 15U) {
+		return -EINVAL;
+	}
+
+	val = sys_read32(reg);
+	val &= GLB_IR_RX_GPIO_SEL_UMSK;
+	val |= FIELD_PREP(GLB_IR_RX_GPIO_SEL_MSK, gpio);
+	sys_write32(val, reg);
+
+	return 0;
+}
+#endif
+
 void pinctrl_bflb_init_pin(pinctrl_soc_pin_t pin)
 {
 	uint8_t drive;

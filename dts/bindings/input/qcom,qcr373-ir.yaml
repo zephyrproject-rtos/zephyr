@@ -19,16 +19,12 @@ properties:
 
   pinctrl-0:
     required: true
+    description: |
+      Default pin state. Use BFLB_PINMUX(pin, irrx, rx, input) for IR RX on
+      GPIO 1 through 15. Include an IRTX pin when transmission is enabled.
 
   pinctrl-names:
     required: true
-
-  qcom,rx-pin:
-    type: int
-    required: true
-    description: |
-      GPIO number selected by the IR input multiplexer. Use GPIO 1 through 15
-      and configure the same pad as a GPIO input in the default pinctrl state.
 
   tx-enabled:
     type: boolean

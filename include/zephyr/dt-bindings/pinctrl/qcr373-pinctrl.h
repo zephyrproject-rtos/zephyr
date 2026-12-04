@@ -18,6 +18,8 @@
 #define BFLB_PINMUX_FUN_INST_uart2 0x0047
 #define BFLB_PINMUX_FUN_INST_gpio  0x000b
 #define BFLB_PINMUX_FUN_INST_irtx  0x000c
+/* IR RX uses the GPIO function slot with a separate input selector. */
+#define BFLB_PINMUX_FUN_INST_irrx  0x002b
 #define BFLB_PINMUX_FUN_INST_pwm0  0x0010
 #define BFLB_PINMUX_FUN_INST_pwm1  0x0030
 #define BFLB_PINMUX_FUN_INST_jtag_ap 0x001a

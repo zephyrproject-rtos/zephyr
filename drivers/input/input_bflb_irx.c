@@ -6,14 +6,21 @@
 #define DT_DRV_COMPAT bflb_irx
 
 #include <zephyr/device.h>
-#include <zephyr/drivers/clock_control.h>
+#include <zephyr/input/input.h>
+#include <zephyr/kernel.h>
+#ifndef CONFIG_SOC_QCR373
 #include <zephyr/drivers/gpio.h>
+#endif
+#include <zephyr/drivers/clock_control.h>
+#include <zephyr/irq.h>
+
+#include <zephyr/logging/log.h>
+LOG_MODULE_REGISTER(input_bflb_irx, CONFIG_INPUT_LOG_LEVEL);
+
+#ifdef CONFIG_SOC_QCR373
 #include <zephyr/drivers/input/qcr373_ir.h>
 #include <zephyr/drivers/pinctrl.h>
-#include <zephyr/input/input.h>
-#include <zephyr/irq.h>
-#include <zephyr/kernel.h>
-#include <zephyr/logging/log.h>
+#endif
 
 #include <bflb_soc.h>
 #include <hbn_reg.h>
@@ -23,8 +30,6 @@
 #ifndef CONFIG_SOC_QCR373
 #include <zephyr/drivers/clock_control/clock_control_bflb_common.h>
 #endif
-
-LOG_MODULE_REGISTER(input_bflb_irx, CONFIG_INPUT_LOG_LEVEL);
 
 /* The default uses 2MHz input clock, however it can go up to 32 MHz */
 #define BFLB_IRX_CLOCK MHZ(2)
@@ -42,12 +47,7 @@ LOG_MODULE_REGISTER(input_bflb_irx, CONFIG_INPUT_LOG_LEVEL);
 #define IRX_PIN_OFFSET	GLB_LED_DRIVER_OFFSET
 #define IRX_FIFO_OFFSET	IRRX_SWM_FIFO_CONFIG_0_OFFSET
 #elif defined(CONFIG_SOC_QCR373)
-#define IRX_MIN_PIN	1
-#define IRX_MAX_PIN	15
-#define IRX_OFFSET_PIN	0
-#define IRX_PIN_OFFSET	GLB_IR_CFG1_OFFSET
 #define IRX_FIFO_OFFSET	IR_FIFO_CONFIG_0_OFFSET
-#define IRX_MODERN_FIFO
 #define IRX_FIFO_THRES	1
 #define IRX_DATA_COUNT_MASK GENMASK(15, 0)
 
@@ -87,7 +87,6 @@ LOG_MODULE_REGISTER(input_bflb_irx, CONFIG_INPUT_LOG_LEVEL);
 #define IRX_OFFSET_PIN	8
 #define IRX_PIN_OFFSET	GLB_IR_CFG1_OFFSET
 #define IRX_FIFO_OFFSET	IR_FIFO_CONFIG_0_OFFSET
-#define IRX_MODERN_FIFO
 #define IRX_FIFO_THRES	1
 #else
 #error Unsupported Platform
@@ -135,7 +134,6 @@ struct bflb_irx_config {
 	const struct device *clock;
 	clock_control_subsys_t clock_id;
 	const struct pinctrl_dev_config *pins;
-	uint8_t rx_pin;
 	bool tx_enabled;
 	bool tx_invert;
 #else
@@ -262,7 +260,7 @@ static uint32_t bflb_irx_get_set_clock(void)
 
 #endif
 
-static void bflb_irx_configure(struct device const *dev)
+static int bflb_irx_configure(struct device const *dev)
 {
 	struct bflb_irx_config const *cfg = dev->config;
 	struct bflb_irx_data *data = dev->data;
@@ -301,7 +299,8 @@ static void bflb_irx_configure(struct device const *dev)
 	tmp = end_threshold << IR_CR_IRRX_END_TH_SHIFT | data_threshold;
 	sys_write32(tmp, cfg->reg + IRRX_PW_CONFIG_OFFSET);
 
-#ifdef IRX_MODERN_FIFO
+#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) || \
+	defined(CONFIG_SOC_QCR373)
 	tmp = sys_read32(cfg->reg + IR_FIFO_CONFIG_1_OFFSET);
 	tmp &= ~IR_RX_FIFO_TH_MASK;
 	tmp |= IRX_FIFO_THRES << IR_RX_FIFO_TH_SHIFT;
@@ -312,7 +311,8 @@ static void bflb_irx_configure(struct device const *dev)
 	tmp = sys_read32(cfg->reg + IRRX_INT_STS_OFFSET);
 	tmp |= IR_CR_IRRX_END_EN;
 	tmp |= IR_CR_IRRX_END_CLR;
-#ifdef IRX_MODERN_FIFO
+#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) || \
+	defined(CONFIG_SOC_QCR373)
 	if (!IS_ENABLED(CONFIG_SOC_QCR373) || cfg->protocol == PROTOCOL_PW) {
 		tmp |= IR_CR_IRRX_FRDY_EN | IR_CR_IRRX_FER_EN;
 	} else {
@@ -325,6 +325,8 @@ static void bflb_irx_configure(struct device const *dev)
 #endif
 	tmp &= ~IR_CR_IRRX_END_MASK;
 	sys_write32(tmp, cfg->reg + IRRX_INT_STS_OFFSET);
+
+	return 0;
 }
 
 static void bflb_irx_isr_handle_prot(const struct device *dev)
@@ -344,11 +346,11 @@ static void bflb_irx_isr_handle_prot(const struct device *dev)
 	if (ret < 0) {
 		LOG_ERR("Message failed to be enqueued: %d", ret);
 	}
-	if (data_count <= NEC_FRAME_BITS) {
+	if (data_count <= 32) {
 		return;
 	}
 	data = sys_read32(cfg->reg + IRRX_DATA_WORD1_OFFSET);
-	if (data == 0U) {
+	if (data == 0) {
 		return;
 	}
 	ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, data, true, K_FOREVER);
@@ -357,7 +359,8 @@ static void bflb_irx_isr_handle_prot(const struct device *dev)
 	}
 }
 
-#ifdef IRX_MODERN_FIFO
+#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) || \
+	defined(CONFIG_SOC_QCR373)
 
 static void bflb_irx_isr_handle_pw(const struct device *dev)
 {
@@ -463,8 +466,10 @@ static int bflb_irx_init(struct device const *dev)
 	struct bflb_irx_config const *config = dev->config;
 	struct bflb_irx_data *data = dev->data;
 	uint32_t tmp;
-	uint8_t pin;
 	int ret;
+#ifndef CONFIG_SOC_QCR373
+	struct gpio_dt_spec const *gpio = &config->gpio;
+#endif
 
 	data->dev = dev;
 
@@ -492,33 +497,34 @@ static int bflb_irx_init(struct device const *dev)
 		}
 		return ret;
 	}
-	pin = config->rx_pin;
 #else
-	const struct gpio_dt_spec *gpio = &config->gpio;
-
 	if (!gpio_is_ready_dt(gpio)) {
 		LOG_ERR_DEVICE_NOT_READY(gpio->port);
 		return -ENODEV;
 	}
 
-	/* IRX uses the pad in GPIO input mode. */
-	ret = gpio_pin_configure_dt(gpio, GPIO_INPUT);
-	if (ret != 0) {
-		return ret;
-	}
+	/* IRX is a special case where the GPIO mode is SWGPIO input */
+	(void)gpio_pin_configure_dt(gpio, GPIO_INPUT);
 
-	data->clock_rate = bflb_irx_get_set_clock();
-	pin = gpio->pin;
-#endif
-
-	/* Select GPIO. */
+	/* Select GPIO */
 	tmp = sys_read32(GLB_BASE + IRX_PIN_OFFSET);
 	tmp &= GLB_IR_RX_GPIO_SEL_UMSK;
-	tmp |= FIELD_PREP(GLB_IR_RX_GPIO_SEL_MSK, pin - IRX_OFFSET_PIN);
+	tmp |= ((gpio->pin - IRX_OFFSET_PIN) << GLB_IR_RX_GPIO_SEL_POS) & GLB_IR_RX_GPIO_SEL_MSK;
 	sys_write32(tmp, GLB_BASE + IRX_PIN_OFFSET);
 
+	data->clock_rate = bflb_irx_get_set_clock();
+#endif
+#ifdef CONFIG_SOC_QCR373
 	k_work_init_delayable(&data->fetch_work, bflb_irx_fetch_work_handler);
-	bflb_irx_configure(dev);
+#endif
+	ret = bflb_irx_configure(dev);
+	if (ret < 0) {
+		return ret;
+	}
+	if (!IS_ENABLED(CONFIG_SOC_QCR373)) {
+		config->irq_config_func(dev);
+		k_work_init_delayable(&data->fetch_work, bflb_irx_fetch_work_handler);
+	}
 
 	tmp = sys_read32(config->reg + IRX_FIFO_OFFSET);
 	tmp |= IR_RX_FIFO_CLR;
@@ -527,9 +533,9 @@ static int bflb_irx_init(struct device const *dev)
 	if (!IS_ENABLED(CONFIG_SOC_QCR373)) {
 		sys_write32(0, config->reg + IRRX_DATA_WORD0_OFFSET);
 		sys_write32(0, config->reg + IRRX_DATA_WORD1_OFFSET);
+	} else {
+		config->irq_config_func(dev);
 	}
-
-	config->irq_config_func(dev);
 
 	tmp = sys_read32(config->reg + IRRX_CONFIG_OFFSET);
 	tmp |= IR_CR_IRRX_EN;
@@ -538,7 +544,8 @@ static int bflb_irx_init(struct device const *dev)
 	return 0;
 }
 
-#ifdef IRX_MODERN_FIFO
+#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) || \
+	defined(CONFIG_SOC_QCR373)
 static void bflb_irx_isr(const struct device *dev)
 {
 	const struct bflb_irx_config *cfg = dev->config;
@@ -557,12 +564,14 @@ static void bflb_irx_isr(const struct device *dev)
 		tmp &= ~IR_CR_IRRX_EN;
 		sys_write32(tmp, cfg->reg + IRRX_CONFIG_OFFSET);
 
+		tmp = sys_read32(cfg->reg + IRRX_INT_STS_OFFSET);
 		if (IS_ENABLED(CONFIG_SOC_QCR373) && cfg->protocol != PROTOCOL_PW) {
 			/* Keep the frame latched until the work handler reads it. */
-			sys_set_bits(cfg->reg + IRRX_INT_STS_OFFSET, IR_CR_IRRX_END_MASK);
+			tmp |= IR_CR_IRRX_END_MASK;
 		} else {
-			sys_set_bits(cfg->reg + IRRX_INT_STS_OFFSET, IR_CR_IRRX_END_CLR);
+			tmp |= IR_CR_IRRX_END_CLR;
 		}
+		sys_write32(tmp, cfg->reg + IRRX_INT_STS_OFFSET);
 	}
 
 	if (cfg->protocol == PROTOCOL_PW) {
@@ -620,17 +629,20 @@ static void bflb_irx_isr(const struct device *dev)
 	}
 
 #ifdef CONFIG_SOC_QCR373
-#define IRX_PIN(inst) DT_INST_PROP(inst, qcom_rx_pin)
+#define IRX_PIN_ASSERT(inst)
 #define IRX_PINCTRL_DEFINE(inst) PINCTRL_DT_INST_DEFINE(inst);
 #define IRX_SOC_CONFIG(inst)                                                                 \
 	.clock = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),                                    \
 	.clock_id = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(inst, id),                     \
 	.pins = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                         \
-	.rx_pin = IRX_PIN(inst),                                                             \
 	.tx_enabled = DT_INST_PROP(inst, tx_enabled),                                         \
 	.tx_invert = DT_INST_PROP(inst, tx_invert),
 #else
-#define IRX_PIN(inst) DT_INST_GPIO_PIN(inst, ir_gpios)
+#define IRX_PIN_ASSERT(inst)									\
+	BUILD_ASSERT(DT_INST_GPIO_PIN(inst, ir_gpios) <= IRX_MAX_PIN,				\
+		     "Pin is invalid for IRX, must be at most " STRINGIFY(IRX_MAX_PIN));	\
+	BUILD_ASSERT(DT_INST_GPIO_PIN(inst, ir_gpios) >= IRX_MIN_PIN,				\
+		     "Pin is invalid for IRX, must be at least " STRINGIFY(IRX_MIN_PIN));
 #define IRX_PINCTRL_DEFINE(inst)
 #define IRX_SOC_CONFIG(inst) .gpio = GPIO_DT_SPEC_INST_GET(inst, ir_gpios),
 #endif
@@ -653,9 +665,6 @@ static void bflb_irx_isr(const struct device *dev)
 			      &bflb_irx_config_##inst, POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY,	\
 			      NULL);								\
 	IRX_BFLB_IRQ_HANDLER(inst)								\
-	BUILD_ASSERT(IRX_PIN(inst) <= IRX_MAX_PIN,				\
-		     "Pin is invalid for IRX, must be at most " STRINGIFY(IRX_MAX_PIN));	\
-	BUILD_ASSERT(IRX_PIN(inst) >= IRX_MIN_PIN,				\
-		     "Pin is invalid for IRX, must be at least " STRINGIFY(IRX_MIN_PIN));
+	IRX_PIN_ASSERT(inst)
 
 DT_INST_FOREACH_STATUS_OKAY(BFLB_IRX_DEFINE)
