@@ -7,6 +7,7 @@
 #include <zephyr/tc_util.h>
 #include <zephyr/ztest.h>
 #include <zephyr/kernel.h>
+#include <zephyr/irq_offload.h>
 
 #if CONFIG_MP_MAX_NUM_CPUS < 2
 #error "SMP test requires at least two CPUs!"
@@ -259,7 +260,101 @@ ZTEST(smp_suspend_resume, test_smp_suspend_keeps_timeout)
 	check_suspend_keeps_timeout(true);
 }
 
-/* Stop the timeout test's threads if a failed assertion ended it early. */
+#define ISR_RESUME_WAIT_MS 1000
+
+struct isr_suspend {
+	volatile bool suspended; /* the handler has suspended the victim */
+	volatile bool resumed;   /* k_thread_resume() has returned */
+	bool resumed_in_handler;
+};
+
+/* Runs as the handler of an interrupt taken by the victim. */
+static void suspend_interrupted(const void *arg)
+{
+	struct isr_suspend *state = (struct isr_suspend *)arg;
+
+	k_thread_suspend(&victim);
+	state->suspended = true;
+
+	/* The victim stays the current thread of this CPU until the handler
+	 * returns: wait for the other CPU to resume it.
+	 */
+	for (int i = 0; (i < ISR_RESUME_WAIT_MS) && !state->resumed; i++) {
+		k_busy_wait(USEC_PER_MSEC);
+	}
+	state->resumed_in_handler = state->resumed;
+}
+
+static void isr_victim_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	irq_offload(suspend_interrupted, p1);
+}
+
+static void isr_resumer_entry(void *p1, void *p2, void *p3)
+{
+	struct isr_suspend *state = p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	while (!state->suspended) {
+		k_busy_wait(1);
+	}
+	k_thread_resume(&victim);
+	state->resumed = true;
+}
+
+/**
+ * @brief Verify that a thread can be resumed while the interrupt handler
+ *        that suspended it is still running.
+ *
+ * @ingroup kernel_smp_tests
+ *
+ * @details
+ * An interrupt handler that suspends the thread it interrupted leaves that
+ * thread as the current thread of its CPU until the handler returns. A
+ * thread on another CPU resumes it before that. The resuming thread has the
+ * lower priority, so that its CPU would switch to the resumed thread if that
+ * thread were made available to it.
+ *
+ * Test steps:
+ * - Start a thread that takes an interrupt whose handler suspends it and then
+ *   waits in the handler.
+ * - Start a lower priority thread that resumes the first one as soon as it
+ *   is suspended.
+ * - Wait for both threads to end.
+ *
+ * Expected result:
+ * - k_thread_resume() returns while the handler is still running, and the
+ *   resumed thread runs to its end.
+ *
+ * @see k_thread_suspend()
+ * @see k_thread_resume()
+ */
+ZTEST(smp_suspend_resume, test_smp_resume_thread_suspended_in_isr)
+{
+	static struct isr_suspend state;
+
+	state = (struct isr_suspend){0};
+	k_thread_create(&victim, victim_stack, K_THREAD_STACK_SIZEOF(victim_stack),
+			isr_victim_entry, &state, NULL, NULL, K_PRIO_PREEMPT(4), 0, K_FOREVER);
+	k_thread_create(&suspender, suspender_stack, K_THREAD_STACK_SIZEOF(suspender_stack),
+			isr_resumer_entry, &state, NULL, NULL, K_PRIO_PREEMPT(5), 0, K_FOREVER);
+	k_thread_start(&victim);
+	k_thread_start(&suspender);
+	timeout_threads_started = true;
+
+	zassert_ok(k_thread_join(&suspender, K_MSEC(5 * ISR_RESUME_WAIT_MS)),
+		   "k_thread_resume() did not return");
+	zassert_ok(k_thread_join(&victim, K_MSEC(5 * ISR_RESUME_WAIT_MS)),
+		   "the resumed thread did not run");
+	zassert_true(state.resumed_in_handler, "the thread was not resumed while the handler ran");
+}
+
+/* Stop the threads of a test that a failed assertion ended early. */
 static void smp_suspend_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
