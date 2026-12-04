@@ -399,7 +399,7 @@ config ESP32_SLEEP_SPI_FLASH_EXIT_DPD_MODE_DELAY
 	  Deprecated. Use SOC_FAMILY_ESPRESSIF_SLEEP_SPI_FLASH_EXIT_DPD_MODE_DELAY instead.
 
 config ESP32_SLEEP_WAIT_FLASH_READY_EXTRA_DELAY
-	int "Extra delay (in us) after flash power down sleep wakeup to wait flash ready [DEPRECATED]"
+	int "Extra delay (us) to wait for flash ready after sleep wakeup [DEPRECATED]"
 	default 2000 if SOC_SERIES_ESP32 || SOC_SERIES_ESP32S3
 	default 0
 	help
@@ -752,7 +752,7 @@ config SOC_ESP32_SLEEP_DCM_VSET_VAL_IN_SLEEP
 	  Deprecated. Use SOC_ESP32P4_SLEEP_DCM_VSET_VAL_IN_SLEEP instead.
 
 config SPIRAM_CUSTOM_SPIWP_SD3_PIN
-	bool "Use custom SPI PSRAM WP(SD3) Pin when flash pins set in eFuse (read help) [DEPRECATED]"
+	bool "Use custom SPI PSRAM WP(SD3) pin when flash pins set in eFuse [DEPRECATED]"
 	depends on (SOC_SERIES_ESP32 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || \
 		SOC_SERIES_ESP32S2 || SOC_SERIES_ESP32S3 || \
 		SOC_SERIES_ESP32P4) && SOC_SERIES_ESP32 && SOC_FAMILY_ESPRESSIF_SPIRAM && \
