@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+config CPU_HAS_ESPRESSIF_PIE
+	bool
+	help
+	  The CPU implements the Espressif PIE vector extension (xespv) and the
+	  hardware loop extension (xesploop).
+
+config RISCV_CUSTOM_ESPRESSIF_PIE_SHARING
+	bool "Espressif PIE and hardware loop context sharing"
+	depends on CPU_HAS_ESPRESSIF_PIE
+	depends on RISCV_SOC_CONTEXT_SAVE
+	depends on RISCV_ALWAYS_SWITCH_THROUGH_ECALL
+	depends on !SMP
+	select RISCV_HAS_CUSTOM_FAULT_HANDLER
+	select RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	help
+	  Preserve the PIE and hardware loop registers of each thread across
+	  context switches, so several threads can use them. PIE registers are
+	  switched lazily. PIE is disabled for every thread that does not own
+	  it, and its first PIE instruction moves the registers over. Hardware
+	  loops are enabled for a thread on its first hardware loop
+	  instruction, and from then on its loop registers are saved on every
+	  exception entry and restored on exit. PIE and hardware loop
+	  instructions are not allowed in interrupt context and raise a fatal
+	  error there. PIE instructions are also not allowed in a system call
+	  made by a user mode thread.
+
+	  Enable this option when more than one thread runs PIE or hardware
+	  loop instructions. Without it, these registers are not saved on a
+	  context switch, and such threads corrupt each other's state.
+
+	  Each thread structure grows by up to 240 bytes, 224 of them for the
+	  PIE registers and the rest for alignment. Each exception frame grows
+	  by 32 bytes for the hardware loop state.
