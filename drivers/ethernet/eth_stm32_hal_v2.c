@@ -107,6 +107,8 @@ void HAL_ETH_TxFreeCallback(STM32_ETH_ARGS(ETH_HandleTypeDef *heth, uint32_t *bu
 			buffer_header = NULL;
 		}
 	}
+	net_pkt_unref(ctx->pkt);
+	ctx->pkt = NULL;
 	ctx->used = false;
 }
 
@@ -133,7 +135,8 @@ static struct eth_stm32_tx_context *allocate_tx_context_async(struct net_pkt *pk
 	for (uint16_t index = 0; index < ETH_TX_DESC_CNT; index++) {
 		if (!dma_tx_context[index].used) {
 			dma_tx_context[index].used = true;
-			dma_tx_context[index].pkt = pkt;
+			/* The context can outlive the caller's reference. */
+			dma_tx_context[index].pkt = net_pkt_ref(pkt);
 			tx_index = allocate_tx_buffer();
 			if (tx_index < 0) {
 				return NULL;
@@ -241,7 +244,8 @@ static inline struct eth_stm32_tx_context *allocate_tx_context(struct net_pkt *p
 		for (uint16_t index = 0; index < ETH_TX_DESC_CNT; index++) {
 			if (!dma_tx_context[index].used) {
 				dma_tx_context[index].used = true;
-				dma_tx_context[index].pkt = pkt;
+				/* The context can outlive the caller's reference. */
+				dma_tx_context[index].pkt = net_pkt_ref(pkt);
 				dma_tx_context[index].first_tx_buffer_index = allocate_tx_buffer();
 				return &dma_tx_context[index];
 			}
