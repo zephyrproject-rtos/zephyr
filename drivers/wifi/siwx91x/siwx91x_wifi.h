@@ -28,6 +28,10 @@ struct siwx91x_dev {
 	bool hidden_ssid;
 	/* Runs net_if_dormant_off / IP / PS off the WiseConnect event engine */
 	struct k_work on_join_work;
+	/* Runs net_if_dormant_on off the WiseConnect event engine (unsolicited unassoc) */
+	struct k_work on_unassoc_work;
+	/* Host disconnect in progress: skip unassoc dormant work so it cannot race INIT */
+	bool disconnect_in_progress;
 
 #ifdef CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_OFFLOAD
 	struct k_event fds_recv_event;
