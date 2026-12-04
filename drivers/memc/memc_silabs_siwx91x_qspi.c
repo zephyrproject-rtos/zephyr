@@ -11,6 +11,7 @@
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 
+#include <sl_wiseconnect_config.h>
 #include "rsi_d_cache.h"
 #include "rsi_qspi_proto.h"
 #include "sl_si91x_psram_handle.h"

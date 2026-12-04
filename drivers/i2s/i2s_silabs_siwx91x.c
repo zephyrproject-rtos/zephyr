@@ -20,6 +20,7 @@
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/logging/log.h>
+#include <sl_wiseconnect_config.h>
 #include "clock_update.h"
 
 #include "rsi_rom_clks.h"

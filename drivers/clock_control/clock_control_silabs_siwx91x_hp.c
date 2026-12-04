@@ -23,6 +23,7 @@
 #include <zephyr/sys/util.h>
 #include <stdint.h>
 
+#include <sl_wiseconnect_config.h>
 #include "clock_control_silabs_siwx91x_common.h"
 
 #include "rsi_pll.h"

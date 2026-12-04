@@ -4,6 +4,7 @@
  */
 #include <zephyr/shell/shell.h>
 
+#include <sl_wiseconnect_config.h>
 #include <nwp_fw_version.h>
 #include <sl_wifi.h>
 
