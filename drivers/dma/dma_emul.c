@@ -32,6 +32,7 @@ enum dma_emul_channel_state {
 
 struct dma_emul_xfer_desc {
 	struct dma_config config;
+	enum dma_emul_channel_state state;
 };
 
 struct dma_emul_work {
@@ -87,8 +88,7 @@ static inline const char *const dma_emul_channel_state_to_string(enum dma_emul_c
 }
 
 /*
- * Repurpose the "_reserved" field for keeping track of internal
- * channel state.
+ * Internal channel state is kept in the per-channel transfer descriptor.
  *
  * Note: these must be called with data->lock locked!
  */
@@ -99,7 +99,7 @@ static enum dma_emul_channel_state dma_emul_get_channel_state(const struct devic
 
 	__ASSERT_NO_MSG(channel < config->num_channels);
 
-	return (enum dma_emul_channel_state)config->xfer[channel].config._reserved;
+	return config->xfer[channel].state;
 }
 
 static void dma_emul_set_channel_state(const struct device *dev, uint32_t channel,
@@ -112,7 +112,7 @@ static void dma_emul_set_channel_state(const struct device *dev, uint32_t channe
 	__ASSERT_NO_MSG(channel < config->num_channels);
 	__ASSERT_NO_MSG(state >= DMA_EMUL_CHANNEL_UNUSED && state <= DMA_EMUL_CHANNEL_STOPPED);
 
-	config->xfer[channel].config._reserved = state;
+	config->xfer[channel].state = state;
 }
 
 static const char *dma_emul_xfer_config_to_string(const struct dma_config *cfg)
