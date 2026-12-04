@@ -90,10 +90,12 @@ static void tsm12_work_handler(struct k_work *work)
 
 	for (uint8_t i = 0U; i < config->num_codes; i++) {
 		if ((changed & BIT(i)) != 0U) {
-			changed &= ~BIT(i);
-			input_report_key(dev, config->input_codes[i], (pressed & BIT(i)) != 0U,
-					 changed == 0U, K_FOREVER);
+			input_report_key(dev, config->input_codes[i], (pressed & BIT(i)) != 0U);
 		}
+	}
+
+	if (changed != 0U) {
+		input_sync(dev);
 	}
 
 	/* The interrupt only signals touches, so poll until every channel is released */

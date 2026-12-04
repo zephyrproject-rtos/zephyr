@@ -10,6 +10,7 @@ choice FIDO2_UP_BACKEND
 config FIDO2_UP_INPUT
 	bool "Input device"
 	depends on INPUT
+	depends on INPUT_SYNC
 	help
 	  Check user presence using the INPUT subsystem. Uses the devicetree chosen property
 	  zephyr,fido2-up-input.

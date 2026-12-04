@@ -160,10 +160,10 @@ static int cst8xx_process(const struct device *dev)
 	LOG_DBG("fingers: %d, event: %d, row: %d, col: %d", buf[1], event, row, col);
 
 	if (pressed) {
-		input_touchscreen_report_pos(dev, col, row, K_FOREVER);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(dev, col, row);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
 	} else {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
 	}
 
 #ifdef CONFIG_INPUT_CST8XX_EV_DEVICE
@@ -174,9 +174,11 @@ static int cst8xx_process(const struct device *dev)
 	LOG_DBG("gesture: %d", buf[0]);
 
 	if (buf[0] != CST8XX_GESTURE_CODE_NONE) {
-		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0, true, K_FOREVER);
+		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0);
 	}
 #endif
+
+	input_sync(dev);
 
 	return ret;
 }

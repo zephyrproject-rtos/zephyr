@@ -116,8 +116,7 @@ static void seesaw_gamepad_poll(struct k_work *work)
 	uint32_t btn_state;
 	uint32_t changed;
 	uint16_t new_x, new_y;
-	bool y_changed;
-	bool sync_flag;
+	bool reported = false;
 	int ret;
 
 	/* Read the 32-bit GPIO bulk register for button state */
@@ -135,8 +134,8 @@ static void seesaw_gamepad_poll(struct k_work *work)
 	for (size_t i = 0; i < ARRAY_SIZE(seesaw_button_map); i++) {
 		if (changed & seesaw_button_map[i].bit) {
 			input_report_key(dev, seesaw_button_map[i].code,
-					 (btn_state & seesaw_button_map[i].bit) != 0, true,
-					 K_FOREVER);
+					 (btn_state & seesaw_button_map[i].bit) != 0);
+			reported = true;
 		}
 	}
 
@@ -156,19 +155,22 @@ static void seesaw_gamepad_poll(struct k_work *work)
 		goto reschedule;
 	}
 	new_y = sys_get_be16(buf);
-	y_changed = new_y != data->axis_y;
 
 	if (new_x != data->axis_x) {
 		data->axis_x = new_x;
-		sync_flag = !y_changed;
-		input_report_abs(dev, INPUT_ABS_X, new_x, sync_flag, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_X, new_x);
+		reported = true;
 	}
-	if (y_changed) {
+	if (new_y != data->axis_y) {
 		data->axis_y = new_y;
-		input_report_abs(dev, INPUT_ABS_Y, new_y, true, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_Y, new_y);
+		reported = true;
 	}
 
 reschedule:
+	if (reported) {
+		input_sync(dev);
+	}
 	input_work_reschedule(dwork, K_MSEC(cfg->polling_interval_ms));
 }
 

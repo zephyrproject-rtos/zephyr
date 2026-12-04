@@ -177,14 +177,15 @@ static int gt911_process(const struct device *dev)
 	/* touch events */
 	for (i = 0; i < points; i++) {
 		if (CONFIG_INPUT_GT911_MAX_TOUCH_POINTS > 1) {
-			input_report_abs(dev, INPUT_ABS_MT_SLOT, point_reg[i].id, true, K_FOREVER);
+			input_report_abs(dev, INPUT_ABS_MT_SLOT, point_reg[i].id);
 		}
 
 		row = ((point_reg[i].high_y) << 8U) | point_reg[i].low_y;
 		col = ((point_reg[i].high_x) << 8U) | point_reg[i].low_x;
 
-		input_touchscreen_report_pos(dev, col, row, K_FOREVER);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(dev, col, row);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
+		input_sync(dev);
 	}
 
 	/* release events */
@@ -199,14 +200,15 @@ static int gt911_process(const struct device *dev)
 		if (j == points) {
 			if (CONFIG_INPUT_GT911_MAX_TOUCH_POINTS > 1) {
 				input_report_abs(dev, INPUT_ABS_MT_SLOT,
-						 data->prev_point_reg[i].id, true, K_FOREVER);
+						 data->prev_point_reg[i].id);
 			}
 			row = ((data->prev_point_reg[i].high_y) << 8U) |
 			      data->prev_point_reg[i].low_y;
 			col = ((data->prev_point_reg[i].high_x) << 8U) |
 			      data->prev_point_reg[i].low_x;
-			input_touchscreen_report_pos(dev, col, row, K_FOREVER);
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+			input_touchscreen_report_pos(dev, col, row);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0);
+			input_sync(dev);
 		}
 	}
 

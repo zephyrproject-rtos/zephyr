@@ -230,7 +230,8 @@ static void gpio_qdec_event_worker(struct k_work *work)
 		if (cfg->invert_direction) {
 			acc = -acc;
 		}
-		input_report_rel(data->dev, cfg->axis, acc, true, K_FOREVER);
+		input_report_rel(data->dev, cfg->axis, acc);
+		input_sync(data->dev);
 	}
 }
 

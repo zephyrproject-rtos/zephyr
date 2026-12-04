@@ -37,13 +37,12 @@ bool input_queue_empty(void)
 	return true;
 }
 
-int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value, bool sync,
-		 k_timeout_t timeout)
+int input_report_raw(const struct device *dev,
+		     uint8_t type, uint16_t code, int32_t value,
+		     k_timeout_t timeout)
 {
 	struct input_event evt = {
 		.dev = dev,
-		.sync = sync,
 		.type = type,
 		.code = code,
 		.value = value,

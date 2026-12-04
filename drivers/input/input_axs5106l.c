@@ -78,7 +78,8 @@ static void axs5106l_report_release(const struct device *dev)
 	struct axs5106l_data *data = dev->data;
 
 	if (data->pressed) {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
+		input_sync(dev);
 		data->pressed = false;
 	}
 }
@@ -121,8 +122,9 @@ static int axs5106l_process(const struct device *dev)
 
 	LOG_DBG("x: %u, y: %u", x, y);
 
-	input_touchscreen_report_pos(dev, x, y, K_FOREVER);
-	input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+	input_touchscreen_report_pos(dev, x, y);
+	input_report_key(dev, INPUT_BTN_TOUCH, 1);
+	input_sync(dev);
 	data->pressed = true;
 
 	return 0;

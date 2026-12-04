@@ -223,9 +223,10 @@ static bool ht16k33_process_keyscan_data(const struct device *dev)
 			if ((changed & BIT(col)) == 0) {
 				continue;
 			}
-			input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-			input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-			input_report_key(dev, INPUT_BTN_TOUCH, state & BIT(col), true, K_FOREVER);
+			input_report_abs(dev, INPUT_ABS_X, col);
+			input_report_abs(dev, INPUT_ABS_Y, row);
+			input_report_key(dev, INPUT_BTN_TOUCH, state & BIT(col));
+			input_sync(dev);
 		}
 	}
 

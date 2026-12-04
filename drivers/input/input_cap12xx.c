@@ -155,14 +155,16 @@ static int cap12xx_process(const struct device *dev)
 		}
 	}
 
+	bool reported = false;
+
 	for (uint8_t i = 0; i < config->input_channels; i++) {
-		if (input_state & BIT(i)) {
-			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true,
-					 K_FOREVER);
-		} else if (data->prev_input_state & BIT(i)) {
-			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true,
-					 K_FOREVER);
+		if ((input_state & BIT(i)) != 0 || (data->prev_input_state & BIT(i)) != 0) {
+			input_report_key(dev, config->input_codes[i], input_state & BIT(i));
+			reported = true;
 		}
+	}
+	if (reported) {
+		input_sync(dev);
 	}
 	data->prev_input_state = input_state;
 

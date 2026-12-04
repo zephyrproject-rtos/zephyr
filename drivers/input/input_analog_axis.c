@@ -164,6 +164,7 @@ static void analog_axis_loop(const struct device *dev)
 		.buffer_size = sizeof(bufs),
 	};
 	const struct analog_axis_channel_config *axis_cfg_0 = &cfg->channel_cfg[0];
+	bool reported = false;
 	int err;
 	int i;
 
@@ -217,11 +218,15 @@ static void analog_axis_loop(const struct device *dev)
 		}
 
 		if (axis_data->last_out != out) {
-			input_report_abs(dev, axis_cfg->axis, out, true, K_FOREVER);
+			input_report_abs(dev, axis_cfg->axis, out);
+			reported = true;
 		}
 		axis_data->last_out = out;
 	}
 
+	if (reported) {
+		input_sync(dev);
+	}
 }
 
 static void analog_axis_thread(void *arg1, void *arg2, void *arg3)

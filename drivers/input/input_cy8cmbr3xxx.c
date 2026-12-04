@@ -300,6 +300,7 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 	int ret;
 	uint16_t button_state, single_button_state;
 	uint8_t proximity_state, single_proximity_state;
+	bool reported = false;
 
 	/* Request button status */
 	ret = cy8cmbr3xxx_i2c_read(dev, CY8CMBR3XXX_BUTTON_STAT, &button_state, sizeof(uint16_t));
@@ -311,8 +312,8 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 	for (uint8_t i = 0; i < config->input_codes_count; i++) {
 		single_button_state = button_state & BIT(i);
 		if (single_button_state != (data->prev_button_state & BIT(i))) {
-			input_report_key(dev, config->input_codes[i], single_button_state, true,
-					 K_FOREVER);
+			input_report_key(dev, config->input_codes[i], single_button_state);
+			reported = true;
 		}
 	}
 	data->prev_button_state = button_state;
@@ -323,6 +324,9 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 					   sizeof(uint8_t));
 		if (ret < 0) {
 			LOG_ERR("Failed to read proximity status (%d)", ret);
+			if (reported) {
+				input_sync(dev);
+			}
 			return ret;
 		}
 
@@ -330,10 +334,15 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 			single_proximity_state = proximity_state & BIT(i);
 			if (single_proximity_state != (data->prev_proximity_state & BIT(i))) {
 				input_report_key(dev, config->proximity_codes[i],
-						 single_proximity_state, true, K_FOREVER);
+						 single_proximity_state);
+				reported = true;
 			}
 		}
 		data->prev_proximity_state = proximity_state;
+	}
+
+	if (reported) {
+		input_sync(dev);
 	}
 
 	return 0;
