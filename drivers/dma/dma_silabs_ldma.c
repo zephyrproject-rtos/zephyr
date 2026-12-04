@@ -372,13 +372,16 @@ static int dma_silabs_configure(const struct device *dev, uint32_t channel,
 {
 	const struct dma_silabs_config *cfg = dev->config;
 	struct dma_silabs_data *data = dev->data;
-	struct dma_silabs_channel *chan_conf = &data->dma_chan_table[channel];
-	sl_hal_ldma_transfer_init_t *xfer_config = &chan_conf->xfer_config;
+	sl_hal_ldma_transfer_init_t *xfer_config;
+	struct dma_silabs_channel *chan_conf;
 	int ret;
 
 	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
+
+	chan_conf = &data->dma_chan_table[channel];
+	xfer_config = &chan_conf->xfer_config;
 
 	if (!config) {
 		return -EINVAL;
@@ -479,11 +482,13 @@ static int dma_silabs_start(const struct device *dev, uint32_t channel)
 {
 	const struct dma_silabs_config *config = dev->config;
 	const struct dma_silabs_data *data = dev->data;
-	struct dma_silabs_channel *chan = &data->dma_chan_table[channel];
+	struct dma_silabs_channel *chan;
 
-	if (channel > data->dma_ctx.dma_channels) {
+	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
+
+	chan = &data->dma_chan_table[channel];
 
 	atomic_inc(&chan->busy);
 
@@ -496,11 +501,13 @@ static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 {
 	const struct dma_silabs_config *config = dev->config;
 	const struct dma_silabs_data *data = dev->data;
-	struct dma_silabs_channel *chan = &data->dma_chan_table[channel];
+	struct dma_silabs_channel *chan;
 
-	if (channel > data->dma_ctx.dma_channels) {
+	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
+
+	chan = &data->dma_chan_table[channel];
 
 	sl_hal_ldma_stop_transfer(config->ldma, channel);
 
@@ -517,7 +524,7 @@ static int dma_silabs_get_status(const struct device *dev, uint32_t channel,
 	const struct dma_silabs_config *config = dev->config;
 	const struct dma_silabs_data *data = dev->data;
 
-	if (channel > data->dma_ctx.dma_channels) {
+	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
 
@@ -587,20 +594,23 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 {
 	const struct dma_silabs_config *cfg = dev->config;
 	const struct dma_silabs_data *data = dev->data;
-	struct dma_silabs_channel *chan_conf = &data->dma_chan_table[channel];
 	struct dma_block_config *block_config = config->head_block;
-	sl_hal_ldma_descriptor_t *desc = data->dma_chan_table[channel].desc;
+	struct dma_silabs_channel *chan_conf;
+	sl_hal_ldma_descriptor_t *desc;
 	unsigned int key;
 	int ret, offset;
 
 	offset = 0;
 
-	__ASSERT(!((uintptr_t)desc & ~_LDMA_CH_LINK_LINKADDR_MASK),
-		 "DMA Descriptor is not 32 bits aligned");
-
-	if (channel > data->dma_ctx.dma_channels) {
+	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
+
+	chan_conf = &data->dma_chan_table[channel];
+	desc = chan_conf->desc;
+
+	__ASSERT(!((uintptr_t)desc & ~_LDMA_CH_LINK_LINKADDR_MASK),
+		 "DMA Descriptor is not 32 bits aligned");
 
 	if (!atomic_test_bit(data->dma_ctx.atomic, channel)) {
 		return -EINVAL;
