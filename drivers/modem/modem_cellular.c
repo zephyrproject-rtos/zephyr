@@ -1646,6 +1646,15 @@ static void modem_cellular_set_baudrate_event_handler(struct modem_cellular_data
 static int modem_cellular_on_run_init_script_state_enter(struct modem_cellular_data *data)
 {
 	data->init_script_failed = false;
+
+	/* The SIM may have changed, or be gone, since the last power-up: keep only the identity
+	 * read from now on
+	 */
+	k_mutex_lock(&data->api_lock, K_FOREVER);
+	memset(data->iccid, 0, sizeof(data->iccid));
+	memset(data->imsi, 0, sizeof(data->imsi));
+	k_mutex_unlock(&data->api_lock);
+
 	modem_pipe_attach(data->uart_pipe, modem_cellular_bus_pipe_handler, data);
 	return modem_pipe_open_async(data->uart_pipe);
 }
@@ -2134,6 +2143,34 @@ static void modem_cellular_sim_select_done(struct modem_cellular_data *data)
 }
 
 /**
+ * @brief Go on once the select command switched the SIM slot of the modem at power-up.
+ *
+ * The init script ran before, so the identity it read may be the one of the SIM the modem
+ * had: clear it, and have the sim_activate script, if any, read the identity of the selected
+ * SIM before the power-up goes on.
+ *
+ * @param data Modem instance data.
+ */
+static void modem_cellular_sim_selected_on_power_up(struct modem_cellular_data *data)
+{
+	const struct modem_cellular_config *config = data->dev->config;
+
+	k_mutex_lock(&data->api_lock, K_FOREVER);
+	memset(data->iccid, 0, sizeof(data->iccid));
+	memset(data->imsi, 0, sizeof(data->imsi));
+	k_mutex_unlock(&data->api_lock);
+
+	if (config->vendor->common->scripts.sim_activate == NULL) {
+		modem_cellular_sim_select_done(data);
+		return;
+	}
+
+	data->sim_switch_step = MODEM_CELLULAR_SIM_SWITCH_ACTIVATE;
+	data->sim_activate_attempts = 0U;
+	modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RUN_SIM_SWITCH_SCRIPT);
+}
+
+/**
  * @brief Send the command that selects the active SIM slot on the modem.
  *
  * Builds the command from the vendor format string and the index of the active slot, and
@@ -2212,6 +2249,11 @@ static void modem_cellular_run_sim_select_script_event_handler(struct modem_cell
 	case MODEM_CELLULAR_EVENT_SCRIPT_SUCCESS:
 		if (data->sim_select_sent) {
 			LOG_INF("Modem selected SIM slot %u", data->sim_slot_active->index);
+			if (!data->sim_switching) {
+				modem_cellular_sim_selected_on_power_up(data);
+				break;
+			}
+
 			modem_cellular_sim_select_done(data);
 		} else if (data->sim_slot_modem == data->sim_slot_active->index) {
 			modem_cellular_sim_select_done(data);
@@ -2321,10 +2363,18 @@ static void modem_cellular_sim_switch_revert(struct modem_cellular_data *data)
 /**
  * @brief End the switch in progress, and connect again.
  *
+ * Without a switch in progress, the sim_activate script ran at power-up, after the select
+ * command: the power-up goes on.
+ *
  * @param data Modem instance data.
  */
 static void modem_cellular_sim_switch_finish(struct modem_cellular_data *data)
 {
+	if (!data->sim_switching) {
+		modem_cellular_enter_board_init_or_apn_state(data);
+		return;
+	}
+
 	data->sim_switching = false;
 	LOG_INF("SIM slot %u active", data->sim_slot_active->index);
 	modem_cellular_enter_apn_state(data);
