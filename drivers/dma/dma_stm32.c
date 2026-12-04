@@ -395,6 +395,7 @@ static void dma_stm32_clear_stream_irq(const struct device *dev, uint32_t id)
 	dma_stm32_clear_tc(dma, id);
 	dma_stm32_clear_ht(dma, id);
 	stm32_dma_clear_stream_irq(dma, id);
+	k_irq_clear_pending(config->irq_numbers[id]);
 }
 
 static void dma_stm32_enable_stream_irq(const struct device *dev, uint32_t id)
@@ -1035,6 +1036,7 @@ static int dma_stm32_stop(const struct device *dev, uint32_t id)
 	const struct dma_stm32_config *config = dev->config;
 	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
 	struct dma_stm32_stream *stream;
+	unsigned int key;
 
 	/* Give channel from index 0 */
 	id = id - STM32_DMA_STREAM_OFFSET;
@@ -1050,8 +1052,10 @@ static int dma_stm32_stop(const struct device *dev, uint32_t id)
 		return 0;
 	}
 
+	key = irq_lock();
 	dma_stm32_disable_stream_irq(dev, id);
 	dma_stm32_clear_stream_irq(dev, id);
+	irq_unlock(key);
 
 	/* The stream may have disabled itself already when its transfer completed */
 	if (stm32_dma_is_enabled_stream(dma, id)) {
@@ -1131,9 +1135,16 @@ static DEVICE_API(dma, dma_funcs) = {
 	.get_status	 = dma_stm32_get_status,
 };
 
+#define DMA_STM32_IRQ_NUMBER(i, index) DT_INST_IRQ_BY_IDX(index, i, irq)
+
 #define DMA_STM32_INIT_DEV(index)						\
 	static struct dma_stm32_stream						\
 		dma_stm32_streams_##index[DMA_STM32_##index##_STREAM_COUNT];	\
+										\
+	static const uint16_t dma_stm32_irq_numbers_##index[] = {		\
+		LISTIFY(DMA_STM32_##index##_STREAM_COUNT,			\
+			DMA_STM32_IRQ_NUMBER, (,), index)			\
+	};									\
 										\
 	const struct dma_stm32_config dma_stm32_config_##index = {		\
 		.pclken = STM32_DT_INST_CLOCK_INFO(index),			\
@@ -1142,6 +1153,7 @@ static DEVICE_API(dma, dma_funcs) = {
 		IF_ENABLED(CONFIG_DMA_STM32_V1,					\
 			(.support_m2m = DT_INST_PROP(index, st_mem2mem),))	\
 		.max_streams = DMA_STM32_##index##_STREAM_COUNT,		\
+		.irq_numbers = dma_stm32_irq_numbers_##index,			\
 		.streams = dma_stm32_streams_##index,				\
 		IF_ENABLED(CONFIG_DMAMUX_STM32,					\
 			(.offset = DT_INST_PROP(index, dma_offset),))		\
