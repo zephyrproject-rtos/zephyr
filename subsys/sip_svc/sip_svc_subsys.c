@@ -517,6 +517,15 @@ static int sip_svc_request_handler(struct sip_svc_controller *ctrl)
 		__ASSERT(ctrl->active_job_cnt != 0, "ctrl->active_job_cnt cannot be zero here");
 		--ctrl->active_job_cnt;
 	} else {
+		struct sip_svc_id_map_item *trans_id_item;
+
+		if (k_mutex_lock(&ctrl->data_mutex, K_FOREVER) == 0) {
+			trans_id_item = sip_svc_id_map_query_item(ctrl->trans_id_map, trans_id);
+			if (trans_id_item != NULL) {
+				trans_id_item->async_submitted = true;
+			}
+			k_mutex_unlock(&ctrl->data_mutex);
+		}
 		++ctrl->active_async_job_cnt;
 	}
 
@@ -539,12 +548,20 @@ static void sip_svc_fail_pending_async_jobs(struct sip_svc_controller *ctrl, int
 	response.priv_data = NULL;
 
 	for (i = 0; i < ctrl->trans_id_map->size; i++) {
+		if (k_mutex_lock(&ctrl->data_mutex, K_FOREVER) != 0) {
+			break;
+		}
+
 		trans_id = ctrl->trans_id_map->items[i].id;
-		if (trans_id == SIP_SVC_ID_INVALID) {
+		if (trans_id == SIP_SVC_ID_INVALID ||
+		    !ctrl->trans_id_map->items[i].async_submitted) {
+			k_mutex_unlock(&ctrl->data_mutex);
 			continue;
 		}
 
 		response.priv_data = ctrl->trans_id_map->items[i].arg5;
+		k_mutex_unlock(&ctrl->data_mutex);
+
 		sip_svc_callback(ctrl, trans_id, &response);
 
 		__ASSERT(ctrl->active_job_cnt != 0, "ctrl->active_job_cnt cannot be zero here");
@@ -618,15 +635,18 @@ static int sip_svc_async_response_handler(struct sip_svc_controller *ctrl)
 	}
 
 	/* get caller information based on trans id */
+	k_mutex_lock(&ctrl->data_mutex, K_FOREVER);
 	trans_id_item = sip_svc_id_map_query_item(ctrl->trans_id_map, trans_id);
 
-	if (!trans_id_item) {
-		LOG_ERR("Failed to get entry from database");
+	if (!trans_id_item || !trans_id_item->async_submitted) {
+		k_mutex_unlock(&ctrl->data_mutex);
+		LOG_ERR("Failed to get submitted async entry from database (0x%x)", trans_id);
 		return -ENOENT;
 	}
 
 	c_idx = (uint64_t)trans_id_item->arg6;
 	if (c_idx >= ctrl->num_clients) {
+		k_mutex_unlock(&ctrl->data_mutex);
 		LOG_ERR("Invalid client index %llu >= %u", c_idx, ctrl->num_clients);
 		return -EINVAL;
 	}
@@ -658,7 +678,6 @@ static int sip_svc_async_response_handler(struct sip_svc_controller *ctrl)
 	 * while the client channel is open: after close the caller no longer
 	 * owns the response buffer and may have freed it.
 	 */
-	k_mutex_lock(&ctrl->data_mutex, K_FOREVER);
 	if (ctrl->clients[c_idx].state == SIP_SVC_CLIENT_ST_OPEN && data_addr != 0) {
 		memcpy((char *)data_addr, ctrl->async_resp_data, data_size);
 	}
