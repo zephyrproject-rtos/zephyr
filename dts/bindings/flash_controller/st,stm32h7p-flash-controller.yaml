@@ -7,4 +7,13 @@ description: STM32H7P on-chip flash memory controller
 
 compatible: "st,stm32h7p-flash-controller"
 
-include: flash-controller.yaml
+include:
+  - name: flash-controller.yaml
+  - name: st,stm32-flash-controller.yaml
+    property-allowlist:
+      - st,flash-latency
+
+properties:
+  st,flash-latency:
+    min: 0
+    max: 6

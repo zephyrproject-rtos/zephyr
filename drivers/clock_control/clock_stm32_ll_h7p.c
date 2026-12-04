@@ -16,6 +16,7 @@
 #include <stm32_ll_rcc.h>
 #include <stm32_ll_utils.h>
 
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
@@ -26,6 +27,19 @@
 #include <zephyr/types.h>
 
 #define DT_DRV_COMPAT st_stm32h7p_rcc
+
+#define FLASH_CTRL_NODE DT_INST(0, st_stm32_flash_controller)
+
+/*
+ * Opt-in flash latency wait states count override (`st,flash-latency`).
+ * Unlike the other STM32 series, H7P does not go through an
+ * LL_FLASH_LATENCY_<N> enum: the override value is written to FLASH_ACCR
+ * directly. Range (RM0533 Table 25) is enforced at binding level (min/max
+ * in st,stm32h7p-flash-controller.yaml).
+ */
+#if DT_NODE_HAS_PROP(FLASH_CTRL_NODE, st_flash_latency)
+#define STM32_H7P_FLASH_LATENCY_DT DT_PROP(FLASH_CTRL_NODE, st_flash_latency)
+#endif
 
 #define RCC_REG(_reg_offset) ((volatile uint32_t *)(DT_INST_REG_ADDR(0) + (_reg_offset)))
 
@@ -491,6 +505,9 @@ static int configure_flash_timings(const uint32_t flash_freq)
 		return -EINVAL;
 	}
 
+#if DT_NODE_HAS_PROP(FLASH_CTRL_NODE, st_flash_latency)
+	wait_states = STM32_H7P_FLASH_LATENCY_DT;
+#else
 	/* See Table 25 in RM0533 Rev 1 */
 	if (flash_freq <= MHZ(40)) {
 		wait_states = 0;
@@ -517,6 +534,7 @@ static int configure_flash_timings(const uint32_t flash_freq)
 		/* VOS0 only: up to 260 MHz => 6 WS */
 		wait_states = 6;
 	}
+#endif
 
 	/*
 	 * Programming delay value is the number of wait states divided by 2
