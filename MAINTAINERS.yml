@@ -1473,7 +1473,9 @@ Disk:
   file-groups:
     - name: eMMC
       files-regex:
-        - ^(?!.*sdmmc).*mmc
+        - mmc
+      files-regex-exclude:
+        - sdmmc
   labels:
     - "area: Disk Access"
   tests:
