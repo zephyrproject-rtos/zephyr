@@ -186,8 +186,26 @@ frames for the MAC addresses of all the user ports, for which the DSA core enabl
 promiscuous mode with :kconfig:option:`CONFIG_DSA_CONDUIT_PROMISC_ON`.
 
 The user ports are separate interfaces: a frame received on a user port is forwarded to the
-host only, and the switch does not forward between its user ports. Each user port needs a MAC
-address, for example with ``zephyr,random-mac-address``.
+host only, and the switch does not forward between its user ports unless they are bridged, see
+`Bridging user ports`_.
+
+Bridging user ports
+*******************
+
+User ports can be added to an Ethernet bridge (:kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE`)
+with :c:func:`eth_bridge_iface_add`. With
+:kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD`, a switch whose driver supports it then
+forwards between its ports in that bridge in hardware, see :ref:`ethernet_bridge_interface`.
+Without the option, or with a driver that does not support it, the frames between the bridged
+ports are forwarded in software, through the host.
+
+A switch that forwards in hardware passes the frames to the reserved group addresses
+``01:80:C2:00:00:00`` to ``01:80:C2:00:00:0F``, such as LLDP and IEEE 802.1X frames, to the host
+only. The switches of the KSZ9477 family still forward BPDUs between the bridged ports, as they
+take no part in a spanning tree.
+
+The host takes part in the network of the bridged ports with the IP addresses of the bridge
+interface.
 
 Common pitfalls using DSA setups
 ********************************
@@ -202,16 +220,6 @@ cpu port exposed as ethernet device in zephyr, they are not able to be used.
   be used as a conduit interface. Sending packets directly through this interface (e.g.: opening
   a socket using this interface) will not make us go through the switch tagging protocol transmit
   function, so the Ethernet switch on the other end, expecting a tag will typically drop this frame.
-
-TODO work
-*********
-
-Comparing to Linux, there are too much features to support in/based on zephyr DSA. But basically
-bridge layer should be supported. Then DSA could provide two options for users to use switch ports.
-
-- Standalone mode: all user ports work as regular ethernet devices. No switching.
-- Bridge mode: switch mode enabled with adding user ports into virtual bridge device. IP address could
-  be assigned to the bridge.
 
 .. _Linux DSA documentation:
    https://www.kernel.org/doc/html/latest/networking/dsa/dsa.html

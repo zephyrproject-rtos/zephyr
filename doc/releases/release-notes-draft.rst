@@ -340,6 +340,12 @@ Libraries / Subsystems
   * DSA: Switch chips that are managed through a bus are supported, with the Microchip KSZ8567
     on SPI as the first one. Its user ports are separate network interfaces, and its integrated
     PHYs are devices on an MDIO bus of the switch, see :ref:`dsa`.
+  * DSA: The user ports of a switch that are added to an Ethernet bridge are forwarded between
+    by the switch itself, when its driver supports it, instead of by the bridge in software
+    (:kconfig:option:`CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD`). A device that is not a DSA switch
+    can do the same by reporting the :c:enumerator:`ETHERNET_HW_BRIDGE_OFFLOAD` capability and
+    handling the ``ETHERNET_CONFIG_TYPE_BRIDGE_PORT`` and
+    ``ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN`` configurations.
 
   * Ethernet bridge
 
