@@ -41,4 +41,17 @@ struct drv_data {
 	int aux;
 };
 
+/* Simulated platforms connect the two pins in software before the suites
+ * run, and udoo_neo_full muxes its pads in code; elsewhere the connection
+ * is a wire and nothing is done.
+ */
+#if defined(CONFIG_GPIO_EMUL) || defined(CONFIG_SOC_SERIES_BSIM_NRFXX) ||                          \
+	defined(CONFIG_BOARD_UDOO_NEO_FULL_MCIMX6X_M4)
+void gpio_basic_wiring_setup(void);
+#else
+static inline void gpio_basic_wiring_setup(void)
+{
+}
+#endif
+
 #endif /* __TEST_GPIO_H__ */
