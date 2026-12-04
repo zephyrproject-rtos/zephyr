@@ -8,6 +8,7 @@ config I2S_AMBIQ
 	select AMBIQ_HAL
 	select AMBIQ_HAL_USE_I2S
 	select PINCTRL
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable support for Ambiq I2S driver for Apollo 5 MCU.
 

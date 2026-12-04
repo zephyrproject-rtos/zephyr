@@ -11,6 +11,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/cache.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/pm/device.h>
@@ -47,6 +48,7 @@ typedef struct {
 struct i2s_ambiq_cfg {
 	void (*irq_config_func)(void);
 	const struct pinctrl_dev_config *pcfg;
+	struct i2s_fallback *fallback;
 };
 
 static inline bool i2s_ambiq_dir_includes_rx(enum i2s_dir dir)
@@ -286,6 +288,8 @@ static int i2s_ambiq_init(const struct device *dev)
 	/* Disable SRAM */
 	am_hal_pwrctrl_sram_config(&SRAMMemCfg);
 #endif
+
+	i2s_fallback_init(config->fallback, dev);
 
 	return ret;
 }
@@ -851,12 +855,32 @@ static int i2s_ambiq_read(const struct device *dev, void **buffer, size_t *size)
 	return ret;
 }
 
+#if CONFIG_I2S_RTIO
+static void i2s_ambiq_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_ambiq_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void i2s_ambiq_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_ambiq_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_ambiq_driver_api) = {
 	.configure = i2s_ambiq_configure,
 	.read = i2s_ambiq_read,
 	.write = i2s_ambiq_write,
 	.config_get = i2s_ambiq_config_get,
 	.trigger = i2s_ambiq_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_ambiq_iodev_submit,
+	.iodev_cancel = i2s_ambiq_iodev_cancel,
+#endif
 };
 
 /**
@@ -909,6 +933,7 @@ static int i2s_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 #endif /* CONFIG_PM_DEVICE */
 
 #define AMBIQ_I2S_DEFINE(n)                                                                        \
+	I2S_FALLBACK_DEFINE(fallback##n, CONFIG_I2S_AMBIQ_BUFFER_ALIGNMENT);                       \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
 	static void i2s_irq_config_func_##n(void)                                                  \
 	{                                                                                          \
@@ -933,6 +958,7 @@ static int i2s_ambiq_pm_action(const struct device *dev, enum pm_device_action a
 	static const struct i2s_ambiq_cfg i2s_ambiq_cfg##n = {                                     \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.irq_config_func = i2s_irq_config_func_##n,                                        \
+		.fallback = &fallback##n,                                                          \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(n, i2s_ambiq_pm_action);                                          \
 	DEVICE_DT_INST_DEFINE(n, i2s_ambiq_init, PM_DEVICE_DT_INST_GET(n), &i2s_ambiq_data##n,     \

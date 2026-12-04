@@ -28,6 +28,7 @@
 #include <zephyr/init.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control/atmel_sam_pmc.h>
 #include <soc.h>
@@ -39,11 +40,13 @@
 LOG_MODULE_REGISTER(LOG_DOMAIN);
 
 #if __DCACHE_PRESENT == 1
+#define I2S_SAM_BUF_ALIGN 32
 #define DCACHE_INVALIDATE(addr, size) \
 	SCB_InvalidateDCache_by_Addr((uint32_t *)addr, size)
 #define DCACHE_CLEAN(addr, size) \
 	SCB_CleanDCache_by_Addr((uint32_t *)addr, size)
 #else
+#define I2S_SAM_BUF_ALIGN 4
 #define DCACHE_INVALIDATE(addr, size) {; }
 #define DCACHE_CLEAN(addr, size) {; }
 #endif
@@ -66,6 +69,7 @@ struct i2s_sam_dev_cfg {
 	const struct atmel_sam_pmc_config clock_cfg;
 	const struct pinctrl_dev_config *pcfg;
 	uint8_t irq_id;
+	struct i2s_fallback *fallback;
 };
 
 struct stream {
@@ -968,10 +972,28 @@ static int i2s_sam_initialize(const struct device *dev)
 	/* Enable module's IRQ */
 	irq_enable(dev_cfg->irq_id);
 
+	i2s_fallback_init(dev_cfg->fallback, dev);
+
 	LOG_INF("Device %s initialized", dev->name);
 
 	return 0;
 }
+
+#if CONFIG_I2S_RTIO
+static void i2s_sam_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_sam_dev_cfg *dev_cfg = dev->config;
+
+	i2s_fallback_iodev_submit(dev_cfg->fallback, iodev_sqe);
+}
+
+static void i2s_sam_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_sam_dev_cfg *dev_cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(dev_cfg->fallback);
+}
+#endif
 
 static DEVICE_API(i2s, i2s_sam_driver_api) = {
 	.configure = i2s_sam_configure,
@@ -979,6 +1001,10 @@ static DEVICE_API(i2s, i2s_sam_driver_api) = {
 	.read = i2s_sam_read,
 	.write = i2s_sam_write,
 	.trigger = i2s_sam_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_sam_iodev_submit,
+	.iodev_cancel = i2s_sam_iodev_cancel,
+#endif
 };
 
 /* I2S0 */
@@ -996,6 +1022,8 @@ static void i2s0_sam_irq_config(void)
 
 PINCTRL_DT_INST_DEFINE(0);
 
+I2S_FALLBACK_DEFINE(fallback0, I2S_SAM_BUF_ALIGN);
+
 static const struct i2s_sam_dev_cfg i2s0_sam_config = {
 	.dev_dma = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(0, tx)),
 	.regs = (Ssc *)DT_INST_REG_ADDR(0),
@@ -1003,6 +1031,7 @@ static const struct i2s_sam_dev_cfg i2s0_sam_config = {
 	.clock_cfg = SAM_DT_INST_CLOCK_PMC_CFG(0),
 	.irq_id = DT_INST_IRQN(0),
 	.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
+	.fallback = &fallback0,
 };
 
 static struct i2s_sam_dev_data i2s0_sam_data = {

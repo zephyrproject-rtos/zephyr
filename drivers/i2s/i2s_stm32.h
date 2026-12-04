@@ -7,6 +7,8 @@
 #ifndef ZEPHYR_DRIVERS_I2S_I2S_STM32_H_
 #define ZEPHYR_DRIVERS_I2S_I2S_STM32_H_
 
+#include <zephyr/drivers/i2s/fallback.h>
+
 #ifdef CONFIG_STM32_HAL2
 #define STM32_I2S_DATA_FORMAT_16_BIT  LL_I2S_DATA_FORMAT_16_BIT
 #define STM32_I2S_DATA_FORMAT_24_BIT  LL_I2S_DATA_FORMAT_24_BIT
@@ -35,6 +37,7 @@ struct i2s_stm32_cfg {
 	void (*irq_config)(const struct device *dev);
 	bool master_clk_sel: 1;
 	bool ioswp: 1;
+	struct i2s_fallback *fallback;
 };
 
 struct stream {

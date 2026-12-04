@@ -8,6 +8,7 @@
 
 #include <stdlib.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <soc.h>
@@ -70,6 +71,7 @@ struct i2s_nrfx_drv_cfg {
 		PCLK32M_HFXO,
 		ACLK
 	} clk_src;
+	struct i2s_fallback *fallback;
 };
 
 /* Finds the clock settings that give the frame clock frequency closest to
@@ -879,17 +881,38 @@ static void init_clock_manager(const struct device *dev)
 #endif
 }
 
+#if CONFIG_I2S_RTIO
+static void i2s_nrfx_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_nrfx_drv_cfg *drv_cfg = dev->config;
+
+	i2s_fallback_iodev_submit(drv_cfg->fallback, iodev_sqe);
+}
+
+static void i2s_nrfx_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_nrfx_drv_cfg *drv_cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(drv_cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_nrf_drv_api) = {
 	.configure = i2s_nrfx_configure,
 	.config_get = i2s_nrfx_config_get,
 	.read = i2s_nrfx_read,
 	.write = i2s_nrfx_write,
 	.trigger = i2s_nrfx_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_nrfx_iodev_submit,
+	.iodev_cancel = i2s_nrfx_iodev_cancel,
+#endif
 };
 
 #define I2S_CLK_SRC(inst) DT_STRING_TOKEN(DT_DRV_INST(inst), clock_source)
 
 #define I2S_NRFX_DEVICE(inst)                                                                      \
+	I2S_FALLBACK_DEFINE(fallback##inst, 4);                                                    \
 	static struct i2s_buf tx_msgs##inst[CONFIG_I2S_NRFX_TX_BLOCK_COUNT];                       \
 	static struct i2s_buf rx_msgs##inst[CONFIG_I2S_NRFX_RX_BLOCK_COUNT];                       \
 	static void data_handler##inst(nrfx_i2s_buffers_t const *p_released, uint32_t status)      \
@@ -907,6 +930,7 @@ static DEVICE_API(i2s, i2s_nrf_drv_api) = {
 		.nrfx_def_cfg.skip_psel_cfg = true,                                                \
 		.pcfg = PINCTRL_DT_DEV_CONFIG_GET(DT_DRV_INST(inst)),                              \
 		.clk_src = I2S_CLK_SRC(inst),                                                      \
+		.fallback = &fallback##inst,                                                       \
 	};                                                                                         \
 	static struct i2s_nrfx_drv_data i2s_nrfx_data##inst = {                                    \
 		.state = I2S_STATE_READY,                                                          \
@@ -926,6 +950,7 @@ static DEVICE_API(i2s, i2s_nrf_drv_api) = {
 		k_msgq_init(&i2s_nrfx_data##inst.rx_queue, (char *)rx_msgs##inst,                  \
 			    sizeof(struct i2s_buf), ARRAY_SIZE(rx_msgs##inst));                    \
 		init_clock_manager(dev);                                                           \
+		i2s_fallback_init(drv_cfg->fallback, dev);                                         \
 		return 0;                                                                          \
 	}                                                                                          \
 	BUILD_ASSERT(I2S_CLK_SRC(inst) != ACLK ||                                                  \

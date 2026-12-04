@@ -6,6 +6,7 @@ config I2S_NATIVE_SIM
 	depends on DT_HAS_ZEPHYR_NATIVE_SIM_I2S_ENABLED
 	default y
 	select NATIVE_USE_NSI_ERRNO
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable the native_sim I2S driver, which streams RX and TX PCM samples
 	  from and to host files or, with I2S_NATIVE_SIM_ALSA, host ALSA devices.

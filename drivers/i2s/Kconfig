@@ -13,6 +13,26 @@ menuconfig I2S
 
 if I2S
 
+config I2S_RTIO
+	bool "I2S RTIO API"
+	select EXPERIMENTAL
+	select RTIO
+	help
+	  I2S RTIO APIs and common context.
+
+config I2S_CONTINUITY
+	bool "I2S continuity iodev"
+	depends on I2S_RTIO
+	select RTIO_CQE_CALLBACK
+
+config I2S_RTIO_DEFAULT_FALLBACK
+	bool "Use legacy drivers with I2S_FALLBACK by default"
+	depends on I2S_RTIO
+	help
+	  This option is intended for testing device drivers which use I2S_FALLBACK to implement
+	  the I2S RTIO APIs. By default, native I2S RTIO device drivers will be used if I2S_RTIO is
+	  enabled as they are a more efficient implementation of the I2S RTIO APIs.
+
 config I2S_INIT_PRIORITY
 	int "Init priority"
 	default KERNEL_INIT_PRIORITY_DEVICE

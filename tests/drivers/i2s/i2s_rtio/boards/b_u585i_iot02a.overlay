@@ -1,0 +1,91 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/dma/stm32_dma.h>
+
+/* SAI1_A and SAI2_A bus pins are exposed on the STMod+ CN2 and CN3 connectors
+ *
+ *  Bus     SCK             FS              SD
+ *          Pin   Hdr       Pin   Hdr       Pin   Hdr
+ *  sai1_a  PE5   CN3:14    PB9   CN3:10    PD6   CN2:2
+ *  sai2_a  PG9   CN2:4     PG10  CN2:3     PG12  CN2:1
+ *
+ * Short CN2:4 to CN3:14, CN2:3 to CN3:10 and CN2:1 to CN2:2 for the sample to
+ * pass.
+ */
+
+/ {
+	aliases {
+		test-i2s-tx = &sai2_a;
+		test-i2s-rx = &sai1_a;
+	};
+};
+
+&gpioh {
+	status = "okay";
+
+	stmod-cn2-spi-select {
+		gpio-hog;
+		gpios = <15 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	stmod-cn3-spi-select {
+		gpio-hog;
+		gpios = <13 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};
+
+&spi1 {
+	status = "disabled";
+};
+
+&i2c1 {
+	/* Conflicting pins with &sai1_a */
+	status = "disabled";
+};
+
+&pll2 {
+	div-m = <1>;
+	mul-n = <79>;
+	div-q = <2>;
+	div-r = <2>;
+	div-p = <7>;
+	clocks = <&clk_msis>;
+	status = "okay";
+};
+
+&octospi2 {
+	/* Borrowing &gpdma1 0 for &sai2_a */
+	status = "disabled";
+};
+
+&sai2 {
+	status = "okay";
+};
+
+&sai2_a {
+	/* Borrowed &gpdma1 0 from &octospi2 */
+	dmas = <&gpdma1 0 38 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+	pinctrl-0 = <&sai2_sck_a_pg9 &sai2_fs_a_pg10 &sai2_sd_a_pg12>;
+	pinctrl-names = "default";
+	fifo-threshold = "empty";
+	dma-names = "tx";
+	status = "okay";
+};
+
+&sai1 {
+	status = "okay";
+};
+
+&sai1_a {
+	pinctrl-0 = <&sai1_sck_a_pe5 &sai1_fs_a_pb9 &sai1_sd_a_pd6>;
+	pinctrl-names = "default";
+	fifo-threshold = "empty";
+	dma-names = "rx";
+	status = "okay";
+};

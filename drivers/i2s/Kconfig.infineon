@@ -12,6 +12,7 @@ config I2S_INFINEON
 	select USE_INFINEON_I2S
 	select PINCTRL
 	select DMA
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  This option enables the I2S driver.
 

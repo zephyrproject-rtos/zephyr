@@ -13,6 +13,7 @@
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/irq.h>
 #include <zephyr/sys/util.h>
@@ -40,6 +41,7 @@ struct i2s_siwx91x_config {
 	clock_control_subsys_t clock_subsys_static;
 	const struct pinctrl_dev_config *pcfg;
 	uint8_t channel_group;
+	struct i2s_fallback *fallback;
 };
 
 struct i2s_siwx91x_queue_item {
@@ -885,14 +887,39 @@ static int i2s_siwx91x_pm_action(const struct device *dev, enum pm_device_action
 
 static int i2s_siwx91x_init(const struct device *dev)
 {
+	const struct i2s_siwx91x_config *config = dev->config;
 	struct i2s_siwx91x_data *data = dev->data;
+	int ret;
 
 	k_sem_init(&data->rx.sem, 0, CONFIG_I2S_SILABS_SIWX91X_RX_BLOCK_COUNT);
 	k_sem_init(&data->tx.sem, CONFIG_I2S_SILABS_SIWX91X_TX_BLOCK_COUNT,
 		   CONFIG_I2S_SILABS_SIWX91X_TX_BLOCK_COUNT);
 
-	return pm_device_driver_init(dev, i2s_siwx91x_pm_action);
+	ret = pm_device_driver_init(dev, i2s_siwx91x_pm_action);
+	if (ret < 0) {
+		return ret;
+	}
+
+	i2s_fallback_init(config->fallback, dev);
+
+	return 0;
 }
+
+#if CONFIG_I2S_RTIO
+static void i2s_siwx91x_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_siwx91x_config *config = dev->config;
+
+	i2s_fallback_iodev_submit(config->fallback, iodev_sqe);
+}
+
+static void i2s_siwx91x_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_siwx91x_config *config = dev->config;
+
+	i2s_fallback_iodev_cancel(config->fallback);
+}
+#endif
 
 static DEVICE_API(i2s, i2s_siwx91x_driver_api) = {
 	.configure = i2s_siwx91x_configure,
@@ -900,9 +927,14 @@ static DEVICE_API(i2s, i2s_siwx91x_driver_api) = {
 	.read = i2s_siwx91x_read,
 	.write = i2s_siwx91x_write,
 	.trigger = i2s_siwx91x_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_siwx91x_iodev_submit,
+	.iodev_cancel = i2s_siwx91x_iodev_cancel,
+#endif
 };
 
 #define SIWX91X_I2S_INIT(inst)                                                                     \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##inst, __nocache_noinit, __nocache_noinit, 4);        \
 	PINCTRL_DT_INST_DEFINE(inst);                                                              \
                                                                                                    \
 	BUILD_ASSERT((DT_INST_PROP(inst, silabs_channel_group) <                                   \
@@ -934,6 +966,7 @@ static DEVICE_API(i2s, i2s_siwx91x_driver_api) = {
 			(clock_control_subsys_t)DT_INST_CLOCKS_CELL_BY_IDX(inst, 1, clkid),        \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 		.channel_group = DT_INST_PROP(inst, silabs_channel_group),                         \
+		.fallback = &fallback##inst,                                                       \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, i2s_siwx91x_pm_action);                                     \
 	DEVICE_DT_INST_DEFINE(inst, &i2s_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),                \

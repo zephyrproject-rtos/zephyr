@@ -10,7 +10,7 @@ source "subsys/logging/Kconfig.template.log_config"
 
 config NRFS_BACKEND_IPC_SERVICE_INIT_PRIO
 	int "Initialization priority for NRFS IPC backend"
-	default 51
+	default 49
 	help
 	  This should be higher than priority of other drivers/subsystems
 	  used by NRFS backend. For example MBOX_INIT_PRIORITY which is 50.

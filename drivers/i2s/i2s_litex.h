@@ -9,6 +9,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/ringq.h>
@@ -89,6 +90,7 @@ struct i2s_litex_cfg {
 	mem_addr_t fifo_base;
 	uint16_t fifo_depth;
 	void (*irq_config)(const struct device *dev);
+	struct i2s_fallback *fallback;
 };
 
 #endif /* _I2S_LITEI2S__H */

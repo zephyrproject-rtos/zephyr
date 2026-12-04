@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT espressif_esp32_i2s
 
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/dma/dma_esp32.h>
 #include <zephyr/drivers/clock_control.h>
@@ -139,6 +140,7 @@ struct i2s_esp32_cfg {
 	struct i2s_esp32_stream rx;
 	struct i2s_esp32_stream tx;
 	uint8_t pdm_tx_line_mode;
+	struct i2s_fallback *fallback;
 };
 
 struct i2s_esp32_data {
@@ -1653,6 +1655,8 @@ static int i2s_esp32_initialize(const struct device *dev)
 	}
 #endif /* I2S_SLEEP_RETENTION_ENABLED */
 
+	i2s_fallback_init(dev_cfg->fallback, dev);
+
 	LOG_DBG("%s initialized", dev->name);
 
 	return 0;
@@ -2427,12 +2431,32 @@ static int i2s_esp32_write(const struct device *dev, void *mem_block, size_t siz
 #endif /* I2S_ESP32_IS_DIR_EN(tx) */
 }
 
+#if CONFIG_I2S_RTIO
+static void i2s_esp32_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_esp32_cfg *dev_cfg = dev->config;
+
+	i2s_fallback_iodev_submit(dev_cfg->fallback, iodev_sqe);
+}
+
+static void i2s_esp32_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_esp32_cfg *dev_cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(dev_cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_esp32_driver_api) = {
 	.configure = i2s_esp32_configure,
 	.config_get = i2s_esp32_config_get,
 	.trigger = i2s_esp32_trigger,
 	.read = i2s_esp32_read,
-	.write = i2s_esp32_write
+	.write = i2s_esp32_write,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_esp32_iodev_submit,
+	.iodev_cancel = i2s_esp32_iodev_cancel,
+#endif
 };
 
 #if SOC_GDMA_SUPPORTED
@@ -2505,6 +2529,8 @@ static DEVICE_API(i2s, i2s_esp32_driver_api) = {
 #define I2S_ESP32_INIT(index)                                                                      \
 	I2S_ESP32_DT_INST_SANITY_CHECK(index);                                                     \
                                                                                                    \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##index, __nocache_noinit, __nocache_noinit, 4);       \
+                                                                                                   \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
                                                                                                    \
 	I2S_ESP32_STREAM_COND_DECLARE(index, rx);                                                  \
@@ -2525,6 +2551,7 @@ static DEVICE_API(i2s, i2s_esp32_driver_api) = {
 		I2S_ESP32_STREAM_INIT(index, rx),                                                  \
 		I2S_ESP32_STREAM_INIT(index, tx),                                                  \
 		.pdm_tx_line_mode = DT_INST_ENUM_IDX_OR(index, pdm_tx_line_mode, UINT8_MAX),       \
+		.fallback = &fallback##index,                                                      \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(index, &i2s_esp32_initialize, NULL, &i2s_esp32_data_##index,         \

@@ -19,6 +19,7 @@
 #include <zephyr/init.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/reset.h>
@@ -127,6 +128,7 @@ struct i2s_mcux_config {
 	sai_sync_mode_t rx_sync_mode;
 	sai_sync_mode_t tx_sync_mode;
 	sai_bclk_source_t bclk_source;
+	struct i2s_fallback *fallback;
 };
 
 /* Device run time data */
@@ -1778,10 +1780,28 @@ static int i2s_mcux_initialize(const struct device *dev)
 	SAI_SetMasterClockConfig(base, &mclkConfig);
 #endif
 
+	i2s_fallback_init(dev_cfg->fallback, dev);
+
 	LOG_INF("Device %s initialized", dev->name);
 
 	return 0;
 }
+
+#if CONFIG_I2S_RTIO
+static void i2s_mcux_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_mcux_config *dev_cfg = dev->config;
+
+	i2s_fallback_iodev_submit(dev_cfg->fallback, iodev_sqe);
+}
+
+static void i2s_mcux_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_mcux_config *dev_cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(dev_cfg->fallback);
+}
+#endif
 
 static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 	.configure = i2s_mcux_config,
@@ -1789,6 +1809,10 @@ static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 	.write = i2s_mcux_write,
 	.config_get = i2s_mcux_config_get,
 	.trigger = i2s_mcux_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_mcux_iodev_submit,
+	.iodev_cancel = i2s_mcux_iodev_cancel,
+#endif
 };
 
 #define I2S_MCUX_PINMUX_INIT(i2s_id)                                                               \
@@ -1801,6 +1825,8 @@ static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 		.mclk_pin_offset = 0,))
 
 #define I2S_MCUX_INIT(i2s_id)                                                                      \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##i2s_id, __nocache_noinit, __nocache_noinit, 4);      \
+                                                                                                   \
 	static void i2s_irq_connect_##i2s_id(const struct device *dev);                            \
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(i2s_id);                                                            \
@@ -1829,6 +1855,7 @@ static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 			DT_INST_PROP(i2s_id, nxp_rx_sync_mode) ? kSAI_ModeSync : kSAI_ModeAsync,   \
 		.tx_channel = DT_INST_PROP(i2s_id, nxp_tx_channel),                                \
 		.bclk_source = DT_INST_PROP(i2s_id, nxp_bclk_source),                              \
+		.fallback = &fallback##i2s_id,                                                     \
 	};                                                                                         \
                                                                                                    \
 	static struct i2s_dev_data i2s_##i2s_id##_data = {                                         \

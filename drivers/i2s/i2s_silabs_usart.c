@@ -49,6 +49,7 @@
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/dma/dma_silabs_ldma.h>
 #include <zephyr/drivers/i2s.h>
+#include <zephyr/drivers/i2s/fallback.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/time_units.h>
@@ -174,6 +175,7 @@ struct i2s_silabs_usart_cfg {
 	clock_control_subsys_t mclk_subsys; /* output index for series-clock-output */
 	bool has_tx_split;
 	uint8_t mono_tx_default;
+	struct i2s_fallback *fallback;
 };
 
 /*
@@ -1362,8 +1364,27 @@ static int i2s_silabs_usart_init(const struct device *dev)
 	i2s_silabs_usart_hw_disable_data_irqs(base);
 	i2s_silabs_usart_hw_disable_error_irqs(base);
 
+	i2s_fallback_init(cfg->fallback, dev);
+
 	return 0;
 }
+
+#if CONFIG_I2S_RTIO
+static void i2s_silabs_usart_iodev_submit(const struct device *dev,
+					  struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_silabs_usart_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void i2s_silabs_usart_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_silabs_usart_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
 
 static DEVICE_API(i2s, i2s_silabs_usart_driver_api) = {
 	.configure = i2s_silabs_usart_configure,
@@ -1371,6 +1392,10 @@ static DEVICE_API(i2s, i2s_silabs_usart_driver_api) = {
 	.read = i2s_silabs_usart_read,
 	.write = i2s_silabs_usart_write,
 	.trigger = i2s_silabs_usart_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_silabs_usart_iodev_submit,
+	.iodev_cancel = i2s_silabs_usart_iodev_cancel,
+#endif
 };
 
 /*
@@ -1413,6 +1438,7 @@ static DEVICE_API(i2s, i2s_silabs_usart_driver_api) = {
 				       (I2S_SILABS_USART_MONO_TX_SLOT_RIGHT)),
 
 #define I2S_SILABS_USART_DEFINE(idx)                                                               \
+	I2S_FALLBACK_DEFINE_IN_SECT(fallback##idx, __nocache_noinit, __nocache_noinit, 4);         \
 	I2S_SILABS_USART_DMA_STORAGE(idx);                                                         \
 	PINCTRL_DT_INST_DEFINE(idx);                                                               \
 	static const struct i2s_silabs_usart_cfg i2s_silabs_usart_cfg_##idx = {                    \
@@ -1421,7 +1447,8 @@ static DEVICE_API(i2s, i2s_silabs_usart_driver_api) = {
 		.clock_cfg = SILABS_DT_INST_CLOCK_CFG(idx),                                        \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(idx),                                       \
 		I2S_SILABS_USART_DMA_INIT(idx) I2S_SILABS_USART_MCLK_INIT(idx)                     \
-			I2S_SILABS_USART_MONO_TX_INIT(idx)};                                       \
+			I2S_SILABS_USART_MONO_TX_INIT(idx)                                         \
+		.fallback = &fallback##idx};                                                       \
 	static struct i2s_silabs_usart_data i2s_silabs_usart_data_##idx;                           \
 	DEVICE_DT_INST_DEFINE(idx, i2s_silabs_usart_init, NULL, &i2s_silabs_usart_data_##idx,      \
 			      &i2s_silabs_usart_cfg_##idx, POST_KERNEL, CONFIG_I2S_INIT_PRIORITY,  \

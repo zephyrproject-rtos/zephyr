@@ -299,6 +299,7 @@ static int i2s_litex_initialize(const struct device *dev)
 		   CONFIG_I2S_LITEX_TX_BLOCK_COUNT);
 
 	cfg->irq_config(dev);
+	i2s_fallback_init(cfg->fallback, dev);
 	return 0;
 }
 
@@ -594,15 +595,36 @@ static const struct i2s_config *i2s_litex_config_get(const struct device *dev,
 	return &stream_data->cfg;
 }
 
+#if CONFIG_I2S_RTIO
+static void i2s_litex_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_litex_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void i2s_litex_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_litex_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_litex_driver_api) = {
 	.configure = i2s_litex_configure,
 	.config_get = i2s_litex_config_get,
 	.read = i2s_litex_read,
 	.write = i2s_litex_write,
 	.trigger = i2s_litex_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_litex_iodev_submit,
+	.iodev_cancel = i2s_litex_iodev_cancel,
+#endif
 };
 
 #define I2S_INIT(dir, items)							\
+	I2S_FALLBACK_DEFINE(fallback##dir, 4);					\
 	static uint8_t dir##_buffer[items * sizeof(struct queue_item)];		\
 	static struct i2s_litex_data i2s_litex_data_##dir = {			\
 		.dir.mem_block_queue = SYS_RINGQ_INIT(dir##_buffer,		\
@@ -616,7 +638,8 @@ static DEVICE_API(i2s, i2s_litex_driver_api) = {
 		.fifo_base =                                                   \
 			DT_REG_ADDR_BY_NAME(DT_NODELABEL(i2s_##dir), fifo),    \
 		.fifo_depth = DT_PROP(DT_NODELABEL(i2s_##dir), fifo_depth),    \
-		.irq_config = i2s_litex_irq_config_func_##dir                  \
+		.irq_config = i2s_litex_irq_config_func_##dir,                 \
+		.fallback = &fallback##dir                                     \
 	};                                                                     \
 	DEVICE_DT_DEFINE(DT_NODELABEL(i2s_##dir), i2s_litex_initialize,        \
 				NULL, &i2s_litex_data_##dir,		       \

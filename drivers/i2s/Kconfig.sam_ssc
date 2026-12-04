@@ -9,6 +9,7 @@ menuconfig I2S_SAM_SSC
 	depends on DT_HAS_ATMEL_SAM_SSC_ENABLED
 	select PINCTRL
 	select DMA
+	select I2S_FALLBACK if I2S_RTIO
 	help
 	  Enable Inter Sound (I2S) bus driver for Atmel SAM MCU family based on
 	  Synchronous Serial Controller (SSC) module.

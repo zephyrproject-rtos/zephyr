@@ -468,12 +468,38 @@ static int i2s_stm32_write(const struct device *dev, void *mem_block, size_t siz
 	return ret;
 }
 
+#if defined(CONFIG_DCACHE) && (CONFIG_DCACHE_LINE_SIZE > 0)
+#define I2S_STM32_BUF_ALIGN MAX(4, CONFIG_DCACHE_LINE_SIZE)
+#else
+#define I2S_STM32_BUF_ALIGN 4
+#endif
+
+#if CONFIG_I2S_RTIO
+static void i2s_stm32_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct i2s_stm32_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_submit(cfg->fallback, iodev_sqe);
+}
+
+static void i2s_stm32_iodev_cancel(const struct device *dev)
+{
+	const struct i2s_stm32_cfg *cfg = dev->config;
+
+	i2s_fallback_iodev_cancel(cfg->fallback);
+}
+#endif
+
 static DEVICE_API(i2s, i2s_stm32_driver_api) = {
 	.configure = i2s_stm32_configure,
 	.config_get = i2s_stm32_config_get,
 	.read = i2s_stm32_read,
 	.write = i2s_stm32_write,
 	.trigger = i2s_stm32_trigger,
+#if CONFIG_I2S_RTIO
+	.iodev_submit = i2s_stm32_iodev_submit,
+	.iodev_cancel = i2s_stm32_iodev_cancel,
+#endif
 };
 
 static int reload_dma(const struct device *dev_dma, uint32_t channel,
@@ -774,6 +800,8 @@ static int i2s_stm32_initialize(const struct device *dev)
 	dev_data->rx.dma_cfg.user_data = (void *)dev;
 	dev_data->tx.dma_cfg.user_data = (void *)dev;
 
+	i2s_fallback_init(cfg->fallback, dev);
+
 	LOG_INF("%s inited", dev->name);
 
 	return 0;
@@ -960,6 +988,8 @@ static void tx_stream_disable(struct stream *stream, const struct device *dev)
 
 #define I2S_STM32_INIT(index)							\
 										\
+	I2S_FALLBACK_DEFINE(fallback##index, I2S_STM32_BUF_ALIGN);		\
+										\
 	static void i2s_stm32_irq_config_func_##index(const struct device *dev);\
 										\
 	PINCTRL_DT_INST_DEFINE(index);						\
@@ -974,6 +1004,7 @@ static void tx_stream_disable(struct stream *stream, const struct device *dev)
 		.irq_config = i2s_stm32_irq_config_func_##index,		\
 		.master_clk_sel = DT_INST_PROP(index, mck_enabled),		\
 		.ioswp = DT_INST_PROP(index, ioswp),				\
+		.fallback = &fallback##index,					\
 	};									\
 										\
 	K_MSGQ_DEFINE_STATIC_TYPE(rx_##index##_queue, struct queue_item,	\
