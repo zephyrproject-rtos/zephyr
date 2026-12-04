@@ -27,6 +27,11 @@
 
 LOG_MODULE_REGISTER(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 
+/* Time given to the co-processor to report it is ready, once the endpoints are
+ * connected
+ */
+#define WIFI_NCP_CARD_READY_TIMEOUT K_SECONDS(5)
+
 #define WIFI_NCP_CONNECT_TIMEOUT K_SECONDS(5)
 /* Time given to the network processor to confirm a command */
 #define WIFI_NCP_CMD_TIMEOUT K_MSEC(2000)
@@ -45,6 +50,189 @@ BUILD_ASSERT(offsetof(struct wifi_ncp_data_rx_slot, data) ==
 	     offsetof(struct wifi_ncp_data_rx_slot, buf) + sizeof(sl_cpc_buf_t));
 BUILD_ASSERT(offsetof(struct wifi_ncp_mgmt_rx_slot, data) ==
 	     offsetof(struct wifi_ncp_mgmt_rx_slot, buf) + sizeof(sl_cpc_buf_t));
+
+int wifi_ncp_nwp_send(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		      const void *head, size_t head_len, const void *body, size_t body_len)
+{
+	const struct wifi_ncp_config *cfg = dev->config;
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_mgmt_tx_slot *slot;
+	struct wifi_ncp_nwp_hdr *desc;
+	size_t len = sizeof(struct wifi_ncp_nwp_hdr) + head_len + body_len;
+	int status;
+	int ret;
+
+	if (len > WIFI_NCP_MGMT_MTU) {
+		return -EMSGSIZE;
+	}
+
+	ret = k_mem_slab_alloc(cfg->mgmt_tx_slab, (void **)&slot, WIFI_NCP_CONNECT_TIMEOUT);
+	if (ret < 0) {
+		LOG_ERR("%s: no management TX slot", dev->name);
+		return -ENOMEM;
+	}
+
+	desc = (struct wifi_ncp_nwp_hdr *)slot->data;
+	(void)memcpy(desc, hdr, sizeof(*desc));
+	wifi_ncp_nwp_set_len(desc, head_len + body_len, WIFI_NCP_NWP_QUEUE_MGMT);
+	if (head_len > 0) {
+		(void)memcpy(slot->data + sizeof(struct wifi_ncp_nwp_hdr), head, head_len);
+	}
+	if (body_len > 0) {
+		(void)memcpy(slot->data + sizeof(struct wifi_ncp_nwp_hdr) + head_len, body,
+			     body_len);
+	}
+	sl_cpc_buf_init(&slot->buf, slot->data, len);
+	(void)memset(&slot->frame, 0, sizeof(slot->frame));
+	status = sl_cpc_ep_send(&data->mgmt_ep, &slot->buf, &slot->frame, NULL);
+	if (status != 0) {
+		LOG_ERR("%s: mgmt: send failed: %d", dev->name, status);
+		k_mem_slab_free(cfg->mgmt_tx_slab, slot);
+		return -EIO;
+	}
+
+	return 0;
+}
+
+int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr, const void *head,
+		     size_t head_len, const void *body, size_t body_len, void *resp,
+		     size_t *resp_size)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_cmd *cmd = &data->cmd;
+	k_spinlock_key_t key;
+	int ret;
+
+	(void)k_mutex_lock(&cmd->lock, K_FOREVER);
+
+	key = k_spin_lock(&cmd->state_lock);
+	cmd->id = hdr->command_id;
+	cmd->status = 0;
+	cmd->resp_size = 0;
+	k_sem_reset(&cmd->done);
+	cmd->pending = true;
+	k_spin_unlock(&cmd->state_lock, key);
+
+	ret = wifi_ncp_nwp_send(dev, hdr, head, head_len, body, body_len);
+	if (ret == 0 && k_sem_take(&cmd->done, WIFI_NCP_CMD_TIMEOUT) != 0) {
+		LOG_ERR("%s: command 0x%02x: no confirmation", dev->name, hdr->command_id);
+		ret = -ETIMEDOUT;
+	}
+
+	/* A confirmation arriving after the timeout would be matched against
+	 * a command that is over; the co-processor is not expected to be that
+	 * late.
+	 */
+	cmd->pending = false;
+
+	if (ret == 0) {
+		ret = cmd->status;
+		if (resp_size != NULL) {
+			*resp_size = cmd->resp_size;
+		}
+		LOG_DBG("%s: command 0x%02x: status 0x%04x", dev->name, hdr->command_id, ret);
+	}
+
+	(void)k_mutex_unlock(&cmd->lock);
+
+	return ret;
+}
+
+/* Deliver a confirmation to the command waiting for it, if any */
+static bool wifi_ncp_cmd_confirm(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+				 const uint8_t *payload, size_t len)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_cmd *cmd = &data->cmd;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&cmd->state_lock);
+	if (!cmd->pending || cmd->id != hdr->command_id) {
+		k_spin_unlock(&cmd->state_lock, key);
+		return false;
+	}
+
+	cmd->status = wifi_ncp_nwp_status(hdr);
+	cmd->resp_size = MIN(len, sizeof(cmd->resp));
+	(void)memcpy(cmd->resp, payload, cmd->resp_size);
+	cmd->pending = false;
+	k_sem_give(&cmd->done);
+	k_spin_unlock(&cmd->state_lock, key);
+
+	return true;
+}
+
+static void wifi_ncp_card_ready(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+				const uint8_t *frame, size_t len)
+{
+	struct wifi_ncp_data *data = dev->data;
+
+	ARG_UNUSED(hdr);
+	ARG_UNUSED(frame);
+	ARG_UNUSED(len);
+
+	LOG_DBG("%s: network processor ready", dev->name);
+	k_sem_give(&data->card_ready);
+}
+
+/* Confirmations of the deferred commands and indications */
+static const struct {
+	uint8_t id;
+	void (*fn)(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		   const uint8_t *frame, size_t len);
+} wifi_ncp_rx_handlers[] = {
+	{ WIFI_NCP_IND_CARD_READY, wifi_ncp_card_ready },
+};
+
+static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, size_t len)
+{
+	const struct wifi_ncp_nwp_hdr *hdr = (const struct wifi_ncp_nwp_hdr *)frame;
+	const uint8_t *payload;
+	size_t payload_len;
+
+	if (len < sizeof(*hdr) || len < sizeof(*hdr) + hdr->ext_desc_size) {
+		LOG_WRN("%s: short management frame (%zu bytes)", dev->name, len);
+		return;
+	}
+	/* The extended descriptor is not used */
+	payload = frame + sizeof(*hdr) + hdr->ext_desc_size;
+	payload_len = len - sizeof(*hdr) - hdr->ext_desc_size;
+
+	if (wifi_ncp_cmd_confirm(dev, hdr, payload, payload_len)) {
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(wifi_ncp_rx_handlers); i++) {
+		if (wifi_ncp_rx_handlers[i].id == hdr->command_id) {
+			wifi_ncp_rx_handlers[i].fn(dev, hdr, payload, payload_len);
+			return;
+		}
+	}
+	LOG_WRN("%s: unhandled frame 0x%02x, status 0x%04x, %zu bytes", dev->name, hdr->command_id,
+		wifi_ncp_nwp_status(hdr), payload_len);
+}
+
+/* Handle the received management frames in order, on the work queue, then
+ * give the buffers back to CPC.
+ */
+static void wifi_ncp_mgmt_rx_work(struct k_work *work)
+{
+	struct wifi_ncp_data *data = CONTAINER_OF(work, struct wifi_ncp_data, mgmt_rx_work);
+	const struct device *dev = data->dev;
+	struct wifi_ncp_mgmt_rx_slot *slot;
+	int status;
+
+	slot = k_fifo_get(&data->mgmt_rx_pending, K_NO_WAIT);
+	while (slot != NULL) {
+		wifi_ncp_mgmt_rx(dev, slot->buf.ptr, slot->buf.len);
+
+		status = sl_cpc_ep_push_recv_buf(&data->mgmt_ep, &slot->buf);
+		if (status != 0) {
+			LOG_ERR("%s: mgmt: buffer lost: %d", dev->name, status);
+		}
+		slot = k_fifo_get(&data->mgmt_rx_pending, K_NO_WAIT);
+	}
+}
 
 /* Events common to both endpoints. The endpoints are connected once for all
  * during the device initialization: losing one is fatal.
@@ -78,17 +266,25 @@ static void wifi_ncp_mgmt_ep_event(sl_cpc_ep_t *ep, sl_cpc_ep_event_type_t type,
 				   const sl_cpc_ep_event_t *event, void *arg)
 {
 	const struct device *dev = arg;
-	int status;
+	const struct wifi_ncp_config *cfg = dev->config;
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_mgmt_rx_slot *rx;
+	struct wifi_ncp_mgmt_tx_slot *tx;
 
 	switch (type) {
 	case SL_CPC_EP_EVENT_RECV:
 		LOG_DBG("%s: mgmt: %u bytes received", dev->name, event->recv.buf->len);
-		status = sl_cpc_ep_push_recv_buf(ep, event->recv.buf);
-		if (status != 0) {
-			LOG_ERR("%s: mgmt: buffer lost: %d", dev->name, status);
-		}
+		rx = CONTAINER_OF(event->recv.buf, struct wifi_ncp_mgmt_rx_slot, buf);
+		k_fifo_put(&data->mgmt_rx_pending, rx);
+		(void)k_work_submit_to_queue(&data->wq, &data->mgmt_rx_work);
 		break;
 	case SL_CPC_EP_EVENT_SEND_DONE:
+		if (event->send_done.status != 0) {
+			LOG_ERR("%s: mgmt: send failed: %d",
+				dev->name, event->send_done.status);
+		}
+		tx = CONTAINER_OF(event->send_done.frame, struct wifi_ncp_mgmt_tx_slot, frame);
+		k_mem_slab_free(cfg->mgmt_tx_slab, tx);
 		break;
 	default:
 		wifi_ncp_ep_link_event(dev, ep, type, event);
@@ -209,10 +405,14 @@ static void wifi_ncp_iface_init(struct net_if *iface)
 
 	data->iface = iface;
 
-	/* The address of the co-processor is not retrieved yet, start with a
-	 * locally administered one.
+	/* The address of the co-processor, else the devicetree one, else a
+	 * locally administered one
 	 */
-	if (net_eth_mac_load(&cfg->mac, mac) < 0) {
+	static const uint8_t no_mac[NET_ETH_ADDR_LEN];
+
+	if (memcmp(data->mac, no_mac, sizeof(no_mac)) != 0) {
+		(void)memcpy(mac, data->mac, sizeof(mac));
+	} else if (net_eth_mac_load(&cfg->mac, mac) < 0) {
 		sys_rand_get(mac, sizeof(mac));
 		mac[0] &= ~0x01U;
 		mac[0] |= 0x02U;
@@ -288,6 +488,90 @@ static uint32_t wifi_ncp_get_iface_caps(const struct device *dev, struct net_if 
 	return BIT(WIFI_TYPE_STA);
 }
 
+/* The co-processor is reachable: start the network processor, wait for it to
+ * be ready, configure it as a station on the 5 GHz band and learn its
+ * MAC address. The sequence is the one of the WiseConnect host SDK. A failure
+ * reported by the network processor is logged and leaves the device usable,
+ * as the firmware is still evolving.
+ */
+static int wifi_ncp_nwp_init(const struct device *dev)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_nwp_hdr hdr;
+	struct wifi_ncp_boot_config boot = {
+		.vif_type = WIFI_NCP_VIF_STA,
+		.features = WIFI_NCP_FEAT_AGGREGATION,
+		.custom_features = WIFI_NCP_CUSTOM_FEAT_EXTENSION_VALID,
+		/* Required by the WPA3 modes */
+		.ext_custom_features = WIFI_NCP_EXT_FEAT_IEEE_80211W,
+	};
+	/* The fields are reserved, or ignored in station mode */
+	struct wifi_ncp_feature_frame_req features = { };
+	/* WIFI_NCP_BAND_DUAL is not supported yet */
+	uint8_t band = WIFI_NCP_BAND_5GHZ;
+	struct wifi_ncp_set_region_req region = {
+		.from_user = WIFI_NCP_REGION_FROM_USER,
+		.region_code = WIFI_NCP_REGION_DEFAULT,
+	};
+	/* One or two addresses, when the processor also runs an access point */
+	uint8_t mac[2 * NET_ETH_ADDR_LEN];
+	size_t mac_len = sizeof(mac);
+	uint8_t region_code;
+	size_t region_len = sizeof(region_code);
+	const struct {
+		uint8_t id;
+		const void *req;
+		size_t req_len;
+		void *resp;
+		size_t *resp_len;
+	} steps[] = {
+		{ WIFI_NCP_CMD_BOOT_CONFIG, &boot, sizeof(boot), NULL, NULL },
+		{ WIFI_NCP_CMD_FEATURE_FRAME, &features, sizeof(features), NULL, NULL },
+		{ WIFI_NCP_CMD_BAND, &band, sizeof(band), NULL, NULL },
+		{ WIFI_NCP_CMD_INIT, NULL, 0, mac, &mac_len },
+		{ WIFI_NCP_CMD_SET_REGION, &region, sizeof(region), &region_code, &region_len },
+	};
+	int ret;
+
+	/* The ready indication answers this frame */
+	(void)memset(&hdr, 0, sizeof(hdr));
+	hdr.command_id = WIFI_NCP_CMD_NWP_INIT;
+	ret = wifi_ncp_nwp_send(dev, &hdr, NULL, 0, NULL, 0);
+	if (ret != 0) {
+		return ret;
+	}
+	if (k_sem_take(&data->card_ready, WIFI_NCP_CARD_READY_TIMEOUT) != 0) {
+		LOG_WRN("%s: no ready indication from the network processor", dev->name);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(steps); i++) {
+		(void)memset(&hdr, 0, sizeof(hdr));
+		hdr.command_id = steps[i].id;
+		ret = wifi_ncp_nwp_cmd(dev, &hdr, steps[i].req, steps[i].req_len, NULL, 0,
+				       steps[i].resp, steps[i].resp_len);
+		if (ret < 0) {
+			return ret;
+		}
+		if (ret > 0) {
+			LOG_WRN("%s: command 0x%02x failed: 0x%04x", dev->name, steps[i].id, ret);
+			return 0;
+		}
+	}
+
+	if (mac_len < NET_ETH_ADDR_LEN) {
+		LOG_WRN("%s: init returned no MAC address", dev->name);
+	} else {
+		(void)memcpy(data->mac, mac, NET_ETH_ADDR_LEN);
+		LOG_INF("%s: MAC %02x:%02x:%02x:%02x:%02x:%02x", dev->name, data->mac[0],
+			data->mac[1], data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
+	}
+	if (region_len == sizeof(region_code)) {
+		LOG_DBG("%s: region %u", dev->name, region_code);
+	}
+
+	return 0;
+}
+
 /* Open both endpoints and wait for their connection: the device is ready only
  * when the co-processor answers.
  */
@@ -295,15 +579,27 @@ static int wifi_ncp_init(const struct device *dev)
 {
 	const struct wifi_ncp_config *cfg = dev->config;
 	struct wifi_ncp_data *data = dev->data;
+	const struct k_work_queue_config wq_cfg = {
+		.name = dev->name,
+	};
 	int ret;
 
 	data->dev = dev;
 	(void)k_sem_init(&data->connected, 0, 2);
+	(void)k_sem_init(&data->card_ready, 0, 1);
+	k_fifo_init(&data->mgmt_rx_pending);
+	k_work_init(&data->mgmt_rx_work, wifi_ncp_mgmt_rx_work);
+	(void)k_mutex_init(&data->cmd.lock);
+	(void)k_sem_init(&data->cmd.done, 0, 1);
 
 	if (!device_is_ready(cfg->parent)) {
 		LOG_ERR("%s: co-processor not ready", dev->name);
 		return -ENODEV;
 	}
+
+	k_work_queue_init(&data->wq);
+	k_work_queue_start(&data->wq, data->wq_stack, K_KERNEL_STACK_SIZEOF(data->wq_stack),
+			   K_PRIO_PREEMPT(CONFIG_WIFI_SILABS_NCP_WQ_PRIORITY), &wq_cfg);
 
 	ret = wifi_ncp_ep_open(dev, &data->mgmt_ep, WIFI_NCP_MGMT_EP_ID, WIFI_NCP_MGMT_MTU,
 			       &data->mgmt_rx[0].buf, sizeof(data->mgmt_rx[0]),
@@ -329,7 +625,7 @@ static int wifi_ncp_init(const struct device *dev)
 		}
 	}
 
-	return 0;
+	return wifi_ncp_nwp_init(dev);
 }
 
 /* Operations the Zephyr supplicant calls on the driver */
@@ -356,11 +652,15 @@ static const struct net_wifi_mgmt_offload wifi_ncp_api = {
 	K_MEM_SLAB_DEFINE_STATIC(wifi_ncp_data_tx_slab##inst,                                      \
 				 sizeof(struct wifi_ncp_data_tx_slot),                             \
 				 CONFIG_WIFI_SILABS_NCP_DATA_TX_COUNT, SL_CPC_BUF_MIN_ALIGNMENT);  \
+	K_MEM_SLAB_DEFINE_STATIC(wifi_ncp_mgmt_tx_slab##inst,                                      \
+				 sizeof(struct wifi_ncp_mgmt_tx_slot),                             \
+				 CONFIG_WIFI_SILABS_NCP_MGMT_TX_COUNT, SL_CPC_BUF_MIN_ALIGNMENT);  \
 	static struct wifi_ncp_data wifi_ncp_data##inst;                                           \
 	static const struct wifi_ncp_config wifi_ncp_config##inst = {                              \
 		.parent = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                     \
 		.mac = NET_ETH_MAC_DT_INST_CONFIG_INIT(inst),                                      \
 		.data_tx_slab = &wifi_ncp_data_tx_slab##inst,                                      \
+		.mgmt_tx_slab = &wifi_ncp_mgmt_tx_slab##inst,                                      \
 	};                                                                                         \
 	NET_DEVICE_DT_INST_DEFINE(inst, wifi_ncp_init, NULL, &wifi_ncp_data##inst,                 \
 				  &wifi_ncp_config##inst, CONFIG_WIFI_SILABS_NCP_INIT_PRIORITY,    \
