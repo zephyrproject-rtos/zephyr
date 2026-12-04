@@ -876,6 +876,8 @@ static int wm8904_set_property(const struct device *dev, audio_property_t proper
 
 		return wm8904_eq_config(dev, eq->band, eq->gain);
 	}
+	default:
+		break;
 	}
 
 	return -EINVAL;
