@@ -9,3 +9,9 @@ common:
     - native_sim
 tests:
   net.dsa: {}
+  net.dsa.bridge:
+    extra_configs:
+      - CONFIG_NET_ETHERNET_BRIDGE=y
+      - CONFIG_NET_ETHERNET_BRIDGE_ETH_INTERFACE_COUNT=3
+      - CONFIG_NET_ETHERNET_BRIDGE_FDB=y
+      - CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD=y

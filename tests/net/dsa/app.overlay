@@ -12,6 +12,11 @@
 		compatible = "vnd,dsa-conduit";
 	};
 
+	/* An Ethernet controller outside of the switches */
+	other: other {
+		compatible = "vnd,dsa-conduit";
+	};
+
 	phy0: phy-0 {
 		compatible = "ethernet-phy-fixed-link";
 		default-speeds = "100BASE Full-Duplex";

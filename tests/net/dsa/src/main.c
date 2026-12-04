@@ -8,9 +8,12 @@
 #include <zephyr/net/dsa_core.h>
 #include <zephyr/net/dsa_tag.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_bridge.h>
+#include <zephyr/net/ethernet_bridge_fdb.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_pkt.h>
+#include <zephyr/net/virtual.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
@@ -19,6 +22,8 @@
 /* A switch without a tag protocol, and its conduit */
 #define TAGLESS_CONDUIT_NODE DT_NODELABEL(conduit_tagless)
 #define TAGLESS_SWITCH_NODE  DT_PATH(switch_tagless)
+/* An Ethernet controller outside of the switches, for a bridge with a port of both */
+#define OTHER_NODE DT_NODELABEL(other)
 
 /* The ports of the switch in the devicetree */
 #define PORT_USER_FIRST 0
@@ -28,15 +33,19 @@
 #define FRAME_LEN 100U
 #define TAG_LEN   1U
 
+/* Set in the tag of a frame that the switch has not forwarded */
+#define TAG_HOST_ONLY BIT(7)
+
 /*
  * Conduit Ethernet controller, which keeps the last frame it was asked to send and the
- * interface of its packet
+ * interface of its packet, and counts the frames
  */
 
 struct conduit_data {
 	uint8_t frame[NET_ETH_MAX_FRAME_SIZE];
 	size_t frame_len;
 	struct net_if *iface;
+	unsigned int sent;
 };
 
 static void conduit_iface_init(struct net_if *iface)
@@ -62,6 +71,7 @@ static int conduit_send(const struct device *dev, struct net_pkt *pkt)
 
 	data->frame_len = len;
 	data->iface = net_pkt_iface(pkt);
+	data->sent++;
 
 	return 0;
 }
@@ -102,7 +112,15 @@ static struct conduit_data tagless_sent;
 ETH_NET_DEVICE_DT_DEFINE(TAGLESS_CONDUIT_NODE, NULL, NULL, &tagless_sent, NULL,
 			 CONFIG_ETH_INIT_PRIORITY, &conduit_api, NET_ETH_MTU);
 
-/* Tag protocol with the number of the port in one byte at the end of the frame */
+static struct conduit_data other_sent;
+
+ETH_NET_DEVICE_DT_DEFINE(OTHER_NODE, NULL, NULL, &other_sent, NULL, CONFIG_ETH_INIT_PRIORITY,
+			 &conduit_api, NET_ETH_MTU);
+
+/*
+ * Tag protocol with the number of the port in one byte at the end of the frame. The switch
+ * sets TAG_HOST_ONLY in it for a frame that it has not forwarded to its other ports.
+ */
 
 static struct net_pkt *test_tag_xmit(struct net_if *iface, struct net_pkt *pkt)
 {
@@ -131,6 +149,7 @@ static struct net_if *test_tag_recv(struct net_if *iface, struct net_pkt *pkt)
 	struct net_if *iface_user;
 	uint8_t port = 0;
 	bool read = len >= TAG_LEN;
+	bool host_only;
 
 	net_pkt_cursor_init(pkt);
 	net_pkt_set_overwrite(pkt, true);
@@ -143,6 +162,9 @@ static struct net_if *test_tag_recv(struct net_if *iface, struct net_pkt *pkt)
 	net_pkt_set_overwrite(pkt, false);
 	net_pkt_cursor_init(pkt);
 
+	host_only = (port & TAG_HOST_ONLY) != 0;
+	port &= ~TAG_HOST_ONLY;
+
 	if (!read || port >= ARRAY_SIZE(dsa_switch_ctx->iface_user)) {
 		return NULL;
 	}
@@ -150,6 +172,7 @@ static struct net_if *test_tag_recv(struct net_if *iface, struct net_pkt *pkt)
 	iface_user = dsa_switch_ctx->iface_user[port];
 	if (iface_user != NULL) {
 		(void)net_pkt_remove_tail(pkt, TAG_LEN);
+		net_pkt_set_hw_forwarded(pkt, !host_only);
 	}
 
 	return iface_user;
@@ -173,8 +196,73 @@ static int test_switch_setup(const struct dsa_switch_context *dsa_switch_ctx)
 	return 0;
 }
 
+static const struct device *port_dev(uint8_t port);
+
+/* Whether the switch forwards between its ports in a bridge, and the bridge of each port */
+static bool switch_offloads_bridge = true;
+static struct net_if *switch_port_bridge[CONFIG_DSA_PORT_MAX_COUNT];
+
+/* The ports whose interface is up */
+static uint32_t switch_ports_enabled;
+
+/* The state of the ports is kept for the switch with a tag protocol only */
+static bool test_switch_port_is_tracked(const struct device *dev)
+{
+	const struct dsa_port_config *port_config = dev->config;
+
+	return dev == port_dev(port_config->port_idx);
+}
+
+static int test_switch_set_config(const struct device *dev, enum ethernet_config_type type,
+				  const struct ethernet_config *config)
+{
+	const struct dsa_port_config *port_config = dev->config;
+
+	if (type != ETHERNET_CONFIG_TYPE_BRIDGE_PORT || !test_switch_port_is_tracked(dev) ||
+	    (config->bridge != NULL && !switch_offloads_bridge)) {
+		return -ENOTSUP;
+	}
+
+	switch_port_bridge[port_config->port_idx] = config->bridge;
+
+	return 0;
+}
+
+static enum ethernet_hw_caps test_switch_get_capabilities(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+
+	return ETHERNET_HW_BRIDGE_OFFLOAD;
+}
+
+static int test_switch_port_enable(const struct device *dev)
+{
+	const struct dsa_port_config *port_config = dev->config;
+
+	if (test_switch_port_is_tracked(dev)) {
+		switch_ports_enabled |= BIT(port_config->port_idx);
+	}
+
+	return 0;
+}
+
+static int test_switch_port_disable(const struct device *dev)
+{
+	const struct dsa_port_config *port_config = dev->config;
+
+	if (test_switch_port_is_tracked(dev)) {
+		switch_ports_enabled &= ~BIT(port_config->port_idx);
+	}
+
+	return 0;
+}
+
 static const struct dsa_api test_switch_api = {
 	.switch_setup = test_switch_setup,
+	.get_capabilities = test_switch_get_capabilities,
+	.set_config = test_switch_set_config,
+	.port_enable = test_switch_port_enable,
+	.port_disable = test_switch_port_disable,
 };
 
 #define TEST_PORT_INST_INIT(port, n)                                                               \
@@ -295,6 +383,22 @@ ZTEST(net_dsa, test_switch_ports)
 	zassert_is_null(dsa_user_get_iface(conduit, PORT_CPU));
 }
 
+/* The switch follows the interface of a port going down and up */
+ZTEST(net_dsa, test_port_enable)
+{
+	struct net_if *iface = dsa_user_get_iface(conduit_iface(), PORT_USER_FIRST);
+
+	zassert_true((switch_ports_enabled & BIT(PORT_USER_FIRST)) != 0U);
+	zassert_true((switch_ports_enabled & BIT(PORT_USER_LAST)) != 0U);
+
+	zassert_ok(net_if_down(iface));
+	zassert_true((switch_ports_enabled & BIT(PORT_USER_FIRST)) == 0U);
+	zassert_true((switch_ports_enabled & BIT(PORT_USER_LAST)) != 0U);
+
+	zassert_ok(net_if_up(iface));
+	zassert_true((switch_ports_enabled & BIT(PORT_USER_FIRST)) != 0U);
+}
+
 ZTEST(net_dsa, test_port_phy_conn_type)
 {
 	const struct dsa_port_config *user_config = port_dev(PORT_USER_FIRST)->config;
@@ -391,3 +495,228 @@ ZTEST(net_dsa, test_tagless)
 }
 
 ZTEST_SUITE(net_dsa, NULL, NULL, NULL, NULL, NULL);
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+
+/* Long enough for the RX and TX threads to pass a frame through the bridge */
+#define BRIDGE_FORWARD_TIME K_MSEC(100)
+
+/* A station behind the first port of the switch */
+static const uint8_t station[] = {0x02, 0x00, 0x5e, 0x00, 0x53, 0x02};
+
+static struct net_if *bridge;
+
+static void find_bridge(struct net_if *iface, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL) &&
+	    (net_virtual_get_iface_capabilities(iface) & VIRTUAL_INTERFACE_BRIDGE) != 0) {
+		bridge = iface;
+	}
+}
+
+static struct net_if *user_iface(uint8_t port)
+{
+	return dsa_user_get_iface(conduit_iface(), port);
+}
+
+static void check_bridge_ports(struct net_if *expected)
+{
+	zassert_equal(switch_port_bridge[PORT_USER_FIRST], expected);
+	zassert_equal(switch_port_bridge[PORT_USER_LAST], expected);
+}
+
+/* The two user ports are in a bridge that is up, with a switch that takes the bridge */
+static void bridge_before(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	net_if_foreach(find_bridge, NULL);
+	zassert_not_null(bridge);
+
+	switch_offloads_bridge = true;
+
+	zassert_ok(eth_bridge_iface_add(bridge, user_iface(PORT_USER_FIRST)));
+	zassert_ok(eth_bridge_iface_add(bridge, user_iface(PORT_USER_LAST)));
+	zassert_ok(net_if_up(bridge));
+}
+
+static void bridge_after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	(void)net_if_down(bridge);
+	(void)eth_bridge_iface_remove(bridge, user_iface(PORT_USER_FIRST));
+	(void)eth_bridge_iface_remove(bridge, user_iface(PORT_USER_LAST));
+}
+
+/* A frame of the shortest size as an interface receives it, with a tag if it has one */
+static struct net_pkt *bridge_recv_pkt(struct net_if *iface, const uint8_t *dst,
+				       const uint8_t *src, const uint8_t *tag)
+{
+	static uint8_t frame[NET_ETH_MINIMAL_FRAME_SIZE];
+	size_t tag_len = (tag != NULL) ? TAG_LEN : 0;
+	struct net_pkt *pkt;
+
+	fill_frame(frame, sizeof(frame));
+	memcpy(frame, dst, NET_ETH_ADDR_LEN);
+	memcpy(&frame[NET_ETH_ADDR_LEN], src, NET_ETH_ADDR_LEN);
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface, sizeof(frame) + tag_len, NET_AF_UNSPEC, 0,
+					   K_NO_WAIT);
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, frame, sizeof(frame)));
+	zassert_ok(net_pkt_write(pkt, tag, tag_len));
+
+	return pkt;
+}
+
+/*
+ * The station sends a broadcast frame, which the switch passes with the given tag. Returns
+ * the number of frames the bridge sends for it.
+ */
+static unsigned int bridge_forwarded_tag(uint8_t tag)
+{
+	static const uint8_t broadcast[] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+	struct net_pkt *pkt = bridge_recv_pkt(conduit_iface(), broadcast, station, &tag);
+	unsigned int sent = conduit_sent.sent;
+
+	conduit_sent.frame_len = 0;
+	zassert_ok(net_recv_data(conduit_iface(), pkt));
+	k_sleep(BRIDGE_FORWARD_TIME);
+
+	return conduit_sent.sent - sent;
+}
+
+/* The same, for a frame that the switch has forwarded to its other ports */
+static unsigned int bridge_forwarded(void)
+{
+	return bridge_forwarded_tag(PORT_USER_FIRST);
+}
+
+/* The one frame the bridge has sent to the switch is for the given port */
+static void check_sent_to_port(uint8_t port)
+{
+	zassert_equal(conduit_sent.frame_len, NET_ETH_MINIMAL_FRAME_SIZE + TAG_LEN);
+	zassert_equal(conduit_sent.frame[NET_ETH_MINIMAL_FRAME_SIZE], port);
+}
+
+/* The switch has forwarded the frame to its other port in the bridge already */
+ZTEST(net_dsa_bridge, test_hardware_forwarding)
+{
+	check_bridge_ports(bridge);
+	zassert_equal(bridge_forwarded(), 0);
+}
+
+/* The bridge forwards a frame that the switch has passed to the host only */
+ZTEST(net_dsa_bridge, test_frame_not_forwarded_in_hardware)
+{
+	check_bridge_ports(bridge);
+	zassert_equal(bridge_forwarded_tag(PORT_USER_FIRST | TAG_HOST_ONLY), 1);
+	check_sent_to_port(PORT_USER_LAST);
+}
+
+/* A switch that does not take the bridge leaves the forwarding to the software */
+ZTEST(net_dsa_bridge, test_software_forwarding)
+{
+	zassert_ok(net_if_down(bridge));
+	switch_offloads_bridge = false;
+	zassert_ok(net_if_up(bridge));
+
+	check_bridge_ports(NULL);
+	zassert_equal(bridge_forwarded(), 1);
+	check_sent_to_port(PORT_USER_LAST);
+}
+
+/* The switch does not forward for a bridge that is down */
+ZTEST(net_dsa_bridge, test_bridge_down)
+{
+	zassert_ok(net_if_down(bridge));
+	check_bridge_ports(NULL);
+
+	zassert_ok(net_if_up(bridge));
+	check_bridge_ports(bridge);
+}
+
+/* The switch knows nothing of a static FDB entry, so the bridge forwards while it has one */
+ZTEST(net_dsa_bridge, test_static_fdb_entry)
+{
+	static struct net_eth_addr group = {{0x01, 0x00, 0x5e, 0x00, 0x53, 0x05}};
+
+	if (!IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_FDB)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(eth_bridge_fdb_add(&group, user_iface(PORT_USER_LAST)));
+	check_bridge_ports(NULL);
+	zassert_equal(bridge_forwarded(), 1);
+	check_sent_to_port(PORT_USER_LAST);
+
+	zassert_ok(eth_bridge_fdb_del(&group, user_iface(PORT_USER_LAST)));
+	check_bridge_ports(bridge);
+	zassert_equal(bridge_forwarded(), 0);
+}
+
+/*
+ * The station, which has sent a frame before, gets a frame from a port outside of the
+ * switch. Returns the number of frames sent to the switch for it.
+ */
+static unsigned int bridge_forwarded_from_other(void)
+{
+	static const uint8_t sender[] = {0x02, 0x00, 0x5e, 0x00, 0x53, 0x06};
+	struct net_if *other = net_if_lookup_by_dev(DEVICE_DT_GET(OTHER_NODE));
+	struct net_pkt *pkt;
+	unsigned int sent;
+
+	zassert_ok(eth_bridge_iface_add(bridge, other));
+
+	(void)bridge_forwarded();
+
+	pkt = bridge_recv_pkt(other, station, sender, NULL);
+	sent = conduit_sent.sent;
+	zassert_ok(net_recv_data(other, pkt));
+	k_sleep(BRIDGE_FORWARD_TIME);
+	sent = conduit_sent.sent - sent;
+
+	zassert_ok(eth_bridge_iface_remove(bridge, other));
+
+	return sent;
+}
+
+/* The switch learns the stations on its ports, not the bridge: the frame is flooded */
+ZTEST(net_dsa_bridge, test_fdb_entry_of_hardware_port)
+{
+	if (!IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING)) {
+		ztest_test_skip();
+	}
+
+	zassert_equal(bridge_forwarded_from_other(), 2);
+}
+
+/* Without a switch that forwards, the FDB has the port of the station */
+ZTEST(net_dsa_bridge, test_fdb_entry_of_software_port)
+{
+	if (!IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(net_if_down(bridge));
+	switch_offloads_bridge = false;
+	zassert_ok(net_if_up(bridge));
+
+	zassert_equal(bridge_forwarded_from_other(), 1);
+	check_sent_to_port(PORT_USER_FIRST);
+}
+
+/* The switch is told when a port leaves the bridge */
+ZTEST(net_dsa_bridge, test_port_removed)
+{
+	zassert_ok(eth_bridge_iface_remove(bridge, user_iface(PORT_USER_LAST)));
+	zassert_equal(switch_port_bridge[PORT_USER_FIRST], bridge);
+	zassert_is_null(switch_port_bridge[PORT_USER_LAST]);
+}
+
+ZTEST_SUITE(net_dsa_bridge, NULL, NULL, bridge_before, bridge_after, NULL);
+
+#endif /* CONFIG_NET_ETHERNET_BRIDGE */
