@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Nordic Semiconductor ASA
+
+mainmenu "package_helper preamble (include cmake)"
+
+config PACKAGE_HELPER_PREAMBLE_INCLUDE_CMAKE
+	bool "Enabled only from preamble.conf set via include()"
+	help
+	  Must not be set in prj.conf; package helper preamble test symbol.
+
+menu "Zephyr"
+source "Kconfig.zephyr"
+endmenu

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Nordic Semiconductor ASA
+
+mainmenu "package_helper preamble (add_subdirectory ignored)"
+
+config PACKAGE_HELPER_PREAMBLE_ADD_SUBDIR
+	bool "Test config"
+	help
+	  Preamble test symbol for add_subdirectory ignored scenario.
+
+menu "Zephyr"
+source "Kconfig.zephyr"
+endmenu
