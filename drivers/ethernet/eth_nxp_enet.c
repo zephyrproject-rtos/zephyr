@@ -70,14 +70,15 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
 /* Use ENET_FRAME_MAX_VLANFRAMELEN for VLAN frame size
  * Use ENET_FRAME_MAX_FRAMELEN for Ethernet frame size
+ * A conduit of a DSA switch also carries the tag of the switch in each frame
  */
 #if defined(CONFIG_NET_VLAN)
 #if !defined(ENET_FRAME_MAX_VLANFRAMELEN)
 #define ENET_FRAME_MAX_VLANFRAMELEN (ENET_FRAME_MAX_FRAMELEN + 4)
 #endif
-#define ETH_NXP_ENET_MAX_FRAMELEN ENET_FRAME_MAX_VLANFRAMELEN
+#define ETH_NXP_ENET_MAX_FRAMELEN (ENET_FRAME_MAX_VLANFRAMELEN + DSA_TAG_SIZE)
 #else
-#define ETH_NXP_ENET_MAX_FRAMELEN ENET_FRAME_MAX_FRAMELEN
+#define ETH_NXP_ENET_MAX_FRAMELEN (ENET_FRAME_MAX_FRAMELEN + DSA_TAG_SIZE)
 #endif /* CONFIG_NET_VLAN */
 #define ETH_NXP_ENET_BUFFER_SIZE \
 		ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
@@ -1055,9 +1056,11 @@ static int eth_nxp_enet_init(const struct device *dev)
 		enet_config.macSpecialConfig |= kENET_ControlPromiscuousEnable;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_VLAN)) {
-		enet_config.macSpecialConfig |= kENET_ControlVLANTagEnable;
-	}
+	/*
+	 * The length of a VLAN tag is part of this one. kENET_ControlVLANTagEnable is not
+	 * set, as all it does is replace this length by the one of a frame with a VLAN tag.
+	 */
+	enet_config.rxMaxFrameLen = ETH_NXP_ENET_MAX_FRAMELEN;
 
 	if (IS_ENABLED(CONFIG_ETH_NXP_ENET_HW_ACCELERATION)) {
 		enet_config.txAccelerConfig |=
