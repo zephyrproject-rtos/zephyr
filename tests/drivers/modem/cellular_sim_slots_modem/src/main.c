@@ -13,6 +13,8 @@
  *
  *   - a SIMCom A76xx with two SIM interfaces, which it selects with
  *     AT*SELECTSIMSLOT and keeps across power cycles, as in non-volatile memory.
+ *     The SIM of the selected interface is initialized some time after the
+ *     selection;
  *     No APN is configured, so the driver parks in WAIT_FOR_APN until a test
  *     sets one;
  *   - a Quectel BG95 whose single SIM interface is switched between two SIM
@@ -73,14 +75,18 @@ static atomic_t emu_dials;
 /* SIM switch GPIO level when the SIM interface was deactivated and activated */
 static atomic_t emu_mux_at_deactivate;
 static atomic_t emu_mux_at_activate;
+#endif
 
-/* As on a BG95: once reactivated, the SIM is ready some time after AT+CFUN=4 answers,
- * which +CPIN: READY reports, and AT+CPIN?, AT+CIMI and AT+QCCID answer ERROR until
- * then. A SIM that was not deactivated stays ready, without a new +CPIN: READY.
+/* As on a BG95 once its SIM interface is activated again, and on an A76xx once it selects
+ * another SIM interface: the SIM is ready some time later, which +CPIN: READY reports, and
+ * the SIM queries answer +CME ERROR until then. A SIM that was not deactivated stays ready,
+ * without a new +CPIN: READY.
  */
 static atomic_t emu_sim_not_ready;
 static struct k_work_delayable emu_cpin_work;
-#endif
+
+/* No SIM in the selected slot: the SIM queries answer +CME ERROR: 10 */
+static atomic_t emu_no_sim;
 
 /* Commands received in CMUX mode, one per line */
 static char emu_log[2048];
@@ -209,10 +215,18 @@ static void dce_send(struct modem_pipe *pipe, const char *resp)
 	modem_pipe_transmit(pipe, (const uint8_t *)resp, strlen(resp));
 }
 
+static bool is_sim_query(const char *line)
+{
+	return (strcmp(line, "AT+CPIN?") == 0) || (strcmp(line, "AT+CIMI") == 0) ||
+	       (strcmp(line, "AT+QCCID") == 0) || (strcmp(line, "AT+CICCID") == 0);
+}
+
 /* Answer the identity queries, the same on the raw UART and in CMUX mode */
 static bool identity_respond(const char *line, char *resp, size_t size)
 {
-	if (strcmp(line, "AT+CGSN") == 0) {
+	if (atomic_get(&emu_no_sim) && is_sim_query(line)) {
+		snprintf(resp, size, "+CME ERROR: 10\r\n");
+	} else if (strcmp(line, "AT+CGSN") == 0) {
 		snprintf(resp, size, "359123456789012\r\nOK\r\n");
 	} else if (strcmp(line, "AT+CGMM") == 0) {
 		snprintf(resp, size, "MODEM\r\nOK\r\n");
@@ -220,6 +234,8 @@ static bool identity_respond(const char *line, char *resp, size_t size)
 		snprintf(resp, size, "72400000000000%d\r\nOK\r\n", emu_current_slot());
 	} else if (strcmp(line, "AT+QCCID") == 0) {
 		snprintf(resp, size, "+QCCID: 895500000000000000%d\r\nOK\r\n", emu_current_slot());
+	} else if (strcmp(line, "AT+CICCID") == 0) {
+		snprintf(resp, size, "+ICCID: 895500000000000000%d\r\nOK\r\n", emu_current_slot());
 	} else {
 		return false;
 	}
@@ -255,15 +271,11 @@ static void dlci1_respond(const char *line)
 		return;
 	}
 
-#if SIM_BY_MUX
-	if (atomic_get(&emu_sim_not_ready) &&
-	    ((strcmp(line, "AT+CPIN?") == 0) || (strcmp(line, "AT+CIMI") == 0) ||
-	     (strcmp(line, "AT+QCCID") == 0))) {
+	if (!atomic_get(&emu_no_sim) && atomic_get(&emu_sim_not_ready) && is_sim_query(line)) {
 		/* SIM busy */
 		dce_send(dce_dlci1_pipe, "+CME ERROR: 14\r\n");
 		return;
 	}
-#endif
 
 	if (strcmp(line, QUERY_CMD) == 0) {
 		atomic_inc(&emu_queries);
@@ -274,17 +286,19 @@ static void dlci1_respond(const char *line)
 		atomic_inc(&emu_writes);
 		strncpy(emu_last_write, line, sizeof(emu_last_write) - 1);
 		atomic_set(&emu_slot, atoi(line + strlen(SELECT_CMD)));
-		dce_send(dce_dlci1_pipe, "OK\r\n");
+		atomic_set(&emu_sim_not_ready, 1);
+		dce_send(dce_dlci1_pipe, "OK\r\n\r\n+CPIN: SIM REMOVED\r\n");
+		k_work_schedule(&emu_cpin_work, K_MSEC(300));
 	} else if (strncmp(line, "AT+CGDCONT", 10) == 0) {
 		strncpy(emu_last_apn, line, sizeof(emu_last_apn) - 1);
 		dce_send(dce_dlci1_pipe, "OK\r\n");
+	} else if (identity_respond(line, resp, sizeof(resp))) {
+		dce_send(dce_dlci1_pipe, resp);
 	} else if (strcmp(line, "AT+CPIN?") == 0) {
 		dce_send(dce_dlci1_pipe, "+CPIN: READY\r\nOK\r\n");
 	} else if (strcmp(line, "AT+CEREG?") == 0) {
 		/* Registered on the home network */
 		dce_send(dce_dlci1_pipe, "+CEREG: 1,1\r\nOK\r\n");
-	} else if (identity_respond(line, resp, sizeof(resp))) {
-		dce_send(dce_dlci1_pipe, resp);
 	} else {
 #if SIM_BY_MUX
 		if (strcmp(line, DEACTIVATE_CMD) == 0) {
@@ -299,7 +313,6 @@ static void dlci1_respond(const char *line)
 	}
 }
 
-#if SIM_BY_MUX
 static void emu_cpin_handler(struct k_work *work)
 {
 	ARG_UNUSED(work);
@@ -307,7 +320,6 @@ static void emu_cpin_handler(struct k_work *work)
 	atomic_set(&emu_sim_not_ready, 0);
 	dce_send(dce_dlci1_pipe, "+CPIN: READY\r\n");
 }
-#endif
 
 /* Answer the dial and shutdown scripts on DLCI2 */
 static void dlci2_respond(const char *line)
@@ -564,12 +576,33 @@ static void assert_in_order(const char *first, const char *second)
 	zassert_true(pos_first < pos_second, "%s received after %s", first, second);
 }
 
+/* Check the ICCID and IMSI the driver has, of the SIM in a slot, or none for -1 */
+static void assert_sim_identity(int slot)
+{
+	char info[MODEM_CELLULAR_DATA_IMSI_LEN];
+	char expected[MODEM_CELLULAR_DATA_IMSI_LEN] = "";
+
+	if (slot >= 0) {
+		snprintf(expected, sizeof(expected), "895500000000000000%d", slot);
+	}
+
+	zassert_ok(
+		cellular_get_modem_info(modem, CELLULAR_MODEM_INFO_SIM_ICCID, info, sizeof(info)));
+	zassert_str_equal(info, expected, "ICCID not the one of SIM slot %d", slot);
+
+	if (slot >= 0) {
+		snprintf(expected, sizeof(expected), "72400000000000%d", slot);
+	}
+
+	zassert_ok(
+		cellular_get_modem_info(modem, CELLULAR_MODEM_INFO_SIM_IMSI, info, sizeof(info)));
+	zassert_str_equal(info, expected, "IMSI not the one of SIM slot %d", slot);
+}
+
 static void *test_setup(void)
 {
 	k_mutex_init(&pump_lock);
-#if SIM_BY_MUX
 	k_work_init_delayable(&emu_cpin_work, emu_cpin_handler);
-#endif
 
 	zassert_true(device_is_ready(modem), "Modem not ready");
 	zassert_true(device_is_ready(modem_uart), "Emulated UART not ready");
@@ -587,6 +620,7 @@ static void test_before(void *fixture)
 	ARG_UNUSED(fixture);
 
 	emu_fail_prefix[0] = '\0';
+	atomic_set(&emu_no_sim, 0);
 	emu_log_reset();
 }
 
@@ -618,6 +652,9 @@ ZTEST(cellular_sim_slots_modem, test_01_boot_selects_default_slot)
 	zassert_str_equal(emu_last_write, "AT*SELECTSIMSLOT=1,0", "Unexpected select command");
 	zassert_equal(atomic_get(&emu_slot), 1, "Modem not on the default-sim slot");
 	zassert_equal(active_sim_slot(), 1, "default-sim slot not active");
+
+	/* The init script read the identity of the SIM in slot 0, before the selection */
+	assert_sim_identity(1);
 }
 
 ZTEST(cellular_sim_slots_modem, test_02_selected_slot_not_written_again)
@@ -631,6 +668,10 @@ ZTEST(cellular_sim_slots_modem, test_02_selected_slot_not_written_again)
 	zassert_true(atomic_get(&emu_queries) > queries, "Selected SIM interface not queried");
 	zassert_equal(atomic_get(&emu_writes), writes, "Slot the modem had selected written");
 	zassert_equal(active_sim_slot(), 1, "Active SIM slot changed");
+
+	/* Read by the init script alone */
+	zassert_equal(emu_log_pos("AT+CICCID"), -1, "SIM identity read again");
+	assert_sim_identity(1);
 }
 
 ZTEST(cellular_sim_slots_modem, test_03_switch_while_running)
@@ -641,8 +682,11 @@ ZTEST(cellular_sim_slots_modem, test_03_switch_while_running)
 
 	assert_in_order(DETACH_CMD, DEACTIVATE_CMD);
 	assert_in_order(DEACTIVATE_CMD, "AT*SELECTSIMSLOT=0,0");
+	assert_in_order("AT*SELECTSIMSLOT=0,0", "AT+CICCID");
+	zassert_true(emu_log_count("AT+CPIN?") > 1, "SIM not polled until ready");
 	zassert_equal(atomic_get(&emu_slot), 0, "Modem not on SIM slot 0");
 	zassert_equal(active_sim_slot(), 0, "SIM slot 0 not active");
+	assert_sim_identity(0);
 	zassert_equal(atomic_get(&emu_cmux_connects), connects, "Modem restarted for the switch");
 }
 
@@ -661,6 +705,8 @@ ZTEST(cellular_sim_slots_modem, test_04_select_applied_on_power_up)
 	zassert_equal(atomic_get(&emu_writes), writes + 1, "SIM slot not selected on power-up");
 	zassert_str_equal(emu_last_write, "AT*SELECTSIMSLOT=1,0", "Unexpected select command");
 	zassert_equal(atomic_get(&emu_slot), 1, "Modem not on SIM slot 1");
+	assert_in_order("AT*SELECTSIMSLOT=1,0", "AT+CICCID");
+	assert_sim_identity(1);
 }
 
 ZTEST(cellular_sim_slots_modem, test_05_failed_select_keeps_modem_slot)
@@ -674,6 +720,9 @@ ZTEST(cellular_sim_slots_modem, test_05_failed_select_keeps_modem_slot)
 	zassert_true(emu_log_pos("AT*SELECTSIMSLOT=0,0") >= 0, "SIM slot selection not tried");
 	zassert_equal(atomic_get(&emu_slot), 1, "Modem changed SIM interface");
 	zassert_equal(active_sim_slot(), 1, "Active SIM slot not the one the modem kept");
+
+	/* The identity the init script read is the one of the SIM the modem kept */
+	assert_sim_identity(1);
 }
 
 ZTEST(cellular_sim_slots_modem, test_06_failed_query_selects_anyway)
@@ -687,6 +736,7 @@ ZTEST(cellular_sim_slots_modem, test_06_failed_query_selects_anyway)
 	zassert_true(emu_log_pos("AT*SELECTSIMSLOT=0,0") >= 0, "SIM slot not selected");
 	zassert_equal(atomic_get(&emu_slot), 0, "Modem not on SIM slot 0");
 	zassert_equal(active_sim_slot(), 0, "SIM slot 0 not active");
+	assert_sim_identity(0);
 }
 
 ZTEST(cellular_sim_slots_modem, test_07_invalid_query_response_ignored)
@@ -750,6 +800,8 @@ ZTEST(cellular_sim_slots_modem, test_09_failed_deactivate_keeps_slot)
 	zassert_equal(emu_log_pos("AT*SELECTSIMSLOT=0,0"), -1, "SIM slot selected anyway");
 	zassert_equal(atomic_get(&emu_slot), 1, "Modem changed SIM interface");
 	zassert_equal(active_sim_slot(), 1, "Active SIM slot not kept");
+	assert_in_order(DEACTIVATE_CMD, "AT+CICCID");
+	assert_sim_identity(1);
 	zassert_equal(atomic_get(&emu_dials), dials + 1, "Data call not dialed again");
 }
 
@@ -762,12 +814,14 @@ ZTEST(cellular_sim_slots_modem, test_10_refused_select_keeps_previous_slot)
 	zassert_true(emu_log_pos("AT*SELECTSIMSLOT=0,0") >= 0, "SIM slot selection not tried");
 	zassert_equal(atomic_get(&emu_slot), 1, "Modem changed SIM interface");
 	zassert_equal(active_sim_slot(), 1, "Active SIM slot not the previous one");
+	assert_sim_identity(1);
 
 	/* The slot can be requested again */
 	emu_fail_prefix[0] = '\0';
 	switch_while_running(0, MODEM_CELLULAR_STATE_REGISTERED);
 	zassert_equal(atomic_get(&emu_slot), 0, "Modem not on SIM slot 0");
 	zassert_equal(active_sim_slot(), 0, "SIM slot 0 not active");
+	assert_sim_identity(0);
 }
 
 ZTEST(cellular_sim_slots_modem, test_11_request_dropped_with_full_event_queue)
@@ -800,22 +854,27 @@ ZTEST(cellular_sim_slots_modem, test_11_request_dropped_with_full_event_queue)
 	zassert_equal(atomic_get(&emu_slot), kept->index, "Modem not on the requested slot");
 }
 
+ZTEST(cellular_sim_slots_modem, test_12_power_up_without_sim)
+{
+	atomic_val_t connects = atomic_get(&emu_cmux_connects);
+
+	zassert_ok(pm_device_action_run(modem, PM_DEVICE_ACTION_SUSPEND), "Suspend failed");
+	emulator_rewind();
+
+	/* The SIM queries of the init script fail: the power-up goes on without the identity */
+	atomic_set(&emu_no_sim, 1);
+	zassert_ok(pm_device_action_run(modem, PM_DEVICE_ACTION_RESUME), "Resume failed");
+	wait_for_state(MODEM_CELLULAR_STATE_REGISTERED);
+
+	zassert_equal(atomic_get(&emu_cmux_connects), connects + 1, "Init script failed");
+	assert_sim_identity(-1);
+}
+
 #else /* SIM_BY_MUX */
 
 /* ------------------------------------------------------------------------- */
 /* Quectel BG95: SIM slots behind a gpio-mux                                 */
 /* ------------------------------------------------------------------------- */
-
-static void assert_iccid(int slot)
-{
-	char iccid[MODEM_CELLULAR_DATA_ICCID_LEN];
-	char expected[MODEM_CELLULAR_DATA_ICCID_LEN];
-
-	snprintf(expected, sizeof(expected), "895500000000000000%d", slot);
-	zassert_ok(cellular_get_modem_info(modem, CELLULAR_MODEM_INFO_SIM_ICCID, iccid,
-					   sizeof(iccid)));
-	zassert_str_equal(iccid, expected, "ICCID not read from SIM slot %d", slot);
-}
 
 ZTEST(cellular_sim_slots_modem, test_01_boot_on_default_slot)
 {
@@ -823,7 +882,7 @@ ZTEST(cellular_sim_slots_modem, test_01_boot_on_default_slot)
 
 	zassert_equal(emu_current_slot(), 1, "SIM switch not routed to the default-sim slot");
 	zassert_equal(active_sim_slot(), 1, "default-sim slot not active");
-	assert_iccid(1);
+	assert_sim_identity(1);
 }
 
 ZTEST(cellular_sim_slots_modem, test_02_switch_with_data_call)
@@ -847,7 +906,7 @@ ZTEST(cellular_sim_slots_modem, test_02_switch_with_data_call)
 	zassert_equal(atomic_get(&emu_mux_at_activate), 0,
 		      "SIM switch not moved before the SIM interface was activated");
 	zassert_equal(active_sim_slot(), 0, "SIM slot 0 not active");
-	assert_iccid(0);
+	assert_sim_identity(0);
 	zassert_equal(atomic_get(&emu_dials), dials + 1, "Data call not dialed again");
 	zassert_equal(atomic_get(&emu_cmux_connects), connects, "Modem restarted for the switch");
 }
@@ -876,7 +935,7 @@ ZTEST(cellular_sim_slots_modem, test_04_failed_deactivate_keeps_slot)
 
 	/* The SIM stayed ready, without a new +CPIN: READY: its identity is read again */
 	assert_in_order(ACTIVATE_CMD, "AT+QCCID");
-	assert_iccid(1);
+	assert_sim_identity(1);
 	zassert_equal(atomic_get(&emu_dials), dials + 1, "Data call not dialed again");
 }
 
