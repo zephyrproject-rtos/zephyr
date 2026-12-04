@@ -236,12 +236,28 @@ static int dsa_port_start(const struct device *dev, struct net_if *iface)
 
 	dsa_port_inherit_mac(dsa_switch_ctx, iface);
 
-	return 0;
+	if (dsa_switch_ctx->dapi->port_enable == NULL) {
+		return 0;
+	}
+
+	return dsa_switch_ctx->dapi->port_enable(dev);
+}
+
+static int dsa_port_stop(const struct device *dev, struct net_if *iface __unused)
+{
+	struct dsa_switch_context *dsa_switch_ctx = dev->data;
+
+	if (dsa_switch_ctx->dapi->port_disable == NULL) {
+		return 0;
+	}
+
+	return dsa_switch_ctx->dapi->port_disable(dev);
 }
 
 DEVICE_API(ethernet, dsa_eth_api) = {
 	.iface_api.init = dsa_port_iface_init,
 	.start = dsa_port_start,
+	.stop = dsa_port_stop,
 	.get_phy = dsa_port_get_phy,
 	.send = dsa_xmit,
 #ifdef CONFIG_NET_L2_PTP_TIMESTAMPING

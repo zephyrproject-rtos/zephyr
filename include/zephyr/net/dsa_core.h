@@ -143,6 +143,12 @@ struct dsa_api {
 	int (*get_config)(const struct device *dev,
 			  enum ethernet_config_type type,
 			  struct ethernet_config *config);
+
+	/** The interface of the port is brought up (optional) */
+	int (*port_enable)(const struct device *dev);
+
+	/** The interface of the port is brought down (optional) */
+	int (*port_disable)(const struct device *dev);
 };
 
 /** PHY connection type of a port that has no ``phy-connection-type`` property */
