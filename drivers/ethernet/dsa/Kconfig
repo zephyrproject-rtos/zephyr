@@ -40,4 +40,14 @@ config DSA_TAG_PROTOCOL_NETC
 	help
 	  NXP NETC tag protocol. Selected by the driver of a switch that uses it.
 
+config DSA_TAG_PROTOCOL_KSZ9477
+	bool "Tag protocol - KSZ9477"
+	help
+	  Tail tag protocol of the Microchip KSZ9477 switch family, which
+	  the KSZ9477, KSZ9897, KSZ9567 and KSZ8567 use. The driver of a
+	  switch that uses it selects it.
+
+configdefault DSA_TAG_SIZE
+	default 2 if DSA_TAG_PROTOCOL_KSZ9477
+
 endif # DSA_DRIVERS
