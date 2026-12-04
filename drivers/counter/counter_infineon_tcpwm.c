@@ -133,7 +133,7 @@ static void counter_isr_handler(const struct device *dev)
 
 		/* Call User callback for Alarm */
 		data->alarm_cfg.callback(
-			dev, 1, Cy_TCPWM_Counter_GetCounter(config->reg_base, config->index),
+			dev, 0, Cy_TCPWM_Counter_GetCounter(config->reg_base, config->index),
 			data->alarm_cfg.user_data);
 		data->alarm_irq_flag = false;
 	}
@@ -413,7 +413,8 @@ static int ifx_tcpwm_counter_set_alarm(const struct device *dev, uint8_t chan_id
 	 * condition would need to include comparing diff against 0.
 	 */
 	uint32_t curr = Cy_TCPWM_Counter_GetCounter(config->reg_base, config->index);
-	uint32_t diff = counter_ticks_sub((compare_value - 1), curr, top_val);
+	uint32_t prev = counter_ticks_sub(compare_value, 1U, top_val);
+	uint32_t diff = counter_ticks_sub(prev, curr, top_val);
 
 	if ((absolute && (compare_value < curr)) || (diff > max_rel_val)) {
 
