@@ -24,6 +24,7 @@
 		sw0 = &user_button;
 		rtc = &counter_rtc;
 		die-temp0 = &tempsense;
+		watchdog0 = &swt_0;
 	};
 
 	chosen {
@@ -122,6 +123,10 @@
 
 &core0 {
 	clock-frequency = <DT_FREQ_M(160)>;
+};
+
+&edma {
+	status = "okay";
 };
 
 &gpiob_h {
@@ -281,4 +286,12 @@
 		reset-assert-us = <25000>;
 		reset-deassert-us = <25000>;
 	};
+};
+
+&pit_0 {
+	status = "okay";
+};
+
+&swt_0 {
+	status = "okay";
 };

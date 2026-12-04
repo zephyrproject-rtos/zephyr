@@ -17,10 +17,12 @@ supported:
   - can
   - counter
   - crc
+  - dma
   - gpio
   - hwinfo
   - netif:eth
   - ptp_clock
   - rtc
+  - watchdog
   - wuc
 vendor: nxp
