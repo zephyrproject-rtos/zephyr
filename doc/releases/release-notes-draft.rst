@@ -209,6 +209,12 @@ Libraries / Subsystems
     its public address with the Binding transaction, the blocking socket client
     or the ``net stun`` shell commands.
 
+  * QUIC: an application can reset the sending part of a stream with an application error
+    code, and read the code the peer reset a stream with, through the
+    :c:enumerator:`ZSOCK_QUIC_SO_STREAM_RESET` and
+    :c:enumerator:`ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE` socket options. An application
+    protocol such as HTTP/3 ends a request or a response this way.
+
   * OCPP: the charge point can authenticate to the central system with HTTP Basic
     authentication (:kconfig:option:`CONFIG_OCPP_BASIC_AUTH`), with the credentials set in the
     new :c:struct:`ocpp_basic_auth` member of :c:struct:`ocpp_cs_info`. This is the charge

@@ -400,6 +400,8 @@ ZTESTABLE_STATIC int quic_send_packet(struct quic_endpoint *ep,
 static int quic_send_streams_blocked(struct quic_endpoint *ep, bool bidi, uint64_t limit);
 static int quic_send_reset_stream(struct quic_endpoint *ep, uint64_t stream_id,
 				  uint64_t error_code, uint64_t final_size);
+static bool quic_stream_reset_sending(struct quic_endpoint *ep, struct quic_stream *stream,
+				      uint64_t *error_code, uint64_t *final_size);
 static int quic_send_stop_sending(struct quic_endpoint *ep,
 				  uint64_t stream_id,
 				  uint64_t error_code);
@@ -6559,6 +6561,8 @@ static struct quic_stream *quic_stream_init(struct quic_stream *stream)
 	stream->tx_reset = false;
 	stream->tx_final_size = 0;
 	stream->tx_reset_error_code = 0;
+	stream->peer_reset_error_code = 0;
+	atomic_clear(&stream->peer_reset_received);
 
 	return stream;
 }
