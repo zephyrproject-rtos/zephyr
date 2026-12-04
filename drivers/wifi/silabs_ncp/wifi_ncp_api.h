@@ -30,21 +30,24 @@
  * indication of the processor.
  */
 #define WIFI_NCP_FRAMES(X)                                                                     \
-	X(CMD_SEND_MAC_FRAME,  0x00, WIFI_NCP_DIR_TX)                                          \
-	X(IND_CARD_READY,      0x00, WIFI_NCP_DIR_RX)                                          \
-	X(IND_TX_STATUS,       0x04, WIFI_NCP_DIR_RX)                                          \
-	X(CMD_NWP_INIT,        0x0D, WIFI_NCP_DIR_TX)                                          \
-	X(CMD_BOOT_CONFIG,     0x10, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_BAND,            0x11, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_INIT,            0x12, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_SCAN,            0x13, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_JOIN,            0x14, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_DISCONNECT,      0x19, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_SET_REGION,      0x1D, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_SET_KEYS,        0x30, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(CMD_LOAD_IE_INFO,    0x31, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                        \
-	X(IND_ON_AIR_MGMT_PKT, 0xAA, WIFI_NCP_DIR_RX)                                          \
-	X(CMD_FEATURE_FRAME,   0xC8, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)
+	X(CMD_SEND_MAC_FRAME,      0x00, WIFI_NCP_DIR_TX)                                      \
+	X(IND_CARD_READY,          0x00, WIFI_NCP_DIR_RX)                                      \
+	X(IND_ON_AIR_MGMT,         0x02, WIFI_NCP_DIR_RX)                                      \
+	X(IND_TX_STATUS,           0x04, WIFI_NCP_DIR_RX)                                      \
+	X(CMD_NWP_INIT,            0x0D, WIFI_NCP_DIR_TX)                                      \
+	X(CMD_BOOT_CONFIG,         0x10, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_BAND,                0x11, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_INIT,                0x12, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SCAN,                0x13, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_JOIN,                0x14, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_DISCONNECT,          0x19, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SET_REGION,          0x1D, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SET_KEYS,            0x30, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_LOAD_IE_INFO,        0x31, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(IND_ON_AIR_MGMT_PKT,     0xAA, WIFI_NCP_DIR_RX)                                      \
+	X(CMD_FEATURE_FRAME,       0xC8, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SAE_CONFIRM_SUCCESS, 0xCA, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SAE_COMMIT_STATUS,   0xCB, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)
 
 enum wifi_ncp_frame {
 #define WIFI_NCP_FRAME_ENUM(name, id, dirs) WIFI_NCP_##name = id,
@@ -150,6 +153,10 @@ enum wifi_ncp_security {
 	WIFI_NCP_SEC_WPA3_ENTERPRISE = 9,
 	WIFI_NCP_SEC_WPA3_TRANSITION_ENTERPRISE = 10,
 };
+
+/* join_feature_bitmap */
+#define WIFI_NCP_JOIN_MFP_CAPABLE BIT(5)
+#define WIFI_NCP_JOIN_MFP_REQUIRED (BIT(5) | BIT(6))
 
 #define WIFI_NCP_PSK_LEN 64
 #define WIFI_NCP_LISTEN_INTERVAL_MULTIPLIER_DEFAULT 1
@@ -267,5 +274,11 @@ struct wifi_ncp_disconnect_req {
 	uint8_t host_initiated;
 	uint8_t supp_initiated_in_wps;
 } __packed;
+
+/* Statuses of the join confirmation */
+#define WIFI_NCP_STATUS_JOIN_SAE_TRIGGER 0x68
+
+/* Payload of the SAE commit status, one byte */
+#define WIFI_NCP_SAE_COMMIT_TRUE 1
 
 #endif /* ZEPHYR_DRIVERS_WIFI_SILABS_NCP_WIFI_NCP_API_H_ */

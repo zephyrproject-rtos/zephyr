@@ -63,7 +63,7 @@ void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hd
 
 	(void)k_mutex_lock(&sta->lock, K_FOREVER);
 	state = sta->state;
-	if (state == WIFI_NCP_STA_JOINING) {
+	if (state == WIFI_NCP_STA_JOINING && status != WIFI_NCP_STATUS_JOIN_SAE_TRIGGER) {
 		sta->state = (status == 0) ? WIFI_NCP_STA_ASSOCIATED : WIFI_NCP_STA_IDLE;
 	}
 	(void)k_mutex_unlock(&sta->lock);
@@ -75,6 +75,22 @@ void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hd
 	(void)memset(&event, 0, sizeof(event));
 	if (state != WIFI_NCP_STA_JOINING) {
 		LOG_WRN("%s: unexpected join status 0x%04x", dev->name, status);
+	} else if (status == WIFI_NCP_STATUS_JOIN_SAE_TRIGGER) {
+		/* The co-processor waits for the supplicant to authenticate;
+		 * the join goes on once WIFI_NCP_CMD_SAE_CONFIRM_SUCCESS is
+		 * sent and is confirmed later.
+		 */
+		LOG_INF("%s: SAE authentication requested", dev->name);
+		if (data->supp.cb.ext_auth_req == NULL) {
+			LOG_ERR("%s: the supplicant cannot authenticate", dev->name);
+			return;
+		}
+		event.external_auth.action = EXT_AUTH_START;
+		event.external_auth.bssid = sta->bssid;
+		event.external_auth.ssid = sta->ssid;
+		event.external_auth.ssid_len = sta->ssid_len;
+		event.external_auth.key_mgmt_suite = RSN_AUTH_KEY_MGMT_SAE;
+		data->supp.cb.ext_auth_req(data->supp.if_ctx, &event);
 	} else if (status == 0) {
 		LOG_INF("%s: associated", dev->name);
 		event.assoc_info.addr = sta->bssid;
@@ -110,6 +126,21 @@ void wifi_ncp_set_keys_failed(const struct device *dev, const struct wifi_ncp_nw
 
 	LOG_ERR("%s: set key failed: 0x%04x", dev->name,
 		wifi_ncp_nwp_status(hdr));
+}
+
+/* Authentication frame of the SAE exchange, for the supplicant */
+void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		      const uint8_t *frame, size_t len)
+{
+	struct wifi_ncp_data *data = dev->data;
+	enum wifi_frequency_bands band = wifi_utils_chan_to_band(data->sta.channel);
+
+	ARG_UNUSED(hdr);
+
+	if (data->supp.if_ctx != NULL && data->supp.cb.mgmt_rx != NULL) {
+		data->supp.cb.mgmt_rx(data->supp.if_ctx, (char *)frame, len,
+				      wifi_utils_chan_to_freq(band, data->sta.channel), 0);
+	}
 }
 
 /* Describe the selected BSS to the co-processor, from the beacon kept during
@@ -172,6 +203,9 @@ static void wifi_ncp_join_ap_info(struct wifi_ncp_join_ap_info *info,
 
 static uint8_t wifi_ncp_security_type(unsigned int key_mgmt)
 {
+	if ((key_mgmt & WPA_KEY_MGMT_SAE) != 0) {
+		return WIFI_NCP_SEC_WPA3;
+	}
 	if ((key_mgmt & (WPA_KEY_MGMT_PSK | WPA_KEY_MGMT_PSK_SHA256)) != 0) {
 		return WIFI_NCP_SEC_WPA2;
 	}
@@ -233,6 +267,16 @@ int wifi_ncp_sta_associate(void *if_priv, struct wpa_driver_associate_params *pa
 	(void)memcpy(load.ie, params->wpa_ie, load.ie_len);
 
 	join.security_type = wifi_ncp_security_type(params->key_mgmt_suite);
+	/* Management frame protection, as the host SDK asks for it on WPA3.
+	 * WPA2 is left as it is until it is validated with the bitmap.
+	 */
+	if ((params->key_mgmt_suite & WPA_KEY_MGMT_SAE) != 0) {
+		if (params->mgmt_frame_protection == MGMT_FRAME_PROTECTION_REQUIRED) {
+			join.join_feature_bitmap |= WIFI_NCP_JOIN_MFP_REQUIRED;
+		} else if (params->mgmt_frame_protection == MGMT_FRAME_PROTECTION_OPTIONAL) {
+			join.join_feature_bitmap |= WIFI_NCP_JOIN_MFP_CAPABLE;
+		}
+	}
 	join.power_level = WIFI_NCP_TX_POWER_MAX;
 	(void)memcpy(join.ssid, params->ssid, params->ssid_len);
 	join.ssid_len = params->ssid_len;
@@ -450,6 +494,98 @@ int wifi_ncp_sta_get_conn_info(void *if_priv, struct wpa_conn_info *info)
 
 	(void)memset(info, 0, sizeof(*info));
 	info->beacon_interval = data->sta.beacon_int;
+
+	return 0;
+}
+
+/* Authentication frames built by the supplicant for the SAE exchange. The
+ * co-processor is told before the commit is sent, and the confirmation of the
+ * transmission is reported as an acknowledgment. The descriptors are filled
+ * as in the captures of the host SDK.
+ */
+int wifi_ncp_sta_send_mlme(void *if_priv, const u8 *data_buf, size_t data_len, int noack,
+			   unsigned int freq, int no_cck, int offchanok, unsigned int wait_time,
+			   int cookie)
+{
+	const struct device *dev = if_priv;
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_nwp_hdr tx_hdr = {
+		.command_id = WIFI_NCP_CMD_SEND_MAC_FRAME,
+		.mgmt_hdr_len = IEEE80211_HDRLEN,
+		.frame_info = 1,
+	};
+	struct wifi_ncp_nwp_hdr commit_hdr = {
+		.command_id = WIFI_NCP_CMD_SAE_COMMIT_STATUS,
+		.frame_info = 1,
+	};
+	const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)data_buf;
+	uint8_t commit = WIFI_NCP_SAE_COMMIT_TRUE;
+	uint16_t fc;
+	int ret;
+
+	ARG_UNUSED(noack);
+	ARG_UNUSED(freq);
+	ARG_UNUSED(no_cck);
+	ARG_UNUSED(offchanok);
+	ARG_UNUSED(wait_time);
+	ARG_UNUSED(cookie);
+
+	if (data_len < IEEE80211_HDRLEN + sizeof(mgmt->u.auth)) {
+		return -EINVAL;
+	}
+	fc = sys_le16_to_cpu(mgmt->frame_control);
+	if (WLAN_FC_GET_TYPE(fc) != WLAN_FC_TYPE_MGMT ||
+	    WLAN_FC_GET_STYPE(fc) != WLAN_FC_STYPE_AUTH) {
+		LOG_WRN("%s: only authentication frames can be sent", dev->name);
+		return -ENOTSUP;
+	}
+
+	if (sys_le16_to_cpu(mgmt->u.auth.auth_transaction) == 1) {
+		ret = wifi_ncp_nwp_send(dev, &commit_hdr, &commit, sizeof(commit), NULL, 0);
+		if (ret != 0) {
+			LOG_ERR("%s: SAE commit status failed: %d", dev->name, ret);
+			return -EIO;
+		}
+	}
+
+	ret = wifi_ncp_nwp_send(dev, &tx_hdr, data_buf, data_len, NULL, 0);
+	if (ret != 0) {
+		LOG_ERR("%s: authentication frame transmission failed: %d", dev->name, ret);
+		return -EIO;
+	}
+
+	if (data->supp.if_ctx != NULL && data->supp.cb.mgmt_tx_status != NULL) {
+		data->supp.cb.mgmt_tx_status(data->supp.if_ctx, data_buf, data_len, true);
+	}
+
+	return 0;
+}
+
+/* The SAE exchange is over: on success the co-processor associates, which
+ * confirms the join. On failure it still waits for the confirmation: the join
+ * is ended and reported rejected to the supplicant.
+ */
+int wifi_ncp_sta_send_external_auth_status(void *if_priv, struct external_auth *params)
+{
+	const struct device *dev = if_priv;
+	struct wifi_ncp_nwp_hdr hdr = {
+		.command_id = WIFI_NCP_CMD_SAE_CONFIRM_SUCCESS,
+		.frame_info = 1,
+	};
+	int ret;
+
+	if (params->status != WLAN_STATUS_SUCCESS) {
+		LOG_WRN("%s: SAE authentication failed: %u", dev->name, params->status);
+		ret = wifi_ncp_sta_disconnect(dev);
+		wifi_ncp_join_rejected(dev, params->status);
+		return ret;
+	}
+
+	ret = wifi_ncp_nwp_send(dev, &hdr, NULL, 0, NULL, 0);
+	if (ret != 0) {
+		LOG_ERR("%s: SAE confirm success failed: %d", dev->name, ret);
+		return -EIO;
+	}
 
 	return 0;
 }

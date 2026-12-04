@@ -18,6 +18,8 @@
 /* Frames of the management endpoint, dispatched by wifi_ncp.c */
 void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 			  const uint8_t *payload, size_t len);
+void wifi_ncp_auth_rx(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
+		      const uint8_t *frame, size_t len);
 void wifi_ncp_tx_status(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 			const uint8_t *frame, size_t len);
 void wifi_ncp_set_keys_failed(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
@@ -41,5 +43,11 @@ int wifi_ncp_sta_tx_control_port(void *if_priv, const unsigned char *dest, unsig
 int wifi_ncp_sta_signal_poll(void *if_priv, struct wpa_signal_info *si, unsigned char *bssid);
 
 int wifi_ncp_sta_get_conn_info(void *if_priv, struct wpa_conn_info *info);
+
+int wifi_ncp_sta_send_mlme(void *if_priv, const u8 *data, size_t data_len, int noack,
+			   unsigned int freq, int no_cck, int offchanok, unsigned int wait_time,
+			   int cookie);
+
+int wifi_ncp_sta_send_external_auth_status(void *if_priv, struct external_auth *params);
 
 #endif /* ZEPHYR_DRIVERS_WIFI_SILABS_NCP_WIFI_NCP_STA_H_ */

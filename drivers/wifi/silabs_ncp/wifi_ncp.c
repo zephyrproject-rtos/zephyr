@@ -216,6 +216,7 @@ static const struct {
 	{ WIFI_NCP_IND_ON_AIR_MGMT_PKT, wifi_ncp_scan_add },
 	{ WIFI_NCP_CMD_SCAN,            wifi_ncp_scan_done },
 	{ WIFI_NCP_CMD_JOIN,            wifi_ncp_join_status },
+	{ WIFI_NCP_IND_ON_AIR_MGMT,     wifi_ncp_auth_rx },
 	{ WIFI_NCP_IND_TX_STATUS,       wifi_ncp_tx_status },
 	{ WIFI_NCP_CMD_SET_KEYS,        wifi_ncp_set_keys_failed },
 };
@@ -693,6 +694,8 @@ static const struct zep_wpa_supp_dev_ops wifi_ncp_supp_ops = {
 	.tx_control_port = wifi_ncp_sta_tx_control_port,
 	.signal_poll = wifi_ncp_sta_signal_poll,
 	.get_conn_info = wifi_ncp_sta_get_conn_info,
+	.send_mlme = wifi_ncp_sta_send_mlme,
+	.send_external_auth_status = wifi_ncp_sta_send_external_auth_status,
 };
 
 static const struct wifi_mgmt_ops wifi_ncp_mgmt_ops = {
