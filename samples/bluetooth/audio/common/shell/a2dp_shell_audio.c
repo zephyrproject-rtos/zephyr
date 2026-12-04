@@ -31,9 +31,14 @@ LOG_MODULE_REGISTER(a2dp_shell_audio, LOG_LEVEL_INF);
 #define A2DP_PCM_BLOCK_SAMPLES      (A2DP_PCM_SAMPLES_PER_BLOCK * A2DP_PCM_CHANNELS)
 #define A2DP_PCM_BLOCK_BYTES        (A2DP_PCM_BLOCK_SAMPLES * sizeof(int16_t))
 #define A2DP_SBC_MAX_PCM_BYTES      (16U * 8U * A2DP_PCM_CHANNELS * sizeof(int16_t))
-#define A2DP_RX_QUEUE_DEPTH         8U
+#define A2DP_RX_QUEUE_DEPTH         32U
 /* The frame count field of the SBC media header is 4 bits wide */
 #define A2DP_SBC_MAX_FRAMES_PER_PDU 15U
+/* Decoded blocks held before the I2S transmitter starts. Sources send media in bursts tens
+ * of milliseconds apart and page or inquiry scans pause the link, so 120 ms are buffered.
+ * Writing them blocks while the I2S queue is full, and the rest stays in a2dp_rx_queue.
+ */
+#define A2DP_PREBUFFER_BLOCKS       12U
 
 struct a2dp_rx_item {
 	struct bt_a2dp_stream *stream;
@@ -43,6 +48,9 @@ struct a2dp_rx_item {
 static struct bt_a2dp_stream *sink_stream;
 static struct bt_a2dp_stream *source_stream;
 static bool sink_running;
+static bool sink_i2s_started;
+static size_t sink_blocks_ready;
+static int16_t sink_blocks[A2DP_PREBUFFER_BLOCKS][A2DP_PCM_BLOCK_SAMPLES];
 static atomic_t source_running;
 static bool audio_ready;
 static bool audio_hw_ready;
@@ -61,6 +69,8 @@ K_MSGQ_DEFINE(a2dp_rx_queue, sizeof(struct a2dp_rx_item), A2DP_RX_QUEUE_DEPTH, 4
 NET_BUF_POOL_DEFINE(a2dp_audio_tx_pool, CONFIG_BT_MAX_CONN,
 		    BT_L2CAP_BUF_SIZE(CONFIG_BT_L2CAP_TX_MTU), CONFIG_BT_CONN_TX_USER_DATA_SIZE,
 		    NULL);
+/* The host reuses the media buffer once recv returns, so the decode thread gets a copy */
+NET_BUF_POOL_FIXED_DEFINE(a2dp_audio_rx_pool, A2DP_RX_QUEUE_DEPTH + 1U, BT_L2CAP_RX_MTU, 0, NULL);
 
 static int configure_audio(struct bt_a2dp_stream *stream)
 {
@@ -260,11 +270,14 @@ static int start_audio(struct bt_a2dp_stream *stream)
 	if (stream != sink_stream) {
 		return -ENOTSUP;
 	}
-	err = sample_bt_audio_pcm_sink_start();
-	if (err == 0) {
-		sink_running = true;
-	}
-	return err;
+	/* The decode thread starts the sink once A2DP_PREBUFFER_BLOCKS are decoded */
+	k_mutex_lock(&sink_lock, K_FOREVER);
+	sink_running = true;
+	sink_i2s_started = false;
+	sink_blocks_ready = 0U;
+	pcm_samples_in_block = 0U;
+	k_mutex_unlock(&sink_lock);
+	return 0;
 }
 
 static void stop_audio(struct bt_a2dp_stream *stream)
@@ -277,10 +290,16 @@ static void stop_audio(struct bt_a2dp_stream *stream)
 		atomic_set(&source_running, 0);
 		source_samples_in_frame = 0U;
 	} else {
+		bool i2s_started;
+
 		k_mutex_lock(&sink_lock, K_FOREVER);
 		sink_running = false;
+		i2s_started = sink_i2s_started;
+		sink_i2s_started = false;
 		k_mutex_unlock(&sink_lock);
-		sample_bt_audio_pcm_sink_stop();
+		if (i2s_started) {
+			sample_bt_audio_pcm_sink_stop();
+		}
 	}
 }
 
@@ -300,28 +319,77 @@ static void release_audio(struct bt_a2dp_stream *stream)
 static void receive_audio(struct bt_a2dp_stream *stream, struct net_buf *buf, uint16_t seq_num,
 			  uint32_t timestamp)
 {
-	struct a2dp_rx_item item = {.stream = stream, .buf = net_buf_ref(buf)};
+	struct a2dp_rx_item item = {.stream = stream};
 
 	ARG_UNUSED(seq_num);
 	ARG_UNUSED(timestamp);
+	item.buf = net_buf_alloc(&a2dp_audio_rx_pool, K_NO_WAIT);
+	if (item.buf == NULL) {
+		LOG_WRN_RATELIMIT("No A2DP receive buffer; dropping packet");
+		return;
+	}
+	if (buf->len > net_buf_tailroom(item.buf)) {
+		net_buf_unref(item.buf);
+		LOG_WRN_RATELIMIT("A2DP media packet too long; dropping it");
+		return;
+	}
+	net_buf_add_mem(item.buf, buf->data, buf->len);
 	if (k_msgq_put(&a2dp_rx_queue, &item, K_NO_WAIT) != 0) {
 		net_buf_unref(item.buf);
 		LOG_WRN_RATELIMIT("A2DP receive queue full; dropping packet");
 	}
 }
 
+static int sink_block_done(void)
+{
+	int err;
+
+	if (sink_i2s_started) {
+		err = sample_bt_audio_pcm_sink_write(sink_blocks[0], A2DP_PCM_BLOCK_BYTES);
+		if (err != -EIO) {
+			return err;
+		}
+		/* The transmitter ran dry and stopped. Keep the block as the first one of
+		 * the next prebuffer, the sink start recovers the transmitter.
+		 */
+		LOG_WRN_RATELIMIT("A2DP playback underrun; buffering again");
+		sink_i2s_started = false;
+	}
+
+	sink_blocks_ready++;
+	if (sink_blocks_ready < A2DP_PREBUFFER_BLOCKS) {
+		return 0;
+	}
+
+	err = sample_bt_audio_pcm_sink_start();
+	if (err != 0) {
+		return err;
+	}
+	sink_i2s_started = true;
+	for (size_t i = 0U; i < sink_blocks_ready; i++) {
+		err = sample_bt_audio_pcm_sink_write(sink_blocks[i], A2DP_PCM_BLOCK_BYTES);
+		if (err != 0) {
+			return err;
+		}
+	}
+	sink_blocks_ready = 0U;
+	LOG_INF("A2DP playback started");
+	return 0;
+}
+
 static int sink_play(const int16_t *decoded, size_t samples)
 {
-	static int16_t output[A2DP_PCM_BLOCK_SAMPLES];
-
 	for (size_t i = 0U; i < samples; i++) {
-		output[pcm_samples_in_block * channel_count] = decoded[i * channel_count];
-		output[pcm_samples_in_block * channel_count + 1U] = decoded[i * channel_count + 1U];
+		int16_t *block = sink_blocks[sink_blocks_ready];
+
+		block[pcm_samples_in_block * channel_count] = decoded[i * channel_count];
+		block[pcm_samples_in_block * channel_count + 1U] = decoded[i * channel_count + 1U];
 		pcm_samples_in_block++;
 		if (pcm_samples_in_block == A2DP_PCM_SAMPLES_PER_BLOCK) {
-			int err = sample_bt_audio_pcm_sink_write(output, sizeof(output));
+			int err;
 
 			pcm_samples_in_block = 0U;
+			err = sink_block_done();
 			if (err != 0) {
 				return err;
 			}
@@ -362,6 +430,7 @@ static void a2dp_decode_thread(void *arg1, void *arg2, void *arg3)
 
 				if (err != 0 ||
 				    decoded_size % (channel_count * sizeof(int16_t)) != 0U) {
+					LOG_WRN_RATELIMIT("SBC decoding failed: %d", err);
 					break;
 				}
 				err = sink_play(decoded,
