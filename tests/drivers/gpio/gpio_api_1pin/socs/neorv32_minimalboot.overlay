@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * The NEORV32 GPIO inputs are independent of its outputs, so the LED pin
+ * cannot be read back: these boards have no pin for this test.
+ */
+
+/ {
+	aliases {
+		/delete-property/ led0;
+	};
+};
