@@ -69,8 +69,10 @@ int dsa_xmit(const struct device *dev, struct net_pkt *pkt)
 		return -ENOBUFS;
 	}
 
-	/* Transmit from conduit port */
+	/* Transmit from conduit port, under its TX lock as the network stack does */
+	net_if_tx_lock(iface_conduit);
 	ret = eth_api_conduit->send(dev_conduit, dsa_pkt);
+	net_if_tx_unlock(iface_conduit);
 
 	/* Release the cloned pkt */
 	net_pkt_unref(clone);
