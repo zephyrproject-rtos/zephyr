@@ -11,6 +11,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/sensor.h>
+#include <zephyr/drivers/sensor/energy_meter.h>
 #include <zephyr/kernel.h>
 #include <zephyr/rtio/rtio.h>
 #include <zephyr/shell/shell.h>
@@ -373,6 +374,25 @@ static int parse_sensor_value(const char *val_str, struct sensor_value *out)
 	return 0;
 }
 
+/**
+ * @brief Find the next index of a channel that has data, from ch->chan_idx on
+ *
+ * The indexes up to SENSOR_CHAN_IDX_TOTAL may have gaps: in some topologies, an energy meter
+ * has no value on phase B but has one on phase C and on the total.
+ */
+static bool next_chan_idx(const struct sensor_decoder_api *decoder, const uint8_t *buf,
+			  struct sensor_chan_spec *ch, uint16_t *frame_count)
+{
+	while (decoder->get_frame_count(buf, *ch, frame_count) != 0) {
+		if (ch->chan_idx >= SENSOR_CHAN_IDX_TOTAL) {
+			return false;
+		}
+		ch->chan_idx++;
+	}
+
+	return true;
+}
+
 void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len,
 				      void *userdata)
 {
@@ -444,7 +464,7 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 			continue;
 		}
 
-		while (decoder->get_frame_count(buf, ch, &frame_count) == 0) {
+		while (next_chan_idx(decoder, buf, &ch, &frame_count)) {
 			LOG_DBG("decoding %d frames from channel %s:%d",
 				frame_count, sensor_channel_name[ch.chan_type], ch.chan_idx);
 			fit = 0;
