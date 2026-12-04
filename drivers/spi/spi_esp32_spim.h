@@ -77,6 +77,12 @@ struct spi_esp32_data {
 	uint8_t dfs;
 	uint8_t word_size;
 	uint32_t clock_source_hz;
+	/* Chunk on the wire, completed by spi_esp32_transfer_finish() */
+	bool chunk_active;
+	bool chunk_packed;
+	uint8_t *chunk_tx_temp;
+	uint8_t *chunk_rx_temp;
+	size_t chunk_frames;
 #if CONFIG_PM
 	bool pm_policy_state_on;
 #endif
