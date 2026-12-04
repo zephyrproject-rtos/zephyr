@@ -13,6 +13,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
+#ifdef CONFIG_SOC_FAMILY_SILABS_SIWX91X
+#include <sl_wiseconnect_config.h>
+#endif
 #include <sl_atomic.h>
 #include <sl_sleeptimer.h>
 #include <sli_sleeptimer_hal.h>

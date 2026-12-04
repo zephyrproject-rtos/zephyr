@@ -15,6 +15,7 @@
 #include <zephyr/irq.h>
 
 #include "adc_context.h"
+#include <sl_wiseconnect_config.h>
 #include "rsi_adc.h"
 #include "rsi_bod.h"
 #include "rsi_ipmu.h"

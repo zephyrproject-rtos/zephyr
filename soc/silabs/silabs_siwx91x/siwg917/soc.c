@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/sw_isr_table.h>
 
+#include <sl_wiseconnect_config.h>
 #include <em_device.h>
 #include "power.h"
 #include <sl_si91x_hal_soc_soft_reset.h>
