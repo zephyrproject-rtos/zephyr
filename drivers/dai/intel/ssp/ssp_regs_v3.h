@@ -79,6 +79,7 @@
 #define SSCR2_TURM1		BIT(1)
 #define SSCR2_PSPSRWFDFD	BIT(3)
 #define SSCR2_PSPSTWFDFD	BIT(4)
+#define SSCR2_RMFGFD		BIT(10)
 #define SSCR2_SDFD		BIT(14)
 #define SSCR2_SDPM		BIT(16)
 #define SSCR2_LJDFD		BIT(17)
@@ -216,6 +217,18 @@
 #define I2SLCTL_CPA(x)		BIT(23 + x)
 
 #define I2CLCTL_MLCS(x)		DAI_INTEL_SSP_SET_BITS(29, 27, x)
+
+/* I2S link sync register, offset from the HDA ML I2S capability base */
+#define I2SLSYNC_OFFSET		0x1C
+#define I2SLSYNC_SYNCPRD_MASK	GENMASK(19, 0)
+#define I2SLSYNC_SYNCPU		BIT(20)
+#define I2SLSYNC_SYNCGO		BIT(23)
+#define I2SLSYNC_CMDSYNC_SHIFT	24
+#define I2SLSYNC_CMDSYNC_MASK	GENMASK(31, I2SLSYNC_CMDSYNC_SHIFT)
+
+/* SSGFS bits */
+#define SSGFS_LCDRM_MAX		0x7FF
+
 #define SHIM_CLKCTL		0x78
 #define SHIM_CLKCTL_I2SFDCGB(x)		BIT(20 + x)
 #define SHIM_CLKCTL_I2SEFDCGB(x)	BIT(18 + x)
