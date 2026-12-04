@@ -618,6 +618,15 @@ static int handle_reset_stream_frame(struct quic_endpoint *ep,
 	 */
 	stream = quic_find_stream_by_id(ep, stream_id);
 	if (stream != NULL) {
+		/* Keep the code of the first reset for the application, which
+		 * reads it with ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE. A repeat
+		 * carries the same content (RFC 9000 ch. 13.3).
+		 */
+		if (atomic_get(&stream->peer_reset_received) == 0) {
+			stream->peer_reset_error_code = error_code;
+			atomic_set(&stream->peer_reset_received, 1);
+		}
+
 		stream->read_closed = true;
 		stream->rx_buf.fin_received = true;  /* unblocks the wait loop */
 
@@ -729,6 +738,62 @@ static int quic_send_stop_sending(struct quic_endpoint *ep,
 	return quic_send_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, frame, pos);
 }
 
+/*
+ * Reset the sending part of a stream, for a STOP_SENDING from the peer or on
+ * request of the application. The first reset fixes the final size and the
+ * error code, and every RESET_STREAM for the stream carries the same values:
+ * "The content of a RESET_STREAM frame MUST NOT change when it is sent
+ * again" (RFC 9000 ch. 13.3).
+ *
+ * The final size is the end of the data queued for sending by then, which
+ * can be more than bytes_sent while a send is under way or a rejected 0-RTT
+ * replay is pending. The send paths check tx_reset under the same lock
+ * before they queue or replay data, so nothing is sent past the final size.
+ * The peer counts the final size against connection flow control (RFC 9000
+ * ch. 4.5), so the sent counters are raised to it here and the send paths
+ * leave them alone once the stream is reset. A sender waiting for room is
+ * woken up.
+ *
+ * @param error_code In: the code to reset with. Out: the code of the
+ *                   first reset.
+ * @param final_size Out: the final size of the first reset.
+ *
+ * @return true if the stream was reset already.
+ */
+static bool quic_stream_reset_sending(struct quic_endpoint *ep, struct quic_stream *stream,
+				      uint64_t *error_code, uint64_t *final_size)
+{
+	bool repeated;
+
+	k_mutex_lock(&stream->tx_lock, K_FOREVER);
+
+	repeated = stream->tx_reset;
+	if (!repeated) {
+		stream->tx_reset = true;
+		stream->tx_reset_error_code = *error_code;
+		stream->tx_final_size = stream->tx_buf.base_offset + stream->tx_buf.len;
+
+		if (stream->tx_final_size > stream->bytes_sent) {
+			ep->tx_fc.bytes_sent += stream->tx_final_size - stream->bytes_sent;
+			stream->bytes_sent = stream->tx_final_size;
+		}
+	}
+
+	*error_code = stream->tx_reset_error_code;
+	*final_size = stream->tx_final_size;
+
+	k_mutex_unlock(&stream->tx_lock);
+
+	/* A sender that waits in poll() for room is woken up: nothing more
+	 * is sent on the stream and its next send fails.
+	 */
+	if (!repeated) {
+		k_poll_signal_raise(&stream->send.signal, 0);
+	}
+
+	return repeated;
+}
+
 static int handle_stop_sending_frame(struct quic_endpoint *ep,
 				     const uint8_t *buf, size_t len,
 				     struct quic_reply_budget *budget)
@@ -825,40 +890,11 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 		return pos;
 	}
 
-	/* The final size and the error code are fixed by the first reset,
-	 * and every RESET_STREAM for the stream carries the same values: "The
-	 * content of a RESET_STREAM frame MUST NOT change when it is sent
-	 * again" (RFC 9000 ch. 13.3). A repeated STOP_SENDING can carry
-	 * another code.
-	 *
-	 * The final size is the end of the data queued for sending by then,
-	 * which can be more than bytes_sent while a send is under way or a
-	 * rejected 0-RTT replay is pending. The send paths check tx_reset
-	 * under the same lock before they queue or replay data, so nothing is
-	 * sent past the final size.
-	 *
-	 * The peer counts the final size against connection flow control
-	 * (RFC 9000 ch. 4.5), so the sent counters are raised to it here and
-	 * the send paths leave them alone once the stream is reset.
+	/* The RESET_STREAM carries the code of the STOP_SENDING (RFC 9000
+	 * ch. 3.5), unless the stream was reset already, by an earlier
+	 * STOP_SENDING or by the application.
 	 */
-	k_mutex_lock(&stream->tx_lock, K_FOREVER);
-
-	repeated = stream->tx_reset;
-	if (!repeated) {
-		stream->tx_reset = true;
-		stream->tx_reset_error_code = error_code;
-		stream->tx_final_size = stream->tx_buf.base_offset + stream->tx_buf.len;
-
-		if (stream->tx_final_size > stream->bytes_sent) {
-			ep->tx_fc.bytes_sent += stream->tx_final_size - stream->bytes_sent;
-			stream->bytes_sent = stream->tx_final_size;
-		}
-	}
-
-	error_code = stream->tx_reset_error_code;
-	final_size = stream->tx_final_size;
-
-	k_mutex_unlock(&stream->tx_lock);
+	repeated = quic_stream_reset_sending(ep, stream, &error_code, &final_size);
 
 	if (repeated) {
 		if (quic_reply_budget_take(budget)) {
@@ -870,11 +906,9 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 
 		/* Only the sending part is stopped, the peer may go on
 		 * sending (RFC 9000 ch. 3.5), so the receiving part is left
-		 * alone. A sender that waits for room is woken up: its next
-		 * send fails.
+		 * alone. quic_stream_reset_sending() woke a sender that waits
+		 * for room: its next send fails.
 		 */
-		k_poll_signal_raise(&stream->send.signal, 0);
-
 		NET_DBG("[ST:%p/%d] STOP_SENDING: sent RESET_STREAM and woke "
 			"the sender of stream %" PRIu64,
 			stream, quic_get_by_stream(stream), stream_id);

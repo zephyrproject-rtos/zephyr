@@ -1298,7 +1298,17 @@ __net_socket struct quic_stream {
 	/** Error code sent in RESET_STREAM, fixed when tx_reset is set */
 	uint64_t tx_reset_error_code;
 
-	/** TX side reset because peer sent STOP_SENDING */
+	/** Application error code of the first RESET_STREAM from the peer,
+	 * valid once peer_reset_received is set.
+	 */
+	uint64_t peer_reset_error_code;
+
+	/** The peer reset the stream, see peer_reset_error_code. Set by the
+	 * receive path after the code is stored, read by getsockopt().
+	 */
+	atomic_t peer_reset_received;
+
+	/** RESET_STREAM sent, on STOP_SENDING or by the application */
 	bool tx_reset;
 
 	/** Receive buffer */
