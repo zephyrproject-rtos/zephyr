@@ -494,8 +494,9 @@ static int sip_svc_request_handler(struct sip_svc_controller *ctrl)
 	sip_supervisory_call(ctrl->dev, request.a0, request.a1, request.a2, request.a3, request.a4,
 			     request.a5, request.a6, request.a7, &res);
 
-	/* Release async command data dynamic memory */
-	if (cmd_code == SIP_SVC_PROTO_CMD_ASYNC) {
+	/* Release async command data dynamic memory unless caller-managed */
+	if (cmd_code == SIP_SVC_PROTO_CMD_ASYNC &&
+	    !(SIP_SVC_PROTO_HEADER_GET_FLAGS(request.header) & SIP_SVC_PROTO_FLAG_NO_FREE_CMD)) {
 		sip_svc_plat_free_async_memory(ctrl->dev, &request);
 	}
 
