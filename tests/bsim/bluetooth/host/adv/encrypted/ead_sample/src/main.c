@@ -96,7 +96,7 @@ static void central_run(void)
 	LOG_DBG("Expected data size: %zu", expected_data_size);
 
 	LOG_HEXDUMP_DBG(received_data, expected_data_size, "Received data");
-	LOG_HEXDUMP_DBG(received_keymat.session_key, BT_EAD_KEY_SIZE, "Receveid key");
+	LOG_HEXDUMP_DBG(received_keymat.session_key, BT_EAD_KEY_SIZE, "Received key");
 	LOG_HEXDUMP_DBG(received_keymat.iv, BT_EAD_IV_SIZE, "Received IV");
 
 	if (err != 0) {
