@@ -32,6 +32,18 @@ config DSA_NXP_IMX_NETC_GCL_LEN
 	  Amount of Gate control list to use. Small value saves RAM.
 	  The Max of the value can be 64, 128, or 256.
 
+config DSA_KSZ9477
+	bool "Support for the Microchip KSZ9477 switch family"
+	default y
+	depends on DT_HAS_MICROCHIP_KSZ8567_ENABLED
+	select DSA_TAG_PROTOCOL_KSZ9477
+	select ETH_PHY_DRIVER
+	select MDIO
+	select SPI
+	help
+	  Add support for the switches of the Microchip KSZ9477 family that
+	  are managed through SPI. The KSZ8567 is supported.
+
 # DSA tag protocol drivers
 
 config DSA_TAG_PROTOCOL_NETC

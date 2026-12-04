@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
+zephyr_library_sources_ifdef(CONFIG_DSA_KSZ9477 dsa_ksz9477.c)
 zephyr_library_sources_ifdef(CONFIG_DSA_NXP_IMX_NETC dsa_nxp_imx_netc.c)
 
 # DSA tag protocol drivers
