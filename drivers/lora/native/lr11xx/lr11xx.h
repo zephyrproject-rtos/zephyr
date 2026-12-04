@@ -8,68 +8,72 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/lora.h>
-#include <zephyr/sys/atomic.h>
 
-#include "lr11xx_hal.h"
+#include "lora_lr_hal.h"
 #include "lr11xx_regs.h"
 
-enum lr11xx_state {
-	LR11XX_STATE_SLEEP = 0,
-	LR11XX_STATE_IDLE,
-	LR11XX_STATE_TX,
-	LR11XX_STATE_RX,
-	LR11XX_STATE_RX_DUTY_CYCLE,
+/* Matches GetVersion 'Use Case' */
+enum lr11xx_variants {
+	LR11XX_INVALID = 0,
+	LR11XX_LR1110 = 0x1,
+	LR11XX_LR1120 = 0x2,
+	LR11XX_LR1121 = 0x3,
+	LR11XX_VARIANT_BOOTLOADER = 0xdf,
 };
 
-struct lr11xx_tx_result {
-	int status;
+/* Matches DTS enum */
+enum lr11xx_tcxo_voltages {
+	LR11XX_TCXO_1600 = 0,
+	LR11XX_TCXO_1700 = 1,
+	LR11XX_TCXO_1800 = 2,
+	LR11XX_TCXO_2200 = 3,
+	LR11XX_TCXO_2400 = 4,
+	LR11XX_TCXO_2700 = 5,
+	LR11XX_TCXO_3000 = 6,
+	LR11XX_TCXO_3300 = 7,
+	LR11XX_NO_TCXO = 8,
 };
 
-struct lr11xx_rx_result {
-	int16_t rssi;
-	int8_t snr;
-	uint8_t len;
-	int status;
+enum lr11xx_lf_clock {
+	LR11XX_LF_CLOCK_RC = 0,
+	LR11XX_LF_CLOCK_CRYSTAL = 1,
+	LR11XX_LF_CLOCK_SIGNAL = 2,
+	LR11XX_LF_CLOCK_MAX = 3,
+};
+
+struct lr11xx_rfsw_config {
+	uint8_t enable;
+	uint8_t standby;
+	uint8_t rx;
+	uint8_t tx;
+	uint8_t tx_hp;
+	uint8_t tx_hf;
+	uint8_t gnss;
+	uint8_t wifi;
+};
+
+struct lr11xx_config {
+	/* Must be first */
+	struct lora_radio_config common;
+	/* Must be second */
+	struct lora_lr_hal_config hal;
+	enum lr11xx_variants variant;
+	enum lr11xx_lf_clock lf_clk;
+	enum lr11xx_tcxo_voltages tcxo_voltage;
+	uint16_t tcxo_startup_delay_ms;
+	struct lr11xx_rfsw_config rfsw;
+	bool use_dcdc;
+	bool force_ldro;
+	bool rx_boosted;
 };
 
 struct lr11xx_data {
-	struct lr11xx_hal_data hal;
+	/* Must be first */
+	struct lora_radio_data common;
+	/* Must be second */
+	struct lora_lr_hal_data hal;
 
-	/* Current state (atomic for lock-free state transitions) */
-	atomic_t state;
-	struct k_mutex lock;
-
-	/* Current configuration */
 	struct lora_modem_config config;
-	bool config_valid;
-
-	/* TX completion via message queue */
-	struct k_msgq tx_msgq;
-	struct lr11xx_tx_result tx_result;
-
-	/* RX completion via message queue */
-	struct k_msgq rx_msgq;
-	struct lr11xx_rx_result rx_result;
-
-	/* RX data buffer (shared between IRQ handler and recv) */
-	uint8_t rx_buf[LR11XX_MAX_PAYLOAD_LEN];
-
-	/* Async RX callback */
-	lora_recv_cb rx_cb;
-	void *rx_cb_user_data;
-
-	/* RX duty cycle parameters (in LR11xx timeout ticks) */
-	struct {
-		uint32_t rx_period;
-		uint32_t sleep_period;
-	} duty_cycle;
-
-	/* Async TX signal */
-	struct k_poll_signal *tx_async_signal;
-
-	/* Deferred work for interrupt handling */
-	struct k_work irq_work;
-	const struct device *dev;
 };
 
 #endif /* ZEPHYR_DRIVERS_LORA_LR11XX_LR11XX_INTERNAL_H_ */

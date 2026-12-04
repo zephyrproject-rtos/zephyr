@@ -2,12 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config LORA_LR11XX_NATIVE
-	bool "Semtech LR11XX native driver (experimental)"
+	bool "Semtech LR11XX native driver [EXPERIMENTAL]"
 	default y
 	depends on LORA_MODULE_BACKEND_NATIVE
 	depends on DT_HAS_SEMTECH_LR1121_ENABLED
-	select SPI
+	select EXPERIMENTAL
 	select GPIO
+	select LORA_HAS_RSSI
+	select LORA_LR_HAL
+	select LORA_NATIVE_RADIO
+	select SPI
 	help
 	  Enable native driver for Semtech LR11xx LoRa transceivers.
 	  This is an experimental driver that does not depend on loramac-node
