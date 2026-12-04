@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Infineon Technologies AG
 # SPDX-License-Identifier: Apache-2.0
 
-identifier: kit_t2g_b_e_lite
-name: T2G Body Entry Lite Kit
+identifier: kit_t2g_b_e_lite/cyt2bl5cae/m0p
+name: T2G Body Entry Lite Kit (M0+)
 type: mcu
 arch: arm
 ram: 128
