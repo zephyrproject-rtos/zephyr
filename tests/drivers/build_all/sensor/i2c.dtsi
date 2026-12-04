@@ -1832,3 +1832,8 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
 };
+
+test_i2c_sgp41: sgp41@eb {
+	compatible = "sensirion,sgp41";
+	reg = <0xeb>;
+};
