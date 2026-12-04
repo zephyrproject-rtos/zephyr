@@ -88,7 +88,7 @@ static void prepare_fds(struct zsock_pollfd *fds, size_t count)
 }
 
 /* Up to CONFIG_ZVFS_POLL_MAX entries reach the offloaded poll. */
-ZTEST(net_websocket_poll_offload, test_poll_max_nfds)
+ZTEST(net_websocket_transport, test_poll_max_nfds)
 {
 	struct zsock_pollfd fds[CONFIG_ZVFS_POLL_MAX];
 	int ret;
@@ -105,7 +105,7 @@ ZTEST(net_websocket_poll_offload, test_poll_max_nfds)
 /* One entry more than CONFIG_ZVFS_POLL_MAX fails with EINVAL before the
  * offloaded poll is called or the caller's descriptors are touched.
  */
-ZTEST(net_websocket_poll_offload, test_poll_nfds_too_large)
+ZTEST(net_websocket_transport, test_poll_nfds_too_large)
 {
 	struct zsock_pollfd fds[CONFIG_ZVFS_POLL_MAX + 1];
 	int ret;
@@ -119,7 +119,7 @@ ZTEST(net_websocket_poll_offload, test_poll_nfds_too_large)
 	zassert_equal(fds[0].fd, ws_sock, "Descriptor was modified");
 }
 
-static void poll_offload_before(void *fixture)
+static void transport_before(void *fixture)
 {
 	static int offload_obj;
 	static uint8_t recv_buf[32];
@@ -145,7 +145,7 @@ static void poll_offload_before(void *fixture)
 	zassert_true(ws_sock >= 0, "websocket_register() failed (%d)", ws_sock);
 }
 
-static void poll_offload_after(void *fixture)
+static void transport_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
@@ -155,5 +155,4 @@ static void poll_offload_after(void *fixture)
 	}
 }
 
-ZTEST_SUITE(net_websocket_poll_offload, NULL, NULL, poll_offload_before, poll_offload_after,
-	    NULL);
+ZTEST_SUITE(net_websocket_transport, NULL, NULL, transport_before, transport_after, NULL);
