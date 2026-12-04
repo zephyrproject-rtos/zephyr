@@ -50,8 +50,21 @@ extern "C" {
 #define DSA_PORT_INST_INIT(port, n, cfg)                                                           \
 	ETH_NET_DEVICE_DT_DEFINE(port, dsa_port_initialize, NULL, &dsa_switch_context_##n, cfg,    \
 				 CONFIG_ETH_INIT_PRIORITY, &dsa_eth_api, NET_ETH_MTU)
+/** @cond INTERNAL_HIDDEN */
+
+#define Z_DSA_NODE_IS_PORT(node) DT_NODE_HAS_COMPAT(node, zephyr_dsa_port)
+
+#define Z_DSA_PORT_COUNT(node) + Z_DSA_NODE_IS_PORT(node)
+
+#define Z_DSA_PORT_INIT(node, fn, n) IF_ENABLED(Z_DSA_NODE_IS_PORT(node), (fn(node, n)))
+
+/** @endcond */
+
 /**
  * @brief Macro for DSA switch instance initialization.
+ *
+ * The ports of the switch are its enabled child nodes with the zephyr,dsa-port compatible.
+ * Other child nodes, such as an MDIO bus, are left to their own drivers.
  *
  * @param n	DSA instance number.
  * @param _dapi	Pointer to dsa_api.
@@ -63,9 +76,9 @@ extern "C" {
 		.dapi = _dapi,                                                                     \
 		.prv_data = data,                                                                  \
 		.init_ports = 0,                                                                   \
-		.num_ports = DT_INST_CHILD_NUM_STATUS_OKAY(n),                                     \
+		.num_ports = 0 DT_INST_FOREACH_CHILD_STATUS_OKAY(n, Z_DSA_PORT_COUNT),             \
 	};                                                                                         \
-	DT_INST_FOREACH_CHILD_STATUS_OKAY_VARGS(n, fn, n);
+	DT_INST_FOREACH_CHILD_STATUS_OKAY_VARGS(n, Z_DSA_PORT_INIT, fn, n);
 
 /** DSA switch context data */
 struct dsa_switch_context {
