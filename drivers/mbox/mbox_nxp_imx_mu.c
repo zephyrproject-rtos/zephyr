@@ -78,8 +78,11 @@ static int nxp_imx_mu_send(const struct device *dev, uint32_t channel, const str
 			 * the other processor should read all the data when it
 			 * handles the interrupt. As long as the interrupt is cleared
 			 * before data is processed, which it is. Just LOG_DBG the
-			 * occurrence.
+			 * occurrence, unless the user asked to be told.
 			 */
+			if (IS_ENABLED(CONFIG_MBOX_NXP_IMX_MU_REPORT_BUSY)) {
+				return -EBUSY;
+			}
 			LOG_DBG("Interrupt already pending on channel %u", channel);
 		}
 		return 0;
