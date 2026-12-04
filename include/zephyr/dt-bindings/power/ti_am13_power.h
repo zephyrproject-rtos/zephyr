@@ -1,0 +1,39 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef ZEPHYR_INCLUDE_DT_BINDINGS_POWER_TI_AM13_POWER_H_
+#define ZEPHYR_INCLUDE_DT_BINDINGS_POWER_TI_AM13_POWER_H_
+
+/*
+ * Power domain IDs of the AM13E SYSCTL. IDs 0..31 are the bits of PWREN_MCPERIPH, IDs 32..63
+ * the bits of PWREN_SYSPERIPH.
+ */
+#define AM13_PD_SYSPERIPH_BASE 32
+
+/* PWREN_MCPERIPH */
+#define AM13_PD_EQEP0  0
+#define AM13_PD_EQEP1  1
+#define AM13_PD_EQEP2  2
+#define AM13_PD_ECAP0  3
+#define AM13_PD_ECAP1  4
+#define AM13_PD_PWM0   5
+#define AM13_PD_PWM1   6
+#define AM13_PD_PWM2   7
+#define AM13_PD_PWM3   8
+#define AM13_PD_PWM4   9
+#define AM13_PD_CMPSS0 10
+#define AM13_PD_CMPSS1 11
+#define AM13_PD_CMPSS2 12
+#define AM13_PD_CMPSS3 13
+#define AM13_PD_XBAR   14
+
+/* PWREN_SYSPERIPH */
+#define AM13_PD_TINIE (AM13_PD_SYSPERIPH_BASE + 0)
+#define AM13_PD_PGA0  (AM13_PD_SYSPERIPH_BASE + 1)
+#define AM13_PD_PGA1  (AM13_PD_SYSPERIPH_BASE + 2)
+#define AM13_PD_PGA2  (AM13_PD_SYSPERIPH_BASE + 3)
+#define AM13_PD_EPI   (AM13_PD_SYSPERIPH_BASE + 4)
+
+#endif /* ZEPHYR_INCLUDE_DT_BINDINGS_POWER_TI_AM13_POWER_H_ */
