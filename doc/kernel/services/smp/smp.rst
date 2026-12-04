@@ -120,8 +120,15 @@ Calling
 :c:func:`k_thread_cpu_mask_disable` with a particular CPU ID will prevent
 that thread from running on that CPU in the future.  Likewise
 :c:func:`k_thread_cpu_mask_enable` will re-enable execution.  There are also
-:c:func:`k_thread_cpu_mask_clear` and :c:func:`k_thread_cpu_mask_enable_all` APIs
-available for convenience.  For obvious reasons, these APIs are
+:c:func:`k_thread_cpu_mask_clear`, :c:func:`k_thread_cpu_mask_enable_all`,
+:c:func:`k_thread_cpu_mask_set`, :c:func:`k_thread_cpu_mask_get`, and
+:c:func:`k_thread_cpu_mask_default_get` APIs available for convenience.
+:c:func:`k_thread_cpu_mask_set` replaces the thread's affinity bitmask in a
+single operation (requiring a non-zero mask within the available CPUs).
+:c:func:`k_thread_cpu_mask_get` reads a thread's current affinity bitmask
+(masked to the available CPUs), and :c:func:`k_thread_cpu_mask_default_get`
+returns the default affinity bitmask assigned to newly created non-idle
+threads.  For obvious reasons, mask modification APIs are
 illegal if called on a runnable thread.  The thread must be blocked or
 suspended, otherwise an ``-EINVAL`` will be returned.
 

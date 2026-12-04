@@ -1312,6 +1312,60 @@ int k_thread_cpu_mask_disable(k_tid_t thread, int cpu);
  * @retval -EINVAL @p cpu is out of range, or the thread is currently runnable
  */
 int k_thread_cpu_pin(k_tid_t thread, int cpu);
+
+/**
+ * @brief Set the CPU affinity mask for a thread
+ *
+ * Replace the thread's CPU affinity mask with @p mask atomically. Bit N
+ * corresponds to logical CPU N. The thread must not be currently runnable.
+ *
+ * @note You should enable @kconfig{CONFIG_SCHED_CPU_MASK} in your project
+ * configuration.
+ * @note When @kconfig{CONFIG_SCHED_CPU_MASK_PIN_ONLY} is enabled, every
+ * thread must carry exactly one CPU bit; passing a mask with multiple
+ * bits set violates that invariant and will trigger an assertion.
+ * Use k_thread_cpu_pin() to pin a thread to a single CPU.
+ *
+ * @param thread Thread to operate upon
+ * @param mask Non-zero bitmask of permitted logical CPUs (no bits at or
+ *             above the number of available CPUs)
+ * @retval 0 Success
+ * @retval -EINVAL @p thread is NULL, @p mask is 0 or sets bits outside the
+ *                 available CPUs, or the thread is currently runnable
+ */
+int k_thread_cpu_mask_set(k_tid_t thread, uint32_t mask);
+
+/**
+ * @brief Get the CPU affinity mask for a thread
+ *
+ * Read the thread's current CPU affinity mask into @p mask, masked to the
+ * set of available logical CPUs so that the returned value can be modified
+ * and passed back to k_thread_cpu_mask_set(). Unlike the mask modification
+ * APIs, this function may be called on runnable or currently running threads.
+ *
+ * @note You should enable @kconfig{CONFIG_SCHED_CPU_MASK} in your project
+ * configuration.
+ *
+ * @param thread Thread to query
+ * @param[out] mask Pointer to store the CPU affinity bitmask
+ * @retval 0 Success
+ * @retval -EINVAL @p thread or @p mask is NULL
+ */
+int k_thread_cpu_mask_get(k_tid_t thread, uint32_t *mask);
+
+/**
+ * @brief Get the default CPU affinity mask for newly created threads
+ *
+ * Return the initial CPU affinity bitmask assigned to newly created non-idle
+ * threads under the active scheduler configuration, masked to the set of
+ * available logical CPUs.
+ *
+ * @note You should enable @kconfig{CONFIG_SCHED_CPU_MASK} in your project
+ * configuration.
+ *
+ * @return Default CPU affinity bitmask for new non-idle threads
+ */
+uint32_t k_thread_cpu_mask_default_get(void);
 #endif
 
 /**
