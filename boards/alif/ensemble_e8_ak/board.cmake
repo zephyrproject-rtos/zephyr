@@ -1,14 +1,26 @@
 # SPDX-FileCopyrightText: Copyright Alif Semiconductor
 # SPDX-License-Identifier: Apache-2.0
 
+if(NOT "$ENV{ALIF_SE_TOOLS_DIR}" STREQUAL ""
+  AND CONFIG_BUILD_OUTPUT_BIN
+  AND NOT CONFIG_BOOTLOADER_MCUBOOT
+  AND (CONFIG_SOC_FAMILY_ENSEMBLE_RTSS_HP OR CONFIG_SOC_FAMILY_ENSEMBLE_RTSS_HE)
+)
+  set(jlink_file_arg "--hex-file=${PROJECT_BINARY_DIR}/${KERNEL_NAME}_atoc.hex")
+endif()
+
 if(CONFIG_SOC_AE822FA0E5597BS0_RTSS_HP)
-  board_runner_args(jlink "--device=AE822FA0E5597BS0_M55_HP" "--speed=4000")
-  board_runner_args(alif_flash "--device=AE822FA0E5597BS0_HP")
+  board_runner_args(jlink "--device=AE822FA0E5597BS0_M55_HP" "--speed=4000"
+    ${jlink_file_arg})
+  set(alif_se_device AE822FA0E5597BS0_HP)
+  board_runner_args(alif_flash "--device=${alif_se_device}")
 endif()
 
 if(CONFIG_SOC_AE822FA0E5597BS0_RTSS_HE)
-  board_runner_args(jlink "--device=AE822FA0E5597BS0_M55_HE" "--speed=4000")
-  board_runner_args(alif_flash "--device=AE822FA0E5597BS0_HE")
+  board_runner_args(jlink "--device=AE822FA0E5597BS0_M55_HE" "--speed=4000"
+    ${jlink_file_arg})
+  set(alif_se_device AE822FA0E5597BS0_HE)
+  board_runner_args(alif_flash "--device=${alif_se_device}")
 endif()
 
 if(CONFIG_SOC_AE822FA0E5597BS0_APSS)
