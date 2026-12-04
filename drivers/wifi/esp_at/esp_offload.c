@@ -657,6 +657,7 @@ MODEM_CMD_DIRECT_DEFINE(on_cmd_ciprecvdata)
 			goto socket_unref;
 		}
 
+		err = len;
 		goto socket_unref;
 	}
 
@@ -681,7 +682,7 @@ MODEM_CMD_DIRECT_DEFINE(on_cmd_ciprecvdata)
 
 	if (net_addr_pton(NET_AF_INET, remote_ip_addr, &recv_addr->sin_addr) < 0) {
 		LOG_ERR("Invalid src addr %s", remote_ip_addr);
-		err = -EIO;
+		err = data_offset + data_len;
 		goto socket_unref;
 	}
 #endif
