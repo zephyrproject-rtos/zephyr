@@ -1959,7 +1959,10 @@ class DT:
                             _err(f"{prop.node.path}: {e}")
 
                         # For /omit-if-no-ref/
-                        ref_node._is_referenced = True
+                        cursor: Optional[Node] = ref_node
+                        while cursor is not None and not cursor._is_referenced:
+                            cursor._is_referenced = True
+                            cursor = cursor.parent
 
                         if marker_type is _MarkerType.PATH:
                             res += ref_node.path.encode("utf-8") + b'\0'
@@ -2007,11 +2010,27 @@ class DT:
         # Removes any unreferenced nodes marked with /omit-if-no-ref/ from the
         # tree
 
+        removed: set[Node] = set()
         # tuple() is to avoid 'RuntimeError: dictionary changed size during
         # iteration' errors
         for node in tuple(self.node_iter()):
-            if node._omit_if_no_ref and not node._is_referenced:
+            if node not in removed and node._omit_if_no_ref and not node._is_referenced:
+                removed.update(node.node_iter())
                 node._del()
+
+        if removed:
+            self.phandle2node = {
+                phandle: target for phandle, target in self.phandle2node.items()
+                if target not in removed
+            }
+            aliases_node = self.root.nodes.get("aliases")
+            if aliases_node is None:
+                self.alias2node.clear()
+            else:
+                for alias, target in list(self.alias2node.items()):
+                    if target in removed:
+                        del aliases_node.props[alias]
+                        del self.alias2node[alias]
 
     def _register_labels(self):
         # Checks for duplicate labels and registers labels in label2node,

@@ -1340,6 +1340,54 @@ def test_omit_if_no_ref():
 """,
 ":3 (column 18): parse error: expected label (&foo) or path (&{/foo/bar}) reference")
 
+def test_omit_if_no_ref_cleanup():
+    dt = parse("""
+/dts-v1/;
+/ {
+    aliases {
+        dropped = "/unused/child";
+        kept = "/parent/child";
+    };
+    /omit-if-no-ref/ unused {
+        phandle = <123>;
+        child { phandle = <124>; };
+    };
+    /omit-if-no-ref/ parent {
+        child: child {};
+    };
+    user { ref = <&child>; };
+};
+""")
+    assert not dt.has_node("/unused")
+    assert 123 not in dt.phandle2node
+    assert 124 not in dt.phandle2node
+    child = dt.get_node("/parent/child")
+    assert dt.get_node("/user").props["ref"].to_node() is child
+    assert dt.alias2node == {"kept": child}
+    assert "dropped" not in dt.get_node("/aliases").props
+    assert deepcopy(dt).get_node("kept").path == child.path
+    assert parse(str(dt)).get_node("kept").path == child.path
+
+    dt = parse('/dts-v1/; / { /omit-if-no-ref/ aliases { a = "/k"; }; k {}; };')
+    assert not dt.has_node("/aliases")
+    assert dt.alias2node == {}
+    assert not dt.has_node("a")
+
+    # Two references into one omitted multi-level ancestor chain keep it whole.
+    dt = parse("""
+/dts-v1/;
+/ {
+    /omit-if-no-ref/ a {
+        /omit-if-no-ref/ b {
+            x: x {};
+            y: y {};
+        };
+    };
+    user { refs = <&x>, <&y>; };
+};
+""")
+    assert dt.has_node("/a/b/x") and dt.has_node("/a/b/y")
+
 def test_expr():
     '''Property values may contain expressions.'''
 
