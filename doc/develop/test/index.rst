@@ -7,6 +7,7 @@ Testing
    :maxdepth: 1
 
    ztest
+   hardware
    benchmark
    coverage
    BabbleSim<bsim>
