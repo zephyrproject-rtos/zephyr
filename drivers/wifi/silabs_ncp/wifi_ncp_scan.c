@@ -4,7 +4,7 @@
  */
 
 /* Scans of the station: the channels, the requests and the results kept for
- * the supplicant.
+ * the supplicant and the Wi-Fi management API.
  */
 
 #include <string.h>
@@ -114,10 +114,12 @@ static uint8_t wifi_ncp_channels_single(const struct wifi_ncp_channels *set)
 }
 
 /* Start a scan on the given channels, none for all the channels of the region,
- * for one SSID or any. The results are kept for the supplicant.
+ * for one SSID or any. The results are reported to cb when given, else to the
+ * supplicant.
  */
 static int wifi_ncp_scan_start(const struct device *dev, const struct wifi_ncp_channels *channels,
-			       const uint8_t *ssid, size_t ssid_len)
+			       const uint8_t *ssid, size_t ssid_len, bool passive,
+			       scan_result_cb_t cb)
 {
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_sta *sta = &data->sta;
@@ -149,6 +151,9 @@ static int wifi_ncp_scan_start(const struct device *dev, const struct wifi_ncp_c
 	if (ssid != NULL && ssid_len > 0 && ssid_len < WIFI_NCP_SSID_LEN) {
 		(void)memcpy(req.ssid, ssid, ssid_len);
 	}
+	if (passive) {
+		req.pscan_bitmap = WIFI_NCP_SCAN_PASSIVE;
+	}
 	req.power_level = WIFI_NCP_TX_POWER_MAX;
 
 	(void)k_mutex_lock(&sta->lock, K_FOREVER);
@@ -161,6 +166,7 @@ static int wifi_ncp_scan_start(const struct device *dev, const struct wifi_ncp_c
 	}
 	sta->scan_dropped = 0;
 	sta->scanning = true;
+	sta->scan_cb = cb;
 	(void)k_mutex_unlock(&sta->lock);
 
 	/* The confirmation comes once the scan is over */
@@ -168,6 +174,7 @@ static int wifi_ncp_scan_start(const struct device *dev, const struct wifi_ncp_c
 	if (ret < 0) {
 		(void)k_mutex_lock(&sta->lock, K_FOREVER);
 		sta->scanning = false;
+		sta->scan_cb = NULL;
 		(void)k_mutex_unlock(&sta->lock);
 	}
 
@@ -198,7 +205,37 @@ int wifi_ncp_sta_scan(void *if_priv, struct wpa_driver_scan_params *params)
 		ssid_len = params->ssids[0].ssid_len;
 	}
 
-	return wifi_ncp_scan_start(dev, &channels, ssid, ssid_len);
+	return wifi_ncp_scan_start(dev, &channels, ssid, ssid_len, false, NULL);
+}
+
+int wifi_ncp_sta_mgmt_scan(const struct device *dev, struct net_if *iface,
+			   struct wifi_scan_params *params, scan_result_cb_t cb)
+{
+	const uint8_t *ssid = NULL;
+	size_t ssid_len = 0;
+	struct wifi_ncp_channels channels = { };
+	bool passive = false;
+
+	ARG_UNUSED(iface);
+
+	if (params != NULL) {
+		/* Channels outside the bands scanned are ignored */
+		for (size_t i = 0;
+		     i < ARRAY_SIZE(params->band_chan) && params->band_chan[i].channel != 0; i++) {
+			(void)wifi_ncp_channels_add(&channels, params->band_chan[i].band,
+						    params->band_chan[i].channel);
+		}
+		if (params->band_chan[0].channel != 0 && wifi_ncp_channels_empty(&channels)) {
+			return -EINVAL;
+		}
+		if (params->ssids[0] != NULL) {
+			ssid = params->ssids[0];
+			ssid_len = strlen(params->ssids[0]);
+		}
+		passive = (params->scan_type == WIFI_SCAN_TYPE_PASSIVE);
+	}
+
+	return wifi_ncp_scan_start(dev, &channels, ssid, ssid_len, passive, cb);
 }
 
 int wifi_ncp_sta_scan_abort(void *if_priv)
@@ -264,6 +301,75 @@ int wifi_ncp_sta_get_scan_results(void *if_priv)
 	return 0;
 }
 
+/* Security of a BSS, from its RSN or WPA element */
+static void wifi_ncp_scan_security(const struct wifi_ncp_scan_entry *entry,
+				   struct wifi_scan_result *res)
+{
+	const uint8_t *ie;
+	struct wpa_ie_data rsn;
+
+	ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_RSN);
+	if (ie != NULL && wpa_parse_wpa_ie_rsn(ie, 2 + ie[1], &rsn) == 0) {
+		if ((rsn.key_mgmt & WPA_KEY_MGMT_SAE) != 0) {
+			res->security = WIFI_SECURITY_TYPE_SAE;
+		} else if ((rsn.key_mgmt & WPA_KEY_MGMT_PSK_SHA256) != 0) {
+			res->security = WIFI_SECURITY_TYPE_PSK_SHA256;
+		} else if ((rsn.key_mgmt & WPA_KEY_MGMT_PSK) != 0) {
+			res->security = WIFI_SECURITY_TYPE_PSK;
+		} else {
+			res->security = WIFI_SECURITY_TYPE_UNKNOWN;
+		}
+		if ((rsn.capabilities & WPA_CAPABILITY_MFPR) != 0) {
+			res->mfp = WIFI_MFP_REQUIRED;
+		} else if ((rsn.capabilities & WPA_CAPABILITY_MFPC) != 0) {
+			res->mfp = WIFI_MFP_OPTIONAL;
+		}
+		return;
+	}
+	if (get_vendor_ie(entry->ie, entry->ie_len, WPA_IE_VENDOR_TYPE) != NULL) {
+		res->security = WIFI_SECURITY_TYPE_WPA_PSK;
+	} else if ((entry->caps & WLAN_CAPABILITY_PRIVACY) != 0) {
+		res->security = WIFI_SECURITY_TYPE_WEP;
+	} else {
+		res->security = WIFI_SECURITY_TYPE_NONE;
+	}
+}
+
+/* Report the kept results through the Wi-Fi management API. The signal level
+ * is not known.
+ */
+static void wifi_ncp_scan_report(const struct device *dev, scan_result_cb_t cb)
+{
+	struct wifi_ncp_data *data = dev->data;
+	struct wifi_ncp_sta *sta = &data->sta;
+	struct wifi_scan_result res;
+	const uint8_t *ie;
+
+	(void)k_mutex_lock(&sta->lock, K_FOREVER);
+	for (size_t i = 0; i < ARRAY_SIZE(sta->scan); i++) {
+		const struct wifi_ncp_scan_entry *entry = &sta->scan[i];
+
+		if (!entry->used) {
+			continue;
+		}
+		(void)memset(&res, 0, sizeof(res));
+		ie = get_ie(entry->ie, entry->ie_len, WLAN_EID_SSID);
+		if (ie != NULL && ie[1] <= WIFI_SSID_MAX_LEN) {
+			res.ssid_length = ie[1];
+			(void)memcpy(res.ssid, &ie[2], ie[1]);
+		}
+		(void)memcpy(res.mac, entry->bssid, WIFI_MAC_ADDR_LEN);
+		res.mac_length = WIFI_MAC_ADDR_LEN;
+		res.channel = entry->channel;
+		res.band = wifi_utils_chan_to_band(entry->channel);
+		wifi_ncp_scan_security(entry, &res);
+		cb(data->iface, 0, &res);
+	}
+	(void)k_mutex_unlock(&sta->lock);
+
+	cb(data->iface, 0, NULL);
+}
+
 /* Keep a beacon or probe response for the supplicant. The information
  * elements are truncated to whole elements when they do not fit.
  */
@@ -327,6 +433,7 @@ void wifi_ncp_scan_done(const struct device *dev, const struct wifi_ncp_nwp_hdr 
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_sta *sta = &data->sta;
 	union wpa_event_data event;
+	scan_result_cb_t cb;
 	uint16_t status = wifi_ncp_nwp_status(hdr);
 	unsigned int dropped;
 
@@ -340,6 +447,8 @@ void wifi_ncp_scan_done(const struct device *dev, const struct wifi_ncp_nwp_hdr 
 		return;
 	}
 	sta->scanning = false;
+	cb = sta->scan_cb;
+	sta->scan_cb = NULL;
 	dropped = sta->scan_dropped;
 	(void)k_mutex_unlock(&sta->lock);
 
@@ -348,7 +457,13 @@ void wifi_ncp_scan_done(const struct device *dev, const struct wifi_ncp_nwp_hdr 
 		LOG_WRN("%s: %u BSS dropped, raise CONFIG_WIFI_SILABS_NCP_SCAN_RESULTS", dev->name,
 			dropped);
 	}
-	if (data->supp.if_ctx != NULL && data->supp.cb.scan_done != NULL) {
+	if (cb != NULL) {
+		if (status != 0) {
+			cb(data->iface, -EIO, NULL);
+		} else {
+			wifi_ncp_scan_report(dev, cb);
+		}
+	} else if (data->supp.if_ctx != NULL && data->supp.cb.scan_done != NULL) {
 		(void)memset(&event, 0, sizeof(event));
 		data->supp.cb.scan_done(data->supp.if_ctx, &event);
 	}

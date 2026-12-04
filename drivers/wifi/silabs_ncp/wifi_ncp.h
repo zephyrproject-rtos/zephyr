@@ -165,6 +165,10 @@ struct wifi_ncp_channels {
 struct wifi_ncp_sta {
 	struct k_mutex lock;
 	bool scanning;
+	/* Set when the scan was requested through the Wi-Fi management API
+	 * rather than by the supplicant
+	 */
+	scan_result_cb_t scan_cb;
 	struct wifi_ncp_scan_entry scan[CONFIG_WIFI_SILABS_NCP_SCAN_RESULTS];
 	/* Results not kept during the current scan, the array being full */
 	unsigned int scan_dropped;

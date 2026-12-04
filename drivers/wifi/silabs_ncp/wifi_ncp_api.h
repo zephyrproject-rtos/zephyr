@@ -116,6 +116,8 @@ struct wifi_ncp_set_region_req {
 } __packed;
 
 /* Scan. Without a channel, every channel of the bitmaps */
+#define WIFI_NCP_SCAN_PASSIVE BIT(15)
+
 struct wifi_ncp_scan_req {
 	uint8_t channel[4];
 	uint8_t ssid[WIFI_NCP_SSID_LEN];
