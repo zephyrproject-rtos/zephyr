@@ -392,10 +392,9 @@ static whd_result_t airoc_wifi_host_buffer_get(whd_buffer_t *buffer, whd_buffer_
 		net_buf_unref(buf);
 		return WHD_BUFFER_ALLOC_FAIL;
 	}
-	*buffer = buf;
 
-	/* Set buffer size */
-	(void)airoc_wifi_buffer_set_size(*buffer, size);
+	buf->len = size;
+	*buffer = buf;
 
 	return WHD_SUCCESS;
 }
@@ -419,7 +418,7 @@ static uint16_t airoc_wifi_buffer_get_current_piece_size(whd_buffer_t buffer)
 	CY_ASSERT(buffer != NULL);
 	struct net_buf *buf = (struct net_buf *)buffer;
 
-	return (uint16_t)buf->size;
+	return (uint16_t)buf->len;
 }
 
 static whd_result_t airoc_wifi_buffer_set_size(whd_buffer_t buffer, unsigned short size)
@@ -427,7 +426,12 @@ static whd_result_t airoc_wifi_buffer_set_size(whd_buffer_t buffer, unsigned sho
 	CY_ASSERT(buffer != NULL);
 	struct net_buf *buf = (struct net_buf *)buffer;
 
-	buf->size = size;
+	if (size > buf->len + net_buf_tailroom(buf)) {
+		return WHD_BUFFER_SIZE_SET_ERROR;
+	}
+
+	buf->len = size;
+
 	return CY_RSLT_SUCCESS;
 }
 
@@ -438,11 +442,17 @@ static whd_result_t airoc_wifi_buffer_add_remove_at_front(whd_buffer_t *buffer,
 	struct net_buf **buf = (struct net_buf **)buffer;
 
 	if (add_remove_amount > 0) {
-		(*buf)->len = (*buf)->size;
-		(*buf)->data = net_buf_pull(*buf, add_remove_amount);
-	} else {
-		(*buf)->data = net_buf_push(*buf, -add_remove_amount);
-		(*buf)->len = (*buf)->size;
+		if ((uint32_t)add_remove_amount > (*buf)->len) {
+			return WHD_BUFFER_POINTER_MOVE_ERROR;
+		}
+		net_buf_pull(*buf, add_remove_amount);
+	} else if (add_remove_amount < 0) {
+		uint32_t amount = (uint32_t)-(int64_t)add_remove_amount;
+
+		if (amount > net_buf_headroom(*buf)) {
+			return WHD_BUFFER_POINTER_MOVE_ERROR;
+		}
+		net_buf_push(*buf, amount);
 	}
 	return WHD_SUCCESS;
 }
@@ -467,8 +477,8 @@ static int airoc_mgmt_send(const struct device *dev, struct net_pkt *pkt)
 		return -EIO;
 	}
 
-	/* Reserve the buffer Headroom for WHD Data header */
-	net_buf_reserve(buf, sizeof(data_header_t));
+	/* WHD prepends its private header when sending the Ethernet frame. */
+	net_buf_pull(buf, sizeof(data_header_t));
 
 	/* Copy the buffer to network Buffer pointer */
 	(void)memcpy(buf->data, data->frame_buf, pkt_len);
