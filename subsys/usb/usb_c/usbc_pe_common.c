@@ -825,6 +825,10 @@ static void pe_drs_send_swap_entry(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
+	/* Outcomes of an earlier message would end this state at once */
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+
 	/* Send Swap DR message */
 	pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_DR_SWAP);
 }
@@ -884,6 +888,17 @@ static enum smf_state_result pe_drs_send_swap_run(void *obj)
 		pe_set_ready_state(dev);
 		return SMF_EVENT_PROPAGATE;
 	}
+
+	/*
+	 * A DR_Swap that is not sent after retries is followed by a Soft
+	 * Reset, as any Message is (8.3.3.4.1.1). The SenderResponseTimer
+	 * starts only once the DR_Swap is sent, so it can't end this state.
+	 */
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
+		policy_notify(dev, PROTOCOL_ERROR);
+		pe_send_soft_reset(dev, PD_PACKET_SOP);
+	}
+
 	return SMF_EVENT_PROPAGATE;
 }
 
