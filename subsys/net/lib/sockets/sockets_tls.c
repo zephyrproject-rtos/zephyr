@@ -4530,6 +4530,7 @@ static ssize_t recvfrom_dtls_client(struct tls_context *ctx, void *buf,
 				    struct net_sockaddr *src_addr,
 				    net_socklen_t *addrlen)
 {
+	int sock_err;
 	int ret;
 
 	if (ctx->is_rx_shutdown) {
@@ -4582,7 +4583,8 @@ static ssize_t recvfrom_dtls_client(struct tls_context *ctx, void *buf,
 		break;
 
 	default:
-		NET_ERR("DTLS client recv error: -%x", -ret);
+		sock_err = tls_sock_errno(ctx, ret);
+		NET_DBG("DTLS client recv error: -%x", -ret);
 
 		/* MbedTLS API documentation requires session to
 		 * be reset in other error cases
@@ -4593,7 +4595,7 @@ static ssize_t recvfrom_dtls_client(struct tls_context *ctx, void *buf,
 			errno = ENOMEM;
 		} else {
 			ctx->error = ECONNABORTED;
-			ret = -ECONNABORTED;
+			ret = sock_err != 0 ? -sock_err : -ECONNABORTED;
 		}
 
 		break;
@@ -5320,7 +5322,9 @@ again:
 			return 0;
 		}
 
-		NET_ERR("TLS data check error: -%x", -ret);
+		int sock_err = tls_sock_errno(ctx, ret);
+
+		NET_DBG("%s data check error: -%x", "DTLS", -ret);
 
 		if (ret == MBEDTLS_ERR_SSL_TIMEOUT) {
 			/* Send close notification before session is released. */
@@ -5343,6 +5347,10 @@ again:
 		if (ret == MBEDTLS_ERR_SSL_TIMEOUT) {
 			/* DTLS timeout interpreted as closing of connection. */
 			return -ENOTCONN;
+		}
+
+		if (sock_err != 0) {
+			return -sock_err;
 		}
 
 		return -ECONNABORTED;
