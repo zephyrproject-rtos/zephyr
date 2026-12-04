@@ -77,6 +77,9 @@ configdefault SYSTEM_WORKQUEUE_STACK_SIZE
 configdefault BT_RX_STACK_SIZE
 	default 4096
 
+configdefault BT_LONG_WQ_STACK_SIZE
+	default 4096
+
 configdefault NUM_PREEMPT_PRIORITIES
 	default 56
 
