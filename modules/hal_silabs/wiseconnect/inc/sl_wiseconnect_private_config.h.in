@@ -1,0 +1,34 @@
+/*
+ * Copyright (c) 2026 Silicon Laboratories Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Generated private configuration for the WiseConnect HAL.
+ * Keep implementation-only macros here; anything consumed by a shared header
+ * belongs in sl_wiseconnect_config.h.in.
+ */
+
+#ifndef SL_WISECONNECT_PRIVATE_CONFIG_H
+#define SL_WISECONNECT_PRIVATE_CONFIG_H
+
+/* Implementation-only settings. */
+#define SL_SI91X_ENABLE_LITTLE_ENDIAN 1
+#define SLI_CODE_CLASSIFICATION_DISABLE 1
+#define SL_SI91X_REQUIRES_INTF_PLL 1
+#define SLI_SI91X_MCU_ENABLE_FLASH_BASED_EXECUTION 1
+#define SLI_SI91X_MCU_ENABLE_IPMU_APIS 1
+
+/* PSRAM and power details used by WiseConnect implementation sources. */
+#cmakedefine SLI_SI91X_MCU_PSRAM_PRESENT 1
+#cmakedefine SLI_SI91X_MCU_ENABLE_PSRAM_FEATURE 1
+#cmakedefine SLI_SI91X_MCU_EXTERNAL_LDO_FOR_PSRAM 1
+#cmakedefine SLI_SI91X_MCU_INTERNAL_LDO_FOR_PSRAM 1
+
+/* Wi-Fi implementation options not referenced by shared headers. */
+#cmakedefine SLI_SI91X_CONFIG_WIFI6_PARAMS 1
+#cmakedefine SLI_SI91X_SOCKETS 1
+
+/* Power-management implementation options. */
+#cmakedefine SL_SLEEP_TIMER 1
+#cmakedefine SLI_WIRELESS_COMPONENT_PRESENT 1
+
+#endif /* SL_WISECONNECT_PRIVATE_CONFIG_H */
