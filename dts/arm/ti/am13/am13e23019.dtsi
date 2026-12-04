@@ -6,6 +6,7 @@
 
 #include "am13e.dtsi"
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
+#include <zephyr/dt-bindings/reset/ti_am13_reset.h>
 
 / {
 	#address-cells = <1>;
@@ -123,6 +124,90 @@
 			ti,pwren-bit = <13>;
 			ti,reset-bit = <13>;
 			status = "disabled";
+		};
+
+		cmpss0: cmpss@40460000 {
+			compatible = "ti,am13-cmpss";
+			reg = <0x40460000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			power-domains = <&pd_cmpss0>;
+			resets = <&rst AM13_RESET_CMPSS0>;
+
+			cmpss0_h: comparator@0 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <0>;
+				status = "disabled";
+			};
+
+			cmpss0_l: comparator@1 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <1>;
+				status = "disabled";
+			};
+		};
+
+		cmpss1: cmpss@40461000 {
+			compatible = "ti,am13-cmpss";
+			reg = <0x40461000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			power-domains = <&pd_cmpss1>;
+			resets = <&rst AM13_RESET_CMPSS1>;
+
+			cmpss1_h: comparator@0 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <0>;
+				status = "disabled";
+			};
+
+			cmpss1_l: comparator@1 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <1>;
+				status = "disabled";
+			};
+		};
+
+		cmpss2: cmpss@40462000 {
+			compatible = "ti,am13-cmpss";
+			reg = <0x40462000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			power-domains = <&pd_cmpss2>;
+			resets = <&rst AM13_RESET_CMPSS2>;
+
+			cmpss2_h: comparator@0 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <0>;
+				status = "disabled";
+			};
+
+			cmpss2_l: comparator@1 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <1>;
+				status = "disabled";
+			};
+		};
+
+		cmpss3: cmpss@40463000 {
+			compatible = "ti,am13-cmpss";
+			reg = <0x40463000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			power-domains = <&pd_cmpss3>;
+			resets = <&rst AM13_RESET_CMPSS3>;
+
+			cmpss3_h: comparator@0 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <0>;
+				status = "disabled";
+			};
+
+			cmpss3_l: comparator@1 {
+				compatible = "ti,am13-cmpss-comparator";
+				reg = <1>;
+				status = "disabled";
+			};
 		};
 	};
 };
