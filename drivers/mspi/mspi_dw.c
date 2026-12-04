@@ -1902,6 +1902,11 @@ static int _api_xip_config(const struct device *dev,
 	int rc;
 
 	if (!cfg->enable) {
+		/* Nothing to undo, and no usage count to drop */
+		if ((dev_data->xip_enabled & BIT(dev_id->dev_idx)) == 0U) {
+			return 0;
+		}
+
 		rc = vendor_specific_xip_disable(dev, dev_id, cfg);
 		if (rc < 0) {
 			return rc;
