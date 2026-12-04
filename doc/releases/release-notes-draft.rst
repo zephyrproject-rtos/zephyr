@@ -337,6 +337,10 @@ Libraries / Subsystems
   * DSA: A user port without a MAC address of its own takes the one of the conduit, so that a
     board does not have to give each port of a switch an address.
 
+  * DSA: Switch chips that are managed through a bus are supported, with the Microchip KSZ8567
+    on SPI as the first one. Its user ports are separate network interfaces, and its integrated
+    PHYs are devices on an MDIO bus of the switch, see :ref:`dsa`.
+
   * Ethernet bridge
 
     * The bridge learns the port of each source MAC address into its FDB

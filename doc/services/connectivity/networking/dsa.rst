@@ -111,6 +111,84 @@ of i.MX NETC.
            };                                                                                  \
            DSA_SWITCH_INST_INIT(n, &dsa_netc_api, &dsa_netc_data_##n, DSA_NETC_PORT_INST_INIT);
 
+Switch chips on a bus
+*********************
+
+A switch chip that is managed through a bus such as SPI is a node of that bus. Its driver
+defines a device for the switch node, which resets and identifies the chip, next to the port
+devices the macros above define.
+
+The ports of the switch are its child nodes with the ``zephyr,dsa-port`` compatible. Other
+child nodes are left to their own drivers. One of them can be an MDIO bus for the PHYs
+integrated in the chip, whose registers are reached through the registers of the switch. A
+port then refers to its PHY with ``phy-handle`` as it does for an external PHY. Every user
+port needs a PHY, as its interface follows the link state of it.
+
+The host connects to such a switch with a MAC to MAC link, so the Ethernet controller of the
+conduit has a fixed link:
+
+.. code-block:: devicetree
+
+   &mac {
+           phy-handle = <&conduit_link>;
+           phy-connection-type = "rmii";
+   };
+
+   &mdio {
+           conduit_link: ethernet-phy@0 {
+                   compatible = "ethernet-phy-fixed-link";
+                   reg = <0>;
+                   default-speeds = "100BASE Full-Duplex";
+           };
+   };
+
+   &spi1 {
+           switch@0 {
+                   compatible = "microchip,ksz8567";
+                   reg = <0>;
+                   spi-max-frequency = <25000000>;
+                   microchip,avddh-microvolt = <2500000>;
+                   #address-cells = <1>;
+                   #size-cells = <0>;
+
+                   port@0 {
+                           compatible = "zephyr,dsa-port";
+                           reg = <0>;
+                           phy-handle = <&switch_phy0>;
+                           zephyr,random-mac-address;
+                   };
+
+                   port@5 {
+                           compatible = "zephyr,dsa-port";
+                           reg = <5>;
+                           ethernet = <&mac>;
+                           phy-connection-type = "rmii";
+                   };
+
+                   mdio {
+                           compatible = "microchip,ksz9477-mdio";
+                           #address-cells = <1>;
+                           #size-cells = <0>;
+
+                           switch_phy0: ethernet-phy@0 {
+                                   compatible = "ethernet-phy";
+                                   reg = <0>;
+                           };
+                   };
+           };
+   };
+
+A tag makes the frames on the conduit longer than a standard Ethernet frame by
+:kconfig:option:`CONFIG_DSA_TAG_SIZE` bytes, which a tag protocol sets a default for. The
+driver of the conduit has to send and receive frames of that length. For a tag at the end of
+the frame it also has to hand over received frames without their FCS. The conduit receives
+frames for the MAC addresses of all the user ports, for which the DSA core enables the
+promiscuous mode with :kconfig:option:`CONFIG_DSA_CONDUIT_PROMISC_ON`.
+
+The user ports are separate interfaces: a frame received on a user port is forwarded to the
+host only, and the switch does not forward between its user ports. Each user port needs a MAC
+address, for example with ``zephyr,random-mac-address``.
+
 Common pitfalls using DSA setups
 ********************************
 
