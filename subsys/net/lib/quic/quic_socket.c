@@ -72,7 +72,7 @@ static int quic_connection_init(struct quic_context *ctx,
 		/* Always allocate a dedicated client endpoint per connection
 		 * context. Orphans from prior failed opens were dropped above.
 		 */
-		ep = alloc_endpoint(ctx, remote_addr, local_addr);
+		ep = alloc_endpoint(ctx, remote_addr, local_addr, SLAB_ALLOC_TIMEOUT);
 		if (ep == NULL) {
 			k_mutex_unlock(&endpoints_lock);
 			k_mutex_unlock(&contexts_lock);
