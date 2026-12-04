@@ -1354,6 +1354,43 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* The :dtcompatible:`ti,j7-rti-wdt` binding now requires the ``clocks`` property and no longer
+  has ``clock-frequency``: the driver reads the clock rate from the clock controller. The RTI
+  nodes in the TI SoC devicetree files point ``clocks`` at a :dtcompatible:`fixed-clock` node
+  with their previous rate, except on AM62L. The AM62L RTI nodes keep their SCMI clock and now
+  select its 32768 Hz parent, so timeouts round up to a multiple of 250 ms: review the feed
+  intervals of AM62L applications. Out-of-tree RTI nodes must set ``clocks`` as well and drop
+  ``clock-frequency``, moving its value to a :dtcompatible:`fixed-clock` node, for example:
+
+  .. code-block:: devicetree
+
+     / {
+         rti_clk: rti-clock {
+             compatible = "fixed-clock";
+             clock-frequency = <DT_FREQ_M(25)>;
+             #clock-cells = <0>;
+         };
+     };
+
+     &my_rti {
+         clocks = <&rti_clk>;
+     };
+
+  The driver selects :kconfig:option:`CONFIG_CLOCK_CONTROL_FIXED_RATE_CLOCK` when a
+  :dtcompatible:`fixed-clock` node is enabled.
+
+* On every :dtcompatible:`ti,j7-rti-wdt` node, ``window.max`` now rounds up to a whole step of
+  8192 clock cycles. At the same clock rate the programmed timeout is unchanged, except that a
+  ``window.max`` of a whole number of steps now gives exactly that many steps instead of one more.
+  When the requested window share would then open after ``window.min``, the driver widens the
+  window, up to the whole timeout, so a feed at ``window.min`` is always accepted and an earlier
+  feed may be too. For example, ``{700, 1400}`` ms on AM62L programs a 1500 ms timeout with a 100 %
+  window, and ``{500, 1000}`` ms at 25 MHz keeps its 3052-step timeout, but its window widens from
+  50 % to 100 %.
+
 Wi-Fi
 =====
 
