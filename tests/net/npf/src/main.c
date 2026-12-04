@@ -1425,4 +1425,47 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
 	zassert_local_in_matched(result);
 }
 
+/*
+ * IGMP filtering
+ */
+
+#define TEST_IGMP_MSG_LEN 8
+
+ZTEST(net_pkt_filter_test_suite, test_npf_igmp)
+{
+	static NPF_IGMP_MATCH(match_igmp);
+	/* IGMPv2 general query: type, max response time, checksum, group */
+	uint8_t query[TEST_IGMP_MSG_LEN] = {0x11, 100};
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	test_chksum_put(test_chksum_add(0, query, sizeof(query)), &query[2]);
+
+	len = put_ipv4_pkt(data, NET_IPPROTO_IGMP, 0, 0, 0, query, sizeof(query));
+	result = local_in_test_pkt(&match_igmp.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* IP options in front of the IGMP message */
+	len = put_ipv4_pkt(data, NET_IPPROTO_IGMP, 0, TEST_IP_OPTS_LEN, 0, query, sizeof(query));
+	result = local_in_test_pkt(&match_igmp.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* other protocol */
+	len = put_ipv4_pkt(data, NET_IPPROTO_UDP, 0, 0, 0, NULL, 0);
+	result = local_in_test_pkt(&match_igmp.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* other address family */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, false, NULL, 0);
+	result = local_in_test_pkt(&match_igmp.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* a message with a wrong checksum is dropped before the rules */
+	query[2] ^= 0xff;
+	len = put_ipv4_pkt(data, NET_IPPROTO_IGMP, 0, 0, 0, query, sizeof(query));
+	result = local_in_test_pkt(&match_igmp.test, NET_AF_INET, data, len);
+	zassert_local_in_not_seen(result);
+}
+
 ZTEST_SUITE(net_pkt_filter_test_suite, NULL, test_npf_iface, NULL, NULL, NULL);
