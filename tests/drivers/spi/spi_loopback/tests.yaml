@@ -343,6 +343,7 @@ tests:
       - platform:frdm_imxrt1186/mimxrt1186/cm7:DTC_OVERLAY_FILE="boards/frdm_imxrt1186_flexio_spi.overlay"
       - platform:frdm_imxrt1152/mimxrt1152:DTC_OVERLAY_FILE="boards/frdm_imxrt1152_flexio_spi.overlay"
       - platform:frdm_mcxe31b/mcxe31b:DTC_OVERLAY_FILE="boards/frdm_mcxe31b_flexio_spi.overlay"
+      - platform:frdm_mcxc444/mcxc444:DTC_OVERLAY_FILE="boards/frdm_mcxc444_flexio_spi.overlay"
     filter: CONFIG_DT_HAS_NXP_FLEXIO_ENABLED and
             CONFIG_DT_HAS_NXP_FLEXIO_SPI_ENABLED
     platform_allow:
@@ -356,6 +357,7 @@ tests:
       - frdm_imxrt1186/mimxrt1186/cm7
       - frdm_imxrt1152/mimxrt1152
       - frdm_mcxe31b
+      - frdm_mcxc444
   drivers.spi.nrf54h_fast_2mhz:
     extra_args:
       - DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_fast.overlay"
