@@ -230,6 +230,14 @@ def ast_expr(ast, env, edt):
             if (node.matching_compat == compat or compat in node.compats) and node.status == "okay":
                 return True
         return False
+    elif ast[0] == "dt_compat_enabled_num":
+        compat = ast[1][0]
+        num = int(ast[1][1])
+        count = 0
+        for node in edt.nodes:
+            if (node.matching_compat == compat or compat in node.compats) and node.status == "okay":
+                count += 1
+        return count == num
     elif ast[0] == "dt_alias_exists":
         alias = ast[1][0]
         for node in edt.nodes:
