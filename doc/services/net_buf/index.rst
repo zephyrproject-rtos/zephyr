@@ -11,9 +11,16 @@ Network Buffers
 Overview
 ********
 
-Network buffers are a core concept of how the networking stack
-(as well as the Bluetooth stack) pass data around. The API for them is
-defined in :zephyr_file:`include/zephyr/net_buf.h`.
+:dfn:`Network buffers` are generic objects which can be used to pass data around
+inside of and between :term:`software components <software component>`.
+
+.. note::
+
+  While network buffers were originally used in the networking stack (hence their name),
+  they are completely independent and can be used outside of it too. For example,
+  Zephyr's Bluetooth and USB stacks also make use of network buffers.
+
+The API for network buffers is defined in :zephyr_file:`include/zephyr/net_buf.h`.
 
 Buffer Layout
 *************
