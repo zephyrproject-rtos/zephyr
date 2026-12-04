@@ -183,12 +183,68 @@ static int quic_tls_effective_verify_level(const struct quic_tls_context *ctx)
 	return MBEDTLS_SSL_VERIFY_NONE;
 }
 
+#if defined(MBEDTLS_X509_CRT_PARSE_C)
+/* Add the certificates that follow the first one in the certificate list of
+ * a Certificate message to the chain of the peer: they are what leads from
+ * its certificate to a trusted one. The message was checked by
+ * parse_certificate(). The certificates are read in place, so the chain is
+ * freed before the message goes away. One that cannot be read ends the chain
+ * there, and the verification decides whether what there is will do.
+ */
+static void add_peer_chain_certificates(mbedtls_x509_crt *chain, const uint8_t *msg,
+					size_t msg_len)
+{
+	size_t pos = 1U + msg[0]; /* Request context */
+	size_t list_end;
+	int i = 0;
+
+	list_end = pos + 3U + sys_get_be24(&msg[pos]);
+	if (list_end > msg_len) {
+		return;
+	}
+
+	pos += 3U;
+
+	while (pos + 3U <= list_end) {
+		size_t cert_len = sys_get_be24(&msg[pos]);
+		int ret;
+
+		pos += 3U;
+		if (cert_len + 2U > list_end - pos) {
+			return;
+		}
+
+		/* The first certificate is the one of the peer itself, which
+		 * the limit does not count, as for a chain of our own.
+		 */
+		if (i > CONFIG_QUIC_TLS_MAX_CERT_CHAIN_DEPTH) {
+			NET_DBG("Peer certificate chain cut after %d certificates", i - 1);
+			return;
+		}
+
+		if (i > 0) {
+			ret = mbedtls_x509_crt_parse_der_nocopy(chain, &msg[pos], cert_len);
+			if (ret != 0) {
+				NET_DBG("Failed to parse certificate %d of the peer: -0x%04x",
+					i, -ret);
+				return;
+			}
+		}
+
+		pos += cert_len;
+		pos += 2U + sys_get_be16(&msg[pos]); /* Extensions */
+		i++;
+	}
+}
+#endif /* MBEDTLS_X509_CRT_PARSE_C */
+
 /*
  * Verify peer certificate using mbedtls
  * Called when processing Certificate message from peer
  */
 static int verify_peer_certificate(struct quic_tls_context *ctx,
-				   const uint8_t *cert_data, size_t cert_len)
+				   const uint8_t *cert_data, size_t cert_len,
+				   const uint8_t *msg, size_t msg_len)
 {
 #if defined(MBEDTLS_X509_CRT_PARSE_C)
 	mbedtls_x509_crt peer_crt;
@@ -209,6 +265,8 @@ static int verify_peer_certificate(struct quic_tls_context *ctx,
 		ret = -EINVAL;
 		goto out;
 	}
+
+	add_peer_chain_certificates(&peer_crt, msg, msg_len);
 
 	/* Verify against CA chain if available */
 	if (ctx->ca_cert) {
@@ -4945,7 +5003,8 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 
 		/* Verify the peer certificate against CA chain if configured */
 		if (ctx->peer_cert_len > 0) {
-			ret = verify_peer_certificate(ctx, ctx->peer_cert, ctx->peer_cert_len);
+			ret = verify_peer_certificate(ctx, ctx->peer_cert, ctx->peer_cert_len,
+						      msg, msg_len);
 			if (ret != 0) {
 				NET_DBG("Peer certificate verification failed: %d", ret);
 				return ret;
@@ -5891,6 +5950,63 @@ int quic_flush_deferred_crypto(struct quic_endpoint *ep)
 }
 #endif /* CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT */
 
+/* Write an ACK frame for one packet (RFC 9000 ch. 19.3), returns its length */
+static int quic_put_ack_frame(uint8_t *buf, size_t size, uint64_t largest_pn)
+{
+	size_t pos = 0;
+	int n;
+
+	/* The type, and after the packet number the ACK delay, the range
+	 * count and the first range, all zero for this one packet.
+	 */
+	if (size < 1U + 3U) {
+		return -ENOBUFS;
+	}
+
+	buf[pos++] = QUIC_FRAME_TYPE_ACK;
+
+	n = quic_put_varint(&buf[pos], size - pos - 3U, largest_pn);
+	if (n <= 0) {
+		return n < 0 ? n : -ENOBUFS;
+	}
+
+	pos += n;
+	buf[pos++] = 0;
+	buf[pos++] = 0;
+	buf[pos++] = 0;
+
+	return (int)pos;
+}
+
+/* Write the acknowledgment that is pending at an Initial or a Handshake
+ * level, so that it goes out with what is being sent there. Returns the
+ * length of the frame, 0 when none is pending or it does not fit. Called
+ * with send_lock held.
+ */
+ZTESTABLE_STATIC size_t quic_take_handshake_ack(struct quic_endpoint *ep,
+						enum quic_secret_level level,
+						uint8_t *buf, size_t size)
+{
+	int len;
+
+	if (level != QUIC_SECRET_LEVEL_INITIAL && level != QUIC_SECRET_LEVEL_HANDSHAKE) {
+		return 0;
+	}
+
+	if (!ep->handshake_ack[level].pending) {
+		return 0;
+	}
+
+	len = quic_put_ack_frame(buf, size, ep->handshake_ack[level].pkt_num);
+	if (len <= 0) {
+		return 0;
+	}
+
+	ep->handshake_ack[level].pending = false;
+
+	return (size_t)len;
+}
+
 /*
  * Build CRYPTO frame directly into endpoint's TX buffer
  * Returns pointer to where TLS data should be written
@@ -6281,9 +6397,10 @@ static int quic_send_packet_with_pn(struct quic_endpoint *ep,
 static int quic_send_prepared_frame(struct quic_endpoint *ep,
 				    enum quic_secret_level level,
 				    size_t frame_header_len,
-				    size_t data_len)
+				    size_t data_len,
+				    size_t trailer_len)
 {
-	size_t total_frame_len = frame_header_len + data_len;
+	size_t total_frame_len = frame_header_len + data_len + trailer_len;
 	int ret;
 
 	ret = quic_send_packet_from_txbuf(ep, level, total_frame_len, 0U, false, false);
@@ -6304,15 +6421,55 @@ static int quic_send_prepared_frame(struct quic_endpoint *ep,
 	return ret;
 }
 
-/* Updated TLS send callback, zero copy for TLS data */
-static int quic_tls_send_callback(void *user_data,
-				  enum quic_secret_level level,
-				  const uint8_t *data, size_t len)
+/* Room for frames in a packet of a level. The datagram stays within the
+ * size that the path is known to carry (RFC 9000 ch. 14.2), and the payload
+ * within the TX buffer, where the AEAD tag follows it.
+ */
+static size_t quic_packet_frame_room(struct quic_endpoint *ep, enum quic_secret_level level)
+{
+	size_t room = sizeof(ep->crypto.tx_buffer) - QUIC_AEAD_TAG_LEN;
+	size_t datagram_len = ep->max_tx_payload_size;
+	size_t overhead;
+
+	if (level == QUIC_SECRET_LEVEL_APPLICATION) {
+		/* Short header: the first byte and the connection ID */
+		overhead = 1U + ep->peer_cid_len;
+	} else {
+		/* Long header: the first byte, the version, both connection
+		 * IDs with their lengths and a Length field of two bytes.
+		 */
+		overhead = 1U + 4U + 1U + ep->peer_cid_len + 1U + ep->my_cid_len + 2U;
+
+		if (level == QUIC_SECRET_LEVEL_INITIAL) {
+			size_t token_len = ep->token.initial_type != QUIC_TOKEN_NONE ?
+					   ep->token.initial_len : 0U;
+
+			overhead += quic_get_varint_size(token_len) + token_len;
+		}
+	}
+
+	overhead += QUIC_HP_MAX_PN_LEN + QUIC_AEAD_TAG_LEN;
+	if (overhead >= datagram_len) {
+		return 0;
+	}
+
+	return MIN(room, datagram_len - overhead);
+}
+
+/* TLS send callback: sends a handshake message as CRYPTO data */
+ZTESTABLE_STATIC int quic_tls_send_callback(void *user_data,
+					    enum quic_secret_level level,
+					    const uint8_t *data, size_t len)
 {
 	struct quic_endpoint *ep = user_data;
 	size_t frame_header_len;
+	size_t sent = 0;
+	size_t overhead;
+	size_t ack_len;
+	size_t chunk;
+	size_t room;
 	uint8_t *dest;
-	int ret;
+	int ret = 0;
 
 	if (ep == NULL || data == NULL || len == 0) {
 		return -EINVAL;
@@ -6327,18 +6484,60 @@ static int quic_tls_send_callback(void *user_data,
 
 	k_mutex_lock(&ep->send_lock, K_FOREVER);
 
-	/* Prepare frame header, get destination for TLS data */
-	dest = quic_prepare_crypto_frame(ep, level, len, &frame_header_len);
-	if (dest == NULL) {
-		k_mutex_unlock(&ep->send_lock);
-		return -ENOBUFS;
+	room = quic_packet_frame_room(ep, level);
+
+	/* A message that does not fit a packet is spread over several, each
+	 * with a CRYPTO frame for its part of it (RFC 9000 ch. 19.6).
+	 */
+	while (sent < len) {
+		/* The frame type, the offset and a length of two bytes */
+		overhead = 1U + quic_get_varint_size(ep->crypto.stream[level].tx_offset) + 2U;
+		if (room <= overhead) {
+			ret = -ENOBUFS;
+			break;
+		}
+
+		chunk = MIN(len - sent, room - overhead);
+
+		/* Prepare frame header, get destination for TLS data */
+		dest = quic_prepare_crypto_frame(ep, level, chunk, &frame_header_len);
+		if (dest == NULL) {
+			ret = -ENOBUFS;
+			break;
+		}
+
+		/* Copy TLS data into frame */
+		memcpy(dest, &data[sent], chunk);
+
+		/* A packet of the peer that waits for its acknowledgment at
+		 * this level gets it with this one, where the frame fits.
+		 * The frame follows the CRYPTO frame: the first frame is what
+		 * tells that the packet has to be acknowledged in turn.
+		 *
+		 * The frames behind the one that this replies to are not
+		 * handled yet, while a packet is acknowledged only once all
+		 * of its frames are (RFC 9000 ch. 13.1). Should one of them
+		 * fail, the handshake ends and the connection with it, so
+		 * the peer has no use for what was acknowledged.
+		 */
+		ack_len = quic_take_handshake_ack(ep, level, dest + chunk,
+						  room - frame_header_len - chunk);
+
+		/* Send */
+		ret = quic_send_prepared_frame(ep, level, frame_header_len, chunk, ack_len);
+		if (ret != 0) {
+			if (ack_len > 0U) {
+				/* The packet was neither sent nor queued, so
+				 * the acknowledgment is pending again.
+				 */
+				ep->handshake_ack[level].pending = true;
+			}
+
+			break;
+		}
+
+		sent += chunk;
 	}
-
-	/* Copy TLS data into frame */
-	memcpy(dest, data, len);
-
-	/* Send */
-	ret = quic_send_prepared_frame(ep, level, frame_header_len, len);
 
 	k_mutex_unlock(&ep->send_lock);
 
@@ -7301,6 +7500,10 @@ static int quic_tls_clone(struct quic_tls_context *target_tls,
 
 	memcpy(&target_tls->options, &source_tls->options,
 	       sizeof(target_tls->options));
+
+	memcpy(target_tls->cert_chain_tags, source_tls->cert_chain_tags,
+	       sizeof(target_tls->cert_chain_tags));
+	target_tls->cert_chain_count = source_tls->cert_chain_count;
 
 	return 0;
 }
