@@ -713,6 +713,10 @@ static int ov5640_set_frmival(const struct device *dev, struct video_frmival *fr
 	uint8_t i, ind = 0;
 	uint32_t desired_frmrate, best_match = drv_data->cur_mode->frmrate_config[ind].frmrate;
 
+	if ((frmival->numerator == 0U) || (frmival->denominator == 0U)) {
+		return -EINVAL;
+	}
+
 	desired_frmrate = DIV_ROUND_CLOSEST(frmival->denominator, frmival->numerator);
 
 	/* Find the supported frame rate closest to the desired one */
