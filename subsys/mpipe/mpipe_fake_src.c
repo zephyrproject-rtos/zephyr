@@ -28,7 +28,8 @@ static int mpipe_fake_src_pool_acquire(struct mpipe_buffer_pool *pool, struct ne
 
 	nb = net_buf_alloc_len(pool->nb_pool, pool->config.size, K_NO_WAIT);
 	if (nb == NULL) {
-		LOG_ERR("Failed to acquire buffer from the pool");
+		LOG_ERR("Element %u: failed to acquire a buffer from the pool",
+			CONTAINER_OF(pool, struct mpipe_fake_src, pool)->src.element.object.id);
 		return -ENOBUFS;
 	}
 
@@ -37,7 +38,7 @@ static int mpipe_fake_src_pool_acquire(struct mpipe_buffer_pool *pool, struct ne
 	meta = mpipe_buffer_get_meta(nb);
 	meta->pool = pool;
 	meta->bytes_used = pool->config.size;
-	meta->timestamp = k_uptime_get_32();
+	meta->pts = 0;
 
 	*buf = nb;
 
@@ -54,7 +55,7 @@ static int mpipe_fake_src_pool_release(struct mpipe_buffer_pool *pool, struct ne
 
 	if (meta != NULL) {
 		meta->bytes_used = 0;
-		meta->timestamp = 0;
+		meta->pts = 0;
 		meta->driver_buf = NULL;
 		meta->priv = NULL;
 	}
