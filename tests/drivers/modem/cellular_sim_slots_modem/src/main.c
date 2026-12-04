@@ -14,7 +14,8 @@
  *   - a SIMCom A76xx with two SIM interfaces, which it selects with
  *     AT*SELECTSIMSLOT and keeps across power cycles, as in non-volatile memory.
  *     The SIM of the selected interface is initialized some time after the
- *     selection;
+ *     selection, and the modem echoes the commands it receives in CMUX mode, as
+ *     an A7663E does;
  *     No APN is configured, so the driver parks in WAIT_FOR_APN until a test
  *     sets one;
  *   - a Quectel BG95 whose single SIM interface is switched between two SIM
@@ -87,6 +88,9 @@ static struct k_work_delayable emu_cpin_work;
 
 /* No SIM in the selected slot: the SIM queries answer +CME ERROR: 10 */
 static atomic_t emu_no_sim;
+
+/* IMSI changes the driver reported with a value that is not a number */
+static atomic_t bad_imsi_events;
 
 /* Commands received in CMUX mode, one per line */
 static char emu_log[2048];
@@ -265,6 +269,12 @@ static void dlci1_respond(const char *line)
 	char resp[64];
 
 	emu_log_add(line);
+
+#if !SIM_BY_MUX
+	/* The A76xx echoes the commands on a CMUX channel, despite ATE0 */
+	snprintf(resp, sizeof(resp), "%s\r\n", line);
+	dce_send(dce_dlci1_pipe, resp);
+#endif
 
 	if (emu_fails(line)) {
 		dce_send(dce_dlci1_pipe, "ERROR\r\n");
@@ -576,6 +586,25 @@ static void assert_in_order(const char *first, const char *second)
 	zassert_true(pos_first < pos_second, "%s received after %s", first, second);
 }
 
+static void modem_info_cb(const struct device *dev, enum cellular_event event, const void *payload,
+			  void *user_data)
+{
+	const struct cellular_evt_modem_info *evt = payload;
+	char imsi[MODEM_CELLULAR_DATA_IMSI_LEN];
+
+	ARG_UNUSED(user_data);
+
+	if ((event != CELLULAR_EVENT_MODEM_INFO_CHANGED) ||
+	    (evt->field != CELLULAR_MODEM_INFO_SIM_IMSI)) {
+		return;
+	}
+
+	if ((cellular_get_modem_info(dev, CELLULAR_MODEM_INFO_SIM_IMSI, imsi, sizeof(imsi)) != 0) ||
+	    (imsi[0] == '\0') || (strspn(imsi, "0123456789") != strlen(imsi))) {
+		atomic_inc(&bad_imsi_events);
+	}
+}
+
 /* Check the ICCID and IMSI the driver has, of the SIM in a slot, or none for -1 */
 static void assert_sim_identity(int slot)
 {
@@ -597,6 +626,7 @@ static void assert_sim_identity(int slot)
 	zassert_ok(
 		cellular_get_modem_info(modem, CELLULAR_MODEM_INFO_SIM_IMSI, info, sizeof(info)));
 	zassert_str_equal(info, expected, "IMSI not the one of SIM slot %d", slot);
+	zassert_equal(atomic_get(&bad_imsi_events), 0, "IMSI reported with a value not a number");
 }
 
 static void *test_setup(void)
@@ -606,6 +636,8 @@ static void *test_setup(void)
 
 	zassert_true(device_is_ready(modem), "Modem not ready");
 	zassert_true(device_is_ready(modem_uart), "Emulated UART not ready");
+	zassert_ok(cellular_set_callback(modem, CELLULAR_EVENT_MODEM_INFO_CHANGED, modem_info_cb,
+					 NULL));
 
 	/* The driver started at boot; answer it from now on, from SIM interface 0 */
 	atomic_set(&emu_slot, 0);
