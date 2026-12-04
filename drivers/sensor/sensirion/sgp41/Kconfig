@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Dotcom IoT LLP
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_SGP41
+	bool "SGP41 VOC and NOx gas sensor driver"
+	default y
+	depends on DT_HAS_SENSIRION_SGP41_ENABLED
+	select I2C
+	select I2C_RTIO
+	select CRC
+	select RTIO
+	select RTIO_OP_DELAY
+	select SENSOR_ASYNC_API
+	help
+	  Enable driver for the Sensirion SGP41 VOC and NOx gas sensor.
+	  The driver supports both the legacy sample_fetch()/channel_get()
+	  API and the RTIO-based Read and Decode API.
