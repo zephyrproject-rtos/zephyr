@@ -24,6 +24,7 @@ LOG_MODULE_REGISTER(net_ipv4, CONFIG_NET_IPV4_LOG_LEVEL);
 #include "connection.h"
 #include "net_stats.h"
 #include "icmpv4.h"
+#include "igmp.h"
 #include "udp_internal.h"
 #include "tcp_internal.h"
 #include "dhcpv4/dhcpv4_internal.h"
@@ -336,6 +337,9 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
+#if defined(CONFIG_NET_IPV4_IGMP)
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(igmp_access, struct net_igmp_hdr);
+#endif
 	int real_len = net_pkt_get_len(pkt);
 	enum net_verdict verdict = NET_DROP;
 	union net_proto_header proto_hdr;
@@ -524,7 +528,11 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		break;
 #if defined(CONFIG_NET_IPV4_IGMP)
 	case NET_IPPROTO_IGMP:
-		verdict = net_ipv4_igmp_input(pkt, hdr);
+		proto_hdr.igmp = net_ipv4_igmp_input(pkt, &igmp_access);
+		if (proto_hdr.igmp) {
+			verdict = net_ipv4_igmp_process(pkt, hdr, proto_hdr.igmp);
+		}
+
 		if (verdict == NET_DROP) {
 			goto drop;
 		}
