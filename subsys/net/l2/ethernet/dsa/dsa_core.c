@@ -64,6 +64,10 @@ int dsa_xmit(const struct device *dev, struct net_pkt *pkt)
 
 	/* Tag protocol handles pkt first */
 	dsa_pkt = dsa_tag_xmit(iface, clone);
+	if (dsa_pkt == NULL) {
+		net_pkt_unref(clone);
+		return -ENOBUFS;
+	}
 
 	/* Transmit from conduit port */
 	ret = eth_api_conduit->send(dev_conduit, dsa_pkt);
