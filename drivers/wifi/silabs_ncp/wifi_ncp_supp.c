@@ -51,12 +51,13 @@ int wifi_ncp_supp_get_capa(void *if_priv, struct wpa_driver_capa *capa)
 
 	(void)memset(capa, 0, sizeof(*capa));
 	capa->key_mgmt = WPA_DRIVER_CAPA_KEY_MGMT_WPA_PSK |
-			 WPA_DRIVER_CAPA_KEY_MGMT_WPA2_PSK;
+			 WPA_DRIVER_CAPA_KEY_MGMT_WPA2_PSK |
+			 WPA_DRIVER_CAPA_KEY_MGMT_SAE;
 	capa->enc = WPA_DRIVER_CAPA_ENC_CCMP;
 	/* The co-processor authenticates and associates, the supplicant runs
-	 * the EAPOL handshake.
+	 * the SAE exchange and the EAPOL handshake.
 	 */
-	capa->flags = WPA_DRIVER_FLAGS_CONTROL_PORT;
+	capa->flags = WPA_DRIVER_FLAGS_SAE | WPA_DRIVER_FLAGS_CONTROL_PORT;
 	capa->max_scan_ssids = 1;
 
 	return 0;
