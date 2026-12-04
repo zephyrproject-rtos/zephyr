@@ -135,7 +135,10 @@ static inline void z_smp_swap_prepare(struct k_thread *new_thread, bool release_
 	}
 }
 
-/* Spin, with the scheduler lock held (!), on a thread that is known
+/**
+ * @brief Spin until a switched-out thread has finished saving its context.
+ *
+ * Spin, with the scheduler lock held (!), on a thread that is known
  * (!!) to have released the lock and be on a path where it will
  * deterministically (!!!) reach arch_switch() in very small constant
  * time.
@@ -153,6 +156,12 @@ static inline void z_smp_swap_prepare(struct k_thread *new_thread, bool release_
  * treat this because the scheduler lock can't be released by the
  * switched-to thread, which is going to (obviously) be running its
  * own code and doesn't know it was switched out.
+ *
+ * Together with keeping the current thread out of the run queue until
+ * the context switch is inexorable (see z_smp_switch_requeue()), this
+ * is what keeps a thread from executing on two CPUs at once.
+ *
+ * @satisfies ZEP-SRS-34-25
  */
 static inline void z_sched_switch_spin(struct k_thread *thread)
 {

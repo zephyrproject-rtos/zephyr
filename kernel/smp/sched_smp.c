@@ -227,6 +227,15 @@ void *z_get_next_switch_handle(void *interrupted)
 	return ret;
 }
 
+/**
+ * @brief Requeue the switched-out thread once the switch is inexorable.
+ *
+ * The outgoing thread goes back at the tail of its priority level, so a
+ * preempted thread runs again only after the equal-priority threads that
+ * were already ready when it was preempted.
+ *
+ * @satisfies ZEP-SRS-34-26
+ */
 void z_smp_switch_requeue(struct k_thread *old_thread)
 {
 	/* Now add _current back to the run queue, once we are
