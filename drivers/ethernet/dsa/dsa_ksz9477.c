@@ -43,6 +43,12 @@ LOG_MODULE_REGISTER(dsa_ksz9477, CONFIG_ETHERNET_LOG_LEVEL);
  */
 #define KSZ9477_RESET_WAIT  K_MSEC(100)
 
+/* The most ports a switch of the family has */
+#define KSZ9477_PORTS_MAX 7
+
+/* An access of the reserved multicast table takes less than 100 us to finish */
+#define KSZ9477_STATIC_TABLE_POLLS 10
+
 struct ksz9477_chip_info {
 	uint16_t chip_id;
 	uint8_t num_ports;
@@ -64,8 +70,13 @@ struct ksz9477_data {
 	/* Serializes the updates of a register */
 	struct k_mutex lock;
 	uint8_t user_ports;
+	/* The user ports whose interface is up */
+	uint8_t enabled_ports;
 	uint8_t cpu_port;
 	bool has_cpu_port;
+	bool is_set_up;
+	/* The Ethernet bridge each user port is in, NULL for none */
+	struct net_if *bridge[KSZ9477_PORTS_MAX];
 };
 
 static void ksz9477_spi_cmd(uint8_t *cmd, uint32_t op, uint32_t reg)
@@ -529,39 +540,47 @@ static int ksz9477_port_init(const struct device *dev)
 }
 
 /*
- * Runs once all the ports are initialized. The user ports are kept apart from each other:
- * a frame received on one of them goes to the CPU port only. Without address learning
- * the destination of a frame is never found on another port, which the switch would
- * drop the frame for.
+ * Set where each port forwards to. A user port that is not in a bridge is kept apart from
+ * the other user ports: a frame received on it goes to the CPU port only. Without address
+ * learning the destination of such a frame is never found on another port, which the
+ * switch would drop the frame for. The user ports in the same bridge also forward to each
+ * other, to the port the address of the destination was learned on. A user port whose
+ * interface is down neither receives nor transmits.
  */
-static int ksz9477_switch_setup(const struct dsa_switch_context *dsa_switch_ctx)
+static int ksz9477_forwarding_setup(const struct device *dev)
 {
-	const struct ksz9477_data *data = dsa_switch_ctx->prv_data;
-	const struct ksz9477_config *config = data->dev->config;
-	const struct device *dev = data->dev;
+	const struct ksz9477_config *config = dev->config;
+	const struct ksz9477_data *data = dev->data;
+	bool bridged = false;
 	int ret;
 
-	if (!device_is_ready(dev)) {
-		return -ENODEV;
-	}
-
-	if (!data->has_cpu_port) {
-		LOG_ERR("No CPU port");
-		return -EINVAL;
-	}
-
 	for (uint8_t port = 0; port < config->info->num_ports; port++) {
-		uint8_t state = KSZ9477_PORT_LEARNING_DIS;
+		uint8_t state = 0;
 		uint32_t members = 0;
 
-		if (port == data->cpu_port) {
-			members = data->user_ports;
-			state |= KSZ9477_PORT_TX_ENABLE | KSZ9477_PORT_RX_ENABLE;
-		} else if ((data->user_ports & BIT(port)) != 0U) {
+		if ((data->enabled_ports & BIT(port)) != 0U) {
 			members = BIT(data->cpu_port);
-			state |= KSZ9477_PORT_TX_ENABLE | KSZ9477_PORT_RX_ENABLE;
+			state = KSZ9477_PORT_TX_ENABLE | KSZ9477_PORT_RX_ENABLE;
+
+			if (data->bridge[port] == NULL) {
+				state |= KSZ9477_PORT_LEARNING_DIS;
+			} else {
+				bridged = true;
+			}
+
+			for (uint8_t other = 0; other < config->info->num_ports; other++) {
+				if (other != port && data->bridge[port] != NULL &&
+				    (data->enabled_ports & BIT(other)) != 0U &&
+				    data->bridge[other] == data->bridge[port]) {
+					members |= BIT(other);
+				}
+			}
+		} else if (port != data->cpu_port) {
+			/* Down, or not in the devicetree: neither receives nor transmits */
+			state = KSZ9477_PORT_LEARNING_DIS;
 		} else {
-			/* Not in the devicetree: neither receives nor transmits */
+			/* The CPU port is set up last */
+			continue;
 		}
 
 		ret = ksz9477_write32(dev, KSZ9477_PORT_REG(port, KSZ9477_PORT_CTRL1), members);
@@ -575,27 +594,260 @@ static int ksz9477_switch_setup(const struct dsa_switch_context *dsa_switch_ctx)
 		}
 	}
 
+	/*
+	 * The address of the host is learned on the CPU port for the bridged ports, so that
+	 * a frame for the host is not flooded to all of them
+	 */
+	ret = ksz9477_write32(dev, KSZ9477_PORT_REG(data->cpu_port, KSZ9477_PORT_CTRL1),
+			      data->enabled_ports);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return ksz9477_write8(dev, KSZ9477_PORT_REG(data->cpu_port, KSZ9477_PORT_MSTP_STATE),
+			      KSZ9477_PORT_TX_ENABLE | KSZ9477_PORT_RX_ENABLE |
+			      (bridged ? 0U : KSZ9477_PORT_LEARNING_DIS));
+}
+
+/* Runs once all the ports are initialized */
+/* Write the entry registers to the reserved multicast table */
+static int ksz9477_reserved_table_write(const struct device *dev, uint8_t index)
+{
+	uint8_t ctrl[sizeof(uint32_t)];
+	int ret;
+
+	ret = ksz9477_write32(dev, KSZ9477_REG_STATIC_TABLE_CTRL,
+			      FIELD_PREP(KSZ9477_RESERVED_TABLE_INDEX_MASK, index) |
+				      KSZ9477_RESERVED_TABLE_SELECT | KSZ9477_STATIC_TABLE_START);
+	if (ret != 0) {
+		return ret;
+	}
+
+	for (int i = 0; i < KSZ9477_STATIC_TABLE_POLLS; i++) {
+		ret = ksz9477_read(dev, KSZ9477_REG_STATIC_TABLE_CTRL, ctrl, sizeof(ctrl));
+		if (ret != 0) {
+			return ret;
+		}
+
+		if ((sys_get_be32(ctrl) & KSZ9477_STATIC_TABLE_START) == 0U) {
+			return 0;
+		}
+
+		k_sleep(K_USEC(100));
+	}
+
+	return -ETIMEDOUT;
+}
+
+/*
+ * Set where the frames to the reserved group addresses 01:80:C2:00:00:00 to
+ * 01:80:C2:00:00:2F go. Without the table they are forwarded as any other multicast
+ * frame, also between the bridged ports, and the ports of the table are by default for
+ * a host on the last port of the switch.
+ *
+ * The frames for the protocols of a port, such as LLDP, IEEE 802.1X and the peer delay
+ * of gPTP, go to the host only, which is told the port they were received on. The
+ * frames of a flow control are dropped.
+ *
+ * The BPDUs are forwarded although a bridge is not to forward them, as the switch does
+ * not take part in a spanning tree. The bridges around it then still find a loop that
+ * goes through the switch.
+ *
+ * The frames to the addresses from 01:80:C2:00:00:10 on, such as those of MMRP and MVRP,
+ * are forwarded as a bridge forwards them, and passed to the host.
+ *
+ * A port forwards them to the ports it forwards to only, so that a port outside of a
+ * bridge passes them to the host.
+ */
+static int ksz9477_reserved_mcast_setup(const struct device *dev)
+{
+	const struct ksz9477_config *config = dev->config;
+	const struct ksz9477_data *data = dev->data;
+	const uint32_t host = BIT(data->cpu_port);
+	const uint32_t all = BIT_MASK(config->info->num_ports);
+	/* An address of each group of the table, which is indexed by the last byte */
+	const struct {
+		uint8_t index;
+		uint32_t ports;
+	} groups[] = {
+		{0x00, all},
+		{0x01, 0U},
+		{0x03, host},
+		{0x10, all},
+		{0x20, all},
+		{0x21, all},
+		{0x02, host},
+		{0x11, all},
+	};
+	int ret;
+
+	ARRAY_FOR_EACH_PTR(groups, group) {
+		ret = ksz9477_write32(dev, KSZ9477_REG_STATIC_ENTRY2, group->ports);
+		if (ret != 0) {
+			return ret;
+		}
+
+		ret = ksz9477_reserved_table_write(dev, group->index);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return ksz9477_update8(dev, KSZ9477_REG_LUE_CTRL0, KSZ9477_RESERVED_MCAST_ENABLE,
+			       KSZ9477_RESERVED_MCAST_ENABLE);
+}
+
+static int ksz9477_switch_setup(const struct dsa_switch_context *dsa_switch_ctx)
+{
+	struct ksz9477_data *data = dsa_switch_ctx->prv_data;
+	const struct device *dev = data->dev;
+	int ret;
+
+	if (!device_is_ready(dev)) {
+		return -ENODEV;
+	}
+
+	if (!data->has_cpu_port) {
+		LOG_ERR("No CPU port");
+		return -EINVAL;
+	}
+
+	ret = ksz9477_forwarding_setup(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = ksz9477_reserved_mcast_setup(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
 	ret = ksz9477_update8(dev, KSZ9477_PORT_REG(data->cpu_port, KSZ9477_PORT_OPERATION_CTRL0),
 			      KSZ9477_TAIL_TAG_ENABLE, KSZ9477_TAIL_TAG_ENABLE);
 	if (ret != 0) {
 		return ret;
 	}
 
-	return ksz9477_update8(dev, KSZ9477_REG_SWITCH_OPERATION, KSZ9477_START_SWITCH,
-			       KSZ9477_START_SWITCH);
+	ret = ksz9477_update8(dev, KSZ9477_REG_SWITCH_OPERATION, KSZ9477_START_SWITCH,
+			      KSZ9477_START_SWITCH);
+	if (ret == 0) {
+		data->is_set_up = true;
+	}
+
+	return ret;
+}
+
+/* Forget the addresses the switch has learned */
+static int ksz9477_flush_learned(const struct device *dev)
+{
+	int ret;
+
+	ret = ksz9477_update8(dev, KSZ9477_REG_LUE_CTRL2, KSZ9477_FLUSH_OPTION_MASK,
+			      FIELD_PREP(KSZ9477_FLUSH_OPTION_MASK, KSZ9477_FLUSH_OPTION_DYNAMIC));
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Clears by itself */
+	return ksz9477_update8(dev, KSZ9477_REG_LUE_CTRL1, KSZ9477_FLUSH_ADDRESS_TABLE,
+			       KSZ9477_FLUSH_ADDRESS_TABLE);
+}
+
+/* The interface of a port is brought up or down */
+static int ksz9477_port_set_enabled(const struct device *dev, bool enabled)
+{
+	const struct dsa_port_config *port_config = dev->config;
+	const struct dsa_switch_context *dsa_switch_ctx = dev->data;
+	struct ksz9477_data *data = dsa_switch_ctx->prv_data;
+	int ret = 0;
+
+	if (port_config->ethernet_connection != NULL) {
+		/* The CPU port follows the user ports */
+		return 0;
+	}
+
+	(void)k_mutex_lock(&data->lock, K_FOREVER);
+
+	WRITE_BIT(data->enabled_ports, port_config->port_idx, enabled);
+
+	/* The setup of the switch applies the ports enabled before it */
+	if (data->is_set_up) {
+		ret = ksz9477_forwarding_setup(data->dev);
+		if (ret == 0 && !enabled) {
+			ret = ksz9477_flush_learned(data->dev);
+		}
+	}
+
+	(void)k_mutex_unlock(&data->lock);
+
+	return ret;
+}
+
+static int ksz9477_port_enable(const struct device *dev)
+{
+	return ksz9477_port_set_enabled(dev, true);
+}
+
+static int ksz9477_port_disable(const struct device *dev)
+{
+	return ksz9477_port_set_enabled(dev, false);
+}
+
+/*
+ * A port joins or leaves an Ethernet bridge. The addresses learned so far are forgotten,
+ * as one of them on a port that is no longer reachable would have its frames dropped
+ * until it ages out.
+ */
+static int ksz9477_set_config(const struct device *dev, enum ethernet_config_type type,
+			      const struct ethernet_config *config)
+{
+	const struct dsa_port_config *port_config = dev->config;
+	const struct dsa_switch_context *dsa_switch_ctx = dev->data;
+	struct ksz9477_data *data = dsa_switch_ctx->prv_data;
+	int ret;
+
+	if (type != ETHERNET_CONFIG_TYPE_BRIDGE_PORT) {
+		return -ENOTSUP;
+	}
+
+	if (!data->is_set_up) {
+		return -ENODEV;
+	}
+
+	(void)k_mutex_lock(&data->lock, K_FOREVER);
+
+	data->bridge[port_config->port_idx] = config->bridge;
+
+	ret = ksz9477_forwarding_setup(data->dev);
+	if (ret == 0) {
+		ret = ksz9477_flush_learned(data->dev);
+	}
+
+	if (ret != 0 && config->bridge != NULL) {
+		/* The bridge forwards in software for a port the switch did not take */
+		data->bridge[port_config->port_idx] = NULL;
+		(void)ksz9477_forwarding_setup(data->dev);
+	}
+
+	(void)k_mutex_unlock(&data->lock);
+
+	return ret;
 }
 
 static enum ethernet_hw_caps ksz9477_get_capabilities(const struct device *dev)
 {
 	ARG_UNUSED(dev);
 
-	return ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE;
+	return ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE | ETHERNET_HW_BRIDGE_OFFLOAD;
 }
 
 static const struct dsa_api ksz9477_api = {
 	.port_init = ksz9477_port_init,
 	.switch_setup = ksz9477_switch_setup,
 	.get_capabilities = ksz9477_get_capabilities,
+	.set_config = ksz9477_set_config,
+	.port_enable = ksz9477_port_enable,
+	.port_disable = ksz9477_port_disable,
 };
 
 static const struct ksz9477_chip_info ksz8567_info = {

@@ -40,6 +40,7 @@ config DSA_KSZ9477
 	select ETH_PHY_DRIVER
 	select MDIO
 	select SPI
+	imply NET_ETHERNET_BRIDGE_HW_OFFLOAD
 	help
 	  Add support for the switches of the Microchip KSZ9477 family that
 	  are managed through SPI. The KSZ8567 is supported.

@@ -143,6 +143,9 @@ static struct net_if *dsa_tag_ksz9477_recv(struct net_if *iface, struct net_pkt 
 
 	(void)net_pkt_remove_tail(pkt, tag_len);
 
+	/* The switch has forwarded the frame to the ports it forwards to for this one */
+	net_pkt_set_hw_forwarded(pkt, true);
+
 	return iface_user;
 }
 

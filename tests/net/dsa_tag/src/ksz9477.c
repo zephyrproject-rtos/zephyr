@@ -67,6 +67,9 @@ static void check_recv(uint8_t port, size_t len, size_t spare)
 	zassert_equal(dsa_recv(conduit_iface(), pkt), iface_user, "wrong interface for port %u",
 		      port);
 	zassert_equal(net_pkt_get_len(pkt), len, "tag not removed from %zu bytes", len);
+	/* The switch forwards every frame that the bridge of its ports would */
+	zassert_equal(net_pkt_is_hw_forwarded(pkt),
+		      IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD));
 
 	net_pkt_unref(pkt);
 }

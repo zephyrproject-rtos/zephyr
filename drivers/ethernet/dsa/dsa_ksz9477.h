@@ -30,6 +30,28 @@
 #define KSZ9477_SOFT_HARDWARE_RESET  BIT(1)
 #define KSZ9477_START_SWITCH         BIT(0)
 
+/* Switch Lookup Engine Control 0 */
+#define KSZ9477_REG_LUE_CTRL0         0x0310U
+#define KSZ9477_RESERVED_MCAST_ENABLE BIT(2)
+
+/* Switch Lookup Engine Control 1 */
+#define KSZ9477_REG_LUE_CTRL1       0x0311U
+#define KSZ9477_FLUSH_ADDRESS_TABLE BIT(5)
+
+/* Switch Lookup Engine Control 2 */
+#define KSZ9477_REG_LUE_CTRL2         0x0312U
+#define KSZ9477_FLUSH_OPTION_MASK    GENMASK(3, 2)
+#define KSZ9477_FLUSH_OPTION_DYNAMIC 1U
+
+/* Static Address and Reserved Multicast Table Control. An access clears the start bit. */
+#define KSZ9477_REG_STATIC_TABLE_CTRL     0x041cU
+#define KSZ9477_RESERVED_TABLE_INDEX_MASK GENMASK(21, 16)
+#define KSZ9477_STATIC_TABLE_START        BIT(7)
+#define KSZ9477_RESERVED_TABLE_SELECT     BIT(1)
+
+/* The entry of the reserved multicast table: a bit for each port its frames go to */
+#define KSZ9477_REG_STATIC_ENTRY2 0x0424U
+
 /* The registers of a port, numbered from 0, start at 0x1000 for the first port */
 #define KSZ9477_PORT_REG(port, offset) (((((uint32_t)(port)) + 1U) << 12) | (offset))
 

@@ -15,6 +15,11 @@ tests:
   net.dsa.tag.ksz9477:
     extra_configs:
       - CONFIG_DSA_TAG_PROTOCOL_KSZ9477=y
+  net.dsa.tag.ksz9477.bridge_hw_offload:
+    extra_configs:
+      - CONFIG_DSA_TAG_PROTOCOL_KSZ9477=y
+      - CONFIG_NET_ETHERNET_BRIDGE=y
+      - CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD=y
   net.dsa.tag.ksz9477.variable_buf:
     extra_configs:
       - CONFIG_DSA_TAG_PROTOCOL_KSZ9477=y
