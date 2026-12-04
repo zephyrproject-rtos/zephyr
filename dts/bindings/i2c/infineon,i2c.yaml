@@ -4,6 +4,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
+  Deprecated binding for the Infineon SCB in I2C mode, selected by
+  overriding 'compatible' on the SCB node itself.
+
+  Enable the SCB's "infineon,scb-i2c" child node instead. This compatible
+  is kept only so that existing out-of-tree boards keep building, and will be
+  removed in a future release.
   Infineon CAT1 I2C driver
 
   This driver configures the SCB as an I2C device.

@@ -26,8 +26,7 @@
 	};
 };
 
-uart2: &scb2 {
-	compatible = "infineon,uart";
+uart2: &scb2_uart {
 	current-speed = <115200>;
 	hw-flow-control;
 

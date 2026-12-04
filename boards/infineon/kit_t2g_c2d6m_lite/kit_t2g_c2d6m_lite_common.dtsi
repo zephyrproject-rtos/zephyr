@@ -68,8 +68,7 @@
 	};
 };
 
-uart7: &scb7 {
-	compatible = "infineon,uart";
+uart7: &scb7_uart {
 	current-speed = <115200>;
 	clocks = <&peri0_group1_8bit_1>;
 
@@ -78,8 +77,7 @@ uart7: &scb7 {
 	pinctrl-names = "default";
 };
 
-uart9: &scb9 {
-	compatible = "infineon,uart";
+uart9: &scb9_uart {
 	current-speed = <115200>;
 	clocks = <&peri0_group1_8bit_0>;
 
