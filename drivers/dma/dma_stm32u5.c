@@ -107,6 +107,7 @@ static void dma_stm32_clear_stream_irq(const struct device *dev, uint32_t id)
 	dma_stm32_clear_tc(dma, id);
 	dma_stm32_clear_ht(dma, id);
 	stm32_dma_clear_stream_irq(dma, id);
+	k_irq_clear_pending(config->irq_numbers[id]);
 }
 
 
@@ -1035,6 +1036,7 @@ static int dma_stm32_stop(const struct device *dev, uint32_t id)
 	const struct dma_stm32_config *config = dev->config;
 	struct dma_stm32_stream *stream = &config->streams[id];
 	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
+	unsigned int key;
 
 	if (id >= config->max_streams) {
 		return -EINVAL;
@@ -1045,8 +1047,10 @@ static int dma_stm32_stop(const struct device *dev, uint32_t id)
 		return 0;
 	}
 
+	key = irq_lock();
 	stm32_dma_disable_stream_irq(dev, id);
 	dma_stm32_clear_stream_irq(dev, id);
+	irq_unlock(key);
 
 	/* The stream may have disabled itself already when its transfer completed */
 	if (stm32_dma_is_enabled_stream(dma, id)) {
@@ -1201,10 +1205,17 @@ static DEVICE_API(dma, dma_funcs) = {
 		dma_stm32_irq_handler(dev, chan);				\
 	}
 
+#define DMA_STM32_IRQ_NUMBER(chan, dma) DT_INST_IRQ_BY_IDX(dma, chan, irq)
+
 #define DMA_STM32_INIT_DEV(index)						\
 	BUILD_ASSERT(DT_INST_PROP(index, dma_channels) ==			\
 		     DT_NUM_IRQS(DT_DRV_INST(index)),				\
 		     "Nb of Channels and IRQ mismatch");			\
+										\
+	static const uint16_t dma_stm32_irq_numbers_##index[] = {		\
+		LISTIFY(DT_INST_PROP(index, dma_channels),			\
+			DMA_STM32_IRQ_NUMBER, (,), index)			\
+	};									\
 										\
 	LISTIFY(DT_INST_PROP(index, dma_channels),				\
 		DMA_STM32_DEFINE_IRQ_HANDLER, (;), index);			\
@@ -1227,6 +1238,7 @@ static DEVICE_API(dma, dma_funcs) = {
 		.base = DT_INST_REG_ADDR(index),				\
 		.max_streams = DT_INST_PROP_OR(index, dma_channels,		\
 					       DT_NUM_IRQS(DT_DRV_INST(index))),\
+		.irq_numbers = dma_stm32_irq_numbers_##index,			\
 		.streams = dma_stm32_streams_##index,				\
 		.linked_list_buffer = dma_stm32_linked_list_buffer##index	\
 	};									\
