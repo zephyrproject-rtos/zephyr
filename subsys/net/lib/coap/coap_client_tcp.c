@@ -946,6 +946,24 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		return 0;
 	}
 
+	/* RFC 7252, section 5.4.1: a response with an unrecognized critical
+	 * option is rejected. A reliable transport has no Reset to reject it
+	 * with, and a repeated request would get the same response, so the
+	 * request ends with an error.
+	 */
+	uint16_t unrecognized_opt;
+
+	if (coap_client_find_unrecognized_option(response, &unrecognized_opt)) {
+		LOG_WRN("Unrecognized critical option %u in response", unrecognized_opt);
+		if (!internal_req->request_ongoing) {
+			return 0;
+		}
+		/* An observation is kept, the request timeout must not end it */
+		internal_req->tcp_timeout_ms = 0;
+		ret = -EBADMSG;
+		goto fail;
+	}
+
 	/* Handle echo option. It is looked up apart from the value kept for the
 	 * next request: the lookup writes the options it passes, so that a
 	 * response without Echo option would replace that value by another.
