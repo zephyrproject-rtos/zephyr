@@ -216,10 +216,10 @@ static inline cy_en_sd_host_response_type_t sdhc_resp_type(uint32_t response_typ
 	}
 }
 
+/* CMD0 sent as an abort command never completes on this core. */
 static inline cy_en_sd_host_cmd_type_t sdhc_cmd_type(uint32_t opcode)
 {
 	switch (opcode) {
-	case SD_GO_IDLE_STATE:
 	case SD_STOP_TRANSMISSION:
 		return CY_SD_HOST_CMD_ABORT;
 	default:
