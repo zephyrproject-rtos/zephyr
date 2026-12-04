@@ -335,6 +335,8 @@ struct modem_cellular_config_scripts {
 	 * Optional script that activates the SIM interface again once the slot is switched,
 	 * and may read the identity of the new SIM, for example with @c AT+CFUN=4 and
 	 * @c AT+CIMI. It must leave the radio off; the network or dial script turns it on.
+	 * It also runs at power-up when the select command of @ref
+	 * modem_cellular_sim_select_config switched the SIM interface after the init script.
 	 */
 	const struct modem_chat_script *sim_activate;
 };
