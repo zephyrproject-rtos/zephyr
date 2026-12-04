@@ -269,7 +269,7 @@ ZTEST(flash_map, test_flash_area_erase_and_flatten)
 			}
 		}
 	}
-	zassert_true(erased, "Erase failed at dev abosolute offset index %d",
+	zassert_true(erased, "Erase failed at dev absolute offset index %d",
 		     (int)(i + fa->fa_off));
 
 	rc = flash_fill(flash_dev, 0xaa, fa->fa_off, fa->fa_size);
