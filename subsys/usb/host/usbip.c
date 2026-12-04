@@ -669,6 +669,36 @@ static void usbip_ra_control(struct usbip_dev_ctx *const dev_ctx,
 	usbip_ra_arm(dev_ctx);
 }
 
+/* The interface an endpoint descriptor of the configuration belongs to */
+static const struct usb_if_descriptor *usbip_ep_iface(const struct usb_device *const udev,
+						      const struct usb_ep_descriptor *const desc)
+{
+	const struct usb_cfg_descriptor *const cfg = udev->cfg_desc;
+	const uint8_t *p = udev->cfg_desc;
+	const uint8_t *const end = (const uint8_t *)desc;
+	const struct usb_if_descriptor *iface = NULL;
+
+	if (cfg == NULL || end < p || end >= p + sys_le16_to_cpu(cfg->wTotalLength)) {
+		return NULL;
+	}
+
+	while (p < end) {
+		const struct usb_desc_header *const head = (const void *)p;
+
+		if (head->bLength < sizeof(*head)) {
+			return NULL;
+		}
+
+		if (head->bDescriptorType == USB_DESC_INTERFACE) {
+			iface = (const void *)p;
+		}
+
+		p += head->bLength;
+	}
+
+	return iface;
+}
+
 /*
  * Take a request of the client, with the device lock held. Returns false if the
  * request is to be submitted to the device.
@@ -711,7 +741,7 @@ static bool usbip_ra_submit(struct usbip_dev_ctx *const dev_ctx,
 			goto out;
 		}
 
-		mode = usbip_read_ahead_cb(&udev->dev_desc);
+		mode = usbip_read_ahead_cb(&udev->dev_desc, usbip_ep_iface(udev, desc));
 		if (mode == USBIP_READ_AHEAD_NONE) {
 			goto out;
 		}
