@@ -41,8 +41,7 @@ tests:
       - nrf54l15bsim/nrf54l15/cpuapp
     integration_platforms:
       - nrf52_bsim
-    extra_args: "DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840.overlay;\
-                 boards/nrf52840dk_nrf52840_sense_edge.overlay"
+    extra_args: "EXTRA_DTC_OVERLAY_FILE=boards/nrf52840dk_nrf52840_sense_edge.overlay"
     harness_config: {} # The GPIO loopback is set programmatically at runtime in the test
 
   drivers.gpio.nrf_sense_edge.nrf54l:
@@ -82,9 +81,6 @@ tests:
       dt_compat_enabled("test-gpio-basic-api") and dt_compat_enabled("arduino-header-r3")
       and not CONFIG_SOC_FAMILY_STM32
     extra_args: "DTC_OVERLAY_FILE=arduino_D2D3.overlay"
-    extra_configs:
-      - CONFIG_SKIP_PULL_TEST=y
-      - CONFIG_GPIO_TEST_READ_DELAY=10
     integration_platforms:
       - frdm_k64f
     platform_exclude:
