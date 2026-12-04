@@ -39,6 +39,7 @@
 #include <zephyr/usb/usbd.h>
 
 #include "chan_map.h"
+#include "chan_metrics.h"
 #include "vs_fatal.h"
 
 #if defined(CONFIG_SOC_NRF5340_CPUAPP)
@@ -1409,18 +1410,28 @@ static void buttons_init(void)
 
 #if defined(CONFIG_BT_HCI_VS_EVT_USER)
 /* Delegate the vendor-specific events to their handlers, each handler is given the event from
- * its start.
+ * its start. The Channel Metrics event is used by both the histogram and the channel map update.
  */
 static bool vnd_evt_cb(struct net_buf_simple *buf)
 {
 	struct net_buf_simple_state state;
+	bool handled = false;
 
 	net_buf_simple_save(buf, &state);
 
-	if (IS_ENABLED(CONFIG_CHAN_MAP_UPDATE) && chan_map_vnd_evt(buf)) {
-		return true;
+	if (IS_ENABLED(CONFIG_CHAN_METRICS_PRINT) && chan_metrics_vnd_evt(buf)) {
+		handled = true;
 	}
 	net_buf_simple_restore(buf, &state);
+
+	if (IS_ENABLED(CONFIG_CHAN_MAP_UPDATE) && chan_map_vnd_evt(buf)) {
+		handled = true;
+	}
+	net_buf_simple_restore(buf, &state);
+
+	if (handled) {
+		return true;
+	}
 
 	if (IS_ENABLED(CONFIG_VS_FATAL_PRINT) && vs_fatal_vnd_evt(buf)) {
 		return true;
@@ -1457,6 +1468,10 @@ int main(void)
 		return 0;
 	}
 	printk("Bluetooth initialized\n");
+
+	if (IS_ENABLED(CONFIG_CHAN_METRICS_PRINT)) {
+		chan_metrics_init();
+	}
 
 	err = bt_bap_broadcast_source_register_cb(&broadcast_source_cb);
 	if (err != 0) {
