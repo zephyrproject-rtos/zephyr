@@ -4,15 +4,15 @@
 Runner for Alif binary image burner.
 """
 
-import json
 import os
-import re
 import shlex
-import shutil
 import sys
 from pathlib import Path
 
 from runners.core import MissingProgram, RunnerCaps, ZephyrBinaryRunner
+from zephyr_ext_common import ZEPHYR_BASE
+
+GEN_TOC_SCRIPT = Path(ZEPHYR_BASE) / 'soc' / 'alif' / 'common' / 'alif_gen_toc.py'
 
 
 class AlifImageBinaryRunner(ZephyrBinaryRunner):
@@ -20,11 +20,7 @@ class AlifImageBinaryRunner(ZephyrBinaryRunner):
 
     mram_base_addr = int('0x80000000', 0)
 
-    cfg_ip_file = Path('build/config/app-cpu-stubs.json')
-    cfg_op_file = Path('build/config/tmp-cpu-stubs.json')
-    glbl_cfg_file = Path('utils/global-cfg.db')
     isp_cfg_file = Path('isp_config_data.cfg')
-    images_dir = Path('build/images')
 
     def __init__(
         self,
@@ -43,7 +39,6 @@ class AlifImageBinaryRunner(ZephyrBinaryRunner):
 
         self.tools_dir = tools_dir
         self.port = port
-        self.gen_toc = 'app-gen-toc'
         self.write_toc = 'app-write-mram'
         self.device = device
 
@@ -117,8 +112,7 @@ class AlifImageBinaryRunner(ZephyrBinaryRunner):
                 'flash MCUboot with alif_flash and the application with -r jlink'
             )
 
-        # Resolve tool filenames (binary preferred over .py)
-        gen_toc = self._require_tool(self.gen_toc)
+        # Resolve tool filename (binary preferred over .py)
         write_toc = self._require_tool(self.write_toc)
 
         fls_addr = self.flash_address_from_build_conf(self.build_conf)
@@ -128,39 +122,44 @@ class AlifImageBinaryRunner(ZephyrBinaryRunner):
 
         if self.build_conf.getboolean('CONFIG_SOC_FAMILY_ENSEMBLE_RTSS_HP'):
             self.logger.info("..build for HighPerformance Core")
-            toc_entry = "HP_APP"
+            core = 'rtss_hp'
         elif self.build_conf.getboolean('CONFIG_SOC_FAMILY_ENSEMBLE_RTSS_HE'):
             self.logger.info("..build for HighEfficency Core")
-            toc_entry = "HE_APP"
+            core = 'rtss_he'
         elif self.build_conf.getboolean('CONFIG_SOC_FAMILY_ENSEMBLE_APSS'):
             self.logger.info("..build for APSS Core")
-            toc_entry = "A32_APP"
+            core = 'apss'
         else:
             raise ValueError("Unknown build core")
 
-        shutil.copy(self.cfg.bin_file, self.tools_dir / self.images_dir / 'zephyr.bin')
+        # Generate ToC.
+        gen_toc_cmd = [
+            sys.executable,
+            str(GEN_TOC_SCRIPT),
+            '--tools-dir',
+            str(self.tools_dir),
+            '--bin',
+            self.cfg.bin_file,
+            '--device',
+            self.device,
+            '--core',
+            core,
+            '--address',
+            hex(fls_addr),
+            '--flash-size',
+            str(fls_size),
+            '--bl32-base',
+            hex(self.bl32_base),
+        ]
         if self.bl32_bin:
-            shutil.copy(self.bl32_bin, self.tools_dir / self.images_dir / 'bl32.bin')
-
-        # Prepare json to create AToC.
-        self.prepare_json(toc_entry, fls_addr, fls_size, self.bl32_bin, self.bl32_base)
-
-        # Generate ToC. The SE tools resolve their files relative to the
-        # working directory.
-        self.check_call(
-            [str(gen_toc), '-f', str(self.tools_dir / self.cfg_op_file)],
-            cwd=self.tools_dir,
-            **kwargs,
-        )
+            gen_toc_cmd += ['--bl32-bin', str(self.bl32_bin)]
+        self.check_call(gen_toc_cmd, **kwargs)
 
         # Write ToC.
         self.check_call([str(write_toc), '-p'] + self.tool_opt, cwd=self.tools_dir, **kwargs)
 
     def do_run(self, command, **kwargs):
         """Entry point for west runner commands."""
-        # Verification: SE Configuration with Target
-        self.verify_tool_config()
-
         # Update SE communication port.
         if self.port:
             self.update_se_port()
@@ -181,64 +180,6 @@ class AlifImageBinaryRunner(ZephyrBinaryRunner):
 
         with isp_cfg_path.open("w", encoding="utf-8", newline="\n") as f:
             f.writelines(lines)
-
-    def verify_tool_config(self):
-        """Check SE Tool configuration against the device argument."""
-        glbl_cfg_path = self.tools_dir / self.glbl_cfg_file
-        json_data = json.loads(glbl_cfg_path.read_text(encoding="utf-8"))
-
-        value = json_data.get("DEVICE", {}).get("Part#")
-        if not value:
-            raise ValueError(f"No Part# in {glbl_cfg_path}")
-
-        dev_val = re.search(r"\(([^)]+)\)", value)
-        if not dev_val:
-            raise ValueError(f"No device in Part# '{value}' in {glbl_cfg_path}")
-
-        cfg_dev = dev_val.group(1)
-        self.logger.info("SE Tool configured to %s and target %s", cfg_dev, self.device)
-        if cfg_dev[:5] != self.device[:5]:
-            raise ValueError(
-                f"SE tools configured for {cfg_dev}, target is {self.device}; "
-                "re-run tools-config in the Alif SE tools directory"
-            )
-
-    def prepare_json(self, toc_entry, fls_addr, fls_size, bl32_bin, bl32_base):
-        """Prepare JSON for ToC generation."""
-        cfg_ip_path = self.tools_dir / self.cfg_ip_file
-        cfg_op_path = self.tools_dir / self.cfg_op_file
-
-        json_data = json.loads(cfg_ip_path.read_text(encoding="utf-8"))
-        cpu_node = json_data[toc_entry]
-
-        # change binary name
-        cpu_node["binary"] = "zephyr.bin"
-
-        # verify flash address
-        if self.mram_base_addr <= fls_addr <= self.mram_base_addr + (fls_size * 1024):
-            cpu_node.pop('loadAddress', None)
-            cpu_node['mramAddress'] = hex(fls_addr)
-            cpu_node['flags'] = ["boot"]
-
-        else:
-            raise NotImplementedError(f'Unsupported address base 0x{fls_addr:x} to write')
-
-        if toc_entry == "A32_APP":
-            # TF-A binary also required for APSS core, error if not provided
-            if not bl32_bin or not bl32_bin.is_file():
-                raise ValueError("BL32 binary is required for APSS core, supply with --bl32-bin")
-            json_data["BOOTLOAD"] = {
-                "binary": "bl32.bin",
-                "version": "1.0",
-                "mramAddress": hex(bl32_base),
-                "signed": True,
-                "cpu_id": "A32_0",
-                "flags": ["boot"],
-            }
-            # Remove load flag for APSS core
-            cpu_node.pop('flags', None)
-
-        cfg_op_path.write_text(json.dumps(json_data, indent=4), encoding="utf-8")
 
     def _require_tool(self, tool_name: str) -> Path:
         """
