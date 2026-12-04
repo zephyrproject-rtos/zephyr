@@ -1,0 +1,7 @@
+common:
+  tags:
+    - bluetooth
+    - bt_ctlr_adv
+tests:
+  bluetooth.controller.ctrl_adv_pdu.test:
+    type: unit
