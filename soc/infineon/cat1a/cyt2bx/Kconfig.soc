@@ -28,6 +28,11 @@ config SOC_CYT2B75CAE
 	select SOC_SERIES_CYT2BX
 	select SOC_DIE_CYT2B7
 
+config SOC_CYT2BL5CAE
+	bool
+	select SOC_SERIES_CYT2BX
+	select SOC_DIE_CYT2BL
+
 config SOC_CYT2B75CAE_M0P
 	bool
 	select SOC_CYT2B75CAE
@@ -38,5 +43,16 @@ config SOC_CYT2B75CAE_M4
 	select SOC_CYT2B75CAE
 	select SOC_SERIES_CYT2BX_M4
 
+config SOC_CYT2BL5CAE_M0P
+	bool
+	select SOC_CYT2BL5CAE
+	select SOC_SERIES_CYT2BX_M0P
+
+config SOC_CYT2BL5CAE_M4
+	bool
+	select SOC_CYT2BL5CAE
+	select SOC_SERIES_CYT2BX_M4
+
 config SOC
 	default "cyt2b75cae" if SOC_CYT2B75CAE
+	default "cyt2bl5cae" if SOC_CYT2BL5CAE

@@ -178,3 +178,8 @@ family:
       cpuclusters:
       - name: m0p
       - name: m4
+
+    - name: cyt2bl5cae
+      cpuclusters:
+      - name: m0p
+      - name: m4
