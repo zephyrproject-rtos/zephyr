@@ -28,6 +28,7 @@
 
 #include "udc_common.h"
 #include <stm32_usb_common.h>
+#include <usb_dwc2_hw.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(udc_stm32, CONFIG_UDC_DRIVER_LOG_LEVEL);
@@ -1206,6 +1207,13 @@ int udc_stm32_init(const struct device *dev)
 		return -EIO;
 	}
 #endif /* CONFIG_STM32_HAL2 */
+
+	if (IS_ENABLED(CONFIG_UDC_STM32_OTG_ENABLE_ULPI_DELAY) &&
+	    cfg->selected_phy == STM32_PCD_PHY_EXTERNAL_ULPI) {
+		struct usb_dwc2_reg *const base = cfg->base;
+
+		stm32_reg_set_bits(&base->dcfg, USB_DWC2_DCFG_XCVRDLY);
+	}
 
 	if (HAL_PCD_Stop(&priv->pcd) != HAL_OK) {
 		return -EIO;
