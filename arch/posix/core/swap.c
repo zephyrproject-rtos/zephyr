@@ -65,9 +65,16 @@ int arch_swap(unsigned int key)
 
 	/* When we continue, _kernel->current points back to this thread */
 
+	/* Read the value before unlocking: irq_unlock() can dispatch an ISR
+	 * synchronously, and if that ISR readies a higher-priority thread its
+	 * exit path re-enters arch_swap() with this thread queued, overwriting
+	 * callee_saved.retval.
+	 */
+	int ret = _current->callee_saved.retval;
+
 	irq_unlock(_current->callee_saved.key);
 
-	return _current->callee_saved.retval;
+	return ret;
 }
 
 
