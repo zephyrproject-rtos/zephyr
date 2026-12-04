@@ -833,6 +833,22 @@ static int dynamic_post_put_req_v2(struct http_resource_detail_dynamic *dynamic_
 	return ret;
 }
 
+/* A request with a body keeps its resource until the body has arrived, and
+ * the client may open other streams meanwhile.
+ */
+static bool dynamic_resource_in_use(struct http_client_ctx *client,
+				    struct http_resource_detail_dynamic *dynamic_detail)
+{
+	ARRAY_FOR_EACH(client->streams, i) {
+		if (&client->streams[i] != client->current_stream &&
+		    client->streams[i].current_detail == &dynamic_detail->common) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static int handle_http2_dynamic_resource(
 	struct http_resource_detail_dynamic *dynamic_detail,
 	struct http2_frame *frame, struct http_client_ctx *client)
@@ -854,6 +870,23 @@ static int handle_http2_dynamic_resource(
 		return send_http2_405(client, frame);
 	}
 
+	if (client->method == HTTP_HEAD) {
+		/* Answer with the response headers only, as over HTTP/1, without
+		 * calling the application. The resource is not claimed: the client
+		 * may hold it for a request on another stream. For the same reason
+		 * the answer does not depend on who holds the resource.
+		 */
+		ret = send_headers_frame(client, HTTP_200_OK, frame->stream_identifier,
+					 &dynamic_detail->common, HTTP2_FLAG_END_STREAM, NULL, 0);
+		if (ret < 0) {
+			return ret;
+		}
+
+		client->current_stream->end_stream_sent = true;
+
+		return 0;
+	}
+
 	if (dynamic_detail->holder != NULL && dynamic_detail->holder != client) {
 		ret = send_http2_409(client, frame);
 		if (ret < 0) {
@@ -861,6 +894,15 @@ static int handle_http2_dynamic_resource(
 		}
 
 		return enter_http_done_state(client);
+	}
+
+	if (dynamic_resource_in_use(client, dynamic_detail)) {
+		/* The client still sends the body of a request for this resource
+		 * on another stream. A second request would call the application
+		 * in the middle of the first one and release the resource when
+		 * it completes, so refuse it and leave the other stream alone.
+		 */
+		return send_http2_409(client, frame);
 	}
 
 	dynamic_detail->holder = client;
@@ -1529,7 +1571,8 @@ static int process_header(struct http_client_ctx *client,
 	if (header->name_len == (sizeof(":method") - 1) &&
 	    memcmp(header->name, ":method", header->name_len) == 0) {
 		const enum http_method supported_methods[] = {
-			HTTP_GET, HTTP_DELETE, HTTP_POST, HTTP_PUT, HTTP_PATCH
+			HTTP_GET, HTTP_DELETE, HTTP_POST, HTTP_PUT, HTTP_PATCH, HTTP_HEAD,
+			HTTP_OPTIONS,
 		};
 
 		for (int i = 0; i < ARRAY_SIZE(supported_methods); i++) {
