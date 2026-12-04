@@ -24,6 +24,7 @@
 
 #include "wifi_ncp.h"
 #include "wifi_ncp_scan.h"
+#include "wifi_ncp_sta.h"
 #include "wifi_ncp_supp.h"
 
 LOG_MODULE_REGISTER(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
@@ -214,6 +215,9 @@ static const struct {
 	{ WIFI_NCP_IND_CARD_READY,      wifi_ncp_card_ready },
 	{ WIFI_NCP_IND_ON_AIR_MGMT_PKT, wifi_ncp_scan_add },
 	{ WIFI_NCP_CMD_SCAN,            wifi_ncp_scan_done },
+	{ WIFI_NCP_CMD_JOIN,            wifi_ncp_join_status },
+	{ WIFI_NCP_IND_TX_STATUS,       wifi_ncp_tx_status },
+	{ WIFI_NCP_CMD_SET_KEYS,        wifi_ncp_set_keys_failed },
 };
 
 static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, size_t len)
@@ -230,6 +234,12 @@ static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, siz
 	payload = frame + sizeof(*hdr) + hdr->ext_desc_size;
 	payload_len = len - sizeof(*hdr) - hdr->ext_desc_size;
 
+	/* EAPOL frames arrive on the management endpoint, as data frames */
+	if (wifi_ncp_nwp_queue(hdr) == WIFI_NCP_NWP_QUEUE_DATA) {
+		LOG_DBG("%s: mgmt rx: data frame, %zu bytes", dev->name, payload_len);
+		wifi_ncp_eth_recv(dev, payload, payload_len);
+		return;
+	}
 	LOG_DBG("%s: mgmt rx: %s (0x%02x), status 0x%04x, %zu bytes", dev->name,
 		wifi_ncp_nwp_name(hdr->command_id, WIFI_NCP_DIR_RX), hdr->command_id,
 		wifi_ncp_nwp_status(hdr), payload_len);
@@ -328,7 +338,7 @@ static void wifi_ncp_mgmt_ep_event(sl_cpc_ep_t *ep, sl_cpc_ep_event_type_t type,
 	}
 }
 
-static void wifi_ncp_eth_recv(const struct device *dev, const uint8_t *frame, size_t len)
+void wifi_ncp_eth_recv(const struct device *dev, const uint8_t *frame, size_t len)
 {
 	struct wifi_ncp_data *data = dev->data;
 	struct net_pkt *pkt;
@@ -676,6 +686,13 @@ static const struct zep_wpa_supp_dev_ops wifi_ncp_supp_ops = {
 	.scan2 = wifi_ncp_sta_scan,
 	.scan_abort = wifi_ncp_sta_scan_abort,
 	.get_scan_results2 = wifi_ncp_sta_get_scan_results,
+	.associate = wifi_ncp_sta_associate,
+	.deauthenticate = wifi_ncp_sta_deauthenticate,
+	.set_key = wifi_ncp_sta_set_key,
+	.set_supp_port = wifi_ncp_sta_set_supp_port,
+	.tx_control_port = wifi_ncp_sta_tx_control_port,
+	.signal_poll = wifi_ncp_sta_signal_poll,
+	.get_conn_info = wifi_ncp_sta_get_conn_info,
 };
 
 static const struct wifi_mgmt_ops wifi_ncp_mgmt_ops = {
