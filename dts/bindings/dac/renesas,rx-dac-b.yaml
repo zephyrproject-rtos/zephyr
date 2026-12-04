@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Renesas Electronics Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: Renesas RX DAC Controller
+
+compatible: "renesas,rx-dac-b"
+
+include: [base.yaml, dac-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  has-internal-output:
+    type: boolean
+    description: |
+      True if the SoC supports the "internal output" feature in the DAC HWIP.
+      Note: If the SoC doesn't support this "internal output" features,
+            it cannot support the "internal" feature.
+
+  has-output-amplifier:
+    type: boolean
+    description: |
+      True if the SoC supports the "output amplifier" feature in the DAC HWIP.
+
+  channel:
+    type: int
+    required: true
+    description: |
+      FSP DAC-B channel index.
+
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - output
