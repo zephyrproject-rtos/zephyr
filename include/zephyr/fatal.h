@@ -37,6 +37,27 @@ extern "C" {
 FUNC_NORETURN void k_fatal_halt(unsigned int reason);
 
 /**
+ * @brief Early fatal error handler
+ *
+ * This function is not invoked by application code, but is declared as a
+ * weak symbol so that applications may run code on a fatal error before the
+ * core dump is taken, which can take a long time. The default implementation
+ * does nothing.
+ *
+ * Example uses: clearing or encrypting sensitive memory, sending a last
+ * message.
+ *
+ * It runs with interrupts locked, after the error has been reported and
+ * before k_sys_fatal_error_handler(). The same constraints apply: the kernel
+ * may be in an inconsistent state.
+ *
+ * @param reason The reason for the fatal error
+ * @param esf Exception context, with details and partial or full register
+ *            state when the error occurred. May in some cases be NULL.
+ */
+void k_sys_early_fatal_error_handler(unsigned int reason, const struct arch_esf *esf);
+
+/**
  * @brief Fatal error policy handler
  *
  * This function is not invoked by application code, but is declared as a
