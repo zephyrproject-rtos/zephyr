@@ -40,19 +40,22 @@ enum usbip_read_ahead {
 };
 
 /**
- * @brief Callback choosing the read-ahead of a device
+ * @brief Callback choosing the read-ahead of a bulk IN endpoint
  *
- * @param[in] desc Device descriptor of the device
+ * @param[in] desc  Device descriptor of the device
+ * @param[in] iface Descriptor of the interface the endpoint belongs to, NULL
+ *                  if it is not found
  *
- * @return How to read ahead on the bulk IN endpoints of the device
+ * @return How to read ahead on the endpoint
  */
-typedef enum usbip_read_ahead (*usbip_read_ahead_cb_t)(const struct usb_device_descriptor *desc);
+typedef enum usbip_read_ahead (*usbip_read_ahead_cb_t)(const struct usb_device_descriptor *desc,
+						       const struct usb_if_descriptor *iface);
 
 /**
  * @brief Set the callback choosing the read-ahead of the exported devices
  *
- * The service then keeps a transfer queued on a bulk IN endpoint of the
- * devices the callback selects, from the first request of the client on that
+ * The service then keeps a transfer queued on the first bulk IN endpoint of a
+ * device the callback selects, from the first request of the client on that
  * endpoint, and answers the requests of the client with the data received.
  * A device that cannot hold data back, such as a serial converter with a
  * small buffer, keeps being read while the requests of the client are in
