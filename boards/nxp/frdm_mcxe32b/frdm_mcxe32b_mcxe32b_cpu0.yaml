@@ -19,8 +19,10 @@ supported:
   - crc
   - gpio
   - hwinfo
+  - i2c
   - netif:eth
   - ptp_clock
   - rtc
+  - spi
   - wuc
 vendor: nxp
