@@ -14,6 +14,7 @@
 
 #include "wifi_ncp.h"
 #include "wifi_ncp_scan.h"
+#include "wifi_ncp_sta.h"
 
 LOG_MODULE_DECLARE(wifi_silabs_ncp, CONFIG_WIFI_LOG_LEVEL);
 

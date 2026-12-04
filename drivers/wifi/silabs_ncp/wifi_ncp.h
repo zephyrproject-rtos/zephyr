@@ -161,6 +161,16 @@ struct wifi_ncp_channels {
 	uint32_t band_5;
 };
 
+/* Largest RSN element the supplicant may ask to associate with */
+#define WIFI_NCP_WPA_IE_MAX 64
+
+enum wifi_ncp_sta_state {
+	WIFI_NCP_STA_IDLE,
+	/* Join sent, waiting for its deferred confirmation */
+	WIFI_NCP_STA_JOINING,
+	WIFI_NCP_STA_ASSOCIATED,
+};
+
 /* Station state driven by the supplicant */
 struct wifi_ncp_sta {
 	struct k_mutex lock;
@@ -174,8 +184,21 @@ struct wifi_ncp_sta {
 	unsigned int scan_dropped;
 	/* Regulatory region reported by the co-processor, enum wifi_ncp_region */
 	uint8_t region;
-	/* Scan result handed to the supplicant, built from one entry */
-	uint8_t scratch[sizeof(struct wpa_scan_res) + CONFIG_WIFI_SILABS_NCP_SCAN_IE_MAX] __aligned(4);
+	enum wifi_ncp_sta_state state;
+	/* The BSS being joined or joined */
+	uint8_t bssid[NET_ETH_ADDR_LEN];
+	uint8_t ssid[WIFI_SSID_MAX_LEN];
+	size_t ssid_len;
+	uint8_t channel;
+	uint16_t beacon_int;
+	unsigned int key_mgmt;
+	uint8_t wpa_ie[WIFI_NCP_WPA_IE_MAX];
+	size_t wpa_ie_len;
+	/* Scan result handed to the supplicant or join information sent to
+	 * the co-processor, built from one entry
+	 */
+	uint8_t scratch[MAX(sizeof(struct wpa_scan_res) + CONFIG_WIFI_SILABS_NCP_SCAN_IE_MAX,
+			    sizeof(struct wifi_ncp_join_ap_info))] __aligned(4);
 };
 
 /* State shared with the Zephyr supplicant */
@@ -215,6 +238,9 @@ struct wifi_ncp_data {
 	struct wifi_ncp_data_rx_slot data_rx[CONFIG_WIFI_SILABS_NCP_DATA_RX_COUNT];
 	struct wifi_ncp_mgmt_rx_slot mgmt_rx[CONFIG_WIFI_SILABS_NCP_MGMT_RX_COUNT];
 };
+
+/* Hand a received Ethernet frame to the network stack */
+void wifi_ncp_eth_recv(const struct device *dev, const uint8_t *frame, size_t len);
 
 /* Queue a frame on the management endpoint: the descriptor, then the two
  * optional parts of the payload.

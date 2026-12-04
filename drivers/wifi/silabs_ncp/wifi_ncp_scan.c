@@ -17,6 +17,7 @@
 
 #include "wifi_ncp.h"
 #include "wifi_ncp_scan.h"
+#include "wifi_ncp_sta.h"
 
 /* After wifi_ncp.h, which brings the types of the supplicant */
 #include <common/ieee802_11_common.h>
