@@ -580,8 +580,7 @@ static int dma_dw_axi_config(const struct device *dev, uint32_t channel,
 			return ret;
 		}
 
-		lli_desc->ctl |= DMA_DW_AXI_CTL_SRC_STAT_EN |
-				DMA_DW_AXI_CTL_DST_STAT_EN | DMA_DW_AXI_CTL_IOC_BLK_TFR;
+		lli_desc->ctl |= DMA_DW_AXI_CTL_IOC_BLK_TFR;
 
 		lli_desc->sar = blk_cfg->source_address;
 		lli_desc->dar = blk_cfg->dest_address;
