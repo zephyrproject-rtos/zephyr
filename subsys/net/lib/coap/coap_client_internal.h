@@ -12,6 +12,66 @@
 
 #include <zephyr/net/coap.h>
 
+static inline int coap_client_prepare_block2(struct coap_packet *request,
+					     struct coap_block_context *ctx, uint32_t *offset,
+					     uint32_t start, uint16_t size,
+					     enum coap_block_size default_size, bool tcp)
+{
+	struct coap_option options[2];
+	enum coap_block_size block_size = default_size;
+	uint32_t option_offset = 0;
+	int count;
+
+	count = coap_find_options(request, COAP_OPTION_BLOCK2, options, ARRAY_SIZE(options));
+	if (count < 0 || count > 1) {
+		return -EINVAL;
+	}
+
+	if (size != 0U && (size < 16U || size > 1024U || (size & (size - 1U)) != 0U)) {
+		return -EINVAL;
+	}
+
+	if (count == 1) {
+		uint32_t value;
+		uint16_t option_size;
+
+		if (options[0].len > 3U) {
+			return -EINVAL;
+		}
+		value = coap_option_value_to_int(&options[0]);
+		block_size = GET_BLOCK_SIZE(value);
+		if ((!tcp && block_size == COAP_BLOCK_BERT) || GET_MORE(value)) {
+			return -EINVAL;
+		}
+		option_size = coap_block_size_to_bytes(block_size);
+		option_offset = GET_BLOCK_NUM(value) * option_size;
+		if ((start != 0U && start != option_offset) ||
+		    (size != 0U && size != option_size)) {
+			return -EINVAL;
+		}
+		start = option_offset;
+	} else if (size != 0U) {
+		block_size = coap_bytes_to_block_size(size);
+	}
+
+	if (start % coap_block_size_to_bytes(block_size) != 0U ||
+	    start / coap_block_size_to_bytes(block_size) > 0xfffffU) {
+		return -EINVAL;
+	}
+
+	coap_block_transfer_init(ctx, block_size, 0);
+	ctx->current = start;
+	*offset = start;
+	if (count == 0 && (start != 0U || size != 0U)) {
+		uint32_t value = (start / coap_block_size_to_bytes(block_size) << 4) |
+				 block_size;
+
+		return coap_append_option_int(request, COAP_OPTION_BLOCK2, value);
+	}
+
+	return 0;
+}
+
 /**
  * @brief Verify ETag consistency across the blocks of a block-wise response
  *

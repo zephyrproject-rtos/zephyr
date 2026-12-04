@@ -80,6 +80,35 @@ transfer is also aborted when the ETag option appears or disappears between bloc
 mix of tagged and untagged blocks cannot be verified. The application should discard the partial
 data it received and may retry the request.
 
+Resuming a Block2 transfer
+==========================
+
+For either UDP or TCP requests, set ``block2_start_offset`` to the byte offset to retrieve and
+``block2_size`` to the requested block size in bytes. The size must be a power of two from 16 to
+1024, and the offset must be a multiple of that size. The offset divided by the size must fit
+the 20-bit Block2 block number. For example, to start at byte 1024 with 128-byte blocks:
+
+.. code-block:: c
+
+    req.block2_start_offset = 1024;
+    req.block2_size = 128;
+
+A zero size uses an application-supplied Block2 option, if present, or the client default.
+With both fields zero and no Block2 option, the initial request remains unchanged.
+An application-supplied Block2 option can also select the initial offset and size; nonzero fields
+must agree with that option. Conflicting or invalid settings cause the request to fail with
+``-EINVAL``. In TCP, a Block2 option can also request BERT when supported by the peer.
+
+The callback's ``offset`` identifies the position of each payload in the representation.
+The server may negotiate a smaller block size, which the client uses for subsequent requests.
+The callback can inspect the response packet's Block2 option to record the negotiated size for
+a later request.
+
+ETags are compared across blocks received in the current exchange, starting with its first
+response even when its block number is nonzero. This does not verify data saved by an earlier
+exchange: an application resuming a partial download must check that the representation still
+matches its saved data, for example by comparing a previously saved ETag.
+
 The following is an example of a very simple response handling function:
 
 .. code-block:: c
