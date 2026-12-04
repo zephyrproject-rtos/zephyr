@@ -504,10 +504,78 @@ out:
 	k_spin_unlock(&lock, key);
 }
 
-static void log_frontend_simple(const void *source, uint32_t level, const char *fmt,
+static bool log_frontend_compressed(const void *source, uint32_t level, const char *fmt,
 				uint32_t *args, size_t args_len)
 {
-	/* If compressed message is not used, use the regular log message. */
+	uint32_t log_str_start = (uint32_t)(uintptr_t)TYPE_SECTION_START(log_strings);
+	uint32_t string_off = ((uint32_t)(uintptr_t)fmt - log_str_start);
+	uint32_t source_id = level == LOG_LEVEL_INTERNAL_RAW_STRING ?
+			(uint32_t)(uintptr_t)source : log_source_id(source);
+
+	/* Check conditions which allows message compression. */
+	if ((string_off > BIT_MASK(Z_LOG_MSG_COMPRESSED_STRING_OFF_BITS)) ||
+		(source_id > BIT_MASK(Z_LOG_MSG_COMPRESSED_SOURCE_ID_BITS))) {
+		return false;
+	}
+
+	struct log_msg_compressed msg;
+	size_t msg_len;
+
+	msg.desc.valid = 1;
+	msg.desc.busy = 0;
+	msg.desc.type = Z_LOG_MSG_COMPRESSED;
+	msg.desc.level = level;
+	msg.desc.args = args_len;
+	msg.desc.source_id = source_id;
+	msg.desc.string_off = string_off;
+#if defined(CONFIG_LOG_THREAD_ID_PREFIX)
+	/* Not used, fill with NULL to avoid sending garbage data. */
+	msg.tid = NULL;
+#endif
+#if defined(CONFIG_LOG_CORE_ID_PREFIX)
+	/* Not used, fill with 0 to avoid sending garbage data. */
+	msg.core_id = 0;
+#endif
+	msg.timestamp = z_log_timestamp();
+	if (args_len > 0) {
+		msg.arg0 = args[0];
+		if (args_len > 1) {
+			msg.arg1 = args[1];
+		}
+	}
+	msg_len = log_msg_compressed_get_wlen(&msg) * sizeof(uint32_t);
+
+	K_SPINLOCK(&lock) {
+		if (!write_prepare(msg_len)) {
+			msg_dropped(1);
+			K_SPINLOCK_BREAK;
+		}
+
+		if (ipc_ready) {
+			ipc_write(&msg, msg_len);
+		} else {
+			early_write(&msg, msg_len);
+		}
+		msg_end();
+	}
+
+	return true;
+}
+
+static void log_frontend_simple(const void *source, uint32_t level, const char *fmt,
+			uint32_t *args, size_t args_len)
+{
+	/* Compressed messages carry only an offset in the local string section so they cannot be
+	 * used when messages must be fully self-contained (the receiver has no access to local
+	 * strings). If compressed message is not used, use the regular log message.
+	 */
+	if (IS_ENABLED(CONFIG_LOG_SIMPLE_MSG_COMPRESS) &&
+	    !IS_ENABLED(CONFIG_LOG_FRONTEND_IPC_FSC)) {
+		if (log_frontend_compressed(source, level, fmt, args, args_len)) {
+			return;
+		}
+	}
+
 	size_t pkg_len = (2 + args_len) * sizeof(uint32_t) +
 			(IS_ENABLED(CONFIG_LOG_MSG_APPEND_RO_STRING_LOC) ? 1 : 0);
 	struct log_msg_desc desc = {
