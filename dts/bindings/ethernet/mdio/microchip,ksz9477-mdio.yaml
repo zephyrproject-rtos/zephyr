@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  MDIO bus of the PHYs integrated in a Microchip KSZ9477 family switch. It is
+  a child node of the switch, and the address of a PHY is the number of the
+  port it belongs to.
+
+compatible: "microchip,ksz9477-mdio"
+
+include: mdio-controller.yaml
