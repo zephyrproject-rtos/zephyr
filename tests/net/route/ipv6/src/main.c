@@ -1097,7 +1097,8 @@ static void test_route_ipv6_packet_without_iface(void)
 }
 
 /* Inject a packet as if received on my_iface. */
-static void recv_ipv6_packet(const struct net_in6_addr *dst, uint8_t hop_limit)
+static void recv_ipv6_packet(const struct net_in6_addr *src,
+			     const struct net_in6_addr *dst, uint8_t hop_limit)
 {
 	struct net_ipv6_hdr *hdr;
 	struct net_pkt *pkt;
@@ -1120,7 +1121,7 @@ static void recv_ipv6_packet(const struct net_in6_addr *dst, uint8_t hop_limit)
 	hdr->len = 0U;
 	hdr->nexthdr = NET_IPV6_NEXTHDR_NONE;
 	hdr->hop_limit = hop_limit;
-	net_ipv6_addr_copy_raw(hdr->src, forward_src_addr.s6_addr);
+	net_ipv6_addr_copy_raw(hdr->src, src->s6_addr);
 	net_ipv6_addr_copy_raw(hdr->dst, dst->s6_addr);
 
 	zassert_ok(net_recv_data(my_iface, pkt), "Input receive failed");
@@ -1145,7 +1146,7 @@ static void test_route_ipv6_input_route_same_iface(void)
 				   NET_ROUTE_PREFERENCE_HIGH);
 	zassert_not_null(route, "Input route add failed");
 
-	recv_ipv6_packet(&input_dest_addr, 2U);
+	recv_ipv6_packet(&forward_src_addr, &input_dest_addr, 2U);
 	sent = k_sem_take(&wait_data, WAIT_TIME) == 0;
 
 	if (!IS_ENABLED(CONFIG_NET_IPV6_FORWARDING)) {
@@ -1178,7 +1179,7 @@ static void test_route_ipv6_input_default_router(void)
 	router = net_if_ipv6_router_add(my_iface, &peer_addr, true, 0);
 	zassert_not_null(router, "Default router add failed");
 
-	recv_ipv6_packet(&input_offlink_addr, 2U);
+	recv_ipv6_packet(&forward_src_addr, &input_offlink_addr, 2U);
 	sent = k_sem_take(&wait_data, WAIT_TIME) == 0;
 
 	if (!IS_ENABLED(CONFIG_NET_IPV6_FORWARDING)) {
@@ -1295,6 +1296,62 @@ static void test_route_ipv6_forward_packet_between_ifaces(void)
 
 	expected_ipv6_dst = NULL;
 	zassert_ok(net_route_ipv6_del(route), "Forwarding route del failed");
+}
+
+static void test_route_ipv6_forward_reply_to_offlink_src(void)
+{
+	struct net_route_entry *route, *src_route;
+	struct net_in6_addr *nexthop;
+	struct net_if_router *router;
+	struct net_nbr *nbr;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV6_FORWARDING);
+
+	/* forward_src_addr is off-link, behind the default router of
+	 * my_iface. Forwarding one of its packets to peer_iface must not
+	 * change how packets to forward_src_addr are routed.
+	 */
+	nbr = net_ipv6_nbr_add(my_iface, &peer_addr, &net_route_data_peer.ll_addr,
+			       false, NET_IPV6_NBR_STATE_REACHABLE);
+	zassert_not_null(nbr, "Default router neighbor add failed");
+
+	router = net_if_ipv6_router_add(my_iface, &peer_addr, true, 0);
+	zassert_not_null(router, "Default router add failed");
+
+	route = net_route_ipv6_add(peer_iface, &forward_dest_addr, 128,
+				   &forward_nexthop,
+				   NET_IPV6_ND_INFINITE_LIFETIME,
+				   NET_ROUTE_PREFERENCE_HIGH);
+	zassert_not_null(route, "Forwarding route add failed");
+
+	nbr = net_ipv6_nbr_add(peer_iface, &forward_nexthop,
+			       &net_route_data_peer.ll_addr, false,
+			       NET_IPV6_NBR_STATE_REACHABLE);
+	zassert_not_null(nbr, "Forwarding nexthop add failed");
+
+	zassert_true(net_route_ipv6_get_info(NULL, &forward_src_addr, &src_route,
+					     &nexthop),
+		     "No route to the off-link source before forwarding");
+	zassert_true(net_ipv6_addr_cmp(nexthop, &peer_addr),
+		     "Off-link source should be reached via the default router");
+
+	recv_ipv6_packet(&forward_src_addr, &forward_dest_addr, 2U);
+	zassert_ok(k_sem_take(&wait_data, WAIT_TIME), "Forwarded packet was not sent");
+	zassert_equal_ptr(sent_iface, peer_iface,
+			  "Forwarded packet used wrong egress interface");
+
+	/* Packets to the source must still go through the default router */
+	zassert_true(net_route_ipv6_get_info(NULL, &forward_src_addr, &src_route,
+					     &nexthop),
+		     "No route to the off-link source after forwarding");
+	zassert_true(net_ipv6_addr_cmp(nexthop, &peer_addr),
+		     "Forwarding must not bypass the default router of the source");
+	zassert_is_null(net_route_ipv6_lookup(my_iface, &forward_src_addr),
+			"Forwarding must not add a route towards the source");
+
+	expected_ipv6_dst = NULL;
+	zassert_ok(net_route_ipv6_del(route), "Forwarding route del failed");
+	zassert_true(net_if_ipv6_router_rm(router), "Default router remove failed");
 }
 
 static void test_route_ipv6_forward_onlink_packet_between_ifaces(void)
@@ -1424,6 +1481,7 @@ ZTEST(route_test_suite, test_route)
 	test_route_ipv6_input_default_router();
 	test_route_ipv6_forward_hop_limit_expired_is_dropped();
 	test_route_ipv6_forward_packet_between_ifaces();
+	test_route_ipv6_forward_reply_to_offlink_src();
 	test_route_ipv6_forward_onlink_packet_between_ifaces();
 	test_route_ipv6_forward_onlink_hop_limit_expired_is_dropped();
 }
