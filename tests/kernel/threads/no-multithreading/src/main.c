@@ -197,6 +197,82 @@ ZTEST(no_multithreading, test_no_multithreading_cpu_idle)
 				  "Unexpected time passed: %d ms", (int)diff);
 }
 
+static bool can_yield_pre_kernel = true;
+
+static int can_yield_pre_kernel_init(void)
+{
+	can_yield_pre_kernel = k_can_yield();
+	return 0;
+}
+
+SYS_INIT(can_yield_pre_kernel_init, PRE_KERNEL_1, 0);
+
+struct can_yield_isr_result {
+	volatile bool ran;
+	volatile bool can_yield;
+};
+
+static void can_yield_timer_handler(struct k_timer *timer)
+{
+	struct can_yield_isr_result *result = k_timer_user_data_get(timer);
+
+	result->can_yield = k_can_yield();
+	result->ran = true;
+}
+
+K_TIMER_DEFINE(can_yield_timer, can_yield_timer_handler, NULL);
+
+/**
+ * @brief Verify that k_can_yield() reports when blocking is allowed without
+ *        multithreading.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * Without multithreading, k_sleep() waits for a timer interrupt from the main
+ * context, so blocking is only possible once the kernel is initialized, outside
+ * of interrupt context and with interrupts enabled. Drivers call k_can_yield()
+ * to choose between blocking and busy-waiting, so it has to report exactly
+ * those conditions.
+ *
+ * Test steps:
+ * - Record k_can_yield() from a PRE_KERNEL_1 init function.
+ * - Call k_can_yield() from the test, then again with interrupts locked.
+ * - Start a 10 ms timer whose handler records k_can_yield(), and idle until
+ *   the handler has run.
+ *
+ * Expected result:
+ * - k_can_yield() returns false before POST_KERNEL, with interrupts locked and
+ *   in the timer handler.
+ * - k_can_yield() returns true from the test.
+ *
+ * @see k_can_yield()
+ */
+ZTEST(no_multithreading, test_no_multithreading_can_yield)
+{
+	struct can_yield_isr_result isr_result = {
+		.ran = false,
+		.can_yield = true,
+	};
+	unsigned int key;
+	bool locked;
+
+	zassert_false(can_yield_pre_kernel, "k_can_yield() returned true at PRE_KERNEL_1");
+	zassert_true(k_can_yield(), "k_can_yield() returned false in main context");
+
+	key = irq_lock();
+	locked = k_can_yield();
+	irq_unlock(key);
+	zassert_false(locked, "k_can_yield() returned true with interrupts locked");
+
+	k_timer_user_data_set(&can_yield_timer, &isr_result);
+	k_timer_start(&can_yield_timer, K_MSEC(10), K_NO_WAIT);
+	while (!isr_result.ran) {
+		k_cpu_idle();
+	}
+	zassert_false(isr_result.can_yield, "k_can_yield() returned true in an ISR");
+}
+
 /* TODO: Remove CONFIG_ARM check once TLS is supported on all architectures
  * See https://github.com/zephyrproject-rtos/zephyr/issues/114503
  */

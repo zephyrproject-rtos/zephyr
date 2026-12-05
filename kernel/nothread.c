@@ -14,6 +14,15 @@ bool k_is_in_isr(void)
 	return arch_is_in_isr();
 }
 
+/* Without threads, blocking calls such as k_sleep() wait on a timer
+ * interrupt from the main context, so they need the same context as
+ * yielding does, minus the idle thread check.
+ */
+bool k_can_yield(void)
+{
+	return !(k_is_pre_kernel() || k_is_in_isr() || !arch_cpu_irqs_are_enabled());
+}
+
 #ifdef CONFIG_SYS_CLOCK_EXISTS
 static K_TIMER_DEFINE(sleep_timer, NULL, NULL);
 #endif
