@@ -89,7 +89,7 @@ struct bt_tmap_cb {
 	 *
 	 * @param role	   Peer TMAP role(s).
 	 * @param conn     Pointer to the connection
-	 * @param err      0 if success, ATT error received from server otherwise.
+	 * @param err      0 if success, ATT error or negative errno otherwise.
 	 */
 	void (*discovery_complete)(enum bt_tmap_role role, struct bt_conn *conn, int err);
 };
