@@ -124,16 +124,8 @@ int dwmac_platform_init(const struct device *dev)
 	struct dwmac_priv *p = dev->data;
 	int ret;
 
-	DWMAC_REG_WRITE(DWMAC_DMABMR, DWMAC_DMABMR_AAL | DWMAC_DMABMR_FB);
-
 	p->tx_descs = dwmac_tx_descs;
 	p->rx_descs = dwmac_rx_descs;
-
-#ifdef CONFIG_SOC_SERIES_ESP32P4
-	/* Deactivates store and forward mode for rx and tx */
-	/* Enable OSF (Operate on Second Frame) to improve performance */
-	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_DMAOMR_OSF | FIELD_PREP(DWMAC_DMAOMR_RTC, 0x3));
-#endif
 
 	/* Configure ISR */
 	ret = esp_intr_alloc(DT_INST_IRQ_BY_IDX(0, 0, irq),

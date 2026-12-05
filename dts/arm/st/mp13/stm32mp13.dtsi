@@ -834,6 +834,9 @@
 				     <GIC_SPI 63 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			snps,multicast-filter-bins = <64>;
 			snps,perfect-filter-entries = <4>;
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
 			status = "disabled";
 
 			mdio0: mdio {

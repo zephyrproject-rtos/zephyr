@@ -835,6 +835,9 @@
 			interrupt-names = "common", "tx", "rx", "safety";
 			snps,multicast-filter-bins = <64>;
 			snps,perfect-filter-entries = <3>;
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
 			status = "disabled";
 
 			mdio0: mdio {

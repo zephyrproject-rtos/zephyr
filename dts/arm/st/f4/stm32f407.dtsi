@@ -22,6 +22,10 @@
 			interrupts = <61 0>;
 			snps,multicast-filter-bins = <64>;
 			snps,perfect-filter-entries = <4>;
+			snps,aal;
+			snps,pbl = <32>;
+			snps,no-pbl-x8;
+			snps,fixed-burst;
 			status = "disabled";
 
 			mdio: mdio {

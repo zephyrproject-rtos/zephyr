@@ -723,8 +723,6 @@ int dwmac_probe(const struct device *dev)
 	DWMAC_REG_WRITE(DWMAC_MMC_TX_INTERRUPT_MASK, UINT32_MAX);
 	DWMAC_REG_WRITE(DWMAC_MMC_IPC_RX_INTERRUPT_MASK, UINT32_MAX);
 
-	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_DMAOMR_TSF | DWMAC_DMAOMR_RSF);
-
 	ret = dwmac_platform_init(dev);
 	if (ret < 0) {
 		return ret;
@@ -733,8 +731,19 @@ int dwmac_probe(const struct device *dev)
 	memset(p->tx_descs, 0, NB_TX_DESCS * sizeof(struct dwmac_dma_desc));
 	memset(p->rx_descs, 0, NB_RX_DESCS * sizeof(struct dwmac_dma_desc));
 
-	reg_val = DWMAC_REG_READ(DWMAC_DMABMR) & ~DWMAC_DMABMR_PBL;
-	reg_val |= FIELD_PREP(DWMAC_DMABMR_PBL, 32);
+	/* fetch the next frame while the current one is still being transmitted */
+	DWMAC_REG_WRITE(DWMAC_DMAOMR, DWMAC_DMAOMR_OSF |
+			(DWMAC_DMA_TX_SF ? DWMAC_DMAOMR_TSF
+					 : FIELD_PREP(DWMAC_DMAOMR_TTC, DWMAC_DMA_TTC_VAL)) |
+			(DWMAC_DMA_RX_SF ? DWMAC_DMAOMR_RSF
+					 : FIELD_PREP(DWMAC_DMAOMR_RTC, DWMAC_DMA_RTC_VAL)));
+
+	reg_val = DWMAC_DMABMR_USP | FIELD_PREP(DWMAC_DMABMR_PBL, DWMAC_DMA_TXPBL) |
+		  FIELD_PREP(DWMAC_DMABMR_RPBL, DWMAC_DMA_RXPBL) |
+		  (DWMAC_DMA_PBLX8 ? DWMAC_DMABMR_PBLx8 : 0) |
+		  (DWMAC_DMA_AAL ? DWMAC_DMABMR_AAL : 0) |
+		  (DWMAC_DMA_FIXED_BURST ? DWMAC_DMABMR_FB : 0) |
+		  (DWMAC_DMA_MIXED_BURST ? DWMAC_DMABMR_MB : 0);
 
 	if (IS_ENABLED(CONFIG_ETH_DWC_ETHER_1000_CORE_EDFE)) {
 		reg_val |= DWMAC_DMABMR_EDFE;
