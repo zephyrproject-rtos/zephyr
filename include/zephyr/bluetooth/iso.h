@@ -232,7 +232,7 @@ struct bt_iso_chan_io_qos {
 	/**
 	 * @brief Channel Retransmission Number.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint8_t				rtn;
 
@@ -413,7 +413,7 @@ struct bt_iso_cig_param {
 	 *
 	 * Value range @ref BT_ISO_LATENCY_MIN to @ref BT_ISO_LATENCY_MAX.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint16_t c_to_p_latency;
 
@@ -422,7 +422,7 @@ struct bt_iso_cig_param {
 	 *
 	 * Value range @ref BT_ISO_LATENCY_MIN to @ref BT_ISO_LATENCY_MAX.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint16_t p_to_c_latency;
 
@@ -520,7 +520,7 @@ struct bt_iso_big_create_param {
 	 *
 	 * Value range @ref BT_ISO_LATENCY_MIN to @ref BT_ISO_LATENCY_MAX.
 	 *
-	 * This value is ignored if any advanced ISO parameters are set.
+	 * This value is ignored if any ISO test parameters are set.
 	 */
 	uint16_t latency;
 
