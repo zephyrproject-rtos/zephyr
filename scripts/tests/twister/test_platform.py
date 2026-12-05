@@ -11,7 +11,7 @@ from unittest import mock
 
 import pytest
 from jsonschema.exceptions import ValidationError
-from twisterlib.platform import Platform, Simulator, generate_platforms
+from twisterlib.platform import Platform, Simulator, generate_platforms, split_board_revision
 
 TESTDATA_1 = [
     (
@@ -440,6 +440,7 @@ board:
             'aliases': ['p3@A/s2/c1', 'p3/s2/c1'],
             # m0/boards/arm/p3/board.yml
             'vendor': 'arm',
+            'revision_format': 'letter',
             # m0/boards/arm/p3/twister.yaml (base + variant)
             'sysbuild': True,
             'timeout_multiplier': 2.71828,
@@ -450,6 +451,7 @@ board:
             'aliases': ['p3@B/s2/c1'],
             # m0/boards/arm/p3/board.yml
             'vendor': 'arm',
+            'revision_format': 'letter',
             # m0/boards/arm/p3/twister.yaml (base + variant)
             'sysbuild': True,
             'timeout_multiplier': 3.14159,
@@ -460,6 +462,7 @@ board:
             'aliases': ['p3@A/s2/c2', 'p3/s2/c2'],
             # m0/boards/arm/p3/board.yml
             'vendor': 'arm',
+            'revision_format': 'letter',
             # m0/boards/arm/p3/twister.yaml (base)
             # m2/boards/misc/twister.yaml (variant)
             'sysbuild': False,
@@ -470,6 +473,7 @@ board:
             'aliases': ['p3@B/s2/c2'],
             # m0/boards/arm/p3/board.yml
             'vendor': 'arm',
+            'revision_format': 'letter',
             # m0/boards/arm/p3/twister.yaml (base)
             'sysbuild': True,
             'arch': 'arm',
@@ -497,3 +501,84 @@ board:
             actual = getattr(platform, attr, None)
             assert expected == actual, \
                 f"expected '{platform}.{attr}' to be '{expected}', was '{actual}'"
+
+
+@pytest.mark.parametrize(
+    'name, expected',
+    [
+        ('my_board@rev_b', ('my_board', 'rev_b')),
+        ('my_board@rev_b/stm32c071xx', ('my_board/stm32c071xx', 'rev_b')),
+        ('my_board@rev_b/soc/cpu0', ('my_board/soc/cpu0', 'rev_b')),
+        ('my_board@1.2.3-rc1+01', ('my_board', '1.2.3-rc1+01')),
+        ('my_board', None),
+        ('my_board/stm32c071xx', None),
+        ('my_board@', None),
+        ('my_board@/stm32c071xx', None),
+        ('@rev_b', None),
+        ('my_board@rev_a@rev_b', None),
+        ('my_board@../evil', None),
+        ('my_board@rev;bad', None),
+        ('my_board@rev bad', None),
+        ('my_board@.hidden', None),
+    ],
+)
+def test_split_board_revision(name, expected):
+    assert split_board_revision(name) == expected
+
+
+def test_platform_with_revision_custom_and_immutability():
+    base = Platform()
+    base.name = 'my_board/stm32c071xx'
+    base.normalized_name = 'my_board_stm32c071xx'
+    base.aliases = ['my_board/stm32c071xx', 'my_board']
+    base.revision_format = 'custom'
+    base.supported = {'gpio'}
+
+    rev_platform = base.with_revision('rev_b')
+
+    assert rev_platform.name == 'my_board@rev_b/stm32c071xx'
+    assert rev_platform.normalized_name == 'my_board@rev_b_stm32c071xx'
+    assert rev_platform.aliases == ['my_board@rev_b/stm32c071xx', 'my_board@rev_b']
+    assert 'my_board' not in rev_platform.aliases
+    assert 'my_board/stm32c071xx' not in rev_platform.aliases
+
+    # Mutating the cloned platform must not affect the base platform
+    rev_platform.supported.add('uart')
+    assert 'uart' not in base.supported
+    assert base.name == 'my_board/stm32c071xx'
+
+
+def test_platform_with_revision_multi_soc_no_short_alias():
+    base = Platform()
+    base.name = 'my_board/soc_a/cpu0'
+    base.normalized_name = 'my_board_soc_a_cpu0'
+    base.aliases = ['my_board/soc_a/cpu0']
+    base.revision_format = 'custom'
+
+    rev_platform = base.with_revision('rev_b')
+
+    assert rev_platform.name == 'my_board@rev_b/soc_a/cpu0'
+    assert rev_platform.normalized_name == 'my_board@rev_b_soc_a_cpu0'
+    assert rev_platform.aliases == ['my_board@rev_b/soc_a/cpu0']
+
+
+@pytest.mark.parametrize('rev_format', [None, 'letter', 'number', 'major.minor.patch'])
+def test_platform_with_revision_rejects_non_custom(rev_format):
+    base = Platform()
+    base.name = 'my_board/stm32c071xx'
+    base.aliases = ['my_board/stm32c071xx', 'my_board']
+    base.revision_format = rev_format
+
+    with pytest.raises(ValueError):
+        base.with_revision('rev_b')
+
+
+@pytest.mark.parametrize('bad_rev', ['', '../evil', 'a/b', 'rev;bad', 'rev bad', '.dot'])
+def test_platform_with_revision_rejects_invalid_revision(bad_rev):
+    base = Platform()
+    base.name = 'my_board/stm32c071xx'
+    base.aliases = ['my_board/stm32c071xx', 'my_board']
+    base.revision_format = 'custom'
+
+    with pytest.raises(ValueError):
+        base.with_revision(bad_rev)
