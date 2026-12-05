@@ -520,6 +520,13 @@ GPIO
   ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
   otherwise the interrupt configuration returns ``-ENOTSUP``.
 
+Haptics
+=======
+
+* The CS40L5x-specific API function ``cs40l5x_configure_trigger()`` has been removed, and the
+  related enumerations ``cs40l5x_attenuation`` and ``cs40l5x_trigger_edge`` have also been removed.
+  Please use ``haptics_set_trigger()`` instead.
+
 I2S
 ===
 
