@@ -22,7 +22,6 @@ struct gpio_stellaris_config {
 	/* gpio_driver_config needs to be first */
 	struct gpio_driver_config common;
 	uint32_t base;
-	uint32_t port_map;
 	config_func_t config_func;
 };
 
@@ -30,13 +29,19 @@ struct gpio_stellaris_runtime {
 	/* gpio_driver_data needs to be first */
 	struct gpio_driver_data common;
 	sys_slist_t cb;
+	/* Serializes pin_configure, pin_interrupt_configure and port_toggle_bits */
 	struct k_spinlock lock;
+	/* Pins with an edge or level set up, the only ones GPIO_INT_MODE_ENABLE_ONLY unmasks */
+	gpio_port_pins_t sensed;
 };
 
 #define GPIO_REG_ADDR(base, offset) ((base) + (offset))
 
 #define GPIO_DATA_OFFSET 0x000U
 #define GPIO_DIR_OFFSET  0x400U
+#define GPIO_ODR_OFFSET  0x50CU
+#define GPIO_PUR_OFFSET  0x510U
+#define GPIO_PDR_OFFSET  0x514U
 #define GPIO_DEN_OFFSET  0x51CU
 #define GPIO_IS_OFFSET   0x404U
 #define GPIO_IBE_OFFSET  0x408U
@@ -74,20 +79,37 @@ static int gpio_stellaris_configure(const struct device *dev,
 				    gpio_pin_t pin, gpio_flags_t flags)
 {
 	const struct gpio_stellaris_config *cfg = dev->config;
+	struct gpio_stellaris_runtime *context = dev->data;
 	uint32_t base = cfg->base;
-	uint32_t port_map = cfg->port_map;
+	k_spinlock_key_t key;
 
-	if ((flags & (GPIO_PULL_UP | GPIO_PULL_DOWN)) != 0) {
-		return -ENOTSUP;
-	}
-
-	if ((flags & GPIO_SINGLE_ENDED) != 0) {
+	/* Stellaris and Tiva GPIO have open drain but no open source */
+	if (((flags & GPIO_SINGLE_ENDED) != 0) && ((flags & GPIO_LINE_OPEN_DRAIN) == 0)) {
 		return -ENOTSUP;
 	}
 
 	/* Check for pin availability */
-	if (!sys_test_bit((uint32_t)&port_map, pin)) {
+	if (!gpio_port_pin_is_supported(cfg->common.port_pin_mask, pin)) {
 		return -EINVAL;
+	}
+
+	key = k_spin_lock(&context->lock);
+
+	/* Setting a GPIOPUR bit clears the GPIOPDR bit and the other way round */
+	if ((flags & GPIO_PULL_UP) != 0) {
+		sys_set_bit(GPIO_REG_ADDR(base, GPIO_PUR_OFFSET), pin);
+	} else if ((flags & GPIO_PULL_DOWN) != 0) {
+		sys_set_bit(GPIO_REG_ADDR(base, GPIO_PDR_OFFSET), pin);
+	} else {
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_PUR_OFFSET), pin);
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_PDR_OFFSET), pin);
+	}
+
+	/* Set before GPIODIR, so a pin turned into an open-drain output never drives high */
+	if ((flags & GPIO_SINGLE_ENDED) != 0) {
+		sys_set_bit(GPIO_REG_ADDR(base, GPIO_ODR_OFFSET), pin);
+	} else {
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_ODR_OFFSET), pin);
 	}
 
 	if ((flags & GPIO_OUTPUT) != 0) {
@@ -114,6 +136,8 @@ static int gpio_stellaris_configure(const struct device *dev,
 		/* Pin digital disable */
 		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_DEN_OFFSET), pin);
 	}
+
+	k_spin_unlock(&context->lock, key);
 
 	return 0;
 }
@@ -249,24 +273,45 @@ static int gpio_stellaris_pin_interrupt_configure(const struct device *dev,
 						  enum gpio_int_trig trig)
 {
 	const struct gpio_stellaris_config *cfg = dev->config;
+	struct gpio_stellaris_runtime *context = dev->data;
 	uint32_t base = cfg->base;
 	/* GPIO_INT_WAKEUP does not change how the pin is sensed */
 	uint32_t edges = (uint32_t)trig & (GPIO_INT_LOW_0 | GPIO_INT_HIGH_1);
+	k_spinlock_key_t key;
+	int ret = 0;
 
-	/* GPIO_INT_MODE_ENABLE_ONLY and GPIO_INT_MODE_DISABLE_ONLY are not handled */
-	if ((mode != GPIO_INT_MODE_DISABLED) && (mode != GPIO_INT_MODE_EDGE) &&
-	    (mode != GPIO_INT_MODE_LEVEL)) {
-		return -ENOTSUP;
-	}
+	key = k_spin_lock(&context->lock);
 
-	if (mode == GPIO_INT_MODE_DISABLED) {
+	switch (mode) {
+	case GPIO_INT_MODE_DISABLED:
+		context->sensed &= ~(gpio_port_pins_t)BIT(pin);
 		/* A clear GPIOIM bit masks the pin's interrupt */
 		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_IM_OFFSET), pin);
-	} else {
+		break;
+#ifdef CONFIG_GPIO_ENABLE_DISABLE_INTERRUPT
+	case GPIO_INT_MODE_DISABLE_ONLY:
+		/* Only the mask changes, so an interrupt latched meanwhile fires on ENABLE_ONLY */
+		sys_clear_bit(GPIO_REG_ADDR(base, GPIO_IM_OFFSET), pin);
+		break;
+	case GPIO_INT_MODE_ENABLE_ONLY:
+		if ((context->sensed & BIT(pin)) != 0U) {
+			sys_set_bit(GPIO_REG_ADDR(base, GPIO_IM_OFFSET), pin);
+		}
+		break;
+#endif /* CONFIG_GPIO_ENABLE_DISABLE_INTERRUPT */
+	case GPIO_INT_MODE_EDGE:
+	case GPIO_INT_MODE_LEVEL:
 		gpio_stellaris_int_setup(base, pin, mode, edges);
+		context->sensed |= BIT(pin);
+		break;
+	default:
+		ret = -ENOTSUP;
+		break;
 	}
 
-	return 0;
+	k_spin_unlock(&context->lock, key);
+
+	return ret;
 }
 
 static int gpio_stellaris_init(const struct device *dev)
@@ -310,7 +355,6 @@ static DEVICE_API(gpio, gpio_stellaris_driver_api) = {
 	static const struct gpio_stellaris_config gpio_stellaris_port_## n ##_config = {\
 		.common = GPIO_COMMON_CONFIG_FROM_DT_INST(n),				\
 		.base = DT_INST_REG_ADDR(n),			\
-		.port_map = BIT_MASK(DT_INST_PROP(n, ngpios)),		\
 		.config_func = port_## n ##_stellaris_config_func,			\
 	};										\
 											\
