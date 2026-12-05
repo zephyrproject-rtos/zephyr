@@ -22,4 +22,6 @@ rsource "settings_mgmt/Kconfig"
 
 rsource "enum_mgmt/Kconfig"
 
+rsource "nxp_sb_mgmt/Kconfig"
+
 rsource "transport_mgmt/Kconfig"

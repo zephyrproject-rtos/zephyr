@@ -146,6 +146,8 @@ groups. The following table presents a list of common groups:
     | ``11``        | :ref:`mcumgr_smp_group_11`                    |
     |               | (experimental)                                |
     +---------------+-----------------------------------------------+
+    | ``62``        | :ref:`nxp_sb_mgmt_group`                      |
+    +---------------+-----------------------------------------------+
     | ``63``        | :ref:`mcumgr_smp_group_63`                    |
     +---------------+-----------------------------------------------+
     | ``64``        | This is the base group for defining           |

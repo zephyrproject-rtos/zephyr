@@ -1,0 +1,20 @@
+sample:
+  description: NXP SB (secure-binary) container staging over SMP
+  name: NXP SB staging server
+common:
+  build_only: true
+tests:
+  sample.mcumgr.nxp_sb_svr.serial:
+    extra_args: EXTRA_CONF_FILE="serial.conf"
+    platform_allow:
+      - frdm_mcxw71
+      - frdm_mcxw72
+    integration_platforms:
+      - frdm_mcxw71
+  sample.mcumgr.nxp_sb_svr.bt:
+    extra_args: EXTRA_CONF_FILE="bt.conf"
+    platform_allow:
+      - frdm_mcxw71
+      - frdm_mcxw72
+    integration_platforms:
+      - frdm_mcxw72
