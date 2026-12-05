@@ -4,10 +4,8 @@
 
 config RISCV_SUPERVISOR_TIMER
 	bool "RISCV Supervisor Timer"
-	default y
+	default y if DT_HAS_RISCV_MACHINE_TIMER_ENABLED || DT_HAS_NUCLEI_SYSTIMER_ENABLED
 	depends on RISCV_S_MODE
-	depends on DT_HAS_RISCV_MACHINE_TIMER_ENABLED || \
-		   DT_HAS_NUCLEI_SYSTIMER_ENABLED
 	select TICKLESS_CAPABLE
 	select TIMER_HAS_64BIT_CYCLE_COUNTER
 	select SYSTEM_CLOCK_LONG_WAIT_CAPABLE
@@ -15,4 +13,6 @@ config RISCV_SUPERVISOR_TIMER
 	  This module implements a kernel device driver for the RISC-V supervisor
 	  mode timer. It uses the SBI timer extension to set timer deadlines and
 	  reads time via the "time" CSR. It provides the standard "system clock
-	  driver" interfaces.
+	  driver" interfaces. Platforms using an external SBI implementation
+	  that provides TIME can enable this driver even when their devicetree
+	  omits the machine timer.
