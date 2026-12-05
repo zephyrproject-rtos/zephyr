@@ -1,0 +1,25 @@
+identifier: pico_lipo2xl_w/rp2350b/hazard3_0
+name: Pimoroni Pico LiPo 2 XL W (Hazard3)
+type: mcu
+arch: riscv
+flash: 16384
+ram: 520
+toolchain:
+  - zephyr
+supported:
+  - adc
+  - clock
+  - counter
+  - dma
+  - entropy
+  - gpio
+  - hwinfo
+  - i2c
+  - pico_gpio
+  - pico_i2c
+  - pico_serial
+  - pico_spi
+  - spi
+  - uart
+  - usbd
+  - watchdog
