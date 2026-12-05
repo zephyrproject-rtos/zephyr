@@ -2,10 +2,11 @@
    :name: Benchmarking
    :relevant-api: zbus_apis
 
-   Measure the time for sending 256KB from a producer to N consumers.
+   Measure the time for sending 256 KiB from a producer to N consumers.
 
-This sample implements an application to measure the time for sending 256KB from the producer to the
-consumers.
+The benchmark sends 256 KiB in total across all consumers in every run. It times the producer's
+publish loop and checks the total received after timing stops. Run the asynchronous observer modes
+on a uniprocessor configuration. A failed run does not report throughput or emit a result marker.
 
 Building and Running
 ********************
@@ -14,16 +15,27 @@ Building and Running
    :zephyr-app: samples/subsys/zbus/benchmark
    :host-os: unix
    :board: qemu_cortex_m3
-   :gen-args: -DCONFIG_BM_MESSAGE_SIZE=512 -DCONFIG_BM_ONE_TO=1 -DCONFIG_BM_LISTENERS=y
+   :gen-args: -DCONFIG_SAMPLE_BM_MESSAGE_SIZE=512 -DCONFIG_SAMPLE_BM_ONE_TO=1 -DCONFIG_SAMPLE_BM_LISTENERS=y
    :goals: build run
 
 Notice we have the following parameters:
 
-* **CONFIG_BM_MESSAGE_SIZE** the size of the message to be transferred (2 to 4096 bytes);
-* **CONFIG_BM_ONE_TO** number of consumers to send (1 up to 8 consumers);
-* **CONFIG_BM_LISTENERS** Use y to perform the benchmark listeners;
-* **CONFIG_BM_SUBSCRIBERS** Use y to perform the benchmark subscribers;
-* **CONFIG_BM_MSG_SUBSCRIBERS** Use y to perform the benchmark message subscribers.
+* **CONFIG_SAMPLE_BM_MESSAGE_SIZE** the payload size of each message (2 to 4096 bytes);
+* **CONFIG_SAMPLE_BM_ONE_TO** the number of consumers (1 to 8);
+* **CONFIG_SAMPLE_BM_LISTENERS** Use y to perform the benchmark listeners;
+* **CONFIG_SAMPLE_BM_SUBSCRIBERS** Use y to perform the benchmark subscribers;
+* **CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS** Use y to perform the benchmark message subscribers;
+* **CONFIG_SAMPLE_BM_ASYNC_LISTENERS** Use y to perform the benchmark async listeners.
+
+The payload size multiplied by the consumer count must divide 262144 bytes exactly. The build
+rejects combinations that would require a partial final message.
+
+RAM requirements depend on the board, observer mode, payload size, and consumer count. Use the
+``ram_report`` build target to inspect RAM use for the selected configuration. With the default
+dynamic buffer allocation, message subscribers and async listeners also need sufficient system
+heap to hold live payloads and allocation overhead. For example, for 4096-byte payloads and eight
+async listeners on ``native_sim/native/64``, set ``CONFIG_HEAP_MEM_POOL_SIZE=8192``. The benchmark
+does not reduce the payload size if memory is insufficient.
 
 Sample Output
 =============
@@ -43,14 +55,10 @@ The result would be something like:
 Running the benchmark automatically
 ===================================
 
-There is a `Robot framework <https://robotframework.org/>`_ script called ``benchmark_256KB.robot`` which runs all the input combinations as the complete benchmark.
-The resulting file, ``zbus_dyn_benchmark_256KB.csv`` is generated in the project root folder. It takes a long time to execute. In the CSV file, we have the following columns:
-
-+-----------------+---------------------+--------------------------+---------------+-------------+-------------+
-| Observer type   | Number of consumers | Message size (bytes)     | Duration (ns) | RAM (bytes) | ROM (bytes) |
-+=================+=====================+==========================+===============+=============+=============+
-| LIS/SUB/MSG_SUB | 1,4,8               | 2,8,32,128,512           | float         | int         | int         |
-+-----------------+---------------------+--------------------------+---------------+-------------+-------------+
+The `Robot Framework <https://robotframework.org/>`_ script ``benchmark_256KB.robot`` runs all four
+observer modes with 1, 4, and 8 consumers and payloads of 2, 8, 32, 128, and 512 bytes. It writes the
+observer mode, consumer count, payload size (bytes), mean duration (microseconds), RAM usage
+(bytes), and ROM usage (bytes) to ``zbus_dyn_benchmark_256kb.csv``.
 
 The complete benchmark command using Robot framework is:
 
