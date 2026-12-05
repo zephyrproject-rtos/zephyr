@@ -12,6 +12,7 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/gpio/mikro-bus.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
 / {
 	aliases {
@@ -114,6 +115,14 @@
 			   <MIKROBUS_RX 0 &gpio1 5 0>,
 			   <MIKROBUS_TX 0 &gpio1 4 0>;
 	};
+
+	psram: memory@a0000000 {
+		compatible = "zephyr,memory-region";
+		reg = <0xa0000000 DT_SIZE_M(64)>;
+		zephyr,memory-region = "PSRAM";
+		zephyr,memory-attr = <(DT_MEM_ARM_MPU_RAM | DT_MEM_CACHEABLE)>;
+		status = "disabled";
+	};
 };
 
 &gpio6 {
@@ -160,6 +169,72 @@
 
 &lptimer3 {
 	status = "okay";
+};
+
+/*
+ * Board targets whose core can reach the OSPI registers set the status of
+ * ospi0, ospi_psram and psram, and of ospi1 and ospi_flash, to "okay".
+ */
+&ospi0 {
+	pinctrl-0 = <&ospi0_default>;
+	pinctrl-names = "default";
+	alif,rxds-delay = <11>;
+
+	ospi_psram: psram@0 {
+		compatible = "aps-z8";
+		reg = <0>;
+		size = <DT_SIZE_M(512)>;
+		mspi-max-frequency = <DT_FREQ_M(100)>;
+		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
+		mspi-data-rate = "MSPI_DATA_RATE_S_D_D";
+		mspi-hardware-ce-num = <0>;
+		mspi-endian = "MSPI_BIG_ENDIAN";
+		mspi-dqs-enable;
+		read-command = <0x20>;
+		write-command = <0xa0>;
+		command-length = "INSTR_1_BYTE";
+		address-length = "ADDR_4_BYTE";
+		/* The controller starts the data one clock after its dummy cycles */
+		rx-dummy = <3>;
+		tx-dummy = <3>;
+		read-latency = <4>;
+		write-latency = <4>;
+		aps-version = "APS512XXN";
+		memmap-config = <1 0 DT_SIZE_M(64) 0>;
+		/* Line fills wrap at the 32-byte cache line of the RTSS cores */
+		memmap-wrap-commands = <0x00 0x80>;
+		wrap-size = <32>;
+		ce-break-config = <1024 4>;
+		status = "disabled";
+	};
+};
+
+&ospi1 {
+	pinctrl-0 = <&ospi1_default>;
+	pinctrl-names = "default";
+	/*
+	 * Without the data strobe, read data arrives too late to be sampled
+	 * at 50 MHz, so sample 4 OSPI_CLK cycles (10 ns) later.
+	 */
+	rx-sample-delay-initial = <4>;
+	alif,rxds-delay = <11>;
+
+	ospi_flash: flash@0 {
+		compatible = "issi,is25wx", "jedec,nor";
+		reg = <0>;
+		jedec-id = [9d 5b 1b];
+		size = <DT_SIZE_M(1024)>;
+		reset-gpios = <&lpgpio 7 GPIO_ACTIVE_LOW>;
+		t-reset-pulse = <1000>;
+		t-reset-recovery = <100000>;
+		mspi-max-frequency = <DT_FREQ_M(100)>;
+		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
+		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
+		mspi-hardware-ce-num = <0>;
+		mspi-endian = "MSPI_BIG_ENDIAN";
+		mspi-dqs-enable;
+		status = "disabled";
+	};
 };
 
 mikrobus_i2c: &i2c0 {};

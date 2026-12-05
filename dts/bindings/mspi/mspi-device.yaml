@@ -173,6 +173,16 @@ properties:
         .permission     = 0;
       >
 
+  memmap-wrap-commands:
+    type: array
+    description: |
+      Read and write command, in this order, that the controller sends for
+      bursts that wrap around, such as cache line fills, in the memory
+      mapped region. The memory must wrap at the burst length of the bus
+      masters, usually the cache line size. Without this property, the
+      read-command and write-command are used for those bursts too.
+      Controllers without separate commands for wrapping bursts ignore it.
+
   scramble-config:
     type: array
     description: |

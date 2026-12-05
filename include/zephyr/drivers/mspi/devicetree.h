@@ -88,6 +88,11 @@ extern "C" {
 		.address_offset       = DT_PROP_BY_IDX(mspi_dev, memmap_config, 1),               \
 		.size                 = DT_PROP_BY_IDX(mspi_dev, memmap_config, 2),               \
 		.permission           = DT_PROP_BY_IDX(mspi_dev, memmap_config, 3),               \
+		COND_CODE_1(DT_NODE_HAS_PROP(mspi_dev, memmap_wrap_commands),                     \
+			(.wrap_cmd_enable = true,                                                 \
+			 .read_wrap_cmd   = DT_PROP_BY_IDX(mspi_dev, memmap_wrap_commands, 0),    \
+			 .write_wrap_cmd  = DT_PROP_BY_IDX(mspi_dev, memmap_wrap_commands, 1),),  \
+			())                                                                       \
 	}
 
 /**

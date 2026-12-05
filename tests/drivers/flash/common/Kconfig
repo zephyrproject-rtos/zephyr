@@ -10,7 +10,8 @@ config TEST_DRIVER_FLASH_SIZE
 	int "Size of flash device under test"
 	default $(dt_chosen_reg_size_int,$(DT_CHOSEN_Z_FLASH),0) \
 		if (SOC_FAMILY_STM32 && !SOC_SERIES_STM32N6X)
-	default $(dt_chosen_reg_size_int,$(DT_CHOSEN_Z_FLASH),0) if FLASH_ALIF_MRAM
+	default $(dt_chosen_reg_size_int,$(DT_CHOSEN_Z_FLASH),0) \
+		if FLASH_ALIF_MRAM && (!FLASH_MSPI_NOR || TEST_FORCE_STORAGE_PARTITION)
 	default -1
 	help
 	  Expected flash device size the test will validate against. If the flash driver does not

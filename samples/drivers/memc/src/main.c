@@ -63,6 +63,11 @@ LOG_MODULE_REGISTER(main);
 #define MSPI_BUS DT_BUS(MEMC_DEV)
 #define MEMC_BASE ((void *)DT_REG_ADDR_BY_IDX(MSPI_BUS, 1))
 #define MEMC_SIZE (DT_PROP(MEMC_DEV, size) / 8)
+#elif DT_HAS_COMPAT_STATUS_OKAY(alif_ensemble_ospi)
+#define MEMC_DEV DT_ALIAS(psram0)
+#define MSPI_BUS DT_BUS(MEMC_DEV)
+#define MEMC_BASE ((void *)DT_REG_ADDR_BY_NAME(MSPI_BUS, xip))
+#define MEMC_SIZE (DT_PROP(MEMC_DEV, size) / 8)
 #elif DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_mspi)
 /* Device uses memc API - MEMC_BASE is unused at runtime */
 #define MEMC_DEV DT_ALIAS(psram0)

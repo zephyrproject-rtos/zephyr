@@ -57,6 +57,10 @@ struct memc_mspi_aps_z8_config {
 	bool                           sw_multi_periph;
 	bool                           pm_dev_rt_auto;
 	uint8_t                        drive_strength;
+	uint8_t                        read_latency;
+	uint8_t                        write_latency;
+	/* MR8 burst length code, or -1 to keep the reset value */
+	int8_t                         wrap_size_bl;
 	enum memc_aps_version          aps_version;
 };
 
@@ -86,7 +90,7 @@ static const uint8_t rlc_register_map[2][8] = {
 		[MEMC_MSPI_APS_Z8_RLC_8] = 4,
 		[MEMC_MSPI_APS_Z8_RLC_9] = 5,
 	},
-	/* APS256/APS6408L (index 1) */
+	/* APS256/APS6408L/APS512XXN (index 1) */
 	{
 		[MEMC_MSPI_APS_Z8_RLC_3] = 0,
 		[MEMC_MSPI_APS_Z8_RLC_4] = 1,
@@ -97,6 +101,13 @@ static const uint8_t rlc_register_map[2][8] = {
 		[MEMC_MSPI_APS_Z8_RLC_9] = 6,
 	},
 };
+
+/* These chips share the latency codes and the register read quirk */
+static bool memc_mspi_aps_z8_is_aps256_family(enum memc_aps_version aps_version)
+{
+	return (aps_version == MEMC_APS256) || (aps_version == MEMC_APS6408L) ||
+	       (aps_version == MEMC_APS512XXN);
+}
 
 static int memc_mspi_aps_z8_command_write(const struct device *psram, uint8_t cmd,
 					  uint32_t addr, uint8_t *wdata, uint32_t length)
@@ -274,7 +285,7 @@ static int memc_mspi_aps_z8_get_vendor_id(const struct device *psram)
 	const struct memc_mspi_aps_z8_config *cfg = psram->config;
 	int ret;
 
-	if ((cfg->aps_version == MEMC_APS256) || (cfg->aps_version == MEMC_APS6408L)) {
+	if (memc_mspi_aps_z8_is_aps256_family(cfg->aps_version)) {
 		/*
 		 * Workaround for known issue when reading from odd addresses.
 		 * When reading MR1 (odd address), the controller returns 2 bytes:
@@ -305,7 +316,7 @@ static int memc_mspi_aps_z8_get_rlc(uint8_t rx_dummy, enum memc_mspi_aps_z8_rlc 
 	switch (rx_dummy) {
 
 	case 3:
-		if ((aps_version == MEMC_APS256) || (aps_version == MEMC_APS6408L)) {
+		if (memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*rlc = MEMC_MSPI_APS_Z8_RLC_3;
 			return 0;
 		}
@@ -323,13 +334,13 @@ static int memc_mspi_aps_z8_get_rlc(uint8_t rx_dummy, enum memc_mspi_aps_z8_rlc 
 		*rlc = MEMC_MSPI_APS_Z8_RLC_7;
 		break;
 	case 8:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*rlc = MEMC_MSPI_APS_Z8_RLC_8;
 			break;
 		}
 		return -EINVAL;
 	case 9:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*rlc = MEMC_MSPI_APS_Z8_RLC_9;
 			break;
 		}
@@ -344,7 +355,7 @@ static int memc_mspi_aps_z8_get_wlc(uint8_t tx_dummy, enum memc_mspi_aps_z8_wlc 
 {
 	switch (tx_dummy) {
 	case 3:
-		if ((aps_version == MEMC_APS256) || (aps_version == MEMC_APS6408L)) {
+		if (memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*wlc = MEMC_MSPI_APS_Z8_WLC_3;
 			return 0;
 		}
@@ -362,13 +373,13 @@ static int memc_mspi_aps_z8_get_wlc(uint8_t tx_dummy, enum memc_mspi_aps_z8_wlc 
 		*wlc = MEMC_MSPI_APS_Z8_WLC_7;
 		break;
 	case 8:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*wlc = MEMC_MSPI_APS_Z8_WLC_8;
 			break;
 		}
 		return -EINVAL;
 	case 9:
-		if ((aps_version != MEMC_APS256) && (aps_version != MEMC_APS6408L)) {
+		if (!memc_mspi_aps_z8_is_aps256_family(aps_version)) {
 			*wlc = MEMC_MSPI_APS_Z8_WLC_9;
 			break;
 		}
@@ -550,10 +561,10 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 
 	enum memc_mspi_aps_z8_rlc rlc;
 	int map_idx =
-		((cfg->aps_version == MEMC_APS256) || (cfg->aps_version == MEMC_APS6408L)) ? 1 : 0;
+		memc_mspi_aps_z8_is_aps256_family(cfg->aps_version) ? 1 : 0;
 
-	if (memc_mspi_aps_z8_get_rlc(cfg->tar_dev_cfg.rx_dummy, &rlc, cfg->aps_version)) {
-		LOG_ERR("rx_dummy:%d not supported/%u", cfg->tar_dev_cfg.rx_dummy, __LINE__);
+	if (memc_mspi_aps_z8_get_rlc(cfg->read_latency, &rlc, cfg->aps_version) != 0) {
+		LOG_ERR("Read latency %u not supported/%u", cfg->read_latency, __LINE__);
 		return -EIO;
 	}
 
@@ -562,8 +573,8 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 
 	enum memc_mspi_aps_z8_wlc wlc;
 
-	if (memc_mspi_aps_z8_get_wlc(cfg->tar_dev_cfg.tx_dummy, &wlc, cfg->aps_version)) {
-		LOG_ERR("tx_dummy:%d not supported/%u", cfg->tar_dev_cfg.tx_dummy, __LINE__);
+	if (memc_mspi_aps_z8_get_wlc(cfg->write_latency, &wlc, cfg->aps_version) != 0) {
+		LOG_ERR("Write latency %u not supported/%u", cfg->write_latency, __LINE__);
 		return -EIO;
 	}
 	data->regs.MR4_b.WLC = wlc;
@@ -580,8 +591,13 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		return -EIO;
 	}
 
-	if (cfg->tar_dev_cfg.io_mode == MSPI_IO_MODE_HEX_8_8_16) {
-		data->regs.MR8_b.IOM = 1;
+	if (cfg->wrap_size_bl >= 0 || cfg->tar_dev_cfg.io_mode == MSPI_IO_MODE_HEX_8_8_16) {
+		if (cfg->wrap_size_bl >= 0) {
+			data->regs.MR8_b.BL = (uint8_t)cfg->wrap_size_bl;
+		}
+		if (cfg->tar_dev_cfg.io_mode == MSPI_IO_MODE_HEX_8_8_16) {
+			data->regs.MR8_b.IOM = 1;
+		}
 		if (memc_mspi_aps_z8_command_write(psram, APS_Z8_WRITE_REGISTER, 8,
 						   &data->regs.MR8, 1)) {
 			LOG_ERR("Could not write MR8 register/%u", __LINE__);
@@ -639,7 +655,8 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		.io_mode            = MSPI_IO_MODE_OCTAL,                                         \
 		.data_rate          = MSPI_DATA_RATE_S_D_D,                                       \
 		.cpp                = MSPI_CPP_MODE_0,                                            \
-		.endian             = MSPI_XFER_LITTLE_ENDIAN,                                    \
+		.endian             = DT_INST_ENUM_IDX_OR(n, mspi_endian,                         \
+							  MSPI_XFER_LITTLE_ENDIAN),               \
 		.ce_polarity        = MSPI_CE_ACTIVE_LOW,                                         \
 		.dqs_enable         = DT_INST_PROP(n, mspi_dqs_enable),                           \
 		.rx_dummy           = MEMC_MSPI_APS_Z8_RX_DUMMY_DEFAULT,                          \
@@ -687,6 +704,11 @@ static int memc_mspi_aps_z8_init(const struct device *psram)
 		.sw_multi_periph    = DT_PROP(DT_INST_BUS(n), software_multiperipheral),          \
 		.pm_dev_rt_auto     = DT_INST_PROP(n, zephyr_pm_device_runtime_auto),             \
 		.drive_strength = DT_INST_PROP_OR(n, drive_strength, 0),                          \
+		.read_latency = DT_INST_PROP_OR(n, read_latency,                                  \
+						DT_INST_PROP_OR(n, rx_dummy, 0)),                 \
+		.write_latency = DT_INST_PROP_OR(n, write_latency,                                \
+						 DT_INST_PROP_OR(n, tx_dummy, 0)),                \
+		.wrap_size_bl = DT_INST_ENUM_IDX_OR(n, wrap_size, -1),                            \
 		.aps_version = DT_INST_ENUM_IDX_OR(n, aps_version, 0)                             \
 	};                                                                                        \
 	static struct memc_mspi_aps_z8_data                                                       \
