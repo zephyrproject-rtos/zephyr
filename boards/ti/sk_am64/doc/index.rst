@@ -110,6 +110,13 @@ To allow the board to boot using the SD card, set the boot pins to the SD Card b
 After changing the boot mode, the board should go through the boot sequence on powering up.
 The binary will run and print Hello world to the MCU_UART0 port.
 
+Booting the A53 core
+********************
+
+The A53 target uses Trusted Firmware-A (TF-A) as its EL3 firmware. U-Boot
+loads Zephyr into DDR and starts it on Cortex-A53 core 0 instead of booting
+Linux.
+
 References
 **********
 
