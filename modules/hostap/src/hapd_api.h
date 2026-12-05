@@ -18,7 +18,7 @@ int hostapd_add_enterprise_creds(const struct device *dev, struct net_if *net_if
  * @param dev Wi-Fi device
  * @param net_iface Network interface to use
  * @param params AP parameters
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_ap_config_params(const struct device *dev, struct net_if *net_iface,
 			     struct wifi_ap_config_params *params);
@@ -53,7 +53,7 @@ int hostapd_ap_wps_config(const struct device *dev, struct net_if *net_iface,
  * @param dev Wi-Fi device
  * @param net_iface Network interface to use
  * @param status SAP status
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_ap_status(const struct device *dev, struct net_if *net_iface,
 		      struct wifi_iface_status *status);
@@ -64,7 +64,7 @@ int hostapd_ap_status(const struct device *dev, struct net_if *net_iface,
  * @param dev Wi-Fi interface name to use
  * @param net_iface Network interface to use
  * @param params AP configuration parameters to set
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_ap_enable(const struct device *dev, struct net_if *net_iface,
 		      struct wifi_connect_req_params *params);
@@ -73,7 +73,7 @@ int hostapd_ap_enable(const struct device *dev, struct net_if *net_iface,
  * @brief Disable Wi-Fi AP
  * @param dev Wi-Fi interface name to use
  * @param net_iface Network interface to use
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_ap_disable(const struct device *dev, struct net_if *net_iface);
 
@@ -82,7 +82,7 @@ int hostapd_ap_disable(const struct device *dev, struct net_if *net_iface);
  * @param dev Wi-Fi interface name to use
  * @param net_iface Network interface to use
  * @param mac_addr MAC address of the station to disconnect
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_ap_sta_disconnect(const struct device *dev, struct net_if *net_iface,
 			      const uint8_t *mac_addr);
@@ -95,7 +95,7 @@ int hostapd_ap_sta_disconnect(const struct device *dev, struct net_if *net_iface
  * @param dev Wi-Fi interface name to use
  * @param net_iface Network interface to use
  * @param dpp_params DPP action enum and params in string
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_dpp_dispatch(const struct device *dev, struct net_if *net_iface,
 			 struct wifi_dpp_params *params);
@@ -109,7 +109,7 @@ int hostapd_dpp_dispatch(const struct device *dev, struct net_if *net_iface,
  * @param net_iface Network interface to use
 
  * @param enable Enable or disable
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_11n_cfg(const struct device *dev, struct net_if *net_iface, uint8_t enable);
 
@@ -120,7 +120,7 @@ int hostapd_11n_cfg(const struct device *dev, struct net_if *net_iface, uint8_t 
  * @param dev Wi-Fi interface name to use
  * @param net_iface Network interface to use
  * @param enable Enable or disable
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_11ac_cfg(const struct device *dev, struct net_if *net_iface, uint8_t enable);
 #endif
@@ -132,7 +132,7 @@ int hostapd_11ac_cfg(const struct device *dev, struct net_if *net_iface, uint8_t
  * @param dev Wi-Fi interface name to use
  * @param net_iface Network interface to use
  * @param enable Enable or disable
- * @return 0 for OK; -1 for ERROR
+ * @return 0 for OK; < 0 if error
  */
 int hostapd_11ax_cfg(const struct device *dev, struct net_if *net_iface, uint8_t enable);
 #endif
