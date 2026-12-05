@@ -50,6 +50,9 @@ static int mcux_gau_adc_channel_setup(const struct device *dev,
 	ADC_Type *base = config->base;
 	uint8_t channel_id = channel_cfg->channel_id;
 	uint8_t source_channel = channel_cfg->input_positive;
+	uint8_t unit = ADC_ACQ_TIME_UNIT(channel_cfg->acquisition_time);
+	uint16_t warmup_us = ADC_ACQ_TIME_VALUE(channel_cfg->acquisition_time);
+	uint32_t interval;
 	uint32_t tmp_reg;
 
 	if (channel_cfg->differential) {
@@ -67,21 +70,22 @@ static int mcux_gau_adc_channel_setup(const struct device *dev,
 		return -EINVAL;
 	}
 
-	/* Set Acquisition/Warmup time */
-	tmp_reg = base->ADC_REG_INTERVAL;
-	base->ADC_REG_INTERVAL &= ~ADC_ADC_REG_INTERVAL_WARMUP_TIME_MASK;
-	base->ADC_REG_INTERVAL &= ~ADC_ADC_REG_INTERVAL_BYPASS_WARMUP_MASK;
-	if (channel_cfg->acquisition_time == 0) {
-		base->ADC_REG_INTERVAL |= ADC_ADC_REG_INTERVAL_BYPASS_WARMUP_MASK;
-	} else if (channel_cfg->acquisition_time <= 32) {
-		base->ADC_REG_INTERVAL |=
-			ADC_ADC_REG_INTERVAL_WARMUP_TIME(channel_cfg->acquisition_time - 1);
-	} else {
+	/* Nonzero unitless acquisition times are interpreted as microseconds. */
+	if ((unit != 0U && unit != ADC_ACQ_TIME_MICROSECONDS) || warmup_us > 32U) {
 		LOG_ERR("Invalid acquisition time requested of ADC");
 		return -EINVAL;
 	}
-	/* If user changed the warmup time, warn  */
-	if (base->ADC_REG_INTERVAL != tmp_reg) {
+
+	tmp_reg = base->ADC_REG_INTERVAL;
+	interval = tmp_reg & ~(ADC_ADC_REG_INTERVAL_WARMUP_TIME_MASK |
+			       ADC_ADC_REG_INTERVAL_BYPASS_WARMUP_MASK);
+	if (warmup_us == 0U) {
+		interval |= ADC_ADC_REG_INTERVAL_BYPASS_WARMUP_MASK;
+	} else {
+		interval |= ADC_ADC_REG_INTERVAL_WARMUP_TIME(warmup_us - 1U);
+	}
+	if (interval != tmp_reg) {
+		base->ADC_REG_INTERVAL = interval;
 		LOG_WRN("Acquisition/Warmup time is global to entire ADC peripheral, "
 		"i.e. channel_setup will override this property for all previous channels.");
 	}
