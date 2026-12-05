@@ -167,7 +167,7 @@ static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx
 	struct virtio_pci_data *data = dev->data;
 	struct virtq *vq = virtio_pci_get_virtqueue(dev, queue_idx);
 
-	if (vq != NULL && !virtq_notification_needed(vq)) {
+	if (!virtq_notification_needed(vq)) {
 		return;
 	}
 
@@ -205,7 +205,7 @@ static void virtio_pci_write64(uint64_t val, volatile uint32_t *dst)
 	dst[1] = sys_cpu_to_le32((uint32_t)(val >> 32U));
 }
 
-static int virtio_pci_set_virtqueue(
+static void virtio_pci_set_virtqueue(
 	const struct device *dev, uint16_t virtqueue_n, struct virtq *virtqueue)
 {
 	struct virtio_pci_data *data = dev->data;
@@ -213,25 +213,13 @@ static int virtio_pci_set_virtqueue(
 	data->common_cfg->queue_select = sys_cpu_to_le16(virtqueue_n);
 	barrier_dmem_fence_full();
 
-	uint16_t max_queue_size = sys_le16_to_cpu(data->common_cfg->queue_size);
-
-	if (max_queue_size < virtqueue->num) {
-		LOG_ERR(
-			"virtio pci device doesn't support queue %d bigger than %d, tried to set one with size %d",
-			virtqueue_n,
-			max_queue_size,
-			virtqueue->num
-		);
-		return -EINVAL;
-	}
 	data->common_cfg->queue_size = sys_cpu_to_le16(virtqueue->num);
 	virtio_pci_write64(k_mem_phys_addr(virtqueue->desc), data->common_cfg->queue_desc);
 	virtio_pci_write64(k_mem_phys_addr(virtqueue->avail), data->common_cfg->queue_driver);
 	virtio_pci_write64(k_mem_phys_addr(virtqueue->used), data->common_cfg->queue_device);
 	data->common_cfg->queue_msix_vector = sys_cpu_to_le16(VIRTIO_PCI_MSIX_NO_VECTOR);
+	barrier_dmem_fence_full();
 	data->common_cfg->queue_enable = sys_cpu_to_le16(1);
-
-	return 0;
 }
 
 static int virtio_pci_init_virtqueues(
@@ -239,55 +227,68 @@ static int virtio_pci_init_virtqueues(
 {
 	struct virtio_pci_data *data = dev->data;
 	uint16_t queue_count = sys_le16_to_cpu(data->common_cfg->num_queues);
+	struct virtq *vqs;
+	uint16_t i;
+	int ret = 0;
 
 	if (num_queues > queue_count) {
 		LOG_ERR("requested more virtqueues than available");
 		return -EINVAL;
 	}
 
-	data->virtqueues = k_malloc(num_queues * sizeof(struct virtq));
-	if (!data->virtqueues) {
+	vqs = k_calloc(num_queues, sizeof(*vqs));
+	if (vqs == NULL) {
 		LOG_ERR("failed to allocate virtqueue array");
 		return -ENOMEM;
 	}
-	data->virtqueue_count = num_queues;
 
-	int ret = 0;
-	int created_queues = 0;
-	int activated_queues = 0;
+	for (i = 0U; i < num_queues; i++) {
+		uint16_t max_queue_size;
+		uint16_t queue_size;
 
-	for (int i = 0; i < num_queues; i++) {
 		data->common_cfg->queue_select = sys_cpu_to_le16(i);
 		barrier_dmem_fence_full();
 
-		uint16_t queue_size = cb(i, sys_le16_to_cpu(data->common_cfg->queue_size), opaque);
+		max_queue_size = sys_le16_to_cpu(data->common_cfg->queue_size);
+		queue_size = cb(i, max_queue_size, opaque);
+		if (queue_size > max_queue_size) {
+			LOG_ERR("queue %u size %u exceeds max %u", i, queue_size, max_queue_size);
+			ret = -EINVAL;
+			goto fail;
+		}
 
-		ret = virtq_create(&data->virtqueues[i], queue_size);
+		if (queue_size == 0U) {
+			continue;
+		}
+
+		ret = virtq_create(&vqs[i], queue_size);
 		if (ret != 0) {
 			goto fail;
 		}
-		created_queues++;
+	}
 
-		ret = virtio_pci_set_virtqueue(dev, i, &data->virtqueues[i]);
-		if (ret != 0) {
-			goto fail;
+	for (i = 0U; i < num_queues; i++) {
+		if (vqs[i].num != 0U) {
+			virtio_pci_set_virtqueue(dev, i, &vqs[i]);
 		}
-		activated_queues++;
+	}
+
+	{
+		k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+		data->virtqueues = vqs;
+		data->virtqueue_count = num_queues;
+
+		k_spin_unlock(&data->isr_lock, key);
 	}
 
 	return 0;
 
 fail:
-	for (int j = 0; j < activated_queues; j++) {
-		data->common_cfg->queue_select = sys_cpu_to_le16(j);
-		barrier_dmem_fence_full();
-		data->common_cfg->queue_enable = sys_cpu_to_le16(0);
+	for (uint16_t j = 0U; j < i; j++) {
+		virtq_free(&vqs[j]);
 	}
-	for (int j = 0; j < created_queues; j++) {
-		virtq_free(&data->virtqueues[j]);
-	}
-	k_free(data->virtqueues);
-	data->virtqueue_count = 0;
+	k_free(vqs);
 
 	return ret;
 }
@@ -654,7 +655,11 @@ struct virtq *virtio_pci_get_virtqueue(const struct device *dev, uint16_t queue_
 {
 	struct virtio_pci_data *data = dev->data;
 
-	return queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+	if (queue_idx >= data->virtqueue_count) {
+		return NULL;
+	}
+
+	return data->virtqueues[queue_idx].num != 0U ? &data->virtqueues[queue_idx] : NULL;
 }
 
 void *virtio_pci_get_device_specific_config(const struct device *dev, size_t *len)

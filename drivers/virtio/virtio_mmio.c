@@ -99,7 +99,11 @@ struct virtq *virtio_mmio_get_virtqueue(const struct device *dev, uint16_t queue
 {
 	struct virtio_mmio_data *data = dev->data;
 
-	return queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+	if (queue_idx >= data->virtqueue_count) {
+		return NULL;
+	}
+
+	return data->virtqueues[queue_idx].num != 0U ? &data->virtqueues[queue_idx] : NULL;
 }
 
 static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_idx)
@@ -107,7 +111,7 @@ static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_id
 	struct virtio_mmio_data *data = dev->data;
 	struct virtq *vq = virtio_mmio_get_virtqueue(dev, queue_idx);
 
-	if (vq != NULL && !virtq_notification_needed(vq)) {
+	if (!virtq_notification_needed(vq)) {
 		return;
 	}
 
@@ -221,19 +225,10 @@ static int virtio_mmio_reset(const struct device *dev)
 	return virtio_wait_reset(dev, virtio_mmio_read_status);
 }
 
-static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
-				     struct virtq *virtqueue)
+static void virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
+				      struct virtq *virtqueue)
 {
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, virtqueue_n);
-
-	uint16_t max_queue_size = virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX);
-
-	if (max_queue_size < virtqueue->num) {
-		LOG_ERR("%s doesn't support queue %d bigger than %d, tried to set "
-			"one with size %d",
-			dev->name, virtqueue_n, max_queue_size, virtqueue->num);
-		return -EINVAL;
-	}
 
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SIZE, virtqueue->num);
 	virtio_mmio_write_addr64(dev, VIRTIO_MMIO_QUEUE_DESC_LOW, VIRTIO_MMIO_QUEUE_DESC_HIGH,
@@ -244,57 +239,72 @@ static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueu
 				 virtqueue->used);
 
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 1);
-
-	return 0;
 }
 
 static int virtio_mmio_set_virtqueues(const struct device *dev, uint16_t queue_count,
 				      virtio_enumerate_queues cb, void *opaque)
 {
 	struct virtio_mmio_data *data = dev->data;
+	struct virtq *vqs = k_calloc(queue_count, sizeof(*vqs));
+	uint16_t i;
+	int ret = 0;
 
-	data->virtqueues = k_malloc(queue_count * sizeof(struct virtq));
-	if (!data->virtqueues) {
+	if (vqs == NULL) {
 		LOG_ERR("failed to allocate virtqueue array");
 		return -ENOMEM;
 	}
-	data->virtqueue_count = queue_count;
 
-	int ret = 0;
-	int created_queues = 0;
-	int activated_queues = 0;
+	for (i = 0U; i < queue_count; i++) {
+		uint32_t max_queue_size;
+		uint16_t queue_size;
 
-	for (int i = 0; i < queue_count; i++) {
 		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, i);
+		max_queue_size = virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX);
+		if (max_queue_size > (uint32_t)UINT16_MAX) {
+			LOG_ERR("queue %u max size %u exceeds limit", i, max_queue_size);
+			ret = -EINVAL;
+			goto fail;
+		}
 
-		const uint16_t queue_size =
-			cb(i, virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX), opaque);
+		queue_size = cb(i, (uint16_t)max_queue_size, opaque);
+		if (queue_size > (uint16_t)max_queue_size) {
+			LOG_ERR("queue %u size %u exceeds max %u", i, queue_size, max_queue_size);
+			ret = -EINVAL;
+			goto fail;
+		}
 
-		ret = virtq_create(&data->virtqueues[i], queue_size);
+		if (queue_size == 0U) {
+			continue;
+		}
+
+		ret = virtq_create(&vqs[i], queue_size);
 		if (ret != 0) {
 			goto fail;
 		}
-		created_queues++;
+	}
 
-		ret = virtio_mmio_set_virtqueue(dev, i, &data->virtqueues[i]);
-		if (ret != 0) {
-			goto fail;
+	for (i = 0U; i < queue_count; i++) {
+		if (vqs[i].num != 0U) {
+			virtio_mmio_set_virtqueue(dev, i, &vqs[i]);
 		}
-		activated_queues++;
+	}
+
+	{
+		k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+		data->virtqueues = vqs;
+		data->virtqueue_count = queue_count;
+
+		k_spin_unlock(&data->isr_lock, key);
 	}
 
 	return 0;
 
 fail:
-	for (int j = 0; j < activated_queues; j++) {
-		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, j);
-		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 0);
+	for (uint16_t j = 0U; j < i; j++) {
+		virtq_free(&vqs[j]);
 	}
-	for (int j = 0; j < created_queues; j++) {
-		virtq_free(&data->virtqueues[j]);
-	}
-	k_free(data->virtqueues);
-	data->virtqueue_count = 0;
+	k_free(vqs);
 
 	return ret;
 }
