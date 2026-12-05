@@ -1971,6 +1971,10 @@ int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb)
 		return -EAGAIN;
 	}
 
+	if (!bt_dev_le_supported()) {
+		return -ENOTSUP;
+	}
+
 	/* Check that the parameters have valid values */
 	if (!valid_le_scan_param(param)) {
 		return -EINVAL;
