@@ -326,6 +326,10 @@ typedef void (*lora_recv_cb)(const struct device *dev, uint8_t *data, uint16_t s
 /**
  * @brief Callback API for channel activity detection asynchronously
  *
+ * Do not call LoRa functions that wait for the radio from the callback, such
+ * as @ref lora_send, @ref lora_recv or @ref lora_cad. The callback runs where
+ * their completion is handled, so they would only return on their timeout.
+ *
  * @param dev               LoRa device
  * @param activity_detected true if LoRa activity was detected on the channel
  * @param user_data         User data passed to @ref lora_cad_async
