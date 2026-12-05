@@ -91,6 +91,8 @@ static void pcie_generic_ctrl_enumerate_bars(const struct device *ctrl_dev, pcie
 	for (bar = 0, reg = PCIE_CONF_BAR0; bar < nbars && reg <= PCIE_CONF_BAR5; reg ++, bar++) {
 		bool found_mem64 = false;
 		bool found_mem = false;
+		bool found_prefetch = false;
+		bool use_mem64;
 
 		data = scratch = pcie_ctrl_conf_read(ctrl_dev, bdf, reg);
 
@@ -100,6 +102,7 @@ static void pcie_generic_ctrl_enumerate_bars(const struct device *ctrl_dev, pcie
 
 		if (PCIE_CONF_BAR_MEM(data)) {
 			found_mem = true;
+			found_prefetch = PCIE_CONF_BAR_PREFETCH(data);
 			if (PCIE_CONF_BAR_64(data)) {
 				found_mem64 = true;
 				scratch |= ((uint64_t)pcie_ctrl_conf_read(ctrl_dev, bdf, reg + 1))
@@ -142,18 +145,25 @@ static void pcie_generic_ctrl_enumerate_bars(const struct device *ctrl_dev, pcie
 			bar_size = (uint32_t)~PCIE_CONF_BAR_IO_ADDR(size) + 1;
 		}
 
+		/*
+		 * Only prefetchable 64-bit BARs can use the 64-bit prefetchable
+		 * aperture; non-prefetchable 64-bit BARs stay in the 32-bit
+		 * memory aperture so PCI-to-PCI bridges can forward them.
+		 */
+		use_mem64 = found_mem64 && found_prefetch;
+
 		if (pcie_ctrl_region_allocate(ctrl_dev, bdf, found_mem,
-					      found_mem64, bar_size, &bar_bus_addr)) {
+					      use_mem64, bar_size, &bar_bus_addr)) {
 			uintptr_t bar_phys_addr;
 
 			pcie_ctrl_region_translate(ctrl_dev, bdf, found_mem,
-						   found_mem64, bar_bus_addr, &bar_phys_addr);
+						   use_mem64, bar_bus_addr, &bar_phys_addr);
 
 			LOG_INF("[%02x:%02x.%x] BAR%d size 0x%zx "
 				"assigned [%s 0x%lx-0x%lx -> 0x%lx-0x%lx]",
 				PCIE_BDF_TO_BUS(bdf), PCIE_BDF_TO_DEV(bdf), PCIE_BDF_TO_FUNC(bdf),
 				bar, bar_size,
-				found_mem ? (found_mem64 ? "mem64" : "mem") : "io",
+				found_mem ? (use_mem64 ? "mem64" : "mem") : "io",
 				bar_bus_addr, bar_bus_addr + bar_size - 1,
 				bar_phys_addr, bar_phys_addr + bar_size - 1);
 
@@ -201,15 +211,17 @@ static bool pcie_generic_ctrl_enumerate_type1(const struct device *ctrl_dev, pci
 			uint32_t io = pcie_ctrl_conf_read(ctrl_dev, bdf, PCIE_IO_SEC_STATUS);
 			uint32_t io_upper =
 				pcie_ctrl_conf_read(ctrl_dev, bdf, PCIE_IO_BASE_LIMIT_UPPER);
+			uint32_t io_base = ((bar_base_addr & 0x0000f000UL) >> 8) |
+					   (PCIE_IO_BASE(io) & 0x0fUL);
 
 			pcie_ctrl_conf_write(ctrl_dev, bdf, PCIE_IO_SEC_STATUS,
-					     PCIE_IO_SEC_STATUS_VAL(PCIE_IO_BASE(io),
+					     PCIE_IO_SEC_STATUS_VAL(io_base,
 								    PCIE_IO_LIMIT(io),
 								    PCIE_SEC_STATUS(io)));
 
 			pcie_ctrl_conf_write(
 				ctrl_dev, bdf, PCIE_IO_BASE_LIMIT_UPPER,
-				PCIE_IO_BASE_LIMIT_UPPER_VAL(PCIE_IO_BASE_UPPER(io_upper),
+				PCIE_IO_BASE_LIMIT_UPPER_VAL((bar_base_addr & 0xffff0000UL) >> 16,
 							     PCIE_IO_LIMIT_UPPER(io_upper)));
 
 			pcie_ctrl_set_cmd(ctrl_dev, bdf, PCIE_CONF_CMDSTAT_IO, true);
@@ -271,17 +283,19 @@ static void pcie_generic_ctrl_post_enumerate_type1(const struct device *ctrl_dev
 					       KB(4), &bar_base_addr)) {
 		uint32_t io = pcie_ctrl_conf_read(ctrl_dev, bdf, PCIE_IO_SEC_STATUS);
 		uint32_t io_upper = pcie_ctrl_conf_read(ctrl_dev, bdf, PCIE_IO_BASE_LIMIT_UPPER);
+		uint32_t io_limit = (((bar_base_addr - 1U) & 0x0000f000UL) >> 8) |
+				    (PCIE_IO_LIMIT(io) & 0x0fUL);
 
 		pcie_ctrl_conf_write(
 			ctrl_dev, bdf, PCIE_IO_SEC_STATUS,
 			PCIE_IO_SEC_STATUS_VAL(PCIE_IO_BASE(io),
-					       ((bar_base_addr - 1) & 0x0000f000) >> 16,
+					       io_limit,
 					       PCIE_SEC_STATUS(io)));
 
 		pcie_ctrl_conf_write(
 			ctrl_dev, bdf, PCIE_IO_BASE_LIMIT_UPPER,
 			PCIE_IO_BASE_LIMIT_UPPER_VAL(PCIE_IO_BASE_UPPER(io_upper),
-						     ((bar_base_addr - 1) & 0xffff0000) >> 16));
+						     ((bar_base_addr - 1U) & 0xffff0000UL) >> 16));
 	}
 
 	/* MEM align on 1MiB boundary */

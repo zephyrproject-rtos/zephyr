@@ -24,6 +24,7 @@ LOG_MODULE_REGISTER(clock_control_rk3588_cru, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 #define RK3588_CRU_MODE_CON0          0x280U
 #define RK3588_CRU_CLKSEL_CON(n)      (((n) * 4U) + 0x300U)
 #define RK3588_CRU_CLKGATE_CON(n)     (((n) * 4U) + 0x800U)
+#define RK3588_PHP_CLKGATE_CON(n)     (((n) * 4U) + 0x8800U)
 #define RK3588_PMU1CRU_CLKGATE_CON(n) (((n) * 4U) + 0x30800U)
 
 /*
@@ -48,20 +49,22 @@ enum rk3588_cru_node_type {
 };
 
 enum rk3588_cru_flag {
-	RK3588_CLK_MUX = BIT(0),      /* parent selector in a CLKSEL_CON register */
-	RK3588_CLK_DIV = BIT(1),      /* programmable divider in a CLKSEL_CON register */
-	RK3588_CLK_GATE = BIT(2),     /* gate in a CLKGATE_CON register */
-	RK3588_CLK_CRITICAL = BIT(3), /* shared root clock that must stay enabled */
+	RK3588_CLK_MUX = BIT(0),             /* parent selector in a CLKSEL_CON register */
+	RK3588_CLK_DIV = BIT(1),             /* programmable divider in a CLKSEL_CON register */
+	RK3588_CLK_GATE = BIT(2),            /* gate in a CLKGATE_CON register */
+	RK3588_CLK_CRITICAL = BIT(3),        /* shared root clock that must stay enabled */
+	RK3588_CLK_SET_RATE_PARENT = BIT(4), /* propagate set_rate to a divider parent */
 };
 
 #define RK3588_CRU_MAX_PARENTS 5U
 #define RK3588_CRU_MAX_DEPTH   4U
 
 /* Internal oscillator and external input nodes; not identifiers of the DT binding. */
-#define RK3588_CRU_CLK_XIN24M          0xFFFFU
-#define RK3588_CRU_CLK_XIN32K          0xFFFEU
-#define RK3588_CRU_CLK_GMAC0_PTPREF_IO 0xFFFDU
-#define RK3588_CRU_CLK_GMAC1_PTPREF_IO 0xFFFCU
+#define RK3588_CRU_CLK_XIN24M                0xFFFFU
+#define RK3588_CRU_CLK_XIN32K                0xFFFEU
+#define RK3588_CRU_CLK_GMAC0_PTPREF_IO       0xFFFDU
+#define RK3588_CRU_CLK_GMAC1_PTPREF_IO       0xFFFCU
+#define RK3588_CRU_CLK_REF_PIPE_PHY0_PLL_SRC 0xFFFBU
 
 #define RK3588_DT_EXT_CLK_HZ(name)                                                                 \
 	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(0, name),                                              \
@@ -128,6 +131,32 @@ struct rk3588_cru_node {
 		.id = (_id),                                                                       \
 		.type = RK3588_NODE_CLKSEL,                                                        \
 		.flags = RK3588_CLK_GATE,                                                          \
+		.num_parents = 1,                                                                  \
+		.parents = {_parent},                                                              \
+		.gate_off = (_gate_off),                                                           \
+		.gate_shift = (_gate_shift),                                                       \
+	}
+
+#define RK3588_MUX_FLAGS(_id, _con, _sel_shift, _sel_width, _extra_flags, ...)                     \
+	{                                                                                          \
+		.id = (_id),                                                                       \
+		.type = RK3588_NODE_CLKSEL,                                                        \
+		.flags = RK3588_CLK_MUX | (_extra_flags),                                          \
+		.con = (_con),                                                                     \
+		.sel_shift = (_sel_shift),                                                         \
+		.sel_width = (_sel_width),                                                         \
+		.num_parents = NUM_VA_ARGS(__VA_ARGS__),                                           \
+		.parents = {__VA_ARGS__},                                                          \
+	}
+
+#define RK3588_DIV_GATE(_id, _con, _div_shift, _div_width, _gate_off, _gate_shift, _parent)        \
+	{                                                                                          \
+		.id = (_id),                                                                       \
+		.type = RK3588_NODE_CLKSEL,                                                        \
+		.flags = RK3588_CLK_DIV | RK3588_CLK_GATE,                                         \
+		.con = (_con),                                                                     \
+		.div_shift = (_div_shift),                                                         \
+		.div_width = (_div_width),                                                         \
 		.num_parents = 1,                                                                  \
 		.parents = {_parent},                                                              \
 		.gate_off = (_gate_off),                                                           \
@@ -295,6 +324,27 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 	RK3588_GATE_FROM(REF_CLK_USB3OTG0, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(42), 6),
 	RK3588_MUX_DIV_GATE(CLK_USB2PHY_HDPTXRXPHY_REF, RK3588_PMU1CRU_CLKSEL_CON(14), 14, 1, 9, 5,
 			    RK3588_PMU1CRU_CLKGATE_CON(4), 7, RK3588_CRU_CLK_XIN24M, PLL_PPLL),
+
+	/* PCIe host controller, ComboPHY0, and PHP GICv3 ITS clocks */
+	RK3588_GATE(PCLK_TOP_ROOT, RK3588_CRU_CLKGATE_CON(1), 1),
+	RK3588_GATE(PCLK_PHP_ROOT, RK3588_CRU_CLKGATE_CON(32), 0),
+	RK3588_GATE(ACLK_PCIE_ROOT, RK3588_CRU_CLKGATE_CON(32), 6),
+	RK3588_GATE(ACLK_PHP_ROOT, RK3588_CRU_CLKGATE_CON(32), 7),
+	RK3588_GATE(ACLK_PCIE_BRIDGE, RK3588_CRU_CLKGATE_CON(32), 8),
+	RK3588_GATE(ACLK_PCIE_1L2_DBI, RK3588_CRU_CLKGATE_CON(33), 1),
+	RK3588_GATE(ACLK_PCIE_1L2_MSTR, RK3588_CRU_CLKGATE_CON(33), 6),
+	RK3588_GATE(ACLK_PCIE_1L2_SLV, RK3588_CRU_CLKGATE_CON(33), 11),
+	RK3588_GATE(PCLK_PCIE_1L2, RK3588_CRU_CLKGATE_CON(34), 0),
+	RK3588_GATE_FROM(CLK_PCIE_AUX4, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(34), 5),
+	RK3588_GATE(ACLK_PHP_GIC_ITS, RK3588_CRU_CLKGATE_CON(34), 6),
+	RK3588_GATE(ACLK_MMU_PCIE, RK3588_CRU_CLKGATE_CON(34), 7),
+	RK3588_GATE(CLK_PIPEPHY0_PIPE_G, RK3588_CRU_CLKGATE_CON(38), 3),
+	RK3588_GATE(CLK_PCIE1L2_PIPE, RK3588_CRU_CLKGATE_CON(38), 13),
+	RK3588_GATE(PCLK_PCIE_COMBO_PIPE_PHY0, RK3588_PHP_CLKGATE_CON(0), 5),
+	RK3588_DIV_GATE(RK3588_CRU_CLK_REF_PIPE_PHY0_PLL_SRC, 176, 0, 6,
+			RK3588_CRU_CLKGATE_CON(77), 3, PLL_PPLL),
+	RK3588_MUX_FLAGS(CLK_REF_PIPE_PHY0, 177, 6, 1, RK3588_CLK_SET_RATE_PARENT,
+			 RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLK_REF_PIPE_PHY0_PLL_SRC),
 };
 
 struct clock_control_rk3588_config {
@@ -572,6 +622,7 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 				    uint32_t rate)
 {
 	const struct rk3588_cru_node *best_parent = NULL;
+	bool best_parent_set_rate = false;
 	uint32_t best_rate = 0U;
 	uint32_t best_sel = 0U;
 	uint32_t best_div = 0U;
@@ -585,6 +636,7 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 
 	for (uint32_t sel = 0U; sel < node->num_parents; sel++) {
 		const struct rk3588_cru_node *parent = rk3588_cru_node_lookup(node->parents[sel]);
+		bool propagate_parent = false;
 		uint32_t parent_rate;
 		uint32_t div_max = 1U;
 		uint64_t divisor;
@@ -593,10 +645,34 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		if (parent == NULL) {
 			continue;
 		}
-		if ((rk3588_cru_node_get_rate(base, parent, &parent_rate) != 0) ||
-		    (parent_rate == 0U)) {
+
+		if (((node->flags & RK3588_CLK_SET_RATE_PARENT) != 0U) &&
+		    (parent->type == RK3588_NODE_CLKSEL) &&
+		    ((parent->flags & RK3588_CLK_DIV) != 0U) &&
+		    ((parent->flags & RK3588_CLK_MUX) == 0U) && (parent->num_parents == 1U)) {
+			const struct rk3588_cru_node *grandparent =
+				rk3588_cru_node_lookup(parent->parents[0]);
+			uint32_t gp_rate;
+			uint64_t p_div;
+
+			if ((grandparent == NULL) ||
+			    (rk3588_cru_node_get_rate(base, grandparent, &gp_rate) != 0) ||
+			    (gp_rate == 0U)) {
+				continue;
+			}
+			p_div = DIV_ROUND_UP((uint64_t)gp_rate, (uint64_t)rate);
+			if (p_div > BIT(parent->div_width)) {
+				continue;
+			}
+			parent_rate = (uint32_t)(gp_rate / p_div);
+			propagate_parent = true;
+		} else if ((rk3588_cru_node_get_rate(base, parent, &parent_rate) != 0) ||
+			   (parent_rate == 0U)) {
 			continue;
+		} else {
+			/* Use the current parent rate directly. */
 		}
+
 		if ((node->flags & RK3588_CLK_DIV) != 0U) {
 			div_max = BIT(node->div_width);
 		}
@@ -615,10 +691,19 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		best_sel = sel;
 		best_div = (uint32_t)divisor;
 		best_parent = parent;
+		best_parent_set_rate = propagate_parent;
 	}
 
 	if (best_parent == NULL) {
 		return -EINVAL;
+	}
+
+	if (best_parent_set_rate) {
+		int ret = rk3588_cru_node_set_rate(base, best_parent, rate);
+
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	if (rk3588_cru_gate_is_enabled(base, node)) {
@@ -790,6 +875,12 @@ static int rk3588_cru_verify_nodes(void)
 
 static int clock_control_rk3588_init(const struct device *dev)
 {
+	/*
+	 * The GICv3 ITS is instantiated below the GIC node and has no clock
+	 * phandle, so its clock gate and the gate of its parent have to be
+	 * enabled here, before the interrupt controllers are initialized.
+	 */
+	static const uint16_t its_clocks[] = {ACLK_PCIE_ROOT, ACLK_PHP_GIC_ITS};
 	int ret = rk3588_cru_verify_nodes();
 
 	if (ret != 0) {
@@ -797,6 +888,20 @@ static int clock_control_rk3588_init(const struct device *dev)
 	}
 
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
+	if (IS_ENABLED(CONFIG_GIC_V3_ITS)) {
+		for (size_t i = 0U; i < ARRAY_SIZE(its_clocks); i++) {
+			const struct rk3588_cru_node *node = rk3588_cru_node_lookup(its_clocks[i]);
+
+			if (node == NULL) {
+				return -EINVAL;
+			}
+			ret = rk3588_cru_node_enable(DEVICE_MMIO_GET(dev), node);
+			if (ret != 0) {
+				return ret;
+			}
+		}
+	}
 
 	return 0;
 }
@@ -809,7 +914,7 @@ static int clock_control_rk3588_on(const struct device *dev, clock_control_subsy
 		LOG_ERR("unknown clock id %lu", (unsigned long)(uintptr_t)sys);
 		return -EINVAL;
 	}
-	if ((node->flags & RK3588_CLK_GATE) == 0U) {
+	if (node->type != RK3588_NODE_CLKSEL) {
 		return -ENOTSUP;
 	}
 
