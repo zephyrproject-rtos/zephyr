@@ -62,6 +62,21 @@ static inline int compute_num_samples(const struct sensor_chan_spec *const chann
 }
 
 /**
+ * @brief Check if a value of the frame is an energy counter
+ *
+ * Energy channels are stored as their non-negative counter, which, unlike the q31 values,
+ * does not depend on the shift of the frame.
+ *
+ * @param[in] header The header of the frame
+ * @param[in] idx The index of the value
+ * @return true if the value at @p idx is an energy counter
+ */
+static inline bool is_energy_counter(const struct sensor_data_generic_header *header, int idx)
+{
+	return SENSOR_CHANNEL_IS_ENERGY(header->channels[idx].chan_type);
+}
+
+/**
  * @brief Compute the required header size
  *
  * This function takes into account alignment of the q31 values that will follow the header.
@@ -193,6 +208,20 @@ static void sensor_submit_fallback_sync(struct rtio_iodev_sqe *iodev_sqe)
 			continue;
 		}
 
+		if (SENSOR_CHANNEL_IS_ENERGY(channels[i].chan_type)) {
+			/* A counter, in whole units: the fraction is dropped */
+			if (value[0].val1 < 0 || value[0].val2 < 0) {
+				LOG_DBG("Negative energy (type: %d), skipping",
+					channels[i].chan_type);
+				header->channels[sample_idx - 1].chan_type = SENSOR_CHAN_MAX;
+				/* Defined, since a later change of the shift scales it */
+				q[sample_idx - 1] = 0;
+				continue;
+			}
+			q[sample_idx - 1] = value[0].val1;
+			continue;
+		}
+
 		/* Get the largest absolute value reading to set the scale for the channel */
 		uint32_t header_scale = 0;
 
@@ -223,7 +252,9 @@ static void sensor_submit_fallback_sync(struct rtio_iodev_sqe *iodev_sqe)
 			 * dependency between sensors and the zDSP subsystem.
 			 */
 			for (int q_idx = 0; q_idx < sample_idx; ++q_idx) {
-				q[q_idx] = q[q_idx] >> (new_shift - header->shift);
+				if (!is_energy_counter(header, q_idx)) {
+					q[q_idx] = q[q_idx] >> (new_shift - header->shift);
+				}
 			}
 			header->shift = new_shift;
 		}
@@ -377,6 +408,12 @@ int sensor_natively_supported_channel_size_info(struct sensor_chan_spec channel,
 		return -ENOTSUP;
 	}
 
+	if (SENSOR_CHANNEL_IS_ENERGY(channel.chan_type)) {
+		*base_size = sizeof(struct sensor_uint64_data);
+		*frame_size = sizeof(struct sensor_uint64_sample_data);
+		return 0;
+	}
+
 	switch (channel.chan_type) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 	case SENSOR_CHAN_GYRO_XYZ:
@@ -458,6 +495,21 @@ static int decode_q31(const struct sensor_data_generic_header *header, const q31
 	return 1;
 }
 
+static int decode_energy(const struct sensor_data_generic_header *header, const q31_t *values,
+			 struct sensor_uint64_data *data_out, struct sensor_chan_spec chan_spec)
+{
+	for (size_t i = 0; i < header->num_channels; ++i) {
+		if (sensor_chan_spec_eq(chan_spec, header->channels[i])) {
+			data_out->header.base_timestamp_ns = header->timestamp_ns;
+			data_out->header.reading_count = 1;
+			data_out->readings[0].timestamp_delta = 0;
+			data_out->readings[0].value = (uint32_t)values[i];
+			return 1;
+		}
+	}
+	return -EINVAL;
+}
+
 /**
  * @brief Decode up to N samples from the buffer
  *
@@ -514,7 +566,11 @@ static int decode(const uint8_t *buffer, struct sensor_chan_spec chan_spec,
 					  chan_spec.chan_idx);
 		break;
 	default:
-		count = decode_q31(header, q, data_out, chan_spec);
+		if (SENSOR_CHANNEL_IS_ENERGY(chan_spec.chan_type)) {
+			count = decode_energy(header, q, data_out, chan_spec);
+		} else {
+			count = decode_q31(header, q, data_out, chan_spec);
+		}
 		break;
 	}
 	if (count > 0) {
