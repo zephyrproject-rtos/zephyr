@@ -443,22 +443,19 @@ static void l2cap_br_chan_destroy(struct bt_l2cap_chan *chan)
 	 * we need to sync to make sure that the kernel does not have it
 	 * in its queue anymore.
 	 *
-	 * In the case where we are in the context of executing the rtx_work
-	 * item, we don't sync as it will deadlock the workqueue.
+	 * Both work items only run on the Bluetooth workqueue. On that thread,
+	 * neither of them can be running unless it is the caller, e.g. the RTX
+	 * timeout cleaning up a connecting channel, and waiting for it would
+	 * deadlock the workqueue, so cancel without syncing. The queue of the
+	 * work item cannot tell this: it is not set when the work was only
+	 * ever submitted without a delay.
 	 */
-	struct k_work_q *work_queue = br_chan->rtx_work.queue;
-
-	if (work_queue == NULL || k_current_get() != work_queue->thread_id) {
+	if (!bt_is_work_thread()) {
 		k_work_cancel_delayable_sync(&br_chan->rtx_work, &br_chan->rtx_sync);
-	} else {
-		k_work_cancel_delayable(&br_chan->rtx_work);
-	}
-
-	work_queue = br_chan->retry_work.queue;
-	if (work_queue == NULL || k_current_get() != work_queue->thread_id) {
 		k_work_cancel_delayable_sync(&br_chan->retry_work, &retry_sync);
 	} else {
-		k_work_cancel_delayable(&br_chan->retry_work);
+		(void)k_work_cancel_delayable(&br_chan->rtx_work);
+		(void)k_work_cancel_delayable(&br_chan->retry_work);
 	}
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
@@ -3093,6 +3090,8 @@ destroy:
 	BR_CHAN(chan)->psm = 0U;
 	if (L2CAP_BR_CID_IS_DYN(BR_CHAN(chan)->rx.cid)) {
 		BR_CHAN(chan)->rx.cid = 0U;
+		/* The peer CID is only valid for this connection of the channel */
+		BR_CHAN(chan)->tx.cid = 0U;
 	}
 #endif
 	if (chan->destroy) {
@@ -5412,8 +5411,20 @@ int bt_l2cap_br_chan_disconnect(struct bt_l2cap_chan *chan)
 		return -EALREADY;
 	}
 
-	if (atomic_test_and_clear_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_REQ)) {
+	/* Without the Destination CID, the Connection Request is still to be
+	 * sent or answered and there is no peer channel to disconnect: an
+	 * L2CAP_DISCONNECTION_REQ cannot be related to the channel yet (Core
+	 * v6.3 Vol 3 Part A 6.1.2, Table 6.2). Close the channel locally, the
+	 * RTX timeout of a connecting channel cleans it up. Until then, the
+	 * end of a pending security procedure must not send the Connection
+	 * Request, and a Connection Response must not match the channel, since
+	 * it would cancel the RTX timeout and go on with the configuration.
+	 */
+	if (atomic_test_and_clear_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_REQ) ||
+	    ((br_chan->state == BT_L2CAP_CONNECTING) && (br_chan->tx.cid == 0U))) {
 		LOG_WRN("Connect req is pending on chan %p", chan);
+		atomic_clear_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_PENDING);
+		br_chan->ident = 0U;
 		bt_work_reschedule(&BR_CHAN(chan)->rtx_work, K_NO_WAIT);
 		return 0;
 	}
