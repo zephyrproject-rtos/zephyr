@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		lora0 = &fake_lora;
+	};
+
+	fake_lora: lora {
+		compatible = "zephyr,fake-lora";
+		status = "okay";
+	};
+};
