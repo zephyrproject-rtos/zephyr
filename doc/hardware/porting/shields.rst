@@ -491,6 +491,12 @@ These files provides shield configuration as follows:
   shield configuration should be done by keeping in mind that features
   activation is application responsibility.
 
+  Driver specific configuration does not belong in :file:`Kconfig.shield` or
+  :file:`Kconfig.defconfig`. Which chip or module the shield carries and how it is
+  connected must be described in the shield overlay instead, for example the kind of
+  Wi-Fi module is selected by the ``compatible`` of its Devicetree node. See
+  :ref:`porting-general-recommendations`.
+
 * **pre_dt_shield.cmake**: This optional file can be used to pass additional
   arguments to the devicetree compiler ``dtc``.
 
