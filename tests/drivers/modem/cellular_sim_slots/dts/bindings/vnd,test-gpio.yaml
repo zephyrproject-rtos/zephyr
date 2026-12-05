@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Pedro Ramos
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  GPIO controller of the SIM slot selection test, which can be made to fail
+  the next pin changes.
+
+compatible: "vnd,test-gpio"
+
+include: [base.yaml, gpio-controller.yaml]
+
+gpio-cells:
+  - pin
+  - flags
