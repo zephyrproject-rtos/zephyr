@@ -1184,6 +1184,16 @@ Task Watchdog
   returns the error without leaving a channel allocated. Applications must check
   the returned errors and avoid requesting pause options their backend does not support.
 
+UpdateHub
+=========
+
+* The UpdateHub API functions (:c:func:`updatehub_autohandler`, :c:func:`updatehub_probe`,
+  :c:func:`updatehub_update`, :c:func:`updatehub_confirm`, :c:func:`updatehub_reboot` and
+  :c:func:`updatehub_report_error`) are no longer system calls. They download and install
+  firmware, change the boot state and reboot the device, so with
+  :kconfig:option:`CONFIG_USERSPACE` they can now only be called from supervisor mode. User mode
+  threads that need to trigger an update must ask a supervisor thread to do it.
+
 Tools
 *****
 
