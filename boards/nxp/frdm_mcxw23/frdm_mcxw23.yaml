@@ -23,6 +23,7 @@ supported:
   - watchdog
   - pwm
   - spi
+  - mspi
   - dma
   - gint
   - hwinfo
