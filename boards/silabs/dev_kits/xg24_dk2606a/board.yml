@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: xg24_dk2606a
+  full_name: EFR32xG24 Channel Sounding Dev Kit (xG24-DK2606A)
+  vendor: silabs
+  socs:
+    - name: efr32mg24b210f1536im48
