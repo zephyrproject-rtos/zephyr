@@ -19,6 +19,11 @@
 	clock-frequency = <DT_FREQ_M(40)>;
 };
 
+/* E1C I3C core clock is SYST_ACLK */
+&i3c0 {
+	clocks = <&clockctrl ALIF_I3C0_SYST_ACLK>;
+};
+
 &itcm {
 	reg = <0x00000000 DT_SIZE_K(512)>;
 };

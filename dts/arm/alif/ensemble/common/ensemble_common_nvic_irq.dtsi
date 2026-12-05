@@ -192,3 +192,8 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <61 0>;
 };
+
+&i3c0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <136 0>;
+};
