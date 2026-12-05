@@ -1671,6 +1671,29 @@ ZTEST(dns_packet, test_dns_qname_limits)
 		      "Empty label before the root accepted");
 }
 
+#if defined(CONFIG_ARCH_POSIX)
+/* The name needs more than 64 KiB, so this is not for boards. The length of
+ * the first name is 2 and that of the second one 63 in 16 bits.
+ */
+ZTEST(dns_packet, test_dns_qname_longer_than_16_bits)
+{
+	static const size_t lengths[] = {UINT16_MAX + 3U, UINT16_MAX + 64U};
+	static char name[UINT16_MAX + 65U];
+	uint16_t len;
+
+	ARRAY_FOR_EACH(lengths, i) {
+		for (size_t pos = 0; pos < lengths[i]; pos++) {
+			name[pos] = (pos % 64U) == 63U ? '.' : 'a';
+		}
+
+		name[lengths[i]] = '\0';
+
+		zexpect_equal(dns_msg_pack_qname(&len, qname, MAX_BUF_SIZE, name), -EINVAL,
+			      "%zu octet name accepted", lengths[i]);
+	}
+}
+#endif /* CONFIG_ARCH_POSIX */
+
 /* Build a response with one A record whose owner name is a single,
  * uncompressed label of label_len octets.
  */
