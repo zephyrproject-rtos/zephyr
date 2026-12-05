@@ -1,0 +1,48 @@
+# Copyright (c) 2026 ha_display project.
+# SPDX-License-Identifier: Apache-2.0
+
+config INPUT_AXS15231B
+	bool "AXS15231B touch driver (I2C polling)"
+	default y
+	depends on DT_HAS_AXS_AXS15231B_TOUCH_ENABLED
+	select I2C
+	select INPUT_TOUCH
+	help
+	  Enable driver for the touch controller built into the AXS15231B
+	  panel, polled over I2C at address 0x3B (no INT pin wired up).
+
+if INPUT_AXS15231B
+
+config INPUT_AXS15231B_INTERFACE_UNSUPPORTED
+	bool
+	help
+	  Internal helper. Always n: the current driver implements only the
+	  I2C slave host interface. The SPI slave entry depends on this symbol
+	  so it is listed but cannot be selected.
+
+choice INPUT_AXS15231B_INTERFACE
+	prompt "Touch controller host interface"
+	default INPUT_AXS15231B_INTERFACE_I2C
+	help
+	  Host interface selected by the WORK_MODE strap. WORK_MODE = 0 is an
+	  I2C slave (GPIO[0] = SCL, GPIO[1] = SDA); WORK_MODE = 1 is an SPI
+	  slave (GPIO[4] = CS, GPIO[5] = SCK, GPIO[6] = MOSI,
+	  GPIO[7] = MISO). This driver implements only I2C; the SPI entry is
+	  listed as unsupported and cannot be selected.
+
+config INPUT_AXS15231B_INTERFACE_I2C
+	bool "I2C slave (WORK_MODE = 0)"
+	help
+	  Supported. I2C at address 0x3B, as implemented by this driver.
+	  GPIO[4..7] remain the external firmware-flash bus
+	  (FLASH_CS/SCK/MOSI/MISO).
+
+config INPUT_AXS15231B_INTERFACE_SPI
+	bool "SPI slave (WORK_MODE = 1) [unsupported]"
+	depends on INPUT_AXS15231B_INTERFACE_UNSUPPORTED
+	help
+	  Unsupported by this driver.
+
+endchoice
+
+endif # INPUT_AXS15231B
