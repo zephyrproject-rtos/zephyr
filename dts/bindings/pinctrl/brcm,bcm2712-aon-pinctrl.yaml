@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM2712 Always-on Pin Controller
+
+description: |
+  Legacy compatible for the BCM2712 C0 always-on pin controller.
+  Use brcm,bcm2712c0-aon-pinctrl for new C0 boards and
+  brcm,bcm2712d0-aon-pinctrl for D0 boards.
+
+compatible: "brcm,bcm2712-aon-pinctrl"
+
+include: brcm,bcm2712-pinctrl-common.yaml

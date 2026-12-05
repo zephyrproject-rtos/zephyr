@@ -4,17 +4,10 @@
 title: Broadcom BCM2712 Pin Controller
 
 description: |
-  BCM2712 SoC pinmux and pad control. Each controller bank manages a group
-  of GPIO pins and exposes the function selection and pad control registers
-  for those pins.
+  Legacy compatible for the BCM2712 C0 main pin controller.
+  Use brcm,bcm2712c0-pinctrl for new C0 boards and
+  brcm,bcm2712d0-pinctrl for D0 boards.
 
 compatible: "brcm,bcm2712-pinctrl"
 
-include: base.yaml
-
-properties:
-  reg:
-    required: true
-
-child-binding:
-  description: BCM2712 pin controller pin group.
+include: brcm,bcm2712-pinctrl-common.yaml
