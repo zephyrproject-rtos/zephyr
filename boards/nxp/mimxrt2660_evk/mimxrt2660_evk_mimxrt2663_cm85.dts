@@ -203,3 +203,11 @@ nxp_mipi_i2c: &lpi2c0 {};
 &usdhc0 {
 	status = "okay";
 };
+
+&usb0 {
+	status = "okay";
+};
+
+&usbphy0 {
+	status = "okay";
+};
