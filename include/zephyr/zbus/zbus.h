@@ -1024,6 +1024,10 @@ static inline void *zbus_chan_user_data(const struct zbus_channel *chan)
 /**
  * @brief Set the channel's msg subscriber `net_buf` pool.
  *
+ * Async listeners read the message in place, so the data of the pool's
+ * buffers must be aligned for the message type, as with
+ * NET_BUF_POOL_HEAP_DEFINE() or NET_BUF_POOL_FIXED_ALIGN_DEFINE().
+ *
  * @kconfig_dep{CONFIG_ZBUS_MSG_SUBSCRIBER_NET_BUF_POOL_ISOLATION}
  *
  * @param chan The channel's reference.
