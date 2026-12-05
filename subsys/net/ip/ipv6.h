@@ -156,6 +156,9 @@ struct net_ipv6_nbr_data {
 	/** Have we initialized the pending queue */
 	bool pending_queue_initialized : 1;
 
+	/** Number of packets currently queued in pending_queue */
+	uint8_t pending_count;
+
 #if defined(CONFIG_NET_IPV6_NBR_CACHE) || defined(CONFIG_NET_IPV6_ND)
 	/** Stale counter used to removed oldest nbr in STALE state,
 	 *  when table is full.
