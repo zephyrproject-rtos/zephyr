@@ -754,6 +754,20 @@ unlock:
 	bt_dev_unlock();
 }
 
+/* A request waiting for its retry after a security error has had its
+ * response: bt_att_encrypt_change() resends it once security is elevated.
+ */
+static bool att_req_is_retrying(const struct bt_att_req *req)
+{
+#if defined(CONFIG_BT_ATT_RETRY_ON_SEC_ERR)
+	return req->retrying;
+#else
+	ARG_UNUSED(req);
+
+	return false;
+#endif /* CONFIG_BT_ATT_RETRY_ON_SEC_ERR */
+}
+
 static void chan_rebegin_att_timeout(struct bt_att_tx_meta_data *user_data)
 {
 	struct bt_att_tx_meta_data *data = user_data;
@@ -767,11 +781,19 @@ static void chan_rebegin_att_timeout(struct bt_att_tx_meta_data *user_data)
 	}
 
 	/* Start timeout work. Only if we are sure that the request is really
-	 * in-flight.
+	 * in-flight. This TX completion runs on the system workqueue and can
+	 * come after the error response that made the request wait for its
+	 * retry. The scheduler lock keeps the check and the start together
+	 * without waiting on the system workqueue for the host lock, whose
+	 * holder may itself wait for that workqueue. att_error_rsp() marks the
+	 * request before it stops the timer, so either order leaves the timer
+	 * stopped for a request waiting for its retry.
 	 */
-	if (chan->req) {
+	k_sched_lock();
+	if (chan->req != NULL && !att_req_is_retrying(chan->req)) {
 		bt_work_reschedule(&chan->timeout_work, BT_ATT_TIMEOUT);
 	}
+	k_sched_unlock();
 }
 
 static void chan_req_notif_sent(struct bt_att_tx_meta_data *user_data)
@@ -2723,14 +2745,33 @@ static uint8_t att_error_rsp(struct bt_att_chan *chan, struct net_buf *buf)
 	/* Check if error can be handled by elevating security. */
 	ret = att_change_security(att_chan_get_conn(chan), err);
 	if (ret == 0 || ret == -EBUSY) {
-		/* ATT timeout work is normally cancelled in att_handle_rsp.
-		 * However retrying is special case, so the timeout shall
-		 * be cancelled here.
+		/* Starting the security procedure can block on an HCI command.
+		 * A request cancelled meanwhile has left the cancel placeholder,
+		 * which this error response completes like any response to a
+		 * cancelled request. One completed meanwhile, for example by a
+		 * detach of the bearer, leaves nothing to do.
 		 */
-		k_work_cancel_delayable(&chan->timeout_work);
+		bt_dev_lock();
+		if (chan->req == NULL) {
+			bt_dev_unlock();
 
-		chan->req->retrying = true;
-		return 0;
+			return 0;
+		}
+
+		if (chan->req != &cancel) {
+			chan->req->retrying = true;
+
+			/* ATT timeout work is normally cancelled in att_handle_rsp.
+			 * However retrying is special case, so the timeout shall
+			 * be cancelled here, after marking the request so that a
+			 * late TX completion does not start it again.
+			 */
+			(void)k_work_cancel_delayable(&chan->timeout_work);
+			bt_dev_unlock();
+
+			return 0;
+		}
+		bt_dev_unlock();
 	}
 #endif /* CONFIG_BT_ATT_RETRY_ON_SEC_ERR */
 
@@ -3492,9 +3533,23 @@ static void bt_att_encrypt_change(struct bt_l2cap_chan *chan,
 	}
 
 #if defined(CONFIG_BT_ATT_RETRY_ON_SEC_ERR)
+	bool is_retrying;
 	uint8_t err;
 
-	if (!(att_chan->req && att_chan->req->retrying)) {
+	/* Once resent, the request is completed by its response or the ATT
+	 * timeout like any other request, and one that cannot be resent fails
+	 * below. Check and clear the flag under the host lock, which
+	 * bt_att_req_cancel() runs under, so that a cancel finds the request
+	 * either waiting for its retry or resent.
+	 */
+	bt_dev_lock();
+	is_retrying = (att_chan->req != NULL) && att_chan->req->retrying;
+	if (is_retrying) {
+		att_chan->req->retrying = false;
+	}
+	bt_dev_unlock();
+
+	if (!is_retrying) {
 		return;
 	}
 
