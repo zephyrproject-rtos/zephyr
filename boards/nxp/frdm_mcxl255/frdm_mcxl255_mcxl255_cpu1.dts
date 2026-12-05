@@ -80,3 +80,7 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&aon_syscon {
+	status = "okay";
+};
