@@ -144,6 +144,7 @@ static int allocate_buffers_and_start_stream(const struct device *uvc_dev,
 					     struct video_buffer *allocated_vbufs[],
 					     uint8_t *const allocated_count,
 					     const size_t bsize,
+					     const size_t align,
 					     const enum video_buf_type type)
 {
 	struct video_buffer *vbuf = NULL;
@@ -153,7 +154,7 @@ static int allocate_buffers_and_start_stream(const struct device *uvc_dev,
 	LOG_INF("Allocating %d video buffers, size=%zu", CONFIG_VIDEO_BUFFER_POOL_NUM_MAX, bsize);
 
 	for (i = 0; i < CONFIG_VIDEO_BUFFER_POOL_NUM_MAX; i++) {
-		vbuf = video_buffer_aligned_alloc(bsize, CONFIG_VIDEO_BUFFER_POOL_ALIGN, K_FOREVER);
+		vbuf = video_buffer_aligned_alloc(bsize, align, K_FOREVER);
 		if (vbuf == NULL) {
 			LOG_ERR("Unable to alloc video buffer %d/%d", i,
 				CONFIG_VIDEO_BUFFER_POOL_NUM_MAX);
@@ -221,8 +222,10 @@ static int setup_video_streaming(const struct device *uvc_dev,
 		return -ENOMEM;
 	}
 
-	ret = allocate_buffers_and_start_stream(uvc_dev, allocated_vbufs,
-						allocated_count, bsize, caps.type);
+	/* Use the larger of the alignments the driver and the application ask for */
+	ret = allocate_buffers_and_start_stream(
+		uvc_dev, allocated_vbufs, allocated_count, bsize,
+		MAX(caps.buf_align, CONFIG_VIDEO_BUFFER_POOL_ALIGN), caps.type);
 
 	return ret;
 }
