@@ -1374,6 +1374,24 @@
 			reg = <0x40c84000 0x4000>;
 			#clock-cells = <4>;
 			#pll-clock-cells = <3>;
+
+			audio_pll: audio-pll {
+				compatible = "nxp,imxrt-audio-pll";
+				#clock-cells = <1>;
+				pll-src = <0>;
+				loop-divider = <32>;
+				post-divider = <1>;
+				/* 24 MHz * (32 + 384000000/500000000) / 2 = 393.216 MHz */
+				numerator = <384000000>;
+				denominator = <500000000>;
+				/* 24 MHz * (30 + 52800000/500000000) / 2 = 361.2672 MHz */
+				loop-divider-44k1 = <30>;
+				numerator-44k1 = <52800000>;
+				/* Enabled by a board that uses it: i2s_mcux_sai.c
+				 * programs the PLL itself, outside this driver's lock.
+				 */
+				status = "disabled";
+			};
 		};
 
 		snvs: snvs@40c90000 {

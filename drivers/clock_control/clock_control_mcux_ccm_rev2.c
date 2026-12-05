@@ -10,6 +10,9 @@
 #include <zephyr/dt-bindings/clock/imx_ccm_rev2.h>
 #include <zephyr/sys/util.h>
 #include <fsl_clock.h>
+#if defined(CONFIG_CLOCK_CONTROL_MCUX_AUDIO_PLL)
+#include <zephyr/drivers/clock_control/nxp_imxrt_audio_pll.h>
+#endif
 #if defined(CONFIG_SOC_MIMX9352) || defined(CONFIG_SOC_MIMX9131)
 #include <soc.h>
 #endif
@@ -18,7 +21,15 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(clock_control);
 
-#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s)
+/*
+ * SAI clock root rate queries. The i.MX93 DAI case further down handles its
+ * own SAI roots, so this one is left out there.
+ */
+#define MCUX_CCM_SAI_ROOT_RATE                                                     \
+	(DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s) ||                                 \
+	 (DT_HAS_COMPAT_STATUS_OKAY(nxp_dai_sai) && !IS_ENABLED(CONFIG_SOC_MIMX9352)))
+
+#if MCUX_CCM_SAI_ROOT_RATE
 /*
  * The SAI cases select the clock root with the SAI instance
  * (kCLOCK_Root_Sai1 + instance). Stop the build if the HAL does not
@@ -165,6 +176,8 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 {
 	uint32_t clock_name = (size_t)sub_system;
 	uint32_t clock_root, peripheral, instance;
+	/* Only read when the audio PLL driver is built in. */
+	__maybe_unused bool sai_root = false;
 
 	peripheral = (clock_name & IMX_CCM_PERIPHERAL_MASK);
 	instance = (clock_name & IMX_CCM_INSTANCE_MASK);
@@ -265,11 +278,11 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 		break;
 #endif
 
-#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s)
+#if MCUX_CCM_SAI_ROOT_RATE
 	/*
 	 * Audio codec drivers read the SAI clock root rate (MCLK), also when
-	 * the I2S driver is not built. Thus an enabled SAI node is sufficient
-	 * for this case.
+	 * the I2S driver is not built, and the DAI driver reads it too. Thus an
+	 * enabled SAI node of either binding is sufficient for this case.
 	 *
 	 * The switch compares only the peripheral part of the clock name, so
 	 * IMX_CCM_SAI1_CLK to IMX_CCM_SAI4_CLK all come here. The instance
@@ -277,6 +290,7 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 	 */
 	case IMX_CCM_SAI1_CLK:
 		clock_root = kCLOCK_Root_Sai1 + instance;
+		sai_root = true;
 		break;
 #endif
 #if defined(CONFIG_SOC_SERIES_IMXRT11XX)
@@ -541,6 +555,22 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 #if defined(CONFIG_SOC_MIMX9352) || defined(CONFIG_SOC_MIMX9131) || defined(CONFIG_SOC_MIMX9111)
 	*rate = CLOCK_GetIpFreq(clock_root);
 #else
+#if defined(CONFIG_CLOCK_CONTROL_MCUX_AUDIO_PLL)
+	/*
+	 * A SAI root is normally fed by the audio PLL, and computing its rate
+	 * reads the PLL through the shared analog interface. That access must
+	 * not interleave with the audio PLL driver's own: see
+	 * nxp_imxrt_audio_pll_lock().
+	 */
+	if (sai_root) {
+		const struct device *audio_pll = DEVICE_DT_GET_ONE(nxp_imxrt_audio_pll);
+
+		nxp_imxrt_audio_pll_lock(audio_pll);
+		*rate = CLOCK_GetRootClockFreq(clock_root);
+		nxp_imxrt_audio_pll_unlock(audio_pll);
+		return 0;
+	}
+#endif
 	*rate = CLOCK_GetRootClockFreq(clock_root);
 #endif
 	return 0;
