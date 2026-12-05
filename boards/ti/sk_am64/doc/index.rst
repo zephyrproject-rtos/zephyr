@@ -110,6 +110,36 @@ To allow the board to boot using the SD card, set the boot pins to the SD Card b
 After changing the boot mode, the board should go through the boot sequence on powering up.
 The binary will run and print Hello world to the MCU_UART0 port.
 
+Booting the A53 core
+********************
+
+The A53 core is booted through the MCU+ SDK SBL flow described below.
+
+MCU+ SDK SBL
+============
+
+.. include:: ../../common/doc/k3/am64x-am243x-bootmodes.rst
+   :start-after: ti-k3-am64x-am243x-bootmodes
+
+Since the A53 core starts at EL3 without TF-A, the EL3 early-init code in the
+SoC configures the GIC before switching to Non-secure state. This allows the
+image to be loaded either via the Code Composer Studio (CCS) debugger using the
+``sbl_null`` bootloader, or converted to the RPRC format and booted via
+``sbl_uart`` or ``sbl_ospi``.
+
+Debugging
+*********
+
+The board is equipped with an XDS110 JTAG debugger. To debug a binary on the
+A53 core, first boot the ``sbl_null`` SBL as described above, then utilize
+the ``debug`` build target:
+
+.. zephyr-app-commands::
+   :app: <my_app>
+   :board: sk_am64/am6442/a53
+   :maybe-skip-config:
+   :goals: debug
+
 References
 **********
 
