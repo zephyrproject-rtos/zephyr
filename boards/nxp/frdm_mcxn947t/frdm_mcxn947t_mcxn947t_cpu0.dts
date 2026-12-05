@@ -1,0 +1,19 @@
+/*
+ * Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <nxp/mcx/mcxn/nxp_mcxn947t.dtsi>
+#include "frdm_mcxn947t_mcxn947t_cpu0.dtsi"
+
+/ {
+	compatible = "nxp,frdm-mcxn947t", "nxp,mcx";
+	model = "NXP FRDM-MCXN947T";
+};
+
+&sema42 {
+	domain-id = <1>;
+	status = "okay";
+};

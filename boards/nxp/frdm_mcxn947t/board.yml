@@ -1,0 +1,9 @@
+board:
+  name: frdm_mcxn947t
+  full_name: FRDM-MCXN947T
+  vendor: nxp
+  socs:
+  - name: mcxn947t
+    variants:
+    - name: ns
+      cpucluster: 'cpu0'
