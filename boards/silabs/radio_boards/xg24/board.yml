@@ -14,6 +14,11 @@ boards:
     vendor: silabs
     socs:
       - name: efr32mg24b220f1536im48
+  - name: xg24_rb4198a
+    full_name: EFR32xG24 Channel Sounding Radio Board (xG24-RB4198A)
+    vendor: silabs
+    socs:
+      - name: efr32mg24b210f1536im48
   - name: xgm240_rb4316a
     full_name: xGM240P 10 dBm Module Radio Board (xGM240-RB4316A)
     vendor: silabs
