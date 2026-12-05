@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+config SAMPLE_PCIE_EPF_TEST_FUNC_COUNT
+	int "Number of endpoint test functions"
+	range 1 1
+	default 1
+	help
+	  Number of physical functions the endpoint test function registers on
+	  the endpoint controller.
+
+source "Kconfig.zephyr"
