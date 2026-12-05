@@ -188,6 +188,7 @@ static int p3t1755_pm_resume(const struct device *dev)
 		data->i3c_dev = i3c_device_find(config->i3c.bus, &config->i3c.dev_id);
 		if (data->i3c_dev == NULL) {
 			LOG_ERR("Cannot find I3C device descriptor");
+			ret = -ENODEV;
 			goto put_and_ret;
 		}
 	}
@@ -196,6 +197,7 @@ static int p3t1755_pm_resume(const struct device *dev)
 	if (config->inst_on_bus == P3T1755_BUS_I2C) {
 		if (!i2c_is_ready_dt(&config->bus_cfg.i2c)) {
 			LOG_ERR_DEVICE_NOT_READY(config->bus_cfg.i2c.bus);
+			ret = -ENODEV;
 			goto put_and_ret;
 		}
 	}
