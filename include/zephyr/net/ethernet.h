@@ -891,6 +891,27 @@ static inline bool net_eth_is_addr_valid(struct net_eth_addr *addr)
 }
 
 /**
+ * @brief Check if the Ethernet MAC address is a link-local address.
+ *
+ * These are the reserved group addresses 01-80-C2-00-00-00 to 01-80-C2-00-00-0F of
+ * IEEE Std 802.1Q-2014 8.6.3, Table 8-1, used by protocols such as the spanning tree
+ * protocol, LLDP and 802.1X. A MAC Bridge never forwards a frame sent to one of them.
+ *
+ * @param addr A valid pointer to a Ethernet MAC address.
+ *
+ * @return true if address is a link-local address, false if not
+ */
+static inline bool net_eth_is_addr_link_local(const struct net_eth_addr *addr)
+{
+	return addr->addr[0] == 0x01 &&
+	       addr->addr[1] == 0x80 &&
+	       addr->addr[2] == 0xc2 &&
+	       addr->addr[3] == 0x00 &&
+	       addr->addr[4] == 0x00 &&
+	       (addr->addr[5] & 0xf0) == 0x00;
+}
+
+/**
  * @brief Check if the Ethernet MAC address is a LLDP multicast address.
  *
  * @param addr A valid pointer to a Ethernet MAC address.
