@@ -781,7 +781,9 @@ static int dma_stm32_configure(const struct device *dev,
 		LL_DMA_SetLinkStepMode(STM32_DMA_GET_CHANNEL(dma, id),
 				       STM32_DMA_LINKEDLIST_EXECUTION_NODE);
 		/* Initialize the DMA structure in non-cyclic mode only */
-		LL_DMA_SetLinkedListAddrOffset(STM32_DMA_GET_CHANNEL(dma, id), 0);
+		LL_DMA_ConfigLinkUpdate(STM32_DMA_GET_CHANNEL(dma, id), 0U, 0U);
+		LL_DMA_DisableIT_HT(STM32_DMA_GET_CHANNEL(dma, id));
+		stream->cyclic = false;
 	} else {/* cyclic mode */
 		uint32_t linked_list_flags = 0;
 		volatile uint32_t *linked_list_node =
