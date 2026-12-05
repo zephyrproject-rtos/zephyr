@@ -19,35 +19,28 @@
 	chosen {
 		zephyr,console = &uart1;
 		zephyr,code-partition = &code_partition;
-		zephyr,flash = &spiflash;
+		zephyr,flash = &boot_rom;
 		zephyr,shell-uart = &uart1;
 		zephyr,sram = &dlm;
 	};
 
-	flash-controller@80000000 {
-		reg = <0x80000000 DT_SIZE_M(10)>;
-		ranges;
+	boot_rom: rom@80000000 {
+		compatible = "soc-nv-flash";
+		reg = <0x80000000 0x20000>;
+		ranges = <0x0 0x80000000 0x20000>;
 		#address-cells = <1>;
 		#size-cells = <1>;
 
-		spiflash: flash@80000000 {
-			compatible = "soc-nv-flash";
-			reg = <0x80000000 DT_SIZE_M(10)>;
-			ranges = <0x0 0x80000000 DT_SIZE_M(10)>;
+		partitions {
+			ranges;
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			partitions {
-				ranges;
-				#address-cells = <1>;
-				#size-cells = <1>;
-
-				code_partition: partition@0 {
-					compatible = "zephyr,mapped-partition";
-					reg = <0x0 DT_SIZE_M(10)>;
-					label = "code";
-					read-only;
-				};
+			code_partition: partition@0 {
+				compatible = "zephyr,mapped-partition";
+				reg = <0x0 0x20000>;
+				label = "boot-code";
+				read-only;
 			};
 		};
 	};
