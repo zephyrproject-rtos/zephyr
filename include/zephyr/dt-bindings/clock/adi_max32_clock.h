@@ -14,6 +14,7 @@
 
 /** Clock source for peripheral interfaces like UART, WDT... */
 #define ADI_MAX32_PRPH_CLK_SRC_PCLK      0 /* Peripheral clock */
+#define ADI_MAX32_PRPH_CLK_SRC_SYSCLK    0 /* System clock (ADC option 0, same value as PCLK) */
 #define ADI_MAX32_PRPH_CLK_SRC_EXTCLK    1 /* External clock */
 #define ADI_MAX32_PRPH_CLK_SRC_IBRO      2 /* Internal Baud Rate Oscillator*/
 #define ADI_MAX32_PRPH_CLK_SRC_ERFO      3 /* External RF Oscillator */
