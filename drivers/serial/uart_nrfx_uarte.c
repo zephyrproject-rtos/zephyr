@@ -1266,18 +1266,20 @@ static bool update_usr_buf(const struct device *dev, uint32_t len, bool notify_a
 }
 
 static void prepare_bounce_buf(const struct device *dev, uint8_t *buf,
-			       size_t swap_len, size_t len)
+			       size_t len)
 {
 	const struct uarte_nrfx_config *cfg = dev->config;
 
-	buf[0] = UARTE_MAGIC_BYTE;
-	for (size_t i = swap_len; i < len; i++) {
-		buf[i] = UARTE_MAGIC_BYTE;
-	}
+	/* The whole buffer must be filled. A swap is scheduled get_swap_len() bytes after
+	 * the previous scheduled swap, not after the previous actual one, so when interrupt
+	 * latency shrinks from one swap to the next the buffer receives fewer bytes than
+	 * that. The location checked by anomaly_byte_handle() can therefore be anywhere in
+	 * the buffer, and it must hold UARTE_MAGIC_BYTE unless DMA has written to it.
+	 */
+	memset(buf, UARTE_MAGIC_BYTE, len);
 
 	if (IS_ENABLED(UARTE_ANY_CACHE) && (cfg->flags & UARTE_CFG_FLAG_CACHEABLE)) {
-		sys_cache_data_flush_range(buf, 1);
-		sys_cache_data_flush_range(&buf[swap_len], len);
+		sys_cache_data_flush_range(buf, len);
 	}
 }
 
@@ -1417,8 +1419,7 @@ static void bounce_buf_switch(const struct device *dev)
 
 	cbwt_data->curr_bounce_buf = (cbwt_data->curr_bounce_buf == cfg->bounce_buf[0]) ?
 			cfg->bounce_buf[1] : cfg->bounce_buf[0];
-	prepare_bounce_buf(dev, cbwt_data->curr_bounce_buf, get_swap_len(dev),
-			   cfg->bounce_buf_len);
+	prepare_bounce_buf(dev, cbwt_data->curr_bounce_buf, cfg->bounce_buf_len);
 
 	/* Swapping may need retry. */
 	while ((prev_cnt = bounce_buf_swap(dev, prev_bounce_buf)) < 0) {
@@ -1654,7 +1655,7 @@ static void cbwt_rx_enable(const struct device *dev, bool with_timeout)
 		len -= rem_data;
 	}
 
-	prepare_bounce_buf(dev, cfg->bounce_buf[0], get_swap_len(dev), cfg->bounce_buf_len);
+	prepare_bounce_buf(dev, cfg->bounce_buf[0], cfg->bounce_buf_len);
 
 	cbwt_data->last_cnt = 0;
 	cbwt_data->bounce_off = 0;
