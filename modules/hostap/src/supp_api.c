@@ -846,6 +846,16 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 		goto out;
 	}
 
+	/* Without CONFIG_IEEE80211R wpa_supplicant is built without fast BSS
+	 * transition. It rejects the FT-PSK and FT-EAP key management types,
+	 * and for the FT-SAE types it accepts it has no FT key derivation.
+	 */
+	if (params->ft_used && !IS_ENABLED(CONFIG_IEEE80211R)) {
+		wpa_printf(MSG_ERROR, "FT requested but CONFIG_IEEE80211R is not enabled");
+		ret = -ENOTSUP;
+		goto out;
+	}
+
 	if (!wpa_cli_cmd_v("remove_network all")) {
 		ret = -EINVAL;
 		goto out;
@@ -859,43 +869,52 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 
 	wpa_printf(MSG_DEBUG, "NET added: %d", resp.network_id);
 
+	/* A failure from here on removes the network again. A wpa_cli
+	 * command that fails or that wpa_supplicant rejects returns -EIO.
+	 */
+	ret = -EIO;
+
 	if (mode_ap) {
 		if (!wpa_cli_cmd_v("set_network %d mode 2", resp.network_id)) {
-			goto out;
+			goto rem_net;
 		}
 	}
 
 	if (params->ssid_length > WIFI_SSID_MAX_LEN) {
 		wpa_printf(MSG_ERROR, "SSID too long (max %d characters)", WIFI_SSID_MAX_LEN);
-		goto out;
+		ret = -EINVAL;
+		goto rem_net;
 	}
 
 	/* Pass the SSID as hex: the wpa_cli argument splitter does not honour
 	 * quotes, so runs of whitespace inside a quoted SSID would collapse.
 	 */
 	if (bin2hex(params->ssid, params->ssid_length, ssid_hex, sizeof(ssid_hex)) == 0U) {
-		goto out;
+		ret = -EINVAL;
+		goto rem_net;
 	}
 
 	if (!wpa_cli_cmd_v("set_network %d ssid %s", resp.network_id, ssid_hex)) {
-		goto out;
+		goto rem_net;
 	}
 
 	if (!wpa_cli_cmd_v("set_network %d scan_ssid 1", resp.network_id)) {
-		goto out;
+		goto rem_net;
 	}
 
 	if (!wpa_cli_cmd_v("set_network %d key_mgmt NONE", resp.network_id)) {
-		goto out;
+		goto rem_net;
 	}
 
 	if (!wpa_cli_cmd_v("set_network %d ieee80211w 0", resp.network_id)) {
-		goto out;
+		goto rem_net;
 	}
 
 	if (params->band != WIFI_FREQ_BAND_UNKNOWN) {
-		ret = wpa_supp_supported_channels(wpa_s, params->band, &chan_list);
-		if (ret < 0) {
+		int err = wpa_supp_supported_channels(wpa_s, params->band, &chan_list);
+
+		if (err < 0) {
+			ret = err;
 			goto rem_net;
 		}
 
@@ -903,7 +922,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			if (!wpa_cli_cmd_v("set_network %d scan_freq%s", resp.network_id,
 					   chan_list)) {
 				os_free(chan_list);
-				goto out;
+				goto rem_net;
 			}
 
 			os_free(chan_list);
@@ -914,13 +933,15 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 	    !IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_OWE)) {
 		wpa_printf(MSG_ERROR,
 			   "OWE requested but CONFIG_WIFI_NM_WPA_SUPPLICANT_OWE is not enabled");
-		return -ENOTSUP;
+		ret = -ENOTSUP;
+		goto rem_net;
 	}
 
 	if (params->security != WIFI_SECURITY_TYPE_NONE) {
 		/* PSK validation */
 		if (psk_validate(params, psk_null_terminated) < 0) {
-			goto out;
+			ret = -EINVAL;
+			goto rem_net;
 		}
 
 		/* SAP - only open, WPA2-PSK and WPA3-SAE are supported for now */
@@ -941,7 +962,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 		    params->security != WIFI_SECURITY_TYPE_WEP_SHARED) {
 			if (!wpa_cli_cmd_v("set_network %d proto RSN",
 					   resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 		}
 
@@ -961,19 +982,20 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 					wpa_printf(MSG_ERROR,
 						"Passphrase should be in range (%d-%d) characters",
 						WIFI_PSK_MIN_LEN, WIFI_SAE_PSWD_MAX_LEN);
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 				strncpy(sae_null_terminated, params->sae_password,
 					WIFI_SAE_PSWD_MAX_LEN);
 				sae_null_terminated[params->sae_password_length] = '\0';
 				if (!wpa_cli_cmd_v("set_network %d sae_password \"%s\"",
 						   resp.network_id, sae_null_terminated)) {
-					goto out;
+					goto rem_net;
 				}
 			} else {
 				if (!wpa_cli_cmd_v("set_network %d sae_password \"%s\"",
 						   resp.network_id, psk_null_terminated)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
@@ -983,28 +1005,28 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				   : ((params->security == WIFI_SECURITY_TYPE_SAE_HNP)
 					   ? 0
 					   : 2))) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (params->security != WIFI_SECURITY_TYPE_SAE_EXT_KEY) {
 				if (!wpa_cli_cmd_v("set_network %d key_mgmt SAE%s", resp.network_id,
 						   params->ft_used ? " FT-SAE" : "")) {
-					goto out;
+					goto rem_net;
 				}
 			} else {
 				if (!wpa_cli_cmd_v("set_network %d key_mgmt SAE-EXT-KEY%s",
 						   resp.network_id,
 						   params->ft_used ? " FT-SAE-EXT-KEY" : "")) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d pairwise CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			/*
@@ -1014,77 +1036,77 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			 */
 			if (!wpa_cli_cmd_v("set_network %d ieee80211w %d",
 					   resp.network_id, params->mfp)) {
-				goto out;
+				goto rem_net;
 			}
 		}
 #if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_OWE)
 		else if (params->security == WIFI_SECURITY_TYPE_OWE) {
 			if (!wpa_cli_cmd_v("set_network %d key_mgmt OWE", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d ieee80211w 2", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d proto RSN", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d pairwise CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 		}
 #endif
 		else if (params->security == WIFI_SECURITY_TYPE_PSK_SHA256) {
 			if (!wpa_cli_cmd_v(psk_format, resp.network_id, psk_null_terminated)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d key_mgmt WPA-PSK-SHA256",
 					   resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d pairwise CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_PSK ||
 			   params->security == WIFI_SECURITY_TYPE_WPA_PSK) {
 			if (!wpa_cli_cmd_v(psk_format, resp.network_id, psk_null_terminated)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d key_mgmt WPA-PSK%s",
 					   resp.network_id, params->ft_used ? " FT-PSK" : "")) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (params->security == WIFI_SECURITY_TYPE_WPA_PSK) {
 				if (!wpa_cli_cmd_v("set_network %d proto WPA",
 						   resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group TKIP CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d pairwise TKIP CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
 			if (!wpa_cli_cmd_v(psk_format, resp.network_id, psk_null_terminated)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_WPA3_COMMON)) {
@@ -1094,53 +1116,55 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 						wpa_printf(MSG_ERROR,
 							"Passphrase should be in range (%d-%d) characters",
 							WIFI_PSK_MIN_LEN, WIFI_SAE_PSWD_MAX_LEN);
-						goto out;
+						ret = -EINVAL;
+						goto rem_net;
 					}
 					strncpy(sae_null_terminated, params->sae_password,
 						WIFI_SAE_PSWD_MAX_LEN);
 					sae_null_terminated[params->sae_password_length] = '\0';
 					if (!wpa_cli_cmd_v("set_network %d sae_password \"%s\"",
 							   resp.network_id, sae_null_terminated)) {
-						goto out;
+						goto rem_net;
 					}
 				} else {
 					if (!wpa_cli_cmd_v("set_network %d sae_password \"%s\"",
 							   resp.network_id, psk_null_terminated)) {
-						goto out;
+						goto rem_net;
 					}
 				}
 
 				if (!wpa_cli_cmd_v("set sae_pwe 2")) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v(
 					"set_network %d key_mgmt WPA-PSK WPA-PSK-SHA256 SAE",
 					resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 			} else {
 				if (!wpa_cli_cmd_v("set_network %d key_mgmt WPA-PSK WPA-PSK-SHA256",
 						   resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d proto WPA RSN", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group TKIP CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d pairwise TKIP CCMP", resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 		} else if (is_eap_valid_security(params->security)) {
 			if (process_cipher_config(params, &cipher_config)) {
-				goto out;
+				ret = -EINVAL;
+				goto rem_net;
 			}
 
 			for (index = 0; index < ARRAY_SIZE(eap_config); index++) {
@@ -1154,7 +1178,8 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			if (index == ARRAY_SIZE(eap_config)) {
 				wpa_printf(MSG_ERROR, "Get eap method error with security type: %d",
 					   params->security);
-				goto out;
+				ret = -EINVAL;
+				goto rem_net;
 			}
 
 			if (params->wpa3_ent_mode == WIFI_WPA3_ENTERPRISE_SUITEB_192) {
@@ -1162,58 +1187,58 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 					snprintf(phase1, sizeof(phase1), "tls_disable_tlsv1_3=1");
 					if (!wpa_cli_cmd_v("set_network %d phase1 \"%s\"",
 							resp.network_id, &phase1[0])) {
-						goto out;
+						goto rem_net;
 					}
 
 					if (!wpa_cli_cmd_v("set_network %d openssl_ciphers \"%s\"",
 							resp.network_id,
 							cipher_config.openssl_ciphers)) {
-						goto out;
+						goto rem_net;
 					}
 				} else if (params->TLS_cipher == WIFI_EAP_TLS_RSA_3K) {
 					snprintf(phase1, sizeof(phase1), "tls_suiteb=1 "
 						 "tls_disable_tlsv1_3=1");
 					if (!wpa_cli_cmd_v("set_network %d phase1 \"%s\"",
 							resp.network_id, &phase1[0])) {
-						goto out;
+						goto rem_net;
 					}
 				}
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d key_mgmt %s", resp.network_id,
 					   cipher_config.key_mgmt)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set openssl_ciphers \"%s\"",
 					   cipher_config.openssl_ciphers)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group %s", resp.network_id,
 					   cipher_config.group_cipher)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d pairwise %s", resp.network_id,
 					   cipher_config.pairwise_cipher)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d group_mgmt %s", resp.network_id,
 					   cipher_config.group_mgmt_cipher)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d proto RSN",
 					   resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (method != NULL) {
 				if (!wpa_cli_cmd_v("set_network %d eap %s", resp.network_id,
 						   method)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
@@ -1231,41 +1256,41 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 
 				if (!wpa_cli_cmd_v("set_network %d phase1 \"%s\"", resp.network_id,
 						   &phase1[0])) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (phase2 != NULL) {
 				if (!wpa_cli_cmd_v("set_network %d phase2 \"%s\"", resp.network_id,
 						   phase2)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (params->eap_id_length > 0) {
 				if (!wpa_cli_cmd_v("set_network %d identity \"%s\"",
 						   resp.network_id, params->eap_identity)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (params->eap_passwd_length > 0) {
 				if (!wpa_cli_cmd_v("set_network %d password \"%s\"",
 						   resp.network_id, params->eap_password)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d anonymous_identity \"%s\"",
 					   resp.network_id, params->anon_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (params->server_cert_domain_exact_len > 0) {
 				if (!wpa_cli_cmd_v("set_network %d domain_match \"%s\"",
 						   resp.network_id,
 						   params->server_cert_domain_exact)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
@@ -1273,7 +1298,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				if (!wpa_cli_cmd_v("set_network %d domain_suffix_match \"%s\"",
 						   resp.network_id,
 						   params->server_cert_domain_suffix)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
@@ -1283,77 +1308,83 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				if (wpas_config_process_blob(wpa_s->conf, "ca_cert",
 						   enterprise_creds.ca_cert,
 						   enterprise_creds.ca_cert_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d ca_cert \"blob://ca_cert\"",
 						   resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (wpas_config_process_blob(wpa_s->conf, "client_cert",
 						enterprise_creds.client_cert,
 						enterprise_creds.client_cert_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d client_cert \"blob://client_cert\"",
 						resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (wpas_config_process_blob(wpa_s->conf, "private_key",
 						enterprise_creds.client_key,
 						enterprise_creds.client_key_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d private_key \"blob://private_key\"",
 						resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d private_key_passwd \"%s\"",
 						resp.network_id, params->key_passwd)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (wpas_config_process_blob(wpa_s->conf, "ca_cert2",
 								enterprise_creds.ca_cert2,
 								enterprise_creds.ca_cert2_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d ca_cert2 \"blob://ca_cert2\"",
 						resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (wpas_config_process_blob(wpa_s->conf, "client_cert2",
 							enterprise_creds.client_cert2,
 							enterprise_creds.client_cert2_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d client_cert2 \"blob://client_cert2\"",
 						resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (wpas_config_process_blob(wpa_s->conf, "private_key2",
 								enterprise_creds.client_key2,
 								enterprise_creds.client_key2_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d private_key2 \"blob://private_key2\"",
 						resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d private_key2_passwd \"%s\"",
 						resp.network_id, params->key2_passwd)) {
-					goto out;
+					goto rem_net;
 				}
 			} else if (params->verify_peer_cert) {
 				/* If we're using MSCHAPV2 and we're
@@ -1362,12 +1393,13 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 				if (wpas_config_process_blob(wpa_s->conf, "ca_cert",
 						enterprise_creds.ca_cert,
 						enterprise_creds.ca_cert_len)) {
-					goto out;
+					ret = -EINVAL;
+					goto rem_net;
 				}
 
 				if (!wpa_cli_cmd_v("set_network %d ca_cert \"blob://ca_cert\"",
 						resp.network_id)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 #endif
@@ -1379,7 +1411,8 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 
 			if (!params->psk || !params->psk_length) {
 				wpa_printf(MSG_ERROR, "WEP key is required");
-				goto out;
+				ret = -EINVAL;
+				goto rem_net;
 			}
 
 			char wep_key_buf[WIFI_WEP_KEY_MAX_LEN + 1] = {0};
@@ -1387,7 +1420,8 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			if (params->psk_length > sizeof(wep_key_buf) - 1) {
 				wpa_printf(MSG_ERROR, "WEP key too long: %d",
 					   params->psk_length);
-				goto out;
+				ret = -EINVAL;
+				goto rem_net;
 			}
 
 			os_memcpy(wep_key_buf, params->psk, params->psk_length);
@@ -1395,7 +1429,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 
 			if (!wpa_cli_cmd_v("set_network %d key_mgmt NONE",
 					   resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			/*
@@ -1405,18 +1439,18 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 			if (params->psk_length == 5 || params->psk_length == 13) {
 				if (!wpa_cli_cmd_v("set_network %d wep_key0 \"%s\"",
 						   resp.network_id, wep_key_buf)) {
-					goto out;
+					goto rem_net;
 				}
 			} else {
 				if (!wpa_cli_cmd_v("set_network %d wep_key0 %s",
 						   resp.network_id, wep_key_buf)) {
-					goto out;
+					goto rem_net;
 				}
 			}
 
 			if (!wpa_cli_cmd_v("set_network %d wep_tx_keyidx 0",
 					   resp.network_id)) {
-				goto out;
+				goto rem_net;
 			}
 
 			if (params->security == WIFI_SECURITY_TYPE_WEP_OPEN) {
@@ -1429,7 +1463,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 
 			if (!wpa_cli_cmd_v("set_network %d auth_alg %s",
 					   resp.network_id, auth_alg)) {
-				goto out;
+				goto rem_net;
 			}
 #endif
 		} else {
@@ -1442,7 +1476,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 		if (params->mfp) {
 			if (!wpa_cli_cmd_v("set_network %d ieee80211w %d",
 					   resp.network_id, params->mfp)) {
-				goto out;
+				goto rem_net;
 			}
 		}
 	}
@@ -1453,6 +1487,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 		if (params->band != WIFI_FREQ_BAND_UNKNOWN) {
 			freq = wpa_supp_band_chan_compat(wpa_s, params->band, params->channel);
 			if (freq < 0) {
+				ret = -EINVAL;
 				goto rem_net;
 			}
 		} else {
@@ -1468,19 +1503,19 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 		if (mode_ap) {
 			if (!wpa_cli_cmd_v("set_network %d frequency %d",
 					   resp.network_id, freq)) {
-				goto out;
+				goto rem_net;
 			}
 		} else {
 			if (!wpa_cli_cmd_v("set_network %d scan_freq %d",
 					   resp.network_id, freq)) {
-				goto out;
+				goto rem_net;
 			}
 		}
 	}
 
 	if (!wpa_cli_cmd_v("set_network %d ssid_protection %d",
 			   resp.network_id, params->ssid_protection)) {
-		goto out;
+		goto rem_net;
 	}
 
 #if defined(CONFIG_WIFI_MGMT_PMKSA_IMPORT) && defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_PMKSA_CACHE)
@@ -1509,7 +1544,7 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 
 		if (!wpa_cli_cmd_v("set_network %d bssid %s",
 				   resp.network_id, bssid_str)) {
-			goto out;
+			goto rem_net;
 		}
 	}
 
@@ -1531,12 +1566,12 @@ static int wpas_add_and_config_network(struct wpa_supplicant *wpa_s,
 	 */
 	if (mode_ap) {
 		if (!wpa_cli_cmd_v("enable_network %d", resp.network_id)) {
-			goto out;
+			goto rem_net;
 		}
 	}
 
 	if (!wpa_cli_cmd_v("select_network %d", resp.network_id)) {
-		goto out;
+		goto rem_net;
 	}
 
 	memset(&last_wifi_conn_params, 0, sizeof(last_wifi_conn_params));
