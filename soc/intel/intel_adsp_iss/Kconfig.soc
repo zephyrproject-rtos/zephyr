@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_ACE20_LNL_ISS
+	bool
+
+config SOC_ACE30_PTL_ISS
+	bool
+
+config SOC_ACE40_NVL_ISS
+	bool
+
+config SOC
+	default "ace20_lnl_iss" if SOC_ACE20_LNL_ISS
+	default "ace30_ptl_iss" if SOC_ACE30_PTL_ISS
+	default "ace40_nvl_iss" if SOC_ACE40_NVL_ISS
+
+config SOC_TOOLCHAIN_NAME
+	default "intel_ace15_mtpm" if SOC_ACE20_LNL_ISS
+	default "intel_ace30_ptl" if SOC_ACE30_PTL_ISS
+	default "intel_ace40" if SOC_ACE40_NVL_ISS

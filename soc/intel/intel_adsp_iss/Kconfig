@@ -1,0 +1,25 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_INTEL_ADSP_ISS
+	bool
+	select XTENSA
+	select XTENSA_HAL if "$(ZEPHYR_TOOLCHAIN_VARIANT)" != "xt-clang"
+	select ATOMIC_OPERATIONS_BUILTIN
+	select CPU_HAS_DCACHE
+	select CPU_HAS_ICACHE
+	select SOC_PREP_HOOK
+
+config SOC_ACE20_LNL_ISS
+	select SOC_INTEL_ADSP_ISS
+	select XTENSA_CPU_HAS_HIFI4
+
+config SOC_ACE30_PTL_ISS
+	select SOC_INTEL_ADSP_ISS
+	select XTENSA_CPU_HAS_HIFI4
+	select CPU_HAS_MMU
+
+config SOC_ACE40_NVL_ISS
+	select SOC_INTEL_ADSP_ISS
+	select XTENSA_CPU_HAS_HIFI5
+	select CPU_HAS_MMU
