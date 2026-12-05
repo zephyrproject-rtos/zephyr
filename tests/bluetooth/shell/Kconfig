@@ -47,3 +47,24 @@ configdefault BT_CTLR_ISO_TX_SDU_LEN_MAX
 endif # BT_AUDIO && BT_LL_SW_SPLIT
 
 source "Kconfig.zephyr"
+
+source "samples/bluetooth/audio/common/Kconfig"
+
+config TEST_BT_SHELL_TMAP_AUDIO
+	bool "Use the board codec for TMAP unicast server streams"
+	depends on BT_BAP_UNICAST_SERVER && BT_TMAP && BT_VCP_VOL_REND
+	depends on SAMPLE_TMAP_AUDIO_CAPTURE
+	depends on BT_ASCS_MAX_ASE_SNK_COUNT = 1
+	depends on !USBD_AUDIO2_CLASS
+	help
+	  Route one sink and one source stream through the shared LC3 playback
+	  and I2S microphone helpers. Initialize the backend with bap init or
+	  tmap init. The codec remains at 48 kHz during stream changes.
+	  Manual packet and sine transmission are disabled on owned streams.
+
+config TEST_BT_SHELL_A2DP_AUDIO
+	bool "Use the board codec for A2DP audio"
+	depends on BT_A2DP && SAMPLE_TMAP_AUDIO_CAPTURE
+	depends on !USBD_AUDIO2_CLASS
+	help
+	  Route A2DP SBC audio and PCM microphone capture through the board codec.

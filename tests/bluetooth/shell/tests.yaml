@@ -163,6 +163,31 @@ tests:
       - native_sim
 
   # Bluetooth Audio Compile validation tests
+  bluetooth.audio.shell.tmap_board_audio:
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_conf_files:
+      - tmap-audio.conf
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=tmap-audio.overlay
+    build_only: true
+  bluetooth.audio.shell.a2dp_board_audio:
+    platform_allow:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    platform_exclude:
+      - native_sim
+    integration_platforms:
+      - mimxrt1170_evk@B/mimxrt1176/cm7
+    extra_conf_files:
+      - prj_br.conf
+      - tmap-audio.conf
+      - a2dp-audio.conf
+      - tmap-audio-rt1170.conf
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=tmap-audio-rt1170.overlay
+    build_only: true
   bluetooth.audio.shell: &audio_shell_config
     integration_platforms:
       - native_sim
