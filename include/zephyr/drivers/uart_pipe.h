@@ -52,8 +52,37 @@ void uart_pipe_register(uint8_t *buf, size_t len, uart_pipe_recv_cb cb);
  *  @param len Size of data.
  *
  *  @return 0 on success or negative error
+ *  @retval -EBUSY if the pipe is paused (see uart_pipe_pause()).
  */
 int uart_pipe_send(const uint8_t *data, int len);
+
+/** @brief Pause the pipe, to use its UART directly.
+ *
+ *  Disables the UART interrupts of the pipe, so that the UART can be used
+ *  directly for a while, for example with its own interrupt callback to talk
+ *  to the boot loader of the device at the other end of the line. Data
+ *  received while paused does not reach the callback given to
+ *  uart_pipe_register(), and uart_pipe_send() returns -EBUSY without sending
+ *  anything.
+ *
+ *  @retval 0 on success.
+ *  @retval -ENODEV if the UART device is not ready.
+ */
+int uart_pipe_pause(void);
+
+/** @brief Resume the pipe after uart_pipe_pause().
+ *
+ *  Discards the data pending in the UART, installs the interrupt callback of
+ *  the pipe again and enables reception, with the buffer and callback given
+ *  to uart_pipe_register(). The received data has a gap where the pipe was
+ *  paused, possibly in the middle of a frame of the application protocol,
+ *  which must be able to resynchronize.
+ *
+ *  @retval 0 on success.
+ *  @retval -ENODEV if the UART device is not ready.
+ *  @retval -EINVAL if uart_pipe_register() was never called.
+ */
+int uart_pipe_resume(void);
 
 #ifdef __cplusplus
 }
