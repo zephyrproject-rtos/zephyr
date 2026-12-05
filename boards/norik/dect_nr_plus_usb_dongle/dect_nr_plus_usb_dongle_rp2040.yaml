@@ -1,0 +1,19 @@
+identifier: dect_nr_plus_usb_dongle/rp2040
+name: DECT NR+ USB Dongle (RP2040)
+vendor: norik
+type: mcu
+arch: arm
+ram: 264
+flash: 2048
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - clock
+  - counter
+  - flash
+  - gpio
+  - hwinfo
+  - uart
+  - usbd
+  - watchdog

@@ -5343,6 +5343,17 @@ Networking:
     - net.gptp
     - sample.net.gptp
 
+Norik Systems Platforms:
+  status: maintained
+  maintainers:
+    - FPlohl
+  files:
+    - boards/norik/
+  labels:
+    - "platform: Norik"
+  description: >-
+    Norik Systems boards.
+
 Nuvoton NPCM Platforms:
   status: maintained
   maintainers:
