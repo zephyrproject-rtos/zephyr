@@ -12,6 +12,10 @@
  * Each entry of the zephyr,user dmas property is a DMA controller under test: the
  * channel cell selects the channel, the slot cell the request of a peripheral that
  * never requests a transfer, used to keep a peripheral-to-memory transfer pending.
+ *
+ * The optional zephyr,user shared-irq-channels property lists two channels of the first
+ * controller under test that share one interrupt line. Stopping or restarting one of them
+ * must not lose the completion interrupt of the other.
  */
 
 #include <limits.h>
@@ -492,6 +496,142 @@ static void stop_races_irq(const struct dma_under_test *t)
 	expect_complete("raced stops+config+start");
 }
 
+#if DT_NODE_HAS_PROP(TEST_NODE, shared_irq_channels)
+
+#define SHARED_IRQ_DMA(idx)                                                                        \
+	{                                                                                          \
+		.dev = DEVICE_DT_GET(DT_DMAS_CTLR_BY_IDX(TEST_NODE, 0)),                           \
+		.channel = DT_PROP_BY_IDX(TEST_NODE, shared_irq_channels, idx),                    \
+	}
+
+BUILD_ASSERT(DT_PROP_LEN(TEST_NODE, shared_irq_channels) == 2,
+	     "shared-irq-channels must list two channels sharing one interrupt line");
+
+static const struct dma_under_test shared_irq_duts[] = {SHARED_IRQ_DMA(0), SHARED_IRQ_DMA(1)};
+
+static __aligned(BUF_ALIGN) uint8_t other_src[XFER_SIZE];
+static __aligned(BUF_ALIGN) uint8_t other_dst[XFER_SIZE];
+static struct dma_block_config other_blk;
+static struct dma_config other_cfg;
+static K_SEM_DEFINE(other_sem, 0, 10);
+static volatile int other_count;
+static volatile int other_status;
+
+static void other_cb(const struct device *dev, void *user_data, uint32_t channel, int status)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(user_data);
+	ARG_UNUSED(channel);
+
+	other_count++;
+	other_status = status;
+	k_sem_give(&other_sem);
+}
+
+/* The channel that is stopped or restarted, with its own buffers and callback */
+static int config_other(const struct dma_under_test *t, unsigned int seed)
+{
+	for (unsigned int i = 0U; i < XFER_SIZE; i++) {
+		other_src[i] = (uint8_t)(seed + 3U * i);
+	}
+	memset(other_dst, 0, sizeof(other_dst));
+	k_sem_reset(&other_sem);
+	other_count = 0;
+	other_status = INT_MAX;
+
+	memset(&other_blk, 0, sizeof(other_blk));
+	memset(&other_cfg, 0, sizeof(other_cfg));
+	other_blk.source_address = (uintptr_t)other_src;
+	other_blk.dest_address = (uintptr_t)other_dst;
+	other_blk.block_size = XFER_SIZE;
+	other_cfg.channel_direction = MEMORY_TO_MEMORY;
+	other_cfg.source_data_size = 1U;
+	other_cfg.dest_data_size = 1U;
+	other_cfg.source_burst_length = 1U;
+	other_cfg.dest_burst_length = 1U;
+	other_cfg.dma_callback = other_cb;
+	other_cfg.block_count = 1U;
+	other_cfg.head_block = &other_blk;
+
+	cache_before(other_src, other_dst, XFER_SIZE);
+	return dma_config(t->dev, t->channel, &other_cfg);
+}
+
+/*
+ * Both channels complete while interrupts are locked, so the shared line is pending
+ * with the transfer complete flags of both set. Stopping or restarting the second
+ * channel clears its flags and the pending state of the line, but the first channel
+ * still holds the line asserted: its completion must be delivered after unlocking.
+ */
+static void shared_irq(bool restart)
+{
+	const struct dma_under_test *a = &shared_irq_duts[0];
+	const struct dma_under_test *b = &shared_irq_duts[1];
+	unsigned int key;
+	int start_a_ret, start_b_ret, stop_ret = 0, reload_ret = 0;
+
+	for (unsigned int i = 0U; i < 5U; i++) {
+		prepare(100U + i);
+		zassert_ok(config_m2m(a), "config in iteration %u", i);
+		zassert_ok(config_other(b, 110U + i), "config in iteration %u", i);
+
+		key = irq_lock();
+		start_a_ret = dma_start(a->dev, a->channel);
+		start_b_ret = dma_start(b->dev, b->channel);
+		/* Both transfers complete, the shared interrupt stays pending */
+		k_busy_wait(200);
+		if (restart) {
+			cache_before(other_src, other_dst, XFER_SIZE);
+			reload_ret = dma_reload(b->dev, b->channel, (uintptr_t)other_src,
+						(uintptr_t)other_dst, XFER_SIZE);
+			if (reload_ret == 0) {
+				reload_ret = dma_start(b->dev, b->channel);
+			}
+		} else {
+			stop_ret = dma_stop(b->dev, b->channel);
+		}
+		irq_unlock(key);
+		zassert_ok(start_a_ret, "start in iteration %u", i);
+		zassert_ok(start_b_ret, "start in iteration %u", i);
+		zassert_ok(stop_ret, "stop in iteration %u", i);
+		zassert_ok(reload_ret, "reload in iteration %u", i);
+
+		expect_complete("channel sharing the interrupt line");
+
+		if (restart) {
+			zassert_ok(k_sem_take(&other_sem, CB_WAIT),
+				   "no callback for the restarted channel");
+			zassert_equal(other_status, DMA_STATUS_COMPLETE,
+				      "restarted channel reported status %d", other_status);
+			k_msleep(2);
+			zassert_equal(other_count, 1, "%d callbacks for the restarted channel",
+				      other_count);
+		} else {
+			zassert_equal(other_count, 0,
+				      "callback for the stopped channel (status %d)", other_status);
+		}
+		cache_after(other_dst, XFER_SIZE);
+		zassert_mem_equal(other_src, other_dst, XFER_SIZE, "data mismatch");
+
+		zassert_ok(dma_stop(a->dev, a->channel));
+		zassert_ok(dma_stop(b->dev, b->channel));
+	}
+}
+
+/* Stopping a channel keeps the completion of the other channel on the interrupt line */
+ZTEST(dma_restart, test_shared_irq_stop)
+{
+	shared_irq(false);
+}
+
+/* Restarting a channel keeps the completion of the other channel on the interrupt line */
+ZTEST(dma_restart, test_shared_irq_restart)
+{
+	shared_irq(true);
+}
+
+#endif /* DT_NODE_HAS_PROP(TEST_NODE, shared_irq_channels) */
+
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
@@ -499,6 +639,11 @@ static void before(void *fixture)
 	ARRAY_FOR_EACH_PTR(duts, t) {
 		(void)dma_stop(t->dev, t->channel);
 	}
+#if DT_NODE_HAS_PROP(TEST_NODE, shared_irq_channels)
+	ARRAY_FOR_EACH_PTR(shared_irq_duts, t) {
+		(void)dma_stop(t->dev, t->channel);
+	}
+#endif
 	k_msleep(2);
 }
 

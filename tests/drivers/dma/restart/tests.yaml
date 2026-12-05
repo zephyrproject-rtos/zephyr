@@ -8,6 +8,7 @@ common:
 tests:
   drivers.dma.restart:
     platform_allow:
+      - nucleo_c071rb
       - nucleo_h755zi_q/stm32h755xx/m7
       - nucleo_l432kc
       - nucleo_u3c5zi_q
