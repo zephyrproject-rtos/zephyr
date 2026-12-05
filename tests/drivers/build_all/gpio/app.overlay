@@ -21,6 +21,16 @@
 			nct38xx-dev = <&test_i2c_nct3808_p1 &test_i2c_nct3808_p2>;
 		};
 
+		test_gpio_delay: gpio-delay {
+			compatible = "zephyr,gpio-delay";
+			gpio-controller;
+			#gpio-cells = <2>;
+			gpios = <&test_gpio 0 0>, <&test_gpio 1 0>;
+			rise-delays-us = <1000 0>;
+			fall-delays-us = <0 500>;
+			status = "okay";
+		};
+
 		test_gpio_dw: gpio@c0ffee {
 			compatible = "snps,designware-gpio";
 			reg = <0xc0ffee 0x1000>;
