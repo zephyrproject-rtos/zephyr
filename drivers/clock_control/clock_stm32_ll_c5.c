@@ -11,10 +11,15 @@
 #include <stm32_ll_utils.h>
 #include <stm32_ll_system.h>
 #include <zephyr/arch/cpu.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
 #include <zephyr/sys/util.h>
 #include <stm32_backup_domain.h>
+
+#if DT_NODE_HAS_PROP(DT_INST(0, st_stm32_flash_controller), st_flash_latency)
+#error "st,flash-latency is not supported on this SoC series: its flash latency is computed by a dedicated algorithm, not LL_SetFlashLatency()"
+#endif
 
 /* Macros to fill up prescaler values */
 #define ahb_prescaler(v) CONCAT(LL_RCC_HCLK_PRESCALER_, v)
