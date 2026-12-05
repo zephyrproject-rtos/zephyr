@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: intel_adsp_iss/ace20_lnl_iss
+name: Intel LNL HiFi4 core ISS
+type: sim
+simulation:
+  - name: custom
+    exec: xt-run
+arch: xtensa
+vendor: intel
+ram: 16384
+toolchain:
+  - xt-clang
+testing:
+  timeout_multiplier: 4
+  ignore_tags:
+    - smp
+    - net
+    - bluetooth

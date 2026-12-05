@@ -3832,7 +3832,9 @@ Intel Platforms (Xtensa):
     - serhiy-katsyuba-intel
   files:
     - boards/intel/adsp/
+    - boards/intel/adsp_iss/
     - soc/intel/intel_adsp/
+    - soc/intel/intel_adsp_iss/
     - dts/xtensa/intel/
     - tests/boards/intel_adsp/
     - samples/boards/intel/adsp/

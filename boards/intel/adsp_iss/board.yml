@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: intel_adsp_iss
+  full_name: Intel ADSP core instruction-set simulator
+  vendor: intel
+  socs:
+    - name: ace20_lnl_iss
+    - name: ace30_ptl_iss
+    - name: ace40_nvl_iss
