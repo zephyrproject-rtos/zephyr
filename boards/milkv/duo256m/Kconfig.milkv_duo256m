@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Dhamu Pradeep
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_MILKV_DUO256M
+	select SOC_SG2002_A53 if BOARD_MILKV_DUO256M_SG2002_A53
