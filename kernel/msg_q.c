@@ -117,15 +117,22 @@ int z_msgq_cleanup(struct k_msgq *msgq, __maybe_unused bool locked)
 	bool freed = false;
 	k_spinlock_key_t key = k_spin_lock(&msgq->lock);
 
-	CHECKIF(locked && (z_waitq_head_locked(&msgq->wait_q) != NULL)) {
+	if (locked && (z_waitq_head_locked(&msgq->wait_q) != NULL)) {
 		ret = -EBUSY;
 		goto out;
 	}
 
-	CHECKIF(!locked && (z_waitq_head(&msgq->wait_q) != NULL)) {
+	if (!locked && (z_waitq_head(&msgq->wait_q) != NULL)) {
 		ret = -EBUSY;
 		goto out;
 	}
+
+#ifdef CONFIG_POLL
+	if (!sys_dlist_is_empty(&msgq->poll_events)) {
+		ret = -EBUSY;
+		goto out;
+	}
+#endif /* CONFIG_POLL */
 
 	if ((msgq->flags & K_MSGQ_FLAG_ALLOC) != 0U) {
 		k_free(msgq->buffer_start);

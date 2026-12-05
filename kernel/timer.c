@@ -216,12 +216,12 @@ int z_timer_cleanup(struct k_timer *timer, __maybe_unused bool locked)
 retry:
 	key = k_spin_lock(&timer_lock);
 
-	CHECKIF(locked && (z_waitq_head_locked(&timer->wait_q) != NULL)) {
+	if (locked && (z_waitq_head_locked(&timer->wait_q) != NULL)) {
 		ret = -EAGAIN;
 		goto out;
 	}
 
-	CHECKIF(!locked && (z_waitq_head(&timer->wait_q) != NULL)) {
+	if (!locked && (z_waitq_head(&timer->wait_q) != NULL)) {
 		ret = -EAGAIN;
 		goto out;
 	}

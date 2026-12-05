@@ -201,6 +201,30 @@ out:
 	return rc;
 }
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated memory slab is
+ * cleared. Refuse while a thread is pended on it, so that it is not freed
+ * under the waiter. The caller keeps it allocated.
+ *
+ * slab->lock is not taken, for the reason given at z_mutex_cleanup(): the
+ * caller may hold the scheduler spinlock, which the slab code takes after
+ * slab->lock.
+ */
+int z_mem_slab_cleanup(struct k_mem_slab *slab, bool locked)
+{
+	if (locked && (z_waitq_head_locked(&slab->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	if (!locked && (z_waitq_head(&slab->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 static bool slab_ptr_is_good(struct k_mem_slab *slab, const void *ptr)
 {
 	if (!IS_ENABLED(CONFIG_MEM_SLAB_POINTER_VALIDATE)) {
