@@ -103,7 +103,7 @@ notifications from channels ``C3`` and ``C5`` to ``Subscriber 1``.
 
 Suppose a usual sensor-based solution is in the figure below for illustration purposes. When
 triggered, the timer publishes to the ``Trigger`` channel. As the sensor thread subscribed to the
-``Trigger`` channel, it receives the sensor data. Notice the VDED executes the ``Blink`` because it
+``Trigger`` channel, it receives the trigger to capture the sensor data. Notice the VDED executes the ``Blink`` because it
 also listens to the ``Trigger`` channel. When the sensor data is ready, the sensor thread publishes
 it to the ``Sensor data`` channel. The core thread receives the message as a ``Sensor data`` channel
 message subscriber, processes the sensor data, and stores it in an internal sample buffer. It
