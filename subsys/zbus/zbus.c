@@ -63,11 +63,24 @@ static inline struct net_buf *_zbus_create_net_buf(struct net_buf_pool *pool, si
 
 #endif /* CONFIG_ZBUS_MSG_SUBSCRIBER */
 
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+bool zbus_static_snapshot_cache_ready;
+#endif
+
 int _zbus_init(void)
 {
 
 	const struct zbus_channel *curr = NULL;
 	const struct zbus_channel *prev = NULL;
+
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+	/* A missing flag can shift every subsequent entry, not just the last one. */
+	const bool layout_valid = zbus_static_snapshot_layout_valid();
+
+	if (!layout_valid) {
+		LOG_WRN("Static snapshot cache disabled: channel and flag counts differ");
+	}
+#endif
 
 	STRUCT_SECTION_FOREACH(zbus_channel_observation, observation) {
 		curr = observation->chan;
@@ -84,7 +97,21 @@ int _zbus_init(void)
 		}
 
 		++(curr->data->observers_end_idx);
+
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+		if (layout_valid && zbus_observer_needs_snapshot(observation->obs)) {
+			uint8_t *flags = zbus_static_snapshot_flags(curr);
+
+			if (flags != NULL) {
+				WRITE_BIT(*flags, ZBUS_SNAPSHOT_STATIC_BIT, true);
+			}
+		}
+#endif
 	}
+
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+	zbus_static_snapshot_cache_ready = layout_valid;
+#endif
 
 #if defined(CONFIG_ZBUS_CHANNEL_ID)
 	STRUCT_SECTION_FOREACH(zbus_channel, chan) {
@@ -338,6 +365,13 @@ static inline int _zbus_notify_observer(const struct zbus_channel *chan,
 					const struct zbus_observer *obs, k_timepoint_t end_time,
 					struct net_buf *buf)
 {
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+	if (buf == NULL && zbus_observer_needs_snapshot(obs)) {
+		LOG_ERR("Missing message snapshot for observer %s", _ZBUS_OBS_NAME(obs));
+		return -EIO;
+	}
+#endif
+
 	switch (obs->type) {
 	case ZBUS_OBSERVER_LISTENER_TYPE: {
 		obs->callback(chan);
@@ -390,6 +424,27 @@ static inline int _zbus_notify_observer(const struct zbus_channel *chan,
 	return 0;
 }
 
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+static inline bool channel_needs_snapshot(const struct zbus_channel *chan)
+{
+	if (!IS_ENABLED(CONFIG_ZBUS_RUNTIME_OBSERVERS) && zbus_channel_is_runtime(chan)) {
+		return false;
+	}
+
+	const uint8_t *flags =
+		zbus_channel_snapshot_flags(chan, zbus_static_snapshot_cache_ready);
+
+	/* A channel outside the image's tables has no cached snapshot state. */
+	return flags == NULL || *flags != 0U;
+}
+#elif defined(CONFIG_ZBUS_MSG_SUBSCRIBER)
+static inline bool channel_needs_snapshot(const struct zbus_channel *chan)
+{
+	ARG_UNUSED(chan);
+	return true;
+}
+#endif
+
 static inline int _zbus_vded_exec(const struct zbus_channel *chan, k_timepoint_t end_time)
 {
 	int err = 0;
@@ -401,28 +456,30 @@ static inline int _zbus_vded_exec(const struct zbus_channel *chan, k_timepoint_t
 	struct zbus_channel_observation_mask *observation_mask;
 
 #if defined(CONFIG_ZBUS_MSG_SUBSCRIBER)
-	/* Always the common subscriber pool */
-	struct net_buf_pool *pool = &_zbus_msg_subscribers_pool;
+	/* A listener can enable a later observer during dispatch. */
+	if (channel_needs_snapshot(chan)) {
+		struct net_buf_pool *pool = &_zbus_msg_subscribers_pool;
 
 #if defined(CONFIG_ZBUS_MSG_SUBSCRIBER_NET_BUF_POOL_ISOLATION)
-	/* Channel specific pool if set, otherwise common pool */
-	if (chan->data->msg_subscriber_pool != NULL) {
-		pool = chan->data->msg_subscriber_pool;
-	}
+		/* Channel specific pool if set, otherwise common pool */
+		if (chan->data->msg_subscriber_pool != NULL) {
+			pool = chan->data->msg_subscriber_pool;
+		}
 #endif
 
-	buf = _zbus_create_net_buf(pool, zbus_chan_msg_size(chan), sys_timepoint_timeout(end_time));
+		buf = _zbus_create_net_buf(pool, zbus_chan_msg_size(chan),
+					   sys_timepoint_timeout(end_time));
 
-	_ZBUS_ASSERT(buf != NULL, "net_buf zbus_msg_subscribers_pool is "
-				  "unavailable or heap is full");
+		_ZBUS_ASSERT(buf != NULL, "net_buf zbus_msg_subscribers_pool is "
+					  "unavailable or heap is full");
 
-	if (buf == NULL) {
-		return -ENOMEM;
+		if (buf == NULL) {
+			return -ENOMEM;
+		}
+
+		memcpy(net_buf_user_data(buf), &chan, sizeof(struct zbus_channel *));
+		net_buf_add_mem(buf, zbus_chan_msg(chan), zbus_chan_msg_size(chan));
 	}
-
-	memcpy(net_buf_user_data(buf), &chan, sizeof(struct zbus_channel *));
-
-	net_buf_add_mem(buf, zbus_chan_msg(chan), zbus_chan_msg_size(chan));
 #endif /* CONFIG_ZBUS_MSG_SUBSCRIBER */
 
 	LOG_DBG("Notifying %s's observers. Starting VDED:", _ZBUS_CHAN_NAME(chan));
@@ -453,10 +510,7 @@ static inline int _zbus_vded_exec(const struct zbus_channel *chan, k_timepoint_t
 			LOG_ERR("could not deliver notification to observer %s. Error code %d",
 				_ZBUS_OBS_NAME(obs), err);
 			if (err == -ENOMEM) {
-				if (IS_ENABLED(CONFIG_ZBUS_MSG_SUBSCRIBER)) {
-					net_buf_unref(buf);
-				}
-				return err;
+				goto out;
 			}
 		}
 
@@ -486,8 +540,11 @@ static inline int _zbus_vded_exec(const struct zbus_channel *chan, k_timepoint_t
 	}
 #endif /* CONFIG_ZBUS_RUNTIME_OBSERVERS */
 
-	IF_ENABLED(CONFIG_ZBUS_MSG_SUBSCRIBER, (net_buf_unref(buf);))
-
+out:
+	if (IS_ENABLED(CONFIG_ZBUS_MSG_SUBSCRIBER) &&
+	    (!IS_ENABLED(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS) || buf != NULL)) {
+		net_buf_unref(buf);
+	}
 	return last_error;
 }
 

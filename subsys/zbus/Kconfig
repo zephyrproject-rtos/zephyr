@@ -43,6 +43,14 @@ config ZBUS_RUNTIME_CHANNEL_REGISTRATION
 
 if ZBUS_MSG_SUBSCRIBER
 
+config ZBUS_SKIP_UNUSED_SNAPSHOTS
+	bool "Skip message snapshots on channels that do not need them"
+	default y
+	help
+	  Avoid allocating and copying a message snapshot when no registered
+	  observer needs one. Disable this option to save code and metadata space
+	  and take a snapshot on every dispatch instead.
+
 choice ZBUS_MSG_SUBSCRIBER_BUF_ALLOC
 	prompt "ZBus msg_subscribers buffer allocation"
 	default ZBUS_MSG_SUBSCRIBER_BUF_ALLOC_DYNAMIC if ZBUS_PREFER_DYNAMIC_ALLOCATION

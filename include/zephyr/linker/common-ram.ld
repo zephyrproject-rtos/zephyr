@@ -139,6 +139,9 @@ ITERABLE_SECTION_RAM(scmi_protocol, Z_LINK_ITERABLE_SUBALIGN)
 
 #if defined(CONFIG_ZBUS)
 	ITERABLE_SECTION_RAM(zbus_channel_observation_mask, 1)
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+	ITERABLE_SECTION_RAM(zbus_snapshot, 1)
+#endif
 #endif /* CONFIG_ZBUS */
 
 #if defined(CONFIG_DEVICE_MUTABLE)
