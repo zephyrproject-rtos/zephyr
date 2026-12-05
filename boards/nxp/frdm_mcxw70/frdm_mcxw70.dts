@@ -8,6 +8,10 @@
 #include <nxp/mcx/mcxw/nxp_mcxw70ac.dtsi>
 #include "frdm_mcxw70_common.dtsi"
 
+&edma {
+	status = "okay";
+};
+
 &flash {
 	partitions {
 		ranges;
