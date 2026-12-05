@@ -14,12 +14,10 @@
 #include <zephyr/kernel.h>
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/kernel.h>
 /* compiler compatibility header */
 #include <zephyr/toolchain.h>
 
 #include <zephyr/sys/__assert.h>
-#include <zephyr/logging/log.h>
 #include <zephyr/sys/dlist.h>
 #include <zephyr/sys/slist.h>
 #include <zephyr/shell/shell.h>
