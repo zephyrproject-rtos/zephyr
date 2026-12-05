@@ -33,6 +33,26 @@ MODEM_CHAT_SCRIPT_DEFINE(init_chat_script, init_chat_cmds, abort_matches,
 			 modem_cellular_chat_callback_handler, 1);
 #endif
 
+#if DT_ANY_INST_HAS_BOOL_STATUS_OKAY(multi_init_script)
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(multi_init_2_chat_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP(MODEM_CELLULAR_TEST_MULTI_INIT_2_CMD,
+							 ok_match));
+MODEM_CHAT_SCRIPT_DEFINE(multi_init_2_chat_script, multi_init_2_chat_cmds, abort_matches,
+			 modem_cellular_chat_callback_handler, 1);
+
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(multi_init_3_chat_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP(MODEM_CELLULAR_TEST_MULTI_INIT_3_CMD,
+							 ok_match));
+MODEM_CHAT_SCRIPT_DEFINE(multi_init_3_chat_script, multi_init_3_chat_cmds, abort_matches,
+			 modem_cellular_chat_callback_handler, 1);
+
+static const struct modem_chat_script *multi_init_scripts[] = {
+	&init_chat_script,
+	&multi_init_2_chat_script,
+	&multi_init_3_chat_script,
+};
+#endif
+
 #if DT_ANY_INST_HAS_BOOL_STATUS_OKAY(modem_info_script)
 MODEM_CHAT_SCRIPT_CMDS_DEFINE(
 	info_init_chat_cmds, MODEM_CHAT_SCRIPT_CMD_RESP(MODEM_CELLULAR_TEST_INIT_CMD, ok_match),
@@ -144,9 +164,16 @@ static const struct uart_emul_device_api test_emul_api;
 	COND_CODE_1(DT_INST_PROP(inst, property), (NULL), (&script))
 
 #define INIT_SCRIPT(inst)                                                                          \
-	COND_CODE_1(DT_INST_PROP(inst, modem_info_script),                                         \
-		    (&init_info_chat_script),                                                      \
-		    (&init_chat_script))
+	COND_CODE_1(DT_INST_PROP(inst, multi_init_script), (NULL),                                 \
+		    (COND_CODE_1(DT_INST_PROP(inst, modem_info_script),                            \
+				 (&init_info_chat_script),                                         \
+				 (&init_chat_script))))
+
+/* Instances with the multi-init-script property run multi_init_scripts instead of .init */
+#define TEST_MULTI_INIT(inst)                                                                      \
+	IF_ENABLED(DT_INST_PROP(inst, multi_init_script),                                          \
+		   (.multi_init = multi_init_scripts,                                              \
+		    .multi_init_num = ARRAY_SIZE(multi_init_scripts),))
 
 /* Configure the target-baudrate with the test command */
 #define TEST_TARGET_BAUDRATE(inst)                                                                 \
@@ -187,6 +214,7 @@ static const struct uart_emul_device_api test_emul_api;
                                                                                                    \
 	static const struct modem_cellular_vendor_config_inst MODEM_CELLULAR_INST_NAME(            \
 		vendor_inst, inst) = {                                                             \
+		TEST_MULTI_INIT(inst)                                                              \
 		COND_CODE_1(DT_INST_PROP(inst, common_baudrate_script),                            \
 			    (MODEM_CELLULAR_VENDOR_CONFIG_INST_TARGET_BAUDRATE(inst)),             \
 			    (TEST_TARGET_BAUDRATE(inst)))                                          \
