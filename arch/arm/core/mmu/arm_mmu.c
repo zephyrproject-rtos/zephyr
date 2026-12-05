@@ -29,7 +29,11 @@
 #include <zephyr/kernel/mm.h>
 #include <zephyr/sys/barrier.h>
 
+#ifdef CONFIG_ARM_AARCH32_MMU_VMSA_V5
+#include <arm9/cp15.h>
+#else
 #include <cmsis_core.h>
+#endif
 
 #include <zephyr/arch/arm/mmu/arm_mmu.h>
 #include "arm_mmu_priv.h"
@@ -436,6 +440,19 @@ static void arm_mmu_l1_map_section(uint32_t va, uint32_t pa,
 		(ARM_MMU_PTE_ID_SECTION & perms_attrs.id_mask);
 	l1_page_table.entries[l1_index].l1_section_1m.bufferable = perms_attrs.bufferable;
 	l1_page_table.entries[l1_index].l1_section_1m.cacheable = perms_attrs.cacheable;
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+	/*
+	 * ARMv5: bit [4] is SBO (Should Be One), not XN.
+	 * AP[1:0] at bits [11:10] only; no TEX, AP[2], S, nG, NS.
+	 * Bits [19:12] are SBZ.
+	 */
+	l1_page_table.entries[l1_index].l1_section_1m.sbo = 1;
+	l1_page_table.entries[l1_index].l1_section_1m.domain = perms_attrs.domain;
+	l1_page_table.entries[l1_index].l1_section_1m.impl_def = 0;
+	l1_page_table.entries[l1_index].l1_section_1m.acc_perms10 =
+		((perms_attrs.acc_perms & 0x1) << 1) | 0x1;
+	l1_page_table.entries[l1_index].l1_section_1m.sbz = 0;
+#else
 	l1_page_table.entries[l1_index].l1_section_1m.exec_never = perms_attrs.exec_never;
 	l1_page_table.entries[l1_index].l1_section_1m.domain = perms_attrs.domain;
 	l1_page_table.entries[l1_index].l1_section_1m.impl_def = 0;
@@ -448,6 +465,7 @@ static void arm_mmu_l1_map_section(uint32_t va, uint32_t pa,
 	l1_page_table.entries[l1_index].l1_section_1m.not_global = perms_attrs.not_global;
 	l1_page_table.entries[l1_index].l1_section_1m.zero = 0;
 	l1_page_table.entries[l1_index].l1_section_1m.non_sec = perms_attrs.non_sec;
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 	l1_page_table.entries[l1_index].l1_section_1m.base_address =
 		(pa >> ARM_MMU_PTE_L1_INDEX_PA_SHIFT);
 }
@@ -497,18 +515,27 @@ static bool arm_mmu_remap_l1_section_to_l2_table(uint32_t va,
 	 * This data will be carried over to the resulting L2 page table.
 	 */
 
-	perms_attrs.acc_perms = (l1_page_table.entries[l1_index].l1_section_1m.acc_perms2 << 1) |
-		((l1_page_table.entries[l1_index].l1_section_1m.acc_perms10 >> 1) & 0x1);
 	perms_attrs.bufferable = l1_page_table.entries[l1_index].l1_section_1m.bufferable;
 	perms_attrs.cacheable = l1_page_table.entries[l1_index].l1_section_1m.cacheable;
 	perms_attrs.domain = l1_page_table.entries[l1_index].l1_section_1m.domain;
 	perms_attrs.id_mask = (l1_page_table.entries[l1_index].l1_section_1m.id ==
 			      ARM_MMU_PTE_ID_INVALID) ? 0x0 : 0x3;
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+	/*
+	 * ARMv5: AP[1:0] only; no acc_perms2, tex, shared, not_global, non_sec
+	 * or exec_never fields in the section descriptor.
+	 */
+	perms_attrs.acc_perms =
+		(l1_page_table.entries[l1_index].l1_section_1m.acc_perms10 >> 1) & 0x1;
+#else
+	perms_attrs.acc_perms = (l1_page_table.entries[l1_index].l1_section_1m.acc_perms2 << 1) |
+		((l1_page_table.entries[l1_index].l1_section_1m.acc_perms10 >> 1) & 0x1);
 	perms_attrs.not_global = l1_page_table.entries[l1_index].l1_section_1m.not_global;
 	perms_attrs.non_sec = l1_page_table.entries[l1_index].l1_section_1m.non_sec;
 	perms_attrs.shared = l1_page_table.entries[l1_index].l1_section_1m.shared;
 	perms_attrs.tex = l1_page_table.entries[l1_index].l1_section_1m.tex;
 	perms_attrs.exec_never = l1_page_table.entries[l1_index].l1_section_1m.exec_never;
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 
 	/*
 	 * Disable interrupts - no interrupts shall occur before the L2 table has
@@ -686,9 +713,34 @@ static bool arm_mmu_l2_map_page(uint32_t va, uint32_t pa,
 
 	l2_page_table->entries[l2_index].l2_page_4k.id =
 		(ARM_MMU_PTE_ID_SMALL_PAGE & perms_attrs.id_mask);
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+	/*
+	 * XN (Execute Never) not supported by ARMv5.
+	 * When bit [1:0] = 0b11, it stands for a tiny page. The supported no implemented here.
+	 */
+#else
 	l2_page_table->entries[l2_index].l2_page_4k.id |= perms_attrs.exec_never; /* XN in [0] */
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 	l2_page_table->entries[l2_index].l2_page_4k.bufferable = perms_attrs.bufferable;
 	l2_page_table->entries[l2_index].l2_page_4k.cacheable = perms_attrs.cacheable;
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+	if ((perms_attrs.acc_perms & ARM_MMU_PERMS_AP1_ENABLE_PL0) == 0) {
+		l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage0 = 1;
+	} else {
+		if ((perms_attrs.acc_perms & ARM_MMU_PERMS_AP2_DISABLE_WR) == 0) {
+			l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage0 = 3;
+		} else {
+			l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage0 = 2;
+		}
+	}
+	/* Use the same access permission for all the subpages */
+	l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage1 =
+		l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage0;
+	l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage2 =
+		l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage0;
+	l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage3 =
+		l2_page_table->entries[l2_index].l2_page_4k.acc_perms_subpage0;
+#else
 	l2_page_table->entries[l2_index].l2_page_4k.acc_perms10 =
 		((perms_attrs.acc_perms & 0x1) << 1) | 0x1;
 	l2_page_table->entries[l2_index].l2_page_4k.tex = perms_attrs.tex;
@@ -696,6 +748,7 @@ static bool arm_mmu_l2_map_page(uint32_t va, uint32_t pa,
 		((perms_attrs.acc_perms >> 1) & 0x1);
 	l2_page_table->entries[l2_index].l2_page_4k.shared = perms_attrs.shared;
 	l2_page_table->entries[l2_index].l2_page_4k.not_global = perms_attrs.not_global;
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 	l2_page_table->entries[l2_index].l2_page_4k.pa_base =
 		((pa >> ARM_MMU_PTE_L2_SMALL_PAGE_ADDR_SHIFT) &
 		ARM_MMU_PTE_L2_SMALL_PAGE_ADDR_MASK);
@@ -905,12 +958,19 @@ int z_arm_mmu_init(bool is_primary_core)
 		arm_mmu_setup_ptables();
 	}
 
+#if defined(CONFIG_ARM_AARCH32_MMU_VMSA_V5)
+	/*
+	 * ARMv5 support a single translation table base address register.
+	 * TTBR1 and TTBCR were introduced in ARMv6.
+	 */
+#else
 	/* Clear TTBR1 */
 	__asm__ volatile("mcr p15, 0, %0, c2, c0, 1" : : "r"(reg_val));
 
 	/* Write TTBCR: EAE, security not yet relevant, N[2:0] = 0 */
 	__asm__ volatile("mcr p15, 0, %0, c2, c0, 2"
 			     : : "r"(reg_val));
+#endif /* CONFIG_ARM_AARCH32_MMU_VMSA_V5 */
 
 	/* Write TTBR0 */
 	reg_val = ((uint32_t)&l1_page_table.entries[0] & ~0x3FFF);
@@ -943,7 +1003,15 @@ int z_arm_mmu_init(bool is_primary_core)
 		reg_val |= ARM_MMU_TTBR_IRGN1_BIT_MP_EXT_ONLY;
 	}
 
+#ifdef CONFIG_ARM_AARCH32_MMU_VMSA_V5
+	/*
+	 * ARMv5 support a single Translation Table Base Register, TTBR,
+	 * where bits [13:0] are SBZ.
+	 */
+	__set_TTBR(reg_val & ~0x3FFF);
+#else
 	__set_TTBR0(reg_val);
+#endif
 
 	/* Write DACR -> all domains to client = 01b. */
 	reg_val = ARM_MMU_DACR_ALL_DOMAINS_CLIENT;
