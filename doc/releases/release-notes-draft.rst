@@ -142,6 +142,11 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* Multimedia
+
+  * Heimann HTPA 120x84 and 160x120 thermal array sensors can provide raw frames
+    containing pixel data and electrical offsets for image processing.
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
