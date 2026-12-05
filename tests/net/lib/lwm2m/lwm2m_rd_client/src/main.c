@@ -304,6 +304,62 @@ ZTEST(lwm2m_rd_client, test_start_registration_fail)
 		     NULL);
 }
 
+static void test_registration_invalid_location(const char *segment, uint16_t len)
+{
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	stub_set_location_path(segment, len);
+	coap_find_options_fake.custom_fake = coap_find_options_location_path;
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	test_prepare_pending_message_cb(&message_reply_cb_default);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_FAILURE),
+		     NULL);
+	zassert_true(!lwm2m_rd_client_is_registred(&ctx), NULL);
+}
+
+ZTEST(lwm2m_rd_client, test_registration_location_path_dot)
+{
+	test_registration_invalid_location(".", 1U);
+}
+
+ZTEST(lwm2m_rd_client, test_registration_location_path_dot_dot)
+{
+	test_registration_invalid_location("..", 2U);
+}
+
+ZTEST(lwm2m_rd_client, test_registration_location_path_dot_nul)
+{
+	test_registration_invalid_location(".\0abc", 5U);
+}
+
+ZTEST(lwm2m_rd_client, test_registration_location_path_empty)
+{
+	test_registration_invalid_location("", 0U);
+}
+
+ZTEST(lwm2m_rd_client, test_registration_location_path_three_dots)
+{
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	stub_set_location_path("...", 3U);
+	coap_find_options_fake.custom_fake = coap_find_options_location_path;
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	test_prepare_pending_message_cb(&message_reply_cb_default);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
+	zassert_true(lwm2m_rd_client_is_registred(&ctx), NULL);
+}
+
 ZTEST(lwm2m_rd_client, test_start_registration_update)
 {
 	(void)memset(&ctx, 0x0, sizeof(ctx));
