@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  message_bus.zbus.cpp:
+    tags:
+      - zbus
+      - cpp
+    integration_platforms:
+      - qemu_cortex_m3
