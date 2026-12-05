@@ -108,7 +108,8 @@ static int32_t dma_silabs_desc_offset(uint16_t addr_adj, uint32_t bytes)
 
 static void dma_silabs_block_to_descriptor(struct dma_config *config,
 					   struct dma_block_config *block,
-					   sl_hal_ldma_descriptor_t *desc, int *offset)
+					   sl_hal_ldma_descriptor_t *desc, int *offset,
+					   bool done_ifs)
 {
 	int src_size = config->source_data_size;
 	int loc_offset = *offset;
@@ -128,6 +129,7 @@ static void dma_silabs_block_to_descriptor(struct dma_config *config,
 	} else {
 		desc->xfer.xfer_count = xfer_count - 1;
 		*offset = 0;
+		desc->xfer.done_ifs = done_ifs;
 	}
 
 	/* Warning : High LDMA block size (high burst) means a large transfer
@@ -135,11 +137,6 @@ static void dma_silabs_block_to_descriptor(struct dma_config *config,
 	 */
 	desc->xfer.block_size = dma_silabs_get_blocksize(config->source_burst_length,
 							 config->dest_burst_length, src_size);
-
-	/* if complete_callbacks_enabled, callback is called at then end of each descriptor
-	 * in the list (block for zephyr)
-	 */
-	desc->xfer.done_ifs = config->complete_callback_en;
 
 	if (config->channel_direction == PERIPHERAL_TO_MEMORY ||
 	    config->channel_direction == MEMORY_TO_PERIPHERAL) {
@@ -305,7 +302,8 @@ static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma
 			goto err;
 		}
 
-		dma_silabs_block_to_descriptor(config, block, desc, &offset);
+		dma_silabs_block_to_descriptor(config, block, desc, &offset,
+					       config->complete_callback_en != 0U);
 
 		if (!prev_desc) {
 			chan_conf->desc = desc;
@@ -351,9 +349,8 @@ static void dma_silabs_start_channel(LDMA_TypeDef *ldma, uint32_t channel,
 static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
 {
 	const struct dma_silabs_config *config = dev->config;
-	const struct dma_silabs_data *data = dev->data;
+	struct dma_silabs_data *data = dev->data;
 	struct dma_silabs_channel *chan;
-	int status;
 	uint32_t pending, chnum, error_mask, error_chnum;
 
 	pending = sl_hal_ldma_get_enabled_pending_interrupts(config->ldma);
@@ -364,7 +361,6 @@ static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
 
 	for (chnum = 0; chnum < data->dma_ctx.dma_channels; chnum++) {
 		chan = &data->dma_chan_table[chnum];
-		status = DMA_STATUS_COMPLETE;
 #if !defined(LDMA_IF_ERROR)
 		error_mask = BIT(_LDMA_IF_ERROR0_SHIFT + chnum);
 		error_chnum = chnum;
@@ -377,29 +373,52 @@ static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
 			}
 			atomic_clear(&chan->busy);
 		} else if (pending & BIT(chnum)) {
-			sl_hal_ldma_clear_interrupts(config->ldma, BIT(chnum));
+			k_spinlock_key_t key;
+			bool report = false;
+			bool done = false;
 
-			/* Is it only an interrupt for the end of a descriptor and not a complete
-			 * transfer.
+			/* A start(), stop() or append() from a higher priority interrupt must not
+			 * come between the read of `done` and the update of `chan->busy`.
 			 */
-			if (chan->complete_callback_en) {
-				status = DMA_STATUS_BLOCK;
+			key = k_spin_lock(&data->lock);
+
+			/* A stop() from a higher priority interrupt can have ended the transfer */
+			if ((sl_hal_ldma_get_enabled_pending_interrupts(config->ldma) &
+			     BIT(chnum)) != 0U) {
+				sl_hal_ldma_clear_interrupts(config->ldma, BIT(chnum));
+				done = sl_hal_ldma_transfer_is_done(config->ldma, chnum);
+
+				/* The transfer is done but a new descriptor was appended, restart
+				 * the channel.
+				 */
+				if (done && (config->ldma->CH[chnum].LINK &
+					     _LDMA_CH_LINK_LINK_MASK) != 0U) {
+					dma_silabs_start_channel(config->ldma, chnum, chan,
+								 chan->desc);
+					done = false;
+				}
+
+				if (done) {
+					report = atomic_clear(&chan->busy) != 0;
+				} else {
+					report = true;
+				}
+			}
+
+			k_spin_unlock(&data->lock, key);
+
+			if (!report || chan->cb == NULL) {
+				continue;
+			}
+			/* Only one callback is emitted no matter how many blocks were completed:
+			 * the complete callback if the transfer ended, else the block callback.
+			 */
+			if (done) {
+				chan->cb(dev, chan->user_data, chnum, DMA_STATUS_COMPLETE);
+			} else if (chan->complete_callback_en != 0U) {
+				chan->cb(dev, chan->user_data, chnum, DMA_STATUS_BLOCK);
 			} else {
-				atomic_clear(&chan->busy);
-			}
-
-			/*
-			 * In the case that the transfer is done but we have append a new
-			 * descriptor, we need to manually load the next descriptor
-			 */
-			if (sl_hal_ldma_transfer_is_done(config->ldma, chnum) &&
-			    config->ldma->CH[chnum].LINK & _LDMA_CH_LINK_LINK_MASK) {
-				config->ldma->CHDONE_CLR = BIT(chnum);
-				config->ldma->LINKLOAD = BIT(chnum);
-			}
-
-			if (chan->cb) {
-				chan->cb(dev, chan->user_data, chnum, status);
+				/* No callback configured */
 			}
 		}
 	}
@@ -706,7 +725,8 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 		return -EINVAL;
 	}
 
-	dma_silabs_block_to_descriptor(config, block_config, desc, &offset);
+	dma_silabs_block_to_descriptor(config, block_config, desc, &offset,
+				       chan_conf->complete_callback_en != 0U);
 
 	K_SPINLOCK(&data->lock) {
 		atomic_set(&chan_conf->busy, 1);
