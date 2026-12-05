@@ -1414,6 +1414,12 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
  *
  * Currently checks for:
  * - OSCORE option (9) when CONFIG_COAP_OSCORE is not enabled
+ * - In a request, a critical option defined by @rfc{7252}, @rfc{7959} or
+ *   @rfc{8613} with a value length outside its defined range, which
+ *   @rfc{7252,section-5.4.3} requires to be treated like an unrecognized option
+ * - A critical option defined by those RFCs that is not repeatable and occurs
+ *   more than once, which @rfc{7252,section-5.4.5} requires to be treated
+ *   like an unrecognized option
  *
  * @param cpkt Parsed CoAP packet to check
  * @param opt Pointer to store the option number of the first unsupported critical option found
@@ -1421,6 +1427,7 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
  * @retval 0 No unsupported critical options found
  * @retval -ENOTSUP Unsupported critical option found, option number stored in *opt
  * @retval -EINVAL Invalid input parameters
+ * @retval -EINVAL Malformed option in the packet
  */
 int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint16_t *opt);
 
