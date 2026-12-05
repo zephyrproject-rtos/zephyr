@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config OTP_NXP_RT5XX_OCOTP
+	bool "NXP RT5xx OCOTP driver"
+	default y
+	depends on DT_HAS_NXP_RT5XX_OCOTP_ENABLED
+	help
+	  Enable read-only access to the NXP RT5xx OCOTP shadow fuse array.
