@@ -2358,6 +2358,31 @@ static void address_start_timer(struct net_if_addr *ifaddr, uint32_t vlifetime)
 	net_timeout_set(&ifaddr->lifetime, vlifetime, k_uptime_get_32());
 	net_work_reschedule(&address_lifetime_timer, K_NO_WAIT);
 }
+
+void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr)
+{
+	struct net_if *iface;
+
+	/* Lock order: interface lock, then the global lock. */
+	iface = ipv6_ifaddr_iface_lock(ifaddr);
+	if (iface == NULL) {
+		return;
+	}
+
+	k_mutex_lock(&global_lock, K_FOREVER);
+
+	NET_DBG("Lifetime of %s is infinite", net_sprint_ipv6_addr(&ifaddr->address.in6_addr));
+
+	/* The timer of the previous lifetime would expire the address */
+	(void)sys_slist_find_and_remove(&active_address_lifetime_timers, &ifaddr->lifetime.node);
+	net_timeout_set(&ifaddr->lifetime, 0, 0);
+
+	ifaddr->is_infinite = true;
+
+	k_mutex_unlock(&global_lock);
+
+	net_if_unlock(iface);
+}
 #else /* CONFIG_NET_NATIVE_IPV6 */
 #define address_start_timer(...)
 #define net_if_ipv6_start_dad(...)
@@ -3229,24 +3254,16 @@ static void remove_prefix_addresses(struct net_if *iface,
 
 static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 {
-	struct net_if_ipv6 *ipv6;
-
 	net_if_lock(ifprefix->iface);
 
 	NET_DBG("Prefix %s/%d expired",
 		net_sprint_ipv6_addr(&ifprefix->prefix),
 		ifprefix->len);
 
-	ifprefix->is_used = false;
-
-	if (net_if_config_ipv6_get(ifprefix->iface, &ipv6) < 0) {
-		goto out;
-	}
-
-	/* Remove also all auto addresses if the they have the same prefix.
+	/* The addresses with this prefix are left alone, they have a valid
+	 * lifetime of their own, RFC 4861 ch 6.3.5 and RFC 4862 ch 5.5.3.
 	 */
-	remove_prefix_addresses(ifprefix->iface, ipv6, &ifprefix->prefix,
-				ifprefix->len);
+	ifprefix->is_used = false;
 
 	if (IS_ENABLED(CONFIG_NET_MGMT_EVENT_INFO)) {
 		struct net_event_ipv6_prefix info;
@@ -3263,7 +3280,6 @@ static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 		net_mgmt_event_notify(NET_EVENT_IPV6_PREFIX_DEL, ifprefix->iface);
 	}
 
-out:
 	net_if_unlock(ifprefix->iface);
 }
 
@@ -3281,6 +3297,12 @@ static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
 	net_timeout_set(&ifprefix->lifetime, 0, 0);
 
 	k_mutex_unlock(&global_lock);
+}
+
+void net_if_ipv6_prefix_timeout(struct net_if_ipv6_prefix *ifprefix)
+{
+	prefix_timer_remove(ifprefix);
+	prefix_lifetime_expired(ifprefix);
 }
 
 static void prefix_lifetime_timeout(struct k_work *work)
@@ -3582,7 +3604,7 @@ struct net_if_ipv6_prefix *net_if_ipv6_prefix_lookup(struct net_if *iface,
 	}
 
 	ARRAY_FOR_EACH(ipv6->prefix, i) {
-		if (!ipv6->prefix[i].is_used) {
+		if (!ipv6->prefix[i].is_used || ipv6->prefix[i].len != len) {
 			continue;
 		}
 

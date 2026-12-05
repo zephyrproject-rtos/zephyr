@@ -403,6 +403,14 @@ struct sock_obj {
 };
 #endif /* CONFIG_NET_SOCKETS_OBJ_CORE */
 
+#if defined(CONFIG_NET_NATIVE_IPV6)
+/* Make the lifetime of an IPv6 address infinite and stop its lifetime timer. */
+void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr);
+
+/* Time out an IPv6 prefix, the addresses with the prefix are left alone. */
+void net_if_ipv6_prefix_timeout(struct net_if_ipv6_prefix *ifprefix);
+#endif
+
 #if defined(CONFIG_NET_IPV6_PE)
 /* This is needed by ipv6_pe.c when privacy extension support is enabled */
 void net_if_ipv6_start_dad(struct net_if *iface,
