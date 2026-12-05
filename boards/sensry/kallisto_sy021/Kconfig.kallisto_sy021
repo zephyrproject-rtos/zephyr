@@ -1,0 +1,5 @@
+# Copyright (c) 2026 sensry.io
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_KALLISTO_SY021
+	select SOC_NRF52840_QIAA if BOARD_KALLISTO_SY021_NRF52840
