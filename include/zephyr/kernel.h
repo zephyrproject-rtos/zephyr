@@ -3745,7 +3745,7 @@ __syscall int k_stack_pop(struct k_stack *stack, stack_data_t *data,
  */
 #define K_STACK_DEFINE(name, stack_num_entries)                \
 	stack_data_t __noinit                                  \
-		_k_stack_buf_##name[stack_num_entries];        \
+		_k_stack_buf_##name[(stack_num_entries)];      \
 	STRUCT_SECTION_ITERABLE(k_stack, name) =               \
 		Z_STACK_INITIALIZER(name, _k_stack_buf_##name, \
 				    stack_num_entries)
