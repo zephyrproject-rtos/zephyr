@@ -480,6 +480,7 @@ microsoft	Microsoft Corporation
 microsys	MicroSys Electronics GmbH
 mikroe	MikroElektronika d.o.o.
 mikrotik	MikroTik
+minew	Shenzhen MinewSemi
 miniand	Miniand Tech
 minix	MINIX Technology Ltd.
 miramems	MiraMEMS Sensing Technology Co., Ltd.

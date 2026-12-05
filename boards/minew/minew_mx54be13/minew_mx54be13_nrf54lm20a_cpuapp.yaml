@@ -1,0 +1,16 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: minew_mx54be13/nrf54lm20a/cpuapp
+name: Minew MX54BE13-nRF54LM20A-Application
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+sysbuild: true
+ram: 511
+flash: 968
+supported:
+  - gpio
+  - usbd
+  - usbh

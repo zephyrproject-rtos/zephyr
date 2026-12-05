@@ -1,0 +1,6 @@
+board:
+  name: minew_mx54be13
+  full_name: Minew MX54BE13
+  vendor: minew
+  socs:
+  - name: nrf54lm20a
