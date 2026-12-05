@@ -2708,6 +2708,29 @@ Documentation Infrastructure:
   labels:
     - "area: PM CPU ops"
 
+"Drivers: PMBus":
+  status: maintained
+  maintainers:
+    - ssekar15
+    - parthitce
+  files:
+    - doc/hardware/peripherals/pmbus.rst
+    - drivers/pmbus/
+    - drivers/sensor/pmbus/
+    - dts/bindings/pmbus/
+    - dts/bindings/sensor/zephyr,pmbus-sensor.yaml
+    - include/zephyr/drivers/pmbus.h
+    - include/zephyr/drivers/pmbus/
+    - samples/sensor/pmbus/
+    - tests/drivers/pmbus/
+    - tests/drivers/sensor/pmbus/
+  labels:
+    - "area: PMBus"
+  tests:
+    - drivers.pmbus
+    - drivers.sensor.pmbus
+    - sample.sensor.pmbus
+
 "Drivers: PS2":
   status: odd fixes
   files:
