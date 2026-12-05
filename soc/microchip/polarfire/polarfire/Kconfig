@@ -18,5 +18,5 @@ config SOC_POLARFIRE
 
 config MPFS_HAL
 	depends on SOC_POLARFIRE
-	bool "Microchip Polarfire SOC hardware abstracton layer"
+	bool "Microchip Polarfire SOC hardware abstraction layer"
 	select HAS_MPFS_HAL
