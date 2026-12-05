@@ -1,0 +1,19 @@
+/*
+ * Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Binds midi0 to LPUART2 (PTA8 RX / PTA9 TX on Arduino header D0/D1) at
+ * 31250 baud. Board console remains on LPUART5 (115200 baud).
+ */
+&lpuart_2 {
+	current-speed = <31250>;
+	status = "okay";
+
+	midi0: midi {
+		compatible = "zephyr,midi-uart";
+		ump-group = <0>;
+		status = "okay";
+	};
+};
