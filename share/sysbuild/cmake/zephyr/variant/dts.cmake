@@ -59,6 +59,7 @@ function(variant_dts_configuration_files)
 endfunction()
 
 macro(dts_init)
+  dts_tools()
   variant_dts_configuration_files()
   dts_edt_pickle()
   dts_gen_defines()
