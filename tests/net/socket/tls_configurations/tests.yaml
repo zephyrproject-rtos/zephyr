@@ -161,6 +161,7 @@ tests:
       - CONFIG_MBEDTLS_CIPHERSUITE_TLS1_3_AES_256_GCM_SHA384=y
       - CONFIG_MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED=y
       - CONFIG_PSA_WANT_ALG_SHA_256=y # for certificate verification
+      - CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT=2 # for the eviction check
       - CONFIG_SERVER_PORT=4015
     harness_config:
       pytest_args: ["--server-type", "1.3-ephemeral-tickets"]
