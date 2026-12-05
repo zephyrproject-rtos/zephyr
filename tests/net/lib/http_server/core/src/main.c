@@ -2061,6 +2061,9 @@ static void common_verify_http2_dynamic_post_request(const uint8_t *request,
 
 	expect_http2_settings_frame(&offset, false);
 	expect_http2_settings_frame(&offset, true);
+	/* The window comes back before the response. */
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
 
@@ -3598,6 +3601,8 @@ static void common_verify_http2_dynamic_post_settings(const uint8_t *request, si
 	expect_http2_settings_frame(&offset, false);
 	expect_http2_settings_frame(&offset, true);
 	expect_http2_settings_frame(&offset, true);
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
 	zassert_true(dynamic_complete, "Callback not called with transaction complete status");
@@ -3756,6 +3761,8 @@ ZTEST(server_function_tests, test_http1_upgrade_settings_initial_window)
 	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
 
 	expect_http2_settings_frame(&offset, true);
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
 
@@ -3984,7 +3991,9 @@ ZTEST(server_function_tests, test_http2_post_data_padding_only)
 
 	expect_http2_settings_frame(&offset, false);
 	expect_http2_settings_frame(&offset, true);
-	/* The empty chunk is acknowledged with WINDOW_UPDATEs. */
+	/* The padding-only frame and the padded one are both acknowledged. */
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
 	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
@@ -4021,6 +4030,9 @@ ZTEST(server_function_tests, test_http2_post_data_empty)
 
 	expect_http2_settings_frame(&offset, false);
 	expect_http2_settings_frame(&offset, true);
+	/* Only the padded DATA frame is acknowledged. */
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
 
@@ -4686,9 +4698,11 @@ ZTEST(server_function_tests, test_http2_header_concurrent)
 	/* Wait for response on both resources before checking captured headers */
 	expect_http2_settings_frame(&offset, false);
 	expect_http2_settings_frame(&offset, true);
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
-	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_1);
+	expect_http2_window_update_frame(&offset, TEST_STREAM_ID_2);
 	expect_http2_window_update_frame(&offset, 0);
 	expect_http2_headers_frame(&offset, TEST_STREAM_ID_2,
 				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
@@ -4760,10 +4774,13 @@ static size_t test_http1_dynamic_response_headers_default(const char *expected_r
 	return test_http1_dynamic_response_headers(request, expected_response);
 }
 
+/* With body, the request has DATA, for which the window comes back before the
+ * response.
+ */
 static void test_http2_dynamic_response_headers(const uint8_t *request, size_t request_len,
 						const struct http_header *expected_headers,
-						size_t expected_headers_count, bool end_stream,
-						size_t *offset)
+						size_t expected_headers_count, bool body,
+						bool end_stream, size_t *offset)
 {
 	int ret;
 	const uint8_t expected_flags = end_stream ? HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM
@@ -4774,6 +4791,10 @@ static void test_http2_dynamic_response_headers(const uint8_t *request, size_t r
 
 	expect_http2_settings_frame(offset, false);
 	expect_http2_settings_frame(offset, true);
+	if (body) {
+		expect_http2_window_update_frame(offset, TEST_STREAM_ID_1);
+		expect_http2_window_update_frame(offset, 0);
+	}
 	expect_http2_headers_frame(offset, TEST_STREAM_ID_1, expected_flags, expected_headers,
 				   expected_headers_count);
 }
@@ -4803,7 +4824,7 @@ static void test_http2_dynamic_response_headers_default(const struct http_header
 				  : sizeof(http2_get_response_headers_request);
 
 	test_http2_dynamic_response_headers(request, request_len, expected_headers,
-					    expected_headers_count, end_stream, offset);
+					    expected_headers_count, post, end_stream, offset);
 }
 
 static void test_http1_dynamic_response_header_none(bool post)
@@ -5322,7 +5343,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_no_body_response_header_422
 	dynamic_response_headers_variant = DYNAMIC_RESPONSE_HEADERS_VARIANT_422;
 
 	test_http2_dynamic_response_headers(request, sizeof(request), expected_headers,
-					    ARRAY_SIZE(expected_headers), true, &offset);
+					    ARRAY_SIZE(expected_headers), false, true, &offset);
 	zassert_true(dynamic_response_headers_complete, "Transaction not completed");
 }
 
@@ -5416,7 +5437,7 @@ ZTEST(server_function_tests, test_http2_dynamic_post_response_header_long)
 	dynamic_response_headers_variant = DYNAMIC_RESPONSE_HEADERS_VARIANT_BODY_LONG;
 
 	test_http2_dynamic_response_headers(request, req_offset, expected_headers,
-					    ARRAY_SIZE(expected_headers), true, &offset);
+					    ARRAY_SIZE(expected_headers), true, true, &offset);
 	zassert_mem_equal(dynamic_response_headers_buffer, long_payload, strlen(long_payload));
 }
 
