@@ -14,8 +14,10 @@
 #include "soc.h"
 
 /* System Level Control Registers (SLCR) */
-#define SLCR_UNLOCK     0x0008
-#define SLCR_UNLOCK_KEY 0xdf0d
+#define SLCR_UNLOCK                0x0008
+#define SLCR_UNLOCK_KEY            0xdf0d
+#define SLCR_PSS_RST_CTRL          0x0200
+#define SLCR_PSS_RST_CTRL_SOFT_RST BIT(0)
 #define AXI_GPIO_MMU_ENTRY(id)\
 	MMU_REGION_FLAT_ENTRY("axigpio",\
 			      DT_REG_ADDR(id),\
@@ -37,6 +39,12 @@ static const struct arm_mmu_region mmu_regions[] = {
 			      DT_REG_SIZE(DT_CHOSEN(zephyr_ocm)),
 			      MT_STRONGLY_ORDERED | MPERM_R | MPERM_W),
 	/* ARM Arch timer, GIC are covered by the MPCore mapping */
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(slcr))
+	MMU_REGION_FLAT_ENTRY("slcr",
+			      DT_REG_ADDR(DT_NODELABEL(slcr)),
+			      DT_REG_SIZE(DT_NODELABEL(slcr)),
+			      MT_DEVICE | MATTR_SHARED | MPERM_R | MPERM_W),
+#endif
 
 DT_FOREACH_STATUS_OKAY(xlnx_xps_gpio_1_00_a, AXI_GPIO_MMU_ENTRY)
 
@@ -91,3 +99,16 @@ void soc_reset_hook(void)
 	sys_write32(SLCR_UNLOCK_KEY, addr + SLCR_UNLOCK);
 #endif
 }
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(slcr))
+void sys_arch_reboot(int type)
+{
+	mm_reg_t addr = DT_REG_ADDR(DT_NODELABEL(slcr));
+
+	ARG_UNUSED(type);
+
+	/* The SLCR may have been locked again since soc_reset_hook() */
+	sys_write32(SLCR_UNLOCK_KEY, addr + SLCR_UNLOCK);
+	sys_write32(SLCR_PSS_RST_CTRL_SOFT_RST, addr + SLCR_PSS_RST_CTRL);
+}
+#endif
