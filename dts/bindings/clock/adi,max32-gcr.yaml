@@ -31,6 +31,18 @@ properties:
         based on system frequency input. Some MAX32xxx devices does not
         support this feature, check your device user guide before using it.
 
+  ipo-prescaler:
+    type: int
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+    description: |
+      IPO prescaler. Divides the internal primary oscillator (IPO) before it
+      is used as the system oscillator. Only supported on MAX32662, MAX32670,
+      MAX32672 and MAX32675.
+
 clock-cells:
   - offset
   - bit
