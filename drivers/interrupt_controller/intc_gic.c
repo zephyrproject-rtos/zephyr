@@ -97,6 +97,12 @@ void arm_gic_irq_disable(unsigned int irq)
 	int_off = irq % 32;
 
 	sys_write32((1 << int_off), (GICD_ICENABLERn + int_grp * 4));
+	/* The distributor is mapped as Device memory, so the write can be
+	 * buffered. Read the register back so that the line is disabled
+	 * when this function returns.
+	 */
+	(void)sys_read32(GICD_ICENABLERn + int_grp * 4);
+	barrier_dsync_fence_full();
 }
 
 bool arm_gic_irq_is_enabled(unsigned int irq)
@@ -161,14 +167,19 @@ void arm_gic_irq_set_priority(
 	if (int_grp != 0) {
 		static struct k_spinlock icfgr_lock;
 		k_spinlock_key_t key = k_spin_lock(&icfgr_lock);
-		uint32_t val = sys_read32(GICD_ICFGRn + int_grp);
+		uint32_t old = sys_read32(GICD_ICFGRn + int_grp);
+		uint32_t val = old & ~(GICD_ICFGR_MASK << int_off);
 
-		val &= ~(GICD_ICFGR_MASK << int_off);
 		if (flags & IRQ_TYPE_EDGE) {
 			val |= (GICD_ICFGR_TYPE << int_off);
 		}
 
-		sys_write32(val, GICD_ICFGRn + int_grp);
+		/* Skip the write when nothing changes: another core may do its own
+		 * read-modify-write of this word, which no local lock covers.
+		 */
+		if (val != old) {
+			sys_write32(val, GICD_ICFGRn + int_grp);
+		}
 		k_spin_unlock(&icfgr_lock, key);
 	}
 }
@@ -206,6 +217,18 @@ void arm_gic_eoi(unsigned int irq)
 
 	/* set to inactive */
 	sys_write32(irq, GICC_EOIR);
+
+	/*
+	 * Force the posted GICC_EOIR write to complete before the next
+	 * interrupt is acknowledged by reading back a CPU interface
+	 * register. On a posted-write interconnect the priority drop can
+	 * otherwise still be in flight when the handler returns, leaving the
+	 * next same- or lower-priority interrupt masked by the stale running
+	 * priority; that interrupt is then never delivered and shows up as a
+	 * lost or spurious interrupt. GICC_RPR is read-only and side-effect
+	 * free.
+	 */
+	(void)sys_read32(GICC_RPR);
 }
 
 void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff,
@@ -312,6 +335,10 @@ static void gic_dist_init(void)
 		sys_write32(0xffffffff, GICD_ICACTIVERn + i / 8);
 #endif
 		sys_write32(0xffffffff, GICD_ICENABLERn + i / 8);
+		/* Clear pending state left by the boot loader or a previous image:
+		 * it would be delivered as soon as a driver enables the line.
+		 */
+		sys_write32(0xffffffff, GICD_ICPENDRn + i / 8);
 	}
 
 	/*
@@ -334,6 +361,7 @@ static void gic_cpu_init(void)
 	sys_write32(0xffffffff, GICD_ICACTIVERn);
 #endif
 	sys_write32(0xffff0000, GICD_ICENABLERn);
+	sys_write32(0xffff0000, GICD_ICPENDRn); /* stale PPI pending state */
 	sys_write32(0x0000ffff, GICD_ISENABLERn);
 
 	/*
