@@ -46,6 +46,17 @@
 
 BUILD_ASSERT((ALIF_FLASH_END % 32U) == 0U, "MPU regions have a 32-byte granule");
 
+/*
+ * The OSPI register blocks sit in the External RAM range of the default memory map, which is
+ * Normal memory. They are covered by one Device region from OSPI0 to the end of OSPI1.
+ */
+#if DT_HAS_COMPAT_STATUS_OKAY(alif_ensemble_ospi)
+#define ALIF_OSPI_REGS_START DT_REG_ADDR_BY_NAME(DT_NODELABEL(ospi0), core)
+#define ALIF_OSPI_REGS_END                                                                         \
+	(DT_REG_ADDR_BY_NAME(DT_NODELABEL(ospi1), wrapper) +                                       \
+	 DT_REG_SIZE_BY_NAME(DT_NODELABEL(ospi1), wrapper))
+#endif
+
 static const struct arm_mpu_region mpu_regions[] = {
 	MPU_REGION_ENTRY("FLASH", CONFIG_FLASH_BASE_ADDRESS,
 			 REGION_FLASH_ATTR(CONFIG_FLASH_BASE_ADDRESS,
@@ -58,6 +69,12 @@ static const struct arm_mpu_region mpu_regions[] = {
 	((CONFIG_FLASH_BASE_ADDRESS + CONFIG_FLASH_SIZE * 1024U) < ALIF_DEVICE_END)
 	MPU_REGION_ENTRY("MRAM_DEVICE", ALIF_FLASH_END,
 			 REGION_DEVICE_ATTR(ALIF_FLASH_END, ALIF_DEVICE_END - ALIF_FLASH_END)),
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(alif_ensemble_ospi)
+	MPU_REGION_ENTRY("OSPI", ALIF_OSPI_REGS_START,
+			 REGION_DEVICE_ATTR(ALIF_OSPI_REGS_START,
+					    ALIF_OSPI_REGS_END - ALIF_OSPI_REGS_START)),
 #endif
 };
 
