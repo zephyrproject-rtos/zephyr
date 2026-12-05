@@ -162,8 +162,23 @@ written to non-volatile memory.
    :goals: build flash
 
 The build writes BL2 to ``tfa/stm32mp1/release/tf-a-stm32mp135f-dk.stm32`` and the FIP to
-``zephyr/fip.bin``. To boot from the microSD card (SW1 to 101), write BL2 to the GPT partitions
-``fsbl1`` and ``fsbl2``, and the FIP to the partition ``fip``.
+``zephyr/fip.bin``.
+
+To boot from the microSD card, enable
+:kconfig:option:`CONFIG_BOARD_STM32MP135F_DK_FLASH_SD_CARD` and ``west flash`` writes BL2 and the
+FIP to the card. It needs ST's programmer binaries, so fetch them once:
+
+.. code-block:: console
+
+   west blobs fetch hal_stm32
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: stm32mp135f_dk
+   :gen-args: -DCONFIG_BUILD_WITH_TFA=y -DCONFIG_BOARD_STM32MP135F_DK_FLASH_SD_CARD=y
+   :goals: build flash
+
+Then set SW1 to 101 and reset.
 
 Debugging
 =========

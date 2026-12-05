@@ -1,0 +1,6 @@
+#Opt	Id	Name	Type	IP	Offset	Binary
+-	0x01	fsbl-boot	Binary	none	0x0	@programmer_bl2@
+-	0x03	fip-boot	FIP	none	0x0	@programmer_fip@
+P	0x04	fsbl1	Binary	mmc0	0x00004400	@tfa_bl2@
+P	0x05	fsbl2	Binary	mmc0	0x00044400	@tfa_bl2@
+P	0x06	fip	FIP	mmc0	0x00104400	@tfa_fip@
