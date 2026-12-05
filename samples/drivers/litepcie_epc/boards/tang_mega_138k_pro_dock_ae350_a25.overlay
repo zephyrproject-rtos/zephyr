@@ -1,0 +1,30 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	/*
+	 * BAR0 is backed by RAM the endpoint writes over the LiteX bus: run from
+	 * the DDR, the DLM is neither large enough nor reachable from the fabric.
+	 */
+	chosen {
+		zephyr,sram = &dram;
+	};
+
+	pcie_epc: pcie-epc@e8003000 {
+		compatible = "litex,pcie-epc";
+		reg = <0xe8003000 0x4c>, <0xe9000000 0x200000>;
+		bar0-size = <0x100000>;
+		max-functions = <1>;
+	};
+};
+
+&dram {
+	reg = <0x00000000 DT_SIZE_M(256)>;
+	status = "okay";
+};
+
+&code_partition {
+	reg = <0x10000 0x9f0000>;
+};
