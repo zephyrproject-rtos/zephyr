@@ -1,0 +1,55 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_NXP_HAS_ROM_IMG_INSTALL
+	bool
+	help
+	  Selected by a SoC whose boot ROM installs a firmware update staged in
+	  slot 1 and whose SoC code implements nxp_rom_img_install.h.
+
+config SOC_NXP_ROM_IMG_INSTALL
+	bool "Install firmware updates from slot 1 with the boot ROM"
+	depends on SOC_NXP_HAS_ROM_IMG_INSTALL
+	depends on MCUBOOT_IMG_MANAGER
+	depends on !BOOTLOADER_MCUBOOT || MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_SCRATCH || \
+		MCUBOOT_BOOTLOADER_MODE_OVERWRITE_ONLY
+	depends on REBOOT
+	help
+	  Hand a firmware update staged in slot 1 to the boot ROM.
+
+	  The update is a container in the format of the boot ROM, an SB3.1
+	  container on MCX W71 and MCX W72, for example the radio core firmware.
+	  It is wrapped in an MCUboot image header with imgtool (--header-size,
+	  --pad-header and --non-bootable, no signing key needed: the ROM
+	  verifies the container signature). The application writes it to
+	  slot 1 and calls nxp_rom_img_install_arm(), see nxp_rom_img_install.h.
+	  The boot ROM installs the container at the next reset. The verdict of
+	  the ROM is logged at the next boot and slot 1 is cleared, so a
+	  container is offered to the ROM once.
+
+	  Without MCUboot, slot 0 has to start where the ROM boots the vector
+	  table, so the application has no boot_partition and slot0_partition
+	  at offset 0. Every upload must then be a container, the application
+	  included.
+
+	  With MCUboot, slot 1 also takes application images, which MCUboot
+	  installs. MCUboot does not swap an image marked non-bootable, so it
+	  keeps booting slot 0 while the ROM handles the container. A container
+	  is refused while slot 0 is not confirmed.
+
+config SOC_NXP_ROM_IMG_INSTALL_MCUMGR
+	bool "Install firmware updates uploaded with the MCUmgr image group"
+	default y
+	depends on SOC_NXP_ROM_IMG_INSTALL
+	depends on MCUMGR_GRP_IMG
+	select MCUMGR_MGMT_NOTIFICATION_HOOKS
+	select MCUMGR_GRP_IMG_STATUS_HOOKS
+	select MCUMGR_GRP_IMG_UPLOAD_CHECK_HOOK
+	imply MCUMGR_GRP_IMG_ALLOW_CONFIRM_NON_ACTIVE_SLOT
+	help
+	  Call nxp_rom_img_install_arm() when an MCUmgr client sends
+	  "image test" or "image confirm" for slot 1. The first chunk of each
+	  upload is checked with nxp_rom_img_install_check(), and a new upload
+	  drops a boot ROM request that has not run yet.

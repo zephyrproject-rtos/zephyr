@@ -148,6 +148,8 @@ Two images must be written to the board: one for the host (CM33 core0) and one f
 	JLinkExe -device MCXW727C_CORE1 -if SWD -speed 4000 -autoconnect 1
 	J-Link>loadbin <path to nbu blob file> 0x0
 
+.. include:: ../../common/mcxw7x-nbu-rom-update.rst.inc
+
 Troubleshooting
 ===============
 
