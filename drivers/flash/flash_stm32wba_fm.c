@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/init.h>
+#include <zephyr/cache.h>
 #include <zephyr/drivers/flash.h>
 
 #define DT_DRV_COMPAT st_stm32wba_flash_controller
@@ -18,6 +19,7 @@ LOG_MODULE_REGISTER(flash_stm32wba, CONFIG_FLASH_LOG_LEVEL);
 #include "flash_manager.h"
 #include "flash_driver.h"
 
+#include <stm32_ll_icache.h>
 #include <stm32_ll_utils.h>
 
 /* Let's wait for double the max erase time to be sure that the operation is
@@ -34,7 +36,9 @@ static const struct flash_parameters flash_stm32_parameters = {
 	.erase_value = 0xff,
 };
 
-K_SEM_DEFINE(flash_busy, 0, 1);
+K_SEM_DEFINE(flash_op_done, 0, 1);
+K_SEM_DEFINE(flash_mngr_available, 0, 1);
+static int flash_op_result;
 
 K_MUTEX_DEFINE(fm_mutex);
 
@@ -42,10 +46,31 @@ static void flash_callback(FM_FlashOp_Status_t status)
 {
 	LOG_DBG("%d", status);
 
-	k_sem_give(&flash_busy);
+	if (status == FM_OPERATION_COMPLETE) {
+		flash_op_result = 0;
+		k_sem_give(&flash_op_done);
+	} else if (status == FM_OPERATION_ERROR) {
+		flash_op_result = -EIO;
+		k_sem_give(&flash_op_done);
+	} else if (status == FM_OPERATION_AVAILABLE) {
+		k_sem_give(&flash_mngr_available);
+	}
 }
 
 struct FM_CallbackNode cb_ptr = {.Callback = flash_callback};
+
+static int flash_wait_for_manager(void)
+{
+	if (k_sem_take(&flash_mngr_available, K_MSEC(STM32_FLASH_TIMEOUT)) == 0) {
+		return 0;
+	}
+
+	if (!FM_CancelPendingRequest(&cb_ptr)) {
+		k_sem_take(&flash_mngr_available, K_FOREVER);
+	}
+
+	return -ETIMEDOUT;
+}
 
 void FM_ProcessRequest(void)
 {
@@ -54,9 +79,16 @@ void FM_ProcessRequest(void)
 
 void FM_BackgroundProcess_Entry(struct k_work *work)
 {
+	bool cache_enabled = LL_ICACHE_IsEnabled();
+
 	ARG_UNUSED(work);
 
+	/* WBA flash modifications must run with I-cache disabled. */
+	sys_cache_instr_disable();
 	FM_BackgroundProcess();
+	if (cache_enabled) {
+		sys_cache_instr_enable();
+	}
 }
 
 bool flash_stm32_valid_range(const struct device *dev, off_t offset, uint32_t len, bool write)
@@ -105,17 +137,29 @@ static int flash_stm32_erase(const struct device *dev, off_t offset, size_t len)
 	sect_num = len / FLASH_PAGE_SIZE;
 
 	flash_stm32_sem_take(dev);
+	k_sem_reset(&flash_op_done);
+	k_sem_reset(&flash_mngr_available);
 
 	LOG_DBG("Erase offset: %p, page: %ld, len: %zu, sect num: %d", (void *)offset,
 		offset / FLASH_PAGE_SIZE, len, sect_num);
 
-	rc = FM_Erase(offset / FLASH_PAGE_SIZE, sect_num, &cb_ptr);
-	if (rc == 0) {
-		k_sem_take(&flash_busy, K_FOREVER);
-	} else {
-		LOG_DBG("Erase operation rejected. err = %d", rc);
-	}
+	do {
+		rc = FM_Erase(offset / FLASH_PAGE_SIZE, sect_num, &cb_ptr);
+		if (rc == FM_BUSY) {
+			if (flash_wait_for_manager() != 0) {
+				rc = -ETIMEDOUT;
+				break;
+			}
+		}
+	} while (rc == FM_BUSY);
 
+	if (rc == 0) {
+		k_sem_take(&flash_op_done, K_FOREVER);
+		rc = flash_op_result;
+	} else if (rc != -ETIMEDOUT) {
+		LOG_DBG("Erase operation rejected. err = %d", rc);
+		rc = -EIO;
+	}
 	flash_stm32_sem_give(dev);
 
 	return rc;
@@ -135,17 +179,29 @@ static int flash_stm32_write(const struct device *dev, off_t offset, const void 
 	}
 
 	flash_stm32_sem_take(dev);
+	k_sem_reset(&flash_op_done);
+	k_sem_reset(&flash_mngr_available);
 
 	LOG_DBG("Write offset: %p, len: %zu", (void *)offset, len);
 
-	rc = FM_Write((uint32_t *)data, (uint32_t *)(FLASH_STM32_BASE_ADDRESS + offset),
-		      (int32_t)len / 4, &cb_ptr);
-	if (rc == 0) {
-		k_sem_take(&flash_busy, K_FOREVER);
-	} else {
-		LOG_DBG("Write operation rejected. err = %d", rc);
-	}
+	do {
+		rc = FM_Write((uint32_t *)data, (uint32_t *)(FLASH_STM32_BASE_ADDRESS + offset),
+			      (int32_t)len / 4, &cb_ptr);
+		if (rc == FM_BUSY) {
+			if (flash_wait_for_manager() != 0) {
+				rc = -ETIMEDOUT;
+				break;
+			}
+		}
+	} while (rc == FM_BUSY);
 
+	if (rc == 0) {
+		k_sem_take(&flash_op_done, K_FOREVER);
+		rc = flash_op_result;
+	} else if (rc != -ETIMEDOUT) {
+		LOG_DBG("Write operation rejected. err = %d", rc);
+		rc = -EIO;
+	}
 	flash_stm32_sem_give(dev);
 
 	return rc;
