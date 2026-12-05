@@ -102,6 +102,7 @@ DeviceMmioCheck.txt
 DevicetreeBindings.txt
 DevicetreeClasses.txt
 DevicetreeLinting.txt
+FirstStructMemberCheck.txt
 GitDiffCheck.txt
 Gitlint.txt
 ImageSize.txt
