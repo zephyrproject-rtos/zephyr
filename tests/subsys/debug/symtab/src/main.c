@@ -5,6 +5,8 @@
  */
 
 #include <zephyr/debug/symtab.h>
+#include <zephyr/internal/syscall_handler.h>
+#include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 
 const struct symtab_info *symtab;
@@ -78,6 +80,20 @@ ZTEST(test_symtab, test_unsized_alias)
 	symbol_name = symtab_find_symbol_name((uintptr_t)symtab_test_sized_func, NULL);
 	zassert_str_equal(symbol_name, "symtab_test_sized_func");
 }
+
+#ifdef CONFIG_USERSPACE
+K_SEM_DEFINE(symtab_test_sem, 0, 1);
+
+/*
+ * The kernel object table is hashed on object addresses taken from a link stage before the
+ * final one. The symbol table must not move the objects between that stage and the final image.
+ */
+ZTEST(test_symtab, test_kernel_object_address)
+{
+	zassert_not_null(k_object_find(&symtab_test_sem), "kernel object %p not found",
+			 &symtab_test_sem);
+}
+#endif /* CONFIG_USERSPACE */
 
 /**
  * This testsuite tests the following position in the symbol table
