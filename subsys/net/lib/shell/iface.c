@@ -906,7 +906,7 @@ static int cmd_net_link_speed(const struct shell *sh, size_t argc, char *argv[])
 	struct net_if *iface;
 	uint16_t speed = 0U;
 	uint16_t flags = 0U;
-	int ret;
+	int ret = 0;
 
 	if (argc < 3) {
 		PR_WARNING("Usage: net iface set_link <index> "

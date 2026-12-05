@@ -5358,7 +5358,7 @@ static int cmd_wifi_set_bss_max_idle_period(const struct shell *sh, size_t argc,
 static int wifi_bgscan_args_to_params(const struct shell *sh, size_t argc, char *argv[],
 				      struct wifi_bgscan_params *params)
 {
-	int err;
+	int err = 0;
 	int opt;
 	int opt_index = 0;
 	struct sys_getopt_state *state;
