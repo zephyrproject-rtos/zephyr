@@ -166,11 +166,14 @@ int siwx91x_scan(const struct device *dev,
 		.trigger_level_change = 0,
 #endif
 	};
+	struct wifi_scan_params default_scan_config = {};
 	struct siwx91x_dev *sidev = dev->data;
 	sl_wifi_ssid_t ssid = { };
 	int ret;
 
-	__ASSERT(z_scan_config, "z_scan_config cannot be NULL");
+	if (z_scan_config == NULL) {
+		z_scan_config = &default_scan_config;
+	}
 
 	if (FIELD_GET(SIWX91X_INTERFACE_MASK, interface) != SL_WIFI_CLIENT_INTERFACE) {
 		LOG_ERR("Interface not in STA mode");
