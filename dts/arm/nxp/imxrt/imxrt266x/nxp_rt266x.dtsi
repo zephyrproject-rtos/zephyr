@@ -25,11 +25,9 @@
  * sheet's "1.5M SRAM" is the die total across the subsystem memory controllers;
  * these 768 KB are what the CM85 map exposes as general-purpose.
  *
- * No zephyr,memory-attr here: MPU regions come only from the generic
- * arm_mpu_regions.c (FLASH_0/SRAM_0 from the chosen nodes). Adding memory-attr
- * would program them from devicetree as well, and on ARMv8-M two enabled regions
- * over the same address are UNPREDICTABLE and fault when the MPU is enabled. A
- * memory that is neither chosen node does need it -- see the board files.
+ * Leave MPU policy to the board's custom table or generic chosen-node table.
+ * Do not duplicate table-managed regions with zephyr,memory-attr: overlapping
+ * enabled ARMv8-M MPU regions are UNPREDICTABLE.
  */
 
 /*
@@ -55,22 +53,30 @@
  * addresses. The core-local TCMs are in the per-core file.
  */
 &memory {
-	sram0: memory@22000000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0x22000000 DT_SIZE_K(256)>;
-		zephyr,memory-region = "SRAM0";
-	};
+	sys_sram: sram@22000000 {
+		compatible = "mmio-sram";
+		reg = <0x22000000 DT_SIZE_K(768)>;
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
 
-	sram1: memory@22040000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0x22040000 DT_SIZE_K(256)>;
-		zephyr,memory-region = "SRAM1";
-	};
+		sram0: memory@22000000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x22000000 DT_SIZE_K(256)>;
+			zephyr,memory-region = "SRAM0";
+		};
 
-	sram2: memory@22080000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0x22080000 DT_SIZE_K(256)>;
-		zephyr,memory-region = "SRAM2";
+		sram1: memory@22040000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x22040000 DT_SIZE_K(256)>;
+			zephyr,memory-region = "SRAM1";
+		};
+
+		sram2: memory@22080000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x22080000 DT_SIZE_K(256)>;
+			zephyr,memory-region = "SRAM2";
+		};
 	};
 };
 
