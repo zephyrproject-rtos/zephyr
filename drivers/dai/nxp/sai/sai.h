@@ -11,7 +11,14 @@
 #include <zephyr/logging/log.h>
 #include <fsl_sai.h>
 
-LOG_MODULE_REGISTER(nxp_dai_sai);
+/*
+ * No LOG_MODULE_REGISTER() here. The static inline helpers below log, so the
+ * including translation unit has to set the module up first: sai.c registers
+ * it before including this header, and any other user must call
+ * LOG_MODULE_DECLARE() for the same module. Registering in the header would
+ * limit it to exactly one includer, since a second one would define the
+ * module's log_const data all over again.
+ */
 
 #ifdef CONFIG_SAI_HAS_MCLK_CONFIG_OPTION
 #define SAI_MCLK_MCR_MSEL_SHIFT 24
@@ -274,7 +281,13 @@ struct sai_data {
 struct sai_config {
 	uint32_t regmap_phys;
 	uint32_t regmap_size;
-	uint32_t irq;
+	/* Every interrupt line of the instance. Most SAIs have one line for
+	 * both directions; some have separate RX and TX lines. All are
+	 * connected to the same ISR, which checks both directions, and are
+	 * enabled and disabled together.
+	 */
+	const uint32_t *irqs;
+	uint8_t num_irqs;
 	struct sai_clock_data clk_data;
 	bool mclk_is_output;
 	/* if the tx/rx-fifo-watermark properties are not specified, it's going

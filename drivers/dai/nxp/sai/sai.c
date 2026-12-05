@@ -9,13 +9,31 @@
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device_runtime.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/logging/log.h>
+
+/* must precede sai.h, whose inline helpers log */
+LOG_MODULE_REGISTER(nxp_dai_sai, CONFIG_DAI_LOG_LEVEL);
 
 #include "sai.h"
 
 /* used for binding the driver */
 #define DT_DRV_COMPAT nxp_dai_sai
 
-#define SAI_TX_RX_HW_DISABLE_TIMEOUT 50
+/*
+ * How long to wait for the transmitter/receiver to actually go down.
+ *
+ * The hardware only clears its enable bit at the end of the frame it is
+ * in, so the wait has to cover a whole frame period. This was a flat
+ * 50 us, which is already less than three frames at 44.1 kHz (22.7 us
+ * each) and a fraction of one at the lower rates the hardware supports --
+ * 125 us at 8 kHz -- so a stop could time out simply because the frame
+ * had not finished.
+ *
+ * Allow four frames at the configured rate, with a floor for the fast
+ * rates and for the case where no rate has been configured yet.
+ */
+#define SAI_TX_RX_HW_DISABLE_TIMEOUT_US(rate)\
+	((rate) != 0U ? CLAMP((4U * 1000000U) / (rate), 100U, 20000U) : 20000U)
 
 /* TODO list:
  *
@@ -87,6 +105,26 @@ static int sai_mclk_config(const struct device *dev,
 }
 #endif /* CONFIG_SAI_HAS_MCLK_CONFIG_OPTION */
 
+/*
+ * Minimum gap between FIFO error reports, per direction.
+ *
+ * The error flag can be raised on every frame, so one stall becomes a
+ * flood: an RX ring left undrained for 9 ms produced 237 of these, which
+ * is 1.25 s of output on a 115200 console -- the log becomes a far bigger
+ * problem than the event it describes, and on a shared console it looks
+ * like the system has hung. 100 ms collapses a burst into a single line
+ * while still separating events a tenth of a second apart.
+ *
+ * The limit is kept per call site, so TX and RX are limited independently
+ * but every SAI instance shares each one. The count of what was held back
+ * prints as "Skipped N messages" just before the next report, so a burst
+ * that ends mid-interval goes unreported until the next error.
+ *
+ * With CONFIG_LOG_RATELIMIT=n these warnings follow
+ * CONFIG_LOG_RATELIMIT_FALLBACK, whose default drops them entirely.
+ */
+#define SAI_FIFO_ERROR_REPORT_MS 100U
+
 void sai_isr(const void *parameter)
 {
 	const struct device *dev;
@@ -97,14 +135,26 @@ void sai_isr(const void *parameter)
 
 	/* check for TX FIFO error */
 	if (SAI_TX_RX_STATUS_IS_SET(DAI_DIR_TX, data->regmap, kSAI_FIFOErrorFlag)) {
-		LOG_WRN("FIFO underrun detected");
+		LOG_WRN_RATELIMIT_RATE(SAI_FIFO_ERROR_REPORT_MS, "FIFO underrun detected");
 		SAI_TX_RX_STATUS_CLEAR(DAI_DIR_TX, data->regmap, kSAI_FIFOErrorFlag);
 	}
 
 	/* check for RX FIFO error */
 	if (SAI_TX_RX_STATUS_IS_SET(DAI_DIR_RX, data->regmap, kSAI_FIFOErrorFlag)) {
-		LOG_WRN("FIFO overrun detected");
+		LOG_WRN_RATELIMIT_RATE(SAI_FIFO_ERROR_REPORT_MS, "FIFO overrun detected");
 		SAI_TX_RX_STATUS_CLEAR(DAI_DIR_RX, data->regmap, kSAI_FIFOErrorFlag);
+	}
+}
+
+/* enable or disable every interrupt line of the instance */
+static void sai_irqs_enable(const struct sai_config *cfg, bool enable)
+{
+	for (uint8_t i = 0; i < cfg->num_irqs; i++) {
+		if (enable) {
+			irq_enable(cfg->irqs[i]);
+		} else {
+			irq_disable(cfg->irqs[i]);
+		}
 	}
 }
 
@@ -477,7 +527,8 @@ static bool sai_dir_disable(struct sai_data *data, enum dai_dir dir)
 	 * or not.
 	 */
 	return WAIT_FOR(!SAI_TX_RX_IS_HW_ENABLED(dir, data->regmap),
-			SAI_TX_RX_HW_DISABLE_TIMEOUT, k_busy_wait(1));
+			SAI_TX_RX_HW_DISABLE_TIMEOUT_US(data->cfg.rate),
+			k_busy_wait(1));
 }
 
 static int sai_tx_rx_disable(struct sai_data *data,
@@ -563,7 +614,21 @@ static int sai_trigger_pause(const struct device *dev,
 
 	ret = sai_tx_rx_disable(data, cfg, dir);
 	if (ret < 0) {
-		return ret;
+		/*
+		 * As in sai_trigger_stop(): the disable has already been
+		 * requested and only the wait for the hardware to follow
+		 * timed out, so finish the teardown rather than returning
+		 * with the direction still marked enabled and its data line
+		 * still unmasked while the state claims PAUSED. A resume
+		 * would otherwise re-enable a direction that was never taken
+		 * down.
+		 *
+		 * PAUSED is kept, unlike the stop path. It still permits both
+		 * RUNNING and STOPPING, so there is no dead end to recover
+		 * from, and forcing another state would discard the pause the
+		 * caller asked for.
+		 */
+		LOG_ERR("timed out disabling dir %d while pausing", dir);
 	}
 
 	/* disable TX/RX data line */
@@ -572,7 +637,7 @@ static int sai_trigger_pause(const struct device *dev,
 	/* update the software state of TX/RX */
 	sai_tx_rx_sw_enable_disable(dir, data, false);
 
-	return 0;
+	return ret;
 }
 
 static int sai_trigger_stop(const struct device *dev,
@@ -580,8 +645,8 @@ static int sai_trigger_stop(const struct device *dev,
 {
 	struct sai_data *data;
 	const struct sai_config *cfg;
-	int ret;
-	uint32_t old_state;
+	int ret, pm_ret;
+	uint32_t old_state, other_state;
 
 	data = dev->data;
 	cfg = dev->config;
@@ -612,7 +677,25 @@ static int sai_trigger_stop(const struct device *dev,
 
 	ret = sai_tx_rx_disable(data, cfg, dir);
 	if (ret < 0) {
-		return ret;
+		/*
+		 * The disable has already been requested -- sai_dir_disable()
+		 * writes the register and only the wait for the hardware to
+		 * follow timed out -- so finish the teardown rather than
+		 * bailing out half done.
+		 *
+		 * Returning here left the direction in STOPPING with its FIFO
+		 * error interrupt still enabled. There is no transition out of
+		 * STOPPING except a completed stop, so every later stop was
+		 * refused with -EPERM and the direction could never be
+		 * recovered; meanwhile a receiver still clocking raised a FIFO
+		 * error every frame, indefinitely. One timeout thus turned a
+		 * running stream into a dead one that could not be restarted.
+		 *
+		 * Force the direction to READY so a caller can retry, and
+		 * still report the failure.
+		 */
+		LOG_ERR("timed out disabling dir %d, forcing it to READY", dir);
+		sai_update_state(dir, data, DAI_STATE_READY);
 	}
 
 	/* update the software state of TX/RX */
@@ -629,9 +712,21 @@ out_dmareq_disable:
 	SAI_TX_RX_ENABLE_DISABLE_IRQ(dir, data->regmap,
 				     kSAI_FIFOErrorInterruptEnable, false);
 
-	irq_disable(cfg->irq);
+	/* TX and RX share the interrupt, so only turn it off once the other
+	 * direction is neither running nor paused.
+	 */
+	other_state = sai_get_state(dir == DAI_DIR_TX ? DAI_DIR_RX : DAI_DIR_TX, data);
+	if (other_state != DAI_STATE_RUNNING && other_state != DAI_STATE_PAUSED) {
+		sai_irqs_enable(cfg, false);
+	}
 
-	return pm_device_runtime_put(dev);
+	/*
+	 * The teardown above has to happen on the failure path too, so a
+	 * disable timeout is only reported once it is complete.
+	 */
+	pm_ret = pm_device_runtime_put(dev);
+
+	return ret < 0 ? ret : pm_ret;
 }
 
 /* notes:
@@ -740,8 +835,6 @@ static int sai_trigger_start(const struct device *dev,
 
 	sai_tx_rx_sw_reset(data, cfg, dir);
 
-	irq_enable(cfg->irq);
-
 	/* enable error interrupt */
 	SAI_TX_RX_ENABLE_DISABLE_IRQ(dir, data->regmap,
 				     kSAI_FIFOErrorInterruptEnable, true);
@@ -757,6 +850,11 @@ static int sai_trigger_start(const struct device *dev,
 	SAI_TX_RX_DMA_ENABLE_DISABLE(dir, data->regmap, true);
 
 out_enable_dline:
+	/* the other direction's STOP may have turned the shared interrupt off
+	 * while this one was paused, so a resume needs it as much as a start
+	 */
+	sai_irqs_enable(cfg, true);
+
 	/* enable TX/RX data line. This translates to TX_DLINE0/RX_DLINE0
 	 * being enabled.
 	 *
@@ -926,6 +1024,15 @@ static int sai_init(const struct device *dev)
 	return pm_device_runtime_enable(dev);
 }
 
+/* Connect every interrupt line, not only the first: an SAI with separate RX
+ * and TX lines otherwise never sees the other direction's FIFO errors.
+ */
+#define SAI_IRQ_CONNECT(idx, inst)						\
+	IRQ_CONNECT(DT_INST_IRQN_BY_IDX(inst, idx), 0, sai_isr,		\
+		    DEVICE_DT_INST_GET(inst), 0)
+
+#define SAI_IRQN(idx, inst) DT_INST_IRQN_BY_IDX(inst, idx)
+
 #define SAI_INIT(inst)								\
 										\
 PINCTRL_DT_INST_DEFINE(inst);							\
@@ -964,17 +1071,18 @@ static const struct dai_properties sai_rx_props_##inst = {			\
 										\
 void irq_config_##inst(void)							\
 {										\
-	IRQ_CONNECT(DT_INST_IRQN(inst),						\
-		    0,								\
-		    sai_isr,							\
-		    DEVICE_DT_INST_GET(inst),					\
-		    0);								\
+	LISTIFY(DT_INST_NUM_IRQS(inst), SAI_IRQ_CONNECT, (;), inst);		\
 }										\
+										\
+static const uint32_t sai_irqs_##inst[] = {					\
+	LISTIFY(DT_INST_NUM_IRQS(inst), SAI_IRQN, (,), inst)			\
+};										\
 										\
 static struct sai_config sai_config_##inst = {					\
 	.regmap_phys = DT_INST_REG_ADDR(inst),					\
 	.regmap_size = DT_INST_REG_SIZE(inst),					\
-	.irq = DT_INST_IRQN(inst),						\
+	.irqs = sai_irqs_##inst,						\
+	.num_irqs = ARRAY_SIZE(sai_irqs_##inst),				\
 	.clk_data = SAI_CLOCK_DATA_DECLARE(inst),				\
 	.rx_fifo_watermark = SAI_RX_FIFO_WATERMARK(inst),			\
 	.tx_fifo_watermark = SAI_TX_FIFO_WATERMARK(inst),			\
