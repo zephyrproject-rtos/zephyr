@@ -99,9 +99,11 @@ static int infineon_s28hx512t_pre_init(const struct device *dev)
 	/* default mode is 3 byte addressing mode in 1S-1S-1S */
 	dev_data->cmd_info.uses_4byte_addr = false;
 
-	rc = infineon_s28hx512t_disable_hybrid_sector(dev);
-	if (rc < 0) {
-		return rc;
+	if (!DT_ANY_COMPAT_HAS_BOOL_STATUS_OKAY(infineon_s28hx512t, infineon_keep_hybrid_sectors)) {
+		rc = infineon_s28hx512t_disable_hybrid_sector(dev);
+		if (rc < 0) {
+			return rc;
+		}
 	}
 
 	/* 256k sector erase type */

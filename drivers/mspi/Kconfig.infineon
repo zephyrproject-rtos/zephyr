@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+config MSPI_INFINEON_SMIF
+	bool "Infineon SMIF controller driver"
+	default y
+	depends on DT_HAS_INFINEON_SMIF_V4_ENABLED
+	select PINCTRL
+	imply MSPI_MEMMAP
+	help
+	  Enable the MSPI driver for the Infineon serial memory interface
+	  (SMIF) v4.
