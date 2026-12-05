@@ -372,6 +372,9 @@ Other notable changes
     to a pulse density modulated stream. :dtcompatible:`espressif,esp32-i2s` supports it for
     transmit on I2S0 of the SoCs with a PCM to PDM converter, except the ESP32.
 
+  * The nRF TDM driver can transfer selected time slots without expanding each buffer to the
+    full bus frame. See :c:struct:`tdm_config`.
+
 * Interrupt controllers
 
   * GIC v3 LPI and ITS tables use bounded static storage, making their memory requirements

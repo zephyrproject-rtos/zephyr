@@ -16,7 +16,7 @@
 /**
  * @defgroup i2s_interface I2S
  * @since 1.9
- * @version 2.1.0
+ * @version 2.2.0
  * @ingroup io_interfaces
  * @brief Interfaces for Inter-IC Sound (I2S) controllers.
  *
@@ -291,6 +291,18 @@ enum i2s_trigger_cmd {
 	I2S_TRIGGER_PREPARE,
 };
 
+/** @struct tdm_config
+ * @brief TDM-specific configuration options.
+ */
+struct tdm_config {
+	/** Bitmask of channel slots to disable on the direction targeted by
+	 * i2s_configure(). Bits at or above i2s_config.channels, or a mask that
+	 * disables every channel, return -EINVAL. Drivers without channel
+	 * masking support return -EINVAL for any nonzero mask.
+	 */
+	uint32_t channel_disable_mask;
+};
+
 /** @struct i2s_config
  * @brief Interface configuration options.
  *
@@ -326,6 +338,8 @@ struct i2s_config {
 	 * also applies it to the transmit block allocation.
 	 */
 	int32_t timeout;
+	/** TDM-specific configuration. */
+	struct tdm_config tdm;
 };
 
 /**
