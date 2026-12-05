@@ -10,10 +10,15 @@ ram: 112
 flash: 512
 supported:
   - adc
+  - aes
   - arduino_gpio
   - counter
+  - crc
+  - crypto
   - gpio
+  - hash
   - pwm
+  - rng
   - rtc
   - spi
   - uart
