@@ -16,6 +16,10 @@
 / {
 	compatible = "alif,ensemble-e8-dk-ae822fa0e5597ls0-rtss-hp";
 
+	aliases {
+		mspi0 = &ospi1;
+	};
+
 	chosen {
 		zephyr,flash = &mram;
 		zephyr,code-partition = &slot0_partition;
@@ -34,6 +38,14 @@ slot1_partition: &rtss_hp_slot1_partition {};
 &uart4 {
 	pinctrl-0 = <&uart4_default>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&ospi1 {
+	status = "okay";
+};
+
+&ospi_flash {
 	status = "okay";
 };
 

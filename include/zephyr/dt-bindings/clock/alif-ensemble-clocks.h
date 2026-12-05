@@ -101,6 +101,9 @@
 /** UART control register offset in CLKCTL_PER_SLV */
 #define ALIF_UART_CTRL_REG		0x08U
 
+/** OSPI control register offset in CLKCTL_PER_SLV */
+#define ALIF_OSPI_CTRL_REG		0x3CU
+
 /** I2C0 control register offset in CLKCTL_PER_SLV */
 #define ALIF_I2C0_CTRL_REG		0x50U
 /** I2C1 control register offset in CLKCTL_PER_SLV */
@@ -174,6 +177,24 @@
 
 /** SPI0 to SPI3 clock sourced from system HCLK */
 #define ALIF_SPI_SYST_HCLK          ALIF_CLK_CFG_FIXED(ALIF_PARENT_CLK_SYST_HCLK)
+
+/** @} */
+
+/**
+ * @name OSPI peripheral clocks
+ *
+ * The CGU MISC_CLK_CTRL register selects the OSPI clock source, which is
+ * SYST_ACLK out of reset. That source is assumed here.
+ *
+ * @{
+ */
+
+/** OSPI0 clock sourced from system ACLK */
+#define ALIF_OSPI0_SYST_ACLK        \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, OSPI_CTRL, 0U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_SYST_ACLK)
+/** OSPI1 clock sourced from system ACLK */
+#define ALIF_OSPI1_SYST_ACLK        \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, OSPI_CTRL, 1U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_SYST_ACLK)
 
 /** @} */
 

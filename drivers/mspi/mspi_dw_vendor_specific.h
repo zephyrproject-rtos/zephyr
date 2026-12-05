@@ -501,6 +501,114 @@ static inline bool vendor_specific_read_dma_irq(const struct device *dev)
 }
 #endif /*defined(CONFIG_MSPI_DMA)*/
 
+#elif DT_HAS_COMPAT_STATUS_OKAY(alif_ensemble_ospi)
+#include <zephyr/drivers/clock_control.h>
+
+/* Register of the AES block in front of the SSI core */
+#define ALIF_OSPI_AES_RXDS_DELAY	0x20U
+
+#define ALIF_OSPI_RXDS_DELAY_0_MASK	GENMASK(4, 0)
+#define ALIF_OSPI_RXDS_DELAY_1_MASK	GENMASK(12, 8)
+
+BUILD_ASSERT(!IS_ENABLED(CONFIG_MSPI_DMA), "Alif Ensemble OSPI does not support MSPI DMA");
+
+struct alif_ospi_vendor_data {
+	/* Mapped address of the AES block, set in vendor_specific_init() */
+	mm_reg_t *aes;
+	uintptr_t aes_phys;
+	size_t aes_size;
+	const struct device *clk_dev;
+	clock_control_subsys_t clk_id;
+	uint8_t rxds_delay;
+};
+
+#define VENDOR_SPECIFIC_DATA_DEFINE(inst)					\
+	static mm_reg_t mspi_dw_##inst##_aes;					\
+	static const struct alif_ospi_vendor_data mspi_dw_##inst##_vendor_data = { \
+		.aes = &mspi_dw_##inst##_aes,					\
+		.aes_phys = DT_INST_REG_ADDR_BY_NAME(inst, wrapper),		\
+		.aes_size = DT_INST_REG_SIZE_BY_NAME(inst, wrapper),		\
+		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),		\
+		.clk_id = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(inst, clkid), \
+		.rxds_delay = DT_INST_PROP(inst, alif_rxds_delay),		\
+	}
+
+#define VENDOR_SPECIFIC_DATA_GET(inst) (void *)&mspi_dw_##inst##_vendor_data
+
+static inline void vendor_specific_init(const struct device *dev)
+{
+	const struct mspi_dw_config *config = dev->config;
+	const struct alif_ospi_vendor_data *vendor_data = config->vendor_specific_data;
+
+	device_map(vendor_data->aes, vendor_data->aes_phys, vendor_data->aes_size,
+		   K_MEM_CACHE_NONE);
+}
+
+static inline void vendor_specific_suspend(const struct device *dev)
+{
+	const struct mspi_dw_config *config = dev->config;
+	const struct alif_ospi_vendor_data *vendor_data = config->vendor_specific_data;
+	int rc;
+
+	rc = clock_control_off(vendor_data->clk_dev, vendor_data->clk_id);
+	if (rc < 0) {
+		LOG_ERR("Cannot disable the OSPI clock (%d)", rc);
+	}
+}
+
+static inline void vendor_specific_resume(const struct device *dev)
+{
+	const struct mspi_dw_config *config = dev->config;
+	const struct alif_ospi_vendor_data *vendor_data = config->vendor_specific_data;
+	int rc;
+
+	rc = clock_control_on(vendor_data->clk_dev, vendor_data->clk_id);
+	if (rc < 0) {
+		LOG_ERR("Cannot enable the OSPI clock (%d)", rc);
+		return;
+	}
+
+	sys_write32(FIELD_PREP(ALIF_OSPI_RXDS_DELAY_0_MASK, vendor_data->rxds_delay) |
+		    FIELD_PREP(ALIF_OSPI_RXDS_DELAY_1_MASK, vendor_data->rxds_delay),
+		    *vendor_data->aes + ALIF_OSPI_AES_RXDS_DELAY);
+}
+
+static inline void vendor_specific_dev_config(const struct device *dev,
+					      const enum mspi_dev_cfg_mask param_mask,
+					      const struct mspi_dev_cfg *cfg)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(param_mask);
+	ARG_UNUSED(cfg);
+}
+
+static inline void vendor_specific_irq_clear(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
+static inline int vendor_specific_xip_enable(const struct device *dev,
+					     const struct mspi_dev_id *dev_id,
+					     const struct mspi_memmap_cfg *cfg)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(dev_id);
+	ARG_UNUSED(cfg);
+
+	return -ENOTSUP;
+}
+
+static inline int vendor_specific_xip_disable(const struct device *dev,
+					      const struct mspi_dev_id *dev_id,
+					      const struct mspi_memmap_cfg *cfg)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(dev_id);
+	ARG_UNUSED(cfg);
+
+	return 0;
+}
+
 #else /* Supply empty vendor specific macros for generic case */
 
 static inline void vendor_specific_init(const struct device *dev)
