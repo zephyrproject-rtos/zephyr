@@ -42,7 +42,8 @@ appended to or removed from a rule list contained in a
 There are different sets of rules for different layers in the network stack.
 Some of the rules are applied for L2 layer like Ethernet, and some for L3 layer
 where IPv4 or IPv6 protocol is handled. The ``local_in`` rules are for matching
-incoming protocol types like UDP or TCP packets that are run on top of IPv4 or IPv6.
+the UDP, TCP, ICMPv4, ICMPv6 and IGMP packets that are delivered to this host. They are applied
+after the IP headers have been processed and a fragmented packet has been reassembled.
 The rule support for different layers can be controlled by relevant Kconfig options
 mentioned below.
 
@@ -52,7 +53,8 @@ mentioned below.
   enabled or disabled by :kconfig:option:`CONFIG_NET_PKT_FILTER_IPV4_HOOK` option.
 * ``npf_ipv6_recv_rules`` is a rule list applied for incoming IPv6 packets. Can be
   enabled or disabled by :kconfig:option:`CONFIG_NET_PKT_FILTER_IPV6_HOOK` option.
-* ``npf_local_in_recv_rules`` is a rule list applied for incoming UDP or TCP packets.
+* ``npf_local_in_recv_rules`` is a rule list applied for incoming UDP, TCP, ICMPv4, ICMPv6 and
+  IGMP packets that are delivered to this host.
   Can be enabled or disabled by :kconfig:option:`CONFIG_NET_PKT_FILTER_LOCAL_IN_HOOK` option.
 
 If a filter rule list is empty then ``NET_OK`` is assumed. If a non-empty
@@ -152,20 +154,26 @@ stateless: a rule list that only accepts packets to the ports the device serves 
 answers to the connections the device opens itself, which arrive with the port of the remote
 service as source port.
 
-This example accepts CoAP requests and the answers of DNS servers, and drops every other UDP
-and TCP packet:
+This example accepts CoAP requests, the answers of DNS servers and ICMP, and drops every
+other UDP and TCP packet:
 
 .. code-block:: c
 
     static NPF_UDP_DST_PORT_MATCH(to_coap_server, 5683);
     static NPF_UDP_SRC_PORT_MATCH(from_dns_server, 53);
+    static NPF_ICMPV4_MATCH(is_icmpv4);
+    static NPF_ICMPV6_MATCH(is_icmpv6);
 
     static NPF_RULE(accept_coap, NET_OK, to_coap_server);
     static NPF_RULE(accept_dns, NET_OK, from_dns_server);
+    static NPF_RULE(accept_icmpv4, NET_OK, is_icmpv4);
+    static NPF_RULE(accept_icmpv6, NET_OK, is_icmpv6);
 
     void install_my_filter(void) {
         npf_append_local_in_recv_rule(&accept_coap);
         npf_append_local_in_recv_rule(&accept_dns);
+        npf_append_local_in_recv_rule(&accept_icmpv4);
+        npf_append_local_in_recv_rule(&accept_icmpv6);
         npf_append_local_in_recv_rule(&npf_default_drop);
     }
 
@@ -192,6 +200,68 @@ and accepts all other TCP segments, so that the device can still open connection
         npf_append_local_in_recv_rule(&npf_default_ok);
     }
 
+The ICMP conditions match the ICMPv4 or ICMPv6 messages, either of any type or of one type.
+They are for the ``local_in`` rules as well. The message types are defined in
+:zephyr_file:`include/zephyr/net/icmp.h`.
+
+This example answers ping requests from one host only and ignores router advertisements,
+which is useful on a network where no router is expected to configure the device:
+
+.. code-block:: c
+
+    static struct net_in_addr ping_allowed[] = {
+        { { { 192, 0, 2, 2 } } },
+    };
+
+    static NPF_ICMPV4_TYPE_MATCH(is_echo_request, NET_ICMPV4_ECHO_REQUEST);
+    static NPF_IP_SRC_ADDR_ALLOWLIST(src_allowed, ping_allowed,
+                                     ARRAY_SIZE(ping_allowed), NET_AF_INET);
+    static NPF_ICMPV6_TYPE_MATCH(is_router_adv, NET_ICMPV6_RA);
+
+    static NPF_RULE(accept_allowed_ping, NET_OK, is_echo_request, src_allowed);
+    static NPF_RULE(drop_other_ping, NET_DROP, is_echo_request);
+    static NPF_RULE(drop_router_adv, NET_DROP, is_router_adv);
+
+    void install_my_filter(void) {
+        npf_append_local_in_recv_rule(&accept_allowed_ping);
+        npf_append_local_in_recv_rule(&drop_other_ping);
+        npf_append_local_in_recv_rule(&drop_router_adv);
+        npf_append_local_in_recv_rule(&npf_default_ok);
+    }
+
+A ``local_in`` rule list that ends with ``npf_default_drop`` has to accept the ICMP messages
+the device depends on. This example accepts all ICMPv4 and ICMPv6 messages, which keeps IPv6
+neighbor discovery, path MTU discovery and the pings to and from the device working:
+
+.. code-block:: c
+
+    static NPF_ICMPV4_MATCH(is_icmpv4);
+    static NPF_ICMPV6_MATCH(is_icmpv6);
+
+    static NPF_RULE(accept_icmpv4, NET_OK, is_icmpv4);
+    static NPF_RULE(accept_icmpv6, NET_OK, is_icmpv6);
+
+    void install_my_filter(void) {
+        npf_append_local_in_recv_rule(&accept_icmpv4);
+        npf_append_local_in_recv_rule(&accept_icmpv6);
+        npf_append_local_in_recv_rule(&npf_default_drop);
+    }
+
+The IGMP condition matches the IGMP messages of any type. It is for the ``local_in`` rules as
+well. A device that joins IPv4 multicast groups has to accept IGMP in a rule list that ends
+with ``npf_default_drop``, or it does not answer the membership queries for its groups:
+
+.. code-block:: c
+
+    static NPF_IGMP_MATCH(is_igmp);
+
+    static NPF_RULE(accept_igmp, NET_OK, is_igmp);
+
+    void install_my_filter(void) {
+        npf_append_local_in_recv_rule(&accept_igmp);
+        npf_append_local_in_recv_rule(&npf_default_drop);
+    }
+
 API Reference
 *************
 
@@ -206,3 +276,7 @@ API Reference
 .. doxygengroup:: npf_udp_cond
 
 .. doxygengroup:: npf_tcp_cond
+
+.. doxygengroup:: npf_icmp_cond
+
+.. doxygengroup:: npf_igmp_cond
