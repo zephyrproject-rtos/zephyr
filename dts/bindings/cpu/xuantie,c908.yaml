@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: XuanTie C908 Core CPU
+
+description: |
+  XuanTie C908 64-bit RISC-V processor core.
+
+compatible: "xuantie,c908"
+
+include: riscv-common.yaml
