@@ -504,10 +504,13 @@ static ssize_t z_impl_zsock_recvfrom_custom_fake_empty_ack(int sock, void *buf, 
 #define BLOCK2_LAST_BLOCK_LEN 10
 
 static int block2_serve_cnt;
+static int block2_start_num;
 static const uint8_t *block2_etags[BLOCK2_NUM_BLOCKS];
 static uint8_t block2_etag_lens[BLOCK2_NUM_BLOCKS];
 static bool block2_got_last_block;
 static size_t block2_bytes_received;
+static size_t block2_offsets[BLOCK2_NUM_BLOCKS];
+static int block2_callback_count;
 
 /* Serve a block-wise GET response, one 64-byte block per call, with a
  * test-controlled ETag option per block (NULL/0 omits the option).
@@ -538,7 +541,8 @@ static ssize_t z_impl_zsock_recvfrom_custom_fake_block2(int sock, void *buf, siz
 	}
 
 	zassert_ok(coap_append_option_int(&response, COAP_OPTION_BLOCK2,
-					  (block2_serve_cnt << 4) | (more ? BIT(3) : 0) |
+					  ((block2_start_num + block2_serve_cnt) << 4) |
+						  (more ? BIT(3) : 0) |
 						  COAP_BLOCK_64));
 	zassert_ok(coap_packet_append_payload_marker(&response));
 	zassert_ok(coap_packet_append_payload(&response, payload, payload_len));
@@ -1323,6 +1327,9 @@ static void coap_block2_callback(const struct coap_client_response_data *data, v
 	last_response_code = data->result_code;
 
 	if (data->result_code >= 0) {
+		if (block2_callback_count < ARRAY_SIZE(block2_offsets)) {
+			block2_offsets[block2_callback_count++] = data->offset;
+		}
 		block2_bytes_received += data->payload_len;
 	}
 	if (data->last_block) {
@@ -1343,6 +1350,7 @@ static void block2_test_start(const uint8_t *const etags[BLOCK2_NUM_BLOCKS],
 			      const uint8_t etag_lens[BLOCK2_NUM_BLOCKS])
 {
 	block2_serve_cnt = 0;
+	block2_start_num = 0;
 	block2_bytes_received = 0;
 	block2_got_last_block = false;
 
@@ -1408,6 +1416,8 @@ static void test_setup(void *data)
 	memset(&client2.dedup_cache, 0, sizeof(client2.dedup_cache));
 	memset(last_token, 0, sizeof(last_token));
 	last_response_code = 0;
+	block2_start_num = 0;
+	block2_callback_count = 0;
 	k_sem_reset(&sem1);
 	k_sem_reset(&sem2);
 
@@ -1470,6 +1480,111 @@ ZTEST(coap_client, test_truncated_response_retries_blockwise)
 		      "Retry after truncation must request block 0");
 	zassert_equal(sent_block2_opts[2], (1 << 4) | COAP_BLOCK_256,
 		      "Transfer must continue with block 1");
+}
+
+ZTEST(coap_client, test_block2_resume_with_smaller_server_blocks)
+{
+	static const uint8_t etag[] = {0x01, 0x02};
+	struct coap_client_request req = block2_request;
+
+	req.block2_start_offset = 128;
+	req.block2_size = 128;
+	block2_start_num = 2;
+	block2_serve_cnt = 0;
+	block2_bytes_received = 0;
+	block2_got_last_block = false;
+	sent_block2_cnt = 0;
+	for (int i = 0; i < BLOCK2_NUM_BLOCKS; i++) {
+		block2_etags[i] = etag;
+		block2_etag_lens[i] = sizeof(etag);
+	}
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_block2;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_block2;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_true(block2_got_last_block);
+	zassert_equal(block2_callback_count, 3);
+	zassert_equal(block2_offsets[0], 128);
+	zassert_equal(block2_offsets[1], 192);
+	zassert_equal(block2_offsets[2], 256);
+	zassert_equal(sent_block2_cnt, 3);
+	zassert_equal(sent_block2_opts[0], (1 << 4) | COAP_BLOCK_128);
+	zassert_equal(sent_block2_opts[1], (3 << 4) | COAP_BLOCK_64);
+	zassert_equal(sent_block2_opts[2], (4 << 4) | COAP_BLOCK_64);
+}
+
+ZTEST(coap_client, test_block2_request_validation)
+{
+	struct coap_client_request req = block2_request;
+
+	req.block2_start_offset = 65;
+	req.block2_size = 64;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+	req.block2_start_offset = 128;
+	req.block2_size = 63;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+	req.block2_size = 64;
+	req.options[0] = (struct coap_client_option){
+		.code = COAP_OPTION_BLOCK2,
+		.len = 1,
+		.value = {(1 << 4) | COAP_BLOCK_64},
+	};
+	req.num_options = 1;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+}
+
+ZTEST(coap_client, test_block2_resume_from_option)
+{
+	static const uint8_t etag[] = {0x42};
+	struct coap_client_request req = block2_request;
+
+	req.options[0] = (struct coap_client_option){
+		.code = COAP_OPTION_BLOCK2,
+		.len = 1,
+		.value = {(2 << 4) | COAP_BLOCK_64},
+	};
+	req.num_options = 1;
+	block2_start_num = 2;
+	block2_serve_cnt = 0;
+	block2_got_last_block = false;
+	sent_block2_cnt = 0;
+	for (int i = 0; i < BLOCK2_NUM_BLOCKS; i++) {
+		block2_etags[i] = etag;
+		block2_etag_lens[i] = sizeof(etag);
+	}
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_block2;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_block2;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_true(block2_got_last_block);
+	zassert_equal(block2_offsets[0], 128);
+	zassert_equal(sent_block2_opts[0], (2 << 4) | COAP_BLOCK_64);
+	zassert_equal(sent_block2_opts[1], (3 << 4) | COAP_BLOCK_64);
+}
+
+ZTEST(coap_client, test_block2_resume_rejects_changed_etag)
+{
+	static const uint8_t first_etag[] = {0x01};
+	static const uint8_t next_etag[] = {0x02};
+	struct coap_client_request req = block2_request;
+
+	req.block2_start_offset = 128;
+	req.block2_size = 64;
+	block2_start_num = 2;
+	block2_serve_cnt = 0;
+	block2_etags[0] = first_etag;
+	block2_etags[1] = next_etag;
+	block2_etag_lens[0] = sizeof(first_etag);
+	block2_etag_lens[1] = sizeof(next_etag);
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_block2;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_equal(last_response_code, -EBADMSG);
+	zassert_equal(block2_callback_count, 1);
+	zassert_equal(block2_offsets[0], 128);
 }
 
 
