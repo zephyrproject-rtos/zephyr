@@ -27,4 +27,14 @@ void hexagon_align_region_to_page(uintptr_t *addr, size_t *size);
 uint32_t hexagon_decompose_region(struct hexagon_linear_entry *entries, uint32_t max_entries,
 				  uintptr_t addr, size_t size, uint32_t xwru, uint32_t cache_attr);
 
+/**
+ * @brief Set the K_MEM_PERM_* permissions of page-aligned memory.
+ *
+ * Only llext heap pages can change, other RAM stays R|W.
+ *
+ * @retval 0 Permissions set, or left unchanged outside the llext heaps.
+ * @retval -ENOTSUP K_MEM_PERM_EXEC requested outside the llext heaps.
+ */
+int hexagon_mmu_set_perms(uintptr_t addr, size_t size, uint32_t flags);
+
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_MMU_H_ */

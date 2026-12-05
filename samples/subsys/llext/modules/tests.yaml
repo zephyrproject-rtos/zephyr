@@ -8,6 +8,7 @@ common:
     - mps2/an521/cpu0         # ARM Cortex-M33 (ARMv8-M ISA)
     - qemu_xtensa/dc233c
     - qemu_arc/qemu_arc_em
+    - qemu_hexagon/qemu_hexagon_virt
   integration_platforms:
     - qemu_arc/qemu_arc_em
     - qemu_xtensa/dc233c

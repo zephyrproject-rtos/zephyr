@@ -98,6 +98,24 @@ int llext_read_symbol(struct llext_loader *ldr, struct llext *ext, const elf_rel
 int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext);
 
 /**
+ * @brief Reserve a veneer table for relocations against undefined symbols
+ *
+ * Helper for arch_elf_veneer_init(). Sizes ldr->sects[LLEXT_MEM_VENEER] for
+ * one entry per relocation against an undefined symbol whose type is
+ * accepted by @p needs_veneer. The table is zero-filled when allocated.
+ *
+ * @param[in] ldr           Extension loader data and context
+ * @param[in] ext           Extension being linked
+ * @param[in] needs_veneer  Whether a relocation type may need a veneer
+ * @param[in] size          Size of one veneer entry
+ * @param[in] align         Alignment of the veneer table
+ * @retval 0 Success
+ * @retval -EIO Relocation or symbol could not be read
+ */
+int llext_reserve_veneers(struct llext_loader *ldr, struct llext *ext,
+			  bool (*needs_veneer)(uint32_t type), size_t size, size_t align);
+
+/**
  * @brief Architecture specific function for local binding relocations
  *
  * @param[in] loader Extension loader data and context

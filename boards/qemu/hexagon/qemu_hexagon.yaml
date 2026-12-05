@@ -25,6 +25,7 @@ testing:
     - heap
     - hvx
     - introduction
+    - llext
     - log_api
     - log_output
     - logging

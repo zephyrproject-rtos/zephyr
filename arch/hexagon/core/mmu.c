@@ -218,7 +218,43 @@ struct hexagon_linear_entry hexagon_fixed_tail[HEXAGON_FIXED_TAIL_ENTRIES];
  */
 #define HEXAGON_KERNEL_MAP_RAM_ENTRIES 37
 
-struct hexagon_linear_entry hexagon_kernel_map[HEXAGON_KERNEL_MAP_RAM_ENTRIES + 1];
+/*
+ * The llext heaps are left out of hexagon_kernel_map, so only the tail's
+ * 4KB pages map them and hexagon_mmu_set_perms() can change their
+ * permissions. RAM on either side takes one budget each. The SoC linker
+ * script defines the heap region symbols.
+ */
+#if defined(CONFIG_LLEXT) && !defined(CONFIG_LLEXT_CUSTOM_HEAP_PLACEMENT)
+#define HEXAGON_MMU_LLEXT_HEAP
+#define HEXAGON_KERNEL_MAP_RAM_RANGES 2
+extern char __llext_heap_region_start[];
+extern char __llext_heap_region_end[];
+#else
+#define HEXAGON_KERNEL_MAP_RAM_RANGES 1
+#endif
+
+struct hexagon_linear_entry
+	hexagon_kernel_map[HEXAGON_KERNEL_MAP_RAM_RANGES * HEXAGON_KERNEL_MAP_RAM_ENTRIES + 1];
+
+/* 4KB tail entries mapping image RAM from start, see hexagon_fixed_tail_init() */
+static struct {
+	struct hexagon_linear_entry *pages;
+	uintptr_t start;
+} hexagon_tail_ram;
+
+/* Whether the llext heaps contain [addr, addr + size) */
+static bool hexagon_in_llext_heap(uintptr_t addr, size_t size)
+{
+#ifdef HEXAGON_MMU_LLEXT_HEAP
+	return addr >= (uintptr_t)__llext_heap_region_start &&
+	       addr + size <= (uintptr_t)__llext_heap_region_end;
+#else
+	ARG_UNUSED(addr);
+	ARG_UNUSED(size);
+
+	return false;
+#endif
+}
 
 static int hexagon_fixed_tail_init(void)
 {
@@ -286,6 +322,8 @@ static int hexagon_fixed_tail_init(void)
 	 *   earlier mapping:  [----------------------]
 	 *   4KB RAM pages:    [4K][4K][4K][4K][4K][4K]
 	 */
+	hexagon_tail_ram.pages = &hexagon_fixed_tail[idx];
+	hexagon_tail_ram.start = ram_start;
 	for (uintptr_t pa = ram_start; pa < ram_end; pa += CONFIG_MMU_PAGE_SIZE) {
 		hexagon_linear_entry_set(&hexagon_fixed_tail[idx], pa, pa, __HVM_LINEAR_SIZE_4KB,
 					 __HVM_LINEAR_R | __HVM_LINEAR_W, __HEXAGON_C_WB_L2, 0);
@@ -316,10 +354,33 @@ static int hexagon_fixed_tail_init(void)
 
 	/* hexagon_fixed_tail[idx] stays all-zero: list terminator. */
 
-	idx = hexagon_decompose_region(hexagon_kernel_map, HEXAGON_KERNEL_MAP_RAM_ENTRIES,
-				       ram_start,
-				       ROUND_UP(ram_end, HEXAGON_RAM_CHUNK_SIZE) - ram_start,
-				       __HVM_LINEAR_R | __HVM_LINEAR_W, __HEXAGON_C_WB_L2);
+	uintptr_t map_end = ROUND_UP(ram_end, HEXAGON_RAM_CHUNK_SIZE);
+	const struct {
+		uintptr_t start;
+		uintptr_t end;
+	} ranges[HEXAGON_KERNEL_MAP_RAM_RANGES] = {
+#ifdef HEXAGON_MMU_LLEXT_HEAP
+		{ ram_start, (uintptr_t)__llext_heap_region_start },
+		{ (uintptr_t)__llext_heap_region_end, map_end },
+#else
+		{ ram_start, map_end },
+#endif
+	};
+
+#ifdef HEXAGON_MMU_LLEXT_HEAP
+	__ASSERT(IS_ALIGNED(ranges[0].end, CONFIG_MMU_PAGE_SIZE) &&
+		 IS_ALIGNED(ranges[1].start, CONFIG_MMU_PAGE_SIZE) &&
+		 ranges[0].end >= ram_start && ranges[1].start <= ram_end,
+		 "llext heaps must be page-aligned image RAM");
+#endif
+
+	idx = 0;
+	for (size_t i = 0; i < ARRAY_SIZE(ranges); i++) {
+		idx += hexagon_decompose_region(&hexagon_kernel_map[idx],
+						HEXAGON_KERNEL_MAP_RAM_ENTRIES, ranges[i].start,
+						ranges[i].end - ranges[i].start,
+						__HVM_LINEAR_R | __HVM_LINEAR_W, __HEXAGON_C_WB_L2);
+	}
 	hexagon_linear_entry_set_chain(&hexagon_kernel_map[idx], hexagon_fixed_tail);
 
 	/* Replace the boot Table map: it is RWX everywhere. */
@@ -332,3 +393,39 @@ static int hexagon_fixed_tail_init(void)
 }
 
 SYS_INIT(hexagon_fixed_tail_init, PRE_KERNEL_1, 0);
+
+/*
+ * Only the llext heaps can change permissions, other RAM stays R|W. The
+ * TLB is flushed for the current ASID only: other ASIDs may keep stale
+ * entries for these pages until their map is rebuilt.
+ */
+int hexagon_mmu_set_perms(uintptr_t addr, size_t size, uint32_t flags)
+{
+	uint32_t xwru = __HVM_LINEAR_R;
+
+	if (!hexagon_in_llext_heap(addr, size)) {
+		return (flags & K_MEM_PERM_EXEC) != 0U ? -ENOTSUP : 0;
+	}
+
+	__ASSERT(IS_ALIGNED(addr, CONFIG_MMU_PAGE_SIZE) && IS_ALIGNED(size, CONFIG_MMU_PAGE_SIZE),
+		 "unaligned range %#lx+%#zx", addr, size);
+
+	if ((flags & K_MEM_PERM_RW) != 0U) {
+		xwru |= __HVM_LINEAR_W;
+	}
+	if ((flags & K_MEM_PERM_EXEC) != 0U) {
+		xwru |= __HVM_LINEAR_X;
+	}
+
+	for (uintptr_t pa = addr; pa < addr + size; pa += CONFIG_MMU_PAGE_SIZE) {
+		size_t page = (pa - hexagon_tail_ram.start) / CONFIG_MMU_PAGE_SIZE;
+
+		hexagon_linear_entry_set_xwru(&hexagon_tail_ram.pages[page], xwru);
+	}
+
+	/* vmclrmap has no memory clobber: write the entries out first */
+	compiler_barrier();
+	(void)hexagon_vm_clrmap((void *)addr, size);
+
+	return 0;
+}

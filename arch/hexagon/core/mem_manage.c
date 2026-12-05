@@ -13,27 +13,30 @@
  * kernel linear map replaces that table early in boot with one covering
  * the same ranges. With CONFIG_KERNEL_DIRECT_MAP every arch_mem_map()
  * request resolves virt == phys and is already covered, so
- * arch_mem_map()/arch_mem_unmap() have nothing left to do. Building a
- * second table here previously left vmclrmap() invalidating TLB state
- * for a range whose only mapping lived in that unused table, corrupting
- * unrelated translations.
+ * arch_mem_map() only changes the permissions of llext heap pages and
+ * arch_mem_unmap() has nothing to do. Building a second table here
+ * previously left vmclrmap() invalidating TLB state for a range whose
+ * only mapping lived in that unused table, corrupting unrelated
+ * translations.
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/__assert.h>
+#include <hexagon_mmu.h>
 
 #ifdef CONFIG_MMU
 
 int arch_mem_map(void *virt, uintptr_t phys, size_t size, uint32_t flags)
 {
-	ARG_UNUSED(flags);
-
 	__ASSERT((uintptr_t)virt == phys,
 		 "hexagon requires CONFIG_KERNEL_DIRECT_MAP (virt %p != phys 0x%lx)",
 		 virt, phys);
-	ARG_UNUSED(size);
 
-	return (uintptr_t)virt == phys ? 0 : -EINVAL;
+	if ((uintptr_t)virt != phys) {
+		return -EINVAL;
+	}
+
+	return hexagon_mmu_set_perms(phys, size, flags);
 }
 
 int arch_mem_unmap(void *addr, size_t size)

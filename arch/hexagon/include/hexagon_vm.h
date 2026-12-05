@@ -99,6 +99,10 @@
 #define __HVM_LINEAR_W 0x4
 #define __HVM_LINEAR_X 0x8
 
+/* Position of the xwru nibble in the low word */
+#define __HVM_LINEAR_XWRU_SHIFT 28U
+#define __HVM_LINEAR_XWRU_MASK  (0xFU << __HVM_LINEAR_XWRU_SHIFT)
+
 /* Linear entry "size" field encodings (high word, bits 20-23) */
 #define __HVM_LINEAR_SIZE_4KB  0
 #define __HVM_LINEAR_SIZE_16KB 1
@@ -140,7 +144,8 @@ static inline void hexagon_linear_entry_set(struct hexagon_linear_entry *entry, 
 					    uintptr_t va, uint32_t size_class, uint32_t xwru,
 					    uint32_t cache_attr, uint32_t extra_high)
 {
-	entry->low = ((pa >> 12) & 0xFFFFFFU) | ((cache_attr & 0x7U) << 24) | (xwru << 28);
+	entry->low = ((pa >> 12) & 0xFFFFFFU) | ((cache_attr & 0x7U) << 24) |
+		     (xwru << __HVM_LINEAR_XWRU_SHIFT);
 	entry->high = ((va >> 12) & 0xFFFFFU) | ((size_class & 0xFU) << 20) | extra_high;
 }
 
@@ -208,7 +213,13 @@ static inline uintptr_t hexagon_linear_entry_end(const struct hexagon_linear_ent
 /** @brief xwru nibble of a linear entry, as __HVM_LINEAR_{R,W,X,U} bits. */
 static inline uint32_t hexagon_linear_entry_xwru(const struct hexagon_linear_entry *entry)
 {
-	return entry->low >> 28;
+	return entry->low >> __HVM_LINEAR_XWRU_SHIFT;
+}
+
+/** @brief Replace the xwru nibble of a linear entry. */
+static inline void hexagon_linear_entry_set_xwru(struct hexagon_linear_entry *entry, uint32_t xwru)
+{
+	entry->low = (entry->low & ~__HVM_LINEAR_XWRU_MASK) | (xwru << __HVM_LINEAR_XWRU_SHIFT);
 }
 #endif /* _ASMLANGUAGE */
 

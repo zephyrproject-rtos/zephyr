@@ -19,11 +19,18 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/arch/hexagon/arch.h>
+#include <zephyr/llext/symbol.h>
 
 #ifdef CONFIG_USERSPACE
 
 /* Nonzero when the current thread is executing in user mode */
 Z_THREAD_LOCAL volatile uint32_t _hexagon_user_mode_active;
+
+bool z_hexagon_is_user_context(void)
+{
+	return _hexagon_user_mode_active != 0U;
+}
+EXPORT_SYMBOL(z_hexagon_is_user_context);
 
 /**
  * @brief Synchronise the thread-local flag with the current thread's priv_level.
