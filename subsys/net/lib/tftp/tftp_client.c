@@ -10,6 +10,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(tftp_client, CONFIG_TFTP_LOG_LEVEL);
 
+#include <limits.h>
 #include <stddef.h>
 #include <string.h>
 #include <zephyr/net/tftp.h>
@@ -164,7 +165,7 @@ static int recv_from_peer(int sock, struct tftpc *client, const struct net_socka
  * Send Data message to the TFTP Server and receive ACK message from it.
  */
 static int send_data(int sock, struct tftpc *client, const struct net_sockaddr *peer,
-		     uint32_t block_no, const uint8_t *data_buffer, size_t data_size)
+		     uint16_t block_no, const uint8_t *data_buffer, size_t data_size)
 {
 	int ret;
 	int send_count = 0, ack_count = 0;
@@ -218,7 +219,8 @@ static int send_data(int sock, struct tftpc *client, const struct net_sockaddr *
 
 			if (opcode == ACK_OPCODE && blockno == block_no) {
 				return TFTPC_SUCCESS;
-			} else if (opcode == ACK_OPCODE && blockno < block_no) {
+			} else if (opcode == ACK_OPCODE &&
+				   (uint16_t)(blockno - block_no) >= 0x8000U) {
 				LOG_WRN("Server responded with obsolete block number.");
 				ack_count++;
 				continue; /* duplicated ACK */
@@ -337,7 +339,7 @@ static int send_request(int sock, struct tftpc *client, int request, const char 
 int tftp_get(struct tftpc *client, const char *remote_file, const char *mode)
 {
 	int sock;
-	uint32_t tftpc_block_no = 1;
+	uint16_t tftpc_block_no = 1;
 	uint32_t tftpc_index = 0;
 	int tx_count = 0;
 	struct net_sockaddr_storage peer = {0};
@@ -391,12 +393,24 @@ int tftp_get(struct tftpc *client, const char *remote_file, const char *mode)
 		if (block_no == tftpc_block_no) {
 			uint32_t data_size = rcv_size - TFTP_HEADER_SIZE;
 
+			/* Rolls over to 0 after block 65535, the common server behavior. */
 			tftpc_block_no++;
 			ackhdr.block = net_htons(block_no);
 			tx_count = 0;
 
 			if (client->callback == NULL) {
 				LOG_ERR("No callback defined.");
+				if (send_err(sock, client, TFTP_ERROR_DISK_FULL, NULL) < 0) {
+					LOG_ERR("Failed to send error response, err: %d",
+						-errno);
+				}
+				ret = TFTPC_BUFFER_OVERFLOW;
+				goto get_end;
+			}
+
+			/* The byte count is returned as an int. */
+			if (data_size > (uint32_t)INT_MAX - tftpc_index) {
+				LOG_ERR("File too large.");
 				if (send_err(sock, client, TFTP_ERROR_DISK_FULL, NULL) < 0) {
 					LOG_ERR("Failed to send error response, err: %d",
 						-errno);
@@ -462,7 +476,7 @@ int tftp_put(struct tftpc *client, const char *remote_file, const char *mode,
 	     const uint8_t *user_buf, uint32_t user_buf_size)
 {
 	int sock;
-	uint32_t tftpc_block_no = 1;
+	uint16_t tftpc_block_no = 1;
 	uint32_t tftpc_index = 0;
 	uint32_t send_size;
 	uint8_t *send_buffer;
@@ -470,7 +484,7 @@ int tftp_put(struct tftpc *client, const char *remote_file, const char *mode,
 	int ret;
 
 	if (client == NULL || user_buf == NULL || user_buf_size == 0 ||
-	    !request_fits(remote_file, mode)) {
+	    user_buf_size > (uint32_t)INT_MAX || !request_fits(remote_file, mode)) {
 		return -EINVAL;
 	}
 
