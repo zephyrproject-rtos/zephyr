@@ -9,6 +9,10 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/iterable_sections.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Zephyr Pooled Parallel Preemptible Priority-based Work Queues */
 
 struct k_p4wq_work;
@@ -119,9 +123,9 @@ struct k_p4wq_initparam {
 					     _init_##name) = {		\
 		.num = n_threads,					\
 		.stack_size = stack_sz,					\
+		.queue = &name,						\
 		.threads = _p4threads_##name,				\
 		.stacks = &(_p4stacks_##name[0][0]),			\
-		.queue = &name,						\
 		.flags = 0,						\
 		.done_handler = dn_handler,			\
 	}
@@ -158,9 +162,9 @@ struct k_p4wq_initparam {
 					     _init_##name) = {		\
 		.num = n_threads,					\
 		.stack_size = stack_sz,					\
+		.queue = name,						\
 		.threads = _p4threads_##name,				\
 		.stacks = &(_p4stacks_##name[0][0]),			\
-		.queue = name,						\
 		.flags = K_P4WQ_QUEUE_PER_THREAD | flg,			\
 		.done_handler = dn_handler,							\
 	}
@@ -244,5 +248,9 @@ int k_p4wq_wait(struct k_p4wq_work *work, k_timeout_t timeout);
 
 void k_p4wq_enable_static_thread(struct k_p4wq *queue, struct k_thread *thread,
 				 uint32_t cpu_mask);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ZEPHYR_INCLUDE_SYS_P4WQ_H_ */
