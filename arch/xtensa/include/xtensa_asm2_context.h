@@ -15,6 +15,13 @@
 #include <xtensa/config/tie.h>
 #include <zephyr/arch/xtensa/cp_sharing.h>
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+/* DBREAKC0 value that watches the stack guard for loads and stores */
+#define XTENSA_DBREAK_STACK_GUARD_CTRL                                                             \
+	(DBREAKC_LOADBREAK_MASK | DBREAKC_STOREBREAK_MASK |                                        \
+	 (DBREAKC_MASK_MASK & ~(CONFIG_XTENSA_DBREAK_STACK_GUARD_SIZE - 1)))
+#endif
+
 /*
  * Stack frame layout for a saved processor context, in memory order,
  * high to low address:
@@ -124,6 +131,12 @@
 # define _BSA_PADDING_LOOPS		(0)
 #endif
 
+#if defined(CONFIG_XTENSA_DBREAK_STACK_GUARD)
+# define _BSA_PADDING_SP		(sizeof(uintptr_t))
+#else
+# define _BSA_PADDING_SP		(0)
+#endif
+
 /* Must have fields regardless of features. */
 #define _BSA_PADDING_COMMON		(sizeof(uintptr_t) * 13U)
 
@@ -135,6 +148,7 @@
 	 _BSA_PADDING_S32C1I + \
 	 _BSA_PADDING_BOOLEANS + \
 	 _BSA_PADDING_LOOPS + \
+	 _BSA_PADDING_SP + \
 	 _BSA_PADDING_COMMON)
 
 /* Each stack frame always has a pointer to BSA so we add
@@ -191,6 +205,11 @@ struct xtensa_irq_base_save_area {
 	uintptr_t a2;
 	uintptr_t a3;
 
+#if defined(CONFIG_XTENSA_DBREAK_STACK_GUARD)
+	/* Stack pointer of the interrupted context */
+	uintptr_t sp;
+#endif
+
 #if XCHAL_HAVE_FP && defined(CONFIG_CPU_HAS_FPU) && defined(CONFIG_FPU_SHARING)
 	uintptr_t fcr;
 	uintptr_t fsr;
@@ -238,6 +257,7 @@ typedef struct xtensa_irq_base_save_area _xtensa_irq_bsa_t;
 #undef _BSA_PADDING_BASE_SIZE
 #undef _BSA_PADDING_COMMON
 #undef _BSA_PADDING_LOOPS
+#undef _BSA_PADDING_SP
 #undef _BSA_PADDING_S32C1I
 #undef _BSA_PADDING_THREADPTR
 #undef _BSA_PADDING_CP

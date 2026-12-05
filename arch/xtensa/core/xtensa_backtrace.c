@@ -154,6 +154,7 @@ int xtensa_backtrace_print(int depth, int *interrupted_stack)
 
 	xtensa_backtrace_get_start(&(stk_frame.pc), &(stk_frame.sp), &(stk_frame.next_pc),
 				   interrupted_stack);
+	stk_frame.sp = xtensa_bsa_interrupted_sp(bsa);
 
 	if (stk_frame.cause != EXCCAUSE_INSTR_PROHIBITED) {
 		stk_frame.mask = stk_frame.pc & 0xc0000000;
