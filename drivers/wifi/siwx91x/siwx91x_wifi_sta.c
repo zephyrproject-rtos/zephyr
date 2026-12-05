@@ -95,8 +95,16 @@ unsigned int siwx91x_wifi_module_stats_event_handler(sl_wifi_event_t event, unsi
 		sidev->state = WIFI_STATE_COMPLETED;
 		break;
 	case STATE_UNASSOCIATED:
-		if (IS_ENABLED(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_NATIVE)) {
-			net_if_dormant_on(sidev->iface);
+		/*
+		 * Do not call net_if_dormant_on() here: it programs the multicast
+		 * filter (NWP 0x40) synchronously and blocks the event engine, racing
+		 * host disconnect's INIT (0x12) under BLE load. Host disconnect does
+		 * dormant_on after sl_wifi_disconnect() returns; unsolicited unassoc
+		 * defers it to on_unassoc_work.
+		 */
+		if (IS_ENABLED(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_NATIVE) &&
+		    !sidev->disconnect_in_progress) {
+			k_work_submit(&sidev->on_unassoc_work);
 		}
 		wifi_mgmt_raise_disconnect_result_event(sidev->iface,
 							WIFI_REASON_DISCONN_SUCCESS);
@@ -155,6 +163,21 @@ void siwx91x_on_join_work(struct k_work *work)
 	siwx91x_apply_power_save(sidev);
 }
 
+void siwx91x_on_unassoc_work(struct k_work *work)
+{
+	struct siwx91x_dev *sidev = CONTAINER_OF(work, struct siwx91x_dev, on_unassoc_work);
+
+	if (!IS_ENABLED(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_NATIVE)) {
+		return;
+	}
+
+	if (sidev->disconnect_in_progress || sidev->state == WIFI_STATE_COMPLETED) {
+		return;
+	}
+
+	net_if_dormant_on(sidev->iface);
+}
+
 int siwx91x_disconnect(const struct device *dev, struct net_if *iface)
 {
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
@@ -166,9 +189,16 @@ int siwx91x_disconnect(const struct device *dev, struct net_if *iface)
 		return -EINVAL;
 	}
 
+	/* Set before NWP disconnect so UNASSOCIATED cannot queue dormant_on/0x40 mid-INIT */
+	sidev->disconnect_in_progress = true;
 	ret = sl_wifi_disconnect(interface);
+	sidev->disconnect_in_progress = false;
 	if (ret) {
 		wifi_mgmt_raise_disconnect_result_event(iface, ret);
+		if (IS_ENABLED(CONFIG_WIFI_SILABS_SIWX91X_NET_STACK_NATIVE) &&
+		    sidev->state == WIFI_STATE_DISCONNECTED) {
+			net_if_dormant_on(iface);
+		}
 		return -EIO;
 	}
 
