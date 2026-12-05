@@ -914,6 +914,71 @@ ZTEST(net_virtual, test_virtual_08_send_data_to_tunnel)
 	net_context_unref(udp_ctx);
 }
 
+ZTEST(net_virtual, test_virtual_08_send_data_to_tunnel_ttl_zero)
+{
+	struct net_if *iface = virtual_interfaces[0];
+	struct net_if *attached = eth_interfaces[0];
+	struct net_sockaddr dst_addr, src_addr;
+	struct k_mem_slab *rx_slab, *tx_slab;
+	struct net_buf_pool *rx_data, *tx_data;
+	struct net_context *ctx;
+	uint32_t tx_free, tx_free_after;
+	uint8_t ttl;
+	int addrlen;
+	int ret;
+
+	/* Only the IPv4 outer header takes its TTL from the attached interface */
+	if (peer_addr.sa_family != NET_AF_INET) {
+		ztest_test_skip();
+	}
+
+	zassert_true(net_if_is_up(iface), "Virtual interface %d is down",
+		     net_if_get_by_iface(iface));
+
+	memcpy(&dst_addr, &virtual_addr, sizeof(dst_addr));
+	memcpy(&src_addr, &virtual_addr, sizeof(src_addr));
+
+	if (dst_addr.sa_family == NET_AF_INET) {
+		net_sin(&dst_addr)->sin_addr.s4_addr[3] = 2;
+		addrlen = sizeof(struct net_sockaddr_in);
+	} else {
+		net_sin6(&dst_addr)->sin6_addr.s6_addr[15] = 2;
+		addrlen = sizeof(struct net_sockaddr_in6);
+	}
+
+	ret = net_context_get(virtual_addr.sa_family, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &ctx);
+	zassert_equal(ret, 0, "Create IP UDP context failed");
+
+	ret = net_context_bind(ctx, &src_addr, addrlen);
+	zassert_equal(ret, 0, "Context bind failure test failed");
+
+	net_pkt_get_info(&rx_slab, &tx_slab, &rx_data, &tx_data);
+	tx_free = k_mem_slab_num_free_get(tx_slab);
+
+	ttl = net_if_ipv4_get_ttl(attached);
+	net_if_ipv4_set_ttl(attached, 0);
+
+	ret = net_context_sendto(ctx, test_data, strlen(test_data), &dst_addr, addrlen, NULL,
+				 K_NO_WAIT, NULL);
+
+	/* The tunnel drops the packet, wait until the TX path has freed it */
+	for (int i = 0; i < 100; i++) {
+		tx_free_after = k_mem_slab_num_free_get(tx_slab);
+		if (tx_free_after == tx_free) {
+			break;
+		}
+
+		k_sleep(K_MSEC(10));
+	}
+
+	net_if_ipv4_set_ttl(attached, ttl);
+	net_context_unref(ctx);
+
+	zassert_true(ret > 0, "Send UDP pkt failed (%d)", ret);
+	zassert_equal(tx_free_after, tx_free, "%u TX net_pkt(s) not freed",
+		      tx_free - tx_free_after);
+}
+
 static struct net_pkt *create_outer(struct net_if *iface,
 				    net_sa_family_t family,
 				    enum net_ip_protocol proto,
