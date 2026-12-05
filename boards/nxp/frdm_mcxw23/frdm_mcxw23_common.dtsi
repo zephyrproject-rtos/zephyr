@@ -31,6 +31,8 @@
 		sw1 = &btn_usr;
 		sw2 = &btn_isp;
 		usart-0 = &flexcomm0;
+		ext-nor0 = &mx25r64;
+		mspi0 = &spifi;
 		magn0 = &fxls8974;
 		accel0 = &fxls8974;
 		mcuboot-button0 = &btn_wk;
@@ -200,6 +202,27 @@
 
 &crc {
 	status = "okay";
+};
+
+&spifi {
+	pinctrl-0 = <&pinmux_spifi>;
+	pinctrl-names = "default";
+	clock-frequency = <32000000>;
+	packet-data-limit = <0x3fff>; /* SPIFI_CMD_DATALEN limitation */
+	status = "disabled";
+
+	mx25r64: flash@0 {
+		compatible = "jedec,nor";
+		reg = <0>;
+		size = <DT_SIZE_M(64)>;
+		jedec-id = [c2 28 17];
+		mspi-max-frequency = <32000000>;
+		mspi-io-mode = "MSPI_IO_MODE_SINGLE";
+		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+		mspi-endian = "MSPI_BIG_ENDIAN";
+		use-runtime-sfdp;
+		status = "disabled";
+	};
 };
 
 &mrt0_channel0 {

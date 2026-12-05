@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: NXP SPIFI controller
+
+compatible: "nxp,spifi"
+
+include: [base.yaml, pinctrl-device.yaml, mspi-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  clock-frequency:
+    required: true
+    description: |
+      Maximum controller clock frequency in Hz. The clock provider may select a
+      lower frequency when the requested rate is not available.
+
+  clocks:
+    required: true
+    description: SPIFI controller clock
+
+  nxp,disable-speculative-prefetch:
+    type: boolean
+    description: |
+      Disable speculative prefetch for data accesses in memory mode.
+
+  nxp,disable-cache-prefetch:
+    type: boolean
+    description: |
+      Disable SPIFI cache-line prefetching. This does not disable the cache.

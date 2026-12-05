@@ -408,6 +408,16 @@
 		status = "disabled";
 	};
 
+	spifi: mspi@9f000 {
+		compatible = "nxp,spifi";
+		reg = <0x9f000 0x1000>, <0x28000000 DT_SIZE_M(128)>;
+		interrupts = <39 1>;
+		clocks = <&syscon MCUX_SPIFI_CLK>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
 	dma1: dma-controller@a7000 {
 		compatible = "nxp,lpc-dma";
 		reg = <0xa7000 0x1000>;
