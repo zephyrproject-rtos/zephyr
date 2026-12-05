@@ -2125,6 +2125,7 @@ class KconfigPrefixCheck(ComplianceTest):
         [
             'HEAP_MEM_POOL_ADD_SIZE_',
             'NET_L2_ETHERNET_MCAST_FILTER_ADD_COUNT_',
+            'SYSTEM_WORKQUEUE_MIN_STACK_SIZE_',
             'ZVFS_EVENTFD_ADD_SIZE_',
             'ZVFS_OPEN_ADD_SIZE_',
         ]
