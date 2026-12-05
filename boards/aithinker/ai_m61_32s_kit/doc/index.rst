@@ -23,20 +23,40 @@ Supported Features
 
 .. zephyr:board-supported-hw::
 
+Variants
+========
+
+There are multiple variants of the Ai-M61-32S module, The qualifiers are etched into the module shell.
+
+This board supports the BLIFN8IR4 and BLOFN8IR4 variants, they are selected by specifying the SoC SKU:
+``BLIFN8IR4`` is ``ai_m61_32s_kit/bl618m65q2i`` and ``BLOFN8IR4`` is ``ai_m61_32s_kit/bl618m05q2i``.
+
+Additionally:
+
+- The ``ALL`` qualifier indicates all the pins are broken out the module (no 'NC' pins).
+- The ``C`` qualifier indicates the RTC crystal is populated, this is supported as the 'xtal32k' clock.
+- The ``OD`` qualifier indicates the DC-DC regulator is populated.
+
 System Clock
 ============
 
-The M61 (BL618) Development Board is configured to run at maximum speed (320MHz)
-and can be overclocked to 480 MHz.
+The M61 Development Board is configured to run at maximum speed (320MHz)
+and can be overclocked to 480 MHz or 640MHz.
 
 This board provides demonstration configurations for the overclocking of the BL618 SoC clocks:
 
-- ``ai_m61_32s_kit/bl618m05q2i/safe_overclock`` demonstrates 120MHz BCLK and 480MHz core clock on both variants. This nets a Coremark score up to 1600.
-- ``ai_m61_32s_kit/bl618m05q2i/unsafe_overclock`` demonstrates 120MHz or 106MHz BCLK and 640MHz core clock with higher core voltages. This nets a Coremark score up to 2100.
+- ``ai_m61_32s_kit/bl618m05q2i/safe_overclock`` demonstrates 96MHz BCLK and 480MHz core clock on both variants. This nets a Coremark score up to 1600 with working Wireless.
+- ``ai_m61_32s_kit/bl618m05q2i/unsafe_overclock`` demonstrates 106MHz BCLK and 640MHz core clock with higher core voltages. This nets a Coremark score up to 2100.
 
-If you are using the ALL variant, please use :``ai_m61_32s_kit@ALL``.
+.. caution::
 
-When overclocking, DMA and DMA-using drivers will not work properly.
+   | When overclocking, reliability, stability or RF compliance is never guaranteed!
+   | DMA and DMA-using drivers will not work properly and trigger unhandled spurious bus errors, this will eventually crash the chip even if it is dealt with.
+
+.. tip::
+
+   | Atomic/AMO instructions have the tightest timing requirements, they will fail first.
+   | If you need them, This is fixed by increasing core voltage, but if you don't, you can lower the core voltage.
 
 Serial Port
 ===========
@@ -56,7 +76,7 @@ Samples
 
    .. zephyr-app-commands::
       :zephyr-app: samples/hello_world
-      :board: ai_m61_32s_kit
+      :board: ai_m61_32s_kit/bl618m05q2i
       :goals: build flash
 
 #. Run your favorite terminal program to listen for output. Under Linux the

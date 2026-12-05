@@ -1,0 +1,16 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include "ai_m64p_32s.dtsi"
+#include "ai_m64p_32s_kit-pinctrl.dtsi"
+#include "4MB_layout_mcuboot.dtsi"
+#include "ai_m64p_32s_kit_common.dtsi"
+
+/ {
+	model = "Ai-Thinker M64P-32S Development Board - MCUboot";
+};
