@@ -99,19 +99,24 @@ struct virtio_pci_cap_map {
 	size_t len;
 };
 
+struct virtio_pci_vq {
+	struct virtq vq;
+	uint32_t notify_offset;
+};
+
 struct virtio_pci_data {
 	volatile struct virtio_pci_common_cfg *common_cfg;
 	void *device_specific_cfg;
 	size_t dev_cfg_len;
 	volatile uint8_t *isr_status;
 	volatile uint8_t *notify_cfg;
+	size_t notify_cfg_len;
 	uint32_t notify_off_multiplier;
 
-	struct virtq *virtqueues;
+	struct virtio_pci_vq *virtqueues;
 	uint16_t virtqueue_count;
 
 	struct k_spinlock isr_lock;
-	struct k_spinlock notify_lock;
 };
 
 struct virtio_pci_config {
@@ -160,21 +165,20 @@ static int virtio_pci_reset(const struct device *dev)
 	return virtio_wait_reset(dev, virtio_pci_read_status);
 }
 
-struct virtq *virtio_pci_get_virtqueue(const struct device *dev, uint16_t queue_idx);
-
 static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx)
 {
 	struct virtio_pci_data *data = dev->data;
-	struct virtq *vq = virtio_pci_get_virtqueue(dev, queue_idx);
 
-	if (!virtq_notification_needed(vq)) {
+	if (queue_idx >= data->virtqueue_count) {
 		return;
 	}
 
-	k_spinlock_key_t key = k_spin_lock(&data->notify_lock);
+	struct virtio_pci_vq *pvq = &data->virtqueues[queue_idx];
 
-	data->common_cfg->queue_select = sys_cpu_to_le16(queue_idx);
-	barrier_dmem_fence_full();
+	if (!virtq_notification_needed(&pvq->vq)) {
+		return;
+	}
+
 	/*
 	 * Because currently we are not negotiating VIRTIO_F_NOTIFICATION_DATA
 	 * and VIRTIO_F_NOTIF_CONFIG_DATA, in order to notify the queue we have
@@ -185,13 +189,10 @@ static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx
 	 * at cap.offset. See spec 4.1.4.4 for the offset formula, and spec
 	 * 4.1.5.2 and spec 4.1.5.2.1 for the value written
 	 */
-	size_t notify_off =
-		sys_le16_to_cpu(data->common_cfg->queue_notify_off) * data->notify_off_multiplier;
-	volatile uint16_t *notify_addr = (uint16_t *)(data->notify_cfg + notify_off);
+	volatile uint16_t *notify_addr =
+		(volatile uint16_t *)(data->notify_cfg + pvq->notify_offset);
 
 	*notify_addr = sys_cpu_to_le16(queue_idx);
-
-	k_spin_unlock(&data->notify_lock, key);
 }
 
 /*
@@ -227,7 +228,7 @@ static int virtio_pci_init_virtqueues(
 {
 	struct virtio_pci_data *data = dev->data;
 	uint16_t queue_count = sys_le16_to_cpu(data->common_cfg->num_queues);
-	struct virtq *vqs;
+	struct virtio_pci_vq *vqs;
 	uint16_t i;
 	int ret = 0;
 
@@ -245,6 +246,7 @@ static int virtio_pci_init_virtqueues(
 	for (i = 0U; i < num_queues; i++) {
 		uint16_t max_queue_size;
 		uint16_t queue_size;
+		uint64_t notify_off;
 
 		data->common_cfg->queue_select = sys_cpu_to_le16(i);
 		barrier_dmem_fence_full();
@@ -261,15 +263,26 @@ static int virtio_pci_init_virtqueues(
 			continue;
 		}
 
-		ret = virtq_create(&vqs[i], queue_size);
+		notify_off = (uint64_t)sys_le16_to_cpu(data->common_cfg->queue_notify_off) *
+			     data->notify_off_multiplier;
+		if (((notify_off & 1ULL) != 0ULL) ||
+		    ((notify_off + sizeof(uint16_t)) > (uint64_t)data->notify_cfg_len)) {
+			LOG_ERR("invalid notify offset for queue %u", i);
+			ret = -EINVAL;
+			goto fail;
+		}
+
+		vqs[i].notify_offset = (uint32_t)notify_off;
+
+		ret = virtq_create(&vqs[i].vq, queue_size);
 		if (ret != 0) {
 			goto fail;
 		}
 	}
 
 	for (i = 0U; i < num_queues; i++) {
-		if (vqs[i].num != 0U) {
-			virtio_pci_set_virtqueue(dev, i, &vqs[i]);
+		if (vqs[i].vq.num != 0U) {
+			virtio_pci_set_virtqueue(dev, i, &vqs[i].vq);
 		}
 	}
 
@@ -286,7 +299,7 @@ static int virtio_pci_init_virtqueues(
 
 fail:
 	for (uint16_t j = 0U; j < i; j++) {
-		virtq_free(&vqs[j]);
+		virtq_free(&vqs[j].vq);
 	}
 	k_free(vqs);
 
@@ -628,6 +641,7 @@ static int virtio_pci_init_common(const struct device *dev)
 	virtio_pci_write_driver_feature_bit(dev, VIRTIO_F_VERSION_1, 1);
 
 	data->notify_cfg = notify_map.addr;
+	data->notify_cfg_len = notify_map.len;
 	data->notify_off_multiplier = notify_off_multiplier;
 	data->device_specific_cfg = dev_map.addr;
 	data->dev_cfg_len = dev_map.len;
@@ -659,7 +673,7 @@ struct virtq *virtio_pci_get_virtqueue(const struct device *dev, uint16_t queue_
 		return NULL;
 	}
 
-	return data->virtqueues[queue_idx].num != 0U ? &data->virtqueues[queue_idx] : NULL;
+	return data->virtqueues[queue_idx].vq.num != 0U ? &data->virtqueues[queue_idx].vq : NULL;
 }
 
 void *virtio_pci_get_device_specific_config(const struct device *dev, size_t *len)

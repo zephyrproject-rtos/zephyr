@@ -210,6 +210,7 @@ static inline int virtio_commit_feature_bits(const struct device *dev)
  *     - @p cb is NULL.
  *     - @p num_queues is zero or exceeds the device queue count.
  *     - A requested queue size is invalid or exceeds the device maximum.
+ *     - A PCI queue notify offset is unaligned or out of range.
  * @retval -ENOMEM Failed to allocate virtqueue memory.
  */
 static inline int virtio_init_virtqueues(
