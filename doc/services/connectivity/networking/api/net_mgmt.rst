@@ -131,6 +131,11 @@ Or similarly using :c:macro:`NET_MGMT_REGISTER_EVENT_HANDLER`.
    :kconfig:option:`CONFIG_NET_MGMT_EVENT_INFO` is enabled. Otherwise these are
    ``NULL`` and zero.
 
+   Some network subsystems supply event data without copying it into the event queue.
+   Treat that data as read-only and copy any information needed beyond the callback
+   before the callback returns. Synchronous waiters receive the event ID but not this
+   payload. Their event data pointer and length are ``NULL`` and zero.
+
 .. code-block:: c
 
 	/*

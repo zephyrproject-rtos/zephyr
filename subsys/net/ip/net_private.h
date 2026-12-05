@@ -71,6 +71,27 @@ union net_mgmt_events {
 
 #include "connection.h"
 
+struct net_mgmt_event_owned_info {
+	const void *data;
+	void (*release)(struct net_mgmt_event_owned_info *owner);
+};
+
+/*
+ * Transfer a payload to net_mgmt without copying it. The owner, its data
+ * and its release function must be valid, and length must be positive.
+ * The notifier must not use the owner or its data after this call.
+ *
+ * Static and dynamic callbacks borrow the read-only payload for the duration
+ * of their callback. Event waiters receive the event but no data.
+ *
+ * net_mgmt calls the release function once after all callbacks have returned.
+ * If event filtering or queuing rejects the event, net_mgmt releases the owner
+ * before returning. With direct delivery, net_mgmt also releases the owner
+ * before returning.
+ */
+void net_mgmt_event_notify_owned_info(uint64_t event, struct net_if *iface,
+				      struct net_mgmt_event_owned_info *owner, size_t length);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);
