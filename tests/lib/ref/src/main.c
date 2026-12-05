@@ -4,6 +4,7 @@
  */
 
 #include <zephyr/ztest.h>
+#include <zephyr/ztest_error_hook.h>
 #include <zephyr/sys/ref.h>
 #include <zephyr/sys/util.h>
 
@@ -26,29 +27,48 @@ ZTEST(sys_ref, test_refcount_init)
 {
 	struct sys_refcount rc;
 
-	sys_refcount_init(&rc);
+	sys_refcount_init(&rc, 1);
 
 	zassert_true(sys_refcount_dec(&rc), "A single decrement should reach zero");
 }
 
-/* sys_refcount_dec() returns true only once the last reference is dropped. */
+/*
+ * sys_refcount_inc() returns true only when the first reference is taken,
+ * and sys_refcount_dec() returns true only once the last reference is dropped.
+ */
 ZTEST(sys_ref, test_refcount_inc_dec)
 {
 	struct sys_refcount rc;
 
-	sys_refcount_init(&rc);
-	sys_refcount_inc(&rc);
-	sys_refcount_inc(&rc);
+	sys_refcount_init(&rc, 0);
+	zassert_true(sys_refcount_inc(&rc), "First reference taken");
+	zassert_false(sys_refcount_inc(&rc), "One reference already held");
+	sys_refcount_inc_nonzero(&rc); /* Take a reference using non-zero increment */
 
 	zassert_false(sys_refcount_dec(&rc), "Two references still held");
 	zassert_false(sys_refcount_dec(&rc), "One reference still held");
 	zassert_true(sys_refcount_dec(&rc), "Last reference dropped");
 }
 
-/* SYS_REFCOUNT_INITIALIZER is equivalent to sys_refcount_init(). */
+/* sys_refcount_inc_nonzero() asserts when the counter is zero. */
+ZTEST(sys_ref, test_refcount_inc_nonzero_zero)
+{
+	struct sys_refcount rc = SYS_REFCOUNT_INIT(0);
+
+	ztest_set_assert_valid(true);
+	sys_refcount_inc_nonzero(&rc);
+
+	/*
+	 * The assertion in sys_refcount_inc_nonzero() must terminate this test.
+	 * Returning here means it did not fire.
+	 */
+	ztest_test_fail();
+}
+
+/* SYS_REFCOUNT_INIT() is equivalent to sys_refcount_init(). */
 ZTEST(sys_ref, test_refcount_static_init)
 {
-	struct sys_refcount rc = SYS_REFCOUNT_INITIALIZER;
+	struct sys_refcount rc = SYS_REFCOUNT_INIT(1);
 
 	zassert_true(sys_refcount_dec(&rc), "A single decrement should reach zero");
 }
@@ -60,7 +80,7 @@ ZTEST(sys_ref, test_refcount_saturation)
 
 	atomic_set(&rc.value, SYS_REFCOUNT_SATURATED);
 
-	sys_refcount_inc(&rc);
+	zassert_false(sys_refcount_inc(&rc), "Saturated increment is already non-zero");
 	zassert_equal(atomic_get(&rc.value), SYS_REFCOUNT_SATURATED,
 		      "Increment must not move a saturated counter");
 
