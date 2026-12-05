@@ -891,11 +891,12 @@ static inline bool k_thread_is_user_thread(const struct k_thread *thread)
  *
  * This routine permanently stops execution of @a thread. The thread is taken
  * off all kernel queues it is part of (i.e. the ready queue, the timeout
- * queue, or a kernel object wait queue). However, any kernel resources the
- * thread might currently own (such as mutexes or memory blocks) are not
- * released. If priority inheritance is enabled, the thread's held mutex
- * list will also be left in an inconsistent state. It is the responsibility
- * of the caller of this routine to ensure all necessary cleanup is performed.
+ * queue, or a kernel object wait queue). Mutexes held by the thread are
+ * released, each one passing to its highest priority waiter as it would on
+ * k_mutex_unlock(). However, any other kernel resources the thread might
+ * currently own (such as memory blocks) are not released. It is the
+ * responsibility of the caller of this routine to ensure all necessary
+ * cleanup is performed.
  *
  * After k_thread_abort() returns, the thread is guaranteed not to be
  * running or to become runnable anywhere on the system.  Normally
@@ -3786,10 +3787,8 @@ struct k_mutex {
 	/** Current lock count */
 	uint32_t lock_count;
 
-#if Z_MUTEX_PI_ENABLED
 	/** Node for linking this mutex into the owner thread's held_mutexes list */
 	sys_snode_t held_node;
-#endif /* Z_MUTEX_PI_ENABLED */
 
 #ifdef CONFIG_OBJ_CORE_MUTEX
 	struct k_obj_core obj_core;
@@ -3802,18 +3801,12 @@ struct k_mutex {
 /**
  * @cond INTERNAL_HIDDEN
  */
-#if Z_MUTEX_PI_ENABLED
-#define Z_MUTEX_HELD_NODE_INIT	.held_node = {NULL},
-#else
-#define Z_MUTEX_HELD_NODE_INIT
-#endif
-
 #define Z_MUTEX_INITIALIZER(obj) \
 	{ \
 	.wait_q = Z_WAIT_Q_INIT(&(obj).wait_q), \
 	.owner = NULL, \
 	.lock_count = 0, \
-	Z_MUTEX_HELD_NODE_INIT \
+	.held_node = {NULL}, \
 	}
 /**
  * INTERNAL_HIDDEN @endcond

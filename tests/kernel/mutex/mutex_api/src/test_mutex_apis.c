@@ -584,6 +584,142 @@ ZTEST(mutex_api_1cpu, test_mutex_timeout_race_during_priority_inversion)
 	k_mutex_unlock(&tmutex);
 }
 
+/* used only by the thread exit tests below */
+static K_MUTEX_DEFINE(exit_mutex);
+static K_MUTEX_DEFINE(exit_mutex2);
+static K_SEM_DEFINE(exit_sem, 0, 1);
+static int exit_waiter_ret;
+static struct k_thread *exit_waiter_owner;
+
+static void tThread_lock_and_exit(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p3);
+
+	zassert_ok(k_mutex_lock((struct k_mutex *)p1, K_NO_WAIT));
+	zassert_ok(k_mutex_lock((struct k_mutex *)p1, K_NO_WAIT));
+	zassert_ok(k_mutex_lock((struct k_mutex *)p2, K_NO_WAIT));
+
+	/* return with both mutexes held, the first one locked twice */
+}
+
+static void tThread_lock_and_sleep(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	zassert_ok(k_mutex_lock((struct k_mutex *)p1, K_NO_WAIT));
+	k_sem_give(&exit_sem);
+
+	/* hold the mutex until aborted */
+	k_sleep(K_FOREVER);
+}
+
+static void tThread_lock_after_abort(void *p1, void *p2, void *p3)
+{
+	struct k_mutex *mutex = (struct k_mutex *)p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	exit_waiter_ret = k_mutex_lock(mutex, K_MSEC(TIMEOUT));
+	if (exit_waiter_ret == 0) {
+		exit_waiter_owner = mutex->owner;
+		k_mutex_unlock(mutex);
+	}
+}
+
+/**
+ * @brief Verify a thread that exits holding mutexes releases them.
+ *
+ * @details
+ * A thread locks one mutex twice and a second mutex once, then returns
+ * from its entry function without unlocking either. Once the thread has
+ * terminated, both mutexes must be unlocked and lockable by another thread.
+ *
+ * Test steps:
+ * - Spawn a thread that locks the mutexes and returns, and join it.
+ * - Lock both mutexes with K_NO_WAIT, then unlock them.
+ *
+ * Expected result:
+ * - Both K_NO_WAIT locks succeed and the test thread becomes the owner,
+ *   with a lock count of 1.
+ *
+ * @ingroup kernel_mutex_tests
+ * @see k_mutex_lock()
+ * @see k_thread_join()
+ */
+ZTEST(mutex_api_1cpu, test_mutex_released_on_thread_exit)
+{
+	k_mutex_init(&exit_mutex);
+	k_mutex_init(&exit_mutex2);
+
+	k_thread_create(&tdata, tstack, STACK_SIZE,
+			tThread_lock_and_exit, &exit_mutex, &exit_mutex2, NULL,
+			K_PRIO_PREEMPT(THREAD_HIGH_PRIORITY), 0, K_NO_WAIT);
+	zassert_ok(k_thread_join(&tdata, K_MSEC(TIMEOUT)));
+
+	zassert_ok(k_mutex_lock(&exit_mutex, K_NO_WAIT),
+		   "mutex still locked after its owner exited");
+	zassert_equal(exit_mutex.owner, k_current_get());
+	zassert_equal(exit_mutex.lock_count, 1);
+
+	zassert_ok(k_mutex_lock(&exit_mutex2, K_NO_WAIT),
+		   "mutex still locked after its owner exited");
+	zassert_equal(exit_mutex2.owner, k_current_get());
+	zassert_equal(exit_mutex2.lock_count, 1);
+
+	zassert_ok(k_mutex_unlock(&exit_mutex2));
+	zassert_ok(k_mutex_unlock(&exit_mutex));
+}
+
+/**
+ * @brief Verify aborting a mutex owner hands the mutex to its waiter.
+ *
+ * @details
+ * A thread holds a mutex while a second thread waits for it. Aborting the
+ * owner must pass the mutex to the waiter, as unlocking it would.
+ *
+ * Test steps:
+ * - Spawn a thread that locks the mutex and sleeps.
+ * - Spawn a waiter that locks the mutex with a finite timeout.
+ * - Abort the owner and join the waiter.
+ *
+ * Expected result:
+ * - The waiter's lock succeeds with the waiter as the owner, and the
+ *   mutex is unlocked once the waiter has released it.
+ *
+ * @ingroup kernel_mutex_tests
+ * @see k_mutex_lock()
+ * @see k_thread_abort()
+ */
+ZTEST(mutex_api_1cpu, test_mutex_handed_off_on_owner_abort)
+{
+	k_mutex_init(&exit_mutex);
+	k_sem_reset(&exit_sem);
+	exit_waiter_ret = -1;
+	exit_waiter_owner = NULL;
+
+	k_thread_create(&tdata, tstack, STACK_SIZE,
+			tThread_lock_and_sleep, &exit_mutex, NULL, NULL,
+			K_PRIO_PREEMPT(THREAD_LOW_PRIORITY), 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(&exit_sem, K_MSEC(TIMEOUT)));
+
+	k_thread_create(&tdata2, tstack2, STACK_SIZE,
+			tThread_lock_after_abort, &exit_mutex, NULL, NULL,
+			K_PRIO_PREEMPT(THREAD_HIGH_PRIORITY), 0, K_NO_WAIT);
+
+	/* let the waiter block on the mutex */
+	k_sleep(K_MSEC(10));
+
+	k_thread_abort(&tdata);
+	zassert_ok(k_thread_join(&tdata2, K_MSEC(2 * TIMEOUT)));
+
+	zassert_ok(exit_waiter_ret, "waiter did not get the mutex of the aborted owner");
+	zassert_equal(exit_waiter_owner, &tdata2);
+	zassert_is_null(exit_mutex.owner);
+	zassert_equal(exit_mutex.lock_count, 0);
+}
+
 static void *mutex_api_tests_setup(void)
 {
 #ifdef CONFIG_USERSPACE
