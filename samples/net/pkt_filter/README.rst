@@ -60,14 +60,17 @@ In network shell, you can monitor the network packet filters:
    [ 3]  recv        OK             N/A    N/A          N/A  1    iface[1]
    [ 4]  recv        OK             N/A    N/A          N/A  2    iface[2],eth vlan type[0x0806]
    [ 5]  recv        OK             N/A    N/A          N/A  2    iface[3],eth vlan type[0x0806]
-   [ 6]  recv        DROP           N/A    N/A          N/A  0
-   [ 7]  local recv  OK             N/A    N/A          N/A  1    local_in[fn=0x804a755, data=0x809204c]
-   [ 8]  local recv  DROP           N/A    N/A          N/A  2    iface[3],udp dst port[4242]
-   [ 9]  local recv  DROP           N/A    N/A          N/A  2    tcp flags[0x02/0x12],tcp dst port[8080]
-   [10]  local recv  DROP           N/A    N/A          N/A  3    udp dst port[5000],ip src block[203.0.113.2],ip src block[2001:db8:200::2]
-   [11]  local recv  OK             N/A    N/A          N/A  0
-   [12]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
-   [13]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
+   [ 6]  recv        OK             N/A    N/A          N/A  2    iface[3],eth vlan type[0x86dd]
+   [ 7]  recv        DROP           N/A    N/A          N/A  0
+   [ 8]  local recv  OK             N/A    N/A          N/A  1    local_in[fn=0x804a755, data=0x809204c]
+   [ 9]  local recv  DROP           N/A    N/A          N/A  2    iface[3],udp dst port[4242]
+   [10]  local recv  DROP           N/A    N/A          N/A  2    tcp flags[0x02/0x12],tcp dst port[8080]
+   [11]  local recv  DROP           N/A    N/A          N/A  3    udp dst port[5000],ip src block[203.0.113.2],ip src block[2001:db8:200::2]
+   [12]  local recv  DROP           N/A    N/A          N/A  2    iface[3],icmpv4 type[8]
+   [13]  local recv  DROP           N/A    N/A          N/A  2    iface[1],icmpv6 type[134]
+   [14]  local recv  OK             N/A    N/A          N/A  0
+   [15]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
+   [16]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
 
 The above sample application network packet filter rules can be interpreted
 like this:
@@ -84,34 +87,57 @@ like this:
 
 * Rule 5: Allow ARP packets (Ethernet type 0x0806) to VLAN interface 3
 
-* Rule 6: Drop all other packets. This also means that IPv6 packets are
-  dropped.
+* Rule 6: Allow IPv6 packets (Ethernet type 0x86dd) to VLAN interface 3
 
-* Rule 7: Call the ``handler_local_in()`` function of the sample for each received UDP or TCP
-  packet. The function counts the packets and returns false, so this rule does not match any
-  packet and the rules that follow decide what happens to it.
+* Rule 7: Drop all other packets. This also means that IPv6 packets to VLAN
+  interface 2 are dropped.
 
-* Rule 8: Drop UDP datagrams to port 4242 received from network interface 3, which is the
+* Rule 8: Call the ``handler_local_in()`` function of the sample for each received UDP, TCP or
+  ICMP packet. The function counts the packets and returns false, so this rule does not match
+  any packet and the rules that follow decide what happens to it.
+
+* Rule 9: Drop UDP datagrams to port 4242 received from network interface 3, which is the
   second VLAN interface.
 
-* Rule 9: Drop TCP connection requests to port 8080. A connection request is a TCP segment
+* Rule 10: Drop TCP connection requests to port 8080. A connection request is a TCP segment
   with the SYN flag (0x02) set and the ACK flag (0x10) clear.
 
-* Rule 10: Accept UDP datagrams to port 5000 from one host only, the peer on the second VLAN,
+* Rule 11: Accept UDP datagrams to port 5000 from one host only, the peer on the second VLAN,
   by dropping the ones that are not from ``203.0.113.2`` or ``2001:db8:200::2``. Each address
   condition only restricts the packets of its address family and is true for the packets of
   the other one, so one rule can have a condition for the IPv4 and one for the IPv6 address.
 
-* Rule 11: Accept all other packets.
+* Rule 12: Drop ICMPv4 echo requests (ICMPv4 type 8) received from network interface 3, so
+  that the second VLAN interface does not answer ping requests.
 
-* Rule 12: Drop IPv4 packets where the source address is either ``192.0.2.2`` or
+* Rule 13: Drop ICMPv6 router advertisements (ICMPv6 type 134) received from Ethernet
+  interface 1, so that a router on that network cannot configure the interface. A router on
+  the second VLAN still can, as the rule does not match the packets of that interface.
+
+* Rule 14: Accept all other packets.
+
+* Rule 15: Drop IPv4 packets where the source address is either ``192.0.2.2`` or
   ``198.51.100.3``.
 
-* Rule 13: Drop IPv6 packets where the source address is either ``2001:db8::2`` or
+* Rule 16: Drop IPv6 packets where the source address is either ``2001:db8::2`` or
   ``2001:db8::100:2``.
 
-If you enable network packet priority option :kconfig:option:`CONFIG_NET_SAMPLE_USE_PACKET_PRIORITIES`
-then the sample will install extra rules for setting up the priorities.
+The extra config file :zephyr_file:`samples/net/pkt_filter/priority.conf` enables the network
+packet priority option :kconfig:option:`CONFIG_NET_SAMPLE_USE_PACKET_PRIORITIES`, with which
+the sample installs extra rules for setting up the priorities. It also creates two receive
+traffic class queues (:kconfig:option:`CONFIG_NET_TC_RX_COUNT`) and lets high priority packets
+skip them (:kconfig:option:`CONFIG_NET_TC_RX_SKIP_FOR_HIGH_PRIO`), which the ``Queue`` and
+``Thread-Prio`` columns below show:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/net/pkt_filter
+   :board: <board to use>
+   :conf: "prj.conf vlan.conf"
+   :gen-args: -DEXTRA_CONF_FILE=priority.conf
+   :goals: build
+   :compact:
+
+.. code-block:: console
 
    uart:~$ net filter
    Rule  Type        Verdict   Pkt-Prio  Queue  Thread-Prio  Tests
@@ -125,21 +151,24 @@ then the sample will install extra rules for setting up the priorities.
    [ 8]  recv        OK             N/A    N/A          N/A  1    iface[1]
    [ 9]  recv        OK             N/A    N/A          N/A  2    iface[2],eth vlan type[0x0806]
    [10]  recv        OK             N/A    N/A          N/A  2    iface[3],eth vlan type[0x0806]
-   [11]  recv        DROP           N/A    N/A          N/A  0
-   [12]  local recv  OK             N/A    N/A          N/A  1    local_in[fn=0x804a755, data=0x809324c]
-   [13]  local recv  DROP           N/A    N/A          N/A  2    iface[3],udp dst port[4242]
-   [14]  local recv  DROP           N/A    N/A          N/A  2    tcp flags[0x02/0x12],tcp dst port[8080]
-   [15]  local recv  DROP           N/A    N/A          N/A  3    udp dst port[5000],ip src block[203.0.113.2],ip src block[2001:db8:200::2]
-   [16]  local recv  OK             N/A    N/A          N/A  0
-   [17]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
-   [18]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
+   [11]  recv        OK             N/A    N/A          N/A  2    iface[3],eth vlan type[0x86dd]
+   [12]  recv        DROP           N/A    N/A          N/A  0
+   [13]  local recv  OK             N/A    N/A          N/A  1    local_in[fn=0x804a755, data=0x809324c]
+   [14]  local recv  DROP           N/A    N/A          N/A  2    iface[3],udp dst port[4242]
+   [15]  local recv  DROP           N/A    N/A          N/A  2    tcp flags[0x02/0x12],tcp dst port[8080]
+   [16]  local recv  DROP           N/A    N/A          N/A  3    udp dst port[5000],ip src block[203.0.113.2],ip src block[2001:db8:200::2]
+   [17]  local recv  DROP           N/A    N/A          N/A  2    iface[3],icmpv4 type[8]
+   [18]  local recv  DROP           N/A    N/A          N/A  2    iface[1],icmpv6 type[134]
+   [19]  local recv  OK             N/A    N/A          N/A  0
+   [20]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
+   [21]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
 
 The above sample application network packet filter rules can be interpreted
 like this:
 
 * Rules 1 - 5: Add rules to set network packet priority to certain type packets.
 
-* Rule 6 - 18: These are the same as in previous rule list.
+* Rules 6 - 21: These are the same as in previous rule list.
 
 The network statistics can be used to see that the packets are dropped.
 Use ``net stats`` command to monitor statistics.
@@ -151,34 +180,47 @@ You can verify the rules from network shell:
    uart:~$ net ping 2001:db8:100::2 -c 2
    PING 2001:db8:100::2
    Ping timeout
+   --- ping statistics ---
+   2 packets transmitted, 0 received, 100% packet loss
    uart:~$ net stats 2
    Interface 0x8089c6c (Virtual) [2]
    ==================================
-   IPv6 recv      0        sent    3       drop    0       forwarded       0
-   IPv6 ND recv   0        sent    7       drop    1
-   IPv6 MLD recv  0        sent    0       drop    0
-   ICMP recv      0        sent    3       drop    0
+   IPv6 recv      0        sent    13      drop    0       forwarded       0
+   IPv6 ND recv   0        sent    7       drop    0
+   IPv6 MLD recv  0        sent    6       drop    1
    ...
-   Filter drop rx 10       tx      0
-   Bytes received 320
-   Bytes sent     660
+   ICMP recv      0        sent    15      drop    1
+   ...
+   Filter drop rx 10       IPv4    0       IPv6    0       local   0       tx      0
+   Bytes received 0
+   Bytes sent     904
    Processing err 10
 
    uart:~$ net ping 198.51.100.2 -c 1
    PING 198.51.100.2
-   28 bytes from 198.51.100.2 to 198.51.100.1: icmp_seq=1 ttl=64 time=100 ms
+   28 bytes from 198.51.100.2 to 198.51.100.1: icmp_seq=1 ttl=64 time=70 ms
+   --- ping statistics ---
+   1 packets transmitted, 1 received, 0% packet loss
+   rtt min/avg/max = 70/70/70 ms
 
    uart:~$ net ping 198.51.100.2 -c 1 -s 201
    PING 198.51.100.2
    Ping timeout
+   --- ping statistics ---
+   1 packets transmitted, 0 received, 100% packet loss
 
    uart:~$ net ping 203.0.113.2 -c 1
    PING 203.0.113.2
    Ping timeout
+   --- ping statistics ---
+   1 packets transmitted, 0 received, 100% packet loss
 
    uart:~$ net ping 203.0.113.2 -c 1 -s 101
    PING 203.0.113.2
-   125 bytes from 203.0.113.2 to 203.0.113.1: icmp_seq=1 ttl=64 time=20 ms
+   125 bytes from 203.0.113.2 to 203.0.113.1: icmp_seq=1 ttl=64 time=10 ms
+   --- ping statistics ---
+   1 packets transmitted, 1 received, 0% packet loss
+   rtt min/avg/max = 10/10/10 ms
 
 The UDP and TCP rules can be verified from the host, for example with ``nc``. A UDP datagram
 that the host sends to port 4242 of ``203.0.113.1`` is dropped without an answer, while one to
@@ -218,4 +260,68 @@ received from:
    Interface 0x8091ec8 (Virtual) [3]
    ==================================
    ...
-   Filter drop rx 0        IPv4    0       IPv6    0       local   1       tx      0
+   Filter drop rx 1        IPv4    0       IPv6    0       local   1       tx      0
+
+The ``Filter drop rx`` counter holds the answer to the ``net ping 203.0.113.2 -c 1`` command
+above, which rule 2 drops as it is smaller than 100 bytes.
+
+The ICMPv4 rule only drops the echo requests that are received. The last ``net ping`` command
+above still gets its answer because echo replies are not filtered, but a
+``ping -s 100 203.0.113.1`` from the host is not answered. The dropped echo requests are
+counted in the same statistics.
+
+The ICMPv6 rule can be checked with a router on the host that advertises a prefix on the
+Ethernet interface and on the second VLAN, for example ``radvd`` with this configuration:
+
+.. code-block:: none
+
+   interface zeth
+   {
+           AdvSendAdvert on;
+           MaxRtrAdvInterval 10;
+           prefix 2001:db8::/64
+           {
+           };
+   };
+
+   interface vlan.200
+   {
+           AdvSendAdvert on;
+           MaxRtrAdvInterval 10;
+           prefix 2001:db8:200::/64
+           {
+           };
+   };
+
+.. code-block:: console
+
+   $ sudo radvd -n -m stderr -C radvd.conf
+
+The sample drops the router advertisements that it receives from the Ethernet interface, so
+that interface keeps the addresses it has. The second VLAN interface configures an address from
+the prefix that is advertised there:
+
+.. code-block:: console
+
+   uart:~$ net ipv6
+   ...
+   IPv6 addresses for interface 1 (0x8092d50) (Ethernet)
+   ====================================================
+   Unicast:
+
+   Type            State           Lifetime (sec)  Ref     Address
+   autoconf        preferred             infinite  1       fe80::5eff:fe00:533b/128
+   manual          preferred             infinite  1       2001:db8::1/128
+   ...
+   IPv6 addresses for interface 3 (0x8092fa8) (Virtual)
+   ===================================================
+   Unicast:
+
+   Type            State           Lifetime (sec)  Ref     Address
+   manual          preferred             infinite  1       2001:db8:200::1/64
+   autoconf        preferred             infinite  1       fe80::5eff:fe00:533b/128
+   autoconf        preferred                86400  1       2001:db8:200::5eff:fe00:533b/64
+   ...
+
+The dropped router advertisements are counted in the local filter statistics of the Ethernet
+interface, which ``net stats 1`` shows.

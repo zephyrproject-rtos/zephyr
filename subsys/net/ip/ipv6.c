@@ -649,6 +649,7 @@ static inline bool is_src_non_tentative_itself(const uint8_t *src)
 enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv6_access, struct net_ipv6_hdr);
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
 	struct net_if *pkt_iface = net_pkt_iface(pkt);
@@ -949,7 +950,10 @@ enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 
 	switch (current_hdr) {
 	case NET_IPPROTO_ICMPV6:
-		verdict = net_icmpv6_input(pkt, hdr);
+		proto_hdr.icmp = net_icmpv6_input(pkt, &icmp_access);
+		if (proto_hdr.icmp) {
+			verdict = NET_OK;
+		}
 		break;
 	case NET_IPPROTO_TCP:
 		proto_hdr.tcp = net_tcp_input(pkt, &tcp_access);
@@ -996,14 +1000,23 @@ enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 	if (verdict == NET_DROP) {
 		NET_DBG("DROP: because verdict");
 		goto drop;
-	} else if (current_hdr == NET_IPPROTO_ICMPV6) {
-		NET_DBG("%s verdict %s", "ICMPv6", net_verdict2str(verdict));
-		return verdict;
 	}
 
-	verdict = net_conn_input(pkt, &ip, current_hdr, &proto_hdr);
+	if (!net_pkt_filter_local_in_recv_ok(pkt)) {
+		NET_DBG("DROP: pkt filter");
+		net_stats_update_filter_rx_local_drop(pkt_iface);
+		goto drop;
+	}
 
-	NET_DBG("%s verdict %s", "Connection", net_verdict2str(verdict));
+	if (current_hdr == NET_IPPROTO_ICMPV6) {
+		verdict = net_icmpv6_process(pkt, hdr, proto_hdr.icmp);
+
+		NET_DBG("%s verdict %s", "ICMPv6", net_verdict2str(verdict));
+	} else {
+		verdict = net_conn_input(pkt, &ip, current_hdr, &proto_hdr);
+
+		NET_DBG("%s verdict %s", "Connection", net_verdict2str(verdict));
+	}
 
 	if (verdict != NET_DROP) {
 		return verdict;

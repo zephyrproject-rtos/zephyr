@@ -503,6 +503,13 @@ const char *npf_test_get_str(struct npf_test *test, char *buf, size_t len)
 			CONTAINER_OF(test, struct npf_test_tcp_flags, test);
 
 		snprintk(buf, len, "[0x%02x/0x%02x]", test_flags->flags, test_flags->mask);
+
+	} else if (test->type == NPF_TEST_TYPE_ICMPV4_TYPE_MATCH ||
+		   test->type == NPF_TEST_TYPE_ICMPV6_TYPE_MATCH) {
+		struct npf_test_icmp_type *test_icmp =
+			CONTAINER_OF(test, struct npf_test_icmp_type, test);
+
+		snprintk(buf, len, "[%u]", test_icmp->type);
 	}
 
 out:
