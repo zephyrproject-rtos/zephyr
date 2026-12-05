@@ -30,6 +30,19 @@ config I2S_TEST_USE_GPIO_LOOPBACK
 	  data. This option is intended to be used for devices that do not
 	  provide the internal loopback functionality.
 
+config TEST_I2S_RX_CLK_CONTROLLER
+	bool "Configure the RX stream as clock controller"
+	help
+	  Configure the RX stream with bit and frame clock controller options
+	  instead of the target options. Needed for devices whose RX stream is clocked by
+	  the same clock generator as the TX stream and cannot act as clock target.
+
+config TEST_I2S_BIT_CLK_GATED
+	bool "Request a gated bit clock"
+	help
+	  Set I2S_OPT_BIT_CLK_GATED instead of I2S_OPT_BIT_CLK_CONT in every stream configuration.
+	  Needed for devices that only clock the bus while data is transferred.
+
 config I2S_TEST_ALLOWED_DATA_OFFSET
 	int "Allowed offset in received data"
 	default 2 if DT_HAS_NORDIC_NRF_I2S_ENABLED || DT_HAS_NORDIC_NRF_TDM_ENABLED
