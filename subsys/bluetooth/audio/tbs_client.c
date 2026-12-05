@@ -785,6 +785,19 @@ static void tbs_client_gatt_read_complete(struct bt_tbs_instance *inst)
 	atomic_clear_bit(inst->flags, BT_TBS_CLIENT_FLAG_BUSY);
 }
 
+static int tbs_client_gatt_read_start(struct bt_conn *conn, struct bt_tbs_instance *inst,
+				      uint16_t handle, bt_gatt_read_func_t func)
+{
+	/* Use read_buf; length may be larger than minimum BT_ATT_MTU */
+	initialize_net_buf_read_buffer(inst);
+	inst->read_params.func = func;
+	inst->read_params.handle_count = 1U;
+	inst->read_params.single.handle = handle;
+	inst->read_params.single.offset = 0U;
+
+	return bt_gatt_read(conn, &inst->read_params);
+}
+
 static int tbs_client_gatt_read(struct bt_conn *conn, struct bt_tbs_instance *inst, uint16_t handle,
 				bt_gatt_read_func_t func)
 {
@@ -796,14 +809,7 @@ static int tbs_client_gatt_read(struct bt_conn *conn, struct bt_tbs_instance *in
 		return -EBUSY;
 	}
 
-	/* Use read_buf; length may be larger than minimum BT_ATT_MTU */
-	initialize_net_buf_read_buffer(inst);
-	inst->read_params.func = func;
-	inst->read_params.handle_count = 1U;
-	inst->read_params.single.handle = handle;
-	inst->read_params.single.offset = 0U;
-
-	err = bt_gatt_read(conn, &inst->read_params);
+	err = tbs_client_gatt_read_start(conn, inst, handle, func);
 	if (err != 0) {
 		tbs_client_gatt_read_complete(inst);
 
@@ -831,6 +837,18 @@ static uint8_t inst_cnt(struct bt_tbs_server_inst *srv_inst)
 #endif /* CONFIG_BT_TBS_CLIENT_TBS */
 }
 
+static void clear_all_busy(struct bt_tbs_server_inst *srv_inst)
+{
+#if defined(CONFIG_BT_TBS_CLIENT_GTBS)
+	atomic_clear_bit(srv_inst->gtbs_inst.flags, BT_TBS_CLIENT_FLAG_BUSY);
+#endif /* CONFIG_BT_TBS_CLIENT_GTBS */
+#if defined(CONFIG_BT_TBS_CLIENT_TBS)
+	for (size_t i = 0U; i < ARRAY_SIZE(srv_inst->tbs_insts); i++) {
+		atomic_clear_bit(srv_inst->tbs_insts[i].flags, BT_TBS_CLIENT_FLAG_BUSY);
+	}
+#endif /* CONFIG_BT_TBS_CLIENT_TBS */
+}
+
 static void tbs_client_discover_complete(struct bt_conn *conn, int err)
 {
 	struct bt_tbs_server_inst *srv_inst = &srv_insts[bt_conn_index(conn)];
@@ -841,14 +859,7 @@ static void tbs_client_discover_complete(struct bt_conn *conn, int err)
 	/* Clear the current instance in discovery */
 	srv_inst->current_inst = NULL;
 
-#if defined(CONFIG_BT_TBS_CLIENT_GTBS)
-	atomic_clear_bit(srv_inst->gtbs_inst.flags, BT_TBS_CLIENT_FLAG_BUSY);
-#endif /* CONFIG_BT_TBS_CLIENT_GTBS */
-#if defined(CONFIG_BT_TBS_CLIENT_TBS)
-	for (size_t i = 0U; i < ARRAY_SIZE(srv_inst->tbs_insts); i++) {
-		atomic_clear_bit(srv_inst->tbs_insts[i].flags, BT_TBS_CLIENT_FLAG_BUSY);
-	}
-#endif /* CONFIG_BT_TBS_CLIENT_TBS */
+	clear_all_busy(srv_inst);
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&tbs_client_cbs, listener, next, _node) {
 		if (listener->discover != NULL) {
@@ -1546,7 +1557,8 @@ static uint8_t disc_read_ccid_cb(struct bt_conn *conn, uint8_t err,
 		}
 	}
 
-	tbs_client_gatt_read_complete(inst);
+	/* The instance stays busy until the discovery completes */
+	(void)memset(&inst->read_params, 0, sizeof(inst->read_params));
 
 	if (cb_err != 0) {
 		tbs_client_discover_complete(conn, cb_err);
@@ -1564,8 +1576,10 @@ static void tbs_client_disc_read_ccid(struct bt_conn *conn)
 	struct bt_tbs_instance *inst = srv_inst->current_inst;
 	int err;
 
-	err = tbs_client_gatt_read(conn, inst, inst->ccid_handle, disc_read_ccid_cb);
+	/* The discovery has set the instance busy, so do not check or clear the busy flag */
+	err = tbs_client_gatt_read_start(conn, inst, inst->ccid_handle, disc_read_ccid_cb);
 	if (err != 0) {
+		(void)memset(&inst->read_params, 0, sizeof(inst->read_params));
 		tbs_client_discover_complete(conn, err);
 	}
 }
@@ -2495,15 +2509,13 @@ static void tbs_inst_reset(struct bt_tbs_instance *inst)
 	(void)memset(&inst->read_params, 0, sizeof(inst->read_params));
 	(void)memset(inst->read_buf, 0, sizeof(inst->read_buf));
 	(void)memset(&inst->net_buf, 0, sizeof(inst->net_buf));
-
-	/* Not busy during discovery, as before: it reads the CCID with tbs_client_gatt_read() */
-	(void)memset(inst->flags, 0, sizeof(inst->flags));
 }
 
 int bt_tbs_client_discover(struct bt_conn *conn)
 {
 	uint8_t conn_index;
 	struct bt_tbs_server_inst *srv_inst;
+	int err;
 
 	if (conn == NULL) {
 		return -ENOTCONN;
@@ -2528,10 +2540,15 @@ int bt_tbs_client_discover(struct bt_conn *conn)
 #endif /* CONFIG_BT_TBS_CLIENT_TBS */
 #if defined(CONFIG_BT_TBS_CLIENT_GTBS)
 	tbs_inst_reset(&srv_inst->gtbs_inst);
-	return primary_discover_gtbs(conn);
+	err = primary_discover_gtbs(conn);
 #else
-	return primary_discover_tbs(conn);
+	err = primary_discover_tbs(conn);
 #endif /* CONFIG_BT_TBS_CLIENT_GTBS */
+	if (err != 0) {
+		clear_all_busy(srv_inst);
+	}
+
+	return err;
 }
 
 int bt_tbs_client_register_cb(struct bt_tbs_client_cb *cb)
