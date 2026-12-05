@@ -247,6 +247,16 @@ static int spi_dw_validate_config(const struct device *dev,
 		return -EINVAL;
 	}
 
+	/* The hardware chip select is selected with BIT(peripheral) in the
+	 * 32-bit SER register, so an index of 32 or more does not fit it.
+	 */
+	if (((config->operation & SPI_OP_MODE_PERIPHERAL) == 0U) &&
+	    !spi_cs_is_gpio(config) && (config->peripheral >= 32U)) {
+		LOG_ERR("(%s): Invalid hardware chip select %u", dev->name,
+			config->peripheral);
+		return -EINVAL;
+	}
+
 	return 0;
 }
 
