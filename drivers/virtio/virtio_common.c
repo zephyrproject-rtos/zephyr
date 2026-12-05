@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/virtio.h>
@@ -12,12 +14,37 @@
 
 LOG_MODULE_REGISTER(virtio_common, CONFIG_VIRTIO_LOG_LEVEL);
 
+#define VIRTIO_RESET_POLL_DELAY_US 100U
+#define VIRTIO_RESET_MAX_POLLS     10000U
+
+int virtio_wait_reset(const struct device *dev, uint32_t (*read_status)(const struct device *dev))
+{
+	uint32_t polls = VIRTIO_RESET_MAX_POLLS;
+
+	while (read_status(dev) != 0U) {
+		if (polls == 0U) {
+			LOG_ERR("%s reset timed out", dev->name);
+			return -ETIMEDOUT;
+		}
+		polls--;
+		k_busy_wait(VIRTIO_RESET_POLL_DELAY_US);
+	}
+
+	return 0;
+}
+
 void virtio_isr(const struct device *dev, uint8_t isr_status, uint16_t virtqueue_count)
 {
-	if (isr_status & VIRTIO_QUEUE_INTERRUPT) {
-		for (int i = 0; i < virtqueue_count; i++) {
+	if ((isr_status & VIRTIO_QUEUE_INTERRUPT) != 0U) {
+		for (uint16_t i = 0U; i < virtqueue_count; i++) {
 			struct virtq *vq = virtio_get_virtqueue(dev, i);
-			uint16_t used_idx = sys_le16_to_cpu(vq->used->idx);
+			uint16_t used_idx;
+
+			if ((vq == NULL) || (vq->num == 0U)) {
+				continue;
+			}
+
+			used_idx = sys_le16_to_cpu(vq->used->idx);
 
 			while (vq->last_used_idx != used_idx) {
 				uint16_t idx = vq->last_used_idx % vq->num;

@@ -38,11 +38,14 @@ static void entropy_virtio_virtq_recv_cb(void *priv, uint32_t len)
 
 static uint16_t entropy_virtio_enum_queues_cb(uint16_t q_index, uint16_t q_size_max, void *unused)
 {
+	ARG_UNUSED(q_size_max);
+	ARG_UNUSED(unused);
+
 	if (q_index == VIRTIO_ENTROPY_QUEUE_IDX) {
-		return MIN(1, q_size_max);
+		return 1U;
 	}
 
-	return 0;
+	return 0U;
 }
 
 static int entropy_virtio_get_entropy(const struct device *dev, uint8_t *buffer, uint16_t length)
@@ -100,6 +103,10 @@ static int entropy_virtio_init(const struct device *dev)
 	const struct entropy_virtio_config *cfg = dev->config;
 	struct entropy_virtio_data *data = dev->data;
 	int ret;
+
+	if (!device_is_ready(cfg->vdev)) {
+		return -ENODEV;
+	}
 
 	ret = virtio_commit_feature_bits(cfg->vdev);
 	if (ret != 0) {
