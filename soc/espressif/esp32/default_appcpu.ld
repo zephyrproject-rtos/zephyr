@@ -17,12 +17,11 @@
 #include "memory.h"
 
 /* User available SRAM memory segments */
-appcpu_iram_end = USER_IRAM_END - APPCPU_DRAM_SIZE;
-appcpu_iram_org = appcpu_iram_end - APPCPU_IRAM_SIZE;
-appcpu_iram_len = APPCPU_IRAM_SIZE;
+appcpu_iram_org = APPCPU_IRAM_START;
+appcpu_iram_len = APPCPU_IRAM_END - APPCPU_IRAM_START;
 
-appcpu_dram_org = APPCPU_DRAM_ORG;
-appcpu_dram_len = APPCPU_DRAM_SIZE;
+appcpu_dram_org = APPCPU_DRAM_START;
+appcpu_dram_len = APPCPU_DRAM_END - APPCPU_DRAM_START;
 
 /* Aliases */
 #define ROMABLE_REGION   FLASH
@@ -399,6 +398,7 @@ SECTIONS
 
   .dram0.end :
   {
+    . = ALIGN(4);
     __data_end = ABSOLUTE(.);
     _data_end = ABSOLUTE(.);
   } GROUP_DATA_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)

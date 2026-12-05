@@ -118,7 +118,13 @@
 
 #define APPCPU_SRAM_SIZE (APPCPU_IRAM_SIZE + APPCPU_DRAM_SIZE)
 
-#define APPCPU_DRAM_ORG USER_DRAM1_START
+/* APPCPU regions: default_appcpu.ld places the APPCPU image in them and
+ * default.ld keeps them out of the PROCPU image.
+ */
+#define APPCPU_IRAM_END   (USER_IRAM_END - APPCPU_DRAM_SIZE)
+#define APPCPU_IRAM_START (APPCPU_IRAM_END - APPCPU_IRAM_SIZE)
+#define APPCPU_DRAM_START USER_DRAM1_START
+#define APPCPU_DRAM_END   (APPCPU_DRAM_START + APPCPU_DRAM_SIZE)
 
 /* Cached memories */
 #define ICACHE0_START DT_REG_ADDR(DT_NODELABEL(icache0))
