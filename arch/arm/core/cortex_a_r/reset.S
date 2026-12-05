@@ -97,6 +97,23 @@ SECTION_SUBSEC_FUNC(TEXT, _reset_section, __start)
     isb
 #endif /* CONFIG_GIC_V3 */
 
+    /*
+     * Zero the virtual offset, which resets to an UNKNOWN value on each core.
+     * Zephyr uses the virtual counter, and the timer code needs it to read
+     * the same on every core. CNTVOFF is only accessible from Hyp mode, or
+     * from Monitor mode with SCR.NS set.
+     */
+    mrc p15, 0, r0, c1, c1, 0      /* Read SCR */
+    orr r1, r0, #SCR_NS_BIT
+    mcr p15, 0, r1, c1, c1, 0
+    isb
+    mov r2, #0
+    mov r3, #0
+    mcrr p15, 4, r2, r3, c14       /* Write CNTVOFF */
+    isb
+    mcr p15, 0, r0, c1, c1, 0      /* Restore SCR */
+    isb
+
     /* Return to Secure SVC mode */
     cps #MODE_SVC
     isb
@@ -263,6 +280,39 @@ EL1_Reset_Handler:
 #endif
 
     ldr r0, =arm_cpu_boot_params
+
+#if DT_HAS_CHOSEN(zephyr_primary_cpu)
+    /*
+     * The CPU of the zephyr,primary-cpu chosen node is the primary core. Any
+     * other core waits for arch_cpu_start() to publish its MPID in
+     * arm_cpu_boot_params.mpid, which is in .noinit: set it to -1 before the
+     * first read, so that whatever the RAM holds is not taken as a start
+     * request. arch_cpu_start() keeps publishing until the core answers, in
+     * case this store lands after its own.
+     *
+     * The property replaces the voting lock below: every core branches out of
+     * this block, so none of them runs it.
+     */
+    get_cpu_id r1
+    ldr r3, =DT_REG_ADDR(DT_CHOSEN(zephyr_primary_cpu))
+    cmp r1, r3
+#if CONFIG_MP_MAX_NUM_CPUS > 1
+    beq _primary_core
+    mvn r3, #0
+    str r3, [r0, #BOOT_PARAM_MPID_OFFSET]
+    dsb
+    b _secondary_core
+#else
+    /*
+     * A single-CPU image runs on the chosen primary core only. On a SoC that
+     * starts every core at reset, the other cores stay here.
+     */
+    beq 1f
+0:  wfi
+    b 0b
+1:
+#endif
+#endif /* DT_HAS_CHOSEN(zephyr_primary_cpu) */
 
 #if CONFIG_MP_MAX_NUM_CPUS > 1
     /*
