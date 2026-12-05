@@ -1,0 +1,44 @@
+/*
+ * Copyright (c) 2026 Zhanfei Wang <hkdwzfy@gmail.com>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef ZEPHYR_SOC_GD_GD32_GD32F30X_GD32_REGS_H_
+#define ZEPHYR_SOC_GD_GD32_GD32F30X_GD32_REGS_H_
+
+#include <zephyr/sys/util_macro.h>
+
+/* RCU register offsets */
+#define RCU_CFG0_OFFSET      0x04U
+#define RCU_AHBEN_OFFSET     0x14U
+#define RCU_APB2EN_OFFSET    0x18U
+#define RCU_APB1EN_OFFSET    0x1CU
+#define RCU_RSTSCK_OFFSET    0x24U
+#define RCU_APB2RST_OFFSET   0x0CU
+#define RCU_APB1RST_OFFSET   0x10U
+#define RCU_AHBRST_OFFSET    0x28U
+#define RCU_ADDAPB1EN_OFFSET 0xE4U
+
+#define RCU_CFG0_AHBPSC_POS  4U
+#define RCU_CFG0_AHBPSC_MSK  (BIT_MASK(4) << RCU_CFG0_AHBPSC_POS)
+#define RCU_CFG0_APB1PSC_POS 8U
+#define RCU_CFG0_APB1PSC_MSK (BIT_MASK(3) << RCU_CFG0_APB1PSC_POS)
+#define RCU_CFG0_APB2PSC_POS 11U
+#define RCU_CFG0_APB2PSC_MSK (BIT_MASK(3) << RCU_CFG0_APB2PSC_POS)
+
+#define RCU_RSTSCK_RSTFC     BIT(24)
+#define RCU_RSTSCK_EPRSTF    BIT(26)
+#define RCU_RSTSCK_PORRSTF   BIT(27)
+#define RCU_RSTSCK_SWRSTF    BIT(28)
+#define RCU_RSTSCK_FWDGTRSTF BIT(29)
+#define RCU_RSTSCK_WWDGTRSTF BIT(30)
+#define RCU_RSTSCK_LPRSTF    BIT(31)
+
+#define GD32_UID_BASE         0x1FFFF7E8U
+#define GD32_UID_WORD0        (GD32_UID_BASE + 0x0U)
+#define GD32_UID_WORD1        (GD32_UID_BASE + 0x4U)
+#define GD32_UID_WORD2        (GD32_UID_BASE + 0x8U)
+#define GD32_MEM_DENSITY_BASE 0x1FFFF7E0U
+
+#endif /* ZEPHYR_SOC_GD_GD32_GD32F30X_GD32_REGS_H_ */
