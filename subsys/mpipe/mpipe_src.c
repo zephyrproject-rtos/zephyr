@@ -28,7 +28,7 @@ int mpipe_src_set_property(struct mpipe_object *obj, uint32_t key, const void *v
 		src->num_buffers = (uint32_t)(uintptr_t)val;
 		return 0;
 	default:
-		LOG_ERR("Property %d is unknown", key);
+		LOG_ERR("Element %u: unknown property %u", obj->id, key);
 		return -ENOTSUP;
 	}
 }
@@ -42,7 +42,7 @@ int mpipe_src_get_property(struct mpipe_object *obj, uint32_t key, void *val)
 		*(uint32_t *)val = src->num_buffers;
 		break;
 	default:
-		LOG_ERR("Property %d is unknown", key);
+		LOG_ERR("Element %u: unknown property %u", obj->id, key);
 		return -ENOTSUP;
 	}
 
@@ -66,7 +66,7 @@ static int mpipe_src_query(struct mpipe_pad *pad, struct mpipe_dispatch *query)
 	}
 }
 
-/* Offer one candidate downstream; -ENODATA says the peer has nothing in common */
+/* Offer one candidate downstream; -ENODATA says the peer refuses it, the rest is an error */
 static int mpipe_src_offer_candidate(struct mpipe_src *src, const struct mpipe_structure *candidate)
 {
 	/* The peer answers into the query's storage, so offer a copy of the candidate */
@@ -79,11 +79,7 @@ static int mpipe_src_offer_candidate(struct mpipe_src *src, const struct mpipe_s
 
 	ret = mpipe_pad_query(src->src_pad.peer, &caps_query);
 	if (ret != 0) {
-		return -ENODATA;
-	}
-
-	if (mpipe_structure_is_empty(&caps_storage)) {
-		return -ENODATA;
+		return ret;
 	}
 
 	/* Store negotiated (possibly unfixed) caps on the src pad */
@@ -98,6 +94,10 @@ static int mpipe_src_negotiate(struct mpipe_src *src)
 	uint32_t index;
 	bool is_fixated;
 	int ret;
+
+	if (src->src_pad.peer == NULL) {
+		return -ENOTCONN;
+	}
 
 	/* Offer the capabilities one at a time and keep the first the peer accepts */
 	for (index = 0;; index++) {
@@ -187,14 +187,16 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 				.code = neg_ret,
 			};
 
-			LOG_ERR("Negotiation failed");
+			LOG_ERR("Element %u: negotiation failed (%d)", self->object.id, neg_ret);
 			(void)mpipe_message_post(&msg);
 			return neg_ret;
 		}
 
-		/* Config buffer pool */
-		pool_ret = mpipe_buffer_pool_configure(src->pool, &src->src_pad.caps);
-		if (pool_ret != 0 && pool_ret != -ENOSYS) {
+		/* A source cannot stream without a pool to take its buffers from */
+		pool_ret = (src->pool != NULL)
+				   ? mpipe_buffer_pool_configure(src->pool, &src->src_pad.caps)
+				   : -EINVAL;
+		if (pool_ret != 0) {
 			struct mpipe_message msg = {
 				.origin = self,
 				.type = MPIPE_MESSAGE_ERROR,
@@ -202,14 +204,15 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 				.code = pool_ret,
 			};
 
-			LOG_ERR("Failed to configure source buffer pool");
+			LOG_ERR("Element %u: failed to configure the buffer pool (%d)",
+				self->object.id, pool_ret);
 			(void)mpipe_message_post(&msg);
 			return pool_ret;
 		}
 
 		/* Start buffer pool */
 		pool_ret = mpipe_buffer_pool_start(src->pool);
-		if (pool_ret != 0 && pool_ret != -ENOSYS) {
+		if (pool_ret != 0) {
 			struct mpipe_message msg = {
 				.origin = self,
 				.type = MPIPE_MESSAGE_ERROR,
@@ -217,21 +220,26 @@ int mpipe_src_change_state(struct mpipe_element *self, enum mpipe_state_change t
 				.code = pool_ret,
 			};
 
-			LOG_ERR("Failed to start source buffer pool");
+			LOG_ERR("Element %u: failed to start the buffer pool (%d)", self->object.id,
+				pool_ret);
 			(void)mpipe_message_post(&msg);
 			return pool_ret;
 		}
 
 		break;
 	case MPIPE_STATE_CHANGE_PAUSED_TO_READY:
-		/* Stop the pool started on READY -> PAUSED; -ENOSYS means no stop hook */
-		pool_ret = mpipe_buffer_pool_stop(src->pool);
-		if (pool_ret != 0 && pool_ret != -ENOSYS) {
-			LOG_ERR("Failed to stop source buffer pool");
-			return pool_ret;
-		}
-
+		/* The pads are reset whether or not the pool stops */
 		mpipe_element_reset_pad_caps(self);
+
+		/* Stop the pool started on READY -> PAUSED */
+		if (src->pool != NULL) {
+			pool_ret = mpipe_buffer_pool_stop(src->pool);
+			if (pool_ret != 0) {
+				LOG_ERR("Element %u: failed to stop the buffer pool (%d)",
+					self->object.id, pool_ret);
+				return pool_ret;
+			}
+		}
 
 		break;
 	default:

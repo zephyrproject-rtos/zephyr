@@ -18,7 +18,10 @@
  * @{
  */
 
+#include <zephyr/kernel.h>
+
 #include <zephyr/mpipe/mpipe_buffer.h>
+#include <zephyr/mpipe/mpipe_rpc_channel.h>
 #include <zephyr/mpipe/mpipe_transform.h>
 
 /**
@@ -26,28 +29,23 @@
  *
  * Base structure for all transform elements on the client side of multi-core pipeline.
  * These elements call RPC to the server side to off-load the processing work.
+ *
+ * The server may run one function or a whole pipeline: the client is one
+ * transform either way, and each buffer crosses to the other core once.
+ * Every call to the server is synchronous. A queue in front of the element is what lets the
+ * elements upstream work while the other core does.
+ *
+ * An input that is not in the element's input pool, because nothing upstream
+ * adopted the pool, is copied into it first: the other core reads the payload
+ * by address, so it must sit in the memory that pool allocates from.
  */
 struct mpipe_transform_client {
 	/** Base transform structure */
 	struct mpipe_transform transform;
-
-	/**
-	 * @brief Initialize RPC communication on the client side
-	 *
-	 * @return 0 on success, a negative errno on failure
-	 */
-	int (*init_rpc)(void);
-	/**
-	 * @brief RPC processing function for processing buffers on the server side
-	 *
-	 * @param in_buf Address of the input buffer to be processed
-	 * @param in_sz Number of valid bytes in the input buffer
-	 * @param out_buf Address of the output buffer to fill
-	 * @param[out] out_sz Number of bytes written to the output buffer
-	 *
-	 * @return 0 on success, a negative errno on failure
-	 */
-	int (*process_fn_rpc)(uint32_t in_buf, uint32_t in_sz, uint32_t out_buf, uint32_t *out_sz);
+	/** Channel to the server, set by the derived element before the element is initialized */
+	struct mpipe_rpc_channel *channel;
+	/** The base element's event handler, called after the server heard the event */
+	int (*base_event_fn)(struct mpipe_pad *pad, struct mpipe_dispatch *event);
 };
 
 /**
@@ -56,9 +54,14 @@ struct mpipe_transform_client {
  * Initializes the base transform element and installs the processing function that
  * forwards a buffer over the transport instead of processing it locally.
  *
- * @c init_rpc must already be set when this is called: it runs before the base
- * element is initialized, so a transport that cannot come up is reported
- * through the return value and nothing is left half-built.
+ * The channel must already be set when this is called. It is not opened here:
+ * the element opens it when it first goes from READY to PAUSED, so the element
+ * can be initialized before its server runs, and a server that cannot be
+ * reached fails that state change.
+ *
+ * The server is taken through every state transition but READY to PAUSED: a
+ * server that negotiates does so when the element applies its formats, which
+ * happens later in that transition.
  *
  * @param transform_client Pointer to the @ref mpipe_transform_client to
  *                         initialize.
