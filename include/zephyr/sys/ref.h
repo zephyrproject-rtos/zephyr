@@ -6,7 +6,7 @@
 /**
  * @file
  * @brief Header file for reference counting.
- * @ingroup utilities
+ * @ingroup sys_ref
  */
 
 #ifndef ZEPHYR_INCLUDE_SYS_REF_H_
