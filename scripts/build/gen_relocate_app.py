@@ -82,11 +82,18 @@ class SectionKind(Enum):
         """
         Return the kind of section that includes a section with the given name.
 
-        >>> SectionKind.for_section_with_name(".rodata.str1.4")
+        >>> SectionKind.for_section_named(".rodata.str1.4")
         <SectionKind.RODATA: 'rodata'>
-        >>> SectionKind.for_section_with_name(".device_deps")
-        None
+        >>> SectionKind.for_section_named(".device_deps") is None
+        True
+        >>> [SectionKind.for_section_named(prefix + ".text.foo")
+        ...  for prefix in (".rel", ".rela", ".ARM.exidx", ".ARM.extab")]
+        [None, None, None, None]
         """
+        # Relocation and unwind metadata can contain a code or data section name.
+        if name.startswith((".rel.", ".rela.", ".ARM.exidx", ".ARM.extab")):
+            return None
+
         if ".text." in name:
             return cls.TEXT
         elif ".rodata." in name:
@@ -291,15 +298,20 @@ def assign_to_correct_mem_region(
     """
     Generate a mapping of memory region to collection of output sections to be
     placed in each region.
+
+    >>> sections = {SectionKind.TEXT: [OutputSection('sample.obj', '.text.foo')]}
+    >>> region = assign_to_correct_mem_region('AXISRAM_SAFE_TEXT|COPY', sections)
+    >>> list(region)
+    ['AXISRAM_SAFE|COPY']
     """
     use_section_kinds, memory_region = section_kinds_from_memory_region(memory_region)
 
-    # Split |COPY/|NOKEEP flags before the numeric align suffix, else a region
-    # like "SRAM_4|COPY" makes int("4|COPY") throw.
+    # Separate flags before looking for a trailing numeric alignment.
     memory_region, sep, flags = memory_region.partition('|')
     flags = sep + flags
-    memory_region, _, align_size = memory_region.partition('_')
-    if align_size:
+    base, separator, align_size = memory_region.rpartition('_')
+    if separator and align_size.isdecimal():
+        memory_region = base
         mpu_align[memory_region] = int(align_size)
     memory_region = memory_region + flags
 

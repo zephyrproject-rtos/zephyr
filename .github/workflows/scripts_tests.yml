@@ -107,3 +107,6 @@ jobs:
               ./scripts/kconfig ./scripts/tests/hardenconfig ./samples/net/zperf/scripts \
               ./scripts/tests/build ./scripts/tests/compliance ./scripts/coding_guidelines \
               ./scripts/tests/ci/test_check_pr.py
+
+      - name: Run relocation doctests
+        run: python -m doctest scripts/build/gen_relocate_app.py
