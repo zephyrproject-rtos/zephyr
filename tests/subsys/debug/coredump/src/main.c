@@ -15,6 +15,13 @@
 struct k_thread crash_thread;
 K_THREAD_STACK_DEFINE(crash_stack, CONFIG_MAIN_STACK_SIZE);
 
+void k_sys_early_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
+{
+	ARG_UNUSED(pEsf);
+
+	printk("%s called; reason = %u\n", __func__, reason);
+}
+
 void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
 {
 	ARG_UNUSED(pEsf);

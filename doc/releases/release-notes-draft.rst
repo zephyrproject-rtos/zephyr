@@ -384,6 +384,8 @@ Other notable changes
     :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
     it is blocked or suspended).
+  * Applications can run code on a fatal error before the core dump is taken, for example to
+    clear sensitive memory, by implementing :c:func:`k_sys_early_fatal_error_handler`.
 
 * NXP
 

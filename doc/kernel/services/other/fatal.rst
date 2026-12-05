@@ -123,6 +123,10 @@ If the implementation returns, the faulting thread will be aborted and
 the system will otherwise continue to function. See the documentation for
 this function for additional details and constraints.
 
+Code that must run before the core dump is taken (see :ref:`coredump`), for
+example to clear sensitive memory, goes in an implementation of
+:c:func:`k_sys_early_fatal_error_handler()`, which is called just before it.
+
 API Reference
 *************
 
