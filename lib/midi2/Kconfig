@@ -10,4 +10,11 @@ config MIDI2_UMP_STREAM_RESPONDER
 	  in "Universal MIDI Packet (UMP) Format and MIDI 2.0 Protocol"
 	  version 1.1.2 section 7.1: "UMP Stream Messages"
 
+config MIDI2_MIDI1_UMP
+	bool "MIDI 1.0 byte-stream UMP translation"
+	help
+	  Transport-independent library translating between MIDI 1.0 serial
+	  byte streams (running status, interleaved System Real-Time, and
+	  SysEx) and Universal MIDI Packets (UMP MT=1, MT=2, and MT=3 SysEx7).
+
 endmenu

@@ -1,0 +1,8 @@
+tests:
+  libraries.midi2.midi1_ump:
+    tags:
+      - midi
+      - midi2
+    integration_platforms:
+      - native_sim
+      - qemu_cortex_m3
