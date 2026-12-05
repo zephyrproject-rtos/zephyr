@@ -88,6 +88,9 @@ struct sdhc_stm32_data {
 	bool is_sdio_transfer;         /* Flag to indicate if current transfer is SDIO */
 
 	bool is_multi_block;   /* Flag for multi-block transfers */
+
+	sdhc_interrupt_cb_t card_int_cb; /* Card interrupt callback */
+	void *card_int_user_data;        /* User data of the card interrupt callback */
 };
 
 static SDMMC_TypeDef *sdhc_stm32_get_instance(const struct device *dev)
@@ -307,18 +310,34 @@ static int sdhc_stm32_activate(const struct device *dev)
 	return 0;
 }
 
+/* The interrupt mask register is also updated from the interrupt handler */
+static void sdhc_stm32_enable_it(SDMMC_TypeDef *instance, uint32_t it)
+{
+	unsigned int key = irq_lock();
+
+	__SDMMC_ENABLE_IT(instance, it);
+	irq_unlock(key);
+}
+
+static void sdhc_stm32_disable_it(SDMMC_TypeDef *instance, uint32_t it)
+{
+	unsigned int key = irq_lock();
+
+	__SDMMC_DISABLE_IT(instance, it);
+	irq_unlock(key);
+}
+
 static void sdhc_stm32_disable_data_interrupts(SDMMC_TypeDef *instance)
 {
-	__SDMMC_DISABLE_IT(instance, SDMMC_IT_DATAEND | SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
-					     SDMMC_IT_TXUNDERR | SDMMC_IT_RXOVERR |
-					     SDMMC_IT_IDMABTC | SDMMC_IT_TXFIFOHE |
-					     SDMMC_IT_RXFIFOHF);
+	sdhc_stm32_disable_it(instance, SDMMC_IT_DATAEND | SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
+					SDMMC_IT_TXUNDERR | SDMMC_IT_RXOVERR | SDMMC_IT_IDMABTC |
+					SDMMC_IT_TXFIFOHE | SDMMC_IT_RXFIFOHF);
 }
 
 static void sdhc_stm32_abort_dma_transfer(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev_data)
 {
 	sdhc_stm32_disable_data_interrupts(instance);
-	__SDMMC_DISABLE_IT(instance, SDMMC_IT_IDMABTC);
+	sdhc_stm32_disable_it(instance, SDMMC_IT_IDMABTC);
 	__SDMMC_CMDTRANS_DISABLE(instance);
 
 	instance->DLEN = 0U;
@@ -1017,8 +1036,8 @@ static int sdhc_stm32_rw_blocks_dma(struct sdhc_command *cmd, SDMMC_TypeDef *ins
 	}
 
 	/* Enable transfer interrupts */
-	__SDMMC_ENABLE_IT(instance, (SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT | data_error_it |
-				     SDMMC_IT_DATAEND));
+	sdhc_stm32_enable_it(instance, SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT | data_error_it |
+				       SDMMC_IT_DATAEND);
 
 	return 0;
 }
@@ -1033,6 +1052,7 @@ static int sdhc_stm32_rw_blocks(struct sdhc_command *cmd, const struct device *d
 	if (IS_ENABLED(CONFIG_SDHC_STM32_DMA_MODE)) {
 		sys_cache_data_flush_range(data->data, data->blocks * data->block_size);
 
+		k_sem_reset(&dev_data->device_sync_sem);
 		ret = sdhc_stm32_rw_blocks_dma(cmd, instance, data->data, data->blocks, dev_data,
 					       is_write);
 	} else {
@@ -1046,6 +1066,9 @@ static int sdhc_stm32_rw_blocks(struct sdhc_command *cmd, const struct device *d
 			sdhc_stm32_abort_dma_transfer(instance, dev_data);
 			LOG_ERR("Timed out waiting for transfer completion");
 			return -ETIMEDOUT;
+		}
+		if (dev_data->error_code != SDMMC_ERROR_NONE) {
+			return -EIO;
 		}
 
 		if (!is_write) {
@@ -1299,7 +1322,7 @@ static int sdhc_stm32_find_scr(struct sdhc_command *cmd, SDMMC_TypeDef *instance
 
 void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev_data)
 {
-	uint32_t errorcode = __SDMMC_GET_FLAG(instance, SDMMC_DATA_ERROR_FLAGS);
+	uint32_t errorcode = instance->STA & SDMMC_DATA_ERROR_FLAGS;
 	bool data_end = __SDMMC_GET_FLAG(instance, SDMMC_FLAG_DATAEND) != 0U;
 
 	if ((errorcode == 0U) && !data_end) {
@@ -1311,7 +1334,7 @@ void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev
 	__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_DATA_FLAGS);
 
 	sdhc_stm32_disable_data_interrupts(instance);
-	__SDMMC_DISABLE_IT(instance, SDMMC_IT_IDMABTC);
+	sdhc_stm32_disable_it(instance, SDMMC_IT_IDMABTC);
 
 	__SDMMC_CMDTRANS_DISABLE(instance);
 
@@ -1349,7 +1372,18 @@ void sdhc_stm32_irq_handler(SDMMC_TypeDef *instance, struct sdhc_stm32_data *dev
 	}
 
 	if (errorcode != 0U) {
-		dev_data->error_code |= errorcode;
+		if (errorcode & SDMMC_FLAG_DTIMEOUT) {
+			dev_data->error_code |= SDMMC_ERROR_DATA_TIMEOUT;
+		}
+		if (errorcode & SDMMC_FLAG_DCRCFAIL) {
+			dev_data->error_code |= SDMMC_ERROR_DATA_CRC_FAIL;
+		}
+		if (errorcode & SDMMC_FLAG_RXOVERR) {
+			dev_data->error_code |= SDMMC_ERROR_RX_OVERRUN;
+		}
+		if (errorcode & SDMMC_FLAG_TXUNDERR) {
+			dev_data->error_code |= SDMMC_ERROR_TX_UNDERRUN;
+		}
 		LOG_ERR("DMA transfer error: 0x%x", dev_data->error_code);
 	} else {
 		LOG_DBG("DMA transfer completed");
@@ -1507,9 +1541,9 @@ static int sdhc_stm32_sdio_rw_extended_dma(struct sdhc_command *cmd, SDMMC_TypeD
 	}
 
 	/* Enable interrupts for DMA transfer */
-	__SDMMC_ENABLE_IT(instance,
-			  (SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
-			   (is_write ? SDMMC_IT_TXUNDERR : SDMMC_IT_RXOVERR) | SDMMC_IT_DATAEND));
+	sdhc_stm32_enable_it(instance, SDMMC_IT_DCRCFAIL | SDMMC_IT_DTIMEOUT |
+				       (is_write ? SDMMC_IT_TXUNDERR : SDMMC_IT_RXOVERR) |
+				       SDMMC_IT_DATAEND);
 
 	return 0;
 }
@@ -1613,6 +1647,7 @@ static int sdhc_stm32_rw_extended(const struct device *dev, struct sdhc_command 
 		}
 
 		sys_cache_data_flush_range(dev_data->sdio_dma_buf, dev_data->total_transfer_bytes);
+		k_sem_reset(&dev_data->device_sync_sem);
 		res = sdhc_stm32_sdio_rw_extended_dma(cmd, instance, is_block_mode, dev_data,
 						      direction);
 
@@ -1628,6 +1663,10 @@ static int sdhc_stm32_rw_extended(const struct device *dev, struct sdhc_command 
 			sdhc_stm32_abort_dma_transfer(instance, dev_data);
 			k_free(dev_data->sdio_dma_buf);
 			return -ETIMEDOUT;
+		}
+		if (dev_data->error_code != SDMMC_ERROR_NONE) {
+			k_free(dev_data->sdio_dma_buf);
+			return -EIO;
 		}
 
 		if (direction == SDIO_IO_READ) {
@@ -2008,30 +2047,17 @@ static int sdhc_stm32_reset(const struct device *dev)
 	return 0;
 }
 
-static void sdhc_stm32_clear_icr_flags(SDMMC_TypeDef *instance)
+/* The card interrupt is masked until the user enables it again, once the card
+ * has been serviced: an SDIO card keeps the line asserted until then.
+ */
+static void sdhc_stm32_card_isr(const struct device *dev, SDMMC_TypeDef *instance)
 {
-	uint32_t icr_clear_flag = 0;
-	uint32_t sta = instance->STA;
+	struct sdhc_stm32_data *data = dev->data;
 
-	if ((sta & SDMMC_STA_DCRCFAIL) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_DCRCFAILC;
-	}
-
-	if ((sta & SDMMC_STA_DTIMEOUT) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_DTIMEOUTC;
-	}
-
-	if ((sta & SDMMC_STA_TXUNDERR) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_TXUNDERRC;
-	}
-
-	if ((sta & SDMMC_STA_RXOVERR) != 0U) {
-		icr_clear_flag |= SDMMC_ICR_RXOVERRC;
-	}
-
-	if (icr_clear_flag != 0U) {
-		LOG_ERR("SDMMC interrupt err flag raised: 0x%08X", icr_clear_flag);
-		instance->ICR = icr_clear_flag;
+	sdhc_stm32_disable_it(instance, SDMMC_IT_SDIOIT);
+	__SDMMC_CLEAR_FLAG(instance, SDMMC_FLAG_SDIOIT);
+	if (data->card_int_cb) {
+		data->card_int_cb(dev, SDHC_INT_SDIO, data->card_int_user_data);
 	}
 }
 
@@ -2039,16 +2065,23 @@ void sdhc_stm32_event_isr(const struct device *dev)
 {
 	struct sdhc_stm32_data *data = dev->data;
 	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
+	uint32_t pending = instance->STA & instance->MASK;
 
-	if (__SDMMC_GET_FLAG(instance, SDMMC_FLAG_DATAEND | SDMMC_FLAG_DCRCFAIL |
-						       SDMMC_FLAG_DTIMEOUT | SDMMC_FLAG_RXOVERR |
-						       SDMMC_FLAG_TXUNDERR)) {
-		k_sem_give(&data->device_sync_sem);
+	if (pending & SDMMC_FLAG_SDIOIT) {
+		sdhc_stm32_card_isr(dev, instance);
+		pending &= ~SDMMC_FLAG_SDIOIT;
+	}
+	if (!pending) {
+		return;
 	}
 
-	sdhc_stm32_clear_icr_flags(instance);
-
+	/* Stop the transfer and record the errors before their flags are cleared,
+	 * then wake up the waiting request.
+	 */
 	sdhc_stm32_irq_handler(instance, data);
+	if (pending & (SDMMC_FLAG_DATAEND | SDMMC_DATA_ERROR_FLAGS)) {
+		k_sem_give(&data->device_sync_sem);
+	}
 
 	if (data->error_code != SDMMC_ERROR_NONE) {
 		LOG_ERR("Error Interrupt");
@@ -2108,6 +2141,42 @@ static int sdhc_stm32_init(const struct device *dev)
 	return ret;
 }
 
+static int sdhc_stm32_enable_interrupt(const struct device *dev, sdhc_interrupt_cb_t callback,
+				       int sources, void *user_data)
+{
+	struct sdhc_stm32_data *data = dev->data;
+	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
+	unsigned int key;
+
+	if (sources & ~SDHC_INT_SDIO) {
+		/* Card insertion and removal are not detected */
+		return -ENOTSUP;
+	}
+
+	data->card_int_cb = callback;
+	data->card_int_user_data = user_data;
+	if (sources & SDHC_INT_SDIO) {
+		/* Make the data path state machine watch the interrupt line DAT1 */
+		key = irq_lock();
+		__SDMMC_OPERATION_ENABLE(instance);
+		__SDMMC_ENABLE_IT(instance, SDMMC_IT_SDIOIT);
+		irq_unlock(key);
+	}
+
+	return 0;
+}
+
+static int sdhc_stm32_disable_interrupt(const struct device *dev, int sources)
+{
+	SDMMC_TypeDef *instance = sdhc_stm32_get_instance(dev);
+
+	if (sources & SDHC_INT_SDIO) {
+		sdhc_stm32_disable_it(instance, SDMMC_IT_SDIOIT);
+	}
+
+	return 0;
+}
+
 static DEVICE_API(sdhc, sdhc_stm32_api) = {
 	.request = sdhc_stm32_request,
 	.set_io = sdhc_stm32_set_io,
@@ -2115,6 +2184,8 @@ static DEVICE_API(sdhc, sdhc_stm32_api) = {
 	.get_card_present = sdhc_stm32_get_card_present,
 	.card_busy = sdhc_stm32_card_busy,
 	.reset = sdhc_stm32_reset,
+	.enable_interrupt = sdhc_stm32_enable_interrupt,
+	.disable_interrupt = sdhc_stm32_disable_interrupt,
 };
 
 #ifdef CONFIG_PM_DEVICE
