@@ -251,6 +251,9 @@ __net_socket struct tls_context {
 	/* Indicates whether socket is in error state at TLS/DTLS level. */
 	int error;
 
+	/* errno of the last failed send or receive on the underlying socket. */
+	int sock_errno;
+
 	/* TLS socket mutex lock. */
 	struct k_mutex *lock;
 
@@ -1429,6 +1432,25 @@ static void ctx_set_lock(struct tls_context *ctx, struct k_mutex *lock)
 	ctx->lock = lock;
 }
 
+/* Save errno for tls_sock_errno(), all tx/rx callbacks must fail through here */
+static int tls_net_err(struct tls_context *ctx, int mbedtls_err)
+{
+	ctx->sock_errno = errno;
+	return mbedtls_err;
+}
+
+/* Return the underlying socket errno if it caused the mbedTLS error, 0 otherwise. */
+static int tls_sock_errno(struct tls_context *ctx, int mbedtls_err)
+{
+	/* sock_errno is only valid if this error came from the tx/rx callbacks */
+	if (mbedtls_err == MBEDTLS_ERR_NET_SEND_FAILED ||
+	    mbedtls_err == MBEDTLS_ERR_NET_RECV_FAILED) {
+		return ctx->sock_errno;
+	}
+
+	return 0;
+}
+
 #if defined(CONFIG_NET_SOCKETS_ENABLE_DTLS)
 static bool dtls_is_peer_addr_valid(struct tls_session_context *session_ctx,
 				    const struct net_sockaddr *peer_addr,
@@ -1527,7 +1549,7 @@ static int dtls_tx(void *ctx, const unsigned char *buf, size_t len)
 			return MBEDTLS_ERR_SSL_WANT_WRITE;
 		}
 
-		return MBEDTLS_ERR_NET_SEND_FAILED;
+		return tls_net_err(tls_ctx, MBEDTLS_ERR_NET_SEND_FAILED);
 	}
 
 	return sent;
@@ -1602,7 +1624,7 @@ static int dtls_server_rx(void *ctx, unsigned char *buf, size_t len)
 		}
 
 		NET_ERR("DTLS server RX: failure %d", errno);
-		return MBEDTLS_ERR_NET_RECV_FAILED;
+		return tls_net_err(tls_ctx, MBEDTLS_ERR_NET_RECV_FAILED);
 	}
 
 	/* Check if the peer address matches the current session. */
@@ -1631,7 +1653,7 @@ static int dtls_server_rx(void *ctx, unsigned char *buf, size_t len)
 	received = zsock_recvmsg(tls_ctx->sock, &msg, ZSOCK_MSG_DONTWAIT);
 	if (received < 0) {
 		NET_ERR("DTLS server RX: failure %d", errno);
-		return MBEDTLS_ERR_NET_RECV_FAILED;
+		return tls_net_err(tls_ctx, MBEDTLS_ERR_NET_RECV_FAILED);
 	}
 
 	addrlen = msg.msg_namelen;
@@ -1671,7 +1693,7 @@ static int dtls_client_rx(void *ctx, unsigned char *buf, size_t len)
 			return MBEDTLS_ERR_SSL_WANT_READ;
 		}
 
-		return MBEDTLS_ERR_NET_RECV_FAILED;
+		return tls_net_err(tls_ctx, MBEDTLS_ERR_NET_RECV_FAILED);
 	}
 
 	if (tls_ctx->active_session->dtls_peer_addrlen == 0) {
@@ -1943,7 +1965,7 @@ static int tls_tx(void *ctx, const unsigned char *buf, size_t len)
 			return MBEDTLS_ERR_SSL_WANT_WRITE;
 		}
 
-		return MBEDTLS_ERR_NET_SEND_FAILED;
+		return tls_net_err(tls_ctx, MBEDTLS_ERR_NET_SEND_FAILED);
 	}
 
 	return sent;
@@ -1961,7 +1983,7 @@ static int tls_rx(void *ctx, unsigned char *buf, size_t len)
 			return MBEDTLS_ERR_SSL_WANT_READ;
 		}
 
-		return MBEDTLS_ERR_NET_RECV_FAILED;
+		return tls_net_err(tls_ctx, MBEDTLS_ERR_NET_RECV_FAILED);
 	}
 
 	return received;
@@ -3998,7 +4020,9 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf,
 				break;
 			}
 		} else {
-			NET_ERR("TLS send error: -%x", -ret);
+			int sock_err = tls_sock_errno(ctx, ret);
+
+			NET_DBG("TLS send error: -%x", -ret);
 
 			/* MbedTLS API documentation requires session to
 			 * be reset in other error cases
@@ -4008,8 +4032,9 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf,
 				ctx->error = ENOMEM;
 				errno = ENOMEM;
 			} else {
+				/* The session is reset, so later calls get ECONNABORTED */
 				ctx->error = ECONNABORTED;
-				errno = ECONNABORTED;
+				errno = sock_err != 0 ? sock_err : ECONNABORTED;
 			}
 
 			break;
@@ -4348,8 +4373,10 @@ static ssize_t recv_tls(struct tls_context *ctx, void *buf,
 					ret = -EINTR;
 				}
 			} else {
-				NET_ERR("TLS recv error: -%x", -ret);
-				ret = -EIO;
+				int sock_err = tls_sock_errno(ctx, ret);
+
+				NET_DBG("TLS recv error: -%x", -ret);
+				ret = sock_err != 0 ? -sock_err : -EIO;
 			}
 
 err:
@@ -4503,6 +4530,7 @@ static ssize_t recvfrom_dtls_client(struct tls_context *ctx, void *buf,
 				    struct net_sockaddr *src_addr,
 				    net_socklen_t *addrlen)
 {
+	int sock_err;
 	int ret;
 
 	if (ctx->is_rx_shutdown) {
@@ -4555,7 +4583,8 @@ static ssize_t recvfrom_dtls_client(struct tls_context *ctx, void *buf,
 		break;
 
 	default:
-		NET_ERR("DTLS client recv error: -%x", -ret);
+		sock_err = tls_sock_errno(ctx, ret);
+		NET_DBG("DTLS client recv error: -%x", -ret);
 
 		/* MbedTLS API documentation requires session to
 		 * be reset in other error cases
@@ -4566,7 +4595,7 @@ static ssize_t recvfrom_dtls_client(struct tls_context *ctx, void *buf,
 			errno = ENOMEM;
 		} else {
 			ctx->error = ECONNABORTED;
-			ret = -ECONNABORTED;
+			ret = sock_err != 0 ? -sock_err : -ECONNABORTED;
 		}
 
 		break;
@@ -5121,13 +5150,21 @@ static int tls_data_check(struct tls_context *ctx)
 			return 0;
 		}
 
-		NET_ERR("%s data check error: -%x", "TLS", -ret);
+		int sock_err = tls_sock_errno(ctx, ret);
+
+		NET_DBG("%s data check error: -%x", "TLS", -ret);
 
 		/* MbedTLS API documentation requires session to
 		 * be reset in other error cases
 		 */
 		if (tls_mbedtls_reset_session(ctx) != 0) {
 			return -ENOMEM;
+		}
+
+		if (sock_err != 0) {
+			/* Later calls report the error of the underlying socket */
+			ctx->error = sock_err;
+			return -sock_err;
 		}
 
 		return -ECONNABORTED;
@@ -5285,7 +5322,9 @@ again:
 			return 0;
 		}
 
-		NET_ERR("TLS data check error: -%x", -ret);
+		int sock_err = tls_sock_errno(ctx, ret);
+
+		NET_DBG("%s data check error: -%x", "DTLS", -ret);
 
 		if (ret == MBEDTLS_ERR_SSL_TIMEOUT) {
 			/* Send close notification before session is released. */
@@ -5308,6 +5347,10 @@ again:
 		if (ret == MBEDTLS_ERR_SSL_TIMEOUT) {
 			/* DTLS timeout interpreted as closing of connection. */
 			return -ENOTCONN;
+		}
+
+		if (sock_err != 0) {
+			return -sock_err;
 		}
 
 		return -ECONNABORTED;
