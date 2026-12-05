@@ -256,6 +256,14 @@
  */
 #define GICC_EOIR (GIC_CPU_BASE + 0x10)
 
+/**
+ * @brief GIC CPU Interface Running Priority Register
+ *
+ * v1		ICCRPR
+ * v2		GICC_RPR
+ */
+#define GICC_RPR (GIC_CPU_BASE + 0x14)
+
 /*
  * Helper Constants
  */

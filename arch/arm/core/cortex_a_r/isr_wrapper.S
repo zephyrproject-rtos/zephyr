@@ -204,11 +204,15 @@ _idle_state_cleared:
 	push {r1, r2}
 #endif /* CONFIG_ARM_TRACK_ACTIVE_IRQ */
 
-#if CONFIG_GIC_VER >= 3
+#if defined(CONFIG_GIC_V1) || defined(CONFIG_GIC_V2) || CONFIG_GIC_VER >= 3
 	/*
 	 * Ignore GIC special INTIDs (1020-1023), which do not represent
 	 * valid interrupt IDs (see the Arm GIC Architecture Specification,
-	 * "Special INTIDs").
+	 * "Special INTIDs"). This is architectural for every GIC version:
+	 * on GICv1/v2 a withdrawn or erratum-induced acknowledge can return
+	 * such an ID, and it must be treated as spurious rather than used to
+	 * index the ISR table (which would dispatch an unrelated handler or
+	 * fault on CONFIG_NUM_IRQS boundaries).
 	 */
 	mov r1, #1019
 	cmp r0, r1
@@ -364,10 +368,13 @@ _idle_state_cleared:
 	push {r1, r2}
 #endif /* CONFIG_ARM_TRACK_ACTIVE_IRQ */
 
-#if CONFIG_GIC_VER >= 3
+#if defined(CONFIG_GIC_V1) || defined(CONFIG_GIC_V2) || CONFIG_GIC_VER >= 3
 	/*
-	 * Ignore Special INTIDs 1020..1023 see 2.2.1 of Arm Generic Interrupt Controller
-	 * Architecture Specification GIC architecture version 3 and version 4
+	 * Ignore Special INTIDs 1020..1023 (see 2.2.1 of the Arm Generic
+	 * Interrupt Controller Architecture Specification). This is
+	 * architectural for every GIC version: on GICv1/v2 a withdrawn or
+	 * erratum-induced acknowledge can return such an ID, which must be
+	 * treated as spurious rather than used to index the ISR table.
 	 */
 	mov r1, #1019
 	cmp r0, r1
