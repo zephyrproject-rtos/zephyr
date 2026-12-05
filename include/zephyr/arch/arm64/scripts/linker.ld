@@ -117,7 +117,14 @@ SECTIONS
         z_mapped_start = .;
 #endif
 
+/* Located in generated directory. This file is populated by calling
+ * zephyr_linker_sources(ROM_START ...). It reserves CONFIG_ROM_START_OFFSET
+ * bytes.
+ */
+#include <snippets-rom-start.ld>
+
 #ifdef CONFIG_AARCH64_IMAGE_HEADER
+        _aarch64_image_start = .;
         KEEP(*(.image_header))
         KEEP(*(".image_header.*"))
 #endif
@@ -373,8 +380,13 @@ SECTIONS
     _flash_used = LOADADDR(.last_section) + SIZEOF(.last_section) - __rom_region_start;
 
 #ifdef CONFIG_AARCH64_IMAGE_HEADER
-    /* Size field of the arm64 Image header, which sits at __text_region_start */
-    _aarch64_image_size = LOADADDR(.last_section) + SIZEOF(.last_section) - __text_region_start;
+    /*
+     * Fields of the arm64 Image header, which sits CONFIG_ROM_START_OFFSET
+     * bytes after __text_region_start: its offset, and the size from the
+     * header to the end of the image.
+     */
+    _aarch64_image_text_offset = _aarch64_image_start - __text_region_start;
+    _aarch64_image_size = LOADADDR(.last_section) + SIZEOF(.last_section) - _aarch64_image_start;
 #endif
 
 }
