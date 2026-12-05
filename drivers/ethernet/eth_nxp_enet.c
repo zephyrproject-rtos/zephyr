@@ -427,9 +427,13 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct nxp_enet_mac_data *data = dev->data;
-	uint16_t total_len = net_pkt_get_len(pkt);
+	size_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
 	status_t ret;
+
+	if (total_len > NET_ETH_MAX_FRAME_SIZE) {
+		return -EMSGSIZE;
+	}
 
 	/* Wait for a TX buffer descriptor to be available */
 	k_sem_take(&data->tx_buf_sem, K_FOREVER);
