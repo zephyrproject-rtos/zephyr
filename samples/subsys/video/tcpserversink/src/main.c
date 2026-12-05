@@ -7,6 +7,7 @@
  */
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/video.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net/socket.h>
@@ -206,6 +207,57 @@ void stop_encoder(void)
 }
 #endif
 
+/*
+ * A receiver that cannot sample every pixel clock of its sensor reports the fastest one
+ * it samples as a read-only link frequency: run the sensor at the fastest link frequency
+ * within that bound.
+ */
+static void select_link_freq(const struct device *video_dev)
+{
+	struct video_ctrl_query cq = {.dev = video_dev, .id = VIDEO_CTRL_FLAG_NEXT_CTRL};
+	struct video_control ctrl = {.id = VIDEO_CID_LINK_FREQ, .val = -1};
+	const struct device *sensor_dev = NULL;
+	const int64_t *menu = NULL;
+	int64_t bound = INT64_MAX;
+	int32_t menu_max = 0;
+
+	while (video_query_ctrl(&cq) == 0) {
+		if (cq.id == VIDEO_CID_LINK_FREQ && cq.type == VIDEO_CTRL_TYPE_INTEGER_MENU) {
+			if ((cq.flags & VIDEO_CTRL_FLAG_READ_ONLY) != 0) {
+				if (video_get_ctrl(cq.dev, &ctrl) == 0) {
+					bound = MIN(bound, cq.int_menu[ctrl.val]);
+				}
+			} else {
+				sensor_dev = cq.dev;
+				menu = cq.int_menu;
+				menu_max = cq.range.max;
+			}
+		}
+		cq.id |= VIDEO_CTRL_FLAG_NEXT_CTRL;
+	}
+
+	if (sensor_dev == NULL || bound == INT64_MAX) {
+		return;
+	}
+
+	ctrl.val = -1;
+	for (int32_t i = 0; i <= menu_max; i++) {
+		if (menu[i] <= bound && (ctrl.val < 0 || menu[i] > menu[ctrl.val])) {
+			ctrl.val = i;
+		}
+	}
+
+	if (ctrl.val < 0) {
+		LOG_WRN("%s has no link frequency of %lld Hz or less", sensor_dev->name,
+			(long long)bound);
+		return;
+	}
+
+	if (video_set_ctrl(sensor_dev, &ctrl) == 0) {
+		LOG_INF("- Link frequency : %lld Hz", (long long)menu[ctrl.val]);
+	}
+}
+
 int main(void)
 {
 	struct sockaddr_in addr, client_addr;
@@ -355,6 +407,8 @@ int main(void)
 		LOG_ERR("Unable to set format");
 		return 0;
 	}
+
+	select_link_freq(video_dev);
 
 	if (!video_get_frmival(video_dev, &frmival)) {
 		LOG_INF("- Default frame rate : %f fps",
