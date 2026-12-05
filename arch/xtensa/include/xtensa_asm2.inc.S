@@ -337,9 +337,10 @@ _swap_page_table_\@:
  *
  * Enter this macro with a valid "context saved" pointer (i.e. SP
  * should point to a stored pointer which points to one BSA below the
- * interrupted/old stack) in A1, a handler function in A2, and a "new"
- * stack pointer (i.e. a pointer to the word ABOVE the allocated stack
- * area) in A3.  Exceptions should be enabled via PS.EXCM, but
+ * interrupted/old stack) in A1, a handler function in the scratch
+ * slot of that BSA, and a "new" stack pointer (i.e. a pointer to the
+ * word ABOVE the allocated stack area) in A3.  A2 is scratch on
+ * entry.  Exceptions should be enabled via PS.EXCM, but
  * PS.INTLEVEL must (!) be set such that no nested interrupts can
  * arrive (we restore the natural INTLEVEL from the value in ZSR_EPS
  * just before entering the call).  On return A0/1 will be unchanged,
@@ -353,11 +354,10 @@ _swap_page_table_\@:
 	/* Since accessing A4-A11 may trigger window overflows so
 	 * we need to setup A0 and A1 correctly before putting
 	 * the function arguments for the next two callx4 into
-	 * A6, A10 and A11. So stash the "context handle" into
-	 * ZSR_EPC, which is usable for now similar to ZSR_EPS.
+	 * A6, A10 and A11. So keep the "context handle" in A2
+	 * meanwhile, and load the handler from the BSA afterwards.
 	 */
-	wsr.ZSR_EPC a1
-	rsync
+	mov a2, a1
 
 	/* Recover the interrupted SP from the BSA */
 	l32i a1, a1, 0
@@ -366,9 +366,12 @@ _swap_page_table_\@:
 
 	mov a6, a3		/* place "new sp" in the next frame's A2 */
 
-	rsr.ZSR_EPC a3		/* restore saved "context handle" in A3 */
-	mov a10, a3             /* pass "context handle" in 2nd frame's A2 */
-	mov a11, a2		/* handler in 2nd frame's A3, next frame's A7 */
+	mov a3, a2		/* keep "context handle" in A3 */
+	mov a10, a2             /* pass "context handle" in 2nd frame's A2 */
+
+	/* handler in 2nd frame's A3, next frame's A7 */
+	addi a11, a1, -___xtensa_irq_bsa_t_SIZEOF
+	l32i a11, a11, ___xtensa_irq_bsa_t_scratch_OFFSET
 
 	call4 _xstack_call0_\@
 	mov a1, a3		/* restore original SP */
@@ -390,9 +393,21 @@ _xstack_call0_\@:
 	 * if we need to swap page table later.
 	 */
 	mov a3, a6
+
+#ifdef CONFIG_XTENSA_MPU
+	/* Keep the outgoing thread in A2 to compare its memory domain
+	 * with the incoming one later.  The MPU is uniprocessor only, so
+	 * no other CPU can change that domain meanwhile.
+	 */
+	rsr.ZSR_CPU a2
+	l32i a2, a2, ___cpu_t_current_OFFSET
 #endif
+#endif /* CONFIG_USERSPACE */
 
 	callx4 a7		/* call handler */
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_XTENSA_MPU)
+	mov a5, a2		/* outgoing thread */
+#endif
 	mov a2, a6		/* copy return value */
 
 	rsil a6, EXCINT_MASK_LEVEL
@@ -405,6 +420,22 @@ _xstack_call0_\@:
 	 */
 	beq a2, a3, _xstack_skip_table_swap_\@
 
+#ifdef CONFIG_XTENSA_MMU
+	/* The interrupted thread may run on a user stack, mapped with
+	 * the user ASID in its page tables.  Spill its register windows
+	 * now, while those page tables are active: with the incoming
+	 * thread's ones, an access to that stack auto-refills a DTLB
+	 * entry with the kernel ASID.  When the interrupted thread runs
+	 * again, both entries match, and the DTLB multi-hit is taken on
+	 * its stack, where the exception entry cannot save anything
+	 * either.  EXCINT_HANDLER does not touch that stack after
+	 * returning from here.
+	 *
+	 * This keeps A0-A3 and clobbers A4-A15.
+	 */
+	SPILL_ALL_WINDOWS
+#endif
+
 	/* Need to switch page tables because the "next" handle
 	 * returned above is not the same handle as we started
 	 * with. This means we are being restored to another
@@ -412,6 +443,31 @@ _xstack_call0_\@:
 	 */
 	rsr a6, ZSR_CPU
 	l32i a6, a6, ___cpu_t_current_OFFSET
+
+#ifdef CONFIG_XTENSA_MPU
+	/* As in xtensa_switch, skip writing the MPU entries if both
+	 * threads are in the same memory domain.
+	 */
+	l32i a4, a6, _thread_offset_to_mem_domain
+	l32i a5, a5, _thread_offset_to_mem_domain
+	beq a4, a5, _xstack_skip_table_swap_\@
+#endif
+#ifdef CONFIG_XTENSA_MMU_FLUSH_AUTOREFILL_DTLBS_ON_SWAP
+	/* Skip swapping page tables if those of the incoming thread's
+	 * memory domain are the ones in use.  PTEVADDR is unique per
+	 * domain, and what this CPU has loaded: on SMP, the outgoing
+	 * thread may already run on another CPU, and its memory domain
+	 * may have changed.  Bits 21:2 of PTEVADDR hold the last TLB
+	 * miss, so only compare bits 31:22.  With the MMU otherwise,
+	 * SWAP_PAGE_TABLE is lightweight enough not to bother.
+	 */
+	l32i a4, a6, _thread_offset_to_mem_domain
+	l32i a4, a4, _k_mem_domain_offset_to_arch_reg_ptevaddr
+	rsr a5, PTEVADDR
+	xor a5, a5, a4
+	extui a5, a5, 22, 10
+	beqz a5, _xstack_skip_table_swap_\@
+#endif
 
 #ifdef CONFIG_XTENSA_MMU
 #ifdef CONFIG_XTENSA_MMU_FLUSH_AUTOREFILL_DTLBS_ON_SWAP
@@ -446,7 +502,7 @@ _xstack_returned_\@:
 .macro EXCINT_HANDLER NEST_OFF, INTSTACK_OFF
 	/* A2 contains our handler function which will get clobbered
 	 * by the save.  Stash it into the unused "a1" slot in the
-	 * BSA and recover it immediately after.  Kind of a hack.
+	 * BSA, where CROSS_STACK_CALL picks it up.  Kind of a hack.
 	 */
 	s32i a2, a1, ___xtensa_irq_bsa_t_scratch_OFFSET
 
@@ -484,9 +540,6 @@ _excint_skip_ps_save_to_thread:
 #endif
 
 	call0 xtensa_save_high_regs
-
-	l32i a2, a1, 0
-	l32i a2, a2, ___xtensa_irq_bsa_t_scratch_OFFSET
 
 #if XCHAL_HAVE_THREADPTR && defined(CONFIG_USERSPACE)
 	/* Clear up the threadptr because it is used
@@ -530,27 +583,10 @@ _excint_skip_ps_save_to_thread:
 
 #else
 
-	/* There's a gotcha with level 1 handlers: the INTLEVEL field
-	 * gets left at zero and not set like high priority interrupts
-	 * do.  That works fine for exceptions, but for L1 interrupts,
-	 * when we unmask EXCM below, the CPU will just fire the
-	 * interrupt again and get stuck in a loop blasting save
-	 * frames down the stack to the bottom of memory.  It would be
-	 * good to put this code into the L1 handler only, but there's
-	 * not enough room in the vector without some work there to
-	 * squash it some.  Next choice would be to make this a macro
-	 * argument and expand two versions of this handler.  An
-	 * optimization FIXME, I guess.
+	/* PS.INTLEVEL is at least 1 here: level 1 entry raised it in
+	 * DEF_EXCINT if it was zero, and higher levels arrive with it
+	 * set to their level.
 	 */
-	movi a3, PS_INTLEVEL_MASK
-	and a3, a0, a3
-	bnez a3, _not_l1
-
-	/* interrupt masking is zero, so no need to zero it before OR-ing. */
-	movi a3, PS_INTLEVEL(1)
-	or a0, a0, a3
-
-_not_l1:
 	wsr.ZSR_EPS a0
 #endif /* CONFIG_XTENSA_INTERRUPT_NONPREEMPTABLE */
 
@@ -563,7 +599,7 @@ _not_l1:
 	wsr.ps a0
 	rsync
 
-	/* A1 already contains our saved stack, and A2 our handler.
+	/* A1 already contains our saved stack, and the BSA our handler.
 	 * So all that's needed for CROSS_STACK_CALL is to put the
 	 * "new" stack into A3.  This can be either a copy of A1 or an
 	 * entirely new area depending on whether we find a 1 in our
@@ -603,13 +639,16 @@ _do_call_\@:
 	 */
 	beq a6, a1, _restore_\@
 
-#if !defined(CONFIG_KERNEL_COHERENCE)
+#if !defined(CONFIG_KERNEL_COHERENCE) && \
+	!(defined(CONFIG_USERSPACE) && defined(CONFIG_XTENSA_MMU))
 	l32i a1, a1, 0
 	l32i a0, a1, ___xtensa_irq_bsa_t_a0_OFFSET
 	addi a1, a1, ___xtensa_irq_bsa_t_SIZEOF
 
 	/* When using coherence, the registers of the interrupted
-	 * context got spilled upstream in arch_cohere_stacks()
+	 * context got spilled upstream in arch_cohere_stacks().
+	 * With userspace and the MMU, CROSS_STACK_CALL spilled them
+	 * before swapping page tables.
 	 */
 	SPILL_ALL_WINDOWS
 #endif
@@ -780,6 +819,21 @@ _not_triple_fault:
 	 */
 .if \LVL == 1
 	rsr.ps a0
+#ifndef CONFIG_XTENSA_INTERRUPT_NONPREEMPTABLE
+	/* There's a gotcha with level 1 handlers: the INTLEVEL field
+	 * gets left at zero and not set like high priority interrupts
+	 * do.  That works fine for exceptions, but for L1 interrupts,
+	 * when EXCINT_HANDLER unmasks EXCM, the CPU will just fire the
+	 * interrupt again and get stuck in a loop blasting save
+	 * frames down the stack to the bottom of memory.  So raise
+	 * INTLEVEL to 1 if it is zero.  This only affects the current
+	 * PS: the interrupted PS saved below comes from A0.
+	 */
+	movi a2, PS_INTLEVEL_MASK
+	bany a0, a2, _intlevel_set\LVL
+	rsil a2, 1
+_intlevel_set\LVL:
+#endif /* !CONFIG_XTENSA_INTERRUPT_NONPREEMPTABLE */
 #ifdef CONFIG_XTENSA_MMU
 	/* TLB misses also come through level 1 interrupts.
 	 * We do not want to unconditionally unmask interrupts.
