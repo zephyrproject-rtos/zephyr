@@ -380,6 +380,8 @@ static enum ieee802154_hw_caps stm32wba_802154_get_capabilities(const struct dev
 
 static int stm32wba_802154_cca(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stm32wba_802154_data_t *stm32wba_radio = dev->data;
 
 	if (stm32wba_802154_ral_cca() != STM32WBA_802154_RAL_ERROR_NONE) {
@@ -577,6 +579,8 @@ static int stm32wba_802154_tx(const struct device *dev,
 			      struct net_pkt *pkt,
 			      struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t payload_len = frag->len + IEEE802154_FCS_LENGTH;
 	uint8_t *payload = frag->data;
 	stm32wba_802154_ral_error_t err;

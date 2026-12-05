@@ -282,6 +282,8 @@ void IRAM_ATTR esp_ieee802154_cca_done(bool channel_free)
 
 static int esp32_cca(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_esp32_data *data = dev->data;
 	int err;
 
@@ -470,6 +472,8 @@ void IRAM_ATTR esp_ieee802154_transmit_failed(const uint8_t *frame, esp_ieee8021
 static int esp32_tx(const struct device *dev, enum ieee802154_tx_mode tx_mode, struct net_pkt *pkt,
 		    struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_esp32_data *data = dev->data;
 	uint8_t payload_len = frag->len;
 	uint8_t *payload = frag->data;
@@ -588,6 +592,8 @@ done:
 
 static int esp32_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err = esp_ieee802154_receive();
 
 #if defined(CONFIG_IEEE802154_ESP32_SLEEP_ENABLE)
@@ -604,6 +610,8 @@ static int esp32_start(const struct device *dev)
 
 static int esp32_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err = esp_ieee802154_sleep();
 
 #if defined(CONFIG_IEEE802154_ESP32_SLEEP_ENABLE)
@@ -659,6 +667,8 @@ void IRAM_ATTR esp_ieee802154_energy_detect_done(int8_t power)
 
 static int esp32_ed_scan(const struct device *dev, uint16_t duration, energy_scan_done_cb_t done_cb)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (esp32_data.energy_scan_done) {
 		return -EALREADY;
 	}
@@ -686,6 +696,8 @@ static int esp32_ed_scan(const struct device *dev, uint16_t duration, energy_sca
 static int esp32_configure(const struct device *dev, enum ieee802154_config_type type,
 			   const struct ieee802154_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (type) {
 	/* IEEE802154_CONFIG_ACK_FPB */
 	/* IEEE802154_CONFIG_EVENT_HANDLER */
@@ -721,6 +733,8 @@ static int esp32_attr_get(const struct device *dev, enum ieee802154_attr attr,
 
 static int esp32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_esp32_data *data = dev->data;
 
 	k_sem_init(&data->cca_wait, 0, 1);
@@ -747,6 +761,9 @@ static int esp32_init(const struct device *dev)
 static void esp32_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ieee802154_esp32_data *data = dev->data;
 
 	esp_efuse_mac_get_default(data->mac);
