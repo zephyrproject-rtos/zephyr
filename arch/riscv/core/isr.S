@@ -892,6 +892,28 @@ check_reschedule:
 
 reschedule:
 
+#if defined(CONFIG_SOC_QCR373_AP) && defined(CONFIG_RISCV_M_MODE) && \
+	defined(CONFIG_CLIC_SUPPORT_INTERRUPT_LEVEL)
+	/*
+	 * Complete the outgoing interrupt before switching stacks. The incoming
+	 * frame may be from an ECALL, whose MRET does not restore ECLIC.MIL.
+	 */
+	lr t1, __struct_arch_esf_mcause_OFFSET(sp)
+	bgez t1, 2f
+	csrw RV_CAUSE, t1
+	csrr t0, RV_STATUS
+	li t1, STATUS_IE | STATUS_PIE
+	csrc RV_STATUS, t1
+	li t1, STATUS_PP
+	csrs RV_STATUS, t1
+	la t1, 1f
+	csrw RV_EPC, t1
+	mret
+1:
+	csrw RV_STATUS, t0
+2:
+#endif
+
 	/*
 	 * Perform context switch:
 	 * a0 = new thread
