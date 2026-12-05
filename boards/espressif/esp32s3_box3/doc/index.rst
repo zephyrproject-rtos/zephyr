@@ -56,6 +56,13 @@ The ESP32-S3-BOX-3 uses the following GPIO pin assignments:
 - GPIO47: LCD Backlight control
 - GPIO48: LCD Reset pin
 
+.. note::
+
+   GPIO1 is not a momentary button input. The mute button toggles a hardware latch made of
+   logic gates, and GPIO1 reports the latched mute status. It is described as the ``gpio-keys``
+   entry ``button1`` (``INPUT_KEY_1``), which reports the key as pressed for as long as the
+   speaker is muted.
+
 System Requirements
 *******************
 
