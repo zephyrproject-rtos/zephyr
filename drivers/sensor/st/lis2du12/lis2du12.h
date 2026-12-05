@@ -1,16 +1,20 @@
-/* ST Microelectronics LIS2DU12 3-axis accelerometer sensor driver
+/* ST Microelectronics LIS2DU12 / MIS2DU12 3-axis accelerometer sensor driver
  *
  * Copyright (c) 2023 STMicroelectronics
  * Copyright (c) 2025 8tronix GmbH
+ * Copyright (c) 2026 Dotcom IoT LLP
  *
  * SPDX-License-Identifier: Apache-2.0
  *
- * Datasheet:
+ * Datasheets:
  * https://www.st.com/resource/en/datasheet/lis2du12.pdf
+ * https://www.st.com/resource/en/datasheet/mis2du12.pdf
  */
 
 #ifndef ZEPHYR_DRIVERS_SENSOR_LIS2DU12_LIS2DU12_H_
 #define ZEPHYR_DRIVERS_SENSOR_LIS2DU12_LIS2DU12_H_
+
+#define DT_DRV_COMPAT st_lis2du12
 
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/types.h>
@@ -19,35 +23,52 @@
 #include <stmemsc.h>
 #include "lis2du12_reg.h"
 
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
-#include <zephyr/drivers/spi.h>
-#endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(spi) */
+#define LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(bus)                                                  \
+	(DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lis2du12, bus) ||                                     \
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_mis2du12, bus))
 
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+#include <zephyr/drivers/spi.h>
+#endif /* LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(spi) */
+
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
 #include <zephyr/drivers/i2c.h>
-#endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
+#endif /* LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
+
+#ifdef CONFIG_SENSOR_ASYNC_API
+#include <zephyr/rtio/rtio.h>
+#include <zephyr/rtio/regmap.h>
+#endif /* CONFIG_SENSOR_ASYNC_API */
 
 #define LIS2DU12_EN_BIT  0x01
 #define LIS2DU12_DIS_BIT 0x00
 
 /* Accel sensor sensitivity grain is 61 ug/LSB */
-#define GAIN_UNIT_XL	(61LL)
+#define GAIN_UNIT_XL (61LL)
 
 /* Wake-up duration raw grain is ODR_times (sample periods) */
 #define LIS2DU12_WAKUP_DUR_SAMPLES_MAX 15
 
-#define SENSOR_G_DOUBLE	(SENSOR_G / 1000000.0)
+#define SENSOR_G_DOUBLE (SENSOR_G / 1000000.0)
+
+struct lis2du12_chip_api {
+	int (*set_fs_raw)(const struct device *dev, uint8_t fs);
+	int (*set_odr_raw)(const struct device *dev, uint8_t odr);
+	int (*reboot)(const struct device *dev);
+	int (*check_id)(const struct device *dev);
+};
 
 struct lis2du12_config {
 	stmdev_ctx_t ctx;
 	union {
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
 		const struct i2c_dt_spec i2c;
 #endif
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+#if LIS2DU12_ANY_INST_ON_BUS_STATUS_OKAY(spi)
 		const struct spi_dt_spec spi;
 #endif
 	} stmemsc_cfg;
+	const struct lis2du12_chip_api *chip_api;
 	uint8_t accel_pm;
 	uint8_t accel_odr;
 	uint8_t accel_range;
@@ -72,7 +93,13 @@ struct lis2du12_data {
 	const struct device *dev;
 	int16_t acc[3];
 	uint32_t acc_gain; /* in ug/LSB */
-	uint8_t accel_fs; /* in g */
+	uint8_t accel_fs;  /* in g */
+
+#ifdef CONFIG_SENSOR_ASYNC_API
+	struct rtio *rtio_ctx;
+	struct rtio_iodev *iodev;
+	rtio_bus_type bus_type;
+#endif /* CONFIG_SENSOR_ASYNC_API */
 
 #ifdef CONFIG_LIS2DU12_TRIGGER
 	atomic_t trig_flags;
@@ -93,10 +120,23 @@ struct lis2du12_data {
 #endif /* CONFIG_LIS2DU12_TRIGGER */
 };
 
+struct lis2du12_encoded_data {
+	struct {
+		uint64_t timestamp;
+		uint8_t accel_fs;
+	} __attribute__((__packed__)) header;
+	int16_t acc[3];
+};
+
+extern const struct lis2du12_chip_api lis2du12_api;
+extern const struct lis2du12_chip_api mis2du12_api;
+
+#include "lis2du12_async.h"
+int lis2du12_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
+
 #ifdef CONFIG_LIS2DU12_TRIGGER
-int lis2du12_trigger_set(const struct device *dev,
-			const struct sensor_trigger *trig,
-			sensor_trigger_handler_t handler);
+int lis2du12_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
+			 sensor_trigger_handler_t handler);
 
 int lis2du12_init_interrupt(const struct device *dev);
 
