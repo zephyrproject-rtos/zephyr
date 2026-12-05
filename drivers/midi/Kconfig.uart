@@ -1,0 +1,98 @@
+# Copyright 2026 Jan-Willem Smaal <usenet@gispen.org>
+# SPDX-License-Identifier: Apache-2.0
+
+config MIDI_UART
+	bool "MIDI 1.0 UART driver"
+	default y
+	depends on DT_HAS_ZEPHYR_MIDI_UART_ENABLED
+	select SERIAL
+	select UART_INTERRUPT_DRIVEN
+	select MIDI2_MIDI1_UMP
+	help
+	  Enable the interrupt-driven MIDI 1.0 serial (UART) driver for
+	  zephyr,midi-uart devicetree nodes.
+
+if MIDI_UART
+
+config MIDI_UART_RX_QUEUE_SIZE
+	int "MIDI UART RX message queue size (wire bytes)"
+	default 128
+	range 16 4096
+	help
+	  Number of incoming wire bytes held in the per-instance message queue
+	  written by the UART receive ISR and drained by midi_process() or the
+	  internal RX thread. Each entry occupies two bytes of RAM, as it also
+	  records whether earlier bytes were dropped.
+
+config MIDI_UART_TX_BUF_SIZE
+	int "MIDI UART TX ring buffer size (bytes)"
+	default 128
+	range 16 4096
+	help
+	  Capacity in bytes of the per-instance ring buffer used for normal
+	  MIDI 1.0 transmit traffic.
+
+config MIDI_UART_TX_RT_BUF_SIZE
+	int "MIDI UART System Real-Time TX ring buffer size (bytes)"
+	default 8
+	range 4 64
+	help
+	  Capacity in bytes of the per-instance priority ring buffer used for
+	  System Real-Time messages (0xF8 to 0xFF).
+
+config MIDI_UART_TX_RUNNING_STATUS
+	bool "MIDI 1.0 TX running status"
+	default y
+	help
+	  Omit repeated channel voice status bytes on transmit within the
+	  configured repeat count and timeout limits.
+
+config MIDI_UART_TX_RUNNING_STATUS_REPEAT
+	int "TX running status maximum message repeat count"
+	default 16
+	range 0 255
+	depends on MIDI_UART_TX_RUNNING_STATUS
+	help
+	  Number of consecutive messages transmitted under one status byte
+	  before re-inserting the status byte. Set to 0 to disable count-based
+	  re-insertion.
+
+config MIDI_UART_TX_RUNNING_STATUS_TIMEOUT_MS
+	int "TX running status refresh timeout (ms)"
+	default 300
+	depends on MIDI_UART_TX_RUNNING_STATUS
+	help
+	  Maximum interval in milliseconds before re-inserting the status byte
+	  on transmit. Set to 0 to disable time-based re-insertion.
+
+config MIDI_UART_RX_CONVERT_NOTE_ON_VEL0
+	bool "Convert incoming Note On with velocity 0 to Note Off"
+	default y
+	help
+	  When enabled, incoming MIDI 1.0 Note On messages with velocity 0 are
+	  emitted as UMP Note Off packets with velocity 0.
+
+config MIDI_UART_RX_THREAD
+	bool "Spawn dedicated RX processing thread per MIDI UART instance"
+	default n
+	help
+	  When enabled, each MIDI UART instance creates a dedicated thread that
+	  blocks on K_FOREVER and delivers received packets to the registered
+	  callbacks. midi_process() then returns -ENOSYS. When disabled, the
+	  application drives midi_process() from its own thread.
+
+config MIDI_UART_RX_THREAD_STACK_SIZE
+	int "MIDI UART RX thread stack size (bytes)"
+	default 1024
+	depends on MIDI_UART_RX_THREAD
+	help
+	  Stack size in bytes for each per-instance MIDI UART RX thread.
+
+config MIDI_UART_RX_THREAD_PRIORITY
+	int "MIDI UART RX thread priority"
+	default 5
+	depends on MIDI_UART_RX_THREAD
+	help
+	  Zephyr thread priority for each per-instance MIDI UART RX thread.
+
+endif # MIDI_UART
