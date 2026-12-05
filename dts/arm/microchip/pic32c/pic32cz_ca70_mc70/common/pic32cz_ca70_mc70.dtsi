@@ -1,0 +1,230 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include <arm/armv7-m.dtsi>
+#include <zephyr/dt-bindings/clock/mchp_pic32cz_ca70_mc70_clock.h>
+
+/ {
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m7";
+			reg = <0>;
+			device_type = "cpu";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			mpu: mpu@e000ed90 {
+				compatible = "arm,armv7m-mpu";
+				reg = <0xe000ed90 0x40>;
+			};
+		};
+	};
+
+	soc {
+		sram0: memory@20400000 {
+			compatible = "mmio-sram";
+			#address-cells = <1>;
+			#size-cells = <1>;
+		};
+
+		usart0: usart@40024000 {
+			compatible = "microchip,usart-g1-uart";
+			reg = <0x40024000 0xec>;
+			interrupts = <13 0>;
+			interrupt-names = "usart0";
+			clocks = <&pmc CLOCK_MCHP_USART0>;
+			clock-names = "mclk";
+			status = "disabled";
+		};
+
+		usart1: usart@40028000 {
+			compatible = "microchip,usart-g1-uart";
+			reg = <0x40028000 0xec>;
+			interrupts = <14 0>;
+			interrupt-names = "usart1";
+			clocks = <&pmc CLOCK_MCHP_USART1>;
+			clock-names = "mclk";
+			status = "disabled";
+		};
+
+		pmc: pmc@400e0600 {
+			compatible = "microchip,pic32cz-ca70-mc70-pmc";
+			reg = <0x400e0600 0x148>, <0x400e1810 0x20>,
+			      <0x400e0400 0x200>, <0x40088000 0x200>;
+			reg-names = "pmc", "supc", "utmi", "matrix";
+			#clock-cells = <1>;
+			status = "okay";
+
+			clock-generator {
+				compatible = "microchip,pic32cz-ca70-mc70-clock-generator";
+				rc-frequency-mhz = <12>;
+				main-xosc-enabled;
+				main-oscillator = "rc";
+				slow-oscillator = "rc";
+				plla-divider = <1>;
+				plla-multiplier = <24>;
+				upll-enabled;
+			};
+
+			mckr {
+				compatible = "microchip,pic32cz-ca70-mc70-mckr";
+				source = "pllack";
+				prescaler = <1>;
+				main-clock-divider = <4>;
+			};
+
+			pck: pck {
+				compatible = "microchip,pic32cz-ca70-mc70-pck";
+
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				pck4: pck@4 {
+					reg = <CLOCK_MCHP_PCK4_IDX>;
+					source = "pllack";
+					prescaler = <15>;
+				};
+
+				pck5: pck@5 {
+					reg = <CLOCK_MCHP_PCK5_IDX>;
+					source = "upllck";
+					prescaler = <12>;
+				};
+
+				pck6: pck@6 {
+					reg = <CLOCK_MCHP_PCK6_IDX>;
+					source = "mainck";
+					prescaler = <1>;
+				};
+
+				pck7: pck@7 {
+					reg = <CLOCK_MCHP_PCK7_IDX>;
+					source = "mainck";
+					prescaler = <1>;
+				};
+			};
+
+			gclk: gclk {
+				compatible = "microchip,pic32cz-ca70-mc70-gclk";
+
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				gclk69: gclk@45 {
+					reg = <CLOCK_MCHP_GCLK_I2SC0_IDX>;
+					source = "mainck";
+					divider = <1>;
+				};
+
+				gclk70: gclk@46 {
+					reg = <CLOCK_MCHP_GCLK_I2SC1_IDX>;
+					source = "mainck";
+					divider = <1>;
+				};
+			};
+		};
+
+		uart0: uart@400e0800 {
+			compatible = "microchip,uart-g2-uart";
+			reg = <0x400e0800 0xe8>;
+			interrupts = <7 0>;
+			interrupt-names = "uart0";
+			clocks = <&pmc CLOCK_MCHP_UART0>;
+			clock-names = "mclk";
+			status = "disabled";
+		};
+
+		uart1: uart@400e0a00 {
+			compatible = "microchip,uart-g2-uart";
+			reg = <0x400e0a00 0xe8>;
+			interrupts = <8 0>;
+			interrupt-names = "uart1";
+			clocks = <&pmc CLOCK_MCHP_UART1>;
+			clock-names = "mclk";
+			status = "disabled";
+		};
+
+		eefc: flash-controller@400e0c00 {
+			reg = <0x400e0c00 0x200>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			flash0: flash@400000 {
+				compatible = "soc-nv-flash";
+				#address-cells = <1>;
+				#size-cells = <1>;
+				write-block-size = <16>;
+				erase-block-size = <8192>;
+			};
+		};
+
+		pinctrl: pinctrl@400e0e00 {
+			compatible = "microchip,pio-g1-pinctrl";
+			ranges = <0x400e0e00 0x400e0e00 0xa00>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			pioa: gpio@400e0e00 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e0e00 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			piob: gpio@400e1000 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1000 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			pioc: gpio@400e1200 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1200 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			piod: gpio@400e1400 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1400 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			pioe: gpio@400e1600 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1600 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+		};
+
+		uart2: uart@400e1a00 {
+			compatible = "microchip,uart-g2-uart";
+			reg = <0x400e1a00 0xe8>;
+			interrupts = <44 0>;
+			interrupt-names = "uart2";
+			clocks = <&pmc CLOCK_MCHP_UART2>;
+			clock-names = "mclk";
+			status = "disabled";
+		};
+	};
+};
+
+&nvic {
+	arm,num-irq-priority-bits = <3>;
+};
