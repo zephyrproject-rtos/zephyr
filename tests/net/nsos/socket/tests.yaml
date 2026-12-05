@@ -15,3 +15,14 @@ tests:
       - CONFIG_ASAN=y
   net.nsos.socket.tls:
     extra_args: EXTRA_CONF_FILE=overlay-tls.conf
+  # TLS sockets on top of the host sockets alone, without the native network
+  # stack. The TLS socket option selects Mbed TLS and PSA Crypto only with the
+  # native stack, the Ethernet L2 needs it, and the file descriptors of the
+  # offloaded sockets are not counted without it.
+  net.nsos.socket.tls.no_native:
+    extra_args: EXTRA_CONF_FILE=overlay-tls.conf
+    extra_configs:
+      - CONFIG_NET_NATIVE=n
+      - CONFIG_PSA_CRYPTO=y
+      - CONFIG_ETH_DRIVER=n
+      - CONFIG_ZVFS_OPEN_ADD_SIZE_NET=4
