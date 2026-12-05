@@ -148,6 +148,11 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer
     exhaust the global TX net_pkt pool.
+  * Applications can listen for :c:macro:`NET_EVENT_IF_ATTACHMENT_CHANGED` to
+    detect a change of network attachment while a link remains usable.
+  * Wi-Fi drivers, including out-of-tree drivers, can call
+    :c:func:`wifi_mgmt_sta_roamed` to report a completed station roam. Applications
+    can listen for :c:macro:`NET_EVENT_WIFI_STA_ROAMED` to obtain the new BSSID.
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
