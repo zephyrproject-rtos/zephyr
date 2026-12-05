@@ -8,15 +8,15 @@
 
 / {
 	chosen {
-		zephyr,system-timer = &systick_timer;
+		zephyr,system-timer = &main_timer12;
 	};
 };
 
-&mbox1 {
+&main_mbox1 {
 	usr-id = <2>;
 	status = "okay";
 };
 
-&systick_timer {
+&main_timer12 {
 	status = "okay";
 };
