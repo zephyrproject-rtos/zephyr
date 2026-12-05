@@ -98,6 +98,8 @@ static void icm20689_work_handler(struct k_work *work)
 int icm20689_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm20689);
+
 	struct icm20689_data *data = dev->data;
 	const struct icm20689_config *cfg = dev->config;
 	sensor_trigger_handler_t previous_handler;

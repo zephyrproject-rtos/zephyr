@@ -145,6 +145,8 @@ static int ltc4286_init_trig_pin(const struct device *dev, struct ltc4286_gpio_t
 int ltc4286_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_ltc4286);
+
 	const struct ltc4286_dev_config *cfg = dev->config;
 	struct ltc4286_data *dev_data = dev->data;
 	const struct gpio_dt_spec *gpio = NULL;

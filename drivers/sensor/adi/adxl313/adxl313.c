@@ -136,6 +136,8 @@ static int adxl313_attr_set_range(const struct device *dev, int32_t range_g)
 static int adxl313_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	int ret_meas;
 
@@ -174,6 +176,8 @@ static int adxl313_attr_set(const struct device *dev, enum sensor_channel chan,
 static int adxl313_attr_get(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adxl313_data *data = dev->data;
 
 	ARG_UNUSED(chan);
@@ -265,6 +269,8 @@ static void adxl313_accel_convert(struct sensor_value *val, int16_t sample)
 
 static int adxl313_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adxl313_config *cfg = dev->config;
 	struct adxl313_data *data = dev->data;
 	uint8_t axis_data[6];
@@ -289,6 +295,8 @@ static int adxl313_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int adxl313_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adxl313_data *data = dev->data;
 
 	switch (chan) {
@@ -322,6 +330,8 @@ static DEVICE_API(sensor, adxl313_api_funcs) = {
 
 static int adxl313_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adxl313_config *cfg = dev->config;
 	struct adxl313_data *data = dev->data;
 	uint8_t devid_ad;

@@ -122,6 +122,8 @@ static int max31875_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	uint16_t value;
 	uint16_t cr;
@@ -193,6 +195,8 @@ static int max31875_attr_set(const struct device *dev,
 static int max31875_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31875_data *data = dev->data;
 	const struct max31875_config *cfg = dev->config;
 	uint16_t val;
@@ -223,6 +227,8 @@ static int max31875_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31875_data *data = dev->data;
 	int32_t uval;
 
@@ -245,6 +251,8 @@ static DEVICE_API(sensor, max31875_driver_api) = {
 
 static int max31875_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max31875_config *cfg = dev->config;
 	struct max31875_data *data = dev->data;
 

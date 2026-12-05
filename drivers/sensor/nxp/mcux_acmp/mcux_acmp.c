@@ -78,6 +78,8 @@ static int mcux_acmp_attr_set(const struct device *dev,
 			      enum sensor_attribute attr,
 			      const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_acmp_config *config = dev->config;
 	struct mcux_acmp_data *data = dev->data;
 	int32_t val1;
@@ -259,6 +261,8 @@ static int mcux_acmp_attr_get(const struct device *dev,
 			      enum sensor_attribute attr,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_acmp_data *data = dev->data;
 
 	__ASSERT_NO_MSG(val != NULL);
@@ -335,6 +339,8 @@ static int mcux_acmp_attr_get(const struct device *dev,
 static int mcux_acmp_sample_fetch(const struct device *dev,
 				     enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_acmp_config *config = dev->config;
 	struct mcux_acmp_data *data = dev->data;
 	uint32_t status;
@@ -354,6 +360,8 @@ static int mcux_acmp_channel_get(const struct device *dev,
 				    enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_acmp_data *data = dev->data;
 
 	__ASSERT_NO_MSG(val != NULL);
@@ -373,6 +381,8 @@ static int mcux_acmp_trigger_set(const struct device *dev,
 				 const struct sensor_trigger *trig,
 				 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_acmp_data *data = dev->data;
 
 	__ASSERT_NO_MSG(trig != NULL);
@@ -419,6 +429,8 @@ static void mcux_acmp_trigger_work_handler(struct k_work *item)
 
 static void mcux_acmp_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_acmp_config *config = dev->config;
 	struct mcux_acmp_data *data = dev->data;
 

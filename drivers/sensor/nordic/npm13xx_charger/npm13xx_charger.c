@@ -254,6 +254,8 @@ static void calc_current(const struct npm13xx_charger_config *const config,
 int npm13xx_charger_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *valp)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_charger, nordic_npm1304_charger);
+
 	const struct npm13xx_charger_config *const config = dev->config;
 	struct npm13xx_charger_data *const data = dev->data;
 
@@ -300,6 +302,8 @@ int npm13xx_charger_channel_get(const struct device *dev, enum sensor_channel ch
 
 int npm13xx_charger_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_charger, nordic_npm1304_charger);
+
 	const struct npm13xx_charger_config *const config = dev->config;
 	struct npm13xx_charger_data *data = dev->data;
 	struct adc_results_t results;
@@ -401,6 +405,8 @@ static int set_dietemp_thresholds(const struct npm13xx_charger_config *const con
 static int npm13xx_charger_attr_get(const struct device *dev, enum sensor_channel chan,
 				    enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_charger, nordic_npm1304_charger);
+
 	const struct npm13xx_charger_config *const config = dev->config;
 	uint8_t data;
 	int ret;
@@ -479,6 +485,8 @@ static int npm13xx_charger_attr_get(const struct device *dev, enum sensor_channe
 static int npm13xx_charger_attr_set(const struct device *dev, enum sensor_channel chan,
 				    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_charger, nordic_npm1304_charger);
+
 	const struct npm13xx_charger_config *const config = dev->config;
 	int ret;
 	int32_t current = (val->val1 * 1000000) + val->val2;

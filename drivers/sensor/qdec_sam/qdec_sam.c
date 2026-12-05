@@ -37,6 +37,8 @@ struct qdec_sam_dev_data {
 
 static int qdec_sam_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_sam_dev_cfg *const dev_cfg = dev->config;
 	struct qdec_sam_dev_data *const dev_data = dev->data;
 	Tc *const tc = dev_cfg->regs;
@@ -51,6 +53,8 @@ static int qdec_sam_fetch(const struct device *dev, enum sensor_channel chan)
 static int qdec_sam_get(const struct device *dev, enum sensor_channel chan,
 			struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_sam_dev_data *const dev_data = dev->data;
 
 	if (chan == SENSOR_CHAN_ROTATION) {
@@ -94,6 +98,8 @@ static void qdec_sam_configure(const struct device *dev)
 
 static int qdec_sam_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(dev != NULL);
 	const struct qdec_sam_dev_cfg *const dev_cfg = dev->config;
 	int retval;

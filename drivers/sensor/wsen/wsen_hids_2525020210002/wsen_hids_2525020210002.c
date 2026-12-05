@@ -25,6 +25,8 @@ static const hids_measureCmd_t heater_cmds[] = {HIDS_HEATER_200_MW_01_S, HIDS_HE
 
 static int hids_2525020210002_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hids_2525020210002_data *data = dev->data;
 
 	hids_measureCmd_t cmd;
@@ -76,6 +78,8 @@ static int hids_2525020210002_sample_fetch(const struct device *dev, enum sensor
 static int hids_2525020210002_channel_get(const struct device *dev, enum sensor_channel chan,
 					  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hids_2525020210002_data *data = dev->data;
 
 	switch (chan) {
@@ -132,6 +136,7 @@ static int hids_2525020210002_heater_set(const struct device *dev,
 static int hids_2525020210002_attr_set(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() is not supported on channel %d.", chan);
@@ -154,6 +159,8 @@ static int hids_2525020210002_attr_set(const struct device *dev, enum sensor_cha
 static int hids_2525020210002_attr_get(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hids_2525020210002_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_ALL) {
@@ -192,6 +199,8 @@ static DEVICE_API(sensor, hids_2525020210002_driver_api) = {
 
 static int hids_2525020210002_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hids_2525020210002_config *const config = dev->config;
 	struct hids_2525020210002_data *data = dev->data;
 	struct sensor_value precision, heater;

@@ -620,6 +620,8 @@ static int max32664c_disable_sensors(const struct device *dev)
 
 static int max32664c_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32664c_data *data = dev->data;
 
 	switch (data->op_mode) {
@@ -653,6 +655,8 @@ static int max32664c_sample_fetch(const struct device *dev, enum sensor_channel 
 static int max32664c_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32664c_data *data = dev->data;
 
 	switch ((int)chan) {
@@ -734,6 +738,8 @@ static int max32664c_channel_get(const struct device *dev, enum sensor_channel c
 static int max32664c_attr_set(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	uint8_t tx[5];
 	uint8_t rx;
@@ -906,6 +912,8 @@ static int max32664c_attr_set(const struct device *dev, enum sensor_channel chan
 static int max32664c_attr_get(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32664c_data *data = dev->data;
 
 	switch ((int)attr) {
@@ -953,6 +961,8 @@ static DEVICE_API(sensor, max32664c_driver_api) = {
 
 static int max32664c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t tx[2];
 	uint8_t rx[4];
 	const struct max32664c_config *config = dev->config;

@@ -65,6 +65,8 @@ int sensor_ds3231_read_temp(const struct device *dev, uint16_t *raw_temp)
 
 int sensor_ds3231_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sensor_ds3231_data *data = dev->data;
 	int err = sensor_ds3231_read_temp(dev, &(data->raw_temp));
 
@@ -79,6 +81,8 @@ int sensor_ds3231_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int sensor_ds3231_channel_get(const struct device *dev, enum sensor_channel chan,
 				     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sensor_ds3231_data *data = dev->data;
 
 	switch (chan) {

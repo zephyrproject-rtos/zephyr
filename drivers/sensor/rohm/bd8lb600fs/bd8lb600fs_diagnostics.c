@@ -17,6 +17,8 @@ LOG_MODULE_REGISTER(BD8LB600FS_DIAGNOSTICS, CONFIG_SENSOR_LOG_LEVEL);
 
 static int bd8lb600fs_diagnostics_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bd8lb600fs_diagnostics_config *config = dev->config;
 	struct bd8lb600fs_diagnostics_data *data = dev->data;
 
@@ -28,6 +30,8 @@ static int bd8lb600fs_diagnostics_sample_fetch(const struct device *dev, enum se
 static int bd8lb600fs_diagnostics_channel_get(const struct device *dev, enum sensor_channel chan,
 					      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bd8lb600fs_diagnostics_data *data = dev->data;
 
 	switch (chan) {
@@ -52,6 +56,8 @@ static DEVICE_API(sensor, bd8lb600fs_diagnostics_driver_api) = {
 
 static int bd8lb600fs_diagnostics_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bd8lb600fs_diagnostics_config *config = dev->config;
 
 	if (!device_is_ready(config->parent_dev)) {

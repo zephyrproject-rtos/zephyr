@@ -150,6 +150,8 @@ static void vcnl36825t_work_cb(struct k_work *work)
 int vcnl36825t_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	CHECKIF(dev == NULL) {
 		LOG_ERR("dev: NULL");
 		return -EINVAL;

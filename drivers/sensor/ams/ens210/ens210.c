@@ -110,6 +110,8 @@ static int ens210_measure(const struct device *dev, enum sensor_channel chan)
 static int ens210_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ens210_data *drv_data = dev->data;
 	const struct ens210_config *config = dev->config;
 	struct ens210_value_data data[2];
@@ -166,6 +168,8 @@ static int ens210_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ens210_data *drv_data = dev->data;
 	struct ens210_reading reading;
 
@@ -271,6 +275,8 @@ static DEVICE_API(sensor, en210_driver_api) = {
 
 static int ens210_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ens210_config *config = dev->config;
 	const struct ens210_sens_run sense_run = {
 		.t_run = ENS210_T_RUN,

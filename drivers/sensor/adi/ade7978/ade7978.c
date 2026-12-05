@@ -162,6 +162,8 @@ static inline int32_t ade7978_sign_extend_24(uint32_t value)
 
 static int ade7978_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ade7978_config *cfg = dev->config;
 	uint8_t version;
 	int ret;
@@ -191,6 +193,8 @@ static int ade7978_init(const struct device *dev)
 
 static int ade7978_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ade7978_data *data = dev->data;
 	uint32_t raw_airms, raw_avrms;
 	int ret;
@@ -232,6 +236,8 @@ static int ade7978_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int ade7978_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ade7978_data *data = dev->data;
 	int ret;
 

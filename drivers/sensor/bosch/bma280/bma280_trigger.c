@@ -31,6 +31,8 @@ int bma280_attr_set(const struct device *dev,
 		    enum sensor_attribute attr,
 		    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bma280_config *config = dev->config;
 	uint64_t slope_th;
 
@@ -155,6 +157,8 @@ int bma280_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bma280_data *drv_data = dev->data;
 	const struct bma280_config *config = dev->config;
 

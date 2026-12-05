@@ -74,6 +74,8 @@ static void icm42x70_work_handler(struct k_work *work)
 int icm42x70_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42670p, invensense_icm42670s, invensense_icm42370p);
+
 	struct icm42x70_data *data = dev->data;
 	const struct icm42x70_config *cfg = dev->config;
 

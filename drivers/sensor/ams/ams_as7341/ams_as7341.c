@@ -55,6 +55,8 @@ static int as7341_enable_spectral(const struct device *dev, bool en)
 static int as7341_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct as7341_config *cfg = dev->config;
 	struct as7341_data *data = dev->data;
 	int ret;
@@ -102,6 +104,8 @@ static int as7341_attr_set(const struct device *dev, enum sensor_channel chan,
 static int as7341_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as7341_data *data = dev->data;
 
 	switch (attr) {
@@ -226,6 +230,8 @@ static int as7341_enable_smux(const struct device *dev)
 
 static int as7341_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as7341_data *data = dev->data;
 	const struct as7341_config *cfg = dev->config;
 	uint8_t buf[2];
@@ -343,6 +349,8 @@ static int as7341_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int as7341_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as7341_data *data = dev->data;
 
 	switch ((enum sensor_channel_as7341)chan) {
@@ -521,6 +529,8 @@ static DEVICE_API(sensor, as7341_api) = {
 
 static int as7341_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct as7341_config *cfg = dev->config;
 	uint8_t chip_id;
 	int err;

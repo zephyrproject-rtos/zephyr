@@ -26,6 +26,8 @@ LOG_MODULE_REGISTER(tsl2540, CONFIG_SENSOR_LOG_LEVEL);
 
 static int tsl2540_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2540_config *cfg = dev->config;
 	struct tsl2540_data *data = dev->data;
 	int ret = 0;
@@ -70,6 +72,8 @@ static int tsl2540_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int tsl2540_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2540_config *cfg = dev->config;
 	struct tsl2540_data *data = dev->data;
 	int ret = 0;
@@ -157,6 +161,8 @@ static int tsl2540_attr_set_gain(const struct device *dev, enum sensor_gain_tsl2
 static int tsl2540_attr_set(const struct device *dev, enum sensor_channel chan,
 				enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2540_config *cfg = dev->config;
 	struct tsl2540_data *data = dev->data;
 	int ret = 0;

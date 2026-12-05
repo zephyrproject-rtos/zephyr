@@ -218,6 +218,8 @@ static int bmi08x_gyr_config(const struct device *dev, enum sensor_channel chan,
 static int bmi08x_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_GYRO_X:
 	case SENSOR_CHAN_GYRO_Y:
@@ -232,6 +234,8 @@ static int bmi08x_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int bmi08x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmi08x_gyro_data *bmi08x = dev->data;
 	size_t i;
 	int ret;
@@ -308,6 +312,8 @@ static inline void bmi08x_gyr_channel_get(const struct device *dev, enum sensor_
 static int bmi08x_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch ((int16_t)chan) {
 	case SENSOR_CHAN_GYRO_X:
 	case SENSOR_CHAN_GYRO_Y:
@@ -364,6 +370,8 @@ static DEVICE_API(sensor, bmi08x_api) = {
 
 int bmi08x_gyro_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bmi08x_gyro_config *config = dev->config;
 	uint8_t val = 0U;
 	int ret;

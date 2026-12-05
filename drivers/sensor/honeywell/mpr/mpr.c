@@ -23,6 +23,8 @@ LOG_MODULE_REGISTER(MPR, CONFIG_SENSOR_LOG_LEVEL);
 
 static int mpr_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mpr_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->i2c.bus)) {
@@ -100,6 +102,8 @@ static inline void mpr_convert_reg(const uint32_t *reg, uint64_t *value)
 static int mpr_sample_fetch(const struct device *dev,
 			    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_ALL || chan == SENSOR_CHAN_PRESS);
 
 	return mpr_read_reg(dev);
@@ -109,6 +113,8 @@ static int mpr_channel_get(const struct device *dev,
 			   enum sensor_channel chan,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mpr_data *data = dev->data;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_PRESS);

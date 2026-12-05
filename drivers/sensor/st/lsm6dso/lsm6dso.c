@@ -263,6 +263,8 @@ static int lsm6dso_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dso, st_lsm6dso32);
+
 #if defined(CONFIG_LSM6DSO_SENSORHUB)
 	struct lsm6dso_data *data = dev->data;
 #endif /* CONFIG_LSM6DSO_SENSORHUB */
@@ -350,6 +352,8 @@ static int lsm6dso_sample_fetch_shub(const struct device *dev)
 static int lsm6dso_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dso, st_lsm6dso32);
+
 #if defined(CONFIG_LSM6DSO_SENSORHUB)
 	struct lsm6dso_data *data = dev->data;
 #endif /* CONFIG_LSM6DSO_SENSORHUB */
@@ -627,6 +631,8 @@ static int lsm6dso_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dso, st_lsm6dso32);
+
 	struct lsm6dso_data *data = dev->data;
 
 	switch (chan) {
@@ -848,6 +854,8 @@ static int lsm6dso_init_chip(const struct device *dev)
 
 static int lsm6dso_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dso, st_lsm6dso32);
+
 #ifdef CONFIG_LSM6DSO_TRIGGER
 	const struct lsm6dso_config *cfg = dev->config;
 #endif

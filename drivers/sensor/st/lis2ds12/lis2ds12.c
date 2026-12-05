@@ -150,6 +150,8 @@ static int lis2ds12_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return lis2ds12_accel_config(dev, chan, attr, val);
@@ -184,6 +186,8 @@ static int lis2ds12_sample_fetch_accel(const struct device *dev)
 static int lis2ds12_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (chan) {
@@ -258,6 +262,8 @@ static int lis2ds12_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lis2ds12_data *data = dev->data;
 
 	return lis2ds12_get_channel(chan, val, data, data->gain);
@@ -274,6 +280,8 @@ static DEVICE_API(sensor, lis2ds12_driver_api) = {
 
 static int lis2ds12_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lis2ds12_config * const cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	uint8_t chip_id;

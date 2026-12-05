@@ -310,6 +310,8 @@ static int internal_sample_fetch(const struct device *dev)
 
 static int tsl2522_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_AMBIENT_LIGHT &&
@@ -325,6 +327,8 @@ static int tsl2522_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int tsl2522_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tsl2522_data *data = dev->data;
 	const struct tsl2522_dts_config *cfg = dev->config;
 	int rc;
@@ -381,6 +385,8 @@ static int set_number_of_samples(const struct device *dev, uint16_t number_of_sa
 static int tsl2522_attribute_get(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	struct tsl2522_data *data = dev->data;
 
@@ -478,6 +484,8 @@ static int tsl2522_private_attribute_set(const struct device *dev, enum sensor_a
 static int tsl2522_attribute_set(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	struct tsl2522_data *data = dev->data;
 
@@ -621,6 +629,8 @@ static int setup_device(const struct device *dev)
 
 static int tsl2522_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2522_dts_config *cfg = dev->config;
 	int rc = -EAGAIN;
 	uint8_t devid = 0;

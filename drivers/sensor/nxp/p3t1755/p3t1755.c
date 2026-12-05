@@ -81,6 +81,8 @@ __maybe_unused static int p3t1755_i2c_put(const struct device *dev)
 
 static int p3t1755_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct p3t1755_config *config = dev->config;
 	struct p3t1755_data *data = dev->data;
 	uint8_t raw_temp[2] = {0};
@@ -153,6 +155,8 @@ static inline int p3t1755_convert_to_signed(uint16_t reg)
 static int p3t1755_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct p3t1755_data *data = dev->data;
 	int32_t raw_val;
 
@@ -253,6 +257,8 @@ static int p3t1755_pm_hook(const struct device *dev, enum pm_device_action actio
 
 static int p3t1755_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return pm_device_driver_init(dev, p3t1755_pm_hook);
 }
 

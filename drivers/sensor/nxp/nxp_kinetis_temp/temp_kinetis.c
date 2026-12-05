@@ -42,6 +42,8 @@ struct temp_kinetis_data {
 static int temp_kinetis_sample_fetch(const struct device *dev,
 				     enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct temp_kinetis_config *config = dev->config;
 	struct temp_kinetis_data *data = dev->data;
 #ifdef CONFIG_TEMP_KINETIS_FILTER
@@ -87,6 +89,8 @@ static int temp_kinetis_channel_get(const struct device *dev,
 				    enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct temp_kinetis_config *config = dev->config;
 	struct temp_kinetis_data *data = dev->data;
 	uint16_t adcr_vdd = BIT_MASK(config->adc_seq.resolution);
@@ -138,6 +142,8 @@ static DEVICE_API(sensor, temp_kinetis_driver_api) = {
 
 static int temp_kinetis_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct temp_kinetis_config *config = dev->config;
 	struct temp_kinetis_data *data = dev->data;
 	int err;

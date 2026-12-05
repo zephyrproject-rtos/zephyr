@@ -35,6 +35,8 @@ int tmp007_attr_set(const struct device *dev,
 		    enum sensor_attribute attr,
 		    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp007_config *cfg = dev->config;
 	int64_t value;
 	uint8_t reg;
@@ -133,6 +135,8 @@ int tmp007_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp007_data *drv_data = dev->data;
 	const struct tmp007_config *cfg = dev->config;
 

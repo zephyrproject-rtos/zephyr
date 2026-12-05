@@ -172,6 +172,8 @@ static void tsic_xx6_get_value(const struct tsic_xx6_config *config, struct tsic
 
 static int tsic_xx6_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsic_xx6_config *config = dev->config;
 	struct tsic_xx6_data *data = dev->data;
 	uint32_t frame;
@@ -201,6 +203,8 @@ static int tsic_xx6_sample_fetch(const struct device *dev, enum sensor_channel c
 static int tsic_xx6_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tsic_xx6_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {

@@ -248,6 +248,8 @@ static int vl53l0x_start(const struct device *dev)
 static int vl53l0x_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l0x_data *drv_data = dev->data;
 	VL53L0X_Error ret;
 	int r;
@@ -279,6 +281,8 @@ static int vl53l0x_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l0x_data *drv_data = dev->data;
 	int ret = 0;
 
@@ -327,6 +331,8 @@ static DEVICE_API(sensor, vl53l0x_api_funcs) = {
 
 static int vl53l0x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int r;
 	struct vl53l0x_data *drv_data = dev->data;
 	const struct vl53l0x_config *const config = dev->config;

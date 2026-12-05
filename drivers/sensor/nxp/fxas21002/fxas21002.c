@@ -151,6 +151,8 @@ static const struct fxas21002_io_ops fxas21002_i2c_ops = {
 static int fxas21002_sample_fetch(const struct device *dev,
 				  enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxas21002_config *config = dev->config;
 	struct fxas21002_data *data = dev->data;
 	uint8_t buffer[FXAS21002_MAX_NUM_BYTES];
@@ -207,6 +209,8 @@ static int fxas21002_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxas21002_config *config = dev->config;
 	struct fxas21002_data *data = dev->data;
 	int start_channel;
@@ -314,6 +318,8 @@ uint32_t fxas21002_get_transition_time(enum fxas21002_power start,
 
 static int fxas21002_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fxas21002_config *config = dev->config;
 	struct fxas21002_data *data = dev->data;
 	uint32_t transition_time;

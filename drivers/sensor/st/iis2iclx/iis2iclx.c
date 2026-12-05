@@ -151,6 +151,8 @@ static int iis2iclx_attr_set(const struct device *dev,
 			       enum sensor_attribute attr,
 			       const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_IIS2ICLX_SENSORHUB)
 	struct iis2iclx_data *data = dev->data;
 #endif /* CONFIG_IIS2ICLX_SENSORHUB */
@@ -227,6 +229,8 @@ static int iis2iclx_sample_fetch_shub(const struct device *dev)
 static int iis2iclx_sample_fetch(const struct device *dev,
 				   enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_IIS2ICLX_SENSORHUB)
 	struct iis2iclx_data *data = dev->data;
 #endif /* CONFIG_IIS2ICLX_SENSORHUB */
@@ -456,6 +460,8 @@ static int iis2iclx_channel_get(const struct device *dev,
 				  enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iis2iclx_data *data = dev->data;
 
 	switch (chan) {
@@ -579,6 +585,8 @@ static int iis2iclx_init_chip(const struct device *dev)
 
 static int iis2iclx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_IIS2ICLX_TRIGGER
 	const struct iis2iclx_config *cfg = dev->config;
 #endif

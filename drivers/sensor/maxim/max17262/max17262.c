@@ -83,6 +83,8 @@ static void convert_millis(struct sensor_value *val, int32_t val_millis)
 static int max17262_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *valp)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max17262_config *const config = dev->config;
 	struct max17262_data *const data = dev->data;
 	int32_t tmp;
@@ -177,6 +179,8 @@ static int max17262_channel_get(const struct device *dev, enum sensor_channel ch
  */
 static int max17262_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max17262_data *data = dev->data;
 
 	/* clang-format off */

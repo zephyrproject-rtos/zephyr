@@ -37,6 +37,8 @@ struct nxp_tempsense_data {
 
 static int nxp_tempsense_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_tempsense_config *config = dev->config;
 	struct nxp_tempsense_data *data = dev->data;
 	int ret;
@@ -78,6 +80,8 @@ static int nxp_tempsense_sample_fetch(const struct device *dev, enum sensor_chan
 static int nxp_tempsense_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_tempsense_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_DIE_TEMP) {
@@ -100,6 +104,8 @@ static inline int16_t tca_decode_q4(uint16_t raw)
 
 static int nxp_tempsense_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_tempsense_config *config = dev->config;
 	struct nxp_tempsense_data *data = dev->data;
 	uint16_t tca_raw;

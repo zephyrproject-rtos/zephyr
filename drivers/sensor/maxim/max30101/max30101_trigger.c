@@ -90,6 +90,8 @@ static void max30101_work_cb(struct k_work *p_work)
 int max30101_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, maxim_max30101, maxim_max30102);
+
 	const struct max30101_config *config = dev->config;
 	struct max30101_data *data = dev->data;
 	uint8_t mask, index, enable = 0x00;

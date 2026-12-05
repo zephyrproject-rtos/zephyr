@@ -33,6 +33,8 @@ struct bcm283x_vc_thermal_data {
 static int bcm283x_vc_thermal_sample_fetch(const struct device *dev,
 					   enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bcm283x_vc_thermal_config *config = dev->config;
 	struct bcm283x_vc_thermal_data *data = dev->data;
 	/* GET_TEMPERATURE: u32 temperature id in, {id, milli-degC} out. */
@@ -57,6 +59,8 @@ static int bcm283x_vc_thermal_channel_get(const struct device *dev,
 					  enum sensor_channel chan,
 					  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bcm283x_vc_thermal_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -72,6 +76,8 @@ static int bcm283x_vc_thermal_channel_get(const struct device *dev,
 
 static int bcm283x_vc_thermal_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bcm283x_vc_thermal_config *config = dev->config;
 
 	if (!device_is_ready(config->fw)) {

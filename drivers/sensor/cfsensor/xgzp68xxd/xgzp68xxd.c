@@ -68,6 +68,8 @@ static int xgzp68xxd_start_measurement(const struct device *dev)
 
 static int xgzp68xxd_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xgzp68xxd_config *config = dev->config;
 	struct xgzp68xxd_data *data = dev->data;
 	uint8_t control;
@@ -122,6 +124,8 @@ static int xgzp68xxd_sample_fetch(const struct device *dev, enum sensor_channel 
 static int xgzp68xxd_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xgzp68xxd_config *config = dev->config;
 	struct xgzp68xxd_data *data = dev->data;
 
@@ -141,6 +145,8 @@ static int xgzp68xxd_channel_get(const struct device *dev, enum sensor_channel c
 /* Initialize device */
 static int xgzp68xxd_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xgzp68xxd_config *config = dev->config;
 
 	if (!i2c_is_ready_dt(&config->i2c)) {

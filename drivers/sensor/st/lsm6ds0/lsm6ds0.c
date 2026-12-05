@@ -196,6 +196,8 @@ static int lsm6ds0_sample_fetch_temp(const struct device *dev)
 static int lsm6ds0_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_ALL ||
 			chan == SENSOR_CHAN_ACCEL_XYZ ||
 #if defined(CONFIG_LSM6DS0_ENABLE_TEMP)
@@ -364,6 +366,8 @@ static int lsm6ds0_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lsm6ds0_data *data = dev->data;
 
 	switch (chan) {
@@ -471,6 +475,8 @@ static int lsm6ds0_init_chip(const struct device *dev)
 
 static int lsm6ds0_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm6ds0_config * const config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

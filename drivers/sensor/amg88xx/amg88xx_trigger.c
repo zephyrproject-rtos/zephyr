@@ -33,6 +33,8 @@ int amg88xx_attr_set(const struct device *dev,
 		     enum sensor_attribute attr,
 		     const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, panasonic_amg88xx);
+
 	const struct amg88xx_config *config = dev->config;
 	int16_t int_level = (val->val1 * 1000000 + val->val2) /
 			  AMG88XX_TREG_LSB_SCALING;
@@ -140,6 +142,8 @@ int amg88xx_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, panasonic_amg88xx);
+
 	struct amg88xx_data *drv_data = dev->data;
 	const struct amg88xx_config *config = dev->config;
 

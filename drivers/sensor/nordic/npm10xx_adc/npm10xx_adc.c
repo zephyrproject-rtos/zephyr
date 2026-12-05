@@ -201,6 +201,8 @@ enum npm10xx_chrg_mode {
 static int npm10xx_sensor_attr_set(const struct device *dev, enum sensor_channel chan,
 				   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm10xx_adc_config *config = dev->config;
 
 	if (attr != SENSOR_ATTR_FULL_SCALE ||
@@ -222,6 +224,8 @@ static int npm10xx_sensor_attr_set(const struct device *dev, enum sensor_channel
 static int npm10xx_sensor_attr_get(const struct device *dev, enum sensor_channel chan,
 				   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm10xx_adc_config *config = dev->config;
 	int ret;
 	uint8_t reg;
@@ -312,6 +316,8 @@ static int npm10xx_single_chan_fetch(const struct device *dev, enum sensor_chann
 
 static int npm10xx_sensor_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm10xx_adc_config *config = dev->config;
 	struct npm10xx_adc_data *data = dev->data;
 	int ret;
@@ -404,6 +410,8 @@ static int npm10xx_sensor_sample_fetch(const struct device *dev, enum sensor_cha
 static int npm10xx_sensor_channel_get(const struct device *dev, enum sensor_channel chan,
 				      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm10xx_adc_data *data = dev->data;
 
 	switch ((int16_t)chan) {
@@ -441,6 +449,8 @@ static int npm10xx_sensor_channel_get(const struct device *dev, enum sensor_chan
 /* Initializers */
 static int npm10xx_sensor_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm10xx_adc_config *config = dev->config;
 	struct npm10xx_adc_data *data = dev->data;
 	int ret;

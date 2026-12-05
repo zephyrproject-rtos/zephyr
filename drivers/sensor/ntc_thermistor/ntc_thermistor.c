@@ -27,6 +27,9 @@ struct ntc_thermistor_config {
 
 static int ntc_thermistor_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ntc_thermistor_generic, epcos_b57861s0103a039, murata_ncp15wb473,
+			     tdk_ntcgxx3jx103x, murata_ncp15xh103);
+
 	struct ntc_thermistor_data *data = dev->data;
 	const struct ntc_thermistor_config *cfg = dev->config;
 	int res;
@@ -62,6 +65,9 @@ static int ntc_thermistor_sample_fetch(const struct device *dev, enum sensor_cha
 static int ntc_thermistor_channel_get(const struct device *dev, enum sensor_channel chan,
 				      struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ntc_thermistor_generic, epcos_b57861s0103a039, murata_ncp15wb473,
+			     tdk_ntcgxx3jx103x, murata_ncp15xh103);
+
 	struct ntc_thermistor_data *data = dev->data;
 	const struct ntc_thermistor_config *cfg = dev->config;
 	uint32_t ohm;
@@ -90,6 +96,9 @@ static DEVICE_API(sensor, ntc_thermistor_driver_api) = {
 
 static int ntc_thermistor_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ntc_thermistor_generic, epcos_b57861s0103a039, murata_ncp15wb473,
+			     tdk_ntcgxx3jx103x, murata_ncp15xh103);
+
 	const struct ntc_thermistor_config *cfg = dev->config;
 	int err;
 

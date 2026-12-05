@@ -45,6 +45,8 @@ static int sbs_gauge_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sbs_gauge_data *data;
 	int32_t int_temp;
 
@@ -125,6 +127,8 @@ static const uint16_t all_channels[] = {
 static int sbs_gauge_sample_fetch(const struct device *dev,
 			    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sbs_gauge_data *data;
 	int status = 0;
 

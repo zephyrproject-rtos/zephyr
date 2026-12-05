@@ -64,6 +64,8 @@ static int mpu6050_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mpu6050_data *drv_data = dev->data;
 
 	switch (chan) {
@@ -120,6 +122,8 @@ static int mpu6050_channel_get(const struct device *dev,
 static int mpu6050_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mpu6050_data *drv_data = dev->data;
 	const struct mpu6050_config *cfg = dev->config;
 	int16_t buf[7];
@@ -151,6 +155,8 @@ static DEVICE_API(sensor, mpu6050_driver_api) = {
 
 int mpu6050_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mpu6050_data *drv_data = dev->data;
 	const struct mpu6050_config *cfg = dev->config;
 	uint8_t id, i;

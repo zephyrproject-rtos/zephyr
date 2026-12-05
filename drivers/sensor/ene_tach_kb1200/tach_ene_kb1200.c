@@ -58,6 +58,8 @@ static int tach_kb1200_configure(const struct device *dev)
 /* TACH	api functions */
 int tach_kb1200_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(chan);
 	struct tach_kb1200_data *const data = dev->data;
 	const struct tach_kb1200_config *const config = dev->config;
@@ -83,6 +85,8 @@ int tach_kb1200_sample_fetch(const struct device *dev, enum sensor_channel chan)
 static int tach_kb1200_channel_get(const struct device *dev, enum sensor_channel chan,
 				   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tach_kb1200_data *const data = dev->data;
 	const struct tach_kb1200_config *const config = dev->config;
 
@@ -109,6 +113,8 @@ static int tach_kb1200_channel_get(const struct device *dev, enum sensor_channel
 /* TACH	driver registration */
 static int tach_kb1200_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct tach_kb1200_config *config = dev->config;
 

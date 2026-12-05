@@ -64,6 +64,8 @@ static const uint16_t isds_2536030320001_gyro_full_scale_list[] = {
 
 static int isds_2536030320001_sample_fetch(const struct device *dev, enum sensor_channel channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct isds_2536030320001_data *data = dev->data;
 
 	uint32_t accel_step_sleep_duration, gyro_step_sleep_duration, step_sleep_duration;
@@ -383,6 +385,8 @@ static inline void isds_2536030320001_convert_angular_rate(struct sensor_value *
 static int isds_2536030320001_channel_get(const struct device *dev, enum sensor_channel channel,
 					  struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct isds_2536030320001_data *data = dev->data;
 
 	switch (channel) {
@@ -661,6 +665,8 @@ static int isds_2536030320001_gyro_full_scale_get(const struct device *dev, stru
 static int isds_2536030320001_attr_set(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		switch (chan) {
@@ -693,6 +699,7 @@ static int isds_2536030320001_attr_set(const struct device *dev, enum sensor_cha
 static int isds_2536030320001_attr_get(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	if (val == NULL) {
 		LOG_WRN("address of passed value is NULL.");
@@ -740,6 +747,8 @@ static DEVICE_API(sensor, isds_2536030320001_driver_api) = {
 
 static int isds_2536030320001_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct isds_2536030320001_config *config = dev->config;
 	struct isds_2536030320001_data *data = dev->data;
 	struct sensor_value accel_range, gyro_range;

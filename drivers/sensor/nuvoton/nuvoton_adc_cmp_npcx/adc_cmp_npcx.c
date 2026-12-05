@@ -60,6 +60,8 @@ static void adc_cmp_npcx_trigger_work_handler(struct k_work *item)
 
 static int adc_cmp_npcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adc_cmp_npcx_config *const config = dev->config;
 	struct adc_cmp_npcx_data *data = dev->data;
 	struct adc_npcx_threshold_param param;
@@ -162,6 +164,8 @@ static int adc_cmp_npcx_attr_set(const struct device *dev,
 			  enum sensor_attribute attr,
 			  const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adc_cmp_npcx_config *const config = dev->config;
 	int ret;
 
@@ -208,6 +212,8 @@ static int adc_cmp_npcx_trigger_set(const struct device *dev,
 			     const struct sensor_trigger *trig,
 			     sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adc_cmp_npcx_config *const config = dev->config;
 	struct adc_cmp_npcx_data *data = dev->data;
 	struct adc_npcx_threshold_param param;

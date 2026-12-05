@@ -529,6 +529,8 @@ static void icm42x70_convert_temp(struct sensor_value *val, int16_t raw_val, boo
 static int icm42x70_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42670p, invensense_icm42670s, invensense_icm42370p);
+
 	int res = 0;
 	struct icm42x70_data *data = dev->data;
 #ifdef CONFIG_TDK_APEX
@@ -816,6 +818,8 @@ static int icm42x70_fetch_from_registers(const struct device *dev, enum sensor_c
 
 static int icm42x70_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42670p, invensense_icm42670s, invensense_icm42370p);
+
 #if CONFIG_USE_EMD_ICM42670
 	struct icm42x70_data *data = dev->data;
 #endif
@@ -849,6 +853,8 @@ static int icm42x70_sample_fetch(const struct device *dev, enum sensor_channel c
 static int icm42x70_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42670p, invensense_icm42670s, invensense_icm42370p);
+
 	struct icm42x70_data *drv_data = dev->data;
 	int res = 0;
 
@@ -910,6 +916,8 @@ static int icm42x70_attr_set(const struct device *dev, enum sensor_channel chan,
 static int icm42x70_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42670p, invensense_icm42670s, invensense_icm42370p);
+
 	const struct icm42x70_data *data = dev->data;
 	const struct icm42x70_config *cfg = dev->config;
 	int res = 0;
@@ -978,6 +986,8 @@ static inline int icm42x70_bus_check(const struct device *dev)
 
 static int icm42x70_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42670p, invensense_icm42670s, invensense_icm42370p);
+
 	struct icm42x70_data *data = dev->data;
 	int res = 0;
 

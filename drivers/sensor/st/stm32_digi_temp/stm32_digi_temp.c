@@ -50,6 +50,8 @@ struct stm32_digi_temp_config {
 
 static void stm32_digi_temp_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stm32_digi_temp_data *data = dev->data;
 	const struct stm32_digi_temp_config *cfg = dev->config;
 	DTS_TypeDef *dts = cfg->base;
@@ -63,6 +65,8 @@ static void stm32_digi_temp_isr(const struct device *dev)
 
 static int stm32_digi_temp_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stm32_digi_temp_config *cfg = dev->config;
 	struct stm32_digi_temp_data *data = dev->data;
 	DTS_TypeDef *dts = cfg->base;
@@ -96,6 +100,8 @@ static int stm32_digi_temp_sample_fetch(const struct device *dev, enum sensor_ch
 static int stm32_digi_temp_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stm32_digi_temp_data *data = dev->data;
 	float meas_freq, temp;
 
@@ -164,6 +170,8 @@ static void stm32_digi_temp_disable(const struct device *dev)
 
 static int stm32_digi_temp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stm32_digi_temp_config *cfg = dev->config;
 	struct stm32_digi_temp_data *data = dev->data;
 	DTS_TypeDef *dts = cfg->base;

@@ -42,6 +42,8 @@ struct as5600_dev_data {
 
 static int as5600_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as5600_dev_data *dev_data = dev->data;
 	const struct as5600_dev_cfg *dev_cfg = dev->config;
 
@@ -96,6 +98,8 @@ static int as5600_fetch(const struct device *dev, enum sensor_channel chan)
 static int as5600_get(const struct device *dev, enum sensor_channel chan,
 			struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as5600_dev_data *dev_data = dev->data;
 
 	if (chan == SENSOR_CHAN_ROTATION) {
@@ -113,6 +117,8 @@ static int as5600_get(const struct device *dev, enum sensor_channel chan,
 
 static int as5600_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct as5600_dev_cfg *dev_cfg = dev->config;
 	struct as5600_dev_data *const dev_data = dev->data;
 

@@ -17,6 +17,8 @@ LOG_MODULE_REGISTER(MAX31790_FAN_FAULT, CONFIG_SENSOR_LOG_LEVEL);
 
 static int max31790_fan_fault_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max31790_fan_fault_config *config = dev->config;
 	struct max31790_fan_fault_data *data = dev->data;
 	int result;
@@ -37,6 +39,8 @@ static int max31790_fan_fault_sample_fetch(const struct device *dev, enum sensor
 static int max31790_fan_fault_channel_get(const struct device *dev, enum sensor_channel chan,
 					  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31790_fan_fault_data *data = dev->data;
 
 	if ((enum sensor_channel_max31790)chan != SENSOR_CHAN_MAX31790_FAN_FAULT) {
@@ -56,6 +60,8 @@ static DEVICE_API(sensor, max31790_fan_fault_api) = {
 
 static int max31790_fan_fault_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max31790_fan_fault_config *config = dev->config;
 
 	if (!i2c_is_ready_dt(&config->i2c)) {

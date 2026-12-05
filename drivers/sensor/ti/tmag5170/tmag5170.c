@@ -264,6 +264,8 @@ static void tmag5170_convert_angle_reading_to_degrees(struct sensor_value *outpu
 
 static int tmag5170_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmag5170_dev_config *cfg = dev->config;
 	struct tmag5170_data *drv_data = dev->data;
 	int ret = 0;
@@ -346,6 +348,8 @@ static int tmag5170_sample_fetch(const struct device *dev, enum sensor_channel c
 static int tmag5170_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmag5170_dev_config *cfg = dev->config;
 	struct tmag5170_data *drv_data = dev->data;
 	int ret = 0;
@@ -474,6 +478,8 @@ static DEVICE_API(sensor, tmag5170_driver_api) = {.sample_fetch = tmag5170_sampl
 
 static int tmag5170_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmag5170_dev_config *cfg = dev->config;
 	int ret = 0;
 
