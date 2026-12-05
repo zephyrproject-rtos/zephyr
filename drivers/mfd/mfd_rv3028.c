@@ -59,8 +59,8 @@ void mfd_rv3028_set_irq_handler(const struct device *dev, const struct device *c
 		return;
 	}
 
-	if ((handler == NULL) || (child_dev == NULL)) {
-		LOG_ERR("Child handler or dev pointer is NULL");
+	if (child_dev == NULL) {
+		LOG_ERR("Child dev pointer is NULL");
 		return;
 	}
 
@@ -114,6 +114,10 @@ static void mfd_rv3028_work_cb(struct k_work *work)
 {
 	struct mfd_rv3028_data *data = CONTAINER_OF(work, struct mfd_rv3028_data, work);
 	const struct device *dev = data->dev;
+#ifdef CONFIG_RTC_RV3028_TIMESTAMP
+	child_isr_t evi_isr = NULL;
+	const struct device *evi_dev = NULL;
+#endif
 	uint8_t status;
 	int err;
 
@@ -123,6 +127,10 @@ static void mfd_rv3028_work_cb(struct k_work *work)
 	if (err) {
 		goto unlock;
 	}
+#ifdef CONFIG_RTC_RV3028_TIMESTAMP
+	evi_isr = data->children[RV3028_DEV_EVI].child_isr;
+	evi_dev = data->children[RV3028_DEV_EVI].dev;
+#endif
 	mfd_rv3028_unlock_sem(dev);
 
 	/* Callback call if IRQ is detected - if feature is not supported clean flag */
@@ -131,14 +139,21 @@ static void mfd_rv3028_work_cb(struct k_work *work)
 		status &= ~(RV3028_STATUS_AF);
 		mfd_rv3028_fire_child_callback(data, RV3028_DEV_RTC_ALARM);
 	}
-	if (status & RV3028_STATUS_EVF) {
-		status &= ~(RV3028_STATUS_EVF);
-		mfd_rv3028_fire_child_callback(data, RV3028_DEV_EVI);
-	}
 #else
 	status &= ~(RV3028_STATUS_AF);
-	status &= ~(RV3028_STATUS_EVF);
 #endif /* CONFIG_RTC_ALARM */
+
+#ifdef CONFIG_RTC_RV3028_TIMESTAMP
+	/* clear flag only if callback is set, this enable pending functions in child */
+	if (status & RV3028_STATUS_EVF) {
+		if (evi_isr != NULL) {
+			status &= ~(RV3028_STATUS_EVF);
+			evi_isr(evi_dev);
+		}
+	}
+#else
+	status &= ~(RV3028_STATUS_EVF);
+#endif /* CONFIG_RTC_RV3028_TIMESTAMP */
 
 #ifdef CONFIG_RTC_UPDATE
 	if (status & RV3028_STATUS_UF) {
@@ -171,7 +186,9 @@ static void mfd_rv3028_work_cb(struct k_work *work)
 	}
 
 	if ((status & RV3028_STATUS_AF) || (status & RV3028_STATUS_UF) ||
-	    (status & RV3028_STATUS_EVF) || (status & RV3028_STATUS_TF)) {
+	    (status & RV3028_STATUS_TF) ||
+	    (((status & RV3028_STATUS_EVF) != 0U) &&
+	     (data->children[RV3028_DEV_EVI].child_isr != NULL))) {
 		/* Another interrupt occurred while servicing this one */
 		k_work_submit(&data->work);
 	}
