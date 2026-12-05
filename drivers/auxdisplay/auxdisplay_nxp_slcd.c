@@ -143,11 +143,18 @@ static bool auxdisplay_nxp_slcd_write_symbol(const struct device *dev, uint8_t c
 	const struct auxdisplay_nxp_slcd_config *config = dev->config;
 	const struct auxdisplay_nxp_slcd_data *data = dev->data;
 	const uint16_t cols = config->panel_config.capabilities.columns;
-	uint8_t gap = config->panel_config.rotated ? (uint8_t)(cols - 1u - data->cursor_x)
-			      : (uint8_t)data->cursor_x - 1u;
 	const uint8_t *dot_indicators = config->panel_config.rotated
 		? config->panel_config.upper_dot_indicators
 		: config->panel_config.lower_dot_indicators;
+	uint8_t gap;
+
+	/* No gap before the first column, e.g. after wrapping to a new row. */
+	if (data->cursor_x == 0) {
+		return false;
+	}
+
+	gap = config->panel_config.rotated ? (uint8_t)(cols - 1u - data->cursor_x)
+					   : (uint8_t)(data->cursor_x - 1u);
 
 	/* ':' activates the colon/dot indicator(s) at the current column gap.
 	 * The display hardware may represent a colon either as a single dedicated
