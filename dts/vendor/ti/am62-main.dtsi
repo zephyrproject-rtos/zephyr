@@ -357,6 +357,13 @@
 		status = "disabled";
 	};
 
+	main_mbox0: mailbox@29000000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x29000000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
 	main_rtc0: rtc@2b1f0000 {
 		compatible = "ti,k3-rtc-counter";
 		reg = <0x2b1f0000 0x64>;

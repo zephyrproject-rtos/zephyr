@@ -10,7 +10,7 @@
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 #include <zephyr/dt-bindings/pinctrl/ti-k3-pinctrl.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
-#include <ti/k3-am62-main.dtsi>
+#include <ti/am62-main.dtsi>
 
 / {
 	#address-cells = <1>;
@@ -70,15 +70,6 @@
 		interrupt-controller;
 		#interrupt-cells = <4>;
 		status = "okay";
-	};
-
-	mbox0: mailbox0@29000000 {
-		compatible = "ti,omap-mailbox";
-		reg = <0x29000000 0x200>;
-		interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&gic>;
-		usr-id = <0>;
-		#mbox-cells = <1>;
 	};
 
 	oc_sram: memory@70000000 {
@@ -174,4 +165,11 @@
 &main_sdhci2 {
 	interrupts = <GIC_SPI 82 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 	interrupt-parent = <&gic>;
+};
+
+&main_mbox0 {
+	interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-parent = <&gic>;
+	usr-id = <0>;
+	status = "okay";
 };
