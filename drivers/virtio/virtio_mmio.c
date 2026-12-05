@@ -194,12 +194,16 @@ static int virtio_mmio_commit_feature_bits(const struct device *dev)
 	return 0;
 }
 
-static void virtio_mmio_reset(const struct device *dev)
+static uint32_t virtio_mmio_read_status(const struct device *dev)
 {
-	virtio_mmio_write32(dev, VIRTIO_MMIO_STATUS, 0);
+	return virtio_mmio_read32(dev, VIRTIO_MMIO_STATUS);
+}
 
-	while (virtio_mmio_read32(dev, VIRTIO_MMIO_STATUS) != 0) {
-	}
+static int virtio_mmio_reset(const struct device *dev)
+{
+	virtio_mmio_write32(dev, VIRTIO_MMIO_STATUS, 0U);
+
+	return virtio_wait_reset(dev, virtio_mmio_read_status);
 }
 
 static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
@@ -329,7 +333,11 @@ static int virtio_mmio_init_common(const struct device *dev)
 
 	LOG_DBG("VENDOR_ID = %x", virtio_mmio_read32(dev, VIRTIO_MMIO_VENDOR_ID));
 
-	virtio_mmio_reset(dev);
+	int ret = virtio_mmio_reset(dev);
+
+	if (ret != 0) {
+		return ret;
+	}
 
 	virtio_mmio_write_status_bit(dev, DEVICE_STATUS_ACKNOWLEDGE);
 	virtio_mmio_write_status_bit(dev, DEVICE_STATUS_DRIVER);
