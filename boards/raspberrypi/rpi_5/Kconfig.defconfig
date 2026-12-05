@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_RPI_5 && WIFI
+
+choice AIROC_PART
+	default CYW43455
+endchoice
+
+endif # BOARD_RPI_5 && WIFI
