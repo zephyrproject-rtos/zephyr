@@ -58,6 +58,8 @@ enum uhc_vrt_event_type {
 	UHC_VRT_EVT_SOF,
 	/* Request reply received */
 	UHC_VRT_EVT_REPLY,
+	/* Device removed */
+	UHC_VRT_EVT_DEV_REMOVED,
 };
 
 /* Structure for driver's endpoint events */
@@ -412,6 +414,23 @@ static void vrt_xfer_cleanup_cancelled(const struct device *dev)
 	}
 }
 
+/*
+ * Return every queued or active transfer of a device that is gone with
+ * -ECONNRESET, before the host stack is told about the removal and frees the
+ * device the transfers point to.
+ */
+static void vrt_xfer_drop_all(const struct device *dev)
+{
+	struct uhc_data *data = dev->data;
+	struct uhc_transfer *xfer, *tmp;
+
+	vrt_xfer_drop_active(dev, -ECONNRESET);
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
+		uhc_xfer_return(dev, xfer, -ECONNRESET);
+	}
+}
+
 static void xfer_work_handler(struct k_work *work)
 {
 	struct uhc_vrt_data *priv = CONTAINER_OF(work, struct uhc_vrt_data, work);
@@ -436,6 +455,10 @@ static void xfer_work_handler(struct k_work *work)
 			}
 
 			schedule = true;
+			break;
+		case UHC_VRT_EVT_DEV_REMOVED:
+			vrt_xfer_drop_all(dev);
+			uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
 			break;
 		default:
 			break;
@@ -479,8 +502,12 @@ static void vrt_device_act(const struct device *dev,
 		k_timer_start(&priv->sof_timer, K_MSEC(1), K_USEC(125));
 		break;
 	case UVB_DEVICE_ACT_REMOVED:
-		type = UHC_EVT_DEV_REMOVED;
-		break;
+		/*
+		 * Handled in the work queue, which owns the transfer lists: the
+		 * transfers are returned there before the event is submitted.
+		 */
+		vrt_event_submit(dev, UHC_VRT_EVT_DEV_REMOVED, NULL);
+		return;
 	default:
 		type = UHC_EVT_ERROR;
 	}

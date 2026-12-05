@@ -1700,8 +1700,8 @@ static inline void submit_new_device(const struct device *dev)
 }
 
 /*
- * Give back the channels of a device that is gone. Its transfers are not
- * returned: the host stack frees them along with the device.
+ * Give back the channels of a device that is gone. This does not return the
+ * transfers, see drop_all_xfers().
  */
 static void ch_release_all(const struct device *dev)
 {
@@ -1719,6 +1719,23 @@ static void ch_release_all(const struct device *dev)
 		ch->hcint_cplt_pending = 0U;
 		ch->error_count = 0U;
 		ch_release(dev, ch);
+	}
+}
+
+/*
+ * Return every queued or active transfer of a device that is gone with
+ * -ECONNRESET. The host stack does not track transfers of a removed device and
+ * the UHC driver owns them until they are returned, so this must run before
+ * UHC_EVT_DEV_REMOVED is submitted. Must be called after ch_release_all(), from
+ * the driver thread with the driver lock held.
+ */
+static void drop_all_xfers(const struct device *dev)
+{
+	struct uhc_data *const data = dev->data;
+	struct uhc_transfer *xfer, *tmp;
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
+		uhc_xfer_return(dev, xfer, -ECONNRESET);
 	}
 }
 
@@ -2057,6 +2074,7 @@ static void port_handle_events(const struct device *dev, uint32_t event_mask)
 		}
 
 		ch_release_all(dev);
+		drop_all_xfers(dev);
 		/* Notify upper layer */
 		submit_dev_gone(dev);
 		/* Reset the controller to handle new connection */
@@ -2068,6 +2086,7 @@ static void port_handle_events(const struct device *dev, uint32_t event_mask)
 	if (event_mask & BIT(UHC_DWC2_EVENT_PORT_ERROR)) {
 		LOG_DBG("Port error");
 		ch_release_all(dev);
+		drop_all_xfers(dev);
 		/* Notify upper layer */
 		submit_dev_gone(dev);
 		/* TODO: recover from the error */
