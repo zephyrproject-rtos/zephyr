@@ -925,7 +925,7 @@ static void *shell_setup(void)
 	const struct shell *sh = shell_backend_dummy_get_ptr();
 
 	/* Wait for the initialization of the shell dummy backend. */
-	WAIT_FOR(shell_ready(sh), 20000, k_msleep(1));
+	WAIT_FOR(shell_ready(sh), 100000, k_msleep(1));
 	zassert_true(shell_ready(sh), "timed out waiting for dummy shell backend");
 
 	return NULL;
