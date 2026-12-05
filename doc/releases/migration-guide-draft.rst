@@ -764,6 +764,15 @@ SPI
   alone for DMA-driven GSPI transfers must enable one of these options, as they otherwise fall
   back to polled transfers.
 
+* :zephyr_file:`dts/bindings/spi/spi-controller.yaml` now declares the ``spi`` device class (see
+  :ref:`dt-bindings-class`). The devices of an out-of-tree SPI controller driver whose binding
+  neither includes it nor declares ``class: spi`` fail the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`) and no longer build. Include
+  :zephyr_file:`dts/bindings/spi/spi-controller.yaml` in such bindings.
+
+* ``CONFIG_SPI_SHELL_MAX_DEVICE_SLOTS`` has been removed: the SPI shell now takes its list of SPI
+  buses from the devicetree. Remove the option from application configurations.
+
 * The Espressif SPI driver (:dtcompatible:`espressif,esp32-spi`) now sends and receives 16, 24 and
   32-bit words with :c:macro:`SPI_TRANSFER_MSB` most significant byte first, as other SPI drivers
   do. It used to keep them in memory byte order, so the 16-bit word ``0x1234`` went out as
