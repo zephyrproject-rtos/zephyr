@@ -1,0 +1,54 @@
+# NXP SB (secure-binary) container staging configuration options
+#
+# Copyright (c) 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig NXP_SB
+	bool "NXP SB (secure-binary) DFU support"
+	depends on FLASH && FLASH_MAP && STREAM_FLASH && FLASH_PAGE_LAYOUT
+	help
+	  Stage an NXP SB (secure-binary) firmware container in a dedicated flash
+	  partition and tell the SoC boot loader so that it executes the container
+	  on the next boot. The container itself is never parsed or executed by the
+	  application. The staging partition is selected by the
+	  zephyr,nxp-sb-staging chosen node.
+
+if NXP_SB
+
+config NXP_SB_BUF_SIZE
+	int "Staging write buffer size"
+	default 512
+	range 64 65535
+	help
+	  Size in bytes of the buffer used to accumulate received container data
+	  before it is written to the staging partition. It must be a multiple of
+	  the write-block size of the staging flash (16 bytes on MCX W71/W72), and
+	  at least as large as the container header the format code validates
+	  (64 bytes for SB3.1), so the staged header can be read back and compared
+	  when the container is committed.
+
+config NXP_SB_BOOT_MCXW7X
+	bool "MCX W71/MCX W72 boot ROM"
+	depends on SOC_SERIES_MCXW7XX && DT_HAS_NXP_MSF1_ENABLED
+	default y
+	help
+	  Boot loader backend that writes the OTA Configuration sector of the
+	  first IFR bank (sector 3 of IFR0), as expected by the MCX W71/MCX W72
+	  boot ROM. That sector belongs to the program-flash controller, so it is
+	  written through the controller's Zephyr flash driver.
+	  Other MCX W parts use a different sector and/or field layout and need
+	  their own backend.
+
+config NXP_SB_SHELL
+	bool "Shell commands for SB container staging"
+	depends on SHELL
+	default y
+	help
+	  Provides the "nxp_sb" shell command tree (status, erase, commit, cancel,
+	  result) for local bring-up and recovery.
+
+module = NXP_SB
+module-str = nxp_sb
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # NXP_SB
