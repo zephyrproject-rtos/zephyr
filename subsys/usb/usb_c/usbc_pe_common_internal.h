@@ -41,6 +41,13 @@ enum sm_hard_reset {
 enum pe_error {
 	/** Transmit error */
 	ERR_XMIT,
+	/**
+	 * A chunked Extended Message from the port partner could not be
+	 * reassembled. Handled as a Protocol Error. Not a transmit error: no
+	 * message of the Policy Engine's was involved, and one it is waiting
+	 * on must not be taken to have failed.
+	 */
+	ERR_CHUNKING,
 };
 
 /**

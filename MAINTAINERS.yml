@@ -6985,6 +6985,7 @@ USB-C:
     - include/zephyr/usb_c/
     - samples/subsys/usb_c/
     - subsys/usb/usb_c/
+    - tests/subsys/usb/usb_c/
     - doc/services/connectivity/usb/pd/
     - doc/hardware/peripherals/usbc_vbus.rst
     - scripts/generate_usb_vif/
@@ -6992,6 +6993,7 @@ USB-C:
     - "area: USB-C"
   tests:
     - sample.usbc
+    - usb.usb_c
 
 UUID:
   status: maintained
