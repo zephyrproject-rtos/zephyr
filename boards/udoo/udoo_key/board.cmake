@@ -2,17 +2,7 @@
 # Copyright (c) 2026 Mohan Nagaraj
 # SPDX-License-Identifier: Apache-2.0
 
-if(CONFIG_BOARD_UDOO_KEY_ESP32_PROCPU OR CONFIG_BOARD_UDOO_KEY_ESP32_APPCPU)
-  if(NOT "${OPENOCD}" MATCHES "^${ESPRESSIF_TOOLCHAIN_PATH}/.*")
-    set(OPENOCD OPENOCD-NOTFOUND)
-  endif()
-
-  find_program(OPENOCD
-    openocd
-    PATHS ${ESPRESSIF_TOOLCHAIN_PATH}/openocd-esp32/bin
-    NO_DEFAULT_PATH
-  )
-elseif(CONFIG_BOARD_UDOO_KEY_RP2040)
+if(CONFIG_BOARD_UDOO_KEY_RP2040)
   if("${UDOO_KEY_RP2040_DEBUG_ADAPTER}" STREQUAL "")
     set(UDOO_KEY_RP2040_DEBUG_ADAPTER "cmsis-dap")
   endif()
