@@ -1520,8 +1520,12 @@ static int lsm6dsv16x_init_chip(const struct device *dev)
 			.len = 0x0700,
 			.ibi_len = lsm6dsv16x->i3c_dev->data_length.max_ibi,
 		};
-		if (i3c_ccc_do_setmrl(lsm6dsv16x->i3c_dev, &setmrl) < 0) {
-			LOG_ERR("failed to set mrl");
+		int ret = i3c_ccc_do_setmrl(lsm6dsv16x->i3c_dev, &setmrl);
+
+		if (ret == -ENOTSUP || ret == -ENOSYS) {
+			LOG_WRN("SETMRL unsupported (%d), continuing", ret);
+		} else if (ret < 0) {
+			LOG_ERR("failed to set mrl (%d)", ret);
 			return -EIO;
 		}
 	}
@@ -1641,6 +1645,14 @@ static int lsm6dsv16x_pm_action(const struct device *dev, enum pm_device_action 
 #define LSM6DSV16X_CFG_IRQ(inst)
 #endif /* CONFIG_LSM6DSV16X_TRIGGER */
 
+#define LSM6DSV16X_HAS_I3C_IBI(inst)						\
+	COND_CODE_1(DT_INST_ON_BUS(inst, i3c),					\
+		    (COND_CODE_0(DT_INST_PROP_BY_IDX(inst, reg, 1),		\
+				 (0),						\
+				 (UTIL_AND(IS_ENABLED(CONFIG_I3C_USE_IBI),	\
+					   UTIL_NOT(DT_INST_PROP(inst, int_en_i3c)))))), \
+		    (0))
+
 #define LSM6DSV16X_CONFIG_COMMON(inst, prefix)					\
 	IF_ENABLED(CONFIG_LSM6DSV16X_SELF_TEST,					\
 		(.self_test_en = DT_INST_PROP(inst, self_test),))		\
@@ -1656,8 +1668,9 @@ static int lsm6dsv16x_pm_action(const struct device *dev, enum pm_device_action 
 		    .sflp_odr  = DT_INST_PROP(inst, sflp_odr),			\
 		    .sflp_fifo_en  = DT_INST_PROP(inst, sflp_fifo_enable),	\
 		    .temp_batch  = DT_INST_PROP(inst, temp_fifo_batch_rate),))	\
-	IF_ENABLED(UTIL_OR(DT_INST_NODE_HAS_PROP(inst, int1_gpios),		\
-			   DT_INST_NODE_HAS_PROP(inst, int2_gpios)),		\
+	IF_ENABLED(UTIL_OR(UTIL_OR(DT_INST_NODE_HAS_PROP(inst, int1_gpios),	\
+				   DT_INST_NODE_HAS_PROP(inst, int2_gpios)),	\
+			   LSM6DSV16X_HAS_I3C_IBI(inst)),			\
 		   (LSM6DSV16X_CFG_IRQ(inst)))
 
 /*
