@@ -2916,6 +2916,8 @@ ZTEST(dns_resolve, test_dns_source_port_renewal_during_dispatch)
 {
 	struct dns_resolve_context *ctx = dns_resolve_get_default();
 	struct dns_server_info *server = NULL;
+	int other_sock[ARRAY_SIZE(ctx->servers)];
+	uint16_t other_port[ARRAY_SIZE(ctx->servers)];
 	uint16_t old_port;
 
 	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT);
@@ -2936,6 +2938,13 @@ ZTEST(dns_resolve, test_dns_source_port_renewal_during_dispatch)
 	zassert_not_null(server, "no IPv4 server on port 53");
 	old_port = net_ntohs(net_sin(net_sad(&server->dispatcher.local_addr_storage))->sin_port);
 
+	ARRAY_FOR_EACH(ctx->servers, i) {
+		struct dns_server_info *other = &ctx->servers[i];
+
+		other_sock[i] = other->sock;
+		other_port[i] = net_sin(net_sad(&other->dispatcher.local_addr_storage))->sin_port;
+	}
+
 	/* Answering is not wanted; only the source port of the query */
 	timeout_query = true;
 	test_failed = false;
@@ -2955,6 +2964,16 @@ ZTEST(dns_resolve, test_dns_source_port_renewal_during_dispatch)
 	zassert_equal(query_src_port, old_port,
 		      "the query left from port %u; the port should have been kept (%u)",
 		      query_src_port, old_port);
+
+	ARRAY_FOR_EACH(ctx->servers, i) {
+		struct dns_server_info *other = &ctx->servers[i];
+		uint16_t port = net_sin(net_sad(&other->dispatcher.local_addr_storage))->sin_port;
+
+		zassert_equal(other->sock, other_sock[i],
+			      "server %zu socket renewed by the lock holder's lookup", i);
+		zassert_equal(port, other_port[i],
+			      "server %zu port renewed by the lock holder's lookup", i);
+	}
 }
 
 /* Regression tests for the poll slots the resolver keeps in ctx->fds.
@@ -3182,6 +3201,343 @@ ZTEST(dns_resolve, test_dns_poll_slot_free_for_new_server)
 	check_no_duplicate_poll_slots(&test_ctx, "after reconfigure");
 
 	(void)dns_resolve_close(&test_ctx);
+}
+
+#define WINDOW_PRIO K_PRIO_PREEMPT(8)
+
+BUILD_ASSERT(CONFIG_ZTEST_THREAD_PRIORITY < WINDOW_PRIO &&
+	     CONFIG_NET_SOCKETS_SERVICE_THREAD_PRIO > WINDOW_PRIO);
+
+static struct dns_resolve_context *window_ctx;
+static bool window_seen;
+static int window_ret;
+static uint16_t window_dns_id;
+
+static void window_lookup(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	window_seen = window_ctx->renewing;
+	window_ret = dns_get_addr_info("window-b.zephyr.test", DNS_QUERY_TYPE_A,
+				       &window_dns_id, dns_result_cb_dummy, NULL, DNS_TIMEOUT);
+}
+
+static void window_remove(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	window_seen = window_ctx->renewing;
+	window_ret = dns_resolve_remove(window_ctx, net_if_get_by_iface(iface1));
+}
+
+static void window_start(struct dns_resolve_context *ctx, k_thread_entry_t entry)
+{
+	window_ctx = ctx;
+	window_seen = false;
+	window_ret = -EINPROGRESS;
+
+	k_thread_create(&renew_thread, renew_stack, K_THREAD_STACK_SIZEOF(renew_stack),
+			entry, NULL, NULL, NULL, WINDOW_PRIO, 0, K_NO_WAIT);
+}
+
+ZTEST(dns_resolve, test_dns_source_port_renewal_concurrent_lookup)
+{
+	uint16_t dns_id = 0U;
+	uint8_t sent;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT);
+
+	if (CONFIG_DNS_NUM_CONCUR_QUERIES < 2) {
+		ztest_test_skip();
+	}
+
+	timeout_query = true;
+
+	window_start(dns_resolve_get_default(), window_lookup);
+
+	ret = dns_get_addr_info("window-a.zephyr.test", DNS_QUERY_TYPE_A, &dns_id,
+				dns_result_cb_dummy, NULL, DNS_TIMEOUT);
+	sent = send_count;
+
+	zassert_ok(k_thread_join(&renew_thread, K_SECONDS(3)), "the second lookup hung");
+
+	zassert_ok(ret, "the first lookup failed (%d)", ret);
+	zassert_true(window_seen, "the second lookup did not start in the renewal window");
+	zassert_ok(window_ret, "the second lookup failed (%d)", window_ret);
+	zassert_not_equal(send_count, sent, "the second lookup sent no query");
+
+	(void)dns_cancel_addr_info(window_dns_id);
+	(void)dns_cancel_addr_info(dns_id);
+	timeout_query = false;
+}
+
+ZTEST(dns_resolve, test_dns_source_port_renewal_remove_server)
+{
+	int if_index = net_if_get_by_iface(iface1);
+	uint16_t dns_id = 0U;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT);
+
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	for (int i = 0; i < 2; i++) {
+		zassert_true(net_ipaddr_parse(server_pool[i], strlen(server_pool[i]),
+					      &test_servers[i]),
+			     "Cannot parse server %s", server_pool[i]);
+		test_servers_sa[i] = &test_servers[i];
+		test_server_ifaces[i] = if_index;
+	}
+
+	test_servers_sa[2] = NULL;
+
+	ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa, &test_resolve_svc, 0,
+					test_server_ifaces);
+	zassert_ok(ret, "Cannot init test resolver context (%d)", ret);
+
+	k_msleep(THREAD_SLEEP);
+
+	timeout_query = true;
+
+	window_start(&test_ctx, window_remove);
+
+	ret = dns_resolve_name(&test_ctx, "window-c.zephyr.test", DNS_QUERY_TYPE_A, &dns_id,
+			       dns_result_cb_dummy, NULL, DNS_TIMEOUT);
+
+	zassert_ok(k_thread_join(&renew_thread, K_SECONDS(3)), "the remove hung");
+
+	zassert_ok(ret, "the lookup failed (%d)", ret);
+	zassert_true(window_seen, "the remove did not start in the renewal window");
+	zassert_not_equal(window_ret, -EINPROGRESS, "the remove did not return");
+
+	for (int i = 0; i < 2; i++) {
+		zassert_true(test_ctx.servers[i].sock < 0, "server %d still has socket %d", i,
+			     test_ctx.servers[i].sock);
+		zassert_equal(test_ctx.servers[i].dns_server_addr.ss_family, 0,
+			      "server %d still has an address", i);
+	}
+
+	(void)dns_resolve_cancel(&test_ctx, dns_id);
+	timeout_query = false;
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+#define REMOVE_PRIO (CONFIG_ZTEST_THREAD_PRIORITY - 1)
+
+static void add_while_remove_dispatched(const struct net_sockaddr *add)
+{
+	const struct net_sockaddr *added[2] = { add, NULL };
+	int if_index = net_if_get_by_iface(iface1);
+	struct net_sockaddr_storage *kept;
+	struct k_mutex *dispatch_lock;
+	int unlock_ret;
+	int join_ret;
+	int ret;
+
+	test_servers_sa[0] = &test_servers[0];
+	test_servers_sa[1] = NULL;
+	test_server_ifaces[0] = if_index;
+
+	ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa, &test_resolve_svc, 0,
+					test_server_ifaces);
+	zassert_ok(ret, "Cannot init test resolver context (%d)", ret);
+
+	dispatch_lock = &test_ctx.servers[0].dispatcher.lock;
+	zassert_ok(k_mutex_lock(dispatch_lock, K_FOREVER));
+
+	window_ctx = &test_ctx;
+	window_ret = -EINPROGRESS;
+	k_thread_create(&renew_thread, renew_stack, K_THREAD_STACK_SIZEOF(renew_stack),
+			window_remove, NULL, NULL, NULL, REMOVE_PRIO, 0, K_NO_WAIT);
+	k_yield();
+
+	ret = dns_resolve_reconfigure(&test_ctx, NULL, added, DNS_SOURCE_MANUAL);
+
+	unlock_ret = k_mutex_unlock(dispatch_lock);
+	join_ret = k_thread_join(&renew_thread, K_SECONDS(3));
+	if (join_ret != 0) {
+		k_thread_abort(&renew_thread);
+	}
+
+	zassert_ok(join_ret, "the remove hung");
+	zassert_ok(unlock_ret, "the dispatcher lock was re-initialized while held");
+	zassert_ok(ret, "Cannot add server (%d)", ret);
+	zassert_equal(test_ctx.servers[0].dns_server_addr.ss_family, 0,
+		      "the removed server still has an address");
+
+	kept = &test_ctx.servers[1].dns_server_addr;
+	zassert_equal(kept->ss_family, add->sa_family, "the added server has no address");
+	zassert_equal(net_sin(net_sad(kept))->sin_port, net_sin(add)->sin_port,
+		      "the added server has another port");
+	zassert_true(net_ipv4_addr_cmp(&net_sin(net_sad(kept))->sin_addr, &net_sin(add)->sin_addr),
+		     "the added server has another address");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the added server has no socket");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_remove_server_add_while_dispatched)
+{
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	zassert_true(net_ipaddr_parse(server_pool[0], strlen(server_pool[0]), &test_servers[0]),
+		     "Cannot parse server %s", server_pool[0]);
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	add_while_remove_dispatched(&replacement_server);
+}
+
+ZTEST(dns_resolve, test_dns_remove_server_readd_while_dispatched)
+{
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	zassert_true(net_ipaddr_parse(server_pool[0], strlen(server_pool[0]), &test_servers[0]),
+		     "Cannot parse server %s", server_pool[0]);
+
+	add_while_remove_dispatched(&test_servers[0]);
+}
+
+static void check_lookup_keeps_ports(const char *name)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	int sock[ARRAY_SIZE(ctx->servers)];
+	uint16_t port[ARRAY_SIZE(ctx->servers)];
+	bool unicast = false;
+	uint16_t dns_id = 0U;
+	int ret;
+
+	ARRAY_FOR_EACH(ctx->servers, i) {
+		struct dns_server_info *server = &ctx->servers[i];
+
+		sock[i] = server->sock;
+		port[i] = net_sin(net_sad(&server->dispatcher.local_addr_storage))->sin_port;
+
+		if (server->sock >= 0 && !server->is_mdns && !server->is_llmnr) {
+			unicast = true;
+		}
+	}
+
+	zassert_true(unicast, "no unicast server whose port could be renewed");
+
+	timeout_query = true;
+
+	ret = dns_get_addr_info(name, DNS_QUERY_TYPE_A, &dns_id, dns_result_cb_dummy, NULL,
+				DNS_TIMEOUT);
+	zassert_ok(ret, "Cannot create query for %s (%d)", name, ret);
+
+	(void)dns_cancel_addr_info(dns_id);
+	timeout_query = false;
+
+	ARRAY_FOR_EACH(ctx->servers, i) {
+		struct dns_server_info *server = &ctx->servers[i];
+		uint16_t now = net_sin(net_sad(&server->dispatcher.local_addr_storage))->sin_port;
+
+		zexpect_equal(server->sock, sock[i], "%s renewed server %zu socket", name, i);
+		zexpect_equal(now, port[i], "%s renewed server %zu port", name, i);
+	}
+}
+
+ZTEST(dns_resolve, test_dns_source_port_kept_for_multicast_lookup)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT);
+
+	if (!IS_ENABLED(CONFIG_MDNS_RESOLVER) && !IS_ENABLED(CONFIG_LLMNR_RESOLVER)) {
+		ztest_test_skip();
+	}
+
+	if (IS_ENABLED(CONFIG_MDNS_RESOLVER)) {
+		check_lookup_keeps_ports(NAME_MDNS);
+	}
+
+	if (IS_ENABLED(CONFIG_LLMNR_RESOLVER)) {
+		check_lookup_keeps_ports(NAME_LLMNR);
+	}
+}
+
+static int nested_ret;
+static uint16_t nested_dns_id;
+static K_SEM_DEFINE(nested_done, 0, 1);
+
+static void nested_cb(enum dns_resolve_status status, struct dns_addrinfo *info,
+		      void *user_data)
+{
+	ARG_UNUSED(info);
+	ARG_UNUSED(user_data);
+
+	if (status == DNS_EAI_CANCELED) {
+		k_sem_give(&nested_done);
+	}
+}
+
+static void outer_cb(enum dns_resolve_status status, struct dns_addrinfo *info,
+		     void *user_data)
+{
+	ARG_UNUSED(info);
+	ARG_UNUSED(user_data);
+
+	if (status == DNS_EAI_INPROGRESS && nested_ret == -EINPROGRESS) {
+		nested_ret = dns_get_addr_info("nested.zephyr.test", DNS_QUERY_TYPE_A,
+					       &nested_dns_id, nested_cb, NULL, DNS_TIMEOUT);
+	}
+}
+
+ZTEST(dns_resolve, test_dns_lookup_from_result_callback)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	uint16_t dns_id = 0U;
+	int server = -1;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT);
+
+	if (CONFIG_DNS_NUM_CONCUR_QUERIES < 2) {
+		ztest_test_skip();
+	}
+
+	for (int i = 0; i < ARRAY_SIZE(ctx->servers); i++) {
+		if (ctx->servers[i].sock >= 0 && !ctx->servers[i].is_mdns &&
+		    !ctx->servers[i].is_llmnr &&
+		    ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET &&
+		    net_sin(net_sad(&ctx->servers[i].dns_server_addr))->sin_port ==
+			    net_htons(53U)) {
+			server = i;
+			break;
+		}
+	}
+
+	zassert_true(server >= 0, "no IPv4 server on port 53");
+
+	timeout_query = true;
+	nested_ret = -EINPROGRESS;
+	k_sem_reset(&nested_done);
+
+	ret = dns_get_addr_info("outer.zephyr.test", DNS_QUERY_TYPE_A, &dns_id, outer_cb, NULL,
+				DNS_TIMEOUT);
+	zassert_ok(ret, "the lookup failed (%d)", ret);
+
+	inject_success_dns_response(ctx, server, dns_id, "outer.zephyr.test", DNS_QUERY_TYPE_A);
+
+	zassert_ok(nested_ret, "the lookup from the result callback failed (%d)", nested_ret);
+
+	(void)dns_cancel_addr_info(nested_dns_id);
+	zassert_ok(k_sem_take(&nested_done, K_SECONDS(1)),
+		   "the lookup from the result callback did not complete");
+
+	timeout_query = false;
 }
 
 struct query_capture {

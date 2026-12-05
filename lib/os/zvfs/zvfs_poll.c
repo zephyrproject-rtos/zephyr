@@ -10,6 +10,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/sys/fdtable.h>
+#include <zephyr/sys/speculation.h>
 
 #if defined(CONFIG_NET_SOCKETS_SOCKOPT_TLS)
 bool net_socket_is_tls(void *obj);
@@ -20,26 +21,105 @@ bool net_socket_is_tls(void *obj);
 #define ZVFS_POLL_EVENTS_MAX \
 	(CONFIG_ZVFS_POLL_MAX + MIN(CONFIG_ZVFS_POLL_MAX, CONFIG_ZVFS_POLL_EXTRA_EVENTS))
 
+#define ZVFS_POLL_FD_WORDS DIV_ROUND_UP(ZVFS_OPEN_SIZE, NUM_BITS(uint32_t))
+
+#define ZVFS_POLL_WAITERS_MAX MIN(ZVFS_POLL_EVENTS_MAX, ZVFS_OPEN_SIZE)
+
+BUILD_ASSERT(ZVFS_OPEN_SIZE <= (UINT16_MAX + 1), "pev_owner holds an fd in a uint16_t");
+
+static void zvfs_poll_put(uint32_t *held, int fd)
+{
+	sys_bitfield_clear_bit((mem_addr_t)held, fd);
+	zvfs_fd_put(zvfs_fd_held(fd));
+}
+
+static void zvfs_poll_put_all(uint32_t *held)
+{
+	for (int fd = 0; fd < ZVFS_OPEN_SIZE; fd++) {
+		if (sys_bitfield_test_bit((mem_addr_t)held, fd) != 0) {
+			zvfs_poll_put(held, fd);
+		}
+	}
+}
+
+static void zvfs_poll_leave(const uint32_t *armed, int fd_end)
+{
+	for (int fd = 0; fd < fd_end; fd++) {
+		if (sys_bitfield_test_bit((mem_addr_t)armed, fd) != 0) {
+			zvfs_fd_poll_leave(zvfs_fd_held(fd));
+		}
+	}
+}
+
+static bool zvfs_poll_enter(const uint32_t *armed)
+{
+	for (int fd = 0; fd < ZVFS_OPEN_SIZE; fd++) {
+		if ((sys_bitfield_test_bit((mem_addr_t)armed, fd) != 0) &&
+		    !zvfs_fd_poll_enter(zvfs_fd_held(fd))) {
+			zvfs_poll_leave(armed, fd);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static void zvfs_poll_wait_add(const uint32_t *armed, struct zvfs_fd_poller *poller,
+			       struct zvfs_fd_waiter *waiter)
+{
+	for (int fd = 0; fd < ZVFS_OPEN_SIZE; fd++) {
+		if (sys_bitfield_test_bit((mem_addr_t)armed, fd) != 0) {
+			zvfs_fd_poll_wait_add(zvfs_fd_held(fd), poller, waiter);
+			waiter++;
+		}
+	}
+}
+
+static void zvfs_poll_wait_remove(const uint32_t *armed, struct zvfs_fd_waiter *waiter)
+{
+	for (int fd = 0; fd < ZVFS_OPEN_SIZE; fd++) {
+		if (sys_bitfield_test_bit((mem_addr_t)armed, fd) != 0) {
+			zvfs_fd_poll_wait_remove(zvfs_fd_held(fd), waiter);
+			waiter++;
+		}
+	}
+}
+
 int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 {
 	bool retry;
 	int ret = 0;
 	int i;
 	struct zvfs_pollfd *pfd;
-	struct k_poll_event poll_events[ZVFS_POLL_EVENTS_MAX];
+	struct k_poll_event poll_events[ZVFS_POLL_EVENTS_MAX + 1];
 	struct k_poll_event *pev;
-	struct k_poll_event *pev_end = poll_events + ARRAY_SIZE(poll_events);
+	struct k_poll_event *pev_end = poll_events + ZVFS_POLL_EVENTS_MAX;
+	/* The fd of the entry that prepared each event */
+	uint16_t pev_owner[ZVFS_POLL_EVENTS_MAX];
+	int pev_count;
+	struct zvfs_fd_poller poller;
+	struct zvfs_fd_waiter waiters[ZVFS_POLL_WAITERS_MAX];
+	/* The fds held until we return, so that close() cannot free their slots */
+	uint32_t held[ZVFS_POLL_FD_WORDS] = {0U};
+	uint32_t looked_up[ZVFS_POLL_FD_WORDS] = {0U};
+	uint32_t armed[ZVFS_POLL_FD_WORDS] = {0U};
+	uint32_t lock_failed[ZVFS_POLL_FD_WORDS] = {0U};
+	uint32_t ready[ZVFS_POLL_FD_WORDS] = {0U};
+	uint32_t released[ZVFS_POLL_FD_WORDS] = {0U};
 	const struct fd_op_vtable *vtable;
-	struct k_mutex *lock;
 	k_timepoint_t end;
 	bool offload = false;
 	const struct fd_op_vtable *offl_vtable = NULL;
 	void *offl_ctx = NULL;
+	int saved_errno = errno;
 
 	end = sys_timepoint_calc(timeout);
 
 	pev = poll_events;
 	for (pfd = fds, i = nfds; i--; pfd++) {
+		struct k_poll_event *pev_start = pev;
+		struct zvfs_fd_ref *ref = NULL;
+		uint32_t idx = 0U;
 		void *ctx;
 		int result;
 
@@ -48,15 +128,31 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 			continue;
 		}
 
-		ctx = zvfs_get_fd_obj_and_vtable(pfd->fd, &vtable, &lock);
-		if (ctx == NULL) {
+		if (pfd->fd < ZVFS_OPEN_SIZE) {
+			idx = k_array_index_sanitize(pfd->fd, ZVFS_OPEN_SIZE);
+
+			if ((sys_bitfield_test_and_set_bit((mem_addr_t)looked_up, idx) == 0) &&
+			    (zvfs_fd_get(pfd->fd) != NULL)) {
+				sys_bitfield_set_bit((mem_addr_t)held, idx);
+			}
+			if (sys_bitfield_test_bit((mem_addr_t)held, idx) != 0) {
+				ref = zvfs_fd_held(idx);
+			}
+		}
+
+		if (ref == NULL) {
 			/* Will set POLLNVAL in return loop */
 			timeout = K_NO_WAIT;
 			end = sys_timepoint_calc(timeout);
 			continue;
 		}
 
-		(void)k_mutex_lock(lock, K_FOREVER);
+		if (zvfs_fd_lock(ref, &ctx, &vtable) < 0) {
+			sys_bitfield_set_bit((mem_addr_t)lock_failed, idx);
+			timeout = K_NO_WAIT;
+			end = sys_timepoint_calc(timeout);
+			continue;
+		}
 
 		result = zvfs_fdtable_call_poll_prepare(vtable, ctx, pfd, &pev, pev_end);
 		if (result == -EALREADY) {
@@ -67,6 +163,7 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 			 */
 			timeout = K_NO_WAIT;
 			end = sys_timepoint_calc(timeout);
+			sys_bitfield_set_bit((mem_addr_t)ready, idx);
 			result = 0;
 		} else if (result == -EXDEV) {
 			/* If POLL_PREPARE returned EXDEV, it means
@@ -86,13 +183,24 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 			result = 0;
 		}
 
-		k_mutex_unlock(lock);
+		zvfs_fd_unlock(ref);
 
 		if (result < 0) {
 			errno = -result;
-			return -1;
+			ret = -1;
+			goto out;
+		}
+
+		if (pev_start < pev) {
+			sys_bitfield_set_bit((mem_addr_t)armed, idx);
+		}
+
+		for (; pev_start < pev; pev_start++) {
+			pev_owner[pev_start - poll_events] = (uint16_t)idx;
 		}
 	}
+
+	pev_count = pev - poll_events;
 
 	if (offload) {
 		int poll_timeout;
@@ -103,18 +211,46 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 			poll_timeout = k_ticks_to_ms_floor32(timeout.ticks);
 		}
 
-		return zvfs_fdtable_call_poll_offload(offl_vtable, offl_ctx, fds,
-					nfds, poll_timeout);
+		zvfs_poll_put_all(held);
+		ret = zvfs_fdtable_call_poll_offload(offl_vtable, offl_ctx, fds, nfds,
+						     poll_timeout);
+		goto out;
 	}
+
+	for (int fd = 0; fd < ZVFS_OPEN_SIZE; fd++) {
+		if ((sys_bitfield_test_bit((mem_addr_t)held, fd) == 0) ||
+		    (sys_bitfield_test_bit((mem_addr_t)armed, fd) != 0)) {
+			continue;
+		}
+
+		if ((sys_bitfield_test_bit((mem_addr_t)lock_failed, fd) != 0) ||
+		    (sys_bitfield_test_bit((mem_addr_t)ready, fd) == 0)) {
+			if (sys_bitfield_test_bit((mem_addr_t)lock_failed, fd) == 0) {
+				sys_bitfield_set_bit((mem_addr_t)released, fd);
+			}
+			zvfs_poll_put(held, fd);
+		}
+	}
+
+	zvfs_fd_poller_init(&poller, &poll_events[pev_count]);
+	zvfs_poll_wait_add(armed, &poller, waiters);
 
 	timeout = sys_timepoint_timeout(end);
 
 	do {
-		ret = k_poll(poll_events, pev - poll_events, timeout);
+		zvfs_fd_poller_reset(&poller);
+		if (zvfs_poll_enter(armed)) {
+			ret = k_poll(poll_events, pev_count + 1, timeout);
+			zvfs_poll_leave(armed, ZVFS_OPEN_SIZE);
+		} else {
+			ret = 0;
+		}
+
 		/* EAGAIN when timeout expired, EINTR when cancelled (i.e. EOF) */
 		if (ret != 0 && ret != -EAGAIN && ret != -EINTR) {
 			errno = -ret;
-			return -1;
+			ret = -1;
+			goto out_wait;
 		}
 
 		retry = false;
@@ -122,6 +258,8 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 
 		pev = poll_events;
 		for (pfd = fds, i = nfds; i--; pfd++) {
+			struct zvfs_fd_ref *ref = NULL;
+			bool lookup = false;
 			void *ctx;
 			int result;
 
@@ -131,24 +269,48 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 				continue;
 			}
 
-			ctx = zvfs_get_fd_obj_and_vtable(pfd->fd, &vtable, &lock);
-			if (ctx == NULL) {
+			if (pfd->fd < ZVFS_OPEN_SIZE) {
+				uint32_t idx = k_array_index_sanitize(pfd->fd, ZVFS_OPEN_SIZE);
+
+				lookup = sys_bitfield_test_bit((mem_addr_t)released, idx) != 0;
+				if (lookup) {
+					ref = zvfs_fd_get(pfd->fd);
+				}
+				if (sys_bitfield_test_bit((mem_addr_t)held, idx) != 0) {
+					ref = zvfs_fd_held(idx);
+				}
+			}
+
+			if ((ref == NULL) || (zvfs_fd_lock(ref, &ctx, &vtable) < 0)) {
+				if (lookup && (ref != NULL)) {
+					zvfs_fd_put(ref);
+				}
+
+				/* Skip the events it prepared before close() */
+				while ((pev < poll_events + pev_count) &&
+				       ((int)pev_owner[pev - poll_events] == pfd->fd)) {
+					pev++;
+				}
+
 				pfd->revents = ZVFS_POLLNVAL;
 				ret++;
 				continue;
 			}
 
-			(void)k_mutex_lock(lock, K_FOREVER);
-
 			result = zvfs_fdtable_call_poll_update(vtable, ctx, pfd, &pev);
-			k_mutex_unlock(lock);
+			zvfs_fd_unlock(ref);
+
+			if (lookup) {
+				zvfs_fd_put(ref);
+			}
 
 			if (result == -EAGAIN) {
 				retry = true;
 				continue;
 			} else if (result != 0) {
 				errno = -result;
-				return -1;
+				ret = -1;
+				goto out_wait;
 			}
 
 			if (pfd->revents != 0) {
@@ -168,6 +330,15 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 			}
 		}
 	} while (retry);
+
+out_wait:
+	zvfs_poll_wait_remove(armed, waiters);
+out:
+	zvfs_poll_put_all(held);
+
+	if (ret >= 0) {
+		errno = saved_errno;
+	}
 
 	return ret;
 }
