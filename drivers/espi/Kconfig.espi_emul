@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config ESPI_EMUL
-	bool "eSPI emulator"
+	bool "eSPI emulator driver"
 	default y
 	depends on DT_HAS_ZEPHYR_ESPI_EMUL_CONTROLLER_ENABLED
 	depends on EMUL
