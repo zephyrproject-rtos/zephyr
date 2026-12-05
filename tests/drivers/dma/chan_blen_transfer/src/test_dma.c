@@ -16,7 +16,7 @@
  * - Expected Results
  *   -# Data is transferred correctly from src to dest
  */
-
+#include <errno.h>
 #include <zephyr/cache.h>
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/dma.h>
@@ -108,7 +108,13 @@ static int test_task(const struct device *dma, uint32_t chan_id, uint32_t blen)
 	dma_block_cfg.dest_address = (uint32_t)rx_data;
 #endif
 
-	if (dma_config(dma, chan_id, &dma_cfg)) {
+	res = dma_config(dma, chan_id, &dma_cfg);
+
+	if (blen == 0U && res == -EINVAL) {
+		return TC_PASS;
+	}
+
+	if (res != 0) {
 		TC_PRINT("ERROR: transfer\n");
 		return TC_FAIL;
 	}
@@ -185,6 +191,15 @@ static void run_dma_m2m_test(const struct device *dma, uint32_t chan, uint32_t b
 	}
 
 LISTIFY(DMA_TEST_DEV_COUNT, DEFINE_DMA_M2M_BURST8_TESTS, ())
+
+#define DEFINE_DMA_ZERO_BURST_TESTS(idx, _)                                                        \
+	ZTEST(dma_m2m, test_dma##idx##_zero_burst_length)                                          \
+	{                                                                                          \
+		run_dma_m2m_test(dma_test_devs[idx], CONFIG_DMA_TRANSFER_CHANNEL_NR_0, 0);         \
+		run_dma_m2m_test(dma_test_devs[idx], CONFIG_DMA_TRANSFER_CHANNEL_NR_0, 8);         \
+	}
+
+LISTIFY(DMA_TEST_DEV_COUNT, DEFINE_DMA_ZERO_BURST_TESTS, ())
 
 #if CONFIG_DMA_TRANSFER_BURST16
 #define DEFINE_DMA_M2M_BURST16_TESTS(idx, _)                                                       \
