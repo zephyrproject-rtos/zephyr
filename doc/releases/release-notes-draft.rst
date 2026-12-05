@@ -50,6 +50,10 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_EXTRA_EXCEPTION_INFO` is enabled. The gdbstub
     coredump decoder was updated accordingly.
 
+  * RISC-V S-mode applications can print through firmware or a hypervisor that provides the
+    legacy SBI console, even when the application has no UART. Enable
+    :kconfig:option:`CONFIG_RISCV_SBI_LEGACY_CONSOLE` to use it.
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
