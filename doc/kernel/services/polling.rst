@@ -145,8 +145,8 @@ satisfied and not sooner.
 
 A list of pollers is offered on each semaphore or FIFO and as many events
 can wait in it as the app wants.
-Notice that the waiters will be served in first-come-first-serve order,
-not in priority order.
+Notice that the waiters will be served in priority order, and in
+first-come-first-serve order among waiters of equal priority.
 
 In case of success, :c:func:`k_poll` returns 0. If it times out, it returns
 -:c:macro:`EAGAIN`.
