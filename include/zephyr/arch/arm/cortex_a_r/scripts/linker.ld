@@ -27,10 +27,10 @@
 #define RAMABLE_REGION RAM
 
 /* Region of the exception vector */
-#if defined(CONFIG_ROMSTART_DEPRECATED_SET) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
+#if defined(CONFIG_ROMSTART_RELOCATION_ROM)
  #define ROMSTART_ADDR CONFIG_ROMSTART_REGION_ADDRESS
  #define ROMSTART_SIZE (CONFIG_ROMSTART_REGION_SIZE * 1K)
-#elif DT_CHOSEN_ROMSTART_EXISTS && defined(CONFIG_ROMSTART_RELOCATION_ROM)
+#elif DT_CHOSEN_ROMSTART_EXISTS
  #define ROMSTART_REGION DT_ROMSTART_REGION
 #else
  #define ROMSTART_REGION ROMABLE_REGION
@@ -98,7 +98,7 @@ _region_min_align = 4;
 
 MEMORY
 {
-#if defined(CONFIG_ROMSTART_DEPRECATED_SET) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
+#if defined(CONFIG_ROMSTART_RELOCATION_ROM)
     ROMSTART_REGION (rx) : ORIGIN = ROMSTART_ADDR, LENGTH = ROMSTART_SIZE
 #endif
     FLASH    (rx) : ORIGIN = ROM_ADDR, LENGTH = ROM_SIZE
@@ -139,7 +139,7 @@ SECTIONS
 
     SECTION_PROLOGUE(rom_start,,)
     {
-#if !defined(CONFIG_XIP) && !defined(CONFIG_ROMSTART_RELOCATION_ROM)
+#if !defined(CONFIG_XIP) && !defined(CONFIG_ROMSTART_RELOCATION_ROM) && !DT_CHOSEN_ROMSTART_EXISTS
         /* Start of boot-mapped kernel image. Placed before rom_start contents
          * so that the vector table page is included in the mapped + pinned range
          * tracked by z_mem_manage_init(), preventing it from being added to
@@ -166,7 +166,7 @@ SECTIONS
     {
         . = ALIGN(_region_min_align);
         __text_region_start = .;
-#if !defined(CONFIG_XIP) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
+#if !defined(CONFIG_XIP) && (defined(CONFIG_ROMSTART_RELOCATION_ROM) || !DT_CHOSEN_ROMSTART_EXISTS)
         /* rom_start is in a separate memory region; the vector table is not
          * in SRAM, so z_mapped_start can begin at .text.
          */
