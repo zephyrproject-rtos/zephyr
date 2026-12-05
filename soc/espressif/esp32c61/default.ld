@@ -664,6 +664,7 @@ SECTIONS
 
   .dram0.end :
   {
+    #include <esp_image_digest.ld>
     . = ALIGN(4);
     _data_end = ABSOLUTE(.);
     __data_end = ABSOLUTE(.);
