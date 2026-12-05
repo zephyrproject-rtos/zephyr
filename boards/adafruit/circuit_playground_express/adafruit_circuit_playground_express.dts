@@ -1,0 +1,438 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2018 Google LLC.
+ * SPDX-FileCopyrightText: Copyright (c) 2018 Henrik Brix Andersen <henrik@brixandersen.dk>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Perry Naseck, MIT Media Lab <pnaseck@media.mit.edu>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+#include <atmel/samd21.dtsi>
+#include <atmel/samx2xx18.dtsi>
+#include <freq.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "adafruit_circuit_playground_express-pinctrl.dtsi"
+#include "circuit-playground-connector.dtsi"
+
+/ {
+	compatible = "adafruit,circuit-playground-express", "atmel,samd21g18a", "atmel,samd21";
+	model = "Adafruit Circuit Playground Express";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &code_partition;
+	};
+
+	/* These aliases are provided for compatibility with samples */
+	aliases {
+		accel0 = &lis3dh;
+		adc0 = &adc;
+		ambient-temp0 = &thermistor;
+		i2c-0 = &sercom5;
+		led0 = &led0;
+		light-sensor = &als_pt19_315c;
+		mcuboot-button0 = &button_a;
+		mcuboot-led0 = &led0;
+		pwm-led0 = &pwm_led0;
+		rtc = &rtc;
+		spi-flash0 = &spi_flash0;
+		sw0 = &button_a;
+		sw1 = &button_b;
+		sw2 = &sw_slide;
+		watchdog0 = &wdog;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led_0 {
+			gpios = <&porta 17 GPIO_ACTIVE_HIGH>;
+			label = "Red LED";
+		};
+
+		ir_led: led_1 {
+			gpios = <&porta 23 GPIO_ACTIVE_HIGH>;
+			label = "Infrared LED";
+		};
+	};
+
+	pwmleds {
+		compatible = "pwm-leds";
+
+		/* PA17 is TCC0/WO[7], driven by CC3 (WO[n] = CC[n % 4]) */
+		pwm_led0: pwm_led_0 {
+			pwms = <&tcc0 3 PWM_MSEC(20)>;
+			label = "Red LED";
+		};
+
+		/* PA23 is TCC0/WO[5], driven by CC1 */
+		pwm_ir_led: pwm_led_1 {
+			pwms = <&tcc0 1 PWM_MSEC(20)>;
+			label = "Infrared LED";
+		};
+	};
+
+	/* Murata NCP15XH103F03RC NTC thermistor */
+	thermistor: thermistor {
+		compatible = "murata,ncp15xh103";
+		io-channels = <&adc 17>;
+		/*
+		 * pullup-uv is intentionally omitted so that the driver compares the raw
+		 * sample against ADC full scale (ratiometric). The divider is powered from
+		 * the same 3.3 V rail as VDDANA, and the ADC full scale is VDDANA (VDDANA/2
+		 * reference with 1/2 gain), so supply tolerance cancels out.
+		 */
+		pullup-ohm = <0>;
+		pulldown-ohm = <10000>;
+		connected-positive;
+		friendly-name = "Ambient temperature";
+	};
+
+	als_pt19_315c: als-pt19-315c {
+		compatible = "everlight,als-pt19";
+		io-channels = <&adc 19>;
+		load-resistor = <10000>;
+		friendly-name = "Ambient light";
+	};
+
+	/* Vishay VSOP383 38 kHz IR receiver, compatible with VS1838B */
+	ir_receiver: ir-receiver {
+		compatible = "vishay,vs1838b";
+		data-gpios = <&porta 12 GPIO_ACTIVE_LOW>;
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		button_a: button_a {
+			gpios = <&porta 28 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+			label = "A Button";
+			zephyr,code = <INPUT_KEY_A>;
+		};
+
+		button_b: button_b {
+			gpios = <&porta 14 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+			label = "B Button";
+			zephyr,code = <INPUT_KEY_B>;
+		};
+
+		sw_slide: sw_slide {
+			gpios = <&porta 15 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "Slide Switch";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	zephyr,user {
+		io-channels = <&adc 0>, /* A0 */
+			      <&adc 5>, /* A1 */
+			      <&adc 6>, /* A2 */
+			      <&adc 7>, /* A3 */
+			      <&adc 11>, /* A4 */
+			      <&adc 10>, /* A5 */
+			      <&adc 3>, /* A6 */
+			      <&adc 2>, /* A7 */
+			      <&adc 4>; /* A10: Infrared proximity */
+
+		/* A0, also drives the speaker amplifier */
+		dac = <&dac0>;
+		dac-channel-id = <0>;
+		dac-resolution = <10>;
+	};
+};
+
+&adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	pinctrl-0 = <&adc_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	/*
+	 * All channels use VDDANA/2 (INTVCC1) as the reference with a 1/2 gain,
+	 * giving a 0 to 3.3 V input range. ADC_REF_INTERNAL is a fixed 1.0 V
+	 * reference on SAMD21 and would clip anything above 1.0 V.
+	 */
+
+	/* A0 */
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <0>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A7 */
+	channel@2 {
+		reg = <2>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <2>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A6 */
+	channel@3 {
+		reg = <3>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <3>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A10: Infrared proximity */
+	channel@4 {
+		reg = <4>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <4>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A1 */
+	channel@5 {
+		reg = <5>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <5>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A2 */
+	channel@6 {
+		reg = <6>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <6>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A3 */
+	channel@7 {
+		reg = <7>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <7>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A5 */
+	channel@a {
+		reg = <0xa>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <10>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A4 */
+	channel@b {
+		reg = <0xb>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <11>;
+		zephyr,resolution = <12>;
+	};
+
+	/* A9: Thermistor */
+	channel@11 {
+		reg = <0x11>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 10)>;
+		zephyr,input-positive = <17>;
+		zephyr,resolution = <12>;
+		zephyr,oversampling = <2>; /* x4 */
+	};
+
+	/* A8: Light sensor */
+	channel@13 {
+		reg = <0x13>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_VDD_1_2";
+		zephyr,vref-mv = <1650>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 10)>;
+		zephyr,input-positive = <19>;
+		zephyr,resolution = <12>;
+	};
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(48)>;
+};
+
+&dac0 {
+	pinctrl-0 = <&dac_default>;
+	pinctrl-names = "default";
+	/* Full 0 to 3.3 V output range (the default is the 1.0 V internal reference) */
+	reference = "vddana";
+	status = "okay";
+};
+
+&dmac {
+	status = "okay";
+};
+
+&rtc {
+	counter-mode = "clock";
+	prescaler = <1024>;
+	status = "okay";
+};
+
+/* Internal i2c for onboard peripherals */
+&sercom1 {
+	compatible = "atmel,sam0-i2c";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	pinctrl-0 = <&sercom1_i2c_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	lis3dh: lis3dh@19 {
+		compatible = "st,lis3dh", "st,lis2dh";
+		reg = <0x19>;
+		irq-gpios = <&porta 13 GPIO_ACTIVE_HIGH>;
+		anym-on-int1;
+	};
+};
+
+&sercom3 {
+	compatible = "atmel,sam0-spi";
+	dipo = <0>;
+	dopo = <1>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	cs-gpios = <&portb 22 GPIO_ACTIVE_LOW>;
+	/* SERCOM3 DMA triggers: RX = 7, TX = 8 */
+	dmas = <&dmac 0 7>, <&dmac 1 8>;
+	dma-names = "rx", "tx";
+
+	pinctrl-0 = <&sercom3_spi_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	spi_flash0: gd25q16c@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		/*
+		 * The flash is rated for 80 MHz, but the SAMD21 SERCOM SPI is limited
+		 * to about 12 MHz (minimum SCK period of 84 ns). The next available
+		 * rate, 24 MHz, does not work.
+		 */
+		spi-max-frequency = <DT_FREQ_M(12)>;
+		size = <DT_SIZE_M(16)>; /* 16 Mbits */
+		has-dpd;
+		t-enter-dpd = <20000>;
+		t-exit-dpd = <100000>;
+		use-fast-read;
+		jedec-id = [c8 40 15];
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/*
+			 * Storage partition will be used by FCB/LittleFS/NVS
+			 * if enabled.
+			 */
+			storage_partition: partition@0 {
+				reg = <0x00000000 DT_SIZE_M(2)>;
+				label = "storage";
+			};
+		};
+	};
+};
+
+&sercom4 {
+	compatible = "atmel,sam0-uart";
+	current-speed = <115200>;
+	rxpo = <1>;
+	txpo = <0>;
+
+	pinctrl-0 = <&sercom4_uart_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* External i2c on Circuit Playground connector */
+zephyr_i2c: &sercom5 {
+	compatible = "atmel,sam0-i2c";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	pinctrl-0 = <&sercom5_i2c_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&tcc0 {
+	compatible = "atmel,sam0-tcc-pwm";
+	/* Gives a maximum period of 1.4 s */
+	prescaler = <4>;
+	#pwm-cells = <2>;
+
+	pinctrl-0 = <&pwm_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00000000 DT_SIZE_K(8)>;
+			label = "uf2";
+			read-only;
+		};
+
+		code_partition: partition@2000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x2000 DT_SIZE_K(256-8)>;
+			label = "code";
+			read-only;
+		};
+	};
+};
+
+&wdog {
+	status = "okay";
+};
+
+zephyr_udc0: &usb0 {
+
+	pinctrl-0 = <&usb_dc_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+#include <../boards/common/usb/cdc_acm_serial.dtsi>
