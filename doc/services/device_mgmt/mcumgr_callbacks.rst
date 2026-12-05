@@ -120,7 +120,8 @@ Events can be selected by enabling their corresponding Kconfig option:
     img_mgmt upload status (:c:enumerator:`MGMT_EVT_OP_IMG_MGMT_DFU_STOPPED`,
     :c:enumerator:`MGMT_EVT_OP_IMG_MGMT_DFU_STARTED`,
     :c:enumerator:`MGMT_EVT_OP_IMG_MGMT_DFU_PENDING`,
-    :c:enumerator:`MGMT_EVT_OP_IMG_MGMT_DFU_CONFIRMED`)
+    :c:enumerator:`MGMT_EVT_OP_IMG_MGMT_DFU_CONFIRMED`,
+    :c:enumerator:`MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED`)
  - :kconfig:option:`CONFIG_MCUMGR_GRP_OS_RESET_HOOK`
     os_mgmt reset check (:c:enumerator:`MGMT_EVT_OP_OS_MGMT_RESET`)
  - :kconfig:option:`CONFIG_MCUMGR_GRP_SETTINGS_ACCESS_HOOK`
