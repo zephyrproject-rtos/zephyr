@@ -701,11 +701,10 @@ static enum net_verdict ethernet_recv(struct net_if *iface,
 			goto drop;
 		}
 
-		/* The packet will be processed further by IP-stack
-		 * when NET_CONTINUE is returned
+		/* NET_CONTINUE leaves the packet to the next handler of the
+		 * protocol type, and to the IP stack after the last one.
 		 */
 		handled = true;
-		break;
 	}
 
 	if (!handled) {
