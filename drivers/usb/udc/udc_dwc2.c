@@ -1299,6 +1299,28 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 		ret = k_event_wait(&priv->ep_disabled, BIT(ep_bit), false, K_MSEC(100));
 		if (ret == 0) {
 			LOG_ERR("Endpoint 0x%02x disable timeout", cfg->addr);
+			if (USB_EP_DIR_IS_OUT(cfg->addr)) {
+				k_spinlock_key_t key = k_spin_lock(&priv->lock);
+
+				priv->ep_out_disable &= ~BIT(ep_idx);
+				priv->iso_out_rearm &= ~BIT(ep_idx);
+				if (stall || (priv->ep_out_stall & BIT(ep_idx))) {
+					priv->ep_out_stall &= ~BIT(ep_idx);
+					dxepctl = sys_read32(dxepctl_reg);
+					dxepctl &= ~USB_DWC2_DEPCTL_EPENA;
+					dxepctl |= USB_DWC2_DEPCTL_STALL;
+					sys_write32(dxepctl, dxepctl_reg);
+				}
+				if (priv->ep_out_disable == 0) {
+					sys_set_bits((mem_addr_t)&base->dctl,
+						     USB_DWC2_DCTL_CGOUTNAK);
+				} else {
+					sys_set_bits((mem_addr_t)&base->dctl,
+						     USB_DWC2_DCTL_SGOUTNAK);
+				}
+				k_spin_unlock(&priv->lock, key);
+			}
+			k_event_post(&priv->ep_disabled, BIT(ep_bit));
 		}
 	}
 
@@ -2723,6 +2745,7 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 
 	while (priv->ep_out_disable) {
 		uint8_t ep_idx = find_lsb_set(priv->ep_out_disable) - 1;
+		bool epdis_set = false;
 
 		priv->ep_out_disable &= ~BIT(ep_idx);
 
@@ -2745,9 +2768,11 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 			}
 
 			/* If application requested STALL then set it here, but
-			 * otherwise there's nothing to do.
+			 * otherwise signal disable completion so waiters never
+			 * time out.
 			 */
 			if (!(priv->ep_out_stall & BIT(ep_idx))) {
+				k_event_post(&priv->ep_disabled, BIT(16 + ep_idx));
 				continue;
 			}
 		} else if (ep_idx != 0) {
@@ -2755,6 +2780,7 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 			 * endpoint 0 which cannot be disabled by application.
 			 */
 			doepctl |= USB_DWC2_DEPCTL_EPDIS;
+			epdis_set = true;
 		}
 
 		if (priv->ep_out_stall & BIT(ep_idx)) {
@@ -2767,9 +2793,9 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 
 		sys_write32(doepctl, doepctl_reg);
 
-		if (ep_idx == 0) {
-			/* Consider endpoint to be disabled */
-			k_event_post(&priv->ep_disabled, BIT(16));
+		if (!epdis_set) {
+			/* No EPDISBLD interrupt will fire; consider disabled */
+			k_event_post(&priv->ep_disabled, BIT(16 + ep_idx));
 		}
 	}
 
