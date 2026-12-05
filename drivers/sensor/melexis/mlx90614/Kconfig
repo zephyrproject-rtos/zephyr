@@ -1,0 +1,17 @@
+# MLX90614 infrared thermometer configuration options
+
+# Copyright (c) 2026 Florian Schuele
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_MLX90614
+	bool "MLX90614 infrared thermometer"
+	default y
+	depends on DT_HAS_MELEXIS_MLX90614_ENABLED
+	select I2C
+	select CRC
+	help
+	  Enable the driver for the Melexis MLX90614 non-contact infrared
+	  thermometer (as found on GY-906 breakout boards). The driver reads
+	  the die temperature and the object temperature(s) over the
+	  SMBus-compatible two-wire interface and checks the packet error
+	  code (PEC) of every transfer.
