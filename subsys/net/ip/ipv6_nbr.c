@@ -3148,16 +3148,23 @@ static inline bool handle_ra_route_info(struct net_pkt *pkt, uint8_t len,
 		return false;
 	}
 
+	/* RFC 4191 ch 2.3, the option is ignored */
+	if (preference == NET_ROUTE_PREFERENCE_RESERVED) {
+		NET_DBG("Reserved preference, route info option ignored");
+		return true;
+	}
+
 	if (route_lifetime == 0) {
-		route = net_route_ipv6_lookup(net_pkt_orig_iface(pkt), &prefix_buf);
-		if (route != NULL) {
-			ret = net_route_ipv6_del(route);
-			if (ret < 0) {
-				NET_DBG("Failed to delete route");
-			}
+		/* RFC 4191 ch 3.1, the route is located by the prefix, the
+		 * prefix length and the next hop router.
+		 */
+		ret = net_route_ipv6_del_exact(net_pkt_iface(pkt), &prefix_buf,
+					       prefix_len, ra_src);
+		if (ret < 0) {
+			NET_DBG("No route to delete (%d)", ret);
 		}
 	} else {
-		route = net_route_ipv6_add(net_pkt_orig_iface(pkt),
+		route = net_route_ipv6_add(net_pkt_iface(pkt),
 					   &prefix_buf,
 					   prefix_len,
 					   ra_src,
