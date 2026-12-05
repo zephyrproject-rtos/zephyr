@@ -433,6 +433,9 @@
 			resets = <&reset NXP_SYSCON_RESET(2, 8)>;
 			interrupts = <49 0>, <50 0>, <51 0>;
 			interrupt-names = "mac", "power", "lpi";
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
 			status = "disabled";
 
 			enet_mdio: mdio {

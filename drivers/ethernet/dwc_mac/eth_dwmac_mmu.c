@@ -76,12 +76,9 @@ int dwmac_platform_init(const struct device *dev)
 			MAC_CONF_PS |
 			MAC_CONF_FES |
 			MAC_CONF_DM);
-	DWMAC_REG_WRITE(DMA_SYSBUS_MODE,
-			DMA_SYSBUS_MODE_AAL |
 #ifdef CONFIG_64BIT
-			DMA_SYSBUS_MODE_EAME |
+	DWMAC_REG_WRITE(DMA_SYSBUS_MODE, DMA_SYSBUS_MODE_EAME);
 #endif
-			DMA_SYSBUS_MODE_FB);
 
 	/* set up IRQs (still masked for now) */
 	IRQ_CONNECT(DT_INST_IRQN(0), DT_INST_IRQ(0, priority), dwmac_isr,

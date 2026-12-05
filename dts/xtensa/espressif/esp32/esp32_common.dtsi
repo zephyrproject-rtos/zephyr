@@ -488,6 +488,9 @@
 			interrupt-parent = <&intc>;
 			clocks = <&clock ESP32_EMAC_MODULE>;
 			snps,perfect-filter-entries = <9>;
+			snps,aal;
+			snps,pbl = <4>;
+			snps,fixed-burst;
 			status = "disabled";
 
 			mdio: mdio {
