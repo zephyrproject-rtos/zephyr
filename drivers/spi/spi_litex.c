@@ -189,6 +189,8 @@ static int spi_litex_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_litex_data *dev_data = dev->data;
 	uint16_t control = 0;
 	int ret = 0;
@@ -214,6 +216,8 @@ static int spi_litex_transceive_async(const struct device *dev, const struct spi
 
 static int spi_litex_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_litex_cfg *dev_config = dev->config;
 
 	if (!(sys_read8(dev_config->status_addr) & BIT(0))) {

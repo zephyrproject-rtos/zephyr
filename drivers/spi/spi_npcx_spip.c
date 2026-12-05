@@ -211,6 +211,8 @@ static bool spi_npcx_spip_transfer_ongoing(struct spi_npcx_spip_data *data)
 #ifdef CONFIG_SPI_NPCX_SPIP_INTERRUPT
 static void spi_npcx_spip_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_npcx_spip_cfg *const config = dev->config;
 	struct spip_reg *const reg_base = config->reg_base;
 	struct spi_npcx_spip_data *const data = dev->data;
@@ -325,6 +327,8 @@ static int spi_npcx_spip_transceive(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *tx_bufs,
 				    const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -335,12 +339,16 @@ static int spi_npcx_spip_transceive_async(const struct device *dev,
 					  const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					  void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
 
 static int spi_npcx_spip_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_npcx_spip_data *const data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
@@ -355,6 +363,8 @@ static int spi_npcx_spip_release(const struct device *dev, const struct spi_conf
 
 static int spi_npcx_spip_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct spi_npcx_spip_data *const data = dev->data;
 	const struct spi_npcx_spip_cfg *const config = dev->config;

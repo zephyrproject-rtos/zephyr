@@ -254,6 +254,8 @@ static void spi_bee_complete(const struct device *dev, int status)
 
 static void spi_bee_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_bee_config *cfg = dev->config;
 	int err = 0;
 
@@ -661,6 +663,8 @@ static int spi_bee_transceive_impl(const struct device *dev, const struct spi_co
 static int spi_bee_transceive(const struct device *dev, const struct spi_config *spi_cfg,
 			      const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_bee_transceive_impl(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -670,12 +674,16 @@ static int spi_bee_transceive_async(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				    void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_bee_transceive_impl(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
 
 static int spi_bee_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_bee_data *data = dev->data;
 
 	ARG_UNUSED(config);

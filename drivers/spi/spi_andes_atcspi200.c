@@ -656,6 +656,8 @@ int spi_atcspi200_transceive(const struct device *dev,
 			const struct spi_buf_set *tx_bufs,
 			const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -667,6 +669,8 @@ int spi_atcspi200_transceive_async(const struct device *dev,
 				spi_callback_t cb,
 				void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
@@ -674,6 +678,7 @@ int spi_atcspi200_transceive_async(const struct device *dev,
 int spi_atcspi200_release(const struct device *dev,
 			  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct spi_atcspi200_data * const data = dev->data;
 
@@ -688,6 +693,8 @@ int spi_atcspi200_release(const struct device *dev,
 
 int spi_atcspi200_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_atcspi200_cfg * const cfg = dev->config;
 	struct spi_atcspi200_data * const data = dev->data;
 	int err = 0;
@@ -738,6 +745,9 @@ static DEVICE_API(spi, spi_atcspi200_api) = {
 static void spi_atcspi200_irq_handler(void *arg)
 {
 	const struct device * const dev = (const struct device *) arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_atcspi200_cfg * const cfg = dev->config;
 	struct spi_atcspi200_data * const data = dev->data;
 	struct spi_context *ctx = &data->ctx;
