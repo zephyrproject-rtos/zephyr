@@ -1,0 +1,16 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,system-timer = &lptmr0;
+	};
+};
+
+&lptmr0 {
+	prescale-glitch-filter-bypass;
+	status = "okay";
+};

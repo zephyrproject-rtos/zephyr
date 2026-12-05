@@ -190,9 +190,10 @@ LPUART0 uses PERI3 divided by 5 (80 MHz):
                                            IMX_CCM_MUX_LPUART0_PERI3, 5, 1)>;
    };
 
-Only the LPUART driver reads that second entry today. A peripheral whose driver does
-not yet apply it keeps its root at the reset value, so adding the entry alone changes
-nothing for LPSPI, LPI2C or the others.
+The LPUART, LPIT counter, LPTMR counter and LPTMR system timer drivers read that
+second entry. A peripheral whose driver does not yet apply it keeps its root
+at the reset value, so adding the entry alone changes nothing for LPSPI, LPI2C
+or the others.
 
 .. note::
    Only the leaf peripheral roots are safe to retarget this way. The analog sources, the
@@ -202,6 +203,37 @@ nothing for LPSPI, LPI2C or the others.
    does not make a different setting work. The two xSPI functional roots are declared on
    ``xspi0``/``xspi1`` instead of as controller children, and are additionally written by
    hand inside that window.
+
+Timers and Counters
+===================
+
+VBAT LPTMR0 is enabled as the default counter, at 32768 Hz. The counter basic API
+test covers LPIT0/1 channel 0, QTMR0 channel 0 and STM0. Its
+``drivers.counter.basic_api.mcux_lptmr_alarm`` scenario additionally enables
+VBAT LPTMR0 and WAKE LPTMR1/2 for the optional LPTMR alarm API. LPTMR periodic
+TOP callback coverage is deferred because the current counter driver can
+report duplicate callbacks on this board.
+
+The PWM API test uses TPM. QTMR counter capture and PWM test configurations
+are not included in this board's test coverage.
+
+SysTick remains the default system timer. The timer behavior test provides
+``kernel.timer.timer.mcux_lptmr`` and ``kernel.timer.timer.mcux_stm`` scenarios;
+``-DFILE_SUFFIX=lptmr`` and ``-DFILE_SUFFIX=stm`` select the same configurations
+when using ``west build``. Each variant gives its chosen timer exclusively to
+the system clock driver rather than the counter driver:
+
+* LPTMR uses VBAT LPTMR0 with its fixed 32768 Hz source, bypassing the prescaler,
+  at 1024 ticks per second. The hardware cycle rate is derived from the chosen
+  node's ``clock-frequency`` property rather than a test configuration override.
+  This instance has no CCM source root to configure.
+  If a WAKE LPTMR instance is selected instead, the system timer driver applies
+  its named ``source`` clock before initializing the peripheral and propagates
+  clock configuration errors.
+* STM divides the default 166666666 Hz MAIN divided clock by 43. The reported
+  3875968 Hz rate is an exact multiple of 128 ticks per second, as required by
+  the STM system timer driver. Retargeting the shared MAIN clock also requires
+  revisiting this prescaler and tick rate.
 
 Programming and Debugging
 *************************

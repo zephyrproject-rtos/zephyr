@@ -4,6 +4,16 @@ common:
   tags:
     - timer
 tests:
+  kernel.timer.timer.mcux_lptmr:
+    extra_args: FILE_SUFFIX=lptmr
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    timeout: 300
+  kernel.timer.timer.mcux_stm:
+    extra_args: FILE_SUFFIX=stm
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    timeout: 300
   kernel.timer.timer:
     min_ram: 16
     simulation_exclude:
