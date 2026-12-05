@@ -28,6 +28,13 @@ static void dns_resolve_cb(enum dns_resolve_status status,
 static struct query_context *get_query_by_ot_transaction(otPlatDnsUpstreamQuery *txn);
 static struct query_context *get_query_by_user_data(void *user_data);
 static void remove_query_ctx(struct query_context *ctx);
+static uint16_t build_servfail(const uint8_t *query, uint16_t question_len, uint8_t *out);
+static void answer_servfail(otInstance *aInstance, otPlatDnsUpstreamQuery *aTxn,
+			    const uint8_t *query, uint16_t question_len);
+
+/* DNS header + QNAME + QTYPE + QCLASS */
+#define DNS_QUESTION_MAX_LEN (DNS_MSG_HEADER_SIZE + CONFIG_DNS_RESOLVER_MAX_QUERY_LEN + \
+			      DNS_QTYPE_LEN + DNS_QCLASS_LEN)
 
 /* List used for storing concurrent transactions/queries */
 static sys_slist_t query_list = SYS_SLIST_STATIC_INIT(&query_list);
@@ -43,6 +50,10 @@ struct query_context {
 	 * Required to be present in response message.
 	 */
 	int originated_query_id;
+	/** Length of the stored DNS header and question */
+	uint16_t question_len;
+	/** DNS header and question, used to build a SERVFAIL answer */
+	uint8_t question[DNS_QUESTION_MAX_LEN];
 };
 
 K_MEM_SLAB_DEFINE_STATIC_TYPE(query_slab, struct query_context,
@@ -51,7 +62,6 @@ K_MEM_SLAB_DEFINE_STATIC_TYPE(query_slab, struct query_context,
 void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *aTxn,
 				 const otMessage *aQuery)
 {
-	OT_UNUSED_VARIABLE(aInstance);
 	otError error = OT_ERROR_NONE;
 	uint16_t length = otMessageGetLength(aQuery);
 	uint8_t buffer[DNS_RESOLVER_MAX_BUF_SIZE] = {0};
@@ -61,6 +71,8 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 	enum dns_class qclass;
 	char name[DNS_MAX_NAME_SIZE + 1] = {0};
 	struct query_context *ctx = NULL;
+	uint16_t question_len = DNS_MSG_HEADER_SIZE;
+	bool have_query = false;
 
 	result = net_buf_alloc(&dns_qname_pool, K_FOREVER);
 	VerifyOrExit(result != NULL, error = OT_ERROR_FAILED);
@@ -68,13 +80,28 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 	(void)memset(result->data, 0, net_buf_tailroom(result));
 	result->len = 0U;
 
-	VerifyOrExit(otMessageRead(aQuery, 0, buffer, length) == length);
+	VerifyOrExit(length <= sizeof(buffer), error = OT_ERROR_FAILED);
+	VerifyOrExit(otMessageRead(aQuery, 0, buffer, length) == length, error = OT_ERROR_FAILED);
+	have_query = (length >= DNS_MSG_HEADER_SIZE);
 	msg.msg = buffer;
 	msg.msg_size = length;
 	msg.query_offset = DNS_MSG_HEADER_SIZE;
 
-	VerifyOrExit(dns_unpack_query(&msg, result, &qtype, &qclass) > 0,
-		     error = OT_ERROR_FAILED);
+	/* Parse the question here: dns_unpack_query() only accepts the record
+	 * types known by the resolver, but every type has to be forwarded.
+	 */
+	{
+		const uint8_t *end_of_label = NULL;
+
+		VerifyOrExit(dns_unpack_name(buffer, length, buffer + DNS_MSG_HEADER_SIZE,
+					     result, &end_of_label) > 0, error = OT_ERROR_FAILED);
+		VerifyOrExit(length - (end_of_label - buffer) >= DNS_QTYPE_LEN + DNS_QCLASS_LEN,
+			     error = OT_ERROR_FAILED);
+		qtype = (enum dns_rr_type)dns_unpack_query_qtype(end_of_label);
+		qclass = (enum dns_class)dns_unpack_query_qclass(end_of_label);
+		VerifyOrExit((qclass & DNS_CLASS_IN) == DNS_CLASS_IN, error = OT_ERROR_FAILED);
+		question_len = end_of_label + DNS_QTYPE_LEN + DNS_QCLASS_LEN - buffer;
+	}
 
 	VerifyOrExit(result->len <= sizeof(name), error = OT_ERROR_FAILED);
 	memcpy(name, result->data, result->len);
@@ -84,6 +111,8 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 
 	ctx->transaction = aTxn;
 	ctx->originated_query_id = dns_unpack_header_id(buffer);
+	ctx->question_len = MIN(question_len, sizeof(ctx->question));
+	memcpy(ctx->question, buffer, ctx->question_len);
 
 	sys_slist_append(&query_list, &ctx->node);
 
@@ -107,19 +136,15 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 			     error = OT_ERROR_FAILED);
 		break;
 	default:
-#if defined(CONFIG_DNS_RESOLVER_PRIVATE_RR_SUPPORT)
-		/* Handle private RR types (65280-65534) */
-		if (qtype >= DNS_RR_TYPE_PRIVATE_START && qtype <= DNS_RR_TYPE_PRIVATE_END) {
-			VerifyOrExit(dns_resolve_name(dns_resolve_get_default(), name,
-						      (enum dns_query_type)qtype,
-						      &ctx->resolve_query_id,
-						      dns_resolve_cb, (void *)ctx,
-						      DNS_TIMEOUT) == 0,
-				     error = OT_ERROR_FAILED);
-			break;
-		}
-#endif
-		error = OT_ERROR_FAILED;
+		/* Any other record type (ANY, TXT, CNAME, ...): the raw upstream
+		 * answer is relayed by dns_pkt_recv_cb(), so the resolver does not
+		 * need to understand the answer records.
+		 */
+		VerifyOrExit(dns_resolve_name(dns_resolve_get_default(), name,
+					      (enum dns_query_type)qtype,
+					      &ctx->resolve_query_id,
+					      dns_resolve_cb, (void *)ctx, DNS_TIMEOUT) == 0,
+			     error = OT_ERROR_FAILED);
 		break;
 	}
 
@@ -127,8 +152,12 @@ exit:
 	if (result != NULL) {
 		net_buf_unref(result);
 	}
-	if (error != OT_ERROR_NONE && ctx != NULL) {
-		remove_query_ctx(ctx);
+	if (error != OT_ERROR_NONE) {
+		if (ctx != NULL) {
+			remove_query_ctx(ctx);
+		}
+		/* Never leave the client without an answer */
+		answer_servfail(aInstance, aTxn, have_query ? buffer : NULL, question_len);
 	}
 }
 
@@ -138,8 +167,11 @@ void otPlatDnsCancelUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery 
 	struct query_context *ctx = get_query_by_ot_transaction(aTxn);
 
 	if (ctx != NULL) {
-		dns_cancel_addr_info(ctx->resolve_query_id);
+		uint16_t resolve_query_id = ctx->resolve_query_id;
+
+		/* Remove the context first so that dns_resolve_cb() ignores the cancellation */
 		remove_query_ctx(ctx);
+		dns_cancel_addr_info(resolve_query_id);
 	}
 
 	otPlatDnsUpstreamQueryDone(aInstance, aTxn, NULL);
@@ -163,25 +195,25 @@ otError dns_upstream_resolver_init(otInstance *ot_instance)
 
 static void dns_pkt_recv_cb(struct net_buf *dns_data, size_t buf_len, void *user_data)
 {
-	OT_UNUSED_VARIABLE(buf_len);
 	struct otbr_msg_ctx *req;
 	struct query_context *ctx;
 
 	ctx = get_query_by_user_data(user_data);
+	VerifyOrExit(ctx != NULL);
 
-	if (ctx != NULL) {
-		VerifyOrExit(openthread_border_router_allocate_message((void **)&req) ==
-			     OT_ERROR_NONE);
+	VerifyOrExit(buf_len <= sizeof(req->buffer));
+	VerifyOrExit(openthread_border_router_allocate_message((void **)&req) ==
+		     OT_ERROR_NONE);
 
-		(void)memcpy(req->buffer, dns_data->data, buf_len);
-		UNALIGNED_PUT(net_htons(ctx->originated_query_id), (uint16_t *)(req->buffer));
-		req->length = buf_len;
-		req->cb = dns_upstream_resolver_handle_response;
-		req->user_data = user_data;
+	(void)memcpy(req->buffer, dns_data->data, buf_len);
+	UNALIGNED_PUT(net_htons(ctx->originated_query_id), (uint16_t *)(req->buffer));
+	req->length = buf_len;
+	req->cb = dns_upstream_resolver_handle_response;
+	/* ctx is freed below: pass the OpenThread transaction itself */
+	req->user_data = ctx->transaction;
 
-		openthread_border_router_post_message(req);
-		remove_query_ctx(ctx);
-	}
+	openthread_border_router_post_message(req);
+	remove_query_ctx(ctx);
 
 exit:
 	return;
@@ -191,14 +223,13 @@ static void dns_upstream_resolver_handle_response(struct otbr_msg_ctx *msg_ctx_p
 {
 	otMessageSettings ot_message_settings = {true, OT_MESSAGE_PRIORITY_NORMAL};
 	otMessage *ot_message = NULL;
-	struct query_context *ctx = (struct query_context *)msg_ctx_ptr->user_data;
+	otPlatDnsUpstreamQuery *txn = (otPlatDnsUpstreamQuery *)msg_ctx_ptr->user_data;
 
 	ot_message = otUdpNewMessage(ot_instance_ptr, &ot_message_settings);
 	VerifyOrExit(ot_message != NULL);
 	VerifyOrExit(otMessageAppend(ot_message, msg_ctx_ptr->buffer,
 				     msg_ctx_ptr->length) == OT_ERROR_NONE);
-	otPlatDnsUpstreamQueryDone(ot_instance_ptr,
-				   ctx->transaction, ot_message);
+	otPlatDnsUpstreamQueryDone(ot_instance_ptr, txn, ot_message);
 	ot_message = NULL;
 exit:
 	if (ot_message != NULL) {
@@ -210,9 +241,39 @@ static void dns_resolve_cb(enum dns_resolve_status status,
 			   struct dns_addrinfo *info,
 			   void *user_data)
 {
-	OT_UNUSED_VARIABLE(status);
+	struct otbr_msg_ctx *req;
+	struct query_context *ctx = (struct query_context *)user_data;
+	struct query_context *it = NULL;
+
 	OT_UNUSED_VARIABLE(info);
-	OT_UNUSED_VARIABLE(user_data);
+
+	/* Answers are relayed by dns_pkt_recv_cb(), only failures are handled here */
+	if (status == DNS_EAI_INPROGRESS || status == DNS_EAI_ALLDONE) {
+		return;
+	}
+
+	/* The query failed before any answer was relayed (timeout, no reachable
+	 * server, ...). The context is freed as soon as an answer has been
+	 * forwarded, so only use it if it is still pending.
+	 */
+	SYS_SLIST_FOR_EACH_CONTAINER(&query_list, it, node) {
+		if (ctx == it) {
+			break;
+		}
+	}
+
+	VerifyOrExit(it != NULL);
+	VerifyOrExit(openthread_border_router_allocate_message((void **)&req) == OT_ERROR_NONE);
+
+	req->length = build_servfail(it->question, it->question_len, req->buffer);
+	req->cb = dns_upstream_resolver_handle_response;
+	req->user_data = it->transaction;
+
+	openthread_border_router_post_message(req);
+	remove_query_ctx(it);
+
+exit:
+	return;
 }
 
 static struct query_context *get_query_by_ot_transaction(otPlatDnsUpstreamQuery *txn)
@@ -240,4 +301,44 @@ static void remove_query_ctx(struct query_context *ctx)
 {
 	sys_slist_find_and_remove(&query_list, &ctx->node);
 	k_mem_slab_free(&query_slab, (void *)ctx);
+}
+
+static uint16_t build_servfail(const uint8_t *query, uint16_t question_len, uint8_t *out)
+{
+	memcpy(out, query, question_len);
+
+	/* QR = 1, keep OPCODE and RD, clear AA and TC */
+	out[2] = (query[2] & 0x79) | 0x80;
+	/* RA = 1, Z = 0, RCODE = SERVFAIL */
+	out[3] = 0x80 | DNS_HEADER_SERVERFAILURE;
+	/* ANCOUNT = NSCOUNT = ARCOUNT = 0 */
+	(void)memset(&out[6], 0, 6);
+	if (question_len <= DNS_MSG_HEADER_SIZE) {
+		/* No question section: QDCOUNT = 0 */
+		out[4] = 0;
+		out[5] = 0;
+	}
+
+	return question_len;
+}
+
+static void answer_servfail(otInstance *aInstance, otPlatDnsUpstreamQuery *aTxn,
+			    const uint8_t *query, uint16_t question_len)
+{
+	otMessageSettings settings = {true, OT_MESSAGE_PRIORITY_NORMAL};
+	uint8_t reply[DNS_QUESTION_MAX_LEN];
+	otMessage *message = NULL;
+
+	if (query != NULL) {
+		uint16_t len = build_servfail(query, MIN(question_len, sizeof(reply)), reply);
+
+		message = otUdpNewMessage(aInstance, &settings);
+		if (message != NULL && otMessageAppend(message, reply, len) != OT_ERROR_NONE) {
+			otMessageFree(message);
+			message = NULL;
+		}
+	}
+
+	/* A NULL message closes the transaction without a response */
+	otPlatDnsUpstreamQueryDone(aInstance, aTxn, message);
 }
