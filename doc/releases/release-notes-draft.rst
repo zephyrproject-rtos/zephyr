@@ -103,6 +103,12 @@ Libraries / Subsystems
     :c:member:`i3c_config_controller.tcas_ps` and the ``tcas-ps`` controller
     Devicetree property.
 
+* JWT
+
+  * Added :c:func:`jwt_add_payload_claims` to build a payload from selectable claims, including
+    ``sub``, and :c:func:`jwt_sign_psa_key` to sign with a key that already exists in the PSA
+    Crypto key store, such as a non-exportable key.
+
 * Libc
 
   * ``zephyr_write_stdout()`` no longer converts LF to CRLF. Backends that

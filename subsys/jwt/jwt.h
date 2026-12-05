@@ -12,4 +12,7 @@
 int jwt_sign_impl(struct jwt_builder *builder, const unsigned char *der_key,
 		  size_t der_key_len, unsigned char *sig, size_t sig_size);
 
+int jwt_sign_key_id_impl(struct jwt_builder *builder, psa_key_id_t key_id,
+			 unsigned char *sig, size_t sig_size);
+
 #endif /* ZEPHYR_SUBSYS_JWT_JWT_H_ */
