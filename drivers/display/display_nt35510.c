@@ -436,9 +436,16 @@ static int nt35510_pm_action(const struct device *dev, enum pm_device_action act
 }
 #endif
 
+static int nt35510_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			 const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, nt35510_api) = {
 	.blanking_on = nt35510_blanking_on,
 	.blanking_off = nt35510_blanking_off,
+	.write = nt35510_write,
 	.set_brightness = nt35510_set_brightness,
 	.get_capabilities = nt35510_get_capabilities,
 	.set_pixel_format = nt35510_set_pixel_format,
