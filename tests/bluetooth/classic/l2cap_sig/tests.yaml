@@ -9,3 +9,6 @@ common:
     - host
 tests:
   bluetooth.classic.l2cap_sig: {}
+  bluetooth.classic.l2cap_sig.enhanced_retransmission:
+    extra_configs:
+      - CONFIG_BT_L2CAP_ENH_RET=y
