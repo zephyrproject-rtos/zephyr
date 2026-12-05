@@ -44,6 +44,12 @@ Defining Smaller PRs
   - Fixing a hardware agnostic bug. The test should fail without the bug fixed
     and pass with the fix applied.
 
+- A test costs review time, maintenance and CI time, so it should be worth that cost. Weigh the
+  regression it guards against (how likely, how harmful, whether something already catches it)
+  against the size of the test and its dependence on implementation details, and keep the test as
+  small as possible. A change without functional effect, or a fix whose test would cost far more
+  than that regression, does not need one.
+
 - PRs must update any documentation affected by a functional code change.
 
 - If introducing a new API, the PR must include an example usage of the API.
