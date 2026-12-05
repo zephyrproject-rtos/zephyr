@@ -568,7 +568,7 @@ static int esp_send(struct net_pkt *pkt,
 static int cmd_ciprecvdata_parse(struct esp_socket *sock,
 				 struct net_buf *buf, uint16_t len,
 				 int *data_offset, int *data_len, char *ip_str,
-				 int *port)
+				 size_t ip_str_size, int *port)
 {
 	char cmd_buf[CIPRECVDATA_CMD_MAX_LEN + 1];
 	char *endptr;
@@ -594,11 +594,17 @@ static int cmd_ciprecvdata_parse(struct esp_socket *sock,
 		return -EAGAIN;
 	}
 
+	if ((size_t)(strend - strstart) >= ip_str_size) {
+		LOG_ERR("Invalid cmd: %s", cmd_buf);
+		return -EBADMSG;
+	}
+
 	memcpy(ip_str, strstart, strend - strstart);
 	ip_str[strend - strstart] = '\0';
 	*port = strtol(strend + 1, &endptr, 10);
 #else
 	ARG_UNUSED(ip_str);
+	ARG_UNUSED(ip_str_size);
 	ARG_UNUSED(port);
 #endif
 
@@ -647,10 +653,11 @@ MODEM_CMD_DIRECT_DEFINE(on_cmd_ciprecvdata)
 	int port = 0;
 
 	err = cmd_ciprecvdata_parse(sock, data->rx_buf, len, &data_offset,
-				    &data_len, raw_remote_ip, &port);
+				    &data_len, raw_remote_ip,
+				    sizeof(raw_remote_ip), &port);
 #else
 	err = cmd_ciprecvdata_parse(sock, data->rx_buf, len, &data_offset,
-				    &data_len, NULL, NULL);
+				    &data_len, NULL, 0, NULL);
 #endif
 	if (err) {
 		if (err == -EAGAIN) {
