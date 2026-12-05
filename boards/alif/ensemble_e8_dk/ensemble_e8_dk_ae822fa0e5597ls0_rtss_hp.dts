@@ -17,6 +17,7 @@
 	compatible = "alif,ensemble-e8-dk-ae822fa0e5597ls0-rtss-hp";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,sram = &dtcm;
