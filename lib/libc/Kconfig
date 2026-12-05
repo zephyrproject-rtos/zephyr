@@ -176,20 +176,45 @@ endchoice # LIBC_IMPLEMENTATION
 config HAS_NEWLIB_LIBC_NANO
 	bool
 
+choice LIBC_OPTIMIZATION
+	prompt "C library build"
+	default LIBC_OPTIMIZATION_DEFAULT
+	depends on PICOLIBC_USE_TOOLCHAIN
+	help
+	  Toolchains such as the Zephyr SDK ship their C library in a speed-optimized
+	  and a size-optimized build (gcc -print-multi-lib lists "space;@Os"), and
+	  the linker driver picks between them by the optimization flag of the link,
+	  which by default is the compiler's. The size-optimized build moves one byte
+	  per iteration in memcpy(), memset() and strcmp(); the speed-optimized one
+	  costs a few hundred bytes of text. Without LTO the flag of the link affects
+	  only which library is linked, so the build can be chosen independently of
+	  the optimization level of the image.
+
+config LIBC_OPTIMIZATION_DEFAULT
+	bool "Follow the optimization level"
+	help
+	  Link with the optimization flag of the compiler: an image optimized for
+	  size (-Os, -Oz) links the size-optimized C library, every other
+	  optimization level links the speed-optimized one.
+
 config LIBC_SPEED_OPTIMIZED
-	bool "Link the speed-optimized C library"
-	depends on (PICOLIBC && !PICOLIBC_USE_MODULE) || NEWLIB_LIBC
-	depends on SIZE_OPTIMIZATIONS
+	bool "Speed-optimized"
 	depends on !LTO
 	help
-	  The toolchain ships its C library in a size-optimized and a speed-optimized
-	  build, and the linker driver picks between them by the optimization flag of
-	  the link, which follows the compiler's: an image compiled for size links a
-	  memcpy(), memset() and strcmp() that move one byte per iteration. Link with
-	  the speed flag instead, so that the library's optimized string and memory
-	  routines are used while every object of the image is still compiled for
-	  size. Costs a few hundred bytes of text. Without LTO the flag affects only
-	  which library is linked.
+	  Link the speed-optimized C library whatever the optimization level of the
+	  image, so that a size-optimized image uses the library's optimized string
+	  and memory routines while every object of its own is still compiled for
+	  size.
+
+config LIBC_SIZE_OPTIMIZED
+	bool "Size-optimized"
+	depends on !LTO
+	help
+	  Link the size-optimized C library whatever the optimization level of the
+	  image, e.g. one optimized for speed or for debugging, which the linker
+	  driver otherwise pairs with the speed-optimized library.
+
+endchoice # LIBC_OPTIMIZATION
 
 rsource "common/Kconfig"
 rsource "minimal/Kconfig"
