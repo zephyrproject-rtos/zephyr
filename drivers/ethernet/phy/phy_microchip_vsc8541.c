@@ -259,6 +259,7 @@ static int phy_mc_vsc8541_get_speed(const struct device *dev, struct phy_link_st
 	}
 
 	if ((link1000_status & BIT(12)) != 0U) {
+		LOG_INF("PHY Link speed 1000 Mb, %s duplex", is_duplex ? "full" : "half");
 		state->speed = is_duplex ? LINK_FULL_1000BASE : LINK_HALF_1000BASE;
 		return 0; /* no need to check lower speeds */
 	}
@@ -269,6 +270,7 @@ static int phy_mc_vsc8541_get_speed(const struct device *dev, struct phy_link_st
 	}
 
 	if ((link100_status & BIT(12)) != 0U) {
+		LOG_INF("PHY Link speed 100 Mb, %s duplex", is_duplex ? "full" : "half");
 		state->speed = is_duplex ? LINK_FULL_100BASE : LINK_HALF_100BASE;
 		return 0; /* no need to check lower speeds */
 	}
@@ -279,6 +281,7 @@ static int phy_mc_vsc8541_get_speed(const struct device *dev, struct phy_link_st
 	}
 
 	if ((link10_status & BIT(6)) != 0U) {
+		LOG_INF("PHY Link speed 10 Mb, %s duplex", is_duplex ? "full" : "half");
 		state->speed = is_duplex ? LINK_FULL_10BASE : LINK_HALF_10BASE;
 	} else {
 		state->speed = 0; /* no link */
@@ -292,10 +295,10 @@ static int phy_mc_vsc8541_cfg_link(const struct device *dev, enum phy_link_speed
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
 	const struct mc_vsc8541_config *cfg = dev->config;
-#endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios) */
 	struct mc_vsc8541_data *data = dev->data;
+	bool gigabit_supported = (cfg->microchip_interface_type != VSC8541_MII) &&
+				 (cfg->microchip_interface_type != VSC8541_RMII);
 	int ret;
 
 	k_mutex_lock(&data->mutex, K_FOREVER);
@@ -309,7 +312,12 @@ static int phy_mc_vsc8541_cfg_link(const struct device *dev, enum phy_link_speed
 	if ((flags & PHY_FLAG_AUTO_NEGOTIATION_DISABLED) != 0U) {
 		ret = phy_mii_set_bmcr_reg_autoneg_disabled(dev, adv_speeds);
 	} else {
-		ret = phy_mii_cfg_link_autoneg(dev, adv_speeds, true);
+		/*
+		 * 1000BASE-T is only usable over GMII/RGMII. Advertising the
+		 * 1000BASE-T capability bits (MII_1KTCR) on MII/RMII breaks
+		 * 100 Mbps operation, so skip writing them in that case.
+		 */
+		ret = phy_mii_cfg_link_autoneg(dev, adv_speeds, gigabit_supported);
 	}
 
 	/* Start monitoring */
@@ -357,12 +365,14 @@ static int phy_mc_vsc8541_get_link(const struct device *dev, struct phy_link_sta
 	}
 
 	if (hasLink && auto_negotiation_finished) {
+		LOG_INF("PHY is up");
 		state->is_up = true;
 		ret = phy_mc_vsc8541_get_speed(dev, state);
 		if (ret < 0) {
 			return ret;
 		}
 	} else {
+		LOG_INF("PHY is down");
 		state->is_up = false;
 		state->speed = 0;
 	}
@@ -430,6 +440,9 @@ static int phy_mc_vsc8541_read(const struct device *dev, uint16_t reg_addr, uint
 read_end:
 	k_mutex_unlock(&dev_data->mutex);
 
+	LOG_DBG("Read 0x%x from phy (%d) page:register (%d:%d), return %d",
+		*data, cfg->addr, page, reg_addr, ret);
+
 	return ret;
 }
 
@@ -481,6 +494,8 @@ static int phy_mc_vsc8541_write(const struct device *dev, uint16_t reg_addr, uin
 write_end:
 	k_mutex_unlock(&dev_data->mutex);
 
+	LOG_DBG("Write 0x%x to phy (%d) page:register (%d:%d) return %d",
+		data, cfg->addr, page, reg_addr, ret);
 	return ret;
 }
 
