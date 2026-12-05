@@ -350,6 +350,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	struct adc_mspm0_regs *regs = config->regs;
 	uint32_t memresifg = (1 << data->channel_eoc) << ADC12_CPU_INT_MEMRESIFG0_OFS;
 
+	data->repeat_buffer = data->buffer;
 	regs->cpu_int.iclr |= memresifg;
 	regs->cpu_int.imask |= memresifg;
 	regs->ctl0 |= ADC12_CTL0_ENC;
@@ -687,7 +688,6 @@ static int adc_mspm0_read_internal(const struct device *dev, const struct adc_se
 
 	data->channel_eoc = ch_count - 1;
 	data->buffer = sequence->buffer;
-	data->repeat_buffer = data->buffer;
 
 	sequence_ret = adc_mspm0_config_sequence(dev, sequence);
 	if (sequence_ret < 0) {
