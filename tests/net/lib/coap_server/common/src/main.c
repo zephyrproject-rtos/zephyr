@@ -533,6 +533,7 @@ static void wait_for_service(const struct coap_service *service, int running)
 
 #define PENDING_ACK_TIMEOUT_MS 100U
 #define PENDING_RECV_TIMEOUT_MS 1000
+#define NO_REPLY_TIMEOUT_MS 300
 
 static const struct net_sockaddr_in6 service_A_addr = {
 	.sin6_family = NET_AF_INET6,
@@ -593,17 +594,39 @@ static uint16_t send_confirmable(const struct net_sockaddr_in6 *dst)
 	return id;
 }
 
-static void send_empty(int sock, uint8_t type, uint16_t id)
+/* Sends a message with no token, options or payload to service_A. */
+static void send_header_only(int sock, uint8_t type, uint8_t code, uint16_t id)
 {
 	struct coap_packet cpkt;
 	uint8_t buf[4];
 
-	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, type, 0, NULL,
-				    COAP_CODE_EMPTY, id));
+	zassert_ok(coap_packet_init(&cpkt, buf, sizeof(buf), COAP_VERSION_1, type, 0, NULL, code,
+				    id));
 	zassert_equal(zsock_sendto(sock, cpkt.data, cpkt.offset, 0,
 				   (const struct net_sockaddr *)&service_A_addr,
 				   sizeof(service_A_addr)),
 		      cpkt.offset);
+}
+
+static void send_empty(int sock, uint8_t type, uint16_t id)
+{
+	send_header_only(sock, type, COAP_CODE_EMPTY, id);
+}
+
+/* Registers or deregisters an observer of resource_0, depending on the value of
+ * the Observe option.
+ */
+static int observe_resource_0(const struct net_sockaddr_in6 *addr, uint32_t observe)
+{
+	struct coap_packet request;
+	uint8_t buf[16];
+
+	zassert_ok(coap_packet_init(&request, buf, sizeof(buf), COAP_VERSION_1, COAP_TYPE_CON,
+				    0, NULL, COAP_METHOD_GET, coap_next_id()));
+	zassert_ok(coap_append_option_int(&request, COAP_OPTION_OBSERVE, observe));
+
+	return coap_resource_parse_observe(&resource_0, &request,
+					   (const struct net_sockaddr *)addr);
 }
 
 /* Whether a message of the given type and ID arrives on the socket in time.
@@ -632,6 +655,24 @@ static bool message_received(int sock, uint8_t type, uint16_t id)
 	}
 
 	return false;
+}
+
+/* Whether any message arrives on the socket in a short while. */
+static bool any_message_received(int sock)
+{
+	struct zsock_pollfd pfd = {
+		.fd = sock,
+		.events = ZSOCK_POLLIN,
+	};
+	uint8_t buf[64];
+
+	if (zsock_poll(&pfd, 1, NO_REPLY_TIMEOUT_MS) != 1) {
+		return false;
+	}
+
+	(void)zsock_recv(sock, buf, sizeof(buf), 0);
+
+	return true;
 }
 
 /* RFC 7252, section 4.4: an Acknowledgment or Reset matches a Confirmable
@@ -713,6 +754,102 @@ ZTEST(coap_service, test_request_with_pending_message_id)
 	send_empty(recipient, COAP_TYPE_ACK, id);
 	zassert_false(message_received(recipient, COAP_TYPE_CON, id),
 		      "the recipient did not stop the retransmissions");
+}
+
+/* RFC 7252, section 4.2: an Acknowledgment that carries a request or a code of
+ * a reserved class, and a Reset that is not Empty, are silently ignored. They
+ * leave the retransmissions of the Confirmable message running.
+ */
+ZTEST(coap_service, test_invalid_ack_or_reset_ignored)
+{
+	static const struct {
+		uint8_t type;
+		uint8_t code;
+	} invalid[] = {
+		{ COAP_TYPE_ACK, COAP_METHOD_GET },
+		{ COAP_TYPE_ACK, COAP_MAKE_RESPONSE_CODE(1, 0) },
+		{ COAP_TYPE_ACK, COAP_MAKE_RESPONSE_CODE(7, 0) },
+		{ COAP_TYPE_RESET, COAP_RESPONSE_CODE_CONTENT },
+		{ COAP_TYPE_RESET, COAP_MAKE_RESPONSE_CODE(7, 0) },
+	};
+	struct net_sockaddr_in6 recipient_addr;
+	int recipient;
+	uint16_t id;
+
+	wait_for_service(&service_A, 1);
+	zassert_equal(coap_service_is_running(&service_A), 1);
+
+	recipient = open_client(&recipient_addr);
+
+	ARRAY_FOR_EACH_PTR(invalid, msg) {
+		id = send_confirmable(&recipient_addr);
+		zassert_true(message_received(recipient, COAP_TYPE_CON, id),
+			     "the message did not arrive");
+
+		zassert_equal(observe_resource_0(&recipient_addr, 0U), 0,
+			      "the observer was not registered");
+
+		send_header_only(recipient, msg->type, msg->code, id);
+		zexpect_true(message_received(recipient, COAP_TYPE_CON, id),
+			     "type %u code 0x%02x stopped the retransmissions", msg->type,
+			     msg->code);
+		zexpect_equal(observe_resource_0(&recipient_addr, 1U), 1,
+			      "type %u code 0x%02x removed the observer", msg->type, msg->code);
+
+		send_empty(recipient, COAP_TYPE_ACK, id);
+		zexpect_false(message_received(recipient, COAP_TYPE_CON, id),
+			      "the recipient did not stop the retransmissions");
+	}
+
+	id = send_confirmable(&recipient_addr);
+	zassert_true(message_received(recipient, COAP_TYPE_CON, id), "the message did not arrive");
+	zassert_equal(observe_resource_0(&recipient_addr, 0U), 0,
+		      "the observer was not registered");
+
+	send_empty(recipient, COAP_TYPE_RESET, id);
+	zexpect_false(message_received(recipient, COAP_TYPE_CON, id),
+		      "the Reset did not stop the retransmissions");
+	zexpect_equal(observe_resource_0(&recipient_addr, 1U), -ENOENT,
+		      "the Reset did not remove the observer");
+}
+
+/* RFC 7252, section 4.2: a Confirmable message that is Empty (a CoAP ping),
+ * carries a response or has a code of a reserved class is rejected with a
+ * Reset. Section 4.3: a Non-confirmable one is ignored. A request with an
+ * unknown method is still a request and gets an error response.
+ */
+ZTEST(coap_service, test_non_request_rejected)
+{
+	static const uint8_t codes[] = {
+		COAP_CODE_EMPTY,
+		COAP_RESPONSE_CODE_CONTENT,
+		COAP_MAKE_RESPONSE_CODE(1, 0),
+		COAP_MAKE_RESPONSE_CODE(7, 0),
+	};
+	struct net_sockaddr_in6 client_addr;
+	int client;
+	uint16_t id;
+
+	wait_for_service(&service_A, 1);
+	zassert_equal(coap_service_is_running(&service_A), 1);
+
+	client = open_client(&client_addr);
+
+	ARRAY_FOR_EACH_PTR(codes, code) {
+		id = coap_next_id();
+		send_header_only(client, COAP_TYPE_CON, *code, id);
+		zexpect_true(message_received(client, COAP_TYPE_RESET, id),
+			     "no Reset for a Confirmable message with code 0x%02x", *code);
+
+		send_header_only(client, COAP_TYPE_NON_CON, *code, coap_next_id());
+		zexpect_false(any_message_received(client),
+			      "a Non-confirmable message with code 0x%02x got a reply", *code);
+	}
+
+	id = coap_next_id();
+	send_header_only(client, COAP_TYPE_CON, 0x1f, id);
+	zexpect_true(message_received(client, COAP_TYPE_ACK, id),
+		     "a request with an unknown method got no error response");
 }
 
 #ifdef CONFIG_NET_SOCKETS_ENABLE_DTLS
