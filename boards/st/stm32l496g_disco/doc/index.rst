@@ -34,7 +34,7 @@ some highlights of the STM32L496G Discovery board:
   - USB VBUS or external source(3.3V, 5V, 7 - 12V)
   - Power management access point
 
-- 8 LEDs
+- 2 user LEDs (LD1 orange, LD2 green) and 6 service LEDs
 - Reset push button
 - 4 direction-joystick with selection
 
@@ -132,6 +132,7 @@ Default Zephyr Peripheral Mapping:
 - UART_2 TX/RX : PA2/PD6 (ST-Link Virtual Port Com)
 - LPUART_1 TX/RX : PG7/PG8 (Arduino Serial)
 - I2C1 SCL/SDA : PB8/PB7 (Arduino I2C)
+- I2C2 SCL/SDA : PH4/PB14 (MFX I/O expander)
 - SDMMC_1 D0/D1/D2/D3/CK/CMD: PC8/PC9/PC10/PC11/PC12/PD2
 - SPI1 NSS/SCK/MISO/MOSI : PA15/PA5/PB4/PB5 (Arduino SPI)
 - USB DM/DP/ID : PA11/PA12/PA10
@@ -142,6 +143,7 @@ Default Zephyr Peripheral Mapping:
   PE7-PE15, PD8-PD10
 - PWM_2_CH1 : PA0
 - LD2 : PB13
+- LD1 : MFX GPIO4
 
 Display and Touch
 -----------------

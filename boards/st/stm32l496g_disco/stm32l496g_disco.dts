@@ -33,6 +33,11 @@
 			gpios = <&gpiob 13 GPIO_ACTIVE_HIGH>;
 			label = "User LD2";
 		};
+
+		orange_led_1: led_1 {
+			gpios = <&mfx 4 GPIO_ACTIVE_HIGH>;
+			label = "User LD1";
+		};
 	};
 
 	gpio_keys {
@@ -71,6 +76,7 @@
 
 	aliases {
 		led0 = &green_led_2;
+		led1 = &orange_led_1;
 		sw0 = &joy_sel;
 		sw1 = &joy_down;
 		sw2 = &joy_right;
@@ -312,7 +318,10 @@ zephyr_udc0: &usbotg_fs {
 	};
 };
 
-/* MFX expander: LCD reset (MFX_GPIO2) */
+/*
+ * MFX expander: 7-bit address 0x42, INT on PC5 (MFX_IRQ_OUT), GPIO 1 (MFX_GPIO2) resets the FT6146
+ * touch controller
+ */
 &i2c2 {
 	pinctrl-0 = <&i2c2_scl_ph4 &i2c2_sda_pb14>;
 	pinctrl-names = "default";
