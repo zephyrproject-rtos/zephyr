@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_STM32MP135F_DK_FLASH_SD_CARD
+	bool "Flash the microSD card"
+	depends on BUILD_WITH_TFA
+	help
+	  Make west flash write BL2 and the FIP to the microSD card instead of
+	  running them from RAM. Needs the programmer binaries from
+	  west blobs fetch hal_stm32.

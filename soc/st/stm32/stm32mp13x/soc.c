@@ -63,6 +63,11 @@ void soc_early_init_hook(void)
 	 */
 	gic_secure_group_init();
 
+	if (IS_ENABLED(CONFIG_SOC_STM32MP13X_SECURE_DEBUG)) {
+		BSEC->BSEC_DENABLE |= BSEC_DENABLE_DBGEN | BSEC_DENABLE_NIDEN |
+				      BSEC_DENABLE_DEVICEEN | BSEC_DENABLE_SPIDEN |
+				      BSEC_DENABLE_SPNIDEN | BSEC_DENABLE_DBGSWENABLE;
+	}
 }
 
 static const struct arm_mmu_region mmu_regions[] = {
