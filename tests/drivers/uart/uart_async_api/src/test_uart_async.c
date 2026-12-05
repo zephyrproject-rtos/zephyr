@@ -1217,7 +1217,7 @@ static ZTEST_BMEM uint8_t tx_buffer[VAR_LENGTH_TX_BUF_SIZE];
 #endif /* NOCACHE_MEM */
 
 	for (size_t i = 0; i < VAR_LENGTH_TX_BUF_SIZE; ++i) {
-		tx_buffer[i] = tx_len;
+		tx_buffer[i] = tx_len + i;
 	}
 
 	var_length_buf_rx_idx = 0;
