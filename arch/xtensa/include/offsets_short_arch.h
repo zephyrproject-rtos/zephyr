@@ -48,4 +48,12 @@
 
 #endif /* CONFIG_XTENSA_LIBC */
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+#define _thread_offset_to_thread_state \
+	(___thread_t_base_OFFSET + ___thread_base_t_thread_state_OFFSET)
+
+#define _thread_offset_to_stack_info_start \
+	(___thread_t_stack_info_OFFSET + ___thread_stack_info_t_start_OFFSET)
+#endif /* CONFIG_XTENSA_DBREAK_STACK_GUARD */
+
 #endif /* ZEPHYR_ARCH_XTENSA_INCLUDE_OFFSETS_SHORT_ARCH_H_ */
