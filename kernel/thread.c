@@ -880,6 +880,9 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 
 	thread_abort_cleanup_check_reuse(new_thread);
 	init_thread_obj_core(new_thread);
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_DYNAMIC_THREAD)
+	new_thread->stack_obj = stack;
+#endif /* CONFIG_USERSPACE || CONFIG_DYNAMIC_THREAD */
 	z_thread_user_init(new_thread, stack, options);
 
 	z_waitq_init(&new_thread->join_queue);
