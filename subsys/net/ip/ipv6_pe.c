@@ -13,7 +13,6 @@
 LOG_MODULE_REGISTER(net_ipv6_pe, CONFIG_NET_IPV6_PE_LOG_LEVEL);
 
 #include <errno.h>
-#include <stdlib.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/random/random.h>
@@ -89,6 +88,30 @@ static K_MUTEX_DEFINE(ipv6_pe_lock);
 /* We need to periodically update the private address. */
 static void ipv6_pe_renew(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(temp_lifetime, ipv6_pe_renew);
+
+/* The addresses of different interfaces share the timer, so the interface lock
+ * is not enough to protect the check of the timeout and its update.
+ */
+static K_MUTEX_DEFINE(temp_lifetime_lock);
+
+/* There is one timer for all temporary addresses. Make sure that it expires in
+ * the given time at the latest. The interface lock is held by the caller.
+ */
+static void ipv6_pe_schedule_renewal(uint32_t seconds)
+{
+	k_timeout_t timeout = K_SECONDS(seconds);
+	k_ticks_t remaining;
+
+	k_mutex_lock(&temp_lifetime_lock, K_FOREVER);
+
+	remaining = k_work_delayable_remaining_get(&temp_lifetime);
+	if (remaining == 0 || remaining > timeout.ticks) {
+		NET_DBG("Next check for temp addresses in %u seconds", seconds);
+		net_work_reschedule(&temp_lifetime, timeout);
+	}
+
+	k_mutex_unlock(&temp_lifetime_lock);
+}
 
 static bool ipv6_pe_use_this_prefix(const struct net_in6_addr *prefix)
 {
@@ -182,7 +205,7 @@ static bool ipv6_pe_prefix_update_lifetimes(struct net_if_ipv6 *ipv6,
 					    const struct net_in6_addr *prefix,
 					    uint32_t vlifetime)
 {
-	int32_t addr_age, new_age;
+	uint32_t lifetime, age;
 
 	ARRAY_FOR_EACH(ipv6->unicast, i) {
 		if (!(ipv6->unicast[i].is_used &&
@@ -195,17 +218,25 @@ static bool ipv6_pe_prefix_update_lifetimes(struct net_if_ipv6 *ipv6,
 			continue;
 		}
 
-		addr_age = k_uptime_seconds() - ipv6->unicast[i].addr_create_time;
-		new_age = abs(addr_age) + vlifetime;
-
-		if ((new_age >= TEMP_VALID_LIFETIME) ||
-		    (new_age >= (TEMP_PREFERRED_LIFETIME -
-				 DESYNC_FACTOR(ipv6)))) {
+		/* RFC 8981 ch 3.4 step 1, the option is processed as specified
+		 * in RFC 4862, which limits how far a short Valid Lifetime
+		 * shortens the lifetime of an address.
+		 */
+		if (!net_ipv6_slaac_valid_lifetime(&ipv6->unicast[i], vlifetime, &lifetime)) {
 			break;
 		}
 
-		net_if_ipv6_addr_update_lifetime_locked(&ipv6->unicast[i],
-							vlifetime);
+		/* RFC 8981 ch 3.4 step 2, the address expires at the earlier of
+		 * that lifetime and TEMP_VALID_LIFETIME after its creation.
+		 */
+		age = k_uptime_seconds() - ipv6->unicast[i].addr_create_time;
+		if (age >= TEMP_VALID_LIFETIME) {
+			break;
+		}
+
+		lifetime = MIN(lifetime, TEMP_VALID_LIFETIME - age);
+
+		net_if_ipv6_addr_update_lifetime_locked(&ipv6->unicast[i], lifetime);
 
 		/* RFC 8981 ch 3.5, "... at most one temporary address per
 		 * prefix should be in a non-deprecated state at any given
@@ -292,9 +323,8 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	struct net_if_addr *ifaddr;
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr addr;
-	k_ticks_t remaining;
-	k_timeout_t vlifetimeout;
 	int i, ret, dad_count = 1;
+	uint32_t desync, regen;
 	int32_t lifetime;
 	bool valid = false;
 
@@ -332,15 +362,26 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 		goto out;
 	}
 
-	preferred_lifetime = MIN(preferred_lifetime,
-				 TEMP_PREFERRED_LIFETIME -
-				 DESYNC_FACTOR(ipv6));
-	if (preferred_lifetime == 0 ||
-	    preferred_lifetime <= REGEN_ADVANCE(ipv6->retrans_timer, 1U)) {
+	regen = REGEN_ADVANCE(ipv6->retrans_timer, 1U);
+	lifetime = TEMP_VALID_LIFETIME - regen;
+
+	desync = sys_rand32_get() % MAX_DESYNC_FACTOR;
+
+	/* Make sure that the address timeout happens at least two seconds
+	 * after the deprecation.
+	 */
+	desync = MIN(desync + 2U, lifetime);
+
+	/* RFC 8981 ch 3.4 step 4, DESYNC_FACTOR is computed for the new
+	 * address and shortens the preferred lifetime that
+	 * TEMP_PREFERRED_LIFETIME allows. It is not subtracted from a shorter
+	 * Preferred Lifetime of the prefix.
+	 */
+	preferred_lifetime = MIN(preferred_lifetime, TEMP_PREFERRED_LIFETIME - desync);
+	if (preferred_lifetime == 0 || preferred_lifetime <= regen) {
 		NET_DBG("Too short preferred lifetime (%u <= %u), temp address not "
-			"created for prefix %s/64", preferred_lifetime,
-			REGEN_ADVANCE(ipv6->retrans_timer, 1U),
-			net_sprint_ipv6_addr(prefix));
+			"created for prefix %s/64",
+			preferred_lifetime, regen, net_sprint_ipv6_addr(prefix));
 		goto out;
 	}
 
@@ -391,19 +432,14 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 		goto out;
 	}
 
-	lifetime = TEMP_VALID_LIFETIME -
-		REGEN_ADVANCE(net_if_ipv6_get_retrans_timer(iface), 1U);
+	DESYNC_FACTOR(ipv6) = desync;
 
-	DESYNC_FACTOR(ipv6) = sys_rand32_get() % MAX_DESYNC_FACTOR;
-
-	/* Make sure that the address timeout happens at least two seconds
-	 * after the deprecation.
+	/* The address is renewed REGEN_ADVANCE before its preferred lifetime
+	 * ends, RFC 8981 ch 3.5.
 	 */
-	DESYNC_FACTOR(ipv6) = MIN(DESYNC_FACTOR(ipv6) + 2U, lifetime);
-
 	ifaddr->is_temporary = true;
 	ifaddr->addr_preferred_lifetime = preferred_lifetime;
-	ifaddr->addr_timeout = ifaddr->addr_preferred_lifetime - DESYNC_FACTOR(ipv6);
+	ifaddr->addr_timeout = preferred_lifetime - regen;
 	ifaddr->addr_create_time = k_uptime_seconds();
 
 	NET_DBG("Lifetime %d desync %d timeout %d preferred %d valid %d",
@@ -415,14 +451,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 
 	net_if_ipv6_start_dad(iface, ifaddr);
 
-	vlifetimeout = K_SECONDS(ifaddr->addr_timeout);
-
-	remaining = k_work_delayable_remaining_get(&temp_lifetime);
-	if (remaining == 0 || remaining > vlifetimeout.ticks) {
-		NET_DBG("Next check for temp addresses in %d seconds",
-			ifaddr->addr_timeout);
-		net_work_schedule(&temp_lifetime, vlifetimeout);
-	}
+	ipv6_pe_schedule_renewal(ifaddr->addr_timeout);
 
 out:
 	net_if_unlock(iface);
@@ -670,22 +699,65 @@ static void send_deprecated_event(struct k_work *work)
 					sizeof(struct net_in6_addr));
 }
 
+/* Time in seconds until the temporary address is renewed, which is
+ * REGEN_ADVANCE before its preferred lifetime ends. The preferred lifetime
+ * has the DESYNC_FACTOR of the address in it already.
+ */
+static uint32_t ipv6_pe_renew_in(const struct net_if_ipv6 *ipv6, const struct net_if_addr *ifaddr)
+{
+	uint32_t regen = REGEN_ADVANCE(ipv6->retrans_timer, 1U);
+	uint32_t age = k_uptime_seconds() - ifaddr->addr_create_time;
+
+	if (ifaddr->addr_preferred_lifetime <= regen ||
+	    age >= (ifaddr->addr_preferred_lifetime - regen)) {
+		return 0U;
+	}
+
+	return ifaddr->addr_preferred_lifetime - regen - age;
+}
+
+/* Remaining valid lifetime of the public address with the prefix in seconds,
+ * 0 if there is no such address.
+ */
+static uint32_t ipv6_pe_public_lifetime(const struct net_if_ipv6 *ipv6,
+					const struct net_in6_addr *prefix)
+{
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		const struct net_if_addr *ifaddr = &ipv6->unicast[i];
+
+		if (!ifaddr->is_used || ifaddr->address.family != NET_AF_INET6 ||
+		    ifaddr->is_temporary || ifaddr->addr_type != NET_ADDR_AUTOCONF ||
+		    !net_ipv6_is_prefix(ifaddr->address.in6_addr.s6_addr, prefix->s6_addr, 64)) {
+			continue;
+		}
+
+		if (ifaddr->is_infinite) {
+			return NET_IPV6_ND_INFINITE_LIFETIME;
+		}
+
+		return net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	}
+
+	return 0U;
+}
+
 static void renewal_cb(struct net_if *iface, void *user_data)
 {
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr prefix;
+	uint32_t vlifetime;
+
+	net_if_lock(iface);
 
 	if (net_if_config_ipv6_get(iface, &ipv6) < 0) {
-		return;
+		goto out;
 	}
 
 	if (!ipv6) {
-		return;
+		goto out;
 	}
 
 	ARRAY_FOR_EACH(ipv6->unicast, i) {
-		int32_t diff;
-
 		if (!ipv6->unicast[i].is_used ||
 		    ipv6->unicast[i].address.family != NET_AF_INET6 ||
 		    !ipv6->unicast[i].is_temporary ||
@@ -696,12 +768,7 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		/* If the address is too old, then generate a new one
 		 * and remove the old address.
 		 */
-		diff = (int32_t)(ipv6->unicast[i].addr_create_time - k_uptime_seconds());
-		diff = abs(diff);
-
-		if (diff < (ipv6->unicast[i].addr_preferred_lifetime -
-			    REGEN_ADVANCE(ipv6->retrans_timer, 1U) -
-			    DESYNC_FACTOR(ipv6))) {
+		if (ipv6_pe_renew_in(ipv6, &ipv6->unicast[i]) > 0U) {
 			continue;
 		}
 
@@ -718,10 +785,16 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		 * re-connect to use the new address. We cannot send deprecated
 		 * event immediately because the new IPv6 will need to do DAD
 		 * and that takes a bit time.
+		 *
+		 * The lifetimes are derived from the prefix, RFC 8981 ch 3.4
+		 * step 4. The public address has its valid lifetime. The
+		 * preferred lifetime of the prefix is not stored.
 		 */
-		net_ipv6_pe_start(iface, &prefix,
-				  TEMP_VALID_LIFETIME,
-				  TEMP_PREFERRED_LIFETIME);
+		vlifetime = ipv6_pe_public_lifetime(ipv6, &prefix);
+		if (vlifetime > 0U) {
+			net_ipv6_pe_start(iface, &prefix, vlifetime,
+					  MIN(vlifetime, TEMP_PREFERRED_LIFETIME));
+		}
 
 		/* It is very unlikely but still a small possibility that there
 		 * could be another work already pending.
@@ -741,6 +814,43 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		/* 500ms should be enough for DAD to pass */
 		net_work_schedule(&trigger_deprecated_event.work, K_MSEC(500));
 	}
+
+out:
+	net_if_unlock(iface);
+}
+
+static void next_renewal_cb(struct net_if *iface, void *user_data)
+{
+	const struct net_if_ipv6 *ipv6;
+	uint32_t next = UINT32_MAX;
+	uint32_t renew_in;
+
+	ARG_UNUSED(user_data);
+
+	net_if_lock(iface);
+
+	ipv6 = iface->config.ip.ipv6;
+	if (ipv6 == NULL) {
+		goto out;
+	}
+
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		if (!ipv6->unicast[i].is_used || ipv6->unicast[i].address.family != NET_AF_INET6 ||
+		    !ipv6->unicast[i].is_temporary ||
+		    ipv6->unicast[i].addr_state == NET_ADDR_DEPRECATED) {
+			continue;
+		}
+
+		renew_in = ipv6_pe_renew_in(ipv6, &ipv6->unicast[i]);
+		next = MIN(next, renew_in);
+	}
+
+	if (next != UINT32_MAX) {
+		ipv6_pe_schedule_renewal(next);
+	}
+
+out:
+	net_if_unlock(iface);
 }
 
 static void ipv6_pe_renew(struct k_work *work)
@@ -748,6 +858,9 @@ static void ipv6_pe_renew(struct k_work *work)
 	ARG_UNUSED(work);
 
 	net_if_foreach(renewal_cb, NULL);
+
+	/* Set the timer for the address that is renewed next. */
+	net_if_foreach(next_renewal_cb, NULL);
 }
 
 int net_ipv6_pe_init(struct net_if *iface)
