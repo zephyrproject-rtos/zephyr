@@ -1440,6 +1440,11 @@ static inline bool net_eth_is_vlan_interface(struct net_if *iface)
 /**
  * @brief Ethernet L3 protocol register macro.
  *
+ * The handler returns NET_OK when it took ownership of the packet, NET_DROP to have the
+ * packet dropped, and NET_CONTINUE to have it processed further. Several handlers can be
+ * registered for a protocol type: they are called in no particular order until one returns
+ * NET_OK or NET_DROP.
+ *
  * @param name Name of the L3 protocol.
  * @param ptype Ethernet protocol type.
  * @param handler Handler function for this protocol type.
