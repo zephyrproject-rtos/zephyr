@@ -986,17 +986,20 @@ int usbd_enable(struct usbd_context *uds_ctx);
  * @param[in] uds_ctx Pointer to USB device support context
  *
  * @return 0 on success, other values on fail.
+ * @retval -EAGAIN controller disable is incomplete and must be retried
  */
 int usbd_disable(struct usbd_context *uds_ctx);
 
 /**
  * @brief Shutdown the USB device support
  *
- * This function completely disables the USB device support.
+ * Call usbd_disable() before shutting down enabled USB device support.
+ * If controller shutdown fails, the USB device configuration is retained for retry.
  *
  * @param[in] uds_ctx Pointer to USB device support context
  *
  * @return 0 on success, other values on fail.
+ * @retval -EBUSY USB device support is still enabled
  */
 int usbd_shutdown(struct usbd_context *const uds_ctx);
 

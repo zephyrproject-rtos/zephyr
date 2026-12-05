@@ -227,6 +227,15 @@ int usbd_device_init_core(struct usbd_context *const uds_ctx)
 {
 	int ret;
 
+	if (udc_is_initialized(uds_ctx->dev) && udc_get_event_ctx(uds_ctx->dev) == uds_ctx) {
+		/* Finish shutting down the controller after a failed initialization. */
+		ret = udc_shutdown(uds_ctx->dev);
+		if (ret != 0) {
+			LOG_ERR("Failed to retry controller shutdown (%d)", ret);
+			return ret;
+		}
+	}
+
 	ret = udc_init(uds_ctx->dev, usbd_event_carrier, uds_ctx);
 	if (ret != 0) {
 		LOG_ERR("Failed to init device driver");
@@ -237,8 +246,13 @@ int usbd_device_init_core(struct usbd_context *const uds_ctx)
 
 	ret = usbd_init_configurations(uds_ctx);
 	if (ret != 0) {
-		udc_shutdown(uds_ctx->dev);
-		return ret;
+		int err = udc_shutdown(uds_ctx->dev);
+
+		if (err != 0) {
+			LOG_ERR("Configuration initialization failed (%d), shutdown failed (%d)",
+				ret, err);
+			return err;
+		}
 	}
 
 	return ret;
@@ -248,6 +262,13 @@ int usbd_device_shutdown_core(struct usbd_context *const uds_ctx)
 {
 	struct usbd_config_node *cfg_nd;
 	int ret;
+
+	if (udc_is_initialized(uds_ctx->dev)) {
+		ret = udc_shutdown(uds_ctx->dev);
+		if (ret != 0) {
+			return ret;
+		}
+	}
 
 	if (USBD_SUPPORTS_HIGH_SPEED) {
 		SYS_SLIST_FOR_EACH_CONTAINER(&uds_ctx->hs_configs, cfg_nd, node) {
@@ -276,7 +297,7 @@ int usbd_device_shutdown_core(struct usbd_context *const uds_ctx)
 
 	usbd_device_unregister_all_vreq(uds_ctx);
 
-	return udc_shutdown(uds_ctx->dev);
+	return 0;
 }
 
 static int usbd_pre_init(void)

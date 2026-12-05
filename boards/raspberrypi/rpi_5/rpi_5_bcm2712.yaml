@@ -4,6 +4,7 @@ type: mcu
 arch: arm64
 supported:
   - sdhc
+  - usbd
 toolchain:
   - zephyr
   - cross-compile
