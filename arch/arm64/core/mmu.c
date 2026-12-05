@@ -947,6 +947,14 @@ static const struct arm_mmu_flat_range mmu_zephyr_ranges[] = {
 	  .end   = _image_ram_end,
 	  .attrs = MT_NORMAL | MT_P_RW_U_NA | MT_DEFAULT_SECURE_STATE },
 
+#ifdef CONFIG_ARCH_HAS_RAMFUNC_SUPPORT
+	/* Mark ramfunc segment cacheable,read only and executable. */
+	{ .name  = "zephyr_ramfunc",
+	  .start = __ramfunc_start,
+	  .end   = __ramfunc_end,
+	  .attrs = MT_NORMAL | MT_P_RX_U_RX | MT_DEFAULT_SECURE_STATE },
+#endif
+
 	/* Mark text segment cacheable,read only and executable */
 	{ .name  = "zephyr_code",
 	  .start = __text_region_start,
