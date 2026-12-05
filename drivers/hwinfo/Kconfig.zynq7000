@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config HWINFO_ZYNQ7000
+	bool "Xilinx Zynq-7000 reset cause"
+	default y
+	depends on SOC_FAMILY_XILINX_ZYNQ7000 && $(dt_nodelabel_enabled,slcr)
+	select SYSCON
+	select HWINFO_HAS_DRIVER
+	help
+	  Report and clear the reset causes recorded by the Zynq-7000
+	  processing system in the SLCR REBOOT_STATUS register.
