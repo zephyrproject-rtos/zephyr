@@ -438,14 +438,19 @@ void radio_pkt_configure(uint8_t bits_len, uint8_t max_len, uint8_t flags)
 	if ((pdu_type == RADIO_PKT_CONF_PDU_TYPE_DC) ||
 	    (pdu_type == RADIO_PKT_CONF_PDU_TYPE_BIS) ||
 	    (pdu_type == RADIO_PKT_CONF_PDU_TYPE_CIS)) {
-		extra |= (RADIO_PCNF0_S1INCL_Include <<
-			  RADIO_PCNF0_S1INCL_Pos) & RADIO_PCNF0_S1INCL_Msk;
-#if defined(CONFIG_BT_CTLR_DF)
-		if (RADIO_PKT_CONF_CTE_GET(flags) == RADIO_PKT_CONF_CTE_ENABLED) {
+		if ((IS_ENABLED(CONFIG_BT_CTLR_DF_CTE_TX) ||
+		     IS_ENABLED(CONFIG_BT_CTLR_DF_CTE_RX)) &&
+		    (RADIO_PKT_CONF_CTE_GET(flags) == RADIO_PKT_CONF_CTE_ENABLED)) {
+			extra |= (RADIO_PCNF0_S1INCL_Include <<
+				  RADIO_PCNF0_S1INCL_Pos) & RADIO_PCNF0_S1INCL_Msk;
 			bits_s1 = RADIO_PKT_CONF_S1_8BIT;
-		} else
-#endif /* CONFIG_BT_CTLR_DF */
-		{
+
+		} else {
+			if (IS_ENABLED(CONFIG_BT_CTLR_DATA_HEADER_OCTET3)) {
+				extra |= (RADIO_PCNF0_S1INCL_Include <<
+					  RADIO_PCNF0_S1INCL_Pos) & RADIO_PCNF0_S1INCL_Msk;
+			}
+
 			bits_s1 = 0U;
 		}
 	} else {
@@ -490,6 +495,11 @@ uint32_t radio_tx_chain_delay_get(uint8_t phy, uint8_t flags)
 uint32_t radio_rx_ready_delay_get(uint8_t phy, uint8_t flags)
 {
 	return hal_radio_rx_ready_delay_us_get(phy, flags);
+}
+
+uint32_t radio_rx_address_delay_get(uint8_t phy, uint8_t flags)
+{
+	return hal_radio_rx_address_delay_us_get(phy, flags);
 }
 
 uint32_t radio_rx_chain_delay_get(uint8_t phy, uint8_t flags)
@@ -590,21 +600,24 @@ uint32_t radio_is_address(void)
 
 #if defined(CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER)
 static uint32_t last_pdu_end_latency_us;
+static uint32_t prev_pdu_end_us;
 static uint32_t last_pdu_end_us;
 
 static void last_pdu_end_us_init(uint32_t latency_us)
 {
 	last_pdu_end_latency_us = latency_us;
 	last_pdu_end_us = 0U;
+	prev_pdu_end_us = 0U;
 }
 
 uint32_t radio_is_done(void)
 {
-	if (NRF_RADIO->HAL_RADIO_TRX_EVENTS_END != 0) {
+	if (NRF_RADIO->EVENTS_END != 0) {
 		/* On packet END event increment last packet end time value.
 		 * Note: this depends on the function being called exactly once
 		 * in the ISR function.
 		 */
+		prev_pdu_end_us = last_pdu_end_us;
 		last_pdu_end_us += EVENT_TIMER->CC[HAL_EVENT_TIMER_TRX_END_CC_OFFSET];
 		return 1;
 	} else {
@@ -615,7 +628,11 @@ uint32_t radio_is_done(void)
 #else /* !CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 uint32_t radio_is_done(void)
 {
-	return (NRF_RADIO->HAL_RADIO_TRX_EVENTS_END != 0);
+	if (NRF_RADIO->EVENTS_END != 0) {
+		return 1;
+	}
+
+	return 0U;
 }
 #endif /* !CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 
@@ -630,7 +647,11 @@ uint32_t radio_is_tx_done(void)
 
 uint32_t radio_has_disabled(void)
 {
-	return (NRF_RADIO->EVENTS_DISABLED != 0);
+	if (NRF_RADIO->EVENTS_DISABLED != 0U) {
+		return 1U;
+	}
+
+	return 0U;
 }
 
 uint32_t radio_is_idle(void)
@@ -1412,6 +1433,14 @@ uint32_t radio_tmr_start(uint8_t trx, uint32_t ticks_start, uint32_t remainder)
 	remainder_us += latency_us;
 #endif /* CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 
+	/* NOTE: EVENT_TIMER is expected to be stopped here, i.e. the previous
+	 *       radio event shall have called radio_tmr_stop(). If it is still
+	 *       running, it is only cleared here and starts counting from now
+	 *       instead of from the start compare, offsetting all timestamps
+	 *       of the new radio event. The TIMER peripheral has no status
+	 *       register, hence this is not asserted, as detecting a running
+	 *       timer requires two samples spaced at least one timer tick apart.
+	 */
 	nrf_timer_task_trigger(EVENT_TIMER, NRF_TIMER_TASK_CLEAR);
 	EVENT_TIMER->MODE = 0;
 	EVENT_TIMER->PRESCALER = HAL_EVENT_TIMER_PRESCALER_VALUE;
@@ -1718,6 +1747,15 @@ uint32_t radio_tmr_start_now(uint8_t trx)
 	start_us += last_pdu_end_us;
 #endif /* CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
 
+#if defined(HAL_RADIO_FEM_IS_NRF21540) && DT_NODE_HAS_PROP(FEM_NODE, pdn_gpios)
+	/* Radio ready delay is shorter than the FEM PDN plus PA/LNA settle
+	 * time, defer the radio start so that the PDN and PA/LNA compares
+	 * set relative to the returned start_us are not in the past.
+	 */
+	start_us += NRF_GPIO_PDN_OFFSET + (trx ? DT_PROP(FEM_NODE, tx_en_settle_time_us) :
+						 DT_PROP(FEM_NODE, rx_en_settle_time_us));
+#endif /* HAL_RADIO_FEM_IS_NRF21540 && pdn_gpios */
+
 	/* Setup radio start at current time */
 	start_us = radio_tmr_start_us(trx, start_us);
 
@@ -1821,7 +1859,15 @@ void radio_tmr_aa_capture(void)
 
 uint32_t radio_tmr_aa_get(void)
 {
-	return EVENT_TIMER->CC[HAL_EVENT_TIMER_HCTO_CC_OFFSET];
+	uint32_t aa_us;
+
+	aa_us = EVENT_TIMER->CC[HAL_EVENT_TIMER_HCTO_CC_OFFSET];
+
+#if defined(CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER)
+	aa_us += prev_pdu_end_us;
+#endif /* CONFIG_BT_CTLR_SW_SWITCH_SINGLE_TIMER */
+
+	return aa_us;
 }
 
 static uint32_t radio_tmr_aa;
@@ -2143,7 +2189,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 
 		if (false) {
 
-#if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX)
+#if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX) && !defined(CONFIG_SOC_COMPATIBLE_NRF54LX)
 		} else if (pdu_type == RADIO_PKT_CONF_PDU_TYPE_DC) {
 			/* When direction finding CTE receive feature is enabled then on-the-fly
 			 * PDU parsing for CTEInfo is always done. In such situation, the CCM
@@ -2154,7 +2200,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 			radio_bc_status_reset();
 			hal_trigger_crypt_by_bcmatch_ppi_config();
 			hal_radio_nrf_ppi_channels_enable(BIT(HAL_TRIGGER_CRYPT_DELAY_PPI));
-#endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX */
+#endif /* CONFIG_BT_CTLR_DF_CONN_CTE_RX && !CONFIG_SOC_COMPATIBLE_NRF54LX */
 		} else {
 			hal_trigger_crypt_ppi_config();
 			hal_radio_nrf_ppi_channels_enable(BIT(HAL_TRIGGER_CRYPT_PPI));
@@ -2271,7 +2317,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 	ccm_job.in[3].length = sizeof(uint8_t);
 	ccm_job.in[3].attribute = CCM_JOB_PTR_ATTRIBUTE_ADATA;
 
-	ccm_job.in[4].ptr = (void *)((uint8_t *)_pkt_scratch + 3U);
+	ccm_job.in[4].ptr = (void *)((uint8_t *)_pkt_scratch + 2U + OCTET3_LEN);
 	ccm_job.in[4].length = mlen + NRF_CCM_WORKAROUND_XXXX_MDATA_EXTRA;
 	ccm_job.in[4].attribute = CCM_JOB_PTR_ATTRIBUTE_MDATA;
 
@@ -2295,7 +2341,7 @@ static void *radio_ccm_ext_rx_pkt_set(struct ccm *cnf, uint8_t phy, uint8_t pdu_
 	ccm_job.out[3].length = sizeof(uint8_t);
 	ccm_job.out[3].attribute = CCM_JOB_PTR_ATTRIBUTE_ADATA;
 
-	ccm_job.out[4].ptr = (void *)((uint8_t *)pkt + 3U);
+	ccm_job.out[4].ptr = (void *)((uint8_t *)pkt + 2U + OCTET3_LEN);
 	ccm_job.out[4].length = mlen - sizeof(uint32_t);
 	ccm_job.out[4].attribute = CCM_JOB_PTR_ATTRIBUTE_MDATA;
 
@@ -2455,7 +2501,7 @@ static void *radio_ccm_ext_tx_pkt_set(struct ccm *cnf, uint8_t pdu_type, void *p
 	ccm_job.in[2].length = alen;
 	ccm_job.in[2].attribute = CCM_JOB_PTR_ATTRIBUTE_ADATA;
 
-	ccm_job.in[3].ptr = (void *)((uint8_t *)pkt + 3U);
+	ccm_job.in[3].ptr = (void *)((uint8_t *)pkt + 2U + OCTET3_LEN);
 	ccm_job.in[3].length = mlen;
 	ccm_job.in[3].attribute = CCM_JOB_PTR_ATTRIBUTE_MDATA;
 
@@ -2479,7 +2525,7 @@ static void *radio_ccm_ext_tx_pkt_set(struct ccm *cnf, uint8_t pdu_type, void *p
 	ccm_job.out[3].length = sizeof(uint8_t);
 	ccm_job.out[3].attribute = CCM_JOB_PTR_ATTRIBUTE_ADATA;
 
-	ccm_job.out[4].ptr = (void *)((uint8_t *)_pkt_scratch + 3U);
+	ccm_job.out[4].ptr = (void *)((uint8_t *)_pkt_scratch + 2U + OCTET3_LEN);
 	ccm_job.out[4].length = mlen + sizeof(uint32_t);
 	ccm_job.out[4].attribute = CCM_JOB_PTR_ATTRIBUTE_MDATA;
 
