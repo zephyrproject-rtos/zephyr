@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Use only the RTC seconds alarm in this sample. */
+&rtc_highres {
+	status = "disabled";
+};
+
+&rtc {
+	wakeup-source;
+};
