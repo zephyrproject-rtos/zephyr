@@ -258,10 +258,10 @@ config SGI_PKC_TRNG
 config SGI_PKC_KDF_MODES
 	bool
 	default y
-	depends on SGI_PKC_PLATFORM_MCXA5
+	depends on SGI_PKC_PLATFORM_MCXA5 || SGI_PKC_PLATFORM_MCXW
 	help
 	  KDF modes (HKDF, SP800-108, SP800-56C, PBKDF2) component.
-	  Only available on MCXA5xx platforms.
+	  Only available on MCXA5xx and MCXW7xx platforms.
 
 config SGI_PKC_XOF
 	bool
@@ -288,7 +288,9 @@ config SGI_PKC_CRC
 config SGI_PKC_GLIKEY
 	bool
 	default y
+	depends on !SGI_PKC_PLATFORM_MCXW
 	help
 	  Glikey component for key management.
+	  Not available on MCXW7xx platforms, which have no GLIKEY peripheral.
 
 endif # SGI_PKC
