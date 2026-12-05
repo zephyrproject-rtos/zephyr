@@ -1,0 +1,24 @@
+# Copyright (c) 2026 Silicon Laboratories Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  description: Power off the system and wake it using an RTC alarm or GPIO
+  name: System poweroff with RTC or GPIO wakeup
+
+common:
+  tags:
+    - power
+    - rtc
+    - poweroff
+    - gpio
+  platform_allow:
+    - siwx917_rb4338a
+  filter: >
+    CONFIG_POWEROFF and
+    (dt_alias_exists("sw0") or dt_alias_exists("rtc"))
+
+tests:
+  sample.subsys.poweroff:
+    build_only: true
+    integration_platforms:
+      - siwx917_rb4338a
