@@ -253,6 +253,15 @@ static int quectel_lcx6g_suspend(const struct device *dev)
 	quectel_lcx6g_await_pm_ready(dev);
 
 	ret = modem_chat_run_script(&data->chat, &suspend_script);
+	if ((ret < 0) && pm_device_on_power_domain(dev)) {
+		/*
+		 * The chip can stop its output without acknowledging PAIR003. Its power domain
+		 * removes its supply next, which stops it anyway.
+		 */
+		LOG_WRN("PAIR003 not acknowledged, powering off");
+		ret = 0;
+	}
+
 	if (ret < 0) {
 		LOG_ERR("Failed to suspend GNSS");
 	} else {
