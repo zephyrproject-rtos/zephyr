@@ -59,6 +59,13 @@ static void ttc_isr(const void *arg)
 	timer_core_announce();
 }
 
+#ifdef CONFIG_SMP
+void smp_timer_init(void)
+{
+	/* One timer for all cores; the core announces under sys_clock_lock(). */
+}
+#endif
+
 static int sys_clock_driver_init(void)
 {
 	uint32_t reg_val;
