@@ -44,7 +44,8 @@ long strtol(const char *nptr, char **endptr, register int base)
 {
 	register const char *s = nptr;
 	register unsigned long acc;
-	register int c;
+	register char c;
+	register int digit;
 	register unsigned long cutoff;
 	register int neg = 0, any, cutlim;
 
@@ -96,21 +97,21 @@ long strtol(const char *nptr, char **endptr, register int base)
 	cutoff /= (unsigned long)base;
 	for (acc = 0, any = 0;; c = *s++) {
 		if (isdigit((unsigned char)c) != 0) {
-			c -= '0';
+			digit = c - '0';
 		} else if (isalpha((unsigned char)c) != 0) {
-			c -= isupper((unsigned char)c) != 0 ? 'A' - 10 : 'a' - 10;
+			digit = c - ((isupper((unsigned char)c) != 0) ? 'A' : 'a') + 10;
 		} else {
 			break;
 		}
-		if (c >= base) {
+		if (digit >= base) {
 			break;
 		}
-		if ((any < 0) || (acc > cutoff) || ((acc == cutoff) && (c > cutlim))) {
+		if ((any < 0) || (acc > cutoff) || ((acc == cutoff) && (digit > cutlim))) {
 			any = -1;
 		} else {
 			any = 1;
 			acc *= base;
-			acc += c;
+			acc += digit;
 		}
 	}
 
