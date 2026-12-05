@@ -37,3 +37,6 @@ tests:
     extra_configs:
       - CONFIG_HAWKBIT_SAVE_PROGRESS=y
       - CONFIG_STREAM_FLASH_PROGRESS=y
+  sample.net.hawkbit.static_response_buffer:
+    extra_configs:
+      - CONFIG_HAWKBIT_RESPONSE_BUFFER_STATIC=y
