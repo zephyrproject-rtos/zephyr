@@ -1,0 +1,8 @@
+sample:
+  name: MLX90614 Sensor Sample
+tests:
+  sample.sensor.mlx90614:
+    harness: sensor
+    tags: sensors
+    platform_allow: nrf52840dk/nrf52840
+    depends_on: i2c
