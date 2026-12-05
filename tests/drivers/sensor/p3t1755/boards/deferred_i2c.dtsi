@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/i2c/i2c.h>
+
+/ {
+	i2c@110 {
+		compatible = "zephyr,i2c-emul-controller";
+		reg = <0x110 4>;
+		clock-frequency = <I2C_BITRATE_STANDARD>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		zephyr,deferred-init;
+
+		p3t1755_deferred: p3t1755@48 {
+			compatible = "nxp,p3t1755";
+			reg = <0x48>;
+			zephyr,deferred-init;
+		};
+	};
+};
