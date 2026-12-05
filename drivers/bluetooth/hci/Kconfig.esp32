@@ -478,11 +478,14 @@ config ESP32_BT_LE_MSYS_2_BLOCK_SIZE
 
 config ESP32_BT_LE_MSYS_BUF_FROM_HEAP
 	bool "Msys mbuf from heap"
-	default y
+	default y if !ESP_WIFI_HEAP_SYSTEM
 	depends on SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6
 	depends on ESP32_BT_LE_MSYS_INIT_IN_CONTROLLER
 	help
 	  Allocate MSYS mbufs from heap instead of mempool when set.
+	  Disabled by default when Wi-Fi buffers use the system heap, so
+	  the pools are allocated at controller init and Wi-Fi traffic
+	  cannot take the heap that BLE needs for ACL data.
 
 config ESP32_BT_LE_ACL_BUF_COUNT
 	int "ACL buffer count"
