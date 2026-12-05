@@ -78,3 +78,12 @@ tests:
       - CONFIG_LORA_MODULE_BACKEND_NATIVE=y
     platform_allow:
       - nucleo_wl55jc
+  sample.drivers.lora.build.seeed_wio_sx1262_xiao:
+    build_only: true
+    extra_args: SHIELD=seeed_wio_sx1262_xiao
+    extra_configs:
+      - CONFIG_LORA_MODULE_BACKEND_NATIVE=y
+    platform_allow:
+      - xiao_nrf54l15/nrf54l15/cpuapp
+    integration_platforms:
+      - xiao_nrf54l15/nrf54l15/cpuapp
