@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 ecom GmbH
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Consumer fixture for the gpio-mux test, referencing the controller under
+  test through mux-controls.
+
+compatible: "vnd,mux-consumer-test"
+
+include: [base.yaml, mux-consumer.yaml]
