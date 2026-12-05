@@ -29,3 +29,19 @@
 &gpiob {
 	status = "disabled";
 };
+
+&gpioc {
+	status = "disabled";
+};
+
+&gpiod {
+	status = "disabled";
+};
+
+&gpioe {
+	status = "disabled";
+};
+
+&gpiof {
+	status = "disabled";
+};
