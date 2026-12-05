@@ -433,11 +433,16 @@ static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
 #endif
 
 		if ((pending & error_mask) && (error_chnum == chnum)) {
-			sl_hal_ldma_clear_interrupts(config->ldma, error_mask);
+			K_SPINLOCK(&data->lock) {
+				sl_hal_ldma_stop_transfer(config->ldma, chnum);
+				chan->pending_bytes =
+					dma_silabs_remaining_bytes(config->ldma, chnum);
+				sl_hal_ldma_clear_interrupts(config->ldma, error_mask | BIT(chnum));
+				atomic_clear(&chan->busy);
+			}
 			if (chan->error_cb) {
 				chan->error_cb(dev, chan->user_data, chnum, -EIO);
 			}
-			atomic_clear(&chan->busy);
 		} else if (pending & BIT(chnum)) {
 			k_spinlock_key_t key;
 			bool report = false;
