@@ -20,5 +20,10 @@ config ETH_NIC_MODEL
 config ETH_VIRTIO_NET_RX_BUFFERS
 	int "VIRTIO network device receive buffers"
 	default 4
+	range 1 32768
+	help
+	  Number of receive buffers allocated for the VIRTIO network device.
+	  The requested RX virtqueue size is rounded up to a power of two and
+	  clamped to the maximum queue size reported by the device.
 
 endif
