@@ -182,10 +182,30 @@ struct quic_sent_pkt_info {
 	 * current quic_stream_send() behaviour.
 	 */
 	bool has_stream_frame;
-	bool stream_fin;
+
+	/* RESET_STREAM frame carried by this packet, sent again from the
+	 * values below when the packet is lost, until one RESET_STREAM for
+	 * the stream is acknowledged. A packet carries either this or a
+	 * STREAM frame.
+	 */
+	bool has_reset_stream;
+
 	uint64_t stream_id;
-	uint64_t stream_offset;   /* byte offset within the stream */
-	uint16_t stream_data_len; /* payload bytes in this frame */
+
+	union {
+		/* When has_stream_frame is true */
+		struct {
+			uint64_t stream_offset;   /* byte offset within the stream */
+			uint16_t stream_data_len; /* payload bytes in this frame */
+			bool stream_fin;
+		};
+
+		/* When has_reset_stream is true */
+		struct {
+			uint64_t reset_final_size;
+			uint64_t reset_error_code;
+		};
+	};
 };
 
 #include "quic_tls.h"
@@ -1267,13 +1287,28 @@ __net_socket struct quic_stream {
 		struct k_mutex data_available;
 	} cond;
 
-	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset and tx_final_size. */
+	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size
+	 * and tx_reset_error_code.
+	 */
 	struct k_mutex tx_lock;
 
 	/** Final size sent in RESET_STREAM, fixed when tx_reset is set */
 	uint64_t tx_final_size;
 
-	/** TX side reset because peer sent STOP_SENDING */
+	/** Error code sent in RESET_STREAM, fixed when tx_reset is set */
+	uint64_t tx_reset_error_code;
+
+	/** Application error code of the first RESET_STREAM from the peer,
+	 * valid once peer_reset_received is set.
+	 */
+	uint64_t peer_reset_error_code;
+
+	/** The peer reset the stream, see peer_reset_error_code. Set by the
+	 * receive path after the code is stored, read by getsockopt().
+	 */
+	atomic_t peer_reset_received;
+
+	/** RESET_STREAM sent, on STOP_SENDING or by the application */
 	bool tx_reset;
 
 	/** Receive buffer */
@@ -1696,6 +1731,7 @@ void quic_recovery_on_ack_received(struct quic_endpoint *ep,
 				   const struct quic_ack_range *ranges,
 				   int range_count,
 				   uint64_t ack_delay_us);
+int quic_pto_probe(struct quic_endpoint *ep);
 void quic_dplpmtud_refresh_state(struct quic_endpoint *ep);
 void quic_dplpmtud_on_probe_acked(struct quic_endpoint *ep, uint16_t probe_size);
 void quic_dplpmtud_on_probe_lost(struct quic_endpoint *ep, uint16_t probe_size);
@@ -1774,6 +1810,7 @@ extern uint16_t quic_test_reply_budget_spent;
 
 /* Final size of the last RESET_STREAM that was built */
 extern uint64_t quic_test_reset_final_size;
+extern uint64_t quic_test_reset_error_code;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,
