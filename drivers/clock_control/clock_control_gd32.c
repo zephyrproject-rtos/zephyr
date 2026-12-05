@@ -190,12 +190,13 @@ static int clock_control_gd32_get_rate(const struct device *dev,
 		}
 #else
 		/*
-		 * If the APB prescaler equals 1, the timer clock frequencies
-		 * are set to the same frequency as that of the APB domain.
-		 * Otherwise, they are set to twice the frequency of the APB
-		 * domain.
+		 * psc is the raw APB prescaler encoding in RCU_CFG0:
+		 * 0..3 select CK_AHB (divide by 1), 4..7 select a divided
+		 * clock. Timer clocks run at the APB domain frequency only
+		 * when the APB bus is not divided, otherwise at twice that
+		 * frequency.
 		 */
-		if (psc != 1U) {
+		if (psc >= 4U) {
 			*rate *= 2U;
 		}
 #endif /* CONFIG_SOC_SERIES_GD32F4XX || CONFIG_SOC_SERIES_GD32F527 */
