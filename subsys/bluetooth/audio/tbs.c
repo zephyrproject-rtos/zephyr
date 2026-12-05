@@ -12,7 +12,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
-#include <ctype.h>
 #include <sys/types.h>
 
 #include <zephyr/autoconf.h>
@@ -710,22 +709,26 @@ static void net_buf_put_current_calls(const struct tbs_inst *inst, struct net_bu
 	}
 }
 
-static bool is_tbs_uri_unique(const char *uri_list, const char *uri_to_search)
+static bool is_tbs_uri_in_list(const char *uri_list, const char *uri, size_t uri_len)
 {
-	bool is_matched = false;
-	size_t uri_len = strlen(uri_to_search);
-	char *uri_pos = strstr(uri_list, uri_to_search);
+	const char *pos = uri_list;
 
-	/* Below check is to avoid match for string like "aaa" with "aaas" or "saaa" string present
-	 * in uri_list.
-	 */
+	while (*pos != '\0') {
+		const char *end = strchr(pos, ',');
+		const size_t len = (end != NULL) ? (size_t)(end - pos) : strlen(pos);
 
-	if ((uri_pos != NULL) && ((uri_pos == uri_list) || (!isalnum(*(uri_pos - 1)))) &&
-	    (!isalnum(*(uri_pos + uri_len)))) {
-		is_matched = true;
+		if (len == uri_len && strncmp(pos, uri, uri_len) == 0) {
+			return true;
+		}
+
+		if (end == NULL) {
+			break;
+		}
+
+		pos = end + 1;
 	}
 
-	return is_matched;
+	return false;
 }
 
 static void net_buf_put_uri_scheme_list(const struct tbs_inst *inst, struct net_buf_simple *buf)
@@ -746,25 +749,30 @@ static void net_buf_put_uri_scheme_list(const struct tbs_inst *inst, struct net_
 	}
 
 	for (size_t i = 0U; i < ARRAY_SIZE(svc_insts); i++) {
-		char *uri_to_search = NULL;
+		const char *uri = svc_insts[i].uri_scheme_list;
 
-		uri_to_search = strtok(svc_insts[i].uri_scheme_list, ",");
-		/* append only unique URI prefix from all TBS instances in GTBS instance */
-		while (uri_to_search != NULL) {
-			if (!is_tbs_uri_unique((char *)buf->data, uri_to_search)) {
+		while (*uri != '\0') {
+			const char *end = strchr(uri, ',');
+			const size_t uri_len = (end != NULL) ? (size_t)(end - uri) : strlen(uri);
 
-				if ((buf->len + strlen(uri_to_search) + 1) >= buf->size) {
+			/* append only unique URI prefix from all TBS instances in GTBS instance */
+			if (uri_len > 0U &&
+			    !is_tbs_uri_in_list((const char *)buf->data, uri, uri_len)) {
+				if ((buf->len + uri_len + 1U) >= buf->size) {
 					LOG_WRN("Cannot fit all TBS URI in GTBS URI list");
 					return;
 				}
 
 				/* add separator after each instance URI prefix list */
 				net_buf_simple_add_mem(buf, ",", 1);
-				net_buf_simple_add_mem(buf, uri_to_search,
-							strlen(uri_to_search));
+				net_buf_simple_add_mem(buf, uri, uri_len);
 			}
 
-			uri_to_search = strtok(NULL, ",");
+			if (end == NULL) {
+				break;
+			}
+
+			uri = end + 1;
 		}
 	}
 }
@@ -1543,7 +1551,7 @@ static ssize_t read_status_flags(struct bt_conn *conn, const struct bt_gatt_attr
 				 uint16_t len, uint16_t offset)
 {
 	const struct tbs_inst *inst = BT_AUDIO_CHRC_USER_DATA(attr);
-	const uint16_t status_flags_le = sys_cpu_to_le16(inst->optional_opcodes);
+	const uint16_t status_flags_le = sys_cpu_to_le16(inst->status_flags);
 
 	LOG_DBG("Index %u: status_flags 0x%04x", inst_index(inst), inst->status_flags);
 
@@ -3173,16 +3181,20 @@ int bt_tbs_remote_incoming(uint8_t bearer_index, const char *to, const char *fro
 		return -EINVAL;
 	}
 
-	call = call_alloc(inst, BT_TBS_CALL_STATE_INCOMING, (uint8_t *)from, strlen(from));
-	if (call == NULL) {
-		return -ENOMEM;
-	}
-
 	err = k_mutex_lock(&tbs_mutex, K_NO_WAIT);
 	if (err != 0) {
 		LOG_DBG("Failed to lock mutex");
 		return -EBUSY;
 	}
+
+	call = call_alloc(inst, BT_TBS_CALL_STATE_INCOMING, (uint8_t *)from, strlen(from));
+	if (call == NULL) {
+		err = k_mutex_unlock(&tbs_mutex);
+		__ASSERT(err == 0, "Failed to unlock mutex: %d", err);
+
+		return -ENOMEM;
+	}
+
 	BT_TBS_CALL_FLAG_SET_INCOMING(call->flags);
 
 	/* Notify TBS*/
