@@ -23,6 +23,8 @@ manifest:
       url-base: https://github.com/zephyrproject-rtos
     - name: babblesim
       url-base: https://github.com/BabbleSim
+    - name: edttool
+      url-base: https://github.com/EDTTool
 
   group-filter: [-babblesim, -optional, -testing]
 
@@ -137,7 +139,9 @@ manifest:
       revision: 0e083ded62b911dc1eca1ee99176342541af95c5
       path: modules/lib/dhara
     - name: edtt
-      revision: c282625e694f0b53ea53e13231ea6d2f49411768
+      remote: edttool
+      repo-path: EDTT
+      revision: pull/90/head
       path: tools/edtt
       groups:
         - tools
