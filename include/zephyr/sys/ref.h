@@ -25,7 +25,7 @@ extern "C" {
 /**
  * @defgroup sys_ref Reference counting
  * @ingroup utilities
- * @version 0.1.0
+ * @version 0.1.2
  * @{
  */
 
@@ -54,48 +54,71 @@ struct sys_refcount {
 };
 
 /**
- * @brief Static initializer for a @ref sys_refcount.
+ * @brief Initialize a reference counter variable.
  *
- * Initializes the counter to one at compile time, equivalent to calling
- * sys_refcount_init().
+ * This macro may be used to initialize a reference counter variable,
+ * and is equivalent to calling sys_refcount_init() with the same value.
+ *
+ * @param[in] count Initial value of the reference counter
+ * @note @p count must be less than <tt>SYS_REFCOUNT_SATURATED</tt>.
  */
-#define SYS_REFCOUNT_INITIALIZER { .value = ATOMIC_INIT(1) }
+#define SYS_REFCOUNT_INIT(count) { .value = ATOMIC_INIT(count) }
 
 /**
- * @brief Initialize a reference counter to one.
+ * @brief Initialize a reference counter.
  *
  * @param[in] rc Reference counter
+ * @param[in] count Initial value of the reference counter
+ * @note @p count must be less than <tt>SYS_REFCOUNT_SATURATED</tt>.
  */
-static inline void sys_refcount_init(struct sys_refcount *const rc)
+static inline void sys_refcount_init(struct sys_refcount *const rc,
+				     const atomic_val_t count)
 {
-	atomic_set(&rc->value, 1);
+	atomic_set(&rc->value, count);
 }
 
 /**
  * @brief Increment a reference counter.
+ *
+ * If the counter is zero, this operation changes it to one and returns true.
+ * Once the counter is saturated, it stays pinned.
+ *
+ * @param[in] rc Reference counter
+ *
+ * @retval true if the counter incremented from zero to one
+ * @retval false otherwise
+ */
+static inline bool sys_refcount_inc(struct sys_refcount *const rc)
+{
+	atomic_val_t old;
+
+	while (true) {
+		old = atomic_get(&rc->value);
+
+		if (old == SYS_REFCOUNT_SATURATED) {
+			return false;
+		}
+
+		if (atomic_cas(&rc->value, old, old + 1)) {
+			return old == 0;
+		}
+	}
+}
+
+/**
+ * @brief Increment a non-zero reference counter.
  *
  * The caller must already hold a reference, hence the counter must not be
  * zero. Once the counter is saturated it stays pinned.
  *
  * @param[in] rc Reference counter
  */
-static inline void sys_refcount_inc(struct sys_refcount *const rc)
+static inline void sys_refcount_inc_nonzero(struct sys_refcount *const rc)
 {
-	atomic_val_t old = atomic_get(&rc->value);
+	bool inc_from_zero = sys_refcount_inc(rc);
 
-	while (true) {
-		__ASSERT(old != 0, "Increment of zero reference counter");
-
-		if (old == SYS_REFCOUNT_SATURATED) {
-			return;
-		}
-
-		if (atomic_cas(&rc->value, old, old + 1)) {
-			return;
-		}
-
-		old = atomic_get(&rc->value);
-	}
+	(void)inc_from_zero; /* Silence unused variable warning */
+	__ASSERT(!inc_from_zero, "Increment of zero reference counter");
 }
 
 /**
@@ -111,9 +134,11 @@ static inline void sys_refcount_inc(struct sys_refcount *const rc)
  */
 static inline bool sys_refcount_dec(struct sys_refcount *const rc)
 {
-	atomic_val_t old = atomic_get(&rc->value);
+	atomic_val_t old;
 
 	while (true) {
+		old = atomic_get(&rc->value);
+
 		if (old == SYS_REFCOUNT_SATURATED) {
 			return false;
 		}
@@ -123,8 +148,6 @@ static inline bool sys_refcount_dec(struct sys_refcount *const rc)
 		if (atomic_cas(&rc->value, old, old - 1)) {
 			return old == 1;
 		}
-
-		old = atomic_get(&rc->value);
 	}
 }
 
@@ -162,7 +185,7 @@ struct sys_ref {
  * };
  * @endcode
  */
-#define SYS_REF_INITIALIZER { .refcount = SYS_REFCOUNT_INITIALIZER }
+#define SYS_REF_INITIALIZER { .refcount = SYS_REFCOUNT_INIT(1) }
 
 /**
  * @brief Initialize a reference to one.
@@ -175,7 +198,7 @@ struct sys_ref {
  */
 static inline void sys_ref_init(struct sys_ref *const ref)
 {
-	sys_refcount_init(&ref->refcount);
+	sys_refcount_init(&ref->refcount, 1);
 }
 
 /**
@@ -190,7 +213,7 @@ static inline void sys_ref_init(struct sys_ref *const ref)
  */
 static inline void sys_ref_get(struct sys_ref *const ref)
 {
-	sys_refcount_inc(&ref->refcount);
+	sys_refcount_inc_nonzero(&ref->refcount);
 }
 
 /**
