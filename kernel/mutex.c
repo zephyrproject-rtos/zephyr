@@ -25,6 +25,8 @@
  * (held_mutexes). On unlock, the thread's priority is recalculated by
  * scanning the wait queues of all remaining held mutexes, ensuring the
  * correct priority is maintained when multiple mutexes are involved.
+ * When a thread terminates, every mutex still on its list is released as
+ * k_mutex_unlock() would release it, so no mutex keeps a dead owner.
  *
  * Known limitations:
  * - Bounded chain walk: the ownership-chain walk stops after
@@ -99,9 +101,7 @@ static int mutex_init(struct k_mutex *mutex, bool refuse_if_owned)
 
 	z_waitq_init(&mutex->wait_q);
 
-#if Z_MUTEX_PI_ENABLED
 	mutex->held_node.next = NULL;
-#endif
 
 	k_spin_unlock(&mutex_lock, key);
 
@@ -221,21 +221,23 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 		LOG_DBG("%p took mutex %p, count: %d, orig prio: %d",
 			_current, mutex, mutex->lock_count,
 			_current->orig_prio);
+#else
+		LOG_DBG("%p took mutex %p, count: %d",
+			_current, mutex, mutex->lock_count);
+#endif
 
 		/* Add to held list on first acquisition; recursive locks skip this. */
 		if (mutex->lock_count == 1U) {
+#if Z_MUTEX_PI_ENABLED
 			/* Capture the thread's true pre-inheritance priority
 			 * the first time it acquires any mutex.
 			 */
 			if (sys_slist_is_empty(&_current->held_mutexes)) {
 				_current->orig_prio = _current->base.prio;
 			}
+#endif
 			sys_slist_append(&_current->held_mutexes, &mutex->held_node);
 		}
-#else
-		LOG_DBG("%p took mutex %p, count: %d",
-			_current, mutex, mutex->lock_count);
-#endif
 
 		k_spin_unlock(&mutex_lock, key);
 
@@ -294,10 +296,17 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 			    chain_owner->mutex_pended_on != NULL &&
 			    z_is_thread_pending(chain_owner) &&
 			    chain_owner->mutex_pended_on->owner == _current) {
+				/*
+				 * A failed assertion terminates this thread,
+				 * which takes mutex_lock to release the
+				 * mutexes the thread holds: assert without it.
+				 */
+				k_spin_unlock(&mutex_lock, key);
 				__ASSERT(false,
 					"mutex deadlock: thread %p waiting on "
 					"mutex %p (owner %p)",
 					_current, mutex, mutex->owner);
+				key = k_spin_lock(&mutex_lock);
 				break;
 			}
 #endif /* CONFIG_MUTEX_DEADLOCK_DETECT */
@@ -408,6 +417,50 @@ static inline int z_vrfy_k_mutex_lock(struct k_mutex *mutex,
 #include <zephyr/syscalls/k_mutex_lock_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+/*
+ * Final release of a mutex: pass it to its highest priority waiter, or
+ * leave it unlocked if there is none. The caller holds mutex_lock and has
+ * already removed the mutex from the previous owner's held_mutexes list,
+ * with lock_count at 1. Returns the new owner, or NULL.
+ */
+static struct k_thread *mutex_hand_off(struct k_mutex *mutex)
+{
+	struct k_thread *new_owner = NULL;
+
+	/* Pick the new owner (if any) and complete the wake atomically
+	 * under the scheduler's spinlock, so a racing in-flight timeout
+	 * handler cannot observe a half-initialized wake-up.
+	 */
+	LOCK_SCHED_SPINLOCK {
+		new_owner = z_unpend_first_thread_locked(&mutex->wait_q);
+		mutex->owner = new_owner;
+
+		LOG_DBG("new owner of mutex %p: %p (prio: %d)",
+			mutex, new_owner, new_owner ? new_owner->base.prio : -1000);
+
+		if (unlikely(new_owner != NULL)) {
+			/*
+			 * new owner is already of higher or equal prio than first
+			 * waiter since the wait queue is priority-based: no need to
+			 * adjust its priority
+			 */
+#if Z_MUTEX_PI_ENABLED
+			if (sys_slist_is_empty(&new_owner->held_mutexes)) {
+				new_owner->orig_prio = new_owner->base.prio;
+			}
+			new_owner->mutex_pended_on = NULL;
+#endif
+			sys_slist_append(&new_owner->held_mutexes, &mutex->held_node);
+			arch_thread_return_value_set(new_owner, 0);
+			z_sched_ready_locked(new_owner);
+		} else {
+			mutex->lock_count = 0U;
+		}
+	}
+
+	return new_owner;
+}
+
 int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 {
 	struct k_thread *new_owner = NULL;
@@ -451,10 +504,10 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 
 	k_spinlock_key_t key = k_spin_lock(&mutex_lock);
 
-#if Z_MUTEX_PI_ENABLED
 	/* Remove this mutex from the owner's list of held mutexes */
 	sys_slist_find_and_remove(&_current->held_mutexes, &mutex->held_node);
 
+#if Z_MUTEX_PI_ENABLED
 	/*
 	 * If the thread's priority was boosted, recalculate it by scanning
 	 * the remaining held mutexes. The released mutex has already been
@@ -468,36 +521,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 	}
 #endif
 
-	/* Pick the new owner (if any) and complete the wake atomically
-	 * under the scheduler's spinlock, so a racing in-flight timeout
-	 * handler cannot observe a half-initialized wake-up.
-	 */
-	LOCK_SCHED_SPINLOCK {
-		new_owner = z_unpend_first_thread_locked(&mutex->wait_q);
-		mutex->owner = new_owner;
-
-		LOG_DBG("new owner of mutex %p: %p (prio: %d)",
-			mutex, new_owner, new_owner ? new_owner->base.prio : -1000);
-
-		if (unlikely(new_owner != NULL)) {
-			/*
-			 * new owner is already of higher or equal prio than first
-			 * waiter since the wait queue is priority-based: no need to
-			 * adjust its priority
-			 */
-#if Z_MUTEX_PI_ENABLED
-			if (sys_slist_is_empty(&new_owner->held_mutexes)) {
-				new_owner->orig_prio = new_owner->base.prio;
-			}
-			sys_slist_append(&new_owner->held_mutexes, &mutex->held_node);
-			new_owner->mutex_pended_on = NULL;
-#endif
-			arch_thread_return_value_set(new_owner, 0);
-			z_sched_ready_locked(new_owner);
-		} else {
-			mutex->lock_count = 0U;
-		}
-	}
+	new_owner = mutex_hand_off(mutex);
 
 	if (unlikely(new_owner != NULL)) {
 		z_reschedule(&mutex_lock, key);
@@ -520,3 +544,51 @@ static inline int z_vrfy_k_mutex_unlock(struct k_mutex *mutex)
 }
 #include <zephyr/syscalls/k_mutex_unlock_mrsh.c>
 #endif /* CONFIG_USERSPACE */
+
+/*
+ * Release the mutexes held by a terminating thread, so that none of them
+ * keeps pointing at it once its thread object is reused or freed. Each one
+ * passes to its highest priority waiter, exactly as on the final
+ * k_mutex_unlock(), or is left unlocked. Called from the scheduler without
+ * its spinlock held, once the thread is dead and off every wait queue, so
+ * the thread cannot acquire another mutex. Doing nothing on a second call
+ * for the same thread is fine.
+ */
+void z_mutex_thread_exit(struct k_thread *thread)
+{
+	k_spinlock_key_t key = k_spin_lock(&mutex_lock);
+	sys_snode_t *node;
+
+#if Z_MUTEX_PI_ENABLED
+	struct k_mutex *pended_on = thread->mutex_pended_on;
+
+	/*
+	 * The thread died waiting for a mutex: withdraw the priority boost it
+	 * gave that mutex's owner, as a timed out waiter does.
+	 */
+	if (pended_on != NULL) {
+		thread->mutex_pended_on = NULL;
+
+		if (pended_on->owner != NULL) {
+			int32_t new_prio = held_mutexes_highest_waiter_prio(
+						pended_on->owner,
+						pended_on->owner->orig_prio);
+
+			(void)adjust_owner_prio(pended_on, new_prio);
+		}
+	}
+#endif
+
+	while ((node = sys_slist_get(&thread->held_mutexes)) != NULL) {
+		struct k_mutex *mutex = CONTAINER_OF(node, struct k_mutex, held_node);
+
+		LOG_DBG("thread %p exits holding mutex %p, count: %d",
+			thread, mutex, mutex->lock_count);
+
+		mutex->held_node.next = NULL;
+		mutex->lock_count = 1U;
+		(void)mutex_hand_off(mutex);
+	}
+
+	k_spin_unlock(&mutex_lock, key);
+}

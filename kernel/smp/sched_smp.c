@@ -292,6 +292,13 @@ void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 		while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
 			z_wait_thread_timeout_inflight(thread);
 		}
+
+		/* The self-halt in next_up() runs with the scheduler
+		 * spinlock held and cannot release the mutexes the thread
+		 * holds, as that needs the mutex lock first; do it here,
+		 * now that the thread is dead.
+		 */
+		z_mutex_thread_exit(thread);
 	}
 }
 

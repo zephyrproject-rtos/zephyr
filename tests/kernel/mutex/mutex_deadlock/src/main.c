@@ -8,9 +8,10 @@
  * @file
  * @brief Mutex deadlock cycle detection test
  *
- * This test intentionally triggers a fatal __ASSERT while mutex_lock
- * (kernel/mutex.c) is held, corrupting that spinlock's owner-tracking
- * state for the rest of the process. It must stay in a single-test
+ * This test intentionally triggers a fatal __ASSERT in k_mutex_lock().
+ * The assertion fires with mutex_lock (kernel/mutex.c) released, and the
+ * failed assertion terminates the test thread, which releases the mutexes
+ * it holds. The expected fatal error is still kept to a single-test
  * binary with no other mutex-touching suite — do not merge it into a
  * shared test app.
  */
