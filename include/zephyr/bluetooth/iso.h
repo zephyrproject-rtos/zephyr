@@ -431,9 +431,10 @@ struct bt_iso_cig_param {
 	 *
 	 * Shall be worst case sleep clock accuracy of all the peripherals.
 	 * For possible values, see @ref bt_gap_sca.
-	 * If unknown for the peripherals, this should be set to @ref BT_GAP_SCA_UNKNOWN.
+	 * If unknown for the peripherals, this shall be set to @ref BT_GAP_SCA_UNKNOWN
+	 * see Core Spec v6.3 vol.4 part E 7.8.97.
 	 */
-	uint8_t sca;
+	enum bt_gap_sca sca;
 
 	/**
 	 * @brief Channel packing mode.

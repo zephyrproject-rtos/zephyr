@@ -75,6 +75,10 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_BT_AUTO_FRAME_SPACE_UPDATE_CODED`), selectable per role
     (:kconfig:option:`CONFIG_BT_AUTO_FRAME_SPACE_UPDATE_CENTRAL`,
     :kconfig:option:`CONFIG_BT_AUTO_FRAME_SPACE_UPDATE_PERIPHERAL`).
+  * BAP and CAP unicast group parameters now accept the peripherals' worst-case sleep clock
+    accuracy through :c:member:`bt_bap_unicast_group_param.sca` and
+    :c:member:`bt_cap_unicast_group_param.sca`. Previously, the CIG was always configured with
+    ``BT_GAP_SCA_UNKNOWN``.
   * :c:member:`bt_gatt_cb.execute_write_ended` tells the application how an Execute
     Write Request ended: whether the client's prepared values were written, cancelled,
     or discarded after a write failed.
