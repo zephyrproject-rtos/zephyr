@@ -1652,14 +1652,14 @@ static int bt_smp_br_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 	return 0;
 }
 
-static bool br_sc_supported(void)
+bool bt_smp_br_supported(void)
 {
-	if (IS_ENABLED(CONFIG_BT_SMP_FORCE_BREDR)) {
-		LOG_WRN("Enabling BR/EDR SMP without BR/EDR SC support");
-		return true;
+	/* SMP over BR/EDR only derives keys for LE */
+	if (!bt_dev_le_supported()) {
+		return false;
 	}
 
-	return BT_FEAT_SC(bt_dev.features);
+	return IS_ENABLED(CONFIG_BT_SMP_FORCE_BREDR) || BT_FEAT_SC(bt_dev.features);
 }
 
 static int bt_smp_br_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
@@ -1672,9 +1672,12 @@ static int bt_smp_br_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
 		.recv = bt_smp_br_recv,
 	};
 
-	/* Check BR/EDR SC is supported */
-	if (!br_sc_supported()) {
+	if (!bt_smp_br_supported()) {
 		return -ENOTSUP;
+	}
+
+	if (!BT_FEAT_SC(bt_dev.features)) {
+		LOG_WRN("Enabling BR/EDR SMP without BR/EDR SC support");
 	}
 
 	index = bt_conn_index(conn);
@@ -1719,6 +1722,10 @@ int bt_smp_br_send_pairing_req(struct bt_conn *conn)
 	uint8_t max_key_size;
 	struct bt_smp_br *smp;
 	uint8_t remote_fixed_chan;
+
+	if (!bt_smp_br_supported()) {
+		return -ENOTSUP;
+	}
 
 	remote_fixed_chan = bt_l2cap_br_get_remote_fixed_chan(conn);
 	if (!(remote_fixed_chan & BIT(BT_L2CAP_CID_BR_SMP))) {
@@ -2990,6 +2997,16 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 	return false;
 }
 
+/* A link key is of no use with a Controller that lacks BR/EDR */
+static uint8_t usable_keys(uint8_t key_dist)
+{
+	if (IS_ENABLED(CONFIG_BT_SMP_DERIVE_LK) && !BT_FEAT_BREDR(bt_dev.features)) {
+		key_dist &= ~BT_SMP_DIST_LINK_KEY;
+	}
+
+	return key_dist;
+}
+
 #if defined(CONFIG_BT_PERIPHERAL)
 static int smp_send_security_req(struct bt_conn *conn)
 {
@@ -3112,8 +3129,8 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 	rsp->auth_req = get_auth(smp, req->auth_req);
 	rsp->io_capability = get_io_capa(smp);
 	rsp->max_key_size = BT_SMP_MAX_ENC_KEY_SIZE;
-	rsp->init_key_dist = (req->init_key_dist & RECV_KEYS);
-	rsp->resp_key_dist = (req->resp_key_dist & SEND_KEYS);
+	rsp->init_key_dist = (req->init_key_dist & usable_keys(RECV_KEYS));
+	rsp->resp_key_dist = (req->resp_key_dist & usable_keys(SEND_KEYS));
 
 	if ((rsp->auth_req & BT_SMP_AUTH_SC) &&
 	    (req->auth_req & BT_SMP_AUTH_SC)) {
@@ -3307,8 +3324,8 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 	req->max_key_size = BT_SMP_MAX_ENC_KEY_SIZE;
 
 	if (req->auth_req & BT_SMP_AUTH_BONDING) {
-		req->init_key_dist = SEND_KEYS;
-		req->resp_key_dist = RECV_KEYS;
+		req->init_key_dist = usable_keys(SEND_KEYS);
+		req->resp_key_dist = usable_keys(RECV_KEYS);
 	} else {
 		req->init_key_dist = 0;
 		req->resp_key_dist = 0;
