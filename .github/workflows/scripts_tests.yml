@@ -98,3 +98,6 @@ jobs:
           pytest ./scripts/build ./scripts/checkpatch ./scripts/cmake ./scripts/coredump/tests \
               ./scripts/kconfig ./scripts/tests/hardenconfig ./samples/net/zperf/scripts \
               ./scripts/tests/compliance ./scripts/coding_guidelines
+
+      - name: Run relocation doctests
+        run: python -m doctest scripts/build/gen_relocate_app.py
