@@ -205,7 +205,7 @@ static int client_write(struct mqtt_client *client, const uint8_t *data,
 
 	err_code = mqtt_transport_write(client, data, datalen);
 	if (err_code < 0) {
-		NET_ERR("Transport write failed, err_code = %d, "
+		NET_DBG("Transport write failed, err_code = %d, "
 			 "closing connection", err_code);
 		mqtt_client_disconnect(client, err_code, true);
 		return err_code;
@@ -226,7 +226,7 @@ static int client_write_msg(struct mqtt_client *client,
 
 	err_code = mqtt_transport_write_msg(client, message);
 	if (err_code < 0) {
-		NET_ERR("Transport write failed, err_code = %d, "
+		NET_DBG("Transport write failed, err_code = %d, "
 			 "closing connection", err_code);
 		mqtt_client_disconnect(client, err_code, true);
 		return err_code;
