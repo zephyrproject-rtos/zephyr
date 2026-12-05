@@ -235,8 +235,8 @@ target_compile_options(ot-config INTERFACE
 target_compile_options(ot-config INTERFACE -Wno-undef)
 
 # Openthread depends on errno.h, which includes errno_private.h in minimal libc.
-# errno_private.h is generated as part of ${SYSCALL_LIST_H_TARGET} target.
-add_dependencies(ot-config ${SYSCALL_LIST_H_TARGET})
+# errno_private.h is generated as part of syscall_list_h_target target.
+add_dependencies(ot-config syscall_list_h_target)
 
 # Make sure C library, in case of newlib, is linked after OpenThread libraries
 # (to prevent linker errors)
