@@ -195,6 +195,7 @@
 				reg = <0x2>;
 				irq-gpios = <&test_gpio 0 0>;
 				rst-gpios = <&test_gpio 1 0>;
+				disable-auto-sleep;
 			};
 
 			cap12xx@3 {
