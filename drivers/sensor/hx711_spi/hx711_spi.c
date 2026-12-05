@@ -218,6 +218,8 @@ static int hx711_gpio_irq_init(const struct device *dev)
 static int hx711_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			     sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hx711_config *config = dev->config;
 	struct hx711_data *data = dev->data;
 
@@ -279,6 +281,8 @@ static int hx711_sample_wait(const struct device *dev)
 
 static int hx711_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_VOLTAGE ||
@@ -312,6 +316,8 @@ static int hx711_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int hx711_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hx711_data *data = dev->data;
 
 	switch (chan) {
@@ -333,6 +339,8 @@ static int hx711_channel_get(const struct device *dev, enum sensor_channel chan,
 static int hx711_attr_set(const struct device *dev, enum sensor_channel chan,
 			  enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hx711_data *data = dev->data;
 	int ret = 0;
 
@@ -370,6 +378,8 @@ static DEVICE_API(sensor, hx711_driver_api) = {
 
 static int hx711_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hx711_config *config = dev->config;
 
 	if (!spi_is_ready_dt(&config->spi)) {

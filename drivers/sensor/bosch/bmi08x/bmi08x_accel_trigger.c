@@ -77,6 +77,8 @@ static void bmi08x_acc_gpio_callback(const struct device *port, struct gpio_call
 int bmi08x_trigger_set_acc(const struct device *dev, const struct sensor_trigger *trig,
 			   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmi08x_accel_data *data = dev->data;
 
 	if ((trig->chan == SENSOR_CHAN_ACCEL_XYZ) && (trig->type == SENSOR_TRIG_DATA_READY)) {

@@ -142,6 +142,8 @@ static int32_t pcnt_esp32_read_count(const struct device *dev,
 
 static int pcnt_esp32_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pcnt_esp32_config *config = dev->config;
 	struct pcnt_esp32_data *data = dev->data;
 
@@ -189,6 +191,8 @@ static void pcnt_esp32_count_to_value(const struct pcnt_esp32_unit_config *unit_
 static int pcnt_esp32_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct pcnt_esp32_config *config = dev->config;
 	struct pcnt_esp32_data *data = dev->data;
@@ -364,6 +368,8 @@ static int pcnt_esp32_attr_set_thresh(const struct device *dev, uint16_t chan_id
 static int pcnt_esp32_attr_set(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pcnt_esp32_config *config = dev->config;
 	struct pcnt_esp32_data *data = dev->data;
 	struct pcnt_esp32_unit_config *unit_config;
@@ -411,6 +417,8 @@ static int pcnt_esp32_attr_set(const struct device *dev, enum sensor_channel cha
 static int pcnt_esp32_attr_get(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pcnt_esp32_config *config = dev->config;
 	struct pcnt_esp32_unit_config *unit_config;
 	uint16_t chan_idx;
@@ -499,6 +507,8 @@ static void IRAM_ATTR pcnt_esp32_isr(const struct device *dev)
 static int pcnt_esp32_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pcnt_esp32_config *config = dev->config;
 	struct pcnt_esp32_data *data = dev->data;
 	struct pcnt_esp32_unit_config *unit_config;
@@ -665,6 +675,8 @@ static int pcnt_esp32_get_decoder(const struct device *dev,
 
 static void pcnt_esp32_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	const struct pcnt_esp32_config *config = dev->config;
 	struct pcnt_esp32_data *data = dev->data;

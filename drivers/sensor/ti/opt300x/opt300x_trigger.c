@@ -163,6 +163,8 @@ int opt300x_init_interrupt(const struct device *dev)
 int opt300x_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_opt3001, ti_opt3004);
+
 	const struct opt300x_config *cfg = dev->config;
 	struct opt300x_data *dat = dev->data;
 	uint16_t reg_cfg;

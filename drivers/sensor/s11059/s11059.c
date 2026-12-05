@@ -196,6 +196,8 @@ static int s11059_integ_time_calculate(const struct device *dev, uint16_t *manua
 
 static int s11059_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s11059_dev_config *cfg = dev->config;
 	struct s11059_data *drv_data = dev->data;
 	uint16_t values[NUM_OF_COLOR_CHANNELS];
@@ -239,6 +241,8 @@ static int s11059_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int s11059_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s11059_dev_config *cfg = dev->config;
 	struct s11059_data *drv_data = dev->data;
 	const uint8_t index = s11059_convert_channel_to_index(chan);
@@ -254,6 +258,8 @@ static int s11059_channel_get(const struct device *dev, enum sensor_channel chan
 
 static int s11059_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s11059_dev_config *cfg = dev->config;
 	uint8_t control = S11059_INITIAL_CONTROL;
 	uint16_t manual_time;

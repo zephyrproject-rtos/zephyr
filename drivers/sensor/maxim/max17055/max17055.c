@@ -150,6 +150,8 @@ static int max17055_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *valp)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max17055_config *const config = dev->config;
 	struct max17055_data *const priv = dev->data;
 	unsigned int tmp;
@@ -244,6 +246,8 @@ static int max17055_channel_get(const struct device *dev,
 static int max17055_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max17055_data *priv = dev->data;
 	int ret = -ENOTSUP;
 

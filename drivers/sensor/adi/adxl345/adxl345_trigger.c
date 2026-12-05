@@ -93,6 +93,8 @@ int adxl345_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adxl345_dev_config *cfg = dev->config;
 	struct adxl345_dev_data *drv_data = dev->data;
 	struct adxl345_sample sample;

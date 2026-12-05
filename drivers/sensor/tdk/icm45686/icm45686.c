@@ -55,6 +55,9 @@ void inv_sleep_us(uint32_t us)
 
 static int icm45686_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 	int err;
 	struct icm45686_data *data = dev->data;
 	struct icm45686_encoded_data *edata = &data->edata;
@@ -80,6 +83,9 @@ static int icm45686_sample_fetch(const struct device *dev, enum sensor_channel c
 static int icm45686_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 #ifdef CONFIG_TDK_APEX
 	struct icm45686_data *drv_data = dev->data;
 
@@ -117,6 +123,9 @@ static int icm45686_attr_set(const struct device *dev, enum sensor_channel chan,
 static int icm45686_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 	const struct icm45686_config *cfg = dev->config;
 	int res = 0;
 
@@ -162,6 +171,9 @@ static int icm45686_attr_get(const struct device *dev, enum sensor_channel chan,
 static int icm45686_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 	struct icm45686_data *data = dev->data;
 #ifdef CONFIG_TDK_APEX
 	const struct icm45686_config *cfg = dev->config;
@@ -318,6 +330,9 @@ static inline void icm45686_submit_one_shot(const struct device *dev,
 
 static void icm45686_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -396,6 +411,9 @@ static int icm45686_enable_aaf(inv_imu_device_t *s, const struct icm45686_config
 
 static int icm45686_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 	struct icm45686_data *data = dev->data;
 	const struct icm45686_config *cfg = dev->config;
 	uint8_t read_val = 0;

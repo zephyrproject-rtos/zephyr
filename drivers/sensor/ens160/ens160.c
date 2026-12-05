@@ -89,6 +89,8 @@ static bool ens160_new_data(const struct device *dev)
 
 static int ens160_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ens160_data *data = dev->data;
 	uint16_t le16_buffer;
 	uint8_t buffer;
@@ -134,6 +136,8 @@ static int ens160_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int ens160_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ens160_data *data = dev->data;
 
 	switch (chan) {
@@ -159,6 +163,8 @@ static int ens160_channel_get(const struct device *dev, enum sensor_channel chan
 static int ens160_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch ((uint32_t)attr) {
@@ -186,6 +192,8 @@ static DEVICE_API(sensor, ens160_driver_api) = {
 
 static int ens160_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ens160_config *config = dev->config;
 	struct ens160_data *data = dev->data;
 	uint8_t fw_version[3];

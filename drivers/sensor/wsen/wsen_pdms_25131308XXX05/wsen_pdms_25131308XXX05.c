@@ -18,6 +18,8 @@ LOG_MODULE_REGISTER(WSEN_PDMS_25131308XXX05, CONFIG_SENSOR_LOG_LEVEL);
 
 static int pdms_25131308XXX05_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ALL:
 	case SENSOR_CHAN_AMBIENT_TEMP:
@@ -85,6 +87,8 @@ static int pdms_25131308XXX05_sample_fetch(const struct device *dev, enum sensor
 static int pdms_25131308XXX05_channel_get(const struct device *dev, enum sensor_channel chan,
 					  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pdms_25131308XXX05_config *const config = dev->config;
 	struct pdms_25131308XXX05_data *data = dev->data;
 
@@ -138,6 +142,8 @@ static int pdms_25131308XXX05_channel_get(const struct device *dev, enum sensor_
 
 static int pdms_25131308XXX05_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct pdms_25131308XXX05_config *const config = dev->config;
 	struct pdms_25131308XXX05_data *data = dev->data;
 

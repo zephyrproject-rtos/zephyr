@@ -41,6 +41,8 @@ static int inv_io_hal_write_reg(void *ctx, uint8_t reg, const uint16_t *wbuffer,
 
 static int tad214x_sample_fetch(const struct device *dev, const enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_tad2144);
+
 	struct tad214x_data *data = (struct tad214x_data *)dev->data;
 	const struct tad214x_config *cfg = dev->config;
 	int rc = 0;
@@ -84,6 +86,8 @@ static void tad214x_convert_temperature(struct sensor_value *val, int16_t raw_va
 static int tad214x_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_tad2144);
+
 	struct tad214x_data *data = (struct tad214x_data *)dev->data;
 	const struct tad214x_config *cfg = dev->config;
 
@@ -192,6 +196,8 @@ static int tad214x_sensor_init(const struct device *dev)
 
 static int tad214x_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_tad2144);
+
 	const struct tad214x_config *config = (const struct tad214x_config *)dev->config;
 	int rc = 0;
 
@@ -260,6 +266,8 @@ void tad214x_mutex_unlock(const struct device *dev)
 static int tad214x_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_tad2144);
+
 	int rc = 0;
 	struct tad214x_config *config = (struct tad214x_config *)dev->config;
 
@@ -290,6 +298,8 @@ static int tad214x_attr_set(const struct device *dev, enum sensor_channel chan,
 static int tad214x_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_tad2144);
+
 	int rc = 0;
 	const struct tad214x_config *config = (const struct tad214x_config *)dev->config;
 

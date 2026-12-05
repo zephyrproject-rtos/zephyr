@@ -206,6 +206,8 @@ static int dht20_read_sample(const struct dht20_config *cfg, struct dht20_data *
 
 static int dht20_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, aosong_dht20, aosong_aht20, aosong_am2301b);
+
 	struct dht20_data *data = dev->data;
 	const struct dht20_config *cfg = dev->config;
 	int rc;
@@ -272,6 +274,8 @@ static void dht20_rh_convert(struct sensor_value *val, uint32_t raw)
 static int dht20_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, aosong_dht20, aosong_aht20, aosong_am2301b);
+
 	const struct dht20_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_AMBIENT_TEMP) {
@@ -287,6 +291,8 @@ static int dht20_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int dht20_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, aosong_dht20, aosong_aht20, aosong_am2301b);
+
 	const struct dht20_config *cfg = dev->config;
 	int rc;
 

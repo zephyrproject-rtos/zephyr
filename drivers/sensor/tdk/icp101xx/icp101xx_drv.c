@@ -121,6 +121,8 @@ float convertToHeight(float pressure_kp, float temperature_C)
 static int icp101xx_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err = 0;
 	struct icp101xx_data *data = (struct icp101xx_data *)dev->data;
 
@@ -145,6 +147,8 @@ static int icp101xx_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int icp101xx_sample_fetch(const struct device *dev, const enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icp101xx_data *data = (struct icp101xx_data *)dev->data;
 	int rc = 0;
 	uint64_t timeout;
@@ -170,6 +174,7 @@ static int icp101xx_sample_fetch(const struct device *dev, const enum sensor_cha
 static int icp101xx_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct icp101xx_data *data = (struct icp101xx_data *)dev->data;
 
@@ -206,6 +211,8 @@ static int icp101xx_channel_get(const struct device *dev, enum sensor_channel ch
 
 static int icp101xx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	struct icp101xx_data *data = (struct icp101xx_data *)dev->data;
 	const struct icp101xx_config *cfg = (const struct icp101xx_config *)dev->config;

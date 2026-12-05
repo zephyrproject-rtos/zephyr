@@ -125,6 +125,8 @@ static int bmg160_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmg160_device_data *bmg160 = dev->data;
 #ifdef CONFIG_BMG160_TRIGGER
 	const struct bmg160_device_config *config = dev->config;
@@ -191,6 +193,8 @@ static int bmg160_attr_set(const struct device *dev, enum sensor_channel chan,
 static int bmg160_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmg160_device_data *bmg160 = dev->data;
 	union {
 		uint8_t raw[7];
@@ -234,6 +238,8 @@ static int bmg160_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmg160_device_data *bmg160 = dev->data;
 	int16_t raw_val;
 	int i;
@@ -275,6 +281,8 @@ static DEVICE_API(sensor, bmg160_api) = {
 
 int bmg160_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bmg160_device_config *cfg = dev->config;
 	struct bmg160_device_data *bmg160 = dev->data;
 	uint8_t chip_id = 0U;

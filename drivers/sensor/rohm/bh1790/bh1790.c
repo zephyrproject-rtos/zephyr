@@ -44,6 +44,8 @@ struct bh1790_data {
 
 static int bh1790_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bh1790_dev_config *cfg = dev->config;
 	struct bh1790_data *drv_data = dev->data;
 
@@ -71,6 +73,8 @@ static int bh1790_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int bh1790_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bh1790_data *drv_data = dev->data;
 
 	switch (chan) {
@@ -91,6 +95,8 @@ static int bh1790_channel_get(const struct device *dev, enum sensor_channel chan
 
 static int bh1790_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bh1790_dev_config *cfg = dev->config;
 
 	if (!i2c_is_ready_dt(&cfg->bus)) {

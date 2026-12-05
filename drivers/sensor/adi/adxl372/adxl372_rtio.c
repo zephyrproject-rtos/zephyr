@@ -45,6 +45,8 @@ static void adxl372_submit_fetch(struct rtio_iodev_sqe *iodev_sqe)
 
 void adxl372_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl372, adi_adxl373);
+
 	const struct sensor_read_config *cfg =
 		(const struct sensor_read_config *)iodev_sqe->sqe.iodev->data;
 

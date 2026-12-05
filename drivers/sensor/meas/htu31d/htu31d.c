@@ -72,6 +72,8 @@ static int htu31d_read_with_crc(const struct device *dev, uint8_t cmd, uint8_t *
 
 static int htu31d_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct htu31d_config *cfg = dev->config;
 	struct htu31d_data *data = dev->data;
 	uint8_t conv_cmd;
@@ -119,6 +121,8 @@ static int htu31d_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int htu31d_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct htu31d_data *data = dev->data;
 	int64_t micro;
 
@@ -208,6 +212,8 @@ static int htu31d_pm_action(const struct device *dev, enum pm_device_action acti
 
 static int htu31d_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct htu31d_config *cfg = dev->config;
 
 	if (!i2c_is_ready_dt(&cfg->bus)) {

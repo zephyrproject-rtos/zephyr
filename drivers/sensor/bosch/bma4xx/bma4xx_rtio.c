@@ -144,6 +144,8 @@ static void bma4xx_submit_one_shot(const struct device *dev, struct rtio_iodev_s
 
 void bma4xx_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {

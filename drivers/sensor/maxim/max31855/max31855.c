@@ -36,6 +36,8 @@ struct max31855_data {
 
 static int max31855_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31855_data *data = dev->data;
 	const struct max31855_config *config = dev->config;
 	int ret;
@@ -60,6 +62,8 @@ static int max31855_sample_fetch(const struct device *dev, enum sensor_channel c
 static int max31855_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31855_data *data = dev->data;
 	uint32_t temp = sys_be32_to_cpu(data->sample);
 

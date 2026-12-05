@@ -77,6 +77,8 @@ struct ltrf216a_config {
 
 static int ltrf216a_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ltrf216a_data *drv_data = dev->data;
 	const struct ltrf216a_config *config = dev->config;
 	uint8_t status;
@@ -115,6 +117,8 @@ static int ltrf216a_sample_fetch(const struct device *dev, enum sensor_channel c
 static int ltrf216a_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ltrf216a_data *drv_data = dev->data;
 
 	if (chan != SENSOR_CHAN_LIGHT) {
@@ -142,6 +146,8 @@ static DEVICE_API(sensor, ltrf216a_driver_api) = {
 
 static int ltrf216a_chip_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ltrf216a_config *config = dev->config;
 	uint8_t value;
 

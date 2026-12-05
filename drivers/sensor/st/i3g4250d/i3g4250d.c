@@ -25,6 +25,8 @@ LOG_MODULE_REGISTER(i3g4250d, CONFIG_SENSOR_LOG_LEVEL);
 static int i3g4250d_sample_fetch(const struct device *dev,
 			enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i3g4250d_device_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	struct i3g4250d_data *i3g4250d = dev->data;
@@ -91,6 +93,8 @@ static int i3g4250d_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i3g4250d_data *i3g4250d = dev->data;
 
 	switch (chan) {
@@ -152,6 +156,8 @@ static int i3g4250d_attr_set(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr,
 				 const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_GYRO_XYZ:
 		return i3g4250d_config_gyro(dev, attr, val);
@@ -171,6 +177,8 @@ static DEVICE_API(sensor, i3g4250d_driver_api) = {
 
 static int i3g4250d_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i3g4250d_device_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	uint8_t wai;

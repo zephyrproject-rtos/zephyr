@@ -95,6 +95,8 @@ static void ictx53xx_reg_to_hz(uint8_t reg, struct sensor_value *val)
 static int ictx53xx_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_ictx53xx);
+
 	struct ictx53xx_data *data = dev->data;
 	int ret;
 
@@ -141,6 +143,8 @@ static int ictx53xx_attr_set(const struct device *dev, enum sensor_channel chan,
 static int ictx53xx_attr_get(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_ictx53xx);
+
 	struct ictx53xx_data *data = dev->data;
 
 	switch (chan) {
@@ -173,6 +177,8 @@ static int ictx53xx_attr_get(const struct device *dev, enum sensor_channel chan,
 static int ictx53xx_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_ictx53xx);
+
 	struct ictx53xx_data *data = (struct ictx53xx_data *)dev->data;
 	int drdy_status = 0;
 	int16_t mag_data[3];
@@ -230,6 +236,8 @@ int32_t ictx53xx_convert_temp(int16_t sample)
 static int ictx53xx_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_ictx53xx);
+
 	struct ictx53xx_data *data = (struct ictx53xx_data *)dev->data;
 	struct ictx53xx_encoded_data *edata = &data->edata;
 
@@ -266,6 +274,8 @@ static int ictx53xx_channel_get(const struct device *dev, enum sensor_channel ch
 
 static int ictx53xx_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_ictx53xx);
+
 	struct ictx53xx_data *data = (struct ictx53xx_data *)dev->data;
 	const struct ictx53xx_config *cfg = dev->config;
 	inv_ict_serif_t ict_serif;

@@ -803,6 +803,8 @@ int adxl355_set_op_mode(const struct device *dev, enum adxl355_op_mode measureme
 static int adxl355_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct adxl355_data *data = dev->data;
 	struct adxl355_sample *sample = &data->samples;
@@ -842,12 +844,16 @@ static int adxl355_channel_get(const struct device *dev, enum sensor_channel cha
 
 static int adxl355_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return adxl355_read_sample(dev);
 }
 
 static int adxl355_attr_get(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (val == NULL) {
 		LOG_ERR("Null pointer passed for sensor value");
 		return -EINVAL;
@@ -907,6 +913,8 @@ static int adxl355_attr_get(const struct device *dev, enum sensor_channel chan,
 static int adxl355_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Changes to the configurations setting must be made in Standby Mode */
 	int ret = 0;
 	int err;
@@ -1323,6 +1331,8 @@ static int adxl355_probe(const struct device *dev)
 
 static int adxl355_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adxl355_dev_config *cfg = dev->config;
 	int ret;
 

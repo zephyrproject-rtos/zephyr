@@ -46,6 +46,8 @@ static int reg_write(const struct device *dev, uint8_t addr, uint16_t reg_data)
 
 static int ina3221_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct ina3221_config *cfg = dev->config;
 	struct ina3221_data *data = dev->data;
@@ -211,6 +213,8 @@ static int ina3221_trigger_measurement(const struct device *dev, enum sensor_cha
 
 static int ina3221_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ina3221_data *data = dev->data;
 	const struct ina3221_config *cfg = dev->config;
 	int ret = 0;
@@ -256,6 +260,8 @@ static int ina3221_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int ina3221_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ina3221_config *cfg = dev->config;
 	struct ina3221_data *data = dev->data;
 	float result;
@@ -284,6 +290,8 @@ static int ina3221_channel_get(const struct device *dev, enum sensor_channel cha
 static int ina3221_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(chan);
 
 	if (attr != SENSOR_ATTR_INA3221_SELECTED_CHANNEL) {

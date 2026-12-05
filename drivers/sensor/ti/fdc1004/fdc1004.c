@@ -90,6 +90,8 @@ static int reg_write(const struct i2c_dt_spec *i2c, uint8_t reg, uint16_t val)
 static int fdc1004_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_fdc1004);
+
 	const struct fdc1004_config *cfg = dev->config;
 	struct fdc1004_data *data = dev->data;
 	uint16_t conf_meas;
@@ -182,6 +184,8 @@ static int fdc1004_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_fdc1004);
+
 	const struct fdc1004_config *cfg = dev->config;
 	const struct fdc1004_data *data = dev->data;
 	enum fdc1004_channel priv_chan = (enum fdc1004_channel)chan;
@@ -226,6 +230,8 @@ static DEVICE_API(sensor, fdc1004_api) = {
  */
 static int fdc1004_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_fdc1004);
+
 	const struct fdc1004_config *cfg = dev->config;
 	uint16_t device_id;
 	uint16_t manufacturer_id;

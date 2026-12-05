@@ -18,6 +18,8 @@ LOG_MODULE_REGISTER(lsm303dlhc_magn, CONFIG_SENSOR_LOG_LEVEL);
 static int lsm303dlhc_sample_fetch(const struct device *dev,
 				   enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm303dlhc_magn_config *config = dev->config;
 	struct lsm303dlhc_magn_data *drv_data = dev->data;
 	uint8_t magn_buf[6];
@@ -66,6 +68,8 @@ static int lsm303dlhc_channel_get(const struct device *dev,
 				  enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lsm303dlhc_magn_data *drv_data = dev->data;
 
 	switch (chan) {
@@ -96,6 +100,8 @@ static DEVICE_API(sensor, lsm303dlhc_magn_driver_api) = {
 
 static int lsm303dlhc_magn_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm303dlhc_magn_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

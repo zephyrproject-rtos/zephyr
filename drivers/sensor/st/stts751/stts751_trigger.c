@@ -37,6 +37,8 @@ int stts751_trigger_set(const struct device *dev,
 			  const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts751_data *stts751 = dev->data;
 	const struct stts751_config *config = dev->config;
 

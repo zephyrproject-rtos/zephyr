@@ -149,6 +149,8 @@ static void ms5837_compensate_02(const struct device *dev,
 static int ms5837_sample_fetch(const struct device *dev,
 			       enum sensor_channel channel)
 {
+	DEVICE_DT_ASSUME_ANY(dev, meas_ms5837_02ba, meas_ms5837_30ba);
+
 	const struct ms5837_config *cfg = dev->config;
 	struct ms5837_data *data = dev->data;
 	int err;
@@ -179,6 +181,8 @@ static int ms5837_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, meas_ms5837_02ba, meas_ms5837_30ba);
+
 	struct ms5837_data *data = dev->data;
 
 	switch (chan) {
@@ -203,6 +207,8 @@ static int ms5837_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, meas_ms5837_02ba, meas_ms5837_30ba);
+
 	struct ms5837_data *data = dev->data;
 	uint8_t p_conv_cmd;
 	uint8_t t_conv_cmd;
@@ -313,6 +319,8 @@ static int ms5837_reset(const struct device *dev)
 
 static int ms5837_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, meas_ms5837_02ba, meas_ms5837_30ba);
+
 	struct ms5837_data *data = dev->data;
 	const struct ms5837_config *cfg = dev->config;
 	int err;

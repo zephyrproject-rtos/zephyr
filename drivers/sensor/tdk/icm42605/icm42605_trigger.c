@@ -19,6 +19,8 @@ int icm42605_trigger_set(const struct device *dev,
 			 const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm42605);
+
 	struct icm42605_data *drv_data = dev->data;
 	const struct icm42605_config *cfg = dev->config;
 	int ret;

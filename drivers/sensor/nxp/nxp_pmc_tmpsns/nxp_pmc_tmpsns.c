@@ -108,6 +108,8 @@ static int32_t get_temperature_millidegrees(struct nxp_pmc_tmpsns_data *data,
 
 static int nxp_pmc_tmpsns_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t pmc_tmpsns_select[15] = {0, 1, 3, 2, 6, 7, 5, 4, 5, 7, 6, 2, 3, 1, 0};
 	const struct nxp_pmc_tmpsns_config *config = dev->config;
 	struct nxp_pmc_tmpsns_data *data = dev->data;
@@ -160,6 +162,8 @@ static int nxp_pmc_tmpsns_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_pmc_tmpsns_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -171,6 +175,8 @@ static int nxp_pmc_tmpsns_channel_get(const struct device *dev,
 
 static int nxp_pmc_tmpsns_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_pmc_tmpsns_config *config = dev->config;
 	struct nxp_pmc_tmpsns_data *data = dev->data;
 	int ret;

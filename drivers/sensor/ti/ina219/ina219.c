@@ -103,6 +103,8 @@ static int ina219_set_calib(const struct device *dev)
 static int ina219_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ina219_data *data = dev->data;
 	uint16_t status;
 	uint16_t tmp;
@@ -199,6 +201,8 @@ static int ina219_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ina219_config *cfg = dev->config;
 	struct ina219_data *data = dev->data;
 	double tmp;
@@ -252,6 +256,8 @@ static int ina219_pm_action(const struct device *dev,
 
 static int ina219_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ina219_config *cfg = dev->config;
 	int rc;
 

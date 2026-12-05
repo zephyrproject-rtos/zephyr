@@ -66,6 +66,8 @@ static int lps22hh_odr_set(const struct device *dev, uint16_t freq)
 
 static int lps22hh_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lps22hh_data *data = dev->data;
 	const struct lps22hh_config *const cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
@@ -170,6 +172,8 @@ static inline void lps22hh_temp_convert(struct sensor_value *val, int16_t raw_va
 static int lps22hh_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lps22hh_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PRESS) {
@@ -186,6 +190,8 @@ static int lps22hh_channel_get(const struct device *dev, enum sensor_channel cha
 static int lps22hh_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() not supported on this channel.");
 		return -ENOTSUP;
@@ -332,6 +338,8 @@ static int lps22hh_pm_action(const struct device *dev, enum pm_device_action act
 
 static int lps22hh_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(i3c)
 	const struct lps22hh_config *const cfg = dev->config;
 	struct lps22hh_data *data = dev->data;

@@ -58,6 +58,8 @@ int tmp007_reg_update(const struct i2c_dt_spec *i2c, uint8_t reg,
 static int tmp007_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp007_data *drv_data = dev->data;
 	const struct tmp007_config *cfg = dev->config;
 	uint16_t val;
@@ -81,6 +83,8 @@ static int tmp007_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp007_data *drv_data = dev->data;
 	int32_t uval;
 
@@ -106,6 +110,8 @@ static DEVICE_API(sensor, tmp007_driver_api) = {
 
 int tmp007_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp007_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->i2c.bus)) {

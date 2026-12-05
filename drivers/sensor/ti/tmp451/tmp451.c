@@ -100,6 +100,8 @@ static int tmp451_one_shot(const struct tmp451_config *cfg)
 
 static int tmp451_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp451_config *cfg = dev->config;
 	struct tmp451_data *data = dev->data;
 	int ret;
@@ -150,6 +152,8 @@ static int tmp451_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int tmp451_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp451_data *data = dev->data;
 	int64_t temp;
 
@@ -289,6 +293,8 @@ static int tmp451_set_alert_limit(const struct tmp451_config *cfg, enum sensor_c
 static int tmp451_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp451_config *cfg = dev->config;
 	struct tmp451_data *data = dev->data;
 
@@ -365,6 +371,8 @@ static DEVICE_API(sensor, tmp451_api) = {
 
 static int tmp451_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp451_config *cfg = dev->config;
 	struct sensor_value init_sensor_val;
 	int ret;

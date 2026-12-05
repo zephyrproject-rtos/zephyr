@@ -85,6 +85,8 @@ int akm09918c_fetch_measurement_blocking(const struct device *dev, int16_t *x, i
 
 static int akm09918c_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct akm09918c_data *data = dev->data;
 	/* Avoid introducing delay on continuous measurements */
 	bool wait_for_sample = data->mode == AKM09918C_CNTL2_PWR_DOWN;
@@ -114,6 +116,8 @@ static void akm09918c_convert(struct sensor_value *val, int16_t sample)
 static int akm09918c_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct akm09918c_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_MAGN_XYZ) {
@@ -137,6 +141,8 @@ static int akm09918c_channel_get(const struct device *dev, enum sensor_channel c
 static int akm09918c_attr_get(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct akm09918c_data *data = dev->data;
 
 	switch (chan) {
@@ -160,6 +166,8 @@ static int akm09918c_attr_get(const struct device *dev, enum sensor_channel chan
 static int akm09918c_attr_set(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct akm09918c_config *cfg = dev->config;
 	struct akm09918c_data *data = dev->data;
 	int res;
@@ -212,6 +220,8 @@ static inline int akm09918c_check_who_am_i(const struct i2c_dt_spec *i2c)
 
 static int akm09918c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct akm09918c_config *cfg = dev->config;
 	struct akm09918c_data *data = dev->data;
 	int rc;

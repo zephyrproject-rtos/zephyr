@@ -30,6 +30,8 @@ struct rpi_pico_temp_data {
 
 static int rpi_pico_temp_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rpi_pico_temp_config *cfg = dev->config;
 	struct rpi_pico_temp_data *data = dev->data;
 	int rc;
@@ -52,6 +54,8 @@ static int rpi_pico_temp_sample_fetch(const struct device *dev, enum sensor_chan
 static int rpi_pico_temp_channel_get(const struct device *dev, enum sensor_channel chan,
 				     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rpi_pico_temp_config *cfg = dev->config;
 	struct rpi_pico_temp_data *data = dev->data;
 	int32_t mv = 0;
@@ -89,6 +93,8 @@ static DEVICE_API(sensor, rpi_pico_temp_driver_api) = {
 
 static int rpi_pico_temp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rpi_pico_temp_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->adc)) {

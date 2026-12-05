@@ -754,6 +754,8 @@ void bmi270_stream_handle_fifo(const struct device *dev)
 
 void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct bmi270_data *data = dev->data;
 	const struct bmi270_config *config = dev->config;

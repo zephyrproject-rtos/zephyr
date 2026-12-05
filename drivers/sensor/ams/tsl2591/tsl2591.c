@@ -49,6 +49,8 @@ int tsl2591_reg_update(const struct device *dev, uint8_t reg, uint8_t mask, uint
 
 static int tsl2591_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tsl2591_data *data = dev->data;
 	uint8_t als_data[4];
 	int ret;
@@ -135,6 +137,8 @@ static int tsl2591_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int tsl2591_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2591_data *data = dev->data;
 	int64_t cpl = (int64_t)data->atime * (int64_t)data->again;
 	int64_t strength;
@@ -372,6 +376,8 @@ static int tsl2591_set_integration(const struct device *dev, int32_t integration
 static int tsl2591_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2591_data *data = dev->data;
 	int ret;
 
@@ -465,6 +471,8 @@ static int tsl2591_setup(const struct device *dev)
 
 static int tsl2591_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2591_config *config = dev->config;
 	int ret;
 

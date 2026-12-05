@@ -27,6 +27,8 @@ struct d6f_data {
 
 static int d6f_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, omron_d6f_p0001, omron_d6f_p0010);
+
 	const struct d6f_config *config = dev->config;
 
 	switch (chan) {
@@ -67,6 +69,8 @@ static int d6f_flow_rate(const struct d6f_config *config, struct d6f_data *data,
 static int d6f_channel_get(const struct device *dev, enum sensor_channel chan,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, omron_d6f_p0001, omron_d6f_p0010);
+
 	const struct d6f_config *config = dev->config;
 	struct d6f_data *data = dev->data;
 
@@ -82,6 +86,8 @@ static int d6f_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int d6f_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, omron_d6f_p0001, omron_d6f_p0010);
+
 	const struct d6f_config *config = dev->config;
 	int rc;
 

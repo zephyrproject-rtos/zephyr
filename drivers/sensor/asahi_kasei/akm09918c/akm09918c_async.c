@@ -36,6 +36,8 @@ static int akm09918c_flush_cqes(struct rtio *rtio_ctx)
 
 void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, asahi_kasei_akm09918c);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct akm09918c_data *data = dev->data;
 	const struct sensor_chan_spec *const channels = cfg->channels;

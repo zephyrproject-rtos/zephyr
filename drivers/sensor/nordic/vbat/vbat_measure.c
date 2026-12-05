@@ -29,6 +29,8 @@ struct vbat_data {
 
 static int vbat_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vbat_config *cfg = dev->config;
 	struct vbat_data *data = dev->data;
 	int err = 0;
@@ -49,6 +51,8 @@ static int vbat_sample_fetch(const struct device *dev, enum sensor_channel chan)
 static int vbat_channel_get(const struct device *dev, enum sensor_channel chan,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vbat_config *cfg = dev->config;
 	struct vbat_data *data = dev->data;
 	int32_t val_mv;
@@ -83,6 +87,8 @@ static DEVICE_API(sensor, vbat_driver_api) = {
 
 static int vbat_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vbat_config *cfg = dev->config;
 	struct vbat_data *data = dev->data;
 	int err;

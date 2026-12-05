@@ -614,6 +614,8 @@ static int fdc2x1x_get_cap_data(const struct device *dev)
 static int fdc2x1x_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return fdc2x1x_get_cap_data(dev);
 }
 
@@ -628,6 +630,8 @@ static int fdc2x1x_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fdc2x1x_config *cfg = dev->config;
 	double ch_data;
 
@@ -899,6 +903,8 @@ static int fdc2x1x_init_sd_pin(const struct device *dev)
  */
 static int fdc2x1x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct fdc2x1x_config *cfg = dev->config;
 	uint8_t ch_supported;
 

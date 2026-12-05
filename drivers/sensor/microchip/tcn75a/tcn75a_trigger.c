@@ -12,6 +12,8 @@ LOG_MODULE_DECLARE(tcn75a, CONFIG_SENSOR_LOG_LEVEL);
 int tcn75a_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_tcn75a);
+
 	const struct tcn75a_config *config = dev->config;
 	struct tcn75a_data *data = dev->data;
 	int ret;
@@ -47,6 +49,8 @@ int tcn75a_trigger_set(const struct device *dev, const struct sensor_trigger *tr
 int tcn75a_attr_set(const struct device *dev, enum sensor_channel chan, enum sensor_attribute attr,
 		    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_tcn75a);
+
 	const struct tcn75a_config *config = dev->config;
 	uint8_t tx_buf[3];
 
@@ -78,6 +82,8 @@ int tcn75a_attr_set(const struct device *dev, enum sensor_channel chan, enum sen
 int tcn75a_attr_get(const struct device *dev, enum sensor_channel chan, enum sensor_attribute attr,
 		    struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_tcn75a);
+
 	const struct tcn75a_config *config = dev->config;
 	uint8_t config_reg;
 	uint8_t rx_buf[2];

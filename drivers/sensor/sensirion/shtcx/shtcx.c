@@ -137,6 +137,8 @@ static int shtcx_wakeup(const struct device *dev)
 static int shtcx_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shtcx_data *data = dev->data;
 	const struct shtcx_config *cfg = dev->config;
 
@@ -170,6 +172,8 @@ static int shtcx_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct shtcx_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_AMBIENT_TEMP) {
@@ -190,6 +194,8 @@ static DEVICE_API(sensor, shtcx_driver_api) = {
 
 static int shtcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct shtcx_config *cfg = dev->config;
 	uint16_t product_id;
 

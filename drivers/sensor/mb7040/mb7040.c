@@ -46,6 +46,8 @@ static void status_gpio_callback(const struct device *dev, struct gpio_callback 
 
 static int mb7040_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mb7040_config *cfg = (struct mb7040_config *)dev->config;
 	struct mb7040_data *data = (struct mb7040_data *)dev->data;
 	uint8_t cmd = RANGE_CMD;
@@ -133,6 +135,8 @@ static int mb7040_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int mb7040_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mb7040_data *data = (struct mb7040_data *)dev->data;
 
 	if (chan != SENSOR_CHAN_DISTANCE) {
@@ -155,6 +159,8 @@ static DEVICE_API(sensor, mb7040_api) = {
 
 static int mb7040_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mb7040_config *cfg = (struct mb7040_config *)dev->config;
 	struct mb7040_data *data = (struct mb7040_data *)dev->data;
 

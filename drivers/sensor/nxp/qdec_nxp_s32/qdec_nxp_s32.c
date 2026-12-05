@@ -79,6 +79,8 @@ static void qdec_emios_overflow_count_ccw_callback(const struct device *dev)
 
 static int qdec_s32_fetch(const struct device *dev, enum sensor_channel ch)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_s32_config *config = dev->config;
 	struct qdec_s32_data *data = dev->data;
 
@@ -108,6 +110,8 @@ static int qdec_s32_fetch(const struct device *dev, enum sensor_channel ch)
 static int qdec_s32_ch_get(const struct device *dev, enum sensor_channel ch,
 		struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_s32_data *data = dev->data;
 
 	double rotation = (data->abs_counter * 2.0 * M_PI) / data->micro_ticks_per_rev;
@@ -130,6 +134,8 @@ static DEVICE_API(sensor, qdec_s32_api) = {
 
 static int qdec_s32_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_s32_config *config = dev->config;
 	uint8_t emios_inst, emios_hw_ch_cw, emios_hw_ch_ccw;
 

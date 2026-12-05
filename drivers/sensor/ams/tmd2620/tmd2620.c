@@ -77,6 +77,8 @@ static int tmd2620_configure_interrupt(const struct device *dev)
 
 static int tmd2620_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Fetching Sample...");
 	struct tmd2620_data *data = dev->data;
 	const struct tmd2620_config *config = dev->config;
@@ -153,6 +155,8 @@ static int tmd2620_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int tmd2620_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmd2620_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_PROX) {
@@ -314,6 +318,8 @@ static int tmd2620_sensor_setup(const struct device *dev)
 
 static int tmd2620_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmd2620_config *config = dev->config;
 	struct tmd2620_data *data = dev->data;
 	int ret;

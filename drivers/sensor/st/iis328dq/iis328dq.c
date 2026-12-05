@@ -146,6 +146,8 @@ static inline void iis328dq_channel_get_acc(const struct device *dev, enum senso
 static int iis328dq_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_X:
 	case SENSOR_CHAN_ACCEL_Y:
@@ -258,6 +260,8 @@ static int iis328dq_dev_config(const struct device *dev, enum sensor_channel cha
 static int iis328dq_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_X:
 	case SENSOR_CHAN_ACCEL_Y:
@@ -275,6 +279,8 @@ static int iis328dq_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int iis328dq_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iis328dq_data *iis328dq = dev->data;
 	const struct iis328dq_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
@@ -304,6 +310,8 @@ static DEVICE_API(sensor, iis328dq_driver_api) = {
 
 static int iis328dq_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iis328dq_data *iis328dq = dev->data;
 	const struct iis328dq_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;

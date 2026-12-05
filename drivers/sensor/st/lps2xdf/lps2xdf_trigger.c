@@ -39,6 +39,8 @@ int lps2xdf_trigger_set(const struct device *dev,
 			  const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_ilps22qs, st_lps22df, st_lps28dfw);
+
 	const struct lps2xdf_config *const cfg = dev->config;
 	const struct lps2xdf_chip_api *chip_api = cfg->chip_api;
 

@@ -18,6 +18,8 @@ LOG_MODULE_REGISTER(WSEN_PDUS_25131308XXXXX, CONFIG_SENSOR_LOG_LEVEL);
 
 static int pdus_25131308XXXXX_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pdus_25131308XXXXX_data *data = dev->data;
 	uint16_t pressure_dummy;
 
@@ -56,6 +58,8 @@ static int pdus_25131308XXXXX_sample_fetch(const struct device *dev, enum sensor
 static int pdus_25131308XXXXX_channel_get(const struct device *dev, enum sensor_channel chan,
 					  struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pdus_25131308XXXXX_data *data = dev->data;
 	const struct pdus_25131308XXXXX_config *config = dev->config;
 
@@ -121,6 +125,8 @@ static DEVICE_API(sensor,
 
 static int pdus_25131308XXXXX_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pdus_25131308XXXXX_data *data = dev->data;
 	const struct pdus_25131308XXXXX_config *config = dev->config;
 

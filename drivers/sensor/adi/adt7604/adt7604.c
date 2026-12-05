@@ -698,6 +698,8 @@ int adt7604_write_custom_sensor_data_table(const struct device *dev, uint8_t cha
 static int adt7604_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7604, adi_ltc2984);
+
 	struct adt7604_data *data = dev->data;
 	uint8_t reg_val;
 	int ret;
@@ -789,6 +791,8 @@ static int adt7604_attr_set(const struct device *dev, enum sensor_channel chan,
 static int adt7604_attr_get(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7604, adi_ltc2984);
+
 	struct adt7604_data *data = dev->data;
 	uint8_t reg_val;
 	int ret;
@@ -840,6 +844,8 @@ static DEVICE_API(sensor, adt7604_driver_api) = {
 
 static int adt7604_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7604, adi_ltc2984);
+
 	const struct adt7604_config *cfg = dev->config;
 	struct adt7604_data *data = dev->data;
 	uint8_t global_cfg;

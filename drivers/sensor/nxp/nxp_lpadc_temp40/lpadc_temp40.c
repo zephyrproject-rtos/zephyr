@@ -45,6 +45,8 @@ struct lpadc_temp40_data {
 
 static int lpadc_temp40_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpadc_temp40_config *config = dev->config;
 	struct lpadc_temp40_data *data = dev->data;
 	uint32_t conv_result_shift = 0U;
@@ -100,6 +102,8 @@ static int lpadc_temp40_sample_fetch(const struct device *dev, enum sensor_chann
 static int lpadc_temp40_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpadc_temp40_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -119,6 +123,8 @@ static DEVICE_API(sensor, lpadc_temp40_driver_api) = {
 
 static int lpadc_temp40_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lpadc_temp40_config *config = dev->config;
 	int err;
 

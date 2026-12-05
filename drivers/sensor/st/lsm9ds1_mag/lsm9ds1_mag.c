@@ -254,6 +254,8 @@ static int lsm9ds1_mag_odr_set(const struct device *dev, const struct sensor_val
 static int lsm9ds1_mag_attr_set(const struct device *dev, enum sensor_channel chan,
 				enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_MAGN_XYZ) {
 		return -ENOTSUP;
 	}
@@ -270,6 +272,8 @@ static int lsm9ds1_mag_attr_set(const struct device *dev, enum sensor_channel ch
 
 static int lsm9ds1_mag_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm9ds1_mag_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	struct lsm9ds1_mag_data *data = dev->data;
@@ -303,6 +307,8 @@ static inline void lsm9ds1_mag_convert(struct sensor_value *val, int raw_val, ui
 static int lsm9ds1_mag_channel_get(const struct device *dev, enum sensor_channel chan,
 				   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lsm9ds1_mag_data *data = dev->data;
 
 	switch (chan) {
@@ -335,6 +341,8 @@ static DEVICE_API(sensor, lsm9ds1_mag_api_funcs) = {
 
 static int lsm9ds1_mag_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct lsm9ds1_mag_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	struct lsm9ds1_mag_data *data = dev->data;

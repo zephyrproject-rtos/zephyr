@@ -13,6 +13,8 @@ LOG_MODULE_REGISTER(tcn75a, CONFIG_SENSOR_LOG_LEVEL);
 
 int tcn75a_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tcn75a_config *config = dev->config;
 	struct tcn75a_data *data = dev->data;
 	int ret;
@@ -49,6 +51,8 @@ int tcn75a_sample_fetch(const struct device *dev, enum sensor_channel chan)
 static int tcn75a_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tcn75a_data *data = dev->data;
 	uint32_t temp_lsb;
 

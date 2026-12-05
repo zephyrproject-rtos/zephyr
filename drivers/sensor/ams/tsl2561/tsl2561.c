@@ -133,6 +133,8 @@ static int tsl2561_reg_write(const struct device *dev, uint8_t reg, uint8_t val)
 
 static int tsl2561_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2561_config *config = dev->config;
 	struct tsl2561_data *data = dev->data;
 	uint8_t bytes[2];
@@ -183,6 +185,8 @@ static int tsl2561_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int tsl2561_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tsl2561_data *data = dev->data;
 	uint32_t channel0;
 	uint32_t channel1;
@@ -316,6 +320,8 @@ static int tsl2561_sensor_setup(const struct device *dev)
 
 static int tsl2561_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tsl2561_config *config = dev->config;
 	int ret;
 

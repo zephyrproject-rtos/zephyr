@@ -22,6 +22,8 @@ LOG_MODULE_REGISTER(AK8975, CONFIG_SENSOR_LOG_LEVEL);
 static int ak8975_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ak8975_data *drv_data = dev->data;
 	const struct ak8975_config *drv_config = dev->config;
 	uint8_t buf[6];
@@ -62,6 +64,8 @@ static int ak8975_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ak8975_data *drv_data = dev->data;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_MAGN_XYZ ||
@@ -116,6 +120,8 @@ static int ak8975_read_adjustment_data(const struct device *dev)
 
 int ak8975_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ak8975_config *drv_config = dev->config;
 	uint8_t id;
 

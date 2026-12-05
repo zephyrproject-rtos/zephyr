@@ -22,6 +22,8 @@ LOG_MODULE_REGISTER(IAQ_CORE, CONFIG_SENSOR_LOG_LEVEL);
 static int iaqcore_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iaq_core_data *drv_data = dev->data;
 	const struct iaq_core_config *config = dev->config;
 	struct iaq_registers buf;
@@ -71,6 +73,8 @@ static int iaqcore_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iaq_core_data *drv_data = dev->data;
 
 	switch (chan) {
@@ -100,6 +104,8 @@ static DEVICE_API(sensor, iaq_core_driver_api) = {
 
 static int iaq_core_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct iaq_core_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

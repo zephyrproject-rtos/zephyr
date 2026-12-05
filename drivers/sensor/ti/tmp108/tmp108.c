@@ -101,6 +101,8 @@ int ti_tmp108_read_temp(const struct device *dev)
 static int tmp108_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp108, ams_as6212, ams_as6221);
+
 	struct tmp108_data *drv_data = dev->data;
 	uint16_t config, converting_mask;
 	int result;
@@ -159,6 +161,8 @@ static int tmp108_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp108, ams_as6212, ams_as6221);
+
 	struct tmp108_data *drv_data = dev->data;
 	int32_t uval;
 
@@ -175,6 +179,8 @@ static int tmp108_attr_get(const struct device *dev,
 			   enum sensor_attribute attr,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp108, ams_as6212, ams_as6221);
+
 	int result;
 	uint16_t tmp_val;
 
@@ -202,6 +208,8 @@ static int tmp108_attr_set(const struct device *dev,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp108, ams_as6212, ams_as6221);
+
 	struct tmp108_data *drv_data = dev->data;
 	const struct tmp108_config *config = dev->config;
 	__maybe_unused uint16_t reg_value;

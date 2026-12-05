@@ -92,6 +92,8 @@ static int si7006_get_temperature(const struct device *dev)
 static int si7006_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_si7006, sensirion_sht21, meas_htu21d);
+
 	int retval;
 
 	retval = si7006_get_humidity(dev);
@@ -111,6 +113,8 @@ static int si7006_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_si7006, sensirion_sht21, meas_htu21d);
+
 	struct si7006_data *si_data = dev->data;
 
 	if (chan == SENSOR_CHAN_AMBIENT_TEMP) {
@@ -186,6 +190,8 @@ static DEVICE_API(sensor, si7006_api) = {
 
 static int si7006_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_si7006, sensirion_sht21, meas_htu21d);
+
 	const struct si7006_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

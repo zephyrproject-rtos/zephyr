@@ -265,6 +265,8 @@ static int ism330dhcx_attr_set(const struct device *dev,
 			       enum sensor_attribute attr,
 			       const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return ism330dhcx_accel_config(dev, chan, attr, val);
@@ -350,6 +352,8 @@ static int ism330dhcx_sample_fetch_shub(const struct device *dev)
 static int ism330dhcx_sample_fetch(const struct device *dev,
 				   enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (chan) {
@@ -628,6 +632,8 @@ static int ism330dhcx_channel_get(const struct device *dev,
 				  enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_X:
 	case SENSOR_CHAN_ACCEL_Y:
@@ -759,6 +765,8 @@ static int ism330dhcx_init_chip(const struct device *dev)
 
 static int ism330dhcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ism330dhcx_config * const config = dev->config;
 
 	config->bus_init(dev);

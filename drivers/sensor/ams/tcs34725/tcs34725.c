@@ -262,6 +262,8 @@ static int tcs34725_calculate_lux_ct(uint16_t r, uint16_t g, uint16_t b, uint16_
 static int tcs34725_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_LIGHT) {
 		return -ENOTSUP;
 	}
@@ -321,6 +323,8 @@ static int tcs34725_wait_valid(const struct device *dev)
 
 static int tcs34725_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tcs34725_config *cfg = dev->config;
 	struct tcs34725_data *data = dev->data;
 	int ret;
@@ -373,6 +377,8 @@ static int tcs34725_sample_fetch(const struct device *dev, enum sensor_channel c
 static int tcs34725_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tcs34725_data *data = dev->data;
 	uint16_t raw;
 
@@ -412,6 +418,8 @@ static int tcs34725_channel_get(const struct device *dev, enum sensor_channel ch
 
 static int tcs34725_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tcs34725_config *cfg = dev->config;
 	uint8_t id;
 	int ret;

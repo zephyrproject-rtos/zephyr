@@ -63,6 +63,8 @@ int opt300x_reg_update(const struct device *dev, uint8_t reg,
 static int opt300x_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_opt3001, ti_opt3004);
+
 	struct opt300x_data *drv_data = dev->data;
 	uint16_t value;
 
@@ -83,6 +85,8 @@ static int opt300x_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_opt3001, ti_opt3004);
+
 	struct opt300x_data *drv_data = dev->data;
 	uint16_t sample = drv_data->sample;
 	int32_t uval;
@@ -154,6 +158,8 @@ static int opt300x_chip_init(const struct device *dev)
 
 int opt300x_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_opt3001, ti_opt3004);
+
 	if (opt300x_chip_init(dev) < 0) {
 		return -EINVAL;
 	}

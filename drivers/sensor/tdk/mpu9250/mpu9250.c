@@ -99,6 +99,8 @@ static int mpu9250_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mpu9250_data *drv_data = dev->data;
 #ifdef CONFIG_MPU9250_MAGN_EN
 	int ret;
@@ -189,6 +191,8 @@ static int mpu9250_channel_get(const struct device *dev,
 static int mpu9250_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mpu9250_data *drv_data = dev->data;
 	const struct mpu9250_config *cfg = dev->config;
 	int16_t buf[MPU9250_READ_BUF_SIZE];
@@ -235,6 +239,8 @@ static const uint16_t mpu9250_gyro_sensitivity_x10[] = {
 
 static int mpu9250_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mpu9250_data *drv_data = dev->data;
 	const struct mpu9250_config *cfg = dev->config;
 	uint8_t id;

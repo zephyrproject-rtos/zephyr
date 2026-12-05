@@ -186,6 +186,8 @@ int icp201xx_trigger_init(const struct device *dev)
 int icp201xx_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icp201xx);
+
 	int rc = 0;
 	struct icp201xx_data *drv_data = dev->data;
 	const struct icp201xx_config *cfg = dev->config;

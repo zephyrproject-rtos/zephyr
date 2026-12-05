@@ -125,6 +125,8 @@ int bmg160_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmg160);
+
 	const struct bmg160_device_config *config = dev->config;
 
 	if (!config->int_gpio.port) {

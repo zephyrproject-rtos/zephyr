@@ -74,6 +74,8 @@ static int eqdc_mcux_check_channel(enum sensor_channel ch)
 static int eqdc_mcux_attr_set(const struct device *dev, enum sensor_channel ch,
 			      enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 
@@ -101,6 +103,8 @@ static int eqdc_mcux_attr_set(const struct device *dev, enum sensor_channel ch,
 static int eqdc_mcux_attr_get(const struct device *dev, enum sensor_channel ch,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 
@@ -124,6 +128,8 @@ static int eqdc_mcux_attr_get(const struct device *dev, enum sensor_channel ch,
 
 static int eqdc_mcux_sample_fetch(const struct device *dev, enum sensor_channel ch)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 
@@ -155,6 +161,8 @@ static int eqdc_mcux_sample_fetch(const struct device *dev, enum sensor_channel 
 static int eqdc_mcux_channel_get(const struct device *dev, enum sensor_channel ch,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 	int32_t counter_value;
@@ -237,6 +245,8 @@ static int eqdc_mcux_trigger_set(const struct device *dev,
 				 const struct sensor_trigger *trig,
 				 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 	uint32_t int_mask = 0;
@@ -275,6 +285,8 @@ static int eqdc_mcux_trigger_set(const struct device *dev,
 
 static void eqdc_mcux_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 	uint32_t flags;
@@ -335,6 +347,8 @@ static int eqdc_mcux_init_pins(const struct device *dev)
 
 static int eqdc_mcux_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eqdc_mcux_config *config = dev->config;
 	struct eqdc_mcux_data *data = dev->data;
 	eqdc_config_t eqdc_config;

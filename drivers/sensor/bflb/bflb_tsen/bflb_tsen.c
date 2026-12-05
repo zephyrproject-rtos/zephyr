@@ -73,6 +73,8 @@ static int32_t tsen_compute_temp_mc(uint32_t delta, uint32_t offset)
 
 static int bflb_tsen_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_tsen_config *cfg = dev->config;
 	struct bflb_tsen_data *data = dev->data;
 	uint16_t sample;
@@ -104,6 +106,8 @@ static int bflb_tsen_sample_fetch(const struct device *dev, enum sensor_channel 
 static int bflb_tsen_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_tsen_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -166,6 +170,8 @@ static uint32_t tsen_read_efuse_trim(void)
 
 static int bflb_tsen_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_tsen_config *cfg = dev->config;
 	struct bflb_tsen_data *data = dev->data;
 	int ret;

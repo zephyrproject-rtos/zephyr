@@ -649,6 +649,8 @@ static bool dps310_measure_tmp(const struct device *dev)
 /* Initialize the sensor and apply the configuration */
 static int dps310_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dps310_data *data = dev->data;
 	const struct dps310_cfg *config = dev->config;
 
@@ -740,6 +742,8 @@ static int dps310_init(const struct device *dev)
 static int dps310_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Fetching sample from DPS310");
 
 	switch (chan) {
@@ -773,6 +777,8 @@ static int dps310_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dps310_data *data = dev->data;
 
 	switch (chan) {

@@ -120,6 +120,8 @@ static int uart_read_bytes(const struct device *dev, uint8_t *data, int len,
 static int pms7003_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pms7003_data *drv_data = dev->data;
 	const struct pms7003_config *cfg = dev->config;
 
@@ -189,6 +191,8 @@ static int pms7003_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pms7003_data *drv_data = dev->data;
 
 	if (chan == SENSOR_CHAN_PM_1_0) {

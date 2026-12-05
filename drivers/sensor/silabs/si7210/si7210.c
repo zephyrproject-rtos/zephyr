@@ -320,6 +320,8 @@ static int si7210_sample_fetch_one(const struct device *dev, uint8_t channel, ui
 
 static int si7210_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct si7210_data *data = dev->data;
 	uint16_t dspsig;
 	int rc;
@@ -360,6 +362,8 @@ static int si7210_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct si7210_data *data = dev->data;
 	int64_t tmp;
 
@@ -442,6 +446,8 @@ static int si7210_pm_action(const struct device *dev,
 
 static int si7210_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct si7210_config *config = dev->config;
 	struct si7210_data *data = dev->data;
 	uint8_t chipid, part_base, part_variant;

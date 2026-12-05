@@ -141,6 +141,8 @@ static int paj7620_set_sampling_rate(const struct device *dev, const struct sens
 
 static int paj7620_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct paj7620_data *data = dev->data;
 	const struct paj7620_config *config = dev->config;
@@ -172,6 +174,8 @@ static int paj7620_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct paj7620_data *data = dev->data;
 
 	switch ((uint32_t)chan) {
@@ -192,6 +196,8 @@ static int paj7620_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	if (chan != SENSOR_CHAN_ALL
@@ -213,6 +219,8 @@ static int paj7620_attr_set(const struct device *dev,
 
 static int paj7620_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	uint16_t hw_id;
 	const struct paj7620_config *config = dev->config;

@@ -30,6 +30,8 @@ int bmc150_magn_trigger_set(const struct device *dev,
 			    const struct sensor_trigger *trig,
 			    sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmc150_magn);
+
 	struct bmc150_magn_data *data = dev->data;
 	const struct bmc150_magn_config * const config =
 					dev->config;

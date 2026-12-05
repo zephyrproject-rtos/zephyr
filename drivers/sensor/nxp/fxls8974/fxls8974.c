@@ -244,6 +244,8 @@ static int fxls8974_attr_set(const struct device *dev,
 				enum sensor_attribute attr,
 				const struct sensor_value *val)
 {
+		DEVICE_DT_INST_ASSUME_ANY(dev);
+
 		if (chan != SENSOR_CHAN_ALL) {
 			return -ENOTSUP;
 		}
@@ -259,6 +261,8 @@ static int fxls8974_attr_set(const struct device *dev,
 
 static int fxls8974_sample_fetch(const struct device *dev, enum sensor_channel ch)
 {
+		DEVICE_DT_INST_ASSUME_ANY(dev);
+
 		const struct fxls8974_config *cfg = dev->config;
 		struct fxls8974_data *data = dev->data;
 		uint8_t buf[FXLS8974_MAX_NUM_BYTES];
@@ -398,6 +402,7 @@ static int fxls8974_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 		switch (chan) {
 		case SENSOR_CHAN_ALL:
@@ -466,6 +471,8 @@ static void fxls8974_print_config(const struct device *dev)
 
 static int fxls8974_init(const struct device *dev)
 {
+		DEVICE_DT_INST_ASSUME_ANY(dev);
+
 		const struct fxls8974_config *cfg = dev->config;
 		struct fxls8974_data *data = dev->data;
 		struct sensor_value odr = {.val1 = 6, .val2 = 250000};

@@ -325,6 +325,8 @@ static int ens210_validate_request(const struct sensor_read_config *cfg)
 
 void ens210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct ens210_data *data = dev->data;
 	int ret;

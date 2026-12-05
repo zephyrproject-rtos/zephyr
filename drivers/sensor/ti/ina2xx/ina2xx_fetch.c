@@ -169,6 +169,8 @@ static int ina2xx_fetch_all(const struct device *dev)
 
 int ina2xx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_ina230, ti_ina232, ti_ina236);
+
 	/* Extended channels */
 	if (chan == (enum sensor_channel)SENSOR_CHAN_INA2XX_ENERGY) {
 		return ina2xx_fetch_energy(dev);

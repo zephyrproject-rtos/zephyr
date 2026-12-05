@@ -379,6 +379,8 @@ static int fcx_mldx5_uart_transceive(const struct device *dev, enum fcx_mldx5_cm
 static int fcx_mldx5_attr_get(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct fcx_mldx5_data *data = dev->data;
 	int rc;
 
@@ -398,6 +400,8 @@ static int fcx_mldx5_attr_get(const struct device *dev, enum sensor_channel chan
 
 static int fcx_mldx5_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_O2 && chan != SENSOR_CHAN_ALL) {
 		return -ENOTSUP;
 	}
@@ -408,6 +412,8 @@ static int fcx_mldx5_sample_fetch(const struct device *dev, enum sensor_channel 
 static int fcx_mldx5_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct fcx_mldx5_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_O2) {
@@ -443,6 +449,8 @@ static int pm_action(const struct device *dev, enum pm_device_action action)
 
 static int fcx_mldx5_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	const struct fcx_mldx5_cfg *cfg = dev->config;
 	struct fcx_mldx5_data *data = dev->data;

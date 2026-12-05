@@ -43,6 +43,8 @@ void generic_emul_func_rc(const struct emul *target, int resume_rc, int suspend_
 
 static int generic_emul_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct generic_emul_data *data = dev->data;
 
 	if (chan > SENSOR_CHAN_ALL) {
@@ -55,6 +57,8 @@ static int generic_emul_sample_fetch(const struct device *dev, enum sensor_chann
 static int generic_emul_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct generic_emul_data *data = dev->data;
 
 	if (chan >= SENSOR_CHAN_ALL) {
@@ -211,6 +215,8 @@ static const struct emul_sensor_driver_api generic_emul_backend_api = {
 
 static int generic_emul_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct generic_emul_cfg *cfg = dev->config;
 
 	if (cfg->init_rc != 0) {

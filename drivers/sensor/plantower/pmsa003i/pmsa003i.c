@@ -100,6 +100,8 @@ static uint16_t *pmsa003i_channel_value(struct pmsa003i_data *drv_data,
 
 static int pmsa003i_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pmsa003i_data *drv_data = dev->data;
 	const struct pmsa003i_config *cfg = dev->config;
 	uint8_t start_reg = PMSA003I_START_REG;
@@ -187,6 +189,8 @@ static int pmsa003i_sample_fetch(const struct device *dev, enum sensor_channel c
 static int pmsa003i_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct pmsa003i_data *drv_data = dev->data;
 	const uint16_t *reading = pmsa003i_channel_value(drv_data, chan);
 

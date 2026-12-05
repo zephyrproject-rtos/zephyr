@@ -113,6 +113,8 @@ static bool tach_ch_is_valid(const struct device *dev, int input_pin)
 
 static int tach_it51xxx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_it51xxx_config *const config = dev->config;
 	const uintptr_t base = config->base;
 	int input_pin = config->input_pin;
@@ -140,6 +142,8 @@ static int tach_it51xxx_sample_fetch(const struct device *dev, enum sensor_chann
 static int tach_it51xxx_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_it51xxx_config *const config = dev->config;
 	int p = config->pulses_per_round;
 	struct tach_it51xxx_data *const data = dev->data;
@@ -171,6 +175,8 @@ static int tach_it51xxx_channel_get(const struct device *dev, enum sensor_channe
 
 static int tach_it51xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_it51xxx_config *const config = dev->config;
 	const uintptr_t base = config->base;
 	int input_pin = config->input_pin;

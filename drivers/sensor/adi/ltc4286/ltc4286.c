@@ -229,6 +229,8 @@ static int ltc4286_fetch_status(const struct device *dev)
 
 static int ltc4286_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ltc4286_data *drv_data = dev->data;
 	int ret;
 
@@ -340,6 +342,8 @@ static void ltc4286_convert_temperature_value(uint16_t sample, struct sensor_val
 static int ltc4286_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ltc4286_dev_config *cfg = dev->config;
 	const struct ltc4286_data *drv_data = dev->data;
 	int64_t data;
@@ -1675,6 +1679,8 @@ static int ltc4286_mfr_pmb_status_attr_set(const struct device *dev, enum sensor
 static int ltc4286_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ltc4286_data *data = dev->data;
 
 	if (!val) {
@@ -1797,6 +1803,8 @@ static int ltc4286_mfr_shutdown_cause_attr_get(const struct device *dev, enum se
 static int ltc4286_attr_get(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (!val) {
 		return -EINVAL;
 	}
@@ -2274,6 +2282,8 @@ static int ltc4286_probe(const struct device *dev)
 
 static int ltc4286_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ltc4286_dev_config *cfg = dev->config;
 	uint8_t device_id[5] = {0}; /* expected: [read_length, "L", "T", "C", \0] */
 	uint8_t read_reg = LTC4286_CMD_MFR_ID;

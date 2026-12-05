@@ -913,6 +913,8 @@ static int max30009_probe(const struct device *dev)
 
 static int max30009_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	ret = max30009_bus_is_ready(dev);
@@ -1124,6 +1126,8 @@ static bool max30009_status1_readers_active(const struct device *dev)
 static int max30009_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max30009_attr_desc *desc = max30009_attr_lookup((uint16_t)attr);
 	uint8_t reg_val;
 	int ret;
@@ -1197,6 +1201,8 @@ static int max30009_attr_set(const struct device *dev, enum sensor_channel chan,
 static int max30009_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max30009_attr_desc *desc = max30009_attr_lookup((uint16_t)attr);
 	uint8_t reg_val;
 	int ret;

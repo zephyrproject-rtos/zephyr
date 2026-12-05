@@ -256,6 +256,8 @@ static int stc31_set_binary_gas(const struct device *dev, uint16_t binary_gas)
 
 static int stc31_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stc31_data *data = dev->data;
 	uint8_t rx[6];
 	int16_t temp_raw;
@@ -302,6 +304,8 @@ static int stc31_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int stc31_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stc31_data *data = dev->data;
 
 	if (!data->has_sample) {
@@ -324,6 +328,8 @@ static int stc31_channel_get(const struct device *dev, enum sensor_channel chan,
 static int stc31_attr_set(const struct device *dev, enum sensor_channel chan,
 			  enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(chan);
 
 	switch ((enum sensor_attribute_stc31)attr) {
@@ -357,6 +363,8 @@ static int stc31_attr_set(const struct device *dev, enum sensor_channel chan,
 static int stc31_attr_get(const struct device *dev, enum sensor_channel chan,
 			  enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stc31_data *data = dev->data;
 
 	ARG_UNUSED(chan);
@@ -466,6 +474,8 @@ static int stc31_read_product_id(const struct device *dev, uint32_t *product)
 
 static int stc31_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stc31_config *cfg = dev->config;
 	struct stc31_data *data = dev->data;
 	uint32_t product;

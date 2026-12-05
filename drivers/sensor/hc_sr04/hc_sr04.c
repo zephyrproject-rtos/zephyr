@@ -122,6 +122,8 @@ static void hcsr04_gpio_callback(const struct device *dev, struct gpio_callback 
 
 static int hcsr04_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hcsr04_config *cfg = dev->config;
 	struct hcsr04_data *data = dev->data;
 	int ret;
@@ -157,6 +159,8 @@ static int hcsr04_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int hcsr04_channel_get(const struct device *dev, enum sensor_channel chan,
 	struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hcsr04_data *data = dev->data;
 	uint32_t distance_mm;
 

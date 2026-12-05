@@ -77,6 +77,8 @@ static int si7055_get_temperature(const struct device *dev)
 static int si7055_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int retval;
 
 	retval = si7055_get_temperature(dev);
@@ -93,6 +95,8 @@ static int si7055_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct si7055_data *si_data = dev->data;
 
 	/* Refer to
@@ -131,6 +135,8 @@ static DEVICE_API(sensor, si7055_api) = {
 
 static int si7055_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct si7055_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

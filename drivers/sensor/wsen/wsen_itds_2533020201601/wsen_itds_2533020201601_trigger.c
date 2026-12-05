@@ -207,6 +207,8 @@ static void itds_2533020201601_events_work_cb(struct k_work *work)
 int itds_2533020201601_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct itds_2533020201601_data *data = dev->data;
 	const struct itds_2533020201601_config *cfg = dev->config;
 
