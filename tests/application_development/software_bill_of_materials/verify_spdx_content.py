@@ -54,6 +54,11 @@ PKG_UNUSED_MODULE_SOURCES = "sbom_unused_module-sources"
 PKG_USED_MODULE_DEPS = "sbom_used_module-deps"
 PKG_UNUSED_MODULE_DEPS = "sbom_unused_module-deps"
 
+# Application identity: the supplier passed to 'west spdx --supplier' by CMakeLists.txt,
+# and the version read from this test application's own VERSION file.
+APP_SUPPLIER = "SBOM Test Application Supplier"
+APP_VERSION = "1.2.3"
+
 FILE_USED_MODULE_C = "./src/answer.c"
 FILE_UNUSED_MODULE_C = "unused.c"
 FILE_REUSE_TOML_C = "./src/no_header.c"
@@ -108,6 +113,13 @@ def file_license_ids(spdx_file):
 def find_package_by_name(doc, name):
     """Find a package in a document by exact name."""
     return next((p for p in doc.packages if p.name == name), None)
+
+
+def get_supplier_name(package):
+    """Return the package supplier as a string, or None if unset."""
+    if package.supplier is None:
+        return None
+    return str(package.supplier)
 
 
 def get_relationships_for_element(doc, spdx_id, rel_type):
@@ -463,6 +475,118 @@ class TestBuildDocument:
         package_names = {pkg.name for pkg in build_doc.packages}
         found = package_names & UTILITY_TARGETS
         assert not found, f"build.spdx: UTILITY targets should be excluded, found {sorted(found)}"
+
+
+class TestNTIAMinimumElements:
+    """Assert the NTIA/CISA minimum SBOM elements are present in every document.
+
+    These mirror the checks in the SPDX project's ntia-conformance-checker so a
+    regression that would make a generated document non-conformant fails here, in a
+    build that already produces the documents, rather than in downstream tooling.
+    """
+
+    @pytest.fixture(params=["app_doc", "zephyr_doc", "build_doc", "modules_doc"])
+    def doc_with_name(self, request):
+        """Parametrized fixture providing each document with its name."""
+        doc = request.getfixturevalue(request.param)
+        name_map = {
+            "app_doc": "app.spdx",
+            "zephyr_doc": "zephyr.spdx",
+            "build_doc": "build.spdx",
+            "modules_doc": "modules-deps.spdx",
+        }
+        return doc, name_map[request.param]
+
+    def test_author_of_sbom_data(self, doc_with_name):
+        """Minimum element: author of the SBOM data."""
+        doc, doc_name = doc_with_name
+        assert doc.creation_info.creators, f"{doc_name}: no SBOM author (Creator) recorded"
+
+    def test_timestamp(self, doc_with_name):
+        """Minimum element: timestamp."""
+        doc, doc_name = doc_with_name
+        assert doc.creation_info.created, f"{doc_name}: no creation timestamp recorded"
+
+    def test_component_names(self, doc_with_name):
+        """Minimum element: component name."""
+        doc, doc_name = doc_with_name
+        unnamed = [p.spdx_id for p in doc.packages if not p.name]
+        assert not unnamed, f"{doc_name}: packages without a name: {unnamed}"
+
+    def test_component_identifiers(self, doc_with_name):
+        """Minimum element: other unique identifiers (the SPDX ID at minimum)."""
+        doc, doc_name = doc_with_name
+        unidentified = [p.name for p in doc.packages if not p.spdx_id]
+        assert not unidentified, f"{doc_name}: packages without an SPDX ID: {unidentified}"
+
+    def test_component_versions(self, doc_with_name):
+        """Minimum element: version of the component."""
+        doc, doc_name = doc_with_name
+        unversioned = [p.name for p in doc.packages if not p.version]
+        assert not unversioned, f"{doc_name}: packages without a version: {unversioned}"
+
+    def test_component_suppliers(self, doc_with_name):
+        """Minimum element: supplier name.
+
+        A supplier of NOASSERTION counts as missing: the element has to name an entity.
+        """
+        doc, doc_name = doc_with_name
+        unsupplied = [
+            p.name for p in doc.packages if get_supplier_name(p) in (None, "NOASSERTION", "")
+        ]
+        assert not unsupplied, f"{doc_name}: packages without a supplier: {unsupplied}"
+
+    def test_dependency_relationships(self, doc_with_name):
+        """Minimum element: dependency relationships.
+
+        The document has to describe at least one of the packages it defines, which is
+        what an SBOM consumer follows to find the subject of the document.
+        """
+        doc, doc_name = doc_with_name
+        package_ids = {p.spdx_id for p in doc.packages}
+        describes = [
+            r
+            for r in doc.relationships
+            if r.relationship_type == RelationshipType.DESCRIBES
+            and r.related_spdx_element_id in package_ids
+        ]
+        assert describes, f"{doc_name}: no DESCRIBES relationship pointing at a package"
+
+
+class TestApplicationIdentity:
+    """Tests for the application's own supplier and version.
+
+    These are the two minimum elements 'west spdx' cannot derive from the west manifest:
+    the version comes from the application's VERSION file and the supplier from
+    ``--supplier``. The build packages inherit both, since the build produced them.
+    """
+
+    def test_app_sources_supplier(self, app_doc):
+        """--supplier reaches the application package."""
+        pkg = find_package_by_name(app_doc, "app-sources")
+        assert pkg is not None, "app.spdx: app-sources package not found"
+        assert get_supplier_name(pkg) == f"Organization: {APP_SUPPLIER}", (
+            f"app.spdx: app-sources supplier is '{get_supplier_name(pkg)}'"
+        )
+
+    def test_app_sources_version(self, app_doc):
+        """The application's VERSION file supplies its package version."""
+        pkg = find_package_by_name(app_doc, "app-sources")
+        assert pkg is not None, "app.spdx: app-sources package not found"
+        assert pkg.version == APP_VERSION, (
+            f"app.spdx: app-sources version is '{pkg.version}', expected '{APP_VERSION}'"
+        )
+
+    def test_build_packages_inherit_app_identity(self, build_doc):
+        """Build outputs carry the same supplier and version as the application."""
+        assert build_doc.packages, "build.spdx: no packages"
+        for pkg in build_doc.packages:
+            assert get_supplier_name(pkg) == f"Organization: {APP_SUPPLIER}", (
+                f"build.spdx: {pkg.name} supplier is '{get_supplier_name(pkg)}'"
+            )
+            assert pkg.version == APP_VERSION, (
+                f"build.spdx: {pkg.name} version is '{pkg.version}', expected '{APP_VERSION}'"
+            )
 
 
 class TestPackageComments:
