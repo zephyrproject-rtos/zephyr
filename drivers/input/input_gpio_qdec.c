@@ -33,6 +33,7 @@ struct gpio_qdec_config {
 	uint32_t idle_timeout_ms;
 	uint16_t axis;
 	uint8_t steps_per_period;
+	uint8_t detent_state;
 	bool invert_direction;
 };
 
@@ -156,6 +157,21 @@ static uint8_t gpio_qdec_get_step(const struct device *dev)
 	return step;
 }
 
+static bool gpio_qdec_at_detent(const struct gpio_qdec_config *cfg, uint8_t step)
+{
+	if (step == cfg->detent_state) {
+		return true;
+	}
+
+	/* Half-period encoders also rest at the complementary state. */
+	if (cfg->steps_per_period == 2U &&
+	    step == (cfg->detent_state ^ BIT_MASK(GPIO_QDEC_GPIO_NUM))) {
+		return true;
+	}
+
+	return false;
+}
+
 static void gpio_qdec_sample_timer_timeout(struct k_timer *timer)
 {
 	const struct device *dev = k_timer_user_data_get(timer);
@@ -203,6 +219,10 @@ static void gpio_qdec_sample_timer_timeout(struct k_timer *timer)
 
 	key = irq_lock();
 	data->acc += delta;
+	if (cfg->detent_state != UINT8_MAX && gpio_qdec_at_detent(cfg, step)) {
+		/* Leave whole periods for the event worker to report. */
+		data->acc -= data->acc % cfg->steps_per_period;
+	}
 	irq_unlock(key);
 
 	if (abs(data->acc) >= cfg->steps_per_period) {
@@ -416,6 +436,11 @@ static int gpio_qdec_pm_action(const struct device *dev,
 #endif
 
 #define QDEC_GPIO_INIT(n)							\
+	BUILD_ASSERT(!DT_INST_NODE_HAS_PROP(n, detent_state) ||			\
+			     DT_INST_PROP(n, steps_per_period) == 2 ||		\
+			     DT_INST_PROP(n, steps_per_period) == 4,		\
+		     "detent-state requires steps-per-period = 2 or 4");	\
+										\
 	BUILD_ASSERT(!(DT_INST_NODE_HAS_PROP(n, led_gpios) &&			\
 		       DT_INST_NODE_HAS_PROP(n, idle_poll_time_us)) ||		\
 		     DT_INST_NODE_HAS_PROP(n, led_pre_us),			\
@@ -442,6 +467,7 @@ static int gpio_qdec_pm_action(const struct device *dev,
 		.sample_time_us = DT_INST_PROP(n, sample_time_us),		\
 		.idle_poll_time_us = DT_INST_PROP_OR(n, idle_poll_time_us, 0),	\
 		.idle_timeout_ms = DT_INST_PROP(n, idle_timeout_ms),		\
+		.detent_state = DT_INST_PROP_OR(n, detent_state, UINT8_MAX),	\
 		.steps_per_period = DT_INST_PROP(n, steps_per_period),		\
 		.axis = DT_INST_PROP(n, zephyr_axis),				\
 		.invert_direction = DT_INST_PROP(n, invert_direction),		\

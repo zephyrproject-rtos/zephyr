@@ -42,6 +42,19 @@ properties:
     description: |
       How many steps to count before reporting an input event.
 
+  detent-state:
+    type: int
+    enum: [0, 1, 2, 3]
+    description: |
+      A resting A/B state of the mechanical encoder. Bit 0 is the logical
+      level of the first GPIO and bit 1 is the logical level of the second.
+      Use this property with steps-per-period = 2 or 4, matching the number
+      of transitions per mechanical detent. With 2, the other resting state
+      has both bits inverted. With 4, every detent has the specified
+      state. At each observed resting state, any partial period is discarded.
+      This aligns counting after startup, resume, or a missed transition.
+      When omitted, counting starts at the initial GPIO state.
+
   zephyr,axis:
     type: int
     required: true
