@@ -731,6 +731,21 @@ static inline void net_ipv6_set_ecn(uint8_t *tc, uint8_t ecn)
 }
 
 /**
+ * @brief Get the valid lifetime that the Valid Lifetime of a Prefix Information
+ *        option sets on an address configured by stateless address
+ *        autoconfiguration, see RFC 4862 ch 5.5.3 e).
+ *
+ * @param ifaddr Address that the advertised prefix matches.
+ * @param valid_lifetime Advertised Valid Lifetime (in seconds).
+ * @param new_lifetime Valid lifetime to set on the address (in seconds).
+ *
+ * @retval true Valid lifetime of the address is to be set to @p new_lifetime
+ * @retval false Advertised Valid Lifetime is ignored
+ */
+bool net_ipv6_slaac_valid_lifetime(const struct net_if_addr *ifaddr, uint32_t valid_lifetime,
+				   uint32_t *new_lifetime);
+
+/**
  * @brief Start IPv6 privacy extension procedure.
  *
  * @param iface Interface to use.
