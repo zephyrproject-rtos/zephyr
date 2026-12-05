@@ -11,9 +11,8 @@
  *
  * Defines SBI extension IDs, function IDs, and error codes used by
  * S-mode code to request M-mode firmware services via the @c ecall
- * instruction.  The subset defined here covers only the extensions
- * used by Zephyr's in-tree minimal SBI runtime
- * (@c arch/riscv/core/sbi.S).
+ * instruction. The same calls can be used with Zephyr's minimal SBI
+ * runtime or external firmware that provides the requested extension.
  *
  * References: RISC-V SBI Specification v2.0
  * (https://github.com/riscv-non-isa/riscv-sbi-doc)
@@ -24,74 +23,79 @@
 
 #ifndef _ASMLANGUAGE
 #include <errno.h>
+#include <stdint.h>
+#include <zephyr/sys/util_macro.h>
 #endif /* _ASMLANGUAGE */
 
-/** @brief SBI extension ID for the Timer extension (TIME) */
-#define SBI_EXT_TIME			0x54494D45
+/* SBI extension IDs (EIDs) */
+#define SBI_EXT_BASE 0x10       /**< Base */
+#define SBI_EXT_TIME 0x54494D45 /**< Timer */
+#define SBI_EXT_IPI  0x735049   /**< Inter-processor interrupt */
+#define SBI_EXT_HSM  0x48534D   /**< Hart state management */
+#define SBI_EXT_SRST 0x53525354 /**< System reset */
 
-/** @brief SBI_EXT_TIME function ID: set the next timer deadline */
-#define SBI_FUNC_SET_TIMER		0
+/* Function IDs for the Base extension */
+#define SBI_EXT_BASE_GET_SPEC_VERSION 0
+#define SBI_EXT_BASE_GET_IMP_ID       1
+#define SBI_EXT_BASE_GET_IMP_VERSION  2
+#define SBI_EXT_BASE_PROBE_EXT        3
+#define SBI_EXT_BASE_GET_MVENDORID    4
+#define SBI_EXT_BASE_GET_MARCHID      5
+#define SBI_EXT_BASE_GET_MIMPID       6
 
-/** @brief SBI extension ID for the System Reset extension (SRST) */
-#define SBI_EXT_SRST			0x53525354
+/* Function IDs for the Timer extension */
+#define SBI_EXT_TIME_SET_TIMER 0 /**< Set the next timer deadline */
 
-/** @brief SBI_EXT_SRST function ID: reset or power off the system */
-#define SBI_FUNC_SYSTEM_RESET		0
+/* Function IDs for the IPI extension */
+#define SBI_EXT_IPI_SEND_IPI 0 /**< Send an IPI to a set of harts */
+
+/* Function IDs for the Hart State Management extension */
+#define SBI_EXT_HSM_HART_START 0 /**< Start a stopped hart */
+#define SBI_EXT_HSM_HART_STOP  1 /**< Stop the calling hart */
+
+/* Function IDs for the System Reset extension */
+#define SBI_EXT_SRST_RESET 0 /**< Reset or power off the system */
 
 /** @brief SBI_EXT_SRST reset type: clean shutdown (power off) */
-#define SBI_SRST_RESET_TYPE_SHUTDOWN	0
+#define SBI_SRST_RESET_TYPE_SHUTDOWN    0
 /** @brief SBI_EXT_SRST reset type: cold reboot */
-#define SBI_SRST_RESET_TYPE_COLD_REBOOT	1
+#define SBI_SRST_RESET_TYPE_COLD_REBOOT 1
 /** @brief SBI_EXT_SRST reset type: warm reboot */
-#define SBI_SRST_RESET_TYPE_WARM_REBOOT	2
+#define SBI_SRST_RESET_TYPE_WARM_REBOOT 2
 
 /** @brief SBI_EXT_SRST reset reason: no specific reason */
-#define SBI_SRST_RESET_REASON_NONE	0
-
-/** @brief SBI extension ID for the Hart State Management extension (HSM) */
-#define SBI_EXT_HSM 0x48534D
-
-/** @brief SBI_EXT_HSM function ID: start a stopped hart */
-#define SBI_FUNC_HART_START 0
-/** @brief SBI_EXT_HSM function ID: stop the calling hart */
-#define SBI_FUNC_HART_STOP  1
-
-/** @brief SBI extension ID for the IPI extension (sPI) */
-#define SBI_EXT_IPI 0x735049
-
-/** @brief SBI_EXT_IPI function ID: send an IPI to a set of harts */
-#define SBI_FUNC_SEND_IPI 0
+#define SBI_SRST_RESET_REASON_NONE 0
 
 /** @brief SBI return code: call completed successfully */
-#define SBI_SUCCESS			0
+#define SBI_SUCCESS               0
 /** @brief SBI return code: the call failed for an unspecified reason */
-#define SBI_ERR_FAILED                  -1
+#define SBI_ERR_FAILED            -1
 /** @brief SBI return code: requested extension/function is not available */
-#define SBI_ERR_NOT_SUPPORTED           -2
+#define SBI_ERR_NOT_SUPPORTED     -2
 /** @brief SBI return code: one or more arguments were invalid */
-#define SBI_ERR_INVALID_PARAM           -3
+#define SBI_ERR_INVALID_PARAM     -3
 /** @brief SBI return code: the caller is not permitted to perform the operation */
-#define SBI_ERR_DENIED                  -4
+#define SBI_ERR_DENIED            -4
 /** @brief SBI return code: an address argument was invalid or inaccessible */
-#define SBI_ERR_INVALID_ADDRESS         -5
+#define SBI_ERR_INVALID_ADDRESS   -5
 /** @brief SBI return code: the resource is already available */
-#define SBI_ERR_ALREADY_AVAILABLE       -6
+#define SBI_ERR_ALREADY_AVAILABLE -6
 /** @brief SBI return code: the target has already been started */
-#define SBI_ERR_ALREADY_STARTED         -7
+#define SBI_ERR_ALREADY_STARTED   -7
 /** @brief SBI return code: the target has already been stopped */
-#define SBI_ERR_ALREADY_STOPPED         -8
+#define SBI_ERR_ALREADY_STOPPED   -8
 /** @brief SBI return code: no shared memory region has been set up */
-#define SBI_ERR_NO_SHMEM                -9
+#define SBI_ERR_NO_SHMEM          -9
 /** @brief SBI return code: the operation is not valid in the current state */
-#define SBI_ERR_INVALID_STATE           -10
+#define SBI_ERR_INVALID_STATE     -10
 /** @brief SBI return code: the supplied range is malformed or out of bounds */
-#define SBI_ERR_BAD_RANGE               -11
+#define SBI_ERR_BAD_RANGE         -11
 /** @brief SBI return code: the operation did not complete in time */
-#define SBI_ERR_TIMEOUT                 -12
+#define SBI_ERR_TIMEOUT           -12
 /** @brief SBI return code: an I/O error occurred during the operation */
-#define SBI_ERR_IO                      -13
+#define SBI_ERR_IO                -13
 /** @brief SBI return code: denied because the resource is locked */
-#define SBI_ERR_DENIED_LOCKED           -14
+#define SBI_ERR_DENIED_LOCKED     -14
 
 #ifndef _ASMLANGUAGE
 /**
@@ -168,6 +172,82 @@ static inline struct sbiret sbi_ecall(unsigned long arg0, unsigned long arg1, un
 	ret.value = a1;
 
 	return ret;
+}
+
+/** Return the SBI specification version in the value field. */
+static inline struct sbiret sbi_get_spec_version(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_BASE_GET_SPEC_VERSION, SBI_EXT_BASE);
+}
+
+/** Return the SBI provider's implementation ID. */
+static inline struct sbiret sbi_get_impl_id(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_BASE_GET_IMP_ID, SBI_EXT_BASE);
+}
+
+/** Return the SBI provider's implementation-specific version. */
+static inline struct sbiret sbi_get_impl_version(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_BASE_GET_IMP_VERSION, SBI_EXT_BASE);
+}
+
+/** On success, a nonzero value indicates that the extension is available. */
+static inline struct sbiret sbi_probe_extension(unsigned long eid)
+{
+	return sbi_ecall(eid, 0, 0, 0, 0, 0, SBI_EXT_BASE_PROBE_EXT, SBI_EXT_BASE);
+}
+
+/** Return the machine vendor ID visible to the supervisor. */
+static inline struct sbiret sbi_get_mvendorid(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_BASE_GET_MVENDORID, SBI_EXT_BASE);
+}
+
+/** Return the machine architecture ID visible to the supervisor. */
+static inline struct sbiret sbi_get_marchid(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_BASE_GET_MARCHID, SBI_EXT_BASE);
+}
+
+/** Return the machine implementation ID visible to the supervisor. */
+static inline struct sbiret sbi_get_mimpid(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_BASE_GET_MIMPID, SBI_EXT_BASE);
+}
+
+/** Program the absolute 64-bit timer deadline, split across a0/a1 on RV32. */
+static inline struct sbiret sbi_set_timer(uint64_t deadline)
+{
+	unsigned long hi = IS_ENABLED(CONFIG_64BIT) ? 0UL : (unsigned long)(deadline >> 32);
+
+	return sbi_ecall((unsigned long)deadline, hi, 0, 0, 0, 0, SBI_EXT_TIME_SET_TIMER,
+			 SBI_EXT_TIME);
+}
+
+/** Request a system reset or shutdown. */
+static inline struct sbiret sbi_system_reset(uint32_t type, uint32_t reason)
+{
+	return sbi_ecall(type, reason, 0, 0, 0, 0, SBI_EXT_SRST_RESET, SBI_EXT_SRST);
+}
+
+/** Send a supervisor software interrupt to the selected harts. */
+static inline struct sbiret sbi_send_ipi(unsigned long hart_mask, unsigned long hart_mask_base)
+{
+	return sbi_ecall(hart_mask, hart_mask_base, 0, 0, 0, 0, SBI_EXT_IPI_SEND_IPI, SBI_EXT_IPI);
+}
+
+/** Start a hart at a physical address, passing opaque in a1 on entry. */
+static inline struct sbiret sbi_hart_start(unsigned long hartid, unsigned long start_addr,
+					   unsigned long opaque)
+{
+	return sbi_ecall(hartid, start_addr, opaque, 0, 0, 0, SBI_EXT_HSM_HART_START, SBI_EXT_HSM);
+}
+
+/** Stop the calling hart. A successful call does not return. */
+static inline struct sbiret sbi_hart_stop(void)
+{
+	return sbi_ecall(0, 0, 0, 0, 0, 0, SBI_EXT_HSM_HART_STOP, SBI_EXT_HSM);
 }
 #endif /* _ASMLANGUAGE */
 
