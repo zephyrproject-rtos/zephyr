@@ -2736,10 +2736,14 @@ static int unicast_group_add_stream_pair(struct bt_bap_unicast_group *group,
 
 	if (param->rx_param != NULL) {
 		unicast_group_add_stream(group, param->rx_param, iso, BT_AUDIO_DIR_SOURCE);
+	} else {
+		iso->chan.qos->rx = NULL;
 	}
 
 	if (param->tx_param != NULL) {
 		unicast_group_add_stream(group, param->tx_param, iso, BT_AUDIO_DIR_SINK);
+	} else {
+		iso->chan.qos->tx = NULL;
 	}
 
 	bt_bap_iso_unref(iso);
@@ -2915,9 +2919,23 @@ static bool valid_unicast_group_stream_param(const struct bt_bap_unicast_group *
 
 	/* If unicast_group is non-NULL then we are doing a reconfigure */
 	if (unicast_group != NULL) {
+		struct bt_bap_iso *bap_iso;
+
 		if (param->stream->group != unicast_group) {
 			LOG_DBG("stream %p not part of group %p (%p)", param->stream, unicast_group,
 				param->stream->group);
+			return false;
+		}
+
+		if (param->stream->iso == NULL) {
+			LOG_DBG("stream %p not bound with an ISO chan", param->stream);
+			return false;
+		}
+
+		bap_iso = CONTAINER_OF(param->stream->iso, struct bt_bap_iso, chan);
+		if (bt_bap_iso_get_stream(bap_iso, dir) != param->stream) {
+			LOG_DBG("stream %p not bound in direction %s", param->stream,
+				bt_audio_dir_to_str(dir));
 			return false;
 		}
 	} else {
@@ -3179,8 +3197,12 @@ int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 			CONTAINER_OF(tmp_stream->iso, struct bt_bap_iso, chan);
 		const struct bt_iso_chan_qos *qos = bap_iso->chan.qos;
 
-		memcpy(&rx_io_qos_backup[idx], qos->rx, sizeof(rx_io_qos_backup[idx]));
-		memcpy(&tx_io_qos_backup[idx], qos->tx, sizeof(tx_io_qos_backup[idx]));
+		if (qos->rx != NULL) {
+			memcpy(&rx_io_qos_backup[idx], qos->rx, sizeof(rx_io_qos_backup[idx]));
+		}
+		if (qos->tx != NULL) {
+			memcpy(&tx_io_qos_backup[idx], qos->tx, sizeof(tx_io_qos_backup[idx]));
+		}
 		IF_ENABLED(
 			CONFIG_BT_ISO_TEST_PARAMS,
 			(num_subevents_backup[idx] = qos->num_subevents));
@@ -3231,8 +3253,14 @@ int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 				CONTAINER_OF(tmp_stream->iso, struct bt_bap_iso, chan);
 			struct bt_iso_chan_qos *qos = bap_iso->chan.qos;
 
-			memcpy(qos->rx, &rx_io_qos_backup[idx], sizeof(rx_io_qos_backup[idx]));
-			memcpy(qos->tx, &tx_io_qos_backup[idx], sizeof(tx_io_qos_backup[idx]));
+			if (qos->rx != NULL) {
+				memcpy(qos->rx, &rx_io_qos_backup[idx],
+				       sizeof(rx_io_qos_backup[idx]));
+			}
+			if (qos->tx != NULL) {
+				memcpy(qos->tx, &tx_io_qos_backup[idx],
+				       sizeof(tx_io_qos_backup[idx]));
+			}
 			IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS,
 				   (qos->num_subevents =
 					    num_subevents_backup[idx]));
