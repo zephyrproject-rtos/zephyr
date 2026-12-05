@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 #include <zephyr/sys/crc.h>
+#include <zephyr/sys/byteorder.h>
 #include <dns_pack.h>
 #include <dns_internal.h>
 
@@ -1723,6 +1724,70 @@ ZTEST(dns_packet, test_dns_answer_label_limits)
 	dns_msg.msg_size = make_answer_with_label(buf, sizeof(buf), 64);
 	ret = dns_unpack_answer(&dns_msg, 0, &ttl, &type);
 	zexpect_equal(ret, -EINVAL, "64 octet owner label accepted (%d)", ret);
+}
+
+/* Response header + question "threadv4.home.arpa", no answer record.
+ * QTYPE and QCLASS are patched by the test below.
+ */
+static uint8_t resp_question_only[] = {
+	/* DNS msg header (12 bytes): QR RD RA NXDOMAIN, QDCOUNT 1 */
+	0x12, 0x34, 0x81, 0x83, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* QNAME */
+	0x08, 't', 'h', 'r', 'e', 'a', 'd', 'v', '4',
+	0x04, 'h', 'o', 'm', 'e',
+	0x04, 'a', 'r', 'p', 'a', 0x00,
+	/* QTYPE */
+	0x00, 0x01,
+	/* QCLASS */
+	0x00, 0x01,
+};
+
+#define RESP_QTYPE_OFFSET (sizeof(resp_question_only) - 4)
+
+static int unpack_response_query_with(uint16_t qtype, uint16_t qclass, size_t len,
+				      struct dns_msg_t *dns_msg)
+{
+	sys_put_be16(qtype, &resp_question_only[RESP_QTYPE_OFFSET]);
+	sys_put_be16(qclass, &resp_question_only[RESP_QTYPE_OFFSET + 2]);
+
+	memset(dns_msg, 0, sizeof(*dns_msg));
+	dns_msg->msg = resp_question_only;
+	dns_msg->msg_size = len;
+
+	return dns_unpack_response_query(dns_msg);
+}
+
+ZTEST(dns_packet, test_dns_unpack_response_query_any_type)
+{
+	static const uint16_t qtypes[] = {
+		DNS_RR_TYPE_A, DNS_RR_TYPE_AAAA, DNS_RR_TYPE_PTR, DNS_RR_TYPE_SRV,
+		DNS_RR_TYPE_TXT, DNS_RR_TYPE_ANY, 5 /* CNAME */, 15 /* MX */,
+	};
+	struct dns_msg_t dns_msg;
+	int ret;
+
+	/* The question of a response is accepted whatever its record type, so
+	 * that the answer to any query can be relayed (e.g. by a DNS forwarder).
+	 * A response without any answer record (here NXDOMAIN) is accepted too.
+	 */
+	ARRAY_FOR_EACH(qtypes, i) {
+		ret = unpack_response_query_with(qtypes[i], DNS_CLASS_IN,
+						 sizeof(resp_question_only), &dns_msg);
+		zassert_equal(ret, 0, "QTYPE %u rejected (%d)", qtypes[i], ret);
+		zassert_equal(dns_msg.answer_offset, sizeof(resp_question_only),
+			      "Wrong answer offset %u for QTYPE %u",
+			      dns_msg.answer_offset, qtypes[i]);
+	}
+
+	/* Only the Internet class is supported */
+	ret = unpack_response_query_with(DNS_RR_TYPE_ANY, 3 /* CHAOS */,
+					 sizeof(resp_question_only), &dns_msg);
+	zassert_equal(ret, -EINVAL, "Non IN class accepted (%d)", ret);
+
+	/* Truncated QTYPE / QCLASS */
+	ret = unpack_response_query_with(DNS_RR_TYPE_ANY, DNS_CLASS_IN,
+					 sizeof(resp_question_only) - 1, &dns_msg);
+	zassert_equal(ret, -ENOMEM, "Truncated question accepted (%d)", ret);
 }
 
 ZTEST_SUITE(dns_packet, NULL, NULL, NULL, NULL, NULL);
