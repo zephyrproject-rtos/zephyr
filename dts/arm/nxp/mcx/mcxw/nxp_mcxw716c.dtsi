@@ -35,6 +35,40 @@
 
 #include "nxp_mcxw7x_common.dtsi"
 
+/ {
+	cpus {
+		power-states {
+			powerdown: powerdown {
+				compatible = "zephyr,power-state";
+				power-state-name = "suspend-to-ram";
+				substate-id = <0>;
+				min-residency-us = <1000000>;
+				exit-latency-us = <235>;
+				status = "disabled";
+			};
+		};
+	};
+
+	main_domain: main-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+		onoff-power-states = <&powerdown>;
+	};
+
+	reserved-memory {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* RM 14.3.2 and 15.2: ROM uses the first 16 KiB of STCM. */
+		s2ram_reserved: memory@30000000 {
+			reg = <0x30000000 DT_SIZE_K(16)>,
+			      <0x20000000 DT_SIZE_K(16)>;
+			reg-names = "secure", "nonsecure";
+		};
+	};
+};
+
 &fast_peripheral1 {
 	smu2: smu2@1c0000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
@@ -118,10 +152,12 @@
 
 &portb {
 	reg = <0x43000 0xdc>;
+	power-domains = <&main_domain>;
 };
 
 &portc {
 	reg = <0x44000 0xdc>;
+	power-domains = <&main_domain>;
 };
 
 &portd {
@@ -130,6 +166,10 @@
 
 &rtc {
 	reg = <0x4002c000 0x50>;
+};
+
+&lpuart1 {
+	power-domains = <&main_domain>;
 };
 
 &wdog0 {
