@@ -1,0 +1,59 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/* Remove J83 shunt and connect PIO2_0 (J83-2) ---> PIO1_1 (J93-9). */
+
+/ {
+	pwm_loopback_0 {
+		compatible = "test-pwm-loopback";
+		pwms = <&tpm0 0 0 PWM_POLARITY_NORMAL>, /* PIO2_0, out */
+		       <&tpm4 1 0 PWM_POLARITY_NORMAL>; /* PIO1_1, in */
+	};
+};
+
+&pinctrl {
+	pinmux_tpm4: pinmux_tpm4 {
+		group0 {
+			pinmux = <&wake__iomuxc_pio1_1_wake_qtpm0_ch1>;
+			input-enable;
+		};
+	};
+
+	pinmux_tpm0: pinmux_tpm0 {
+		group0 {
+			pinmux = <&main__iomuxc_pio2_0_hsp_qtpm0_ch0>;
+		};
+	};
+};
+
+/* Use FRO sources for both output and capture timing. */
+&main_qtpm0_rootclk {
+	clock-mux = <IMX_CCM_MUX_QTPM0_FRO192M>;
+};
+
+&wake_ccm {
+	clock-root@d0 {
+		compatible = "nxp,imx-ccm-rev3-root";
+		reg = <0xd0 0x10>;
+		clock-mux = <IMX_CCM_MUX_QTPM0_PERI7>;
+		clock-div = <1>;
+		nxp,root-id = <IMX_CCM_ROOT_WAKE_QTPM0_FCLK>;
+	};
+};
+
+&tpm4 {
+	pinctrl-0 = <&pinmux_tpm4>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&tpm0 {
+	pinctrl-0 = <&pinmux_tpm0>;
+	pinctrl-names = "default";
+	status = "okay";
+};

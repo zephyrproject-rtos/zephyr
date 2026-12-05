@@ -27,20 +27,28 @@
 
 LOG_MODULE_REGISTER(pwm_mcux_tpm, CONFIG_PWM_LOG_LEVEL);
 
-#ifdef CONFIG_PWM_CAPTURE
-#if !defined(FSL_FEATURE_TPM_HAS_COMBINE) || (FSL_FEATURE_TPM_HAS_COMBINE == 0)
-#error "TPM combine mode not available, PWM capture feature is unsupported."
-#endif
+#if defined(FSL_FEATURE_TPM_HAS_COMBINE) && FSL_FEATURE_TPM_HAS_COMBINE
+#define TPM_HAS_COMBINE 1
+#else
+#define TPM_HAS_COMBINE 0
 #endif
 
 #define TPM_MAX_CHANNELS TPM_CnSC_COUNT
 #define TPM_COMBINE_SHIFT (8U)
 
-/* PWM capture operates on channel pairs */
-#define TPM_MAX_CAPTURE_PAIRS (TPM_MAX_CHANNELS / 2U)
 #define TPM_PAIR_FIRST_CH(pair) (pair * 2U)
 #define TPM_PAIR_SECOND_CH(pair) (TPM_PAIR_FIRST_CH(pair) + 1)
 #define TPM_WHICH_PAIR(ch) (ch / 2U)
+
+#if TPM_HAS_COMBINE
+#define TPM_CAPTURE_COUNT (TPM_MAX_CHANNELS / 2U)
+#define TPM_CAPTURE_INDEX(ch) TPM_WHICH_PAIR(ch)
+#define TPM_CAPTURE_CHANNEL_STEP 2U
+#else
+#define TPM_CAPTURE_COUNT TPM_MAX_CHANNELS
+#define TPM_CAPTURE_INDEX(ch) (ch)
+#define TPM_CAPTURE_CHANNEL_STEP 1U
+#endif
 
 #define DEV_CFG(_dev) ((const struct mcux_tpm_config *)(_dev)->config)
 #define DEV_DATA(_dev) ((struct mcux_tpm_data *)(_dev)->data)
@@ -62,7 +70,8 @@ struct mcux_tpm_config {
 
 #ifdef CONFIG_PWM_CAPTURE
 struct mcux_tpm_capture_data {
-	tpm_dual_edge_capture_param_t param;
+	tpm_input_capture_edge_t first_edge;
+	tpm_input_capture_edge_t second_edge;
 	pwm_capture_callback_handler_t callback;
 	void *user_data;
 	uint32_t first_edge_overflows;
@@ -83,7 +92,7 @@ struct mcux_tpm_data {
 	tpm_chnl_pwm_signal_param_t channel[TPM_MAX_CHANNELS];
 #ifdef CONFIG_PWM_CAPTURE
 	uint32_t overflows;
-	struct mcux_tpm_capture_data capture[TPM_MAX_CAPTURE_PAIRS];
+	struct mcux_tpm_capture_data capture[TPM_CAPTURE_COUNT];
 #endif /* CONFIG_PWM_CAPTURE */
 };
 
@@ -95,7 +104,7 @@ static int mcux_tpm_set_cycles(const struct device *dev, uint32_t channel,
 	struct mcux_tpm_data *data = dev->data;
 	TPM_Type *base = TPM_TYPE_BASE(dev, base);
 #ifdef CONFIG_PWM_CAPTURE
-	uint32_t pair = TPM_WHICH_PAIR(channel);
+	uint32_t index = TPM_CAPTURE_INDEX(channel);
 #endif /* CONFIG_PWM_CAPTURE */
 
 	if (channel >= config->channel_count) {
@@ -113,9 +122,12 @@ static int mcux_tpm_set_cycles(const struct device *dev, uint32_t channel,
 	}
 
 #ifdef CONFIG_PWM_CAPTURE
-	if (data->capture[pair].capture_active) {
-		LOG_ERR("Capture already active on channel pair %d", pair);
-		return -EBUSY;
+	/* Single-channel captures share CNT and MOD with every PWM output. */
+	for (uint32_t i = 0U; i < ARRAY_SIZE(data->capture); i++) {
+		if (data->capture[i].capture_active && (TPM_HAS_COMBINE == 0 || i == index)) {
+			LOG_ERR("PWM output conflicts with active capture");
+			return -EBUSY;
+		}
 	}
 #endif /* CONFIG_PWM_CAPTURE */
 
@@ -204,26 +216,27 @@ static int mcux_tpm_configure_capture(const struct device *dev,
 {
 	const struct mcux_tpm_config *config = dev->config;
 	struct mcux_tpm_data *data = dev->data;
-	tpm_dual_edge_capture_param_t *param;
-	uint32_t pair = TPM_WHICH_PAIR(channel);
+	struct mcux_tpm_capture_data *capture;
+	uint32_t index = TPM_CAPTURE_INDEX(channel);
 
 	if (config->mode != kTPM_EdgeAlignedPwm) {
 		LOG_ERR("PWM capture only supported in edge aligned mode");
 		return -ENOTSUP;
 	}
 
-	if ((channel & 0x1U) == 0x1U) {
+	if (TPM_HAS_COMBINE != 0 && (channel & 0x1U) == 0x1U) {
 		LOG_ERR("PWM capture only supported on even channels");
 		return -ENOTSUP;
 	}
 
-	if (pair >= ARRAY_SIZE(data->capture)) {
-		LOG_ERR("Invalid channel pair %d", pair);
+	if (channel >= config->channel_count) {
+		LOG_ERR("Invalid capture channel %u", channel);
 		return -EINVAL;
 	}
 
-	if (data->capture[pair].capture_active) {
-		LOG_ERR("Capture already active on channel pair %d", pair);
+	capture = &data->capture[index];
+	if (capture->capture_active) {
+		LOG_ERR("Capture already active on channel %u", channel);
 		return -EBUSY;
 	}
 
@@ -237,35 +250,41 @@ static int mcux_tpm_configure_capture(const struct device *dev,
 		return -ENOTSUP;
 	}
 
-	data->capture[pair].callback = cb;
-	data->capture[pair].user_data = user_data;
-	param = &data->capture[pair].param;
+#if !TPM_HAS_COMBINE
+	if (CONFIG_PWM_CAPTURE_MCUX_TPM_FILTER_VALUE != 0) {
+		LOG_ERR("Capture filter requires TPM combine mode");
+		return -ENOTSUP;
+	}
+#endif
+
+	capture->callback = cb;
+	capture->user_data = user_data;
 
 	if ((flags & PWM_CAPTURE_MODE_MASK) == PWM_CAPTURE_MODE_CONTINUOUS) {
-		data->capture[pair].continuous_capture = true;
+		capture->continuous_capture = true;
 	} else {
-		data->capture[pair].continuous_capture = false;
+		capture->continuous_capture = false;
 	}
 
 	if (flags & PWM_CAPTURE_TYPE_PERIOD) {
-		data->capture[pair].pulse_capture = false;
+		capture->pulse_capture = false;
 
 		if (flags & PWM_POLARITY_INVERTED) {
-			param->currChanEdgeMode = kTPM_FallingEdge;
-			param->nextChanEdgeMode = kTPM_FallingEdge;
+			capture->first_edge = kTPM_FallingEdge;
+			capture->second_edge = kTPM_FallingEdge;
 		} else {
-			param->currChanEdgeMode = kTPM_RisingEdge;
-			param->nextChanEdgeMode = kTPM_RisingEdge;
+			capture->first_edge = kTPM_RisingEdge;
+			capture->second_edge = kTPM_RisingEdge;
 		}
 	} else {
-		data->capture[pair].pulse_capture = true;
+		capture->pulse_capture = true;
 
 		if (flags & PWM_POLARITY_INVERTED) {
-			param->currChanEdgeMode = kTPM_FallingEdge;
-			param->nextChanEdgeMode = kTPM_RisingEdge;
+			capture->first_edge = kTPM_FallingEdge;
+			capture->second_edge = kTPM_RisingEdge;
 		} else {
-			param->currChanEdgeMode = kTPM_RisingEdge;
-			param->nextChanEdgeMode = kTPM_FallingEdge;
+			capture->first_edge = kTPM_RisingEdge;
+			capture->second_edge = kTPM_FallingEdge;
 		}
 	}
 
@@ -277,74 +296,105 @@ static int mcux_tpm_enable_capture(const struct device *dev, uint32_t channel)
 	const struct mcux_tpm_config *config = dev->config;
 	TPM_Type *base = TPM_TYPE_BASE(dev, base);
 	struct mcux_tpm_data *data = dev->data;
-	uint32_t pair = TPM_WHICH_PAIR(channel);
+	struct mcux_tpm_capture_data *capture;
+	uint32_t index = TPM_CAPTURE_INDEX(channel);
 
 	if (config->mode != kTPM_EdgeAlignedPwm) {
 		LOG_ERR("PWM capture only supported in edge aligned mode");
 		return -ENOTSUP;
 	}
 
-	if ((channel & 0x1U) == 0x1U) {
+	if (TPM_HAS_COMBINE != 0 && (channel & 0x1U) == 0x1U) {
 		LOG_ERR("PWM capture only supported on even channels");
 		return -ENOTSUP;
 	}
 
-	if (pair >= ARRAY_SIZE(data->capture)) {
-		LOG_ERR("Invalid channel pair %d", pair);
+	if (channel >= config->channel_count) {
+		LOG_ERR("Invalid capture channel %u", channel);
 		return -EINVAL;
 	}
 
-	if (!data->capture[pair].callback) {
+	capture = &data->capture[index];
+	if (capture->callback == NULL) {
 		LOG_ERR("PWM capture not configured");
 		return -EINVAL;
 	}
 
-	if (data->capture[pair].capture_active) {
-		LOG_ERR("Capture already active on channel pair %d", pair);
+	if (capture->capture_active) {
+		LOG_ERR("Capture already active on channel %u", channel);
 		return -EBUSY;
 	}
 
-	data->capture[pair].capture_active = true;
+	capture->capture_active = true;
+	capture->first_chan_captured = false;
 
-	TPM_ClearStatusFlags(base, BIT(TPM_PAIR_FIRST_CH(pair)) |
-			     BIT(TPM_PAIR_SECOND_CH(pair)));
+#if TPM_HAS_COMBINE
+	tpm_dual_edge_capture_param_t param = {
+		.currChanEdgeMode = capture->first_edge,
+		.nextChanEdgeMode = capture->second_edge,
+	};
 
-	TPM_SetupDualEdgeCapture(base, pair, &data->capture[pair].param,
+	TPM_ClearStatusFlags(base, BIT(TPM_PAIR_FIRST_CH(index)) |
+			     BIT(TPM_PAIR_SECOND_CH(index)));
+
+	TPM_SetupDualEdgeCapture(base, index, &param,
 				 CONFIG_PWM_CAPTURE_MCUX_TPM_FILTER_VALUE);
 
-	TPM_EnableInterrupts(base, BIT(TPM_PAIR_FIRST_CH(pair)) |
-			     BIT(TPM_PAIR_SECOND_CH(pair)));
+	TPM_EnableInterrupts(base, BIT(TPM_PAIR_FIRST_CH(index)) |
+			     BIT(TPM_PAIR_SECOND_CH(index)));
+#else
+	if (TPM_DisableChannel(base, channel) != kStatus_Success ||
+	    TPM_EnableChannel(base, channel, capture->first_edge) != kStatus_Success) {
+		capture->capture_active = false;
+		LOG_ERR("Could not enable input capture");
+		return -EIO;
+	}
+
+	TPM_ClearStatusFlags(base, BIT(channel));
+	TPM_EnableInterrupts(base, BIT(channel));
+#endif
 
 	return 0;
 }
 
 static int mcux_tpm_disable_capture(const struct device *dev, uint32_t channel)
 {
+	const struct mcux_tpm_config *config = dev->config;
 	TPM_Type *base = TPM_TYPE_BASE(dev, base);
 	struct mcux_tpm_data *data = dev->data;
-	uint32_t pair = TPM_WHICH_PAIR(channel);
+	uint32_t index = TPM_CAPTURE_INDEX(channel);
 
-	if ((channel & 0x1U) == 0x1U) {
+	if (TPM_HAS_COMBINE != 0 && (channel & 0x1U) == 0x1U) {
 		LOG_ERR("PWM capture only supported on even channels");
 		return -ENOTSUP;
 	}
 
-	if (pair >= ARRAY_SIZE(data->capture)) {
-		LOG_ERR("Invalid channel pair %d", pair);
+	if (channel >= config->channel_count) {
+		LOG_ERR("Invalid capture channel %u", channel);
 		return -EINVAL;
 	}
 
-	data->capture[pair].capture_active = false;
+	data->capture[index].capture_active = false;
 
-	TPM_DisableInterrupts(base, BIT(TPM_PAIR_FIRST_CH(pair)) |
-			      BIT(TPM_PAIR_SECOND_CH(pair)));
+#if TPM_HAS_COMBINE
+	TPM_DisableInterrupts(base, BIT(TPM_PAIR_FIRST_CH(index)) |
+			      BIT(TPM_PAIR_SECOND_CH(index)));
 
 	/* Disable input capture combine mode */
-	base->COMBINE &= ~(TPM_COMBINE_COMBINE0_MASK << ((TPM_COMBINE_SHIFT * pair)));
+	base->COMBINE &= ~(TPM_COMBINE_COMBINE0_MASK << ((TPM_COMBINE_SHIFT * index)));
+#else
+	TPM_DisableInterrupts(base, BIT(channel));
+	if (TPM_DisableChannel(base, channel) != kStatus_Success) {
+		LOG_ERR("Could not disable input capture");
+		return -EIO;
+	}
+	TPM_ClearStatusFlags(base, BIT(channel));
+#endif
 
 	return 0;
 }
 
+#if TPM_HAS_COMBINE
 static void mcux_tpm_capture_first_edge(const struct device *dev, uint32_t channel, uint32_t cnt,
 					bool overflow)
 {
@@ -454,6 +504,69 @@ static void mcux_tpm_capture_second_edge(const struct device *dev, uint32_t chan
 		TPM_DisableInterrupts(base, BIT(TPM_PAIR_SECOND_CH(pair)));
 	}
 }
+#else
+static void mcux_tpm_capture_edge(const struct device *dev, uint32_t channel,
+				 uint32_t cnt, bool overflow)
+{
+	TPM_Type *base = TPM_TYPE_BASE(dev, base);
+	struct mcux_tpm_data *data = dev->data;
+	struct mcux_tpm_capture_data *capture = &data->capture[channel];
+	uint32_t cnv = TPM_GetChannelValue(base, channel);
+	uint32_t overflows = data->overflows;
+	uint32_t cycles = 0;
+	uint64_t elapsed;
+	tpm_input_capture_edge_t next_edge;
+	bool complete = capture->first_chan_captured;
+	int status = 0;
+
+	TPM_ClearStatusFlags(base, BIT(channel));
+	if (overflow && cnv > cnt) {
+		overflows--;
+	}
+
+	if (!complete) {
+		capture->first_edge_cnv = cnv;
+		capture->first_edge_overflows = overflows;
+		capture->first_chan_captured = true;
+		next_edge = capture->second_edge;
+	} else {
+		/* With CNT starting at zero, each rollover lasts MOD + 1 ticks. */
+		elapsed = (uint64_t)(overflows - capture->first_edge_overflows) *
+			  ((uint64_t)base->MOD + 1U) + cnv - capture->first_edge_cnv;
+		if (elapsed > UINT32_MAX) {
+			LOG_ERR("overflow while calculating cycles");
+			status = -ERANGE;
+		} else {
+			cycles = elapsed;
+		}
+
+		if (!capture->continuous_capture) {
+			TPM_DisableInterrupts(base, BIT(channel));
+		}
+
+		if (capture->pulse_capture) {
+			capture->first_chan_captured = false;
+		} else {
+			capture->first_edge_cnv = cnv;
+			capture->first_edge_overflows = overflows;
+		}
+		next_edge = capture->first_edge;
+	}
+
+	if (capture->pulse_capture && (!complete || capture->continuous_capture) &&
+	    TPM_EnableChannel(base, channel, next_edge) != kStatus_Success) {
+		TPM_DisableInterrupts(base, BIT(channel));
+		LOG_ERR("Could not select capture edge");
+		status = -EIO;
+		cycles = 0;
+	}
+
+	if (complete || status != 0) {
+		capture->callback(dev, channel, capture->pulse_capture ? 0 : cycles,
+				  capture->pulse_capture ? cycles : 0, status, capture->user_data);
+	}
+}
+#endif
 
 static bool mcux_tpm_handle_overflow(const struct device *dev)
 {
@@ -472,25 +585,25 @@ static bool mcux_tpm_handle_overflow(const struct device *dev)
 static void mcux_tpm_irq_handler(const struct device *dev, uint32_t chan_start, uint32_t chan_end)
 {
 	TPM_Type *base = TPM_TYPE_BASE(dev, base);
+#if TPM_HAS_COMBINE
 	struct mcux_tpm_data *data = dev->data;
-	struct mcux_tpm_capture_data *capture;
+#endif
 	bool overflow;
 	uint32_t flags;
 	uint32_t irqs;
 	uint32_t cnt;
 	uint32_t ch;
-	uint32_t first_chan;
-	uint32_t second_chan;
 
 	flags = TPM_GetStatusFlags(base);
 	irqs = TPM_GetEnabledInterrupts(base);
 	cnt = base->CNT;
 	overflow = mcux_tpm_handle_overflow(dev);
 
-	for (ch = chan_start; ch < chan_end; ch = ch + 2U) {
-		first_chan = ch;
-		second_chan = ch + 1U;
-		capture = &data->capture[TPM_WHICH_PAIR(first_chan)];
+	for (ch = chan_start; ch < chan_end; ch += TPM_CAPTURE_CHANNEL_STEP) {
+#if TPM_HAS_COMBINE
+		uint32_t first_chan = ch;
+		uint32_t second_chan = ch + 1U;
+		struct mcux_tpm_capture_data *capture = &data->capture[TPM_WHICH_PAIR(ch)];
 
 		if ((flags & BIT(second_chan)) && (irqs & BIT(second_chan))) {
 			if (capture->first_chan_captured) {
@@ -505,6 +618,11 @@ static void mcux_tpm_irq_handler(const struct device *dev, uint32_t chan_start, 
 		} else {
 			/* No action required */
 		}
+#else
+		if ((flags & BIT(ch)) && (irqs & BIT(ch))) {
+			mcux_tpm_capture_edge(dev, ch, cnt, overflow);
+		}
+#endif
 	}
 }
 #endif /* CONFIG_PWM_CAPTURE */
