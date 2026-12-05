@@ -24,9 +24,19 @@
 /* Series with a DTS-configured clock tree describe HCLK on the rcu node */
 #if DT_NODE_HAS_PROP(DT_NODELABEL(rcu), clock_frequency)
 #define CPU_FREQ         DT_PROP(DT_NODELABEL(rcu), clock_frequency)
+/* GD32H7 core runs on CK_SYS, so its rcu clock-frequency is not HCLK */
+#if !defined(CONFIG_SOC_SERIES_GD32H73X_75X)
 #define CPU_FREQ_IS_HCLK 1
+#endif
 #else
 #define CPU_FREQ DT_PROP(DT_PATH(cpus, cpu_0), clock_frequency)
+#endif
+
+/* GD32H7 CPU_FREQ is CK_SYS, APB and timer clocks derive from CK_AHB */
+#if defined(CONFIG_SOC_SERIES_GD32H73X_75X)
+#define APB_BASE_FREQ ahb_freq
+#else
+#define APB_BASE_FREQ CPU_FREQ
 #endif
 
 #if !defined(CPU_FREQ_IS_HCLK)
@@ -35,6 +45,7 @@ static const uint8_t ahb_exp[16] = {
 	0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U, 6U, 7U, 8U, 9U,
 };
 #endif
+
 /** APB1 prescaler exponents */
 static const uint8_t apb1_exp[8] = {
 	0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U,
@@ -45,6 +56,13 @@ static const uint8_t apb1_exp[8] = {
 static const uint8_t apb2_exp[8] = {
 	0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U,
 };
+#endif
+
+#if defined(CONFIG_SOC_SERIES_GD32H73X_75X)
+/** APB3 prescaler exponents */
+static const uint8_t apb3_exp[8] = {0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U};
+/** APB4 prescaler exponents */
+static const uint8_t apb4_exp[8] = {0U, 0U, 0U, 0U, 1U, 2U, 3U, 4U};
 #endif
 
 struct clock_control_gd32_config {
@@ -75,6 +93,19 @@ static const uint16_t timer_ids[] = {
 	TIMER_ID_OR_NONE(timer14) /* */
 	TIMER_ID_OR_NONE(timer15) /* */
 	TIMER_ID_OR_NONE(timer16) /* */
+#if defined(CONFIG_SOC_SERIES_GD32H73X_75X)
+	TIMER_ID_OR_NONE(timer22) /* */
+	TIMER_ID_OR_NONE(timer23) /* */
+	TIMER_ID_OR_NONE(timer30) /* */
+	TIMER_ID_OR_NONE(timer31) /* */
+	TIMER_ID_OR_NONE(timer40) /* */
+	TIMER_ID_OR_NONE(timer41) /* */
+	TIMER_ID_OR_NONE(timer42) /* */
+	TIMER_ID_OR_NONE(timer43) /* */
+	TIMER_ID_OR_NONE(timer44) /* */
+	TIMER_ID_OR_NONE(timer50) /* */
+	TIMER_ID_OR_NONE(timer51) /* */
+#endif
 };
 #endif /* DT_HAS_COMPAT_STATUS_OKAY(gd_gd32_timer) */
 
@@ -109,43 +140,57 @@ static int clock_control_gd32_get_rate(const struct device *dev,
 	const struct clock_control_gd32_config *config = dev->config;
 	uint16_t id = *(uint16_t *)sys;
 	uint32_t cfg;
+	uint32_t ahb_freq;
 	uint8_t psc = 0U;
 
 	cfg = sys_read32(config->base + RCU_CFG0_OFFSET);
+#if defined(CPU_FREQ_IS_HCLK)
+	/* CPU_FREQ already is HCLK, so the AHB prescaler must not be applied again */
+	ahb_freq = CPU_FREQ;
+#else
+	psc = (cfg & RCU_CFG0_AHBPSC_MSK) >> RCU_CFG0_AHBPSC_POS;
+	ahb_freq = CPU_FREQ >> ahb_exp[psc];
+#endif
 
 	switch (GD32_CLOCK_ID_OFFSET(id)) {
 #if defined(CONFIG_SOC_SERIES_GD32F4XX) || defined(CONFIG_SOC_SERIES_GD32C2X1) ||                  \
-	defined(CONFIG_SOC_SERIES_GD32F527)
+	defined(CONFIG_SOC_SERIES_GD32F527) || defined(CONFIG_SOC_SERIES_GD32H73X_75X)
 	case RCU_AHB1EN_OFFSET:
 	case RCU_AHB2EN_OFFSET:
-#if defined(CONFIG_SOC_SERIES_GD32F4XX)
+#if defined(CONFIG_SOC_SERIES_GD32F4XX) || defined(CONFIG_SOC_SERIES_GD32H73X_75X)
 	case RCU_AHB3EN_OFFSET:
+#endif
+#if defined(CONFIG_SOC_SERIES_GD32H73X_75X)
+	case RCU_AHB4EN_OFFSET:
 #endif
 #else
 	case RCU_AHBEN_OFFSET:
 #endif
-#if defined(CPU_FREQ_IS_HCLK)
-		/* CPU_FREQ already is HCLK, so the AHB prescaler must not be applied again */
-		*rate = CPU_FREQ;
-#else
-		psc = (cfg & RCU_CFG0_AHBPSC_MSK) >> RCU_CFG0_AHBPSC_POS;
-		*rate = CPU_FREQ >> ahb_exp[psc];
-#endif
+		*rate = ahb_freq;
 		break;
 	case RCU_APB1EN_OFFSET:
-#if !defined(CONFIG_SOC_SERIES_GD32VF103) && \
-	!defined(CONFIG_SOC_SERIES_GD32A50X) && \
-	!defined(CONFIG_SOC_SERIES_GD32L23X) && \
-	!defined(CONFIG_SOC_SERIES_GD32C2X1)
+#if !defined(CONFIG_SOC_SERIES_GD32VF103) && !defined(CONFIG_SOC_SERIES_GD32A50X) &&               \
+	!defined(CONFIG_SOC_SERIES_GD32L23X) && !defined(CONFIG_SOC_SERIES_GD32C2X1) &&            \
+	!defined(CONFIG_SOC_SERIES_GD32H73X_75X)
 	case RCU_ADDAPB1EN_OFFSET:
 #endif
 		psc = (cfg & RCU_CFG0_APB1PSC_MSK) >> RCU_CFG0_APB1PSC_POS;
-		*rate = CPU_FREQ >> apb1_exp[psc];
+		*rate = APB_BASE_FREQ >> apb1_exp[psc];
 		break;
 #if !defined(CONFIG_SOC_SERIES_GD32C2X1)
 	case RCU_APB2EN_OFFSET:
 		psc = (cfg & RCU_CFG0_APB2PSC_MSK) >> RCU_CFG0_APB2PSC_POS;
-		*rate = CPU_FREQ >> apb2_exp[psc];
+		*rate = APB_BASE_FREQ >> apb2_exp[psc];
+		break;
+#endif
+#if defined(CONFIG_SOC_SERIES_GD32H73X_75X)
+	case RCU_APB3EN_OFFSET:
+		psc = (cfg & RCU_CFG0_APB3PSC_MSK) >> RCU_CFG0_APB3PSC_POS;
+		*rate = APB_BASE_FREQ >> apb3_exp[psc];
+		break;
+	case RCU_APB4EN_OFFSET:
+		psc = (cfg & RCU_CFG0_APB4PSC_MSK) >> RCU_CFG0_APB4PSC_POS;
+		*rate = APB_BASE_FREQ >> apb4_exp[psc];
 		break;
 #endif
 	default:
@@ -159,7 +204,8 @@ static int clock_control_gd32_get_rate(const struct device *dev,
 			continue;
 		}
 
-#if defined(CONFIG_SOC_SERIES_GD32F4XX) || defined(CONFIG_SOC_SERIES_GD32F527)
+#if defined(CONFIG_SOC_SERIES_GD32F4XX) || defined(CONFIG_SOC_SERIES_GD32F527) ||                  \
+	defined(CONFIG_SOC_SERIES_GD32H73X_75X)
 		uint32_t cfg1 = sys_read32(config->base + RCU_CFG1_OFFSET);
 
 		/*
@@ -176,14 +222,14 @@ static int clock_control_gd32_get_rate(const struct device *dev,
 		/* TIMERSEL = 0 */
 		if ((cfg1 & RCU_CFG1_TIMERSEL_MSK) == 0U) {
 			if (psc <= 2U) {
-				*rate = CPU_FREQ;
+				*rate = APB_BASE_FREQ;
 			} else {
 				*rate *= 2U;
 			}
 		/* TIMERSEL = 1 */
 		} else {
 			if (psc <= 4U) {
-				*rate = CPU_FREQ;
+				*rate = APB_BASE_FREQ;
 			} else {
 				*rate *= 4U;
 			}
