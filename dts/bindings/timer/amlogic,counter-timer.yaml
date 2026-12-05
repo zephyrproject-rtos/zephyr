@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Amlogic, Inc.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Amlogic free-running 1 MHz cycle counter.
+
+  The counter is enabled by hardware default and is used as the system
+  cycle counter.
+
+compatible: "amlogic,counter-timer"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
