@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Dhamu Pradeep
+# SPDX-License-Identifier: Apache-2.0
+
+socs:
+  - name: sg2002
+    cpuclusters:
+      - name: a53
