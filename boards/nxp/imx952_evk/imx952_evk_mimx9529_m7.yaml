@@ -15,8 +15,10 @@ toolchain:
   - gnuarmemb
 supported:
   - adc
+  - can
   - dma
   - gpio
+  - i2c
   - uart
   - watchdog
 testing:
