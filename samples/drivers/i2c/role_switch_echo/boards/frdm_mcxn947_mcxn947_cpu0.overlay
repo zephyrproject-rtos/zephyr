@@ -22,8 +22,8 @@
 };
 
 &flexcomm9_lpi2c9 {
-	status = "okay";
 	clock-frequency = <I2C_BITRATE_STANDARD>;
 	pinctrl-0 = <&pinmux_flexcomm9_lpi2c>;
 	pinctrl-names = "default";
+	status = "okay";
 };

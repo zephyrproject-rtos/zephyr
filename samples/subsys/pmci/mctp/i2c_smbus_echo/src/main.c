@@ -20,10 +20,10 @@ LOG_MODULE_REGISTER(mctp_i2c_smbus_echo, LOG_LEVEL_INF);
 #error "mctp_i2c node is not defined"
 #endif
 
-#define REMOTE_EID  CONFIG_MCTP_I2C_SMBUS_ECHO_REMOTE_EID
-#define PAYLOAD_LEN CONFIG_MCTP_I2C_SMBUS_ECHO_PAYLOAD_SIZE
-#define LOOP_COUNT  CONFIG_MCTP_I2C_SMBUS_ECHO_COUNT
-#define INTERVAL_MS CONFIG_MCTP_I2C_SMBUS_ECHO_INTERVAL_MS
+#define REMOTE_EID  CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_REMOTE_EID
+#define PAYLOAD_LEN CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_PAYLOAD_SIZE
+#define LOOP_COUNT  CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_COUNT
+#define INTERVAL_MS CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_INTERVAL_MS
 
 #define ECHO_TIMEOUT_MS 2000
 
@@ -50,7 +50,7 @@ struct mctp_i2c_smbus_echo_ctx {
 static struct mctp *mctp_ctx;
 static struct mctp_i2c_smbus_echo_ctx echo_ctx;
 
-#if defined(CONFIG_MCTP_I2C_SMBUS_ECHO_ROLE_REQUESTER)
+#if defined(CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_ROLE_REQUESTER)
 static void fill_payload(uint8_t *buf, size_t len, uint32_t seq,
 			 enum payload_pattern pattern)
 {
@@ -132,7 +132,7 @@ static int mctp_echo_start(void)
 	return 0;
 }
 
-#if defined(CONFIG_MCTP_I2C_SMBUS_ECHO_ROLE_REQUESTER)
+#if defined(CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_ROLE_REQUESTER)
 static int wait_for_echo(const uint8_t *expected, size_t len)
 {
 	int rc;
@@ -228,7 +228,7 @@ static int requester_main(void)
 }
 #endif
 
-#if defined(CONFIG_MCTP_I2C_SMBUS_ECHO_ROLE_RESPONDER)
+#if defined(CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_ROLE_RESPONDER)
 static int responder_main(void)
 {
 	uint32_t echo_count = 0U;
@@ -267,9 +267,9 @@ static int responder_main(void)
 
 int main(void)
 {
-#if defined(CONFIG_MCTP_I2C_SMBUS_ECHO_ROLE_REQUESTER)
+#if defined(CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_ROLE_REQUESTER)
 	return requester_main();
-#elif defined(CONFIG_MCTP_I2C_SMBUS_ECHO_ROLE_RESPONDER)
+#elif defined(CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_ROLE_RESPONDER)
 	return responder_main();
 #else
 #error "Select requester or responder role"

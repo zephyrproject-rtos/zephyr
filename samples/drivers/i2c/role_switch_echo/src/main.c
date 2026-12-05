@@ -33,11 +33,11 @@ LOG_MODULE_REGISTER(role_switch_echo, LOG_LEVEL_INF);
 #error "role_switch_i2c alias target is not enabled in the overlay"
 #endif
 
-#define LOCAL_ADDR  CONFIG_ROLE_SWITCH_ECHO_LOCAL_ADDR
-#define REMOTE_ADDR CONFIG_ROLE_SWITCH_ECHO_REMOTE_ADDR
-#define PAYLOAD_LEN CONFIG_ROLE_SWITCH_ECHO_PAYLOAD_SIZE
-#define LOOP_COUNT  CONFIG_ROLE_SWITCH_ECHO_COUNT
-#define INTERVAL_MS CONFIG_ROLE_SWITCH_ECHO_INTERVAL_MS
+#define LOCAL_ADDR  CONFIG_SAMPLE_ROLE_SWITCH_ECHO_LOCAL_ADDR
+#define REMOTE_ADDR CONFIG_SAMPLE_ROLE_SWITCH_ECHO_REMOTE_ADDR
+#define PAYLOAD_LEN CONFIG_SAMPLE_ROLE_SWITCH_ECHO_PAYLOAD_SIZE
+#define LOOP_COUNT  CONFIG_SAMPLE_ROLE_SWITCH_ECHO_COUNT
+#define INTERVAL_MS CONFIG_SAMPLE_ROLE_SWITCH_ECHO_INTERVAL_MS
 
 #define ECHO_TIMEOUT_MS 2000
 
@@ -60,7 +60,7 @@ struct echo_ctx {
 
 static struct echo_ctx g_ctx;
 
-#if defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_REQUESTER)
+#if defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_REQUESTER)
 static void fill_payload(uint8_t *buf, size_t len, uint32_t seq,
 			 enum payload_pattern pattern)
 {
@@ -86,8 +86,8 @@ static void fill_payload(uint8_t *buf, size_t len, uint32_t seq,
 }
 #endif
 
-#if defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_REQUESTER) || \
-	defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_RESPONDER)
+#if defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_REQUESTER) || \
+	defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_RESPONDER)
 static void dump_buf(const char *tag, const uint8_t *buf, size_t len)
 {
 	printk("%s", tag);
@@ -151,7 +151,7 @@ static int register_target(uint16_t addr)
 	return i2c_target_register(i2c_dev, &g_ctx.target_cfg);
 }
 
-#if defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_RESPONDER)
+#if defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_RESPONDER)
 static int responder_main(void)
 {
 	int rc;
@@ -193,9 +193,9 @@ static int responder_main(void)
 		g_ctx.rx_len = 0U;
 	}
 }
-#endif /* CONFIG_ROLE_SWITCH_ECHO_ROLE_RESPONDER */
+#endif /* CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_RESPONDER */
 
-#if defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_REQUESTER)
+#if defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_REQUESTER)
 static int requester_wait_for_echo(const uint8_t *expected, size_t len)
 {
 	int rc;
@@ -294,7 +294,7 @@ static int requester_main(void)
 
 	return (total_fail == 0U) ? 0 : -EIO;
 }
-#endif /* CONFIG_ROLE_SWITCH_ECHO_ROLE_REQUESTER */
+#endif /* CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_REQUESTER */
 
 int main(void)
 {
@@ -303,9 +303,9 @@ int main(void)
 		return -ENODEV;
 	}
 
-#if defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_REQUESTER)
+#if defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_REQUESTER)
 	return requester_main();
-#elif defined(CONFIG_ROLE_SWITCH_ECHO_ROLE_RESPONDER)
+#elif defined(CONFIG_SAMPLE_ROLE_SWITCH_ECHO_ROLE_RESPONDER)
 	return responder_main();
 #else
 #error "Select requester or responder role"

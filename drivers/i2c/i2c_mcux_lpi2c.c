@@ -314,17 +314,13 @@ static int mcux_lpi2c_enter_master_session_locked(const struct device *dev)
 	int ret;
 
 #ifdef CONFIG_I2C_TARGET
-	if (data->target_attached && data->target_enabled) {
-		mcux_lpi2c_target_hw_deinit(dev);
-	}
+	mcux_lpi2c_target_hw_deinit(dev);
 #endif
 
-	if (!data->master_ready) {
-		ret = mcux_lpi2c_master_hw_init(dev);
-		if (ret) {
-			data->mode_state = MCUX_LPI2C_STATE_RECOVERING;
-			return ret;
-		}
+	ret = mcux_lpi2c_master_hw_init(dev);
+	if (ret) {
+		data->mode_state = MCUX_LPI2C_STATE_RECOVERING;
+		return ret;
 	}
 
 	data->mode_state = MCUX_LPI2C_STATE_MASTER_ACTIVE;
@@ -355,14 +351,10 @@ static int mcux_lpi2c_recover_locked(const struct device *dev, bool restore_targ
 	}
 
 #ifdef CONFIG_I2C_TARGET
-	if (data->target_enabled) {
-		mcux_lpi2c_target_hw_deinit(dev);
-	}
+	mcux_lpi2c_target_hw_deinit(dev);
 #endif
 
-	if (data->master_ready) {
-		mcux_lpi2c_master_hw_deinit(dev);
-	}
+	mcux_lpi2c_master_hw_deinit(dev);
 
 #if CONFIG_I2C_MCUX_LPI2C_BUS_RECOVERY
 	/* Restore the bus lines when GPIO recovery is configured. */
@@ -840,13 +832,10 @@ static int mcux_lpi2c_target_unregister(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (data->target_enabled) {
-		mcux_lpi2c_target_hw_deinit(dev);
-	}
+	mcux_lpi2c_target_hw_deinit(dev);
 
 	data->target_cfg = NULL;
 	data->target_attached = false;
-	data->target_enabled = false;
 	data->first_tx = false;
 	data->read_active = false;
 	data->send_ack = true;

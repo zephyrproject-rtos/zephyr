@@ -13,7 +13,5 @@ def test_mctp_i2c_smbus_echo(unlaunched_duts: list[DeviceAdapter]) -> None:
 
     requester.launch()
     requester.readlines_until(regex=r"MCTP requester started:", timeout=30)
-    requester.readlines_until(
-        regex=r"MCTP summary: total_pass=40 total_fail=0", timeout=60
-    )
+    requester.readlines_until(regex=r"MCTP summary: total_pass=40 total_fail=0", timeout=60)
     responder.readlines_until(regex=r"MCTP echoed message 40\b", timeout=30)

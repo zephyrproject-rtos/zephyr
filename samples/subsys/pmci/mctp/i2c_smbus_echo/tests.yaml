@@ -23,8 +23,8 @@ tests:
         - platform: frdm_mcxn947/mcxn947/cpu0
           application: sample.pmci.mctp.i2c_smbus_echo.responder
     extra_configs:
-      - CONFIG_MCTP_I2C_SMBUS_ECHO_COUNT=20
-      - CONFIG_MCTP_I2C_SMBUS_ECHO_INTERVAL_MS=50
+      - CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_COUNT=20
+      - CONFIG_SAMPLE_MCTP_I2C_SMBUS_ECHO_INTERVAL_MS=50
     extra_args:
       - CONF_FILE="prj.conf;prj_requester.conf"
       - EXTRA_DTC_OVERLAY_FILE=boards/frdm_mcxn947_mcxn947_cpu0_requester.overlay
