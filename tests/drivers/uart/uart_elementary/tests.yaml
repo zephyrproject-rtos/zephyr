@@ -74,6 +74,7 @@ tests:
       - esp32h2_devkitm
       - esp32s2_devkitc
       - esp32s3_devkitc/esp32s3/procpu
+      - esp32s31_function_coreboard/esp32s31/hpcore
     extra_configs:
       - CONFIG_PM=y
       - CONFIG_PM_DEVICE=y
@@ -86,6 +87,7 @@ tests:
       - esp32c5_devkitc/esp32c5/hpcore
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
     extra_configs:
       - CONFIG_PM=y
       - CONFIG_PM_DEVICE=y
