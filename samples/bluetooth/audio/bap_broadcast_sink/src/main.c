@@ -39,6 +39,8 @@
 #include "stream_rx.h"
 #include "usb.h"
 #include "hw_codec.h"
+#include <audio_mpipe.h>
+#include <audio_playback.h>
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_SCAN_SELF) || IS_ENABLED(CONFIG_SCAN_OFFLOAD),
 	     "Either SCAN_SELF or SCAN_OFFLOAD must be enabled");
@@ -88,11 +90,21 @@ static volatile bool base_received;
 static struct bt_conn *broadcast_assistant_conn;
 static struct bt_le_ext_adv *ext_adv;
 
+#if defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK) || defined(CONFIG_SAMPLE_BT_AUDIO_MPIPE)
+static const struct bt_audio_codec_cap codec_cap = BT_AUDIO_CODEC_CAP_LC3(
+	BT_AUDIO_CODEC_CAP_FREQ_16KHZ | BT_AUDIO_CODEC_CAP_FREQ_32KHZ |
+		BT_AUDIO_CODEC_CAP_FREQ_48KHZ,
+	BT_AUDIO_CODEC_CAP_DURATION_7_5 | BT_AUDIO_CODEC_CAP_DURATION_10,
+	BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1) | BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(2),
+	30U, 155U, CONFIG_MAX_CODEC_FRAMES_PER_SDU,
+	(BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL | BT_AUDIO_CONTEXT_TYPE_MEDIA));
+#else
 static const struct bt_audio_codec_cap codec_cap = BT_AUDIO_CODEC_CAP_LC3(
 	BT_AUDIO_CODEC_CAP_FREQ_16KHZ | BT_AUDIO_CODEC_CAP_FREQ_24KHZ,
 	BT_AUDIO_CODEC_CAP_DURATION_10, BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1), 40u, 60u,
 	CONFIG_MAX_CODEC_FRAMES_PER_SDU,
 	(BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL | BT_AUDIO_CONTEXT_TYPE_MEDIA));
+#endif
 
 /**
  * The base_recv_cb() function will populate struct bis_audio_allocation with channel allocation
@@ -919,7 +931,19 @@ static int init(void)
 		bt_bap_stream_cb_register(bap_streams_p[i], &stream_ops);
 	}
 
-	if (IS_ENABLED(CONFIG_LIBLC3)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_MPIPE)) {
+		err = sample_bt_audio_mpipe_init();
+		if (err != 0) {
+			printk("Audio mpipe initialization failed: %d\n", err);
+			return err;
+		}
+	} else if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		err = sample_bt_audio_playback_init();
+		if (err != 0) {
+			printk("Audio playback initialization failed: %d\n", err);
+			return err;
+		}
+	} else if (IS_ENABLED(CONFIG_LIBLC3)) {
 		lc3_init();
 	}
 

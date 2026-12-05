@@ -72,6 +72,8 @@ enum mpipe_media_type {
 	MPIPE_MEDIA_AUDIO_PCM,
 	/** Video, including raw, bayer and compressed formats */
 	MPIPE_MEDIA_VIDEO,
+	/** Audio encoded as LC3 frame blocks */
+	MPIPE_MEDIA_AUDIO_LC3,
 	/** One past the last media type; not itself a usable media type */
 	MPIPE_MEDIA_END,
 };

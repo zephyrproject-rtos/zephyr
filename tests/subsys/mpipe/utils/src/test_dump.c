@@ -249,6 +249,21 @@ ZTEST_F(test_dump, test_dump_caps_renders_audio_fields)
 		      0, "Unexpected rendering: '%s'", fixture->capture.buf);
 }
 
+ZTEST_F(test_dump, test_dump_caps_renders_lc3_audio_fields)
+{
+	struct mpipe_structure caps;
+
+	zassert_ok(mpipe_structure_init_fields(&caps, MPIPE_MEDIA_AUDIO_LC3,
+					       MPIPE_CAPS_SAMPLE_RATE, MPIPE_TYPE_UINT, 16000,
+					       MPIPE_CAPS_NUM_CHANNELS, MPIPE_TYPE_UINT, 1,
+					       MPIPE_CAPS_END));
+
+	zassert_ok(mpipe_dump_caps(&caps, test_dump_print, &fixture->capture));
+
+	zassert_equal(strcmp(fixture->capture.buf, "<audio/lc3, rate=16000, channels=1>"), 0,
+		      "Unexpected rendering: '%s'", fixture->capture.buf);
+}
+
 /*
  * Constraining nothing because it intersects with everything is not the same as
  * constraining nothing because it intersects with nothing.

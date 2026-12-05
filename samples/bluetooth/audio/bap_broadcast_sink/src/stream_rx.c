@@ -18,6 +18,8 @@
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
+#include <audio_mpipe.h>
+#include <audio_playback.h>
 
 #if defined(CONFIG_LIBLC3)
 #include <lc3.h>
@@ -43,6 +45,8 @@ static void log_stream_rx(const struct stream_rx *stream, const struct bt_iso_re
 		stream->reporting_info.dup_ts_cnt, stream->reporting_info.dup_psn_cnt);
 }
 #endif /* CONFIG_INFO_REPORTING_INTERVAL > 0 */
+
+static struct bt_bap_stream *active_stream;
 
 void stream_rx_recv(struct bt_bap_stream *bap_stream, const struct bt_iso_recv_info *info,
 		    struct net_buf *buf)
@@ -105,7 +109,15 @@ void stream_rx_recv(struct bt_bap_stream *bap_stream, const struct bt_iso_recv_i
 
 	total_rx_iso_packet_count++;
 
-	if (IS_ENABLED(CONFIG_LIBLC3)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_MPIPE)) {
+		if (bap_stream == active_stream) {
+			sample_bt_audio_mpipe_recv(info, buf);
+		}
+	} else if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		if (bap_stream == active_stream) {
+			sample_bt_audio_playback_recv(info, buf);
+		}
+	} else if (IS_ENABLED(CONFIG_LIBLC3)) {
 		/* Invalid SDUs will trigger PLC */
 		lc3_enqueue_for_decoding(stream, info, buf);
 	}
@@ -122,6 +134,32 @@ int stream_rx_started(struct bt_bap_stream *bap_stream)
 #if CONFIG_INFO_REPORTING_INTERVAL > 0
 	memset(&stream->reporting_info, 0, sizeof((stream->reporting_info)));
 #endif /* CONFIG_INFO_REPORTING_INTERVAL > 0 */
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_MPIPE) ||
+	    IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		struct sample_bt_audio_pcm_cfg cfg;
+		int ret = sample_bt_audio_extract_pcm_cfg(bap_stream->codec_cfg, &cfg);
+
+		if (ret == 0) {
+			if (active_stream != NULL && active_stream != bap_stream) {
+				return 0;
+			}
+
+			active_stream = bap_stream;
+
+			if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_MPIPE)) {
+				ret = sample_bt_audio_mpipe_start(&cfg);
+			} else {
+				ret = sample_bt_audio_playback_start(&cfg);
+			}
+
+			if (ret != 0) {
+				active_stream = NULL;
+				LOG_ERR("Cannot start audio playback: %d", ret);
+			}
+		}
+		return ret;
+	}
 
 	if (IS_ENABLED(CONFIG_LIBLC3) && bap_stream->codec_cfg != NULL &&
 	    bap_stream->codec_cfg->id == BT_HCI_CODING_FORMAT_LC3) {
@@ -143,6 +181,22 @@ int stream_rx_stopped(struct bt_bap_stream *bap_stream)
 
 	if (bap_stream == NULL) {
 		return -EINVAL;
+	}
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_MPIPE)) {
+		if (bap_stream == active_stream) {
+			active_stream = NULL;
+			sample_bt_audio_mpipe_stop();
+		}
+		return 0;
+	}
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		if (bap_stream == active_stream) {
+			active_stream = NULL;
+			sample_bt_audio_playback_stop();
+		}
+		return 0;
 	}
 
 	if (IS_ENABLED(CONFIG_LIBLC3)) {

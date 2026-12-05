@@ -5,6 +5,8 @@ cmake_minimum_required(VERSION 3.28.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(bap_broadcast_sink_self_tests)
 
+add_subdirectory(${ZEPHYR_BASE}/samples/bluetooth/audio/common audio_common)
+
 set(bap_broadcast_sink_path ${ZEPHYR_BASE}/samples/bluetooth/audio/bap_broadcast_sink)
 
 target_sources(app PRIVATE

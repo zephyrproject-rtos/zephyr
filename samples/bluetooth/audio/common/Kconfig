@@ -1,21 +1,41 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# PCM output backend for the shared LE Audio playback helper. Each backend owns
-# the final transport (and any external codec); the LC3 decode and the playback
-# pump stay backend-agnostic. Add a backend by adding an option here plus a
-# pcm_sink_<backend>.c source in CMakeLists.txt.
+if SAMPLE_BT_AUDIO_PLAYBACK
+
+configdefault SYSTEM_WORKQUEUE_STACK_SIZE
+	default 4096
+
+endif # SAMPLE_BT_AUDIO_PLAYBACK
+
+# The two playback engines share LC3 decoding and PCM sinks, but own separate
+# queues and workers. Select one engine; select its output transport below.
+menuconfig SAMPLE_BT_AUDIO_MPIPE
+	bool "Shared LE Audio mpipe playback pipeline"
+	depends on (CPU_HAS_FPU || ARCH_POSIX) && !USE_USB_AUDIO_OUTPUT && !USE_CODEC_AUDIO_OUTPUT
+	select FPU if CPU_HAS_FPU
+	select LIBLC3
+	select MPIPE
+	select ZBUS_MSG_SUBSCRIBER
+	help
+	  Decode received LC3 SDUs through an mpipe source, LC3 transform and
+	  PCM sink. This engine copies SDUs into its own queue and runs
+	  pipeline lifecycle, decoding and PCM output on dedicated workers.
+	  It shares the decoder and output backend with the native engine.
+
 menuconfig SAMPLE_BT_AUDIO_PLAYBACK
-	bool "Shared LE Audio playback helper"
-	depends on LIBLC3 && FPU
+	bool "Shared LE Audio native playback helper"
+	depends on LIBLC3 && FPU && !SAMPLE_BT_AUDIO_MPIPE && \
+		!USE_USB_AUDIO_OUTPUT && !USE_CODEC_AUDIO_OUTPUT
 	default y if I2S && AUDIO_CODEC && \
 		$(dt_alias_enabled,i2s-tx0) && $(dt_nodelabel_enabled,audio_codec)
 	help
-	  Compile the shared LE Audio playback helper under
-	  samples/bluetooth/audio/common/. The helper decodes LC3 SDUs to PCM and
-	  feeds the transport backend selected by SAMPLE_BT_AUDIO_PLAYBACK_SINK.
+	  Decode received LC3 SDUs directly on a playback worker, without
+	  constructing an mpipe graph. This engine queues references to ISO
+	  RX buffers and writes decoded PCM to the selected output backend.
+	  It cannot run at the same time as SAMPLE_BT_AUDIO_MPIPE.
 
-if SAMPLE_BT_AUDIO_PLAYBACK
+if SAMPLE_BT_AUDIO_PLAYBACK || SAMPLE_BT_AUDIO_MPIPE
 
 choice SAMPLE_BT_AUDIO_PLAYBACK_SINK
 	prompt "LE Audio playback PCM output backend"
@@ -47,6 +67,9 @@ config SAMPLE_BT_AUDIO_PLAYBACK_WORKER_STACK_SIZE
 	  decoded PCM blocks to the output sink. Must accommodate the LC3
 	  decoder and the sink driver's write path; 4096 B is safe for the
 	  NXP SAI + WM8962 combination.
+	  For mpipe, this sizes each of the dedicated codec/pipeline lifecycle
+	  workqueue and PCM playback thread stacks; MPIPE_THREAD_STACK_SIZE sizes
+	  the decoding thread.
 
 config SAMPLE_BT_AUDIO_PLAYBACK_WORKER_PRIORITY
 	int "LC3 decode / output worker thread priority (preemptible)"
@@ -59,6 +82,8 @@ config SAMPLE_BT_AUDIO_PLAYBACK_WORKER_PRIORITY
 	  starving the host, higher values increase the risk of transport
 	  underruns. NUM_PREEMPT_PRIORITIES itself is reserved for the idle
 	  thread and is rejected at build time.
+	  For mpipe, this sets the decoding thread, PCM playback thread and
+	  lifecycle workqueue priority.
 
 config SAMPLE_BT_AUDIO_PLAYBACK_PCM_QUEUE_DEPTH
 	int "BAP RX to decode worker handoff queue depth"
@@ -67,9 +92,12 @@ config SAMPLE_BT_AUDIO_PLAYBACK_PCM_QUEUE_DEPTH
 	help
 	  Number of received LC3 SDUs buffered between the BAP RX context and
 	  the decode/output worker. Larger values absorb SDU jitter; smaller
-	  values reduce audio latency. Each queued SDU holds a reference on a
-	  Bluetooth ISO RX buffer, so this should not exceed the ISO RX buffer
-	  count.
+	  values reduce audio latency.
+	  With SAMPLE_BT_AUDIO_PLAYBACK, each queued SDU holds a reference on
+	  a Bluetooth ISO RX buffer, so this should not exceed the ISO RX buffer
+	  count. With SAMPLE_BT_AUDIO_MPIPE, each slot stores an SDU copy of up
+	  to BT_ISO_RX_MTU bytes without retaining Bluetooth ISO RX buffers.
+	  The mpipe queue discards the oldest pending SDU when full.
 
 if SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
 
@@ -92,7 +120,7 @@ config SAMPLE_BT_AUDIO_PLAYBACK_I2S_DMA_BLOCK_COUNT
 	range 2 16
 	help
 	  Number of decoded PCM blocks the SAI/DMA can hold. Each block is
-	  one SDU worth of audio (up to ~1920 B for 48 kHz / 10 ms stereo).
+	  one LC3 frame block (up to ~1920 B for 48 kHz / 10 ms stereo).
 	  Increase for looser DMA timing, decrease to shorten pause/resume
 	  latency.
 
@@ -123,4 +151,4 @@ module = SAMPLE_BT_AUDIO_PLAYBACK
 module-str = LE Audio playback helper
 source "subsys/logging/Kconfig.template.log_config"
 
-endif # SAMPLE_BT_AUDIO_PLAYBACK
+endif # SAMPLE_BT_AUDIO_PLAYBACK || SAMPLE_BT_AUDIO_MPIPE
