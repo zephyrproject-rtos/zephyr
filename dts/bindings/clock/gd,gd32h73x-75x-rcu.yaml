@@ -1,0 +1,134 @@
+# Copyright (c) 2026 GigaDevice Semiconductor Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: GigaDevice GD32H73x/75x RCU Clock Tree Configuration
+
+description: |
+  GigaDevice GD32H73x/75x Reset and Clock Unit (RCU) system clock tree
+  configuration.
+
+  This binding complements the MFD "gd,gd32-rcu" binding
+  (mfd/gd,gd32-rcu.yaml). The RCU node keeps its MFD role (parent of the
+  CCTL and RCTL child nodes) and additionally carries the system clock
+  source selection and the AHB/APB bus prescalers.
+
+  The Cortex-M7 core runs on CK_SYS, while HCLK is CK_SYS divided by the
+  AHB prescaler. The clock-frequency property therefore describes CK_SYS.
+  APB1-4 clocks are HCLK divided by their own prescalers.
+
+  Example:
+
+    rcu: reset-clock-controller@58024400 {
+        compatible = "gd,gd32h73x-75x-rcu", "gd,gd32-rcu";
+        clocks = <&pll0>;                   /* Select PLL0P as CK_SYS */
+        clock-frequency = <DT_FREQ_M(600)>; /* CK_SYS */
+        ahb-prescaler = <2>;
+        apb1-prescaler = <2>;
+        apb2-prescaler = <1>;
+        apb3-prescaler = <2>;
+        apb4-prescaler = <2>;
+    };
+
+compatible: "gd,gd32h73x-75x-rcu"
+
+include: gd,gd32-rcu.yaml
+
+properties:
+  clocks:
+    description: |
+      System clock source. Reference the pll0, hxtal or irc64m node.
+      IRC64MDIV is used when absent.
+
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      CK_SYS frequency (Hz), which is also the core clock. It is the single
+      source for SYS_CLOCK_HW_CYCLES_PER_SEC and bus clock rates, and is
+      checked at build time against the configured clock tree.
+
+  ahb-prescaler:
+    type: int
+    default: 2
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+      - 64
+      - 128
+      - 256
+      - 512
+    description: |
+      AHB prescaler. HCLK (CK_SYS / prescaler) must not exceed 300 MHz.
+
+  apb1-prescaler:
+    type: int
+    default: 2
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+    description: APB1 prescaler. APB1 clock (HCLK / prescaler) must not exceed 150 MHz.
+
+  apb2-prescaler:
+    type: int
+    default: 1
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+    description: APB2 prescaler. APB2 clock (HCLK / prescaler) must not exceed 300 MHz.
+
+  apb3-prescaler:
+    type: int
+    default: 2
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+    description: APB3 prescaler. APB3 clock (HCLK / prescaler) must not exceed 150 MHz.
+
+  apb4-prescaler:
+    type: int
+    default: 2
+    enum:
+      - 1
+      - 2
+      - 4
+      - 8
+      - 16
+    description: APB4 prescaler. APB4 clock (HCLK / prescaler) must not exceed 150 MHz.
+
+  pmu-supply:
+    type: string
+    enum:
+      - "ldo"
+      - "direct-smps"
+      - "bypass"
+    description: |
+      Power supply scheme, applied before the clock tree is configured.
+      Left untouched (reset state) when absent, as the HAL does unless
+      SEL_PMU_SMPS_MODE is defined. The supported schemes depend on the
+      package and the board power circuit, which are not checked here.
+
+  pmu-ldovs:
+    type: int
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+    description: |
+      LDO output voltage scaling index (PMU_LDOVS_n, 0.8 V to 1.0 V).
+      Left untouched (reset state) when absent, as the HAL does. A higher
+      CK_SYS may need a higher voltage, which is not checked here.

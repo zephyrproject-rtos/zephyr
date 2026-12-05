@@ -26,10 +26,22 @@ config CLOCK_CONTROL_GD32_PLL
 	  system clock source are configured from the devicetree during
 	  PRE_KERNEL_1. When disabled, the fixed HAL SystemInit() setup is used.
 
+config CLOCK_CONTROL_GD32_H73X_75X_PLL
+	bool "GD32H73x/75x PLL/system clock DTS configuration"
+	default y
+	depends on DT_HAS_GD_GD32H73X_75X_RCU_ENABLED
+	select USE_GD32_PMU if $(dt_nodelabel_has_prop,rcu,pmu-supply) || \
+		$(dt_nodelabel_has_prop,rcu,pmu-ldovs)
+	help
+	  Enable DTS-driven PLL and system clock tree configuration for the
+	  GD32H73x/75x. When enabled, the HXTAL, main PLL, AHB/APB prescalers
+	  and system clock source are configured from the devicetree during
+	  PRE_KERNEL_1. When disabled, the fixed HAL SystemInit() setup is used.
+
 config GD32_HXTAL_DT_FREQ
 	int
 	default $(dt_nodelabel_int_prop,hxtal,clock-frequency)
-	depends on CLOCK_CONTROL_GD32_PLL
+	depends on CLOCK_CONTROL_GD32_PLL || CLOCK_CONTROL_GD32_H73X_75X_PLL
 	depends on $(dt_nodelabel_enabled,hxtal)
 	help
 	  HXTAL frequency in Hz, taken from the clock-frequency property of
