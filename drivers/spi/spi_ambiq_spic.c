@@ -39,6 +39,7 @@ struct spi_ambiq_data {
 	am_hal_iom_config_t iom_cfg;
 	void *iom_handler;
 	bool cont;
+	bool runtime_pm_held;
 	bool pm_policy_state_on;
 	bool dma_mode;
 };
@@ -55,7 +56,6 @@ static void spi_ambiq_pm_policy_state_lock_get(const struct device *dev)
 		if (!data->pm_policy_state_on) {
 			data->pm_policy_state_on = true;
 			pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
-			pm_device_runtime_get(dev);
 		}
 	}
 }
@@ -67,7 +67,6 @@ static void spi_ambiq_pm_policy_state_lock_put(const struct device *dev)
 
 		if (data->pm_policy_state_on) {
 			data->pm_policy_state_on = false;
-			pm_device_runtime_put(dev);
 			pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
 		}
 	}
@@ -79,10 +78,6 @@ static void spi_ambiq_callback(void *callback_ctxt, uint32_t status)
 	struct spi_ambiq_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
-	/* de-assert cs until transfer finished and no need to hold cs */
-	if (!data->cont) {
-		spi_context_cs_control(ctx, false);
-	}
 	spi_context_complete(ctx, dev, (status == AM_HAL_STATUS_SUCCESS) ? 0 : -EIO);
 }
 
@@ -93,9 +88,9 @@ static void spi_ambiq_reset(const struct device *dev)
 
 	/* cancel timed out transaction */
 	am_hal_iom_disable(data->iom_handler);
+	_spi_context_cs_control(ctx, false, true);
 	/* NULL config to trigger reconfigure on next xfer */
 	ctx->config = NULL;
-	spi_context_cs_control(ctx, false);
 	/* signal any thread waiting on sync semaphore */
 	spi_context_complete(ctx, dev, -ETIMEDOUT);
 	/* clean up for next xfer */
@@ -220,7 +215,7 @@ static int spi_ambiq_xfer_half_duplex(const struct device *dev, am_hal_iom_dir_e
 		trans.pui32TxBuffer = (uint32_t *)ctx->tx_buf;
 		trans.pui32RxBuffer = (uint32_t *)ctx->rx_buf;
 		ctx_update(ctx, 1, cur_num);
-		if ((!spi_context_tx_buf_on(ctx)) && (!spi_context_rx_on(ctx))) {
+		if ((!spi_context_tx_buf_on(ctx)) && (!spi_context_rx_buf_on(ctx))) {
 			is_last = true;
 		}
 		if (data->dma_mode) {
@@ -357,8 +352,8 @@ static int spi_ambiq_xfer(const struct device *dev, const struct spi_config *con
 		}
 	}
 
+	spi_context_cs_control(ctx, false);
 	if ((!data->dma_mode) && (!data->cont)) {
-		spi_context_cs_control(ctx, false);
 		spi_context_complete(ctx, dev, ret);
 	}
 
@@ -370,6 +365,7 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *rx_bufs)
 {
 	struct spi_ambiq_data *data = dev->data;
+	int pm_ret;
 	int ret = 0;
 
 	if (!tx_bufs && !rx_bufs) {
@@ -379,12 +375,25 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 	/* context setup */
 	spi_context_lock(&data->ctx, false, NULL, NULL, config);
 
+	/* Reuse references retained by held CS or a failed suspend. */
+	if (!data->runtime_pm_held) {
+		ret = pm_device_runtime_get(dev);
+		if (ret < 0) {
+			spi_context_release(&data->ctx, ret);
+			return ret;
+		}
+		data->runtime_pm_held = true;
+	}
+
 	spi_ambiq_pm_policy_state_lock_get(dev);
 
 	ret = spi_config(dev, config);
 
 	if (ret) {
 		LOG_ERR("spi_config failed: %d", ret);
+		if (ret > 0) {
+			ret = -EIO;
+		}
 		goto xfer_end;
 	}
 
@@ -395,6 +404,17 @@ static int spi_ambiq_transceive(const struct device *dev, const struct spi_confi
 xfer_end:
 	spi_ambiq_pm_policy_state_lock_put(dev);
 
+	if (ret < 0) {
+		data->cont = false;
+		_spi_context_cs_control(&data->ctx, false, true);
+	}
+	if (!data->cont) {
+		pm_ret = pm_device_runtime_put(dev);
+		data->runtime_pm_held = pm_ret < 0;
+		if (ret == 0) {
+			ret = pm_ret;
+		}
+	}
 	spi_context_release(&data->ctx, ret);
 
 	return ret;
@@ -404,18 +424,34 @@ static int spi_ambiq_release(const struct device *dev, const struct spi_config *
 {
 	struct spi_ambiq_data *data = dev->data;
 	am_hal_iom_status_t iom_status;
+	int ret;
+
+#ifdef CONFIG_MULTITHREADING
+	if (k_sem_take(&data->ctx.lock, K_NO_WAIT) != 0) {
+		return -EBUSY;
+	}
+#endif
+
+	if (!data->runtime_pm_held) {
+		spi_context_unlock_unconditionally(&data->ctx);
+		return 0;
+	}
 
 	am_hal_iom_status_get(data->iom_handler, &iom_status);
 
 	if ((iom_status.bStatIdle != IOM0_STATUS_IDLEST_IDLE) ||
 	    (iom_status.bStatCmdAct == IOM0_STATUS_CMDACT_ACTIVE) ||
 	    (iom_status.ui32NumPendTransactions)) {
+		spi_context_release(&data->ctx, -EBUSY);
 		return -EBUSY;
 	}
 
+	data->cont = false;
+	_spi_context_cs_control(&data->ctx, false, true);
+	ret = pm_device_runtime_put(dev);
+	data->runtime_pm_held = ret < 0;
 	spi_context_unlock_unconditionally(&data->ctx);
-
-	return 0;
+	return ret;
 }
 
 static DEVICE_API(spi, spi_ambiq_driver_api) = {
