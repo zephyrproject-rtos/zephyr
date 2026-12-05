@@ -115,6 +115,8 @@ static void pe_init(const struct device *dev)
 	/* Initialize common timers */
 	usbc_timer_init(&pe->pd_t_sender_response, PD_T_NO_RESPONSE_MAX_MS);
 	usbc_timer_init(&pe->pd_t_chunking_not_supported, PD_T_CHUNKING_NOT_SUPPORTED_NOM_MS);
+	/* Times the resend of a DR_Swap, or a Sink's Request, after a Wait */
+	usbc_timer_init(&pe->pd_t_wait_to_resend, PD_T_SINK_REQUEST_MIN_MS);
 
 	/* Initialize common counters */
 	pe->hard_reset_counter = 0;
@@ -145,6 +147,30 @@ bool pe_is_running(const struct device *dev)
 	struct usbc_port_data *data = dev->data;
 
 	return data->pe_sm_state == SM_RUN;
+}
+
+/**
+ * @brief Starts a Hard Reset the Device Policy Manager asked for, in the
+ *	  Hard Reset state of the current power role.
+ */
+static void pe_send_requested_hard_reset(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+#ifdef CONFIG_USBC_CSM_SUPPORTS_SOURCE
+	if (pe->power_role == TC_ROLE_SOURCE) {
+		/*
+		 * Leaving PE_SRC_Transition_Supply this way must not send the
+		 * PS_RDY its exit sends for an accepted request.
+		 */
+		pe->snk_request_reply = SNK_REQUEST_REJECT;
+		pe_set_state(dev, PE_SRC_HARD_RESET);
+		return;
+	}
+#endif
+	ARG_UNUSED(pe);
+	pe_set_state(dev, PE_SNK_HARD_RESET);
 }
 
 /**
@@ -179,13 +205,13 @@ void pe_run(const struct device *dev, const int32_t dpm_request)
 		pe->dpm_request = dpm_request;
 
 		/*
-		 * 8.3.3.3.8 PE_SNK_Hard_Reset State
-		 * The Policy Engine Shall transition to the PE_SNK_Hard_Reset
-		 * state from any state when:
+		 * 8.3.3.2.9 PE_SRC_Hard_Reset and 8.3.3.3.8 PE_SNK_Hard_Reset
+		 * The Policy Engine Shall transition to the Hard Reset state of
+		 * its power role from any state when:
 		 * - Hard Reset request from Device Policy Manager
 		 */
 		if (dpm_request == REQUEST_PE_HARD_RESET_SEND) {
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_send_requested_hard_reset(dev);
 		}
 
 		/* Run state machine */
@@ -825,6 +851,10 @@ static void pe_drs_send_swap_entry(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
+	/* Outcomes of an earlier message would end this state at once */
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+
 	/* Send Swap DR message */
 	pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_DR_SWAP);
 }
@@ -884,6 +914,17 @@ static enum smf_state_result pe_drs_send_swap_run(void *obj)
 		pe_set_ready_state(dev);
 		return SMF_EVENT_PROPAGATE;
 	}
+
+	/*
+	 * A DR_Swap that is not sent after retries is followed by a Soft
+	 * Reset, as any Message is (8.3.3.4.1.1). The SenderResponseTimer
+	 * starts only once the DR_Swap is sent, so it can't end this state.
+	 */
+	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
+		policy_notify(dev, PROTOCOL_ERROR);
+		pe_send_soft_reset(dev, PD_PACKET_SOP);
+	}
+
 	return SMF_EVENT_PROPAGATE;
 }
 
@@ -986,6 +1027,45 @@ static enum smf_state_result pe_suspend_run(void *obj)
 }
 
 /**
+ * @brief Returns true if the port is attached as a Source.
+ */
+static bool pe_is_source(const struct device *dev)
+{
+	return IS_ENABLED(CONFIG_USBC_CSM_SUPPORTS_SOURCE) &&
+	       pe_get_power_role(dev) == TC_ROLE_SOURCE;
+}
+
+/**
+ * @brief Leaves a Soft Reset that completed.
+ *
+ * The Soft Reset states are shared by both power roles. Once the Soft Reset
+ * completes, a Source sends its capabilities and a Sink waits for them.
+ */
+static void pe_soft_reset_complete(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+
+	/*
+	 * The Soft Reset was the AMS. Left set, this flag has the Protocol
+	 * Layer of a Source hold every message of the renegotiation for
+	 * tSinkTx, as if each started a new AMS, and the Accept then misses
+	 * the Sink's SenderResponseTimer.
+	 */
+	atomic_clear_bit(data->pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
+
+	pe_set_state(dev,
+		     pe_is_source(dev) ? PE_SRC_SEND_CAPABILITIES : PE_SNK_WAIT_FOR_CAPABILITIES);
+}
+
+/**
+ * @brief Leaves a Soft Reset that failed, with a Hard Reset.
+ */
+static void pe_soft_reset_failed(const struct device *dev)
+{
+	pe_set_state(dev, pe_is_source(dev) ? PE_SRC_HARD_RESET : PE_SNK_HARD_RESET);
+}
+
+/**
  * @brief The PE_SOFT_RESET state has two embedded states
  *	  that handle sending an accept message.
  */
@@ -1034,7 +1114,7 @@ static enum smf_state_result pe_soft_reset_run(void *obj)
 		 *      1: Accept message sent to SOP
 		 */
 		if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
-			pe_set_state(dev, PE_SNK_WAIT_FOR_CAPABILITIES);
+			pe_soft_reset_complete(dev);
 		} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
 			/*
 			 * The Policy Engine Shall transition to the
@@ -1042,7 +1122,7 @@ static enum smf_state_result pe_soft_reset_run(void *obj)
 			 *      1: Protocol Layer indicates that a
 			 *         transmission error has occurred.
 			 */
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_soft_reset_failed(dev);
 		}
 		break;
 	}
@@ -1058,7 +1138,7 @@ static void pe_send_soft_reset_entry(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
-	LOG_INF("PE_SNK_Send_Soft_Reset");
+	LOG_INF("PE_Send_Soft_Reset");
 
 	/* Reset Protocol Layer */
 	prl_reset(dev);
@@ -1099,7 +1179,7 @@ static enum smf_state_result pe_send_soft_reset_run(void *obj)
 		header = prl_rx->emsg.header;
 
 		if (received_control_message(dev, header, PD_CTRL_ACCEPT)) {
-			pe_set_state(dev, PE_SNK_WAIT_FOR_CAPABILITIES);
+			pe_soft_reset_complete(dev);
 		}
 	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
 		/*
@@ -1107,7 +1187,7 @@ static enum smf_state_result pe_send_soft_reset_run(void *obj)
 		 *      1: A SenderResponseTimer timeout occurs (Handled in Super State)
 		 *      2: Or the Protocol Layer indicates that a transmission error has occurred
 		 */
-		pe_set_state(dev, PE_SNK_HARD_RESET);
+		pe_soft_reset_failed(dev);
 	}
 	return SMF_EVENT_PROPAGATE;
 }
@@ -1257,7 +1337,7 @@ static enum smf_state_result pe_sender_response_run(void *obj)
 		 * depending on the current Data Role
 		 */
 		case PE_SEND_SOFT_RESET:
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_soft_reset_failed(dev);
 			break;
 		case PE_DRS_SEND_SWAP:
 			pe_set_ready_state(dev);
