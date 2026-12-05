@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config LORA_LR11XX_NATIVE
-	bool "Semtech LR11XX native driver (experimental)"
+	bool "Semtech LR11XX native driver [EXPERIMENTAL]"
 	default y
 	depends on LORA_MODULE_BACKEND_NATIVE
 	depends on DT_HAS_SEMTECH_LR1121_ENABLED
+	select LORA_NATIVE_RADIO
+	select LORA_LR_HAL
 	select SPI
 	select GPIO
 	help
