@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  LitePCIe firmware-controlled endpoint controller (CSR interface v2).
+
+  The controller has one function with a fixed BAR 0, mapped on memory, an
+  outbound window on the memory of the host, and MSI.
+compatible: "litex,pcie-epc"
+include: pcie-epc.yaml
+properties:
+  reg:
+    required: true
+    description: |
+      CSR block of the controller, followed by the outbound window. Without
+      the window the controller cannot map host addresses.
+
+  bar0-size:
+    type: int
+    required: true
+    description: Fixed BAR0 aperture configured in the PCIe hard IP
