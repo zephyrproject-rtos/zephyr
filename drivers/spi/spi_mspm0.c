@@ -214,6 +214,8 @@ static int spi_mspm0_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_mspm0_data *data = dev->data;
 	int ret;
 	uint8_t dfs, word_size;
@@ -253,6 +255,8 @@ static int spi_mspm0_transceive(const struct device *dev,
 
 static int spi_mspm0_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_mspm0_data *data = dev->data;
 	SPI_Regs *regs = spi_mspm0_regs(dev);
 
@@ -275,6 +279,8 @@ static DEVICE_API(spi, spi_mspm0_api) = {
 
 static int spi_mspm0_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_mspm0_config *config = dev->config;
 	struct spi_mspm0_data *data = dev->data;
 	SPI_Regs *regs;

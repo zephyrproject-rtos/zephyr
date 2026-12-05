@@ -161,6 +161,8 @@ static void spi_xmc4xxx_shift_frames(const struct device *dev)
 #if defined(CONFIG_SPI_XMC4XXX_INTERRUPT)
 static void spi_xmc4xxx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_xmc4xxx_data *data = dev->data;
 	const struct spi_xmc4xxx_config *config = dev->config;
 	struct spi_context *ctx = &data->ctx;
@@ -330,6 +332,8 @@ static int spi_xmc4xxx_transceive_async(const struct device *dev, const struct s
 					spi_callback_t cb,
 					void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_xmc4xxx_transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
@@ -488,6 +492,8 @@ static int spi_xmc4xxx_transceive_sync(const struct device *dev, const struct sp
 				       const struct spi_buf_set *tx_bufs,
 				       const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if defined(CONFIG_SPI_XMC4XXX_DMA)
 	struct spi_xmc4xxx_data *data = dev->data;
 
@@ -501,6 +507,8 @@ static int spi_xmc4xxx_transceive_sync(const struct device *dev, const struct sp
 
 static int spi_xmc4xxx_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_xmc4xxx_data *data = dev->data;
 
 	if (!spi_context_configured(&data->ctx, config)) {
@@ -548,6 +556,8 @@ static void spi_xmc4xxx_configure_tx_service_requests(const struct device *dev)
 
 static int spi_xmc4xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_xmc4xxx_data *data = dev->data;
 	const struct spi_xmc4xxx_config *config = dev->config;
 	int ret;

@@ -136,6 +136,8 @@ static int spi_cc13xx_cc26xx_transceive(const struct device *dev,
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc13xx_cc26xx_config *cfg = dev->config;
 	struct spi_cc13xx_cc26xx_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -185,6 +187,8 @@ done:
 static int spi_cc13xx_cc26xx_release(const struct device *dev,
 				     const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc13xx_cc26xx_config *cfg = dev->config;
 	struct spi_cc13xx_cc26xx_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;

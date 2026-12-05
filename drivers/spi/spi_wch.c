@@ -185,11 +185,15 @@ static int spi_wch_transceive_sync(const struct device *dev, const struct spi_co
 				   const struct spi_buf_set *tx_bufs,
 				   const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_wch_transceive(dev, config, tx_bufs, rx_bufs);
 }
 
 static int spi_wch_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_wch_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -199,6 +203,8 @@ static int spi_wch_release(const struct device *dev, const struct spi_config *co
 
 static int spi_wch_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct spi_wch_config *cfg = dev->config;
 	struct spi_wch_data *data = dev->data;
