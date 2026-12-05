@@ -275,6 +275,14 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* On the i.MX RT7xx CM33 CPU0 core (:zephyr:board:`mimxrt700_evk`, :zephyr:board:`frdm_imxrt700`),
+  :kconfig:option:`CONFIG_DCACHE` now defaults to ``n`` when :kconfig:option:`CONFIG_MCUX_ELS_PKC`
+  is enabled, which is the default when :kconfig:option:`CONFIG_MBEDTLS_PSA_CRYPTO_C` is enabled.
+  The ELS accesses memory through its own bus master and no data cache maintenance is done around
+  its operations, so with the data cache enabled its results are corrupted. Applications that need
+  the data cache must disable :kconfig:option:`CONFIG_MCUX_ELS_PKC`, which makes PSA crypto use
+  the software implementation.
+
 Device Drivers and Devicetree
 *****************************
 
