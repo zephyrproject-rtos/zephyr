@@ -1519,6 +1519,19 @@ static ssize_t quic_stream_send(struct quic_stream *stream, const uint8_t *buf,
 		return -EPIPE;
 	}
 
+	/* A stream that RESET_STREAM ended fails before flow control is
+	 * looked at. A full window would return EAGAIN for good, while poll()
+	 * reports the stream as writable. The check under tx_lock below is
+	 * the one that keeps data past the final size from being sent.
+	 */
+	k_mutex_lock(&stream->tx_lock, K_FOREVER);
+	ret = stream->tx_reset ? -EPIPE : 0;
+	k_mutex_unlock(&stream->tx_lock);
+
+	if (ret < 0) {
+		return ret;
+	}
+
 	/* Handle QUIC Flow Control.
 	 * We cannot send more data than the peer's MAX_STREAM_DATA limit
 	 * or the connection-level MAX_DATA limit.
@@ -2348,6 +2361,21 @@ static int quic_stream_getsockopt_ctx(void *obj, int level, int optname,
 			*(int *)optval = stream->received_early_data ? 1 : 0;
 			return 0;
 		}
+
+		case ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE: {
+			if (*optlen != sizeof(uint64_t)) {
+				errno = EINVAL;
+				return -1;
+			}
+
+			if (atomic_get(&stream->peer_reset_received) == 0) {
+				errno = ENODATA;
+				return -1;
+			}
+
+			*(uint64_t *)optval = stream->peer_reset_error_code;
+			return 0;
+		}
 		}
 		break;
 
@@ -2358,6 +2386,71 @@ static int quic_stream_getsockopt_ctx(void *obj, int level, int optname,
 
 	errno = ENOPROTOOPT;
 	return -1;
+}
+
+/*
+ * Abort the sending part of a stream with RESET_STREAM (RFC 9000 ch. 3.1,
+ * 19.4). The stream then counts as reset: nothing more is sent on it, and
+ * closing it sends no FIN. Setting it again sends the same RESET_STREAM.
+ */
+static int quic_stream_reset_send(struct quic_stream *stream, const void *optval,
+				  net_socklen_t optlen)
+{
+	struct quic_endpoint *ep;
+	uint64_t final_size;
+	uint64_t code;
+	int ret;
+
+	if (optlen != sizeof(code)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	memcpy(&code, optval, sizeof(code));
+	if (code > QUIC_VARINT_MAX) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	ep = quic_stream_endpoint_get(stream);
+	if (ep == NULL) {
+		errno = ENOTCONN;
+		return -1;
+	}
+
+	/* A unidirectional stream that the peer opened has no sending part */
+	if ((stream->id & QUIC_STREAM_UNIDIRECTIONAL) != 0U &&
+	    ((stream->id & QUIC_STREAM_SERVER) != 0U) != ep->is_server) {
+		errno = EINVAL;
+		ret = -1;
+		goto out;
+	}
+
+	/* RESET_STREAM goes in a 1-RTT packet */
+	if (!ep->crypto.application.initialized) {
+		errno = ENOTCONN;
+		ret = -1;
+		goto out;
+	}
+
+	(void)quic_stream_reset_sending(ep, stream, &code, &final_size);
+
+	ret = quic_send_reset_stream(ep, stream->id, code, final_size);
+	if (ret < 0) {
+		/* The stream stays reset, and setting the option again sends
+		 * the same frame
+		 */
+		errno = -ret;
+		ret = -1;
+		goto out;
+	}
+
+	ret = 0;
+
+out:
+	quic_endpoint_unref(ep);
+
+	return ret;
 }
 
 static int quic_stream_setsockopt_ctx(void *obj, int level, int optname,
@@ -2386,6 +2479,8 @@ static int quic_stream_setsockopt_ctx(void *obj, int level, int optname,
 			stream->stop_sending_error_code = code;
 			return 0;
 		}
+		case ZSOCK_QUIC_SO_STREAM_RESET:
+			return quic_stream_reset_send(stream, optval, optlen);
 		default:
 			return -ENOTSUP;
 		}

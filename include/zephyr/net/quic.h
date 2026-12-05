@@ -206,6 +206,36 @@ enum {
 	 * (@rfc{9000,section-10.2.3}).
 	 */
 	ZSOCK_QUIC_SO_APPLICATION_CLOSE_CODE = 10,
+
+	/**
+	 * Abort the sending part of a stream with an error of the application
+	 * protocol.
+	 *
+	 * The option value is a pointer to a uint64_t holding the application
+	 * error code, at most 2^62 - 1, and is only valid with setsockopt() on
+	 * QUIC stream sockets that can send. The peer is sent a RESET_STREAM
+	 * frame carrying the code (@rfc{9000,section-3.1}), which is sent again
+	 * until the peer acknowledges it (@rfc{9000,section-13.3}), also after
+	 * the stream is closed. Data not yet sent is dropped, later sends fail
+	 * with EPIPE and closing the stream sends no FIN. An application
+	 * protocol uses this to abandon a response, as HTTP/3 does for an
+	 * incomplete request (@rfc{9114,section-4.1}). Setting it again sends
+	 * the same RESET_STREAM frame again, with the code of the first reset.
+	 * It fails with EINVAL for a code that is too large or a stream that
+	 * cannot send, and with ENOTCONN when the connection is gone or has no
+	 * 1-RTT keys yet, as the frame is not sent in 0-RTT packets.
+	 */
+	ZSOCK_QUIC_SO_STREAM_RESET = 11,
+
+	/**
+	 * Read the application error code the peer reset a stream with.
+	 *
+	 * The option value is a pointer to a uint64_t and is only valid with
+	 * getsockopt() on QUIC stream sockets. It fails with ENODATA as long as
+	 * no RESET_STREAM frame (@rfc{9000,section-19.4}) has been received for
+	 * the stream.
+	 */
+	ZSOCK_QUIC_SO_STREAM_PEER_RESET_CODE = 12,
 };
 
 /** How the peer closed the connection, see ZSOCK_QUIC_SO_PEER_CLOSE. */
