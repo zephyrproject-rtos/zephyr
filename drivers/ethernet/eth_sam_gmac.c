@@ -289,7 +289,7 @@ static int priority_queue_init_as_idle(Gmac *gmac, struct gmac_queue *queue)
 
 	/* Setup RX descriptor lists */
 	/* Take ownership from GMAC and set the wrap bit */
-	rx_desc_list->buf[0].w0 = GMAC_RXW0_WRAP;
+	rx_desc_list->buf[0].w0 = GMAC_RXW0_OWNERSHIP | GMAC_RXW0_WRAP;
 	rx_desc_list->buf[0].w1 = 0U;
 	/* Setup TX descriptor lists */
 	tx_desc_list->buf[0].w0 = 0U;
@@ -1819,7 +1819,8 @@ static void eth_iface_init(struct net_if *iface)
 	for (i = 0; i < CONFIG_NET_TC_RX_COUNT; ++i) {
 		gmac->GMAC_ST1RPQ[i] =
 			GMAC_ST1RPQ_DSTCM(i) |
-			GMAC_ST1RPQ_QNB(CONFIG_ETH_SAM_GMAC_FORCED_QUEUE);
+			GMAC_ST1RPQ_QNB(CONFIG_ETH_SAM_GMAC_FORCED_QUEUE) |
+			GMAC_ST1RPQ_DSTCE;
 	}
 #elif GMAC_ACTIVE_QUEUE_NUM == NET_TC_RX_COUNT
 	/* If TC configuration is compatible with HW configuration, setup the
@@ -1827,7 +1828,8 @@ static void eth_iface_init(struct net_if *iface)
 	 * Map them 1:1 - TC 0 -> Queue 0, TC 1 -> Queue 1 etc.
 	 */
 	for (i = 0; i < CONFIG_NET_TC_RX_COUNT; ++i) {
-		gmac->GMAC_ST1RPQ[i] = GMAC_ST1RPQ_DSTCM(i) | GMAC_ST1RPQ_QNB(i);
+		gmac->GMAC_ST1RPQ[i] = GMAC_ST1RPQ_DSTCM(i) | GMAC_ST1RPQ_QNB(i) |
+				       GMAC_ST1RPQ_DSTCE;
 	}
 #elif defined(CONFIG_NET_VLAN)
 	/* If VLAN is enabled, route packets according to VLAN priority */
@@ -2187,16 +2189,18 @@ static DEVICE_API(ethernet, eth_api) = {
 
 #define BUF_RX_DESC_QUE(n, x) &rx_desc##n##_que[PRIORITY_QUEUE##x##_RX_DESC_IDX]
 #define BUF_TX_DESC_QUE(n, x) &tx_desc##n##_que[PRIORITY_QUEUE##x##_TX_DESC_IDX]
+/* Idle priority queues have a single descriptor, see priority_queue_init_as_idle() */
+#define QUEUE_DESC_COUNT(x, count) (((x) <= GMAC_ACTIVE_PRIORITY_QUEUE_NUM) ? (count) : 1U)
 #define DEFN_DATA_QUEUE_LIST(n, x)							\
 		{									\
 			.que_idx = GMAC_QUE_##x,					\
 			.rx_desc_list = {						\
 				.buf = BUF_RX_DESC_QUE(n, x),				\
-				.len = MAIN_QUEUE_RX_DESC_COUNT,			\
+				.len = QUEUE_DESC_COUNT(x, MAIN_QUEUE_RX_DESC_COUNT),	\
 			},								\
 			.tx_desc_list = {						\
 				.buf = BUF_TX_DESC_QUE(n, x),				\
-				.len = MAIN_QUEUE_TX_DESC_COUNT,			\
+				.len = QUEUE_DESC_COUNT(x, MAIN_QUEUE_TX_DESC_COUNT),	\
 			},								\
 			DEFN_RX_FLAG_LIST_##x(n)					\
 			DEFN_TX_FLAG_LIST(n, x)						\
