@@ -4481,6 +4481,7 @@ int bt_conn_create_auto_stop(void)
 	}
 
 	if (!atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING)) {
+		bt_conn_unref(conn);
 		return -EINVAL;
 	}
 
