@@ -393,6 +393,12 @@ Other notable changes
     initialization, including builds without system power management. See the
     :ref:`migration guide <migration_4.6>` for downstream voltage configuration.
 
+* Arduino
+
+  * ``west flash -r adb-openocd`` programs the :zephyr:board:`arduino_uno_q` through its QRB2210
+    with the new ``adb-openocd`` runner, which copies the image over ADB and runs the OpenOCD
+    shipped on the board, so only ``adb`` is needed on the host instead of an external ST-LINK.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
