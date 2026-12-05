@@ -1,0 +1,30 @@
+# Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+title: STM32WBA series pin controller
+
+description: |
+  Identical to the "regular" pin controller with "st,stm32-pinctrl" compatible,
+  except that the "very-high-speed" slew rate is not available, as OSPEED=0b11
+  is a reserved value on the STM32WBA series.
+
+compatible: "st,stm32wba-pinctrl"
+
+include:
+  - name: st,stm32-pinctrl.yaml
+    child-binding:
+      property-blocklist:
+        - slew-rate
+
+child-binding:
+  properties:
+    slew-rate:
+      type: string
+      default: "low-speed"
+      enum:
+        - "low-speed"           # Default value.
+        - "medium-speed"
+        - "high-speed"
+      description: |
+        Pin speed. Default to low-speed. The hardware reset value could differ
+        for some pins. Carefully check reference manual for these pins.
