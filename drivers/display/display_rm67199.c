@@ -446,9 +446,16 @@ static int rm67199_init(const struct device *dev)
 	return ret;
 }
 
+static int rm67199_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			 const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, rm67199_api) = {
 	.blanking_on = rm67199_blanking_on,
 	.blanking_off = rm67199_blanking_off,
+	.write = rm67199_write,
 	.set_pixel_format = rm67199_set_pixel_format,
 	.set_orientation = rm67199_set_orientation,
 };

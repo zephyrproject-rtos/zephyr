@@ -100,7 +100,7 @@ static int rm68200_write(const struct device *dev, const uint16_t x,
 			 const struct display_buffer_descriptor *desc,
 			 const void *buf)
 {
-	return 0;
+	return -ENOTSUP;
 }
 
 static int rm68200_blanking_off(const struct device *dev)

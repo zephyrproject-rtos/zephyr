@@ -118,9 +118,16 @@ static int ek79007_set_orientation(const struct device *dev,
 	return -ENOTSUP;
 }
 
+static int ek79007_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			 const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, ek79007_api) = {
 	.blanking_on = ek79007_blanking_on,
 	.blanking_off = ek79007_blanking_off,
+	.write = ek79007_write,
 	.get_capabilities = ek79007_get_capabilities,
 	.set_pixel_format = ek79007_set_pixel_format,
 	.set_orientation = ek79007_set_orientation,
