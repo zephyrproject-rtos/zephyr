@@ -145,6 +145,8 @@ enum {
 	BT_ADV_USE_IDENTITY,
 	/* Advertiser has been temporarily disabled. */
 	BT_ADV_PAUSED,
+	/* Advertiser is being stopped by the application. */
+	BT_ADV_STOPPING,
 	/* Periodic Advertising has been enabled in the controller. */
 	BT_PER_ADV_ENABLED,
 	/* Periodic Advertising parameters has been set in the controller. */

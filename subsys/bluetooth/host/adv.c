@@ -1331,7 +1331,8 @@ static int adv_start_ext(struct bt_le_ext_adv *adv,
 		return -ENOTSUP;
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+	    atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
 		return -EALREADY;
 	}
 
@@ -1446,6 +1447,7 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 int bt_le_adv_stop(void)
 {
 	struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
+	bool rpa_update;
 	int err;
 
 	if (!adv) {
@@ -1455,11 +1457,15 @@ int bt_le_adv_stop(void)
 
 	bt_le_lim_adv_cancel_timeout(adv);
 
-	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	atomic_set_bit(adv->flags, BT_ADV_STOPPING);
+	rpa_update = atomic_test_and_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+
+	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED) && !rpa_update) {
 		/* Legacy advertiser exists, but is not currently advertising.
 		 * This happens when keep advertising behavior is active but
 		 * no conn object is available to do connectable advertising.
 		 */
+		atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
 		bt_le_adv_delete_legacy();
 		return 0;
 	}
@@ -1473,15 +1479,20 @@ int bt_le_adv_stop(void)
 	    BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
 		err = bt_le_adv_set_enable_ext(adv, false, NULL);
 		if (err) {
+			atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+			atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
 			return err;
 		}
 	} else {
 		err = bt_le_adv_set_enable_legacy(adv, false);
 		if (err) {
+			atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
 			return err;
 		}
 	}
 
+	atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+	atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
 	bt_le_adv_delete_legacy();
 
 #if defined(CONFIG_BT_OBSERVER)
@@ -1525,7 +1536,8 @@ int bt_le_ext_adv_get_info(const struct bt_le_ext_adv *adv,
 	info->tx_power = adv->tx_power;
 	info->addr = &adv->adv_addr;
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+	    atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
 		info->ext_adv_state = BT_LE_EXT_ADV_STATE_ENABLED;
 	} else {
 		info->ext_adv_state = BT_LE_EXT_ADV_STATE_DISABLED;
@@ -1619,7 +1631,8 @@ int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 		}
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+	    atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
 		return -EINVAL;
 	}
 
@@ -1642,7 +1655,8 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		return -EINVAL;
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+	    atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
 		return -EALREADY;
 	}
 
@@ -1704,6 +1718,9 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 
 int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 {
+	bool rpa_update;
+	int err;
+
 	if (adv == NULL) {
 		LOG_DBG("adv is NULL");
 
@@ -1712,7 +1729,11 @@ int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 
 	bt_le_lim_adv_cancel_timeout(adv);
 
-	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	atomic_set_bit(adv->flags, BT_ADV_STOPPING);
+	rpa_update = atomic_test_and_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+
+	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED) && !rpa_update) {
+		atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
 		return 0;
 	}
 
@@ -1729,7 +1750,11 @@ int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 		le_adv_stop_free_conn(adv, 0);
 	}
 
-	return bt_le_adv_set_enable_ext(adv, false, NULL);
+	err = bt_le_adv_set_enable_ext(adv, false, NULL);
+	atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
+	atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
+
+	return err;
 }
 
 int bt_le_ext_adv_set_data(struct bt_le_ext_adv *adv,
@@ -1774,7 +1799,8 @@ int bt_le_ext_adv_delete(struct bt_le_ext_adv *adv)
 	}
 
 	/* Advertising set should be stopped first */
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+	    atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
 		return -EINVAL;
 	}
 
@@ -2345,10 +2371,12 @@ static void adv_set_terminated(struct bt_le_ext_adv *adv,
 	bt_le_lim_adv_cancel_timeout(adv);
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
-	was_adv_enabled = atomic_test_bit(adv->flags, BT_ADV_ENABLED);
+	was_adv_enabled = atomic_test_bit(adv->flags, BT_ADV_ENABLED) ||
+			  atomic_test_bit(adv->flags, BT_ADV_RPA_UPDATE);
 #endif
 
 	atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+	atomic_clear_bit(adv->flags, BT_ADV_RPA_UPDATE);
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
 	bt_dev.adv_conn_id = adv->id;
