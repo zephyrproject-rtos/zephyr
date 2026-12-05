@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Rockchip RK3588 DWC MSHC eMMC SDHCI controller
+
+compatible: "rockchip,rk3588-dwcmshc"
+
+include:
+  - snps,dw-mshc.yaml
+  - pinctrl-device.yaml
+  - reset-device.yaml
+
+properties:
+  clocks:
+    required: true
+    description: |
+      Must contain core, bus, axi, block, and timer clocks.
+
+  clock-names:
+    required: true
+    description: |
+      Must contain "core", "bus", "axi", "block", and "timer".
+
+  resets:
+    required: true
+    description: |
+      Must contain core, bus, axi, block, and timer reset lines.
+
+  reset-names:
+    required: true
+    description: |
+      Must contain "core", "bus", "axi", "block", and "timer".
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
