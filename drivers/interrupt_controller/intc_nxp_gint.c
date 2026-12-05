@@ -84,6 +84,8 @@ static inline void gint_write_reg(const struct nxp_gint_config *config,
 
 static void nxp_gint_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_gint_data *data = dev->data;
 	const struct nxp_gint_config *config = dev->config;
 	uint32_t ctrl;
@@ -264,6 +266,8 @@ static void nxp_gint_reset_reg(const struct device *dev)
 
 static int nxp_gint_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_gint_config *config = dev->config;
 	struct nxp_gint_data *data = dev->data;
 

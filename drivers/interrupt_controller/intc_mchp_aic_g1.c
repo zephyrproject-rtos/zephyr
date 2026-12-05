@@ -163,6 +163,8 @@ void z_aic_irq_init(void)
 
 int mchp_aic_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mchp_aic_dev_cfg *const cfg = dev->config;
 	aic_registers_t *aic = (aic_registers_t *)(uintptr_t)cfg->regs;
 	k_spinlock_key_t key;
