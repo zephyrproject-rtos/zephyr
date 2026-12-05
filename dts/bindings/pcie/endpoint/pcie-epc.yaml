@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+description: PCIe endpoint controller (EPC) common properties
+
+include: base.yaml
+
+properties:
+  max-functions:
+    type: int
+    required: true
+    min: 1
+    max: 8
+    description: |
+      Number of endpoint functions the controller can host.

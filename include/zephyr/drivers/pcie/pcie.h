@@ -469,12 +469,19 @@ extern bool pcie_connect_dynamic_irq(pcie_bdf_t bdf,
  * the high-order bits (and is, thus, not a BAR itself).
  */
 
+/** Number of BAR slots in a Type 0 configuration header. */
+#define PCIE_CONF_BAR_COUNT	6
 #define PCIE_CONF_BAR0		4U
 #define PCIE_CONF_BAR1		5U
 #define PCIE_CONF_BAR2		6U
 #define PCIE_CONF_BAR3		7U
 #define PCIE_CONF_BAR4		8U
 #define PCIE_CONF_BAR5		9U
+
+/** Memory BAR type field encoding for a 32-bit address. */
+#define PCIE_CONF_BAR_MEM_TYPE_32	0U
+/** Memory BAR type field encoding for a 64-bit address. */
+#define PCIE_CONF_BAR_MEM_TYPE_64	0x4U
 
 #define PCIE_CONF_BAR_IO(w)		(((w) & 0x00000001U) == 0x00000001U)
 #define PCIE_CONF_BAR_MEM(w)		(((w) & 0x00000001U) != 0x00000001U)
