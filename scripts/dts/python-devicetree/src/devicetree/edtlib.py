@@ -1193,8 +1193,13 @@ class Node:
       A list with the nodes that the node directly depends on
 
     status:
-      The node's status property value, as a string, or "okay" if the node
-      has no status property set.
+      The node's effective status, as a string. If the node has no status
+      property set, or its status property is "okay", this is the effective
+      status of the node's parent. Otherwise, this is the value of the node's
+      status property.
+
+      The root node ("/") has no parent; its effective status is the value of
+      its status property, or "okay" if the property is not set.
 
     read_only:
       True if the node has a 'read-only' property, and False otherwise
@@ -1443,6 +1448,13 @@ class Node:
             as_string = "okay"
         else:
             as_string = status.to_string()
+
+        if as_string == "okay":
+            # An "okay" node inherits the effective status of its parent
+            # (except "/", which has no parent).
+            parent = self.parent
+            if parent is not None:
+                as_string = parent.status
 
         return as_string
 

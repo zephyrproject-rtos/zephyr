@@ -139,8 +139,28 @@ def handle_disabled_node(node: edtlib.Node) -> list[str]:
     Handle diagnosis for a disabled DT node.
     """
     edt = node.edt
-    status_prop = node._node.props.get('status')
-    lines = [f"'{format_node(node)}' is disabled in {status_prop.filename}:{status_prop.lineno}"]
+
+    # A node inherits the status of its parent, so the node itself and any of
+    # its ancestors may be disabled by their own status property.
+    lines = []
+    self_disabled = False
+    parents_disabled = False
+    disabled_by = node
+    while disabled_by is not None:
+        status_prop = disabled_by._node.props.get('status')
+        if status_prop is not None and status_prop.to_string() != "okay":
+            location = f"{status_prop.filename}:{status_prop.lineno}"
+            if disabled_by is node:
+                self_disabled = True
+                lines.append(f"'{format_node(node)}' is disabled in {location}")
+            else:
+                parents_disabled = True
+                also = "also " if len(lines) > 0 else ""
+                lines.append(
+                    f"'{format_node(node)}' is {also}disabled because its parent "
+                    f"'{format_node(disabled_by)}' is disabled in {location}"
+                )
+        disabled_by = disabled_by.parent
 
     # Show dependency
     users = getattr(node, "required_by", [])
@@ -166,7 +186,14 @@ def handle_disabled_node(node: edtlib.Node) -> list[str]:
             f"""{', '.join([f"'{ref}'" for ref in sorted(alias_refs)])}"""
         )
 
-    lines.append("\nTry enabling the node by setting its 'status' property to 'okay'.")
+    lines.append("")
+    if self_disabled:
+        lines.append("Try enabling the node by setting its 'status' property to 'okay'.")
+    if parents_disabled:
+        prefix = "Also, try" if self_disabled else "Try"
+        lines.append(
+            f"{prefix} enabling the parent node(s) by setting their 'status' property to 'okay'."
+        )
 
     return lines
 
