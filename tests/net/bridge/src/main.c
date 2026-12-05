@@ -559,6 +559,55 @@ static void test_local_ipv4_tx_unicast_arp_miss(void)
  * is flooded out the other member ports. If the request were dropped (e.g. due
  * to a mismatched bridge link address length), no reply would be produced.
  */
+static void check_ipv4_dst(const struct net_eth_addr *expected)
+{
+	bool checked = false;
+
+	for (int i = 0; i < 3; i++) {
+		zassert_false(eth_fake_data[i].arp_seen,
+			      "iface %d: ARP sent for non-unicast dst",
+			      net_if_get_by_iface(eth_fake_data[i].iface));
+		if (!eth_fake_data[i].last_ipv4_seen) {
+			continue;
+		}
+
+		checked = true;
+
+		zassert_mem_equal(&eth_fake_data[i].last_ipv4_dst, expected, sizeof(*expected),
+				  "iface %d: wrong IPv4 frame dst MAC",
+				  net_if_get_by_iface(eth_fake_data[i].iface));
+	}
+
+	zassert_true(checked, "no IPv4 frame egressed any member port");
+}
+
+/* Locally originated IPv4 broadcast and multicast must leave the member ports
+ * directly, without ARP: the limited broadcast used to be dropped ("Gateway not
+ * set"), subnet broadcast and multicast used to trigger an ARP request.
+ */
+static void test_local_ipv4_tx_bcast_mcast(void)
+{
+	struct net_in_addr bcast = { { { 255, 255, 255, 255 } } };
+	struct net_in_addr subnet_bcast = { { { 192, 0, 2, 255 } } };
+	struct net_in_addr mcast = { { { 224, 0, 0, 251 } } };
+	struct net_eth_addr mcast_mac = {
+		.addr = { 0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb }
+	};
+
+	ensure_bridge_ipv4();
+
+	send_local_ipv4(&bcast);
+	check_ipv4_dst(net_eth_broadcast_addr());
+
+	send_local_ipv4(&subnet_bcast);
+	check_ipv4_dst(net_eth_broadcast_addr());
+
+	send_local_ipv4(&mcast);
+	check_ipv4_dst(&mcast_mac);
+
+	check_free_packet_count();
+}
+
 static void test_local_unicast_delivered_to_bridge(void)
 {
 	struct net_in_addr peer_ip = { { { 192, 0, 2, 9 } } };
@@ -1284,6 +1333,7 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 #if defined(CONFIG_NET_IPV4)
 	test_local_ipv4_tx_unicast();
 	test_local_ipv4_tx_unicast_arp_miss();
+	test_local_ipv4_tx_bcast_mcast();
 	test_local_unicast_delivered_to_bridge();
 #endif
 	test_recv_with_bridge();

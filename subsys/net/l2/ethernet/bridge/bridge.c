@@ -600,6 +600,26 @@ static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct ne
 		return pkt;
 	}
 
+	/* Broadcast and multicast need no ARP, as in the Ethernet L2 send path.
+	 * Without an address yet (e.g. a DHCP discover to 255.255.255.255), ARP
+	 * would fail looking for a gateway and drop the packet. The ports send
+	 * an unresolved destination to the broadcast address; a multicast one
+	 * gets its MAC here, since the ports no longer see the IPv4 family.
+	 */
+	if (net_ipv4_is_addr_mcast_raw(NET_IPV4_HDR(pkt)->dst)) {
+		struct net_eth_addr mac;
+
+		net_eth_ipv4_mcast_to_mac_addr((struct net_in_addr *)NET_IPV4_HDR(pkt)->dst,
+					       &mac);
+		(void)net_linkaddr_create(net_pkt_lladdr_dst(pkt), mac.addr, sizeof(mac.addr),
+					  NET_LINK_ETHERNET);
+		return pkt;
+	}
+
+	if (net_ipv4_is_addr_bcast_raw(bridge, NET_IPV4_HDR(pkt)->dst)) {
+		return pkt;
+	}
+
 	ret = net_arp_prepare(pkt, (struct net_in_addr *)NET_IPV4_HDR(pkt)->dst,
 			      NULL, &arp_pkt);
 	switch (ret) {
