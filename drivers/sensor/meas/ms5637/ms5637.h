@@ -56,11 +56,6 @@
 /* ADC read byte count (24-bit result) */
 #define MS5637_ADC_READ_LEN 3U
 
-/* CRC-4 parameters */
-#define MS5637_CRC4_POLY        0x3000U
-#define MS5637_CRC_NIBBLE_SHIFT 12U
-#define MS5637_CRC_NIBBLE_MASK  0x000FU
-
 /* Micro-degrees per centidegree for sensor_value_from_micro() */
 #define MS5637_MICRO_PER_CENTIDEG 10000
 

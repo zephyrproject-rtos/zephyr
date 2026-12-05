@@ -9,6 +9,7 @@ menuconfig MS5607
 	depends on DT_HAS_MEAS_MS5607_ENABLED
 	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_MEAS_MS5607),i2c)
 	select SPI if $(dt_compat_on_bus,$(DT_COMPAT_MEAS_MS5607),spi)
+	select SENSOR_MS5XXX_CRC4
 	help
 	  Enable driver for MS5607 pressure and temperature sensor.
 
