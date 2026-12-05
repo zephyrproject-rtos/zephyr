@@ -440,6 +440,8 @@ enum {
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_ADDED_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_REMOVED_VAL,
 
+	NET_EVENT_WIFI_CMD_STA_ROAMED_VAL,
+
 	NET_EVENT_WIFI_CMD_MAX,
 };
 
@@ -504,6 +506,8 @@ enum net_event_wifi_cmd {
 	/** Supplicant specific event */
 	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_RECEIVE),
 #endif
+	/** Station completed a roam */
+	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_STA_ROAMED),
 };
 
 /** Event emitted for Wi-Fi scan result */
@@ -545,6 +549,15 @@ enum net_event_wifi_cmd {
 /** Event signal change of connected AP */
 #define NET_EVENT_WIFI_SIGNAL_CHANGE				\
 	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_SIGNAL_CHANGE)
+
+/** @brief Station completed a roam. Event info is a @ref wifi_sta_roam_info. */
+#define NET_EVENT_WIFI_STA_ROAMED (NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_STA_ROAMED)
+
+/** @brief Information about a completed station roam. */
+struct wifi_sta_roam_info {
+	/** BSSID of the new access point. */
+	uint8_t bssid[WIFI_MAC_ADDR_LEN];
+};
 
 /** Event Neighbor Report Completed */
 #define NET_EVENT_WIFI_NEIGHBOR_REP_COMP			\
@@ -2774,6 +2787,29 @@ BUILD_ASSERT(!(IS_ENABLED(CONFIG_WIFI_USE_NATIVE_NETWORKING) && IS_ENABLED(CONFI
  * @param status Connect result status
  */
 void wifi_mgmt_raise_connect_result_event(struct net_if *iface, int status);
+
+/**
+ * @brief Report a completed station roam.
+ *
+ * Submits NET_EVENT_WIFI_STA_ROAMED with the new BSSID for every completed
+ * roam, whatever the state of the interface. If the link stayed up, it then
+ * requests an attachment change with net_if_attachment_changed(), which ignores
+ * an interface that is not operational. This does not order reports already
+ * pending or guarantee event delivery if the management event queue is full.
+ *
+ * Call this when the new access point is authorized. It does not matter whether
+ * the interface has left the dormant state by then. The caller determines
+ * whether the station roamed within its SSID.
+ *
+ * @param iface Station interface.
+ * @param bssid BSSID of the new access point, WIFI_MAC_ADDR_LEN bytes.
+ * @param link_stayed_up True if the roam did not take the interface down. False
+ *        if it did at any point, even if the interface is up again now:
+ *        NET_EVENT_IF_DOWN and NET_EVENT_IF_UP already report that change. An
+ *        interface that the user takes down and up during the roam does not
+ *        count, as NET_EVENT_IF_UP then precedes the new access point.
+ */
+void wifi_mgmt_sta_roamed(struct net_if *iface, const uint8_t *bssid, bool link_stayed_up);
 
 /** Wi-Fi management connect result event with the IEEE 802.11 codes
  *
