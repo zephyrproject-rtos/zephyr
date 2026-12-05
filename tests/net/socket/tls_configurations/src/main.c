@@ -125,6 +125,149 @@ static int check_hostname_scoped(void)
 
 	return 0;
 }
+
+#if CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT > 1
+#define CHECK_SESSION_EVICTION
+
+/* Connect with peer verification off, so that any hostname is accepted, and
+ * exchange one line so that a TLS 1.3 session ticket is received and cached.
+ */
+static int connect_with_hostname(const char *hostname)
+{
+	int verify = ZSOCK_TLS_PEER_VERIFY_NONE;
+	int session_cache = ZSOCK_TLS_SESSION_CACHE_ENABLED;
+	struct net_sockaddr_in addr = { 0 };
+	size_t len = sizeof(TEST_STRING) - 1;
+	int fd;
+	int ret;
+
+	addr.sin_family = NET_AF_INET;
+	addr.sin_port = net_htons(CONFIG_SERVER_PORT);
+	zsock_inet_pton(NET_AF_INET, CONFIG_SERVER_ADDR, &addr.sin_addr);
+
+#if defined(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)
+	fd = zsock_socket(addr.sin_family, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_3);
+#else
+	fd = zsock_socket(addr.sin_family, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_2);
+#endif
+	if (fd < 0) {
+		LOG_ERR("Failed to create TLS socket (%d)", errno);
+		return -errno;
+	}
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &verify, sizeof(verify));
+	if (ret < 0) {
+		ret = -errno;
+		LOG_ERR("Failed to set TLS_PEER_VERIFY option (%d)", ret);
+		goto fail;
+	}
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
+			       strlen(hostname) + 1);
+	if (ret < 0) {
+		ret = -errno;
+		LOG_ERR("Failed to set TLS_HOSTNAME option (%d)", ret);
+		goto fail;
+	}
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SESSION_CACHE, &session_cache,
+			       sizeof(session_cache));
+	if (ret < 0) {
+		ret = -errno;
+		LOG_ERR("Failed to enable TLS session cache (%d)", ret);
+		goto fail;
+	}
+
+	if (zsock_connect(fd, (struct net_sockaddr *)&addr, sizeof(addr)) < 0) {
+		ret = -errno;
+		LOG_ERR("Cannot connect as %s (%d)", hostname, ret);
+		goto fail;
+	}
+
+	if (zsock_send(fd, TEST_STRING, len, 0) < 0) {
+		ret = -errno;
+		LOG_ERR("Error sending as %s (%d)", hostname, ret);
+		goto fail;
+	}
+
+	ret = zsock_recv(fd, test_buf, len, ZSOCK_MSG_WAITALL);
+	if (ret != (int)len) {
+		LOG_ERR("Echo as %s failed (%d)", hostname, (ret < 0) ? -errno : ret);
+		ret = -EIO;
+		goto fail;
+	}
+
+	return fd;
+
+fail:
+	zsock_close(fd);
+	return ret;
+}
+
+static bool session_cached(int fd, const char *hostname)
+{
+	mbedtls_ssl_session session;
+	int ret;
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
+			       strlen(hostname) + 1);
+	if (ret < 0) {
+		LOG_ERR("Failed to set TLS_HOSTNAME option (%d)", errno);
+		return false;
+	}
+
+	mbedtls_ssl_session_init(&session);
+	ret = ztls_get_cached_session(fd, &session);
+	mbedtls_ssl_session_free(&session);
+
+	return ret == 0;
+}
+
+static int check_oldest_evicted(void)
+{
+	char hostname[sizeof("evict-000")];
+	int fd = INVALID_SOCKET;
+	int ret = 0;
+
+	/*
+	 * main() cached the session for "localhost" first. Connect once more
+	 * per cache slot, each time under a new hostname: the last session
+	 * fills a full cache, so it must replace the oldest entry,
+	 * "localhost", and keep all the newer ones.
+	 */
+	for (size_t i = 0; i < CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT; i++) {
+		if (fd != INVALID_SOCKET) {
+			zsock_close(fd);
+		}
+
+		/* The cache orders entries by k_uptime_get(); keep them apart. */
+		k_msleep(10);
+
+		snprintf(hostname, sizeof(hostname), "evict-%zu", i);
+		fd = connect_with_hostname(hostname);
+		if (fd < 0) {
+			return fd;
+		}
+	}
+
+	if (session_cached(fd, "localhost")) {
+		LOG_ERR("The oldest session was kept in a full cache");
+		ret = -EINVAL;
+	}
+
+	for (size_t i = 0; i < CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT; i++) {
+		snprintf(hostname, sizeof(hostname), "evict-%zu", i);
+		if (!session_cached(fd, hostname)) {
+			LOG_ERR("The session for %s was evicted", hostname);
+			ret = -EINVAL;
+		}
+	}
+
+	zsock_close(fd);
+
+	return ret;
+}
+#endif /* CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT > 1 */
 #endif /* USE_CERTIFICATE */
 #endif /* CONFIG_NET_SOCKETS_TEST_SESSION_CACHE */
 
@@ -212,6 +355,7 @@ void close_socket(void)
 {
 	if (socket_fd != INVALID_SOCKET) {
 		zsock_close(socket_fd);
+		socket_fd = INVALID_SOCKET;
 	}
 }
 
@@ -397,6 +541,14 @@ int main(void)
 		LOG_HEXDUMP_ERR(TEST_STRING, data_len, "Expected:");
 		ret = -EINVAL;
 	}
+
+#if defined(CHECK_SESSION_EVICTION)
+	if (ret == 0) {
+		/* OpenSSL s_server serves one connection at a time. */
+		close_socket();
+		ret = check_oldest_evicted();
+	}
+#endif
 
 exit:
 	LOG_INF("Test %s", (ret < 0) ? "FAILED" : "PASSED");
