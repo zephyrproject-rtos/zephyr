@@ -9,6 +9,7 @@ vendor: alif
 toolchain:
   - zephyr
 supported:
+  - can
   - gpio
   - i2c
   - spi

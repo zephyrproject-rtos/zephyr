@@ -394,5 +394,17 @@
 			current-speed = <115200>;
 			status = "disabled";
 		};
+
+		can0: can@49036000 {
+			compatible = "cast,can";
+			reg = <0x49036000 0x1000>, <0x49037000 0x1000>;
+			reg-names = "can_reg", "can_cnt_reg";
+			clocks = <&clockctrl ALIF_CAN0_PERIPH_CLK>;
+			clock-frequency = <20000000>;
+			can-fd;
+			can-fd-ctrl-reg = <0x4902f00c>;
+			can-fd-bit = <20>;
+			status = "disabled";
+		};
 	};
 };

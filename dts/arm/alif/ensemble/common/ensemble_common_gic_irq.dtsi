@@ -189,3 +189,9 @@
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 336 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
+
+&can0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 29 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	interrupt-names = "can_interrupt";
+};

@@ -168,4 +168,17 @@
 			bias-pull-up;
 		};
 	};
+
+	/* DevKit CAN transceiver: RX and standby on P0_4/P0_6, TX on P0_5 */
+	can0_default: can0_default {
+		group0 {
+			pinmux = <PIN_P0_4__CAN_RXD_B>,
+				 <PIN_P0_6__CAN_STBY_B>;
+			input-enable;
+		};
+
+		group1 {
+			pinmux = <PIN_P0_5__CAN_TXD_B>;
+		};
+	};
 };
