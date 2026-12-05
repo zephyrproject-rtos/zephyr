@@ -1,0 +1,29 @@
+# Copyright 2025-2026 Morse Micro
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Morse Micro Wi-Fi HaLow (IEEE 802.11ah) chip running Full Network
+  Offload (FNO), connected over UART.
+
+  The chip runs the Wi-Fi and TCP/IP stacks. The host drives it with the
+  MMAGIC protocol over the UART.
+
+  wake-gpios and busy-gpios enable power save and must be set together.
+
+compatible: "morsemicro,fno"
+
+include: [uart-device.yaml, wifi-offload.yaml]
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    required: true
+    description: Reset line of the chip, asserted low.
+
+  wake-gpios:
+    type: phandle-array
+    description: Host-to-chip line, asserted when the host has data for the chip.
+
+  busy-gpios:
+    type: phandle-array
+    description: Chip-to-host line, asserted when the chip has data for the host.
