@@ -22,7 +22,7 @@ extern "C" {
 #define FCB_CRC_SZ	sizeof(uint8_t)
 #define FCB_TMP_BUF_SZ	32
 
-#define FCB_ID_GT(a, b) (((int16_t)(a) - (int16_t)(b)) > 0)
+#define FCB_ID_GT(a, b) ((int16_t)((uint16_t)(a) - (uint16_t)(b)) > 0)
 
 #define MK32(val) ((((uint32_t)(val)) << 24) |			\
 		   (((uint32_t)((val) & 0xff)) << 16) |		\
