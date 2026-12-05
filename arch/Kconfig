@@ -454,6 +454,17 @@ config NOINIT_SNIPPET_FIRST
 	  file needs to come at the start of the section.  This configuration option
 	  allows that to happen.
 
+config SYSCALL_ALLOWLIST
+	string "System call allowlist file"
+	depends on USERSPACE
+	help
+	  Path to a file listing the system calls user threads may invoke, one
+	  name per line, '#' starts a comment. A relative path is resolved
+	  against the application source directory. Any other system call
+	  fails with an oops of the calling thread, and its marshalling and
+	  verification functions are removed from the image. Empty allows all
+	  system calls.
+
 config PRIVILEGED_STACK_SIZE
 	int "Size of privileged stack"
 	default 2048 if EMUL
