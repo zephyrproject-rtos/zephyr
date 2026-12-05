@@ -19,6 +19,11 @@
 
 LOG_MODULE_REGISTER(i2s_mcux_flexcomm);
 
+#if defined(CONFIG_SOC_SERIES_RW6XX)
+#define MCUX_RW6XX_AUDIO_44K1_FAMILY_CLOCK_RATE_HZ 11289600U
+#define MCUX_RW6XX_AUDIO_48K_FAMILY_CLOCK_RATE_HZ  12288000U
+#endif
+
 /* Device constant configuration parameters */
 struct i2s_mcux_config {
 	I2S_Type *base;
@@ -232,6 +237,30 @@ static int i2s_mcux_configure(const struct device *dev, enum i2s_dir dir,
 	if (clock_control_get_rate(cfg->clock_dev, cfg->clock_subsys, &base_frequency)) {
 		return -EINVAL;
 	}
+
+#if defined(CONFIG_SOC_SERIES_RW6XX)
+	if ((i2s_cfg->options & I2S_OPT_BIT_CLK_TARGET) == 0U) {
+		uint32_t desired_frequency = (i2s_cfg->frame_clk_freq % 11025U) == 0U
+						     ? MCUX_RW6XX_AUDIO_44K1_FAMILY_CLOCK_RATE_HZ
+						     : MCUX_RW6XX_AUDIO_48K_FAMILY_CLOCK_RATE_HZ;
+
+		if (base_frequency != desired_frequency) {
+			result = clock_control_set_rate(
+				cfg->clock_dev, cfg->clock_subsys,
+				(clock_control_subsys_rate_t)(uintptr_t)desired_frequency);
+			if (result != 0) {
+				LOG_ERR("failed to set base clock to %u Hz: %d", desired_frequency,
+					result);
+				return result;
+			}
+
+			if (clock_control_get_rate(cfg->clock_dev, cfg->clock_subsys,
+						   &base_frequency)) {
+				return -EINVAL;
+			}
+		}
+	}
+#endif
 
 	/*
 	 * Validate the configuration by converting it to SDK

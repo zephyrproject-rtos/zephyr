@@ -17,6 +17,11 @@ LOG_MODULE_REGISTER(clock_control);
 
 #define MCUX_LPC546XX_ENET_RMII_REF_CLK_HZ 50000000U
 
+#if defined(CONFIG_SOC_SERIES_RW6XX)
+#define MCUX_RW6XX_AUDIO_44K1_FAMILY_CLOCK_RATE_HZ 11289600U
+#define MCUX_RW6XX_AUDIO_48K_FAMILY_CLOCK_RATE_HZ  12288000U
+#endif
+
 #if defined(CONFIG_COUNTER_MCUX_CTIMER) || defined(CONFIG_PWM_MCUX_CTIMER)
 #if defined(CONFIG_SOC_FAMILY_MCXA) || defined(CONFIG_SOC_FAMILY_MCXL)
 #define MCUX_LPC_SYSCON_CTIMER_GATE(n) kCLOCK_GateCTIMER##n
@@ -1457,6 +1462,29 @@ static int SYSCON_SET_FUNC_ATTR mcux_lpc_syscon_clock_control_set_subsys_rate(
 				      ((CLKCTL0->LCDFCLKDIV & CLKCTL0_LCDFCLKDIV_DIV_MASK) + 1));
 		CLOCK_SetClkDiv(kCLOCK_DivLcdClk, (root_rate / clock_rate));
 		return 0;
+#endif
+#if defined(CONFIG_SOC_SERIES_RW6XX)
+	case MCUX_FLEXCOMM0_CLK:
+	case MCUX_FLEXCOMM1_CLK:
+	case MCUX_FLEXCOMM2_CLK:
+	case MCUX_FLEXCOMM3_CLK:
+	case MCUX_FLEXCOMM14_CLK: {
+		clock_avpll_ch_freq_t ch1_freq;
+
+		switch (clock_rate) {
+		case MCUX_RW6XX_AUDIO_44K1_FAMILY_CLOCK_RATE_HZ:
+			ch1_freq = kCLOCK_AvPllChFreq11p2896m;
+			break;
+		case MCUX_RW6XX_AUDIO_48K_FAMILY_CLOCK_RATE_HZ:
+			ch1_freq = kCLOCK_AvPllChFreq12p288m;
+			break;
+		default:
+			return -EINVAL;
+		}
+
+		CLOCK_ConfigAvPllCh(ch1_freq, kCLOCK_AvPllChUnchanged, true);
+		return 0;
+	}
 #endif
 	default:
 		/* Silence unused variable warning */
