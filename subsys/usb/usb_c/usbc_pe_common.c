@@ -1125,6 +1125,10 @@ static void pe_send_not_supported_entry(void *obj)
 	/* Notify the Device Policy Manager of unsupported message reception */
 	policy_notify(dev, MSG_NOT_SUPPORTED_RECEIVED);
 
+	/* The run handler acts on these, so forget any from an earlier message */
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+
 	/* Request the Protocol Layer to send a Not_Supported or Reject Message. */
 	if (prl_get_rev(dev, PD_PACKET_SOP) > PD_REV20) {
 		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_NOT_SUPPORTED);
@@ -1138,12 +1142,306 @@ static enum smf_state_result pe_send_not_supported_run(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
+	/*
+	 * Back to Ready once the reply is sent, discarded because a message
+	 * arrived first, or not sent after retries. The partner's own timer
+	 * covers a reply that never arrived.
+	 */
 	if (atomic_test_bit(pe->flags, PE_FLAGS_TX_COMPLETE) ||
-	    atomic_test_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)) {
+	    atomic_test_bit(pe->flags, PE_FLAGS_MSG_DISCARDED) ||
+	    atomic_test_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
 		atomic_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
 		atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+		atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
 		pe_set_ready_state(dev);
 	}
+	return SMF_EVENT_PROPAGATE;
+}
+
+/**
+ * @brief What PE_RESP_VDM found to do with the VDM, for its run handler
+ */
+enum pe_resp_vdm_submachine_states {
+	/** Nothing to send */
+	PE_RESP_VDM_DONE,
+	/** The response is being sent */
+	PE_RESP_VDM_SENDING,
+	/** Reply Not_Supported */
+	PE_RESP_VDM_NOT_SUPPORTED,
+};
+
+/**
+ * @brief Checks a Structured VDM request against what the specification
+ *	  requires of the commands it defines, in USB PD Revision 3.3,
+ *	  6.4.12.2 to 6.4.12.8 and 8.5.
+ */
+static bool pe_svdm_request_valid(const struct device *dev, const union pd_vdm_header hdr,
+				  const uint32_t count)
+{
+	bool ufp = pe_get_data_role(dev) == TC_ROLE_UFP;
+	uint32_t pos = hdr.svdm.object_position;
+
+	switch (hdr.svdm.command) {
+	case PD_SVDM_CMD_DISCOVER_IDENTITY:
+	case PD_SVDM_CMD_DISCOVER_SVIDS:
+		return (hdr.svdm.svid == PD_SID) && (count == 1U);
+	case PD_SVDM_CMD_DISCOVER_MODES:
+		return count == 1U;
+	case PD_SVDM_CMD_ENTER_MODE:
+		/* Only the DFP enters a mode, naming one of up to six */
+		return ufp && (count <= 2U) && (pos >= 1U) && (pos <= 6U);
+	case PD_SVDM_CMD_EXIT_MODE:
+		/* Object Position 7 exits every mode */
+		return ufp && (count == 1U) && (pos >= 1U);
+	case PD_SVDM_CMD_ATTENTION:
+		return (count <= 2U) && (pos >= 1U) && (pos <= 6U);
+	default:
+		/* Commands 0 and 7 to 15 are invalid; the SVID defines 16 to 31 */
+		return hdr.svdm.command >= (uint32_t)PD_SVDM_CMD_SVID_SPECIFIC;
+	}
+}
+
+/**
+ * @brief The fewest VDOs an ACK to a Structured VDM request may carry
+ */
+static uint32_t pe_svdm_ack_min_vdos(const union pd_vdm_header hdr)
+{
+	if (hdr.svdm.command == PD_SVDM_CMD_DISCOVER_IDENTITY) {
+		return 3U;
+	}
+
+	if ((hdr.svdm.command == PD_SVDM_CMD_DISCOVER_SVIDS) ||
+	    (hdr.svdm.command == PD_SVDM_CMD_DISCOVER_MODES)) {
+		return 1U;
+	}
+
+	return 0U;
+}
+
+/**
+ * @brief Builds the response to a Structured VDM, asking the DPM for it
+ *
+ * @return the number of objects in @p rsp to send, 0 to send nothing, or a
+ *	   negative value to reply Not_Supported
+ */
+static int pe_svdm_response(const struct device *dev, const uint32_t *req, const uint32_t count,
+			    uint32_t *rsp)
+{
+	struct usbc_port_data *data = dev->data;
+	const union pd_vdm_header hdr = {.raw_value = req[0]};
+	union pd_vdm_header rsp_hdr = {.raw_value = 0};
+	bool pd20 = prl_get_rev(dev, PD_PACKET_SOP) == PD_REV20;
+	bool dfp = pe_get_data_role(dev) == TC_ROLE_DFP;
+	bool mode = (hdr.svdm.command == PD_SVDM_CMD_ENTER_MODE) ||
+		    (hdr.svdm.command == PD_SVDM_CMD_EXIT_MODE);
+	enum pd_svdm_cmd_type type = PD_SVDM_CMD_TYPE_NAK;
+	uint32_t vdo_count = 0;
+
+	/* A port that does not support Structured VDMs replies Not_Supported */
+	if (data->policy_cb_svdm_request == NULL) {
+		return -ENOTSUP;
+	}
+
+	/* A response is for an Initiator, and this port never asked */
+	if (hdr.svdm.command_type != PD_SVDM_CMD_TYPE_REQ) {
+		return 0;
+	}
+
+	/*
+	 * Attention has no response, and one that is not valid is ignored.
+	 * At PD 2.0, only the UFP sends it.
+	 */
+	if (hdr.svdm.command == PD_SVDM_CMD_ATTENTION) {
+		if ((!pd20 || dfp) && pe_svdm_request_valid(dev, hdr, count)) {
+			(void)data->policy_cb_svdm_request(dev, hdr, &req[1], count - 1U, &rsp[1],
+							   &vdo_count);
+		}
+		return 0;
+	}
+
+	/* At PD 2.0, only the UFP responds to Structured VDMs */
+	if (pd20 && dfp) {
+		return 0;
+	}
+
+	if (pe_svdm_request_valid(dev, hdr, count)) {
+		type = data->policy_cb_svdm_request(dev, hdr, &req[1], count - 1U, &rsp[1],
+						    &vdo_count);
+	}
+
+	/*
+	 * A response is ACK, NAK or BUSY, but Exit Mode cannot be BUSY (Table
+	 * 8.1; Enter Mode can since Revision 3.3). An ACK to a discovery
+	 * command must carry what it was asked for: an ACK to Discover
+	 * Identity at least the ID Header, Cert Stat and Product VDOs, and
+	 * one to Discover SVIDs or Discover Modes at least one VDO (6.4.12.3
+	 * to 6.4.12.5).
+	 */
+	if (((type != PD_SVDM_CMD_TYPE_ACK) && (type != PD_SVDM_CMD_TYPE_NAK) &&
+	     ((type != PD_SVDM_CMD_TYPE_BUSY) || (hdr.svdm.command == PD_SVDM_CMD_EXIT_MODE))) ||
+	    ((type == PD_SVDM_CMD_TYPE_ACK) && (vdo_count < pe_svdm_ack_min_vdos(hdr)))) {
+		type = PD_SVDM_CMD_TYPE_NAK;
+	}
+
+	rsp_hdr.svdm.svid = hdr.svdm.svid;
+	rsp_hdr.svdm.vdm_type = 1U;
+	/*
+	 * The request's version, but 2.0 at most (8.5.1). A Major version of
+	 * 2 or 3 is invalid and read as 2.x.
+	 */
+	rsp_hdr.svdm.version_major = (hdr.svdm.version_major == 0U) ? 0U : 1U;
+	if (hdr.svdm.command >= (uint32_t)PD_SVDM_CMD_SVID_SPECIFIC) {
+		/* The SVID defines these for its own commands */
+		rsp_hdr.svdm.version_minor = hdr.svdm.version_minor;
+		rsp_hdr.svdm.object_position = hdr.svdm.object_position;
+	} else if (mode) {
+		rsp_hdr.svdm.object_position = hdr.svdm.object_position;
+	}
+	rsp_hdr.svdm.command_type = type;
+	rsp_hdr.svdm.command = hdr.svdm.command;
+	rsp[0] = rsp_hdr.raw_value;
+
+	/* Only an ACK carries VDOs, and not one to Enter Mode or Exit Mode */
+	if ((type != PD_SVDM_CMD_TYPE_ACK) || mode) {
+		vdo_count = 0;
+	}
+
+	return 1 + (int)MIN(vdo_count, PDO_MAX_DATA_OBJECTS - 1U);
+}
+
+/**
+ * @brief Gets the response to an Unstructured VDM from the DPM
+ *
+ * @return the number of objects in @p rsp to send, 0 to send nothing, or a
+ *	   negative value to reply Not_Supported
+ */
+static int pe_uvdm_response(const struct device *dev, const uint32_t *req, const uint32_t count,
+			    uint32_t *rsp)
+{
+	struct usbc_port_data *data = dev->data;
+	int rsp_count;
+
+	/* Only the UFP responds to Unstructured VDMs (8.4) */
+	if ((data->policy_cb_uvdm_received == NULL) ||
+	    (pe_get_data_role(dev) != TC_ROLE_UFP)) {
+		return -ENOTSUP;
+	}
+
+	rsp_count = data->policy_cb_uvdm_received(dev, req, count, rsp);
+
+	return MIN(rsp_count, PDO_MAX_DATA_OBJECTS);
+}
+
+/**
+ * @brief PE_RESP_VDM, the responder to every Vendor Defined Message
+ *
+ * Not one of the specification's states. It stands for all the responder
+ * states of USB PD Revision 3.3, 9.2.23 and 9.2.25, with the DPM deciding
+ * the content of each response:
+ *
+ * - PE_RESP_VDM_Get_Identity, PE_RESP_VDM_Send_Identity and
+ *   PE_RESP_VDM_Get_Identity_NAK
+ * - PE_RESP_VDM_Get_SVIDs, PE_RESP_VDM_Send_SVIDs and
+ *   PE_RESP_VDM_Get_SVIDs_NAK
+ * - PE_RESP_VDM_Get_Modes, PE_RESP_VDM_Send_Modes and
+ *   PE_RESP_VDM_Get_Modes_NAK
+ * - PE_RCV_VDM_Attention_Request
+ * - PE_UFP_VDM_Evaluate_Mode_Entry, PE_UFP_VDM_Mode_Entry_ACK and
+ *   PE_UFP_VDM_Mode_Entry_NAK
+ * - PE_UFP_VDM_Mode_Exit, PE_UFP_VDM_Mode_Exit_ACK and
+ *   PE_UFP_VDM_Mode_Exit_NAK
+ *
+ * It also answers SVID Specific Commands and Unstructured VDMs.
+ */
+static void pe_resp_vdm_entry(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+	struct usbc_port_data *data = dev->data;
+	const struct pd_msg *rx = &data->prl_rx->emsg;
+	struct pd_msg *tx = &data->prl_tx->emsg;
+	uint32_t count = rx->header.number_of_data_objects;
+	uint32_t req[PDO_MAX_DATA_OBJECTS];
+	uint32_t rsp[PDO_MAX_DATA_OBJECTS];
+	union pd_vdm_header hdr;
+	int rsp_count;
+
+	LOG_INF("PE_RESP_VDM");
+
+	pe->submachine = PE_RESP_VDM_DONE;
+
+	/*
+	 * Only a VDM from the port partner: a cable plug only answers
+	 * requests, so a VDM from one asks nothing of this port. And only one
+	 * that holds its VDM Header and exactly the objects its Message Header
+	 * counts.
+	 */
+	if ((rx->type != PD_PACKET_SOP) || (count == 0U) ||
+	    (rx->len != PD_CONVERT_PD_HEADER_COUNT_TO_BYTES(count))) {
+		return;
+	}
+
+	for (uint32_t i = 0; i < count; i++) {
+		req[i] = sys_get_le32(&rx->data[PD_CONVERT_PD_HEADER_COUNT_TO_BYTES(i)]);
+	}
+
+	hdr.raw_value = req[0];
+	if (hdr.svdm.vdm_type == 1U) {
+		rsp_count = pe_svdm_response(dev, req, count, rsp);
+	} else {
+		rsp_count = pe_uvdm_response(dev, req, count, rsp);
+	}
+
+	if (rsp_count > 0) {
+		for (uint32_t i = 0; i < (uint32_t)rsp_count; i++) {
+			sys_put_le32(rsp[i], &tx->data[PD_CONVERT_PD_HEADER_COUNT_TO_BYTES(i)]);
+		}
+		tx->len = PD_CONVERT_PD_HEADER_COUNT_TO_BYTES((uint32_t)rsp_count);
+
+		/* The run handler acts on these, so forget any from an earlier message */
+		atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+		atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+		pe_send_data_msg(dev, PD_PACKET_SOP, PD_DATA_VENDOR_DEF);
+		pe->submachine = PE_RESP_VDM_SENDING;
+	} else if ((rsp_count < 0) && (prl_get_rev(dev, PD_PACKET_SOP) > PD_REV20)) {
+		/* PD 2.0 has no Not_Supported, and ignores the VDM instead */
+		pe->submachine = PE_RESP_VDM_NOT_SUPPORTED;
+	} else {
+		/* Nothing to send */
+	}
+}
+
+static enum smf_state_result pe_resp_vdm_run(void *obj)
+{
+	struct policy_engine *pe = (struct policy_engine *)obj;
+	const struct device *dev = pe->dev;
+
+	switch (pe->submachine) {
+	case PE_RESP_VDM_SENDING:
+		/*
+		 * Back to Ready once the response is sent, discarded because a
+		 * message arrived first, or not sent after retries. A VDM
+		 * exchange may be interrupted, so none of these calls for a
+		 * Soft Reset: the partner's VDMResponseTimer covers a response
+		 * that never arrived.
+		 */
+		if (atomic_test_bit(pe->flags, PE_FLAGS_TX_COMPLETE) ||
+		    atomic_test_bit(pe->flags, PE_FLAGS_MSG_DISCARDED) ||
+		    atomic_test_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR)) {
+			atomic_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
+			atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+			atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+			pe_set_ready_state(dev);
+		}
+		break;
+	case PE_RESP_VDM_NOT_SUPPORTED:
+		pe_set_state(dev, PE_SEND_NOT_SUPPORTED);
+		break;
+	default:
+		pe_set_ready_state(dev);
+		break;
+	}
+
 	return SMF_EVENT_PROPAGATE;
 }
 
@@ -1440,6 +1738,12 @@ static const struct smf_state pe_states[PE_STATE_COUNT] = {
 		pe_get_sink_cap_run,
 		NULL,
 		&pe_states[PE_SENDER_RESPONSE_PARENT],
+		NULL),
+	[PE_RESP_VDM] = SMF_CREATE_STATE(
+		pe_resp_vdm_entry,
+		pe_resp_vdm_run,
+		NULL,
+		NULL,
 		NULL),
 	[PE_SEND_SOFT_RESET] = SMF_CREATE_STATE(
 		pe_send_soft_reset_entry,

@@ -96,9 +96,12 @@ static void ucpd_rx_data_byte(const struct device *dev)
 	struct tcpc_data *data = dev->data;
 	const struct tcpc_config *const config = dev->config;
 
+	uint8_t byte = LL_UCPD_ReadData(config->ucpd_port);
+
 	if (data->ucpd_rx_byte_count < UCPD_BUF_LEN) {
-		data->ucpd_rx_buffer[data->ucpd_rx_byte_count++] =
-			LL_UCPD_ReadData(config->ucpd_port);
+		data->ucpd_rx_buffer[data->ucpd_rx_byte_count++] = byte;
+	} else {
+		data->ucpd_rx_overflow = true;
 	}
 }
 
@@ -1014,6 +1017,10 @@ static int ucpd_transmit_data(const struct device *dev, struct pd_msg *msg)
 static int ucpd_get_rx_pending_msg(const struct device *dev, struct pd_msg *msg)
 {
 	struct tcpc_data *data = dev->data;
+	union pd_ext_header ext_header;
+	int payload_len;
+	int counted_len;
+	bool unchunked;
 	int ret = 0;
 
 	/* Make sure we have a message to retrieve */
@@ -1027,7 +1034,28 @@ static int ucpd_get_rx_pending_msg(const struct device *dev, struct pd_msg *msg)
 
 	msg->type = *(uint16_t *)data->ucpd_rx_buffer;
 	msg->header.raw_value = *((uint16_t *)data->ucpd_rx_buffer + 1);
-	msg->len = PD_CONVERT_PD_HEADER_COUNT_TO_BYTES(msg->header.number_of_data_objects);
+
+	/* The interrupt handler stores the packet type and the header ahead of the payload */
+	payload_len = data->ucpd_rx_byte_count - PACKET_TYPE_SIZE - MSG_HEADER_SIZE;
+	counted_len = (int)PD_CONVERT_PD_HEADER_COUNT_TO_BYTES(msg->header.number_of_data_objects);
+	ext_header.raw_value = *((uint16_t *)data->ucpd_rx_buffer + 2);
+	unchunked =
+		(msg->header.extended == 1U) && (payload_len >= 2) && (ext_header.chunked == 0U);
+
+	/*
+	 * A message holds exactly the objects its header counts, except an
+	 * unchunked Extended Message, whose count is reserved (USB PD Revision
+	 * 3.3, Table 6.3). Drop one that does not, or that overran the buffer,
+	 * rather than pass it up with missing or extra bytes.
+	 */
+	if (data->ucpd_rx_overflow || (!unchunked && (payload_len != counted_len))) {
+		LOG_ERR("ucpd: rx message dropped, %d bytes for header 0x%04x%s", payload_len,
+			msg->header.raw_value, data->ucpd_rx_overflow ? " and more" : "");
+		*(uint32_t *)data->ucpd_rx_buffer = 0;
+		return -EIO;
+	}
+
+	msg->len = (uint32_t)payload_len;
 	memcpy(msg->data, (data->ucpd_rx_buffer + PACKET_TYPE_SIZE + MSG_HEADER_SIZE), msg->len);
 	ret = msg->len + MSG_HEADER_SIZE;
 
@@ -1152,6 +1180,7 @@ static void ucpd_isr(const struct device *dev_inst[])
 		*(uint16_t *)data->ucpd_rx_buffer = LL_UCPD_ReadRxOrderSet(config->ucpd_port);
 
 		data->ucpd_rx_byte_count = 2;
+		data->ucpd_rx_overflow = false;
 		data->ucpd_rx_msg_active = true;
 	}
 	/* Check for byte received */
