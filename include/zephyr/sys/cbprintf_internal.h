@@ -532,7 +532,7 @@ extern "C" {
  * @retval 0 otherwise.
  */
 #define Z_CBPRINTF_IS_X_PCHAR(idx, x, flags) \
-	  (idx < Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(flags) ? \
+	  ((idx) < Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(flags) ? \
 		0 : Z_CBPRINTF_IS_PCHAR(x, flags))
 
 /** @brief Calculate number of char * or wchar_t * arguments in the arguments.
@@ -716,8 +716,8 @@ do { \
 		(_align_offset) += sizeof(int); \
 	} \
 	uint32_t _packed_size = Z_CBPRINTF_ARG_SIZE(_arg); \
-	uint8_t _loc = (uint8_t)(_idx / sizeof(int)); \
-	if (arg_idx < 1 + _fros_cnt) { \
+	uint8_t _loc = (uint8_t)((_idx) / sizeof(int)); \
+	if ((arg_idx) < 1 + _fros_cnt) { \
 		if (_ros_pos_en) { \
 			_ros_pos_buf[_ros_pos_idx] = _loc; \
 			_ros_pos_idx++; \
@@ -726,7 +726,7 @@ do { \
 		if (_cros_en) { \
 			if (Z_CBPRINTF_IS_X_PCHAR(arg_idx, _arg, _flags)) { \
 				if (_rws_pos_en) { \
-					_rws_buffer[_rws_pos_idx] = arg_idx - 1; \
+					_rws_buffer[_rws_pos_idx] = (arg_idx) - 1; \
 					_rws_pos_idx++; \
 					_rws_buffer[_rws_pos_idx] = _loc; \
 					_rws_pos_idx++; \
@@ -738,9 +738,9 @@ do { \
 				} \
 			} \
 		} else if (_rws_pos_en) { \
-			_rws_buffer[_rws_pos_idx] = arg_idx - 1; \
+			_rws_buffer[_rws_pos_idx] = (arg_idx) - 1; \
 			_rws_pos_idx++; \
-			_rws_buffer[_rws_pos_idx] = (uint8_t)(_idx / sizeof(int)); \
+			_rws_buffer[_rws_pos_idx] = (uint8_t)((_idx) / sizeof(int)); \
 			_rws_pos_idx++; \
 		} else { \
 			/* Neither position buffer is enabled, nothing to record. */ \
@@ -774,18 +774,18 @@ do { \
  */
 #ifdef CONFIG_NO_OPTIMIZATIONS
 #define Z_CBPRINTF_ON_STACK_ALLOC(_name, _len) \
-	__ASSERT(_len <= 32, "Too many string arguments."); \
+	__ASSERT((_len) <= 32, "Too many string arguments."); \
 	uint8_t _name##_buf32[32]; \
-	_name = _name##_buf32
+	(_name) = _name##_buf32
 #else
 #define Z_CBPRINTF_ON_STACK_ALLOC(_name, _len) \
-	__ASSERT(_len <= 32, "Too many string arguments."); \
+	__ASSERT((_len) <= 32, "Too many string arguments."); \
 	uint8_t _name##_buf4[4]; \
 	uint8_t _name##_buf8[8]; \
 	uint8_t _name##_buf12[12]; \
 	uint8_t _name##_buf16[16]; \
 	uint8_t _name##_buf32[32]; \
-	_name = (_len) <= 4 ? _name##_buf4 : \
+	(_name) = (_len) <= 4 ? _name##_buf4 : \
 		((_len) <= 8 ? _name##_buf8 : \
 		((_len) <= 12 ? _name##_buf12 : \
 		((_len) <= 16 ? _name##_buf16 : \
@@ -828,9 +828,9 @@ do { \
 	BUILD_ASSERT(((_align_offset) % sizeof(int)) == 0, \
 			"Alignment offset must be multiply of a word."); \
 	IF_ENABLED(CONFIG_CBPRINTF_STATIC_PACKAGE_CHECK_ALIGNMENT, \
-		(__ASSERT(!((uintptr_t)buf & (CBPRINTF_PACKAGE_ALIGNMENT - 1)), \
+		(__ASSERT(!((uintptr_t)(buf) & (CBPRINTF_PACKAGE_ALIGNMENT - 1)), \
 			  "Buffer must be aligned.");)) \
-	uint32_t _flags = flags; \
+	uint32_t _flags = (flags); \
 	bool _ros_pos_en = (_flags) & CBPRINTF_PACKAGE_ADD_RO_STR_POS; \
 	bool _rws_pos_en = (_flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS; \
 	bool _cros_en = (_flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO; \
@@ -848,14 +848,14 @@ do { \
 	Z_CBPRINTF_ON_STACK_ALLOC(_ros_pos_buf, _ros_cnt); \
 	uint8_t *_rws_buffer; \
 	Z_CBPRINTF_ON_STACK_ALLOC(_rws_buffer, 2 * _rws_cnt); \
-	size_t _pmax = !is_null_no_warn(buf) ? _inlen : INT32_MAX; \
+	size_t _pmax = !is_null_no_warn(buf) ? (_inlen) : INT32_MAX; \
 	int _pkg_len = 0; \
 	int _total_len = 0; \
 	int _pkg_offset = (_align_offset); \
 	union cbprintf_package_hdr *_len_loc; \
 	/* If string has rw string arguments CBPRINTF_PACKAGE_ADD_RW_STR_POS is a must. */ \
 	if (_rws_cnt && !((_flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS)) { \
-		_outlen = -EINVAL; \
+		(_outlen) = -EINVAL; \
 		break; \
 	} \
 	/* package starts with string address and field with length */ \
