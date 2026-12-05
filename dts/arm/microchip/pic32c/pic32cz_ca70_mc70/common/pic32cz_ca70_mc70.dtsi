@@ -1,0 +1,102 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include <arm/armv7-m.dtsi>
+
+/ {
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m7";
+			reg = <0>;
+			device_type = "cpu";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			mpu: mpu@e000ed90 {
+				compatible = "arm,armv7m-mpu";
+				reg = <0xe000ed90 0x40>;
+			};
+		};
+	};
+
+	soc {
+		sram0: memory@20400000 {
+			compatible = "mmio-sram";
+			#address-cells = <1>;
+			#size-cells = <1>;
+		};
+
+		eefc: flash-controller@400e0c00 {
+			reg = <0x400e0c00 0x200>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			flash0: flash@400000 {
+				compatible = "soc-nv-flash";
+				#address-cells = <1>;
+				#size-cells = <1>;
+				write-block-size = <16>;
+				erase-block-size = <8192>;
+			};
+		};
+
+		pinctrl: pinctrl@400e0e00 {
+			compatible = "microchip,pio-g1-pinctrl";
+			ranges = <0x400e0e00 0x400e0e00 0xa00>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			pioa: gpio@400e0e00 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e0e00 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			piob: gpio@400e1000 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1000 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			pioc: gpio@400e1200 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1200 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			piod: gpio@400e1400 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1400 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+
+			pioe: gpio@400e1600 {
+				compatible = "microchip,pio-g1-gpio";
+				reg = <0x400e1600 0x168>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				status = "disabled";
+			};
+		};
+	};
+};
+
+&nvic {
+	arm,num-irq-priority-bits = <3>;
+};
