@@ -213,7 +213,7 @@ manifest:
       groups:
         - hal
     - name: hal_nxp
-      revision: f613017212dbbeefeafc2b7ea5bbaf18901fea3a
+      revision: 629631dd65e0e4e4b04a3495ef58f878663c33db
       path: modules/hal/nxp
       groups:
         - hal
