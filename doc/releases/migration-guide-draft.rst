@@ -1148,6 +1148,12 @@ OpenThread
 
 * Applications that require an older OpenThread version must explicitly select the desired version in their project Kconfig configuration.
 
+* The default value of :kconfig:option:`CONFIG_OPENTHREAD_MBEDTLS_LIB_NAME` changed from
+  ``"mbedtls_iface"`` to ``"mbedtls"``. Mbed TLS headers and configuration still reach OpenThread
+  through ``zephyr_interface``, but the Mbed TLS libraries are no longer linked implicitly.
+  Applications that override this option must list the libraries that provide the Mbed TLS
+  implementation, for example ``mbedtls``.
+
 WiFi
 ====
 
@@ -1249,6 +1255,16 @@ HostAP
   :kconfig:option:`CONFIG_MBEDTLS_X509_CRT_PARSE_C`,
   :kconfig:option:`CONFIG_MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256` and
   :kconfig:option:`CONFIG_PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY`.
+
+Mbed TLS
+========
+
+* The Mbed TLS libraries (``mbedtls``, ``mbedx509`` and ``tfpsacrypto``) are no longer added to
+  the global list of Zephyr libraries, so they are no longer linked implicitly to every
+  application and library. Headers and configuration are still available everywhere through
+  ``mbedtls_iface``. Out-of-tree applications, modules and libraries that call Mbed TLS or
+  TF-PSA-Crypto functions must now link explicitly against the library they use, when
+  :kconfig:option:`CONFIG_MBEDTLS_BUILTIN` is enabled.
 
 Nanopb
 ======
