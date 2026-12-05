@@ -317,6 +317,27 @@
 			status = "disabled";
 		};
 
+		flexio0: flexio@4005f000 {
+			compatible = "nxp,flexio";
+			reg = <0x4005f000 0x1000>;
+			interrupts = <14 0>;
+			clocks = <&sim KINETIS_SIM_CLOCK(KINETIS_SIM_MCGPCLK, 0x1038, 31)>;
+			status = "disabled";
+
+			flexio0_spi: spi {
+				compatible = "nxp,flexio-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			flexio0_pwm: pwm {
+				compatible = "nxp,flexio-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
+		};
+
 		mcg: clock-controller@40064000 {
 			compatible = "nxp,mcg-lite";
 			reg = <0x40064000 0x19>;

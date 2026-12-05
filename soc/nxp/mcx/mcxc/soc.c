@@ -38,21 +38,15 @@
 #define DT_CLOCK_NAME(node_id) \
 	KINETIS_SIM_CLOCK_DECODE_NAME(DT_PHA(node_id, clocks, name))
 
-#define LPUART_CLOCK_SEL(label) \
-	(DT_CLOCK_NAME(DT_NODELABEL(label)) == kCLOCK_McgIrc48MClk \
-		 ? SIM_MODULE_CLK_SEL_IRC48M_CLK                                                   \
-	 : DT_CLOCK_NAME(DT_NODELABEL(label)) == kCLOCK_Osc0ErClk \
-		 ? SIM_MODULE_CLK_SEL_OSCERCLK_CLK                                                 \
-	 : DT_CLOCK_NAME(DT_NODELABEL(label)) == kCLOCK_McgInternalRefClk \
-		 ? SIM_MODULE_CLK_SEL_MCGIRCLK_CLK                                                 \
-		 : SIM_MODULE_CLK_SEL_DISABLED)
+#define MCXC_CLOCK_SEL(node_id) \
+	(DT_CLOCK_NAME(node_id) == kCLOCK_McgIrc48MClk ? SIM_MODULE_CLK_SEL_IRC48M_CLK \
+	 : DT_CLOCK_NAME(node_id) == kCLOCK_Osc0ErClk ? SIM_MODULE_CLK_SEL_OSCERCLK_CLK \
+	 : DT_CLOCK_NAME(node_id) == kCLOCK_McgInternalRefClk ? SIM_MODULE_CLK_SEL_MCGIRCLK_CLK \
+	 : SIM_MODULE_CLK_SEL_DISABLED)
 
-#define TPM_CLOCK_SEL(node_id)                                                                     \
-	(DT_CLOCK_NAME(node_id) == kCLOCK_McgIrc48MClk ? SIM_MODULE_CLK_SEL_IRC48M_CLK      \
-	 : DT_CLOCK_NAME(node_id) == kCLOCK_Osc0ErClk  ? SIM_MODULE_CLK_SEL_OSCERCLK_CLK    \
-	 : DT_CLOCK_NAME(node_id) == kCLOCK_McgInternalRefClk                               \
-		 ? SIM_MODULE_CLK_SEL_MCGIRCLK_CLK                                                 \
-		 : SIM_MODULE_CLK_SEL_DISABLED)
+#define LPUART_CLOCK_SEL(label) MCXC_CLOCK_SEL(DT_NODELABEL(label))
+#define TPM_CLOCK_SEL(node_id) MCXC_CLOCK_SEL(node_id)
+#define FLEXIO_CLOCK_SEL(node_id) MCXC_CLOCK_SEL(node_id)
 
 /*******************************************************************************
  * Variables
@@ -104,6 +98,9 @@ __weak void clock_init(void)
 	 * All TPM nodes should use the same clock source in device tree.
 	 */
 	CLOCK_SetTpmClock(TPM_CLOCK_SEL(DT_COMPAT_GET_ANY_STATUS_OKAY(nxp_kinetis_tpm)));
+#endif
+#if DT_HAS_COMPAT_STATUS_OKAY(nxp_flexio)
+	CLOCK_SetFlexio0Clock(FLEXIO_CLOCK_SEL(DT_COMPAT_GET_ANY_STATUS_OKAY(nxp_flexio)));
 #endif
 #if CONFIG_USB_KINETIS || CONFIG_UDC_KINETIS
 	CLOCK_EnableUsbfs0Clock(kCLOCK_UsbSrcIrc48M, IRC48M_CLK_FREQ);
