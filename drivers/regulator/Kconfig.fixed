@@ -11,6 +11,24 @@ config REGULATOR_FIXED
 
 if REGULATOR_FIXED
 
+choice REGULATOR_FIXED_INIT_LEVEL
+	prompt "Initialization level"
+	default REGULATOR_FIXED_INIT_LEVEL_POST_KERNEL
+	help
+	  Select the initialization level for all fixed regulators. Pre-kernel
+	  levels require their GPIO controllers to be ready and no startup delays.
+
+config REGULATOR_FIXED_INIT_LEVEL_PRE_KERNEL_1
+	bool "PRE_KERNEL_1"
+
+config REGULATOR_FIXED_INIT_LEVEL_PRE_KERNEL_2
+	bool "PRE_KERNEL_2"
+
+config REGULATOR_FIXED_INIT_LEVEL_POST_KERNEL
+	bool "POST_KERNEL"
+
+endchoice
+
 config REGULATOR_FIXED_INIT_PRIORITY
 	int "Init priority"
 	default 75
