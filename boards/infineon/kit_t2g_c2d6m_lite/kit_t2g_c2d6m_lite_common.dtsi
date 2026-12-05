@@ -195,3 +195,69 @@ uart9: &scb9 {
 &peri0_group1_8bit_1 {
 	status = "okay";
 };
+
+&smif0 {
+	pinctrl-0 = <&p24_1_smif0_clk &p25_2_smif0_select0 &p25_0_smif0_data0 &p25_3_smif0_data1
+		     &p23_1_smif0_data2 &p23_2_smif0_data3 &p23_0_smif0_data4 &p23_3_smif0_data5
+		     &p25_1_smif0_data6 &p25_4_smif0_data7 &p23_4_smif0_rwds>;
+	pinctrl-names = "default";
+	infineon,mdl-tap = <3>;
+	infineon,sdl-tap = <7>;
+	infineon,deselect-cycles = <8>;
+	infineon,merge-timeout = <256 0>;
+	infineon,ddr-byte-order = <1 0>;
+	status = "okay";
+
+	smif_flash0: flash@0 {
+		compatible = "infineon,s28hx512t", "jedec,nor";
+		reg = <0>;
+		size = <0x20000000>;
+		jedec-id = [34 5b 1a];
+		mspi-max-frequency = <20000000>;
+		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
+		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
+		mspi-dqs-enable;
+		command-length = "INSTR_2_BYTE";
+		address-length = "ADDR_4_BYTE";
+		read-command = <0xeeee>;
+		write-command = <0x1212>;
+		erase-block-size = <0x40000>;
+		write-block-size = <16>;
+		transfer-timeout = <100>;
+		memmap-config = <1 0 0x4000000 1>;
+		initial-soft-reset;
+		t-reset-recovery = <90000>;
+		infineon,keep-hybrid-sectors;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			storage_partition: partition@40000 {
+				reg = <0x00040000 0x03fc0000>;
+				label = "storage";
+			};
+		};
+	};
+};
+
+&smif1 {
+	pinctrl-0 = <&p27_1_smif1_clk &p28_5_smif1_select1 &p28_0_smif1_data0 &p28_3_smif1_data1
+		     &p26_1_smif1_data2 &p26_2_smif1_data3 &p26_0_smif1_data4 &p26_3_smif1_data5
+		     &p28_1_smif1_data6 &p28_4_smif1_data7 &p26_4_smif1_rwds>;
+	pinctrl-names = "default";
+	infineon,mdl-tap = <7>;
+	infineon,sdl-tap = <0 7>;
+	infineon,deselect-cycles = <8>;
+	status = "okay";
+
+	hyperram0: ram@1 {
+		compatible = "infineon,hyperram";
+		reg = <1>;
+		mspi-max-frequency = <160000000>;
+		mspi-hardware-ce-num = <1>;
+		rx-dummy = <13>;
+		memmap-config = <1 0 0x800000 0>;
+	};
+};

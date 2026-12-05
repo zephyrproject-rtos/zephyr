@@ -106,6 +106,14 @@ properties:
       is provided for devices that support a different erase. The value must
       be a power of two and a multiple of the minimum supported erase size.
 
+  write-block-size:
+    type: int
+    default: 1
+    description: |
+      Address and size alignment, in bytes, required by flash write
+      operations. Flash chips with internal ECC may require a larger value,
+      equal to the ECC unit size, to avoid programming one unit twice.
+
   use-4byte-addressing:
     type: boolean
     description: |

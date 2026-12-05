@@ -8,3 +8,14 @@ compatible: "infineon,s28hx512t"
 on-bus: mspi
 
 include: ["jedec,nor-mspi.yaml"]
+
+properties:
+  infineon,keep-hybrid-sectors:
+    type: boolean
+    description: |
+      Keep the factory hybrid sector layout. Without this property the driver
+      converts the flash to uniform 256 KiB sectors by writing the
+      non-volatile register CFR3N. Setting it on one node applies to all
+      S28HX512T nodes of the build. Only the 256 KiB sector erase is used in
+      both cases; with hybrid sectors kept, an erase at address 0 clears only
+      the 128 KiB that follow the 4 KiB sectors.

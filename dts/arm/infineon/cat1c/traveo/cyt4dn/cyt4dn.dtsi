@@ -2219,6 +2219,30 @@
 			};
 		};
 
+		smif0: mspi@40420000 {
+			compatible = "infineon,smif-v4";
+			reg = <0x40420000 0x10000>, <0x60000000 0x20000000>, <0x40400000 0x2000>;
+			reg-names = "core", "memmap", "bridge";
+			interrupt-parent = <&intmux_ch0>;
+			interrupts = <81 0>;
+			clocks = <&clk_hf8>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		smif1: mspi@40430000 {
+			compatible = "infineon,smif-v4";
+			reg = <0x40430000 0x10000>, <0x80000000 0x20000000>, <0x40400000 0x2000>;
+			reg-names = "core", "memmap", "bridge";
+			interrupt-parent = <&intmux_ch0>;
+			interrupts = <82 0>;
+			clocks = <&clk_hf9>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		canfd0: canfd@40520000 {
 			compatible = "infineon,canfd-controller";
 			reg = <0x40520000 0x20000>, <0x40530000 0x4000>;

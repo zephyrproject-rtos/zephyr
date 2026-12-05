@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon HyperRAM (S27KL and S27KS) on an MSPI bus
+
+  The RAM is mapped read and write through the memory mapped window of the
+  MSPI controller, as given by memmap-config. The bus runs in octal DDR with
+  RWDS capture.
+
+  rx-dummy is the initial latency in clock cycles minus one, the last
+  command-address cycle counting as the first latency cycle. It applies to
+  reads and to memory writes. With the factory fixed 2x latency of 7 clocks
+  (S27KS0642), the latency is 14 cycles, so rx-dummy is 13.
+
+compatible: "infineon,hyperram"
+
+include: mspi-device.yaml
+
+properties:
+  rx-dummy:
+    required: true
+
+  memmap-config:
+    required: true
