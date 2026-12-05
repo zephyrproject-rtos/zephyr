@@ -8,6 +8,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/drivers/uart/uart_bridge.h>
 #include <zephyr/pm/device.h>
@@ -31,6 +32,10 @@ struct uart_bridge_peer_data {
 
 struct uart_bridge_data {
 	struct uart_bridge_peer_data peer[2];
+	struct k_spinlock lock;
+	struct k_sem tx_done_sem;
+	uint32_t active_tx;
+	bool suspended;
 };
 
 static const struct device *uart_bridge_get_peer(const struct device *dev,
@@ -139,28 +144,40 @@ static void uart_bridge_handle_rx(const struct device *dev,
 	uint8_t *recv_buf;
 	uint32_t rb_len;
 	int recv_len;
+	bool enable_tx = false;
 
-	if (ring_buf_space_get(&own_data->rb) < RING_BUF_FULL_THRESHOLD) {
-		LOG_DBG("%s: buffer full: pause", dev->name);
-		uart_irq_rx_disable(dev);
-		own_data->paused = true;
-		return;
+	K_SPINLOCK(&data->lock) {
+		if (data->suspended) {
+			K_SPINLOCK_BREAK;
+		}
+
+		if (ring_buf_space_get(&own_data->rb) < RING_BUF_FULL_THRESHOLD) {
+			LOG_DBG("%s: buffer full: pause", dev->name);
+			uart_irq_rx_disable(dev);
+			own_data->paused = true;
+			enable_tx = true;
+			K_SPINLOCK_BREAK;
+		}
+
+		rb_len = ring_buf_put_ptr(&own_data->rb, &recv_buf, 0);
+		if (rb_len == 0) {
+			LOG_WRN("%s: ring_buf full", dev->name);
+			K_SPINLOCK_BREAK;
+		}
+
+		recv_len = uart_fifo_read(dev, recv_buf, rb_len);
+		if (recv_len < 0) {
+			LOG_ERR("%s: rx error: %d", dev->name, recv_len);
+			K_SPINLOCK_BREAK;
+		}
+
+		ring_buf_commit(&own_data->rb, (uint32_t)recv_len);
+		enable_tx = true;
 	}
 
-	rb_len = ring_buf_put_ptr(&own_data->rb, &recv_buf, 0);
-	if (rb_len == 0) {
-		LOG_WRN("%s: ring_buf full", dev->name);
-		return;
+	if (enable_tx) {
+		uart_irq_tx_enable(peer_dev);
 	}
-
-	recv_len = uart_fifo_read(dev, recv_buf, rb_len);
-	if (recv_len < 0) {
-		LOG_ERR("%s: rx error: %d", dev->name, recv_len);
-		return;
-	}
-
-	ring_buf_commit(&own_data->rb, (uint32_t)recv_len);
-	uart_irq_tx_enable(peer_dev);
 }
 
 static void uart_bridge_handle_tx(const struct device *dev,
@@ -174,31 +191,67 @@ static void uart_bridge_handle_tx(const struct device *dev,
 	struct uart_bridge_peer_data *peer_data =
 		&data->peer[uart_bridge_get_idx(dev, bridge_dev, false)];
 
-	uint8_t *send_buf;
-	uint32_t rb_len;
+	uint8_t *send_buf = NULL;
+	uint32_t rb_len = 0;
 	int sent_len;
+	bool resume_rx = false;
+	bool signal_tx_done = false;
 
-	rb_len = ring_buf_get_ptr(&peer_data->rb, &send_buf, 0);
+	K_SPINLOCK(&data->lock) {
+		if (data->suspended) {
+			uart_irq_tx_disable(dev);
+			K_SPINLOCK_BREAK;
+		}
+
+		rb_len = ring_buf_get_ptr(&peer_data->rb, &send_buf, 0);
+		if (rb_len == 0) {
+			LOG_DBG("%s: buffer empty, disable tx irq", dev->name);
+			uart_irq_tx_disable(dev);
+			if (peer_data->paused) {
+				peer_data->paused = false;
+				resume_rx = true;
+			}
+			K_SPINLOCK_BREAK;
+		}
+
+		data->active_tx++;
+	}
+
 	if (rb_len == 0) {
-		LOG_DBG("%s: buffer empty, disable tx irq", dev->name);
-		uart_irq_tx_disable(dev);
+		if (resume_rx) {
+			uart_irq_rx_enable(peer_dev);
+		}
 		return;
 	}
 
 	sent_len = uart_fifo_fill(dev, send_buf, rb_len);
-	if (sent_len < 0) {
-		LOG_ERR("%s: tx error: %d", dev->name, sent_len);
-		return;
+
+	K_SPINLOCK(&data->lock) {
+		if (sent_len < 0) {
+			LOG_ERR("%s: tx error: %d", dev->name, sent_len);
+		} else if (!data->suspended) {
+			ring_buf_consume(&peer_data->rb, (uint32_t)sent_len);
+
+			if (peer_data->paused &&
+			    ring_buf_space_get(&peer_data->rb) >= RING_BUF_FULL_THRESHOLD) {
+				LOG_DBG("%s: buffer free: resume", dev->name);
+				peer_data->paused = false;
+				resume_rx = true;
+			}
+		}
+
+		data->active_tx--;
+		if (data->suspended && data->active_tx == 0) {
+			signal_tx_done = true;
+		}
 	}
 
-	ring_buf_consume(&peer_data->rb, (uint32_t)sent_len);
+	if (signal_tx_done) {
+		k_sem_give(&data->tx_done_sem);
+	}
 
-	if (peer_data->paused &&
-	    ring_buf_space_get(&peer_data->rb) > RING_BUF_FULL_THRESHOLD) {
-		LOG_DBG("%s: buffer free: resume", dev->name);
+	if (resume_rx) {
 		uart_irq_rx_enable(peer_dev);
-		peer_data->paused = false;
-		return;
 	}
 }
 
@@ -226,15 +279,42 @@ static int uart_bridge_pm_action(const struct device *dev,
 				 enum pm_device_action action)
 {
 	const struct uart_bridge_config *cfg = dev->config;
+	struct uart_bridge_data *data = dev->data;
 
 	switch (action) {
-	case PM_DEVICE_ACTION_SUSPEND:
+	case PM_DEVICE_ACTION_SUSPEND: {
+		bool wait_tx = false;
+
 		uart_irq_rx_disable(cfg->peer_dev[0]);
 		uart_irq_rx_disable(cfg->peer_dev[1]);
+		uart_irq_tx_disable(cfg->peer_dev[0]);
+		uart_irq_tx_disable(cfg->peer_dev[1]);
 		uart_irq_callback_user_data_set(cfg->peer_dev[0], NULL, NULL);
 		uart_irq_callback_user_data_set(cfg->peer_dev[1], NULL, NULL);
+		k_sem_reset(&data->tx_done_sem);
+		K_SPINLOCK(&data->lock) {
+			data->suspended = true;
+			wait_tx = (data->active_tx > 0);
+		}
+		if (wait_tx) {
+			k_sem_take(&data->tx_done_sem, K_FOREVER);
+		}
+		K_SPINLOCK(&data->lock) {
+			ring_buf_reset(&data->peer[0].rb);
+			ring_buf_reset(&data->peer[1].rb);
+			data->peer[0].paused = false;
+			data->peer[1].paused = false;
+		}
 		break;
+	}
 	case PM_DEVICE_ACTION_RESUME:
+		K_SPINLOCK(&data->lock) {
+			ring_buf_reset(&data->peer[0].rb);
+			ring_buf_reset(&data->peer[1].rb);
+			data->peer[0].paused = false;
+			data->peer[1].paused = false;
+			data->suspended = false;
+		}
 		uart_irq_callback_user_data_set(cfg->peer_dev[0], interrupt_handler,
 						(void *)dev);
 		uart_irq_callback_user_data_set(cfg->peer_dev[1], interrupt_handler,
@@ -253,6 +333,7 @@ static int uart_bridge_init(const struct device *dev)
 {
 	struct uart_bridge_data *data = dev->data;
 
+	k_sem_init(&data->tx_done_sem, 0, 1);
 	ring_buf_init(&data->peer[0].rb, RING_BUF_SIZE, data->peer[0].buf);
 	ring_buf_init(&data->peer[1].rb, RING_BUF_SIZE, data->peer[1].buf);
 
