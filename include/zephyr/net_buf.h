@@ -21,8 +21,8 @@ extern "C" {
 #endif
 
 /**
- * @brief Network buffer library
- * @defgroup net_buf Network Buffer Library
+ * @brief Simple network buffer library
+ * @defgroup net_buf_simple Simple Network Buffer Library
  * @since 1.0
  * @version 1.4.0
  * @ingroup os_services
@@ -196,6 +196,16 @@ static inline void net_buf_simple_reset(struct net_buf_simple *buf)
  */
 void net_buf_simple_clone(const struct net_buf_simple *original,
 			  struct net_buf_simple *clone);
+
+/**
+ * @brief Initialize buffer with the given headroom.
+ *
+ * The buffer is not expected to contain any data when this API is called.
+ *
+ * @param buf Buffer to initialize.
+ * @param reserve How much headroom to reserve.
+ */
+void net_buf_simple_reserve(struct net_buf_simple *buf, size_t reserve);
 
 /**
  * @brief Prepare data to be added at the end of the buffer
@@ -1042,6 +1052,19 @@ static inline void net_buf_simple_restore(struct net_buf_simple *buf,
 }
 
 /**
+ * @}
+ */
+
+/**
+ * @brief Network buffer library
+ * @defgroup net_buf Network Buffer Library
+ * @since 1.0
+ * @version 1.0.0
+ * @ingroup os_services
+ * @{
+ */
+
+/**
  * Flag indicating that the buffer's associated data pointer, points to
  * externally allocated memory. Therefore once ref goes down to zero, the
  * pointed data will not need to be deallocated. This never needs to be
@@ -1686,16 +1709,6 @@ struct net_buf *__must_check net_buf_reuse(struct net_buf **orig);
  * @param buf Buffer to reset.
  */
 void net_buf_reset(struct net_buf *buf);
-
-/**
- * @brief Initialize buffer with the given headroom.
- *
- * The buffer is not expected to contain any data when this API is called.
- *
- * @param buf Buffer to initialize.
- * @param reserve How much headroom to reserve.
- */
-void net_buf_simple_reserve(struct net_buf_simple *buf, size_t reserve);
 
 /**
  * @brief Put a buffer into a list

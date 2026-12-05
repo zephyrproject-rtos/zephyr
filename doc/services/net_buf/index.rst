@@ -540,3 +540,4 @@ API Reference
 *************
 
 .. doxygengroup:: net_buf
+.. doxygengroup:: net_buf_simple
