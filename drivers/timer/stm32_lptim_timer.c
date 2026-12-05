@@ -474,14 +474,14 @@ void sys_clock_set_timeout(uint32_t ticks, bool idle)
 	if (next_arr > lptim_time_base) {
 		next_arr = lptim_time_base;
 	}
-	/* The new autoreload value must be LPTIM_GUARD_VALUE clock cycles
-	 * after current lptim to make sure we don't miss
-	 * an autoreload interrupt
+	/* The new autoreload value must be at least LPTIM_GUARD_VALUE clock
+	 * cycles after current lptim (once reduced by one below) to make sure
+	 * we don't miss an autoreload interrupt, and so that the check above
+	 * does not prevent the next call from updating it.
 	 */
-	else if (next_arr < (lp_time + LPTIM_GUARD_VALUE)) {
-		next_arr = lp_time + LPTIM_GUARD_VALUE;
+	else if (next_arr < (lp_time + LPTIM_GUARD_VALUE + 1)) {
+		next_arr = lp_time + LPTIM_GUARD_VALUE + 1;
 	}
-	/* with slow lptim_clock_freq, LPTIM_GUARD_VALUE of 1 is enough */
 	next_arr = next_arr - 1;
 
 	/* Update autoreload register */
