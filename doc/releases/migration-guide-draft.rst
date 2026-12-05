@@ -726,6 +726,11 @@ PTP Clock
 Sensor
 ======
 
+* The :dtcompatible:`st,i3g4250d` driver no longer enables the high-pass filter by default. The
+  filter removed slow and constant rotations, so the driver did not report the angular rate of the
+  device. Add the ``hp-filter-path`` property to the devicetree node to keep the previous
+  behavior. (:github:`128105`)
+
 * The ``CONFIG_IIS328DQ_THRESHOLD`` Kconfig option has been removed. Threshold detection support
   in the :dtcompatible:`st,iis328dq` driver is now built when
   :kconfig:option:`CONFIG_IIS328DQ_TRIGGER` is enabled and at least one enabled instance has the
