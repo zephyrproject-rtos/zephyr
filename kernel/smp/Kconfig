@@ -105,9 +105,22 @@ config SCHED_CPU_MASK_PIN_ONLY
 	  only be modified before a thread is started.  Most
 	  applications don't want this.
 
+choice SCHED_CPU_MASK_DEFAULT_POLICY
+	prompt "Default CPU mask for new threads"
+	default SCHED_CPU_MASK_DEFAULT_ALL
+	depends on SCHED_CPU_MASK && !SCHED_CPU_MASK_PIN_ONLY
+	help
+	  Select the initial CPU affinity mask assigned to newly created
+	  non-idle threads.
+
+config SCHED_CPU_MASK_DEFAULT_ALL
+	bool "Allow all CPUs"
+	help
+	  When selected, newly created threads start with all CPUs enabled in
+	  their CPU mask.
+
 config SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
 	bool "Default new threads to a single CPU"
-	depends on SCHED_CPU_MASK && !SCHED_CPU_MASK_PIN_ONLY
 	help
 	  When enabled, threads are created with only logical CPU 0 in their CPU
 	  mask instead of all CPUs. A thread runs on other CPUs only after its
@@ -117,6 +130,32 @@ config SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
 	  threads that start before application code runs, such as the system
 	  workqueue, stay on CPU 0. The idle threads are not affected.
 	  SCHED_CPU_MASK_PIN_ONLY already defaults to CPU 0.
+
+config SCHED_CPU_MASK_DEFAULT_CUSTOM
+	bool "Custom default CPU mask"
+	help
+	  When enabled, newly created non-idle threads start with the bitmask
+	  configured by SCHED_CPU_MASK_DEFAULT instead of all CPUs. This allows
+	  reserving a subset of CPUs for housekeeping and early kernel threads
+	  (such as the system workqueue) while isolating other CPUs for
+	  dedicated threads explicitly pinned or widened with
+	  k_thread_cpu_mask_enable(), k_thread_cpu_mask_enable_all(), or
+	  k_thread_cpu_pin(). The idle threads are not affected.
+
+endchoice
+
+config SCHED_CPU_MASK_DEFAULT
+	hex "Custom default CPU mask bitmask"
+	depends on SCHED_CPU_MASK_DEFAULT_CUSTOM
+	default 0x1
+	help
+	  Bitmask of logical CPUs enabled by default for newly created non-idle
+	  threads when SCHED_CPU_MASK_DEFAULT_CUSTOM is selected. Bit N
+	  corresponds to logical CPU N.
+
+	  The mask must include bit 0 (the boot CPU) because early kernel
+	  threads and the main thread execute on CPU 0 before secondary CPUs
+	  are started, and must not set bits at or above MP_MAX_NUM_CPUS.
 
 config TRACE_SCHED_IPI
 	bool "Test IPI"

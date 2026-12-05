@@ -381,7 +381,9 @@ Other notable changes
 * Kernel
 
   * Threads can be created pinned to CPU 0 by default instead of being allowed on all CPUs, with
-    :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
+    :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`, or restricted to a custom default
+    CPU bitmask with :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM` and
+    :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT`. A thread's mask can be widened with
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
     it is blocked or suspended).
 
