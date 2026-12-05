@@ -1748,25 +1748,31 @@ static int avdtp_send_cmd(struct bt_avdtp *session, struct net_buf *buf, struct 
 
 	avdtp_lock(session);
 
+	if (!session->connected) {
+		avdtp_unlock(session);
+		net_buf_unref(buf);
+		LOG_DBG("Signalling channel is not connected");
+		return -ENOTCONN;
+	}
+
 	if (session->req != NULL) {
 		avdtp_unlock(session);
 		net_buf_unref(buf);
 		return -EBUSY;
 	}
 
-	session->req = req;
-	avdtp_unlock(session);
-
 	hdr = (struct bt_avdtp_single_sig_hdr *)buf->data;
 	/* Save the sent request information */
 	req->sig = AVDTP_SIGID_GET(hdr->signal_id);
 	req->tid = AVDTP_TID_GET(hdr->hdr);
+	session->req = req;
 	LOG_DBG("Command sent: buf=%p, sig=0x%02X, tid=0x%02X", buf, req->sig, req->tid);
 
 	avdtp_send_common(session, buf);
 
 	/* Start timeout work */
 	bt_work_reschedule(&session->timeout_work, AVDTP_TIMEOUT);
+	avdtp_unlock(session);
 
 	return 0;
 }
@@ -1783,6 +1789,10 @@ void bt_avdtp_l2cap_connected(struct bt_l2cap_chan *chan)
 
 	session = AVDTP_CHAN(chan);
 	LOG_DBG("chan %p session %p", chan, session);
+
+	avdtp_lock(session);
+	session->connected = true;
+	avdtp_unlock(session);
 
 	/* notify a2dp connection result */
 	session->ops->connected(session);
@@ -1834,17 +1844,24 @@ void bt_avdtp_clear_tx(struct bt_avdtp *session)
 void bt_avdtp_l2cap_disconnected(struct bt_l2cap_chan *chan)
 {
 	struct bt_avdtp *session = AVDTP_CHAN(chan);
+	struct bt_avdtp_req *req;
 
 	LOG_DBG("chan %p session %p", chan, session);
 
+	avdtp_lock(session);
+	session->connected = false;
 	k_work_cancel_delayable(&session->timeout_work);
+	req = session->req;
+	session->req = NULL;
+	avdtp_unlock(session);
+
+	k_sem_take(&avdtp_sem_lock, K_FOREVER);
+	bt_avdtp_clear_tx(session);
+	k_sem_give(&avdtp_sem_lock);
 
 	/* Clear the Pending req if set*/
-	if (session->req) {
-		struct bt_avdtp_req *req = session->req;
-
+	if (req != NULL) {
 		req->status = BT_AVDTP_BAD_STATE;
-		bt_avdtp_clear_req(session);
 
 		if (req->func != NULL) {
 			req->func(req, NULL);
@@ -1852,10 +1869,6 @@ void bt_avdtp_l2cap_disconnected(struct bt_l2cap_chan *chan)
 	}
 
 	net_buf_drop(&session->reasm_buf);
-
-	k_sem_take(&avdtp_sem_lock, K_FOREVER);
-	bt_avdtp_clear_tx(session);
-	k_sem_give(&avdtp_sem_lock);
 
 	/* notify a2dp disconnect */
 	session->ops->disconnected(session);
@@ -2180,6 +2193,7 @@ int bt_avdtp_connect(struct bt_conn *conn, struct bt_avdtp *session)
 	 * memory is owned and cleared by the upper layer.
 	 */
 	k_sem_init(&session->sem_lock, 1, 1);
+	session->connected = false;
 	session->br_chan.chan.conn = conn;
 	bt_avdtp_clear_tx(session);
 	k_sem_give(&avdtp_sem_lock);
@@ -2252,6 +2266,9 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 		return result;
 	}
 
+	__ASSERT_NO_MSG(session != NULL);
+	__ASSERT_NO_MSG(session->ops != NULL);
+
 	/* there are headsets that initiate the AVDTP signal l2cap connection
 	 * at the same time when DUT initiates the same l2cap connection.
 	 * Use the `conn` to check whether the l2cap creation is already started.
@@ -2267,6 +2284,7 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 		 */
 		if (k_work_busy_get(&session->_release_work) != 0) {
 			k_sem_give(&avdtp_sem_lock);
+			session->ops->disconnected(session);
 			return -ENOMEM;
 		}
 
@@ -2275,6 +2293,7 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 		 * session memory is owned and cleared by the upper layer.
 		 */
 		k_sem_init(&session->sem_lock, 1, 1);
+		session->connected = false;
 		session->br_chan.chan.conn = conn;
 		bt_avdtp_clear_tx(session);
 		k_sem_give(&avdtp_sem_lock);
@@ -2287,19 +2306,16 @@ int bt_avdtp_l2cap_accept(struct bt_conn *conn, struct bt_l2cap_server *server,
 	} else {
 		k_sem_give(&avdtp_sem_lock);
 
-		/* get the current opening endpoint */
-		if (session->current_sep != NULL) {
-			session->current_sep->session = session;
-			session->current_sep->chan.chan.ops = &stream_chan_ops;
-			session->current_sep->chan.rx.mtu = BT_L2CAP_RX_MTU;
-			session->current_sep->chan.required_sec_level = BT_SECURITY_L2;
-			session->current_sep->chan.flushable =
-				(session->current_sep->sep_info.tsep == BT_AVDTP_SOURCE);
-			*chan = &session->current_sep->chan.chan;
-			session->current_sep = NULL;
-		} else {
-			return -ENOMEM;
-		}
+		/* Upper-layer accept and OPEN processing run on the Bluetooth RX workqueue. */
+		__ASSERT_NO_MSG(session->current_sep != NULL);
+		session->current_sep->session = session;
+		session->current_sep->chan.chan.ops = &stream_chan_ops;
+		session->current_sep->chan.rx.mtu = BT_L2CAP_RX_MTU;
+		session->current_sep->chan.required_sec_level = BT_SECURITY_L2;
+		session->current_sep->chan.flushable =
+			(session->current_sep->sep_info.tsep == BT_AVDTP_SOURCE);
+		*chan = &session->current_sep->chan.chan;
+		session->current_sep = NULL;
 	}
 
 	return 0;
@@ -2667,11 +2683,12 @@ int bt_avdtp_close(struct bt_avdtp *session, struct bt_avdtp_ctrl_params *param)
 
 int bt_avdtp_start(struct bt_avdtp *session, struct bt_avdtp_ctrl_params *param)
 {
+	struct bt_avdtp_sep *sep = param != NULL ? param->sep : NULL;
 	int err;
 
 	err = bt_avdtp_ctrl(session, param, BT_AVDTP_START, AVDTP_OPEN);
-	if (!err && param->sep->sep_info.tsep == BT_AVDTP_SINK) {
-		bt_avdtp_set_state_lock(param->sep, AVDTP_STREAMING);
+	if (!err && sep->sep_info.tsep == BT_AVDTP_SINK) {
+		bt_avdtp_set_state_lock(sep, AVDTP_STREAMING);
 	}
 
 	return err;
