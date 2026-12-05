@@ -13,6 +13,8 @@
 #include <zephyr/pm/device.h>
 #include <zephyr/ztest.h>
 
+#include "mock_uart.h"
+
 #define BRIDGE_BUF_SIZE       CONFIG_UART_BRIDGE_BUF_SIZE
 #define BRIDGE_FULL_THRESHOLD (BRIDGE_BUF_SIZE / 3)
 #define EMUL_TX_FIFO_SIZE     16
@@ -170,6 +172,90 @@ ZTEST(uart_bridge, test_pm_suspend_resume_while_paused)
 	n = read_all_tx(euart1, rx, sizeof(after_pm) - 1, 200);
 	zassert_equal(n, sizeof(after_pm) - 1);
 	zassert_mem_equal(rx, after_pm, sizeof(after_pm) - 1);
+}
+
+static const struct device *const mock_uart0 = DEVICE_DT_GET(DT_NODELABEL(mock_uart0));
+static const struct device *const mock_uart1 = DEVICE_DT_GET(DT_NODELABEL(mock_uart1));
+static const struct device *const race_bridge_dev = DEVICE_DT_GET(DT_NODELABEL(test_race_bridge));
+
+static K_THREAD_STACK_DEFINE(suspend_stack, 1024);
+static struct k_thread suspend_thread_data;
+static struct k_sem suspend_done_sem;
+static int suspend_rc;
+
+static void suspend_thread_fn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	suspend_rc = pm_device_action_run(race_bridge_dev, PM_DEVICE_ACTION_SUSPEND);
+	k_sem_give(&suspend_done_sem);
+}
+
+/**
+ * @brief Verify PM suspend waits for an in-flight uart_fifo_fill() before resetting.
+ *
+ * Uses a mock UART peer that pauses inside fifo_fill() before reading the
+ * zero-copy ring buffer pointer, invokes PM_DEVICE_ACTION_SUSPEND on another
+ * thread, and confirms suspend blocks until fifo_fill() finishes so ring buffer
+ * memory is never reused while still referenced by an active TX callback.
+ */
+ZTEST(uart_bridge, test_pm_suspend_waits_for_inflight_tx)
+{
+	const uint8_t pre_suspend[] = "AAAAAAAA";
+	const uint8_t post_resume[] = "BBBB";
+	uint8_t tx_out[32] = {0};
+	size_t n;
+
+	zassert_true(device_is_ready(mock_uart0));
+	zassert_true(device_is_ready(mock_uart1));
+	zassert_true(device_is_ready(race_bridge_dev));
+
+	(void)pm_device_action_run(race_bridge_dev, PM_DEVICE_ACTION_SUSPEND);
+	mock_uart_reset(mock_uart0);
+	mock_uart_reset(mock_uart1);
+	k_sem_init(&suspend_done_sem, 0, 1);
+	zassert_ok(pm_device_action_run(race_bridge_dev, PM_DEVICE_ACTION_RESUME));
+
+	/*
+	 * Pause mock_uart1 inside fifo_fill() before it reads send_buf, then
+	 * feed pre-suspend data on mock_uart0 to start an in-flight TX.
+	 */
+	mock_uart_pause_next_tx(mock_uart1);
+	mock_uart_feed_rx(mock_uart0, pre_suspend, sizeof(pre_suspend) - 1);
+	zassert_ok(mock_uart_wait_tx_entered(mock_uart1, K_MSEC(200)),
+		   "uart_bridge_handle_tx did not enter fifo_fill");
+
+	/* Start PM_DEVICE_ACTION_SUSPEND on a separate thread while TX is paused. */
+	suspend_rc = -EAGAIN;
+	k_thread_create(&suspend_thread_data, suspend_stack, K_THREAD_STACK_SIZEOF(suspend_stack),
+			suspend_thread_fn, NULL, NULL, NULL, K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+
+	/*
+	 * Suspend must wait until the in-flight fifo_fill() completes rather
+	 * than resetting the ring buffer while send_buf is still referenced.
+	 */
+	k_msleep(20);
+	zassert_equal(k_sem_count_get(&suspend_done_sem), 0,
+		      "PM_DEVICE_ACTION_SUSPEND completed while fifo_fill() was still in flight");
+
+	/* Let the in-flight TX complete; suspend must then finish cleanly. */
+	mock_uart_release_tx(mock_uart1);
+	zassert_ok(k_sem_take(&suspend_done_sem, K_MSEC(200)));
+	zassert_ok(suspend_rc);
+	k_thread_join(&suspend_thread_data, K_MSEC(200));
+
+	/* Resume and verify post-resume traffic arrives cleanly with no corruption. */
+	mock_uart_reset(mock_uart1);
+	zassert_ok(pm_device_action_run(race_bridge_dev, PM_DEVICE_ACTION_RESUME));
+
+	mock_uart_feed_rx(mock_uart0, post_resume, sizeof(post_resume) - 1);
+	k_msleep(20);
+
+	n = mock_uart_get_tx_data(mock_uart1, tx_out, sizeof(tx_out));
+	zassert_equal(n, sizeof(post_resume) - 1);
+	zassert_mem_equal(tx_out, post_resume, sizeof(post_resume) - 1);
 }
 
 ZTEST_SUITE(uart_bridge, NULL, NULL, uart_bridge_before, NULL, NULL);

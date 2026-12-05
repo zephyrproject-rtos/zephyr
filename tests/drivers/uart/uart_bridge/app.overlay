@@ -24,4 +24,20 @@
 		peers = <&euart0 &euart1>;
 		status = "okay";
 	};
+
+	mock_uart0: mock-uart0 {
+		compatible = "vnd,mock-uart";
+		status = "okay";
+	};
+
+	mock_uart1: mock-uart1 {
+		compatible = "vnd,mock-uart";
+		status = "okay";
+	};
+
+	test_race_bridge: uart-bridge-race {
+		compatible = "zephyr,uart-bridge";
+		peers = <&mock_uart0 &mock_uart1>;
+		status = "okay";
+	};
 };
