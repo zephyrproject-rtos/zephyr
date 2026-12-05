@@ -293,6 +293,7 @@ static inline void nbr_clear_ns_pending(struct net_ipv6_nbr_data *data)
 
 	while (!k_fifo_is_empty(&data->pending_queue)) {
 		pkt = k_fifo_get(&data->pending_queue, K_FOREVER);
+		data->pending_count--;
 
 		NET_DBG("Releasing pending pkt %p (ref %ld)",
 			pkt, atomic_get(&pkt->atomic_ref) - 2);
@@ -315,6 +316,7 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 		int ret;
 
 		pkt = k_fifo_get(&data->pending_queue, K_FOREVER);
+		data->pending_count--;
 
 		NET_DBG("Sending pending pkt %p to %s", pkt,
 			net_sprint_ipv6_addr(&NET_IPV6_HDR(pkt)->dst));
@@ -496,6 +498,7 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 
 		/* Drop the oldest pending packet. */
 		pending = k_fifo_get(&data->pending_queue, K_FOREVER);
+		data->pending_count--;
 
 		NET_DBG("NS nbr %p pending %p timeout to %s", nbr, pending,
 			net_sprint_ipv6_addr(&NET_IPV6_HDR(pending)->dst));
@@ -561,6 +564,7 @@ static void nbr_init(struct net_nbr *nbr, struct net_if *iface,
 		/* Initialize the pending queue for this neighbor */
 		k_fifo_init(&net_ipv6_nbr_data(nbr)->pending_queue);
 		net_ipv6_nbr_data(nbr)->pending_queue_initialized = true;
+		net_ipv6_nbr_data(nbr)->pending_count = 0;
 	}
 
 #if defined(CONFIG_NET_IPV6_ND)
@@ -2357,6 +2361,7 @@ int net_ipv6_send_ns(struct net_if *iface,
 	if (pending != NULL) {
 		if (k_fifo_is_empty(&net_ipv6_nbr_data(nbr)->pending_queue)) {
 			k_fifo_put(&net_ipv6_nbr_data(nbr)->pending_queue, pending);
+			net_ipv6_nbr_data(nbr)->pending_count++;
 			pending = net_pkt_ref(pending);
 
 			NET_DBG("Setting timeout %d for NS", NS_REPLY_TIMEOUT);
@@ -2375,10 +2380,31 @@ int net_ipv6_send_ns(struct net_if *iface,
 			 */
 			if (k_queue_unique_append(&net_ipv6_nbr_data(nbr)->pending_queue._queue,
 						  pending)) {
+				struct net_ipv6_nbr_data *data = net_ipv6_nbr_data(nbr);
+
+				pending = net_pkt_ref(pending);
+				data->pending_count++;
+
 				NET_DBG("Adding pending packet %p for NS to nbr %p",
 					pending, nbr);
 
-				pending = net_pkt_ref(pending);
+				/* Keep the latest packets: a neighbour that never answers
+				 * must not pin the whole TX pool.
+				 */
+				if (data->pending_count > CONFIG_NET_IPV6_ND_PENDING_MAX) {
+					struct net_pkt *oldest =
+						k_fifo_get(&data->pending_queue, K_NO_WAIT);
+
+					data->pending_count--;
+					NET_DBG("Pending queue for nbr %p full, dropping pkt %p",
+						nbr, oldest);
+
+					/* Reference taken when queued */
+					net_pkt_unref(oldest);
+
+					/* Reference handed over by the sender */
+					net_pkt_unref(oldest);
+				}
 			} else {
 				NET_DBG("Packet %p already pending for "
 					"operation for nbr %p.",
