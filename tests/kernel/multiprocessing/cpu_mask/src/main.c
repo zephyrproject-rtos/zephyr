@@ -391,9 +391,10 @@ ZTEST(cpu_mask, test_cpu_mask_disable_local_cpu)
 			      INT_TO_POINTER(0), NULL, NULL,
 			      prio, 0, K_FOREVER);
 
-	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU)) {
-		/* New threads start with only CPU 0 enabled; widen the mask so
-		 * that disabling the local CPU leaves a non-empty mask.
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU) ||
+	    IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)) {
+		/* New threads may start with a restricted default CPU mask;
+		 * widen it so disabling the local CPU leaves a non-empty mask.
 		 */
 		ret = k_thread_cpu_mask_enable_all(tid);
 		zassert_equal(ret, 0, "k_thread_cpu_mask_enable_all failed: %d", ret);
@@ -1099,6 +1100,425 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_no_ipi)
 	zassert_true(WAIT_FOR(secondary_ipi_mask() != 0U, IPI_DRAIN_US,
 			      k_busy_wait(10)),
 		     "widened thread sent no IPI to another CPU");
+
+	k_thread_join(tid, K_FOREVER);
+}
+
+static uint32_t custom_default_mask(void)
+{
+	return COND_CODE_1(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM,
+			   ((uint32_t)CONFIG_SCHED_CPU_MASK_DEFAULT), (0U));
+}
+
+static int find_isolated_cpu(uint32_t mask, unsigned int ncpus)
+{
+	for (unsigned int i = 0U; i < ncpus; i++) {
+		if ((mask & BIT(i)) == 0U) {
+			return (int)i;
+		}
+	}
+
+	return -1;
+}
+
+static atomic_t pool_arrived;
+static atomic_t pool_target;
+
+static void pool_worker_fn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	int idx = POINTER_TO_INT(p1);
+
+	worker_cpu[idx] = curr_cpu();
+	worker_ran[idx] = 1;
+	(void)atomic_inc(&pool_arrived);
+
+	(void)WAIT_FOR(atomic_get(&pool_arrived) >= atomic_get(&pool_target),
+		       2000000U, k_busy_wait(10));
+
+	k_sem_give(&worker_sem);
+}
+
+/**
+ * @brief Verify that new threads inherit CONFIG_SCHED_CPU_MASK_DEFAULT.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * With CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM a newly created thread must have
+ * its CPU mask initialized to CONFIG_SCHED_CPU_MASK_DEFAULT and must execute
+ * on a CPU permitted by that mask. Skipped when the option is disabled.
+ *
+ * Test steps:
+ * - Create a high-priority thread in the K_FOREVER state.
+ * - Inspect the thread's CPU mask.
+ * - Start the thread, wait for it to run, and read back its recorded CPU id.
+ *
+ * Expected result:
+ * - The CPU mask equals CONFIG_SCHED_CPU_MASK_DEFAULT and the thread runs on
+ *   a CPU included in that mask.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_custom_mask)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)) {
+		ztest_test_skip();
+	}
+
+	uint32_t expected_mask = custom_default_mask();
+	k_tid_t tid;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	int ret;
+
+	reset_state();
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	zassert_equal(tid->base.cpu_mask, expected_mask,
+		      "unexpected default CPU mask 0x%x, expected 0x%x",
+		      tid->base.cpu_mask, expected_mask);
+
+	k_thread_start(tid);
+
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "thread did not run");
+
+	zassert_not_equal(expected_mask & BIT(worker_cpu[0]), 0U,
+			  "thread ran on excluded CPU %d (mask 0x%x)",
+			  worker_cpu[0], expected_mask);
+
+	k_thread_join(tid, K_FOREVER);
+}
+
+/**
+ * @brief Verify that default-masked threads utilize the full configured pool.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * When CONFIG_SCHED_CPU_MASK_DEFAULT enables multiple CPUs, concurrent
+ * default-masked threads must be able to execute simultaneously across all
+ * CPUs in the pool while never running on excluded CPUs. Skipped unless
+ * CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM enables at least two CPUs.
+ *
+ * Test steps:
+ * - Count the number of CPUs enabled in CONFIG_SCHED_CPU_MASK_DEFAULT.
+ * - Spawn that many worker threads with lower priority than the test thread
+ *   and synchronize them at a shared arrival barrier.
+ * - Block the test thread so all CPUs in the default pool are available.
+ * - Record the bitmask of CPUs observed across all workers.
+ *
+ * Expected result:
+ * - Every worker runs concurrently and the union of observed CPUs equals
+ *   CONFIG_SCHED_CPU_MASK_DEFAULT.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_custom_uses_pool)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)) {
+		ztest_test_skip();
+	}
+
+	unsigned int ncpus = arch_num_cpus();
+	uint32_t expected_mask = custom_default_mask();
+	unsigned int pool_count = 0U;
+
+	for (unsigned int i = 0U; i < ncpus; i++) {
+		if ((expected_mask & BIT(i)) != 0U) {
+			pool_count++;
+		}
+	}
+
+	if (pool_count < 2U) {
+		ztest_test_skip();
+	}
+
+	int prio = k_thread_priority_get(k_current_get()) + 1;
+	uint32_t seen_mask = 0U;
+	int ret;
+
+	reset_state();
+	(void)atomic_set(&pool_arrived, 0);
+	(void)atomic_set(&pool_target, (atomic_val_t)pool_count);
+
+	for (unsigned int i = 0U; i < pool_count; i++) {
+		k_thread_create(&worker_threads[i], worker_stacks[i],
+				STACK_SIZE, pool_worker_fn,
+				INT_TO_POINTER(i), NULL, NULL,
+				prio, 0, K_FOREVER);
+	}
+
+	for (unsigned int i = 0U; i < pool_count; i++) {
+		k_thread_start(&worker_threads[i]);
+	}
+
+	for (unsigned int i = 0U; i < pool_count; i++) {
+		ret = k_sem_take(&worker_sem, K_MSEC(5000));
+		zassert_equal(ret, 0, "timed out waiting for pool worker %u", i);
+	}
+
+	for (unsigned int i = 0U; i < pool_count; i++) {
+		zassert_true(worker_cpu[i] >= 0, "worker %u did not record CPU", i);
+		seen_mask |= BIT(worker_cpu[i]);
+	}
+
+	zassert_equal(seen_mask, expected_mask,
+		      "workers ran on CPU mask 0x%x, expected 0x%x",
+		      seen_mask, expected_mask);
+
+	for (unsigned int i = 0U; i < pool_count; i++) {
+		k_thread_join(&worker_threads[i], K_FOREVER);
+	}
+}
+
+/**
+ * @brief Verify that a thread can be explicitly placed on an excluded CPU.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * With CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM, pinning a thread to a CPU
+ * excluded from the default mask must allow it to run on that isolated CPU.
+ * Skipped when the option is disabled or when no CPU is excluded.
+ *
+ * Test steps:
+ * - Find a CPU excluded from CONFIG_SCHED_CPU_MASK_DEFAULT.
+ * - Create a high-priority thread in the K_FOREVER state.
+ * - Pin it to the excluded CPU with k_thread_cpu_pin().
+ * - Start the thread, wait for it to run, and read back its recorded CPU id.
+ *
+ * Expected result:
+ * - The thread runs on the excluded CPU.
+ *
+ * @see k_thread_cpu_pin()
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_custom_widen_to_isolated)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)) {
+		ztest_test_skip();
+	}
+
+	unsigned int ncpus = arch_num_cpus();
+	int isolated_cpu = find_isolated_cpu(custom_default_mask(), ncpus);
+
+	if (isolated_cpu < 0) {
+		ztest_test_skip();
+	}
+
+	k_tid_t tid;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	int ret;
+
+	reset_state();
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	ret = k_thread_cpu_pin(tid, isolated_cpu);
+	zassert_equal(ret, 0, "k_thread_cpu_pin(%d) failed: %d",
+		      isolated_cpu, ret);
+
+	k_thread_start(tid);
+
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "thread did not run on isolated CPU %d",
+		      isolated_cpu);
+
+	zassert_equal(worker_cpu[0], isolated_cpu,
+		      "thread ran on CPU %d, expected %d",
+		      worker_cpu[0], isolated_cpu);
+
+	k_thread_join(tid, K_FOREVER);
+}
+
+/**
+ * @brief Verify that early kernel threads inherit CONFIG_SCHED_CPU_MASK_DEFAULT.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Threads created before application code runs, such as the system workqueue
+ * and the test thread, must inherit CONFIG_SCHED_CPU_MASK_DEFAULT. Skipped
+ * when CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM is disabled.
+ *
+ * Test steps:
+ * - Read the CPU mask of the system workqueue thread.
+ * - Read the CPU mask of the calling (ztest) thread.
+ *
+ * Expected result:
+ * - Both masks equal CONFIG_SCHED_CPU_MASK_DEFAULT.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_custom_early_threads)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)) {
+		ztest_test_skip();
+	}
+
+	uint32_t expected_mask = custom_default_mask();
+	k_tid_t self = k_current_get();
+	k_tid_t wq = k_work_queue_thread_get(&k_sys_work_q);
+
+	zassert_equal(wq->base.cpu_mask, expected_mask,
+		      "system workqueue CPU mask 0x%x, expected 0x%x",
+		      wq->base.cpu_mask, expected_mask);
+
+	zassert_equal(self->base.cpu_mask, expected_mask,
+		      "test thread CPU mask 0x%x, expected 0x%x",
+		      self->base.cpu_mask, expected_mask);
+}
+
+/**
+ * @brief Verify that idle threads are exempt from CONFIG_SCHED_CPU_MASK_DEFAULT.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Idle threads are exempt from the custom default mask; their mask must keep
+ * every bit set on all CPUs, including isolated CPUs. Skipped when
+ * CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM is disabled.
+ *
+ * Test steps:
+ * - For each CPU, read the CPU mask of its idle thread.
+ *
+ * Expected result:
+ * - Every idle thread's mask has all bits set.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_custom_idle_exempt)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM)) {
+		ztest_test_skip();
+	}
+
+	unsigned int ncpus = arch_num_cpus();
+
+	for (unsigned int i = 0U; i < ncpus; i++) {
+		struct k_thread *idle_thread = _kernel.cpus[i].idle_thread;
+
+		zassert_not_null(idle_thread, "no idle thread for CPU %u", i);
+		zassert_equal(idle_thread->base.cpu_mask, (uint32_t)-1,
+			      "idle thread %u CPU mask 0x%x", i,
+			      idle_thread->base.cpu_mask);
+	}
+}
+
+/**
+ * @brief Verify default-masked threads do not send IPIs to isolated CPUs.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * With CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM, CONFIG_IPI_OPTIMIZE, and
+ * CONFIG_ARCH_HAS_DIRECTED_IPIS, a default-masked thread made ready must not
+ * send scheduling IPIs to CPUs excluded from CONFIG_SCHED_CPU_MASK_DEFAULT. A
+ * thread explicitly pinned to an isolated CPU must still trigger an IPI to that
+ * CPU. Skipped unless CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM,
+ * CONFIG_IPI_OPTIMIZE, CONFIG_ARCH_HAS_DIRECTED_IPIS, and
+ * CONFIG_TRACE_SCHED_IPI are enabled and at least one CPU is excluded.
+ *
+ * Test steps:
+ * - Drain pending IPIs and clear per-CPU IPI counts.
+ * - Start a high-priority thread with the default custom mask and wait for it
+ *   to complete.
+ * - Verify no excluded CPU received an IPI.
+ * - Clear IPI counts, pin a thread to an isolated CPU, start it, and verify
+ *   that the isolated CPU receives an IPI.
+ *
+ * Expected result:
+ * - No excluded CPU receives a scheduling IPI for the default-masked thread.
+ * - The isolated CPU receives a scheduling IPI for the pinned thread.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM
+ * @see CONFIG_IPI_OPTIMIZE
+ * @see CONFIG_ARCH_HAS_DIRECTED_IPIS
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_custom_no_ipi_to_isolated)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM) ||
+	    !IS_ENABLED(CONFIG_IPI_OPTIMIZE) ||
+	    !IS_ENABLED(CONFIG_ARCH_HAS_DIRECTED_IPIS) ||
+	    !IS_ENABLED(CONFIG_TRACE_SCHED_IPI)) {
+		ztest_test_skip();
+	}
+
+	unsigned int ncpus = arch_num_cpus();
+	uint32_t expected_mask = custom_default_mask();
+	uint32_t valid_mask = UINT32_MAX >> (32U - ncpus);
+	uint32_t isolated_mask = valid_mask & ~expected_mask;
+	int isolated_cpu = find_isolated_cpu(expected_mask, ncpus);
+
+	if (isolated_mask == 0U || isolated_cpu < 0) {
+		ztest_test_skip();
+	}
+
+	k_tid_t tid;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	int ret;
+
+	reset_state();
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	k_busy_wait(IPI_DRAIN_US);
+	clear_ipi_counts();
+
+	k_thread_start(tid);
+
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "thread did not run");
+	zassert_not_equal(expected_mask & BIT(worker_cpu[0]), 0U,
+			  "thread ran on excluded CPU %d (mask 0x%x)",
+			  worker_cpu[0], expected_mask);
+
+	k_busy_wait(IPI_DRAIN_US);
+	zassert_equal(secondary_ipi_mask() & isolated_mask, 0U,
+		      "default-masked thread sent IPIs to isolated CPUs 0x%x",
+		      secondary_ipi_mask() & isolated_mask);
+
+	k_thread_join(tid, K_FOREVER);
+
+	/* Control: a thread pinned to an isolated CPU must send an IPI there */
+	tid = k_thread_create(&worker_threads[1], worker_stacks[1],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(1), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	ret = k_thread_cpu_pin(tid, isolated_cpu);
+	zassert_equal(ret, 0, "k_thread_cpu_pin(%d) failed: %d",
+		      isolated_cpu, ret);
+
+	clear_ipi_counts();
+
+	k_thread_start(tid);
+
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "isolated-CPU thread did not run");
+	zassert_equal(worker_cpu[1], isolated_cpu,
+		      "thread ran on CPU %d, expected %d",
+		      worker_cpu[1], isolated_cpu);
+
+	zassert_true(WAIT_FOR((secondary_ipi_mask() & BIT(isolated_cpu)) != 0U,
+			      IPI_DRAIN_US, k_busy_wait(10)),
+		     "pinned thread sent no IPI to isolated CPU %d",
+		     isolated_cpu);
 
 	k_thread_join(tid, K_FOREVER);
 }
