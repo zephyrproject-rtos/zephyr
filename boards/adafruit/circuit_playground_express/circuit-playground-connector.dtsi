@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2020 Richard Osterloh <richard.osterloh@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2020 Jacek Ozimek <jacek.ozmk@gmail.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Perry Naseck, MIT Media Lab <pnaseck@media.mit.edu>
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	circuit_playground_connector: connector {
+		compatible = "adafruit,circuit-playground-connector";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <0 0 &porta 2 0>,	/* A0 */
+			   <1 0 &porta 5 0>,	/* A1 */
+			   <2 0 &porta 6 0>,	/* A2 */
+			   <3 0 &porta 7 0>,	/* A3 */
+			   <4 0 &portb 3 0>,	/* A4 */
+			   <5 0 &portb 2 0>,	/* A5 */
+			   <6 0 &portb 9 0>,	/* A6 */
+			   <7 0 &portb 8 0>;	/* A7 */
+	};
+};
+
+circuit_playground_i2c: &sercom5 {};
+
+circuit_playground_serial: &sercom4 {};
+
+circuit_playground_adc: &adc {};
+
+circuit_playground_dac: &dac0 {};
