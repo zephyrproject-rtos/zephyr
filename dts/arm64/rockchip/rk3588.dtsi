@@ -239,6 +239,38 @@
 		};
 	};
 
+	sdhci: mmc@fe2e0000 {
+		compatible = "rockchip,rk3588-dwcmshc";
+		reg = <0xfe2e0000 0x10000>;
+		interrupts = <GIC_SPI 205 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		clocks = <&cru_clk CCLK_EMMC>, <&cru_clk HCLK_EMMC>, <&cru_clk ACLK_EMMC>,
+			 <&cru_clk BCLK_EMMC>, <&cru_clk TMCLK_EMMC>;
+		clock-names = "core", "bus", "axi", "block", "timer";
+		resets = <&cru_rst SRST_C_EMMC>, <&cru_rst SRST_H_EMMC>,
+			 <&cru_rst SRST_A_EMMC>, <&cru_rst SRST_B_EMMC>,
+			 <&cru_rst SRST_T_EMMC>;
+		reset-names = "core", "bus", "axi", "block", "timer";
+		pinctrl-0 = <&emmc_bus8 &emmc_clk &emmc_cmd
+			     &emmc_data_strobe &emmc_rstnout>;
+		pinctrl-names = "default";
+		max-bus-freq = <200000000>;
+		min-bus-freq = <400000>;
+		power-delay-ms = <10>;
+		bus-width = <8>;
+		non-removable;
+		mmc-hs200-1_8v;
+		mmc-hs400-1_8v;
+		mmc-hs400-enhanced-strobe;
+		status = "disabled";
+
+		emmc_disk: emmc-disk {
+			compatible = "zephyr,mmc-disk";
+			disk-name = "emmc";
+			bus-width = <8>;
+			status = "disabled";
+		};
+	};
+
 	gic: interrupt-controller@fe600000 {
 		compatible = "arm,gic-v3", "arm,gic";
 
