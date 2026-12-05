@@ -226,7 +226,8 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 		if (net_if_ipv4_get_ttl(ctx->attached_to) == 0) {
 			NET_WARN("Interface %d TTL set to 0",
 				 net_if_get_by_iface(ctx->attached_to));
-			return -EINVAL;
+			ret = -EINVAL;
+			goto out;
 		}
 
 		net_pkt_set_ipv4_ttl(tmp,
