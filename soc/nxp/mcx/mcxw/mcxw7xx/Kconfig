@@ -32,6 +32,7 @@ config SOC_MCXW70AC
 	select HAS_POWEROFF
 	select CPU_HAS_ICACHE
 	select HAS_MCUX_MCM_LPCAC
+	select HAS_MCUX_SGI_PKC
 
 config NXP_MCXW7XX_BOOT_HEADER
 	bool "Create boot header"
