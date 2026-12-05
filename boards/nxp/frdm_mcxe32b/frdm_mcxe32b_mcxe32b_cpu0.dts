@@ -133,6 +133,10 @@
 	status = "okay";
 };
 
+&edma {
+	status = "okay";
+};
+
 &lpuart_5 {
 	current-speed = <115200>;
 	pinctrl-0 = <&pinmux_lpuart_5>;
