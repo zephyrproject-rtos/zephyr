@@ -17,6 +17,11 @@ extern "C" {
 
 #include <zephyr/bluetooth/l2cap.h>
 
+/* According to Bluetooth specification Assigned Numbers that are used in the
+ * Logical Link Control for protocol/service multiplexers.
+ */
+#define BT_GATT_OTS_L2CAP_PSM	0x0025U
+
 struct bt_gatt_ots_l2cap_tx {
 	uint8_t *data;
 	uint32_t len;
