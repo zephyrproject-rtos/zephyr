@@ -33,6 +33,14 @@ config SOC_STM32L433XX
 	bool
 	select SOC_SERIES_STM32L4X
 
+config SOC_STM32L442XX
+	bool
+	select SOC_SERIES_STM32L4X
+
+config SOC_STM32L443XX
+	bool
+	select SOC_SERIES_STM32L4X
+
 config SOC_STM32L451XX
 	bool
 	select SOC_SERIES_STM32L4X
@@ -84,12 +92,27 @@ config SOC_STM32L4R5XX
 	select SOC_SERIES_STM32L4X
 	select SOC_LINE_STM32L4PLUS
 
+config SOC_STM32L4R7XX
+	bool
+	select SOC_SERIES_STM32L4X
+	select SOC_LINE_STM32L4PLUS
+
 config SOC_STM32L4R9XX
 	bool
 	select SOC_SERIES_STM32L4X
 	select SOC_LINE_STM32L4PLUS
 
 config SOC_STM32L4S5XX
+	bool
+	select SOC_SERIES_STM32L4X
+	select SOC_LINE_STM32L4PLUS
+
+config SOC_STM32L4S7XX
+	bool
+	select SOC_SERIES_STM32L4X
+	select SOC_LINE_STM32L4PLUS
+
+config SOC_STM32L4S9XX
 	bool
 	select SOC_SERIES_STM32L4X
 	select SOC_LINE_STM32L4PLUS
@@ -108,6 +131,8 @@ config SOC
 	default "stm32l431xx" if SOC_STM32L431XX
 	default "stm32l432xx" if SOC_STM32L432XX
 	default "stm32l433xx" if SOC_STM32L433XX
+	default "stm32l442xx" if SOC_STM32L442XX
+	default "stm32l443xx" if SOC_STM32L443XX
 	default "stm32l451xx" if SOC_STM32L451XX
 	default "stm32l452xx" if SOC_STM32L452XX
 	default "stm32l462xx" if SOC_STM32L462XX
@@ -120,5 +145,8 @@ config SOC
 	default "stm32l4p5xx" if SOC_STM32L4P5XX
 	default "stm32l4q5xx" if SOC_STM32L4Q5XX
 	default "stm32l4r5xx" if SOC_STM32L4R5XX
+	default "stm32l4r7xx" if SOC_STM32L4R7XX
 	default "stm32l4r9xx" if SOC_STM32L4R9XX
 	default "stm32l4s5xx" if SOC_STM32L4S5XX
+	default "stm32l4s7xx" if SOC_STM32L4S7XX
+	default "stm32l4s9xx" if SOC_STM32L4S9XX
