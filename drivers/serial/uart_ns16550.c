@@ -371,6 +371,9 @@ struct uart_ns16550_dev_config {
 #if UART_NS16550_DLF_ENABLED
 	bool dlf_auto;
 #endif
+#if defined(CONFIG_DT_HAS_SNPS_DW_APB_UART_ENABLED)
+	bool dw_apb_uart;
+#endif
 	bool loopback;
 };
 
@@ -493,6 +496,16 @@ static inline uint8_t reg_interval(const struct device *dev)
 	const struct uart_ns16550_dev_config *config = dev->config;
 
 	return config->reg_interval;
+}
+
+static inline bool uart_ns16550_is_dw_apb(const struct uart_ns16550_dev_config *cfg)
+{
+#if defined(CONFIG_DT_HAS_SNPS_DW_APB_UART_ENABLED)
+	return cfg->dw_apb_uart;
+#else
+	ARG_UNUSED(cfg);
+	return false;
+#endif
 }
 
 static inline uintptr_t get_port(const struct device *dev)
@@ -785,6 +798,11 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 	/* data bits, stop bits, parity, clear DLAB */
 	ns16550_outbyte(dev_cfg, LCR(dev),
 			uart_cfg.data_bits | uart_cfg.stop_bits | uart_cfg.parity);
+
+	if (uart_ns16550_is_dw_apb(dev_cfg) &&
+	    ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_MASK) == IIR_BUSY)) {
+		(void)ns16550_inword(dev_cfg, USR(dev));
+	}
 
 	mdc = MCR_OUT2 | MCR_RTS | MCR_DTR;
 #if defined(CONFIG_UART_NS16550_VARIANT_NS16750) || \
@@ -1471,6 +1489,11 @@ static void uart_ns16550_irq_update(const struct device *dev)
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	IIRC(dev) = ns16550_inbyte(dev_cfg, IIR(dev));
+	if (uart_ns16550_is_dw_apb(dev_cfg) &&
+	    ((IIRC(dev) & IIR_MASK) == IIR_BUSY)) {
+		(void)ns16550_inword(dev_cfg, USR(dev));
+		IIRC(dev) = ns16550_inbyte(dev_cfg, IIR(dev));
+	}
 
 	k_spin_unlock(&data->lock, key);
 }
@@ -1508,15 +1531,17 @@ static void uart_ns16550_isr(const struct device *dev)
 
 	if (dev_data->cb) {
 		dev_data->cb(dev, dev_data->cb_data);
-	} else if ((IS_ENABLED(CONFIG_UART_NS16550_DW8250_DW_APB)) &&
-	    ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_MASK) == IIR_BUSY)) {
+	} else if (uart_ns16550_is_dw_apb(dev_cfg) &&
+		   ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_MASK) == IIR_BUSY)) {
 		/*
 		 * The Synopsys DesignWare 8250 has an extra feature whereby
 		 * it detects if the LCR is written whilst busy.
 		 * If it is, then a busy detect interrupt is raised,
 		 * the uart status register need to be read.
 		 */
-		ns16550_inword(dev_cfg, USR(dev));
+		(void)ns16550_inword(dev_cfg, USR(dev));
+	} else {
+		/* No callback registered and no busy-detect interrupt pending. */
 	}
 
 #if (IS_ENABLED(CONFIG_UART_ASYNC_API))
@@ -2181,6 +2206,9 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 			(.reset_spec = RESET_DT_SPEC_INST_GET(n),))                  \
 		IF_ENABLED(UART_NS16550_DLF_ENABLED,                                 \
 			(.dlf_auto = DT_INST_PROP(n, dlf_auto),))                    \
+		IF_ENABLED(CONFIG_DT_HAS_SNPS_DW_APB_UART_ENABLED,                   \
+			(.dw_apb_uart =                                              \
+				DT_INST_NODE_HAS_COMPAT(n, snps_dw_apb_uart),))      \
 		.loopback = DT_INST_PROP(n, loopback),
 
 #define UART_NS16550_COMMON_DEV_DATA_INITIALIZER(n)                                  \
