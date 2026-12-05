@@ -34,13 +34,17 @@ class HardwareAdapter(DeviceAdapter):
         )
         self._log_files.append(self.device_log_path)
 
-    def _generate_flash_command(self, build_dir: Path) -> None:
-        command = [self.device_config.flash_command[0]]
-        command.extend(['--build-dir', str(build_dir)])
+    def _generate_device_args(self, build_dir: Path) -> list[str]:
+        """Arguments with the build directory and the board id, as given to the scripts."""
+        args = ['--build-dir', str(build_dir)]
 
         if self.device_config.id:
-            command.extend(['--board-id', self.device_config.id])
+            args.extend(['--board-id', self.device_config.id])
 
+        return args
+
+    def _generate_flash_command(self, build_dir: Path) -> None:
+        command = [self.device_config.flash_command[0], *self._generate_device_args(build_dir)]
         command.extend(self.device_config.flash_command[1:])
 
         self.command = command
@@ -194,11 +198,10 @@ class HardwareAdapter(DeviceAdapter):
         if self.is_reader_started() and self.device_config.post_script:
             self._run_custom_script(self.device_config.post_script, self.base_timeout)
 
-    @staticmethod
-    def _run_custom_script(script_path: str | Path, timeout: float) -> None:
-        with subprocess.Popen(
-            str(script_path), stderr=subprocess.PIPE, stdout=subprocess.PIPE
-        ) as proc:
+    def _run_custom_script(self, script_path: str | Path, timeout: float) -> None:
+        build_dir = self.device_config.current_build_dir or self.device_config.build_dir
+        command = [str(script_path), *self._generate_device_args(build_dir)]
+        with subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)
                 logger.debug(stdout.decode())

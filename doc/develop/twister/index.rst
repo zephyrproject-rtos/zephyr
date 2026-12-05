@@ -1678,6 +1678,10 @@ Would result in calling ``./custom_flash_script.py
 --build-dir <build directory> --board-id <board identification>
 --flag "complex, argument"``.
 
+The same ``--build-dir`` and ``--board-id`` arguments are passed to the scripts
+set with the ``pre_script``, ``post_flash_script`` and ``post_script`` fields of
+the hardware map, and with the ``--pre-script`` command line option.
+
 .. _twister_fixtures:
 
 Fixtures
