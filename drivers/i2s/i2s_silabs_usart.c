@@ -728,6 +728,10 @@ static int i2s_silabs_usart_configure(const struct device *dev, enum i2s_dir dir
 		err = -EINVAL;
 		goto out;
 	}
+	if (cfg->tdm.channel_disable_mask != 0U) {
+		err = -EINVAL;
+		goto out;
+	}
 
 	err = i2s_silabs_usart_validate_i2s_cfg(cfg);
 	if (err < 0) {

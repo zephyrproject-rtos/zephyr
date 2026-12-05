@@ -58,4 +58,6 @@ int configure_stream(const struct device *dev_i2s, enum i2s_dir dir);
 int i2s_check_state(const struct device *dev_i2s, enum i2s_dir dir, enum i2s_state expected_state,
 		    k_timeout_t timeout);
 
+bool tdm_channel_masking_supported(const void *global_state);
+
 #endif
