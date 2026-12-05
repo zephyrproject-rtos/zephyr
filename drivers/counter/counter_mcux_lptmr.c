@@ -8,6 +8,7 @@
 #define DT_DRV_COMPAT nxp_lptmr
 
 #include <zephyr/devicetree.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/irq.h>
@@ -419,6 +420,7 @@ static void mcux_lptmr_isr(const struct device *dev)
 
 	flags = LPTMR_GetStatusFlags(config->base);
 	LPTMR_ClearStatusFlags(config->base, flags);
+	barrier_dsync_fence_full();
 
 #if defined(CONFIG_COUNTER_MCUX_LPTMR_ALARM)
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
