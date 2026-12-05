@@ -444,7 +444,9 @@ static int bt_hci_stm32wba_close(const struct device *dev)
 #if !defined(CONFIG_IEEE802154_STM32WBA)
 
 	/* No radio event scheduled : inform LL to enter in deep sleep */
-	(void)ll_sys_dp_slp_enter(LL_DP_SLP_NO_WAKEUP);
+	if (ll_sys_dp_slp_enter() != LL_SYS_OK) {
+		LOG_ERR("Failed to put radio in low-power sleep mode");
+	}
 
 	uint32_t saved_basepri = link_layer_disable_isr();
 
