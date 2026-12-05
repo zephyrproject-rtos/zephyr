@@ -1319,6 +1319,81 @@ def test_prop_range_errs(tmp_path):
         f"{str(dts_file)} (-51) is less than the "
         f"'min' value in {binding_path} (-50)")
 
+@pytest.mark.parametrize(
+    ("prop_type", "bounds", "cells", "expected"),
+    [
+        ("int", "min: -1", "4294967295", -1),
+        ("int", "min: -1", "(-1)", -1),
+        ("int", "min: -1", "4294967294", r"\(-2\) is less than"),
+        ("int", "max: -1", "0xffffffff", -1),
+        ("int", "max: -2", "0xffffffff", r"\(-1\) is greater than"),
+        ("array", "min: -2147483648\n    max: 2147483647",
+         "0x80000000 0 0x7fffffff 0xffffffff", [-2147483648, 0, 2147483647, -1]),
+        ("array", "min: -1", "0 0x80000000", r"\(-2147483648\) is less than"),
+        ("int", "min: -1\n    max: 4294967295", "0xffffffff", 0xffffffff),
+        ("int", "min: -2147483649", "0xffffffff", 0xffffffff),
+        ("int", "min: 0", "0xffffffff", 0xffffffff),
+        ("var-uint64", "min: -1", "0xffffffff", 0xffffffff),
+    ],
+)
+def test_prop_range_signed_cells(tmp_path, prop_type, bounds, cells, expected):
+    (tmp_path / "range.yaml").write_text(
+        f'''\
+description: Cell range test
+compatible: "cell-range"
+properties:
+  value:
+    type: {prop_type}
+    {bounds}
+''',
+        encoding="utf-8",
+    )
+    dts = tmp_path / "range.dts"
+    dts.write_text(
+        f'''\
+/dts-v1/;
+/ {{ node {{ compatible = "cell-range"; value = <{cells}>; }}; }};
+''',
+        encoding="utf-8",
+    )
+
+    if isinstance(expected, str):
+        with pytest.raises(edtlib.EDTError, match=expected):
+            edtlib.EDT(str(dts), [str(tmp_path)])
+    else:
+        edt = edtlib.EDT(str(dts), [str(tmp_path)])
+        assert edt.get_node("/node").props["value"].val == expected
+
+
+@pytest.mark.parametrize("key", ["default", "const"])
+def test_binding_range_signed_cells(tmp_path, key):
+    binding = tmp_path / "range.yaml"
+    template = f'''\
+description: Binding cell range test
+compatible: "cell-range"
+properties:
+  value:
+    type: int
+    min: -1
+    max: 1
+    {key}: {{value}}
+'''
+
+    binding.write_text(template.format(value="0xffffffff"), encoding="utf-8")
+    dts = tmp_path / "range.dts"
+    assignment = "value = <(-1)>;" if key == "const" else ""
+    dts.write_text(
+        f'/dts-v1/;\n/ {{ node {{ compatible = "cell-range"; {assignment} }}; }};\n',
+        encoding="utf-8",
+    )
+    edt = edtlib.EDT(str(dts), [str(tmp_path)])
+    assert edt.get_node("/node").props["value"].val == -1
+
+    binding.write_text(template.format(value="0xfffffffe"), encoding="utf-8")
+    with pytest.raises(edtlib.EDTError, match=rf"'{key}: .* is less than 'min: -1'"):
+        edtlib.Binding(str(binding), {})
+
+
 def test_prop_range_len_errs(tmp_path):
     '''Test errors when property values violate min-len:/max-len: constraints'''
 

@@ -41,6 +41,15 @@ Build System
   :kconfig:option:`CONFIG_ROMSTART_DEPRECATED_SET` is set and old behaviour is
   preserved while indicating the deprecation. (:github:`114974`)
 
+Devicetree
+**********
+
+* For ``int`` and ``array`` properties with a negative range bound and all bounds
+  within the signed 32-bit range, high-bit cells now produce negative values in
+  generated macros. Check code that relies on these values being positive and
+  update any cells that fall outside the binding's signed range.
+  See :ref:`dt-bindings-min-max`.
+
 Kernel
 ******
 
