@@ -7,3 +7,14 @@ tests:
       - kernel
       - security
       - userspace
+  kernel.memory_protection.obj_validation.poll_events:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    arch_exclude:
+      - posix
+    tags:
+      - kernel
+      - security
+      - userspace
+    extra_configs:
+      - CONFIG_POLL=y
+      - CONFIG_EVENTS=y

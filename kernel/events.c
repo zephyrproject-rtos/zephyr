@@ -81,6 +81,30 @@ void z_vrfy_k_event_init(struct k_event *event)
 #include <zephyr/syscalls/k_event_init_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated event object is
+ * cleared. Refuse while a thread is pended on it, so that it is not freed
+ * under the waiter. The caller keeps it allocated.
+ *
+ * event->lock is not taken, for the reason given at z_mutex_cleanup(): the
+ * caller may hold the scheduler spinlock, which the event code takes after
+ * event->lock.
+ */
+int z_event_cleanup(struct k_event *event, bool locked)
+{
+	if (locked && (z_waitq_head_locked(&event->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	if (!locked && (z_waitq_head(&event->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 /**
  * @brief determine the set of events that have been satisfied
  *

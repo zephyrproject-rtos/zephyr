@@ -139,6 +139,39 @@ static inline int z_vrfy_k_mutex_init(struct k_mutex *mutex)
 #include <zephyr/syscalls/k_mutex_init_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated mutex is
+ * cleared. Refuse while the mutex has an owner or a waiter: its held_node
+ * may be linked in the owner's held_mutexes list and the waiters pend on
+ * its wait queue, so it must not be freed. The caller keeps it allocated.
+ *
+ * mutex_lock is not taken. The caller holds the object tracking locks, and
+ * on thread exit the scheduler spinlock as well, while the mutex code takes
+ * mutex_lock before the scheduler spinlock, so taking it here would invert
+ * that order. With no permission left, only threads that need none can
+ * still lock, unlock or pend on the mutex concurrently, and their use of an
+ * object losing its last permission is already unsupported, as it is for
+ * the other object cleanups.
+ */
+int z_mutex_cleanup(struct k_mutex *mutex, bool locked)
+{
+	if (mutex->owner != NULL) {
+		return -EBUSY;
+	}
+
+	if (locked && (z_waitq_head_locked(&mutex->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	if (!locked && (z_waitq_head(&mutex->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 #if Z_MUTEX_PI_ENABLED
 /*
  * Upper bound on ownership-chain walk hops. This is a bound on walk cost
