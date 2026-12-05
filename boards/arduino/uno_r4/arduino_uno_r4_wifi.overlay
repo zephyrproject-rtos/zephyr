@@ -18,6 +18,7 @@
 		 * Reach the console over the USB-C connector, through the
 		 * ESP32-S3 bridge. SCI2 remains available on the D0/D1 header.
 		 */
+		zephyr,bt-hci = &bt_hci_uart;
 		zephyr,console = &uart9;
 		zephyr,shell-uart = &uart9;
 	};
@@ -133,6 +134,43 @@
 	uart9: uart {
 		current-speed = <115200>;
 		status = "okay";
+	};
+};
+
+/*
+ * SCI1 is wired to the on-board ESP32-S3, on P501 (TXD1) and P502
+ * (RXD1). When the ESP32-S3 runs Bluetooth controller firmware, it
+ * serves as the HCI controller over this link at 115200 baud with no
+ * flow control. The SoC devicetree assigns SCI1 the ICU slots 4-7,
+ * which no other enabled node on this board claims.
+ */
+&sci1 {
+	pinctrl-0 = <&sci1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	uart1: uart {
+		current-speed = <115200>;
+		status = "okay";
+
+		bt_hci_uart: bt-hci-uart {
+			compatible = "zephyr,bt-hci-uart";
+			status = "okay";
+		};
+	};
+};
+
+&data_flash {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		storage_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0 DT_SIZE_K(8)>;
+			label = "storage";
+		};
 	};
 };
 
