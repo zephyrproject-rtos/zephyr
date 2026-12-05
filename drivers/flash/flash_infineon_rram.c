@@ -27,7 +27,8 @@
 #define IFX_RRAM_SIZE       DT_REG_SIZE(SOC_RRAM_NODE)
 #define IFX_RRAM_STOP       (IFX_RRAM_START + IFX_RRAM_SIZE)
 #define IFX_RRAM_WRITE_BLOCK_SIZE DT_PROP(SOC_RRAM_NODE, write_block_size)
-#define IFX_ERASE_VALUE     0xFF
+/* Matches the value left by the Infineon programming tools' RRAM erase */
+#define IFX_ERASE_VALUE     0x00
 
 BUILD_ASSERT(IFX_RRAM_SIZE > 0, "RRAM size must be greater than 0");
 BUILD_ASSERT(IFX_RRAM_STOP > IFX_RRAM_START, "RRAM stop addr must be greater than start addr");
