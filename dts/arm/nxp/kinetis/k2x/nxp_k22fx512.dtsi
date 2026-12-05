@@ -49,3 +49,9 @@
 		};
 	};
 };
+
+/* Flash controller sector size is 4096 bytes */
+&flash0 {
+	reg = <0 DT_SIZE_K(512)>;
+	erase-block-size = <DT_SIZE_K(4)>;
+};
