@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Chen Ren
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_CH32X035
+
+configdefault VECTOR_TABLE_SIZE
+	default 55
+
+configdefault NUM_IRQS
+	default 55
+
+endif # SOC_CH32X035
