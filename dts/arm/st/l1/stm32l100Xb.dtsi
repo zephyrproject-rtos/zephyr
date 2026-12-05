@@ -25,6 +25,18 @@
 				reg = <0x08000000 DT_SIZE_K(128)>;
 				ranges = <0 0x8000000 DT_SIZE_K(128)>;
 			};
+
+			flash@1ff80000 {
+				nvmem-layout {
+					/delete-node/ vrefint@f8;
+
+					vrefint_otp: vrefint@78 {
+						reg = <0x78 0x2>;
+						#nvmem-cell-cells = <0>;
+						read-only;
+					};
+				};
+			};
 		};
 	};
 
