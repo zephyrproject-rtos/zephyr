@@ -411,6 +411,11 @@ static bool unwind_exec_insn(struct unwind_control_block *ucb)
 	return true;
 }
 
+static inline bool in_text_region(uintptr_t addr)
+{
+	return (addr >= (uintptr_t)__text_region_start) && (addr < (uintptr_t)__text_region_end);
+}
+
 static bool unwind_one_frame(struct unwind_control_block *ucb)
 {
 	const struct unwind_index *index;
@@ -448,6 +453,10 @@ static bool unwind_one_frame(struct unwind_control_block *ucb)
 
 	/* if unwind_exec_insn() didn't update PC, load LR */
 	if (ucb->vrs[15] == 0) {
+		if (!in_text_region(ucb->vrs[14])) {
+			return false;
+		}
+
 		ucb->vrs[15] = ucb->vrs[14];
 	}
 
