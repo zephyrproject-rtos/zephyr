@@ -20,6 +20,8 @@ LOG_MODULE_DECLARE(net_coap, CONFIG_COAP_LOG_LEVEL);
 #include <zephyr/sys/fdtable.h>
 #include <zephyr/zvfs/eventfd.h>
 
+#include "coap_internal.h"
+
 #if defined(CONFIG_COAP_OSCORE)
 #include <psa/crypto.h>
 #include <zephyr/net/coap_oscore.h>
@@ -304,6 +306,31 @@ static int coap_service_remove_observer(const struct coap_service *service,
 	}
 
 	return 0;
+}
+
+/* RFC 7252, section 4.2: a Reset is Empty, and an Acknowledgment is Empty or
+ * carries a response. Anything else is silently ignored.
+ */
+static bool ack_or_reset_is_valid(const struct coap_packet *cpkt, uint8_t type)
+{
+	uint8_t code = coap_header_get_raw_code(cpkt);
+	uint8_t code_class = code >> 5;
+
+	if (code == COAP_CODE_EMPTY) {
+		return true;
+	}
+
+	return type == COAP_TYPE_ACK && (code_class == 2U || code_class == 4U || code_class == 5U);
+}
+
+/* Class 0 with a non-zero detail is a request, also when the method is unknown,
+ * which is answered with an error response rather than a Reset.
+ */
+static bool code_is_request(const struct coap_packet *cpkt)
+{
+	uint8_t code = coap_header_get_raw_code(cpkt);
+
+	return code != COAP_CODE_EMPTY && (code >> 5) == 0U;
 }
 
 static int coap_server_process(int sock_fd)
@@ -681,6 +708,13 @@ static int coap_server_process(int sock_fd)
 	type = coap_header_get_type(&request);
 
 	if (type == COAP_TYPE_ACK || type == COAP_TYPE_RESET) {
+		if (!ack_or_reset_is_valid(&request, type)) {
+			LOG_WRN("Ignoring type %d with code 0x%02x", type,
+				coap_header_get_raw_code(&request));
+			ret = -EINVAL;
+			goto unlock;
+		}
+
 		/* RFC 7252, section 4.4: matched by message ID and endpoint. */
 		pending = coap_pending_received_from(&request, net_sad(&client_addr),
 						     service->data->pending, MAX_PENDINGS);
@@ -702,6 +736,31 @@ static int coap_server_process(int sock_fd)
 
 		coap_server_free(pending->data);
 		coap_pending_clear(pending);
+		goto unlock;
+	}
+
+	/* RFC 7252, sections 4.2 and 4.3: a server only handles requests. A
+	 * Confirmable message that is Empty (a CoAP ping), carries a response or
+	 * has a code of a reserved class is rejected with a Reset, a
+	 * Non-confirmable one is ignored.
+	 */
+	if (!code_is_request(&request)) {
+		if (type == COAP_TYPE_CON) {
+			uint8_t rst_buf[COAP_FIXED_HEADER_SIZE];
+			struct coap_packet rst;
+
+			ret = coap_rst_init(&rst, &request, rst_buf, sizeof(rst_buf));
+			if (ret < 0) {
+				LOG_ERR("Failed to init RST (%d)", ret);
+				goto unlock;
+			}
+
+			ret = coap_service_send(service, &rst, net_sad(&client_addr),
+						client_addr_len, NULL);
+		} else {
+			ret = -EINVAL;
+		}
+
 		goto unlock;
 	}
 
