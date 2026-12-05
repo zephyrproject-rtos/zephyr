@@ -333,6 +333,7 @@ static inline enum net_verdict ipv4_route_packet(struct net_pkt *pkt,
 enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
 	int real_len = net_pkt_get_len(pkt);
@@ -516,11 +517,11 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 
 	switch (hdr->proto) {
 	case NET_IPPROTO_ICMP:
-		verdict = net_icmpv4_input(pkt, hdr);
-		if (verdict == NET_DROP) {
-			goto drop;
+		proto_hdr.icmp = net_icmpv4_input(pkt, &icmp_access);
+		if (proto_hdr.icmp) {
+			verdict = NET_OK;
 		}
-		return verdict;
+		break;
 #if defined(CONFIG_NET_IPV4_IGMP)
 	case NET_IPPROTO_IGMP:
 		verdict = net_ipv4_igmp_input(pkt, hdr);
@@ -571,7 +572,18 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 		goto drop;
 	}
 
-	verdict = net_conn_input(pkt, &ip, hdr->proto, &proto_hdr);
+	if (!net_pkt_filter_local_in_recv_ok(pkt)) {
+		NET_DBG("DROP: pkt filter");
+		net_stats_update_filter_rx_local_drop(net_pkt_iface(pkt));
+		goto drop;
+	}
+
+	if (hdr->proto == NET_IPPROTO_ICMP) {
+		verdict = net_icmpv4_process(pkt, hdr, proto_hdr.icmp);
+	} else {
+		verdict = net_conn_input(pkt, &ip, hdr->proto, &proto_hdr);
+	}
+
 	if (verdict != NET_DROP) {
 		return verdict;
 	}

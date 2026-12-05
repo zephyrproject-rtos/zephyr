@@ -66,6 +66,10 @@ enum npf_test_type {
 	NPF_TEST_TYPE_TCP_SRC_PORT_MATCH,
 	NPF_TEST_TYPE_TCP_DST_PORT_MATCH,
 	NPF_TEST_TYPE_TCP_FLAGS_MATCH,
+	NPF_TEST_TYPE_ICMPV4_MATCH,
+	NPF_TEST_TYPE_ICMPV6_MATCH,
+	NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,
+	NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -989,6 +993,105 @@ extern npf_test_fn_t npf_tcp_flags_match;
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
 			   (.test.name = "tcp flags",                                              \
 			    .test.type = NPF_TEST_TYPE_TCP_FLAGS_MATCH,))                          \
+	}
+
+/** @} */
+
+/**
+ * @defgroup npf_icmp_cond ICMP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 4.6
+ * @version 0.1.0
+ *
+ * These conditions are for the rules of @ref npf_local_in_recv_rules. They
+ * rely on what the IP input stores in a packet while it processes the IP
+ * headers, so their result is not defined in the other rule lists.
+ *
+ * @{
+ */
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_icmp {
+	struct npf_test test;
+};
+
+struct npf_test_icmp_type {
+	struct npf_test test;
+	uint8_t type;
+};
+
+extern npf_test_fn_t npf_icmpv4_match;
+extern npf_test_fn_t npf_icmpv6_match;
+extern npf_test_fn_t npf_icmpv4_type_match;
+extern npf_test_fn_t npf_icmpv6_type_match;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "ICMPv4 match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv4 message of any type.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_ICMPV4_MATCH(_name)                                                                    \
+	struct npf_test_icmp _name = {                                                             \
+		.test.fn = npf_icmpv4_match,                                                       \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv4",                                                 \
+			    .test.type = NPF_TEST_TYPE_ICMPV4_MATCH,))                             \
+	}
+
+/**
+ * @brief Statically define an "ICMPv6 match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv6 message of any type.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_ICMPV6_MATCH(_name)                                                                    \
+	struct npf_test_icmp _name = {                                                             \
+		.test.fn = npf_icmpv6_match,                                                       \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv6",                                                 \
+			    .test.type = NPF_TEST_TYPE_ICMPV6_MATCH,))                             \
+	}
+
+/**
+ * @brief Statically define an "ICMPv4 type match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv4 message of the given type.
+ *
+ * @param _name Name of the condition
+ * @param _type ICMPv4 message type to match, for example
+ *              @ref NET_ICMPV4_ECHO_REQUEST
+ */
+#define NPF_ICMPV4_TYPE_MATCH(_name, _type)                                                        \
+	struct npf_test_icmp_type _name = {                                                        \
+		.type = (_type),                                                                   \
+		.test.fn = npf_icmpv4_type_match,                                                  \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv4 type",                                            \
+			    .test.type = NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,))                        \
+	}
+
+/**
+ * @brief Statically define an "ICMPv6 type match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv6 message of the given type.
+ *
+ * @param _name Name of the condition
+ * @param _type ICMPv6 message type to match, for example
+ *              @ref NET_ICMPV6_ECHO_REQUEST
+ */
+#define NPF_ICMPV6_TYPE_MATCH(_name, _type)                                                        \
+	struct npf_test_icmp_type _name = {                                                        \
+		.type = (_type),                                                                   \
+		.test.fn = npf_icmpv6_type_match,                                                  \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv6 type",                                            \
+			    .test.type = NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,))                        \
 	}
 
 /** @} */
