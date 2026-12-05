@@ -5,3 +5,11 @@
  */
 
 #include <nrf7120dk_nrf7120_common.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	zephyr,user {
+		active-shield-out-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+		active-shield-in-gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;
+	};
+};
