@@ -3247,6 +3247,19 @@ Documentation Infrastructure:
     - drivers.net.wifi
     - drivers.wifi
 
+"Drivers: Wi-Fi Morse Micro FNO":
+  status: maintained
+  maintainers:
+    - morse-cmistry
+    - morse-arienjudge
+    - morse-drosengarten
+  files:
+    - drivers/wifi/morsemicro/fno/
+    - dts/bindings/wifi/morsemicro,fno.yaml
+    - include/zephyr/drivers/wifi/morsemicro/fno/
+  labels:
+    - "area: Wi-Fi"
+
 "Drivers: Wi-Fi as nRF Wi-Fi":
   status: maintained
   maintainers:
@@ -7502,6 +7515,15 @@ West:
   labels:
     - "platform: Microchip SAM"
     - "platform: Microchip MEC"
+
+"West project: hal_morsemicro":
+  status: maintained
+  maintainers:
+    - morse-cmistry
+    - morse-arienjudge
+    - morse-drosengarten
+  files:
+    - modules/hal_morsemicro/
 
 "West project: hal_nordic":
   status: maintained

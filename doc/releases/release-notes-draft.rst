@@ -264,6 +264,11 @@ Libraries / Subsystems
       the cache, and new events report added and removed entries. The hostap backend
       implements import, export, and selective flush. (:github:`115470`)
 
+    * Wi-Fi HaLow (IEEE 802.11ah) is supported through the new :dtcompatible:`morsemicro,fno`
+      driver, for Morse Micro agents running Full Network Offload (FNO). The agent runs
+      the Wi-Fi and TCP/IP stacks and the driver offloads net_context operations to it. The
+      driver needs the ``hal_morsemicro`` module.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
