@@ -25,6 +25,7 @@
 	};
 
 	test {
+		ranges;
 		#address-cells = <0x1>;
 		#size-cells = <0x1>;
 		interrupt-parent = <&test_intc>;

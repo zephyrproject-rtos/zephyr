@@ -105,6 +105,7 @@
 	};
 
 	soc {
+		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
 
@@ -269,6 +270,7 @@
 		flc0: flash_controller@40029000 {
 			compatible = "adi,max32-flash-controller";
 			reg = <0x40029000 0x400>;
+			ranges;
 
 			#address-cells = <1>;
 			#size-cells = <1>;
