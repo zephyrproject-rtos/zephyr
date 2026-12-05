@@ -127,6 +127,11 @@ static void apply_volume(void)
 				       AUDIO_CHANNEL_ALL, val);
 	if (ret != 0) {
 		LOG_ERR("codec volume set failed: %d", ret);
+	} else {
+		LOG_INF("Codec volume: VCS %u/255 -> %d (range %d..%d)",
+			cached_vcs_volume, val.vol,
+			CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN,
+			CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX);
 	}
 
 	val.mute = cached_mute;
@@ -134,6 +139,8 @@ static void apply_volume(void)
 				       AUDIO_CHANNEL_ALL, val);
 	if (ret != 0) {
 		LOG_ERR("codec mute set failed: %d", ret);
+	} else {
+		LOG_INF("Codec mute: %s", cached_mute ? "on" : "off");
 	}
 
 	ret = audio_codec_apply_properties(codec_dev);
@@ -192,6 +199,10 @@ static int configure_i2s_and_codec(void)
 
 	CODEC_LOCK_ASSERT();
 
+	LOG_INF("Configure I2S %s -> codec %s: %u Hz, %u ch, %u bit, %u B/block",
+		codec_tx->name, codec_dev->name, sink_cfg.sample_rate_hz, sink_cfg.channels,
+		SAMPLE_BIT_WIDTH, sink_cfg.block_bytes);
+
 	codec_cfg.mclk_freq = (uint32_t)CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_MCLK_FREQUENCY;
 	codec_cfg.dai_route = AUDIO_ROUTE_PLAYBACK;
 	codec_cfg.dai_type = AUDIO_DAI_TYPE_I2S;
@@ -215,15 +226,18 @@ static int configure_i2s_and_codec(void)
 	 */
 	ret = i2s_configure(codec_tx, I2S_DIR_TX, &i2s_cfg);
 	if (ret != 0) {
-		LOG_DBG("i2s_configure failed: %d", ret);
+		LOG_ERR("i2s_configure failed: %d", ret);
 		return ret;
 	}
 
 	ret = audio_codec_configure(codec_dev, &codec_cfg);
 	if (ret != 0) {
-		LOG_DBG("audio_codec_configure failed: %d", ret);
+		LOG_ERR("audio_codec_configure failed: %d", ret);
 		return ret;
 	}
+
+	LOG_INF("Codec configured: MCLK %u Hz, sample rate %u Hz",
+		codec_cfg.mclk_freq, sink_cfg.sample_rate_hz);
 
 	return 0;
 }
@@ -231,14 +245,15 @@ static int configure_i2s_and_codec(void)
 int sample_bt_audio_pcm_sink_init(void)
 {
 	if (!device_is_ready(codec_tx)) {
-		LOG_DBG("%s not ready", codec_tx->name);
+		LOG_ERR("%s not ready", codec_tx->name);
 		return -EIO;
 	}
 	if (!device_is_ready(codec_dev)) {
-		LOG_DBG("%s not ready", codec_dev->name);
+		LOG_ERR("%s not ready", codec_dev->name);
 		return -EIO;
 	}
 
+	LOG_INF("I2S device %s and codec %s ready", codec_tx->name, codec_dev->name);
 	return 0;
 }
 
@@ -330,6 +345,8 @@ int sample_bt_audio_pcm_sink_start(void)
 	}
 
 	codec_lock_give();
+	LOG_INF("I2S TX started: %u Hz, %u B/block", sink_cfg.sample_rate_hz,
+		sink_cfg.block_bytes);
 	return 0;
 }
 

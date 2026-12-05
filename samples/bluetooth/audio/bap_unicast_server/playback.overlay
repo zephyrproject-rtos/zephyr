@@ -1,0 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Build-only native_sim wiring for the shared I2S/codec output backend.
+ */
+
+/ {
+	aliases {
+		i2s-codec-tx = &i2s_tx0;
+	};
+};

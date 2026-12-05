@@ -2,6 +2,15 @@ sample:
   description: Bluetooth Low Energy Audio Unicast Client sample
   name: Bluetooth Low Energy Audio Unicast Client sample
 tests:
+  sample.bluetooth.audio.unicast_client.nxp_m2_2el_wifi_bt.no_blobs:
+    build_only: true
+    platform_allow:
+      - mimxrt1060_evk@C/mimxrt1062/qspi
+    extra_args:
+      - SHIELD=nxp_m2_2el_wifi_bt
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    tags: bluetooth
   sample.bluetooth.audio.unicast_client:
     harness: bluetooth
     platform_allow:
