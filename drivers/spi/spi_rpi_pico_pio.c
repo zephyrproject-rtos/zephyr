@@ -425,7 +425,7 @@ static int spi_pico_pio_configure(const struct spi_pico_pio_config *dev_cfg,
 #endif /* SPI_RPI_PICO_PIO_HALF_DUPLEX_ENABLED */
 	} else {
 		/* 4-wire mode */
-		const struct gpio_dt_spec *sdi = sdi = &dev_cfg->sdi_gpio;
+		const struct gpio_dt_spec *sdi = &dev_cfg->sdi_gpio;
 		const struct gpio_dt_spec *sdo = &dev_cfg->sdo_gpio;
 		uint32_t wrap_target;
 		uint32_t wrap;
@@ -482,14 +482,28 @@ static int spi_pico_pio_configure(const struct spi_pico_pio_config *dev_cfg,
 		sm_config_set_wrap(&sm_config, data->pio_tx_offset + wrap_target,
 				   data->pio_tx_offset + wrap);
 
-		pio_sm_set_consecutive_pindirs(pio, data->pio_sm, sdi->pin, 1, false);
-		pio_sm_set_pindirs_with_mask(pio, data->pio_sm,
-					     (BIT(clk->pin) | BIT(sdo->pin)),
-					     (BIT(clk->pin) | BIT(sdo->pin)));
-		pio_sm_set_pins_with_mask(pio, data->pio_sm, (cpol << clk->pin),
-					  BIT(clk->pin) | BIT(sdo->pin));
-		pio_gpio_init(pio, sdo->pin);
-		pio_gpio_init(pio, sdi->pin);
+		/*
+		 * SDO and SDI are optional (transmit-only or receive-only use).
+		 * An absent pin has pin number 0 in its spec, so only claim the
+		 * pads that are actually wired, or GPIO0 is taken from whatever
+		 * peripheral owns it.
+		 */
+		uint32_t out_mask = BIT(clk->pin);
+
+		if (sdo->port != NULL) {
+			out_mask |= BIT(sdo->pin);
+		}
+		if (sdi->port != NULL) {
+			pio_sm_set_consecutive_pindirs(pio, data->pio_sm, sdi->pin, 1, false);
+		}
+		pio_sm_set_pindirs_with_mask(pio, data->pio_sm, out_mask, out_mask);
+		pio_sm_set_pins_with_mask(pio, data->pio_sm, (cpol << clk->pin), out_mask);
+		if (sdo->port != NULL) {
+			pio_gpio_init(pio, sdo->pin);
+		}
+		if (sdi->port != NULL) {
+			pio_gpio_init(pio, sdi->pin);
+		}
 		pio_gpio_init(pio, clk->pin);
 
 		pio_sm_init(pio, data->pio_sm, data->pio_tx_offset, &sm_config);
