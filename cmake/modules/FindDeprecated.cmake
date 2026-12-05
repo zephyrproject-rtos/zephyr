@@ -72,6 +72,33 @@ if("CLANG_ROOT_DIR" IN_LIST Deprecated_FIND_COMPONENTS)
   endif()
 endif()
 
+if("target_vars" IN_LIST Deprecated_FIND_COMPONENTS)
+  # This code has been deprecated after Zephyr 4.5
+  list(REMOVE_ITEM Deprecated_FIND_COMPONENTS target_vars)
+
+  function(zephyr_variable_watch_deprecation_warning variable access value current_list_file stack)
+    if(access STREQUAL "READ_ACCESS")
+      message(DEPRECATION
+        "Variable ${variable} is deprecated, use target '${value}' directly instead."
+      )
+    endif()
+  endfunction()
+
+  set(SYSCALL_LIST_H_TARGET      syscall_list_h_target)
+  set(DRIVER_VALIDATION_H_TARGET driver_validation_h_target)
+  set(KOBJ_TYPES_H_TARGET        kobj_types_h_target)
+  set(DEVICE_API_LD_TARGET       device_api_ld_target)
+  set(PARSE_SYSCALLS_TARGET      parse_syscalls_target)
+  set(OFFSETS_LIB                offsets)
+
+  variable_watch(SYSCALL_LIST_H_TARGET      zephyr_variable_watch_deprecation_warning)
+  variable_watch(DRIVER_VALIDATION_H_TARGET zephyr_variable_watch_deprecation_warning)
+  variable_watch(KOBJ_TYPES_H_TARGET        zephyr_variable_watch_deprecation_warning)
+  variable_watch(DEVICE_API_LD_TARGET       zephyr_variable_watch_deprecation_warning)
+  variable_watch(PARSE_SYSCALLS_TARGET      zephyr_variable_watch_deprecation_warning)
+  variable_watch(OFFSETS_LIB                zephyr_variable_watch_deprecation_warning)
+endif()
+
 if(NOT "${Deprecated_FIND_COMPONENTS}" STREQUAL "")
   message(STATUS "The following deprecated component(s) could not be found: "
     "${Deprecated_FIND_COMPONENTS}")
