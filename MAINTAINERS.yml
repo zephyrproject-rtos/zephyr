@@ -6586,7 +6586,9 @@ TI AM13 Platforms:
     - glneo
   collaborators:
     - s-m33r
+    - soumya-TI
     - Aman-Lachhiramka-ti
+    - natto1784
   files:
     - boards/ti/*am13*/
     - dts/arm/ti/am13*/
@@ -6638,6 +6640,7 @@ TI MSPM Platforms:
     - santhosh-c-c
     - soumya-TI
     - Sunil-Hegde
+    - natto1784
   files:
     - soc/ti/mspm/
     - soc/ti/mspm_am13/
