@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <stdbool.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/logging/log.h>
@@ -39,6 +41,7 @@ struct virtio_mmio_data {
 
 	struct k_spinlock isr_lock;
 	struct k_spinlock notify_lock;
+	bool isr_ready;
 };
 
 struct virtio_mmio_config {
@@ -81,10 +84,13 @@ static void virtio_mmio_isr(const struct device *dev)
 {
 	struct virtio_mmio_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
-	const uint32_t isr_status = virtio_mmio_read32(dev, VIRTIO_MMIO_INTERRUPT_STATUS);
 
-	virtio_mmio_write32(dev, VIRTIO_MMIO_INTERRUPT_ACK, isr_status);
-	virtio_isr(dev, isr_status, data->virtqueue_count);
+	if (data->isr_ready) {
+		const uint32_t isr_status = virtio_mmio_read32(dev, VIRTIO_MMIO_INTERRUPT_STATUS);
+
+		virtio_mmio_write32(dev, VIRTIO_MMIO_INTERRUPT_ACK, isr_status);
+		virtio_isr(dev, isr_status, data->virtqueue_count);
+	}
 
 	k_spin_unlock(&data->isr_lock, key);
 }
@@ -93,7 +99,11 @@ struct virtq *virtio_mmio_get_virtqueue(const struct device *dev, uint16_t queue
 {
 	struct virtio_mmio_data *data = dev->data;
 
-	return queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+	if (queue_idx >= data->virtqueue_count) {
+		return NULL;
+	}
+
+	return data->virtqueues[queue_idx].num != 0U ? &data->virtqueues[queue_idx] : NULL;
 }
 
 static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_idx)
@@ -101,7 +111,7 @@ static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_id
 	struct virtio_mmio_data *data = dev->data;
 	struct virtq *vq = virtio_mmio_get_virtqueue(dev, queue_idx);
 
-	if (vq != NULL && !virtq_notification_needed(vq)) {
+	if (!virtq_notification_needed(vq)) {
 		return;
 	}
 
@@ -115,6 +125,15 @@ static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_id
 static void *virtio_mmio_get_device_specific_config(const struct device *dev, size_t *len)
 {
 	const struct virtio_mmio_config *cfg = DEV_CFG(dev);
+
+	if (!device_is_ready(dev)) {
+		if (len != NULL) {
+			*len = 0U;
+		}
+
+		return NULL;
+	}
+
 	const mem_addr_t reg = DEVICE_MMIO_NAMED_GET(dev, reg_base) + VIRTIO_MMIO_CONFIG;
 
 	barrier_dmem_fence_full();
@@ -194,27 +213,22 @@ static int virtio_mmio_commit_feature_bits(const struct device *dev)
 	return 0;
 }
 
-static void virtio_mmio_reset(const struct device *dev)
+static uint32_t virtio_mmio_read_status(const struct device *dev)
 {
-	virtio_mmio_write32(dev, VIRTIO_MMIO_STATUS, 0);
-
-	while (virtio_mmio_read32(dev, VIRTIO_MMIO_STATUS) != 0) {
-	}
+	return virtio_mmio_read32(dev, VIRTIO_MMIO_STATUS);
 }
 
-static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
-				     struct virtq *virtqueue)
+static int virtio_mmio_reset(const struct device *dev)
+{
+	virtio_mmio_write32(dev, VIRTIO_MMIO_STATUS, 0U);
+
+	return virtio_wait_reset(dev, virtio_mmio_read_status);
+}
+
+static void virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
+				      struct virtq *virtqueue)
 {
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, virtqueue_n);
-
-	uint16_t max_queue_size = virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX);
-
-	if (max_queue_size < virtqueue->num) {
-		LOG_ERR("%s doesn't support queue %d bigger than %d, tried to set "
-			"one with size %d",
-			dev->name, virtqueue_n, max_queue_size, virtqueue->num);
-		return -EINVAL;
-	}
 
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SIZE, virtqueue->num);
 	virtio_mmio_write_addr64(dev, VIRTIO_MMIO_QUEUE_DESC_LOW, VIRTIO_MMIO_QUEUE_DESC_HIGH,
@@ -225,57 +239,72 @@ static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueu
 				 virtqueue->used);
 
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 1);
-
-	return 0;
 }
 
 static int virtio_mmio_set_virtqueues(const struct device *dev, uint16_t queue_count,
 				      virtio_enumerate_queues cb, void *opaque)
 {
 	struct virtio_mmio_data *data = dev->data;
+	struct virtq *vqs = k_calloc(queue_count, sizeof(*vqs));
+	uint16_t i;
+	int ret = 0;
 
-	data->virtqueues = k_malloc(queue_count * sizeof(struct virtq));
-	if (!data->virtqueues) {
+	if (vqs == NULL) {
 		LOG_ERR("failed to allocate virtqueue array");
 		return -ENOMEM;
 	}
-	data->virtqueue_count = queue_count;
 
-	int ret = 0;
-	int created_queues = 0;
-	int activated_queues = 0;
+	for (i = 0U; i < queue_count; i++) {
+		uint32_t max_queue_size;
+		uint16_t queue_size;
 
-	for (int i = 0; i < queue_count; i++) {
 		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, i);
+		max_queue_size = virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX);
+		if (max_queue_size > (uint32_t)UINT16_MAX) {
+			LOG_ERR("queue %u max size %u exceeds limit", i, max_queue_size);
+			ret = -EINVAL;
+			goto fail;
+		}
 
-		const uint16_t queue_size =
-			cb(i, virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX), opaque);
+		queue_size = cb(i, (uint16_t)max_queue_size, opaque);
+		if (queue_size > (uint16_t)max_queue_size) {
+			LOG_ERR("queue %u size %u exceeds max %u", i, queue_size, max_queue_size);
+			ret = -EINVAL;
+			goto fail;
+		}
 
-		ret = virtq_create(&data->virtqueues[i], queue_size);
+		if (queue_size == 0U) {
+			continue;
+		}
+
+		ret = virtq_create(&vqs[i], queue_size);
 		if (ret != 0) {
 			goto fail;
 		}
-		created_queues++;
+	}
 
-		ret = virtio_mmio_set_virtqueue(dev, i, &data->virtqueues[i]);
-		if (ret != 0) {
-			goto fail;
+	for (i = 0U; i < queue_count; i++) {
+		if (vqs[i].num != 0U) {
+			virtio_mmio_set_virtqueue(dev, i, &vqs[i]);
 		}
-		activated_queues++;
+	}
+
+	{
+		k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+		data->virtqueues = vqs;
+		data->virtqueue_count = queue_count;
+
+		k_spin_unlock(&data->isr_lock, key);
 	}
 
 	return 0;
 
 fail:
-	for (int j = 0; j < activated_queues; j++) {
-		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, j);
-		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 0);
+	for (uint16_t j = 0U; j < i; j++) {
+		virtq_free(&vqs[j]);
 	}
-	for (int j = 0; j < created_queues; j++) {
-		virtq_free(&data->virtqueues[j]);
-	}
-	k_free(data->virtqueues);
-	data->virtqueue_count = 0;
+	k_free(vqs);
 
 	return ret;
 }
@@ -304,39 +333,60 @@ static DEVICE_API(virtio, virtio_mmio_driver_api) = {
 
 static int virtio_mmio_init_common(const struct device *dev)
 {
+	struct virtio_mmio_data *data = dev->data;
+	int ret = -EINVAL;
+
 	DEVICE_MMIO_NAMED_MAP(dev, reg_base, K_MEM_CACHE_NONE);
 
 	const uint32_t magic = virtio_mmio_read32(dev, VIRTIO_MMIO_MAGIC_VALUE);
 
 	if (magic != VIRTIO_MMIO_MAGIC) {
 		LOG_ERR("Invalid magic value %x", magic);
-		return -EINVAL;
+		goto fail;
 	}
 
 	const uint32_t version = virtio_mmio_read32(dev, VIRTIO_MMIO_VERSION);
 
 	if (version != VIRTIO_MMIO_SUPPORTED_VERSION) {
 		LOG_ERR("Invalid version %x", version);
-		return -EINVAL;
+		goto fail;
 	}
 
 	const uint32_t dev_id = virtio_mmio_read32(dev, VIRTIO_MMIO_DEVICE_ID);
 
 	if (dev_id == VIRTIO_MMIO_INVALID_DEVICE_ID) {
-		LOG_ERR("Invalid device id %x", dev_id);
-		return -EINVAL;
+		ret = -ENODEV;
+		goto fail;
 	}
 
 	LOG_DBG("VENDOR_ID = %x", virtio_mmio_read32(dev, VIRTIO_MMIO_VENDOR_ID));
 
-	virtio_mmio_reset(dev);
+	ret = virtio_mmio_reset(dev);
+	if (ret != 0) {
+		goto fail;
+	}
 
 	virtio_mmio_write_status_bit(dev, DEVICE_STATUS_ACKNOWLEDGE);
 	virtio_mmio_write_status_bit(dev, DEVICE_STATUS_DRIVER);
 
 	virtio_mmio_write_driver_feature_bit(dev, VIRTIO_F_VERSION_1, true);
 
+	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+	data->isr_ready = true;
+	k_spin_unlock(&data->isr_lock, key);
+
 	return 0;
+
+fail:
+#ifdef DEVICE_MMIO_IS_IN_RAM
+	if (!IS_ENABLED(CONFIG_KERNEL_DIRECT_MAP)) {
+		device_unmap(DEVICE_MMIO_NAMED_GET(dev, reg_base),
+			     DEVICE_MMIO_NAMED_ROM_PTR(dev, reg_base)->size);
+	}
+	*DEVICE_MMIO_NAMED_RAM_PTR(dev, reg_base) = 0U;
+#endif
+	return ret;
 };
 
 #define VIRTIO_MMIO_DEFINE(inst)                                                                   \

@@ -12,6 +12,7 @@
 
 #ifndef ZEPHYR_VIRTIO_VIRTIO_H_
 #define ZEPHYR_VIRTIO_VIRTIO_H_
+#include <errno.h>
 #include <zephyr/device.h>
 #include "virtio/virtqueue.h"
 
@@ -201,14 +202,24 @@ static inline int virtio_commit_feature_bits(const struct device *dev)
  * Initializes virtqueues
  *
  * @param dev virtio device it operates on
- * @param num_queues number of queues to initialize
- * @param cb callback called for each available virtqueue
+ * @param num_queues non-zero number of queues to initialize
+ * @param cb non-NULL callback called for each available virtqueue
  * @param opaque pointer to user provided data that will be passed to the callback
- * @return 0 on success or negative error code on failure
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p cb is NULL.
+ *     - @p num_queues is zero or exceeds the device queue count.
+ *     - A requested queue size is invalid or exceeds the device maximum.
+ *     - A PCI queue notify offset is unaligned or out of range.
+ * @retval -ENOMEM Failed to allocate virtqueue memory.
  */
 static inline int virtio_init_virtqueues(
 	const struct device *dev, uint16_t num_queues, virtio_enumerate_queues cb, void *opaque)
 {
+	if ((cb == NULL) || (num_queues == 0U)) {
+		return -EINVAL;
+	}
+
 	return DEVICE_API_GET(virtio, dev)->init_virtqueues(dev, num_queues, cb, opaque);
 }
 

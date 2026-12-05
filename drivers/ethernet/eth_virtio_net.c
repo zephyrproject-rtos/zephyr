@@ -235,6 +235,11 @@ static int virtnet_dev_init(const struct device *dev)
 
 	const struct virtnet_config *config = dev->config;
 	struct virtnet_data *data = dev->data;
+	int ret;
+
+	if (!device_is_ready(config->vdev)) {
+		return -ENODEV;
+	}
 
 	(void)net_eth_mac_load(&config->mcfg, data->mac);
 
@@ -242,13 +247,19 @@ static int virtnet_dev_init(const struct device *dev)
 	if (data->virtio_devcfg == NULL) {
 		LOG_ERR("could not get config struct");
 	}
-	if (virtio_commit_feature_bits(config->vdev)) {
+	ret = virtio_commit_feature_bits(config->vdev);
+	if (ret != 0) {
 		LOG_ERR("could not commit feature bits");
+		return ret;
 	}
 	LOG_DBG("MAC address is %02x:%02x:%02x:%02x:%02x:%02x", data->mac[0], data->mac[1],
 		data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
 
-	virtio_init_virtqueues(config->vdev, 2, virtnet_enum_queues_cb, NULL);
+	ret = virtio_init_virtqueues(config->vdev, 2U, virtnet_enum_queues_cb, NULL);
+	if (ret != 0) {
+		LOG_ERR("could not init virtqueues");
+		return ret;
+	}
 	virtio_finalize_init(config->vdev);
 
 	return 0;

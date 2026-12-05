@@ -7,9 +7,23 @@
 #ifndef ZEPHYR_VIRTIO_VIRTIO_COMMON_H_
 #define ZEPHYR_VIRTIO_VIRTIO_COMMON_H_
 
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <zephyr/device.h>
 #include <zephyr/drivers/virtio/virtio_config.h>
 #include <zephyr/sys/barrier.h>
 #include <zephyr/sys/byteorder.h>
+
+/**
+ * Poll a virtio device status register until reset finishes or times out
+ *
+ * @param dev virtio device being reset
+ * @param read_status transport callback returning current device status
+ * @retval 0 Success.
+ * @retval -ETIMEDOUT Device status remained non-zero after polling limit.
+ */
+int virtio_wait_reset(const struct device *dev, uint32_t (*read_status)(const struct device *dev));
 
 /**
  * Common virtio isr
@@ -32,6 +46,10 @@ void virtio_isr(const struct device *dev, uint8_t isr_status, uint16_t virtqueue
  */
 static inline bool virtq_notification_needed(const struct virtq *v)
 {
+	if ((v == NULL) || (v->num == 0U)) {
+		return false;
+	}
+
 	/*
 	 * Per spec 2.7.13.3.1 a memory barrier has to separate the available
 	 * ring update from reading the flags. VIRTIO_F_EVENT_IDX is not
