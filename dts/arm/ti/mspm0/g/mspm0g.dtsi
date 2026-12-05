@@ -29,6 +29,7 @@
 			max-result-reg = <12>;
 			interrupts = <4 0>;
 			#io-channel-cells = <1>;
+			zephyr,disabling-power-states = <&stop2 &stdby0 &stdby1>;
 			ti,num-channels = <16>;
 			status = "disabled";
 		};
@@ -40,6 +41,7 @@
 			max-result-reg = <12>;
 			interrupts = <5 0>;
 			#io-channel-cells = <1>;
+			zephyr,disabling-power-states = <&stop2 &stdby0 &stdby1>;
 			ti,num-channels = <16>;
 			status = "disabled";
 		};
