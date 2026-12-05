@@ -1778,3 +1778,9 @@ test_i2c_opt4048: opt4048@e7 {
 	compatible = "ti,opt4048";
 	reg = <0xe7>;
 };
+
+test_i2c_sths34pf80: sths34pf80@e8 {
+	compatible = "st,sths34pf80";
+	reg = <0xe8>;
+	int-gpios = <&test_gpio 0 0>;
+};
