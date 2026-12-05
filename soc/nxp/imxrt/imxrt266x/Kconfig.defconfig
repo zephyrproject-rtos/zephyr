@@ -48,6 +48,8 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) \
 		if CORTEX_M_SYSTICK && \
 		!$(dt_nodelabel_bool_prop,systick,external-clock-source)
+	default $(dt_node_int_prop_int,$(DT_CHOSEN_ZEPHYR_SYSTEM_TIMER_PATH),clock-frequency) \
+		if MCUX_LPTMR_TIMER
 
 # J-Link's RTT control block search covers the on-chip SRAM, not the TCMs or
 # the XSPI PSRAM that RAM starts at, so place the block where the board's

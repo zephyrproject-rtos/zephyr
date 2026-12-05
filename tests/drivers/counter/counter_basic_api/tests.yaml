@@ -64,6 +64,8 @@ tests:
     timeout: 600
     extra_configs:
       - CONFIG_COUNTER_MCUX_LPTMR_ALARM=y
+    extra_args:
+      - platform:mimxrt2660_evk/mimxrt2663/cm85:EXTRA_DTC_OVERLAY_FILE="boards/mimxrt2660_evk_mimxrt2663_cm85_lptmr_alarm.overlay"
   drivers.counter.basic_api.mcux_wake_timer_alarm:
     tags:
       - drivers
