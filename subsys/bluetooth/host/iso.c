@@ -1087,7 +1087,7 @@ int bt_iso_chan_send_ts(struct bt_iso_chan *chan, struct net_buf *buf, uint16_t 
 
 #if defined(CONFIG_BT_ISO_CENTRAL) || defined(CONFIG_BT_ISO_BROADCASTER)
 static bool valid_chan_io_qos(const struct bt_iso_chan_io_qos *io_qos, bool is_tx,
-			      bool is_broadcast, bool advanced)
+			      bool is_broadcast, bool is_test_params)
 {
 	if (!IN_RANGE(io_qos->phy, BT_GAP_LE_PHY_1M, BT_GAP_LE_PHY_CODED)) {
 		LOG_DBG("Invalid PHY %u", io_qos->phy);
@@ -1103,7 +1103,7 @@ static bool valid_chan_io_qos(const struct bt_iso_chan_io_qos *io_qos, bool is_t
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	if (advanced) {
+	if (is_test_params) {
 		if (IS_ENABLED(CONFIG_BT_ISO_BROADCASTER) && is_broadcast) {
 			if (!IN_RANGE(io_qos->max_pdu, BT_ISO_BROADCAST_PDU_MIN, BT_ISO_PDU_MAX)) {
 				LOG_DBG("Invalid broadcast PDU %u", io_qos->max_pdu);
@@ -1125,7 +1125,7 @@ static bool valid_chan_io_qos(const struct bt_iso_chan_io_qos *io_qos, bool is_t
 		}
 	}
 #else
-	ARG_UNUSED(advanced);
+	ARG_UNUSED(is_test_params);
 #endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
 	return true;
@@ -1763,10 +1763,10 @@ static struct bt_conn *bt_conn_add_iso(struct bt_conn *acl)
 #endif /* CONFIG_BT_ISO_PERIPHERAL */
 
 #if defined(CONFIG_BT_ISO_CENTRAL)
-static bool valid_chan_qos(const struct bt_iso_chan_qos *qos, bool advanced)
+static bool valid_chan_qos(const struct bt_iso_chan_qos *qos, bool is_test_params)
 {
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	if (advanced && !IN_RANGE(qos->num_subevents, BT_ISO_NSE_MIN, BT_ISO_NSE_MAX)) {
+	if (is_test_params && !IN_RANGE(qos->num_subevents, BT_ISO_NSE_MIN, BT_ISO_NSE_MAX)) {
 		LOG_DBG("Invalid NSE: %u", qos->num_subevents);
 
 		return false;
@@ -1777,12 +1777,12 @@ static bool valid_chan_qos(const struct bt_iso_chan_qos *qos, bool advanced)
 		return false;
 	}
 
-	if (qos->rx != NULL && !valid_chan_io_qos(qos->rx, false, false, advanced)) {
+	if (qos->rx != NULL && !valid_chan_io_qos(qos->rx, false, false, is_test_params)) {
 		LOG_DBG("Invalid rx qos");
 		return false;
 	}
 
-	if (qos->tx != NULL && !valid_chan_io_qos(qos->tx, true, false, advanced)) {
+	if (qos->tx != NULL && !valid_chan_io_qos(qos->tx, true, false, is_test_params)) {
 		LOG_DBG("Invalid tx qos");
 		return false;
 	}
@@ -1991,7 +1991,7 @@ static struct net_buf *hci_le_set_cig_test_params(const struct bt_iso_cig *cig,
 	return rsp;
 }
 
-static bool is_advanced_cig_param(const struct bt_iso_cig_param *param)
+static bool is_test_cig_param(const struct bt_iso_cig_param *param)
 {
 	if (param->c_to_p_ft != 0U || param->p_to_c_ft != 0U || param->iso_interval != 0U) {
 		return true;
@@ -2103,7 +2103,7 @@ static void cleanup_cig(struct bt_iso_cig *cig)
 	memset(cig, 0, sizeof(*cig));
 }
 
-static bool valid_cig_param(const struct bt_iso_cig_param *param, bool advanced,
+static bool valid_cig_param(const struct bt_iso_cig_param *param, bool is_test_params,
 			    const struct bt_iso_cig *cig)
 {
 	bool is_c_to_p = false;
@@ -2131,7 +2131,7 @@ static bool valid_cig_param(const struct bt_iso_cig_param *param, bool advanced,
 			return false;
 		}
 
-		if (!valid_chan_qos(cis->qos, advanced)) {
+		if (!valid_chan_qos(cis->qos, is_test_params)) {
 			LOG_DBG("cis_channels[%u]: Invalid QOS", i);
 			return false;
 		}
@@ -2187,7 +2187,7 @@ static bool valid_cig_param(const struct bt_iso_cig_param *param, bool advanced,
 		return false;
 	}
 
-	if (!advanced) {
+	if (!is_test_params) {
 		if (is_c_to_p &&
 		    !IN_RANGE(param->c_to_p_latency, BT_ISO_LATENCY_MIN, BT_ISO_LATENCY_MAX)) {
 			LOG_DBG("Invalid C to P latency: %u", param->c_to_p_latency);
@@ -2202,7 +2202,7 @@ static bool valid_cig_param(const struct bt_iso_cig_param *param, bool advanced,
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	if (advanced) {
+	if (is_test_params) {
 		if (!IN_RANGE(param->c_to_p_ft, BT_ISO_FT_MIN, BT_ISO_FT_MAX)) {
 			LOG_DBG("Invalid Central to Peripheral FT %u", param->c_to_p_ft);
 
@@ -2234,7 +2234,7 @@ int bt_iso_cig_create(const struct bt_iso_cig_param *param, struct bt_iso_cig **
 	struct bt_iso_cig *cig;
 	struct bt_hci_rp_le_set_cig_params *cig_rsp;
 	struct bt_iso_chan *cis;
-	bool advanced = false;
+	bool is_test_params = false;
 	int i;
 
 	if (param == NULL) {
@@ -2266,10 +2266,10 @@ int bt_iso_cig_create(const struct bt_iso_cig_param *param, struct bt_iso_cig **
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	advanced = is_advanced_cig_param(param);
+	is_test_params = is_test_cig_param(param);
 #endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
-	if (!valid_cig_param(param, advanced, NULL)) {
+	if (!valid_cig_param(param, is_test_params, NULL)) {
 		LOG_DBG("Invalid CIG params");
 		return -EINVAL;
 	}
@@ -2287,7 +2287,7 @@ int bt_iso_cig_create(const struct bt_iso_cig_param *param, struct bt_iso_cig **
 		return err;
 	}
 
-	if (!advanced) {
+	if (!is_test_params) {
 		rsp = hci_le_set_cig_params(cig, param);
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
 	} else {
@@ -2349,7 +2349,7 @@ int bt_iso_cig_reconfigure(struct bt_iso_cig *cig, const struct bt_iso_cig_param
 {
 	struct bt_hci_rp_le_set_cig_params *cig_rsp;
 	uint8_t existing_num_cis;
-	bool advanced = false;
+	bool is_test_params = false;
 	struct net_buf *rsp = NULL;
 	int err;
 
@@ -2369,10 +2369,10 @@ int bt_iso_cig_reconfigure(struct bt_iso_cig *cig, const struct bt_iso_cig_param
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	advanced = is_advanced_cig_param(param);
+	is_test_params = is_test_cig_param(param);
 #endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
-	if (!valid_cig_param(param, advanced, cig)) {
+	if (!valid_cig_param(param, is_test_params, cig)) {
 		LOG_DBG("Invalid CIG params");
 		return -EINVAL;
 	}
@@ -2387,7 +2387,7 @@ int bt_iso_cig_reconfigure(struct bt_iso_cig *cig, const struct bt_iso_cig_param
 		return err;
 	}
 
-	if (!advanced) {
+	if (!is_test_params) {
 		rsp = hci_le_set_cig_params(cig, param);
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
 	} else {
@@ -2850,7 +2850,7 @@ static int hci_le_create_big_test(const struct bt_le_ext_adv *padv, struct bt_is
 	return err;
 }
 
-static bool is_advanced_big_param(const struct bt_iso_big_create_param *param)
+static bool is_test_big_param(const struct bt_iso_big_create_param *param)
 {
 	if (param->irc != 0U || param->iso_interval != 0U) {
 		return true;
@@ -2876,7 +2876,7 @@ static bool is_advanced_big_param(const struct bt_iso_big_create_param *param)
 }
 #endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
-static bool valid_big_param(const struct bt_iso_big_create_param *param, bool advanced)
+static bool valid_big_param(const struct bt_iso_big_create_param *param, bool is_test_params)
 {
 	if (!param->bis_channels) {
 		LOG_DBG("NULL BIS channels");
@@ -2912,7 +2912,7 @@ static bool valid_big_param(const struct bt_iso_big_create_param *param, bool ad
 		}
 
 		if (bis->qos->tx == NULL ||
-		    !valid_chan_io_qos(bis->qos->tx, true, true, advanced)) {
+		    !valid_chan_io_qos(bis->qos->tx, true, true, is_test_params)) {
 			LOG_DBG("bis_channels[%u]: Invalid QOS", i);
 
 			return false;
@@ -2946,14 +2946,14 @@ static bool valid_big_param(const struct bt_iso_big_create_param *param, bool ad
 		return false;
 	}
 
-	if (!advanced && !IN_RANGE(param->latency, BT_ISO_LATENCY_MIN, BT_ISO_LATENCY_MAX)) {
+	if (!is_test_params && !IN_RANGE(param->latency, BT_ISO_LATENCY_MIN, BT_ISO_LATENCY_MAX)) {
 		LOG_DBG("Invalid latency: %u", param->latency);
 
 		return false;
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	if (advanced) {
+	if (is_test_params) {
 		if (!IN_RANGE(param->irc, BT_ISO_IRC_MIN, BT_ISO_IRC_MAX)) {
 			LOG_DBG("Invalid IRC %u", param->irc);
 
@@ -2984,7 +2984,7 @@ int bt_iso_big_create(struct bt_le_ext_adv *padv, struct bt_iso_big_create_param
 	struct bt_iso_chan **bis_channels;
 	int err;
 	struct bt_iso_big *big;
-	bool advanced = false;
+	bool is_test_params = false;
 
 	if (padv == NULL) {
 		LOG_DBG("padv is NULL");
@@ -3007,10 +3007,10 @@ int bt_iso_big_create(struct bt_le_ext_adv *padv, struct bt_iso_big_create_param
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
-	advanced = is_advanced_big_param(param);
+	is_test_params = is_test_big_param(param);
 #endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
-	if (!valid_big_param(param, advanced)) {
+	if (!valid_big_param(param, is_test_params)) {
 		LOG_DBG("Invalid BIG parameters");
 
 		return -EINVAL;
@@ -3038,7 +3038,7 @@ int bt_iso_big_create(struct bt_le_ext_adv *padv, struct bt_iso_big_create_param
 
 	big->num_bis = param->num_bis;
 
-	if (!advanced) {
+	if (!is_test_params) {
 		err = hci_le_create_big(padv, big, param);
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
 	} else {
