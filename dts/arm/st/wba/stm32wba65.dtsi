@@ -21,6 +21,18 @@
 				min-residency-us = <900>;
 			};
 		};
+
+		/* Stop2 gates various peripherals (SPI, I2C, etc.) which implies
+		 * that they lose their hardware register values. This domain hands
+		 * the affected drivers a TURN_OFF before the transition and a TURN_ON after it,
+		 * which is what lets them reconfigure their hardware on resume. It
+		 * follows the `suspend-to-idle` power state, so for all stop modes.
+		 */
+		core_domain: core-domain {
+			compatible = "power-domain-soc-state-change";
+			#power-domain-cells = <0>;
+			onoff-power-states = <&stop2>;
+		};
 	};
 
 	soc {
@@ -64,6 +76,7 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>;
 			fifo-size = <16>;
 			fifo-max-transfer-size = <65535>;
+			power-domains = <&core_domain>;
 			st,spi-data-width = "full-4-to-32-bit";
 			status = "disabled";
 		};
@@ -99,6 +112,10 @@
 			interrupts = <77 0>, <78 0>;
 			interrupt-names = "event", "error";
 			status = "disabled";
+		};
+
+		spi1: spi@40013000 {
+			power-domains = <&core_domain>;
 		};
 
 		pinctrl: pin-controller@42020000 {
@@ -151,6 +168,10 @@
 			nist-config = <0x8401f00>;
 			health-test-config = <0x6ea0>;
 			noise-source-control = <0x1ff>;
+		};
+
+		spi3: spi@46002000 {
+			power-domains = <&core_domain>;
 		};
 
 		power@46020800 {
