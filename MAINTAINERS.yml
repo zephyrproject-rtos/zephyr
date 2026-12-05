@@ -3136,11 +3136,16 @@ Documentation Infrastructure:
     - kgugala
     - hongquan-prog
   files:
+    - drivers/*/*virtio*.c
+    - drivers/*/Kconfig.virtio*
     - drivers/virtio/
+    - dts/bindings/*/virtio,*.yaml
     - dts/bindings/virtio/
     - include/zephyr/drivers/virtio.h
     - include/zephyr/drivers/virtio/
+    - subsys/fs/virtiofs/
     - tests/drivers/build_all/virtio/
+    - tests/drivers/virtio/
   labels:
     - "area: VIRTIO"
   tests:
