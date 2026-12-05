@@ -30,6 +30,18 @@ extern "C" {
 /** @cond INTERNAL_HIDDEN */
 
 /**
+ * @brief Prepare the platform for system power off.
+ *
+ * Use this hook for platform preparation that must run before interrupts are
+ * locked. z_sys_poweroff() performs the final power off with interrupts locked.
+ *
+ * The hook inherits the caller's context and may run in exception or fatal-error
+ * context, or with interrupts already disabled. Implementations requiring thread
+ * context or enabled interrupts must ensure those conditions.
+ */
+void z_sys_pre_poweroff(void);
+
+/**
  * @brief System power off hook.
  *
  * This function needs to be implemented in platform code. It must only
