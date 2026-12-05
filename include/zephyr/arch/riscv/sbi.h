@@ -10,10 +10,8 @@
  * @brief RISC-V Supervisor Binary Interface (SBI) definitions.
  *
  * Defines SBI extension IDs, function IDs, and error codes used by
- * S-mode code to request M-mode firmware services via the @c ecall
- * instruction.  The subset defined here covers only the extensions
- * used by Zephyr's in-tree minimal SBI runtime
- * (@c arch/riscv/core/sbi.S).
+ * S-mode code to request services from firmware or a hypervisor via the
+ * @c ecall instruction.
  *
  * References: RISC-V SBI Specification v2.0
  * (https://github.com/riscv-non-isa/riscv-sbi-doc)
@@ -25,6 +23,9 @@
 #ifndef _ASMLANGUAGE
 #include <errno.h>
 #endif /* _ASMLANGUAGE */
+
+/** @brief SBI extension ID for legacy console putchar */
+#define SBI_EXT_0_1_CONSOLE_PUTCHAR	0x01
 
 /** @brief SBI extension ID for the Timer extension (TIME) */
 #define SBI_EXT_TIME			0x54494D45
@@ -168,6 +169,17 @@ static inline struct sbiret sbi_ecall(unsigned long arg0, unsigned long arg1, un
 	ret.value = a1;
 
 	return ret;
+}
+
+/**
+ * @brief Write one byte using the legacy SBI console putchar extension.
+ *
+ * @param ch Byte to write.
+ * @return Zero on success or an implementation-specific negative error code.
+ */
+static inline long sbi_legacy_console_putchar(unsigned char ch)
+{
+	return sbi_ecall(ch, 0, 0, 0, 0, 0, 0, SBI_EXT_0_1_CONSOLE_PUTCHAR).error;
 }
 #endif /* _ASMLANGUAGE */
 

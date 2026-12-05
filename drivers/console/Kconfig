@@ -86,6 +86,14 @@ config UART_CONSOLE_INPUT_EXPIRED_TIMEOUT
 	  Fixed amount of time which unit is milliseconds to keep the UART
 	  console in use flag true.
 
+config RISCV_SBI_LEGACY_CONSOLE
+	bool "RISC-V SBI legacy console output"
+	depends on RISCV_S_MODE_EXTERNAL_SBI
+	select CONSOLE_HAS_DRIVER
+	help
+	  Send console output through the legacy SBI console_putchar call.
+	  The firmware or hypervisor must implement this extension.
+
 config JAILHOUSE_DEBUG_CONSOLE
 	bool "Use JAILHOUSE_DEBUG console"
 	select CONSOLE_HAS_DRIVER
