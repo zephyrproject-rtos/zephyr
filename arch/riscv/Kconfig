@@ -179,6 +179,24 @@ endchoice # RISCV_SMP_IPI_IMPL
 
 menu "RISCV Processor Options"
 
+config RISCV_IMAGE_HEADER
+	bool "Add a RISC-V boot Image header"
+	depends on 64BIT && !XIP && ROM_START_OFFSET = 0
+	select BUILD_OUTPUT_BIN
+	help
+	  Emit a flat RAM image with the 64-byte RISC-V Linux boot header.
+	  Loaders such as Xen can read the image size and start executing at
+	  the first byte of the binary.
+
+config RISCV_IMAGE_HEADER_LOAD_OFFSET
+	hex "Image load offset from the start of RAM"
+	depends on RISCV_IMAGE_HEADER
+	default 0
+	help
+	  Offset of the linked image from the start of the loader's RAM bank.
+	  This value describes the load address to the loader. It does not
+	  change the link address.
+
 config INCLUDE_RESET_VECTOR
 	bool "Jumps to __initialize directly"
 	help
