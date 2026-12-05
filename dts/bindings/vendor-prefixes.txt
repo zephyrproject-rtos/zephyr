@@ -104,6 +104,7 @@ avnet	Avnet, Inc.
 awinic	Shanghai Awinic Technology Co., Ltd.
 axentia	Axentia Technologies AB
 axis	Axis Communications AB
+axs	AXS Technology Corp.
 azoteq	Azoteq (Pty) Ltd
 azw	Shenzhen AZW Technology Co., Ltd.
 baikal	BAIKAL ELECTRONICS, JSC

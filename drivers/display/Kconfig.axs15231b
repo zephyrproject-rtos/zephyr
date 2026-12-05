@@ -1,0 +1,82 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config AXS15231B
+	bool "AXS15231B QSPI display driver"
+	depends on DT_HAS_AXS_AXS15231B_ENABLED
+	default y
+	select SPI
+	select SPI_EXTENDED_MODES
+	help
+	  Driver for the AXS15231B display controller, connected over SPI in
+	  half-duplex quad mode (QSPI).
+
+if AXS15231B
+
+config DISPLAY_AXS15231B_INTERFACE_UNSUPPORTED
+	bool
+	help
+	  Internal helper. Always n: the current driver implements only the
+	  4-lane QSPI host interface. Non-QSPI interface entries depend on
+	  this symbol so they are listed but cannot be selected.
+
+choice DISPLAY_AXS15231B_INTERFACE
+	prompt "Panel host interface"
+	default DISPLAY_AXS15231B_INTERFACE_QSPI
+	help
+	  Host interface selected by the IM[3:0] strap pins. The AXS15231B
+	  supports MIPI DSI, SPI/DSPI (optionally with an RGB image path),
+	  MCU 8080 parallel and 4-lane QSPI. This driver implements only
+	  4-lane QSPI (IM[3:0] = 1010); the other entries are listed as
+	  unsupported and cannot be selected.
+
+config DISPLAY_AXS15231B_INTERFACE_QSPI
+	bool "QSPI, 4 data lanes"
+	help
+	  Supported. Quad SPI with four data lanes (IM[3:0] = 1010), as
+	  implemented by this driver.
+
+config DISPLAY_AXS15231B_INTERFACE_MIPI_DSI
+	bool "MIPI DSI, 1 data lane [unsupported]"
+	depends on DISPLAY_AXS15231B_INTERFACE_UNSUPPORTED
+	help
+	  Unsupported by this driver.
+
+config DISPLAY_AXS15231B_INTERFACE_SPI
+	bool "SPI/DSPI, 3- or 4-wire [unsupported]"
+	depends on DISPLAY_AXS15231B_INTERFACE_UNSUPPORTED
+	help
+	  Unsupported by this driver.
+
+config DISPLAY_AXS15231B_INTERFACE_RGB
+	bool "RGB parallel with SPI control [unsupported]"
+	depends on DISPLAY_AXS15231B_INTERFACE_UNSUPPORTED
+	help
+	  Unsupported by this driver.
+
+config DISPLAY_AXS15231B_INTERFACE_MCU8080
+	bool "MCU 8080 parallel [unsupported]"
+	depends on DISPLAY_AXS15231B_INTERFACE_UNSUPPORTED
+	help
+	  Unsupported by this driver.
+
+endchoice
+
+config AXS15231B_SHADOW_BUFFER
+	bool "Shadow framebuffer for writes at arbitrary positions"
+	default y if !LV_Z_FULL_REFRESH
+	select SHARED_MULTI_HEAP
+	help
+	  The panel QSPI write sequence has no row-address window (CASET
+	  only, vendor parity): RAMWR restarts at y=0 and RAMWRC continues
+	  from the panel's internal pointer, so display_write() must cover
+	  the panel top-to-bottom in full-width bands. With this option the
+	  driver keeps a full-frame shadow buffer (width x height x 2 bytes,
+	  allocated from the shared multi-heap external region, e.g. PSRAM)
+	  and merges every write into it, streaming the frame to the panel
+	  when a write is not flagged frame_incomplete. Requires external
+	  memory sized for the whole frame. Enabled by default unless LVGL
+	  is configured with LV_Z_FULL_REFRESH, which re-renders the whole
+	  screen top-to-bottom every frame and can be streamed directly.
+
+endif # AXS15231B
