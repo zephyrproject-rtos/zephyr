@@ -120,6 +120,9 @@ endif()
 
 if(CONFIG_ZBUS)
   zephyr_iterable_section(NAME zbus_channel_observation_mask GROUP DATA_REGION ${XIP_ALIGN_WITH_INPUT})
+  if(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+    zephyr_iterable_section(NAME zbus_snapshot GROUP DATA_REGION SUBALIGN 1 ${XIP_ALIGN_WITH_INPUT})
+  endif()
 endif()
 
 if(CONFIG_UVB)

@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags: zbus
+tests:
+  message_bus.zbus.snapshot:
+    integration_platforms:
+      - qemu_x86
+  message_bus.zbus.snapshot.linker_generator:
+    platform_allow: qemu_cortex_m3
+    integration_platforms:
+      - qemu_cortex_m3
+    extra_configs:
+      - CONFIG_CMAKE_LINKER_GENERATOR=y
+  message_bus.zbus.snapshot.runtime:
+    integration_platforms:
+      - qemu_x86
+    extra_configs:
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS=y
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_ALLOC_STATIC=y
+  message_bus.zbus.snapshot.runtime_with_node:
+    integration_platforms:
+      - qemu_x86
+    extra_configs:
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS=y
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_ALLOC_NONE=y
+      - CONFIG_ZBUS_RUNTIME_CHANNEL_REGISTRATION=y
+  message_bus.zbus.snapshot.runtime_channels:
+    integration_platforms:
+      - qemu_x86
+    extra_configs:
+      - CONFIG_ZBUS_RUNTIME_CHANNEL_REGISTRATION=y
+  message_bus.zbus.snapshot.skip_disabled:
+    integration_platforms:
+      - qemu_x86
+    extra_configs:
+      - CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS=n
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS=y
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_ALLOC_NONE=y
+      - CONFIG_ZBUS_RUNTIME_CHANNEL_REGISTRATION=y

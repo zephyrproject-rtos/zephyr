@@ -6,7 +6,47 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/zbus/zbus.h>
 
+#include "zbus_private.h"
+
 LOG_MODULE_DECLARE(zbus, CONFIG_ZBUS_LOG_LEVEL);
+
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+static void update_runtime_snapshot_flag_locked(const struct zbus_channel *chan, bool added)
+{
+	/* Registration can succeed before _zbus_init(). Validate the immutable
+	 * layout in that case so the runtime bit is not lost.
+	 */
+	uint8_t *flags = zbus_channel_snapshot_flags(chan, zbus_static_snapshot_cache_ready ||
+							  zbus_static_snapshot_layout_valid());
+
+	if (flags == NULL) {
+		return;
+	}
+
+	if (!added) {
+		struct zbus_observer_node *node;
+
+		SYS_SLIST_FOR_EACH_CONTAINER(&chan->data->observers, node, node) {
+			if (zbus_observer_needs_snapshot(node->obs)) {
+				return;
+			}
+		}
+	}
+
+	WRITE_BIT(*flags, ZBUS_SNAPSHOT_RUNTIME_BIT, added);
+}
+#endif
+
+static void append_observer_locked(const struct zbus_channel *chan,
+				   struct zbus_observer_node *node)
+{
+	sys_slist_append(&chan->data->observers, &node->node);
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+	if (zbus_observer_needs_snapshot(node->obs)) {
+		update_runtime_snapshot_flag_locked(chan, true);
+	}
+#endif
+}
 
 #if defined(CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_ALLOC_DYNAMIC)
 static inline int _zbus_runtime_observer_node_alloc(struct zbus_observer_node **node,
@@ -117,7 +157,7 @@ int zbus_chan_add_obs_with_node(const struct zbus_channel *chan, const struct zb
 	node->obs = obs;
 	node->chan = chan;
 
-	sys_slist_append(&chan->data->observers, &node->node);
+	append_observer_locked(chan, node);
 
 	k_sem_give(&chan->data->sem);
 
@@ -149,7 +189,7 @@ int zbus_chan_add_obs(const struct zbus_channel *chan, const struct zbus_observe
 
 	new_obs_nd->obs = obs;
 
-	sys_slist_append(&chan->data->observers, &new_obs_nd->node);
+	append_observer_locked(chan, new_obs_nd);
 
 	k_sem_give(&chan->data->sem);
 
@@ -178,6 +218,11 @@ int zbus_chan_rm_obs(const struct zbus_channel *chan, const struct zbus_observer
 			sys_slist_remove(&chan->data->observers,
 					 prev_obs_nd ? &prev_obs_nd->node : NULL,
 					 &obs_nd->node);
+#if defined(CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS)
+			if (zbus_observer_needs_snapshot(obs)) {
+				update_runtime_snapshot_flag_locked(chan, false);
+			}
+#endif
 #if defined(CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_ALLOC_NONE)
 			obs_nd->chan = NULL;
 #else
