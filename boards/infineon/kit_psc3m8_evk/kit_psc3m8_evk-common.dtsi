@@ -24,6 +24,7 @@
 		led5 = &user_led5;
 		sw0 = &user_bt0;
 		sw1 = &user_bt1;
+		watchdog0 = &watchdog0;
 	};
 
 	leds {
@@ -128,6 +129,10 @@ spi4: &scb4 {
 	pinctrl-names = "default";
 	cs-gpios = <&gpio_prt6 2 GPIO_ACTIVE_LOW>;
 	clocks = <&peri0_group3_16bit_0>;
+};
+
+&watchdog0 {
+	status = "okay";
 };
 
 /* Peripheral clock dividers */
