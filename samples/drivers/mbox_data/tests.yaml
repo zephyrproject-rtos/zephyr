@@ -6,11 +6,13 @@ common:
 tests:
   sample.drivers.mbox.mbox_data.real_hw:
     filter: dt_compat_enabled("vnd,mbox-consumer")
+    platform_exclude:
+      - rpi_pico2/rp2350a/m33_0
     integration_platforms:
       - mimxrt1160_evk/mimxrt1166/cm7
       - lpcxpresso55s69/lpc55s69/cpu0
     harness: console
-    harness_config:
+    harness_config: &real_hw_common_configs
       type: multi_line
       ordered: false
       regex:
@@ -23,3 +25,13 @@ tests:
         - "Client received .+ value: 97"
         - "Client send .+ value: 98"
         - "Client received .+ value: 99"
+  sample.drivers.mbox.mbox_data.rp2350:
+    platform_allow:
+      - rpi_pico2/rp2350a/m33_0
+    integration_platforms:
+      - rpi_pico2/rp2350a/m33_0
+    extra_args:
+      - mbox_data_SNIPPET=rp2xxx-cpu1
+    harness: console
+    harness_config:
+      <<: *real_hw_common_configs
