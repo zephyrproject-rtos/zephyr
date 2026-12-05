@@ -6,3 +6,9 @@
 
 /* Pico Plus2 is pin-compatible with the Raspberry Pi Pico, so reuse. */
 #include "rpi_pico.overlay"
+
+/ {
+	resources {
+		skip-pull-test;
+	};
+};

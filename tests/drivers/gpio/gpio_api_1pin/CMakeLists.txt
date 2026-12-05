@@ -2,7 +2,11 @@
 
 cmake_minimum_required(VERSION 3.28.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(gpio_basic_api)
+project(gpio_api_1pin)
 
-FILE(GLOB app_sources src/*.c)
-target_sources(app PRIVATE ${app_sources})
+target_sources(app PRIVATE
+  src/test_config.c
+  src/test_pin.c
+  src/test_pin_interrupt.c
+  src/test_port.c
+)
