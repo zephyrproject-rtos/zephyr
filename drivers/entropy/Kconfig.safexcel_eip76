@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config ENTROPY_SAFEXCEL_EIP76
+	bool "Inside Secure SafeXcel EIP-76 TRNG driver"
+	default y
+	depends on DT_HAS_INSIDE_SECURE_SAFEXCEL_EIP76_ENABLED
+	select ENTROPY_HAS_DRIVER
+	help
+	  Enable the polled driver for the Inside Secure SafeXcel EIP-76(d)
+	  true random number generator, used as the TRNG on TI AM62L.
+	  At init the driver stops the core, writes its own CONFIG value and
+	  starts it again. The oscillator enable, detune and alarm registers
+	  are left as boot firmware set them.
