@@ -17,3 +17,14 @@ tests:
   net.synchronous:
     extra_configs:
       - CONFIG_NET_MGMT_EVENT_DIRECT=y
+  net.management.owned_info:
+    extra_configs:
+      - CONFIG_TEST_NET_MGMT_OWNED_INFO=y
+  net.management.owned_info.direct:
+    extra_configs:
+      - CONFIG_TEST_NET_MGMT_OWNED_INFO=y
+      - CONFIG_NET_MGMT_EVENT_DIRECT=y
+  net.management.owned_info.workqueue:
+    extra_configs:
+      - CONFIG_TEST_NET_MGMT_OWNED_INFO=y
+      - CONFIG_NET_MGMT_EVENT_SYSTEM_WORKQUEUE=y

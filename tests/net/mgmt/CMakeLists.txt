@@ -7,3 +7,9 @@ project(mgmt)
 target_include_directories(app PRIVATE ${ZEPHYR_BASE}/subsys/net/ip)
 FILE(GLOB app_sources src/*.c)
 target_sources(app PRIVATE ${app_sources})
+
+if(CONFIG_NET_TC_THREAD_PREEMPTIVE AND CONFIG_NET_MGMT_EVENT_THREAD AND NOT CONFIG_SMP
+   AND LINKER MATCHES "^(ld|lld)$")
+  target_compile_definitions(app PRIVATE TEST_NET_MGMT_QUEUE_PROGRESS)
+  target_link_options(app PUBLIC "LINKER:--wrap=z_impl_k_msgq_get")
+endif()

@@ -144,6 +144,10 @@ Libraries / Subsystems
 
 * Networking
 
+  * Network subsystems can provide :ref:`network event <net_mgmt_listening>` data without
+    copying it into the event queue. This allows payloads larger than the queue's fixed
+    copy buffer. Listeners can read such payloads only during callbacks.
+
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer
