@@ -78,7 +78,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NoReturn, Optional, TypeGuard, Union
+from typing import TYPE_CHECKING, Any, NoReturn, Optional, TypeGuard, Union, cast
 
 import yaml
 
@@ -1930,19 +1930,25 @@ class Node:
 
         prop_min = prop_spec.min
         prop_max = prop_spec.max
+        signed_range = _is_signed_range(prop_type, prop_min, prop_max)
         if prop_min is not None or prop_max is not None:
+            range_values = []
             for subval in val if isinstance(val, list) else [val]:
                 if not _is_plain_int(subval):
                     _err(f"'min:'/'max:' on property '{name}' on {self.path} "
                          f"requires an integer value, got {subval!r}")
-                if prop_min is not None and subval < prop_min:
+                range_val = _signed_cell(subval) if signed_range else subval
+                range_values.append(range_val)
+                if prop_min is not None and range_val < prop_min:
                     _err(f"value of property '{name}' on {self.path} in "
-                         f"{self.edt.dts_path} ({subval!r}) is less than the "
+                         f"{self.edt.dts_path} ({range_val!r}) is less than the "
                          f"'min' value in {self.binding_path} ({prop_min!r})")
-                if prop_max is not None and subval > prop_max:
+                if prop_max is not None and range_val > prop_max:
                     _err(f"value of property '{name}' on {self.path} in "
-                         f"{self.edt.dts_path} ({subval!r}) is greater than the "
+                         f"{self.edt.dts_path} ({range_val!r}) is greater than the "
                          f"'max' value in {self.binding_path} ({prop_max!r})")
+            if signed_range:
+                val = range_values if isinstance(val, list) else range_values[0]
 
         prop_min_len = prop_spec.min_len
         prop_max_len = prop_spec.max_len
@@ -1963,7 +1969,12 @@ class Node:
                      "'min-len'/'max-len' constraints are set")
 
         const = prop_spec.const
-        if const is not None and val != const:
+        expected = const
+        if signed_range and const is not None:
+            # Binding validation has checked that a constrained const is numeric.
+            expected = ([_signed_cell(elem) for elem in cast(list[int], const)]
+                        if isinstance(const, list) else _signed_cell(cast(int, const)))
+        if const is not None and val != expected:
             _err(f"value of property '{name}' on {self.path} in "
                  f"{self.edt.dts_path} ({val!r}) "
                  "is different from the 'const' value specified in "
@@ -3467,6 +3478,21 @@ def _is_plain_int(val: Any) -> TypeGuard[int]:
     return isinstance(val, int) and not isinstance(val, bool)
 
 
+def _is_signed_range(prop_type: str, lower: Optional[int], upper: Optional[int]) -> bool:
+    """Infer a signed cell range only when its bounds fit and one is negative."""
+    bounds = (lower or 0, upper or 0)
+    return (prop_type in {"int", "array"}
+            and -(1 << 31) <= min(bounds) < 0
+            and max(bounds) < (1 << 31))
+
+
+def _signed_cell(value: int) -> int:
+    """Interpret an unsigned 32-bit cell as signed."""
+    if (1 << 31) <= value < (1 << 32):
+        return value - (1 << 32)
+    return value
+
+
 def _check_prop_by_type(prop_name: str,
                         options: dict,
                         binding_path: Optional[str],
@@ -3551,6 +3577,7 @@ def _check_prop_by_type(prop_name: str,
                     _err(f"'const: {const}' for '{prop_name}' in "
                          f"'{binding_path}' is not an integer/array")
 
+    signed_range = False
     if min_val is not None or max_val is not None:
         if prop_type not in {"int", "var-uint64", "array"}:
             _err(f"'min:'/'max:' in '{binding_path}' for '{prop_name}' "
@@ -3574,12 +3601,14 @@ def _check_prop_by_type(prop_name: str,
             _err(f"'min:' ({min_val}) > 'max:' ({max_val}) "
                  f"for '{prop_name}' in '{binding_path}'")
 
+        signed_range = _is_signed_range(prop_type, min_val, max_val)
         if const is not None:
             for subval in const if isinstance(const, list) else [const]:
-                if min_val is not None and subval < min_val:
+                range_val = _signed_cell(subval) if signed_range else subval
+                if min_val is not None and range_val < min_val:
                     _err(f"'const: {const}' for '{prop_name}' in "
                          f"'{binding_path}' is less than 'min: {min_val}'")
-                if max_val is not None and subval > max_val:
+                if max_val is not None and range_val > max_val:
                     _err(f"'const: {const}' for '{prop_name}' in "
                          f"'{binding_path}' is greater than 'max: {max_val}'")
 
@@ -3664,10 +3693,11 @@ def _check_prop_by_type(prop_name: str,
 
     if min_val is not None or max_val is not None:
         for subval in default if isinstance(default, list) else [default]:
-            if min_val is not None and subval < min_val:
+            range_val = _signed_cell(subval) if signed_range else subval
+            if min_val is not None and range_val < min_val:
                 _err(f"'default: {default}' for '{prop_name}' in "
                      f"'{binding_path}' is less than 'min: {min_val}'")
-            if max_val is not None and subval > max_val:
+            if max_val is not None and range_val > max_val:
                 _err(f"'default: {default}' for '{prop_name}' in "
                      f"'{binding_path}' is greater than 'max: {max_val}'")
 
