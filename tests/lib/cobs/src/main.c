@@ -920,7 +920,8 @@ ZTEST(cobs_tests, test_max_encoded_len)
 
 	zassert_equal(cobs_max_encoded_len(0, 0), 1);
 	zassert_equal(cobs_max_encoded_len(253, 0), 254);
-	zassert_equal(cobs_max_encoded_len(254, 0), 256);
+	zassert_equal(cobs_max_encoded_len(254, 0), 255);
+	zassert_equal(cobs_max_encoded_len(255, 0), 257);
 }
 
 ZTEST(cobs_tests, test_stream_init_invalid)
