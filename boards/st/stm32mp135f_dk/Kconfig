@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+choice BOARD_STM32MP135F_DK_BOOT_MODE
+	prompt "STM32MP135F-DK flash mode"
+	depends on BUILD_WITH_TFA
+	default BOARD_STM32MP135F_DK_USB_DFU_MODE
+
+config BOARD_STM32MP135F_DK_USB_DFU_MODE
+	bool "Serial boot from USB"
+	help
+	  west flash runs BL2 and the FIP from RAM over USB. Nothing is written
+	  to the microSD card.
+
+config BOARD_STM32MP135F_DK_SDCARD_BOOT_MODE
+	bool "Program and boot from microSD card"
+	help
+	  west flash writes BL2 and the FIP to the microSD card. It uses ST's
+	  programmer binaries, so run "west blobs fetch hal_stm32" first.
+
+endchoice

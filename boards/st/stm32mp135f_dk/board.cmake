@@ -18,19 +18,36 @@ if(CONFIG_BUILD_WITH_TFA)
   # ld directly.
   list(APPEND TFA_EXTRA_ARGS "LD=${CROSS_COMPILE}ld.bfd")
 
-  # Serial boot over USB (SW1 to 000): the Boot ROM takes BL2 in partition 0x01
-  # and starts it. BL2 then takes the FIP in partition 0x03 and boots it on a
-  # DFU detach request.
   if(CONFIG_TFA_MAKE_BUILD_TYPE_DEBUG)
     set(tfa_build_type debug)
   else()
     set(tfa_build_type release)
   endif()
   set(tfa_bl2 ${CMAKE_BINARY_DIR}/tfa/${TFA_PLAT}/${tfa_build_type}/tf-a-stm32mp135f-dk.stm32)
-  set_property(TARGET runners_yaml_props_target PROPERTY bin_file fip.bin)
-  board_runner_args(stm32cubeprogrammer "--port=usb1" "--tool-opt=-d ${tfa_bl2} 0x01 -s 0x01"
-                    "--download-address=0x03" "--download-modifiers=-detach" "--no-reset"
-  )
+
+  if(CONFIG_BOARD_STM32MP135F_DK_SDCARD_BOOT_MODE)
+    # Serial boot over USB (SW1 set to 000). ST's programmer BL2 and FIP run
+    # first and write our BL2 and FIP to the card.
+    set(programmer_dir ${ZEPHYR_HAL_STM32_MODULE_DIR}/zephyr/blobs/stm32mp13/flash_binaries)
+    set(programmer_bl2 ${programmer_dir}/tf-a-stm32mp135f-dk-optee-programmer-usb.stm32)
+    set(programmer_fip ${programmer_dir}/fip-stm32mp135f-dk-optee-programmer-usb.bin)
+    zephyr_blobs_verify(FILES ${programmer_bl2} ${programmer_fip} REQUIRED)
+
+    set(tfa_fip ${CMAKE_BINARY_DIR}/zephyr/fip.bin)
+    configure_file(${BOARD_DIR}/support/flashlayout.tsv.in
+                   ${CMAKE_BINARY_DIR}/zephyr/flashlayout.tsv @ONLY
+    )
+    set_property(TARGET runners_yaml_props_target PROPERTY bin_file flashlayout.tsv)
+    board_runner_args(stm32cubeprogrammer "--port=usb1" "--no-reset")
+  else()
+    # Serial boot over USB (SW1 set to 000). The Boot ROM receives BL2 as
+    # partition 0x01 and starts it. BL2 receives the FIP as partition 0x03 and
+    # boots it when the host sends a DFU detach.
+    set_property(TARGET runners_yaml_props_target PROPERTY bin_file fip.bin)
+    board_runner_args(stm32cubeprogrammer "--port=usb1" "--tool-opt=-d ${tfa_bl2} 0x01 -s 0x01"
+                      "--download-address=0x03" "--download-modifiers=-detach" "--no-reset"
+    )
+  endif()
   include(${ZEPHYR_BASE}/boards/common/stm32cubeprogrammer.board.cmake)
 endif()
 

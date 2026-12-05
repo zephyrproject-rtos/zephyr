@@ -125,9 +125,39 @@ first.
 Flashing
 ========
 
-Set SW1 to 000 for serial boot and connect the host to the USB Type-C DRP connector, not the
-power input. ``west flash`` sends BL2 to the Boot ROM and the FIP to BL2, and writes nothing to
-non-volatile memory.
+With :kconfig:option:`CONFIG_BUILD_WITH_TFA`, the build produces two images:
+
+- TF-A BL2 in ``tfa/stm32mp1/release/tf-a-stm32mp135f-dk.stm32``
+- the FIP, holding the application as BL32, in ``zephyr/fip.bin``
+
+``west flash`` loads them in one of two ways.
+
+Volatile: serial boot
+---------------------
+
+This is the default, :kconfig:option:`CONFIG_BOARD_STM32MP135F_DK_USB_DFU_MODE`.
+Set the BOOT pins on SW1 switch to 000 to select serial boot (DFU), then connect the host to the
+USB Type-C DRP connector. ``west flash`` transfers TF-A BL2 and the FIP over USB and boots them.
+These images are not written persistently to the SD card, so they are lost when the board is
+reset.
+
+Non-volatile: microSD card
+--------------------------
+
+Select :kconfig:option:`CONFIG_BOARD_STM32MP135F_DK_SDCARD_BOOT_MODE`. With the board in serial
+boot as above, ``west flash`` writes BL2 and the FIP to the microSD card with ST's programmer
+binaries. Fetch them once with:
+
+.. code-block:: console
+
+   west blobs fetch hal_stm32
+
+After flashing, set the BOOT pins on SW1 switch to 101 and reset the board.
+
+Example
+-------
+
+Build and flash the ``hello_world`` sample in serial boot:
 
 .. zephyr-app-commands::
    :zephyr-app: samples/hello_world
@@ -135,9 +165,13 @@ non-volatile memory.
    :gen-args: -DCONFIG_BUILD_WITH_TFA=y
    :goals: build flash
 
-The build writes BL2 to ``tfa/stm32mp1/release/tf-a-stm32mp135f-dk.stm32`` and the FIP to
-``zephyr/fip.bin``. To boot from the microSD card (SW1 to 101), write BL2 to the GPT partitions
-``fsbl1`` and ``fsbl2``, and the FIP to the partition ``fip``.
+To write it to the microSD card instead:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: stm32mp135f_dk
+   :gen-args: -DCONFIG_BUILD_WITH_TFA=y -DCONFIG_BOARD_STM32MP135F_DK_SDCARD_BOOT_MODE=y
+   :goals: build flash
 
 Debugging
 =========
