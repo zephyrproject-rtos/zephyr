@@ -95,3 +95,42 @@ tests:
       - CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU=y
       - CONFIG_IPI_OPTIMIZE=y
       - CONFIG_TRACE_SCHED_IPI=y
+
+  kernel.multiprocessing.cpu_mask.macros.single_cpu:
+    tags:
+      - kernel
+      - smp
+    ignore_faults: true
+    platform_allow:
+      - qemu_x86_64
+    extra_args:
+      - CPU_MASK_MACROS=y
+      - CONF_FILE=prj_macros.conf
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=1
+
+  kernel.multiprocessing.cpu_mask.macros.dual_cpu:
+    tags:
+      - kernel
+      - smp
+    ignore_faults: true
+    platform_allow:
+      - qemu_x86_64
+    extra_args:
+      - CPU_MASK_MACROS=y
+      - CONF_FILE=prj_macros.conf
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=2
+
+  kernel.multiprocessing.cpu_mask.macros.max_cpus:
+    tags:
+      - kernel
+      - smp
+    ignore_faults: true
+    platform_allow:
+      - qemu_x86_64
+    extra_args:
+      - CPU_MASK_MACROS=y
+      - CONF_FILE=prj_macros.conf
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=32
