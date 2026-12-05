@@ -94,7 +94,7 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
  * TX Message Buffer Interrupt Enable Configuration: refer to '34.2.43 CFDTMIEC : TX Message Buffer
  * Interrupt Enable Configuration Register' - RA8M1 MCU group HWM
  */
-#define CANFD_CFG_TXMB_TXI_ENABLE (BIT(0)) /* Enable TXMB0 interrupt */
+#define CANFD_CFG_TXMB_TXI_ENABLE BIT_MASK(CONFIG_CAN_RENESAS_RA_TX_MAILBOXES)
 
 /*
  * Number and size of RX Message Buffers: refer to '34.2.23 CFDRMNB : RX Message Buffer Number
@@ -158,6 +158,11 @@ struct can_renesas_ra_filter {
 	void *rx_usr_data;
 };
 
+struct can_renesas_ra_tx_cb {
+	can_tx_callback_t callback;
+	void *user_data;
+};
+
 struct can_renesas_ra_cfg {
 	struct can_driver_config common;
 	const struct pinctrl_dev_config *pcfg;
@@ -171,9 +176,9 @@ struct can_renesas_ra_cfg {
 struct can_renesas_ra_data {
 	struct can_driver_data common;
 	struct k_mutex inst_mutex;
-	can_tx_callback_t tx_cb;
+	struct k_spinlock tx_lock;
 	struct k_sem tx_sem;
-	void *tx_usr_data;
+	struct can_renesas_ra_tx_cb tx[CONFIG_CAN_RENESAS_RA_TX_MAILBOXES];
 	struct can_renesas_ra_filter *rx_filter;
 
 	/* FSP canfd instance data */
@@ -336,15 +341,23 @@ end:
 }
 #endif
 
-static inline void can_renesas_ra_call_tx_cb(const struct device *dev, int err)
+static void can_renesas_ra_call_tx_cb(const struct device *dev, uint32_t mailbox, int err)
 {
 	struct can_renesas_ra_data *data = dev->data;
-	can_tx_callback_t cb = data->tx_cb;
+	struct can_renesas_ra_tx_cb tx;
 
-	if (cb != NULL) {
-		data->tx_cb = NULL;
-		cb(dev, err, data->tx_usr_data);
+	if (mailbox >= ARRAY_SIZE(data->tx)) {
+		return;
+	}
+
+	K_SPINLOCK(&data->tx_lock) {
+		tx = data->tx[mailbox];
+		data->tx[mailbox].callback = NULL;
+	}
+
+	if (tx.callback != NULL) {
 		k_sem_give(&data->tx_sem);
+		tx.callback(dev, err, tx.user_data);
 	}
 }
 
@@ -434,17 +447,18 @@ static int can_renesas_ra_start(const struct device *dev)
 		return -EIO;
 	}
 
-	if (data->common.started) {
-		return -EALREADY;
-	}
-
-	if (((transceiver_dev != NULL) &&
-	     can_transceiver_enable(transceiver_dev, data->common.mode))) {
-		LOG_DBG("CAN transceiver enable failed");
-		return -EIO;
-	}
-
 	k_mutex_lock(&data->inst_mutex, K_FOREVER);
+
+	if (data->common.started) {
+		ret = -EALREADY;
+		goto end;
+	}
+
+	if (transceiver_dev != NULL && can_transceiver_enable(transceiver_dev, data->common.mode)) {
+		LOG_DBG("CAN transceiver enable failed");
+		ret = -EIO;
+		goto end;
+	}
 
 	data->fsp_canfd_extend.p_data_timing =
 		(can_bit_timing_cfg_t *)((data->common.mode & CAN_MODE_FD) != 0
@@ -475,7 +489,9 @@ static int can_renesas_ra_start(const struct device *dev)
 		}
 	}
 
-	data->common.started = true;
+	K_SPINLOCK(&data->tx_lock) {
+		data->common.started = true;
+	}
 end:
 	k_mutex_unlock(&data->inst_mutex);
 	return ret;
@@ -486,36 +502,51 @@ static int can_renesas_ra_stop(const struct device *dev)
 	struct can_renesas_ra_data *data = dev->data;
 	const can_api_t *can_api = data->fsp_can.p_api;
 	const struct device *transceiver_dev = can_get_transceiver(dev);
+	struct can_renesas_ra_tx_cb pending[CONFIG_CAN_RENESAS_RA_TX_MAILBOXES] = {0};
 	int ret = 0;
 
+	k_mutex_lock(&data->inst_mutex, K_FOREVER);
+
 	if (!data->common.started) {
-		return -EALREADY;
+		ret = -EALREADY;
+		goto end;
 	}
 
-	k_mutex_lock(&data->inst_mutex, K_FOREVER);
+	/* Prevent further TX requests while the channel enters halt mode. */
+	K_SPINLOCK(&data->tx_lock) {
+		data->common.started = false;
+	}
 
 	if (FSP_SUCCESS != can_api->modeTransition(data->fsp_can.p_ctrl, CAN_OPERATION_MODE_HALT,
 						   CAN_TEST_MODE_DISABLED)) {
 		LOG_DBG("CAN stop failed");
+		K_SPINLOCK(&data->tx_lock) {
+			data->common.started = true;
+		}
 		ret = -EIO;
 		goto end;
 	}
 
-	if (((transceiver_dev != NULL) && can_transceiver_disable(transceiver_dev))) {
+	K_SPINLOCK(&data->tx_lock) {
+		memcpy(pending, data->tx, sizeof(pending));
+		memset(data->tx, 0, sizeof(data->tx));
+	}
+
+	if (transceiver_dev != NULL && can_transceiver_disable(transceiver_dev)) {
 		LOG_DBG("CAN transceiver disable failed");
 		ret = -EIO;
-		goto end;
 	}
-
-	if (data->tx_cb != NULL) {
-		data->tx_cb = NULL;
-		k_sem_give(&data->tx_sem);
-	}
-
-	data->common.started = false;
 
 end:
 	k_mutex_unlock(&data->inst_mutex);
+
+	for (size_t i = 0; i < ARRAY_SIZE(pending); i++) {
+		if (pending[i].callback != NULL) {
+			k_sem_give(&data->tx_sem);
+			pending[i].callback(dev, -ENETDOWN, pending[i].user_data);
+		}
+	}
+
 	return ret;
 }
 
@@ -567,8 +598,18 @@ static int can_renesas_ra_send(const struct device *dev, const struct can_frame 
 {
 	struct can_renesas_ra_data *data = dev->data;
 	const can_api_t *can_api = data->fsp_can.p_api;
+	k_spinlock_key_t key;
+	size_t mailbox;
+	bool started;
+	int ret;
 
-	if (!data->common.started) {
+	__ASSERT_NO_MSG(callback != NULL);
+
+	K_SPINLOCK(&data->tx_lock) {
+		started = data->common.started;
+	}
+
+	if (!started) {
 		return -ENETDOWN;
 	}
 
@@ -603,16 +644,6 @@ static int can_renesas_ra_send(const struct device *dev, const struct can_frame 
 		}
 	}
 
-	if (k_sem_take(&data->tx_sem, timeout) != 0) {
-		return -EAGAIN;
-	}
-
-	k_mutex_lock(&data->inst_mutex, K_FOREVER);
-	int ret = 0;
-
-	data->tx_cb = callback;
-	data->tx_usr_data = user_data;
-
 	can_frame_t fsp_frame = {
 		.id = frame->id,
 		.id_mode = ((frame->flags & CAN_FRAME_IDE) != 0) ? CAN_ID_MODE_EXTENDED
@@ -628,17 +659,39 @@ static int can_renesas_ra_send(const struct device *dev, const struct can_frame 
 
 	memcpy(fsp_frame.data, frame->data, fsp_frame.data_length_code);
 
-	if (FSP_SUCCESS != can_api->write(data->fsp_can.p_ctrl, CANFD_TX_BUFFER_0, &fsp_frame)) {
-		LOG_DBG("CAN transmit failed");
-		data->tx_cb = NULL;
-		data->tx_usr_data = NULL;
-		k_sem_give(&data->tx_sem);
-		ret = -EIO;
-		goto end;
+	if (k_sem_take(&data->tx_sem, timeout) != 0) {
+		return -EAGAIN;
 	}
 
-end:
-	k_mutex_unlock(&data->inst_mutex);
+	key = k_spin_lock(&data->tx_lock);
+	if (!data->common.started) {
+		ret = -ENETDOWN;
+		goto release_slot;
+	}
+
+	for (mailbox = 0; mailbox < ARRAY_SIZE(data->tx); mailbox++) {
+		if (data->tx[mailbox].callback == NULL) {
+			break;
+		}
+	}
+
+	__ASSERT_NO_MSG(mailbox < ARRAY_SIZE(data->tx));
+	data->tx[mailbox].callback = callback;
+	data->tx[mailbox].user_data = user_data;
+
+	if (FSP_SUCCESS != can_api->write(data->fsp_can.p_ctrl, mailbox, &fsp_frame)) {
+		LOG_DBG("CAN transmit failed");
+		data->tx[mailbox].callback = NULL;
+		ret = -EIO;
+		goto release_slot;
+	}
+
+	k_spin_unlock(&data->tx_lock, key);
+	return 0;
+
+release_slot:
+	k_spin_unlock(&data->tx_lock, key);
+	k_sem_give(&data->tx_sem);
 	return ret;
 }
 
@@ -813,7 +866,12 @@ void can_renesas_ra_fsp_cb(can_callback_args_t *p_args)
 	}
 
 	case CAN_EVENT_TX_COMPLETE: {
-		can_renesas_ra_call_tx_cb(dev, 0);
+		can_renesas_ra_call_tx_cb(dev, p_args->buffer, 0);
+		break;
+	}
+
+	case CAN_EVENT_TX_ABORTED: {
+		can_renesas_ra_call_tx_cb(dev, p_args->buffer, -EIO);
 		break;
 	}
 
@@ -831,16 +889,8 @@ void can_renesas_ra_fsp_cb(can_callback_args_t *p_args)
 			can_renesas_ra_call_state_change_cb(dev, CAN_STATE_BUS_OFF);
 		}
 
-		if ((p_args->error & R_CANFD_CFDC_ERFL_ALF_Msk) != 0) { /* Arbitration Lost Error */
-			can_renesas_ra_call_tx_cb(dev, -EBUSY);
-		}
-		if ((p_args->error & (R_CANFD_CFDC_ERFL_AERR_Msk |  /* ACK Error */
-				      R_CANFD_CFDC_ERFL_ADERR_Msk | /* ACK Delimiter Error */
-				      R_CANFD_CFDC_ERFL_B1ERR_Msk | /* Bit 1 Error */
-				      R_CANFD_CFDC_ERFL_B0ERR_Msk)) /* Bit 0 Error */
-		    != 0) {
-			can_renesas_ra_call_tx_cb(dev, -EIO);
-		}
+		/* Channel errors do not identify a mailbox. Hardware retries pending frames. */
+		break;
 	}
 
 	default:
@@ -962,7 +1012,7 @@ static int can_renesas_ra_init(const struct device *dev)
 
 	sys_slist_init(&data->common.state_change_callbacks);
 	k_mutex_init(&data->inst_mutex);
-	k_sem_init(&data->tx_sem, 1, 1);
+	k_sem_init(&data->tx_sem, ARRAY_SIZE(data->tx), ARRAY_SIZE(data->tx));
 	data->common.started = false;
 
 	ret = can_renesas_module_clock_init(dev);

@@ -9,3 +9,12 @@ config CAN_RENESAS_RA_CANFD
 	select PINCTRL
 	help
 	  Enable Renesas RA CANFD driver
+
+config CAN_RENESAS_RA_TX_MAILBOXES
+	int "Number of transmit mailboxes"
+	depends on CAN_RENESAS_RA_CANFD
+	range 1 4
+	default 4
+	help
+	  Number of hardware transmit mailboxes to use per CAN controller.
+	  Mailboxes 0 through 3 are available on both CANFD and CANFD Lite.
