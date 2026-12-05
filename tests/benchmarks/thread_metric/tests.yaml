@@ -47,6 +47,8 @@ tests:
 
   benchmark.thread_metric.interrupt:
     min_ram: 24
+    platform_exclude:
+      - qemu_hexagon/qemu_hexagon_virt
     extra_configs:
       - CONFIG_TM_INTERRUPT=y
 

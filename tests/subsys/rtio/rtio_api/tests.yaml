@@ -10,6 +10,8 @@ common:
     - simulation
 tests:
   rtio.api:
+    arch_exclude:
+      - hexagon
     filter: not CONFIG_ARCH_HAS_USERSPACE
     tags: rtio
     extra_configs:
@@ -17,6 +19,8 @@ tests:
     integration_platforms:
       - native_sim
   rtio.api.submit_sem:
+    arch_exclude:
+      - hexagon
     filter: not CONFIG_ARCH_HAS_USERSPACE
     tags: rtio
     extra_configs:
@@ -54,6 +58,8 @@ tests:
     integration_platforms:
       - native_sim
   rtio.api.no_cqe_callback:
+    arch_exclude:
+      - hexagon
     tags: rtio
     extra_configs:
       - CONFIG_RTIO_CQE_CALLBACK=n

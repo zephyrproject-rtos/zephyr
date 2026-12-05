@@ -6,6 +6,9 @@ common:
   min_flash: 32
   min_ram: 32
   timeout: 120
+  # Re-enable on hexagon once the toolchain moves to LLVM 23
+  arch_exclude:
+    - hexagon
 tests:
   kernel.common: {}
   kernel.common.spin_validate:
