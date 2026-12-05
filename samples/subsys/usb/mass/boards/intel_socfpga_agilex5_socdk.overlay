@@ -1,0 +1,32 @@
+/*
+ * Copyright (C) 2026 Intel Corporation
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,console = &uart1;
+		zephyr,shell-uart = &uart1;
+	};
+
+	ramdisk0 {
+		compatible = "zephyr,ram-disk";
+		disk-name = "RAM";
+		sector-size = <512>;
+		/* 1 MiB RAM disk (Agilex5 has ample SRAM for MSC bring-up). */
+		sector-count = <2048>;
+	};
+};
+
+&uart1 {
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};
