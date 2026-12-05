@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/drivers/counter.h>
 #include <zephyr/drivers/gnss.h>
 #include <zephyr/drivers/gnss/gnss_publish.h>
 #include <zephyr/modem/chat.h>
@@ -13,6 +14,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/spinlock.h>
 #include <string.h>
 
 #include "gnss_nmea0183.h"
@@ -21,6 +24,10 @@
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(gnss_nmea_generic, CONFIG_GNSS_LOG_LEVEL);
+
+#define DT_DRV_COMPAT gnss_nmea_generic
+
+#define HAS_TIMEPULSE DT_ANY_INST_HAS_PROP_STATUS_OKAY(counter_captures)
 
 #define UART_RX_BUF_SZ (256 + IS_ENABLED(CONFIG_GNSS_SATELLITES) * 512)
 #define UART_TX_BUF_SZ 64
@@ -34,10 +41,18 @@ struct gnss_nmea_generic_config {
 	struct gpio_dt_spec reset_gpio;
 	uint32_t reset_pulse_duration_ms;
 	uint32_t startup_time_ms;
+#if HAS_TIMEPULSE
+	struct counter_capture_dt_spec timepulse;
+#endif
 };
 
 struct gnss_nmea_generic_data {
 	struct gnss_nmea0183_match_data match_data;
+#if HAS_TIMEPULSE
+	/* A tick count is wider than an atomic on a 32-bit target */
+	struct k_spinlock timepulse_lock;
+	k_ticks_t timepulse;
+#endif
 #if CONFIG_GNSS_SATELLITES
 	struct gnss_satellite satellites[CONFIG_GNSS_NMEA_GENERIC_SATELLITES_COUNT];
 #endif
@@ -61,6 +76,159 @@ MODEM_CHAT_MATCHES_DEFINE(unsol_matches,
 	MODEM_CHAT_MATCH_WILDCARD("$??GSV,", ",*", gnss_nmea0183_match_gsv_callback),
 #endif
 );
+
+#if HAS_TIMEPULSE
+static k_ticks_t gnss_nmea_generic_uptime_of(const struct counter_capture_dt_spec *spec,
+					     uint32_t captured)
+{
+	k_ticks_t now = k_uptime_ticks();
+	uint32_t counter_now;
+	uint32_t elapsed;
+	uint32_t top;
+	uint64_t ago_us;
+
+	if (counter_get_value(spec->dev, &counter_now) < 0) {
+		return now;
+	}
+
+	/* A counter wraps at its top value, which is not always the whole
+	 * range of the tick type, so take the difference around that.
+	 */
+	top = counter_get_top_value(spec->dev);
+	if (counter_now >= captured) {
+		elapsed = counter_now - captured;
+	} else {
+		elapsed = (top - captured) + counter_now + 1U;
+	}
+
+	ago_us = counter_ticks_to_us_64(spec->dev, elapsed);
+
+	return now - (k_ticks_t)k_us_to_ticks_floor64(ago_us);
+}
+
+static void gnss_nmea_generic_timepulse_cb(const struct device *counter_dev, uint8_t chan_id,
+					   counter_capture_flags_t flags, uint32_t ticks,
+					   void *user_data)
+{
+	const struct device *dev = user_data;
+	const struct gnss_nmea_generic_config *cfg = dev->config;
+	struct gnss_nmea_generic_data *data = dev->data;
+	k_spinlock_key_t key;
+	k_ticks_t uptime;
+
+	ARG_UNUSED(counter_dev);
+	ARG_UNUSED(chan_id);
+	ARG_UNUSED(flags);
+
+	uptime = gnss_nmea_generic_uptime_of(&cfg->timepulse, ticks);
+
+	key = k_spin_lock(&data->timepulse_lock);
+	data->timepulse = uptime;
+	k_spin_unlock(&data->timepulse_lock, key);
+}
+
+static int gnss_nmea_generic_get_latest_timepulse(const struct device *dev, k_ticks_t *timestamp)
+{
+	const struct gnss_nmea_generic_config *cfg = dev->config;
+	struct gnss_nmea_generic_data *data = dev->data;
+	k_spinlock_key_t key;
+
+	if (cfg->timepulse.dev == NULL) {
+		return -ENOSYS;
+	}
+
+	key = k_spin_lock(&data->timepulse_lock);
+	*timestamp = data->timepulse;
+	k_spin_unlock(&data->timepulse_lock, key);
+
+	return 0;
+}
+
+static int gnss_nmea_generic_timepulse_init(const struct device *dev)
+{
+	const struct gnss_nmea_generic_config *cfg = dev->config;
+
+	if (cfg->timepulse.dev == NULL) {
+		return 0;
+	}
+
+	if (!device_is_ready(cfg->timepulse.dev)) {
+		LOG_ERR_DEVICE_NOT_READY(cfg->timepulse.dev);
+		return -ENODEV;
+	}
+
+	return 0;
+}
+
+/* The pulse says something about a receiver that is running, so follow the
+ * device rather than keep timestamping a receiver that was suspended. The
+ * counter is a timebase other consumers may share and the API has no reference
+ * count of its own, so hold it through runtime PM and tolerate a counter that
+ * cannot be stopped.
+ */
+static int gnss_nmea_generic_timepulse_set(const struct device *dev, bool enable)
+{
+	const struct gnss_nmea_generic_config *cfg = dev->config;
+	int ret;
+
+	if (cfg->timepulse.dev == NULL) {
+		return 0;
+	}
+
+	if (!enable) {
+		int stop_ret;
+		int put_ret;
+
+		ret = counter_disable_capture(cfg->timepulse.dev, cfg->timepulse.chan_id);
+
+		stop_ret = counter_stop(cfg->timepulse.dev);
+		if ((ret == 0) && (stop_ret < 0) && (stop_ret != -ENOTSUP)) {
+			ret = stop_ret;
+		}
+
+		put_ret = pm_device_runtime_put(cfg->timepulse.dev);
+		if (ret == 0) {
+			ret = put_ret;
+		}
+
+		return ret;
+	}
+
+	ret = pm_device_runtime_get(cfg->timepulse.dev);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* A driver may drop the channel configuration when the capture is
+	 * disabled, so configure it again on every enable.
+	 */
+	ret = counter_capture_configure_dt(&cfg->timepulse, gnss_nmea_generic_timepulse_cb,
+					   (void *)dev);
+	if (ret < 0) {
+		LOG_ERR("Could not configure the timepulse capture: %d", ret);
+		goto put;
+	}
+
+	ret = counter_start(cfg->timepulse.dev);
+	if (ret < 0) {
+		goto put;
+	}
+
+	ret = counter_enable_capture(cfg->timepulse.dev, cfg->timepulse.chan_id);
+	if (ret < 0) {
+		goto stop;
+	}
+
+	return 0;
+
+stop:
+	(void)counter_stop(cfg->timepulse.dev);
+put:
+	(void)pm_device_runtime_put(cfg->timepulse.dev);
+
+	return ret;
+}
+#endif /* HAS_TIMEPULSE */
 
 static int gnss_nmea_generic_enable(const struct device *dev, bool enable)
 {
@@ -147,6 +315,19 @@ static int gnss_nmea_generic_resume(const struct device *dev)
 		}
 		goto disable;
 	}
+
+#if HAS_TIMEPULSE
+	ret = gnss_nmea_generic_timepulse_set(dev, true);
+	if (ret < 0) {
+		modem_chat_release(&data->chat);
+		cleanup_ret = modem_pipe_close(data->uart_pipe, K_SECONDS(10));
+		if (cleanup_ret < 0) {
+			LOG_ERR("Failed to close UART pipe: %d", cleanup_ret);
+		}
+		goto disable;
+	}
+#endif
+
 	return 0;
 
 disable:
@@ -154,6 +335,7 @@ disable:
 	if (cleanup_ret != 0) {
 		LOG_ERR("Failed to disable receiver: %d", cleanup_ret);
 	}
+
 	return ret;
 }
 
@@ -178,12 +360,19 @@ static int gnss_nmea_generic_suspend(const struct device *dev)
 		return ret;
 	}
 
+#if HAS_TIMEPULSE
+	(void)gnss_nmea_generic_timepulse_set(dev, false);
+#endif
+
 	modem_chat_release(&data->chat);
 	return 0;
 }
 #endif
 
 static DEVICE_API(gnss, gnss_api) = {
+#if HAS_TIMEPULSE
+	.get_latest_timepulse = gnss_nmea_generic_get_latest_timepulse,
+#endif
 };
 
 static int gnss_nmea_generic_init_nmea0183_match(const struct device *dev)
@@ -261,6 +450,13 @@ static int gnss_nmea_generic_init(const struct device *dev)
 		return ret;
 	}
 
+#if HAS_TIMEPULSE
+	ret = gnss_nmea_generic_timepulse_init(dev);
+	if (ret < 0) {
+		return ret;
+	}
+#endif
+
 #if CONFIG_PM_DEVICE
 	pm_device_init_suspended(dev);
 #else
@@ -303,6 +499,9 @@ MODEM_CHAT_SCRIPT_EMPTY_DEFINE(gnss_nmea_generic_init_chat_script);
 		.reset_pulse_duration_ms =                                                        \
 			DT_INST_PROP_OR(inst, reset_pulse_duration_ms, 0),                        \
 		.startup_time_ms = DT_INST_PROP(inst, startup_time_ms),                           \
+		IF_ENABLED(HAS_TIMEPULSE,                                                         \
+			   (.timepulse = COUNTER_CAPTURE_DT_SPEC_INST_GET_OR(                     \
+				    inst, counter_captures, {0}),))                               \
 	};										\
                                                                                         \
 	static struct gnss_nmea_generic_data gnss_nmea_generic_data_##inst;		\
@@ -314,6 +513,4 @@ MODEM_CHAT_SCRIPT_EMPTY_DEFINE(gnss_nmea_generic_init_chat_script);
 			      &gnss_nmea_generic_cfg_##inst,				\
 			      POST_KERNEL, CONFIG_GNSS_INIT_PRIORITY, &gnss_api);
 
-#define DT_DRV_COMPAT gnss_nmea_generic
 DT_INST_FOREACH_STATUS_OKAY(GNSS_NMEA_GENERIC)
-#undef DT_DRV_COMPAT
