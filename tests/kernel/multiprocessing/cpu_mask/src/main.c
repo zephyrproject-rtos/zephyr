@@ -36,6 +36,7 @@ static struct k_thread worker_threads[NUM_THREADS];
 static K_THREAD_STACK_ARRAY_DEFINE(worker_stacks, NUM_THREADS, STACK_SIZE);
 
 /* Per-thread execution tracking */
+static volatile uint32_t worker_mask[NUM_THREADS];
 static volatile int worker_ran[NUM_THREADS];
 static volatile int worker_cpu[NUM_THREADS];
 
@@ -93,6 +94,29 @@ static void worker_fn(void *p1, void *p2, void *p3)
 
 	worker_cpu[idx] = curr_cpu();
 	worker_ran[idx] = 1;
+	worker_mask[idx] = k_current_get()->base.cpu_mask;
+	k_sem_give(&worker_sem);
+}
+
+static void worker_spawn_fn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	int idx = POINTER_TO_INT(p1);
+	k_tid_t child_tid;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+
+	worker_cpu[idx] = curr_cpu();
+	worker_ran[idx] = 1;
+	worker_mask[idx] = k_current_get()->base.cpu_mask;
+
+	child_tid = k_thread_create(&worker_threads[idx+1], worker_stacks[idx+1],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(idx+1), NULL, NULL,
+			      prio, 0, K_NO_WAIT);
+
+	k_thread_join(child_tid, K_FOREVER);
 	k_sem_give(&worker_sem);
 }
 
@@ -104,6 +128,21 @@ static void reset_state(void)
 	for (unsigned int i = 0U; i < ncpus; i++) {
 		worker_ran[i] = 0;
 		worker_cpu[i] = -1;
+		worker_mask[i] = 0U;
+	}
+}
+
+static void verify_idle_threads_masks(uint32_t expected_mask)
+{
+	unsigned int ncpus = arch_num_cpus();
+
+	for (unsigned int i = 0U; i < ncpus; i++) {
+		struct k_thread *idle_thread = _kernel.cpus[i].idle_thread;
+
+		zassert_not_null(idle_thread, "no idle thread for CPU %u", i);
+		zassert_equal(idle_thread->base.cpu_mask, expected_mask,
+			      "idle thread %u CPU mask 0x%x", i,
+			      idle_thread->base.cpu_mask);
 	}
 }
 
@@ -1002,16 +1041,7 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_idle_exempt)
 		ztest_test_skip();
 	}
 
-	unsigned int ncpus = arch_num_cpus();
-
-	for (unsigned int i = 0U; i < ncpus; i++) {
-		struct k_thread *idle_thread = _kernel.cpus[i].idle_thread;
-
-		zassert_not_null(idle_thread, "no idle thread for CPU %u", i);
-		zassert_equal(idle_thread->base.cpu_mask, (uint32_t)-1,
-			      "idle thread %u CPU mask 0x%x", i,
-			      idle_thread->base.cpu_mask);
-	}
+	verify_idle_threads_masks((uint32_t)-1);
 }
 
 /**
@@ -1101,6 +1131,169 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_no_ipi)
 		     "widened thread sent no IPI to another CPU");
 
 	k_thread_join(tid, K_FOREVER);
+}
+
+/**
+ * @brief Verify that new threads inherit their parent's mask.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * With CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT a new thread inehrits
+ * its mask from the thread that created it. Skipped when the
+ * option is disabled.
+ *
+ * Test steps:
+ * - Spawn new high-priority thread in the K_FOREVER state.
+ * - Verify that new thread's CPU mask was inherited from parent.
+ * - Set child's mask to custom value and start child thread.
+ * - Child thread spawns a grandchild thread. Start it and wait for it to run.
+ * - Verify grandchild thread CPU mask was inherited from child.
+ * - Ensure CPU masks were respected.
+ *
+ * Expected result:
+ * - Every child's CPU mask is equal to its parent and the threads
+ *  run on a CPU that matches their mask.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_inherit_mask)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT)) {
+		ztest_test_skip();
+	}
+
+	k_tid_t parent_tid;
+	k_tid_t child_tid;
+	uint32_t parent_mask;
+	uint32_t child_mask;
+	int prio;
+	int ret;
+
+	reset_state();
+
+	parent_tid = k_current_get();
+	parent_mask = parent_tid->base.cpu_mask;
+	prio = k_thread_priority_get(k_current_get()) - 1;
+
+	child_tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_spawn_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+	child_mask = child_tid->base.cpu_mask;
+
+	/* ensure mask gets inherited */
+	zassert_equal(parent_mask, child_mask,
+		      "parent mask 0x%x does not match child mask 0x%x",
+			  parent_mask, child_mask);
+
+#ifdef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+	child_mask = BIT(1);
+	k_thread_cpu_pin(child_tid, 1);
+#else
+	/* TODO: test setting mask to range of CPUs once macros get merged */
+	child_mask = BIT(1);
+	k_thread_cpu_mask_clear(child_tid);
+	k_thread_cpu_mask_enable(child_tid, 1);
+#endif /* CONFIG_SCHED_CPU_MASK_PIN_ONLY */
+
+	k_thread_start(child_tid);
+
+	/* worker_spawn_fn created another thread. wait for both */
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "child thread did not run");
+
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "child thread did not run");
+
+	/* ensure grandchild inherited mask */
+	zassert_equal(child_mask, worker_mask[1],
+		      "parent mask 0x%x does not match child mask 0x%x",
+			  child_mask, worker_mask[1]);
+
+	zassert_equal(worker_cpu[0], 1,
+			"child thread ran on CPU %d, expected 1", worker_cpu[0]);
+
+	zassert_equal(worker_cpu[1], 1,
+			"granchild thread ran on CPU %d, expected 1", worker_cpu[1]);
+
+	k_thread_join(child_tid, K_FOREVER);
+}
+
+/**
+ * @brief Verify that idle threads keep their all-CPU mask with
+ * MASK_DEFAULT_INHERIT
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Idle threads are exempt from mask inheritance, they must always
+ * be allowed to run on all CPUs. Skipped when
+ * CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT is disabled.
+ * Skipped when CONFIG_SCHED_CPU_MASK_PIN_ONLY is enabled
+ *
+ * Test steps:
+ * - For each CPU, read the CPU mask of its idle thread.
+ *
+ * Expected result:
+ * - Every idle thread's mask has all bits set.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_inherit_mask_idle_exempt)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT)) {
+		ztest_test_skip();
+	}
+
+	#ifdef CONFIG_SCHED_CPU_MASK_PIN_ONLY
+		verify_idle_threads_masks(1);
+	#else
+		verify_idle_threads_masks((uint32_t)-1);
+	#endif /* CONFIG_SCHED_CPU_MASK_PIN_ONLY */
+}
+
+/**
+ * @brief Verify that threads created during system init get the default mask
+ * with MASK_DEFAULT_INHERIT.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Threads created during boot have the dummy thread, or the main thread, as
+ * their parent, so with CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT they inherit
+ * its mask. The dummy thread's mask has to match the configuration: being pinned
+ * to CPU 0 with CONFIG_SCHED_CPU_MASK_PIN_ONLY enabled or being allowed on all
+ * CPUs if not. Skipped when CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT is disabled.
+ *
+ * Test steps:
+ * - Read the CPU mask of the system workqueue thread, which is created
+ *   during init.
+ * - Read the CPU mask of the test thread.
+ *
+ * Expected result:
+ * - Both masks equal the configuration's default mask.
+ *
+ * @see CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT
+ * @see CONFIG_SCHED_CPU_MASK_PIN_ONLY
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_inherit_early_threads)
+{
+	if (!IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT)) {
+		ztest_test_skip();
+	}
+
+	uint32_t expected_mask = IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) ? BIT(0) : (uint32_t)-1;
+	k_tid_t self = k_current_get();
+	k_tid_t wq = k_work_queue_thread_get(&k_sys_work_q);
+
+	zassert_equal(wq->base.cpu_mask, expected_mask,
+		      "system workqueue CPU mask 0x%x, expected 0x%x",
+		      wq->base.cpu_mask, expected_mask);
+
+	zassert_equal(self->base.cpu_mask, expected_mask,
+		      "test thread CPU mask 0x%x, expected 0x%x",
+		      self->base.cpu_mask, expected_mask);
 }
 
 ZTEST_SUITE(cpu_mask, NULL, NULL, NULL, NULL, NULL);
