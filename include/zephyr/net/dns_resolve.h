@@ -101,6 +101,13 @@ enum dns_server_source {
 #define DNS_MAX_NAME_SIZE 20
 #endif /* CONFIG_DNS_RESOLVER_MAX_NAME_LEN */
 
+/** Max size of a name to resolve, including the terminating NUL. */
+#if defined(CONFIG_DNS_RESOLVER_MAX_QUERY_LEN)
+#define DNS_MAX_QUERY_SIZE CONFIG_DNS_RESOLVER_MAX_QUERY_LEN
+#else
+#define DNS_MAX_QUERY_SIZE 255
+#endif /* CONFIG_DNS_RESOLVER_MAX_QUERY_LEN */
+
 /** Max size of the resolved txt record. */
 #if defined(CONFIG_DNS_RESOLVER_MAX_TEXT_LEN)
 #define DNS_MAX_TEXT_SIZE CONFIG_DNS_RESOLVER_MAX_TEXT_LEN
@@ -584,10 +591,10 @@ struct dns_resolve_context {
 		/** User data */
 		void *user_data;
 
-		/** String containing the thing to resolve like www.example.com
+		/** The name to resolve, like www.example.com
 		 *
-		 * This is set to a non-null value when the query is started,
-		 * and is not used thereafter.
+		 * This points at @ref name while the query is active; the
+		 * caller's string is not used once the query is started.
 		 *
 		 * If the query completed at a point where the work item was
 		 * still pending the pointer is cleared to indicate that the
@@ -596,6 +603,9 @@ struct dns_resolve_context {
 		 * work item has been released.
 		 */
 		const char *query;
+
+		/** Copy of the name to resolve, which the queries are packed from */
+		char name[DNS_MAX_QUERY_SIZE];
 
 		/** Query type */
 		enum dns_query_type query_type;

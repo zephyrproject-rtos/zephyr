@@ -11,6 +11,12 @@ config NET_LATMON
 
 if NET_LATMON
 
+config HEAP_MEM_POOL_ADD_SIZE_LATMON
+	# The histogram and the configuration a connection allocates, 4 KiB
+	# and 12 bytes, with room for the heap's bookkeeping
+	int
+	default 4224
+
 config NET_LATMON_PORT
 	int "Latmon - Latmus communication port"
 	default 2306
