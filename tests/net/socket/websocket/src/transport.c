@@ -5,6 +5,7 @@
  */
 
 #include <errno.h>
+#include <string.h>
 
 #include <zephyr/net/socket.h>
 #include <zephyr/net/websocket.h>
@@ -13,9 +14,23 @@
 
 /* Transport mock whose poll_prepare returns -EXDEV, as an offloaded socket's
  * does. poll() on a websocket registered over it goes through the websocket
- * poll offload wrapper, which then calls poll_offload here.
+ * poll offload wrapper, which then calls poll_offload here. It also knows its
+ * own and its peer's address, the way a connected TCP socket does.
  */
 
+static const struct net_sockaddr_in local_addr = {
+	.sin_family = NET_AF_INET,
+	.sin_port = net_htons(8080),
+	.sin_addr = {{{192, 0, 2, 1}}},
+};
+
+static const struct net_sockaddr_in peer_addr = {
+	.sin_family = NET_AF_INET,
+	.sin_port = net_htons(49152),
+	.sin_addr = {{{192, 0, 2, 2}}},
+};
+
+static bool offload_connected;
 static bool offload_poll_called;
 static int offload_poll_nfds;
 static int ws_sock = -1;
@@ -66,6 +81,35 @@ static ssize_t offload_sendmsg(void *obj, const struct net_msghdr *msg, int flag
 	return len;
 }
 
+static int copy_addr(const struct net_sockaddr_in *src, struct net_sockaddr *addr,
+		     net_socklen_t *addrlen)
+{
+	/* A short buffer gets a truncated address, as from a real socket. */
+	memcpy(addr, src, MIN(*addrlen, sizeof(*src)));
+	*addrlen = sizeof(*src);
+
+	return 0;
+}
+
+static int offload_getpeername(void *obj, struct net_sockaddr *addr, net_socklen_t *addrlen)
+{
+	ARG_UNUSED(obj);
+
+	if (!offload_connected) {
+		errno = ENOTCONN;
+		return -1;
+	}
+
+	return copy_addr(&peer_addr, addr, addrlen);
+}
+
+static int offload_getsockname(void *obj, struct net_sockaddr *addr, net_socklen_t *addrlen)
+{
+	ARG_UNUSED(obj);
+
+	return copy_addr(&local_addr, addr, addrlen);
+}
+
 static const struct socket_op_vtable offload_fd_op_vtable = {
 	.fd_vtable = {
 			.close2 = offload_close,
@@ -73,6 +117,8 @@ static const struct socket_op_vtable offload_fd_op_vtable = {
 			.poll_offload = offload_poll_offload,
 		},
 	.sendmsg = offload_sendmsg,
+	.getpeername = offload_getpeername,
+	.getsockname = offload_getsockname,
 };
 
 static void prepare_fds(struct zsock_pollfd *fds, size_t count)
@@ -88,7 +134,7 @@ static void prepare_fds(struct zsock_pollfd *fds, size_t count)
 }
 
 /* Up to CONFIG_ZVFS_POLL_MAX entries reach the offloaded poll. */
-ZTEST(net_websocket_poll_offload, test_poll_max_nfds)
+ZTEST(net_websocket_transport, test_poll_max_nfds)
 {
 	struct zsock_pollfd fds[CONFIG_ZVFS_POLL_MAX];
 	int ret;
@@ -105,7 +151,7 @@ ZTEST(net_websocket_poll_offload, test_poll_max_nfds)
 /* One entry more than CONFIG_ZVFS_POLL_MAX fails with EINVAL before the
  * offloaded poll is called or the caller's descriptors are touched.
  */
-ZTEST(net_websocket_poll_offload, test_poll_nfds_too_large)
+ZTEST(net_websocket_transport, test_poll_nfds_too_large)
 {
 	struct zsock_pollfd fds[CONFIG_ZVFS_POLL_MAX + 1];
 	int ret;
@@ -119,7 +165,48 @@ ZTEST(net_websocket_poll_offload, test_poll_nfds_too_large)
 	zassert_equal(fds[0].fd, ws_sock, "Descriptor was modified");
 }
 
-static void poll_offload_before(void *fixture)
+/* getpeername() on a websocket answers with the peer of the socket under it. */
+ZTEST(net_websocket_transport, test_getpeername)
+{
+	struct net_sockaddr_in addr = {0};
+	net_socklen_t addrlen = sizeof(addr);
+	int ret;
+
+	ret = zsock_getpeername(ws_sock, (struct net_sockaddr *)&addr, &addrlen);
+	zassert_equal(ret, 0, "getpeername() failed (%d, errno %d)", ret, errno);
+	zassert_equal(addrlen, sizeof(peer_addr), "Wrong address length");
+	zassert_mem_equal(&addr, &peer_addr, sizeof(peer_addr), "Wrong peer address");
+}
+
+/* getsockname() on a websocket answers with the address of the socket under it. */
+ZTEST(net_websocket_transport, test_getsockname)
+{
+	struct net_sockaddr_in addr = {0};
+	net_socklen_t addrlen = sizeof(addr);
+	int ret;
+
+	ret = zsock_getsockname(ws_sock, (struct net_sockaddr *)&addr, &addrlen);
+	zassert_equal(ret, 0, "getsockname() failed (%d, errno %d)", ret, errno);
+	zassert_equal(addrlen, sizeof(local_addr), "Wrong address length");
+	zassert_mem_equal(&addr, &local_addr, sizeof(local_addr), "Wrong local address");
+}
+
+/* An error of the socket under the websocket reaches the caller. */
+ZTEST(net_websocket_transport, test_getpeername_error)
+{
+	struct net_sockaddr_in addr = {0};
+	net_socklen_t addrlen = sizeof(addr);
+	int ret;
+
+	/* The peer is gone */
+	offload_connected = false;
+
+	ret = zsock_getpeername(ws_sock, (struct net_sockaddr *)&addr, &addrlen);
+	zassert_equal(ret, -1, "getpeername() should fail");
+	zassert_equal(errno, ENOTCONN, "Wrong errno (%d)", errno);
+}
+
+static void transport_before(void *fixture)
 {
 	static int offload_obj;
 	static uint8_t recv_buf[32];
@@ -127,6 +214,7 @@ static void poll_offload_before(void *fixture)
 
 	ARG_UNUSED(fixture);
 
+	offload_connected = true;
 	offload_poll_called = false;
 	offload_poll_nfds = 0;
 
@@ -145,7 +233,7 @@ static void poll_offload_before(void *fixture)
 	zassert_true(ws_sock >= 0, "websocket_register() failed (%d)", ws_sock);
 }
 
-static void poll_offload_after(void *fixture)
+static void transport_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
@@ -155,5 +243,4 @@ static void poll_offload_after(void *fixture)
 	}
 }
 
-ZTEST_SUITE(net_websocket_poll_offload, NULL, NULL, poll_offload_before, poll_offload_after,
-	    NULL);
+ZTEST_SUITE(net_websocket_transport, NULL, NULL, transport_before, transport_after, NULL);

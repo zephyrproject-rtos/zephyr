@@ -1338,6 +1338,20 @@ static ssize_t websocket_recvfrom_ctx(void *obj, void *buf, size_t max_len,
 	return (ssize_t)websocket_recv(ctx, buf, max_len, timeout);
 }
 
+static int websocket_getpeername_ctx(void *obj, struct net_sockaddr *addr, net_socklen_t *addrlen)
+{
+	struct websocket_context *ctx = obj;
+
+	return zsock_getpeername(ctx->real_sock, addr, addrlen);
+}
+
+static int websocket_getsockname_ctx(void *obj, struct net_sockaddr *addr, net_socklen_t *addrlen)
+{
+	struct websocket_context *ctx = obj;
+
+	return zsock_getsockname(ctx->real_sock, addr, addrlen);
+}
+
 int websocket_register(int sock, uint8_t *recv_buf, size_t recv_buf_len)
 {
 	struct websocket_context *ctx;
@@ -1453,6 +1467,8 @@ static const struct socket_op_vtable websocket_fd_op_vtable = {
 	},
 	.sendto = websocket_sendto_ctx,
 	.recvfrom = websocket_recvfrom_ctx,
+	.getpeername = websocket_getpeername_ctx,
+	.getsockname = websocket_getsockname_ctx,
 };
 
 void websocket_context_foreach(websocket_context_cb_t cb, void *user_data)
