@@ -744,19 +744,19 @@ static void probe_cb(char *metadata, size_t metadata_size)
 	LOG_INF("Probe metadata received");
 }
 
-int z_impl_updatehub_confirm(void)
+int updatehub_confirm(void)
 {
 	return updatehub_storage_mark_partition_as_confirmed(UPDATEHUB_SLOT_PARTITION_0);
 }
 
-int z_impl_updatehub_reboot(void)
+int updatehub_reboot(void)
 {
 	sys_reboot(SYS_REBOOT_WARM);
 
 	return 0;
 }
 
-enum updatehub_response z_impl_updatehub_probe(void)
+enum updatehub_response updatehub_probe(void)
 {
 	struct probe request;
 	struct resp_probe_some_boards metadata_some_boards = { 0 };
@@ -975,7 +975,7 @@ error_alloc:
 	return response;
 }
 
-enum updatehub_response z_impl_updatehub_update(void)
+enum updatehub_response updatehub_update(void)
 {
 	k_mutex_lock(&ctx_lock, K_FOREVER);
 
@@ -1066,7 +1066,7 @@ static void autohandler(struct k_work *work)
 	k_work_reschedule(&updatehub_work_handle, UPDATEHUB_POLL_INTERVAL);
 }
 
-void z_impl_updatehub_autohandler(void)
+void updatehub_autohandler(void)
 {
 #if defined(CONFIG_UPDATEHUB_DOWNLOAD_SHA256_VERIFICATION)
 	LOG_INF("SHA-256 verification on download only");
@@ -1082,7 +1082,7 @@ void z_impl_updatehub_autohandler(void)
 	k_work_reschedule(&updatehub_work_handle, K_NO_WAIT);
 }
 
-int z_impl_updatehub_report_error(void)
+int updatehub_report_error(void)
 {
 	k_mutex_lock(&ctx_lock, K_FOREVER);
 
