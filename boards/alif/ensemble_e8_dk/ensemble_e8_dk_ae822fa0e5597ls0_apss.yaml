@@ -14,3 +14,4 @@ supported:
   - spi
   - netif:eth
   - ptp_clock
+  - i3c

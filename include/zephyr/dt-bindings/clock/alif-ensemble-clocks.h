@@ -113,6 +113,12 @@
 /** LPTIMER clock select register offset in VBAT */
 #define ALIF_TIMER_CLKSEL_REG		0x04U
 
+/** I3C control register offset in CLKCTL_PER_SLV */
+#define ALIF_I3C_CTRL_REG		0x24U
+
+/** HE_CLK_ENA register offset in M55HE_CFG */
+#define ALIF_HE_CLK_ENA_REG		0x10U
+
 /** @} */
 
 /**
@@ -210,6 +216,25 @@
 /** LPTIMER3 clock sourced from 128K_CLK */
 #define ALIF_LPTIMER3_128K_CLK      \
 	ALIF_CLK_CFG(VBAT, TIMER_CLKSEL, 0U, 0U, 1U, 2U, 12U, ALIF_PARENT_CLK_128K)
+
+/** @} */
+
+/**
+ * @name I3C peripheral clock
+ * @{
+ */
+
+/** I3C0 clock sourced from system PCLK (E4/E6/E8) */
+#define ALIF_I3C0_SYST_PCLK        \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I3C_CTRL, 0U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_SYST_PCLK)
+
+/** I3C0 clock sourced from system ACLK (E1C) */
+#define ALIF_I3C0_SYST_ACLK        \
+	ALIF_CLK_CFG(CLKCTL_PER_SLV, I3C_CTRL, 0U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_SYST_ACLK)
+
+/** LPI3C0 clock enable in M55HE_CFG HE_CLK_ENA bit 14 */
+#define ALIF_LPI3C0_RTSS_HE_CLK    \
+	ALIF_CLK_CFG(M55HE_CFG, HE_CLK_ENA, 14U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_RTSS_HE)
 
 /** @} */
 

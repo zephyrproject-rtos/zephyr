@@ -83,4 +83,27 @@
 			bias-pull-up;
 		};
 	};
+
+	pinctrl_i3c0: pinctrl_i3c0 {
+		group0 {
+			pinmux = <PIN_P7_6__I3C_SDA_D>,
+				 <PIN_P7_7__I3C_SCL_D>;
+			input-enable;
+		};
+	};
+
+	bmi323_int_gpio: bmi323_int_gpio {
+		group0 {
+			pinmux = <PIN_P1_4__GPIO>;
+			input-enable;
+		};
+	};
+
+	pinctrl_lpi3c0: pinctrl_lpi3c0 {
+		group0 {
+			pinmux = <PIN_P7_6__LPI3C_SDA_B>,
+				 <PIN_P7_7__LPI3C_SCL_B>;
+			input-enable;
+		};
+	};
 };

@@ -133,3 +133,8 @@
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 137 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
+
+&lpi3c0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 462 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};

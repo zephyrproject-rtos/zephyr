@@ -43,3 +43,8 @@
 &nvic {
 	arm,num-irq-priority-bits = <8>;
 };
+
+&lpi3c0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <473 0>;
+};

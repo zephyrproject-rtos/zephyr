@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Alif Semiconductor
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_ENSEMBLE_E8_DK
+	select BOARD_EARLY_INIT_HOOK
