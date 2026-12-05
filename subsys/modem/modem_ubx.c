@@ -37,6 +37,12 @@ int modem_ubx_run_script(struct modem_ubx *ubx, struct modem_ubx_script *script)
 		return -EBUSY;
 	}
 
+	struct modem_pipe *pipe = ubx->pipe;
+
+	if (!atomic_test_bit(&ubx->attached, 0) || (pipe == NULL)) {
+		return -EPERM;
+	}
+
 	ubx->script = script;
 	k_sem_reset(&ubx->script_stopped_sem);
 
@@ -45,18 +51,20 @@ int modem_ubx_run_script(struct modem_ubx *ubx, struct modem_ubx_script *script)
 
 	do {
 		k_sem_reset(&ubx->script_sent_sem);
+		ret = modem_pipe_transmit_blocking(pipe, script->request.buf, script->request.len,
+						   K_MSEC(ms_per_attempt));
+		if (ret == 0) {
+			struct k_sem *done =
+				wait_for_rsp ? &ubx->script_stopped_sem : &ubx->script_sent_sem;
 
-		ret = modem_pipe_transmit(ubx->pipe,
-					  (const uint8_t *)ubx->script->request.buf,
-					  ubx->script->request.len);
-
-		if (wait_for_rsp) {
-			ret = k_sem_take(&ubx->script_stopped_sem, K_MSEC(ms_per_attempt));
-		} else if (ret > 0) {
-			ret = k_sem_take(&ubx->script_sent_sem, K_MSEC(ms_per_attempt));
+			ret = k_sem_take(done, K_MSEC(ms_per_attempt));
 		}
 		tries--;
-	} while ((tries > 0) && (ret < 0));
+	} while ((tries > 0) && (ret < 0) && atomic_test_bit(&ubx->attached, 0));
+
+	if (!atomic_test_bit(&ubx->attached, 0)) {
+		return -EPERM;
+	}
 
 	k_sem_give(&ubx->script_running_sem);
 
@@ -166,7 +174,8 @@ static void modem_ubx_process_handler(struct k_work *item)
 		switch (process_result) {
 		case UBX_PROCESS_RESULT_FRAME_FOUND:
 			/** Serve script first */
-			if (matches_filter(frame, &ubx->script->match.filter)) {
+			if ((ubx->script != NULL) &&
+			    matches_filter(frame, &ubx->script->match.filter)) {
 				memcpy(ubx->script->response.buf, frame, frame_len);
 				ubx->script->response.received_len = frame_len;
 
@@ -248,7 +257,7 @@ int modem_ubx_init(struct modem_ubx *ubx, const struct modem_ubx_config *config)
 	k_work_init(&ubx->process_work, modem_ubx_process_handler);
 	k_sem_init(&ubx->script_stopped_sem, 0, 1);
 	k_sem_init(&ubx->script_sent_sem, 0, 1);
-	k_sem_init(&ubx->script_running_sem, 1, 1);
+	k_sem_init(&ubx->script_running_sem, 0, 1);
 
 	return 0;
 }
