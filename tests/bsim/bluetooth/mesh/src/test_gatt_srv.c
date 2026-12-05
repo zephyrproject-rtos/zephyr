@@ -4,6 +4,7 @@
  */
 
 #include "mesh_test.h"
+#include "gatt_common.h"
 #include "mesh/net.h"
 #include "mesh/proxy.h"
 #include "mesh/proxy_cli.h"
@@ -178,7 +179,7 @@ static void tester_write(const struct bt_uuid *svc_uuid, const struct bt_uuid *d
 		BT_DATA(BT_DATA_NAME_COMPLETE, TESTER_NAME, sizeof(TESTER_NAME) - 1),
 	};
 	const uint8_t ccc_write[] = { BT_BYTES_LIST_LE16(BT_GATT_CCC_NOTIFY) };
-	uint16_t svc_start, svc_end, data_in, data_out, ccc;
+	uint16_t data_in, ccc;
 	/* The Proxy PDU header of a complete message, without any payload. */
 	const uint8_t pdu[] = { pdu_type };
 	struct bt_conn *conn;
@@ -194,16 +195,8 @@ static void tester_write(const struct bt_uuid *svc_uuid, const struct bt_uuid *d
 	ASSERT_OK_MSG(k_sem_take(&connected_sem, K_SECONDS(WAIT_TIME)), "No connection");
 	conn = bt_conn_ref(link_conn);
 
-	ASSERT_OK(bt_testlib_gatt_discover_primary(&svc_start, &svc_end, conn, svc_uuid,
-						   BT_ATT_FIRST_ATTRIBUTE_HANDLE,
-						   BT_ATT_LAST_ATTRIBUTE_HANDLE));
-	ASSERT_OK(bt_testlib_gatt_discover_characteristic(&data_in, NULL, NULL, conn, data_in_uuid,
-							  svc_start, svc_end));
-	ASSERT_OK(bt_testlib_gatt_discover_characteristic(&data_out, NULL, NULL, conn,
-							  data_out_uuid, svc_start, svc_end));
-	ASSERT_OK(bt_testlib_att_read_by_type_sync(NULL, NULL, &ccc, NULL, conn,
-						   BT_ATT_CHAN_OPT_NONE, BT_UUID_GATT_CCC,
-						   data_out + 1, svc_end));
+	bt_mesh_test_gatt_discover(conn, svc_uuid, data_in_uuid, data_out_uuid, false, &data_in,
+				   &ccc);
 
 	ASSERT_OK(bt_gatt_write_without_response(conn, data_in, pdu, sizeof(pdu), false));
 
