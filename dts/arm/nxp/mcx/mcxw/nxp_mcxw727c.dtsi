@@ -35,6 +35,41 @@
 
 #include "nxp_mcxw7x_common.dtsi"
 
+/ {
+	cpus {
+		power-states {
+			powerdown: powerdown {
+				compatible = "zephyr,power-state";
+				power-state-name = "suspend-to-ram";
+				substate-id = <0>;
+				min-residency-us = <1000000>;
+				/* Provisional budget; no published hardware maximum. */
+				exit-latency-us = <3000>;
+				status = "disabled";
+			};
+		};
+	};
+
+	main_domain: main-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+		onoff-power-states = <&powerdown>;
+	};
+
+	reserved-memory {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		/* RM 15.2: ROM bootloader and APIs reserve the first 32 KiB. */
+		s2ram_reserved: memory@30000000 {
+			reg = <0x30000000 DT_SIZE_K(32)>,
+			      <0x20000000 DT_SIZE_K(32)>;
+			reg-names = "secure", "nonsecure";
+		};
+	};
+};
+
 /* TSTMR is removed from MCXW727C due to SIRC clock source instability. */
 /delete-node/ &tstmr0;
 
@@ -124,10 +159,12 @@
 
 &portb {
 	reg = <0x43000 0xf0>;
+	power-domains = <&main_domain>;
 };
 
 &portc {
 	reg = <0x44000 0xf0>;
+	power-domains = <&main_domain>;
 };
 
 &portd {
@@ -136,6 +173,10 @@
 
 &rtc {
 	reg = <0x4002c000 0x60>;
+};
+
+&lpuart1 {
+	power-domains = <&main_domain>;
 };
 
 &wdog0 {
