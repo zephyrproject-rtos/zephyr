@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -8,6 +8,7 @@
 #include <zephyr/drivers/crc.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/reset.h>
+#include <zephyr/sys/bit_rev.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(nxp_crc, CONFIG_CRC_LOG_LEVEL);
@@ -104,6 +105,11 @@ static int crc_nxp_prepare_config(const struct device *dev, const struct crc_ctx
 		break;
 	default:
 		return -ENOTSUP;
+	}
+
+	/* Convert seeds in result bit order to the MSB-first hardware register. */
+	if (cfg->reflectOut) {
+		cfg->seed = *use32 ? sys_bit_rev32(cfg->seed) : sys_bit_rev16(cfg->seed);
 	}
 
 	return 0;
