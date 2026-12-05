@@ -80,3 +80,11 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&aon_lpcmp0 {
+	pinctrl-0 = <&pinmux_aon_lpcmp0>;
+	pinctrl-names = "default";
+	positive-mux-input = "IN3";
+	negative-mux-input = "DAC";
+	status = "okay";
+};
