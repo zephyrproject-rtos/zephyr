@@ -1230,6 +1230,43 @@ ZTEST(prf, test_cbprintf_package_rw_string_indexes)
 	zassert_equal(addr, test_str1);
 }
 
+/* Test that only the part of a string covered by its precision is packaged. */
+ZTEST(prf, test_cbprintf_package_str_precision)
+{
+	if (!ENABLED_USE_PACKAGED) {
+		TC_PRINT("disabled\n");
+		return;
+	}
+
+	/* Longer than the package buffer, so it only fits if the copy is cut. */
+	static char str[512];
+	char fmt[] = "/%.4s/%.*s/";	/* not const */
+	int rc;
+
+	memset(str, 'a', sizeof(str) - 1);
+	str[sizeof(str) - 1] = '\0';
+
+	/* A negative precision argument means no precision. */
+	TEST_PRF(&rc, "/%.4s/%.*s/%.*s/%.*s/%.s/", str, 3, str, 0, str, -1, "test", str);
+	PRF_CHECK("/aaaa/aaa//test//", rc);
+
+	/* The size computed without a buffer fits the package exactly. */
+	rc = cbprintf_package(NULL, PKG_ALIGN_OFFSET, PACKAGE_FLAGS, fmt, str, 3, str);
+	zassert_true(rc > 0 && rc < (int)sizeof(str), "rc %d", rc);
+
+	size_t len = rc;
+	uint8_t __aligned(CBPRINTF_PACKAGE_ALIGNMENT) out_buf[len + PKG_ALIGN_OFFSET];
+
+	rc = cbprintf_package(&out_buf[PKG_ALIGN_OFFSET], len, PACKAGE_FLAGS, fmt, str, 3, str);
+	zassert_equal(rc, len);
+
+	reset_out();
+	rc = cbpprintf(out, &outbuf, &out_buf[PKG_ALIGN_OFFSET]);
+	outbuf_null_terminate(&outbuf);
+	zassert_true(rc >= 0, "rc %d", rc);
+	zassert_str_equal(outbuf.buf, "/aaaa/aaa/");
+}
+
 static int fsc_package_cb(int c, void *ctx)
 {
 	char **p = ctx;
