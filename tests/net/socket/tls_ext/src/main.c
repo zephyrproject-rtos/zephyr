@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdio.h>
+
 #include <zephyr/logging/log.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_ip.h>
@@ -13,6 +15,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
+#include <mbedtls/ssl.h>
 #include <mbedtls/x509.h>
 #include <mbedtls/x509_crt.h>
 
@@ -795,6 +798,91 @@ ZTEST(net_socket_tls_api_extension, test_client_hello_with_sni)
 {
 	test_client_hello_common(true);
 }
+
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE)
+int ztls_get_cached_session(int fd, struct mbedtls_ssl_session *session);
+
+/* Connect under the given hostname with session caching on. Peer
+ * verification is off, so that any hostname is accepted. A TLS 1.2 client
+ * caches its session as soon as the handshake is done.
+ */
+static int session_cache_connect(const char *hostname)
+{
+	const int verify = ZSOCK_TLS_PEER_VERIFY_NONE;
+	const int cache = ZSOCK_TLS_SESSION_CACHE_ENABLED;
+	struct net_sockaddr_in sa;
+	int client_fd;
+	int r;
+
+	client_fd = test_configure_client(&sa, false, hostname);
+
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &verify,
+			     sizeof(verify));
+	zassert_not_equal(r, -1, "failed to set TLS_PEER_VERIFY (%d)", errno);
+
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SESSION_CACHE, &cache,
+			     sizeof(cache));
+	zassert_not_equal(r, -1, "failed to set TLS_SESSION_CACHE (%d)", errno);
+
+	r = zsock_connect(client_fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(r, -1, "failed to connect as %s (%d)", hostname, errno);
+
+	return client_fd;
+}
+
+static bool session_cached(int client_fd, const char *hostname)
+{
+	mbedtls_ssl_session session;
+	int r;
+
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
+			     strlen(hostname) + 1);
+	zassert_not_equal(r, -1, "failed to set TLS_HOSTNAME (%d)", errno);
+
+	mbedtls_ssl_session_init(&session);
+	r = ztls_get_cached_session(client_fd, &session);
+	mbedtls_ssl_session_free(&session);
+
+	return r == 0;
+}
+
+ZTEST(net_socket_tls_api_extension, test_tls_session_cache_evicts_oldest)
+{
+	k_tid_t server_thread_id = NULL;
+	char hostname[16];
+	int client_fd = -1;
+	int server_fd = -1;
+
+	/* Connect once more than the cache has slots, each time under a new
+	 * hostname. The last session finds the cache full, so it must
+	 * replace the oldest entry, "evict-0", and keep all the newer ones.
+	 */
+	for (int i = 0; i <= CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT; i++) {
+		if (client_fd != -1) {
+			test_shutdown(client_fd, server_fd, server_thread_id);
+		}
+
+		/* The cache orders entries by k_uptime_get(); keep them apart. */
+		k_msleep(10);
+
+		snprintf(hostname, sizeof(hostname), "evict-%d", i);
+		server_fd = test_configure_server(&server_thread_id, ZSOCK_TLS_PEER_VERIFY_NONE,
+						  false, false);
+		client_fd = session_cache_connect(hostname);
+	}
+
+	zexpect_false(session_cached(client_fd, "evict-0"),
+		      "the oldest session was kept in a full cache");
+
+	for (int i = 1; i <= CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT; i++) {
+		snprintf(hostname, sizeof(hostname), "evict-%d", i);
+		zexpect_true(session_cached(client_fd, hostname),
+			     "the session for %s was evicted", hostname);
+	}
+
+	test_shutdown(client_fd, server_fd, server_thread_id);
+}
+#endif /* CONFIG_NET_SOCKETS_TEST_SESSION_CACHE */
 
 static void *setup(void)
 {
