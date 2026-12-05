@@ -10,3 +10,28 @@ config VEML7700
 	select I2C
 	help
 	  Enable Vishay VEML7700 ambient light sensor driver.
+
+config SENSOR_VEML7700_AUTO_RANGE
+	bool "Automatic gain and integration time selection"
+	default y
+	depends on VEML7700
+	help
+	  Automatically select the ALS gain and integration time on every
+	  light measurement, following the flow chart in the Vishay
+	  "Designing the VEML7700 Into an Application" application note.
+
+	  Each measurement starts from the gain and integration time chosen
+	  by the previous measurement (initially gain 1/8 and 100 ms) and
+	  steps the sensitivity up while the result is 100 counts or less,
+	  or down while it is above 10000 counts (or above 100 lx at gain 1
+	  or 2, where the sensor is non-linear).
+
+	  The gain and integration time attributes can still be read to
+	  obtain the chosen settings, and written to set the starting point
+	  for the next measurement. Combinations that are not one of the
+	  auto-ranging steps restart from gain 1/8 and 100 ms. Interrupt
+	  thresholds are expressed in sensor counts and are not adjusted
+	  when the range changes.
+
+	  Only applies to sensors with power saving mode disabled
+	  (psm-mode = 0), as each step requires a new measurement.
