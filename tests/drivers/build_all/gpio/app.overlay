@@ -770,6 +770,19 @@
 				crcen-gpios = <&test_gpio 0 0>;
 				status = "okay";
 			};
+
+			test_spi_drv8912: drv8912@e {
+				compatible = "ti,drv8912-gpio";
+				reg = <0x0e>;
+				spi-max-frequency = <0>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <12>;
+				nsleep-gpios = <&test_gpio 0 0>;
+				nfault-gpios = <&test_gpio 0 0>;
+				overvoltage-protection-millivolt = <33000>;
+				status = "okay";
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
