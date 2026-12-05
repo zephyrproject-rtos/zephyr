@@ -24,7 +24,6 @@ static void adxl372_fifo_flush_rtio(const struct device *dev)
 {
 	struct adxl372_data *data = dev->data;
 	uint8_t pow_reg = data->pwr_reg;
-	const struct adxl372_dev_config *cfg = dev->config;
 	uint8_t fifo_config;
 
 	pow_reg &= ~ADXL372_POWER_CTL_MODE_MSK;
@@ -56,7 +55,7 @@ static void adxl372_fifo_flush_rtio(const struct device *dev)
 	pow_reg = data->pwr_reg;
 
 	pow_reg &= ~ADXL372_POWER_CTL_MODE_MSK;
-	pow_reg |= ADXL372_POWER_CTL_MODE(cfg->op_mode);
+	pow_reg |= ADXL372_POWER_CTL_MODE(data->op_mode);
 
 	sqe = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
@@ -126,7 +125,7 @@ void adxl372_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iode
 		adxl372_configure_fifo(dev, current_fifo_mode, data->fifo_config.fifo_format,
 					data->fifo_config.fifo_samples);
 
-		rc = adxl372_set_op_mode(dev, cfg_372->op_mode);
+		rc = adxl372_set_op_mode(dev, data->op_mode);
 		if (rc < 0) {
 			return;
 		}
