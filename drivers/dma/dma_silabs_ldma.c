@@ -787,12 +787,19 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 	struct dma_silabs_channel *chan_conf;
 	sl_hal_ldma_descriptor_t *desc;
 	int ret, offset;
+	uint32_t error;
 
 	offset = 0;
 
 	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
+
+#if defined(LDMA_IF_ERROR)
+	error = LDMA_IF_ERROR;
+#else
+	error = BIT(_LDMA_IF_ERROR0_SHIFT + channel);
+#endif
 
 	chan_conf = &data->dma_chan_table[channel];
 	desc = chan_conf->desc;
@@ -834,6 +841,14 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 	if (block_config->block_size / config->source_data_size >
 	    SL_HAL_LDMA_DESCRIPTOR_MAX_XFER_SIZE) {
 		return -EINVAL;
+	}
+
+	/* The block must not overwrite the descriptor before the LDMA loads it. A load that
+	 * fails sets the error flag instead. LDMA_CHSTATUS can read 0 until the load.
+	 */
+	while (atomic_get(&chan_conf->busy) != 0 &&
+	       !dma_silabs_desc_loaded(cfg->ldma, channel, desc) &&
+	       (sl_hal_ldma_get_pending_interrupts(cfg->ldma) & error) == 0U) {
 	}
 
 	dma_silabs_block_to_descriptor(config, block_config, desc, &offset,
