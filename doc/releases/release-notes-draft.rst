@@ -257,7 +257,9 @@ Libraries / Subsystems
     a message that is not in a list of recognized ones, so that the message can be rejected
     as :rfc:`7252` requires.
   * Applications can listen for :c:macro:`NET_EVENT_IF_ATTACHMENT_CHANGED` to
-    detect a change of network attachment while a link remains usable.
+    detect a change of network attachment while a link remains usable. The
+    ESP32 Wi-Fi driver reports this event after a successful roam to a different
+    access point while the interface stays operational.
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
@@ -481,7 +483,9 @@ Libraries / Subsystems
       :c:func:`wifi_mgmt_sta_roamed` to report a completed station roam. Applications
       can listen for :c:macro:`NET_EVENT_WIFI_STA_ROAMED` to obtain the new BSSID. The
       caller states whether the link stayed up during the roam, and only then is
-      :c:macro:`NET_EVENT_IF_ATTACHMENT_CHANGED` requested as well.
+      :c:macro:`NET_EVENT_IF_ATTACHMENT_CHANGED` requested as well. ESP32 reports completed
+      roams to a different BSSID on the same SSID, including roams that take the interface
+      down and back up.
 
     * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
       with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
