@@ -167,6 +167,7 @@ int net_config_init_sshd(struct net_if *iface,
 				return -EINVAL;
 			}
 
+			bind_addr.ss_family = NET_AF_INET;
 			memcpy(&net_sin(net_sad(&bind_addr))->sin_addr, src,
 			       sizeof(struct net_in_addr));
 			net_addr_ntop(NET_AF_INET, src, ip_addr_str, sizeof(ip_addr_str));
@@ -177,6 +178,7 @@ int net_config_init_sshd(struct net_if *iface,
 				return -EINVAL;
 			}
 
+			bind_addr.ss_family = NET_AF_INET6;
 			memcpy(&net_sin6(net_sad(&bind_addr))->sin6_addr, src,
 			       sizeof(struct net_in6_addr));
 			net_addr_ntop(NET_AF_INET6, src, ip_addr_str, sizeof(ip_addr_str));
