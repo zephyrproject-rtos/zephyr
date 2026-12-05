@@ -338,20 +338,6 @@ static int sdmmc_read_switch(struct sd_card *card)
 	} else {
 		card->switch_caps.hs_max_dtr = HS_UNSUPPORTED;
 	}
-	/* Determine UHS speed support, if any */
-	if (status[13] & UHS_SDR104_BUS_SPEED) {
-		card->switch_caps.uhs_max_dtr = UHS_SDR104_MAX_DTR;
-	} else if (status[13] & UHS_DDR50_BUS_SPEED) {
-		card->switch_caps.uhs_max_dtr = UHS_DDR50_MAX_DTR;
-	} else if (status[13] & UHS_SDR50_BUS_SPEED) {
-		card->switch_caps.uhs_max_dtr = UHS_SDR50_MAX_DTR;
-	} else if (status[13] & UHS_SDR25_BUS_SPEED) {
-		card->switch_caps.uhs_max_dtr = UHS_SDR25_MAX_DTR;
-	} else if (status[13] & UHS_SDR12_BUS_SPEED) {
-		card->switch_caps.uhs_max_dtr = UHS_SDR12_MAX_DTR;
-	} else {
-		card->switch_caps.uhs_max_dtr = UHS_UNSUPPORTED;
-	}
 	card->switch_caps.bus_speed = status[13];
 	if (card->sd_version >= SD_SPEC_VER3_0) {
 		card->switch_caps.sd_drv_type = status[9];
@@ -462,34 +448,39 @@ static int sdmmc_set_bus_speed(struct sd_card *card)
 	enum sdhc_timing_mode timing;
 	uint32_t card_clock;
 
-	/* Set card clock and host timing. Since the card's maximum clock
-	 * was calculated within sdmmc_read_switch(), we can safely use the
-	 * minimum between that clock and the host's highest clock supported.
+	/*
+	 * Set card clock and host timing, capping the selected mode's maximum
+	 * rate by the host's highest supported clock.
 	 */
 	if (IS_ENABLED(CONFIG_SD_UHS_PROTOCOL) && (card->flags & SD_1800MV_FLAG) &&
 	    sdmmc_host_uhs(&card->host_props) && !(card->host_props.is_spi)) {
 		/* UHS mode */
-		card_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
 		switch (card->card_speed) {
 		case SD_TIMING_SDR104:
 			timing = SDHC_TIMING_SDR104;
+			card_clock = UHS_SDR104_MAX_DTR;
 			break;
 		case SD_TIMING_DDR50:
 			timing = SDHC_TIMING_DDR50;
+			card_clock = UHS_DDR50_MAX_DTR;
 			break;
 		case SD_TIMING_SDR50:
 			timing = SDHC_TIMING_SDR50;
+			card_clock = UHS_SDR50_MAX_DTR;
 			break;
 		case SD_TIMING_SDR25:
 			timing = SDHC_TIMING_SDR25;
+			card_clock = UHS_SDR25_MAX_DTR;
 			break;
 		case SD_TIMING_SDR12:
 			timing = SDHC_TIMING_SDR12;
+			card_clock = UHS_SDR12_MAX_DTR;
 			break;
 		default:
 			/* No need to change bus speed */
 			return 0;
 		}
+		card_clock = MIN(card->host_props.f_max, card_clock);
 	} else {
 		/* High speed/default mode */
 		card_clock = MIN(card->host_props.f_max, card->switch_caps.hs_max_dtr);
