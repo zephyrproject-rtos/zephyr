@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+#
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig PMBUS
+	bool "Power Management Bus (PMBus) drivers [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  Enable PMBus (Power Management Bus) controller drivers.
+
+if PMBUS
+
+config PMBUS_INIT_PRIORITY
+	int "Controller init priority"
+	default KERNEL_INIT_PRIORITY_DEVICE
+	help
+	  PMBus controller driver initialization priority.
+
+config PMBUS_GENERIC
+	bool "Generic PMBus controller on an SMBus controller"
+	default y
+	depends on DT_HAS_ZEPHYR_PMBUS_ENABLED
+	depends on SMBUS
+	help
+	  Enable the generic PMBus controller running the PMBus commands on an
+	  SMBus controller.
+
+module = PMBUS
+module-str = pmbus
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # PMBUS
