@@ -2084,7 +2084,7 @@ enum bt_security_err {
 	/** Pairing is not supported */
 	BT_SECURITY_ERR_PAIR_NOT_SUPPORTED,
 
-	/** Pairing is not allowed. */
+	/** Pairing is not allowed, or not at this time, for example because the peer is busy. */
 	BT_SECURITY_ERR_PAIR_NOT_ALLOWED,
 
 	/** Invalid parameters. */

@@ -620,7 +620,7 @@ static const struct bt_l2cap_chan_ops sec_chan_ops = {
 };
 
 /* The next PDU must be a Security Request, which the peer answers with Pairing Failed */
-static void pairing_refuse(void)
+static void pairing_refuse(uint8_t reason)
 {
 	struct net_buf *buf;
 
@@ -631,7 +631,7 @@ static void pairing_refuse(void)
 	buf = bt_buf_get_rx(BT_BUF_ACL_IN, K_FOREVER);
 	(void)net_buf_add(buf, sizeof(struct bt_hci_acl_hdr) + sizeof(struct bt_l2cap_hdr));
 	(void)net_buf_add_u8(buf, BT_SMP_CMD_PAIRING_FAIL);
-	(void)net_buf_add_u8(buf, BT_SMP_ERR_PAIRING_NOTSUPP);
+	(void)net_buf_add_u8(buf, reason);
 	recv_pdu(buf, BT_L2CAP_CID_SMP);
 }
 
@@ -647,7 +647,7 @@ static ZTEST(host_l2cap_le_tx, test_security_fail)
 	sec.le.required_sec_level = BT_SECURITY_L2;
 	zassert_ok(bt_l2cap_chan_connect(conn, &sec.le.chan, PSM));
 
-	pairing_refuse();
+	pairing_refuse(BT_SMP_ERR_PAIRING_NOTSUPP);
 
 	zassert_true(sec.released);
 	zassert_false(sec.used_after_release);
@@ -683,12 +683,39 @@ static ZTEST(host_l2cap_le_tx, test_security_fail_ecred)
 	}
 	recv_sig(buf);
 
-	pairing_refuse();
+	pairing_refuse(BT_SMP_ERR_PAIRING_NOTSUPP);
 
 	ARRAY_FOR_EACH(secs, i) {
 		zassert_true(secs[i].released, "Channel %zu", i);
 		zassert_false(secs[i].used_after_release, "Channel %zu", i);
 	}
+
+	tx_none();
+}
+
+static enum bt_security_err security_err;
+
+static void security_changed(struct bt_conn *c, bt_security_t level, enum bt_security_err err)
+{
+	ARGS_UNUSED(c, level);
+
+	security_err = err;
+}
+
+/* A peer that is busy does not allow pairing for now */
+static ZTEST(host_l2cap_le_tx, test_security_busy)
+{
+	static struct bt_conn_cb cb = {
+		.security_changed = security_changed,
+	};
+
+	zassert_ok(bt_conn_cb_register(&cb));
+	zassert_ok(bt_conn_set_security(conn, BT_SECURITY_L2));
+
+	pairing_refuse(BT_SMP_ERR_BUSY);
+
+	zexpect_equal(security_err, BT_SECURITY_ERR_PAIR_NOT_ALLOWED);
+	zassert_ok(bt_conn_cb_unregister(&cb));
 
 	tx_none();
 }
