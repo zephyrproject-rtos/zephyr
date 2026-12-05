@@ -6,14 +6,17 @@ project(benchmark)
 
 set(app_sources src/benchmark.c)
 
-if(CONFIG_BM_LISTENERS)
+if(CONFIG_SAMPLE_BM_LISTENERS)
   list(APPEND app_sources src/lis.c)
 
-elseif(CONFIG_BM_SUBSCRIBERS)
+elseif(CONFIG_SAMPLE_BM_SUBSCRIBERS)
   list(APPEND app_sources src/sub.c)
 
-elseif(CONFIG_BM_MSG_SUBSCRIBERS)
+elseif(CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS)
   list(APPEND app_sources src/msg_sub.c)
+
+elseif(CONFIG_SAMPLE_BM_ASYNC_LISTENERS)
+  list(APPEND app_sources src/async_lis.c)
 
 endif()
 
