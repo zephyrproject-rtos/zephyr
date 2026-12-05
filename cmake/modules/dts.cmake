@@ -6,8 +6,6 @@ include(extensions)
 include(python)
 include(boards)
 include(pre_dt)
-find_package(HostTools)
-find_package(Dtc 1.4.6)
 
 # This module makes information from the devicetree available to
 # various build stages, as well as to other arbitrary Python scripts:
@@ -453,7 +451,13 @@ function(dts_build_info_output)
   build_info(devicetree bindings-dirs PATH ${CACHED_DTS_ROOT_BINDINGS})
 endfunction()
 
+macro(dts_tools)
+  find_package(HostTools)
+  find_package(Dtc 1.4.6)
+endmacro()
+
 macro(dts_init)
+  dts_tools()
   dts_configuration_files()
   dts_edt_pickle()
   dts_gen_defines()
