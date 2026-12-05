@@ -264,7 +264,7 @@ static K_KERNEL_STACK_DEFINE(mdns_work_q_stack, CONFIG_MDNS_WORKQ_STACK_SIZE);
 static void do_init_listener(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(init_listener_timer, do_init_listener);
 static int failed_probes;
-static int probe_count;
+static atomic_t probe_count;
 static int announce_count;
 static bool do_announce;
 static bool init_listener_done;
@@ -1218,6 +1218,17 @@ static void probe_cb(enum dns_resolve_status status,
 
 	NET_DBG("status %d", status);
 
+	/* The query is still active while its last callback runs, so closing the
+	 * context below cancels it and gets us here once more.
+	 */
+	if (ud->ctx->probe_ctx.state == DNS_RESOLVE_CONTEXT_DEACTIVATING) {
+		return;
+	}
+
+	if (status != DNS_EAI_ALLDONE && status != DNS_EAI_CANCELED) {
+		return;
+	}
+
 	if (status == DNS_EAI_ALLDONE) {
 		/* We got a reply, so we can stop probing as there was reply
 		 * to our query.
@@ -1227,24 +1238,24 @@ static void probe_cb(enum dns_resolve_status status,
 
 		NET_WARN("mDNS probe received data, will not use \"%s\" name.",
 			 ud->query);
+	}
 
-		dns_resolve_close(&ud->ctx->probe_ctx);
+	dns_resolve_close(&ud->ctx->probe_ctx);
 
-	} else if (status == DNS_EAI_CANCELED) {
-		if (--probe_count <= 0) {
-			int ret;
+	/* The last probe to end starts the responder, unless it found a conflict.
+	 * A conflict found by another probe is checked by the handler.
+	 */
+	if (atomic_dec(&probe_count) <= 1 && status == DNS_EAI_CANCELED) {
+		int ret;
 
-			dns_resolve_close(&ud->ctx->probe_ctx);
-
-			/* Schedule a handler that will initialize the listener
-			 * and start announcing the services.
-			 */
-			ret = k_work_reschedule_for_queue(&mdns_work_q,
-							  &init_listener_timer,
-							  K_NO_WAIT);
-			if (ret < 0) {
-				NET_DBG("Cannot schedule %s init work (%d)", "mDNS", ret);
-			}
+		/* Schedule a handler that will initialize the listener
+		 * and start announcing the services.
+		 */
+		ret = k_work_reschedule_for_queue(&mdns_work_q,
+						  &init_listener_timer,
+						  K_NO_WAIT);
+		if (ret < 0) {
+			NET_DBG("Cannot schedule %s init work (%d)", "mDNS", ret);
 		}
 	}
 }
@@ -1320,7 +1331,7 @@ static int send_probe(struct mdns_responder_context *ctx)
 		goto fail;
 	}
 
-	probe_count++;
+	atomic_inc(&probe_count);
 
 	return 0;
 
