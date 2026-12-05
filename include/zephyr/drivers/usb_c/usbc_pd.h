@@ -375,7 +375,8 @@ union pd_ext_header {
  */
 
 /**
- * @brief Maximum number of 32-bit data objects sent in a single request
+ * @brief Maximum number of 32-bit data objects in a Data Message, such as the
+ *	  PDOs of a capabilities message or the objects of a Vendor Defined Message
  */
 #define PDO_MAX_DATA_OBJECTS 7
 
@@ -862,6 +863,87 @@ union pd_rdo {
 		uint32_t reserved3 : 1;
 	} augmented;
 	/** Raw RDO value */
+	uint32_t raw_value;
+};
+
+/**
+ * @brief The Standard ID of the USB PD specification, the PD SID
+ *	  See USB PD Revision 3.3, Table 6.33 Structured VDM Header
+ */
+#define PD_SID 0xFF00
+
+/**
+ * @brief Command Type of a Structured VDM
+ *	  See USB PD Revision 3.3, Table 6.33 Structured VDM Header
+ */
+enum pd_svdm_cmd_type {
+	/** Request from the Initiator */
+	PD_SVDM_CMD_TYPE_REQ  = 0,
+	/** Acknowledge from the Responder */
+	PD_SVDM_CMD_TYPE_ACK  = 1,
+	/** Negative Acknowledge from the Responder */
+	PD_SVDM_CMD_TYPE_NAK  = 2,
+	/** The Responder is busy, and the request may be retried */
+	PD_SVDM_CMD_TYPE_BUSY = 3,
+};
+
+/**
+ * @brief Command of a Structured VDM
+ *	  See USB PD Revision 3.3, Table 6.33 Structured VDM Header. Commands 0
+ *	  and 7 to 15 are invalid.
+ */
+enum pd_svdm_cmd {
+	/** Discover Identity */
+	PD_SVDM_CMD_DISCOVER_IDENTITY = 1,
+	/** Discover SVIDs */
+	PD_SVDM_CMD_DISCOVER_SVIDS    = 2,
+	/** Discover Modes */
+	PD_SVDM_CMD_DISCOVER_MODES    = 3,
+	/** Enter Mode */
+	PD_SVDM_CMD_ENTER_MODE        = 4,
+	/** Exit Mode */
+	PD_SVDM_CMD_EXIT_MODE         = 5,
+	/** Attention */
+	PD_SVDM_CMD_ATTENTION         = 6,
+	/** The first of the SVID Specific Commands, 16 to 31 */
+	PD_SVDM_CMD_SVID_SPECIFIC     = 16,
+};
+
+/**
+ * @brief The VDM Header, the first object of a Vendor Defined Message
+ *	  See USB PD Revision 3.3, Table 6.32 Unstructured VDM Header and
+ *	  Table 6.33 Structured VDM Header
+ */
+union pd_vdm_header {
+	/** Structured VDM Header, when the VDM Type is 1 */
+	struct {
+		/** Command, see @ref pd_svdm_cmd */
+		uint32_t command : 5;
+		/** Reserved */
+		uint32_t reserved0 : 1;
+		/** Command Type, see @ref pd_svdm_cmd_type */
+		uint32_t command_type : 2;
+		/** Object Position, for Enter Mode, Exit Mode and Attention */
+		uint32_t object_position : 3;
+		/** Structured VDM Version (Minor): 0 for 2.0, 1 for 2.1 */
+		uint32_t version_minor : 2;
+		/** Structured VDM Version (Major): 0 for 1.0, 1 for 2.x */
+		uint32_t version_major : 2;
+		/** VDM Type: 1 */
+		uint32_t vdm_type : 1;
+		/** Standard or Vendor ID */
+		uint32_t svid : 16;
+	} svdm;
+	/** Unstructured VDM Header, when the VDM Type is 0 */
+	struct {
+		/** Defined by the vendor */
+		uint32_t vendor_use : 15;
+		/** VDM Type: 0 */
+		uint32_t vdm_type : 1;
+		/** Vendor ID */
+		uint32_t vid : 16;
+	} uvdm;
+	/** Raw VDM Header value */
 	uint32_t raw_value;
 };
 

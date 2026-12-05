@@ -327,6 +327,74 @@ typedef int (*policy_cb_get_src_rp_t)(const struct device *dev, enum tc_rp_value
  * @return 0 on success
  */
 typedef int (*policy_cb_src_en_t)(const struct device *dev, bool en);
+
+/**
+ * @brief Callback asking the DPM to answer a Structured VDM request
+ *
+ * This is the responder half of every Structured VDM command: the Policy
+ * Engine gets the response from the DPM and sends it. It handles what is common
+ * to all of them, so the DPM only decides the Command Type of the response and
+ * any VDOs:
+ *
+ * - Only requests (REQ) from the port partner (SOP) reach the callback, and
+ *   at PD 2.0 only on a UFP, which alone responds to them then.
+ * - For the commands the specification defines, the request must have the
+ *   right number of objects, and the right SVID or Object Position, and Enter
+ *   Mode and Exit Mode must come to a UFP. Otherwise, and for invalid
+ *   commands, the Policy Engine replies NAK without the callback.
+ * - The Policy Engine builds the response's Structured VDM Header. It takes the
+ *   SVID, Command and, where the command uses it, the Object Position from the
+ *   request, and answers at Structured VDM Version 2.0, or 1.0 if the request
+ *   is 1.0.
+ *
+ * An Attention request is delivered too, if valid, but has no response: the
+ * return value is ignored and nothing is sent. At PD 2.0 it only comes to a
+ * DFP.
+ *
+ * Runs on the USB-C stack thread, so it must answer without blocking. The
+ * response is due within tVDMReceiverResponse, which leaves no room to defer.
+ *
+ * @param dev Runtime device structure
+ * @param hdr Structured VDM Header of the request
+ * @param vdo VDOs that follow the header
+ * @param vdo_count Number of VDOs in @p vdo, 0 to 6
+ * @param rsp_vdo Where to put the VDOs of an ACK; room for 6
+ * @param rsp_vdo_count Set to the number of VDOs in @p rsp_vdo; 0 on entry
+ *
+ * @return PD_SVDM_CMD_TYPE_ACK, PD_SVDM_CMD_TYPE_NAK or PD_SVDM_CMD_TYPE_BUSY.
+ *	   VDOs are sent only with an ACK, and never with the response to Enter
+ *	   Mode or Exit Mode. Any other value is sent as NAK, and so are BUSY to
+ *	   Exit Mode and an ACK with too few VDOs: fewer than 3 to Discover
+ *	   Identity, or none to Discover SVIDs or Discover Modes.
+ */
+typedef enum pd_svdm_cmd_type (*policy_cb_svdm_request_t)(const struct device *dev,
+							   const union pd_vdm_header hdr,
+							   const uint32_t *vdo,
+							   const uint32_t vdo_count,
+							   uint32_t *rsp_vdo,
+							   uint32_t *rsp_vdo_count);
+
+/**
+ * @brief Callback delivering a received Unstructured VDM to the DPM
+ *
+ * The content of an Unstructured VDM, after its VID, is defined by the vendor,
+ * so the DPM decides any response in full, VDM Header included. Only VDMs from
+ * the port partner (SOP) are delivered, and only to a UFP, since only a UFP
+ * responds to them.
+ *
+ * Runs on the USB-C stack thread, so it must answer without blocking.
+ *
+ * @param dev Runtime device structure
+ * @param vdo The Unstructured VDM Header followed by any VDOs
+ * @param count Number of objects in @p vdo, 1 to 7
+ * @param rsp Where to put the response, VDM Header first; room for 7 objects
+ *
+ * @return the number of objects in @p rsp to send, 0 to send nothing, or a
+ *	   negative value to reply Not_Supported, which a PD 2.0 port ignores
+ *	   instead
+ */
+typedef int (*policy_cb_uvdm_received_t)(const struct device *dev, const uint32_t *vdo,
+					 const uint32_t count, uint32_t *rsp);
 /** @}*/
 
 /**
@@ -481,6 +549,28 @@ void usbc_set_policy_cb_get_src_rp(const struct device *dev, const policy_cb_get
  * @param cb callback
  */
 void usbc_set_policy_cb_src_en(const struct device *dev, const policy_cb_src_en_t cb);
+
+/**
+ * @brief Set the callback that answers Structured VDM requests
+ *
+ * Without one, the Policy Engine replies Not_Supported to every Structured
+ * VDM, or ignores it at PD 2.0.
+ *
+ * @param dev Runtime device structure
+ * @param cb callback
+ */
+void usbc_set_policy_cb_svdm_request(const struct device *dev, const policy_cb_svdm_request_t cb);
+
+/**
+ * @brief Set the callback that delivers received Unstructured VDMs
+ *
+ * Without one, the Policy Engine replies Not_Supported to every Unstructured
+ * VDM, or ignores it at PD 2.0.
+ *
+ * @param dev Runtime device structure
+ * @param cb callback
+ */
+void usbc_set_policy_cb_uvdm_received(const struct device *dev, const policy_cb_uvdm_received_t cb);
 
 /**
  * @brief Set the callback used to get the Source Capabilities
