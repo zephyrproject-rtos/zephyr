@@ -3,7 +3,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-description: Infineon CAT1 SPI
+description: |
+  Deprecated binding for the Infineon SCB in SPI mode, selected by
+  overriding 'compatible' on the SCB node itself.
+
+  Enable the SCB's "infineon,scb-spi" child node instead. This compatible
+  is kept only so that existing out-of-tree boards keep building, and will be
+  removed in a future release.
 
 compatible: "infineon,spi"
 

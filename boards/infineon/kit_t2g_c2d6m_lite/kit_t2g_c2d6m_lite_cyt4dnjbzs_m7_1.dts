@@ -47,8 +47,7 @@
  * SCB1 is assigned to M7_1 so its console does not clash with a UART
  * used by another core; change it to any free SCB if needed.
  */
-uart1: &scb1 {
-	compatible = "infineon,uart";
+uart1: &scb1_uart {
 	current-speed = <115200>;
 	clocks = <&peri0_group1_8bit_2>;
 

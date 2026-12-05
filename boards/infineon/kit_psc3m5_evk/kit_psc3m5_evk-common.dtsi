@@ -130,8 +130,7 @@
 	status = "okay";
 };
 
-uart3: &scb3 {
-	compatible = "infineon,uart";
+uart3: &scb3_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group4_8bit_0>;
@@ -153,8 +152,7 @@ uart3: &scb3 {
  * Note: the I2C driver sets SCB0's divider from the bus speed, so no other
  * peripheral may share it.
  */
-i2c0: &scb0 {
-	compatible = "infineon,i2c";
+i2c0: &scb0_i2c {
 	#address-cells = <1>;
 	#size-cells = <0>;
 
@@ -175,7 +173,7 @@ i2c0: &scb0 {
 mikrobus_i2c: &i2c0 {};
 
 /* Shared with arduino_spi and enabled by the shield; max 20 MHz (CLK_HF2 / 4) */
-mikrobus_spi: &scb2 {
+mikrobus_spi: &scb2_spi {
 	cs-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_LOW>;
 };
 
