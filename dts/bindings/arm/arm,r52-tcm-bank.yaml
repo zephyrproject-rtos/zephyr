@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+include: zephyr,memory-common.yaml
+
+properties:
+  reg:
+    required: true
+    description: CPU-local base address and implemented size of the entire TCM bank.
+
+  arm,imp-regionr-config:
+    type: phandle
+    description: |
+      Reference to an arm,r52-tcm-config node supplying the exception-level enable bits.
+      The reset code uses the bank's reg address for the IMP_*REGIONR base address.
+      If this property is absent, the bank's existing mapping is preserved.
