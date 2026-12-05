@@ -57,15 +57,6 @@ import math
 import os
 import struct
 import sys
-
-import elftools
-from elftools.elf.elffile import ELFFile
-from elftools.elf.sections import SymbolTableSection
-from packaging import version
-
-if version.parse(elftools.__version__) < version.parse('0.24'):
-    sys.exit("pyelftools is out of date, need version 0.24 or later")
-
 from collections import OrderedDict
 
 # Keys in this dictionary are structs which should be recognized as kernel
@@ -539,6 +530,216 @@ def decode_uleb128(data, idx):
     raise ValueError("ULEB128 decode: sequence ended without terminating byte")
 
 
+# --- lean .debug_info walker ---
+#
+# Fully decoding every DIE with pyelftools dominates the run time of this
+# script, yet find_kobjects() only acts on a few percent of them. The walker
+# below steps over the attributes of all other DIEs using only the abbrev
+# declaration and the form sizes, and hands the DIEs it needs to pyelftools.
+
+# Skip operations for forms whose size is not a fixed byte count. Fixed sizes
+# are stored as the byte count itself (>= 0). SKIP_LEB128 covers both ULEB128
+# and SLEB128, which share the continuation bit encoding.
+SKIP_LEB128 = -1
+SKIP_STRING = -2
+SKIP_BLOCK = -3
+SKIP_BLOCK1 = -4
+SKIP_BLOCK2 = -5
+SKIP_BLOCK4 = -6
+
+# Placeholders resolved per compilation unit
+_FORM_ADDRESS_SIZE = "address_size"
+_FORM_OFFSET_SIZE = "offset_size"
+_FORM_REF_ADDR_SIZE = "ref_addr_size"
+
+FORM_SKIP = {
+    "DW_FORM_addr": _FORM_ADDRESS_SIZE,
+    "DW_FORM_addrx1": 1,
+    "DW_FORM_addrx2": 2,
+    "DW_FORM_addrx3": 3,
+    "DW_FORM_addrx4": 4,
+    "DW_FORM_data1": 1,
+    "DW_FORM_data2": 2,
+    "DW_FORM_data4": 4,
+    "DW_FORM_data8": 8,
+    "DW_FORM_data16": 16,
+    "DW_FORM_flag": 1,
+    "DW_FORM_flag_present": 0,
+    "DW_FORM_implicit_const": 0,
+    "DW_FORM_ref1": 1,
+    "DW_FORM_ref2": 2,
+    "DW_FORM_ref4": 4,
+    "DW_FORM_ref8": 8,
+    "DW_FORM_ref_sig8": 8,
+    "DW_FORM_ref_sup4": 4,
+    "DW_FORM_ref_sup8": 8,
+    "DW_FORM_strx1": 1,
+    "DW_FORM_strx2": 2,
+    "DW_FORM_strx3": 3,
+    "DW_FORM_strx4": 4,
+    "DW_FORM_strp": _FORM_OFFSET_SIZE,
+    "DW_FORM_line_strp": _FORM_OFFSET_SIZE,
+    "DW_FORM_strp_sup": _FORM_OFFSET_SIZE,
+    "DW_FORM_sec_offset": _FORM_OFFSET_SIZE,
+    "DW_FORM_GNU_ref_alt": _FORM_OFFSET_SIZE,
+    "DW_FORM_GNU_strp_alt": _FORM_OFFSET_SIZE,
+    "DW_FORM_ref_addr": _FORM_REF_ADDR_SIZE,
+    "DW_FORM_udata": SKIP_LEB128,
+    "DW_FORM_sdata": SKIP_LEB128,
+    "DW_FORM_ref_udata": SKIP_LEB128,
+    "DW_FORM_strx": SKIP_LEB128,
+    "DW_FORM_addrx": SKIP_LEB128,
+    "DW_FORM_loclistx": SKIP_LEB128,
+    "DW_FORM_rnglistx": SKIP_LEB128,
+    "DW_FORM_GNU_addr_index": SKIP_LEB128,
+    "DW_FORM_GNU_str_index": SKIP_LEB128,
+    "DW_FORM_string": SKIP_STRING,
+    "DW_FORM_exprloc": SKIP_BLOCK,
+    "DW_FORM_block": SKIP_BLOCK,
+    "DW_FORM_block1": SKIP_BLOCK1,
+    "DW_FORM_block2": SKIP_BLOCK2,
+    "DW_FORM_block4": SKIP_BLOCK4,
+}
+
+# Tags whose DIEs find_kobjects() analyzes in step 1
+TYPE_TAGS = (
+    "DW_TAG_structure_type",
+    "DW_TAG_const_type",
+    "DW_TAG_array_type",
+    "DW_TAG_typedef",
+)
+
+
+def form_skip_ops(forms, address_size, offset_size, version):
+    """Return the skip operations for a list of attribute forms
+
+    Consecutive fixed sizes are merged. Returns None if a form is unknown or
+    its size cannot be told from the abbrev declaration (DW_FORM_indirect).
+    """
+    sizes = {
+        _FORM_ADDRESS_SIZE: address_size,
+        _FORM_OFFSET_SIZE: offset_size,
+        _FORM_REF_ADDR_SIZE: address_size if version == 2 else offset_size,
+    }
+    ops = []
+    for form in forms:
+        op = FORM_SKIP.get(form)
+        if op is None:
+            return None
+        op = sizes.get(op, op)
+        if op >= 0 and len(ops) > 0 and ops[-1] >= 0:
+            ops[-1] += op
+        else:
+            ops.append(op)
+
+    return ops
+
+
+def skip_attrs(data, pos, ops, byteorder):
+    """Return the offset in data past the attributes described by ops"""
+    for op in ops:
+        if op >= 0:
+            pos += op
+        elif op == SKIP_LEB128:
+            while data[pos] & 0x80:
+                pos += 1
+            pos += 1
+        elif op == SKIP_STRING:
+            pos = data.index(0, pos) + 1
+        elif op == SKIP_BLOCK:
+            length, pos = decode_uleb128(data, pos)
+            pos += length
+        elif op == SKIP_BLOCK1:
+            pos += 1 + data[pos]
+        elif op == SKIP_BLOCK2:
+            pos += 2 + int.from_bytes(data[pos : pos + 2], byteorder)
+        else:
+            pos += 4 + int.from_bytes(data[pos : pos + 4], byteorder)
+
+    return pos
+
+
+def abbrev_is_candidate(tag, attr_specs, verbose):
+    """Tell whether find_kobjects() may act on a DIE with this abbrev"""
+    if tag in TYPE_TAGS:
+        return True
+
+    if tag != "DW_TAG_variable":
+        return False
+
+    # Step 3 of find_kobjects() records extern declarations and resolves
+    # variables with an exprloc or block1 location. Every other variable
+    # only produces a debug message. The actual form of a DW_FORM_indirect
+    # location is only known from the DIE itself.
+    if verbose:
+        return True
+
+    for name, form in attr_specs:
+        if name == "DW_AT_declaration":
+            return True
+        if name == "DW_AT_location" and form in (
+            "DW_FORM_exprloc",
+            "DW_FORM_block1",
+            "DW_FORM_indirect",
+        ):
+            return True
+
+    return False
+
+
+def iter_candidate_dies(dwarfinfo, little_endian, verbose):
+    """Yield the DIEs find_kobjects() may act on, in .debug_info order"""
+    if dwarfinfo.supplementary_dwarfinfo is not None:
+        # Only set when the caller loads supplementary DWARF, which
+        # open_elf() does not (no stream loader); keep the full walk then
+        for cu in dwarfinfo.iter_CUs():
+            yield from cu.iter_DIEs()
+        return
+
+    # pyelftools keeps DWARF sections in a BytesIO
+    data = dwarfinfo.debug_info_sec.stream.getvalue()
+    byteorder = "little" if little_endian else "big"
+
+    for cu in dwarfinfo.iter_CUs():
+        abbrevs = cu.get_abbrev_table()
+        address_size = cu["address_size"]
+        offset_size = 8 if cu.dwarf_format() == 64 else 4
+        version = cu["version"]
+        plans = {}
+
+        pos = cu.cu_die_offset
+        end = cu.cu_offset + cu.size
+        while pos < end:
+            code, attr_pos = decode_uleb128(data, pos)
+            if code == 0:
+                # Null entry
+                pos = attr_pos
+                continue
+
+            plan = plans.get(code)
+            if plan is None:
+                decl = abbrevs.get_abbrev(code)
+                attr_specs = list(decl.iter_attr_specs())
+                candidate = abbrev_is_candidate(decl["tag"], attr_specs, verbose)
+                ops = form_skip_ops(
+                    [form for _, form in attr_specs], address_size, offset_size, version
+                )
+                plan = (candidate, ops)
+                plans[code] = plan
+
+            candidate, ops = plan
+            if candidate or ops is None:
+                die = cu.get_DIE_from_refaddr(pos)
+                if candidate:
+                    yield die
+                pos += die.size
+            else:
+                pos = skip_attrs(data, attr_pos, ops, byteorder)
+
+        if pos != end:
+            error(f"DWARF walk of CU at {hex(cu.cu_offset)} ended at {hex(pos)}, not {hex(end)}")
+
+
 def unpack_pointer(elf, data, offset):
     endian_code = "<" if elf.little_endian else ">"
     if elf.elfclass == 32:
@@ -594,21 +795,20 @@ def find_kobjects(elf, syms):
     variables = []
 
     # Step 1: collect all type information.
-    for CU in di.iter_CUs():
-        for die in CU.iter_DIEs():
-            # Unions are disregarded, kernel objects should never be union
-            # members since the memory is not dedicated to that object and
-            # could be something else
-            if die.tag == "DW_TAG_structure_type":
-                analyze_die_struct(die)
-            elif die.tag == "DW_TAG_const_type":
-                analyze_die_const(die)
-            elif die.tag == "DW_TAG_array_type":
-                analyze_die_array(die)
-            elif die.tag == "DW_TAG_typedef":
-                analyze_typedef(die)
-            elif die.tag == "DW_TAG_variable":
-                variables.append(die)
+    for die in iter_candidate_dies(di, elf.little_endian, args.verbose):
+        # Unions are disregarded, kernel objects should never be union
+        # members since the memory is not dedicated to that object and
+        # could be something else
+        if die.tag == "DW_TAG_structure_type":
+            analyze_die_struct(die)
+        elif die.tag == "DW_TAG_const_type":
+            analyze_die_const(die)
+        elif die.tag == "DW_TAG_array_type":
+            analyze_die_array(die)
+        elif die.tag == "DW_TAG_typedef":
+            analyze_typedef(die)
+        elif die.tag == "DW_TAG_variable":
+            variables.append(die)
 
     # Step 2: filter type_env to only contain kernel objects, or structs
     # and arrays of kernel objects
@@ -763,7 +963,22 @@ def find_kobjects(elf, syms):
     return OrderedDict(sorted(ret.items()))
 
 
+def open_elf(path):
+    # pyelftools is imported here rather than at module level: the modes that
+    # do not read an ELF file then skip its import time.
+    import elftools
+    from elftools.elf.elffile import ELFFile
+    from packaging import version
+
+    if version.parse(elftools.__version__) < version.parse('0.33'):
+        sys.exit("pyelftools is out of date, need version 0.33 or later")
+
+    return ELFFile(open(path, "rb"))  # noqa: SIM115
+
+
 def get_symbols(elf):
+    from elftools.elf.sections import SymbolTableSection
+
     for section in elf.iter_sections():
         if isinstance(section, SymbolTableSection):
             return {sym.name: sym.entry.st_value for sym in section.iter_symbols()}
@@ -1091,7 +1306,7 @@ def main():
 
     if args.gperf_output:
         assert args.kernel, "--kernel ELF required for --gperf-output"
-        elf = ELFFile(open(args.kernel, "rb"))  # noqa: SIM115
+        elf = open_elf(args.kernel)
         syms = get_symbols(elf)
         max_threads = syms["CONFIG_MAX_THREAD_BYTES"] * 8
         objs = find_kobjects(elf, syms)
