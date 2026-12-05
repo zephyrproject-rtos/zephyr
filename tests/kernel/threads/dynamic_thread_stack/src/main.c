@@ -545,6 +545,83 @@ ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_priv_outside_obj)
 #endif
 }
 
+/**
+ * @brief Verify that dynamically allocated user stacks are aligned for their
+ *        size.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * The alignment of a user stack object can depend on its size, as with MPU
+ * or PMP regions that must be power-of-two aligned. A stack from
+ * k_thread_stack_alloc() larger than CONFIG_DYNAMIC_THREAD_STACK_SIZE needs
+ * the alignment of its own size, otherwise the stack region of a user thread
+ * that runs on it is misplaced. Several stacks are allocated at once, so that
+ * they don't all get an aligned address by chance. A size that the test
+ * heap can't hold, as when CONFIG_DYNAMIC_THREAD_STACK_SIZE is large, is not
+ * checked. Skipped when heap allocation is not the preferred allocator.
+ *
+ * Test steps:
+ * - Allocate as many user stacks of two, and then of three times
+ *   CONFIG_DYNAMIC_THREAD_STACK_SIZE, as the heap holds, up to four.
+ * - Check the alignment of each stack, and run a user thread on it.
+ *
+ * Expected result:
+ * - Every stack is aligned to Z_THREAD_STACK_OBJ_ALIGN() of its size, and
+ *   every thread runs. Stacks of at least one of the sizes are allocated.
+ *
+ * @see k_thread_stack_alloc()
+ */
+ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_user_obj_align)
+{
+#ifdef CONFIG_USERSPACE
+	static struct k_thread th;
+	const size_t sizes[] = {
+		2 * CONFIG_DYNAMIC_THREAD_STACK_SIZE,
+		3 * CONFIG_DYNAMIC_THREAD_STACK_SIZE,
+	};
+	k_thread_stack_t *stack[4];
+	size_t checked = 0;
+
+	if (!IS_ENABLED(CONFIG_DYNAMIC_THREAD_PREFER_ALLOC) ||
+	    !IS_ENABLED(CONFIG_DYNAMIC_THREAD_ALLOC)) {
+		ztest_test_skip();
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
+		size_t n;
+
+		for (n = 0; n < ARRAY_SIZE(stack); n++) {
+			k_tid_t tid;
+
+			stack[n] = k_thread_stack_alloc(sizes[i], K_USER);
+			if (stack[n] == NULL) {
+				break;
+			}
+
+			zassert_true(IS_ALIGNED(stack[n], Z_THREAD_STACK_OBJ_ALIGN(sizes[i])),
+				     "size %zu: stack object %p is not aligned to %zu", sizes[i],
+				     stack[n], (size_t)Z_THREAD_STACK_OBJ_ALIGN(sizes[i]));
+
+			tflag[0] = false;
+			tid = k_thread_create(&th, stack[n], sizes[i], func, &tflag[0], NULL, NULL,
+					      0, K_USER, K_NO_WAIT);
+			zassert_ok(k_thread_join(tid, K_MSEC(TIMEOUT_MS)));
+			zassert_true(tflag[0]);
+		}
+		checked += n;
+
+		while (n > 0U) {
+			n--;
+			zassert_ok(k_thread_stack_free(stack[n]));
+		}
+	}
+	zassert_true(checked > 0U, "couldn't allocate any stack");
+#else
+	ztest_test_skip();
+#endif
+}
+
 static void *dynamic_thread_stack_setup(void)
 {
 	k_thread_heap_assign(k_current_get(), &stack_heap);
