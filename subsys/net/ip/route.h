@@ -97,6 +97,12 @@ struct net_route_entry *net_route_table_add(struct net_route_table *table,
 int net_route_table_del(struct net_route_table *table,
 			struct net_route_entry *route);
 
+int net_route_table_del_exact(struct net_route_table *table,
+			      struct net_if *iface,
+			      const struct net_addr *addr,
+			      uint8_t prefix_len,
+			      const struct net_addr *nexthop);
+
 int net_route_table_del_by_nexthop(struct net_route_table *table,
 				   struct net_if *iface,
 				   const struct net_addr *nexthop);
