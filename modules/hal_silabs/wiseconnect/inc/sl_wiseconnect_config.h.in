@@ -1,0 +1,45 @@
+/*
+ * Copyright (c) 2026 Silicon Laboratories Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * This file is generated from sl_wiseconnect_config.h.in by
+ * modules/hal_silabs/wiseconnect/CMakeLists.txt. Do not edit the generated copy.
+ *
+ * This public configuration is pre-included into the build because shared
+ * WiseConnect headers are also compiled by Zephyr drivers and applications.
+ *
+ * Keep these values in sync with
+ * components/device/silabs/si91x/mcu/core/chip/component/siwg917*.slcc
+ */
+
+#ifndef SL_WISECONNECT_CONFIG_H
+#define SL_WISECONNECT_CONFIG_H
+
+/* Device and feature settings referenced by shared headers. */
+#define SL_SI91X_SI917_RAM_MEM_CONFIG @WC_RAM_MEM_CONFIG@
+#define SLI_SI91X_MCU_COMMON_FLASH_MODE 1
+#define SLI_SI91X_MCU_CONFIG_RADIO_BOARD_VER2 1
+#define SLI_SI91X_MCU_CONFIG_RADIO_BOARD_BASE_VER 1
+#define SLI_SI91X_MCU_INTERFACE 1
+#define SLI_SI91X_ENABLE_OS 1
+#define SLI_SI917 1
+#define SLI_SI917B0 1
+#define SLI_POWER_MANAGER_USE_CRITICAL_IRQ_FOR_PS_API 1
+
+/* Referenced by shared WiseConnect headers. */
+#cmakedefine SLI_SI91X_ENABLE_BLE 1
+#cmakedefine ULPSS_CLOCK_ROMDRIVER_PRESENT 1
+#cmakedefine CLOCK_ROMDRIVER_PRESENT 1
+#cmakedefine UDMA_ROMDRIVER_PRESENT 1
+#cmakedefine GPDMA_ROMDRIVER_PRESENT 1
+#cmakedefine RNG_ROMDRIVER_PRESENT 1
+#cmakedefine QSPI_ROMDRIVER_PRESENT 1
+#cmakedefine PSRAM_HALF_SLEEP_SUPPORTED 1
+#cmakedefine SLI_SI91X_ENABLE_TWT_FEATURE 1
+#cmakedefine SLI_SI91X_ENABLE_IPV6 1
+#cmakedefine SLI_SI91X_OFFLOAD_NETWORK_STACK 1
+#cmakedefine SL_WIFI_COMPONENT_INCLUDED 1
+#cmakedefine SL_CATALOG_SLEEPTIMER_PRESENT 1
+#cmakedefine SL_SI91X_TICKLESS_MODE 1
+
+#endif /* SL_WISECONNECT_CONFIG_H */
