@@ -10,4 +10,5 @@ supported:
   - gpio
   - uart
   - watchdog
+  - wifi
 vendor: infineon
