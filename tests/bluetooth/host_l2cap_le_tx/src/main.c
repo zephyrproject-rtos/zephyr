@@ -1062,3 +1062,59 @@ static ZTEST(host_l2cap_le_tx, test_le_connect_secure_fail)
 
 	le_connect_unused(&secure_chan);
 }
+
+static int reconfigure(void *arg)
+{
+	struct bt_l2cap_chan *chans[] = { arg, NULL };
+
+	return bt_l2cap_ecred_chan_reconfigure(chans, LE_MIN_MTU);
+}
+
+/* A reconfiguration that gets its buffer after the connection is lost is not
+ * requested
+ */
+static ZTEST(host_l2cap_le_tx, test_reconfigure_lost)
+{
+	static struct bt_l2cap_le_chan reconf_chan;
+
+	/* Not a CID of the other tests */
+	chan_connect(&reconf_chan, &chan_ops, PEER_CID + 9U);
+
+	zexpect_equal(call_lost(reconfigure, &reconf_chan.chan, true), -ENOTCONN);
+}
+
+/* A disconnecting channel is not reconfigured, so the response to its
+ * Disconnection Request still finds it
+ */
+static ZTEST(host_l2cap_le_tx, test_reconfigure_disconnecting)
+{
+	static struct bt_l2cap_le_chan disc_chan;
+	/* Not a CID of the other tests */
+	const uint16_t peer_cid = PEER_CID + 16U;
+
+	chan_connect(&disc_chan, &chan_ops, peer_cid);
+	zassert_ok(bt_l2cap_chan_disconnect(&disc_chan.chan));
+
+	zexpect_equal(reconfigure(&disc_chan.chan), -ENOTCONN);
+
+	zassert_equal(disconn_accept(), peer_cid);
+	zassert_equal(disc_chan.state, BT_L2CAP_DISCONNECTED);
+
+	tx_none();
+}
+
+/* A connection that is being disconnected does not send the request */
+static ZTEST(host_l2cap_le_tx, test_reconfigure_conn_disconnecting)
+{
+	static struct bt_l2cap_le_chan reconf_chan;
+
+	/* Not a CID of the other tests */
+	chan_connect(&reconf_chan, &chan_ops, PEER_CID + 17U);
+	zassert_ok(bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN));
+
+	zexpect_equal(reconfigure(&reconf_chan.chan), -ENOTCONN);
+
+	conn_lost();
+	bt_conn_drop(&conn);
+	conn_up();
+}
