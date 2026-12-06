@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Oleksii Mamontov <mamontov1@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  STM32 USART in LIN mode.
+
+  The node replaces the UART node of the same USART instance. The USART
+  must support LIN mode and the receiver timeout.
+
+  Example:
+
+    lin0: &usart1 {
+      compatible = "st,stm32-lin";
+      pinctrl-0 = <&usart1_tx_pb6 &usart1_rx_pb7>;
+      pinctrl-names = "default";
+      bitrate = <19200>;
+      status = "okay";
+    };
+
+compatible: "st,stm32-lin"
+
+include: [lin-controller.yaml, pinctrl-device.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  commander-gpios:
+    type: phandle-array
+    description: |
+      GPIO switching the commander pull-up resistor (1 kOhm) on the LIN bus.
+      Driven active in LIN_MODE_COMMANDER and inactive in LIN_MODE_RESPONDER.
