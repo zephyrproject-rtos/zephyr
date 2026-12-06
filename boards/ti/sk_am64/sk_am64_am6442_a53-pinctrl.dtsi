@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/ti-k3-pinctrl.h>
+
+&main_pinctrl {
+	status = "okay";
+
+	main_uart0_rx_default: main_uart0_rx_default {
+		pinmux = <K3_PINMUX(0x0230, PIN_INPUT, MUX_MODE_0)>; /* (D15) UART0_RXD */
+	};
+
+	main_uart0_tx_default: main_uart0_tx_default {
+		pinmux = <K3_PINMUX(0x0234, PIN_OUTPUT, MUX_MODE_0)>; /* (C16) UART0_TXD */
+	};
+};
