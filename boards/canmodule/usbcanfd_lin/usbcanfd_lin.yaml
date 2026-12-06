@@ -1,0 +1,15 @@
+identifier: usbcanfd_lin
+name: USBCANFD LIN
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 32
+flash: 128
+supported:
+  - can
+  - gpio
+  - usb_device
+  - usbd
+vendor: canmodule
