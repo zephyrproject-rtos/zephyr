@@ -30,6 +30,7 @@ config LIN_AUTO_SYNCHRONIZATION
 
 # zephyr-keep-sorted-start
 source "drivers/lin/renesas/ra/Kconfig.renesas_ra"
+source "drivers/lin/st/Kconfig.stm32"
 # zephyr-keep-sorted-stop
 
 source "drivers/lin/transceiver/Kconfig"
