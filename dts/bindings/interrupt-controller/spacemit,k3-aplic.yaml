@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  SpacemiT K3 Advanced Platform-Level Interrupt Controller.
+  The Zephyr backend supports supervisor-mode MSI delivery.
+
+  The flags cell uses the APLIC source-mode encodings used by
+  Zephyr's RISC-V AIA interface.
+  Valid nonzero modes are 1 (detached), 4 (rising edge), 5 (falling
+  edge), 6 (high level), and 7 (low level). A flags value of 0 leaves
+  the source mode unchanged when connecting an interrupt through
+  IRQ_CONNECT.
+
+compatible: "spacemit,k3-aplic"
+
+include: [base.yaml, interrupt-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+    description: |
+      Local supervisor external interrupt used as the parent of Zephyr's
+      second-level interrupt numbers. MSI delivery is through msi-parent.
+
+  msi-parent:
+    type: phandle
+    required: true
+    description: IMSIC controller receiving MSIs from this interrupt domain.
+
+  riscv,num-sources:
+    type: int
+    required: true
+    description: Number of implemented wired interrupt sources.
+
+interrupt-cells:
+  - irq
+  - flags
