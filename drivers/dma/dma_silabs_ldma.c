@@ -300,6 +300,16 @@ err:
 	return ret;
 }
 
+static void dma_silabs_start_channel(LDMA_TypeDef *ldma, uint32_t channel,
+				     struct dma_silabs_channel *chan,
+				     sl_hal_ldma_descriptor_t *desc)
+{
+	sl_hal_ldma_init_transfer(ldma, channel, &chan->xfer_config, desc);
+	sl_hal_ldma_clear_interrupts(ldma, BIT(channel));
+	sl_hal_ldma_enable_interrupts(ldma, BIT(channel) | LDMA_IEN_ERROR);
+	sl_hal_ldma_start_transfer(ldma, channel);
+}
+
 static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
 {
 	const struct dma_silabs_config *config = dev->config;
@@ -477,10 +487,7 @@ static int dma_silabs_start(const struct device *dev, uint32_t channel)
 
 	atomic_inc(&chan->busy);
 
-	sl_hal_ldma_init_transfer(config->ldma, channel, &chan->xfer_config, chan->desc);
-	sl_hal_ldma_clear_interrupts(config->ldma, BIT(channel));
-	sl_hal_ldma_enable_interrupts(config->ldma, BIT(channel) | LDMA_IEN_ERROR);
-	sl_hal_ldma_start_transfer(config->ldma, channel);
+	dma_silabs_start_channel(config->ldma, channel, chan, chan->desc);
 
 	return 0;
 }
@@ -638,10 +645,7 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 
 	} else {
 		irq_unlock(key);
-		sl_hal_ldma_init_transfer(cfg->ldma, channel, &chan_conf->xfer_config, desc);
-		sl_hal_ldma_clear_interrupts(cfg->ldma, BIT(channel));
-		sl_hal_ldma_enable_interrupts(cfg->ldma, BIT(channel) | LDMA_IEN_ERROR);
-		sl_hal_ldma_start_transfer(cfg->ldma, channel);
+		dma_silabs_start_channel(cfg->ldma, channel, chan_conf, desc);
 	}
 
 	return 0;
