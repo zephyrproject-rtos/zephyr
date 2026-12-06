@@ -2098,5 +2098,56 @@ ZTEST_USER(test_utils_fn, test_net_addr_ntop_short_buffer)
 	zassert_is_null(net_addr_ntop(NET_AF_INET, &addr4, str4, sizeof(str4)));
 }
 
+ZTEST(test_utils_fn, test_net_sockaddr_copy)
+{
+	static const struct net_sockaddr_storage zero;
+	/* Objects of the size of their family, so that a read past one of them
+	 * is a read out of bounds.
+	 */
+	struct net_sockaddr_in addr4 = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(3478),
+		.sin_addr = { { { 192, 0, 2, 1 } } },
+	};
+	struct net_sockaddr_in6 addr6 = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(3478),
+		.sin6_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+				   0, 0, 0, 0, 0, 0, 0, 0x1 } } },
+		.sin6_scope_id = 2,
+	};
+	struct net_sockaddr_storage unspec = { .ss_family = NET_AF_UNSPEC };
+	struct net_sockaddr_storage dst;
+
+	/* A family the build has no support for is refused. */
+	memset(&dst, 0xff, sizeof(dst));
+	if (IS_ENABLED(CONFIG_NET_IPV4)) {
+		zassert_ok(net_sockaddr_copy(&dst, (const struct net_sockaddr *)&addr4));
+		zassert_mem_equal(&dst, &addr4, sizeof(addr4));
+		zassert_mem_equal((const uint8_t *)&dst + sizeof(addr4), &zero,
+				  sizeof(dst) - sizeof(addr4), "the rest is not zero");
+	} else {
+		zassert_equal(net_sockaddr_copy(&dst, (const struct net_sockaddr *)&addr4),
+			      -EAFNOSUPPORT);
+		zassert_mem_equal(&dst, &zero, sizeof(dst));
+	}
+
+	memset(&dst, 0xff, sizeof(dst));
+	if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		zassert_ok(net_sockaddr_copy(&dst, (const struct net_sockaddr *)&addr6));
+		zassert_mem_equal(&dst, &addr6, sizeof(addr6));
+		zassert_mem_equal((const uint8_t *)&dst + sizeof(addr6), &zero,
+				  sizeof(dst) - sizeof(addr6), "the rest is not zero");
+	} else {
+		zassert_equal(net_sockaddr_copy(&dst, (const struct net_sockaddr *)&addr6),
+			      -EAFNOSUPPORT);
+		zassert_mem_equal(&dst, &zero, sizeof(dst));
+	}
+
+	memset(&dst, 0xff, sizeof(dst));
+	zassert_equal(net_sockaddr_copy(&dst, net_sad(&unspec)), -EAFNOSUPPORT);
+	zassert_mem_equal(&dst, &zero, sizeof(dst));
+}
+
 ZTEST_SUITE(test_utils_fn, NULL, NULL, NULL, NULL, NULL);
 ZTEST_INSTANTIATE_TEST_SUITE_P(all, test_utils_fn, test_net_addr, net_addr_cases);
