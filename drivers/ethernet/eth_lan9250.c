@@ -40,32 +40,9 @@ static int lan9250_write_sys_reg(const struct device *dev, uint16_t address, uin
 	return spi_write_dt(&config->spi, &tx);
 }
 
-/* Read data using the SPI Read instruction (up to 30 MHz) or, if enabled,
- * the Fast Read instruction (up to 80 MHz), which needs one dummy byte.
+/* Read using the SPI Read instruction (up to 30 MHz) or, if enabled, the Fast
+ * Read instruction (up to 80 MHz), which needs one dummy byte.
  */
-static int lan9250_read(const struct device *dev, uint16_t address, uint8_t *data, size_t len)
-{
-	const struct lan9250_config *config = dev->config;
-	const bool fast = IS_ENABLED(CONFIG_ETH_LAN9250_SPI_FAST_READ);
-	/* Instruction, address and optional dummy byte */
-	uint8_t hdr[4] = {fast ? LAN9250_SPI_INSTR_FAST_READ : LAN9250_SPI_INSTR_READ};
-	size_t hdr_len = fast ? 4 : 3;
-	const struct spi_buf tx_buf = {.buf = hdr, .len = hdr_len};
-	struct spi_buf rx_buf[2];
-	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
-	const struct spi_buf_set rx = {.buffers = rx_buf, .count = 2};
-
-	sys_put_be16(address, &hdr[1]);
-
-	rx_buf[0].buf = NULL;
-	rx_buf[0].len = hdr_len;
-	rx_buf[1].buf = data;
-	rx_buf[1].len = len;
-
-	return spi_transceive_dt(&config->spi, &tx, &rx);
-}
-
-/* Read a register with the same instruction as lan9250_read() */
 static int lan9250_read_sys_reg(const struct device *dev, uint16_t address, uint32_t *value)
 {
 	const struct lan9250_config *config = dev->config;
@@ -564,11 +541,6 @@ static int lan9250_configure(const struct device *dev)
 	return lan9250_write_sys_reg(dev, LAN9250_TX_CFG, LAN9250_TX_CFG_TX_ON);
 }
 
-static int lan9250_read_buf(const struct device *dev, uint8_t *data_buffer, uint16_t buf_len)
-{
-	return lan9250_read(dev, LAN9250_RX_DATA_FIFO, data_buffer, buf_len);
-}
-
 /* Discard the current frame from the RX data FIFO. Its status has already
  * been read from the RX status FIFO.
  */
@@ -602,7 +574,12 @@ static int lan9250_rx_discard(const struct device *dev, uint16_t pkt_len)
 
 static int lan9250_rx_frame(const struct device *dev)
 {
+	const struct lan9250_config *config = dev->config;
 	struct lan9250_runtime *ctx = dev->data;
+	const bool fast = IS_ENABLED(CONFIG_ETH_LAN9250_SPI_FAST_READ);
+	size_t hdr_len = fast ? 4 : 3;
+	struct spi_buf rx_buf = {.buf = ctx->buf};
+	const struct spi_buf_set bufs = {.buffers = &rx_buf, .count = 1};
 	struct net_pkt *pkt;
 	uint16_t pkt_len;
 	uint32_t tmp;
@@ -622,16 +599,16 @@ static int lan9250_rx_frame(const struct device *dev)
 		return lan9250_rx_discard(dev, pkt_len);
 	}
 
-	/* Read dummy  data */
-	ret = lan9250_read_sys_reg(dev, LAN9250_RX_DATA_FIFO, &tmp);
-	if (ret < 0) {
-		return ret;
-	}
-
-	/* Read the frame including CRC and padding in one DWORD-aligned
-	 * transfer, so that the RX data FIFO is at the next frame afterwards.
+	/* Read the RX data offset and the frame including CRC and padding in one
+	 * DWORD-aligned transfer, so that the RX data FIFO is at the next frame
+	 * afterwards. TX and RX use the same buffer, so that the SPI driver does
+	 * it in one go: the SPI header is sent from its start, the bytes the
+	 * target sends overwrite it, and MOSI is ignored after the header.
 	 */
-	ret = lan9250_read_buf(dev, ctx->buf, LAN9250_ALIGN(pkt_len));
+	ctx->buf[0] = fast ? LAN9250_SPI_INSTR_FAST_READ : LAN9250_SPI_INSTR_READ;
+	sys_put_be16(LAN9250_RX_DATA_FIFO, &ctx->buf[1]);
+	rx_buf.len = hdr_len + LAN9250_RX_DATA_OFFSET + LAN9250_ALIGN(pkt_len);
+	ret = spi_transceive_dt(&config->spi, &bufs, &bufs);
 	if (ret < 0) {
 		return ret;
 	}
@@ -645,7 +622,7 @@ static int lan9250_rx_frame(const struct device *dev)
 		return 0;
 	}
 
-	if (net_pkt_write(pkt, ctx->buf, pkt_len) < 0) {
+	if (net_pkt_write(pkt, &ctx->buf[hdr_len + LAN9250_RX_DATA_OFFSET], pkt_len) < 0) {
 		LOG_ERR("%s: Could not copy rx frame", dev->name);
 		eth_stats_update_errors_rx(ctx->iface);
 		net_pkt_unref(pkt);
