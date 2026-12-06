@@ -298,18 +298,25 @@ SECTION_FUNC(TEXT, _isr_wrapper)
 	str r0, [r2, #___cpu_t_nested_OFFSET]
 
 	/*
-	 * If not nested: switch to the IRQ stack and save current sp on it.
-	 * Stay in SYS mode so that a nested IRQ does not clobber lr_irq.
+	 * If not nested: switch to the IRQ stack. Stay in SYS mode so that a
+	 * nested IRQ does not clobber lr_irq.
+	 *
+	 * The interrupted context may have left sp only word aligned, so
+	 * align it at a double-word boundary and save the original sp
+	 * together with the padding. z_arm_cortex_ar_irq_done() restores it.
 	 */
+	mov r1, sp
 	cmp r0, #1
 	bhi 1f
-	mov r0, sp
 	cps #MODE_IRQ
-	mov r1, sp
+	mov r2, sp
 	cps #MODE_SYS
-	mov sp, r1
-	push {r0}
+	mov sp, r2
 1:
+	and r2, sp, #4
+	sub sp, sp, r2
+	push {r1, r2}
+
 #ifdef CONFIG_TRACING_ISR
 	bl sys_trace_isr_enter
 #endif /* CONFIG_TRACING_ISR */
@@ -426,21 +433,32 @@ z_arm_cortex_ar_irq_done:
 	ldr r0, [r2, #___cpu_t_nested_OFFSET]
 	sub r0, r0, #1
 	str r0, [r2, #___cpu_t_nested_OFFSET]
+
+	/* Return to the sp of the interrupted context */
+	pop {r1, r3}
+	mov sp, r1
+
+	/*
+	 * Realign sp for the calls below. The padding is kept on this stack
+	 * and removed in __EXIT_INT, after any context switch has resumed
+	 * this context. The current thread pointer is only used when not
+	 * nested, but is pushed in both cases so that __EXIT_INT finds the
+	 * padding at the same place.
+	 */
+	and r3, sp, #4
+	sub sp, sp, r3
+	ldr r1, [r2, #___cpu_t_current_OFFSET]
+	push {r1, r3}
+
 	/* Do not context switch if exiting a nested interrupt */
 	cmp r0, #0
 	/* Also reached from `z_arm_svc` for irq_offload, in MODE_SYS */
 	bhi __EXIT_INT
 
-	/* retrieve pointer to the current thread */
-	pop {r0}
-	mov sp, r0
-
-	ldr r1, [r2, #___cpu_t_current_OFFSET]
-	push {r1}
 	mov r0, #0
 	bl z_get_next_switch_handle
 
-	pop {r1}
+	ldr r1, [sp]
 	cmp r0, #0
 	beq __EXIT_INT
 
@@ -457,6 +475,8 @@ __EXIT_INT:
 	bl z_check_stack_sentinel
 #endif /* CONFIG_STACK_SENTINEL */
 
+	pop {r1, r3}
+	add sp, sp, r3
 	b z_arm_cortex_ar_exit_exc
 
 #endif
