@@ -1745,7 +1745,8 @@ static int cmd_qos(const struct shell *sh, size_t argc, char *argv[])
 		const char *arg = argv[argn];
 		unsigned long val;
 
-		if (++argn == argc) {
+		argn++;
+		if (argn == argc) {
 			shell_help(sh);
 
 			return SHELL_CMD_HELP_PRINTED;
@@ -2123,13 +2124,14 @@ static int cmd_release(const struct shell *sh, size_t argc, char *argv[])
 static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_t argc,
 				      char *argv[], struct bt_audio_codec_cfg *codec_cfg)
 {
-	for (; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 		unsigned long val;
 		int err = 0;
 
 		if (strcmp(arg, "freq") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2158,7 +2160,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "dur") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2187,7 +2190,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "chan_alloc") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2217,7 +2221,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "frame_len") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2246,7 +2251,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "frame_blks") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2279,6 +2285,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 			argn--;
 			break;
 		}
+
+		argn++;
 	}
 
 	return argn;
@@ -2287,13 +2295,14 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_t argc,
 				      char *argv[], struct bt_audio_codec_cfg *codec_cfg)
 {
-	for (; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 		unsigned long val;
 		int err = 0;
 
 		if (strcmp(arg, "pref_ctx") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2323,7 +2332,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "stream_ctx") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2353,7 +2363,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "program_info") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2369,7 +2380,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "lang") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2393,7 +2405,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			uint8_t ccid_list[CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE];
 			size_t ccid_list_len;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2417,7 +2430,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "parental_rating") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2448,7 +2462,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "program_info_uri") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2465,7 +2480,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "audio_active_state") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2508,7 +2524,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			uint8_t extended[CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE];
 			size_t extended_len;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2535,7 +2552,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			uint8_t vendor[CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE];
 			size_t vendor_len;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2562,6 +2580,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			argn--;
 			break;
 		}
+
+		argn++;
 	}
 
 	return argn;
@@ -2577,7 +2597,8 @@ static ssize_t parse_test_qos_args(const struct shell *sh, size_t argn, size_t a
 		int err = 0;
 
 		if (strcmp(arg, "nse") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2599,7 +2620,8 @@ static ssize_t parse_test_qos_args(const struct shell *sh, size_t argn, size_t a
 
 			qos->num_subevents = (uint8_t)val;
 		} else if (strcmp(arg, "bn") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2624,7 +2646,8 @@ static ssize_t parse_test_qos_args(const struct shell *sh, size_t argn, size_t a
 			const uint16_t min_pdu =
 				unicast ? BT_ISO_CONNECTED_PDU_MIN : BT_ISO_BROADCAST_PDU_MIN;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2712,7 +2735,8 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 				if (strcmp(arg, "config") == 0) {
 					ssize_t ret;
 
-					if (++argn == argc) {
+					argn++;
+					if (argn == argc) {
 						shell_help(sh);
 
 						err = SHELL_CMD_HELP_PRINTED;
@@ -2730,7 +2754,8 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 				} else if (strcmp(arg, "meta") == 0) {
 					ssize_t ret;
 
-					if (++argn == argc) {
+					argn++;
+					if (argn == argc) {
 						shell_help(sh);
 
 						err = SHELL_CMD_HELP_PRINTED;
@@ -2751,7 +2776,8 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 				else if (strcmp(arg, "qos") == 0) {
 					ssize_t ret;
 
-					if (++argn == argc) {
+					argn++;
+					if (argn == argc) {
 						shell_help(sh);
 
 						err = SHELL_CMD_HELP_PRINTED;
