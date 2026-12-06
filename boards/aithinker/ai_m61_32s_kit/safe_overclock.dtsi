@@ -1,0 +1,31 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&clk_aupll {
+	/* Increased PLL top output frequency to 480 MHz */
+	top-frequency = <BL61X_TOP_FREQ_OC1>;
+};
+
+&clk_bclk {
+	/* 96MHz BCLK to keep internal timings in check */
+	divider = <5>;
+};
+
+&cpu0 {
+	clock-frequency = <BL61X_TOP_FREQ_OC1>;
+};
+
+&reg_soc {
+	/* SoC LDO may need to be at 1.15v instead of 1.10v
+	 * because most samples need an increase to not fail
+	 * Atomic instruction timings in very bespoke ways.
+	 * To check if AMO is your issue, use the flash_shell and hello_world samples:
+	 * Hello world working but flash_shell failing indicates the AMO instruction
+	 * fails to meet required timing. This issue might not be a problem for your application
+	 * and makes the standard 1.10v acceptable, here it is only necessary to enable WiFi.
+	 */
+	regulator-init-microvolt = <1150000>;
+};
