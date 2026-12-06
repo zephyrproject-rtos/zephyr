@@ -95,7 +95,8 @@ config UART_NS16550_TI_K3
 	help
 	  Enabling this configuration allows the users to use the UART port in
 	  Texas Instruments K3 SoCs by enabling a vendor specific extended register
-	  set.
+	  set. The extended registers are used only on UART nodes compatible with
+	  "ti,am654-uart".
 
 config UART_NS16550_DW8250_DW_APB
 	bool "Synopsys DesignWare 8250"

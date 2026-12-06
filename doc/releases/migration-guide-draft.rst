@@ -773,6 +773,12 @@ Serial
   every enabled devicetree node. The TX watermark interrupt fires when the TX FIFO is empty and
   the RX watermark interrupt fires as soon as the RX FIFO holds a character. (:github:`122450`)
 
+* With :kconfig:option:`CONFIG_UART_NS16550_TI_K3`, the ns16550 driver now uses the TI K3
+  registers only on nodes compatible with :dtcompatible:`ti,am654-uart`. Out-of-tree TI K3 UART
+  nodes that list only ``"ns16550"`` must list ``"ti,am654-uart"`` before it. Otherwise the driver
+  no longer selects UART 16x mode in MDR1, so a UART the bootloader did not set up stays disabled.
+  (:github:`127279`)
+
 SPI
 ===
 
