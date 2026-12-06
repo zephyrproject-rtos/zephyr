@@ -332,6 +332,13 @@ Zephyr-Description = "TF-M Secure Partition Sample Files"
 Zephyr-Origin = "https://www.trustedfirmware.org/projects/tf-m/"
 
 [[annotations]]
+path = "boards/spacemit/k3_pico_itx/k3_pico_itx_spacemit_k3.dts"
+SPDX-License-Identifier = "MIT"
+SPDX-FileComment = "Used at build time to describe the hardware and generate devicetree data."
+Zephyr-Description = "SpacemiT K3 Pico-ITX Board Devicetree"
+Zephyr-Origin = "https://github.com/torvalds/linux/blob/97d73c8251226cf27cc6656b4c542869bb8c69fa/arch/riscv/boot/dts/spacemit/k3-pico-itx.dts"
+
+[[annotations]]
 path = "dts/riscv/spacemit/k3.dtsi"
 SPDX-License-Identifier = "MIT"
 SPDX-FileComment = "Used at build time to describe the hardware and generate devicetree data."
