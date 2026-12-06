@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_SPACEMIT_K3
+	bool "SpacemiT K3 UART driver"
+	default y
+	depends on DT_HAS_SPACEMIT_K3_UART_ENABLED
+	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT
+	help
+	  Enable the XScale-compatible UART on SpacemiT K3.
