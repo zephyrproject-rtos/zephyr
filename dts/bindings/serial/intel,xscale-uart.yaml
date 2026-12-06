@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: Intel XScale PXA UART
+
+compatible: "intel,xscale-uart"
+
+include: ns16550.yaml
