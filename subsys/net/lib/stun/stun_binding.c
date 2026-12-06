@@ -44,20 +44,6 @@ static int server_addr_check(const struct net_sockaddr *server)
 	return -EAFNOSUPPORT;
 }
 
-/* Keep a socket address. Only as much as its family defines is read: the caller
- * may have passed a struct net_sockaddr_in.
- */
-static void sockaddr_copy(struct net_sockaddr_storage *dst, const struct net_sockaddr *src)
-{
-	memset(dst, 0, sizeof(*dst));
-	if (IS_ENABLED(CONFIG_NET_IPV4) && src->sa_family == NET_AF_INET) {
-		memcpy(dst, src, sizeof(struct net_sockaddr_in));
-	}
-	if (IS_ENABLED(CONFIG_NET_IPV6) && src->sa_family == NET_AF_INET6) {
-		memcpy(dst, src, sizeof(struct net_sockaddr_in6));
-	}
-}
-
 /* Fill the step with an order to send the request of the transaction. */
 static void step_set_send(const struct stun_binding *b, struct stun_txn_step *step)
 {
@@ -119,7 +105,7 @@ int stun_binding_start(struct stun_binding *b, const struct net_sockaddr *server
 
 	b->req_len = (size_t)rc;
 	memcpy(b->req, msg, b->req_len);
-	sockaddr_copy(&b->server, server);
+	(void)net_sockaddr_copy(&b->server, server);
 	memset(&b->mapped, 0, sizeof(b->mapped));
 	b->state = STUN_BINDING_IN_FLIGHT;
 	b->fail = STUN_BINDING_FAIL_NONE;
