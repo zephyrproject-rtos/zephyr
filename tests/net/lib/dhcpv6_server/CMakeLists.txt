@@ -18,6 +18,6 @@ target_sources(app PRIVATE src/main.c)
 # time. The same is done in tests/net/dhcpv6 for the DHCPv6 client.
 zephyr_compile_definitions(CONFIG_NET_DHCPV6_SERVER)
 zephyr_compile_definitions(CONFIG_NET_DHCPV6_SERVER_LOG_LEVEL=LOG_LEVEL_ERR)
-zephyr_compile_definitions(CONFIG_NET_DHCPV6_SERVER_MAX_LEASES=4)
+zephyr_compile_definitions(CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT=4)
 zephyr_compile_definitions(CONFIG_NET_DHCPV6_SERVER_VALID_LIFETIME=86400)
 zephyr_compile_definitions(CONFIG_NET_DHCPV6_SERVER_PREFERRED_LIFETIME=43200)

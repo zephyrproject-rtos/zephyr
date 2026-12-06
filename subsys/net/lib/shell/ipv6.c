@@ -242,7 +242,7 @@ static int cmd_net_ipv6(const struct shell *sh, size_t argc, char *argv[])
 	   IS_ENABLED(CONFIG_NET_DHCPV6_SERVER) ? "enabled" : "disabled");
 #if defined(CONFIG_NET_DHCPV6_SERVER)
 	PR("DHCPv6 server max leases                  : %d\n",
-	   CONFIG_NET_DHCPV6_SERVER_MAX_LEASES);
+	   CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT);
 #endif
 #endif /* CONFIG_NET_NATIVE_IPV6 */
 
