@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Page remap test"
+
+source "Kconfig.zephyr"
+
+config TEST_MEM_PAGE_REMAP
+	bool
+	default y
+	depends on ARCH_HAS_MEM_PAGE_REMAP && MMU
+	select MEM_PAGE_REMAP
+	select MEM_WRITE_FAULT_HOOK
+	help
+	  The test is the consumer of the page remap and the write fault hook.

@@ -1,0 +1,17 @@
+common:
+  ignore_faults: true
+  tags:
+    - kernel
+    - mmu
+    - userspace
+  filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP and CONFIG_MMU and CONFIG_ARCH_HAS_USERSPACE
+  platform_key:
+    - arch
+    - simulation
+tests:
+  kernel.memory_protection.mem_page_remap:
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      # a per-domain remap needs the kernel on the domain's page tables
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
