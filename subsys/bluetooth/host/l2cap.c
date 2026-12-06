@@ -3523,9 +3523,13 @@ int bt_l2cap_ecred_chan_connect_req(struct bt_conn *conn, struct bt_l2cap_chan *
 
 	return 0;
 fail:
-	/* Remove channels added */
+	/* Channels added go back to the caller unused, without their
+	 * disconnected() and released() callbacks
+	 */
 	for (; i >= 0; i--) {
 		bt_l2cap_chan_remove(conn, chan[i]);
+		chan[i]->conn = NULL;
+		l2cap_chan_set_state(chan[i], BT_L2CAP_DISCONNECTED);
 	}
 unref:
 	net_buf_unref(buf);
