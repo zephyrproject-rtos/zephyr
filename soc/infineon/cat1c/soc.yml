@@ -73,7 +73,7 @@ family:
       - name: m0p
       - name: m7_0
       - name: m7_1
-  - name: cyt4dn
+  - name: cyt4xx
     socs:
     - name: cyt4dnjbzs
       cpuclusters:
