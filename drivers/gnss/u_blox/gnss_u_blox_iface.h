@@ -13,12 +13,17 @@
 #include <zephyr/drivers/gnss.h>
 #include <zephyr/modem/ubx.h>
 #include <zephyr/modem/backend/uart.h>
+#include <zephyr/modem/pipelink.h>
 #include <zephyr/drivers/gpio.h>
 
 #include "gnss_ubx_common.h"
 
 struct u_blox_iface_config {
+	/* UART bus, or NULL when the receiver is reached through a cellular modem */
 	const struct device *bus;
+	/* Parent cellular modem and its GNSS pipe, or NULL when bus is a UART */
+	const struct device *modem;
+	struct modem_pipelink *pipelink;
 	struct gpio_dt_spec reset_gpio;
 	uint16_t fix_rate_ms;
 	struct {
@@ -49,6 +54,10 @@ struct u_blox_iface_data {
 #if CONFIG_GNSS_SATELLITES
 	struct gnss_satellite satellites[CONFIG_GNSS_U_BLOX_SATELLITES_COUNT];
 #endif
+	/* The receiver was powered on through the parent modem */
+	bool modem_powered;
+	/* A runtime PM reference on the parent modem is held */
+	bool modem_held;
 };
 
 /**
@@ -67,6 +76,26 @@ struct u_blox_iface_data {
  */
 int u_blox_iface_init(const struct device *dev, const struct modem_ubx_match *unsol,
 		      size_t unsol_size, bool valset_supported);
+
+/**
+ * @brief Power on the receiver through the parent cellular modem and attach to its pipe.
+ *
+ * Must not be called from the system workqueue.
+ *
+ * @param[in] dev		GNSS device instance.
+ *
+ * @return 0 on success, negative errno on failure.
+ */
+int u_blox_iface_modem_resume(const struct device *dev);
+
+/**
+ * @brief Detach from the parent cellular modem's pipe and power the receiver off.
+ *
+ * @param[in] dev		GNSS device instance.
+ *
+ * @return 0 on success, negative errno on failure.
+ */
+int u_blox_iface_modem_suspend(const struct device *dev);
 
 /**
  * @brief Send a UBX formatted request and retrieve the response.
