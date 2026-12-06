@@ -1191,6 +1191,12 @@ Serial
   drives a 16750 UART must now select that variant itself and set ``fifo-size`` on that node.
   (:github:`127279`)
 
+* With :kconfig:option:`CONFIG_UART_NS16550_TI_K3`, the ns16550 driver now uses the TI K3 registers
+  only on nodes compatible with :dtcompatible:`ti,am654-uart`. Without such a node enabled, the
+  option is off. Out-of-tree TI K3 UART nodes that list only ``"ns16550"`` must list
+  ``"ti,am654-uart"`` before it. Otherwise the driver no longer selects UART 16x mode in MDR1, so a
+  UART the bootloader did not set up stays disabled. (:github:`127279`)
+
 SPI
 ===
 

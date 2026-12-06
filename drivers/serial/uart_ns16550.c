@@ -372,6 +372,9 @@ struct uart_ns16550_dev_config {
 #if UART_NS16550_DLF_ENABLED
 	bool dlf_auto;
 #endif
+#ifdef CONFIG_UART_NS16550_TI_K3
+	bool ti_k3;
+#endif
 	bool loopback;
 };
 
@@ -692,11 +695,13 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 #endif
 
 #ifdef CONFIG_UART_NS16550_TI_K3
-	uint32_t mdr = ns16550_inbyte(dev_cfg, MDR1(dev));
+	if (dev_cfg->ti_k3) {
+		uint32_t mdr = ns16550_inbyte(dev_cfg, MDR1(dev));
 
-	mdr = ((mdr & ~MDR1_MODE_SELECT_FIELD_MASK) | ((((MDR1_STD_MODE) <<
-		MDR1_MODE_SELECT_FIELD_SHIFT)) & MDR1_MODE_SELECT_FIELD_MASK));
-	ns16550_outbyte(dev_cfg, MDR1(dev), mdr);
+		mdr = ((mdr & ~MDR1_MODE_SELECT_FIELD_MASK) | ((((MDR1_STD_MODE) <<
+			MDR1_MODE_SELECT_FIELD_SHIFT)) & MDR1_MODE_SELECT_FIELD_MASK));
+		ns16550_outbyte(dev_cfg, MDR1(dev), mdr);
+	}
 #endif
 	/*
 	 * set clock frequency from clock_frequency property if valid,
@@ -2229,6 +2234,8 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 			(.reset_spec = RESET_DT_SPEC_INST_GET(n),))                  \
 		IF_ENABLED(UART_NS16550_DLF_ENABLED,                                 \
 			(.dlf_auto = DT_INST_PROP(n, dlf_auto),))                    \
+		IF_ENABLED(CONFIG_UART_NS16550_TI_K3,                                \
+			(.ti_k3 = DT_INST_NODE_HAS_COMPAT(n, ti_am654_uart),))       \
 		.loopback = DT_INST_PROP(n, loopback),
 
 #define UART_NS16550_COMMON_DEV_DATA_INITIALIZER(n)                                  \
