@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2021 Nordic Semiconductor
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -876,6 +877,28 @@ ZTEST(test_log_api, test_log_override_level)
 	test_func2();
 
 	process_and_validate(false, false);
+}
+
+#define TEST_REMOVED_MSG "log call removed at compile time"
+
+static ZTEST(test_log_api, test_log_fmt_section_removed_call)
+{
+	TYPE_SECTION_START_EXTERN(char, log_strings);
+	TYPE_SECTION_END_EXTERN(char, log_strings);
+	LOG_MODULE_DECLARE(test, LOG_LEVEL_NONE);
+
+	if (!IS_ENABLED(CONFIG_LOG_FMT_SECTION) || IS_ENABLED(CONFIG_LOG_FMT_SECTION_STRIP) ||
+	    IS_ENABLED(CONFIG_NO_OPTIMIZATIONS) || (CONFIG_LOG_OVERRIDE_LEVEL != 0)) {
+		ztest_test_skip();
+	}
+
+	/* Below the level declared above, so compiled out */
+	LOG_ERR(TEST_REMOVED_MSG);
+
+	for (const char *s = TYPE_SECTION_START(log_strings); s < TYPE_SECTION_END(log_strings);
+	     s += strlen(s) + 1U) {
+		zexpect_is_null(strstr(s, TEST_REMOVED_MSG), "String of a removed log call kept");
+	}
 }
 
 /* Disable backends because same suite may be executed again but compiled by C++ */
