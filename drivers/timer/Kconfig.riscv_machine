@@ -12,6 +12,7 @@ config RISCV_MACHINE_TIMER
 	select TICKLESS_CAPABLE
 	select TIMER_HAS_64BIT_CYCLE_COUNTER
 	select SYSTEM_CLOCK_LONG_WAIT_CAPABLE
+	select SYSTEM_TIMER_HAS_SINGLE_OWNER_SUPPORT
 	help
 	  This module implements a kernel device driver for the generic RISCV machine
 	  timer driver. It provides the standard "system clock driver" interfaces.
