@@ -197,13 +197,16 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 	cap_initiator_unicast_audio_start_param.type = BT_CAP_SET_TYPE_AD_HOC;
 
-	for (size_t argn = 1U; argn < argc; argn++) {
+	size_t argn = 1U;
+
+	while (argn < argc) {
 		const char *arg = argv[argn];
 
 		if (strcmp(arg, "csip") == 0) {
 			cap_initiator_unicast_audio_start_param.type = BT_CAP_SET_TYPE_CSIP;
 		} else if (strcmp(arg, "sinks") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -211,7 +214,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 			sink_cnt = shell_strtoul(argv[argn], 10, &err);
 		} else if (strcmp(arg, "sources") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -219,7 +223,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 			source_cnt = shell_strtoul(argv[argn], 10, &err);
 		} else if (strcmp(arg, "conns") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -238,7 +243,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 		} else if (strcmp(arg, "packing") == 0) {
 			unsigned long val;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -255,7 +261,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 		} else if (strcmp(arg, "iso_interval") == 0) {
 			unsigned long val;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -272,7 +279,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 		} else if (strcmp(arg, "c_to_p_ft") == 0) {
 			unsigned long val;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -287,7 +295,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 		} else if (strcmp(arg, "p_to_c_ft") == 0) {
 			unsigned long val;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -312,6 +321,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 			return err;
 		}
+
+		argn++;
 	}
 
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
