@@ -1218,6 +1218,11 @@ static void probe_cb(enum dns_resolve_status status,
 
 	NET_DBG("status %d", status);
 
+	if (ud->send_failed) {
+		/* Closing the context below calls back once more */
+		return;
+	}
+
 	if (status == DNS_EAI_ALLDONE) {
 		/* We got a reply, so we can stop probing as there was reply
 		 * to our query.
@@ -1246,6 +1251,11 @@ static void probe_cb(enum dns_resolve_status status,
 				NET_DBG("Cannot schedule %s init work (%d)", "mDNS", ret);
 			}
 		}
+	} else if (status == DNS_EAI_SYSTEM) {
+		/* The probe could not be sent */
+		ud->send_failed = true;
+		probe_count--;
+		dns_resolve_close(&ud->ctx->probe_ctx);
 	}
 }
 
@@ -1301,6 +1311,7 @@ static int send_probe(struct mdns_responder_context *ctx)
 		 "%s%s", hostname, ".local");
 
 	ctx->probe_data.dns_id = 0U;
+	ctx->probe_data.send_failed = false;
 	ctx->probe_data.ctx = ctx;
 
 	NET_DBG("Sending mDNS probe for %s to iface %d",

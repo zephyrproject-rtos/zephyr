@@ -127,6 +127,7 @@ static inline void invoke_query_callback(int status,
 					 struct dns_addrinfo *info,
 					 struct dns_pending_query *pending_query);
 static void release_query(struct dns_pending_query *pending_query);
+static void query_timeout(struct k_work *work);
 static void dns_finalize_query(struct dns_resolve_context *ctx, int query_idx,
 			       int status);
 static int dns_query_servers(struct dns_resolve_context *ctx, int query_idx,
@@ -198,6 +199,16 @@ static void dns_query_fail_pending_servers(struct dns_pending_query *pending_que
 			dns_server_mark_failed(pending_query, i);
 		}
 	}
+}
+
+static uint16_t dns_question_hash(uint8_t *query_name, uint16_t name_len)
+{
+	for (int i = 0; i < name_len; i++) {
+		query_name[i] = tolower(query_name[i]);
+	}
+
+	/* The \0 counted in name_len, then the query type */
+	return crc16_ansi(query_name, name_len + 2);
 }
 
 /* Length of the query name without the trailing dot of an absolute name */
@@ -1234,12 +1245,25 @@ int dns_resolve_init_with_svc(struct dns_resolve_context *ctx, const char *serve
 
 	k_mutex_lock(&lock, K_FOREVER);
 
-	/* Do cleanup only if we are starting the context for the first time */
-	if (ctx->init_called == 0) {
+	if (ctx->state == DNS_RESOLVE_CONTEXT_UNINITIALIZED) {
 		(void)memset(ctx, 0, sizeof(*ctx));
 
 		(void)k_mutex_init(&ctx->lock);
 		ctx->state = DNS_RESOLVE_CONTEXT_INACTIVE;
+
+		ARRAY_FOR_EACH(ctx->queries, i) {
+			ctx->queries[i].ctx = ctx;
+			k_work_init_delayable(&ctx->queries[i].timer, query_timeout);
+		}
+	} else if (ctx->init_called == 0) {
+		/* Reopened after a close: the queries and the lock stay as they
+		 * are, a query's work item may still be queued.
+		 */
+		(void)memset(ctx->servers, 0, sizeof(ctx->servers));
+		(void)memset(ctx->fds, 0, sizeof(ctx->fds));
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+		ctx->pkt_fw_cb = NULL;
+#endif
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
@@ -1283,6 +1307,8 @@ static inline bool check_query_active(struct dns_pending_query *pending_query,
 			pending_query->cb = NULL;
 			ret = false;
 		}
+	} else if (reclaim_if_available && k_work_delayable_busy_get(&pending_query->timer) != 0) {
+		ret = true;
 	}
 
 	return ret;
@@ -2316,18 +2342,7 @@ static int dns_write(struct dns_resolve_context *ctx,
 
 	query_name = buf + DNS_MSG_HEADER_SIZE;
 
-	/* Convert the query name to small case so that our
-	 * hash checker can find it later when we get the answer.
-	 */
-	for (int i = 0; i < dns_qname->len; i++) {
-		query_name[i] = tolower(query_name[i]);
-	}
-
-	/* Add \0 and query type (A or AAAA) to the hash. Note that
-	 * the dns_qname->len contains the length of \0
-	 */
-	ctx->queries[query_idx].query_hash =
-		crc16_ansi(query_name, dns_qname->len + 2);
+	ctx->queries[query_idx].query_hash = dns_question_hash(query_name, dns_qname->len);
 
 	if (hop_limit > 0) {
 		if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
@@ -2573,6 +2588,11 @@ static void query_timeout(struct k_work *work)
 		return;
 	}
 
+	if (pending_query->cb == NULL || pending_query->query == NULL) {
+		k_mutex_unlock(&ctx->lock);
+		return;
+	}
+
 	NET_DBG("Query timeout DNS req %u type %d hash %u", pending_query->id,
 		pending_query->query_type, pending_query->query_hash);
 
@@ -2625,6 +2645,8 @@ int dns_resolve_name_internal(struct dns_resolve_context *ctx,
 	struct net_sockaddr_storage addr = { 0 };
 	struct net_sockaddr *sa = net_sad(&addr);
 	int ret, i = -1;
+	uint16_t len, id = 0U;
+	const char *name_end;
 	bool mdns_query = false;
 #ifdef CONFIG_DNS_RESOLVER_CACHE
 	struct dns_addrinfo cached_info[CONFIG_DNS_RESOLVER_AI_MAX_ENTRIES] = {0};
@@ -2833,7 +2855,6 @@ try_resolve:
 	ctx->queries[i].query = query;
 	ctx->queries[i].query_type = type;
 	ctx->queries[i].user_data = user_data;
-	ctx->queries[i].ctx = ctx;
 	ctx->queries[i].query_hash = 0;
 	ctx->queries[i].orig_query_hash = 0;
 	ctx->queries[i].additional_queries = 0;
@@ -2843,7 +2864,10 @@ try_resolve:
 	dns_query_reset_server_state(&ctx->queries[i]);
 	ctx->queries[i].last_status = DNS_EAI_CANCELED;
 
-	k_work_init_delayable(&ctx->queries[i].timer, query_timeout);
+	if (dns_remaining_server_count(ctx, i) == 0) {
+		ret = -ENOENT;
+		goto quit;
+	}
 
 	dns_data = net_buf_alloc(&dns_msg_pool, ctx->buf_timeout);
 	if (dns_data == NULL) {
@@ -2862,6 +2886,15 @@ try_resolve:
 	if (ret < 0) {
 		goto quit;
 	}
+
+	name_end = memchr(query, '\0', sizeof(ctx->queries[i].name));
+	if (name_end == NULL) {
+		ret = -EINVAL;
+		goto quit;
+	}
+
+	memcpy(ctx->queries[i].name, query, name_end - query + 1);
+	ctx->queries[i].query = ctx->queries[i].name;
 
 	ctx->queries[i].id = sys_rand16_get();
 
@@ -2884,16 +2917,17 @@ try_resolve:
 		NET_DBG("DNS id will be %u", *dns_id);
 	}
 
-	ret = dns_query_servers(ctx, i, dns_data->data,
-				net_buf_tailroom(dns_data),
-				net_buf_tailroom(dns_data),
-				dns_qname, false);
+	len = net_buf_tailroom(dns_data);
+	ret = dns_msg_pack_query(dns_data->data, &len, net_buf_tailroom(dns_data), dns_qname->data,
+				 dns_qname->len, ctx->queries[i].id, (enum dns_rr_type)type);
 	if (ret < 0) {
-		ret = -ENOENT;
 		goto quit;
 	}
 
+	ctx->queries[i].query_hash =
+		dns_question_hash(dns_data->data + DNS_MSG_HEADER_SIZE, dns_qname->len);
 	ctx->queries[i].orig_query_hash = ctx->queries[i].query_hash;
+	id = ctx->queries[i].id;
 
 	ret = 0;
 
@@ -2919,7 +2953,33 @@ quit:
 fail:
 	k_mutex_unlock(&ctx->lock);
 
-	return ret;
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* The first send, from the work queue like a retransmit. Queued with
+	 * the lock released so that the work does not find it taken.
+	 */
+	ret = net_work_reschedule(&ctx->queries[i].timer, K_NO_WAIT);
+	if (ret < 0) {
+		k_mutex_lock(&ctx->lock, K_FOREVER);
+
+		/* Still this query, unless cancelled and reused meanwhile */
+		if (ctx->queries[i].cb == cb && ctx->queries[i].user_data == user_data &&
+		    ctx->queries[i].id == id) {
+			release_query(&ctx->queries[i]);
+		}
+
+		k_mutex_unlock(&ctx->lock);
+
+		if (dns_id != NULL) {
+			*dns_id = 0U;
+		}
+
+		return ret;
+	}
+
+	return 0;
 }
 
 int dns_resolve_name(struct dns_resolve_context *ctx,
