@@ -519,7 +519,7 @@ static int dma_silabs_configure(const struct device *dev, uint32_t channel,
 static int dma_silabs_start(const struct device *dev, uint32_t channel)
 {
 	const struct dma_silabs_config *config = dev->config;
-	const struct dma_silabs_data *data = dev->data;
+	struct dma_silabs_data *data = dev->data;
 	struct dma_silabs_channel *chan;
 
 	if (channel >= data->dma_ctx.dma_channels) {
@@ -532,9 +532,10 @@ static int dma_silabs_start(const struct device *dev, uint32_t channel)
 		return -EINVAL;
 	}
 
-	atomic_inc(&chan->busy);
-
-	dma_silabs_start_channel(config->ldma, channel, chan, chan->desc);
+	K_SPINLOCK(&data->lock) {
+		atomic_set(&chan->busy, 1);
+		dma_silabs_start_channel(config->ldma, channel, chan, chan->desc);
+	}
 
 	return 0;
 }
@@ -542,7 +543,7 @@ static int dma_silabs_start(const struct device *dev, uint32_t channel)
 static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 {
 	const struct dma_silabs_config *config = dev->config;
-	const struct dma_silabs_data *data = dev->data;
+	struct dma_silabs_data *data = dev->data;
 	struct dma_silabs_channel *chan;
 
 	if (channel >= data->dma_ctx.dma_channels) {
@@ -551,11 +552,14 @@ static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 
 	chan = &data->dma_chan_table[channel];
 
-	sl_hal_ldma_stop_transfer(config->ldma, channel);
+	/* An append from an interrupt must not restart the channel between these. */
+	K_SPINLOCK(&data->lock) {
+		sl_hal_ldma_stop_transfer(config->ldma, channel);
 
-	atomic_clear(&chan->busy);
+		atomic_clear(&chan->busy);
 
-	sl_hal_ldma_clear_interrupts(config->ldma, BIT(channel));
+		sl_hal_ldma_clear_interrupts(config->ldma, BIT(channel));
+	}
 
 	return 0;
 }
