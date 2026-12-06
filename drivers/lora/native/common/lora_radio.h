@@ -10,7 +10,8 @@
 #include <zephyr/drivers/lora.h>
 #include <zephyr/kernel.h>
 
-#define LORA_RADIO_MAX_PAYLOAD_LEN 255
+#define LORA_RADIO_MAX_PAYLOAD_LEN	255U
+#define LORA_RADIO_AIRTIME_MARGIN_MS	10000U
 
 /*
  * The radio is woken when an operation claims it and put to rest when the
