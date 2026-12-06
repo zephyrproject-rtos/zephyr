@@ -5276,6 +5276,13 @@ int bt_disable(void)
 		(void)k_work_cancel_sync(&rx_work, &sync);
 	}
 
+	/* Like the RX work item, the work items that complete pairings store
+	 * keys, which are reset below.
+	 */
+	if (IS_ENABLED(CONFIG_BT_SMP)) {
+		bt_smp_cancel_sent_work_sync();
+	}
+
 	/* Reset the Controller */
 	if (!drv_quirk_no_reset()) {
 
