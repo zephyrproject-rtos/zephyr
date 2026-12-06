@@ -1130,7 +1130,7 @@ static DEVICE_API(spi, ameba_spi_api) = {
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx).initialized = false,          \
 		SPI_DMA_CHANNEL(n, rx) SPI_DMA_CHANNEL(n, tx) SPI_DMA_STATUS_SEM(n)};              \
                                                                                                    \
-	static struct spi_ameba_config spi_ameba_config_##n = {                                    \
+	static const struct spi_ameba_config spi_ameba_config_##n = {                              \
 		.SPIx = (SPI_TypeDef *)DT_INST_REG_ADDR(n),                                        \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \

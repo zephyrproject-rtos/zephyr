@@ -442,7 +442,7 @@ static DEVICE_API(spi, spi_silabs_usart_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_silabs_usart_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
+	static const struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
 	    .pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n), \
 	    .base = (USART_TypeDef *) \
 		 DT_INST_REG_ADDR(n), \
@@ -464,7 +464,7 @@ static DEVICE_API(spi, spi_silabs_usart_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_silabs_usart_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
+	static const struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
 	    .base = (USART_TypeDef *) \
 		 DT_INST_REG_ADDR(n), \
 	    GET_USART_CLOCK(n) \

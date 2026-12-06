@@ -676,7 +676,7 @@ int spi_gd32_init(const struct device *dev)
 		SPI_CONTEXT_INIT_LOCK(spi_gd32_data_##idx, ctx),	       \
 		SPI_CONTEXT_INIT_SYNC(spi_gd32_data_##idx, ctx),	       \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(idx), ctx) };      \
-	static struct spi_gd32_config spi_gd32_config_##idx = {		       \
+	static const struct spi_gd32_config spi_gd32_config_##idx = {	       \
 		.reg = DT_INST_REG_ADDR(idx),				       \
 		.clkid = DT_INST_CLOCKS_CELL(idx, id),			       \
 		.reset = RESET_DT_SPEC_INST_GET(idx),			       \

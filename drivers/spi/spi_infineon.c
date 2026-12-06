@@ -331,7 +331,7 @@ static int ifx_cat1_spi_init(const struct device *dev)
 		SPI_CONTEXT_INIT_LOCK(spi_cat1_data_##n, ctx),                                     \
 		SPI_CONTEXT_INIT_SYNC(spi_cat1_data_##n, ctx),                                     \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)};                             \
-	static struct ifx_cat1_spi_config spi_cat1_config_##n = {                                  \
+	static const struct ifx_cat1_spi_config spi_cat1_config_##n = {                            \
 		.reg_addr = (CySCB_Type *)DT_INST_REG_ADDR(n),                                     \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.scb_spi_config =                                                                  \
