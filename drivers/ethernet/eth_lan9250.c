@@ -564,24 +564,6 @@ static int lan9250_configure(const struct device *dev)
 	return lan9250_write_sys_reg(dev, LAN9250_TX_CFG, LAN9250_TX_CFG_TX_ON);
 }
 
-static int lan9250_write_buf(const struct device *dev, uint8_t *data_buffer, uint16_t buf_len)
-{
-	const struct lan9250_config *config = dev->config;
-	uint8_t cmd[1] = {LAN9250_SPI_INSTR_WRITE};
-	uint8_t instr[2] = {(LAN9250_TX_DATA_FIFO >> 8) & 0xFF, (LAN9250_TX_DATA_FIFO & 0xFF)};
-	struct spi_buf tx_buf[3];
-	const struct spi_buf_set tx = {.buffers = tx_buf, .count = 3};
-
-	tx_buf[0].buf = &cmd;
-	tx_buf[0].len = ARRAY_SIZE(cmd);
-	tx_buf[1].buf = &instr;
-	tx_buf[1].len = ARRAY_SIZE(instr);
-	tx_buf[2].buf = data_buffer;
-	tx_buf[2].len = buf_len;
-
-	return spi_transceive_dt(&config->spi, &tx, NULL);
-}
-
 static int lan9250_read_buf(const struct device *dev, uint8_t *data_buffer, uint16_t buf_len)
 {
 	return lan9250_read(dev, LAN9250_RX_DATA_FIFO, data_buffer, buf_len);
@@ -713,8 +695,12 @@ static int lan9250_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	const struct lan9250_config *config = dev->config;
 	struct lan9250_runtime *ctx = dev->data;
 	size_t len = net_pkt_get_len(pkt);
+	const struct spi_buf tx_buf = {.buf = ctx->tx_buf,
+				       .len = LAN9250_TX_HDR_LEN + LAN9250_ALIGN(len)};
+	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
 	uint32_t regval;
 	uint16_t free_size;
 	uint8_t status_size;
@@ -750,27 +736,20 @@ static int lan9250_tx(const struct device *dev, struct net_pkt *pkt)
 
 	status_size = (regval & LAN9250_TX_FIFO_INF_TXSUSED) >> 16;
 
-	/* TX command 'A' */
-	ret = lan9250_write_sys_reg(
-		dev, LAN9250_TX_DATA_FIFO,
-		LAN9250_TX_CMD_A_INT_ON_COMP | LAN9250_TX_CMD_A_BUFFER_ALIGN_4B |
-			LAN9250_TX_CMD_A_START_OFFSET_0B | LAN9250_TX_CMD_A_FIRST_SEG |
-			LAN9250_TX_CMD_A_LAST_SEG | len);
-	if (ret < 0) {
-		return ret;
-	}
+	/* SPI header, TX commands 'A' and 'B' (same FIFO as the frame), then the frame */
+	ctx->tx_buf[0] = LAN9250_SPI_INSTR_WRITE;
+	sys_put_be16(LAN9250_TX_DATA_FIFO, &ctx->tx_buf[1]);
+	sys_put_le32(LAN9250_TX_CMD_A_INT_ON_COMP | LAN9250_TX_CMD_A_BUFFER_ALIGN_4B |
+			     LAN9250_TX_CMD_A_START_OFFSET_0B | LAN9250_TX_CMD_A_FIRST_SEG |
+			     LAN9250_TX_CMD_A_LAST_SEG | len,
+		     &ctx->tx_buf[3]);
+	sys_put_le32(LAN9250_TX_CMD_B_PACKET_TAG | len, &ctx->tx_buf[7]);
 
-	/* TX command 'B' */
-	ret = lan9250_write_sys_reg(dev, LAN9250_TX_DATA_FIFO, LAN9250_TX_CMD_B_PACKET_TAG | len);
-	if (ret < 0) {
-		return ret;
-	}
-
-	if (net_pkt_read(pkt, ctx->tx_buf, len)) {
+	if (net_pkt_read(pkt, &ctx->tx_buf[LAN9250_TX_HDR_LEN], len)) {
 		return -EIO;
 	}
 
-	ret = lan9250_write_buf(dev, ctx->tx_buf, LAN9250_ALIGN(len));
+	ret = spi_write_dt(&config->spi, &tx);
 	if (ret < 0) {
 		return ret;
 	}
