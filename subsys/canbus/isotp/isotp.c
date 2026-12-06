@@ -320,8 +320,10 @@ static void receive_state_machine(struct isotp_recv_ctx *rctx)
 	case ISOTP_RX_STATE_SEND_FC:
 		LOG_DBG("SM send CTS FC frame");
 		receive_send_fc(rctx, ISOTP_PCI_FS_CTS);
-		k_timer_start(&rctx->timer, K_MSEC(ISOTP_CR_TIMEOUT_MS), K_NO_WAIT);
-		rctx->state = ISOTP_RX_STATE_WAIT_CF;
+		if (rctx->state == ISOTP_RX_STATE_SEND_FC) {
+			k_timer_start(&rctx->timer, K_MSEC(ISOTP_CR_TIMEOUT_MS), K_NO_WAIT);
+			rctx->state = ISOTP_RX_STATE_WAIT_CF;
+		}
 		break;
 
 	case ISOTP_RX_STATE_SEND_WAIT:
@@ -580,6 +582,14 @@ static void receive_can_rx(const struct device *dev, struct can_frame *frame, vo
 		process_ff_sf(rctx, frame);
 		break;
 
+	case ISOTP_RX_STATE_SEND_FC:
+		if ((rctx->rx_addr.flags & ISOTP_MSG_EXT_ADDR) != 0U &&
+		    (can_dlc_to_bytes(frame->dlc) == 0U ||
+		     frame->data[0] != rctx->rx_addr.ext_addr)) {
+			return;
+		}
+		rctx->state = ISOTP_RX_STATE_WAIT_CF;
+		__fallthrough;
 	case ISOTP_RX_STATE_WAIT_CF:
 		process_cf(rctx, frame);
 		/* still waiting for more CF */

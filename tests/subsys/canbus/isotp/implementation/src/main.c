@@ -6,6 +6,7 @@
 #include <zephyr/canbus/isotp.h>
 #include <zephyr/ztest.h>
 #include <strings.h>
+#include <string.h>
 #include "random_data.h"
 #include <zephyr/net_buf.h>
 
@@ -46,6 +47,56 @@ const struct isotp_msg_id tx_addr = {
 struct isotp_recv_ctx recv_ctx;
 struct isotp_send_ctx send_ctx;
 uint8_t data_buf[128];
+
+static can_rx_callback_t early_cf_rx_cb;
+static void *early_cf_rx_data;
+static struct k_work_sync early_cf_work_sync;
+
+static int early_cf_add_rx_filter(const struct device *dev, can_rx_callback_t callback,
+				  void *user_data, const struct can_filter *filter)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(filter);
+
+	early_cf_rx_cb = callback;
+	early_cf_rx_data = user_data;
+	return 0;
+}
+
+static void early_cf_remove_rx_filter(const struct device *dev, int filter_id)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(filter_id);
+
+	early_cf_rx_cb = NULL;
+	early_cf_rx_data = NULL;
+}
+
+static int early_cf_send(const struct device *dev, const struct can_frame *frame,
+			 k_timeout_t timeout, can_tx_callback_t callback, void *user_data)
+{
+	struct can_frame cf = {.id = rx_addr.std_id, .dlc = 8U, .data = {0x21U}};
+
+	ARG_UNUSED(timeout);
+
+	if (frame->data[0] == 0x30U) {
+		memcpy(&cf.data[1], &random_data[6], 7);
+		early_cf_rx_cb(dev, &cf, early_cf_rx_data);
+	}
+	callback(dev, 0, user_data);
+	return 0;
+}
+
+static DEVICE_API(can, early_cf_can_api) = {
+	.send = early_cf_send,
+	.add_rx_filter = early_cf_add_rx_filter,
+	.remove_rx_filter = early_cf_remove_rx_filter,
+};
+
+static const struct device early_cf_can_dev = {
+	.name = "isotp_early_cf",
+	.api = &early_cf_can_api,
+};
 
 void send_complete_cb(int error_nr, void *arg)
 {
@@ -198,6 +249,29 @@ static void receive_test_data(struct isotp_recv_ctx *recv_ctx,
 	ret = isotp_recv(recv_ctx, data_buf, sizeof(data_buf), K_MSEC(50));
 	zassert_equal(ret, ISOTP_RECV_TIMEOUT,
 		      "Expected timeout but got %d", ret);
+}
+
+ZTEST(isotp_implementation, test_receive_early_cf_during_fc_send)
+{
+	struct can_frame ff = {.id = rx_addr.std_id, .dlc = 8U, .data = {0x10U, 13U}};
+	const struct isotp_fc_opts opts = {.bs = 0U, .stmin = 0U};
+	uint8_t received[13];
+	int ret;
+
+	ret = isotp_bind(&recv_ctx, &early_cf_can_dev, &rx_addr, &tx_addr, &opts, K_NO_WAIT);
+	zassert_ok(ret, "Binding failed (%d)", ret);
+	zassert_not_null(early_cf_rx_cb);
+
+	memcpy(&ff.data[2], random_data, 6);
+	early_cf_rx_cb(&early_cf_can_dev, &ff, early_cf_rx_data);
+	(void)k_work_flush(&recv_ctx.work, &early_cf_work_sync);
+	(void)k_work_flush(&recv_ctx.work, &early_cf_work_sync);
+
+	ret = isotp_recv(&recv_ctx, received, sizeof(received), K_NO_WAIT);
+	isotp_unbind(&recv_ctx);
+
+	zassert_equal(ret, sizeof(received), "recv returned %d", ret);
+	zassert_mem_equal(received, random_data, sizeof(received));
 }
 
 ZTEST(isotp_implementation, test_send_receive_net_sf)
