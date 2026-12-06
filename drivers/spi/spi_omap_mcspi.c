@@ -735,7 +735,7 @@ static DEVICE_API(spi, omap_mcspi_api) = {
 
 #define OMAP_MCSPI_INIT(n)                                                                         \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
-	static struct omap_mcspi_cfg omap_mcspi_config_##n = {                                     \
+	static const struct omap_mcspi_cfg omap_mcspi_config_##n = {                               \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.pinctrl = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                      \
 		.clock_frequency = DT_INST_PROP(n, clock_frequency),                               \

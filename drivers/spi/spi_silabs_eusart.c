@@ -833,7 +833,7 @@ static DEVICE_API(spi, spi_silabs_eusart_api) = {
 		SPI_SILABS_EUSART_DMA_CHANNEL(n, rx) \
 		SPI_SILABS_EUSART_DMA_CHANNEL(n, tx) \
 	}; \
-	static struct spi_silabs_eusart_config spi_silabs_eusart_cfg_##n = { \
+	static const struct spi_silabs_eusart_config spi_silabs_eusart_cfg_##n = { \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n), \
 		.base = (EUSART_TypeDef *)DT_INST_REG_ADDR(n), \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)), \

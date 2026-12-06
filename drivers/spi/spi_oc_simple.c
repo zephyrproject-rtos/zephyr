@@ -221,7 +221,7 @@ int spi_oc_simple_init(const struct device *dev)
 }
 
 #define SPI_OC_INIT(inst)						\
-	static struct spi_oc_simple_cfg spi_oc_simple_cfg_##inst = {	\
+	static const struct spi_oc_simple_cfg spi_oc_simple_cfg_##inst = { \
 		.base = DT_INST_REG_ADDR_BY_NAME(inst, control),	\
 	};								\
 									\

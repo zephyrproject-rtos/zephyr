@@ -239,7 +239,7 @@ static DEVICE_API(spi, spi_litex_api) = {
 		SPI_CONTEXT_INIT_LOCK(spi_litex_data_##n, ctx),                                    \
 		SPI_CONTEXT_INIT_SYNC(spi_litex_data_##n, ctx),                                    \
 	};                                                                                         \
-	static struct spi_litex_cfg spi_litex_cfg_##n = {                                          \
+	static const struct spi_litex_cfg spi_litex_cfg_##n = {                                    \
 		.control_addr = DT_INST_REG_ADDR_BY_NAME(n, control),                              \
 		.status_addr = DT_INST_REG_ADDR_BY_NAME(n, status),                                \
 		.mosi_addr = DT_INST_REG_ADDR_BY_NAME(n, mosi),                                    \

@@ -448,7 +448,7 @@ static DEVICE_API(spi, spi_litex_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_litex_data_##n, ctx),					   \
 	};											   \
 												   \
-	static struct spi_litex_dev_config spi_litex_cfg_##n = {                                   \
+	static const struct spi_litex_dev_config spi_litex_cfg_##n = {                             \
 		.master_cs_addr = DT_INST_REG_ADDR_BY_NAME(n, master_cs),                          \
 		.master_phyconfig_addr = DT_INST_REG_ADDR_BY_NAME(n, master_phyconfig),            \
 		.master_rxtx_addr = DT_INST_REG_ADDR_BY_NAME(n, master_rxtx),                      \

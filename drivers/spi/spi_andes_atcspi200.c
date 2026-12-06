@@ -961,7 +961,7 @@ static void spi_atcspi200_irq_handler(void *arg)
 		SPI_DMA_CHANNEL(n, tx, MEMORY, PERIPHERAL)		\
 	};								\
 	static void spi_atcspi200_cfg_##n(void);			\
-	static struct spi_atcspi200_cfg spi_atcspi200_dev_cfg_##n = {	\
+	static const struct spi_atcspi200_cfg spi_atcspi200_dev_cfg_##n = { \
 		.cfg_func = spi_atcspi200_cfg_##n,			\
 		.base = DT_INST_REG_ADDR(n),				\
 		.irq_num = DT_INST_IRQN(n),				\

@@ -1314,7 +1314,7 @@ static void spi_et171_irq_handler(void *arg)
 			SPI_BUSY_INIT SPI_DMA_CHANNEL(n, rx, PERIPHERAL, MEMORY)                   \
 				SPI_DMA_CHANNEL(n, tx, MEMORY, PERIPHERAL)};                       \
 	static void spi_et171_cfg_##n(void);                                                       \
-	static struct spi_et171_cfg spi_et171_dev_cfg_##n = {                                      \
+	static const struct spi_et171_cfg spi_et171_dev_cfg_##n = {                                \
 		.cfg_func = spi_et171_cfg_##n,                                                     \
 		.base = DT_INST_REG_ADDR(n),                                                       \
 		.irq_num = DT_INST_IRQN(n),                                                        \

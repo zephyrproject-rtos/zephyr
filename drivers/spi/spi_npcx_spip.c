@@ -437,7 +437,7 @@ static DEVICE_API(spi, spi_npcx_spip_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_npcx_spip_data_##n, ctx),                                \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)};                             \
                                                                                                    \
-	static struct spi_npcx_spip_cfg spi_npcx_spip_cfg_##n = {                                  \
+	static const struct spi_npcx_spip_cfg spi_npcx_spip_cfg_##n = {                            \
 		.reg_base = (struct spip_reg *)DT_INST_REG_ADDR(n),                                \
 		.clk_cfg = NPCX_DT_CLK_CFG_ITEM(n),                                                \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
