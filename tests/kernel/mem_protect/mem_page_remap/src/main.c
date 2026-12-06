@@ -158,6 +158,58 @@ static void user_write(uint8_t *page, size_t off, uint8_t b)
 }
 
 static struct k_mem_partition part;
+static struct k_mem_domain own_domain;
+static struct k_mem_partition own_part;
+
+static void own_write(uint8_t *page, size_t off, uint8_t b)
+{
+	k_thread_create(&user_thread, user_stack, K_THREAD_STACK_SIZEOF(user_stack), user_step,
+			page, (void *)off, (void *)(uintptr_t)b, K_PRIO_PREEMPT(0),
+			K_USER | K_INHERIT_PERMS, K_FOREVER);
+	zassert_ok(k_mem_domain_add_thread(&own_domain, &user_thread));
+	k_thread_start(&user_thread);
+	zassert_ok(k_thread_join(&user_thread, K_SECONDS(5)));
+}
+
+/* a page a domain points at a frame of its own outlives the kernel's mapping of the address */
+static void page_remap_own_domain(void)
+{
+	uint8_t *page = z_mem_virt_reserve(PAGE);
+
+	zassert_not_null(page);
+	frame_fill(phys[0], 'K');
+	frame_fill(phys[1], 'O');
+	frame_fill(phys[2], 'N');
+	zassert_ok(arch_mem_map(page, phys[0], PAGE, 0));
+	zassert_ok(k_mem_domain_init(&own_domain, 0, NULL));
+	/* the thread's report */
+	zassert_ok(k_mem_domain_add_partition(&own_domain, &ztest_mem_partition));
+	own_part = (struct k_mem_partition){
+		.start = (uintptr_t)page,
+		.size = PAGE,
+		.attr = K_MEM_PARTITION_P_RW_U_RW,
+	};
+	zassert_ok(k_mem_domain_add_partition(&own_domain, &own_part));
+	zassert_ok(arch_mem_domain_page_remap(&own_domain, page, phys[1],
+					      K_MEM_PARTITION_P_RW_U_RW));
+	own_write(page, 1, 'o');
+	zassert_equal(user_seen, 'O');
+	/* the kernel unmaps the address: the domain keeps its own frame */
+	zassert_ok(arch_mem_unmap(page, PAGE));
+	own_write(page, 2, 'p');
+	zassert_equal(user_seen, 'O');
+	zassert_equal(frame_peek(phys[1], 2), 'p');
+	/* the kernel maps another frame at the address: the domain still keeps its own */
+	zassert_ok(arch_mem_map(page, phys[2], PAGE, K_MEM_PERM_RW));
+	zassert_equal(page[3], 'N');
+	own_write(page, 3, 'q');
+	zassert_equal(user_seen, 'O');
+	zassert_equal(frame_peek(phys[1], 3), 'q');
+	zassert_equal(page[3], 'N');
+	zassert_ok(k_mem_domain_remove_partition(&own_domain, &own_part));
+	zassert_ok(arch_mem_unmap(page, PAGE));
+	z_mem_virt_release(page, PAGE);
+}
 
 /* a page of a live domain follows the frame it is pointed at; a read-only remap faults */
 ZTEST(mem_page_remap, test_arch_mem_domain_page_remap)
@@ -216,6 +268,7 @@ ZTEST(mem_page_remap, test_arch_mem_domain_page_remap)
 	zassert_ok(k_mem_domain_remove_partition(&k_mem_domain_default, &part));
 	zassert_ok(arch_mem_unmap(page, PAGE));
 	z_mem_virt_release(page, PAGE);
+	page_remap_own_domain();
 	frames_drop();
 }
 #endif /* CONFIG_USERSPACE */
