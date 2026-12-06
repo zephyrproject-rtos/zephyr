@@ -6,12 +6,10 @@ menuconfig WIFI_AIROC
 	bool "Infineon AIROC SoC Wi-Fi support"
 	depends on DT_HAS_INFINEON_AIROC_WIFI_ENABLED
 	default y
-	select THREAD_CUSTOM_DATA
 	select NET_L2_ETHERNET
 	select NET_L2_WIFI_MGMT
 	select GPIO
 	select WIFI_USE_NATIVE_NETWORKING
-	select USE_INFINEON_ABSTRACTION_RTOS
 	select WIFI_HAS_2_4_GHZ
 	select WIFI_HAS_5_GHZ if CYW4373 || CYW43012 || CYW43022 || CYW55500 || CYW55572
 	select WIFI_HAS_6_GHZ if CYW55500 || CYW55572
@@ -19,6 +17,8 @@ menuconfig WIFI_AIROC
 	  Enable Infineon AIROC SoC Wi-Fi support.
 
 if WIFI_AIROC
+
+rsource "whd/Kconfig"
 
 config AIROC_WIFI_BUS_SDIO
 	bool
@@ -39,38 +39,6 @@ config AIROC_WIFI_BUS_SPI
 
 config AIROC_WIFI6
 	bool
-
-config AIROC_WIFI_EVENT_TASK_STACK_SIZE
-	int "Event Task Stack Size"
-	default 4096
-
-config AIROC_WIFI_EVENT_TASK_PRIO
-	int "Event Task Priority"
-	default 4
-
-config AIROC_WLAN_MFG_FIRMWARE
-	bool "WLAN Manufacturing Firmware"
-	help
-	  Enable WLAN Manufacturing Firmware.
-
-config WHD_WIFI_COUNTRY
-	string "Wifi country option"
-	default "WHD_COUNTRY_UNITED_STATES" if CYW55572 || CYW55500
-	default "WHD_COUNTRY_AUSTRALIA"
-	help
-	  Sets the country, this will operate in for wifi initialization
-	  parameters. See the wifi-host-driver's whd_country_code_t for legal options.
-
-config WHD_DISABLE_SDIO_PULLUP_DURING_SPI_SLEEP
-	bool "Disable SDIO pullups during SPI sleep"
-	help
-	  Clears SDIO pullups when the SPI bus is configured for sleep.
-	  By default, this option is set to n, so SDIO pullups will be enabled.
-
-config IFX_WIFI_SOFTAP_SUPPORT
-	bool
-	help
-	  Enable WiFi SoftAP support in the driver
 
 config AIROC_WIFI_CUSTOM
 	bool "Custom CYW43xx device/module"

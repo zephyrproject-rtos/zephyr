@@ -5,5 +5,5 @@
 # The Wi-Fi driver built on the Wi-Fi Host Driver library allocates from the heap.
 config HEAP_MEM_POOL_ADD_SIZE_BOARD
 	int
-	default 15000 if WIFI_AIROC
+	default 15000 if WIFI_AIROC_WHD
 	default 0

@@ -139,7 +139,7 @@ if(CONFIG_SOC_DIE_PSC3M8)
 endif()
 
 ## Add Wi-Fi assets for AIROC devices
-if(CONFIG_WIFI_AIROC)
+if(CONFIG_WIFI_AIROC_WHD)
   add_subdirectory(whd-expansion)
 
   if(NOT CONFIG_SOC_FAMILY_INFINEON_CAT1
