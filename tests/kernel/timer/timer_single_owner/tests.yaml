@@ -1,0 +1,23 @@
+common:
+  tags:
+    - kernel
+    - timer
+    - smp
+  filter: >-
+    CONFIG_SMP and CONFIG_MP_MAX_NUM_CPUS >= 2 and
+    CONFIG_SYSTEM_TIMER_HAS_SINGLE_OWNER_SUPPORT
+  integration_platforms:
+    - qemu_riscv64/qemu_virt_riscv64/smp
+    - qemu_riscv32/qemu_virt_riscv32/smp
+
+tests:
+  kernel.timer.single_owner: {}
+
+  kernel.timer.single_owner.ticking:
+    extra_configs:
+      - CONFIG_TICKLESS_KERNEL=n
+
+  kernel.timer.single_owner.timeslicing:
+    extra_configs:
+      - CONFIG_TIMESLICING=y
+      - CONFIG_TIMESLICE_SIZE=5

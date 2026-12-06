@@ -81,6 +81,23 @@ config SYSTEM_TIMER_HAS_DISABLE_SUPPORT
 	  This option should be selected by drivers implementing support for
 	  sys_clock_disable() API.
 
+config SYSTEM_TIMER_HAS_SINGLE_OWNER_SUPPORT
+	bool
+	help
+	  This option should be selected by system timer drivers that support
+	  CONFIG_TIMER_SINGLE_OWNER.
+
+config TIMER_SINGLE_OWNER
+	bool "Pin the system tick to the boot CPU in SMP mode"
+	depends on SMP && SYSTEM_TIMER_HAS_SINGLE_OWNER_SUPPORT
+	help
+	  When enabled, only the boot CPU services the system timer interrupt.
+	  Cross-CPU timeout updates are serialized under the system clock lock
+	  without requiring an IPI, preventing timeout blackouts when a non-boot
+	  CPU masks local interrupts for real-time processing.
+
+	  Other CPUs rely on the existing IPI path for scheduling.
+
 config SYSTEM_CLOCK_LOCK_FREE_COUNT
 	bool
 	help
