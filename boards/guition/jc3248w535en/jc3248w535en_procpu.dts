@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026 The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/dts-v1/;
+
+#include <espressif/esp32s3/esp32s3.dtsi>
+#include <espressif/partitions_0x0_default_16M.dtsi>
+#include <zephyr/dt-bindings/pwm/pwm.h>
+#include "jc3248w535en-pinctrl.dtsi"
+
+/ {
+	model = "Guition JC3248W535EN";
+	compatible = "guition,jc3248w535en";
+
+	aliases {
+		uart-0 = &uart0;
+		i2c-0 = &i2c0;
+		pwm-0 = &ledc0;
+		pwm-led0 = &backlight_pwm;
+		sdhc0 = &sdcard0;
+	};
+
+	chosen {
+		zephyr,sram = &sram1;
+		zephyr,console = &usb_serial;
+		zephyr,shell-uart = &usb_serial;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,display = &axs15231b;
+		zephyr,touch = &touch_axs15231b;
+	};
+
+	panel_backlight {
+		compatible = "pwm-leds";
+
+		backlight_pwm: backlight {
+			label = "LCD BACKLIGHT PWM";
+			pwms = <&ledc0 0 PWM_MSEC(10) PWM_POLARITY_NORMAL>;
+		};
+	};
+};
+
+&flash0 {
+	reg = <0x0 DT_SIZE_M(16)>;
+	ranges = <0x0 0x0 DT_SIZE_M(16)>;
+};
+
+/* 8 MB octal PSRAM (ESP32-S3-WROOM-1-N16R8) */
+&psram0 {
+	status = "okay";
+	size = <DT_SIZE_M(8)>;
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&uart0_default>;
+	pinctrl-names = "default";
+};
+
+&usb_serial {
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+/* Touch controller embedded in the AXS15231B panel (no INT, no RESET —
+ * polled by the touch driver)
+ */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
+	/* Bound SCL clock stretching: without it the hardware timeout is set
+	 * to its maximum and a wedged touch controller stalls the transaction
+	 * for effectively forever (blocks the system workqueue).
+	 */
+	scl-timeout-us = <5000>;
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-names = "default";
+
+	touch_axs15231b: axs15231b-touch@3b {
+		compatible = "axs,axs15231b-touch";
+		reg = <0x3b>;
+		status = "okay";
+		screen-width = <320>;
+		screen-height = <480>;
+		display = <&axs15231b>;
+	};
+};
+
+/* Panel AXS15231B: QSPI, half-duplex.
+ * Payload line mode set by the display driver per transfer
+ * (SPI_LINES_QUAD).
+ * cs-gpios: GPIO chip select for the panel (index 0 = reg 0), instead of
+ * hardware CS0. The display driver uses GPIO CS + SPI_HOLD_ON_CS so the
+ * 32-bit command word and the payload share one CS window, as in the
+ * ESP-IDF reference (esp_lcd_panel_io single transaction).
+ */
+&spi3 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	half-duplex;
+	/* GDMA pair 1 = SPI3 (gdma dtsi: even = RX, odd = TX). Note: i2s0
+	 * claims the same GDMA channels in esp32s3_common.dtsi but is
+	 * status-disabled; enabling i2s0 alongside this display would
+	 * conflict. Transfers above 4092 B are split by the SPI driver;
+	 * non-DMA-capable TX buffers get temp-copied per chunk.
+	 */
+	dma-enabled;
+	dma-host = <1>;
+	dmas = <&dma 2>, <&dma 3>;
+	dma-names = "rx", "tx";
+	cs-gpios = <&gpio1 13 GPIO_ACTIVE_LOW>; /* GPIO45 (QSPI CS) */
+	pinctrl-0 = <&spi3_default>;
+	pinctrl-names = "default";
+
+	axs15231b: axs15231b@0 {
+		compatible = "axs,axs15231b";
+		reg = <0x0>;
+		spi-max-frequency = <40000000>;
+		width = <320>;
+		height = <480>;
+		status = "okay";
+	};
+};
+
+/* microSD in SPI mode (on-board socket; pinout from the ESP-IDF project
+ * README: CS=GPIO10, CLK=GPIO12, MOSI=GPIO11, MISO=GPIO13). No card-detect
+ * or power-switch pins.
+ */
+&spi2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+	pinctrl-0 = <&spi2_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+
+	sdcard0: sdhc@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		status = "okay";
+		spi-max-frequency = <20000000>;
+
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+			status = "okay";
+		};
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&ledc0 {
+	status = "okay";
+	pinctrl-0 = <&ledc0_default>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel0@0 {
+		reg = <0x0>;
+		timer = <0>;
+	};
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&trng0 {
+	status = "okay";
+};
+
+&wifi {
+	status = "okay";
+};
+
+&esp32_bt_hci {
+	status = "okay";
+};

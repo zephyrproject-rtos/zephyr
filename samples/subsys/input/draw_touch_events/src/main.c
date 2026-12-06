@@ -11,6 +11,10 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/sys/util.h>
 
+#ifdef CONFIG_AXS15231B
+#include <zephyr/drivers/led.h>
+#endif
+
 LOG_MODULE_REGISTER(sample, LOG_LEVEL_INF);
 
 #if !DT_NODE_EXISTS(DT_CHOSEN(zephyr_touch))
@@ -149,11 +153,18 @@ int main(void)
 		return 0;
 	}
 
+#ifndef CONFIG_AXS15231B
 	ret = clear_screen();
 	if (ret < 0) {
 		LOG_ERR("Failed to clear the screen");
 		return 0;
 	}
+#endif
+
+#ifdef CONFIG_AXS15231B
+	const struct device *backlight = DEVICE_DT_GET(DT_PARENT(DT_ALIAS(pwm_led0)));
+	led_set_brightness(backlight, 0U, 30);
+#endif
 
 	touch_point_drawn.x = CROSS_DIM / 2;
 	touch_point_drawn.y = CROSS_DIM / 2;
