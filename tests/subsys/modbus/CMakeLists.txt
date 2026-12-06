@@ -15,5 +15,5 @@ target_sources(app PRIVATE
 
 if(CONFIG_UART_EMUL)
   # No serial hardware: connect two emulated UARTs crosswise.
-  target_sources(app PRIVATE src/test_modbus_link.c)
+  target_sources(app PRIVATE src/test_modbus_link.c src/test_modbus_flow_ctrl.c)
 endif()
