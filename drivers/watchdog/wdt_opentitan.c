@@ -211,7 +211,7 @@ static int ot_aontimer_init(const struct device *dev)
 
 static struct wdt_ot_aontimer_data ot_aontimer_data;
 
-static struct wdt_ot_aontimer_cfg ot_aontimer_cfg = {
+static const struct wdt_ot_aontimer_cfg ot_aontimer_cfg = {
 	.regs = (volatile uintptr_t) DT_INST_REG_ADDR(0),
 	.clk_freq = DT_INST_PROP(0, clock_frequency),
 	.wdog_lock = DT_INST_PROP(0, wdog_lock),

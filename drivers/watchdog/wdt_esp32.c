@@ -235,7 +235,7 @@ static DEVICE_API(wdt, wdt_api) = {
 
 #define ESP32_WDT_INIT(idx)							   \
 	static struct wdt_esp32_data wdt##idx##_data;				   \
-	static struct wdt_esp32_config wdt_esp32_config##idx = {		   \
+	static const struct wdt_esp32_config wdt_esp32_config##idx = {		   \
 		.wdt_inst = WDT_MWDT##idx,	\
 		.irq_source = DT_IRQ_BY_IDX(DT_NODELABEL(wdt##idx), 0, irq),	\
 		.irq_priority = DT_IRQ_BY_IDX(DT_NODELABEL(wdt##idx), 0, priority),	\

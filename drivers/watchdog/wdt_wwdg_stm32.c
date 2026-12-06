@@ -314,7 +314,7 @@ static struct wwdg_stm32_data wwdg_stm32_dev_data = {
 	.callback = NULL
 };
 
-static struct wwdg_stm32_config wwdg_stm32_dev_config = {
+static const struct wwdg_stm32_config wwdg_stm32_dev_config = {
 	.pclken = STM32_DT_INST_CLOCK_INFO(0),
 	.Instance = (WWDG_TypeDef *)DT_INST_REG_ADDR(0),
 };

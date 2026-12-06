@@ -287,7 +287,7 @@ static int wdt_numaker_init(const struct device *dev)
 }
 
 /* Set config based on DTS */
-static struct wdt_numaker_config wdt_numaker_cfg_inst = {
+static const struct wdt_numaker_config wdt_numaker_cfg_inst = {
 	.wdt_base = (WDT_T *)DT_INST_REG_ADDR(0),
 	.clk_modidx = DT_INST_CLOCKS_CELL(0, clock_module_index),
 	.clk_src = DT_INST_CLOCKS_CELL(0, clock_source),

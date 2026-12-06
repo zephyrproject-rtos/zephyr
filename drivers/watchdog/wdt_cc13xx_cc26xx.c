@@ -238,7 +238,7 @@ static DEVICE_API(wdt, wdt_cc13xx_cc26xx_api) = {
 		.cb = NULL,							 \
 		.flags = 0,							 \
 	};									 \
-	static struct wdt_cc13xx_cc26xx_cfg wdt_cc13xx_cc26xx_cfg_##index = {	 \
+	static const struct wdt_cc13xx_cc26xx_cfg wdt_cc13xx_cc26xx_cfg_##index = { \
 		.reg = DT_INST_REG_ADDR(index),					 \
 		.irq_nmi = DT_INST_PROP(index, interrupt_nmi),			 \
 		.irq_cfg_func = wdt_cc13xx_cc26xx_irq_cfg_##index,		 \

@@ -433,7 +433,7 @@ static DEVICE_API(wdt, wdt_rz_api) = {
 		.device_state = ATOMIC_INIT(0),                                                    \
 	};                                                                                         \
                                                                                                    \
-	static struct wdt_rz_config wdt_rz_config_##inst = {.fsp_api = &g_wdt_on_wdt,              \
+	static const struct wdt_rz_config wdt_rz_config_##inst = {.fsp_api = &g_wdt_on_wdt,        \
 							    .irq = DT_INST_IRQN(inst)};            \
                                                                                                    \
 	static int wdt_rz_init_##inst(const struct device *dev)                                    \
