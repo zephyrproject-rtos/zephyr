@@ -310,11 +310,6 @@ void z_process_perms_all_clear(struct k_process *proc);
 /* clone a domain's [virt,size) onto fresh frames at @a phys (arch, no TLB flush) */
 int z_mem_domain_clone_remap(struct k_mem_domain *domain, void *virt, size_t size,
 			     uintptr_t phys);
-/* page frames of a process address space: no kernel mapping, pinned until freed */
-int z_mem_frames_alloc(sys_sflist_t *frames, size_t count);
-void z_mem_frames_free(sys_sflist_t *frames);
-/* copy @a size bytes from @a src into the frames, through a transient kernel window */
-int z_mem_frames_copy_in(sys_sflist_t *frames, const void *src, size_t size);
 /* system-layer address-space clone teardown / domain accessor (lib/os) */
 void z_process_vm_teardown(void *vm);
 struct k_mem_domain *z_process_vm_domain(void *vm);
@@ -352,6 +347,21 @@ static inline bool z_process_kill(struct k_process *proc)
 	return false;
 }
 #endif /* CONFIG_PROCESS */
+
+#if defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP)
+/* page frames with no kernel mapping, pinned until freed */
+int z_mem_frames_alloc(sys_sflist_t *frames, size_t count);
+void z_mem_frames_free(sys_sflist_t *frames);
+/* copy @a size bytes from @a src into the frames, through a transient kernel window */
+int z_mem_frames_copy_in(sys_sflist_t *frames, const void *src, size_t size);
+#endif /* CONFIG_PROCESS_VM || CONFIG_MEM_PAGE_REMAP */
+
+#ifdef CONFIG_MEM_PAGE_REMAP
+/* reserve @a size bytes of kernel virtual address space, unmapped, between guard pages */
+void *z_mem_virt_reserve(size_t size);
+/* release a reservation whose pages are unmapped again */
+void z_mem_virt_release(void *addr, size_t size);
+#endif /* CONFIG_MEM_PAGE_REMAP */
 
 #ifdef CONFIG_PROCESS
 /* a dead thread's TCB still owned by the process layer: an unreaped process's

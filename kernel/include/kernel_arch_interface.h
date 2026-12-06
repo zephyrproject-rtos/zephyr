@@ -406,6 +406,31 @@ int arch_mem_domain_page_attr_set(struct k_mem_domain *domain, void *virt, size_
 				  k_mem_partition_attr_t attr);
 #endif /* CONFIG_MEM_WRITE_FAULT_HOOK && CONFIG_USERSPACE */
 
+#if defined(CONFIG_MEM_PAGE_REMAP) && defined(CONFIG_USERSPACE)
+/**
+ * Point one page of a memory domain at another page frame
+ *
+ * The page lies within a partition already added to the domain. Its leaf
+ * page-table entry in the domain's tables is replaced by a mapping of
+ * @a phys carrying @a attr; the kernel's own tables and other domains keep
+ * their mapping of @a virt. A domain whose tables are the kernel's (the
+ * default domain of an architecture that shares them) changes the kernel's
+ * view as well. The domain may be live: the stale translation is invalidated
+ * on every CPU the architecture can reach, so a thread of the domain that
+ * faulted on the page can retry as soon as this returns.
+ *
+ * @param domain Memory domain
+ * @param virt Page-aligned virtual address
+ * @param phys Page-aligned physical address of the frame to map
+ * @param attr Partition attributes of the new mapping
+ *
+ * @retval 0 on success
+ * @retval -errno on failure
+ */
+int arch_mem_domain_page_remap(struct k_mem_domain *domain, void *virt, uintptr_t phys,
+			       k_mem_partition_attr_t attr);
+#endif /* CONFIG_MEM_PAGE_REMAP && CONFIG_USERSPACE */
+
 /**
  * Update page frame database with reserved pages
  *

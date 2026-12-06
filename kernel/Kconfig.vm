@@ -134,6 +134,15 @@ config MEM_WRITE_FAULT_HOOK
 	  can track modifications to pages it manages. Selected by the
 	  subsystem that provides the hook.
 
+config MEM_PAGE_REMAP
+	bool
+	depends on ARCH_HAS_MEM_PAGE_REMAP
+	help
+	  Let a subsystem point single pages of a memory domain at page frames
+	  of its own with arch_mem_domain_page_remap(), and reserve kernel
+	  virtual address space to map frames at with z_mem_virt_reserve().
+	  Selected by the subsystem that needs it.
+
 menuconfig DEMAND_PAGING
 	bool "Demand paging [EXPERIMENTAL]"
 	depends on ARCH_HAS_DEMAND_PAGING

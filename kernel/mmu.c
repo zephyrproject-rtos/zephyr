@@ -438,11 +438,11 @@ static void free_page_frame_list_init(void)
 	sys_sflist_init(&free_page_frame_list);
 }
 
-#ifdef CONFIG_PROCESS_VM
+#if defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP)
 /*
- * Page frames owned by a process address space. They have no kernel mapping:
- * the kernel reaches them through a transient window, the process through
- * its own tables, and they return to the free list with the process.
+ * Page frames with no kernel mapping: the kernel reaches them through a
+ * transient window, a memory domain through its own tables, and they return
+ * to the free list when their owner frees them.
  */
 int z_mem_frames_alloc(sys_sflist_t *frames, size_t count)
 {
@@ -545,7 +545,53 @@ int z_mem_frames_copy_in(sys_sflist_t *frames, const void *src, size_t size)
 
 	return ret;
 }
-#endif /* CONFIG_PROCESS_VM */
+#endif /* CONFIG_PROCESS_VM || CONFIG_MEM_PAGE_REMAP */
+
+#ifdef CONFIG_MEM_PAGE_REMAP
+void *z_mem_virt_reserve(size_t size)
+{
+	uint8_t *region;
+	size_t total_size;
+	k_spinlock_key_t key;
+	int ret;
+
+	if ((size == 0U) || ((size % CONFIG_MMU_PAGE_SIZE) != 0U) ||
+	    size_add_overflow(size, CONFIG_MMU_PAGE_SIZE * 2, &total_size)) {
+		return NULL;
+	}
+
+	key = k_spin_lock(&z_mm_lock);
+	region = virt_region_alloc(total_size, CONFIG_MMU_PAGE_SIZE);
+	if (region != NULL) {
+		/* the guard pages fault; the pages between them are the caller's to map */
+		ret = arch_mem_unmap(region, CONFIG_MMU_PAGE_SIZE);
+		if (ret == 0) {
+			ret = arch_mem_unmap(region + CONFIG_MMU_PAGE_SIZE + size,
+					     CONFIG_MMU_PAGE_SIZE);
+		}
+		__ASSERT(ret == 0, "%s: arch_mem_unmap() returned %d", __func__, ret);
+		if (ret != 0) {
+			/* a guard page may still be mapped somewhere: the region is lost */
+			region = NULL;
+		}
+	}
+	k_spin_unlock(&z_mm_lock, key);
+
+	return (region != NULL) ? region + CONFIG_MMU_PAGE_SIZE : NULL;
+}
+
+void z_mem_virt_release(void *addr, size_t size)
+{
+	uint8_t *region = (uint8_t *)addr - CONFIG_MMU_PAGE_SIZE;
+	k_spinlock_key_t key;
+
+	k_mem_assert_virtual_region(region, size + CONFIG_MMU_PAGE_SIZE * 2);
+
+	key = k_spin_lock(&z_mm_lock);
+	virt_region_free(region, size + CONFIG_MMU_PAGE_SIZE * 2);
+	k_spin_unlock(&z_mm_lock, key);
+}
+#endif /* CONFIG_MEM_PAGE_REMAP */
 
 #if defined(CONFIG_MEM_WRITE_FAULT_HOOK) && defined(CONFIG_USERSPACE)
 void z_syscall_memory_cow(const void *ptr, size_t size)
