@@ -34,6 +34,24 @@ File contents
    with their address and is mapped in place, so every mapping of it aliases
    the same memory; as they share the address, unmapping it releases them all.
 
+Shared pages
+   With :kconfig:option:`CONFIG_ZVFS_PAGE_CACHE`, on an MMU whose architecture
+   can point one page of one memory domain at a frame of its own
+   (:kconfig:option:`CONFIG_ARCH_HAS_MEM_PAGE_REMAP`), the mappings of a file
+   share its pages: a page is read once into a page frame and mapped into every
+   mapping of it, in every process, so a store through one shared mapping is in
+   the others at once. A private mapping maps the file's pages read-only and
+   copies a page on the first write to it; a process cloned with its address
+   space keeps sharing the pages of its private mappings with its parent until
+   either side writes. An anonymous private mapping starts on one page of zeros
+   and takes a frame for each page as it is written. The kernel fills, re-reads
+   and zeroes a frame through a one-page window of its own. Pages live while a
+   mapping holds them; a file that
+   is unlinked or renamed keeps its pages for the mappings that have them, and a
+   new mapping of the name reads the new file. When no frame is left for the
+   copy a write needs, the write is a bus error (``K_SIG_BUS``) to the process.
+   Without the option every file mapping is its own copy of the file.
+
 Running executables
    With :kconfig:option:`CONFIG_ZVFS_TEXT_BUSY` a regular file is held from its
    load as a process's image (``sys_exec_load()``) until that process, and every
@@ -67,7 +85,8 @@ Ownership
    by the next mapping operation. A process created with a copy of its parent's
    address space (:kconfig:option:`CONFIG_PROCESS_VM`) inherits the parent's
    mappings: shared mappings keep aliasing the same pages, private ones are
-   copied along with the rest of the writable memory. A process started on a
+   copied along with the rest of the writable memory, or shared until written
+   with :kconfig:option:`CONFIG_ZVFS_PAGE_CACHE`. A process started on a
    new image has no mappings. Mapping operations only reach the caller's own
    process's mappings.
 

@@ -27,6 +27,18 @@
  * for its pages; the last copy to go releases an original its owner has
  * already unmapped.
  *
+ * With CONFIG_ZVFS_PAGE_CACHE the mappings of a file share its pages: a
+ * page is read once into a frame of its own and mapped into every mapping of
+ * it through that mapping's domain. A private mapping maps the file's pages
+ * read-only and copies one on the first write to it (z_mem_write_fault());
+ * a cloned process shares the pages of its private mappings with its parent
+ * the same way, until either side writes. Every mapping keeps its own view
+ * of its pages; the root of a range (the mapping that reserved it) also keeps
+ * the kernel's mapping of the range on the file's pages, and the kernel fills
+ * or zeroes a frame through a one-page window. A page lives while a mapping
+ * holds it. An anonymous private mapping starts on one page of zeros and
+ * takes a frame for each page as it is written.
+ *
  * With CONFIG_ZVFS_MMAP_DIRTY_TRACK the pages of a shared, writable file
  * mapping start write-protected. The first write to a page faults into
  * z_mem_write_fault(), which records the page as modified and makes it
@@ -45,6 +57,7 @@
 
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/internal/mm.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/kernel/mm/demand_paging.h>
 #include <zephyr/sys/dlist.h>
@@ -63,6 +76,11 @@
 #define MMAP_PROT_MASK  (ZVFS_PROT_READ | ZVFS_PROT_WRITE | ZVFS_PROT_EXEC)
 #define MMAP_FLAGS_MASK (ZVFS_MAP_SHARED | ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS)
 #define MMAP_MS_MASK    (ZVFS_MS_ASYNC | ZVFS_MS_INVALIDATE | ZVFS_MS_SYNC)
+
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+struct pc_file;
+struct pc_page;
+#endif
 
 struct zvfs_mapping {
 	sys_dnode_t node;
@@ -110,6 +128,14 @@ struct zvfs_mapping {
 	/* the file's size as last seen; SIZE_MAX when unknown */
 	size_t eof;
 #endif
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	/* the file whose pages the mapping shares */
+	struct pc_file *pc;
+	/* the page each page of the mapping is on: the file's, or a copy of its own */
+	struct pc_page **pages;
+	/* a root: the file pages the kernel's mapping of the range points at */
+	struct pc_page **kview;
+#endif
 	uint8_t prot;
 	uint8_t flags;
 };
@@ -154,6 +180,472 @@ static inline struct zvfs_mapping *mapping_root(struct zvfs_mapping *m)
 {
 	return (m->origin != NULL) ? m->origin : m;
 }
+
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+/* a file with mapped pages: by device and serial number, by object when it has none */
+struct pc_file {
+	sys_dnode_t node;
+	uint32_t dev;
+	uint64_t ino;
+	const void *obj;
+	sys_dlist_t pages;
+	/* mappings of the file */
+	int refs;
+	/* unlinked or renamed: no new mapping joins */
+	bool stale;
+};
+
+/* a page frame: a page of a file, or the copy a mapping took of one */
+struct pc_page {
+	sys_dnode_t node;
+	struct pc_file *file;
+	size_t index;
+	struct k_mem_page_frame *pf;
+	/* mapping pages and kernel views on it */
+	int refs;
+	/* a file page written through a shared mapping, not yet written back */
+	bool dirty;
+};
+
+static sys_dlist_t pc_files = SYS_DLIST_STATIC_INIT(&pc_files);
+/* one page of kernel address space, mapped onto a frame to fill or zero it; mmap_lock held */
+static uint8_t *pc_window;
+/* a write whose copy ran out of frames: a bus error to z_mem_bus_fault() */
+static uintptr_t cow_failed;
+/* the page every page of an anonymous private mapping starts on; the kernel's frame, never freed */
+static uint8_t pc_zero_mem[MMAP_PAGE] __aligned(MMAP_PAGE);
+static struct pc_page pc_zero = {
+	.refs = 1,
+};
+
+static void pc_kernel_prot(struct zvfs_mapping *m, int prot);
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_MEM_BUS_FAULT_HOOK)
+static int pc_pages_apply(struct zvfs_mapping *m);
+#endif
+
+static inline bool mapping_cached(const struct zvfs_mapping *m)
+{
+	return m->pages != NULL;
+}
+
+static inline bool mapping_private(const struct zvfs_mapping *m)
+{
+	return (m->flags & ZVFS_MAP_PRIVATE) != 0;
+}
+
+static inline uintptr_t pc_page_phys(const struct pc_page *pg)
+{
+	if (pg == &pc_zero) {
+		return k_mem_phys_addr(pc_zero_mem);
+	}
+
+	return k_mem_page_frame_to_phys(pg->pf);
+}
+
+/* a copy one mapping alone holds: written in place */
+static inline bool pc_page_exclusive(const struct pc_page *pg)
+{
+	return (pg != &pc_zero) && (pg->file == NULL) && (pg->refs == 1);
+}
+
+static struct k_mem_page_frame *pc_frame_alloc(void)
+{
+	sys_sflist_t frames;
+
+	sys_sflist_init(&frames);
+	if (z_mem_frames_alloc(&frames, 1) != 0) {
+		return NULL;
+	}
+
+	return CONTAINER_OF(sys_sflist_get(&frames), struct k_mem_page_frame, node);
+}
+
+static void pc_frame_free(struct k_mem_page_frame *pf)
+{
+	sys_sflist_t frames;
+
+	sys_sflist_init(&frames);
+	sys_sfnode_init(&pf->node, 0);
+	sys_sflist_append(&frames, &pf->node);
+	z_mem_frames_free(&frames);
+}
+
+/* one reference less; the page goes with the last. list_lock held */
+static void pc_page_put(struct pc_page *pg)
+{
+	pg->refs--;
+	if ((pg->refs > 0) || (pg == &pc_zero)) {
+		return;
+	}
+	if (pg->file != NULL) {
+		sys_dlist_remove(&pg->node);
+	}
+	pc_frame_free(pg->pf);
+	k_free(pg);
+}
+
+static int pc_window_map(uintptr_t phys)
+{
+	if (pc_window == NULL) {
+		pc_window = z_mem_virt_reserve(MMAP_PAGE);
+		if (pc_window == NULL) {
+			return -ENOMEM;
+		}
+	}
+
+	return arch_mem_map(pc_window, phys, MMAP_PAGE, K_MEM_PERM_RW);
+}
+
+static void pc_window_unmap(void)
+{
+	(void)arch_mem_unmap(pc_window, MMAP_PAGE);
+}
+
+/* the size of the file behind @a m, SIZE_MAX when it does not say */
+static size_t pc_file_size(const struct zvfs_mapping *m)
+{
+	struct zvfs_stat st;
+
+	if ((zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_STAT, &st) != 0) ||
+	    (st.size < 0)) {
+		return SIZE_MAX;
+	}
+
+	return (size_t)st.size;
+}
+
+/*
+ * Read the file's page onto @a pg through @a m; bytes past the end of the
+ * file, @a size, read as zero, and a page wholly past it is not read at all.
+ */
+static int pc_page_read(const struct zvfs_mapping *m, struct pc_page *pg, size_t size)
+{
+	size_t pos = 0;
+	int ret = 0;
+
+	if (pc_window_map(pc_page_phys(pg)) != 0) {
+		errno = ENOMEM;
+		return -1;
+	}
+	while ((pg->index * MMAP_PAGE < size) && (pos < MMAP_PAGE)) {
+		ssize_t n = m->vtable->read_offs(m->obj, pc_window + pos, MMAP_PAGE - pos,
+						 pg->index * MMAP_PAGE + pos);
+
+		if (n < 0) {
+			ret = -1;
+			break;
+		}
+		if (n == 0) {
+			break;
+		}
+		pos += n;
+	}
+	if ((ret == 0) && (pos < MMAP_PAGE)) {
+		memset(pc_window + pos, 0, MMAP_PAGE - pos);
+	}
+	pc_window_unmap();
+
+	return ret;
+}
+
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+/* zero [from, to) of the page */
+static void pc_page_zero(struct pc_page *pg, size_t from, size_t to)
+{
+	if (pc_window_map(pc_page_phys(pg)) == 0) {
+		memset(pc_window + from, 0, to - from);
+		pc_window_unmap();
+	}
+}
+#endif /* CONFIG_MEM_BUS_FAULT_HOOK */
+
+static bool pc_file_is(const struct pc_file *f, const struct zvfs_stat *st, const void *obj)
+{
+	if (f->stale) {
+		return false;
+	}
+	if ((st != NULL) && (st->ino != 0) && (f->ino != 0)) {
+		return (f->dev == st->dev) && (f->ino == st->ino);
+	}
+
+	return f->obj == obj;
+}
+
+/* the file behind @a m, joined or created; mmap_lock held */
+static struct pc_file *pc_file_get(const struct zvfs_mapping *m)
+{
+	struct zvfs_stat st;
+	struct pc_file *f;
+	struct pc_file *found = NULL;
+	bool known = zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_STAT, &st) == 0;
+
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&pc_files, f, node) {
+			if (pc_file_is(f, known ? &st : NULL, m->obj)) {
+				f->refs++;
+				found = f;
+				break;
+			}
+		}
+	}
+	if (found != NULL) {
+		return found;
+	}
+
+	f = k_calloc(1, sizeof(*f));
+	if (f == NULL) {
+		return NULL;
+	}
+	f->dev = known ? st.dev : 0;
+	f->ino = known ? st.ino : 0;
+	f->obj = m->obj;
+	sys_dlist_init(&f->pages);
+	f->refs = 1;
+	K_SPINLOCK(&list_lock) {
+		sys_dlist_append(&pc_files, &f->node);
+	}
+
+	return f;
+}
+
+static void pc_file_put(struct pc_file *f)
+{
+	bool last = false;
+
+	K_SPINLOCK(&list_lock) {
+		f->refs--;
+		if (f->refs == 0) {
+			sys_dlist_remove(&f->node);
+			last = true;
+		}
+	}
+	if (last) {
+		k_free(f);
+	}
+}
+
+/* the file's page @a index: present, or read now through @a m; mmap_lock held */
+static struct pc_page *pc_page_get(const struct zvfs_mapping *m, struct pc_file *f, size_t index,
+				   size_t size)
+{
+	struct pc_page *pg;
+	struct pc_page *found = NULL;
+
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&f->pages, pg, node) {
+			if (pg->index == index) {
+				pg->refs++;
+				found = pg;
+				break;
+			}
+		}
+	}
+	if (found != NULL) {
+		return found;
+	}
+
+	pg = k_calloc(1, sizeof(*pg));
+	if (pg == NULL) {
+		errno = ENOMEM;
+		return NULL;
+	}
+	pg->pf = pc_frame_alloc();
+	if (pg->pf == NULL) {
+		k_free(pg);
+		errno = ENOMEM;
+		return NULL;
+	}
+	pg->file = f;
+	pg->index = index;
+	pg->refs = 1;
+	if (pc_page_read(m, pg, size) < 0) {
+		pc_frame_free(pg->pf);
+		k_free(pg);
+		return NULL;
+	}
+	K_SPINLOCK(&list_lock) {
+		sys_dlist_append(&f->pages, &pg->node);
+	}
+
+	return pg;
+}
+
+/* release the mapping's own references on its pages */
+static void pc_pages_put(struct zvfs_mapping *m)
+{
+	size_t n = m->len / MMAP_PAGE;
+
+	K_SPINLOCK(&list_lock) {
+		for (size_t i = 0; i < n; i++) {
+			if (m->pages[i] != NULL) {
+				pc_page_put(m->pages[i]);
+				m->pages[i] = NULL;
+			}
+		}
+	}
+	k_free(m->pages);
+	m->pages = NULL;
+}
+
+/* pages [from, to) of @a m, referenced once more, in @a pages; list_lock held */
+static void pc_pages_dup(struct zvfs_mapping *m, size_t from, size_t to, struct pc_page **pages)
+{
+	for (size_t i = from; i < to; i++) {
+		pages[i - from] = m->pages[i];
+		m->pages[i]->refs++;
+	}
+}
+
+/* the kernel's mapping of [start, end) of a root's range, and its hold on the file's pages */
+static void pc_kview_drop(struct zvfs_mapping *root, uint8_t *start, uint8_t *end)
+{
+	(void)arch_mem_unmap(start, end - start);
+	K_SPINLOCK(&list_lock) {
+		for (uint8_t *page = start; page < end; page += MMAP_PAGE) {
+			size_t i = (page - (uint8_t *)root->mem) / MMAP_PAGE;
+
+			if (root->kview[i] != NULL) {
+				pc_page_put(root->kview[i]);
+				root->kview[i] = NULL;
+			}
+		}
+	}
+}
+
+/* a root's kernel mapping of its range, the file pages it points at, the range and the file */
+static void pc_storage_free(struct zvfs_mapping *m)
+{
+	if (m->pages != NULL) {
+		pc_pages_put(m);
+	}
+	if (m->kview != NULL) {
+		if (m->mem != NULL) {
+			pc_kview_drop(m, m->mem, (uint8_t *)m->mem + m->mem_size);
+		}
+		k_free(m->kview);
+		m->kview = NULL;
+	}
+	if (m->mem != NULL) {
+		z_mem_virt_release(m->mem, m->mem_size);
+		m->mem = NULL;
+	}
+	if (m->pc != NULL) {
+		pc_file_put(m->pc);
+		m->pc = NULL;
+	}
+}
+
+/* the kernel's view of @a run pages of @a m from page @a idx, on the frames from @a phys */
+static int pc_kview_map(struct zvfs_mapping *m, size_t idx, uintptr_t phys, size_t run, bool anon)
+{
+	/* the page of zeros is never written: copied first */
+	if (arch_mem_map(m->addr + idx * MMAP_PAGE, phys, run * MMAP_PAGE,
+			 anon ? 0 : K_MEM_PERM_RW) != 0) {
+		errno = ENOMEM;
+		return -1;
+	}
+
+	return 0;
+}
+
+/*
+ * The range, the kernel's mapping of it on the file's pages (or the page of
+ * zeros of an anonymous mapping), and the mapping's own view of them. Returns
+ * -1 with errno set.
+ */
+static int pc_storage_alloc(struct zvfs_mapping *m)
+{
+	const bool anon = m->obj == NULL;
+	uintptr_t run_phys = 0;
+	size_t run = 0;
+	size_t n = m->len / MMAP_PAGE;
+	size_t first = m->off / MMAP_PAGE;
+	size_t size = anon ? 0 : pc_file_size(m);
+
+	errno = ENOMEM;
+	m->pages = k_calloc(n, sizeof(*m->pages));
+	m->kview = k_calloc(n, sizeof(*m->kview));
+	if ((m->pages == NULL) || (m->kview == NULL)) {
+		goto fail;
+	}
+	if (!anon) {
+		m->pc = pc_file_get(m);
+		if (m->pc == NULL) {
+			goto fail;
+		}
+	}
+	m->mem = z_mem_virt_reserve(m->len);
+	if (m->mem == NULL) {
+		goto fail;
+	}
+	m->mem_size = m->len;
+	m->addr = m->mem;
+	for (size_t i = 0; i < n; i++) {
+		struct pc_page *pg = &pc_zero;
+
+		if (!anon) {
+			pg = pc_page_get(m, m->pc, first + i, size);
+			if (pg == NULL) {
+				goto fail;
+			}
+			K_SPINLOCK(&list_lock) {
+				pg->refs++;
+			}
+		} else {
+			K_SPINLOCK(&list_lock) {
+				pg->refs += 2;
+			}
+		}
+		m->pages[i] = pg;
+		m->kview[i] = pg;
+		/* a run of contiguous frames is mapped at once */
+		if ((run != 0U) && (pc_page_phys(pg) != run_phys + run * MMAP_PAGE)) {
+			if (pc_kview_map(m, i - run, run_phys, run, anon) != 0) {
+				goto fail;
+			}
+			run = 0;
+		}
+		if (run == 0U) {
+			run_phys = pc_page_phys(pg);
+		}
+		run++;
+	}
+	if ((run != 0U) && (pc_kview_map(m, n - run, run_phys, run, anon) != 0)) {
+		goto fail;
+	}
+
+	return 0;
+
+fail:
+	pc_storage_free(m);
+	m->addr = NULL;
+
+	return -1;
+}
+
+void z_zvfs_mmap_unlinked(uint32_t dev, uint64_t ino)
+{
+	struct pc_file *f;
+
+	if (ino == 0) {
+		return;
+	}
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&pc_files, f, node) {
+			if ((f->dev == dev) && (f->ino == ino)) {
+				f->stale = true;
+			}
+		}
+	}
+}
+#else
+static inline bool mapping_cached(const struct zvfs_mapping *m)
+{
+	ARG_UNUSED(m);
+
+	return false;
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 
 #ifdef CONFIG_MEM_BUS_FAULT_HOOK
 /* the page lies wholly past the end of the mapped file */
@@ -222,6 +714,12 @@ static uint32_t prot_to_kernel_flags(int prot)
 static void mapping_kernel_prot(struct zvfs_mapping *m, int prot)
 {
 #ifdef CONFIG_MMU
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		pc_kernel_prot(m, prot);
+		return;
+	}
+#endif
 	if (mapping_root(m)->mem != NULL) {
 		(void)k_mem_update_flags(m->addr, m->len, prot_to_kernel_flags(prot));
 	}
@@ -298,6 +796,12 @@ static int mapping_user_grant(struct zvfs_mapping *m, int prot)
 		return 0;
 	}
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	/* the shared pages of a private mapping are written only once copied */
+	if (mapping_cached(m) && mapping_private(m)) {
+		prot &= ~ZVFS_PROT_WRITE;
+	}
+#endif
 	m->part = (struct k_mem_partition){
 		.start = (uintptr_t)m->addr,
 		/* a memory-protection region covers the whole (power-of-two) storage */
@@ -313,6 +817,17 @@ static int mapping_user_grant(struct zvfs_mapping *m, int prot)
 		return ret;
 	}
 	m->granted = true;
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		/* the partition took the kernel's view; the mapping's own differs page by page */
+		K_SPINLOCK(&list_lock) {
+			(void)pc_pages_apply(m);
+		}
+		domain_apply_current(m->domain);
+
+		return 0;
+	}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 #ifdef CONFIG_MEM_BUS_FAULT_HOOK
 	for (size_t idx = 0; idx < m->len / MMAP_PAGE; idx++) {
 		if (page_past_eof(m, idx)) {
@@ -385,7 +900,7 @@ static inline int mapping_page_prot(const struct zvfs_mapping *m, int prot)
 
 static void mapping_track_init(struct zvfs_mapping *m)
 {
-	if (m->dirty && (m->mem != NULL)) {
+	if (m->dirty && (m->mem != NULL) && !mapping_cached(m)) {
 		/* without a map the whole mapping is written back */
 		m->dirty_map = k_calloc(DIV_ROUND_UP(m->len / MMAP_PAGE, BITS_PER_LONG),
 					sizeof(unsigned long));
@@ -429,6 +944,154 @@ static k_mem_partition_attr_t page_attr(struct zvfs_mapping *m, size_t idx, int 
 }
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+/* the protection one page of the mapping carries */
+static int pc_page_prot(const struct zvfs_mapping *m, size_t idx)
+{
+	const struct pc_page *pg = m->pages[idx];
+	int prot = m->prot;
+
+	if (mapping_private(m)) {
+		/* a page the mapping shares: copied on write */
+		if (!pc_page_exclusive(pg)) {
+			prot &= ~ZVFS_PROT_WRITE;
+		}
+	} else if (m->dirty && !pg->dirty) {
+		/* a shared mapping's clean page: the first write marks it */
+		prot &= ~ZVFS_PROT_WRITE;
+	}
+
+	return prot;
+}
+
+/* the mapping's view of one of its pages: the frame it is on, at its protection */
+static int pc_page_apply(struct zvfs_mapping *m, size_t idx)
+{
+	uint8_t *page = m->addr + idx * MMAP_PAGE;
+	uintptr_t phys = pc_page_phys(m->pages[idx]);
+	int prot = pc_page_prot(m, idx);
+
+#ifdef CONFIG_USERSPACE
+	if (m->granted) {
+		return arch_mem_domain_page_remap(m->domain, page, phys, page_attr(m, idx, prot));
+	}
+	if (m->domain != NULL) {
+		/* not granted: nothing to see */
+		return 0;
+	}
+#endif /* CONFIG_USERSPACE */
+	/* the kernel's mapping is this mapping's view */
+	(void)arch_mem_unmap(page, MMAP_PAGE);
+
+	return arch_mem_map(page, phys, MMAP_PAGE, prot_to_kernel_flags(prot));
+}
+
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_MEM_BUS_FAULT_HOOK)
+/* list_lock held */
+static int pc_pages_apply(struct zvfs_mapping *m)
+{
+	int ret = 0;
+
+	for (size_t idx = 0; (ret == 0) && (idx < m->len / MMAP_PAGE); idx++) {
+		ret = pc_page_apply(m, idx);
+	}
+
+	return ret;
+}
+#endif /* CONFIG_USERSPACE || CONFIG_MEM_BUS_FAULT_HOOK */
+
+/* every view of a page of the range @a root reserved, after the kernel's mapping of it changed */
+static void pc_views_apply(struct zvfs_mapping *root, uint8_t *start, uint8_t *end)
+{
+	struct zvfs_mapping *r;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, r, node) {
+		if (!mapping_cached(r) || (mapping_root(r) != root)) {
+			continue;
+		}
+		for (uint8_t *page = MAX(start, r->addr); page < MIN(end, r->addr + r->len);
+		     page += MMAP_PAGE) {
+			(void)pc_page_apply(r, (page - r->addr) / MMAP_PAGE);
+		}
+	}
+}
+
+/* every view of a file's page, in every mapping of the file; list_lock held */
+static void pc_page_views_apply(struct pc_page *pg)
+{
+	struct zvfs_mapping *r;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, r, node) {
+		size_t first = r->off / MMAP_PAGE;
+
+		if (!mapping_cached(r) || (r->pc != pg->file) || (pg->index < first) ||
+		    (pg->index >= first + r->len / MMAP_PAGE)) {
+			continue;
+		}
+		if (r->pages[pg->index - first] == pg) {
+			(void)pc_page_apply(r, pg->index - first);
+		}
+	}
+}
+
+/* the kernel's mapping of the range at new flags, then every view of it again */
+static void pc_kernel_prot(struct zvfs_mapping *m, int prot)
+{
+	/* writes land on a private mapping's own copies, and a shared one's first write marks */
+	if (mapping_private(m) || m->dirty) {
+		prot &= ~ZVFS_PROT_WRITE;
+	}
+	(void)k_mem_update_flags(m->addr, m->len, prot_to_kernel_flags(prot));
+	K_SPINLOCK(&list_lock) {
+		pc_views_apply(mapping_root(m), m->addr, m->addr + m->len);
+	}
+}
+
+/* copy the page the mapping is about to write, or make the copy it holds alone writable */
+static int pc_cow(struct zvfs_mapping *m, size_t idx)
+{
+	struct pc_page *pg = m->pages[idx];
+
+	if (!pc_page_exclusive(pg)) {
+		struct pc_page *copy = k_calloc(1, sizeof(*copy));
+		sys_sflist_t frames;
+
+		if (copy == NULL) {
+			return -ENOMEM;
+		}
+		sys_sflist_init(&frames);
+		/* the page as this mapping sees it now */
+		if ((z_mem_frames_alloc(&frames, 1) != 0) ||
+		    (z_mem_frames_copy_in(&frames, m->addr + idx * MMAP_PAGE, MMAP_PAGE) != 0)) {
+			z_mem_frames_free(&frames);
+			k_free(copy);
+			return -ENOMEM;
+		}
+		copy->pf = CONTAINER_OF(sys_sflist_get(&frames), struct k_mem_page_frame, node);
+		copy->refs = 1;
+		m->pages[idx] = copy;
+		pc_page_put(pg);
+	}
+
+	return pc_page_apply(m, idx);
+}
+
+/* re-read the file's pages of [start, end) of the mapping; the copies it took stay */
+static int pc_refill(struct zvfs_mapping *m, size_t start, size_t end)
+{
+	size_t size = pc_file_size(m);
+	int ret = 0;
+
+	for (size_t idx = start / MMAP_PAGE; (ret == 0) && (idx * MMAP_PAGE < end); idx++) {
+		if (m->pages[idx]->file != NULL) {
+			ret = pc_page_read(m, m->pages[idx], size);
+		}
+	}
+
+	return ret;
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
+
 /* change one page's protection in the kernel view and in the granted domain */
 static void page_set_prot(struct zvfs_mapping *m, size_t idx, int prot)
 {
@@ -437,6 +1100,16 @@ static void page_set_prot(struct zvfs_mapping *m, size_t idx, int prot)
 	struct zvfs_mapping *c;
 #endif
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		/* a shared mapping's kernel view follows; every view of the page derives its own */
+		if (!mapping_private(m)) {
+			(void)k_mem_update_flags(page, MMAP_PAGE, prot_to_kernel_flags(prot));
+		}
+		pc_page_views_apply(m->pages[idx]);
+		return;
+	}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 	(void)k_mem_update_flags(page, MMAP_PAGE, prot_to_kernel_flags(prot));
 #ifdef CONFIG_USERSPACE
 	if (m->granted) {
@@ -455,6 +1128,23 @@ static void page_set_prot(struct zvfs_mapping *m, size_t idx, int prot)
 #endif
 }
 
+#ifdef CONFIG_USERSPACE
+/*
+ * the mapping at the faulting address that the faulting thread sees: its domain's, or the kernel's
+ */
+static bool mapping_faulting(const struct zvfs_mapping *m)
+{
+	return (m->domain == NULL) || (m->domain == k_current_get()->mem_domain_info.mem_domain);
+}
+#else
+static inline bool mapping_faulting(const struct zvfs_mapping *m)
+{
+	ARG_UNUSED(m);
+
+	return true;
+}
+#endif /* CONFIG_USERSPACE */
+
 bool z_mem_write_fault(void *addr)
 {
 	uintptr_t a = (uintptr_t)addr;
@@ -463,8 +1153,8 @@ bool z_mem_write_fault(void *addr)
 
 	K_SPINLOCK(&list_lock) {
 		SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
-			if (!mapping_tracked(m) || (a < (uintptr_t)m->addr) ||
-			    (a >= (uintptr_t)m->addr + m->len)) {
+			if ((m->owner == NULL) || (a < (uintptr_t)m->addr) ||
+			    (a >= (uintptr_t)m->addr + m->len) || !mapping_faulting(m)) {
 				continue;
 			}
 			if ((m->prot & ZVFS_PROT_WRITE) == 0) {
@@ -479,6 +1169,33 @@ bool z_mem_write_fault(void *addr)
 				break;
 			}
 #endif /* CONFIG_MEM_BUS_FAULT_HOOK */
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+			if (mapping_cached(m)) {
+				if (mapping_private(m)) {
+					int ret = pc_cow(m, idx);
+
+					if (ret == -ENOMEM) {
+						cow_failed = a;
+					}
+					handled = ret == 0;
+				} else if (m->dirty) {
+					m->pages[idx]->dirty = true;
+					page_set_prot(m, idx, m->prot);
+					handled = true;
+				}
+				break;
+			}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
+			/*
+			 * a forked copy of a mapping with pages of its own is tracked by its
+			 * original
+			 */
+			if ((m->origin != NULL) && !m->piece) {
+				m = mapping_root(m);
+			}
+			if (!mapping_tracked(m)) {
+				break;
+			}
 			page_dirty_set(m, idx, true);
 			page_set_prot(m, idx, m->prot);
 			handled = true;
@@ -497,6 +1214,14 @@ bool z_mem_bus_fault(void *addr)
 	bool bus = false;
 
 	K_SPINLOCK(&list_lock) {
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+		if ((cow_failed != 0) && ((a / MMAP_PAGE) == (cow_failed / MMAP_PAGE))) {
+			/* no frame for the copy the write needed */
+			cow_failed = 0;
+			bus = true;
+			K_SPINLOCK_BREAK;
+		}
+#endif
 		SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
 			if ((a >= (uintptr_t)m->addr) && (a < (uintptr_t)m->addr + m->len) &&
 			    page_past_eof(m, (a - (uintptr_t)m->addr) / MMAP_PAGE)) {
@@ -520,16 +1245,67 @@ static void mapping_zero(struct zvfs_mapping *m, size_t from, size_t to)
 	}
 }
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+/* the file behind @a obj is @a size bytes long now: its pages and every mapping of it follow */
+static void pc_resize(const void *obj, size_t size)
+{
+	struct zvfs_mapping *m;
+	struct pc_file *f = NULL;
+	size_t old = SIZE_MAX;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+		if (mapping_cached(m) && (m->obj == obj)) {
+			f = m->pc;
+			old = m->eof;
+			break;
+		}
+	}
+	if (f == NULL) {
+		return;
+	}
+	if ((old != SIZE_MAX) && (old != size)) {
+		/* the bytes between the old and the new end read as zero */
+		size_t lo = MIN(old, size);
+		size_t hi = MAX(old, size);
+		struct pc_page *pg;
+
+		K_SPINLOCK(&list_lock) {
+			SYS_DLIST_FOR_EACH_CONTAINER(&f->pages, pg, node) {
+				size_t ps = pg->index * MMAP_PAGE;
+
+				if ((ps + MMAP_PAGE > lo) && (ps < hi)) {
+					pc_page_zero(pg, MAX(lo, ps) - ps,
+						     MIN(hi, ps + MMAP_PAGE) - ps);
+				}
+			}
+		}
+	}
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+		if (!mapping_cached(m) || (m->pc != f) || (m->eof == size)) {
+			continue;
+		}
+		m->eof = size;
+		K_SPINLOCK(&list_lock) {
+			(void)pc_pages_apply(m);
+		}
+	}
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
+
 void z_zvfs_mmap_resize(const void *obj, size_t size)
 {
 	struct zvfs_mapping *m;
 
 	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	pc_resize(obj, size);
+#endif
 	K_SPINLOCK(&list_lock) {
 		SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
 			size_t old = m->eof;
 
-			if ((m->obj != obj) || (m->mem == NULL) || (old == size)) {
+			if ((m->obj != obj) || (m->mem == NULL) || mapping_cached(m) ||
+			    (old == size)) {
 				continue;
 			}
 			m->eof = size;
@@ -576,6 +1352,12 @@ static inline void mapping_track_free(struct zvfs_mapping *m)
 
 static int storage_alloc(struct zvfs_mapping *m)
 {
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if ((m->obj != NULL) || ((m->flags & ZVFS_MAP_PRIVATE) != 0)) {
+		/* the file's pages, shared; or the page of zeros, until written */
+		return pc_storage_alloc(m);
+	}
+#endif
 #ifdef CONFIG_MMU
 	/* pinned: a mapping's pages are present in every domain that maps them */
 	m->mem_size = m->len;
@@ -606,6 +1388,12 @@ static int storage_alloc(struct zvfs_mapping *m)
 static void storage_kernel_prot_rw(struct zvfs_mapping *m)
 {
 #ifdef CONFIG_MMU
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (m->kview != NULL) {
+		/* the file's pages: never written through the kernel's mapping */
+		return;
+	}
+#endif
 	(void)k_mem_update_flags(m->mem, m->mem_size, prot_to_kernel_flags(ZVFS_PROT_WRITE));
 #else
 	ARG_UNUSED(m);
@@ -617,6 +1405,12 @@ static void storage_free(struct zvfs_mapping *m)
 	if (m->mem == NULL) {
 		return;
 	}
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (m->kview != NULL) {
+		pc_storage_free(m);
+		return;
+	}
+#endif
 #ifdef CONFIG_MMU
 	k_mem_unmap(m->mem, m->mem_size);
 #else
@@ -654,6 +1448,11 @@ static int mapping_refill(struct zvfs_mapping *m, size_t start, size_t end)
 	if ((m->obj == NULL) || (mapping_root(m)->mem == NULL)) {
 		return 0;
 	}
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		return pc_refill(m, start, end);
+	}
+#endif
 
 	mapping_user_revoke(m);
 	mapping_kernel_prot(m, ZVFS_PROT_WRITE);
@@ -702,6 +1501,28 @@ static int mapping_writeback(struct zvfs_mapping *m, size_t start, size_t end)
 	}
 	end = MIN(end, (size_t)st.size - m->off);
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		/* the file's pages written through any mapping; each one protected again */
+		for (size_t idx = start / MMAP_PAGE; idx * MMAP_PAGE < end; idx++) {
+			struct pc_page *pg = m->pages[idx];
+			size_t ps = idx * MMAP_PAGE;
+
+			if (!pg->dirty) {
+				continue;
+			}
+			if (mapping_write_range(m, MAX(ps, start), MIN(ps + MMAP_PAGE, end)) < 0) {
+				return -1;
+			}
+			K_SPINLOCK(&list_lock) {
+				pg->dirty = false;
+				page_set_prot(m, idx, m->prot & ~ZVFS_PROT_WRITE);
+			}
+		}
+
+		return 0;
+	}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 	if (!mapping_tracked(m)) {
 		return mapping_write_range(m, start, end);
 	}
@@ -788,6 +1609,14 @@ static int mapping_release(struct zvfs_mapping *m)
 			ret = mapping_writeback(m, 0, m->len);
 		}
 		mapping_user_revoke(m);
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+		if (mapping_cached(m)) {
+			pc_pages_put(m);
+			if (m->pc != NULL) {
+				pc_file_put(m->pc);
+			}
+		}
+#endif
 		mapping_obj_unref(m);
 		(void)sys_elastipool_free(&mapping_pool, m);
 		origin->refs--;
@@ -803,6 +1632,12 @@ static int mapping_release(struct zvfs_mapping *m)
 
 	ret = mapping_writeback(m, 0, m->len);
 	mapping_user_revoke(m);
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		/* the mapping's own view goes; the kernel's stays with the range */
+		pc_pages_put(m);
+	}
+#endif
 	if (m->refs > 0) {
 		/* copies or pieces still lean on the storage: parked until the last one goes */
 		m->owner = NULL;
@@ -919,7 +1754,7 @@ void z_zvfs_mmap_thread_exit(struct k_thread *thread)
 #endif /* CONFIG_PROCESS */
 
 #ifdef CONFIG_PROCESS_VM
-bool z_zvfs_mmap_is_shared(uintptr_t start)
+bool z_zvfs_mmap_frames_shared(uintptr_t start)
 {
 	struct zvfs_mapping *m;
 	bool shared = false;
@@ -927,7 +1762,7 @@ bool z_zvfs_mmap_is_shared(uintptr_t start)
 	K_SPINLOCK(&list_lock) {
 		SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
 			if (mapping_mine(m) && ((uintptr_t)m->addr == start) &&
-			    ((m->flags & ZVFS_MAP_SHARED) != 0)) {
+			    (((m->flags & ZVFS_MAP_SHARED) != 0) || mapping_cached(m))) {
 				shared = true;
 				break;
 			}
@@ -980,6 +1815,37 @@ int z_zvfs_mmap_clone(struct k_process *child, struct k_mem_domain *domain)
 #endif
 		c->granted = m->granted && (m->domain == parent_domain);
 		c->domain = c->granted ? domain : NULL;
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+		if (mapping_cached(m)) {
+			size_t n = m->len / MMAP_PAGE;
+
+			/*
+			 * its own view of the same pages; what the parent held alone is shared now
+			 */
+			c->pages = k_calloc(n, sizeof(*c->pages));
+			c->kview = NULL;
+			if (c->pages == NULL) {
+				c->origin->refs--;
+				(void)sys_elastipool_free(&mapping_pool, c);
+				ret = -ENOMEM;
+				break;
+			}
+			K_SPINLOCK(&list_lock) {
+				pc_pages_dup(m, 0, n, c->pages);
+				if (m->pc != NULL) {
+					m->pc->refs++;
+				}
+				for (size_t idx = 0; idx < n; idx++) {
+					if (mapping_private(m) && (m->pages[idx]->file == NULL)) {
+						(void)pc_page_apply(m, idx);
+					}
+					if (c->granted) {
+						(void)pc_page_apply(c, idx);
+					}
+				}
+			}
+		}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 		sys_dlist_append(&copies, &c->node);
 	}
 
@@ -1300,10 +2166,12 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 	if (m->addr == NULL) {
 		ret = storage_alloc(m);
 		if (ret != 0) {
-			errno = ENOMEM;
+			if (ret == -ENOMEM) {
+				errno = ENOMEM;
+			}
 			goto free;
 		}
-		if (!anon && (mapping_fill(m, 0, m->len) < 0)) {
+		if (!anon && !mapping_cached(m) && (mapping_fill(m, 0, m->len) < 0)) {
 			ret = -1;
 			goto free;
 		}
@@ -1395,6 +2263,11 @@ static int mapping_unmap_part(struct zvfs_mapping *m, size_t lo, size_t hi)
 	void *obj;
 	int ret;
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	struct pc_page **keep = NULL;
+	struct pc_page **rest = NULL;
+#endif
+
 	if (((m->origin != NULL) && !m->piece) || mapping_has_copies(root)) {
 		/* a forked copy, or an original with forked copies: the shape is shared */
 		return -EINVAL;
@@ -1403,9 +2276,29 @@ static int mapping_unmap_part(struct zvfs_mapping *m, size_t lo, size_t hi)
 		/* a memory-protection region is granted whole */
 		return -EINVAL;
 	}
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		/* the views of the parts that stay, before anything changes */
+		keep = k_calloc(((lo > 0) ? lo : (m->len - hi)) / MMAP_PAGE, sizeof(*keep));
+		if (keep == NULL) {
+			return -ENOMEM;
+		}
+		if ((lo > 0) && (hi < m->len)) {
+			rest = k_calloc((m->len - hi) / MMAP_PAGE, sizeof(*rest));
+			if (rest == NULL) {
+				k_free(keep);
+				return -ENOMEM;
+			}
+		}
+	}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 	if ((lo > 0) && (hi < m->len)) {
 		/* a hole in the middle: the part after it becomes a piece of its own */
 		if (!mapping_piece_room(m) || (sys_elastipool_alloc(&mapping_pool, &obj) != 0)) {
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+			k_free(keep);
+			k_free(rest);
+#endif
 			return -ENOMEM;
 		}
 		n = obj;
@@ -1425,11 +2318,36 @@ static int mapping_unmap_part(struct zvfs_mapping *m, size_t lo, size_t hi)
 #ifdef CONFIG_ZVFS_MMAP_DIRTY_TRACK
 		n->dirty_map = NULL;
 #endif
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+		n->pages = rest;
+		n->kview = NULL;
+#endif
 	}
 	/* the hole's modifications reach the file now; the rest is written back whole later */
 	ret = (mapping_writeback(m, lo, hi) < 0) ? -EIO : 0;
 	mapping_user_revoke(m);
 	mapping_track_free(m);
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		K_SPINLOCK(&list_lock) {
+			if (lo > 0) {
+				pc_pages_dup(m, 0, lo / MMAP_PAGE, keep);
+			} else {
+				pc_pages_dup(m, hi / MMAP_PAGE, m->len / MMAP_PAGE, keep);
+			}
+			if (n != NULL) {
+				pc_pages_dup(m, hi / MMAP_PAGE, m->len / MMAP_PAGE, rest);
+				if (m->pc != NULL) {
+					m->pc->refs++;
+				}
+			}
+		}
+		pc_pages_put(m);
+		m->pages = keep;
+		/* the hole leaves the kernel's mapping of the range as well */
+		pc_kview_drop(root, m->addr + lo, m->addr + hi);
+	} else
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 #ifdef CONFIG_MMU
 	if (root->mem != NULL) {
 		(void)k_mem_update_flags(m->addr + lo, hi - lo,
@@ -1540,6 +2458,12 @@ static int mapping_refill_others(struct zvfs_mapping *m, size_t lo, size_t hi)
 		    (o->off + o->len <= file_lo) || !mapping_same_file(m, o)) {
 			continue;
 		}
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+		if (mapping_cached(m) && mapping_cached(o) && (o->pc == m->pc)) {
+			/* the same pages: re-read already */
+			continue;
+		}
+#endif
 		if (mapping_refill(o, MAX(file_lo, o->off) - o->off,
 				   MIN(file_hi, o->off + o->len) - o->off) < 0) {
 			ret = -1;
@@ -1575,8 +2499,11 @@ int z_impl_zvfs_msync(void *addr, size_t len, int flags)
 			continue;
 		}
 		found = true;
-		/* a piece covers its own range; a forked copy goes through its original */
-		t = m->piece ? m : mapping_root(m);
+		/*
+		 * a piece or a view of shared pages covers its own range; a forked copy its
+		 * original
+		 */
+		t = (m->piece || mapping_cached(m)) ? m : mapping_root(m);
 		if (((flags & (ZVFS_MS_SYNC | ZVFS_MS_ASYNC)) != 0) &&
 		    (mapping_writeback(t, lo, hi) < 0)) {
 			ret = -1;
@@ -1608,6 +2535,9 @@ static int mapping_split_tail(struct zvfs_mapping *m, size_t at)
 	struct zvfs_mapping *root = mapping_root(m);
 	struct zvfs_mapping *n;
 	void *obj;
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	struct pc_page **rest = NULL;
+#endif
 	int ret = 0;
 
 	if (((m->origin != NULL) && !m->piece) || mapping_has_copies(root)) {
@@ -1618,7 +2548,18 @@ static int mapping_split_tail(struct zvfs_mapping *m, size_t at)
 		/* a memory-protection region is granted whole */
 		return -EINVAL;
 	}
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	if (mapping_cached(m)) {
+		rest = k_calloc((m->len - at) / MMAP_PAGE, sizeof(*rest));
+		if (rest == NULL) {
+			return -ENOMEM;
+		}
+	}
+#endif
 	if (!mapping_piece_room(m) || (sys_elastipool_alloc(&mapping_pool, &obj) != 0)) {
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+		k_free(rest);
+#endif
 		return -ENOMEM;
 	}
 	n = obj;
@@ -1638,6 +2579,23 @@ static int mapping_split_tail(struct zvfs_mapping *m, size_t at)
 #ifdef CONFIG_ZVFS_MMAP_DIRTY_TRACK
 	n->dirty_map = NULL;
 #endif
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	n->pages = rest;
+	n->kview = NULL;
+	if (mapping_cached(m)) {
+		K_SPINLOCK(&list_lock) {
+			/* the pages past the split: referenced by the piece, no longer by m */
+			pc_pages_dup(m, at / MMAP_PAGE, m->len / MMAP_PAGE, rest);
+			for (size_t i = at / MMAP_PAGE; i < m->len / MMAP_PAGE; i++) {
+				pc_page_put(m->pages[i]);
+				m->pages[i] = NULL;
+			}
+			if (m->pc != NULL) {
+				m->pc->refs++;
+			}
+		}
+	}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 	mapping_user_revoke(m);
 	mapping_track_free(m);
 	m->len = at;
