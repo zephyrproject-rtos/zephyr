@@ -1,0 +1,10 @@
+common:
+  build_only: true
+  tags:
+    - drivers
+    - lin
+tests:
+  # One test definition per LIN controller driver, listed in alphanumeric order.
+  drivers.lin.build_all.stm32:
+    platform_allow:
+      - usbcanfd_lin
