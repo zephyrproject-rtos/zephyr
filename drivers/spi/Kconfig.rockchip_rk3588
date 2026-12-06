@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SPI_ROCKCHIP_RK3588
+	bool "Rockchip RK3588 SPI controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3588_SPI_ENABLED
+	depends on CLOCK_CONTROL
+	select PINCTRL
+	select RESET
+	help
+	  Enable the Rockchip RK3588 SPI controller driver. Supports
+	  interrupt-driven PIO transfers, polling fallback, native/GPIO chip
+	  select, 4/8/16-bit words, CPOL/CPHA, LSB-first, async, and RTIO SPI
+	  APIs.
