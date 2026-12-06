@@ -152,7 +152,7 @@
 	};
 
 	main_uart0: serial@2800000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02800000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 358>;
@@ -163,7 +163,7 @@
 	};
 
 	main_uart1: serial@2810000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02810000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 312>;
@@ -174,7 +174,7 @@
 	};
 
 	main_uart2: serial@2820000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02820000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 314>;
@@ -185,7 +185,7 @@
 	};
 
 	main_uart3: serial@2830000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02830000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 316>;
@@ -196,7 +196,7 @@
 	};
 
 	main_uart4: serial@2840000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02840000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 318>;
@@ -207,7 +207,7 @@
 	};
 
 	main_uart5: serial@2850000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02850000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 320>;
@@ -218,7 +218,7 @@
 	};
 
 	main_uart6: serial@2860000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02860000 0x100>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		clocks = <&scmi_clk 322>;
