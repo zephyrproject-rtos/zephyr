@@ -62,7 +62,7 @@
 	};
 
 	mcu_uart0: serial@4a00000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x04a00000 0x200>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		current-speed = <115200>;
@@ -71,7 +71,7 @@
 	};
 
 	mcu_uart1: serial@4a10000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x04a10000 0x200>;
 		clock-frequency = <DT_FREQ_M(48)>;
 		current-speed = <115200>;

@@ -154,7 +154,7 @@
 	};
 
 	uart1: uart@2810000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02810000 0x100>;
 		clock-frequency = <48000000>;
 		interrupts = <0 159 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
@@ -164,7 +164,7 @@
 	};
 
 	uart2: uart@2820000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x02820000 0x100>;
 		clock-frequency = <48000000>;
 		interrupts = <0 160 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
