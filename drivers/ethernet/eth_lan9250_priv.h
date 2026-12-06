@@ -340,6 +340,9 @@ struct lan9250_config {
 	struct net_eth_mac_config mac_cfg;
 };
 
+/* SPI write instruction and address (3 bytes), TX commands 'A' and 'B' (4 bytes each) */
+#define LAN9250_TX_HDR_LEN 11
+
 struct lan9250_runtime {
 	struct net_if *iface;
 
@@ -351,10 +354,15 @@ struct lan9250_runtime {
 	struct gpio_callback gpio_cb;
 	struct k_mutex lock;
 	struct k_sem int_sem;
-	/* Largest RX frame with CRC, DWORD-aligned */
-	uint8_t buf[LAN9250_ALIGN(NET_ETH_MAX_FRAME_SIZE + LAN9250_CRC_LEN)];
-	/* Separate TX buffer, so TX does not need the device lock */
-	uint8_t tx_buf[LAN9250_ALIGN(NET_ETH_MAX_FRAME_SIZE + LAN9250_CRC_LEN)];
+	/* SPI header (up to 4 bytes), RX data offset, then the largest RX frame with
+	 * CRC, DWORD-aligned
+	 */
+	uint8_t buf[4 + 4 + LAN9250_ALIGN(NET_ETH_MAX_FRAME_SIZE + LAN9250_CRC_LEN)];
+	/* Separate TX buffer, so TX does not need the device lock: SPI header, TX
+	 * commands 'A' and 'B', then the frame
+	 */
+	uint8_t tx_buf[LAN9250_TX_HDR_LEN +
+		       LAN9250_ALIGN(NET_ETH_MAX_FRAME_SIZE + LAN9250_CRC_LEN)];
 };
 
 #endif /*_LAN9250_*/
