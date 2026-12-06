@@ -990,7 +990,7 @@ static int process_vm_clone(struct k_process *parent, struct k_process *proc)
 		struct k_mem_partition *part = &src->partitions[i];
 
 		if ((part->size == 0U) || !K_MEM_PARTITION_IS_WRITABLE(part->attr) ||
-		    z_zvfs_mmap_is_shared(part->start)) {
+		    z_zvfs_mmap_frames_shared(part->start)) {
 			continue;
 		}
 		ret = vm_clone_range(ctx, part->start, part->size);

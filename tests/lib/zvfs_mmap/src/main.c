@@ -158,6 +158,91 @@ static void mmap_past_eof(int fd)
 }
 #endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+/* the mappings of a file share its pages; a private mapping copies a page on its first write */
+static void mmap_shared_pages(int fd)
+{
+	const bool count = !k_is_user_context();
+	int fd2 = open_file(ZVFS_O_RDWR);
+	size_t free_before = count ? k_mem_free_get() : 0;
+	size_t free_one;
+	uint8_t *a;
+	uint8_t *b;
+	uint8_t *c;
+
+	if (count) {
+		/* an anonymous private mapping takes a frame per page written, none before */
+		uint8_t *z = map(4 * PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+
+		zassert_equal(k_mem_free_get(), free_before, "an untouched mapping took frames");
+		for (size_t i = 0; i < 4 * PAGE; i += PAGE / 2) {
+			zassert_equal(z[i], 0, "anonymous page not zero at %zu", i);
+		}
+		z[PAGE + 3] = 1;
+		zassert_equal(k_mem_free_get(), free_before - PAGE,
+			      "the first write took %zu bytes",
+			      free_before - k_mem_free_get());
+		zassert_equal(z[PAGE + 3], 1);
+		zassert_equal(z[PAGE], 0);
+		zassert_equal(z[2 * PAGE], 0);
+		z[3 * PAGE] = 2;
+		zassert_equal(k_mem_free_get(), free_before - 2 * PAGE);
+		zassert_equal(z[3 * PAGE], 2);
+		zassert_ok(zvfs_munmap(z, 4 * PAGE));
+		zassert_equal(k_mem_free_get(), free_before, "the anonymous frames were not freed");
+	}
+
+	a = map(FILE_SPAN, RW, ZVFS_MAP_SHARED, fd, 0);
+	free_one = count ? k_mem_free_get() : 0;
+	b = map(FILE_SPAN, RW, ZVFS_MAP_SHARED, fd2, 0);
+	c = map(FILE_SPAN, RW, ZVFS_MAP_PRIVATE, fd, 0);
+
+	if (count) {
+		/* the first mapping read the file onto frames; the others took none */
+		zassert_true(free_before - free_one >= FILE_SPAN, "%zu bytes for the pages",
+			     free_before - free_one);
+		zassert_equal(k_mem_free_get(), free_one,
+			      "another mapping of the file took frames");
+	}
+
+	/* a store through one shared mapping is in the other, of another open, at once ... */
+	a[5] = (uint8_t)~file_byte(5);
+	zassert_equal(b[5], (uint8_t)~file_byte(5));
+	/* ... and in a page of the private mapping that it has not written */
+	zassert_equal(c[5], (uint8_t)~file_byte(5));
+
+	/*
+	 * a private write copies its page: one frame, seen by nobody else, the other pages shared
+	 */
+	c[PAGE + 1] = 0x77;
+	if (count) {
+		zassert_equal(k_mem_free_get(), free_one - PAGE, "the copy took %zu bytes",
+			      free_one - k_mem_free_get());
+	}
+	zassert_equal(a[PAGE + 1], file_byte(PAGE + 1));
+	zassert_equal(c[PAGE + 1], 0x77);
+	a[PAGE + 2] = 0x55;
+	zassert_equal(c[PAGE + 2], file_byte(PAGE + 2), "the copy followed the file's page");
+	a[2 * PAGE] = 0x66;
+	zassert_equal(c[2 * PAGE], 0x66, "a page the private mapping shares did not follow");
+
+	a[5] = file_byte(5);
+	a[PAGE + 2] = file_byte(PAGE + 2);
+	a[2 * PAGE] = file_byte(2 * PAGE);
+	zassert_ok(zvfs_munmap(c, FILE_SPAN));
+	if (count) {
+		zassert_equal(k_mem_free_get(), free_one, "the copy was not freed");
+	}
+	zassert_ok(zvfs_munmap(b, FILE_SPAN));
+	zassert_ok(zvfs_munmap(a, FILE_SPAN));
+	if (count) {
+		zassert_equal(k_mem_free_get(), free_before, "the file's pages were not freed");
+	}
+	zassert_ok(zvfs_close(fd2));
+	expect_file_byte(fd, 5, file_byte(5));
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
+
 ZTEST_USER(zvfs_mmap, test_zvfs_mmap)
 {
 	int fd = open_file(ZVFS_O_RDWR);
@@ -238,6 +323,10 @@ ZTEST_USER(zvfs_mmap, test_zvfs_mmap)
 	p[FILE_SIZE - 1] = file_byte(FILE_SIZE - 1);
 	zassert_ok(zvfs_munmap(p, FILE_SPAN));
 	expect_file_byte(fd, 0, file_byte(0));
+
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	mmap_shared_pages(fd);
+#endif
 
 	/* an offset */
 	p = map(PAGE, ZVFS_PROT_READ, ZVFS_MAP_SHARED, fd, PAGE);
@@ -832,6 +921,59 @@ static void fork_until_enomem(void)
 	}
 }
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+static void fork_cow_child(void *p1, void *p2, void *p3)
+{
+	uint8_t *priv = p1;
+	int seen = 0;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* the file's page, whatever the parent wrote there after the fork */
+	seen |= (priv[0] == file_byte(0)) ? BIT(0) : 0;
+	/* the copy the parent took before the fork */
+	seen |= (priv[PAGE] == 0x42) ? BIT(1) : 0;
+	/* the child's own copy */
+	priv[0] = 0x99;
+	seen |= (priv[0] == 0x99) ? BIT(2) : 0;
+	k_exit(seen);
+}
+
+/* the pages of a private file mapping are shared with the child until either side writes */
+static void fork_cow(int fd)
+{
+	k_pid_t child = NULL;
+	int wstatus = -1;
+	uint8_t *priv;
+	struct sys_clone_args args = {
+		.flags = SYS_CLONE_VM_COPY,
+		.entry = fork_cow_child,
+		.stack_size = 4096,
+		.prio = k_thread_priority_get(k_current_get()),
+		.options = K_USER,
+	};
+
+	/* the file as the fixture wrote it: an earlier section stored through a shared mapping */
+	write_file_byte(fd, 0, file_byte(0));
+	priv = map(2 * PAGE, RW, ZVFS_MAP_PRIVATE, fd, 0);
+	args.p1 = priv;
+	priv[PAGE] = 0x42;
+	zassert_ok(sys_clone(&args, &child));
+	/* after the fork: the parent's copy, not the child's page */
+	priv[0] = 0x24;
+	zassert_ok(k_waitpid(child, NULL, &wstatus, 0, K_FOREVER));
+	zassert_true(K_WIFEXITED(wstatus), "wait status 0x%x", wstatus);
+	zassert_equal(K_WEXITSTATUS(wstatus), 0x7,
+		      "the child saw %#x of 0x7 (file page, parent's copy, own copy)",
+		      K_WEXITSTATUS(wstatus));
+	zassert_equal(priv[0], 0x24, "the child's write reached the parent");
+	zassert_equal(priv[PAGE], 0x42);
+	zassert_ok(zvfs_munmap(priv, 2 * PAGE));
+	expect_file_byte(fd, 0, file_byte(0));
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
+
 /* a process cloned with its address space inherits the mappings */
 ZTEST_USER(zvfs_mmap, test_zvfs_mmap_fork)
 {
@@ -878,6 +1020,9 @@ ZTEST_USER(zvfs_mmap, test_zvfs_mmap_fork)
 	zassert_ok(zvfs_munmap(file, PAGE));
 	/* the child's copies went with the child */
 	expect_pool_free(3);
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+	fork_cow(fd);
+#endif
 	zassert_ok(zvfs_close(fd));
 
 	fork_until_enomem();

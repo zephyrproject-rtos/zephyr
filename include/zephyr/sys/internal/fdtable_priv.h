@@ -124,8 +124,8 @@ struct k_mem_domain;
 #if defined(CONFIG_ZVFS_MMAP) && defined(CONFIG_PROCESS_VM)
 /* give @a child, whose address space is a copy of the caller's, the caller's mappings */
 int z_zvfs_mmap_clone(struct k_process *child, struct k_mem_domain *domain);
-/* a shared mapping of the caller starts at @a start: its pages are not to be copied */
-bool z_zvfs_mmap_is_shared(uintptr_t start);
+/* the caller's mapping at @a start shares its frames with a clone: they are not to be copied */
+bool z_zvfs_mmap_frames_shared(uintptr_t start);
 #else
 static inline int z_zvfs_mmap_clone(struct k_process *child, struct k_mem_domain *domain)
 {
@@ -134,12 +134,23 @@ static inline int z_zvfs_mmap_clone(struct k_process *child, struct k_mem_domain
 	return 0;
 }
 
-static inline bool z_zvfs_mmap_is_shared(uintptr_t start)
+static inline bool z_zvfs_mmap_frames_shared(uintptr_t start)
 {
 	ARG_UNUSED(start);
 	return false;
 }
 #endif
+
+#ifdef CONFIG_ZVFS_PAGE_CACHE
+/* the file with this identity was unlinked or renamed: no new mapping joins its pages */
+void z_zvfs_mmap_unlinked(uint32_t dev, uint64_t ino);
+#else
+static inline void z_zvfs_mmap_unlinked(uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE */
 
 #ifdef CONFIG_ZVFS_TEXT_BUSY
 /* a descriptor opens the file for writing; -ETXTBSY while a process has it as its image */

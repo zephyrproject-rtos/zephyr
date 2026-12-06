@@ -218,6 +218,25 @@ config ZVFS_MMAP_DIRTY_TRACK
 	  and leaves the rest of the file alone. Without this, the whole range
 	  is written back.
 
+config ZVFS_PAGE_CACHE
+	bool "Share the pages of file mappings"
+	depends on MMU && ARCH_HAS_MEM_PAGE_REMAP && ARCH_HAS_MEM_WRITE_FAULT && !DEMAND_PAGING
+	select MEM_PAGE_REMAP
+	select MEM_WRITE_FAULT_HOOK
+	select ZVFS_MMAP_DIRTY_TRACK
+	select MEM_BUS_FAULT_HOOK if SIGNAL_FAULT
+	help
+	  The mappings of a file share its pages: a page is read once into a
+	  page frame of its own and mapped into every mapping of it, in every
+	  process. A private mapping maps the file's pages read-only and copies
+	  a page on the first write to it; a process cloned with its address
+	  space keeps sharing the pages of its private mappings with its parent
+	  until either side writes, and an anonymous private mapping starts on
+	  one page of zeros and takes frames as it is written. Without this
+	  every file mapping is its own copy of the file and every anonymous
+	  mapping is backed from the start. Selected by the consumers that map
+	  files for their code, such as dynamic linking.
+
 config ZVFS_MLOCK
 	bool "ZVFS memory locking"
 	help

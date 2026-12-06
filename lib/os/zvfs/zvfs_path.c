@@ -136,6 +136,17 @@ void zvfs_fs_identity(const char *path, struct zvfs_stat *buf)
 	buf->ino = h;
 }
 
+/* the mapped pages of the file that was at @a path, if any, are now of a file that is gone */
+static void path_unlinked(const char *path)
+{
+	if (IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE)) {
+		struct zvfs_stat st;
+
+		zvfs_fs_identity(path, &st);
+		z_zvfs_mmap_unlinked(st.dev, st.ino);
+	}
+}
+
 int z_impl_zvfs_unlink(const char *path)
 {
 	int res;
@@ -154,7 +165,12 @@ int z_impl_zvfs_unlink(const char *path)
 		return -1;
 	}
 
-	return zvfs_err(fs_unlink(r));
+	res = fs_unlink(r);
+	if (res == 0) {
+		path_unlinked(r);
+	}
+
+	return zvfs_err(res);
 }
 
 #ifdef CONFIG_USERSPACE
@@ -186,7 +202,14 @@ int z_impl_zvfs_rename(const char *old, const char *newp)
 		return -1;
 	}
 
-	return zvfs_err(fs_rename(rold, rnew));
+	rrc = fs_rename(rold, rnew);
+	if (rrc == 0) {
+		/* the file is no longer at the old name, and whatever was at the new one is gone */
+		path_unlinked(rold);
+		path_unlinked(rnew);
+	}
+
+	return zvfs_err(rrc);
 }
 
 #ifdef CONFIG_USERSPACE
