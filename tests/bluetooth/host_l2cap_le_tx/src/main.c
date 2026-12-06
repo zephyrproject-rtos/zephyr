@@ -857,6 +857,33 @@ static ZTEST(host_l2cap_le_tx, test_disconn_rsp_no_buf)
 	tx_none();
 }
 
+/* Answer the Credit Based Connection Request for count channels that the Host
+ * sent with result, connecting none of them
+ */
+static void ecred_conn_answer(size_t count, uint16_t result)
+{
+	struct net_buf *buf;
+	uint8_t ident;
+
+	buf = tx(BT_L2CAP_CID_LE_SIG);
+	zassert_equal(buf->data[0], BT_L2CAP_ECRED_CONN_REQ, "code 0x%02x", buf->data[0]);
+	ident = buf->data[1];
+	zassert_equal(buf->len, sizeof(struct bt_l2cap_sig_hdr) +
+					sizeof(struct bt_l2cap_ecred_conn_req) +
+					count * sizeof(uint16_t));
+	net_buf_unref(buf);
+
+	buf = sig_cmd(BT_L2CAP_ECRED_CONN_RSP, ident);
+	net_buf_add_le16(buf, 0U);
+	net_buf_add_le16(buf, 0U);
+	net_buf_add_le16(buf, 0U);
+	net_buf_add_le16(buf, result);
+	for (size_t i = 0U; i < count; i++) {
+		net_buf_add_le16(buf, 0U);
+	}
+	recv_sig(buf);
+}
+
 static K_SEM_DEFINE(disconnected_sem, 0, 1);
 
 static void disconnected(struct bt_conn *c, uint8_t reason)
@@ -1061,6 +1088,63 @@ static ZTEST(host_l2cap_le_tx, test_le_connect_secure_fail)
 	tx_none();
 
 	le_connect_unused(&secure_chan);
+}
+
+/* As on Encryption Change, which the Host handles on another thread. Returns
+ * once the Host has taken the event: a tick, which takes no simulated time
+ * otherwise, so that a wait of the Host starts before one of the test.
+ */
+static void encrypt_change(void)
+{
+	struct bt_hci_evt_encrypt_change *ev;
+	struct net_buf *evt;
+
+	evt = bt_buf_get_evt(BT_HCI_EVT_ENCRYPT_CHANGE, false, K_FOREVER);
+	evt_create(evt, BT_HCI_EVT_ENCRYPT_CHANGE, sizeof(*ev));
+	ev = net_buf_add(evt, sizeof(*ev));
+	ev->status = BT_HCI_ERR_SUCCESS;
+	ev->handle = sys_cpu_to_le16(HANDLE);
+	ev->encrypt = 1U;
+
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), evt);
+	(void)k_sleep(K_MSEC(1));
+}
+
+/* The channels of a Credit Based Connection Request that the peer refused for
+ * want of encryption, and whose request finds no buffer when the Host sends it
+ * again after the Encryption Change, are torn down once
+ */
+static ZTEST(host_l2cap_le_tx, test_ecred_connect_encrypt_retry_no_buf)
+{
+	static struct bt_l2cap_le_chan ecred_chans[2];
+	struct bt_l2cap_chan *chans[] = { &ecred_chans[0].chan, &ecred_chans[1].chan, NULL };
+
+	(void)atomic_clear(&lost_released);
+	ARRAY_FOR_EACH(ecred_chans, i) {
+		ecred_chans[i].chan.ops = &lost_chan_ops;
+	}
+
+	zassert_ok(bt_l2cap_ecred_chan_connect(conn, chans, PSM));
+	ecred_conn_answer(ARRAY_SIZE(ecred_chans), BT_L2CAP_LE_ERR_ENCRYPTION);
+	net_buf_unref(tx(BT_L2CAP_CID_SMP));
+
+	host_pdus_take();
+	encrypt_change();
+
+	/* Until the Host gives up waiting for a buffer for the request */
+	(void)k_sleep(BT_L2CAP_RTX_TIMEOUT);
+	host_pdus_give();
+
+	zexpect_equal(atomic_get(&lost_released), ARRAY_SIZE(ecred_chans));
+	ARRAY_FOR_EACH(ecred_chans, i) {
+		zexpect_is_null(ecred_chans[i].chan.conn);
+	}
+	tx_none();
+
+	/* The tests that follow get a connection without security */
+	conn_lost();
+	bt_conn_drop(&conn);
+	conn_up();
 }
 
 static int reconfigure(void *arg)
