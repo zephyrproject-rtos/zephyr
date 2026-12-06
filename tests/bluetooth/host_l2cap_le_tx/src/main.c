@@ -398,16 +398,14 @@ static void chan_connect(struct bt_l2cap_le_chan *ch, const struct bt_l2cap_chan
 	zassert_equal(atomic_get(&ch->tx.credits), 0);
 }
 
-static void *setup(void)
+/* As on Connection Complete */
+static void conn_up(void)
 {
 	static const bt_addr_le_t addr = {
 		.type = BT_ADDR_LE_PUBLIC,
 		.a = { .val = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 } },
 	};
 
-	zassert_ok(bt_enable(NULL));
-
-	/* As on Connection Complete */
 	conn = bt_conn_add_le(BT_ID_DEFAULT, &addr);
 	zassert_not_null(conn);
 	conn->handle = HANDLE;
@@ -416,6 +414,13 @@ static void *setup(void)
 	bt_l2cap_connected(conn);
 
 	chan_connect(&chan, &chan_ops, PEER_CID);
+}
+
+static void *setup(void)
+{
+	zassert_ok(bt_enable(NULL));
+
+	conn_up();
 
 	return NULL;
 }
@@ -850,4 +855,210 @@ static ZTEST(host_l2cap_le_tx, test_disconn_rsp_no_buf)
 
 	host_pdus_give();
 	tx_none();
+}
+
+static K_SEM_DEFINE(disconnected_sem, 0, 1);
+
+static void disconnected(struct bt_conn *c, uint8_t reason)
+{
+	ARGS_UNUSED(c, reason);
+
+	k_sem_give(&disconnected_sem);
+}
+
+BT_CONN_CB_DEFINE(conn_cb) = {
+	.disconnected = disconnected,
+};
+
+/* As on Disconnection Complete, which the Host handles on another thread.
+ * Returns once the Host has torn the connection down.
+ */
+static void conn_lost(void)
+{
+	struct bt_hci_evt_disconn_complete *ev;
+	struct net_buf *evt;
+
+	evt = bt_buf_get_evt(BT_HCI_EVT_DISCONN_COMPLETE, false, K_FOREVER);
+	evt_create(evt, BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*ev));
+	ev = net_buf_add(evt, sizeof(*ev));
+	ev->status = BT_HCI_ERR_SUCCESS;
+	ev->handle = sys_cpu_to_le16(HANDLE);
+	ev->reason = BT_HCI_ERR_REMOTE_USER_TERM_CONN;
+
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), evt);
+	zassert_ok(k_sem_take(&disconnected_sem, K_SECONDS(1)), "The connection was not lost");
+}
+
+/* The call that a test makes on a thread of its own, as an application does */
+static struct {
+	struct k_thread thread;
+	int (*func)(void *arg);
+	void *arg;
+	int err;
+} waiting;
+
+static void waiting_entry(void *p1, void *p2, void *p3)
+{
+	ARGS_UNUSED(p1, p2, p3);
+
+	waiting.err = waiting.func(waiting.arg);
+}
+
+/* Make the call while the test holds every buffer of the Host's PDU pool.
+ * Returns once the call waits for one.
+ */
+static void call_start(int (*func)(void *arg), void *arg)
+{
+	static K_THREAD_STACK_DEFINE(stack, 2048);
+
+	waiting.func = func;
+	waiting.arg = arg;
+
+	host_pdus_take();
+
+	/* Above the test thread, so that k_yield() runs the call until it waits */
+	(void)k_thread_create(&waiting.thread, stack, K_THREAD_STACK_SIZEOF(stack),
+			      waiting_entry, NULL, NULL, NULL, CONFIG_ZTEST_THREAD_PRIORITY - 1,
+			      0, K_NO_WAIT);
+	k_yield();
+}
+
+/* With give, the buffers come back before the call goes on; otherwise its wait
+ * times out. Returns what the call returned.
+ */
+static int call_end(bool give)
+{
+	if (give) {
+		host_pdus_give();
+	}
+
+	zassert_ok(k_thread_join(&waiting.thread, K_FOREVER));
+
+	if (!give) {
+		host_pdus_give();
+	}
+
+	return waiting.err;
+}
+
+/* Lose the connection while the call waits. A new connection follows. */
+static int call_lost(int (*func)(void *arg), void *arg, bool give)
+{
+	int err;
+
+	call_start(func, arg);
+	conn_lost();
+	err = call_end(give);
+
+	bt_conn_drop(&conn);
+	conn_up();
+
+	return err;
+}
+
+/* How often the channels of a test got each callback */
+static atomic_t lost_disconnected;
+static atomic_t lost_released;
+
+static void lost_chan_disconnected(struct bt_l2cap_chan *ch)
+{
+	(void)atomic_inc(&lost_disconnected);
+}
+
+static void lost_chan_released(struct bt_l2cap_chan *ch)
+{
+	(void)atomic_inc(&lost_released);
+}
+
+static const struct bt_l2cap_chan_ops lost_chan_ops = {
+	.recv = chan_recv,
+	.disconnected = lost_chan_disconnected,
+	.released = lost_chan_released,
+};
+
+static int le_connect(void *arg)
+{
+	return bt_l2cap_chan_connect(conn, arg, PSM);
+}
+
+/* A connect that waits for a buffer for its request when the connection is lost
+ * sends nothing, and leaves its channel untouched
+ */
+static ZTEST(host_l2cap_le_tx, test_le_connect_lost)
+{
+	static struct bt_l2cap_le_chan lost_chan;
+
+	(void)atomic_clear(&lost_disconnected);
+	(void)atomic_clear(&lost_released);
+	lost_chan.chan.ops = &lost_chan_ops;
+
+	zexpect_equal(call_lost(le_connect, &lost_chan.chan, true), -ENOTCONN);
+	zexpect_equal(atomic_get(&lost_disconnected), 0);
+	zexpect_equal(atomic_get(&lost_released), 0);
+	zexpect_is_null(lost_chan.chan.conn);
+	tx_none();
+}
+
+/* A channel whose Security Request waits for a buffer when the connection is
+ * lost is torn down once, by the disconnection
+ */
+static ZTEST(host_l2cap_le_tx, test_le_connect_secure_lost)
+{
+	static struct bt_l2cap_le_chan lost_chan;
+
+	(void)atomic_clear(&lost_disconnected);
+	(void)atomic_clear(&lost_released);
+	lost_chan.chan.ops = &lost_chan_ops;
+	lost_chan.required_sec_level = BT_SECURITY_L2;
+
+	zexpect_equal(call_lost(le_connect, &lost_chan.chan, false), -ECONNRESET);
+	zexpect_equal(atomic_get(&lost_disconnected), 1);
+	zexpect_equal(atomic_get(&lost_released), 1);
+}
+
+/* The channel of a connect that sent no request got no callback and is off the
+ * connection, disconnected
+ */
+static void le_connect_unused(struct bt_l2cap_le_chan *ch)
+{
+	zexpect_equal(atomic_get(&lost_disconnected), 0);
+	zexpect_equal(atomic_get(&lost_released), 0);
+	zexpect_is_null(ch->chan.conn);
+	zexpect_equal(ch->state, BT_L2CAP_DISCONNECTED);
+	zexpect_is_null(bt_l2cap_le_lookup_rx_cid(conn, ch->rx.cid));
+}
+
+/* No buffer is left for the Connection Request */
+static ZTEST(host_l2cap_le_tx, test_le_connect_no_buf)
+{
+	static struct bt_l2cap_le_chan no_buf_chan;
+
+	(void)atomic_clear(&lost_disconnected);
+	(void)atomic_clear(&lost_released);
+	no_buf_chan.chan.ops = &lost_chan_ops;
+
+	host_pdus_take();
+	zexpect_equal(bt_l2cap_chan_connect(conn, &no_buf_chan.chan, PSM), -ENOMEM);
+	host_pdus_give();
+	tx_none();
+
+	le_connect_unused(&no_buf_chan);
+}
+
+/* The security procedure cannot be started: without input and output
+ * capabilities, a peripheral cannot request MITM protection
+ */
+static ZTEST(host_l2cap_le_tx, test_le_connect_secure_fail)
+{
+	static struct bt_l2cap_le_chan secure_chan;
+
+	(void)atomic_clear(&lost_disconnected);
+	(void)atomic_clear(&lost_released);
+	secure_chan.chan.ops = &lost_chan_ops;
+	secure_chan.required_sec_level = BT_SECURITY_L3;
+
+	zexpect_equal(bt_l2cap_chan_connect(conn, &secure_chan.chan, PSM), -EINVAL);
+	tx_none();
+
+	le_connect_unused(&secure_chan);
 }
