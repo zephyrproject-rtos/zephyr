@@ -1,0 +1,27 @@
+# Copyright (c) 2026 A Blue Thing In The Cloud S.L.U.
+# SPDX-License-Identifier: Apache-2.0
+
+config DW3110
+	bool "Qorvo DW3110 raw HRP-UWB radio [EXPERIMENTAL]"
+	depends on SPI && GPIO && DT_HAS_QORVO_DW3110_ENABLED
+	depends on ZEPHYR_HAL_QORVO_MODULE
+	select EXPERIMENTAL
+	help
+	  Enable the raw UWB radio device driver for DW3110 C0 silicon.
+	  A single SPI instance with GPIO chip select, reset and IRQ is supported.
+	  Requires the external Qorvo DW3xxx HAL module. No networking stack is selected.
+
+if DW3110
+
+config DW3110_INIT_PRIORITY
+	int "DW3110 device initialization priority"
+	default 80
+	range 0 99
+	help
+	  Initialize SPI and GPIO resources after their controllers are ready.
+
+module = DW3110
+module-str = dw3110
+source "subsys/logging/Kconfig.template.log_config"
+
+endif
