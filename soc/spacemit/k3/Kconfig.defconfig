@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_SPACEMIT_K3
+
+config NUM_IRQS
+	default 16
+
+config MP_MAX_NUM_CPUS
+	default 8 if SMP
+
+config PM_CPU_OPS
+	default y if SMP && RISCV_S_MODE_EXTERNAL_SBI
+
+choice RISCV_SMP_IPI_IMPL
+	default RISCV_SMP_IPI_SBI if RISCV_S_MODE_EXTERNAL_SBI
+endchoice
+
+endif # SOC_SPACEMIT_K3
