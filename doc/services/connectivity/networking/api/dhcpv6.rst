@@ -100,7 +100,7 @@ RFC 4861 allow to be simplified:
 
 * The server assigns addresses and prefixes by varying a single byte of the
   configured pool base, so pools are limited to
-  :kconfig:option:`CONFIG_NET_DHCPV6_SERVER_MAX_LEASES` entries and IA_PD pool
+  :kconfig:option:`CONFIG_NET_DHCPV6_SERVER_LEASES_OBJPOOL_COUNT` entries and IA_PD pool
   prefix lengths have to be byte aligned.
 
 API Reference
