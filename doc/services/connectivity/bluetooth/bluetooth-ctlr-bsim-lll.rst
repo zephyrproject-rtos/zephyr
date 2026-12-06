@@ -155,7 +155,11 @@ In the model:
 
 The radio model appends the CRC to a transmitted PDU, and checks the CRC of a received one with
 the CRC init of the receiver. Radio ramp-ups are not modeled: a start time is the time of the
-first preamble bit on air. A MIC is part of the payload, which the LLL appends and checks.
+first preamble bit on air.
+
+A MIC is part of the payload: the LLL encrypts and decrypts the PDUs itself, always for real.
+Devices on the nRF hardware models need ``-RealEncryption=1`` to share an encrypted connection
+with it.
 
 Interrupts
 **********
