@@ -223,7 +223,7 @@ static int wdt_nrf_gswdt_init(const struct device *dev)
 #endif
 
 #define GSWDT_INIT(inst)									\
-	static struct wdt_nrf_gswdt_config wdt_nrf_gswdt_config_##inst = {			\
+	static const struct wdt_nrf_gswdt_config wdt_nrf_gswdt_config_##inst = {		\
 		.gswdt_mbox = MBOX_DT_SPEC_GET(DT_PHANDLE(DT_INST(inst, nordic_nrf_gswdt),	\
 		mbox), tx)									\
 	};											\

@@ -312,7 +312,7 @@ static DEVICE_API(wdt, wdt_renesas_ra_api) = {
 };
 
 #define WDT_RENESAS_RA_DEFINE(id)                                                                  \
-	static struct wdt_renesas_ra_config wdt_renesas_ra_cfg##id = {                             \
+	static const struct wdt_renesas_ra_config wdt_renesas_ra_cfg##id = {                       \
 		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(id)),                                    \
 		.clock_subsys = {.mstp = DT_CLOCKS_CELL(id, mstp),                                 \
 				 .stop_bit = DT_CLOCKS_CELL(id, stop_bit)},                        \

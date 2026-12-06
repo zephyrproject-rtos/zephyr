@@ -146,7 +146,7 @@ static DEVICE_API(wdt, esp32_xt_wdt_api) = {
 
 static struct esp32_xt_wdt_data esp32_xt_wdt_data0;
 
-static struct esp32_xt_wdt_config esp32_xt_wdt_config0 = {
+static const struct esp32_xt_wdt_config esp32_xt_wdt_config0 = {
 	.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),
 	.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(0, offset),
 	.irq_source = DT_INST_IRQ_BY_IDX(0, 0, irq),
