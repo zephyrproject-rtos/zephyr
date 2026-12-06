@@ -18,6 +18,8 @@
 #include <zephyr/ztest.h>
 #include <zephyr/ztest_error_hook.h>
 
+#include <kernel_internal.h>
+
 #define MNT   "/RAM:"
 #define TFILE MNT "/mapped.bin"
 #define PAGE  CONFIG_ZVFS_MMAP_PAGE_SIZE
@@ -1158,5 +1160,90 @@ static void suite_teardown(void *arg)
 	(void)zvfs_unlink(TFILE);
 	(void)fs_unmount(&fs_mnt);
 }
+
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+/* mappings the kernel places inside a range of its own, for a process, and writes itself */
+ZTEST(zvfs_mmap, test_z_zvfs_mmap_placed)
+{
+	struct k_process *self = k_current_get()->process;
+	const uint8_t data[4] = {0x11, 0x22, 0x33, 0x44};
+	size_t free_before = k_mem_free_get();
+	int fd = open_file(ZVFS_O_RDONLY);
+	uint8_t *span = z_mem_virt_reserve(3 * PAGE);
+	size_t free_mapped;
+
+	zassert_not_null(span);
+
+	/* a page-aligned range of a descriptor of the caller, at a page-aligned address */
+	zassert_equal(z_zvfs_mmap_placed(self, NULL, fd, 0, PAGE, ZVFS_PROT_READ, span + 1),
+		      -EINVAL);
+	zassert_equal(z_zvfs_mmap_placed(self, NULL, fd, 1, PAGE, ZVFS_PROT_READ, span), -EINVAL);
+	zassert_equal(z_zvfs_mmap_placed(self, NULL, fd, 0, 0, ZVFS_PROT_READ, span), -EINVAL);
+	zassert_equal(z_zvfs_mmap_placed(self, NULL, fd, 0, PAGE, RW | ZVFS_PROT_EXEC, span),
+		      -ENOTSUP);
+	zassert_equal(z_zvfs_mmap_placed(self, NULL, CONFIG_ZVFS_OPEN_MAX, 0, PAGE, ZVFS_PROT_READ,
+					 span),
+		      -EBADF);
+	/* nothing placed yet */
+	zassert_equal(z_zvfs_mmap_write(self, span, data, 1), -EFAULT);
+	zassert_equal(z_zvfs_mprotect_placed(self, span, PAGE, ZVFS_PROT_READ), -EFAULT);
+	zassert_equal(k_mem_free_get(), free_before);
+
+	/* page 0 of the file read-only, page 1 private and writable, a page of zeros last */
+	zassert_ok(z_zvfs_mmap_placed(self, NULL, fd, 0, PAGE, ZVFS_PROT_READ, span));
+	zassert_ok(z_zvfs_mmap_placed(self, NULL, fd, PAGE, PAGE, RW, span + PAGE));
+	zassert_ok(z_zvfs_mmap_placed(self, NULL, -1, 0, PAGE, RW, span + 2 * PAGE));
+	free_mapped = k_mem_free_get();
+	zassert_true(free_before - free_mapped >= 2 * PAGE, "%zu bytes for two file pages",
+		     free_before - free_mapped);
+	expect_mapped_file(span, 0, 2 * PAGE);
+	zassert_equal(span[2 * PAGE], 0);
+	zassert_equal(span[3 * PAGE - 1], 0);
+
+	/* a write copies the page it lands on, that page alone, and leaves the file as it was */
+	zassert_ok(z_zvfs_mmap_write(self, span + PAGE + 10, data, sizeof(data)));
+	zassert_equal(k_mem_free_get(), free_mapped - PAGE, "the copy took %zu bytes",
+		      free_mapped - k_mem_free_get());
+	zassert_equal(span[PAGE + 9], file_byte(PAGE + 9));
+	zassert_equal(span[PAGE + 10], 0x11);
+	zassert_equal(span[PAGE + 13], 0x44);
+	zassert_equal(span[PAGE + 14], file_byte(PAGE + 14));
+	expect_file_byte(fd, PAGE + 10, file_byte(PAGE + 10));
+	/* a second write to the page needs no second copy */
+	zassert_ok(z_zvfs_mmap_write(self, span + PAGE, data, 2));
+	zassert_equal(span[PAGE], 0x11);
+	zassert_equal(k_mem_free_get(), free_mapped - PAGE);
+	/* zeros into the page of zeros: the page is copied, then cleared */
+	zassert_ok(z_zvfs_mmap_write(self, span + 2 * PAGE + 8, NULL, 8));
+	zassert_equal(k_mem_free_get(), free_mapped - 2 * PAGE);
+	zassert_ok(z_zvfs_mmap_write(self, span + 2 * PAGE + 8, data, 4));
+	zassert_equal(span[2 * PAGE + 7], 0);
+	zassert_equal(span[2 * PAGE + 9], 0x22);
+	zassert_equal(span[2 * PAGE + 12], 0);
+	/* a write stays within one mapping */
+	zassert_equal(z_zvfs_mmap_write(self, span + 2 * PAGE - 2, data, 4), -EFAULT);
+	zassert_equal(z_zvfs_mmap_write(self, span + 3 * PAGE - 2, data, 4), -EFAULT);
+	/* the read-only page is written like any other: the loader decides, not the protection */
+	zassert_ok(z_zvfs_mmap_write(self, span + 2, data, 1));
+	zassert_equal(span[2], 0x11);
+	zassert_equal(k_mem_free_get(), free_mapped - 3 * PAGE);
+
+	/* protection changes apply to mappings wholly inside the range */
+	zassert_ok(z_zvfs_mprotect_placed(self, span + PAGE, PAGE, ZVFS_PROT_READ));
+	zassert_equal(span[PAGE + 10], 0x11);
+	zassert_equal(z_zvfs_mprotect_placed(self, span + PAGE + 1, PAGE, ZVFS_PROT_READ), -EINVAL);
+	zassert_equal(z_zvfs_mprotect_placed(self, span + 3 * PAGE, PAGE, ZVFS_PROT_READ), -EFAULT);
+	zassert_ok(z_zvfs_mprotect_placed(self, span, 3 * PAGE, RW));
+
+	/* release: the frames go back, the range stays the caller's */
+	z_zvfs_munmap_placed(self, span, 2 * PAGE);
+	zassert_equal(span[2 * PAGE + 9], 0x22, "the mapping outside the range went too");
+	z_zvfs_munmap_placed(self, span + 2 * PAGE, PAGE);
+	zassert_equal(k_mem_free_get(), free_before, "%zu bytes not given back",
+		      free_before - k_mem_free_get());
+	z_mem_virt_release(span, 3 * PAGE);
+	zassert_ok(zvfs_close(fd));
+}
+#endif /* CONFIG_ZVFS_MMAP_PLACED */
 
 ZTEST_SUITE(zvfs_mmap, NULL, suite_setup, suite_before, NULL, suite_teardown);

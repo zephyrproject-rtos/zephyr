@@ -199,6 +199,39 @@ static inline void z_zvfs_text_exec_put(uint32_t dev, uint64_t ino)
 }
 #endif /* CONFIG_ZVFS_TEXT_BUSY */
 
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+struct k_mem_domain;
+/*
+ * Map @a len bytes of the caller's descriptor @a fd from @a off (zeros when
+ * @a fd is negative), privately, at the page-aligned @a addr inside a range
+ * the caller has reserved, into @a domain (NULL: the kernel's view) for
+ * @a owner. The range stays the caller's: released after the last mapping in
+ * it is gone.
+ */
+int z_zvfs_mmap_placed(struct k_process *owner, struct k_mem_domain *domain, int fd, size_t off,
+		       size_t len, int prot, void *addr);
+/* write @a len bytes of @a src (zeros when NULL) at @a addr of a placed mapping of @a owner */
+int z_zvfs_mmap_write(struct k_process *owner, void *addr, const void *src, size_t len);
+/* a word for z_zvfs_mmap_write_words(): where, and what */
+struct z_zvfs_mmap_word {
+	uintptr_t addr;
+	uintptr_t value;
+};
+/*
+ * Write @a n words into placed mappings of @a owner, each inside one page:
+ * a page is copied and brought into the kernel's view once for the words in
+ * it that follow one another, which is what a loader's relocations do.
+ */
+int z_zvfs_mmap_write_words(struct k_process *owner, const struct z_zvfs_mmap_word *words,
+			    size_t n);
+/* change the protection of the placed mappings of @a owner wholly inside [addr, addr + len) */
+int z_zvfs_mprotect_placed(struct k_process *owner, void *addr, size_t len, int prot);
+/* release the placed mappings of @a owner wholly inside [addr, addr + len) */
+void z_zvfs_munmap_placed(struct k_process *owner, void *addr, size_t len);
+/* release the mappings of exited owners now instead of at the next mapping operation */
+void z_zvfs_mmap_orphans_release(void);
+#endif /* CONFIG_ZVFS_MMAP_PLACED */
+
 /** zvfs_poll_prepare_fd() armed *pev with the fd's wait condition(s) */
 #define ZVFS_POLL_PREPARED 0
 /** zvfs_poll_prepare_fd() found the fd ready without waiting */
