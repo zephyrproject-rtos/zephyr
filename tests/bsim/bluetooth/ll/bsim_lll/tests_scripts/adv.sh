@@ -16,8 +16,9 @@ cd ${BSIM_OUT_PATH}/bin
 Execute "./${advertiser_exe}" \
   -v=${verbosity_level} -s=${simulation_id} -d=0 -testid=advertiser
 
+# The radio model of the Nordic LLL only encrypts for real when told to
 Execute "./${scanner_exe}" \
-  -v=${verbosity_level} -s=${simulation_id} -d=1 -testid=scanner
+  -v=${verbosity_level} -s=${simulation_id} -d=1 -RealEncryption=1 -testid=scanner
 
 Execute ./bs_2G4_phy_v1 -v=${verbosity_level} -s=${simulation_id} \
   -D=2 -sim_length=60e6 $@
