@@ -381,13 +381,16 @@ int lora_radio_send(const struct device *dev,
 {
 	struct lora_radio_waiter waiter = {0};
 	int ret;
+	uint32_t airtime_ms;
 
 	ret = lora_radio_tx_start(dev, data_buf, data_len, NULL, &waiter);
 	if (ret < 0) {
 		return ret;
 	}
 
-	ret = lora_radio_wait(dev, &waiter, K_SECONDS(15));
+	airtime_ms = lora_radio_airtime(dev, data_len);
+
+	ret = lora_radio_wait(dev, &waiter, K_MSEC(airtime_ms + LORA_RADIO_AIRTIME_MARGIN_MS));
 	if (ret == -ETIMEDOUT) {
 		LOG_ERR("TX timeout");
 	}
@@ -557,6 +560,9 @@ int lora_radio_test_cw(const struct device *dev, uint32_t frequency,
 		lora_radio_op_end(dev, ret);
 		goto unlock;
 	}
+
+	/* CW changes radio configuration, ensure it gets reconfigured */
+	data->configured = false;
 
 	k_mutex_unlock(&data->lock);
 
