@@ -112,8 +112,206 @@ config SOC_CYT4BFBCHE_M7_1
 	select SOC_CYT4BFBCHE
 	select SOC_SERIES_CYT4XX_M7_1
 
+# Infineon T2G Body High series MCUs: CYT4BF8CES
+config SOC_CYT4BF8CES
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BF8CES_M0P
+	bool
+	select SOC_CYT4BF8CES
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BF8CES_M7_0
+	bool
+	select SOC_CYT4BF8CES
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BF8CES_M7_1
+	bool
+	select SOC_CYT4BF8CES
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BF8CEE
+config SOC_CYT4BF8CEE
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BF8CEE_M0P
+	bool
+	select SOC_CYT4BF8CEE
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BF8CEE_M7_0
+	bool
+	select SOC_CYT4BF8CEE
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BF8CEE_M7_1
+	bool
+	select SOC_CYT4BF8CEE
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BF8CDE
+config SOC_CYT4BF8CDE
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BF8CDE_M0P
+	bool
+	select SOC_CYT4BF8CDE
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BF8CDE_M7_0
+	bool
+	select SOC_CYT4BF8CDE
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BF8CDE_M7_1
+	bool
+	select SOC_CYT4BF8CDE
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFBCJS
+config SOC_CYT4BFBCJS
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFBCJS_M0P
+	bool
+	select SOC_CYT4BFBCJS
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFBCJS_M7_0
+	bool
+	select SOC_CYT4BFBCJS
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFBCJS_M7_1
+	bool
+	select SOC_CYT4BFBCJS
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFBCJE
+config SOC_CYT4BFBCJE
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFBCJE_M0P
+	bool
+	select SOC_CYT4BFBCJE
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFBCJE_M7_0
+	bool
+	select SOC_CYT4BFBCJE
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFBCJE_M7_1
+	bool
+	select SOC_CYT4BFBCJE
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFBCHS
+config SOC_CYT4BFBCHS
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFBCHS_M0P
+	bool
+	select SOC_CYT4BFBCHS
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFBCHS_M7_0
+	bool
+	select SOC_CYT4BFBCHS
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFBCHS_M7_1
+	bool
+	select SOC_CYT4BFBCHS
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFCCJS
+config SOC_CYT4BFCCJS
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFCCJS_M0P
+	bool
+	select SOC_CYT4BFCCJS
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFCCJS_M7_0
+	bool
+	select SOC_CYT4BFCCJS
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFCCJS_M7_1
+	bool
+	select SOC_CYT4BFCCJS
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFCCJE
+config SOC_CYT4BFCCJE
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFCCJE_M0P
+	bool
+	select SOC_CYT4BFCCJE
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFCCJE_M7_0
+	bool
+	select SOC_CYT4BFCCJE
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFCCJE_M7_1
+	bool
+	select SOC_CYT4BFCCJE
+	select SOC_SERIES_CYT4XX_M7_1
+
+# Infineon T2G Body High series MCUs: CYT4BFCCHS
+config SOC_CYT4BFCCHS
+	bool
+	select SOC_SERIES_CYT4XX
+	select SOC_DIE_CYT4BF
+
+config SOC_CYT4BFCCHS_M0P
+	bool
+	select SOC_CYT4BFCCHS
+	select SOC_SERIES_CYT4XX_M0P
+
+config SOC_CYT4BFCCHS_M7_0
+	bool
+	select SOC_CYT4BFCCHS
+	select SOC_SERIES_CYT4XX_M7_0
+
+config SOC_CYT4BFCCHS_M7_1
+	bool
+	select SOC_CYT4BFCCHS
+	select SOC_SERIES_CYT4XX_M7_1
+
 config SOC
 	default "cyt4dnjbzs" if SOC_CYT4DNJBZS
 	default "cyt4bfcche" if SOC_CYT4BFCCHE
 	default "cyt4bf8cds" if SOC_CYT4BF8CDS
 	default "cyt4bfbche" if SOC_CYT4BFBCHE
+	default "cyt4bf8ces" if SOC_CYT4BF8CES
+	default "cyt4bf8cee" if SOC_CYT4BF8CEE
+	default "cyt4bf8cde" if SOC_CYT4BF8CDE
+	default "cyt4bfbcjs" if SOC_CYT4BFBCJS
+	default "cyt4bfbcje" if SOC_CYT4BFBCJE
+	default "cyt4bfbchs" if SOC_CYT4BFBCHS
+	default "cyt4bfccjs" if SOC_CYT4BFCCJS
+	default "cyt4bfccje" if SOC_CYT4BFCCJE
+	default "cyt4bfcchs" if SOC_CYT4BFCCHS
