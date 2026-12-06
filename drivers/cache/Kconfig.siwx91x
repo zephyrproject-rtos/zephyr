@@ -11,5 +11,5 @@ config CACHE_SILABS_SIWX91X
 	  Enable support for the SiWx91x external AHB instruction cache.
 
 	  The SiWx91x has a read-only instruction cache for the QSPI flash. It
-	  has no data cache. Full invalidation is performed by toggling the cache
-	  clock gate. There is no per-line (range) invalidation.
+	  has no data cache. Full invalidation is performed by disabling and
+	  re-enabling the cache. There is no per-line (range) invalidation.
