@@ -29,21 +29,13 @@ LOG_MODULE_REGISTER(eth_lan9250, CONFIG_ETHERNET_LOG_LEVEL);
 static int lan9250_write_sys_reg(const struct device *dev, uint16_t address, uint32_t data)
 {
 	const struct lan9250_config *config = dev->config;
-	uint8_t cmd[1] = {LAN9250_SPI_INSTR_WRITE};
-	uint8_t addr[2];
-	uint8_t instr[4];
-	struct spi_buf tx_buf[3];
-	const struct spi_buf_set tx = {.buffers = tx_buf, .count = 3};
+	/* One buffer, as SPI drivers may restart their DMA for each spi_buf */
+	uint8_t cmd[7] = {LAN9250_SPI_INSTR_WRITE};
+	const struct spi_buf tx_buf = {.buf = cmd, .len = sizeof(cmd)};
+	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
 
-	sys_put_be16(address, addr);
-	sys_put_le32(data, instr);
-
-	tx_buf[0].buf = &cmd;
-	tx_buf[0].len = ARRAY_SIZE(cmd);
-	tx_buf[1].buf = addr;
-	tx_buf[1].len = ARRAY_SIZE(addr);
-	tx_buf[2].buf = instr;
-	tx_buf[2].len = ARRAY_SIZE(instr);
+	sys_put_be16(address, &cmd[1]);
+	sys_put_le32(data, &cmd[3]);
 
 	return spi_write_dt(&config->spi, &tx);
 }
@@ -73,17 +65,30 @@ static int lan9250_read(const struct device *dev, uint16_t address, uint8_t *dat
 	return spi_transceive_dt(&config->spi, &tx, &rx);
 }
 
+/* Read a register with the same instruction as lan9250_read() */
 static int lan9250_read_sys_reg(const struct device *dev, uint16_t address, uint32_t *value)
 {
-	uint8_t data[4];
+	const struct lan9250_config *config = dev->config;
+	const bool fast = IS_ENABLED(CONFIG_ETH_LAN9250_SPI_FAST_READ);
+	/* Instruction, address, optional dummy byte, then the value */
+	size_t hdr_len = fast ? 4 : 3;
+	uint8_t cmd[8] = {fast ? LAN9250_SPI_INSTR_FAST_READ : LAN9250_SPI_INSTR_READ};
+	uint8_t resp[8];
+	/* TX and RX of equal length, so that it is one transfer for the SPI driver */
+	const struct spi_buf tx_buf = {.buf = cmd, .len = hdr_len + 4};
+	const struct spi_buf rx_buf = {.buf = resp, .len = hdr_len + 4};
+	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
+	const struct spi_buf_set rx = {.buffers = &rx_buf, .count = 1};
 	int ret;
 
-	ret = lan9250_read(dev, address, data, sizeof(data));
+	sys_put_be16(address, &cmd[1]);
+
+	ret = spi_transceive_dt(&config->spi, &tx, &rx);
 	if (ret < 0) {
 		return ret;
 	}
 
-	*value = sys_get_le32(data);
+	*value = sys_get_le32(&resp[hdr_len]);
 
 	return 0;
 }
