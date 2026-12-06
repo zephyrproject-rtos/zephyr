@@ -1115,7 +1115,7 @@ out:
  * @retval -EFAULT if errors encountered when updating page tables
  */
 #if defined(CONFIG_USERSPACE) && !defined(CONFIG_X86_COMMON_PAGE_TABLE) && \
-	defined(CONFIG_PROCESS_VM)
+	(defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP))
 /* the frame an entry at any level maps the page to, or 0 when not mapped */
 static uintptr_t entry_page_phys(pentry_t *ptables, uint8_t *page)
 {
@@ -1132,7 +1132,7 @@ static uintptr_t entry_page_phys(pentry_t *ptables, uint8_t *page)
 
 /*
  * A page the domain points at a frame of its own, not the kernel's one, is its own: a
- * user page, since that is what the clone makes, and what a reset of the
+ * user page, since that is what the clone and page remap make, and what a reset of the
  * region leaves behind is not (reset_pte() keeps the frame, so the entry is copied from
  * the kernel's instead; see reset_domain_own_page()).
  */
@@ -1801,7 +1801,7 @@ static int region_map_update(pentry_t *ptables, void *start,
 	}
 
 	key = k_spin_lock(&x86_mmu_lock);
-#ifdef CONFIG_PROCESS_VM
+#if defined(CONFIG_PROCESS_VM) || defined(CONFIG_MEM_PAGE_REMAP)
 	if (reset) {
 		ret = reset_region_pages(ptables, start, size, flags, options);
 	} else {
@@ -2012,6 +2012,30 @@ int arch_mem_domain_page_attr_set(struct k_mem_domain *domain, void *virt, size_
 	return ret;
 }
 #endif /* CONFIG_MEM_WRITE_FAULT_HOOK */
+
+#ifdef CONFIG_MEM_PAGE_REMAP
+int arch_mem_domain_page_remap(struct k_mem_domain *domain, void *virt, uintptr_t phys,
+			       k_mem_partition_attr_t attr)
+{
+	pentry_t entry = (pentry_t)phys | attr | MMU_P;
+	int ret;
+
+	CHECKIF((((uintptr_t)virt | phys) % CONFIG_MMU_PAGE_SIZE) != 0U) {
+		return -EINVAL;
+	}
+
+	/* the whole entry, address included; flushed locally and on the other CPUs */
+	K_SPINLOCK(&x86_mmu_lock) {
+		ret = page_map_set(domain->arch.ptables, virt, entry, NULL, MASK_ALL,
+				   OPTION_USER | OPTION_FLUSH);
+	}
+#ifdef CONFIG_SMP
+	tlb_shootdown();
+#endif
+
+	return ret;
+}
+#endif /* CONFIG_MEM_PAGE_REMAP */
 
 /* Invoked from memory domain API calls, as well as during thread creation */
 int arch_mem_domain_thread_add(struct k_thread *thread)
