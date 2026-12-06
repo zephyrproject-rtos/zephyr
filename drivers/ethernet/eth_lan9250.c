@@ -332,15 +332,19 @@ static int lan9250_configure(const struct device *dev)
 		return -ENODEV;
 	}
 
-	/* Configure TX FIFO size mode to be 8:
+	/* Configure TX FIFO size mode to be 3:
 	 *
-	 *   - TX data FIFO size:   7680
-	 *   - RX data FIFO size:   7680
+	 *   - TX data FIFO size:   2560
+	 *   - RX data FIFO size:   12480
 	 *   - TX status FIFO size: 512
-	 *   - RX status FIFO size: 512
+	 *   - RX status FIFO size: 832
+	 *
+	 * Frames are written one at a time and the MAC queues up to two more,
+	 * so TX needs little room. RX needs room for the frames that still
+	 * arrive after a pause frame was requested at AFC_HI, see AFC_CFG.
 	 */
 	ret = lan9250_write_sys_reg(dev, LAN9250_HW_CFG,
-				    LAN9250_HW_CFG_MBO | LAN9250_HW_CFG_TX_FIF_SZ_8KB);
+				    LAN9250_HW_CFG_MBO | LAN9250_HW_CFG_TX_FIF_SZ_3KB);
 	if (ret < 0) {
 		return ret;
 	}
