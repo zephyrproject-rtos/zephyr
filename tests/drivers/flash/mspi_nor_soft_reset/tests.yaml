@@ -1,0 +1,86 @@
+common:
+  tags:
+    - drivers
+    - flash
+    - mspi
+  harness: ztest
+  platform_allow:
+    - nucleo_c5a3zg
+    - nucleo_u3c5zi_q
+  integration_platforms:
+    - nucleo_c5a3zg
+  # Twister passes these as DTC_OVERLAY_FILE, which turns off the
+  # automatic use of app.overlay, so list it here.
+  extra_dtc_overlay_files:
+    - app.overlay
+  timeout: 60
+tests:
+  drivers.flash.mspi_nor_soft_reset.mb1927_33ba.clean:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1927_33ba
+    extra_dtc_overlay_files:
+      - soft_reset.overlay
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_CLEAN=y
+    harness_config:
+      fixture: m2mem_mb1927_33ba
+  drivers.flash.mspi_nor_soft_reset.mb1927_33ba.opi_str:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1927_33ba
+    extra_dtc_overlay_files:
+      - soft_reset.overlay
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_OPI_STR=y
+    harness_config:
+      fixture: m2mem_mb1927_33ba
+  drivers.flash.mspi_nor_soft_reset.mb1927_33ba.opi_dtr:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1927_33ba
+    extra_dtc_overlay_files:
+      - soft_reset.overlay
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_OPI_DTR=y
+    harness_config:
+      fixture: m2mem_mb1927_33ba
+  drivers.flash.mspi_nor_soft_reset.mb1927_33ba.opi_str.no_soft_reset:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1927_33ba
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_OPI_STR=y
+      - CONFIG_TEST_SOFT_RESET_EXPECT_RECOVERY=n
+    harness_config:
+      fixture: m2mem_mb1927_33ba
+  drivers.flash.mspi_nor_soft_reset.mb1927_33ba.opi_dtr.no_soft_reset:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1927_33ba
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_OPI_DTR=y
+      - CONFIG_TEST_SOFT_RESET_EXPECT_RECOVERY=n
+    harness_config:
+      fixture: m2mem_mb1927_33ba
+  drivers.flash.mspi_nor_soft_reset.mb1928_33la.clean:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1928_33la
+    extra_dtc_overlay_files:
+      - soft_reset.overlay
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_CLEAN=y
+    harness_config:
+      fixture: m2mem_mb1928_33la
+  drivers.flash.mspi_nor_soft_reset.mb1928_33la.qpi:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1928_33la
+    extra_dtc_overlay_files:
+      - soft_reset.overlay
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_QPI=y
+    harness_config:
+      fixture: m2mem_mb1928_33la
+  drivers.flash.mspi_nor_soft_reset.mb1928_33la.qpi.no_soft_reset:
+    extra_args:
+      - SHIELD=b_m2mem_pack1_mb1928_33la
+    extra_configs:
+      - CONFIG_TEST_SOFT_RESET_STATE_QPI=y
+      - CONFIG_TEST_SOFT_RESET_EXPECT_RECOVERY=n
+    harness_config:
+      fixture: m2mem_mb1928_33la

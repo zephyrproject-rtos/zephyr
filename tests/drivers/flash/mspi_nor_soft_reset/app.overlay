@@ -1,0 +1,32 @@
+/*
+ * Copyright (c) 2026 Filip Stojanovic <filipembedded@gmail.com>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Applied on top of a B-M2MEM-PACK1 shield.
+ *
+ * The shield uses the module LDO enable line as reset-gpios, so every
+ * driver initialization starts with a power cycle and a soft reset never
+ * gets exercised. Take that line away from the driver and let the test
+ * drive it, and defer the flash initialization until the test has put
+ * the flash chip into the state under test.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/m2-memory-connector.h>
+
+/ {
+	zephyr,user {
+		ldo-en-gpios = <&m2mem_ldo_en M2MEM_CONNECTOR_GPIO_LDO_EN GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&m2mem_xspi {
+	/* The default boundary of 3 breaks writes longer than 8 bytes. */
+	st,csbound = <0>;
+};
+
+&m2mem_flash {
+	/delete-property/ reset-gpios;
+	/delete-property/ t-reset-pulse;
+	zephyr,deferred-init;
+};

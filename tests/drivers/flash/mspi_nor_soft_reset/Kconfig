@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Filip Stojanovic <filipembedded@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "MSPI NOR flash soft reset test"
+
+source "Kconfig.zephyr"
+
+choice TEST_SOFT_RESET_STATE
+	prompt "State the flash chip is left in before the driver starts"
+	default TEST_SOFT_RESET_STATE_CLEAN
+
+config TEST_SOFT_RESET_STATE_CLEAN
+	bool "1S-1S-1S, as after power-up"
+	help
+	  Baseline, in which the flash chip has nothing to recover from.
+
+config TEST_SOFT_RESET_STATE_QPI
+	bool "4S-4S-4S, entered with instruction 35h"
+	help
+	  For chips that enter QPI mode with instruction 35h and read their
+	  JEDEC ID in that mode with instruction AFh, like ISSI IS25LP.
+
+config TEST_SOFT_RESET_STATE_OPI_STR
+	bool "8S-8S-8S, entered through Macronix CR2"
+	help
+	  For Macronix octal chips, which enter STR OPI mode when bit 0 of
+	  Configuration Register 2 at address 0 is set.
+
+config TEST_SOFT_RESET_STATE_OPI_DTR
+	bool "8D-8D-8D, entered through Macronix CR2"
+	help
+	  For Macronix octal chips, which enter DTR OPI mode when bit 1 of
+	  Configuration Register 2 at address 0 is set.
+
+endchoice
+
+config TEST_SOFT_RESET_EXPECT_RECOVERY
+	bool "Expect the driver to bring the flash chip back"
+	default y
+	help
+	  Disable for the negative control builds, in which the flash node
+	  has no initial-soft-reset property. Initialization must then fail,
+	  which shows that the state under test does break the driver when
+	  nothing resets the flash chip.
