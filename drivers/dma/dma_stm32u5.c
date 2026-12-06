@@ -369,6 +369,25 @@ static int dma_stm32_get_direction(enum dma_channel_direction direction,
 	return 0;
 }
 
+/* Convert a burst length in bytes to a number of beats */
+static int __maybe_unused dma_stm32_burst_beats(uint32_t burst_bytes, uint32_t data_size,
+						uint32_t *beats)
+{
+	if (burst_bytes == 0) {
+		/* Burst length left unset means single beat */
+		*beats = 1;
+		return 0;
+	}
+
+	if ((burst_bytes % data_size) != 0) {
+		return -EINVAL;
+	}
+
+	*beats = burst_bytes / data_size;
+
+	return (*beats > STM32U5_DMA_MAX_BURST_LENGTH) ? -EINVAL : 0;
+}
+
 #ifdef CONFIG_STM32_HAL2
 int dma_stm32_configure_zcfg(const struct device *dma, const struct dma_config *zephyr_config,
 			     hal_dma_handle_t *hdma, hal_dma_src_addr_increment_t source_addr_adj,
@@ -499,8 +518,8 @@ static int dma_stm32_hal_config_increments(uint16_t source_addr_adj, uint16_t de
  * hal_config->SrcDataWidth		= DMA_SRC_DATAWIDTH_BYTE;
  * hal_config->DestDataWidth		= DMA_DEST_DATAWIDTH_BYTE;
  * hal_config->Priority			= DMA_LOW_PRIORITY_LOW_WEIGHT;
- * hal_config->SrcBurstLength		= 0;
- * hal_config->DestBurstLength		= 0;
+ * hal_config->SrcBurstLength		= 1;
+ * hal_config->DestBurstLength		= 1;
  * hal_config->TransferAllocatedPort	= DMA_SRC_ALLOCATED_PORT0;
  * hal_config->TransferEventMode	= DMA_TCEM_BLOCK_TRANSFER;
  * hal_config->Mode			= DMA_NORMAL;
@@ -540,8 +559,17 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 		return ret;
 	}
 
-	hal_config->SrcBurstLength = zephyr_config->source_burst_length;
-	hal_config->DestBurstLength = zephyr_config->dest_burst_length;
+	ret = dma_stm32_burst_beats(zephyr_config->source_burst_length,
+				    zephyr_config->source_data_size, &hal_config->SrcBurstLength);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = dma_stm32_burst_beats(zephyr_config->dest_burst_length,
+				    zephyr_config->dest_data_size, &hal_config->DestBurstLength);
+	if (ret < 0) {
+		return ret;
+	}
 
 	hal_config->Request = zephyr_config->dma_slot;
 
@@ -652,43 +680,33 @@ static int dma_stm32_configure(const struct device *dev,
 #if !defined(CONFIG_SOC_SERIES_STM32C5X) \
 	&& !defined(CONFIG_SOC_STM32WBA23XX) \
 	&& !defined(CONFIG_SOC_STM32WBA25XX)
-	if ((config->source_burst_length % config->source_data_size) != 0) {
-		LOG_ERR("Source burst length %d is not aligned to source data size %d",
+	uint32_t burst_beats;
+
+	if (config->source_burst_length == 0) {
+		/* Default HW behavior (upon reset) is a single beat burst */
+		LOG_WRN("Accepting source burst length 0 for backwards compatibility");
+	}
+
+	if (dma_stm32_burst_beats(config->source_burst_length, config->source_data_size,
+				  &burst_beats) != 0) {
+		LOG_ERR("Source burst length %d is invalid for source data size %d",
 			config->source_burst_length, config->source_data_size);
 		return -EINVAL;
 	}
+	LL_DMA_SetSrcBurstLength(STM32_DMA_GET_CHANNEL(dma, id), burst_beats);
 
-	if ((config->dest_burst_length % config->dest_data_size) != 0) {
-		LOG_ERR("Destination burst length %d is not aligned to destination data size %d",
+	if (config->dest_burst_length == 0) {
+		/* Default HW behavior (upon reset) is a single beat burst */
+		LOG_WRN("Accepting destination burst length 0 for backwards compatibility");
+	}
+
+	if (dma_stm32_burst_beats(config->dest_burst_length, config->dest_data_size,
+				  &burst_beats) != 0) {
+		LOG_ERR("Destination burst length %d is invalid for destination data size %d",
 			config->dest_burst_length, config->dest_data_size);
 		return -EINVAL;
 	}
-
-	uint32_t burst_beats = config->source_burst_length / config->source_data_size;
-
-	if (burst_beats > STM32U5_DMA_MAX_BURST_LENGTH) {
-		LOG_ERR("Source burst length %d is invalid", config->source_burst_length);
-		return -EINVAL;
-	} else if (burst_beats > 0) {
-		LL_DMA_SetSrcBurstLength(STM32_DMA_GET_CHANNEL(dma, id), burst_beats);
-	} else {
-		/* Default HW behavior (upon reset) is a single beat burst */
-		LOG_WRN("Accepting source burst length 0 for backwards compatibility");
-		LL_DMA_SetSrcBurstLength(STM32_DMA_GET_CHANNEL(dma, id), 1U);
-	}
-
-	burst_beats = config->dest_burst_length / config->dest_data_size;
-
-	if (burst_beats > STM32U5_DMA_MAX_BURST_LENGTH) {
-		LOG_ERR("Destination burst length %d is invalid", config->dest_burst_length);
-		return -EINVAL;
-	} else if (burst_beats > 0) {
-		LL_DMA_SetDestBurstLength(STM32_DMA_GET_CHANNEL(dma, id), burst_beats);
-	} else {
-		/* Default HW behavior (upon reset) is a single beat burst */
-		LOG_WRN("Accepting destination burst length 0 for backwards compatibility");
-		LL_DMA_SetDestBurstLength(STM32_DMA_GET_CHANNEL(dma, id), 1U);
-	}
+	LL_DMA_SetDestBurstLength(STM32_DMA_GET_CHANNEL(dma, id), burst_beats);
 #endif /* !defined(CONFIG_SOC_SERIES_STM32C5X) */
 
 	stream->busy		= true;
