@@ -568,11 +568,24 @@ static int ad405x_channel_setup(const struct device *dev,
 static int adc_ad405x_validate_buffer_size(const struct device *dev,
 					const struct adc_sequence *sequence)
 {
-	uint8_t channels;
-	size_t needed;
+	const struct adc_ad405x_config *cfg = dev->config;
+	size_t needed = sizeof(uint16_t);
 
-	channels = POPCOUNT(sequence->channels);
-	needed = channels * sizeof(uint16_t);
+	if (sequence->channels != BIT(0)) {
+		LOG_ERR("invalid channels mask 0x%x", sequence->channels);
+		return -EINVAL;
+	}
+
+	if (sequence->buffer == NULL) {
+		LOG_ERR("invalid buffer pointer");
+		return -EINVAL;
+	}
+
+	if (cfg->chip_id == AD4052_CHIP_ID &&
+	    (cfg->active_mode == AD405X_BURST_AVERAGING_MODE_OP ||
+	     cfg->active_mode == AD405X_AVERAGING_MODE_OP)) {
+		needed = 3U;
+	}
 
 	if (sequence->buffer_size < needed) {
 		return -ENOMEM;
@@ -654,6 +667,10 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	default:
 		data_be = sys_get_be16(reg_val_x);
 		break;
+	}
+	if (ctx->sequence.buffer == NULL || len > ctx->sequence.buffer_size) {
+		adc_context_complete(&data->ctx, -ENOMEM);
+		return;
 	}
 	memcpy(ctx->sequence.buffer, &data_be, len);
 
@@ -878,7 +895,11 @@ static int adc_ad405x_start_read(const struct device *dev, const struct adc_sequ
 		return ret;
 	}
 
-	ad405x_set_operation_mode(dev, cfg->active_mode);
+	ret = ad405x_set_operation_mode(dev, cfg->active_mode);
+	if (ret < 0) {
+		LOG_ERR("failed to set operation mode (%d)", ret);
+		return ret;
+	}
 
 	data->buffer = sequence->buffer;
 	adc_context_start_read(&data->ctx, sequence);
