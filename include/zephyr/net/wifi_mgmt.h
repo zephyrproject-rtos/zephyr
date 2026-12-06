@@ -1031,6 +1031,8 @@ struct wifi_iface_status {
 	enum wifi_frequency_bands band;
 	/** Channel */
 	unsigned int channel;
+	/** Operating channel bandwidth, see enum wifi_frequency_bandwidths */
+	enum wifi_frequency_bandwidths bandwidth;
 	/** Interface mode, see enum wifi_iface_mode */
 	enum wifi_iface_mode iface_mode;
 	/** Link mode, see enum wifi_link_mode */

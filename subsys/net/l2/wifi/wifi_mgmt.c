@@ -1041,6 +1041,7 @@ static int wifi_iface_status(uint64_t mgmt_request, struct net_if *iface,
 	const struct device *dev = net_if_get_device(iface);
 	const struct wifi_mgmt_ops *const wifi_mgmt_api = get_wifi_api(iface);
 	struct wifi_iface_status *status = data;
+	int ret;
 
 	if (wifi_mgmt_api == NULL || wifi_mgmt_api->iface_status == NULL) {
 		return -ENOTSUP;
@@ -1052,7 +1053,12 @@ static int wifi_iface_status(uint64_t mgmt_request, struct net_if *iface,
 
 	status->pmksa_cache_usage = WIFI_PMKSA_CACHE_USAGE_UNKNOWN;
 
-	return wifi_mgmt_api->iface_status(dev, iface, status);
+	ret = wifi_mgmt_api->iface_status(dev, iface, status);
+	/* Ensure bandwidth is a valid enum value for drivers that don't set it */
+	if (status->bandwidth == 0) {
+		status->bandwidth = WIFI_FREQ_BANDWIDTH_UNKNOWN;
+	}
+	return ret;
 }
 NET_MGMT_REGISTER_REQUEST_HANDLER(NET_REQUEST_WIFI_IFACE_STATUS, wifi_iface_status);
 
