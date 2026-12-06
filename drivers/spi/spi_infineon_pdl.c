@@ -1016,7 +1016,7 @@ static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_actio
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
                                                                                                    \
-	static struct ifx_cat1_spi_config spi_cat1_config_##n = {                                  \
+	static const struct ifx_cat1_spi_config spi_cat1_config_##n = {                            \
 		.reg_addr = (CySCB_Type *)DT_INST_REG_ADDR(n),                                     \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.cs_oversample_cnt = DT_INST_PROP_LEN_OR(n, oversample, 0),                        \

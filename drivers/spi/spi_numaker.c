@@ -355,7 +355,7 @@ done:
 		SPI_CONTEXT_INIT_LOCK(spi_numaker_data_##inst, ctx),                               \
 		SPI_CONTEXT_INIT_SYNC(spi_numaker_data_##inst, ctx),                               \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(inst), ctx)};                          \
-	static struct spi_numaker_config spi_numaker_config_##inst = {                             \
+	static const struct spi_numaker_config spi_numaker_config_##inst = {                       \
 		.spi = (SPI_T *)DT_INST_REG_ADDR(inst),                                            \
 		.is_qspi = DT_INST_NODE_HAS_PROP(inst, qspi),                                      \
 		.reset = RESET_DT_SPEC_INST_GET(inst),                                             \
