@@ -510,6 +510,89 @@ check to avoid invoking :c:func:`k_work_flush` or
 submit the work while you're checking (generally because you're holding a lock
 that prevents access to state used for submission).
 
+
+Priority Ordering (Experimental)
+*********************************
+
+.. warning::
+   This is an experimental feature.
+
+When :kconfig:option:`CONFIG_WORKQUEUE_ITEM_PRIORITY` is enabled, work items can
+be assigned a priority value that determines their execution order within a work
+queue. This feature is useful when certain work items need to be processed before
+others, regardless of submission order.
+
+Concepts
+========
+
+**Priority Values**
+
+Work items are assigned a priority using :c:func:`k_work_init_priority`.
+
+* **0** = highest priority (executed first)
+* **255** = lowest priority (executed last)
+* **K_WORK_PRIORITY_DEFAULT (128)** = default priority (middle of range)
+
+Work items initialized with :c:func:`k_work_init()` receive the default priority
+of 128.
+
+**Priority Ordering**
+
+When a work item is submitted to a queue, it is inserted in priority order:
+
+* Work items with lower numeric priority values execute before those with higher values
+* Work items with equal priority maintain FIFO (first-in, first-out) ordering
+* The queue always processes the highest priority pending item next
+
+Interaction with Flush
+======================
+
+Flush operations bypass priority ordering. When :c:func:`k_work_flush()` is called,
+an internal "flusher" work item is inserted immediately after the target work item
+in the queue using direct list manipulation.
+
+Flushers are always serviced before ordinary work regardless of the priority of
+the item being flushed, so a flush does not wait behind lower-priority work that
+was submitted earlier.
+
+Interaction with Cancel and Drain
+=================================
+
+Cancellation is independent of priority. :c:func:`k_work_cancel` and
+:c:func:`k_work_cancel_sync` locate the item in whichever priority band it
+currently resides and remove it; the numeric priority value has no effect on
+whether or how a cancel succeeds.
+
+Draining with :c:func:`k_work_queue_drain` processes every pending item in
+priority order (high band first, then normal, then low) before the drain
+completes. Items submitted while a drain is in progress are inserted according
+to their priority and are also processed before the drain returns.
+
+.. note::
+   Because the queue always prefers higher-priority items, a steady stream of
+   high-priority work can starve lower-priority items. Choose priority values so
+   that low-priority work still makes progress, or keep latency-sensitive work on
+   a dedicated queue.
+
+Limitations
+===========
+
+Current limitations of priority ordering:
+
+* **Delayable work:** :c:func:`k_work_init_delayable()` does not expose a
+  priority argument. Delayable work items are initialized with
+  ``K_WORK_PRIORITY_DEFAULT`` (128) and are ordered at that default priority
+  when they are submitted to the queue after their delay expires.
+
+Configuration
+=============
+
+To enable priority ordering, set:
+
+.. code-block:: kconfig
+
+   CONFIG_WORKQUEUE_ITEM_PRIORITY=y
+
 Suggested Uses
 **************
 
