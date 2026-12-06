@@ -1,0 +1,11 @@
+board:
+  name: glaz_compact
+  full_name: Glaz Compact
+  vendor: abtc
+  revision:
+    format: letter
+    default: "D"
+    revisions:
+      - name: "D"
+  socs:
+    - name: nrf54l15

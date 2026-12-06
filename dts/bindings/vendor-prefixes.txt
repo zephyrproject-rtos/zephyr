@@ -22,6 +22,7 @@ abb	ABB
 abilis	Abilis Systems
 abracon	Abracon Corporation
 abt	ShenZhen Asia Better Technology Ltd.
+abtc	A Blue Thing In The Cloud S.L.U.
 acer	Acer Inc.
 acme	Acme Systems srl
 aconno	aconno GmbH
