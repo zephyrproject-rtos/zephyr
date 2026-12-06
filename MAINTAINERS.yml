@@ -3551,6 +3551,15 @@ Google Platforms:
   tests:
     - sample.boards.google_twinkie_v2
 
+Guition Platforms:
+  status: maintained
+  maintainers:
+    - szymswiat
+  files:
+    - boards/guition/
+  labels:
+    - "platform: Guition"
+
 Hash Utilities:
   status: maintained
   maintainers:
