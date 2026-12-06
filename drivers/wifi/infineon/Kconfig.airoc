@@ -18,7 +18,31 @@ menuconfig WIFI_AIROC
 
 if WIFI_AIROC
 
+choice WIFI_AIROC_DRIVER
+	prompt "AIROC Wi-Fi driver"
+	default WIFI_AIROC_WHD
+
+config WIFI_AIROC_WHD
+	bool "Driver built on the Wi-Fi Host Driver library"
+	select THREAD_CUSTOM_DATA
+	select USE_INFINEON_ABSTRACTION_RTOS
+
+config WIFI_AIROC_NATIVE
+	bool "Native AIROC driver [EXPERIMENTAL]"
+	depends on CYW43439 || CYW55500
+	select EXPERIMENTAL
+	select EVENTS
+	help
+	  Use the driver that talks to the AIROC device directly instead of
+	  the one built on the Wi-Fi Host Driver library. It is a station
+	  with open, WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439,
+	  for CYW43439 and CYW55500 on SDIO or gSPI. Connect ignores the
+	  BSSID, channel, band, MFP setting and timeout of the request.
+
+endchoice
+
 rsource "whd/Kconfig"
+rsource "native/Kconfig"
 
 config AIROC_WIFI_BUS_SDIO
 	bool

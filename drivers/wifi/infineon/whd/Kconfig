@@ -2,14 +2,6 @@
 # an affiliate of Cypress Semiconductor Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-config WIFI_AIROC_WHD
-	bool
-	default y
-	select THREAD_CUSTOM_DATA
-	select USE_INFINEON_ABSTRACTION_RTOS
-	help
-	  The AIROC driver built on the Wi-Fi Host Driver library.
-
 if WIFI_AIROC_WHD
 
 config AIROC_WIFI_EVENT_TASK_STACK_SIZE
