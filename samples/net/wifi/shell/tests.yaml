@@ -159,3 +159,15 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
+  sample.net.wifi.airoc_native:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    platform_allow:
+      - cy8ckit_062s2_ai
+      - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
+      - kit_pse84_eval/pse846gps2dbzc4a/m55
+      - rpi_pico2/rp2350a/m33_0/w
+    integration_platforms:
+      - cy8ckit_062s2_ai

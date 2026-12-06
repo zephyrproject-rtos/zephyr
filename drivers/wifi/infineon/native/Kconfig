@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+if WIFI_AIROC_NATIVE
+
+config WIFI_AIROC_NATIVE_COUNTRY
+	string "Regulatory country code"
+	default "US"
+	help
+	  Two letter ISO 3166-1 code of the country the device is used in.
+	  It selects the channels, rates and transmit power the firmware
+	  allows. With the worldwide code "XX" a CYW43439 only uses 802.11g
+	  rates.
+
+config WIFI_AIROC_NATIVE_STACK_SIZE
+	int "Driver thread stack size"
+	default 2048
+
+config WIFI_AIROC_NATIVE_THREAD_PRIORITY
+	int "Driver thread priority"
+	default 6
+	help
+	  Cooperative priority of the thread that does all bus transfers.
+
+config WIFI_AIROC_NATIVE_TX_PACE_MS
+	int "Time data frames are spaced after a join [ms]"
+	default 500
+	help
+	  Right after a join the firmware bundles data frames written back to
+	  back, and an access point can drop all of the bundle but the first
+	  frame. The DHCP and IPv6 frames sent when the link comes up are then
+	  lost and retried seconds later. For this long after a join the
+	  driver leaves 1 ms between data frames. 0 turns this off.
+
+endif # WIFI_AIROC_NATIVE
