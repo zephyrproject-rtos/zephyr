@@ -149,9 +149,9 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 
 #ifdef CONFIG_RISCV_MMU
 	thread->arch.satp = z_riscv_kernel_satp();
-#ifdef CONFIG_PROCESS_VM
+#ifdef CONFIG_RISCV_MMU_KERNEL_VIEW
 	thread->arch.ksatp = thread->arch.satp;
-#endif /* CONFIG_PROCESS_VM */
+#endif /* CONFIG_RISCV_MMU_KERNEL_VIEW */
 #endif
 
 #ifdef CONFIG_RISCV_MMU_STACK_GUARD

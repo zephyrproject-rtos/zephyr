@@ -252,14 +252,14 @@ SECTION_FUNC(exception.entry, _isr_wrapper)
 
 #ifdef CONFIG_RISCV_MMU
 	/* Switch to kernel address space before touching any kernel data. */
-#ifdef CONFIG_PROCESS_VM
-	/* the kernel's view of the current process (z_mem_domain_clone_remap) */
+#ifdef CONFIG_RISCV_MMU_KERNEL_VIEW
+	/* the kernel's view of the current thread's address space */
 	lr t1, ___cpu_t_current_OFFSET(s0)
 	lr t1, _thread_offset_to_ksatp(t1)
 #else
 	la t1, z_riscv_kernel_satp_val
 	lr t1, 0(t1)
-#endif /* CONFIG_PROCESS_VM */
+#endif /* CONFIG_RISCV_MMU_KERNEL_VIEW */
 	csrw satp, t1
 	RISCV_MMU_SWITCH_FENCE
 #endif /* CONFIG_RISCV_MMU */

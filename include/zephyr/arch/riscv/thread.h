@@ -95,8 +95,10 @@ struct _thread_arch {
 #endif
 #ifdef CONFIG_RISCV_MMU
 	uintptr_t satp; /* SATP value for this thread's address space */
-#ifdef CONFIG_PROCESS_VM
+#ifdef CONFIG_RISCV_MMU_KERNEL_VIEW
 	uintptr_t ksatp; /* SATP of the kernel's view of that address space */
+#endif /* CONFIG_RISCV_MMU_KERNEL_VIEW */
+#ifdef CONFIG_PROCESS_VM
 	/* caller's s1..s11 banked at syscall entry (fork frame seed) */
 	unsigned long fork_s[11];
 #endif /* CONFIG_PROCESS_VM */

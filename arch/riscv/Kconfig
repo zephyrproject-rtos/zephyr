@@ -1012,6 +1012,7 @@ config RISCV_MMU
 	select ARCH_HAS_STACK_PROTECTION
 	select ARCH_HAS_PROCESS_VM if USERSPACE
 	select ARCH_HAS_FORK_RESUME if USERSPACE
+	select ARCH_HAS_MEM_PAGE_REMAP if USERSPACE
 	select ARCH_MEM_DOMAIN_DATA if USERSPACE
 	select ARCH_MEM_DOMAIN_SYNCHRONOUS_API if USERSPACE
 	select ARCH_HAS_RESERVED_PAGE_FRAMES
@@ -1023,6 +1024,19 @@ config RISCV_MMU
 
 	  Only enable this if your RISC-V processor supports Supervisor
 	  mode and has an MMU (supports Sv39, Sv48, or Sv57).
+
+config RISCV_MMU_KERNEL_VIEW
+	bool
+	default y if PROCESS_VM || MEM_PAGE_REMAP
+	depends on RISCV_MMU && USERSPACE
+	select MEM_DOMAIN_HAS_THREAD_LIST if MEM_PAGE_REMAP
+	help
+	  Threads of a memory domain whose pages diverge from the kernel's
+	  tables (a forked address space, a remapped page) trap into a kernel
+	  view of that domain: its own tables with the kernel text kept
+	  supervisor-only, so their system calls read and write the domain's
+	  frames. The view is built with the first divergence; a remap into a
+	  live domain switches its member threads to it.
 
 if RISCV_MMU
 
