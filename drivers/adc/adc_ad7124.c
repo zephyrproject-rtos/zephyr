@@ -889,6 +889,11 @@ static int adc_ad7124_channel_setup(const struct device *dev, const struct adc_c
 	int ret;
 	int similar_channel_index;
 
+	if (cfg->channel_id >= AD7124_MAX_CHANNELS) {
+		LOG_ERR("Invalid channel (%u)", cfg->channel_id);
+		return -EINVAL;
+	}
+
 	data->channel_setup_cfg[cfg->channel_id].live_cfg = false;
 
 	ret = adc_ad7124_create_new_cfg(dev, cfg, &new_cfg);
