@@ -1062,3 +1062,23 @@ static ZTEST(host_l2cap_le_tx, test_le_connect_secure_fail)
 
 	le_connect_unused(&secure_chan);
 }
+
+static int reconfigure(void *arg)
+{
+	struct bt_l2cap_chan *chans[] = { arg, NULL };
+
+	return bt_l2cap_ecred_chan_reconfigure(chans, LE_MIN_MTU);
+}
+
+/* A reconfiguration that gets its buffer after the connection is lost is not
+ * requested
+ */
+static ZTEST(host_l2cap_le_tx, test_reconfigure_lost)
+{
+	static struct bt_l2cap_le_chan reconf_chan;
+
+	/* Not a CID of the other tests */
+	chan_connect(&reconf_chan, &chan_ops, PEER_CID + 9U);
+
+	zexpect_equal(call_lost(reconfigure, &reconf_chan.chan, true), -ENOTCONN);
+}
