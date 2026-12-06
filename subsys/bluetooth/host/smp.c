@@ -122,6 +122,7 @@ enum pairing_method {
 enum {
 	SMP_FLAG_CFM_DELAYED,	/* if confirm should be send when TK is valid */
 	SMP_FLAG_ENC_PENDING,	/* if waiting for an encryption change event */
+	SMP_FLAG_ENC_PAIRING_KEY, /* if encrypting with the key from this pairing */
 	SMP_FLAG_KEYS_DISTR,	/* if keys distribution phase is in progress */
 	SMP_FLAG_PAIRING,	/* if pairing is in progress */
 	SMP_FLAG_TIMEOUT,	/* if SMP timeout occurred */
@@ -2549,6 +2550,7 @@ static uint8_t legacy_pairing_random(struct bt_smp *smp)
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
 
+		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 
 		if (IS_ENABLED(CONFIG_BT_SMP_USB_HCI_CTLR_WORKAROUND)) {
@@ -2934,6 +2936,7 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
 		}
 
+		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 		return true;
 	}
@@ -4571,6 +4574,7 @@ static uint8_t smp_dhkey_check(struct bt_smp *smp, struct net_buf *buf)
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
 
+		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 
 		if (IS_ENABLED(CONFIG_BT_SMP_USB_HCI_CTLR_WORKAROUND)) {
@@ -4855,6 +4859,7 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
 	struct bt_conn *conn = chan->conn;
+	bool pairing_key;
 
 	LOG_DBG("chan %p conn %p handle %u encrypt 0x%02x hci status 0x%02x %s", chan, conn,
 		conn->handle, conn->encrypt, hci_status, bt_hci_err_to_str(hci_status));
@@ -4867,8 +4872,15 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 		return;
 	}
 
+	/* Only an encryption with the key from this pairing concerns the
+	 * pairing: its failure fails the pairing and its success ends phase 2.
+	 * Any other encryption of the link while pairing, such as one with a
+	 * key stored by an earlier pairing, leaves the pairing as it is.
+	 */
+	pairing_key = atomic_test_and_clear_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
+
 	if (hci_status) {
-		if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+		if (pairing_key) {
 			uint8_t smp_err = smp_err_get(
 				bt_security_err_get(hci_status));
 
@@ -4890,6 +4902,10 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 	 */
 	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
 		smp_reset(smp);
+		return;
+	}
+
+	if (!pairing_key) {
 		return;
 	}
 
@@ -5872,7 +5888,11 @@ void bt_smp_update_keys(struct bt_conn *conn)
 		return;
 	}
 
-	if (!atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
+	/* The keys and their properties below come from this pairing, so they
+	 * apply only once the link is encrypted with the key it generated. This
+	 * is set only during pairing, when that key is handed to the controller.
+	 */
+	if (!atomic_test_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY)) {
 		return;
 	}
 
