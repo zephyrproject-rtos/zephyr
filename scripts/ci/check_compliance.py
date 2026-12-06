@@ -6,6 +6,7 @@
 
 import argparse
 import collections
+import html
 import json
 import logging
 import multiprocessing
@@ -3748,6 +3749,150 @@ def annotate(res, doc=None):
     print(notice)
 
 
+# GitHub rejects a job summary over 1 MiB. Leave room for the overview table.
+SUMMARY_MAX_BYTES = 900 * 1024
+SUMMARY_MAX_CASE_BYTES = 64 * 1024
+
+
+def _md_cell(text):
+    # Escapes 'text' for use in one cell of a Markdown table.
+    text = html.escape(str(text), quote=False).replace('|', '\\|')
+    return '<br>'.join(line.strip() for line in text.strip().splitlines())
+
+
+def _md_code_block(text):
+    # Returns 'text' as a fenced code block, with a fence longer than any run of
+    # backticks within it.
+    runs = re.findall(r'`+', text)
+    fence = '`' * max(3, max((len(run) for run in runs), default=0) + 1)
+    return f'{fence}text\n{text}\n{fence}\n'
+
+
+def _truncate(text, max_bytes):
+    data = text.encode('utf-8')
+    if len(data) <= max_bytes:
+        return text
+    return data[:max_bytes].decode('utf-8', errors='ignore') + '\n[...truncated]'
+
+
+def _case_details(case, fmtd_failures, doc):
+    # Returns the Markdown details of the failures and warnings of 'case',
+    # within SUMMARY_MAX_CASE_BYTES. Rows and text are cut before they are put
+    # in Markdown, so that no table or code block is left unterminated.
+    out = []
+    used = 0
+
+    def add(text):
+        nonlocal used
+        out.append(text)
+        used += len(text.encode('utf-8'))
+
+    if doc:
+        add(f'{doc}\n\n')
+
+    if fmtd_failures:
+        add('| Severity | Location | Issue |\n| --- | --- | --- |\n')
+        for i, f in enumerate(fmtd_failures):
+            loc = f.file + (f':{f.line}' if f.line else '') + (f':{f.col}' if f.col else '')
+            issue = f'**{_md_cell(f.title)}**' + (f'<br>{_md_cell(f.desc)}' if f.desc else '')
+            row = f'| {f.severity} | `{_md_cell(loc)}` | {issue} |\n'
+            if used + len(row.encode('utf-8')) > SUMMARY_MAX_CASE_BYTES:
+                add(f'\n{len(fmtd_failures) - i} more issue(s) left out, see the log of the job.\n')
+                break
+            add(row)
+        add('\n')
+
+    # Results reported with failure() and error() carry free-form text.
+    fmtd_texts = {f.text.strip() for f in fmtd_failures}
+    texts = [
+        res.text.strip() for res in case.result if res.text and res.text.strip() not in fmtd_texts
+    ]
+    if texts:
+        text = _truncate('\n\n'.join(texts), max(0, SUMMARY_MAX_CASE_BYTES - used))
+        add(_md_code_block(text))
+
+    return ''.join(out)
+
+
+def write_summary(path, suite, fmtd_failures_by_name, name2doc):
+    """
+    Appends a Markdown summary of the results in 'suite' to 'path', in the
+    format of a GitHub Actions job summary.
+    """
+    rows = []
+    details = []
+    counts = {'failed': 0, 'warning': 0}
+
+    for case in suite:
+        fmtd_failures = fmtd_failures_by_name.get(case.name, [])
+        if not case.result:
+            status = 'passed'
+        elif case.is_skipped:
+            status = 'skipped'
+        elif any(res.type in ('error', 'failure') for res in case.result):
+            status = 'failed'
+        else:
+            status = 'warning'
+
+        if status in counts:
+            counts[status] += 1
+            n_issues = len(fmtd_failures) or len(case.result)
+            rows.append((status, case.name, n_issues))
+            details.append(
+                (
+                    status != 'failed',
+                    case.name,
+                    f'<details{" open" if status == "failed" else ""}>\n'
+                    f'<summary><b>{html.escape(case.name)}</b> ({status}, {n_issues} issue(s))'
+                    '</summary>\n\n'
+                    f'{_case_details(case, fmtd_failures, name2doc.get(case.name))}\n'
+                    '</details>\n\n',
+                )
+            )
+        else:
+            rows.append((status, case.name, None))
+
+    icon = {
+        'passed': ':white_check_mark:',
+        'skipped': ':fast_forward:',
+        'failed': ':x:',
+        'warning': ':warning:',
+    }
+
+    out = ['## Compliance checks\n\n']
+    if counts['failed']:
+        out.append(f'**{counts["failed"]} check(s) failed.**')
+    else:
+        out.append('**All checks passed.**')
+    if counts['warning']:
+        out.append(f' {counts["warning"]} check(s) reported warnings.')
+    out.append(
+        '\n\nRun the checks locally with `./scripts/ci/check_compliance.py -c <base>..HEAD`.\n\n'
+    )
+
+    # Failed checks first, then warnings, then the rest.
+    order = {'failed': 0, 'warning': 1, 'skipped': 2, 'passed': 3}
+    out.append('| | Check | Result | Issues |\n| --- | --- | --- | --- |\n')
+    for status, name, n_issues in sorted(rows, key=lambda r: (order[r[0]], r[1])):
+        out.append(f'| {icon[status]} | {name} | {status} | {n_issues if n_issues else ""} |\n')
+    out.append('\n')
+
+    used = len(''.join(out).encode('utf-8'))
+    for _, _, detail in sorted(details, key=lambda d: d[:2]):
+        size = len(detail.encode('utf-8'))
+        if used + size > SUMMARY_MAX_BYTES:
+            out.append(
+                'Details of the remaining checks were left out to stay within the '
+                'size limit of the summary. See the log of the job.\n'
+            )
+            break
+        out.append(detail)
+        used += size
+
+    with open(path, 'a', encoding='utf-8') as f:
+        f.write(''.join(out))
+
+
 def resolve_path_hint(hint):
     if hint == "<zephyr-base>":
         return ZEPHYR_BASE
@@ -3984,6 +4129,12 @@ def parse_args(argv):
         '--annotate', action="store_true", help="Print GitHub Actions-compatible annotations."
     )
     parser.add_argument(
+        '--summary',
+        metavar='FILE',
+        help='''Append a Markdown summary of the failures and warnings to FILE,
+                for example $GITHUB_STEP_SUMMARY in GitHub Actions.''',
+    )
+    parser.add_argument(
         '-p',
         '--parallel',
         nargs='?',
@@ -4085,6 +4236,10 @@ def _main(args):
     warning_cases = []
     name2doc = {testcase.name: testcase.doc for testcase in inheritors(ComplianceTest)}
 
+    if args.summary:
+        fmtd_failures_by_name = {case.name: fmtd for _, case, fmtd in results}
+        write_summary(args.summary, suite, fmtd_failures_by_name, name2doc)
+
     for case in suite:
         if case.result:
             if case.is_skipped:
@@ -4140,7 +4295,11 @@ def main(argv=None):
     except BaseException:
         # Catch BaseException instead of Exception to include stuff like
         # SystemExit (raised by sys.exit())
-        print(f"Python exception in `{__file__}`:\n\n```\n{traceback.format_exc()}\n```")
+        msg = f"Python exception in `{__file__}`:\n\n```\n{traceback.format_exc()}\n```"
+        print(msg)
+        if args.summary:
+            with open(args.summary, 'a', encoding='utf-8') as f:
+                f.write(f'## Compliance checks\n\n{msg}\n')
 
         raise
 
