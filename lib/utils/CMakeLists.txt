@@ -20,6 +20,8 @@ zephyr_sources_ifdef(CONFIG_ONOFF onoff.c)
 
 zephyr_sources_ifdef(CONFIG_NOTIFY notify.c)
 
+zephyr_sources_ifdef(CONFIG_SYS_OBJPOOL objpool.c)
+
 zephyr_sources_ifdef(CONFIG_JSON_LIBRARY json.c)
 
 zephyr_sources_ifdef(CONFIG_UTF8 utf8.c)
