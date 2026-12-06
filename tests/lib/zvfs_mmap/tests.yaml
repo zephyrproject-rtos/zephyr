@@ -80,7 +80,7 @@ tests:
       # PROCESS_VM needs the kernel on the process's page tables
       - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
   libraries.zvfs_mmap.page_cache:
-    # file mappings share the file's pages
+    # file mappings share the file's pages; the kernel places mappings for a process
     filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP
     platform_allow:
       - qemu_x86_64
@@ -88,6 +88,9 @@ tests:
       - qemu_riscv64
     extra_configs:
       - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_PROCESS=y
+      - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_MMAP_PLACED=y
       - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
   libraries.zvfs_mmap.page_cache.userspace:
     filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP and CONFIG_ARCH_HAS_SIGNAL_FAULT
@@ -104,7 +107,8 @@ tests:
       - CONFIG_SIGNAL_ACTION_DB_SIZE=2
       - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
   libraries.zvfs_mmap.page_cache.process.vm:
-    # the fork test: the pages of private mappings are shared until written
+    # the fork test: the pages of private mappings are shared until written; placed
+    # mappings on the one page-remap configuration of RISC-V
     filter: CONFIG_ARCH_HAS_PROCESS_VM and CONFIG_ARCH_HAS_MEM_PAGE_REMAP
     tags: userspace
     platform_allow:
@@ -113,6 +117,7 @@ tests:
       - qemu_riscv64
     extra_configs:
       - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_ZVFS_MMAP_PLACED=y
       - CONFIG_TEST_USERSPACE=y
       - CONFIG_USERSPACE=y
       - CONFIG_PROCESS=y

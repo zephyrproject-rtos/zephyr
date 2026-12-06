@@ -50,7 +50,11 @@ Shared pages
    is unlinked or renamed keeps its pages for the mappings that have them, and a
    new mapping of the name reads the new file. When no frame is left for the
    copy a write needs, the write is a bus error (``K_SIG_BUS``) to the process.
-   Without the option every file mapping is its own copy of the file.
+   Without the option every file mapping is its own copy of the file. With
+   :kconfig:option:`CONFIG_ZVFS_MMAP_PLACED` the kernel can also place a private
+   mapping for a process at an address inside a range it has reserved and write
+   it before the process runs, which is how a loader puts a file's segments where
+   their relocations expect them.
 
 Running executables
    With :kconfig:option:`CONFIG_ZVFS_TEXT_BUSY` a regular file is held from its

@@ -136,6 +136,10 @@ struct zvfs_mapping {
 	/* a root: the file pages the kernel's mapping of the range points at */
 	struct pc_page **kview;
 #endif
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+	/* the range is the caller's reservation: not released with the mapping */
+	bool placed;
+#endif
 	uint8_t prot;
 	uint8_t flags;
 };
@@ -526,7 +530,13 @@ static void pc_storage_free(struct zvfs_mapping *m)
 		m->kview = NULL;
 	}
 	if (m->mem != NULL) {
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+		if (!m->placed) {
+			z_mem_virt_release(m->mem, m->mem_size);
+		}
+#else
 		z_mem_virt_release(m->mem, m->mem_size);
+#endif
 		m->mem = NULL;
 	}
 	if (m->pc != NULL) {
@@ -574,12 +584,17 @@ static int pc_storage_alloc(struct zvfs_mapping *m)
 			goto fail;
 		}
 	}
-	m->mem = z_mem_virt_reserve(m->len);
-	if (m->mem == NULL) {
-		goto fail;
+	if (IS_ENABLED(CONFIG_ZVFS_MMAP_PLACED) && (m->addr != NULL)) {
+		/* placed: the range is the caller's */
+		m->mem = m->addr;
+	} else {
+		m->mem = z_mem_virt_reserve(m->len);
+		if (m->mem == NULL) {
+			goto fail;
+		}
+		m->addr = m->mem;
 	}
 	m->mem_size = m->len;
-	m->addr = m->mem;
 	for (size_t i = 0; i < n; i++) {
 		struct pc_page *pg = &pc_zero;
 
@@ -1886,6 +1901,305 @@ static int file_access_mode(int fd)
 	return (flags < 0) ? ZVFS_O_RDWR : (flags & ZVFS_O_ACCMODE);
 }
 
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+struct placed_range {
+	const struct k_process *owner;
+	uintptr_t start;
+	uintptr_t end;
+};
+
+/* a placed mapping of the owner, wholly inside the range */
+static bool take_placed(const struct zvfs_mapping *m, const void *arg)
+{
+	const struct placed_range *r = arg;
+
+	return m->placed && (m->owner == r->owner) && ((uintptr_t)m->addr >= r->start) &&
+	       ((uintptr_t)m->addr + m->len <= r->end);
+}
+
+/* the placed mapping of the owner that covers [start, end) */
+static struct zvfs_mapping *placed_covering(const struct k_process *owner, uintptr_t start,
+					    uintptr_t end)
+{
+	struct zvfs_mapping *m;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+		if (m->placed && (m->owner == owner) && ((uintptr_t)m->addr <= start) &&
+		    ((uintptr_t)m->addr + m->len >= end)) {
+			return m;
+		}
+	}
+
+	return NULL;
+}
+
+int z_zvfs_mmap_placed(struct k_process *owner, struct k_mem_domain *domain, int fd, size_t off,
+		       size_t len, int prot, void *addr)
+{
+	struct zvfs_mapping *m;
+	struct fd_entry *entry = NULL;
+	void *obj;
+	uintptr_t end;
+	int ret;
+
+	if ((owner == NULL) || (len == 0) || !page_aligned((uintptr_t)addr) || !page_aligned(len) ||
+	    !page_aligned(off) || !valid_prot(prot) || !range_end((uintptr_t)addr, len, &end)) {
+		return -EINVAL;
+	}
+	if (!supported_prot(prot)) {
+		return -ENOTSUP;
+	}
+	if (fd >= 0) {
+		entry = zvfs_fd_entry_get(fd);
+		if (entry == NULL) {
+			return -EBADF;
+		}
+		if (!supports_pread_pwrite(entry->mode)) {
+			return -ENODEV;
+		}
+		if (file_access_mode(fd) == ZVFS_O_WRONLY) {
+			return -EACCES;
+		}
+		if (off > SIZE_MAX - len) {
+			return -EOVERFLOW;
+		}
+	}
+
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	orphans_release();
+
+	if (sys_elastipool_alloc(&mapping_pool, &obj) != 0) {
+		ret = -ENOMEM;
+		goto unlock;
+	}
+	m = obj;
+	*m = (struct zvfs_mapping){
+		.addr = addr,
+		.len = len,
+		.off = off,
+		.owner = owner,
+		.prot = prot,
+		.flags = ZVFS_MAP_PRIVATE | ((entry == NULL) ? ZVFS_MAP_ANONYMOUS : 0),
+		.placed = true,
+	};
+#ifdef CONFIG_USERSPACE
+	m->domain = domain;
+#else
+	ARG_UNUSED(domain);
+#endif
+	if (entry != NULL) {
+		m->obj = entry->obj;
+		m->vtable = entry->vtable;
+	}
+	if (pc_storage_alloc(m) != 0) {
+		ret = -errno;
+		(void)sys_elastipool_free(&mapping_pool, m);
+		goto unlock;
+	}
+	mapping_kernel_prot(m, prot);
+#ifdef CONFIG_MEM_BUS_FAULT_HOOK
+	m->eof = SIZE_MAX;
+#endif
+	ret = mapping_user_grant(m, prot);
+	if (ret != 0) {
+		storage_free(m);
+		(void)sys_elastipool_free(&mapping_pool, m);
+		ret = -ENOMEM;
+		goto unlock;
+	}
+	mapping_link(m);
+	ret = 0;
+
+unlock:
+	k_mutex_unlock(&mmap_lock);
+
+	return ret;
+}
+
+int z_zvfs_mmap_write(struct k_process *owner, void *addr, const void *src, size_t len)
+{
+	uintptr_t start = (uintptr_t)addr;
+	struct zvfs_mapping *m;
+	size_t end;
+	int ret = 0;
+
+	if (size_add_overflow(start, len, &end)) {
+		return -EINVAL;
+	}
+
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	m = placed_covering(owner, start, end);
+	if (m == NULL) {
+		ret = -EFAULT;
+		goto unlock;
+	}
+	for (uintptr_t pos = start; (ret == 0) && (pos < end);) {
+		size_t idx = (pos - (uintptr_t)m->addr) / MMAP_PAGE;
+		size_t in_page = pos % MMAP_PAGE;
+		size_t n = MIN(MMAP_PAGE - in_page, end - pos);
+
+		K_SPINLOCK(&list_lock) {
+			/* the page is this mapping's alone before it is written */
+			if (!pc_page_exclusive(m->pages[idx])) {
+				ret = pc_cow(m, idx);
+			}
+		}
+		if (ret != 0) {
+			break;
+		}
+		ret = pc_window_map(pc_page_phys(m->pages[idx]));
+		if (ret != 0) {
+			break;
+		}
+		if (src != NULL) {
+			memcpy(pc_window + in_page, src, n);
+			src = (const uint8_t *)src + n;
+		} else {
+			memset(pc_window + in_page, 0, n);
+		}
+		pc_window_unmap();
+		pos += n;
+	}
+
+unlock:
+	k_mutex_unlock(&mmap_lock);
+
+	return ret;
+}
+
+/* pages z_zvfs_mmap_write_words() keeps mapped at a time: they are unmapped together */
+#define PC_WORDS_PAGES 16
+
+static uint8_t *pc_words_window;
+
+int z_zvfs_mmap_write_words(struct k_process *owner, const struct z_zvfs_mmap_word *words,
+			    size_t n)
+{
+	struct zvfs_mapping *m = NULL;
+	size_t mapped = SIZE_MAX;
+	uint8_t *page = NULL;
+	size_t used = 0;
+	int ret = 0;
+
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	if (pc_words_window == NULL) {
+		pc_words_window = z_mem_virt_reserve(PC_WORDS_PAGES * MMAP_PAGE);
+		if (pc_words_window == NULL) {
+			k_mutex_unlock(&mmap_lock);
+			return -ENOMEM;
+		}
+	}
+	for (size_t i = 0; (ret == 0) && (i < n); i++) {
+		uintptr_t addr = words[i].addr;
+		size_t in_page = addr % MMAP_PAGE;
+		size_t idx;
+
+		if (in_page + sizeof(words[i].value) > MMAP_PAGE) {
+			ret = -EINVAL;
+			break;
+		}
+		if ((m == NULL) || (addr < (uintptr_t)m->addr) ||
+		    (addr + sizeof(words[i].value) > (uintptr_t)m->addr + m->len)) {
+			mapped = SIZE_MAX;
+			m = placed_covering(owner, addr, addr + sizeof(words[i].value));
+			if (m == NULL) {
+				ret = -EFAULT;
+				break;
+			}
+		}
+		idx = (addr - (uintptr_t)m->addr) / MMAP_PAGE;
+		if (idx != mapped) {
+			mapped = SIZE_MAX;
+			K_SPINLOCK(&list_lock) {
+				/* the page is this mapping's alone before it is written */
+				if (!pc_page_exclusive(m->pages[idx])) {
+					ret = pc_cow(m, idx);
+				}
+			}
+			if (ret != 0) {
+				break;
+			}
+			if (used == PC_WORDS_PAGES) {
+				(void)arch_mem_unmap(pc_words_window, MMAP_PAGE * used);
+				used = 0;
+			}
+			page = pc_words_window + MMAP_PAGE * used;
+			ret = arch_mem_map(page, pc_page_phys(m->pages[idx]), MMAP_PAGE,
+					   K_MEM_PERM_RW);
+			if (ret != 0) {
+				break;
+			}
+			used++;
+			mapped = idx;
+		}
+		memcpy(page + in_page, &words[i].value, sizeof(words[i].value));
+	}
+	if (used != 0U) {
+		(void)arch_mem_unmap(pc_words_window, MMAP_PAGE * used);
+	}
+	k_mutex_unlock(&mmap_lock);
+
+	return ret;
+}
+
+int z_zvfs_mprotect_placed(struct k_process *owner, void *addr, size_t len, int prot)
+{
+	struct placed_range r = {
+		.owner = owner,
+		.start = (uintptr_t)addr,
+	};
+	struct zvfs_mapping *m;
+	bool found = false;
+	int ret = 0;
+
+	if (!page_aligned(r.start) || !valid_prot(prot) || !range_end(r.start, len, &r.end)) {
+		return -EINVAL;
+	}
+	if (!supported_prot(prot)) {
+		return -ENOTSUP;
+	}
+
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+		if (!take_placed(m, &r)) {
+			continue;
+		}
+		found = true;
+		mapping_user_revoke(m);
+		m->prot = prot;
+		mapping_kernel_prot(m, prot);
+		if (mapping_user_grant(m, prot) != 0) {
+			ret = -ENOMEM;
+		}
+	}
+	k_mutex_unlock(&mmap_lock);
+
+	return (!found && (len != 0)) ? -EFAULT : ret;
+}
+
+void z_zvfs_munmap_placed(struct k_process *owner, void *addr, size_t len)
+{
+	struct placed_range r = {
+		.owner = owner,
+		.start = (uintptr_t)addr,
+	};
+
+	if (!range_end(r.start, len, &r.end)) {
+		return;
+	}
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	mappings_release(take_placed, &r);
+	k_mutex_unlock(&mmap_lock);
+}
+
+void z_zvfs_mmap_orphans_release(void)
+{
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	orphans_release();
+	k_mutex_unlock(&mmap_lock);
+}
+#endif /* CONFIG_ZVFS_MMAP_PLACED */
+
 #ifdef CONFIG_ZVFS_MLOCK
 #define MLOCK_FLAGS_MASK (ZVFS_MLOCK_CURRENT | ZVFS_MLOCK_FUTURE)
 
@@ -2544,6 +2858,14 @@ static int mapping_split_tail(struct zvfs_mapping *m, size_t at)
 		/* a forked copy, or an original with forked copies: the shape is shared */
 		return -EINVAL;
 	}
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+	if (m->placed && (m->origin == NULL)) {
+		/* a segment a loader placed in the kernel goes whole; a fixed piece of a user-mode
+		 * loader's own range may be cut like Linux cuts it
+		 */
+		return -EINVAL;
+	}
+#endif
 	if (!IS_ENABLED(CONFIG_MMU) && mapping_granted(m)) {
 		/* a memory-protection region is granted whole */
 		return -EINVAL;

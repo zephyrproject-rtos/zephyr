@@ -237,6 +237,16 @@ config ZVFS_PAGE_CACHE
 	  mapping is backed from the start. Selected by the consumers that map
 	  files for their code, such as dynamic linking.
 
+config ZVFS_MMAP_PLACED
+	bool "Placed kernel mappings"
+	depends on ZVFS_PAGE_CACHE && PROCESS
+	help
+	  Private mappings the kernel places at an address of its choosing
+	  inside a range it has reserved, for a process and its memory domain,
+	  and writes before that process runs them: what a loader needs to put
+	  a file's segments where their relocations expect them. Selected by
+	  the consumers that load position-independent images.
+
 config ZVFS_MLOCK
 	bool "ZVFS memory locking"
 	help
