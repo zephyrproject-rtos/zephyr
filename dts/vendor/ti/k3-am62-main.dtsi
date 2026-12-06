@@ -94,6 +94,12 @@
 		gpio-map-pass-thru = <0x0 0x1>;
 	};
 
+	main_rti_clk: main-rti-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <DT_FREQ_M(25)>;
+		#clock-cells = <0>;
+	};
+
 	main_gpio0_0: gpio@600010 {
 		compatible = "ti,davinci-gpio";
 		reg = <0x00600010 0x28>;
@@ -205,35 +211,35 @@
 	main_rti0: watchdog@e000000 {
 		compatible = "ti,j7-rti-wdt";
 		reg = <0x0e000000 0x100>;
-		clock-frequency = <DT_FREQ_M(25)>;
+		clocks = <&main_rti_clk>;
 		status = "disabled";
 	};
 
 	main_rti1: watchdog@e010000 {
 		compatible = "ti,j7-rti-wdt";
 		reg = <0x0e010000 0x100>;
-		clock-frequency = <DT_FREQ_M(25)>;
+		clocks = <&main_rti_clk>;
 		status = "disabled";
 	};
 
 	main_rti2: watchdog@e020000 {
 		compatible = "ti,j7-rti-wdt";
 		reg = <0x0e020000 0x100>;
-		clock-frequency = <DT_FREQ_M(25)>;
+		clocks = <&main_rti_clk>;
 		status = "disabled";
 	};
 
 	main_rti3: watchdog@e030000 {
 		compatible = "ti,j7-rti-wdt";
 		reg = <0x0e030000 0x100>;
-		clock-frequency = <DT_FREQ_M(25)>;
+		clocks = <&main_rti_clk>;
 		status = "disabled";
 	};
 
 	main_rti15: watchdog@e0f0000 {
 		compatible = "ti,j7-rti-wdt";
 		reg = <0x0e0f0000 0x100>;
-		clock-frequency = <DT_FREQ_M(25)>;
+		clocks = <&main_rti_clk>;
 		status = "disabled";
 	};
 

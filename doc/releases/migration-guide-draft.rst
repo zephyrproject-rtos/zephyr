@@ -840,6 +840,34 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* The :dtcompatible:`ti,j7-rti-wdt` binding now requires the ``clocks`` property and no longer
+  has ``clock-frequency``: the driver reads the clock rate from the clock controller. The RTI
+  nodes in the TI SoC devicetree files point ``clocks`` at a :dtcompatible:`fixed-clock` node
+  with their previous rate, except on AM62L. The AM62L RTI nodes keep their SCMI clock and now
+  select its 32768 Hz parent, so timeouts round down to a multiple of 250 ms and a shorter one
+  is rejected: review the timeout and feed intervals of AM62L applications. Out-of-tree RTI
+  nodes must set ``clocks`` as well, for example:
+
+  .. code-block:: devicetree
+
+     / {
+         rti_clk: rti-clock {
+             compatible = "fixed-clock";
+             clock-frequency = <DT_FREQ_M(25)>;
+             #clock-cells = <0>;
+         };
+     };
+
+     &my_rti {
+         clocks = <&rti_clk>;
+     };
+
+  The driver selects :kconfig:option:`CONFIG_CLOCK_CONTROL_FIXED_RATE_CLOCK` when a
+  :dtcompatible:`fixed-clock` node is enabled.
+
 Wi-Fi
 =====
 
