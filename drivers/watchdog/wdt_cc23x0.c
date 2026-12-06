@@ -111,7 +111,7 @@ static DEVICE_API(wdt, wdt_cc23x0_api) = {
 #define CC23X0_WDT_INIT(index)                                                                     \
 	static struct wdt_cc23x0_data wdt_cc23x0_data_##index = {                                  \
 	};                                                                                         \
-	static struct wdt_cc23x0_config wdt_cc23x0_config_##index = {                              \
+	static const struct wdt_cc23x0_config wdt_cc23x0_config_##index = {                        \
 		.base = DT_INST_REG_ADDR(index),                                                   \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(index, NULL, NULL, &wdt_cc23x0_data_##index,              \

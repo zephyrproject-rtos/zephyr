@@ -248,7 +248,7 @@ static DEVICE_API(wdt, wdt_ti_rti_api) = {
 	};                                                                                         \
 	static struct wdt_ti_rti_data wdt_ti_rti_data_##i = {};                                    \
                                                                                                    \
-	static struct wdt_ti_rti_config wdt_ti_rti_config_##i = {                                  \
+	static const struct wdt_ti_rti_config wdt_ti_rti_config_##i = {                            \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(i)),                                              \
 		.freq = DT_INST_PROP(i, clock_frequency),                                          \
 		.nmi_supported = DT_INST_IRQ_HAS_IDX(i, 0),					   \

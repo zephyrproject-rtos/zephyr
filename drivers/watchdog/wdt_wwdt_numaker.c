@@ -303,7 +303,7 @@ done:
 }
 
 /* Set config based on DTS */
-static struct wwdt_numaker_config wwdt_numaker_cfg_inst = {
+static const struct wwdt_numaker_config wwdt_numaker_cfg_inst = {
 	.wwdt_base = (WWDT_T *)DT_INST_REG_ADDR(0),
 	.clk_modidx = DT_INST_CLOCKS_CELL(0, clock_module_index),
 	.clk_src = DT_INST_CLOCKS_CELL(0, clock_source),

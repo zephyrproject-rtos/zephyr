@@ -236,7 +236,7 @@ static DEVICE_API(wdt, wdt_iwdt_rx_api) = {
 };
 
 #define IWDT_RENESAS_RX_DEFINE(idx)                                                                \
-	static struct wdt_iwdt_rx_config iwdt_rx_cfg##idx = {                                      \
+	static const struct wdt_iwdt_rx_config iwdt_rx_cfg##idx = {                                \
 		.regs = (struct st_iwdt *)DT_REG_ADDR(IWDT_NODELABEL),                             \
 		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(idx)),                                   \
 	};                                                                                         \
