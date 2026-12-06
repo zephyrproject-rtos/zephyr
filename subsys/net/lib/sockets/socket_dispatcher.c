@@ -7,6 +7,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/iterable_sections.h>
+#include <zephyr/sys/objpool.h>
 
 #include "sockets_internal.h"
 
@@ -17,13 +18,11 @@ __net_socket struct dispatcher_context {
 	int family;
 	int type;
 	int proto;
-	bool is_used;
 };
 
-static struct dispatcher_context
-	dispatcher_context[CONFIG_NET_SOCKETS_OFFLOAD_DISPATCHER_CONTEXT_MAX];
-
-static K_MUTEX_DEFINE(dispatcher_lock);
+/* Socket objects have to be known to the kernel, which rules out the heap */
+SYS_OBJPOOL_DEFINE_STATIC(dispatcher_contexts, struct dispatcher_context,
+			  CONFIG_NET_SOCKETS_OFFLOAD_DISPATCHER_CONTEXT_MAX);
 
 static int sock_dispatch_create(int family, int type, int proto);
 
@@ -35,16 +34,6 @@ static bool is_tls(int proto)
 	}
 
 	return false;
-}
-
-static void dispatcher_ctx_free(struct dispatcher_context *ctx)
-{
-	(void)k_mutex_lock(&dispatcher_lock, K_FOREVER);
-
-	/* Free the dispatcher entry. */
-	memset(ctx, 0, sizeof(*ctx));
-
-	k_mutex_unlock(&dispatcher_lock);
 }
 
 static int sock_dispatch_socket(struct dispatcher_context *ctx,
@@ -74,7 +63,7 @@ static int sock_dispatch_socket(struct dispatcher_context *ctx,
 	/* Release FD that is no longer in use. */
 	zvfs_free_fd(new_fd);
 
-	dispatcher_ctx_free(ctx);
+	sys_objpool_free(&dispatcher_contexts, ctx);
 
 	return fd;
 }
@@ -437,7 +426,7 @@ static int sock_dispatch_close_vmeth(void *obj, int fd)
 {
 	ARG_UNUSED(fd);
 
-	dispatcher_ctx_free(obj);
+	sys_objpool_free(&dispatcher_contexts, obj);
 
 	return 0;
 }
@@ -491,46 +480,35 @@ static const struct socket_op_vtable sock_dispatch_fd_op_vtable = {
 
 static int sock_dispatch_create(int family, int type, int proto)
 {
-	struct dispatcher_context *entry = NULL;
-	int fd = -1;
+	struct dispatcher_context *entry;
+	int fd;
 
-	(void)k_mutex_lock(&dispatcher_lock, K_FOREVER);
-
-	for (int i = 0; i < ARRAY_SIZE(dispatcher_context); i++) {
-		if (dispatcher_context[i].is_used) {
-			continue;
-		}
-
-		entry = &dispatcher_context[i];
-		break;
-	}
-
+	entry = sys_objpool_alloc(&dispatcher_contexts);
 	if (entry == NULL) {
 		errno = ENOMEM;
-		goto out;
+		return -1;
 	}
 
 	if (sock_dispatch_find(family, type, proto, false) == NULL) {
+		sys_objpool_free(&dispatcher_contexts, entry);
 		errno = EAFNOSUPPORT;
-		goto out;
+		return -1;
 	}
 
 	fd = zvfs_reserve_fd();
 	if (fd < 0) {
-		goto out;
+		sys_objpool_free(&dispatcher_contexts, entry);
+		return -1;
 	}
 
 	entry->fd = fd;
 	entry->family = family;
 	entry->type = type;
 	entry->proto = proto;
-	entry->is_used = true;
 
 	zvfs_finalize_typed_fd(fd, entry, (const struct fd_op_vtable *)&sock_dispatch_fd_op_vtable,
 			    ZVFS_MODE_IFSOCK);
 
-out:
-	k_mutex_unlock(&dispatcher_lock);
 	return fd;
 }
 
