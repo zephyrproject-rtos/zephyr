@@ -5,7 +5,7 @@ mainmenu "Micro Core UART sample"
 
 source "Kconfig.zephyr"
 
-config MC_SAMPLE_SENDER
+config SAMPLE_MC_SENDER
 	bool "Send sample payloads"
 	help
 	  Select the sender role. Leave disabled on the receiver board.

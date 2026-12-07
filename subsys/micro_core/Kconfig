@@ -11,7 +11,7 @@ if MC
 
 config MC_COMM
 	bool "Reliable framed communication"
-	select CRC
+	select H5_CODEC
 	default y
 	help
 	  Enable framed, acknowledged payload transfer using application-owned

@@ -129,8 +129,8 @@ Libraries / Subsystems
 * Micro Core
 
   * The experimental :ref:`micro_core` service transfers acknowledged payloads over
-    application-provided frame transports. It uses caller-owned storage, CRC-16 checks,
-    bounded retries and duplicate suppression. A two-board UART sample shows byte framing
+    application-provided byte streams. It uses shared H:5 framing, payload CRC, link setup,
+    bounded retries and duplicate suppression. A two-board UART sample shows the transport
     and resynchronization.
 
 * Networking

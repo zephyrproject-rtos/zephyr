@@ -31,21 +31,21 @@ extern "C" {
 struct mc_comm;
 
 /**
- * @brief Read one complete transport frame, or return a negative error code.
+ * @brief Read available UART bytes, or return a negative error code.
  *
  * @param context Application-owned transport context.
- * @param data Destination for a complete frame.
+ * @param data Destination for received bytes.
  * @param capacity Destination capacity in bytes.
- * @return Frame length, zero or -EAGAIN if no frame is ready, or another negative error code.
+ * @return Byte count, zero or -EAGAIN if no bytes are ready, or another negative error code.
  */
 typedef int (*mc_comm_receive_t)(void *context, uint8_t *data, size_t capacity);
 
 /**
- * @brief Write one complete transport frame, or return a negative error code.
+ * @brief Write one encoded H:5 packet, or return a negative error code.
  *
  * @param context Application-owned transport context.
- * @param data Complete frame to transmit.
- * @param length Frame length in bytes.
+ * @param data Encoded bytes to transmit.
+ * @param length Byte count.
  * @return Number of bytes written, or a negative error code.
  */
 typedef int (*mc_comm_transmit_t)(void *context, const uint8_t *data, size_t length);
@@ -57,9 +57,9 @@ struct mc_comm_io {
 	void *context;               /**< Transport callback context. */
 };
 
-/** @brief Frame size and number of buffered frames in one direction. */
+/** @brief H:5 payload size and number of buffered frames in one direction. */
 struct mc_comm_wnd {
-	size_t size;      /**< Maximum frame size, including protocol header. */
+	size_t size;      /**< Maximum H:5 payload size, excluding framing and CRC. */
 	uint8_t capacity; /**< Number of frames; zero or one selects one. */
 };
 
@@ -96,7 +96,7 @@ int mc_comm_init(struct mc_comm **instance, void *storage, size_t storage_size,
 		 const struct mc_comm_cfg *config);
 
 /**
- * @brief Process one transport frame.
+ * @brief Process available transport bytes and H:5 link control.
  *
  * @param instance Communication instance.
  * @retval 0 Frame processed or no frame available.
@@ -109,8 +109,9 @@ int mc_comm_update(struct mc_comm *instance);
 /**
  * @brief Send one application payload and wait for acknowledgment.
  *
- * A payload must fit in one frame after the 12-byte header and four-byte length
- * prefix. After a timeout or transport error, delivery is uncertain. Retry the
+ * A payload must fit in one H:5 packet after a four-byte length prefix. The
+ * peer must run the same application packet format; a Bluetooth H:5 peer is not
+ * compatible. After a timeout or transport error, delivery is uncertain. Retry the
  * same payload; a different payload is rejected until the first is acknowledged.
  *
  * @param instance Communication instance.

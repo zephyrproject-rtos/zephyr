@@ -12,11 +12,11 @@ Overview
 
 This two-board sample exchanges a payload and an empty payload through the in-tree
 :c:func:`mc_comm_send` and :c:func:`mc_comm_recv` API. It demonstrates caller-owned, aligned
-instance storage and a complete-frame UART adapter. The sender and receiver need separate
+instance storage and a raw-byte UART adapter. The sender and receiver need separate
 nRF54L15 DK boards.
 
-The adapter uses SLIP delimiters and byte escaping to recover frame boundaries after byte
-loss or corruption. Micro Core checks the decoded frame CRC and retries unacknowledged data.
+The shared H:5 codec uses SLIP delimiters and byte escaping to recover frame boundaries after
+byte loss or corruption. Micro Core checks the payload CRC and retries unacknowledged data.
 
 Connect P1.04 (TX) of each board to P1.05 (RX) of the other board, and connect their grounds.
 UART20 carries the protocol; UART30 remains the console at 115200 baud. Build the roles from

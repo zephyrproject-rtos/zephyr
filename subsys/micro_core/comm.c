@@ -1,6 +1,5 @@
 /*
- * Copyright (c) 2026 Mahdi Sahebi
- *
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -11,28 +10,37 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/mc/comm.h>
+#include <zephyr/internal/h5.h>
 #include <zephyr/sys/byteorder.h>
-#include <zephyr/sys/crc.h>
 
-#define MC_MAGIC             0xc7e9U
-#define MC_TYPE_DATA         1U
-#define MC_TYPE_ACK          2U
-#define MC_HEADER_SIZE       12U
-#define MC_LENGTH_SIZE       sizeof(uint32_t)
-#define MC_DEFAULT_RETRIES   3U
-#define MC_MAX_FRAME_SIZE    4096U
+#define MC_LENGTH_SIZE 4U
+#define MC_DEFAULT_RETRIES 3U
 #define MC_RETRY_INTERVAL_US 10000U
-#define MC_POLL_INTERVAL_US  1000U
+#define MC_LINK_INTERVAL_US 100000U
+#define MC_POLL_INTERVAL_US 1000U
+#define MC_H5_ACK_TYPE 0U
+#define MC_H5_LINK_TYPE 15U
+
+static const uint8_t sync_request[] = {0x01U, 0x7eU};
+static const uint8_t sync_response[] = {0x02U, 0x7dU};
+static const uint8_t config_request[] = {0x03U, 0xfcU, 0x11U};
+static const uint8_t config_response[] = {0x04U, 0x7bU, 0x11U};
 
 struct mc_comm {
 	struct mc_comm_cfg config;
-	uint8_t *tx_frame;
-	uint8_t *rx_frame;
+	struct h5_decoder decoder;
+	uint8_t *tx_payload;
+	uint8_t *tx_wire;
 	uint8_t *message;
+	size_t tx_wire_capacity;
+	size_t tx_wire_length;
 	size_t tx_length;
 	size_t message_length;
-	uint32_t tx_sequence;
-	uint32_t rx_sequence;
+	uint64_t next_link_us;
+	uint8_t tx_sequence;
+	uint8_t rx_sequence;
+	bool link_active;
+	bool link_configured;
 	bool waiting_ack;
 	bool acknowledged;
 	bool message_pending;
@@ -50,16 +58,12 @@ static uint64_t now_us(void)
 
 static bool valid_config(const struct mc_comm_cfg *config)
 {
-	if (config == NULL || config->io.receive == NULL || config->io.transmit == NULL) {
-		return false;
-	}
-
-	return config->send.size >= MC_HEADER_SIZE + MC_LENGTH_SIZE &&
-	       config->send.size <= MC_MAX_FRAME_SIZE &&
-	       config->recv.size >= MC_HEADER_SIZE + MC_LENGTH_SIZE &&
-	       config->recv.size <= MC_MAX_FRAME_SIZE && config->send.capacity <= 1U &&
-	       config->recv.capacity <= 1U && config->receive_capacity > 0U &&
-	       config->receive_capacity <= config->recv.size - MC_HEADER_SIZE - MC_LENGTH_SIZE;
+	return config != NULL && config->io.receive != NULL && config->io.transmit != NULL &&
+	       config->send.size >= MC_LENGTH_SIZE && config->send.size <= H5_MAX_PAYLOAD_SIZE &&
+	       config->recv.size >= MC_LENGTH_SIZE && config->recv.size <= H5_MAX_PAYLOAD_SIZE &&
+	       config->send.capacity <= 1U && config->recv.capacity <= 1U &&
+	       config->receive_capacity > 0U &&
+	       config->receive_capacity <= config->recv.size - MC_LENGTH_SIZE;
 }
 
 size_t mc_comm_req_size(const struct mc_comm_cfg *config)
@@ -67,9 +71,10 @@ size_t mc_comm_req_size(const struct mc_comm_cfg *config)
 	if (!valid_config(config)) {
 		return 0U;
 	}
-
 	return align_up(sizeof(struct mc_comm)) + align_up(config->send.size) +
-	       align_up(config->recv.size) + config->receive_capacity;
+	       align_up((config->send.size + H5_HEADER_SIZE + H5_CRC_SIZE) * 2U + 2U) +
+	       align_up(config->recv.size + H5_HEADER_SIZE + H5_CRC_SIZE) +
+	       align_up(config->receive_capacity);
 }
 
 int mc_comm_init(struct mc_comm **instance, void *storage, size_t storage_size,
@@ -82,115 +87,162 @@ int mc_comm_init(struct mc_comm **instance, void *storage, size_t storage_size,
 	    storage_size < mc_comm_req_size(config)) {
 		return -ENOMEM;
 	}
-
 	struct mc_comm *comm = storage;
 	uint8_t *cursor = (uint8_t *)storage + align_up(sizeof(*comm));
 
 	memset(comm, 0, sizeof(*comm));
 	comm->config = *config;
-	comm->tx_frame = cursor;
+	comm->tx_payload = cursor;
 	cursor += align_up(config->send.size);
-	comm->rx_frame = cursor;
-	cursor += align_up(config->recv.size);
+	comm->tx_wire = cursor;
+	comm->tx_wire_capacity = (config->send.size + H5_HEADER_SIZE + H5_CRC_SIZE) * 2U + 2U;
+	cursor += align_up(comm->tx_wire_capacity);
+	h5_decoder_init(&comm->decoder, cursor,
+			config->recv.size + H5_HEADER_SIZE + H5_CRC_SIZE);
+	cursor += align_up(comm->decoder.capacity);
 	comm->message = cursor;
 	*instance = comm;
 	return 0;
 }
 
-static size_t encode_frame(uint8_t *frame, uint8_t type, uint32_t sequence, size_t length)
+static int append_byte(void *context, uint8_t byte)
 {
-	sys_put_be16(MC_MAGIC, &frame[0]);
-	frame[2] = type;
-	frame[3] = 0U;
-	sys_put_be32(sequence, &frame[4]);
-	sys_put_be16((uint16_t)length, &frame[8]);
-	sys_put_be16(0U, &frame[10]);
-	sys_put_be16(crc16_itu_t(0xffffU, frame, MC_HEADER_SIZE + length), &frame[10]);
-	return MC_HEADER_SIZE + length;
+	struct mc_comm *comm = context;
+
+	if (comm->tx_wire_length >= comm->tx_wire_capacity) {
+		return -ENOSPC;
+	}
+	comm->tx_wire[comm->tx_wire_length++] = byte;
+	return 0;
 }
 
-static int transmit_frame(struct mc_comm *comm, const uint8_t *frame, size_t length)
+static int send_packet(struct mc_comm *comm, const struct h5_packet *packet)
 {
-	int sent = comm->config.io.transmit(comm->config.io.context, frame, length);
+	comm->tx_wire_length = 0U;
+	int err = h5_write_packet(packet, append_byte, comm);
+
+	if (err != 0) {
+		return err;
+	}
+	int sent = comm->config.io.transmit(comm->config.io.context, comm->tx_wire,
+					    comm->tx_wire_length);
 
 	if (sent < 0) {
 		return sent;
 	}
-	return (size_t)sent == length ? 0 : -EIO;
+	return (size_t)sent == comm->tx_wire_length ? 0 : -EIO;
 }
 
-static int send_ack(struct mc_comm *comm, uint32_t sequence)
+static int send_control(struct mc_comm *comm, uint8_t type, const uint8_t *data, size_t length)
 {
-	uint8_t frame[MC_HEADER_SIZE];
-	size_t length = encode_frame(frame, MC_TYPE_ACK, sequence, 0U);
+	struct h5_packet packet = {
+		.payload = data,
+		.length = length,
+		.type = type,
+		.acknowledgment = comm->rx_sequence,
+		.crc = type != MC_H5_ACK_TYPE,
+	};
 
-	return transmit_frame(comm, frame, length);
+	return send_packet(comm, &packet);
 }
 
-static int process_data(struct mc_comm *comm, uint32_t sequence, const uint8_t *payload,
-			size_t length)
+static int process_link(struct mc_comm *comm, const struct h5_packet *packet)
 {
-	if (sequence == comm->rx_sequence - 1U) {
-		return send_ack(comm, sequence);
-	}
-	if (sequence != comm->rx_sequence || comm->message_pending) {
-		return 0;
-	}
-	if (length < MC_LENGTH_SIZE || sys_get_be32(payload) != length - MC_LENGTH_SIZE) {
+	enum h5_link_signal signal = h5_identify_link(packet->payload, packet->length);
+
+	if (!packet->crc || packet->reliable) {
 		return -EBADMSG;
 	}
-	if (length - MC_LENGTH_SIZE > comm->config.receive_capacity) {
-		return -EMSGSIZE;
+	if (signal == H5_LINK_SYNC_REQUEST) {
+		if (comm->link_active) {
+			comm->link_active = false;
+			comm->link_configured = false;
+			comm->tx_sequence = 0U;
+			comm->rx_sequence = 0U;
+			comm->acknowledged = false;
+		}
+		return send_control(comm, MC_H5_LINK_TYPE, sync_response, sizeof(sync_response));
 	}
+	if (signal == H5_LINK_SYNC_RESPONSE) {
+		return send_control(comm, MC_H5_LINK_TYPE, config_request, sizeof(config_request));
+	}
+	if (signal == H5_LINK_CONFIG_REQUEST &&
+	    packet->length == sizeof(config_request) &&
+	    memcmp(packet->payload, config_request, sizeof(config_request)) == 0) {
+		comm->link_configured = true;
+		return send_control(comm, MC_H5_LINK_TYPE, config_response,
+				    sizeof(config_response));
+	}
+	if (signal == H5_LINK_CONFIG_RESPONSE &&
+	    packet->length == sizeof(config_response) &&
+	    memcmp(packet->payload, config_response, sizeof(config_response)) == 0) {
+		comm->link_active = true;
+		return 0;
+	}
+	return -EBADMSG;
+}
 
-	comm->message_length = length - MC_LENGTH_SIZE;
-	if (comm->message_length > 0U) {
-		memcpy(comm->message, &payload[MC_LENGTH_SIZE], comm->message_length);
+static int receive_packet(void *context, const struct h5_packet *packet)
+{
+	struct mc_comm *comm = context;
+
+	if (packet->type == MC_H5_LINK_TYPE) {
+		return process_link(comm, packet);
 	}
+	if (!comm->link_active) {
+		if (comm->link_configured && packet->type == H5_APP_PACKET_TYPE) {
+			comm->link_active = true;
+		} else {
+			return 0;
+		}
+	}
+	if (comm->waiting_ack &&
+	    h5_acked_count((comm->tx_sequence + 1U) & 7U, 1U,
+			   packet->acknowledgment) == 1) {
+		comm->acknowledged = true;
+	}
+	if (packet->type == MC_H5_ACK_TYPE) {
+		return packet->length == 0U ? 0 : -EBADMSG;
+	}
+	if (packet->type != H5_APP_PACKET_TYPE || !packet->reliable || !packet->crc ||
+	    packet->length < MC_LENGTH_SIZE) {
+		return -EBADMSG;
+	}
+	if (h5_sequence_is_duplicate(comm->rx_sequence, packet->sequence)) {
+		return send_control(comm, MC_H5_ACK_TYPE, NULL, 0U);
+	}
+	if (packet->sequence != comm->rx_sequence || comm->message_pending) {
+		return 0;
+	}
+	if (sys_get_be32(packet->payload) != packet->length - MC_LENGTH_SIZE ||
+	    packet->length - MC_LENGTH_SIZE > comm->config.receive_capacity) {
+		return -EBADMSG;
+	}
+	comm->message_length = packet->length - MC_LENGTH_SIZE;
+	memcpy(comm->message, &packet->payload[MC_LENGTH_SIZE], comm->message_length);
 	comm->message_pending = true;
-	comm->rx_sequence++;
-	return send_ack(comm, sequence);
-}
-
-static int process_frame(struct mc_comm *comm, uint8_t *frame, size_t length)
-{
-	if (length < MC_HEADER_SIZE || length > comm->config.recv.size ||
-	    sys_get_be16(&frame[0]) != MC_MAGIC || frame[3] != 0U ||
-	    sys_get_be16(&frame[8]) != length - MC_HEADER_SIZE) {
-		return -EBADMSG;
-	}
-
-	uint16_t received_crc = sys_get_be16(&frame[10]);
-
-	sys_put_be16(0U, &frame[10]);
-	if (crc16_itu_t(0xffffU, frame, length) != received_crc) {
-		return -EBADMSG;
-	}
-
-	uint32_t sequence = sys_get_be32(&frame[4]);
-
-	if (frame[2] == MC_TYPE_ACK) {
-		if (length != MC_HEADER_SIZE) {
-			return -EBADMSG;
-		}
-		if (comm->waiting_ack && sequence == comm->tx_sequence) {
-			comm->acknowledged = true;
-		}
-		return 0;
-	}
-	if (frame[2] != MC_TYPE_DATA) {
-		return -EBADMSG;
-	}
-	return process_data(comm, sequence, &frame[MC_HEADER_SIZE], length - MC_HEADER_SIZE);
+	comm->rx_sequence = (comm->rx_sequence + 1U) & 7U;
+	return send_control(comm, MC_H5_ACK_TYPE, NULL, 0U);
 }
 
 int mc_comm_update(struct mc_comm *instance)
 {
+	uint8_t bytes[64];
+
 	if (instance == NULL) {
 		return -EINVAL;
 	}
-	int received = instance->config.io.receive(instance->config.io.context, instance->rx_frame,
-						   instance->config.recv.size);
+	if (!instance->link_active && now_us() >= instance->next_link_us) {
+		instance->next_link_us = now_us() + MC_LINK_INTERVAL_US;
+		int err = send_control(instance, MC_H5_LINK_TYPE, sync_request,
+				       sizeof(sync_request));
+
+		if (err != 0 && err != -EAGAIN) {
+			return err;
+		}
+	}
+	int received = instance->config.io.receive(instance->config.io.context, bytes,
+						 sizeof(bytes));
 
 	if (received == -EAGAIN || received == 0) {
 		return 0;
@@ -198,58 +250,65 @@ int mc_comm_update(struct mc_comm *instance)
 	if (received < 0) {
 		return received;
 	}
-	if ((size_t)received > instance->config.recv.size) {
+	if ((size_t)received > sizeof(bytes)) {
 		return -EMSGSIZE;
 	}
-	return process_frame(instance, instance->rx_frame, (size_t)received);
+	return h5_decoder_feed(&instance->decoder, bytes, (size_t)received,
+			       receive_packet, instance);
 }
 
 int mc_comm_send(struct mc_comm *instance, const void *data, size_t length, uint32_t timeout_us)
 {
-	if (instance == NULL || (data == NULL && length != 0U)) {
+	if (instance == NULL || (data == NULL && length > 0U)) {
 		return -EINVAL;
 	}
-	if (length > instance->config.send.size - MC_HEADER_SIZE - MC_LENGTH_SIZE) {
+	if (length > instance->config.send.size - MC_LENGTH_SIZE) {
 		return -EMSGSIZE;
 	}
 	if (instance->waiting_ack) {
-		if (instance->tx_length != MC_HEADER_SIZE + MC_LENGTH_SIZE + length ||
-		    (length > 0U && memcmp(&instance->tx_frame[MC_HEADER_SIZE + MC_LENGTH_SIZE],
-					   data, length) != 0)) {
+		if (instance->tx_length != length ||
+		    (length > 0U &&
+		     memcmp(&instance->tx_payload[MC_LENGTH_SIZE], data, length) != 0)) {
 			return -EBUSY;
 		}
 	} else {
-		sys_put_be32((uint32_t)length, &instance->tx_frame[MC_HEADER_SIZE]);
+		sys_put_be32((uint32_t)length, instance->tx_payload);
 		if (length > 0U) {
-			memcpy(&instance->tx_frame[MC_HEADER_SIZE + MC_LENGTH_SIZE], data, length);
+			memcpy(&instance->tx_payload[MC_LENGTH_SIZE], data, length);
 		}
-		instance->tx_length = encode_frame(instance->tx_frame, MC_TYPE_DATA,
-						   instance->tx_sequence, MC_LENGTH_SIZE + length);
+		instance->tx_length = length;
 		instance->waiting_ack = true;
 		instance->acknowledged = false;
 	}
-
 	uint64_t deadline = now_us() + timeout_us;
 	uint64_t next_transmit = 0U;
 	uint16_t attempts = 0U;
 	uint16_t attempt_limit =
 		(instance->config.retry_limit == 0U ? MC_DEFAULT_RETRIES
-						    : instance->config.retry_limit) +
-		1U;
+						    : instance->config.retry_limit) + 1U;
 
 	for (;;) {
 		if (instance->acknowledged) {
 			instance->waiting_ack = false;
-			instance->tx_sequence++;
+			instance->tx_sequence = (instance->tx_sequence + 1U) & 7U;
 			return 0;
 		}
 		uint64_t now = now_us();
 
-		if (next_transmit == 0U || now >= next_transmit) {
-			if (attempts >= attempt_limit || (attempts > 0U && now >= deadline)) {
+		if (instance->link_active && (next_transmit == 0U || now >= next_transmit)) {
+			if (!h5_retry_available(attempts, attempt_limit, now, deadline)) {
 				return -ETIMEDOUT;
 			}
-			int err = transmit_frame(instance, instance->tx_frame, instance->tx_length);
+			struct h5_packet packet = {
+				.payload = instance->tx_payload,
+				.length = MC_LENGTH_SIZE + length,
+				.type = H5_APP_PACKET_TYPE,
+				.sequence = instance->tx_sequence,
+				.acknowledgment = instance->rx_sequence,
+				.reliable = true,
+				.crc = true,
+			};
+			int err = send_packet(instance, &packet);
 
 			if (err != 0 && err != -EAGAIN) {
 				return err;
@@ -293,9 +352,7 @@ int mc_comm_recv(struct mc_comm *instance, void *data, size_t capacity, size_t *
 	if (capacity < instance->message_length) {
 		return -ENOSPC;
 	}
-	if (instance->message_length > 0U) {
-		memcpy(data, instance->message, instance->message_length);
-	}
+	memcpy(data, instance->message, instance->message_length);
 	*length = instance->message_length;
 	instance->message_pending = false;
 	instance->message_length = 0U;
