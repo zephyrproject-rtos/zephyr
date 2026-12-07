@@ -37,7 +37,8 @@ struct http_client_ops {
 	int (*stream_open)(struct http_client *client, struct http_client_stream *stream);
 
 	/* Release what the protocol layer holds for a stream, once its
-	 * transaction is over and before the slot is reused. Optional.
+	 * transaction is over and before the slot is reused; also for a
+	 * stream that stream_open() refused. Optional.
 	 */
 	int (*stream_close)(struct http_client *client, struct http_client_stream *stream);
 

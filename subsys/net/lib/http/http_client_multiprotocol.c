@@ -1188,7 +1188,7 @@ error:
 	}
 
 	if (stream != NULL) {
-		http_stream_release(&client->session, stream);
+		client_stream_finish(client, http_ops, stream);
 	}
 
 	k_mutex_unlock(&client->lock);
