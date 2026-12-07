@@ -1532,6 +1532,34 @@ bool lll_sync_iso_is_pending_lossless(const struct lll_event *e, uint32_t ticks_
 	return is_se_skip_lossless(lll, latency, se, se_after);
 }
 
+/* Check if any ISO sync event in the prepare pipeline, when deferred from now for the given
+ * duration, loses a payload.
+ */
+bool lll_sync_iso_is_pending_lossy(uint32_t ticks_duration)
+{
+	struct lll_event *e;
+	uint32_t ticks_now;
+	void *idx;
+
+	ticks_now = ticker_ticks_now_get();
+
+	idx = NULL;
+	while ((e = ull_prepare_dequeue_iter(&idx)) != NULL) {
+		if ((e->is_aborted == 0U) &&
+		    (ull_sync_iso_lll_is_valid_get(e->prepare_param.param) != NULL) &&
+		    !is_pending_done(e, ticks_now) &&
+		    !lll_sync_iso_is_pending_lossless(e, ticks_now, ticks_duration)) {
+			return true;
+		}
+
+		if (idx == NULL) {
+			break;
+		}
+	}
+
+	return false;
+}
+
 /* Check if a deferred event, when prepared now, has drifted past the subevents of all its
  * selected BIS, its prepare then only generates the lost payloads of the event. The drift is
  * calculated as in prepare_early_start() and prepare_cb_common().

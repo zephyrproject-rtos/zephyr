@@ -237,6 +237,18 @@ uint8_t lll_scan_aux_setup(struct pdu_adv *pdu, uint8_t pdu_phy,
 		return 0;
 	}
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	/* Do not extend the current event by the auxiliary PDU reception when an ISO sync event
+	 * deferred by the current event would lose a payload.
+	 */
+	if (lll_sync_iso_is_pending_lossy(HAL_TICKER_US_TO_TICKS(aux_offset_us + window_size_us +
+								  window_widening_us +
+								  PDU_AC_MAX_US(PDU_AC_EXT_PAYLOAD_SIZE_MAX,
+										phy)))) {
+		return 0;
+	}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 	node_rx = ull_pdu_rx_alloc_peek(1);
 	LL_ASSERT_DBG(node_rx);
 
