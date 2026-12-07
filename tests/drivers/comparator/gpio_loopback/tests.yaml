@@ -134,3 +134,6 @@ tests:
       - nano_ch57x/ch570
       - nano_ch57x/ch572
     min_ram: 10
+  drivers.comparator.gpio_loopback.ti_am13_cmpss:
+    platform_allow:
+      - lp_am13e230

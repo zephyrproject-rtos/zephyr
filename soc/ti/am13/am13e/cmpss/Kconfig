@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+config TI_AM13_CMPSS
+	bool
+	default y
+	depends on DT_HAS_TI_AM13_CMPSS_ENABLED && (COMPARATOR_AM13_CMPSS || DAC_AM13)
+	select RESET
+	select PM_DEVICE
+	select PM_DEVICE_RUNTIME
+	help
+	  Module driver of the comparator subsystem (CMPSS) of the TI AM13
+	  MCUs. It powers and resets a CMPSS module, and sets the registers
+	  shared by its comparators and its low DAC.
+
+if TI_AM13_CMPSS
+
+config TI_AM13_CMPSS_INIT_PRIORITY
+	int "TI AM13 CMPSS module init priority"
+	default KERNEL_INIT_PRIORITY_DEVICE
+	help
+	  The init priority of the CMPSS module. It must not be higher than
+	  the init priority of the comparator and DAC drivers of the module.
+
+endif # TI_AM13_CMPSS

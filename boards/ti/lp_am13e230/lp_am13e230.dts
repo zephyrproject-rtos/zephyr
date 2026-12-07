@@ -8,6 +8,8 @@
 
 #include <ti/am13/am13e23019.dtsi>
 #include <ti/am13/am13e23019-pinctrl.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
 	compatible = "ti,am13e23019";
@@ -23,6 +25,50 @@
 		zephyr,crc = &crc;
 		zephyr,console = &unicomm4_uart;
 	};
+
+	zephyr,user {
+		dac = <&dac0>;
+		dac-channel-id = <0>;
+		dac-resolution = <12>;
+	};
+
+	aliases {
+		led0 = &led0;
+		led1 = &led1;
+		sw0 = &btn_s2;
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		btn_s2: btn_s2 {
+			gpios = <&gpiob 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			label = "S2 Wake";
+			zephyr,code = <INPUT_KEY_WAKEUP>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led0: led_0 {
+			gpios = <&gpiob 0 GPIO_ACTIVE_HIGH>;
+			label = "Green LED";
+		};
+
+		led1: led_1 {
+			gpios = <&gpioa 5 GPIO_ACTIVE_HIGH>;
+			label = "Red LED";
+		};
+	};
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpiob {
+	status = "okay";
 };
 
 &cpu0 {
@@ -50,5 +96,13 @@
 	current-speed = <115200>;
 	pinctrl-0 = <&uc4_tx_sda_pico_pa0 &uc4_rx_scl_sclk_pa1>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&dac0 {
+	status = "okay";
+};
+
+&dac1 {
 	status = "okay";
 };

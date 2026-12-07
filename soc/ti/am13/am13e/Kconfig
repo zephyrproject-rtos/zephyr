@@ -23,3 +23,5 @@ config SOC_AM13E23019
 config MSPM0_PERIPH_STARTUP_DELAY
 	int
 	default 16
+
+rsource "cmpss/Kconfig"
