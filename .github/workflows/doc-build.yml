@@ -159,7 +159,7 @@ jobs:
 
           DOC_TAG=${DOC_TAG} \
           SPHINXOPTS="-j ${JOB_COUNT} -W --keep-going -T" \
-          SPHINXOPTS_EXTRA="-q -t publish" \
+          SPHINXOPTS_EXTRA="-q" \
           make -C doc ${DOC_TARGET} NO_EXTERNAL_DEPS=1
         fi
 

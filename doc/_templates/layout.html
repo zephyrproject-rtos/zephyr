@@ -18,7 +18,7 @@
       <ul>
         {% for title, url in reference_links.items() %}
         <li class="toctree-l1">
-          <a class="reference internal" href="{{ url }}">{{ title }}</a>
+          <a class="reference internal" href="{{ pathto(url, 1) }}">{{ title }}</a>
         </li>
         {% endfor %}
       </ul>
