@@ -12,6 +12,7 @@ import logging
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -24,8 +25,14 @@ logger = logging.getLogger('twister')
 
 supported_coverage_formats = {
     "gcovr": ["html", "xml", "csv", "txt", "coveralls", "sonarqube", "json"],
-    "lcov":  ["html", "lcov"]
+    "lcov":  ["html", "lcov"],
+    "llvm-cov": ["html", "lcov", "json", "txt"]
 }
+
+# Raw profile a test binary built with Clang source based coverage writes on
+# exit, and the indexed profile created from it, both in the build directory.
+LLVM_PROFRAW_FILE = "coverage.profraw"
+LLVM_PROFDATA_FILE = "coverage.profdata"
 
 
 class CoverageTool:
@@ -48,6 +55,8 @@ class CoverageTool:
             t =  Lcov(jobs)
         elif tool == 'gcovr':
             t =  Gcovr()
+        elif tool == 'llvm-cov':
+            t = LlvmCov(jobs)
         else:
             logger.error(f"Unsupported coverage tool specified: {tool}")
             return None
@@ -676,6 +685,161 @@ class Gcovr(CoverageTool):
 
         return ret, { 'report': coverage_file, 'ztest': ztest_file, 'summary': coverage_summary }
 
+class LlvmCov(CoverageTool):
+    """ Clang source based coverage, processed with llvm-profdata and llvm-cov.
+    """
+
+    def __init__(self, jobs=None):
+        super().__init__()
+        self.ignores = []
+        self.output_formats = "html"
+        self.jobs = jobs
+        self.llvm_cov = "llvm-cov"
+        self.llvm_profdata = "llvm-profdata"
+
+    def add_ignore_file(self, pattern):
+        self.ignores.append(re.escape(pattern))
+
+    def add_ignore_directory(self, pattern):
+        self.ignores.append('/' + re.escape(pattern) + '/')
+
+    def add_ignore_branch_pattern(self, pattern):
+        # llvm-cov cannot exclude branches by the text of their source line.
+        pass
+
+    @staticmethod
+    def find_binary(instance):
+        """ Return the instrumented executable of the instance, or None. """
+        build_dir = instance.build_dir
+        if instance.handler and instance.sysbuild:
+            with contextlib.suppress(Exception):
+                build_dir = instance.handler.get_default_domain_build_dir()
+        for binary in [os.path.join(build_dir, "zephyr", "zephyr.exe"),
+                       os.path.join(instance.build_dir, "testbinary")]:
+            if os.path.exists(binary):
+                return binary
+        return None
+
+    def run_command(self, cmd, coveragelog, stdout=None):
+        cmd_str = " ".join(cmd)
+        logger.debug(f"Running: {cmd_str}")
+        coveragelog.write(f"Running: {cmd_str}\n")
+        coveragelog.flush()
+        # A profile names the binaries it was collected from. Keep llvm-cov
+        # from looking them up on debuginfod servers, which stalls the report.
+        env = os.environ.copy()
+        env["DEBUGINFOD_URLS"] = ""
+        return subprocess.call(cmd, stdout=stdout or coveragelog, stderr=coveragelog, env=env)
+
+    def capture_data(self, outdir):
+        profraw = os.path.join(outdir, LLVM_PROFRAW_FILE)
+        if not os.path.exists(profraw):
+            logger.debug(f"No coverage profile in: {outdir}")
+            return True
+
+        cmd = [self.llvm_profdata, "merge", "-sparse", profraw,
+               "-o", os.path.join(outdir, LLVM_PROFDATA_FILE)]
+        with open(os.path.join(outdir, "coverage.log"), "a") as coveragelog:
+            ret = self.run_command(cmd, coveragelog)
+        if ret:
+            logger.error(f"llvm-profdata failed with {ret} for: {profraw}")
+        return ret == 0
+
+    def _generate(self, outdir, coveragelog, build_dirs=None):
+        profdata = os.path.join(outdir, LLVM_PROFDATA_FILE)
+        coverage_summary = os.path.join(outdir, "coverage_summary.json")
+
+        profiles = []
+        binaries = []
+        for instance in self.instances.values():
+            profile = os.path.join(instance.build_dir, LLVM_PROFDATA_FILE)
+            binary = self.find_binary(instance)
+            if binary and os.path.exists(profile):
+                profiles.append(profile)
+                binaries.append(binary)
+
+        if not profiles:
+            if self.coverage_capture:
+                # A per-instance report of a test which did not run.
+                logger.debug(f"No coverage profile to compose report for {outdir}")
+                return 0, {}
+            logger.error(f"No coverage profiles to compose report for {outdir}: "
+                         "'llvm-cov' needs tests built with Clang for a native platform.")
+            return 1, {}
+
+        subdir = os.path.join(outdir, "coverage")
+        os.makedirs(subdir, exist_ok=True)
+
+        if profiles != [profdata]:
+            profiles_file = os.path.join(subdir, "profiles.txt")
+            with open(profiles_file, "w") as f:
+                f.write("\n".join(profiles) + "\n")
+            logger.debug(f"Coverage merge {len(profiles)} profiles in {outdir}")
+            cmd = [self.llvm_profdata, "merge", "-sparse",
+                   f"--input-files={profiles_file}", "-o", profdata]
+            ret = self.run_command(cmd, coveragelog)
+            if ret:
+                logger.error(f"llvm-profdata merge stage failed with {ret}")
+                return ret, {}
+
+        # A full test plan has thousands of binaries: pass them, and everything
+        # else the llvm-cov commands share, in a response file.
+        args = [f"-instr-profile={profdata}"]
+        args += [f"-ignore-filename-regex={regex}" for regex in self.ignores]
+        args.append(binaries[0])
+        for binary in binaries[1:]:
+            args += ["-object", binary]
+        args.append(self.base_dir)
+        args_file = os.path.join(subdir, "llvm-cov.rsp")
+        with open(args_file, "w") as f:
+            f.write("\n".join(shlex.quote(arg) for arg in args) + "\n")
+        args = [f"@{args_file}"]
+
+        coverage_file = os.path.join(subdir, "coverage.json")
+        report_options = {
+            "html": (["show", "-format=html", f"-output-dir={subdir}",
+                      "-show-branches=count", "-show-mcdc"]
+                     + ([f"-j={self.jobs}"] if self.jobs else []), None),
+            "lcov": (["export", "-format=lcov"], os.path.join(outdir, "coverage.info")),
+            "json": (["export", "-format=text"], coverage_file),
+            "txt": (["report", "-show-branch-summary", "-show-mcdc-summary"],
+                    os.path.join(subdir, "coverage.txt")),
+        }
+        reports = {r: report_options[r] for r in self.output_formats.split(',')}
+        reports["summary"] = (["export", "-format=text", "-summary-only"], coverage_summary)
+
+        for name, (options, output) in reports.items():
+            cmd = [self.llvm_cov] + options + args
+            if output:
+                with open(output, "w") as f:
+                    ret = self.run_command(cmd, coveragelog, stdout=f)
+            else:
+                ret = self.run_command(cmd, coveragelog)
+            if ret:
+                logger.error(f"llvm-cov {name} report stage failed with {ret}")
+                return ret, {}
+
+        self.log_summary(coverage_summary)
+        return 0, { 'report': coverage_file if "json" in reports else None,
+                    'ztest': None, 'summary': coverage_summary }
+
+    def log_summary(self, coverage_summary):
+        if self.coverage_capture:
+            # A per-instance report: one line each would flood the console.
+            return
+        try:
+            with open(coverage_summary) as f:
+                totals = json.load(f)["data"][0]["totals"]
+        except (OSError, ValueError, LookupError):
+            logger.exception(f"Unable to read the coverage summary: {coverage_summary}")
+            return
+        kinds = {"lines": "lines", "branches": "branches", "mcdc": "MC/DC"}
+        summary = ", ".join(f"{label} {totals[kind]['percent']:.2f}%"
+                            f" ({totals[kind]['covered']}/{totals[kind]['count']})"
+                            for kind, label in kinds.items() if kind in totals)
+        logger.info(f"Coverage: {summary}")
+
+
 def sanitize_coverage_name(name):
     """Make a coverage test name safe to use as a filename component."""
     return re.sub(r"[^A-Za-z0-9_.]", "_", name)
@@ -1134,14 +1298,44 @@ def choose_gcov_tool(options, is_system_gcov, instances=None):
     sys.exit(1)
 
 
+def choose_llvm_tools(instances=None):
+    """ Find llvm-cov and llvm-profdata for Clang source based coverage.
+
+    Both have to come from the LLVM release that built the tests, so look next
+    to the compiler the builds recorded, then in LLVM_TOOLCHAIN_PATH, then in
+    PATH.
+    """
+    dirs = []
+    compiler = find_cached_path_in_builds(instances, "CMAKE_C_COMPILER")
+    if compiler:
+        dirs.append(os.path.dirname(os.path.realpath(compiler)))
+    llvm_path = os.environ.get("LLVM_TOOLCHAIN_PATH")
+    if llvm_path:
+        dirs.append(os.path.join(llvm_path, "bin"))
+    dirs.append(None)
+
+    def find_tool(tool):
+        path = next(filter(None, (shutil.which(tool, path=dir_) for dir_ in dirs)), None)
+        if not path:
+            logger.error(f"Can't find {tool}. Set LLVM_TOOLCHAIN_PATH or add it to PATH.")
+            sys.exit(1)
+        return path
+
+    return find_tool("llvm-cov"), find_tool("llvm-profdata")
+
+
 def run_coverage_tool(options, outdir, is_system_gcov, instances,
                       coverage_capture, coverage_report) -> tuple[bool, dict]:
     coverage_tool = CoverageTool.factory(options.coverage_tool, jobs=options.jobs)
     if not coverage_tool:
         return False, {}
 
-    coverage_tool.gcov_tool = str(choose_gcov_tool(options, is_system_gcov, instances))
-    logger.debug(f"Using gcov tool: {coverage_tool.gcov_tool}")
+    if isinstance(coverage_tool, LlvmCov):
+        coverage_tool.llvm_cov, coverage_tool.llvm_profdata = choose_llvm_tools(instances)
+        logger.debug(f"Using llvm-cov tool: {coverage_tool.llvm_cov}")
+    else:
+        coverage_tool.gcov_tool = str(choose_gcov_tool(options, is_system_gcov, instances))
+        logger.debug(f"Using gcov tool: {coverage_tool.gcov_tool}")
 
     coverage_tool.instances = instances
     coverage_tool.coverage_per_instance = options.coverage_per_instance

@@ -179,6 +179,22 @@ def test_create_overlay(
     platform.type = platform_type
     assert testinstance.create_overlay(platform, enable_asan, enable_ubsan, enable_coverage, coverage_platform) == expected_content
 
+
+def test_create_overlay_coverage_source_based(class_testplan, all_testsuites_dict, platforms_list):
+    """The llvm-cov coverage tool builds with the Clang source based coverage and MC/DC."""
+    class_testplan.testsuites = all_testsuites_dict
+    class_testplan.platforms = platforms_list
+    platform = class_testplan.get_platform("demo_board_2")
+    testinstance = TestInstance(class_testplan.testsuites.get('sample_test.app'), platform,
+                                'zephyr', class_testplan.env.outdir)
+
+    content = testinstance.create_overlay(platform, enable_coverage=True,
+                                          coverage_platform=["demo_board_2"],
+                                          coverage_source_based=True)
+
+    assert content == ('\nCONFIG_COVERAGE=y\nCONFIG_COVERAGE_NATIVE_SOURCE=y'
+                       '\nCONFIG_COVERAGE_NATIVE_SOURCE_MCDC=y')
+
 def test_calculate_sizes(class_testplan, all_testsuites_dict, platforms_list):
     """ Test Calculate sizes method for zephyr elf"""
     class_testplan.testsuites = all_testsuites_dict

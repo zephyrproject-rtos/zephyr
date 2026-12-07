@@ -361,7 +361,8 @@ class TestInstance(StatusMixin):
         enable_ubsan=False,
         enable_coverage=False,
         coverage_platform=None,
-        coverage_per_test=False
+        coverage_per_test=False,
+        coverage_source_based=False
     ):
         if coverage_platform is None:
             coverage_platform = []
@@ -412,6 +413,9 @@ class TestInstance(StatusMixin):
             for cp in coverage_platform:
                 if cp in platform.aliases:
                     content = content + "\nCONFIG_COVERAGE=y"
+                    if coverage_source_based:
+                        content = content + "\nCONFIG_COVERAGE_NATIVE_SOURCE=y"
+                        content = content + "\nCONFIG_COVERAGE_NATIVE_SOURCE_MCDC=y"
                     if coverage_per_test:
                         content = content + "\nCONFIG_ZTEST_COVERAGE_PER_TEST=y"
                         if self.platform_supports_semihost(platform):

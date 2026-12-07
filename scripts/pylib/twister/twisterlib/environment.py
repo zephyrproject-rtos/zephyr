@@ -491,7 +491,8 @@ structure in the main Zephyr tree: boards/<vendor>/<board_name>/""")
         help="Only run cmake, do not build or run.")
 
     coverage_group.add_argument("--enable-coverage", action="store_true",
-                     help="Enable code coverage collection using gcov.")
+                     help="Enable code coverage collection using gcov, or using the Clang "
+                          "source based coverage with '--coverage-tool llvm-cov'.")
 
     coverage_group.add_argument("-C", "--coverage", action="store_true",
                      help="Generate coverage reports. Implies "
@@ -512,8 +513,11 @@ structure in the main Zephyr tree: boards/<vendor>/<board_name>/""")
                          "This option may be used multiple times. "
                          "Default to what was selected with --platform.")
 
-    coverage_group.add_argument("--coverage-tool", choices=['lcov', 'gcovr'], default='gcovr',
-                    help="Tool to use to generate coverage reports (%(default)s - default).")
+    coverage_group.add_argument("--coverage-tool", choices=['lcov', 'gcovr', 'llvm-cov'],
+                    default='gcovr',
+                    help="Tool to use to generate coverage reports (%(default)s - default). "
+                         "'llvm-cov' builds native tests with the Clang source based "
+                         "coverage instead of gcov and reports MC/DC as well.")
 
     coverage_group.add_argument("--coverage-formats", action="store", default=None,
                     help="Output formats to use for generated coverage reports " +
@@ -521,7 +525,9 @@ structure in the main Zephyr tree: boards/<vendor>/<board_name>/""")
                          "Valid options for 'gcovr' tool are: " +
                          ','.join(supported_coverage_formats['gcovr']) + " (html - default)." +
                          " Valid options for 'lcov' tool are: " +
-                         ','.join(supported_coverage_formats['lcov']) + " (html,lcov - default).")
+                         ','.join(supported_coverage_formats['lcov']) + " (html,lcov - default)." +
+                         " Valid options for 'llvm-cov' tool are: " +
+                         ','.join(supported_coverage_formats['llvm-cov']) + " (html - default).")
 
     coverage_group.add_argument("--coverage-per-instance", action="store_true", default=False,
                 help="""Compose individual coverage reports for each test suite
