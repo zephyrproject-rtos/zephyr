@@ -47,6 +47,7 @@
 	aliases {
 		led0 = &green_led_1;
 		led1 = &orange_led_2;
+		sdhc0 = &sdhc;
 		sw0 = &wake_up;
 	};
 
@@ -230,7 +231,7 @@ zephyr_udc0: &usbotg_hs {
 	status = "okay";
 };
 
-&sdmmc1 {
+sdhc: &sdmmc1 {
 	clocks = <&rcc STM32_CLOCK(AHB3, 16)>,
 		 <&rcc STM32_SRC_PLL2_R SDMMC_SEL(1)>;
 	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pc9
@@ -241,7 +242,19 @@ zephyr_udc0: &usbotg_hs {
 	pinctrl-names = "default";
 	cd-gpios = <&gpioi 8 GPIO_ACTIVE_LOW>;
 	disk-name = "SD";
+	bus-width = <4>;
+	/* PLL2.R at 48MHz / (2 * 1) = 24MHz bus clock for the legacy driver */
+	clk-div = <1>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
 	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &quadspi {

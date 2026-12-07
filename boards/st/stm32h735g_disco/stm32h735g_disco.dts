@@ -49,6 +49,7 @@
 	aliases {
 		led0 = &red_led;
 		led1 = &green_led;
+		sdhc0 = &sdhc;
 		sw0 = &user_button;
 		volt-sensor1 = &vbat;
 	};
@@ -176,7 +177,7 @@
 	};
 };
 
-&sdmmc1 {
+sdhc: &sdmmc1 {
 	pinctrl-0 = <&sdmmc1_d0_pc8
 		     &sdmmc1_d1_pc9
 		     &sdmmc1_d2_pc10
@@ -187,7 +188,16 @@
 	cd-gpios = <&gpiof 5 GPIO_ACTIVE_LOW>;
 	disk-name = "SD";
 	bus-width = <4>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
 	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &octospi1 {
