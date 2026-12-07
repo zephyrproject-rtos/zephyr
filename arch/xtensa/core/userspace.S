@@ -61,7 +61,7 @@
 /**
  *  syscall number     arg1, arg2, arg3, arg4, arg5, arg6
  *  --------------     ----------------------------------
- *  a2                 a6,   a3,   a4,   a5,   a8,   a9
+ *  a2                 a6,   a3,   a8,   a9,   a10,  a11
  *
  **/
 .pushsection .text.xtensa_do_syscall, "ax"
@@ -156,18 +156,18 @@ _not_checking_user_context:
 	 *
 	 * The other quads are reached with ROTW 3, the pointer to the save
 	 * area being passed in A12 of each window, which becomes A0 of the
-	 * next one once A12-A15 have been saved.  A4-A6, A8 and A9 keep
-	 * their syscall arguments.
+	 * next one once A12-A15 have been saved.  A6 and A8-A11 keep their
+	 * syscall arguments.
 	 */
 	movi a0, ___xtensa_irq_bsa_t_SIZEOF
 	add a0, a0, a1
 	USER_QUADS3_STORE a0, 0
 
-	rsr a10, WINDOWSTART
-	s32i a10, a0, ___xtensa_user_windows_t_windowstart_OFFSET
-	rsr a10, WINDOWBASE
-	s32i a10, a0, ___xtensa_user_windows_t_windowbase_OFFSET
-	ssl a10
+	rsr a13, WINDOWSTART
+	s32i a13, a0, ___xtensa_user_windows_t_windowstart_OFFSET
+	rsr a13, WINDOWBASE
+	s32i a13, a0, ___xtensa_user_windows_t_windowbase_OFFSET
+	ssl a13
 
 	mov a12, a0
 	rotw 3
@@ -191,19 +191,19 @@ _not_checking_user_context:
 #endif
 
 	/* WINDOWSTART = 1 << WINDOWBASE, SAR set from WINDOWBASE above */
-	movi a10, 1
-	sll a10, a10
-	wsr a10, WINDOWSTART
+	movi a13, 1
+	sll a13, a13
+	wsr a13, WINDOWSTART
 
 	/* A4-A15 are in the user window save area already, so the frame
 	 * holds no high registers, only the pointer to the BSA, which is
 	 * also the ssf argument of the handler.  PS.EXCM stays set until
 	 * the handler is called: WINDOWSTART holds the current frame only,
-	 * so nothing below needs window exceptions.  A3, A7 and A10-A15
+	 * so nothing below needs window exceptions.  A3-A5, A7 and A12-A15
 	 * are free.
 	 */
-	addi a13, a1, -4
-	s32i a1, a13, 0
+	addi a12, a1, -4
+	s32i a1, a12, 0
 
 	l32i a2, a1, ___xtensa_irq_bsa_t_a2_OFFSET
 #if XCHAL_HAVE_MINMAX && (K_SYSCALL_BAD == (K_SYSCALL_LIMIT - 1))
@@ -249,19 +249,10 @@ _id_ok:
 #endif
 #endif /* XCHAL_HAVE_THREADPTR */
 
-	/* Set syscall parameters by moving them into place before we do
-	 * a call4 for the syscall function itself.
-	 * arg1 = a6
-	 * arg2 = a3 (clobbered above, so we need to reload it)
-	 * arg3 = a4
-	 * arg4 = a5
-	 * arg5 = a8
-	 * arg6 = a9
+	/* The syscall arguments are already where the CALL4 below passes
+	 * them to the handler (A6-A11), except the second one: A3 has been
+	 * clobbered above, so it is reloaded from the BSA into A7.
 	 */
-	mov a10, a8
-	mov a11, a9
-	mov a8, a4
-	mov a9, a5
 	l32i a7, a1, ___xtensa_irq_bsa_t_a3_OFFSET
 
 	/* Stack frame pointer is the 7th argument to z_mrsh_*()
@@ -271,7 +262,7 @@ _id_ok:
 	 * aligned with the BSA pointer and this 16-byte frame below it.
 	 */
 	addi a1, a1, -20
-	s32i a13, a1, 0
+	s32i a12, a1, 0
 
 	/* Since we are unmasking EXCM, we need to set RING bits to kernel
 	 * mode, otherwise we won't be able to run the exception handler in C.
