@@ -24,7 +24,7 @@
 		sw0 = &user_button;
 		rtc = &counter_rtc;
 		die-temp0 = &tempsense;
-		i2s-node0 = &sai_0;
+		i2s-rxtx0 = &sai_0;
 	};
 
 	chosen {
