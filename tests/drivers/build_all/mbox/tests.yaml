@@ -9,3 +9,4 @@ tests:
       - rpi_pico2/rp2350a/m33_0
       - qemu_cortex_m3
       - qemu_cortex_a53
+      - stm32mp215f_dk/stm32mp215fxx/m33
