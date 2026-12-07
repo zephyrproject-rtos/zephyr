@@ -14,7 +14,7 @@ tests:
   drivers.lora.sx126x_emul.sx1262: {}
   drivers.lora.sx126x_emul.sx1262.no_sleep:
     extra_configs:
-      - CONFIG_LORA_SX126X_NATIVE_SLEEP=n
+      - CONFIG_PM_DEVICE_RUNTIME=n
   drivers.lora.sx126x_emul.sx1262.no_gfsk:
     extra_configs:
       - CONFIG_LORA_GFSK=n
