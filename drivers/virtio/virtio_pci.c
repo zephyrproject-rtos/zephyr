@@ -139,7 +139,14 @@ void virtio_pci_isr(const struct device *dev)
 	k_spin_unlock(&data->isr_lock, key);
 }
 
-static void virtio_pci_reset(const struct device *dev)
+static uint32_t virtio_pci_read_status(const struct device *dev)
+{
+	struct virtio_pci_data *data = dev->data;
+
+	return data->common_cfg->device_status;
+}
+
+static int virtio_pci_reset(const struct device *dev)
 {
 	struct virtio_pci_data *data = dev->data;
 
@@ -148,10 +155,9 @@ static void virtio_pci_reset(const struct device *dev)
 	 * must write 0 to the device_status register and wait until we read 0
 	 * from it, which means that reset is complete
 	 */
-	data->common_cfg->device_status = 0;
+	data->common_cfg->device_status = 0U;
 
-	while (data->common_cfg->device_status != 0) {
-	}
+	return virtio_wait_reset(dev, virtio_pci_read_status);
 }
 
 static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx)
@@ -556,7 +562,10 @@ static int virtio_pci_init_common(const struct device *dev)
 
 	pcie_set_cmd(bdf, PCIE_CONF_CMDSTAT_MEM, true);
 
-	virtio_pci_reset(dev);
+	ret = virtio_pci_reset(dev);
+	if (ret != 0) {
+		goto fail;
+	}
 
 	virtio_pci_write_status_bit(dev, DEVICE_STATUS_ACKNOWLEDGE);
 	virtio_pci_write_status_bit(dev, DEVICE_STATUS_DRIVER);
