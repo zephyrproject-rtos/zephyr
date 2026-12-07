@@ -43,7 +43,10 @@ static void test_end_threads_join(void)
 {
 	for (int i = 0; i < ARRAY_SIZE(tids); i++) {
 		if (tids[i] != NULL) {
-			k_thread_join(tids[i], K_FOREVER);
+			/* a failed test can leave its thread blocked on a queue */
+			if (k_thread_join(tids[i], K_SECONDS(1)) != 0) {
+				k_thread_abort(tids[i]);
+			}
 			tids[i] = NULL;
 		}
 	}

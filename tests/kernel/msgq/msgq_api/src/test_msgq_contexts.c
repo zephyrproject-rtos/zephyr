@@ -413,6 +413,161 @@ ZTEST_USER(msgq_api, test_msgq_put_front_order)
 }
 
 /**
+ * @brief Verify overwriting the oldest message of a full queue.
+ *
+ * @details
+ * k_msgq_put_overwrite() must behave like k_msgq_put() while there is space, and
+ * discard only the oldest message when the queue is full. The number of messages
+ * is larger than the queue, so that the ring buffer wraps around.
+ *
+ * Test steps:
+ * - Put more messages than fit, and check the return value and used count.
+ * - Get all messages, and verify that the newest ones are received in order.
+ *
+ * Expected result:
+ * - 0 is returned while there is space, 1 once a message is discarded.
+ * - The last MSGQ_LEN messages are received in FIFO order.
+ *
+ * @see k_msgq_put_overwrite()
+ */
+ZTEST_USER(msgq_api, test_msgq_put_overwrite)
+{
+	const uint32_t count = 2 * MSGQ_LEN + 1;
+	uint32_t rx_data;
+
+	k_msgq_purge(&kmsgq);
+
+	for (uint32_t i = 0; i < count; i++) {
+		zassert_equal(k_msgq_put_overwrite(&kmsgq, &i), (i < MSGQ_LEN) ? 0 : 1);
+		zassert_equal(k_msgq_num_used_get(&kmsgq), MIN(i + 1, MSGQ_LEN));
+	}
+
+	for (uint32_t i = count - MSGQ_LEN; i < count; i++) {
+		zassert_equal(k_msgq_get(&kmsgq, &rx_data, K_NO_WAIT), 0);
+		zassert_equal(rx_data, i);
+	}
+	zassert_equal(k_msgq_get(&kmsgq, &rx_data, K_NO_WAIT), -ENOMSG);
+}
+
+static void put_overwrite_isr(const void *arg)
+{
+	struct k_msgq *q = (struct k_msgq *)arg;
+
+	zassert_equal(k_msgq_put_overwrite(q, &data[0]), 0);
+	zassert_equal(k_msgq_put_overwrite(q, &data[1]), 1);
+}
+
+/**
+ * @brief Verify overwriting the only message of a queue from an ISR.
+ *
+ * @details
+ * k_msgq_put_overwrite() must be ISR-safe, and on a length-1 queue the oldest
+ * message is also the newest one, so only the last message must remain.
+ *
+ * Test steps:
+ * - From an ISR, put two messages into a length-1 queue.
+ * - In thread context, get the message.
+ *
+ * Expected result:
+ * - The second message replaces the first one.
+ *
+ * @see k_msgq_put_overwrite()
+ */
+ZTEST(msgq_api, test_msgq_put_overwrite_isr)
+{
+	uint32_t rx_data;
+
+	k_msgq_init(&msgq1, tbuffer1, MSG_SIZE, 1);
+	irq_offload(put_overwrite_isr, &msgq1);
+
+	zassert_equal(k_msgq_num_used_get(&msgq1), 1);
+	zassert_equal(k_msgq_get(&msgq1, &rx_data, K_NO_WAIT), 0);
+	zassert_equal(rx_data, data[1]);
+}
+
+static void put_blocking_entry(void *p1, void *p2, void *p3)
+{
+	zassert_equal(k_msgq_put(p1, &msg3, K_FOREVER), 0);
+}
+
+/**
+ * @brief Verify overwriting a message while a sender waits for space.
+ *
+ * @details
+ * Overwriting a message does not free space, so a thread that is blocked in
+ * k_msgq_put() must keep waiting, and its message must not be lost.
+ *
+ * Test steps:
+ * - Fill a length-1 queue, and start a thread that waits to put a message.
+ * - Overwrite the queued message.
+ * - Get two messages.
+ *
+ * Expected result:
+ * - The sender keeps waiting when the message is overwritten.
+ * - The overwriting message is received first, then that of the sender.
+ *
+ * @see k_msgq_put_overwrite()
+ */
+ZTEST(msgq_api_1cpu, test_msgq_put_overwrite_pending_sender)
+{
+	int pri = k_thread_priority_get(k_current_get()) - 1;
+	uint32_t rx_data;
+
+	k_msgq_init(&msgq1, tbuffer1, MSG_SIZE, 1);
+	zassert_equal(k_msgq_put(&msgq1, &data[0], K_NO_WAIT), 0);
+
+	tids[0] = k_thread_create(&tdata2, tstack2, STACK_SIZE, put_blocking_entry, &msgq1, NULL,
+				  NULL, pri, 0, K_NO_WAIT);
+	k_sleep(TIMEOUT);
+
+	zassert_equal(k_msgq_put_overwrite(&msgq1, &data[1]), 1);
+	zassert_equal(k_thread_join(tids[0], K_NO_WAIT), -EBUSY);
+
+	zassert_equal(k_msgq_get(&msgq1, &rx_data, K_NO_WAIT), 0);
+	zassert_equal(rx_data, data[1]);
+	zassert_equal(k_msgq_get(&msgq1, &rx_data, TIMEOUT), 0);
+	zassert_equal(rx_data, msg3);
+}
+
+static void get_blocking_entry(void *p1, void *p2, void *p3)
+{
+	uint32_t rx_data;
+
+	zassert_equal(k_msgq_get(p1, &rx_data, K_FOREVER), 0);
+	zassert_equal(rx_data, data[0]);
+}
+
+/**
+ * @brief Verify k_msgq_put_overwrite() wakes a waiting receiver.
+ *
+ * @details
+ * On an empty queue, k_msgq_put_overwrite() must hand the message to a thread
+ * that is blocked in k_msgq_get(), like k_msgq_put() does.
+ *
+ * Test steps:
+ * - Start a thread that waits for a message on an empty queue.
+ * - Put a message with k_msgq_put_overwrite().
+ *
+ * Expected result:
+ * - The thread receives the message, and the queue stays empty.
+ *
+ * @see k_msgq_put_overwrite()
+ */
+ZTEST(msgq_api_1cpu, test_msgq_put_overwrite_pending_receiver)
+{
+	int pri = k_thread_priority_get(k_current_get()) - 1;
+
+	k_msgq_init(&msgq1, tbuffer1, MSG_SIZE, 1);
+	tids[0] = k_thread_create(&tdata2, tstack2, STACK_SIZE, get_blocking_entry, &msgq1, NULL,
+				  NULL, pri, 0, K_NO_WAIT);
+	k_sleep(TIMEOUT);
+
+	zassert_equal(k_msgq_put_overwrite(&msgq1, &data[0]), 0);
+	zassert_equal(k_thread_join(tids[0], TIMEOUT), 0);
+	zassert_equal(k_msgq_num_used_get(&msgq1), 0);
+}
+
+/**
  * @brief Verify peeking reads the front message without removing it.
  *
  * @details
