@@ -7,19 +7,25 @@
 
 #define DT_DRV_COMPAT     infineon_qspi_flash
 
-#if defined(CONFIG_DT_HAS_FIXED_PARTITIONS_ENABLED)
-#define SOC_NV_FLASH_NODE DT_PARENT(DT_INST(0, fixed_partitions))
-#else
-#define SOC_NV_FLASH_NODE DT_MEM_FROM_MAPPED_PARTITION(DT_INST(0, zephyr_mapped_partition))
-#endif
-
-#define PAGE_LEN DT_PROP(SOC_NV_FLASH_NODE, erase_block_size)
-
 #include <zephyr/kernel.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/logging/log.h>
+
+/* The CBUS view identifies the physical NOR by part; the other children are bus aliases. */
+#define IS_QSPI_NOR(node) \
+	UTIL_OR(DT_NODE_HAS_COMPAT(node, infineon_s25fs128s), \
+		DT_NODE_HAS_COMPAT(node, infineon_s25hs512t))
+#define COUNT_QSPI_NOR(node) + IS_QSPI_NOR(node)
+#define QSPI_NOR_NODE(node)  COND_CODE_1(IS_QSPI_NOR(node), (node), ())
+
+#if (0 DT_INST_FOREACH_CHILD_STATUS_OKAY(0, COUNT_QSPI_NOR)) != 1
+#error "Expected exactly one enabled NOR part under the QSPI controller"
+#endif
+
+#define SOC_NV_FLASH_NODE DT_INST_FOREACH_CHILD_STATUS_OKAY(0, QSPI_NOR_NODE)
+#define PAGE_LEN          DT_PROP(SOC_NV_FLASH_NODE, erase_block_size)
 
 #include <infineon_kconfig.h>
 #include "mtb_serial_memory.h"
