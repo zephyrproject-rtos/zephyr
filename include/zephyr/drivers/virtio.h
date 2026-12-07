@@ -187,6 +187,7 @@ static inline int virtio_commit_feature_bits(const struct device *dev)
  *     - @p virtqueues is NULL.
  *     - @p num_queues is zero, or exceeds the device queue count on PCI transports.
  *     - A virtqueue has an invalid resulting size or invalid device max queue size.
+ *     - A PCI queue notify offset is unaligned or out of range.
  */
 static inline int virtio_init_virtqueues(
 	const struct device *dev, struct virtq *virtqueues, uint16_t num_queues)

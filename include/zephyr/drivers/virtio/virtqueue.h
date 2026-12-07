@@ -205,6 +205,13 @@ struct virtq {
 	 * array with callbacks invoked after receiving buffers back from the device
 	 */
 	struct virtq_receive_callback_entry *recv_cbs;
+
+#ifdef CONFIG_VIRTIO_PCI
+	/**
+	 * cached byte offset into PCI NOTIFY_CFG for this virtqueue
+	 */
+	uint32_t notify_offset;
+#endif
 };
 
 /**
