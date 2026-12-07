@@ -23,6 +23,10 @@
 
 LOG_MODULE_REGISTER(silabs_dma, CONFIG_DMA_LOG_LEVEL);
 
+#if (_LDMA_IPVERSION_RESETVALUE == 0x00000000UL)
+#define LDMA_REQUEST_STICKY 1
+#endif
+
 struct dma_silabs_desc {
 	sl_hal_ldma_descriptor_t hw; /* Hardware descriptor */
 	uint32_t block_tail_bytes;   /* 0 if the first desc, else remaining bytes in the block */
@@ -620,6 +624,32 @@ static int dma_silabs_start(const struct device *dev, uint32_t channel)
 	return 0;
 }
 
+static void dma_silabs_clear_channel(LDMA_TypeDef *ldma, uint32_t channel, bool busy)
+{
+	ldma->CH[channel].CTRL = 0;
+	ldma->CH[channel].LINK = 0;
+
+	if (IS_ENABLED(LDMA_REQUEST_STICKY) && busy) {
+		/* If a REQMODE ALL transfer is stopped mid transfer, its request stays active and
+		 * the next descriptor the channel loads runs with it. Clear it while the channel
+		 * waits for the LDMA, or let the channel move its last unit to a scratch word.
+		 */
+		static uint32_t stop_word;
+
+		ldma->CH[channel].SRC = (uint32_t)&stop_word;
+		ldma->CH[channel].DST = (uint32_t)&stop_word;
+		ldma->REQCLEAR = BIT(channel);
+		sl_hal_ldma_enable_channel(ldma, channel);
+		sl_hal_ldma_disable_channel(ldma, channel);
+
+		while (sl_hal_ldma_channel_is_active(ldma, channel)) {
+		}
+	}
+
+	ldma->CHDONE_CLR = BIT(channel);
+	sl_hal_ldma_clear_interrupts(ldma, BIT(channel));
+}
+
 static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 {
 	const struct dma_silabs_config *config = dev->config;
@@ -645,8 +675,7 @@ static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 			chan->pending_bytes = dma_silabs_remaining_bytes(config->ldma, channel);
 		}
 
-		config->ldma->CHDONE_CLR = BIT(channel);
-		sl_hal_ldma_clear_interrupts(config->ldma, BIT(channel));
+		dma_silabs_clear_channel(config->ldma, channel, busy);
 	}
 
 	return 0;
