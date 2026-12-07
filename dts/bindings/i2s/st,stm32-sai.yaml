@@ -56,12 +56,15 @@ child-binding:
 
     dmas:
       required: true
+      description: |
+        DMA channel of the sub-block, used for both directions.
 
     dma-names:
-      required: true
       description: |
-        DMA channel name: "tx" or "rx", depending of expected device behavior.
-      enum: [tx, rx]
+        Directions the sub-block can be configured for. With "tx_rx" the direction is
+        the one passed to i2s_configure(). Boards can set "tx" or "rx" to allow only
+        that direction. Only one name can be given.
+      enum: [tx_rx, tx, rx]
 
     pinctrl-0:
       required: true
