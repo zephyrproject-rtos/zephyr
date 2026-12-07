@@ -86,6 +86,10 @@ static void next_chan_calc_seq(struct lll_adv_iso *lll, uint16_t event_counter,
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SEQUENTIAL */
 #if defined(CONFIG_BT_CTLR_ADV_ISO_INTERLEAVED)
 static void next_chan_calc_int(struct lll_adv_iso *lll, uint16_t event_counter);
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
+static uint8_t next_chan_skip_int(struct lll_adv_iso *lll, uint16_t event_counter,
+				  uint8_t se_curr);
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 #endif /* CONFIG_BT_CTLR_ADV_ISO_INTERLEAVED */
 static void isr_done_create(void *param);
 static void isr_done_term(void *param);
@@ -347,21 +351,15 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 	const bool is_sequential_packing = (lll->bis_spacing >= (lll->sub_interval * lll->nse));
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
+	uint16_t skipped_int;
 	uint8_t skipped_bis;
 	uint8_t skipped;
 
+	skipped_int = 0U;
+
 	if (p->ticks_drift != 0U) {
+		uint32_t se_spacing_us;
 		uint32_t drift_us;
-
-		/* FIXME: Add implementation to support interleaved packing BIG event drift and
-		 *        resume.
-		 */
-		if (IS_ENABLED(CONFIG_BT_CTLR_ADV_ISO_INTERLEAVED) && !is_sequential_packing) {
-			radio_isr_set(lll_isr_early_abort, lll);
-			radio_disable();
-
-			return -EOVERFLOW;
-		}
 
 		drift_us = HAL_TICKER_TICKS_TO_US(p->ticks_drift);
 
@@ -375,9 +373,27 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 			    remainder_us;
 #endif /* CONFIG_BT_TICKER_REMAINDER_SUPPORT */
 
-		/* Skipped subevents in sequential packing since anchor point */
-		skipped = DIV_ROUND_UP(drift_us, lll->sub_interval);
-		skipped_bis = skipped / lll->nse;
+		if (is_sequential_packing) {
+			se_spacing_us = lll->sub_interval;
+
+			/* Skipped subevents in sequential packing since anchor point */
+			skipped = DIV_ROUND_UP(drift_us, lll->sub_interval);
+			skipped_bis = skipped / lll->nse;
+			skipped %= lll->nse;
+		} else {
+			se_spacing_us = lll->bis_spacing;
+
+			/* Skipped subevents in interleaved packing since anchor point, the
+			 * subevents of all BIS with the same index are consecutive.
+			 */
+			skipped_int = DIV_ROUND_UP(drift_us, lll->bis_spacing);
+			skipped_bis = skipped_int % lll->num_bis;
+			skipped = skipped_int / lll->num_bis;
+			if (skipped >= lll->nse) {
+				skipped_bis = lll->num_bis;
+			}
+		}
+
 		if (skipped_bis > 0U) {
 			if (skipped_bis >= lll->num_bis) {
 				radio_isr_set(lll_isr_early_abort, lll);
@@ -393,14 +409,12 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 			lll->ptc_curr = 0U;
 		}
 
-		skipped %= lll->nse;
-
 		/* Calculate the remainder drift for the current BIS subevent */
-		drift_us %= lll->sub_interval;
+		drift_us %= se_spacing_us;
 
 		/* Calculate the offset to next BIS subevent for transmission */
 		if (drift_us != 0U) {
-			drift_us = lll->sub_interval - drift_us;
+			drift_us = se_spacing_us - drift_us;
 		}
 
 		/* Drift to next BIS subevent */
@@ -436,7 +450,7 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
 	/* Advance the channel calculation past skipped subevents */
-	if (skipped != 0U) {
+	if ((skipped != 0U) || (skipped_int != 0U)) {
 		uint8_t bn_irc;
 
 		/* Calculate the correct bn_curr, irc_curr, ptc_curr for the
@@ -455,17 +469,26 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 			lll->ptc_curr = skipped - bn_irc + 1U;
 		}
 
-		/* Calculate the radio channel to use for subevent */
-		uint8_t skip = skipped;
+		if (false) {
 
-		while (skip != 0U) {
-			skip--;
+#if defined(CONFIG_BT_CTLR_ADV_ISO_INTERLEAVED)
+		} else if (!is_sequential_packing) {
+			data_chan_use = next_chan_skip_int(lll, event_counter, skipped);
+#endif /* CONFIG_BT_CTLR_ADV_ISO_INTERLEAVED */
 
-			data_chan_use = lll_chan_iso_subevent(data_chan_id,
-						lll->data_chan_map,
-						lll->data_chan_count,
-						&lll->data_chan.prn_s,
-						&lll->data_chan.remap_idx);
+		} else {
+			/* Calculate the radio channel to use for subevent */
+			uint8_t skip = skipped;
+
+			while (skip != 0U) {
+				skip--;
+
+				data_chan_use = lll_chan_iso_subevent(data_chan_id,
+							lll->data_chan_map,
+							lll->data_chan_count,
+							&lll->data_chan.prn_s,
+							&lll->data_chan.remap_idx);
+			}
 		}
 	}
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
@@ -1780,6 +1803,54 @@ static void next_chan_calc_int(struct lll_adv_iso *lll, uint16_t event_counter)
 					      &interleaved_data_chan->remap_idx);
 	}
 }
+
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
+/* Advance the channel calculation of each BIS to its last subevent before the subevent with
+ * index se_curr of the current BIS, and return the channel of that subevent. The BIS after the
+ * current BIS have one subevent less before it.
+ */
+static uint8_t next_chan_skip_int(struct lll_adv_iso *lll, uint16_t event_counter,
+				  uint8_t se_curr)
+{
+	uint8_t data_chan_use = 0U;
+
+	for (uint8_t bis = 1U; bis <= lll->num_bis; bis++) {
+		struct lll_adv_iso_data_chan_interleaved *interleaved_data_chan;
+		uint8_t access_addr[4];
+		uint8_t chan_use;
+		uint8_t se_count;
+
+		se_count = (bis <= lll->bis_curr) ? (se_curr + 1U) : se_curr;
+		if (se_count == 0U) {
+			continue;
+		}
+
+		interleaved_data_chan = &lll->interleaved_data_chan[bis - 1U];
+
+		util_bis_aa_le32(bis, lll->seed_access_addr, access_addr);
+		interleaved_data_chan->id = lll_chan_id(access_addr);
+
+		chan_use = lll_chan_iso_event(event_counter, interleaved_data_chan->id,
+					      lll->data_chan_map, lll->data_chan_count,
+					      &interleaved_data_chan->prn_s,
+					      &interleaved_data_chan->remap_idx);
+
+		while (--se_count != 0U) {
+			chan_use = lll_chan_iso_subevent(interleaved_data_chan->id,
+							 lll->data_chan_map,
+							 lll->data_chan_count,
+							 &interleaved_data_chan->prn_s,
+							 &interleaved_data_chan->remap_idx);
+		}
+
+		if (bis == lll->bis_curr) {
+			data_chan_use = chan_use;
+		}
+	}
+
+	return data_chan_use;
+}
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 #endif  /* CONFIG_BT_CTLR_ADV_ISO_INTERLEAVED */
 
 static void isr_done_create(void *param)
