@@ -304,9 +304,12 @@ _syscall_returned:
 
 #if XCHAL_HAVE_THREADPTR
 #ifdef CONFIG_THREAD_LOCAL_STORAGE
-	rsr a3, ZSR_CPU
-	l32i a3, a3, ___cpu_t_current_OFFSET
-	l32i a3, a3, ___thread_t_tls_OFFSET
+	/* THREADPTR still holds the TLS pointer of the thread loaded on
+	 * entry, which every thread local access of the kernel relies on
+	 * as well: context switches and interrupts save and restore it.
+	 * The value of the user code is only restored below.
+	 */
+	rur.THREADPTR a3
 	movi a0, is_user_mode@tpoff
 	add a0, a3, a0
 	movi a3, 1
