@@ -3738,8 +3738,8 @@ ZTEST(http2_client_peer, test_peer_init_unsupported_version)
 	int ret;
 
 	memset(&tcp_ctx, 0, sizeof(tcp_ctx));
-	ret = http_client_init_tcp(&client, HTTP_CLIENT_VERSION_1_1, &tcp_ctx);
-	zassert_equal(ret, -ENOTSUP, "HTTP/1.1 accepted without a protocol layer (%d)", ret);
+	ret = http_client_init_tcp(&client, HTTP_CLIENT_VERSION_3, &tcp_ctx);
+	zassert_equal(ret, -ENOTSUP, "HTTP/3 accepted without a protocol layer (%d)", ret);
 }
 
 ZTEST(http2_client_peer, test_peer_connect_rejected)

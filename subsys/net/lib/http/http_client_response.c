@@ -133,6 +133,19 @@ void http_client_response_block_begin(struct http_client_stream *stream)
 	}
 }
 
+void http_client_response_content_field(struct http_client_stream *stream, const char *name,
+					size_t name_len, const char *value, size_t value_len)
+{
+	struct http_client_response *resp = &stream->response;
+
+	if (name_is(name, name_len, "content-type")) {
+		copy_value(resp->content_type, sizeof(resp->content_type), value, value_len);
+	} else if (name_is(name, name_len, "content-encoding")) {
+		copy_value(resp->content_encoding, sizeof(resp->content_encoding), value,
+			   value_len);
+	}
+}
+
 int http_client_response_field(struct http_client_stream *stream, const char *name,
 			       size_t name_len, const char *value, size_t value_len)
 {
@@ -199,12 +212,9 @@ int http_client_response_field(struct http_client_stream *stream, const char *na
 		return -EBADMSG;
 	}
 
-	if (name_is(name, name_len, "content-type")) {
-		copy_value(resp->content_type, sizeof(resp->content_type), value, value_len);
-	} else if (name_is(name, name_len, "content-encoding")) {
-		copy_value(resp->content_encoding, sizeof(resp->content_encoding), value,
-			   value_len);
-	} else if (name_is(name, name_len, "content-length")) {
+	http_client_response_content_field(stream, name, name_len, value, value_len);
+
+	if (name_is(name, name_len, "content-length")) {
 		size_t content_len;
 
 		/* A framing field has no place in trailers (RFC 9110, Section 6.5.1). */

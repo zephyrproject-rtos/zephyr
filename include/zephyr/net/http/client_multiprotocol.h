@@ -17,7 +17,7 @@
  * @brief Multiprotocol HTTP client API
  *
  * An HTTP client API designed to carry HTTP/1.1, HTTP/2 and HTTP/3 over
- * pluggable transports. Only HTTP/2 is implemented so far.
+ * pluggable transports. HTTP/1.1 and HTTP/2 are implemented so far.
  *
  * @defgroup http_client_multiprotocol Multiprotocol HTTP client API
  * @since 4.6
@@ -30,6 +30,7 @@
 #include <zephyr/net/http/frame.h>
 #include <zephyr/net/http/hpack.h>
 #include <zephyr/net/http/method.h>
+#include <zephyr/net/http/parser.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/tls_credentials.h>
 #include <zephyr/net/http/status.h>
@@ -79,6 +80,51 @@ struct http_client_response_state {
 
 	/** Whether the header block being received holds a regular field already. */
 	bool regular_field_seen;
+};
+
+/** HTTP/1.1 stream state. */
+struct http1_client_stream {
+	/** Whether the request body is sent with the chunked transfer coding. */
+	bool chunked;
+
+	/** Whether the line end of the last chunk sent is still to follow. */
+	bool chunk_open;
+
+	/** Whether the request announced the length of its body. */
+	bool has_length;
+
+	/** What is left to send of a request body of an announced length. */
+	size_t body_left;
+
+	/** Whether the request went out completely. */
+	bool request_sent;
+
+	/** Whether the request asked to close the connection after the response. */
+	bool close;
+};
+
+/** HTTP/1.1 parser context. */
+struct http1_client_parser {
+	/** Response parser. */
+	struct http_parser parser;
+
+	/** Whether the parser is fed line by line: within the status line, the
+	 *  header fields and the trailer fields of a response.
+	 */
+	bool line_mode;
+
+	/** Whether the connection takes no more requests and is closed once the
+	 *  transaction in flight is over.
+	 */
+	bool closing;
+
+	/** Whether the response being received has a Transfer-Encoding field. */
+	bool transfer_encoding;
+
+	/** Whether the response names a transfer coding other than chunked, or
+	 *  has the field more than once.
+	 */
+	bool coding_unsupported;
 };
 
 /** PING frames whose acknowledgment is held back behind a request frame;
@@ -653,6 +699,8 @@ struct http_client_stream {
 
 	/** Protocol-specific stream state. */
 	union {
+		/** HTTP/1.1 stream state. */
+		struct http1_client_stream http1;
 		/** HTTP/2 stream state. */
 		struct http2_client_stream http2;
 	} proto;
@@ -744,6 +792,8 @@ struct http_client_session {
 
 	/** Protocol-specific incremental parser context. */
 	union {
+		/** HTTP/1.1 parser context. */
+		struct http1_client_parser http1;
 		/** HTTP/2 parser context. */
 		struct http2_client_parser http2;
 	} parser;
@@ -921,15 +971,19 @@ int http_client_connect(struct http_client *client,
  * @retval -EINVAL Invalid argument, such as a header field or request target
  *                 that cannot be sent
  * @retval -ENOTSUP The request cannot be expressed in the protocol, such as
- *                  the CONNECT method
- * @retval -ENOTCONN No session is open
+ *                  the CONNECT method; or an HTTP/1.1 response body comes in a
+ *                  transfer coding other than chunked applied once
+ * @retval -ENOTCONN No session is open, or the server closed the connection
+ *                   before the response was complete
  * @retval -ENOMEM No stream is free for the request
  * @retval -EBUSY The server allows no more concurrent requests, or a request
- *                is in flight already on a synchronous session
+ *                is in flight already on a synchronous or an HTTP/1.1 session
  * @retval -ESHUTDOWN The server is closing the connection, or the connection
  *                    is used up; the request can be repeated on a new one
  * @retval -ENOBUFS The request does not fit the transmit buffer, or a response
  *                  header field does not fit the receive buffer
+ * @retval -EMSGSIZE The request body does not match the Content-Length given
+ *                   for it in an HTTP/1.1 request
  * @retval -ETIMEDOUT The response did not arrive in time, or a send timed out
  * @retval -ECONNRESET The server reset the request
  * @retval -EPROTO The response was malformed
