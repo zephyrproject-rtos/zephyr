@@ -843,6 +843,35 @@ ZTEST(test_log_api, test_log_wrn_once)
 	process_and_validate(false, false);
 }
 
+static bool is_in_log_strings(const char *str)
+{
+	TYPE_SECTION_START_EXTERN(char, log_strings);
+	TYPE_SECTION_END_EXTERN(char, log_strings);
+
+	for (const char *s = TYPE_SECTION_START(log_strings); s < TYPE_SECTION_END(log_strings);
+	     s += strlen(s) + 1) {
+		if (strcmp(s, str) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Only strings of log calls that are linked in shall be kept in the log strings section. */
+ZTEST(test_log_api, test_log_strings_unused_function)
+{
+	/* The CMake linker script generator keeps all log strings. */
+	if (!IS_ENABLED(CONFIG_LOG_FMT_SECTION) || IS_ENABLED(CONFIG_LOG_FMT_SECTION_STRIP) ||
+	    IS_ENABLED(CONFIG_CMAKE_LINKER_GENERATOR)) {
+		ztest_test_skip();
+	}
+
+	zassert_true(is_in_log_strings(TEST_INLINE_ERR_MSG),
+		     "String of a linked function not found");
+	zassert_false(is_in_log_strings(TEST_UNUSED_MSG), "String of an unused function kept");
+}
+
 ZTEST(test_log_api, test_log_override_level)
 {
 	log_timestamp_t exp_timestamp = TIMESTAMP_INIT_VAL;
