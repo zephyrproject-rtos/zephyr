@@ -61,6 +61,11 @@ if(NOT CONFIG_TC_PROVIDES_POSIX_FD_MGMT)
   )
 endif()
 
+zephyr_library_sources_ifdef(CONFIG_XSI_DEVICE_IO
+  fmtmsg.c
+  xsi_device_io.c
+)
+
 if(NOT CONFIG_TC_PROVIDES_POSIX_FILE_SYSTEM)
   zephyr_library_sources_ifdef(CONFIG_POSIX_FILE_SYSTEM fs.c)
 endif()
