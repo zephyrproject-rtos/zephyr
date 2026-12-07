@@ -65,6 +65,7 @@ static struct lll_event *ready_before_get(const struct lll_sync_iso *lll,
 static bool is_se_optional(const struct lll_sync_iso *lll, uint16_t latency, uint8_t se);
 static bool is_next_forced(void *next);
 static bool is_preempt_lossy(const struct lll_sync_iso *lll, void *next, uint32_t ticks_now);
+static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se);
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param);
 static void isr_rx_estab(void *param);
@@ -80,6 +81,9 @@ static void next_chan_calc_seq(struct lll_sync_iso *lll, uint16_t event_counter,
 #if defined(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED)
 static void next_chan_calc_int(struct lll_sync_iso *lll,
 			       uint16_t event_counter);
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+static uint8_t next_chan_skip_int(struct lll_sync_iso *lll, uint16_t event_counter);
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED */
 static void isr_rx_iso_data_valid(const struct lll_sync_iso *const lll,
 				  uint16_t handle, struct node_rx_pdu *node_rx);
@@ -526,21 +530,16 @@ static int prepare_cb_common(struct lll_prepare_param *p, bool is_resort)
 	is_chan_se = false;
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	bool is_skipped_int;
 	uint8_t skipped_bis;
 	uint8_t skipped;
 
+	is_skipped_int = false;
+
 	if (p->ticks_drift != 0U) {
+		uint32_t se_spacing_us;
+		bool is_overflow;
 		uint32_t drift_us;
-
-		/* FIXME: Add implementation to support interleaved packing BIG event drift and
-		 *        resume.
-		 */
-		if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED) && !is_sequential_packing) {
-			radio_isr_set(lll_isr_early_abort, lll);
-			radio_disable();
-
-			return -EOVERFLOW;
-		}
 
 		drift_us = HAL_TICKER_TICKS_TO_US(p->ticks_drift);
 
@@ -554,31 +553,47 @@ static int prepare_cb_common(struct lll_prepare_param *p, bool is_resort)
 			    remainder_us;
 #endif /* CONFIG_BT_TICKER_REMAINDER_SUPPORT */
 
-		/* Skipped subevents in sequential packing since anchor point */
-		skipped = DIV_ROUND_UP(drift_us, lll->sub_interval);
-		skipped_bis = skipped / lll->nse;
-		if (skipped_bis > 0U) {
+		if (is_sequential_packing) {
+			se_spacing_us = lll->sub_interval;
+
+			/* Skipped subevents in sequential packing since anchor point */
+			skipped = DIV_ROUND_UP(drift_us, lll->sub_interval);
+			skipped_bis = skipped / lll->nse;
 			lll->stream_curr += skipped_bis;
-			if (lll->stream_curr >= lll->stream_count) {
-				if (lll->trx_cnt == 0U) {
-					/* Increment abort count */
-					if (lll->abort_count < UINT8_MAX) {
-						lll->abort_count++;
-					}
-				} else {
-					radio_tmr_start_save(lll->ticks_start);
-					radio_tmr_ready_save(lll->ready_us);
-					radio_tmr_aa_save(lll->aa_us);
+			is_overflow = (lll->stream_curr >= lll->stream_count);
+		} else {
+			se_spacing_us = lll->bis_spacing;
+
+			/* Skipped subevents in interleaved packing since anchor point, the
+			 * event starts at the next subevent of a selected BIS.
+			 */
+			is_overflow = !se_int_drift(lll, DIV_ROUND_UP(drift_us, lll->bis_spacing));
+			is_skipped_int = !is_overflow;
+			skipped_bis = 0U;
+			skipped = 0U;
+		}
+
+		if (is_overflow) {
+			if (lll->trx_cnt == 0U) {
+				/* Increment abort count */
+				if (lll->abort_count < UINT8_MAX) {
+					lll->abort_count++;
 				}
-
-				/* Generate lost ISO data for the payloads of the event */
-				radio_isr_set(isr_done, lll);
-
-				radio_disable();
-
-				return -EOVERFLOW;
+			} else {
+				radio_tmr_start_save(lll->ticks_start);
+				radio_tmr_ready_save(lll->ready_us);
+				radio_tmr_aa_save(lll->aa_us);
 			}
 
+			/* Generate lost ISO data for the payloads of the event */
+			radio_isr_set(isr_done, lll);
+
+			radio_disable();
+
+			return -EOVERFLOW;
+		}
+
+		if (skipped_bis > 0U) {
 			lll->bis_curr += skipped_bis;
 			LL_ASSERT_DBG(lll->bis_curr <= lll->num_bis);
 
@@ -587,26 +602,24 @@ static int prepare_cb_common(struct lll_prepare_param *p, bool is_resort)
 			lll->ptc_curr = 0U;
 		}
 
-		lll->se = skipped;
-		skipped %= lll->nse;
-
-		/* Calculate the remainder drift for the current BIS subevent */
-		drift_us %= lll->sub_interval;
+		if (is_sequential_packing) {
+			lll->se = skipped;
+			skipped %= lll->nse;
+		}
 
 		/* Calculate the offset to next BIS subevent for reception */
-		if (drift_us != 0U) {
-			drift_us = lll->sub_interval - drift_us;
-		}
+		drift_us = (lll->se * se_spacing_us) - drift_us;
 
 		/* A deferred or resumed event drifted to its next subevent can be later than a
 		 * ready prepare in the pipeline, or be preempted by it before the subevent is
 		 * received. Enqueue it back in the order of the drifted time, to resume at the
-		 * subevent, so that the ready prepare uses the radio first.
+		 * subevent, so that the ready prepare uses the radio first. The resume of an
+		 * interleaved packing BIG event is not supported.
 		 */
 		struct lll_event *ready = NULL;
 		uint32_t ticks_resume = 0U;
 
-		if (is_resort && (lll->se != 0U)) {
+		if (is_resort && is_sequential_packing && (lll->se != 0U)) {
 			uint32_t ticks_end;
 
 			ticks_resume = HAL_TICKER_US_TO_TICKS((lll->se * lll->sub_interval) -
@@ -644,7 +657,8 @@ static int prepare_cb_common(struct lll_prepare_param *p, bool is_resort)
 		}
 
 		/* Resume the channel selection from the subevent state saved in the same BIS */
-		is_chan_se = (lll->chan_se != 0U) && (lll->se >= lll->chan_se) &&
+		is_chan_se = is_sequential_packing && (lll->chan_se != 0U) &&
+			     (lll->se >= lll->chan_se) &&
 			     ((lll->se / lll->nse) == (lll->chan_se / lll->nse));
 
 		/* Drift to next BIS subevent */
@@ -739,6 +753,12 @@ static int prepare_cb_common(struct lll_prepare_param *p, bool is_resort)
 					&lll->data_chan.prn_s,
 					&lll->data_chan.remap_idx);
 	}
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED)
+	if (is_skipped_int) {
+		data_chan_use = next_chan_skip_int(lll, event_counter);
+	}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED */
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 
 	/* Calculate the CRC init value for the BIS event,
@@ -3979,6 +3999,65 @@ static void next_chan_calc_seq(struct lll_sync_iso *lll, uint16_t event_counter,
 }
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SEQUENTIAL */
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+/* Set the interleaved packing BIS, payload and repetition counters to the first subevent of a
+ * selected BIS at or after the subevent with index se since the first subevent of the first
+ * selected BIS. Returns false if the BIG event has no such subevent.
+ */
+static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se)
+{
+	const struct lll_sync_iso_stream *stream;
+	uint8_t stream_curr;
+	uint8_t bis_first;
+	uint16_t se_bis1;
+	uint8_t bn_irc;
+	uint16_t round;
+	uint8_t bis;
+
+	stream = ull_sync_iso_lll_stream_get(lll->stream_handle[0]);
+	bis_first = stream->bis_index;
+
+	/* The subevents of all BIS with the same index are consecutive */
+	se_bis1 = se + bis_first - 1U;
+	round = se_bis1 / lll->num_bis;
+	bis = (se_bis1 % lll->num_bis) + 1U;
+
+	for (stream_curr = 0U; stream_curr < lll->stream_count; stream_curr++) {
+		stream = ull_sync_iso_lll_stream_get(lll->stream_handle[stream_curr]);
+		if (stream->bis_index >= bis) {
+			break;
+		}
+	}
+
+	if (stream_curr >= lll->stream_count) {
+		stream_curr = 0U;
+		stream = ull_sync_iso_lll_stream_get(lll->stream_handle[0]);
+		round++;
+	}
+
+	if ((round >= lll->nse) || (stream->bis_index > lll->num_bis)) {
+		return false;
+	}
+
+	lll->stream_curr = stream_curr;
+	lll->bis_curr = stream->bis_index;
+	lll->se = (round * lll->num_bis) + lll->bis_curr - bis_first;
+
+	bn_irc = lll->bn * lll->irc;
+	if (round < bn_irc) {
+		lll->bn_curr = (round % lll->bn) + 1U;
+		lll->irc_curr = (round / lll->bn) + 1U;
+		lll->ptc_curr = 0U;
+	} else {
+		lll->bn_curr = lll->bn;
+		lll->irc_curr = lll->irc;
+		lll->ptc_curr = round - bn_irc + 1U;
+	}
+
+	return true;
+}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 #if defined(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED)
 static void next_chan_calc_int(struct lll_sync_iso *lll, uint16_t event_counter)
 {
@@ -4058,6 +4137,61 @@ static void next_chan_calc_int(struct lll_sync_iso *lll, uint16_t event_counter)
 					      &interleaved_data_chan->remap_idx);
 	}
 }
+
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+/* Advance the channel calculation of each selected BIS to its last subevent before the current
+ * subevent of the current BIS, and return the channel of the current subevent. The selected BIS
+ * after the current BIS have one subevent less before it.
+ */
+static uint8_t next_chan_skip_int(struct lll_sync_iso *lll, uint16_t event_counter)
+{
+	const uint8_t se_curr = ((lll->irc_curr - 1U) * lll->bn) + (lll->bn_curr - 1U) +
+				lll->ptc_curr;
+	uint8_t data_chan_use = 0U;
+
+	for (uint8_t stream_curr = 0U; stream_curr < lll->stream_count; stream_curr++) {
+		struct lll_sync_iso_data_chan_interleaved *interleaved_data_chan;
+		const struct lll_sync_iso_stream *stream;
+		uint8_t access_addr[4];
+		uint8_t chan_use;
+		uint8_t se_count;
+
+		stream = ull_sync_iso_lll_stream_get(lll->stream_handle[stream_curr]);
+		if (stream->bis_index > lll->num_bis) {
+			break;
+		}
+
+		se_count = (stream_curr <= lll->stream_curr) ? (se_curr + 1U) : se_curr;
+		if (se_count == 0U) {
+			continue;
+		}
+
+		interleaved_data_chan = &lll->interleaved_data_chan[stream->bis_index - 1U];
+
+		util_bis_aa_le32(stream->bis_index, lll->seed_access_addr, access_addr);
+		interleaved_data_chan->id = lll_chan_id(access_addr);
+
+		chan_use = lll_chan_iso_event(event_counter, interleaved_data_chan->id,
+					      lll->data_chan_map, lll->data_chan_count,
+					      &interleaved_data_chan->prn_s,
+					      &interleaved_data_chan->remap_idx);
+
+		while (--se_count != 0U) {
+			chan_use = lll_chan_iso_subevent(interleaved_data_chan->id,
+							 lll->data_chan_map,
+							 lll->data_chan_count,
+							 &interleaved_data_chan->prn_s,
+							 &interleaved_data_chan->remap_idx);
+		}
+
+		if (stream_curr == lll->stream_curr) {
+			data_chan_use = chan_use;
+		}
+	}
+
+	return data_chan_use;
+}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED */
 
 static void isr_rx_iso_data_valid(const struct lll_sync_iso *const lll,
