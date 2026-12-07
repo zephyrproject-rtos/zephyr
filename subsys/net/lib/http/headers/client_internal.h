@@ -71,6 +71,14 @@ struct http_client_ops {
 	 */
 	int (*process_data)(struct http_client *client, void *transport_stream, uint8_t *data,
 			    size_t len, bool end_stream);
+
+	/* The peer closed a single-stream transport, after everything it
+	 * sent was processed. Returns 0 when the session ended in order,
+	 * e. g. between two transactions, or a negative errno to fail the
+	 * transactions in flight with. Optional: without it they fail with
+	 * -ENOTCONN.
+	 */
+	int (*transport_closed)(struct http_client *client);
 };
 
 #if defined(CONFIG_HTTP_CLIENT_VERSION_2)
