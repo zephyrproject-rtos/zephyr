@@ -97,6 +97,7 @@ struct ti_eqep_cfg {
 
 struct ti_eqep_data {
 	DEVICE_MMIO_NAMED_RAM(base);
+	enum ti_eqep_src source;
 	counter_top_callback_t top_callback;
 	void *top_user_data;
 	counter_alarm_callback_t alarm_callback[TI_EQEP_ALARM_CHAN_NUM];
@@ -106,7 +107,16 @@ struct ti_eqep_data {
 
 static bool ti_eqep_is_counting_up(const struct device *dev)
 {
-	return (DEV_REGS(dev)->QEPSTS & TI_EQEP_QEPSTS_QDF) != 0U;
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	struct ti_eqep_data *data = DEV_DATA(dev);
+
+	if (data->source == TI_EQEP_SRC_UP) {
+		return true;
+	} else if (data->source == TI_EQEP_SRC_DOWN) {
+		return false;
+	}
+
+	return !!(regs->QEPSTS & TI_EQEP_QEPSTS_QDF);
 }
 
 static void ti_eqep_reset_counter(const struct device *dev, uint32_t top_value)
@@ -518,6 +528,109 @@ static DEVICE_API(counter, ti_eqep_api) = {
 	.is_counting_up = ti_eqep_is_counting_up,
 };
 
+void z_impl_ti_eqep_configure_capture(const struct device *dev,
+				      const struct ti_eqep_cap_cfg *cap_cfg)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+
+	/* disable capture unit before configuration */
+	regs->QCAPCTL &= ~TI_EQEP_QCAPCTL_CEN;
+
+	if (cap_cfg->enable) {
+		uint16_t qcapctl = regs->QCAPCTL;
+		/* enable capture */
+		qcapctl &= ~(TI_EQEP_QCAPCTL_CCPS | TI_EQEP_QCAPCTL_UPPS);
+		qcapctl |= FIELD_PREP(TI_EQEP_QCAPCTL_CCPS, cap_cfg->clock_prescaler) |
+			   FIELD_PREP(TI_EQEP_QCAPCTL_UPPS, cap_cfg->unit_position_prescaler) |
+			   TI_EQEP_QCAPCTL_CEN;
+
+		/* write back */
+		regs->QCAPCTL = qcapctl;
+	}
+}
+
+void z_impl_ti_eqep_configure_qep(const struct device *dev, const struct ti_eqep_qep_cfg *qep_cfg)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	uint16_t qepctl = regs->QEPCTL;
+
+	/* configure reset mode and latch conditions */
+	qepctl &= ~(TI_EQEP_QEPCTL_PCRM | TI_EQEP_QEPCTL_IEL | TI_EQEP_QEPCTL_SEL |
+		    TI_EQEP_QEPCTL_QCLM);
+	qepctl |= FIELD_PREP(TI_EQEP_QEPCTL_PCRM, qep_cfg->reset_mode) |
+		  FIELD_PREP(TI_EQEP_QEPCTL_IEL, qep_cfg->index_latch) |
+		  FIELD_PREP(TI_EQEP_QEPCTL_SEL, qep_cfg->strobe_latch) |
+		  FIELD_PREP(TI_EQEP_QEPCTL_QCLM, qep_cfg->capture_latch);
+
+	/* write register */
+	regs->QEPCTL = qepctl;
+}
+
+void z_impl_ti_eqep_configure_decoder(const struct device *dev,
+				      const struct ti_eqep_dec_cfg *dec_cfg)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	struct ti_eqep_data *data = DEV_DATA(dev);
+	uint16_t qdecctl = regs->QDECCTL;
+
+	/* set source mode */
+	qdecctl &= ~TI_EQEP_QDECCTL_QSRC;
+	qdecctl |= FIELD_PREP(TI_EQEP_QDECCTL_QSRC, dec_cfg->source);
+
+	/* set swap bit */
+	if (dec_cfg->swap_inputs) {
+		qdecctl |= TI_EQEP_QDECCTL_SWAP;
+	} else {
+		qdecctl &= ~TI_EQEP_QDECCTL_SWAP;
+	}
+
+	/* set xcr */
+	if (dec_cfg->rising_edge_only) {
+		/* rising edge only - 1x */
+		qdecctl |= TI_EQEP_QDECCTL_XCR;
+	} else {
+		/* both rising and falling - 2x */
+		qdecctl &= ~TI_EQEP_QDECCTL_XCR;
+	}
+
+	/* write back */
+	regs->QDECCTL = qdecctl;
+
+	/* save source */
+	data->source = dec_cfg->source;
+
+	/* reset counter */
+	ti_eqep_reset_counter(dev, regs->QPOSMAX);
+}
+
+int z_impl_ti_eqep_get_latched_capture_values(const struct device *dev, uint32_t *timer,
+					      uint32_t *period, bool scale)
+{
+	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	uint16_t qcapctl = regs->QCAPCTL;
+
+	if (timer == NULL || period == NULL) {
+		return -EINVAL;
+	}
+
+	if (!(qcapctl & TI_EQEP_QCAPCTL_CEN)) {
+		LOG_ERR("Capture unit is disabled");
+		return -ENOTSUP;
+	}
+
+	*timer = regs->QCTLAT;
+	*period = regs->QCPRDLAT;
+
+	if (scale) {
+		uint16_t ccps = 1 << FIELD_GET(TI_EQEP_QCAPCTL_CCPS, qcapctl);
+
+		*timer *= ccps;
+		*period *= ccps;
+	}
+
+	return 0;
+}
+
 #define TI_EQEP_DEFINE_CLK_SUBSYS(n)                                                               \
 	COND_CODE_1(CONFIG_CLOCK_CONTROL_TISCI, (                                                  \
 		static struct tisci_clock_config tisci_fclk_##n =                                  \
@@ -557,3 +670,55 @@ static DEVICE_API(counter, ti_eqep_api) = {
 			      POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY, &ti_eqep_api);
 
 DT_INST_FOREACH_STATUS_OKAY(TI_EQEP_INIT)
+
+#ifdef CONFIG_USERSPACE
+#include <zephyr/internal/syscall_handler.h>
+
+static void z_vrfy_ti_eqep_configure_capture(const struct device *dev,
+					     const struct ti_eqep_cap_cfg *cap_cfg)
+{
+	struct ti_eqep_cap_cfg cfg_copy;
+
+	K_OOPS(K_SYSCALL_SPECIFIC_DRIVER(dev, K_OBJ_DRIVER_COUNTER, &ti_eqep_api));
+	K_OOPS(k_usermode_from_copy(&cfg_copy, cap_cfg, sizeof(cfg_copy)));
+
+	z_impl_ti_eqep_configure_capture(dev, (const struct ti_eqep_cap_cfg *)&cfg_copy);
+}
+#include <zephyr/syscalls/ti_eqep_configure_capture_mrsh.c>
+
+static void z_vrfy_ti_eqep_configure_qep(const struct device *dev,
+					 const struct ti_eqep_qep_cfg *qep_cfg)
+{
+	struct ti_eqep_qep_cfg cfg_copy;
+
+	K_OOPS(K_SYSCALL_SPECIFIC_DRIVER(dev, K_OBJ_DRIVER_COUNTER, &ti_eqep_api));
+	K_OOPS(k_usermode_from_copy(&cfg_copy, qep_cfg, sizeof(cfg_copy)));
+
+	z_impl_ti_eqep_configure_qep(dev, (const struct ti_eqep_qep_cfg *)&cfg_copy);
+}
+#include <zephyr/syscalls/ti_eqep_configure_qep_mrsh.c>
+
+static void z_vrfy_ti_eqep_configure_decoder(const struct device *dev,
+					     const struct ti_eqep_dec_cfg *dec_cfg)
+{
+	struct ti_eqep_dec_cfg cfg_copy;
+
+	K_OOPS(K_SYSCALL_SPECIFIC_DRIVER(dev, K_OBJ_DRIVER_COUNTER, &ti_eqep_api));
+	K_OOPS(k_usermode_from_copy(&cfg_copy, dec_cfg, sizeof(cfg_copy)));
+
+	z_impl_ti_eqep_configure_decoder(dev, (const struct ti_eqep_dec_cfg *)&cfg_copy);
+}
+#include <zephyr/syscalls/ti_eqep_configure_decoder_mrsh.c>
+
+static int z_vrfy_ti_eqep_get_latched_capture_values(const struct device *dev, uint32_t *timer,
+						     uint32_t *period, bool scale)
+{
+	K_OOPS(K_SYSCALL_SPECIFIC_DRIVER(dev, K_OBJ_DRIVER_COUNTER, &ti_eqep_api));
+	K_OOPS(K_SYSCALL_MEMORY_WRITE(timer, sizeof(uint32_t)));
+	K_OOPS(K_SYSCALL_MEMORY_WRITE(period, sizeof(uint32_t)));
+
+	return z_impl_ti_eqep_get_latched_capture_values(dev, timer, period, scale);
+}
+#include <zephyr/syscalls/ti_eqep_get_latched_capture_values_mrsh.c>
+
+#endif /* CONFIG_USERSPACE */
