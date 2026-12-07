@@ -164,6 +164,11 @@ struct coap_client_tcp_request {
 	uint8_t num_options;                          /**< Number of extra options */
 	void *user_data;                              /**< User provided context */
 	/**
+	 * Starting byte offset for a Block2 response. Zero selects the beginning, unless
+	 * a Block2 option specifies another offset. Must be aligned to the block size.
+	 */
+	uint32_t block2_start_offset;
+	/**
 	 * Requested Block2 size in bytes: a power of two from 16 to 1024.
 	 * Zero uses the supplied Block2 option or the client's default.
 	 * A nonzero field must agree with any application-supplied Block2 option.

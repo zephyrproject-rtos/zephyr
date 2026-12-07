@@ -415,10 +415,20 @@ static int coap_client_init_request(struct coap_client *client, struct coap_clie
 
 	if (!block2) {
 		ret = coap_client_prepare_block2(&internal_req->request,
-						 &internal_req->recv_blk_ctx, req->block2_size,
+						 &internal_req->recv_blk_ctx, &internal_req->offset,
+						 req->block2_start_offset, req->block2_size,
 						 coap_client_default_block_size(), false,
 						 &internal_req->block2_req_szx);
 		if (ret < 0) {
+			goto out;
+		}
+
+		/* RFC 7959, section 2.7: a Block2 transfer that follows a Block1 request is
+		 * sequential, so it cannot start at an offset.
+		 */
+		if (internal_req->offset != 0U &&
+		    (req->payload != NULL || req->payload_cb != NULL)) {
+			ret = -EINVAL;
 			goto out;
 		}
 	}
@@ -1523,7 +1533,6 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 {
 	int ret = 0;
 	int block_option;
-	int block_num;
 	bool blockwise_transfer = false;
 	bool last_block = false;
 	struct coap_client_internal_request *internal_req;
@@ -1722,7 +1731,8 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 		int block2 = coap_get_option_int(response, COAP_OPTION_BLOCK2);
 		int64_t now = k_uptime_get();
 
-		if (seq >= 0 && (block2 < 0 || GET_BLOCK_NUM(block2) == 0)) {
+		if (seq >= 0 && (block2 < 0 || GET_BLOCK_NUM(block2) == 0 ||
+				 !internal_req->recv_blockwise)) {
 			if (internal_req->last_observe_seq >= 0 &&
 			    seq != internal_req->last_observe_seq &&
 			    !coap_age_is_newer(internal_req->last_observe_seq, seq) &&
@@ -1747,8 +1757,8 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 		 * multicast. Drop any response that carries Block1/Block2 options or is
 		 * truncated (which would otherwise trigger blockwise receive logic).
 		 */
-		if (coap_get_option_int(response, COAP_OPTION_BLOCK2) > 0 ||
-		    coap_get_option_int(response, COAP_OPTION_BLOCK1) > 0 ||
+		if (coap_get_option_int(response, COAP_OPTION_BLOCK2) >= 0 ||
+		    coap_get_option_int(response, COAP_OPTION_BLOCK1) >= 0 ||
 		    response_truncated) {
 			LOG_WRN("Dropping blockwise response in multicast mode (RFC 7959 "
 				"violation)");
@@ -1759,28 +1769,34 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 
 	/* Check if block2 exists */
 	block_option = coap_get_option_int(response, COAP_OPTION_BLOCK2);
-	if (block_option > 0 || response_truncated) {
+	if (block_option >= 0 || response_truncated) {
 		bool first_block = !internal_req->recv_blockwise;
 		size_t block_start;
 
+		if (first_block && response_truncated && block_option < 0 &&
+		    internal_req->offset != 0) {
+			ret = -EBADMSG;
+			goto fail;
+		}
+		if (was_observe && block_option >= 0 && GET_BLOCK_NUM(block_option) == 0 &&
+		    internal_req->recv_blockwise) {
+			coap_block_transfer_init(&internal_req->recv_blk_ctx,
+						 coap_client_block2_size(internal_req), 0);
+			internal_req->offset = 0;
+			first_block = true;
+		}
+		if (!first_block && block_option >= 0 && GET_BLOCK_NUM(block_option) == 0 &&
+		    internal_req->recv_blk_ctx.current == 0) {
+			internal_req->offset = 0;
+		}
 		blockwise_transfer = true;
 		internal_req->recv_blockwise = true;
 		last_block = response_truncated ? false : !GET_MORE(block_option);
-		block_num = (block_option > 0) ? GET_BLOCK_NUM(block_option) : 0;
-
-		if (block_num == 0) {
-			/* The first block uses the context set up for the request */
-			if (!first_block) {
-				coap_block_transfer_init(&internal_req->recv_blk_ctx,
-							 coap_client_block2_size(internal_req), 0);
-			}
-			internal_req->offset = 0;
-		}
 
 		/* RFC 7959, section 2.4: blocks reassembled into one representation
 		 * must all carry the same ETag.
 		 */
-		ret = coap_client_check_etag(response, block_num == 0, internal_req->recv_etag,
+		ret = coap_client_check_etag(response, first_block, internal_req->recv_etag,
 					     &internal_req->recv_etag_len);
 		if (ret < 0) {
 			LOG_ERR("ETag changed during block-wise transfer");
@@ -1788,25 +1804,26 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 		}
 
 		/* RFC 7959, section 2.2: SZX 7 is reserved outside reliable transports */
-		if (block_option > 0 && GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT) {
+		if (block_option >= 0 && GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT) {
 			LOG_ERR("Reserved block size in response");
 			ret = -EINVAL;
 			goto fail;
 		}
 
-		if (first_block && block_option > 0 && internal_req->block2_req_szx >= 0 &&
+		if (first_block && block_option >= 0 && internal_req->block2_req_szx >= 0 &&
 		    GET_BLOCK_SIZE(block_option) > internal_req->block2_req_szx) {
 			LOG_ERR("Block size larger than requested");
 			ret = -EBADMSG;
 			goto fail;
 		}
 
-		/* A truncated response did not fit the receive buffer, so continue with blocks
-		 * of the default size, which the buffer is sized for.
-		 */
-		if (response_truncated &&
-		    internal_req->recv_blk_ctx.block_size > coap_client_default_block_size()) {
-			internal_req->recv_blk_ctx.block_size = coap_client_default_block_size();
+		if (block_option >= 0 && internal_req->send_blk_ctx.total_size == 0 &&
+		    ((uint32_t)GET_BLOCK_NUM(block_option) > 0xfffffU ||
+		     (uint32_t)GET_BLOCK_NUM(block_option) *
+				     coap_block_size_to_bytes(GET_BLOCK_SIZE(block_option)) !=
+			     internal_req->offset)) {
+			ret = -EBADMSG;
+			goto fail;
 		}
 
 		ret = coap_update_from_block(response, &internal_req->recv_blk_ctx);
@@ -1815,6 +1832,14 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 			goto fail;
 		}
 		ret = 0;
+
+		/* A truncated response did not fit the receive buffer, so continue with blocks
+		 * of the default size, which the buffer is sized for.
+		 */
+		if (response_truncated &&
+		    internal_req->recv_blk_ctx.block_size > coap_client_default_block_size()) {
+			internal_req->recv_blk_ctx.block_size = coap_client_default_block_size();
+		}
 		block_start = internal_req->recv_blk_ctx.current;
 		coap_next_block(response, &internal_req->recv_blk_ctx);
 		if (response_truncated && block_option >= 0) {
@@ -1837,6 +1862,11 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 			goto fail;
 		}
 	} else {
+		if (!internal_req->recv_blockwise && internal_req->offset != 0 &&
+		    (response_code >> 5) == 2) {
+			ret = -EBADMSG;
+			goto fail;
+		}
 		internal_req->recv_blockwise = false;
 		internal_req->offset = 0;
 		last_block = true;
@@ -1969,6 +1999,12 @@ fail:
 		 * stays matchable in get_request_with_token(), so no token restore is
 		 * needed here.
 		 */
+		if (last_block || ret < 0) {
+			internal_req->recv_blockwise = false;
+			coap_block_transfer_init(&internal_req->recv_blk_ctx,
+						 coap_client_block2_size(internal_req), 0);
+			internal_req->offset = 0;
+		}
 		return ret;
 	}
 

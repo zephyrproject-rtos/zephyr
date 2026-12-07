@@ -77,7 +77,7 @@ static ssize_t tcp_fake_recv(int sock, void *buf, size_t max_len, int flags,
 	struct coap_packet response;
 	uint16_t block_len = coap_block_size_to_bytes(tcp_szx);
 	bool more = tcp_serve_cnt < (tcp_nblocks - 1);
-	uint8_t payload[128];
+	uint8_t payload[256];
 
 	if (!tcp_resp_pending) {
 		clear_socket_events(sock, ZSOCK_POLLIN);
@@ -182,6 +182,86 @@ static void tcp_test_after(void *data)
 
 ZTEST_SUITE(coap_client_tcp, NULL, tcp_suite_setup, tcp_test_setup, tcp_test_after, NULL);
 
+/* Block2 fields without any extra option */
+ZTEST(coap_client_tcp, test_block2_fields_without_options)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 3, 2, COAP_BLOCK_64);
+	req.block2_start_offset = 128;
+	req.block2_size = 64;
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_first_block2_count, 1);
+	zassert_equal(tcp_sent_block2[0], (2 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_sent_block2[1], (3 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_sent_block2[2], (4 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_callback_count, 3);
+	zassert_equal(tcp_offsets[0], 128);
+	zassert_equal(tcp_offsets[1], 192);
+	zassert_equal(tcp_offsets[2], 256);
+}
+
+/* The registration carries no Block2 option, so the second notification may use blocks larger
+ * than the context holds after the first one was received in blocks.
+ */
+ZTEST(coap_client_tcp, test_observe_blockwise_notifications)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 0, COAP_BLOCK_64);
+	req.options[0] = (struct coap_client_tcp_option){
+		.code = COAP_OPTION_OBSERVE,
+		.len = 0,
+	};
+	req.num_options = 1;
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+
+	/* Notification #1: two blocks of 64 bytes */
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_callback_count, 2);
+
+	/* Notification #2: one block of 256 bytes, pushed by the server */
+	tcp_serve_cnt = 0;
+	tcp_nblocks = 1;
+	tcp_start_num = 0;
+	tcp_szx = COAP_BLOCK_256;
+	tcp_got_last_block = false;
+	tcp_resp_pending = true;
+	set_socket_events(TCP_TEST_FD, ZSOCK_POLLIN);
+
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_equal(tcp_result, COAP_RESPONSE_CODE_CONTENT);
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_callback_count, 3);
+	zassert_equal(tcp_offsets[2], 0);
+}
+
+/* Resuming with blocks smaller than 1024 bytes numbers the requests by the block size */
+ZTEST(coap_client_tcp, test_block2_resume_256_byte_blocks)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 3, 2, COAP_BLOCK_256);
+	req.block2_start_offset = 512;
+	req.block2_size = 256;
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_sent_cnt, 3);
+	zassert_equal(tcp_sent_block2[0], (2 << 4) | COAP_BLOCK_256);
+	zassert_equal(tcp_sent_block2[1], (3 << 4) | COAP_BLOCK_256);
+	zassert_equal(tcp_sent_block2[2], (4 << 4) | COAP_BLOCK_256);
+	zassert_equal(tcp_offsets[0], 512);
+	zassert_equal(tcp_offsets[1], 768);
+	zassert_equal(tcp_offsets[2], 1024);
+}
+
 /* Only the size: block 0 at the requested size */
 ZTEST(coap_client_tcp, test_block2_size_without_options)
 {
@@ -199,6 +279,43 @@ ZTEST(coap_client_tcp, test_block2_size_without_options)
 	zassert_equal(tcp_offsets[1], 64);
 }
 
+/* A Block2 option passed as the only option selects the offset and the size */
+ZTEST(coap_client_tcp, test_block2_option_only)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 3, 2, COAP_BLOCK_64);
+	tcp_block2_option(&req, (2 << 4) | COAP_BLOCK_64);
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_first_block2_count, 1);
+	zassert_equal(tcp_sent_block2[0], (2 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_sent_block2[1], (3 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_offsets[0], 128);
+	zassert_equal(tcp_offsets[1], 192);
+	zassert_equal(tcp_offsets[2], 256);
+}
+
+/* A Block2 option together with agreeing fields is sent once */
+ZTEST(coap_client_tcp, test_block2_option_and_fields)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 2, COAP_BLOCK_64);
+	tcp_block2_option(&req, (2 << 4) | COAP_BLOCK_64);
+	req.block2_start_offset = 128;
+	req.block2_size = 64;
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_first_block2_count, 1);
+	zassert_equal(tcp_sent_block2[0], (2 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_offsets[0], 128);
+}
+
 /* A size that differs from the one of the Block2 option */
 ZTEST(coap_client_tcp, test_block2_size_conflicts_with_option)
 {
@@ -211,10 +328,74 @@ ZTEST(coap_client_tcp, test_block2_size_conflicts_with_option)
 	zassert_equal(tcp_sent_cnt, 0);
 }
 
+/* A start offset together with a request payload */
+ZTEST(coap_client_tcp, test_block2_offset_rejects_payload)
+{
+	static const uint8_t payload[] = {0x01};
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 2, COAP_BLOCK_64);
+	req.block2_start_offset = 128;
+	req.block2_size = 64;
+	req.payload = payload;
+	req.len = sizeof(payload);
+	zassert_equal(coap_client_tcp_req(&tcp_client, &req), -EINVAL);
+	zassert_equal(tcp_sent_cnt, 0);
+}
+
+/* A start offset given by a Block2 option together with a request payload */
+ZTEST(coap_client_tcp, test_block2_option_offset_rejects_payload)
+{
+	static const uint8_t payload[] = {0x01};
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 2, COAP_BLOCK_64);
+	tcp_block2_option(&req, (2 << 4) | COAP_BLOCK_64);
+	req.payload = payload;
+	req.len = sizeof(payload);
+	zassert_equal(coap_client_tcp_req(&tcp_client, &req), -EINVAL);
+	zassert_equal(tcp_sent_cnt, 0);
+}
+
+/* An offset that differs from the one of the Block2 option */
+ZTEST(coap_client_tcp, test_block2_offset_conflicts_with_option)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 2, COAP_BLOCK_64);
+	tcp_block2_option(&req, (2 << 4) | COAP_BLOCK_64);
+	req.block2_start_offset = 64;
+	zassert_equal(coap_client_tcp_req(&tcp_client, &req), -EINVAL);
+	zassert_equal(tcp_sent_cnt, 0);
+}
+
+/* A size that does not fit the receive buffer is rejected before anything is sent */
+ZTEST(coap_client_tcp, test_block2_size_exceeds_message_size)
+{
+	struct coap_client_tcp_request req;
+
+	if (CONFIG_COAP_CLIENT_MESSAGE_SIZE >= 1024) {
+		ztest_test_skip();
+	}
+
+	tcp_setup_get_request(&req, 1, 0, COAP_BLOCK_1024);
+	req.block2_size = 1024;
+	zassert_equal(coap_client_tcp_req(&tcp_client, &req), -EINVAL);
+
+	tcp_setup_get_request(&req, 1, 0, COAP_BLOCK_BERT);
+	tcp_block2_option(&req, COAP_BLOCK_BERT);
+	zassert_equal(coap_client_tcp_req(&tcp_client, &req), -EINVAL);
+	zassert_equal(tcp_sent_cnt, 0);
+}
+
 /* A BERT Block2 option passed as the only option lets the server answer with BERT */
 ZTEST(coap_client_tcp, test_block2_bert_option_only)
 {
 	struct coap_client_tcp_request req;
+
+	if (CONFIG_COAP_CLIENT_MESSAGE_SIZE < 1024) {
+		ztest_test_skip();
+	}
 
 	tcp_setup_get_request(&req, 1, 0, COAP_BLOCK_BERT);
 	tcp_block2_option(&req, COAP_BLOCK_BERT);
