@@ -111,14 +111,11 @@ static const struct json_obj_descr mcp_tools_call_req_descr[] = {
  ******************************************************************************/
 struct mcp_json_cancelled_notif_in {
 	struct {
-		struct json_obj_token request_id;
 		const char *reason;
 	} params;
 };
 
 static const struct json_obj_descr mcp_cancelled_in_params_descr[] = {
-	JSON_OBJ_DESCR_PRIM_NAMED(__typeof__(((struct mcp_json_cancelled_notif_in *)0)->params),
-				  "requestId", request_id, JSON_TOK_OPAQUE),
 	JSON_OBJ_DESCR_PRIM(__typeof__(((struct mcp_json_cancelled_notif_in *)0)->params), reason,
 			    JSON_TOK_STRING),
 };
@@ -537,10 +534,66 @@ static int parse_tools_call_request(char *buf, size_t len, struct mcp_message *m
 	return 0;
 }
 
+/* Copy the raw JSON token of params.requestId, which the protocol allows to
+ * be either a string or a number, in the form the request envelope stores
+ * its id in: a string keeps its quotes, a number is copied as is.
+ */
+static bool extract_request_id(char *buf, size_t len, struct mcp_request_id *id)
+{
+	struct json_obj obj;
+	struct json_obj_key_value kv;
+	const char *params = NULL;
+	size_t params_len = 0;
+	size_t id_len;
+
+	if (json_obj_separate_parse_init(&obj, buf, len) < 0) {
+		return false;
+	}
+
+	while ((json_obj_next_key_value(&obj, &kv) == 0) && (kv.key != NULL)) {
+		if (kv.key_len == strlen("params") &&
+		    memcmp(kv.key, "params", kv.key_len) == 0) {
+			params = kv.value.start;
+			params_len = (size_t)(kv.value.end - kv.value.start);
+			break;
+		}
+	}
+
+	if ((params == NULL) || (*params != '{')) {
+		return false;
+	}
+
+	if (json_obj_separate_parse_init(&obj, params, params_len) < 0) {
+		return false;
+	}
+
+	while ((json_obj_next_key_value(&obj, &kv) == 0) && (kv.key != NULL)) {
+		if (kv.key_len != strlen("requestId") ||
+		    memcmp(kv.key, "requestId", kv.key_len) != 0) {
+			continue;
+		}
+
+		id_len = (size_t)(kv.value.end - kv.value.start);
+		if ((id_len == 0) || (id_len >= sizeof(id->string))) {
+			return false;
+		}
+
+		memcpy(id->string, kv.value.start, id_len);
+		id->string[id_len] = '\0';
+		return true;
+	}
+
+	return false;
+}
+
 static int parse_notif_cancelled(char *buf, size_t len, struct mcp_message *msg)
 {
 	struct mcp_json_cancelled_notif_in tmp = {0};
 	struct mcp_params_notif_cancelled *p;
+
+	if (!extract_request_id(buf, len, &msg->notif.cancelled.request_id)) {
+		return -EINVAL;
+	}
 
 	int ret = json_obj_parse(buf, len, mcp_cancelled_notif_in_descr,
 				 ARRAY_SIZE(mcp_cancelled_notif_in_descr), &tmp);
@@ -551,11 +604,8 @@ static int parse_notif_cancelled(char *buf, size_t len, struct mcp_message *msg)
 
 	p = &msg->notif.cancelled;
 
-	memset(p, 0, sizeof(*p));
-
-	/* Extract requestId as string (with quotes preserved if string) */
-	extract_token_string(p->request_id.string, sizeof(p->request_id.string),
-			     &tmp.params.request_id);
+	memset(p->reason, 0, sizeof(p->reason));
+	p->has_reason = false;
 
 	if (tmp.params.reason) {
 		mcp_safe_strcpy(p->reason, sizeof(p->reason), tmp.params.reason);
