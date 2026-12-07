@@ -54,7 +54,11 @@ Shared pages
    :kconfig:option:`CONFIG_ZVFS_MMAP_PLACED` the kernel can also place a private
    mapping for a process at an address inside a range it has reserved and write
    it before the process runs, which is how a loader puts a file's segments where
-   their relocations expect them.
+   their relocations expect them. With :kconfig:option:`CONFIG_ZVFS_MMAP_FIXED` a
+   process does the same for itself: ``ZVFS_MAP_FIXED`` places a private mapping
+   at the address asked for inside a reservation of its own, an anonymous private
+   mapping with no access, replacing that part of it; the reservation's range is
+   released when the last mapping placed in it is unmapped.
 
 Running executables
    With :kconfig:option:`CONFIG_ZVFS_TEXT_BUSY` a regular file is held from its
