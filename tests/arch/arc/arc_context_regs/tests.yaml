@@ -1,0 +1,38 @@
+common:
+  arch_allow: arc
+  tags:
+    - arch
+    - context
+tests:
+  arch.arc.context_regs: {}
+  arch.arc.context_regs.userspace:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    extra_configs:
+      - CONFIG_TEST_USERSPACE=y
+  arch.arc.context_regs.timer_rirq:
+    filter: CONFIG_ARC_FIRQ
+    extra_configs:
+      - CONFIG_ARCV2_TIMER_IRQ_PRIORITY=1
+  arch.arc.context_regs.no_tracing:
+    extra_args:
+      - FILE_SUFFIX=no_tracing
+  arch.arc.context_regs.code_density:
+    filter: CONFIG_ISA_ARCV2
+    extra_configs:
+      - CONFIG_CODE_DENSITY=y
+  arch.arc.context_regs.no_tls:
+    filter: CONFIG_ISA_ARCV3
+    toolchain_exclude: arcmwdt
+    extra_configs:
+      - CONFIG_MINIMAL_LIBC=y
+      - CONFIG_THREAD_LOCAL_STORAGE=n
+  arch.arc.context_regs.fpu_sharing:
+    filter: CONFIG_ISA_ARCV2 and CONFIG_CPU_HAS_FPU
+    extra_configs:
+      - CONFIG_FPU=y
+      - CONFIG_FPU_SHARING=y
+  arch.arc.context_regs.dsp_sharing:
+    filter: CONFIG_CPU_HAS_DSP
+    extra_configs:
+      - CONFIG_ARC_DSP=y
+      - CONFIG_DSP_SHARING=y
