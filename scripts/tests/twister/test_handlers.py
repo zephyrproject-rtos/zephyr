@@ -529,6 +529,21 @@ def test_binaryhandler_create_env(
             assert 'detect_leaks=0' in res['ASAN_OPTIONS']
 
 
+def test_binaryhandler_create_env_llvm_cov(mocked_instance):
+    handler = BinaryHandler(mocked_instance, 'build', mock.Mock(
+        enable_asan=False,
+        enable_ubsan=False,
+        enable_coverage=True,
+        coverage_tool='llvm-cov'
+    ))
+    handler.build_dir = 'build_dir'
+
+    with mock.patch('os.environ', {'LLVM_PROFILE_FILE': 'elsewhere.profraw'}):
+        res = handler._create_env()
+
+    assert res['LLVM_PROFILE_FILE'] == os.path.join('build_dir', 'coverage.profraw')
+
+
 TESTDATA_6 = [
     (TwisterStatus.NONE, False, False, 2, True, TwisterStatus.FAIL, 'Valgrind error', False),
     (TwisterStatus.NONE, False, False, 1, False, TwisterStatus.FAIL, 'Exited with 1', False),

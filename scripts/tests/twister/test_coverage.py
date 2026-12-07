@@ -7,10 +7,17 @@ Tests for the per-test coverage helpers in twisterlib.coverage
 """
 
 import json
+import logging
 import os
+from types import SimpleNamespace
+from unittest import mock
 
 from twisterlib.coverage import (
+    LLVM_PROFDATA_FILE,
+    LLVM_PROFRAW_FILE,
+    LlvmCov,
     build_test_matrix,
+    choose_llvm_tools,
     discover_per_test_semihost,
     gcov_json_to_tracefile,
     materialize_canonical_gcda,
@@ -248,3 +255,127 @@ def test_gcov_json_to_tracefile():
     # bar.c: 1 line found, none hit
     bar = tf.split("SF:/w/bar.c", 1)[1]
     assert "LF:1" in bar and "LH:0" in bar
+
+
+def test_llvm_cov_capture_data(tmp_path):
+    tool = LlvmCov()
+
+    (tmp_path / LLVM_PROFRAW_FILE).touch()
+    with mock.patch("subprocess.call", return_value=0) as call:
+        assert tool.capture_data(str(tmp_path))
+
+    assert call.call_args.args[0] == [
+        "llvm-profdata",
+        "merge",
+        "-sparse",
+        str(tmp_path / LLVM_PROFRAW_FILE),
+        "-o",
+        str(tmp_path / LLVM_PROFDATA_FILE),
+    ]
+
+
+def test_llvm_cov_generate(tmp_path):
+    def fake_call(cmd, stdout=None, **kwargs):
+        if "-summary-only" in cmd:
+            totals = {"lines": {"count": 4, "covered": 1, "percent": 25}}
+            stdout.write(json.dumps({"data": [{"totals": totals}]}))
+        return 0
+
+    tool = LlvmCov()
+    tool.base_dir = "/zephyr"
+    tool.coverage_capture = False
+    tool.add_ignore_directory("tests")
+    for name in ["a", "b", "not_run"]:
+        build_dir = tmp_path / name
+        (build_dir / "zephyr").mkdir(parents=True)
+        (build_dir / "zephyr" / "zephyr.exe").touch()
+        if name != "not_run":
+            (build_dir / LLVM_PROFDATA_FILE).touch()
+        tool.instances[name] = SimpleNamespace(
+            build_dir=str(build_dir), handler=None, sysbuild=False
+        )
+
+    with (
+        mock.patch("subprocess.call", side_effect=fake_call) as call,
+        open(tmp_path / "coverage.log", "w") as coveragelog,
+    ):
+        ret, reports = tool._generate(str(tmp_path), coveragelog)
+
+    assert ret == 0
+    assert reports["summary"] == str(tmp_path / "coverage_summary.json")
+    # The profiles are merged, then one llvm-cov command runs for each of the
+    # default HTML report and the summary.
+    commands = [c.args[0] for c in call.call_args_list]
+    assert [cmd[:2] for cmd in commands] == [
+        ["llvm-profdata", "merge"],
+        ["llvm-cov", "show"],
+        ["llvm-cov", "export"],
+    ]
+    profiles = (tmp_path / "coverage" / "profiles.txt").read_text().split()
+    assert profiles == [str(tmp_path / n / LLVM_PROFDATA_FILE) for n in ["a", "b"]]
+    # Only the binaries of the tests with a profile are passed to llvm-cov.
+    assert (tmp_path / "coverage" / "llvm-cov.rsp").read_text().split() == [
+        f"-instr-profile={tmp_path / LLVM_PROFDATA_FILE}",
+        "-ignore-filename-regex=/tests/",
+        str(tmp_path / "a" / "zephyr" / "zephyr.exe"),
+        "-object",
+        str(tmp_path / "b" / "zephyr" / "zephyr.exe"),
+        "/zephyr",
+    ]
+
+
+def test_llvm_cov_generate_not_run(tmp_path, caplog):
+    tool = LlvmCov()
+    tool.coverage_capture = True
+    tool.coverage_report = True
+    tool.coverage_per_instance = True
+    tool.instances["a"] = SimpleNamespace(build_dir=str(tmp_path), handler=None, sysbuild=False)
+
+    # A test which did not run leaves no profile: not an error, and no report.
+    with mock.patch("subprocess.call") as call, caplog.at_level(logging.DEBUG, logger="twister"):
+        assert tool.generate(str(tmp_path)) == (True, {})
+
+    call.assert_not_called()
+    assert "report generated" not in caplog.text
+
+
+def test_choose_llvm_tools(tmp_path, monkeypatch):
+    instances = {}
+    for name in ["gcc", "clang"]:
+        bin_dir = tmp_path / name / "bin"
+        bin_dir.mkdir(parents=True)
+        for tool in ["cc", "llvm-cov", "llvm-profdata"]:
+            (bin_dir / tool).touch(mode=0o755)
+        build_dir = tmp_path / name / "build"
+        build_dir.mkdir()
+        (build_dir / "CMakeCache.txt").write_text(f"CMAKE_C_COMPILER:FILEPATH={bin_dir / 'cc'}\n")
+        instances[name] = SimpleNamespace(build_dir=str(build_dir))
+    monkeypatch.delenv("LLVM_TOOLCHAIN_PATH", raising=False)
+
+    # Without a profile the first build names the tools.
+    gcc_bin = tmp_path / "gcc" / "bin"
+    assert choose_llvm_tools(instances) == (
+        str(gcc_bin / "llvm-cov"),
+        str(gcc_bin / "llvm-profdata"),
+    )
+
+    # The build which wrote a profile is the one Clang compiled.
+    (tmp_path / "clang" / "build" / LLVM_PROFRAW_FILE).touch()
+    clang_bin = tmp_path / "clang" / "bin"
+    assert choose_llvm_tools(instances) == (
+        str(clang_bin / "llvm-cov"),
+        str(clang_bin / "llvm-profdata"),
+    )
+
+
+def test_llvm_cov_generate_no_profiles(tmp_path):
+    tool = LlvmCov()
+    tool.coverage_capture = False
+    tool.instances["a"] = SimpleNamespace(build_dir=str(tmp_path), handler=None, sysbuild=False)
+
+    with mock.patch("subprocess.call") as call, open(tmp_path / "coverage.log", "w") as coveragelog:
+        ret, reports = tool._generate(str(tmp_path), coveragelog)
+
+    assert ret != 0
+    assert reports == {}
+    call.assert_not_called()
