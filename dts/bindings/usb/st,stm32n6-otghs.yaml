@@ -1,4 +1,4 @@
-# Copyright (c) 2025, STMicroelectronics
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026, STMicroelectronics
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
@@ -9,4 +9,8 @@ description: |
 
 compatible: "st,stm32n6-otghs"
 
-include: st,stm32-otghs-common.yaml
+include:
+  - name: "st,stm32-otg-common.yaml"
+    property-blocklist:
+      - pinctrl-0
+      - pinctrl-names
