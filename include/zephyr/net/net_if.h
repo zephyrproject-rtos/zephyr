@@ -356,6 +356,14 @@ enum net_if_flag {
 	NET_IF_NO_TX_LOCK,
 
 /** @cond INTERNAL_HIDDEN */
+	/** Set by the thread that delivers operational state notifications. */
+	NET_IF_OPER_NOTIFYING,
+
+	/** Set when the state changes while a notification is delivered, so a
+	 *  down and up cycle in that time is replayed.
+	 */
+	NET_IF_OPER_CHANGED,
+
 	/* Total number of flags - must be at the end of the enum */
 	NET_IF_NUM_FLAGS
 /** @endcond */

@@ -7053,6 +7053,15 @@ static void notify_iface_down(struct net_if *iface)
 	net_if_lock(iface);
 }
 
+static void notify_oper_state(struct net_if *iface, const bool up)
+{
+	if (up) {
+		notify_iface_up(iface);
+	} else {
+		notify_iface_down(iface);
+	}
+}
+
 const char *net_if_oper_state2str(enum net_if_oper_state state)
 {
 	switch (state) {
@@ -7081,6 +7090,7 @@ static void update_operational_state(struct net_if *iface)
 {
 	enum net_if_oper_state prev_state = iface->if_dev->oper_state;
 	enum net_if_oper_state new_state = NET_IF_OPER_UNKNOWN;
+	bool notified_up, is_up, changed;
 
 	if (!net_if_is_admin_up(iface)) {
 		new_state = NET_IF_OPER_DOWN;
@@ -7120,15 +7130,45 @@ exit:
 		net_if_is_carrier_ok(iface) ? "ON" : "OFF",
 		net_if_is_dormant(iface) ? "ON" : "OFF");
 
-	if (net_if_oper_state(iface) == NET_IF_OPER_UP) {
-		if (prev_state != NET_IF_OPER_UP) {
-			notify_iface_up(iface);
+	/* The notify functions release the lock while they run. Another thread may
+	 * be inside one of them right now. It reads the operational state again
+	 * before it finishes, so it also delivers this change. Do not start a second
+	 * notification here, because the two would run at the same time.
+	 */
+	if (net_if_flag_test_and_set(iface, NET_IF_OPER_NOTIFYING)) {
+		/* Tell the running thread about the change, even if the state is
+		 * back to what it has delivered by the time it looks again.
+		 */
+		if ((prev_state == NET_IF_OPER_UP) != (new_state == NET_IF_OPER_UP)) {
+			net_if_flag_set(iface, NET_IF_OPER_CHANGED);
 		}
-	} else {
-		if (prev_state == NET_IF_OPER_UP) {
-			notify_iface_down(iface);
-		}
+
+		return;
 	}
+
+	notified_up = (prev_state == NET_IF_OPER_UP);
+
+	while (true) {
+		changed = net_if_flag_test_and_clear(iface, NET_IF_OPER_CHANGED);
+		is_up = (net_if_oper_state(iface) == NET_IF_OPER_UP);
+
+		if (is_up == notified_up) {
+			if (!changed || !is_up) {
+				break;
+			}
+
+			/* The interface went down and came back while the last
+			 * notification was running. The services are still running
+			 * with the old state, so stop them and start them again.
+			 */
+			notify_oper_state(iface, !is_up);
+		}
+
+		notify_oper_state(iface, is_up);
+		notified_up = is_up;
+	}
+
+	net_if_flag_clear(iface, NET_IF_OPER_NOTIFYING);
 }
 
 static void init_igmp(struct net_if *iface)
