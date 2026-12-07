@@ -47,6 +47,8 @@ The following net-shell commands are implemented:
    "net gptp", "Print information about gPTP support. Only available if
    :kconfig:option:`CONFIG_NET_GPTP` is set."
    "net http", "Show HTTP server information, or send HTTP GET/POST/PUT/DELETE requests.
+   The ``-w`` option prints the HTTP status, received size, elapsed time and throughput
+   after the request, and ``-o`` suppresses the response output.
    Only available if :kconfig:option:`CONFIG_HTTP_SERVER` or
    :kconfig:option:`CONFIG_HTTP_CLIENT` is set."
    "net iface", "Print information about network interfaces."
