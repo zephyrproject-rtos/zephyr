@@ -127,6 +127,8 @@ static const char *phy2str(uint8_t phy)
 		return "LE 2M";
 	case BT_GAP_LE_PHY_CODED:
 		return "LE Coded";
+	case BT_GAP_LE_PHY_HDT:
+		return "LE HDT";
 	default:
 		return "Unknown";
 	}

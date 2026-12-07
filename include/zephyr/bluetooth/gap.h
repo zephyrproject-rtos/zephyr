@@ -104,6 +104,11 @@ enum bt_gap_le_phy {
 	 * when Kconfig BT_EXT_ADV_CODING_SELECTION is enabled.
 	 */
 	BT_GAP_LE_PHY_CODED_S2                = BIT(4),
+	/** LE High Data Throughput (HDT) PHY.
+	 *
+	 * Only used for reporting the PHY in use; rejected as a PHY preference.
+	 */
+	BT_GAP_LE_PHY_HDT                     = BIT(5),
 };
 
 /** Advertising PDU types */

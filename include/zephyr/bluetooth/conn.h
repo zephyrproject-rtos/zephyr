@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 1.1.1
+ * @version 1.2.0
  * @ingroup bluetooth
  * @{
  */
@@ -1756,12 +1756,18 @@ int bt_conn_le_data_len_update(struct bt_conn *conn,
  *
  *  Update the preferred transmit and receive PHYs of the connection.
  *  Use @ref BT_GAP_LE_PHY_NONE to indicate no preference.
+ *  With a Bluetooth 7.0 or later Controller, if neither direction has a preference, both are sent
+ *  an explicit set of the supported GFSK PHYs (@ref BT_GAP_LE_PHY_1M, and @ref BT_GAP_LE_PHY_2M
+ *  and @ref BT_GAP_LE_PHY_CODED when supported), never the LE HDT PHY.
  *
  *  @param conn  @ref BT_CONN_TYPE_LE connection object.
  *  @param param Updated connection parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
- *  @return -EINVAL @p conn is not a valid @ref BT_CONN_TYPE_LE connection.
+ *  @retval -EINVAL
+ *          - @p conn is not a valid @ref BT_CONN_TYPE_LE connection.
+ *          - A preference other than @ref BT_GAP_LE_PHY_NONE includes a bit other than
+ *            @ref BT_GAP_LE_PHY_1M, @ref BT_GAP_LE_PHY_2M and @ref BT_GAP_LE_PHY_CODED.
  */
 int bt_conn_le_phy_update(struct bt_conn *conn,
 			  const struct bt_conn_le_phy_param *param);
@@ -1771,12 +1777,17 @@ int bt_conn_le_phy_update(struct bt_conn *conn,
  *
  *  Update the preferred transmit and receive PHYs of LE transport.
  *  Use @ref BT_GAP_LE_PHY_NONE to indicate no preference.
+ *  With a Bluetooth 7.0 or later Controller, if neither direction has a preference, both are sent
+ *  an explicit set of the supported GFSK PHYs (@ref BT_GAP_LE_PHY_1M, and @ref BT_GAP_LE_PHY_2M
+ *  and @ref BT_GAP_LE_PHY_CODED when supported), never the LE HDT PHY.
  *  For possible PHY values see @ref bt_gap_le_phy.
  *
  *  @param pref_tx_phy  Preferred transmitter phy parameters.
  *  @param pref_rx_phy  Preferred receiver phy parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
+ *  @retval -EINVAL A preference other than @ref BT_GAP_LE_PHY_NONE includes a bit other than
+ *                  @ref BT_GAP_LE_PHY_1M, @ref BT_GAP_LE_PHY_2M and @ref BT_GAP_LE_PHY_CODED.
  */
 int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
 

@@ -4558,6 +4558,17 @@ int bt_conn_le_phy_update(struct bt_conn *conn,
 		return -EINVAL;
 	}
 
+	/* The Host can only request the GFSK PHYs (LE 1M, LE 2M and LE Coded) for now. The LE
+	 * Coded coding scheme is selected through param->options, so BT_GAP_LE_PHY_CODED_S2,
+	 * BT_GAP_LE_PHY_CODED_S8 and BT_GAP_LE_PHY_HDT are rejected rather than sent on.
+	 */
+	if (((param->pref_tx_phy | param->pref_rx_phy) &
+	     ~(BT_GAP_LE_PHY_1M | BT_GAP_LE_PHY_2M | BT_GAP_LE_PHY_CODED)) != 0U) {
+		LOG_DBG("Unsupported PHY preference (TX 0x%02x, RX 0x%02x)", param->pref_tx_phy,
+			param->pref_rx_phy);
+		return -EINVAL;
+	}
+
 	if ((param->options & BT_CONN_LE_PHY_OPT_CODED_S2) &&
 	    (param->options & BT_CONN_LE_PHY_OPT_CODED_S8)) {
 		phy_opts = BT_HCI_LE_PHY_CODED_ANY;
@@ -4585,6 +4596,16 @@ int bt_conn_le_phy_update(struct bt_conn *conn,
 int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy)
 {
 	uint8_t all_phys = 0U;
+
+	/* The Host can only request the GFSK PHYs (LE 1M, LE 2M and LE Coded) for now, so
+	 * BT_GAP_LE_PHY_CODED_S2, BT_GAP_LE_PHY_CODED_S8 and BT_GAP_LE_PHY_HDT are rejected.
+	 */
+	if (((pref_tx_phy | pref_rx_phy) &
+	     ~(BT_GAP_LE_PHY_1M | BT_GAP_LE_PHY_2M | BT_GAP_LE_PHY_CODED)) != 0U) {
+		LOG_DBG("Unsupported PHY preference (TX 0x%02x, RX 0x%02x)", pref_tx_phy,
+			pref_rx_phy);
+		return -EINVAL;
+	}
 
 	if (pref_tx_phy == BT_GAP_LE_PHY_NONE) {
 		all_phys |= BT_HCI_LE_PHY_TX_ANY;
