@@ -83,9 +83,9 @@ struct tbs_inst {
 	uint8_t ccid;
 	uint16_t optional_opcodes;
 	uint16_t status_flags;
-	struct bt_tbs_in_uri incoming_uri;
+	struct bt_tbs_incoming_call_target_bearer_uri incoming_call_target_bearer_uri;
 	struct bt_tbs_friendly_name friendly_name;
-	struct bt_tbs_in_uri in_call;
+	struct bt_tbs_incoming_call incoming_call;
 	char uri_scheme_list[CONFIG_BT_TBS_MAX_SCHEME_LIST_LENGTH];
 	struct bt_tbs_terminate_reason terminate_reason;
 	struct bt_tbs_call calls[CONFIG_BT_TBS_MAX_CALLS];
@@ -1147,11 +1147,13 @@ static void notify_handler_cb(struct bt_conn *conn, void *data)
 
 	if (flags->incoming_call_target_bearer_uri_changed) {
 		LOG_DBG("Notifying Incoming Call Target Bearer URI: call index 0x%02x, URI %s",
-			inst->incoming_uri.call_index, inst->incoming_uri.uri);
+			inst->incoming_call_target_bearer_uri.call_index,
+			inst->incoming_call_target_bearer_uri.uri);
 
-		err = notify(conn, BT_UUID_TBS_INCOMING_URI, inst->attrs, &inst->incoming_uri,
-			     sizeof(inst->incoming_uri.call_index) +
-				     strlen(inst->incoming_uri.uri));
+		err = notify(conn, BT_UUID_TBS_INCOMING_URI, inst->attrs,
+			     &inst->incoming_call_target_bearer_uri,
+			     sizeof(inst->incoming_call_target_bearer_uri.call_index) +
+				     strlen(inst->incoming_call_target_bearer_uri.uri));
 		if (err == 0) {
 			flags->incoming_call_target_bearer_uri_changed = false;
 		} else {
@@ -1191,10 +1193,11 @@ static void notify_handler_cb(struct bt_conn *conn, void *data)
 
 	if (flags->incoming_call_changed) {
 		LOG_DBG("Notifying Incoming Call: call index 0x%02x, URI %s",
-			inst->in_call.call_index, inst->in_call.uri);
+			inst->incoming_call.call_index, inst->incoming_call.uri);
 
-		err = notify(conn, BT_UUID_TBS_INCOMING_CALL, inst->attrs, &inst->in_call,
-			     sizeof(inst->in_call.call_index) + strlen(inst->in_call.uri));
+		err = notify(conn, BT_UUID_TBS_INCOMING_CALL, inst->attrs, &inst->incoming_call,
+			     sizeof(inst->incoming_call.call_index) +
+				     strlen(inst->incoming_call.uri));
 		if (err == 0) {
 			flags->incoming_call_changed = false;
 		} else {
@@ -1563,8 +1566,9 @@ static void status_flags_cfg_changed(const struct bt_gatt_attr *attr, uint16_t v
 	}
 }
 
-static ssize_t read_incoming_uri(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
-				 uint16_t len, uint16_t offset)
+static ssize_t read_incoming_call_target_bearer_uri(struct bt_conn *conn,
+						    const struct bt_gatt_attr *attr, void *buf,
+						    uint16_t len, uint16_t offset)
 {
 	struct tbs_inst *inst = BT_AUDIO_CHRC_USER_DATA(attr);
 	struct tbs_flags *flags = &inst->flags[bt_conn_index(conn)];
@@ -1581,24 +1585,26 @@ static ssize_t read_incoming_uri(struct bt_conn *conn, const struct bt_gatt_attr
 		LOG_DBG("Value dirty for %p", (void *)conn);
 		ret = BT_GATT_ERR(BT_TBS_ERR_VAL_CHANGED);
 	} else {
-		const struct bt_tbs_in_uri *inc_call_target;
+		const struct bt_tbs_incoming_call_target_bearer_uri
+			*incoming_call_target_bearer_uri;
 
 		flags->incoming_call_target_bearer_uri_dirty = false;
 
-		inc_call_target = &inst->incoming_uri;
+		incoming_call_target_bearer_uri = &inst->incoming_call_target_bearer_uri;
 
 		LOG_DBG("Index %u: call index 0x%02x, URI %s", inst_index(inst),
-			inc_call_target->call_index, inc_call_target->uri);
+			incoming_call_target_bearer_uri->call_index,
+			incoming_call_target_bearer_uri->uri);
 
-		if (!inc_call_target->call_index) {
+		if (!incoming_call_target_bearer_uri->call_index) {
 			LOG_DBG("URI not set");
 
 			ret = 0U;
 		} else {
-			const size_t val_len =
-				sizeof(inc_call_target->call_index) + strlen(inc_call_target->uri);
-			ret = bt_gatt_attr_read(conn, attr, buf, len, offset, inc_call_target,
-						val_len);
+			const size_t val_len = sizeof(incoming_call_target_bearer_uri->call_index) +
+					       strlen(incoming_call_target_bearer_uri->uri);
+			ret = bt_gatt_attr_read(conn, attr, buf, len, offset,
+						incoming_call_target_bearer_uri, val_len);
 		}
 	}
 
@@ -2361,22 +2367,23 @@ static ssize_t read_incoming_call(struct bt_conn *conn, const struct bt_gatt_att
 		LOG_DBG("Value dirty for %p", (void *)conn);
 		ret = BT_GATT_ERR(BT_TBS_ERR_VAL_CHANGED);
 	} else {
-		const struct bt_tbs_in_uri *remote_uri = &inst->in_call;
+		const struct bt_tbs_incoming_call *incoming_call = &inst->incoming_call;
 
 		flags->incoming_call_dirty = false;
 
 		LOG_DBG("Index: 0x%02x call index 0x%02x, URI %s", inst_index(inst),
-			remote_uri->call_index, remote_uri->uri);
+			incoming_call->call_index, incoming_call->uri);
 
-		if (remote_uri->call_index == BT_TBS_FREE_CALL_INDEX) {
+		if (incoming_call->call_index == BT_TBS_FREE_CALL_INDEX) {
 			LOG_DBG("URI not set");
 
 			ret = 0;
 		} else {
 			const size_t val_len =
-				sizeof(remote_uri->call_index) + strlen(remote_uri->uri);
+				sizeof(incoming_call->call_index) + strlen(incoming_call->uri);
 
-			ret = bt_gatt_attr_read(conn, attr, buf, len, offset, remote_uri, val_len);
+			ret = bt_gatt_attr_read(conn, attr, buf, len, offset, incoming_call,
+						val_len);
 		}
 	}
 
@@ -2446,7 +2453,7 @@ static void in_call_cfg_changed(const struct bt_gatt_attr *attr, uint16_t value)
 #define BT_TBS_CHR_INCOMING_URI(inst)                                                              \
 	BT_AUDIO_CHRC(BT_UUID_TBS_INCOMING_URI, /* Optional */                                     \
 		      BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY, BT_GATT_PERM_READ_ENCRYPT,          \
-		      read_incoming_uri, NULL, inst),                                              \
+		      read_incoming_call_target_bearer_uri, NULL, inst),                           \
 		BT_AUDIO_CCC(incoming_uri_cfg_changed)
 
 #define BT_TBS_CHR_CALL_STATE(inst)                                                                \
@@ -3135,13 +3142,14 @@ static void tbs_inst_remote_incoming(struct tbs_inst *inst, const char *to, cons
 	__ASSERT_NO_MSG(to != NULL);
 	__ASSERT_NO_MSG(from != NULL);
 
-	inst->in_call.call_index = call->index;
-	(void)utf8_lcpy(inst->in_call.uri, from, sizeof(inst->in_call.uri));
+	inst->incoming_call_target_bearer_uri.call_index = call->index;
+	(void)utf8_lcpy(inst->incoming_call_target_bearer_uri.uri, to,
+			sizeof(inst->incoming_call_target_bearer_uri.uri));
 	set_value_changed(inst, set_incoming_call_target_bearer_uri_changed_cb,
 			  BT_UUID_TBS_INCOMING_URI);
 
-	inst->incoming_uri.call_index = call->index;
-	(void)utf8_lcpy(inst->incoming_uri.uri, to, sizeof(inst->incoming_uri.uri));
+	inst->incoming_call.call_index = call->index;
+	(void)utf8_lcpy(inst->incoming_call.uri, from, sizeof(inst->incoming_call.uri));
 	set_value_changed(inst, set_incoming_call_changed_cb, BT_UUID_TBS_INCOMING_CALL);
 
 	if (friendly_name) {
