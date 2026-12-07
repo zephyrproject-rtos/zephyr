@@ -736,6 +736,10 @@ static void client_receive_locked(struct http_client *client, int status)
 	} else if (ret == 0 && !end_stream) {
 		NET_DBG("Connection closed by the peer");
 		ret = -ENOTCONN;
+		if (http_ops->transport_closed != NULL) {
+			ret = http_ops->transport_closed(client);
+		}
+
 		transport_ok = false;
 		goto abort;
 	}
