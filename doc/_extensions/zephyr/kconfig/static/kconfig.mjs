@@ -555,9 +555,6 @@ function setupKconfigSearch() {
 
             results.replaceChildren();
 
-            /* perform initial search */
-            doSearchFromURL();
-
             /* install event listeners */
             input.addEventListener('input', () => {
                 searchOffset = 0;
@@ -577,8 +574,15 @@ function setupKconfigSearch() {
                 searchOffset = event.state.searchOffset;
                 doSearch();
             });
-        })
-        .catch(error => {
+
+            /* perform initial search */
+            if (input.value) {
+                searchOffset = 0;
+                doSearch();
+            } else {
+                doSearchFromURL();
+            }
+        }, error => {
             showError(`Kconfig database could not be loaded (${error})`);
         });
 }
