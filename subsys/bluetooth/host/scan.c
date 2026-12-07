@@ -717,6 +717,10 @@ static void create_legacy_adv_info(uint8_t evt_type, int8_t rssi,
 	scan_info->secondary_phy = 0;
 	scan_info->tx_power = BT_GAP_TX_POWER_INVALID;
 	scan_info->rssi = rssi;
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+	/* Not available, unless set by the caller (LE Advertising Report with channel index) */
+	scan_info->chan_idx = UINT8_MAX;
+#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
 	scan_info->sid = BT_GAP_SID_INVALID;
 	scan_info->interval = 0U;
 	scan_info->adv_type = evt_type;
@@ -907,6 +911,10 @@ static void create_ext_adv_info(struct bt_hci_evt_le_ext_advertising_info const 
 
 	scan_info->tx_power = evt->tx_power;
 	scan_info->rssi = evt->rssi;
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+	/* Updated by the caller for legacy advertising PDUs */
+	scan_info->chan_idx = UINT8_MAX;
+#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
 	scan_info->sid = evt->sid;
 	scan_info->interval = sys_le16_to_cpu(evt->interval);
 	scan_info->adv_type = get_adv_type(evt_type);
@@ -991,8 +999,24 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 			 * Create event immediately.
 			 */
 			create_ext_adv_info(evt, &scan_info, &direct_addr);
+
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+			if (buf->len < evt->length + sizeof(scan_info.chan_idx)) {
+				LOG_ERR("Unexpected end of buffer");
+				break;
+			}
+
+			scan_info.chan_idx = buf->data[evt->length];
+#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+
 			le_adv_recv(&evt->addr, &scan_info, &buf->b, evt->length);
+
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+			net_buf_pull(buf, evt->length + sizeof(scan_info.chan_idx));
+			continue;
+#else /* !CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
 			goto cont;
+#endif /* !CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
 		}
 
 		is_new_advertiser = reassembling_advertiser.state == FRAG_ADV_INACTIVE ||
@@ -1837,6 +1861,7 @@ void bt_hci_le_adv_report(struct net_buf *buf)
 
 	while (num_reports--) {
 		struct bt_le_scan_recv_info adv_info;
+		uint16_t evt_len_expected;
 
 		if (!explicit_scan && !conn_scan) {
 			/* The application has not requested explicit scan, so it is not expecting
@@ -1859,7 +1884,13 @@ void bt_hci_le_adv_report(struct net_buf *buf)
 
 		evt = net_buf_pull_mem(buf, sizeof(*evt));
 
-		if (buf->len < evt->length + sizeof(adv_info.rssi)) {
+		evt_len_expected = evt->length + sizeof(adv_info.rssi);
+
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+		evt_len_expected += sizeof(adv_info.chan_idx);
+#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+
+		if (buf->len < evt_len_expected) {
 			LOG_ERR("Unexpected end of buffer");
 			break;
 		}
@@ -1869,9 +1900,13 @@ void bt_hci_le_adv_report(struct net_buf *buf)
 		 */
 		create_legacy_adv_info(evt->evt_type, evt->data[evt->length], &adv_info);
 
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+		adv_info.chan_idx = evt->data[evt->length + 1U];
+#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+
 		le_adv_recv(&evt->addr, &adv_info, &buf->b, evt->length);
 
-		net_buf_pull(buf, evt->length + sizeof(adv_info.rssi));
+		net_buf_pull(buf, evt_len_expected);
 	}
 }
 

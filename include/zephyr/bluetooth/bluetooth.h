@@ -2632,6 +2632,14 @@ struct bt_le_scan_recv_info {
 	/** Advertising Set Identifier, valid range @ref BT_GAP_SID_MIN to @ref BT_GAP_SID_MAX. */
 	uint8_t sid;
 
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+	/** Advertising channel index the packet was received on.
+	 *
+	 * Valid values are 37 to 39. Set to UINT8_MAX when channel index is not available.
+	 */
+	uint8_t chan_idx;
+#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+
 	/** @brief Strength of advertiser signal in dBm.
 	 *
 	 *  Range: -127 to +20. May be set to @ref BT_GAP_RSSI_INVALID when the value
