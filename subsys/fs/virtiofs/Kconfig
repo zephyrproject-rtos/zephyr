@@ -23,6 +23,7 @@ config VIRTIOFS_MAX_FILES
 config VIRTIOFS_MAX_VQUEUE_SIZE
 	int "Virtiofs max virtqueue size"
 	default 1024
+	range 4 32768
 	help
 	  Maximum size of virtqueue
 
