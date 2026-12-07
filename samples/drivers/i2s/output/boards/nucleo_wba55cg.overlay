@@ -39,7 +39,6 @@
 	pinctrl-names = "default";
 	mclk-enable;
 	mclk-divider = "div-256";
-	dma-names = "tx";
 	status = "okay";
 };
 
