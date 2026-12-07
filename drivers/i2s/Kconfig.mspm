@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Texas Instruments
+# SPDX-License-Identifier: Apache-2.0
+
+config I2S_MSPM
+	bool "TI MSPM I2S driver"
+	default y
+	depends on DT_HAS_TI_MSPM_I2S_ENABLED
+	select CLOCK_CONTROL
+	select PINCTRL
+	help
+	  Enable the I2S driver for TI MSPM devices such as MSPM33. Data is
+	  moved through the peripheral FIFOs from the interrupt handler.
+
+config I2S_MSPM_BLOCK_COUNT
+	int "Memory blocks queued per stream"
+	default 4
+	range 2 16
+	depends on I2S_MSPM
+	help
+	  Number of memory blocks each stream (TX and RX) can queue between
+	  the application and the driver.
