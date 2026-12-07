@@ -103,8 +103,41 @@ the chunked transfer coding, unless the application gives its length in a
 fails the request with ``-EMSGSIZE``. The session ends with it, unless the
 request has no body at all and is refused before anything is sent.
 ``Transfer-Encoding`` and ``Upgrade`` request headers are not sent, and neither
-pipelining, ``Expect: 100-continue`` nor protocol upgrades are supported; an
-upgrade that a response offers is ignored.
+pipelining nor ``Expect: 100-continue`` is supported.
+
+A request asks to switch the connection to another protocol, such as
+WebSocket, by naming it in :c:member:`http_client_request.upgrade`; the client
+sends the ``Upgrade`` and ``Connection`` header fields for it, and the
+application adds the fields the protocol itself needs. A server that agrees
+answers with a ``101`` response, which completes the transaction with its
+header fields reported as those of any other response. From then on the client
+reads nothing more from the connection and accepts no more requests on it, and
+:c:func:`http_client_detach` hands the connection over to the application: with
+the TCP and TLS transports the socket, along with any data of the new protocol
+that arrived together with the response. The client itself is free for another
+session. A server that does not switch answers as it would any other request,
+and the session carries on. A ``101`` response to a request that did not ask
+for it fails the request with ``-EPROTO``, and an upgrade that any other
+response offers is ignored.
+
+.. code-block:: c
+
+    const uint8_t *data;
+    size_t len;
+    int sock;
+
+    request.method = HTTP_GET;
+    request.url = "/chat";
+    request.upgrade = "websocket";
+
+    /* The response callback notes the status code. */
+    ret = http_client_send_request(&client, &request, 5000, NULL);
+    if (ret == 0 && status_code == 101) {
+            /* data and len describe what the server already sent in the
+             * new protocol; the rest is read from the socket.
+             */
+            sock = http_client_detach(&client, &data, &len);
+    }
 
 A response body is decoded from the chunked transfer coding only. A response
 with content in any other transfer coding, alone or on top of chunked, or with
