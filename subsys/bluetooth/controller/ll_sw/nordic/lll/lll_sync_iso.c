@@ -2669,6 +2669,23 @@ static void isr_rx_estab(void *param)
 	lll_isr_cleanup(param);
 }
 
+/* Index of the current interleaved packing subevent since the first subevent of the first
+ * synchronized BIS.
+ */
+static uint8_t se_int_get(const struct lll_sync_iso *lll, uint8_t bis_index)
+{
+	/* The control subevent follows the last subevent of the last BIS, the BIS counters have
+	 * wrapped to the first BIS.
+	 */
+	if (lll->ctrl != 0U) {
+		return (lll->num_bis * lll->nse) - bis_index + 1U;
+	}
+
+	return (lll->bis_curr - bis_index) +
+	       ((((lll->irc_curr - 1U) * lll->bn) + (lll->bn_curr - 1U) + lll->ptc_curr) *
+		lll->num_bis);
+}
+
 static void isr_rx(void *param)
 {
 	struct lll_sync_iso_stream *stream;
@@ -2767,10 +2784,7 @@ static void isr_rx(void *param)
 		uint8_t se;
 
 		sync_stream = ull_sync_iso_lll_stream_get(lll->stream_handle[0]);
-		se = (lll->bis_curr - sync_stream->bis_index) +
-		     ((((lll->irc_curr - 1U) * lll->bn) +
-		       (lll->bn_curr - 1U) + lll->ptc_curr) *
-		      lll->num_bis) + lll->ctrl;
+		se = se_int_get(lll, sync_stream->bis_index);
 		se_offset_us = lll->bis_spacing * se;
 		lll->se = se;
 	} else {
@@ -2820,12 +2834,10 @@ static void isr_rx(void *param)
 		uint16_t stream_handle;
 		struct pdu_bis *pdu;
 
-		/* Check if Control Subevent being received */
-		if ((lll->bn_curr == lll->bn) &&
-		    (lll->irc_curr == lll->irc) &&
-		    (lll->ptc_curr == lll->ptc) &&
-		    (lll->bis_curr == lll->num_bis) &&
-		    lll->ctrl) {
+		/* Check if Control Subevent being received, in interleaved packing the BIS
+		 * counter has wrapped to the first BIS.
+		 */
+		if (lll->ctrl) {
 			lll->cssn_curr = lll->cssn_next;
 
 			/* Check the dedicated Control PDU buffer */
@@ -3496,10 +3508,7 @@ isr_rx_next_subevent:
 		hcto = lll->sub_interval * (nse - lll->se);
 	} else if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED) &&
 		   !is_sequential_packing) {
-		nse = (lll->bis_curr - stream->bis_index) +
-		       ((((lll->irc_curr - 1U) * lll->bn) +
-			 (lll->bn_curr - 1U) + lll->ptc_curr) *
-			lll->num_bis) + lll->ctrl;
+		nse = se_int_get(lll, stream->bis_index);
 		hcto = lll->bis_spacing * (nse - lll->se);
 	} else {
 		nse = 0U;
@@ -4178,10 +4187,7 @@ static uint8_t se_index_get(const struct lll_sync_iso *lll,
 		       lll->ptc_curr + lll->ctrl;
 	}
 
-	return (lll->bis_curr - stream->bis_index) +
-	       ((((lll->irc_curr - 1U) * lll->bn) +
-		 (lll->bn_curr - 1U) + lll->ptc_curr) *
-		lll->num_bis) + lll->ctrl;
+	return se_int_get(lll, stream->bis_index);
 }
 
 /* Pre-arm the radio enable for the subevent after the subevent being setup,
