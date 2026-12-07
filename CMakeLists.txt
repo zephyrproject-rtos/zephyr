@@ -1528,6 +1528,9 @@ if(CONFIG_GEN_ISR_TABLES)
     COMMAND_EXPAND_LISTS
     )
   set_property(GLOBAL APPEND PROPERTY GENERATED_KERNEL_SOURCE_FILES isr_tables.c)
+
+  # Checked against the final link of position-independent images, see below
+  set(ISR_TABLES_SOURCE_EXECUTABLE ${ZEPHYR_LINK_STAGE_EXECUTABLE})
 endif()
 
 if(CONFIG_SYMTAB)
@@ -2183,6 +2186,17 @@ if(CONFIG_BUILD_OUTPUT_INFO_HEADER)
   list(APPEND
     post_build_byproducts
     ${PROJECT_BINARY_DIR}/include/public/zephyr_image_info.h
+    )
+endif()
+
+if(CONFIG_POSITION_INDEPENDENT AND DEFINED ISR_TABLES_SOURCE_EXECUTABLE)
+  # The ISR tables are generated from addresses in the zephyr_pre0.elf link:
+  # fail the build if the final link moved any section they depend on.
+  list(APPEND
+    post_build_commands
+    COMMAND ${PYTHON_EXECUTABLE} ${ZEPHYR_BASE}/scripts/build/check_pie_link_drift.py
+    --pre0 $<TARGET_FILE:${ISR_TABLES_SOURCE_EXECUTABLE}>
+    --final ${PROJECT_BINARY_DIR}/${KERNEL_ELF_NAME}
     )
 endif()
 
