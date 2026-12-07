@@ -98,24 +98,18 @@ if(CONFIG_MBEDTLS)
     endif()
 
     # Add another library to provide Zephyr-specific support
-    list_append_ifdef(CONFIG_TF_PSA_CRYPTO_BUILTIN zephyr_mbedtls_src
+    zephyr_library()
+    zephyr_library_property(ALLOW_EMPTY TRUE)
+    zephyr_library_sources_ifdef(CONFIG_TF_PSA_CRYPTO_BUILTIN
       ${CMAKE_CURRENT_LIST_DIR}/zephyr_entropy.c
       ${CMAKE_CURRENT_LIST_DIR}/zephyr_init.c
     )
-    list_append_ifdef(CONFIG_MBEDTLS_DEBUG zephyr_mbedtls_src
-      ${CMAKE_CURRENT_LIST_DIR}/debug.c
-    )
-    list_append_ifdef(CONFIG_MBEDTLS_SHELL zephyr_mbedtls_src
-      ${CMAKE_CURRENT_LIST_DIR}/shell.c
-    )
-    if(zephyr_mbedtls_src)
-      zephyr_library()
-      zephyr_library_sources(${zephyr_mbedtls_src})
-      if(CONFIG_TF_PSA_CRYPTO_BUILTIN OR CONFIG_MBEDTLS_MEMORY_DEBUG)
-        zephyr_library_link_libraries(tfpsacrypto)
-      endif()
-      zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_DEBUG mbedtls)
+    zephyr_library_sources_ifdef(CONFIG_MBEDTLS_DEBUG ${CMAKE_CURRENT_LIST_DIR}/debug.c)
+    zephyr_library_sources_ifdef(CONFIG_MBEDTLS_SHELL ${CMAKE_CURRENT_LIST_DIR}/shell.c)
+    if(CONFIG_TF_PSA_CRYPTO_BUILTIN OR CONFIG_MBEDTLS_MEMORY_DEBUG)
+      zephyr_library_link_libraries(tfpsacrypto)
     endif()
+    zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_DEBUG mbedtls)
 
   endif()
 
