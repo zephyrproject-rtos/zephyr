@@ -102,6 +102,7 @@ static void tach_rts5912_isr(const struct device *dev)
 	if (IS_ENABLED(CONFIG_TACH_RTS5912_DISCARD_SAMPLES) && data->discard) {
 		data->discard--;
 		tach->status = TACHO_STS_CNTRDY;
+		(void)tach->status;
 		k_work_reschedule(&data->sample_timeout, K_MSEC(PIN_STUCK_TIMEOUT_MS));
 		return;
 	}
@@ -131,6 +132,7 @@ static int tach_rts5912_sample_fetch(const struct device *dev, enum sensor_chann
 	if (!(tach->int_en & TACHO_INTEN_CNTRDYEN)) {
 		data->discard = DISCARD_SAMPLE;
 		tach->status = TACHO_STS_CNTRDY;
+		(void)tach->status;
 		tach->int_en = TACHO_INTEN_CNTRDYEN;
 
 		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
