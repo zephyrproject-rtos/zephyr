@@ -50,6 +50,7 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_MAC_ADDRESS) {
+		struct net_in6_addr old_iid;
 		bool live_addr_change = is_hw_caps_supported(dev, iface,
 							    ETHERNET_HW_LIVE_MAC_ADDR_CHANGE);
 
@@ -65,21 +66,10 @@ static int ethernet_set_config(uint64_t mgmt_request,
 			return -EINVAL;
 		}
 
-		/* We need to remove the old IPv6 link layer address, that is
-		 * generated from old MAC address, from network interface if
-		 * needed.
-		 */
+		/* Save the old IID before either MAC address update. */
 		if (IS_ENABLED(CONFIG_NET_NATIVE_IPV6) &&
 		    IS_ENABLED(CONFIG_NET_IPV6_IID_EUI_64)) {
-			struct net_in6_addr iid;
-
-			net_ipv6_addr_create_iid(&iid,
-						 net_if_get_link_addr(iface));
-
-			/* No need to check the return value in this case. It
-			 * is not an error if the address is not found atm.
-			 */
-			(void)net_if_ipv6_addr_rm(iface, &iid);
+			net_ipv6_addr_create_iid(&old_iid, net_if_get_link_addr(iface));
 		}
 
 		memcpy(&config.mac_address, &params->mac_address,
@@ -91,8 +81,19 @@ static int ethernet_set_config(uint64_t mgmt_request,
 			return ret;
 		}
 
-		return net_if_set_link_addr(iface, params->mac_address.addr,
-					    sizeof(struct net_eth_addr), NET_LINK_ETHERNET);
+		ret = net_if_set_link_addr(iface, params->mac_address.addr,
+					   sizeof(struct net_eth_addr), NET_LINK_ETHERNET);
+		if (ret < 0) {
+			return ret;
+		}
+
+		if (IS_ENABLED(CONFIG_NET_NATIVE_IPV6) &&
+		    IS_ENABLED(CONFIG_NET_IPV6_IID_EUI_64)) {
+			/* The old address may not be present. */
+			(void)net_if_ipv6_addr_rm(iface, &old_iid);
+		}
+
+		return 0;
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_QAV_PARAM) {
