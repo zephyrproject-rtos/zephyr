@@ -455,6 +455,34 @@ ZTEST(socket_can_wake, test_recv_peek_woken_by_frame)
 	check_recv_queue_empty();
 }
 
+static void check_recv_woken_by_close(int flags)
+{
+	start_recv_waiter(flags);
+
+	zassert_ok(zsock_close(fd), "close() failed (%d)", errno);
+	fd = -1;
+
+	join_recv_waiter();
+	zexpect_equal(waiter_res, -1, "recv() returned %d", waiter_res);
+	zexpect_equal(waiter_errno, EINTR, "Unexpected errno (%d)", waiter_errno);
+}
+
+/**
+ * @brief Test that close() wakes a recv() blocked on the socket
+ */
+ZTEST(socket_can_wake, test_recv_woken_by_close)
+{
+	check_recv_woken_by_close(0);
+}
+
+/**
+ * @brief Test that close() wakes a recv() blocked with MSG_PEEK on the socket
+ */
+ZTEST(socket_can_wake, test_recv_peek_woken_by_close)
+{
+	check_recv_woken_by_close(ZSOCK_MSG_PEEK);
+}
+
 ZTEST_SUITE(socket_can_wake, NULL, socket_can_recv_setup, socket_can_wake_before,
 	    socket_can_wake_after, socket_can_recv_teardown);
 
