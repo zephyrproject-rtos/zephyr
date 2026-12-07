@@ -15,6 +15,8 @@ LOG_MODULE_REGISTER(coap_oscore, CONFIG_COAP_LOG_LEVEL);
 #include <zephyr/net/coap_oscore.h>
 #include <zephyr/net/coap_service.h>
 #include <zephyr/net/net_ip.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/math_extras.h>
 
 #include <oscore.h>
 #include <common/oscore_edhoc_error.h>
@@ -255,6 +257,143 @@ int coap_oscore_protect(uint8_t *coap_msg, uint32_t coap_msg_len, uint8_t *oscor
 	return 0;
 }
 
+#define OPTION_EXT_13   13U
+#define OPTION_EXT_269  269U
+#define OPTION_RESERVED 15U
+#define PAYLOAD_MARKER  0xFFU
+#define HEADER_SIZE     4U
+
+/* Options that RFC 8613 Section 4.1 leaves unprotected only (Class U). */
+static bool outer_option_is_class_u(uint16_t code)
+{
+	switch (code) {
+	case COAP_OPTION_URI_HOST:
+	case COAP_OPTION_URI_PORT:
+	case COAP_OPTION_OSCORE:
+	case COAP_OPTION_PROXY_URI:
+	case COAP_OPTION_PROXY_SCHEME:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/* Read the extended part of an option delta or length. */
+static int option_ext_read(const uint8_t *msg, uint32_t len, uint32_t *pos, uint16_t *val)
+{
+	if (*val == OPTION_RESERVED) {
+		return -EINVAL;
+	}
+
+	if (*val < OPTION_EXT_13) {
+		return 0;
+	}
+
+	if (*val == OPTION_EXT_13) {
+		if ((len - *pos) < 1U) {
+			return -EINVAL;
+		}
+
+		*val = msg[*pos] + OPTION_EXT_13;
+		*pos += 1U;
+
+		return 0;
+	}
+
+	if ((len - *pos) < 2U) {
+		return -EINVAL;
+	}
+
+	if (u16_add_overflow(sys_get_be16(&msg[*pos]), OPTION_EXT_269, val)) {
+		return -EINVAL;
+	}
+
+	*pos += 2U;
+
+	return 0;
+}
+
+/* Write the extended part of an option delta or length, return its nibble. */
+static uint8_t option_ext_write(uint8_t *msg, uint32_t *pos, uint16_t val)
+{
+	if (val < OPTION_EXT_13) {
+		return (uint8_t)val;
+	}
+
+	if (val < OPTION_EXT_269) {
+		msg[*pos] = (uint8_t)(val - OPTION_EXT_13);
+		*pos += 1U;
+
+		return OPTION_EXT_13;
+	}
+
+	sys_put_be16(val - OPTION_EXT_269, &msg[*pos]);
+	*pos += 2U;
+
+	return OPTION_EXT_13 + 1U;
+}
+
+/* RFC 8613 Section 8.2: discard the Class E options of the unprotected message.
+ * They are not integrity protected and uoscore would merge them into the
+ * decrypted request. The message never grows, so it is rewritten in place.
+ */
+static int discard_outer_class_e_options(uint8_t *msg, uint32_t *msg_len)
+{
+	uint32_t len = *msg_len;
+	uint32_t rd;
+	uint32_t wr;
+	uint16_t code = 0U;
+	uint16_t kept_code = 0U;
+
+	if ((len < HEADER_SIZE) || ((len - HEADER_SIZE) < (msg[0] & 0x0FU))) {
+		return -EINVAL;
+	}
+
+	rd = HEADER_SIZE + (msg[0] & 0x0FU);
+	wr = rd;
+
+	while ((rd < len) && (msg[rd] != PAYLOAD_MARKER)) {
+		uint16_t delta = msg[rd] >> 4;
+		uint16_t value_len = msg[rd] & 0x0FU;
+
+		rd++;
+
+		if (option_ext_read(msg, len, &rd, &delta) < 0) {
+			return -EINVAL;
+		}
+
+		if (option_ext_read(msg, len, &rd, &value_len) < 0) {
+			return -EINVAL;
+		}
+
+		if ((len - rd) < value_len) {
+			return -EINVAL;
+		}
+
+		if (u16_add_overflow(code, delta, &code)) {
+			return -EINVAL;
+		}
+
+		if (outer_option_is_class_u(code)) {
+			uint32_t hdr = wr++;
+			uint8_t nibble = option_ext_write(msg, &wr, code - kept_code);
+
+			msg[hdr] = (uint8_t)(nibble << 4);
+			msg[hdr] |= option_ext_write(msg, &wr, value_len);
+			memmove(&msg[wr], &msg[rd], value_len);
+			wr += value_len;
+			kept_code = code;
+		}
+
+		rd += value_len;
+	}
+
+	memmove(&msg[wr], &msg[rd], len - rd);
+	*msg_len = wr + (len - rd);
+
+	return 0;
+}
+
 int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 		       uint32_t oscore_msg_len, uint8_t *coap_msg, uint32_t *coap_msg_len,
 		       struct coap_oscore_context **ctx, uint8_t *error_code,
@@ -304,6 +443,13 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 	}
 
 	if (oscore_msg == NULL || coap_msg == NULL || coap_msg_len == NULL || ctx == NULL) {
+		if (error_code != NULL) {
+			*error_code = COAP_RESPONSE_CODE_BAD_REQUEST;
+		}
+		return -EINVAL;
+	}
+
+	if (discard_outer_class_e_options(oscore_msg, &oscore_msg_len) < 0) {
 		if (error_code != NULL) {
 			*error_code = COAP_RESPONSE_CODE_BAD_REQUEST;
 		}
