@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <stdbool.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/logging/log.h>
@@ -39,6 +41,7 @@ struct virtio_mmio_data {
 
 	struct k_spinlock isr_lock;
 	struct k_spinlock notify_lock;
+	bool isr_ready;
 };
 
 struct virtio_mmio_config {
@@ -81,10 +84,13 @@ static void virtio_mmio_isr(const struct device *dev)
 {
 	struct virtio_mmio_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
-	const uint32_t isr_status = virtio_mmio_read32(dev, VIRTIO_MMIO_INTERRUPT_STATUS);
 
-	virtio_mmio_write32(dev, VIRTIO_MMIO_INTERRUPT_ACK, isr_status);
-	virtio_isr(dev, isr_status, data->virtqueues, data->virtqueue_count);
+	if (data->isr_ready) {
+		const uint32_t isr_status = virtio_mmio_read32(dev, VIRTIO_MMIO_INTERRUPT_STATUS);
+
+		virtio_mmio_write32(dev, VIRTIO_MMIO_INTERRUPT_ACK, isr_status);
+		virtio_isr(dev, isr_status, data->virtqueues, data->virtqueue_count);
+	}
 
 	k_spin_unlock(&data->isr_lock, key);
 }
@@ -109,6 +115,15 @@ static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_id
 static void *virtio_mmio_get_device_specific_config(const struct device *dev, size_t *len)
 {
 	const struct virtio_mmio_config *cfg = DEV_CFG(dev);
+
+	if (!device_is_ready(dev)) {
+		if (len != NULL) {
+			*len = 0U;
+		}
+
+		return NULL;
+	}
+
 	const mem_addr_t reg = DEVICE_MMIO_NAMED_GET(dev, reg_base) + VIRTIO_MMIO_CONFIG;
 
 	barrier_dmem_fence_full();
@@ -271,27 +286,30 @@ static DEVICE_API(virtio, virtio_mmio_driver_api) = {
 
 static int virtio_mmio_init_common(const struct device *dev)
 {
+	struct virtio_mmio_data *data = dev->data;
+	int ret = -EINVAL;
+
 	DEVICE_MMIO_NAMED_MAP(dev, reg_base, K_MEM_CACHE_NONE);
 
 	const uint32_t magic = virtio_mmio_read32(dev, VIRTIO_MMIO_MAGIC_VALUE);
 
 	if (magic != VIRTIO_MMIO_MAGIC) {
 		LOG_ERR("Invalid magic value %x", magic);
-		return -EINVAL;
+		goto fail;
 	}
 
 	const uint32_t version = virtio_mmio_read32(dev, VIRTIO_MMIO_VERSION);
 
 	if (version != VIRTIO_MMIO_SUPPORTED_VERSION) {
 		LOG_ERR("Invalid version %x", version);
-		return -EINVAL;
+		goto fail;
 	}
 
 	const uint32_t dev_id = virtio_mmio_read32(dev, VIRTIO_MMIO_DEVICE_ID);
 
 	if (dev_id == VIRTIO_MMIO_INVALID_DEVICE_ID) {
-		LOG_ERR("Invalid device id %x", dev_id);
-		return -EINVAL;
+		ret = -ENODEV;
+		goto fail;
 	}
 
 	LOG_DBG("VENDOR_ID = %x", virtio_mmio_read32(dev, VIRTIO_MMIO_VENDOR_ID));
@@ -303,7 +321,22 @@ static int virtio_mmio_init_common(const struct device *dev)
 
 	virtio_mmio_write_driver_feature_bit(dev, VIRTIO_F_VERSION_1, true);
 
+	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+	data->isr_ready = true;
+	k_spin_unlock(&data->isr_lock, key);
+
 	return 0;
+
+fail:
+#ifdef DEVICE_MMIO_IS_IN_RAM
+	if (!IS_ENABLED(CONFIG_KERNEL_DIRECT_MAP)) {
+		device_unmap(DEVICE_MMIO_NAMED_GET(dev, reg_base),
+			     DEVICE_MMIO_NAMED_ROM_PTR(dev, reg_base)->size);
+	}
+	*DEVICE_MMIO_NAMED_RAM_PTR(dev, reg_base) = 0U;
+#endif
+	return ret;
 };
 
 #define VIRTIO_MMIO_DEFINE(inst)                                                                   \
