@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Mario Paja
+# SPDX-License-Identifier: Apache-2.0
+
+config MBOX_STM32_IPCC
+	bool "MBOX STM32 IPCC driver"
+	default y
+	depends on DT_HAS_ST_MBOX_STM32_IPCC_ENABLED
+	help
+	  MBOX driver for the STM32 inter-processor communication controller
+	  (IPCC). Signalling only, no data.
