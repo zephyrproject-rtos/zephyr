@@ -9,9 +9,8 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/random/random.h>
-#include <zephyr/sys/byteorder.h>
 
-#include "region.h"
+#include "dynamic_plan.h"
 #include <lorawan.h>
 
 #include <zephyr/logging/log.h>
@@ -150,76 +149,23 @@ static int ru864_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t offset,
 	return 0;
 }
 
+/*
+ * 3.13.4 lets the band take a type 1 CFList as well, read against the 800 MHz
+ * fixed channel list of 3.3.1.1. 3.3.1 words that as a MAY for the dynamic
+ * channel plan regions and no region in this backend offers it yet, so the
+ * shared helper leaves a type 1 list unapplied rather than half-applied.
+ */
+static const struct lwan_dynamic_plan ru864_plan = {
+	.default_ch_count = RU864_DEFAULT_CH_COUNT,
+	.ch_max_dr = 5,
+	.freq_min = RU864_FREQ_MIN,
+	.freq_max = RU864_FREQ_MAX,
+};
+
 static int ru864_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
 {
-	uint8_t cflist_type;
-	size_t cflist_end;
-
-	cflist_type = cflist[LWAN_CFLIST_TYPE_OFFSET];
-
-	/*
-	 * 3.13.4 lets the band take a type 1 CFList as well, read against the
-	 * 800 MHz fixed channel list of 3.3.1.1. 3.3.1 words that as a MAY for
-	 * the dynamic channel plan regions and no region in this backend
-	 * offers it yet, so a type 1 list is left unapplied rather than
-	 * half-applied.
-	 */
-	if (cflist_type != LWAN_CFLIST_TYPE_FREQ) {
-		LOG_WRN("Unsupported CFList type: %u", cflist_type);
-		return 0;
-	}
-
-	/*
-	 * CFList type 0: 5 frequencies encoded as 3-byte little-endian values
-	 * in units of 100 Hz.
-	 */
-	for (int i = 0; i < LWAN_CFLIST_ENTRIES; i++) {
-		uint32_t freq;
-		size_t idx = RU864_DEFAULT_CH_COUNT + i;
-
-		if (idx >= LWAN_MAX_CHANNELS) {
-			break;
-		}
-
-		freq = sys_get_le24(&cflist[i * 3]);
-		freq *= LWAN_CFLIST_FREQ_STEP_HZ;
-
-		/*
-		 * Clear the whole descriptor: a stale frequency from an
-		 * earlier session would make the ADR channel mask treat the
-		 * slot as a channel the network knows about.
-		 */
-		if (freq == 0) {
-			ch[idx] = (struct lwan_channel){0};
-			continue;
-		}
-
-		if (freq < RU864_FREQ_MIN || freq > RU864_FREQ_MAX) {
-			LOG_WRN("CFList frequency %u Hz outside the plan", freq);
-			ch[idx] = (struct lwan_channel){0};
-			continue;
-		}
-
-		ch[idx] = (struct lwan_channel){
-			.frequency = freq,
-			.min_dr = 0,
-			.max_dr = 5,
-			.enabled = true,
-		};
-	}
-
-	/* Extend count to cover all CFList slots so disabled entries are visible */
-	cflist_end = RU864_DEFAULT_CH_COUNT + LWAN_CFLIST_ENTRIES;
-
-	if (cflist_end > LWAN_MAX_CHANNELS) {
-		cflist_end = LWAN_MAX_CHANNELS;
-	}
-	if (*count < cflist_end) {
-		*count = cflist_end;
-	}
-
-	return 0;
+	return lwan_dynamic_apply_cflist(&ru864_plan, cflist, ch, count);
 }
 
 /*
@@ -238,32 +184,6 @@ static int ru864_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwa
 #define RU864_CH_BANK_COUNT 10
 
 /* Count the channels a proposed mask would leave usable. */
-static uint8_t ru864_count_enabled(const struct lwan_channel *ch, size_t count, size_t first,
-				   size_t span, uint16_t ch_mask)
-{
-	uint8_t enabled = 0;
-
-	for (size_t i = 0; i < count; i++) {
-		bool on;
-
-		if (ch[i].frequency == 0) {
-			continue;
-		}
-
-		if (i >= first && i < first + span) {
-			on = (ch_mask & BIT(i - first)) != 0;
-		} else {
-			on = ch[i].enabled;
-		}
-
-		if (on) {
-			enabled++;
-		}
-	}
-
-	return enabled;
-}
-
 static int ru864_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, uint8_t ch_mask_cntl,
 					uint16_t ch_mask)
 {
@@ -371,7 +291,7 @@ static int ru864_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, u
 	 * we must reject a mask that leaves zero channels enabled before
 	 * committing any change.
 	 */
-	if (ru864_count_enabled(ch, count, first, span, ch_mask) == 0) {
+	if (lwan_dynamic_count_enabled(ch, count, first, span, ch_mask) == 0) {
 		return -EINVAL;
 	}
 

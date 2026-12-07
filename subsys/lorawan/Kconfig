@@ -21,6 +21,7 @@ menu "LoRaWAN Regions"
 
 config LORAWAN_REGION_AS923
 	bool "Asia 923MHz Frequency band"
+	select LORAWAN_NATIVE_DYNAMIC_PLAN if LORA_MODULE_BACKEND_NATIVE
 
 config LORAWAN_REGION_AU915
 	bool "Australia 915MHz Frequency band"
@@ -40,11 +41,13 @@ config LORAWAN_REGION_EU433
 
 config LORAWAN_REGION_EU868
 	bool "Europe 868MHz Frequency band"
+	select LORAWAN_NATIVE_DYNAMIC_PLAN if LORA_MODULE_BACKEND_NATIVE
 
 config LORAWAN_REGION_KR920
 	bool "South Korea 920MHz Frequency band"
 	depends on !LORA_MODULE_BACKEND_NATIVE || (LORA_HAS_GFSK_MODEM && LORA_HAS_RSSI)
 	select LORA_GFSK if LORA_MODULE_BACKEND_NATIVE
+	select LORAWAN_NATIVE_DYNAMIC_PLAN if LORA_MODULE_BACKEND_NATIVE
 
 config LORAWAN_REGION_IN865
 	bool "India 865MHz Frequency band"
@@ -56,6 +59,7 @@ config LORAWAN_REGION_US915
 
 config LORAWAN_REGION_RU864
 	bool "Russia 864MHz Frequency band"
+	select LORAWAN_NATIVE_DYNAMIC_PLAN if LORA_MODULE_BACKEND_NATIVE
 
 endmenu
 

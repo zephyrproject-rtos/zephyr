@@ -8,10 +8,9 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/random/random.h>
-#include <zephyr/sys/byteorder.h>
 #include <string.h>
 
-#include "region.h"
+#include "dynamic_plan.h"
 #include <lorawan.h>
 
 #include <zephyr/logging/log.h>
@@ -170,58 +169,15 @@ static int eu868_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr,
 
 #define EU868_MAX_RX1_DR_OFFSET	5
 
+static const struct lwan_dynamic_plan eu868_plan = {
+	.default_ch_count = EU868_DEFAULT_CH_COUNT,
+	.ch_max_dr = 5,
+};
+
 static int eu868_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
 {
-	uint8_t cflist_type;
-	size_t cflist_end;
-
-	cflist_type = cflist[LWAN_CFLIST_TYPE_OFFSET];
-
-	if (cflist_type != LWAN_CFLIST_TYPE_FREQ) {
-		LOG_WRN("Unsupported CFList type: %u", cflist_type);
-		return 0;
-	}
-
-	/*
-	 * CFList type 0: 5 frequencies encoded as 3-byte little-endian
-	 * values (in units of 100 Hz).
-	 */
-	for (int i = 0; i < LWAN_CFLIST_ENTRIES; i++) {
-		uint32_t freq;
-		size_t idx = EU868_DEFAULT_CH_COUNT + i;
-
-		if (idx >= LWAN_MAX_CHANNELS) {
-			break;
-		}
-
-		freq = sys_get_le24(&cflist[i * 3]);
-		freq *= LWAN_CFLIST_FREQ_STEP_HZ;
-
-		if (freq == 0) {
-			ch[idx] = (struct lwan_channel){ 0 };
-			continue;
-		}
-
-		ch[idx] = (struct lwan_channel){
-			.frequency = freq,
-			.min_dr = 0,
-			.max_dr = 5,
-			.enabled = true,
-		};
-	}
-
-	/* Extend count to cover all CFList slots so disabled entries are visible */
-	cflist_end = EU868_DEFAULT_CH_COUNT + LWAN_CFLIST_ENTRIES;
-
-	if (cflist_end > LWAN_MAX_CHANNELS) {
-		cflist_end = LWAN_MAX_CHANNELS;
-	}
-	if (*count < cflist_end) {
-		*count = cflist_end;
-	}
-
-	return 0;
+	return lwan_dynamic_apply_cflist(&eu868_plan, cflist, ch, count);
 }
 
 /*
