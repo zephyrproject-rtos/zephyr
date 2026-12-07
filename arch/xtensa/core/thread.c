@@ -133,6 +133,18 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	thread->arch.ptables = NULL;
 #endif
 
+#if defined(CONFIG_USERSPACE) && defined(CONFIG_XTENSA_MPU)
+	/*
+	 * Start with no MPU map, for the same reason as arch.ptables above:
+	 * arch_mem_domain_thread_add() takes a non-NULL arch.mpu_map to mean
+	 * the thread is migrating from a previous memory domain, and edits
+	 * that map to take the thread's stack back out of it. A stale pointer
+	 * left in a dynamically allocated thread object would make it edit
+	 * whatever the pointer happens to reference.
+	 */
+	thread->arch.mpu_map = NULL;
+#endif
+
 #ifdef CONFIG_XTENSA_LAZY_HIFI_SHARING
 	memset(thread->arch.hifi_regs, 0, sizeof(thread->arch.hifi_regs));
 #endif /* CONFIG_XTENSA_LAZY_HIFI_SHARING */
