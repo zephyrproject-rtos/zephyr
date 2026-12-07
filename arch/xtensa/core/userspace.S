@@ -394,6 +394,26 @@ xtensa_user_return:
 
 .popsection
 
+/* Clear A4-A7 or A4-A15 of the current window */
+.macro CLEAR_A4_A7
+	movi a4, 0
+	movi a5, 0
+	movi a6, 0
+	movi a7, 0
+.endm
+
+.macro CLEAR_A4_A15
+	CLEAR_A4_A7
+	movi a8, 0
+	movi a9, 0
+	movi a10, 0
+	movi a11, 0
+	movi a12, 0
+	movi a13, 0
+	movi a14, 0
+	movi a15, 0
+.endm
+
 /* FUNC_NORETURN void xtensa_userspace_enter(k_thread_entry_t user_entry,
  *					   void *p1, void *p2, void *p3,
  *					   uint32_t stack_end,
@@ -411,20 +431,30 @@ xtensa_userspace_enter:
 	 */
 	entry a1, 16
 
-	/* Mask interrupts while the register windows are spilled below.
-	 * SPILL_ALL_WINDOWS rotates WINDOWBASE, so an interrupt taken in
-	 * the middle of it would save its frame relative to the A1 of
-	 * whichever register window is visible at that moment, corrupting
-	 * the stack of the interrupted frames.
+	/* Mask interrupts while the register file is cleared below.
+	 * Clearing it rotates WINDOWBASE, so an interrupt taken in the
+	 * middle of it would save its frame relative to the A1 of
+	 * whichever register window is visible at that moment.
 	 *
 	 * Interrupts stay masked until the rfi below.
 	 */
 	rsil a0, 0xf
 
-	SPILL_ALL_WINDOWS
+	/* The frames of the callers are never returned to: drop them from
+	 * WINDOWSTART instead of spilling them to the stack, which is
+	 * about to be erased and handed to user code.  The calls below
+	 * then take no window overflow exception, and the registers of
+	 * those frames are cleared before entering user mode.
+	 */
+	rsr a8, WINDOWBASE
+	ssl a8
+	movi a8, 1
+	sll a8, a8
+	wsr a8, WINDOWSTART
+	rsync
 
-	/* We have to switch to kernel stack before spill kernel data and
-	 * erase user stack to avoid leak from previous context.
+	/* We have to switch to kernel stack before we erase user stack
+	 * to avoid leak from previous context.
 	 */
 	mov a1, a7 /* stack start (low address) */
 
@@ -500,8 +530,45 @@ xtensa_userspace_enter:
 
 	wsr.ZSR_EPS a0
 
-	/* Wipe out a0 (there is no return from this function */
+	/* Clear every quad of the register file but the current one,
+	 * reached with ROTW 3 as in SPILL_ALL_WINDOWS: the windows used
+	 * never touch the current quad, whose WINDOWSTART bit would
+	 * trigger a window overflow exception.
+	 */
+	rotw 3
+	CLEAR_A4_A15
+	rotw 3
+#if XCHAL_NUM_AREGS == 32
+	CLEAR_A4_A7
+	rotw 2
+#elif XCHAL_NUM_AREGS == 64
+	CLEAR_A4_A15
+	rotw 3
+	CLEAR_A4_A15
+	rotw 3
+	CLEAR_A4_A15
+	rotw 4
+#else
+#error Unrecognized XCHAL_NUM_AREGS
+#endif
+
+	/* Then every register of this window but the stack pointer and
+	 * the arguments in A6-A9, so no value of the kernel is left in
+	 * the register file.  A0 is cleared as there is no return from
+	 * this function, and A4 becomes A0 of z_thread_entry, ending its
+	 * call chain.
+	 */
 	movi a0, 0
+	movi a2, 0
+	movi a3, 0
+	movi a4, 0
+	movi a5, 0
+	movi a10, 0
+	movi a11, 0
+	movi a12, 0
+	movi a13, 0
+	movi a14, 0
+	movi a15, 0
 
 	rfi ZSR_RFI_LEVEL
 
