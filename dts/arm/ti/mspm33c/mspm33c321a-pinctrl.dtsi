@@ -533,6 +533,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pa7: i2s0_wclk_pa7 {
 		pinmux = <MSP_PINMUX(14, MSPM0_PIN_FUNCTION_6)>;
+		input-enable;
 	};
 
 	/* PB2 */
@@ -762,6 +763,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pa8: i2s0_wclk_pa8 {
 		pinmux = <MSP_PINMUX(19, MSPM0_PIN_FUNCTION_8)>;
+		input-enable;
 	};
 
 	/* PA9 */
@@ -947,6 +949,7 @@
 
 	/omit-if-no-ref/ i2s1_ad0_pb6: i2s1_ad0_pb6 {
 		pinmux = <MSP_PINMUX(23, MSPM0_PIN_FUNCTION_4)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_1_sda_pb6: uc1_1_sda_pb6 {
@@ -997,6 +1000,7 @@
 
 	/omit-if-no-ref/ i2s1_ad1_pb7: i2s1_ad1_pb7 {
 		pinmux = <MSP_PINMUX(24, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_1_rx_pb7: uc1_1_rx_pb7 {
@@ -1051,6 +1055,7 @@
 
 	/omit-if-no-ref/ i2s1_wclk_pb8: i2s1_wclk_pb8 {
 		pinmux = <MSP_PINMUX(25, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_1_cts_pb8: uc1_1_cts_pb8 {
@@ -1108,6 +1113,7 @@
 
 	/omit-if-no-ref/ i2s1_bclk_pb9: i2s1_bclk_pb9 {
 		pinmux = <MSP_PINMUX(26, MSPM0_PIN_FUNCTION_4)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_1_rts_pb9: uc1_1_rts_pb9 {
@@ -1187,6 +1193,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pb10: i2s0_wclk_pb10 {
 		pinmux = <MSP_PINMUX(27, MSPM0_PIN_FUNCTION_8)>;
+		input-enable;
 	};
 
 	/* PB11 */
@@ -1232,6 +1239,7 @@
 
 	/omit-if-no-ref/ i2s0_bclk_pb11: i2s0_bclk_pb11 {
 		pinmux = <MSP_PINMUX(28, MSPM0_PIN_FUNCTION_8)>;
+		input-enable;
 	};
 
 	/* PB12 */
@@ -1273,6 +1281,7 @@
 
 	/omit-if-no-ref/ i2s0_ad0_pb12: i2s0_ad0_pb12 {
 		pinmux = <MSP_PINMUX(29, MSPM0_PIN_FUNCTION_8)>;
+		input-enable;
 	};
 
 	/* PB13 */
@@ -1324,6 +1333,7 @@
 
 	/omit-if-no-ref/ i2s0_ad1_pb13: i2s0_ad1_pb13 {
 		pinmux = <MSP_PINMUX(30, MSPM0_PIN_FUNCTION_8)>;
+		input-enable;
 	};
 
 	/* PB14 */
@@ -1435,6 +1445,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pb16: i2s0_wclk_pb16 {
 		pinmux = <MSP_PINMUX(33, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ qspi_sclk_pb16: qspi_sclk_pb16 {
@@ -1486,6 +1497,7 @@
 
 	/omit-if-no-ref/ i2s0_bclk_pa12: i2s0_bclk_pa12 {
 		pinmux = <MSP_PINMUX(34, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ qspi_pico_pa12: qspi_pico_pa12 {
@@ -1529,6 +1541,7 @@
 
 	/omit-if-no-ref/ i2s0_ad0_pa13: i2s0_ad0_pa13 {
 		pinmux = <MSP_PINMUX(35, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ qspi_io2_pa13: qspi_io2_pa13 {
@@ -1587,6 +1600,7 @@
 
 	/omit-if-no-ref/ i2s0_ad1_pa14: i2s0_ad1_pa14 {
 		pinmux = <MSP_PINMUX(36, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ qspi_poci_pa14: qspi_poci_pa14 {
@@ -1661,6 +1675,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pa15: i2s0_wclk_pa15 {
 		pinmux = <MSP_PINMUX(37, MSPM0_PIN_FUNCTION_8)>;
+		input-enable;
 	};
 
 	/* PA16 */
@@ -1772,6 +1787,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pa18: i2s0_wclk_pa18 {
 		pinmux = <MSP_PINMUX(40, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_1_rx_pa18: uc1_1_rx_pa18 {
@@ -1976,6 +1992,7 @@
 
 	/omit-if-no-ref/ i2s0_ad0_pa21: i2s0_ad0_pa21 {
 		pinmux = <MSP_PINMUX(46, MSPM0_PIN_FUNCTION_4)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_1_cts_pa21: uc1_1_cts_pa21 {
@@ -2026,6 +2043,7 @@
 
 	/omit-if-no-ref/ i2s0_bclk_pa22: i2s0_bclk_pa22 {
 		pinmux = <MSP_PINMUX(47, MSPM0_PIN_FUNCTION_4)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ sysctl_clk_out_pa22: sysctl_clk_out_pa22 {
@@ -2089,6 +2107,7 @@
 
 	/omit-if-no-ref/ i2s1_ad0_pb20: i2s1_ad0_pb20 {
 		pinmux = <MSP_PINMUX(48, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc2_cs2_pb20: uc2_cs2_pb20 {
@@ -2118,6 +2137,7 @@
 
 	/omit-if-no-ref/ i2s1_ad1_pb21: i2s1_ad1_pb21 {
 		pinmux = <MSP_PINMUX(49, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc14_rx_pb21: uc14_rx_pb21 {
@@ -2156,6 +2176,7 @@
 
 	/omit-if-no-ref/ i2s1_wclk_pb22: i2s1_wclk_pb22 {
 		pinmux = <MSP_PINMUX(50, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc14_sda_pb22: uc14_sda_pb22 {
@@ -2199,6 +2220,7 @@
 
 	/omit-if-no-ref/ i2s1_bclk_pb23: i2s1_bclk_pb23 {
 		pinmux = <MSP_PINMUX(51, MSPM0_PIN_FUNCTION_5)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc14_cts_pb23: uc14_cts_pb23 {
@@ -2270,6 +2292,7 @@
 
 	/omit-if-no-ref/ i2s0_wclk_pa23: i2s0_wclk_pa23 {
 		pinmux = <MSP_PINMUX(53, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc13_1_pico_pa23: uc13_1_pico_pa23 {
@@ -2335,6 +2358,7 @@
 
 	/omit-if-no-ref/ i2s0_ad1_pa24: i2s0_ad1_pa24 {
 		pinmux = <MSP_PINMUX(54, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc13_1_rx_pa24: uc13_1_rx_pa24 {
@@ -2404,6 +2428,7 @@
 
 	/omit-if-no-ref/ i2s0_ad0_pa25: i2s0_ad0_pa25 {
 		pinmux = <MSP_PINMUX(55, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc13_0_rx_pa25: uc13_0_rx_pa25 {
@@ -2462,6 +2487,7 @@
 
 	/omit-if-no-ref/ i2s0_bclk_pb25: i2s0_bclk_pb25 {
 		pinmux = <MSP_PINMUX(56, MSPM0_PIN_FUNCTION_3)>;
+		input-enable;
 	};
 
 	/omit-if-no-ref/ uc1_0_cts_pb25: uc1_0_cts_pb25 {
