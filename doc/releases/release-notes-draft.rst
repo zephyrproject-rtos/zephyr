@@ -195,6 +195,9 @@ Libraries / Subsystems
   * :c:func:`net_url_parse` splits a URL into its components without copying, with helpers
     to copy a component or the HTTP request target into a buffer and to compare the scheme.
     See :ref:`net_url_interface`.
+  * :c:func:`net_sockaddr_copy` copies an IPv4 or IPv6 socket address into a
+    :c:struct:`net_sockaddr_storage`, reading only as many bytes of the source as its
+    family defines.
   * Threads can block until the network is ready with :c:func:`conn_mgr_wait_ready`,
     instead of tracking connection manager events, see :ref:`conn_mgr_monitoring_waiting`.
     With a ``last_seen`` value, it also paces retries after a failed connection attempt.
