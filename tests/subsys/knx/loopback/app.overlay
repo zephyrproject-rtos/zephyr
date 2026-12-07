@@ -1,0 +1,10 @@
+/*
+ * Copyright (c) 2026 Fabien Proriol
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	knx_loopback: knx-loopback {
+		compatible = "zephyr,knx-loopback";
+	};
+};

@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Fabien Proriol
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Software loopback KNX physical layer (L1) driver.
+
+  Every frame passed to the driver is replayed to its own receive path, so the
+  KNX stack can be exercised without a transceiver or a bus.
+
+compatible: "zephyr,knx-loopback"
+
+include: base.yaml
