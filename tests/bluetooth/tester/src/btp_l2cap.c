@@ -723,7 +723,7 @@ static uint8_t reconfigure(const void *cmd, uint16_t cmd_len,
 	}
 
 	for (int i = 0; i < cp->num; i++) {
-		if (cp->chan_id[i] > CHANNELS) {
+		if (cp->chan_id[i] >= CHANNELS) {
 			return BTP_STATUS_FAILED;
 		}
 
