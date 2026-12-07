@@ -8616,7 +8616,11 @@ ZTESTABLE_STATIC int quic_stream_receive_data(struct quic_stream *stream,
 		}
 	}
 
-	if (is_fin) {
+	/* All data up to the final size is in. The FIN may have come with data
+	 * that was held back out of order, which carries no FIN of its own.
+	 */
+	if (!buf->fin_received && stream->final_size_known &&
+	    buf->read_offset + (buf->tail - buf->head) == stream->peer_final_size) {
 		buf->fin_received = true;
 
 		/* Mark stream as having received all data */
