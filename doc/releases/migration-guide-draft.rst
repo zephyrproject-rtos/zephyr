@@ -1174,16 +1174,18 @@ Networking
   Update applications that call this request to handle this error.
 
 * The packet filter rules of ``npf_local_in_recv_rules``
-  (:kconfig:option:`CONFIG_NET_PKT_FILTER_LOCAL_IN_HOOK`) are now applied to received ICMPv4 and
-  ICMPv6 packets too, where they were applied to UDP and TCP packets only. A non-empty rule list
-  drops the packets that none of its rules accepts, so a list that accepts selected UDP or TCP
-  packets only now drops ICMP. This stops IPv6 from working, as neighbor discovery and MLD are
-  ICMPv6 messages. For IPv4, the device no longer answers pings, gets no answer to its own
-  pings and, with :kconfig:option:`CONFIG_NET_IPV4_PMTU_PTB`, no longer learns the path MTU
-  from Destination Unreachable messages. Add rules that accept ICMP to such a list, for example
-  with :c:macro:`NPF_ICMPV4_MATCH` and :c:macro:`NPF_ICMPV6_MATCH`, see
+  (:kconfig:option:`CONFIG_NET_PKT_FILTER_LOCAL_IN_HOOK`) are now applied to received ICMPv4,
+  ICMPv6 and IGMP packets too, where they were applied to UDP and TCP packets only. A non-empty
+  rule list drops the packets that none of its rules accepts, so a list that accepts selected UDP
+  or TCP packets only now drops ICMP and IGMP. This stops IPv6 from working, as neighbor
+  discovery and MLD are ICMPv6 messages. For IPv4, the device no longer answers pings, gets no
+  answer to its own pings and, with :kconfig:option:`CONFIG_NET_IPV4_PMTU_PTB`, no longer learns
+  the path MTU from Destination Unreachable messages. It no longer answers IGMP membership
+  queries either, so that a router or a switch with IGMP snooping stops forwarding the multicast
+  groups it has joined. Add rules that accept ICMP and IGMP to such a list, for example with
+  :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH` and :c:macro:`NPF_IGMP_MATCH`, see
   :ref:`net_pkt_filter_interface`. A :c:macro:`NPF_LOCAL_IN_MATCH` handler is now called for
-  ICMP packets as well.
+  ICMP and IGMP packets as well.
 
 * ``CONFIG_HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE`` is deprecated in favor of
   :kconfig:option:`CONFIG_HTTP_HUFFMAN_DECODE_BUFFER_SIZE`, which is shared by the

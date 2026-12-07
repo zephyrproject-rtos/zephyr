@@ -267,20 +267,24 @@ Libraries / Subsystems
       :c:enumerator:`ETHERNET_HW_STP_PORT_STATE` capability and takes the port state and FDB
       flushes from the protocol.
 
-  * The ``local_in`` packet filter rules can match UDP and TCP packets by source or destination
-    port with :c:macro:`NPF_UDP_SRC_PORT_MATCH`, :c:macro:`NPF_UDP_DST_PORT_MATCH`,
-    :c:macro:`NPF_TCP_SRC_PORT_MATCH` and :c:macro:`NPF_TCP_DST_PORT_MATCH`, and TCP segments by
-    the flags of their header with :c:macro:`NPF_TCP_FLAGS_MATCH`, see
-    :ref:`net_pkt_filter_interface`. A rule list can thus, for example, drop the TCP connection
-    requests to all but some ports.
+  * Packet filter
 
-  * The ``local_in`` packet filter rules are now applied to received ICMPv4 and ICMPv6 packets
-    as well, and can match them with :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH`,
-    :c:macro:`NPF_ICMPV4_TYPE_MATCH` and :c:macro:`NPF_ICMPV6_TYPE_MATCH`, for example to drop
-    echo requests or router advertisements on an interface, see
-    :ref:`net_pkt_filter_interface` and the :ref:`migration guide <migration_4.6>`. The ICMP
-    message types are now defined in the public :zephyr_file:`include/zephyr/net/icmp.h`
-    header.
+    * The ``local_in`` rules can match UDP and TCP packets by source or destination port with
+      :c:macro:`NPF_UDP_SRC_PORT_MATCH`, :c:macro:`NPF_UDP_DST_PORT_MATCH`,
+      :c:macro:`NPF_TCP_SRC_PORT_MATCH` and :c:macro:`NPF_TCP_DST_PORT_MATCH`, and TCP segments
+      by the flags of their header with :c:macro:`NPF_TCP_FLAGS_MATCH`. A rule list can thus,
+      for example, drop the TCP connection requests to all but some ports.
+    * The ``local_in`` rules are now applied to received ICMPv4, ICMPv6 and IGMP packets as
+      well, see the :ref:`migration guide <migration_4.6>`. They can match them with
+      :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH`,
+      :c:macro:`NPF_ICMPV4_TYPE_MATCH`, :c:macro:`NPF_ICMPV6_TYPE_MATCH` and
+      :c:macro:`NPF_IGMP_MATCH`, for example to drop echo requests or router advertisements on
+      an interface.
+
+    See :ref:`net_pkt_filter_interface`.
+
+  * The ICMP message types are now defined in the public
+    :zephyr_file:`include/zephyr/net/icmp.h` header.
 
   * TCP can scale its window (RFC 7323) when :kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE` is
     enabled, so a connection can use send and receive windows above 64 KB. The window size
