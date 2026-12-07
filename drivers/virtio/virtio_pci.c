@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/pcie/pcie.h>
 #include <zephyr/kernel/mm.h>
@@ -80,7 +81,8 @@ struct virtio_pci_common_cfg {
 #define CAPABILITIES_POINTER_REG 0xd
 #define CAPABILITIES_POINTER_MASK 0xfc
 
-#define VIRTIO_PCI_MSIX_NO_VECTOR 0xffff
+#define VIRTIO_PCI_CMD_INTX_DISABLE 0x00000400U
+#define VIRTIO_PCI_MSIX_NO_VECTOR   0xffff
 
 struct virtio_pci_data {
 	volatile struct virtio_pci_common_cfg *common_cfg;
@@ -115,7 +117,9 @@ void virtio_pci_isr(const struct device *dev)
 	struct virtio_pci_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
 
-	virtio_isr(dev, *data->isr_status, data->virtqueues, data->virtqueue_count);
+	if (data->isr_status != NULL) {
+		virtio_isr(dev, *data->isr_status, data->virtqueues, data->virtqueue_count);
+	}
 
 	k_spin_unlock(&data->isr_lock, key);
 }
@@ -403,18 +407,22 @@ static int virtio_pci_init_common(const struct device *dev)
 	struct virtio_pci_data *data = dev->data;
 	struct virtio_pci_cap vpc;
 	struct virtio_pci_notify_cap vpnc = { .notify_off_multiplier = 0 };
+	void *isr_status = NULL;
 
 	if (conf->pcie->bdf == PCIE_BDF_NONE) {
 		LOG_ERR("no virtio pci device with id 0x%x on the bus", conf->pcie->id);
-		return 1;
+		return -ENODEV;
 	}
 	LOG_INF(
 		"found virtio pci device with id 0x%x and bdf 0x%x", conf->pcie->id, conf->pcie->bdf
 	);
 
+	pcie_set_cmd(conf->pcie->bdf, VIRTIO_PCI_CMD_INTX_DISABLE, true);
+	pcie_set_cmd(conf->pcie->bdf, PCIE_CONF_CMDSTAT_MASTER, false);
+
 	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_COMMON_CFG, &vpc, sizeof(vpc))) {
 		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, (void **)&data->common_cfg)) {
-			return 1;
+			return -ENODEV;
 		}
 	} else {
 		LOG_ERR(
@@ -422,12 +430,12 @@ static int virtio_pci_init_common(const struct device *dev)
 			conf->pcie->id,
 			conf->pcie->bdf
 		);
-		return 1;
+		return -ENODEV;
 	}
 
 	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_ISR_CFG, &vpc, sizeof(vpc))) {
-		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, (void **)&data->isr_status)) {
-			return 1;
+		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, &isr_status)) {
+			return -ENODEV;
 		}
 	} else {
 		LOG_ERR(
@@ -435,14 +443,14 @@ static int virtio_pci_init_common(const struct device *dev)
 			conf->pcie->id,
 			conf->pcie->bdf
 		);
-		return 1;
+		return -ENODEV;
 	}
 
 	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_NOTIFY_CFG, &vpnc, sizeof(vpnc))) {
 		if (!virtio_pci_map_cap(
 				conf->pcie->bdf, (struct virtio_pci_cap *)&vpnc,
 				(void **)&data->notify_cfg)) {
-			return 1;
+			return -ENODEV;
 		}
 		data->notify_off_multiplier = sys_le32_to_cpu(vpnc.notify_off_multiplier);
 	} else {
@@ -451,7 +459,7 @@ static int virtio_pci_init_common(const struct device *dev)
 			conf->pcie->id,
 			conf->pcie->bdf
 		);
-		return 1;
+		return -ENODEV;
 	}
 
 	/*
@@ -464,7 +472,7 @@ static int virtio_pci_init_common(const struct device *dev)
 	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_DEVICE_CFG, &vpc, sizeof(vpc))) {
 		if (!virtio_pci_map_cap(
 				conf->pcie->bdf, &vpc, (void **)&data->device_specific_cfg)) {
-			return 1;
+			return -ENODEV;
 		}
 
 		data->dev_cfg_len = vpc.length;
@@ -491,6 +499,8 @@ static int virtio_pci_init_common(const struct device *dev)
 	 * - initialization is finalized by writing DRIVER_OK bit, which is done by
 	 *   finalize_init() from api
 	 */
+
+	pcie_set_cmd(conf->pcie->bdf, PCIE_CONF_CMDSTAT_MEM, true);
 
 	virtio_pci_reset(dev);
 
@@ -520,10 +530,18 @@ static int virtio_pci_init_common(const struct device *dev)
 			conf->pcie->id,
 			conf->pcie->bdf
 		);
-		return 1;
+		virtio_pci_write_status_bit(dev, DEVICE_STATUS_FAILED);
+		return -ENOTSUP;
 	}
 
 	virtio_pci_write_driver_feature_bit(dev, VIRTIO_F_VERSION_1, 1);
+
+	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+	data->isr_status = isr_status;
+	k_spin_unlock(&data->isr_lock, key);
+	pcie_set_cmd(conf->pcie->bdf, PCIE_CONF_CMDSTAT_MASTER, true);
+	pcie_set_cmd(conf->pcie->bdf, VIRTIO_PCI_CMD_INTX_DISABLE, false);
 
 	return 0;
 };
@@ -590,8 +608,11 @@ static DEVICE_API(virtio, virtio_pci_driver_api) = {
 			DEVICE_DT_INST_GET(inst), 0                                             \
 		);                                                                          \
 		int ret = virtio_pci_init_common(dev);                                      \
+		if (ret != 0) {                                                             \
+			return ret;                                                         \
+		}                                                                           \
 		irq_enable(DT_INST_IRQN(inst));                                             \
-		return ret;                                                                 \
+		return 0;                                                                   \
 	}                                                                               \
 	DEVICE_DT_INST_DEFINE(                                                          \
 		inst,                                                                       \
