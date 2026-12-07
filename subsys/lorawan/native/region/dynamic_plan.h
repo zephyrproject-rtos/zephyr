@@ -43,6 +43,21 @@ struct lwan_dynamic_plan {
 };
 
 /**
+ * @brief Off-time state of a band tracked as a whole.
+ *
+ * A region whose regulator caps the duty cycle of the band rather than of
+ * each sub-band keeps one off-time for all of its channels. The region ops
+ * see no context, so the region owns the state and hands it to the helpers.
+ */
+struct lwan_band_duty_cycle {
+	/** Uptime in ms before which no channel of the band may transmit. */
+	int64_t available_at;
+
+	/** Reciprocal of the duty cycle, 100 for 1%. */
+	uint16_t cycle_inv;
+};
+
+/**
  * @brief Apply a type 0 CFList to the channel table.
  *
  * RP002-1.0.5 3.3.1 gives the dynamic plan regions a CFList of five
@@ -80,6 +95,38 @@ int lwan_dynamic_apply_cflist(const struct lwan_dynamic_plan *plan,
  */
 uint8_t lwan_dynamic_count_enabled(const struct lwan_channel *ch, size_t count, size_t first,
 				   size_t span, uint16_t ch_mask);
+
+/**
+ * @brief Draw a random channel the given datarate can go out on.
+ *
+ * Collects the enabled channels below @p limit that carry @p dr and draws
+ * one at random, which is what RP002-1.0.5 2.2.1 asks of a dynamic plan.
+ * A band with an off-time is checked only once a channel has been found,
+ * so a request the plan can never serve is told apart from one that has
+ * only to wait.
+ *
+ * @param ch Channel array.
+ * @param count Number of entries in @p ch.
+ * @param limit Channels at or above this index are left out of the draw.
+ * @param dr Datarate the frame goes out on.
+ * @param band Band off-time, or NULL for a region without one.
+ * @param freq Output, the chosen frequency.
+ * @param delay_ms Output, how long to wait. Written only on -ENOBUFS.
+ * @retval 0 A channel was chosen.
+ * @retval -ENOENT No channel carries the datarate.
+ * @retval -ENOBUFS The band is closed until @p delay_ms have passed.
+ */
+int lwan_dynamic_select_channel(const struct lwan_channel *ch, size_t count, size_t limit,
+				uint8_t dr, struct lwan_band_duty_cycle *band, uint32_t *freq,
+				int32_t *delay_ms);
+
+/**
+ * @brief Close the band for the off-time its duty cycle asks for.
+ *
+ * @param band Band off-time.
+ * @param airtime_ms Time on air of the frame just sent.
+ */
+void lwan_dynamic_record_tx(struct lwan_band_duty_cycle *band, uint32_t airtime_ms);
 
 #ifdef __cplusplus
 }

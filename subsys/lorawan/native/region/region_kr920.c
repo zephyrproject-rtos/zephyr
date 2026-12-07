@@ -8,7 +8,6 @@
  */
 
 #include <zephyr/kernel.h>
-#include <zephyr/random/random.h>
 #include <string.h>
 
 #include "dynamic_plan.h"
@@ -47,6 +46,13 @@ LOG_MODULE_REGISTER(lorawan_native_kr920, CONFIG_LORAWAN_LOG_LEVEL);
 
 /* KR920 mandatory default channels */
 #define KR920_DEFAULT_CH_COUNT 3
+
+/*
+ * Join-Requests go out on the three default channels, which Table 79 opens to
+ * DR0 through DR5. DR0 is the slowest and so reaches furthest, and the band
+ * carries no dwell time (3.11.3) to argue for anything faster.
+ */
+#define KR920_JOIN_DR 0
 
 /* Highest datarate a KR920 channel carries */
 #define KR920_CH_MAX_DR 5
@@ -348,63 +354,21 @@ static int kr920_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, u
 static int kr920_select_data_channel(const struct lwan_channel *ch, size_t count, uint8_t dr,
 				     uint32_t *freq, int32_t *delay_ms)
 {
-	uint8_t enabled[LWAN_MAX_CHANNELS];
-	uint8_t enabled_count = 0;
-	uint8_t idx;
-
-	ARG_UNUSED(delay_ms);
-
-	for (size_t i = 0; i < count; i++) {
-		if (!ch[i].enabled || ch[i].frequency == 0 || dr < ch[i].min_dr ||
-		    dr > ch[i].max_dr) {
-			continue;
-		}
-
-		enabled[enabled_count++] = i;
-	}
-
-	if (enabled_count == 0) {
-		return -ENOENT;
-	}
-
-	idx = enabled[sys_rand8_get() % enabled_count];
-
-	*freq = ch[idx].frequency;
-
-	return 0;
+	return lwan_dynamic_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, NULL, freq, delay_ms);
 }
 
 static int kr920_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
 				     uint8_t *dr, int32_t *delay_ms)
 {
-	uint8_t enabled[KR920_DEFAULT_CH_COUNT];
-	uint8_t enabled_count = 0;
-	uint8_t idx;
+	int ret;
 
-	ARG_UNUSED(delay_ms);
-
-	/*
-	 * For join requests, only the 3 default channels
-	 * (922.1, 922.3, 922.5) may be used, at DR0-DR5.
-	 * Select randomly among enabled default channels.
-	 */
-	for (size_t i = 0; i < MIN(count, (size_t)KR920_DEFAULT_CH_COUNT); i++) {
-		if (!ch[i].enabled) {
-			continue;
-		}
-
-		enabled[enabled_count++] = i;
+	ret = lwan_dynamic_select_channel(ch, count, KR920_DEFAULT_CH_COUNT, KR920_JOIN_DR, NULL,
+					  freq, delay_ms);
+	if (ret != 0) {
+		return ret;
 	}
 
-	if (enabled_count == 0) {
-		return -ENOENT;
-	}
-
-	idx = enabled[sys_rand8_get() % enabled_count];
-
-	*freq = ch[idx].frequency;
-	/* Use DR0 for join requests (maximum range) */
-	*dr = 0;
+	*dr = KR920_JOIN_DR;
 
 	return 0;
 }

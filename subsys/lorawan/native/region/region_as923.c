@@ -8,7 +8,6 @@
  */
 
 #include <zephyr/kernel.h>
-#include <zephyr/random/random.h>
 
 #include "dynamic_plan.h"
 #include <lorawan.h>
@@ -143,12 +142,9 @@ static const uint8_t as923_dl_dwell_rx1_dr[AS923_DR_COUNT][AS923_MAX_RX1_DR_OFFS
  */
 #define AS923_DUTY_CYCLE_INV 100
 
-static int64_t as923_available_at;
-
-static bool as923_band_available(void)
-{
-	return as923_available_at <= k_uptime_get();
-}
+static struct lwan_band_duty_cycle as923_band = {
+	.cycle_inv = AS923_DUTY_CYCLE_INV,
+};
 
 static int as923_get_default_channels(struct lwan_channel *ch, size_t *count)
 {
@@ -399,41 +395,11 @@ static int as923_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, u
 	return 0;
 }
 
-static int as923_select_channel(const struct lwan_channel *ch, size_t count, size_t limit,
-				uint8_t dr, uint32_t *freq, int32_t *delay_ms)
-{
-	uint8_t candidates[LWAN_MAX_CHANNELS];
-	uint8_t candidate_count = 0;
-
-	for (size_t i = 0; i < MIN(count, limit); i++) {
-		if (!ch[i].enabled || ch[i].frequency == 0 || dr < ch[i].min_dr ||
-		    dr > ch[i].max_dr) {
-			continue;
-		}
-
-		candidates[candidate_count++] = i;
-	}
-
-	if (candidate_count == 0) {
-		return -ENOENT;
-	}
-
-	if (!as923_band_available()) {
-		int64_t wait = as923_available_at - k_uptime_get() + 1;
-
-		*delay_ms = (wait > 0) ? (int32_t)wait : 1;
-		return -ENOBUFS;
-	}
-
-	*freq = ch[candidates[sys_rand8_get() % candidate_count]].frequency;
-
-	return 0;
-}
-
 static int as923_select_data_channel(const struct lwan_channel *ch, size_t count, uint8_t dr,
 				     uint32_t *freq, int32_t *delay_ms)
 {
-	return as923_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, freq, delay_ms);
+	return lwan_dynamic_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, &as923_band, freq,
+					   delay_ms);
 }
 
 static int as923_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
@@ -445,8 +411,8 @@ static int as923_select_join_channel(const struct lwan_channel *ch, size_t count
 	 * Only the two default channels carry a Join-Request, and the slowest
 	 * datarate the range allows is DR2 (Table 66).
 	 */
-	ret = as923_select_channel(ch, count, AS923_DEFAULT_CH_COUNT, AS923_JOIN_DR, freq,
-				   delay_ms);
+	ret = lwan_dynamic_select_channel(ch, count, AS923_DEFAULT_CH_COUNT, AS923_JOIN_DR,
+					  &as923_band, freq, delay_ms);
 	if (ret != 0) {
 		return ret;
 	}
@@ -458,14 +424,9 @@ static int as923_select_join_channel(const struct lwan_channel *ch, size_t count
 
 static void as923_record_tx(uint32_t freq, uint32_t airtime_ms)
 {
-	uint32_t off_time = airtime_ms * (AS923_DUTY_CYCLE_INV - 1);
-
 	ARG_UNUSED(freq);
 
-	as923_available_at = k_uptime_get() + off_time;
-
-	LOG_DBG("Band off-time %u ms (airtime %u ms, dc 1/%u)", off_time, airtime_ms,
-		AS923_DUTY_CYCLE_INV);
+	lwan_dynamic_record_tx(&as923_band, airtime_ms);
 }
 
 const struct lwan_region_ops as923_ops = {

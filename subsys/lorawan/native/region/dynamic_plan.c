@@ -4,6 +4,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/random/random.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/byteorder.h>
 
@@ -91,4 +92,48 @@ uint8_t lwan_dynamic_count_enabled(const struct lwan_channel *ch, size_t count, 
 	}
 
 	return enabled;
+}
+
+int lwan_dynamic_select_channel(const struct lwan_channel *ch, size_t count, size_t limit,
+				uint8_t dr, struct lwan_band_duty_cycle *band, uint32_t *freq,
+				int32_t *delay_ms)
+{
+	uint8_t candidates[LWAN_MAX_CHANNELS];
+	uint8_t candidate_count = 0;
+
+	__ASSERT_NO_MSG(count <= LWAN_MAX_CHANNELS);
+
+	for (size_t i = 0; i < MIN(count, limit); i++) {
+		if (!ch[i].enabled || ch[i].frequency == 0 || dr < ch[i].min_dr ||
+		    dr > ch[i].max_dr) {
+			continue;
+		}
+
+		candidates[candidate_count++] = (uint8_t)i;
+	}
+
+	if (candidate_count == 0) {
+		return -ENOENT;
+	}
+
+	if (band != NULL && band->available_at > k_uptime_get()) {
+		int64_t wait = band->available_at - k_uptime_get() + 1;
+
+		*delay_ms = (wait > 0) ? (int32_t)wait : 1;
+		return -ENOBUFS;
+	}
+
+	*freq = ch[candidates[sys_rand8_get() % candidate_count]].frequency;
+
+	return 0;
+}
+
+void lwan_dynamic_record_tx(struct lwan_band_duty_cycle *band, uint32_t airtime_ms)
+{
+	uint32_t off_time = airtime_ms * (band->cycle_inv - 1);
+
+	band->available_at = k_uptime_get() + (int64_t)off_time;
+
+	LOG_DBG("Band off-time %u ms (airtime %u ms, dc 1/%u)", off_time, airtime_ms,
+		band->cycle_inv);
 }

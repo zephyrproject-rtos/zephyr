@@ -8,7 +8,6 @@
  */
 
 #include <zephyr/kernel.h>
-#include <zephyr/random/random.h>
 
 #include "dynamic_plan.h"
 #include <lorawan.h>
@@ -84,12 +83,9 @@ static const struct lwan_dr_params ru864_dr_table[] = {
  */
 #define RU864_DUTY_CYCLE_INV 100
 
-static int64_t ru864_available_at;
-
-static bool ru864_band_available(void)
-{
-	return ru864_available_at <= k_uptime_get();
-}
+static struct lwan_band_duty_cycle ru864_band = {
+	.cycle_inv = RU864_DUTY_CYCLE_INV,
+};
 
 static int ru864_get_default_channels(struct lwan_channel *ch, size_t *count)
 {
@@ -306,41 +302,11 @@ static int ru864_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, u
 	return 0;
 }
 
-static int ru864_select_channel(const struct lwan_channel *ch, size_t count, size_t limit,
-				uint8_t dr, uint32_t *freq, int32_t *delay_ms)
-{
-	uint8_t candidates[LWAN_MAX_CHANNELS];
-	uint8_t candidate_count = 0;
-
-	for (size_t i = 0; i < MIN(count, limit); i++) {
-		if (!ch[i].enabled || ch[i].frequency == 0 || dr < ch[i].min_dr ||
-		    dr > ch[i].max_dr) {
-			continue;
-		}
-
-		candidates[candidate_count++] = i;
-	}
-
-	if (candidate_count == 0) {
-		return -ENOENT;
-	}
-
-	if (!ru864_band_available()) {
-		int64_t wait = ru864_available_at - k_uptime_get() + 1;
-
-		*delay_ms = (wait > 0) ? (int32_t)wait : 1;
-		return -ENOBUFS;
-	}
-
-	*freq = ch[candidates[sys_rand8_get() % candidate_count]].frequency;
-
-	return 0;
-}
-
 static int ru864_select_data_channel(const struct lwan_channel *ch, size_t count, uint8_t dr,
 				     uint32_t *freq, int32_t *delay_ms)
 {
-	return ru864_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, freq, delay_ms);
+	return lwan_dynamic_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, &ru864_band, freq,
+					   delay_ms);
 }
 
 static int ru864_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
@@ -349,8 +315,8 @@ static int ru864_select_join_channel(const struct lwan_channel *ch, size_t count
 	int ret;
 
 	/* Only the two default channels carry a Join-Request (Table 101). */
-	ret = ru864_select_channel(ch, count, RU864_DEFAULT_CH_COUNT, RU864_JOIN_DR, freq,
-				   delay_ms);
+	ret = lwan_dynamic_select_channel(ch, count, RU864_DEFAULT_CH_COUNT, RU864_JOIN_DR,
+					  &ru864_band, freq, delay_ms);
 	if (ret != 0 && ret != -ENOBUFS) {
 		return ret;
 	}
@@ -362,14 +328,9 @@ static int ru864_select_join_channel(const struct lwan_channel *ch, size_t count
 
 static void ru864_record_tx(uint32_t freq, uint32_t airtime_ms)
 {
-	uint32_t off_time = airtime_ms * (RU864_DUTY_CYCLE_INV - 1);
-
 	ARG_UNUSED(freq);
 
-	ru864_available_at = k_uptime_get() + off_time;
-
-	LOG_DBG("Band off-time %u ms (airtime %u ms, dc 1/%u)", off_time, airtime_ms,
-		RU864_DUTY_CYCLE_INV);
+	lwan_dynamic_record_tx(&ru864_band, airtime_ms);
 }
 
 const struct lwan_region_ops ru864_ops = {
