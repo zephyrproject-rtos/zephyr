@@ -718,6 +718,20 @@ static int can_renesas_ra_get_state(const struct device *dev, enum can_state *st
 		return 0;
 	}
 
+	if (data->fsp_canfd_ctrl.open == 0) {
+		/* The channel is only opened by the first can_start(), registers not mapped yet */
+		if (state != NULL) {
+			*state = CAN_STATE_STOPPED;
+		}
+
+		if (err_cnt != NULL) {
+			err_cnt->tx_err_cnt = 0U;
+			err_cnt->rx_err_cnt = 0U;
+		}
+
+		return 0;
+	}
+
 	if (FSP_SUCCESS != can_api->infoGet(data->fsp_can.p_ctrl, &fsp_info)) {
 		LOG_DBG("CAN get state info failed");
 		return -EIO;
