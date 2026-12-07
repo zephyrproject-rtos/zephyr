@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config H5_CODEC
+	bool
+	select CRC
+	help
+	  Shared H:5 packet framing and validation.
