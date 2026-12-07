@@ -64,19 +64,25 @@ static void ipm_ti_k3_rproc_callback(const struct device *parent, void *user_dat
 {
 	const struct device *dev = user_data;
 	struct ipm_ti_k3_rproc_data *data = dev->data;
+	uint32_t resp;
 
-	if (msg != NULL && *(volatile uint32_t *)msg == RP_MBOX_SHUTDOWN) {
-		uint32_t ack = RP_MBOX_SHUTDOWN_ACK;
+	if (msg != NULL) {
+		switch (*(volatile uint32_t *)msg) {
+		case RP_MBOX_SHUTDOWN:
+			resp = RP_MBOX_SHUTDOWN_ACK;
 
-		if (ipm_send(parent, 0, id, &ack, sizeof(ack)) == 0) {
-			/*
-			 * The host tears down the vrings and resets this core
-			 * once it has the ACK, so nothing more may run.
-			 */
-			halt_for_host_reset();
+			if (ipm_send(parent, 0, id, &resp, sizeof(resp)) == 0) {
+				/*
+				 * The host tears down the vrings and resets this core
+				 * once it has the ACK, so nothing more may run.
+				 */
+				halt_for_host_reset();
+			}
+			LOG_ERR("could not acknowledge the host's shutdown request");
+			return;
+		default:
+			break;
 		}
-		LOG_ERR("could not acknowledge the host's shutdown request");
-		return;
 	}
 
 	if (data->callback != NULL) {
