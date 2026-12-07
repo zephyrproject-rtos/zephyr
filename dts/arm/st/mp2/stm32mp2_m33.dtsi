@@ -202,8 +202,11 @@
 		};
 
 		mailbox: ipcc1@40490000 {
-			compatible = "st,stm32-ipcc-mailbox";
+			compatible = "st,mbox-stm32-ipcc", "st,stm32-ipcc-mailbox";
 			reg = <0x40490000 0x400>;
+			#mbox-cells = <1>;
+			st,proc-id = <2>;
+			st,channels-count = <16>;
 			status = "disabled";
 		};
 
