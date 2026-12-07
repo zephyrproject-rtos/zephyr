@@ -206,10 +206,17 @@ _not_checking_user_context:
 	s32i a1, a13, 0
 
 	l32i a2, a1, ___xtensa_irq_bsa_t_a2_OFFSET
+#if XCHAL_HAVE_MINMAX && (K_SYSCALL_BAD == (K_SYSCALL_LIMIT - 1))
+	/* Turn invalid ids into K_SYSCALL_BAD without a branch */
+	movi a0, K_SYSCALL_BAD
+	minu a2, a2, a0
+#else
 	movi a0, K_SYSCALL_LIMIT
-	bgeu a2, a0, _bad_syscall
-
+	bltu a2, a0, _id_ok
+	movi a2, K_SYSCALL_BAD
 _id_ok:
+#endif
+
 	/* Find the function handler for the given syscall id. */
 	movi a14, _k_syscall_table
 	addx4 a2, a2, a14
@@ -275,35 +282,25 @@ _id_ok:
 
 	callx4 a2
 
-	/* Going back before stack frame pointer on stack to
-	 * actual the stack frame. So restoration of registers
-	 * can be done properly when finishing syscalls.
-	 */
-	addi a1, a1, 16
-
-	/* copy return value. Lets put it in the top of stack
-	 * because registers will be clobbered when restoring
-	 * the user register windows.
-	 */
-	l32i a3, a1, 0
-	s32i a6, a3, ___xtensa_irq_bsa_t_a2_OFFSET
-
 _syscall_returned:
 	/* Disable interrupts as we are restoring context, and set
 	 * PS.EXCM before restoring the zero-overhead loop registers of
 	 * the user code: it disables the loop-back, which would
 	 * otherwise be taken at a LEND chosen by the user code in the
-	 * kernel code up to the RFI.
+	 * kernel code up to the RFI.  Both are set by one write, the
+	 * other fields are those of the kernel code running here.
 	 */
-	rsil a0, 0xf
-	rsr.ps a0
-	movi a3, PS_EXCM_MASK
-	or a0, a0, a3
+	movi a0, PS_WOE|PS_UM|PS_EXCM|PS_INTLEVEL(0xf)
 	wsr.ps a0
 	rsync
 
-	/* Pop the pointer to the BSA. */
-	addi a1, a1, 4
+	/* Pop the ssf frame and the pointer to the BSA, and copy the
+	 * return value to the BSA, as registers will be clobbered when
+	 * restoring the user register windows.  A1 is not 16-byte aligned
+	 * any more, so this is done with interrupts masked.
+	 */
+	addi a1, a1, 20
+	s32i a6, a1, ___xtensa_irq_bsa_t_a2_OFFSET
 
 #if XCHAL_HAVE_THREADPTR
 #ifdef CONFIG_THREAD_LOCAL_STORAGE
@@ -317,7 +314,10 @@ _syscall_returned:
 #endif
 #endif /* XCHAL_HAVE_THREADPTR */
 
-	ODD_REG_RESTORE a3, a1
+	/* EXCCAUSE is privileged, so it is not part of the state of the
+	 * user code and is left as it is.
+	 */
+	ODD_REG_RESTORE a3, a1, RESTORE_EXCCAUSE=0
 
 	l32i a3, a1, ___xtensa_irq_bsa_t_ps_OFFSET
 	wsr.ZSR_EPS a3
@@ -325,17 +325,14 @@ _syscall_returned:
 	l32i a3, a1, ___xtensa_irq_bsa_t_pc_OFFSET
 	wsr.ZSR_EPC a3
 
-	j xtensa_user_return
-
-_bad_syscall:
-	movi a2, K_SYSCALL_BAD
-	j _id_ok
+	/* Fall through to xtensa_user_return */
 
 /*
  * xtensa_user_return
  *
- * Arrive here via a jump, to return to user mode from a frame built
- * at the top of the privileged stack by an entry from user mode.
+ * Entered from the syscall exit above, to return to user mode from a
+ * frame built at the top of the privileged stack by an entry from user
+ * mode.
  * A1 points to the BSA, with the struct xtensa_user_windows right
  * above it.  Everything but A0-A3 and the register windows has been
  * restored, and ZSR_EPS/ZSR_EPC hold the PS/PC to return to.
@@ -350,14 +347,11 @@ _bad_syscall:
  */
 .global xtensa_user_return
 .type xtensa_user_return, @function
-.align 4
 xtensa_user_return:
 	wsr a1, ZSR_A0SAVE
-	movi a2, ___xtensa_irq_bsa_t_SIZEOF
-	add a2, a2, a1
-	l32i a0, a2, ___xtensa_user_windows_t_windowstart_OFFSET
+	l32i a0, a1, (___xtensa_irq_bsa_t_SIZEOF + ___xtensa_user_windows_t_windowstart_OFFSET)
 	wsr a0, WINDOWSTART
-	l32i a0, a2, ___xtensa_user_windows_t_windowbase_OFFSET
+	l32i a0, a1, (___xtensa_irq_bsa_t_SIZEOF + ___xtensa_user_windows_t_windowbase_OFFSET)
 	wsr a0, WINDOWBASE
 	rsync
 

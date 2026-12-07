@@ -210,11 +210,12 @@
  * Restores the oddball shift/loop context registers in the base save
  * area pointed to by the register specified by parameter BSA_PTR.
  * On exit, the scratch register specified by parameter SCRATCH_REG
- * will have been modified.
+ * will have been modified.  EXCCAUSE is restored unless parameter
+ * RESTORE_EXCCAUSE is 0.
  *
  * Does not restore the PS/PC save locations.
  */
-.macro ODD_REG_RESTORE SCRATCH_REG, BSA_PTR
+.macro ODD_REG_RESTORE SCRATCH_REG, BSA_PTR, RESTORE_EXCCAUSE=1
 	l32i \SCRATCH_REG, \BSA_PTR, ___xtensa_irq_bsa_t_sar_OFFSET
 	wsr.sar \SCRATCH_REG
 #if XCHAL_HAVE_LOOPS
@@ -225,8 +226,10 @@
 	l32i \SCRATCH_REG, \BSA_PTR, ___xtensa_irq_bsa_t_lcount_OFFSET
 	wsr.lcount \SCRATCH_REG
 #endif
+.if \RESTORE_EXCCAUSE
 	l32i \SCRATCH_REG, \BSA_PTR, ___xtensa_irq_bsa_t_exccause_OFFSET
 	wsr.exccause \SCRATCH_REG
+.endif
 #if XCHAL_HAVE_S32C1I
 	l32i \SCRATCH_REG, \BSA_PTR, ___xtensa_irq_bsa_t_scompare1_OFFSET
 	wsr.scompare1 \SCRATCH_REG
