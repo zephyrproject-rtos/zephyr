@@ -130,56 +130,61 @@ static bool consume_cqe(int32_t *result, void **userdata)
 	return true;
 }
 
+static bool wait_for_cqe(int32_t *result, void **userdata, uint32_t timeout_ms)
+{
+	int64_t deadline = k_uptime_get() + timeout_ms;
+
+	do {
+		if (consume_cqe(result, userdata)) {
+			return true;
+		}
+		k_msleep(1);
+	} while (k_uptime_get() < deadline);
+
+	return consume_cqe(result, userdata);
+}
+
 ZTEST_F(akm09918c, test_async_overlapping_reads)
 {
 	uint8_t status = AKM09918C_ST1_DRDY;
 	void *userdata = NULL;
 	int32_t result = 0;
-	uint32_t cqe_count = 0U;
-	uint32_t first_count = 0U;
-	uint32_t second_count = 0U;
-	int32_t first_result = -EIO;
-	int32_t second_result = 0;
 
 	akm09918c_emul_set_reg(fixture->target, AKM09918C_REG_ST1, &status, 1);
 
-	/* Submit read #2 while read #1's 9 ms measurement delay is in flight */
+	/* Submit reads #2 and #3 while read #1's 9 ms measurement delay is in flight */
 	zassert_ok(sensor_read_async_mempool(&iodev, &rtio_ctx, UINT_TO_POINTER(1U)));
 	k_msleep(1);
 	zassert_ok(sensor_read_async_mempool(&iodev, &rtio_ctx, UINT_TO_POINTER(2U)));
+	zassert_ok(sensor_read_async_mempool(&iodev, &rtio_ctx, UINT_TO_POINTER(3U)));
 
-	k_msleep(20);
+	for (unsigned int expected = 1U; expected <= 3U; expected++) {
+		zassert_true(wait_for_cqe(&result, &userdata, 50U),
+			     "Timed out waiting for read #%u", expected);
+		zassert_equal(userdata, UINT_TO_POINTER(expected),
+			      "Expected FIFO userdata %u, got %p", expected, userdata);
+		zassert_ok(result, "Expected read #%u to succeed, got %d", expected, result);
 
-	while (consume_cqe(&result, &userdata)) {
-		cqe_count++;
-		if (userdata == UINT_TO_POINTER(1U)) {
-			first_count++;
-			first_result = result;
-		} else if (userdata == UINT_TO_POINTER(2U)) {
-			second_count++;
-			second_result = result;
-		} else {
-			zassert_unreachable("Unexpected CQE userdata %p (result=%d)", userdata,
-					    result);
+		/* Emulator clears ST1_DRDY on TMPS read; re-arm immediately while the
+		 * next queued read is in its 9 ms measurement window.
+		 */
+		if (expected < 3U) {
+			akm09918c_emul_set_reg(fixture->target, AKM09918C_REG_ST1, &status, 1);
 		}
 	}
 
-	zassert_equal(cqe_count, 2U, "Expected 2 CQEs, got %u", cqe_count);
-	zassert_equal(first_count, 1U, "Expected read #1 to complete once, got %u", first_count);
-	zassert_equal(second_count, 1U, "Expected read #2 to complete once, got %u", second_count);
-	zassert_ok(first_result, "Expected read #1 to succeed, got %d", first_result);
-	zassert_equal(second_result, -EBUSY, "Expected read #2 to fail with -EBUSY, got %d",
-		      second_result);
+	zassert_false(consume_cqe(&result, &userdata),
+		      "Unexpected extra CQE after overlapping reads");
 
-	/* Re-arm DRDY (emulator clears it on TMPS read) and verify busy flag unlocked */
+	/* Re-arm DRDY and verify the driver returned cleanly to idle after draining */
 	akm09918c_emul_set_reg(fixture->target, AKM09918C_REG_ST1, &status, 1);
-	zassert_ok(sensor_read_async_mempool(&iodev, &rtio_ctx, UINT_TO_POINTER(3U)));
-	k_msleep(20);
+	zassert_ok(sensor_read_async_mempool(&iodev, &rtio_ctx, UINT_TO_POINTER(4U)));
 
-	zassert_true(consume_cqe(&result, &userdata), "Expected sequential read #3 to complete");
-	zassert_equal(userdata, UINT_TO_POINTER(3U), "Unexpected userdata for read #3");
-	zassert_ok(result, "Expected sequential read #3 to succeed, got %d", result);
-	zassert_false(consume_cqe(&result, &userdata), "Unexpected extra CQE after read #3");
+	zassert_true(wait_for_cqe(&result, &userdata, 50U),
+		     "Expected sequential read #4 to complete");
+	zassert_equal(userdata, UINT_TO_POINTER(4U), "Unexpected userdata for read #4");
+	zassert_ok(result, "Expected sequential read #4 to succeed, got %d", result);
+	zassert_false(consume_cqe(&result, &userdata), "Unexpected extra CQE after read #4");
 }
 
 #endif /* CONFIG_SENSOR_ASYNC_API */

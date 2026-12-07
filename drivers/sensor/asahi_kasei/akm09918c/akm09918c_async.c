@@ -36,44 +36,30 @@ static int akm09918c_flush_cqes(struct rtio *rtio_ctx)
 
 static void akm09918c_finish(struct akm09918c_data *data, struct rtio_iodev_sqe *iodev_sqe, int rc)
 {
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	struct mpsc_node *next = mpsc_pop(&data->pending_sqes);
+
 	data->work_ctx.iodev_sqe = NULL;
-	atomic_clear(&data->busy);
+	if (next != NULL) {
+		data->active_sqe = CONTAINER_OF(next, struct rtio_iodev_sqe, q);
+	} else {
+		data->active_sqe = NULL;
+	}
+	k_spin_unlock(&data->lock, key);
 
 	if (rc == 0) {
 		rtio_iodev_sqe_ok(iodev_sqe, 0);
 	} else {
 		rtio_iodev_sqe_err(iodev_sqe, rc);
 	}
+
+	if (next != NULL) {
+		k_work_submit(&data->next_work);
+	}
 }
 
-void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+static void akm09918c_start_read(struct akm09918c_data *data, struct rtio_iodev_sqe *iodev_sqe)
 {
-	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
-	struct akm09918c_data *data = dev->data;
-	const struct sensor_chan_spec *const channels = cfg->channels;
-	const size_t num_channels = cfg->count;
-
-	/* Check if the requested channels are supported */
-	for (size_t i = 0; i < num_channels; i++) {
-		switch (channels[i].chan_type) {
-		case SENSOR_CHAN_MAGN_X:
-		case SENSOR_CHAN_MAGN_Y:
-		case SENSOR_CHAN_MAGN_Z:
-		case SENSOR_CHAN_MAGN_XYZ:
-		case SENSOR_CHAN_ALL:
-			break;
-		default:
-			LOG_ERR("Unsupported channel type %d", channels[i].chan_type);
-			rtio_iodev_sqe_err(iodev_sqe, -ENOTSUP);
-			return;
-		}
-	}
-
-	if (!atomic_cas(&data->busy, 0, 1)) {
-		rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
-		return;
-	}
-
 	struct rtio_sqe *writeByte_sqe = i2c_rtio_copy_reg_write_byte(
 		data->rtio_ctx, data->iodev, AKM09918C_REG_CNTL2, AKM09918C_CNTL2_SINGLE_MEASURE);
 	struct rtio_sqe *cb_sqe = rtio_sqe_acquire(data->rtio_ctx);
@@ -93,6 +79,55 @@ void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe
 		rtio_sqe_drop_all(data->rtio_ctx);
 		akm09918c_finish(data, iodev_sqe, -ENOMEM);
 	}
+}
+
+void akm09918c_next_work_handler(struct k_work *work)
+{
+	struct akm09918c_data *data = CONTAINER_OF(work, struct akm09918c_data, next_work);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	struct rtio_iodev_sqe *iodev_sqe = data->active_sqe;
+
+	k_spin_unlock(&data->lock, key);
+	if (iodev_sqe != NULL) {
+		akm09918c_start_read(data, iodev_sqe);
+	}
+}
+
+void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
+	struct akm09918c_data *data = dev->data;
+	const struct sensor_chan_spec *const channels = cfg->channels;
+	const size_t num_channels = cfg->count;
+	k_spinlock_key_t key;
+
+	/* Check if the requested channels are supported */
+	for (size_t i = 0; i < num_channels; i++) {
+		switch (channels[i].chan_type) {
+		case SENSOR_CHAN_MAGN_X:
+		case SENSOR_CHAN_MAGN_Y:
+		case SENSOR_CHAN_MAGN_Z:
+		case SENSOR_CHAN_MAGN_XYZ:
+		case SENSOR_CHAN_ALL:
+			break;
+		default:
+			LOG_ERR("Unsupported channel type %d", channels[i].chan_type);
+			rtio_iodev_sqe_err(iodev_sqe, -ENOTSUP);
+			return;
+		}
+	}
+
+	key = k_spin_lock(&data->lock);
+	if (data->active_sqe == NULL) {
+		data->active_sqe = iodev_sqe;
+	} else {
+		mpsc_push(&data->pending_sqes, &iodev_sqe->q);
+		k_spin_unlock(&data->lock, key);
+		return;
+	}
+	k_spin_unlock(&data->lock, key);
+
+	akm09918c_start_read(data, iodev_sqe);
 }
 
 void akm09918_after_start_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe,

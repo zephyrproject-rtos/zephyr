@@ -11,7 +11,8 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/rtio/rtio.h>
-#include <zephyr/sys/atomic.h>
+#include <zephyr/sys/mpsc_lockfree.h>
+#include <zephyr/spinlock.h>
 
 #include "akm09918c_reg.h"
 
@@ -37,7 +38,6 @@ struct akm09918c_data {
 	int16_t z_sample;
 	uint8_t mode;
 #ifdef CONFIG_SENSOR_ASYNC_API
-	atomic_t busy;
 	struct akm09918c_async_fetch_ctx {
 		struct rtio_iodev_sqe *iodev_sqe;
 		uint64_t timestamp;
@@ -46,6 +46,10 @@ struct akm09918c_data {
 	/* for communication to the bus controller */
 	struct rtio *rtio_ctx;
 	struct rtio_iodev *iodev;
+	struct mpsc pending_sqes;
+	struct rtio_iodev_sqe *active_sqe;
+	struct k_work next_work;
+	struct k_spinlock lock;
 #endif
 };
 
@@ -112,6 +116,8 @@ struct akm09918c_encoded_data {
 void akm09918_async_fetch(struct k_work *work);
 
 int akm09918c_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
+
+void akm09918c_next_work_handler(struct k_work *work);
 
 void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe);
 void akm09918_after_start_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe, int result,
