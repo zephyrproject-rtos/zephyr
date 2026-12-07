@@ -263,7 +263,6 @@
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
 		prescaler = <16>;
 		#pwm-cells = <3>;
-		power-domains = <&deep_sleep_off_domain>;
 		status = "disabled";
 	};
 
@@ -316,6 +315,7 @@
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
 		dmas = <&edma 2 34>, <&edma 3 33>;
 		dma-names = "tx", "rx";
+		power-domains = <&deep_sleep_off_domain>;
 		status = "disabled";
 	};
 
