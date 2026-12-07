@@ -5,6 +5,7 @@
  */
 
 #include <pthread.h>
+#include <string.h>
 
 #include <zephyr/ztest.h>
 
@@ -53,6 +54,22 @@ ZTEST(cond, test_pthread_condattr)
 
 	zassert_ok(pthread_condattr_init(&att));
 
+	zassert_ok(pthread_condattr_destroy(&att));
+}
+
+/**
+ * @brief Test pthread_condattr_init() with an uninitialized attribute object
+ *
+ * @details The object has indeterminate contents before the call, so the
+ * implementation must not inspect them.
+ */
+ZTEST(cond, test_pthread_condattr_init_uninitialized)
+{
+	pthread_condattr_t att;
+
+	memset(&att, 0xff, sizeof(att));
+
+	zassert_ok(pthread_condattr_init(&att));
 	zassert_ok(pthread_condattr_destroy(&att));
 }
 
