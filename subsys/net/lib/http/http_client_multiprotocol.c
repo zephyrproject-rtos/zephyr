@@ -18,7 +18,8 @@
 
 LOG_MODULE_REGISTER(net_http_client_mp, CONFIG_NET_HTTP_LOG_LEVEL);
 
-BUILD_ASSERT(IS_ENABLED(CONFIG_HTTP_CLIENT_VERSION_2), "Some HTTP version needs to be enabled");
+BUILD_ASSERT(IS_ENABLED(CONFIG_HTTP_CLIENT_VERSION_1) || IS_ENABLED(CONFIG_HTTP_CLIENT_VERSION_2),
+	     "Some HTTP version needs to be enabled");
 
 #define HTTP_WAIT_SLICE_MS 1000
 
@@ -74,7 +75,7 @@ static const struct http_client_ops *http_client_get_ops(enum http_client_versio
 
 	switch (version) {
 	case HTTP_CLIENT_VERSION_1_1:
-		ops = NULL; /* Placeholder for future implementation */
+		ops = http_client_get_http1_ops();
 		break;
 	case HTTP_CLIENT_VERSION_2:
 		ops = http_client_get_http2_ops();
@@ -1048,6 +1049,21 @@ int http_client_send_request(struct http_client *client,
 		NET_ERR("A request is already in flight");
 		ret = -EBUSY;
 		goto error;
+	}
+
+	/* Nothing reads a synchronous session between two requests. Whatever
+	 * an HTTP/1.1 server sent meanwhile is no response to this request
+	 * (RFC 9112, Section 9.3) and ends the session, as does a connection
+	 * the server closed.
+	 */
+	if (!client->session.async && client->version == HTTP_CLIENT_VERSION_1_1) {
+		client_receive_locked(client, 0);
+
+		if (client->session.state != HTTP_CLIENT_SESSION_OPEN) {
+			NET_ERR("Client HTTP session closed");
+			ret = -ENOTCONN;
+			goto error;
+		}
 	}
 
 	stream = http_stream_alloc(&client->session);

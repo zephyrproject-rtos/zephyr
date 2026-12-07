@@ -81,6 +81,12 @@ struct http_client_ops {
 	int (*transport_closed)(struct http_client *client);
 };
 
+#if defined(CONFIG_HTTP_CLIENT_VERSION_1)
+const struct http_client_ops *http_client_get_http1_ops(void);
+#else
+static inline const struct http_client_ops *http_client_get_http1_ops(void) { return NULL; }
+#endif
+
 #if defined(CONFIG_HTTP_CLIENT_VERSION_2)
 const struct http_client_ops *http_client_get_http2_ops(void);
 #else
@@ -194,9 +200,8 @@ int http_client_request_fields_foreach(struct http_client *client,
 				       struct http_client_stream *stream, bool pseudo_headers,
 				       http_client_field_cb_t cb, void *user_data);
 
-/* Response handling shared by the protocol layers that receive a response as
- * a list of fields (HTTP/2, HTTP/3). All of it is called with the client lock
- * held.
+/* Response handling shared by the protocol layers. All of it is called with
+ * the client lock held.
  */
 
 /* Start on a header block of the response. Nothing is kept of the block
@@ -211,6 +216,13 @@ void http_client_response_block_begin(struct http_client_stream *stream);
  */
 int http_client_response_field(struct http_client_stream *stream, const char *name,
 			       size_t name_len, const char *value, size_t value_len);
+
+/* Note the content type or content encoding a field carries in the response
+ * of the stream; any other field is ignored. For a protocol layer that takes
+ * the rest of the summary from elsewhere (HTTP/1.1).
+ */
+void http_client_response_content_field(struct http_client_stream *stream, const char *name,
+					size_t name_len, const char *value, size_t value_len);
 
 /* Keep a field of the header block for the application, which gets it with
  * the response of the stream. A pseudo-header is left out. Returns -ENOMEM

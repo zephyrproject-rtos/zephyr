@@ -83,7 +83,7 @@ config HTTP_CLIENT_MULTIPROTOCOL
 	select EXPERIMENTAL
 	help
 	  HTTP client API designed to carry HTTP/1.1, HTTP/2 and HTTP/3 over
-	  pluggable transports. Only HTTP/2 is implemented so far.
+	  pluggable transports. HTTP/1.1 and HTTP/2 are implemented so far.
 
 if HTTP_CLIENT_MULTIPROTOCOL
 
@@ -124,7 +124,8 @@ config HTTP_CLIENT_RX_BUFFER_SIZE
 	help
 	  Size of the per-session receive buffer used to buffer incoming data
 	  from the transport. A single response header field must fit in the
-	  buffer; body data is delivered in chunks of any size.
+	  buffer, with HTTP/1.1 together with the first byte of the line that
+	  follows it; body data is delivered in chunks of any size.
 
 config HTTP_CLIENT_TX_BUFFER_SIZE
 	int "HTTP client TX buffer size"
@@ -132,8 +133,9 @@ config HTTP_CLIENT_TX_BUFFER_SIZE
 	range 64 $(UINT16_MAX)
 	help
 	  Size of the per-session transmit buffer used to encode request
-	  headers. A header block larger than the buffer is sent as several
-	  frames, so the size only bounds a single header field.
+	  headers. A header block larger than the buffer is sent in several
+	  pieces. With HTTP/2 a single header field has to fit the buffer;
+	  with HTTP/1.1 the size limits nothing.
 
 config HTTP_CLIENT_HEADERS_BUFFER_SIZE
 	int "HTTP client headers buffer size"
@@ -176,31 +178,41 @@ config HTTP_CLIENT_SEND_TIMEOUT
 
 config HTTP_CLIENT_TRANSPORT_TCP
 	bool "HTTP client TCP transport"
-	depends on NET_TCP
+	depends on NET_TCP || !NET_NATIVE
 	select NET_SOCKETS
 	select NET_SOCKETS_SERVICE
 	default y
 	help
 	  TCP transport for the HTTP client. Asynchronous sessions receive
-	  through the socket service.
+	  through the socket service. Without the native IP stack, the
+	  transport runs on offloaded sockets.
 
 config HTTP_CLIENT_TRANSPORT_TLS
 	bool "HTTP client TLS transport"
-	depends on HTTP_CLIENT_TRANSPORT_TCP && NET_SOCKETS_SOCKOPT_TLS
-	default y
+	depends on HTTP_CLIENT_TRANSPORT_TCP
+	depends on NET_SOCKETS_SOCKOPT_TLS || !NET_NATIVE
+	default y if NET_SOCKETS_SOCKOPT_TLS
 	imply MBEDTLS_SSL_ALPN
 	help
 	  TLS transport for the HTTP client, built on top of the TCP transport.
 	  The HTTP version is negotiated with ALPN, which the TLS socket
-	  implementation has to support.
+	  implementation has to support for HTTP/2; HTTP/1.1 works without
+	  it. Without the native IP stack, TLS is left to the offloaded
+	  sockets.
+
+config HTTP_CLIENT_VERSION_1
+	bool "HTTP/1.1 support"
+	default y
+	help
+	  HTTP/1.1 support in the HTTP client. A session carries one request
+	  at a time.
 
 config HTTP_CLIENT_VERSION_2
-	bool
+	bool "HTTP/2 support"
 	select HTTP2_COMMON
 	default y
 	help
-	  HTTP/2 support in the HTTP client. Always enabled, as it is the only
-	  protocol version implemented.
+	  HTTP/2 support in the HTTP client.
 
 config HTTP_CLIENT_HTTP2_WINDOW_SIZE
 	int "HTTP/2 receive window size"

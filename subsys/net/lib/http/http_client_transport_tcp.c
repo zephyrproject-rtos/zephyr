@@ -314,13 +314,21 @@ static int tls_setup(struct http_client *client, int sock,
 		}
 	}
 
-	/* HTTP/2 over TLS is negotiated with ALPN (RFC 9113, Section 3.3). */
+	/* HTTP/2 over TLS is negotiated with ALPN (RFC 9113, Section 3.3).
+	 * HTTP/1.1 is what a server speaks without it, so a TLS implementation
+	 * that has no ALPN still serves that version.
+	 */
 	ret = zsock_setsockopt(sock, ZSOCK_SOL_TLS, ZSOCK_TLS_ALPN_LIST, alpn,
 			       sizeof(const char *));
 	if (ret < 0) {
 		ret = -errno;
-		NET_ERR("Failed to set %s, err %d", "TLS_ALPN_LIST", ret);
-		return ret;
+
+		if (client->version != HTTP_CLIENT_VERSION_1_1) {
+			NET_ERR("Failed to set %s, err %d", "TLS_ALPN_LIST", ret);
+			return ret;
+		}
+
+		NET_DBG("Failed to set %s, err %d", "TLS_ALPN_LIST", ret);
 	}
 
 	server_name = tls_server_name(client, tls, name, sizeof(name));
