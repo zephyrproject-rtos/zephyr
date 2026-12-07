@@ -3,7 +3,7 @@
 # Copyright (c) 2021 Jonathan Hahn
 # SPDX-License-Identifier: Apache-2.0
 
-config I3G4250D
+config SENSOR_I3G4250D
 	bool "I3G4250D three-axis digital output gyroscope"
 	default y
 	depends on DT_HAS_ST_I3G4250D_ENABLED
