@@ -74,7 +74,11 @@
 
 #define MMAP_PAGE       CONFIG_ZVFS_MMAP_PAGE_SIZE
 #define MMAP_PROT_MASK  (ZVFS_PROT_READ | ZVFS_PROT_WRITE | ZVFS_PROT_EXEC)
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+#define MMAP_FLAGS_MASK (ZVFS_MAP_SHARED | ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS | ZVFS_MAP_FIXED)
+#else
 #define MMAP_FLAGS_MASK (ZVFS_MAP_SHARED | ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS)
+#endif
 #define MMAP_MS_MASK    (ZVFS_MS_ASYNC | ZVFS_MS_INVALIDATE | ZVFS_MS_SYNC)
 
 #ifdef CONFIG_ZVFS_PAGE_CACHE
@@ -1626,9 +1630,19 @@ static int mapping_release(struct zvfs_mapping *m)
 		mapping_user_revoke(m);
 #ifdef CONFIG_ZVFS_PAGE_CACHE
 		if (mapping_cached(m)) {
-			pc_pages_put(m);
-			if (m->pc != NULL) {
-				pc_file_put(m->pc);
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+			if (m->placed && (m->mem != NULL)) {
+				/*
+				 * a piece placed in the range: the kernel's view of it is its own
+				 */
+				storage_free(m);
+			} else
+#endif
+			{
+				pc_pages_put(m);
+				if (m->pc != NULL) {
+					pc_file_put(m->pc);
+				}
 			}
 		}
 #endif
@@ -2394,6 +2408,48 @@ static void pages_lock(uintptr_t start, uintptr_t end, bool lock)
 }
 #endif /* CONFIG_ZVFS_MLOCK */
 
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+static int mapping_unmap_part(struct zvfs_mapping *m, size_t lo, size_t hi);
+
+/*
+ * the caller's private mapping holding [start, end), which a fixed mapping replaces there:
+ * a reservation (anonymous, no access) or any other of its own, but not a forked copy
+ */
+static struct zvfs_mapping *reservation_covering(uintptr_t start, uintptr_t end)
+{
+	struct zvfs_mapping *m;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+		if (mapping_mine(m) && ((m->flags & ZVFS_MAP_PRIVATE) != 0) &&
+		    ((m->origin == NULL) || m->piece) && (start >= (uintptr_t)m->addr) &&
+		    (end <= (uintptr_t)m->addr + m->len)) {
+			return m;
+		}
+	}
+
+	return NULL;
+}
+
+/* make room for a mapping at [start, end) in the reservation @a res; mmap_lock held */
+static int reservation_carve(struct zvfs_mapping *res, uintptr_t start, uintptr_t end)
+{
+	size_t lo = start - (uintptr_t)res->addr;
+	size_t hi = end - (uintptr_t)res->addr;
+
+	if ((lo == 0) && (hi == res->len)) {
+		/*
+		 * the record goes whole; the root's kernel view of its range, kept for the pieces,
+		 * too
+		 */
+		pc_kview_drop(mapping_root(res), res->addr, res->addr + res->len);
+		mapping_unlink(res);
+		return mapping_release(res);
+	}
+
+	return mapping_unmap_part(res, lo, hi);
+}
+#endif /* CONFIG_ZVFS_MMAP_FIXED */
+
 int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void **addr)
 {
 	struct zvfs_mapping *m;
@@ -2401,6 +2457,12 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 	void *obj = NULL;
 	bool shared = (flags & ZVFS_MAP_SHARED) != 0;
 	bool anon = (flags & ZVFS_MAP_ANONYMOUS) != 0;
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	bool fixed = (flags & ZVFS_MAP_FIXED) != 0;
+	struct zvfs_mapping *root = NULL;
+	uintptr_t want = fixed ? (uintptr_t)*addr : 0;
+	uintptr_t want_end;
+#endif
 	int acc = ZVFS_O_RDWR;
 	uintptr_t end;
 	int ret;
@@ -2411,6 +2473,12 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 		errno = EINVAL;
 		return -1;
 	}
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	if (fixed && (shared || !page_aligned(want) || !range_end(want, len, &want_end))) {
+		errno = EINVAL;
+		return -1;
+	}
+#endif
 	if (!supported_prot(prot)) {
 		errno = ENOTSUP;
 		return -1;
@@ -2440,6 +2508,29 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
 	orphans_release();
 
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	if (fixed) {
+		struct zvfs_mapping *res = reservation_covering(want, want_end);
+
+		if (res == NULL) {
+			errno = ENOMEM;
+			ret = -1;
+			goto unlock;
+		}
+		/*
+		 * the new mapping is a piece of the reservation: the range is held until the last
+		 * goes
+		 */
+		root = mapping_root(res);
+		root->refs++;
+		if (reservation_carve(res, want, want_end) < 0) {
+			root->refs--;
+			errno = ENOMEM;
+			ret = -1;
+			goto unlock;
+		}
+	}
+#endif /* CONFIG_ZVFS_MMAP_FIXED */
 	if (sys_elastipool_alloc(&mapping_pool, &obj) != 0) {
 		errno = ENOMEM;
 		ret = -1;
@@ -2454,6 +2545,14 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 		.flags = flags,
 		.writable = acc != ZVFS_O_RDONLY,
 	};
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	if (fixed) {
+		m->addr = (uint8_t *)want;
+		m->origin = root;
+		m->piece = true;
+		m->placed = true;
+	}
+#endif
 #ifdef CONFIG_USERSPACE
 	m->domain = caller_domain();
 #endif
@@ -2466,8 +2565,10 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 		m->vtable = entry->vtable;
 
 		/* an object that owns its pages is mapped in place */
-		if (zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_MMAP, off, m->len,
-					    &base) == 0) {
+		if (IS_ENABLED(CONFIG_ZVFS_MMAP_FIXED) && (m->addr != NULL)) {
+			/* a fixed mapping has its place: the object's pages are read into it */
+		} else if (zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_MMAP, off, m->len,
+						   &base) == 0) {
 			m->addr = base;
 		} else if ((errno != EOPNOTSUPP) && (errno != ENOTSUP)) {
 			ret = -1;
@@ -2477,7 +2578,7 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 
 	m->dirty = !anon && shared && ((prot & ZVFS_PROT_WRITE) != 0);
 
-	if (m->addr == NULL) {
+	if ((m->addr == NULL) || (IS_ENABLED(CONFIG_ZVFS_MMAP_FIXED) && (m->origin != NULL))) {
 		ret = storage_alloc(m);
 		if (ret != 0) {
 			if (ret == -ENOMEM) {
@@ -2525,6 +2626,12 @@ free:
 		storage_free(m);
 	}
 	mapping_track_free(m);
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	if (root != NULL) {
+		/* the hole stays; the range is held by what is left of the reservation */
+		root->refs--;
+	}
+#endif
 	/* the caller's descriptor still holds the object: nothing to unreference */
 	(void)sys_elastipool_free(&mapping_pool, m);
 	ret = -1;
@@ -2586,6 +2693,12 @@ static int mapping_unmap_part(struct zvfs_mapping *m, size_t lo, size_t hi)
 		/* a forked copy, or an original with forked copies: the shape is shared */
 		return -EINVAL;
 	}
+#ifdef CONFIG_ZVFS_MMAP_PLACED
+	if (m->placed) {
+		/* a segment placed where its relocations expect it goes whole */
+		return -EINVAL;
+	}
+#endif
 	if (!IS_ENABLED(CONFIG_MMU) && mapping_granted(m)) {
 		/* a memory-protection region is granted whole */
 		return -EINVAL;
@@ -3020,6 +3133,11 @@ static int z_vrfy_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off,
 	int ret;
 
 	K_OOPS(K_SYSCALL_MEMORY_WRITE(addr, sizeof(*addr)));
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	if ((flags & ZVFS_MAP_FIXED) != 0) {
+		K_OOPS(k_usermode_from_copy(&base, addr, sizeof(base)));
+	}
+#endif
 	if (((flags & ZVFS_MAP_ANONYMOUS) == 0) && (zvfs_fd_syscall_verify(fd) == NULL)) {
 		return -1;
 	}

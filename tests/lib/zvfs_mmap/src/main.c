@@ -160,6 +160,94 @@ static void mmap_past_eof(int fd)
 }
 #endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+static void expect_fixed_error(void *at, size_t len, int prot, int flags, int fd, size_t off,
+			       int err)
+{
+	void *p = at;
+
+	errno = 0;
+	zassert_equal(zvfs_mmap(len, prot, flags | ZVFS_MAP_FIXED, fd, off, &p), -1,
+		      "a fixed mapping at %p was made", at);
+	zassert_equal(errno, err, "errno %d, expected %d", errno, err);
+}
+
+static void *map_fixed(void *at, size_t len, int prot, int flags, int fd, size_t off)
+{
+	void *p = at;
+
+	zassert_ok(zvfs_mmap(len, prot, flags | ZVFS_MAP_FIXED, fd, off, &p),
+		   "fixed mapping at %p failed: %d", at, errno);
+	zassert_equal(p, at);
+
+	return p;
+}
+
+/* mappings placed inside a reservation, an anonymous private mapping with no access, or over
+ * any private mapping of the caller's, which they replace there
+ */
+static void mmap_fixed(int fd)
+{
+	const bool count = !k_is_user_context();
+	size_t before = count ? k_mem_free_get() : 0;
+	uint8_t *span = map(4 * PAGE, ZVFS_PROT_NONE, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	uint8_t *file = map(PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+
+	/* outside any mapping, unaligned, shared, past the end */
+	expect_fixed_error(span + 4 * PAGE, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0, ENOMEM);
+	expect_fixed_error(span + 1, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0, EINVAL);
+	expect_fixed_error(span, PAGE, ZVFS_PROT_READ, ZVFS_MAP_SHARED, fd, 0, EINVAL);
+	expect_fixed_error(span + 3 * PAGE, 2 * PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0,
+			   ENOMEM);
+	/* over a mapping with access: replaced, as a dynamic linker lays a library's segments */
+	map_fixed(file, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, PAGE);
+	expect_mapped_file(file, PAGE, PAGE);
+	zassert_ok(zvfs_munmap(file, PAGE));
+
+	/* the file's second page at the second page of the span, zeros at the third */
+	map_fixed(span + PAGE, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, PAGE);
+	expect_mapped_file(span + PAGE, PAGE, PAGE);
+	map_fixed(span + 2 * PAGE, PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	zassert_equal(span[2 * PAGE], 0);
+	span[2 * PAGE + 5] = 7;
+	zassert_equal(span[2 * PAGE + 5], 7);
+	/* a placed mapping is replaced like the reservation; the rest of it still is one */
+	map_fixed(span + PAGE, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	expect_mapped_file(span + PAGE, 0, PAGE);
+	map_fixed(span, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	expect_mapped_file(span, 0, PAGE);
+	map_fixed(span + 3 * PAGE, PAGE, ZVFS_PROT_READ | ZVFS_PROT_EXEC, ZVFS_MAP_PRIVATE, fd,
+		  2 * PAGE);
+	expect_mapped_file(span + 3 * PAGE, 2 * PAGE, PAGE);
+	zassert_equal(span[2 * PAGE + 5], 7, "placing around the anonymous page lost its data");
+	map_fixed(span, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, PAGE);
+	expect_mapped_file(span, PAGE, PAGE);
+
+	/* the pieces go one by one; the range goes with the last of them */
+	zassert_ok(zvfs_munmap(span + PAGE, 2 * PAGE));
+	zassert_ok(zvfs_munmap(span, PAGE));
+	zassert_ok(zvfs_munmap(span + 3 * PAGE, PAGE));
+	if (count) {
+		zassert_equal(k_mem_free_get(), before,
+			      "%zd bytes of frames after the fixed mappings",
+			      (ssize_t)before - (ssize_t)k_mem_free_get());
+	}
+	/* a reservation taken whole, and one unmapped with a mapping still in it */
+	span = map(2 * PAGE, ZVFS_PROT_NONE, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	map_fixed(span, 2 * PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	span[PAGE] = 1;
+	zassert_ok(zvfs_munmap(span, 2 * PAGE));
+	span = map(2 * PAGE, ZVFS_PROT_NONE, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	map_fixed(span + PAGE, PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	zassert_ok(zvfs_munmap(span, 2 * PAGE));
+	if (count) {
+		zassert_equal(k_mem_free_get(), before,
+			      "%zd bytes of frames after the reservations",
+			      (ssize_t)before - (ssize_t)k_mem_free_get());
+	}
+}
+#endif /* CONFIG_ZVFS_MMAP_FIXED */
+
 #ifdef CONFIG_ZVFS_PAGE_CACHE
 /* the mappings of a file share its pages; a private mapping copies a page on its first write */
 static void mmap_shared_pages(int fd)
@@ -328,6 +416,9 @@ ZTEST_USER(zvfs_mmap, test_zvfs_mmap)
 
 #ifdef CONFIG_ZVFS_PAGE_CACHE
 	mmap_shared_pages(fd);
+#endif
+#ifdef CONFIG_ZVFS_MMAP_FIXED
+	mmap_fixed(fd);
 #endif
 
 	/* an offset */

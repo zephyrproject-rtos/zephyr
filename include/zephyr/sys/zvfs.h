@@ -198,6 +198,13 @@ __syscall int zvfs_ioctl(int fd, unsigned long request, va_list args);
 #define ZVFS_MAP_PRIVATE   BIT(1)
 /** The mapping is not backed by a file descriptor */
 #define ZVFS_MAP_ANONYMOUS BIT(2)
+/**
+ * Place the mapping at the address given, which must lie, with its whole
+ * length, inside an anonymous private mapping with no access (a reservation)
+ * of the caller's; that part of the reservation is replaced. Private mappings
+ * only. Needs CONFIG_ZVFS_MMAP_FIXED.
+ */
+#define ZVFS_MAP_FIXED     BIT(3)
 /** @} */
 
 /**
@@ -222,10 +229,11 @@ __syscall int zvfs_ioctl(int fd, unsigned long request, va_list args);
  * @param len Number of bytes to map, greater than zero.
  * @param prot Page protection, a combination of ZVFS_PROT_* values.
  * @param flags Exactly one of ZVFS_MAP_SHARED and ZVFS_MAP_PRIVATE, optionally with
- *              ZVFS_MAP_ANONYMOUS.
+ *              ZVFS_MAP_ANONYMOUS and ZVFS_MAP_FIXED.
  * @param fd File descriptor to map, ignored with ZVFS_MAP_ANONYMOUS.
  * @param off Offset into the file, a multiple of the mapping page size.
- * @param[out] addr Base address of the mapping.
+ * @param[in,out] addr Base address of the mapping; with ZVFS_MAP_FIXED the page-aligned
+ *                     address asked for on input.
  *
  * @return 0 on success, or -1 on error (errno is set).
  */
