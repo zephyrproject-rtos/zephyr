@@ -6,6 +6,7 @@
 if SOC_FAMILY_TI_MSPM
 
 rsource "*/Kconfig"
+rsource "../mspm_am13/Kconfig"
 
 # MSPM0 TRM Section 2.2.7 Peripheral Power Enable Control: wait at least 4 ULPCLK
 # clock cycles before accessing the peripheral's memory-mapped registers.
