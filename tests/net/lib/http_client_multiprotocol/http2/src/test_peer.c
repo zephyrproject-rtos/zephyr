@@ -3764,6 +3764,12 @@ ZTEST(http2_client_peer, test_peer_connect_rejected)
 			    TEST_REQUEST_TIMEOUT_MS);
 	zassert_equal(ret, -ENOTSUP, "CONNECT accepted (%d)", ret);
 
+	memset(&req2, 0, sizeof(req2));
+	test_response_init(&rsp2, buf2, sizeof(buf2));
+	req2.upgrade = "websocket";
+	ret = start_request(&req2, HTTP_GET, "/chat", &rsp2, TEST_REQUEST_TIMEOUT_MS);
+	zassert_equal(ret, -ENOTSUP, "protocol switch accepted (%d)", ret);
+
 	send_ok(1, HTTP2_FLAG_END_STREAM);
 	wait_done(&rsp);
 	zassert_equal(rsp.status, 200, "status %u", rsp.status);
