@@ -284,6 +284,47 @@ int z_impl_k_msgq_put_front(struct k_msgq *msgq, const void *data)
 	return put_msg_in_queue(msgq, data, K_NO_WAIT, false);
 }
 
+static bool overwrite_oldest_msg(struct k_msgq *msgq, const void *data)
+{
+	k_spinlock_key_t key = k_spin_lock(&msgq->lock);
+	bool full = msgq->used_msgs == msgq->max_msgs;
+
+	if (full) {
+		/*
+		 * write_ptr and read_ptr both point at the oldest message:
+		 * replace it and advance both. Waiting senders keep waiting,
+		 * as no space is freed.
+		 */
+		char *slot = msgq->write_ptr;
+		char *next = slot + msgq->msg_size;
+
+		__ASSERT_NO_MSG(msgq->write_ptr == msgq->read_ptr);
+
+		if (next == msgq->buffer_end) {
+			next = msgq->buffer_start;
+		}
+		msgq->write_ptr = next;
+		msgq->read_ptr = next;
+		(void)memcpy(slot, data, msgq->msg_size);
+	}
+
+	k_spin_unlock(&msgq->lock, key);
+
+	return full;
+}
+
+int z_impl_k_msgq_put_overwrite(struct k_msgq *msgq, const void *data)
+{
+	/* try again if a message was taken before the oldest is overwritten */
+	while (z_impl_k_msgq_put(msgq, data, K_NO_WAIT) != 0) {
+		if (overwrite_oldest_msg(msgq, data)) {
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 #ifdef CONFIG_USERSPACE
 static inline int z_vrfy_k_msgq_put(struct k_msgq *msgq, const void *data,
 				    k_timeout_t timeout)
@@ -303,6 +344,15 @@ static inline int z_vrfy_k_msgq_put_front(struct k_msgq *msgq, const void *data)
 	return z_impl_k_msgq_put_front(msgq, data);
 }
 #include <zephyr/syscalls/k_msgq_put_front_mrsh.c>
+
+static inline int z_vrfy_k_msgq_put_overwrite(struct k_msgq *msgq, const void *data)
+{
+	K_OOPS(K_SYSCALL_OBJ(msgq, K_OBJ_MSGQ));
+	K_OOPS(K_SYSCALL_MEMORY_READ(data, msgq->msg_size));
+
+	return z_impl_k_msgq_put_overwrite(msgq, data);
+}
+#include <zephyr/syscalls/k_msgq_put_overwrite_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
 void z_impl_k_msgq_get_attrs(struct k_msgq *msgq, struct k_msgq_attrs *attrs)
