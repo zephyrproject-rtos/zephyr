@@ -22,8 +22,8 @@
 
 LOG_MODULE_DECLARE(zbus, CONFIG_ZBUS_LOG_LEVEL);
 
-#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
-#define PRODUCER_STACK_SIZE (CONFIG_MAIN_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
+#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
+#define PRODUCER_STACK_SIZE (CONFIG_MAIN_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
 
 ZBUS_CHAN_DEFINE(bm_channel,    /* Name */
 		 struct bm_msg, /* Message type */
@@ -40,22 +40,22 @@ atomic_t count;
 static void producer_thread(void)
 {
 	LOG_INF("Benchmark 1 to %d using %s to transmit with message size: %u bytes",
-		CONFIG_BM_ONE_TO,
-		IS_ENABLED(CONFIG_BM_LISTENERS)
+		CONFIG_SAMPLE_BM_ONE_TO,
+		IS_ENABLED(CONFIG_SAMPLE_BM_LISTENERS)
 			? "LISTENERS"
-			: (IS_ENABLED(CONFIG_BM_SUBSCRIBERS) ? "SUBSCRIBERS" : "MSG_SUBSCRIBERS"),
-		CONFIG_BM_MESSAGE_SIZE);
+			: (IS_ENABLED(CONFIG_SAMPLE_BM_SUBSCRIBERS) ? "SUBSCRIBERS" : "MSG_SUBSCRIBERS"),
+		CONFIG_SAMPLE_BM_MESSAGE_SIZE);
 
 	struct bm_msg msg = {{0}};
 
-	uint16_t message_size = CONFIG_BM_MESSAGE_SIZE;
+	uint16_t message_size = CONFIG_SAMPLE_BM_MESSAGE_SIZE;
 
 	memcpy(msg.bytes, &message_size, sizeof(message_size));
 
 	uint64_t start_ns = GET_ARCH_TIME_NS();
 
-	for (uint64_t internal_count = BYTES_TO_BE_SENT / CONFIG_BM_ONE_TO; internal_count > 0;
-	     internal_count -= CONFIG_BM_MESSAGE_SIZE) {
+	for (uint64_t internal_count = BYTES_TO_BE_SENT / CONFIG_SAMPLE_BM_ONE_TO; internal_count > 0;
+	     internal_count -= CONFIG_SAMPLE_BM_MESSAGE_SIZE) {
 		zbus_chan_pub(&bm_channel, &msg, K_FOREVER);
 	}
 

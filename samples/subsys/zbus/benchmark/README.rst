@@ -14,16 +14,16 @@ Building and Running
    :zephyr-app: samples/subsys/zbus/benchmark
    :host-os: unix
    :board: qemu_cortex_m3
-   :gen-args: -DCONFIG_BM_MESSAGE_SIZE=512 -DCONFIG_BM_ONE_TO=1 -DCONFIG_BM_LISTENERS=y
+   :gen-args: -DCONFIG_SAMPLE_BM_MESSAGE_SIZE=512 -DCONFIG_SAMPLE_BM_ONE_TO=1 -DCONFIG_SAMPLE_BM_LISTENERS=y
    :goals: build run
 
 Notice we have the following parameters:
 
-* **CONFIG_BM_MESSAGE_SIZE** the size of the message to be transferred (2 to 4096 bytes);
-* **CONFIG_BM_ONE_TO** number of consumers to send (1 up to 8 consumers);
-* **CONFIG_BM_LISTENERS** Use y to perform the benchmark listeners;
-* **CONFIG_BM_SUBSCRIBERS** Use y to perform the benchmark subscribers;
-* **CONFIG_BM_MSG_SUBSCRIBERS** Use y to perform the benchmark message subscribers.
+* **CONFIG_SAMPLE_BM_MESSAGE_SIZE** the size of the message to be transferred (2 to 4096 bytes);
+* **CONFIG_SAMPLE_BM_ONE_TO** number of consumers to send (1 up to 8 consumers);
+* **CONFIG_SAMPLE_BM_LISTENERS** Use y to perform the benchmark listeners;
+* **CONFIG_SAMPLE_BM_SUBSCRIBERS** Use y to perform the benchmark subscribers;
+* **CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS** Use y to perform the benchmark message subscribers.
 
 Sample Output
 =============

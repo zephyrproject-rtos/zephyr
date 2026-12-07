@@ -16,9 +16,9 @@ tests:
         - "I: Duration: (\\d+).(\\d+)s"
         - "@(.*)"
     extra_configs:
-      - CONFIG_BM_ONE_TO=8
-      - CONFIG_BM_MESSAGE_SIZE=256
-      - CONFIG_BM_LISTENERS=y
+      - CONFIG_SAMPLE_BM_ONE_TO=8
+      - CONFIG_SAMPLE_BM_MESSAGE_SIZE=256
+      - CONFIG_SAMPLE_BM_LISTENERS=y
       - CONFIG_IDLE_STACK_SIZE=1024
     integration_platforms:
       - qemu_x86
@@ -40,9 +40,9 @@ tests:
         - "I: Duration: (\\d+).(\\d+)s"
         - "@(.*)"
     extra_configs:
-      - CONFIG_BM_ONE_TO=8
-      - CONFIG_BM_MESSAGE_SIZE=256
-      - CONFIG_BM_MSG_SUBSCRIBERS=y
+      - CONFIG_SAMPLE_BM_ONE_TO=8
+      - CONFIG_SAMPLE_BM_MESSAGE_SIZE=256
+      - CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS=y
       - CONFIG_IDLE_STACK_SIZE=1024
     integration_platforms:
       - qemu_x86
@@ -64,9 +64,9 @@ tests:
         - "I: Duration: (\\d+).(\\d+)s"
         - "@(.*)"
     extra_configs:
-      - CONFIG_BM_ONE_TO=8
-      - CONFIG_BM_MESSAGE_SIZE=256
-      - CONFIG_BM_SUBSCRIBERS=y
+      - CONFIG_SAMPLE_BM_ONE_TO=8
+      - CONFIG_SAMPLE_BM_MESSAGE_SIZE=256
+      - CONFIG_SAMPLE_BM_SUBSCRIBERS=y
       - CONFIG_IDLE_STACK_SIZE=1024
     integration_platforms:
       - qemu_x86
