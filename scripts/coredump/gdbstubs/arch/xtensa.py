@@ -184,7 +184,7 @@ class GdbStub_Xtensa(GdbStub):
         arch_data_blk = self.logfile.get_arch_data()['data']
 
         self.version = struct.unpack('<H', arch_data_blk[1:3])[0]
-        if self.version not in (1, 2, 3):
+        if self.version not in (1, 2, 3, 4):
             raise ValueError(f"Unsupported Xtensa coredump version: {self.version}")
         logger.debug(f"Xtensa GDB stub version: {self.version}")
 
@@ -206,17 +206,24 @@ class GdbStub_Xtensa(GdbStub):
         self.gdb_reg_def = get_gdb_reg_definition(self.soc, self.toolchain)
 
         self.extra_valid = 0
-        if self.version == 3:
+        if self.version >= 3:
             self.extra_valid = struct.unpack("<I", arch_data_blk_regs[:4])[0]
             arch_data_blk_regs = arch_data_blk_regs[4:]
             if self.extra_valid >> len(EXTRA_REGISTERS):
                 raise ValueError("Unknown Xtensa extra register slots")
 
         self.extra_registers = {}
-        if self.version == 3:
+        self.windows = None
+        if self.version >= 3:
             base_size = struct.calcsize(self.gdb_reg_def.ARCH_DATA_BLK_STRUCT_REGS)
+            extra_end = len(arch_data_blk_regs)
+            if self.version >= 4:
+                extra_end = base_size + 4 * self.extra_valid.bit_count()
+                self.windows = self.parse_windows(arch_data_blk_regs[extra_end:])
             values = iter(
-                struct.unpack(f"<{self.extra_valid.bit_count()}I", arch_data_blk_regs[base_size:])
+                struct.unpack(
+                    f"<{self.extra_valid.bit_count()}I", arch_data_blk_regs[base_size:extra_end]
+                )
             )
             for index, name in enumerate(EXTRA_REGISTERS):
                 if self.extra_valid & (1 << index):
@@ -233,6 +240,35 @@ class GdbStub_Xtensa(GdbStub):
         for register in self.gdb_reg_def.ExtraRegNum:
             if register.name in self.extra_registers:
                 self.registers[register.value] = self.extra_registers[register.name]
+        self.map_windows()
+
+    @staticmethod
+    def parse_windows(data):
+        # Version 4: WINDOWBASE, WINDOWSTART and the physical address
+        # registers of user code, present for a fault in a syscall frame.
+        if len(data) == 0:
+            return None
+        num_aregs = len(data) // 4 - 2
+        if len(data) % 4 != 0 or num_aregs not in (16, 32, 64):
+            raise ValueError("Invalid Xtensa register window block")
+        windowbase, windowstart, *ar = struct.unpack(f"<{num_aregs + 2}I", data)
+        if windowbase >= num_aregs // 4 or windowstart >> (num_aregs // 4):
+            raise ValueError("Invalid Xtensa register window block")
+        logger.debug(f"Xtensa WINDOWBASE {windowbase} WINDOWSTART 0x{windowstart:x}")
+        return windowbase, windowstart, ar
+
+    def map_windows(self):
+        ar0 = getattr(self.gdb_reg_def, "AR0", None)
+        if self.windows is None or ar0 is None:
+            return
+        windowbase, windowstart, ar = self.windows
+        # A0-A15 already hold the interrupted frame; the AR registers
+        # and the actual window state let GDB unwind into the callers
+        # that are live in the register file.
+        for index, value in enumerate(ar):
+            self.registers[ar0 + index] = value
+        self.registers[self.gdb_reg_def.RegNum.WINDOWBASE.value] = windowbase
+        self.registers[self.gdb_reg_def.RegNum.WINDOWSTART.value] = windowstart
 
     def map_registers(self, tu):
         i = 0
@@ -304,6 +340,9 @@ class GdbStub_Xtensa(GdbStub):
 class GdbRegDef_Sample_Controller:
     ARCH_DATA_BLK_STRUCT_REGS = '<IIIIIIIIIIIIIIIIIIIIII'
 
+    # GDB register number of AR0
+    AR0 = 1
+
     # This fits the maximum possible register index (110).
     # Unlike on ESP32 GDB, there doesn't seem to be an
     # actual hard limit to how big the g packet can be.
@@ -360,6 +399,10 @@ class GdbRegDef_Sample_Controller:
 # xtensa-overlays -> xtensa_esp32/gdb/gdb/xtensa-config.c
 class GdbRegDef_ESP32:
     ARCH_DATA_BLK_STRUCT_REGS = '<IIIIIIIIIIIIIIIIIIIIIIIII'
+
+    # GDB register number of AR0
+    AR0 = 1
+
     SOC_GDB_GPKT_BIN_SIZE = 420
 
     # Extra registers do not change the base payload order in RegNum.
@@ -415,6 +458,10 @@ class GdbRegDef_ESP32:
 
 class GdbRegDef_ESP32S2:
     ARCH_DATA_BLK_STRUCT_REGS = '<IIIIIIIIIIIIIIIIIIIII'
+
+    # GDB register number of AR0
+    AR0 = 1
+
     SOC_GDB_GPKT_BIN_SIZE = 420
 
     # Extra registers do not change the base payload order in RegNum.
@@ -466,6 +513,10 @@ class GdbRegDef_ESP32S2:
 
 class GdbRegDef_ESP32S3:
     ARCH_DATA_BLK_STRUCT_REGS = '<IIIIIIIIIIIIIIIIIIIIIIIII'
+
+    # GDB register number of AR0
+    AR0 = 1
+
     SOC_GDB_GPKT_BIN_SIZE = 420
 
     # Extra registers do not change the base payload order in RegNum.
@@ -522,6 +573,9 @@ class GdbRegDef_ESP32S3:
 # sdk-ng -> overlays/xtensa_intel_apl_adsp.tar.gz -> gdb/gdb/xtensa-config.c
 class GdbRegDef_Intel_Adsp_CAVS_Zephyr:
     ARCH_DATA_BLK_STRUCT_REGS = '<IIIIIIIIIIIIIIIIIIIIIIIII'
+
+    # GDB register number of AR0
+    AR0 = 1
 
     # If you send all the registers below (up to index 173)
     # GDB incorrectly assigns 0 to EXCCAUSE / EXCVADDR... for some
@@ -683,6 +737,9 @@ class GdbRegDef_Intel_Adsp_CAVS_XCC:
 # sdk-ng -> overlays/xtensa_dc233c/gdb/gdb/xtensa-config.c
 class GdbRegDef_DC233C:
     ARCH_DATA_BLK_STRUCT_REGS = '<IIIIIIIIIIIIIIIIIIIIIIIII'
+
+    # GDB register number of AR0
+    AR0 = 1
 
     SOC_GDB_GPKT_BIN_SIZE = 568
 
