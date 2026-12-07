@@ -4,7 +4,6 @@
 config DMA_SILABS_LDMA
 	bool "Silabs DMA driver"
 	default y
-	select SYS_MEM_BLOCKS
 	select SILABS_SISDK_LDMA
 	depends on DT_HAS_SILABS_LDMA_ENABLED
 	help

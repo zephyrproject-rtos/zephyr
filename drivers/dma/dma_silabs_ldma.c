@@ -14,7 +14,6 @@
 #include <zephyr/drivers/dma/dma_silabs_ldma.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
-#include <zephyr/sys/mem_blocks.h>
 
 #include <sl_device_peripheral.h>
 #include <sl_dma_manager.h>
@@ -23,6 +22,13 @@
 #define DT_DRV_COMPAT silabs_ldma
 
 LOG_MODULE_REGISTER(silabs_dma, CONFIG_DMA_LOG_LEVEL);
+
+struct dma_silabs_desc {
+	sl_hal_ldma_descriptor_t hw; /* Hardware descriptor */
+	uint32_t block_tail_bytes;   /* 0 if the first desc, else remaining bytes in the block */
+};
+
+BUILD_ASSERT(offsetof(struct dma_silabs_desc, hw) == 0);
 
 struct dma_silabs_channel {
 	enum dma_channel_direction dir;
@@ -33,6 +39,8 @@ struct dma_silabs_channel {
 	dma_callback_t error_cb;
 	sl_hal_ldma_transfer_init_t xfer_config;
 	sl_hal_ldma_descriptor_t *desc;
+	/* Pending length while the channel isn't running */
+	uint32_t pending_bytes;
 };
 
 struct dma_silabs_config {
@@ -47,7 +55,7 @@ struct dma_silabs_config {
 struct dma_silabs_data {
 	struct dma_context dma_ctx;
 	struct dma_silabs_channel *dma_chan_table;
-	struct sys_mem_blocks *dma_desc_pool;
+	struct k_mem_slab *dma_desc_pool;
 	struct k_spinlock lock;
 };
 
@@ -116,6 +124,8 @@ static void dma_silabs_block_to_descriptor(struct dma_config *config,
 	int xfer_count = (block->block_size - loc_offset * src_size) / src_size;
 
 	memset(desc, 0, sizeof(*desc));
+	CONTAINER_OF(desc, struct dma_silabs_desc, hw)->block_tail_bytes =
+		loc_offset != 0 ? (uint32_t)(xfer_count * src_size) : 0U;
 
 	if (config->channel_direction == MEMORY_TO_MEMORY) {
 		desc->xfer.struct_req = 1;
@@ -248,29 +258,24 @@ static int dma_silabs_check_block(struct dma_config *config, struct dma_silabs_c
 	return 0;
 }
 
-static int dma_silabs_release_descriptor(struct dma_silabs_data *data,
-					 sl_hal_ldma_descriptor_t **list)
+static void dma_silabs_release_descriptor(struct dma_silabs_data *data,
+					  sl_hal_ldma_descriptor_t **list)
 {
 	sl_hal_ldma_descriptor_t *head_desc, *next_desc;
 	sl_hal_ldma_descriptor_t *desc = *list;
-	int ret;
 
 	*list = NULL;
 	head_desc = desc;
 	while (desc) {
 		next_desc = SL_HAL_LDMA_DESCRIPTOR_LINKABS_LINKADDR_TO_ADDR(desc->xfer.link_addr);
-		ret = sys_mem_blocks_free(data->dma_desc_pool, 1, (void **)&desc);
-		if (ret) {
-			return ret;
-		}
+		k_mem_slab_free(data->dma_desc_pool,
+				CONTAINER_OF(desc, struct dma_silabs_desc, hw));
 		desc = next_desc;
 		/* Protection against descriptor loop*/
 		if (desc == head_desc) {
 			break;
 		}
 	}
-
-	return 0;
 }
 
 static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma_silabs_data *data,
@@ -279,6 +284,7 @@ static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma
 	struct dma_block_config *head_block = config->head_block;
 	struct dma_block_config *block = config->head_block;
 	sl_hal_ldma_descriptor_t *desc, *prev_desc;
+	struct dma_silabs_desc *entry;
 	int ret, offset;
 
 	/* Descriptors configuration
@@ -297,10 +303,11 @@ static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma
 			}
 		}
 
-		ret = sys_mem_blocks_alloc(data->dma_desc_pool, 1, (void **)&desc);
-		if (ret) {
+		ret = k_mem_slab_alloc(data->dma_desc_pool, (void **)&entry, K_NO_WAIT);
+		if (ret != 0) {
 			goto err;
 		}
+		desc = &entry->hw;
 
 		dma_silabs_block_to_descriptor(config, block, desc, &offset,
 					       config->complete_callback_en != 0U);
@@ -336,6 +343,60 @@ err:
 	return ret;
 }
 
+static inline bool dma_silabs_desc_loaded(LDMA_TypeDef *ldma, uint32_t channel,
+					  sl_hal_ldma_descriptor_t *head)
+{
+	/* LINK register can only hold the head pointer with the LINK bit clear before first load */
+	return ldma->CH[channel].LINK != (uintptr_t)head;
+}
+
+/* Bytes of a descriptor's units, plus the rest of its block in the descriptor it links to */
+static uint32_t dma_silabs_xfer_bytes(uint32_t xfer_count, uint32_t size,
+				      const sl_hal_ldma_descriptor_t *next)
+{
+	uint32_t bytes = (xfer_count + 1) << size;
+
+	if (next != NULL) {
+		bytes += CONTAINER_OF(next, struct dma_silabs_desc, hw)->block_tail_bytes;
+	}
+
+	return bytes;
+}
+
+static uint32_t dma_silabs_remaining_bytes(LDMA_TypeDef *ldma, uint32_t channel)
+{
+	sl_hal_ldma_descriptor_t *next = NULL;
+	uint32_t ctrl, link;
+
+	do {
+		link = ldma->CH[channel].LINK;
+		ctrl = ldma->CH[channel].CTRL;
+	} while (link != ldma->CH[channel].LINK);
+
+	/* A pending interrupt means the block is complete */
+	if (((ldma->CHDONE | ldma->IF) & BIT(channel)) != 0U) {
+		return 0;
+	}
+
+	if ((link & LDMA_CH_LINK_LINK) != 0U) {
+		next = (sl_hal_ldma_descriptor_t *)(link & _LDMA_CH_LINK_LINKADDR_MASK);
+	}
+
+	return dma_silabs_xfer_bytes(FIELD_GET(_LDMA_CH_CTRL_XFERCNT_MASK, ctrl),
+				     FIELD_GET(_LDMA_CH_CTRL_SIZE_MASK, ctrl), next);
+}
+
+static uint32_t dma_silabs_block_bytes(const sl_hal_ldma_descriptor_t *desc)
+{
+	sl_hal_ldma_descriptor_t *next = NULL;
+
+	if (desc->xfer.link != 0U) {
+		next = SL_HAL_LDMA_DESCRIPTOR_LINKABS_LINKADDR_TO_ADDR(desc->xfer.link_addr);
+	}
+
+	return dma_silabs_xfer_bytes(desc->xfer.xfer_count, desc->xfer.size, next);
+}
+
 static void dma_silabs_start_channel(LDMA_TypeDef *ldma, uint32_t channel,
 				     struct dma_silabs_channel *chan,
 				     sl_hal_ldma_descriptor_t *desc)
@@ -344,6 +405,7 @@ static void dma_silabs_start_channel(LDMA_TypeDef *ldma, uint32_t channel,
 	sl_hal_ldma_clear_interrupts(ldma, BIT(channel));
 	sl_hal_ldma_enable_interrupts(ldma, BIT(channel) | LDMA_IEN_ERROR);
 	sl_hal_ldma_start_transfer(ldma, channel);
+	chan->pending_bytes = dma_silabs_block_bytes(desc);
 }
 
 static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
@@ -400,6 +462,7 @@ static void dma_silabs_irq_handler(const struct device *dev, uint32_t id)
 
 				if (done) {
 					report = atomic_clear(&chan->busy) != 0;
+					chan->pending_bytes = 0;
 				} else {
 					report = true;
 				}
@@ -450,10 +513,7 @@ static int dma_silabs_configure(const struct device *dev, uint32_t channel,
 	}
 
 	/* Release previously owned descriptor for this channel*/
-	ret = dma_silabs_release_descriptor(data, &chan_conf->desc);
-	if (ret) {
-		return ret;
-	}
+	dma_silabs_release_descriptor(data, &chan_conf->desc);
 
 	ret = dma_silabs_check_config(config);
 	if (ret != 0) {
@@ -530,6 +590,7 @@ static int dma_silabs_configure(const struct device *dev, uint32_t channel,
 		return ret;
 	}
 
+	chan_conf->pending_bytes = dma_silabs_block_bytes(chan_conf->desc);
 	atomic_set_bit(data->dma_ctx.atomic, channel);
 
 	return 0;
@@ -564,6 +625,7 @@ static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 	const struct dma_silabs_config *config = dev->config;
 	struct dma_silabs_data *data = dev->data;
 	struct dma_silabs_channel *chan;
+	bool busy;
 
 	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
@@ -575,8 +637,15 @@ static int dma_silabs_stop(const struct device *dev, uint32_t channel)
 	K_SPINLOCK(&data->lock) {
 		sl_hal_ldma_stop_transfer(config->ldma, channel);
 
-		atomic_clear(&chan->busy);
+		while (sl_hal_ldma_channel_is_active(config->ldma, channel)) {
+		}
 
+		busy = atomic_clear(&chan->busy) != 0;
+		if (busy && dma_silabs_desc_loaded(config->ldma, channel, chan->desc)) {
+			chan->pending_bytes = dma_silabs_remaining_bytes(config->ldma, channel);
+		}
+
+		config->ldma->CHDONE_CLR = BIT(channel);
 		sl_hal_ldma_clear_interrupts(config->ldma, BIT(channel));
 	}
 
@@ -588,18 +657,26 @@ static int dma_silabs_get_status(const struct device *dev, uint32_t channel,
 {
 	const struct dma_silabs_config *config = dev->config;
 	const struct dma_silabs_data *data = dev->data;
+	struct dma_silabs_channel *chan;
 
 	if (channel >= data->dma_ctx.dma_channels) {
 		return -EINVAL;
 	}
 
-	if (data->dma_chan_table[channel].desc == NULL) {
+	chan = &data->dma_chan_table[channel];
+	if (chan->desc == NULL) {
 		return -EINVAL;
 	}
 
-	status->pending_length = sl_hal_ldma_transfer_remaining_count(config->ldma, channel);
-	status->busy = data->dma_chan_table[channel].busy;
-	status->dir = data->dma_chan_table[channel].dir;
+	/* Until the LDMA loads the first descriptor, its registers hold the previous transfer */
+	if (atomic_get(&chan->busy) != 0 &&
+	    dma_silabs_desc_loaded(config->ldma, channel, chan->desc)) {
+		status->pending_length = dma_silabs_remaining_bytes(config->ldma, channel);
+	} else {
+		status->pending_length = chan->pending_bytes;
+	}
+	status->busy = chan->busy;
+	status->dir = chan->dir;
 
 	return 0;
 }
@@ -632,7 +709,7 @@ void dma_silabs_chan_release(const struct device *dev, uint32_t channel)
 	chan->cb = NULL;
 	chan->error_cb = NULL;
 	chan->user_data = NULL;
-	(void)dma_silabs_release_descriptor(data, &chan->desc);
+	dma_silabs_release_descriptor(data, &chan->desc);
 
 	status = sl_dma_manager_free_channel(config->handle, (uint8_t)channel);
 
@@ -732,7 +809,7 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 		atomic_set(&chan_conf->busy, 1);
 
 		if (sl_hal_ldma_channel_is_enabled(cfg->ldma, channel) ||
-		    (sl_hal_ldma_get_pending_interrupts(cfg->ldma) & BIT(channel))) {
+		    (sl_hal_ldma_get_enabled_pending_interrupts(cfg->ldma) & BIT(channel)) != 0U) {
 			/*
 			 * Split across two writes to separate the write of the link address and the
 			 * link bit. This way there is always an address when the link bit is set.
@@ -798,15 +875,15 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 	static struct dma_silabs_channel                                                           \
 		dma_silabs_channel_##inst[DT_INST_PROP(inst, dma_channels)];                       \
                                                                                                    \
-	SYS_MEM_BLOCKS_DEFINE_STATIC_TYPE(desc_pool_##inst, sl_hal_ldma_descriptor_t,              \
-					  CONFIG_DMA_MAX_DESCRIPTOR);                              \
+	K_MEM_SLAB_DEFINE_STATIC_TYPE(desc_pool_##inst, struct dma_silabs_desc,                    \
+				      CONFIG_DMA_MAX_DESCRIPTOR);                                  \
                                                                                                    \
 	static struct dma_silabs_data dma_silabs_data_##inst = {                                   \
 		.dma_ctx.magic = DMA_MAGIC,                                                        \
 		.dma_ctx.dma_channels = DT_INST_PROP(inst, dma_channels),                          \
 		.dma_ctx.atomic = dma_channels_atomic_##inst,                                      \
 		.dma_chan_table = dma_silabs_channel_##inst,                                       \
-		.dma_desc_pool = &desc_pool_##inst                                                 \
+		.dma_desc_pool = &desc_pool_##inst,                                                \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, dma_silabs_init, NULL, &dma_silabs_data_##inst,                \
