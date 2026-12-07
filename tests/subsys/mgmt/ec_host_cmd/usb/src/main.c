@@ -24,6 +24,7 @@
 #define EC_HOST_REQUEST_VERSION 3
 #define IRQ_TYPE_EVENT          0U
 #define IRQ_TYPE_RESP_READY     1U
+#define MOCK_INT_QUEUE_SIZE     4U
 
 struct test_req_payload {
 	uint8_t val;
@@ -90,6 +91,8 @@ static struct usbd_class_data *test_c_data;
 static struct net_buf *mock_ep_out_buf;
 static struct net_buf *mock_ep_in_buf;
 static struct net_buf *mock_ep_int_buf;
+static struct net_buf *mock_ep_int_queue[MOCK_INT_QUEUE_SIZE];
+static size_t mock_ep_int_queue_len;
 static int mock_ep_out_enqueue_count;
 static int mock_ep_out_enqueue_err;
 static int mock_ep_int_enqueue_attempts;
@@ -101,6 +104,36 @@ static enum handler_reconfig_action test_handler_action;
 static int ep_out_count_after_mid_handler_enable;
 static struct k_sem handler_done_sem;
 
+static void remove_mock_int_buf(struct net_buf *buf)
+{
+	for (size_t i = 0U; i < mock_ep_int_queue_len; i++) {
+		if (mock_ep_int_queue[i] == buf) {
+			mock_ep_int_queue_len--;
+			if (i < mock_ep_int_queue_len) {
+				memmove(&mock_ep_int_queue[i], &mock_ep_int_queue[i + 1U],
+					(mock_ep_int_queue_len - i) *
+						sizeof(mock_ep_int_queue[0]));
+			}
+			mock_ep_int_queue[mock_ep_int_queue_len] = NULL;
+			break;
+		}
+	}
+	mock_ep_int_buf = (mock_ep_int_queue_len > 0U) ? mock_ep_int_queue[0] : NULL;
+}
+
+static struct net_buf *pop_mock_int_buf(void)
+{
+	struct net_buf *buf;
+
+	if (mock_ep_int_queue_len == 0U) {
+		return NULL;
+	}
+
+	buf = mock_ep_int_queue[0];
+	remove_mock_int_buf(buf);
+	return buf;
+}
+
 static struct net_buf **get_ep_buf_slot(uint8_t ep)
 {
 	switch (ep) {
@@ -108,8 +141,6 @@ static struct net_buf **get_ep_buf_slot(uint8_t ep)
 		return &mock_ep_out_buf;
 	case EP_IN_BULK_ADDR:
 		return &mock_ep_in_buf;
-	case EP_IN_INT_ADDR:
-		return &mock_ep_int_buf;
 	default:
 		return NULL;
 	}
@@ -155,7 +186,10 @@ int usbd_ep_enqueue(const struct usbd_class_data *const c_data, struct net_buf *
 			mock_ep_int_enqueue_err = 0;
 			return err;
 		}
-		mock_ep_int_buf = buf;
+		zassert_true(mock_ep_int_queue_len < MOCK_INT_QUEUE_SIZE,
+			     "INT IN mock queue overflow");
+		mock_ep_int_queue[mock_ep_int_queue_len++] = buf;
+		mock_ep_int_buf = mock_ep_int_queue[0];
 		mock_ep_int_enqueue_count++;
 		if (sys_get_le32(buf->data) == IRQ_TYPE_RESP_READY) {
 			/* EP_IN_INT_ADDR is queued last; both response buffers are ready. */
@@ -172,6 +206,18 @@ int usbd_ep_dequeue(struct usbd_context *uds_ctx, const uint8_t ep)
 	struct net_buf **slot = get_ep_buf_slot(ep);
 
 	ARG_UNUSED(uds_ctx);
+	if (ep == EP_IN_INT_ADDR) {
+		struct net_buf *aborted[MOCK_INT_QUEUE_SIZE];
+		size_t count = mock_ep_int_queue_len;
+
+		for (size_t i = 0U; i < count; i++) {
+			aborted[i] = pop_mock_int_buf();
+		}
+		for (size_t i = 0U; i < count; i++) {
+			test_c_data->api->request(test_c_data, aborted[i], -ECONNABORTED);
+		}
+		return 0;
+	}
 	if (slot != NULL && *slot != NULL) {
 		struct net_buf *buf = *slot;
 
@@ -187,7 +233,9 @@ int usbd_ep_buf_free(struct usbd_context *uds_ctx, struct net_buf *buf)
 	struct net_buf **slot = get_ep_buf_slot(bi->ep);
 
 	ARG_UNUSED(uds_ctx);
-	if (slot != NULL && *slot == buf) {
+	if (bi->ep == EP_IN_INT_ADDR) {
+		remove_mock_int_buf(buf);
+	} else if (slot != NULL && *slot == buf) {
 		*slot = NULL;
 	}
 	net_buf_unref(buf);
@@ -294,14 +342,21 @@ static void send_usb_host_cmd_request(uint8_t prtcl_ver, uint16_t cmd_id,
 	zassert_ok(test_c_data->api->request(test_c_data, out_buf, 0));
 }
 
+static void complete_int_in_transfer(uint32_t expected_irq_type, int err)
+{
+	struct net_buf *buf = pop_mock_int_buf();
+
+	zassert_not_null(buf, "Expected interrupt notification on INT IN endpoint");
+	zassert_equal(buf->len, sizeof(uint32_t));
+	zassert_equal(sys_get_le32(buf->data), expected_irq_type);
+	/* Simulate UDC drivers advancing buf->data via net_buf_pull() on TX. */
+	net_buf_pull(buf, buf->len);
+	zassert_ok(test_c_data->api->request(test_c_data, buf, err));
+}
+
 static void complete_usb_event_int_transfer(void)
 {
-	struct net_buf *buf = mock_ep_int_buf;
-
-	zassert_not_null(buf, "Expected event notification on INT IN endpoint");
-	zassert_equal(buf->len, sizeof(uint32_t));
-	zassert_equal(sys_get_le32(buf->data), IRQ_TYPE_EVENT);
-	zassert_ok(test_c_data->api->request(test_c_data, buf, 0));
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
 	zassert_is_null(mock_ep_int_buf);
 }
 
@@ -358,8 +413,8 @@ static void usb_test_before(void *fixture)
 	mock_suspend_on_int_enqueue = false;
 	test_c_data->api->enable(test_c_data);
 	/* Drain any leftover pending EVENT from a previous test. */
-	if (mock_ep_int_buf != NULL) {
-		complete_usb_event_int_transfer();
+	while (mock_ep_int_queue_len > 0U) {
+		complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
 	}
 	mock_ep_int_enqueue_attempts = 0;
 	mock_ep_int_enqueue_count = 0;
@@ -868,6 +923,155 @@ ZTEST(ec_host_cmd_usb, test_usb_signal_event_non_eperm_error_logs_error)
 ZTEST(ec_host_cmd_usb, test_usb_signal_event_concurrent_suspend_non_eperm_logs_error)
 {
 	verify_signal_event_enqueue_err_log(-EIO, true, true);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_multiple_events_do_not_exhaust_int_pool)
+{
+	const struct test_req_payload req = { .val = 0x15 };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x2a };
+	const struct ec_host_cmd_response_header *resp_hdr;
+
+	for (size_t i = 0U; i < MOCK_INT_QUEUE_SIZE + 2U; i++) {
+		ec_host_cmd_backend_usb_trigger_event();
+	}
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	/* Host command RESP_READY must still allocate and enqueue without failing. */
+	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
+	zassert_ok(k_sem_take(&handler_done_sem, K_SECONDS(1)));
+	zassert_equal(mock_ep_int_enqueue_count, 2);
+	zassert_equal(mock_ep_int_queue_len, 2U);
+
+	resp_hdr = (const struct ec_host_cmd_response_header *)mock_ep_in_buf->data;
+	zassert_equal(resp_hdr->result, EC_HOST_CMD_SUCCESS);
+	zassert_equal(resp_hdr->data_len, sizeof(expected_resp));
+	zassert_mem_equal(mock_ep_in_buf->data + sizeof(*resp_hdr),
+			  &expected_resp, sizeof(expected_resp));
+
+	/*
+	 * Completing the first EVENT re-enqueues one coalesced EVENT for the
+	 * triggers that arrived while it was in flight.
+	 */
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_equal(mock_ep_int_enqueue_count, 3);
+	zassert_equal(mock_ep_int_queue_len, 2U);
+
+	complete_int_in_transfer(IRQ_TYPE_RESP_READY, 0);
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_ok(test_c_data->api->request(test_c_data, mock_ep_in_buf, 0));
+	zassert_equal(mock_ep_int_queue_len, 0U);
+
+	/* Subsequent event reuses the pre-allocated buffer cleanly. */
+	ec_host_cmd_backend_usb_trigger_event();
+	zassert_equal(mock_ep_int_enqueue_count, 4);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+
+	/* Completed event must leave EVENT_PENDING cleared on resume. */
+	test_c_data->api->resumed(test_c_data);
+	zassert_equal(mock_ep_int_enqueue_count, 4);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_event_enqueue_failure_retains_pending_on_resume)
+{
+	mock_ep_int_enqueue_err = -EAGAIN;
+	ec_host_cmd_backend_usb_trigger_event();
+	zassert_equal(mock_ep_int_enqueue_count, 0);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+
+	test_c_data->api->resumed(test_c_data);
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_event_delayed_abort_blocks_double_enqueue)
+{
+	const uint8_t stale_ep_addr = EP_IN_INT_ADDR + 1U;
+	struct net_buf *aborted_buf;
+
+	ec_host_cmd_backend_usb_trigger_event();
+	aborted_buf = pop_mock_int_buf();
+	zassert_not_null(aborted_buf);
+
+	/*
+	 * Simulate async dequeue during reconfiguration where the old EVENT
+	 * buffer still carries a previous endpoint address while waiting for
+	 * -ECONNABORTED across disable(), a new trigger, and enable().
+	 */
+	udc_get_buf_info(aborted_buf)->ep = stale_ep_addr;
+	test_c_data->api->disable(test_c_data);
+	usbd_ep_dequeue(NULL, EP_OUT_ADDR);
+	ec_host_cmd_backend_usb_trigger_event();
+	test_c_data->api->enable(test_c_data);
+
+	/* Must not double-enqueue or mutate the in-flight buffer's metadata. */
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+	zassert_equal(udc_get_buf_info(aborted_buf)->ep, stale_ep_addr);
+
+	/*
+	 * Delivering the delayed -ECONNABORTED releases the buffer, refreshes
+	 * its endpoint address under exclusive ownership, and signals the
+	 * pending event.
+	 */
+	zassert_ok(test_c_data->api->request(test_c_data, aborted_buf, -ECONNABORTED));
+	zassert_equal(mock_ep_int_enqueue_count, 2);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+	zassert_equal(udc_get_buf_info(mock_ep_int_buf)->ep, EP_IN_INT_ADDR);
+
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_unpolled_event_aborted_on_disable_reenqueues_on_enable)
+{
+	ec_host_cmd_backend_usb_trigger_event();
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	/*
+	 * Even if no new trigger arrives, an unpolled EVENT aborted during
+	 * disable/dequeue must be preserved and re-enqueued on enable().
+	 */
+	test_c_data->api->disable(test_c_data);
+	usbd_ep_dequeue(NULL, EP_OUT_ADDR);
+	usbd_ep_dequeue(NULL, EP_IN_INT_ADDR);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+
+	test_c_data->api->enable(test_c_data);
+	zassert_equal(mock_ep_int_enqueue_count, 2);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_event_transfer_error_skips_immediate_retry)
+{
+	ec_host_cmd_backend_usb_trigger_event();
+	ec_host_cmd_backend_usb_trigger_event();
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	/* Non-abort transfer error clears in-flight state without immediate retry. */
+	complete_int_in_transfer(IRQ_TYPE_EVENT, -EIO);
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 0U);
+
+	/* Coalesced pending event is flushed on subsequent resume. */
+	test_c_data->api->resumed(test_c_data);
+	zassert_equal(mock_ep_int_enqueue_count, 2);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+
+	complete_int_in_transfer(IRQ_TYPE_EVENT, 0);
+	zassert_equal(mock_ep_int_queue_len, 0U);
 }
 
 ZTEST_SUITE(ec_host_cmd_usb, NULL, usb_test_setup, usb_test_before, NULL, NULL);
