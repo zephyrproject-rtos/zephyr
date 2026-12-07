@@ -135,6 +135,16 @@ static void tcp_setup_get_request(struct coap_client_tcp_request *req, int nbloc
 	};
 }
 
+static void tcp_block2_option(struct coap_client_tcp_request *req, uint8_t value)
+{
+	req->options[0] = (struct coap_client_tcp_option){
+		.code = COAP_OPTION_BLOCK2,
+		.len = (value != 0U) ? 1 : 0,
+		.value = {value},
+	};
+	req->num_options = 1;
+}
+
 static void *tcp_suite_setup(void)
 {
 	zassert_ok(coap_client_tcp_init(&tcp_client, NULL));
@@ -171,6 +181,64 @@ static void tcp_test_after(void *data)
 }
 
 ZTEST_SUITE(coap_client_tcp, NULL, tcp_suite_setup, tcp_test_setup, tcp_test_after, NULL);
+
+/* Only the size: block 0 at the requested size */
+ZTEST(coap_client_tcp, test_block2_size_without_options)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 0, COAP_BLOCK_64);
+	req.block2_size = 64;
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_sent_block2[0], COAP_BLOCK_64);
+	zassert_equal(tcp_sent_block2[1], (1 << 4) | COAP_BLOCK_64);
+	zassert_equal(tcp_offsets[0], 0);
+	zassert_equal(tcp_offsets[1], 64);
+}
+
+/* A size that differs from the one of the Block2 option */
+ZTEST(coap_client_tcp, test_block2_size_conflicts_with_option)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 2, 2, COAP_BLOCK_64);
+	tcp_block2_option(&req, (2 << 4) | COAP_BLOCK_64);
+	req.block2_size = 128;
+	zassert_equal(coap_client_tcp_req(&tcp_client, &req), -EINVAL);
+	zassert_equal(tcp_sent_cnt, 0);
+}
+
+/* A BERT Block2 option passed as the only option lets the server answer with BERT */
+ZTEST(coap_client_tcp, test_block2_bert_option_only)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 1, 0, COAP_BLOCK_BERT);
+	tcp_block2_option(&req, COAP_BLOCK_BERT);
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_true(tcp_got_last_block);
+	zassert_equal(tcp_sent_block2[0], COAP_BLOCK_BERT);
+	zassert_equal(tcp_offsets[0], 0);
+}
+
+/* A server answering with a larger block than requested fails the request */
+ZTEST(coap_client_tcp, test_block2_rejects_larger_block)
+{
+	struct coap_client_tcp_request req;
+
+	tcp_setup_get_request(&req, 3, 0, COAP_BLOCK_128);
+	req.block2_size = 64;
+
+	zassert_ok(coap_client_tcp_req(&tcp_client, &req));
+	zassert_ok(k_sem_take(&tcp_sem, K_SECONDS(5)));
+	zassert_equal(tcp_result, -EBADMSG);
+	zassert_equal(tcp_callback_count, 0);
+}
 
 /* An out-of-range number of extra options is rejected instead of read out of bounds */
 ZTEST(coap_client_tcp, test_too_many_options)
