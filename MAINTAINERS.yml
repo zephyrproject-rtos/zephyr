@@ -4928,6 +4928,7 @@ Networking:
     - doc/services/connectivity/networking/api/ethernet*.rst
     - doc/services/connectivity/networking/api/lldp.rst
     - doc/services/connectivity/networking/api/vlan.rst
+    - doc/services/connectivity/networking/api/snmp.rst
     - doc/services/connectivity/networking/api/stun.rst
     - doc/services/connectivity/networking/dsa*
     - doc/services/connectivity/networking/eth_*.rst
@@ -4941,6 +4942,7 @@ Networking:
     - include/zephyr/net/ethernet*.h
     - include/zephyr/net/dsa*.h
     - include/zephyr/net/lldp.h
+    - include/zephyr/net/snmp.h
     - include/zephyr/net/stun*.h
     - samples/net/ethernet/
     - samples/net/sockets/coap_*/
@@ -4950,6 +4952,7 @@ Networking:
     - samples/net/ocpp/
     - samples/net/wifi/
     - samples/net/dhcpv4_client/
+    - samples/net/snmp_agent/
     - samples/net/stun/
     - subsys/net/l2/ethernet/
     - subsys/net/l2/ieee802154/
@@ -4964,6 +4967,7 @@ Networking:
     - subsys/net/lib/tls_credentials/
     - subsys/net/lib/dhcpv4/
     - subsys/net/lib/shell/stun_shell.c
+    - subsys/net/lib/snmp/
     - subsys/net/lib/stun/
     - tests/net/dhcpv4/
     - tests/net/ieee802154/
@@ -4977,6 +4981,7 @@ Networking:
     - tests/net/ethernet_mgmt/
     - tests/net/vlan/
     - tests/net/lib/stun/
+    - tests/net/lib/snmp/
     - tests/net/lib/stun_client/
   labels:
     - "area: Networking"
@@ -5286,6 +5291,25 @@ Networking:
   tests:
     - sample.net.ptp
     - net.ptp
+
+"Networking: SNMP":
+  status: maintained
+  maintainers:
+    - tpambor
+  collaborators:
+    - rlubos
+    - jukkar
+  files:
+    - doc/services/connectivity/networking/api/snmp.rst
+    - include/zephyr/net/snmp.h
+    - samples/net/snmp_agent/
+    - subsys/net/lib/snmp/
+    - tests/net/lib/snmp/
+  labels:
+    - "area: Networking"
+  tests:
+    - net.lib.snmp
+    - sample.net.snmp_agent
 
 "Networking: STUN":
   status: maintained
