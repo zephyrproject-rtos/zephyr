@@ -84,6 +84,45 @@ struct lwan_region_ops {
 	bool default_ul_dwell_time;
 
 	/**
+	 * @brief Number of uplink datarates the region defines.
+	 *
+	 * Datarates DR0 to this count minus one are the ones the region
+	 * implements, so a datarate the network names outside the range is
+	 * one the device cannot transmit on.
+	 */
+	uint8_t ul_dr_count;
+
+	/**
+	 * @brief Highest TXPower index the region's power table defines.
+	 */
+	uint8_t max_tx_power_idx;
+
+	/**
+	 * @brief Highest RX1DROffset the region allows.
+	 */
+	uint8_t max_rx1_dr_offset;
+
+	/**
+	 * @brief Frequency the RX2 window opens on.
+	 */
+	uint32_t rx2_freq;
+
+	/**
+	 * @brief Downlink datarates, indexed from @ref dl_dr_base.
+	 *
+	 * A band that numbers its downlink datarates in a space of their own
+	 * starts the table above DR0. A band that shares one space with the
+	 * uplink points this at the same table and leaves the base at 0.
+	 */
+	const struct lwan_dr_params *dl_dr_table;
+
+	/** @brief Datarate the first entry of @ref dl_dr_table stands for. */
+	uint8_t dl_dr_base;
+
+	/** @brief Number of entries in @ref dl_dr_table. */
+	uint8_t dl_dr_count;
+
+	/**
 	 * @brief Get the default channels for this region.
 	 *
 	 * @param ch Output channel array.
@@ -98,7 +137,8 @@ struct lwan_region_ops {
 	 * The @p tx_power_idx parameter selects a region-specific power
 	 * level (typically updated by LinkADRReq); pass 0 for the region's
 	 * maximum EIRP.  Callers must ensure @p tx_power_idx is valid via
-	 * @ref validate_tx_power before calling this; out-of-range values
+	 * @ref lwan_region_validate_tx_power before calling this;
+	 * out-of-range values
 	 * are clamped silently rather than rejected.
 	 *
 	 * @param dr Datarate index.
@@ -125,27 +165,6 @@ struct lwan_region_ops {
 			      struct lwan_dr_params *p);
 
 	/**
-	 * @brief Get RX2 window parameters.
-	 *
-	 * @param dr RX2 datarate index.
-	 * @param freq Output: RX2 frequency.
-	 * @param p Output: RX2 datarate parameters.
-	 * @return 0 on success, negative errno on failure.
-	 */
-	int (*get_rx2_params)(uint8_t dr, uint32_t *freq,
-			      struct lwan_dr_params *p);
-
-	/**
-	 * @brief Validate DLSettings from a JoinAccept.
-	 *
-	 * @param rx1_dr_offset RX1 datarate offset (0-7 from wire).
-	 * @param rx2_datarate  RX2 datarate index (0-15 from wire).
-	 * @return 0 if valid, -EINVAL if either value is out of range.
-	 */
-	int (*validate_dl_settings)(uint8_t rx1_dr_offset,
-				    uint8_t rx2_datarate);
-
-	/**
 	 * @brief Apply a CFList from join accept.
 	 *
 	 * @param cflist CFList from the Join-Accept, LWAN_CFLIST_SIZE bytes.
@@ -155,28 +174,6 @@ struct lwan_region_ops {
 	 */
 	int (*apply_cflist)(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			    size_t *count);
-
-	/**
-	 * @brief Validate a datarate index for this region.
-	 *
-	 * Used to sanity-check a DR received from the network (e.g. in a
-	 * LinkADRReq) before the stack commits to it.
-	 *
-	 * @param dr Datarate index (0..15 from the wire).
-	 * @return 0 if the DR is defined and usable, -EINVAL otherwise.
-	 */
-	int (*validate_dr)(uint8_t dr);
-
-	/**
-	 * @brief Validate a TX power index for this region.
-	 *
-	 * The index is region-specific; each region maps it to a dBm value.
-	 * Used to sanity-check a LinkADRReq TXPower field.
-	 *
-	 * @param tx_power_idx TX power index (0..15 from the wire).
-	 * @return 0 if the index is defined, -EINVAL otherwise.
-	 */
-	int (*validate_tx_power)(uint8_t tx_power_idx);
 
 	/**
 	 * @brief Validate and apply a ChMaskCntl + ChMask from a LinkADRReq.
@@ -312,6 +309,56 @@ struct lwan_region_ops {
 };
 
 struct lwan_ctx;
+
+/**
+ * @brief Validate a datarate index for a region.
+ *
+ * Checks a datarate the network named, in a LinkADRReq for instance,
+ * before the stack commits to it.
+ *
+ * @param ops Region operations.
+ * @param dr Datarate index, 0 to 15 from the wire.
+ * @retval 0 The region defines the datarate.
+ * @retval -EINVAL The region does not define it.
+ */
+int lwan_region_validate_dr(const struct lwan_region_ops *ops, uint8_t dr);
+
+/**
+ * @brief Validate a TXPower index for a region.
+ *
+ * The index is region-specific and each region maps it to a dBm value.
+ *
+ * @param ops Region operations.
+ * @param tx_power_idx TXPower index, 0 to 15 from the wire.
+ * @retval 0 The region's power table defines the index.
+ * @retval -EINVAL The index is above the table.
+ */
+int lwan_region_validate_tx_power(const struct lwan_region_ops *ops, uint8_t tx_power_idx);
+
+/**
+ * @brief Validate the DLSettings byte of a Join-Accept.
+ *
+ * @param ops Region operations.
+ * @param rx1_dr_offset RX1 datarate offset, 0 to 7 from the wire.
+ * @param rx2_datarate RX2 datarate index, 0 to 15 from the wire.
+ * @retval 0 Both fields are in range for the region.
+ * @retval -EINVAL Either field is out of range.
+ */
+int lwan_region_validate_dl_settings(const struct lwan_region_ops *ops, uint8_t rx1_dr_offset,
+				     uint8_t rx2_datarate);
+
+/**
+ * @brief Get the RX2 window parameters for a downlink datarate.
+ *
+ * @param ops Region operations.
+ * @param dr RX2 datarate index.
+ * @param freq Output, the RX2 frequency.
+ * @param p Output, the RX2 datarate parameters.
+ * @retval 0 On success.
+ * @retval -EINVAL The region does not define the datarate.
+ */
+int lwan_region_rx2_params(const struct lwan_region_ops *ops, uint8_t dr, uint32_t *freq,
+			   struct lwan_dr_params *p);
 
 /**
  * @brief Get TX parameters for the dwell time the session is under.

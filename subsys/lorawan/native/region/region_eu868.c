@@ -168,33 +168,7 @@ static int eu868_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr,
 	return 0;
 }
 
-static int eu868_get_rx2_params(uint8_t dr, uint32_t *freq,
-				struct lwan_dr_params *p)
-{
-	if (dr >= EU868_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	*freq = EU868_RX2_FREQ;
-	*p = eu868_dr_table[dr];
-	return 0;
-}
-
 #define EU868_MAX_RX1_DR_OFFSET	5
-
-static int eu868_validate_dl_settings(uint8_t rx1_dr_offset,
-				      uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > EU868_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate >= EU868_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
 
 static int eu868_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
@@ -258,24 +232,6 @@ static int eu868_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwa
  */
 #define EU868_CH_MASK_CNTL_DIRECT	0
 #define EU868_CH_MASK_CNTL_ALL_ON	6
-
-static int eu868_validate_dr(uint8_t dr)
-{
-	if (dr >= EU868_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int eu868_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > EU868_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
 
 static int eu868_apply_adr_channel_mask(struct lwan_channel *ch, size_t count,
 					uint8_t ch_mask_cntl, uint16_t ch_mask)
@@ -460,14 +416,16 @@ static void eu868_record_tx(uint32_t freq, uint32_t airtime_ms)
 }
 
 const struct lwan_region_ops eu868_ops = {
+	.ul_dr_count = EU868_DR_COUNT,
+	.max_tx_power_idx = EU868_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = EU868_MAX_RX1_DR_OFFSET,
+	.rx2_freq = EU868_RX2_FREQ,
+	.dl_dr_table = eu868_dr_table,
+	.dl_dr_count = EU868_DR_COUNT,
 	.get_default_channels = eu868_get_default_channels,
 	.get_tx_params = eu868_get_tx_params,
 	.get_rx1_params = eu868_get_rx1_params,
-	.get_rx2_params = eu868_get_rx2_params,
-	.validate_dl_settings = eu868_validate_dl_settings,
 	.apply_cflist = eu868_apply_cflist,
-	.validate_dr = eu868_validate_dr,
-	.validate_tx_power = eu868_validate_tx_power,
 	.apply_adr_channel_mask = eu868_apply_adr_channel_mask,
 	.select_join_channel = eu868_select_join_channel,
 	.select_data_channel = eu868_select_data_channel,

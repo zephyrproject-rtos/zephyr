@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+
 #include "region.h"
 #include "../lorawan.h"
 
@@ -56,6 +58,55 @@ const struct lwan_region_ops *lwan_region_get(enum lorawan_region region)
 	default:
 		return NULL;
 	}
+}
+
+int lwan_region_validate_dr(const struct lwan_region_ops *ops, uint8_t dr)
+{
+	if (dr >= ops->ul_dr_count) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+int lwan_region_validate_tx_power(const struct lwan_region_ops *ops, uint8_t tx_power_idx)
+{
+	if (tx_power_idx > ops->max_tx_power_idx) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static bool dl_dr_defined(const struct lwan_region_ops *ops, uint8_t dr)
+{
+	return dr >= ops->dl_dr_base && dr < ops->dl_dr_base + ops->dl_dr_count;
+}
+
+int lwan_region_validate_dl_settings(const struct lwan_region_ops *ops, uint8_t rx1_dr_offset,
+				     uint8_t rx2_datarate)
+{
+	if (rx1_dr_offset > ops->max_rx1_dr_offset) {
+		return -EINVAL;
+	}
+
+	if (!dl_dr_defined(ops, rx2_datarate)) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+int lwan_region_rx2_params(const struct lwan_region_ops *ops, uint8_t dr, uint32_t *freq,
+			   struct lwan_dr_params *p)
+{
+	if (!dl_dr_defined(ops, dr)) {
+		return -EINVAL;
+	}
+
+	*freq = ops->rx2_freq;
+	*p = ops->dl_dr_table[dr - ops->dl_dr_base];
+	return 0;
 }
 
 int lwan_region_tx_params(const struct lwan_ctx *ctx, uint8_t dr,

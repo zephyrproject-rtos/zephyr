@@ -257,30 +257,6 @@ static int as923_get_dwell_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t o
 	return as923_rx1_from_table(as923_dl_dwell_rx1_dr, tx_freq, tx_dr, offset, rx1_freq, p);
 }
 
-static int as923_get_rx2_params(uint8_t dr, uint32_t *freq, struct lwan_dr_params *p)
-{
-	if (dr >= AS923_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	*freq = AS923_RX2_FREQ;
-	*p = as923_dr_table[dr];
-	return 0;
-}
-
-static int as923_validate_dl_settings(uint8_t rx1_dr_offset, uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > AS923_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate >= AS923_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static int as923_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
 {
@@ -355,24 +331,6 @@ static int as923_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwa
 #define AS923_CH_BLOCK_SIZE 16
 #define AS923_CH_BANK_SIZE  8
 #define AS923_CH_BANK_COUNT 10
-
-static int as923_validate_dr(uint8_t dr)
-{
-	if (dr >= AS923_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int as923_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > AS923_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
 
 /* Count the channels a proposed mask would leave usable. */
 static uint8_t as923_count_enabled(const struct lwan_channel *ch, size_t count, size_t first,
@@ -588,16 +546,18 @@ static void as923_record_tx(uint32_t freq, uint32_t airtime_ms)
 const struct lwan_region_ops as923_ops = {
 	.default_rx2_dr = AS923_RX2_DR,
 	.max_eirp_dbm = AS923_MAX_EIRP_DBM,
+	.ul_dr_count = AS923_DR_COUNT,
+	.max_tx_power_idx = AS923_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = AS923_MAX_RX1_DR_OFFSET,
+	.rx2_freq = AS923_RX2_FREQ,
+	.dl_dr_table = as923_dr_table,
+	.dl_dr_count = AS923_DR_COUNT,
 	.get_default_channels = as923_get_default_channels,
 	.get_tx_params = as923_get_tx_params,
 	.get_rx1_params = as923_get_rx1_params,
 	.get_dwell_tx_params = as923_get_dwell_tx_params,
 	.get_dwell_rx1_params = as923_get_dwell_rx1_params,
-	.get_rx2_params = as923_get_rx2_params,
-	.validate_dl_settings = as923_validate_dl_settings,
 	.apply_cflist = as923_apply_cflist,
-	.validate_dr = as923_validate_dr,
-	.validate_tx_power = as923_validate_tx_power,
 	.apply_adr_channel_mask = as923_apply_adr_channel_mask,
 	.select_join_channel = as923_select_join_channel,
 	.select_data_channel = as923_select_data_channel,

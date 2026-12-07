@@ -150,30 +150,6 @@ static int ru864_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t offset,
 	return 0;
 }
 
-static int ru864_get_rx2_params(uint8_t dr, uint32_t *freq, struct lwan_dr_params *p)
-{
-	if (dr >= RU864_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	*freq = RU864_RX2_FREQ;
-	*p = ru864_dr_table[dr];
-	return 0;
-}
-
-static int ru864_validate_dl_settings(uint8_t rx1_dr_offset, uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > RU864_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate >= RU864_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static int ru864_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
 {
@@ -260,24 +236,6 @@ static int ru864_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwa
 #define RU864_CH_BLOCK_SIZE 16
 #define RU864_CH_BANK_SIZE  8
 #define RU864_CH_BANK_COUNT 10
-
-static int ru864_validate_dr(uint8_t dr)
-{
-	if (dr >= RU864_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int ru864_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > RU864_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
 
 /* Count the channels a proposed mask would leave usable. */
 static uint8_t ru864_count_enabled(const struct lwan_channel *ch, size_t count, size_t first,
@@ -495,14 +453,16 @@ static void ru864_record_tx(uint32_t freq, uint32_t airtime_ms)
 }
 
 const struct lwan_region_ops ru864_ops = {
+	.ul_dr_count = RU864_DR_COUNT,
+	.max_tx_power_idx = RU864_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = RU864_MAX_RX1_DR_OFFSET,
+	.rx2_freq = RU864_RX2_FREQ,
+	.dl_dr_table = ru864_dr_table,
+	.dl_dr_count = RU864_DR_COUNT,
 	.get_default_channels = ru864_get_default_channels,
 	.get_tx_params = ru864_get_tx_params,
 	.get_rx1_params = ru864_get_rx1_params,
-	.get_rx2_params = ru864_get_rx2_params,
-	.validate_dl_settings = ru864_validate_dl_settings,
 	.apply_cflist = ru864_apply_cflist,
-	.validate_dr = ru864_validate_dr,
-	.validate_tx_power = ru864_validate_tx_power,
 	.apply_adr_channel_mask = ru864_apply_adr_channel_mask,
 	.select_join_channel = ru864_select_join_channel,
 	.select_data_channel = ru864_select_data_channel,

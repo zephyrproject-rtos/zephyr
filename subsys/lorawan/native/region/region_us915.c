@@ -84,7 +84,6 @@ static const struct lwan_dr_params us915_dl_dr_table[] = {
 };
 
 #define US915_DL_DR_COUNT ARRAY_SIZE(us915_dl_dr_table)
-#define US915_DL_DR_MAX   (US915_DL_DR_MIN + US915_DL_DR_COUNT - 1)
 
 /*
  * RX1 downlink datarate (Table 26), indexed by uplink datarate then by
@@ -178,48 +177,6 @@ static int us915_get_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t offset,
 	return 0;
 }
 
-static int us915_get_rx2_params(uint8_t dr, uint32_t *freq, struct lwan_dr_params *p)
-{
-	if (dr < US915_DL_DR_MIN || dr > US915_DL_DR_MAX) {
-		return -EINVAL;
-	}
-
-	*freq = US915_RX2_FREQ;
-	*p = us915_dl_dr_table[dr - US915_DL_DR_MIN];
-	return 0;
-}
-
-static int us915_validate_dl_settings(uint8_t rx1_dr_offset, uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > US915_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate < US915_DL_DR_MIN || rx2_datarate > US915_DL_DR_MAX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int us915_validate_dr(uint8_t dr)
-{
-	if (dr >= US915_UL_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int us915_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > US915_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
 static int us915_get_default_channels(struct lwan_channel *ch, size_t *count)
 {
 	return lwan_fixed_get_default_channels(&us915_plan, ch, count);
@@ -271,14 +228,17 @@ static void us915_record_tx(uint32_t freq, uint32_t airtime_ms)
 
 const struct lwan_region_ops us915_ops = {
 	.default_rx2_dr = US915_RX2_DR,
+	.ul_dr_count = US915_UL_DR_COUNT,
+	.max_tx_power_idx = US915_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = US915_MAX_RX1_DR_OFFSET,
+	.rx2_freq = US915_RX2_FREQ,
+	.dl_dr_table = us915_dl_dr_table,
+	.dl_dr_base = US915_DL_DR_MIN,
+	.dl_dr_count = US915_DL_DR_COUNT,
 	.get_default_channels = us915_get_default_channels,
 	.get_tx_params = us915_get_tx_params,
 	.get_rx1_params = us915_get_rx1_params,
-	.get_rx2_params = us915_get_rx2_params,
-	.validate_dl_settings = us915_validate_dl_settings,
 	.apply_cflist = us915_apply_cflist,
-	.validate_dr = us915_validate_dr,
-	.validate_tx_power = us915_validate_tx_power,
 	.apply_adr_channel_mask = us915_apply_adr_channel_mask,
 	.select_join_channel = us915_select_join_channel,
 	.select_data_channel = us915_select_data_channel,
