@@ -132,6 +132,9 @@ set_property(TARGET compiler-cpp PROPERTY dialect_cpp2b "-std=c++2b" "-Wno-regis
 # clang flags for coverage generation
 if(CONFIG_COVERAGE_NATIVE_SOURCE)
   set_compiler_property(PROPERTY coverage -fprofile-instr-generate -fcoverage-mapping)
+  if(CONFIG_COVERAGE_NATIVE_SOURCE_MCDC)
+    set_compiler_property(APPEND PROPERTY coverage -fcoverage-mcdc)
+  endif()
 else()
   set_compiler_property(PROPERTY coverage --coverage -fno-inline)
 endif()
