@@ -29,7 +29,7 @@
 
 &ic2 {
 	pll-src = <1>;
-	ic-div = <3>;
+	ic-div = <2>;
 	status = "okay";
 };
 
@@ -41,7 +41,7 @@
 
 &ic11 {
 	pll-src = <1>;
-	ic-div = <3>;
+	ic-div = <2>;
 	status = "okay";
 };
 
@@ -52,9 +52,10 @@
 
 &pll1 {
 	clocks = <&clk_hsi>;
-	div-m = <4>;
+	/* 64 MHz / 3 has a remainder that must survive until multiplication. */
+	div-m = <3>;
 	mul-n = <75>;
-	div-p1 = <1>;
+	div-p1 = <2>;
 	div-p2 = <1>;
 	status = "okay";
 };
