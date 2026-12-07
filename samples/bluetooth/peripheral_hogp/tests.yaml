@@ -11,3 +11,6 @@ common:
     - native_sim/native/64
 tests:
   sample.bluetooth.peripheral_hogp: {}
+  sample.bluetooth.peripheral_hogp.authentication:
+    extra_configs:
+      - CONFIG_BT_HIDS_SECURITY_AUTHEN=y

@@ -22,7 +22,12 @@ which HOGP makes mandatory for the role.
 All HID Service characteristics require an encrypted link and the Device has to
 be bondable (:kconfig:option:`CONFIG_BT_BONDABLE`), so the sample requests
 security as soon as a Host connects and stores the bond in settings. The Host
-pairs with the device before any report can be exchanged.
+pairs with the device before any report can be exchanged. HOGP asks for an
+encrypted link and says nothing about Man-In-The-Middle protection, so the
+sample requests Security Level 2. Build with
+:kconfig:option:`CONFIG_BT_HIDS_SECURITY_AUTHEN` to require an authenticated
+link for the HID Service characteristics, request Level 3 and display a passkey
+during pairing.
 
 Once a Host subscribes to the Input Report, key events from the Zephyr
 :ref:`input <input>` subsystem are notified as mouse Input Reports, the same way

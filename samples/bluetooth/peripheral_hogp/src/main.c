@@ -69,6 +69,8 @@ static const struct bt_data sd[] = {
 
 static void connected(struct bt_conn *conn, uint8_t err)
 {
+	bt_security_t level =
+		IS_ENABLED(CONFIG_BT_HIDS_SECURITY_AUTHEN) ? BT_SECURITY_L3 : BT_SECURITY_L2;
 	int ret;
 
 	if (err != 0U) {
@@ -82,7 +84,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	/* Ask for the security the HID Service requires instead of waiting for a failing read.
 	 * -EALREADY is a bonded Host that already encrypts the link.
 	 */
-	ret = bt_conn_set_security(conn, BT_SECURITY_L2);
+	ret = bt_conn_set_security(conn, level);
 	if (ret != 0 && ret != -EALREADY) {
 		LOG_WRN("Failed to request security (err %d)", ret);
 	}
@@ -128,6 +130,21 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.disconnected = disconnected,
 	.recycled = recycled,
 	.security_changed = security_changed,
+};
+
+static void auth_passkey_display(struct bt_conn *conn, unsigned int passkey)
+{
+	LOG_INF("Passkey for %s: %06u", bt_conn_dst_str(conn), passkey);
+}
+
+static void auth_cancel(struct bt_conn *conn)
+{
+	LOG_INF("Pairing cancelled by %s", bt_conn_dst_str(conn));
+}
+
+static const struct bt_conn_auth_cb auth_cb_display = {
+	.passkey_display = auth_passkey_display,
+	.cancel = auth_cancel,
 };
 
 static void ctrl_point(struct bt_conn *conn, enum bt_hids_ctrl_point cmd)
@@ -256,6 +273,14 @@ int main(void)
 	if (err != 0) {
 		LOG_ERR("Failed to enable Bluetooth (err %d)", err);
 		return 0;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_HIDS_SECURITY_AUTHEN)) {
+		err = bt_conn_auth_cb_register(&auth_cb_display);
+		if (err != 0) {
+			LOG_ERR("Failed to register authentication callbacks (err %d)", err);
+			return 0;
+		}
 	}
 
 	if (IS_ENABLED(CONFIG_SETTINGS)) {
