@@ -614,7 +614,26 @@ restart_out_transfer:
 	return 0;
 }
 
-static void ncm_handle_notifications(const struct device *dev, const int err)
+/* A notification queued before alt 0 or admin down can complete after a new sequence starts */
+static bool ncm_completes_pending(const struct cdc_ncm_eth_data *const data,
+				  const struct net_buf *const buf)
+{
+	const struct cdc_ncm_notification *notification =
+		(const void *)(buf->data - net_buf_headroom(buf));
+
+	switch (data->if_state) {
+	case IF_STATE_SPEED_CHANGE_SUBMITTED:
+		return notification->bNotificationType == USB_CDC_CONNECTION_SPEED_CHANGE;
+	case IF_STATE_CONNECTION_STATUS_SUBMITTED:
+		return notification->bNotificationType == USB_CDC_NETWORK_CONNECTION &&
+		       sys_le16_to_cpu(notification->wValue) == 1U;
+	default:
+		return false;
+	}
+}
+
+static void ncm_handle_notifications(const struct device *dev,
+				     const struct net_buf *const buf, const int err)
 {
 	struct cdc_ncm_eth_data *data = dev->data;
 
@@ -627,13 +646,15 @@ static void ncm_handle_notifications(const struct device *dev, const int err)
 		}
 	}
 
+	if (!ncm_completes_pending(data, buf)) {
+		return;
+	}
+
 	if (data->if_state == IF_STATE_SPEED_CHANGE_SUBMITTED) {
 		data->if_state = IF_STATE_SPEED_CHANGE_SENT;
 		LOG_INF("Speed change sent");
 		(void)k_work_reschedule(&data->notif_work, K_MSEC(1));
-	}
-
-	if (data->if_state == IF_STATE_CONNECTION_STATUS_SUBMITTED) {
+	} else if (data->if_state == IF_STATE_CONNECTION_STATUS_SUBMITTED) {
 		data->if_state = IF_STATE_CONNECTION_STATUS_SENT;
 		LOG_INF("Connection status sent");
 		(void)k_work_reschedule(&data->notif_work, K_MSEC(1));
@@ -662,7 +683,7 @@ static int usbd_cdc_ncm_request(struct usbd_class_data *const c_data,
 	}
 
 	if (bi->ep == cdc_ncm_get_int_in(c_data)) {
-		ncm_handle_notifications(dev, err);
+		ncm_handle_notifications(dev, buf, err);
 		net_buf_unref(buf);
 		return 0;
 	}
