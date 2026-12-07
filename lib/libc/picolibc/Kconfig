@@ -29,6 +29,21 @@ config PICOLIBC_USE_TOOLCHAIN
 
 endchoice # PICOLIBC_SOURCE
 
+config PICOLIBC_HAS_TLS
+	bool
+	help
+	  Set when this picolibc build keeps its own data, including errno,
+	  in thread-local storage.
+
+	  Picolibc disables TLS when the toolchain provides emulated TLS,
+	  because it can then use __emutls_get_address. The picolibc shipped
+	  with the Zephyr SDK is built this way for Xtensa, so errno is an
+	  accessor provided by the integrated system. Zephyr keeps its own
+	  errno storage in that case instead of selecting CONFIG_LIBC_ERRNO.
+
+	default n if XTENSA && "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr"
+	default y
+
 choice PICOLIBC_IO_LEVEL
 	prompt "Picolibc printf/scanf level"
 	default PICOLIBC_IO_MINIMAL if CBPRINTF_NANO
