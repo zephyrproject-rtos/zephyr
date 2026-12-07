@@ -88,7 +88,14 @@ ZTEST(comparator_gpio_loopback, test_trigger_rising_edge_pending)
 
 ZTEST(comparator_gpio_loopback, test_trigger_falling_edge_pending)
 {
-	zassert_ok(comparator_set_trigger(test_dev, COMPARATOR_TRIGGER_FALLING_EDGE));
+	int rc = comparator_set_trigger(test_dev, COMPARATOR_TRIGGER_FALLING_EDGE);
+
+	if (rc == -ENOTSUP) {
+		/* Some comparator IPs only detect rising edges. */
+		ztest_test_skip();
+	}
+
+	zassert_ok(rc);
 	k_msleep(1);
 	zassert_equal(comparator_trigger_is_pending(test_dev), 0);
 	zassert_ok(gpio_pin_set_dt(&test_pin, 1));
@@ -124,7 +131,14 @@ ZTEST(comparator_gpio_loopback, test_trigger_both_edges_pending)
 
 ZTEST(comparator_gpio_loopback, test_trigger_callback)
 {
-	zassert_ok(comparator_set_trigger_callback(test_dev, test_callback, &test_sem));
+	int rc = comparator_set_trigger_callback(test_dev, test_callback, &test_sem);
+
+	if (rc == -ENOTSUP) {
+		/* Some comparator IPs have no interrupt, so only polling is possible. */
+		ztest_test_skip();
+	}
+
+	zassert_ok(rc);
 	k_msleep(1);
 	zassert_equal(k_sem_take(&test_sem, K_NO_WAIT), -EBUSY);
 	zassert_ok(comparator_set_trigger(test_dev, COMPARATOR_TRIGGER_RISING_EDGE));
