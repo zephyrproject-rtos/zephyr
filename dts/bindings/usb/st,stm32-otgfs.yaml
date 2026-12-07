@@ -2,7 +2,11 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, STMicroelectronics
 # SPDX-License-Identifier: Apache-2.0
 
-description: STM32 OTGFS controller
+title: STM32 OTGFS controller
+
+description: |
+  STM32-specific instantiation of the DesignWare OTG USB 2.0 controller
+  with support for Full-Speed operation.
 
 compatible: "st,stm32-otgfs"
 
