@@ -2427,7 +2427,7 @@ static int nxp_wifi_get_config(const struct device *dev,
 static enum ethernet_hw_caps nxp_wifi_get_capa(const struct device *dev,
 					       struct net_if *iface __unused)
 {
-	return ETHERNET_PROMISC_MODE;
+	return ETHERNET_PROMISC_MODE | ETHERNET_HW_LIVE_MAC_ADDR_CHANGE;
 }
 
 #ifdef CONFIG_PM_DEVICE
