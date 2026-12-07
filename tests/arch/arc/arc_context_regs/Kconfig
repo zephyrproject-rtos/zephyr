@@ -1,0 +1,8 @@
+# Copyright (c) 2026 MIPS Holding Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+# Enable k_thread_cpu_pin() on SMP: the test threads share CPU 0, so that they switch
+configdefault SCHED_CPU_MASK
+	default y
+
+source "Kconfig.zephyr"
