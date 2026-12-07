@@ -9,7 +9,9 @@
 
 #include <zephyr/drivers/can.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/net/net_context.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/net_pkt.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/socketcan.h>
 #include <zephyr/net/socketcan_utils.h>
@@ -454,6 +456,154 @@ ZTEST(socket_can_wake, test_recv_peek_woken_by_frame)
 	zassert_equal(sframe.can_id, TEST_WAKE_CAN_ID, "CAN ID not same");
 	check_recv_queue_empty();
 }
+
+static void check_recv_woken_by_close(int flags)
+{
+	start_recv_waiter(flags);
+
+	zassert_ok(zsock_close(fd), "close() failed (%d)", errno);
+	fd = -1;
+
+	join_recv_waiter();
+	zexpect_equal(waiter_res, -1, "recv() returned %d", waiter_res);
+	zexpect_equal(waiter_errno, EINTR, "Unexpected errno (%d)", waiter_errno);
+}
+
+/**
+ * @brief Test that close() wakes a recv() blocked on the socket
+ */
+ZTEST(socket_can_wake, test_recv_woken_by_close)
+{
+	check_recv_woken_by_close(0);
+}
+
+/**
+ * @brief Test that close() wakes a recv() blocked with MSG_PEEK on the socket
+ */
+ZTEST(socket_can_wake, test_recv_peek_woken_by_close)
+{
+	check_recv_woken_by_close(ZSOCK_MSG_PEEK);
+}
+
+ZTEST(socket_can_recv, test_recv_frame_before_close)
+{
+	struct can_frame frame = {.id = TEST_RECV_CAN_ID, .dlc = 8U};
+	struct zsock_pollfd pfd = {.fd = fd, .events = ZSOCK_POLLIN};
+	int prio = k_thread_priority_get(k_current_get());
+	int polled, closed;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	check_recv_frame(0);
+	k_msleep(10);
+	start_recv_waiter(0);
+	k_thread_priority_set(k_current_get(), prio - 2);
+	zassert_ok(can_send(can_dev, &frame, K_MSEC(TEST_RECV_TIMEOUT_MS), NULL, NULL));
+	polled = zsock_poll(&pfd, 1, TEST_RECV_TIMEOUT_MS);
+	closed = zsock_close(fd);
+	fd = -1;
+	k_thread_priority_set(k_current_get(), prio);
+
+	zassert_equal(polled, 1, "no frame queued before close()");
+	zassert_ok(closed);
+	zassert_ok(k_thread_join(&waiter_thread, WAITER_JOIN_TIMEOUT), "recv() still waits");
+	waiter_started = false;
+	zassert_equal(waiter_res, sizeof(struct socketcan_frame), "recv() returned %d (%d)",
+		      waiter_res, waiter_errno);
+}
+
+ZTEST(socket_can_recv, test_frame_received_during_close)
+{
+	struct can_frame frame = {.id = TEST_RECV_CAN_ID, .dlc = 8U};
+	const struct fd_op_vtable *vtable;
+	struct net_context *ctx;
+	struct k_mem_slab *rx;
+	struct k_mutex *lock;
+	uint32_t before;
+	int closed;
+
+	if (arch_num_cpus() > 1) {
+		ztest_test_skip();
+	}
+
+	check_recv_frame(0);
+	k_msleep(10);
+	net_pkt_get_info(&rx, NULL, NULL, NULL);
+	before = k_mem_slab_num_free_get(rx);
+
+	start_recv_waiter(0);
+	k_thread_priority_set(&waiter_thread, K_HIGHEST_THREAD_PRIO);
+	ctx = zvfs_get_fd_obj_and_vtable(fd, &vtable, &lock);
+	zassert_not_null(ctx);
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+	zassert_ok(can_send(can_dev, &frame, K_MSEC(TEST_RECV_TIMEOUT_MS), NULL, NULL));
+	k_msleep(10);
+	zassert_true(k_mem_slab_num_free_get(rx) < before, "no frame on its way");
+	closed = zsock_close(fd);
+	fd = -1;
+	can_remove_rx_filter(can_dev, net_context_get_can_filter_id(ctx));
+	k_yield();
+	zassert_ok(k_mutex_unlock(lock));
+
+	zassert_ok(closed);
+	zassert_ok(k_thread_join(&waiter_thread, WAITER_JOIN_TIMEOUT), "recv() still waits");
+	waiter_started = false;
+	k_msleep(10);
+	zassert_equal(k_mem_slab_num_free_get(rx), before, "a packet was lost");
+}
+
+#if CONFIG_NET_SOCKETS_CAN_RECEIVERS > 1
+ZTEST(socket_can_recv, test_frame_without_clone_during_close)
+{
+	struct can_frame frame = {.id = TEST_RECV_CAN_ID, .dlc = 8U, .data = {[7] = 0x17U}};
+	struct net_pkt *held[CONFIG_NET_PKT_RX_COUNT];
+	const struct fd_op_vtable *vtable;
+	struct socketcan_frame sframe;
+	struct k_mem_slab *rx;
+	struct k_mutex *lock;
+	int first = fd;
+	uint32_t before;
+	int count = 0;
+	int closed;
+	int sent;
+
+	check_recv_frame(0);
+	socket_can_recv_before(NULL);
+	k_msleep(10);
+	check_recv_frame(0);
+	zassert_equal(zsock_recv(first, &sframe, sizeof(sframe), ZSOCK_MSG_DONTWAIT),
+		      sizeof(sframe));
+
+	net_pkt_get_info(&rx, NULL, NULL, NULL);
+	before = k_mem_slab_num_free_get(rx);
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(first, &vtable, &lock));
+
+	while (k_mem_slab_num_free_get(rx) > 1U) {
+		held[count] = net_pkt_rx_alloc(K_NO_WAIT);
+		zassert_not_null(held[count]);
+		count++;
+	}
+
+	zassert_ok(k_mutex_lock(lock, K_FOREVER));
+	sent = can_send(can_dev, &frame, K_MSEC(TEST_RECV_TIMEOUT_MS), NULL, NULL);
+	k_msleep(200);
+	closed = zsock_close(first);
+	zassert_ok(k_mutex_unlock(lock));
+	k_msleep(200);
+
+	while (count > 0) {
+		net_pkt_unref(held[--count]);
+	}
+
+	zassert_ok(sent);
+	zassert_ok(closed);
+	check_recv_frame(0);
+	check_recv_queue_empty();
+	zassert_equal(k_mem_slab_num_free_get(rx), before, "a packet was lost");
+}
+#endif
 
 ZTEST_SUITE(socket_can_wake, NULL, socket_can_recv_setup, socket_can_wake_before,
 	    socket_can_wake_after, socket_can_recv_teardown);

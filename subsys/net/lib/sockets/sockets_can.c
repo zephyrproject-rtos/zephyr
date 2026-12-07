@@ -131,7 +131,7 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 				/* Sent the packet to at least one recipient
 				 * if there is no memory to clone the packet.
 				 */
-				clone = pkt;
+				clone = net_pkt_ref(pkt);
 			}
 		} else {
 			clone = pkt;
@@ -167,6 +167,8 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 
 				NET_DBG("Set EOF flag on pkt %p", ctx);
 			}
+		} else if (sock_is_error(ctx)) {
+			net_pkt_unref(clone);
 		} else {
 			/* Normal packet */
 			net_pkt_set_eof(clone, false);
@@ -181,7 +183,7 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 		k_condvar_signal(&ctx->cond.recv);
 	}
 
-	if (clone && clone != pkt) {
+	if (clone && ARRAY_SIZE(receivers) > 1) {
 		net_pkt_unref(pkt);
 	}
 }
@@ -311,7 +313,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 		int res;
 
 		res = zsock_wait_data(ctx, &timeout);
-		if (res < 0) {
+		if (res < 0 && (res != -EINTR || k_fifo_is_empty(&ctx->recv_q))) {
 			errno = -res;
 			return -1;
 		}
@@ -462,9 +464,14 @@ static int can_close_socket(struct net_context *ctx)
 
 static int can_sock_close_vmeth(void *obj)
 {
+	struct net_context *ctx = obj;
 	int ret;
 
-	ret = can_close_socket(obj);
+	sock_set_error(ctx, EINTR);
+	k_fifo_cancel_wait(&ctx->recv_q);
+	(void)k_condvar_broadcast(&ctx->cond.recv);
+
+	ret = can_close_socket(ctx);
 	if (ret < 0) {
 		NET_DBG("Cannot detach net_context %p (%d)", obj, ret);
 

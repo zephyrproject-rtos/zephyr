@@ -13,3 +13,13 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+  net.socket.can.sockets.two_receivers:
+    extra_args:
+      - EXTRA_CONF_FILE=sockets.conf
+    extra_configs:
+      - CONFIG_NET_SOCKETS_CAN_RECEIVERS=2
+      - CONFIG_NET_MAX_CONN=10
+      - CONFIG_NET_MAX_CONTEXTS=12
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
