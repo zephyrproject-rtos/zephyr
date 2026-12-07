@@ -51,6 +51,20 @@ config COVERAGE_GCOV
 
 endchoice
 
+config COVERAGE_NATIVE_SOURCE_MCDC
+	bool "MC/DC instrumentation"
+	depends on COVERAGE_NATIVE_SOURCE
+	help
+	  Instrument boolean expressions for Modified Condition/Decision
+	  Coverage (MC/DC) in addition to the line and branch coverage of the
+	  source based coverage. Requires Clang 18 or later.
+
+	  With this instrumentation Clang emits code for branches with a
+	  constant condition, such as IS_ENABLED() checks of disabled options.
+	  Without optimizations these branches stay in the image and fail to
+	  link when they reference code that is not part of the build, so the
+	  default optimization level becomes CONFIG_DEBUG_OPTIMIZATIONS.
+
 config COVERAGE_GCOV_HEAP_SIZE
 	int "Size of heap allocated for gcov coverage data dump"
 	depends on COVERAGE_GCOV
