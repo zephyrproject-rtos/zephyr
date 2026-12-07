@@ -77,6 +77,30 @@
 			status = "disabled";
 		};
 
+		fdcan2: can@4000a400 {
+			compatible = "st,stm32-fdcan";
+			reg = <0x4000a400 DT_SIZE_K(1)>, <0x4000ac00 0x6a0>;
+			reg-names = "m_can", "message_ram";
+			interrupts = <112 0>, <113 0>;
+			interrupt-names = "int0", "int1";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 9)>,
+				 <&rcc STM32_SRC_HSE FDCAN_SEL(0)>;
+			bosch,mram-cfg = <0x350 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
+		fdcan3: can@4000a800 {
+			compatible = "st,stm32-fdcan";
+			reg = <0x4000a800 DT_SIZE_K(1)>, <0x4000ac00 0x9f0>;
+			reg-names = "m_can", "message_ram";
+			interrupts = <107 0>, <108 0>;
+			interrupt-names = "int0", "int1";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 9)>,
+				 <&rcc STM32_SRC_HSE FDCAN_SEL(0)>;
+			bosch,mram-cfg = <0x6a0 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
 		timers4: timers@40017400 {
 			compatible = "st,stm32-timers";
 			reg = <0x40017400 0x400>;
