@@ -2674,29 +2674,18 @@ static bool coap_tcp_packet_is_request(const struct coap_packet *cpkt)
 }
 
 
-/* For TCP/BERT, always use 1024-byte units for block numbering per RFC 8323 */
-#define COAP_TCP_BERT_BLOCK_SIZE (1024)
-
 int coap_tcp_append_block2_option(struct coap_packet *cpkt,
 				  struct coap_block_context *ctx)
 {
 	int r, val = 0;
-	uint32_t block_num;
+	uint32_t block_len = coap_block_size_to_bytes(ctx->block_size);
+	uint32_t block_num = ctx->current / block_len;
 
-	if (coap_tcp_packet_is_request(cpkt)) {
-		/* For BERT requests, block numbers are based on 1024-byte units.
-		 * ctx->current tracks the number of bytes received so far.
-		 * The block number we request is current/1024 (rounded down).
-		 */
-		block_num = ctx->current / COAP_TCP_BERT_BLOCK_SIZE;
-		SET_BLOCK_SIZE(val, ctx->block_size);
-		SET_NUM(val, block_num);
-	} else {
-		/* For responses, block_num indicates which block this is */
-		block_num = ctx->current / COAP_TCP_BERT_BLOCK_SIZE;
-		SET_BLOCK_SIZE(val, ctx->block_size);
-		SET_MORE(val, ctx->current + COAP_TCP_BERT_BLOCK_SIZE < ctx->total_size);
-		SET_NUM(val, block_num);
+	/* NUM counts blocks of the size given by SZX. For BERT that is 1024 bytes. */
+	SET_BLOCK_SIZE(val, ctx->block_size);
+	SET_NUM(val, block_num);
+	if (!coap_tcp_packet_is_request(cpkt)) {
+		SET_MORE(val, ctx->current + block_len < ctx->total_size);
 	}
 
 	r = coap_append_option_int(cpkt, COAP_OPTION_BLOCK2, val);
