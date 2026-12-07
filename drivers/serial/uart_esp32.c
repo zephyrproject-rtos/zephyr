@@ -88,6 +88,10 @@
 #include <zephyr/pm/policy.h>
 #if defined(CONFIG_PM)
 #include <hal/gpio_hal.h>
+#include <soc/soc_caps.h>
+#if defined(SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD)
+#include <esp_private/esp_gpio_reserve.h>
+#endif
 #include <zephyr/drivers/pinctrl/pinctrl_esp32_common.h>
 #include <zephyr/init.h>
 #endif
@@ -1617,6 +1621,25 @@ static esp_err_t uart_create_sleep_retention_cb(void *arg)
 {
 	int port = (int)(uintptr_t)arg;
 	sleep_retention_module_t module = uart_reg_retention_info[port].module;
+	/*
+	 * Disable RX SCLK at PRI_0 on wake so an unrouted RX input does not
+	 * shift a 0x00 break into RXFIFO before restore; the PRI_7 retention
+	 * scheduled below re-enables it after the GPIO matrix is restored.
+	 */
+	const sleep_retention_entries_config_t rx_clk_gate[] = {
+		{
+			.config = REGDMA_LINK_WRITE_INIT(REGDMA_UART_LINK(0x03),
+							 UART_CLK_CONF_REG(port), 0,
+							 UART_RX_SCLK_EN_M, 1, 0),
+			.owner = uart_reg_retention_info[port].regdma_entry_array[0].owner,
+		},
+	};
+	esp_err_t err = sleep_retention_entries_create(rx_clk_gate, ARRAY_SIZE(rx_clk_gate),
+						       REGDMA_LINK_PRI_SYS_CLK, module);
+
+	if (err != ESP_OK) {
+		return err;
+	}
 
 	return sleep_retention_entries_create(uart_reg_retention_info[port].regdma_entry_array,
 					      uart_reg_retention_info[port].array_size,
@@ -1890,7 +1913,13 @@ static void uart_esp32_sleep_switch_dis(const struct pinctrl_dev_config *pcfg)
 	}
 
 	for (uint8_t i = 0; i < state->pin_cnt; i++) {
-		gpio_hal_sleep_sel_dis(&gpio_hal, ESP32_PIN_NUM(state->pins[i].pinmux));
+		uint32_t pin = ESP32_PIN_NUM(state->pins[i].pinmux);
+
+		gpio_hal_sleep_sel_dis(&gpio_hal, pin);
+#if defined(SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD)
+		/* Skip software pad isolation when TOP powers down; sleep_sel covers TOP on. */
+		esp_gpio_reserve(BIT64(pin));
+#endif
 	}
 }
 
