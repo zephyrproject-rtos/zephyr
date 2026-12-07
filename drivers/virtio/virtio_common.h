@@ -7,6 +7,8 @@
 #ifndef ZEPHYR_VIRTIO_VIRTIO_COMMON_H_
 #define ZEPHYR_VIRTIO_VIRTIO_COMMON_H_
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/virtio/virtio_config.h>
@@ -46,6 +48,10 @@ void virtio_isr(const struct device *dev, uint8_t isr_status, struct virtq *virt
  */
 static inline bool virtq_notification_needed(const struct virtq *v)
 {
+	if ((v == NULL) || (v->num == 0U) || (v->used == NULL)) {
+		return false;
+	}
+
 	/*
 	 * Per spec 2.7.13.3.1 a memory barrier has to separate the available
 	 * ring update from reading the flags. VIRTIO_F_EVENT_IDX is not

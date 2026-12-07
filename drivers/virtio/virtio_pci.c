@@ -163,10 +163,11 @@ static int virtio_pci_reset(const struct device *dev)
 static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx)
 {
 	struct virtio_pci_data *data = dev->data;
-	struct virtq *vq =
-		queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+	struct virtq *vq = ((data->virtqueues != NULL) && (queue_idx < data->virtqueue_count))
+				   ? &data->virtqueues[queue_idx]
+				   : NULL;
 
-	if (vq != NULL && !virtq_notification_needed(vq)) {
+	if (!virtq_notification_needed(vq)) {
 		return;
 	}
 
@@ -217,6 +218,7 @@ static void virtio_pci_set_virtqueue(
 	virtio_pci_write64(k_mem_phys_addr(virtqueue->avail), data->common_cfg->queue_driver);
 	virtio_pci_write64(k_mem_phys_addr(virtqueue->used), data->common_cfg->queue_device);
 	data->common_cfg->queue_msix_vector = sys_cpu_to_le16(VIRTIO_PCI_MSIX_NO_VECTOR);
+	barrier_dmem_fence_full();
 	data->common_cfg->queue_enable = sys_cpu_to_le16(1);
 }
 
@@ -225,42 +227,47 @@ static int virtio_pci_init_virtqueues(
 {
 	struct virtio_pci_data *data = dev->data;
 	uint16_t queue_count = sys_le16_to_cpu(data->common_cfg->num_queues);
+	uint16_t i;
+	int ret = 0;
 
 	if (num_queues > queue_count) {
 		LOG_ERR("requested more virtqueues than available");
 		return -EINVAL;
 	}
 
-	data->virtqueues = virtqueues;
-	data->virtqueue_count = num_queues;
+	for (i = 0U; i < num_queues; i++) {
+		uint16_t max_queue_size;
 
-	int ret = 0;
-	int activated_queues = 0;
-
-	for (int i = 0; i < num_queues; i++) {
 		data->common_cfg->queue_select = sys_cpu_to_le16(i);
 		barrier_dmem_fence_full();
 
-		ret = virtq_create(&data->virtqueues[i],
-				   sys_le16_to_cpu(data->common_cfg->queue_size));
+		max_queue_size = sys_le16_to_cpu(data->common_cfg->queue_size);
+		ret = virtq_create(&virtqueues[i], max_queue_size);
 		if (ret != 0) {
 			goto fail;
 		}
+	}
 
-		virtio_pci_set_virtqueue(dev, i, &data->virtqueues[i]);
-		activated_queues++;
+	for (i = 0U; i < num_queues; i++) {
+		if (virtqueues[i].num != 0U) {
+			virtio_pci_set_virtqueue(dev, i, &virtqueues[i]);
+		}
+	}
+
+	{
+		k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+		data->virtqueues = virtqueues;
+		data->virtqueue_count = num_queues;
+		k_spin_unlock(&data->isr_lock, key);
 	}
 
 	return 0;
 
 fail:
-	for (int j = 0; j < activated_queues; j++) {
-		data->common_cfg->queue_select = sys_cpu_to_le16(j);
-		barrier_dmem_fence_full();
-		data->common_cfg->queue_enable = sys_cpu_to_le16(0);
+	for (uint16_t j = 0U; j < i; j++) {
+		virtqueues[j].num = 0U;
 	}
-	data->virtqueue_count = 0;
-	data->virtqueues = NULL;
 
 	return ret;
 }

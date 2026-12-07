@@ -36,10 +36,18 @@ int virtio_wait_reset(const struct device *dev, uint32_t (*read_status)(const st
 void virtio_isr(const struct device *dev, uint8_t isr_status, struct virtq *virtqueues,
 		uint16_t virtqueue_count)
 {
-	if (isr_status & VIRTIO_QUEUE_INTERRUPT) {
-		for (int i = 0; i < virtqueue_count; i++) {
+	ARG_UNUSED(dev);
+
+	if (((isr_status & VIRTIO_QUEUE_INTERRUPT) != 0U) && (virtqueues != NULL)) {
+		for (uint16_t i = 0U; i < virtqueue_count; i++) {
 			struct virtq *vq = &virtqueues[i];
-			uint16_t used_idx = sys_le16_to_cpu(vq->used->idx);
+			uint16_t used_idx;
+
+			if ((vq->num == 0U) || (vq->used == NULL)) {
+				continue;
+			}
+
+			used_idx = sys_le16_to_cpu(vq->used->idx);
 
 			while (vq->last_used_idx != used_idx) {
 				uint16_t idx = vq->last_used_idx % vq->num;

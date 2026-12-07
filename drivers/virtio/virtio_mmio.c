@@ -98,10 +98,11 @@ static void virtio_mmio_isr(const struct device *dev)
 static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_idx)
 {
 	struct virtio_mmio_data *data = dev->data;
-	struct virtq *vq =
-		queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+	struct virtq *vq = ((data->virtqueues != NULL) && (queue_idx < data->virtqueue_count))
+				   ? &data->virtqueues[queue_idx]
+				   : NULL;
 
-	if (vq != NULL && !virtq_notification_needed(vq)) {
+	if (!virtq_notification_needed(vq)) {
 		return;
 	}
 
@@ -234,35 +235,46 @@ static int virtio_mmio_set_virtqueues(const struct device *dev, struct virtq *vi
 				      uint16_t queue_count)
 {
 	struct virtio_mmio_data *data = dev->data;
-
-	data->virtqueues = virtqueues;
-	data->virtqueue_count = queue_count;
-
+	uint16_t i;
 	int ret = 0;
-	int activated_queues = 0;
 
-	for (int i = 0; i < queue_count; i++) {
+	for (i = 0U; i < queue_count; i++) {
+		uint32_t max_queue_size;
+
 		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, i);
-
-		ret = virtq_create(&data->virtqueues[i],
-				   virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX));
-		if (ret != 0) {
+		max_queue_size = virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX);
+		if (max_queue_size > (uint32_t)UINT16_MAX) {
+			LOG_ERR("queue %u max size %u exceeds limit", i, max_queue_size);
+			ret = -EINVAL;
 			goto fail;
 		}
 
-		virtio_mmio_set_virtqueue(dev, i, &data->virtqueues[i]);
-		activated_queues++;
+		ret = virtq_create(&virtqueues[i], max_queue_size);
+		if (ret != 0) {
+			goto fail;
+		}
+	}
+
+	for (i = 0U; i < queue_count; i++) {
+		if (virtqueues[i].num != 0U) {
+			virtio_mmio_set_virtqueue(dev, i, &virtqueues[i]);
+		}
+	}
+
+	{
+		k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
+
+		data->virtqueues = virtqueues;
+		data->virtqueue_count = queue_count;
+		k_spin_unlock(&data->isr_lock, key);
 	}
 
 	return 0;
 
 fail:
-	for (int j = 0; j < activated_queues; j++) {
-		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, j);
-		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 0);
+	for (uint16_t j = 0U; j < i; j++) {
+		virtqueues[j].num = 0U;
 	}
-	data->virtqueue_count = 0;
-	data->virtqueues = NULL;
 
 	return ret;
 }
