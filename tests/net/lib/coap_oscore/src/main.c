@@ -329,6 +329,43 @@ static int oscore_secure_get(struct coap_resource *resource, struct coap_packet 
 	return 0;
 }
 
+/* An elective option number without an assignment. */
+#define OSCORE_TEST_UNASSIGNED_OPTION 65000U
+
+/* Options of the last request to the "opts" resource. */
+static struct {
+	bool valid;
+	int if_match;
+	int uri_host;
+	int uri_path;
+	int uri_query;
+	int proxy_scheme;
+	int unassigned;
+} oscore_seen_options;
+
+static int oscore_options_get(struct coap_resource *resource, struct coap_packet *request,
+			      struct net_sockaddr *addr, net_socklen_t addr_len)
+{
+	struct coap_option options[2];
+
+	oscore_seen_options.if_match =
+		coap_find_options(request, COAP_OPTION_IF_MATCH, options, ARRAY_SIZE(options));
+	oscore_seen_options.uri_host =
+		coap_find_options(request, COAP_OPTION_URI_HOST, options, ARRAY_SIZE(options));
+	oscore_seen_options.uri_path =
+		coap_find_options(request, COAP_OPTION_URI_PATH, options, ARRAY_SIZE(options));
+	oscore_seen_options.uri_query =
+		coap_find_options(request, COAP_OPTION_URI_QUERY, options, ARRAY_SIZE(options));
+	oscore_seen_options.proxy_scheme =
+		coap_find_options(request, COAP_OPTION_PROXY_SCHEME, options, ARRAY_SIZE(options));
+	oscore_seen_options.unassigned =
+		coap_find_options(request, OSCORE_TEST_UNASSIGNED_OPTION, options,
+				  ARRAY_SIZE(options));
+	oscore_seen_options.valid = true;
+
+	return oscore_secure_get(resource, request, addr, addr_len);
+}
+
 /* Mixed (non-OSCORE-required) service. */
 static uint16_t oscore_mixed_service_port = 56840;
 static struct coap_oscore_context *oscore_mixed_service_ctx;
@@ -535,6 +572,7 @@ COAP_SERVICE_DEFINE_OSCORE(oscore_mixed_service, NULL, &oscore_mixed_service_por
 static const char *const oscore_observe_path[] = {"observe", NULL};
 static const char *const oscore_separate_path[] = {"separate", NULL};
 static const char *const oscore_e2e_path[] = {"e2e", NULL};
+static const char *const oscore_options_path[] = { "opts", NULL };
 static const char *const oscore_mixed_get_path[] = {"mixed", NULL};
 static const char *const oscore_mixed_observe_path[] = {"mobserve", NULL};
 static const char *const oscore_separate_mixed_path[] = {"separatem", NULL};
@@ -544,6 +582,13 @@ COAP_RESOURCE_DEFINE(oscore_e2e_resource, oscore_secure_service,
 			{
 				.path = oscore_e2e_path,
 				.get = oscore_secure_get,
+			}
+);
+
+COAP_RESOURCE_DEFINE(oscore_options_resource, oscore_secure_service,
+			{
+				.path = oscore_options_path,
+				.get = oscore_options_get,
 			}
 );
 
@@ -2641,6 +2686,392 @@ ZTEST(coap_oscore, test_oscore_inner_critical_option_invalid_length)
 	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx),
 		   "Should remove server context");
 	oscore_secure_service_ctx = NULL;
+}
+
+/* Add unprotected options in front of and after the OSCORE option of a
+ * protected message, like an on-path attacker could. before_code is the number
+ * of the last option in front.
+ */
+static int oscore_add_outer_options(const uint8_t *protected, size_t protected_len,
+				    const uint8_t *before, size_t before_len, uint8_t before_code,
+				    const uint8_t *after, size_t after_len, uint8_t *msg,
+				    size_t *msg_len)
+{
+	size_t oscore_pos = 4U + (protected[0] & 0x0FU);
+	size_t oscore_len;
+	size_t len = 0;
+
+	/* The OSCORE option has to be the only one, with a short delta and length. */
+	if ((protected[oscore_pos] >> 4) != COAP_OPTION_OSCORE ||
+	    (protected[oscore_pos] & 0x0FU) >= 13U ||
+	    (protected_len + before_len + after_len) > *msg_len) {
+		return -EINVAL;
+	}
+
+	oscore_len = 1U + (protected[oscore_pos] & 0x0FU);
+
+	memcpy(&msg[len], protected, oscore_pos);
+	len += oscore_pos;
+	memcpy(&msg[len], before, before_len);
+	len += before_len;
+	memcpy(&msg[len], &protected[oscore_pos], oscore_len);
+	msg[len] -= before_code << 4;
+	len += oscore_len;
+	memcpy(&msg[len], after, after_len);
+	len += after_len;
+	memcpy(&msg[len], &protected[oscore_pos + oscore_len],
+	       protected_len - oscore_pos - oscore_len);
+	len += protected_len - oscore_pos - oscore_len;
+
+	*msg_len = len;
+
+	return 0;
+}
+
+/* RFC 8613 Section 8.2: Class E options of the unprotected message are
+ * discarded and Class U options are kept. The resource records the options of
+ * the request it gets.
+ */
+ZTEST(coap_oscore, test_oscore_outer_class_e_options_discarded)
+{
+	/* If-Match (empty), Uri-Host "h" */
+	static const uint8_t before[] = { 0x10, 0x21, 'h' };
+	/* Uri-Path "zz", Uri-Query "q", Proxy-Scheme "c" */
+	static const uint8_t after[] = { 0x22, 'z', 'z', 0x41, 'q', 0xD1, 0x0B, 'c' };
+	/* Option 65000 (empty), with a delta of two extended bytes */
+	static const uint8_t after_long[] = { 0xE0, 0xFC, 0xD2 };
+	/* If-Match of 9 bytes, If-None-Match "x", If-None-Match again */
+	static const uint8_t before_bad[] = { 0x19, 'm', 'm', 'm', 'm', 'm', 'm', 'm', 'm', 'm',
+					      0x41, 'x', 0x00 };
+	/* Accept of 3 bytes, Accept again */
+	static const uint8_t after_bad[] = { 0x83, 0x00, 0x00, 0x00, 0x00 };
+	static const struct {
+		const uint8_t *before;
+		size_t before_len;
+		uint8_t before_code;
+		const uint8_t *after;
+		size_t after_len;
+		int class_u;
+	} cases[] = {
+		{ NULL, 0U, 0U, after, 3U, 0 },
+		{ before, 1U, COAP_OPTION_IF_MATCH, NULL, 0U, 0 },
+		{ before, sizeof(before), COAP_OPTION_URI_HOST, after, sizeof(after), 1 },
+		{ NULL, 0U, 0U, after_long, sizeof(after_long), 0 },
+		{ before_bad, sizeof(before_bad), COAP_OPTION_IF_NONE_MATCH, NULL, 0U, 0 },
+		{ NULL, 0U, 0U, after_bad, sizeof(after_bad), 0 },
+	};
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t innerbuf[COAP_BUF_SIZE];
+	uint8_t protected[COAP_BUF_SIZE];
+	uint8_t msg[COAP_BUF_SIZE];
+	uint8_t token[] = { 0x61, 0x62, 0x63, 0x64 };
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct coap_packet req;
+	struct coap_packet inner;
+	int sock;
+	int ret;
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client_ctx);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id), oscore_client_id,
+				     sizeof(oscore_client_id), &oscore_secure_service_ctx);
+	zassert_ok(ret, "Server context init failed (%d)", ret);
+
+	ret = coap_service_start(&oscore_secure_service);
+	zassert_ok(ret, "Failed to start service (%d)", ret);
+
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	ARRAY_FOR_EACH(cases, i) {
+		uint32_t protected_len = sizeof(protected);
+		uint32_t inner_len = sizeof(innerbuf);
+		size_t msg_len = sizeof(msg);
+
+		ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON,
+					   COAP_METHOD_GET, token, sizeof(token), 0x2301 + i,
+					   "opts", -1);
+		zassert_ok(ret, "Failed to build request %zu (%d)", i, ret);
+		zassert_equal(coap2oscore(req.data, req.offset, protected, &protected_len,
+					  client_ctx),
+			      ok, "Failed to protect request %zu", i);
+
+		ret = oscore_add_outer_options(protected, protected_len, cases[i].before,
+					       cases[i].before_len, cases[i].before_code,
+					       cases[i].after, cases[i].after_len, msg, &msg_len);
+		zassert_ok(ret, "Failed to add options to request %zu (%d)", i, ret);
+
+		memset(&oscore_seen_options, 0, sizeof(oscore_seen_options));
+
+		ret = zsock_sendto(sock, msg, msg_len, 0, (const struct net_sockaddr *)&dst,
+				   sizeof(dst));
+		zassert_equal(ret, msg_len, "Failed to send request %zu (%d)", i, -errno);
+
+		ret = oscore_recv_verify(sock, LONG_TIMEOUT, client_ctx, innerbuf, &inner_len,
+					 &inner);
+		zexpect_equal(ret, 0, "OSCORE response %zu verify/parse failed (%d)", i, ret);
+		if (ret != 0) {
+			continue;
+		}
+
+		zexpect_equal(coap_header_get_code(&inner), COAP_RESPONSE_CODE_CONTENT,
+			      "Unexpected inner response code %u for request %zu",
+			      coap_header_get_code(&inner), i);
+		zexpect_true(oscore_seen_options.valid, "Request %zu did not reach the resource",
+			     i);
+		zexpect_equal(oscore_seen_options.if_match, 0, "If-Match in request %zu", i);
+		zexpect_equal(oscore_seen_options.uri_path, 1, "%d Uri-Path in request %zu",
+			      oscore_seen_options.uri_path, i);
+		zexpect_equal(oscore_seen_options.uri_query, 0, "Uri-Query in request %zu", i);
+		zexpect_equal(oscore_seen_options.unassigned, 0, "Option %u in request %zu",
+			      OSCORE_TEST_UNASSIGNED_OPTION, i);
+		zexpect_equal(oscore_seen_options.uri_host, cases[i].class_u,
+			      "%d Uri-Host in request %zu", oscore_seen_options.uri_host, i);
+		zexpect_equal(oscore_seen_options.proxy_scheme, cases[i].class_u,
+			      "%d Proxy-Scheme in request %zu", oscore_seen_options.proxy_scheme,
+			      i);
+	}
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx),
+		   "Should remove server context");
+	oscore_secure_service_ctx = NULL;
+}
+
+/* An outer option with a length of two extended bytes is discarded as well. */
+ZTEST(coap_oscore, test_oscore_outer_option_long_value_discarded)
+{
+	/* Option 65000 with a value of 300 bytes */
+	static const uint8_t hdr[] = { 0xEE, 0xFC, 0xD2, 0x00, 0x1F };
+	static uint8_t after[sizeof(hdr) + 300U];
+	static uint8_t msg[COAP_BUF_SIZE + sizeof(after)];
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t innerbuf[COAP_BUF_SIZE];
+	uint8_t protected[COAP_BUF_SIZE];
+	uint8_t token[] = { 0x71, 0x72, 0x73, 0x74 };
+	uint32_t protected_len = sizeof(protected);
+	uint32_t inner_len = sizeof(innerbuf);
+	size_t msg_len = sizeof(msg);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct coap_oscore_context *server_ctx = NULL;
+	struct coap_oscore_context *ctx = NULL;
+	struct coap_option options[2];
+	struct coap_packet req;
+	struct coap_packet outer;
+	struct coap_packet inner;
+	uint8_t error_code = 0U;
+	int ret;
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client_ctx);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id), oscore_client_id,
+				     sizeof(oscore_client_id), &server_ctx);
+	zassert_ok(ret, "Server context init failed (%d)", ret);
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x2401, "e2e", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	zassert_equal(coap2oscore(req.data, req.offset, protected, &protected_len, client_ctx), ok,
+		      "Failed to protect request");
+
+	memcpy(after, hdr, sizeof(hdr));
+	memset(&after[sizeof(hdr)], 0xFF, sizeof(after) - sizeof(hdr));
+
+	ret = oscore_add_outer_options(protected, protected_len, NULL, 0U, 0U, after,
+				       sizeof(after), msg, &msg_len);
+	zassert_ok(ret, "Failed to add the option (%d)", ret);
+
+	ret = coap_packet_parse(&outer, msg, msg_len, NULL, 0);
+	zassert_ok(ret, "Failed to parse the protected message (%d)", ret);
+
+	ret = coap_oscore_verify(&outer, msg, msg_len, innerbuf, &inner_len, &ctx, &error_code,
+				 NULL);
+	zexpect_ok(ret, "Verification failed (%d), code %u", ret, error_code);
+	if (ret == 0) {
+		zexpect_equal_ptr(ctx, server_ctx, "Wrong context");
+		zexpect_ok(coap_packet_parse(&inner, innerbuf, inner_len, NULL, 0),
+			   "Failed to parse the decrypted message");
+		zexpect_equal(coap_find_options(&inner, COAP_OPTION_URI_PATH, options,
+						ARRAY_SIZE(options)),
+			      1, "Wrong number of Uri-Path options");
+		zexpect_equal(coap_find_options(&inner, OSCORE_TEST_UNASSIGNED_OPTION, options,
+						ARRAY_SIZE(options)),
+			      0, "Outer option in the decrypted message");
+		(void)coap_oscore_context_dec_refcount(ctx);
+	}
+
+	zassert_ok(coap_oscore_context_remove(server_ctx), "Should remove server context");
+}
+
+/* RFC 7252 Sections 5.4.1 and 5.4.5: a CON request with a repeated OSCORE
+ * option is answered with an unprotected 4.02 (Bad Option), a NON request
+ * gets no reply.
+ */
+ZTEST(coap_oscore, test_oscore_outer_oscore_option_repeated)
+{
+	/* OSCORE (empty) */
+	static const uint8_t after[] = { 0x00 };
+	static const uint8_t types[] = { COAP_TYPE_CON, COAP_TYPE_NON_CON };
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	uint8_t protected[COAP_BUF_SIZE];
+	uint8_t msg[COAP_BUF_SIZE];
+	uint8_t token[] = { 0x81, 0x82, 0x83, 0x84 };
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct coap_packet req;
+	struct coap_packet rsp;
+	int sock;
+	int ret;
+
+	ret = oscore_make_client_ctx(oscore_client_id, sizeof(oscore_client_id), oscore_server_id,
+				     sizeof(oscore_server_id), true, client_ctx);
+	zassert_ok(ret, "Client context init failed (%d)", ret);
+	ret = oscore_make_server_ctx(oscore_server_id, sizeof(oscore_server_id), oscore_client_id,
+				     sizeof(oscore_client_id), &oscore_secure_service_ctx);
+	zassert_ok(ret, "Server context init failed (%d)", ret);
+
+	ret = coap_service_start(&oscore_secure_service);
+	zassert_ok(ret, "Failed to start service (%d)", ret);
+
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	memset(&oscore_seen_options, 0, sizeof(oscore_seen_options));
+
+	ARRAY_FOR_EACH(types, i) {
+		uint32_t protected_len = sizeof(protected);
+		size_t msg_len = sizeof(msg);
+
+		ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), types[i], COAP_METHOD_GET,
+					   token, sizeof(token), 0x2501 + i, "opts", -1);
+		zassert_ok(ret, "Failed to build request %zu (%d)", i, ret);
+		zassert_equal(coap2oscore(req.data, req.offset, protected, &protected_len,
+					  client_ctx),
+			      ok, "Failed to protect request %zu", i);
+
+		ret = oscore_add_outer_options(protected, protected_len, NULL, 0U, 0U, after,
+					       sizeof(after), msg, &msg_len);
+		zassert_ok(ret, "Failed to add the option to request %zu (%d)", i, ret);
+
+		ret = zsock_sendto(sock, msg, msg_len, 0, (const struct net_sockaddr *)&dst,
+				   sizeof(dst));
+		zassert_equal(ret, msg_len, "Failed to send request %zu (%d)", i, -errno);
+
+		if (types[i] != COAP_TYPE_CON) {
+			ret = oscore_recv(sock, SHORT_TIMEOUT, recvbuf, sizeof(recvbuf));
+			zexpect_equal(ret, -ETIMEDOUT, "Reply to the NON request (%d)", ret);
+			continue;
+		}
+
+		ret = oscore_recv(sock, LONG_TIMEOUT, recvbuf, sizeof(recvbuf));
+		zexpect_true(ret > 0, "Timed out waiting for response (%d)", ret);
+		if (ret > 0) {
+			zexpect_ok(coap_packet_parse(&rsp, recvbuf, ret, NULL, 0),
+				   "Failed to parse response");
+			zexpect_false(coap_oscore_msg_has_oscore(&rsp),
+				      "Response must be plaintext");
+			zexpect_equal(coap_header_get_code(&rsp), COAP_RESPONSE_CODE_BAD_OPTION,
+				      "Expected 4.02 Bad Option, got %u",
+				      coap_header_get_code(&rsp));
+		}
+	}
+
+	zexpect_false(oscore_seen_options.valid, "Request reached the resource");
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop service");
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx),
+		   "Should remove server context");
+	oscore_secure_service_ctx = NULL;
+}
+
+/* A malformed option list in the unprotected message fails the verification
+ * with 4.00 (Bad Request).
+ */
+ZTEST(coap_oscore, test_oscore_outer_options_malformed)
+{
+	static const struct {
+		uint8_t data[8];
+		uint8_t len;
+	} cases[] = {
+		/* Header cut short */
+		{ { 0x40, 0x01, 0x12 }, 3U },
+		/* Token past the end */
+		{ { 0x48, 0x01, 0x12, 0x34, 0x00 }, 5U },
+		/* Reserved delta and length */
+		{ { 0x40, 0x01, 0x12, 0x34, 0xF0 }, 5U },
+		{ { 0x40, 0x01, 0x12, 0x34, 0x0F }, 5U },
+		/* Extended delta and length cut short */
+		{ { 0x40, 0x01, 0x12, 0x34, 0xD0 }, 5U },
+		{ { 0x40, 0x01, 0x12, 0x34, 0xE0, 0x00 }, 6U },
+		{ { 0x40, 0x01, 0x12, 0x34, 0x0D }, 5U },
+		{ { 0x40, 0x01, 0x12, 0x34, 0x0E, 0x00 }, 6U },
+		/* Value past the end */
+		{ { 0x40, 0x01, 0x12, 0x34, 0x92, 0x01 }, 6U },
+		/* Delta past 65535 */
+		{ { 0x40, 0x01, 0x12, 0x34, 0x90, 0xE0, 0xFF, 0xFF }, 8U },
+		/* Option number past 65535 */
+		{ { 0x40, 0x01, 0x12, 0x34, 0x90, 0xE0, 0xFE, 0xF2 }, 8U },
+	};
+	/* Empty CON GET with an empty OSCORE option, to pass the checks in front. */
+	uint8_t valid[] = { 0x40, 0x01, 0x12, 0x34, 0x90 };
+	uint8_t innerbuf[COAP_BUF_SIZE];
+	struct coap_packet outer;
+	int ret;
+
+	ret = coap_packet_parse(&outer, valid, sizeof(valid), NULL, 0);
+	zassert_ok(ret, "Failed to parse the message (%d)", ret);
+
+	ARRAY_FOR_EACH(cases, i) {
+		struct coap_oscore_context *ctx = NULL;
+		uint32_t inner_len = sizeof(innerbuf);
+		uint8_t error_code = 0U;
+		uint8_t msg[sizeof(cases[i].data)];
+
+		memcpy(msg, cases[i].data, cases[i].len);
+
+		ret = coap_oscore_verify(&outer, msg, cases[i].len, innerbuf, &inner_len, &ctx,
+					 &error_code, NULL);
+		zexpect_equal(ret, -EINVAL, "Wrong result %d for message %zu", ret, i);
+		zexpect_equal(error_code, COAP_RESPONSE_CODE_BAD_REQUEST,
+			      "Wrong code %u for message %zu", error_code, i);
+		zexpect_is_null(ctx, "Context set for message %zu", i);
+	}
+}
+
+/* RFC 8613 Section 2: an OSCORE option longer than 255 bytes fails the
+ * verification with 4.02 (Bad Option).
+ */
+ZTEST(coap_oscore, test_oscore_outer_oscore_option_too_long)
+{
+	/* Empty CON GET with an OSCORE option of 256 bytes */
+	static const uint8_t hdr[] = { 0x40, 0x01, 0x12, 0x34, 0x9D, 0xF3 };
+	static uint8_t msg[sizeof(hdr) + 256U];
+	/* Empty CON GET with an empty OSCORE option, to pass the checks in front. */
+	uint8_t valid[] = { 0x40, 0x01, 0x12, 0x34, 0x90 };
+	uint8_t innerbuf[COAP_BUF_SIZE];
+	uint32_t inner_len = sizeof(innerbuf);
+	struct coap_oscore_context *ctx = NULL;
+	struct coap_packet outer;
+	uint8_t error_code = 0U;
+	int ret;
+
+	ret = coap_packet_parse(&outer, valid, sizeof(valid), NULL, 0);
+	zassert_ok(ret, "Failed to parse the message (%d)", ret);
+
+	memset(msg, 0, sizeof(msg));
+	memcpy(msg, hdr, sizeof(hdr));
+
+	ret = coap_oscore_verify(&outer, msg, sizeof(msg), innerbuf, &inner_len, &ctx,
+				 &error_code, NULL);
+	zassert_equal(ret, -ENOTSUP, "Wrong result %d", ret);
+	zassert_equal(error_code, COAP_RESPONSE_CODE_BAD_OPTION, "Wrong code %u", error_code);
+	zassert_is_null(ctx, "Context set");
 }
 
 /* A verified request that finds the exchange cache full is answered with a
