@@ -21,6 +21,7 @@ enum {
 	MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF0_USED_BIT,
 	MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF1_USED_BIT,
 	MODEM_BACKEND_UART_ASYNC_STATE_OPEN_BIT,
+	MODEM_BACKEND_UART_ASYNC_STATE_RESOURCES_HELD_BIT,
 };
 
 static bool modem_backend_uart_async_is_uart_stopped(struct modem_backend_uart *backend)
@@ -181,6 +182,8 @@ static int modem_backend_uart_async_open(void *data)
 		       MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF0_USED_BIT);
 	atomic_set_bit(&backend->async.common.state, MODEM_BACKEND_UART_ASYNC_STATE_RECEIVING_BIT);
 	atomic_set_bit(&backend->async.common.state, MODEM_BACKEND_UART_ASYNC_STATE_OPEN_BIT);
+	atomic_set_bit(&backend->async.common.state,
+		       MODEM_BACKEND_UART_ASYNC_STATE_RESOURCES_HELD_BIT);
 
 	/* Receive buffers are used internally by UART, receive ring buffer is
 	 * used to store received data.
@@ -298,22 +301,19 @@ static int modem_backend_uart_async_receive(void *data, uint8_t *buf, size_t siz
 static int modem_backend_uart_async_close(void *data)
 {
 	struct modem_backend_uart *backend = (struct modem_backend_uart *)data;
-	int ret;
 
 	if (!atomic_test_and_clear_bit(&backend->async.common.state,
 				       MODEM_BACKEND_UART_ASYNC_STATE_OPEN_BIT)) {
 		return 0;
 	}
+
 	uart_tx_abort(backend->uart);
 	uart_rx_disable(backend->uart);
-	if (backend->dtr_gpio) {
-		gpio_pin_set_dt(backend->dtr_gpio, 0);
+
+	if (modem_backend_uart_async_is_uart_stopped(backend)) {
+		modem_work_submit(&backend->async.common.rx_disabled_work);
 	}
-	ret = pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
-	if (ret < 0) {
-		LOG_ERR_PM_DEVICE_RUNTIME_PUT(backend->uart, ret);
-		return ret;
-	}
+
 	return 0;
 }
 
@@ -340,6 +340,28 @@ static void modem_backend_uart_async_notify_closed(struct k_work *item)
 
 	struct modem_backend_uart *backend =
 		CONTAINER_OF(async, struct modem_backend_uart, async);
+	int ret;
+
+	if (!modem_backend_uart_async_is_uart_stopped(backend)) {
+		return;
+	}
+
+	if (!atomic_test_and_clear_bit(&backend->async.common.state,
+				       MODEM_BACKEND_UART_ASYNC_STATE_RESOURCES_HELD_BIT)) {
+		return;
+	}
+
+	atomic_clear_bit(&backend->async.common.state,
+			 MODEM_BACKEND_UART_ASYNC_STATE_OPEN_BIT);
+
+	if (backend->dtr_gpio != NULL) {
+		gpio_pin_set_dt(backend->dtr_gpio, 0);
+	}
+
+	ret = pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
+	if (ret < 0) {
+		LOG_ERR_PM_DEVICE_RUNTIME_PUT(backend->uart, ret);
+	}
 
 	modem_pipe_notify_closed(&backend->pipe);
 }
