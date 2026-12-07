@@ -58,6 +58,7 @@ struct stream {
 	uint8_t dma_src_size;
 
 	struct i2s_config i2s_cfg;
+	enum i2s_dir dir;
 	void *mem_block;
 	size_t mem_block_len;
 
@@ -81,7 +82,8 @@ struct stm32_sai_sub_cfg {
 	bool mclk_enable;
 	enum mclk_divider mclk_div;
 	bool synchronous;
-	enum i2s_dir dir;
+	bool tx_only;
+	bool rx_only;
 
 	const struct device *sai;
 };
@@ -171,12 +173,11 @@ static void sai_sub_stop(const struct device *dev)
 
 static void sai_sub_dma_addr_get(const struct device *dev, uint32_t *src, uint32_t *dst)
 {
-	const struct stm32_sai_sub_cfg *sub_cfg = dev->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 	uint32_t dr = (uint32_t)&sub_data->hsai.Instance->DR;
 	uint32_t mem = (uint32_t)sub_data->stream.mem_block;
 
-	if (sub_cfg->dir == I2S_DIR_TX) {
+	if (sub_data->stream.dir == I2S_DIR_TX) {
 		*src = mem;
 		*dst = dr;
 	} else {
@@ -187,7 +188,6 @@ static void sai_sub_dma_addr_get(const struct device *dev, uint32_t *src, uint32
 
 static int sai_sub_dma_start(const struct device *dev)
 {
-	const struct stm32_sai_sub_cfg *sub_cfg = dev->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 	struct stream *stream = &sub_data->stream;
 	struct dma_block_config *blk_cfg = &stream->dma_blk_cfg;
@@ -199,7 +199,7 @@ static int sai_sub_dma_start(const struct device *dev)
 	blk_cfg->block_size = stream->mem_block_len;
 	sai_sub_dma_addr_get(dev, &blk_cfg->source_address, &blk_cfg->dest_address);
 
-	if (sub_cfg->dir == I2S_DIR_TX) {
+	if (stream->dir == I2S_DIR_TX) {
 		blk_cfg->source_addr_adj = DMA_ADDR_ADJ_INCREMENT;
 		blk_cfg->dest_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
 	} else {
@@ -220,20 +220,20 @@ static int sai_sub_dma_start(const struct device *dev)
 	 * until then, so that the DMA callback cannot end the stream while the SAI
 	 * is still idle.
 	 */
-	if (sub_cfg->dir == I2S_DIR_TX) {
+	if (stream->dir == I2S_DIR_TX) {
 		key = irq_lock();
 	}
 
 	ret = dma_start(stream->dma_dev, stream->dma_channel);
 	if (ret < 0) {
-		if (sub_cfg->dir == I2S_DIR_TX) {
+		if (stream->dir == I2S_DIR_TX) {
 			irq_unlock(key);
 		}
 		LOG_ERR("Failed to start DMA channel %u: %d", stream->dma_channel, ret);
 		return ret;
 	}
 
-	if ((sub_cfg->dir == I2S_DIR_RX) && !stream->master &&
+	if ((stream->dir == I2S_DIR_RX) && !stream->master &&
 	    (stm32_reg_read_bits(&hsai->Instance->CR1, SAI_xCR1_SAIEN) != 0U)) {
 		/*
 		 * A synchronous RX target is not disabled when it stops, so it can still
@@ -250,7 +250,7 @@ static int sai_sub_dma_start(const struct device *dev)
 		stm32_reg_set_bits(&hsai->Instance->CR2, SAI_xCR2_FFLUSH);
 	}
 
-	if (sub_cfg->dir == I2S_DIR_RX) {
+	if (stream->dir == I2S_DIR_RX) {
 		/* Discard samples left in the FIFO since the previous transfer */
 		for (uint32_t i = 0U; i < SAI_FIFO_DEPTH; i++) {
 			if (stm32_reg_read_bits(&hsai->Instance->SR, SAI_xSR_FLVL) ==
@@ -264,7 +264,7 @@ static int sai_sub_dma_start(const struct device *dev)
 	stm32_reg_set_bits(&hsai->Instance->CR1, SAI_xCR1_DMAEN);
 
 	/* Enable the SAI only once the TX FIFO holds data, to avoid an underrun */
-	if ((sub_cfg->dir == I2S_DIR_TX) &&
+	if ((stream->dir == I2S_DIR_TX) &&
 	    !WAIT_FOR(stm32_reg_read_bits(&hsai->Instance->SR, SAI_xSR_FLVL) !=
 			      SAI_FIFOSTATUS_EMPTY,
 		      SAI_FIFO_FILL_TIMEOUT_US, k_busy_wait(1))) {
@@ -279,7 +279,7 @@ static int sai_sub_dma_start(const struct device *dev)
 		stm32_reg_set_bits(&hsai->Instance->CR1, SAI_xCR1_SAIEN);
 	}
 
-	if (sub_cfg->dir == I2S_DIR_TX) {
+	if (stream->dir == I2S_DIR_TX) {
 		irq_unlock(key);
 	}
 
@@ -456,7 +456,6 @@ out:
 static void dma_callback(const struct device *dma_dev, void *arg, uint32_t channel, int status)
 {
 	const struct device *dev = arg;
-	const struct stm32_sai_sub_cfg *sub_cfg = dev->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 
 	ARG_UNUSED(dma_dev);
@@ -472,7 +471,7 @@ static void dma_callback(const struct device *dma_dev, void *arg, uint32_t chann
 		return;
 	}
 
-	if (sub_cfg->dir == I2S_DIR_TX) {
+	if (sub_data->stream.dir == I2S_DIR_TX) {
 		sai_sub_tx_callback(dev);
 	} else {
 		sai_sub_rx_callback(dev);
@@ -608,6 +607,27 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 	uint8_t protocol;
 	uint8_t word_size;
 
+	if (stream->state != I2S_STATE_NOT_READY && stream->state != I2S_STATE_READY) {
+		LOG_ERR("Invalid state: %d", (int)stream->state);
+		return -EINVAL;
+	}
+
+	if (dir != I2S_DIR_RX && dir != I2S_DIR_TX) {
+		LOG_ERR("Either RX or TX direction must be selected");
+		return -EINVAL;
+	}
+
+	if ((dir == I2S_DIR_RX && sub_cfg->tx_only) || (dir == I2S_DIR_TX && sub_cfg->rx_only)) {
+		LOG_ERR("Direction %d not allowed by dma-names", (int)dir);
+		return -EINVAL;
+	}
+
+	/* Blocks queued for the other direction cannot be reused: free them to their slab */
+	if (stream->state == I2S_STATE_READY && dir != stream->dir) {
+		stream->queue_drop(dev);
+		stream->state = I2S_STATE_NOT_READY;
+	}
+
 	memcpy(&stream->i2s_cfg, i2s_cfg, sizeof(struct i2s_config));
 
 	stream->master = true;
@@ -631,11 +651,6 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 	hsai->Init.Synchro = SAI_ASYNCHRONOUS;
 
 	if (dir == I2S_DIR_RX) {
-		if (sub_cfg->dir == I2S_DIR_TX) {
-			LOG_ERR("Invalid direction, SAI configured as TX");
-			return -EINVAL;
-		}
-
 		hsai->Init.AudioMode = SAI_MODEMASTER_RX;
 
 		if (stream->master == false) {
@@ -647,12 +662,7 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 			}
 		}
 
-	} else if (dir == I2S_DIR_TX) {
-		if (sub_cfg->dir == I2S_DIR_RX) {
-			LOG_ERR("Invalid direction, SAI configured as RX");
-			return -EINVAL;
-		}
-
+	} else {
 		hsai->Init.AudioMode = SAI_MODEMASTER_TX;
 
 		if (stream->master == false) {
@@ -663,14 +673,6 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 					"controller with bit clock gating disabled");
 			}
 		}
-	} else {
-		LOG_ERR("Either RX or TX direction must be selected");
-		return -EINVAL;
-	}
-
-	if (stream->state != I2S_STATE_NOT_READY && stream->state != I2S_STATE_READY) {
-		LOG_ERR("Invalid state: %d", (int)stream->state);
-		return -EINVAL;
 	}
 
 	/* MckOutput is not supported by all MCU series */
@@ -752,6 +754,9 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 		return -EINVAL;
 	}
 
+	stream->dma_cfg.channel_direction =
+		(dir == I2S_DIR_TX) ? MEMORY_TO_PERIPHERAL : PERIPHERAL_TO_MEMORY;
+
 	/* DMA transfers match the SAI data register access width */
 	stream->dma_cfg.source_data_size = stream->dma_src_size;
 	stream->dma_cfg.dest_data_size = stream->dma_src_size;
@@ -819,13 +824,14 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 	 * is not restarted on a frame boundary. Above the "empty" FIFO threshold, the
 	 * first word of a restarted transfer can belong to any slot.
 	 */
-	if ((sub_cfg->dir == I2S_DIR_RX) && stream->master &&
+	if ((dir == I2S_DIR_RX) && stream->master &&
 	    ((i2s_cfg->options & I2S_OPT_BIT_CLK_GATED) == 0) &&
 	    (hsai->Init.FIFOThreshold != SAI_FIFOTHRESHOLD_EMPTY)) {
 		LOG_WRN("Free-running RX with FIFO threshold other than EMPTY may "
 			"cause slot misalignment between transfers");
 	}
 
+	stream->dir = dir;
 	stream->state = I2S_STATE_READY;
 
 	/*
@@ -838,7 +844,7 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 
 		stm32_reg_set_bits(&hsai->Instance->CR1, SAI_xCR1_SAIEN);
 
-		if (sub_cfg->dir == I2S_DIR_TX) {
+		if (dir == I2S_DIR_TX) {
 			/* Prime the FIFO with a silent frame so the controller
 			 * actually starts clocking out frames. A whole frame keeps
 			 * the following data aligned on the first slot.
@@ -861,12 +867,11 @@ static int stm32_sai_sub_conf(const struct device *dev, enum i2s_dir dir,
 
 static int stm32_sai_sub_write(const struct device *dev, void *mem_block, size_t size)
 {
-	const struct stm32_sai_sub_cfg *const sub_cfg = dev->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 	struct stream *stream = &sub_data->stream;
 	int ret;
 
-	if (sub_cfg->dir == I2S_DIR_RX) {
+	if (stream->dir == I2S_DIR_RX) {
 		LOG_ERR("Invalid operation, SAI configured as RX");
 		return -EIO;
 	}
@@ -894,12 +899,11 @@ static int stm32_sai_sub_write(const struct device *dev, void *mem_block, size_t
 
 static int stm32_sai_sub_read(const struct device *dev, void **mem_block, size_t *size)
 {
-	const struct stm32_sai_sub_cfg *const sub_cfg = dev->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 	struct queue_item item;
 	int ret;
 
-	if (sub_cfg->dir == I2S_DIR_TX) {
+	if (sub_data->stream.dir == I2S_DIR_TX) {
 		LOG_ERR("Invalid operation, SAI configured as TX");
 		return -EIO;
 	}
@@ -988,6 +992,11 @@ static int stm32_sai_sub_trigger(const struct device *dev, enum i2s_dir dir,
 	if (dir == I2S_DIR_BOTH) {
 		LOG_ERR("Unsupported direction: %d", (int)dir);
 		return -ENOTSUP;
+	}
+
+	if (stream->state != I2S_STATE_NOT_READY && dir != stream->dir) {
+		LOG_ERR("Direction %d is not the configured one", (int)dir);
+		return -EINVAL;
 	}
 
 	switch (cmd) {
@@ -1113,13 +1122,12 @@ static int sai_init(const struct device *dev)
 
 static const struct i2s_config *stm32_sai_sub_conf_get(const struct device *dev, enum i2s_dir dir)
 {
-	const struct stm32_sai_sub_cfg *const sub_cfg = dev->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 	struct stream *stream = &sub_data->stream;
 
-	if (sub_cfg->dir != dir) {
+	if (stream->dir != dir) {
 		LOG_WRN("Direction mismatch: requested %d, sub-block configured as %d", dir,
-			sub_cfg->dir);
+			stream->dir);
 		return NULL;
 	}
 
@@ -1140,13 +1148,12 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 
 #define SAI_FIFO_THRESHOLD(node) sai_fifo_threshold[DT_ENUM_IDX(node, fifo_threshold)]
 
-#define SAI_SUB_DMA_CHANNEL_INIT(node, src, dest)                                                  \
+#define SAI_SUB_DMA_CHANNEL_INIT(node)                                                             \
 	.stream = {                                                                                \
 		.dma_dev = DEVICE_DT_GET(DT_DMAS_CTLR(node)),                                      \
 		.dma_channel = DT_DMAS_CELL_BY_IDX(node, 0, channel),                              \
 		.dma_cfg = {                                                                       \
 			.dma_slot = STM32_DT_DMA_SLOT_BY_IDX(node, 0),                             \
-			.channel_direction = src##_TO_##dest,                                      \
 			.block_count = 1,                                                          \
 			.dma_callback = dma_callback,                                              \
 			.channel_priority = STM32_DMA_CONFIG_PRIORITY(                             \
@@ -1168,9 +1175,7 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 			.Init.CompandingMode = SAI_NOCOMPANDING,                                   \
 			.Init.TriState = SAI_OUTPUT_NOTRELEASED,                                   \
 		},                                                                                 \
-		COND_CODE_1(DT_DMAS_HAS_NAME(node, tx),                                            \
-		    (SAI_SUB_DMA_CHANNEL_INIT(node, MEMORY, PERIPHERAL)),                          \
-		    (SAI_SUB_DMA_CHANNEL_INIT(node, PERIPHERAL, MEMORY))),                         \
+		SAI_SUB_DMA_CHANNEL_INIT(node),                                                    \
 	};                                                                                         \
                                                                                                    \
 	static const struct stm32_sai_sub_cfg sub_cfg_##node = {                                   \
@@ -1178,8 +1183,9 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 		.mclk_enable = DT_PROP(node, mclk_enable),                                         \
 		.mclk_div = DT_ENUM_IDX(node, mclk_divider),                                       \
 		.synchronous = DT_PROP(node, synchronous),                                         \
+		.tx_only = DT_DMAS_HAS_NAME(node, tx),                                             \
+		.rx_only = DT_DMAS_HAS_NAME(node, rx),                                             \
 		.sai = DEVICE_DT_GET(DT_PARENT(node)),                                             \
-		.dir = COND_CODE_1(DT_DMAS_HAS_NAME(node, tx), (I2S_DIR_TX), (I2S_DIR_RX)),        \
 	};                                                                                         \
 	DEVICE_DT_DEFINE(node, &sai_sub_init, NULL, &sub_data_##node, &sub_cfg_##node,             \
 			 POST_KERNEL, CONFIG_I2S_INIT_PRIORITY, &i2s_stm32_sai_api);               \

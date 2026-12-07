@@ -28,6 +28,7 @@
 			sai2_a: sai2a@40015c04 {
 				reg = <0x40015c04 0x20>;
 				dmas = <&dmamux1 2 89 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 				status = "disabled";
 
 				sai2_a_mclk: mclk {
@@ -38,6 +39,7 @@
 			sai2_b: sai2b@40015c24 {
 				reg = <0x40015c24 0x20>;
 				dmas = <&dmamux1 3 90 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 				status = "disabled";
 
 				sai2_b_mclk: mclk {

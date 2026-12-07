@@ -646,6 +646,7 @@
 				reg = <0x40015404 0x20>;
 				dmas = <&dmamux1 0 108
 					(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 				status = "disabled";
 
 				sai1_a_mclk: mclk {
@@ -657,6 +658,7 @@
 				reg = <0x40015424 0x20>;
 				dmas = <&dmamux1 1 109
 					(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 				status = "disabled";
 
 				sai1_b_mclk: mclk {
