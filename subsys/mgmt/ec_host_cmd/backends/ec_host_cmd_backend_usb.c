@@ -215,6 +215,18 @@ static int ec_host_cmd_signal_event(struct usbd_class_data *const c_data)
 	struct net_buf *buf;
 	int ret;
 
+	if (!atomic_test_bit(&ctx->flags, EC_HOST_CMD_EVENT_PENDING)) {
+		return 0;
+	}
+
+	if (!atomic_test_bit(&ctx->flags, EC_HOST_CMD_CLASS_ENABLED)) {
+		return -EACCES;
+	}
+
+	if (usbd_is_suspended(usbd_class_get_ctx(c_data))) {
+		return -EPERM;
+	}
+
 	buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
 	if (buf == NULL) {
 		LOG_WRN("Event has been already signaled but not polled by the host");
@@ -427,9 +439,7 @@ static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 		return;
 	}
 
-	if (atomic_test_bit(&ctx->flags, EC_HOST_CMD_EVENT_PENDING)) {
-		ec_host_cmd_signal_event(c_data);
-	}
+	ec_host_cmd_signal_event(c_data);
 
 	LOG_INF("Configuration enabled");
 }
@@ -437,11 +447,8 @@ static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 static void ec_host_cmd_resumed(struct usbd_class_data *const c_data)
 {
 	LOG_DBG("Configuration resumed");
-	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
 
-	if (atomic_test_bit(&ctx->flags, EC_HOST_CMD_EVENT_PENDING)) {
-		ec_host_cmd_signal_event(c_data);
-	}
+	ec_host_cmd_signal_event(c_data);
 }
 
 static void ec_host_cmd_suspended(struct usbd_class_data *const c_data)
@@ -717,24 +724,21 @@ SYS_INIT(host_cmd_init, POST_KERNEL, CONFIG_EC_HOST_CMD_INIT_PRIORITY);
 
 void ec_host_cmd_backend_usb_trigger_event(void)
 {
-	int ret;
 	struct ec_host_cmd_usb_ctx *ctx = ec_host_cmd_backend_get_usb()->ctx;
 	struct usbd_class_data *const c_data = ctx->c_data;
-	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
 
 	atomic_set_bit(&ctx->flags, EC_HOST_CMD_EVENT_PENDING);
-	if (!atomic_test_bit(&ctx->flags, EC_HOST_CMD_CLASS_ENABLED)) {
+	if (ec_host_cmd_signal_event(c_data) != -EPERM) {
 		return;
 	}
 
-	if (usbd_is_suspended(uds_ctx)) {
-		if (uds_ctx->status.rwup) {
-			ret = usbd_wakeup_request(uds_ctx);
-			if (ret) {
-				LOG_ERR("Failed to wake-up host %d", ret);
-			}
+	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
+
+	if (usbd_is_suspended(uds_ctx) && uds_ctx->status.rwup) {
+		int ret = usbd_wakeup_request(uds_ctx);
+
+		if (ret) {
+			LOG_ERR("Failed to wake-up host %d", ret);
 		}
-	} else {
-		ec_host_cmd_signal_event(c_data);
 	}
 }
