@@ -15,17 +15,7 @@
 #include <zephyr/sys/ring_buffer.h>
 
 #define MC_UART_NODE        DT_ALIAS(mc_uart)
-#define UART_FRAME_END      0xc0U
-#define UART_FRAME_ESCAPE   0xdbU
-#define UART_ESCAPED_END    0xdcU
-#define UART_ESCAPED_ESCAPE 0xddU
-
 static const struct device *const uart = DEVICE_DT_GET(MC_UART_NODE);
-static uint8_t rx_frame[128];
-static size_t rx_length;
-static bool frame_started;
-static bool frame_escaped;
-static bool frame_discarded;
 RING_BUF_DECLARE(rx_ring, 256);
 
 static void uart_rx_callback(const struct device *dev, void *user_data)
@@ -46,72 +36,19 @@ static void uart_rx_callback(const struct device *dev, void *user_data)
 
 static int read_frame(void *context, uint8_t *data, size_t capacity)
 {
-	uint8_t byte;
-
 	ARG_UNUSED(context);
+	uint32_t received = ring_buf_get(&rx_ring, data, (uint32_t)capacity);
 
-	while (ring_buf_get(&rx_ring, &byte, 1U) == 1U) {
-		if (byte == UART_FRAME_END) {
-			if (frame_started && !frame_discarded && !frame_escaped && rx_length > 0U) {
-				size_t length = rx_length;
-
-				rx_length = 0U;
-				if (length > capacity) {
-					frame_started = true;
-					frame_escaped = false;
-					frame_discarded = false;
-					continue;
-				}
-				memcpy(data, rx_frame, length);
-				return (int)length;
-			}
-			rx_length = 0U;
-			frame_started = true;
-			frame_escaped = false;
-			frame_discarded = false;
-			continue;
-		}
-		if (!frame_started || frame_discarded) {
-			continue;
-		}
-		if (frame_escaped) {
-			frame_escaped = false;
-			if (byte == UART_ESCAPED_END) {
-				byte = UART_FRAME_END;
-			} else if (byte == UART_ESCAPED_ESCAPE) {
-				byte = UART_FRAME_ESCAPE;
-			} else {
-				frame_discarded = true;
-				continue;
-			}
-		} else if (byte == UART_FRAME_ESCAPE) {
-			frame_escaped = true;
-			continue;
-		}
-		if (rx_length < sizeof(rx_frame)) {
-			rx_frame[rx_length++] = byte;
-		} else {
-			frame_discarded = true;
-		}
-	}
-	return -EAGAIN;
+	return received > 0U ? (int)received : -EAGAIN;
 }
 
 static int write_frame(void *context, const uint8_t *data, size_t length)
 {
 	ARG_UNUSED(context);
 
-	uart_poll_out(uart, UART_FRAME_END);
 	for (size_t i = 0U; i < length; i++) {
-		if (data[i] == UART_FRAME_END || data[i] == UART_FRAME_ESCAPE) {
-			uart_poll_out(uart, UART_FRAME_ESCAPE);
-			uart_poll_out(uart, data[i] == UART_FRAME_END ? UART_ESCAPED_END
-								      : UART_ESCAPED_ESCAPE);
-		} else {
-			uart_poll_out(uart, data[i]);
-		}
+		uart_poll_out(uart, data[i]);
 	}
-	uart_poll_out(uart, UART_FRAME_END);
 	return (int)length;
 }
 
@@ -163,7 +100,7 @@ int main(void)
 	if (err != 0) {
 		return err;
 	}
-	if (IS_ENABLED(CONFIG_MC_SAMPLE_SENDER)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_MC_SENDER)) {
 		k_msleep(1000U);
 		err = mc_comm_send(comm, "hello", 5U, 5000000U);
 		if (err == 0) {
