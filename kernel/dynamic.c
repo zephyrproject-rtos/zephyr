@@ -125,6 +125,10 @@ int z_impl_k_thread_stack_free(k_thread_stack_t *stack)
 {
 	struct dyn_cb_data data = {.stack = stack};
 
+	if (stack == NULL) {
+		return -EINVAL;
+	}
+
 	/* Get a possible tid associated with stack */
 	k_thread_foreach(dyn_cb, &data);
 

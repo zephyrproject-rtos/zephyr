@@ -338,6 +338,30 @@ ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_size_overflow)
 	zassert_is_null(stack, "overflowing stack size must be rejected");
 }
 
+/**
+ * @brief Verify that freeing a NULL thread stack is rejected.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * k_thread_stack_free() must return -EINVAL for a NULL stack in every
+ * configuration, rather than silently succeeding when heap allocation is
+ * enabled and failing otherwise.
+ *
+ * Test steps:
+ * - Call k_thread_stack_free() with NULL from a supervisor thread.
+ *
+ * Expected result:
+ * - The call returns -EINVAL.
+ *
+ * @see k_thread_stack_free()
+ */
+ZTEST(dynamic_thread_stack, test_dynamic_thread_stack_free_null)
+{
+	zassert_equal(k_thread_stack_free(NULL), -EINVAL,
+		      "freeing a NULL stack must return -EINVAL");
+}
+
 K_SEM_DEFINE(perm_sem, 0, 1);
 ZTEST_BMEM static volatile bool expect_fault;
 ZTEST_BMEM static volatile unsigned int expected_reason;
