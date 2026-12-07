@@ -74,6 +74,10 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
  *     only. The L2 header is removed from the data:
  *     - test_dgram_sock_recv_proto_match
  *     - test_dgram_sock_recv_proto_mismatch
+ *     A frame of an EtherType other than IPv4 or IPv6 is not given to the IP stack, whatever
+ *     its payload:
+ *     - test_dgram_sock_recv_non_ip_handled
+ *     - test_dgram_sock_recv_non_ip_unregistered
  *
  *   * (NET_AF_PACKET, NET_SOCK_RAW, net_htons(ETH_P_ALL)) - The packet is received for all
  *    protocols. The L2 header is not removed from the data:
@@ -829,6 +833,58 @@ ZTEST(socket_packet, test_dgram_experimental_dormant)
 ZTEST(socket_packet, test_raw_experimental_dormant)
 {
 	test_send_dormant(NET_SOCK_RAW, TEST_ETH_P_EXPERIMENTAL);
+}
+
+/* An EtherType that no L3 handler is registered for */
+#define TEST_ETH_P_UNREGISTERED 0x88b6
+
+/* Send an IPv4/UDP datagram for the UDP socket in a frame of another EtherType. The frame
+ * is for the packet sockets of that protocol only.
+ */
+static void test_recv_non_ip_ethertype(uint16_t proto)
+{
+	struct net_sockaddr_in udp_addr;
+	struct net_sockaddr_ll dst;
+	uint16_t len;
+	int ret;
+	int error;
+
+	prepare_udp_socket(&udp_sock_1, &udp_addr, DST_PORT);
+	prepare_packet_socket(&packet_sock_1, ud.second, NET_SOCK_RAW, 0);
+	prepare_packet_socket(&packet_sock_2, ud.first, NET_SOCK_DGRAM, net_htons(proto));
+
+	prepare_test_packet(NET_SOCK_RAW, ETH_P_IP, lladdr2, lladdr1, &len);
+	((struct net_eth_hdr *)tx_buf)->type = net_htons(proto);
+	prepare_test_dst_lladdr(&dst, proto, lladdr1, ud.second);
+
+	ret = zsock_sendto(packet_sock_1, tx_buf, len, 0, (struct net_sockaddr *)&dst,
+			   sizeof(dst));
+	zassert_equal(ret, len, "Cannot send the frame (%d)", -errno);
+
+	ret = zsock_recv(packet_sock_2, rx_buf, sizeof(rx_buf), 0);
+	zexpect_equal(ret, len - sizeof(struct net_eth_hdr),
+		      "Packet socket received %d (%d)", ret, -errno);
+	zexpect_mem_equal(rx_buf, tx_buf + sizeof(struct net_eth_hdr),
+			  len - sizeof(struct net_eth_hdr));
+
+	ret = zsock_recv(udp_sock_1, rx_buf, sizeof(rx_buf), 0);
+	error = errno;
+	zexpect_equal(ret, -1, "Frame of EtherType 0x%04x received as IP", proto);
+	zexpect_equal(error, EAGAIN);
+}
+
+ZTEST(socket_packet, test_dgram_sock_recv_non_ip_handled)
+{
+	test_recv_non_ip_ethertype(TEST_ETH_P_EXPERIMENTAL);
+}
+
+ZTEST(socket_packet, test_dgram_sock_recv_non_ip_unregistered)
+{
+	if (!IS_ENABLED(CONFIG_NET_ETHERNET_FORWARD_UNRECOGNISED_ETHERTYPE)) {
+		ztest_test_skip();
+	}
+
+	test_recv_non_ip_ethertype(TEST_ETH_P_UNREGISTERED);
 }
 
 static void test_sendto_common(int sock_type, int proto, bool do_bind,
