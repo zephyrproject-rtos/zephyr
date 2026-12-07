@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/drivers/counter/ti_am3352_eqep.h>
 #include <zephyr/irq.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/counter.h>
@@ -15,9 +16,6 @@ LOG_MODULE_REGISTER(ti_eqep);
 #define DT_DRV_COMPAT ti_am3352_eqep
 
 #define TI_EQEP_MAX_TOP_VALUE (0xFFFFFFFFU)
-
-/* Only the position compare unit is exposed as an alarm channel */
-#define TI_EQEP_NUM_CHANNELS (1)
 
 struct ti_eqep_regs {
 	volatile uint32_t QPOSCNT;  /**< QEP Position Counter Register, offset: 0x00 */
@@ -44,21 +42,43 @@ struct ti_eqep_regs {
 	volatile uint16_t QCPRDLAT; /**< QEP Capture Period Latch Register, offset: 0x40 */
 };
 
+/* Quadrature Decoder Control Register */
+#define TI_EQEP_QDECCTL_QSRC GENMASK(15, 14)
+#define TI_EQEP_QDECCTL_XCR  BIT(11)
+#define TI_EQEP_QDECCTL_SWAP BIT(10)
+
 /* QEP Control Register */
+#define TI_EQEP_QEPCTL_PCRM     GENMASK(13, 12)
+#define TI_EQEP_QEPCTL_PCRM_MAX (0x1)
 #define TI_EQEP_QEPCTL_SWI      BIT(7)
+#define TI_EQEP_QEPCTL_SEL      BIT(6)
+#define TI_EQEP_QEPCTL_IEL      GENMASK(5, 4)
 #define TI_EQEP_QEPCTL_QPEN     BIT(3)
+#define TI_EQEP_QEPCTL_QCLM     BIT(2)
+#define TI_EQEP_QEPCTL_UTE      BIT(1)
 
 /* Position Compare Control Register */
 #define TI_EQEP_QPOSCTL_PCSHDW BIT(15)
 #define TI_EQEP_QPOSCTL_PCE    BIT(12)
 
 /* QEP Status Register */
+#define TI_EQEP_QEPSTS_FIDF BIT(6)
 #define TI_EQEP_QEPSTS_QDF  BIT(5)
+#define TI_EQEP_QEPSTS_QDLF BIT(4)
+
+/* Capture Control Register */
+#define TI_EQEP_QCAPCTL_CEN  BIT(15)
+#define TI_EQEP_QCAPCTL_CCPS GENMASK(6, 4)
+#define TI_EQEP_QCAPCTL_UPPS GENMASK(3, 0)
 
 /* Interrupt Types - used in multiple registers */
+#define TI_EQEP_INT_UTOI BIT(11) /* Timeout Event */
+#define TI_EQEP_INT_IELI BIT(10) /* Index Event */
+#define TI_EQEP_INT_SELI BIT(9)  /* Strobe Event */
 #define TI_EQEP_INT_PCMI BIT(8)  /* Position Counter Compare */
 #define TI_EQEP_INT_PCOI BIT(6)  /* Position Counter Overflow */
 #define TI_EQEP_INT_PCUI BIT(5)  /* Position Counter Underflow */
+#define TI_EQEP_INT_QDCI BIT(3)  /* Quadrature Direction Change */
 #define TI_EQEP_INT_GLOB BIT(0)  /* Global Interrupt */
 
 #define DEV_CFG(dev)  ((const struct ti_eqep_cfg *)(dev)->config)
@@ -79,8 +99,8 @@ struct ti_eqep_data {
 	DEVICE_MMIO_NAMED_RAM(base);
 	counter_top_callback_t top_callback;
 	void *top_user_data;
-	counter_alarm_callback_t alarm_callback;
-	void *alarm_user_data;
+	counter_alarm_callback_t alarm_callback[TI_EQEP_ALARM_CHAN_NUM];
+	void *alarm_user_data[TI_EQEP_ALARM_CHAN_NUM];
 	uint32_t alarm_guard_period;
 };
 
@@ -194,16 +214,16 @@ static ALWAYS_INLINE bool ti_eqep_is_late(const struct device *dev, uint32_t tic
 	return (ticks >= window_start && ticks <= window_end);
 }
 
-static int ti_eqep_set_alarm(const struct device *dev, uint8_t chan_id,
-			     const struct counter_alarm_cfg *alarm_cfg)
+int ti_eqep_set_alarm(const struct device *dev, uint8_t chan_id,
+		      const struct counter_alarm_cfg *alarm_cfg)
 {
 	struct ti_eqep_data *data = DEV_DATA(dev);
 	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	enum ti_eqep_alarm_channel chan = chan_id;
 	uint32_t ticks = alarm_cfg->ticks;
-	uint32_t now = regs->QPOSCNT;
 
-	if (chan_id >= TI_EQEP_NUM_CHANNELS) {
-		LOG_ERR("Invalid channel number %u", chan_id);
+	if (chan >= TI_EQEP_ALARM_CHAN_NUM) {
+		LOG_ERR("Invalid channel number %u", chan);
 		return -EINVAL;
 	}
 
@@ -212,37 +232,77 @@ static int ti_eqep_set_alarm(const struct device *dev, uint8_t chan_id,
 		return -EINVAL;
 	}
 
-	if (data->alarm_callback != NULL) {
+	if (data->alarm_callback[chan] != NULL) {
 		LOG_ERR("An alarm for this channel is already set");
 		return -EBUSY;
 	}
 
-	if ((alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) != 0U) {
-		/* ignore when ticks are absolute, late and outside guard */
-		if (((alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE) != 0U) &&
-		    ti_eqep_is_late(dev, ticks, now)) {
-			return -EBUSY;
+	if (chan == TI_EQEP_ALARM_CHAN_COMPARE) {
+		uint32_t now = regs->QPOSCNT;
+		bool counting_up = ti_eqep_is_counting_up(dev);
+
+		if (alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) {
+			/* ignore when ticks are absolute, late and outside guard */
+			if ((alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE) &&
+			    ti_eqep_is_late(dev, ticks, now)) {
+				return -EBUSY;
+			}
+		} else if (counting_up) {
+			ticks += now;
+		} else {
+			ticks -= now;
 		}
-	} else if (ti_eqep_is_counting_up(dev)) {
-		ticks += now;
-	} else {
-		ticks -= now;
 	}
 
-	data->alarm_callback = alarm_cfg->callback;
-	data->alarm_user_data = alarm_cfg->user_data;
+	/* write callback function */
+	data->alarm_callback[chan] = alarm_cfg->callback;
+	data->alarm_user_data[chan] = alarm_cfg->user_data;
 
-	/* write ticks to compare register */
-	regs->QPOSCMP = ticks;
+	switch (chan) {
+	case TI_EQEP_ALARM_CHAN_COMPARE: {
+		/* write ticks to compare register */
+		regs->QPOSCMP = ticks;
 
-	/* disable shadow load */
-	regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCSHDW;
+		/* disable shadow load */
+		regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCSHDW;
 
-	/* enable compare interrupt */
-	regs->INTEN |= TI_EQEP_INT_PCMI;
+		/* enable compare interrupt */
+		regs->INTEN |= TI_EQEP_INT_PCMI;
 
-	/* enable compare */
-	regs->QPOSCTL |= TI_EQEP_QPOSCTL_PCE;
+		/* enable compare */
+		regs->QPOSCTL |= TI_EQEP_QPOSCTL_PCE;
+
+		break;
+	}
+	case TI_EQEP_ALARM_CHAN_STROBE: {
+		/* enable strobe event interrupt */
+		regs->INTEN |= TI_EQEP_INT_SELI;
+
+		break;
+	}
+	case TI_EQEP_ALARM_CHAN_INDEX: {
+		/* enable index event interrupt */
+		regs->INTEN |= TI_EQEP_INT_IELI;
+
+		break;
+	}
+	case TI_EQEP_ALARM_CHAN_TIMEOUT: {
+		/* set ticks as timeout period */
+		regs->QUPRD = ticks;
+
+		/* enable timeout event interrupt */
+		regs->INTEN |= TI_EQEP_INT_UTOI;
+
+		/* enable timeout */
+		regs->QEPCTL |= TI_EQEP_QEPCTL_UTE;
+
+		break;
+	}
+	default: {
+		LOG_ERR("Invalid operation");
+		return -EINVAL;
+	}
+	}
 
 	return 0;
 }
@@ -251,20 +311,55 @@ static int ti_eqep_cancel_alarm(const struct device *dev, uint8_t chan_id)
 {
 	struct ti_eqep_data *data = DEV_DATA(dev);
 	struct ti_eqep_regs *regs = DEV_REGS(dev);
+	enum ti_eqep_alarm_channel chan = chan_id;
 
-	if (chan_id >= TI_EQEP_NUM_CHANNELS) {
-		LOG_ERR("Invalid channel number %u", chan_id);
+	if (chan >= TI_EQEP_ALARM_CHAN_NUM) {
+		LOG_ERR("Invalid channel number");
 		return -EINVAL;
 	}
 
-	data->alarm_callback = NULL;
-	data->alarm_user_data = NULL;
+	data->alarm_callback[chan] = NULL;
+	data->alarm_user_data[chan] = NULL;
 
-	/* disable compare interrupt */
-	regs->INTEN &= ~TI_EQEP_INT_PCMI;
+	switch (chan) {
+	case TI_EQEP_ALARM_CHAN_COMPARE: {
+		/* disable compare interrupt */
+		regs->INTEN &= ~TI_EQEP_INT_PCMI;
 
-	/* disable compare */
-	regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCE;
+		/* disable compare */
+		regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCE;
+
+		break;
+	}
+	case TI_EQEP_ALARM_CHAN_STROBE: {
+		/* disable strobe event interrupt */
+		regs->INTEN &= ~TI_EQEP_INT_SELI;
+
+		break;
+	}
+	case TI_EQEP_ALARM_CHAN_INDEX: {
+		/* disable index event interrupt */
+		regs->INTEN &= ~TI_EQEP_INT_IELI;
+
+		break;
+	}
+	case TI_EQEP_ALARM_CHAN_TIMEOUT: {
+		/* disable timeout event interrupt */
+		regs->INTEN &= ~TI_EQEP_INT_UTOI;
+
+		/* disable timeout */
+		regs->QEPCTL &= ~TI_EQEP_QEPCTL_UTE;
+
+		/* reset timeout period */
+		regs->QUPRD = 0;
+
+		break;
+	}
+	default: {
+		LOG_ERR("Invalid operation");
+		return -EINVAL;
+	}
+	}
 
 	return 0;
 }
@@ -332,29 +427,72 @@ static void ti_eqep_isr(const struct device *dev)
 	struct ti_eqep_data *data = DEV_DATA(dev);
 	uint16_t flg = regs->INTFLG;
 
-	if ((flg & (TI_EQEP_INT_PCOI | TI_EQEP_INT_PCUI)) != 0U) {
-		if (data->top_callback != NULL) {
+	if (flg & (TI_EQEP_INT_PCOI | TI_EQEP_INT_PCUI)) {
+		if (data->top_callback) {
 			data->top_callback(dev, data->top_user_data);
 		}
 
 		/* clear overflow/underflow */
 		regs->INTCLR |= (TI_EQEP_INT_PCOI | TI_EQEP_INT_PCUI);
-	} else if ((flg & TI_EQEP_INT_PCMI) != 0U) {
-		counter_alarm_callback_t cb = data->alarm_callback;
-		void *user_data = data->alarm_user_data;
+	} else if (flg & TI_EQEP_INT_PCMI) {
+		enum ti_eqep_alarm_channel chan = TI_EQEP_ALARM_CHAN_COMPARE;
+		counter_alarm_callback_t cb = data->alarm_callback[chan];
+		void *user_data = data->alarm_user_data[chan];
 
-		data->alarm_callback = NULL;
-		data->alarm_user_data = NULL;
+		data->alarm_callback[chan] = NULL;
+		data->alarm_user_data[chan] = NULL;
 
 		/* disable compare */
 		regs->QPOSCTL &= ~TI_EQEP_QPOSCTL_PCE;
 
 		if (cb != NULL) {
-			cb(dev, 0, regs->QPOSCMP, user_data);
+			cb(dev, chan, regs->QPOSCMP, user_data);
 		}
 
 		/* clear compare interrupt */
 		regs->INTCLR |= TI_EQEP_INT_PCMI;
+	} else if (flg & TI_EQEP_INT_SELI) {
+		enum ti_eqep_alarm_channel chan = TI_EQEP_ALARM_CHAN_STROBE;
+		counter_alarm_callback_t cb = data->alarm_callback[chan];
+		void *user_data = data->alarm_user_data[chan];
+
+		data->alarm_callback[chan] = NULL;
+		data->alarm_user_data[chan] = NULL;
+
+		if (cb != NULL) {
+			cb(dev, chan, regs->QPOSSLAT, user_data);
+		}
+
+		/* clear strobe interrupt */
+		regs->INTCLR |= TI_EQEP_INT_SELI;
+	} else if (flg & TI_EQEP_INT_IELI) {
+		enum ti_eqep_alarm_channel chan = TI_EQEP_ALARM_CHAN_INDEX;
+		counter_alarm_callback_t cb = data->alarm_callback[chan];
+		void *user_data = data->alarm_user_data[chan];
+
+		data->alarm_callback[chan] = NULL;
+		data->alarm_user_data[chan] = NULL;
+
+		if (cb != NULL) {
+			cb(dev, chan, regs->QPOSILAT, user_data);
+		}
+
+		/* clear index interrupt */
+		regs->INTCLR |= TI_EQEP_INT_IELI;
+	} else if (flg & TI_EQEP_INT_UTOI) {
+		enum ti_eqep_alarm_channel chan = TI_EQEP_ALARM_CHAN_TIMEOUT;
+		counter_alarm_callback_t cb = data->alarm_callback[chan];
+		void *user_data = data->alarm_user_data[chan];
+
+		data->alarm_callback[chan] = NULL;
+		data->alarm_user_data[chan] = NULL;
+
+		if (cb != NULL) {
+			cb(dev, chan, regs->QPOSLAT, user_data);
+		}
+
+		/* clear timeout interrupt */
+		regs->INTCLR |= TI_EQEP_INT_UTOI;
 	} else {
 		LOG_ERR("unknown interrupt %u encountered, clearing", flg);
 
@@ -405,7 +543,7 @@ static DEVICE_API(counter, ti_eqep_api) = {
 		.info =                                                                            \
 			{                                                                          \
 				.max_top_value = TI_EQEP_MAX_TOP_VALUE,                            \
-				.channels = TI_EQEP_NUM_CHANNELS,                                \
+				.channels = TI_EQEP_ALARM_CHAN_NUM,                                \
 			},                                                                         \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
 		.clock_subsys = ti_eqep_clk_subsys_##n,                                            \
