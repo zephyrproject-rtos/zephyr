@@ -72,6 +72,8 @@ struct http1_rx {
 	bool complete;
 	/* The connection can carry another request after the response. */
 	bool keep_alive;
+	/* The response switched the connection to another protocol. */
+	bool upgraded;
 };
 
 static int http1_send(struct http_client *client, const uint8_t *data, size_t len)
@@ -189,8 +191,8 @@ static int http1_add_field(const char *name, const char *value, void *user_data)
 {
 	struct http1_tx *tx = user_data;
 
-	/* The message framing is up to this layer, and the connection is not
-	 * switched to another protocol.
+	/* The message framing is up to this layer, and a switch to another
+	 * protocol is asked for through the request, not a field of it.
 	 */
 	if (strcmp(name, "transfer-encoding") == 0 || strcmp(name, "upgrade") == 0) {
 		NET_DBG("Request header %s dropped", name);
@@ -222,6 +224,27 @@ static int http1_add_field(const char *name, const char *value, void *user_data)
 	return http1_tx_field(tx, name, value);
 }
 
+/* The protocols to switch to are tokens, with a version after a slash and
+ * commas in between (RFC 9110, Section 7.8). Enough of that is checked to
+ * keep the field in its line.
+ */
+static bool http1_upgrade_is_valid(const char *upgrade)
+{
+	if (upgrade[0] == '\0') {
+		return false;
+	}
+
+	for (; *upgrade != '\0'; upgrade++) {
+		unsigned char c = (unsigned char)*upgrade;
+
+		if (c < ' ' || c > '~') {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 /* Whether a request without content says so with a content-length of 0
  * (RFC 9110, Section 8.6).
  */
@@ -236,6 +259,11 @@ static int http1_send_head(struct http1_tx *tx, struct http_client_stream *strea
 	char buf[HTTP_CLIENT_REQUEST_FIELD_MAX_LEN];
 	struct http_client_request_line line;
 	int ret;
+
+	if (req->upgrade != NULL && !http1_upgrade_is_valid(req->upgrade)) {
+		NET_ERR("Invalid protocol to switch to");
+		return -EINVAL;
+	}
 
 	ret = http_client_request_line_get(tx->client, req, buf, sizeof(buf), &line);
 	if (ret < 0) {
@@ -276,6 +304,18 @@ static int http1_send_head(struct http1_tx *tx, struct http_client_stream *strea
 	if (end_stream && tx->has_length && tx->length != 0) {
 		NET_ERR("Request content-length without a body");
 		return -EMSGSIZE;
+	}
+
+	if (req->upgrade != NULL) {
+		ret = http1_tx_field(tx, "connection", "upgrade");
+		if (ret < 0) {
+			return ret;
+		}
+
+		ret = http1_tx_field(tx, "upgrade", req->upgrade);
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
 	if (!tx->has_length && !end_stream) {
@@ -333,6 +373,7 @@ static int http1_client_stream_send_headers(struct http_client *client,
 	stream->proto.http1.has_length = tx.has_length;
 	stream->proto.http1.body_left = tx.length;
 	stream->proto.http1.close = tx.close;
+	stream->proto.http1.upgrade = (req->upgrade != NULL);
 	stream->proto.http1.request_sent = end_stream;
 	k_mutex_unlock(&client->lock);
 
@@ -730,13 +771,24 @@ static int http1_on_headers_complete(struct http_parser *parser)
 	resp->status_code = parser->status_code;
 
 	if (parser->status_code == HTTP_101_SWITCHING_PROTOCOLS) {
-		NET_ERR("Unexpected protocol switch");
-		rx->err = -EPROTO;
-		return -EPROTO;
+		/* The server may only switch when asked to, and once it has
+		 * the whole request.
+		 */
+		if (!stream->proto.http1.upgrade || !stream->proto.http1.request_sent) {
+			NET_ERR("Unexpected protocol switch");
+			rx->err = -EPROTO;
+			return -EPROTO;
+		}
+
+		/* The response ends here, and HTTP on the connection with it. */
+		rx->upgraded = true;
+		stream->headers_received = true;
+
+		return 1;
 	}
 
-	/* No upgrade was asked for, so one the response offers does not end
-	 * the message at its header section.
+	/* The connection was not switched, so an upgrade the response offers
+	 * does not end the message at its header section.
 	 */
 	parser->upgrade = 0U;
 
@@ -826,7 +878,7 @@ static int http1_on_message_complete(struct http_parser *parser)
 	struct http1_rx *rx = parser->data;
 	int ret;
 
-	if (parser->status_code < 200) {
+	if (parser->status_code < 200 && !rx->upgraded) {
 		return 0;
 	}
 
@@ -913,6 +965,17 @@ static int http1_parse(struct http_client *client, struct http_client_stream *st
 	}
 
 	if (!rx.complete) {
+		return parsed;
+	}
+
+	if (rx.upgraded) {
+		NET_DBG("Connection switched to another protocol");
+		http1_parser_reset(http1);
+		http_client_session_upgraded(client, data + parsed);
+
+		/* The stream may be released in here. */
+		(void)http_client_stream_deliver(client, stream, true);
+
 		return parsed;
 	}
 

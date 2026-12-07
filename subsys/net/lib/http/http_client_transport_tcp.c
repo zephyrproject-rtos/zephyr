@@ -581,6 +581,22 @@ static int tcp_transport_close(struct http_client *client)
 	return 0;
 }
 
+static int tcp_transport_detach(struct http_client *client)
+{
+	struct http_client_transport_tcp_ctx *ctx = sock_ctx(client);
+	int sock = ctx->sock;
+
+	/* As for a close, the socket service lets go of the socket first. */
+	tcp_unregister(client);
+	tcp_wait_notified(client);
+
+	NET_DBG("Handing over socket %d", sock);
+
+	ctx->sock = INVALID_SOCK;
+
+	return sock;
+}
+
 static const struct http_client_transport_ops http_transport_tcp = {
 	.secure = false,
 	.init = tcp_transport_init,
@@ -590,6 +606,7 @@ static const struct http_client_transport_ops http_transport_tcp = {
 	.wait = tcp_transport_wait,
 	.stop = tcp_transport_stop,
 	.close = tcp_transport_close,
+	.detach = tcp_transport_detach,
 };
 
 #if defined(CONFIG_HTTP_CLIENT_TRANSPORT_TLS)
@@ -618,6 +635,7 @@ static const struct http_client_transport_ops http_transport_tls = {
 	.wait = tcp_transport_wait,
 	.stop = tcp_transport_stop,
 	.close = tcp_transport_close,
+	.detach = tcp_transport_detach,
 };
 #endif /* CONFIG_HTTP_CLIENT_TRANSPORT_TLS */
 
