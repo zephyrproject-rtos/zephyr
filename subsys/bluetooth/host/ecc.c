@@ -44,8 +44,23 @@ static bt_dh_key_cb_t dh_key_cb;
 static uint32_t pub_key_disruptions;
 
 enum {
+	/* A public key was requested and has not been delivered yet */
 	PENDING_PUB_KEY,
+
+	/* A DH Key was requested and has not been delivered yet */
 	PENDING_DHKEY,
+
+	/* The key generation has completed, and pub_key and ecc.err hold its
+	 * result until pub_key_ready() delivers it, independently of
+	 * DHKEY_READY
+	 */
+	PUB_KEY_READY,
+
+	/* The DH Key calculation has completed, and ecc.dhkey_be and ecc.err
+	 * hold its result until dh_key_ready() delivers it, independently of
+	 * PUB_KEY_READY
+	 */
+	DHKEY_READY,
 
 	/* Total number of flags - must be at the end of the enum */
 	NUM_FLAGS,
@@ -62,6 +77,16 @@ static struct {
 	 * bt_dh_key_gen() and bt_dh_key_gen_release().
 	 */
 	const uint8_t *remote_pk_le;
+
+	/* DH Key of the completed calculation, big-endian as the crypto API
+	 * gives it, valid while DHKEY_READY is set
+	 */
+	uint8_t dhkey_be[BT_DH_KEY_LEN];
+
+	/* Result of the completed operation, valid while PUB_KEY_READY or
+	 * DHKEY_READY is set
+	 */
+	int err;
 } ecc;
 
 /* based on Core Specification 4.2 Vol 3. Part H 2.3.5.6.1 */
@@ -137,17 +162,109 @@ static void set_key_attributes(psa_key_attributes_t *attr)
 	psa_set_key_algorithm(attr, PSA_ALG_ECDH);
 }
 
+static void pub_key_ready(void)
+{
+	struct bt_pub_key_cb *cb, *next;
+	sys_slist_t cbs;
+	int err;
+
+	/* Publish the key, detach the registered callbacks and clear the
+	 * pending state under the host lock, then invoke the callbacks
+	 * without it, so that the lock is never held across application
+	 * callbacks.
+	 */
+	bt_dev_lock();
+
+	if (!atomic_test_and_clear_bit(flags, PUB_KEY_READY)) {
+		/* None generated, or disrupted since: the disruption
+		 * completed the registered callbacks.
+		 */
+		bt_dev_unlock();
+		return;
+	}
+
+	/* generate_pub_key() has written the key to pub_key */
+	err = ecc.err;
+	if (err == 0) {
+		atomic_set_bit(bt_dev.flags, BT_DEV_HAS_PUB_KEY);
+	}
+
+	cbs = pub_key_cb_slist;
+	sys_slist_init(&pub_key_cb_slist);
+	atomic_clear_bit(flags, PENDING_PUB_KEY);
+	bt_dev_unlock();
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&cbs, cb, next, node) {
+		if (cb->func != NULL) {
+			cb->func(err != 0 ? NULL : pub_key);
+		}
+	}
+}
+
+static void dh_key_ready(void)
+{
+	uint8_t dhkey[BT_DH_KEY_LEN];
+	bt_dh_key_cb_t cb;
+	int err;
+
+	/* Take the callback and the result and clear the pending state under
+	 * the host lock, then invoke the callback without it.
+	 */
+	bt_dev_lock();
+
+	if (!atomic_test_and_clear_bit(flags, DHKEY_READY)) {
+		bt_dev_unlock();
+		return;
+	}
+
+	cb = dh_key_cb;
+	dh_key_cb = NULL;
+	err = ecc.err;
+	if (err == 0) {
+		sys_memcpy_swap(dhkey, ecc.dhkey_be, sizeof(ecc.dhkey_be));
+	}
+	atomic_clear_bit(flags, PENDING_DHKEY);
+	bt_dev_unlock();
+
+	if (cb != NULL) {
+		cb(err != 0 ? NULL : dhkey);
+	}
+}
+
+/* SMP continues pairing from the callbacks, so they run on the Bluetooth
+ * workqueue, serialized with the rest of SMP.
+ */
+static void ecc_ready(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	pub_key_ready();
+	dh_key_ready();
+}
+
+static K_WORK_DEFINE(ecc_ready_work, ecc_ready);
+
+static void ecc_ready_submit(void)
+{
+	int err;
+
+	err = bt_work_submit(&ecc_ready_work);
+	if (err < 0) {
+		LOG_ERR("Could not submit ecc_ready_work: %d", err);
+	}
+}
+
 static void generate_pub_key(struct k_work *work)
 {
 	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
-	struct bt_pub_key_cb *cb, *next;
-	sys_slist_t cbs;
 	psa_key_id_t key_id;
 	uint8_t tmp_pub_key_buf[BT_PUB_KEY_LEN + 1];
 	size_t tmp_len;
 	uint32_t disruptions;
 	int err;
 	psa_status_t ret;
+
+	ARG_UNUSED(work);
 
 	bt_dev_lock();
 	disruptions = pub_key_disruptions;
@@ -186,11 +303,6 @@ destroy:
 	}
 
 done:
-	/* Publish the key, detach the registered callbacks and clear the
-	 * pending state under the host lock, then invoke the callbacks
-	 * without it, so that the lock is never held across application
-	 * callbacks.
-	 */
 	bt_dev_lock();
 
 	if (disruptions != pub_key_disruptions) {
@@ -206,22 +318,17 @@ done:
 	if (err == 0) {
 		/* secp256r1 PSA exported public key has an extra 0x04
 		 * predefined byte at the beginning of the buffer which is not
-		 * part of the coordinates, so it is skipped.
+		 * part of the coordinates, so it is skipped. pub_key_ready()
+		 * publishes it.
 		 */
 		pub_key_swap_coords(pub_key, &tmp_pub_key_buf[1]);
-		atomic_set_bit(bt_dev.flags, BT_DEV_HAS_PUB_KEY);
 	}
 
-	cbs = pub_key_cb_slist;
-	sys_slist_init(&pub_key_cb_slist);
-	atomic_clear_bit(flags, PENDING_PUB_KEY);
+	ecc.err = err;
+	atomic_set_bit(flags, PUB_KEY_READY);
 	bt_dev_unlock();
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&cbs, cb, next, node) {
-		if (cb->func) {
-			cb->func(err ? NULL : pub_key);
-		}
-	}
+	ecc_ready_submit();
 }
 
 K_WORK_DEFINE(pub_key_work, generate_pub_key);
@@ -229,8 +336,6 @@ K_WORK_DEFINE(pub_key_work, generate_pub_key);
 static void generate_dh_key(struct k_work *work)
 {
 	const uint8_t *remote_pk_le;
-	uint8_t dhkey[BT_DH_KEY_LEN];
-	bt_dh_key_cb_t cb;
 	int err;
 
 	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
@@ -241,6 +346,8 @@ static void generate_dh_key(struct k_work *work)
 	 */
 	uint8_t tmp_pub_key_buf[BT_PUB_KEY_LEN + 1] = { 0x04 };
 	size_t tmp_len;
+
+	ARG_UNUSED(work);
 
 	/* Take the remote key, converting X and Y from little-endian to the
 	 * big-endian of the crypto API, unless the requester has released it
@@ -272,7 +379,7 @@ static void generate_dh_key(struct k_work *work)
 	}
 
 	ret = psa_raw_key_agreement(PSA_ALG_ECDH, key_id, tmp_pub_key_buf, sizeof(tmp_pub_key_buf),
-				    dhkey, BT_DH_KEY_LEN, &tmp_len);
+				    ecc.dhkey_be, BT_DH_KEY_LEN, &tmp_len);
 	if (ret != PSA_SUCCESS) {
 		err = -EIO;
 		LOG_ERR("Raw key agreement failed %d", ret);
@@ -290,22 +397,12 @@ destroy:
 	}
 
 exit:
-	/* Take the callback and the result and clear the pending state under
-	 * the host lock, then invoke the callback without it.
-	 */
 	bt_dev_lock();
-	cb = dh_key_cb;
-	dh_key_cb = NULL;
-	if (err == 0) {
-		/* The crypto API gave it in big-endian */
-		sys_mem_swap(dhkey, sizeof(dhkey));
-	}
-	atomic_clear_bit(flags, PENDING_DHKEY);
+	ecc.err = err;
+	atomic_set_bit(flags, DHKEY_READY);
 	bt_dev_unlock();
 
-	if (cb != NULL) {
-		cb(err ? NULL : dhkey);
-	}
+	ecc_ready_submit();
 }
 
 K_WORK_DEFINE(dh_key_work, generate_dh_key);
@@ -326,7 +423,7 @@ int bt_pub_key_gen(struct bt_pub_key_cb *new_cb)
 	}
 
 	/* The callback list and the pending state are only accessed under
-	 * the host lock (see generate_pub_key()).
+	 * the host lock (see pub_key_ready()).
 	 */
 	bt_dev_lock();
 
@@ -374,6 +471,7 @@ void bt_pub_key_hci_disrupted(void)
 	cbs = pub_key_cb_slist;
 	sys_slist_init(&pub_key_cb_slist);
 	atomic_clear_bit(flags, PENDING_PUB_KEY);
+	atomic_clear_bit(flags, PUB_KEY_READY);
 	bt_dev_unlock();
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&cbs, cb, next, node) {
@@ -399,8 +497,8 @@ const uint8_t *bt_pub_key_get(void)
 int bt_dh_key_gen(const uint8_t remote_pk[BT_PUB_KEY_LEN], bt_dh_key_cb_t cb)
 {
 	/* The pending state, the callback and the reference to the remote key
-	 * are only accessed under the host lock, here, in generate_dh_key() and
-	 * in bt_dh_key_gen_release().
+	 * are only accessed under the host lock, here, in generate_dh_key(),
+	 * dh_key_ready() and bt_dh_key_gen_release().
 	 */
 	bt_dev_lock();
 
