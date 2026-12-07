@@ -64,6 +64,23 @@ struct http_client_response;
 
 /* State kept by the protocol layers inside the public contexts below. */
 
+/** Reception state of a response, kept by the protocol layer of the stream. */
+struct http_client_response_state {
+	/** Body bytes received so far, checked against content-length. */
+	size_t body_received;
+
+	/** Write cursor (offset from the end) for response header strings packed
+	 *  into the stream headers buffer while a header block is decoded.
+	 */
+	size_t headers_str_top;
+
+	/** Whether the header block being received holds :status already. */
+	bool status_seen;
+
+	/** Whether the header block being received holds a regular field already. */
+	bool regular_field_seen;
+};
+
 /** PING frames whose acknowledgment is held back behind a request frame;
  *  beyond that, only the most recent ones are acknowledged.
  */
@@ -76,15 +93,6 @@ struct http2_client_stream {
 
 	/** Stream-level send window, the flow control credit granted by the peer. */
 	int send_window;
-
-	/** Body bytes received so far, checked against content-length. */
-	size_t body_received;
-
-	/** Whether the header block being received holds :status already. */
-	bool status_seen;
-
-	/** Whether the header block being received holds a regular field already. */
-	bool regular_field_seen;
 
 	/** Stream window credit granted to the peer but not sent yet, see
 	 *  http2_client_parser::deferred.
@@ -179,11 +187,6 @@ struct http2_client_parser {
 
 	/** HPACK decoding context for the header field being parsed. */
 	struct http_hpack_header_buf header_field;
-
-	/** Write cursor (offset from the end) for response header strings packed
-	 *  into the stream headers buffer while a header block is decoded.
-	 */
-	size_t rx_headers_str_top;
 
 	/** Connection-level receive window. */
 	int window_size;
@@ -686,6 +689,9 @@ struct http_client_stream {
 
 	/** Whether the headers of the final response were received. */
 	bool headers_received;
+
+	/** Reception state of the response. */
+	struct http_client_response_state rx_state;
 
 	/** User data */
 	void *user_data;

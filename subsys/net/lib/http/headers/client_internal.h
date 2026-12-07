@@ -185,6 +185,47 @@ int http_client_request_fields_foreach(struct http_client *client,
 				       struct http_client_stream *stream, bool pseudo_headers,
 				       http_client_field_cb_t cb, void *user_data);
 
+/* Response handling shared by the protocol layers that receive a response as
+ * a list of fields (HTTP/2, HTTP/3). All of it is called with the client lock
+ * held.
+ */
+
+/* Start on a header block of the response. Nothing is kept of the block
+ * before it, nor of an interim response that it follows.
+ */
+void http_client_response_block_begin(struct http_client_stream *stream);
+
+/* Take a field of the header block being received: check it, and note the
+ * status, content type, content encoding and content length in the response
+ * of the stream. The strings need not be NUL-terminated. Returns -EBADMSG
+ * for a field that makes the response malformed.
+ */
+int http_client_response_field(struct http_client_stream *stream, const char *name,
+			       size_t name_len, const char *value, size_t value_len);
+
+/* Keep a field of the header block for the application, which gets it with
+ * the response of the stream. A pseudo-header is left out. Returns -ENOMEM
+ * when the headers buffer of the stream is full.
+ */
+int http_client_response_field_store(struct http_client_stream *stream, const char *name,
+				     size_t name_len, const char *value, size_t value_len);
+
+/* Drop the fields kept for the application, once they are delivered. */
+void http_client_response_fields_reset(struct http_client_stream *stream);
+
+/* Whether the response carries no content whatever its fields say: the
+ * response to a HEAD request, or a 204 or 304 one (RFC 9110, Sections 9.3.2,
+ * 15.3.5 and 15.4.5).
+ */
+bool http_client_response_without_content(const struct http_client_stream *stream);
+
+/* Whether the body received so far, counted in the reception state of the
+ * stream, agrees with content-length. A response without content may still
+ * describe one (RFC 9110, Section 8.6); otherwise the lengths must match
+ * once the response is complete, which final stands for.
+ */
+bool http_client_response_body_length_ok(const struct http_client_stream *stream, bool final);
+
 /* End the session from the protocol layer, e. g. once the peer has shut the
  * connection down: remaining streams are aborted, the peer is notified when
  * notify_peer is set and the transport closed. A reason of 0 stands for a
