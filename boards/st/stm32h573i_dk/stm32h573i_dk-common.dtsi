@@ -75,6 +75,7 @@
 		watchdog0 = &iwdg;
 		die-temp0 = &die_temp;
 		die-temp1 = &digi_die_temp;
+		sdhc0 = &sdhc;
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 	};
@@ -397,7 +398,7 @@
 	};
 };
 
-&sdmmc1 {
+sdhc: &sdmmc1 {
 	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pc9
 		     &sdmmc1_d2_pc10 &sdmmc1_d3_pc11
 		     &sdmmc1_ck_pc12 &sdmmc1_cmd_pd2>;
@@ -405,7 +406,18 @@
 	cd-gpios = <&gpioh 14 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 	disk-name = "SD";
 	bus-width = <4>;
+	/* PLL1.Q (80MHz) / (2 * 2) = 20MHz bus clock for the legacy driver */
+	clk-div = <2>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
 	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 zephyr_udc0: &usb {

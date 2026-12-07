@@ -8,4 +8,7 @@ if BOARD_STM32H747I_DISCO
 configdefault ETH_DRIVER
 	default y
 
+configdefault SDMMC_STM32
+	default n
+
 endif # BOARD_STM32H747I_DISCO
