@@ -496,6 +496,13 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* Testing
+
+  * Native builds with Clang can measure Modified Condition/Decision Coverage (MC/DC) with
+    :kconfig:option:`CONFIG_COVERAGE_NATIVE_SOURCE_MCDC`. Twister builds the tests this way and
+    reports line, branch and MC/DC coverage with ``--coverage --coverage-tool llvm-cov``. See
+    :ref:`coverage_clang_source`.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?

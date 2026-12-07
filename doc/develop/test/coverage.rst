@@ -129,6 +129,37 @@ You may postprocess these with your preferred tools. For example:
 
    Alternatively, you can use gcovr (at least version 4.2).
 
+.. _coverage_clang_source:
+
+Source based coverage and MC/DC with Clang
+==========================================
+
+When building with Clang (:envvar:`ZEPHYR_TOOLCHAIN_VARIANT` set to ``host/llvm``),
+:kconfig:option:`CONFIG_COVERAGE_NATIVE_SOURCE` selects Clang's
+`source based code coverage <clang_source_coverage_>`_ instead of the gcov compatible one.
+:kconfig:option:`CONFIG_COVERAGE_NATIVE_SOURCE_MCDC` additionally instruments boolean
+expressions for Modified Condition/Decision Coverage (MC/DC), which requires Clang 18 or later
+and changes the default optimization level to :kconfig:option:`CONFIG_DEBUG_OPTIMIZATIONS`.
+
+.. code-block:: console
+
+   $ west build -b native_sim samples/hello_world -- -DCONFIG_COVERAGE=y \
+       -DCONFIG_COVERAGE_NATIVE_SOURCE=y -DCONFIG_COVERAGE_NATIVE_SOURCE_MCDC=y
+
+On exit, the application writes its profile to the file named by the ``LLVM_PROFILE_FILE``
+environment variable, ``default.profraw`` in the current directory by default. Process it
+with the ``llvm-profdata`` and ``llvm-cov`` tools of the same LLVM release as the compiler:
+
+.. code-block:: console
+
+   $ LLVM_PROFILE_FILE=zephyr.profraw ./build/zephyr/zephyr.exe
+   # Press Ctrl+C to exit
+   $ llvm-profdata merge -sparse zephyr.profraw -o zephyr.profdata
+   $ llvm-cov show ./build/zephyr/zephyr.exe -instr-profile=zephyr.profdata \
+       -show-branches=count -show-mcdc -format=html -output-dir=llvm_cov_html
+
+Twister automates these steps with its :ref:`llvm-cov coverage tool <coverage_twister_llvm_cov>`.
+
 Coverage reports using Twister
 ******************************
 
@@ -180,6 +211,29 @@ toolchain and require a different board:
    $ west twister --coverage -p unit_testing -T tests/unit
 
 which produces a report in the same location as non-unit testing.
+
+.. _coverage_twister_llvm_cov:
+
+Clang source based coverage and MC/DC
+=====================================
+
+With the ``llvm-cov`` coverage tool, Twister builds the tests with the
+:ref:`Clang source based coverage <coverage_clang_source>` and its MC/DC instrumentation instead of
+gcov, and generates the reports with ``llvm-profdata`` and ``llvm-cov``. It is limited to native
+platforms such as ``native_sim`` built with Clang:
+
+.. code-block:: console
+
+   $ export ZEPHYR_TOOLCHAIN_VARIANT=host/llvm
+   $ west twister --coverage --coverage-tool llvm-cov -p native_sim -T tests/kernel
+
+The report formats are ``html`` (the default), ``lcov``, ``json`` and ``txt``. The line, branch and
+MC/DC totals are logged and written to ``twister-out/coverage_summary.json``.
+
+The aggregated report passes all test binaries to a single ``llvm-cov`` run, which reports a
+function that several binaries contain from one of them only when they compiled it differently,
+for example because of their Kconfig options. Such a function can show less coverage than the
+tests reach together.
 
 Per-test coverage matrix
 ========================
@@ -243,6 +297,9 @@ cover a given file and line.
 
 .. _gcov:
    https://gcc.gnu.org/onlinedocs/gcc/Gcov.html
+
+.. _clang_source_coverage:
+   https://clang.llvm.org/docs/SourceBasedCodeCoverage.html
 
 Using different toolchains
 ==========================
