@@ -6,6 +6,7 @@
 
 #include <soc.h>
 #include <stm32_bitops.h>
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
 #include <zephyr/ztest.h>
 
@@ -65,9 +66,15 @@ ZTEST(stm32n6_clock_core_config, test_sysclk_src)
 			"Expected sysclk src: HSE (0x%x). Actual: 0x%x",
 			(uint32_t)RCC_SYSCLKSOURCE_STATUS_HSE, sys_clk_src);
 #elif IS_ENABLED(STM32_SYSCLK_SRC_IC2)
+	const struct device *rcc = DEVICE_DT_GET(DT_NODELABEL(rcc));
+	struct stm32_pclken sysclk = {.bus = STM32_SRC_SYSCLK};
+	uint32_t rate;
+
 	zassert_equal(RCC_SYSCLKSOURCE_STATUS_IC2_IC6_IC11, sys_clk_src,
 			"Expected sysclk src: IC2 (0x%x). Actual: 0x%x",
 			(uint32_t)RCC_SYSCLKSOURCE_STATUS_IC2_IC6_IC11, sys_clk_src);
+	zassert_ok(clock_control_get_rate(rcc, (clock_control_subsys_t)&sysclk, &rate));
+	zassert_equal(rate, HAL_RCC_GetSysClockFreq());
 #else
 	/* Case not expected */
 	zassert_true(IS_ENABLED(STM32_SYSCLK_SRC_HSI) ||
