@@ -230,3 +230,39 @@ def test_board_helper_constants(compliance, board_tree, filename, property_name,
     if typed:
         symbol = 'BOARD_TEST'
         assert f'CONFIG_{symbol}' in check.fmtd_failures[0].text
+
+
+def test_kconfig_prefix_redefinitions(compliance, monkeypatch, tmp_path):
+    def git(*args):
+        subprocess.run(
+            ['git', '-c', 'user.name=test', '-c', 'user.email=test@example.com', *args],
+            check=True,
+            capture_output=True,
+        )
+
+    monkeypatch.chdir(tmp_path)
+    git('init')
+    (tmp_path / 'modules').mkdir()
+    (tmp_path / 'modules' / 'Kconfig').write_text(
+        'config EXISTING_OPTION\n\tbool\n\nmenuconfig ZEPHYR_TEST-MODULE_MODULE\n\tbool\n\n'
+        'config TYPED_OPTION\n\tbool\n'
+    )
+    git('add', '.')
+    git('commit', '-m', 'base')
+
+    symbols = ('TEST_OPTION', 'EXISTING_OPTION', 'ZEPHYR_TEST-MODULE_MODULE', 'NEW_OPTION')
+    (tmp_path / 'tests' / 'test').mkdir(parents=True)
+    (tmp_path / 'tests' / 'test' / 'Kconfig').write_text(
+        ''.join(f'config {symbol}\n\tdefault y\n\n' for symbol in symbols)
+        + 'config TYPED_OPTION\n\tbool\n\tdefault y\n'
+    )
+    git('add', '.')
+    git('commit', '-m', 'test')
+    monkeypatch.setattr(compliance, 'COMMIT_RANGE', 'HEAD~..HEAD', raising=False)
+
+    check = compliance.KconfigPrefixCheck()
+    check._process(prefix='TEST_', path='tests')
+
+    assert len(check.fmtd_failures) == 2
+    assert 'correct prefix: TEST_ for Kconfig: NEW_OPTION' in check.fmtd_failures[0].text
+    assert 'with a type for Kconfig: TYPED_OPTION' in check.fmtd_failures[1].text

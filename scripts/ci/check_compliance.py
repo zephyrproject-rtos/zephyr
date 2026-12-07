@@ -2,6 +2,7 @@
 
 # Copyright (c) 2018,2020 Intel Corporation
 # Copyright (c) 2022 Nordic Semiconductor ASA
+# Copyright (c) 2026 Silicon Laboratories Inc.
 # SPDX-License-Identifier: Apache-2.0
 
 import argparse
@@ -2130,10 +2131,56 @@ class KconfigPrefixCheck(ComplianceTest):
         ]
     )
 
+    @staticmethod
+    def _defined_outside(path: str) -> set:
+        # Symbols that a Kconfig file outside 'path' defines. A file in 'path' that defines one of
+        # them, for example to give it a default, adds no new name.
+        lines = git(
+            "grep",
+            "-h",
+            "-E",
+            "^[[:space:]]*(menu)?config[[:space:]]+[a-zA-Z0-9_-]+[[:space:]]*$",
+            "--",
+            ":(top,glob)**/Kconfig*",
+            f":(top,exclude){path}/**",
+            ignore_non_zero=True,
+        )
+
+        return {line.split()[1] for line in lines.splitlines()}
+
+    @staticmethod
+    def _declares_type(lines: list) -> bool:
+        # Whether the added lines that follow a 'config' line give its symbol a type. The entry
+        # ends at the next entry or at its help text.
+        entry_end = ('config', 'menuconfig', 'configdefault', 'choice', 'endchoice', 'comment')
+        entry_end += ('menu', 'endmenu', 'if', 'endif', 'mainmenu', 'help', '---help---')
+        entry_end += ('source', 'rsource', 'osource', 'orsource')
+        types = ('bool', 'tristate', 'string', 'hex', 'int')
+
+        for line in lines:
+            if line.is_removed:
+                continue
+
+            if not line.is_added:
+                break
+
+            words = line.value.split()
+            if not words:
+                continue
+
+            if words[0] in entry_end:
+                break
+
+            if words[0].removeprefix('def_') in types:
+                return True
+
+        return False
+
     def _process(
         self, prefix: str, path: str, path_excludes: tuple = None, allowed_kconfigs: tuple = None
     ):
         # TODO: choice symbols are deliberately excluded as they can be extended
+        defined_outside = None
         config_regex = re.compile('^config(\\s+([a-zA-Z0-9_-]+)|\\s*\\\\)\\s*$')
         menuconfig_regex = re.compile('^menuconfig(\\s+([a-zA-Z0-9_-]+)|\\s*\\\\)\\s*$')
 
@@ -2149,7 +2196,7 @@ class KconfigPrefixCheck(ComplianceTest):
                 and (path_excludes is None or not patch.path.startswith(path_excludes))
             ):
                 for hunk in patch:
-                    for line in hunk:
+                    for i, line in enumerate(hunk):
                         if not line.is_added or line.target_line_no is None:
                             continue
 
@@ -2171,13 +2218,25 @@ class KconfigPrefixCheck(ComplianceTest):
                         ):
                             continue
 
+                        if defined_outside is None:
+                            defined_outside = self._defined_outside(path)
+
+                        # A symbol defined outside 'path' may get dependencies and defaults here,
+                        # but not a type
+                        if kconfig_name not in defined_outside:
+                            desc = f"does not use correct prefix: {prefix}"
+                        elif self._declares_type(hunk[i + 1 :]):
+                            desc = "redefines an existing symbol with a type"
+                        else:
+                            continue
+
                         self.fmtd_failure(
                             "error",
                             "KconfigPrefixCheck",
                             patch.path,
                             line.target_line_no,
                             desc=f"""
-Kconfig file does not use correct prefix: {prefix} for Kconfig: {kconfig_name}
+Kconfig file {desc} for Kconfig: {kconfig_name}
 """,
                         )
 
