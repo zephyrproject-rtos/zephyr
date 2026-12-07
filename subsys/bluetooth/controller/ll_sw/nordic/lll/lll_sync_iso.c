@@ -65,7 +65,10 @@ static struct lll_event *ready_before_get(const struct lll_sync_iso *lll,
 static bool is_se_optional(const struct lll_sync_iso *lll, uint16_t latency, uint8_t se);
 static bool is_next_forced(void *next);
 static bool is_preempt_lossy(const struct lll_sync_iso *lll, void *next, uint32_t ticks_now);
+static bool se_int_find(const struct lll_sync_iso *lll, uint16_t se, uint8_t *stream_found,
+			uint16_t *round_found);
 static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se);
+static uint32_t se_spacing_us_get(const struct lll_sync_iso *lll);
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param);
 static void isr_rx_estab(void *param);
@@ -1190,6 +1193,16 @@ static struct lll_event *ready_before_get(const struct lll_sync_iso *lll,
 	return e;
 }
 
+/* Spacing between consecutive subevents of the BIG event */
+static uint32_t se_spacing_us_get(const struct lll_sync_iso *lll)
+{
+	if (lll->bis_spacing >= (lll->sub_interval * lll->nse)) {
+		return lll->sub_interval;
+	}
+
+	return lll->bis_spacing;
+}
+
 /* Radio start ticks of the next subevent to be received by an event in the prepare pipeline */
 static uint32_t pending_ticks_se_get(const struct lll_event *e, uint8_t *se_pending)
 {
@@ -1205,14 +1218,14 @@ static uint32_t pending_ticks_se_get(const struct lll_event *e, uint8_t *se_pend
 
 	/* First subevent at or after the drift */
 	se = DIV_ROUND_UP(HAL_TICKER_TICKS_TO_US(e->prepare_param.ticks_drift),
-			  lll->sub_interval);
+			  se_spacing_us_get(lll));
 
 	/* Yielded event resumes at its next subevent */
 	if ((e->prepare_cb == resume_prepare_cb) && (lll->se_next > se)) {
 		se = lll->se_next;
 	}
 
-	us = EVENT_OVERHEAD_START_US + (se * lll->sub_interval);
+	us = EVENT_OVERHEAD_START_US + (se * se_spacing_us_get(lll));
 	ticks += HAL_TICKER_US_TO_TICKS(us);
 
 	*se_pending = se;
@@ -1247,7 +1260,7 @@ static bool pending_ticks_se_after_get(const struct lll_event *e, uint32_t ticks
 	if (((ticks_diff & BIT(HAL_TICKER_CNTR_MSBIT)) != 0U) && (se < se_max)) {
 		uint32_t se_elapsed;
 
-		ticks_si = HAL_TICKER_US_TO_TICKS(lll->sub_interval);
+		ticks_si = HAL_TICKER_US_TO_TICKS(se_spacing_us_get(lll));
 		se_elapsed = DIV_ROUND_UP(ticker_ticks_diff_get(ticks_target, ticks), ticks_si);
 		se_elapsed = MIN(se_elapsed, (uint32_t)(se_max - se));
 
@@ -1422,15 +1435,24 @@ static bool is_se_skip_lossless(const struct lll_sync_iso *lll, uint16_t latency
 	stream = ull_sync_iso_lll_stream_get(lll->stream_handle[0]);
 	bis_first = stream->bis_index;
 
-	for (uint8_t stream_curr = 0U; stream_curr < lll->stream_count; stream_curr++) {
-		uint16_t se_last;
+	const bool is_sequential_packing = (lll->bis_spacing >= (lll->sub_interval * lll->nse));
 
+	for (uint8_t stream_curr = 0U; stream_curr < lll->stream_count; stream_curr++) {
 		stream = ull_sync_iso_lll_stream_get(lll->stream_handle[stream_curr]);
-		se_last = ((stream->bis_index - bis_first) * lll->nse) +
-			  ((lll->irc - 1U) * lll->bn);
 
 		for (uint8_t bn = 0U; bn < lll->bn; bn++) {
-			if (((se_last + bn) >= se) && ((se_last + bn) < se_after) &&
+			uint16_t se_last;
+
+			/* Last repetition of the payload in the selected BIS */
+			if (is_sequential_packing) {
+				se_last = ((stream->bis_index - bis_first) * lll->nse) +
+					  ((lll->irc - 1U) * lll->bn) + bn;
+			} else {
+				se_last = ((((lll->irc - 1U) * lll->bn) + bn) * lll->num_bis) +
+					  (stream->bis_index - bis_first);
+			}
+
+			if ((se_last >= se) && (se_last < se_after) &&
 			    !is_payload_received(lll, latency, stream_curr, bn)) {
 				return false;
 			}
@@ -1547,14 +1569,17 @@ bool lll_sync_iso_is_defer_overflow(const struct lll_event *e)
 		return false;
 	}
 
-	/* Interleaved packing is not resumed, any drift aborts the event */
-	if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_ISO_INTERLEAVED) &&
-	    (lll->bis_spacing < (lll->sub_interval * lll->nse))) {
-		return true;
-	}
-
 	/* One tick less than the drift, the prepare adds the ticker remainder to the drift */
 	drift_us = HAL_TICKER_TICKS_TO_US(ticks_drift - 1U);
+
+	if (lll->bis_spacing < (lll->sub_interval * lll->nse)) {
+		uint8_t stream_curr;
+		uint16_t round;
+
+		return !se_int_find(lll, DIV_ROUND_UP(drift_us, lll->bis_spacing), &stream_curr,
+				    &round);
+	}
+
 	skipped_bis = DIV_ROUND_UP(drift_us, lll->sub_interval) / lll->nse;
 
 	return skipped_bis >= lll->stream_count;
@@ -4000,17 +4025,17 @@ static void next_chan_calc_seq(struct lll_sync_iso *lll, uint16_t event_counter,
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SEQUENTIAL */
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
-/* Set the interleaved packing BIS, payload and repetition counters to the first subevent of a
- * selected BIS at or after the subevent with index se since the first subevent of the first
- * selected BIS. Returns false if the BIG event has no such subevent.
+/* Find the first subevent of a selected BIS at or after the subevent with index se since the
+ * first subevent of the first selected BIS, in interleaved packing. Returns false if the BIG
+ * event has no such subevent.
  */
-static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se)
+static bool se_int_find(const struct lll_sync_iso *lll, uint16_t se, uint8_t *stream_found,
+			uint16_t *round_found)
 {
 	const struct lll_sync_iso_stream *stream;
 	uint8_t stream_curr;
 	uint8_t bis_first;
 	uint16_t se_bis1;
-	uint8_t bn_irc;
 	uint16_t round;
 	uint8_t bis;
 
@@ -4039,9 +4064,34 @@ static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se)
 		return false;
 	}
 
+	*stream_found = stream_curr;
+	*round_found = round;
+
+	return true;
+}
+
+/* Set the interleaved packing BIS, payload and repetition counters to the first subevent of a
+ * selected BIS at or after the subevent with index se since the first subevent of the first
+ * selected BIS. Returns false if the BIG event has no such subevent.
+ */
+static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se)
+{
+	const struct lll_sync_iso_stream *stream;
+	const struct lll_sync_iso_stream *first;
+	uint8_t stream_curr;
+	uint16_t round;
+	uint8_t bn_irc;
+
+	if (!se_int_find(lll, se, &stream_curr, &round)) {
+		return false;
+	}
+
+	first = ull_sync_iso_lll_stream_get(lll->stream_handle[0]);
+	stream = ull_sync_iso_lll_stream_get(lll->stream_handle[stream_curr]);
+
 	lll->stream_curr = stream_curr;
 	lll->bis_curr = stream->bis_index;
-	lll->se = (round * lll->num_bis) + lll->bis_curr - bis_first;
+	lll->se = (round * lll->num_bis) + lll->bis_curr - first->bis_index;
 
 	bn_irc = lll->bn * lll->irc;
 	if (round < bn_irc) {
