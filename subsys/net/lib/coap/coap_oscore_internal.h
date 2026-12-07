@@ -53,8 +53,13 @@ int coap_oscore_protect(uint8_t *coap_msg, uint32_t coap_msg_len, uint8_t *oscor
 /**
  * @brief Verify and decrypt an OSCORE-protected message
  *
+ * The Class E options of the unprotected message are removed from @p oscore_msg
+ * before it is decrypted (RFC 8613 Section 8.2), so the buffer is modified. Its
+ * CoAP header and token stay as they are. When @p request was parsed from the
+ * same buffer, only its header and token are valid after this call.
+ *
  * @param request Original CoAP request packet (for context)
- * @param oscore_msg Input OSCORE-protected message buffer
+ * @param oscore_msg OSCORE-protected message buffer, modified by this call
  * @param oscore_msg_len Length of input OSCORE message
  * @param coap_msg Output buffer for decrypted CoAP message
  * @param coap_msg_len On input: size of output buffer; on output: length of decrypted message
