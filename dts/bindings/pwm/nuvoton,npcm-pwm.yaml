@@ -1,0 +1,37 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Nuvoton NPCM Pulse Width Modulator (PWM).
+
+  Each PWM module generates a single PWM signal, so the only channel is 0.
+  The module runs from the clock that the clock controller reports for it,
+  the APB2 clock or the 32.768 kHz LFCLK.
+
+  The flags cell also takes the heartbeat and synchronization flags of
+  include/zephyr/dt-bindings/pwm/npcm_pwm.h.
+
+compatible: "nuvoton,npcm-pwm"
+
+include: [pwm-controller.yaml, base.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  "#pwm-cells":
+    const: 3
+
+pwm-cells:
+  - channel
+  - period
+  - flags
