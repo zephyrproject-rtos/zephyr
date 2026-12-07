@@ -9,7 +9,7 @@
 #include <zephyr/fs/fs.h>
 #include <zephyr/fs/fs_sys.h>
 #include <zephyr/logging/log.h>
-LOG_MODULE_DECLARE(rpmsgfs, CONFIG_FS_LOG_LEVEL);
+LOG_MODULE_REGISTER(rpmsgfs, CONFIG_FS_LOG_LEVEL);
 
 #include <stdio.h>
 #include <string.h>

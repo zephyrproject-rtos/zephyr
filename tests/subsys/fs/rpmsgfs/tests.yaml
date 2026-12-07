@@ -17,3 +17,9 @@ tests:
   filesystem.rpmsgfs.default:
     timeout: 60
     build_only: true
+  filesystem.rpmsgfs.logging:
+    build_only: true
+    extra_configs:
+      - CONFIG_TEST_LOGGING_DEFAULTS=n
+      - CONFIG_LOG=y
+      - CONFIG_LOG_MODE_DEFERRED=y
