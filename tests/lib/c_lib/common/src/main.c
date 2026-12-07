@@ -37,6 +37,7 @@
 #include <stdarg.h>
 #include <ctype.h>
 #include <time.h>
+#include <errno.h>
 #include <zephyr/ztest_error_hook.h>
 #ifdef CONFIG_PICOLIBC
 #include <unistd.h>
@@ -84,6 +85,21 @@ volatile long long_one = 1L;
 ZTEST(libc_common, test_limits)
 {
 	zassert_true((long_max + long_one == LONG_MIN));
+}
+
+/**
+ * @brief Test errno access
+ */
+ZTEST(libc_common, test_errno)
+{
+	int *errno_ptr = &errno;
+
+	errno = EINVAL;
+	zassert_equal(errno, EINVAL, "errno is not writable");
+	zassert_equal(*errno_ptr, EINVAL, "errno pointer is inconsistent");
+
+	errno = 0;
+	zassert_equal(*errno_ptr, 0, "errno pointer is inconsistent");
 }
 
 static ssize_t foobar(void)
