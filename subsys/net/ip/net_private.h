@@ -495,10 +495,7 @@ void net_ipv4_igmp_init(struct net_if *iface);
 
 #if defined(CONFIG_NET_IPV4_IGMP)
 int net_calc_chksum_igmp(struct net_pkt *pkt, uint16_t *out_chksum);
-enum net_verdict net_ipv4_igmp_input(struct net_pkt *pkt,
-				     struct net_ipv4_hdr *ip_hdr);
 #else
-#define net_ipv4_igmp_input(...)
 #define net_calc_chksum_igmp(pkt, out_chksum) -ENOTSUP
 #endif /* CONFIG_NET_IPV4_IGMP */
 
