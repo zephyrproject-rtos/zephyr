@@ -575,7 +575,7 @@ _handle_tlb_miss_user:
 #endif /* CONFIG_XTENSA_MMU */
 #ifdef CONFIG_USERSPACE
 _syscall:
-	rsr a0, ZSR_A0SAVE
+	/* xtensa_do_syscall takes the A0 of the caller from ZSR_A0SAVE */
 	j xtensa_do_syscall
 #endif /* CONFIG_USERSPACE */
 .popsection

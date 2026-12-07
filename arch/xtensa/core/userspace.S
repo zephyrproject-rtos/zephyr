@@ -12,6 +12,52 @@
 
 #include <xtensa/config/core-isa.h>
 
+#if (___xtensa_irq_bsa_t_SIZEOF + ___xtensa_user_windows_t_a1_OFFSET) > 1020
+#error "User stack pointer slot out of reach of l32i/s32i from the BSA"
+#endif
+
+/* Store or load A4-A15 of the current window to or from consecutive
+ * words of the user window save area, starting at word INDEX of its
+ * register array.
+ */
+.macro USER_QUADS_STORE BASE, INDEX
+	s32i a4, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * \INDEX)
+	s32i a5, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 1))
+	s32i a6, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 2))
+	s32i a7, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 3))
+.endm
+
+.macro USER_QUADS_LOAD BASE, INDEX
+	l32i a4, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * \INDEX)
+	l32i a5, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 1))
+	l32i a6, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 2))
+	l32i a7, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 3))
+.endm
+
+.macro USER_QUADS3_STORE BASE, INDEX
+	USER_QUADS_STORE \BASE, \INDEX
+	s32i a8, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 4))
+	s32i a9, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 5))
+	s32i a10, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 6))
+	s32i a11, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 7))
+	s32i a12, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 8))
+	s32i a13, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 9))
+	s32i a14, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 10))
+	s32i a15, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 11))
+.endm
+
+.macro USER_QUADS3_LOAD BASE, INDEX
+	USER_QUADS_LOAD \BASE, \INDEX
+	l32i a8, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 4))
+	l32i a9, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 5))
+	l32i a10, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 6))
+	l32i a11, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 7))
+	l32i a12, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 8))
+	l32i a13, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 9))
+	l32i a14, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 10))
+	l32i a15, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 11))
+.endm
+
 /**
  *  syscall number     arg1, arg2, arg3, arg4, arg5, arg6
  *  --------------     ----------------------------------
@@ -95,35 +141,78 @@ _not_checking_user_context:
 	/* Save the shift and loop registers while PS.EXCM is still set:
 	 * ODD_REG_SAVE clears LCOUNT, which user code can set, before
 	 * the loop-back can be taken in the kernel code below.  It also
-	 * has to run before xtensa_user_windows_save, which clobbers SAR.
+	 * has to run before the register windows are saved, which
+	 * clobbers SAR.
 	 */
 	ODD_REG_SAVE a0, a1
 
-	/* Detach the register windows of the user code from the
-	 * register file. A4-A15 keep their values for the arguments.
+	/* Detach the register windows of the user code from the register
+	 * file: save WINDOWBASE, WINDOWSTART and every quad but the
+	 * current one (A0-A3) to the struct xtensa_user_windows above the
+	 * BSA, then leave only the current frame in WINDOWSTART.  The
+	 * frames of the user code are then neither spilled to nor
+	 * reloaded from the user stack by the kernel, and are restored as
+	 * they were by xtensa_user_return.
+	 *
+	 * The other quads are reached with ROTW 3, the pointer to the save
+	 * area being passed in A12 of each window, which becomes A0 of the
+	 * next one once A12-A15 have been saved.  A4-A6, A8 and A9 keep
+	 * their syscall arguments.
 	 */
-	movi a2, ___xtensa_irq_bsa_t_SIZEOF
-	add a2, a2, a1
-	call0 xtensa_user_windows_save
+	movi a0, ___xtensa_irq_bsa_t_SIZEOF
+	add a0, a0, a1
+	USER_QUADS3_STORE a0, 0
 
-	/* A4-A15 are in the user window save area already, so the
-	 * frame holds no high registers, only the pointer to the BSA.
-	 * PS.EXCM stays set until the handler is called: WINDOWSTART
-	 * holds the current frame only, so nothing below needs window
-	 * exceptions.
+	rsr a10, WINDOWSTART
+	s32i a10, a0, ___xtensa_user_windows_t_windowstart_OFFSET
+	rsr a10, WINDOWBASE
+	s32i a10, a0, ___xtensa_user_windows_t_windowbase_OFFSET
+	ssl a10
+
+	mov a12, a0
+	rotw 3
+	USER_QUADS3_STORE a0, 12
+	mov a12, a0
+	rotw 3
+#if XCHAL_NUM_AREGS == 32
+	USER_QUADS_STORE a0, 24
+	rotw 2
+#elif XCHAL_NUM_AREGS == 64
+	USER_QUADS3_STORE a0, 24
+	mov a12, a0
+	rotw 3
+	USER_QUADS3_STORE a0, 36
+	mov a12, a0
+	rotw 3
+	USER_QUADS3_STORE a0, 48
+	rotw 4
+#else
+#error Unrecognized XCHAL_NUM_AREGS
+#endif
+
+	/* WINDOWSTART = 1 << WINDOWBASE, SAR set from WINDOWBASE above */
+	movi a10, 1
+	sll a10, a10
+	wsr a10, WINDOWSTART
+
+	/* A4-A15 are in the user window save area already, so the frame
+	 * holds no high registers, only the pointer to the BSA, which is
+	 * also the ssf argument of the handler.  PS.EXCM stays set until
+	 * the handler is called: WINDOWSTART holds the current frame only,
+	 * so nothing below needs window exceptions.  A3, A7 and A10-A15
+	 * are free.
 	 */
-	mov a2, a1
-	addi a1, a1, -4
-	s32i a2, a1, 0
+	addi a13, a1, -4
+	s32i a1, a13, 0
 
-	l32i a2, a2, ___xtensa_irq_bsa_t_a2_OFFSET
+	l32i a2, a1, ___xtensa_irq_bsa_t_a2_OFFSET
 	movi a0, K_SYSCALL_LIMIT
 	bgeu a2, a0, _bad_syscall
 
 _id_ok:
 	/* Find the function handler for the given syscall id. */
-	movi a3, _k_syscall_table
-	addx4 a2, a2, a3
+	movi a14, _k_syscall_table
+	addx4 a2, a2, a14
 	l32i a2, a2, 0
 
 #if XCHAL_HAVE_THREADPTR
@@ -137,16 +226,16 @@ _id_ok:
 	 * the TLS pointer of the thread instead, ODD_REG_RESTORE puts
 	 * back the user value on exit.
 	 */
-	rsr a3, ZSR_CPU
-	l32i a3, a3, ___cpu_t_current_OFFSET
-	l32i a3, a3, ___thread_t_tls_OFFSET
-	wur.THREADPTR a3
+	rsr a14, ZSR_CPU
+	l32i a14, a14, ___cpu_t_current_OFFSET
+	l32i a14, a14, ___thread_t_tls_OFFSET
+	wur.THREADPTR a14
 
-	movi a0, is_user_mode@tpoff
-	add a0, a3, a0
+	movi a15, is_user_mode@tpoff
+	add a14, a14, a15
 
-	movi a3, 0
-	s32i a3, a0, 0
+	movi a15, 0
+	s32i a15, a14, 0
 #else
 	movi a0, 0
 	wur.THREADPTR a0
@@ -166,19 +255,16 @@ _id_ok:
 	mov a11, a9
 	mov a8, a4
 	mov a9, a5
+	l32i a7, a1, ___xtensa_irq_bsa_t_a3_OFFSET
 
 	/* Stack frame pointer is the 7th argument to z_mrsh_*()
 	 * as ssf, and must be put on stack to be consumed.
 	 *
-	 * Subtract 16 bytes as stack needs to be 16-byte aligned.
+	 * The BSA size is 12 modulo 16, so the stack stays 16-byte
+	 * aligned with the BSA pointer and this 16-byte frame below it.
 	 */
-	mov a3, a1
-	addi a1, a1, -16
-	s32i a3, a1, 0
-
-	l32i a3, a1, 16
-	l32i a7, a3, ___xtensa_irq_bsa_t_a3_OFFSET
-
+	addi a1, a1, -20
+	s32i a13, a1, 0
 
 	/* Since we are unmasking EXCM, we need to set RING bits to kernel
 	 * mode, otherwise we won't be able to run the exception handler in C.
@@ -244,108 +330,6 @@ _syscall_returned:
 _bad_syscall:
 	movi a2, K_SYSCALL_BAD
 	j _id_ok
-
-#if (___xtensa_irq_bsa_t_SIZEOF + ___xtensa_user_windows_t_a1_OFFSET) > 1020
-#error "User stack pointer slot out of reach of l32i/s32i from the BSA"
-#endif
-
-/* Store or load A4-A15 of the current window to or from consecutive
- * words of the user window save area, starting at word INDEX of its
- * register array.
- */
-.macro USER_QUADS_STORE BASE, INDEX
-	s32i a4, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * \INDEX)
-	s32i a5, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 1))
-	s32i a6, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 2))
-	s32i a7, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 3))
-.endm
-
-.macro USER_QUADS_LOAD BASE, INDEX
-	l32i a4, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * \INDEX)
-	l32i a5, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 1))
-	l32i a6, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 2))
-	l32i a7, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 3))
-.endm
-
-.macro USER_QUADS3_STORE BASE, INDEX
-	USER_QUADS_STORE \BASE, \INDEX
-	s32i a8, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 4))
-	s32i a9, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 5))
-	s32i a10, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 6))
-	s32i a11, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 7))
-	s32i a12, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 8))
-	s32i a13, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 9))
-	s32i a14, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 10))
-	s32i a15, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 11))
-.endm
-
-.macro USER_QUADS3_LOAD BASE, INDEX
-	USER_QUADS_LOAD \BASE, \INDEX
-	l32i a8, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 4))
-	l32i a9, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 5))
-	l32i a10, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 6))
-	l32i a11, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 7))
-	l32i a12, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 8))
-	l32i a13, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 9))
-	l32i a14, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 10))
-	l32i a15, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 11))
-.endm
-
-/*
- * xtensa_user_windows_save
- *
- * Call with CALL0, with PS.EXCM set and A2 pointing to a struct
- * xtensa_user_windows.  Saves WINDOWBASE, WINDOWSTART and every quad
- * of the register file but the current one (A0-A3), then leaves only
- * the current frame in WINDOWSTART.  The frames of the user code are
- * then neither spilled to nor reloaded from the user stack by the
- * kernel, and can be restored as they were by xtensa_user_return.
- *
- * The other quads are reached with ROTW 3, passing the pointer in
- * A12 of each window, which becomes A0 of the next one once A12-A15
- * have been saved.  A3 and SAR are clobbered, so SAR must have been
- * saved already.  A2 and A4-A15 keep their values.
- */
-.global xtensa_user_windows_save
-.type xtensa_user_windows_save, @function
-.align 4
-xtensa_user_windows_save:
-	rsr a3, WINDOWBASE
-	s32i a3, a2, ___xtensa_user_windows_t_windowbase_OFFSET
-	rsr a3, WINDOWSTART
-	s32i a3, a2, ___xtensa_user_windows_t_windowstart_OFFSET
-
-	USER_QUADS3_STORE a2, 0
-	mov a12, a2
-	rotw 3
-	USER_QUADS3_STORE a0, 12
-	mov a12, a0
-	rotw 3
-#if XCHAL_NUM_AREGS == 32
-	USER_QUADS_STORE a0, 24
-	rotw 2
-#elif XCHAL_NUM_AREGS == 64
-	USER_QUADS3_STORE a0, 24
-	mov a12, a0
-	rotw 3
-	USER_QUADS3_STORE a0, 36
-	mov a12, a0
-	rotw 3
-	USER_QUADS3_STORE a0, 48
-	rotw 4
-#else
-#error Unrecognized XCHAL_NUM_AREGS
-#endif
-	l32i a12, a2, (___xtensa_user_windows_t_ar_OFFSET + 4 * 8)
-
-	/* WINDOWSTART = 1 << WINDOWBASE */
-	rsr a3, WINDOWBASE
-	ssl a3
-	movi a3, 1
-	sll a3, a3
-	wsr a3, WINDOWSTART
-
-	ret
 
 /*
  * xtensa_user_return
