@@ -518,6 +518,37 @@
 			status = "disabled";
 		};
 
+		fdcan1: can@4000a000 {
+			compatible = "st,stm32-fdcan";
+			reg = <0x4000a000 DT_SIZE_K(1)>, <0x4000ac00 0x350>;
+			reg-names = "m_can", "message_ram";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 8)>;
+			interrupts = <152 0>, <153 0>;
+			interrupt-names = "int0", "int1";
+			bosch,mram-cfg = <0x0 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
+		fdcan2: can@4000a400 {
+			reg = <0x4000a400 DT_SIZE_K(1)>, <0x4000ac00 0x6a0>;
+			reg-names = "m_can", "message_ram";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 8)>;
+			interrupts = <154 0>, <155 0>;
+			interrupt-names = "int0", "int1";
+			bosch,mram-cfg = <0x350 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
+		fdcan3: can@4000a800 {
+			reg = <0x4000a800 DT_SIZE_K(1)>, <0x4000ac00 0x9f0>;
+			reg-names = "m_can", "message_ram";
+			clocks = <&rcc STM32_CLOCK(APB1_2, 8)>;
+			interrupts = <150 0>, <151 0>;
+			interrupt-names = "int0", "int1";
+			bosch,mram-cfg = <0x6a0 28 8 3 3 0 3 3>;
+			status = "disabled";
+		};
+
 		/* AHB1 peripherals */
 		gpdma1: dma@40021000 {
 			compatible = "st,stm32u5-dma";
