@@ -6141,6 +6141,7 @@ STM32 Platforms (Drivers & Bindings):
     - drivers/*/*stm32*
     - dts/arm/st/
     - dts/bindings/*/*stm32*
+    - dts/vendor/murata/
     - soc/st/stm32/
   files-exclude:
     - drivers/bluetooth/hci/*stm32*.c

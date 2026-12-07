@@ -1,0 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Murata Type ABZ (CMWX1ZZABZ) LPWAN module: an STM32L072CZ, a Semtech SX1276
+ * transceiver clocked by a 32 MHz TCXO, a 32.768 kHz crystal and an RF switch.
+ * This file describes what is wired inside the module; carrier boards set up
+ * the clock tree and enable the peripherals they use.
+ */
+
+#include <st/l0/stm32l072Xz.dtsi>
+#include <st/l0/stm32l072c(b-z)tx-pinctrl.dtsi>
+
+&clk_lse {
+	status = "okay";
+};
+
+&spi1 {
+	pinctrl-0 = <&spi1_sck_pb3 &spi1_miso_pa6 &spi1_mosi_pa7>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioa 15 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	lora: lora@0 {
+		compatible = "semtech,sx1276";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(8)>;
+		reset-gpios = <&gpioc 0 GPIO_ACTIVE_LOW>;
+		dio-gpios = <&gpiob 4 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>,
+			    <&gpiob 1 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>,
+			    <&gpiob 0 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>,
+			    <&gpioc 13 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>,
+			    <&gpioa 5 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>,
+			    <&gpioa 4 (GPIO_PULL_DOWN | GPIO_ACTIVE_HIGH)>;
+		rfi-enable-gpios = <&gpioa 1 GPIO_ACTIVE_HIGH>;
+		rfo-enable-gpios = <&gpioc 2 GPIO_ACTIVE_HIGH>;
+		pa-boost-enable-gpios = <&gpioc 1 GPIO_ACTIVE_HIGH>;
+		/*
+		 * The TCXO supply pad is wired to a GPIO by the carrier board:
+		 * PA12 is the usual choice, boards using another pin override it.
+		 */
+		tcxo-power-gpios = <&gpioa 12 GPIO_ACTIVE_HIGH>;
+		tcxo-power-startup-delay-ms = <5>;
+	};
+};
