@@ -95,8 +95,12 @@ struct display_stm32_ltdc_config {
 	uint32_t height;
 	bool has_timings;
 	struct display_timing timing;
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(disp_on_gpios)
 	struct gpio_dt_spec disp_on_gpio;
+#endif
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	struct gpio_dt_spec bl_ctrl_gpio;
+#endif
 	const struct stm32_pclken *pclken;
 	size_t pclk_len;
 	const struct reset_dt_spec reset;
@@ -497,11 +501,18 @@ static int stm32_ltdc_display_blanking_off(const struct device *dev)
 	const struct device *display_dev = config->display_controller;
 	int err;
 
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	if (!display_dev && !config->bl_ctrl_gpio.port) {
 		return -ENOSYS;
 	}
+#else
+	if (!display_dev) {
+		return -ENOSYS;
+	}
+#endif
 
 	/* Turn on backlight (if its GPIO is defined in device tree) */
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	if (config->bl_ctrl_gpio.port) {
 		err = gpio_pin_set_dt(&config->bl_ctrl_gpio, 1);
 		if (err < 0) {
@@ -514,6 +525,7 @@ static int stm32_ltdc_display_blanking_off(const struct device *dev)
 		data->blanked = false;
 		return 0;
 	}
+#endif
 
 	if (!device_is_ready(display_dev)) {
 		LOG_ERR("Display device %s not ready", display_dev->name);
@@ -535,11 +547,18 @@ static int stm32_ltdc_display_blanking_on(const struct device *dev)
 	const struct device *display_dev = config->display_controller;
 	int err;
 
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	if (!display_dev && !config->bl_ctrl_gpio.port) {
 		return -ENOSYS;
 	}
+#else
+	if (!display_dev) {
+		return -ENOSYS;
+	}
+#endif
 
 	/* Turn off backlight (if its GPIO is defined in device tree) */
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	if (config->bl_ctrl_gpio.port) {
 		err = gpio_pin_set_dt(&config->bl_ctrl_gpio, 0);
 		if (err < 0) {
@@ -552,6 +571,7 @@ static int stm32_ltdc_display_blanking_on(const struct device *dev)
 		data->blanked = true;
 		return 0;
 	}
+#endif
 
 	if (!device_is_ready(display_dev)) {
 		LOG_ERR("Display device %s not ready", display_dev->name);
@@ -676,25 +696,32 @@ static void stm32_ltdc_update_timing(struct display_stm32_ltdc_data *data,
 
 static int stm32_ltdc_panel_enable(const struct device *dev, bool on)
 {
-	int err;
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(disp_on_gpios) || \
+	DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	const struct display_stm32_ltdc_config *config = dev->config;
-	struct display_stm32_ltdc_data *data = dev->data;
+	int err;
+#endif
 
 	/* Turn on/off disp_en (if its GPIO is defined in device tree) */
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(disp_on_gpios)
 	if (config->disp_on_gpio.port) {
 		err = gpio_pin_set_dt(&config->disp_on_gpio, on);
 		if (err < 0) {
 			return err;
 		}
 	}
+#endif
 
 	/* Turn on/off backlight (if its GPIO is defined in device tree) */
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	if (config->bl_ctrl_gpio.port) {
+		struct display_stm32_ltdc_data *data = dev->data;
 		err = gpio_pin_set_dt(&config->bl_ctrl_gpio, on && !data->blanked);
 		if (err < 0) {
 			return err;
 		}
 	}
+#endif
 
 	return 0;
 }
@@ -742,6 +769,7 @@ static int stm32_ltdc_init(const struct device *dev)
 	struct display_stm32_ltdc_data *data = dev->data;
 
 	/* Configure and set display on/off GPIO */
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(disp_on_gpios)
 	if (config->disp_on_gpio.port) {
 		err = gpio_pin_configure_dt(&config->disp_on_gpio, GPIO_OUTPUT_INACTIVE);
 		if (err < 0) {
@@ -749,8 +777,10 @@ static int stm32_ltdc_init(const struct device *dev)
 			return err;
 		}
 	}
+#endif
 
 	/* Configure and set display backlight control GPIO */
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
 	if (config->bl_ctrl_gpio.port) {
 		err = gpio_pin_configure_dt(&config->bl_ctrl_gpio, GPIO_OUTPUT_INACTIVE);
 		if (err < 0) {
@@ -758,6 +788,7 @@ static int stm32_ltdc_init(const struct device *dev)
 			return err;
 		}
 	}
+#endif
 
 	/* Configure DT provided pins */
 	if (!IS_ENABLED(CONFIG_MIPI_DSI)) {
@@ -1001,6 +1032,20 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 #error "Only RGB_888 is supported as a LTDC output (aka panel or mipi-dsi input format)"
 #endif
 
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(disp_on_gpios)
+#define STM32_LTDC_GET_DISP_ON_GPIO(n)								\
+		.disp_on_gpio = GPIO_DT_SPEC_INST_GET_OR(n, disp_on_gpios, {0}),
+#else
+#define STM32_LTDC_GET_DISP_ON_GPIO(n)
+#endif
+
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(bl_ctrl_gpios)
+#define STM32_LTDC_GET_BL_CTRL_GPIO(n)								\
+		.bl_ctrl_gpio = GPIO_DT_SPEC_INST_GET_OR(n, bl_ctrl_gpios, {0}),
+#else
+#define STM32_LTDC_GET_BL_CTRL_GPIO(n)
+#endif
+
 #define STM32_LTDC_DEVICE(inst)									\
 	STM32_LTDC_FRAME_BUFFER_DEFINE(inst);                       \
 	STM32_LTDC_DEVICE_PINCTRL_INIT(inst);							\
@@ -1087,10 +1132,8 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 					pixelclk_active),					\
 			))									\
 		},										\
-		.disp_on_gpio = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, disp_on_gpios),		\
-				(GPIO_DT_SPEC_INST_GET(inst, disp_on_gpios)), ({ 0 })),		\
-		.bl_ctrl_gpio = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, bl_ctrl_gpios),		\
-				(GPIO_DT_SPEC_INST_GET(inst, bl_ctrl_gpios)), ({ 0 })),		\
+		STM32_LTDC_GET_DISP_ON_GPIO(inst)						\
+		STM32_LTDC_GET_BL_CTRL_GPIO(inst)						\
 		.reset = RESET_DT_SPEC_INST_GET(0),						\
 		.pclken = pclken_##inst,					\
 		.pclk_len = DT_INST_NUM_CLOCKS(inst),				\
