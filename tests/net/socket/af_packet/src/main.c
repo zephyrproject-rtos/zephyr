@@ -1133,6 +1133,94 @@ ZTEST(socket_packet, test_raw_sock_recv_proto_wildcard)
 	test_recv_common(NET_SOCK_RAW, ETH_P_ALL, true);
 }
 
+#if defined(CONFIG_NET_STATISTICS_RAW) && defined(CONFIG_NET_STATISTICS_PER_INTERFACE)
+static atomic_t released_pkts;
+static struct net_pkt *released_pkt;
+static struct net_pkt *reused_pkt;
+
+static void releasing_recv_cb(struct net_context *ctx, struct net_pkt *pkt,
+			      union net_ip_header *ip_hdr,
+			      union net_proto_header *proto_hdr, int status,
+			      void *user_data)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(ip_hdr);
+	ARG_UNUSED(proto_hdr);
+	ARG_UNUSED(status);
+	ARG_UNUSED(user_data);
+
+	if (pkt == NULL) {
+		return;
+	}
+
+	net_pkt_unref(pkt);
+
+	if (atomic_inc(&released_pkts) == 0) {
+		/* Take the released packet slot, as the next allocation would */
+		released_pkt = pkt;
+		reused_pkt = net_pkt_rx_alloc(K_NO_WAIT);
+	}
+}
+
+/* A packet socket reader can take a packet from the receive queue and
+ * release it before delivery to the socket has returned, and the packet
+ * slot can then be allocated again. The receive statistics must still
+ * count the length of the delivered packet. The receive callback here
+ * releases the packet and allocates a new one itself, which leaves
+ * delivery in the same state without depending on thread scheduling.
+ */
+ZTEST(socket_packet, test_raw_sock_recv_stats_released_pkt)
+{
+	struct net_stats_raw *stats = &ud.first->stats.raw;
+	struct net_sockaddr_ll ll_dst;
+	struct net_context *ctx;
+	net_stats_t recv_before;
+	uint64_t bytes_before;
+	bool slot_reused;
+	uint16_t pkt_len;
+	int ret;
+
+	setup_packet_socket(&packet_sock_1, NET_SOCK_RAW, 0);
+	prepare_test_packet(NET_SOCK_RAW, TEST_ETH_P_EXPERIMENTAL, lladdr2, lladdr1,
+			    &pkt_len);
+	prepare_test_dst_lladdr(&ll_dst, TEST_ETH_P_EXPERIMENTAL, lladdr1, ud.second);
+	prepare_packet_socket(&packet_sock_2, ud.first, NET_SOCK_RAW, net_htons(ETH_P_ALL));
+
+	ctx = zvfs_get_fd_obj(packet_sock_2, NULL, 0);
+	zassert_not_null(ctx, "No context for socket %d", packet_sock_2);
+
+	ret = net_context_recv(ctx, releasing_recv_cb, K_NO_WAIT, NULL);
+	zassert_ok(ret, "Cannot set the receive callback (%d)", ret);
+
+	atomic_set(&released_pkts, 0);
+	released_pkt = NULL;
+	reused_pkt = NULL;
+	recv_before = stats->recv;
+	bytes_before = stats->bytes.received;
+
+	ret = zsock_sendto(packet_sock_1, tx_buf, pkt_len, 0,
+			   (struct net_sockaddr *)&ll_dst,
+			   sizeof(struct net_sockaddr_ll));
+	zassert_equal(ret, pkt_len, "Failed to send (%d)", errno);
+
+	zassert_true(WAIT_FOR(stats->recv != recv_before, USEC_PER_SEC, k_msleep(1)),
+		     "Packet not counted as received");
+	slot_reused = (reused_pkt == released_pkt);
+	if (reused_pkt != NULL) {
+		net_pkt_unref(reused_pkt);
+		reused_pkt = NULL;
+	}
+
+	zassert_equal(atomic_get(&released_pkts), 1, "Packet not delivered to the socket");
+	zassert_true(slot_reused, "Released packet slot not reused");
+	zexpect_equal(stats->recv - recv_before, 1, "Unexpected receive count %u",
+		      stats->recv - recv_before);
+	zexpect_equal(stats->bytes.received - bytes_before, pkt_len,
+		      "Received bytes %llu, expected %u",
+		      (unsigned long long)(stats->bytes.received - bytes_before), pkt_len);
+}
+#endif /* CONFIG_NET_STATISTICS_RAW && CONFIG_NET_STATISTICS_PER_INTERFACE */
+
 static void validate_recvfrom_addr(struct net_sockaddr_ll *ll_rx, net_socklen_t addrlen,
 				   int iface, uint8_t *lladdr)
 {
