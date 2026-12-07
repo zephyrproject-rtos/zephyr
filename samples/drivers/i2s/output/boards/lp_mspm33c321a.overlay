@@ -1,0 +1,19 @@
+/*
+ * Copyright (c) 2026 Texas Instruments
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * I2S0 transmits as controller on PB10 (WCLK), PB11 (BCLK), PB12 (data).
+ * No wiring is needed; probe the pins to see the signals.
+ */
+
+/ {
+	aliases {
+		i2s-tx0 = &i2s0;
+	};
+};
+
+&i2s0 {
+	pinctrl-0 = <&i2s0_wclk_pb10 &i2s0_bclk_pb11 &i2s0_ad0_pb12>;
+	pinctrl-names = "default";
+	status = "okay";
+};
