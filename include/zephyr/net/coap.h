@@ -1426,8 +1426,7 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
  *
  * @retval 0 No unsupported critical options found
  * @retval -ENOTSUP Unsupported critical option found, option number stored in *opt
- * @retval -EINVAL Invalid input parameters
- * @retval -EINVAL Malformed option in the packet
+ * @retval -EINVAL Invalid input parameters, or a malformed option in the packet
  */
 int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint16_t *opt);
 
