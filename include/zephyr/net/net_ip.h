@@ -647,6 +647,12 @@ struct net_icmp_hdr {
 	uint16_t chksum;
 } __packed;
 
+struct net_igmp_hdr {
+	uint8_t type;
+	uint8_t max_rsp;
+	uint16_t chksum;
+} __packed;
+
 struct net_udp_hdr {
 	uint16_t src_port;
 	uint16_t dst_port;
@@ -729,6 +735,7 @@ union net_proto_header {
 	struct net_udp_hdr *udp;
 	struct net_tcp_hdr *tcp;
 	struct net_icmp_hdr *icmp;
+	struct net_igmp_hdr *igmp;
 };
 
 #define NET_UDPH_LEN	8			/* Size of UDP header */
