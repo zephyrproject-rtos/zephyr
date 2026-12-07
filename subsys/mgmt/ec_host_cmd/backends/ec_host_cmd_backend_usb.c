@@ -212,6 +212,7 @@ static struct net_buf *ec_host_cmd_buf_alloc_int(const uint8_t ep)
 static int ec_host_cmd_signal_event(struct usbd_class_data *const c_data)
 {
 	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
+	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
 	struct net_buf *buf;
 	int ret;
 
@@ -223,7 +224,7 @@ static int ec_host_cmd_signal_event(struct usbd_class_data *const c_data)
 		return -EACCES;
 	}
 
-	if (usbd_is_suspended(usbd_class_get_ctx(c_data))) {
+	if (usbd_is_suspended(uds_ctx)) {
 		return -EPERM;
 	}
 
@@ -235,7 +236,9 @@ static int ec_host_cmd_signal_event(struct usbd_class_data *const c_data)
 	net_buf_add_le32(buf, USB_EC_HOST_CMD_IRQ_TYPE_EVENT);
 	ret = usbd_ep_enqueue(c_data, buf);
 	if (ret) {
-		LOG_ERR("Failed to enqueue EP IN INT: %d", ret);
+		if ((ret != -EPERM) || !usbd_is_suspended(uds_ctx)) {
+			LOG_ERR("Failed to enqueue EP IN INT: %d", ret);
+		}
 		net_buf_unref(buf);
 		return ret;
 	}

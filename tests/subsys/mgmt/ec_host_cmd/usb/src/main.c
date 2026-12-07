@@ -7,9 +7,12 @@
 #include <string.h>
 #include <zephyr/drivers/usb/udc.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log_backend.h>
 #include <zephyr/mgmt/ec_host_cmd/backend.h>
 #include <zephyr/mgmt/ec_host_cmd/ec_host_cmd.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/cbprintf.h>
+#include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/usb/usbd.h>
 #include <zephyr/ztest.h>
@@ -35,6 +38,52 @@ enum handler_reconfig_action {
 	HANDLER_ACTION_DISABLE_AND_ENABLE,
 	HANDLER_ACTION_DISABLE_ONLY,
 };
+
+static int err_log_count;
+static char last_err_log_str[128];
+
+static int test_log_str_out(int c, void *ctx)
+{
+	size_t *pos = ctx;
+
+	if (*pos < sizeof(last_err_log_str) - 1) {
+		last_err_log_str[(*pos)++] = (char)c;
+		last_err_log_str[*pos] = '\0';
+	}
+	return c;
+}
+
+static void test_log_backend_process(const struct log_backend *const backend,
+				     union log_msg_generic *msg)
+{
+	size_t pkg_len = 0;
+	uint8_t *pkg;
+
+	ARG_UNUSED(backend);
+	if (log_msg_get_level(&msg->log) != LOG_LEVEL_ERR) {
+		return;
+	}
+	err_log_count++;
+	last_err_log_str[0] = '\0';
+	pkg = log_msg_get_package(&msg->log, &pkg_len);
+	if (pkg != NULL && pkg_len > 0) {
+		size_t pos = 0;
+
+		cbpprintf(test_log_str_out, &pos, pkg);
+	}
+}
+
+static void test_log_backend_panic(const struct log_backend *const backend)
+{
+	ARG_UNUSED(backend);
+}
+
+static const struct log_backend_api test_log_backend_api = {
+	.process = test_log_backend_process,
+	.panic = test_log_backend_panic,
+};
+
+LOG_BACKEND_DEFINE(test_log_backend, test_log_backend_api, true);
 
 static struct usbd_context mock_uds_ctx;
 static struct usbd_class_data *test_c_data;
@@ -96,7 +145,9 @@ int usbd_ep_enqueue(const struct usbd_class_data *const c_data, struct net_buf *
 		if (mock_suspend_on_int_enqueue) {
 			mock_suspend_on_int_enqueue = false;
 			uds_ctx->status.suspended = true;
-			return -EPERM;
+			if (mock_ep_int_enqueue_err == 0) {
+				return -EPERM;
+			}
 		}
 		if (mock_ep_int_enqueue_err != 0) {
 			int err = mock_ep_int_enqueue_err;
@@ -314,6 +365,8 @@ static void usb_test_before(void *fixture)
 	mock_ep_int_enqueue_count = 0;
 	zassert_equal(mock_ep_out_enqueue_count, 1);
 	zassert_not_null(mock_ep_out_buf);
+	err_log_count = 0;
+	last_err_log_str[0] = '\0';
 }
 
 ZTEST(ec_host_cmd_usb, test_usb_valid_request_succeeds)
@@ -769,6 +822,52 @@ ZTEST(ec_host_cmd_usb, test_usb_trigger_event_non_eperm_error_skips_wakeup)
 	test_c_data->api->resumed(test_c_data);
 	zassert_equal(mock_ep_int_enqueue_count, 1);
 	complete_usb_event_int_transfer();
+}
+
+static void verify_signal_event_enqueue_err_log(int err, bool concurrent_suspend,
+						bool expect_err_log)
+{
+	mock_suspend_on_int_enqueue = concurrent_suspend;
+	mock_ep_int_enqueue_err = err;
+
+	ec_host_cmd_backend_usb_trigger_event();
+
+	zassert_equal(mock_ep_int_enqueue_attempts, 1);
+	zassert_equal(mock_ep_int_enqueue_count, 0);
+	if (expect_err_log) {
+		char expected[64];
+
+		snprintk(expected, sizeof(expected), "Failed to enqueue EP IN INT: %d", err);
+		zassert_equal(err_log_count, 1);
+		zassert_str_equal(last_err_log_str, expected);
+	} else {
+		zassert_equal(err_log_count, 0);
+	}
+
+	mock_uds_ctx.status.suspended = false;
+	test_c_data->api->resumed(test_c_data);
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	complete_usb_event_int_transfer();
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_signal_event_concurrent_suspend_suppresses_error_log)
+{
+	verify_signal_event_enqueue_err_log(0, true, false);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_signal_event_non_suspend_eperm_logs_error)
+{
+	verify_signal_event_enqueue_err_log(-EPERM, false, true);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_signal_event_non_eperm_error_logs_error)
+{
+	verify_signal_event_enqueue_err_log(-EIO, false, true);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_signal_event_concurrent_suspend_non_eperm_logs_error)
+{
+	verify_signal_event_enqueue_err_log(-EIO, true, true);
 }
 
 ZTEST_SUITE(ec_host_cmd_usb, NULL, usb_test_setup, usb_test_before, NULL, NULL);
