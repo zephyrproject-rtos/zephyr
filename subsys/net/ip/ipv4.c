@@ -530,13 +530,9 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 	case NET_IPPROTO_IGMP:
 		proto_hdr.igmp = net_ipv4_igmp_input(pkt, &igmp_access);
 		if (proto_hdr.igmp) {
-			verdict = net_ipv4_igmp_process(pkt, hdr, proto_hdr.igmp);
+			verdict = NET_OK;
 		}
-
-		if (verdict == NET_DROP) {
-			goto drop;
-		}
-		return verdict;
+		break;
 #endif
 	case NET_IPPROTO_TCP:
 		proto_hdr.tcp = net_tcp_input(pkt, &tcp_access);
@@ -588,6 +584,8 @@ enum net_verdict net_ipv4_input(struct net_pkt *pkt)
 
 	if (hdr->proto == NET_IPPROTO_ICMP) {
 		verdict = net_icmpv4_process(pkt, hdr, proto_hdr.icmp);
+	} else if (IS_ENABLED(CONFIG_NET_IPV4_IGMP) && hdr->proto == NET_IPPROTO_IGMP) {
+		verdict = net_ipv4_igmp_process(pkt, hdr, proto_hdr.igmp);
 	} else {
 		verdict = net_conn_input(pkt, &ip, hdr->proto, &proto_hdr);
 	}
