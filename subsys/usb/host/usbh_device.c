@@ -306,11 +306,21 @@ static int parse_configuration_descriptor(struct usb_device *const udev)
 		}
 
 		if (dhp->bDescriptorType == USB_DESC_INTERFACE_ASSOC) {
+			if (dhp->bLength != sizeof(struct usb_association_descriptor)) {
+				LOG_ERR("Invalid association descriptor size %d", dhp->bLength);
+				return -EINVAL;
+			}
+
 			iad = (struct usb_association_descriptor *)dhp;
 			LOG_DBG("bFirstInterface %u", iad->bFirstInterface);
 		}
 
 		if (dhp->bDescriptorType == USB_DESC_INTERFACE) {
+			if (dhp->bLength != sizeof(struct usb_if_descriptor)) {
+				LOG_ERR("Invalid interface descriptor size %d", dhp->bLength);
+				return -EINVAL;
+			}
+
 			if_desc = (struct usb_if_descriptor *)dhp;
 			LOG_DBG("bInterfaceNumber %u bAlternateSetting %u",
 				if_desc->bInterfaceNumber, if_desc->bAlternateSetting);
@@ -332,6 +342,12 @@ static int parse_configuration_descriptor(struct usb_device *const udev)
 		}
 
 		if (dhp->bDescriptorType == USB_DESC_ENDPOINT) {
+			/* Allow larger endpoint descriptors to cover UAC 1.0 fiasco */
+			if (dhp->bLength < sizeof(struct usb_ep_descriptor)) {
+				LOG_ERR("Invalid endpoint descriptor size %d", dhp->bLength);
+				return -EINVAL;
+			}
+
 			ep_desc = (struct usb_ep_descriptor *)dhp;
 
 			ep_desc->wMaxPacketSize = sys_le16_to_cpu(ep_desc->wMaxPacketSize);
@@ -423,13 +439,27 @@ int usbh_device_set_configuration(struct usb_device *const udev, const uint8_t n
 	}
 
 	if (cfg_desc.bNumInterfaces == 0) {
-		LOG_ERR("Configuration %u has no interfaces", cfg_desc.bNumInterfaces);
+		LOG_ERR("Configuration %u has no interfaces", num);
 		err = -EINVAL;
 		goto error;
 	}
 
 	if (cfg_desc.bNumInterfaces >= UHC_INTERFACES_MAX) {
 		LOG_ERR("Unsupported number of interfaces");
+		err = -EINVAL;
+		goto error;
+	}
+
+	if (cfg_desc.bLength != sizeof(struct usb_cfg_descriptor)) {
+		LOG_ERR("Configuration %u has invalid configuration descriptor size %d",
+			num, cfg_desc.bLength);
+		err = -EINVAL;
+		goto error;
+	}
+
+	if (cfg_desc.wTotalLength < sizeof(struct usb_cfg_descriptor)) {
+		LOG_ERR("Configuration %u has invalid wTotalLength %u",
+			num, cfg_desc.wTotalLength);
 		err = -EINVAL;
 		goto error;
 	}
