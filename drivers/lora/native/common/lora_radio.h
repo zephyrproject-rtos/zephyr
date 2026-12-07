@@ -13,11 +13,13 @@
 #define LORA_RADIO_MAX_PAYLOAD_LEN 255
 
 /*
- * The radio is woken when an operation claims it and put to rest when the
- * operation ends. An operation the radio refuses to start, or a reception it
- * fails to resume, ends at once. A call that finds the radio claimed returns
- * -EBUSY, except during a configuration: that one holds the lock for as long
- * as it runs, so the call waits for it and is checked against what it set.
+ * An operation holds a device runtime PM reference on the radio from its
+ * claim to its end, so a radio under runtime PM is resumed for the operation
+ * and suspended after it. An operation the radio refuses to start, or a
+ * reception it fails to resume, ends at once. A call that finds the radio
+ * claimed returns -EBUSY, except during a configuration: that one holds the
+ * lock for as long as it runs, so the call waits for it and is checked
+ * against what it set.
  */
 
 /* What the radio is claimed for */
@@ -33,10 +35,10 @@ enum lora_radio_op {
 
 /*
  * What the operation handling needs from a radio. Everything is called with
- * the lock held. The radio is claimed and awake by then, except that wake()
- * is what wakes it for the claim, tx_check() and airtime() come without the
- * claim and must not talk to the radio, and a radio that does not sleep gets
- * irq_get() with nothing in flight too.
+ * the lock held. The radio is claimed and awake by then, except that
+ * tx_check() and airtime() come without the claim and must not talk to the
+ * radio, and a radio that is not suspended gets irq_get() with nothing in
+ * flight too.
  */
 struct lora_radio_ops {
 	/* Interrupt status bits, as irq_get() reports them */
@@ -46,8 +48,6 @@ struct lora_radio_ops {
 	uint32_t irq_cad_done;
 	uint32_t irq_cad_detected;
 
-	/* The radio sleeps between operations and takes no command then */
-	bool sleeps;
 	/*
 	 * An asynchronous reception, not a duty-cycled one, goes on by itself
 	 * after a packet, so rx_start() is only called again after a failed one
@@ -60,16 +60,14 @@ struct lora_radio_ops {
 	 */
 	bool rx_rearm_before_callback;
 
-	/* Get the radio ready to take commands */
-	int (*wake)(const struct device *dev);
 	/* Leave the radio at rest once an operation is over */
-	int (*sleep)(const struct device *dev);
+	void (*idle)(const struct device *dev);
 	/* Take the radio out of the operation it is busy with */
 	int (*stop)(const struct device *dev, enum lora_radio_op op);
 
 	/* Read and clear the pending interrupts */
 	int (*irq_get)(const struct device *dev, uint32_t *irq);
-	/* Let the next interrupt through */
+	/* Let the next interrupt through, at the claim and after each one handled */
 	void (*irq_rearm)(const struct device *dev);
 
 	/* Optional. Whether the radio can send len bytes as it is configured. */
