@@ -59,9 +59,26 @@ LOG_MODULE_REGISTER(net_core, CONFIG_NET_CORE_LOG_LEVEL);
 
 #include "net_stats.h"
 
+/* The Ethernet L2 sets the family of the frames of the IPv4 and IPv6 EtherTypes. Any other
+ * frame it passes on, such as an EAPOL or PTP frame for the packet sockets or one of an
+ * unrecognized EtherType, does not carry IP, whatever its payload looks like.
+ */
+static bool l2_passed_non_ip(const struct net_l2 *l2, uint8_t family)
+{
+#if defined(CONFIG_NET_L2_ETHERNET)
+	return l2 == &NET_L2_GET_NAME(ETHERNET) && family != AF_INET && family != AF_INET6;
+#else
+	ARG_UNUSED(l2);
+	ARG_UNUSED(family);
+
+	return false;
+#endif
+}
+
 static inline enum net_verdict process_data(struct net_pkt *pkt,
 					    bool is_loopback)
 {
+	const struct net_l2 *l2 = NULL;
 	int ret;
 	bool locally_routed = false;
 
@@ -89,6 +106,9 @@ static inline enum net_verdict process_data(struct net_pkt *pkt,
 	}
 
 	if (!is_loopback && !locally_routed) {
+		/* The L2 can move the packet to another interface, such as a VLAN one */
+		l2 = net_if_l2(net_pkt_iface(pkt));
+
 		ret = net_if_recv_data(net_pkt_iface(pkt), pkt);
 		if (ret != NET_CONTINUE) {
 			if (ret == NET_DROP) {
@@ -119,6 +139,12 @@ static inline enum net_verdict process_data(struct net_pkt *pkt,
 	}
 
 	uint8_t family = net_pkt_family(pkt);
+
+	if (l2_passed_non_ip(l2, family)) {
+		NET_DBG("Frame of EtherType 0x%04x is not IP, pkt %p dropped",
+			net_pkt_ll_proto_type(pkt), pkt);
+		return NET_DROP;
+	}
 
 	if (IS_ENABLED(CONFIG_NET_IP) && (family == AF_INET || family == AF_INET6 ||
 					  family == AF_UNSPEC || family == AF_PACKET)) {
