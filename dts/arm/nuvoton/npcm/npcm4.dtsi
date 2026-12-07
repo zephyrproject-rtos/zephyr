@@ -39,6 +39,14 @@
 			i3c-prescaler = <1>; /* I3C_CLK runs at 96MHz */
 		};
 
+		pwm0: pwm@40080000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40080000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_A>;
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
 		gpio0: gpio@40081000 {
 			wui-maps = <&wui_io00 &wui_io01 &wui_io02 &wui_io03
 				    &wui_io04 &wui_io05 &wui_io06 &wui_io07>;
@@ -52,6 +60,14 @@
 		gpio2: gpio@40085000 {
 			wui-maps = <&wui_io20 &wui_io21 &wui_io22 &wui_io23
 				    &wui_io24 &wui_io25 &wui_io26 &wui_io27>;
+		};
+
+		pwm3: pwm@40086000 {
+			compatible = "nuvoton,npcm-pwm";
+			reg = <0x40086000 0x1000>;
+			clocks = <&pcc NPCM_CLOCK_PWM_D>;
+			#pwm-cells = <3>;
+			status = "disabled";
 		};
 
 		gpio3: gpio@40087000 {
