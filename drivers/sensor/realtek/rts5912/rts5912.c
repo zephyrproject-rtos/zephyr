@@ -102,6 +102,7 @@ static void tach_rts5912_isr(const struct device *dev)
 	if (IS_ENABLED(CONFIG_TACH_RTS5912_DISCARD_SAMPLES) && data->discard) {
 		data->discard--;
 		tach->status = TACHO_STS_CNTRDY;
+		k_work_reschedule(&data->sample_timeout, K_MSEC(PIN_STUCK_TIMEOUT_MS));
 		return;
 	}
 
