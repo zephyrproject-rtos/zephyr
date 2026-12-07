@@ -32,7 +32,7 @@ config NET_PKT_FILTER_LOCAL_IN_HOOK
 	depends on NET_IP
 	help
 	  This additional hook provides infrastructure to construct custom
-	  rules for the UDP, TCP, ICMPv4 and ICMPv6 packets that are
+	  rules for the UDP, TCP, ICMPv4, ICMPv6 and IGMP packets that are
 	  delivered to this host.
 
 module = NET_PKT_FILTER
