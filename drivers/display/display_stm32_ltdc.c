@@ -104,7 +104,9 @@ struct display_stm32_ltdc_config {
 	const struct stm32_pclken *pclken;
 	size_t pclk_len;
 	const struct reset_dt_spec reset;
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(pinctrl_0)
 	const struct pinctrl_dev_config *pctrl;
+#endif
 	void (*irq_config_func)(const struct device *dev);
 	const struct device *display_controller;
 };
@@ -791,13 +793,15 @@ static int stm32_ltdc_init(const struct device *dev)
 #endif
 
 	/* Configure DT provided pins */
-	if (!IS_ENABLED(CONFIG_MIPI_DSI)) {
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(pinctrl_0)
+	if (config->pctrl) {
 		err = pinctrl_apply_state(config->pctrl, PINCTRL_STATE_DEFAULT);
 		if (err < 0) {
 			LOG_ERR("LTDC pinctrl setup failed");
 			return err;
 		}
 	}
+#endif
 
 	/* Turn on LTDC peripheral clock */
 	err = clock_control_on(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
@@ -1005,12 +1009,12 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 #define FRAME_BUFFER_SECTION
 #endif /* DT_INST_NODE_HAS_PROP(0, ext_sdram) */
 
-#ifdef CONFIG_MIPI_DSI
-#define STM32_LTDC_DEVICE_PINCTRL_INIT(n)
-#define STM32_LTDC_DEVICE_PINCTRL_GET(n) (NULL)
-#else
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(pinctrl_0)
 #define STM32_LTDC_DEVICE_PINCTRL_INIT(n) PINCTRL_DT_INST_DEFINE(n)
-#define STM32_LTDC_DEVICE_PINCTRL_GET(n) PINCTRL_DT_INST_DEV_CONFIG_GET(n)
+#define STM32_LTDC_DEVICE_PINCTRL_GET(n) .pctrl = PINCTRL_DT_INST_DEV_CONFIG_GET(n),
+#else
+#define STM32_LTDC_DEVICE_PINCTRL_INIT(n)
+#define STM32_LTDC_DEVICE_PINCTRL_GET(n)
 #endif
 
 #define STM32_LTDC_FRAME_BUFFER_LEN(inst)							\
@@ -1137,7 +1141,7 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 		.reset = RESET_DT_SPEC_INST_GET(0),						\
 		.pclken = pclken_##inst,					\
 		.pclk_len = DT_INST_NUM_CLOCKS(inst),				\
-		.pctrl = STM32_LTDC_DEVICE_PINCTRL_GET(inst),					\
+		STM32_LTDC_DEVICE_PINCTRL_GET(inst)						\
 		.irq_config_func = stm32_ltdc_irq_config_func_##inst,				\
 		.display_controller = DEVICE_DT_GET_OR_NULL(					\
 			DT_INST_PHANDLE(inst, display_controller)),				\
