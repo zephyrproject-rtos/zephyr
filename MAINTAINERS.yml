@@ -6615,6 +6615,18 @@ TI AM13 Platforms:
   labels:
     - "platform: TI AM13"
 
+TI AM26 Platforms:
+  status: maintained
+  maintainers:
+    - glneo
+    - soumya-TI
+  files:
+    - boards/ti/*am26*/
+    - dts/arm/ti/am26*/
+    - soc/ti/am26*/
+  labels:
+    - "platform: TI AM26"
+
 TI K3 Platforms:
   status: maintained
   maintainers:
@@ -6627,7 +6639,7 @@ TI K3 Platforms:
     - soumya-TI
     - Sunil-Hegde
   files:
-    - boards/ti/*am2*/
+    - boards/ti/*am24*/
     - boards/ti/*am6*/
     - drivers/*/*davinci*
     - drivers/*/*omap*
