@@ -159,6 +159,12 @@ struct coap_client_request {
 		options[MAX_EXTRA_OPTIONS];       /**< Extra options to be added to request */
 	uint8_t num_options;                      /**< Number of extra options */
 	void *user_data;                          /**< User provided context */
+	/**
+	 * Requested Block2 size in bytes: a power of two from 16 to 1024.
+	 * Zero uses the supplied Block2 option or the configured default.
+	 * A nonzero field must agree with any application-supplied Block2 option.
+	 */
+	uint16_t block2_size;
 #if defined(CONFIG_COAP_CLIENT_MULTICAST) || defined(__DOXYGEN__)
 	/**
 	 * Multicast response timeout in milliseconds. When > 0, indicates a multicast
@@ -198,6 +204,8 @@ struct coap_client_internal_request {
 	atomic_t in_callback;
 	int unreported_error;
 	struct coap_block_context recv_blk_ctx;
+	/* Block size asked for by the first request of the exchange, < 0 if it had no Block2 */
+	int8_t block2_req_szx;
 	uint8_t recv_etag[COAP_ETAG_MAX_LEN];
 	uint8_t recv_etag_len;
 	struct coap_block_context send_blk_ctx;

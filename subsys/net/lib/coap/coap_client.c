@@ -321,6 +321,17 @@ static enum coap_block_size coap_client_default_block_size(void)
 	return COAP_BLOCK_256;
 }
 
+/* Block size the first request of the exchange asked for, the default if it asked for none */
+static enum coap_block_size
+coap_client_block2_size(struct coap_client_internal_request *internal_req)
+{
+	if (internal_req->block2_req_szx >= 0) {
+		return internal_req->block2_req_szx;
+	}
+
+	return coap_client_default_block_size();
+}
+
 static int coap_client_init_request(struct coap_client *client, struct coap_client_request *req,
 				    struct coap_client_internal_request *internal_req)
 {
@@ -398,6 +409,16 @@ static int coap_client_init_request(struct coap_client *client, struct coap_clie
 
 		if (ret < 0) {
 			LOG_ERR("Failed to append %d option", req->options[i].code);
+			goto out;
+		}
+	}
+
+	if (!block2) {
+		ret = coap_client_prepare_block2(&internal_req->request,
+						 &internal_req->recv_blk_ctx, req->block2_size,
+						 coap_client_default_block_size(), false,
+						 &internal_req->block2_req_szx);
+		if (ret < 0) {
 			goto out;
 		}
 	}
@@ -1739,15 +1760,20 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 	/* Check if block2 exists */
 	block_option = coap_get_option_int(response, COAP_OPTION_BLOCK2);
 	if (block_option > 0 || response_truncated) {
+		bool first_block = !internal_req->recv_blockwise;
+		size_t block_start;
+
 		blockwise_transfer = true;
 		internal_req->recv_blockwise = true;
 		last_block = response_truncated ? false : !GET_MORE(block_option);
 		block_num = (block_option > 0) ? GET_BLOCK_NUM(block_option) : 0;
 
 		if (block_num == 0) {
-			coap_block_transfer_init(&internal_req->recv_blk_ctx,
-						 coap_client_default_block_size(),
-						 0);
+			/* The first block uses the context set up for the request */
+			if (!first_block) {
+				coap_block_transfer_init(&internal_req->recv_blk_ctx,
+							 coap_client_block2_size(internal_req), 0);
+			}
 			internal_req->offset = 0;
 		}
 
@@ -1768,13 +1794,36 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 			goto fail;
 		}
 
+		if (first_block && block_option > 0 && internal_req->block2_req_szx >= 0 &&
+		    GET_BLOCK_SIZE(block_option) > internal_req->block2_req_szx) {
+			LOG_ERR("Block size larger than requested");
+			ret = -EBADMSG;
+			goto fail;
+		}
+
+		/* A truncated response did not fit the receive buffer, so continue with blocks
+		 * of the default size, which the buffer is sized for.
+		 */
+		if (response_truncated &&
+		    internal_req->recv_blk_ctx.block_size > coap_client_default_block_size()) {
+			internal_req->recv_blk_ctx.block_size = coap_client_default_block_size();
+		}
+
 		ret = coap_update_from_block(response, &internal_req->recv_blk_ctx);
 		if (ret < 0 && internal_req->send_blk_ctx.total_size == 0) {
 			LOG_ERR("Error updating block context");
 			goto fail;
 		}
 		ret = 0;
+		block_start = internal_req->recv_blk_ctx.current;
 		coap_next_block(response, &internal_req->recv_blk_ctx);
+		if (response_truncated && block_option >= 0) {
+			/* Only up to one block of the default size is delivered to the
+			 * application, so the retry continues right after it.
+			 */
+			internal_req->recv_blk_ctx.current =
+				block_start + MIN(payload_len, CONFIG_COAP_CLIENT_BLOCK_SIZE);
+		}
 
 		/* RFC 7959, section 2.3: with the M bit set, the payload size
 		 * must match the block size exactly, otherwise the transfer

@@ -1473,6 +1473,132 @@ ZTEST(coap_client, test_truncated_response_retries_blockwise)
 }
 
 
+ZTEST(coap_client, test_block2_size_request)
+{
+	static const uint8_t etag[] = {0x01, 0x02};
+	struct coap_client_request req = block2_request;
+
+	req.block2_size = 128;
+	block2_serve_cnt = 0;
+	block2_bytes_received = 0;
+	block2_got_last_block = false;
+	sent_block2_cnt = 0;
+	for (int i = 0; i < BLOCK2_NUM_BLOCKS; i++) {
+		block2_etags[i] = etag;
+		block2_etag_lens[i] = sizeof(etag);
+	}
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_block2;
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_block2;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_true(block2_got_last_block);
+	zassert_equal(sent_block2_cnt, 3);
+	zassert_equal(sent_block2_opts[0], COAP_BLOCK_128);
+	zassert_equal(sent_block2_opts[1], (1 << 4) | COAP_BLOCK_64);
+	zassert_equal(sent_block2_opts[2], (2 << 4) | COAP_BLOCK_64);
+}
+
+/* A Block2 response of the requested size, truncated by the receive buffer, then the block that
+ * a server returns for the retry.
+ */
+static int block2_truncated_step;
+
+static ssize_t z_impl_zsock_recvfrom_custom_fake_block2_truncated_large(
+	int sock, void *buf, size_t max_len, int flags, struct net_sockaddr *src_addr,
+	net_socklen_t *addrlen)
+{
+	struct coap_packet response;
+	uint8_t token[COAP_TOKEN_MAX_LEN] = {0};
+	uint8_t payload[512];
+	uint16_t message_id = get_next_pending_message_id();
+	bool first = (block2_truncated_step == 0);
+	size_t payload_len = first ? 0 : BLOCK2_LAST_BLOCK_LEN;
+
+	memset(payload, 'A' + block2_truncated_step, sizeof(payload));
+
+	zassert_ok(coap_packet_init(&response, buf, max_len, COAP_VERSION_1, COAP_TYPE_ACK,
+				    COAP_TOKEN_MAX_LEN, token, COAP_RESPONSE_CODE_CONTENT,
+				    message_id));
+	zassert_ok(coap_append_option_int(&response, COAP_OPTION_BLOCK2,
+					  first ? (BIT(3) | COAP_BLOCK_1024)
+						: ((1 << 4) | COAP_BLOCK_256)));
+	zassert_ok(coap_packet_append_payload_marker(&response));
+	if (first) {
+		/* Fill the buffer */
+		payload_len = max_len - response.offset;
+	}
+	zassert_true(coap_packet_append_payload(&response, payload, payload_len) >= 0);
+
+	restore_token(buf);
+	fill_recv_src_addr(src_addr, addrlen);
+	clear_socket_events(sock, ZSOCK_POLLIN);
+
+	block2_truncated_step++;
+
+	return first ? max_len + 1 : response.offset;
+}
+
+ZTEST(coap_client, test_block2_size_truncated_response)
+{
+	struct coap_client_request req = block2_request;
+
+	req.block2_size = 1024;
+	block2_truncated_step = 0;
+	block2_got_last_block = false;
+	sent_block2_cnt = 0;
+	z_impl_zsock_sendto_fake.custom_fake = z_impl_zsock_sendto_custom_fake_record_block2;
+	z_impl_zsock_recvfrom_fake.custom_fake =
+		z_impl_zsock_recvfrom_custom_fake_block2_truncated_large;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_true(block2_got_last_block);
+	zassert_equal(sent_block2_cnt, 2);
+	zassert_equal(sent_block2_opts[0], COAP_BLOCK_1024);
+	/* The retry continues after the data that was delivered, in blocks of the default size */
+	zassert_equal(sent_block2_opts[1], (1 << 4) | COAP_BLOCK_256);
+}
+
+ZTEST(coap_client, test_block2_size_rejects_larger_block)
+{
+	static const uint8_t etag[] = {0x01, 0x02};
+	struct coap_client_request req = block2_request;
+
+	req.block2_size = 32;
+	block2_serve_cnt = 0;
+	for (int i = 0; i < BLOCK2_NUM_BLOCKS; i++) {
+		block2_etags[i] = etag;
+		block2_etag_lens[i] = sizeof(etag);
+	}
+	z_impl_zsock_recvfrom_fake.custom_fake = z_impl_zsock_recvfrom_custom_fake_block2;
+
+	zassert_ok(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL));
+	zassert_ok(k_sem_take(&sem1, K_MSEC(MORE_THAN_EXCHANGE_LIFETIME_MS)));
+	zassert_equal(last_response_code, -EBADMSG);
+	zassert_equal(block2_serve_cnt, 1);
+}
+
+ZTEST(coap_client, test_block2_size_validation)
+{
+	struct coap_client_request req = block2_request;
+
+	req.block2_size = 8;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+	req.block2_size = 2048;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+	req.block2_size = 63;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+	req.block2_size = 64;
+	req.options[0] = (struct coap_client_option){
+		.code = COAP_OPTION_BLOCK2,
+		.len = 1,
+		.value = {COAP_BLOCK_128},
+	};
+	req.num_options = 1;
+	zassert_equal(coap_client_req(&client, 0, net_sad(&dst_address), &req, NULL), -EINVAL);
+}
+
 #if CONFIG_COAP_CLIENT_MESSAGE_SIZE >= 512
 static int large_block_serve_cnt;
 

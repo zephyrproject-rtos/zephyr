@@ -80,6 +80,21 @@ transfer is also aborted when the ETag option appears or disappears between bloc
 mix of tagged and untagged blocks cannot be verified. The application should discard the partial
 data it received and may retry the request.
 
+Selecting the Block2 size
+=========================
+
+For either UDP or TCP requests, set ``block2_size`` to the block size in bytes to request in the
+Block2 option of the first request. The size must be a power of two from 16 to 1024. A zero
+size uses an application-supplied Block2 option, if present, or the client default; with
+no Block2 option, the request carries none. A nonzero size must agree with the size of an
+application-supplied Block2 option. Invalid settings cause the request to fail with
+``-EINVAL``. In TCP, a Block2 option can also request BERT when supported by the peer.
+
+The server may answer with a smaller block size, which the client uses for subsequent requests.
+A response to the first request that uses a larger block size than requested fails the request
+with ``-EBADMSG``. If a response of the requested size does not fit the receive buffer and is
+truncated, the client continues with blocks of the default size.
+
 The following is an example of a very simple response handling function:
 
 .. code-block:: c
