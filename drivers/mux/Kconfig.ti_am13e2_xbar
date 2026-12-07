@@ -20,3 +20,15 @@ config MUX_TI_AM13E2_XBAR_OUT
 		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_AM13E2_XBAR_OUT),$(TI_AM13E2_XBAR_PWREN_PROP))
 	help
 	  Enable the TI AM13E2 Output XBAR (crossbar) multiplexer driver.
+	  Shares the GSEL engine in mux_ti_am13e2_xbar_out.c with PWM XBAR.
+
+config MUX_TI_AM13E2_XBAR_PWM
+	bool "TI AM13E2 PWM XBAR driver"
+	default y
+	depends on DT_HAS_TI_AM13E2_XBAR_PWM_ENABLED
+	select SYSCON if \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_AM13E2_XBAR_PWM),$(TI_AM13E2_XBAR_PWREN_PROP))
+	help
+	  Enable the TI AM13E2 PWM XBAR (crossbar) multiplexer driver.
+	  Routes sources onto MCPWM Trip Zone inputs TZ1-TZ8.
+	  Shares the GSEL engine in mux_ti_am13e2_xbar_out.c with Output XBAR.

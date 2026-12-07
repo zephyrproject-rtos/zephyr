@@ -12,6 +12,11 @@
 	status = "okay";
 };
 
+/* Present for drivers.mux.am13e2_xbar_pwm filter; consumer stays on xbar1 here. */
+&xbar_pwm {
+	status = "okay";
+};
+
 / {
 	mux_consumer: mux-consumer {
 		compatible = "vnd,mux-consumer-test";

@@ -25,4 +25,13 @@ config TEST_MUX_HAS_DISCONNECT
 	  Set when the board fixture wires an enable line so the controller
 	  implements mux_control_disconnect(). When enabled, the test observes
 	  the enable line via gpio_emul_output_get_dt(); when disabled, the test
-	  asserts mux_control_disconnect() returns -ENOSYS.
+	  asserts mux_control_disconnect() returns -ENOSYS unless
+	  TEST_MUX_DISCONNECT_CLEARS is set.
+
+config TEST_MUX_DISCONNECT_CLEARS
+	bool "disconnect() clears the selected mux state to 0"
+	help
+	  Set for controllers whose disconnect() clears source-select bits
+	  (e.g. AM13E2 Output/PWM XBAR). After disconnect, mux_state_get()
+	  must read back 0. Mutually exclusive with TEST_MUX_HAS_DISCONNECT
+	  gpio-emul enable-line semantics.
