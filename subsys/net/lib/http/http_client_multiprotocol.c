@@ -267,6 +267,15 @@ static int http_client_disconnect_locked(struct http_client *client, int reason,
 	int stream_result = (reason < 0) ? reason : -ECONNABORTED;
 	int ret;
 
+	if (client->session.state == HTTP_CLIENT_SESSION_UPGRADED) {
+		/* Not HTTP any more, so there is nothing to tell the peer and
+		 * no request in flight; the transport is still to be closed.
+		 */
+		client->session.close_pending = true;
+		client->session.state = HTTP_CLIENT_SESSION_CLOSED;
+		return 0;
+	}
+
 	if (client->session.state != HTTP_CLIENT_SESSION_OPEN) {
 		NET_DBG("Client HTTP session already closed");
 		return 0;
@@ -614,6 +623,27 @@ void http_client_session_terminate(struct http_client *client, int reason, bool 
 	(void)http_client_disconnect_locked(client, reason, notify_peer);
 }
 
+void http_client_session_upgraded(struct http_client *client, const uint8_t *rest)
+{
+	struct http_client_session *session = &client->session;
+	size_t len = session->rx_buf + session->rx_data_len - rest;
+
+	NET_ASSERT(rest >= session->rx_buf && len <= session->rx_data_len);
+
+	/* What the new protocol sent so far waits at the buffer start. */
+	memmove(session->rx_buf, rest, len);
+	session->rx_data_len = len;
+
+	(void)k_work_cancel_delayable(&client->timeout_work);
+
+	/* Whatever else arrives is the application's to read. */
+	if (client->transport_ops->stop != NULL) {
+		client->transport_ops->stop(client);
+	}
+
+	session->state = HTTP_CLIENT_SESSION_UPGRADED;
+}
+
 static int client_process_rx_data(struct http_client *client,
 				  const struct http_client_ops *http_ops, bool end_stream)
 {
@@ -643,6 +673,11 @@ static int client_process_rx_data(struct http_client *client,
 		} else if (ret < 0) {
 			NET_ERR("Failed to process received data, err %d", ret);
 			return ret;
+		}
+
+		if (session->state == HTTP_CLIENT_SESSION_UPGRADED) {
+			/* The rest of the buffer is kept for the application. */
+			return 0;
 		}
 
 		if (session->state != HTTP_CLIENT_SESSION_OPEN) {
@@ -1042,6 +1077,12 @@ int http_client_send_request(struct http_client *client,
 		goto error;
 	}
 
+	if (request->upgrade != NULL && client->version != HTTP_CLIENT_VERSION_1_1) {
+		NET_ERR("%s does not switch protocols", http_version_txt(client->version));
+		ret = -ENOTSUP;
+		goto error;
+	}
+
 	/* A synchronous session serves one request at a time: the thread that
 	 * sent it receives the response, and the callbacks run on it.
 	 */
@@ -1230,9 +1271,39 @@ error:
 	return ret;
 }
 
-int http_client_disconnect(struct http_client *client)
+/* Wait for whatever may still touch the client of an ended session, so that
+ * it can be reused or freed afterwards. Must be called with the client lock
+ * released.
+ */
+static void client_drain(struct http_client *client)
 {
 	struct k_work_sync sync;
+
+	/* A deadline handler already running waits for the client lock; let
+	 * it finish. The same for a thread still sending a request, which
+	 * closes the transport left to it before giving the TX lock up.
+	 */
+	(void)k_work_cancel_delayable_sync(&client->timeout_work, &sync);
+
+	k_mutex_lock(&client->tx_lock, K_FOREVER);
+	k_mutex_unlock(&client->tx_lock);
+
+	/* The other threads still inside http_client_send_request() may touch
+	 * the client until they leave; wait for them. The caller itself may be
+	 * one of them, in a callback of a synchronous session, and returns on
+	 * its own.
+	 */
+	k_mutex_lock(&client->lock, K_FOREVER);
+
+	while (client->callers > (http_session_caller_is_current(&client->session) ? 1U : 0U)) {
+		(void)k_condvar_wait(&client->tx_cond, &client->lock, K_MSEC(HTTP_WAIT_SLICE_MS));
+	}
+
+	k_mutex_unlock(&client->lock);
+}
+
+int http_client_disconnect(struct http_client *client)
+{
 	int ret;
 
 	if (client == NULL) {
@@ -1254,28 +1325,51 @@ int http_client_disconnect(struct http_client *client)
 		ret = client_transport_close(client);
 	}
 
-	/* A deadline handler already running waits for the lock released
-	 * above; let it finish before the client may be reused or freed. The
-	 * same for a thread still sending a request, which closes the
-	 * transport left to it before giving the TX lock up.
-	 */
-	(void)k_work_cancel_delayable_sync(&client->timeout_work, &sync);
+	client_drain(client);
 
-	k_mutex_lock(&client->tx_lock, K_FOREVER);
-	k_mutex_unlock(&client->tx_lock);
+	return ret;
+}
 
-	/* The other threads still inside http_client_send_request() may touch
-	 * the client until they leave; wait for them. The caller itself may be
-	 * one of them, in a callback of a synchronous session, and returns on
-	 * its own.
-	 */
-	k_mutex_lock(&client->lock, K_FOREVER);
+int http_client_detach(struct http_client *client, const uint8_t **data, size_t *len)
+{
+	int ret;
 
-	while (client->callers > (http_session_caller_is_current(&client->session) ? 1U : 0U)) {
-		(void)k_condvar_wait(&client->tx_cond, &client->lock, K_MSEC(HTTP_WAIT_SLICE_MS));
+	if (client == NULL || data == NULL || len == NULL) {
+		return -EINVAL;
 	}
 
+	if (client->transport_ops == NULL) {
+		NET_ERR("Client transport not initialized");
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&client->lock, K_FOREVER);
+
+	if (client->session.state != HTTP_CLIENT_SESSION_UPGRADED) {
+		NET_ERR("Client HTTP session not switched to another protocol");
+		k_mutex_unlock(&client->lock);
+		return -ENOTCONN;
+	}
+
+	if (client->transport_ops->detach == NULL) {
+		NET_ERR("Transport cannot hand its connection over");
+		k_mutex_unlock(&client->lock);
+		return -ENOTSUP;
+	}
+
+	*data = client->session.rx_buf;
+	*len = client->session.rx_data_len;
+
+	client->session.state = HTTP_CLIENT_SESSION_CLOSED;
+
 	k_mutex_unlock(&client->lock);
+
+	/* Without the lock, as the transport may wait for a reception
+	 * notification that needs it to return.
+	 */
+	ret = client->transport_ops->detach(client);
+
+	client_drain(client);
 
 	return ret;
 }

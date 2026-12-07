@@ -254,6 +254,16 @@ bool http_client_response_body_length_ok(const struct http_client_stream *stream
  */
 void http_client_session_terminate(struct http_client *client, int reason, bool notify_peer);
 
+/* Leave the connection to the protocol the server switched it to: nothing
+ * more is read from the transport, which stays open until the application
+ * takes it over or disconnects, and no more requests are accepted. rest
+ * points into the receive buffer of the session, at the first byte that is
+ * not HTTP any more; the data from there on is kept for the application. To
+ * be called from process_data(), which the core then no longer calls, with the
+ * transaction of the switching request still to be completed.
+ */
+void http_client_session_upgraded(struct http_client *client, const uint8_t *rest);
+
 /* Whether a field name is one of the connection-specific fields of HTTP/1.1,
  * which have no place in an HTTP/2 or HTTP/3 message (RFC 9113,
  * Section 8.2.2). The name need not be NUL-terminated.
