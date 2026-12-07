@@ -13,6 +13,7 @@
 #include <xtensa/config/system.h>  /* for XSHAL_USE_ABSOLUTE_LITERALS only */
 #include <xtensa/xtruntime-core-state.h>
 #include <zephyr/arch/xtensa/cp_sharing.h>
+#include <xtensa_s2ram.h>
 
 /*
  * The following reset vector avoids initializing certain registers already
@@ -360,6 +361,31 @@ _ResetHandler:
 	call0	xthal_core_restore_nw
 	/*  (does not return) */
 .Lcoldstart:
+#endif
+
+#ifdef CONFIG_PM_S2RAM
+	/* Resume from suspend-to-RAM if arch_pm_s2ram_suspend() left its marker */
+	movi	a2, xtensa_s2ram_area
+	l32i	a1, a2, XTENSA_S2RAM_MAGIC_OFFSET
+	movi	a3, XTENSA_S2RAM_MAGIC
+	bne	a1, a3, .Lno_s2ram_resume
+	addi	a3, a2, XTENSA_S2RAM_CORE_STATE_OFFSET
+	movi	a2, 0
+#if XCHAL_HAVE_ICACHE_DYN_WAYS || XCHAL_HAVE_DCACHE_DYN_WAYS
+	/*
+	 * The cache tags did not survive, but the ways can still be enabled, and
+	 * MEMCTL invalidates them only when they go from disabled to enabled.
+	 */
+	movi	a0, 0
+	wsr	a0, MEMCTL
+	isync
+	movi	a0, __memctl_default
+	wsr	a0, MEMCTL
+	isync
+#endif
+	call0	xthal_core_restore_nw
+	/*  (does not return) */
+.Lno_s2ram_resume:
 #endif
 
 #if XCHAL_HAVE_PREFETCH

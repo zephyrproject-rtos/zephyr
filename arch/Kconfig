@@ -196,6 +196,8 @@ config XTENSA
 	select ARCH_HAS_IRQ_OFFLOAD_NESTED
 	select ARCH_HAS_SEMIHOST
 	select ARCH_HAS_CPU_IDLE_HOOKS
+	select ARCH_HAS_SUSPEND_TO_RAM if XTENSA_RESET_VECTOR && !SMP && !XTENSA_MMU
+	select CACHE_MANAGEMENT if PM_S2RAM && DCACHE
 	# XCC has no barrier builtins: it stubs __sync_synchronize() out to a
 	# compiler barrier and does not implement __atomic_thread_fence(), which
 	# is what <zephyr/sys/barrier.h> falls back to on its own.

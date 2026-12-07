@@ -15,6 +15,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/linker/linker-tool.h>
+#include <zephyr/linker/devicetree_regions.h>
 
 #define RAMABLE_REGION RAM :sram0_phdr
 #define ROMABLE_REGION srom1_seg :srom1_phdr
@@ -49,6 +50,8 @@ MEMORY
 #ifdef CONFIG_GEN_ISR_TABLES
   IDT_LIST : org = 0x3ffbe000, len = 0x2000
 #endif
+
+  LINKER_DT_REGIONS()
 }
 
 PHDRS
@@ -613,6 +616,10 @@ SECTIONS
   } >RAM :sram0_bss_phdr
   __stack = 0x64000000;
   _heap_sentry = 0x64000000;
+
+/* Sections generated from 'zephyr,memory-region' nodes */
+  LINKER_DT_SECTIONS()
+
   .comment  0 :  { *(.comment) }
   .debug  0 :  { *(.debug) }
   .line  0 :  { *(.line) }
