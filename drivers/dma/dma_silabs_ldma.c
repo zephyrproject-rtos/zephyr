@@ -328,7 +328,7 @@ static int dma_silabs_configure_descriptor(struct dma_config *config, struct dma
 		prev_desc = desc;
 		if (!offset) {
 			block = block->next_block;
-			if (block == head_block) {
+			if (block == head_block || (block == NULL && config->cyclic != 0U)) {
 				block = NULL;
 				prev_desc->xfer.link_addr =
 					SL_HAL_LDMA_DESCRIPTOR_LINKABS_ADDR_TO_LINKADDR(
