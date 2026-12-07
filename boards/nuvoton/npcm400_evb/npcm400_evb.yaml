@@ -18,4 +18,5 @@ supported:
   - clock
   - counter
   - gpio
+  - pwm
   - watchdog
