@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <ctype.h>
 #include <errno.h>
-#include <strings.h>
 
 #include <zephyr/logging/log.h>
 #include <zephyr/net/http/frame.h>
@@ -838,7 +836,6 @@ static int http2_client_stream_open(struct http_client *client,
 	stream->stream_id = 0;
 	stream->proto.http2.window_size = HTTP2_RX_WINDOW_SIZE;
 	stream->proto.http2.send_window = (int)parser->peer_initial_window;
-	stream->proto.http2.body_received = 0;
 
 	return 0;
 }
@@ -1288,291 +1285,11 @@ static void http2_abort_stream(struct http_client *client,
 	http_client_stream_set_complete(client, stream, error);
 }
 
-static bool header_name_is(const struct http_hpack_header_buf *header, const char *name)
+static int http2_store_field(struct http_client_stream *stream,
+			     const struct http_hpack_header_buf *header)
 {
-	size_t len = strlen(name);
-
-	return header->name_len == len && strncasecmp(header->name, name, len) == 0;
-}
-
-static void copy_header_value(char *dst, size_t dst_size, const char *value, size_t value_len)
-{
-	size_t copy = MIN(value_len, dst_size - 1);
-
-	memcpy(dst, value, copy);
-	dst[copy] = '\0';
-}
-
-static bool all_digits(const char *value, size_t value_len)
-{
-	for (size_t i = 0; i < value_len; i++) {
-		if (value[i] < '0' || value[i] > '9') {
-			return false;
-		}
-	}
-
-	return true;
-}
-
-/* Parse an unsigned decimal number. Returns false on a non-digit or when the
- * value does not fit a size_t.
- */
-static bool parse_decimal(const char *value, size_t value_len, size_t *result)
-{
-	size_t acc = 0;
-
-	for (size_t i = 0; i < value_len; i++) {
-		size_t digit;
-
-		if (value[i] < '0' || value[i] > '9') {
-			return false;
-		}
-
-		digit = (size_t)(value[i] - '0');
-		if (acc > (SIZE_MAX - digit) / 10U) {
-			return false;
-		}
-
-		acc = acc * 10U + digit;
-	}
-
-	*result = acc;
-
-	return true;
-}
-
-/* A field as HTTP/2 allows it on the wire (RFC 9113, Section 8.2.1): the name
- * has no control characters, space, uppercase or non-ASCII bytes and a colon
- * only as the leading one of a pseudo-header; the value has no NUL, CR or LF
- * and neither starts nor ends with a space or tab. Anything else is passed on
- * to the application as it is.
- */
-static bool field_is_valid(const struct http_hpack_header_buf *header)
-{
-	for (size_t i = 0; i < header->name_len; i++) {
-		unsigned char c = (unsigned char)header->name[i];
-
-		if (c <= 0x20U || c >= 0x7fU || (c >= 'A' && c <= 'Z') || (c == ':' && i > 0)) {
-			return false;
-		}
-	}
-
-	if (header->value_len > 0) {
-		unsigned char first = (unsigned char)header->value[0];
-		unsigned char last = (unsigned char)header->value[header->value_len - 1];
-
-		if (first == ' ' || first == '\t' || last == ' ' || last == '\t') {
-			return false;
-		}
-	}
-
-	for (size_t i = 0; i < header->value_len; i++) {
-		unsigned char c = (unsigned char)header->value[i];
-
-		if (c == 0x00U || c == '\n' || c == '\r') {
-			return false;
-		}
-	}
-
-	return true;
-}
-
-/* Store a single decoded response header field in the stream response context. */
-static int process_response_header(struct http_client_stream *stream,
-				   const struct http_hpack_header_buf *header)
-{
-	struct http_client_response *resp = &stream->response;
-	struct http2_client_stream *h2 = &stream->proto.http2;
-	size_t status;
-
-	if (header->name_len == 0) {
-		NET_ERR("Empty header field name");
-		return -EBADMSG;
-	}
-
-	if (!field_is_valid(header)) {
-		NET_ERR("Malformed header field");
-		return -EBADMSG;
-	}
-
-	if (header->name[0] == ':') {
-		/* The only valid response pseudo-header is :status, once and
-		 * ahead of the regular fields (RFC 9113, Sections 8.3 and
-		 * 8.3.2), and trailers carry none (Section 8.1).
-		 */
-		if (stream->headers_received) {
-			NET_ERR("Pseudo-header in trailers");
-			return -EBADMSG;
-		}
-
-		if (h2->regular_field_seen) {
-			NET_ERR("Pseudo-header after a regular field");
-			return -EBADMSG;
-		}
-
-		if (header_name_is(header, ":status")) {
-			if (h2->status_seen) {
-				NET_ERR("Duplicate :status");
-				return -EBADMSG;
-			}
-
-			/* Always three digits (RFC 9113, Section 8.3.2). */
-			if (header->value_len != 3 || !all_digits(header->value, 3)) {
-				NET_ERR("Invalid :status value");
-				return -EBADMSG;
-			}
-
-			(void)parse_decimal(header->value, header->value_len, &status);
-			resp->status_code = (uint16_t)status;
-			h2->status_seen = true;
-			return 0;
-		}
-
-		NET_ERR("Unexpected response pseudo-header");
-		return -EBADMSG;
-	}
-
-	h2->regular_field_seen = true;
-
-	/* Connection-specific fields have no place here (RFC 9113,
-	 * Section 8.2.2).
-	 */
-	if (http_client_field_is_connection_specific(header->name, header->name_len) ||
-	    header_name_is(header, "te")) {
-		NET_ERR("Connection-specific header field");
-		return -EBADMSG;
-	}
-
-	if (header_name_is(header, "content-type")) {
-		copy_header_value(resp->content_type, sizeof(resp->content_type),
-				  header->value, header->value_len);
-	} else if (header_name_is(header, "content-encoding")) {
-		copy_header_value(resp->content_encoding, sizeof(resp->content_encoding),
-				  header->value, header->value_len);
-	} else if (header_name_is(header, "content-length")) {
-		size_t content_len;
-
-		/* A framing field has no place in trailers (RFC 9110, Section 6.5.1). */
-		if (stream->headers_received) {
-			NET_ERR("content-length in trailers");
-			return -EBADMSG;
-		}
-
-		if (header->value_len == 0 ||
-		    !parse_decimal(header->value, header->value_len, &content_len)) {
-			NET_ERR("Invalid content-length value");
-			return -EBADMSG;
-		}
-
-		/* A repeat may only say the same (RFC 9110, Section 8.6). */
-		if (resp->content_len_present && content_len != resp->content_len) {
-			NET_ERR("Conflicting content-length values");
-			return -EBADMSG;
-		}
-
-		resp->content_len = content_len;
-		resp->content_len_present = true;
-	}
-
-	return 0;
-}
-
-/* Forget the fields summarized from a response's header block. */
-static void http2_reset_response_summary(struct http_client_response *resp)
-{
-	resp->status_code = 0;
-	resp->content_type[0] = '\0';
-	resp->content_encoding[0] = '\0';
-	resp->content_len = 0;
-	resp->content_len_present = false;
-}
-
-/* Reset the response header accumulator at the start of a header block. The
- * header array is carved from the start of stream->headers_buf and the
- * NUL-terminated name/value strings are packed from its end, so they meet in
- * the middle as headers are captured.
- */
-static void http2_reset_captured_headers(struct http_client_stream *stream,
-					 struct http2_client_parser *parser)
-{
-	stream->response.headers = NULL;
-	stream->response.header_count = 0;
-	parser->rx_headers_str_top = sizeof(stream->headers_buf);
-}
-
-/* Store a single decoded response header (name and value) in the stream headers
- * buffer so that it can be exposed to the application via response.headers.
- * Pseudo-headers are skipped (they are surfaced through dedicated fields such as
- * response.status_code). Returns -ENOMEM when the buffer is full.
- */
-static int http2_capture_header(struct http_client_stream *stream,
-				struct http2_client_parser *parser,
-				const struct http_hpack_header_buf *header)
-{
-	struct http_client_response *resp = &stream->response;
-	struct http_client_header *entries = (struct http_client_header *)stream->headers_buf;
-	char *buf = (char *)stream->headers_buf;
-	size_t array_bytes;
-	size_t str_bytes;
-	size_t name_off;
-	size_t value_off;
-
-	if (header->name_len == 0 || header->name[0] == ':') {
-		/* Not a regular header field (pseudo-header, or a dynamic table
-		 * size update carrying no field).
-		 */
-		return 0;
-	}
-
-	array_bytes = (resp->header_count + 1) * sizeof(struct http_client_header);
-	str_bytes = header->name_len + 1 + header->value_len + 1;
-
-	if (parser->rx_headers_str_top < str_bytes ||
-	    parser->rx_headers_str_top - str_bytes < array_bytes) {
-		return -ENOMEM;
-	}
-
-	value_off = parser->rx_headers_str_top - (header->value_len + 1);
-	name_off = value_off - (header->name_len + 1);
-	parser->rx_headers_str_top = name_off;
-
-	memcpy(buf + name_off, header->name, header->name_len);
-	buf[name_off + header->name_len] = '\0';
-	memcpy(buf + value_off, header->value, header->value_len);
-	buf[value_off + header->value_len] = '\0';
-
-	entries[resp->header_count].name = buf + name_off;
-	entries[resp->header_count].value = buf + value_off;
-	resp->header_count++;
-	resp->headers = entries;
-
-	return 0;
-}
-
-/* Whether the response carries no content whatever its headers say: the
- * response to a HEAD request, or a 204 or 304 one (RFC 9110, Sections 9.3.2,
- * 15.3.5 and 15.4.5).
- */
-static bool http2_response_without_content(const struct http_client_stream *stream)
-{
-	return (stream->request != NULL && stream->request->method == HTTP_HEAD) ||
-	       stream->response.status_code == 204 || stream->response.status_code == 304;
-}
-
-/* Whether the body received so far agrees with content-length. A response
- * without content may still describe one (RFC 9110, Section 8.6); otherwise
- * the lengths must match once the stream ends (RFC 9113, Section 8.1.1).
- */
-static bool http2_body_length_ok(const struct http_client_stream *stream, bool final)
-{
-	const struct http_client_response *resp = &stream->response;
-	size_t received = stream->proto.http2.body_received;
-
-	if (!resp->content_len_present || http2_response_without_content(stream)) {
-		return true;
-	}
-
-	return final ? (received == resp->content_len) : (received <= resp->content_len);
+	return http_client_response_field_store(stream, header->name, header->name_len,
+						header->value, header->value_len);
 }
 
 /* Deliver a completed response header block to the application. When the HEADERS
@@ -1602,7 +1319,7 @@ static int http2_deliver_headers(struct http_client *client,
 		return 0;
 	}
 
-	if (end_stream && !http2_body_length_ok(stream, true)) {
+	if (end_stream && !http_client_response_body_length_ok(stream, true)) {
 		http2_stream_error(client, stream, HTTP2_ERROR_PROTOCOL_ERROR, -EPROTO,
 				   "body length does not match content-length");
 		return 0;
@@ -1707,15 +1424,7 @@ static int http2_enter_headers(struct http_client *client)
 				http2_stream_error(client, stream, HTTP2_ERROR_PROTOCOL_ERROR,
 						   -EPROTO, "trailers without END_STREAM");
 			} else {
-				http2_reset_captured_headers(stream, parser);
-				stream->proto.http2.status_seen = false;
-				stream->proto.http2.regular_field_seen = false;
-				if (!stream->headers_received) {
-					/* Nothing of an interim response carries
-					 * over into the next one.
-					 */
-					http2_reset_response_summary(&stream->response);
-				}
+				http_client_response_block_begin(stream);
 			}
 		}
 	} else if (!parser->expect_continuation) {
@@ -1927,7 +1636,10 @@ static int http2_process_headers(struct http_client *client, uint8_t *data, size
 		}
 
 		if (stream != NULL) {
-			int hret = process_response_header(stream, &parser->header_field);
+			int hret = http_client_response_field(stream, parser->header_field.name,
+							      parser->header_field.name_len,
+							      parser->header_field.value,
+							      parser->header_field.value_len);
 
 			if (hret < 0) {
 				/* A malformed response fails the stream only
@@ -1942,7 +1654,7 @@ static int http2_process_headers(struct http_client *client, uint8_t *data, size
 
 		if (stream != NULL && stream->request != NULL &&
 		    !stream->request->skip_response_headers) {
-			int hret = http2_capture_header(stream, parser, &parser->header_field);
+			int hret = http2_store_field(stream, &parser->header_field);
 
 			if (hret == -ENOMEM && stream->response.header_count > 0) {
 				/* Buffer full: hand the headers captured so far to
@@ -1956,9 +1668,8 @@ static int http2_process_headers(struct http_client *client, uint8_t *data, size
 					/* The delivery failed the stream. */
 					stream = NULL;
 				} else {
-					http2_reset_captured_headers(stream, parser);
-					hret = http2_capture_header(stream, parser,
-								    &parser->header_field);
+					http_client_response_fields_reset(stream);
+					hret = http2_store_field(stream, &parser->header_field);
 				}
 			}
 
@@ -2065,8 +1776,8 @@ static struct http_client_stream *http2_data_stream_lookup(struct http_client *c
 static int http2_deliver_body(struct http_client *client, struct http_client_stream *stream,
 			      const uint8_t *body, size_t body_len, bool final)
 {
-	stream->proto.http2.body_received += body_len;
-	if (!http2_body_length_ok(stream, final)) {
+	stream->rx_state.body_received += body_len;
+	if (!http_client_response_body_length_ok(stream, final)) {
 		http2_stream_error(client, stream, HTTP2_ERROR_PROTOCOL_ERROR, -EPROTO,
 				   "body length does not match content-length");
 		return 0;
@@ -2177,7 +1888,7 @@ static int http2_process_data(struct http_client *client, uint8_t *data, size_t 
 	/* A frame of padding alone may still end the stream, but a body is
 	 * malformed on a response without content.
 	 */
-	if (stream != NULL && http2_response_without_content(stream)) {
+	if (stream != NULL && http_client_response_without_content(stream)) {
 		http2_stream_error(client, stream, HTTP2_ERROR_PROTOCOL_ERROR, -EPROTO,
 				   "body on a response without content");
 		stream = NULL;
