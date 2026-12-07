@@ -1752,6 +1752,16 @@ static bool zsock_peeked_all(struct net_context *ctx, size_t peeked)
 	return zsock_recv_stream_immediate(ctx, NULL, NULL, 0, 0) <= peeked;
 }
 
+/* Index of the first non-empty iovec at or after idx */
+static size_t zsock_next_iovec(const struct net_msghdr *msg, size_t idx)
+{
+	while (idx < msg->msg_iovlen && msg->msg_iov[idx].iov_len == 0) {
+		idx++;
+	}
+
+	return idx;
+}
+
 static ssize_t zsock_recv_stream_timed(struct net_context *ctx, struct net_msghdr *msg,
 				       uint8_t *buf, size_t max_len,
 				       int flags, k_timeout_t timeout)
@@ -1765,6 +1775,12 @@ static ssize_t zsock_recv_stream_timed(struct net_context *ctx, struct net_msghd
 	if (msg != NULL && buf == NULL) {
 		if (msg->msg_iovlen < 1) {
 			return -EINVAL;
+		}
+
+		/* Skip zero-length iovecs, e.g. a consumed prefix left by the caller */
+		iovec = zsock_next_iovec(msg, 0);
+		if (iovec == msg->msg_iovlen) {
+			return 0;
 		}
 
 		buf = msg->msg_iov[iovec].iov_base;
@@ -1850,8 +1866,7 @@ again:
 
 			if (available_len == 0) {
 				/* All data to this iovec was written */
-				iovec++;
-
+				iovec = zsock_next_iovec(msg, iovec + 1);
 				if (iovec == msg->msg_iovlen) {
 					break;
 				}
