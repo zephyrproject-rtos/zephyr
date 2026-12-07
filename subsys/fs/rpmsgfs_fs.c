@@ -28,6 +28,14 @@ This is probably not what you want. Please check configuration.
 
 #define MAX_PATH_LEN    255
 #define ENOTEMPTY_POSIX 39
+#define RPMSGFS_TIMEOUT SYS_TIMEOUT_MS(CONFIG_FILE_SYSTEM_RPMSGFS_TIMEOUT_MS)
+
+/* 0 would make every request fail at once */
+BUILD_ASSERT(CONFIG_FILE_SYSTEM_RPMSGFS_TIMEOUT_MS != 0,
+	     "CONFIG_FILE_SYSTEM_RPMSGFS_TIMEOUT_MS must be -1 or > 0");
+
+/* Set in the handle of a file or directory after a read, write, seek or readdir timed out */
+#define RPMSGFS_FD_TIMED_OUT BIT(30)
 
 /* This structure represents the overall mountpoint state.  An instance of
  * this structure is retained as inode private data on each mountpoint that
@@ -140,7 +148,7 @@ static int rpmsgfs_send_recv_ext(struct rpmsgfs_s *priv, uint32_t command, bool 
 	}
 
 	if (ret >= 0) {
-		ret = k_sem_take(&cookie->sem, K_FOREVER);
+		(void)k_sem_take(&cookie->sem, RPMSGFS_TIMEOUT);
 	}
 
 	key = k_spin_lock(&cookie_lock);
@@ -150,6 +158,11 @@ static int rpmsgfs_send_recv_ext(struct rpmsgfs_s *priv, uint32_t command, bool 
 	if (ret < 0) {
 		LOG_ERR("rpmsg_send failed: %d", ret);
 		goto err_out_release_tx;
+	}
+
+	/* A reply that came just after the wait expired still completed the request */
+	if (!cookie->done) {
+		return -ETIMEDOUT;
 	}
 
 	/* Adapt to Zephyr err result codes */
@@ -173,6 +186,29 @@ static int rpmsgfs_send_recv(struct rpmsgfs_s *priv, uint32_t command, bool copy
 	struct rpmsgfs_cookie_s cookie = {0};
 
 	return rpmsgfs_send_recv_ext(priv, command, copy, msg, len, data, &cookie);
+}
+
+/* Remote descriptor of a file or directory handle, without the timeout mark */
+static int rpmsgfs_fd(void *handle)
+{
+	return (int)handle & ~RPMSGFS_FD_TIMED_OUT;
+}
+
+/* The remote may still run a read, write, seek or readdir that timed out, so the position of
+ * its file or directory is unknown. Later requests that depend on it fail with -EIO.
+ */
+static int rpmsgfs_get_fd(void *handle)
+{
+	int fd = (int)handle;
+
+	return (fd & RPMSGFS_FD_TIMED_OUT) ? -EIO : fd;
+}
+
+static void rpmsgfs_check_timeout(void **handle, int ret)
+{
+	if (ret == -ETIMEDOUT) {
+		*handle = (void *)((int)*handle | RPMSGFS_FD_TIMED_OUT);
+	}
 }
 
 static ssize_t rpmsgfs_get_remote_path(const char *absolute_path, const struct fs_mount_t *mp,
@@ -271,15 +307,20 @@ static int rpmsgfs_close(struct fs_file_t *zfp)
 	struct rpmsgfs_s *priv = zfp->mp->storage_dev;
 
 	struct rpmsgfs_file_descriptor_s msg = {
-		.fd = (int)zfp->filep,
+		.fd = rpmsgfs_fd(zfp->filep),
 	};
+
+	/* Already released by a close that failed */
+	if (msg.fd < 0) {
+		return 0;
+	}
 
 	ret = rpmsgfs_send_recv(priv, RPMSGFS_CLOSE, true, (struct rpmsgfs_header_s *)&msg,
 				sizeof(msg), NULL);
 
-	if (ret >= 0) {
-		priv->crefs--;
-	}
+	/* Release the local reference whatever the remote answered */
+	zfp->filep = (void *)-1;
+	priv->crefs--;
 
 	return ret;
 }
@@ -385,9 +426,13 @@ static ssize_t rpmsgfs_read(struct fs_file_t *zfp, void *ptr, size_t size)
 	};
 
 	struct rpmsgfs_file_content_s msg = {
-		.fd = (int32_t)zfp->filep,
+		.fd = rpmsgfs_get_fd(zfp->filep),
 		.count = size,
 	};
+
+	if (msg.fd < 0) {
+		return msg.fd;
+	}
 
 	/* The remote does not answer a read of 0 bytes */
 	if (size == 0) {
@@ -396,6 +441,7 @@ static ssize_t rpmsgfs_read(struct fs_file_t *zfp, void *ptr, size_t size)
 
 	ret = rpmsgfs_send_recv_ext(priv, RPMSGFS_READ, true, (struct rpmsgfs_header_s *)&msg,
 				    sizeof(msg), (void *)&read, &cookie);
+	rpmsgfs_check_timeout(&zfp->filep, ret);
 
 	if (ret < 0) {
 
@@ -414,8 +460,13 @@ static ssize_t rpmsgfs_write(struct fs_file_t *zfp, const void *ptr, size_t size
 {
 	LOG_DBG("%s", __func__);
 	struct rpmsgfs_s *priv = zfp->mp->storage_dev;
+	int fd = rpmsgfs_get_fd(zfp->filep);
 	int ret = 0;
 	size_t written = 0;
+
+	if (fd < 0) {
+		return fd;
+	}
 
 	while (written < size) {
 		uint32_t space;
@@ -433,7 +484,7 @@ static ssize_t rpmsgfs_write(struct fs_file_t *zfp, const void *ptr, size_t size
 			last = true;
 		}
 
-		msg->fd = (int32_t)zfp->filep;
+		msg->fd = fd;
 		msg->count = space;
 		memcpy(msg->buf, (const uint8_t *)ptr + written, space);
 
@@ -454,6 +505,8 @@ static ssize_t rpmsgfs_write(struct fs_file_t *zfp, const void *ptr, size_t size
 		written += space;
 	}
 
+	rpmsgfs_check_timeout(&zfp->filep, ret);
+
 	/* Adapt to Zephyr err result codes */
 	if (ret == -EBADF) {
 		ret = -EACCES;
@@ -467,13 +520,19 @@ static int rpmsgfs_seek(struct fs_file_t *zfp, off_t offset, int whence)
 	LOG_DBG("%s", __func__);
 
 	struct rpmsgfs_lseek_s msg = {
-		.fd = (int32_t)zfp->filep,
+		.fd = rpmsgfs_get_fd(zfp->filep),
 		.offset = offset,
 		.whence = whence,
 	};
 
+	if (msg.fd < 0) {
+		return msg.fd;
+	}
+
 	int ret = rpmsgfs_send_recv(zfp->mp->storage_dev, RPMSGFS_LSEEK, true,
 				    (struct rpmsgfs_header_s *)&msg, sizeof(msg), NULL);
+
+	rpmsgfs_check_timeout(&zfp->filep, ret);
 
 	return ret < 0 ? ret : 0;
 }
@@ -483,10 +542,14 @@ static off_t rpmsgfs_tell(struct fs_file_t *zfp)
 	LOG_DBG("%s", __func__);
 
 	struct rpmsgfs_lseek_s msg = {
-		.fd = (int32_t)zfp->filep,
+		.fd = rpmsgfs_get_fd(zfp->filep),
 		.offset = 0,
 		.whence = FS_SEEK_CUR,
 	};
+
+	if (msg.fd < 0) {
+		return msg.fd;
+	}
 
 	return rpmsgfs_send_recv(zfp->mp->storage_dev, RPMSGFS_LSEEK, true,
 				 (struct rpmsgfs_header_s *)&msg, sizeof(msg), NULL);
@@ -497,7 +560,7 @@ static int rpmsgfs_truncate(struct fs_file_t *zfp, off_t length)
 	LOG_DBG("%s", __func__);
 
 	struct rpmsgfs_ftruncate_s msg = {
-		.fd = (int32_t)zfp->filep,
+		.fd = rpmsgfs_fd(zfp->filep),
 		.length = length,
 	};
 
@@ -512,7 +575,7 @@ static int rpmsgfs_sync(struct fs_file_t *zfp)
 	struct rpmsgfs_s *priv = zfp->mp->storage_dev;
 
 	struct rpmsgfs_file_descriptor_s msg = {
-		.fd = (int)zfp->filep,
+		.fd = rpmsgfs_fd(zfp->filep),
 	};
 
 	return rpmsgfs_send_recv(priv, RPMSGFS_SYNC, true, (struct rpmsgfs_header_s *)&msg,
@@ -575,14 +638,17 @@ static int rpmsgfs_readdir(struct fs_dir_t *zdp, struct fs_dirent *entry)
 
 	struct rpmsgfs_s *priv = zdp->mp->storage_dev;
 
-	int dir = (int)zdp->dirp;
-
 	struct rpmsgfs_readdir_s msg = {
-		.fd = dir,
+		.fd = rpmsgfs_get_fd(zdp->dirp),
 	};
+
+	if (msg.fd < 0) {
+		return msg.fd;
+	}
 
 	ret = rpmsgfs_send_recv(priv, RPMSGFS_READDIR, true, (struct rpmsgfs_header_s *)&msg,
 				sizeof(msg), entry);
+	rpmsgfs_check_timeout(&zdp->dirp, ret);
 
 	if (ret == -ENOENT) {
 		entry->name[0] = 0;
@@ -600,15 +666,21 @@ static int rpmsgfs_closedir(struct fs_dir_t *zdp)
 
 	struct rpmsgfs_s *priv = zdp->mp->storage_dev;
 
-	int dir = (int)zdp->dirp;
+	int dir = rpmsgfs_fd(zdp->dirp);
 
 	struct rpmsgfs_file_descriptor_s msg = {
 		.fd = dir,
 	};
 
+	/* Already released by a close that failed */
+	if (dir < 0) {
+		return 0;
+	}
+
 	ret = rpmsgfs_send_recv(priv, RPMSGFS_CLOSEDIR, true, (struct rpmsgfs_header_s *)&msg,
 				sizeof(msg), NULL);
 
+	zdp->dirp = (void *)-1;
 	priv->crefs--;
 
 	return ret;
