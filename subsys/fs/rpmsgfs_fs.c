@@ -67,6 +67,21 @@ static inline struct rpmsg_endpoint *get_ept(struct rpmsgfs_s *ctx)
 #endif
 }
 
+/* Get a TX buffer for a message of msg_size bytes, or NULL if none fits */
+static void *rpmsgfs_get_tx_buffer(struct rpmsgfs_s *priv, size_t msg_size)
+{
+	struct rpmsg_endpoint *ept = get_ept(priv);
+	uint32_t space;
+	void *msg = rpmsg_get_tx_payload_buffer(ept, &space, true);
+
+	if (msg != NULL && msg_size > space) {
+		rpmsg_release_tx_buffer(ept, msg);
+		msg = NULL;
+	}
+
+	return msg;
+}
+
 static int rpmsgfs_send_nocopy(struct rpmsgfs_s *priv, uint32_t command,
 			       struct rpmsgfs_header_s *msg, int len)
 {
@@ -208,12 +223,11 @@ static int rpmsgfs_open(struct fs_file_t *zfp, const char *file_name, fs_mode_t 
 
 	struct rpmsgfs_open_s *msg;
 	size_t msg_size = sizeof(*msg) + path_size + 1;
-	uint32_t space;
 
 	priv->crefs++;
 
-	msg = rpmsg_get_tx_payload_buffer(get_ept(priv), &space, true);
-	if ((!msg) || (msg_size > space)) {
+	msg = rpmsgfs_get_tx_buffer(priv, msg_size);
+	if (!msg) {
 		ret = -ENOMEM;
 		goto err_out_cref;
 	}
@@ -265,10 +279,9 @@ static int rpmsgfs_send_recv_path(struct rpmsgfs_s *priv, uint32_t command, cons
 {
 	struct rpmsgfs_pathname_s *msg;
 	size_t msg_size = sizeof(*msg) + path_size + 1;
-	uint32_t space;
 
-	msg = rpmsg_get_tx_payload_buffer(get_ept(priv), &space, true);
-	if ((!msg) || (msg_size > space)) {
+	msg = rpmsgfs_get_tx_buffer(priv, msg_size);
+	if (!msg) {
 		return -ENOMEM;
 	}
 
@@ -333,10 +346,9 @@ static int rpmsgfs_rename(struct fs_mount_t *mountp, const char *from, const cha
 	size_t to_path_offset = ROUND_UP(from_path_size, 8);
 	struct rpmsgfs_pathname_s *msg;
 	size_t msg_size = sizeof(*msg) + to_path_offset + to_path_size;
-	uint32_t space;
 
-	msg = rpmsg_get_tx_payload_buffer(get_ept(priv), &space, true);
-	if ((!msg) || (msg_size > space)) {
+	msg = rpmsgfs_get_tx_buffer(priv, msg_size);
+	if (!msg) {
 		return -ENOMEM;
 	}
 
@@ -496,7 +508,6 @@ static int rpmsgfs_mkdir(struct fs_mount_t *mountp, const char *absolute_path)
 
 	struct rpmsgfs_s *priv = mountp->storage_dev;
 	struct rpmsgfs_mkdir_s *msg;
-	uint32_t space;
 	char path[MAX_PATH_LEN + 1];
 	ssize_t path_size = rpmsgfs_get_remote_path(absolute_path, mountp, path);
 
@@ -505,8 +516,8 @@ static int rpmsgfs_mkdir(struct fs_mount_t *mountp, const char *absolute_path)
 	}
 	size_t msg_size = sizeof(*msg) + path_size + 1;
 
-	msg = rpmsg_get_tx_payload_buffer(get_ept(priv), &space, true);
-	if ((!msg) || (msg_size > space)) {
+	msg = rpmsgfs_get_tx_buffer(priv, msg_size);
+	if (!msg) {
 		return -ENOMEM;
 	}
 
@@ -593,7 +604,6 @@ static int rpmsgfs_stat(struct fs_mount_t *mountp, const char *absolute_path,
 
 	struct rpmsgfs_s *priv = mountp->storage_dev;
 	struct rpmsgfs_fstat_s *msg;
-	uint32_t space;
 	size_t msg_size;
 	char path[MAX_PATH_LEN + 1];
 	ssize_t path_size = rpmsgfs_get_remote_path(absolute_path, mountp, path);
@@ -603,8 +613,8 @@ static int rpmsgfs_stat(struct fs_mount_t *mountp, const char *absolute_path,
 	}
 	msg_size = sizeof(*msg) + path_size + 1;
 
-	msg = rpmsg_get_tx_payload_buffer(get_ept(priv), &space, true);
-	if ((!msg) || (msg_size > space)) {
+	msg = rpmsgfs_get_tx_buffer(priv, msg_size);
+	if (!msg) {
 		return -ENOMEM;
 	}
 
@@ -622,7 +632,6 @@ static int rpmsgfs_statvfs(struct fs_mount_t *mountp, const char *absolute_path,
 
 	struct rpmsgfs_s *priv = mountp->storage_dev;
 	struct rpmsgfs_statfs_s *msg;
-	uint32_t space;
 	size_t msg_size;
 	char path[MAX_PATH_LEN + 1];
 	ssize_t path_size = rpmsgfs_get_remote_path(absolute_path, mountp, path);
@@ -632,8 +641,8 @@ static int rpmsgfs_statvfs(struct fs_mount_t *mountp, const char *absolute_path,
 	}
 	msg_size = sizeof(*msg) + path_size + 1;
 
-	msg = rpmsg_get_tx_payload_buffer(get_ept(priv), &space, true);
-	if ((!msg) || (msg_size > space)) {
+	msg = rpmsgfs_get_tx_buffer(priv, msg_size);
+	if (!msg) {
 		return -ENOMEM;
 	}
 
