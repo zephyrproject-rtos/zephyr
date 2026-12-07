@@ -229,6 +229,48 @@ void bt_l2cap_chan_remove(struct bt_conn *conn, struct bt_l2cap_chan *ch)
 	bt_dev_unlock();
 }
 
+/* Channels deleted by their own RTX work and waiting for released(). Only the
+ * Bluetooth workqueue accesses the list.
+ */
+static sys_slist_t rtx_released_chans = SYS_SLIST_STATIC_INIT(&rtx_released_chans);
+
+static void rtx_released_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	while (!sys_slist_is_empty(&rtx_released_chans)) {
+		sys_snode_t *node = sys_slist_get_not_empty(&rtx_released_chans);
+		struct bt_l2cap_chan *chan = CONTAINER_OF(node, struct bt_l2cap_chan, node);
+
+		chan->ops->released(chan);
+	}
+}
+
+static K_WORK_DEFINE(rtx_released_work, rtx_released_handler);
+
+void bt_l2cap_chan_defer_released(struct bt_l2cap_chan *chan)
+{
+	int err;
+
+	ZASSERT(bt_is_work_thread(), "chan %p not on the Bluetooth workqueue", chan);
+
+	if (chan->ops->released == NULL) {
+		return;
+	}
+
+	/* The owner may free or re-initialize the channel in released(), but
+	 * the workqueue still writes to the RTX work item of the channel after
+	 * its handler returns. The Bluetooth workqueue runs rtx_released_work
+	 * only after that.
+	 */
+	sys_slist_append(&rtx_released_chans, &chan->node);
+
+	err = bt_work_submit(&rtx_released_work);
+	if (err < 0) {
+		LOG_ERR("Unable to submit rtx_released_work (err %d)", err);
+	}
+}
+
 const char *bt_l2cap_chan_state_str(bt_l2cap_chan_state_t state)
 {
 	switch (state) {
@@ -311,7 +353,9 @@ static void l2cap_server_release(struct bt_l2cap_server *server)
 
 static void cancel_data_ready(struct bt_l2cap_le_chan *lechan);
 static bool chan_has_data(struct bt_l2cap_le_chan *lechan);
-static void l2cap_chan_del(struct bt_l2cap_chan *chan)
+
+/* Deletes the channel up to its released() callback, which the caller makes */
+static void l2cap_chan_del_unreleased(struct bt_l2cap_chan *chan)
 {
 	const struct bt_l2cap_chan_ops *ops = chan->ops;
 	struct bt_l2cap_le_chan *le_chan = BT_L2CAP_LE_CHAN(chan);
@@ -365,6 +409,13 @@ destroy:
 	if (chan->destroy) {
 		chan->destroy(chan);
 	}
+}
+
+static void l2cap_chan_del(struct bt_l2cap_chan *chan)
+{
+	const struct bt_l2cap_chan_ops *ops = chan->ops;
+
+	l2cap_chan_del_unreleased(chan);
 
 	if (ops->released) {
 		ops->released(chan);
@@ -380,15 +431,22 @@ static void l2cap_rtx_timeout(struct k_work *work)
 	LOG_ERR("chan %p timeout", chan);
 
 	bt_l2cap_chan_remove(conn, &chan->chan);
-	l2cap_chan_del(&chan->chan);
+	l2cap_chan_del_unreleased(&chan->chan);
 
 	/* Remove other channels if pending on the same ident. Ident 0 marks a
 	 * Disconnection Request that waits for a buffer, not a shared request.
 	 */
-	while (chan->ident != 0U &&
-	       (chan = l2cap_remove_ident(conn, chan->ident, chan->pending_req))) {
-		l2cap_chan_del(&chan->chan);
+	if (chan->ident != 0U) {
+		struct bt_l2cap_le_chan *other;
+
+		other = l2cap_remove_ident(conn, chan->ident, chan->pending_req);
+		while (other != NULL) {
+			l2cap_chan_del(&other->chan);
+			other = l2cap_remove_ident(conn, chan->ident, chan->pending_req);
+		}
 	}
+
+	bt_l2cap_chan_defer_released(&chan->chan);
 }
 
 static void l2cap_chan_le_recv(struct bt_l2cap_le_chan *chan,

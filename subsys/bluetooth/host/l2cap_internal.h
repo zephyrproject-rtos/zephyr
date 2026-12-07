@@ -182,6 +182,11 @@ void bt_l2cap_chan_add(struct bt_conn *conn, struct bt_l2cap_chan *chan,
 /* Remove channel from the connection */
 void bt_l2cap_chan_remove(struct bt_conn *conn, struct bt_l2cap_chan *chan);
 
+/* Call released() of a channel that its own RTX work handler has deleted, once
+ * that handler has returned. Called from the RTX work handler.
+ */
+void bt_l2cap_chan_defer_released(struct bt_l2cap_chan *chan);
+
 const char *bt_l2cap_chan_state_str(bt_l2cap_chan_state_t state);
 
 /*
