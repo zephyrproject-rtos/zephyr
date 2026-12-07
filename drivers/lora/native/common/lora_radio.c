@@ -9,6 +9,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/lora.h>
 #include <zephyr/kernel.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/time_units.h>
 
@@ -65,6 +66,8 @@ static int lora_radio_op_begin(const struct device *dev, enum lora_radio_op op)
 	}
 
 	data->op = op;
+	/* Keep system PM from suspending the radio in the middle of an operation */
+	pm_device_busy_set(dev);
 
 	return 0;
 }
@@ -87,6 +90,7 @@ static void lora_radio_op_end(const struct device *dev, int status)
 
 	config->ops->sleep(dev);
 	data->op = LORA_RADIO_OP_NONE;
+	pm_device_busy_clear(dev);
 	data->ops_ended++;
 
 	if (async != NULL) {
