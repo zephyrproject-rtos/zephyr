@@ -878,3 +878,54 @@ static ZTEST(host_l2cap_le_tx, test_disconn_rsp_no_buf)
 	host_pdus_give();
 	tx_none();
 }
+
+/* A channel that records the state of its RTX work item when it is released */
+struct rtx_chan {
+	struct bt_l2cap_le_chan le;
+	/* What k_work_delayable_busy_get() returned in released() */
+	int released_busy;
+	struct k_sem released;
+};
+
+static void rtx_chan_released(struct bt_l2cap_chan *ch)
+{
+	struct rtx_chan *rtx = CONTAINER_OF(ch, struct rtx_chan, le.chan);
+
+	rtx->released_busy = k_work_delayable_busy_get(&rtx->le.rtx_work);
+	k_sem_give(&rtx->released);
+}
+
+/* Every channel of an enhanced credit based connection request that the peer
+ * does not answer is released, and only once the Host is done with its RTX work
+ * item, as the owner may free or re-initialize a channel when it is released
+ */
+static ZTEST(host_l2cap_le_tx, test_ecred_conn_unanswered)
+{
+	static const struct bt_l2cap_chan_ops ops = {
+		.recv = chan_recv,
+		.released = rtx_chan_released,
+	};
+	/* The Host gives up waiting for the response after the RTX timeout, and
+	 * the extra second only bounds a failed wait
+	 */
+	const k_timeout_t timeout = K_SECONDS(CONFIG_BT_L2CAP_CONN_RTX_TIMEOUT + 1);
+	static struct rtx_chan rtxs[2];
+	struct bt_l2cap_chan *chans[ARRAY_SIZE(rtxs) + 1] = {NULL};
+
+	ARRAY_FOR_EACH(rtxs, i) {
+		rtxs[i].le.chan.ops = &ops;
+		k_sem_init(&rtxs[i].released, 0, 1);
+		chans[i] = &rtxs[i].le.chan;
+	}
+
+	zassert_ok(bt_l2cap_ecred_chan_connect(conn, chans, PSM));
+	(void)tx_sig(BT_L2CAP_ECRED_CONN_REQ);
+
+	ARRAY_FOR_EACH(rtxs, i) {
+		zassert_ok(k_sem_take(&rtxs[i].released, timeout), "Channel %zu not released", i);
+		zexpect_equal(rtxs[i].released_busy, 0, "Channel %zu busy 0x%x", i,
+			      rtxs[i].released_busy);
+	}
+
+	tx_none();
+}
