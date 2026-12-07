@@ -156,3 +156,14 @@ bool npf_icmpv6_type_match(struct npf_test *test, struct net_pkt *pkt)
 	return is_icmp(pkt, NET_AF_INET6, NET_IPPROTO_ICMPV6, &offset) &&
 	       icmp_type_match(test, pkt, offset);
 }
+
+bool npf_igmp_match(struct npf_test *test, struct net_pkt *pkt)
+{
+	size_t offset;
+	uint8_t proto;
+
+	ARG_UNUSED(test);
+
+	return net_pkt_family(pkt) == NET_AF_INET && l4_hdr_get(pkt, &proto, &offset) &&
+	       proto == NET_IPPROTO_IGMP;
+}
