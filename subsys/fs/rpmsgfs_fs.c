@@ -48,6 +48,11 @@ K_MEM_SLAB_DEFINE_STATIC_TYPE(rpmsgfs_slab, struct rpmsgfs_s,
 
 static struct rpmsg_device *g_rpmsg_dev;
 
+/* Requests waiting for a reply, matched by id. Other replies are dropped. */
+static sys_slist_t cookie_list = SYS_SLIST_STATIC_INIT(&cookie_list);
+static struct k_spinlock cookie_lock;
+static uint64_t cookie_id;
+
 #ifdef CONFIG_FILE_SYSTEM_RPMSGFS_SINGLE_CHANNEL
 static struct rpmsg_endpoint rpmsgfs_ept;
 static bool ept_connected;
@@ -106,6 +111,7 @@ static int rpmsgfs_send_recv_ext(struct rpmsgfs_s *priv, uint32_t command, bool 
 				 struct rpmsgfs_cookie_s *cookie)
 {
 	struct rpmsg_endpoint *ept = get_ept(priv);
+	k_spinlock_key_t key;
 	int ret;
 
 	ret = k_sem_init(&cookie->sem, 0, 1);
@@ -113,17 +119,19 @@ static int rpmsgfs_send_recv_ext(struct rpmsgfs_s *priv, uint32_t command, bool 
 		goto err_out_release_tx;
 	}
 
-	if (data) {
-		cookie->data = data;
-	} else if (copy) {
-		cookie->data = msg;
-	} else {
-		cookie->data = NULL;
-	}
+	cookie->ept = ept;
+	cookie->done = false;
+	cookie->data = data;
+
+	key = k_spin_lock(&cookie_lock);
+	cookie->id = ++cookie_id;
+	cookie->command = command;
+	sys_slist_append(&cookie_list, &cookie->node);
+	k_spin_unlock(&cookie_lock, key);
 
 	msg->command = command;
 	msg->result = -ENXIO;
-	msg->cookie = (uintptr_t)cookie;
+	msg->cookie = cookie->id;
 
 	if (copy) {
 		ret = rpmsg_send(ept, msg, len);
@@ -131,14 +139,17 @@ static int rpmsgfs_send_recv_ext(struct rpmsgfs_s *priv, uint32_t command, bool 
 		ret = rpmsg_send_nocopy(ept, msg, len);
 	}
 
+	if (ret >= 0) {
+		ret = k_sem_take(&cookie->sem, K_FOREVER);
+	}
+
+	key = k_spin_lock(&cookie_lock);
+	sys_slist_find_and_remove(&cookie_list, &cookie->node);
+	k_spin_unlock(&cookie_lock, key);
+
 	if (ret < 0) {
 		LOG_ERR("rpmsg_send failed: %d", ret);
 		goto err_out_release_tx;
-	}
-
-	ret = k_sem_take(&cookie->sem, K_FOREVER);
-	if (ret < 0) {
-		goto err_out;
 	}
 
 	/* Adapt to Zephyr err result codes */
@@ -153,14 +164,13 @@ err_out_release_tx:
 		rpmsg_release_tx_buffer(ept, msg);
 	}
 
-err_out:
 	return ret;
 }
 
 static int rpmsgfs_send_recv(struct rpmsgfs_s *priv, uint32_t command, bool copy,
 			     struct rpmsgfs_header_s *msg, int len, void *data)
 {
-	struct rpmsgfs_cookie_s cookie;
+	struct rpmsgfs_cookie_s cookie = {0};
 
 	return rpmsgfs_send_recv_ext(priv, command, copy, msg, len, data, &cookie);
 }
@@ -365,7 +375,9 @@ static ssize_t rpmsgfs_read(struct fs_file_t *zfp, void *ptr, size_t size)
 	int ret = 0;
 
 	struct rpmsgfs_s *priv = zfp->mp->storage_dev;
-	struct rpmsgfs_cookie_s cookie;
+	struct rpmsgfs_cookie_s cookie = {
+		.size = size,
+	};
 
 	struct iovec read = {
 		.iov_base = ptr,
@@ -376,6 +388,11 @@ static ssize_t rpmsgfs_read(struct fs_file_t *zfp, void *ptr, size_t size)
 		.fd = (int32_t)zfp->filep,
 		.count = size,
 	};
+
+	/* The remote does not answer a read of 0 bytes */
+	if (size == 0) {
+		return 0;
+	}
 
 	ret = rpmsgfs_send_recv_ext(priv, RPMSGFS_READ, true, (struct rpmsgfs_header_s *)&msg,
 				    sizeof(msg), (void *)&read, &cookie);
@@ -390,7 +407,7 @@ static ssize_t rpmsgfs_read(struct fs_file_t *zfp, void *ptr, size_t size)
 		return ret;
 	}
 
-	return read.iov_len > 0 ? read.iov_len : cookie.result;
+	return read.iov_len;
 }
 
 static ssize_t rpmsgfs_write(struct fs_file_t *zfp, const void *ptr, size_t size)
@@ -621,8 +638,15 @@ static int rpmsgfs_stat(struct fs_mount_t *mountp, const char *absolute_path,
 	strncpy(msg->pathname, path, path_size);
 	msg->pathname[path_size] = 0;
 
-	return rpmsgfs_send_recv(priv, RPMSGFS_STAT, false, (struct rpmsgfs_header_s *)msg,
-				 msg_size, entry);
+	int ret = rpmsgfs_send_recv(priv, RPMSGFS_STAT, false, (struct rpmsgfs_header_s *)msg,
+				    msg_size, entry);
+
+	/* Not every server sends a name, so return the name that was looked up */
+	if (ret >= 0) {
+		snprintf(entry->name, sizeof(entry->name), "%s", strrchr(absolute_path, '/') + 1);
+	}
+
+	return ret;
 }
 
 static int rpmsgfs_statvfs(struct fs_mount_t *mountp, const char *absolute_path,
@@ -658,17 +682,30 @@ static int rpmsgfs_statvfs(struct fs_mount_t *mountp, const char *absolute_path,
  *
  */
 
+/* Copy the name at offset in a reply of len bytes; the name may lack its terminating zero */
+static int rpmsgfs_copy_name(struct fs_dirent *entry, const void *data, size_t len, size_t offset)
+{
+	size_t name_len;
+
+	if (len < offset) {
+		return -EIO;
+	}
+
+	name_len = MIN(len - offset, sizeof(entry->name) - 1);
+	memcpy(entry->name, (const uint8_t *)data + offset, name_len);
+	entry->name[name_len] = '\0';
+
+	return 0;
+}
+
 static int rpmsgfs_default_handler(struct rpmsg_endpoint *ept, void *data, size_t len, uint32_t src,
 				   void *priv)
 {
 	struct rpmsgfs_header_s *header = data;
-	struct rpmsgfs_cookie_s *cookie = (struct rpmsgfs_cookie_s *)(uintptr_t)header->cookie;
+	struct rpmsgfs_cookie_s *cookie = priv;
 
 	cookie->result = header->result;
-	if (cookie->result >= 0 && cookie->data) {
-		memcpy(cookie->data, data, len);
-	}
-
+	cookie->done = true;
 	k_sem_give(&cookie->sem);
 
 	return 0;
@@ -678,18 +715,21 @@ static int rpmsgfs_readdir_handler(struct rpmsg_endpoint *ept, void *data, size_
 				   void *priv)
 {
 	struct rpmsgfs_header_s *header = data;
-	struct rpmsgfs_cookie_s *cookie = (struct rpmsgfs_cookie_s *)(uintptr_t)header->cookie;
+	struct rpmsgfs_cookie_s *cookie = priv;
 	struct rpmsgfs_readdir_s *rsp = data;
 	struct fs_dirent *entry = cookie->data;
 
 	cookie->result = header->result;
 	if (cookie->result >= 0) {
-		strncpy(entry->name, rsp->name, sizeof(entry->name) - 1);
-		entry->name[sizeof(entry->name) - 1] = 0;
+		cookie->result = rpmsgfs_copy_name(entry, data, len,
+						   offsetof(struct rpmsgfs_readdir_s, name));
+	}
+	if (cookie->result >= 0) {
 		entry->type = rsp->type == RPMSGFS_DT_DIR ? FS_DIR_ENTRY_DIR : FS_DIR_ENTRY_FILE;
 		entry->size = 0; /* cannot fill in size, sorry.. */
 	}
 
+	cookie->done = true;
 	k_sem_give(&cookie->sem);
 
 	return 0;
@@ -699,19 +739,21 @@ static int rpmsgfs_stat_handler(struct rpmsg_endpoint *ept, void *data, size_t l
 				void *priv)
 {
 	struct rpmsgfs_header_s *header = data;
-	struct rpmsgfs_cookie_s *cookie = (struct rpmsgfs_cookie_s *)(uintptr_t)header->cookie;
+	struct rpmsgfs_cookie_s *cookie = priv;
 	struct rpmsgfs_fstat_s *rsp = data;
 	struct fs_dirent *entry = cookie->data;
 
 	cookie->result = header->result;
+	if (cookie->result >= 0 && len < offsetof(struct rpmsgfs_fstat_s, pathname)) {
+		cookie->result = -EIO;
+	}
 	if (cookie->result >= 0) {
 		entry->size = rsp->buf.size;
 		entry->type =
 			rsp->buf.mode & RPMSGFS_S_IFDIR ? FS_DIR_ENTRY_DIR : FS_DIR_ENTRY_FILE;
-		strncpy(entry->name, rsp->pathname, sizeof(entry->name) - 1);
-		entry->name[sizeof(entry->name) - 1] = 0;
 	}
 
+	cookie->done = true;
 	k_sem_give(&cookie->sem);
 
 	return 0;
@@ -721,11 +763,15 @@ static int rpmsgfs_statfs_handler(struct rpmsg_endpoint *ept, void *data, size_t
 				  void *priv)
 {
 	struct rpmsgfs_header_s *header = data;
-	struct rpmsgfs_cookie_s *cookie = (struct rpmsgfs_cookie_s *)(uintptr_t)header->cookie;
+	struct rpmsgfs_cookie_s *cookie = priv;
 	struct rpmsgfs_statfs_s *rsp = data;
 	struct fs_statvfs *stat = cookie->data;
 
 	cookie->result = header->result;
+	/* A successful reply carries all fields; check the length as the other handlers do */
+	if (cookie->result >= 0 && len < sizeof(*rsp)) {
+		cookie->result = -EIO;
+	}
 	if (cookie->result >= 0) {
 		stat->f_bsize = rsp->bsize;
 		stat->f_frsize = rsp->bsize;
@@ -733,6 +779,7 @@ static int rpmsgfs_statfs_handler(struct rpmsg_endpoint *ept, void *data, size_t
 		stat->f_bfree = rsp->bfree;
 	}
 
+	cookie->done = true;
 	k_sem_give(&cookie->sem);
 
 	return 0;
@@ -742,17 +789,26 @@ static int rpmsgfs_read_handler(struct rpmsg_endpoint *ept, void *data, size_t l
 				void *priv)
 {
 	struct rpmsgfs_header_s *header = data;
-	struct rpmsgfs_cookie_s *cookie = (struct rpmsgfs_cookie_s *)(uintptr_t)header->cookie;
+	struct rpmsgfs_cookie_s *cookie = priv;
 	struct rpmsgfs_file_content_s *rsp = data;
 	struct iovec *read = cookie->data;
 
 	cookie->result = header->result;
 	if (cookie->result > 0) {
-		memcpy((uint8_t *)read->iov_base + read->iov_len, rsp->buf, cookie->result);
-		read->iov_len += cookie->result;
+		size_t count = cookie->result;
+
+		/* Reject a reply that reports more than it carries or than was requested */
+		if (len < sizeof(*rsp) || count > len - sizeof(*rsp) ||
+		    count > cookie->size - read->iov_len) {
+			cookie->result = -EIO;
+		} else {
+			memcpy((uint8_t *)read->iov_base + read->iov_len, rsp->buf, count);
+			read->iov_len += count;
+		}
 	}
 
-	if (cookie->result <= 0 || read->iov_len >= rsp->count) {
+	if (cookie->result <= 0 || read->iov_len >= cookie->size) {
+		cookie->done = true;
 		k_sem_give(&cookie->sem);
 	}
 
@@ -795,13 +851,29 @@ static int rpmsgfs_callback(struct rpmsg_endpoint *ept, void *data, size_t len, 
 			    void *priv)
 {
 	struct rpmsgfs_header_s *header = data;
-	uint32_t command = header->command;
+	struct rpmsgfs_cookie_s *cookie;
+	k_spinlock_key_t key;
 
-	LOG_DBG("%s: command: %u", __func__, command);
-
-	if (command < ARRAY_SIZE(g_rpmsgfs_handler)) {
-		return g_rpmsgfs_handler[command](ept, data, len, src, priv);
+	if (len < sizeof(*header)) {
+		return RPMSG_SUCCESS;
 	}
+
+	LOG_DBG("%s: command: %u", __func__, header->command);
+
+	/* Hold the lock so that a request cannot return while its reply is handled */
+	key = k_spin_lock(&cookie_lock);
+	SYS_SLIST_FOR_EACH_CONTAINER(&cookie_list, cookie, node) {
+		if (cookie->ept == ept && cookie->id == header->cookie &&
+		    cookie->command == header->command) {
+			g_rpmsgfs_handler[cookie->command](ept, data, len, src, cookie);
+			/* A completed request accepts no further replies */
+			if (cookie->done) {
+				sys_slist_find_and_remove(&cookie_list, &cookie->node);
+			}
+			break;
+		}
+	}
+	k_spin_unlock(&cookie_lock, key);
 
 	return RPMSG_SUCCESS;
 }
