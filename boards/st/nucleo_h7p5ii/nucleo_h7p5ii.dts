@@ -32,6 +32,7 @@
 	};
 
 	chosen {
+		zephyr,canbus = &fdcan1;
 		zephyr,console = &usart2;
 		zephyr,shell-uart = &usart2;
 	};
@@ -105,6 +106,25 @@
 	mul-n = <130>;
 	div-p = <1>;
 	div-q = <8>;
+	status = "okay";
+};
+
+&pll2 {
+	/*
+	 * f(hse_ck)    =  24 MHz
+	 * f(vco2_ck)   = 160 MHz: (24 / 12) * 80
+	 * f(pll2_p_ck) =  80 MHz: (160 / 2)
+	 * pll2_q_ck is not used
+	 * pll2_r_ck is not used
+	 * pll2_s_ck is not used
+	 * pll2_t_ck is not used
+	 *
+	 * This configuration allows operation of PLL2 in VCOL mode.
+	 */
+	clocks = <&clk_hse>;
+	div-m = <12>;
+	mul-n = <80>;
+	div-p = <2>;
 	status = "okay";
 };
 
@@ -218,6 +238,15 @@
 		pinctrl-names = "default";
 		status = "okay";
 	};
+};
+
+/* CN14 FDCAN connector instance */
+&fdcan1 {
+	clocks = <&rcc STM32_CLOCK(APB1_2, 8)>,
+		 <&rcc STM32_SRC_PLL2_P FDCAN_SEL(2)>;
+	pinctrl-0 = <&fdcan1_rx_pb12 &fdcan1_tx_pb13>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 /* ADC1 - used by analog sensors */
