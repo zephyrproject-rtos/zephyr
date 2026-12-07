@@ -136,13 +136,15 @@ rsource "../audio/Kconfig"
 
 config BT_BUF_EVT_DISCARDABLE_SIZE
 	int "Maximum supported discardable HCI Event buffer length"
-	range 44 $(UINT8_MAX) if !BT_EXT_ADV && BT_HCI_ADV_REPORT_CHAN_IDX
+	range 44 $(UINT8_MAX) if !BT_EXT_ADV && \
+				 (BT_HCI_ADV_REPORT_CHAN_IDX || BT_CTLR_ADV_REPORT_CHAN_IDX)
 	range 43 $(UINT8_MAX) if !BT_EXT_ADV
 	range 58 $(UINT8_MAX) if BT_EXT_ADV
 	# LE Extended Advertising Report event
 	default $(UINT8_MAX) if BT_CLASSIC
 	# Le Advertising Report event
-	default 44 if !BT_EXT_ADV && BT_HCI_ADV_REPORT_CHAN_IDX
+	default 44 if !BT_EXT_ADV && \
+		      (BT_HCI_ADV_REPORT_CHAN_IDX || BT_CTLR_ADV_REPORT_CHAN_IDX)
 	default 43 if !BT_EXT_ADV
 	default 58 if BT_EXT_ADV && BT_MESH
 	default BT_BUF_EVT_RX_SIZE if BT_EXT_ADV
