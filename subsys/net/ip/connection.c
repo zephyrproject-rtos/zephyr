@@ -619,6 +619,7 @@ static void conn_raw_socket_deliver(struct net_pkt *pkt, struct net_conn *conn,
 {
 	struct net_pkt *raw_pkt;
 	struct net_pkt_cursor cur;
+	__maybe_unused size_t raw_len = 0;
 
 	net_pkt_cursor_backup(pkt, &cur);
 	net_pkt_cursor_init(pkt);
@@ -635,14 +636,21 @@ static void conn_raw_socket_deliver(struct net_pkt *pkt, struct net_conn *conn,
 		goto out;
 	}
 
+	/* Unless the callback drops raw_pkt, it hands it to a socket whose
+	 * reader may release it before the callback returns, so take the
+	 * length for the statistics first.
+	 */
+	if (IS_ENABLED(CONFIG_NET_STATISTICS_RAW) && !is_ip) {
+		raw_len = net_pkt_get_len(raw_pkt);
+	}
+
 	if (cb(conn, raw_pkt, NULL, NULL, user_data) == NET_DROP) {
 		if (!is_ip) {
 			net_stats_update_raw_drop(net_pkt_iface(pkt));
 		}
 		net_pkt_unref(raw_pkt);
 	} else if (!is_ip) {
-		net_stats_update_raw_recv(net_pkt_iface(pkt),
-					 net_pkt_get_len(raw_pkt));
+		net_stats_update_raw_recv(net_pkt_iface(pkt), raw_len);
 	}
 
 out:
