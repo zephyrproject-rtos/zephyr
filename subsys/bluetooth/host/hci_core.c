@@ -800,6 +800,8 @@ uint8_t bt_get_phy(uint8_t hci_phy)
 		return BT_GAP_LE_PHY_2M;
 	case BT_HCI_LE_PHY_CODED:
 		return BT_GAP_LE_PHY_CODED;
+	case BT_HCI_LE_PHY_HDT:
+		return BT_GAP_LE_PHY_HDT;
 	default:
 		return 0;
 	}
@@ -1426,10 +1428,55 @@ static int hci_le_read_phy(struct bt_conn *conn)
 }
 #endif /* defined(CONFIG_BT_USER_PHY_UPDATE) */
 
+/* Prepare the PHY preferences for a LE Set (Default) PHY command.
+ *
+ * A v7.0 Controller that supports HDT may move the link to the HDT PHY when the Host has no
+ * preference in both directions. As the Host does not request HDT yet, replace "no preference"
+ * in both directions with an explicit set of the GFSK PHYs that the Controller supports.
+ *
+ * A preference in one direction only can be left as the application asked: a link uses the HDT
+ * PHY or a GFSK PHY in both directions, never one of each (Core 7.0, [Vol 6] Part B, Section
+ * 5.1.10), so an explicit GFSK preference in one direction keeps the whole link on a GFSK PHY.
+ *
+ * The HDT feature bit is on LE feature page 1, which is not always read, so this is done for
+ * every v7.0 or later Controller. It is not done for older Controllers, which can not support
+ * HDT. Before the first LE Set Default PHY the Controller default is already explicit (1M, plus
+ * 2M if supported). The caller rejects non-GFSK preference bits, so no masking is needed here.
+ */
+static void phy_prefs_prepare(uint8_t *all_phys, uint8_t *pref_tx_phy, uint8_t *pref_rx_phy)
+{
+	uint8_t gfsk;
+
+	if (bt_dev.hci_version < BT_HCI_VERSION_7_0) {
+		return;
+	}
+
+	if ((*all_phys & (BT_HCI_LE_PHY_TX_ANY | BT_HCI_LE_PHY_RX_ANY)) !=
+	    (BT_HCI_LE_PHY_TX_ANY | BT_HCI_LE_PHY_RX_ANY)) {
+		return;
+	}
+
+	gfsk = BT_HCI_LE_PHY_PREFER_1M;
+
+	if (BT_FEAT_LE_PHY_2M(bt_dev.le.features)) {
+		gfsk |= BT_HCI_LE_PHY_PREFER_2M;
+	}
+
+	if (BT_FEAT_LE_PHY_CODED(bt_dev.le.features)) {
+		gfsk |= BT_HCI_LE_PHY_PREFER_CODED;
+	}
+
+	*all_phys &= ~(BT_HCI_LE_PHY_TX_ANY | BT_HCI_LE_PHY_RX_ANY);
+	*pref_tx_phy = gfsk;
+	*pref_rx_phy = gfsk;
+}
+
 int bt_le_set_default_phy(uint8_t all_phys, uint8_t pref_tx_phy, uint8_t pref_rx_phy)
 {
 	struct bt_hci_cp_le_set_default_phy *cp;
 	struct net_buf *buf;
+
+	phy_prefs_prepare(&all_phys, &pref_tx_phy, &pref_rx_phy);
 
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
@@ -1449,6 +1496,8 @@ int bt_le_set_phy(struct bt_conn *conn, uint8_t all_phys,
 {
 	struct bt_hci_cp_le_set_phy *cp;
 	struct net_buf *buf;
+
+	phy_prefs_prepare(&all_phys, &pref_tx_phy, &pref_rx_phy);
 
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
