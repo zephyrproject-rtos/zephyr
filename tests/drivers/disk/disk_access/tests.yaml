@@ -72,6 +72,18 @@ tests:
     platform_type:
       - mcu
     filter: dt_compat_enabled("st,stm32-sdmmc")
+  drivers.disk.stm32_sdmmc_legacy:
+    extra_configs:
+      - CONFIG_SDMMC_STM32=y
+      - CONFIG_SDMMC_STM32_CLOCK_CHECK=n
+      - CONFIG_SDMMC_SUBSYS=n
+    platform_allow:
+      - stm32h573i_dk/stm32h573xx
+      - stm32h7s78_dk/stm32h7s7xx
+      - stm32l562e_dk/stm32l562xx
+      - stm32n6570_dk/stm32n657xx/sb
+      - stm32h5f5j_dk/stm32h5f5xx
+      - stm32h747i_disco/stm32h747xx/m7
   drivers.disk.simulator.no_explicit_erase:
     extra_args: DTC_OVERLAY_FILE=boards/native_sim_no_explicit_erase.overlay
     extra_configs:
