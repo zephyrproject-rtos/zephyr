@@ -737,6 +737,12 @@ I2S
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
 
+* The direction of an STM32 SAI sub-block is now chosen by :c:func:`i2s_configure` instead of by
+  the ``dma-names`` property of the sub-block node. The ``dma-names`` property is deprecated and
+  its value is ignored, so a board or application that set ``dma-names = "tx"`` or ``"rx"`` can
+  remove it. The sub-block's ``dmas`` property must now hold exactly one DMA channel. Switching a
+  sub-block to the other direction drops the blocks still queued for the previous one.
+
 I3C
 ===
 

@@ -764,7 +764,6 @@ zephyr_jpegenc: &jpeg {
 	pinctrl-names = "default";
 	mclk-enable;
 	mclk-divider = "div-256";
-	dma-names = "tx";
 	status = "okay";
 };
 
@@ -772,6 +771,5 @@ zephyr_jpegenc: &jpeg {
 	pinctrl-0 = <&sai1_sd_b_pe3>;
 	pinctrl-names = "default";
 	synchronous;
-	dma-names = "rx";
 	status = "okay";
 };
