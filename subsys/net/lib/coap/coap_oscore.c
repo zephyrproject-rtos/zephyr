@@ -263,6 +263,8 @@ int coap_oscore_protect(uint8_t *coap_msg, uint32_t coap_msg_len, uint8_t *oscor
 #define PAYLOAD_MARKER  0xFFU
 #define HEADER_SIZE     4U
 
+#define OSCORE_OPTION_MAX_LEN 255U
+
 /* Options that RFC 8613 Section 4.1 leaves unprotected only (Class U). */
 static bool outer_option_is_class_u(uint16_t code)
 {
@@ -336,6 +338,9 @@ static uint8_t option_ext_write(uint8_t *msg, uint32_t *pos, uint16_t val)
 /* RFC 8613 Section 8.2: discard the Class E options of the unprotected message.
  * They are not integrity protected and uoscore would merge them into the
  * decrypted request. The message never grows, so it is rewritten in place.
+ *
+ * Returns -ENOTSUP for an OSCORE option that is repeated or too long, which
+ * RFC 7252 Section 5.4 treats like an unrecognized critical option.
  */
 static int discard_outer_class_e_options(uint8_t *msg, uint32_t *msg_len)
 {
@@ -344,6 +349,7 @@ static int discard_outer_class_e_options(uint8_t *msg, uint32_t *msg_len)
 	uint32_t wr;
 	uint16_t code = 0U;
 	uint16_t kept_code = 0U;
+	bool oscore_found = false;
 
 	if ((len < HEADER_SIZE) || ((len - HEADER_SIZE) < (msg[0] & 0x0FU))) {
 		return -EINVAL;
@@ -372,6 +378,14 @@ static int discard_outer_class_e_options(uint8_t *msg, uint32_t *msg_len)
 
 		if (u16_add_overflow(code, delta, &code)) {
 			return -EINVAL;
+		}
+
+		if (code == COAP_OPTION_OSCORE) {
+			if (oscore_found || (value_len > OSCORE_OPTION_MAX_LEN)) {
+				return -ENOTSUP;
+			}
+
+			oscore_found = true;
 		}
 
 		if (outer_option_is_class_u(code)) {
@@ -449,11 +463,13 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 		return -EINVAL;
 	}
 
-	if (discard_outer_class_e_options(oscore_msg, &oscore_msg_len) < 0) {
+	ret = discard_outer_class_e_options(oscore_msg, &oscore_msg_len);
+	if (ret < 0) {
 		if (error_code != NULL) {
-			*error_code = COAP_RESPONSE_CODE_BAD_REQUEST;
+			*error_code = (ret == -ENOTSUP) ? COAP_RESPONSE_CODE_BAD_OPTION
+							: COAP_RESPONSE_CODE_BAD_REQUEST;
 		}
-		return -EINVAL;
+		return ret;
 	}
 
 	/* Recipient IDs and ID Contexts can be short/low-entropy, so several
