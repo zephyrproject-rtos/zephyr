@@ -14,11 +14,12 @@ sys.path.insert(0, str(ZEPHYR_BASE / "scripts" / "ci"))
 
 import check_pr  # noqa: E402
 from pr_checks import PullRequest, PullRequestCheck  # noqa: E402
+from pr_checks.description import Description  # noqa: E402
 from pr_checks.title import Title  # noqa: E402
 
 
-def pull_request(title, branch):
-    return {"title": title, "head": {"ref": branch}}
+def pull_request(title, branch, body="Describes the change."):
+    return {"title": title, "body": body, "head": {"ref": branch}}
 
 
 @pytest.fixture
@@ -49,6 +50,22 @@ def run(monkeypatch, tmp_path, capsys):
 def test_title(title, branch, rejected):
     check = Title()
     check.run(PullRequest(pull_request(title, branch)))
+
+    assert bool(check.failures) == rejected
+
+
+@pytest.mark.parametrize(
+    "body, rejected",
+    [
+        (None, True),
+        ("", True),
+        (" \r\n", True),
+        ("Fixes the UART overrun handling.", False),
+    ],
+)
+def test_description(body, rejected):
+    check = Description()
+    check.run(PullRequest(pull_request("doc: fix typo", "fix_typo", body)))
 
     assert bool(check.failures) == rejected
 

@@ -83,10 +83,6 @@ def main(argv):
             print(f"Pull request is labeled as \"{label.name}\".")
             fail = True
 
-    if not pr.body:
-        print("Pull request is description is empty.")
-        fail = True
-
     if fail:
         print("This workflow fails so that the pull request cannot be merged.")
         sys.exit(1)
