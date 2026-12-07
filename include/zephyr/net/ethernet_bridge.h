@@ -73,6 +73,13 @@ struct eth_bridge_iface_context {
 	/* What Ethernet interfaces are bridged together */
 	struct eth_bridge_port ports[NET_ETHERNET_BRIDGE_ETH_INTERFACE_COUNT];
 
+#if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
+	/* The L2 multicast groups joined on the bridge interface, which the
+	 * devices of its ports listen to. Tracked by the Ethernet L2.
+	 */
+	struct net_eth_mcast_addr mcast_addrs[NET_ETH_MCAST_FILTER_COUNT];
+#endif
+
 	/* How many interfaces are bridged atm */
 	size_t count;
 
@@ -97,6 +104,11 @@ struct eth_bridge_iface_context {
  * After the setup is done, the bridge interface can be brought up so
  * that it can start bridging L2 traffic.
  *
+ * The device of the interface is told to listen to the L2 multicast groups
+ * that are joined on the bridge interface, see net_eth_mcast_addr_add(), so
+ * that a device that filters multicast passes up what the bridge interface
+ * listens to.
+ *
  * @param br A pointer to a bridge interface
  * @param iface Interface to add
  *
@@ -114,12 +126,34 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface);
  * the L2 traffic any more. The bridge interface is left in UP state
  * if this case.
  *
+ * The device of the interface stops listening to the L2 multicast groups of
+ * the bridge interface, but for those the interface joined itself.
+ *
  * @param br A pointer to a bridge interface
  * @param iface Interface to remove
  *
  * @return 0 if OK, negative error code otherwise.
  */
 int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface);
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE) || defined(__DOXYGEN__)
+/**
+ * @brief Check if a network interface is a bridge interface
+ *
+ * @param iface Network interface
+ *
+ * @retval true @p iface is a bridge interface.
+ * @retval false @p iface is not a bridge interface.
+ */
+bool net_eth_is_bridge(struct net_if *iface);
+#else
+static inline bool net_eth_is_bridge(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return false;
+}
+#endif
 
 /**
  * @brief Get bridge index according to pointer
