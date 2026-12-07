@@ -22,4 +22,5 @@ supported:
   - rtc
   - spi
   - uart
+  - watchdog
 vendor: st
