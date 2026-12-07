@@ -1198,6 +1198,38 @@ ZTEST(coap, test_tcp_control_block2_number_out_of_range)
 		      "Block context was updated from a refused option");
 }
 
+ZTEST(coap, test_tcp_append_block2_option_numbering)
+{
+	static const struct {
+		enum coap_block_size size;
+		uint32_t current;
+		uint32_t num;
+	} cases[] = {
+		{COAP_BLOCK_16, 48, 3},
+		{COAP_BLOCK_256, 768, 3},
+		{COAP_BLOCK_1024, 2048, 2},
+		{COAP_BLOCK_BERT, 2048, 2},
+	};
+
+	for (int i = 0; i < ARRAY_SIZE(cases); i++) {
+		struct coap_block_context ctx;
+		struct coap_packet req;
+		uint8_t data[64];
+		int r;
+
+		zassert_ok(coap_tcp_packet_init(&req, data, sizeof(data), 0, NULL,
+						COAP_METHOD_GET));
+		zassert_ok(coap_block_transfer_init(&ctx, cases[i].size, 0));
+		ctx.current = cases[i].current;
+
+		r = coap_tcp_append_block2_option(&req, &ctx);
+		zassert_ok(r, "Could not append Block2 option");
+		zassert_equal(coap_get_option_int(&req, COAP_OPTION_BLOCK2),
+			      (cases[i].num << 4) | cases[i].size,
+			      "Wrong Block2 option for case %d", i);
+	}
+}
+
 ZTEST(coap, test_block2_request_more_bit_ignored)
 {
 	struct coap_block_context ctx;
