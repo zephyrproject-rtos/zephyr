@@ -433,6 +433,9 @@ static void l2cap_br_chan_cleanup(struct bt_l2cap_chan *chan)
 	bt_l2cap_br_chan_del(chan);
 }
 
+/* Deletes the channel up to its released() callback, which the caller makes */
+static void l2cap_br_chan_del_unreleased(struct bt_l2cap_chan *chan);
+
 static void l2cap_br_chan_destroy(struct bt_l2cap_chan *chan)
 {
 	struct bt_l2cap_br_chan *br_chan = BR_CHAN(chan);
@@ -603,7 +606,9 @@ static void l2cap_br_rtx_timeout(struct k_work *work)
 		__fallthrough;
 	case BT_L2CAP_DISCONNECTING:
 	case BT_L2CAP_CONNECTING:
-		l2cap_br_chan_cleanup(&chan->chan);
+		bt_l2cap_chan_remove(chan->chan.conn, &chan->chan);
+		l2cap_br_chan_del_unreleased(&chan->chan);
+		bt_l2cap_chan_defer_released(&chan->chan);
 		break;
 	default:
 		break;
@@ -3059,7 +3064,7 @@ void bt_l2cap_br_chan_set_state(struct bt_l2cap_chan *chan, bt_l2cap_chan_state_
 }
 #endif /* CONFIG_BT_L2CAP_LOG_LEVEL_DBG && CONFIG_BT_L2CAP_DYNAMIC_CHANNEL*/
 
-void bt_l2cap_br_chan_del(struct bt_l2cap_chan *chan)
+static void l2cap_br_chan_del_unreleased(struct bt_l2cap_chan *chan)
 {
 	const struct bt_l2cap_chan_ops *ops = chan->ops;
 	struct bt_l2cap_br_chan *br_chan = CONTAINER_OF(chan, struct bt_l2cap_br_chan, chan);
@@ -3099,6 +3104,13 @@ destroy:
 	if (chan->destroy) {
 		chan->destroy(chan);
 	}
+}
+
+void bt_l2cap_br_chan_del(struct bt_l2cap_chan *chan)
+{
+	const struct bt_l2cap_chan_ops *ops = chan->ops;
+
+	l2cap_br_chan_del_unreleased(chan);
 
 	if (ops->released) {
 		ops->released(chan);
