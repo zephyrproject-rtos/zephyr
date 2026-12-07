@@ -1,0 +1,12 @@
+common:
+  tags:
+    - display
+    - gui
+    - input
+tests:
+  libraries.gui.lvgl.input:
+    platform_allow:
+      - native_sim/native/64
+      - native_sim
+    integration_platforms:
+      - native_sim
