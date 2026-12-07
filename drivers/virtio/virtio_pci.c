@@ -5,7 +5,9 @@
  */
 
 #include <errno.h>
+#include <stddef.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/pcie/cap.h>
 #include <zephyr/drivers/pcie/pcie.h>
 #include <zephyr/kernel/mm.h>
 #include <zephyr/logging/log.h>
@@ -15,7 +17,6 @@
 #include <zephyr/drivers/virtio.h>
 #include <zephyr/drivers/virtio/virtqueue.h>
 #include "virtio_common.h"
-#include "assert.h"
 
 #define DT_DRV_COMPAT virtio_pci
 
@@ -76,13 +77,27 @@ struct virtio_pci_common_cfg {
 #define VIRTIO_PCI_CAP_SHARED_MEMORY_CFG 8
 #define VIRTIO_PCI_CAP_VENDOR_CFG 9
 
-#define CABABILITY_LIST_VALID_BIT 4
-#define STATUS_COMMAND_REG 0x1
-#define CAPABILITIES_POINTER_REG 0xd
-#define CAPABILITIES_POINTER_MASK 0xfc
+#define VIRTIO_PCI_CAP_MIN_DWORD (0x40U / sizeof(uint32_t))
+#define VIRTIO_PCI_CONF_DWORDS   (256U / sizeof(uint32_t))
+#define VIRTIO_PCI_MAX_CAPS      48U
+#define VIRTIO_PCI_MAX_BAR       5U
+#define VIRTIO_PCI_COMMON_CFG_MIN_LEN                                                              \
+	offsetof(struct virtio_pci_common_cfg, queue_notify_data)
 
 #define VIRTIO_PCI_CMD_INTX_DISABLE 0x00000400U
 #define VIRTIO_PCI_MSIX_NO_VECTOR   0xffff
+
+struct virtio_pci_cap_spec {
+	uint8_t cfg_type;
+	size_t min_len;
+	bool fixed_len;
+	size_t align;
+};
+
+struct virtio_pci_cap_map {
+	uint8_t *addr;
+	size_t len;
+};
 
 struct virtio_pci_data {
 	volatile struct virtio_pci_common_cfg *common_cfg;
@@ -122,61 +137,6 @@ void virtio_pci_isr(const struct device *dev)
 	}
 
 	k_spin_unlock(&data->isr_lock, key);
-}
-
-static bool virtio_pci_read_cap(
-	pcie_bdf_t bdf, uint8_t cfg_type, void *cap_struct, size_t cap_struct_size)
-{
-	struct virtio_pci_cap tmp;
-	uint16_t status =
-		(sys_le32_to_cpu(pcie_conf_read(bdf, STATUS_COMMAND_REG)) & GENMASK(31, 16)) >> 16;
-
-	if (!(status & BIT(CABABILITY_LIST_VALID_BIT))) {
-		LOG_ERR("no capability list for device with bdf 0x%x", bdf);
-		return false;
-	}
-
-	uint32_t cap_ptr = sys_le32_to_cpu(pcie_conf_read(bdf, CAPABILITIES_POINTER_REG)) &
-			   CAPABILITIES_POINTER_MASK;
-	uint32_t cap_off = cap_ptr / sizeof(uint32_t);
-
-	/*
-	 * Every capability type struct has size and alignment of multiple of 4 bytes
-	 * so pcie_conf_read() can be used directly without aligning
-	 */
-	do {
-		for (int i = 0; i < sizeof(struct virtio_pci_cap) / sizeof(uint32_t); i++) {
-			((uint32_t *)&tmp)[i] = pcie_conf_read(bdf, cap_off + i);
-		}
-		if (tmp.cfg_type == cfg_type) {
-			if (tmp.cap_len < sizeof(struct virtio_pci_cap) ||
-			    tmp.cap_len > cap_struct_size) {
-				LOG_ERR("invalid virtio pci cap_len %u for bdf 0x%x",
-					tmp.cap_len, bdf);
-				return false;
-			}
-			size_t extra_data_words =
-				(tmp.cap_len - sizeof(struct virtio_pci_cap)) / sizeof(uint32_t);
-			size_t extra_data_offset =
-				cap_off + sizeof(struct virtio_pci_cap) / sizeof(uint32_t);
-			struct virtio_pci_cap *cap = cap_struct;
-			uint32_t *extra_data = (uint32_t *)(cap + 1);
-
-			*cap = tmp;
-			cap->offset = sys_le32_to_cpu(cap->offset);
-			cap->length = sys_le32_to_cpu(cap->length);
-
-			for (int i = 0; i < extra_data_words; i++) {
-				extra_data[i] = pcie_conf_read(bdf, extra_data_offset + i);
-			}
-
-			return true;
-		}
-
-		cap_off = (tmp.cap_next & 0xfc) / sizeof(uint32_t);
-	} while (cap_off != 0);
-
-	return false;
 }
 
 static void virtio_pci_reset(const struct device *dev)
@@ -299,24 +259,131 @@ fail:
 	return ret;
 }
 
-static bool virtio_pci_map_cap(pcie_bdf_t bdf, struct virtio_pci_cap *cap, void **virt_ptr)
+static bool virtio_pci_map_cap(pcie_bdf_t bdf, const struct virtio_pci_cap *cap,
+			       const struct virtio_pci_cap_spec *spec,
+			       struct virtio_pci_cap_map *map)
 {
 	struct pcie_bar mbar;
 
 	if (!pcie_get_mbar(bdf, cap->bar, &mbar)) {
-		LOG_ERR("no mbar for capability type %d found", cap->cfg_type);
+		LOG_ERR("no mbar for capability type %u found", cap->cfg_type);
 		return false;
 	}
-	assert(mbar.phys_addr + cap->offset + cap->length <= mbar.phys_addr + mbar.size);
+	if ((cap->length < spec->min_len) || (cap->offset > mbar.size) ||
+	    (cap->length > (mbar.size - cap->offset)) ||
+	    (mbar.phys_addr > (UINTPTR_MAX - cap->offset))) {
+		goto invalid;
+	}
+
+	uintptr_t phys_addr = mbar.phys_addr + cap->offset;
+
+	if (((cap->length - 1U) > (UINTPTR_MAX - phys_addr)) ||
+	    ((phys_addr & (spec->align - 1U)) != 0U)) {
+		goto invalid;
+	}
+
+	size_t map_len = spec->fixed_len ? spec->min_len : cap->length;
 
 #ifdef CONFIG_MMU
-	k_mem_map_phys_bare((uint8_t **)virt_ptr, mbar.phys_addr + cap->offset,
-			    cap->length, K_MEM_PERM_RW | K_MEM_CACHE_NONE);
+	size_t page_offset = phys_addr & (CONFIG_MMU_PAGE_SIZE - 1U);
+	uintptr_t aligned_phys;
+	size_t aligned_size;
+	uint8_t *base;
+
+	if (map_len > (SIZE_MAX - (CONFIG_MMU_PAGE_SIZE - 1U) - page_offset)) {
+		goto invalid;
+	}
+	(void)k_mem_region_align(&aligned_phys, &aligned_size, phys_addr, map_len,
+				 CONFIG_MMU_PAGE_SIZE);
+	if ((aligned_size - 1U) > (UINTPTR_MAX - aligned_phys)) {
+		goto invalid;
+	}
+	k_mem_map_phys_bare(&base, aligned_phys, aligned_size, K_MEM_PERM_RW | K_MEM_CACHE_NONE);
+	map->addr = base + page_offset;
 #else
-	*virt_ptr = (void *)(mbar.phys_addr + cap->offset);
+	map->addr = (uint8_t *)phys_addr;
 #endif
+	map->len = map_len;
 
 	return true;
+
+invalid:
+	LOG_ERR("invalid BAR range for cap type %u (off 0x%x len 0x%x bar 0x%zx)",
+		cap->cfg_type, cap->offset, cap->length, mbar.size);
+	return false;
+}
+
+static void virtio_pci_unmap_cap(const struct virtio_pci_cap_map *map)
+{
+#ifdef CONFIG_MMU
+	if (map->addr != NULL) {
+		k_mem_unmap_phys_bare(map->addr, map->len);
+	}
+#else
+	ARG_UNUSED(map);
+#endif
+}
+
+static int virtio_pci_find_map_cap(pcie_bdf_t bdf, uint32_t first_cap,
+				   const struct virtio_pci_cap_spec *spec,
+				   struct virtio_pci_cap_map *map, uint32_t *notify_off_multiplier)
+{
+	size_t min_cap_len = (spec->cfg_type == VIRTIO_PCI_CAP_NOTIFY_CFG)
+				     ? sizeof(struct virtio_pci_notify_cap)
+				     : sizeof(struct virtio_pci_cap);
+	uint32_t cap_off = first_cap;
+	bool saw_candidate = false;
+
+	for (uint32_t steps = 0U; (cap_off != 0U) && (steps < VIRTIO_PCI_MAX_CAPS); steps++) {
+		if (cap_off < VIRTIO_PCI_CAP_MIN_DWORD) {
+			LOG_ERR("invalid virtio pci cap offset 0x%x for bdf 0x%x",
+				(uint32_t)(cap_off * sizeof(uint32_t)), bdf);
+			break;
+		}
+
+		uint32_t d0 = pcie_conf_read(bdf, cap_off);
+		uint8_t cap_len = (uint8_t)((d0 >> 16U) & 0xffU);
+		uint8_t type = (uint8_t)((d0 >> 24U) & 0xffU);
+		uint32_t next_off = PCIE_CONF_CAP_NEXT(d0);
+
+		if ((PCIE_CONF_CAP_ID(d0) == PCI_CAP_ID_VNDR) && (type == spec->cfg_type)) {
+			size_t cap_avail = (VIRTIO_PCI_CONF_DWORDS - cap_off) * sizeof(uint32_t);
+
+			if (((size_t)cap_len < min_cap_len) || ((size_t)cap_len > cap_avail)) {
+				LOG_ERR("invalid virtio pci cap_len %u for bdf 0x%x", cap_len, bdf);
+				cap_off = next_off;
+				continue;
+			}
+
+			struct virtio_pci_cap cap = {0};
+
+			cap.cfg_type = type;
+			cap.bar = (uint8_t)(pcie_conf_read(bdf, cap_off + 1U) & 0xffU);
+			cap.offset = pcie_conf_read(bdf, cap_off + 2U);
+			cap.length = pcie_conf_read(bdf, cap_off + 3U);
+
+			if ((cap.bar <= VIRTIO_PCI_MAX_BAR) &&
+			    !((spec->cfg_type == VIRTIO_PCI_CAP_DEVICE_CFG) &&
+			      (cap.length == 0U))) {
+				saw_candidate = true;
+				if (virtio_pci_map_cap(bdf, &cap, spec, map)) {
+					if (notify_off_multiplier != NULL) {
+						*notify_off_multiplier =
+							pcie_conf_read(bdf, cap_off + 4U);
+					}
+					return 0;
+				}
+			}
+		}
+
+		cap_off = next_off;
+	}
+
+	if (spec->cfg_type != VIRTIO_PCI_CAP_DEVICE_CFG) {
+		LOG_ERR("failed to map virtio pci cap type %u for bdf 0x%x", spec->cfg_type, bdf);
+	}
+
+	return saw_candidate ? -ENODEV : -ENOENT;
 }
 
 static uint32_t virtio_pci_read_device_feature_word(const struct device *dev, uint32_t word_n)
@@ -399,61 +466,64 @@ static int virtio_pci_init_common(const struct device *dev)
 {
 	const struct virtio_pci_config *conf = dev->config;
 	struct virtio_pci_data *data = dev->data;
-	struct virtio_pci_cap vpc;
-	struct virtio_pci_notify_cap vpnc = { .notify_off_multiplier = 0 };
-	void *isr_status = NULL;
+	pcie_bdf_t bdf = conf->pcie->bdf;
+	struct virtio_pci_cap_map common_map = {0};
+	struct virtio_pci_cap_map isr_map = {0};
+	struct virtio_pci_cap_map notify_map = {0};
+	struct virtio_pci_cap_map dev_map = {0};
+	uint32_t notify_off_multiplier = 0U;
+	int ret = -ENODEV;
+	int rc;
 
-	if (conf->pcie->bdf == PCIE_BDF_NONE) {
+	if (bdf == PCIE_BDF_NONE) {
 		LOG_ERR("no virtio pci device with id 0x%x on the bus", conf->pcie->id);
 		return -ENODEV;
 	}
-	LOG_INF(
-		"found virtio pci device with id 0x%x and bdf 0x%x", conf->pcie->id, conf->pcie->bdf
-	);
+	LOG_INF("found virtio pci device with id 0x%x and bdf 0x%x", conf->pcie->id, bdf);
 
-	pcie_set_cmd(conf->pcie->bdf, VIRTIO_PCI_CMD_INTX_DISABLE, true);
-	pcie_set_cmd(conf->pcie->bdf, PCIE_CONF_CMDSTAT_MASTER, false);
+	pcie_set_cmd(bdf, VIRTIO_PCI_CMD_INTX_DISABLE, true);
+	pcie_set_cmd(bdf, PCIE_CONF_CMDSTAT_MASTER, false);
 
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_COMMON_CFG, &vpc, sizeof(vpc))) {
-		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, (void **)&data->common_cfg)) {
-			return -ENODEV;
-		}
-	} else {
-		LOG_ERR(
-			"no VIRTIO_PCI_CAP_COMMON_CFG for the device with id 0x%x and bdf 0x%x, legacy device?",
-			conf->pcie->id,
-			conf->pcie->bdf
-		);
+	if ((pcie_conf_read(bdf, PCIE_CONF_CMDSTAT) & PCIE_CONF_CMDSTAT_CAPS) == 0U) {
+		LOG_ERR("no capability list for device with bdf 0x%x", bdf);
 		return -ENODEV;
 	}
 
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_ISR_CFG, &vpc, sizeof(vpc))) {
-		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, &isr_status)) {
-			return -ENODEV;
-		}
-	} else {
-		LOG_ERR(
-			"no VIRTIO_PCI_CAP_ISR_CFG for the device with id 0x%x and bdf 0x%x",
-			conf->pcie->id,
-			conf->pcie->bdf
-		);
-		return -ENODEV;
-	}
+	static const struct virtio_pci_cap_spec common_spec = {
+		.cfg_type = VIRTIO_PCI_CAP_COMMON_CFG,
+		.min_len = VIRTIO_PCI_COMMON_CFG_MIN_LEN,
+		.fixed_len = true,
+		.align = 4U,
+	};
+	static const struct virtio_pci_cap_spec isr_spec = {
+		.cfg_type = VIRTIO_PCI_CAP_ISR_CFG,
+		.min_len = sizeof(uint8_t),
+		.fixed_len = true,
+		.align = 1U,
+	};
+	static const struct virtio_pci_cap_spec notify_spec = {
+		.cfg_type = VIRTIO_PCI_CAP_NOTIFY_CFG,
+		.min_len = sizeof(uint16_t),
+		.fixed_len = false,
+		.align = 2U,
+	};
+	static const struct virtio_pci_cap_spec dev_spec = {
+		.cfg_type = VIRTIO_PCI_CAP_DEVICE_CFG,
+		.min_len = 1U,
+		.fixed_len = false,
+		.align = 4U,
+	};
+	uint32_t first_cap = PCIE_CONF_CAPPTR_FIRST(pcie_conf_read(bdf, PCIE_CONF_CAPPTR));
 
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_NOTIFY_CFG, &vpnc, sizeof(vpnc))) {
-		if (!virtio_pci_map_cap(
-				conf->pcie->bdf, (struct virtio_pci_cap *)&vpnc,
-				(void **)&data->notify_cfg)) {
-			return -ENODEV;
-		}
-		data->notify_off_multiplier = sys_le32_to_cpu(vpnc.notify_off_multiplier);
-	} else {
-		LOG_ERR(
-			"no VIRTIO_PCI_CAP_NOTIFY_CFG for the device with id 0x%x and bdf 0x%x",
-			conf->pcie->id,
-			conf->pcie->bdf
-		);
-		return -ENODEV;
+	if (virtio_pci_find_map_cap(bdf, first_cap, &common_spec, &common_map, NULL) != 0) {
+		goto fail;
+	}
+	if (virtio_pci_find_map_cap(bdf, first_cap, &isr_spec, &isr_map, NULL) != 0) {
+		goto fail;
+	}
+	if (virtio_pci_find_map_cap(bdf, first_cap, &notify_spec, &notify_map,
+				    &notify_off_multiplier) != 0) {
+		goto fail;
 	}
 
 	/*
@@ -461,24 +531,14 @@ static int virtio_pci_init_common(const struct device *dev)
 	 * 4.1.4.6. It states that there may be more than one such capability per device, however
 	 * none of the devices specified in the Device Types (chapter 5) state that they need more
 	 * than one (its always one or zero virtio_devtype_config structs), so we are just trying to
-	 * read the first one
+	 * find the first usable one
 	 */
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_DEVICE_CFG, &vpc, sizeof(vpc))) {
-		if (!virtio_pci_map_cap(
-				conf->pcie->bdf, &vpc, (void **)&data->device_specific_cfg)) {
-			return -ENODEV;
-		}
-
-		data->dev_cfg_len = vpc.length;
-	} else {
-		data->device_specific_cfg = NULL;
-		data->dev_cfg_len = 0;
-		LOG_INF(
-			"no VIRTIO_PCI_CAP_DEVICE_CFG for the device with id 0x%x and bdf 0x%x",
-			conf->pcie->id,
-			conf->pcie->bdf
-		);
+	rc = virtio_pci_find_map_cap(bdf, first_cap, &dev_spec, &dev_map, NULL);
+	if ((rc != 0) && (rc != -ENOENT)) {
+		goto fail;
 	}
+
+	data->common_cfg = (volatile struct virtio_pci_common_cfg *)(void *)common_map.addr;
 
 	/*
 	 * The device initialization goes as follows (see 3.1.1):
@@ -494,7 +554,7 @@ static int virtio_pci_init_common(const struct device *dev)
 	 *   finalize_init() from api
 	 */
 
-	pcie_set_cmd(conf->pcie->bdf, PCIE_CONF_CMDSTAT_MEM, true);
+	pcie_set_cmd(bdf, PCIE_CONF_CMDSTAT_MEM, true);
 
 	virtio_pci_reset(dev);
 
@@ -525,19 +585,34 @@ static int virtio_pci_init_common(const struct device *dev)
 			conf->pcie->bdf
 		);
 		virtio_pci_write_status_bit(dev, DEVICE_STATUS_FAILED);
-		return -ENOTSUP;
+		ret = -ENOTSUP;
+		goto fail;
 	}
 
 	virtio_pci_write_driver_feature_bit(dev, VIRTIO_F_VERSION_1, 1);
 
+	data->notify_cfg = notify_map.addr;
+	data->notify_off_multiplier = notify_off_multiplier;
+	data->device_specific_cfg = dev_map.addr;
+	data->dev_cfg_len = dev_map.len;
+
 	k_spinlock_key_t key = k_spin_lock(&data->isr_lock);
 
-	data->isr_status = isr_status;
+	data->isr_status = isr_map.addr;
 	k_spin_unlock(&data->isr_lock, key);
-	pcie_set_cmd(conf->pcie->bdf, PCIE_CONF_CMDSTAT_MASTER, true);
-	pcie_set_cmd(conf->pcie->bdf, VIRTIO_PCI_CMD_INTX_DISABLE, false);
+	pcie_set_cmd(bdf, PCIE_CONF_CMDSTAT_MASTER, true);
+	pcie_set_cmd(bdf, VIRTIO_PCI_CMD_INTX_DISABLE, false);
 
 	return 0;
+
+fail:
+	data->common_cfg = NULL;
+	virtio_pci_unmap_cap(&dev_map);
+	virtio_pci_unmap_cap(&notify_map);
+	virtio_pci_unmap_cap(&isr_map);
+	virtio_pci_unmap_cap(&common_map);
+
+	return ret;
 };
 
 void *virtio_pci_get_device_specific_config(const struct device *dev, size_t *len)
