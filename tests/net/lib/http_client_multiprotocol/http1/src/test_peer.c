@@ -39,6 +39,8 @@ static struct http_client_request req;
 static int listen_fd = -1;
 static int conn = -1;
 static bool session_async;
+/* Connection taken over from the client after a protocol switch. */
+static int switched_sock = -1;
 
 /* What the peer has read and not consumed yet, and the request head taken
  * from it, NUL-terminated.
@@ -573,6 +575,213 @@ static void run_upgrade_offered(bool async)
 			       "\r\n"
 			       "hello");
 	assert_complete(200, "hello");
+
+	get_exchange("/next", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+	assert_complete(200, "ok");
+}
+
+#define SWITCH_ACCEPT "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+#define SWITCH_RESPONSE                                                                            \
+	"HTTP/1.1 101 Switching Protocols\r\n"                                                     \
+	"Upgrade: websocket\r\n"                                                                   \
+	"Connection: Upgrade\r\n"                                                                  \
+	"Sec-WebSocket-Accept: " SWITCH_ACCEPT "\r\n"                                              \
+	"\r\n"
+
+/* Ask the peer to switch the connection to another protocol. */
+static void start_upgrade(void)
+{
+	static const struct http_client_header headers[] = {
+		{ "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==" },
+		{ "Sec-WebSocket-Version", "13" },
+	};
+
+	memset(&req, 0, sizeof(req));
+	req.method = HTTP_GET;
+	req.url = "/chat";
+	req.upgrade = "websocket";
+	req.header_fields = headers;
+	req.headers_count = ARRAY_SIZE(headers);
+	start_request(TEST_REQUEST_TIMEOUT_MS);
+
+	expect_head();
+	zassert_true(head_has("connection: upgrade"), "Connection missing: %s", head);
+	zassert_true(head_has("upgrade: websocket"), "Upgrade missing: %s", head);
+	zassert_true(head_has("sec-websocket-version: 13"), "header missing: %s", head);
+}
+
+/* Take the switched connection over, with the given data received on it
+ * along with the response.
+ */
+static void take_over(const char *leftover)
+{
+	struct zsock_timeval tv = { .tv_sec = PEER_RECV_TIMEOUT_MS / MSEC_PER_SEC };
+	const uint8_t *data = NULL;
+	size_t len = SIZE_MAX;
+	int ret;
+
+	ret = http_client_detach(&client, &data, &len);
+	zassert_true(ret >= 0, "connection not handed over (%d)", ret);
+	switched_sock = ret;
+
+	zassert_equal(len, strlen(leftover), "%zu bytes left over", len);
+	zassert_mem_equal(data, leftover, len, "unexpected data left over");
+	zassert_equal(tcp_ctx.sock, -1, "socket still with the transport");
+
+	ret = http_client_detach(&client, &data, &len);
+	zassert_equal(ret, -ENOTCONN, "connection handed over twice (%d)", ret);
+
+	ret = zsock_setsockopt(switched_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &tv,
+			       sizeof(tv));
+	zassert_ok(ret, "setting the receive timeout failed (%d)", -errno);
+}
+
+/* The peer's data arrives on the connection taken over. */
+static void expect_switched(const char *text)
+{
+	char buf[32];
+	int ret;
+
+	zassert_true(strlen(text) <= sizeof(buf), "too much to read");
+
+	ret = zsock_recv(switched_sock, buf, sizeof(buf), 0);
+	zassert_equal(ret, strlen(text), "unexpected read on the connection (%d)", ret);
+	zassert_mem_equal(buf, text, ret, "unexpected data on the connection");
+}
+
+static void run_upgrade(bool async)
+{
+	int first, ret;
+
+	session_open(async);
+
+	start_upgrade();
+	peer_send(SWITCH_RESPONSE "first frame");
+	finish_request(0);
+
+	assert_complete(101, "");
+	assert_header("upgrade", "websocket");
+	assert_header("sec-websocket-accept", SWITCH_ACCEPT);
+	zassert_equal(client.session.state, HTTP_CLIENT_SESSION_UPGRADED, "session not switched");
+	assert_session_closed();
+
+	take_over("first frame");
+
+	/* The connection is the application's, in both directions. */
+	peer_send("second");
+	expect_switched("second");
+
+	ret = zsock_send(switched_sock, "reply", 5, 0);
+	zassert_equal(ret, 5, "send on the connection failed (%d)", -errno);
+	expect_text("reply");
+
+	/* The client takes another session meanwhile. */
+	first = conn;
+	session_open(async);
+	get_exchange("/next", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+	assert_complete(200, "ok");
+	zassert_ok(http_client_disconnect(&client), "disconnect failed");
+	expect_close();
+
+	peer_close();
+	conn = first;
+	peer_send("third");
+	expect_switched("third");
+}
+
+/* What the peer sends once the response is complete is not read by the
+ * client, and waits on the connection.
+ */
+static void run_upgrade_data_later(bool async)
+{
+	session_open(async);
+
+	start_upgrade();
+	peer_send_sliced(SWITCH_RESPONSE, 7);
+	finish_request(0);
+	assert_complete(101, "");
+
+	peer_send("later");
+	k_msleep(50);
+
+	take_over("");
+	expect_switched("later");
+}
+
+/* A server that does not switch answers as it would any other request. */
+static void run_upgrade_declined(bool async)
+{
+	const uint8_t *data;
+	size_t len;
+	int ret;
+
+	session_open(async);
+
+	start_upgrade();
+	peer_send("HTTP/1.1 426 Upgrade Required\r\n"
+		  "Upgrade: h2c\r\n"
+		  "Connection: Upgrade\r\n"
+		  "Content-Length: 2\r\n"
+		  "\r\n"
+		  "no");
+	finish_request(0);
+	assert_complete(426, "no");
+
+	ret = http_client_detach(&client, &data, &len);
+	zassert_equal(ret, -ENOTCONN, "connection handed over (%d)", ret);
+
+	get_exchange("/next", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+	assert_complete(200, "ok");
+}
+
+/* A switched connection that is not taken over is closed by a disconnect. */
+static void run_upgrade_dropped(bool async)
+{
+	const uint8_t *data;
+	size_t len;
+	int ret;
+
+	session_open(async);
+
+	start_upgrade();
+	peer_send(SWITCH_RESPONSE);
+	finish_request(0);
+	assert_complete(101, "");
+
+	ret = http_client_disconnect(&client);
+	zassert_ok(ret, "disconnect failed (%d)", ret);
+	expect_close();
+
+	ret = http_client_detach(&client, &data, &len);
+	zassert_equal(ret, -ENOTCONN, "closed connection handed over (%d)", ret);
+}
+
+/* A protocol that cannot be sent in a field is refused before anything is
+ * sent, and the connection stays in use.
+ */
+static void refused_upgrade(const char *upgrade)
+{
+	int ret;
+
+	memset(&req, 0, sizeof(req));
+	req.method = HTTP_GET;
+	req.url = "/chat";
+	req.upgrade = upgrade;
+	req.response_cb = test_response_cb;
+	test_response_init(&rsp, body_buf, sizeof(body_buf));
+
+	ret = http_client_send_request(&client, &req, TEST_REQUEST_TIMEOUT_MS, &rsp);
+	zassert_equal(ret, -EINVAL, "request returned %d", ret);
+	assert_aborted(-EINVAL);
+}
+
+ZTEST(http1_client_peer, test_peer_upgrade_refused)
+{
+	session_open(false);
+
+	refused_upgrade("");
+	refused_upgrade("websocket\r\nx-injected: 1");
+	expect_silence(50);
 
 	get_exchange("/next", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
 	assert_complete(200, "ok");
@@ -1345,6 +1554,10 @@ PEER_TEST(get_chunked)
 PEER_TEST(sliced)
 PEER_TEST(close_delimited)
 PEER_TEST(upgrade_offered)
+PEER_TEST(upgrade)
+PEER_TEST(upgrade_data_later)
+PEER_TEST(upgrade_declined)
+PEER_TEST(upgrade_dropped)
 PEER_TEST(head)
 PEER_TEST(no_content)
 PEER_TEST(interim)
@@ -1550,6 +1763,11 @@ static void peer_after(void *fixture)
 	}
 
 	peer_close();
+
+	if (switched_sock >= 0) {
+		zsock_close(switched_sock);
+		switched_sock = -1;
+	}
 
 	/* Let the stack release the connection before the next case. */
 	k_msleep(10);
