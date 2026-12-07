@@ -198,6 +198,13 @@
 # Areas are sorted by name
 
 # zephyr-keep-sorted-start strip(":) nofold
+ABTC Platforms:
+  status: maintained
+  maintainers:
+    - abluethinginthecloud
+  files:
+    - boards/abtc/
+
 ACPI:
   status: odd fixes
   files:
