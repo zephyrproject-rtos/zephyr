@@ -384,65 +384,6 @@ SECTIONS
 
     __data_region_end = .;
 
-#ifdef CONFIG_POSITION_INDEPENDENT
-    /*
-     * Relocation metadata, only read by the early self-relocation in
-     * soc/common/riscv-privileged/vector.S. It stays resident between the
-     * data sections and bss, outside the ROM region.
-     */
-    SECTION_PROLOGUE(.dynsym,, ALIGN(8))
-    {
-        *(.dynsym)
-    }
-
-    SECTION_PROLOGUE(.dynstr,,)
-    {
-        *(.dynstr)
-    }
-
-    SECTION_PROLOGUE(.hash,,)
-    {
-        *(.hash)
-    }
-
-    SECTION_PROLOGUE(.gnu.hash,,)
-    {
-        *(.gnu.hash)
-    }
-
-    SECTION_PROLOGUE(.rela.plt,,)
-    {
-        *(.rela.plt*)
-    }
-
-    /*
-     * A static PIE has no dynamic linker and no PLT stubs, so this section
-     * is expected to be empty. The explicit rule only keeps the linker from
-     * warning about an orphan .plt section.
-     */
-    SECTION_PROLOGUE(.plt,,)
-    {
-        *(.plt)
-    }
-
-    SECTION_PROLOGUE(.rela.dyn,, ALIGN(8))
-    {
-        __rel_dyn_start = .;
-        KEEP(*(.rela*))
-    }
-    /*
-     * Keep outside the section: .rela.dyn is synthesized by the linker, so
-     * "." inside the block does not include its contents.
-     */
-    __rel_dyn_end = .;
-
-    /*
-     * A static PIE has no dynamic linker, so the symbol versioning and
-     * copy relocation sections that GNU ld creates for it are empty.
-     */
-    /DISCARD/ : { *(.dynamic*) *(.gnu.version*) *(.dynbss) }
-#endif
-
     SECTION_DATA_PROLOGUE(_BSS_SECTION_NAME,(NOLOAD),)
 	{
 		MPU_MIN_SIZE_ALIGN
@@ -553,6 +494,73 @@ GROUP_END(DTCM)
  * zephyr_linker_sources() Cmake function.
  */
 #include <snippets-sections.ld>
+
+#ifdef CONFIG_POSITION_INDEPENDENT
+    /*
+     * Relocation metadata, only read by the early self-relocation in
+     * soc/common/riscv-privileged/vector.S.
+     *
+     * It is placed after every other loaded section of the image because its
+     * size differs between the zephyr_pre0.elf and final links (pre0 has
+     * relocations for the .intList records that the final link drops), so
+     * anything after it would move between the two links and make the pre0
+     * addresses used by the generated ISR tables stale. It must follow the
+     * sections that zephyr_linker_sources(SECTIONS) adds through
+     * snippets-sections.ld. It stays below _end, so nothing allocated from the
+     * end of the image overlaps it.
+     */
+    SECTION_PROLOGUE(.dynsym,, ALIGN(8))
+    {
+        *(.dynsym)
+    }
+
+    SECTION_PROLOGUE(.dynstr,,)
+    {
+        *(.dynstr)
+    }
+
+    SECTION_PROLOGUE(.hash,,)
+    {
+        *(.hash)
+    }
+
+    SECTION_PROLOGUE(.gnu.hash,,)
+    {
+        *(.gnu.hash)
+    }
+
+    SECTION_PROLOGUE(.rela.plt,,)
+    {
+        *(.rela.plt*)
+    }
+
+    /*
+     * A static PIE has no dynamic linker and no PLT stubs, so this section
+     * is expected to be empty. The explicit rule only keeps the linker from
+     * warning about an orphan .plt section.
+     */
+    SECTION_PROLOGUE(.plt,,)
+    {
+        *(.plt)
+    }
+
+    SECTION_PROLOGUE(.rela.dyn,, ALIGN(8))
+    {
+        __rel_dyn_start = .;
+        KEEP(*(.rela*))
+    }
+    /*
+     * Keep outside the section: .rela.dyn is synthesized by the linker, so
+     * "." inside the block does not include its contents.
+     */
+    __rel_dyn_end = .;
+
+    /*
+     * A static PIE has no dynamic linker, so the symbol versioning and
+     * copy relocation sections that GNU ld creates for it are empty.
+     */
+    /DISCARD/ : { *(.dynamic*) *(.gnu.version*) *(.dynbss) }
+#endif
 
 #define LAST_RAM_ALIGN MPU_MIN_SIZE_ALIGN
 
