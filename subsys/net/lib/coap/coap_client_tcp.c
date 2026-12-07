@@ -499,7 +499,7 @@ int coap_client_tcp_req(struct coap_client_tcp *client,
 	int ret;
 	struct coap_client_tcp_internal_request *internal_req;
 
-	if (client == NULL || req == NULL) {
+	if (client == NULL || req == NULL || req->num_options > MAX_TCP_EXTRA_OPTIONS) {
 		return -EINVAL;
 	}
 
@@ -1050,10 +1050,20 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		}
 
 		ret = coap_tcp_update_from_block(response, &internal_req->recv_blk_ctx);
-		if (ret < 0) {
+		if (ret < 0 && internal_req->send_blk_ctx.total_size == 0) {
 			LOG_ERR("Error updating block context");
+			goto fail;
 		}
+		ret = 0;
 		coap_tcp_next_block(response, &internal_req->recv_blk_ctx);
+		if (!last_block &&
+		    ((GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT &&
+		      (payload_len == 0 || (payload_len % 1024U) != 0)) ||
+		     (GET_BLOCK_SIZE(block_option) != COAP_BLOCK_BERT &&
+		      payload_len != coap_block_size_to_bytes(GET_BLOCK_SIZE(block_option))))) {
+			ret = -EBADMSG;
+			goto fail;
+		}
 	} else {
 		internal_req->offset = 0;
 		last_block = true;
@@ -1084,9 +1094,9 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		if (!internal_req->request_ongoing) {
 			goto fail;
 		}
-		if (blockwise_transfer) {
-			internal_req->offset += payload_len;
-		}
+	}
+	if (blockwise_transfer) {
+		internal_req->offset += payload_len;
 	}
 
 	/* Request next block if needed */

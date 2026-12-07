@@ -1768,9 +1768,12 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 			goto fail;
 		}
 
-		if (coap_update_from_block(response, &internal_req->recv_blk_ctx) < 0) {
+		ret = coap_update_from_block(response, &internal_req->recv_blk_ctx);
+		if (ret < 0 && internal_req->send_blk_ctx.total_size == 0) {
 			LOG_ERR("Error updating block context");
+			goto fail;
 		}
+		ret = 0;
 		coap_next_block(response, &internal_req->recv_blk_ctx);
 
 		/* RFC 7959, section 2.3: with the M bit set, the payload size
@@ -1864,10 +1867,10 @@ static int handle_response(struct coap_client *client, const struct net_sockaddr
 			reset_internal_request(internal_req);
 			return 0;
 		}
-		/* Update the offset for next callback in a blockwise transfer */
-		if (blockwise_transfer) {
-			internal_req->offset += payload_len;
-		}
+	}
+	/* Update the offset even if no callback was registered. */
+	if (blockwise_transfer) {
+		internal_req->offset += payload_len;
 	}
 
 	/* If this wasn't last block, send the next request */
