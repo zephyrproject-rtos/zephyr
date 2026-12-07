@@ -527,6 +527,10 @@ static int dma_silabs_start(const struct device *dev, uint32_t channel)
 
 	chan = &data->dma_chan_table[channel];
 
+	if (chan->desc == NULL) {
+		return -EINVAL;
+	}
+
 	atomic_inc(&chan->busy);
 
 	dma_silabs_start_channel(config->ldma, channel, chan, chan->desc);
@@ -565,7 +569,7 @@ static int dma_silabs_get_status(const struct device *dev, uint32_t channel,
 		return -EINVAL;
 	}
 
-	if (!atomic_test_bit(data->dma_ctx.atomic, channel)) {
+	if (data->dma_chan_table[channel].desc == NULL) {
 		return -EINVAL;
 	}
 
@@ -591,7 +595,20 @@ bool dma_silabs_chan_filter(const struct device *dev, int channel, void *filter_
 void dma_silabs_chan_release(const struct device *dev, uint32_t channel)
 {
 	const struct dma_silabs_config *config = dev->config;
+	struct dma_silabs_data *data = dev->data;
+	struct dma_silabs_channel *chan;
 	sl_status_t status;
+
+	/* The next owner of the channel must not run this owner's transfer. */
+	if (dma_silabs_stop(dev, channel) != 0) {
+		return;
+	}
+
+	chan = &data->dma_chan_table[channel];
+	chan->cb = NULL;
+	chan->error_cb = NULL;
+	chan->user_data = NULL;
+	(void)dma_silabs_release_descriptor(data, &chan->desc);
 
 	status = sl_dma_manager_free_channel(config->handle, (uint8_t)channel);
 
@@ -649,7 +666,7 @@ int silabs_ldma_append_block(const struct device *dev, uint32_t channel, struct 
 	__ASSERT(!((uintptr_t)desc & ~_LDMA_CH_LINK_LINKADDR_MASK),
 		 "DMA Descriptor is not 32 bits aligned");
 
-	if (!atomic_test_bit(data->dma_ctx.atomic, channel)) {
+	if (desc == NULL) {
 		return -EINVAL;
 	}
 
