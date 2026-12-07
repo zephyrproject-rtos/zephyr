@@ -115,6 +115,29 @@ bool xtensa_is_outside_stack_bounds(uintptr_t addr, size_t sz, uint32_t ps)
 	return invalid;
 }
 
+struct xtensa_user_windows *xtensa_user_windows_get(const struct xtensa_irq_base_save_area *bsa)
+{
+#ifdef CONFIG_USERSPACE
+	struct k_thread *thread = _current;
+	uintptr_t uwin;
+
+	if ((thread == NULL) || (thread->arch.psp == NULL) || ((bsa->ps & PS_RING_MASK) == 0U)) {
+		return NULL;
+	}
+
+	uwin = (uintptr_t)thread->arch.psp - sizeof(_xtensa_user_windows_t);
+	if (((uintptr_t)bsa + sizeof(*bsa)) != uwin) {
+		return NULL;
+	}
+
+	return (struct xtensa_user_windows *)uwin;
+#else
+	ARG_UNUSED(bsa);
+
+	return NULL;
+#endif
+}
+
 bool xtensa_is_frame_pointer_valid(_xtensa_irq_stack_frame_raw_t *frame)
 {
 	_xtensa_irq_bsa_t *bsa;

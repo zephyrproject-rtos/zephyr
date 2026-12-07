@@ -91,6 +91,25 @@ void xtensa_exc_itlb_multihit_handle(void *vaddr);
  */
 bool xtensa_exc_load_store_ring_error_check(void *bsa_p);
 
+struct xtensa_irq_base_save_area;
+struct xtensa_user_windows;
+
+/**
+ * @brief Get the user register windows saved along with a BSA.
+ *
+ * An entry from user mode that builds its frame at the top of the
+ * privileged stack saves the interrupted user stack pointer and the
+ * registers A4-A15 of the interrupted frame (in ar[0] to ar[11]) in
+ * a struct xtensa_user_windows right above the BSA, instead of in the
+ * stack frame.
+ *
+ * @param bsa Pointer to the BSA of a stack frame of the current thread.
+ *
+ * @return Pointer to the saved user register windows if @p bsa belongs
+ *         to such an entry, NULL otherwise.
+ */
+struct xtensa_user_windows *xtensa_user_windows_get(const struct xtensa_irq_base_save_area *bsa);
+
 #ifdef CONFIG_USERSPACE
 /**
  * @brief Check if a memory region is readable in privileged (kernel) mode.

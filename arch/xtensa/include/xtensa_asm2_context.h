@@ -258,6 +258,37 @@ BUILD_ASSERT(sizeof(_xtensa_irq_bsa_t) <= 1024U,
 #undef _BSA_PADDING_FPU
 
 /**
+ * Register windows of a user thread, saved on entry from user mode.
+ *
+ * Placed at the top of the privileged stack of the thread, with the
+ * BSA of the entry right below it. The quad of the interrupted
+ * frame (A0-A3) is saved in the BSA. All other quads of the physical
+ * register file are saved here, in order from WINDOWBASE + 1 upwards,
+ * so they can be restored unchanged on return to user mode.
+ */
+struct xtensa_user_windows {
+	/** WINDOWBASE at entry. */
+	uintptr_t windowbase;
+
+	/** WINDOWSTART at entry. */
+	uintptr_t windowstart;
+
+	/** Interrupted user stack pointer (A1). */
+	uintptr_t a1;
+
+	/** Keeps the register array 16-byte aligned. */
+	uintptr_t padding;
+
+	/** Physical address registers, starting at quad WINDOWBASE + 1. */
+	uintptr_t ar[XCHAL_NUM_AREGS - 4];
+};
+
+typedef struct xtensa_user_windows _xtensa_user_windows_t;
+
+BUILD_ASSERT((sizeof(_xtensa_user_windows_t) % 16U) == 0U,
+	     "User window save area must keep the stack 16-byte aligned");
+
+/**
  * Raw interrupt stack frame.
  *
  * This provides a raw interrupt stack frame to make it
