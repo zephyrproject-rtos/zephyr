@@ -56,11 +56,17 @@ child-binding:
 
     dmas:
       required: true
+      min-len: 1
+      max-len: 1
+      description: |
+        DMA channel of the sub-block, used for both directions.
 
     dma-names:
-      required: true
       description: |
-        DMA channel name: "tx" or "rx", depending of expected device behavior.
+        DMA channel name.
+        This property exists only for backwards compatibility; the specified channel
+        is usable in both directions. Selection is made at runtime by i2s_configure().
+      deprecated: true
       enum: [tx, rx]
 
     pinctrl-0:
