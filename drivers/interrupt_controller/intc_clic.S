@@ -79,7 +79,10 @@ SECTION_FUNC(exception.other, __soc_handle_all_irqs)
 irq_loop:
 
 #ifdef CONFIG_TRACING_ISR
+	/* a0 holds the mnxti value and is caller-saved, keep it across the hook */
+	sr a0, RV_REGSIZE(sp)
 	call sys_trace_isr_enter
+	lr a0, RV_REGSIZE(sp)
 #endif
 
 	/* Call corresponding registered function in _sw_isr_table. a0 is offset in pointer with
