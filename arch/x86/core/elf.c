@@ -65,6 +65,8 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		*(uint32_t *)loc = sym_base_addr - loc;
 		break;
 	case R_X86_64_64:
+		*(uint64_t *)loc = sym_base_addr;
+		break;
 	case R_X86_64_32:
 	case R_X86_64_32S:
 		*(uint32_t *)loc = sym_base_addr;
