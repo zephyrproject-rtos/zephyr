@@ -12894,6 +12894,58 @@ ZTEST(net_socket_quic, test_590_peer_reset_stream_reads_as_error)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+static const struct smf_state ooo_fin_test_state =
+	SMF_CREATE_STATE(NULL, NULL, NULL, NULL, NULL);
+
+ZTEST(net_socket_quic, test_592_held_back_fin_ends_the_stream)
+{
+	static struct quic_stream test_stream;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	const uint8_t data[] = "abcdefghij";
+	struct quic_context *ctx;
+	uint8_t buf[16];
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54356");
+
+	/* As a client, on a bidirectional stream of the server */
+	ep->is_server = false;
+	ep->rx_fc.max_data = 1024;
+	link_test_stream(&test_stream, ctx, ep, 1);
+	smf_set_initial(SMF_CTX(&test_stream.state.ctx), &ooo_fin_test_state);
+	test_stream.rx_buf.size = sizeof(test_stream.rx_buf.data);
+	test_stream.local_max_data = 1024;
+
+	/* The end of the stream, with the FIN, arrives first and is held
+	 * back. The application sees nothing yet.
+	 */
+	ret = quic_stream_receive_data(&test_stream, 5, &data[5], 5, true);
+	zassert_equal(ret, -EAGAIN, "Out of order data was not held back (%d)", ret);
+	zexpect_false(test_stream.rx_buf.fin_received, "End of stream before the data");
+	ret = quic_stream_recv(&test_stream, buf, sizeof(buf), 0);
+	zexpect_true(ret == -1 && errno == EAGAIN,
+		     "Read %d (errno %d) before the gap is filled", ret, errno);
+
+	/* Once the gap is filled, all of the data is read and then the end
+	 * of the stream, which the FIN of the held back data gave.
+	 */
+	ret = quic_stream_receive_data(&test_stream, 0, data, 5, false);
+	zassert_ok(ret, "Cannot queue received data (%d)", ret);
+	zexpect_true(test_stream.rx_buf.fin_received, "The FIN of held back data was lost");
+
+	ret = quic_stream_recv(&test_stream, buf, sizeof(buf), 0);
+	zexpect_equal(ret, 10, "Read %d bytes", ret);
+	zexpect_mem_equal(buf, data, 10, "Data read out of order");
+	ret = quic_stream_recv(&test_stream, buf, sizeof(buf), 0);
+	zexpect_equal(ret, 0, "End of stream not read (%d)", ret);
+
+	unlink_test_stream(&test_stream, ctx);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
 /* Read exactly len bytes from a stream */
 static void recv_exactly(int fd, size_t len)
 {
