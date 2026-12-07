@@ -86,6 +86,12 @@ _not_checking_user_context:
 	addi a3, a3, 3
 	s32i a3, a0, ___xtensa_irq_bsa_t_pc_OFFSET
 
+	/* Save the shift and loop registers while PS.EXCM is still set:
+	 * ODD_REG_SAVE clears LCOUNT, which user code can set, before
+	 * the loop-back can be taken in the kernel code below.
+	 */
+	ODD_REG_SAVE a3, a0
+
 	/* Need to setup PS so we can spill all registers.
 	 * EXCM and RING bits need to be cleared as CPU
 	 * needs to run in kernel and non-exception modes
@@ -106,8 +112,6 @@ _not_checking_user_context:
 	addi a0, a0, -___xtensa_irq_bsa_t_SIZEOF
 
 	mov a1, a0
-
-	ODD_REG_SAVE a0, a1
 
 	call0 xtensa_save_high_regs
 
@@ -191,8 +195,18 @@ _id_ok:
 	s32i a6, a3, ___xtensa_irq_bsa_t_a2_OFFSET
 
 _syscall_returned:
-	/* Disable interrupts as we are restoring context. */
+	/* Disable interrupts as we are restoring context, and set
+	 * PS.EXCM before restoring the zero-overhead loop registers of
+	 * the user code: it disables the loop-back, which would
+	 * otherwise be taken at a LEND chosen by the user code in the
+	 * kernel code up to the RFI.
+	 */
 	rsil a0, 0xf
+	rsr.ps a0
+	movi a3, PS_EXCM_MASK
+	or a0, a0, a3
+	wsr.ps a0
+	rsync
 
 	call0 xtensa_restore_high_regs
 
