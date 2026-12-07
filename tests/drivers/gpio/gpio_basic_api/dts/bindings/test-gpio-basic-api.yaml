@@ -1,12 +1,25 @@
-#
 # Copyright (c) 2019 Nordic Semiconductor ASA
-#
 # SPDX-License-Identifier: Apache-2.0
-#
 
 description: |
-    This binding provides resources required to build and run the
-    tests/drivers/gpio/gpio_basic_api test in Zephyr.
+  Wiring the tests/drivers/gpio/gpio_basic_api test runs on: two pins of one
+  GPIO controller connected to each other, and the limits of that connection.
+
+  A board describes its pin pair in a node of this compatible in the test's
+  boards/<board>.overlay (or socs/<soc>.overlay) file; nothing else about the
+  board is known to the test. The pin pair is the gpio_loopback fixture of
+  that board.
+
+  Example:
+
+    / {
+            resources {
+                    compatible = "test-gpio-basic-api";
+                    out-gpios = <&gpio1 1 0>;
+                    in-gpios = <&gpio1 2 0>;
+                    settle-time-ms = <10>;
+            };
+    };
 
 compatible: "test-gpio-basic-api"
 
@@ -15,14 +28,28 @@ properties:
     type: phandle-array
     required: true
     description: |
-      Identity of a GPIO that will be configured as an output.  This
-      must be on the same device as in-gpios, and physically
-      connected to in-gpios.
+      Pin the test drives as an output. It must be on the same GPIO
+      controller as in-gpios and physically connected to it.
 
   in-gpios:
     type: phandle-array
     required: true
     description: |
-      Identity of a GPIO that will be configured as an input.  This
-      must be on the same device as out-gpios,and physically
-      connected to out-gpios.
+      Pin the test reads as an input. It must be on the same GPIO
+      controller as out-gpios and physically connected to it.
+
+  settle-time-ms:
+    type: int
+    default: 0
+    description: |
+      Time to wait after driving the output before the input is sampled,
+      for connections that need longer than the register access to follow
+      the output. 0 samples immediately.
+
+  skip-pull-test:
+    type: boolean
+    description: |
+      The pin pair cannot verify the input pull resistors: an external
+      pull holds the connection, the pulls have no effect on these pins
+      (for example on an FPGA), or a simulator does not model them. The
+      test skips the pull check instead of failing it.

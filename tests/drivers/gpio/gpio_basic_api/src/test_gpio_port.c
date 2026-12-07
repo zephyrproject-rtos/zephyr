@@ -18,10 +18,10 @@ static bool raw_in(void)
 	gpio_port_value_t v;
 	int rc = gpio_port_get_raw(dev_in, &v);
 
-#if CONFIG_GPIO_TEST_READ_DELAY
-	k_sleep(K_MSEC(CONFIG_GPIO_TEST_READ_DELAY));
-	rc = gpio_port_get_raw(dev_in, &v);
-#endif
+	if (SETTLE_TIME_MS > 0) {
+		k_sleep(K_MSEC(SETTLE_TIME_MS));
+		rc = gpio_port_get_raw(dev_in, &v);
+	}
 	zassert_equal(rc, 0,
 		      "raw_in failed");
 	return (v & BIT(PIN_IN)) ? true : false;
@@ -33,10 +33,10 @@ static bool logic_in(void)
 	gpio_port_value_t v;
 	int rc = gpio_port_get(dev_in, &v);
 
-#if CONFIG_GPIO_TEST_READ_DELAY
-	k_sleep(K_MSEC(CONFIG_GPIO_TEST_READ_DELAY));
-	rc = gpio_port_get(dev_in, &v);
-#endif
+	if (SETTLE_TIME_MS > 0) {
+		k_sleep(K_MSEC(SETTLE_TIME_MS));
+		rc = gpio_port_get(dev_in, &v);
+	}
 	zassert_equal(rc, 0,
 		      "logic_in failed");
 	return (v & BIT(PIN_IN)) ? true : false;
@@ -687,9 +687,10 @@ ZTEST_USER(gpio_port, test_gpio_port)
 		      "check_input_levels failed");
 	zassert_equal(bits_logical(), TC_PASS,
 		      "bits_logical failed");
-	if (!IS_ENABLED(CONFIG_SKIP_PULL_TEST)) {
-		zassert_equal(check_pulls(), TC_PASS,
-				"check_pulls failed");
+	if (PULL_TEST_SKIPPED != 0) {
+		TC_PRINT("- check_pulls skipped: the wiring cannot verify the pulls\n");
+	} else {
+		zassert_equal(check_pulls(), TC_PASS, "check_pulls failed");
 	}
 	if (IS_ENABLED(CONFIG_GPIO_GET_CONFIG)) {
 		zassert_equal(pin_get_config(), TC_PASS,

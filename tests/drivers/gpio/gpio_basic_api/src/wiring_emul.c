@@ -15,16 +15,14 @@
 #include "test_gpio.h"
 
 /*
- * When GPIO are emulated, this callback can be used to implement the
- * "wiring". E.g. in this test application, PIN_OUT is connected to
- * PIN_IN. When PIN_OUT is set high or low, PIN_IN must be set
- * correspondingly, as if a wire were connecting the two.
+ * With the emulated GPIO driver this callback is the wire between PIN_OUT and
+ * PIN_IN: whenever PIN_OUT is driven high or low, PIN_IN is set accordingly.
  */
 static void gpio_emul_callback_handler(const struct device *port,
 				      struct gpio_callback *cb,
 				      gpio_port_pins_t pins);
 
-struct gpio_callback gpio_emul_callback = {
+static struct gpio_callback gpio_emul_callback = {
 	.handler = gpio_emul_callback_handler,
 	.pin_mask = BIT(PIN_IN) | BIT(PIN_OUT),
 };
@@ -81,4 +79,14 @@ ZTEST(gpio_port, test_gpio_emul_output_get_masked_honours_mask)
 	zassert_ok(gpio_emul_output_get_masked(port, BIT(PIN_IN), &values));
 	zassert_equal(values & ~BIT(PIN_IN), 0, "reported pins outside the mask: 0x%x",
 		      (unsigned int)values);
+}
+
+void gpio_basic_wiring_setup(void)
+{
+	const struct device *const dev = DEVICE_DT_GET(DEV_OUT);
+	int rc;
+
+	zassert_true(device_is_ready(dev), "GPIO dev is not ready");
+	rc = gpio_add_callback(dev, &gpio_emul_callback);
+	zassert_equal(rc, 0, "gpio_add_callback() failed: %d", rc);
 }
