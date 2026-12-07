@@ -1,0 +1,23 @@
+common:
+  tags:
+    - bluetooth
+  depends_on: bsim
+  platform_allow:
+    - nrf52_bsim/native
+  harness: bsim
+
+tests:
+  bluetooth.host.scan.adv_report_chan_idx:
+    harness_config:
+      fixture: bsim_multi_test
+      bsim_exe_name: tests_bsim_bluetooth_host_scan_adv_report_chan_idx_prj_conf
+      tests_scripts:
+        - tests_scripts/adv_report_chan_idx.sh
+  bluetooth.host.scan.adv_report_chan_idx.ext_adv:
+    harness_config:
+      fixture: bsim_multi_test
+      bsim_exe_name: tests_bsim_bluetooth_host_scan_adv_report_chan_idx_prj_ext_adv_conf
+      tests_scripts:
+        - tests_scripts/adv_report_chan_idx_ext_adv.sh
+    extra_args:
+      EXTRA_CONF_FILE=prj_ext_adv.conf
