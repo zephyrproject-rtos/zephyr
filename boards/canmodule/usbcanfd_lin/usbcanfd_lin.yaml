@@ -11,6 +11,7 @@ supported:
   - can
   - counter
   - gpio
+  - lin
   - usb_device
   - usbd
 vendor: canmodule

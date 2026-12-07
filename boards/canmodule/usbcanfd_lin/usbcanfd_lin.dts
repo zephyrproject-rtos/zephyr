@@ -103,3 +103,15 @@ zephyr_udc0: &usb {
 		 <&rcc STM32_SRC_PLL_Q FDCAN_SEL(1)>;
 	status = "okay";
 };
+
+/*
+ * LIN transceiver TJA1021 behind a digital isolator, always in normal mode.
+ * PB4 switches the 1 kOhm commander pull-up.
+ */
+lin0: &usart1 {
+	compatible = "st,stm32-lin";
+	pinctrl-0 = <&usart1_tx_pb6 &usart1_rx_pb7>;
+	pinctrl-names = "default";
+	commander-gpios = <&gpiob 4 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
