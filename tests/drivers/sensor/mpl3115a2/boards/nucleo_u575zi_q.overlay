@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026 Testo SE & Co. KGaA
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&arduino_i2c {
+	status = "okay";
+
+	pressure-sensor@60 {
+		compatible = "nxp,mpl3115a2";
+		reg = <0x60>;
+	};
+};
