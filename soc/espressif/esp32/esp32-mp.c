@@ -36,6 +36,8 @@ struct cpustart_rec {
 	int vecbase;
 	volatile int *alive;
 	int ipi_line;
+	uint32_t ccount;
+	bool ccount_valid;
 };
 
 volatile struct cpustart_rec *start_rec;
@@ -88,6 +90,16 @@ static void appcpu_entry2(void)
 	ie = 0;
 	__asm__ volatile("wsr.INTENABLE %0" : : "r"(ie));
 	__asm__ volatile("wsr.VECBASE %0" : : "r"(start_rec->vecbase));
+	__asm__ volatile("rsync");
+
+	/* CCOUNT is per CPU, while the system timer keeps one baseline for
+	 * both. Start from the PROCPU count, which arch_cpu_start() keeps
+	 * refreshing until this CPU reports alive.
+	 */
+	while (!start_rec->ccount_valid) {
+	}
+
+	__asm__ volatile("wsr.CCOUNT %0" : : "r"(start_rec->ccount));
 	__asm__ volatile("rsync");
 
 	/* Set up the CPU pointer.  Really this should be xtensa arch
@@ -246,6 +258,7 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 	intr_handle_t ipi_handle = NULL;
 	int vb;
 	int ret;
+	unsigned int key;
 	volatile int alive_flag;
 
 	__ASSERT(cpu_num == 1, "ESP-32 supports only two CPUs");
@@ -285,12 +298,21 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 		k_panic();
 	}
 
+	sr.ccount_valid = false;
 	start_rec = &sr;
 
+	/* The APPCPU is already running when esp_appcpu_start() returns.
+	 * Keep interrupts off so the sample it copies stays current.
+	 */
+	key = arch_irq_lock();
 	esp_appcpu_start(appcpu_entry1);
 
+	__asm__ volatile("rsr.CCOUNT %0" : "=r"(sr.ccount));
+	sr.ccount_valid = true;
 	while (!alive_flag) {
+		__asm__ volatile("rsr.CCOUNT %0" : "=r"(sr.ccount));
 	}
+	arch_irq_unlock(key);
 
 	cpus_active[0] = true;
 	cpus_active[cpu_num] = true;
