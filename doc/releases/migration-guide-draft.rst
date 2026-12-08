@@ -1192,11 +1192,11 @@ Serial
   (:github:`127279`)
 
 * With :kconfig:option:`CONFIG_UART_NS16550_TI_K3`, the ns16550 driver now uses the TI K3 registers
-  only on nodes compatible with :dtcompatible:`ti,am654-uart`. Without such a node enabled, the
-  option is off. Out-of-tree TI K3 UART nodes that list only ``"ns16550"`` must list
-  ``"ti,am654-uart"`` before it. Otherwise the driver no longer selects UART 16x mode in MDR1, so a
-  UART the bootloader did not set up stays disabled. They also need it for the TI K3 auto RTS/CTS
-  flow control, and for :c:func:`uart_fifo_fill` to stop at a full TX FIFO. On a TI K3 node,
+  only on nodes compatible with :dtcompatible:`ti,am654-uart`. The option is on by default when such
+  a node is enabled, and off without one. Out-of-tree TI K3 UART nodes that list only ``"ns16550"``
+  must list ``"ti,am654-uart"`` before it. Otherwise the driver no longer selects UART 16x mode in
+  MDR1, so a UART the bootloader did not set up stays disabled. They also need it for the TI K3 auto
+  RTS/CTS flow control, and for :c:func:`uart_fifo_fill` to stop at a full TX FIFO. On a TI K3 node,
   ``hw-flow-control`` or :c:enumerator:`UART_CFG_FLOW_CTRL_RTS_CTS` now makes the transmitter honour
   CTS: mux and wire the RTS and CTS pins, or disable flow control. (:github:`127279`)
 

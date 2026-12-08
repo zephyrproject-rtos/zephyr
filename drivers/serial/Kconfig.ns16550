@@ -103,6 +103,7 @@ config UART_NS16550_INTEL_XSCALE
 
 config UART_NS16550_TI_K3
 	bool "Add support for NS16550 variant specific to TI K3 SoCs"
+	default y
 	depends on DT_HAS_TI_AM654_UART_ENABLED
 	select PINCTRL
 	help
