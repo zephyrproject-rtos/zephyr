@@ -482,13 +482,20 @@ min and max
 ===========
 
 The ``min:`` and ``max:`` keys constrain the range of valid values for
-properties with ``type: int`` or ``type: array``. If a property value in DTS
-is outside the ``[min, max]`` range, an error is raised.
+properties with ``type: int``, ``type: array``, or ``type: var-uint64``. If a
+property value in DTS is outside the ``[min, max]`` range, an error is raised.
 
 Both keys are optional and independent; you may specify just ``min:``, just
 ``max:``, or both. They cannot be combined with ``enum:`` on the same property.
 
 For ``type: array``, each element of the array is checked against the range.
+
+For ``type: int`` and ``type: array``, a range is signed if at least one bound
+is negative and every specified bound fits in a signed 32-bit integer. In a
+signed range, values from ``0x80000000`` through ``0xffffffff`` are interpreted
+as signed 32-bit integers. This applies to DTS cells, ``default:``, and
+``const:``. For example, both ``<0xffffffff>`` and ``<(-1)>`` are validated and
+exposed to C code as -1.
 
 Example:
 
