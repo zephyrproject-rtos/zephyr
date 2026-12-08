@@ -740,6 +740,10 @@ int net_if_set_link_addr_locked(struct net_if *iface,
 struct net_if *net_if_get_by_link_addr(struct net_linkaddr *ll_addr)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		net_if_lock(iface);
 		if (!memcmp(net_if_get_link_addr(iface)->addr, ll_addr->addr,
 			    ll_addr->len)) {
@@ -755,6 +759,10 @@ struct net_if *net_if_get_by_link_addr(struct net_linkaddr *ll_addr)
 struct net_if *net_if_lookup_by_dev(const struct device *dev)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_get_device(iface) == dev) {
 			return iface;
 		}
@@ -771,14 +779,16 @@ void net_if_set_default(struct net_if *iface)
 struct net_if *net_if_get_default(void)
 {
 	struct net_if *iface = NULL;
+	struct net_if *def;
 
 	if (&_net_if_list_start[0] == &_net_if_list_end[0]) {
 		NET_WARN("No default interface found!");
 		return NULL;
 	}
 
-	if (default_iface != NULL) {
-		return default_iface;
+	def = default_iface;
+	if (def != NULL && net_if_is_registered(def)) {
+		return def;
 	}
 
 #if defined(CONFIG_NET_DEFAULT_IF_ETHERNET)
@@ -808,12 +818,26 @@ struct net_if *net_if_get_default(void)
 #if defined(CONFIG_NET_DEFAULT_IF_WIFI)
 	iface = net_if_get_first_wifi();
 #endif
-	return iface ? iface : _net_if_list_start;
+	if (iface != NULL) {
+		return iface;
+	}
+
+	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (net_if_is_registered(tmp)) {
+			return tmp;
+		}
+	}
+
+	return NULL;
 }
 
 struct net_if *net_if_get_first_by_type(const struct net_l2 *l2)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
 		    !l2 && net_if_offload(iface)) {
 			return iface;
@@ -830,6 +854,10 @@ struct net_if *net_if_get_first_by_type(const struct net_l2 *l2)
 struct net_if *net_if_get_first_up(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_flag_is_set(iface, NET_IF_UP)) {
 			return iface;
 		}
@@ -7717,6 +7745,10 @@ bool net_if_is_ethernet(struct net_if *iface)
 struct net_if *net_if_get_first_ethernet(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_ethernet(iface)) {
 			return iface;
 		}
@@ -7741,6 +7773,10 @@ bool net_if_is_wifi(struct net_if *iface)
 struct net_if *net_if_get_first_wifi(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface)) {
 			return iface;
 		}
@@ -7751,6 +7787,10 @@ struct net_if *net_if_get_first_wifi(void)
 struct net_if *net_if_get_wifi_sta(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface)
 #ifdef CONFIG_WIFI_NM
 			&& wifi_nm_iface_is_sta(iface)
@@ -7767,6 +7807,10 @@ struct net_if *net_if_get_wifi_sta(void)
 struct net_if *net_if_get_wifi_sap(void)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface)
 #ifdef CONFIG_WIFI_NM
 			&& wifi_nm_iface_is_sap(iface)
@@ -7784,6 +7828,10 @@ struct net_if *net_if_get_wifi_nan(void)
 {
 #ifdef CONFIG_WIFI_NM
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (net_if_is_wifi(iface) &&
 		    (wifi_nm_get_type_iface(iface) & BIT(WIFI_TYPE_NAN)) != 0U) {
 			return iface;
@@ -7859,6 +7907,10 @@ int net_if_get_by_name(const char *name)
 	}
 
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		if (strncmp(net_if_get_config(iface)->name, name, strlen(name)) == 0) {
 			return net_if_get_by_iface(iface);
 		}
@@ -8004,7 +8056,8 @@ void net_if_post_init(void)
 
 	/* After TX is running, attempt to bring the interface up */
 	STRUCT_SECTION_FOREACH(net_if, iface) {
-		if (!net_if_flag_is_set(iface, NET_IF_NO_AUTO_START)) {
+		if (net_if_is_registered(iface) &&
+		    !net_if_flag_is_set(iface, NET_IF_NO_AUTO_START)) {
 			net_if_up(iface);
 		}
 	}

@@ -1899,6 +1899,20 @@ ZTEST(net_iface, test_ipv4_config_put)
 	net_if_up(iface3);
 }
 
+ZTEST(net_iface, test_default_unregistered)
+{
+	net_if_set_default(iface3);
+
+	zassert_equal(net_if_get_default(), iface3, "Default interface was not used");
+
+	net_if_flag_set(iface3, NET_IF_UNREGISTERED);
+
+	zassert_not_equal(net_if_get_default(), iface3, "Unregistered default used");
+
+	net_if_flag_clear(iface3, NET_IF_UNREGISTERED);
+	net_if_set_default(NULL);
+}
+
 ZTEST(net_iface, test_device_api_classes)
 {
 	const struct device *dummy_dev = net_if_get_device(iface1);
