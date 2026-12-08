@@ -18,7 +18,6 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/irq.h>
 #include <zephyr/irq_multilevel.h>
-#include <zephyr/drivers/interrupt_controller/riscv_plic.h>
 #include <zephyr/drivers/gpio/gpio_utils.h>
 
 typedef void (*sifive_cfg_func_t)(void);
@@ -88,11 +87,8 @@ static void gpio_sifive_irq_handler(const struct device *dev)
 {
 	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
-	const struct gpio_sifive_config *cfg = DEV_GPIO_CFG(dev);
-
-	/* Calculate pin and mask from base level 2 line */
-	uint8_t pin = 1 + (riscv_plic_get_irq() -
-			   (uint8_t)(cfg->gpio_irq_base >> CONFIG_1ST_LEVEL_INTERRUPT_BITS));
+	uint32_t pending = (gpio->rise_ip & gpio->rise_ie) | (gpio->fall_ip & gpio->fall_ie) |
+			   (gpio->high_ip & gpio->high_ie) | (gpio->low_ip & gpio->low_ie);
 
 	/* This peripheral tracks each condition separately: a
 	 * transition from low to high will mark the pending bit for
@@ -106,14 +102,18 @@ static void gpio_sifive_irq_handler(const struct device *dev)
 	 *
 	 * Clear all the conditions so we only invoke the callback
 	 * once.  Level conditions will remain set after clear.
+	 *
+	 * The registers are written even when nothing is pending:
+	 * Renode's SiFive_GPIO model drives the interrupt line of a pin
+	 * without enabled conditions with the pin level and only
+	 * recomputes it on such a write.
 	 */
-	gpio->rise_ip = BIT(pin);
-	gpio->fall_ip = BIT(pin);
-	gpio->high_ip = BIT(pin);
-	gpio->low_ip = BIT(pin);
+	gpio->rise_ip = pending;
+	gpio->fall_ip = pending;
+	gpio->high_ip = pending;
+	gpio->low_ip = pending;
 
-	/* Call the corresponding callback registered for the pin */
-	gpio_fire_callbacks(&data->cb, dev, BIT(pin));
+	gpio_fire_callbacks(&data->cb, dev, pending);
 }
 
 /**
