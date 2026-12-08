@@ -5,7 +5,11 @@
  */
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
+
+#include <utils/includes.h>
+#include <utils/common.h>
 
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
@@ -16,6 +20,8 @@
 #include <zephyr/shell/shell.h>
 #include <zephyr/shell/shell_dummy.h>
 #include <zephyr/ztest.h>
+
+#include <supp_events.h>
 
 #if defined(CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE)
 /* Private driver header: see target_include_directories() in CMakeLists.txt. */
@@ -83,7 +89,7 @@ static void nan_set(const char *name, const char *value)
 static const char *shell_run(int *ret, const char *fmt, ...)
 {
 	const struct shell *sh = shell_backend_dummy_get_ptr();
-	static char cmd[128];
+	static char cmd[CONFIG_SHELL_CMD_BUFF_SIZE];
 	size_t size;
 	va_list ap;
 
@@ -96,6 +102,30 @@ static const char *shell_run(int *ret, const char *fmt, ...)
 
 	return shell_backend_dummy_get_output(sh, &size);
 }
+
+static int shell_get_id(const char *output, const char *prefix)
+{
+	const char *value = strstr(output, prefix);
+	int id;
+
+	if (value == NULL || sscanf(value + strlen(prefix), "%d", &id) != 1) {
+		return -1;
+	}
+
+	return id;
+}
+
+struct bootstrap_event_capture {
+	struct net_mgmt_event_callback callback;
+	struct k_sem event_sem;
+	uint64_t event;
+	struct net_if *iface;
+	struct wifi_nan_bootstrap_event info;
+	bool callback_registered;
+};
+
+static struct bootstrap_event_capture bootstrap_capture;
+static struct bootstrap_event_capture *active_bootstrap_capture;
 
 static void wait_registered(struct net_if *iface)
 {
@@ -156,6 +186,12 @@ static void test_before(void *data)
 static void test_after(void *data)
 {
 	ARG_UNUSED(data);
+
+	if (active_bootstrap_capture != NULL && active_bootstrap_capture->callback_registered) {
+		net_mgmt_del_event_callback(&active_bootstrap_capture->callback);
+		active_bootstrap_capture->callback_registered = false;
+	}
+	active_bootstrap_capture = NULL;
 
 	if (net_if_is_admin_up(nan_iface())) {
 		nan_command(WIFI_NAN_OP_STOP);
@@ -404,6 +440,229 @@ ZTEST(nan_hwsim, test_shell_nan_start_stop_status)
 	zassert_ok(ret, "shell: NAN status failed");
 	zassert_not_null(strstr(out, "nan_started=0"),
 			  "Shell NAN stop did not reach the NAN interface: %s", out);
+}
+
+/* Drive the extended NAN shell parsers and HostAP control-command parsers. */
+ZTEST(nan_hwsim, test_shell_nan_hostap_args)
+{
+	static const char nd_pmk[] =
+		"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+	static const char srf_macs[] = "02:00:00:00:00:10,02:00:00:00:00:11,02:00:00:00:00:12,"
+				       "02:00:00:00:00:13,02:00:00:00:00:14,02:00:00:00:00:15,"
+				       "02:00:00:00:00:16";
+	static const char *const invalid_commands[] = {
+		"wifi nan publish -s nan.test --ttl 4294967296",
+		"wifi nan publish -s nan.test --srv_proto_type 256",
+		"wifi nan publish -s nan.test --pbm 65536",
+		"wifi nan publish -s nan.test --sync 2",
+		"wifi nan subscribe -s nan.test --srf_bf_len 256",
+		"wifi nan subscribe -s nan.test --srf_bf_idx 4",
+		"wifi nan bootstrap -a 02:11:22:33:44:55 --handle 256 --method 1",
+		"wifi nan bootstrap -a 02:11:22:33:44:55 --handle 1 --method 65536",
+		"wifi nan bootstrap -a 02:11:22:33:44:55 --handle 1 --method 512",
+	};
+	const char *output;
+	char overlong_filter[WIFI_NAN_MAX_MATCH_FILTER_LEN + 1U];
+	int publish_id;
+	int subscribe_id;
+	int ret;
+
+	memset(overlong_filter, 'a', sizeof(overlong_filter) - 1U);
+	overlong_filter[sizeof(overlong_filter) - 1U] = '\0';
+
+	nan_command(WIFI_NAN_OP_START);
+
+	output = shell_run(&ret, "wifi nan publish --service_name nan.test.publish "
+				 "--srv_proto_type 2 --ttl 60 --freq 2437 "
+				 "--freq_list 2437,5180 --ssi a1b2 --unsolicited 0 "
+				 "--fsd 0 --close_proximity 1 --pbm 1 "
+				 "--match_filter_tx a1b2 --match_filter_rx c3d4");
+	zassert_ok(ret, "publish shell command failed (%d): %s", ret, output);
+	publish_id = shell_get_id(output, "NAN publish ID: ");
+	zassert_true(publish_id > 0, "HostAP rejected publish arguments: %s", output);
+
+	shell_run(&ret, "wifi nan cancel_publish --publish_id %d", publish_id);
+	zassert_ok(ret, "cancel publish shell command failed");
+
+	/* All publish options require 47 shell arguments including the command path.
+	 * Use an invalid protocol so the test stops in the NAN parser without
+	 * starting a publish operation.
+	 */
+	output = shell_run(&ret,
+			   "wifi nan publish -s nan.test.full -p 99 -t 60 -f 2437 "
+			   "-l 2437,5180 -d a1b2 -u 0 -o 1 -g 0 -y 0 -P 0 -R 0 "
+			   "-C 0 -B 1 --match_filter_tx a1b2 --match_filter_rx c3d4 "
+			   "-K 0 -N 0 --forced_addr 02:11:22:33:44:55 --nd_pmk %s "
+			   "--cipher_suites 1 -S 0",
+			   nd_pmk);
+	zassert_equal(ret, -EINVAL, "full publish did not reach NAN argument validation: %s",
+		      output);
+	zassert_not_null(strstr(output, "srv_proto_type must"),
+			 "full publish was rejected before NAN argument validation: %s", output);
+
+	/* Exercise the P2P publish path separately. */
+	output = shell_run(&ret, "wifi nan publish --service_name nan.test.p2p --srv_proto_type 2 "
+				 "--p2p 1");
+	zassert_ok(ret, "P2P publish shell command failed: %s", output);
+	publish_id = shell_get_id(output, "NAN publish ID: ");
+	zassert_true(publish_id > 0, "HostAP rejected p2p publish arguments: %s", output);
+	shell_run(&ret, "wifi nan cancel_publish --publish_id %d", publish_id);
+	zassert_ok(ret, "cancel P2P publish shell command failed");
+
+	/* HostAP only supports the explicit security_required=0 form. */
+	output = shell_run(&ret,
+			   "wifi nan publish --service_name nan.test.security --cipher_suites 1 "
+			   "--security_optional 1");
+	zassert_ok(ret, "security publish shell command failed: %s", output);
+	publish_id = shell_get_id(output, "NAN publish ID: ");
+	zassert_true(publish_id > 0, "HostAP rejected security arguments: %s", output);
+	shell_run(&ret, "wifi nan cancel_publish --publish_id %d", publish_id);
+	zassert_ok(ret, "cancel security publish shell command failed");
+
+	/* Security is required by default; optional security is not requested. */
+	output = shell_run(&ret,
+			   "wifi nan publish --service_name nan.test.ndp "
+			   "--cipher_suites 1,2 --nd_pmk %s --data_path 1",
+			   nd_pmk);
+	zassert_ok(ret, "NDP publish shell command failed: %s", output);
+	publish_id = shell_get_id(output, "NAN publish ID: ");
+	zassert_true(publish_id > 0, "HostAP rejected NDP publish arguments: %s", output);
+	shell_run(&ret, "wifi nan cancel_publish --publish_id %d", publish_id);
+	zassert_ok(ret, "cancel NDP publish shell command failed");
+
+	/* HWSIM lacks user-space synchronized discovery; HostAP must parse sync=1
+	 * before rejecting the unsupported operation.
+	 */
+	output = shell_run(&ret, "wifi nan publish --service_name nan.test.sync --sync 1");
+	zassert_equal(ret, -ENOEXEC, "sync publish should be rejected by HostAP: %s", output);
+
+	/* Invalid forced_addr reaches HostAP and is rejected by its address parser. */
+	output = shell_run(&ret,
+			   "wifi nan publish --service_name nan.test.addr --forced_addr invalid");
+	zassert_equal(ret, -ENOEXEC, "HostAP should reject an invalid forced address: %s", output);
+
+	shell_run(&ret, "wifi nan publish --service_name nan.test.addr --forced_addr "
+			"02:11:22:33:44:556");
+	zassert_equal(ret, -EINVAL, "Overlong forced address was not rejected");
+	shell_run(&ret, "wifi nan publish --service_name nan.test.filter --match_filter_tx %s",
+		  overlong_filter);
+	zassert_equal(ret, -EINVAL, "Overlong match filter was not rejected");
+	shell_run(&ret, "wifi nan publish --service_name nan.test.cipher --cipher_suites "
+			"12345678901234567890123456789012");
+	zassert_equal(ret, -EINVAL, "Overlong cipher suite list was not rejected");
+
+	output =
+		shell_run(&ret,
+			  "wifi nan subscribe --service_name nan.test.subscribe --srv_proto_type 2 "
+			  "--active 1 --ttl 60 --freq 2437 --ssi a1b2 "
+			  "--match_filter_tx a1b2 --match_filter_rx c3d4 --pbm 1 "
+			  "--srf_include 1 --srf_mac_list %s --srf_bf_len 8 --srf_bf_idx 2",
+			  srf_macs);
+	zassert_ok(ret, "subscribe shell command failed: %s", output);
+	subscribe_id = shell_get_id(output, "NAN subscribe ID: ");
+	zassert_true(subscribe_id > 0, "HostAP rejected subscribe args / seven-MAC SRF list: %s",
+		     output);
+	shell_run(&ret, "wifi nan cancel_subscribe --subscribe_id %d", subscribe_id);
+	zassert_ok(ret, "cancel subscribe shell command failed");
+
+	/* Exercise shell parsing and dispatch through Wi-Fi management to the
+	 * supplicant control-command path. HWSIM has no NAN peers or NDP support, so
+	 * this checks error propagation only; it does not validate HostAP parsing or
+	 * a bootstrap exchange.
+	 */
+	output = shell_run(&ret, "wifi nan bootstrap --peer_nmi 02:11:22:33:44:55 --handle 7 "
+				 "--req_instance_id 9 --method 1 --auth");
+	zassert_equal(ret, -ENOEXEC, "bootstrap shell arguments were not dispatched: %s", output);
+
+	output = shell_run(&ret, "wifi nan bootstrap_reset --peer_nmi 02:11:22:33:44:55");
+	zassert_equal(ret, -ENOEXEC, "bootstrap-reset shell arguments were not dispatched: %s",
+		      output);
+
+	for (size_t i = 0; i < ARRAY_SIZE(invalid_commands); i++) {
+		shell_run(&ret, "%s", invalid_commands[i]);
+		zassert_true(ret != 0, "Accepted out-of-range shell command: %s",
+			     invalid_commands[i]);
+	}
+}
+
+static void capture_bootstrap_event(struct net_mgmt_event_callback *callback, uint64_t event,
+				    struct net_if *iface)
+{
+	struct bootstrap_event_capture *capture = active_bootstrap_capture;
+
+	ARG_UNUSED(callback);
+	if (capture == NULL) {
+		return;
+	}
+
+	capture->event = event;
+	capture->iface = iface;
+	memcpy(&capture->info, callback->info, sizeof(capture->info));
+	k_sem_give(&capture->event_sem);
+}
+
+ZTEST(nan_hwsim, test_shell_nan_bootstrap_event_translation)
+{
+	static const uint8_t expected_peer[WIFI_MAC_ADDR_LEN] = {0x02, 0x11, 0x22,
+								 0x33, 0x44, 0x55};
+	struct bootstrap_event_capture *capture = &bootstrap_capture;
+	static const uint64_t event_mask = NET_EVENT_WIFI_NAN_BOOTSTRAP_REQUEST |
+					   NET_EVENT_WIFI_NAN_BOOTSTRAP_SUCCESS |
+					   NET_EVENT_WIFI_NAN_BOOTSTRAP_FAILURE;
+	char ifname[NET_IFNAMSIZ];
+	char request[] = "NAN-BOOTSTRAP-REQUEST peer_nmi=02:11:22:33:44:55 "
+			 "pbm=0x1234 handle=7 requestor_instance_id=9";
+	char success[] = "NAN-BOOTSTRAP-SUCCESS peer_nmi=02:11:22:33:44:55 "
+			 "pbm=0x1234 handle=7 requestor_instance_id=9";
+	char failure[] = "NAN-BOOTSTRAP-FAILURE peer_nmi=02:11:22:33:44:55 "
+			 "pbm=0x1234 reason=3 handle=7 requestor_instance_id=9";
+	char invalid_pbm[] = "NAN-BOOTSTRAP-REQUEST peer_nmi=02:11:22:33:44:55 "
+			     "pbm=0x10000 handle=7 requestor_instance_id=9";
+	char invalid_reason[] = "NAN-BOOTSTRAP-FAILURE peer_nmi=02:11:22:33:44:55 "
+				"pbm=0x1234 reason=256 handle=7 requestor_instance_id=9";
+
+	zassert_true(net_if_get_name(nan_iface(), ifname, sizeof(ifname)) > 0);
+	memset(capture, 0, sizeof(*capture));
+	k_sem_init(&capture->event_sem, 0, 1);
+	active_bootstrap_capture = capture;
+	net_mgmt_init_event_callback(&capture->callback, capture_bootstrap_event, event_mask);
+	net_mgmt_add_event_callback(&capture->callback);
+	capture->callback_registered = true;
+
+	zassert_ok(supplicant_send_wifi_mgmt_event(ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST,
+						   request, sizeof(request)));
+	zassert_ok(k_sem_take(&capture->event_sem, K_SECONDS(1)));
+	zassert_equal(capture->event, NET_EVENT_WIFI_NAN_BOOTSTRAP_REQUEST);
+	zassert_equal(capture->iface, nan_iface());
+	zassert_mem_equal(capture->info.peer_nmi, expected_peer, sizeof(expected_peer));
+	zassert_equal(capture->info.pbm, 0x1234);
+	zassert_equal(capture->info.handle, 7);
+	zassert_equal(capture->info.requestor_instance_id, 9);
+
+	zassert_ok(supplicant_send_wifi_mgmt_event(ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_SUCCESS,
+						   success, sizeof(success)));
+	zassert_ok(k_sem_take(&capture->event_sem, K_SECONDS(1)));
+	zassert_equal(capture->event, NET_EVENT_WIFI_NAN_BOOTSTRAP_SUCCESS);
+	zassert_equal(capture->info.reason, 0);
+
+	zassert_ok(supplicant_send_wifi_mgmt_event(ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE,
+						   failure, sizeof(failure)));
+	zassert_ok(k_sem_take(&capture->event_sem, K_SECONDS(1)));
+	zassert_equal(capture->event, NET_EVENT_WIFI_NAN_BOOTSTRAP_FAILURE);
+	zassert_equal(capture->info.reason, 3);
+
+	zassert_ok(supplicant_send_wifi_mgmt_event(ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_REQUEST,
+						   invalid_pbm, sizeof(invalid_pbm)));
+	zassert_equal(k_sem_take(&capture->event_sem, K_MSEC(20)), -EAGAIN,
+		      "Out-of-range PBM emitted a bootstrap event");
+	zassert_ok(supplicant_send_wifi_mgmt_event(ifname, NET_EVENT_WIFI_CMD_NAN_BOOTSTRAP_FAILURE,
+						   invalid_reason, sizeof(invalid_reason)));
+	zassert_equal(k_sem_take(&capture->event_sem, K_MSEC(20)), -EAGAIN,
+		      "Out-of-range failure reason emitted a bootstrap event");
+
+	net_mgmt_del_event_callback(&capture->callback);
+	capture->callback_registered = false;
+	active_bootstrap_capture = NULL;
 }
 
 ZTEST_SUITE(nan_hwsim, NULL, NULL, test_before, test_after, NULL);
