@@ -3636,6 +3636,13 @@ Hexagon arch:
     - include/zephyr/arch/hexagon/
     - boards/qemu/hexagon/
 
+IAR Platforms:
+  status: maintained
+  maintainers:
+    - felipe-iar
+  files:
+    - boards/iar/
+
 ID8 Platforms:
   status: maintained
   maintainers:
