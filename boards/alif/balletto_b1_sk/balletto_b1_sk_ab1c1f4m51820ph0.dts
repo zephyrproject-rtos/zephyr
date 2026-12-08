@@ -82,6 +82,14 @@
 	status = "okay";
 };
 
+&i2c0 {
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+mikrobus_i2c: &i2c0 {};
+
 &crc0 {
 	status = "okay";
 };
