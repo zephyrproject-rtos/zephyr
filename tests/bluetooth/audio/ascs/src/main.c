@@ -341,6 +341,57 @@ ZTEST_F(ascs_test_suite, test_release_ase_pair_on_acl_disconnection)
 	mock_bt_iso_disconnected(chan, BT_HCI_ERR_CONN_TIMEOUT);
 }
 
+ZTEST_F(ascs_test_suite, test_pairing_failure_releases_client)
+{
+	struct bt_conn *conn = &fixture->conn;
+	struct bt_bap_stream *stream = &fixture->stream;
+	struct bt_conn new_conn = {0};
+	uint8_t ase_id;
+
+	if (IS_ENABLED(CONFIG_BT_ASCS_ASE_SNK)) {
+		ase_id = fixture->ase_snk.id;
+	} else {
+		ase_id = fixture->ase_src.id;
+	}
+
+	/* Pairing fails during key distribution: the keys of the connection are removed, so the
+	 * encryption key size is 0, but the connection remains encrypted. The client of the
+	 * connection is expected to be released, so that another peer can use the
+	 * CONFIG_BT_MAX_PAIRED client slot.
+	 */
+	conn->info.security.enc_key_size = 0U;
+	mock_bt_conn_pairing_failed(conn, BT_SECURITY_ERR_UNSPECIFIED);
+
+	test_conn_init(&new_conn);
+	test_ase_control_client_config_codec(&new_conn, ase_id, stream);
+
+	/* Expected not to assert, as the connection no longer has a client */
+	mock_bt_conn_disconnected(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+
+	mock_bt_conn_disconnected(&new_conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+}
+
+ZTEST_F(ascs_test_suite, test_pairing_failure_with_keys_keeps_client)
+{
+	struct bt_conn *conn = &fixture->conn;
+	struct bt_bap_stream *stream = &fixture->stream;
+	uint8_t ase_id;
+
+	if (IS_ENABLED(CONFIG_BT_ASCS_ASE_SNK)) {
+		ase_id = fixture->ase_snk.id;
+	} else {
+		ase_id = fixture->ase_src.id;
+	}
+
+	/* Pairing fails before key distribution, e.g. a security upgrade of a connection paired
+	 * with or without bonding. The connection keeps its keys, so the encryption key size is
+	 * not 0, and the client is expected to be kept.
+	 */
+	mock_bt_conn_pairing_failed(conn, BT_SECURITY_ERR_UNSPECIFIED);
+
+	test_ase_control_client_config_codec(conn, ase_id, stream);
+}
+
 ZTEST_F(ascs_test_suite, test_recv_in_streaming_state)
 {
 	struct bt_bap_stream *stream = &fixture->stream;

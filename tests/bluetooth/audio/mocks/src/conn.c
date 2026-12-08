@@ -15,6 +15,7 @@
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/fff.h>
 #include <zephyr/sys/iterable_sections.h>
+#include <zephyr/sys/slist.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
@@ -23,7 +24,7 @@
 DEFINE_FAKE_VOID_FUNC(bt_conn_foreach, enum bt_conn_type, bt_conn_foreach_cb, void *);
 DEFINE_FAKE_VOID_FUNC(bt_foreach_bond, uint8_t, bt_foreach_bond_cb, void *);
 
-static struct bt_conn_auth_info_cb *bt_auth_info_cb;
+static sys_slist_t bt_auth_info_cbs = SYS_SLIST_STATIC_INIT(&bt_auth_info_cbs);
 
 struct bt_conn_tmp_str bt_conn_dst_tmp_str(const struct bt_conn *conn)
 {
@@ -80,11 +81,11 @@ int bt_conn_auth_info_cb_register(struct bt_conn_auth_info_cb *cb)
 		return -EINVAL;
 	}
 
-	if (bt_auth_info_cb != NULL) {
+	if (sys_slist_find(&bt_auth_info_cbs, &cb->node, NULL)) {
 		return -EALREADY;
 	}
 
-	bt_auth_info_cb = cb;
+	sys_slist_append(&bt_auth_info_cbs, &cb->node);
 
 	return 0;
 }
@@ -124,6 +125,17 @@ void mock_bt_conn_security_changed(struct bt_conn *conn, bt_security_t level,
 	STRUCT_SECTION_FOREACH(bt_conn_cb, cb) {
 		if (cb->security_changed) {
 			cb->security_changed(conn, level, err);
+		}
+	}
+}
+
+void mock_bt_conn_pairing_failed(struct bt_conn *conn, enum bt_security_err reason)
+{
+	struct bt_conn_auth_info_cb *listener, *next;
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&bt_auth_info_cbs, listener, next, node) {
+		if (listener->pairing_failed != NULL) {
+			listener->pairing_failed(conn, reason);
 		}
 	}
 }

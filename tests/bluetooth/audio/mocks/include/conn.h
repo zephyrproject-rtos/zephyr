@@ -38,5 +38,6 @@ void mock_bt_conn_connected(struct bt_conn *conn, uint8_t err);
 void mock_bt_conn_disconnected(struct bt_conn *conn, uint8_t err);
 void mock_bt_conn_security_changed(struct bt_conn *conn, bt_security_t level,
 				   enum bt_security_err err);
+void mock_bt_conn_pairing_failed(struct bt_conn *conn, enum bt_security_err reason);
 
 #endif /* MOCKS_CONN_H_ */
