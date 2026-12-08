@@ -89,19 +89,23 @@ enum _virtio_net_hdr_gso_types {
 #define VIRTIO_NET_BUFLEN                                                                          \
 	(NET_ETH_MAX_FRAME_SIZE + sizeof(struct _virtio_net_hdr))
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+#if defined(CONFIG_ETH_VIRTIO_NET_USO) || defined(CONFIG_ETH_VIRTIO_NET_TSO)
+#define VIRTIO_NET_GSO 1
+#endif
+
+#if defined(VIRTIO_NET_GSO)
 /* Room for a block and its link layer header */
 #define VIRTIO_NET_TX_FRAME_LEN                                                                    \
 	MAX(NET_ETH_MAX_FRAME_SIZE,                                                                \
-	    CONFIG_ETH_VIRTIO_NET_USO_MAX_SIZE + sizeof(struct net_eth_vlan_hdr))
+	    CONFIG_ETH_VIRTIO_NET_GSO_MAX_SIZE + sizeof(struct net_eth_vlan_hdr))
 #else
 #define VIRTIO_NET_TX_FRAME_LEN NET_ETH_MAX_FRAME_SIZE
 #endif
 
 #define VIRTIO_NET_TX_BUFLEN (VIRTIO_NET_TX_FRAME_LEN + sizeof(struct _virtio_net_hdr))
 
-/* Largest number of segments that a Linux host takes in one block */
-#define VIRTIO_NET_USO_MAX_SEGMENTS 128
+/* Largest number of UDP segments that a Linux host takes in one block */
+#define VIRTIO_NET_GSO_MAX_SEGMENTS 128
 
 /* virtqueue pairs are numbered from 1 upwards */
 /* convert pair number to virtqueue index */
@@ -128,8 +132,8 @@ struct virtnet_data {
 	uint8_t mac[6];
 	struct k_sem tx_sem; /* given while the device does not use txb */
 	struct _rx_cb_data rx_cb_data[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS];
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-	bool uso; /* the device splits UDP blocks */
+#if defined(VIRTIO_NET_GSO)
+	uint8_t gso_types; /* BIT(enum net_gso_type) for the blocks the device splits */
 #endif
 	uint8_t txb[VIRTIO_NET_TX_BUFLEN] __aligned(__alignof__(struct _virtio_net_hdr));
 	uint8_t rxb[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS][VIRTIO_NET_BUFLEN];
@@ -151,20 +155,44 @@ static void virtnet_tx_cb(void *priv, uint32_t len)
 	k_sem_give(&data->tx_sem);
 }
 
+#if defined(VIRTIO_NET_GSO)
+static const struct {
+	int feature;
+	enum net_gso_type type;
+} virtnet_gso_features[] = {
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
-static void virtnet_negotiate_uso(const struct device *vdev, struct virtnet_data *data)
+	{VIRTIO_NET_F_HOST_USO, NET_GSO_UDP_L4},
+#endif
+#if defined(CONFIG_ETH_VIRTIO_NET_TSO)
+	{VIRTIO_NET_F_HOST_TSO4, NET_GSO_TCPV4},
+	{VIRTIO_NET_F_HOST_TSO6, NET_GSO_TCPV6},
+#endif
+};
+
+static void virtnet_negotiate_gso(const struct device *vdev, struct virtnet_data *data)
 {
-	if (!virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_CSUM) ||
-	    !virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_HOST_USO)) {
+	bool offered = false;
+
+	ARRAY_FOR_EACH(virtnet_gso_features, i) {
+		if (virtio_read_device_feature_bit(vdev, virtnet_gso_features[i].feature)) {
+			offered = true;
+		}
+	}
+
+	/* The segmentation features may only be accepted together with CSUM */
+	if (!offered || !virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_CSUM) ||
+	    virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_CSUM, true) != 0) {
 		return;
 	}
 
-	/* HOST_USO may only be accepted together with CSUM */
-	if (virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_CSUM, true) != 0) {
-		return;
-	}
+	ARRAY_FOR_EACH(virtnet_gso_features, i) {
+		int feature = virtnet_gso_features[i].feature;
 
-	data->uso = virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_HOST_USO, true) == 0;
+		if (virtio_read_device_feature_bit(vdev, feature) &&
+		    virtio_write_driver_feature_bit(vdev, feature, true) == 0) {
+			data->gso_types |= BIT(virtnet_gso_features[i].type);
+		}
+	}
 }
 
 static uint32_t virtnet_sum_be16(uint32_t sum, const uint8_t *bytes, size_t len)
@@ -179,13 +207,18 @@ static uint32_t virtnet_sum_be16(uint32_t sum, const uint8_t *bytes, size_t len)
 /* Describe the block in the frame to the device. The device needs the sum of
  * the pseudo header in the checksum field, and completes it for every segment.
  */
-static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr, uint8_t *frame,
+static int virtnet_fill_gso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr, uint8_t *frame,
 				size_t len)
 {
+	enum net_gso_type type = net_pkt_gso_type(pkt);
 	size_t l3 = sizeof(struct net_eth_hdr);
 	uint16_t ptype = sys_get_be16(&frame[l3 - sizeof(uint16_t)]);
 	const uint8_t *addrs;
 	size_t addrs_len;
+	size_t l4_hdr_len;
+	size_t csum_offset;
+	uint8_t gso_type;
+	uint8_t proto;
 	uint32_t sum;
 	size_t l4;
 
@@ -194,7 +227,30 @@ static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr
 	}
 
 	l4 = l3 + net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt);
-	if (l4 + sizeof(struct net_udp_hdr) >= len) {
+
+	if (type == NET_GSO_UDP_L4) {
+		proto = NET_IPPROTO_UDP;
+		gso_type = VIRTIO_NET_HDR_GSO_UDP_L4;
+		l4_hdr_len = sizeof(struct net_udp_hdr);
+		csum_offset = offsetof(struct net_udp_hdr, chksum);
+	} else {
+		proto = NET_IPPROTO_TCP;
+		gso_type = (type == NET_GSO_TCPV6) ? VIRTIO_NET_HDR_GSO_TCPV6
+						   : VIRTIO_NET_HDR_GSO_TCPV4;
+		csum_offset = offsetof(struct net_tcp_hdr, chksum);
+
+		if (l4 + sizeof(struct net_tcp_hdr) >= len) {
+			return -EINVAL;
+		}
+
+		/* The header length includes the TCP options */
+		l4_hdr_len = (frame[l4 + offsetof(struct net_tcp_hdr, offset)] >> 4) * 4U;
+		if (l4_hdr_len < sizeof(struct net_tcp_hdr)) {
+			return -EINVAL;
+		}
+	}
+
+	if (l4 + l4_hdr_len >= len) {
 		return -EINVAL;
 	}
 
@@ -206,23 +262,23 @@ static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr
 		addrs_len = 2U * sizeof(struct net_in_addr);
 	}
 
-	sum = virtnet_sum_be16(NET_IPPROTO_UDP + (len - l4), addrs, addrs_len);
+	sum = virtnet_sum_be16(proto + (len - l4), addrs, addrs_len);
 	while ((sum >> 16) != 0U) {
 		sum = (sum & 0xffffU) + (sum >> 16);
 	}
 
-	sys_put_be16(sum, &frame[l4 + offsetof(struct net_udp_hdr, chksum)]);
+	sys_put_be16(sum, &frame[l4 + csum_offset]);
 
 	hdr->flags = VIRTIO_NET_HDR_F_NEEDS_CSUM;
-	hdr->gso_type = VIRTIO_NET_HDR_GSO_UDP_L4;
-	hdr->hdr_len = sys_cpu_to_le16(l4 + sizeof(struct net_udp_hdr));
+	hdr->gso_type = gso_type;
+	hdr->hdr_len = sys_cpu_to_le16(l4 + l4_hdr_len);
 	hdr->gso_size = sys_cpu_to_le16(net_pkt_gso_size(pkt));
 	hdr->csum_start = sys_cpu_to_le16(l4);
-	hdr->csum_offset = sys_cpu_to_le16(offsetof(struct net_udp_hdr, chksum));
+	hdr->csum_offset = sys_cpu_to_le16(csum_offset);
 
 	return 0;
 }
-#endif /* CONFIG_ETH_VIRTIO_NET_USO */
+#endif /* VIRTIO_NET_GSO */
 
 static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 {
@@ -250,9 +306,9 @@ static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 
 	(void)memset(hdr, 0, sizeof(*hdr));
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+#if defined(VIRTIO_NET_GSO)
 	if (is_block) {
-		int ret = virtnet_fill_uso_hdr(pkt, hdr, frame, len);
+		int ret = virtnet_fill_gso_hdr(pkt, hdr, frame, len);
 
 		if (ret < 0) {
 			k_sem_give(&data->tx_sem);
@@ -327,11 +383,10 @@ static void virtnet_if_init(struct net_if *iface)
 	data->iface = iface;
 	net_if_set_link_addr(iface, data->mac, sizeof(data->virtio_devcfg->mac), NET_LINK_ETHERNET);
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-	if (data->uso) {
-		net_if_set_gso_limits(iface, BIT(NET_GSO_UDP_L4),
-				      CONFIG_ETH_VIRTIO_NET_USO_MAX_SIZE,
-				      VIRTIO_NET_USO_MAX_SEGMENTS);
+#if defined(VIRTIO_NET_GSO)
+	if (data->gso_types != 0U) {
+		net_if_set_gso_limits(iface, data->gso_types, CONFIG_ETH_VIRTIO_NET_GSO_MAX_SIZE,
+				      VIRTIO_NET_GSO_MAX_SEGMENTS);
 	}
 #endif
 
@@ -367,8 +422,8 @@ static int virtnet_dev_init(const struct device *dev)
 		LOG_ERR("could not get config struct");
 	}
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-	virtnet_negotiate_uso(config->vdev, data);
+#if defined(VIRTIO_NET_GSO)
+	virtnet_negotiate_gso(config->vdev, data);
 #endif
 
 	if (virtio_commit_feature_bits(config->vdev)) {
