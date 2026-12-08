@@ -162,7 +162,7 @@ manifest:
       groups:
         - hal
     - name: hal_atmel
-      revision: f2c55d9f698d13e00606ebf9b8835bc214b47ca1
+      revision: pull/58/head
       path: modules/hal/atmel
       groups:
         - hal
