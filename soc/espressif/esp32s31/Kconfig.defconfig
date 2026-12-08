@@ -9,6 +9,13 @@ configdefault FPU
 configdefault RISCV_IMPRECISE_FPU_STATE_TRACKING
 	default y
 
+configdefault LOG_PROCESS_THREAD_STACK_SIZE
+	default 1024 if !(NO_OPTIMIZATIONS || ASSERT || SPIN_VALIDATE || \
+		LOG_BACKEND_FS || LOG_BACKEND_NET || COVERAGE_GCOV)
+
+configdefault BT_RX_STACK_SIZE
+	default 2048 if BT_CLASSIC && !NO_OPTIMIZATIONS && !BT_MESH
+
 configdefault CACHE_MANAGEMENT
 	default y
 
