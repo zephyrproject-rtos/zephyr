@@ -21,4 +21,6 @@ supported:
   - retained_mem
   - netif:wifi
   - pulse_io
+  - usbh
+  - usbd
 vendor: espressif
