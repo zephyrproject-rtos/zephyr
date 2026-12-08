@@ -266,7 +266,7 @@
 /* ADC3 - used by analog sensors */
 &adc34_common {
 	/* All ADCs share clocks - this must match adc12_common */
-	clocks = <&rcc STM32_CLOCK(AHB3, 24)>,
+	clocks = <&rcc STM32_CLOCK(AHB3, 25)>,
 		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADC_SEL(0)>,
 		 <&rcc (STM32_SRC_HCLK3 | STM32_CLOCK_DIV(4)) ADCDIV(2)>;
 	clock-names = "adcx", "adc_ker", "adc_pre";
