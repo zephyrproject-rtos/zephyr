@@ -5191,6 +5191,69 @@ struct bt_uuid_any {
 #define BT_UUID_GMAP_BGR_FEAT	  BT_UUID_DECLARE_16(BT_UUID_GMAP_BGR_FEAT_VAL)
 
 /**
+ *  @brief Ranging Service UUID value
+ */
+#define BT_UUID_RAS_VAL 0x185B
+/**
+ *  @brief Ranging Service
+ */
+#define BT_UUID_RAS     BT_UUID_DECLARE_16(BT_UUID_RAS_VAL)
+
+/**
+ *  @brief RAS Features Characteristic UUID value
+ */
+#define BT_UUID_RAS_FEATURES_VAL 0x2C14
+/**
+ *  @brief RAS Features Characteristic
+ */
+#define BT_UUID_RAS_FEATURES     BT_UUID_DECLARE_16(BT_UUID_RAS_FEATURES_VAL)
+
+/**
+ *  @brief RAS Real-time Ranging Data Characteristic UUID value
+ */
+#define BT_UUID_RAS_REALTIME_RD_VAL 0x2C15
+/**
+ *  @brief RAS Real-time Ranging Data Characteristic
+ */
+#define BT_UUID_RAS_REALTIME_RD     BT_UUID_DECLARE_16(BT_UUID_RAS_REALTIME_RD_VAL)
+
+/**
+ *  @brief RAS On-demand Ranging Data Characteristic UUID value
+ */
+#define BT_UUID_RAS_ONDEMAND_RD_VAL 0x2C16
+/**
+ *  @brief RAS On-demand Ranging Data Characteristic
+ */
+#define BT_UUID_RAS_ONDEMAND_RD     BT_UUID_DECLARE_16(BT_UUID_RAS_ONDEMAND_RD_VAL)
+
+/**
+ *  @brief RAS Control Point Characteristic UUID value
+ */
+#define BT_UUID_RAS_CP_VAL 0x2C17
+/**
+ *  @brief RAS Control Point Characteristic
+ */
+#define BT_UUID_RAS_CP     BT_UUID_DECLARE_16(BT_UUID_RAS_CP_VAL)
+
+/**
+ *  @brief RAS Ranging Data Ready Characteristic UUID value
+ */
+#define BT_UUID_RAS_RD_READY_VAL 0x2C18
+/**
+ *  @brief RAS Ranging Data Ready Characteristic
+ */
+#define BT_UUID_RAS_RD_READY     BT_UUID_DECLARE_16(BT_UUID_RAS_RD_READY_VAL)
+
+/**
+ *  @brief RAS Ranging Data Overwritten Characteristic UUID value
+ */
+#define BT_UUID_RAS_RD_OVERWRITTEN_VAL 0x2C19
+/**
+ *  @brief RAS Ranging Data Overwritten Characteristic
+ */
+#define BT_UUID_RAS_RD_OVERWRITTEN     BT_UUID_DECLARE_16(BT_UUID_RAS_RD_OVERWRITTEN_VAL)
+
+/**
  *  @brief HID SCI (Shorter Connection Intervals) Mode UUID value
  */
 #define BT_UUID_HIDS_SCI_MODE_VAL 0x2C39
