@@ -49,9 +49,15 @@
 
 #include <soc.h>
 #include <ull_scan_types.h>
+
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+#include "coex/coex_nrf71.h"
+#endif /* CONFIG_BT_CTLR_COEX_NRF71 */
+
 #include "hal/debug.h"
 
 static int init_reset(void);
+static inline bool is_tx_granted(void);
 static int prepare_cb(struct lll_prepare_param *p);
 static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb);
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param);
@@ -479,6 +485,16 @@ bool lll_scan_aux_addr_match_get(const struct lll_scan *lll,
 static int init_reset(void)
 {
 	return 0;
+}
+
+/* Check if a transmission does not wait for the coexistence grant in its TX ramp-up */
+static inline bool is_tx_granted(void)
+{
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+	return coex_nrf71_is_granted();
+#else /* !CONFIG_BT_CTLR_COEX_NRF71 */
+	return true;
+#endif /* !CONFIG_BT_CTLR_COEX_NRF71 */
 }
 
 static int prepare_cb(struct lll_prepare_param *p)
@@ -1329,6 +1345,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		   ((lll_aux && !lll_aux->state) ||
 		    (lll->lll_aux && !lll->lll_aux->state)) &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN) &&
+		   is_tx_granted() &&
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
 					   &dir_report, NULL)) {
 #else /* !CONFIG_BT_CENTRAL */
@@ -1336,6 +1353,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		   ((lll_aux && !lll_aux->state) ||
 		    (lll->lll_aux && !lll->lll_aux->state)) &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN) &&
+		   is_tx_granted() &&
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
 					   &dir_report, NULL)) {
 #endif /* !CONFIG_BT_CENTRAL */

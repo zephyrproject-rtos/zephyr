@@ -365,6 +365,176 @@ LLL Resume
 .. image:: img/ctlr_exec_lll_resume_bottom.png
 
 
+Radio Coexistence
+*****************
+
+nRF71 Coexistence Controller Client
+===================================
+
+On nRF71 Series SoCs the 2.4 GHz antenna and the LNA are shared between the Bluetooth radio and
+Wi-Fi. The Coexistence Controller (COEXC) arbitrates between its clients. The Bluetooth radio is
+its RX and its TX client, each with a request and a release Interprocessor Communication
+Transceiver (IPCT) channel. Sending on the request channel requests the radio. COEXC grants the
+radio with a receive event on the request channel and revokes it with a receive event on the
+release channel. Sending on the release channel releases the radio.
+
+The Controller side, :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71`, is in
+``subsys/bluetooth/controller/coex/coex_nrf71.c`` and only accesses the COEXC and IPCT registers.
+The glue to the Wi-Fi coexistence driver, ``nrf71_sr_coex_bt_ctlr.c``, is in the ``nrf71_wifi``
+module. It registers the Controller as the short-range driver of the Wi-Fi coexistence driver, and
+passes on the enable and the priority ranges.
+
+The radio is requested for both clients when a radio event is prepared, and released when the
+event is done, both in LLL context. The radio does not wait for the grant. The antenna switch
+follows the grant only when its select pin is controlled by the antenna switch controller
+(ANTSWC), otherwise it stays at the radio selected at boot by
+:kconfig:option:`CONFIG_SOC_SERIES_NRF71_ANTSW_DEFAULT_BLE` or
+:kconfig:option:`CONFIG_SOC_SERIES_NRF71_ANTSW_DEFAULT_WIFI`. A radio event that is not granted,
+or is revoked, loses its packets as it would to interference, unless its role checks the grant
+and the revoke in its radio
+ISR, as the BIG and scan events do. The outcome of each request is counted, and is logged by the
+glue every :kconfig:option:`CONFIG_NRF71_SR_COEX_BT_CTLR_STATS_INTERVAL` seconds.
+
+.. list-table:: Execution contexts
+   :header-rows: 1
+   :widths: 30 15 55
+
+   * - Context
+     - Priority
+     - Role in coexistence
+   * - Boot, ``SYS_INIT`` (thread)
+     - \-
+     - Controller client sets up its IPCT channels. Glue registers the Controller callbacks and
+       enables the client. Wi-Fi coexistence driver configures COEXC.
+   * - ``nrf71_coex_cm`` workqueue (thread)
+     - thread
+     - When the Wi-Fi interface is up, sends the priority ranges to the Wi-Fi core and passes
+       the short-range ranges to the Controller.
+   * - System workqueue (thread)
+     - thread
+     - Glue reads and logs the Controller client statistics.
+   * - ULL_HIGH (``GRTC_1`` IRQ)
+     - 1
+     - Ticker expiry, enqueues the radio event prepare to LLL using a Mayfly.
+   * - LLL (``SWI02`` IRQ)
+     - 0
+     - ``lll_prepare_resolve()`` requests the radio before calling the role's ``prepare_cb()``.
+       A BIG event raises its request to the critical priority, with
+       :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71_CRITICAL`.
+   * - Radio ISR (``RADIO_0`` IRQ)
+     - 0
+     - A BIG event lowers its request below the Wi-Fi priorities, and resumes at a later subevent
+       after a revoke or a late grant. A scan event releases a revoked radio. ``lll_done()``
+       releases the radio when the event is done or aborted.
+   * - COEXC and Wi-Fi core
+     - hardware
+     - Arbitrates, grants or revokes the radio over IPCT. Switches the antenna with ANTSWC
+       when ANTSWC controls the antenna switch select pin.
+
+.. mermaid::
+
+   sequenceDiagram
+       autonumber
+       participant SI as SYS_INIT (boot thread)
+       participant WQ as nrf71_coex_cm workqueue
+       participant GL as Glue (nrf71_wifi module)
+       participant CX as coex_nrf71 (Controller)
+       participant ULL as ULL_HIGH (GRTC_1, prio 1)
+       participant LLL as LLL (SWI02, prio 0)
+       participant RIS as Radio ISR (RADIO_0, prio 0)
+       participant HW as COEXC + IPCT
+       participant WF as Wi-Fi core
+
+       Note over SI,WF: Boot
+       SI->>CX: coex_nrf71_init(), POST_KERNEL
+       CX->>HW: IPCT receive-to-flush shorts, flush the 4 channels
+       SI->>GL: sr_coex_bt_ctlr_init(), POST_KERNEL
+       GL->>GL: nrf71_sr_coex_sr_register({enable, set_priority})
+       GL->>CX: power_notify(POWERED_UP_READY): coex_nrf71_prio_set(default ranges)
+       GL->>CX: coex_nrf71_enable(true)
+       CX->>HW: select the shared LNA, client enabled
+       SI->>HW: nrf71_sr_coex_sys_init(), APPLICATION: CCMALLOW, CCCONF, TURNAROUND
+
+       Note over WQ,WF: Wi-Fi interface admin up
+       WQ->>WF: coex_cm_set_priority_ranges() over IPC
+       WQ->>GL: set_priority(rx, tx, rx_critical, tx_critical, level)
+       GL->>CX: coex_nrf71_prio_set(resolved PTI values)
+       WQ->>WF: user parameters, coexistence parameters, enable
+
+       loop Every radio event (advertising, ACL, BIG, scanning)
+           ULL->>LLL: ticker expiry, Mayfly to lll_prepare_resolve()
+           LLL->>CX: coex_nrf71_request()
+           alt Resumed event, radio not revoked
+               CX-->>LLL: already requested, nothing sent
+           else New event, or radio revoked
+               CX->>HW: clear IPCT events, CCCONF PRIORITY of the RX and TX clients
+               CX->>HW: IPCT send RX REQUEST, TX REQUEST
+           end
+           LLL->>LLL: prepare_cb(), radio and timer setup
+           opt BIG event, CONFIG_BT_CTLR_COEX_NRF71_CRITICAL, payloads not yet sent
+               LLL->>CX: coex_nrf71_critical()
+               CX->>HW: CCCONF PRIORITY of the critical range
+           end
+           HW-->>WF: arbitration against the Wi-Fi clients
+           HW-->>HW: GRANT on the request channels
+           opt Higher priority Wi-Fi activity
+               HW-->>HW: REVOKE on the release channels
+           end
+           opt BIG event, CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD, payloads sent the configured count
+               RIS->>CX: coex_nrf71_yield()
+               CX->>HW: CCCONF PRIORITY below the Wi-Fi priorities
+           end
+           opt BIG event, CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER, revoked or granted late
+               RIS->>CX: coex_nrf71_is_revoked(), coex_nrf71_request() when revoked
+               RIS->>RIS: radio disabled, resume at the next on-time subevent
+           end
+           opt Scan event
+               RIS->>CX: coex_nrf71_is_revoked(), coex_nrf71_release() when revoked
+               RIS->>CX: coex_nrf71_is_granted() before a scan request
+           end
+           RIS->>RIS: event done or aborted, lll_done(NULL)
+           RIS->>CX: coex_nrf71_release()
+           CX->>HW: IPCT send RX RELEASE, TX RELEASE
+           CX->>CX: count granted, denied or revoked from the IPCT events
+           RIS->>ULL: done event, Mayfly to ull_event_done()
+       end
+
+       opt Every CONFIG_NRF71_SR_COEX_BT_CTLR_STATS_INTERVAL seconds
+           GL->>CX: coex_nrf71_stats_get(), on the system workqueue
+       end
+
+- **No wait for the grant.** The request is sent before ``prepare_cb()``, the event start overhead
+  before the radio is enabled, giving COEXC its turnaround time. The timing of the LLL is not
+  changed and no interrupt is added. While the TX client is not granted, the radio waits in its TX
+  ramp-up.
+- **One request per radio event for both clients.** A radio event both transmits and receives,
+  hence the RX and TX clients are requested and released together. A resumed event is prepared
+  again, the radio is then requested again only when it was revoked.
+- **Priority set on every request.** The Wi-Fi coexistence driver rewrites CCCONF when it
+  configures COEXC, hence the Controller writes the PRIORITY field of its clients on every
+  request. All radio events request the radio with the normal priority, except the BIG events
+  below.
+- **BIG yield.** With :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD`, once every BIS has
+  transmitted each payload :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD_TX_COUNT` times,
+  with the critical priority when :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71_CRITICAL` is enabled
+  or else the normal priority, a BIG event lowers its request to
+  :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD_PRIORITY`, below the Wi-Fi priorities, and
+  continues to transmit its remaining subevents while Wi-Fi does not use the radio. A revoked radio
+  is requested again with this priority, and the BIG control subevent with the normal priority.
+- **Grant and revoke checked in the radio ISR.** No interrupt is added for a grant or a revoke,
+  the IPCT events are read at the end of a subevent. With
+  :kconfig:option:`CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER`, a BIG subevent that started on air
+  later than expected waited in its TX ramp-up for the grant, as a revoke or a late grant stalls
+  the transmission and shifts the subevents that follow it back-to-back. The BIG event then
+  disables the radio and resumes at its next subevent that can be transmitted on time, as it does
+  after a preemptor; a revoked radio is requested again. A scan event releases a revoked radio
+  until it is prepared or resumed again, and does not transmit a scan request while the radio is
+  not granted, as the scan request would wait for the grant beyond its inter frame space.
+- **Enabling.** :kconfig:option:`CONFIG_BT_CTLR_COEX_NRF71` depends on an enabled
+  ``nordic,nrf71-coex`` devicetree node. The node gives the IPCT instance, the request and release
+  channels, and the COEXC client indices of the RX and TX clients. Until the glue enables the
+  client, the radio is used without arbitration.
+
 Bare metal utilities
 ********************
 

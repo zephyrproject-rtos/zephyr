@@ -44,12 +44,18 @@
 #include "lll_prof_internal.h"
 #include "lll_scan_internal.h"
 
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+#include "coex/coex_nrf71.h"
+#endif /* CONFIG_BT_CTLR_COEX_NRF71 */
+
 #include "hal/debug.h"
 
 /* Maximum primary Advertising Radio Channels to scan */
 #define ADV_CHAN_MAX 3U
 
 static int init_reset(void);
+static inline bool is_tx_granted(void);
+static inline void coex_revoked_release(void);
 static int prepare_cb(struct lll_prepare_param *p);
 static int resume_prepare_cb(struct lll_prepare_param *p);
 static int common_prepare_cb(struct lll_prepare_param *p, bool is_resume);
@@ -215,6 +221,26 @@ bool lll_scan_ext_tgta_check(const struct lll_scan *lll, bool pri, bool is_init,
 static int init_reset(void)
 {
 	return 0;
+}
+
+/* Check if a transmission does not wait for the coexistence grant in its TX ramp-up */
+static inline bool is_tx_granted(void)
+{
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+	return coex_nrf71_is_granted();
+#else /* !CONFIG_BT_CTLR_COEX_NRF71 */
+	return true;
+#endif /* !CONFIG_BT_CTLR_COEX_NRF71 */
+}
+
+/* Release a revoked radio to Wi-Fi until the scan event is prepared or resumed again */
+static inline void coex_revoked_release(void)
+{
+#if defined(CONFIG_BT_CTLR_COEX_NRF71)
+	if (coex_nrf71_is_revoked()) {
+		coex_nrf71_release();
+	}
+#endif /* CONFIG_BT_CTLR_COEX_NRF71 */
 }
 
 static int prepare_cb(struct lll_prepare_param *p)
@@ -737,6 +763,8 @@ static void isr_rx(void *param)
 
 	lll = param;
 
+	coex_revoked_release();
+
 	/* No Rx */
 	if (!trx_done || !crc_ok) {
 		goto isr_rx_do_close;
@@ -976,6 +1004,8 @@ static void isr_window(void *param)
 	struct lll_scan *lll;
 
 	isr_common_done(param);
+
+	coex_revoked_release();
 
 	lll = param;
 
@@ -1407,7 +1437,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 		    (pdu_adv_rx->type == PDU_ADV_TYPE_SCAN_IND)) &&
 		   (pdu_adv_rx->len >= offsetof(struct pdu_adv_adv_ind, data)) &&
 		   (pdu_adv_rx->len <= sizeof(struct pdu_adv_adv_ind)) &&
-		   lll->type && !lll->state &&
+		   lll->type && !lll->state && is_tx_granted() &&
 #if defined(CONFIG_BT_CENTRAL)
 		   !lll->conn) {
 #else /* !CONFIG_BT_CENTRAL */
