@@ -1,0 +1,18 @@
+common:
+  tags:
+    - drivers
+    - lora
+    - emulation
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native/64
+tests:
+  drivers.lora.native.sx127x: {}
+  drivers.lora.native.sx127x.no_sleep:
+    extra_configs:
+      - CONFIG_LORA_SX127X_NATIVE_SLEEP=n
+  drivers.lora.native.sx127x.fine_tick:
+    extra_configs:
+      - CONFIG_SYS_CLOCK_TICKS_PER_SEC=100000
