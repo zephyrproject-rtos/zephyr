@@ -29,6 +29,7 @@ family:
     socs:
     - name: am6442
       cpuclusters:
+      - name: a53
       - name: m4
       - name: r5f0_0
       - name: r5f0_1
