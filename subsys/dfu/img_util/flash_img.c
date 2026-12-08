@@ -147,7 +147,7 @@ size_t flash_img_bytes_written(struct flash_img_context *ctx)
 	return stream_flash_bytes_written(&ctx->stream);
 }
 
-#if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET)
+#if defined(CONFIG_MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET)
 /**
  * Determines if the specified area of flash is completely unwritten.
  *
@@ -200,7 +200,7 @@ int flash_img_init_id(struct flash_img_context *ctx, uint8_t area_id)
 {
 	int rc;
 	const struct device *flash_dev;
-#if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET)
+#if defined(CONFIG_MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET)
 #if CONFIG_IMG_CUSTOM_SECTOR_SIZE == 0
 	uint32_t sector_count = SWAP_USING_OFFSET_SECTOR_UPDATE_BEGIN;
 #endif
@@ -215,7 +215,7 @@ int flash_img_init_id(struct flash_img_context *ctx, uint8_t area_id)
 
 	flash_dev = flash_area_get_device(ctx->flash_area);
 
-#if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET)
+#if defined(CONFIG_MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET)
 	/* Query size of first sector in flash for upgrade slot, so it can be erased, and begin
 	 * upload started at the second sector
 	 */

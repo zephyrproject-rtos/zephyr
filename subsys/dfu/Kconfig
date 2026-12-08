@@ -89,7 +89,7 @@ config IMG_ENABLE_IMAGE_CHECK
 
 config IMG_CUSTOM_SECTOR_SIZE
 	int "Sector size for MCUboot images"
-	depends on MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET
+	depends on MCUBOOT_BOOTUTIL_LIB_FOR_SWAP_USING_OFFSET
 	default 0
 	range 0 $(UINT32_MAX)
 	help
