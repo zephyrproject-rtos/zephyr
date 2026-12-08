@@ -647,6 +647,10 @@
 				dmas = <&dmamux1 0 108
 					(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				status = "disabled";
+
+				sai1_a_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 
 			sai1_b: sai1b@40015424 {
@@ -654,6 +658,10 @@
 				dmas = <&dmamux1 1 109
 					(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 				status = "disabled";
+
+				sai1_b_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 		};
 
