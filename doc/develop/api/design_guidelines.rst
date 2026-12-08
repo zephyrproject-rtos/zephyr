@@ -105,8 +105,21 @@ See :ref:`doxygen_conditional_code` for details on
 how to ensure conditional code is visible to Doxygen and included in the
 public API documentation.
 
+Subsystem Namespaces
+********************
+
+A subsystem can define its own naming conventions for symbols as long as the
+scheme does not collide with Zephyr naming conventions (see
+:ref:`naming_conventions`). The naming convention should include a namespace
+prefix (for example, ``bt_`` for Bluetooth LE, or ``net_`` for networking) to
+limit possible collisions with symbols defined by an application.
+
 Return Codes
 ************
+
+Zephyr uses the standard error codes in ``errno.h`` for all APIs. As a general
+rule, ``0`` indicates success, and a negative ``errno.h`` code indicates an
+error condition.
 
 Implementations of an API, for example an API for accessing a peripheral might
 implement only a subset of the functions that is required for minimal operation.
