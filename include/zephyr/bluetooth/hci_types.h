@@ -3630,6 +3630,20 @@ struct bt_hci_evt_encrypt_change {
 	uint8_t  encrypt;
 } __packed;
 
+/** HCI Encryption Change [v2] event code */
+#define BT_HCI_EVT_ENCRYPT_CHANGE_V2            0x59
+/** HCI Encryption Change [v2] event parameters */
+struct bt_hci_evt_encrypt_change_v2 {
+	/** Status of the encryption change */
+	uint8_t  status;
+	/** Connection handle */
+	uint16_t handle;
+	/** New encryption state of the connection */
+	uint8_t  encrypt;
+	/** Encryption key size in octets, ignored for LE connections */
+	uint8_t  enc_key_size;
+} __packed;
+
 /** HCI Encryption Change [v3] event code */
 #define BT_HCI_EVT_ENCRYPT_CHANGE_V3            0x5a
 /** HCI Encryption Change [v3] event parameters */
@@ -4994,6 +5008,8 @@ struct bt_hci_evt_le_conn_rate_change {
 #define BT_EVT_MASK_INQUIRY_RSP_NOT              BT_EVT_BIT(22)
 #define BT_EVT_MASK_AUTH_PAYLOAD_TIMEOUT_EXP     BT_EVT_BIT(23)
 #define BT_EVT_MASK_SAM_STATUS_CHANGE            BT_EVT_BIT(24)
+/** Event mask page 2 bit of the Encryption Change [v2] event */
+#define BT_EVT_MASK_ENCRYPT_CHANGE_V2            BT_EVT_BIT(25)
 /** Event mask page 2 bit of the Encryption Change [v3] event */
 #define BT_EVT_MASK_ENCRYPT_CHANGE_V3            BT_EVT_BIT(26)
 /** Event mask page 2 bit of the Encryption Key Refresh Complete [v2] event */
