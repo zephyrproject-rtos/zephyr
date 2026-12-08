@@ -25,6 +25,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_LOG_LEVEL);
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_stats.h>
+#include <zephyr/net/net_timeout.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/dummy.h>
 #include <zephyr/net/udp.h>
@@ -1299,15 +1300,11 @@ static void inject_ra_message(struct net_if *iface)
 	zassert_ok(net_recv_data(iface, pkt), "Data receive for RA failed.");
 }
 
-static void inject_ra_no_sllao(struct net_if *iface)
+/* Inject an RA sent by the test router. The payload is what follows the ICMPv6
+ * header: the RA header fields and the options.
+ */
+static void inject_ra_payload(struct net_if *iface, const uint8_t *payload, size_t len)
 {
-	/* RA header followed by an MTU option, as the RA handler requires at
-	 * least one option. The MTU value shows the RA was processed.
-	 */
-	static const uint8_t ra_hdr[] = { 0x40, 0x00, 0x07, 0x08, 0x00, 0x00,
-					  0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-					  0x05, 0x01, 0x00, 0x00, 0x00, 0x00,
-					  0x05, 0x78 };
 	struct net_eth_hdr hdr;
 	struct net_pkt *pkt;
 
@@ -1327,7 +1324,7 @@ static void inject_ra_no_sllao(struct net_if *iface)
 
 	zassert_ok(net_ipv6_create(pkt, &test_router_addr, &all_nodes_mcast));
 	zassert_ok(net_icmpv6_create(pkt, NET_ICMPV6_RA, 0));
-	zassert_ok(net_pkt_write(pkt, ra_hdr, sizeof(ra_hdr)));
+	zassert_ok(net_pkt_write(pkt, payload, len));
 
 	net_pkt_cursor_init(pkt);
 	net_ipv6_finalize(pkt, NET_IPPROTO_ICMPV6);
@@ -1336,6 +1333,50 @@ static void inject_ra_no_sllao(struct net_if *iface)
 
 	net_pkt_cursor_init(pkt);
 	zassert_ok(net_recv_data(iface, pkt), "Data receive for RA failed.");
+}
+
+static void inject_ra_no_sllao(struct net_if *iface)
+{
+	/* RA header followed by an MTU option, as the RA handler requires at
+	 * least one option. The MTU value shows the RA was processed.
+	 */
+	static const uint8_t ra_hdr[] = { 0x40, 0x00, 0x07, 0x08, 0x00, 0x00,
+					  0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+					  0x05, 0x01, 0x00, 0x00, 0x00, 0x00,
+					  0x05, 0x78 };
+
+	inject_ra_payload(iface, ra_hdr, sizeof(ra_hdr));
+}
+
+/* Inject an RA whose Prefix Information option has the on-link and autonomous
+ * flags set. The lifetimes are given in seconds.
+ */
+static void inject_ra_prefix(struct net_if *iface, const struct net_in6_addr *prefix,
+			     uint32_t valid_lifetime, uint32_t preferred_lifetime)
+{
+	/* RA header and SLLAO of the test router, as in icmpv6_ra[] */
+	static const uint8_t ra_hdr[] = {0x40, 0x00, 0x07, 0x08, 0x00, 0x00, 0x00,
+					 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+					 0x00, 0x60, 0x97, 0x07, 0x69, 0xea};
+	struct net_icmpv6_nd_opt_hdr opt_hdr = {
+		.type = NET_ICMPV6_ND_OPT_PREFIX_INFO,
+		.len = 4,
+	};
+	struct net_icmpv6_nd_opt_prefix_info prefix_info = {
+		.prefix_len = 64,
+		.flags = NET_ICMPV6_RA_FLAG_ONLINK | NET_ICMPV6_RA_FLAG_AUTONOMOUS,
+		.valid_lifetime = net_htonl(valid_lifetime),
+		.preferred_lifetime = net_htonl(preferred_lifetime),
+	};
+	uint8_t ra[sizeof(ra_hdr) + sizeof(opt_hdr) + sizeof(prefix_info)];
+
+	net_ipv6_addr_copy_raw(prefix_info.prefix, prefix->s6_addr);
+
+	memcpy(ra, ra_hdr, sizeof(ra_hdr));
+	memcpy(&ra[sizeof(ra_hdr)], &opt_hdr, sizeof(opt_hdr));
+	memcpy(&ra[sizeof(ra_hdr) + sizeof(opt_hdr)], &prefix_info, sizeof(prefix_info));
+
+	inject_ra_payload(iface, ra, sizeof(ra));
 }
 
 /* Two queued packets, no NA: the first NS timeout drops one packet and
@@ -1928,6 +1969,110 @@ static void ra_message(void)
 	zassert_mem_equal(&dns_server->sin6_addr, &dns_addr.sin6_addr,
 			  sizeof(dns_addr.sin6_addr), "Wrong DNS address set");
 	zassert_equal(dns_server->sin6_scope_id, dns_addr.sin6_scope_id);
+}
+
+/* Receive an RA with the prefix and check the lifetime of the prefix, which is
+ * the advertised one, and of its autoconfigured address.
+ * NET_IPV6_ND_INFINITE_LIFETIME stands for an infinite lifetime.
+ */
+static struct net_if_addr *check_ra_prefix_lifetime(struct net_if *iface,
+						    const struct net_in6_addr *prefix,
+						    uint32_t valid_lifetime, uint32_t addr_lifetime)
+{
+	/* The remaining lifetime may be this much below the expected one */
+	const uint32_t margin = 5U;
+	struct net_if_ipv6_prefix *ifprefix;
+	struct net_if_addr *ifaddr;
+	struct net_in6_addr addr;
+	uint32_t remaining;
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, prefix->s6_addr, 8);
+
+	inject_ra_prefix(iface, prefix, valid_lifetime, valid_lifetime);
+
+	/* The RX thread handles the RA and starts DAD for a new address */
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	ifprefix = net_if_ipv6_prefix_lookup(iface, prefix, 64);
+	zassert_not_null(ifprefix, "Prefix %s missing", net_sprint_ipv6_addr(prefix));
+	if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+		zexpect_true(ifprefix->is_infinite, "Prefix lifetime should be infinite");
+	} else {
+		remaining = net_timeout_remaining(&ifprefix->lifetime, k_uptime_get_32());
+		zexpect_false(ifprefix->is_infinite, "Prefix lifetime should be finite");
+		zexpect_true(remaining <= valid_lifetime && (valid_lifetime - remaining) <= margin,
+			     "Wrong prefix lifetime %u for Valid Lifetime %u", remaining,
+			     valid_lifetime);
+	}
+
+	ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr);
+	zassert_not_null(ifaddr, "Autoconf address %s missing", net_sprint_ipv6_addr(&addr));
+	zexpect_equal(ifaddr->addr_type, NET_ADDR_AUTOCONF, "Address type should be autoconf");
+	if (addr_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+		zexpect_true(ifaddr->is_infinite, "Address lifetime should be infinite");
+	} else {
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+		zexpect_false(ifaddr->is_infinite, "Address lifetime should be finite");
+		zexpect_true(remaining <= addr_lifetime && (addr_lifetime - remaining) <= margin,
+			     "Wrong address lifetime %u for Valid Lifetime %u", remaining,
+			     valid_lifetime);
+	}
+
+	return ifaddr;
+}
+
+/* The lifetimes of a Prefix Information option are in network byte order.
+ * The values used here read differently when byte-swapped, unlike zero and
+ * the infinite lifetime.
+ *
+ * A new address takes the advertised Valid Lifetime. For an address that
+ * exists, RFC 4862 ch 5.5.3 e) has three rules:
+ * 1. A Valid Lifetime above two hours or above the remaining lifetime of the
+ *    address is taken as it is.
+ * 2. Otherwise the Valid Lifetime is ignored if the remaining lifetime of the
+ *    address is two hours at most.
+ * 3. Otherwise the lifetime of the address is reset to two hours.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x45}}};
+	struct net_if *iface = TEST_NET_IF;
+
+	/* New address */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 1800U, 1800U);
+	/* Rule 2 */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 600U, 1800U);
+	/* Rule 1 */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 86400U, 86400U);
+	/* Rule 3 */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 600U, 2U * SEC_PER_HOUR);
+
+	/* Removing the prefix removes its autoconf addresses too. */
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* The remaining lifetime of an address with an infinite lifetime is infinite,
+ * so a short Valid Lifetime resets its lifetime to two hours (rule 3).
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_infinite)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x46}}};
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+
+	ifaddr = check_ra_prefix_lifetime(iface, &prefix, NET_IPV6_ND_INFINITE_LIFETIME,
+					  NET_IPV6_ND_INFINITE_LIFETIME);
+
+	/* The lifetime timer is not used for an infinite lifetime. Clear what
+	 * a removed address may have left there, as for the first address of
+	 * an interface.
+	 */
+	net_timeout_set(&ifaddr->lifetime, 0, 0);
+
+	(void)check_ra_prefix_lifetime(iface, &prefix, 600U, 2U * SEC_PER_HOUR);
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
 }
 
 ZTEST(net_ipv6, test_rs_ra_message)
