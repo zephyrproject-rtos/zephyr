@@ -5963,6 +5963,8 @@ static int gatt_ccc_discover(struct bt_conn *conn,
 	err = bt_gatt_discover(conn, params->disc_params);
 	if (err) {
 		LOG_DBG("CCC Discovery failed (err %d)", err);
+		/* Not in progress, so a later subscribe can retry */
+		params->disc_params->func = NULL;
 		return err;
 	}
 	return 0;
