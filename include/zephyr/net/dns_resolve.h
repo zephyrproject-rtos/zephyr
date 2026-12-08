@@ -894,6 +894,10 @@ int dns_resolve_cancel_with_name(struct dns_resolve_context *ctx,
  * or advance through them one-by-one until one succeeds. Only the first
  * successful response is reported to the caller.
  *
+ * When a packet forwarding callback is installed, any query type is accepted.
+ * For a type the resolver cannot parse, the first reply is only passed to the
+ * forwarding callback, and the query then ends with DNS_EAI_ALLDONE.
+ *
  * @param ctx DNS context
  * @param query What the caller wants to resolve.
  * @param type What kind of data the caller wants to get.
