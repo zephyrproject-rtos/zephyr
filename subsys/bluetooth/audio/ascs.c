@@ -1434,26 +1434,16 @@ static void force_ase_release(struct bt_ascs_ase *ase, uint8_t reason)
 	__ASSERT(!ase->has_pending_state, "Unexpected pending ASE state: %d", ase->state_pending);
 }
 
-static void disconnected(struct bt_conn *conn, uint8_t reason)
+static void ascs_client_release(struct ascs_client *client, uint8_t reason)
 {
-	struct ascs_client *client;
 	struct k_work_sync sync;
-
-	if (bt_conn_get_security(conn) < BT_SECURITY_L2 ||
-	    !bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
-		return;
-	}
-
-	client = client_from_conn(conn);
-	__ASSERT(client != NULL, "Failed to remove client address %s for conn %p",
-		 bt_conn_dst_str(conn), conn);
 
 	(void)k_work_cancel_delayable_sync(&client->notify_work, &sync);
 
 	for (size_t i = 0U; i < ARRAY_SIZE(ascs.ase_pool); i++) {
 		struct bt_ascs_ase *ase = &ascs.ase_pool[i];
 
-		if (ase->conn != conn) {
+		if (ase->conn != client->conn) {
 			continue;
 		}
 
@@ -1464,6 +1454,25 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	net_buf_simple_reset(&client->cp_rsp_buf);
 	client->rsp_pending = false;
 	bt_conn_drop(&client->conn);
+}
+
+static void disconnected(struct bt_conn *conn, uint8_t reason)
+{
+	struct ascs_client *client;
+
+	if (!bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
+		return;
+	}
+
+	/* A connection has no client if it was never encrypted, or if its client was released
+	 * when pairing failed
+	 */
+	client = client_from_conn(conn);
+	if (client == NULL) {
+		return;
+	}
+
+	ascs_client_release(client, reason);
 }
 
 static void ascs_security_changed_cb(struct bt_conn *conn, bt_security_t level,
@@ -1495,6 +1504,39 @@ static void ascs_security_changed_cb(struct bt_conn *conn, bt_security_t level,
 BT_CONN_CB_DEFINE(conn_cb) = {
 	.disconnected = disconnected,
 	.security_changed = ascs_security_changed_cb,
+};
+
+static void ascs_pairing_failed_cb(struct bt_conn *conn, enum bt_security_err reason)
+{
+	struct bt_conn_info info;
+	struct ascs_client *client;
+
+	if (!bt_conn_is_type(conn, BT_CONN_TYPE_LE)) {
+		return;
+	}
+
+	client = client_from_conn(conn);
+	if (client == NULL) {
+		return;
+	}
+
+	/* If pairing failed during key distribution, the keys of the connection have been removed
+	 * while the connection may remain encrypted, so no current encryption key is reported and
+	 * the encryption key size is 0. Release the client in that case, so that it does not take
+	 * one of the CONFIG_BT_MAX_PAIRED clients. If a security upgrade of an encrypted connection
+	 * failed before key distribution, the current key is kept, and so is the client.
+	 */
+	if (bt_conn_get_info(conn, &info) != 0 || info.security.enc_key_size > 0U) {
+		return;
+	}
+
+	LOG_DBG("Releasing client for conn %p after pairing failure (%d)", (void *)conn, reason);
+
+	ascs_client_release(client, BT_HCI_ERR_AUTH_FAIL);
+}
+
+static struct bt_conn_auth_info_cb ascs_auth_info_cb = {
+	.pairing_failed = ascs_pairing_failed_cb,
 };
 
 struct bap_iso_find_params {
@@ -3538,6 +3580,7 @@ BUILD_ASSERT(sizeof(ascs_attrs_backup) == sizeof(ascs_attrs));
 
 int bt_ascs_register(const struct bt_ascs_register_param *param)
 {
+	static bool auth_info_cb_registered;
 	int err = 0;
 
 	if (param == NULL) {
@@ -3577,6 +3620,13 @@ int bt_ascs_register(const struct bt_ascs_register_param *param)
 	}
 
 	configure_ase_char(param->snk_cnt, param->src_cnt);
+
+	if (!auth_info_cb_registered) {
+		err = bt_conn_auth_info_cb_register(&ascs_auth_info_cb);
+		__ASSERT(err == 0, "Failed to register auth_info callbacks: %d", err);
+
+		auth_info_cb_registered = true;
+	}
 
 	ARRAY_FOR_EACH_PTR(ascs.clients, client) {
 		net_buf_simple_init_with_data(&client->cp_rsp_buf, client->_cp_rsp_data,
