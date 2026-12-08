@@ -576,9 +576,13 @@ static void plic_irq_handler(const struct device *dev)
 	 * will claim this interrupt, and other targets will claim ID 0 if
 	 * no other pending interrupt now.
 	 *
+	 * A claim of ID 0 can also happen on uniprocessor systems when completing
+	 * a level-triggered interrupt races with disabling its source, so treat
+	 * it as spurious on all targets.
+	 *
 	 * (by RISC-V Privileged Architecture v1.10)
 	 */
-	if ((CONFIG_MP_MAX_NUM_CPUS > 1) && (local_irq == 0U)) {
+	if (local_irq == 0U) {
 		return;
 	}
 
@@ -600,7 +604,7 @@ static void plic_irq_handler(const struct device *dev)
 	 * If the IRQ is out of range, call z_irq_spurious.
 	 * A call to z_irq_spurious will not return.
 	 */
-	if ((local_irq == 0U) || (local_irq >= config->nr_irqs)) {
+	if (local_irq >= config->nr_irqs) {
 		z_irq_spurious(NULL);
 	}
 
