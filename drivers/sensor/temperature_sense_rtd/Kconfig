@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_TEMPERATURE_SENSE_RTD
+	bool "RTD temperature sensor on an ADC channel"
+	default y
+	depends on DT_HAS_TEMPERATURE_SENSE_RTD_ENABLED
+	select ADC
+	select RTIO_WORKQ if SENSOR_ASYNC_API
+	help
+	  Enable the driver for platinum resistance temperature detectors
+	  (Pt100, Pt1000, ...) whose resistance is measured through an ADC
+	  channel, either absolutely with a known excitation current or
+	  ratiometrically against a reference resistor.
