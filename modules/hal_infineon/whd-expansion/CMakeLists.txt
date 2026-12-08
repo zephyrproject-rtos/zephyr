@@ -89,6 +89,26 @@ if(CONFIG_CYW43022)
   zephyr_compile_definitions(DM_43022C1)
 endif()
 
+# CYW43455 firmware, CLM and board parameters
+if(CONFIG_CYW43455)
+  set(FW_IMAGE_NAME "${hal_blobs_dir}/firmware/COMPONENT_43455/cyfmac43455-sdio.bin")
+  set(CLM_IMAGE_NAME "${hal_blobs_dir}/clm/COMPONENT_43455/cyfmac43455-sdio.clm_blob")
+  set(NVRAM_IMAGE_NAME "${hal_wifi_dir_resources}/nvram/COMPONENT_43455/COMPONENT_RPI_5/brcmfmac43455-sdio.txt")
+  foreach(resource IN ITEMS FW_IMAGE_NAME CLM_IMAGE_NAME NVRAM_IMAGE_NAME)
+    if(NOT EXISTS "${${resource}}")
+      message(FATAL_ERROR "Missing CYW43455 resource: ${${resource}}")
+    endif()
+  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${NVRAM_IMAGE_NAME}"
+  )
+  set_property(SOURCE
+    "${hal_wifi_dir}/WHD/${whd_wifi_ver}/resources/resource_imp/whd_resources.c"
+    TARGET_DIRECTORY "${ZEPHYR_CURRENT_LIBRARY}"
+    APPEND PROPERTY OBJECT_DEPENDS "${NVRAM_IMAGE_NAME}"
+  )
+endif()
+
 # CYW43012 firmware
 if(CONFIG_CYW43012 AND NOT CONFIG_AIROC_WIFI_CUSTOM)
   if(CONFIG_AIROC_WLAN_MFG_FIRMWARE)
