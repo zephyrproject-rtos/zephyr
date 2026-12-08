@@ -836,6 +836,17 @@
 			status = "disabled";
 		};
 
+		hash: hash@48020400 {
+			compatible = "st,stm32-hash";
+			reg = <0x48020400 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB3, 1)>;
+			resets = <&rctl STM32_RESET(AHB3, 1)>;
+			interrupts = <36 0>;
+			st,has-sha384-algorithm;
+			st,has-sha512-algorithm;
+			status = "disabled";
+		};
+
 		adc12_common: adc@48026000 {
 			compatible = "st,stm32n6-adc", "st,stm32-adc";
 			reg = <0x48026000 0x100>;
