@@ -1,0 +1,12 @@
+sample:
+  name: IPC Ethernet remote
+tests:
+  sample.drivers.ethernet.eth_ipc.remote:
+    build_only: true
+    platform_allow:
+      - nucleo_h745zi_q/stm32h745xx/m4
+    integration_platforms:
+      - nucleo_h745zi_q/stm32h745xx/m4
+    tags:
+      - net
+      - ethernet
