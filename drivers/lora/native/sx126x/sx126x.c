@@ -529,6 +529,10 @@ static int sx126x_add_reg_to_retention(const struct device *dev, uint16_t addr)
 	}
 
 	n = buf[0];
+	if (n > SX126X_MAX_RETENTION_REGS) {
+		LOG_ERR("Invalid retention list count %u", n);
+		return -EIO;
+	}
 
 	for (uint8_t i = 0; i < n; i++) {
 		if (sys_get_be16(&buf[1 + 2 * i]) == addr) {
