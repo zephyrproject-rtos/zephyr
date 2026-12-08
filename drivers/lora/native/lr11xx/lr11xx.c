@@ -65,19 +65,19 @@ static int bandwidth_to_hz(enum lora_signal_bandwidth bw, uint32_t *bw_hz)
 {
 	switch (bw) {
 	case BW_10_KHZ:
-		*bw_hz = 10420;
+		*bw_hz = 10417;
 		return 0;
 	case BW_15_KHZ:
-		*bw_hz = 15630;
+		*bw_hz = 15625;
 		return 0;
 	case BW_20_KHZ:
-		*bw_hz = 20830;
+		*bw_hz = 20833;
 		return 0;
 	case BW_31_KHZ:
 		*bw_hz = 31250;
 		return 0;
 	case BW_41_KHZ:
-		*bw_hz = 41670;
+		*bw_hz = 41667;
 		return 0;
 	case BW_62_KHZ:
 		*bw_hz = 62500;
@@ -120,7 +120,7 @@ static bool should_enable_ldro(enum lora_datarate sf, enum lora_signal_bandwidth
 	/* Symbol time = 2^SF / BW (in seconds) */
 	/* 16.38 ms = 16380 us */
 	/* 2^SF / BW > 0.01638 => 2^SF * 1000000 / BW > 16380 */
-	uint32_t symbol_time_us = ((1 << sf) * 1000000UL) / bw_hz;
+	uint32_t symbol_time_us = ((1UL << sf) * 1000000UL) / bw_hz;
 
 	return symbol_time_us > 16380;
 }
