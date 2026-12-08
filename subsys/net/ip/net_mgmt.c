@@ -197,7 +197,6 @@ static inline bool mgmt_is_event_handled(uint64_t mgmt_event)
 
 static inline void mgmt_run_slist_callbacks(const struct mgmt_event_entry * const mgmt_event)
 {
-	sys_snode_t *prev = NULL;
 	struct net_mgmt_event_callback *cb, *tmp;
 
 	/* Readable layer code is starting from 1, thus the increment */
@@ -243,7 +242,7 @@ static inline void mgmt_run_slist_callbacks(const struct mgmt_event_entry * cons
 			cb->raised_event = mgmt_event->event;
 			sync_data->iface = mgmt_event->iface;
 
-			sys_slist_remove(&event_callbacks, prev, &cb->node);
+			(void)sys_slist_find_and_remove(&event_callbacks, &cb->node);
 
 			k_sem_give(cb->sync_call);
 		} else {
@@ -251,7 +250,6 @@ static inline void mgmt_run_slist_callbacks(const struct mgmt_event_entry * cons
 				cb, cb->handler);
 
 			cb->handler(cb, mgmt_event->event, mgmt_event->iface);
-			prev = &cb->node;
 		}
 	}
 
