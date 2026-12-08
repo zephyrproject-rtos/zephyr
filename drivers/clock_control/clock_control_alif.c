@@ -98,10 +98,6 @@ struct alif_clock_control_config {
 #define ALIF_CLOCK_266M_FREQ         (MHZ(800) / 3U)
 /* APSS_CLK, the CPUPLL_CLK output */
 #define ALIF_CLOCK_APSS_FREQ         MHZ(800)
-/* RTSS_HP_CLK, the ES0 PLL mux output */
-#define ALIF_CLOCK_RTSS_HP_FREQ      MHZ(400)
-/* RTSS_HE_CLK and PERIPH_CLK, the ES1 PLL mux output */
-#define ALIF_CLOCK_RTSS_HE_FREQ      MHZ(160)
 /* 76M8_CLK, the HFXO output doubled */
 #define ALIF_CLOCK_76M8_FREQ         KHZ(76800)
 /* USB_CLK, a fixed division of PLL_CLK1 */
@@ -109,12 +105,16 @@ struct alif_clock_control_config {
 /* 10M_CLK, a fixed division of PLL_CLK1 */
 #define ALIF_CLOCK_10M_FREQ          MHZ(10)
 /*
- * PLL outputs and the system reference clock, whose rates differ between
- * SoC families. A family without the clock has no node and yields 0.
+ * Clocks whose rates differ between SoC families and images. A devicetree
+ * without the node yields 0.
  */
 #define ALIF_CLOCK_PLL_CLK1_FREQ     DT_PROP_OR(DT_NODELABEL(pll_clk1), clock_frequency, 0)
 #define ALIF_CLOCK_PLL_CLK2_FREQ     DT_PROP_OR(DT_NODELABEL(pll_clk2), clock_frequency, 0)
 #define ALIF_CLOCK_SYST_REFCLK_FREQ  DT_PROP_OR(DT_NODELABEL(syst_refclk), clock_frequency, 0)
+/* RTSS_HP_CLK, the ES0 PLL mux output */
+#define ALIF_CLOCK_RTSS_HP_FREQ      DT_PROP_OR(DT_NODELABEL(rtss_hp_clk), clock_frequency, 0)
+/* RTSS_HE_CLK and PERIPH_CLK, the ES1 PLL mux output */
+#define ALIF_CLOCK_RTSS_HE_FREQ      DT_PROP_OR(DT_NODELABEL(rtss_he_clk), clock_frequency, 0)
 
 /* CLK_ENA bit gating a parent clock, or 0 for a parent clock without one */
 #define ALIF_CLK_ENA_BIT(parent_clk)                                               \

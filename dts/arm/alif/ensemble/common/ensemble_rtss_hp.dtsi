@@ -33,6 +33,15 @@
 		zephyr,memory-region = "ITCM";
 	};
 
+	/* RTSS_HP_CLK, the ES0 PLL mux output. */
+	clocks {
+		rtss_hp_clk: rtss-hp-clk {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(400)>;
+			#clock-cells = <0>;
+		};
+	};
+
 	dtcm: dtcm@20000000 {
 		compatible = "zephyr,memory-region", "arm,dtcm";
 		reg = <0x20000000 DT_SIZE_K(1024)>;

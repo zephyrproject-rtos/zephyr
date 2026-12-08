@@ -61,6 +61,16 @@
 			#clock-cells = <0>;
 		};
 
+		/*
+		 * RTSS_HE_CLK, the ES1 PLL mux output. Low-power peripherals
+		 * are clocked from it.
+		 */
+		rtss_he_clk: rtss-he-clk {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(160)>;
+			#clock-cells = <0>;
+		};
+
 		pll_clk1: pll-clk1 {
 			compatible = "fixed-clock";
 			clock-frequency = <DT_FREQ_M(160)>;
