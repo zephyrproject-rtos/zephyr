@@ -13,3 +13,4 @@ supported:
   - i3c
   - netif:eth
   - ptp_clock
+  - watchdog
