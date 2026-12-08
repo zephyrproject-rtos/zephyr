@@ -565,7 +565,7 @@ static int cmd_http_get(const struct shell *sh, size_t argc, char **argv)
 
 	ret = http_client_perform(&ctx, HTTP_GET);
 	if (ret < 0) {
-		PR_ERROR("HTTP GET request failed (%d)\n", ret);
+		PR_ERROR("HTTP GET request failed (%d, %s)\n", ret, strerror(-ret));
 		return ret;
 	}
 #else
@@ -600,7 +600,7 @@ static int cmd_http_post(const struct shell *sh, size_t argc, char **argv)
 
 	ret = http_client_perform(&ctx, HTTP_POST);
 	if (ret < 0) {
-		PR_ERROR("HTTP POST request failed (%d)\n", ret);
+		PR_ERROR("HTTP POST request failed (%d, %s)\n", ret, strerror(-ret));
 		return ret;
 	}
 #else
@@ -635,7 +635,7 @@ static int cmd_http_put(const struct shell *sh, size_t argc, char **argv)
 
 	ret = http_client_perform(&ctx, HTTP_PUT);
 	if (ret < 0) {
-		PR_ERROR("HTTP PUT request failed (%d)\n", ret);
+		PR_ERROR("HTTP PUT request failed (%d, %s)\n", ret, strerror(-ret));
 		return ret;
 	}
 #else
@@ -670,7 +670,7 @@ static int cmd_http_delete(const struct shell *sh, size_t argc, char **argv)
 
 	ret = http_client_perform(&ctx, HTTP_DELETE);
 	if (ret < 0) {
-		PR_ERROR("HTTP DELETE request failed (%d)\n", ret);
+		PR_ERROR("HTTP DELETE request failed (%d, %s)\n", ret, strerror(-ret));
 		return ret;
 	}
 #else
