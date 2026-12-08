@@ -377,6 +377,41 @@ Programming and Debugging (M33 in NETC MIX, M7_0 in M7MIX0, M7_1 in M7MIX1)
 Step 1. Build Zephyr application
 ================================
 
+The Cortex-M cores select ``CONFIG_SOC_IMX9_MPU`` to use the common i.MX9 MPU
+tables in ``soc/nxp/imx/imx9/imx9_cm7_mpu_regions.c`` and
+``soc/nxp/imx/imx9/imx9_cm33_mpu_regions.c``. The tables obtain the application
+code and RAM mappings from devicetree. Peripheral and system windows come from
+the ``reg`` properties of the ``mpu_peripheral`` and ``mpu_ppb`` nodes; M7 also
+uses ``mpu_ddr`` for the shared DDR aperture. These descriptive nodes do not add
+memory attributes or replace the application RAM node. M33 does not map the
+wide DDR aperture. Other i.MX9 SoCs can reuse the tables by describing their own
+windows and selecting the same option; no address or size changes in C are
+needed. The option does not change other SoCs by default.
+
+The M7 cores use explicit SoC MPU mappings instead of the privileged default
+background map. A lowest-priority, strongly-ordered, no-access, Execute-Never
+region covers the entire address space. Higher-priority regions map peripherals
+and system-control registers as non-cacheable and Execute-Never, and DDR at
+``0x80000000``--``0xbfffffff`` as non-cacheable and Execute-Never. The application
+code and RAM selected by devicetree override these mappings with their normal
+memory attributes. Instruction and data caches remain enabled.
+
+Unused address ranges must not inherit cacheable Normal memory attributes from
+the default map; Execute-Never alone is insufficient. This also prevents the
+CAN API tests from stalling during a later SCMI clock query on M7 Core0.
+
+The M33 core also disables the privileged background map. Its ARMv8-M MPU uses
+non-overlapping Device, Execute-Never mappings for peripherals and system-control
+registers, and preserves the normal attributes of the application code and RAM.
+Unlike the M7 maps, it has no overlapping catch-all or broad DDR region. Only
+the selected application RAM and devicetree-described shared memory are mapped
+in DDR; other unmapped addresses remain inaccessible.
+
+Each 32 KiB inter-M-core IPC buffer uses one non-cacheable MPU region covering
+both 16 KiB halves. Separate MPU mappings for those halves would overlap on M33
+and consume regions needed for user stacks, stack guards and memory domains.
+The addresses, sizes and linker names of both halves remain unchanged.
+
 Here is an example to build the :zephyr:code-sample:`hello_world` application.
 
 For TCM target

@@ -224,6 +224,11 @@
 			};
 		};
 
+		/* MPU apertures, separate from application RAM and memory attributes. */
+		mpu_peripheral: peripheral@40000000 {
+			reg = <0x40000000 DT_SIZE_M(512)>;
+		};
+
 		edma2: dma@42000000 {
 			compatible = "nxp,mcux-edma";
 			reg = <0x42000000 0x210000>;
@@ -943,6 +948,14 @@
 			#mbox-cells = <1>;
 			status = "disabled";
 		};
+
+		mpu_ddr: ddr-window@80000000 {
+			reg = <0x80000000 DT_SIZE_G(1)>;
+		};
+
+		mpu_ppb: ppb@e0000000 {
+			reg = <0xe0000000 DT_SIZE_M(512)>;
+		};
 	};
 
 	/* Define memory regions for IPC between m33s and m71 */
@@ -950,10 +963,9 @@
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87000000 DT_SIZE_K(16)>;
 		zephyr,memory-region = "DRAM_M33S_M71_IPC0";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
 	};
 
-	/* Define memory regions for IPC between m33s and m71 */
+	/* One non-cacheable MPU region covers both IPC halves. */
 	dram_m33s_m71_sh_mem: memory@87000000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87000000 DT_SIZE_K(32)>;
@@ -965,7 +977,6 @@
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87004000 DT_SIZE_K(16)>;
 		zephyr,memory-region = "DRAM_M33S_M71_IPC1";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
 	};
 
 	/* Define memory regions for IPC between m70 and m71 */
@@ -973,10 +984,9 @@
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87008000 DT_SIZE_K(16)>;
 		zephyr,memory-region = "DRAM_M70_M71_IPC0";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
 	};
 
-	/* Define memory regions for IPC between m70 and m71 */
+	/* One non-cacheable MPU region covers both IPC halves. */
 	dram_m70_m71_sh_mem: memory@87008000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87008000 DT_SIZE_K(32)>;
@@ -988,7 +998,6 @@
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x8700c000 DT_SIZE_K(16)>;
 		zephyr,memory-region = "DRAM_M70_M71_IPC1";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
 	};
 
 	/* Define memory regions for IPC between m33s and m70 */
@@ -996,10 +1005,9 @@
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87010000 DT_SIZE_K(16)>;
 		zephyr,memory-region = "DRAM_M33S_M70_IPC0";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
 	};
 
-	/* Define memory regions for IPC between m33s and m70 */
+	/* One non-cacheable MPU region covers both IPC halves. */
 	dram_m33s_m70_sh_mem: memory@87010000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87010000 DT_SIZE_K(32)>;
@@ -1011,7 +1019,6 @@
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x87014000 DT_SIZE_K(16)>;
 		zephyr,memory-region = "DRAM_M33S_M70_IPC1";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
 	};
 };
 
