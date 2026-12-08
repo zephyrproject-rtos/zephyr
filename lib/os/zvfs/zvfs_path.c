@@ -147,6 +147,16 @@ static void path_unlinked(const char *path)
 	}
 }
 
+void zvfs_fs_written(const char *path)
+{
+	if (IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN)) {
+		struct zvfs_stat st;
+
+		zvfs_fs_identity(path, &st);
+		z_zvfs_mmap_written(st.dev, st.ino);
+	}
+}
+
 int z_impl_zvfs_unlink(const char *path)
 {
 	int res;
@@ -538,6 +548,9 @@ int z_impl_zvfs_truncate(const char *path, off_t length)
 	res = fs_truncate(&ptr->file, length);
 	close_res = fs_close(&ptr->file);
 	zvfs_fs_desc_free(ptr);
+	if (res == 0) {
+		zvfs_fs_written(r);
+	}
 	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY)) {
 		z_zvfs_text_write_put(st.dev, st.ino);
 	}

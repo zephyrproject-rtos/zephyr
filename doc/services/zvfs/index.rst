@@ -48,7 +48,14 @@ Shared pages
    and zeroes a frame through a one-page window of its own. Pages live while a
    mapping holds them; a file that
    is unlinked or renamed keeps its pages for the mappings that have them, and a
-   new mapping of the name reads the new file. When no frame is left for the
+   new mapping of the name reads the new file. With
+   :kconfig:option:`CONFIG_ZVFS_PAGE_CACHE_RETAIN` a file's pages outlive its
+   last mapping, so the next mapping of the file finds them instead of reading
+   it again: they go when the file is unlinked, truncated or opened for writing,
+   when a mapping finds the file's size or modification time changed, and, the file released longest ago first,
+   whenever free frames fall short of
+   :kconfig:option:`CONFIG_ZVFS_PAGE_CACHE_RESERVE_PAGES` or the cache itself
+   needs a frame it cannot get. When no frame is left for the
    copy a write needs, the write is a bus error (``K_SIG_BUS``) to the process.
    Without the option every file mapping is its own copy of the file. With
    :kconfig:option:`CONFIG_ZVFS_MMAP_PLACED` the kernel can also place a private

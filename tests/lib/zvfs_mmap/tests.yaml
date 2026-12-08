@@ -93,6 +93,17 @@ tests:
       - CONFIG_ZVFS_MMAP_PLACED=y
       - CONFIG_ZVFS_MMAP_FIXED=y
       - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
+  libraries.zvfs_mmap.page_cache.retain:
+    # a file's pages outlive its last mapping, until the file changes or goes
+    filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP
+    platform_allow:
+      - qemu_x86_64
+      - qemu_cortex_a53
+      - qemu_riscv64
+    extra_configs:
+      - CONFIG_ZVFS_PAGE_CACHE=y
+      - CONFIG_ZVFS_PAGE_CACHE_RETAIN=y
+      - platform:qemu_x86_64/atom:CONFIG_X86_KPTI=n
   libraries.zvfs_mmap.page_cache.userspace:
     filter: CONFIG_ARCH_HAS_MEM_PAGE_REMAP and CONFIG_ARCH_HAS_SIGNAL_FAULT
     tags: userspace
