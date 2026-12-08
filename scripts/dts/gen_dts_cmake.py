@@ -185,6 +185,14 @@ def main():
         cmake_comp = f'DT_COMP|{comp}'
         cmake_props.append(f'"{cmake_comp}" "{cmake_path}"')
 
+    cpu_paths = [node.path for node in edt.cpus]
+    if cpu_paths:
+        cmake_props.append(f'"DT_CPU" "{to_cmake_list(cpu_paths)}"')
+
+    okay_cpu_paths = [node.path for node in edt.cpus if node.status == "okay"]
+    if okay_cpu_paths:
+        cmake_props.append(f'"DT_CPU|STATUS_OKAY" "{to_cmake_list(okay_cpu_paths)}"')
+
     with open(args.cmake_out, "w", encoding="utf-8") as cmake_file:
         print("set_target_properties(${DEVICETREE_TARGET}", file=cmake_file)
         print("  PROPERTIES", file=cmake_file)
