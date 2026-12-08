@@ -372,8 +372,8 @@
  * 4-bit Greyscale format with 2 pixels packed per byte
  *
  * @code{.unparsed}
- *   0          1          2          3
- * | YyyyYyyy | YyyyYyyy | YyyyYyyy | YyyyYyyy | ...
+ *   0   1      2   3
+ * | YyyyYyyy | YyyyYyyy | ...
  * @endcode
  *
  * The high nibble stores the left pixel and the low nibble stores the
@@ -856,8 +856,8 @@
  * 4-bit indexed color format with 2 pixels packed per byte
  *
  * @code{.unparsed}
- *   0          1          2          3
- * | IiiiIiii | IiiiIiii | IiiiIiii | IiiiIiii | ...
+ *   0   1      2   3
+ * | IiiiIiii | IiiiIiii | ...
  * @endcode
  *
  * The high nibble stores the left pixel and the low nibble stores the
