@@ -1,0 +1,19 @@
+# dts/bindings/mtd/microchip,qspi-g1-flash.yaml
+# SPDX-License-Identifier: Apache-2.0
+
+description: Microchip QSPI G1 attached NOR flash
+
+compatible: "microchip,qspi-g1-flash"
+
+on-bus: qspi
+
+include: [base.yaml, "jedec,spi-nor-common.yaml"]
+
+properties:
+  reg:
+    required: true
+    description: QSPI chip-select index.
+
+  skip-sfdp:
+    type: boolean
+    description: Skip SFDP discovery and use fallback flash parameters.
