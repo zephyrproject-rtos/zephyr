@@ -131,88 +131,143 @@ static uint8_t clock_get_type(const struct clk *clk_hw)
 	__builtin_unreachable();
 }
 
+/*
+ * The clock tree is walked iteratively. Walks that need to return to a clock
+ * after visiting its parents or children record their path in a stack array
+ * of this size, allocated on the caller's stack. Stacks are never shared, as
+ * clock drivers may call back into the framework while a walk is in progress.
+ */
+#define CLOCK_TREE_MAX_DEPTH CONFIG_CLOCK_MANAGEMENT_MAX_TREE_DEPTH
+
 /**
  * @brief Check the rate of a given clock
  *
  * This function is primarily used by the clock subsystem but drivers can call
- * into it as well where needed. It recursively calls itself until it encounters
- * clock whose rate is known or can be calculated, then calls recalc_rate on
- * children clocks to determine a final rate
+ * into it as well where needed. It walks up the clock tree until it encounters
+ * a clock whose rate is known or can be calculated, then calls recalc_rate on
+ * each clock on the path back down to determine a final rate
  *
  * @param clk_hw Clock to check the rate for
  * @return clock rate on success, or negative value on error
  */
 clock_freq_t clock_management_clk_rate(const struct clk *clk_hw)
 {
-	clock_freq_t current_rate, ret;
+	const struct clk *path[CLOCK_TREE_MAX_DEPTH];
+	const struct clk *cur, *next;
+	clock_freq_t current_rate = 0;
+	size_t depth = 0;
+	int ret;
 
+	/*
+	 * Walk up the tree, recording each clock whose rate must be calculated,
+	 * until reaching a root clock, a clock with a cached rate, or a
+	 * disconnected multiplexer.
+	 */
+	for (cur = clk_hw; cur != NULL; cur = next) {
 #ifdef CONFIG_CLOCK_MANAGEMENT_RUNTIME
-	if (clk_hw->subsys_data->rate != 0) {
-		return clk_hw->subsys_data->rate;
-	}
+		if (cur->subsys_data->rate != 0) {
+			current_rate = cur->subsys_data->rate;
+			break;
+		}
 #endif
-
-	if (clock_get_type(clk_hw) == CLK_TYPE_ROOT) {
-		/* Base case- just get the rate of this clock */
-		current_rate = clock_get_rate(clk_hw);
-	} else if (clock_get_type(clk_hw) == CLK_TYPE_STANDARD) {
-		/* Recursive. Single parent clock, use recalc_rate */
-		ret = clock_management_clk_rate(GET_CLK_PARENT(clk_hw));
-		if (ret < 0) {
-			return ret;
+		if (clock_get_type(cur) == CLK_TYPE_ROOT) {
+			/* Root clock, rate can be read directly */
+			next = NULL;
+		} else if (clock_get_type(cur) == CLK_TYPE_STANDARD) {
+			/* Single parent clock, rate depends on the parent */
+			next = GET_CLK_PARENT(cur);
+		} else {
+			/* Multi parent clock, rate matches the current parent */
+			ret = clock_get_parent(cur);
+			if (ret == -ENOTCONN) {
+				/* Clock has no parent, it is disconnected */
+				current_rate = 0;
+				break;
+			} else if (ret < 0) {
+				/* Error getting parent */
+				return ret;
+			}
+			next = GET_CLK_PARENTS(cur)[ret];
 		}
-		current_rate = clock_recalc_rate(clk_hw, ret);
-	} else {
-		/* Recursive. Multi parent clock, get the parent and return its rate */
-		ret = clock_get_parent(clk_hw);
-		if (ret == -ENOTCONN) {
-			/* Clock has no parent, it is disconnected */
-			return 0;
-		} else if (ret < 0) {
-			/* Error getting parent */
-			return ret;
+		if (depth == ARRAY_SIZE(path)) {
+			LOG_ERR("Clock tree depth exceeds %d", CLOCK_TREE_MAX_DEPTH);
+			return -ENOSPC;
 		}
-		current_rate = clock_management_clk_rate(GET_CLK_PARENTS(clk_hw)[ret]);
+		path[depth++] = cur;
 	}
 
-	IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
-		if (current_rate >= 0) {
-			LOG_DBG("Clock %s returns rate %d", clk_hw->clk_name, current_rate);
+	/* Walk back down the recorded path, calculating the rate of each clock */
+	for (; depth > 0; depth--) {
+		cur = path[depth - 1];
+		if (clock_get_type(cur) == CLK_TYPE_ROOT) {
+			current_rate = clock_get_rate(cur);
+		} else if (clock_get_type(cur) == CLK_TYPE_STANDARD) {
+			current_rate = clock_recalc_rate(cur, current_rate);
+		} else {
+			/* Multi parent clock, rate matches the parent rate */
 		}
-	))
+		if (current_rate < 0) {
+			return current_rate;
+		}
+		IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
+			LOG_DBG("Clock %s returns rate %d", cur->clk_name, current_rate);
+		))
 #ifdef CONFIG_CLOCK_MANAGEMENT_RUNTIME
-	if (current_rate >= 0) {
 		/* Cache rate */
-		clk_hw->subsys_data->rate = current_rate;
-	}
+		cur->subsys_data->rate = current_rate;
 #endif
+	}
+
 	return current_rate;
 }
 
 #ifdef CONFIG_CLOCK_MANAGEMENT_RUNTIME
 
+/* Entry in the stack used by clk_disable_unused */
+struct clock_disable_frame {
+	/* Clock whose children are being visited */
+	const struct clk *disable_clk;
+	/* Next child of the clock to visit */
+	const clock_handle_t *child;
+};
+
 /**
- * Helper function to recursively disable children of a given clock
+ * Helper function to disable unused clocks below a given clock
  *
  * This function will disable all children of the specified clock with a usage
- * count of zero, as well as the current clock if it is unused.
+ * count of zero, as well as the current clock if it is unused. Children are
+ * always disabled before their parent.
  */
 static void clk_disable_unused(const struct clk *clk_hw)
 {
-	const clock_handle_t *handle = clk_hw->children;
-	const struct clk *child;
+	struct clock_disable_frame stack[CLOCK_TREE_MAX_DEPTH];
+	struct clock_disable_frame *frame;
+	size_t depth = 1;
 
-	/* Recursively disable unused children */
-	while (*handle != CLOCK_LIST_END) {
-		child = clk_from_handle(*handle);
-		clk_disable_unused(child);
-		handle++;
-	}
+	stack[0].disable_clk = clk_hw;
+	stack[0].child = clk_hw->children;
 
-	/* Check if the current clock is unused */
-	if (clk_hw->subsys_data->usage_cnt == 0) {
-		/* Disable the clock */
-		clock_onoff(clk_hw, false);
+	while (depth > 0) {
+		frame = &stack[depth - 1];
+		if (*frame->child != CLOCK_LIST_END) {
+			/* Visit the next child before this clock */
+			if (depth == ARRAY_SIZE(stack)) {
+				LOG_ERR("Clock tree depth exceeds %d", CLOCK_TREE_MAX_DEPTH);
+			} else {
+				stack[depth].disable_clk = clk_from_handle(*frame->child);
+				stack[depth].child = stack[depth].disable_clk->children;
+				depth++;
+			}
+			frame->child++;
+			continue;
+		}
+
+		/* All children visited, check if the current clock is unused */
+		if (frame->disable_clk->subsys_data->usage_cnt == 0) {
+			/* Disable the clock */
+			clock_onoff(frame->disable_clk, false);
+		}
+		depth--;
 	}
 }
 
@@ -236,8 +291,187 @@ void clock_management_disable_unused(void)
 
 #ifdef CONFIG_CLOCK_MANAGEMENT_RUNTIME
 
+/* Entry in the stack used by clock_notify_children */
+struct clock_notify_frame {
+	/* Clock whose children are being notified */
+	const struct clk *notify_clk;
+	/* Next child of the clock to notify */
+	const clock_handle_t *child;
+	/* Rate of the clock before the reconfiguration */
+	clock_freq_t old_rate;
+	/* Rate of the clock after the reconfiguration */
+	clock_freq_t new_rate;
+};
+
+/**
+ * Helper function to deliver a reconfiguration event to a single clock
+ *
+ * Clock output nodes forward the event to their consumers. Any other clock
+ * is pushed onto @p stack, so that its children are notified next.
+ *
+ * @param clk_hw Clock to notify
+ * @param event Event with the old and new rate of @p clk_hw
+ * @param stack Stack of clocks whose children are being notified
+ * @param depth Number of entries in @p stack, updated if @p clk_hw is pushed
+ * @return 0 if the clock accepted the event, nonzero value returned by a
+ *         consumer callback, or negative error if the clock cannot change rate
+ */
+static int clock_notify_visit(const struct clk *clk_hw,
+			      const struct clock_management_event *event,
+			      struct clock_notify_frame *stack, size_t *depth)
+{
+	struct clock_management_event local = *event;
+	const struct clock_output_data *data;
+	const struct clock_output *consumer;
+	struct clock_management_callback *cb;
+	int ret;
+
+	if (clk_hw->subsys_data->locked) {
+		/* Clock is locked, cannot reconfigure */
+		return -EPERM;
+	}
+
+	if (clock_get_type(clk_hw) != CLK_TYPE_LEAF) {
+		/* Notify the children of this clock next */
+		if (*depth == CLOCK_TREE_MAX_DEPTH) {
+			LOG_ERR("Clock tree depth exceeds %d", CLOCK_TREE_MAX_DEPTH);
+			return -ENOSPC;
+		}
+		stack[*depth].notify_clk = clk_hw;
+		stack[*depth].child = clk_hw->children;
+		stack[*depth].old_rate = event->old_rate;
+		stack[*depth].new_rate = event->new_rate;
+		(*depth)++;
+		return 0;
+	}
+
+	/* Clock leaf (output node) */
+	data = clk_hw->hw_data;
+	if (*(data->consumer) != NULL) {
+		/* Clock is locked */
+		LOG_DBG("Clock is locked, cannot reconfigure");
+		return -EBUSY;
+	}
+	/* Notify consumers */
+	for (consumer = data->consumer_start;
+	     consumer < data->consumer_end; consumer++) {
+		cb = consumer->cb;
+		if (cb->clock_callback != NULL) {
+			ret = cb->clock_callback(&local, cb->user_data);
+			if (ret != 0) {
+				/* Consumer rejected new rate */
+				return ret;
+			}
+		}
+	}
+	if (event->type == CLOCK_MANAGEMENT_POST_RATE_CHANGE) {
+		/* Update the clock's shared data */
+		clk_hw->subsys_data->rate = event->new_rate;
+	}
+
+	return 0;
+}
+
+/**
+ * Helper function to calculate the rates of a child during a notification
+ *
+ * @param clk_hw Clock which will have rate reconfigured
+ * @param child Child of @p clk_hw
+ * @param ctx Context containing controller information for the reconfiguration
+ * @param old_freq Rate of @p clk_hw before the reconfiguration
+ * @param new_freq Rate of @p clk_hw after the reconfiguration
+ * @param event Set to the old and new rate of @p child
+ * @return 0 if @p child must be notified, 1 if @p child is not affected by the
+ *         reconfiguration, or negative error if @p child rejects the new rate
+ */
+static int clock_notify_child_rates(const struct clk *clk_hw, const struct clk *child,
+				    const struct clock_notify_context *ctx,
+				    clock_freq_t old_freq, clock_freq_t new_freq,
+				    struct clock_management_event *event)
+{
+	int ret, parent_idx;
+	void *child_cfg;
+
+	if (clock_get_type(child) == CLK_TYPE_LEAF) {
+		/* Child is a clock output node, rate matches parent */
+		event->new_rate = new_freq;
+		event->old_rate = old_freq;
+		return 0;
+	} else if (clock_get_type(child) == CLK_TYPE_STANDARD) {
+		/* Single parent clock, use recalc */
+		if ((ctx->controller_clk != NULL) &&
+		    clock_controller_query(ctx->controller_clk,
+					   ctx->controller_cfg,
+					   child, &child_cfg)) {
+			/* child is reconfigured */
+			event->new_rate = clock_configure_recalc(child, child_cfg,
+								 new_freq);
+		} else {
+			event->new_rate = clock_recalc_rate(child, new_freq);
+		}
+		if (event->new_rate < 0) {
+			IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
+				LOG_DBG("Clock %s rejected rate %u",
+					clk_hw->clk_name, new_freq);
+			))
+			return event->new_rate;
+		}
+		event->old_rate = clock_recalc_rate(child, old_freq);
+		if (event->old_rate < 0) {
+			return event->old_rate;
+		}
+		return 0;
+	} else if (clock_get_type(child) == CLK_TYPE_MUX) {
+		/* Multi parent clock, see if it is connected */
+		if ((ctx->controller_clk != NULL) &&
+		    clock_controller_query(ctx->controller_clk,
+					   ctx->controller_cfg,
+					   child, &child_cfg)) {
+			/* child is reconfigured, update frequencies */
+			parent_idx = clock_mux_configure_recalc(child, child_cfg);
+			event->new_rate = clock_management_clk_rate(
+				GET_CLK_PARENTS(child)[parent_idx]);
+			event->old_rate = clock_management_clk_rate(
+				GET_CLK_PARENTS(child)[clock_get_parent(child)]);
+		} else {
+			parent_idx = clock_get_parent(child);
+			if (parent_idx == -ENOTCONN) {
+				/* Clock has no parent, it is disconnected */
+				return 1;
+			} else if (parent_idx < 0) {
+				/* Error getting parent */
+				return parent_idx;
+			}
+			if (GET_CLK_PARENTS(child)[parent_idx] != clk_hw) {
+				/* Disconnected */
+				return 1;
+			}
+			/* Clock is connected. Child rate will match parent */
+			event->new_rate = new_freq;
+			event->old_rate = old_freq;
+		}
+		ret = clock_mux_validate_parent(child, new_freq, parent_idx);
+		if (ret < 0) {
+			IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
+				LOG_DBG("Mux %s rejected rate %u, parent %s",
+					child->clk_name, new_freq,
+					GET_CLK_PARENTS(child)[parent_idx]->clk_name);
+			))
+			return ret;
+		}
+		return 0;
+	}
+
+	/* Clock controller. These don't take notifications. */
+	return 1;
+}
+
 /**
  * Helper function to notify clock of reconfiguration event
+ *
+ * Walks the clock tree below @p clk_hw depth first. Each clock is notified
+ * before its children, and its cached rate is updated after all of its
+ * children have accepted a post rate change event.
  *
  * @param clk_hw Clock which will have rate reconfigured
  * @param ctx Context containing event information for the reconfiguration
@@ -246,130 +480,46 @@ void clock_management_disable_unused(void)
 static int clock_notify_children(const struct clk *clk_hw,
 				 const struct clock_notify_context *ctx)
 {
-	struct clock_notify_context local = *ctx;
-	const clock_handle_t *handle = clk_hw->children;
-	const struct clock_output_data *data;
-	const struct clock_output *consumer;
-	struct clock_management_callback *cb;
+	struct clock_notify_frame stack[CLOCK_TREE_MAX_DEPTH];
+	struct clock_notify_frame *frame;
+	struct clock_management_event event;
 	const struct clk *child;
-	int ret, parent_idx;
-	clock_freq_t old_freq, new_freq;
-	void *child_cfg;
+	size_t depth = 0;
+	int ret;
 
-	old_freq = ctx->event.old_rate;
-	new_freq = ctx->event.new_rate;
-
-	if (clk_hw->subsys_data->locked) {
-		/* Clock is locked, cannot reconfigure */
-		return -EPERM;
+	ret = clock_notify_visit(clk_hw, &ctx->event, stack, &depth);
+	if (ret != 0) {
+		return ret;
 	}
 
-	if (clock_get_type(clk_hw) == CLK_TYPE_LEAF) {
-		/* Base case- clock leaf (output node) */
-		data = clk_hw->hw_data;
-		if (*(data->consumer) != NULL) {
-			/* Clock is locked */
-			LOG_DBG("Clock is locked, cannot reconfigure");
-			return -EBUSY;
-		}
-		/* Notify consumers */
-		for (consumer = data->consumer_start;
-		     consumer < data->consumer_end; consumer++) {
-			cb = consumer->cb;
-			if (cb->clock_callback) {
-				ret = cb->clock_callback(&local.event,
-						   cb->user_data);
-				if (ret) {
-					/* Consumer rejected new rate */
-					return ret;
-				}
+	while (depth > 0) {
+		frame = &stack[depth - 1];
+		if (*frame->child == CLOCK_LIST_END) {
+			/* All children of this clock were notified */
+			if (ctx->event.type == CLOCK_MANAGEMENT_POST_RATE_CHANGE) {
+				/* Update the clock's shared data */
+				frame->notify_clk->subsys_data->rate = frame->new_rate;
 			}
+			depth--;
+			continue;
 		}
-	} else {
-		/* Recursive case- clock with children */
-		for (handle = clk_hw->children; *handle != CLOCK_LIST_END; handle++) {
-			/* Recalculate rate of this child */
-			child = clk_from_handle(*handle);
-			if (clock_get_type(child) == CLK_TYPE_LEAF) {
-				/* Child is a clock output node, just notify it */
-			} else if (clock_get_type(child) == CLK_TYPE_STANDARD) {
-				/* Single parent clock, use recalc */
-				if (local.controller_clk &&
-				    clock_controller_query(local.controller_clk,
-							local.controller_cfg,
-							child, &child_cfg)) {
-					/* child is reconfigured */
-					local.event.new_rate =
-						clock_configure_recalc(child, child_cfg,
-								       new_freq);
-				} else {
-					local.event.new_rate = clock_recalc_rate(child, new_freq);
-				}
-				if (local.event.new_rate < 0) {
-					IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
-						LOG_DBG("Clock %s rejected rate %u",
-							clk_hw->clk_name, new_freq);
-					))
-					return local.event.new_rate;
-				}
-				local.event.old_rate = clock_recalc_rate(child, old_freq);
-				if (local.event.old_rate < 0) {
-					return local.event.old_rate;
-				}
-			} else if (clock_get_type(child) == CLK_TYPE_CONTROLLER) {
-				/* Clock controller. These don't take notifications. */
-				continue;
-			} else {
-				/* Multi parent clock, see if it is connected */
-				if (local.controller_clk &&
-					clock_controller_query(local.controller_clk,
-							local.controller_cfg,
-							child, &child_cfg)) {
-					/* child is reconfigured, update frequencies */
-					parent_idx = clock_mux_configure_recalc(child, child_cfg);
-					local.event.new_rate = clock_management_clk_rate(
-						GET_CLK_PARENTS(child)[parent_idx]);
-					local.event.old_rate = clock_management_clk_rate(
-						GET_CLK_PARENTS(child)
-							[clock_get_parent(child)]);
-				} else {
-					parent_idx = clock_get_parent(child);
-					if (parent_idx == -ENOTCONN) {
-						/* Clock has no parent, it is disconnected */
-						continue;
-					} else if (parent_idx < 0) {
-						/* Error getting parent */
-						return parent_idx;
-					}
-					if (GET_CLK_PARENTS(child)[parent_idx] != clk_hw) {
-						/* Disconnected */
-						continue;
-					}
-					/* Clock is connected. Child rate will match parent */
-					local.event.new_rate = new_freq;
-					local.event.old_rate = old_freq;
-				}
-				ret = clock_mux_validate_parent(child, new_freq, parent_idx);
-				if (ret < 0) {
-					IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
-						LOG_DBG("Mux %s rejected rate %u, parent %s",
-							child->clk_name, new_freq,
-							GET_CLK_PARENTS(child)
-							[parent_idx]->clk_name);
-					))
-					return ret;
-				}
-			}
-			/* Notify its children of new rate */
-			ret = clock_notify_children(child, &local);
-			if (ret < 0) {
-				return ret;
-			}
+
+		/* Recalculate rate of the next child, then notify it */
+		child = clk_from_handle(*frame->child);
+		frame->child++;
+		event = ctx->event;
+		ret = clock_notify_child_rates(frame->notify_clk, child, ctx, frame->old_rate,
+					       frame->new_rate, &event);
+		if (ret < 0) {
+			return ret;
+		} else if (ret > 0) {
+			/* Child is not affected */
+			continue;
 		}
-	}
-	if (local.event.type == CLOCK_MANAGEMENT_POST_RATE_CHANGE) {
-		/* Update the clock's shared data */
-		clk_hw->subsys_data->rate = new_freq;
+		ret = clock_notify_visit(child, &event, stack, &depth);
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
 	return 0;
@@ -611,68 +761,145 @@ static int clock_tree_configure(const struct clk *clk_hw,
 
 #if defined(CONFIG_CLOCK_MANAGEMENT_SET_RATE)
 
-/* Forwards declaration */
-static clock_freq_t clock_management_round_internal(const struct clk *clk_hw,
-						    clock_freq_t req_freq);
+/* Entry in the stack used by clock_management_round_internal */
+struct clock_round_frame {
+	/* Clock being evaluated */
+	const struct clk *round_clk;
+	/* Multiplexer only: best rate offered by the parents evaluated so far */
+	clock_freq_t best_rate;
+	/* Multiplexer only: distance from best_rate to the requested rate */
+	uint32_t best_delta;
+	/* Multiplexer only: index of the parent being evaluated */
+	int parent_idx;
+	/* Multiplexer only: index of the parent offering best_rate */
+	int best_parent;
+};
 
 /**
- * Helper function to find the best parent of a multiplexer for a requested rate.
- * This is needed both in the round_rate and set_rate phases of clock configuration.
+ * Helper function to determine the best rate of a root clock for a request
  *
- * @param clk_hw Multiplexer to find best parent for
+ * @param clk_hw Root clock to find configuration for
  * @param req_freq Requested clock frequency
- * @param best_parent Set to best parent found for request
  * @return best possible rate on success, or negative value on error
  */
-static clock_freq_t clock_management_best_parent(const struct clk *clk_hw,
-						 clock_freq_t req_freq,
-						 int *best_parent)
+static clock_freq_t clock_round_root(const struct clk *clk_hw, clock_freq_t req_freq)
 {
 	int ret;
-	uint32_t best_delta = UINT32_MAX, delta;
-	clock_freq_t cand_rate, current_rate, best_rate;
-	const struct clk *cand_parent;
-	const struct clk_mux_subsys_data *mux_data = clk_hw->hw_data;
+	clock_freq_t current_rate, best_rate;
 	struct clock_notify_context ctx = { 0 };
 
-	ctx.event.type = CLOCK_MANAGEMENT_QUERY_RATE_CHANGE;
-
-	/* Evaluate each parent clock. If one fails for any reason, just skip it */
-	for (int i = 0; i < mux_data->parent_cnt; i++) {
-		cand_parent = mux_data->parents[i];
-		cand_rate = clock_management_round_internal(cand_parent, req_freq);
-		if (cand_rate < 0) {
-			continue; /* Not a candidate */
-		}
-		ret = clock_mux_validate_parent(clk_hw, cand_rate, i);
-		if (ret < 0) {
-			continue; /* Not a candidate */
-		}
-		current_rate = clock_management_clk_rate(clk_hw);
-		if (current_rate < 0) {
-			continue; /* Not a candidate */
-		}
-		IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
-			LOG_DBG("Mux %s offers rate %u from parent %s",
-				clk_hw->clk_name, cand_rate, cand_parent->clk_name);
-		))
-		/* Validate that this rate can work for the children */
-		ctx.event.old_rate = current_rate;
-		ctx.event.new_rate = cand_rate;
-		ret = clock_notify_children(clk_hw, &ctx);
-		if (ret < 0) {
-			/* Clock won't be able to reconfigure for this rate */
-			continue;
-		}
-		delta = abs(cand_rate - req_freq);
-		if (delta < best_delta) {
-			best_delta = delta;
-			best_rate = cand_rate;
-			*best_parent = i;
-		}
+	/* No need to check parents */
+	current_rate = clock_get_rate(clk_hw);
+	if (current_rate < 0) {
+		return current_rate;
 	}
-	/* If we didn't find a suitable clock, indicate error here */
-	return (best_delta == UINT32_MAX) ? -ENOTSUP : best_rate;
+	best_rate = clock_root_best_rate(clk_hw, req_freq, false);
+	if (best_rate < 0) {
+		/* Clock can't reconfigure, use the current rate */
+		best_rate = current_rate;
+	}
+	ctx.event.type = CLOCK_MANAGEMENT_QUERY_RATE_CHANGE;
+	ctx.event.old_rate = current_rate;
+	ctx.event.new_rate = best_rate;
+	ret = clock_notify_children(clk_hw, &ctx);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return best_rate;
+}
+
+/**
+ * Helper function to determine the best rate of a single parent clock for a
+ * request, given the best rate its parent can offer
+ *
+ * @param clk_hw Clock to find configuration for
+ * @param req_freq Requested clock frequency
+ * @param parent_rate Best rate offered by the parent, or negative error
+ * @return best possible rate on success, or negative value on error
+ */
+static clock_freq_t clock_round_standard(const struct clk *clk_hw, clock_freq_t req_freq,
+					 clock_freq_t parent_rate)
+{
+	int ret;
+	clock_freq_t current_rate, best_rate;
+	struct clock_notify_context ctx = { 0 };
+
+	if (parent_rate < 0) {
+		return parent_rate;
+	}
+	current_rate = clock_management_clk_rate(clk_hw);
+	if (current_rate < 0) {
+		return current_rate;
+	}
+	/* Check what rate this clock can offer with its parent offering */
+	best_rate = clock_best_rate(clk_hw, req_freq, parent_rate, false);
+	if (best_rate < 0) {
+		/* Clock can't reconfigure, use the current rate */
+		best_rate = current_rate;
+	}
+	ctx.event.type = CLOCK_MANAGEMENT_QUERY_RATE_CHANGE;
+	ctx.event.old_rate = current_rate;
+	ctx.event.new_rate = best_rate;
+	ret = clock_notify_children(clk_hw, &ctx);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return best_rate;
+}
+
+/**
+ * Helper function to evaluate the rate a multiplexer parent can offer.
+ * If the rate is usable and closer to the request than the rates offered by
+ * previously evaluated parents, it is recorded as the best rate.
+ *
+ * @param frame Multiplexer being evaluated. frame->parent_idx is the parent
+ *              offering @p cand_rate
+ * @param req_freq Requested clock frequency
+ * @param cand_rate Best rate offered by the parent, or negative error
+ */
+static void clock_round_mux_candidate(struct clock_round_frame *frame, clock_freq_t req_freq,
+				      clock_freq_t cand_rate)
+{
+	int ret;
+	uint32_t delta;
+	clock_freq_t current_rate;
+	const struct clk *clk_hw = frame->round_clk;
+	struct clock_notify_context ctx = { 0 };
+
+	/* If the parent fails for any reason, just skip it */
+	if (cand_rate < 0) {
+		return; /* Not a candidate */
+	}
+	ret = clock_mux_validate_parent(clk_hw, cand_rate, frame->parent_idx);
+	if (ret < 0) {
+		return; /* Not a candidate */
+	}
+	current_rate = clock_management_clk_rate(clk_hw);
+	if (current_rate < 0) {
+		return; /* Not a candidate */
+	}
+	IF_ENABLED(CONFIG_CLOCK_MANAGEMENT_CLK_NAME, (
+		LOG_DBG("Mux %s offers rate %u from parent %s",
+			clk_hw->clk_name, cand_rate,
+			GET_CLK_PARENTS(clk_hw)[frame->parent_idx]->clk_name);
+	))
+	/* Validate that this rate can work for the children */
+	ctx.event.type = CLOCK_MANAGEMENT_QUERY_RATE_CHANGE;
+	ctx.event.old_rate = current_rate;
+	ctx.event.new_rate = cand_rate;
+	ret = clock_notify_children(clk_hw, &ctx);
+	if (ret < 0) {
+		/* Clock won't be able to reconfigure for this rate */
+		return;
+	}
+	delta = abs(cand_rate - req_freq);
+	if (delta < frame->best_delta) {
+		frame->best_delta = delta;
+		frame->best_rate = cand_rate;
+		frame->best_parent = frame->parent_idx;
+	}
 }
 
 /**
@@ -682,110 +909,127 @@ static clock_freq_t clock_management_best_parent(const struct clk *clk_hw,
  * request. The function will select the clock configuration that results in a
  * frequency closest to the requested frequency.
  *
+ * The clock tree is walked up from @p clk_hw to the root clocks. Each clock
+ * is evaluated once the best rate its parent can offer is known. Multiplexers
+ * do not support round_rate, so every parent of a multiplexer is evaluated
+ * and the one offering the rate closest to the request is selected.
+ *
  * @param clk_hw Clock to find configuration for
  * @param req_freq Requested clock frequency
+ * @param best_parent If not NULL and @p clk_hw is a multiplexer, set to the
+ *                    index of the parent offering the best rate
  * @return best possible rate on success, or negative value on error
  */
 static clock_freq_t clock_management_round_internal(const struct clk *clk_hw,
-						    clock_freq_t req_freq)
+						    clock_freq_t req_freq,
+						    int *best_parent)
 {
-	int ret;
-	clock_freq_t parent_rate, current_rate, best_rate;
-	int best_parent;
-	struct clock_notify_context ctx = { 0 };
+	struct clock_round_frame stack[CLOCK_TREE_MAX_DEPTH];
+	struct clock_round_frame *frame;
+	const struct clk_mux_subsys_data *mux_data;
+	const struct clk *next = clk_hw;
+	clock_freq_t rate = 0;
+	size_t depth = 0;
 
-	if (clock_get_type(clk_hw) == CLK_TYPE_MUX) {
-		/* Mux clocks don't support round_rate, we implement it generically */
-		best_rate = clock_management_best_parent(clk_hw, req_freq,
-							&best_parent);
-	} else if (clock_get_type(clk_hw) == CLK_TYPE_ROOT) {
-		/* No need to check parents */
-		current_rate = clock_get_rate(clk_hw);
-		if (current_rate < 0) {
-			return current_rate;
+	while (true) {
+		if (next != NULL) {
+			/* Start evaluating the next clock */
+			if (clock_get_type(next) == CLK_TYPE_ROOT) {
+				/* Root clock can be evaluated immediately */
+				rate = clock_round_root(next, req_freq);
+			} else if (depth == ARRAY_SIZE(stack)) {
+				LOG_ERR("Clock tree depth exceeds %d", CLOCK_TREE_MAX_DEPTH);
+				rate = -ENOSPC;
+			} else if (clock_get_type(next) == CLK_TYPE_MUX) {
+				/* Evaluate the first parent of this multiplexer */
+				frame = &stack[depth++];
+				frame->round_clk = next;
+				frame->best_delta = UINT32_MAX;
+				frame->parent_idx = 0;
+				mux_data = next->hw_data;
+				if (mux_data->parent_cnt > 0) {
+					next = mux_data->parents[0];
+					continue;
+				}
+				/* No parents to evaluate */
+				depth--;
+				rate = -ENOTSUP;
+			} else {
+				/* Standard clock, check what rate the parent can offer */
+				frame = &stack[depth++];
+				frame->round_clk = next;
+				next = GET_CLK_PARENT(next);
+				continue;
+			}
+			next = NULL;
 		}
-		best_rate = clock_root_best_rate(clk_hw, req_freq, false);
-		if (best_rate < 0) {
-			/* Clock can't reconfigure, use the current rate */
-			best_rate = current_rate;
+
+		/* Pass the rate of the clock just evaluated to its child */
+		if (depth == 0) {
+			return rate;
 		}
-		ctx.event.type = CLOCK_MANAGEMENT_QUERY_RATE_CHANGE;
-		ctx.event.old_rate = current_rate;
-		ctx.event.new_rate = best_rate;
-		ret = clock_notify_children(clk_hw, &ctx);
-		if (ret < 0) {
-			return ret;
+		frame = &stack[depth - 1];
+		if (clock_get_type(frame->round_clk) == CLK_TYPE_MUX) {
+			mux_data = frame->round_clk->hw_data;
+			clock_round_mux_candidate(frame, req_freq, rate);
+			frame->parent_idx++;
+			if (frame->parent_idx < mux_data->parent_cnt) {
+				/* Evaluate the next parent of this multiplexer */
+				next = mux_data->parents[frame->parent_idx];
+				continue;
+			}
+			/* If we didn't find a suitable clock, indicate error here */
+			if (frame->best_delta == UINT32_MAX) {
+				rate = -ENOTSUP;
+			} else {
+				rate = frame->best_rate;
+				if ((depth == 1) && (best_parent != NULL)) {
+					*best_parent = frame->best_parent;
+				}
+			}
+		} else {
+			rate = clock_round_standard(frame->round_clk, req_freq, rate);
 		}
-	} else {
-		/* Standard clock, check what rate the parent can offer */
-		parent_rate = clock_management_round_internal(GET_CLK_PARENT(clk_hw),
-							     req_freq);
-		if (parent_rate < 0) {
-			return parent_rate;
-		}
-		current_rate = clock_management_clk_rate(clk_hw);
-		if (current_rate < 0) {
-			return current_rate;
-		}
-		/* Check what rate this clock can offer with its parent offering */
-		best_rate = clock_best_rate(clk_hw, req_freq, parent_rate, false);
-		if (best_rate < 0) {
-			/* Clock can't reconfigure, use the current rate */
-			best_rate = current_rate;
-		}
-		ctx.event.type = CLOCK_MANAGEMENT_QUERY_RATE_CHANGE;
-		ctx.event.old_rate = current_rate;
-		ctx.event.new_rate = best_rate;
-		ret = clock_notify_children(clk_hw, &ctx);
-		if (ret < 0) {
-			return ret;
-		}
+		depth--;
 	}
-
-	return best_rate;
 }
 
+/* Entry in the stack used by clock_management_set_internal */
+struct clock_set_frame {
+	/* Clock being configured */
+	const struct clk *set_clk;
+	/* Rate of the clock before it is configured */
+	clock_freq_t old_rate;
+	/* Multiplexer only: index of the parent to select */
+	int best_parent;
+};
+
 /**
- * @brief Helper function to set best clock configuration for a request
+ * Helper function to apply the best clock configuration for a request to a
+ * single clock, once its parent has been configured
  *
- * This helper function determines the best clock configuration for a given
- * frequency request and applies it to the clock tree.
- *
- * @param clk_hw Clock to find configuration for
+ * @param frame Clock to configure
  * @param req_freq Requested clock frequency
+ * @param parent_rate New rate of the parent of the clock. Unused for root clocks
  * @return new rate on success, or negative value on error
  */
-static clock_freq_t clock_management_set_internal(const struct clk *clk_hw,
-						  clock_freq_t req_freq)
+static clock_freq_t clock_set_clock(const struct clock_set_frame *frame,
+				    clock_freq_t req_freq, clock_freq_t parent_rate)
 {
 	int ret;
-	clock_freq_t parent_rate;
-	int best_parent;
+	const struct clk *clk_hw = frame->set_clk;
 	struct clock_notify_context ctx = { 0 };
 
-	ctx.event.old_rate = clock_management_clk_rate(clk_hw);
-	if (ctx.event.old_rate < 0) {
-		return ctx.event.old_rate;
-	}
+	ctx.event.old_rate = frame->old_rate;
 	if (clock_get_type(clk_hw) == CLK_TYPE_MUX) {
-		/* Find the best parent and select that one */
-		ctx.event.new_rate = clock_management_best_parent(clk_hw, req_freq,
-						       &best_parent);
-		if (ctx.event.new_rate < 0) {
-			return ctx.event.new_rate;
-		}
-		/* Set the parent's rate */
-		ctx.event.new_rate = clock_management_set_internal(
-				GET_CLK_PARENTS(clk_hw)[best_parent], req_freq);
-		if (ctx.event.new_rate < 0) {
-			return ctx.event.new_rate;
-		}
+		/* Rate matches the new rate of the best parent */
+		ctx.event.new_rate = parent_rate;
 		ctx.event.type = CLOCK_MANAGEMENT_PRE_RATE_CHANGE;
 		ret = clock_notify_children(clk_hw, &ctx);
 		if (ret < 0) {
 			return ret;
 		}
-		ret = clock_set_parent(clk_hw, best_parent);
+		ret = clock_set_parent(clk_hw, frame->best_parent);
 		if (ret < 0) {
 			return ret;
 		}
@@ -795,7 +1039,7 @@ static clock_freq_t clock_management_set_internal(const struct clk *clk_hw,
 			return ret;
 		}
 	} else if (clock_get_type(clk_hw) == CLK_TYPE_ROOT) {
-		ctx.event.new_rate = clock_management_round_internal(clk_hw, req_freq);
+		ctx.event.new_rate = clock_management_round_internal(clk_hw, req_freq, NULL);
 		if (ctx.event.new_rate < 0) {
 			return ctx.event.new_rate;
 		}
@@ -815,13 +1059,8 @@ static clock_freq_t clock_management_set_internal(const struct clk *clk_hw,
 			return ret;
 		}
 	} else {
-		/* Set parent rate, then child rate */
-		parent_rate = clock_management_set_internal(GET_CLK_PARENT(clk_hw),
-							   req_freq);
-		if (parent_rate < 0) {
-			return parent_rate;
-		}
-		ctx.event.new_rate = clock_management_round_internal(clk_hw, req_freq);
+		/* Parent rate is already set, now set child rate */
+		ctx.event.new_rate = clock_management_round_internal(clk_hw, req_freq, NULL);
 		if (ctx.event.new_rate < 0) {
 			return ctx.event.new_rate;
 		}
@@ -844,6 +1083,69 @@ static clock_freq_t clock_management_set_internal(const struct clk *clk_hw,
 }
 
 /**
+ * @brief Helper function to set best clock configuration for a request
+ *
+ * This helper function determines the best clock configuration for a given
+ * frequency request and applies it to the clock tree.
+ *
+ * The clock tree is walked up from @p clk_hw to a root clock, recording the
+ * current rate of each clock and selecting the best parent of each
+ * multiplexer. The path is then walked back down, configuring each clock
+ * after its parent has been configured.
+ *
+ * @param clk_hw Clock to find configuration for
+ * @param req_freq Requested clock frequency
+ * @return new rate on success, or negative value on error
+ */
+static clock_freq_t clock_management_set_internal(const struct clk *clk_hw,
+						  clock_freq_t req_freq)
+{
+	struct clock_set_frame stack[CLOCK_TREE_MAX_DEPTH];
+	struct clock_set_frame *frame;
+	const struct clk *cur;
+	clock_freq_t rate = 0;
+	size_t depth;
+
+	for (cur = clk_hw, depth = 0; cur != NULL; depth++) {
+		if (depth == ARRAY_SIZE(stack)) {
+			LOG_ERR("Clock tree depth exceeds %d", CLOCK_TREE_MAX_DEPTH);
+			return -ENOSPC;
+		}
+		frame = &stack[depth];
+		frame->set_clk = cur;
+		frame->old_rate = clock_management_clk_rate(cur);
+		if (frame->old_rate < 0) {
+			return frame->old_rate;
+		}
+		if (clock_get_type(cur) == CLK_TYPE_MUX) {
+			/* Find the best parent and select that one */
+			rate = clock_management_round_internal(cur, req_freq,
+							       &frame->best_parent);
+			if (rate < 0) {
+				return rate;
+			}
+			cur = GET_CLK_PARENTS(cur)[frame->best_parent];
+		} else if (clock_get_type(cur) == CLK_TYPE_ROOT) {
+			/* Root clock can be set directly */
+			cur = NULL;
+		} else {
+			/* Set parent rate, then child rate */
+			cur = GET_CLK_PARENT(cur);
+		}
+	}
+
+	/* Configure each clock, starting from the root clock */
+	for (; depth > 0; depth--) {
+		rate = clock_set_clock(&stack[depth - 1], req_freq, rate);
+		if (rate < 0) {
+			return rate;
+		}
+	}
+
+	return rate;
+}
+
+/**
  * @brief Determine the best rate a clock can produce, and optionally apply it
  *
  * When @p commit is false, determines the best rate a clock can produce using
@@ -862,7 +1164,7 @@ clock_freq_t clock_management_best_rate(const struct clk *clk_hw, clock_freq_t r
 		return clock_management_set_internal(clk_hw, rate_req);
 	}
 
-	return clock_management_round_internal(clk_hw, rate_req);
+	return clock_management_round_internal(clk_hw, rate_req, NULL);
 }
 
 #endif /* CONFIG_CLOCK_MANAGEMENT_SET_RATE */
@@ -1081,7 +1383,7 @@ int clock_management_req_rate(const struct clock_management_data *data, clock_ou
 		freq, GET_CLK_CORE(data->clock_outputs[clk])->clk_name);
 #endif
 
-	ret = clock_management_round_internal(output_data->parent, freq);
+	ret = clock_management_round_internal(output_data->parent, freq, NULL);
 
 	if (ret >= 0) {
 		ret = clock_management_set_internal(output_data->parent, freq);

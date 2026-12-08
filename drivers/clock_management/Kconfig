@@ -36,6 +36,17 @@ config CLOCK_MANAGEMENT_RUNTIME
 	  conflicting requests. This Kconfig also enables registering
 	  for clock rate change notifications
 
+config CLOCK_MANAGEMENT_MAX_TREE_DEPTH
+	int "Maximum depth of the clock tree"
+	default 16
+	range 2 255
+	help
+	  Maximum number of clocks on any path from a root clock to a clock
+	  output. The clock management framework walks the clock tree
+	  iteratively, recording its path in arrays of this size that are
+	  allocated on the calling thread's stack. Operations on a clock tree
+	  deeper than this fail with -ENOSPC.
+
 config CLOCK_MANAGEMENT_KEEP_SLEEP_STATE
 	bool "Keep sleep clock requests"
 	default y if PM || PM_DEVICE
