@@ -307,6 +307,10 @@
 	status = "okay";
 };
 
+&hash {
+	status = "okay";
+};
+
 &rng {
 	status = "okay";
 };
