@@ -358,7 +358,7 @@ static void sam_usbhs_enable_clock(void)
 		 * UPLLCK/10.
 		 */
 		PMC->PMC_USB = PMC_USB_USBDIV(9) | PMC_USB_USBS;
-		PMC->PMC_SCER |= PMC_SCER_USBCLK;
+		PMC->PMC_SCER = PMC_SCER_USBCLK;
 
 		LOG_DBG("USB 48MHz clock enabled for Full-Speed mode");
 	}
@@ -367,8 +367,8 @@ static void sam_usbhs_enable_clock(void)
 static void sam_usbhs_disable_clock(void)
 {
 	if (!SAM_USBHS_HS_ENABLED) {
-		/* Disable USB_48M clock */
-		PMC->PMC_SCER &= ~PMC_SCER_USBCLK;
+		/* Disable USB_48M clock. PMC_SCER is write-only, use PMC_SCDR */
+		PMC->PMC_SCDR = PMC_SCDR_USBCLK;
 	}
 
 	PMC->CKGR_UCKR &= ~CKGR_UCKR_UPLLEN;
