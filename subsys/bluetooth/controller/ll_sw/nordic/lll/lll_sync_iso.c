@@ -2515,6 +2515,16 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 				return -EINPROGRESS;
 			}
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SCAN_AUX_NO_YIELD)
+			/* Do not yield to a scan auxiliary event, it is cancelled instead.
+			 * Deferred, it would not receive the PDU it missed, whereas the yielded
+			 * subevents can be the only repetitions transmitted on air.
+			 */
+			if (ull_scan_aux_lll_is_valid_get(next) != NULL) {
+				return -EBUSY;
+			}
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SCAN_AUX_NO_YIELD */
+
 			/* Do not yield when the next event, say a scan aux, a periodic sync, an
 			 * advertising or a connection event, overlaps the last repetition of a
 			 * payload not received yet, unless the next event is near its supervision

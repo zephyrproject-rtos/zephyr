@@ -692,6 +692,22 @@ config BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER
 	  LLL implementation can use the ticks_drifts value to determine the
 	  correct subevents to setup for reception.
 
+config BT_CTLR_SYNC_ISO_SCAN_AUX_NO_YIELD
+	bool "ISO Synchronized Receiver event does not yield to scan auxiliary events"
+	depends on BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER
+	default y
+	help
+	  ISO Synchronized Receiver event does not yield its subevents to an
+	  overlapping scan auxiliary event, the scan auxiliary event is
+	  cancelled instead, and a scan auxiliary event in progress is aborted
+	  instead of deferring the ISO Synchronized Receiver event. A scan
+	  auxiliary event is not deferred, deferred it would not receive the
+	  PDU it missed, whereas the yielded subevents can be the only
+	  repetitions transmitted on air, say when the Broadcast Isochronous
+	  Group gives its remaining repetitions to a coexisting radio. The
+	  event still yields when no payload remains to be received, or when
+	  the scan auxiliary event ends before the next subevent.
+
 config BT_CTLR_ADV_ENABLE_STRICT
 	bool "Enforce Strict Advertising Enable/Disable"
 	depends on BT_BROADCASTER
