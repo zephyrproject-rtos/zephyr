@@ -1,0 +1,68 @@
+/*
+ * Copyright (c) 2026 Testo SE & Co. KGaA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	/* Pt100, absolute: 1 mA, 2048 mV internal reference, linear */
+	rtd_absolute: rtd-absolute {
+		compatible = "temperature-sense-rtd";
+		io-channels = <&adc0 0>;
+		r-naught-ohms = <100>;
+		alpha-ppm-per-celsius = <3850>;
+		excitation-current-microamp = <1000>;
+	};
+
+	/* Pt100, ratiometric: 4096 ohm reference resistor, Callendar-Van Dusen */
+	rtd_ratiometric: rtd-ratiometric {
+		compatible = "temperature-sense-rtd";
+		io-channels = <&adc0 1>;
+		r-naught-ohms = <100>;
+		alpha-ppm-per-celsius = <3850>;
+		reference-resistor-ohms = <4096>;
+		zephyr,conversion = "callendar-van-dusen";
+	};
+
+	/* Pt1000, ratiometric: differential channel with gain 2, linear */
+	rtd_differential: rtd-differential {
+		compatible = "temperature-sense-rtd";
+		io-channels = <&adc0 2>;
+		r-naught-ohms = <1000>;
+		alpha-ppm-per-celsius = <3850>;
+		reference-resistor-ohms = <4096>;
+	};
+};
+
+&adc0 {
+	nchannels = <3>;
+	ref-internal-mv = <2048>;
+	ref-external0-mv = <2000>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <16>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_EXTERNAL0";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <16>;
+	};
+
+	channel@2 {
+		reg = <2>;
+		zephyr,gain = "ADC_GAIN_2";
+		zephyr,reference = "ADC_REF_EXTERNAL0";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <16>;
+		zephyr,differential;
+	};
+};
