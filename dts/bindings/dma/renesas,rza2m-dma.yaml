@@ -6,10 +6,9 @@ description: |
 
   channel: Select channel for data transmitting
 
-  slot: Select peripheral to connect DMA. Use one of the RZA2M_DMA_* macros from
-    dt-bindings/dma/renesas_rza2m_dma.h. Each macro packs the DMARS request code
-    together with the CHCFG AM, LVL and REQD settings that the hardware fixes for
-    that request source, so no raw slot value should ever be written here.
+  slot: Select the 8-bit request ID from dt-bindings/dma/renesas_rza2m_dma.h.
+    Use RZA2M_DMA_MEM_2_MEM for software-triggered transfers or the
+    RZA2M_DMA_RS_* macro for the peripheral request source.
 
   config: A 32bit mask specifying the DMA channel configuration. Reserved for
     future use, pass 0.
