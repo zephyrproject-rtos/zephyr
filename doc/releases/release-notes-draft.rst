@@ -58,6 +58,12 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
     this mode.
 
+  * xtensa: Context switches can now preserve the registers of any of coprocessors 1 to 7, not
+    only the HiFi unit, and of several at once, with :kconfig:option:`CONFIG_XTENSA_CP1_SHARING`
+    to :kconfig:option:`CONFIG_XTENSA_CP7_SHARING`, either eagerly or lazily
+    (:kconfig:option:`CONFIG_XTENSA_CP_SHARING_MODEL_EAGER`,
+    :kconfig:option:`CONFIG_XTENSA_CP_SHARING_MODEL_LAZY`).
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service

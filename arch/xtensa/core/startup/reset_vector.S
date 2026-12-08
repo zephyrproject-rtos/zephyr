@@ -578,12 +578,12 @@ unpackdone:
 	 */
 #ifdef CONFIG_XTENSA_LAZY_CP_SHARING
 	/*
-	 * Disable the shared coprocessor by default. Should a thread try
-	 * using it, it will trigger an exception to both enable it AND
+	 * Disable the shared coprocessors by default. Should a thread try
+	 * using one, it will trigger an exception to both enable it AND
 	 * save/restore the coprocessor state.
 	 */
 
-	movi	a2, 0xFF & ~(1 << XTENSA_CP_ID)
+	movi	a2, 0xFF & ~XTENSA_CP_MASK
 #else
 	movi	a2, 0xFF	 /* enable *all* bits, to allow dynamic TIE */
 #endif

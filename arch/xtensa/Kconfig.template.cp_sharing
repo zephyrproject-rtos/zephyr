@@ -1,0 +1,10 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config XTENSA_CP$(cp)_SHARING
+	bool "Coprocessor $(cp) register sharing"
+	select XTENSA_CP_SHARING
+	help
+	  Preserve the registers of coprocessor $(cp), as numbered by the
+	  XCHAL_CP<n> definitions of the core configuration, across context
+	  switches, allowing multiple threads to use it.
