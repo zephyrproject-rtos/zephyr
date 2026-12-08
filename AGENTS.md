@@ -180,6 +180,12 @@ Complete lists: `doc/contribute/style/code.rst`, `doc/contribute/coding_guidelin
   branches must compile, so declarations in headers stay unconditional (guideline Rule A.1).
   Use the preprocessor only for real memory or ABI differences, and follow the surrounding
   file's pattern for small edits.
+- Use Zephyr's standard helpers instead of hand-rolling them: `min()`/`max()`/`clamp()` from
+  `<zephyr/sys/minmax.h>` evaluate arguments once (not usable in constant expressions or C++);
+  use `MIN()`/`MAX()`/`CLAMP()` from `<zephyr/sys/util.h>` for constant expressions or
+  side-effect-free arguments. Log failed `device_is_ready()` checks with
+  `LOG_ERR_DEVICE_NOT_READY(dev)` / `LOG_WRN_DEVICE_NOT_READY(dev)` (or the `LOG_INST_*`
+  variants) from `<zephyr/device.h>`.
 - Public symbols carry their subsystem prefix (`k_`, `sys_`, `net_`, `bt_`, `i2c_`, ...). Public
   functions have Doxygen with a brief description, `@param` and `@retval <value> <text>` for
   each discrete return value, success first: `@retval -EINVAL Invalid argument`, not "if the
