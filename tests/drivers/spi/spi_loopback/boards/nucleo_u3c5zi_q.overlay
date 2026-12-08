@@ -5,9 +5,6 @@
 
 /* Short PA6 (SPI1_MISO, CN10 pin 13) and PA7 (SPI1_MOSI, CN10 pin 15) */
 &spi1 {
-	dmas = <&gpdma1 0 7 STM32_DMA_PERIPH_TX>,
-	       <&gpdma1 1 6 STM32_DMA_PERIPH_RX>;
-	dma-names = "tx", "rx";
 	st,fifo-threshold = <8>;
 
 	slow@0 {
