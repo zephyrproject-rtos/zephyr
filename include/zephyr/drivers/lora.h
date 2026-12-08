@@ -264,7 +264,10 @@ struct lora_modem_config_gfsk {
 	/** Sync word to transmit and to match on */
 	uint8_t sync_word[LORA_GFSK_SYNC_WORD_MAX];
 
-	/** Sync word length in bytes; 0 leaves the sync word out */
+	/**
+	 * Sync word length in bytes; 0 leaves the sync word out. A driver may
+	 * then receive no packets, and only measure the signal strength.
+	 */
 	uint8_t sync_word_len;
 
 	/** Length of the preamble in bytes, at most @ref LORA_GFSK_PREAMBLE_MAX */

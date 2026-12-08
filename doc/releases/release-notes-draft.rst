@@ -117,18 +117,23 @@ Libraries / Subsystems
 
 * LoRa
 
+  * The native backend drives SX1276 and SX1278 transceivers, with the LoRa modem and the FSK
+    modem in packet mode for packets of up to 255 bytes, or of any length when streamed
+    (:kconfig:option:`CONFIG_LORA_SX127X_NATIVE`).
   * A GFSK configuration can leave the length of a received packet to the application, for
     framing the radio does not know, through
     :c:member:`lora_modem_config_gfsk.packet_len_cb`, and stream the bytes of packets of any
     length while they are sent and received, through
     :c:member:`lora_modem_config_gfsk.tx_fill_cb` and
-    :c:member:`lora_modem_config_gfsk.rx_drain_cb`.
+    :c:member:`lora_modem_config_gfsk.rx_drain_cb`. The native SX127x driver supports both.
   * :c:func:`lora_keep_awake` keeps the radio in standby between operations, so that the next
-    one starts without the start-up time of its oscillator.
+    one starts without the start-up time of its oscillator. The native SX127x driver supports
+    it, and wakes a sleeping radio for a configuration only to calibrate its receiver: the
+    first time, and when the frequency is more than 10 MHz away from the last calibration.
   * A GFSK configuration can set the length and tolerance of the preamble detector, through
     :c:member:`lora_modem_config_gfsk.preamble_detect_len` and
-    :c:member:`lora_modem_config_gfsk.preamble_detect_tol`. The native SX126x driver
-    takes the length; the other drivers ignore them.
+    :c:member:`lora_modem_config_gfsk.preamble_detect_tol`. The native SX127x driver takes
+    both, the native SX126x driver the length; the other drivers ignore them.
 
 * LoRaWAN
 
