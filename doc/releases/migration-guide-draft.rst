@@ -1415,6 +1415,27 @@ W1
   should update their ``include:`` statements accordingly; the old files are kept as thin
   includes of the new ones for compatibility.
 
+Watchdog
+========
+
+* With :kconfig:option:`CONFIG_PM` on MCXN and MCXA, a running :dtcompatible:`nxp,lpc-wwdt`
+  watchdog locks the states in ``zephyr,disabling-power-states``. The default list excludes
+  Deep Sleep, Power Down and Deep Power Down from system PM until the watchdog is disabled.
+
+  If a board retains the watchdog's functional clock in Deep Sleep and has verified that the
+  watchdog continues counting, override the watchdog node to remove only Deep Sleep:
+
+  .. code-block:: devicetree
+
+     &wwdt0 {
+             zephyr,disabling-power-states = <&powerdown &deeppowerdown>;
+     };
+
+  With :kconfig:option:`CONFIG_PM_DEVICE`, suspend returns ``-EBUSY`` while the watchdog is
+  running. :c:func:`wdt_feed` returns ``-EINVAL`` before setup or after successful disable.
+  Boot firmware must leave the watchdog enable bit (``WDEN``) clear on entry to Zephyr; the
+  driver does not take over a watchdog already enabled by the bootloader. (:github:`125079`)
+
 Wi-Fi
 =====
 
