@@ -44,6 +44,27 @@ which includes some Kconfig extensions:
           default y
       endif # BAR
 
+  ``configdefault`` requires the symbol to be defined, with a type, by a
+  ``config`` or ``menuconfig`` statement elsewhere in the Kconfig tree.
+  Otherwise the symbol is reported as defined without a type, which fails the
+  build. Surrounding ``if`` statements do not change this, as they only add
+  dependencies to the default.
+
+  ``oconfigdefault`` works like ``configdefault``, except that it is ignored
+  when the symbol is not defined anywhere else. This lets a single file of
+  defaults be shared across SDK revisions or vendor configurations that do not
+  all provide the same symbols:
+
+  .. code-block:: none
+
+      # Applied when FOO exists, ignored otherwise
+      oconfigdefault FOO
+          default y if BAR
+
+  A typo in the symbol name, or a symbol that is renamed or removed, makes an
+  ``oconfigdefault`` statement silently do nothing. Prefer ``configdefault``
+  for symbols that are always expected to exist.
+
 - Environment variables in ``source`` statements are expanded directly, meaning
   no "bounce" symbols with ``option env="ENV_VAR"`` need to be defined.
 

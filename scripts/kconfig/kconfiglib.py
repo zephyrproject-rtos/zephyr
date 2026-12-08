@@ -1087,6 +1087,8 @@ class Kconfig(object):
         for s in self.syms.values():
             self._finalize_sym(s)
 
+        self._remove_unused_oconfigdefaults()
+
         self.unique_defined_syms = _ordered_unique(self.defined_syms)
         self.unique_choices = _ordered_unique(self.choices)
 
@@ -2902,7 +2904,8 @@ class Kconfig(object):
         while self._next_line():
             t0 = self._tokens[0]
 
-            if t0 in [_T_CONFIG, _T_MENUCONFIG, _T_CONFIGDEFAULT]:
+            if t0 in [_T_CONFIG, _T_MENUCONFIG, _T_CONFIGDEFAULT,
+                      _T_OCONFIGDEFAULT]:
                 # The tokenizer allocates Symbol objects for us
                 sym = self._tokens[1]
 
@@ -2918,7 +2921,9 @@ class Kconfig(object):
                 node.kconfig = self
                 node.item = sym
                 node.is_menuconfig = t0 is _T_MENUCONFIG
-                node.is_configdefault = t0 is _T_CONFIGDEFAULT
+                node.is_configdefault = t0 in (_T_CONFIGDEFAULT,
+                                               _T_OCONFIGDEFAULT)
+                node.is_oconfigdefault = t0 is _T_OCONFIGDEFAULT
                 node.prompt = node.help = node.list = None
                 node.parent = parent
                 node.loc = self.loc
@@ -2934,7 +2939,9 @@ class Kconfig(object):
                             len(node.ranges) > 0 or
                             len(node.selects) > 0 or
                             len(node.implies) > 0):
-                        self._parse_error("configdefault can only contain `default`")
+                        self._parse_error("{} can only contain `default`".format(
+                            "oconfigdefault" if node.is_oconfigdefault
+                            else "configdefault"))
 
                 if node.is_menuconfig and not node.prompt:
                     self._warn("the menuconfig symbol {} has no prompt"
@@ -3593,6 +3600,48 @@ class Kconfig(object):
                 default = (d[0], self._make_and(sym.direct_dep, d[1]), d[2])
                 sym.defaults.insert(inserted + idx, default)
                 inserted += 1
+
+    def _remove_unused_oconfigdefaults(self):
+        # Drops symbols that are only referenced by 'oconfigdefault' nodes,
+        # i.e. symbols with no 'config' or 'menuconfig' definition. Their
+        # nodes are unlinked from the menu tree, leaving the symbols
+        # undefined, as if the 'oconfigdefault' statements were not there.
+        #
+        # Runs after _finalize_node(), which flattens the children of
+        # promptless nodes, so the removed nodes have no children.
+
+        unused = {sym for sym in self.defined_syms
+                  if all(node.is_oconfigdefault for node in sym.nodes)}
+        if not unused:
+            return
+
+        for sym in unused:
+            sym.nodes = []
+            sym.configdefaults = []
+            sym.defaults = []
+            sym.orig_type = UNKNOWN
+
+        self.defined_syms = [sym for sym in self.defined_syms
+                             if sym not in unused]
+
+        # Unlink the nodes, iterating to avoid recursion on deep menus
+        stack = [self.top_node]
+        while stack:
+            parent = stack.pop()
+
+            prev = None
+            node = parent.list
+            while node:
+                if node.item in unused:
+                    if prev:
+                        prev.next = node.next
+                    else:
+                        parent.list = node.next
+                else:
+                    if node.list:
+                        stack.append(node)
+                    prev = node
+                node = node.next
 
     def _finalize_node(self, node, visible_if):
         # Finalizes a menu node and its children:
@@ -5721,6 +5770,7 @@ class MenuNode(object):
         "include_path",
         "is_menuconfig",
         "is_configdefault",
+        "is_oconfigdefault",
         "item",
         "kconfig",
         "list",
@@ -5938,6 +5988,8 @@ class MenuNode(object):
         if sc.__class__ is Symbol:
             if self.is_menuconfig:
                 t = "menuconfig "
+            elif self.is_oconfigdefault:
+                t = "oconfigdefault "
             elif self.is_configdefault:
                 t = "configdefault "
             else:
@@ -6996,6 +7048,7 @@ except AttributeError:
     _T_MENUCONFIG,
     _T_MODULES,
     _T_NOT,
+    _T_OCONFIGDEFAULT,
     _T_ON,
     _T_OPEN_PAREN,
     _T_OPTION,
@@ -7012,7 +7065,7 @@ except AttributeError:
     _T_TRISTATE,
     _T_UNEQUAL,
     _T_VISIBLE,
-) = range(1, 52)
+) = range(1, 53)
 
 # Keyword to token map, with the get() method assigned directly as a small
 # optimization
@@ -7048,6 +7101,7 @@ _get_keyword = {
     "menu":           _T_MENU,
     "menuconfig":     _T_MENUCONFIG,
     "modules":        _T_MODULES,
+    "oconfigdefault": _T_OCONFIGDEFAULT,
     "on":             _T_ON,
     "option":         _T_OPTION,
     "optional":       _T_OPTIONAL,
