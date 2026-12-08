@@ -18,3 +18,4 @@ supported:
   - netif:eth
   - ptp_clock
   - sdhc
+  - watchdog
