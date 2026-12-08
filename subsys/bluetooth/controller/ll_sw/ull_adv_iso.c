@@ -1363,6 +1363,13 @@ static uint32_t adv_iso_time_get(const struct ll_adv_iso_set *adv_iso, bool max)
 						 lll_iso->ptc);
 		}
 
+	} else if (IS_ENABLED(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)) {
+		/* Time reservation for one repetition of each BIS in
+		 * interleaved packing, the remaining repetitions are in the
+		 * jitter window.
+		 */
+		time_us = pdu_spacing * lll_iso->bn * lll_iso->num_bis;
+
 	} else {
 		/* Time reservation omitting PTC subevents in interleaved
 		 * packing.

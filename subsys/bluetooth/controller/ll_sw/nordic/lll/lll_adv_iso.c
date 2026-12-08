@@ -63,7 +63,9 @@ static int prepare_cb_common(struct lll_prepare_param *p);
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
 static int drift_prepare_cb(struct lll_prepare_param *p);
 static int resume_prepare_cb(struct lll_prepare_param *p);
+static uint16_t se_bis_idx_get(const struct lll_adv_iso *lll, uint8_t bis, uint16_t se_bis);
 static uint16_t se_idx_get(const struct lll_adv_iso *lll);
+static bool se_rep_end_get(const struct lll_adv_iso *lll, uint8_t bis, uint16_t *se_rep_end);
 static uint32_t ticks_resume_get(void *next, uint32_t ticks_now);
 static uint16_t se_resume_get(const struct lll_adv_iso *lll, void *next, uint32_t ticks_now);
 static bool is_deadline_reached(const struct lll_adv_iso *lll, void *next, uint32_t ticks_now);
@@ -744,7 +746,7 @@ static int prepare_cb_common(struct lll_prepare_param *p)
 	/* Reset resume subevent flag */
 	lll->is_lll_resume = 0U;
 
-	/* Sequential subevent index of the first subevent */
+	/* Index in the BIG event of the first subevent */
 	lll->se_start = se_idx_get(lll);
 #endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER */
 
@@ -876,19 +878,49 @@ static int resume_prepare_cb(struct lll_prepare_param *p)
 	return err;
 }
 
-/* Sequential packing index of the subevent on air or next to be transmitted */
-static uint16_t se_idx_get(const struct lll_adv_iso *lll)
+/* Index in the BIG event, in the order of transmission of the sequential or interleaved
+ * packing, of the subevent of a BIS (zero based) at a subevent index of the BIS.
+ */
+static uint16_t se_bis_idx_get(const struct lll_adv_iso *lll, uint8_t bis, uint16_t se_bis)
 {
-	uint16_t se_idx;
-
-	se_idx = (lll->bis_curr - 1U) * lll->nse;
-	if (lll->ptc_curr != 0U) {
-		se_idx += (lll->bn * lll->irc) + lll->ptc_curr - 1U;
-	} else {
-		se_idx += ((lll->irc_curr - 1U) * lll->bn) + lll->bn_curr - 1U;
+	if (lll->bis_spacing >= (lll->sub_interval * lll->nse)) {
+		return (bis * lll->nse) + se_bis;
 	}
 
-	return se_idx;
+	return (se_bis * lll->num_bis) + bis;
+}
+
+/* Index in the BIG event of the subevent on air or next to be transmitted */
+static uint16_t se_idx_get(const struct lll_adv_iso *lll)
+{
+	uint16_t se_bis;
+
+	if (lll->ptc_curr != 0U) {
+		se_bis = (lll->bn * lll->irc) + lll->ptc_curr - 1U;
+	} else {
+		se_bis = ((lll->irc_curr - 1U) * lll->bn) + lll->bn_curr - 1U;
+	}
+
+	return se_bis_idx_get(lll, (lll->bis_curr - 1U), se_bis);
+}
+
+/* Index in the BIG event of the last subevent of the first repetition of a BIS transmitted
+ * in the current BIG event, i.e. of the first repetition not skipped. Returns false when all
+ * the repetitions were skipped.
+ */
+static bool se_rep_end_get(const struct lll_adv_iso *lll, uint8_t bis, uint16_t *se_rep_end)
+{
+	uint8_t irc;
+
+	for (irc = 0U; irc < lll->irc; irc++) {
+		if (se_bis_idx_get(lll, bis, (irc * lll->bn)) >= lll->se_start) {
+			*se_rep_end = se_bis_idx_get(lll, bis, ((irc * lll->bn) + lll->bn - 1U));
+
+			return true;
+		}
+	}
+
+	return false;
 }
 
 /* Ticks at expire to date the resume of the current event at, so that it preempts at the end
@@ -935,12 +967,13 @@ static uint32_t ticks_resume_get(void *next, uint32_t ticks_now)
 	return (ticks_start + ull_next->ticks_slot - ticks_preempt_to) & HAL_TICKER_CNTR_MASK;
 }
 
-/* Sequential packing index of the first subevent that the resume of the current event, dated
+/* Index in the BIG event of the first subevent that the resume of the current event, dated
  * at the end of the next event, transmits; calculated as the drift in prepare_cb_common(),
  * with a tick of margin for the remainder.
  */
 static uint16_t se_resume_get(const struct lll_adv_iso *lll, void *next, uint32_t ticks_now)
 {
+	uint32_t se_spacing_us;
 	uint32_t ticks_diff;
 
 	ticks_diff = ticker_ticks_diff_get(ticks_resume_get(next, ticks_now), lll->ticks_anchor);
@@ -948,43 +981,44 @@ static uint16_t se_resume_get(const struct lll_adv_iso *lll, void *next, uint32_
 		return 0U;
 	}
 
-	return DIV_ROUND_UP(HAL_TICKER_TICKS_TO_US(ticks_diff + 1U), lll->sub_interval);
+	if (lll->bis_spacing >= (lll->sub_interval * lll->nse)) {
+		se_spacing_us = lll->sub_interval;
+	} else {
+		se_spacing_us = lll->bis_spacing;
+	}
+
+	return DIV_ROUND_UP(HAL_TICKER_TICKS_TO_US(ticks_diff + 1U), se_spacing_us);
 }
 
-/* Check if the preemptor event and the resume of the current sequential packing BIG event
- * would miss the last repetition of a BIS that has no repetition transmitted yet.
+/* Check if the preemptor event and the resume of the current BIG event would miss the last
+ * repetition of a BIS that has no repetition transmitted yet.
  */
 static bool is_deadline_reached(const struct lll_adv_iso *lll, void *next, uint32_t ticks_now)
 {
 	const struct ull_hdr *ull_next;
 	uint16_t se_curr;
-	uint16_t se_bis;
 	uint8_t bis;
 
 	ull_next = HDR_LLL2ULL(next);
 	se_curr = se_idx_get(lll);
 
-	for (bis = 0U, se_bis = 0U; bis < lll->num_bis; bis++, se_bis += lll->nse) {
+	for (bis = 0U; bis < lll->num_bis; bis++) {
+		uint16_t se_rep_end;
 		uint16_t se_last;
-		uint16_t se_rep;
 
-		/* Start of the last repetition of the BIS */
-		se_last = se_bis + ((lll->irc - 1U) * lll->bn);
-		if (se_last < lll->se_start) {
+		/* Last subevent of the first repetition transmitted in this BIG event */
+		if (!se_rep_end_get(lll, bis, &se_rep_end)) {
 			/* All repetitions were skipped */
 			continue;
 		}
 
-		/* Start of the first repetition transmitted in this BIG event */
-		se_rep = se_bis;
-		if (se_rep < lll->se_start) {
-			se_rep += DIV_ROUND_UP(lll->se_start - se_rep, lll->bn) * lll->bn;
-		}
-
 		/* BIS has at least one repetition transmitted */
-		if ((se_rep + lll->bn) <= se_curr) {
+		if (se_rep_end < se_curr) {
 			continue;
 		}
+
+		/* Start of the last repetition of the BIS */
+		se_last = se_bis_idx_get(lll, bis, ((lll->irc - 1U) * lll->bn));
 
 		/* Last repetition already in progress, or a preemptor without a duration that
 		 * uses the radio for the rest of the event, or the resume skips the last
@@ -1020,36 +1054,29 @@ static bool is_prepare_pending(const struct lll_adv_iso *lll)
 	return false;
 }
 
-/* Check if a BIS of the current sequential packing BIG event has no repetition transmitted
- * yet and its last repetition is still ahead.
+/* Check if a BIS of the current BIG event has no repetition transmitted yet and its last
+ * repetition is still ahead.
  */
 static bool is_payload_pending(const struct lll_adv_iso *lll)
 {
 	uint16_t se_curr;
-	uint16_t se_bis;
 	uint8_t bis;
 
 	se_curr = se_idx_get(lll);
 
-	for (bis = 0U, se_bis = 0U; bis < lll->num_bis; bis++, se_bis += lll->nse) {
+	for (bis = 0U; bis < lll->num_bis; bis++) {
+		uint16_t se_rep_end;
 		uint16_t se_last;
-		uint16_t se_rep;
 
 		/* Start of the last repetition of the BIS */
-		se_last = se_bis + ((lll->irc - 1U) * lll->bn);
+		se_last = se_bis_idx_get(lll, bis, ((lll->irc - 1U) * lll->bn));
 		if (se_last < se_curr) {
 			/* All repetitions were transmitted or skipped */
 			continue;
 		}
 
-		/* Start of the first repetition transmitted in this BIG event */
-		se_rep = se_bis;
-		if (se_rep < lll->se_start) {
-			se_rep += DIV_ROUND_UP(lll->se_start - se_rep, lll->bn) * lll->bn;
-		}
-
 		/* BIS has no repetition transmitted */
-		if ((se_rep + lll->bn) > se_curr) {
+		if (!se_rep_end_get(lll, bis, &se_rep_end) || (se_rep_end >= se_curr)) {
 			return true;
 		}
 	}
@@ -1153,20 +1180,19 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	}
 
 	if (next != curr) {
-		const bool is_sequential = (lll->bis_spacing >= (lll->sub_interval * lll->nse));
 		uint32_t ticks_now;
 
 		ticks_now = ticker_ticks_now_get();
 
 #if defined(CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD)
-		/* In interleaved packing the BIG event is reserved in full, an advertising event
-		 * overlaps it when the yielded repetitions waited for the radio grant, which can
-		 * be for the rest of the event while Wi-Fi uses the radio. Cancel the current
-		 * event, each BIS has transmitted its payloads the yield count of times, otherwise
-		 * the advertising event is skipped in every BIG event.
+		const bool is_sequential = (lll->bis_spacing >= (lll->sub_interval * lll->nse));
+
+		/* Each BIS has transmitted its payloads the yield count of times, the remaining
+		 * repetitions are below the Wi-Fi priorities and the one on air waits in the TX
+		 * ramp-up for the radio grant, which can be for the rest of the BIG event while
+		 * Wi-Fi uses the radio. Cancel the current event, a resume would wait too.
 		 */
-		if (!is_sequential && !is_next_deadline(next) && !is_next_scan(next) &&
-		    is_payload_sent(lll, is_sequential)) {
+		if (is_payload_sent(lll, is_sequential) && !coex_nrf71_is_granted()) {
 			return -ECANCELED;
 		}
 #endif /* CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD */
@@ -1176,15 +1202,15 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		 * continuous scan event is deferred and resumed after the current event, an
 		 * advertising event has no deadline and is skipped.
 		 *
-		 * In sequential packing, the repetitions of a BIS after its reserved repetition
-		 * are in the slot window and are not reserved, slot window advertising events
-		 * are placed in them. Yield to an advertising event, unless a BIS that has no
+		 * The repetitions of a BIS after its reserved repetition, in sequential packing,
+		 * or after the reserved repetition of each BIS, in interleaved packing, are in
+		 * the slot window and are not reserved, slot window advertising events are
+		 * placed in them. Yield to an advertising event, unless a BIS that has no
 		 * repetition transmitted yet would miss its last repetition, otherwise the
 		 * advertising event is skipped in every BIG event it is placed in.
 		 */
 		if (!is_next_deadline(next) &&
-		    (is_next_scan(next) || !is_sequential ||
-		     is_deadline_reached(lll, next, ticks_now))) {
+		    (is_next_scan(next) || is_deadline_reached(lll, next, ticks_now))) {
 			return -EBUSY;
 		}
 
@@ -1194,8 +1220,7 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		 * it is at its deadline, it is a newer event whose deadline is later or equal,
 		 * i.e. earliest deadline then oldest first.
 		 */
-		if (is_sequential && is_deadline_reached(lll, next, ticks_now) &&
-		    !is_next_forced(next)) {
+		if (is_deadline_reached(lll, next, ticks_now) && !is_next_forced(next)) {
 			return -EBUSY;
 		}
 
@@ -1210,7 +1235,7 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		/* Reserved time of the BIS to resume at has already been reached, or a BIS has
 		 * no repetition transmitted yet, resume at the end of the next event.
 		 */
-		if ((lll->is_resume_due != 0U) || (is_sequential && is_payload_pending(lll))) {
+		if ((lll->is_resume_due != 0U) || is_payload_pending(lll)) {
 			resume_deadline_enqueue(lll, next, ticks_now);
 		}
 
