@@ -127,8 +127,10 @@ enum {
 	 * of the RPA timeout.
 	 */
 	BT_ADV_RPA_VALID,
-	/* The private random address of the advertiser is being updated. */
-	BT_ADV_RPA_UPDATE,
+	/* Paused for an RPA update. The RPA rotation enables the advertising set again, unless the
+	 * set is stopped first.
+	 */
+	BT_ADV_PAUSED_FOR_RPA_UPDATE,
 	/* The advertiser set is limited by a timeout, or number of advertising
 	 * events, or both.
 	 */

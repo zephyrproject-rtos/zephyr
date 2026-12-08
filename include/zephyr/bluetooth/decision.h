@@ -99,7 +99,8 @@ struct bt_le_decision_data {
  *
  * If the Resolvable Tag cannot be regenerated when the advertising set gets a new private
  * address, the host leaves the set disabled rather than advertising the new address with the
- * old tag. Use @ref bt_le_ext_adv_get_info to check whether the set is still enabled.
+ * old tag, and tries again at the next RPA rotation. Use @ref bt_le_ext_adv_get_info to check
+ * whether the set is enabled.
  *
  * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING,CONFIG_BT_BROADCASTER}
  *
