@@ -273,6 +273,17 @@ config PM_DEVICE_SYSTEM_MANAGED
 	  the core wakes up from low power mode all suspended devices
 	  are resumed.
 
+config PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	bool
+	depends on PM && PM_DEVICE_SYSTEM_MANAGED && PM_DEVICE_POWER_DOMAIN
+	depends on POWER_DOMAIN_SOC_PM_STATE && !DEVICE_DEPS_DYNAMIC
+	depends on !SMP && !PM_STATE_SET_IRQ_UNLOCKED && !PM_EARLY_SYSTEM_TIMER_RESUME
+	help
+	  Enable checked system entry with context-loss handling for SoC
+	  state-change power domains. The platform must implement
+	  pm_state_set_with_result() and keep interrupt dispatch locked until
+	  the PM core completes device recovery. Device dependencies must be
+	  static. Other platforms continue to use pm_state_set().
 
 endif # PM_DEVICE
 

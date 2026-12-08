@@ -6,6 +6,7 @@
  */
 
 #include <zephyr/device.h>
+#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/timer/system_timer.h>
 #include <zephyr/pm/device.h>
@@ -19,6 +20,99 @@
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(pm, CONFIG_PM_LOG_LEVEL);
+
+#if defined(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS) && defined(CONFIG_MULTITHREADING) && \
+	defined(CONFIG_LOG)
+#define PM_TRANSITION_REPORT_INTERVAL_MS 1000U
+
+static struct pm_entry_failure {
+	enum pm_state state;
+	uint8_t substate_id;
+	int error;
+	unsigned int additional_failures;
+} entry_failure;
+static int64_t next_transition_report_tick;
+
+static void report_transition_work(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	unsigned int key = irq_lock();
+	struct pm_entry_failure report = entry_failure;
+
+	entry_failure = (struct pm_entry_failure){0};
+	next_transition_report_tick = k_uptime_ticks() +
+				      k_ms_to_ticks_ceil32(PM_TRANSITION_REPORT_INTERVAL_MS);
+	irq_unlock(key);
+
+	pm_report_device_transition();
+	if (report.error == -EBUSY) {
+		LOG_DBG("State %u/%u entry busy", report.state, report.substate_id);
+	} else if (report.error != 0) {
+		LOG_ERR("State %u/%u entry failed (%d)", report.state, report.substate_id,
+			report.error);
+	}
+	if (report.additional_failures != 0U) {
+		LOG_ERR("%u additional state entry failures", report.additional_failures);
+	}
+}
+
+static K_WORK_DELAYABLE_DEFINE(transition_report_work, report_transition_work);
+
+#if defined(CONFIG_LOG_MODE_DEFERRED) && !defined(CONFIG_LOG_FRONTEND) && \
+	!defined(CONFIG_LOG_BLOCK_IN_THREAD)
+#define PM_TRANSITION_REPORT_QUEUE (&k_sys_work_q)
+#else
+/* A synchronous backend can wait for completion on the system workqueue. */
+static struct k_work_q transition_report_queue;
+static K_KERNEL_STACK_DEFINE(transition_report_stack, CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE);
+#define PM_TRANSITION_REPORT_QUEUE (&transition_report_queue)
+
+static int transition_report_init(void)
+{
+	const struct k_work_queue_config config = {.name = "pm_report"};
+
+	k_work_queue_start(&transition_report_queue, transition_report_stack,
+			   K_KERNEL_STACK_SIZEOF(transition_report_stack),
+			   K_LOWEST_APPLICATION_THREAD_PRIO, &config);
+	return 0;
+}
+
+SYS_INIT(transition_report_init, POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
+#endif
+#endif
+
+static void queue_transition_report(const struct pm_state_info *state, int entry_error)
+{
+#if defined(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS) && defined(CONFIG_MULTITHREADING) && \
+	defined(CONFIG_LOG)
+	if (entry_error != 0 &&
+	    Z_LOG_CONST_LEVEL_CHECK(entry_error == -EBUSY ? LOG_LEVEL_DBG : LOG_LEVEL_ERR)) {
+		if (entry_failure.error == 0 || entry_failure.error == -EBUSY) {
+			entry_failure = (struct pm_entry_failure){
+				.state = state->state,
+				.substate_id = state->substate_id,
+				.error = entry_error,
+			};
+		} else if (entry_error != -EBUSY) {
+			entry_failure.additional_failures++;
+		}
+	}
+	if (entry_failure.error != 0 || pm_device_transition_report_pending()) {
+		/*
+		 * A timeout wakes the workqueue even if idle falls back to k_cpu_idle().
+		 * Coalesce repeated errors without forcing another idle attempt each tick.
+		 */
+		int64_t delay = MAX(1, next_transition_report_tick - k_uptime_ticks());
+
+		(void)k_work_schedule_for_queue(PM_TRANSITION_REPORT_QUEUE, &transition_report_work,
+						K_TICKS(delay));
+	}
+#else
+	ARG_UNUSED(state);
+	ARG_UNUSED(entry_error);
+#endif
+}
 
 static ATOMIC_DEFINE(z_post_ops_required, CONFIG_MP_MAX_NUM_CPUS);
 static sys_slist_t pm_notifiers = SYS_SLIST_STATIC_INIT(&pm_notifiers);
@@ -127,7 +221,15 @@ static inline int32_t ticks_expiring_sooner(int64_t ticks1, int64_t ticks2)
 	return (int32_t)CLAMP(ticks, -1, (int64_t)SYS_CLOCK_MAX_WAIT);
 }
 
-void pm_system_resume(void)
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED
+static bool system_manages_devices(const struct pm_state_info *info)
+{
+	return IS_ENABLED(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS) ||
+	       (info->state != PM_STATE_RUNTIME_IDLE && !info->pm_device_disabled);
+}
+#endif
+
+static void system_resume(bool state_entered)
 {
 	uint8_t id = CPU_ID;
 
@@ -138,21 +240,22 @@ void pm_system_resume(void)
 	 */
 	if (atomic_test_and_clear_bit(z_post_ops_required, id)) {
 		if (IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME)) {
-			pm_state_exit_post_ops(z_cpus_pm_state[id]->state,
-					       z_cpus_pm_state[id]->substate_id);
+			if (state_entered) {
+				pm_state_exit_post_ops(z_cpus_pm_state[id]->state,
+						       z_cpus_pm_state[id]->substate_id);
+			}
 #ifdef CONFIG_SYS_CLOCK_EXISTS
 			sys_clock_idle_exit();
 #endif /* CONFIG_SYS_CLOCK_EXISTS */
 		}
 #ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED
 		if (atomic_add(&_cpus_active, 1) == 0) {
-			if ((z_cpus_pm_state[id]->state != PM_STATE_RUNTIME_IDLE) &&
-					!z_cpus_pm_state[id]->pm_device_disabled) {
-				pm_resume_devices();
+			if (system_manages_devices(z_cpus_pm_state[id])) {
+				pm_resume_devices(state_entered);
 			}
 		}
 #endif
-		if (!IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME)) {
+		if (state_entered && !IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME)) {
 			pm_state_exit_post_ops(z_cpus_pm_state[id]->state,
 					       z_cpus_pm_state[id]->substate_id);
 		}
@@ -165,6 +268,11 @@ void pm_system_resume(void)
 		z_cpus_pm_state[id] = NULL;
 		_kernel.idle = 0;
 	}
+}
+
+void pm_system_resume(void)
+{
+	system_resume(true);
 }
 
 bool pm_state_force(uint8_t cpu, const struct pm_state_info *info)
@@ -190,10 +298,13 @@ bool pm_state_force(uint8_t cpu, const struct pm_state_info *info)
 bool pm_system_suspend(int32_t kernel_ticks)
 {
 	uint8_t id = CPU_ID;
+	const struct pm_state_info *info;
 	k_spinlock_key_t key;
 	int32_t ticks;
 	int64_t events_ticks;
 	uint32_t exit_latency_ticks;
+	bool state_entered = true;
+	int entry_error = 0;
 
 	SYS_PORT_TRACING_FUNC_ENTER(pm, system_suspend, kernel_ticks);
 
@@ -225,20 +336,24 @@ bool pm_system_suspend(int32_t kernel_ticks)
 	}
 	k_spin_unlock(&pm_forced_state_lock, key);
 
-	if (z_cpus_pm_state[id] == NULL) {
-		LOG_DBG("No PM operations done.");
+	info = z_cpus_pm_state[id];
+	if (info == NULL) {
+		/* A pending report can shorten checked idle while IRQs are locked. */
+		if (!IS_ENABLED(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS)) {
+			LOG_DBG("No PM operations done.");
+		}
 		SYS_PORT_TRACING_FUNC_EXIT(pm, system_suspend, ticks, PM_STATE_ACTIVE);
 		return false;
 	}
 
 #ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED
 	if (atomic_sub(&_cpus_active, 1) == 1) {
-		if ((z_cpus_pm_state[id]->state != PM_STATE_RUNTIME_IDLE) &&
-		    !z_cpus_pm_state[id]->pm_device_disabled) {
-			if (!pm_suspend_devices()) {
-				pm_resume_devices();
+		if (system_manages_devices(info)) {
+			if (!pm_suspend_devices(info)) {
+				pm_resume_devices(false);
 				z_cpus_pm_state[id] = NULL;
 				(void)atomic_add(&_cpus_active, 1);
+				queue_transition_report(info, 0);
 				SYS_PORT_TRACING_FUNC_EXIT(pm, system_suspend, ticks,
 							   PM_STATE_ACTIVE);
 				return false;
@@ -247,7 +362,7 @@ bool pm_system_suspend(int32_t kernel_ticks)
 	}
 #endif
 
-	exit_latency_ticks = EXIT_LATENCY_US_TO_TICKS(z_cpus_pm_state[id]->exit_latency_us);
+	exit_latency_ticks = EXIT_LATENCY_US_TO_TICKS(info->exit_latency_us);
 
 	/*
 	 * Nothing to wake up for is handed over as SYS_CLOCK_IDLE_FOREVER, so a
@@ -285,24 +400,28 @@ bool pm_system_suspend(int32_t kernel_ticks)
 	if (!IS_ENABLED(CONFIG_PM_STATE_SET_IRQ_UNLOCKED)) {
 		_kernel.idle = 0;
 	}
-	/* pm_system_resume() clears z_cpus_pm_state[id] before the exit trace. */
-	enum pm_state state = z_cpus_pm_state[id]->state;
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	/* Entry notifiers can initialize or reactivate affected devices. */
+	entry_error = pm_devices_ready_for_power_loss(info)
+			      ? pm_state_set_with_result(info->state, info->substate_id) : -EBUSY;
+	state_entered = (entry_error == 0);
+#else
+	pm_state_set(info->state, info->substate_id);
+#endif
 
-	pm_state_set(state, z_cpus_pm_state[id]->substate_id);
-
-	/* Wake up sequence starts here */
-
-	if (IS_ENABLED(CONFIG_PM_STATS)) {
+	if (state_entered && IS_ENABLED(CONFIG_PM_STATS)) {
 		pm_stats_stop();
 		pm_stats_update(z_cpus_pm_state[id] ?
 				z_cpus_pm_state[id]->state : PM_STATE_ACTIVE);
 	}
 
-	pm_system_resume();
+	system_resume(state_entered);
+	queue_transition_report(info, entry_error);
 	k_sched_unlock();
-	SYS_PORT_TRACING_FUNC_EXIT(pm, system_suspend, ticks, state);
+	SYS_PORT_TRACING_FUNC_EXIT(pm, system_suspend, ticks,
+				   state_entered ? info->state : PM_STATE_ACTIVE);
 
-	return true;
+	return state_entered;
 }
 
 void pm_notifier_register(struct pm_notifier *notifier)
