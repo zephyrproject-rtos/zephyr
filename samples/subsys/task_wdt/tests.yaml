@@ -18,6 +18,7 @@ common:
   depends_on: watchdog
   platform_exclude:
     - balletto_b1_dk/ab1c1f4m51820ph0
+    - balletto_b1_sk/ab1c1f4m51820ph0
     - ensemble_e1c_dk/ae1c1f4051920ph0/rtss_he
     - ensemble_e1c_sk/ae1c1f4051920ph0/rtss_he
     - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he
