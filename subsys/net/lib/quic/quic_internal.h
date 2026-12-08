@@ -1612,6 +1612,9 @@ size_t quic_take_handshake_ack(struct quic_endpoint *ep, enum quic_secret_level 
 			       uint8_t *buf, size_t size);
 int quic_tls_send_callback(void *user_data, enum quic_secret_level level,
 			   const uint8_t *data, size_t len);
+int tls_check_message_order(const struct quic_tls_context *ctx,
+			    enum quic_secret_level level,
+			    uint8_t msg_type);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,
