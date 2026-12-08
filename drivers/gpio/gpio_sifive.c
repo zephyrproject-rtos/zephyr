@@ -18,7 +18,6 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/irq.h>
 #include <zephyr/irq_multilevel.h>
-#include <zephyr/drivers/interrupt_controller/riscv_plic.h>
 #include <zephyr/drivers/gpio/gpio_utils.h>
 
 typedef void (*sifive_cfg_func_t)(void);
@@ -84,15 +83,22 @@ static inline unsigned int gpio_sifive_pin_irq(unsigned int base_irq, int pin)
 	return pin_irq;
 }
 
+/*
+ * Atomically take the enabled pending conditions of one *_ip register:
+ * amoand.w returns the old value and writes back old & ie, which clears
+ * exactly those bits (write-1-to-clear). Another hart handling a different
+ * line of this controller therefore never takes the same condition.
+ */
+static inline uint32_t gpio_sifive_ip_take(volatile unsigned int *ip, uint32_t ie)
+{
+	return __atomic_fetch_and(ip, ie, __ATOMIC_SEQ_CST) & ie;
+}
+
 static void gpio_sifive_irq_handler(const struct device *dev)
 {
 	struct gpio_sifive_data *data = DEV_GPIO_DATA(dev);
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
-	const struct gpio_sifive_config *cfg = DEV_GPIO_CFG(dev);
-
-	/* Calculate pin and mask from base level 2 line */
-	uint8_t pin = 1 + (riscv_plic_get_irq() -
-			   (uint8_t)(cfg->gpio_irq_base >> CONFIG_1ST_LEVEL_INTERRUPT_BITS));
+	uint32_t pending;
 
 	/* This peripheral tracks each condition separately: a
 	 * transition from low to high will mark the pending bit for
@@ -104,16 +110,20 @@ static void gpio_sifive_irq_handler(const struct device *dev)
 	 * to tell which one occurred first, and no provision to
 	 * indicate which one occurred in the callback.
 	 *
-	 * Clear all the conditions so we only invoke the callback
-	 * once.  Level conditions will remain set after clear.
+	 * Clear all the enabled conditions so we only invoke the
+	 * callback once.  Level conditions will remain set after clear.
+	 *
+	 * The registers are written even when nothing is pending:
+	 * Renode's SiFive_GPIO model drives the interrupt line of a pin
+	 * without enabled conditions with the pin level and only
+	 * recomputes it on such a write.
 	 */
-	gpio->rise_ip = BIT(pin);
-	gpio->fall_ip = BIT(pin);
-	gpio->high_ip = BIT(pin);
-	gpio->low_ip = BIT(pin);
+	pending = gpio_sifive_ip_take(&gpio->rise_ip, gpio->rise_ie) |
+		  gpio_sifive_ip_take(&gpio->fall_ip, gpio->fall_ie) |
+		  gpio_sifive_ip_take(&gpio->high_ip, gpio->high_ie) |
+		  gpio_sifive_ip_take(&gpio->low_ip, gpio->low_ie);
 
-	/* Call the corresponding callback registered for the pin */
-	gpio_fire_callbacks(&data->cb, dev, BIT(pin));
+	gpio_fire_callbacks(&data->cb, dev, pending);
 }
 
 /**
@@ -220,10 +230,11 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
 	const struct gpio_sifive_config *cfg = DEV_GPIO_CFG(dev);
 
-	gpio->rise_ie &= ~BIT(pin);
-	gpio->fall_ie &= ~BIT(pin);
-	gpio->high_ie &= ~BIT(pin);
-	gpio->low_ie  &= ~BIT(pin);
+	/* AMOs, so concurrent updates of other pins on another hart are not lost */
+	(void)__atomic_fetch_and(&gpio->rise_ie, ~BIT(pin), __ATOMIC_SEQ_CST);
+	(void)__atomic_fetch_and(&gpio->fall_ie, ~BIT(pin), __ATOMIC_SEQ_CST);
+	(void)__atomic_fetch_and(&gpio->high_ie, ~BIT(pin), __ATOMIC_SEQ_CST);
+	(void)__atomic_fetch_and(&gpio->low_ie, ~BIT(pin), __ATOMIC_SEQ_CST);
 
 	switch (mode) {
 	case GPIO_INT_MODE_DISABLED:
@@ -233,11 +244,11 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 		/* Board supports both levels, but Zephyr does not. */
 		if (trig == GPIO_INT_TRIG_HIGH) {
 			gpio->high_ip = BIT(pin);
-			gpio->high_ie |= BIT(pin);
+			(void)__atomic_fetch_or(&gpio->high_ie, BIT(pin), __ATOMIC_SEQ_CST);
 		} else {
 			__ASSERT_NO_MSG(trig == GPIO_INT_TRIG_LOW);
 			gpio->low_ip = BIT(pin);
-			gpio->low_ie  |= BIT(pin);
+			(void)__atomic_fetch_or(&gpio->low_ie, BIT(pin), __ATOMIC_SEQ_CST);
 		}
 		irq_enable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
@@ -247,11 +258,11 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 
 		if ((trig & GPIO_INT_HIGH_1) != 0) {
 			gpio->rise_ip = BIT(pin);
-			gpio->rise_ie |= BIT(pin);
+			(void)__atomic_fetch_or(&gpio->rise_ie, BIT(pin), __ATOMIC_SEQ_CST);
 		}
 		if ((trig & GPIO_INT_LOW_0) != 0) {
 			gpio->fall_ip = BIT(pin);
-			gpio->fall_ie |= BIT(pin);
+			(void)__atomic_fetch_or(&gpio->fall_ie, BIT(pin), __ATOMIC_SEQ_CST);
 		}
 		irq_enable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
