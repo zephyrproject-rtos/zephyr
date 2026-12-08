@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Microchip QSPI G1 controller used with the SAMA7G5 QSPI instances.
+
+compatible: "microchip,qspi-g1"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+bus: qspi
+
+properties:
+  mmap-region:
+    type: phandle
+    required: true
+    description: |
+      Phandle to the memory-mapped region used by this QSPI controller.
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  clocks:
+    required: true
+
+  dmas:
+    description: |
+      Optional DMA channel specifier. If DMA should be used, specifier should
+      hold a handle reference to the dma controller and its channel.
+
+  dma-names:
+    description: |
+      Required if the dmas property exists.
+
+  size:
+    type: int
+    default: 0x0
+    description: |
+      Flash Memory size in bits, required if skip-sfdp is enabled.
