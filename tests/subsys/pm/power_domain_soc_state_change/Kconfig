@@ -9,3 +9,9 @@ config TEST_PROVIDE_PM_HOOKS
 	bool "Provide PM hooks for test purposes"
 	default y
 	select HAS_PM
+
+config TEST_POWER_LOSS
+	bool "Test checked system power loss"
+
+configdefault PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	default y if TEST_POWER_LOSS
