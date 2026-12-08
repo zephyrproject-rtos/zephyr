@@ -20,6 +20,9 @@ LOG_MODULE_REGISTER(lr11xx_hal, CONFIG_LORA_LOG_LEVEL);
 #define LR11XX_RESET_PULSE_MS		1
 #define LR11XX_RESET_WAIT_MS		5
 #define LR11XX_BUSY_DEFAULT_TIMEOUT	1000
+/* Most commands release BUSY within a few tens of us */
+#define LR11XX_BUSY_SPIN_US		200
+#define LR11XX_SLEEP_WAIT_US		500
 
 static inline struct lr11xx_hal_data *get_hal_data(const struct device *dev)
 {
@@ -30,6 +33,10 @@ static inline struct lr11xx_hal_data *get_hal_data(const struct device *dev)
 
 int lr11xx_hal_wait_busy(const struct device *dev, uint32_t timeout_ms)
 {
+	if (WAIT_FOR(!lr11xx_hal_is_busy(dev), LR11XX_BUSY_SPIN_US, k_sleep(K_USEC(5)))) {
+		return 0;
+	}
+
 	if (!WAIT_FOR(!lr11xx_hal_is_busy(dev),
 		      timeout_ms * 1000,
 		      k_msleep(1))) {
@@ -300,13 +307,11 @@ int lr11xx_hal_write_cmd(const struct device *dev, uint16_t opcode, const uint8_
 		 * The chip needs time to fully enter sleep mode before the
 		 * next NSS falling edge can wake it up reliably.
 		 */
-		k_busy_wait(500);
+		k_sleep(K_USEC(LR11XX_SLEEP_WAIT_US));
 		return ret;
 	}
 
-	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
-
-	lr11xx_hal_read_status(dev, hdr, NULL);
+	ret = lr11xx_hal_read_status(dev, hdr, NULL);
 
 	if (LR11XX_STAT1_CMD_GET(hdr[0]) != LR11XX_STAT1_CMD_OK
 	    && LR11XX_STAT1_CMD_GET(hdr[0]) != LR11XX_STAT1_CMD_DAT
