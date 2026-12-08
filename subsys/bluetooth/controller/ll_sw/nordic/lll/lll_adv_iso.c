@@ -68,6 +68,7 @@ static uint32_t ticks_resume_get(void *next, uint32_t ticks_now);
 static uint16_t se_resume_get(const struct lll_adv_iso *lll, void *next, uint32_t ticks_now);
 static bool is_deadline_reached(const struct lll_adv_iso *lll, void *next, uint32_t ticks_now);
 static bool is_payload_pending(const struct lll_adv_iso *lll);
+static bool is_prepare_pending(const struct lll_adv_iso *lll);
 static bool is_next_forced(void *next);
 static bool is_next_deadline(void *next);
 static bool is_next_scan(void *next);
@@ -996,6 +997,29 @@ static bool is_deadline_reached(const struct lll_adv_iso *lll, void *next, uint3
 	return false;
 }
 
+/* Check if the prepare of a later event of the BIG is in the pipeline. The pipeline cancels
+ * the prepares of an event that is placed back as resume, the later BIG event would be lost.
+ */
+static bool is_prepare_pending(const struct lll_adv_iso *lll)
+{
+	struct lll_event *e;
+	void *idx;
+
+	idx = NULL;
+	while ((e = ull_prepare_dequeue_iter(&idx)) != NULL) {
+		if ((e->is_aborted == 0U) && (e->is_resume == 0U) &&
+		    (e->prepare_param.param == lll) && (e->prepare_cb != resume_prepare_cb)) {
+			return true;
+		}
+
+		if (idx == NULL) {
+			break;
+		}
+	}
+
+	return false;
+}
+
 /* Check if a BIS of the current sequential packing BIG event has no repetition transmitted
  * yet and its last repetition is still ahead.
  */
@@ -1160,6 +1184,14 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		if (is_sequential && is_deadline_reached(lll, next, ticks_now) &&
 		    !is_next_forced(next)) {
 			return -EBUSY;
+		}
+
+		/* The current event runs into the next BIG event, already prepared, say its
+		 * yielded subevents waited for the radio grant. Cancel the current event instead
+		 * of placing it back as resume, which would cancel the next BIG event.
+		 */
+		if (is_prepare_pending(lll)) {
+			return -ECANCELED;
 		}
 
 		/* Reserved time of the BIS to resume at has already been reached, or a BIS has
