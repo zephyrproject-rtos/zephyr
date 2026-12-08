@@ -21,7 +21,7 @@
 #include "nbr.h"
 #include "route_ipv6.h"
 
-#define VLAN_TAG        100U
+#define VLAN_TEST_TAG        100U
 #define RIO_LIFETIME    1800U
 #define ROUTER_LIFETIME 1800U
 #define MAX_ROUTER      3U
@@ -337,14 +337,14 @@ ZTEST(route_ipv6_rio, test_vlan)
 {
 	struct net_in6_addr prefix = prefix_addr(1U);
 
-	recv_rio(VLAN_TAG, 1U, &prefix, 48U, RIO_LIFETIME);
+	recv_rio(VLAN_TEST_TAG, 1U, &prefix, 48U, RIO_LIFETIME);
 	zexpect_true(has_route(vlan_iface, &prefix, 48U, 1U), "Route not added to the VLAN");
 	zexpect_false(has_route(eth_iface, &prefix, 48U, 1U), "Route added to the main interface");
 
 	recv_rio(0U, 1U, &prefix, 48U, 0U);
 	zexpect_true(has_route(vlan_iface, &prefix, 48U, 1U), "Route of the VLAN removed");
 
-	recv_rio(VLAN_TAG, 1U, &prefix, 48U, 0U);
+	recv_rio(VLAN_TEST_TAG, 1U, &prefix, 48U, 0U);
 	zexpect_false(has_route(vlan_iface, &prefix, 48U, 1U), "Route not removed");
 }
 
@@ -353,8 +353,8 @@ static void *rio_setup(void)
 	eth_iface = net_if_lookup_by_dev(DEVICE_GET(route_rio_eth));
 	zassert_not_null(eth_iface, "No interface");
 
-	zassert_ok(net_eth_vlan_enable(eth_iface, VLAN_TAG), "Cannot enable VLAN");
-	vlan_iface = net_eth_get_vlan_iface(eth_iface, VLAN_TAG);
+	zassert_ok(net_eth_vlan_enable(eth_iface, VLAN_TEST_TAG), "Cannot enable VLAN");
+	vlan_iface = net_eth_get_vlan_iface(eth_iface, VLAN_TEST_TAG);
 	zassert_not_null(vlan_iface, "No VLAN interface");
 	zassert_ok(net_if_up(vlan_iface), "Cannot take the VLAN interface up");
 
