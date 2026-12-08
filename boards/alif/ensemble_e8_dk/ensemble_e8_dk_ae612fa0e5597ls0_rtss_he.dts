@@ -27,3 +27,7 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&wdog0 {
+	status = "okay";
+};
