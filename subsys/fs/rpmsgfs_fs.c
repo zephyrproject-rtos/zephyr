@@ -932,6 +932,12 @@ static int rpmsgfs_callback(struct rpmsg_endpoint *ept, void *data, size_t len, 
 
 	LOG_DBG("%s: command: %u", __func__, header->command);
 
+	/* A server sends INIT when it (re)opens its endpoint, which may have a new address */
+	if (header->command == RPMSGFS_INIT) {
+		ept->dest_addr = src;
+		return RPMSG_SUCCESS;
+	}
+
 	/* Hold the lock so that a request cannot return while its reply is handled */
 	key = k_spin_lock(&cookie_lock);
 	SYS_SLIST_FOR_EACH_CONTAINER(&cookie_list, cookie, node) {
