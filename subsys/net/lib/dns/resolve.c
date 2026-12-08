@@ -1507,6 +1507,25 @@ quit:
 	return ret;
 }
 
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+/* Record types whose answer the resolver can parse */
+static inline bool query_type_is_valid(enum dns_query_type type)
+{
+	switch ((int)type) {
+	case DNS_QUERY_TYPE_A:
+	case DNS_QUERY_TYPE_CNAME:
+	case DNS_QUERY_TYPE_PTR:
+	case DNS_QUERY_TYPE_TXT:
+	case DNS_QUERY_TYPE_AAAA:
+	case DNS_QUERY_TYPE_SRV:
+	case DNS_RR_TYPE_ANY:
+		return true;
+	default:
+		return false;
+	}
+}
+#endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
+
 /* Must be invoked with context lock held */
 static int dns_read(struct dns_resolve_context *ctx,
 		    struct net_buf *dns_data, size_t buf_len,
@@ -1542,6 +1561,18 @@ static int dns_read(struct dns_resolve_context *ctx,
 		/* Make sure that query index is in a valid range */
 		if (query_idx >= 0 && query_idx < CONFIG_DNS_NUM_CONCUR_QUERIES) {
 			ctx->pkt_fw_cb(dns_data, data_len, ctx->queries[query_idx].user_data);
+
+			/* The resolver cannot parse the answer to a type that is
+			 * accepted only for forwarding: the forwarded reply is the
+			 * result.
+			 */
+			if (!query_type_is_valid(ctx->queries[query_idx].query_type)) {
+				ctx->queries[query_idx].cb_called = true;
+				invoke_query_callback(DNS_EAI_ALLDONE, NULL,
+						      &ctx->queries[query_idx]);
+				release_query(&ctx->queries[query_idx]);
+				return 0;
+			}
 		}
 	}
 #endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
