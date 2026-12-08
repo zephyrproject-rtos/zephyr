@@ -984,6 +984,23 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 	return status;
 }
 
+/* A link-local source is scoped to the interface it arrived on */
+static uint8_t sock_get_pkt_src_scope_id(struct net_pkt *pkt, const struct net_in6_addr *src)
+{
+	int ifindex;
+
+	if (!net_ipv6_is_ll_addr(src)) {
+		return 0U;
+	}
+
+	ifindex = net_if_get_by_iface(net_pkt_iface(pkt));
+	if (ifindex <= 0 || ifindex > UINT8_MAX) {
+		return 0U;
+	}
+
+	return (uint8_t)ifindex;
+}
+
 static int sock_get_pkt_src_addr(struct net_context *ctx,
 				 struct net_pkt *pkt,
 				 struct net_sockaddr *addr,
@@ -1051,6 +1068,7 @@ static int sock_get_pkt_src_addr(struct net_context *ctx,
 		}
 
 		net_ipv6_addr_copy_raw((uint8_t *)&addr6->sin6_addr, ipv6_hdr->src);
+		addr6->sin6_scope_id = sock_get_pkt_src_scope_id(pkt, &addr6->sin6_addr);
 		port = &addr6->sin6_port;
 	} else {
 		ret = -ENOTSUP;
@@ -1092,6 +1110,7 @@ static int sock_get_pkt_src_addr(struct net_context *ctx,
 
 		net_ipv6_addr_create_v4_mapped(&net_sin(addr)->sin_addr, &(mapped_addr.sin6_addr));
 		net_ipaddr_copy(&net_sin6(addr)->sin6_addr, &mapped_addr.sin6_addr);
+		net_sin6(addr)->sin6_scope_id = 0U;
 		family = NET_AF_INET6;
 	}
 
