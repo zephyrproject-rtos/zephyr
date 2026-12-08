@@ -325,6 +325,31 @@ Zephyr supports two M7-based i.MX952 boards: ``imx952_evk/mimx9529/m7`` and
 used. ``imx952_evk/mimx9529/m7`` uses TCM (ITCM for code and, generally, read-only
 data and DTCM for R/W data), while ``imx952_evk/mimx9529/m7/ddr`` uses DDR.
 
+The M7 core selects ``CONFIG_SOC_IMX9_MPU`` to use the shared Cortex-M7 table
+in ``soc/nxp/imx/imx9/imx9_cm7_mpu_regions.c``. Application
+code and RAM mappings come from devicetree, so the common table supports both
+TCM and DDR targets without board-specific MPU source files.
+
+The peripheral, system and shared DDR windows come from the ``reg`` properties
+of the ``mpu_peripheral``, ``mpu_ppb`` and ``mpu_ddr`` devicetree nodes. These
+apertures are separate from the application RAM node and do not add memory
+attributes. Other i.MX9 SoCs can provide different windows without changing
+the common C table.
+
+The M7 MPU uses explicit SoC memory mappings instead of the privileged default
+background map. A lowest-priority, strongly-ordered, no-access, Execute-Never
+region covers the entire address space; higher-priority regions allow access
+to the configured memory and peripherals. Unused address ranges therefore do
+not inherit cacheable Normal memory attributes from the default memory map.
+Execute-Never alone is not a substitute for these memory-type and access
+restrictions.
+
+Peripheral and system-control regions are Execute-Never and non-cacheable.
+DDR is non-cacheable and Execute-Never by default, including memory shared with
+other cores. Higher-priority regions provide the normal memory attributes for
+the application code and RAM selected by devicetree, including executable,
+cacheable RAM for the DDR variant. Instruction and data caches remain enabled.
+
 1. Building the :zephyr:code-sample:`hello_world` application for the TCM-based board
 
 .. zephyr-app-commands::
