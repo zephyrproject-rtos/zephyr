@@ -513,6 +513,14 @@ Ethernet
   :c:enum:`ethernet_hw_caps` have been removed. Use :c:func:`net_eth_get_dsa_port_type` to get the
   DSA port type of an interface instead. (:github:`124790`)
 
+* A DSA tag protocol is no longer registered with ``DSA_TAG_REGISTER`` under a number. It is
+  defined with :c:macro:`DSA_TAG_DEFINE`, and the driver of the switch refers to it with
+  :c:macro:`DSA_TAG_GET` in the ``tag`` member of the :c:struct:`dsa_port_config` of its CPU
+  port, which replaces ``tag_proto``. The ``recv``, ``xmit`` and ``connect_tag_protocol``
+  members of :c:struct:`dsa_api` have been removed: a driver that has to prepare something for
+  its tag protocol does so in ``port_init``. The ``dsa-tag-protocol`` devicetree property is
+  unchanged.
+
 * gPTP now drops received event messages (Sync, Pdelay_Req, Pdelay_Resp) for which the driver
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.

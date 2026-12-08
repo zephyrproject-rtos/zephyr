@@ -16,6 +16,7 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/phy.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/dsa_tag.h>
 
 /**
  * @brief Distributed Switch Architecture (DSA)
@@ -89,7 +90,10 @@ struct dsa_switch_context {
 	struct net_if *iface_conduit;
 
 	/** DSA specific API callbacks */
-	struct dsa_api *dapi;
+	const struct dsa_api *dapi;
+
+	/** Tag protocol of the CPU port, NULL without one */
+	const struct dsa_tag_ops *tag;
 
 	/** Instance specific data */
 	void *prv_data;
@@ -109,14 +113,6 @@ struct dsa_switch_context {
  * struct ethernet_driver_api.
  */
 struct dsa_api {
-	/** DSA helper callbacks */
-
-	/** Handle receive packet on conduit port for untagging and redirection */
-	struct net_if *(*recv)(struct net_if *iface, struct net_pkt *pkt);
-
-	/** Transmit packet on the user port with tagging */
-	struct net_pkt *(*xmit)(struct net_if *iface, struct net_pkt *pkt);
-
 	/** Port init */
 	int (*port_init)(const struct device *dev);
 
@@ -133,9 +129,6 @@ struct dsa_api {
 #endif
 	/** Switch setup */
 	int (*switch_setup)(const struct dsa_switch_context *dsa_switch_ctx);
-
-	/** Connect the switch to the tag protocol */
-	int (*connect_tag_protocol)(struct dsa_switch_context *dsa_switch_ctx, int tag_proto);
 
 	/** Get the device capabilities */
 	enum ethernet_hw_caps (*get_capabilities)(const struct device *dev);
@@ -163,8 +156,8 @@ struct dsa_port_config {
 	const struct device *phy_dev;
 	/** PHY mode */
 	const char *phy_mode;
-	/** Tag protocol */
-	const int tag_proto;
+	/** Tag protocol of a CPU port, NULL without one */
+	const struct dsa_tag_ops *tag;
 	/** Ethernet device connected to the port */
 	const struct device *ethernet_connection;
 #if defined(CONFIG_NET_L2_PTP_TIMESTAMPING) || defined(__DOXYGEN__)

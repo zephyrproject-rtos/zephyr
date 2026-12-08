@@ -32,7 +32,6 @@ config DSA_NXP_IMX_NETC_GCL_LEN
 	  The Max of the value can be 64, 128, or 256.
 
 # DSA tag protocol drivers
-#   Tag protocol ID found in <zephyr/dt-bindings/ethernet/dsa_tag_proto.h>
 
 config DSA_TAG_PROTOCOL_NETC
 	bool "Tag protocol - NETC"

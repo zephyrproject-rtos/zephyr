@@ -12,7 +12,7 @@ LOG_MODULE_REGISTER(dsa_tag_netc, CONFIG_ETHERNET_LOG_LEVEL);
 
 #include "dsa_tag_netc.h"
 
-struct net_if *dsa_tag_netc_recv(struct net_if *iface, struct net_pkt *pkt)
+static struct net_if *dsa_tag_netc_recv(struct net_if *iface, struct net_pkt *pkt)
 {
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
 	const struct dsa_switch_context *dsa_switch_ctx = eth_ctx->dsa_switch_ctx;
@@ -119,7 +119,7 @@ struct net_if *dsa_tag_netc_recv(struct net_if *iface, struct net_pkt *pkt)
 	return iface_dst;
 }
 
-struct net_pkt *dsa_tag_netc_xmit(struct net_if *iface, struct net_pkt *pkt)
+static struct net_pkt *dsa_tag_netc_xmit(struct net_if *iface, struct net_pkt *pkt)
 {
 	const struct device *dev = net_if_get_device(iface);
 	struct dsa_port_config *cfg = (struct dsa_port_config *)dev->config;
@@ -182,4 +182,4 @@ struct net_pkt *dsa_tag_netc_xmit(struct net_if *iface, struct net_pkt *pkt)
 	return pkt;
 }
 
-DSA_TAG_REGISTER(DSA_TAG_PROTO_NETC, dsa_tag_netc_recv, dsa_tag_netc_xmit);
+DSA_TAG_DEFINE(netc, dsa_tag_netc_recv, dsa_tag_netc_xmit);
