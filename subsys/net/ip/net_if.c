@@ -3364,7 +3364,22 @@ static void remove_prefix_addresses(struct net_if *iface,
 
 static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 {
+	bool expired;
+
 	net_if_lock(ifprefix->iface);
+
+	/* The prefix can be removed, replaced or refreshed after its timer
+	 * expired. All of them clear lifetime_expired, so only a prefix that
+	 * still waits for its expiry is handled.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+	expired = ifprefix->lifetime_expired;
+	ifprefix->lifetime_expired = false;
+	k_mutex_unlock(&global_lock);
+
+	if (!expired) {
+		goto out;
+	}
 
 	NET_DBG("Prefix %s/%d expired",
 		net_sprint_ipv6_addr(&ifprefix->prefix),
@@ -3390,6 +3405,7 @@ static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 		net_mgmt_event_notify(NET_EVENT_IPV6_PREFIX_DEL, ifprefix->iface);
 	}
 
+out:
 	net_if_unlock(ifprefix->iface);
 }
 
@@ -3405,6 +3421,7 @@ static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
 				  &ifprefix->lifetime.node);
 
 	net_timeout_set(&ifprefix->lifetime, 0, 0);
+	ifprefix->lifetime_expired = false;
 
 	k_mutex_unlock(&global_lock);
 }
@@ -3422,6 +3439,12 @@ void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr 
 	ifprefix = net_if_ipv6_prefix_lookup(iface, prefix, len);
 	if (ifprefix != NULL) {
 		prefix_timer_remove(ifprefix);
+
+		/* The prefix times out now, not when its timer would fire */
+		k_mutex_lock(&global_lock, K_FOREVER);
+		ifprefix->lifetime_expired = true;
+		k_mutex_unlock(&global_lock);
+
 		prefix_lifetime_expired(ifprefix);
 	}
 
@@ -3430,50 +3453,57 @@ void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr 
 
 static void prefix_lifetime_timeout(struct k_work *work)
 {
-	uint32_t next_update = UINT32_MAX;
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_ipv6_prefix *current, *next;
-	sys_slist_t expired_list;
+	struct net_if_ipv6_prefix *current, *next, *expired;
+	uint32_t next_update;
 
 	ARG_UNUSED(work);
 
-	sys_slist_init(&expired_list);
+	/* Handle one prefix at a time, with the lock released. A prefix that
+	 * waits on a private list would cut the list short when its timer is
+	 * refreshed, as that changes the link to the next entry.
+	 */
+	do {
+		uint32_t current_time = k_uptime_get_32();
 
-	k_mutex_lock(&global_lock, K_FOREVER);
+		expired = NULL;
+		next_update = UINT32_MAX;
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_prefix_lifetime_timers,
-					  current, next, lifetime.node) {
-		struct net_timeout *timeout = &current->lifetime;
-		uint32_t this_update = net_timeout_evaluate(timeout,
-							    current_time);
+		k_mutex_lock(&global_lock, K_FOREVER);
 
-		if (this_update == 0U) {
-			sys_slist_find_and_remove(
-				&active_prefix_lifetime_timers,
-				&current->lifetime.node);
-			sys_slist_append(&expired_list,
-					 &current->lifetime.node);
-			continue;
+		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_prefix_lifetime_timers,
+						  current, next, lifetime.node) {
+			struct net_timeout *timeout = &current->lifetime;
+			uint32_t this_update = net_timeout_evaluate(timeout,
+								    current_time);
+
+			if (this_update == 0U) {
+				sys_slist_find_and_remove(
+					&active_prefix_lifetime_timers,
+					&current->lifetime.node);
+				current->lifetime_expired = true;
+				expired = current;
+				break;
+			}
+
+			if (this_update < next_update) {
+				next_update = this_update;
+			}
+
+			if (current == next) {
+				break;
+			}
 		}
 
-		if (this_update < next_update) {
-			next_update = this_update;
+		if (expired == NULL && next_update != UINT32_MAX) {
+			net_work_reschedule(&prefix_lifetime_timer, K_MSEC(next_update));
 		}
 
-		if (current == next) {
-			break;
+		k_mutex_unlock(&global_lock);
+
+		if (expired != NULL) {
+			prefix_lifetime_expired(expired);
 		}
-	}
-
-	if (next_update != UINT32_MAX) {
-		net_work_reschedule(&prefix_lifetime_timer, K_MSEC(next_update));
-	}
-
-	k_mutex_unlock(&global_lock);
-
-	SYS_SLIST_FOR_EACH_CONTAINER(&expired_list, current, lifetime.node) {
-		prefix_lifetime_expired(current);
-	}
+	} while (expired != NULL);
 }
 
 static void prefix_start_timer(struct net_if_ipv6_prefix *ifprefix,
@@ -3487,6 +3517,7 @@ static void prefix_start_timer(struct net_if_ipv6_prefix *ifprefix,
 			 &ifprefix->lifetime.node);
 
 	net_timeout_set(&ifprefix->lifetime, lifetime, k_uptime_get_32());
+	ifprefix->lifetime_expired = false;
 	net_work_reschedule(&prefix_lifetime_timer, K_NO_WAIT);
 
 	k_mutex_unlock(&global_lock);
@@ -3551,6 +3582,13 @@ static void net_if_ipv6_prefix_init(struct net_if *iface,
 	ifprefix->len = len;
 	ifprefix->iface = iface;
 	net_ipaddr_copy(&ifprefix->prefix, addr);
+
+	/* The expiry of the prefix that used the slot before does not apply to
+	 * the new one, which has no timer yet.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+	ifprefix->lifetime_expired = false;
+	k_mutex_unlock(&global_lock);
 
 	if (lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
 		ifprefix->is_infinite = true;

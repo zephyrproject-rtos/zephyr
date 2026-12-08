@@ -270,6 +270,9 @@ struct net_if_ipv6_prefix {
 	uint8_t is_advertised : 1;
 
 	uint8_t _unused : 5;
+
+	/** The lifetime ran out and the expiry is not handled yet */
+	bool lifetime_expired;
 };
 
 /**
