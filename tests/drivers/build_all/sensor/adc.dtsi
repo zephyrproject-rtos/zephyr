@@ -160,3 +160,20 @@ test_nordic_nrf_vbat: test_nordic_nrf_vbat {
 	invert-voltage;
 	status = "okay";
 };
+
+test_adc_temperature_sense_rtd: temperature-sense-rtd {
+	compatible = "temperature-sense-rtd";
+	io-channels = <&test_adc 0>;
+	r-naught-ohms = <100>;
+	alpha-ppm-per-celsius = <3850>;
+	excitation-current-microamp = <1000>;
+};
+
+test_adc_temperature_sense_rtd_cvd: temperature-sense-rtd-cvd {
+	compatible = "temperature-sense-rtd";
+	io-channels = <&test_adc 1>;
+	r-naught-ohms = <1000>;
+	alpha-ppm-per-celsius = <3850>;
+	reference-resistor-ohms = <4020>;
+	zephyr,conversion = "callendar-van-dusen";
+};
