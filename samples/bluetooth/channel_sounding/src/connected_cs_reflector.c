@@ -10,6 +10,9 @@
 #include <zephyr/bluetooth/cs.h>
 #include <zephyr/bluetooth/att.h>
 #include <zephyr/bluetooth/gatt.h>
+#if defined(CONFIG_BT_RAS_RRSP)
+#include <zephyr/bluetooth/services/ras.h>
+#endif
 #include "common.h"
 
 #define CS_CONFIG_ID     0
@@ -20,28 +23,45 @@ static K_SEM_DEFINE(sem_config_created, 0, 1);
 static K_SEM_DEFINE(sem_cs_security_enabled, 0, 1);
 static K_SEM_DEFINE(sem_procedure_done, 0, 1);
 static K_SEM_DEFINE(sem_connected, 0, 1);
+#if defined(CONFIG_BT_RAS_RRSP)
+static K_SEM_DEFINE(sem_disconnected, 0, 1);
+#else
 static K_SEM_DEFINE(sem_discovered, 0, 1);
 static K_SEM_DEFINE(sem_written, 0, 1);
 
 static uint16_t step_data_attr_handle;
+#endif
 static struct bt_conn *connection;
 static uint16_t latest_procedure_counter = UINT16_MAX;
+#if !defined(CONFIG_BT_RAS_RRSP)
 static uint8_t latest_local_steps[STEP_DATA_BUF_LEN];
+#endif
 
+#if defined(CONFIG_BT_RAS_RRSP)
+static const char sample_str[] = "CS Sample RAS";
+static const struct bt_data ad[] = {
+	BT_DATA(BT_DATA_NAME_COMPLETE, "CS Sample RAS", sizeof(sample_str) - 1),
+	BT_DATA_BYTES(BT_DATA_UUID16_ALL, BT_UUID_16_ENCODE(BT_UUID_RAS_VAL)),
+};
+#else
 static const char sample_str[] = "CS Sample";
 static const struct bt_data ad[] = {
 	BT_DATA(BT_DATA_NAME_COMPLETE, "CS Sample", sizeof(sample_str) - 1),
 };
+#endif
 
 static void subevent_result_cb(struct bt_conn *conn, struct bt_conn_le_cs_subevent_result *result)
 {
 	if (result->header.procedure_counter == latest_procedure_counter) {
 		printk("The sample does not handle CS procedures with multiple CS subevents.\n");
-		latest_procedure_counter = result->header.procedure_counter;
+#if !defined(CONFIG_BT_RAS_RRSP)
 		return;
+#endif
 	}
 	latest_procedure_counter = result->header.procedure_counter;
 
+	/* With RAS, the RAS server takes the step data from the Host itself */
+#if !defined(CONFIG_BT_RAS_RRSP)
 	if (result->step_data_buf) {
 		if (result->step_data_buf->len <= STEP_DATA_BUF_LEN) {
 			memcpy(latest_local_steps, result->step_data_buf->data,
@@ -51,6 +71,7 @@ static void subevent_result_cb(struct bt_conn *conn, struct bt_conn_le_cs_subeve
 			       result->step_data_buf->len, STEP_DATA_BUF_LEN);
 		}
 	}
+#endif
 
 	if (result->header.procedure_done_status == BT_CONN_LE_CS_PROCEDURE_COMPLETE) {
 		k_sem_give(&sem_procedure_done);
@@ -90,7 +111,22 @@ static void disconnected_cb(struct bt_conn *conn, uint8_t reason)
 	printk("Disconnected (reason 0x%02X)\n", reason);
 
 	bt_conn_drop(&connection);
+#if defined(CONFIG_BT_RAS_RRSP)
+	k_sem_give(&sem_disconnected);
+#endif
 }
+
+#if defined(CONFIG_BT_RAS_RRSP)
+static void security_changed_cb(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
+{
+	/* RAS needs an encrypted link, the initiator starts the encryption */
+	if (err) {
+		printk("Encryption failed. (err %d)\n", err);
+	} else {
+		printk("Security changed to level %d.\n", level);
+	}
+}
+#endif
 
 static void remote_capabilities_cb(struct bt_conn *conn,
 				   uint8_t status,
@@ -143,6 +179,7 @@ static void procedure_enable_cb(struct bt_conn *conn,
 	}
 }
 
+#if !defined(CONFIG_BT_RAS_RRSP)
 static uint8_t discover_func(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 			     struct bt_gatt_discover_params *params)
 {
@@ -181,10 +218,14 @@ static void write_func(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_p
 
 	k_sem_give(&sem_written);
 }
+#endif
 
 BT_CONN_CB_DEFINE(conn_cb) = {
 	.connected = connected_cb,
 	.disconnected = disconnected_cb,
+#if defined(CONFIG_BT_RAS_RRSP)
+	.security_changed = security_changed_cb,
+#endif
 	.le_cs_read_remote_capabilities_complete = remote_capabilities_cb,
 	.le_cs_config_complete = config_create_cb,
 	.le_cs_security_enable_complete = security_enable_cb,
@@ -195,8 +236,10 @@ BT_CONN_CB_DEFINE(conn_cb) = {
 int main(void)
 {
 	int err;
+#if !defined(CONFIG_BT_RAS_RRSP)
 	struct bt_gatt_discover_params discover_params;
 	struct bt_gatt_write_params write_params;
+#endif
 
 	printk("Starting Channel Sounding Demo\n");
 
@@ -229,6 +272,13 @@ int main(void)
 		printk("Failed to configure default CS settings (err %d)\n", err);
 	}
 
+#if defined(CONFIG_BT_RAS_RRSP)
+	/* The RAS server sends Ranging Data Ready, the segments, and handles the ACK */
+	ARG_UNUSED(step_data_char_uuid);
+	ARG_UNUSED(step_data_svc_uuid);
+
+	k_sem_take(&sem_disconnected, K_FOREVER);
+#else
 	discover_params.uuid = &step_data_char_uuid.uuid;
 	discover_params.func = discover_func;
 	discover_params.start_handle = BT_ATT_FIRST_ATTRIBUTE_HANDLE;
@@ -268,6 +318,7 @@ int main(void)
 			return 0;
 		}
 	}
+#endif
 
 	return 0;
 }
