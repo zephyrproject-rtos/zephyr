@@ -52,6 +52,8 @@ enum rk3588_cru_flag {
 	RK3588_CLK_DIV = BIT(1),      /* programmable divider in a CLKSEL_CON register */
 	RK3588_CLK_GATE = BIT(2),     /* gate in a CLKGATE_CON register */
 	RK3588_CLK_CRITICAL = BIT(3), /* shared root clock that must stay enabled */
+	/* propagate set_rate to a divider parent */
+	RK3588_CLK_SET_RATE_PARENT = BIT(4),
 };
 
 #define RK3588_CRU_MAX_PARENTS 5U
@@ -572,6 +574,7 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 				    uint32_t rate)
 {
 	const struct rk3588_cru_node *best_parent = NULL;
+	uint32_t best_parent_div = 0U;
 	uint32_t best_rate = 0U;
 	uint32_t best_sel = 0U;
 	uint32_t best_div = 0U;
@@ -585,6 +588,7 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 
 	for (uint32_t sel = 0U; sel < node->num_parents; sel++) {
 		const struct rk3588_cru_node *parent = rk3588_cru_node_lookup(node->parents[sel]);
+		uint32_t parent_div = 0U;
 		uint32_t parent_rate;
 		uint32_t div_max = 1U;
 		uint64_t divisor;
@@ -593,10 +597,34 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		if (parent == NULL) {
 			continue;
 		}
-		if ((rk3588_cru_node_get_rate(base, parent, &parent_rate) != 0) ||
-		    (parent_rate == 0U)) {
+
+		if (((node->flags & RK3588_CLK_SET_RATE_PARENT) != 0U) &&
+		    (parent->type == RK3588_NODE_CLKSEL) &&
+		    ((parent->flags & RK3588_CLK_DIV) != 0U) &&
+		    ((parent->flags & RK3588_CLK_MUX) == 0U) && (parent->num_parents == 1U)) {
+			const struct rk3588_cru_node *grandparent =
+				rk3588_cru_node_lookup(parent->parents[0]);
+			uint32_t gp_rate;
+			uint64_t p_div;
+
+			if ((grandparent == NULL) ||
+			    (rk3588_cru_node_get_rate(base, grandparent, &gp_rate) != 0) ||
+			    (gp_rate == 0U)) {
+				continue;
+			}
+			p_div = DIV_ROUND_UP((uint64_t)gp_rate, (uint64_t)rate);
+			if (p_div > BIT(parent->div_width)) {
+				continue;
+			}
+			parent_rate = (uint32_t)(gp_rate / p_div);
+			parent_div = (uint32_t)p_div;
+		} else if ((rk3588_cru_node_get_rate(base, parent, &parent_rate) != 0) ||
+			   (parent_rate == 0U)) {
 			continue;
+		} else {
+			/* Use the current parent rate directly. */
 		}
+
 		if ((node->flags & RK3588_CLK_DIV) != 0U) {
 			div_max = BIT(node->div_width);
 		}
@@ -615,10 +643,32 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		best_sel = sel;
 		best_div = (uint32_t)divisor;
 		best_parent = parent;
+		best_parent_div = parent_div;
 	}
 
 	if (best_parent == NULL) {
 		return -EINVAL;
+	}
+
+	if (best_parent_div != 0U) {
+		uint32_t parent_mask = GENMASK(best_parent->div_width - 1U, 0)
+				       << best_parent->div_shift;
+		uint32_t parent_val = (best_parent_div - 1U) << best_parent->div_shift;
+
+		if (rk3588_cru_gate_is_enabled(base, best_parent)) {
+			const struct rk3588_cru_node *grandparent =
+				rk3588_cru_node_lookup(best_parent->parents[0]);
+
+			if (grandparent != NULL) {
+				int ret = rk3588_cru_node_enable(base, grandparent);
+
+				if (ret != 0) {
+					return ret;
+				}
+			}
+		}
+		sys_write32((parent_mask << 16) | parent_val,
+			    base + RK3588_CRU_CLKSEL_CON(best_parent->con));
 	}
 
 	if (rk3588_cru_gate_is_enabled(base, node)) {
@@ -809,7 +859,7 @@ static int clock_control_rk3588_on(const struct device *dev, clock_control_subsy
 		LOG_ERR("unknown clock id %lu", (unsigned long)(uintptr_t)sys);
 		return -EINVAL;
 	}
-	if ((node->flags & RK3588_CLK_GATE) == 0U) {
+	if (node->type != RK3588_NODE_CLKSEL) {
 		return -ENOTSUP;
 	}
 
