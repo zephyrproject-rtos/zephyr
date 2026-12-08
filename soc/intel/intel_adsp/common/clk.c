@@ -29,10 +29,20 @@ static void select_cpu_clock_hw(uint32_t freq_idx)
 #ifdef CONFIG_SOC_SERIES_INTEL_ADSP_ACE
 	uint32_t clk_ctl = ADSP_CLKCTL;
 
+#if ADSP_CLOCK_HAS_WOVCRO
+	if (freq_idx == ADSP_CPU_CLOCK_FREQ_WOVCRO)
+		clk_ctl |= ACE_CLKCTL_WOVCRO;
+#endif
+
 	clk_ctl &= ~ADSP_CLKCTL_OSC_SOURCE_MASK;
 	clk_ctl |= (enc & ADSP_CLKCTL_OSC_SOURCE_MASK);
 
 	ADSP_CLKCTL = clk_ctl;
+
+#if ADSP_CLOCK_HAS_WOVCRO
+	if (freq_idx != ADSP_CPU_CLOCK_FREQ_WOVCRO)
+		ADSP_CLKCTL &= ~ACE_CLKCTL_WOVCRO;
+#endif
 #else
 	uint32_t status_mask = adsp_clock_freq_mask[freq_idx];
 
