@@ -70,7 +70,7 @@ ZTEST(lora_airtime, test_lora_airtime)
 		{1625000, SF_12, CR_4_5, 12, true, true, true, 255, 704},
 		{812500, SF_12, CR_4_5, 12, true, true, true, 100, 626},
 		/* The longest preamble, beyond what 32 bits hold in microseconds */
-		{7810, SF_12, CR_4_8, 65535, true, true, true, 255, 34590615},
+		{7812, SF_12, CR_4_8, 65535, true, true, true, 255, 34581759},
 		{125000, SF_12, CR_4_8, 65535, true, true, true, 255, 2161222},
 	};
 
