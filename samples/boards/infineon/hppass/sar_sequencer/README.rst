@@ -1,5 +1,5 @@
-.. zephyr:code-sample:: hppass_sar_fifo
-   :name: HPPASS SAR ADC FIFO
+.. zephyr:code-sample:: hppass_sar_sequencer
+   :name: HPPASS SAR ADC sequencer
    :relevant-api: adc_interface infineon_hppass_sar_interface
 
    Read hardware-triggered SAR sequencer groups through the result FIFO.
@@ -29,13 +29,13 @@ Building and Running
 ********************
 
 .. zephyr-app-commands::
-   :zephyr-app: samples/boards/infineon/hppass/sar_fifo
+   :zephyr-app: samples/boards/infineon/hppass/sar_sequencer
    :board: kit_psc3m5_evk/psc3m5fds2afq1
    :goals: build flash
    :compact:
 
 .. zephyr-app-commands::
-   :zephyr-app: samples/boards/infineon/hppass/sar_fifo
+   :zephyr-app: samples/boards/infineon/hppass/sar_sequencer
    :board: kit_psc3m6_eval/psc3m6ges3ahq1
    :goals: build flash
    :compact:
