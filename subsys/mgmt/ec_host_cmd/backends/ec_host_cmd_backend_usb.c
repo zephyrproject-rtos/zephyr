@@ -35,6 +35,12 @@ BUILD_ASSERT(EP_INT_SIZE == sizeof(uint32_t), "Interrupt notification size misma
 #define OUT_TRANSFER_TIMEOUT_MS 100
 /* Timeout for sending response, starting from notifying host that it is ready. */
 #define IN_TRANSFER_TIMEOUT_MS  200
+/*
+ * Minimum delay after suspend detection before requesting remote wakeup.
+ * Suspend is detected after 3 ms of bus idle, so 3 ms more exceeds USB 2.0
+ * TWTRSM (5 ms idle minimum) while avoiding blocking the USB stack thread.
+ */
+#define REMOTE_WAKEUP_DELAY_MS  3
 
 enum ec_host_cmd_usb_irq_type {
 	USB_EC_HOST_CMD_IRQ_TYPE_EVENT = 0,
@@ -109,11 +115,15 @@ struct ec_host_cmd_usb_ctx {
 	enum ec_host_cmd_usb_state state;
 	atomic_t flags;
 	/*
-	 * Protects access to state and synchronizes state and flags transitions
-	 * across USB callbacks, handler, and reset_work.
+	 * Protects access to state and suspend_time/suspend_time_valid, and
+	 * synchronizes state and flags transitions across USB callbacks,
+	 * handler, and reset_work.
 	 */
 	struct k_spinlock state_lock;
+	int64_t suspend_time;
+	bool suspend_time_valid;
 	struct k_work_delayable reset_work;
+	struct k_work_delayable wakeup_work;
 };
 
 static inline enum ec_host_cmd_usb_state get_usb_state(struct ec_host_cmd_usb_ctx *ctx)
@@ -438,6 +448,19 @@ static const void *ec_host_cmd_get_desc(struct usbd_class_data *const c_data,
 	return ctx->fs_desc;
 }
 
+static void ec_host_cmd_abort_to_disabled(struct ec_host_cmd_usb_ctx *ctx)
+{
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&ctx->state_lock);
+	atomic_clear_bit(&ctx->flags, EC_HOST_CMD_CLASS_ENABLED);
+	ctx->suspend_time_valid = false;
+	ctx->state = USB_EC_HOST_CMD_STATE_DISABLED;
+	k_spin_unlock(&ctx->state_lock, key);
+
+	k_work_cancel_delayable(&ctx->wakeup_work);
+}
+
 static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 {
 	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
@@ -470,6 +493,7 @@ static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 	if (defer_rx) {
 		LOG_WRN("Class re-enabled while processing, deferring RX");
 	} else if (arm_rx(c_data) != 0) {
+		ec_host_cmd_abort_to_disabled(ctx);
 		return;
 	}
 
@@ -478,16 +502,89 @@ static void ec_host_cmd_enable(struct usbd_class_data *const c_data)
 	LOG_INF("Configuration enabled");
 }
 
+static bool should_wake_host(const struct usbd_class_data *const c_data)
+{
+	const atomic_val_t event_mask = BIT(EC_HOST_CMD_EVENT_PENDING) |
+					BIT(EC_HOST_CMD_EVENT_ENQUEUED);
+	const struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
+	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
+	atomic_val_t flags = atomic_get(&ctx->flags);
+
+	return ((flags & BIT(EC_HOST_CMD_CLASS_ENABLED)) != 0) &&
+	       ((flags & event_mask) != 0) &&
+	       usbd_is_suspended(uds_ctx) &&
+	       uds_ctx->status.rwup;
+}
+
+static void ec_host_cmd_request_wakeup(struct usbd_class_data *const c_data)
+{
+	int ret;
+
+	if (!should_wake_host(c_data)) {
+		return;
+	}
+
+	ret = usbd_wakeup_request(usbd_class_get_ctx(c_data));
+	/* -EACCES indicates the bus resumed or rwup was cleared concurrently. */
+	if ((ret != 0) && (ret != -EACCES)) {
+		LOG_ERR("Failed to wake-up host: %d", ret);
+	}
+}
+
+static uint32_t ec_host_cmd_wakeup_delay_ms(struct ec_host_cmd_usb_ctx *ctx)
+{
+	int64_t elapsed;
+	bool valid;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&ctx->state_lock);
+	valid = ctx->suspend_time_valid;
+	elapsed = k_uptime_get() - ctx->suspend_time;
+	k_spin_unlock(&ctx->state_lock, key);
+
+	if (!valid || (elapsed < 0)) {
+		return REMOTE_WAKEUP_DELAY_MS;
+	}
+
+	if (elapsed < REMOTE_WAKEUP_DELAY_MS) {
+		return (uint32_t)(REMOTE_WAKEUP_DELAY_MS - elapsed);
+	}
+
+	return 0U;
+}
+
 static void ec_host_cmd_resumed(struct usbd_class_data *const c_data)
 {
+	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
+	k_spinlock_key_t key;
+
 	LOG_DBG("Configuration resumed");
+
+	key = k_spin_lock(&ctx->state_lock);
+	ctx->suspend_time_valid = false;
+	k_spin_unlock(&ctx->state_lock, key);
+
+	k_work_cancel_delayable(&ctx->wakeup_work);
 
 	ec_host_cmd_signal_event(c_data);
 }
 
 static void ec_host_cmd_suspended(struct usbd_class_data *const c_data)
 {
+	struct ec_host_cmd_usb_ctx *ctx = usbd_class_get_private(c_data);
+	k_spinlock_key_t key;
+
 	LOG_DBG("Configuration suspended");
+
+	key = k_spin_lock(&ctx->state_lock);
+	ctx->suspend_time = k_uptime_get();
+	ctx->suspend_time_valid = true;
+	k_spin_unlock(&ctx->state_lock, key);
+
+	if (should_wake_host(c_data)) {
+		LOG_DBG("Event pending on suspend, scheduling remote wakeup");
+		k_work_schedule(&ctx->wakeup_work, K_MSEC(REMOTE_WAKEUP_DELAY_MS));
+	}
 }
 
 static void ec_host_cmd_disable(struct usbd_class_data *const c_data)
@@ -500,6 +597,7 @@ static void ec_host_cmd_disable(struct usbd_class_data *const c_data)
 
 	key = k_spin_lock(&ctx->state_lock);
 	atomic_clear_bit(&ctx->flags, EC_HOST_CMD_CLASS_ENABLED);
+	ctx->suspend_time_valid = false;
 	prev_state = ctx->state;
 	if (ctx->state == USB_EC_HOST_CMD_STATE_PROCESSING) {
 		atomic_set_bit(&ctx->flags, EC_HOST_CMD_REENABLED_IN_PROCESSING);
@@ -507,6 +605,8 @@ static void ec_host_cmd_disable(struct usbd_class_data *const c_data)
 		ctx->state = USB_EC_HOST_CMD_STATE_DISABLED;
 	}
 	k_spin_unlock(&ctx->state_lock, key);
+
+	k_work_cancel_delayable(&ctx->wakeup_work);
 
 	if (prev_state != USB_EC_HOST_CMD_STATE_READY_TO_RX) {
 		LOG_WRN("Disabled usb in state %s", state_name[prev_state]);
@@ -546,13 +646,23 @@ static void ec_host_cmd_reset(struct k_work *work)
 
 	ARRAY_FOR_EACH(eps, i) {
 		ret = usbd_ep_dequeue(uds_ctx, eps[i]);
-		if (ret) {
+		if (ret != 0) {
 			LOG_ERR("Failed to dequeue EP 0x%02x: %d", eps[i], ret);
+			ec_host_cmd_abort_to_disabled(ctx);
 			return;
 		}
 	}
 
 	ec_host_cmd_enable(ctx->c_data);
+}
+
+static void ec_host_cmd_wakeup(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct ec_host_cmd_usb_ctx *ctx =
+		CONTAINER_OF(dwork, struct ec_host_cmd_usb_ctx, wakeup_work);
+
+	ec_host_cmd_request_wakeup(ctx->c_data);
 }
 
 __maybe_unused static const struct usbd_class_api ec_host_cmd_api = {
@@ -578,8 +688,10 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 
 	atomic_clear_bit(&ctx->flags, EC_HOST_CMD_REENABLED_IN_PROCESSING);
 	set_usb_state(ctx, USB_EC_HOST_CMD_STATE_DISABLED);
+	ctx->suspend_time_valid = false;
 
 	k_work_init_delayable(&ctx->reset_work, ec_host_cmd_reset);
+	k_work_init_delayable(&ctx->wakeup_work, ec_host_cmd_wakeup);
 
 	if ((ctx->rx_ctx->buf == NULL) || (ctx->tx_buf->buf == NULL)) {
 		LOG_ERR("Buffers not provided");
@@ -771,17 +883,17 @@ void ec_host_cmd_backend_usb_trigger_event(void)
 	struct usbd_class_data *const c_data = ctx->c_data;
 
 	atomic_set_bit(&ctx->flags, EC_HOST_CMD_EVENT_PENDING);
-	if (ec_host_cmd_signal_event(c_data) != -EPERM) {
-		return;
-	}
+	if (ec_host_cmd_signal_event(c_data) == -EPERM) {
+		uint32_t delay_ms = ec_host_cmd_wakeup_delay_ms(ctx);
 
-	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
-
-	if (usbd_is_suspended(uds_ctx) && uds_ctx->status.rwup) {
-		int ret = usbd_wakeup_request(uds_ctx);
-
-		if (ret) {
-			LOG_ERR("Failed to wake-up host %d", ret);
+		if (delay_ms > 0U) {
+			if (should_wake_host(c_data)) {
+				LOG_DBG("Deferring remote wakeup (%u ms remaining)", delay_ms);
+				k_work_schedule(&ctx->wakeup_work, K_MSEC(delay_ms));
+			}
+		} else {
+			k_work_cancel_delayable(&ctx->wakeup_work);
+			ec_host_cmd_request_wakeup(c_data);
 		}
 	}
 }
