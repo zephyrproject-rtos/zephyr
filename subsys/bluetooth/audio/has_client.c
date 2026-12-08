@@ -100,14 +100,17 @@ static void handle_read_preset_rsp(struct bt_has_client *inst, struct net_buf_si
 	record.properties = pdu->properties;
 	record.name = name;
 
-	name_len = buf->len + 1; /* + 1 byte for NULL terminator */
-	if (name_len > ARRAY_SIZE(name)) {
-		LOG_WRN("name is too long (%zu > %u)", buf->len, BT_HAS_PRESET_NAME_MAX);
+	name_len = buf->len;
+	if (name_len > BT_HAS_PRESET_NAME_MAX) {
+		LOG_WRN("name is too long (%zu > %u) and will be truncated", buf->len,
+			BT_HAS_PRESET_NAME_MAX);
 
-		name_len = ARRAY_SIZE(name);
+		name_len = BT_HAS_PRESET_NAME_MAX;
 	}
 
-	utf8_lcpy(name, (const char *)pdu->name, name_len);
+	(void)memcpy(name, pdu->name, name_len);
+	name[name_len] = '\0';
+	(void)utf8_trunc(name);
 
 	client_cb->preset_read_rsp(&inst->has, 0, &record, !!pdu->is_last);
 }
@@ -131,14 +134,17 @@ static void handle_generic_update(struct bt_has_client *inst, struct net_buf_sim
 	record.properties = pdu->properties;
 	record.name = name;
 
-	name_len = buf->len + 1; /* + 1 byte for NULL terminator */
-	if (name_len > ARRAY_SIZE(name)) {
-		LOG_WRN("name is too long (%zu > %u)", buf->len, BT_HAS_PRESET_NAME_MAX);
+	name_len = buf->len;
+	if (name_len > BT_HAS_PRESET_NAME_MAX) {
+		LOG_WRN("name is too long (%zu > %u) and will be truncated", buf->len,
+			BT_HAS_PRESET_NAME_MAX);
 
-		name_len = ARRAY_SIZE(name);
+		name_len = BT_HAS_PRESET_NAME_MAX;
 	}
 
-	utf8_lcpy(name, (const char *)pdu->name, name_len);
+	(void)memcpy(name, pdu->name, name_len);
+	name[name_len] = '\0';
+	(void)utf8_trunc(name);
 
 	client_cb->preset_update(&inst->has, pdu->prev_index, &record, is_last);
 }
