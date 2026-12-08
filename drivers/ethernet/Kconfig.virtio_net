@@ -30,11 +30,20 @@ config ETH_VIRTIO_NET_USO
 	  device as they are, if the device can split them. If it cannot,
 	  the network stack splits them.
 
-config ETH_VIRTIO_NET_USO_MAX_SIZE
-	int "Largest UDP block handed to the device"
+config ETH_VIRTIO_NET_TSO
+	bool "TCP segmentation offload"
+	default y
+	depends on NET_TCP_GSO
+	help
+	  Hand the blocks of several segments that TCP sends to the device as
+	  they are, if the device can split them. If it cannot, the network
+	  stack splits them.
+
+config ETH_VIRTIO_NET_GSO_MAX_SIZE
+	int "Largest block handed to the device"
 	default 16384
 	range 1500 65535
-	depends on ETH_VIRTIO_NET_USO
+	depends on ETH_VIRTIO_NET_USO || ETH_VIRTIO_NET_TSO
 	help
 	  Size in bytes, counted from the start of the IP header. The network
 	  stack splits larger blocks. The transmit buffer of every device
