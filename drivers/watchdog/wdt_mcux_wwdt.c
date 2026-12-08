@@ -371,48 +371,58 @@ static void mcux_wwdt_isr(const struct device *dev)
 	}
 }
 
-/*
- * Power Management:
- * When the system enters sleep mode, this driver maintains awareness
- * of whether the WWDT was active. After wake up, the WDT counter
- * resets to its reload value.
- */
-static int mcux_wwdt_driver_pm_action(const struct device *dev,
-				      enum pm_device_action action)
+static int mcux_wwdt_turn_on(const struct device *dev)
 {
-	const struct mcux_wwdt_config *config = dev->config;
+	/*
+	 * Power Management:
+	 * When the system enters sleep mode, this driver maintains awareness
+	 * of whether the WWDT was active. After wake up, the WDT counter
+	 * resets to its reload value.
+	 */
 	struct mcux_wwdt_data *data = dev->data;
 	int err = 0;
 
-	switch (action) {
-	case PM_DEVICE_ACTION_RESUME:
-		break;
-	case PM_DEVICE_ACTION_TURN_ON:
-		if (data->active_before_sleep) {
-			err = mcux_wwdt_setup(dev, 0);
-			data->active_before_sleep = false;
-		}
-		break;
-	case PM_DEVICE_ACTION_SUSPEND:
-		break;
-	case PM_DEVICE_ACTION_TURN_OFF:
-		if (data->state == MCUX_WWDT_DISABLED) {
-			data->active_before_sleep = false;
-			break;
-		}
+	if (data->active_before_sleep) {
+		err = mcux_wwdt_setup(dev, 0);
+		data->active_before_sleep = false;
+	}
+	return err;
+}
 
-		if (data->state == MCUX_WWDT_RUNNING) {
-			data->state = MCUX_WWDT_INSTALLED;
-		}
-		if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
-			data->active_before_sleep = true;
-		}
-		break;
-	default:
-		err = -ENOTSUP;
+static int mcux_wwdt_turn_off(const struct device *dev)
+{
+	const struct mcux_wwdt_config *config = dev->config;
+	struct mcux_wwdt_data *data = dev->data;
+
+	if (data->state == MCUX_WWDT_DISABLED) {
+		data->active_before_sleep = false;
+		return 0;
 	}
 
-	return err;
+	if (data->state == MCUX_WWDT_RUNNING) {
+		data->state = MCUX_WWDT_INSTALLED;
+	}
+	if (config->base->MOD & WWDT_MOD_WDEN_MASK) {
+		data->active_before_sleep = true;
+	}
+	return 0;
+}
+
+static int mcux_wwdt_driver_pm_action(const struct device *dev,
+				      enum pm_device_action action)
+{
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+	case PM_DEVICE_ACTION_SUSPEND:
+		break;
+	case PM_DEVICE_ACTION_TURN_ON:
+		return mcux_wwdt_turn_on(dev);
+	case PM_DEVICE_ACTION_TURN_OFF:
+		return mcux_wwdt_turn_off(dev);
+	default:
+		return -ENOTSUP;
+	}
+	return 0;
 }
 
 static int mcux_wwdt_init(const struct device *dev)
