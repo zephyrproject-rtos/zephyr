@@ -614,6 +614,36 @@ S32 Debug Probe OS Upgrade Procedure
 Refer to the “Reprogramming S32 Debug Probe Firmware Images” chapter
 in the `S32 Debug Probe User Guide`_ to upgrade the OS of the S32DebugProbe.
 
+.. _runner_blhost:
+
+NXP blhost Host Tools
+*********************
+
+NXP provides ``blhost`` as part of `SPSDK`_ to communicate with the ROM bootloader of many NXP
+MCUs, such as the Kinetis and MCX C series, over USB or a serial port. It is installed with
+``pip install spsdk``.
+
+For boards configured with the ``blhost`` west runner, Zephyr can be flashed without a debug
+probe once the board runs its ROM bootloader:
+
+.. code-block:: console
+
+   west flash --runner blhost --pid 0x15a2:0x0073
+
+The runner waits up to 30 seconds for the bootloader (``--bootloader-timeout``), erases only the
+flash the image needs, so that data stored behind it is kept, writes the image and resets the board.
+``--erase`` erases all of the flash instead. For a bootloader on a serial port, use ``--port`` and
+``--baud-rate`` instead of ``--pid``. To flash an image other than the build output, such as a
+release image, pass a ``.bin`` file with ``--file``.
+
+With several boards connected, select one with ``--dev-id`` and its device path or name, as listed
+by ``nxpdevscan``. ``--recover`` erases all of the flash and disables flash security first, which
+a board with secured flash needs before it can be flashed again.
+
+Supported west commands:
+
+1. flash
+
 .. _runner_probe_rs:
 
 probe-rs Debug Host Tools
@@ -942,3 +972,6 @@ EWARM 10.10 or newer.
 
 .. _Alif Security Toolkit User Guide:
    https://alifsemi.com/download/AUGD0005
+
+.. _SPSDK:
+   https://pypi.org/project/spsdk
