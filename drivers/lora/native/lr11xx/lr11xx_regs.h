@@ -266,18 +266,22 @@
 #define LR11XX_RX_TIMEOUT_CONTINUOUS		0xffffffU
 /* No time out */
 #define LR11XX_TX_TIMEOUT_NONE			0x000000U
+#define LR11XX_TX_TIMEOUT_MAX			0xfffffeU
 
 /* Convert milliseconds to timeout ticks, the maximum value is 512s (24-bit value)
  * Clamped to 0xfffffe to avoid the possibility of accidentally selecting a special timeout.
  */
 #define LR11XX_MS_TO_TIMEOUT(_ms)	\
-	min(z_tmcvt_32((_ms), Z_HZ_ms, LR11XX_LF_FREQ, true, true, false), 0xfffffe)
+	min(z_tmcvt_32((_ms), Z_HZ_ms, LR11XX_LF_FREQ, true, true, false), LR11XX_TX_TIMEOUT_MAX)
 
 /* Maximum payload size */
 #define LR11XX_MAX_PAYLOAD_LEN			255
 
 /* Buffer size */
 #define LR11XX_BUFFER_SIZE			256
+
+#define LR11XX_RX_MARGIN_MS(_t)			MAX((_t) >> 4U, 50U)
+#define LR11XX_AIRTIME_MARGIN_MS		10000
 
 /* 1 GHz */
 #define LR11XX_SUBGHZ_THRESHOLD			MHZ(1000UL)
