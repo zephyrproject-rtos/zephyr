@@ -3953,6 +3953,81 @@ ZTEST(net_socket_udp, test_v6_address_removal)
 			net_sprint_ipv6_addr(&my_addr1));
 }
 
+static void send_recv_peer_v6(int client_sock, const struct net_sockaddr_in6 *dst, int server_sock,
+			      struct net_sockaddr_in6 *peer)
+{
+	net_socklen_t addrlen = sizeof(*peer);
+	ssize_t ret;
+
+	ret = zsock_sendto(client_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0,
+			   (const struct net_sockaddr *)dst, sizeof(*dst));
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	k_msleep(100);
+
+	/* Poison the result, as stack garbage would be */
+	(void)memset(peer, 0xff, sizeof(*peer));
+	ret = zsock_recvfrom(server_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT,
+			     (struct net_sockaddr *)peer, &addrlen);
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "recvfrom failed (%d)", errno);
+	zassert_equal(addrlen, sizeof(*peer), "unexpected addrlen");
+	zassert_equal(peer->sin6_family, NET_AF_INET6, "unexpected family");
+}
+
+ZTEST(net_socket_udp, test_v6_recvfrom_scope_id)
+{
+	const struct net_in6_addr ll_addr = {
+		{{0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5c}}};
+	const int lo_index = net_if_get_by_iface(lo0);
+	struct net_sockaddr_in6 server_addr = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(SERVER_PORT),
+		.sin6_addr = NET_IN6ADDR_ANY_INIT,
+	};
+	struct net_sockaddr_in6 dst = server_addr;
+	struct net_sockaddr_in6 peer;
+	struct net_if_addr *ifaddr;
+	int client_sock;
+	int server_sock;
+	int ret;
+
+	ifaddr = net_if_ipv6_addr_add(lo0, &ll_addr, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add %s", net_sprint_ipv6_addr(&ll_addr));
+
+	server_sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(server_sock >= 0, "socket open failed");
+	client_sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(client_sock >= 0, "socket open failed");
+
+	ret = zsock_bind(server_sock, (struct net_sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(ret, 0, "bind failed (%d)", errno);
+
+	/* A link-local peer carries the receiving interface as its zone */
+	dst.sin6_addr = ll_addr;
+	dst.sin6_scope_id = (uint8_t)lo_index;
+	send_recv_peer_v6(client_sock, &dst, server_sock, &peer);
+	zassert_true(net_ipv6_addr_cmp(&peer.sin6_addr, &ll_addr), "unexpected peer %s",
+		     net_sprint_ipv6_addr(&peer.sin6_addr));
+	zassert_equal(peer.sin6_scope_id, lo_index,
+		      "link-local peer scope id %" PRIu8 ", expected %d", peer.sin6_scope_id,
+		      lo_index);
+
+	/* Any other peer has no zone */
+	dst.sin6_addr = (struct net_in6_addr)NET_IN6ADDR_LOOPBACK_INIT;
+	dst.sin6_scope_id = 0U;
+	send_recv_peer_v6(client_sock, &dst, server_sock, &peer);
+	zassert_true(net_ipv6_is_addr_loopback(&peer.sin6_addr), "unexpected peer %s",
+		     net_sprint_ipv6_addr(&peer.sin6_addr));
+	zassert_equal(peer.sin6_scope_id, 0U, "loopback peer scope id %" PRIu8 ", expected 0",
+		      peer.sin6_scope_id);
+
+	ret = zsock_close(client_sock);
+	zassert_equal(ret, 0, "close failed");
+	ret = zsock_close(server_sock);
+	zassert_equal(ret, 0, "close failed");
+	zassert_true(net_if_ipv6_addr_rm(lo0, &ll_addr), "Cannot remove address");
+}
+
 static void check_ipv6_address_preferences(struct net_if *iface,
 					   uint16_t preference,
 					   const struct net_in6_addr *addr,
