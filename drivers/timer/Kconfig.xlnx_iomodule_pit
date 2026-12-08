@@ -1,0 +1,27 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config XLNX_IOMODULE_PIT
+	bool "Xilinx IOModule PIT Timer"
+	default y
+	depends on DT_HAS_XLNX_IOMODULE_PIT_ENABLED
+	select MFD
+	help
+	  Enable the Programmable Interval Timer (PIT) within the Xilinx
+	  IOModule. The first xlnx,iomodule-pit node in the devicetree
+	  (instance 0) is used as the system clock in periodic (tick
+	  based) mode and must be enabled. Each PIT is a simple
+	  down-counter with auto-reload capability.
+
+	  CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC must match the clock
+	  frequency of the PIT. Tickless operation is not supported.
+
+	  This is a child driver of the IOModule MFD.
+
+if XLNX_IOMODULE_PIT
+
+module = XLNX_IOMODULE_PIT
+module-str = xlnx-iomodule-pit
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # XLNX_IOMODULE_PIT
