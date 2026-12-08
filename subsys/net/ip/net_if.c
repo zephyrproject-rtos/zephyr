@@ -1723,136 +1723,139 @@ static void dad_queue(struct net_if_addr *ifaddr)
 	}
 }
 
+static void dad_expired(struct net_if_addr *ifaddr)
+{
+	struct net_if *iface;
+
+	/* The address can be removed while this runs without the lock, as
+	 * the entry has already left active_dad_timers, which is where
+	 * net_if_ipv6_addr_rm() looks for it. Leave a freed slot alone
+	 * rather than working on it or putting it back on the timer list.
+	 * It can also be freed after this check, so the places that change
+	 * the address look again.
+	 */
+	if (!ifaddr->is_used) {
+		return;
+	}
+
+	iface = net_if_get_by_index(ifaddr->ifindex);
+
+	if (ifaddr->dad_tx_failures > 0U) {
+		/* Nothing was ever asked, so nothing has answered and
+		 * the address is no more known to be unique than it was
+		 * to start with. Ask again.
+		 */
+		if (iface != NULL &&
+		    net_ipv6_start_dad(iface, ifaddr) == 0) {
+			ifaddr->dad_tx_failures = 0U;
+			dad_queue(ifaddr);
+			return;
+		}
+
+		/* A solicitation that was built but could not be sent
+		 * leaves an entry for our own address in the
+		 * neighbour cache, and nothing reclaims an incomplete
+		 * one: only stale entries are evicted, and the reply
+		 * timer is armed only for a solicitation that has a
+		 * packet pending behind it. A failure would cost a
+		 * cache slot for good, and a cache with no slot left
+		 * is one of the two ways the send fails to begin
+		 * with.
+		 */
+		if (iface != NULL) {
+			net_ipv6_nbr_rm(iface,
+					&ifaddr->address.in6_addr);
+		}
+
+		ifaddr->dad_tx_failures++;
+
+		if (ifaddr->dad_tx_failures < DAD_MAX_TX_FAILURES) {
+			dad_queue(ifaddr);
+			return;
+		}
+
+		NET_ERR("Cannot send DAD query for %s at interface %d, "
+			"leaving it tentative",
+			net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
+			ifaddr->ifindex);
+		return;
+	}
+
+	NET_DBG("DAD succeeded for %s at interface %d",
+		net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
+		ifaddr->ifindex);
+
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_lock(iface);
+
+	if (!ifaddr->is_used) {
+		net_if_unlock(iface);
+		return;
+	}
+
+	ifaddr_set_valid(ifaddr);
+	net_if_unlock(iface);
+
+	net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_SUCCEED,
+					iface,
+					&ifaddr->address.in6_addr,
+					sizeof(struct net_in6_addr));
+
+	/* The address gets added to neighbor cache which is not
+	 * needed in this case as the address is our own one.
+	 */
+	net_ipv6_nbr_rm(iface, &ifaddr->address.in6_addr);
+
+	/* Multicast groups joined so far were reported with the
+	 * unspecified source, RFC 3810 ch 5.2.13.
+	 */
+	if (net_ipv6_is_ll_addr(&ifaddr->address.in6_addr)) {
+		net_ipv6_mld_report_all(iface);
+	}
+}
+
 static void dad_timeout(struct k_work *work)
 {
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_addr *ifaddr, *next;
-	int32_t delay = -1;
-	sys_slist_t expired_list;
+	struct net_if_addr *ifaddr, *expired;
+	int32_t delay;
 
 	ARG_UNUSED(work);
 
-	sys_slist_init(&expired_list);
+	/* Handle one address at a time. An address that waits on a private
+	 * list would cut the list short when its timer is started again, as
+	 * that changes the link to the next entry.
+	 */
+	do {
+		uint32_t current_time = k_uptime_get_32();
 
-	k_mutex_lock(&global_lock, K_FOREVER);
+		expired = NULL;
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_dad_timers,
-					  ifaddr, next, dad_node) {
-		/* DAD entries are ordered by construction.  Stop when
-		 * we find one that hasn't expired.
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		/* DAD entries are ordered by construction.  Only the first one
+		 * can have expired.
 		 */
-		delay = (int32_t)(ifaddr->dad_start +
-				  DAD_TIMEOUT - current_time);
-		if (delay > 0) {
-			break;
-		}
-
-		/* Removing the ifaddr from active_dad_timers list */
-		sys_slist_remove(&active_dad_timers, NULL, &ifaddr->dad_node);
-		sys_slist_append(&expired_list, &ifaddr->dad_node);
-
-		ifaddr = NULL;
-	}
-
-	if ((ifaddr != NULL) && (delay > 0)) {
-		net_work_reschedule(&dad_timer, K_MSEC((uint32_t)delay));
-	}
-
-	k_mutex_unlock(&global_lock);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, ifaddr, next, dad_node) {
-		struct net_if *iface;
-
-		/* The address can be removed while its entry waits here, as
-		 * this runs without the lock and the entry has already left
-		 * active_dad_timers, which is where net_if_ipv6_addr_rm()
-		 * looks for it. Leave a freed slot alone rather than working
-		 * on it or putting it back on the timer list. It can also be
-		 * freed after this check, so the places that change the address
-		 * look again.
-		 */
-		if (!ifaddr->is_used) {
-			continue;
-		}
-
-		iface = net_if_get_by_index(ifaddr->ifindex);
-
-		if (ifaddr->dad_tx_failures > 0U) {
-			/* Nothing was ever asked, so nothing has answered and
-			 * the address is no more known to be unique than it was
-			 * to start with. Ask again.
-			 */
-			if (iface != NULL &&
-			    net_ipv6_start_dad(iface, ifaddr) == 0) {
-				ifaddr->dad_tx_failures = 0U;
-				dad_queue(ifaddr);
-				continue;
+		ifaddr = SYS_SLIST_PEEK_HEAD_CONTAINER(&active_dad_timers, ifaddr, dad_node);
+		if (ifaddr != NULL) {
+			delay = (int32_t)(ifaddr->dad_start + DAD_TIMEOUT - current_time);
+			if (delay > 0) {
+				net_work_reschedule(&dad_timer, K_MSEC((uint32_t)delay));
+			} else {
+				/* Removing the ifaddr from active_dad_timers list */
+				sys_slist_remove(&active_dad_timers, NULL, &ifaddr->dad_node);
+				expired = ifaddr;
 			}
-
-			/* A solicitation that was built but could not be sent
-			 * leaves an entry for our own address in the
-			 * neighbour cache, and nothing reclaims an incomplete
-			 * one: only stale entries are evicted, and the reply
-			 * timer is armed only for a solicitation that has a
-			 * packet pending behind it. A failure would cost a
-			 * cache slot for good, and a cache with no slot left
-			 * is one of the two ways the send fails to begin
-			 * with.
-			 */
-			if (iface != NULL) {
-				net_ipv6_nbr_rm(iface,
-						&ifaddr->address.in6_addr);
-			}
-
-			ifaddr->dad_tx_failures++;
-
-			if (ifaddr->dad_tx_failures < DAD_MAX_TX_FAILURES) {
-				dad_queue(ifaddr);
-				continue;
-			}
-
-			NET_ERR("Cannot send DAD query for %s at interface %d, "
-				"leaving it tentative",
-				net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
-				ifaddr->ifindex);
-			continue;
 		}
 
-		NET_DBG("DAD succeeded for %s at interface %d",
-			net_sprint_ipv6_addr(&ifaddr->address.in6_addr),
-			ifaddr->ifindex);
+		k_mutex_unlock(&global_lock);
 
-		if (iface == NULL) {
-			continue;
+		if (expired != NULL) {
+			dad_expired(expired);
 		}
-
-		net_if_lock(iface);
-
-		if (!ifaddr->is_used) {
-			net_if_unlock(iface);
-			continue;
-		}
-
-		ifaddr_set_valid(ifaddr);
-		net_if_unlock(iface);
-
-		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_SUCCEED,
-						iface,
-						&ifaddr->address.in6_addr,
-						sizeof(struct net_in6_addr));
-
-		/* The address gets added to neighbor cache which is not
-		 * needed in this case as the address is our own one.
-		 */
-		net_ipv6_nbr_rm(iface, &ifaddr->address.in6_addr);
-
-		/* Multicast groups joined so far were reported with the
-		 * unspecified source, RFC 3810 ch 5.2.13.
-		 */
-		if (net_ipv6_is_ll_addr(&ifaddr->address.in6_addr)) {
-			net_ipv6_mld_report_all(iface);
-		}
-	}
+	} while (expired != NULL);
 }
 
 void net_if_ipv6_start_dad(struct net_if *iface,
@@ -2055,67 +2058,83 @@ static void rs_send(struct net_if *iface, struct net_if_ipv6 *ipv6)
 	}
 }
 
-static void rs_timeout(struct k_work *work)
+/* rs_send() puts the node back on active_rs_timers. */
+static void rs_expired(struct net_if_ipv6 *ipv6)
 {
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_ipv6 *ipv6, *next;
-	int32_t delay = -1;
-	sys_slist_t expired_list;
+	struct net_if *iface = NULL;
 
-	ARG_UNUSED(work);
-
-	sys_slist_init(&expired_list);
-
+	/* net_if_stop_rs() can run now, and the config can be released. Count
+	 * only while the solicitations are active.
+	 */
 	k_mutex_lock(&global_lock, K_FOREVER);
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_rs_timers,
-					  ipv6, next, rs_node) {
-		/* RS entries are ordered by construction.  Stop when
-		 * we find one that hasn't expired.
-		 */
-		delay = (int32_t)(ipv6->rs_start + RS_TIMEOUT - current_time);
-		if (delay > 0) {
-			break;
-		}
-
-		/* Removing the ipv6 from active_rs_timers list */
-		sys_slist_remove(&active_rs_timers, NULL, &ipv6->rs_node);
-		sys_slist_append(&expired_list, &ipv6->rs_node);
-
-		ipv6 = NULL;
+	if (!ipv6->rs_active) {
+		k_mutex_unlock(&global_lock);
+		return;
 	}
 
-	if ((ipv6 != NULL) && (delay > 0)) {
-		net_work_reschedule(&rs_timer, K_MSEC(ipv6->rs_start +
-						      RS_TIMEOUT - current_time));
-	}
+	/* Did not receive RA yet. */
+	ipv6->rs_count++;
 
 	k_mutex_unlock(&global_lock);
 
-	/* rs_send() puts the node back on active_rs_timers. */
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, ipv6, next, rs_node) {
-		struct net_if *iface = NULL;
-
-		/* Did not receive RA yet. */
-		ipv6->rs_count++;
-
-		STRUCT_SECTION_FOREACH(net_if, tmp) {
-			if (tmp->config.ip.ipv6 == ipv6) {
-				iface = tmp;
-				break;
-			}
-		}
-
-		if (iface) {
-			NET_DBG("RS no respond iface %d count %d",
-				net_if_get_by_iface(iface), ipv6->rs_count);
-			if (ipv6->rs_count < RS_COUNT) {
-				rs_send(iface, ipv6);
-			}
-		} else {
-			NET_DBG("Interface IPv6 config %p not found", ipv6);
+	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (tmp->config.ip.ipv6 == ipv6) {
+			iface = tmp;
+			break;
 		}
 	}
+
+	if (iface) {
+		NET_DBG("RS no respond iface %d count %d",
+			net_if_get_by_iface(iface), ipv6->rs_count);
+		if (ipv6->rs_count < RS_COUNT) {
+			rs_send(iface, ipv6);
+		}
+	} else {
+		NET_DBG("Interface IPv6 config %p not found", ipv6);
+	}
+}
+
+static void rs_timeout(struct k_work *work)
+{
+	struct net_if_ipv6 *ipv6, *expired;
+	int32_t delay;
+
+	ARG_UNUSED(work);
+
+	/* Handle one entry at a time. An entry that waits on a private list
+	 * would cut the list short when its timer is started again, as that
+	 * changes the link to the next entry.
+	 */
+	do {
+		uint32_t current_time = k_uptime_get_32();
+
+		expired = NULL;
+
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		/* RS entries are ordered by construction.  Only the first one
+		 * can have expired.
+		 */
+		ipv6 = SYS_SLIST_PEEK_HEAD_CONTAINER(&active_rs_timers, ipv6, rs_node);
+		if (ipv6 != NULL) {
+			delay = (int32_t)(ipv6->rs_start + RS_TIMEOUT - current_time);
+			if (delay > 0) {
+				net_work_reschedule(&rs_timer, K_MSEC(delay));
+			} else {
+				/* Removing the ipv6 from active_rs_timers list */
+				sys_slist_remove(&active_rs_timers, NULL, &ipv6->rs_node);
+				expired = ipv6;
+			}
+		}
+
+		k_mutex_unlock(&global_lock);
+
+		if (expired != NULL) {
+			rs_expired(expired);
+		}
+	} while (expired != NULL);
 }
 
 void net_if_start_rs(struct net_if *iface)
