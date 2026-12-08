@@ -372,6 +372,26 @@ ZTEST(disk_driver, test_write)
 	}
 }
 
+/* Test writes from buffers at different offsets within a 4 KiB page */
+ZTEST(disk_driver, test_write_unaligned_buf)
+{
+	static const uint32_t offsets[] = {0, 4, 4092};
+	static const uint32_t sector_counts[] = {9, 16};
+	uint8_t *wbuf = (uint8_t *)ROUND_UP((uintptr_t)scratch_buf[0], 4096);
+	uint8_t *rbuf = (uint8_t *)ROUND_UP((uintptr_t)scratch_buf[1], 4096);
+	int rc;
+
+	ARRAY_FOR_EACH(offsets, i) {
+		ARRAY_FOR_EACH(sector_counts, j) {
+			TC_PRINT("Testing writes of %u sectors at page offset %u\n",
+				 sector_counts[j], offsets[i]);
+			rc = write_sector_checked(wbuf + offsets[i], rbuf + offsets[i], 0,
+						  sector_counts[j]);
+			zassert_equal(rc, 0, "Failed to write to sector zero");
+		}
+	}
+}
+
 /* Test multiple erases in series, and erasing from a variety of blocks */
 ZTEST(disk_driver, test_erase)
 {
