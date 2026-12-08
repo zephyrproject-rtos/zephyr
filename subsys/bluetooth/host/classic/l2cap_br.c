@@ -3093,6 +3093,8 @@ destroy:
 	BR_CHAN(chan)->psm = 0U;
 	if (L2CAP_BR_CID_IS_DYN(BR_CHAN(chan)->rx.cid)) {
 		BR_CHAN(chan)->rx.cid = 0U;
+		/* The peer CID is only valid for this connection of the channel */
+		BR_CHAN(chan)->tx.cid = 0U;
 	}
 #endif
 	if (chan->destroy) {
@@ -5666,6 +5668,17 @@ static void l2cap_br_conn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct n
 
 	switch (result) {
 	case BT_L2CAP_BR_SUCCESS:
+		/* Core v6.3 Vol 3 Part A 4.3: a successful result does not establish
+		 * the channel if the DCID is outside of the dynamically allocated
+		 * range or is already allocated on the peer, so there is no peer
+		 * channel to configure or to disconnect
+		 */
+		if (!L2CAP_BR_CID_IS_DYN(dcid) || (bt_l2cap_br_lookup_tx_cid(conn, dcid) != NULL)) {
+			LOG_WRN("Invalid dcid 0x%04x for chan %p", dcid, chan);
+			l2cap_br_chan_cleanup(chan);
+			break;
+		}
+
 		br_chan->ident = 0U;
 		BR_CHAN(chan)->tx.cid = dcid;
 		bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONFIG);
