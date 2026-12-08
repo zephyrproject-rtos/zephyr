@@ -114,8 +114,8 @@ struct lll_adv_iso {
 #endif /* HAL_RADIO_GPIO_HAVE_PA_PIN */
 
 #if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER)
-	/* Sequential packing index of the first subevent transmitted in the
-	 * current (resumed) BIG event.
+	/* Index, in the order of transmission of the packing, of the first
+	 * subevent transmitted in the current (resumed) BIG event.
 	 */
 	uint16_t se_start;
 
