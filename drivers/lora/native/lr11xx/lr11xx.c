@@ -140,17 +140,17 @@ static int lr11xx_validate_config(const struct device *dev, const struct lora_mo
 
 static int lr11xx_set_standby(const struct device *dev, uint8_t mode)
 {
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_STANDBY, &mode, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_STANDBY, &mode, 1);
 }
 
 static int lr11xx_set_regulator_mode(const struct device *dev, uint8_t mode)
 {
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_REGULATOR_MODE, &mode, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_REGULATOR_MODE, &mode, 1);
 }
 
 static int lr11xx_set_packet_type(const struct device *dev, uint8_t type)
 {
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_PACKET_TYPE, &type, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_PACKET_TYPE, &type, 1);
 }
 
 /* IRQ1: DIO9, IRQ2: DIO11 */
@@ -162,12 +162,12 @@ static int lr11xx_set_dio_irq_params(const struct device *dev,
 	sys_put_be32(irq1_mask, &buf[0]);
 	sys_put_be32(irq2_mask, &buf[LR11XX_IRQ_SIZE]);
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_DIO_IRQ_PARAMS, buf, LR11XX_IRQ_SIZE*2);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_DIO_IRQ_PARAMS, buf, LR11XX_IRQ_SIZE*2);
 }
 
 static int lr11xx_clear_errors(const struct device *dev)
 {
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_CLEAR_ERRORS, NULL, 0);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_CLEAR_ERRORS, NULL, 0);
 }
 
 static int lr11xx_get_errors(const struct device *dev, uint16_t *errors)
@@ -175,7 +175,7 @@ static int lr11xx_get_errors(const struct device *dev, uint16_t *errors)
 	uint8_t buf[2];
 	int ret;
 
-	ret = lr11xx_hal_read_cmd(dev, LR11XX_CMD_GET_ERRORS, buf, 2);
+	ret = lora_lr_read_cmd(dev, LR11XX_CMD_GET_ERRORS, buf, 2);
 	if (ret != 0) {
 		return ret;
 	}
@@ -193,12 +193,12 @@ static int lr11xx_configure_tcxo(const struct device *dev, uint8_t voltage, uint
 	buf[0] = voltage;
 	sys_put_be24(timeout, &buf[1]);
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_TCXO_MODE, buf, 4);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_TCXO_MODE, buf, 4);
 }
 
 static int lr11xx_calibrate(const struct device *dev, uint8_t mask)
 {
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_CALIBRATE, &mask, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_CALIBRATE, &mask, 1);
 }
 
 static int lr11xx_calibrate_image(const struct device *dev, uint32_t freq)
@@ -210,7 +210,7 @@ static int lr11xx_calibrate_image(const struct device *dev, uint32_t freq)
 	buf[0] = (freq_mhz - 10) / 4;
 	buf[1] = DIV_ROUND_UP((freq_mhz + 10), 4);
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_CALIBRATE_IMAGE, buf, 2);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_CALIBRATE_IMAGE, buf, 2);
 }
 
 static int lr11xx_set_rf_frequency(const struct device *dev, uint32_t freq)
@@ -219,7 +219,7 @@ static int lr11xx_set_rf_frequency(const struct device *dev, uint32_t freq)
 
 	sys_put_be32(freq, buf);
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_RF_FREQUENCY, buf, 4);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_RF_FREQUENCY, buf, 4);
 }
 
 static int lr11xx_set_modulation_params(const struct device *dev,
@@ -228,7 +228,7 @@ static int lr11xx_set_modulation_params(const struct device *dev,
 {
 	uint8_t buf[4] = { sf, bw, cr, ldro };
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_MODULATION_PARAMS, buf, 4);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_MODULATION_PARAMS, buf, 4);
 }
 
 static int lr11xx_set_packet_params(const struct device *dev,
@@ -244,7 +244,7 @@ static int lr11xx_set_packet_params(const struct device *dev,
 	buf[4] = crc_mode;
 	buf[5] = invert_iq;
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_PACKET_PARAMS, buf, 6);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_PACKET_PARAMS, buf, 6);
 }
 
 static int lr11xx_set_sync_word(const struct device *dev, const struct lora_modem_config *config)
@@ -258,7 +258,7 @@ static int lr11xx_set_sync_word(const struct device *dev, const struct lora_mode
 						   : LR11XX_LORA_SYNC_WORD_PRIVATE;
 	}
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_LORA_SYNCWORD, &sync_word, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_LORA_SYNCWORD, &sync_word, 1);
 }
 
 static int lr11xx_set_tx(const struct device *dev, uint32_t timeout_ms)
@@ -271,7 +271,7 @@ static int lr11xx_set_tx(const struct device *dev, uint32_t timeout_ms)
 	}
 
 	sys_put_be24(timeout, buf);
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_TX, buf, 3);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_TX, buf, 3);
 }
 
 static int lr11xx_set_rx_duty_cycle(const struct device *dev,
@@ -284,7 +284,7 @@ static int lr11xx_set_rx_duty_cycle(const struct device *dev,
 	/* Mode = RX mode, not CAD mode */
 	buf[6] = 0;
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_RX_DUTY_CYCLE, buf, 7);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_RX_DUTY_CYCLE, buf, 7);
 }
 
 static int lr11xx_set_rx(const struct device *dev, bool continuous)
@@ -293,7 +293,7 @@ static int lr11xx_set_rx(const struct device *dev, bool continuous)
 	uint8_t buf[3];
 
 	sys_put_be24(timeout, buf);
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_RX, buf, 3);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_RX, buf, 3);
 }
 
 static int lr11xx_get_rx_buffer_status(const struct device *dev,
@@ -302,7 +302,7 @@ static int lr11xx_get_rx_buffer_status(const struct device *dev,
 	uint8_t buf[2];
 	int ret;
 
-	ret = lr11xx_hal_read_cmd(dev, LR11XX_CMD_GET_RX_BUFFER_STATUS, buf, 2);
+	ret = lora_lr_read_cmd(dev, LR11XX_CMD_GET_RX_BUFFER_STATUS, buf, 2);
 	if (ret == 0) {
 		*payload_len = buf[0];
 		*offset = buf[1];
@@ -317,7 +317,7 @@ static int lr11xx_get_packet_status(const struct device *dev,
 	uint8_t buf[3];
 	int ret;
 
-	ret = lr11xx_hal_read_cmd(dev, LR11XX_CMD_GET_PACKET_STATUS, buf, 3);
+	ret = lora_lr_read_cmd(dev, LR11XX_CMD_GET_PACKET_STATUS, buf, 3);
 	if (ret == 0) {
 		/* RSSI is -value/2 dBm */
 		*rssi = -((int16_t)buf[0] >> 1);
@@ -332,7 +332,7 @@ static int lr11xx_set_lf_clk(const struct device *dev, enum lr11xx_lf_clock clk)
 {
 	uint8_t buf = clk | (1U << 2);
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_CONFIG_LF_CLOCK, &buf, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_CONFIG_LF_CLOCK, &buf, 1);
 }
 
 static int lr11xx_configure_rf_switches(const struct device *dev)
@@ -346,14 +346,14 @@ static int lr11xx_configure_rf_switches(const struct device *dev)
 		return 0;
 	}
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_DIO_AS_RF_SWITCH, buf, 8);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_DIO_AS_RF_SWITCH, buf, 8);
 }
 
 static int lr11xx_set_rfsw_pulls_sleep(const struct device *dev, bool yes)
 {
 	uint8_t buf = yes ? 0x1 : 0x0;
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_DRIVE_DIO_SLEEP_MODE, &buf, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_DRIVE_DIO_SLEEP_MODE, &buf, 1);
 }
 
 static int lr11xx_chip_init(const struct device *dev)
@@ -364,7 +364,7 @@ static int lr11xx_chip_init(const struct device *dev)
 	int ret;
 
 	/* Hardware reset */
-	ret = lr11xx_hal_reset(dev);
+	ret = lora_lr_reset(dev);
 	if (ret < 0) {
 		LOG_ERR("Reset failed: %d", ret);
 		return ret;
@@ -383,7 +383,7 @@ static int lr11xx_chip_init(const struct device *dev)
 		return ret;
 	}
 
-	ret = lr11xx_hal_read_cmd(dev, LR11XX_CMD_GET_VERSION, version_buf, 4);
+	ret = lora_lr_read_cmd(dev, LR11XX_CMD_GET_VERSION, version_buf, 4);
 	if (ret < 0) {
 		LOG_ERR("Fetch version failed: %d", ret);
 		return ret;
@@ -492,7 +492,7 @@ static int lr11xx_chip_init(const struct device *dev)
 	}
 
 	/* Clear any pending IRQs */
-	ret = lr11xx_hal_status_cmd(dev, LR11XX_CMD_CLEAR_IRQ, LR11XX_IRQ_ALL, NULL, NULL);
+	ret = lora_lr_status_cmd(dev, LR11XX_CMD_CLEAR_IRQ, LR11XX_IRQ_ALL, NULL, NULL);
 	if (ret < 0) {
 		LOG_ERR("Clear IRQ failed: %d", ret);
 		return ret;
@@ -529,7 +529,7 @@ static int lr11xx_set_sleep(const struct device *dev)
 		return 0;
 	}
 
-	lr11xx_hal_set_irq_callback(dev, NULL);
+	lora_lr_set_irq_callback(dev, NULL);
 
 	/* No timeout, 32k is disabled so prevent waiting on XTAL */
 	ret = lr11xx_set_lf_clk(dev, LR11XX_LF_CLOCK_RC);
@@ -538,7 +538,7 @@ static int lr11xx_set_sleep(const struct device *dev)
 		return ret;
 	}
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_SLEEP, cfg, sizeof(cfg));
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_SLEEP, cfg, sizeof(cfg));
 
 }
 
@@ -548,7 +548,7 @@ static int lr11xx_ensure_ready(const struct device *dev)
 	int ret;
 
 	/* Re-enable interrupt */
-	ret = lr11xx_hal_set_irq_callback(dev, lora_radio_irq);
+	ret = lora_lr_set_irq_callback(dev, lora_radio_irq);
 	if (ret < 0) {
 		return ret;
 	}
@@ -557,7 +557,7 @@ static int lr11xx_ensure_ready(const struct device *dev)
 		return 0;
 	}
 
-	ret = lr11xx_hal_wakeup(dev);
+	ret = lora_lr_wakeup(dev);
 	if (ret != 0) {
 		return ret;
 	}
@@ -573,8 +573,8 @@ static int lr11xx_ensure_ready(const struct device *dev)
 
 static int lr11xx_stop(const struct device *dev, enum lora_radio_op op)
 {
-	if (op == LORA_RADIO_OP_RX_DUTY_CYCLE && lr11xx_hal_is_busy(dev)) {
-		(void)lr11xx_hal_wakeup(dev);
+	if (op == LORA_RADIO_OP_RX_DUTY_CYCLE && lora_lr_is_busy(dev)) {
+		(void)lora_lr_wakeup(dev);
 	}
 
 	return lr11xx_set_standby(dev, LR11XX_STANDBY_RC);
@@ -601,7 +601,7 @@ static int lr11xx_read_packet(const struct device *dev, uint32_t irq_status,
 	}
 
 	len = MIN(payload_len, size);
-	ret = lr11xx_hal_read_buffer(dev, offset, buf, len);
+	ret = lora_lr_read_buffer(dev, offset, buf, len);
 	if (ret < 0) {
 		LOG_ERR("Failed to read RX buffer");
 		return ret;
@@ -623,7 +623,7 @@ static int lr11xx_get_and_clear_irq(const struct device *dev, uint32_t *irq)
 	 * while the probability of this in the first place is almost nil
 	 * and a happenstance ultimately consequenceless.
 	 */
-	ret = lr11xx_hal_status_cmd(dev, LR11XX_CMD_CLEAR_IRQ, LR11XX_IRQ_ALL, NULL, irq);
+	ret = lora_lr_status_cmd(dev, LR11XX_CMD_CLEAR_IRQ, LR11XX_IRQ_ALL, NULL, irq);
 	if (ret < 0) {
 		return ret;
 	}
@@ -664,7 +664,7 @@ static int lr11xx_configure_tx_params(const struct device *dev, int8_t power,
 				buf[3] = 0x7;
 			}
 		}
-		ret = lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_PA_CONFIG, buf, 4);
+		ret = lora_lr_write_cmd(dev, LR11XX_CMD_SET_PA_CONFIG, buf, 4);
 		if (ret < 0) {
 			return ret;
 		}
@@ -675,14 +675,14 @@ static int lr11xx_configure_tx_params(const struct device *dev, int8_t power,
 	buf[0] = (uint8_t)tx_power;
 	buf[1] = ramp_time;
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_TX_PARAMS, buf, 2);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_TX_PARAMS, buf, 2);
 }
 
 static int lr11xx_set_rx_boosted(const struct device *dev, bool boosted)
 {
 	uint8_t val = boosted ? 1U : 0U;
 
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_RX_BOOSTED, &val, 1);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_RX_BOOSTED, &val, 1);
 }
 
 static int lr11xx_apply_lora_config(const struct device *dev, const void *cfg)
@@ -814,7 +814,7 @@ static int lr11xx_send_packet(const struct device *dev, const uint8_t *data_buf,
 	}
 
 	/* Write payload to buffer */
-	ret = lr11xx_hal_write_buffer(dev, data_buf, data_len);
+	ret = lora_lr_write_buffer(dev, data_buf, data_len);
 	if (ret < 0) {
 		return ret;
 	}
@@ -834,7 +834,7 @@ static int lr11xx_rx_prepare(const struct device *dev)
 		data->config.explicit_header_disable ?
 		LR11XX_LORA_HEADER_IMPLICIT : LR11XX_LORA_HEADER_EXPLICIT,
 		data->config.explicit_header_disable ?
-		data->config.implicit_packet_length : LR11XX_MAX_PAYLOAD_LEN,
+		data->config.implicit_packet_length : LORA_LR_MAX_PAYLOAD_LEN,
 		data->config.packet_crc_disable ?
 		LR11XX_LORA_CRC_OFF : LR11XX_LORA_CRC_ON,
 		data->config.iq_inverted ?
@@ -851,7 +851,7 @@ static int lr11xx_get_rssi_inst(const struct device *dev, int16_t *rssi)
 	uint8_t buf[1];
 	int ret;
 
-	ret = lr11xx_hal_read_cmd(dev, LR11XX_CMD_GET_RSSI_INST, buf, 1);
+	ret = lora_lr_read_cmd(dev, LR11XX_CMD_GET_RSSI_INST, buf, 1);
 	if (ret == 0) {
 		/* RSSI is -value/2 dBm */
 		*rssi = -((int16_t)buf[0] >> 1);
@@ -877,7 +877,7 @@ static int lr11xx_start_cw(const struct device *dev, uint32_t frequency, int8_t 
 	}
 
 	/* Start CW transmission */
-	return lr11xx_hal_write_cmd(dev, LR11XX_CMD_SET_TX_CONTINUOUS_WAVE, NULL, 0);
+	return lora_lr_write_cmd(dev, LR11XX_CMD_SET_TX_CONTINUOUS_WAVE, NULL, 0);
 }
 
 
@@ -890,7 +890,7 @@ static const struct lora_radio_ops lr11xx_radio_ops = {
 	.sleep = lr11xx_set_sleep,
 	.stop = lr11xx_stop,
 	.irq_get = lr11xx_get_and_clear_irq,
-	.irq_rearm = lr11xx_hal_irq_enable,
+	.irq_rearm = lora_lr_irq_enable,
 	.tx_check = lr11xx_tx_check,
 	.tx_start = lr11xx_send_packet,
 	.rx_prepare = lr11xx_rx_prepare,
@@ -923,7 +923,7 @@ static int lr11xx_init(const struct device *dev)
 	lora_radio_init(dev);
 
 	/* Initialize HAL */
-	ret = lr11xx_hal_init(dev);
+	ret = lora_lr_init(dev);
 	if (ret < 0) {
 		LOG_ERR("HAL init failed: %d", ret);
 		return ret;
@@ -958,6 +958,7 @@ static int lr11xx_init(const struct device *dev)
 												\
 	static const struct lr11xx_config lr11xx_config_##inst = {				\
 		.common = { .ops = &lr11xx_radio_ops },						\
+		.hal.generation = LORA_GEN_3,							\
 		.hal.spi = SPI_DT_SPEC_INST_GET(inst,						\
 					    SPI_WORD_SET(8) | SPI_TRANSFER_MSB),		\
 		.hal.reset = GPIO_DT_SPEC_INST_GET(inst, reset_gpios),				\
@@ -988,3 +989,9 @@ static int lr11xx_init(const struct device *dev)
 #define DT_DRV_COMPAT semtech_lr1121
 DT_INST_FOREACH_STATUS_OKAY_VARGS(LR11XX_INIT, LR11XX_LR1121)
 #undef DT_DRV_COMPAT
+
+/* Check the struct translation */
+BUILD_ASSERT(offsetof(struct lr11xx_config, hal) ==
+	     offsetof(struct lora_lr_hal_config_parent, hal));
+BUILD_ASSERT(offsetof(struct lr11xx_data, hal) ==
+	     offsetof(struct lora_lr_hal_data_parent, hal));

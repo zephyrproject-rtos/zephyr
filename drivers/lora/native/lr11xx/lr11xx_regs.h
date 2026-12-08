@@ -14,9 +14,6 @@
  * On Lora gen3+, they are dual byte.
  */
 
-/* Produce Opcode sequence for use in SPI array */
-#define LR11XX_OPCODE(_op)			((_op) >> 8), ((_op) & 0xff)
-
 /* Register and Memory Access Commands */
 #define LR11XX_CMD_WRITE_REGMEM			0x0105U
 #define LR11XX_CMD_READ_REGMEM			0x0106U
@@ -274,9 +271,6 @@
 #define LR11XX_MS_TO_TIMEOUT(_ms)	\
 	min(z_tmcvt_32((_ms), Z_HZ_ms, LR11XX_LF_FREQ, true, true, false), LR11XX_TX_TIMEOUT_MAX)
 
-/* Maximum payload size */
-#define LR11XX_MAX_PAYLOAD_LEN			255
-
 /* Buffer size */
 #define LR11XX_BUFFER_SIZE			256
 
@@ -287,7 +281,5 @@
 #define LR11XX_SUBGHZ_THRESHOLD			MHZ(1000UL)
 
 #define LR11XX_IRQ_SIZE				(sizeof(uint32_t))
-
-#define LR11XX_NOT_API_ERR(_err)		(-(int)(0x40000000 | (_err)))
 
 #endif /* ZEPHYR_DRIVERS_LORA_LR11XX_LR11XX_REGS_H_ */

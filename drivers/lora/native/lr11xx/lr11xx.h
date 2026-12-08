@@ -9,8 +9,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/lora.h>
 
-#include "lora_radio.h"
-#include "lr11xx_hal.h"
+#include "lora_lr_hal.h"
 #include "lr11xx_regs.h"
 
 /* Matches GetVersion 'Use Case' */
@@ -57,7 +56,7 @@ struct lr11xx_config {
 	/* Must be first */
 	struct lora_radio_config common;
 	/* Must be second */
-	struct lr11xx_hal_config hal;
+	struct lora_lr_hal_config hal;
 	enum lr11xx_variants variant;
 	enum lr11xx_lf_clock lf_clk;
 	enum lr11xx_tcxo_voltages tcxo_voltage;
@@ -72,7 +71,7 @@ struct lr11xx_data {
 	/* Must be first */
 	struct lora_radio_data common;
 	/* Must be second */
-	struct lr11xx_hal_data hal;
+	struct lora_lr_hal_data hal;
 
 	struct lora_modem_config config;
 };
