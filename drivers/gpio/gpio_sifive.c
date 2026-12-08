@@ -17,7 +17,6 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/irq.h>
-#include <zephyr/irq_multilevel.h>
 #include <zephyr/drivers/gpio/gpio_utils.h>
 
 typedef void (*sifive_cfg_func_t)(void);
@@ -47,8 +46,6 @@ struct gpio_sifive_config {
 	/* gpio_driver_config needs to be first */
 	struct gpio_driver_config common;
 	uintptr_t            gpio_base_addr;
-	/* multi-level encoded interrupt corresponding to pin 0 */
-	uint32_t                gpio_irq_base;
 	sifive_cfg_func_t    gpio_cfg_func;
 };
 
@@ -67,21 +64,6 @@ struct gpio_sifive_data {
 #define DEV_GPIO_DATA(dev)				\
 	((struct gpio_sifive_data *)(dev)->data)
 
-
-/* Given gpio_irq_base and the pin number, return the IRQ number for the pin */
-static inline unsigned int gpio_sifive_pin_irq(unsigned int base_irq, int pin)
-{
-	unsigned int level = irq_get_level(base_irq);
-	unsigned int pin_irq = 0;
-
-	if (level == 1) {
-		pin_irq = base_irq + pin;
-	} else if (level == 2) {
-		pin_irq = base_irq + (pin << CONFIG_1ST_LEVEL_INTERRUPT_BITS);
-	}
-
-	return pin_irq;
-}
 
 static void gpio_sifive_irq_handler(const struct device *dev)
 {
@@ -218,7 +200,6 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 					       enum gpio_int_trig trig)
 {
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
-	const struct gpio_sifive_config *cfg = DEV_GPIO_CFG(dev);
 
 	gpio->rise_ie &= ~BIT(pin);
 	gpio->fall_ie &= ~BIT(pin);
@@ -227,7 +208,6 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 
 	switch (mode) {
 	case GPIO_INT_MODE_DISABLED:
-		irq_disable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
 	case GPIO_INT_MODE_LEVEL:
 		/* Board supports both levels, but Zephyr does not. */
@@ -239,7 +219,6 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 			gpio->low_ip = BIT(pin);
 			gpio->low_ie  |= BIT(pin);
 		}
-		irq_enable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
 	case GPIO_INT_MODE_EDGE:
 		__ASSERT_NO_MSG(GPIO_INT_TRIG_BOTH ==
@@ -253,7 +232,6 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 			gpio->fall_ip = BIT(pin);
 			gpio->fall_ie |= BIT(pin);
 		}
-		irq_enable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
 	default:
 		__ASSERT(false, "Invalid MODE %d passed to driver", mode);
@@ -343,7 +321,6 @@ static void gpio_sifive_cfg_0(void);
 static const struct gpio_sifive_config gpio_sifive_config0 = {
 	.common = GPIO_COMMON_CONFIG_FROM_DT_INST(0),
 	.gpio_base_addr = DT_INST_REG_ADDR(0),
-	.gpio_irq_base  = DT_INST_IRQN(0),
 	.gpio_cfg_func  = gpio_sifive_cfg_0,
 };
 
@@ -361,7 +338,8 @@ IRQ_CONNECT(DT_INST_IRQN_BY_IDX(0, n),				\
 		DT_INST_IRQ_BY_IDX(0, n, priority),		\
 		gpio_sifive_irq_handler,			\
 		DEVICE_DT_INST_GET(0),				\
-		0);
+		0);						\
+irq_enable(DT_INST_IRQN_BY_IDX(0, n));
 
 static void gpio_sifive_cfg_0(void)
 {
