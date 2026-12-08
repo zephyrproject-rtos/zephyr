@@ -33,6 +33,8 @@
 #define PLL3_ID		3
 #define PLL4_ID		4
 
+/* Offset to apply from a bus clock register to reach the related low-power one */
+#define STM32_CLOCK_LP_BUS_OFF	0x40
 
 static uint32_t get_bus_clock(uint32_t clock, uint32_t prescaler)
 {
@@ -224,7 +226,7 @@ static int stm32_clock_control_on(const struct device *dev, clock_control_subsys
 		     pclken->enr);
 
 	/* Set Low Power clock */
-	sys_set_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_LP_BUS_SHIFT,
+	sys_set_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_LP_BUS_OFF,
 		     pclken->enr);
 
 	return 0;
@@ -246,7 +248,7 @@ static int stm32_clock_control_off(const struct device *dev, clock_control_subsy
 		       pclken->enr);
 
 	/* Clear Low Power clock */
-	sys_clear_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_LP_BUS_SHIFT,
+	sys_clear_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_LP_BUS_OFF,
 		       pclken->enr);
 
 	return 0;
