@@ -151,6 +151,8 @@ void z_riscv_log_saved_info(unsigned long cause)
 
 void aplic_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, riscv_aplic);
+
 	const struct aplic_cfg *cfg = dev->config;
 	const struct _isr_table_entry *ite;
 
@@ -211,6 +213,8 @@ void aplic_irq_handler(const struct device *dev)
 
 int aplic_direct_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, riscv_aplic);
+
 	const struct aplic_cfg *cfg = dev->config;
 
 	riscv_aplic_domain_enable(dev, true);
