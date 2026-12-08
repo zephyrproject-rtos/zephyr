@@ -13,7 +13,6 @@
 LOG_MODULE_REGISTER(net_ipv6_pe, CONFIG_NET_IPV6_PE_LOG_LEVEL);
 
 #include <errno.h>
-#include <stdlib.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/random/random.h>
@@ -182,7 +181,7 @@ static bool ipv6_pe_prefix_update_lifetimes(struct net_if_ipv6 *ipv6,
 					    const struct net_in6_addr *prefix,
 					    uint32_t vlifetime)
 {
-	int32_t addr_age, new_age;
+	uint32_t lifetime, age;
 
 	ARRAY_FOR_EACH(ipv6->unicast, i) {
 		if (!(ipv6->unicast[i].is_used &&
@@ -195,17 +194,25 @@ static bool ipv6_pe_prefix_update_lifetimes(struct net_if_ipv6 *ipv6,
 			continue;
 		}
 
-		addr_age = k_uptime_seconds() - ipv6->unicast[i].addr_create_time;
-		new_age = abs(addr_age) + vlifetime;
-
-		if ((new_age >= TEMP_VALID_LIFETIME) ||
-		    (new_age >= (TEMP_PREFERRED_LIFETIME -
-				 DESYNC_FACTOR(ipv6)))) {
+		/* RFC 8981 ch 3.4 step 1, the option is processed as specified
+		 * in RFC 4862, which limits how far a short Valid Lifetime
+		 * shortens the lifetime of an address.
+		 */
+		if (!net_ipv6_slaac_valid_lifetime(&ipv6->unicast[i], vlifetime, &lifetime)) {
 			break;
 		}
 
-		net_if_ipv6_addr_update_lifetime_locked(&ipv6->unicast[i],
-							vlifetime);
+		/* RFC 8981 ch 3.4 step 2, the address expires at the earlier of
+		 * that lifetime and TEMP_VALID_LIFETIME after its creation.
+		 */
+		age = k_uptime_seconds() - ipv6->unicast[i].addr_create_time;
+		if (age >= TEMP_VALID_LIFETIME) {
+			break;
+		}
+
+		lifetime = MIN(lifetime, TEMP_VALID_LIFETIME - age);
+
+		net_if_ipv6_addr_update_lifetime_locked(&ipv6->unicast[i], lifetime);
 
 		/* RFC 8981 ch 3.5, "... at most one temporary address per
 		 * prefix should be in a non-deprecated state at any given
