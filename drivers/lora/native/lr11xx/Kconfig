@@ -9,6 +9,7 @@ config LORA_LR11XX_NATIVE
 	select EXPERIMENTAL
 	select GPIO
 	select LORA_HAS_RSSI
+	select LORA_LR_HAL
 	select LORA_NATIVE_RADIO
 	select SPI
 	help
