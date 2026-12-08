@@ -66,6 +66,12 @@ Libraries / Subsystems
     :c:func:`bt_hids_protocol_mode_get` and :c:func:`bt_hids_suspend_state_get`,
     and has the Boot Keyboard and Boot Mouse Reports, which the HID Service makes
     mandatory for a keyboard and for a mouse.
+  * Added the Ranging Service and Ranging Profile (:kconfig:option:`CONFIG_BT_RAS`), which
+    transfer the Channel Sounding step data of a procedure between two devices over GATT, on
+    demand. The Ranging Responder (:kconfig:option:`CONFIG_BT_RAS_RRSP`) serves the local
+    results and the Ranging Requester (:kconfig:option:`CONFIG_BT_RAS_RREQ`) retrieves them;
+    :c:func:`bt_rreq_step_pair` pairs the peer steps with the local ones. The
+    :zephyr:code-sample:`ble_cs` connected samples use it with ``overlay-ras.conf``.
   * :c:func:`bt_addr_matches_irk` is now public, so a scanner can check whether a
     resolvable private address was generated from an IRK it holds.
   * PACS exposes the audio locations through :c:func:`bt_pacs_get_location` and
