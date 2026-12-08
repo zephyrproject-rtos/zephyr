@@ -2933,13 +2933,6 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 	}
 }
 
-#define TWO_HOURS (2 * 60 * 60)
-
-static inline uint32_t remaining_lifetime(struct net_if_addr *ifaddr)
-{
-	return net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
-}
-
 static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 					    struct net_icmpv6_nd_opt_prefix_info *prefix_info,
 					    uint32_t valid_lifetime, uint32_t preferred_lifetime)
@@ -2971,26 +2964,22 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 
 	ifaddr = net_if_ipv6_addr_lookup(&addr, NULL);
 	if (ifaddr && ifaddr->addr_type == NET_ADDR_AUTOCONF) {
+		uint32_t lifetime;
+
 		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
 			net_if_addr_set_lf(ifaddr, true);
 			return;
 		}
 
 		/* RFC 4862 ch 5.5.3 */
-		if ((valid_lifetime > TWO_HOURS) || (valid_lifetime > remaining_lifetime(ifaddr))) {
-			NET_DBG("Timer updating for address %s "
-				"long lifetime %u secs",
-				net_sprint_ipv6_addr(&addr),
-				valid_lifetime);
+		if (net_ipv6_slaac_valid_lifetime(ifaddr, valid_lifetime, &lifetime)) {
+			NET_DBG("Timer updating for address %s lifetime %u secs",
+				net_sprint_ipv6_addr(&addr), lifetime);
 
-			net_if_ipv6_addr_update_lifetime(ifaddr, valid_lifetime);
+			net_if_ipv6_addr_update_lifetime(ifaddr, lifetime);
 		} else {
-			NET_DBG("Timer updating for address %s "
-				"lifetime %u secs",
-				net_sprint_ipv6_addr(&addr),
-				TWO_HOURS);
-
-			net_if_ipv6_addr_update_lifetime(ifaddr, TWO_HOURS);
+			NET_DBG("Lifetime %u secs ignored for address %s", valid_lifetime,
+				net_sprint_ipv6_addr(&addr));
 		}
 
 		net_if_addr_set_lf(ifaddr, false);
