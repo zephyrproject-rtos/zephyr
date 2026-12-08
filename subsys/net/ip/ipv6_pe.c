@@ -302,6 +302,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	k_ticks_t remaining;
 	k_timeout_t vlifetimeout;
 	int i, ret, dad_count = 1;
+	uint32_t desync, regen;
 	int32_t lifetime;
 	bool valid = false;
 
@@ -339,15 +340,26 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 		goto out;
 	}
 
-	preferred_lifetime = MIN(preferred_lifetime,
-				 TEMP_PREFERRED_LIFETIME -
-				 DESYNC_FACTOR(ipv6));
-	if (preferred_lifetime == 0 ||
-	    preferred_lifetime <= REGEN_ADVANCE(ipv6->retrans_timer, 1U)) {
+	regen = REGEN_ADVANCE(ipv6->retrans_timer, 1U);
+	lifetime = TEMP_VALID_LIFETIME - regen;
+
+	desync = sys_rand32_get() % MAX_DESYNC_FACTOR;
+
+	/* Make sure that the address timeout happens at least two seconds
+	 * after the deprecation.
+	 */
+	desync = MIN(desync + 2U, lifetime);
+
+	/* RFC 8981 ch 3.4 step 4, DESYNC_FACTOR is computed for the new
+	 * address and shortens the preferred lifetime that
+	 * TEMP_PREFERRED_LIFETIME allows. It is not subtracted from a shorter
+	 * Preferred Lifetime of the prefix.
+	 */
+	preferred_lifetime = MIN(preferred_lifetime, TEMP_PREFERRED_LIFETIME - desync);
+	if (preferred_lifetime == 0 || preferred_lifetime <= regen) {
 		NET_DBG("Too short preferred lifetime (%u <= %u), temp address not "
-			"created for prefix %s/64", preferred_lifetime,
-			REGEN_ADVANCE(ipv6->retrans_timer, 1U),
-			net_sprint_ipv6_addr(prefix));
+			"created for prefix %s/64",
+			preferred_lifetime, regen, net_sprint_ipv6_addr(prefix));
 		goto out;
 	}
 
@@ -398,19 +410,14 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 		goto out;
 	}
 
-	lifetime = TEMP_VALID_LIFETIME -
-		REGEN_ADVANCE(net_if_ipv6_get_retrans_timer(iface), 1U);
+	DESYNC_FACTOR(ipv6) = desync;
 
-	DESYNC_FACTOR(ipv6) = sys_rand32_get() % MAX_DESYNC_FACTOR;
-
-	/* Make sure that the address timeout happens at least two seconds
-	 * after the deprecation.
+	/* The address is renewed REGEN_ADVANCE before its preferred lifetime
+	 * ends, RFC 8981 ch 3.5.
 	 */
-	DESYNC_FACTOR(ipv6) = MIN(DESYNC_FACTOR(ipv6) + 2U, lifetime);
-
 	ifaddr->is_temporary = true;
 	ifaddr->addr_preferred_lifetime = preferred_lifetime;
-	ifaddr->addr_timeout = ifaddr->addr_preferred_lifetime - DESYNC_FACTOR(ipv6);
+	ifaddr->addr_timeout = preferred_lifetime - regen;
 	ifaddr->addr_create_time = k_uptime_seconds();
 
 	NET_DBG("Lifetime %d desync %d timeout %d preferred %d valid %d",
@@ -677,6 +684,23 @@ static void send_deprecated_event(struct k_work *work)
 					sizeof(struct net_in6_addr));
 }
 
+/* Time in seconds until the temporary address is renewed, which is
+ * REGEN_ADVANCE before its preferred lifetime ends. The preferred lifetime
+ * has the DESYNC_FACTOR of the address in it already.
+ */
+static uint32_t ipv6_pe_renew_in(const struct net_if_ipv6 *ipv6, const struct net_if_addr *ifaddr)
+{
+	uint32_t regen = REGEN_ADVANCE(ipv6->retrans_timer, 1U);
+	uint32_t age = k_uptime_seconds() - ifaddr->addr_create_time;
+
+	if (ifaddr->addr_preferred_lifetime <= regen ||
+	    age >= (ifaddr->addr_preferred_lifetime - regen)) {
+		return 0U;
+	}
+
+	return ifaddr->addr_preferred_lifetime - regen - age;
+}
+
 static void renewal_cb(struct net_if *iface, void *user_data)
 {
 	struct net_if_ipv6 *ipv6;
@@ -691,8 +715,6 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 	}
 
 	ARRAY_FOR_EACH(ipv6->unicast, i) {
-		int32_t diff;
-
 		if (!ipv6->unicast[i].is_used ||
 		    ipv6->unicast[i].address.family != NET_AF_INET6 ||
 		    !ipv6->unicast[i].is_temporary ||
@@ -703,12 +725,7 @@ static void renewal_cb(struct net_if *iface, void *user_data)
 		/* If the address is too old, then generate a new one
 		 * and remove the old address.
 		 */
-		diff = (int32_t)(ipv6->unicast[i].addr_create_time - k_uptime_seconds());
-		diff = abs(diff);
-
-		if (diff < (ipv6->unicast[i].addr_preferred_lifetime -
-			    REGEN_ADVANCE(ipv6->retrans_timer, 1U) -
-			    DESYNC_FACTOR(ipv6))) {
+		if (ipv6_pe_renew_in(ipv6, &ipv6->unicast[i]) > 0U) {
 			continue;
 		}
 
