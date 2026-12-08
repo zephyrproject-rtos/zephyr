@@ -368,6 +368,8 @@ static int32_t counter_mchp_set_alarm(const struct device *const dev, const uint
 		return -EBUSY;
 	}
 
+	(void)tcc_counter_alarm_irq_disable(cfg->regs, max_channels, chan_id);
+
 	/* First take care of a risk of an event coming from CC being set to
 	 * next tick. Reconfigure CC to future ( current counter value minus guard period
 	 * is the furthestfuture).
@@ -417,14 +419,30 @@ static int32_t counter_mchp_set_alarm(const struct device *const dev, const uint
 			tcc_counter_alarm_irq_enable(cfg->regs, max_channels, chan_id);
 		}
 	} else {
+		uint32_t remaining;
+
 		ticks = tcc_counter_ticks_add(count_value, ticks, top_value);
 
 		/* Update compare value*/
 		data->channel_data[chan_id].compare_value = ticks;
 		tcc_counter_set_compare(cfg->regs, chan_id, ticks);
 
-		/* Enable interrupt at compare match */
-		tcc_counter_alarm_irq_enable(cfg->regs, max_channels, chan_id);
+		(void)tcc_counter_get_count(cfg->regs, &count_value);
+		remaining = tcc_counter_ticks_sub(ticks, count_value, top_value);
+
+		if ((remaining == 0U) || (remaining > alarm_cfg->ticks)) {
+			(void)tcc_counter_alarm_irq_clear(cfg->regs, max_channels, chan_id);
+
+			data->channel_data[chan_id].late_alarm_flag = true;
+#if defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH)
+			k_irq_set_pending(cfg->irq_line);
+#else
+			k_irq_set_pending(cfg->channel_irq_map->comp_irq_line[chan_id]);
+#endif /* CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH */
+		} else {
+			/* Enable interrupt at compare match */
+			(void)tcc_counter_alarm_irq_enable(cfg->regs, max_channels, chan_id);
+		}
 	}
 
 	return ret_val;
