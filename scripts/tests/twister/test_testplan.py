@@ -6,6 +6,8 @@
 '''
 This test file contains testsuites for testsuite.py module of twister
 '''
+import copy
+import logging
 import os
 import sys
 import textwrap
@@ -2277,3 +2279,91 @@ def test_change_skip_to_error_if_integration(
 
     assert instance.status == expected_status
     assert instance.reason == expected_reason
+
+
+@pytest.mark.parametrize(
+    'platform_allow, integration_platforms, expected_platforms, expected_log',
+    [
+        (
+            ['demo_board_1/unit_testing', 'demo_board_2/unit_testing'],
+            ['demo_board_1/unit_testing', 'demo_board_2/unit_testing'],
+            {'demo_board_1/unit_testing'},
+            (
+                'narrowed platform scope to demo_board_1/unit_testing '
+                '(default and platform_allow); excluded integration_platforms: '
+                'demo_board_2/unit_testing '
+                '(use -G/--integration to select integration_platforms)'
+            ),
+        ),
+        (
+            ['demo_board_1/unit_testing', 'demo_board_2/unit_testing'],
+            [],
+            {'demo_board_1/unit_testing'},
+            (
+                'narrowed platform scope to demo_board_1/unit_testing '
+                '(default and platform_allow); excluded non-default '
+                'platform_allow entries: demo_board_2/unit_testing'
+            ),
+        ),
+        (
+            ['demo_board_1/unit_testing'],
+            ['demo_board_1/unit_testing'],
+            {'demo_board_1/unit_testing'},
+            None,
+        ),
+        (
+            ['demo_board_2/unit_testing'],
+            ['demo_board_2/unit_testing'],
+            {'demo_board_2/unit_testing'},
+            None,
+        ),
+    ],
+    ids=[
+        'excluded_integration_platform',
+        'excluded_non_default_platform_allow',
+        'no_narrowing_all_default',
+        'empty_intersection_fallback',
+    ],
+)
+def test_platform_allow_scope_narrowing_log(
+    class_testplan,
+    all_testsuites_dict,
+    platforms_list,
+    caplog,
+    platform_allow,
+    integration_platforms,
+    expected_platforms,
+    expected_log,
+):
+    plan = class_testplan
+    plan.platforms = platforms_list
+    plan.platform_names = [p.name for p in platforms_list]
+    plan.default_platforms = [p.name for p in platforms_list if p.default]
+
+    ts_key, ts_orig = next(
+        (k, ts) for k, ts in all_testsuites_dict.items() if 'sample_test.app' in k
+    )
+    ts = copy.deepcopy(ts_orig)
+    ts.platform_allow = list(platform_allow)
+    ts.integration_platforms = list(integration_platforms)
+    plan.testsuites = {ts_key: ts}
+
+    with caplog.at_level(logging.DEBUG, logger='twister'):
+        plan.apply_filters()
+
+    selected = {
+        inst.platform.name
+        for inst in plan.instances.values()
+        if inst.status != TwisterStatus.FILTER
+    }
+    assert selected == expected_platforms
+
+    narrowed_records = [
+        rec for rec in caplog.records if 'narrowed platform scope to' in rec.message
+    ]
+    if expected_log is None:
+        assert not narrowed_records
+    else:
+        assert len(narrowed_records) == 1
+        assert narrowed_records[0].levelno == logging.DEBUG
+        assert expected_log in narrowed_records[0].message
