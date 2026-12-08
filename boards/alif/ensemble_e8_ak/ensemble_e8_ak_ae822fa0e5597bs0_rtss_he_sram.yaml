@@ -16,3 +16,4 @@ supported:
   - input
   - netif:eth
   - ptp_clock
+  - watchdog
