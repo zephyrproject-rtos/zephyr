@@ -304,6 +304,8 @@ struct tcpc_data {
 	bool ucpd_rx_sop_prime_enabled;
 	/* Flag set to true when receiving a message */
 	bool ucpd_rx_msg_active;
+	/* An RX byte was lost (RXOVR) in the current message: it must not reach the TCPM */
+	bool ucpd_rx_overrun;
 	/* Flag set to true when in RX BIST Mode */
 	bool ucpd_rx_bist_mode;
 

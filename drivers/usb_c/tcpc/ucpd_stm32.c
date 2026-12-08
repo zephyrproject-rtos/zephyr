@@ -1153,6 +1153,11 @@ static void ucpd_isr(const struct device *dev_inst[])
 
 		data->ucpd_rx_byte_count = 2;
 		data->ucpd_rx_msg_active = true;
+		data->ucpd_rx_overrun = false;
+	}
+	/* RXOVR is cleared below on every interrupt: remember it until RXMSGEND */
+	if (sr & UCPD_SR_RXOVR) {
+		data->ucpd_rx_overrun = true;
 	}
 	/* Check for byte received */
 	if (sr & UCPD_SR_RXNE) {
@@ -1162,8 +1167,10 @@ static void ucpd_isr(const struct device *dev_inst[])
 	/* Check for end of message */
 	if (sr & UCPD_SR_RXMSGEND) {
 		data->ucpd_rx_msg_active = false;
-		/* Check for errors */
-		if (!(sr & UCPD_SR_RXERR)) {
+		/* Drop a message with a lost byte without GoodCRC, so the partner retries */
+		if (data->ucpd_rx_overrun) {
+			LOG_ERR("RX overrun, message dropped");
+		} else if (!(sr & UCPD_SR_RXERR)) {
 			enum pd_packet_type type;
 			union pd_header rx_header;
 			int good_crc;
