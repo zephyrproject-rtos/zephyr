@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_MPL3115A2
+	bool "NXP MPL3115A2 pressure and altitude sensor driver"
+	default y
+	depends on DT_HAS_NXP_MPL3115A2_ENABLED
+	select I2C
+	select I2C_RTIO if SENSOR_ASYNC_API
+	select RTIO_OP_DELAY if SENSOR_ASYNC_API
+	help
+	  Enable driver for the NXP MPL3115A2 I2C precision pressure sensor
+	  with altimetry.
