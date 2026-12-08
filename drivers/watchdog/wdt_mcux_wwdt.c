@@ -18,6 +18,7 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 #include <fsl_wwdt.h>
 #include <fsl_clock.h>
 
@@ -223,6 +224,7 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 			err = mcux_wwdt_runtime_release(dev);
 			return err != 0 ? err : ret;
 		}
+		pm_policy_device_power_lock_get(dev);
 	}
 
 	WWDT_Init(base, &data->wwdt_config);
@@ -268,6 +270,7 @@ static int mcux_wwdt_disable(const struct device *dev)
 	data->callback = NULL;
 	data->active_before_sleep = false;
 	irq_unlock(key);
+	pm_policy_device_power_lock_put(dev);
 	LOG_DBG("Disabled the watchdog");
 
 	return mcux_wwdt_runtime_release(dev);
