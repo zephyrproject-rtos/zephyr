@@ -86,6 +86,32 @@ See :zephyr:code-sample-category:`bluetooth` samples for details.
 
 The devices should perform distance estimations repeatedly every few seconds if they are close enough.
 
+Using the Ranging Service (RAS)
+===============================
+
+By default, the connected CS sample exchanges the reflector's channel sounding results using a
+GATT long write to a custom characteristic. As an alternative, the standard Bluetooth Ranging
+Service (RAS, UUID 0x185B) and Ranging Profile (RAP) can be used instead. In this mode the
+reflector acts as the RAS server (Ranging Responder) and the initiator acts as the RAS client
+(Ranging Requester), retrieving ranging data on demand after each procedure. The distance
+estimation algorithm is the same in both modes.
+
+RAS is enabled only through an overlay. Both samples must be built with it:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/bluetooth/channel_sounding/connected_cs/initiator
+   :board: <board>
+   :goals: build flash
+   :gen-args: -DEXTRA_CONF_FILE=overlay-ras.conf
+   :compact:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/bluetooth/channel_sounding/connected_cs/reflector
+   :board: <board>
+   :goals: build flash
+   :gen-args: -DEXTRA_CONF_FILE=overlay-ras.conf
+   :compact:
+
 Here is an example output from the connected CS sample:
 
 Reflector:
