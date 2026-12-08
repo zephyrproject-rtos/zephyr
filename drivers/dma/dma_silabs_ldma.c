@@ -22,8 +22,6 @@
 
 #define DT_DRV_COMPAT silabs_ldma
 
-#define DMA_IRQ_PRIORITY 3
-
 LOG_MODULE_REGISTER(silabs_dma, CONFIG_DMA_LOG_LEVEL);
 
 struct dma_silabs_channel {
