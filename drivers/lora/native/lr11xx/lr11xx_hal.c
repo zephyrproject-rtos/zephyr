@@ -24,6 +24,13 @@ LOG_MODULE_REGISTER(lr11xx_hal, CONFIG_LORA_LOG_LEVEL);
 #define LR11XX_BUSY_SPIN_US		200
 #define LR11XX_SLEEP_WAIT_US		500
 
+static inline const struct lr11xx_hal_config *get_hal_config(const struct device *dev)
+{
+	const struct lr11xx_config *config = dev->config;
+
+	return &config->hal;
+}
+
 static inline struct lr11xx_hal_data *get_hal_data(const struct device *dev)
 {
 	struct lr11xx_data *data = dev->data;
@@ -52,7 +59,7 @@ static int spi_transfer(const struct device *dev,
 			uint8_t *data, size_t data_len, bool read,
 			uint8_t hdr_read[6])
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lr11xx_hal_config *config = get_hal_config(dev);
 	int ret;
 	/* Dummy buffers because some SPI drivers require a buffer
 	 * and won't take NULL for 'use zeroes'
@@ -118,7 +125,7 @@ static int spi_transfer(const struct device *dev,
 
 int lr11xx_hal_reset(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lr11xx_hal_config *config = get_hal_config(dev);
 	int ret;
 
 	if (!gpio_is_ready_dt(&config->reset)) {
@@ -156,7 +163,7 @@ int lr11xx_hal_reset(const struct device *dev)
 
 bool lr11xx_hal_is_busy(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lr11xx_hal_config *config = get_hal_config(dev);
 
 	return gpio_pin_get_dt(&config->busy) != 0;
 }
@@ -174,7 +181,7 @@ static void irq_isr(const struct device *gpio, struct gpio_callback *cb,
 int lr11xx_hal_set_irq_callback(const struct device *dev,
 				void (*callback)(const struct device *dev))
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lr11xx_hal_config *config = get_hal_config(dev);
 	struct lr11xx_hal_data *data = get_hal_data(dev);
 	int ret;
 
@@ -199,7 +206,7 @@ void lr11xx_hal_irq_enable(const struct device *dev)
 
 int lr11xx_hal_init(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lr11xx_hal_config *config = get_hal_config(dev);
 	struct lr11xx_hal_data *data = get_hal_data(dev);
 	int ret;
 
@@ -260,7 +267,7 @@ int lr11xx_hal_init(const struct device *dev)
 
 int lr11xx_hal_wakeup(const struct device *dev)
 {
-	const struct lr11xx_hal_config *config = dev->config;
+	const struct lr11xx_hal_config *config = get_hal_config(dev);
 	uint8_t buf[6] = { LR11XX_OPCODE(LR11XX_CMD_GET_STATUS), 0x00, 0x00, 0x00, 0x00 };
 	struct spi_buf tx_buf = {
 		.buf = buf,
@@ -341,11 +348,14 @@ int lr11xx_hal_read_cmd(const struct device *dev, uint16_t opcode, uint8_t *data
 	return 0;
 }
 
-int lr11xx_hal_read_status(const struct device *dev, uint8_t stats[2], uint32_t *irq_status)
+int lr11xx_hal_status_cmd(const struct device *dev, uint16_t opcode, uint32_t param,
+			  uint8_t stats[2], uint32_t *irq_status)
 {
-	uint8_t hdr[6] = { LR11XX_OPCODE(LR11XX_CMD_GET_STATUS), 0x0, 0x0, 0x0, 0x0 };
+	uint8_t hdr[6] = { LR11XX_OPCODE(opcode) };
 	uint8_t status[6];
 	int ret;
+
+	sys_put_be32(param, &hdr[2]);
 
 	ret = lr11xx_hal_wait_busy(dev, LR11XX_BUSY_DEFAULT_TIMEOUT);
 	if (ret < 0) {
@@ -368,6 +378,11 @@ int lr11xx_hal_read_status(const struct device *dev, uint8_t stats[2], uint32_t 
 	}
 
 	return 0;
+}
+
+int lr11xx_hal_read_status(const struct device *dev, uint8_t stats[2], uint32_t *irq_status)
+{
+	return lr11xx_hal_status_cmd(dev, LR11XX_CMD_GET_STATUS, 0, stats, irq_status);
 }
 
 int lr11xx_hal_write_buffer(const struct device *dev, const uint8_t *data, size_t len)
