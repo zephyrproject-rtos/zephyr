@@ -174,6 +174,19 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 		return -ENOTSUP;
 	}
 
+	if (MCUX_WWDT_HAS_CLOCK_HALT) {
+		enum pm_device_state state;
+		int ret = pm_device_state_get(dev, &state);
+
+		if (ret == 0 && state != PM_DEVICE_STATE_ACTIVE) {
+			ret = -EBUSY;
+		}
+		if (ret != 0) {
+			LOG_ERR("Cannot set up watchdog in its power state: %d", ret);
+			return ret;
+		}
+	}
+
 	WWDT_Init(base, &data->wwdt_config);
 	data->state = MCUX_WWDT_RUNNING;
 	LOG_DBG("Setup the watchdog");
