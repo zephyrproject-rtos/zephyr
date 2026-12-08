@@ -1825,6 +1825,9 @@ int quic_endpoint_send_close(struct quic_endpoint *ep, uint8_t type, uint64_t er
 			     uint64_t frame_type, const char *reason);
 int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		     size_t buf_len, int32_t timeout);
+int tls_check_message_order(const struct quic_tls_context *ctx,
+			    enum quic_secret_level level,
+			    uint8_t msg_type);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,
