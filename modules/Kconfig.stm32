@@ -969,25 +969,24 @@ if USE_STM32_HAL_PSA_CRYPTO_DRIVERS
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_AES
 	bool "STM32 AES PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_AES))
+	default y if DT_HAS_ST_STM32_AES_ENABLED
 	select USE_STM32_HAL_AES if STM32_HAL2
 	select USE_STM32_HAL_CRYP if !STM32_HAL2
 	select USE_STM32_HAL_CRYP_EX if !STM32_HAL2
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_CRYP
 	bool "STM32 CRYP PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_CRYP))
+	default y if DT_HAS_ST_STM32_CRYP_ENABLED
 	select USE_STM32_HAL_CRYP
 	select USE_STM32_HAL_CRYP_EX
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_SAES
 	bool "STM32 SAES PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_SAES))
 	select USE_STM32_HAL_PSA_CRYPTO_DRIVERS_AES
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_HASH
 	bool "STM32 HASH PSA crypto driver"
-	default y if $(dt_has_compat,$(DT_COMPAT_ST_STM32_HASH))
+	default y if DT_HAS_ST_STM32_HASH_ENABLED
 	select USE_STM32_HAL_HASH
 	select USE_STM32_HAL_HASH_EX
 
