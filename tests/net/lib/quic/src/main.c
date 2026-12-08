@@ -6058,7 +6058,7 @@ ZTEST(net_socket_quic, test_463_finished_wrong_length_is_rejected)
 }
 
 /* RFC 9001 6: the TLS KeyUpdate message is prohibited in QUIC and must be
- * rejected as a protocol violation, not silently ignored.
+ * rejected with the unexpected_message alert, not silently ignored.
  */
 ZTEST(net_socket_quic, test_461_tls_keyupdate_is_rejected)
 {
@@ -6073,8 +6073,40 @@ ZTEST(net_socket_quic, test_461_tls_keyupdate_is_rejected)
 
 	ret = process_handshake_message(&ctx, TLS_HS_KEY_UPDATE,
 					body, sizeof(body), full_msg, sizeof(full_msg));
-	zassert_equal(ret, -EPROTO,
-		      "TLS KeyUpdate must be rejected with -EPROTO (%d)", ret);
+	zassert_equal(ret, -ENOMSG,
+		      "TLS KeyUpdate must be rejected with -ENOMSG (%d)", ret);
+}
+
+/* RFC 9001 6: "Endpoints MUST treat the receipt of a TLS KeyUpdate message
+ * as a connection error of type 0x010a, equivalent to a fatal TLS alert of
+ * unexpected_message".
+ */
+ZTEST(net_socket_quic, test_593_tls_keyupdate_closes_with_unexpected_message)
+{
+	static const uint8_t payload[] = {
+		QUIC_FRAME_TYPE_CRYPTO, 0x00, 0x05,
+		TLS_HS_KEY_UPDATE, 0x00, 0x00, 0x01, 0x00,
+	};
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	bool ack_only = false;
+	int ret;
+
+	ep->crypto.initial.initialized = true;
+	ep->crypto.tls.is_initialized = true;
+	ep->crypto.tls.ep = ep;
+	ep->crypto.tls.state = QUIC_TLS_STATE_CONNECTED;
+	ep->crypto.rx_buf_level = QUIC_SECRET_LEVEL_APPLICATION;
+	quic_test_crypto_close_code = UINT64_MAX;
+
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION,
+					 payload, sizeof(payload), sizeof(payload),
+					 &ack_only);
+
+	zexpect_true(ret < 0, "TLS KeyUpdate must end the connection (%d)", ret);
+	zexpect_equal(quic_test_crypto_close_code,
+		      QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_UNEXPECTED_MESSAGE,
+		      "TLS KeyUpdate closed with 0x%" PRIx64 ", expected 0x10a",
+		      quic_test_crypto_close_code);
 }
 
 ZTEST(net_socket_quic, test_465_external_psk_handshake_can_exchange_data)

@@ -1811,6 +1811,9 @@ extern uint16_t quic_test_reply_budget_spent;
 /* Final size of the last RESET_STREAM that was built */
 extern uint64_t quic_test_reset_final_size;
 extern uint64_t quic_test_reset_error_code;
+
+/* Error code of the last CONNECTION_CLOSE sent for a CRYPTO frame */
+extern uint64_t quic_test_crypto_close_code;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,
