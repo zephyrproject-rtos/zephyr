@@ -1751,6 +1751,9 @@ int handle_crypto_frame(struct quic_endpoint *ep,
 			 const uint8_t *data,
 			 size_t len,
 			 size_t *consumed);
+int send_client_certificate(struct quic_tls_context *ctx);
+int quic_tls_client_start(struct quic_tls_context *ctx);
+void quic_tls_free(struct quic_tls_context *ctx);
 int parse_certificate(struct quic_tls_context *ctx,
 		      const uint8_t *data, size_t len);
 int parse_client_hello(struct quic_tls_context *ctx,

@@ -2164,6 +2164,11 @@ static int build_server_hello(struct quic_tls_context *ctx,
 
 #define TLS_HANDSHAKE_HEADER_LEN 4U
 
+/* The QUIC service thread builds these replies serially, and the send
+ * callback copies each message before the buffer is reused.
+ */
+static uint8_t tls_tx_buf[DIV_ROUND_UP(CONFIG_QUIC_CRYPTO_RX_BUFFER_SIZE, 2)];
+
 /*
  * Wrap a message with its handshake header. The caller may build the body
  * directly after the header.
@@ -3346,17 +3351,15 @@ out:
  * Send client's Certificate and CertificateVerify messages
  * Called when server requested client authentication via CertificateRequest
  *
- * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
- * The rx_buffer (4096 bytes) is not used during handshake message sending.
+ * The receive buffer still holds CRYPTO bytes for retransmission checks.
+ * Build each outgoing message in the transmit buffer after its header.
  */
-static int send_client_certificate(struct quic_tls_context *ctx)
+ZTESTABLE_STATIC int send_client_certificate(struct quic_tls_context *ctx)
 {
-	struct quic_endpoint *ep = ctx->ep;
-	size_t buf_size = sizeof(ep->crypto.rx_buffer);
-	uint8_t *msg_buf = ep->crypto.rx_buffer;
-	size_t msg_buf_size = buf_size / 2;
-	uint8_t *wrapped = ep->crypto.rx_buffer + msg_buf_size;
-	size_t wrapped_size = buf_size - msg_buf_size;
+	uint8_t *wrapped = tls_tx_buf;
+	size_t wrapped_size = sizeof(tls_tx_buf);
+	uint8_t *msg_buf = wrapped + TLS_HANDSHAKE_HEADER_LEN;
+	size_t msg_buf_size = wrapped_size - TLS_HANDSHAKE_HEADER_LEN;
 	size_t msg_len, wrapped_len;
 	int ret;
 
@@ -3757,18 +3760,14 @@ static int quic_tls_note_handshake_complete(struct quic_tls_context *ctx)
 /*
  * Build and send EncryptedExtensions, Certificate, CertificateVerify, Finished
  *
- * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
- * The rx_buffer (4096 bytes) is not used during handshake message sending.
- * Buffer is split: first half for message building, second half for wrapped output.
+ * Preserve received CRYPTO bytes for retransmission checks.
  */
 static int send_server_handshake_flight(struct quic_tls_context *ctx)
 {
-	struct quic_endpoint *ep = ctx->ep;
-	size_t buf_size = sizeof(ep->crypto.rx_buffer);
-	uint8_t *msg_buf = ep->crypto.rx_buffer;
-	size_t msg_buf_size = buf_size / 2;
-	uint8_t *wrapped = ep->crypto.rx_buffer + msg_buf_size;
-	size_t wrapped_size = buf_size - msg_buf_size;
+	uint8_t *wrapped = tls_tx_buf;
+	size_t wrapped_size = sizeof(tls_tx_buf);
+	uint8_t *msg_buf = wrapped + TLS_HANDSHAKE_HEADER_LEN;
+	size_t msg_buf_size = wrapped_size - TLS_HANDSHAKE_HEADER_LEN;
 	size_t msg_len, wrapped_len;
 	int ret;
 
@@ -4325,19 +4324,15 @@ static int handle_server_hello(struct quic_tls_context *ctx,
 
 /*
  * Process ClientHello and generate server response
- *
- * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
  */
 static int handle_client_hello(struct quic_tls_context *ctx,
 			       const uint8_t *msg, size_t msg_len,
 			       const uint8_t *full_msg, size_t full_msg_len)
 {
-	struct quic_endpoint *ep = ctx->ep;
-	size_t buf_size = sizeof(ep->crypto.rx_buffer);
-	uint8_t *server_hello = ep->crypto.rx_buffer;
-	size_t server_hello_size = buf_size / 2;
-	uint8_t *wrapped = ep->crypto.rx_buffer + server_hello_size;
-	size_t wrapped_size = buf_size - server_hello_size;
+	uint8_t *wrapped = tls_tx_buf;
+	size_t wrapped_size = sizeof(tls_tx_buf);
+	uint8_t *server_hello = wrapped + TLS_HANDSHAKE_HEADER_LEN;
+	size_t server_hello_size = wrapped_size - TLS_HANDSHAKE_HEADER_LEN;
 	size_t sh_len, wrapped_len;
 	int ret;
 
@@ -5147,7 +5142,7 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 	return 0;
 }
 
-static void quic_tls_free(struct quic_tls_context *ctx)
+ZTESTABLE_STATIC void quic_tls_free(struct quic_tls_context *ctx)
 {
 	if (ctx->ecdh_key_id != 0) {
 		psa_destroy_key(ctx->ecdh_key_id);
@@ -6743,7 +6738,7 @@ static int quic_tls_send_client_hello(struct quic_tls_context *ctx,
  *
  * Uses endpoint's rx_buffer as scratch space to avoid large stack allocations.
  */
-static int quic_tls_client_start(struct quic_tls_context *ctx)
+ZTESTABLE_STATIC int quic_tls_client_start(struct quic_tls_context *ctx)
 {
 	int ret;
 
