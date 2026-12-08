@@ -7083,6 +7083,10 @@ int net_if_get_by_iface(struct net_if *iface)
 void net_if_foreach(net_if_cb_t cb, void *user_data)
 {
 	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (!net_if_is_registered(iface)) {
+			continue;
+		}
+
 		cb(iface, user_data);
 	}
 }

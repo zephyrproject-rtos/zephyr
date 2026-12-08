@@ -367,6 +367,9 @@ enum net_if_flag {
 	 */
 	NET_IF_OPER_CHANGED,
 
+	/** The interface is not registered. */
+	NET_IF_UNREGISTERED,
+
 	/* Total number of flags - must be at the end of the enum */
 	NET_IF_NUM_FLAGS
 /** @endcond */
@@ -1099,6 +1102,22 @@ static inline bool net_if_flag_is_set(struct net_if *iface,
 }
 
 /**
+ * @brief Check if a network interface is registered
+ *
+ * @param iface Pointer to network interface
+ *
+ * @return True if the interface is registered, false otherwise.
+ */
+static inline bool net_if_is_registered(struct net_if *iface)
+{
+	if (iface == NULL) {
+		return false;
+	}
+
+	return !net_if_flag_is_set(iface, NET_IF_UNREGISTERED);
+}
+
+/**
  * @brief Set an operational state on an interface
  *
  * @param iface Pointer to network interface
@@ -1137,6 +1156,10 @@ static inline enum net_if_oper_state net_if_oper_state(struct net_if *iface)
 {
 	if (iface == NULL) {
 		return NET_IF_OPER_UNKNOWN;
+	}
+
+	if (!net_if_is_registered(iface)) {
+		return NET_IF_OPER_NOTPRESENT;
 	}
 
 	return iface->if_dev->oper_state;
@@ -3600,7 +3623,7 @@ int net_if_get_by_iface(struct net_if *iface);
 typedef void (*net_if_cb_t)(struct net_if *iface, void *user_data);
 
 /**
- * @brief Go through all the network interfaces and call callback
+ * @brief Go through all the registered network interfaces and call callback
  * for each interface.
  *
  * @param cb User-supplied callback function to call
