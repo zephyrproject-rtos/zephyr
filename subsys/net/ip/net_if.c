@@ -2322,71 +2322,90 @@ out:
 static void address_expired(struct net_if_addr *ifaddr)
 {
 	struct net_if *iface;
+	bool expired;
 
 	NET_DBG("IPv6 address %s is expired",
 		net_sprint_ipv6_addr(&ifaddr->address.in6_addr));
 
 	iface = ipv6_ifaddr_iface_lock(ifaddr);
-	if (iface != NULL) {
-		net_if_ipv6_addr_rm(iface, &ifaddr->address.in6_addr);
-		net_if_unlock(iface);
+	if (iface == NULL) {
+		return;
 	}
+
+	/* The address can be removed, replaced or refreshed after its timer
+	 * expired. A refreshed address is back on the timer list, and a
+	 * replacement either is on it too or has no lifetime limit.
+	 */
+	k_mutex_lock(&global_lock, K_FOREVER);
+	expired = ifaddr->is_used && !ifaddr->is_infinite &&
+		  !sys_slist_find(&active_address_lifetime_timers,
+				  &ifaddr->lifetime.node, NULL);
+	k_mutex_unlock(&global_lock);
+
+	if (expired) {
+		net_if_ipv6_addr_rm(iface, &ifaddr->address.in6_addr);
+	}
+
+	net_if_unlock(iface);
 }
 
 static void address_lifetime_timeout(struct k_work *work)
 {
-	uint32_t next_update = UINT32_MAX;
-	uint32_t current_time = k_uptime_get_32();
-	struct net_if_addr *current, *next;
-	sys_slist_t expired_list;
+	struct net_if_addr *current, *next, *expired;
+	uint32_t next_update;
 
 	ARG_UNUSED(work);
 
-	sys_slist_init(&expired_list);
-
-	k_mutex_lock(&global_lock, K_FOREVER);
-
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_address_lifetime_timers,
-					  current, next, lifetime.node) {
-		struct net_timeout *timeout = &current->lifetime;
-		uint32_t this_update = net_timeout_evaluate(timeout,
-							     current_time);
-
-		if (this_update == 0U) {
-			sys_slist_find_and_remove(
-				&active_address_lifetime_timers,
-				&current->lifetime.node);
-			net_timeout_set(&current->lifetime, 0, 0);
-			sys_slist_append(&expired_list,
-					 &current->lifetime.node);
-			continue;
-		}
-
-		if (this_update < next_update) {
-			next_update = this_update;
-		}
-
-		if (current == next) {
-			break;
-		}
-	}
-
-	if (next_update != UINT32_MAX) {
-		NET_DBG("Waiting for %d ms", (int32_t)next_update);
-
-		net_work_reschedule(&address_lifetime_timer, K_MSEC(next_update));
-	}
-
-	k_mutex_unlock(&global_lock);
-
 	/* address_expired() calls net_if_ipv6_addr_rm(), which takes the
 	 * interface lock. That lock is acquired before this one elsewhere, so
-	 * the removals must happen with this lock released.
+	 * the removals must happen with this lock released. Handle one address
+	 * at a time, so that no address waits on a private list where a
+	 * refresh of its timer would cut the list short.
 	 */
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, current, next,
-					  lifetime.node) {
-		address_expired(current);
-	}
+	do {
+		uint32_t current_time = k_uptime_get_32();
+
+		expired = NULL;
+		next_update = UINT32_MAX;
+
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&active_address_lifetime_timers,
+						  current, next, lifetime.node) {
+			struct net_timeout *timeout = &current->lifetime;
+			uint32_t this_update = net_timeout_evaluate(timeout,
+								     current_time);
+
+			if (this_update == 0U) {
+				sys_slist_find_and_remove(
+					&active_address_lifetime_timers,
+					&current->lifetime.node);
+				net_timeout_set(&current->lifetime, 0, 0);
+				expired = current;
+				break;
+			}
+
+			if (this_update < next_update) {
+				next_update = this_update;
+			}
+
+			if (current == next) {
+				break;
+			}
+		}
+
+		if (expired == NULL && next_update != UINT32_MAX) {
+			NET_DBG("Waiting for %d ms", (int32_t)next_update);
+
+			net_work_reschedule(&address_lifetime_timer, K_MSEC(next_update));
+		}
+
+		k_mutex_unlock(&global_lock);
+
+		if (expired != NULL) {
+			address_expired(expired);
+		}
+	} while (expired != NULL);
 }
 
 #if defined(CONFIG_NET_TEST)
