@@ -23,6 +23,9 @@ tests:
       - CONFIG_NET_IPV6_PE_FILTER_PREFIX_COUNT=2
       - CONFIG_NET_IF_UNICAST_IPV6_ADDR_COUNT=9
       - CONFIG_NET_IF_MCAST_IPV6_ADDR_COUNT=7
+      # The renewal of a temporary address computes an HMAC-SHA256 on
+      # the system work queue
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=2048
   net.ipv6.privacy_extension.prefer_temporary:
     extra_configs:
       - CONFIG_NET_IPV6_PE=y
@@ -30,6 +33,9 @@ tests:
       - CONFIG_NET_IPV6_PE_FILTER_PREFIX_COUNT=2
       - CONFIG_NET_IF_UNICAST_IPV6_ADDR_COUNT=9
       - CONFIG_NET_IF_MCAST_IPV6_ADDR_COUNT=7
+      # The renewal of a temporary address computes an HMAC-SHA256 on
+      # the system work queue
+      - CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=2048
   net.ipv6.send_after_nd_pending:
     # The regression test in send_after_nd_pending.c needs an IPv4 packet to
     # reuse the memory block a pending IPv6 packet released. It also drives
