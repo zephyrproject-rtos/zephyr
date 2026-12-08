@@ -17,3 +17,9 @@ tests:
       - qemu_x86
     integration_platforms:
       - native_sim/native/64
+  sample.bluetooth.classic.spp_uart_server.esp32s31.no_blobs:
+    build_only: true
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
