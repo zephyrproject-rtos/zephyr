@@ -563,6 +563,22 @@ struct device_state {
 	 * invoked and succeeded.
 	 */
 	bool initialized;
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	/** Device or a required supplier failed system PM recovery. */
+	bool pm_recovery_failed : 1;
+	/** The selected system state would remove this device's power. */
+	bool pm_power_loss : 1;
+	/** At least one required supplier would lose power. */
+	bool pm_supplier_power_loss : 1;
+	/** A consumer still needs this device during the system transition. */
+	bool pm_required_active : 1;
+	/** A notifying domain was not prepared for system suspend. */
+	bool pm_skip_system_suspend : 1;
+	/** An ordinary domain's callbacks need this supplier through recovery. */
+	bool pm_notification_hold : 1;
+	/** The current device instance was suspended by checked system PM. */
+	bool pm_system_suspended : 1;
+#endif
 };
 
 struct pm_device_base;
@@ -979,6 +995,11 @@ static inline bool z_impl_device_is_ready(const struct device *dev)
 		return false;
 	}
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_recovery_failed) {
+		return false;
+	}
+#endif
 	return dev->state->initialized;
 }
 

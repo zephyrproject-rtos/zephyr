@@ -56,6 +56,11 @@ extern "C" {
  * @note These callbacks can be called from the ISR of the event
  *       that caused the kernel exit from idling.
  *
+ * @note If the selected state uses system-managed device PM, entry callbacks
+ *       run after the device suspend sweep. Any hardware access in an entry
+ *       callback requires the device and its suppliers to be available.
+ *       The PM core does not resume them for the callback.
+ *
  * @note It is not allowed to call @ref pm_notifier_unregister or
  *       @ref pm_notifier_register from these callbacks because they are called
  *       with the spin locked in those functions.
@@ -202,6 +207,27 @@ void pm_system_resume(void);
  * @param substate_id Power substate id.
  */
 void pm_state_set(enum pm_state state, uint8_t substate_id);
+
+/**
+ * @brief Attempt to enter a power state and report the outcome.
+ *
+ * Platforms with @kconfig{CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS}
+ * implement this hook instead of @ref pm_state_set. Interrupt dispatch
+ * must stay locked until system PM has completed recovery.
+ *
+ * A successful return means entry completed and each domain mapped to the
+ * selected state and substate lost context and has power again. On failure,
+ * the hook must undo its entry changes before returning, with no loss of
+ * device context. The core will unwind device suspension and balance the
+ * state notifications, but will not run the SoC exit hook on failure.
+ *
+ * @param state Power state.
+ * @param substate_id Power substate id.
+ *
+ * @retval 0 The system entered and returned from the power state.
+ * @retval -errno The system did not enter the state.
+ */
+int pm_state_set_with_result(enum pm_state state, uint8_t substate_id);
 
 /**
  * @brief Do any SoC or architecture specific post ops after sleep state exits.

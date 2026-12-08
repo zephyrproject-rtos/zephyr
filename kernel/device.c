@@ -209,11 +209,20 @@ int z_impl_device_deinit(const struct device *dev)
 		return -ENOTSUP;
 	}
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_notification_hold) {
+		return -EBUSY;
+	}
+#endif
 	ret = dev->ops.deinit(dev);
 	if (ret < 0) {
 		return ret;
 	}
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	dev->state->pm_power_loss = false;
+	dev->state->pm_system_suspended = false;
+#endif
 	dev->state->initialized = false;
 
 	return 0;
