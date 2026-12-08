@@ -11,8 +11,8 @@
 
 / {
 	zephyr,user {
-		/* Group 0 (adc_read), then the channels of groups 1 and 2. */
-		io-channels = <&adc0 12>, <&adc0 0>, <&adc0 1>;
+		/* Group 0 (adc_read), the channels of groups 1 and 2, then FIR0. */
+		io-channels = <&adc0 12>, <&adc0 0>, <&adc0 1>, <&adc0 30>;
 		wm-trigger = <1>;
 		poll-trigger = <7>;
 	};
@@ -35,10 +35,10 @@
 		zephyr,resolution = <12>;
 	};
 
-	/* Two 16-word buffers: buffer 0 interrupts at 4 words, buffer 1 is polled. */
+	/* Four 8-word buffers: buffer 0 interrupts at 4 words, 1 and 2 are polled. */
 	fifo {
 		compatible = "infineon,hppass-sar-fifo";
-		fifo-levels = <4 0>;
+		fifo-levels = <4 0 0 0>;
 	};
 
 	sequencer {
@@ -65,9 +65,40 @@
 		};
 	};
 
+	/* 16-tap moving average of the potentiometer, 1/16 per tap in Q1.15. */
+	fir-0 {
+		compatible = "infineon,hppass-sar-fir";
+		infineon,input-channel = <12>;
+		infineon,coefficients = <0x0800 0x0800 0x0800 0x0800
+					 0x0800 0x0800 0x0800 0x0800
+					 0x0800 0x0800 0x0800 0x0800
+					 0x0800 0x0800 0x0800 0x0800>;
+	};
+
+	/* 4-tap moving average of channel 0, silent for its first 16 samples. */
+	fir-1 {
+		compatible = "infineon,hppass-sar-fir";
+		fifo-sel = <IFX_HPPASS_SAR_FIFO_2>;
+		infineon,input-channel = <0>;
+		infineon,coefficients = <0x2000 0x2000 0x2000 0x2000
+					 0x0000 0x0000 0x0000 0x0000
+					 0x0000 0x0000 0x0000 0x0000
+					 0x0000 0x0000 0x0000 0x0000>;
+		infineon,wait-tap-init;
+	};
+
 	channel@1 {
 		reg = <1>;
 		fifo-sel = <IFX_HPPASS_SAR_FIFO_1>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,resolution = <12>;
+	};
+
+	/* FIR0 output, read back through adc_read() like any other channel. */
+	channel@1e {
+		reg = <IFX_HPPASS_SAR_FIR0_CHANNEL>;
 		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
 		zephyr,gain = "ADC_GAIN_1";
 		zephyr,reference = "ADC_REF_INTERNAL";

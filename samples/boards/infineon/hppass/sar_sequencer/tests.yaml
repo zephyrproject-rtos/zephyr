@@ -28,3 +28,6 @@ tests:
         - "FIFO\\[0\\] watermark: 4 words, channel 0:"
         - "FIFO\\[1\\] polled: 3 words, channel 1:"
         - "adc_read channel 12: -?\\d+ = -?\\d+ mV"
+        - "FIR0: -?\\d+"
+        - "FIR0 reloaded, taps 0x2000 0x2000 0x2000 0x2000 0x0000"
+        - "FIFO\\[2\\] FIR1: 4 words, channel \\d+:"
