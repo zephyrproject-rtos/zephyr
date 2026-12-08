@@ -18,7 +18,7 @@ class ProbeRsBinaryRunner(ZephyrBinaryRunner):
                  dev_id=None,
                  erase=False,
                  reset=False,
-                 protocol='swd',
+                 protocol=None,
                  speed=None,
                  connect_under_reset=False,
                  verify=False,
@@ -38,7 +38,7 @@ class ProbeRsBinaryRunner(ZephyrBinaryRunner):
         if dev_id is not None:
             self.args += ['--probe', dev_id]
 
-        if protocol != 'swd':
+        if protocol is not None:
             self.args += ['--protocol', protocol]
 
         if speed is not None:
@@ -81,7 +81,7 @@ class ProbeRsBinaryRunner(ZephyrBinaryRunner):
                             help='chip name')
         parser.add_argument('--probe-rs', default='probe-rs',
                             help='path to probe-rs tool, default is probe-rs')
-        parser.add_argument('--protocol', choices=['swd', 'jtag'], default='swd',
+        parser.add_argument('--protocol', choices=['swd', 'jtag'],
                             help='debug protocol to use (swd or jtag)')
         parser.add_argument('--speed', type=int,
                             help='protocol speed in kHz')
