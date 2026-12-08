@@ -5,6 +5,10 @@
 
 #include <zephyr/ztest.h>
 
+#if defined(CONFIG_HPET_TIMER)
+#include <soc.h>
+#endif
+
 /**
  * @brief Kernel timeout churn tests
  * @defgroup kernel_timeout_churn_tests Kernel timeout churn
@@ -345,6 +349,12 @@ ZTEST(timeout_churn, test_timeout_churn_overdue_starvation)
 	 */
 	Z_TEST_SKIP_IFDEF(CONFIG_ARCV2_TIMER);
 	Z_TEST_SKIP_IFDEF(CONFIG_XLNX_PSTTC_TIMER);
+#if defined(CONFIG_HPET_TIMER) && defined(HPET_USE_CUSTOM_REG_ACCESS_FUNCS) \
+		&& defined(HPET_CMP_MIN_DELAY)
+	if (HPET_CMP_MIN_DELAY != 0) {
+		Z_TEST_SKIP();
+	}
+#endif
 
 	k_busy_wait(k_ticks_to_us_ceil32(1U));
 
