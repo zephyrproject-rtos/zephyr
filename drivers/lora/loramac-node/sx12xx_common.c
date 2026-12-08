@@ -546,6 +546,11 @@ int sx12xx_lora_config_gfsk(const struct device *dev, const struct lora_modem_co
 	 */
 	uint32_t bw_ssb = config->bandwidth / 2;
 
+	if (config->packet_len_cb != NULL) {
+		LOG_ERR("GFSK packet length callback not supported");
+		return -ENOTSUP;
+	}
+
 	if (config->bitrate < SX12XX_GFSK_BR_MIN_BPS || config->bitrate > SX12XX_GFSK_BR_MAX_BPS) {
 		LOG_ERR("GFSK bit rate out of range: %u", config->bitrate);
 		return -EINVAL;

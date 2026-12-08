@@ -154,6 +154,30 @@ enum lora_gfsk_pulse_shape {
  */
 #define LORA_GFSK_PREAMBLE_MAX (UINT16_MAX / BITS_PER_BYTE)
 
+/** Most bytes a GFSK packet length callback can take, see @ref lora_gfsk_packet_len_cb */
+#define LORA_GFSK_PACKET_LEN_HDR_MAX 16U
+
+/**
+ * @brief Get the length of a received GFSK packet from its first bytes
+ *
+ * For framing whose length field the radio cannot read itself, for example a
+ * length that is coded or whitened in software along with the rest of the
+ * frame.
+ *
+ * Called by the driver in thread context, from its interrupt handling and with
+ * the driver locked, while the packet is still coming in: it must return
+ * quickly and must not call the LoRa API.
+ *
+ * @param dev       LoRa device
+ * @param hdr       First bytes of the packet, as they were received
+ * @param hdr_len   Number of bytes in @p hdr, @ref lora_modem_config_gfsk.packet_len_hdr
+ * @param user_data @ref lora_modem_config_gfsk.packet_len_user_data
+ * @return Length of the whole packet in bytes, @p hdr included, from @p hdr_len
+ *         to 255, or a negative value to drop the packet and keep listening
+ */
+typedef int (*lora_gfsk_packet_len_cb)(const struct device *dev, const uint8_t *hdr, size_t hdr_len,
+				       void *user_data);
+
 /**
  * @struct lora_modem_config_gfsk
  * Structure containing the configuration of a GFSK modem
@@ -218,6 +242,29 @@ struct lora_modem_config_gfsk {
 
 	/** Set to true to disable the CRC-16-CCITT over the payload */
 	bool packet_crc_disable;
+
+	/**
+	 * Optional. Leave the length of a packet to the caller, for framing
+	 * the radio does not know.
+	 *
+	 * The radio then neither sends nor reads a length byte: a transmission
+	 * goes out as it is given, and a reception ends at the length this
+	 * callback gets from the first @ref packet_len_hdr bytes. Not used with
+	 * @ref fixed_len. The radio checks no CRC on such packets, and a driver
+	 * can require @ref packet_crc_disable. Drivers that select
+	 * CONFIG_LORA_HAS_GFSK_PACKET_LEN_CB support it, others refuse the
+	 * configuration with -ENOTSUP.
+	 */
+	lora_gfsk_packet_len_cb packet_len_cb;
+
+	/** User data passed to @ref packet_len_cb */
+	void *packet_len_user_data;
+
+	/**
+	 * Number of bytes @ref packet_len_cb takes, 1 to
+	 * @ref LORA_GFSK_PACKET_LEN_HDR_MAX
+	 */
+	uint8_t packet_len_hdr;
 };
 
 /**

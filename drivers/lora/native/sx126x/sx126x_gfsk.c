@@ -80,6 +80,11 @@ static int sx126x_validate_gfsk_config(const struct lora_modem_config_gfsk *gfsk
 {
 	uint8_t reg;
 
+	if (gfsk->packet_len_cb != NULL) {
+		LOG_ERR("GFSK packet length callback not supported");
+		return -ENOTSUP;
+	}
+
 	if (gfsk->bitrate < SX126X_GFSK_BR_MIN_BPS || gfsk->bitrate > SX126X_GFSK_BR_MAX_BPS) {
 		LOG_ERR("GFSK bit rate out of range: %u", gfsk->bitrate);
 		return -EINVAL;

@@ -62,6 +62,10 @@ int lbm_lora_config_gfsk(const struct device *dev, const struct lora_modem_confi
 	};
 	int ret;
 
+	if (gfsk->packet_len_cb != NULL) {
+		return -ENOTSUP;
+	}
+
 	if (gfsk->sync_word_len > LORA_GFSK_SYNC_WORD_MAX) {
 		return -EINVAL;
 	}

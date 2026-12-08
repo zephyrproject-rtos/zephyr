@@ -115,6 +115,12 @@ Libraries / Subsystems
     console, semihosting, the IPM console sender, WCH SDI, whisper and the
     Bluetooth monitor, is now LF-only, matching ``printk()``.
 
+* LoRa
+
+  * A GFSK configuration can leave the length of a received packet to the application, for
+    framing the radio does not know, through
+    :c:member:`lora_modem_config_gfsk.packet_len_cb`.
+
 * LoRaWAN
 
   * The native backend now supports the KR920, AS923 and US915 regions

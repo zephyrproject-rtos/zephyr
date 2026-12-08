@@ -63,6 +63,12 @@ config LORA_HAS_GFSK_MODEM
 	  the radio can be put on the air with GFSK, where LORA_GFSK only
 	  compiles the call in.
 
+config LORA_HAS_GFSK_PACKET_LEN_CB
+	bool
+	help
+	  Selected by a driver whose GFSK modem can leave the length of a
+	  packet to the caller, through lora_modem_config_gfsk.packet_len_cb.
+
 config LORA_HAS_RSSI
 	bool
 	help
