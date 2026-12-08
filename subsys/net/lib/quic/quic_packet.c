@@ -28,6 +28,7 @@ struct quic_reply_budget {
 #if defined(CONFIG_NET_TEST)
 uint16_t quic_test_reply_budget_spent;
 uint64_t quic_test_reset_final_size;
+uint64_t quic_test_crypto_close_code;
 #endif
 
 static bool quic_reply_budget_take(struct quic_reply_budget *budget)
@@ -76,11 +77,18 @@ static int quic_handle_crypto_frame_error(struct quic_endpoint *ep, int ret)
 
 	switch (ret) {
 	/* Transport-level errors kept as-is. -EPROTO covers a CRYPTO overlap
-	 * mismatch and a prohibited TLS KeyUpdate (RFC 9001 Section 6).
+	 * mismatch.
 	 */
 	case -EPROTO:
 		error_code = QUIC_ERROR_PROTOCOL_VIOLATION;
 		reason = "CRYPTO protocol violation";
+		break;
+	/* -ENOMSG is a handshake message that must not arrive, such as a
+	 * TLS KeyUpdate (RFC 9001 Section 6).
+	 */
+	case -ENOMSG:
+		error_code = QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_UNEXPECTED_MESSAGE;
+		reason = "unexpected message";
 		break;
 	case -ENOMEM:
 		error_code = QUIC_ERROR_CRYPTO_BUFFER_EXCEEDED;
@@ -124,6 +132,10 @@ static int quic_handle_crypto_frame_error(struct quic_endpoint *ep, int ret)
 		 */
 		return ret;
 	}
+
+#if defined(CONFIG_NET_TEST)
+	quic_test_crypto_close_code = error_code;
+#endif
 
 	return quic_send_frame_close(ep, QUIC_FRAME_TYPE_CRYPTO, error_code, reason);
 }
