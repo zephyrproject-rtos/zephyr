@@ -2162,14 +2162,17 @@ static int build_server_hello(struct quic_tls_context *ctx,
 	return 0;
 }
 
+#define TLS_HANDSHAKE_HEADER_LEN 4U
+
 /*
- * Wrap message with handshake header
+ * Wrap a message with its handshake header. The caller may build the body
+ * directly after the header.
  */
 static int wrap_handshake_message(uint8_t msg_type,
 				  const uint8_t *msg, size_t msg_len,
 				  uint8_t *out, size_t out_size, size_t *out_len)
 {
-	if (out_size < msg_len + 4) {
+	if (out_size < msg_len + TLS_HANDSHAKE_HEADER_LEN) {
 		return -ENOBUFS;
 	}
 
@@ -2177,9 +2180,11 @@ static int wrap_handshake_message(uint8_t msg_type,
 	out[1] = (msg_len >> 16) & 0xFF;
 	out[2] = (msg_len >> 8) & 0xFF;
 	out[3] = msg_len & 0xFF;
-	memcpy(&out[4], msg, msg_len);
+	if (msg != &out[TLS_HANDSHAKE_HEADER_LEN]) {
+		memcpy(&out[TLS_HANDSHAKE_HEADER_LEN], msg, msg_len);
+	}
 
-	*out_len = msg_len + 4;
+	*out_len = msg_len + TLS_HANDSHAKE_HEADER_LEN;
 
 	return 0;
 }
