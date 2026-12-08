@@ -331,6 +331,10 @@ static ALWAYS_INLINE struct net_pkt *rtp_create_net_pkt(struct rtp_session *sess
 		}
 
 		net_pkt_set_ipv4_ttl(pkt, CONFIG_RTP_MCAST_TTL);
+		if (IS_ENABLED(CONFIG_NET_IP_DSCP_ECN)) {
+			net_pkt_set_ip_dscp(pkt, rtp_context->dscp);
+			net_pkt_set_priority(pkt, net_ipv4_dscp_to_priority(rtp_context->dscp));
+		}
 
 		if_addr = net_if_ipv4_select_src_addr(rtp_context->iface, &sock_addr_in->sin_addr);
 		if (if_addr == NULL) {
@@ -361,6 +365,10 @@ static ALWAYS_INLINE struct net_pkt *rtp_create_net_pkt(struct rtp_session *sess
 		}
 
 		net_pkt_set_ipv6_hop_limit(pkt, CONFIG_RTP_MCAST_TTL);
+		if (IS_ENABLED(CONFIG_NET_IP_DSCP_ECN)) {
+			net_pkt_set_ip_dscp(pkt, rtp_context->dscp);
+			net_pkt_set_priority(pkt, net_ipv6_dscp_to_priority(rtp_context->dscp));
+		}
 
 		if_addr6 =
 			net_if_ipv6_select_src_addr(rtp_context->iface, &sock_addr_in6->sin6_addr);
