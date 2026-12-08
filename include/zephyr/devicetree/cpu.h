@@ -167,6 +167,61 @@ extern "C" {
 	DT_FOREACH_CPU_OKAY_SEP_VARGS_HELPER(fn, sep, __VA_ARGS__)
 
 /**
+ * @brief Get the node identifier of a CPU node by index
+ *
+ * CPU nodes are indexed in the order DT_FOREACH_CPU() visits them.
+ *
+ * Example devicetree fragment:
+ *
+ * @code{.dts}
+ *     cpus {
+ *             cpu@0 {
+ *                     device_type = "cpu";
+ *                     reg = <0>;
+ *                     status = "disabled";
+ *             };
+ *             cpu@1 {
+ *                     device_type = "cpu";
+ *                     reg = <1>;
+ *             };
+ *     };
+ * @endcode
+ *
+ * Example usage:
+ *
+ * @code{.c}
+ *     DT_CPU_BY_IDX(1) // same as DT_PATH(cpus, cpu_1)
+ *     DT_CPU_STATUS_OKAY_BY_IDX(0) // same as DT_PATH(cpus, cpu_1)
+ * @endcode
+ *
+ * Use DT_NODE_EXISTS() to check whether a CPU node with the given index
+ * exists.
+ *
+ * @param idx index of the CPU node, starting at 0
+ * @return node identifier of the CPU node at that index
+ *
+ * @see DT_CPU_STATUS_OKAY_BY_IDX
+ */
+#define DT_CPU_BY_IDX(idx) DT_CAT(DT_CPU_IDX_, idx)
+
+/**
+ * @brief Get the node identifier of a CPU node whose status is "okay" by
+ *        index
+ *
+ * CPU nodes are indexed in the order DT_FOREACH_CPU_STATUS_OKAY() visits
+ * them, so index 0 is the first enabled CPU node.
+ *
+ * Use DT_NODE_EXISTS() to check whether an enabled CPU node with the given
+ * index exists.
+ *
+ * @param idx index of the enabled CPU node, starting at 0
+ * @return node identifier of the enabled CPU node at that index
+ *
+ * @see DT_CPU_BY_IDX
+ */
+#define DT_CPU_STATUS_OKAY_BY_IDX(idx) DT_CAT(DT_CPU_OKAY_IDX_, idx)
+
+/**
  * @}
  */
 
