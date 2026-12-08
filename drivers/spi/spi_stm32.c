@@ -359,6 +359,17 @@ static int spi_stm32_dma_tx_load(const struct device *dev, const uint8_t *buf, s
 	memset(blk_cfg, 0, sizeof(struct dma_block_config));
 	blk_cfg->block_size = len;
 
+	/* TX DMA channel has not been initialized */
+	if (data->dma_tx.channel == STM32_DMA_CHANNEL_AUTO) {
+		int chan = dma_request_channel(data->dma_tx.dma_dev, NULL);
+
+		if (chan < 0) {
+			LOG_ERR("Failed to request DMA channel: %d", chan);
+			return -ENODEV;
+		}
+		data->dma_tx.channel = chan;
+	}
+
 	/* tx direction has memory as source and periph as dest. */
 	if (buf == NULL || len == 0) {
 		/* if tx buff is null, then sends NOP on the line. */
@@ -424,6 +435,16 @@ static int spi_stm32_dma_rx_load(const struct device *dev, uint8_t *buf, size_t 
 	memset(blk_cfg, 0, sizeof(struct dma_block_config));
 	blk_cfg->block_size = len;
 
+	/* RX DMA channel has not been initialized */
+	if (data->dma_rx.channel == STM32_DMA_CHANNEL_AUTO) {
+		int chan = dma_request_channel(data->dma_rx.dma_dev, NULL);
+
+		if (chan < 0) {
+			LOG_ERR("Failed to request DMA channel: %d", chan);
+			return -ENODEV;
+		}
+		data->dma_rx.channel = chan;
+	}
 
 	/* rx direction has periph as source and mem as dest. */
 	if (buf == NULL || len == 0) {
@@ -2720,10 +2741,15 @@ static int spi_stm32_init(const struct device *dev)
 
 
 #ifdef CONFIG_SPI_STM32_DMA
+/* The DMAs described in the SoC device tree are used only once a board enables them */
+#define SPI_DMA_CHANNEL_OR_NULL(id, dir)					\
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(STM32_DT_INST_DMA_CTLR(id, dir)),	\
+		    (SPI_DMA_CHANNEL_INIT(id, dir)),				\
+		    (NULL))
 #define SPI_DMA_CHANNEL(id, dir)						\
 	.dma_##dir = {								\
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(id, dir),			\
-			    (SPI_DMA_CHANNEL_INIT(id, dir)),			\
+			    (SPI_DMA_CHANNEL_OR_NULL(id, dir)),			\
 			    (NULL))						\
 		},
 #define SPI_DMA_STATUS_SEM(id)							\
