@@ -15,10 +15,10 @@
 /* The architecture supplies a lowest-priority, no-access catch-all region. */
 static const struct arm_mpu_region mpu_regions[] = {
 	MPU_REGION_ENTRY("PERIPHERALS", 0x40000000, REGION_IO_ATTR(REGION_512M)),
-	MPU_REGION_ENTRY("PPB", 0xe0000000, REGION_PPB_ATTR(REGION_512M)),
+	MPU_REGION_ENTRY("PPB", 0xe0000000U, REGION_PPB_ATTR(REGION_512M)),
 
 	/* Keep shared DDR non-cacheable and XN outside the selected application RAM. */
-	MPU_REGION_ENTRY("DDR", 0x80000000, REGION_RAM_NOCACHE_ATTR(REGION_1G)),
+	MPU_REGION_ENTRY("DDR", 0x80000000U, REGION_RAM_NOCACHE_ATTR(REGION_1G)),
 
 #ifdef CONFIG_XIP
 	/* Application mappings override the broader SoC regions above. */
