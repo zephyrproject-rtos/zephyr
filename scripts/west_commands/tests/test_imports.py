@@ -29,6 +29,7 @@ def test_runner_imports():
         'bflb_flash_command',
         'bflb_mcu_tool',
         'blackmagicprobe',
+        'blhost',
         'bossac',
         'canopen',
         'dediprog',
