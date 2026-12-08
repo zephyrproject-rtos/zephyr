@@ -1703,6 +1703,16 @@ static void dad_queue(struct net_if_addr *ifaddr)
 	ifaddr->dad_start = k_uptime_get_32();
 
 	k_mutex_lock(&global_lock, K_FOREVER);
+
+	/* The address can be released while its timer is handled. The release
+	 * clears is_used before it takes this lock to unlink the node, so either
+	 * this sees the release or the release unlinks what is added here.
+	 */
+	if (!ifaddr->is_used) {
+		k_mutex_unlock(&global_lock);
+		return;
+	}
+
 	sys_slist_find_and_remove(&active_dad_timers, &ifaddr->dad_node);
 	sys_slist_append(&active_dad_timers, &ifaddr->dad_node);
 	k_mutex_unlock(&global_lock);
@@ -1757,7 +1767,9 @@ static void dad_timeout(struct k_work *work)
 		 * this runs without the lock and the entry has already left
 		 * active_dad_timers, which is where net_if_ipv6_addr_rm()
 		 * looks for it. Leave a freed slot alone rather than working
-		 * on it or putting it back on the timer list.
+		 * on it or putting it back on the timer list. It can also be
+		 * freed after this check, so the places that change the address
+		 * look again.
 		 */
 		if (!ifaddr->is_used) {
 			continue;
@@ -1815,6 +1827,12 @@ static void dad_timeout(struct k_work *work)
 		}
 
 		net_if_lock(iface);
+
+		if (!ifaddr->is_used) {
+			net_if_unlock(iface);
+			continue;
+		}
+
 		ifaddr_set_valid(ifaddr);
 		net_if_unlock(iface);
 
