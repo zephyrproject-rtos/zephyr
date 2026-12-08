@@ -11,7 +11,7 @@
 
 /*
  * Since MCUboot runs from RAM, nothing checks if
- * the image writtten to the "mcuboot" partitioon
+ * the image written to the "mcuboot" partition
  * fits it. This check does that.
  * */
 

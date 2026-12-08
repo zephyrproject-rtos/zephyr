@@ -255,7 +255,7 @@ First, connect the NUCLEO-N657X0-Q to your host computer using the ST-Link USB p
                       .. zephyr-app-commands::
                          :zephyr-app: samples/hello_world
                          :board: nucleo_n657x0_q
-                         :west-args: --sysbuild -- -DCONFIG_XIP=n -DSB_CONFIG_MCUBOOT_MODE_RAM_LOAD=y
+                         :west-args: --sysbuild -- -DSB_CONFIG_MCUBOOT_MODE_RAM_LOAD=y
                          :goals: build flash
 
          .. note::
@@ -359,7 +359,7 @@ You can debug an application in the usual way using the :ref:`ST-LINK GDB Server
 
          .. zephyr-app-commands::
             :zephyr-app: samples/hello_world
-            :board: nucleo_n657x0_q/tm32n657xx/fsbl
+            :board: nucleo_n657x0_q/stm32n657xx/fsbl
             :maybe-skip-config:
             :goals: debug
 

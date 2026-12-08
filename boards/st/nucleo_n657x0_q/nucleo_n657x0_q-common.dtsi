@@ -13,18 +13,48 @@
 
 / {
 	chosen {
-		zephyr,console = &usart1;
-		zephyr,dtcm = &dtcm;
-		zephyr,shell-uart = &usart1;
-		zephyr,sram = &axisram2;
-		zephyr,canbus = &fdcan1;
 		volt-sensor0 = &vbat;
 		volt-sensor1 = &vddcore;
 		spi-flash0 = &ospi_nor_flash;
+		zephyr,console = &usart1;
+		zephyr,dtcm = &dtcm;
+		zephyr,shell-uart = &usart1;
+		zephyr,uart-mcumgr = &usart1;
+		zephyr,sram = &axisram2;
+		zephyr,canbus = &fdcan1;
 		zephyr,flash-controller = &ospi_nor_flash;
 		zephyr,flash = &ext_flash;
 		zephyr,code-partition = &slot0_partition;
 		mcuboot,image-ram = &axisram1;
+		zephyr,bootloader-info = &boot_info0;
+	};
+
+	soc {
+		/*
+		 * MCUboot hands the running slot to the application (RAM load mode)
+		 * through the last 1 KB of AXISRAM2, which is taken out of AXISRAM1
+		 * and AXISRAM2 below so that neither image uses it.
+		 */
+		memory@341ffc00 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0x341ffc00 DT_SIZE_K(1)>;
+			ranges = <0x0 0x341ffc00 DT_SIZE_K(1)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			zephyr,memory-region = "RetainedMem";
+
+			retainedmem {
+				compatible = "zephyr,retained-ram";
+				ranges;
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				boot_info0: boot_info@0 {
+					compatible = "zephyr,retention";
+					reg = <0x0 0x100>;
+				};
+			};
+		};
 	};
 
 	leds: leds {
@@ -73,6 +103,14 @@
 		gpio-map = <CSI_IO0 0 &gpioo 5 0>,
 			   <CSI_IO1 0 &gpioa 0 0>;
 	};
+};
+
+&axisram1 {
+	reg = <0x34000000 (DT_SIZE_M(2) - DT_SIZE_K(1))>;
+};
+
+&axisram2 {
+	reg = <0x34180400 (DT_SIZE_K(511) - DT_SIZE_K(1))>;
 };
 
 &gpioo {
@@ -331,12 +369,12 @@ zephyr_udc0: &usbotg_hs1 {
 		ranges = <0x0 0x70000000 DT_SIZE_M(64)>;
 		size = <DT_SIZE_M(512)>; /* 512 Mbits */
 		/*
-		* To get the max Frequency for flash on this board
-		* we need set the (OTP 124 bit  15). This in turn
-		* runs VDDIO3 at 1.8v which enables one to run
-		* external flass memory at more than 50Mhz.
-		* This fuse is not set from factory.
-		*/
+		 * To get the max Frequency for flash on this board
+		 * we need set the (OTP 124 bit  15). This in turn
+		 * runs VDDIO3 at 1.8v which enables one to run
+		 * external flass memory at more than 50Mhz.
+		 * This fuse is not set from factory.
+		 */
 		ospi-max-frequency = <DT_FREQ_M(50)>;
 		spi-bus-width = <XSPI_OCTO_MODE>;
 		data-rate = <XSPI_DTR_TRANSFER>;
