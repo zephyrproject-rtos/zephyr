@@ -21,3 +21,4 @@ elseif(CONFIG_SOC_MIMX94398_M7_1)
 endif()
 
 zephyr_library_sources_ifdef(CONFIG_SOC_IMX943_PM_MCORE pm_mcore.c)
+zephyr_library_sources_ifdef(CONFIG_CPU_CORTEX_M7 mpu_regions.c)
