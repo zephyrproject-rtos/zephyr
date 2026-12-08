@@ -295,7 +295,7 @@ manifest:
         - hal
     - name: hostap
       path: modules/lib/hostap
-      revision: 1b1843fb185f236da2bbc329ea802791a693cc7f
+      revision: 24ff52376456c47d0747f575d288269936c61d59
     - name: liblc3
       revision: 48bbd3eacd36e99a57317a0a4867002e0b09e183
       path: modules/lib/liblc3
