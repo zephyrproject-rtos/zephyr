@@ -41,6 +41,6 @@
 	};
 };
 
-&cpu0 {
+&{/cpus/cpu@0} {
 	cpu-power-states = <&state0 &state1 &state2>;
 };

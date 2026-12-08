@@ -1,0 +1,261 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&test_soc_state_domain {
+	onoff-power-states = <&state2>;
+};
+
+&{/power-states} {
+	fault_state: fault-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <1>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	retained_state: retained-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <2>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	legacy_state: legacy-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <3>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	unmanaged_consumer_state: unmanaged-consumer-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <4>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	mixed_state: mixed-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <5>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	followup_state: followup-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <6>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	nested_state: nested-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <7>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+
+	late_init_state: late-init-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "standby";
+		substate-id = <8>;
+		min-residency-us = <100000>;
+		exit-latency-us = <1000>;
+	};
+};
+
+&{/cpus/cpu@0} {
+	cpu-power-states = <&state0 &state1 &state2 &fault_state &retained_state
+			    &legacy_state &unmanaged_consumer_state &mixed_state
+			    &followup_state &nested_state &late_init_state>;
+};
+
+/ {
+	chosen {
+		zephyr,log-uart = &test_log_uart;
+	};
+
+	test_log_uart: test-log-uart {
+		compatible = "zephyr,log-uart";
+		uarts = <&fault_resource>;
+	};
+
+	consumer: consumer {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
+		depends-on = <&test_dev_soc_state_change>;
+	};
+
+	external_consumer: external-consumer {
+		compatible = "test-device-pm";
+		depends-on = <&test_dev_soc_state_change>;
+	};
+
+	unrelated: unrelated {
+		compatible = "test-device-pm";
+	};
+
+	fault_domain: fault-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&fault_state>;
+		#power-domain-cells = <0>;
+	};
+
+	fault_resource: fault-resource {
+		compatible = "test-device-pm";
+		power-domains = <&fault_domain>;
+	};
+
+	fault_consumer: fault-consumer {
+		compatible = "test-device-pm";
+		power-domains = <&fault_domain>;
+		depends-on = <&fault_resource>;
+	};
+
+	fault_bridge: fault-bridge {
+		compatible = "test-device-pm";
+		depends-on = <&fault_resource>;
+	};
+
+	fault_external: fault-external {
+		compatible = "test-device-pm";
+		depends-on = <&fault_bridge>;
+	};
+
+	fault_independent: fault-independent {
+		compatible = "test-device-pm";
+		power-domains = <&fault_domain>;
+	};
+
+	fault_resume_supplier: fault-resume-supplier {
+		compatible = "test-device-pm";
+	};
+
+	fault_resume_consumer: fault-resume-consumer {
+		compatible = "test-device-pm";
+		power-domains = <&fault_domain>;
+		depends-on = <&fault_resume_supplier>;
+	};
+
+	unmanaged_domain: unmanaged-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&state1>;
+		#power-domain-cells = <0>;
+	};
+
+	unmanaged: unmanaged {
+		compatible = "test-device-pm";
+		power-domains = <&unmanaged_domain>;
+	};
+
+	unmanaged_consumer_domain: unmanaged-consumer-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&unmanaged_consumer_state>;
+		#power-domain-cells = <0>;
+	};
+
+	unmanaged_supplier: unmanaged-supplier {
+		compatible = "test-device-pm";
+		power-domains = <&unmanaged_consumer_domain>;
+	};
+
+	unmanaged_consumer: unmanaged-consumer {
+		compatible = "test-device-pm";
+		depends-on = <&unmanaged_supplier>;
+	};
+
+	legacy_domain: legacy-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&legacy_state>;
+		#power-domain-cells = <0>;
+	};
+
+	legacy: legacy {
+		compatible = "test-device-pm";
+		power-domains = <&legacy_domain>;
+		depends-on = <&unrelated>;
+	};
+
+	mixed_loss_domain: mixed-loss-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&mixed_state>;
+		#power-domain-cells = <0>;
+	};
+
+	mixed_helper: mixed-helper {
+		compatible = "test-device-pm";
+	};
+
+	mixed_supplier: mixed-supplier {
+		compatible = "test-device-pm";
+		power-domains = <&mixed_loss_domain>;
+		depends-on = <&mixed_helper>;
+	};
+
+	notifying_domain: notifying-domain {
+		compatible = "silabs,siwx91x-power-domain";
+		#power-domain-cells = <0>;
+	};
+
+	mixed_consumer: mixed-consumer {
+		compatible = "test-device-pm";
+		power-domains = <&notifying_domain>;
+		depends-on = <&mixed_supplier>;
+	};
+
+	followup_domain: followup-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&followup_state>;
+		#power-domain-cells = <0>;
+	};
+
+	followup_supplier: followup-supplier {
+		compatible = "test-device-pm";
+	};
+
+	followup_consumer: followup-consumer {
+		compatible = "test-device-pm";
+		power-domains = <&followup_domain>;
+		depends-on = <&followup_supplier>;
+	};
+
+	nested_loss_domain: nested-loss-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&nested_state>;
+		#power-domain-cells = <0>;
+	};
+
+	nested_domain: nested-domain {
+		compatible = "power-domain";
+		power-domains = <&nested_loss_domain>;
+		#power-domain-cells = <0>;
+	};
+
+	late_init_domain: late-init-domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&late_init_state>;
+		#power-domain-cells = <0>;
+	};
+
+	deferred_member: deferred-member {
+		compatible = "test-device-pm";
+		power-domains = <&late_init_domain>;
+		zephyr,deferred-init;
+	};
+
+	deinit_member: deinit-member {
+		compatible = "test-device-pm";
+		power-domains = <&late_init_domain>;
+		zephyr,deferred-init;
+	};
+};
