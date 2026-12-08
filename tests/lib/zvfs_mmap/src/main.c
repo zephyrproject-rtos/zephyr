@@ -22,6 +22,7 @@
 
 #define MNT   "/RAM:"
 #define TFILE MNT "/mapped.bin"
+#define KFILE MNT "/kept.bin"
 #define PAGE  CONFIG_ZVFS_MMAP_PAGE_SIZE
 
 /* the fixture file holds this many full pages, plus half a page */
@@ -288,7 +289,9 @@ static void mmap_shared_pages(int fd)
 	c = map(FILE_SPAN, RW, ZVFS_MAP_PRIVATE, fd, 0);
 
 	if (count) {
-		/* the first mapping read the file onto frames; the others took none */
+		/* the first mapping read the file onto frames, any kept ones gone with the open for
+		 * writing above; the others took none
+		 */
 		zassert_true(free_before - free_one >= FILE_SPAN, "%zu bytes for the pages",
 			     free_before - free_one);
 		zassert_equal(k_mem_free_get(), free_one,
@@ -326,11 +329,83 @@ static void mmap_shared_pages(int fd)
 	zassert_ok(zvfs_munmap(b, FILE_SPAN));
 	zassert_ok(zvfs_munmap(a, FILE_SPAN));
 	if (count) {
-		zassert_equal(k_mem_free_get(), free_before, "the file's pages were not freed");
+		zassert_equal(k_mem_free_get(),
+			      IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN) ? free_one : free_before,
+			      "the file's pages were not %s",
+			      IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN) ? "kept" : "freed");
 	}
 	zassert_ok(zvfs_close(fd2));
 	expect_file_byte(fd, 5, file_byte(5));
 }
+
+#ifdef CONFIG_ZVFS_PAGE_CACHE_RETAIN
+/* a file's pages outlive its last mapping, until the file changes or goes; kernel mode: frames */
+static void mmap_retained(void)
+{
+	static const uint8_t tail[6] = {0, 0, 0, 0, 0, 0x5a};
+	size_t free_before = k_mem_free_get();
+	size_t free_mapped;
+	uint8_t *p;
+	int other;
+	int fd = zvfs_open(KFILE, ZVFS_O_RDWR | ZVFS_O_CREAT | ZVFS_O_TRUNC, 0600);
+
+	zassert_true(fd >= 0, "creating %s failed: %d", KFILE, errno);
+	for (size_t i = 0; i < PAGE; i++) {
+		write_file_byte(fd, i, file_byte(i));
+	}
+	/* FAT publishes a file's size on sync: the opens for writing below see it */
+	zassert_ok(zvfs_fsync(fd));
+	p = map(PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	expect_mapped_file(p, 0, PAGE);
+	free_mapped = k_mem_free_get();
+	zassert_true(free_before - free_mapped >= PAGE, "%zu bytes for the page",
+		     free_before - free_mapped);
+	zassert_ok(zvfs_munmap(p, PAGE));
+	zassert_equal(k_mem_free_get(), free_mapped, "the page was not kept");
+
+	/* the next mapping finds the page */
+	p = map(PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	zassert_equal(k_mem_free_get(), free_mapped, "a mapping of a kept file took frames");
+	expect_mapped_file(p, 0, PAGE);
+	zassert_ok(zvfs_munmap(p, PAGE));
+
+	/* a kept file opened for writing is read again, its size and time stamp unchanged or not */
+	other = zvfs_open(KFILE, ZVFS_O_WRONLY, 0);
+	zassert_true(other >= 0, "opening %s for writing failed: %d", KFILE, errno);
+	zassert_equal(k_mem_free_get(), free_before, "%zd bytes kept past the open for writing",
+		      (ssize_t)free_before - (ssize_t)k_mem_free_get());
+	write_file_byte(other, 7, 0xa5);
+	zassert_ok(zvfs_close(other));
+	p = map(PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	zassert_equal(k_mem_free_get(), free_mapped, "%zd bytes for the page read again",
+		      (ssize_t)free_before - (ssize_t)k_mem_free_get());
+	expect_mapped_file(p, 0, 7);
+	zassert_equal(p[7], 0xa5, "the rewritten file was not read again");
+	expect_mapped_file(p + 8, 8, PAGE - 8);
+	zassert_ok(zvfs_munmap(p, PAGE));
+	other = zvfs_open(KFILE, ZVFS_O_WRONLY, 0);
+	zassert_true(other >= 0, "opening %s for writing failed: %d", KFILE, errno);
+	write_file_byte(other, 7, file_byte(7));
+	zassert_ok(zvfs_close(other));
+
+	/* a file that has grown is read again: two pages now, the kept one gone */
+	zassert_equal(zvfs_lseek(fd, PAGE, ZVFS_SEEK_SET), PAGE);
+	zassert_equal(zvfs_write(fd, tail, sizeof(tail)), (ssize_t)sizeof(tail));
+	p = map(2 * PAGE, ZVFS_PROT_READ, ZVFS_MAP_PRIVATE, fd, 0);
+	zassert_equal(k_mem_free_get(), free_mapped - PAGE, "%zd bytes for the pages read again",
+		      (ssize_t)free_mapped - (ssize_t)k_mem_free_get());
+	expect_mapped_file(p, 0, PAGE);
+	zassert_equal(p[PAGE + 5], 0x5a, "the grown file was not read again");
+	zassert_ok(zvfs_munmap(p, 2 * PAGE));
+	zassert_equal(k_mem_free_get(), free_mapped - PAGE, "the pages were not kept");
+
+	/* the pages go with the name */
+	zassert_ok(zvfs_close(fd));
+	zassert_ok(zvfs_unlink(KFILE));
+	zassert_equal(k_mem_free_get(), free_before, "%zd bytes kept past the unlink",
+		      (ssize_t)free_before - (ssize_t)k_mem_free_get());
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE_RETAIN */
 #endif /* CONFIG_ZVFS_PAGE_CACHE */
 
 ZTEST_USER(zvfs_mmap, test_zvfs_mmap)
@@ -416,6 +491,11 @@ ZTEST_USER(zvfs_mmap, test_zvfs_mmap)
 
 #ifdef CONFIG_ZVFS_PAGE_CACHE
 	mmap_shared_pages(fd);
+#endif
+#ifdef CONFIG_ZVFS_PAGE_CACHE_RETAIN
+	if (!k_is_user_context()) {
+		mmap_retained();
+	}
 #endif
 #ifdef CONFIG_ZVFS_MMAP_FIXED
 	mmap_fixed(fd);
@@ -1330,8 +1410,10 @@ ZTEST(zvfs_mmap, test_z_zvfs_mmap_placed)
 	z_zvfs_munmap_placed(self, span, 2 * PAGE);
 	zassert_equal(span[2 * PAGE + 9], 0x22, "the mapping outside the range went too");
 	z_zvfs_munmap_placed(self, span + 2 * PAGE, PAGE);
-	zassert_equal(k_mem_free_get(), free_before, "%zu bytes not given back",
-		      free_before - k_mem_free_get());
+	/* everything back but the file's two pages, when those are kept */
+	zassert_equal(k_mem_free_get(),
+		      IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN) ? free_mapped : free_before,
+		      "%zu bytes not given back", free_before - k_mem_free_get());
 	z_mem_virt_release(span, 3 * PAGE);
 	zassert_ok(zvfs_close(fd));
 }

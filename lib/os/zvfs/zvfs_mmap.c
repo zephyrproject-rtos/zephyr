@@ -201,6 +201,10 @@ struct pc_file {
 	int refs;
 	/* unlinked or renamed: no new mapping joins */
 	bool stale;
+	/* pages kept past their last mapping, and the file as it was when its pages were read */
+	size_t retained;
+	off_t size;
+	struct timespec mtime;
 };
 
 /* a page frame: a page of a file, or the copy a mapping took of one */
@@ -216,6 +220,8 @@ struct pc_page {
 };
 
 static sys_dlist_t pc_files = SYS_DLIST_STATIC_INIT(&pc_files);
+/* files without a mapping whose pages are kept, the one released longest ago first */
+static sys_dlist_t pc_retained = SYS_DLIST_STATIC_INIT(&pc_retained);
 /* one page of kernel address space, mapped onto a frame to fill or zero it; mmap_lock held */
 static uint8_t *pc_window;
 /* a write whose copy ran out of frames: a bus error to z_mem_bus_fault() */
@@ -256,18 +262,6 @@ static inline bool pc_page_exclusive(const struct pc_page *pg)
 	return (pg != &pc_zero) && (pg->file == NULL) && (pg->refs == 1);
 }
 
-static struct k_mem_page_frame *pc_frame_alloc(void)
-{
-	sys_sflist_t frames;
-
-	sys_sflist_init(&frames);
-	if (z_mem_frames_alloc(&frames, 1) != 0) {
-		return NULL;
-	}
-
-	return CONTAINER_OF(sys_sflist_get(&frames), struct k_mem_page_frame, node);
-}
-
 static void pc_frame_free(struct k_mem_page_frame *pf)
 {
 	sys_sflist_t frames;
@@ -278,11 +272,93 @@ static void pc_frame_free(struct k_mem_page_frame *pf)
 	z_mem_frames_free(&frames);
 }
 
-/* one reference less; the page goes with the last. list_lock held */
+/* whether the pages of @a f may outlive its mappings: a file known by serial number, still named */
+static inline bool pc_retains(const struct pc_file *f)
+{
+	return IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN) && (f->ino != 0) && !f->stale;
+}
+
+/* the kept pages of @a f, which has no mapping, and the file; list_lock held */
+static void pc_file_drop(struct pc_file *f)
+{
+	struct pc_page *pg;
+	struct pc_page *next;
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&f->pages, pg, next, node) {
+		sys_dlist_remove(&pg->node);
+		pc_frame_free(pg->pf);
+		k_free(pg);
+	}
+	sys_dlist_remove(&f->node);
+	k_free(f);
+}
+
+/* kept pages, the file released longest ago first, until @a frames are free; list_lock held */
+static size_t pc_reclaim(size_t frames)
+{
+	size_t freed = 0;
+
+	while ((freed < frames) && !sys_dlist_is_empty(&pc_retained)) {
+		struct pc_file *f = CONTAINER_OF(sys_dlist_peek_head(&pc_retained), struct pc_file,
+						 node);
+
+		freed += f->retained;
+		pc_file_drop(f);
+	}
+
+	return freed;
+}
+
+/* kept pages go while free frames are short of the reserve; list_lock held */
+static void pc_retain_trim(void)
+{
+	while (!sys_dlist_is_empty(&pc_retained) &&
+	       (k_mem_free_get() < (size_t)CONFIG_ZVFS_PAGE_CACHE_RESERVE_PAGES * MMAP_PAGE)) {
+		pc_file_drop(CONTAINER_OF(sys_dlist_peek_head(&pc_retained), struct pc_file, node));
+	}
+}
+
+/* @a count frames, kept pages given up for them when there are none; list_lock held */
+static int pc_frames_alloc(sys_sflist_t *frames, size_t count)
+{
+	int ret = z_mem_frames_alloc(frames, count);
+
+	if ((ret != 0) && (pc_reclaim(count) > 0)) {
+		ret = z_mem_frames_alloc(frames, count);
+	}
+
+	return ret;
+}
+
+static struct k_mem_page_frame *pc_frame_alloc(void)
+{
+	sys_sflist_t frames;
+	int ret;
+
+	sys_sflist_init(&frames);
+	K_SPINLOCK(&list_lock) {
+		ret = pc_frames_alloc(&frames, 1);
+	}
+	if (ret != 0) {
+		return NULL;
+	}
+
+	return CONTAINER_OF(sys_sflist_get(&frames), struct k_mem_page_frame, node);
+}
+
+/*
+ * one reference less; the page goes with the last, or is kept for the file's next mapping.
+ * list_lock held
+ */
 static void pc_page_put(struct pc_page *pg)
 {
 	pg->refs--;
 	if ((pg->refs > 0) || (pg == &pc_zero)) {
+		return;
+	}
+	if ((pg->file != NULL) && pc_retains(pg->file) && !pg->dirty) {
+		pg->file->retained++;
+		pc_retain_trim();
 		return;
 	}
 	if (pg->file != NULL) {
@@ -395,6 +471,27 @@ static struct pc_file *pc_file_get(const struct zvfs_mapping *m)
 				break;
 			}
 		}
+		if ((found == NULL) && known) {
+			SYS_DLIST_FOR_EACH_CONTAINER(&pc_retained, f, node) {
+				if ((f->dev == st.dev) && (f->ino == st.ino)) {
+					/*
+					 * kept pages are the file's as long as the file is as it
+					 * was
+					 */
+					if ((f->size == st.size) &&
+					    (f->mtime.tv_sec == st.mtime.tv_sec) &&
+					    (f->mtime.tv_nsec == st.mtime.tv_nsec)) {
+						sys_dlist_remove(&f->node);
+						sys_dlist_append(&pc_files, &f->node);
+						f->refs = 1;
+						found = f;
+					} else {
+						pc_file_drop(f);
+					}
+					break;
+				}
+			}
+		}
 	}
 	if (found != NULL) {
 		return found;
@@ -406,6 +503,8 @@ static struct pc_file *pc_file_get(const struct zvfs_mapping *m)
 	}
 	f->dev = known ? st.dev : 0;
 	f->ino = known ? st.ino : 0;
+	f->size = known ? st.size : 0;
+	f->mtime = known ? st.mtime : (struct timespec){0};
 	f->obj = m->obj;
 	sys_dlist_init(&f->pages);
 	f->refs = 1;
@@ -416,13 +515,26 @@ static struct pc_file *pc_file_get(const struct zvfs_mapping *m)
 	return f;
 }
 
-static void pc_file_put(struct pc_file *f)
+/* one mapping less of the file behind @a m; with the last, the file goes or its pages are kept */
+static void pc_file_put(struct zvfs_mapping *m)
 {
+	struct pc_file *f = m->pc;
 	bool last = false;
 
+	m->pc = NULL;
 	K_SPINLOCK(&list_lock) {
 		f->refs--;
-		if (f->refs == 0) {
+		if (f->refs > 0) {
+			K_SPINLOCK_BREAK;
+		}
+		if (f->retained > 0) {
+			/*
+			 * found again by device and serial number, as long as the file is as it was
+			 * read
+			 */
+			sys_dlist_remove(&f->node);
+			sys_dlist_append(&pc_retained, &f->node);
+		} else {
 			sys_dlist_remove(&f->node);
 			last = true;
 		}
@@ -442,6 +554,10 @@ static struct pc_page *pc_page_get(const struct zvfs_mapping *m, struct pc_file 
 	K_SPINLOCK(&list_lock) {
 		SYS_DLIST_FOR_EACH_CONTAINER(&f->pages, pg, node) {
 			if (pg->index == index) {
+				if (pg->refs == 0) {
+					/* kept past the last mapping: a mapping's again */
+					f->retained--;
+				}
 				pg->refs++;
 				found = pg;
 				break;
@@ -544,8 +660,7 @@ static void pc_storage_free(struct zvfs_mapping *m)
 		m->mem = NULL;
 	}
 	if (m->pc != NULL) {
-		pc_file_put(m->pc);
-		m->pc = NULL;
+		pc_file_put(m);
 	}
 }
 
@@ -655,8 +770,35 @@ void z_zvfs_mmap_unlinked(uint32_t dev, uint64_t ino)
 				f->stale = true;
 			}
 		}
+		SYS_DLIST_FOR_EACH_CONTAINER(&pc_retained, f, node) {
+			if ((f->dev == dev) && (f->ino == ino)) {
+				/* kept for a name that is gone */
+				pc_file_drop(f);
+				break;
+			}
+		}
 	}
 }
+
+#ifdef CONFIG_ZVFS_PAGE_CACHE_RETAIN
+void z_zvfs_mmap_written(uint32_t dev, uint64_t ino)
+{
+	struct pc_file *f;
+
+	if (ino == 0) {
+		return;
+	}
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&pc_retained, f, node) {
+			if ((f->dev == dev) && (f->ino == ino)) {
+				/* kept for a file that is being changed */
+				pc_file_drop(f);
+				break;
+			}
+		}
+	}
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE_RETAIN */
 #else
 static inline bool mapping_cached(const struct zvfs_mapping *m)
 {
@@ -1080,7 +1222,7 @@ static int pc_cow(struct zvfs_mapping *m, size_t idx)
 		}
 		sys_sflist_init(&frames);
 		/* the page as this mapping sees it now */
-		if ((z_mem_frames_alloc(&frames, 1) != 0) ||
+		if ((pc_frames_alloc(&frames, 1) != 0) ||
 		    (z_mem_frames_copy_in(&frames, m->addr + idx * MMAP_PAGE, MMAP_PAGE) != 0)) {
 			z_mem_frames_free(&frames);
 			k_free(copy);
@@ -1641,7 +1783,7 @@ static int mapping_release(struct zvfs_mapping *m)
 			{
 				pc_pages_put(m);
 				if (m->pc != NULL) {
-					pc_file_put(m->pc);
+					pc_file_put(m);
 				}
 			}
 		}

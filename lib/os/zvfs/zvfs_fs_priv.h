@@ -61,6 +61,8 @@ int zvfs_resolve_path(const char *in, char *out, size_t outsz);
  */
 void zvfs_statvfs_from_fs(struct zvfs_statvfs *buf, const struct fs_statvfs *vfs, bool rdonly);
 void zvfs_fs_identity(const char *path, struct zvfs_stat *buf);
+/* the file at @a path is opened for writing or truncated */
+void zvfs_fs_written(const char *path);
 void zvfs_statvfs_root(struct zvfs_statvfs *buf);
 
 /* the mode every stat of a file system entry reports: type plus synthesized permissions */

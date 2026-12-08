@@ -237,6 +237,31 @@ config ZVFS_PAGE_CACHE
 	  mapping is backed from the start. Selected by the consumers that map
 	  files for their code, such as dynamic linking.
 
+config ZVFS_PAGE_CACHE_RETAIN
+	bool "Keep the pages of a file past its last mapping"
+	depends on ZVFS_PAGE_CACHE
+	help
+	  A file's pages stay in the cache when its last mapping goes, so the
+	  next mapping of the file finds them instead of reading the file
+	  again, for as long as free page frames stay above
+	  ZVFS_PAGE_CACHE_RESERVE_PAGES: below that the pages of the file
+	  released longest ago go first, and so do a file's pages when it is
+	  unlinked, truncated or opened for writing. A file whose size or
+	  modification time differs from when
+	  its pages were kept is read afresh, which is as fine as the file
+	  system's time stamps. Without this a file's pages go with its last
+	  mapping.
+
+config ZVFS_PAGE_CACHE_RESERVE_PAGES
+	int "Page frames kept free of retained pages"
+	depends on ZVFS_PAGE_CACHE
+	default 256
+	help
+	  Pages kept past their last mapping (ZVFS_PAGE_CACHE_RETAIN) are
+	  dropped, the file released longest ago first, whenever fewer page
+	  frames than this are free, and before a page frame the cache needs
+	  for a copy or a read is given up on.
+
 config ZVFS_MMAP_PLACED
 	bool "Placed kernel mappings"
 	depends on ZVFS_PAGE_CACHE && PROCESS

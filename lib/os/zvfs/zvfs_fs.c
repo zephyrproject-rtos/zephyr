@@ -196,6 +196,9 @@ int z_impl_zvfs_open(const char *name, int flags, int mode)
 		fs_text_put(name, flags);
 		goto out_err;
 	}
+	if ((flags & ZVFS_O_ACCMODE) != ZVFS_O_RDONLY) {
+		zvfs_fs_written(name);
+	}
 
 	ptr->stream = NULL;
 	ptr->flags = flags & (ZVFS_O_ACCMODE | ZVFS_O_APPEND | ZVFS_O_NONBLOCK);

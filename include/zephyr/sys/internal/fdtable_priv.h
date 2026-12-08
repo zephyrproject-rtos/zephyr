@@ -199,6 +199,17 @@ static inline void z_zvfs_text_exec_put(uint32_t dev, uint64_t ino)
 }
 #endif /* CONFIG_ZVFS_TEXT_BUSY */
 
+#ifdef CONFIG_ZVFS_PAGE_CACHE_RETAIN
+/* the file with this identity is being written: pages kept past their last mapping go */
+void z_zvfs_mmap_written(uint32_t dev, uint64_t ino);
+#else
+static inline void z_zvfs_mmap_written(uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+}
+#endif /* CONFIG_ZVFS_PAGE_CACHE_RETAIN */
+
 #ifdef CONFIG_ZVFS_MMAP_PLACED
 struct k_mem_domain;
 /*
