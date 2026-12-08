@@ -296,6 +296,10 @@ manifest:
     - name: hostap
       path: modules/lib/hostap
       revision: 1b1843fb185f236da2bbc329ea802791a693cc7f
+    - name: libavc
+      url: https://github.com/changyeon-jo/libavc
+      revision: c09468036407b4f17d8b9b369b90a78d486d12b4
+      path: modules/lib/libavc
     - name: liblc3
       revision: 48bbd3eacd36e99a57317a0a4867002e0b09e183
       path: modules/lib/liblc3

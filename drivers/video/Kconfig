@@ -72,6 +72,12 @@ config VIDEO_ENCODER_H264
 config VIDEO_ENCODER_JPEG
 	bool "JPEG video encoder support"
 
+config VIDEO_SW_M2M
+	bool
+	help
+	  Helper for software memory-to-memory codecs, selected by the drivers
+	  using it.
+
 # zephyr-keep-sorted-start
 source "drivers/video/Kconfig.arducam_mega"
 source "drivers/video/Kconfig.emul_imager"
@@ -82,6 +88,9 @@ source "drivers/video/Kconfig.hm01b0"
 source "drivers/video/Kconfig.hm0360"
 source "drivers/video/Kconfig.imx219"
 source "drivers/video/Kconfig.imx335"
+source "drivers/video/Kconfig.libavc"
+source "drivers/video/Kconfig.libavc_dec"
+source "drivers/video/Kconfig.libavc_enc"
 source "drivers/video/Kconfig.mcux_csi"
 source "drivers/video/Kconfig.mcux_flexio"
 source "drivers/video/Kconfig.mcux_jpegdec"
