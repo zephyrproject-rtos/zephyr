@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: sk_am64/am6442/a53
+name: TI AM64X A53 Starter Kit (SK)
+type: mcu
+arch: arm64
+toolchain:
+  - zephyr
+  - cross-compile
+ram: 32768
+testing:
+  ignore_tags:
+    - net
+    - bluetooth
+vendor: ti
