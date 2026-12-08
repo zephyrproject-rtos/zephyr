@@ -19,3 +19,8 @@ tests:
     platform_allow:
       - nrf54lm20dk/nrf54lm20b/cpuapp
     tags: dap
+  sample.dap.bulk.nrf54lm20.flpr:
+    build_only: true
+    platform_allow:
+      - nrf54lm20dk/nrf54lm20b/cpuflpr
+    tags: dap
