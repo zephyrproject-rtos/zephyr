@@ -247,4 +247,20 @@ config KCONFIG_DT_MTD_RANGE_4000
 
 endmenu
 
+config TEST_DT_CPU_PATH
+	string
+	default "$(dt_cpu_path,1)"
+
+config TEST_DT_CPU_PATH_PAST_END
+	string
+	default "$(dt_cpu_path,3)"
+
+config TEST_DT_CPU_OKAY_PATH
+	string
+	default "$(dt_cpu_okay_path,0)"
+
+config TEST_DT_CPU_OKAY_PATH_PAST_END
+	string
+	default "$(dt_cpu_okay_path,2)"
+
 source "Kconfig.zephyr"
