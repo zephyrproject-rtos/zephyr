@@ -16,6 +16,7 @@ tests:
        CONFIG_SOC_SERIES_IMXRT6XX or CONFIG_SOC_SERIES_IMXRT5XX or
        CONFIG_SOC_FAMILY_GD_GD32 or SOC_SERIES_GD32VF103 or CONFIG_SOC_MAX32655)
     platform_exclude:
+      - ensemble_e1c_dk/ae1c1f4051920ph0/rtss_he
       - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he
       - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he/sram
       - ensemble_e8_ak/ae822fa0e5597bs0/rtss_hp

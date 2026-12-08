@@ -17,6 +17,7 @@ common:
       - "Task watchdog sample application."
   depends_on: watchdog
   platform_exclude:
+    - ensemble_e1c_dk/ae1c1f4051920ph0/rtss_he
     - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he
     - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he/sram
     - ensemble_e8_ak/ae822fa0e5597bs0/rtss_hp
