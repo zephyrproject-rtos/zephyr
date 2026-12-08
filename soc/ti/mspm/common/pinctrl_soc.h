@@ -22,6 +22,21 @@
 #define MSP_GPIO_WAKEUP_ENABLE          (27)
 #define MSP_GPIO_WAKEUP_COMPARE         (28)
 
+#define MSPM0_PINCM(pinmux) ((pinmux) >> 0x10)
+
+/*
+ * PINCM register array layout differs by SoC family:
+ *   MSPM: IOMUX_BASE + 4 (RESERVED0 word before PINCM[0])
+ *   AM13: IOMUX_BASE + 0 (PINCM[0] is the first register)
+ * Each PINCM register is 4 bytes wide.
+ */
+#if defined(CONFIG_SOC_SERIES_AM13E)
+#define PINCM_BASE_OFFSET 0U
+#else
+#define PINCM_BASE_OFFSET 4U
+#endif
+#define MSPM0_PINCM_ADDR(base, n) ((base) + PINCM_BASE_OFFSET + (uint32_t)(n) * 4U)
+
 #define MSP_PINMUX_INIT(node_id) DT_PROP(node_id, pinmux)
 
 #define MSP_PIN_CONTROL_IOMUX_INIT(node_id)						\
