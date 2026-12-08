@@ -92,13 +92,13 @@ static int bandwidth_to_hz(enum lora_signal_bandwidth bw, uint32_t *bw_hz)
 		*bw_hz = 500000;
 		return 0;
 	case BW_200_KHZ:
-		*bw_hz = 203000;
+		*bw_hz = 203125;
 		return 0;
 	case BW_400_KHZ:
-		*bw_hz = 406000;
+		*bw_hz = 406250;
 		return 0;
 	case BW_800_KHZ:
-		*bw_hz = 812000;
+		*bw_hz = 812500;
 		return 0;
 	default:
 		return -EINVAL;
@@ -120,7 +120,7 @@ static bool should_enable_ldro(enum lora_datarate sf, enum lora_signal_bandwidth
 	/* Symbol time = 2^SF / BW (in seconds) */
 	/* 16.38 ms = 16380 us */
 	/* 2^SF / BW > 0.01638 => 2^SF * 1000000 / BW > 16380 */
-	uint32_t symbol_time_us = ((1 << sf) * 1000000UL) / bw_hz;
+	uint32_t symbol_time_us = ((1UL << sf) * 1000000UL) / bw_hz;
 
 	return symbol_time_us > 16380;
 }
