@@ -130,6 +130,10 @@
 		};
 	};
 
+	aliases {
+		watchdog0 = &wdog0;
+	};
+
 	soc: soc {
 		peripheral_region: memory@1a000000 {
 			compatible = "zephyr,memory-region";
@@ -185,6 +189,18 @@
 			usb_phy_reg: usb-phy {
 				en-offset = <16>;
 			};
+		};
+
+		/*
+		 * CMSDK watchdog in the local high-efficiency region. A timeout
+		 * resets this CPU and does not reset the rest of the SoC.
+		 */
+		wdog0: wdog@40100000 {
+			compatible = "arm,cmsdk-watchdog";
+			reg = <0x40100000 0x1000>;
+			clocks = <&rtss_he_clk>;
+			resets-soc = <0>;
+			status = "disabled";
 		};
 
 		/*

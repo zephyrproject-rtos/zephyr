@@ -42,10 +42,28 @@
 		};
 	};
 
+	aliases {
+		watchdog0 = &wdog0;
+	};
+
 	dtcm: dtcm@20000000 {
 		compatible = "zephyr,memory-region", "arm,dtcm";
 		reg = <0x20000000 DT_SIZE_K(1024)>;
 		zephyr,memory-region = "DTCM";
+	};
+};
+
+&soc {
+	/*
+	 * CMSDK watchdog in the local high-performance region. A timeout
+	 * resets this CPU and does not reset the rest of the SoC.
+	 */
+	wdog0: wdog@40100000 {
+		compatible = "arm,cmsdk-watchdog";
+		reg = <0x40100000 0x1000>;
+		clocks = <&rtss_hp_clk>;
+		resets-soc = <0>;
+		status = "disabled";
 	};
 };
 
