@@ -1158,6 +1158,19 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 
 		ticks_now = ticker_ticks_now_get();
 
+#if defined(CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD)
+		/* In interleaved packing the BIG event is reserved in full, an advertising event
+		 * overlaps it when the yielded repetitions waited for the radio grant, which can
+		 * be for the rest of the event while Wi-Fi uses the radio. Cancel the current
+		 * event, each BIS has transmitted its payloads the yield count of times, otherwise
+		 * the advertising event is skipped in every BIG event.
+		 */
+		if (!is_sequential && !is_next_deadline(next) && !is_next_scan(next) &&
+		    is_payload_sent(lll, is_sequential)) {
+			return -ECANCELED;
+		}
+#endif /* CONFIG_BT_CTLR_COEX_NRF71_BIG_YIELD */
+
 		/* Do not abort current BIG event as next event is a scan or an advertising
 		 * event, i.e. not a connection, a periodic sync or another BIG event. A
 		 * continuous scan event is deferred and resumed after the current event, an
