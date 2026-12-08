@@ -37,6 +37,7 @@ config BASIC_RADIO_RX_BUFFER_COUNT
 	help
 	  Number of RX buffers preallocated by the backend.
 
+rsource "backends/ti/cc23x0/Kconfig"
 # add here more "backends/..."
 
 endif # BASIC_RADIO
