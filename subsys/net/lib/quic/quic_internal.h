@@ -1779,6 +1779,9 @@ size_t quic_close_levels(const struct quic_endpoint *ep,
 			 enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX]);
 int quic_endpoint_send_close(struct quic_endpoint *ep, uint8_t type, uint64_t error_code,
 			     uint64_t frame_type, const char *reason);
+int tls_check_message_order(const struct quic_tls_context *ctx,
+			    enum quic_secret_level level,
+			    uint8_t msg_type);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,

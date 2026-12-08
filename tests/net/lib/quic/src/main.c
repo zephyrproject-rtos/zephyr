@@ -12496,8 +12496,8 @@ ZTEST(net_socket_quic, test_568_handshake_packets_are_acknowledged)
 ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
 {
 	const enum quic_secret_level level = QUIC_SECRET_LEVEL_APPLICATION;
-	/* A handshake message of a type that the receiver skips, and that
-	 * one packet does not hold.
+	/* A NewSessionTicket that one packet does not hold. An extension of
+	 * a type that the receiver skips makes it this long.
 	 */
 	static uint8_t msg[1700];
 	static uint8_t rx_buffer[sizeof(test_ep_a.crypto.rx_buffer)];
@@ -12506,6 +12506,7 @@ ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
 	struct quic_endpoint *server_ep;
 	uint32_t offset;
 	uint64_t packets;
+	size_t pos;
 	int ret;
 
 	reset_test_connect(&peers, "127.0.0.1:54376", "127.0.0.1:19976");
@@ -12531,9 +12532,20 @@ ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
 	packets = server_ep->tx_pn.application;
 	memcpy(rx_buffer, server_ep->crypto.rx_buffer, sizeof(rx_buffer));
 
-	memset(msg, 0xa5, sizeof(msg));
-	msg[0] = 0xfe;
+	memset(msg, 0, sizeof(msg));
+	msg[0] = TLS_HS_NEW_SESSION_TICKET;
 	sys_put_be24(sizeof(msg) - 4U, &msg[1]);
+	pos = 4U;
+	sys_put_be32(3600U, &msg[pos]);		/* ticket_lifetime */
+	pos += 8U;				/* and ticket_age_add */
+	msg[pos++] = 1U;			/* ticket_nonce */
+	msg[pos++] = 0x01;
+	sys_put_be16(16U, &msg[pos]);		/* ticket */
+	pos += 2U + 16U;
+	sys_put_be16(sizeof(msg) - pos - 2U, &msg[pos]);	/* extensions */
+	pos += 2U;
+	sys_put_be16(0xfafaU, &msg[pos]);	/* RFC 8701 GREASE type */
+	sys_put_be16(sizeof(msg) - pos - 4U, &msg[pos + 2U]);
 
 	ret = quic_tls_send_callback(server_ep, level, msg, sizeof(msg));
 	zassert_ok(ret, "Failed to send the message (%d)", ret);
