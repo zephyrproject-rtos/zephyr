@@ -125,8 +125,8 @@ enum {
 	 * of the RPA timeout.
 	 */
 	BT_ADV_RPA_VALID,
-	/* The private random address of the advertiser is being updated. */
-	BT_ADV_RPA_UPDATE,
+	/* Disabled for an RPA update: the RPA rotation enables it again, a stop cancels that. */
+	BT_ADV_RPA_PAUSED,
 	/* The advertiser set is limited by a timeout, or number of advertising
 	 * events, or both.
 	 */
@@ -145,6 +145,10 @@ enum {
 	BT_ADV_USE_IDENTITY,
 	/* Advertiser has been temporarily disabled. */
 	BT_ADV_PAUSED,
+	/* A stop is in progress: an RPA rotation must not pause and resume
+	 * the set.
+	 */
+	BT_ADV_STOPPING,
 	/* Periodic Advertising has been enabled in the controller. */
 	BT_PER_ADV_ENABLED,
 	/* Periodic Advertising parameters has been set in the controller. */
@@ -242,6 +246,8 @@ struct bt_le_ext_adv {
 	struct k_work_delayable	lim_adv_timeout_work;
 #endif /* CONFIG_BT_LIM_ADV */
 };
+
+BUILD_ASSERT(BT_ADV_NUM_FLAGS <= ATOMIC_BITS);
 
 enum {
 	/** Periodic Advertising Sync has been created in the host. */

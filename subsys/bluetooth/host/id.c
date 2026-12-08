@@ -94,10 +94,14 @@ static void adv_id_check_func(struct bt_le_ext_adv *adv, void *data)
 
 static void adv_is_private_enabled(struct bt_le_ext_adv *adv, void *data)
 {
+	const unsigned long blocked =
+		BIT(BT_ADV_STOPPING) | BIT(BT_ADV_USE_IDENTITY);
 	bool *adv_enabled = data;
+	unsigned long flags = (unsigned long)atomic_get(adv->flags);
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
-	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
+	if ((flags & BIT(BT_ADV_RPA_PAUSED)) != 0UL ||
+	    ((flags & BIT(BT_ADV_ENABLED)) != 0UL &&
+	     (flags & blocked) == 0UL)) {
 		*adv_enabled = true;
 	}
 }
@@ -484,7 +488,7 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 			atomic_set_bit(adv->flags, BT_ADV_RPA_VALID);
 		}
 
-		return 0;
+		return err;
 	}
 
 	err = adv_rpa_get(adv, &rpa);
@@ -569,14 +573,36 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 }
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
+static bool adv_try_pause_rpa(struct bt_le_ext_adv *adv, bool check_limited)
+{
+	const unsigned long blocked =
+		BIT(BT_ADV_STOPPING) | BIT(BT_ADV_USE_IDENTITY) |
+		(check_limited ? BIT(BT_ADV_LIMITED) : 0UL);
+	atomic_val_t old_flags;
+	atomic_val_t new_flags;
+
+	do {
+		unsigned long flags;
+
+		old_flags = atomic_get(adv->flags);
+		flags = (unsigned long)old_flags;
+		if ((flags & BIT(BT_ADV_ENABLED)) == 0UL ||
+		    (flags & blocked) != 0UL) {
+			return false;
+		}
+
+		new_flags = (atomic_val_t)(flags | BIT(BT_ADV_RPA_PAUSED));
+	} while (!atomic_cas(adv->flags, old_flags, new_flags));
+
+	return true;
+}
+
 static void adv_pause_rpa(struct bt_le_ext_adv *adv, void *data)
 {
 	bool *adv_enabled = data;
 
 	/* Disable advertising sets to prepare them for RPA update. */
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
-	    !atomic_test_bit(adv->flags, BT_ADV_LIMITED) &&
-	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
+	if (adv_try_pause_rpa(adv, true)) {
 		int err;
 
 		err = bt_le_adv_set_enable_ext(adv, false, NULL);
@@ -584,8 +610,12 @@ static void adv_pause_rpa(struct bt_le_ext_adv *adv, void *data)
 			LOG_ERR("Failed to disable advertising (err %d)", err);
 		}
 
-		atomic_set_bit(adv->flags, BT_ADV_RPA_UPDATE);
 		*adv_enabled = true;
+	} else if (atomic_test_bit(adv->flags, BT_ADV_RPA_PAUSED)) {
+		/* Still paused since an earlier RPA update failed */
+		*adv_enabled = true;
+	} else {
+		/* Not advertising with an RPA, or being stopped */
 	}
 }
 
@@ -609,19 +639,35 @@ static bool le_adv_rpa_timeout(void)
 
 static void adv_enable_rpa(struct bt_le_ext_adv *adv, void *data)
 {
-	if (atomic_test_and_clear_bit(adv->flags, BT_ADV_RPA_UPDATE)) {
-		int err;
+	int err;
 
-		err = bt_id_set_adv_private_addr(adv, adv->options);
-		if (err) {
-			LOG_WRN("Failed to update advertiser RPA address (%d)", err);
-		}
-
-		err = bt_le_adv_set_enable_ext(adv, true, NULL);
-		if (err) {
-			LOG_ERR("Failed to enable advertising (err %d)", err);
-		}
+	if (!atomic_test_bit(adv->flags, BT_ADV_RPA_PAUSED)) {
+		return;
 	}
+
+	err = bt_id_set_adv_private_addr(adv, adv->options);
+	if (err != 0) {
+		/* Resuming with the old RPA would advertise it with the data
+		 * the rpa_expired callback set for the new one. Stay paused
+		 * and retry at the next RPA rotation.
+		 */
+		LOG_ERR("Failed to update advertiser RPA address (%d)", err);
+		return;
+	}
+
+	/* Cleared if the application stopped the set meanwhile */
+	if (!atomic_test_bit(adv->flags, BT_ADV_RPA_PAUSED)) {
+		return;
+	}
+
+	/* The flag stays set during the command: a stop while it is pending cancels the retry */
+	err = bt_le_adv_set_enable_ext(adv, true, NULL);
+	if (err != 0) {
+		LOG_ERR("Failed to enable advertising (err %d)", err);
+		return;
+	}
+
+	atomic_clear_bit(adv->flags, BT_ADV_RPA_PAUSED);
 }
 
 static void le_update_private_addr(void)
@@ -652,14 +698,27 @@ static void le_update_private_addr(void)
 	if (IS_ENABLED(CONFIG_BT_BROADCASTER) &&
 	    !(IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 	      BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features))) {
-		adv = bt_le_adv_lookup_legacy();
+		bool paused = false;
 
-		if (adv &&
-		    atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
-		    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
+		adv = bt_le_adv_lookup_legacy();
+		if (adv != NULL) {
+			paused = adv_try_pause_rpa(adv, false);
+		}
+
+		if (paused) {
 			adv_enabled = true;
 			id = adv->id;
-			bt_le_adv_set_enable_legacy(adv, false);
+			err = bt_le_adv_set_enable_legacy(adv, false);
+			if (err) {
+				LOG_ERR("Failed to disable advertising (%d)",
+					err);
+			}
+		} else if (adv != NULL &&
+			   atomic_test_bit(adv->flags, BT_ADV_RPA_PAUSED)) {
+			adv_enabled = true;
+			id = adv->id;
+		} else {
+			/* Not advertising with a private address */
 		}
 	}
 
@@ -679,6 +738,7 @@ static void le_update_private_addr(void)
 	}
 
 	if (IS_ENABLED(CONFIG_BT_BROADCASTER) && adv != NULL &&
+	    adv == bt_le_adv_lookup_legacy() &&
 	    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
 		/* The legacy advertiser advertises with the device-wide
 		 * random address that was just refreshed.
@@ -693,8 +753,14 @@ static void le_update_private_addr(void)
 	}
 
 	if (IS_ENABLED(CONFIG_BT_BROADCASTER) &&
-	    adv && adv_enabled) {
-		bt_le_adv_set_enable_legacy(adv, true);
+	    adv != NULL && adv == bt_le_adv_lookup_legacy() &&
+	    atomic_test_bit(adv->flags, BT_ADV_RPA_PAUSED)) {
+		err = bt_le_adv_set_enable_legacy(adv, true);
+		if (err != 0) {
+			LOG_ERR("Failed to enable advertising (err %d)", err);
+		} else {
+			atomic_clear_bit(adv->flags, BT_ADV_RPA_PAUSED);
+		}
 	}
 
 #if defined(CONFIG_BT_OBSERVER)
@@ -1965,7 +2031,9 @@ static bool is_legacy_adv_using_nrpa(void)
 
 	adv = bt_le_adv_lookup_legacy();
 
-	return adv != NULL && atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
+	return adv != NULL &&
+	       ((unsigned long)atomic_get(adv->flags) &
+		(BIT(BT_ADV_ENABLED) | BIT(BT_ADV_RPA_PAUSED))) != 0UL &&
 	       (adv->options & BT_LE_ADV_OPT_USE_NRPA) != 0U;
 }
 
@@ -2070,7 +2138,9 @@ static bool is_legacy_adv_enabled(void)
 
 	adv = bt_le_adv_lookup_legacy();
 
-	return adv != NULL && atomic_test_bit(adv->flags, BT_ADV_ENABLED);
+	return adv != NULL &&
+	       ((unsigned long)atomic_get(adv->flags) &
+		(BIT(BT_ADV_ENABLED) | BIT(BT_ADV_RPA_PAUSED))) != 0UL;
 }
 
 static bool is_legacy_adv_using_id_addr(void)

@@ -23,6 +23,7 @@
 #include <zephyr/ztest.h>
 
 #if defined(CONFIG_BT_PRIVACY)
+#include <host/conn_internal.h>
 #include <host/hci_core.h>
 #include <host/id.h>
 #include <host/keys.h>
@@ -148,6 +149,32 @@ static void le_read_local_features(struct net_buf *buf, struct net_buf **evt, ui
 	rp = cmd_complete(evt, sizeof(*rp), opcode);
 	rp->status = BT_HCI_ERR_SUCCESS;
 	(void)memset(rp->features, 0, sizeof(rp->features));
+	if (IS_ENABLED(CONFIG_BT_EXT_ADV)) {
+		sys_put_le64(BIT64(BT_LE_FEAT_BIT_EXT_ADV), rp->features);
+	}
+}
+
+static void le_read_max_adv_data_len(struct net_buf *buf, struct net_buf **evt,
+				     uint8_t len, uint16_t opcode)
+{
+	struct bt_hci_rp_le_read_max_adv_data_len *rp;
+
+	ARG_UNUSED(buf);
+	ARG_UNUSED(len);
+
+	rp = cmd_complete(evt, sizeof(*rp), opcode);
+	rp->status = BT_HCI_ERR_SUCCESS;
+	rp->max_adv_data_len = sys_cpu_to_le16(BT_GAP_ADV_MAX_EXT_ADV_DATA_LEN);
+}
+
+static void hook_run_once(void (**hook)(void))
+{
+	void (*func)(void) = *hook;
+
+	if (func != NULL) {
+		*hook = NULL;
+		func();
+	}
 }
 
 static void le_read_supp_states(struct net_buf *buf, struct net_buf **evt, uint8_t len,
@@ -192,9 +219,12 @@ static void command_status(struct net_buf *buf, struct net_buf **evt, uint8_t le
 	cs->opcode = sys_cpu_to_le16(opcode);
 }
 
-/* Whether legacy advertising and scanning are enabled */
+/* Whether legacy/extended advertising and scanning are enabled */
 static bool adv_enabled;
+static bool ext_adv_enabled;
 static bool scan_enabled;
+static void (*ext_adv_disable_hook)(void);
+static void (*random_addr_hook)(void);
 
 /* The address the Host set last with LE Set Random Address */
 static bt_addr_t random_addr;
@@ -205,6 +235,20 @@ static void le_set_adv_enable(struct net_buf *buf, struct net_buf **evt, uint8_t
 	const struct bt_hci_cp_le_set_adv_enable *cp = net_buf_pull_mem(buf, sizeof(*cp));
 
 	adv_enabled = cp->enable != 0U;
+	generic_success(buf, evt, len, opcode);
+}
+
+static void le_set_ext_adv_enable(struct net_buf *buf, struct net_buf **evt,
+				  uint8_t len, uint16_t opcode)
+{
+	const struct bt_hci_cp_le_set_ext_adv_enable *cp =
+		net_buf_pull_mem(buf, sizeof(*cp));
+
+	if (cp->enable == 0U) {
+		hook_run_once(&ext_adv_disable_hook);
+	}
+
+	ext_adv_enabled = cp->enable != 0U;
 	generic_success(buf, evt, len, opcode);
 }
 
@@ -231,6 +275,7 @@ static void le_set_random_address(struct net_buf *buf, struct net_buf **evt, uin
 	}
 
 	bt_addr_copy(&random_addr, &cp->bdaddr);
+	hook_run_once(&random_addr_hook);
 	generic_success(buf, evt, len, opcode);
 }
 
@@ -289,6 +334,16 @@ static const struct cmd_handler cmds[] = {
 		BT_HCI_OP_LE_SET_SCAN_ENABLE,
 		sizeof(struct bt_hci_evt_cc_status),
 		le_set_scan_enable,
+	},
+	{
+		BT_HCI_OP_LE_READ_MAX_ADV_DATA_LEN,
+		sizeof(struct bt_hci_rp_le_read_max_adv_data_len),
+		le_read_max_adv_data_len,
+	},
+	{
+		BT_HCI_OP_LE_SET_EXT_ADV_ENABLE,
+		sizeof(struct bt_hci_evt_cc_status),
+		le_set_ext_adv_enable,
 	},
 };
 
@@ -436,10 +491,23 @@ static void id_before(void *fixture)
 	cleanup_secondary_identities();
 }
 
+static struct k_thread rpa_test_stop_thread;
+static bool rpa_test_stop_thread_started;
+
 static void id_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
+	ext_adv_disable_hook = NULL;
+	random_addr_hook = NULL;
+	if (rpa_test_stop_thread_started) {
+		rpa_test_stop_thread_started = false;
+		zassert_ok(k_thread_join(&rpa_test_stop_thread, K_FOREVER),
+			   "Failed to join stop thread");
+	}
+	if (IS_ENABLED(CONFIG_BT_BROADCASTER) && adv_enabled) {
+		(void)bt_le_adv_stop();
+	}
 	cleanup_secondary_identities();
 }
 
@@ -1081,6 +1149,98 @@ static ZTEST(bt_id_public_api, test_rpa_timer_stops_without_active_scanner)
 	zassert_true(active_pending, "The RPA timer stopped for an active scanner");
 }
 #endif /* CONFIG_BT_OBSERVER && !CONFIG_BT_BROADCASTER && CONFIG_BT_RPA_TIMEOUT_DYNAMIC */
+
+#if defined(CONFIG_BT_PERIPHERAL)
+static bool has_pending_adv_conn(void)
+{
+	struct bt_conn *conn = bt_conn_lookup_state_le(
+		BT_ID_DEFAULT, BT_ADDR_LE_NONE, BT_CONN_ADV_CONNECTABLE);
+
+	if (conn == NULL) {
+		return false;
+	}
+
+	bt_conn_unref(conn);
+	return true;
+}
+
+#if defined(CONFIG_BT_EXT_ADV)
+static void start_rpa_rotation_hook(void)
+{
+	bt_work_reschedule(&bt_dev.rpa_update, K_NO_WAIT);
+	k_yield();
+}
+
+static ZTEST(bt_id_public_api, test_rpa_rotation_during_ext_adv_stop)
+{
+	struct bt_le_ext_adv *adv = NULL;
+	struct k_work_sync sync;
+
+	zassert_ok(bt_le_ext_adv_create(BT_LE_EXT_ADV_CONN, NULL, &adv),
+		   "Failed to create advertising set");
+	zassert_ok(bt_le_ext_adv_start(adv, BT_LE_EXT_ADV_START_DEFAULT),
+		   "Failed to start advertising set");
+
+	ext_adv_disable_hook = start_rpa_rotation_hook;
+	zassert_ok(bt_le_ext_adv_stop(adv), "Failed to stop advertising set");
+	zassert_is_null(ext_adv_disable_hook, "Disable command was not sent");
+	(void)k_work_flush_delayable(&bt_dev.rpa_update, &sync);
+
+	zassert_false(ext_adv_enabled,
+		      "The rotation re-enabled a set that was being stopped");
+	zassert_false(has_pending_adv_conn(),
+		      "Stopped set still holds a connection reservation");
+	zassert_ok(bt_le_ext_adv_delete(adv),
+		   "Failed to delete advertising set");
+}
+#else
+static int legacy_stop_err;
+
+static void legacy_stop_thread_func(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	legacy_stop_err = bt_le_adv_stop();
+}
+
+static void stop_legacy_adv_hook(void)
+{
+	static K_THREAD_STACK_DEFINE(stack, 2048);
+
+	(void)k_thread_create(&rpa_test_stop_thread, stack,
+			      K_THREAD_STACK_SIZEOF(stack),
+			      legacy_stop_thread_func, NULL, NULL, NULL,
+			      K_PRIO_COOP(0), 0, K_NO_WAIT);
+	rpa_test_stop_thread_started = true;
+	k_yield();
+}
+
+static ZTEST(bt_id_public_api, test_legacy_adv_stop_during_rpa_rotation)
+{
+	struct bt_le_oob oob = {0};
+
+	zassert_ok(bt_le_adv_start(BT_LE_ADV_CONN_FAST_1, NULL, 0U, NULL, 0U),
+		   "Failed to start legacy advertising");
+
+	random_addr_hook = stop_legacy_adv_hook;
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob),
+		   "Failed to rotate the RPAs");
+	zassert_is_null(random_addr_hook,
+			"The rotation did not set a random address");
+	zassert_ok(k_thread_join(&rpa_test_stop_thread, K_FOREVER),
+		   "Failed to join stop thread");
+	rpa_test_stop_thread_started = false;
+	zassert_ok(legacy_stop_err, "Failed to stop legacy advertising");
+
+	zassert_false(adv_enabled,
+		      "The rotation re-enabled stopped legacy advertising");
+	zassert_false(has_pending_adv_conn(),
+		      "Stopping paused legacy advertising leaked its connection");
+}
+#endif /* defined(CONFIG_BT_EXT_ADV) */
+#endif /* defined(CONFIG_BT_PERIPHERAL) */
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
 /* The public identity address reaches the driver through the common driver
