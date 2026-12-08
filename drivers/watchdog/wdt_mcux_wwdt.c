@@ -52,6 +52,7 @@ struct mcux_wwdt_data {
 	wwdt_config_t wwdt_config;
 	enum mcux_wwdt_state state;
 	bool active_before_sleep;
+	bool busy_owned;
 	bool runtime_owned;
 };
 
@@ -225,6 +226,12 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 			return err != 0 ? err : ret;
 		}
 		pm_policy_device_power_lock_get(dev);
+		if (IS_ENABLED(CONFIG_PM_DEVICE)) {
+			data->busy_owned = !pm_device_is_busy(dev);
+			if (data->busy_owned) {
+				pm_device_busy_set(dev);
+			}
+		}
 	}
 
 	WWDT_Init(base, &data->wwdt_config);
@@ -271,6 +278,10 @@ static int mcux_wwdt_disable(const struct device *dev)
 	data->active_before_sleep = false;
 	irq_unlock(key);
 	pm_policy_device_power_lock_put(dev);
+	if (data->busy_owned) {
+		pm_device_busy_clear(dev);
+		data->busy_owned = false;
+	}
 	LOG_DBG("Disabled the watchdog");
 
 	return mcux_wwdt_runtime_release(dev);
