@@ -33,3 +33,7 @@ endif()
 if(CONFIG_BT_HIDS)
   add_subdirectory(hids)
 endif()
+
+if(CONFIG_BT_RAS)
+  add_subdirectory(ras)
+endif()
