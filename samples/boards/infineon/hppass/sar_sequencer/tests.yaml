@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 sample:
-  name: HPPASS SAR ADC FIFO sample
+  name: HPPASS SAR ADC sequencer sample
 common:
   tags:
     - adc
@@ -13,7 +13,7 @@ common:
   filter: dt_node_has_prop("/zephyr,user","io-channels")
 
 tests:
-  sample.boards.infineon.hppass_sar_fifo:
+  sample.boards.infineon.hppass_sar_sequencer:
     platform_allow:
       - kit_psc3m5_evk/psc3m5fds2afq1
       - kit_psc3m6_eval/psc3m6ges3ahq1
