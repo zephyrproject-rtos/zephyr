@@ -472,6 +472,10 @@ static int mcux_wwdt_resume(const struct device *dev)
 
 static int mcux_wwdt_turn_on(const struct device *dev)
 {
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		return mcux_wwdt_prepare_register_access(dev, false);
+	}
+
 	/*
 	 * Power Management:
 	 * When the system enters sleep mode, this driver maintains awareness
@@ -492,6 +496,14 @@ static int mcux_wwdt_turn_off(const struct device *dev)
 {
 	const struct mcux_wwdt_config *config = dev->config;
 	struct mcux_wwdt_data *data = dev->data;
+
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		if (data->state == MCUX_WWDT_RUNNING) {
+			LOG_ERR("Power removal requested for a running watchdog");
+			return -EBUSY;
+		}
+		return 0;
+	}
 
 	if (data->state == MCUX_WWDT_DISABLED) {
 		data->active_before_sleep = false;
@@ -536,16 +548,14 @@ static int mcux_wwdt_init(const struct device *dev)
 		return ret;
 	}
 
-	ret = clock_control_on(config->clock_dev, config->clock_subsys);
-	if (ret) {
-		LOG_ERR("Failed to enable clock: %d", ret);
-		return ret;
+	if (!MCUX_WWDT_HAS_CLOCK_HALT || !IS_ENABLED(CONFIG_PM_DEVICE)) {
+		ret = clock_control_on(config->clock_dev, config->clock_subsys);
+		if (ret) {
+			LOG_ERR("Failed to enable clock: %d", ret);
+			return ret;
+		}
 	}
 
-	/* The rest of the device init is done from the
-	 * PM_DEVICE_ACTION_TURN_ON in the pm callback
-	 * which is invoked by pm_device_driver_init.
-	 */
 	config->irq_config_func(dev);
 	return pm_device_driver_init(dev, mcux_wwdt_driver_pm_action);
 }
@@ -581,11 +591,15 @@ static DEVICE_API(wdt, mcux_wwdt_api) = {
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(id), DT_INST_IRQ(id, priority), mcux_wwdt_isr,            \
 			    DEVICE_DT_INST_GET(id), 0);                                            \
-		/* Defensive: clear any peripheral status and NVIC pending */                      \
-		WWDT_ClearStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id),                           \
-			      WWDT_GetStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id)));             \
-		k_irq_clear_pending(DT_INST_IRQN(id));                                            \
-		irq_enable(DT_INST_IRQN(id));                                                      \
+		if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {                    \
+			irq_disable(DT_INST_IRQN(id));                                            \
+		} else {                                                                         \
+			/* Defensive: clear any peripheral status and NVIC pending */              \
+			WWDT_ClearStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id),                   \
+				      WWDT_GetStatusFlags((WWDT_Type *)DT_INST_REG_ADDR(id)));     \
+			k_irq_clear_pending(DT_INST_IRQN(id));                                    \
+			irq_enable(DT_INST_IRQN(id));                                              \
+		}                                                                                \
 	}
 
 DT_INST_FOREACH_STATUS_OKAY(MCUX_WWDT_INIT_CONFIG)
