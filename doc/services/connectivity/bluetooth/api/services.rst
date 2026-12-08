@@ -44,3 +44,8 @@ Object Transfer Service
 ***********************
 
 .. doxygengroup:: bt_ots
+
+Ranging Service
+***************
+
+.. doxygengroup:: bt_ras
