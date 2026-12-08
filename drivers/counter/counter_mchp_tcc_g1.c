@@ -22,14 +22,6 @@ LOG_MODULE_REGISTER(counter_mchp_tcc_g1, CONFIG_COUNTER_LOG_LEVEL);
 #define DELAY_US                          (1U)
 #define COMPARE_IRQ_LINE_MAX              (6U)
 
-enum channels {
-	CHANNEL0 = 0,
-	CHANNEL1,
-	CHANNEL2,
-	CHANNEL3,
-	CHANNEL4,
-	CHANNEL5,
-};
 struct mchp_counter_clock {
 	const struct device *clock_dev;
 	clock_control_subsys_t host_core_sync_clk;
@@ -48,6 +40,7 @@ struct counter_mchp_ch_data {
 	counter_alarm_callback_t callback;
 	uint32_t compare_value;
 	void *user_data;
+	bool late_alarm_flag;
 };
 
 struct counter_mchp_dev_data {
@@ -55,8 +48,6 @@ struct counter_mchp_dev_data {
 	void *top_user_data;
 	struct counter_mchp_ch_data *channel_data;
 	uint32_t guard_period;
-	bool late_alarm_flag;
-	uint8_t late_alarm_channel;
 };
 
 struct counter_mchp_dev_config {
@@ -403,11 +394,9 @@ static int32_t counter_mchp_set_alarm(const struct device *const dev, const uint
 			irq_on_late = alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE;
 
 			if (irq_on_late != 0) {
-				data->late_alarm_flag = true;
-				data->late_alarm_channel = chan_id;
-
 				/* Update compare value*/
 				data->channel_data[chan_id].compare_value = ticks;
+				data->channel_data[chan_id].late_alarm_flag = true;
 
 				/* Enable interrupt and trigger immediately */
 #if defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH)
@@ -446,12 +435,16 @@ static int32_t counter_mchp_cancel_alarm(const struct device *const dev, uint8_t
 	struct counter_mchp_dev_data *const data = dev->data;
 	const struct counter_mchp_dev_config *const cfg = dev->config;
 	uint8_t max_channels = cfg->max_channels;
+#if defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH)
+	bool late_alarm_pending = false;
+#endif /* CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH */
 	/* Check for valid channel  */
 	__ASSERT(chan_id < counter_get_num_of_channels(dev), "Invalid channel ID: %u (max %u)",
 		 chan_id, counter_get_num_of_channels(dev));
 
 	/* Set the callback function to NULL */
 	data->channel_data[chan_id].callback = NULL;
+	data->channel_data[chan_id].late_alarm_flag = false;
 
 	/* Clear, and disable interrupt flags */
 	tcc_counter_alarm_irq_disable(cfg->regs, max_channels, chan_id);
@@ -459,7 +452,15 @@ static int32_t counter_mchp_cancel_alarm(const struct device *const dev, uint8_t
 
 /* Clear NVIC Flag to avoid retrigger */
 #if defined(CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH)
-	k_irq_clear_pending(cfg->irq_line);
+	for (uint8_t channel = 0U; channel < max_channels; channel++) {
+		if (data->channel_data[channel].late_alarm_flag) {
+			late_alarm_pending = true;
+		}
+	}
+
+	if (!late_alarm_pending) {
+		k_irq_clear_pending(cfg->irq_line);
+	}
 #else
 	k_irq_clear_pending(cfg->channel_irq_map->comp_irq_line[chan_id]);
 #endif /* CONFIG_SOC_FAMILY_MICROCHIP_PIC32CM_JH */
@@ -524,9 +525,18 @@ static int32_t counter_mchp_set_top_value(const struct device *const dev,
 static uint32_t counter_mchp_get_pending_int(const struct device *const dev)
 {
 	const struct counter_mchp_dev_config *const cfg = dev->config;
+	struct counter_mchp_dev_data *const data = dev->data;
 	tcc_registers_t *const p_regs = cfg->regs;
+	uint32_t enabled = p_regs->TCC_INTENSET;
+	uint32_t pending = p_regs->TCC_INTFLAG & enabled;
 
-	return p_regs->TCC_INTFLAG;
+	for (uint8_t channel = 0U; channel < cfg->max_channels; channel++) {
+		if (data->channel_data[channel].late_alarm_flag) {
+			pending |= TCC_INTFLAG_MC0_Msk << channel;
+		}
+	}
+
+	return pending;
 }
 
 static uint32_t counter_mchp_get_top_value(const struct device *const dev)
@@ -613,8 +623,8 @@ static inline void counter_mchp_channel_irq_handle(const struct device *const de
 	counter_alarm_callback_t cb = data->channel_data[channel].callback;
 
 	/* Immediate interrupt trigger */
-	if ((data->late_alarm_flag == true) && (data->late_alarm_channel == channel)) {
-		data->late_alarm_flag = false;
+	if (data->channel_data[channel].late_alarm_flag) {
+		data->channel_data[channel].late_alarm_flag = false;
 	} else {
 		tcc_counter_alarm_irq_clear(cfg->regs, cfg->max_channels, channel);
 	}
@@ -623,6 +633,7 @@ static inline void counter_mchp_channel_irq_handle(const struct device *const de
 	cc_value = data->channel_data[channel].compare_value;
 
 	if (cb != NULL) {
+		/* Execute callback function  */
 		cb(dev, channel, cc_value, data->channel_data[channel].user_data);
 	}
 }
@@ -632,46 +643,25 @@ static inline void counter_mchp_irq_0_handle(const struct device *const dev)
 	const struct counter_mchp_dev_config *const cfg = dev->config;
 	struct counter_mchp_dev_data *const data = dev->data;
 	tcc_registers_t *const p_regs = cfg->regs;
-	counter_alarm_callback_t late_cb;
-	volatile uint32_t set_flags;
-
-	set_flags = p_regs->TCC_INTFLAG;
-	p_regs->TCC_INTFLAG = set_flags;
+	uint32_t enabled;
+	uint32_t set_flags;
 
 	/* Check for immediate interrupt trigger */
-	if (data->late_alarm_flag) {
-		uint8_t late_alarm_channel = data->late_alarm_channel;
-		struct counter_mchp_ch_data *channel_data =
-			&(data->channel_data[late_alarm_channel]);
-		data->late_alarm_flag = false;
-		late_cb = channel_data->callback;
-		if (late_cb != NULL) {
-			channel_data->callback = NULL;
+	for (uint8_t channel = 0U; channel < cfg->max_channels; channel++) {
+		enabled = p_regs->TCC_INTENSET;
+		set_flags = p_regs->TCC_INTFLAG & enabled & (TCC_INTFLAG_MC0_Msk << channel);
+		p_regs->TCC_INTFLAG = set_flags;
 
-			/* Execute callback function  */
-			late_cb(dev, late_alarm_channel, channel_data->compare_value,
-				channel_data->user_data);
+		if ((set_flags != 0U) || data->channel_data[channel].late_alarm_flag) {
+			counter_mchp_channel_irq_handle(dev, channel);
 		}
-		return;
 	}
 
-	if ((set_flags & TCC_INTFLAG_MC0_Msk) != 0) {
-		counter_mchp_channel_irq_handle(dev, CHANNEL0);
-	}
+	enabled = p_regs->TCC_INTENSET;
+	set_flags = p_regs->TCC_INTFLAG & enabled & TCC_INTFLAG_OVF_Msk;
+	p_regs->TCC_INTFLAG = set_flags;
 
-	if ((set_flags & TCC_INTFLAG_MC1_Msk) != 0) {
-		counter_mchp_channel_irq_handle(dev, CHANNEL1);
-	}
-
-	if ((set_flags & TCC_INTFLAG_MC2_Msk) != 0) {
-		counter_mchp_channel_irq_handle(dev, CHANNEL2);
-	}
-
-	if ((set_flags & TCC_INTFLAG_MC3_Msk) != 0) {
-		counter_mchp_channel_irq_handle(dev, CHANNEL3);
-	}
-
-	if ((set_flags & TCC_INTFLAG_OVF_Msk) != 0) {
+	if (set_flags != 0U) {
 		if (data->top_cb != NULL) {
 			data->top_cb(dev, data->top_user_data);
 		}
