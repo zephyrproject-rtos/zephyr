@@ -2917,6 +2917,10 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 			net_sprint_ipv6_addr(&prefix->prefix),
 			prefix->len);
 
+		/* The timer of a previous finite lifetime is not to expire the
+		 * prefix.
+		 */
+		net_if_ipv6_prefix_unset_timer(prefix);
 		net_if_ipv6_prefix_set_lf(prefix, true);
 		break;
 
@@ -2967,22 +2971,21 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 		uint32_t lifetime;
 
 		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
-			net_if_addr_set_lf(ifaddr, true);
-			return;
-		}
-
-		/* RFC 4862 ch 5.5.3 */
-		if (net_ipv6_slaac_valid_lifetime(ifaddr, valid_lifetime, &lifetime)) {
-			NET_DBG("Timer updating for address %s lifetime %u secs",
-				net_sprint_ipv6_addr(&addr), lifetime);
-
-			net_if_ipv6_addr_update_lifetime(ifaddr, lifetime);
+			net_if_ipv6_addr_infinite_lifetime(ifaddr);
 		} else {
-			NET_DBG("Lifetime %u secs ignored for address %s", valid_lifetime,
-				net_sprint_ipv6_addr(&addr));
-		}
+			/* RFC 4862 ch 5.5.3 */
+			if (net_ipv6_slaac_valid_lifetime(ifaddr, valid_lifetime, &lifetime)) {
+				NET_DBG("Timer updating for address %s lifetime %u secs",
+					net_sprint_ipv6_addr(&addr), lifetime);
 
-		net_if_addr_set_lf(ifaddr, false);
+				net_if_ipv6_addr_update_lifetime(ifaddr, lifetime);
+			} else {
+				NET_DBG("Lifetime %u secs ignored for address %s",
+					valid_lifetime, net_sprint_ipv6_addr(&addr));
+			}
+
+			net_if_addr_set_lf(ifaddr, false);
+		}
 	} else {
 		struct net_if_addr *new_ifaddr;
 
