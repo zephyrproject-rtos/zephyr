@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+&spi0 {
+	radio: lora@0 {
+		compatible = "semtech,sx1276";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		reset-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+		dio-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 4 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 5 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 6 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 7 GPIO_ACTIVE_HIGH>,
+			    <&gpio0 8 GPIO_ACTIVE_HIGH>;
+		power-amplifier-output = "pa-boost";
+	};
+};

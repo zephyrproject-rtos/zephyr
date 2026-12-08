@@ -4110,9 +4110,11 @@ LoRa and LoRaWAN:
     - doc/services/connectivity/lora_lorawan/index.rst
     - tests/subsys/lorawan/
     - tests/drivers/build_all/lora/
+    - tests/drivers/lora/
   labels:
     - "area: LoRa"
   tests:
+    - drivers.lora
     - lorawan
     - sample.lorawan
     - sample.drivers.lora
