@@ -1828,6 +1828,12 @@ static int clock_mspm0_init(const struct device *dev)
 		return ret;
 	}
 
+	/* Park MCLK on SYSOSC during initialization to avoid any conflicts from warm reset */
+	ret = clock_mspm0_configure_mclk(cfg->sysctl, MSPM0_CLOCK_SRC_SYSOSC);
+	if (ret < 0) {
+		return ret;
+	}
+
 #if DT_HFCLK_OKAY
 #if DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFXT)
 	LOG_DBG("HFCLK booting from HFXT");
