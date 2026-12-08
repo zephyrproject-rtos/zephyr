@@ -11,6 +11,7 @@
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/adc.h>
 #include <zephyr/dt-bindings/adc/stm32_adc.h>
+#include <zephyr/linker/section_tags.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/nvmem.h>
 #include <zephyr/pm/device_runtime.h>
@@ -60,7 +61,6 @@ struct stm32_temp_data {
 #if defined(HAS_CALIBRATION)
 	union stm32_dietemp_calib_data calib_data;
 #endif /* HAS_CALIBRATION */
-	int16_t sample_buffer;
 	int16_t raw; /* raw adc Sensor value */
 };
 
@@ -74,6 +74,8 @@ struct stm32_temp_config {
 	const struct device *adc;
 	struct adc_channel_cfg adc_cfg;
 	ADC_TypeDef *adc_base;
+	/* Must be in non-cacheable memory when ADC uses DMA */
+	int16_t *sample_buffer;
 
 #if !defined(HAS_CALIBRATION)
 	float average_slope;		/** Unit: mV/°C */
@@ -213,7 +215,7 @@ static int stm32_temp_sample_fetch(const struct device *dev, enum sensor_channel
 
 	rc = adc_read(cfg->adc, sp);
 	if (rc == 0) {
-		data->raw = data->sample_buffer;
+		data->raw = *cfg->sample_buffer;
 	}
 
 unlock:
@@ -313,8 +315,8 @@ static int stm32_temp_init(const struct device *dev)
 
 	*asp = (struct adc_sequence){
 		.channels = BIT(cfg->adc_cfg.channel_id),
-		.buffer = &data->sample_buffer,
-		.buffer_size = sizeof(data->sample_buffer),
+		.buffer = cfg->sample_buffer,
+		.buffer_size = sizeof(*cfg->sample_buffer),
 		.resolution = CAL_RES,
 #ifdef CONFIG_STM32_TEMP_INJECTED
 		.priority = 1,
@@ -369,9 +371,12 @@ static int stm32_temp_init(const struct device *dev)
 #define STM32_TEMP_DEFINE(inst)									\
 	static struct stm32_temp_data stm32_temp_dev_data_##inst;				\
 												\
+	static int16_t stm32_temp_sample_buffer_##inst __nocache;				\
+												\
 	static const struct stm32_temp_config stm32_temp_dev_config_##inst = {			\
 		.adc = DEVICE_DT_GET(DT_INST_IO_CHANNELS_CTLR(inst)),				\
 		.adc_base = (ADC_TypeDef *)DT_REG_ADDR(DT_INST_IO_CHANNELS_CTLR(inst)),		\
+		.sample_buffer = &stm32_temp_sample_buffer_##inst,				\
 		.adc_cfg = {									\
 			.gain = ADC_GAIN_1,							\
 			.reference = ADC_REF_INTERNAL,						\
