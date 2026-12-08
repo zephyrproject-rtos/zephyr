@@ -362,8 +362,8 @@
  * 16-bit Greyscale format with 8-bit luminance and 8-bit alpha
  *
  * @code{.unparsed}
- *   0          1          2          3
- * | Yyyyyyyy | Aaaaaaaa | Yyyyyyyy | Aaaaaaaa | ...
+ *   0                   1                   2                   3
+ * | Yyyyyyyy Aaaaaaaa | Yyyyyyyy Aaaaaaaa | Yyyyyyyy Aaaaaaaa | Yyyyyyyy Aaaaaaaa | ...
  * @endcode
  */
 #define PIX_FMT_AL88 PIX_FMT_FOURCC('A', 'L', '8', '8')
