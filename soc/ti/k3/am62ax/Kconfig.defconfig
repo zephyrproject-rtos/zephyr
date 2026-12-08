@@ -17,9 +17,6 @@ DT_ONBOARD_OSC_PATH := $(dt_nodelabel_path,onboard_osc)
 config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,$(DT_ONBOARD_OSC_PATH),clock-frequency) if SOC_SERIES_AM62AX_R5
 
-configdefault UART_NS16550_TI_K3
-	default y if SOC_SERIES_AM62AX_R5
-
 config BUILD_OUTPUT_BIN
 	default n if SOC_SERIES_AM62AX_R5
 
