@@ -891,6 +891,12 @@ static int rk3588_cru_verify_nodes(void)
 
 static int clock_control_rk3588_init(const struct device *dev)
 {
+	/*
+	 * The GICv3 ITS is instantiated below the GIC node and has no clock
+	 * phandle, so its clock gate and the gate of its parent have to be
+	 * enabled here, before the interrupt controllers are initialized.
+	 */
+	static const uint16_t its_clocks[] = {ACLK_PCIE_ROOT, ACLK_PHP_GIC_ITS};
 	int ret = rk3588_cru_verify_nodes();
 
 	if (ret != 0) {
@@ -898,6 +904,20 @@ static int clock_control_rk3588_init(const struct device *dev)
 	}
 
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
+	if (IS_ENABLED(CONFIG_GIC_V3_ITS)) {
+		for (size_t i = 0U; i < ARRAY_SIZE(its_clocks); i++) {
+			const struct rk3588_cru_node *node = rk3588_cru_node_lookup(its_clocks[i]);
+
+			if (node == NULL) {
+				return -EINVAL;
+			}
+			ret = rk3588_cru_node_enable(DEVICE_MMIO_GET(dev), node);
+			if (ret != 0) {
+				return ret;
+			}
+		}
+	}
 
 	return 0;
 }
