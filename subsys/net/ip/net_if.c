@@ -2721,24 +2721,16 @@ static void remove_prefix_addresses(struct net_if *iface,
 
 static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 {
-	struct net_if_ipv6 *ipv6;
-
 	net_if_lock(ifprefix->iface);
 
 	NET_DBG("Prefix %s/%d expired",
 		net_sprint_ipv6_addr(&ifprefix->prefix),
 		ifprefix->len);
 
-	ifprefix->is_used = false;
-
-	if (net_if_config_ipv6_get(ifprefix->iface, &ipv6) < 0) {
-		return;
-	}
-
-	/* Remove also all auto addresses if the they have the same prefix.
+	/* The addresses with this prefix are left alone, they have a valid
+	 * lifetime of their own, RFC 4861 ch 6.3.5 and RFC 4862 ch 5.5.3.
 	 */
-	remove_prefix_addresses(ifprefix->iface, ipv6, &ifprefix->prefix,
-				ifprefix->len);
+	ifprefix->is_used = false;
 
 	if (IS_ENABLED(CONFIG_NET_MGMT_EVENT_INFO)) {
 		struct net_event_ipv6_prefix info;
