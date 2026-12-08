@@ -1840,6 +1840,13 @@ static int clock_mspm0_init(const struct device *dev)
 	ret = clock_mspm0_configure_hfclk(cfg->sysctl, MSPM0_CLOCK_SRC_HFXT);
 #else
 	LOG_DBG("HFCLK booting from HFCLK_IN");
+
+	/* USEEXTHFCLK has to go from 0 to 1 but it already may be 1 from warm reset, so clear it */
+	ret = syscon_update_bits(cfg->sysctl, SYSCTL_HSCLKEN_OFFSET, SYSCTL_HSCLKEN_USEEXTHFCLK, 0);
+	if (ret < 0) {
+		return ret;
+	}
+
 	ret = clock_mspm0_configure_hfclk(cfg->sysctl, MSPM0_CLOCK_SRC_HFCLK_IN);
 #endif
 	if (ret < 0) {
