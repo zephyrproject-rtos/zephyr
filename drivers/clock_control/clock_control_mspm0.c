@@ -139,9 +139,11 @@ BUILD_ASSERT(DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFCLK_IN) ||
 		     DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFXT),
 	     "Invalid HFCLK source; must be HFCLK_IN or HFXT");
 
+/* This can be either HFXT or HFCLK_IN */
+#define MSPM0_HFCLK_FREQ DT_PROP(DT_HFCLK_CLOCKS_CTRL, clock_frequency)
+
 #if DT_SAME_NODE(DT_HFCLK_CLOCKS_CTRL, DT_HFXT)
 
-#define MSPM0_HFCLK_FREQ      DT_PROP(DT_HFCLK_CLOCKS_CTRL, clock_frequency)
 #define MSPM0_HFXT_STARTUP_US DT_PROP_OR(DT_HFXT, ti_xtal_startup_delay_us, 0)
 #define MSPM0_HFXT_FREQ_MHZ   (MSPM0_HFCLK_FREQ / MHZ(1))
 
