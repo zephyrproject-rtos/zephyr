@@ -54,6 +54,30 @@ LOG_MODULE_REGISTER(udc_sam_usbhs, CONFIG_UDC_DRIVER_LOG_LEVEL);
 #endif
 
 /*
+ * USBHS_CTRL is always written as a whole word: on SAM3X the UOTGID pin enable
+ * is set after reset and must stay clear for USBHS_CTRL_UIMOD to select device
+ * mode. SAM3X must also power the OTG pad, otherwise clearing
+ * USBHS_DEVCTRL_DETACH does not pull up D+ and the device never appears on the
+ * bus. The pad bit does not exist on E70/S70/V70/V71.
+ */
+#if defined(CONFIG_SOC_SERIES_SAM3X)
+#define SAM_USBHS_CTRL_MODE	(USBHS_CTRL_UIMOD | USBHS_CTRL_OTGPADE)
+#else
+#define SAM_USBHS_CTRL_MODE	USBHS_CTRL_UIMOD
+#endif
+
+/*
+ * Full-speed only operation. SAM3X needs FORCED_FS: in LOW_POWER the controller
+ * signals the bus reset but decodes no packet, so no SETUP is ever received and
+ * the host gives up. The other families keep LOW_POWER.
+ */
+#if defined(CONFIG_SOC_SERIES_SAM3X)
+#define SAM_USBHS_DEVCTRL_SPDCONF_FS	USBHS_DEVCTRL_SPDCONF_FORCED_FS
+#else
+#define SAM_USBHS_DEVCTRL_SPDCONF_FS	USBHS_DEVCTRL_SPDCONF_LOW_POWER
+#endif
+
+/*
  * Endpoint count macros.
  * SAM USBHS has direction-constrained endpoints:
  *   - Odd EPs (0,1,3,5,7,9): IN only
@@ -353,9 +377,8 @@ static void sam_usbhs_enable_clock(void)
 
 	if (!SAM_USBHS_HS_ENABLED) {
 		/*
-		 * Low-Power mode (Full-Speed only) requires a 48 MHz clock
-		 * instead of the 480 MHz UPLL. Configure USB_48M clock as
-		 * UPLLCK/10.
+		 * Full-Speed only operation requires a 48 MHz clock instead of
+		 * the 480 MHz UPLL. Configure USB_48M clock as UPLLCK/10.
 		 */
 		PMC->PMC_USB = PMC_USB_USBDIV(9) | PMC_USB_USBS;
 		PMC->PMC_SCER = PMC_SCER_USBCLK;
@@ -1462,18 +1485,18 @@ static int udc_sam_usbhs_enable(const struct device *dev)
 		return ret;
 	}
 
-	base->USBHS_CTRL = USBHS_CTRL_UIMOD | USBHS_CTRL_USBE | USBHS_CTRL_FRZCLK;
+	base->USBHS_CTRL = SAM_USBHS_CTRL_MODE | USBHS_CTRL_USBE | USBHS_CTRL_FRZCLK;
 	barrier_dsync_fence_full();
 
 	if (SAM_USBHS_HS_ENABLED) {
 		base->USBHS_DEVCTRL = USBHS_DEVCTRL_DETACH | USBHS_DEVCTRL_SPDCONF_NORMAL;
 	} else {
-		base->USBHS_DEVCTRL = USBHS_DEVCTRL_DETACH | USBHS_DEVCTRL_SPDCONF_LOW_POWER;
+		base->USBHS_DEVCTRL = USBHS_DEVCTRL_DETACH | SAM_USBHS_DEVCTRL_SPDCONF_FS;
 	}
 
 	sam_usbhs_enable_clock();
 
-	base->USBHS_CTRL = USBHS_CTRL_UIMOD | USBHS_CTRL_USBE;
+	base->USBHS_CTRL = SAM_USBHS_CTRL_MODE | USBHS_CTRL_USBE;
 
 	while (!(base->USBHS_SR & USBHS_SR_CLKUSABLE)) {
 		k_yield();
@@ -1528,7 +1551,7 @@ static int udc_sam_usbhs_disable(const struct device *dev)
 
 	sam_usbhs_disable_clock();
 
-	base->USBHS_CTRL = USBHS_CTRL_UIMOD | USBHS_CTRL_FRZCLK;
+	base->USBHS_CTRL = SAM_USBHS_CTRL_MODE | USBHS_CTRL_FRZCLK;
 
 	clock_control_off(SAM_DT_PMC_CONTROLLER,
 			  (clock_control_subsys_t)&config->clock_cfg);

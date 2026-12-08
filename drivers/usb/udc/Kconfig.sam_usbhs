@@ -11,7 +11,8 @@ config UDC_SAM_USBHS
 	select EVENTS
 	select UDC_DRIVER_HAS_HIGH_SPEED_SUPPORT if $(DT_SAM_HAS_HIGH_SPEED)
 	help
-	  SAM E70/S70/V70/V71 family USBHS device controller driver.
+	  SAM USBHS device controller driver, covering the SAM3X/3A and the
+	  SAM E70/S70/V70/V71 families.
 
 	  The driver support High-Speed (480 Mbps) and Full-Speed (12 Mbps)
 	  operation.
