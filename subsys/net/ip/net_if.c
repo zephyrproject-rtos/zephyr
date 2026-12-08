@@ -1891,6 +1891,31 @@ static void address_start_timer(struct net_if_addr *ifaddr, uint32_t vlifetime)
 	k_work_reschedule(&address_lifetime_timer, K_NO_WAIT);
 }
 
+void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr)
+{
+	struct net_if *iface;
+
+	/* Lock order: interface lock, then the global lock. */
+	iface = ipv6_ifaddr_iface_lock(ifaddr);
+	if (iface == NULL) {
+		return;
+	}
+
+	k_mutex_lock(&lock, K_FOREVER);
+
+	NET_DBG("Lifetime of %s is infinite", net_sprint_ipv6_addr(&ifaddr->address.in6_addr));
+
+	/* The timer of the previous lifetime would expire the address */
+	(void)sys_slist_find_and_remove(&active_address_lifetime_timers, &ifaddr->lifetime.node);
+	net_timeout_set(&ifaddr->lifetime, 0, 0);
+
+	ifaddr->is_infinite = true;
+
+	k_mutex_unlock(&lock);
+
+	net_if_unlock(iface);
+}
+
 void net_if_ipv6_addr_update_lifetime_locked(struct net_if_addr *ifaddr,
 					     uint32_t vlifetime)
 {
