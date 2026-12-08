@@ -835,6 +835,14 @@ static int adc_stm32_enable(ADC_TypeDef *adc)
 	LL_ADC_Enable(adc);
 #endif
 
+#ifdef LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US
+	if ((LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc)) &
+	     LL_ADC_PATH_INTERNAL_TEMPSENSOR) != 0U) {
+		/* The temperature sensor buffer needs to stabilize after enabling the ADC. */
+		k_busy_wait(LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US);
+	}
+#endif
+
 	return 0;
 }
 
