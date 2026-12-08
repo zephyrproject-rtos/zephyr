@@ -119,7 +119,8 @@ Libraries / Subsystems
 
   * The native backend drives SX1276 and SX1278 transceivers, with the LoRa modem and the FSK
     modem in packet mode for packets of up to 255 bytes, or of any length when streamed
-    (:kconfig:option:`CONFIG_LORA_SX127X_NATIVE`).
+    (:kconfig:option:`CONFIG_LORA_SX127X_NATIVE`). An SX1276 emulator
+    (:kconfig:option:`CONFIG_LORA_SX127X_EMUL`) lets it run on :zephyr:board:`native_sim`.
   * A GFSK configuration can leave the length of a received packet to the application, for
     framing the radio does not know, through
     :c:member:`lora_modem_config_gfsk.packet_len_cb`, and stream the bytes of packets of any

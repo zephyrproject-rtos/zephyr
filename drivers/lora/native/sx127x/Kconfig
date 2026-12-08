@@ -28,3 +28,42 @@ config LORA_SX127X_NATIVE_SLEEP
 	  Place the SX127x radio into sleep mode when idle to reduce power
 	  consumption (0.2 uA vs 1.6 mA in standby) and switch its TCXO off.
 	  Disable to keep the radio in standby for faster response times.
+
+config LORA_SX127X_EMUL
+	bool "SX127x emulator"
+	default y
+	depends on LORA_MODULE_BACKEND_NATIVE
+	depends on EMUL
+	depends on SPI_EMUL
+	depends on GPIO_EMUL
+	depends on DT_HAS_SEMTECH_SX1276_ENABLED
+	select CRC
+	help
+	  Register level emulator of the Semtech SX1276 radio, with the FSK
+	  modem in packet mode and the LoRa modem, on an emulated SPI bus. The
+	  DIO lines are driven on an emulated GPIO controller. Over-the-air
+	  traffic is exchanged through a back-end API, see
+	  zephyr/drivers/lora/sx127x_emul.h.
+
+if LORA_SX127X_EMUL
+
+config LORA_SX127X_EMUL_AIR_NATIVE
+	bool "Air medium between native_sim processes"
+	default y
+	depends on ARCH_POSIX
+	depends on NATIVE_LIBRARY
+	help
+	  Connect the SX127x emulators of several native_sim processes through
+	  UDP sockets on the loopback interface. Each process binds port
+	  base + id and sends every transmitted chunk to all other nodes.
+	  Transmissions of several nodes overlapping on a channel collide. Use
+	  the --sx127x-air-id, --sx127x-air-nodes, --sx127x-air-port and
+	  --sx127x-air-rssi command line options; with a single node (the
+	  default) the medium is disabled. The processes should run in real
+	  time (--rt).
+
+module = LORA_SX127X_EMUL
+module-str = SX127x emulator
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # LORA_SX127X_EMUL

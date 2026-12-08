@@ -4100,6 +4100,7 @@ LoRa and LoRaWAN:
   files:
     - drivers/lora/
     - include/zephyr/drivers/lora.h
+    - include/zephyr/drivers/lora/
     - samples/drivers/lora/
     - include/zephyr/lorawan/
     - subsys/lorawan/
