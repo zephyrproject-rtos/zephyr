@@ -460,6 +460,9 @@ struct net_if_ipv6 {
 
 	/** RS count */
 	uint8_t rs_count;
+
+	/** Set when router solicitation starts and cleared when it is stopped */
+	bool rs_active;
 #endif
 
 	/** IPv6 hop limit */

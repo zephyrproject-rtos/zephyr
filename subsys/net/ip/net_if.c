@@ -1360,6 +1360,7 @@ static void ipv6_config_defaults_set(struct net_if_ipv6 *ipv6)
 
 	IF_ENABLED(CONFIG_NET_IPV6_ND, (ipv6->rs_start = 0));
 	IF_ENABLED(CONFIG_NET_IPV6_ND, (ipv6->rs_count = 0));
+	IF_ENABLED(CONFIG_NET_IPV6_ND, (ipv6->rs_active = false));
 	IF_ENABLED(CONFIG_NET_IPV6_IID_STABLE, (ipv6->iid = NULL));
 	IF_ENABLED(CONFIG_NET_IPV6_IID_STABLE, (ipv6->network_counter = 0));
 	IF_ENABLED(CONFIG_NET_IPV6_PE, (ipv6->desync_factor = 0));
@@ -2001,6 +2002,41 @@ static inline void iface_ipv6_dad_init(void)
 #define RS_TIMEOUT (CONFIG_NET_IPV6_RS_TIMEOUT * MSEC_PER_SEC)
 #define RS_COUNT 3
 
+/* The interface lock is not held while the packet is sent, so net_if_stop_rs()
+ * can run at any time. Check rs_active before sending and again before the
+ * interface is put back on the list of active timers.
+ */
+static void rs_send(struct net_if *iface, struct net_if_ipv6 *ipv6)
+{
+	if (!ipv6->rs_active || net_if_flag_is_set(iface, NET_IF_IPV6_NO_ND)) {
+		return;
+	}
+
+	NET_DBG("Starting ND/RS for iface %d", net_if_get_by_iface(iface));
+
+	if (!net_ipv6_start_rs(iface)) {
+		ipv6->rs_start = k_uptime_get_32();
+
+		k_mutex_lock(&global_lock, K_FOREVER);
+
+		if (!ipv6->rs_active) {
+			k_mutex_unlock(&global_lock);
+			return;
+		}
+
+		/* Make sure that the RS timer is not in the list twice */
+		(void)sys_slist_find_and_remove(&active_rs_timers, &ipv6->rs_node);
+		sys_slist_append(&active_rs_timers, &ipv6->rs_node);
+
+		k_mutex_unlock(&global_lock);
+
+		/* FUTURE: use schedule, not reschedule. */
+		if (!k_work_delayable_remaining_get(&rs_timer)) {
+			net_work_reschedule(&rs_timer, K_MSEC(RS_TIMEOUT));
+		}
+	}
+}
+
 static void rs_timeout(struct k_work *work)
 {
 	uint32_t current_time = k_uptime_get_32();
@@ -2038,7 +2074,7 @@ static void rs_timeout(struct k_work *work)
 
 	k_mutex_unlock(&global_lock);
 
-	/* net_if_start_rs() puts the node back on active_rs_timers. */
+	/* rs_send() puts the node back on active_rs_timers. */
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&expired_list, ipv6, next, rs_node) {
 		struct net_if *iface = NULL;
 
@@ -2056,7 +2092,7 @@ static void rs_timeout(struct k_work *work)
 			NET_DBG("RS no respond iface %d count %d",
 				net_if_get_by_iface(iface), ipv6->rs_count);
 			if (ipv6->rs_count < RS_COUNT) {
-				net_if_start_rs(iface);
+				rs_send(iface, ipv6);
 			}
 		} else {
 			NET_DBG("Interface IPv6 config %p not found", ipv6);
@@ -2079,26 +2115,11 @@ void net_if_start_rs(struct net_if *iface)
 		goto out;
 	}
 
+	ipv6->rs_active = true;
+
 	net_if_unlock(iface);
 
-	NET_DBG("Starting ND/RS for iface %d", net_if_get_by_iface(iface));
-
-	if (!net_ipv6_start_rs(iface)) {
-		ipv6->rs_start = k_uptime_get_32();
-
-		k_mutex_lock(&global_lock, K_FOREVER);
-
-		/* Make sure that the RS timer is not in the list twice */
-		(void)sys_slist_find_and_remove(&active_rs_timers, &ipv6->rs_node);
-		sys_slist_append(&active_rs_timers, &ipv6->rs_node);
-
-		k_mutex_unlock(&global_lock);
-
-		/* FUTURE: use schedule, not reschedule. */
-		if (!k_work_delayable_remaining_get(&rs_timer)) {
-			net_work_reschedule(&rs_timer, K_MSEC(RS_TIMEOUT));
-		}
-	}
+	rs_send(iface, ipv6);
 
 	return;
 out:
@@ -2119,6 +2140,7 @@ void net_if_stop_rs(struct net_if *iface)
 	NET_DBG("Stopping ND/RS for iface %d", net_if_get_by_iface(iface));
 
 	k_mutex_lock(&global_lock, K_FOREVER);
+	ipv6->rs_active = false;
 	sys_slist_find_and_remove(&active_rs_timers, &ipv6->rs_node);
 	k_mutex_unlock(&global_lock);
 
