@@ -30,7 +30,10 @@ SECTION_FUNC(exception.other, __soc_handle_all_irqs)
 irq_loop:
 
 #ifdef CONFIG_TRACING_ISR
+	/* Preserve the MEINEXT value used to index the ISR table. */
+	sw a0, 4(sp)
 	call sys_trace_isr_enter
+	lw a0, 4(sp)
 #endif
 	/*
 	 * Call corresponding registered function in _sw_isr_table.
