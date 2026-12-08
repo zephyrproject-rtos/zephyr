@@ -90,6 +90,13 @@ child-binding:
     number. Channels 0 to 11 are the direct samplers; the rest reach the four
     muxed samplers.
 
+    Without the v3 compatible, channels 30 and 31 are the outputs of the two
+    FIR filters. Add one of those only to read a filter with adc_read(); the
+    filter itself is configured on the matching "fir-0" or "fir-1" node. The
+    zephyr,gain, zephyr,reference and zephyr,acquisition-time values are not
+    applied to such a node, since no sampler sits behind it. On v3, 30 and 31
+    are ordinary inputs.
+
   properties:
     fifo-sel:
       type: int
