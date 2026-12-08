@@ -269,9 +269,10 @@ static ssize_t write_aics_control(struct bt_conn *conn,
 		return BT_GATT_ERR(BT_AICS_ERR_OP_NOT_SUPPORTED);
 	}
 
-	if ((len < AICS_CP_LEN) ||
-	    (len == AICS_CP_SET_GAIN_LEN && cp->cp.opcode != BT_AICS_OPCODE_SET_GAIN) ||
-	    (len > AICS_CP_SET_GAIN_LEN)) {
+	const uint16_t expected_len =
+		(cp->cp.opcode == BT_AICS_OPCODE_SET_GAIN) ? AICS_CP_SET_GAIN_LEN : AICS_CP_LEN;
+
+	if (len != expected_len) {
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
 	}
 
