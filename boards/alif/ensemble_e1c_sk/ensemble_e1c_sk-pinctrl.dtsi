@@ -17,6 +17,16 @@
 		};
 	};
 
+	i2c0_default: i2c0_default {
+		group0 {
+			/* mikroBUS I2C: SDA on P2_5, SCL on P2_4 */
+			pinmux = <PIN_P2_5__I2C0_SDA_B>,
+				 <PIN_P2_4__I2C0_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
 	gpio4_default: gpio4_default {
 		group0 {
 			/* Multicolor LED0: blue on P4_3, green on P4_5, red on P4_7 */
