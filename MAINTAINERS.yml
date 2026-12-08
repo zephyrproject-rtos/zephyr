@@ -7192,6 +7192,7 @@ West:
     - carlescufi
     - marc-hb
     - sylvioalves
+    - andu-nordic
   files:
     - scripts/west-commands.yml
     - scripts/west_commands/
