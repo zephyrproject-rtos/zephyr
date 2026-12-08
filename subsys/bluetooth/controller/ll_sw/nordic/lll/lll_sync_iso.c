@@ -69,6 +69,7 @@ static bool se_int_find(const struct lll_sync_iso *lll, uint16_t se, uint8_t *st
 			uint16_t *round_found);
 static bool se_int_drift(struct lll_sync_iso *lll, uint16_t se);
 static uint32_t se_spacing_us_get(const struct lll_sync_iso *lll);
+static void isr_abort_resume(void *param);
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param);
 static void isr_rx_estab(void *param);
@@ -2359,6 +2360,37 @@ static void isr_rx_yield(struct lll_sync_iso *lll, struct lll_event *e, uint8_t 
 
 	lll_isr_cleanup(lll);
 }
+
+/* The current event aborted to be resumed is placed back in the pipeline after abort_cb()
+ * returns. It is not placed back when it is disabled, or when is_lll_resume was set by an
+ * is_abort_cb() call after which the current event continued. Retain the HF clock only for a
+ * resume that is in the pipeline, a disable has aborted all prepares of the event by now.
+ */
+static void isr_abort_resume(void *param)
+{
+	struct lll_event *e;
+	void *idx;
+
+	idx = NULL;
+	while ((e = ull_prepare_dequeue_iter(&idx)) != NULL) {
+		if ((e->is_aborted == 0U) && (e->prepare_param.param == param) &&
+		    (e->prepare_cb == resume_prepare_cb)) {
+			int err;
+
+			/* Retain HF clock, lll_isr_cleanup() turns it off */
+			err = lll_hfclock_on();
+			LL_ASSERT_ERR(err >= 0);
+
+			break;
+		}
+
+		if (idx == NULL) {
+			break;
+		}
+	}
+
+	lll_isr_abort(param);
+}
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 
 static int create_is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
@@ -2559,11 +2591,21 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 #endif /* !CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 	}
 
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	/* The current event is cancelled, it is not placed back in the pipeline. The flag can be
+	 * set by an earlier is_abort_cb() call after which the current event continued.
+	 */
+	((struct lll_sync_iso *)curr)->is_lll_resume = 0U;
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
+
 	return -ECANCELED;
 }
 
 static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 {
+#if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
+	bool is_resume;
+#endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 	struct event_done_extra *e;
 	struct lll_sync_iso *lll;
 	int err;
@@ -2580,11 +2622,10 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 			lll->ready_us = radio_tmr_ready_restore();
 			lll->aa_us = radio_tmr_aa_restore();
 
-			/* Retain HF clock */
-			err = lll_hfclock_on();
-			LL_ASSERT_ERR(err >= 0);
-
-			radio_isr_set(lll_isr_abort, param);
+			/* HF clock is retained in the radio ISR, once it is known whether the
+			 * event is placed back in the pipeline.
+			 */
+			radio_isr_set(isr_abort_resume, param);
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 
 		} else {
@@ -2609,10 +2650,17 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	lll = prepare_param->param;
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
-	/* Being put back into the pipeline as drift prepare, keep the preparations */
-	if (param && (lll->is_lll_resume != 0U)) {
+	/* Being put back into the pipeline as drift prepare or resume, keep the preparations */
+	if (param) {
 		return;
 	}
+
+	/* is_lll_resume is of the BIG, not of the prepare being cancelled; only the resume of a
+	 * started event has its payload counter already updated. A drift prepare, or the prepare
+	 * of a later interval cancelled while the current event yields, has not.
+	 */
+	is_resume = (CONTAINER_OF(prepare_param, struct lll_event, prepare_param)->prepare_cb ==
+		     resume_prepare_cb);
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
 
 	/* NOTE: Else clean the top half preparations of the aborted event
@@ -2625,7 +2673,7 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	if (false) {
 
 #if defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER)
-	} else if (lll->is_lll_resume != 0U) {
+	} else if (is_resume) {
 		/* latency prepare already incremented as this is a resume being aborted. */
 
 #endif /* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER */
