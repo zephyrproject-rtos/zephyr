@@ -71,6 +71,16 @@ union net_mgmt_events {
 
 #include "connection.h"
 
+/*
+ * Wait for an event like net_mgmt_event_wait() or, when iface is not NULL,
+ * net_mgmt_event_wait_on_iface(), and copy the event info to buf before the
+ * waiter is woken. On input *length is the size of buf, on output the length
+ * of the event info, which can be larger than the part copied to buf.
+ */
+int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask, uint64_t *raised_event,
+			     struct net_if **event_iface, void *buf, size_t *length,
+			     k_timeout_t timeout);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);

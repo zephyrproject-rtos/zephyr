@@ -352,7 +352,10 @@ static inline void net_mgmt_event_notify(uint64_t mgmt_event,
  *        has bit NET_MGMT_IFACE_BIT set relevantly, depending on events
  *        the caller wants to listen to.
  * @param info a valid pointer if user wants to get the information the
- *        event might bring along. NULL otherwise.
+ *        event might bring along. NULL otherwise. Unless events are
+ *        delivered directly (@kconfig{CONFIG_NET_MGMT_EVENT_DIRECT}), the
+ *        information is not kept for the waiter and this is set to NULL.
+ *        Use an event callback to get it.
  * @param info_length tells how long the info memory area is. Only valid if
  *        the info is not NULL.
  * @param timeout A timeout delay. K_FOREVER can be used to wait indefinitely.
@@ -396,7 +399,10 @@ static inline int net_mgmt_event_wait(uint64_t mgmt_event_mask,
  *        the mask generated the event. Can be NULL if the caller is not
  *        interested in that information.
  * @param info a valid pointer if user wants to get the information the
- *        event might bring along. NULL otherwise.
+ *        event might bring along. NULL otherwise. Unless events are
+ *        delivered directly (@kconfig{CONFIG_NET_MGMT_EVENT_DIRECT}), the
+ *        information is not kept for the waiter and this is set to NULL.
+ *        Use an event callback to get it.
  * @param info_length tells how long the info memory area is. Only valid if
  *        the info is not NULL.
  * @param timeout A timeout delay. K_FOREVER can be used to wait indefinitely.
