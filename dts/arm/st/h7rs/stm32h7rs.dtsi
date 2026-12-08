@@ -728,6 +728,9 @@
 			fifo-size = <16>;
 			fifo-max-transfer-size = <65535>;
 			st,spi-data-width = "full-4-to-32-bit";
+			dmas = <&gpdma1 0 52 STM32_DMA_PERIPH_TX>,
+			       <&gpdma1 1 51 STM32_DMA_PERIPH_RX>;
+			dma-names = "tx", "rx";
 			status = "disabled";
 		};
 
