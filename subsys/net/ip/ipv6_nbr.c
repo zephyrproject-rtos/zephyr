@@ -2175,7 +2175,8 @@ static inline struct net_nbr *handle_ra_neighbor(struct net_pkt *pkt, uint8_t le
 }
 
 static inline void handle_prefix_onlink(struct net_pkt *pkt,
-			struct net_icmpv6_nd_opt_prefix_info *prefix_info)
+					struct net_icmpv6_nd_opt_prefix_info *prefix_info,
+					uint32_t valid_lifetime)
 {
 	struct net_if_ipv6_prefix *prefix;
 
@@ -2183,21 +2184,20 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 					   (struct in6_addr *)prefix_info->prefix,
 					   prefix_info->prefix_len);
 	if (!prefix) {
-		if (!prefix_info->valid_lifetime) {
+		if (valid_lifetime == 0U) {
 			return;
 		}
 
 		prefix = net_if_ipv6_prefix_add(net_pkt_iface(pkt),
 						(struct in6_addr *)prefix_info->prefix,
-						prefix_info->prefix_len,
-						prefix_info->valid_lifetime);
+						prefix_info->prefix_len, valid_lifetime);
 		if (prefix) {
 			NET_DBG("Interface %p/%d add prefix %s/%d lifetime %u",
 				net_pkt_iface(pkt),
 				net_if_get_by_iface(net_pkt_iface(pkt)),
 				net_sprint_ipv6_addr(&prefix_info->prefix),
 				prefix_info->prefix_len,
-				prefix_info->valid_lifetime);
+				valid_lifetime);
 		} else {
 			NET_ERR("Prefix %s/%d could not be added to "
 				"iface %p/%d",
@@ -2210,7 +2210,7 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 		}
 	}
 
-	switch (prefix_info->valid_lifetime) {
+	switch (valid_lifetime) {
 	case 0:
 		NET_DBG("Interface %p/%d delete prefix %s/%d",
 			net_pkt_iface(pkt),
@@ -2238,11 +2238,10 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 			net_pkt_iface(pkt),
 			net_if_get_by_iface(net_pkt_iface(pkt)),
 			net_sprint_ipv6_addr(&prefix_info->prefix),
-			prefix_info->prefix_len, prefix_info->valid_lifetime);
+			prefix_info->prefix_len, valid_lifetime);
 
 		net_if_ipv6_prefix_set_lf(prefix, false);
-		net_if_ipv6_prefix_set_timer(prefix,
-					     prefix_info->valid_lifetime);
+		net_if_ipv6_prefix_set_timer(prefix, valid_lifetime);
 		break;
 	}
 }
@@ -2255,7 +2254,8 @@ static inline uint32_t remaining_lifetime(struct net_if_addr *ifaddr)
 }
 
 static inline void handle_prefix_autonomous(struct net_pkt *pkt,
-			struct net_icmpv6_nd_opt_prefix_info *prefix_info)
+					    struct net_icmpv6_nd_opt_prefix_info *prefix_info,
+					    uint32_t valid_lifetime, uint32_t preferred_lifetime)
 {
 	struct net_if *iface = net_pkt_iface(pkt);
 	struct in6_addr addr = { };
@@ -2270,23 +2270,19 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 
 	ifaddr = net_if_ipv6_addr_lookup(&addr, NULL);
 	if (ifaddr && ifaddr->addr_type == NET_ADDR_AUTOCONF) {
-		if (prefix_info->valid_lifetime ==
-		    NET_IPV6_ND_INFINITE_LIFETIME) {
+		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
 			net_if_addr_set_lf(ifaddr, true);
 			return;
 		}
 
 		/* RFC 4862 ch 5.5.3 */
-		if ((prefix_info->valid_lifetime > TWO_HOURS) ||
-		    (prefix_info->valid_lifetime >
-		     remaining_lifetime(ifaddr))) {
+		if ((valid_lifetime > TWO_HOURS) || (valid_lifetime > remaining_lifetime(ifaddr))) {
 			NET_DBG("Timer updating for address %s "
 				"long lifetime %u secs",
 				net_sprint_ipv6_addr(&addr),
-				prefix_info->valid_lifetime);
+				valid_lifetime);
 
-			net_if_ipv6_addr_update_lifetime(
-				ifaddr, prefix_info->valid_lifetime);
+			net_if_ipv6_addr_update_lifetime(ifaddr, valid_lifetime);
 		} else {
 			NET_DBG("Timer updating for address %s "
 				"lifetime %u secs",
@@ -2298,13 +2294,12 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 
 		net_if_addr_set_lf(ifaddr, false);
 	} else {
-		if (prefix_info->valid_lifetime ==
-		    NET_IPV6_ND_INFINITE_LIFETIME) {
+		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
 			net_if_ipv6_addr_add(iface, &addr,
 					     NET_ADDR_AUTOCONF, 0);
 		} else {
 			net_if_ipv6_addr_add(iface, &addr, NET_ADDR_AUTOCONF,
-					     prefix_info->valid_lifetime);
+					     valid_lifetime);
 		}
 	}
 
@@ -2314,8 +2309,7 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 	if (IS_ENABLED(CONFIG_NET_IPV6_PE) && iface->pe_enabled) {
 		net_ipv6_pe_start(iface,
 				  (const struct in6_addr *)prefix_info->prefix,
-				  prefix_info->valid_lifetime,
-				  prefix_info->preferred_lifetime);
+				  valid_lifetime, preferred_lifetime);
 	}
 }
 
@@ -2340,13 +2334,13 @@ static inline bool handle_ra_prefix(struct net_pkt *pkt)
 	if (valid_lifetime >= preferred_lifetime &&
 	    !net_ipv6_is_ll_addr((struct in6_addr *)pfx_info->prefix)) {
 		if (pfx_info->flags & NET_ICMPV6_RA_FLAG_ONLINK) {
-			handle_prefix_onlink(pkt, pfx_info);
+			handle_prefix_onlink(pkt, pfx_info, valid_lifetime);
 		}
 
 		if ((pfx_info->flags & NET_ICMPV6_RA_FLAG_AUTONOMOUS) &&
 		    valid_lifetime &&
 		    (pfx_info->prefix_len == NET_IPV6_DEFAULT_PREFIX_LEN)) {
-			handle_prefix_autonomous(pkt, pfx_info);
+			handle_prefix_autonomous(pkt, pfx_info, valid_lifetime, preferred_lifetime);
 		}
 	}
 
