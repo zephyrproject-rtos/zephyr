@@ -379,27 +379,13 @@ int dns_unpack_response_query(struct dns_msg_t *dns_msg)
 
 	/* 4 bytes more due to qtype and qclass */
 	offset += DNS_QTYPE_LEN + DNS_QCLASS_LEN;
-	if (offset >= dns_msg->msg_size) {
+	if (offset > dns_msg->msg_size) {
 		return -ENOMEM;
 	}
 
 	buf = dns_query + qname_size;
-	if (dns_unpack_query_qtype(buf) != DNS_RR_TYPE_A &&
-	    dns_unpack_query_qtype(buf) != DNS_RR_TYPE_AAAA &&
-	    dns_unpack_query_qtype(buf) != DNS_RR_TYPE_PTR &&
-	    !handle_private_dns_query_type(dns_unpack_query_qtype(buf))) {
-		return -EINVAL;
-	}
-
 	if (dns_unpack_query_qclass(buf) != DNS_CLASS_IN) {
 		return -EINVAL;
-	}
-
-	offset = dns_msg->query_offset + qname_size +
-		 DNS_QTYPE_LEN + DNS_QCLASS_LEN;
-
-	if (offset >= dns_msg->msg_size) {
-		return -ENOMEM;
 	}
 
 	dns_msg->answer_offset = offset;
