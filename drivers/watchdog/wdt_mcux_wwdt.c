@@ -386,13 +386,46 @@ static void mcux_wwdt_isr(const struct device *dev)
 
 static int mcux_wwdt_suspend(const struct device *dev)
 {
-	ARG_UNUSED(dev);
-	return 0;
+	const struct mcux_wwdt_config *config = dev->config;
+	struct mcux_wwdt_data *data = dev->data;
+	int err = 0;
+
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		bool irq_enabled;
+
+		if (data->state == MCUX_WWDT_RUNNING) {
+			return -ENOTSUP;
+		}
+		irq_enabled = irq_is_enabled(config->irq) != 0;
+		irq_disable(config->irq);
+		err = clock_control_off(config->clock_dev, config->clock_subsys);
+		if (err != 0) {
+			if (irq_enabled) {
+				irq_enable(config->irq);
+			}
+			LOG_ERR("Failed to suspend watchdog access clock: %d", err);
+		}
+	}
+	return err;
 }
 
 static int mcux_wwdt_resume(const struct device *dev)
 {
-	ARG_UNUSED(dev);
+	if (MCUX_WWDT_HAS_CLOCK_HALT && IS_ENABLED(CONFIG_PM_DEVICE)) {
+		const struct mcux_wwdt_config *config = dev->config;
+		struct mcux_wwdt_data *data = dev->data;
+		int ret = clock_control_on(config->clock_dev, config->clock_subsys);
+
+		if (ret != 0) {
+			LOG_ERR("Failed to enable watchdog access clock: %d", ret);
+			return ret;
+		}
+		if (data->state != MCUX_WWDT_DISABLED) {
+			irq_enable(config->irq);
+		} else {
+			irq_disable(config->irq);
+		}
+	}
 	return 0;
 }
 
