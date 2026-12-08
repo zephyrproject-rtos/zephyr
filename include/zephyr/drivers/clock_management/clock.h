@@ -61,8 +61,8 @@ typedef int32_t clock_freq_t;
 #define CLK_TYPE_ROOT 3
 /** @brief Identifier for a "leaf clock" with no children */
 #define CLK_TYPE_LEAF 4
-/** @brief Identifier for a "virtual clock" */
-#define CLK_TYPE_VIRTUAL 5
+/** @brief Identifier for a "clock controller" */
+#define CLK_TYPE_CONTROLLER 5
 
 /**
  * @brief Data used by the clock management subsystem
@@ -270,16 +270,16 @@ struct clk_mux_subsys_data {
 	_CONCAT(.clk_node_mux_, clk_id)
 
 /**
- * @brief Section name for virtual clock object
+ * @brief Section name for clock controller object
  *
- * Section name for virtual clock object. Each clock object uses a named section
+ * Section name for clock controller object. Each clock object uses a named section
  * so the linker can optimize unused clocks out of the build. Each type of clock
  * is given a section name prefix, so that the type can be identified at
  * runtime.
  * @param clk_id  A globally unique identifier for the clock object.
  */
-#define Z_VIRTUAL_CLOCK_SECTION_NAME(clk_id)                                  \
-	_CONCAT(.clk_node_virtual_, clk_id)
+#define Z_CLOCK_CONTROLLER_SECTION_NAME(clk_id)                                  \
+	_CONCAT(.clk_node_controller_, clk_id)
 
 /**
  * @brief Section name for leaf clock object
@@ -683,7 +683,7 @@ static inline clock_handle_t clk_handle_get(const struct clk *clk_hw)
 			STRINGIFY(clk_id));
 
 /**
- * @brief Create a "virtual clock" object from a devicetree node identifier
+ * @brief Create a "clock controller" object from a devicetree node identifier
  *
  * This macro defines a @ref clk. The global clock object's
  * name as a C identifier is derived from the node's dependency ordinal.
@@ -705,23 +705,23 @@ static inline clock_handle_t clk_handle_get(const struct clk *clk_hw)
  * @param ... Additional child clocks for this clock object.
  */
 
-#define VIRTUAL_CLOCK_DT_DEFINE(node_id, hw_data, api, ...)                    \
+#define CLOCK_CONTROLLER_DT_DEFINE(node_id, hw_data, api, ...)                    \
 	Z_CLOCK_DT_DEFINE(node_id, hw_data, api,                                \
-			Z_VIRTUAL_CLOCK_SECTION_NAME(CLOCK_DT_CLK_ID(node_id)), \
+			Z_CLOCK_CONTROLLER_SECTION_NAME(CLOCK_DT_CLK_ID(node_id)), \
 			__VA_ARGS__);
 
 /**
- * @brief Like VIRTUAL_CLOCK_DT_DEFINE(), but uses an instance of `DT_DRV_COMPAT`
+ * @brief Like CLOCK_CONTROLLER_DT_DEFINE(), but uses an instance of `DT_DRV_COMPAT`
  * compatible instead of a node identifier
- * @param inst Instance number. The `node_id` argument to VIRTUAL_CLOCK_DT_DEFINE is
+ * @param inst Instance number. The `node_id` argument to CLOCK_CONTROLLER_DT_DEFINE is
  * set to `DT_DRV_INST(inst)`.
- * @param ... Other parameters as expected by VIRTUAL_CLOCK_DT_DEFINE().
+ * @param ... Other parameters as expected by CLOCK_CONTROLLER_DT_DEFINE().
  */
-#define VIRTUAL_CLOCK_DT_INST_DEFINE(inst, ...)                                   \
-	VIRTUAL_CLOCK_DT_DEFINE(DT_DRV_INST(inst), __VA_ARGS__)
+#define CLOCK_CONTROLLER_DT_INST_DEFINE(inst, ...)                                   \
+	CLOCK_CONTROLLER_DT_DEFINE(DT_DRV_INST(inst), __VA_ARGS__)
 
 /**
- * @brief Define a "virtual clock" object without a devicetree node identifier
+ * @brief Define a "clock controller" object without a devicetree node identifier
  *
  * This macro defines a @ref clk. This clock does not correspond to a devicetree
  * node, and thus cannot directly be configured by the user.
@@ -735,10 +735,10 @@ static inline clock_handle_t clk_handle_get(const struct clk *clk_hw)
  * @param api Pointer to the clock's API structure.
  * @param ... Additional child clocks for this clock object.
  */
-#define VIRTUAL_CLOCK_DEFINE(clk_id, hw_data, api, ...)                        \
+#define CLOCK_CONTROLLER_DEFINE(clk_id, hw_data, api, ...)                        \
 	Z_CLOCK_DEFINE_CHILDREN(clk_id, __VA_ARGS__);                          \
 	Z_CLOCK_DEFINE(clk_id, hw_data, api,                                   \
-			Z_VIRTUAL_CLOCK_SECTION_NAME(clk_id),                  \
+			Z_CLOCK_CONTROLLER_SECTION_NAME(clk_id),                  \
 			Z_CLOCK_CHILDREN_NAME(clk_id),                         \
 			STRINGIFY(clk_id));
 

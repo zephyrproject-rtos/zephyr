@@ -83,19 +83,19 @@
 			};
 		};
 
-		virt_clock: emul-virt-clock {
-			compatible = "vnd,emul-clock-virt";
+		controller_clock: emul-controller-clock {
+			compatible = "vnd,emul-clock-controller";
 			#clock-cells = <3>;
 			inputs = <&emul_mux1 &emul_source3>;
 
-			virt_div: virt-div {};
+			controller_div: controller-div {};
 
-			virt_mux: virt-mux {};
+			controller_mux: controller-mux {};
 		};
 
 		emul_mux2: emul-mux2 {
 			compatible = "vnd,emul-clock-mux";
-			inputs = <&virt_mux &virt_div &emul_source3 &emul_source4>;
+			inputs = <&controller_mux &controller_div &emul_source3 &emul_source4>;
 			#clock-cells = <1>;
 
 			emul_dev2_out: emul-dev2-out {
@@ -144,7 +144,7 @@
 			/* Expect a clock frequency of 200 MHz */
 			dev2_200mhz: dev2-200mhz {
 				compatible = "clock-state";
-				clocks = <&emul_mux2 1 &virt_clock 1 2 1>;
+				clocks = <&emul_mux2 1 &controller_clock 1 2 1>;
 			};
 
 			/* Expect error when applying this invalid state */

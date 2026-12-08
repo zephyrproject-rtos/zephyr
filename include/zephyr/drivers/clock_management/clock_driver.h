@@ -144,17 +144,17 @@ struct clock_management_root_api {
 };
 
 /**
- * @brief Virtual Clock Driver API
+ * @brief Clock Controller Driver API
  *
- * This clock driver API is utilized for clocks that are configuration only.
- * These clocks do not have a direct hardware representation and are used to
- * manage software defined clocks via devicetree. A pointer to this structure
- * should be passed to "CLOCK_DT_DEFINE_VIRTUAL" when defining the @ref clk
+ * This clock driver API is utilized for clock controllers, which encompass
+ * a block of clock producers. These clocks are used to manage software defined
+ * clocks via devicetree. A pointer to this structure should be passed to
+ * "CLOCK_CONTROLLER_DT_DEFINE" when defining the @ref clk
  */
-struct clock_management_virtual_api {
+struct clock_management_controller_api {
 	/** Shared API. Must be first member of structure */
 	struct clock_management_shared_api shared;
-	/** Get configuration for clock this virtual clock might affect */
+	/** Get configuration for clock this clock controller might affect */
 	bool (*query)(const struct clk *clk_hw, const void *cfg,
 			   const struct clk *tgt_clk, void **data);
 };
@@ -478,23 +478,23 @@ static inline int clock_mux_validate_parent(const struct clk *clk_hw,
 }
 
 /**
- * @brief Query a virtual clock for configuration settings
+ * @brief Query a clock controller for configuration settings
  *
- * Query a virtual clock to determine how a given configuration token
+ * Query a clock controller to determine how a given configuration token
  * would affect another clock in the system.
  * @param clk_hw clock device to query
- * @param cfg Configuration token for the virtual clock
+ * @param cfg Configuration token for the clock controller
  * @param tgt_clk target clock configuration would affect
  * @param data filled with hardware specific configuration data for @p tgt_clk
  * @return true if @p cfg would affect @p tgt_clk, false otherwise
  */
-static inline bool clock_virtual_query(const struct clk *clk_hw,
+static inline bool clock_controller_query(const struct clk *clk_hw,
 				     const void *cfg,
 				     const struct clk *tgt_clk,
 				     void **data)
 {
 	bool ret;
-	const struct clock_management_virtual_api *api = clk_hw->api;
+	const struct clock_management_controller_api *api = clk_hw->api;
 
 	if (!(api) || !(api->query)) {
 		return false;
@@ -534,7 +534,7 @@ static inline int clock_mux_validate_parent(const struct clk *clk_hw,
 	return -ENOTSUP;
 }
 
-static inline int clock_virtual_query(const struct clk *clk_hw,
+static inline int clock_controller_query(const struct clk *clk_hw,
 				     const void *cfg,
 				     const struct clk *tgt_clk,
 				     void **data)

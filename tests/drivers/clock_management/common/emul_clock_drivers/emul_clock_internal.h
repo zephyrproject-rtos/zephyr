@@ -9,7 +9,7 @@
 #ifndef ZEPHYR_TESTS_DRIVERS_CLOCK_MANAGEMENT_COMMON_EMUL_CLOCK_DRIVERS_EMUL_CLOCK_INTERNAL_H_
 #define ZEPHYR_TESTS_DRIVERS_CLOCK_MANAGEMENT_COMMON_EMUL_CLOCK_DRIVERS_EMUL_CLOCK_INTERNAL_H_
 
-/* Data structures shared by virtual clock and mux drivers */
+/* Data structures shared by clock controller and mux drivers */
 
 struct emul_clock_mux {
 	MUX_CLK_SUBSYS_DATA_DEFINE

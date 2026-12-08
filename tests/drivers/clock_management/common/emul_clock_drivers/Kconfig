@@ -15,9 +15,9 @@ config TEST_CLOCK_MANAGEMENT_EMUL_MUX
 	help
 	  Emulated multiplexer clock driver. Selects one of the input clocks
 
-config TEST_CLOCK_MANAGEMENT_EMUL_VIRT
-	bool "Emulated virtual clock driver"
+config TEST_CLOCK_MANAGEMENT_EMUL_CONTROLLER
+	bool "Emulated clock controller driver"
 	default y
-	depends on DT_HAS_VND_EMUL_CLOCK_VIRT_ENABLED
+	depends on DT_HAS_VND_EMUL_CLOCK_CONTROLLER_ENABLED
 	help
-	  Emulated virtual clock driver.
+	  Emulated clock controller driver.

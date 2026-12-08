@@ -88,8 +88,8 @@ struct clock_output_data {
 };
 
 struct clock_notify_context {
-	const struct clk *virt_clk; /* Virtual clock associated with this notification */
-	const void *virt_cfg; /* Virtual clock configuration associated with this notification */
+	const struct clk *controller_clk; /* Clock controller associated with this notification */
+	const void *controller_cfg; /* Clock controller config associated with this notification */
 	struct clock_management_event event; /* Event associated with this notification */
 };
 
@@ -102,7 +102,7 @@ struct clock_notify_context {
 TYPE_SECTION_START_EXTERN(struct clk, clk);
 TYPE_SECTION_END_EXTERN(struct clk, clk_root);
 TYPE_SECTION_END_EXTERN(struct clk, clk_mux);
-TYPE_SECTION_END_EXTERN(struct clk, clk_virtual);
+TYPE_SECTION_END_EXTERN(struct clk, clk_controller);
 TYPE_SECTION_END_EXTERN(struct clk, clk_leaf);
 TYPE_SECTION_END_EXTERN(struct clk, clk_standard);
 
@@ -123,8 +123,8 @@ static uint8_t clock_get_type(const struct clk *clk_hw)
 		return CLK_TYPE_STANDARD;
 	} else if (clk_hw < TYPE_SECTION_END(clk_mux)) {
 		return CLK_TYPE_MUX;
-	} else if (clk_hw < TYPE_SECTION_END(clk_virtual)) {
-		return CLK_TYPE_VIRTUAL;
+	} else if (clk_hw < TYPE_SECTION_END(clk_controller)) {
+		return CLK_TYPE_CONTROLLER;
 	} else if (clk_hw < TYPE_SECTION_END(clk_leaf)) {
 		return CLK_TYPE_LEAF;
 	}
@@ -294,9 +294,9 @@ static int clock_notify_children(const struct clk *clk_hw,
 				/* Child is a clock output node, just notify it */
 			} else if (clock_get_type(child) == CLK_TYPE_STANDARD) {
 				/* Single parent clock, use recalc */
-				if (local.virt_clk &&
-				    clock_virtual_query(local.virt_clk,
-							local.virt_cfg,
+				if (local.controller_clk &&
+				    clock_controller_query(local.controller_clk,
+							local.controller_cfg,
 							child, &child_cfg)) {
 					/* child is reconfigured */
 					local.event.new_rate =
@@ -316,14 +316,14 @@ static int clock_notify_children(const struct clk *clk_hw,
 				if (local.event.old_rate < 0) {
 					return local.event.old_rate;
 				}
-			} else if (clock_get_type(child) == CLK_TYPE_VIRTUAL) {
-				/* Virtual clock. These don't take notifications. */
+			} else if (clock_get_type(child) == CLK_TYPE_CONTROLLER) {
+				/* Clock controller. These don't take notifications. */
 				continue;
 			} else {
 				/* Multi parent clock, see if it is connected */
-				if (local.virt_clk &&
-					clock_virtual_query(local.virt_clk,
-							local.virt_cfg,
+				if (local.controller_clk &&
+					clock_controller_query(local.controller_clk,
+							local.controller_cfg,
 							child, &child_cfg)) {
 					/* child is reconfigured, update frequencies */
 					parent_idx = clock_mux_configure_recalc(child, child_cfg);
@@ -415,13 +415,13 @@ static int clock_tree_configure(const struct clk *clk_hw,
 		if (new_rate < 0) {
 			return new_rate;
 		}
-	} else if (clock_get_type(clk_hw) == CLK_TYPE_VIRTUAL) {
+	} else if (clock_get_type(clk_hw) == CLK_TYPE_CONTROLLER) {
 		/*
-		 * Virtual clocks don't recalculate directly, they configure
-		 * other nodes. Record the virtual clock in the context.
+		 * Clock controllers don't recalculate directly, they configure
+		 * other nodes. Record the clock controller in the context.
 		 */
-		ctx.virt_clk = clk_hw;
-		ctx.virt_cfg = cfg_param;
+		ctx.controller_clk = clk_hw;
+		ctx.controller_cfg = cfg_param;
 		current_rate = new_rate = 0;
 	} else {
 		/* Multi parent clock */
