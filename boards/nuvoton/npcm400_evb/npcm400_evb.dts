@@ -41,3 +41,7 @@
 	pinctrl-names = "default";
 	status = "okay";
 };
+
+&pdma {
+	status = "okay";
+};
