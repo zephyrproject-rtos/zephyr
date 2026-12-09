@@ -255,6 +255,92 @@ size_t arch_gdb_reg_writeone(struct gdb_ctx *ctx, uint8_t *hex, size_t hexlen,
 	return ret;
 }
 
+/* i386 System V psABI DWARF register numbers */
+enum x86_dwarf_reg {
+	X86_DWARF_EAX = 0,
+	X86_DWARF_ECX,
+	X86_DWARF_EDX,
+	X86_DWARF_EBX,
+	X86_DWARF_ESP,
+	X86_DWARF_EBP,
+	X86_DWARF_ESI,
+	X86_DWARF_EDI,
+	X86_DWARF_EIP,
+	X86_DWARF_EFLAGS,
+	X86_DWARF_ES = 40,
+	X86_DWARF_CS,
+	X86_DWARF_SS,
+	X86_DWARF_DS,
+	X86_DWARF_FS,
+	X86_DWARF_GS,
+};
+
+size_t arch_gdb_reg_info(uint32_t regno, char *buf, size_t buflen)
+{
+	static const struct {
+		const char *name;
+		const char *generic;
+		enum x86_dwarf_reg dwarf;
+	} regs[GDB_STUB_NUM_REGISTERS] = {
+		[GDB_EAX] = {"eax", NULL, X86_DWARF_EAX},
+		[GDB_ECX] = {"ecx", NULL, X86_DWARF_ECX},
+		[GDB_EDX] = {"edx", NULL, X86_DWARF_EDX},
+		[GDB_EBX] = {"ebx", NULL, X86_DWARF_EBX},
+		[GDB_ESP] = {"esp", "sp", X86_DWARF_ESP},
+		[GDB_EBP] = {"ebp", "fp", X86_DWARF_EBP},
+		[GDB_ESI] = {"esi", NULL, X86_DWARF_ESI},
+		[GDB_EDI] = {"edi", NULL, X86_DWARF_EDI},
+		[GDB_PC] = {"eip", "pc", X86_DWARF_EIP},
+		[GDB_EFLAGS] = {"eflags", "flags", X86_DWARF_EFLAGS},
+		[GDB_CS] = {"cs", NULL, X86_DWARF_CS},
+		[GDB_SS] = {"ss", NULL, X86_DWARF_SS},
+		[GDB_DS] = {"ds", NULL, X86_DWARF_DS},
+		[GDB_ES] = {"es", NULL, X86_DWARF_ES},
+		[GDB_FS] = {"fs", NULL, X86_DWARF_FS},
+		[GDB_GS] = {"gs", NULL, X86_DWARF_GS},
+	};
+	const size_t size = sizeof(debug_ctx.registers[0]);
+	int len;
+
+	if (regno >= GDB_STUB_NUM_REGISTERS) {
+		return 0;
+	}
+
+	len = snprintf(buf, buflen,
+		       "name:%s;bitsize:%zu;offset:%zu;encoding:uint;format:hex;"
+		       "set:General Purpose Registers;dwarf:%d;ehframe:%d;%s%s%s",
+		       regs[regno].name, size * BITS_PER_BYTE, regno * size, regs[regno].dwarf,
+		       regs[regno].dwarf, (regs[regno].generic != NULL) ? "generic:" : "",
+		       (regs[regno].generic != NULL) ? regs[regno].generic : "",
+		       (regs[regno].generic != NULL) ? ";" : "");
+
+	return ((len < 0) || ((size_t)len >= buflen)) ? 0 : (size_t)len;
+}
+
+size_t arch_gdb_host_info(char *buf, size_t buflen)
+{
+	static const char triple[] = "i386-unknown-unknown-elf";
+	static const char key[] = "triple:";
+	size_t n = sizeof(key) - 1;
+	size_t hex;
+	int len;
+
+	if (buflen <= n) {
+		return 0;
+	}
+
+	memcpy(buf, key, n);
+	hex = bin2hex((const uint8_t *)triple, sizeof(triple) - 1, buf + n, buflen - n);
+	if (hex == 0) {
+		return 0;
+	}
+
+	n += hex;
+	len = snprintf(buf + n, buflen - n, ";ptrsize:%zu;endian:little;", sizeof(void *));
+
+	return ((len < 0) || ((size_t)len >= (buflen - n))) ? 0 : (n + (size_t)len);
+}
+
 int arch_gdb_add_breakpoint(struct gdb_ctx *ctx, uint8_t type,
 			    uintptr_t addr, uint32_t kind)
 {
