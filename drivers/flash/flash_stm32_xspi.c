@@ -2674,16 +2674,13 @@ static int flash_stm32_xspi_init(const struct device *dev)
 				   DT_PHANDLE_BY_NAME(node, dmas, dir)),	\
 	.cfg = {								\
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),		\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(		\
-					DMA_CHANNEL_CONFIG(node, dir)),	\
+		.channel_direction = src_dev##_TO_##dest_dev,			\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(			\
 					DMA_CHANNEL_CONFIG(node, dir)),		\
 		.dma_callback = xspi_dma_callback,				\
 	},									\
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(		\
-				DMA_CHANNEL_CONFIG(node, dir)),			\
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(		\
-				DMA_CHANNEL_CONFIG(node, dir)),
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,			\
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,
 
 #define XSPI_DMA_CHANNEL(node, dir, src, dest)					\
 	.dma_##dir = {								\

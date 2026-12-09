@@ -862,6 +862,22 @@ STM32
   applications that set ``slew-rate = "very-high-speed";`` on an STM32WBA pin must use
   ``high-speed`` instead. (:github:`127854`)
 
+* The STM32 peripheral drivers that use a DMA (i.e
+  :dtcompatible:`st,stm32-dma-v1`, :dtcompatible:`st,stm32-dma-v2`,
+  :dtcompatible:`st,stm32-dma-v2bis`, :dtcompatible:`st,stm32u5-dma` and
+  :dtcompatible:`st,stm32-dmamux` users) now set the transfer direction and the
+  address increments themselves, instead of reading it from Devicetree. TX/RX
+  DMAs are now configured by drivers as they would have when
+  ``PERIPH_TX``/``PERIPH_RX`` was specified in Devicetree.
+
+  .. code-block:: devicetree
+
+     /* Before */
+     dmas = <&dma1 1 75 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+
+     /* After */
+     dmas = <&dma1 1 75 STM32_DMA_PRIORITY_HIGH>;
+
 Timers
 ======
 

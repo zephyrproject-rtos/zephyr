@@ -2085,17 +2085,15 @@ static int mspi_stm32_xspi_pm_action(const struct device *dev, enum pm_device_ac
 #define XSPI_DMA_CHANNEL_INIT(node, dir, src_dev, dest_dev)                                       \
 	.dev = DEVICE_DT_GET(DT_DMAS_CTLR(node)),                                                 \
 	.channel = DT_DMAS_CELL_BY_NAME(node, dir, channel),                                      \
-	.phys_addr = DT_REG_ADDR(DT_DMAS_CTLR(node)),                                              \
+	.phys_addr = DT_REG_ADDR(DT_DMAS_CTLR(node)),                                             \
 	.cfg = {                                                                                  \
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),                                \
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(DMA_CHANNEL_CONFIG(node, dir)),   \
+		.channel_direction = src_dev##_TO_##dest_dev,                                     \
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(DMA_CHANNEL_CONFIG(node, dir)),     \
 		.dma_callback = mspi_stm32_xspi_dma_callback,                                     \
 	},                                                                                        \
-	.src_addr_increment =                                                                     \
-		STM32_DMA_CONFIG_##src_dev##_ADDR_INC(DMA_CHANNEL_CONFIG(node, dir)),             \
-	.dst_addr_increment =                                                                     \
-		STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(DMA_CHANNEL_CONFIG(node, dir)),
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,                                       \
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,
 
 #define XSPI_DMA_CHANNEL(node, dir, src, dest)                                                    \
 	.dma_##dir = {                                                                            \
