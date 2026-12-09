@@ -43,6 +43,9 @@ tests:
       - bl54l15_dvk/nrf54l15/cpuapp/ns
       - raytac_an54lq_db_15/nrf54l15/cpuapp/ns
       - raytac_an54lv_db_15/nrf54l15/cpuapp/ns
+    integration_platforms:
+      - balletto_b1_dk/ab1c1f4m51820ph0
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
   sample.drivers.watchdog.stm32_wwdg:
     extra_args: DTC_OVERLAY_FILE=boards/stm32_wwdg.overlay
     filter: dt_compat_enabled("st,stm32-window-watchdog")
