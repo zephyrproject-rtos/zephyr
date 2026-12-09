@@ -217,7 +217,7 @@ static void analog_axis_loop(const struct device *dev)
 		}
 
 		if (axis_data->last_out != out) {
-			input_report_abs(dev, axis_cfg->axis, out, true, K_FOREVER);
+			input_report_abs(dev, axis_cfg->axis, out, true);
 		}
 		axis_data->last_out = out;
 	}

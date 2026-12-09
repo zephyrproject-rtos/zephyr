@@ -92,7 +92,7 @@ static void tsm12_work_handler(struct k_work *work)
 		if ((changed & BIT(i)) != 0U) {
 			changed &= ~BIT(i);
 			input_report_key(dev, config->input_codes[i], (pressed & BIT(i)) != 0U,
-					 changed == 0U, K_FOREVER);
+					 changed == 0U);
 		}
 	}
 

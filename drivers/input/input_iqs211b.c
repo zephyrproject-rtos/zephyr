@@ -224,12 +224,12 @@ static void iqs211b_report(const struct device *dev, uint8_t flags)
 		bool last = (changed & IQS211B_SYSFLAGS0_TOUCH) == 0U;
 
 		input_report_key(dev, config->prox_code, (flags & IQS211B_SYSFLAGS0_PROX) != 0U,
-				 last, K_FOREVER);
+				 last);
 	}
 
 	if ((changed & IQS211B_SYSFLAGS0_TOUCH) != 0U) {
 		input_report_key(dev, config->touch_code, (flags & IQS211B_SYSFLAGS0_TOUCH) != 0U,
-				 true, K_FOREVER);
+				 true);
 	}
 }
 

@@ -142,7 +142,7 @@ static inline void adc_keys_process(const struct device *dev)
 		    key_state->last_state == key_state->curr_state) {
 			LOG_DBG("Report event %s %d, code=%d", dev->name, key_state->curr_state,
 				key_code);
-			input_report_key(dev, key_code, key_state->curr_state, true, K_FOREVER);
+			input_report_key(dev, key_code, key_state->curr_state, true);
 			key_state->orig_state = key_state->curr_state;
 		}
 	}

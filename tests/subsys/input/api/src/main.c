@@ -59,20 +59,20 @@ ZTEST(input_api, test_sequence_thread)
 	/* fill the queue */
 	for (i = 0; i < CONFIG_INPUT_QUEUE_MAX_MSGS; i++) {
 		TC_PRINT("report: %d\n", i);
-		ret = input_report_key(&fake_dev, i, 1, false, K_FOREVER);
+		ret = input_report_key(&fake_dev, i, 1, false);
 		zassert_equal(ret, 0, "ret: %d", ret);
 	}
 
 	/* one extra with no dev to acconut for the message pending in the
 	 * locked cb
 	 */
-	ret = input_report_key(NULL, 0, 1, false, K_FOREVER);
+	ret = input_report_key(NULL, 0, 1, false);
 	zassert_equal(ret, 0, "ret: %d", ret);
 
 	zassert_false(input_queue_empty());
 
 	/* next message finds the queue full */
-	ret = input_report_key(&fake_dev, 0, 1, false, K_NO_WAIT);
+	ret = input_report(&fake_dev, INPUT_EV_KEY, 0, 1, false, K_NO_WAIT);
 	zassert_equal(ret, -ENOMSG, "ret: %d", ret);
 
 	k_sem_give(&cb_start);
@@ -107,10 +107,10 @@ ZTEST(input_api, test_synchronous)
 	message_count_filtered = 0;
 	message_count_unfiltered = 0;
 
-	ret = input_report_key(&fake_dev, 0, 1, false, K_FOREVER);
+	ret = input_report_key(&fake_dev, 0, 1, false);
 	zassert_equal(ret, 0, "ret: %d", ret);
 
-	ret = input_report_key(NULL, 0, 1, false, K_FOREVER);
+	ret = input_report_key(NULL, 0, 1, false);
 	zassert_equal(ret, 0, "ret: %d", ret);
 
 	zassert_equal(message_count_filtered, 1);
@@ -129,7 +129,7 @@ ZTEST(input_api, test_report_apis)
 {
 	int ret;
 
-	ret = input_report_key(&fake_dev, INPUT_KEY_A, 1, false, K_FOREVER);
+	ret = input_report_key(&fake_dev, INPUT_KEY_A, 1, false);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_KEY);
@@ -137,7 +137,7 @@ ZTEST(input_api, test_report_apis)
 	zassert_equal(last_event.value, 1);
 	zassert_equal(last_event.sync, 0);
 
-	ret = input_report_key(&fake_dev, INPUT_KEY_B, 1234, true, K_FOREVER);
+	ret = input_report_key(&fake_dev, INPUT_KEY_B, 1234, true);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_KEY);
@@ -145,7 +145,7 @@ ZTEST(input_api, test_report_apis)
 	zassert_equal(last_event.value, 1); /* key events are always 0 or 1 */
 	zassert_equal(last_event.sync, 1);
 
-	ret = input_report_abs(&fake_dev, INPUT_ABS_X, 100, false, K_FOREVER);
+	ret = input_report_abs(&fake_dev, INPUT_ABS_X, 100, false);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_ABS);
@@ -153,7 +153,7 @@ ZTEST(input_api, test_report_apis)
 	zassert_equal(last_event.value, 100);
 	zassert_equal(last_event.sync, 0);
 
-	ret = input_report_rel(&fake_dev, INPUT_REL_Y, -100, true, K_FOREVER);
+	ret = input_report_rel(&fake_dev, INPUT_REL_Y, -100, true);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_REL);

@@ -214,9 +214,9 @@ void input_kbd_matrix_update_state(const struct device *dev)
 			 */
 			cfg->matrix_stable_state[c] ^= mask;
 
-			input_report_abs(dev, INPUT_ABS_X, c, false, K_FOREVER);
-			input_report_abs(dev, INPUT_ABS_Y, r, false, K_FOREVER);
-			input_report_key(dev, INPUT_BTN_TOUCH, row_bit, true, K_FOREVER);
+			input_report_abs(dev, INPUT_ABS_X, c, false);
+			input_report_abs(dev, INPUT_ABS_Y, r, false);
+			input_report_key(dev, INPUT_BTN_TOUCH, row_bit, true);
 		}
 	}
 

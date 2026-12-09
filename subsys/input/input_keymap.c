@@ -68,7 +68,7 @@ static void keymap_cb(struct input_event *evt, void *user_data)
 
 	LOG_DBG("input event: %3u %3u %d", data->row, data->col, data->pressed);
 
-	input_report_key(dev, codes[offset], data->pressed, true, K_FOREVER);
+	input_report_key(dev, codes[offset], data->pressed, true);
 }
 
 static int keymap_init(const struct device *dev)

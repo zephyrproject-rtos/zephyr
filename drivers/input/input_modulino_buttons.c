@@ -48,7 +48,7 @@ static void modulino_buttons_handler(struct k_work *work)
 		uint8_t state = buf[i + 1];
 
 		if (data->prev_state[i] != state) {
-			input_report_key(dev, cfg->zephyr_code[i], state, true, K_FOREVER);
+			input_report_key(dev, cfg->zephyr_code[i], state, true);
 		}
 	}
 
