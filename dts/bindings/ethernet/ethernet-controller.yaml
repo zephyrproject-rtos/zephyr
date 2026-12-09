@@ -30,6 +30,33 @@ properties:
       The enum indices are defined in
       include/zephyr/dt-bindings/ethernet/phy_connection_type.h, so new
       values must only be appended and added there as well.
+
+      For RGMII, the value describes the PCB between the MAC and the PHY.
+      The RGMII specification requires a 2 ns delay between the data and
+      the clock signals in both directions:
+
+      - "rgmii": the PCB adds both delays, using clock traces that are
+        longer than the data traces. Neither the MAC nor the PHY adds a
+        delay.
+      - "rgmii-id": the PCB adds no delay. The MAC or the PHY has to add
+        the RX and the TX delay.
+      - "rgmii-rxid": the PCB adds only the TX delay. The MAC or the PHY
+        has to add the RX delay.
+      - "rgmii-txid": the PCB adds only the RX delay. The MAC or the PHY
+        has to add the TX delay.
+
+      Very few boards use extra long clock traces, so any value other
+      than "rgmii-id" is probably wrong and needs a comment in the
+      devicetree source that explains it.
+
+      Which of the MAC and the PHY adds a delay that the PCB does not add
+      is not described in the devicetree. By default the MAC adds no
+      delay and the PHY driver adds the delays that the connection type
+      of the MAC asks for, replacing any strapping or bootloader setting.
+      A MAC that adds a delay itself, for example because the delay
+      cannot be disabled, removes that delay from the connection type it
+      passes to the PHY driver with phy_set_conn_type(). Such a MAC cannot
+      support a connection type in which the PCB adds the same delay.
     enum:
       - "mii"
       - "rmii"
@@ -81,10 +108,16 @@ properties:
     type: int
     description: |
       Specifies the internal delay of the receive path in picoseconds.
-      Only for RGMII interfaces. Applied by the MAC.
+      Only for RGMII interfaces. Applied by the MAC. This is meant for
+      fine tuning with small values. A value near 2000 ps together with
+      the "rgmii" connection type is wrong, use an "rgmii-*id" connection
+      type instead.
 
   tx-internal-delay-ps:
     type: int
     description: |
       Specifies the internal delay of the transmit path in picoseconds.
-      Only for RGMII interfaces. Applied by the MAC.
+      Only for RGMII interfaces. Applied by the MAC. This is meant for
+      fine tuning with small values. A value near 2000 ps together with
+      the "rgmii" connection type is wrong, use an "rgmii-*id" connection
+      type instead.
