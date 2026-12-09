@@ -190,7 +190,7 @@ static void mhuv2_rx_isr(const struct device *dev)
 				stat &= ~BIT(slot);
 			}
 		} else {
-			if (data->cb[ch] != NULL) {
+			if ((stat != 0) && (data->cb[ch] != NULL)) {
 				msg.data = &stat;
 				msg.size = sizeof(stat);
 				data->cb[ch](dev, ch, data->user_data[ch], &msg);
@@ -218,7 +218,7 @@ static void mhuv2_tx_isr(const struct device *dev)
 	for (uint32_t ch = 0; ch < data->num_channels; ch++) {
 		volatile struct mhuv2_send_channel_reg *send_ch = &send->channel[ch];
 
-		if (send_ch->int_stat & MHU2_CH_CLR) {
+		if ((send_ch->int_stat & MHU2_CH_CLR) != 0) {
 			send_ch->int_clr = MHU2_CH_CLR;
 			k_sem_give(data->tx_signalled);
 		}
@@ -291,6 +291,11 @@ static int mhuv2_send(const struct device *dev, mbox_channel_id_t channel_id,
 		return -EMSGSIZE;
 	}
 
+	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD) && msg != NULL &&
+	    (msg->data == NULL || (*(uint32_t *)msg->data) == 0)) {
+		return -EINVAL;
+	}
+
 	if (!atomic_cas(&data->send_busy, 0, 1)) {
 		return -EBUSY;
 	}
@@ -312,19 +317,22 @@ static int mhuv2_send(const struct device *dev, mbox_channel_id_t channel_id,
 	}
 
 	if (IS_ENABLED(CONFIG_MBOX_MHUV2_PROTO_SINGLE_WORD) && msg != NULL) {
-		send->channel[ch].stat_set = *(uint32_t *)msg->data;
-		/* Wait for host to ACK the message by clearing the corresponding STAT reg */
 		if (k_can_yield() && MHU2_SEND_INTERRUPT_ENABLED) {
 			/* Wait for event on this channel */
 			send->int_access_en = MHU2_INT_EN_CHCOMB;
 			send->channel[ch].int_en = MHU2_CH_CLR;
+			/* Send message after enabling interrupts */
+			send->channel[ch].stat_set = *(uint32_t *)msg->data;
 			if (k_sem_take(data->tx_signalled,
 			    K_USEC(MHU2_STAT_CLEAR_TIMEOUT_US)) != 0) {
 				LOG_ERR("STAT_CLEAR timeout on channel %u", channel_id);
 				ret = -ETIMEDOUT;
 				goto out;
 			}
+		} else {
+			send->channel[ch].stat_set = *(uint32_t *)msg->data;
 		}
+		/* Wait for host to ACK the message by clearing the corresponding STAT reg */
 		if (!WAIT_FOR((send->channel[ch].stat) == 0, MHU2_STAT_CLEAR_TIMEOUT_US,
 			      k_busy_wait(1))) {
 			LOG_ERR("STAT_CLEAR timeout on channel %u", channel_id);
