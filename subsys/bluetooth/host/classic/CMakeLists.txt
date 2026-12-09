@@ -72,5 +72,3 @@ if(CONFIG_BT_OBEX_AUTH)
   message(WARNING "CONFIG_BT_OBEX_AUTH: OBEX uses MD5 for authentication, which is "
                   "cryptographically weak.")
 endif()
-
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
