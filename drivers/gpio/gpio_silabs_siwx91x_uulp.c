@@ -57,6 +57,11 @@ static int gpio_siwx91x_uulp_pin_set_wakeup_config(const struct device *port, gp
 		return -ENOTSUP;
 	}
 
+	/* Mux mode 2 enables the NPSS wakeup path; pin_configure() uses mode 0.
+	 * GPIO_INT_WAKEUP is set up from interrupt_configure(), not pin_configure().
+	 */
+	sl_si91x_gpio_set_uulp_npss_pin_mux(pin, 2);
+
 	if (trig == GPIO_INT_TRIG_WAKE_LOW) {
 		sl_si91x_gpio_select_uulp_npss_polarity(pin, GPIO_POLARITY_0);
 	} else {
@@ -107,20 +112,16 @@ static int gpio_siwx91x_uulp_pin_configure(const struct device *dev, gpio_pin_t 
 	/* Enable receiver if needed */
 	sl_si91x_gpio_select_uulp_npss_receiver(pin, (flags & GPIO_INPUT) ? 1 : 0);
 
-	if (flags & GPIO_INT_WAKEUP) {
-		sl_si91x_gpio_set_uulp_npss_pin_mux(pin, 2);
-	} else {
-		sl_si91x_gpio_set_uulp_npss_pin_mux(pin, 0);
+	sl_si91x_gpio_set_uulp_npss_pin_mux(pin, 0);
 
-		if (flags & GPIO_OUTPUT_INIT_HIGH) {
-			sl_si91x_gpio_set_uulp_npss_pin_value(pin, 1);
-		} else if (flags & GPIO_OUTPUT_INIT_LOW) {
-			sl_si91x_gpio_set_uulp_npss_pin_value(pin, 0);
-		}
-
-		/* Enable input/output */
-		sl_si91x_gpio_set_uulp_npss_direction(pin, (flags & GPIO_OUTPUT) ? 0 : 1);
+	if (flags & GPIO_OUTPUT_INIT_HIGH) {
+		sl_si91x_gpio_set_uulp_npss_pin_value(pin, 1);
+	} else if (flags & GPIO_OUTPUT_INIT_LOW) {
+		sl_si91x_gpio_set_uulp_npss_pin_value(pin, 0);
 	}
+
+	/* Enable input/output */
+	sl_si91x_gpio_set_uulp_npss_direction(pin, (flags & GPIO_OUTPUT) ? 0 : 1);
 
 	return 0;
 }
