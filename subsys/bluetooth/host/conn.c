@@ -3286,8 +3286,8 @@ void bt_conn_identity_resolved(struct bt_conn *conn)
 BUILD_ASSERT(offsetof(struct bt_hci_cp_le_start_encryption_v2, hdt_mic_length) ==
 	     sizeof(struct bt_hci_cp_le_start_encryption));
 
-int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
-				uint8_t ediv[2], const uint8_t *ltk, size_t len)
+int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand_num[8], uint8_t ediv[2],
+				const uint8_t *ltk, size_t len, uint32_t key_flags)
 {
 	/* The v2 command has the same parameters as v1, followed by the HDT MIC length and
 	 * encryption type.
@@ -3296,19 +3296,29 @@ int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 	const bool v2 = IS_ENABLED(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE) &&
 			bt_dev_cmd_supported(BT_DEV_CMD_LE_START_ENCRYPTION_V2);
 	struct net_buf *buf;
+	int err;
 
 	if (len > sizeof(cp->ltk)) {
 		return -EINVAL;
 	}
 
+	/* The properties of the key are recorded before the command is sent, because the
+	 * HCI event with the outcome of the encryption can be processed before the command
+	 * returns. A link has one encryption in progress at most.
+	 */
+	if (!atomic_cas(&conn->le.pending_enc_key, 0, (atomic_val_t)(len | key_flags))) {
+		return -EBUSY;
+	}
+
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
+		(void)atomic_clear(&conn->le.pending_enc_key);
 		return -ENOBUFS;
 	}
 
 	cp = net_buf_add(buf, v2 ? sizeof(*cp) : sizeof(struct bt_hci_cp_le_start_encryption));
 	cp->handle = sys_cpu_to_le16(conn->handle);
-	(void)memcpy(cp->rand_num, rand, sizeof(cp->rand_num));
+	(void)memcpy(cp->rand_num, rand_num, sizeof(cp->rand_num));
 	(void)memcpy(cp->ediv, ediv, sizeof(cp->ediv));
 
 	memcpy(cp->ltk, ltk, len);
@@ -3324,11 +3334,18 @@ int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 		cp->hdt_mic_length = BT_HCI_ENC_MIC_LENGTH_128BIT;
 		cp->encryption_type = BT_HCI_LE_ENC_TYPE_LTK;
 
-		return bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION_V2,
-					    net_buf_take_plain(&buf), NULL);
+		err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION_V2,
+					   net_buf_take_plain(&buf), NULL);
+	} else {
+		err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION, net_buf_take_plain(&buf),
+					   NULL);
 	}
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION, net_buf_take_plain(&buf), NULL);
+	if (err != 0) {
+		(void)atomic_clear(&conn->le.pending_enc_key);
+	}
+
+	return err;
 }
 #endif /* CONFIG_BT_LE_ENCRYPTION */
 
@@ -3375,6 +3392,9 @@ bool bt_conn_le_tak_take(struct bt_conn *conn, uint8_t ltk[BT_CONN_LE_TAK_SIZE])
 	if (is_present) {
 		(void)memcpy(ltk, conn->le.tak, sizeof(conn->le.tak));
 		(void)memset(conn->le.tak, 0, sizeof(conn->le.tak));
+
+		/* A TAK is neither authenticated nor from LE Secure Connections pairing */
+		(void)atomic_set(&conn->le.pending_enc_key, (atomic_val_t)BT_CONN_LE_TAK_SIZE);
 
 		/* No further key until the Encryption Change event (encrypt_change()), which
 		 * a request that needs encryption may wait for, see bt_conn_set_security().
@@ -3431,7 +3451,9 @@ static int tak_start_encryption(struct bt_conn *conn, const uint8_t tak[BT_CONN_
 	if (conn->encrypt != 0U) {
 		err = -EALREADY;
 	} else {
-		err = bt_conn_le_start_encryption(conn, rand_value, ediv, tak, BT_CONN_LE_TAK_SIZE);
+		/* A TAK is neither authenticated nor from LE Secure Connections pairing */
+		err = bt_conn_le_start_encryption(conn, rand_value, ediv, tak, BT_CONN_LE_TAK_SIZE,
+						  0U);
 	}
 
 	if (err != 0) {
@@ -3510,17 +3532,11 @@ uint8_t bt_conn_enc_key_size(const struct bt_conn *conn)
 	}
 #endif /* CONFIG_BT_CLASSIC */
 
-	if (bt_conn_le_tak_encrypted(conn)) {
-		return BT_CONN_LE_TAK_SIZE;
-	}
-
-	if (IS_ENABLED(CONFIG_BT_SMP)) {
-		const struct bt_keys *keys = conn->le.keys;
-
-		return keys != NULL ? keys->enc_size : 0U;
-	}
-
+#if defined(CONFIG_BT_LE_ENCRYPTION)
+	return (uint8_t)(atomic_get(&conn->le.enc_key) & BT_CONN_LE_ENC_KEY_SIZE_MASK);
+#else
 	return 0;
+#endif /* CONFIG_BT_LE_ENCRYPTION */
 }
 
 static void reset_pairing(struct bt_conn *conn)

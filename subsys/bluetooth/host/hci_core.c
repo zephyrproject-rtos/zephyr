@@ -3771,8 +3771,36 @@ static bool le_enc_mode_valid(const struct bt_conn *conn)
 #endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 }
 
+/* Record which key the link uses after an HCI event reported the outcome of an encryption.
+ * The event takes the properties of the key that the host gave to the controller for it
+ * (bt_conn_le.pending_enc_key), whatever the outcome.
+ */
+static void le_enc_key_update(struct bt_conn *conn, uint8_t status, bool is_encrypted)
+{
+	atomic_val_t key = atomic_clear(&conn->le.pending_enc_key);
+
+	if (status != 0U) {
+		/* The link stays as it was. */
+		return;
+	}
+
+	if (!is_encrypted) {
+		(void)atomic_clear(&conn->le.enc_key);
+		return;
+	}
+
+	/* The host gives a key to the controller for every encryption that it starts
+	 * or answers. Without a record of one, the properties of the key in use stay.
+	 */
+	if (key != 0) {
+		(void)atomic_set(&conn->le.enc_key, key);
+	}
+}
+
 static bool update_sec_level(struct bt_conn *conn)
 {
+	atomic_val_t key = atomic_get(&conn->le.enc_key);
+
 #if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
 	if (conn->encrypt != 0U && !le_enc_mode_valid(conn)) {
 		LOG_WRN("Unsupported encryption: key schedule 0x%02x MIC length 0x%02x",
@@ -3785,11 +3813,9 @@ static bool update_sec_level(struct bt_conn *conn)
 	}
 #endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 
-	/* Keys that reach a non-paired connection, e.g. from BR/EDR, say nothing about a TAK */
-	if (!bt_conn_le_non_paired(conn) && conn->le.keys &&
-	    (conn->le.keys->flags & BT_KEYS_AUTHENTICATED)) {
-		if (conn->le.keys->flags & BT_KEYS_SC &&
-		    conn->le.keys->enc_size == BT_SMP_MAX_ENC_KEY_SIZE) {
+	if ((key & BT_CONN_LE_ENC_KEY_AUTHENTICATED) != 0) {
+		if ((key & BT_CONN_LE_ENC_KEY_SC) != 0 &&
+		    (key & BT_CONN_LE_ENC_KEY_SIZE_MASK) == BT_SMP_MAX_ENC_KEY_SIZE) {
 			conn->sec_level = BT_SECURITY_L4;
 		} else {
 			conn->sec_level = BT_SECURITY_L3;
@@ -3820,6 +3846,12 @@ static void encrypt_change(uint16_t handle, uint8_t status, uint8_t encrypt, uin
 		LOG_ERR("Unable to look up conn with handle %u", handle);
 		return;
 	}
+
+#if defined(CONFIG_BT_LE_ENCRYPTION)
+	if (bt_conn_is_le(conn)) {
+		le_enc_key_update(conn, status, encrypt != 0U);
+	}
+#endif /* CONFIG_BT_LE_ENCRYPTION */
 
 	if (status) {
 		bt_conn_le_tak_enc_done(conn);
@@ -3944,6 +3976,12 @@ static void encrypt_key_refresh_complete(uint16_t handle, uint8_t status, uint8_
 		LOG_ERR("Unable to look up conn with handle %u", handle);
 		return;
 	}
+
+#if defined(CONFIG_BT_LE_ENCRYPTION)
+	if (bt_conn_is_le(conn)) {
+		le_enc_key_update(conn, status, true);
+	}
+#endif /* CONFIG_BT_LE_ENCRYPTION */
 
 	if (status) {
 		bt_conn_security_changed(conn, status,

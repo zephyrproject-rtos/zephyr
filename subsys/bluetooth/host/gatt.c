@@ -218,8 +218,6 @@ static bool gatt_conn_key_present(const struct bt_conn *conn)
 /* The key of the link comes from (LE) Secure Connections */
 static bool gatt_conn_key_sc(const struct bt_conn *conn)
 {
-	const struct bt_keys *keys;
-
 #if defined(CONFIG_BT_ATT_BR)
 	if (bt_conn_is_br(conn)) {
 		return (conn->br.link_key != NULL) &&
@@ -227,9 +225,7 @@ static bool gatt_conn_key_sc(const struct bt_conn *conn)
 	}
 #endif /* CONFIG_BT_ATT_BR */
 
-	keys = conn->le.keys;
-
-	return (keys != NULL) && ((keys->flags & BT_KEYS_SC) != 0);
+	return (atomic_get(&conn->le.enc_key) & BT_CONN_LE_ENC_KEY_SC) != 0;
 }
 #endif /* CONFIG_BT_SMP */
 
