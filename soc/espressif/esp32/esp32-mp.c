@@ -220,16 +220,19 @@ IRAM_ATTR static void esp_crosscore_isr(void *arg)
 {
 	ARG_UNUSED(arg);
 
-	/* Right now this interrupt is only used for IPIs */
-	z_sched_ipi();
-
 	const int core_id = esp_core_id();
 
+	/* Clear before processing, so an IPI raised while z_sched_ipi()
+	 * runs is not lost.
+	 */
 	if (core_id == 0) {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_0_REG, 0);
 	} else {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_1_REG, 0);
 	}
+
+	/* Right now this interrupt is only used for IPIs */
+	z_sched_ipi();
 }
 
 void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
