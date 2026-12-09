@@ -3,6 +3,8 @@
  */
 #include <zephyr/arch/cpu.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree/interrupt_controller.h>
+#include <zephyr/sw_isr_table.h>
 
 #define DT_DRV_COMPAT mediatek_adsp_intc
 
@@ -74,7 +76,7 @@ SYS_INIT(intc_init, PRE_KERNEL_1, 0);
 static const struct intc_mtk_cfg dev_cfg##N = {			\
 	.xtensa_irq = DT_INST_IRQN(N),				\
 	.irq_mask   = DT_INST_PROP(N, mask),			\
-	.sw_isr_off = (N + 1) * 32,				\
+	.sw_isr_off = INTC_INST_ISR_TBL_OFFSET(N),		\
 	.enable_reg = (void *)DT_INST_REG_ADDR(N),		\
 	.status_reg = (void *)DT_INST_PROP(N, status_reg) };	\
 DEVICE_DT_INST_DEFINE(N, NULL, NULL, NULL, &dev_cfg##N, PRE_KERNEL_1, 0, NULL);
