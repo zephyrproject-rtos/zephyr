@@ -5,19 +5,19 @@
  */
 
 /**
- * @file Sample app to demonstrate PWM-based servomotor control
+ * @file Sample app to demonstrate servomotor control
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/device.h>
-#include <zephyr/drivers/pwm.h>
+#include <zephyr/drivers/servo.h>
 
-static const struct pwm_dt_spec servo = PWM_DT_SPEC_GET(DT_NODELABEL(servo));
-static const uint32_t min_pulse = DT_PROP_BY_IDX(DT_NODELABEL(servo), pulse_range, 0);
-static const uint32_t max_pulse = DT_PROP_BY_IDX(DT_NODELABEL(servo), pulse_range, 1);
+static const struct device *const servo = DEVICE_DT_GET(DT_NODELABEL(servo));
+static const int32_t min_position = DT_PROP_BY_IDX(DT_NODELABEL(servo), position_range, 0);
+static const int32_t max_position = DT_PROP_BY_IDX(DT_NODELABEL(servo), position_range, 1);
 
-#define STEP PWM_USEC(100)
+#define STEP (10 * 1000)
 
 enum direction {
 	DOWN,
@@ -26,37 +26,43 @@ enum direction {
 
 int main(void)
 {
-	uint32_t pulse_width = min_pulse;
+	int32_t position = min_position;
 	enum direction dir = UP;
 	int ret;
 
 	printk("Servomotor control\n");
 
-	if (!pwm_is_ready_dt(&servo)) {
-		printk("Error: PWM device %s is not ready\n", servo.dev->name);
+	if (!device_is_ready(servo)) {
+		printk("Error: servo device %s is not ready\n", servo->name);
+		return 0;
+	}
+
+	ret = servo_enable(servo);
+	if (ret < 0) {
+		printk("Error %d: failed to enable servo\n", ret);
 		return 0;
 	}
 
 	while (1) {
-		ret = pwm_set_pulse_dt(&servo, pulse_width);
+		ret = servo_set_position(servo, position);
 		if (ret < 0) {
-			printk("Error %d: failed to set pulse width\n", ret);
+			printk("Error %d: failed to set position\n", ret);
 			return 0;
 		}
 
 		if (dir == DOWN) {
-			if (pulse_width <= min_pulse) {
+			position -= STEP;
+
+			if (position <= min_position) {
 				dir = UP;
-				pulse_width = min_pulse;
-			} else {
-				pulse_width -= STEP;
+				position = min_position;
 			}
 		} else {
-			pulse_width += STEP;
+			position += STEP;
 
-			if (pulse_width >= max_pulse) {
+			if (position >= max_position) {
 				dir = DOWN;
-				pulse_width = max_pulse;
+				position = max_position;
 			}
 		}
 
