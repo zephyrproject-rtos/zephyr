@@ -53,6 +53,9 @@ struct test_conn_data {
 	/* If nonzero, the implementation should fail to connect and raise this fatal error. */
 	int fatal_error;
 
+	/* If set, connect waits for this semaphore before it succeeds. */
+	struct k_sem *connect_block;
+
 	/* Places to store data from set_opt calls */
 	char data_x[TEST_CONN_DATA_LEN + 1];
 	char data_y[TEST_CONN_DATA_LEN + 1];
