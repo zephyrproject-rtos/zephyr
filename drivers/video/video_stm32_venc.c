@@ -474,13 +474,19 @@ static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt
 	struct stm32_venc_data *data = dev->data;
 
 	if (fmt->type == VIDEO_BUF_TYPE_INPUT) {
+		int ret;
+
 		if ((fmt->pixelformat != VIDEO_PIX_FMT_NV12) &&
 		    (fmt->pixelformat != VIDEO_PIX_FMT_RGB565)) {
 			LOG_ERR("invalid input pixel format");
 			return -EINVAL;
 		}
 
-		fmt->pitch = fmt->width * video_bits_per_pixel(fmt->pixelformat) / BITS_PER_BYTE;
+		ret = video_estimate_fmt_size(fmt);
+		if (ret < 0) {
+			return ret;
+		}
+
 		data->in_fmt = *fmt;
 	} else {
 		if (fmt->pixelformat != VIDEO_PIX_FMT_H264) {
@@ -967,7 +973,11 @@ static int stm32_venc_init(const struct device *dev)
 	data->in_fmt.width = VENC_DEFAULT_WIDTH;
 	data->in_fmt.height = VENC_DEFAULT_HEIGHT;
 	data->in_fmt.pixelformat = VENC_DEFAULT_IN_FMT;
-	data->in_fmt.pitch = data->in_fmt.width;
+	err = video_estimate_fmt_size(&data->in_fmt);
+	if (err < 0) {
+		LOG_ERR("input default format pitch/size estimation failed.");
+		return err;
+	}
 
 	/* default output */
 	data->out_fmt.width = VENC_DEFAULT_WIDTH;
