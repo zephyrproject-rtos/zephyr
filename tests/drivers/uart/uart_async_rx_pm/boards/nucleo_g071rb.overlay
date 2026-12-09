@@ -20,8 +20,8 @@ dut: &usart1 {
 		 <&rcc STM32_SRC_HSI USART1_SEL(2)>;
 	current-speed = <19200>;
 	wakeup-source;
-	dmas = <&dmamux1 5 51 STM32_DMA_PERIPH_TX>,
-	       <&dmamux1 4 50 STM32_DMA_PERIPH_RX>;
+	dmas = <&dmamux1 5 51 STM32_DMA_DEFAULT>,
+	       <&dmamux1 4 50 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 };
 

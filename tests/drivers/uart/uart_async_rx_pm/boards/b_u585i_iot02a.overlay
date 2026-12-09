@@ -24,7 +24,7 @@ dut: &usart3 {
 	current-speed = <19200>;
 	wakeup-source;
 	fifo-enable;
-	dmas = <&gpdma1 0 29 STM32_DMA_PERIPH_TX>,
-	       <&gpdma1 1 28 STM32_DMA_PERIPH_RX>;
+	dmas = <&gpdma1 0 29 STM32_DMA_DEFAULT>,
+	       <&gpdma1 1 28 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 };
