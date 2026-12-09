@@ -133,7 +133,7 @@ void if_freenameindex(struct if_nameindex *ptr)
 struct if_nameindex *if_nameindex(void)
 {
 	size_t n;
-	char *name;
+	size_t m = 0;
 	struct if_nameindex *ni;
 
 	/* FIXME: would be nice to use this without malloc */
@@ -147,20 +147,31 @@ struct if_nameindex *if_nameindex(void)
 		goto return_err;
 	}
 
+	/* The count includes the interfaces that are not registered. They have
+	 * no name, so the list is shorter and the entries after it stay NULL.
+	 */
 	for (size_t i = 0; i < n; ++i) {
-		ni[i].if_index = i + 1;
+		if (net_if_get_by_index(i + 1) == NULL) {
+			continue;
+		}
 
-		ni[i].if_name = malloc(IF_NAMESIZE);
-		if (ni[i].if_name == NULL) {
+		ni[m].if_name = malloc(IF_NAMESIZE);
+		if (ni[m].if_name == NULL) {
 			goto return_err;
 		}
 
-		name = if_indextoname(i + 1, ni[i].if_name);
-		__ASSERT_NO_MSG(name != NULL);
+		if (if_indextoname(i + 1, ni[m].if_name) == NULL) {
+			free(ni[m].if_name);
+			ni[m].if_name = NULL;
+			continue;
+		}
+
+		ni[m].if_index = i + 1;
+		m++;
 	}
 
-	ni[n].if_index = 0;
-	ni[n].if_name = NULL;
+	ni[m].if_index = 0;
+	ni[m].if_name = NULL;
 
 	return ni;
 

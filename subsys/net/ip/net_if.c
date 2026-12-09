@@ -197,6 +197,10 @@ struct net_if *z_impl_net_if_get_by_index(int index)
 		return NULL;
 	}
 
+	if (!net_if_is_registered(&_net_if_list_start[index - 1])) {
+		return NULL;
+	}
+
 	return &_net_if_list_start[index - 1];
 }
 

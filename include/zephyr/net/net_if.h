@@ -3600,7 +3600,7 @@ static inline bool net_if_need_calc_tx_checksum(struct net_if *iface,
  *
  * @param index Interface index
  *
- * @return Pointer to interface or NULL if not found.
+ * @return Pointer to interface or NULL if not found or not registered.
  */
 __syscall struct net_if *net_if_get_by_index(int index);
 
