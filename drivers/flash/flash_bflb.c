@@ -3204,7 +3204,7 @@ static DEVICE_API(flash, flash_bflb_api) = {
 		.nxip_message = NXIP_MSG_NONE,							\
 		.last_flash_offset = 0,								\
 	};											\
-	struct flash_bflb_bank_config flash_bflb_bank_config_##_n = {				\
+	static const struct flash_bflb_bank_config flash_bflb_bank_config_##_n = {		\
 		.pincfg = PINCTRL_DT_DEV_CONFIG_GET(_n),					\
 	};											\
 	DEVICE_DT_DEFINE(_n, flash_bflb_init, NULL,						\

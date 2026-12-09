@@ -353,7 +353,7 @@ static DEVICE_API(flash, flash_rx_api) = {
 		.area_address = DT_REG_ADDR(index),                                                \
 		.area_size = DT_REG_SIZE(index),                                                   \
 	};                                                                                         \
-	static struct flash_rx_config flash_rx_config_##index = {                                  \
+	static const struct flash_rx_config flash_rx_config_##index = {                            \
 		.flash_rx_parameters = {                                                           \
 			.erase_value = (0xff),                                                     \
 			.write_block_size = DT_PROP(index, write_block_size),                      \
