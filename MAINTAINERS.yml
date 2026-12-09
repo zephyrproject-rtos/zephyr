@@ -4220,6 +4220,29 @@ MCU Manager:
     - os.mgmt.mpstat
     - settings.mgmt
 
+MIDI:
+  status: maintained
+  maintainers:
+    - titouanc
+  files:
+    - boards/shields/olimex_shield_midi/
+    - doc/services/connectivity/usb/device_next/api/usbd_midi2.rst
+    - dts/bindings/usb/zephyr,midi2-device.yaml
+    - include/zephyr/audio/midi.h
+    - include/zephyr/net/midi2.h
+    - include/zephyr/usb/class/usbd_midi2.h
+    - lib/midi2/
+    - samples/net/midi2/
+    - samples/subsys/usb/midi/
+    - subsys/net/lib/midi2/
+    - subsys/usb/device_next/class/Kconfig.midi2
+    - subsys/usb/device_next/class/usbd_midi2.c
+  labels:
+    - "area: MIDI"
+  tests:
+    - sample.net.midi2
+    - sample.usb.usb_device_next.midi
+
 MIPS arch:
   status: odd fixes
   files:
