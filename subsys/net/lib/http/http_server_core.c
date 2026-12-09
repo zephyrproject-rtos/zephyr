@@ -566,7 +566,7 @@ static void release_dynamic_resource(struct http_client_ctx *client,
 {
 	struct http_resource_detail_dynamic *dynamic_detail;
 	struct http_request_ctx request_ctx;
-	struct http_response_ctx response_ctx;
+	struct http_response_ctx response_ctx = { 0 };
 
 	if (detail == NULL || detail->type != HTTP_RESOURCE_TYPE_DYNAMIC) {
 		return;
