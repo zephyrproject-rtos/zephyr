@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 Renesas Electronics Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&pvd1 {
+	pvd-action = "maskable-interrupt";
+	voltage-level = <308>;
+	interrupts = <88 1>;
+	interrupt-names = "pvd";
+	pvd-trigger = "both";
+	reset-negation-timing = <1>;
+	status = "okay";
+};
