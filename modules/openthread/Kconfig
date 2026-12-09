@@ -297,6 +297,18 @@ config OPENTHREAD_MBEDTLS_TLS_CONFIG
 	help
 	  TLS configuration of Mbed TLS.
 
+config OPENTHREAD_MBEDTLS_ECJPAKE_CIPHERSUITE_ONLY
+	bool "Restrict the default Mbed TLS ciphersuite list to EC-JPAKE"
+	depends on MBEDTLS_KEY_EXCHANGE_ECJPAKE_ENABLED
+	default y if !NET_SOCKETS_SOCKOPT_TLS && \
+		     !WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+	help
+	  Limit the default Mbed TLS ciphersuite list to
+	  TLS_ECJPAKE_WITH_AES_128_CCM_8, the same default as the Mbed TLS
+	  configuration provided by OpenThread. Code that sets its own
+	  ciphersuite list is not affected. Disable this option if other
+	  TLS users in the application rely on the default list.
+
 endif # OPENTHREAD_SECURITY_DEFAULT_CONFIG
 
 config OPENTHREAD_MBEDTLS_LIB_NAME
