@@ -256,7 +256,6 @@ static int hwsim_mgmt_iface_status(const struct device *dev, struct net_if *ifac
 
 	ARG_UNUSED(iface);
 
-	memset(status, 0, sizeof(*status));
 	status->channel = radio->channel;
 	/* Fixed rather than derived from the channel: the simulated radio only
 	 * ever operates in the 2.4 GHz band.

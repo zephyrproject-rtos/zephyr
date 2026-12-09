@@ -26,8 +26,6 @@ static int bflb_wifi_status(const struct device *dev, struct net_if *iface,
 
 	ARG_UNUSED(iface);
 
-	memset(status, 0, sizeof(*status));
-
 	/* The driver only ever joins a BSS as a station, and the SoC is
 	 * 2.4 GHz only.  The negotiated link mode is not reported by the
 	 * firmware, and management frame protection is never negotiated.

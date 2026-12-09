@@ -2285,6 +2285,9 @@ struct wifi_mgmt_ops {
 				 const uint8_t *mac);
 	/** Get interface status
 	 *
+	 * The status object is set to a default state by the dispatch layer before
+	 * calling the API implementation.
+	 *
 	 * @param dev Pointer to the device structure for the driver instance.
 	 * @param iface Network interface to get the status
 	 * @param status Interface status
