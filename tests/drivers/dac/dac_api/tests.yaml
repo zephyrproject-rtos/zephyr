@@ -94,6 +94,7 @@ tests:
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="dac1-channel1.overlay"
     platform_allow:
+      - nucleo_c542rc
       - nucleo_f091rc
       - nucleo_f207zg
       - stm32f3_disco
