@@ -85,39 +85,38 @@ int input_report(const struct device *dev,
 
 /**
  * @brief Report a new @ref INPUT_EV_KEY input event, note that value is
- * converted to either 0 or 1.
+ * converted to either 0 or 1. Uses @ref K_FOREVER as timeout.
  *
  * @see input_report() for more details.
  */
 static inline int input_report_key(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value, bool sync)
 {
-	return input_report(dev, INPUT_EV_KEY, code, !!value, sync, timeout);
+	return input_report(dev, INPUT_EV_KEY, code, !!value, sync, K_FOREVER);
 }
 
 /**
- * @brief Report a new @ref INPUT_EV_REL input event.
+ * @brief Report a new @ref INPUT_EV_REL input event. Uses @ref K_FOREVER as
+ * timeout.
  *
  * @see input_report() for more details.
  */
 static inline int input_report_rel(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value, bool sync)
 {
-	return input_report(dev, INPUT_EV_REL, code, value, sync, timeout);
+	return input_report(dev, INPUT_EV_REL, code, value, sync, K_FOREVER);
 }
 
 /**
- * @brief Report a new @ref INPUT_EV_ABS input event.
+ * @brief Report a new @ref INPUT_EV_ABS input event. Uses @ref K_FOREVER as
+ * timeout.
  *
  * @see input_report() for more details.
  */
 static inline int input_report_abs(const struct device *dev,
-				   uint16_t code, int32_t value, bool sync,
-				   k_timeout_t timeout)
+				   uint16_t code, int32_t value, bool sync)
 {
-	return input_report(dev, INPUT_EV_ABS, code, value, sync, timeout);
+	return input_report(dev, INPUT_EV_ABS, code, value, sync, K_FOREVER);
 }
 
 /**

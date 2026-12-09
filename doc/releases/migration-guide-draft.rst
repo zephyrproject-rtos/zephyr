@@ -580,6 +580,14 @@ I2S
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
 
+Input
+=====
+
+* The ``timeout`` parameter has been removed from :c:func:`input_report_key`,
+  :c:func:`input_report_rel`, :c:func:`input_report_abs`, and
+  :c:func:`input_touchscreen_report_pos`. These helpers now default to :c:macro:`K_FOREVER`.
+  Callers that require an explicit timeout must use :c:func:`input_report`.
+
 Interrupt Controllers
 =====================
 

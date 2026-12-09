@@ -380,10 +380,10 @@ static void input_tsc_callback_handler(uint32_t count_value, void *user_data)
 		slope = count_value - oldest_point;
 		if (slope < -config->noise_threshold && !data->expect_release) {
 			data->expect_release = true;
-			input_report_key(dev, config->zephyr_code, 1, false, K_NO_WAIT);
+			input_report_key(dev, config->zephyr_code, 1, false);
 		} else if (slope > config->noise_threshold && data->expect_release) {
 			data->expect_release = false;
-			input_report_key(dev, config->zephyr_code, 0, false, K_NO_WAIT);
+			input_report_key(dev, config->zephyr_code, 0, false);
 		}
 	}
 	sys_ringq_put(&data->fifo, &count_value);

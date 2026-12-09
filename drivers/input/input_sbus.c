@@ -104,10 +104,10 @@ static void input_sbus_report(const struct device *dev, unsigned int sbus_channe
 		default:
 			if (value > CHANNEL_VALUE_ONE) {
 				input_report_key(dev, config->channel_info[channel].zephyr_code, 1,
-						 false, K_FOREVER);
+						 false);
 			} else if (value < CHANNEL_VALUE_ZERO) {
 				input_report_key(dev, config->channel_info[channel].zephyr_code, 0,
-						 false, K_FOREVER);
+						 false);
 			}
 		}
 		data->last_reported_value[channel] = value;

@@ -50,21 +50,21 @@ ZTEST(double_tap, test_double_tap_test)
 	zassert_equal(event_count, 0);
 
 	/* ignored */
-	input_report_key(fake_dev, INPUT_KEY_3, 1, true, K_FOREVER);
-	input_report_key(fake_dev, INPUT_KEY_3, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_3, 1, true);
+	input_report_key(fake_dev, INPUT_KEY_3, 0, true);
 	zassert_equal(event_count, 0);
-	input_report_abs(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
-	input_report_abs(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_abs(fake_dev, INPUT_KEY_0, 1, true);
+	input_report_abs(fake_dev, INPUT_KEY_0, 0, true);
 	zassert_equal(event_count, 0);
 
 	/* double tap*/
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	zassert_equal(event_count, 2);
 	zassert_equal(last_events[1].type, INPUT_EV_KEY);
 	zassert_equal(last_events[1].code, INPUT_KEY_X);
@@ -74,13 +74,13 @@ ZTEST(double_tap, test_double_tap_test)
 	zassert_equal(last_events[0].value, 0);
 
 	/* double tap - other key */
-	input_report_key(fake_dev, INPUT_KEY_1, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_1, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_1, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_1, 0, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_1, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_1, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_1, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_1, 0, true);
 	zassert_equal(event_count, 4);
 	zassert_equal(last_events[1].type, INPUT_EV_KEY);
 	zassert_equal(last_events[1].code, INPUT_KEY_Y);
@@ -96,9 +96,9 @@ ZTEST(double_tap, test_single_tap_timeout)
 	event_count = 0;
 
 	/* Single tap - should start double tap sequence */
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	zassert_equal(event_count, 0, "No event should be generated for single tap");
 
 	/* Wait for timeout to expire (double_tap_delay_ms is 300ms so we wait just a bit longer) */
@@ -106,15 +106,15 @@ ZTEST(double_tap, test_single_tap_timeout)
 	zassert_equal(event_count, 0, "No event should be generated after timeout");
 
 	/* Another single tap - should start a new sequence (not trigger double tap) */
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	zassert_equal(event_count, 0, "No event should be generated for single tap");
 
 	/* Quickly complete the double tap with an additional tap */
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	zassert_equal(event_count, 2, "Double tap should be detected after timeout reset");
 	zassert_equal(last_events[1].type, INPUT_EV_KEY);
 	zassert_equal(last_events[1].code, INPUT_KEY_X);
@@ -130,9 +130,9 @@ ZTEST(double_tap, test_single_tap)
 	event_count = 0;
 	event_count_single = 0;
 
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	zassert_equal(event_count_single, 0, "No event before the double tap delay expires");
 
 	k_sleep(K_MSEC(310));
@@ -145,9 +145,9 @@ ZTEST(double_tap, test_single_tap)
 	zassert_equal(last_events_single[0].value, 0);
 
 	/* other key */
-	input_report_key(fake_dev, INPUT_KEY_1, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_1, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_1, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_1, 0, true);
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 4);
 	zassert_equal(last_events_single[1].code, INPUT_KEY_B);
@@ -164,13 +164,13 @@ ZTEST(double_tap, test_single_tap_not_reported_on_double_tap)
 {
 	event_count_single = 0;
 
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 2, "Only the double tap event should be generated");
@@ -180,9 +180,9 @@ ZTEST(double_tap, test_single_tap_not_reported_on_double_tap)
 	zassert_equal(last_events_single[0].value, 0);
 
 	/* a tap after a double tap starts a new sequence */
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 4);
@@ -197,11 +197,11 @@ ZTEST(double_tap, test_single_tap_hold)
 {
 	event_count_single = 0;
 
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 0, "No event should be generated while holding");
 
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 0, "No event should be generated on release");
 }
@@ -211,13 +211,13 @@ ZTEST(double_tap, test_single_tap_release_only)
 {
 	event_count_single = 0;
 
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 0, "No event should be generated for a lone release");
 
-	input_report_key(fake_dev, INPUT_KEY_0, 1, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 1, true);
 	k_sleep(K_MSEC(50));
-	input_report_key(fake_dev, INPUT_KEY_0, 0, true, K_FOREVER);
+	input_report_key(fake_dev, INPUT_KEY_0, 0, true);
 
 	k_sleep(K_MSEC(310));
 	zassert_equal(event_count_single, 2, "Single tap should be reported");

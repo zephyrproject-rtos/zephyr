@@ -84,17 +84,17 @@ static void kpp_work_handler(struct k_work *work)
 				/* Key press event */
 				KPP_SetSynchronizeChain(config->base,
 					kKPP_ClearKeyDepressSyncChain);
-				input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-				input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-				input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+				input_report_abs(dev, INPUT_ABS_X, col, false);
+				input_report_abs(dev, INPUT_ABS_Y, row, false);
+				input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
 				drv_data->key_pressed_number++;
 			} else {
 				/* Key release event */
 				KPP_SetSynchronizeChain(config->base,
 					kKPP_SetKeyReleasesSyncChain);
-				input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-				input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-				input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+				input_report_abs(dev, INPUT_ABS_X, col, false);
+				input_report_abs(dev, INPUT_ABS_Y, row, false);
+				input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
 				drv_data->key_pressed_number--;
 			}
 		}

@@ -75,12 +75,12 @@ static void nunchuk_poll(struct k_work *work)
 
 	if (joystick_x != data->joystick_x) {
 		data->joystick_x = joystick_x;
-		input_report_abs(dev, INPUT_ABS_X, data->joystick_x, !y_changed, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_X, data->joystick_x, !y_changed);
 	}
 
 	if (y_changed) {
 		data->joystick_y = joystick_y;
-		input_report_abs(dev, INPUT_ABS_Y, data->joystick_y, true, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_Y, data->joystick_y, true);
 	}
 
 #ifdef CONFIG_INPUT_NUNCHUK_ACCELERATION
@@ -112,13 +112,13 @@ static void nunchuk_poll(struct k_work *work)
 	button_z = buffer[5] & BIT(0);
 	if (button_z != data->button_z) {
 		data->button_z = button_z;
-		input_report_key(dev, INPUT_BTN_Z, !data->button_z, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_Z, !data->button_z, true);
 	}
 
 	button_c = buffer[5] & BIT(1);
 	if (button_c != data->button_c) {
 		data->button_c = button_c;
-		input_report_key(dev, INPUT_BTN_C, !data->button_c, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_C, !data->button_c, true);
 	}
 
 	if (data->interval_ms.ticks != 0) {
