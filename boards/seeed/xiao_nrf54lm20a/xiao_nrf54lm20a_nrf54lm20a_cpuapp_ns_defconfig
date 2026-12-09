@@ -35,7 +35,3 @@ CONFIG_NRF_GRTC_START_SYSCOUNTER=y
 CONFIG_TFM_BL2=n
 # Silencing TF-M logging is not supported
 CONFIG_TFM_LOG_LEVEL_SILENCE=n
-
-# The oscillators are configured as secure and cannot be configured
-# from the non-secure application, so nrfx must not touch them.
-CONFIG_NRF_SKIP_CLOCK_CONFIG=y
