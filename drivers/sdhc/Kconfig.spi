@@ -10,3 +10,13 @@ config SPI_SDHC
 	select SDHC_SUPPORTS_SPI_MODE
 	help
 	  Enable the SPI SD host controller driver
+
+config SPI_SDHC_FORCE_BUSYPOLL_COUNT
+	int "Count of foring busy-poll"
+	default 0
+	depends on SPI_SDHC
+	help
+	  Enable to wait busy release by forcing to poll busy for the
+	  count ignoring busy state.
+	  Some devices which may not express busy state exactly can
+	  enable it to make sure busy is released.

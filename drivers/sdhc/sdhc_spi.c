@@ -211,7 +211,20 @@ static int sdhc_spi_wait_unbusy(const struct device *dev,
 	struct sdhc_spi_data *data = dev->data;
 	int ret;
 	uint8_t response;
+#if (CONFIG_SPI_SDHC_FORCE_BUSYPOLL_COUNT != 0)
+	int retries = CONFIG_SPI_SDHC_FORCE_BUSYPOLL_COUNT;
 
+	while (retries != 0) {
+		ret = sdhc_spi_rx(config->spi_dev, data->spi_cfg, &response, 1);
+		if (ret) {
+			return ret;
+		}
+
+		retries--;
+	}
+
+	return 0;
+#else
 	while (timeout_ms > 0) {
 		ret = sdhc_spi_rx(config->spi_dev, data->spi_cfg, &response, 1);
 		if (ret) {
@@ -224,6 +237,7 @@ static int sdhc_spi_wait_unbusy(const struct device *dev,
 		timeout_ms -= k_ticks_to_ms_floor32(interval_ticks);
 	}
 	return -ETIMEDOUT;
+#endif
 }
 
 
