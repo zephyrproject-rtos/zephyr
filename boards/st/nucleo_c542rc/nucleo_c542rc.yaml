@@ -6,12 +6,14 @@ toolchain:
   - zephyr
   - gnuarmemb
 supported:
+  - adc
   - arduino_gpio
   - arduino_i2c
   - arduino_serial
   - arduino_spi
   - crc
   - crypto
+  - dac
   - entropy
   - gpio
   - i2c

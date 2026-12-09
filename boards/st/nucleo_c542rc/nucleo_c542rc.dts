@@ -23,9 +23,11 @@
 	};
 
 	aliases {
+		die-temp0 = &die_temp;
 		led0 = &green_led_1;
 		rtc = &rtc;
 		sw0 = &user_button;
+		volt-sensor0 = &vref;
 		watchdog0 = &iwdg;
 	};
 
@@ -66,6 +68,12 @@
 
 &clk_psidiv3 {
 	clock-frequency = <DT_FREQ_M(48)>;
+	status = "okay";
+};
+
+&clk_psik {
+	clock-frequency = <DT_FREQ_M(32)>;
+	xsik-div = "4.5";
 	status = "okay";
 };
 
@@ -176,5 +184,34 @@
 zephyr_udc0: &usb {
 	pinctrl-0 = <&usb_dm_pa11 &usb_dp_pa12>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&adc12_common {
+	clocks = <&rcc STM32_CLOCK(AHB2, 10)>,
+		 <&rcc STM32_SRC_PSIK ADCDAC_SEL(2)>;
+	status = "okay";
+};
+
+&adc1 {
+	/* Arduino A0, A1, A3, A4 and A5. A2 (PA4) is used by DAC1. */
+	pinctrl-0 = <&adc1_in0_pa0 &adc1_in1_pa1 &adc1_in6_pb0 &adc1_in5_pc5 &adc1_in8_pc0>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&dac1 {
+	clocks = <&rcc STM32_CLOCK(AHB2, 11)>,
+		 <&rcc STM32_SRC_PSIK ADCDAC_SEL(2)>;
+	pinctrl-0 = <&dac1_out1_pa4>; /* Arduino A2 */
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&die_temp {
+	status = "okay";
+};
+
+&vref {
 	status = "okay";
 };
