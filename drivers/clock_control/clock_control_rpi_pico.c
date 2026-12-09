@@ -685,7 +685,8 @@ int clock_control_rpi_pico_reconfigure(const struct device *dev)
 	/* Configure pll */
 	for (uint32_t i = 0; i < RPI_PICO_PLL_COUNT; i++) {
 		pll_init(plls[i], config->plls_data[i].ref_div,
-			 CLOCK_FREQ_xosc * config->plls_data[i].fb_div,
+			 (CLOCK_FREQ_xosc / config->plls_data[i].ref_div) *
+				 config->plls_data[i].fb_div,
 			 config->plls_data[i].post_div1, config->plls_data[i].post_div2);
 	}
 
