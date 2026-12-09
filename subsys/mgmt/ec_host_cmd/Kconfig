@@ -94,7 +94,7 @@ config EC_HOST_CMD_NOCACHE_BUFFERS
 	  __nocache section.
 
 config EC_HOST_CMD_INITIALIZE_AT_BOOT
-	bool "Initialize the host command subsystem automacitlly"
+	bool "Initialize the host command subsystem automatically"
 	default y
 	help
 	  Automatically initialize the host command subsystem with the chosen backend.
