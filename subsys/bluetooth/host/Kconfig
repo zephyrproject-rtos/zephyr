@@ -540,6 +540,22 @@ config BT_LE_ENCRYPTION
 	  Encryption of LE connections and the connection security level. Selected by the
 	  options that can provide a key.
 
+config BT_LE_ENCRYPTION_KEY_SCHEDULE
+	bool "LE Encryption Key Schedule (EKS) support [EXPERIMENTAL]"
+	depends on BT_LE_ENCRYPTION
+	depends on !HAS_BT_CTLR || BT_CTLR_LE_ENC_KEY_SCHEDULE_SUPPORT
+	select EXPERIMENTAL
+	help
+	  Use the Bluetooth Core 7.0 encryption commands and events when the Controller supports
+	  them: LE Enable Encryption [v2], Encryption Change [v3] and Encryption Key Refresh
+	  Complete [v2]. They report the MIC length and whether the link uses the Encryption Key
+	  Schedule (EKS). The Host falls back to the earlier versions at runtime when the
+	  Controller does not support them. With a Controller in the same build, the option is
+	  only available if that Controller supports EKS.
+
+	  Without this option the Host uses the earlier versions only. A Controller that supports
+	  EKS then sends the earlier events, and the MIC length is reported as 32 bits.
+
 config BT_SMP
 	bool "Security Manager Protocol support"
 	select BT_LE_ENCRYPTION

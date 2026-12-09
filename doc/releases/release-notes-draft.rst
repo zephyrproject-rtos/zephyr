@@ -108,6 +108,12 @@ Libraries / Subsystems
     server can respond to a read or write request after the attribute method has
     returned, for an attribute whose value it cannot produce right away, see
     :ref:`bt_gatt`.
+  * With :kconfig:option:`CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE` (experimental) the Host uses the
+    encryption commands and events of Bluetooth Core Specification 7.0 when the Controller
+    supports them, which report the MIC length and the use of the Encryption Key Schedule. The
+    Host reports the MIC length of a connection in :c:member:`bt_security_info.mic_length`, which
+    only exists with this option. With a Controller in the same build, the option needs that
+    Controller to support the Encryption Key Schedule.
   * The ``bt_mcp_media_control_server_`` API controls the local media player and
     replaces the removed ``media_proxy_`` API, see the :ref:`migration guide
     <migration_4.6>`.
