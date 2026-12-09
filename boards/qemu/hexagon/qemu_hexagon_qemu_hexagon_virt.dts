@@ -27,6 +27,15 @@
 			reg = <0>;
 			device_type = "cpu";
 			clock-frequency = <1000000>;
+			cpu-power-states = <&idle>;
+		};
+
+		power-states {
+			idle: idle {
+				compatible = "zephyr,power-state";
+				power-state-name = "suspend-to-idle";
+				min-residency-us = <1000>;
+			};
 		};
 	};
 
