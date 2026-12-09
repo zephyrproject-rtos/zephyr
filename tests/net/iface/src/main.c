@@ -1933,4 +1933,59 @@ ZTEST(net_iface, test_device_api_classes)
 	zassert_false(DEVICE_API_IS(dummy, eth_dev));
 }
 
+static K_SEM_DEFINE(user_entered, 0, 1);
+static atomic_t user_left;
+
+static void hold_interface(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	zassert_true(net_if_users_get(p1),
+		     "Cannot use a registered interface");
+	k_sem_give(&user_entered);
+
+	k_sleep(K_MSEC(100));
+
+	atomic_set(&user_left, 1);
+	net_if_users_put(p1);
+}
+
+ZTEST(net_iface, test_users)
+{
+	static K_THREAD_STACK_DEFINE(user_stack, 1024);
+	static struct k_thread user_thread;
+
+	zassert_true(net_if_users_get(iface1),
+		     "Cannot use a registered interface");
+	zassert_equal(atomic_get(&iface1->users), 1, "Wrong number of users");
+	net_if_users_put(iface1);
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+
+	zassert_false(net_if_users_get(iface1),
+		      "Used an interface that is not registered");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	atomic_set(&user_left, 0);
+	k_thread_create(&user_thread, user_stack,
+			K_THREAD_STACK_SIZEOF(user_stack),
+			hold_interface, iface1, NULL, NULL,
+			K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
+	zassert_equal(k_sem_take(&user_entered, K_SECONDS(1)), 0, "User did not start");
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_if_users_wait(iface1);
+
+	zassert_equal(atomic_get(&user_left), 1,
+		      "Returned while the interface was in use");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+	k_thread_join(&user_thread, K_FOREVER);
+}
+
 ZTEST_SUITE(net_iface, NULL, iface_setup, NULL, NULL, iface_teardown);

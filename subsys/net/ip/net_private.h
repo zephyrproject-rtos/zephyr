@@ -91,6 +91,9 @@ struct net_gro;
 extern void net_process_rx_packet_gro(struct net_pkt *pkt, struct net_gro *gro);
 extern void net_core_gro_ip_input(struct net_pkt *pkt);
 extern void net_process_tx_packet(struct net_pkt *pkt);
+extern bool net_if_users_get(struct net_if *iface);
+extern void net_if_users_put(struct net_if *iface);
+extern void net_if_users_wait(struct net_if *iface);
 
 extern struct net_if_addr *net_if_ipv4_addr_get_first_by_index(int ifindex);
 

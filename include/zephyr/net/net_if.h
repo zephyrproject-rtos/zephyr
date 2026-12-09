@@ -954,6 +954,12 @@ struct net_if {
 	/** Mutex used when sending data */
 	struct k_mutex tx_lock;
 
+	/** Number of threads that are using this network interface */
+	atomic_t users;
+
+	/** Given when the last user of an unregistered interface leaves */
+	struct k_sem users_done;
+
 	/** Network interface specific flags */
 	/** Enable IPv6 privacy extension (@rfc{8981}), this is enabled
 	 * by default if PE support is enabled in configuration.

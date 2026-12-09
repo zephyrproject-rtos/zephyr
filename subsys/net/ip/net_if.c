@@ -8003,6 +8003,41 @@ static void set_default_name(struct net_if *iface)
 }
 #endif /* CONFIG_NET_INTERFACE_NAME */
 
+void net_if_users_put(struct net_if *iface)
+{
+	if (atomic_dec(&iface->users) == 1 && !net_if_is_registered(iface)) {
+		k_sem_give(&iface->users_done);
+	}
+}
+
+bool net_if_users_get(struct net_if *iface)
+{
+	/* Raise the count first and read the flag second. If the interface is
+	 * being unregistered at the same time, then either net_if_users_wait()
+	 * sees this thread in the count and waits for it, or this thread sees
+	 * that the interface is not registered, lowers the count again and
+	 * returns false. Reading the flag first could miss both.
+	 */
+	(void)atomic_inc(&iface->users);
+
+	if (!net_if_is_registered(iface)) {
+		net_if_users_put(iface);
+
+		return false;
+	}
+
+	return true;
+}
+
+void net_if_users_wait(struct net_if *iface)
+{
+	k_sem_reset(&iface->users_done);
+
+	while (atomic_get(&iface->users) != 0) {
+		k_sem_take(&iface->users_done, K_FOREVER);
+	}
+}
+
 void net_if_init(void)
 {
 	int if_count = 0;
@@ -8022,6 +8057,7 @@ void net_if_init(void)
 		 */
 		k_mutex_init(&iface->lock);
 		k_mutex_init(&iface->tx_lock);
+		k_sem_init(&iface->users_done, 0, 1);
 
 		init_iface(iface);
 
