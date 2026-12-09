@@ -105,9 +105,21 @@ static void atten_to_gain(adc_atten_t atten, uint32_t *val_mv)
 
 static int adc_esp32_read(const struct device *dev, const struct adc_sequence *seq)
 {
+	const struct adc_esp32_conf *conf = dev->config;
 	struct adc_esp32_data *data = dev->data;
+	uint8_t channel_id;
 
-	uint8_t channel_id = find_lsb_set(seq->channels) - 1;
+	if (seq->channels == 0U) {
+		LOG_ERR("No ADC channel selected");
+		return -EINVAL;
+	}
+
+	if (find_msb_set(seq->channels) > conf->channel_count) {
+		LOG_ERR("Invalid channels mask '0x%x'", seq->channels);
+		return -EINVAL;
+	}
+
+	channel_id = find_lsb_set(seq->channels) - 1;
 
 	if (seq->buffer_size < 2) {
 		LOG_ERR("Sequence buffer space too low '%d'", seq->buffer_size);
@@ -445,6 +457,8 @@ static DEVICE_API(adc, api_esp32_driver_api) = {
 #define ESP32_ADC_INIT(inst)                                                                       \
                                                                                                    \
 	DT_INST_FOREACH_CHILD(inst, ADC_ESP32_CHECK_CHANNEL_REF)                                   \
+	BUILD_ASSERT(DT_INST_PROP(inst, channel_count) <= ADC_LL_MAX_CHANNEL_NUM,                  \
+		     "channel-count exceeds ADC_LL_MAX_CHANNEL_NUM");                              \
                                                                                                    \
 	static const struct adc_esp32_conf adc_esp32_conf_##inst = {                               \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),                             \
