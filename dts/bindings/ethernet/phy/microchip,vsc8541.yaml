@@ -23,29 +23,21 @@ properties:
     type: phandle-array
     description: GPIO connected to MAC PHY interrupt signal pin. Interrupt is active low.
 
-  microchip,interface-type:
-    type: string
-    required: true
-    description: Which type of phy connection the phy is set up for
-    enum:
-      - "mii"
-      - "rmii"
-      - "gmii"
-      - "rgmii"
-
-  microchip,rgmii-rx-clk-delay:
-    type: int
-    default: 5
+  rx-internal-delay-ps:
     description: |
-      Used to configure the RX clock delay for RGMII interface. The value can be
-      0 to 7. Refer to the datasheet for more details on the delay settings.
+      RGMII RX clock delay of the PHY in picoseconds. It is used if the
+      phy-connection-type of the MAC is "rgmii-id" or "rgmii-rxid".
+      Otherwise the PHY uses its smallest delay of 200 ps. The default is
+      2000.
+    enum: [200, 800, 1100, 1700, 2000, 2300, 2600, 3400]
 
-  microchip,rgmii-tx-clk-delay:
-    type: int
-    default: 5
+  tx-internal-delay-ps:
     description: |
-      Used to configure the TX clock delay for RGMII interface. The value can be
-      0 to 7. Refer to the datasheet for more details on the delay settings.
+      RGMII TX clock delay of the PHY in picoseconds. It is used if the
+      phy-connection-type of the MAC is "rgmii-id" or "rgmii-txid".
+      Otherwise the PHY uses its smallest delay of 200 ps. The default is
+      2000.
+    enum: [200, 800, 1100, 1700, 2000, 2300, 2600, 3400]
 
   vsc8531,vddmac:
     type: int

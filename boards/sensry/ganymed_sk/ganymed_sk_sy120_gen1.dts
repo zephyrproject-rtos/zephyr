@@ -42,13 +42,15 @@
 
 		reset-gpios = <&gpio0 11 GPIO_ACTIVE_LOW>;
 
-		microchip,interface-type = "rgmii";
+		rx-internal-delay-ps = <2300>;
+		tx-internal-delay-ps = <2300>;
 		status = "okay";
 	};
 };
 
 &eth0 {
 	phy-handle = <&pyh0>;
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };
