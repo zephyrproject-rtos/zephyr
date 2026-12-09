@@ -517,6 +517,63 @@ Ethernet
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.
 
+* The RGMII values of the ``phy-connection-type`` property of an Ethernet controller now have the
+  meaning they have in Linux. They describe the board: with ``"rgmii"`` the PCB adds the 2 ns
+  delays between the clock and the data signals, with ``"rgmii-id"``, ``"rgmii-rxid"`` and
+  ``"rgmii-txid"`` it does not add both, the RX or the TX delay, and the MAC or the PHY has to add
+  them. The Ethernet PHY drivers now add the delays that the connection type of the MAC asks for,
+  and the vendor specific properties that described the delays in the PHY node have been removed.
+  Almost all boards have to use ``"rgmii-id"`` now. A board that keeps ``"rgmii"`` gets no
+  internal delays in the PHY.
+
+  .. list-table::
+     :header-rows: 1
+
+     * - PHY binding
+       - Removed properties
+       - Replacement
+     * - :dtcompatible:`realtek,rtl8211f`
+       - ``realtek,rgmii-delay`` (default ``"id"``)
+       - ``phy-connection-type`` of the MAC: ``"none"`` is ``"rgmii"``, ``"id"`` is
+         ``"rgmii-id"``, ``"rxid"`` is ``"rgmii-rxid"`` and ``"txid"`` is ``"rgmii-txid"``.
+     * - :dtcompatible:`microchip,ksz9131`, :dtcompatible:`microchip,lan8840`
+       - ``microchip,rgmii-delay``
+       - ``phy-connection-type`` of the MAC, as for the RTL8211F.
+     * - :dtcompatible:`ti,dp83867`
+       - ``ti,interface-type``, ``ti,rx-internal-delay``, ``ti,tx-internal-delay``
+       - ``phy-connection-type`` of the MAC with the same value, and ``rx-internal-delay-ps``
+         and ``tx-internal-delay-ps`` with ``(value + 1) * 250``. The delays default to 2000 ps.
+     * - :dtcompatible:`microchip,vsc8541`
+       - ``microchip,interface-type``, ``microchip,rgmii-rx-clk-delay``,
+         ``microchip,rgmii-tx-clk-delay`` (default 5)
+       - ``phy-connection-type`` of the MAC, and ``rx-internal-delay-ps`` and
+         ``tx-internal-delay-ps``. The values 0 to 7 are 200, 800, 1100, 1700, 2000, 2300, 2600
+         and 3400 ps. The delays default to 2000 ps instead of 2300 ps.
+     * - :dtcompatible:`maxlinear,gpy111`
+       - ``maxlinear,interface-type``, ``maxlinear,rx-internal-delay``,
+         ``maxlinear,tx-internal-delay``
+       - ``phy-connection-type`` of the MAC, and ``rx-internal-delay-ps`` and
+         ``tx-internal-delay-ps`` in picoseconds. The delays default to 2000 ps and are no
+         longer taken from the strapping.
+     * - :dtcompatible:`motorcomm,yt8521`, :dtcompatible:`motorcomm,yt8531`
+       - ``motorcomm,rx-delay-sel``, ``motorcomm,tx-delay-sel``
+       - ``rx-internal-delay-ps`` and ``tx-internal-delay-ps`` with ``value * 150``. The delays
+         default to 1950 ps and are only added with a matching ``phy-connection-type``.
+     * - :dtcompatible:`qca,ar8031`
+       - none, the driver always enabled both delays
+       - ``phy-connection-type = "rgmii-id"`` in the MAC node.
+
+  The PHY drivers find the connection type through the ``phy-handle`` property of the MAC. If
+  no enabled node refers to the PHY or if that node has no ``phy-connection-type``, the PHY keeps
+  the delays it has from its strapping. The VSC8541 also needs the connection type of the MAC to
+  select RGMII as its MAC interface.
+
+* :dtcompatible:`renesas,ra-ethernet-rmac` and :dtcompatible:`rockchip,rk3588-gmac` add RGMII
+  delays in the MAC. They now only do so if the ``phy-connection-type`` asks for the delay, and
+  the PHY then does not add the same delay. With ``"rgmii"`` these MACs no longer add a delay,
+  so boards that rely on it have to use ``"rgmii-id"``. The RK3588 GMAC nodes no longer set
+  ``phy-connection-type`` in :file:`dts/arm64/rockchip/rk3588.dtsi`, the board has to set it.
+
 Flash
 =====
 
