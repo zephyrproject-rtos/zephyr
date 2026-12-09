@@ -466,7 +466,7 @@ static struct mcux_rtc_data mcux_rtc_data_0;
 
 static void mcux_rtc_irq_config_0(const struct device *dev);
 
-static struct mcux_rtc_config mcux_rtc_config_0 = {
+static const struct mcux_rtc_config mcux_rtc_config_0 = {
 	.base = (RTC_Type *)DT_INST_REG_ADDR(0),
 	.irq_config_func = mcux_rtc_irq_config_0,
 	.info = {

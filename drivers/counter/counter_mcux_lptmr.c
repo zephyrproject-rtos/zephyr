@@ -599,7 +599,7 @@ static DEVICE_API(counter, mcux_lptmr_driver_api) = {
 		DT_INST_PROP(n, resolution) > 0,				\
 		"LPTMR resolution property should be a width between 0 and 32");\
 										\
-	static struct mcux_lptmr_config mcux_lptmr_config_##n = {		\
+	static const struct mcux_lptmr_config mcux_lptmr_config_##n = {		\
 		.info = {							\
 			.max_top_value =					\
 				GENMASK(DT_INST_PROP(n, resolution) - 1, 0),	\
