@@ -11,6 +11,10 @@ tests:
   net.conn_mgr.dad:
     extra_configs:
       - CONFIG_NET_IPV6_DAD=y
+  net.conn_mgr.dad.direct:
+    extra_configs:
+      - CONFIG_NET_IPV6_DAD=y
+      - CONFIG_NET_MGMT_EVENT_DIRECT=y
   net.conn_mgr.dns:
     extra_configs:
       - CONFIG_NET_IPV6_DAD=n
