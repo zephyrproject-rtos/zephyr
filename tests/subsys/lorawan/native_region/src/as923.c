@@ -321,6 +321,11 @@ ZTEST(lorawan_as923_region, test_adr_mask_banks)
 	/* The six bits above the ten bank bits are RFU. */
 	zassert_equal(as923->apply_adr_channel_mask(ch, ch_count, CH_MASK_CNTL_BANKS, 0x0400),
 		      -EINVAL);
+
+	/* Bank 1 is channels 8 to 15, none of which this plan has. */
+	zassert_equal(as923->apply_adr_channel_mask(ch, ch_count, CH_MASK_CNTL_BANKS, 0x0003),
+		      -EINVAL);
+	zassert_equal(enabled_count(), AS923_TOTAL_CH_COUNT);
 }
 
 ZTEST(lorawan_as923_region, test_adr_mask_rejects_undefined_channel)

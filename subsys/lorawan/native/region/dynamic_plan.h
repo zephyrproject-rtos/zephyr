@@ -97,6 +97,31 @@ uint8_t lwan_dynamic_count_enabled(const struct lwan_channel *ch, size_t count, 
 				   size_t span, uint16_t ch_mask);
 
 /**
+ * @brief Apply a LinkADRReq channel mask under the block and bank encoding.
+ *
+ * RP002-1.0.5 gives several dynamic plan regions the same ChMaskCntl meaning
+ * (AS923 Table 71, IN865 Table 95, RU864 Table 106): values 0 to 4 point the
+ * mask at a block of 16 channels, value 5 has the ten low bits each switch a
+ * bank of 8, value 6 turns every defined channel on and value 7 is reserved.
+ *
+ * The request is validated whole before anything is written, so a mask that
+ * names a channel the device has not defined, that would silence the device,
+ * or that would drop one of the region's default channels leaves the table
+ * untouched. The default channels are the only way back to the network.
+ *
+ * @param plan Plan description.
+ * @param ch Channel array to update.
+ * @param count Number of entries in @p ch.
+ * @param ch_mask_cntl ChMaskCntl from the request.
+ * @param ch_mask ChMask from the request.
+ * @retval 0 The mask was applied.
+ * @retval -EINVAL The request is one the device cannot adopt.
+ */
+int lwan_dynamic_apply_block_bank_mask(const struct lwan_dynamic_plan *plan,
+				       struct lwan_channel *ch, size_t count, uint8_t ch_mask_cntl,
+				       uint16_t ch_mask);
+
+/**
  * @brief Draw a random channel the given datarate can go out on.
  *
  * Collects the enabled channels below @p limit that carry @p dr and draws
