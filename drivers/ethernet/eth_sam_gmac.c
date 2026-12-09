@@ -151,7 +151,9 @@ static inline void dcache_clean(uint32_t addr, uint32_t size)
 #else
 #define SAM_GMAC_PHY_CONNECTION_TYPE_SUPPORTED(type)                                               \
 	(((type) == ETHERNET_PHY_CONN_TYPE_MII) || ((type) == ETHERNET_PHY_CONN_TYPE_RMII) ||      \
-	 ((type) == ETHERNET_PHY_CONN_TYPE_RGMII))
+	 ((type) == ETHERNET_PHY_CONN_TYPE_RGMII) || ((type) == ETHERNET_PHY_CONN_TYPE_RGMII_ID) ||\
+	 ((type) == ETHERNET_PHY_CONN_TYPE_RGMII_TXID) ||                                          \
+	 ((type) == ETHERNET_PHY_CONN_TYPE_RGMII_RXID))
 #endif
 
 /* RX descriptors list */
@@ -1025,6 +1027,9 @@ static int gmac_init(Gmac *gmac, uint32_t gmac_ncfgr_val, const struct device *d
 		break;
 #ifdef GMAC_UR_MIM_RGMII
 	case ETHERNET_PHY_CONN_TYPE_RGMII:
+	case ETHERNET_PHY_CONN_TYPE_RGMII_ID:
+	case ETHERNET_PHY_CONN_TYPE_RGMII_TXID:
+	case ETHERNET_PHY_CONN_TYPE_RGMII_RXID:
 		gmac->GMAC_UR = GMAC_UR_MIM_RGMII;
 		break;
 #endif
