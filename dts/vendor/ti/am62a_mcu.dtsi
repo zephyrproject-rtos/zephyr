@@ -11,6 +11,12 @@
 	#address-cells = <1>;
 	#size-cells = <1>;
 
+	mcu_rti_clk: mcu-rti-clock {
+		compatible = "fixed-clock";
+		clock-frequency = <DT_FREQ_M(3)>;
+		#clock-cells = <0>;
+	};
+
 	mcu_padcfg0: syscon@4080000 {
 		compatible = "ti,control-module";
 		reg = <0x4080000 DT_SIZE_K(32)>;
@@ -62,7 +68,7 @@
 	mcu_rti0: watchdog@4880000 {
 		compatible = "ti,j7-rti-wdt";
 		reg = <0x4880000 0x100>;
-		clock-frequency = <DT_FREQ_M(3)>;
+		clocks = <&mcu_rti_clk>;
 		power-domains = <&mcu_rti0_pd>;
 		status = "disabled";
 	};
