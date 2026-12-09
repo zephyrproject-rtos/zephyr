@@ -5424,6 +5424,8 @@ Nuvoton NPCM Platforms:
   status: maintained
   maintainers:
     - maxdog988
+  collaborators:
+    - kevinwang821020
   files:
     - soc/nuvoton/npcm/
     - boards/nuvoton/npcm*/
