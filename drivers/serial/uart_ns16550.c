@@ -102,6 +102,11 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define REG_DLF 0xC0  /* Divisor Latch Fraction         */
 #define REG_PCP 0x200 /* PRV_CLOCK_PARAMS (Apollo Lake) */
 #define REG_MDR1 0x08 /* Mode control reg. (TI_K3) */
+#ifdef CONFIG_UART_NS16550_TI_K3
+#define REG_EFR 0x02U
+#define REG_TCR 0x06U
+#define REG_SSR 0x11U
+#endif
 #define REG_BRD1 0x10 /* Baud rate divisor. (BCM283x) */
 
 #if defined(CONFIG_UART_NS16550_INTEL_LPSS_DMA)
@@ -156,6 +161,20 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define MDR1_FIR_MODE					(5)
 #define MDR1_CIR_MODE					(6)
 #define MDR1_DISABLE					(7)
+
+#ifdef CONFIG_UART_NS16550_TI_K3
+#define LCR_CONF_MODE_B 0xBFU
+
+#define EFR_ENHANCED_EN BIT(4)
+#define EFR_AUTO_RTS_EN BIT(6)
+#define EFR_AUTO_CTS_EN BIT(7)
+
+#define SSR_TX_FIFO_FULL BIT(0)
+
+#define TCR_RX_FIFO_TRIG_HALT  (60 / 4)
+#define TCR_RX_FIFO_TRIG_START (32 / 4)
+#define TCR_VALUE              ((TCR_RX_FIFO_TRIG_START << 4) | TCR_RX_FIFO_TRIG_HALT)
+#endif
 
 /* Modes available for BCM283x Auxiliary UART module */
 
@@ -228,6 +247,9 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define MCR_OUT2 0x08 /* output #2 */
 #define MCR_LOOP 0x10 /* loop back */
 #define MCR_AFCE 0x20 /* auto flow control enable */
+#ifdef CONFIG_UART_NS16550_TI_K3
+#define MCR_TCR_TLR BIT(6)
+#endif
 
 /* constants for line status register */
 
@@ -268,6 +290,11 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define LSR(dev) (get_port(dev) + (REG_LSR * reg_interval(dev)))
 #define MSR(dev) (get_port(dev) + (REG_MSR * reg_interval(dev)))
 #define MDR1(dev) (get_port(dev) + (REG_MDR1 * reg_interval(dev)))
+#ifdef CONFIG_UART_NS16550_TI_K3
+#define EFR(dev)  (get_port(dev) + (REG_EFR * reg_interval(dev)))
+#define TCR(dev)  (get_port(dev) + (REG_TCR * reg_interval(dev)))
+#define SSR(dev)  (get_port(dev) + (REG_SSR * reg_interval(dev)))
+#endif
 #define BRD1(dev) (get_port(dev) + (REG_BRD1 * reg_interval(dev)))
 #define USR(dev) (get_port(dev) + REG_USR)
 #define DLF(dev) (get_port(dev) + REG_DLF)
@@ -369,6 +396,9 @@ struct uart_ns16550_dev_config {
 #endif
 #if UART_NS16550_DLF_ENABLED
 	bool dlf_auto;
+#endif
+#ifdef CONFIG_UART_NS16550_TI_K3
+	bool ti_k3;
 #endif
 	bool loopback;
 };
@@ -512,6 +542,18 @@ static inline uintptr_t get_port(const struct device *dev)
 	return port;
 }
 
+__maybe_unused
+static inline bool ns16550_is_ti_k3(const struct uart_ns16550_dev_config *dev_cfg)
+{
+#ifdef CONFIG_UART_NS16550_TI_K3
+	return dev_cfg->ti_k3;
+#else
+	ARG_UNUSED(dev_cfg);
+
+	return false;
+#endif
+}
+
 static uint32_t get_uart_baudrate_divisor(const struct device *dev,
 					  uint32_t baud_rate,
 					  uint32_t pclk)
@@ -650,6 +692,32 @@ static void set_baud_rate(const struct device *dev, uint32_t baud_rate, uint32_t
 	}
 }
 
+#ifdef CONFIG_UART_NS16550_TI_K3
+static void ns16550_ti_k3_set_flow_ctrl(const struct device *dev, uint8_t mcr, bool enable)
+{
+	const struct uart_ns16550_dev_config *const dev_cfg = dev->config;
+	uint8_t lcr = ns16550_inbyte(dev_cfg, LCR(dev));
+	uint8_t efr;
+
+	ns16550_outbyte(dev_cfg, LCR(dev), LCR_CONF_MODE_B);
+	efr = ns16550_inbyte(dev_cfg, EFR(dev));
+	ns16550_outbyte(dev_cfg, EFR(dev), efr | EFR_ENHANCED_EN);
+
+	ns16550_outbyte(dev_cfg, LCR(dev), LCR_DLAB | lcr);
+	ns16550_outbyte(dev_cfg, MDC(dev), mcr | MCR_TCR_TLR);
+	ns16550_outbyte(dev_cfg, TCR(dev), TCR_VALUE);
+	ns16550_outbyte(dev_cfg, MDC(dev), mcr);
+
+	efr &= ~(EFR_AUTO_CTS_EN | EFR_AUTO_RTS_EN);
+	if (enable) {
+		efr |= EFR_AUTO_CTS_EN | EFR_AUTO_RTS_EN;
+	}
+	ns16550_outbyte(dev_cfg, LCR(dev), LCR_CONF_MODE_B);
+	ns16550_outbyte(dev_cfg, EFR(dev), efr);
+	ns16550_outbyte(dev_cfg, LCR(dev), lcr);
+}
+#endif
+
 static int ns16550_configure(const struct device *dev, const struct uart_config *cfg,
 			     bool keep_ier)
 {
@@ -688,11 +756,13 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 #endif
 
 #ifdef CONFIG_UART_NS16550_TI_K3
-	uint32_t mdr = ns16550_inbyte(dev_cfg, MDR1(dev));
+	if (ns16550_is_ti_k3(dev_cfg)) {
+		uint32_t mdr = ns16550_inbyte(dev_cfg, MDR1(dev));
 
-	mdr = ((mdr & ~MDR1_MODE_SELECT_FIELD_MASK) | ((((MDR1_STD_MODE) <<
-		MDR1_MODE_SELECT_FIELD_SHIFT)) & MDR1_MODE_SELECT_FIELD_MASK));
-	ns16550_outbyte(dev_cfg, MDR1(dev), mdr);
+		mdr = ((mdr & ~MDR1_MODE_SELECT_FIELD_MASK) | ((((MDR1_STD_MODE) <<
+			MDR1_MODE_SELECT_FIELD_SHIFT)) & MDR1_MODE_SELECT_FIELD_MASK));
+		ns16550_outbyte(dev_cfg, MDR1(dev), mdr);
+	}
 #endif
 	/*
 	 * set clock frequency from clock_frequency property if valid,
@@ -784,7 +854,7 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 	mdc = MCR_OUT2 | MCR_RTS | MCR_DTR;
 #if defined(CONFIG_UART_NS16550_VARIANT_NS16750) || \
 	defined(CONFIG_UART_NS16550_VARIANT_NS16950)
-	if (cfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS) {
+	if ((cfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS) && !ns16550_is_ti_k3(dev_cfg)) {
 		mdc |= MCR_AFCE;
 	}
 #endif
@@ -794,6 +864,12 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 	}
 
 	ns16550_outbyte(dev_cfg, MDC(dev), mdc);
+
+#ifdef CONFIG_UART_NS16550_TI_K3
+	if (ns16550_is_ti_k3(dev_cfg)) {
+		ns16550_ti_k3_set_flow_ctrl(dev, mdc, cfg->flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS);
+	}
+#endif
 
 	/*
 	 * Program FIFO: enabled, mode 0 (set for compatibility with quark),
@@ -1130,6 +1206,12 @@ static int uart_ns16550_fifo_fill(const struct device *dev,
 		    (ns16550_inbyte(dev_cfg, USR(dev)) & USR_TFNF) == 0) {
 			break;
 		}
+#ifdef CONFIG_UART_NS16550_TI_K3
+		if (ns16550_is_ti_k3(dev_cfg) &&
+		    ((ns16550_inbyte(dev_cfg, SSR(dev)) & SSR_TX_FIFO_FULL) != 0)) {
+			break;
+		}
+#endif
 		ns16550_outbyte(dev_cfg, THR(dev), tx_data[i]);
 	}
 
@@ -2172,6 +2254,8 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 			(.reset_spec = RESET_DT_SPEC_INST_GET(n),))                  \
 		IF_ENABLED(UART_NS16550_DLF_ENABLED,                                 \
 			(.dlf_auto = DT_INST_PROP(n, dlf_auto),))                    \
+		IF_ENABLED(CONFIG_UART_NS16550_TI_K3,                                \
+			(.ti_k3 = DT_INST_NODE_HAS_COMPAT(n, ti_am654_uart),))       \
 		.loopback = DT_INST_PROP(n, loopback),
 
 #define UART_NS16550_COMMON_DEV_DATA_INITIALIZER(n)                                  \

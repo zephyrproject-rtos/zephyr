@@ -101,7 +101,7 @@
 	};
 
 	uart0: serial@4a00000 {
-		compatible = "ns16550";
+		compatible = "ti,am654-uart", "ns16550";
 		reg = <0x04a00000 0x200>;
 		interrupts = <24 4>;
 		clock-frequency = <DT_FREQ_M(48)>;

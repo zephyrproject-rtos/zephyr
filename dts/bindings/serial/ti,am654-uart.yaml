@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Texas Instruments K3 UART
+
+description: |
+  NS16550 compatible UART of the Texas Instruments K3 SoCs. MCR[5] is
+  XON_EN on it rather than auto flow control enable, and auto RTS/CTS is
+  set in EFR[7:6] with the RX FIFO levels in TCR.
+
+compatible: "ti,am654-uart"
+
+include: ns16550.yaml
