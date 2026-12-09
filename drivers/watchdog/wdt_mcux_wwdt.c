@@ -442,7 +442,7 @@ static DEVICE_API(wdt, mcux_wwdt_api) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(id, mcux_wwdt_driver_pm_action);                                  \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &mcux_wwdt_init, PM_DEVICE_DT_INST_GET(id),                      \
+	DEVICE_DT_INST_DEFINE(id, mcux_wwdt_init, PM_DEVICE_DT_INST_GET(id),                       \
 			      &mcux_wwdt_data_##id, &mcux_wwdt_config_##id, POST_KERNEL,           \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &mcux_wwdt_api);                 \
                                                                                                    \

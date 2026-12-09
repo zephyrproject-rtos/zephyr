@@ -155,7 +155,7 @@ static const struct esp32_xt_wdt_config esp32_xt_wdt_config0 = {
 };
 
 DEVICE_DT_DEFINE(DT_NODELABEL(xt_wdt),
-		 &esp32_xt_wdt_init,
+		 esp32_xt_wdt_init,
 		 NULL,
 		 &esp32_xt_wdt_data0,
 		 &esp32_xt_wdt_config0,
