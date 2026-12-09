@@ -7948,56 +7948,54 @@ int net_if_get_by_name(const char *name)
 static void set_default_name(struct net_if *iface)
 {
 	char name[CONFIG_NET_INTERFACE_NAME_LEN + 1];
+	const char *prefix;
+	int if_count;
 	int ret;
+	uint8_t n;
 
 	if (net_if_is_wifi(iface)) {
-		static int count;
-
-		snprintk(name, sizeof(name), "wlan%d", count++);
-
+		prefix = "wlan";
 	} else if (IS_ENABLED(CONFIG_NET_L2_ETHERNET) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "eth%d", count++);
+		prefix = "eth";
 	} else if (IS_ENABLED(CONFIG_NET_L2_IEEE802154) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(IEEE802154))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "ieee%d", count++);
+		prefix = "ieee";
 	} else if (IS_ENABLED(CONFIG_NET_L2_DUMMY) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(DUMMY))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "dummy%d", count++);
+		prefix = "dummy";
 	} else if (IS_ENABLED(CONFIG_NET_L2_CANBUS_RAW) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(CANBUS_RAW))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "can%d", count++);
+		prefix = "can";
 	} else if (IS_ENABLED(CONFIG_NET_L2_PPP) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(PPP))) {
-		static int count;
-
-		snprintk(name, sizeof(name) - 1, "ppp%d", count++);
+		prefix = "ppp";
 	} else if (IS_ENABLED(CONFIG_NET_L2_OPENTHREAD) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(OPENTHREAD))) {
-		static int count;
-
-		snprintk(name, sizeof(name), "thread%d", count++);
+		prefix = "thread";
 	} else if (IS_ENABLED(CONFIG_NET_VLAN) &&
 		   (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL)) &&
 		   net_eth_is_vlan_interface(iface)) {
-		static int count;
-
-		snprintk(name, sizeof(name), "vlan%d", count++);
+		prefix = "vlan";
 	} else {
-		static int count;
-
-		snprintk(name, sizeof(name), "net%d", count++);
+		prefix = "net";
 	}
 
-	ret = net_if_set_name(iface, name);
+	NET_IFACE_COUNT(&if_count);
+
+	/* Another interface can already have the name, so try the next number.
+	 * A long prefix can cut the number off, so the name can repeat. Every
+	 * other interface blocks at most one name, which bounds the loop.
+	 */
+	for (n = 0; n <= MIN(if_count, UINT8_MAX - 1); n++) {
+		snprintk(name, sizeof(name), "%s%d", prefix, n);
+
+		ret = net_if_set_name(iface, name);
+		if (ret != -EALREADY) {
+			break;
+		}
+	}
+
 	if (ret < 0) {
 		NET_WARN("Cannot set default name for interface %d (%p) (%d)",
 			 net_if_get_by_iface(iface), iface, ret);
