@@ -18,6 +18,7 @@ supported:
   - counter
   - crc
   - dma
+  - edac
   - gpio
   - hwinfo
   - i2c
