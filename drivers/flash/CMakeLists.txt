@@ -251,8 +251,12 @@ if(CONFIG_SOC_FLASH_MCUX_C40 AND CONFIG_CODE_DATA_RELOCATION)
   endif()
 endif()
 
-# Do not use prologue and epilogue code that uses library function calls
-zephyr_library_compile_options_ifdef(CONFIG_FLASH_ANDES_QSPI_XIP -mno-save-restore)
+if(CONFIG_FLASH_ANDES_QSPI_XIP)
+  # Do not use prologue and epilogue code that uses library function calls
+  zephyr_library_compile_options(-mno-save-restore)
+  # Do not use EXEC.IT: its instruction table in flash cannot be read in command mode
+  zephyr_library_compile_options_ifdef(CONFIG_RISCV_CUSTOM_CSR_ANDES_EXECIT -mno-execit)
+endif()
 
 if(CONFIG_SOC_FLASH_BFLB)
 # JESD216 Will be used with XIP disabled if it is enabled
