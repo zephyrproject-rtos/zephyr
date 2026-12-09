@@ -24,3 +24,7 @@
 		watchdog0 = &twd0;
 	};
 };
+
+&pdma {
+	status = "okay";
+};
