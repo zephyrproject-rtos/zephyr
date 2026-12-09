@@ -65,6 +65,10 @@ LOG_MODULE_REGISTER(stm32_sdmmc, CONFIG_SDMMC_LOG_LEVEL);
 #define SDMMC_HARDWARE_FLOW_CONTROL_DISABLE SDIO_HARDWARE_FLOW_CONTROL_DISABLE
 #endif
 
+#ifndef SDMMC_DCTRL_DTEN
+#define SDMMC_DCTRL_DTEN SDIO_DCTRL_DTEN
+#endif
+
 #if DT_INST_PROP(0, bus_width) == 1
 #define SDMMC_BUS_WIDTH SDMMC_BUS_WIDE_1B
 #elif DT_INST_PROP(0, bus_width) == 4
@@ -218,6 +222,14 @@ static void stm32_sdmmc_dma_cb(const struct device *dev, void *arg,
 			 uint32_t channel, int status)
 {
 	DMA_HandleTypeDef *hdma = arg;
+
+	/*
+	 * The HAL RX callback writes DCTRL with DTEN still set, which restarts
+	 * the DPSM. The data is already in memory, so clear DTEN first.
+	 */
+	if ((status == DMA_STATUS_COMPLETE) && (hdma->Init.Direction == DMA_PERIPH_TO_MEMORY)) {
+		((HandleTypeDef *)hdma->Parent)->Instance->DCTRL &= ~SDMMC_DCTRL_DTEN;
+	}
 
 	if (status != 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
