@@ -72,11 +72,9 @@ static int mcux_wwdt_get_divider(const struct device *dev, clock_div_name_t *div
 		return -ENOTSUP;
 	}
 }
-#endif
 
 static int mcux_wwdt_halt_clock(const struct device *dev)
 {
-#if MCUX_WWDT_HAS_CLOCK_HALT
 	clock_div_name_t divider;
 	int ret = mcux_wwdt_get_divider(dev, &divider);
 
@@ -91,11 +89,8 @@ static int mcux_wwdt_halt_clock(const struct device *dev)
 	CLOCK_SetClkDiv(divider, 0U);
 	return CLOCK_GetClkDiv(divider) == 0U ? 0 : -EIO;
 #endif
-#else
-	ARG_UNUSED(dev);
-	return -ENOTSUP;
-#endif
 }
+#endif
 
 static inline int mcux_wwdt_get_clock_frequency(const struct device *dev, uint32_t *freq)
 {
@@ -159,7 +154,7 @@ static int mcux_wwdt_setup(const struct device *dev, uint8_t options)
 		return -EBUSY;
 	}
 
-	if (MCUX_WWDT_HAS_CLOCK_HALT && data->disabled) {
+	if (data->disabled) {
 		LOG_ERR("Cannot restart a disabled watchdog");
 		return -ENOTSUP;
 	}
@@ -179,43 +174,44 @@ static int mcux_wwdt_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	const struct mcux_wwdt_config *config = dev->config;
 	struct mcux_wwdt_data *data = dev->data;
-	WWDT_Type *base = config->base;
 
 	if (!data->started) {
 		LOG_ERR("Cannot disable watchdog: not started");
 		return -EFAULT;
 	}
 
-	if (MCUX_WWDT_HAS_CLOCK_HALT) {
-		unsigned int key = irq_lock();
-		bool irq_enabled = irq_is_enabled(config->irq) != 0;
+#if MCUX_WWDT_HAS_CLOCK_HALT
+	const struct mcux_wwdt_config *config = dev->config;
+	unsigned int key = irq_lock();
+	bool irq_enabled = irq_is_enabled(config->irq) != 0;
 
-		irq_disable(config->irq);
-		int ret = mcux_wwdt_halt_clock(dev);
+	irq_disable(config->irq);
+	int ret = mcux_wwdt_halt_clock(dev);
 
-		if (ret != 0) {
-			if (irq_enabled) {
-				irq_enable(config->irq);
-			}
-			irq_unlock(key);
-			LOG_ERR("Cannot halt watchdog: %d", ret);
-			return ret;
+	if (ret != 0) {
+		if (irq_enabled) {
+			irq_enable(config->irq);
 		}
-		/* Disabled instances cannot restart; keep their IRQ disabled. */
-		data->disabled = true;
 		irq_unlock(key);
-	} else {
-		WWDT_Deinit(base);
+		LOG_ERR("Cannot halt watchdog: %d", ret);
+		return ret;
 	}
+
+	/* Disabled instances cannot restart; keep their IRQ disabled. */
+	data->disabled = true;
 	data->timeout_valid = false;
 	data->callback = NULL;
 	data->active_before_sleep = false;
 	data->started = false;
+	irq_unlock(key);
 	LOG_DBG("Disabled the watchdog");
 
 	return 0;
+#else
+	LOG_ERR("The watchdog cannot be disabled once started");
+	return -EPERM;
+#endif
 }
 
 /*
@@ -234,7 +230,7 @@ static int mcux_wwdt_install_timeout(const struct device *dev,
 	uint32_t clock_freq;
 	int ret;
 
-	if (MCUX_WWDT_HAS_CLOCK_HALT && data->disabled) {
+	if (data->disabled) {
 		LOG_ERR("Cannot restart a disabled watchdog");
 		return -ENOTSUP;
 	}
@@ -378,7 +374,7 @@ static int mcux_wwdt_driver_pm_action(const struct device *dev,
 		break;
 	case PM_DEVICE_ACTION_TURN_OFF:
 		data->started = false;
-		if (MCUX_WWDT_HAS_CLOCK_HALT && data->disabled) {
+		if (data->disabled) {
 			data->active_before_sleep = false;
 			break;
 		}
