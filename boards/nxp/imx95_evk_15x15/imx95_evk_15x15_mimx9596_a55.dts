@@ -71,6 +71,6 @@
 	pinctrl-0 = <&eth0_default>;
 	pinctrl-names = "default";
 	phy-handle = <&phy0>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	status = "okay";
 };
