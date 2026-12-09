@@ -423,7 +423,7 @@ static uint16_t video_sw_generator_fill_rgb565(uint8_t *buffer, uint16_t width, 
 		uint8_t g = pattern_8bars_rgb[color_idx][1] >> (8 - 6);
 		uint8_t b = pattern_8bars_rgb[color_idx][2] >> (8 - 5);
 
-		((uint16_t *)buffer)[w] = sys_cpu_to_le16((r << 11) | (g << 6) | (b << 0));
+		((uint16_t *)buffer)[w] = sys_cpu_to_le16((r << 11) | (g << 5) | (b << 0));
 	}
 	return 1;
 }
