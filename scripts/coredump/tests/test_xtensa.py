@@ -263,7 +263,7 @@ def test_missing_extra_registers_in_gdb(xtensa, version):
     "cause,signal",
     [
         (0, 4),
-        *((cause, 7) for cause in (2, 5, 9, 12, 13)),
+        *((cause, 7) for cause in (1, 2, 4, 5, 9, 12, 13, 64)),
         *((cause, 11) for cause in (3, 8, 14, 15, 16, 17, 18, 20, 24, 25, 26, 28, 29)),
         *((cause, 8) for cause in (6, *range(32, 40))),
         (63, 6),
