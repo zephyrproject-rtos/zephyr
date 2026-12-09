@@ -522,11 +522,17 @@ static void openthread_border_router_process(struct k_work *work)
 				ot_message = otUdpNewMessage(openthread_get_default_instance(),
 							     &ot_message_settings);
 
-				otMessageAppend(ot_message, context->buffer,
-						context->length);
-				context->socket->mHandler(context->socket->mContext, ot_message,
-							  &context->message_info);
-				otMessageFree(ot_message);
+				if ((ot_message != NULL) &&
+				    (otMessageAppend(ot_message, context->buffer,
+						     context->length) == OT_ERROR_NONE)) {
+					context->socket->mHandler(context->socket->mContext,
+								  ot_message,
+								  &context->message_info);
+				}
+
+				if (ot_message != NULL) {
+					otMessageFree(ot_message);
+				}
 			}
 			openthread_border_router_deallocate_message((void *)context);
 		}
