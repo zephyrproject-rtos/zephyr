@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SERVO
+	bool "Servo drivers"
+	select EXPERIMENTAL
+	help
+	  Enable servo drivers.
+
+if SERVO
+
+module = SERVO
+module-str = servo
+source "subsys/logging/Kconfig.template.log_config"
+
+config SERVO_INIT_PRIORITY
+	int "Servo init priority"
+	default 90
+	help
+	  Servo device driver initialization priority.
+
+endif # SERVO
