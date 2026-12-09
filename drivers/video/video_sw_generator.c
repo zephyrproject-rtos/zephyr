@@ -106,6 +106,9 @@ static const struct video_format_cap fmts[] = {
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_UYVY),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_YVYU),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_VYUY),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_YUV420),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_NV12),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_NV21),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_RGB565X),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_XRGB32),
@@ -373,6 +376,71 @@ static uint16_t video_sw_generator_fill_yuv422(uint8_t *buffer, uint16_t width, 
 	return 1;
 }
 
+/* Fill a whole frame of a planar or semi-planar 4:2:0 YUV format (Y plane first) */
+static int video_sw_generator_fill_yuv_planar(struct video_buffer *vbuf, bool hflip,
+					      struct video_format *fmt)
+{
+	uint8_t *y_plane = vbuf->buffer;
+	uint8_t *c_plane = vbuf->buffer + (size_t)fmt->width * fmt->height;
+	bool is_420 = (fmt->pixelformat == VIDEO_PIX_FMT_YUV420);
+
+	if ((fmt->width % 2 != 0) || (fmt->height % 2 != 0)) {
+		LOG_ERR("4:2:0 formats need even width and height");
+		return -EINVAL;
+	}
+
+	if (vbuf->size < fmt->size) {
+		LOG_ERR("Buffer too small (need %u, have %u)", fmt->size, vbuf->size);
+		return -ENOBUFS;
+	}
+
+	/* Luma: build the first line, then replicate it */
+	for (size_t w = 0; w < fmt->width; w++) {
+		y_plane[w] = pattern_8bars_yuv_bt709[video_sw_generator_get_color_idx(w, fmt->width,
+										      hflip)][0];
+	}
+	for (size_t h = 1; h < fmt->height; h++) {
+		memcpy(y_plane + h * fmt->width, y_plane, fmt->width);
+	}
+
+	if (is_420) {
+		size_t cw = fmt->width / 2;
+		size_t ch = fmt->height / 2;
+		uint8_t *u_plane = c_plane;
+		uint8_t *v_plane = c_plane + cw * ch;
+
+		for (size_t w = 0; w < cw; w++) {
+			int idx = video_sw_generator_get_color_idx(w * 2, fmt->width, hflip);
+
+			u_plane[w] = pattern_8bars_yuv_bt709[idx][1];
+			v_plane[w] = pattern_8bars_yuv_bt709[idx][2];
+		}
+		for (size_t h = 1; h < ch; h++) {
+			memcpy(u_plane + h * cw, u_plane, cw);
+			memcpy(v_plane + h * cw, v_plane, cw);
+		}
+	} else {
+		/* NV12 is U then V, NV21 is V then U; one pair per 2x2 pixels */
+		size_t u_pos = (fmt->pixelformat == VIDEO_PIX_FMT_NV12) ? 0 : 1;
+
+		for (size_t w = 0; w < fmt->width; w += 2) {
+			int idx = video_sw_generator_get_color_idx(w, fmt->width, hflip);
+
+			c_plane[w + u_pos] = pattern_8bars_yuv_bt709[idx][1];
+			c_plane[w + 1 - u_pos] = pattern_8bars_yuv_bt709[idx][2];
+		}
+		for (size_t h = 1; h < fmt->height / 2; h++) {
+			memcpy(c_plane + h * fmt->width, c_plane, fmt->width);
+		}
+	}
+
+	vbuf->bytesused = fmt->size;
+	vbuf->timestamp = k_uptime_get_32();
+	vbuf->line_offset = 0;
+
+	return 0;
+}
+
 static uint16_t video_sw_generator_fill_xrgb32(uint8_t *buffer, uint16_t width, bool hflip)
 {
 	for (size_t w = 0; w < width; w++) {
@@ -570,6 +638,13 @@ static int video_sw_generator_fill(const struct device *const dev, struct video_
 	if ((data->fmt.pixelformat == VIDEO_PIX_FMT_JPEG) ||
 	    (data->fmt.pixelformat == VIDEO_PIX_FMT_PNG)) {
 		return video_sw_generator_fill_compressed(vbuf, hflip, data->fmt.pixelformat);
+	}
+
+	/* Handle YUV planar formats */
+	if (fmt->pixelformat == VIDEO_PIX_FMT_YUV420 ||
+	    fmt->pixelformat == VIDEO_PIX_FMT_NV12 ||
+	    fmt->pixelformat == VIDEO_PIX_FMT_NV21) {
+		return video_sw_generator_fill_yuv_planar(vbuf, hflip, &data->fmt);
 	}
 
 	if (vbuf->size < pitch * 2) {
