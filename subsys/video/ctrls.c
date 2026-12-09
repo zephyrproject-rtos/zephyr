@@ -342,6 +342,8 @@ static inline const char *video_get_ctrl_name(uint32_t id)
 		return "Horizontal Blanking";
 	case VIDEO_CID_ANALOGUE_GAIN:
 		return "Analogue Gain";
+	case VIDEO_CID_ELECTRICAL_OFFSET_INTERVAL:
+		return "Electrical Offset Interval";
 
 	/* Image processing controls */
 	case VIDEO_CID_PIXEL_RATE:
@@ -352,6 +354,7 @@ static inline const char *video_get_ctrl_name(uint32_t id)
 		return "Link Frequency";
 	case VIDEO_CID_DIGITAL_GAIN:
 		return "Digital Gain";
+
 	default:
 		return NULL;
 	}
