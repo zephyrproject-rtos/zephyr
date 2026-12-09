@@ -311,6 +311,11 @@ static void conn_mgr_conn_handle_iface_admin_up(struct net_if *iface)
 		return;
 	}
 
+	/* Ignore ifaces taken admin-down since the event: connecting would take them up again */
+	if (!net_if_is_admin_up(iface)) {
+		return;
+	}
+
 	/* Otherwise, automatically instruct the iface to connect */
 	err = conn_mgr_if_connect(iface);
 	if (err < 0) {
