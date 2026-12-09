@@ -12,12 +12,14 @@ LOG_MODULE_DECLARE(conn_mgr, CONFIG_NET_CONNECTION_MANAGER_LOG_LEVEL);
 #include <zephyr/net/net_mgmt.h>
 #include "conn_mgr_private.h"
 
-extern uint16_t iface_states[CONN_MGR_IFACE_MAX];
-
 static struct net_mgmt_event_callback iface_events_cb;
 static struct net_mgmt_event_callback ipv6_events_cb;
 static struct net_mgmt_event_callback ipv4_events_cb;
 
+/* With CONFIG_NET_MGMT_EVENT_DIRECT the handlers run in the thread that raised the event, which
+ * may hold the lock of an interface, while the net_mgmt callback lock is held. They therefore take
+ * no lock and only record which interface changed. The monitor thread reads the interface state.
+ */
 static void conn_mgr_iface_events_handler(struct net_mgmt_event_callback *cb,
 					  uint32_t mgmt_event,
 					  struct net_if *iface)
@@ -35,22 +37,7 @@ static void conn_mgr_iface_events_handler(struct net_mgmt_event_callback *cb,
 
 	NET_DBG("Iface index %u", idx);
 
-	k_mutex_lock(&conn_mgr_mon_lock, K_FOREVER);
-
-	switch (NET_MGMT_GET_COMMAND(mgmt_event)) {
-	case NET_EVENT_IF_CMD_DOWN:
-		iface_states[idx] &= ~CONN_MGR_IF_UP;
-		break;
-	case NET_EVENT_IF_CMD_UP:
-		iface_states[idx] |= CONN_MGR_IF_UP;
-		break;
-	default:
-		goto done;
-	}
-	k_sem_give(&conn_mgr_mon_updated);
-
-done:
-	k_mutex_unlock(&conn_mgr_mon_lock);
+	conn_mgr_mon_iface_changed(idx, CONN_MGR_MON_UP_CHANGED);
 }
 
 #if defined(CONFIG_NET_IPV6)
@@ -71,32 +58,20 @@ static void conn_mgr_ipv6_events_handler(struct net_mgmt_event_callback *cb,
 
 	NET_DBG("Iface index %u", idx);
 
-	k_mutex_lock(&conn_mgr_mon_lock, K_FOREVER);
-
 	switch (NET_MGMT_GET_COMMAND(mgmt_event)) {
 	case NET_EVENT_IPV6_CMD_DAD_SUCCEED:
 		__fallthrough;
 	case NET_EVENT_IPV6_CMD_ADDR_ADD:
-		if (net_if_ipv6_get_global_addr(NET_ADDR_PREFERRED, &iface)) {
-			iface_states[idx] |= CONN_MGR_IF_IPV6_SET;
-		}
+		conn_mgr_mon_iface_changed(idx, CONN_MGR_MON_IPV6_GAINED);
 		break;
 	case NET_EVENT_IPV6_CMD_DAD_FAILED:
 		__fallthrough;
 	case NET_EVENT_IPV6_CMD_ADDR_DEL:
-		if (!net_if_ipv6_get_global_addr(NET_ADDR_PREFERRED, &iface)) {
-			iface_states[idx] &= ~CONN_MGR_IF_IPV6_SET;
-		}
-
+		conn_mgr_mon_iface_changed(idx, CONN_MGR_MON_IPV6_LOST);
 		break;
 	default:
-		goto done;
+		break;
 	}
-
-	k_sem_give(&conn_mgr_mon_updated);
-
-done:
-	k_mutex_unlock(&conn_mgr_mon_lock);
 }
 #else
 static inline
@@ -128,33 +103,20 @@ static void conn_mgr_ipv4_events_handler(struct net_mgmt_event_callback *cb,
 
 	NET_DBG("Iface index %u", idx);
 
-	k_mutex_lock(&conn_mgr_mon_lock, K_FOREVER);
-
 	switch (NET_MGMT_GET_COMMAND(mgmt_event)) {
 	case NET_EVENT_IPV4_CMD_ACD_SUCCEED:
 		__fallthrough;
 	case NET_EVENT_IPV4_CMD_ADDR_ADD:
-		if (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED)) {
-			iface_states[idx] |= CONN_MGR_IF_IPV4_SET;
-		}
-
+		conn_mgr_mon_iface_changed(idx, CONN_MGR_MON_IPV4_GAINED);
 		break;
 	case NET_EVENT_IPV4_CMD_ACD_FAILED:
 		__fallthrough;
 	case NET_EVENT_IPV4_CMD_ADDR_DEL:
-		if (!net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED)) {
-			iface_states[idx] &= ~CONN_MGR_IF_IPV4_SET;
-		}
-
+		conn_mgr_mon_iface_changed(idx, CONN_MGR_MON_IPV4_LOST);
 		break;
 	default:
-		goto done;
+		break;
 	}
-
-	k_sem_give(&conn_mgr_mon_updated);
-
-done:
-	k_mutex_unlock(&conn_mgr_mon_lock);
 }
 #else
 static inline
