@@ -675,13 +675,22 @@ static const struct dsa_api dsa_netc_api = {
 	.get_config = dsa_netc_get_config,
 };
 
-/* The switch runs with or without its tag protocol, as dsa-tag-protocol tells */
+/* The SoC decides whether the switch has its tag protocol, dsa-tag-protocol can only agree */
+#ifdef NETC_SWITCH_TAG_SUPPORT
+#define DSA_NETC_TAG_PROTO DSA_TAG_PROTO_NETC
+#define DSA_NETC_TAG       DSA_TAG_GET(netc)
+#else
+#define DSA_NETC_TAG_PROTO DSA_TAG_PROTO_NOTAG
+#define DSA_NETC_TAG       NULL
+#endif
+
 #define DSA_NETC_PORT_TAG(port)                                                             \
-	COND_CODE_1(IS_EQ(DT_PROP_OR(port, dsa_tag_protocol, DSA_TAG_PROTO_NOTAG),          \
-			  DSA_TAG_PROTO_NETC),                                              \
-		    (DSA_TAG_GET(netc)), (NULL))
+	COND_CODE_1(DT_NODE_HAS_PROP(port, ethernet), (DSA_NETC_TAG), (NULL))
 
 #define DSA_NETC_PORT_INST_INIT(port, n)                                                    \
+	BUILD_ASSERT(DT_PROP_OR(port, dsa_tag_protocol, DSA_NETC_TAG_PROTO) ==              \
+		     DSA_NETC_TAG_PROTO,                                                    \
+		     "dsa-tag-protocol is not the tag protocol of the switch of this SoC"); \
 	COND_CODE_1(DT_NUM_PINCTRL_STATES(port),                                            \
 			(PINCTRL_DT_DEFINE(port);), (EMPTY))                                \
 	struct dsa_netc_port_config dsa_netc_##n##_##port##_config = {                      \
