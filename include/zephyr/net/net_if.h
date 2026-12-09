@@ -4012,7 +4012,8 @@ int net_if_get_name(struct net_if *iface, char *buf, int len);
  * @return 0 name is set correctly
  *         -ENOTSUP interface name support is disabled
  *         -EINVAL if invalid parameters are given,
- *         -ENAMETOOLONG if name is too long
+ *         -ENAMETOOLONG if name is too long,
+ *         -EALREADY if another interface has this name
  */
 int net_if_set_name(struct net_if *iface, const char *buf);
 
