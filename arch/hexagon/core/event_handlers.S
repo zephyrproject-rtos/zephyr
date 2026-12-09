@@ -20,6 +20,7 @@
 #include <zephyr/toolchain.h>
 #include <zephyr/linker/sections.h>
 #include <hexagon_vm.h>
+#include <irq.h>
 
 /* Event context structure offsets */
 #define EVENT_CTX_R0_R1     0x00
@@ -216,7 +217,7 @@ GDATA(_kernel)
 	LOAD_CURRENT_FRAMELIMIT ___thread_arch_t_framelimit_OFFSET
 1:
 #endif
-.if \event_num == 2
+.if \event_num == HEXAGON_EVENT_GENERAL_EXCEPTION
 	/*
 	 * A stack-limit exception leaves SP near the bottom of the stack,
 	 * with the frame above just fitting in the headroom the limit
@@ -420,28 +421,28 @@ _event_restore_\event_id:
 
 /* Enhanced machine check handler */
 SECTION_FUNC(TEXT, z_hexagon_enhanced_machine_check)
-	EVENT_ENTRY 1
-	EVENT_EXIT 1
+	EVENT_ENTRY HEXAGON_EVENT_MACHINE_CHECK
+	EVENT_EXIT HEXAGON_EVENT_MACHINE_CHECK
 
 /* Enhanced general exception handler */
 SECTION_FUNC(TEXT, z_hexagon_enhanced_exception)
-	EVENT_ENTRY 2
-	EVENT_EXIT 2
+	EVENT_ENTRY HEXAGON_EVENT_GENERAL_EXCEPTION
+	EVENT_EXIT HEXAGON_EVENT_GENERAL_EXCEPTION
 
 /* Enhanced debug handler */
 SECTION_FUNC(TEXT, z_hexagon_enhanced_debug)
-	EVENT_ENTRY 3
-	EVENT_EXIT 3
+	EVENT_ENTRY HEXAGON_EVENT_DEBUG
+	EVENT_EXIT HEXAGON_EVENT_DEBUG
 
 /* Enhanced trap0 (syscall) handler */
 SECTION_FUNC(TEXT, z_hexagon_enhanced_trap0)
-	EVENT_ENTRY 5
-	EVENT_EXIT 5
+	EVENT_ENTRY HEXAGON_EVENT_TRAP0
+	EVENT_EXIT HEXAGON_EVENT_TRAP0
 
 /* Enhanced interrupt handler */
 SECTION_FUNC(TEXT, z_hexagon_enhanced_interrupt)
-	EVENT_ENTRY 7
-	EVENT_EXIT 7
+	EVENT_ENTRY HEXAGON_EVENT_INTERRUPT
+	EVENT_EXIT HEXAGON_EVENT_INTERRUPT
 
 #if defined(CONFIG_ARCH_STACKWALK) && defined(CONFIG_MULTITHREADING)
 /*
