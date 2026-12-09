@@ -37,7 +37,9 @@
 
 &gmac0 {
 	phy-handle = <&rgmii_phy0>;
+	phy-connection-type = "rgmii-id";
 	clock-in-out = "output";
+	/* The MAC adds the TX delay, the PHY the RX delay */
 	tx-delay = <0x47>;
 	rx-delay = <0>;
 	zephyr,random-mac-address;

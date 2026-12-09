@@ -10,6 +10,8 @@
 
 		test_ethernet: ethernet {
 			compatible = "vnd,ethernet";
+			phy-handle = <&test_phy0>;
+			phy-connection-type = "rgmii-id";
 
 			test_mdio0: mdio {
 				compatible = "zephyr,mdio-gpio";
@@ -19,7 +21,7 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 
-				ethernet-phy@0 {
+				test_phy0: ethernet-phy@0 {
 					compatible = "realtek,rtl8211f";
 					reg = <0x0>;
 					status = "okay";
