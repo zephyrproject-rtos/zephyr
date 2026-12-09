@@ -11,6 +11,8 @@
  * NOTE: This driver implements the GICv1 and GICv2 interfaces.
  */
 
+#include <errno.h>
+
 #include <zephyr/device.h>
 #include <zephyr/arch/cpu.h>
 #include <zephyr/devicetree.h>
@@ -18,6 +20,8 @@
 #include <zephyr/sw_isr_table.h>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 #include <zephyr/drivers/interrupt_controller/gic.h>
+#include <zephyr/spinlock.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/barrier.h>
 
 #if defined(CONFIG_GIC_V1)
@@ -35,15 +39,32 @@ static const uint64_t cpu_mpid_list[] = {
 BUILD_ASSERT(ARRAY_SIZE(cpu_mpid_list) >= CONFIG_MP_MAX_NUM_CPUS,
 		"The count of CPU Cores nodes in dts is less than CONFIG_MP_MAX_NUM_CPUS\n");
 
-/*
- * Read the current CPU's target mask from hardware.
- * GICD_ITARGETSR bytes 0-3 (SGIs, IRQs 0-3) are banked per-CPU
- * and read-only, returning this CPU's own interface target bit.
- * This is reliable regardless of what the device tree defines.
- */
+/* Indexed by the immutable devicetree affinity list. */
+static atomic_t gic_cpu_targets[ARRAY_SIZE(cpu_mpid_list)];
+
+#define GIC_CPU_MAX	8
+BUILD_ASSERT(GIC_CPU_MAX >= CONFIG_MP_MAX_NUM_CPUS,
+	     "GICv1/v2 supports up to eight CPU interfaces");
+
+/* Read the current CPU's mask from the banked SGI and PPI target registers. */
 static uint8_t gic_get_cpu_mask(void)
 {
-	return sys_read8(GICD_ITARGETSRn);
+	for (uint32_t offset = 0U; offset < GIC_SPI_INT_BASE; offset += 4U) {
+		uint32_t targets = sys_read32(GICD_ITARGETSRn + offset);
+		uint8_t mask = (uint8_t)(targets | (targets >> 8) |
+					 (targets >> 16) | (targets >> 24));
+
+		if (mask != 0U) {
+			return mask;
+		}
+	}
+
+	return 0U;
+}
+
+static uint32_t gic_irq_count(void)
+{
+	return MIN(((sys_read32(GICD_TYPER) & 0x1fU) + 1U) * 32U, GIC_SPI_MAX_INTID + 1U);
 }
 
 void arm_gic_irq_enable(unsigned int irq)
@@ -208,23 +229,63 @@ void arm_gic_eoi(unsigned int irq)
 	sys_write32(irq, GICC_EOIR);
 }
 
-void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff,
-		uint16_t target_list)
+static int32_t gic_find_cpu_by_mpid(uint64_t mpid)
 {
-	uint32_t sgi_val;
+	for (size_t i = 0; i < ARRAY_SIZE(cpu_mpid_list); i++) {
+		if (cpu_mpid_list[i] == mpid) {
+			return i;
+		}
+	}
 
-	ARG_UNUSED(target_aff);
+	return -1;
+}
 
-	sgi_val = GICD_SGIR_TGTFILT_CPULIST |
-		GICD_SGIR_CPULIST(target_list & GICD_SGIR_CPULIST_MASK) |
-		sgi_id;
-
+static void gic_send_sgi(uint32_t sgi_val)
+{
 	barrier_dsync_fence_full();
 	sys_write32(sgi_val, GICD_SGIR);
 	barrier_isync_fence_full();
 }
 
-static void gic_dist_init(void)
+void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff, uint16_t target_list)
+{
+	ARG_UNUSED(target_aff);
+
+	gic_send_sgi(GICD_SGIR_TGTFILT_CPULIST |
+		     GICD_SGIR_CPULIST(target_list & GICD_SGIR_CPULIST_MASK) | sgi_id);
+}
+
+int gic_raise_sgi_by_affinity(unsigned int sgi_id, uint64_t target_aff)
+{
+	uint64_t affinity = MPIDR_TO_CORE(target_aff);
+	int32_t cpu = gic_find_cpu_by_mpid(affinity);
+	uint8_t mask = 0U;
+
+	if (!GIC_IS_SGI(sgi_id)) {
+		return -EINVAL;
+	}
+
+	if (cpu >= 0) {
+		mask = (uint8_t)atomic_get(&gic_cpu_targets[cpu]);
+	}
+
+	if (mask != 0U) {
+		gic_raise_sgi(sgi_id, affinity, mask);
+	} else if (affinity == MPIDR_TO_CORE(GET_MPIDR())) {
+		gic_send_sgi(GICD_SGIR_TGTFILT_REQONLY | sgi_id);
+	} else {
+		return -ENOENT;
+	}
+
+	return 0;
+}
+
+static uint32_t gic_spi_target_word(uint8_t mask)
+{
+	return (uint32_t)mask * 0x01010101U;
+}
+
+static void gic_dist_init(uint8_t cpu_mask)
 {
 	unsigned int gic_irqs, i;
 	uint32_t reg_val;
@@ -243,11 +304,7 @@ static void gic_dist_init(void)
 	}
 #endif
 
-	gic_irqs = sys_read32(GICD_TYPER) & 0x1f;
-	gic_irqs = (gic_irqs + 1) * 32;
-	if (gic_irqs > 1020) {
-		gic_irqs = 1020;
-	}
+	gic_irqs = gic_irq_count();
 
 	/*
 	 * Disable the forwarding of pending interrupts
@@ -255,32 +312,13 @@ static void gic_dist_init(void)
 	 */
 	sys_write32(0, GICD_CTLR);
 
-#ifdef CONFIG_GIC_SAFE_CONFIG
-	/*
-	 * In non-SMP (AMP) mode, clear all SPI targets during init.
-	 * Each driver's arm_gic_irq_enable() will OR in its own CPU
-	 * mask, so only the cores that actually register a handler
-	 * are included in the target list.  This avoids pre-routing
-	 * SPIs to cores that have no handler for them.
-	 */
-	reg_val = 0;
-#else
-	/*
-	 * In SMP mode, target SPIs to all CPUs.
-	 * Get the current CPU's hardware target mask from the GIC
-	 * and combine it with all CPUs from the device tree.
-	 */
-	{
-		uint8_t cpu_mask = gic_get_cpu_mask();
-		unsigned int num_cpus = arch_num_cpus();
-
-		for (i = 0; i < num_cpus; i++) {
-			cpu_mask |= BIT(cpu_mpid_list[i]);
-		}
-
-		reg_val = cpu_mask | (cpu_mask << 8) | (cpu_mask << 16) | (cpu_mask << 24);
+	/* Safe configuration adds targets per IRQ as drivers enable them. */
+	if (IS_ENABLED(CONFIG_GIC_SAFE_CONFIG)) {
+		reg_val = 0U;
+	} else {
+		/* Start with the boot CPU. A uniprocessor GIC may read as zero. */
+		reg_val = gic_spi_target_word(cpu_mask != 0U ? cpu_mask : 1U);
 	}
-#endif
 
 	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 4) {
 		sys_write32(reg_val, GICD_ITARGETSRn + i);
@@ -321,8 +359,10 @@ static void gic_dist_init(void)
 	sys_write32(1, GICD_CTLR);
 }
 
-static void gic_cpu_init(void)
+static void gic_cpu_init(uint8_t cpu_mask)
 {
+	uint64_t mpid = MPIDR_TO_CORE(GET_MPIDR());
+	int32_t cpu = gic_find_cpu_by_mpid(mpid);
 	int i;
 	uint32_t val;
 
@@ -335,6 +375,10 @@ static void gic_cpu_init(void)
 #endif
 	sys_write32(0xffff0000, GICD_ICENABLERn);
 	sys_write32(0x0000ffff, GICD_ISENABLERn);
+
+	if (cpu >= 0) {
+		atomic_set(&gic_cpu_targets[cpu], cpu_mask);
+	}
 
 	/*
 	 * Set priority on PPI and SGI interrupts
@@ -365,11 +409,10 @@ static void gic_cpu_init(void)
  */
 int arm_gic_init(const struct device *dev)
 {
-	/* Init of Distributor interface registers */
-	gic_dist_init();
+	uint8_t cpu_mask = gic_get_cpu_mask();
 
-	/* Init CPU interface registers */
-	gic_cpu_init();
+	gic_dist_init(cpu_mask);
+	gic_cpu_init(cpu_mask);
 
 	return 0;
 }
@@ -380,7 +423,24 @@ DEVICE_DT_INST_DEFINE(0, arm_gic_init, NULL, NULL, NULL,
 #ifdef CONFIG_SMP
 void arm_gic_secondary_init(void)
 {
-	/* Init CPU interface registers for each secondary core */
-	gic_cpu_init();
+	static struct k_spinlock spi_lock;
+	uint8_t cpu_mask = gic_get_cpu_mask();
+
+	gic_cpu_init(cpu_mask);
+
+	if (!IS_ENABLED(CONFIG_GIC_SAFE_CONFIG) && cpu_mask != 0U) {
+		uint32_t targets = gic_spi_target_word(cpu_mask);
+		uint32_t irq_count = gic_irq_count();
+		k_spinlock_key_t key = k_spin_lock(&spi_lock);
+
+		for (uint32_t irq = GIC_SPI_INT_BASE; irq < irq_count; irq += 4U) {
+			uintptr_t addr = GICD_ITARGETSRn + irq;
+
+			sys_write32(sys_read32(addr) | targets, addr);
+		}
+
+		barrier_dsync_fence_full();
+		k_spin_unlock(&spi_lock, key);
+	}
 }
 #endif
