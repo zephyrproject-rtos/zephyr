@@ -188,7 +188,7 @@ manifest:
       groups:
         - hal
     - name: hal_infineon
-      revision: f55301273877930c8e78fe50d878a8e7ee044c79
+      revision: 4765900d12608799a72dcd662d287d92b9dea34f
       path: modules/hal/infineon
       groups:
         - hal
