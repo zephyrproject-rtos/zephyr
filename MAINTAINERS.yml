@@ -5653,9 +5653,12 @@ Pixel formats:
     - ngphibang
   files:
     - include/zephyr/pixel/
+    - tests/pixel/
   labels:
     - "area: Display"
     - "area: Video"
+  tests:
+    - pixel.formats
 
 Power management:
   status: maintained
