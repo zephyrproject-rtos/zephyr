@@ -81,6 +81,14 @@ typedef void (*rtio_cqe_callback_t)(struct rtio *r, void *user_data);
  * the consumers of submissions and producers of completions.
  *
  * No work is started until rtio_submit() is called.
+ *
+ * A context has a single owner. Only the owner acquires, copies in and submits
+ * submissions, and only the owner consumes completions. Threads that share a
+ * context must hand ownership over between them, never use it at the same time.
+ *
+ * Ownership may be split between the submission side and the completion side,
+ * so one thread can submit while another consumes completions. Each side still
+ * has a single owner.
  */
 struct rtio {
 #ifdef CONFIG_RTIO_SUBMIT_SEM
