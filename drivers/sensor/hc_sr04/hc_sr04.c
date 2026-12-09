@@ -180,7 +180,7 @@ static DEVICE_API(sensor, hcsr04_driver_api) = {
 		.start_cycles = 0,                                                    \
 		.echo_high_cycles = ATOMIC_INIT(0),                                   \
 	};                                                                            \
-	static struct hcsr04_config hcsr04_config_##index = {                         \
+	static const struct hcsr04_config hcsr04_config_##index = {                   \
 		.trigger_gpios = GPIO_DT_SPEC_INST_GET(index, trigger_gpios),         \
 		.echo_gpios = GPIO_DT_SPEC_INST_GET(index, echo_gpios),               \
 		.echo_timeout = K_MSEC(DT_INST_PROP(index, echo_timeout_ms)),     \
