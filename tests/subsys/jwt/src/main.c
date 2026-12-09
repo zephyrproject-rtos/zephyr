@@ -100,6 +100,20 @@ ZTEST(jwt_tests, test_jwt_claims_sub_only)
 	check_payload(buf, "{\"exp\":100,\"sub\":\"dev-1\"}");
 }
 
+ZTEST(jwt_tests, test_jwt_payload_overflow)
+{
+	char buf[50];
+	struct jwt_builder build;
+	const struct jwt_claims claims = {
+		.subject = "dev-1",
+		.expiration_time = 100,
+		.flags = JWT_CLAIM_EXP,
+	};
+
+	zassert_equal(jwt_init_builder(&build, buf, sizeof(buf)), 0);
+	zassert_equal(jwt_add_payload_claims(&build, &claims), -ENOMEM);
+}
+
 ZTEST(jwt_tests, test_jwt_sign_psa_key)
 {
 	char buf[460];

@@ -194,6 +194,11 @@ int jwt_add_payload_claims(struct jwt_builder *builder, const struct jwt_claims 
 	res = json_obj_encode(descr, count, &payload, base64_append_bytes, builder);
 
 	base64_flush(builder);
+
+	if (res == 0 && builder->overflowed) {
+		res = -ENOMEM;
+	}
+
 	return res;
 }
 
