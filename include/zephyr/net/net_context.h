@@ -790,9 +790,17 @@ static inline void net_context_set_proto(struct net_context *context,
 static inline
 struct net_if *net_context_get_iface(struct net_context *context)
 {
+	extern struct net_if _net_if_list_start[];
+	extern struct net_if _net_if_list_end[];
+
 	NET_ASSERT(context);
 
-	return net_if_get_by_index(context->iface);
+	if (context->iface <= 0 ||
+	    &_net_if_list_start[context->iface - 1] >= _net_if_list_end) {
+		return NULL;
+	}
+
+	return &_net_if_list_start[context->iface - 1];
 }
 
 /**
