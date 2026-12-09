@@ -262,9 +262,11 @@ BUILD_ASSERT(sizeof(_xtensa_irq_bsa_t) <= 1024U,
  *
  * Placed at the top of the privileged stack of the thread, with the
  * BSA of the entry right below it. The quad of the interrupted
- * frame (A0-A3) is saved in the BSA. All other quads of the physical
+ * frame (A0-A3) is saved in the BSA. The other quads of the physical
  * register file are saved here, in order from WINDOWBASE + 1 upwards,
- * so they can be restored unchanged on return to user mode.
+ * so they can be restored unchanged on return to user mode. Quads that
+ * hold no live frame are not saved: their entries keep older values of
+ * the user code, or zero, never values of the kernel.
  */
 struct xtensa_user_windows {
 	/** WINDOWBASE at entry. */

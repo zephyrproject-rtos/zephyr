@@ -58,6 +58,33 @@
 	l32i a15, \BASE, (___xtensa_user_windows_t_ar_OFFSET + 4 * (\INDEX + 11))
 .endm
 
+#define USER_NUM_QUADS (XCHAL_NUM_AREGS / 4)
+
+/* Store quad Q above WINDOWBASE, seen as A4-A7, A8-A11 or A12-A15 of
+ * the window rotated by 3, 6, 9 or 12 quads (Q - 1 being 3, 6, 9, 12 plus
+ * 0 to 2), with A0 holding the save area pointer.  The label marks it as
+ * a place the save of the live quads can start at.
+ */
+.macro USER_QUAD_STORE_AT Q
+_user_quad_\Q:
+	.if ((\Q - 1) % 3) == 0
+	s32i a4, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1))
+	s32i a5, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 4)
+	s32i a6, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 8)
+	s32i a7, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 12)
+	.elseif ((\Q - 1) % 3) == 1
+	s32i a8, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1))
+	s32i a9, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 4)
+	s32i a10, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 8)
+	s32i a11, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 12)
+	.else
+	s32i a12, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1))
+	s32i a13, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 4)
+	s32i a14, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 8)
+	s32i a15, a0, (___xtensa_user_windows_t_ar_OFFSET + 16 * (\Q - 1) + 12)
+	.endif
+.endm
+
 /**
  *  syscall number     arg1, arg2, arg3, arg4, arg5, arg6
  *  --------------     ----------------------------------
@@ -147,12 +174,21 @@ _not_checking_user_context:
 	ODD_REG_SAVE a0, a1
 
 	/* Detach the register windows of the user code from the register
-	 * file: save WINDOWBASE, WINDOWSTART and every quad but the
-	 * current one (A0-A3) to the struct xtensa_user_windows above the
-	 * BSA, then leave only the current frame in WINDOWSTART.  The
-	 * frames of the user code are then neither spilled to nor
-	 * reloaded from the user stack by the kernel, and are restored as
-	 * they were by xtensa_user_return.
+	 * file: save WINDOWBASE, WINDOWSTART and the quads of the live user
+	 * frames but the current quad (A0-A3) to the struct
+	 * xtensa_user_windows above the BSA, then leave only the current
+	 * frame in WINDOWSTART.  The frames of the user code are then
+	 * neither spilled to nor reloaded from the user stack by the kernel,
+	 * and are restored as they were by xtensa_user_return.
+	 *
+	 * The frame of the caller of syscall can use quads 1-3 above the
+	 * current one, which are always saved.  Above them, only the quads
+	 * from the lowest frame start in WINDOWSTART up to the current quad
+	 * hold live frames: quads 4 to that frame start minus one are dead
+	 * and not saved.  xtensa_user_return reloads every quad, the dead
+	 * ones with the values left in the save area, which never holds a
+	 * value of the kernel: it is cleared before entering user mode and
+	 * only written here.
 	 *
 	 * The other quads are reached with ROTW 3, the pointer to the save
 	 * area being passed in A12 of each window, which becomes A0 of the
@@ -163,28 +199,86 @@ _not_checking_user_context:
 	add a0, a0, a1
 	USER_QUADS3_STORE a0, 0
 
-	rsr a13, WINDOWSTART
-	s32i a13, a0, ___xtensa_user_windows_t_windowstart_OFFSET
+	rsr a14, WINDOWSTART
+	s32i a14, a0, ___xtensa_user_windows_t_windowstart_OFFSET
 	rsr a13, WINDOWBASE
 	s32i a13, a0, ___xtensa_user_windows_t_windowbase_OFFSET
+
+	/* A14 = WINDOWSTART rotated right by WINDOWBASE, then shifted
+	 * right by one: bit N - 1 is set if a frame starts N quads above
+	 * the current one.  Bit NUM_QUADS - 1 is the current frame again,
+	 * so a bit is always found.  NSAU of the lowest one gives
+	 * 32 - N, clamped to 32 - 4 as quads 1-3 are saved anyway.
+	 */
+	slli a15, a14, USER_NUM_QUADS
+	or a14, a14, a15
+	ssr a13
+	srl a14, a14
+	srli a14, a14, 1
+	neg a15, a14
+	and a14, a14, a15
+	nsau a14, a14
+	movi a15, 28
+	minu a14, a14, a15
 	ssl a13
 
+	/* Look up the hops over the windows of dead quads and the first
+	 * store of a live quad, carried in A2 and A1 of the next window.
+	 */
+	movi a15, (xtensa_user_live_quads - 8 * (32 - USER_NUM_QUADS))
+	addx8 a15, a14, a15
+	l32i a14, a15, 0
+	l32i a13, a15, 4
 	mov a12, a0
 	rotw 3
-	USER_QUADS3_STORE a0, 12
+	jx a2
+
+	/* Rotate over a window of dead quads, A0 and A1 being the save
+	 * area pointer and the store to resume at.
+	 */
+#if XCHAL_NUM_AREGS == 64
+_user_quads_hop3:
+	mov a12, a0
+	mov a13, a1
+	rotw 3
+_user_quads_hop2:
+	mov a12, a0
+	mov a13, a1
+	rotw 3
+#endif
+_user_quads_hop1:
+	mov a12, a0
+	mov a13, a1
+	rotw 3
+_user_quads_hop0:
+	jx a1
+
+	/* Store the live quads up to the current one, from the first
+	 * live quad on.
+	 */
+	USER_QUAD_STORE_AT 4
+	USER_QUAD_STORE_AT 5
+	USER_QUAD_STORE_AT 6
 	mov a12, a0
 	rotw 3
+	USER_QUAD_STORE_AT 7
 #if XCHAL_NUM_AREGS == 32
-	USER_QUADS_STORE a0, 24
+_user_quad_8:
 	rotw 2
 #elif XCHAL_NUM_AREGS == 64
-	USER_QUADS3_STORE a0, 24
+	USER_QUAD_STORE_AT 8
+	USER_QUAD_STORE_AT 9
 	mov a12, a0
 	rotw 3
-	USER_QUADS3_STORE a0, 36
+	USER_QUAD_STORE_AT 10
+	USER_QUAD_STORE_AT 11
+	USER_QUAD_STORE_AT 12
 	mov a12, a0
 	rotw 3
-	USER_QUADS3_STORE a0, 48
+	USER_QUAD_STORE_AT 13
+	USER_QUAD_STORE_AT 14
+	USER_QUAD_STORE_AT 15
+_user_quad_16:
 	rotw 4
 #else
 #error Unrecognized XCHAL_NUM_AREGS
@@ -321,6 +415,36 @@ _syscall_returned:
 
 	/* Fall through to xtensa_user_return */
 
+/* Hops and first store for the save of the live quads, indexed by
+ * 32 - N, N being the first live quad above the current one from 4 to
+ * USER_NUM_QUADS (none).
+ */
+.pushsection .rodata.xtensa_user_live_quads, "a"
+.align 4
+xtensa_user_live_quads:
+#if XCHAL_NUM_AREGS == 32
+	.word _user_quads_hop1, _user_quad_8
+	.word _user_quads_hop1, _user_quad_7
+	.word _user_quads_hop0, _user_quad_6
+	.word _user_quads_hop0, _user_quad_5
+	.word _user_quads_hop0, _user_quad_4
+#elif XCHAL_NUM_AREGS == 64
+	.word _user_quads_hop3, _user_quad_16
+	.word _user_quads_hop3, _user_quad_15
+	.word _user_quads_hop3, _user_quad_14
+	.word _user_quads_hop3, _user_quad_13
+	.word _user_quads_hop2, _user_quad_12
+	.word _user_quads_hop2, _user_quad_11
+	.word _user_quads_hop2, _user_quad_10
+	.word _user_quads_hop1, _user_quad_9
+	.word _user_quads_hop1, _user_quad_8
+	.word _user_quads_hop1, _user_quad_7
+	.word _user_quads_hop0, _user_quad_6
+	.word _user_quads_hop0, _user_quad_5
+	.word _user_quads_hop0, _user_quad_4
+#endif
+.popsection
+
 /*
  * xtensa_user_return
  *
@@ -448,6 +572,13 @@ xtensa_userspace_enter:
 	 * to avoid leak from previous context.
 	 */
 	mov a1, a7 /* stack start (low address) */
+
+	/* Leave the user window save area at the top of the privileged
+	 * stack alone: it has been cleared and must not receive values of
+	 * the kernel, see xtensa_do_syscall.
+	 */
+	movi a0, ___xtensa_user_windows_t_SIZEOF
+	sub a1, a1, a0
 
 	rsr a0, ZSR_CPU
 	l32i a0, a0, ___cpu_t_current_OFFSET
