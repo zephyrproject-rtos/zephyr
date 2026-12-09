@@ -156,6 +156,7 @@ static bool netmidi2_auth_session(const struct netmidi2_session *sess,
 					  payload_len - NETMIDI2_DIGEST_SIZE);
 		if (user == NULL) {
 			LOG_ERR("No matching user found");
+			ret = -ENOENT;
 			goto end;
 		}
 
