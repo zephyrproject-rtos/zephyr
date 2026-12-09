@@ -469,19 +469,42 @@ static int stm32_venc_enable_clock(const struct device *dev)
 	return 0;
 }
 
+#define VENC_FORMAT_CAP(pixfmt)                \
+	{                                      \
+		.pixelformat = pixfmt,         \
+		.width_min = 144,              \
+		.width_max = 1920,             \
+		.height_min = 96,              \
+		.height_max = 1088,            \
+		.width_step = 16,              \
+		.height_step = 16,             \
+	}
+
+static const struct video_format_cap in_fmts[] = {
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV12),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
+	{0},
+};
+
+static const struct video_format_cap out_fmts[] = {
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_H264),
+	{0},
+};
+
 static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt)
 {
 	struct stm32_venc_data *data = dev->data;
+	size_t idx;
+	int ret;
+
+	ret = video_format_caps_index(fmt->type == VIDEO_BUF_TYPE_INPUT
+				      ? in_fmts : out_fmts, fmt, &idx);
+	if (ret < 0) {
+		LOG_ERR("Unsupported pixel format or resolution");
+		return ret;
+	}
 
 	if (fmt->type == VIDEO_BUF_TYPE_INPUT) {
-		int ret;
-
-		if ((fmt->pixelformat != VIDEO_PIX_FMT_NV12) &&
-		    (fmt->pixelformat != VIDEO_PIX_FMT_RGB565)) {
-			LOG_ERR("invalid input pixel format");
-			return -EINVAL;
-		}
-
 		ret = video_estimate_fmt_size(fmt);
 		if (ret < 0) {
 			return ret;
@@ -489,11 +512,6 @@ static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt
 
 		data->in_fmt = *fmt;
 	} else {
-		if (fmt->pixelformat != VIDEO_PIX_FMT_H264) {
-			LOG_ERR("invalid output pixel format");
-			return -EINVAL;
-		}
-
 		fmt->size = ROUND_UP(fmt->width * fmt->height / VENC_ESTIMATED_COMPRESSION_RATIO,
 				     ALIGNMENT_INCR);
 
@@ -868,28 +886,6 @@ ISR_DIRECT_DECLARE(stm32_venc_isr)
 
 	return 0;
 }
-
-#define VENC_FORMAT_CAP(pixfmt)                \
-	{                                      \
-		.pixelformat = pixfmt,         \
-		.width_min = 48,               \
-		.width_max = 1920,             \
-		.height_min = 48,              \
-		.height_max = 1088,            \
-		.width_step = 16,              \
-		.height_step = 16,             \
-	}
-
-static const struct video_format_cap in_fmts[] = {
-	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV12),
-	VENC_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
-	{0},
-};
-
-static const struct video_format_cap out_fmts[] = {
-	VENC_FORMAT_CAP(VIDEO_PIX_FMT_H264),
-	{0},
-};
 
 static int stm32_venc_get_caps(const struct device *dev, struct video_caps *caps)
 {
