@@ -80,6 +80,7 @@ struct ft5336_touch_point {
 
 /** FT5336 data. */
 struct ft5336_data {
+	struct input_common_data common;
 	/** Device pointer. */
 	const struct device *dev;
 	/** Work queue (for deferred read). */
@@ -106,11 +107,12 @@ static void ft5336_report_touch(const struct device *dev, const struct ft5336_to
 				bool pressed)
 {
 	if (CONFIG_INPUT_FT5336_MAX_TOUCH_POINTS > 1) {
-		input_report_abs(dev, INPUT_ABS_MT_SLOT, point->id, true);
+		input_report_abs(dev, INPUT_ABS_MT_SLOT, point->id);
 	}
 
 	input_touchscreen_report_pos(dev, point->col, point->row);
-	input_report_key(dev, INPUT_BTN_TOUCH, pressed ? 1 : 0, true);
+	input_report_key(dev, INPUT_BTN_TOUCH, pressed ? 1 : 0);
+	input_sync(dev);
 }
 
 static int ft5336_process(const struct device *dev)

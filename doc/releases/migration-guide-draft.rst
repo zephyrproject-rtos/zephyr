@@ -588,6 +588,24 @@ Input
   :c:func:`input_touchscreen_report_pos`. These helpers now default to :c:macro:`K_FOREVER`.
   Callers that require an explicit timeout must use :c:func:`input_report`.
 
+* Synchronization is now reported as a separate event (:c:macro:`INPUT_EV_SYN` with code
+  :c:macro:`INPUT_SYN_REPORT`) instead of a ``sync`` field on :c:struct:`input_event`:
+
+  * The ``sync`` field has been removed from :c:struct:`input_event`. Callbacks that wait for
+    synchronization must check ``evt->type == INPUT_EV_SYN && evt->code == INPUT_SYN_REPORT``,
+    and callbacks that switch on ``evt->code`` must check ``evt->type`` first because
+    :c:macro:`INPUT_SYN_REPORT` shares numeric value ``0`` with codes such as
+    :c:macro:`INPUT_ABS_X` and :c:macro:`INPUT_REL_X`.
+  * The ``sync`` parameter has been removed from :c:func:`input_report`,
+    :c:func:`input_report_key`, :c:func:`input_report_rel`, and :c:func:`input_report_abs`.
+    Drivers must call :c:func:`input_sync` after reporting a batch of events, and input drivers
+    with a device data structure must place :c:struct:`input_common_data` as its first member so
+    that :c:func:`input_sync` can automatically skip emitting a sync event when no event has been
+    reported since the last sync. Applications that only use single-event inputs such as buttons
+    can disable :kconfig:option:`CONFIG_INPUT_SYNC` to make :c:func:`input_sync` a no-op.
+  * In the input shell, ``input report`` no longer accepts the optional ``[sync]`` argument; use
+    the new ``input sync`` command instead. The event dump log no longer prints a ``SYN`` column.
+
 Interrupt Controllers
 =====================
 

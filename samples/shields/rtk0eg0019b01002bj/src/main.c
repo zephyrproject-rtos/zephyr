@@ -109,6 +109,10 @@ static void rtk0eg0019b01002bj_evt_handler(struct input_event *evt, void *user_d
 {
 	unsigned int led_idx;
 
+	if (evt->type == INPUT_EV_SYN) {
+		return;
+	}
+
 	/* Set all LEDs to OFF */
 	for (int i = 0; i < NUM_ROWS * NUM_COLS; i++) {
 		rtk0eg0019b01002bj_led_output(i, false);

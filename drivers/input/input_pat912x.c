@@ -71,6 +71,7 @@ struct pat912x_config {
 };
 
 struct pat912x_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work motion_work;
 	struct gpio_callback motion_cb;
@@ -123,13 +124,15 @@ static void pat912x_motion_work_handler(struct k_work *work)
 	LOG_DBG("x=%4d y=%4d", x, y);
 
 	if (cfg->axis_x >= 0) {
-		bool sync = cfg->axis_y < 0;
-
-		input_report_rel(data->dev, cfg->axis_x, x, sync);
+		input_report_rel(data->dev, cfg->axis_x, x);
 	}
 
 	if (cfg->axis_y >= 0) {
-		input_report_rel(data->dev, cfg->axis_y, y, true);
+		input_report_rel(data->dev, cfg->axis_y, y);
+	}
+
+	if (cfg->axis_x >= 0 || cfg->axis_y >= 0) {
+		input_sync(data->dev);
 	}
 
 	/* Trigger one more scan in case more data is available. */

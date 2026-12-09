@@ -40,6 +40,7 @@ struct adc_keys_config {
 };
 
 struct adc_keys_data {
+	struct input_common_data common;
 	const struct device *self;
 	struct k_work_delayable dwork;
 	struct adc_sequence seq;
@@ -133,7 +134,6 @@ static inline void adc_keys_process(const struct device *dev)
 	/*
 	 * Report the key event if the key state changed for at least two continuous cycles.
 	 */
-
 	for (uint8_t i = 0; i < cfg->key_cnt; i++) {
 		key_state = &cfg->key_state[i];
 		key_code = cfg->key_code[i];
@@ -142,10 +142,12 @@ static inline void adc_keys_process(const struct device *dev)
 		    key_state->last_state == key_state->curr_state) {
 			LOG_DBG("Report event %s %d, code=%d", dev->name, key_state->curr_state,
 				key_code);
-			input_report_key(dev, key_code, key_state->curr_state, true);
+			input_report_key(dev, key_code, key_state->curr_state);
 			key_state->orig_state = key_state->curr_state;
 		}
 	}
+
+	input_sync(dev);
 }
 
 static void adc_keys_work_handler(struct k_work *work)

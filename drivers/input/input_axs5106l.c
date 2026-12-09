@@ -46,6 +46,7 @@ struct axs5106l_config {
 INPUT_TOUCH_STRUCT_CHECK(struct axs5106l_config);
 
 struct axs5106l_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work_delayable work;
 	struct gpio_callback int_gpio_cb;
@@ -78,7 +79,8 @@ static void axs5106l_report_release(const struct device *dev)
 	struct axs5106l_data *data = dev->data;
 
 	if (data->pressed) {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
+		input_sync(dev);
 		data->pressed = false;
 	}
 }
@@ -122,7 +124,8 @@ static int axs5106l_process(const struct device *dev)
 	LOG_DBG("x: %u, y: %u", x, y);
 
 	input_touchscreen_report_pos(dev, x, y);
-	input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
+	input_report_key(dev, INPUT_BTN_TOUCH, 1);
+	input_sync(dev);
 	data->pressed = true;
 
 	return 0;

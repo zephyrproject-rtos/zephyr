@@ -114,6 +114,7 @@ INPUT_TOUCH_STRUCT_CHECK(struct cst8xx_config);
 
 /** cst8xx data. */
 struct cst8xx_data {
+	struct input_common_data common;
 	/** Device pointer. */
 	const struct device *dev;
 	/** Work queue (for deferred read). */
@@ -161,9 +162,9 @@ static int cst8xx_process(const struct device *dev)
 
 	if (pressed) {
 		input_touchscreen_report_pos(dev, col, row);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
 	} else {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
 	}
 
 #ifdef CONFIG_INPUT_CST8XX_EV_DEVICE
@@ -174,9 +175,11 @@ static int cst8xx_process(const struct device *dev)
 	LOG_DBG("gesture: %d", buf[0]);
 
 	if (buf[0] != CST8XX_GESTURE_CODE_NONE) {
-		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0, true, K_FOREVER);
+		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0, K_FOREVER);
 	}
 #endif
+
+	input_sync(dev);
 
 	return ret;
 }

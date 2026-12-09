@@ -22,6 +22,7 @@
  * @anchor INPUT_EV_CODES
  * @{
  */
+#define INPUT_EV_SYN 0x00               /**< Synchronization event */
 #define INPUT_EV_KEY 0x01               /**< Key event */
 #define INPUT_EV_REL 0x02               /**< Relative coordinate event */
 #define INPUT_EV_ABS 0x03               /**< Absolute coordinate event */
@@ -29,6 +30,16 @@
 #define INPUT_EV_DEVICE 0xef            /**< Device specific input event */
 #define INPUT_EV_VENDOR_START 0xf0      /**< Vendor specific event start */
 #define INPUT_EV_VENDOR_STOP 0xff       /**< Vendor specific event stop */
+/** @} */
+
+/**
+ * @name Input event SYN codes.
+ * @anchor INPUT_SYN_CODES
+ * @{
+ */
+/* zephyr-keep-sorted-start */
+#define INPUT_SYN_REPORT 0x00           /**< Report synchronization event */
+/* zephyr-keep-sorted-stop */
 /** @} */
 
 /**

@@ -48,17 +48,32 @@ static struct {
 
 static void touch_event_callback(struct input_event *evt, void *user_data)
 {
-	if (evt->code == INPUT_ABS_X) {
-		touch_point.x = evt->value;
-	}
-	if (evt->code == INPUT_ABS_Y) {
-		touch_point.y = evt->value;
-	}
-	if (evt->code == INPUT_BTN_TOUCH) {
-		touch_point.pressed = evt->value;
-	}
-	if (evt->sync) {
-		k_sem_give(&sync);
+	static bool dirty;
+
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		if (evt->code == INPUT_ABS_X) {
+			touch_point.x = evt->value;
+			dirty = true;
+		} else if (evt->code == INPUT_ABS_Y) {
+			touch_point.y = evt->value;
+			dirty = true;
+		}
+		break;
+	case INPUT_EV_KEY:
+		if (evt->code == INPUT_BTN_TOUCH) {
+			touch_point.pressed = evt->value;
+			dirty = true;
+		}
+		break;
+	case INPUT_EV_SYN:
+		if (evt->code == INPUT_SYN_REPORT && dirty) {
+			dirty = false;
+			k_sem_give(&sync);
+		}
+		break;
+	default:
+		break;
 	}
 }
 INPUT_CALLBACK_DEFINE(touch_dev, touch_event_callback, NULL);
