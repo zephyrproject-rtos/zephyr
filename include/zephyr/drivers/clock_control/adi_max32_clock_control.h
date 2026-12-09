@@ -114,6 +114,9 @@ struct max32_perclk {
 
 #define ADI_MAX32_PCLK_FREQ (ADI_MAX32_SYSCLK_FREQ / 2)
 
+/* Always-On Domain clock, PCLK divided by 4 (GCR_PCLKDIV.aon_clkdiv reset value) */
+#define ADI_MAX32_AOD_FREQ (ADI_MAX32_PCLK_FREQ / 4)
+
 #define ADI_MAX32_GET_PRPH_CLK_FREQ(clk_src)                                                       \
 	((clk_src) == ADI_MAX32_PRPH_CLK_SRC_PCLK        ? ADI_MAX32_PCLK_FREQ                     \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_IBRO      ? ADI_MAX32_CLK_IBRO_FREQ                 \
@@ -125,6 +128,7 @@ struct max32_perclk {
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_EXTCLK    ? ADI_MAX32_CLK_EXTCLK_FREQ               \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_IPLL      ? ADI_MAX32_CLK_IPLL_FREQ                 \
 	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_EBO       ? ADI_MAX32_CLK_EBO_FREQ                  \
+	 : (clk_src) == ADI_MAX32_PRPH_CLK_SRC_AOD       ? ADI_MAX32_AOD_FREQ                      \
 							 : 0)
 
 /** @endcond */
