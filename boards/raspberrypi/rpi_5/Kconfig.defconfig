@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_RPI_5
+
+config MAX_XLAT_TABLES
+	default 28 if USERSPACE && !TEST
+	default 18 if !USERSPACE && !TEST
+
+endif # BOARD_RPI_5
