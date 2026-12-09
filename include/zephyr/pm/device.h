@@ -60,6 +60,10 @@ enum pm_device_flag {
 	PM_DEVICE_FLAG_ISR_SAFE,
 	/** Indicates the device was suspended by its power domain and must be resumed by it. */
 	PM_DEVICE_FLAG_PD_SUSPENDED,
+	/** Indicates that pre-power-loss preparation visited this device in the current pass. */
+	PM_DEVICE_FLAG_PD_PREPARED,
+	/** Indicates that this domain and its members must keep runtime PM enabled. */
+	PM_DEVICE_FLAG_PD_RUNTIME_REQUIRED,
 };
 
 /** @endcond */

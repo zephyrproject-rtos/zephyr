@@ -651,6 +651,10 @@ struct device {
 	 */
 	const struct device_dt_metadata *dt_meta;
 #endif /* CONFIG_DEVICE_DT_METADATA */
+#ifdef CONFIG_POWER_DOMAIN_SOC_PM_STATE_RUNTIME
+	/** Static SoC power domain membership, even without a PM object. */
+	const struct device *dt_soc_power_domain;
+#endif
 };
 
 /**
@@ -1323,6 +1327,23 @@ device_get_dt_nodelabels(const struct device *dev)
 			   (.deinit = (deinit_fn_),))                          \
 	}
 
+#define Z_DEVICE_IS_SOC_POWER_DOMAIN(node_id) \
+	DT_NODE_HAS_COMPAT_STATUS(node_id, power_domain_soc_state_change, okay)
+
+#define Z_DEVICE_SOC_POWER_DOMAIN_INIT(domain) \
+	IF_ENABLED(Z_DEVICE_IS_SOC_POWER_DOMAIN(domain), \
+		   (.dt_soc_power_domain = DEVICE_DT_GET(domain),))
+
+#define Z_DEVICE_SOC_POWER_DOMAIN_CHECK_ENTRY(node_id, prop, idx)				\
+	BUILD_ASSERT(DT_PROP_LEN(node_id, prop) == 1 ||					\
+		     !Z_DEVICE_IS_SOC_POWER_DOMAIN(DT_PHANDLE_BY_IDX(node_id, prop, idx)),	\
+		     "Runtime-only SoC power domain members require a single power-domains entry");
+
+#define Z_DEVICE_SOC_POWER_DOMAIN_CHECK(node_id)						\
+	IF_ENABLED(DT_NODE_HAS_PROP(node_id, power_domains),				\
+		   (DT_FOREACH_PROP_ELEM(node_id, power_domains,				\
+					 Z_DEVICE_SOC_POWER_DOMAIN_CHECK_ENTRY)))
+
 /**
  * @brief Initializer for @ref device.
  *
@@ -1355,6 +1376,9 @@ device_get_dt_nodelabels(const struct device *dev)
 			   (IF_ENABLED(DT_NODE_EXISTS(node_id_),			\
 				       (.dt_meta = &Z_DEVICE_DT_METADATA_NAME_GET(	\
 						dev_id_),))))				\
+		IF_ENABLED(CONFIG_POWER_DOMAIN_SOC_PM_STATE_RUNTIME,			\
+			   (Z_DEVICE_SOC_POWER_DOMAIN_INIT(DT_PHANDLE(node_id_,		\
+								     power_domains))))	\
 	}
 
 /*
@@ -1495,6 +1519,9 @@ device_get_dt_nodelabels(const struct device *dev)
                                                                                 \
 	IF_ENABLED(DT_NODE_EXISTS(node_id),                                     \
 		   (Z_DEVICE_DT_CLASS_CHECK(node_id, api)))                     \
+                                                                                \
+	IF_ENABLED(CONFIG_POWER_DOMAIN_SOC_PM_STATE_RUNTIME,                    \
+		   (Z_DEVICE_SOC_POWER_DOMAIN_CHECK(node_id)))                  \
                                                                                 \
 	IF_ENABLED(CONFIG_DEVICE_DEPS,                                          \
 		   (Z_DEVICE_DEPS_DEFINE(node_id, dev_id, __VA_ARGS__);))       \

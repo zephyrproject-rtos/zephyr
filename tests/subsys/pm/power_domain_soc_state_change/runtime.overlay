@@ -1,0 +1,70 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	power-states {
+		nested_state: nested-state {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-idle";
+			min-residency-us = <50000>;
+			exit-latency-us = <500>;
+		};
+	};
+
+	test_supplier: test-supplier {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
+	};
+
+	test_unmanaged_domain: test-unmanaged-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+		onoff-power-states = <&state0>;
+	};
+
+	test_unmanaged: test-unmanaged {
+		compatible = "test-device-pm";
+		power-domains = <&test_unmanaged_domain>;
+		supplier = <&test_soc_state_domain>;
+	};
+
+	test_nested_parent: test-nested-parent {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+	};
+
+	test_nested_domain: test-nested-domain {
+		compatible = "power-domain-soc-state-change";
+		#power-domain-cells = <0>;
+		power-domains = <&test_nested_parent>;
+		onoff-power-states = <&nested_state>;
+	};
+
+	test_uninstantiated: test-uninstantiated {
+		compatible = "test-device-pm";
+		power-domains = <&test_soc_state_domain>;
+	};
+};
+
+&test_dev_soc_state_change {
+	supplier = <&test_supplier>;
+};
+
+&test_soc_state_domain {
+	onoff-power-states = <&state2>;
+};
+
+&state1 {
+	power-state-name = "suspend-to-ram";
+	substate-id = <1>;
+};
+
+&state2 {
+	power-state-name = "suspend-to-ram";
+};
+
+&{/cpus/cpu@0} {
+	cpu-power-states = <&state0 &state1 &state2 &nested_state>;
+};

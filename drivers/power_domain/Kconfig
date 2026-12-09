@@ -105,6 +105,16 @@ config POWER_DOMAIN_SOC_PM_STATE
 	  Generic power domain control to turn on/off devices when the
 	  PM subsystem transitions in and out of certain power states.
 
+config POWER_DOMAIN_SOC_PM_STATE_RUNTIME
+	bool "Runtime-only SoC PM state power domains"
+	depends on POWER_DOMAIN_SOC_PM_STATE && PM && PM_DEVICE_RUNTIME && PM_DEVICE_POWER_DOMAIN
+	depends on !PM_DEVICE_SYSTEM_MANAGED && !PM_STATE_SET_IRQ_UNLOCKED && !SMP
+	depends on !DEVICE_DEPS_DYNAMIC
+	help
+	  Prepare devices for context loss on the last runtime put of their
+	  domain. The SoC reports actual power loss before unlocking interrupts;
+	  restoration is deferred to the first runtime get of the domain.
+
 config POWER_DOMAIN_TISCI
 	bool "TISCI managed power domain"
 	default y
