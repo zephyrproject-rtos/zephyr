@@ -1371,6 +1371,24 @@ bool arch_gdb_mem_can_read(uintptr_t addr, size_t len);
  */
 bool arch_gdb_mem_can_write(uintptr_t addr, size_t len);
 
+/**
+ * @brief Set the signal to deliver on resume.
+ *
+ * Called before arch_gdb_continue() or arch_gdb_step() with the signal
+ * of a C, S or vCont packet, or 0 if the packet has none.
+ *
+ * @param ctx GDB context
+ * @param sig GDB signal number
+ */
+void arch_gdb_resume_signal(struct gdb_ctx *ctx, uint8_t sig);
+
+/**
+ * @brief Detach the debugger.
+ *
+ * Remove all breakpoints and watchpoints.
+ */
+void arch_gdb_detach(void);
+
 #endif
 /** @} */
 

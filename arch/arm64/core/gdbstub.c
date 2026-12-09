@@ -111,12 +111,8 @@ static bool arm64_mem_check(uintptr_t addr, size_t len, bool write)
 		return true;
 	}
 
-	/*
-	 * A single RSP m/M packet encodes at most CONFIG_GDBSTUB_BUF_SZ / 2
-	 * bytes (2 hex chars per byte); cap len here to bound the per-page
-	 * AT loop regardless of caller validation.
-	 */
-	if (len > (CONFIG_GDBSTUB_BUF_SZ / 2U)) {
+	/* Bound the AT loop: hex m replies use half the buffer, binary X writes all of it */
+	if (len > (write ? CONFIG_GDBSTUB_BUF_SZ : (CONFIG_GDBSTUB_BUF_SZ / 2U))) {
 		return false;
 	}
 
@@ -602,10 +598,22 @@ static unsigned int hw_bp_find(uintptr_t addr, unsigned int count, unsigned int 
 	return count;
 }
 
+/* lets disable every breakpoint register pair and mark it free */
+static void hw_bp_clear_all(void)
+{
+	unsigned int count = hw_bp_count();
+
+	for (unsigned int i = 0; i < count; i++) {
+		dbg_write_bcr(i, 0);
+		dbg_write_bvr(i, 0);
+		hw_bp_types[i] = 0U;
+	}
+	barrier_isync_fence_full();
+}
+
 void arch_gdb_init(void)
 {
 	uint64_t mdscr;
-	unsigned int count = hw_bp_count();
 
 	/* Clear OS Lock so monitor debug registers are accessible */
 	zero_sysreg(oslar_el1);
@@ -616,12 +624,7 @@ void arch_gdb_init(void)
 	write_mdscr_el1(mdscr);
 
 	/* Breakpoint registers reset to UNKNOWN values; start with all slots free */
-	for (unsigned int i = 0; i < count; i++) {
-		dbg_write_bcr(i, 0);
-		dbg_write_bvr(i, 0);
-		hw_bp_types[i] = 0U;
-	}
-	barrier_isync_fence_full();
+	hw_bp_clear_all();
 
 	z_arm64_gdb_ready = 1U;
 	barrier_dsync_fence_full();
@@ -641,6 +644,11 @@ void arch_gdb_continue(void)
 	if (ctx.esf != NULL) {
 		ctx.esf->spsr &= ~SPSR_SS_BIT;
 	}
+}
+
+void arch_gdb_detach(void)
+{
+	hw_bp_clear_all();
 }
 
 void arch_gdb_step(void)
