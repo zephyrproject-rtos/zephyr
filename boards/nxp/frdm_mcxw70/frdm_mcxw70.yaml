@@ -22,4 +22,5 @@ supported:
   - crc
   - spi
   - netif:openthread
+  - dma
 vendor: nxp
