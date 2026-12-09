@@ -1,0 +1,65 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <nxp/mcx/mcxn/pinctrl/MCXN947VDF-pinctrl.h>
+
+/ {
+	aliases {
+		sdhc0 = &sdhc0;
+	};
+};
+
+&pinctrl {
+	pinmux_flexcomm1_lpspi: pinmux_flexcomm1_lpspi {
+		group0 {
+			pinmux = <FC1_P0_PIO0_24>,
+				 <FC1_P1_PIO0_25>,
+				 <FC1_P2_PIO0_26>;
+			slew-rate = "fast";
+			drive-strength = "low";
+			input-enable;
+			bias-pull-up;
+		};
+	};
+};
+
+&flexcomm1 {
+	status = "okay";
+};
+
+&flexcomm1_lpspi1 {
+	pinctrl-0 = <&pinmux_flexcomm1_lpspi>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpio0 28 GPIO_ACTIVE_LOW>;
+	status = "okay";
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+
+	sdhc0: sdhc@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		power-delay-ms = <500>;
+		status = "okay";
+
+		nxp_wifi {
+			compatible = "nxp,wifi";
+			spi-int-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+			status = "okay";
+		};
+	};
+};
+
+&usdhc0 {
+	status = "disabled";
+};
+
+&green_led {
+	status = "disabled";
+};
+
+&red_led {
+	status = "disabled";
+};
