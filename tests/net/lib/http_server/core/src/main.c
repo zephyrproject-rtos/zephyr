@@ -7121,6 +7121,152 @@ ZTEST(server_function_tests, test_http2_static_fs_frame_size)
 
 #endif /* CONFIG_FILE_SYSTEM */
 
+#define FALLBACK_SERVER_PORT (SERVER_PORT + 1)
+
+static K_SEM_DEFINE(fallback_request_sem, 0, 1);
+static K_SEM_DEFINE(fallback_aborted_sem, 0, 1);
+
+static int fallback_cb(struct http_client_ctx *client, enum http_transaction_status status,
+		       const struct http_request_ctx *request_ctx,
+		       struct http_response_ctx *response_ctx, void *user_data)
+{
+	ARG_UNUSED(client);
+	ARG_UNUSED(request_ctx);
+	ARG_UNUSED(user_data);
+
+	switch (status) {
+	case HTTP_SERVER_TRANSACTION_ABORTED:
+		k_sem_give(&fallback_aborted_sem);
+		break;
+	case HTTP_SERVER_REQUEST_DATA_MORE:
+		k_sem_give(&fallback_request_sem);
+		break;
+	case HTTP_SERVER_REQUEST_DATA_FINAL:
+		response_ctx->final_chunk = true;
+		break;
+	default:
+		break;
+	}
+
+	return 0;
+}
+
+static struct http_resource_detail_dynamic fallback_detail = {
+	.common = {
+		.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+		.bitmask_of_supported_http_methods = BIT(HTTP_POST),
+		.content_type = "text/plain",
+	},
+	.cb = fallback_cb,
+	.user_data = NULL,
+};
+
+/* A service with no resources of its own, every request ends up in the fallback. */
+static uint16_t fallback_service_port = FALLBACK_SERVER_PORT;
+HTTP_SERVICE_DEFINE_EMPTY(fallback_http_service, SERVER_IPV4_ADDR, &fallback_service_port, 2, 10,
+			  NULL, (struct http_resource_detail *)&fallback_detail, NULL);
+
+static int fallback_connect(void)
+{
+	struct net_sockaddr_in sa = { 0 };
+	struct timeval optval = {
+		.tv_sec = TIMEOUT_S,
+		.tv_usec = 0,
+	};
+	int fd;
+	int ret;
+
+	fd = zsock_socket(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_true(fd >= 0, "Failed to create client socket (%d)", errno);
+
+	ret = zsock_setsockopt(fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &optval, sizeof(optval));
+	zassert_ok(ret, "Failed to set timeout (%d)", errno);
+
+	sa.sin_family = NET_AF_INET;
+	sa.sin_port = net_htons(FALLBACK_SERVER_PORT);
+
+	ret = zsock_inet_pton(NET_AF_INET, SERVER_IPV4_ADDR, &sa.sin_addr.s_addr);
+	zassert_equal(ret, 1, "inet_pton() failed to convert %s", SERVER_IPV4_ADDR);
+
+	ret = zsock_connect(fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_ok(ret, "Failed to connect (%d)", errno);
+
+	return fd;
+}
+
+/* Send a complete request to the fallback service and check the start of the response. */
+static void fallback_expect_response(const char *expected)
+{
+	static const char http1_request[] =
+		"POST /no_such_resource HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8081\r\n"
+		"Content-Type: text/plain\r\n"
+		"Content-Length: 4\r\n\r\n"
+		"test";
+	size_t expected_len = strlen(expected);
+	size_t offset = 0;
+	int fd;
+	int ret;
+
+	fd = fallback_connect();
+
+	ret = zsock_send(fd, http1_request, sizeof(http1_request) - 1, 0);
+	zassert_equal(ret, sizeof(http1_request) - 1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	while (offset < expected_len) {
+		ret = zsock_recv(fd, buf + offset, sizeof(buf) - offset, 0);
+		if (ret <= 0) {
+			break;
+		}
+
+		offset += ret;
+	}
+
+	(void)zsock_close(fd);
+
+	zassert_true(offset >= expected_len, "Response too short (%zu)", offset);
+	zassert_mem_equal(buf, expected, expected_len, "Unexpected response: %s", buf);
+}
+
+ZTEST(server_function_tests, test_http1_fallback_resource_abort)
+{
+	/* Only part of the announced body is sent, so the transaction stays open. */
+	static const char partial_request[] =
+		"POST /no_such_resource HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8081\r\n"
+		"Content-Type: text/plain\r\n"
+		"Content-Length: 100\r\n\r\n"
+		"test";
+	int fd;
+	int ret;
+
+	k_sem_reset(&fallback_request_sem);
+	k_sem_reset(&fallback_aborted_sem);
+
+	fd = fallback_connect();
+
+	ret = zsock_send(fd, partial_request, sizeof(partial_request) - 1, 0);
+	zassert_equal(ret, sizeof(partial_request) - 1, "send() failed (%d)", errno);
+
+	ret = k_sem_take(&fallback_request_sem, K_SECONDS(TIMEOUT_S));
+	zassert_ok(ret, "Request did not reach the fallback resource");
+
+	/* The first client holds the resource, another one is refused. */
+	fallback_expect_response("HTTP/1.1 409 Conflict\r\n");
+
+	/* Drop the connection in the middle of the transaction. */
+	ret = zsock_close(fd);
+	zassert_ok(ret, "close() failed (%d)", errno);
+
+	ret = k_sem_take(&fallback_aborted_sem, K_SECONDS(TIMEOUT_S));
+	zassert_ok(ret, "Fallback resource not notified about the aborted transaction");
+
+	/* The resource must be free again. */
+	fallback_expect_response("HTTP/1.1 200\r\n");
+}
+
 static void http_server_tests_before(void *fixture)
 {
 	struct net_sockaddr_in sa;
