@@ -13,6 +13,37 @@
 
 static struct gdb_ctx debug_ctx;
 
+#define GDB_NUM_SW_BREAKPOINTS 16
+#define X86_INT3               0xccU
+
+/* Z and z packet type of a software breakpoint */
+#define GDB_SW_BREAKPOINT      0U
+
+/* int3 is in memory only while the target runs */
+static struct {
+	uintptr_t addr;
+	uint8_t insn;
+} sw_breakpoints[GDB_NUM_SW_BREAKPOINTS];
+
+static void sw_breakpoints_insert(void)
+{
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr != 0U) {
+			bp->insn = *(uint8_t *)bp->addr;
+			*(uint8_t *)bp->addr = X86_INT3;
+		}
+	}
+}
+
+static void sw_breakpoints_remove(void)
+{
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr != 0U) {
+			*(uint8_t *)bp->addr = bp->insn;
+		}
+	}
+}
+
 /**
  * Currently we just handle vectors 1 and 3 but lets keep it generic
  * to be able to notify other exceptions in the future
@@ -99,7 +130,19 @@ static void z_gdb_interrupt(unsigned int vector, struct arch_esf *esf)
 	debug_ctx.registers[GDB_FS] = esf->fs;
 	debug_ctx.registers[GDB_GS] = esf->gs;
 
+	/* Report a hit at the breakpoint address, not after the int3 */
+	if (vector == IV_BREAKPOINT) {
+		ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+			if (bp->addr == (esf->eip - sizeof(bp->insn))) {
+				debug_ctx.registers[GDB_PC] = bp->addr;
+				break;
+			}
+		}
+	}
+
+	sw_breakpoints_remove();
 	z_gdb_main_loop(&debug_ctx);
+	sw_breakpoints_insert();
 
 	esf->eax = debug_ctx.registers[GDB_EAX];
 	esf->ecx = debug_ctx.registers[GDB_ECX];
@@ -210,6 +253,61 @@ size_t arch_gdb_reg_writeone(struct gdb_ctx *ctx, uint8_t *hex, size_t hexlen,
 	}
 
 	return ret;
+}
+
+int arch_gdb_add_breakpoint(struct gdb_ctx *ctx, uint8_t type,
+			    uintptr_t addr, uint32_t kind)
+{
+	uintptr_t *slot = NULL;
+
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(kind);
+
+	if ((type != GDB_SW_BREAKPOINT) || (addr == 0U)) {
+		return -2;
+	}
+
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr == addr) {
+			return 0;
+		}
+
+		if ((slot == NULL) && (bp->addr == 0U)) {
+			slot = &bp->addr;
+		}
+	}
+
+	if (slot == NULL) {
+		return -1;
+	}
+
+	*slot = addr;
+	return 0;
+}
+
+int arch_gdb_remove_breakpoint(struct gdb_ctx *ctx, uint8_t type,
+			       uintptr_t addr, uint32_t kind)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(kind);
+
+	if (type != GDB_SW_BREAKPOINT) {
+		return -2;
+	}
+
+	ARRAY_FOR_EACH_PTR(sw_breakpoints, bp) {
+		if (bp->addr == addr) {
+			bp->addr = 0U;
+			return 0;
+		}
+	}
+
+	return -1;
+}
+
+void arch_gdb_detach(void)
+{
+	(void)memset(sw_breakpoints, 0, sizeof(sw_breakpoints));
 }
 
 static __used void z_gdb_debug_isr(struct arch_esf *esf)
