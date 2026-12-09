@@ -71,6 +71,8 @@ struct query_context {
 	uint16_t question_len;
 	/** DNS header and question, used to build a SERVFAIL answer */
 	uint8_t question[DNS_QUESTION_MAX_LEN];
+	/** Queried name, used by the resolver until the end of the query */
+	char name[DNS_MAX_NAME_SIZE + 1];
 };
 
 /* Allocated and freed by the OpenThread work queue only */
@@ -109,7 +111,6 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 	struct net_buf *result = NULL;
 	enum dns_rr_type qtype;
 	enum dns_class qclass;
-	char name[DNS_MAX_NAME_SIZE + 1] = {0};
 	struct query_context *ctx = NULL;
 	uint16_t question_len = DNS_MSG_HEADER_SIZE;
 	bool have_query = false;
@@ -141,11 +142,15 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 		question_len = end_of_label + DNS_QTYPE_LEN + DNS_QCLASS_LEN - buffer;
 	}
 
-	VerifyOrExit(result->len <= sizeof(name), error = OT_ERROR_FAILED);
-	memcpy(name, result->data, result->len);
+	VerifyOrExit(result->len < sizeof(ctx->name), error = OT_ERROR_FAILED);
 
 	ctx = alloc_query_ctx();
 	VerifyOrExit(ctx != NULL, error = OT_ERROR_FAILED);
+
+	/* The resolver keeps a pointer to the name until the end of the query
+	 * (next server, timeouts): it must not be on the stack.
+	 */
+	memcpy(ctx->name, result->data, result->len);
 
 	ctx->transaction = aTxn;
 	ctx->originated_query_id = dns_unpack_header_id(buffer);
@@ -159,11 +164,11 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 	switch (qtype) {
 	case DNS_RR_TYPE_A:
 	case DNS_RR_TYPE_AAAA:
-		ret = dns_get_addr_info(name, qtype, &ctx->resolve_query_id,
+		ret = dns_get_addr_info(ctx->name, qtype, &ctx->resolve_query_id,
 					dns_resolve_cb, (void *)ctx, DNS_TIMEOUT);
 		break;
 	case DNS_RR_TYPE_PTR:
-		ret = dns_resolve_service(dns_resolve_get_default(), name,
+		ret = dns_resolve_service(dns_resolve_get_default(), ctx->name,
 					  &ctx->resolve_query_id,
 					  dns_resolve_cb, (void *)ctx, DNS_TIMEOUT);
 		break;
@@ -173,7 +178,7 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 		 * is relayed by dns_pkt_recv_cb(), so the resolver does not need
 		 * to understand the answer records.
 		 */
-		ret = dns_resolve_name(dns_resolve_get_default(), name,
+		ret = dns_resolve_name(dns_resolve_get_default(), ctx->name,
 				       (enum dns_query_type)qtype,
 				       &ctx->resolve_query_id,
 				       dns_resolve_cb, (void *)ctx, DNS_TIMEOUT);
