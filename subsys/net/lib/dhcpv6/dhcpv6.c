@@ -56,6 +56,9 @@ static sys_slist_t dhcpv6_ifaces = SYS_SLIST_STATIC_INIT(&dhcpv6_ifaces);
 static void dhcpv6_timeout(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(dhcpv6_timeout_work, dhcpv6_timeout);
 static struct net_mgmt_event_callback dhcpv6_mgmt_cb;
+#if defined(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE)
+static struct net_mgmt_event_callback dhcpv6_dad_cb;
+#endif
 
 static void dhcpv6_start(struct net_if *iface, struct net_dhcpv6_params *params,
 			 bool auto_started);
@@ -3159,15 +3162,19 @@ int net_dhcpv6_init(void)
 		return ret;
 	}
 
-	net_mgmt_init_event_callback(&dhcpv6_mgmt_cb, dhcpv6_iface_event_handler,
-				     NET_EVENT_IF_DOWN | NET_EVENT_IF_UP |
-				     (IS_ENABLED(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE) ?
-				      NET_EVENT_IPV6_DAD_FAILED : 0));
-
-	/* Registered once, as the handler may stop DHCPv6 while net_mgmt is
-	 * iterating over the callback list.
+	/* A callback only receives events of one layer, so the interface and
+	 * the IPv6 events need one each. Registered once, as the handler may
+	 * stop DHCPv6 while net_mgmt is iterating over the callback list.
 	 */
+	net_mgmt_init_event_callback(&dhcpv6_mgmt_cb, dhcpv6_iface_event_handler,
+				     NET_EVENT_IF_DOWN | NET_EVENT_IF_UP);
 	net_mgmt_add_event_callback(&dhcpv6_mgmt_cb);
+
+#if defined(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE)
+	net_mgmt_init_event_callback(&dhcpv6_dad_cb, dhcpv6_iface_event_handler,
+				     NET_EVENT_IPV6_DAD_FAILED);
+	net_mgmt_add_event_callback(&dhcpv6_dad_cb);
+#endif
 
 	return 0;
 }
