@@ -187,3 +187,7 @@ lpspi1: &lpspi_1 {
 		mxicy,mx25r-power-mode = "low-power";
 	};
 };
+
+&edma {
+	status = "okay";
+};
