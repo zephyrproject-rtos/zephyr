@@ -530,6 +530,11 @@ static int sdhc_spi_read_data(const struct device *dev, struct sdhc_data *data)
 		read_location += data->block_size;
 		rx_bufs[0].buf = read_location;
 		if (remaining) {
+			/* Already have next data token */
+			if (crc[SD_SPI_CRC16_SIZE] == SD_SPI_TOKEN_SINGLE) {
+				continue;
+			}
+
 			/* Check next data token */
 			ret = sdhc_skip(dev, 0xff);
 			if (ret != SD_SPI_TOKEN_SINGLE) {
