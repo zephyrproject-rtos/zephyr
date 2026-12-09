@@ -215,29 +215,20 @@ The following criteria apply during all release phases.
   each affected area; Unless the changes to a given area are considered trivial
   enough, in which case approvals by other affected subsystems
   maintainers/collaborators would suffice.
-* Four eye principle on the organisation level. We already require at least 2
-  approvals (basic four eye principle), however, such reviews and approvals
-  might be unintentionally biased in the case where the submitter is from the
-  same organisation as the approvers. To allow for project wide review and
-  approvals, the merge criteria is extended with the guidelines below:
+* Four-eyes principle across organizations: Every change shall require
+  cross-organizational approval or merging, as specified below, to mitigate
+  potential organizational bias.
 
-  * Changes or additions to common and shared code shall have approvals from
-    different organisations (at least one approval from an
-    organisation different than the submitters').
-    Common and shared code is defined as anything that does not fall under
-    :file:`soc`, :file:`boards` and :file:`drivers/*/*`.
-  * Changes or additions to hardware support (driver, SoC, boards) shall at
-    least have the merger be from a different organisation. This applies only
-    to implementation of an API supporting vendor specific hardware and not the
-    APIs.
-  * Release engineers may make exceptions for areas with contributions primarily
-    coming from one organisation and where reviews from other organisations are
-    not possible, however, merges shall be completed by a person from a different
-    organisation. In such cases, the minimum review period of at least 2 days
-    shall be strictly followed to allow for additional reviews.
-  * Release engineers shall not merge code changes originating and reviewed
-    only by their own organisation. To be able to merge such changes, at least
-    one review shall be from a different organisation.
+  * Common and shared code, which is everything outside :file:`soc`,
+    :file:`boards` and :file:`drivers/*/*`, shall have at least one approval
+    from a different organization.
+  * Vendor-specific hardware support (SoCs, boards and driver implementations,
+    but not driver APIs) shall either have an approval from a different
+    organization or be merged by someone from a different organization.
+  * Release engineers may apply the hardware support rule to common code in an
+    area where contributions come primarily from one organization and no outside
+    reviewer is available. The full review period of 2 business days then
+    applies, even to trivial changes.
 
 * A minimum review period of 2 business days, 4 hours for trivial changes (see
   :ref:`review_time`).
