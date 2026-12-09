@@ -104,7 +104,7 @@ static int cmd_mcuboot_erase(const struct shell *sh, size_t argc,
 	active_slot = boot_fetch_active_slot();
 
 	if (active_slot == BOOT_INVALID_SLOT_ID) {
-		shell_error(sh, "Failed to determive active partition");
+		shell_error(sh, "Failed to determine active partition");
 		return -EFAULT;
 	}
 
