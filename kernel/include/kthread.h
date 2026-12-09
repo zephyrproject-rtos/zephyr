@@ -51,6 +51,20 @@ void z_thread_abort(struct k_thread *thread);
 /* Undo a dead thread's kernel registrations; scheduler spinlock held */
 void z_thread_release(struct k_thread *thread);
 
+/* Release the mutexes a dead thread holds; scheduler spinlock not held */
+void z_mutex_thread_exit(struct k_thread *thread);
+
+/* Whether z_mutex_thread_exit() has anything to do for a dead thread */
+static inline bool z_mutex_thread_exit_needed(struct k_thread *thread)
+{
+#if Z_MUTEX_PI_ENABLED
+	if (thread->mutex_pended_on != NULL) {
+		return true;
+	}
+#endif
+	return !sys_slist_is_empty(&thread->held_mutexes);
+}
+
 #ifdef CONFIG_THREAD_ABORT_HOOK
 /* Provided by the subsystem selecting CONFIG_THREAD_ABORT_HOOK */
 void thread_abort_hook(struct k_thread *thread);

@@ -17,6 +17,7 @@
  *  - held_mutexes list integrity (add on lock, remove on unlock, handoff)
  *  - Recursive lock does not duplicate entry in held_mutexes
  *  - Timeout path: priority-down scans all held mutexes
+ *  - Aborting a waiter withdraws the boost it gave the owner
  *  - K_NO_WAIT: no boost, no list modification
  *  - No false deadlock when a non-closing hop has a finite timeout
  *  - Chain walk hop cap truncates a long equal-priority chain
@@ -303,6 +304,50 @@ ZTEST(mutex_api_1cpu, test_mutex_pended_on_cleared_on_timeout)
 
 	k_mutex_unlock(&mutex_a);
 	k_thread_join(&t_low, K_FOREVER);
+
+	k_thread_priority_set(k_current_get(), orig_prio);
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
+ * @brief Verify aborting a waiter withdraws its priority boost
+ *
+ * A higher priority thread pending on a mutex boosts the owner. When that
+ * waiter is aborted, the owner must drop back to its original priority, as
+ * it does when the waiter times out, rather than stay boosted until it
+ * unlocks the mutex.
+ */
+ZTEST(mutex_api_1cpu, test_abort_waiter_restores_owner_priority)
+{
+#if Z_MUTEX_PI_ENABLED
+	int orig_prio;
+
+	k_mutex_init(&mutex_a);
+
+	orig_prio = k_thread_priority_get(k_current_get());
+	k_thread_priority_set(k_current_get(), K_PRIO_PREEMPT(PRIO_ORIG));
+
+	k_mutex_lock(&mutex_a, K_FOREVER);
+
+	k_thread_create(&t_high, stack_high, STACK_SIZE,
+			t_waiter, &mutex_a, NULL, NULL,
+			K_PRIO_PREEMPT(PRIO_HIGH), 0, K_NO_WAIT);
+
+	k_sleep(K_MSEC(10));
+
+	zassert_equal(k_thread_priority_get(k_current_get()), PRIO_HIGH,
+		      "Expected boost to PRIO_HIGH, got %d",
+		      k_thread_priority_get(k_current_get()));
+
+	k_thread_abort(&t_high);
+
+	zassert_equal(k_thread_priority_get(k_current_get()), PRIO_ORIG,
+		      "After aborting the waiter, expected prio PRIO_ORIG, got %d",
+		      k_thread_priority_get(k_current_get()));
+
+	k_mutex_unlock(&mutex_a);
 
 	k_thread_priority_set(k_current_get(), orig_prio);
 #else
