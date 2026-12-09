@@ -21,8 +21,8 @@ dut: &lpuart1 {
 	current-speed = <19200>;
 	wakeup-source;
 	/delete-property/ hw-flow-control;
-	dmas = <&gpdma1 0 35 STM32_DMA_PERIPH_TX>,
-	       <&gpdma1 1 34 STM32_DMA_PERIPH_RX>;
+	dmas = <&gpdma1 0 35 STM32_DMA_DEFAULT>,
+	       <&gpdma1 1 34 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 };
 
