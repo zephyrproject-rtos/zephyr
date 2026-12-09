@@ -37,6 +37,8 @@ The following features are supported:
 * Memory map from the memory region array
 * No-acknowledgment mode
 * Detach and kill
+* The LLDB packets qRegisterInfo, qHostInfo, qProcessInfo, qMemoryRegionInfo
+  and qWatchpointSupportInfo, with :kconfig:option:`CONFIG_GDBSTUB_LLDB`
 
 Enabling GDB Stub
 *****************

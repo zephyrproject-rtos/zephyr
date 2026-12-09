@@ -18,6 +18,14 @@ tests:
       - qemu_cortex_a9
     build_only: true
 
+  debug.gdbstub.lldb.build_only:
+    platform_allow:
+      - qemu_x86
+      - qemu_cortex_a9
+    build_only: true
+    extra_configs:
+      - CONFIG_GDBSTUB_LLDB=y
+
   # Connect to Zephyr gdbstub and run a simple GDB script
   debug.gdbstub.breakpoints:
     platform_allow:

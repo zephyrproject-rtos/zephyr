@@ -35,6 +35,11 @@ LOG_MODULE_REGISTER(gdbstub);
 #define GDB_ERROR_GENERAL   "E01"
 #define GDB_ERROR_MEMORY    "E14"
 #define GDB_ERROR_OVERFLOW  "E22"
+/* Ends the LLDB qRegisterInfo scan */
+#define GDB_ERROR_REG_INFO  "E45"
+
+/* The whole system is one process for LLDB */
+#define GDB_LLDB_PID        1
 
 /* Exit reply for SIGKILL */
 #define GDB_REPLY_KILLED    "X09"
@@ -188,6 +193,31 @@ void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align)
 	ARG_UNUSED(addr);
 	ARG_UNUSED(len);
 	ARG_UNUSED(align);
+}
+
+__weak
+size_t arch_gdb_reg_info(uint32_t regno, char *buf, size_t buflen)
+{
+	ARG_UNUSED(regno);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(buflen);
+
+	return 0;
+}
+
+__weak
+size_t arch_gdb_host_info(char *buf, size_t buflen)
+{
+	ARG_UNUSED(buf);
+	ARG_UNUSED(buflen);
+
+	return 0;
+}
+
+__weak
+uint32_t arch_gdb_num_watchpoints(void)
+{
+	return 0;
 }
 
 __weak
@@ -697,9 +727,127 @@ static bool gdb_qxfer_memory_map(uint8_t *buf, size_t len)
 	return true;
 }
 
+/* qRegisterInfo<regno> */
+static bool gdb_qreginfo(uint8_t *buf, size_t len)
+{
+	static const char prefix[] = "qRegisterInfo";
+	const char *num = (const char *)buf + sizeof(prefix) - 1;
+	uint32_t regno;
+	char *end;
+	size_t n = 0;
+
+	if (!gdb_cmd_is(buf, prefix)) {
+		return false;
+	}
+
+	regno = strtoul(num, &end, 16);
+	if ((end != num) && (*end == '\0')) {
+		n = arch_gdb_reg_info(regno, (char *)buf, len);
+	}
+
+	if (n == 0) {
+		gdb_send_str(GDB_ERROR_REG_INFO);
+	} else {
+		gdb_send_packet(buf, n);
+	}
+
+	return true;
+}
+
+/* qHostInfo and qProcessInfo */
+static bool gdb_qhostinfo(uint8_t *buf, size_t len)
+{
+	static const char pid[] = "pid:" STRINGIFY(GDB_LLDB_PID) ";";
+	size_t n = 0;
+	size_t m;
+
+	if (gdb_cmd_is(buf, "qProcessInfo")) {
+		n = sizeof(pid) - 1;
+		memcpy(buf, pid, n);
+	} else if (!gdb_cmd_is(buf, "qHostInfo")) {
+		return false;
+	}
+
+	m = arch_gdb_host_info((char *)buf + n, len - n);
+	gdb_send_packet(buf, (m == 0) ? 0 : (n + m));
+
+	return true;
+}
+
+/* qMemoryRegionInfo:addr, from the memory region array */
+static bool gdb_qmeminfo(uint8_t *buf, size_t len)
+{
+	static const char prefix[] = "qMemoryRegionInfo:";
+	const struct gdb_mem_region *r;
+	unsigned long long val;
+	uintptr_t addr;
+	char *ptr;
+
+	if (!gdb_cmd_is(buf, prefix)) {
+		return false;
+	}
+
+	if (gdb_mem_num_regions == 0) {
+		gdb_send_packet(NULL, 0);
+		return true;
+	}
+
+	/* An address past the address space ends the LLDB region scan */
+	val = strtoull((const char *)buf + sizeof(prefix) - 1, &ptr, 16);
+	if ((*ptr != '\0') || ((uintptr_t)val != val)) {
+		gdb_send_str(GDB_ERROR_MEMORY);
+		return true;
+	}
+
+	addr = (uintptr_t)val;
+	r = find_memory_region(addr, 1U);
+	if (r != NULL) {
+		snprintf((char *)buf, len,
+			 "start:%" PRIxPTR ";size:%llx;permissions:%s%s%s;",
+			 r->start, (unsigned long long)(r->end - r->start) + 1ULL,
+			 ((r->attributes & GDB_MEM_REGION_READ) != 0U) ? "r" : "",
+			 ((r->attributes & GDB_MEM_REGION_WRITE) != 0U) ? "w" : "",
+			 ((r->attributes & GDB_MEM_REGION_EXEC) != 0U) ? "x" : "");
+	} else {
+		/* Unmapped up to the next region or the end of the address space */
+		unsigned long long size = (unsigned long long)UINTPTR_MAX - addr + 1ULL;
+
+		for (size_t i = 0; i < gdb_mem_num_regions; i++) {
+			if (gdb_mem_region_array[i].start > addr) {
+				size = MIN(size, gdb_mem_region_array[i].start - addr);
+			}
+		}
+
+		snprintf((char *)buf, len, "start:%" PRIxPTR ";size:%llx;", addr, size);
+	}
+
+	gdb_send_str((const char *)buf);
+	return true;
+}
+
+/* Packets only LLDB sends */
+static bool gdb_lldb_q_packet(uint8_t *buf, size_t len)
+{
+	if (gdb_qreginfo(buf, len) || gdb_qhostinfo(buf, len) || gdb_qmeminfo(buf, len)) {
+		return true;
+	}
+
+	if (gdb_cmd_is(buf, "qWatchpointSupportInfo")) {
+		snprintf((char *)buf, len, "num:%" PRIu32 ";", arch_gdb_num_watchpoints());
+		gdb_send_str((const char *)buf);
+		return true;
+	}
+
+	return false;
+}
+
 static void gdb_q_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
 {
 	if (gdb_qsupported(buf, len, next_state)) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_GDBSTUB_LLDB) && gdb_lldb_q_packet(buf, len)) {
 		return;
 	}
 
