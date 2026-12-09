@@ -215,7 +215,15 @@ static void phy_type_setting(const struct device *dev)
 		break;
 
 	case ETHERNET_PHY_CONN_TYPE_RGMII:
-		*p_miicr_register = (R_ESWM_MIICR0_TXCIDE_Msk | 1);
+	case ETHERNET_PHY_CONN_TYPE_RGMII_ID:
+	case ETHERNET_PHY_CONN_TYPE_RGMII_TXID:
+	case ETHERNET_PHY_CONN_TYPE_RGMII_RXID:
+		/* The MAC adds the TX delay if the PCB does not, the PHY the RX delay */
+		if (phy_conn_type_has_tx_delay(config->phy_conn_type)) {
+			*p_miicr_register = (R_ESWM_MIICR0_TXCIDE_Msk | 1);
+		} else {
+			*p_miicr_register = 1;
+		}
 
 		/* Enable TXC generation.  */
 		R_ESWM->MIIRR =
@@ -325,6 +333,7 @@ static void eth_renesas_ra_init_iface(struct net_if *iface)
 
 	struct eth_renesas_ra_data *data = dev->data;
 	const struct eth_renesas_ra_config *config = dev->config;
+	int ret;
 
 	net_if_set_link_addr(iface, data->mac_addr, sizeof(data->mac_addr), NET_LINK_ETHERNET);
 
@@ -340,6 +349,16 @@ static void eth_renesas_ra_init_iface(struct net_if *iface)
 	ethernet_init(iface);
 
 	net_if_carrier_off(data->iface);
+
+	if (phy_conn_type_has_tx_delay(config->phy_conn_type)) {
+		/* The MAC adds the TX delay, so the PHY must not add it as well */
+		ret = phy_set_conn_type(config->phy_dev,
+					phy_conn_type_remove_delay(config->phy_conn_type, false,
+								   true));
+		if (ret < 0) {
+			LOG_WRN("Failed to set the connection type of the PHY (%d)", ret);
+		}
+	}
 
 	phy_link_callback_set(config->phy_dev, &phy_link_cb, (void *)dev);
 
