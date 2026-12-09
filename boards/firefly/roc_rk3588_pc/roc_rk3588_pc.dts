@@ -38,8 +38,7 @@
 &gmac0 {
 	phy-handle = <&rgmii_phy0>;
 	clock-in-out = "output";
-	tx-delay = <0x47>;
-	rx-delay = <0>;
+	tx-internal-delay-ps = <2200>;
 	zephyr,random-mac-address;
 	status = "okay";
 };

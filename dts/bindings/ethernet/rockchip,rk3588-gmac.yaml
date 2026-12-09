@@ -61,16 +61,22 @@ properties:
       Phandle to the PHP GRF syscon, which holds the RGMII interface select
       and the transmit clock divider.
 
-  tx-delay:
-    type: int
-    default: 0x30
+  tx-internal-delay-ps:
     min: 0
-    max: 0x7f
-    description: TX RGMII delay value programmed in sys-GRF.
+    max: 3937
+    description: |
+      TX RGMII delay of the MAC in picoseconds. The delay line has steps
+      of about 31 ps. The MAC only adds the delay if the
+      phy-connection-type is "rgmii-id" or "rgmii-txid", the PHY then does
+      not add the TX delay. If it is not set or 0, the MAC adds no TX delay
+      and the PHY adds it.
 
-  rx-delay:
-    type: int
-    default: 0x10
+  rx-internal-delay-ps:
     min: 0
-    max: 0x7f
-    description: RX RGMII delay value programmed in sys-GRF.
+    max: 3937
+    description: |
+      RX RGMII delay of the MAC in picoseconds. The delay line has steps
+      of about 31 ps. The MAC only adds the delay if the
+      phy-connection-type is "rgmii-id" or "rgmii-rxid", the PHY then does
+      not add the RX delay. If it is not set or 0, the MAC adds no RX delay
+      and the PHY adds it.
