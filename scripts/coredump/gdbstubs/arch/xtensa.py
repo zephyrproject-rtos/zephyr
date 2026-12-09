@@ -289,10 +289,11 @@ class GdbStub_Xtensa(GdbStub):
 
     def compute_signal(self):
         sig = self.GDB_SIGNAL_DEFAULT
-        code = ExceptionCodes(self.exception_code)
-
-        if code is None:
-            sig = self.GDB_SIGNAL_DEFAULT
+        try:
+            code = ExceptionCodes(self.exception_code)
+        except ValueError:
+            # Reserved, or not fatal by itself, such as SYSCALL
+            code = None
 
         if code in self.GDB_SIGNAL_MAPPING:
             sig = self.GDB_SIGNAL_MAPPING[code]
