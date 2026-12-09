@@ -30,10 +30,12 @@ Features
 The following features are supported:
 
 * Add and remove breakpoints
-* Continue and step the target
+* Continue and step the target, with an optional signal
 * Print backtrace
 * Read or write general registers
-* Read or write the memory
+* Read or write memory, including binary writes
+* No-acknowledgment mode
+* Detach and kill
 
 Enabling GDB Stub
 *****************

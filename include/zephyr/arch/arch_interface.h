@@ -1351,6 +1351,31 @@ int arch_gdb_remove_breakpoint(struct gdb_ctx *ctx, uint8_t type,
  */
 void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align);
 
+/**
+ * @brief Set the signal to deliver on resume.
+ *
+ * Called before arch_gdb_continue() or arch_gdb_step() with the signal
+ * of a C, S or vCont packet, or 0 if the packet has none.
+ *
+ * @param ctx GDB context
+ * @param sig GDB signal number
+ */
+void arch_gdb_resume_signal(struct gdb_ctx *ctx, uint8_t sig);
+
+/**
+ * @brief Detach the debugger.
+ *
+ * Remove all breakpoints and watchpoints.
+ */
+void arch_gdb_detach(void);
+
+/**
+ * @brief Kill the target.
+ *
+ * Stop the system. If it returns, the stub detaches and continues.
+ */
+void arch_gdb_kill(void);
+
 #endif
 /** @} */
 
