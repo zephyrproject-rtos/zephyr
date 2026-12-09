@@ -22,6 +22,7 @@ LOG_MODULE_REGISTER(ili2132a, CONFIG_INPUT_LOG_LEVEL);
 #define Y_COORD        4
 
 struct ili2132a_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct gpio_callback gpio_cb;
 	struct k_work work;
@@ -60,10 +61,11 @@ static void ili2132a_process(const struct device *dev)
 		x = sys_get_le16(&buf[X_COORD]);
 		y = sys_get_le16(&buf[Y_COORD]);
 		input_touchscreen_report_pos(dev, x, y);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
 	} else {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
 	}
+	input_sync(dev);
 }
 
 static void ili2132a_work_handler(struct k_work *work_item)

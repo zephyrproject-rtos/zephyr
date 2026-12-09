@@ -127,6 +127,7 @@ struct stmpe811_config {
 };
 
 struct stmpe811_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work processing_work;
 	struct gpio_callback int_gpio_cb;
@@ -350,7 +351,8 @@ static void stmpe811_report_touch(const struct device *dev)
 	}
 
 	input_touchscreen_report_pos(dev, x, y);
-	input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
+	input_report_key(dev, INPUT_BTN_TOUCH, 1);
+	input_sync(dev);
 }
 
 static int stmpe811_process(const struct device *dev)
@@ -412,7 +414,8 @@ static int stmpe811_process(const struct device *dev)
 
 		/* TOUCH interrupt + no touch detected in TSC_CTRL reg <=> release */
 		if (!(tsc_ctrl & STMPE811_TSC_CTRL_BIT_TOUCH_DET)) {
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0);
+			input_sync(dev);
 		}
 	}
 

@@ -26,6 +26,9 @@ struct mfd_axp2101_config {
 
 #if MFD_AXP2101_INTERRUPT
 struct mfd_axp2101_data {
+#if CONFIG_MFD_AXP2101_POWER_BUTTON
+	struct input_common_data common;
+#endif /* CONFIG_MFD_AXP2101_POWER_BUTTON */
 	struct gpio_callback gpio_cb;
 	const struct device *dev;
 	struct k_work work;
@@ -112,10 +115,16 @@ static void axp2101_k_work_handler(struct k_work *work)
 
 #if CONFIG_MFD_AXP2101_POWER_BUTTON
 	if (irq_status_regs[AXP2101_IRQ_STATUS_1_IDX] & AXP2101_IRQ_STATUS_1_PWR_ON_NEG_EDGE_IRQ) {
-		ret = input_report_key(dev, INPUT_KEY_POWER, true, true);
+		ret = input_report_key(dev, INPUT_KEY_POWER, true);
+		if (ret == 0) {
+			ret = input_sync(dev);
+		}
 	}
 	if (irq_status_regs[AXP2101_IRQ_STATUS_1_IDX] & AXP2101_IRQ_STATUS_1_PWR_ON_POS_EDGE_IRQ) {
-		ret = input_report_key(dev, INPUT_KEY_POWER, false, true);
+		ret = input_report_key(dev, INPUT_KEY_POWER, false);
+		if (ret == 0) {
+			ret = input_sync(dev);
+		}
 	}
 	if (ret < 0) {
 		LOG_ERR("Failed to send input event");

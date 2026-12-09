@@ -38,11 +38,14 @@ static uint16_t last_code;
 static bool last_val;
 static void test_gpio_keys_cb_handler(struct input_event *evt, void *user_data)
 {
-	TC_PRINT("GPIO_KEY %s pressed, zephyr_code=%u, value=%d\n",
-		 evt->dev->name, evt->code, evt->value);
-	event_count++;
-	last_code = evt->code;
-	last_val = evt->value;
+	TC_PRINT("GPIO_KEY %s event, type=%u, zephyr_code=%u, value=%d\n",
+		 evt->dev->name, evt->type, evt->code, evt->value);
+	if (evt->type == INPUT_EV_KEY) {
+		last_code = evt->code;
+		last_val = evt->value;
+	} else if (evt->type == INPUT_EV_SYN && evt->code == INPUT_SYN_REPORT) {
+		event_count++;
+	}
 }
 INPUT_CALLBACK_DEFINE(test_gpio_keys_dev, test_gpio_keys_cb_handler, NULL);
 

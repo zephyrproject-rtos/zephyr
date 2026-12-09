@@ -97,6 +97,7 @@ LOG_MODULE_REGISTER(input_vs1838b, CONFIG_INPUT_LOG_LEVEL);
 	VS1838B_MAX_TICK(NEC_BIT_1_TOTAL_PERIOD_USEC, VS1838B_NEC_BIT_1_TOTAL_TOLERANCE_USEC)
 
 struct vs1838b_data {
+	struct input_common_data common;
 	struct device const *dev;
 	struct gpio_callback input_cb;
 	struct k_work_delayable decode_work;
@@ -273,8 +274,10 @@ static void vs1838b_decode_work_handler(struct k_work *item)
 		if (get_address_and_command(data->edges_ticks, &address_byte, &command_byte)) {
 			LOG_DBG("Address: [0x%X] | Command: [0x%X]", address_byte, command_byte);
 			if (input_report(data->dev, INPUT_EV_DEVICE, INPUT_MSC_SCAN,
-					 (address_byte << 8) | command_byte, true, K_FOREVER) < 0) {
+					 (address_byte << 8) | command_byte, K_FOREVER) < 0) {
 				LOG_ERR("Message failed to be enqueued");
+			} else {
+				input_sync(data->dev);
 			}
 		}
 	}
