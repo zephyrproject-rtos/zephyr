@@ -35,7 +35,15 @@ LOG_MODULE_REGISTER(gdbstub);
 #define GDB_ERROR_MEMORY    "E14"
 #define GDB_ERROR_OVERFLOW  "E22"
 
+/* Times the QStartNoAckMode reply is sent before staying in ack mode */
+#define GDB_NAK_RETRIES     3
+
+/* Binary data escape: '}' followed by the byte XORed with 0x20 */
+#define GDB_ESCAPE_CHAR     '}'
+#define GDB_ESCAPE_XOR      0x20U
+
 static bool not_first_start;
+static bool no_ack;
 
 /* Number of memory regions */
 __weak const size_t gdb_mem_num_regions;
@@ -207,15 +215,29 @@ __weak bool arch_gdb_mem_can_write(uintptr_t addr, size_t len)
 	return true;
 }
 
+__weak
+void arch_gdb_resume_signal(struct gdb_ctx *ctx, uint8_t sig)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(sig);
+}
+
+__weak
+void arch_gdb_detach(void)
+{
+}
+
 /**
  * Add preamble and termination to the given data.
  *
- * It returns 0 if the packet was acknowledge, -1 otherwise.
+ * It returns 0 if the packet was acknowledged, -2 on a negative
+ * acknowledgment, -1 otherwise.
  */
 static int gdb_send_packet(const uint8_t *data, size_t len)
 {
 	uint8_t buf[2];
 	uint8_t checksum = 0;
+	uint8_t ch;
 
 	/* Send packet start */
 	z_gdb_putchar('$');
@@ -236,8 +258,17 @@ static int gdb_send_packet(const uint8_t *data, size_t len)
 	z_gdb_putchar(buf[0]);
 	z_gdb_putchar(buf[1]);
 
-	if (z_gdb_getchar() == '+') {
+	if (no_ack) {
 		return 0;
+	}
+
+	ch = z_gdb_getchar();
+	if (ch == '+') {
+		return 0;
+	}
+
+	if (ch == '-') {
+		return -2;
 	}
 
 	/* Just got an invalid response */
@@ -289,7 +320,9 @@ static int gdb_get_packet(uint8_t *buf, size_t buf_len, size_t *len)
 		(void)z_gdb_getchar();
 		(void)z_gdb_getchar();
 		/* NACK packet */
-		z_gdb_putchar('-');
+		if (!no_ack) {
+			z_gdb_putchar('-');
+		}
 		return -2;
 	}
 
@@ -308,12 +341,16 @@ static int gdb_get_packet(uint8_t *buf, size_t buf_len, size_t *len)
 		LOG_DBG("Bad checksum. Got 0x%x but was expecting: 0x%x",
 			checksum, expected_checksum);
 		/* NACK packet */
-		z_gdb_putchar('-');
+		if (!no_ack) {
+			z_gdb_putchar('-');
+		}
 		return -1;
 	}
 
 	/* ACK packet */
-	z_gdb_putchar('+');
+	if (!no_ack) {
+		z_gdb_putchar('+');
+	}
 
 	return 0;
 }
@@ -447,30 +484,11 @@ out:
 static int gdb_mem_write_unaligned(const uint8_t *buf, uintptr_t addr,
 				   size_t len)
 {
-	uint8_t data;
-	int ret;
-	size_t count = 0;
-
-	while (len > 0) {
-		size_t cnt = hex2bin(buf, 2, &data, sizeof(data));
-
-		if (cnt == 0) {
-			ret = -1;
-			goto out;
-		}
-
-		*(uint8_t *)addr = data;
-
-		count += cnt;
-		addr++;
-		buf += 2;
-		len--;
+	for (size_t i = 0; i < len; i++) {
+		((uint8_t *)addr)[i] = buf[i];
 	}
 
-	ret = count;
-
-out:
-	return ret;
+	return (int)len;
 }
 
 /* Write memory with alignment constraint */
@@ -479,13 +497,7 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 {
 	size_t pos, write_sz;
 	uint8_t *mem_ptr;
-	size_t count = 0;
 	int ret;
-
-	/*
-	 * Incoming buf is of hexadecimal characters,
-	 * so binary data size is half of that.
-	 */
 	size_t remaining = len;
 
 	union {
@@ -516,20 +528,8 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 
 	/* Loop till there is nothing more to write. */
 	while (remaining > 0) {
-		/*
-		 * Write write_sz bytes from memory and
-		 * convert the binary data into hexadecimal.
-		 */
-		size_t cnt = hex2bin(buf, write_sz * 2,
-				     &data.b8[pos], write_sz);
-
-		if (cnt == 0) {
-			ret = -1;
-			goto out;
-		}
-
-		count += cnt;
-		buf += write_sz * 2;
+		memcpy(&data.b8[pos], buf, write_sz);
+		buf += write_sz;
 
 		remaining -= write_sz;
 		if (remaining > align) {
@@ -549,7 +549,7 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 				/*
 				 * Since we are not writing a full aligned datum,
 				 * we need to do read-modify-write. Hence reading
-				 * it here before the next hex2bin() call.
+				 * it here before the next memcpy().
 				 */
 				data.u32 = *(uint32_t *)mem_ptr;
 			}
@@ -563,14 +563,14 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 		pos = 0;
 	};
 
-	ret = count;
+	ret = (int)len;
 
 out:
 	return ret;
 }
 
 /**
- * Write data to a given memory address and length.
+ * Write binary data to a given memory address and length.
  *
  * @return Number of bytes written to memory, or -1 if error
  */
@@ -621,16 +621,25 @@ static int gdb_send_exception(uint8_t *buf, size_t len, uint8_t exception)
 	return gdb_send_packet(buf, size);
 }
 
+static bool gdb_cmd_is(const uint8_t *buf, const char *cmd)
+{
+	return strncmp((const char *)buf, cmd, strlen(cmd)) == 0;
+}
+
+static void gdb_send_str(const char *str)
+{
+	gdb_send_packet((const uint8_t *)str, strlen(str));
+}
+
 static bool gdb_qsupported(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
 {
-	size_t n = 0;
-	const char *c_buf = (const char *) buf;
-
-	if (strstr(buf, "qSupported") != c_buf) {
+	if (!gdb_cmd_is(buf, "qSupported")) {
 		return false;
 	}
 
-	gdb_send_packet(buf, n);
+	snprintf((char *)buf, len, "PacketSize=%x;QStartNoAckMode+;vContSupported+",
+		 CONFIG_GDBSTUB_BUF_SZ - 1);
+	gdb_send_str((const char *)buf);
 	return true;
 }
 
@@ -640,12 +649,107 @@ static void gdb_q_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_sta
 		return;
 	}
 
+	if (gdb_cmd_is(buf, "QStartNoAckMode")) {
+		int ret = -1;
+
+		/*
+		 * This reply is still acknowledged. Resend it on a negative
+		 * acknowledgment, and stop acking only once the debugger has.
+		 */
+		for (int i = 0; i < GDB_NAK_RETRIES; i++) {
+			ret = gdb_send_packet((const uint8_t *)"OK", 2);
+			if (ret != -2) {
+				break;
+			}
+		}
+		no_ack = (ret == 0);
+		return;
+	}
+
 	gdb_send_packet(NULL, 0);
 }
 
-static void gdb_v_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
+/* Resume on a c, C<sig>, s or S<sig> action. Returns false on any other action. */
+static bool gdb_resume(struct gdb_ctx *ctx, const uint8_t *action, enum gdb_loop_state *state)
 {
+	uint8_t sig = 0;
+
+	switch (action[0]) {
+	case 'C':
+		__fallthrough;
+	case 'S':
+		sig = (uint8_t)strtoul((const char *)action + 1, NULL, 16);
+		break;
+	case 'c':
+		__fallthrough;
+	case 's':
+		break;
+	default:
+		return false;
+	}
+
+	arch_gdb_resume_signal(ctx, sig);
+
+	if ((action[0] == 's') || (action[0] == 'S')) {
+		arch_gdb_step();
+	} else {
+		arch_gdb_continue();
+	}
+
+	*state = GDB_LOOP_CONTINUE;
+	return true;
+}
+
+/* Remove all breakpoints and resume. The next stop waits for a new debugger. */
+static void gdb_detach(struct gdb_ctx *ctx, enum gdb_loop_state *state)
+{
+	arch_gdb_detach();
+	not_first_start = false;
+	no_ack = false;
+	(void)gdb_resume(ctx, (const uint8_t *)"c", state);
+}
+
+static void gdb_v_packet(struct gdb_ctx *ctx, uint8_t *buf, size_t len,
+			 enum gdb_loop_state *next_state)
+{
+	ARG_UNUSED(len);
+
+	if (gdb_cmd_is(buf, "vCont?")) {
+		gdb_send_str("vCont;c;C;s;S");
+		return;
+	}
+
+	/* Apply the first action to all threads */
+	if (gdb_cmd_is(buf, "vCont;")) {
+		if (gdb_resume(ctx, buf + sizeof("vCont;") - 1, next_state)) {
+			return;
+		}
+	}
+
 	gdb_send_packet(NULL, 0);
+}
+
+/* Unescape X packet data in place, returns its length or -1 */
+static int gdb_unescape(uint8_t *data, size_t len)
+{
+	size_t n = 0;
+	size_t i = 0;
+
+	while (i < len) {
+		if (data[i] == GDB_ESCAPE_CHAR) {
+			i++;
+			if (i == len) {
+				return -1;
+			}
+			data[n] = data[i] ^ GDB_ESCAPE_XOR;
+		} else {
+			data[n] = data[i];
+		}
+		i++;
+		n++;
+	}
+
+	return (int)n;
 }
 
 /**
@@ -765,27 +869,57 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 			}
 
 			/* Write Memory */
+			CHECK_ERROR((pkt_len - (size_t)(ptr - buf)) != (2U * data_len));
+			CHECK_ERROR(hex2bin(ptr, 2 * data_len, ptr, data_len) != data_len);
 			pkt_len = gdb_mem_write(ptr, addr, data_len);
 			CHECK_ERROR(pkt_len == -1);
 			gdb_send_packet("OK", 2);
 			break;
 
-		/*
-		 * Continue ignoring the optional address
-		 * Format: c addr
+		/**
+		 * Write binary data to memory
+		 * Format: X addr,length:data
 		 */
-		case 'c':
-			arch_gdb_continue();
-			state = GDB_LOOP_CONTINUE;
+		case 'X':
+			CHECK_UINT(addr);
+			CHECK_SYMBOL(',');
+			CHECK_UINT(data_len);
+			CHECK_SYMBOL(':');
+
+			/* Allow the zero-length probe at address 0 */
+			if ((addr == 0L) && (data_len != 0)) {
+				gdb_send_str(GDB_ERROR_MEMORY);
+				break;
+			}
+
+			ret = gdb_unescape(ptr, pkt_len - (size_t)(ptr - buf));
+			CHECK_ERROR((ret < 0) || ((size_t)ret != data_len));
+
+			/* The zero-length probe only checks that X is supported */
+			if (data_len != 0) {
+				CHECK_ERROR(gdb_mem_write(ptr, addr, data_len) == -1);
+			}
+			gdb_send_str("OK");
 			break;
 
 		/*
-		 * Step one instruction ignoring the optional address
-		 * s addr..addr
+		 * Resume, ignoring the address
+		 * Format: c [addr], C sig[;addr], s [addr], S sig[;addr]
 		 */
+		case 'c':
+			__fallthrough;
+		case 'C':
+			__fallthrough;
 		case 's':
-			arch_gdb_step();
-			state = GDB_LOOP_CONTINUE;
+			__fallthrough;
+		case 'S':
+			(void)gdb_resume(ctx, buf, &state);
+			break;
+
+		/* Detach */
+		case 'D':
+			gdb_send_str("OK");
+			gdb_detach(ctx, &state);
 			break;
 
 		/*
@@ -881,7 +1015,7 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 
 		/* v packets */
 		case 'v':
-			gdb_v_packet(buf, sizeof(buf), &state);
+			gdb_v_packet(ctx, buf, sizeof(buf), &state);
 			break;
 
 		/*
