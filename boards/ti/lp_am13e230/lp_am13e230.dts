@@ -42,6 +42,11 @@
 	status = "okay";
 };
 
+&hfxt {
+	clock-frequency = <DT_FREQ_M(25)>;
+	ti,xtal-startup-delay-us = <500>;
+};
+
 &wdt0 {
 	status = "okay";
 };
