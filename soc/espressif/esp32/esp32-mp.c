@@ -126,10 +126,8 @@ static void appcpu_entry2(void)
 
 /* Defines a locally callable "function" named _stack-switch().  The
  * first argument (in register a2 post-ENTRY) is the new stack pointer
- * to go into register a1.  The second (a3) is the entry point.
- * Because this never returns, a0 is used as a scratch register then
- * set to zero for the called function (a null return value is the
- * signal for "top of stack" to the debugger).
+ * to go into register a1.  The second (a3) is the entry point, which
+ * must never return.
  */
 void z_appcpu_stack_switch(void *stack, void *entry);
 __asm__("\n"
@@ -138,40 +136,23 @@ __asm__("\n"
 
 	"entry a1, 16"		"\n\t"
 
-	/* Subtle: we want the stack to be 16 bytes higher than the
-	 * top on entry to the called function, because the ABI forces
-	 * it to assume that those bytes are for its caller's A0-A3
-	 * spill area.  (In fact ENTRY instructions with stack
-	 * adjustments less than 16 are a warning condition in the
-	 * assembler). But we aren't a caller, have no bit set in
-	 * WINDOWSTART and will never be asked to spill anything.
-	 * Those 16 bytes would otherwise be wasted on the stack, so
-	 * adjust
+	/* Leave only this frame's bit in WINDOWSTART, so the callers'
+	 * frames on the ROM stack are never spilled. This frame stays
+	 * live as the callee's caller: spilling the callee's frame
+	 * reads this frame's SP from the stack, and that slot is only
+	 * written when this frame is spilled first.
 	 */
-	"addi a1, a2, 16"	"\n\t"
-
-	/* Clear WINDOWSTART so called functions never try to spill
-	 * our callers' registers into the now-garbage stack pointers
-	 * they contain.  No need to set the bit corresponding to
-	 * WINDOWBASE, our C callee will do that when it does an
-	 * ENTRY.
-	 */
-	"movi a0, 0"		"\n\t"
-	"wsr.WINDOWSTART a0"	"\n\t"
-
-	/* Clear CALLINC field of PS (you would think it would, but
-	 * our ENTRY doesn't actually do that) so the callee's ENTRY
-	 * doesn't shift the registers
-	 */
-	"rsr.PS a0"		"\n\t"
-	"movi a2, 0xfffcffff"	"\n\t"
-	"and a0, a0, a2"	"\n\t"
-	"wsr.PS a0"		"\n\t"
-
+	"rsr.WINDOWBASE a4"	"\n\t"
+	"movi a5, 1"		"\n\t"
+	"ssl a4"		"\n\t"
+	"sll a5, a5"		"\n\t"
+	"wsr.WINDOWSTART a5"	"\n\t"
 	"rsync"			"\n\t"
-	"movi a0, 0"		"\n\t"
 
-	"jx a3"			"\n\t");
+	/* The callee's ENTRY allocates its frame below the new stack top */
+	"mov a1, a2"		"\n\t"
+	"callx4 a3"		"\n\t"
+	"1: j 1b"		"\n\t");
 
 /* Carefully constructed to use no stack beyond compiler-generated ABI
  * instructions.  WE DO NOT KNOW WHERE THE STACK FOR THIS FUNCTION IS.
