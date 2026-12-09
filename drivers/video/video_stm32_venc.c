@@ -39,6 +39,8 @@ LOG_MODULE_REGISTER(stm32_venc, CONFIG_VIDEO_LOG_LEVEL);
 #define VENC_DEFAULT_LEVEL               H264ENC_LEVEL_4
 #define VENC_DEFAULT_QP                  25
 #define VENC_ESTIMATED_COMPRESSION_RATIO 10
+/* Minimum buf size accepted by the library (H264ENCSTRMENCODE_MIN_BUF) */
+#define VENC_MIN_OUT_BUF_SIZE            4096
 
 #define ALIGNMENT_INCR 8UL
 
@@ -524,8 +526,9 @@ static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt
 
 		data->in_fmt = *fmt;
 	} else {
-		fmt->size = ROUND_UP(fmt->width * fmt->height / VENC_ESTIMATED_COMPRESSION_RATIO,
-				     ALIGNMENT_INCR);
+		uint32_t estimate = fmt->width * fmt->height / VENC_ESTIMATED_COMPRESSION_RATIO;
+
+		fmt->size = ROUND_UP(MAX(estimate, VENC_MIN_OUT_BUF_SIZE), ALIGNMENT_INCR);
 
 		data->out_fmt = *fmt;
 	}
