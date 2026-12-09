@@ -94,6 +94,144 @@ uint8_t lwan_dynamic_count_enabled(const struct lwan_channel *ch, size_t count, 
 	return enabled;
 }
 
+/*
+ * ChMaskCntl values the block and bank encoding defines, and the geometry
+ * they address. Five blocks of 16 reach the 80 channels the encoding can
+ * name, and the bank form switches 8 at a time through ten bits.
+ */
+#define BLOCK_BANK_CNTL_BLOCK_MAX 4
+#define BLOCK_BANK_CNTL_BANKS     5
+#define BLOCK_BANK_CNTL_ALL_ON    6
+
+#define BLOCK_BANK_BLOCK_SIZE 16
+#define BLOCK_BANK_BANK_SIZE  8
+#define BLOCK_BANK_BANK_COUNT 10
+
+static int apply_bank_mask(const struct lwan_dynamic_plan *plan, struct lwan_channel *ch,
+			   size_t count, uint16_t ch_mask)
+{
+	uint16_t banks_present = 0;
+	uint8_t enabled = 0;
+
+	/* The 6 bits above the ten bank bits are RFU and must be clear. */
+	if ((ch_mask >> BLOCK_BANK_BANK_COUNT) != 0) {
+		return -EINVAL;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		size_t bank = i / BLOCK_BANK_BANK_SIZE;
+
+		if (ch[i].frequency == 0 || bank >= BLOCK_BANK_BANK_COUNT) {
+			continue;
+		}
+		banks_present |= BIT(bank);
+		if ((ch_mask & BIT(bank)) != 0) {
+			enabled++;
+		}
+	}
+
+	/* A bank the device has no channel in is a yet undefined one. */
+	if ((ch_mask & ~banks_present) != 0) {
+		return -EINVAL;
+	}
+
+	for (size_t i = 0; i < MIN(count, (size_t)plan->default_ch_count); i++) {
+		if ((ch_mask & BIT(i / BLOCK_BANK_BANK_SIZE)) == 0) {
+			return -EINVAL;
+		}
+	}
+
+	if (enabled == 0) {
+		return -EINVAL;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		size_t bank = i / BLOCK_BANK_BANK_SIZE;
+
+		if (ch[i].frequency == 0 || bank >= BLOCK_BANK_BANK_COUNT) {
+			continue;
+		}
+		ch[i].enabled = (ch_mask & BIT(bank)) != 0;
+	}
+
+	return 0;
+}
+
+static int apply_block_mask(const struct lwan_dynamic_plan *plan, struct lwan_channel *ch,
+			    size_t count, uint8_t ch_mask_cntl, uint16_t ch_mask)
+{
+	size_t first = (size_t)ch_mask_cntl * BLOCK_BANK_BLOCK_SIZE;
+	size_t span;
+
+	if (first >= count) {
+		/* The block addresses channels this device does not have. */
+		return -EINVAL;
+	}
+
+	span = MIN((size_t)BLOCK_BANK_BLOCK_SIZE, count - first);
+
+	/* A mask that turns on a channel the device does not have is invalid. */
+	for (size_t i = 0; i < BLOCK_BANK_BLOCK_SIZE; i++) {
+		if ((ch_mask & BIT(i)) == 0) {
+			continue;
+		}
+		if (i >= span || ch[first + i].frequency == 0) {
+			return -EINVAL;
+		}
+	}
+
+	for (size_t i = 0; i < MIN(count, (size_t)plan->default_ch_count); i++) {
+		if (i < first || i >= first + span) {
+			continue;
+		}
+		if ((ch_mask & BIT(i - first)) == 0) {
+			return -EINVAL;
+		}
+	}
+
+	/*
+	 * Count what the request would leave enabled before touching ch[]:
+	 * a request that silences the device has to be rejected whole.
+	 */
+	if (lwan_dynamic_count_enabled(ch, count, first, span, ch_mask) == 0) {
+		return -EINVAL;
+	}
+
+	/* Validated, commit. */
+	for (size_t i = 0; i < span; i++) {
+		if (ch[first + i].frequency == 0) {
+			continue;
+		}
+		ch[first + i].enabled = (ch_mask & BIT(i)) != 0;
+	}
+
+	return 0;
+}
+
+int lwan_dynamic_apply_block_bank_mask(const struct lwan_dynamic_plan *plan,
+				       struct lwan_channel *ch, size_t count, uint8_t ch_mask_cntl,
+				       uint16_t ch_mask)
+{
+	if (ch_mask_cntl == BLOCK_BANK_CNTL_ALL_ON) {
+		for (size_t i = 0; i < count; i++) {
+			if (ch[i].frequency != 0) {
+				ch[i].enabled = true;
+			}
+		}
+		return 0;
+	}
+
+	if (ch_mask_cntl == BLOCK_BANK_CNTL_BANKS) {
+		return apply_bank_mask(plan, ch, count, ch_mask);
+	}
+
+	if (ch_mask_cntl > BLOCK_BANK_CNTL_BLOCK_MAX) {
+		return -EINVAL;
+	}
+
+	return apply_block_mask(plan, ch, count, ch_mask_cntl, ch_mask);
+}
+
 int lwan_dynamic_select_channel(const struct lwan_channel *ch, size_t count, size_t limit,
 				uint8_t dr, struct lwan_band_duty_cycle *band, uint32_t *freq,
 				int32_t *delay_ms)
