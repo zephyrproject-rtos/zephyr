@@ -52,6 +52,7 @@
 
 &enet1g_mac {
 	phy-handle = <&enet1g_phy>;
+	/* The PHY does not add RGMII delays on this board */
 	phy-connection-type = "rgmii";
 	zephyr,random-mac-address;
 	status = "okay";
@@ -67,7 +68,6 @@
 		reg = <0>;
 		reset-gpios = <&gpio5 2 GPIO_ACTIVE_HIGH>;
 		int-gpios = <&gpio5 15 GPIO_ACTIVE_LOW>;
-		ti,interface-type = "rgmii";
 		status = "okay";
 	};
 };

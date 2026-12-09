@@ -64,54 +64,20 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME, LOG_LEVEL);
 #define DP83867_RGMII_TX_CLK_DELAY_EN		BIT(1)
 #define DP83867_RGMII_RX_CLK_DELAY_EN		BIT(0)
 
-#define DP83867_RGMII_TX_CLK_DELAY_MAX		0xf
-#define DP83867_RGMII_TX_CLK_DELAY_SHIFT	4
-#define DP83867_RGMII_TX_CLK_DELAY_INV		(DP83867_RGMII_TX_CLK_DELAY_MAX + 1)
+#define DP83867_RGMII_TX_CLK_DELAY_MASK		GENMASK(7, 4)
+#define DP83867_RGMII_RX_CLK_DELAY_MASK		GENMASK(3, 0)
 
-#define DP83867_RGMII_RX_CLK_DELAY_MAX		0xf
-#define DP83867_RGMII_RX_CLK_DELAY_SHIFT	0
-#define DP83867_RGMII_RX_CLK_DELAY_INV		(DP83867_RGMII_RX_CLK_DELAY_MAX + 1)
-
-#define DP83867_RGMIIDCTL_DELAY_MASK		GENMASK(7, 0)
-
-enum dp83826_interface {
-	DP83826_RGMII,
-	DP83826_RGMII_ID,
-	DP83826_RGMII_RX_ID,
-	DP83826_RGMII_TX_ID,
-	DP83826_GMII
-};
-
-static bool dp83867_is_rgmii(enum dp83826_interface iface)
-{
-	return iface == DP83826_RGMII || iface == DP83826_RGMII_ID ||
-	       iface == DP83826_RGMII_RX_ID || iface == DP83826_RGMII_TX_ID;
-}
-
-static const char *dp83867_iface_name(enum dp83826_interface iface)
-{
-	switch (iface) {
-	case DP83826_RGMII:
-		return "rgmii";
-	case DP83826_RGMII_ID:
-		return "rgmii-id";
-	case DP83826_RGMII_RX_ID:
-		return "rgmii-rxid";
-	case DP83826_RGMII_TX_ID:
-		return "rgmii-txid";
-	case DP83826_GMII:
-		return "gmii";
-	default:
-		return "unknown";
-	}
-}
+/* The delay is 250 ps for the value 0 and has steps of 250 ps */
+#define DP83867_RGMII_CLK_DELAY_STEP_PS		250
+#define DP83867_RGMII_CLK_DELAY_MAX_PS		4000
+#define DP83867_RGMII_CLK_DELAY_DEFAULT_PS	2000
 
 struct ti_dp83867_config {
 	uint8_t addr;
 	const struct device *mdio_dev;
-	uint32_t ti_rx_internal_delay;
-	uint32_t ti_tx_internal_delay;
-	enum dp83826_interface phy_iface;
+	uint8_t rx_clk_delay;
+	uint8_t tx_clk_delay;
+	uint8_t conn_type;
 	enum phy_link_speed default_speeds;
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
 	const struct gpio_dt_spec reset_gpio;
@@ -570,6 +536,78 @@ static void phy_ti_dp83867_monitor_work_handler(struct k_work *work)
 	k_work_reschedule(&data->phy_monitor_work, K_MSEC(CONFIG_PHY_MONITOR_PERIOD));
 }
 
+static int phy_ti_dp83867_cfg_rgmii_delay(const struct device *dev, uint8_t conn_type)
+{
+	const struct ti_dp83867_config *config = dev->config;
+	uint32_t rgmii_ctl_val = 0;
+	uint32_t rgmii_dctl_val = 0;
+	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		/* Keep the delays from the strapping */
+		return 0;
+	}
+
+	/* Set the delay values before the delays are enabled */
+	ret = phy_ti_dp83867_indirect_read(dev, DP83867_RGMIIDCTL, &rgmii_dctl_val);
+	if (ret) {
+		LOG_ERR("Error reading DP83867_RGMIIDCTL");
+		return ret;
+	}
+
+	if (phy_conn_type_has_tx_delay(conn_type)) {
+		rgmii_dctl_val &= ~DP83867_RGMII_TX_CLK_DELAY_MASK;
+		rgmii_dctl_val |= FIELD_PREP(DP83867_RGMII_TX_CLK_DELAY_MASK, config->tx_clk_delay);
+	}
+
+	if (phy_conn_type_has_rx_delay(conn_type)) {
+		rgmii_dctl_val &= ~DP83867_RGMII_RX_CLK_DELAY_MASK;
+		rgmii_dctl_val |= FIELD_PREP(DP83867_RGMII_RX_CLK_DELAY_MASK, config->rx_clk_delay);
+	}
+
+	ret = phy_ti_dp83867_indirect_write(dev, DP83867_RGMIIDCTL, rgmii_dctl_val);
+	if (ret) {
+		LOG_ERR("Error writing DP83867_RGMIIDCTL");
+		return ret;
+	}
+
+	ret = phy_ti_dp83867_indirect_read(dev, DP83867_RGMIICTL1, &rgmii_ctl_val);
+	if (ret) {
+		LOG_ERR("Error reading DP83867_RGMIICTL1");
+		return ret;
+	}
+
+	rgmii_ctl_val &= ~(DP83867_RGMII_TX_CLK_DELAY_EN | DP83867_RGMII_RX_CLK_DELAY_EN);
+
+	if (phy_conn_type_has_tx_delay(conn_type)) {
+		rgmii_ctl_val |= DP83867_RGMII_TX_CLK_DELAY_EN;
+	}
+
+	if (phy_conn_type_has_rx_delay(conn_type)) {
+		rgmii_ctl_val |= DP83867_RGMII_RX_CLK_DELAY_EN;
+	}
+
+	ret = phy_ti_dp83867_indirect_write(dev, DP83867_RGMIICTL1, rgmii_ctl_val);
+	if (ret) {
+		LOG_ERR("Failed to write DP83867_RGMIICTL1");
+	}
+
+	return ret;
+}
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int phy_ti_dp83867_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!phy_conn_type_is_rgmii(conn_type) && (conn_type != ETHERNET_PHY_CONN_TYPE_GMII)) {
+		return -ENOTSUP;
+	}
+
+	return phy_ti_dp83867_cfg_rgmii_delay(dev, conn_type);
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
+
 static int phy_ti_dp83867_init(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
@@ -577,7 +615,6 @@ static int phy_ti_dp83867_init(const struct device *dev)
 	const struct ti_dp83867_config *config = dev->config;
 	struct ti_dp83867_data *data = dev->data;
 	int ret;
-	uint32_t rgmii_ctl_val = 0, rgmii_dctl_val = 0;
 	uint32_t cfg4_val = 0, phycr_val = 0;
 	uint8_t fifo_depth;
 
@@ -620,72 +657,9 @@ static int phy_ti_dp83867_init(const struct device *dev)
 		}
 	}
 
-	if (dp83867_is_rgmii(config->phy_iface)) {
-		/* Read the RGMIICTL1 register to configure internal delay enable bits*/
-		ret = phy_ti_dp83867_indirect_read(dev, DP83867_RGMIICTL1, &rgmii_ctl_val);
-		if (ret) {
-			LOG_ERR("Error reading DP83867_RGMIICTL1");
-			return ret;
-		}
-
-		/* Clear any existing delay enable bits*/
-		rgmii_ctl_val &= ~(DP83867_RGMII_TX_CLK_DELAY_EN | DP83867_RGMII_RX_CLK_DELAY_EN);
-
-		/* Set delay enable bits based on PHY interface mode from devicetree*/
-		switch (config->phy_iface) {
-		case DP83826_RGMII_ID:
-			rgmii_ctl_val |= (DP83867_RGMII_TX_CLK_DELAY_EN |
-					  DP83867_RGMII_RX_CLK_DELAY_EN);
-			break;
-
-		case DP83826_RGMII_RX_ID:
-			rgmii_ctl_val |= DP83867_RGMII_RX_CLK_DELAY_EN;
-			break;
-
-		case DP83826_RGMII_TX_ID:
-			rgmii_ctl_val |= DP83867_RGMII_TX_CLK_DELAY_EN;
-			break;
-
-		case DP83826_RGMII:
-		default:
-			break;
-		}
-
-		/* write updated delay enable configuration to PHY(DP83867_RGMIICTL1)*/
-		ret = phy_ti_dp83867_indirect_write(dev, DP83867_RGMIICTL1, rgmii_ctl_val);
-		if (ret) {
-			LOG_ERR("Failed to write DP83867_RGMIICTL1");
-			return ret;
-		}
-
-		/* Read RGMIIDCTL the delay value control register*/
-		ret = phy_ti_dp83867_indirect_read(dev, DP83867_RGMIIDCTL, &rgmii_dctl_val);
-		if (ret) {
-			LOG_ERR("Error reading DP83867_RGMIIDCTL");
-			return ret;
-		}
-
-		/* Clear existing delay values*/
-		rgmii_dctl_val &= ~DP83867_RGMIIDCTL_DELAY_MASK;
-
-		/* Set TX delay if specified*/
-		if (config->ti_tx_internal_delay != DP83867_RGMII_TX_CLK_DELAY_INV) {
-			rgmii_dctl_val |= ((config->ti_tx_internal_delay & 0xF) <<
-						DP83867_RGMII_TX_CLK_DELAY_SHIFT);
-		}
-
-		/* Set RX delay if specified */
-		if (config->ti_rx_internal_delay != DP83867_RGMII_RX_CLK_DELAY_INV) {
-			rgmii_dctl_val |= ((config->ti_rx_internal_delay & 0xF) <<
-						DP83867_RGMII_RX_CLK_DELAY_SHIFT);
-		}
-
-		/* Write final delay values to PHY(DP83867_RGMIIDCTL) */
-		ret = phy_ti_dp83867_indirect_write(dev, DP83867_RGMIIDCTL, rgmii_dctl_val);
-		if (ret) {
-			LOG_ERR("Error writing DP83867_RGMIIDCTL");
-			return ret;
-		}
+	ret = phy_ti_dp83867_cfg_rgmii_delay(dev, config->conn_type);
+	if (ret) {
+		return ret;
 	}
 
 	/* Verify fifo depth value */
@@ -705,8 +679,7 @@ static int phy_ti_dp83867_init(const struct device *dev)
 
 	k_work_init_delayable(&data->phy_monitor_work, phy_ti_dp83867_monitor_work_handler);
 
-	LOG_INF("PHY addr %d: interface %s initialized", config->addr,
-		dp83867_iface_name(config->phy_iface));
+	LOG_INF("PHY addr %d initialized", config->addr);
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
 	if (!config->interrupt_gpio.port) {
@@ -747,6 +720,9 @@ static DEVICE_API(ethphy, ti_dp83867_phy_api) = {
 	.link_cb_set = phy_ti_dp83867_link_cb_set,
 	.read = phy_ti_dp83867_read,
 	.write = phy_ti_dp83867_write,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = phy_ti_dp83867_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
@@ -761,15 +737,28 @@ static DEVICE_API(ethphy, ti_dp83867_phy_api) = {
 #define INTERRUPT_GPIO(n)
 #endif /* interrupt gpio */
 
+#define TI_DP83867_DELAY_PS(n, prop)                                                               \
+	DT_INST_PROP_OR(n, prop, DP83867_RGMII_CLK_DELAY_DEFAULT_PS)
+
+#define TI_DP83867_DELAY_CHECK(n, prop)                                                            \
+	BUILD_ASSERT((TI_DP83867_DELAY_PS(n, prop) >= DP83867_RGMII_CLK_DELAY_STEP_PS) &&          \
+		     (TI_DP83867_DELAY_PS(n, prop) <= DP83867_RGMII_CLK_DELAY_MAX_PS) &&           \
+		     ((TI_DP83867_DELAY_PS(n, prop) % DP83867_RGMII_CLK_DELAY_STEP_PS) == 0),      \
+		     "The internal delay has to be 250 ps to 4000 ps in steps of 250 ps")
+
+#define TI_DP83867_DELAY(n, prop)                                                                  \
+	((TI_DP83867_DELAY_PS(n, prop) / DP83867_RGMII_CLK_DELAY_STEP_PS) - 1)
+
 #define TI_DP83867_INIT(n)                                                                         \
+	TI_DP83867_DELAY_CHECK(n, rx_internal_delay_ps);                                           \
+	TI_DP83867_DELAY_CHECK(n, tx_internal_delay_ps);                                           \
+                                                                                                   \
 	static const struct ti_dp83867_config ti_dp83867_##n##_config = {                          \
 		.addr = DT_INST_REG_ADDR(n),                                                       \
 		.mdio_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),                                      \
-		.ti_rx_internal_delay = DT_INST_PROP_OR(n, ti_rx_internal_delay,                   \
-							 DP83867_RGMII_TX_CLK_DELAY_INV),          \
-		.ti_tx_internal_delay = DT_INST_PROP_OR(n, ti_tx_internal_delay,                   \
-							 DP83867_RGMII_RX_CLK_DELAY_INV),          \
-		.phy_iface = DT_INST_ENUM_IDX(n, ti_interface_type),                               \
+		.rx_clk_delay = TI_DP83867_DELAY(n, rx_internal_delay_ps),                         \
+		.tx_clk_delay = TI_DP83867_DELAY(n, tx_internal_delay_ps),                         \
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),                  \
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),				   \
 		.rxctrl_strap_quirk = DT_INST_PROP(n, ti_dp83867_rxctrl_strap_quirk),              \
 		RESET_GPIO(n) INTERRUPT_GPIO(n)};                                                  \
