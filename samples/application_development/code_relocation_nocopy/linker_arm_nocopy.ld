@@ -63,6 +63,16 @@
 	DT_PROP_BY_IDX(EXTFLASH_NODE, memmap_config, 1)
 #define EXTFLASH_SIZE	DT_PROP_BY_IDX(EXTFLASH_NODE, memmap_config, 2)
 
+#elif defined(CONFIG_FLASH_MSPI_NOR) && defined(CONFIG_MSPI_STM32_QSPI) && \
+	defined(CONFIG_MSPI_MEMMAP) && \
+	DT_NODE_HAS_PROP(DT_CHOSEN(zephyr_flash_controller), memmap_config) && \
+	DT_NODE_HAS_COMPAT(DT_PARENT(DT_CHOSEN(zephyr_flash_controller)), st_stm32_qspi_controller)
+
+#define EXTFLASH_NODE	DT_CHOSEN(zephyr_flash_controller)
+#define EXTFLASH_ADDR	DT_REG_ADDR_BY_IDX(DT_PARENT(EXTFLASH_NODE), 1) + \
+	DT_PROP_BY_IDX(EXTFLASH_NODE, memmap_config, 1)
+#define EXTFLASH_SIZE	DT_PROP_BY_IDX(EXTFLASH_NODE, memmap_config, 2)
+
 #elif defined(CONFIG_FLASH_MSPI_NOR) && defined(CONFIG_SOC_NRF54H20_CPUAPP)
 
 #define EXTFLASH_NODE	DT_INST(0, jedec_nor)
