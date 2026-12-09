@@ -19,8 +19,9 @@
 #include <ti/drivers/dpl/ClockP.h>
 #include <ti/drivers/dpl/HwiP.h>
 
-#if defined(CONFIG_DYNAMIC_DPL_OBJECTS) && defined(CONFIG_DYNAMIC_THREAD) && \
-	defined(CONFIG_DYNAMIC_THREAD_ALLOC) && defined(CONFIG_THREAD_STACK_INFO)
+#if defined(CONFIG_SOC_FAMILY_TI_SIMPLELINK_DYNAMIC_DPL_OBJECTS) &&                                \
+	defined(CONFIG_DYNAMIC_THREAD) && defined(CONFIG_DYNAMIC_THREAD_ALLOC) &&                  \
+	defined(CONFIG_THREAD_STACK_INFO)
 #define DYNAMIC_THREADS
 #endif
 
@@ -35,7 +36,6 @@ static struct k_thread *dpl_task_pool_alloc(void)
 	if (k_mem_slab_alloc(&task_slab, (void **)&task_ptr, K_NO_WAIT) < 0) {
 		__ASSERT(0, "Increase size of DPL task pool");
 	}
-	printk("Slabs used: %d / %d\n", task_slab.info.num_used, task_slab.info.num_blocks);
 	return task_ptr;
 }
 
@@ -44,7 +44,7 @@ static void dpl_task_pool_free(struct k_thread *task)
 	k_mem_slab_free(&task_slab, (void *)task);
 }
 
-#endif /* CONFIG_DYNAMIC_DPL_OBJECTS */
+#endif /* DYNAMIC_THREADS */
 
 /*
  *  ======== Array for conversion of Zephyr thread state to DPL task state ========
