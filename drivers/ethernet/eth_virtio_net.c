@@ -235,6 +235,10 @@ static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 	bool is_block = net_pkt_gso_type(pkt) != NET_GSO_NONE;
 	size_t len = net_pkt_get_len(pkt);
 
+	if (k_is_in_isr()) {
+		return -EWOULDBLOCK;
+	}
+
 	if (len > (is_block ? VIRTIO_NET_TX_FRAME_LEN : NET_ETH_MAX_FRAME_SIZE)) {
 		return -EMSGSIZE;
 	}
@@ -274,7 +278,7 @@ static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-void virtnet_rx_cb(void *priv, uint32_t len)
+static void virtnet_rx_cb(void *priv, uint32_t len)
 {
 	const struct _rx_cb_data *p = priv;
 	struct virtnet_data *data = p->data;
@@ -292,7 +296,7 @@ void virtnet_rx_cb(void *priv, uint32_t len)
 	} else {
 		len -= sizeof(struct _virtio_net_hdr);
 		struct net_pkt *pkt =
-			net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_FOREVER);
+			net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_NO_WAIT);
 
 		if (pkt == NULL) {
 			LOG_ERR("received packet, but could not pass it to the operating system");
@@ -310,7 +314,10 @@ void virtnet_rx_cb(void *priv, uint32_t len)
 
 	struct virtq_buf vqbuf[] = {{.addr = &(data->rxb[buf_no]), .len = VIRTIO_NET_BUFLEN}};
 
-	virtq_add_buffer_chain(vq, vqbuf, 1, 0, virtnet_rx_cb, priv, K_FOREVER);
+	if (virtq_add_buffer_chain(vq, vqbuf, 1U, 0U, virtnet_rx_cb, priv, K_NO_WAIT) != 0) {
+		LOG_ERR("could not requeue RX buffer %u", buf_no);
+		return;
+	}
 	virtio_notify_virtqueue(config->vdev, VIRTQ_RX(1));
 }
 
