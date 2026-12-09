@@ -655,7 +655,9 @@ struct spi_dt_spec {
  * An SPI buffer describes either a real data buffer or an indication of NOP.
  *
  * For a NOP indicator:
- * - If buffer is used for TX, only 0's will be sent for the length on the bus
+ * - If buffer is used for TX, the overrun character of the controller will be sent for the
+ *   length on the bus (see @ref SPI_SDO_OVERRUN_DT), or 0's if the controller does not
+ *   declare one
  * - If buffer is used for RX, that length of data received by bus will be ignored/skipped
  */
 struct spi_buf {
