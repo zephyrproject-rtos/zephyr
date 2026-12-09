@@ -163,7 +163,12 @@ struct net_if_addr {
 	/** Was this address added or not */
 	uint8_t is_added : 1;
 
-	uint8_t _unused : 3;
+	/** Is the preferred lifetime of the address over, so that the address
+	 * stays deprecated while it is valid (@rfc{4862,section-5.5.4})
+	 */
+	uint8_t is_deprecated : 1;
+
+	uint8_t _unused : 2;
 };
 
 /**
