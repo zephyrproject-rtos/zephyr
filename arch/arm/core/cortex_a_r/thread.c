@@ -251,6 +251,30 @@ static inline void z_arm_thread_stack_info_adjust(struct k_thread *thread,
 	}
 }
 
+/*
+ * Report the MPU stack guard size for a thread.
+ *
+ * The width is not a per-thread property on Cortex-A/R: exception entry
+ * stacks the FP context below the basic frame for every thread, whether or
+ * not that thread has executed an FP instruction (cortex_a_r/exc.S
+ * exception_entry, cortex_a_r/swap_helper.S SVC entry). Keying the width on
+ * K_FP_REGS would also make it change at the next context switch rather than
+ * when it starts to apply, since this is only consulted as the thread is
+ * switched in. The guard is therefore FP-sized for every thread, decided once
+ * in arch_new_thread(), where the space is carved out of the stack, and never
+ * adjusted afterwards.
+ */
+uint32_t z_arm_mpu_stack_guard_and_fpu_adjust(struct k_thread *thread)
+{
+	ARG_UNUSED(thread);
+
+#if FP_GUARD_EXTRA_SIZE > 0
+	return MPU_GUARD_ALIGN_AND_SIZE_FLOAT;
+#else
+	return MPU_GUARD_ALIGN_AND_SIZE;
+#endif
+}
+
 #endif
 
 #ifdef CONFIG_USERSPACE
