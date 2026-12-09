@@ -1,0 +1,35 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* tcc@42002400 */
+&tcc0 {
+	compatible = "microchip,tcc-g1-counter";
+	max-bit-width = <24>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tcc@42002800 */
+&tcc1 {
+	compatible = "microchip,tcc-g1-counter";
+	max-bit-width = <24>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tcc@42002c00 */
+&tcc2 {
+	compatible = "microchip,tcc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc0: enabled as a counter by the board; disabled so only TCC is tested. */
+/* tc@42003000 */
+&tc0 {
+	status = "disabled";
+};
