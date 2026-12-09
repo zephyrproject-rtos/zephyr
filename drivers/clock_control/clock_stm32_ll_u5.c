@@ -976,6 +976,10 @@ int stm32_clock_control_init(const struct device *dev)
 	if (!IS_ENABLED(STM32_HSI_ENABLED) && (stm32_reg_read_bits(&RCC->CR, RCC_CR_HSION) != 0U)) {
 		LL_RCC_HSI_Disable();
 	}
+
+	if (!IS_ENABLED(STM32_MSIK_ENABLED)) {
+		LL_RCC_MSIK_Disable();
+	}
 #endif
 
 	/* Set FLASH latency */
