@@ -19,4 +19,26 @@
 	};
 };
 
+/* Only the nRF7120E supports 6 GHz, see the common dtsi for the semantics. */
+&wifi {
+	wifi-max-tx-pwr-6g-band1-mcs0 = <12>;
+	wifi-max-tx-pwr-6g-band1-mcs7 = <12>;
+	wifi-max-tx-pwr-6g-band2-mcs0 = <12>;
+	wifi-max-tx-pwr-6g-band2-mcs7 = <12>;
+	wifi-max-tx-pwr-6g-band3-mcs0 = <12>;
+	wifi-max-tx-pwr-6g-band3-mcs7 = <12>;
+	wifi-max-tx-pwr-6g-band4-mcs0 = <12>;
+	wifi-max-tx-pwr-6g-band4-mcs7 = <12>;
+	wifi-max-tx-pwr-6g-band5-mcs0 = <12>;
+	wifi-max-tx-pwr-6g-band5-mcs7 = <12>;
+	wifi-max-tx-pwr-6g-band6-mcs0 = <12>;
+	wifi-max-tx-pwr-6g-band6-mcs7 = <12>;
+	nordic,wifi-ant-gain-6g-band1 = <0>;
+	nordic,wifi-ant-gain-6g-band2 = <0>;
+	nordic,wifi-ant-gain-6g-band3 = <0>;
+	nordic,wifi-ant-gain-6g-band4 = <0>;
+	nordic,wifi-ant-gain-6g-band5 = <0>;
+	nordic,wifi-ant-gain-6g-band6 = <0>;
+};
+
 #include <nordic/nrf7120e_cpuapp_partition.dtsi>
