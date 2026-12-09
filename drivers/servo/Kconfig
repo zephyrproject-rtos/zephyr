@@ -19,4 +19,12 @@ config SERVO_INIT_PRIORITY
 	help
 	  Servo device driver initialization priority.
 
+config SERVO_PWM
+	bool "PWM servo driver"
+	default y
+	depends on DT_HAS_PWM_SERVO_ENABLED
+	select PWM
+	help
+	  Enable the driver for servos driven by a PWM pulse.
+
 endif # SERVO

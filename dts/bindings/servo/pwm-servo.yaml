@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Servo motor driven by a PWM pulse.
+
+  The pulse width maps linearly to a position or, for a continuous rotation
+  servo, to a velocity. Exactly one of position-range and velocity-range must
+  be set; it gives the value reached at each end of pulse-range.
+
+  Example of a positional servo:
+
+    servo {
+      compatible = "pwm-servo";
+      pwms = <&pwm0 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+      pulse-range = <PWM_USEC(500) PWM_USEC(2500)>;
+      position-range = <(-90000) 90000>;
+    };
+
+compatible: "pwm-servo"
+
+include: base.yaml
+
+properties:
+  pwms:
+    required: true
+    type: phandle-array
+    description: PWM specifier driving the servo motor.
+
+  pulse-range:
+    required: true
+    type: array
+    min-len: 2
+    max-len: 2
+    description: |
+      Pulse widths in nanoseconds at the two ends of the servo range, lowest
+      first. The driver never outputs a pulse outside this range.
+
+  invert-direction:
+    type: boolean
+    description: |
+      Invert the direction of the servo: the first value of position-range or
+      velocity-range is reached at the highest pulse of pulse-range. Use it for
+      a servo mounted mirrored.
+
+  position-range:
+    type: array
+    min-len: 2
+    max-len: 2
+    description: |
+      Positions in millidegrees at the two ends of pulse-range. Setting it
+      makes the servo a positional servo.
+
+  velocity-range:
+    type: array
+    min-len: 2
+    max-len: 2
+    description: |
+      Velocities in millidegrees per second at the two ends of pulse-range.
+      The range must include zero, which gives the pulse that stops the
+      servo. Setting it makes the servo a continuous rotation servo.
