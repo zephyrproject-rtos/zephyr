@@ -815,6 +815,30 @@ static int arducam_mega_check_connection(const struct device *dev)
 	return ret;
 }
 
+/* fmts[] lists the sizes of each format by size, not by register value */
+static enum mega_resolution arducam_mega_resolution(const struct device *dev, size_t index)
+{
+	static const enum mega_resolution res[] = {
+		MEGA_RESOLUTION_96X96,   MEGA_RESOLUTION_128X128, MEGA_RESOLUTION_QVGA,
+		MEGA_RESOLUTION_320X320, MEGA_RESOLUTION_VGA,     MEGA_RESOLUTION_HD,
+		MEGA_RESOLUTION_UXGA,    MEGA_RESOLUTION_FHD,
+	};
+	const struct arducam_mega_data *drv_data = dev->data;
+
+	if (index < ARRAY_SIZE(res)) {
+		return res[index];
+	}
+
+	/* The last size is the full resolution of the sensor */
+	switch (drv_data->camera_id) {
+	case ARDUCAM_SENSOR_3MP_1:
+	case ARDUCAM_SENSOR_3MP_2:
+		return MEGA_RESOLUTION_QXGA;
+	default:
+		return MEGA_RESOLUTION_WQXGA2;
+	}
+}
+
 static int arducam_mega_set_fmt(const struct device *dev, struct video_format *fmt)
 {
 	struct arducam_mega_data *drv_data = dev->data;
@@ -852,7 +876,8 @@ static int arducam_mega_set_fmt(const struct device *dev, struct video_format *f
 		}
 	}
 
-	ret = arducam_mega_set_resolution(dev, i % SUPPORT_RESOLUTION_NUM);
+	ret = arducam_mega_set_resolution(dev,
+					  arducam_mega_resolution(dev, i % SUPPORT_RESOLUTION_NUM));
 	if (ret < 0) {
 		return ret;
 	}
