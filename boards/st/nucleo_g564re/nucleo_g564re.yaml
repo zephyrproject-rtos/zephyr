@@ -18,4 +18,5 @@ supported:
   - rtc
   - spi
   - uart
+  - usb
   - watchdog
