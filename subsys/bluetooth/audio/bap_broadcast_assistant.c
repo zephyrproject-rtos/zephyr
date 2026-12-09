@@ -433,7 +433,15 @@ static uint8_t broadcast_assistant_bap_ntf_read_func(struct bt_conn *conn, uint8
 	return BT_GATT_ITER_STOP;
 }
 
-static void long_bap_read(struct bt_conn *conn, uint16_t handle)
+/**
+ * @brief Read a receive state that may be longer than its notification
+ *
+ * @param conn   The connection to read from
+ * @param handle The handle of the receive state
+ * @param data   The notified value, or NULL to read the entire value
+ * @param length The length of @p data
+ */
+static void long_bap_read(struct bt_conn *conn, uint16_t handle, const void *data, uint16_t length)
 {
 	int err;
 	struct bap_broadcast_assistant_instance *inst = inst_by_conn(conn);
@@ -445,7 +453,9 @@ static void long_bap_read(struct bt_conn *conn, uint16_t handle)
 	if (atomic_test_and_set_bit(inst->flags, BAP_BA_FLAG_BUSY)) {
 		LOG_DBG("conn %p", (void *)conn);
 
-		/* If the client is busy reading reschedule the long read */
+		/* If the client is busy reading reschedule the long read. The buffer is in use, so
+		 * the entire value is read when retrying.
+		 */
 		struct bt_conn_info conn_info;
 
 		err = bt_conn_get_info(conn, &conn_info);
@@ -459,11 +469,27 @@ static void long_bap_read(struct bt_conn *conn, uint16_t handle)
 		err = k_work_reschedule(&inst->bap_read_work,
 					K_USEC(conn_info.le.interval_us));
 		if (err < 0) {
+			/* The busy flag is held by another procedure, so it is not released here */
 			LOG_DBG("Failed to reschedule read work: %d", err);
-			bap_long_read_reset(inst);
 		}
 
 		return;
+	}
+
+	net_buf_simple_reset(&inst->net_buf);
+
+	if (data != NULL) {
+		/* Should never happen:
+		 * The length of the notification is larger than inst->net_buf
+		 */
+		if (net_buf_simple_tailroom(&inst->net_buf) < length) {
+			bap_long_read_reset(inst);
+
+			return;
+		}
+
+		/* store data */
+		net_buf_simple_add_mem(&inst->net_buf, data, length);
 	}
 
 	inst->read_params.func = broadcast_assistant_bap_ntf_read_func;
@@ -484,7 +510,7 @@ static void delayed_bap_read_handler(struct k_work *work)
 	struct bap_broadcast_assistant_instance *inst =
 		CONTAINER_OF((struct k_work_delayable *)work,
 			     struct bap_broadcast_assistant_instance, bap_read_work);
-	long_bap_read(inst->conn, inst->long_read_handle);
+	long_bap_read(inst->conn, inst->long_read_handle, NULL, 0U);
 }
 
 /** @brief Handles notifications and indications from the server */
@@ -548,11 +574,7 @@ static uint8_t notify_handler(struct bt_conn *conn,
 			 */
 			inst->long_read_handle = handle;
 
-			if (!atomic_test_bit(inst->flags, BAP_BA_FLAG_BUSY)) {
-				net_buf_simple_add_mem(&inst->net_buf, data, length);
-			}
-
-			long_bap_read(conn, handle);
+			long_bap_read(conn, handle, data, length);
 		} else {
 			return parse_and_send_recv_state(conn, handle, data, length, &recv_state);
 		}
