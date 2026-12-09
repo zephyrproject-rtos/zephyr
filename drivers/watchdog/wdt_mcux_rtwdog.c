@@ -226,7 +226,7 @@ static DEVICE_API(wdt, mcux_rtwdog_api) = {
 			    DEVICE_DT_INST_GET(n), 0);                                             \
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &mcux_rtwdog_init, NULL, &mcux_rtwdog_data_##n,                   \
+	DEVICE_DT_INST_DEFINE(n, mcux_rtwdog_init, NULL, &mcux_rtwdog_data_##n,                    \
 			      &mcux_rtwdog_config_##n, POST_KERNEL,                                \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &mcux_rtwdog_api);
 
