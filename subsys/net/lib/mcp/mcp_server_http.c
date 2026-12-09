@@ -888,7 +888,7 @@ static int mcp_server_http_resource_handler(struct http_client_ctx *client,
 	struct mcp_http_request_accumulator *accumulator = get_accumulator(client->fd);
 
 	if (accumulator == NULL) {
-		LOG_ERR("Failed to allocate mcp accumualator fd=%d", client->fd);
+		LOG_ERR("Failed to allocate mcp accumulator fd=%d", client->fd);
 		return -ENOMEM;
 	}
 
