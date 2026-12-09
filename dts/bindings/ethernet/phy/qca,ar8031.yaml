@@ -8,6 +8,20 @@ compatible: "qca,ar8031"
 include: ethernet-phy-common.yaml
 
 properties:
+  rx-internal-delay-ps:
+    const: 2000
+    description: |
+      RGMII RX clock delay of the PHY in picoseconds. The PHY only supports
+      2000. It is used if the phy-connection-type of the MAC is "rgmii-id"
+      or "rgmii-rxid".
+
+  tx-internal-delay-ps:
+    const: 2000
+    description: |
+      RGMII TX clock delay of the PHY in picoseconds. The PHY only supports
+      2000. It is used if the phy-connection-type of the MAC is "rgmii-id"
+      or "rgmii-txid".
+
   eee-en:
     type: boolean
     description: |
