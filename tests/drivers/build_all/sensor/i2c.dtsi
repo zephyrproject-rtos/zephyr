@@ -1785,3 +1785,9 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_i3g4250d: i3g4250d@e9 {
+	compatible = "st,i3g4250d";
+	reg = <0xe9>;
+	drdy-gpios = <&test_gpio 0 0>;
+};

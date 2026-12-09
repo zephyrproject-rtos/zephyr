@@ -779,6 +779,11 @@ Sensor
   ``threshold-int-pad`` property. Remove ``CONFIG_IIS328DQ_THRESHOLD`` from application
   configurations.
 
+* The ``CONFIG_I3G4250D`` Kconfig option of the :dtcompatible:`st,i3g4250d` driver is renamed to
+  :kconfig:option:`CONFIG_SENSOR_I3G4250D`, taking the ``SENSOR_`` prefix that
+  :ref:`kconfig_style` asks of sensor drivers. Rename the option in application
+  configurations.
+
 Serial
 ======
 

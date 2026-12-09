@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+if SHIELD_RAKWIRELESS_RAK12025
+
+if SENSOR_I3G4250D
+
+configdefault GPIO
+	default y
+
+configdefault POWER_DOMAIN
+	default y
+
+configdefault POWER_DOMAIN_GPIO_INIT_PRIORITY
+	default 45
+
+choice SENSOR_I3G4250D_TRIGGER_MODE
+	default SENSOR_I3G4250D_TRIGGER_GLOBAL_THREAD
+endchoice
+
+endif # SENSOR_I3G4250D
+
+endif # SHIELD_RAKWIRELESS_RAK12025
