@@ -1029,12 +1029,12 @@ static uint8_t read_obj_created_cb(struct bt_conn *conn, uint8_t err,
 	}
 
 	if (data) {
-		if (length <= BT_OTS_DATE_TIME_FIELD_SIZE) {
+		if (length == BT_OTS_DATE_TIME_FIELD_SIZE) {
 			date_time_decode(
 				&net_buf,
 				&inst->otc_inst->cur_object.first_created);
 		} else {
-			LOG_WRN("Invalid length %u (expected max %u)", length,
+			LOG_WRN("Invalid length %u (expected %u)", length,
 				BT_OTS_DATE_TIME_FIELD_SIZE);
 			err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
 		}
@@ -1070,11 +1070,11 @@ static uint8_t read_obj_modified_cb(struct bt_conn *conn, uint8_t err,
 	}
 
 	if (data) {
-		if (length <= BT_OTS_DATE_TIME_FIELD_SIZE) {
+		if (length == BT_OTS_DATE_TIME_FIELD_SIZE) {
 			date_time_decode(&net_buf,
 					 &inst->otc_inst->cur_object.modified);
 		} else {
-			LOG_WRN("Invalid length %u (expected max %u)", length,
+			LOG_WRN("Invalid length %u (expected %u)", length,
 				BT_OTS_DATE_TIME_FIELD_SIZE);
 			err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
 		}
@@ -1117,7 +1117,6 @@ static uint8_t read_obj_properties_cb(struct bt_conn *conn, uint8_t err,
 				      struct bt_gatt_read_params *params,
 				      const void *data, uint16_t length)
 {
-	uint8_t cb_err = err;
 	struct bt_otc_internal_instance_t *inst =
 		lookup_inst_by_handle(params->single.handle);
 	struct net_buf_simple net_buf;
@@ -1133,7 +1132,7 @@ static uint8_t read_obj_properties_cb(struct bt_conn *conn, uint8_t err,
 
 	if (err) {
 		LOG_WRN("err: 0x%02X", err);
-	} else if (data && length <= OTS_PROPERTIES_LEN) {
+	} else if (data != NULL && length == OTS_PROPERTIES_LEN) {
 		struct bt_ots_obj_metadata *cur_object =
 			&inst->otc_inst->cur_object;
 
@@ -1148,7 +1147,7 @@ static uint8_t read_obj_properties_cb(struct bt_conn *conn, uint8_t err,
 		BT_OTS_SET_METADATA_REQ_PROPS(inst->metadata_read);
 	} else {
 		LOG_WRN("Invalid length %u (expected %u)", length, OTS_PROPERTIES_LEN);
-		cb_err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
+		err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
 	}
 
 	if (err) {
