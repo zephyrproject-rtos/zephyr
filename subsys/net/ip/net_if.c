@@ -1267,11 +1267,13 @@ void net_if_mcast_monitor(struct net_if *iface,
 #endif /* CONFIG_NET_NATIVE_IPV4 || CONFIG_NET_NATIVE_IPV6 */
 
 #if defined(CONFIG_NET_IPV6) || defined(CONFIG_NET_IPV4_ACD)
-/* A valid address is preferred while added and deprecated once removed. */
+/* A valid address is preferred while added and its preferred lifetime has
+ * not ended, deprecated otherwise.
+ */
 static inline void ifaddr_set_valid(struct net_if_addr *ifaddr)
 {
-	ifaddr->addr_state = ifaddr->is_added ? NET_ADDR_PREFERRED :
-						NET_ADDR_DEPRECATED;
+	ifaddr->addr_state = (ifaddr->is_added && !ifaddr->is_deprecated) ?
+				     NET_ADDR_PREFERRED : NET_ADDR_DEPRECATED;
 }
 #endif /* CONFIG_NET_IPV6 || CONFIG_NET_IPV4_ACD */
 
@@ -2558,6 +2560,44 @@ void net_if_ipv6_addr_update_lifetime(struct net_if_addr *ifaddr,
 	net_if_unlock(iface);
 }
 
+void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
+					    bool deprecated)
+{
+	enum net_addr_state old_state = ifaddr->addr_state;
+
+	ifaddr->is_deprecated = deprecated;
+
+	/* An address in DAD gets its state when DAD completes. */
+	if (old_state == NET_ADDR_TENTATIVE) {
+		return;
+	}
+
+	ifaddr_set_valid(ifaddr);
+
+	if (old_state == NET_ADDR_PREFERRED && ifaddr->addr_state == NET_ADDR_DEPRECATED) {
+		NET_DBG("IPv6 address %s is deprecated",
+			net_sprint_ipv6_addr(&ifaddr->address.in6_addr));
+
+		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_ADDR_DEPRECATED, iface,
+						&ifaddr->address.in6_addr,
+						sizeof(struct net_in6_addr));
+	}
+}
+
+void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated)
+{
+	struct net_if *iface;
+
+	iface = ipv6_ifaddr_iface_lock(ifaddr);
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_ipv6_addr_set_deprecated_locked(iface, ifaddr, deprecated);
+
+	net_if_unlock(iface);
+}
+
 static struct net_if_addr *ipv6_addr_find(struct net_if *iface,
 					  const struct net_in6_addr *addr)
 {
@@ -2586,6 +2626,7 @@ static inline void net_if_addr_init(struct net_if_addr *ifaddr,
 	ifaddr->is_used = true;
 	ifaddr->is_added = true;
 	ifaddr->is_temporary = false;
+	ifaddr->is_deprecated = false;
 	ifaddr->address.family = NET_AF_INET6;
 	ifaddr->addr_type = addr_type;
 	ifaddr->atomic_ref = ATOMIC_INIT(1);
@@ -2638,7 +2679,7 @@ struct net_if_addr *net_if_ipv6_addr_add(struct net_if *iface,
 			 * in DAD stays tentative until DAD completes.
 			 */
 			if (ifaddr->addr_state == NET_ADDR_DEPRECATED) {
-				ifaddr->addr_state = NET_ADDR_PREFERRED;
+				ifaddr_set_valid(ifaddr);
 			}
 		}
 

@@ -437,6 +437,17 @@ struct sock_obj {
 #if defined(CONFIG_NET_NATIVE_IPV6)
 /* Make the lifetime of an IPv6 address infinite and stop its lifetime timer. */
 void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr);
+
+/* Deprecate an IPv6 address when its preferred lifetime ends, or make it
+ * preferred again when it gets a new one. The address keeps its valid lifetime.
+ */
+void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated);
+
+/* Same as net_if_ipv6_addr_set_deprecated() for a caller that already holds
+ * the lock of the interface owning the address.
+ */
+void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
+					    bool deprecated);
 #endif
 
 #if defined(CONFIG_NET_IPV6_PE)
