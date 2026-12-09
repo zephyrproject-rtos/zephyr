@@ -141,8 +141,17 @@ int main(void)
 
 	wdt_channel_id = wdt_install_timeout(wdt, &wdt_config);
 	if (wdt_channel_id == -ENOTSUP) {
+		/*
+		 * The watchdog may not reset the SoC. Try a CPU reset
+		 * and keep the callback.
+		 */
+		wdt_config.flags = WDT_FLAG_RESET_CPU_CORE;
+		wdt_channel_id = wdt_install_timeout(wdt, &wdt_config);
+	}
+	if (wdt_channel_id == -ENOTSUP) {
 		/* IWDG driver for STM32 doesn't support callback */
 		printk("Callback support rejected, continuing anyway\n");
+		wdt_config.flags = WDT_FLAG_RESET_SOC;
 		wdt_config.callback = NULL;
 		wdt_channel_id = wdt_install_timeout(wdt, &wdt_config);
 	}

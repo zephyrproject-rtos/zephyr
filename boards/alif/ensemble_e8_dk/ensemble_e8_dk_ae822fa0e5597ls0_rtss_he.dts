@@ -69,3 +69,7 @@ slot1_partition: &rtss_he_slot1_partition {};
 		status = "disabled";
 	};
 };
+
+&wdog0 {
+	status = "okay";
+};

@@ -141,3 +141,7 @@
 };
 
 mikrobus_i2c: &i2c1 {};
+
+&wdog0 {
+	status = "okay";
+};

@@ -26,4 +26,8 @@ configdefault CACHE_MANAGEMENT
 configdefault I2C_DW_IC_CLK_FREQ_OPTIMIZATION
 	default y
 
+# The CMSDK watchdog installs its handler on the NMI
+configdefault RUNTIME_NMI
+	default y if DT_HAS_ARM_CMSDK_WATCHDOG_ENABLED
+
 endif # SOC_FAMILY_BALLETTO

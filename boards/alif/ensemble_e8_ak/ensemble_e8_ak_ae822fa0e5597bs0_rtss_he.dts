@@ -48,3 +48,7 @@
 		status = "disabled";
 	};
 };
+
+&wdog0 {
+	status = "okay";
+};

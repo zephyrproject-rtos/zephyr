@@ -33,6 +33,10 @@ configdefault SPI_DW_HSSI
 
 if SOC_FAMILY_ENSEMBLE_RTSS
 
+# The CMSDK watchdog installs its handler on the NMI
+configdefault RUNTIME_NMI
+	default y if DT_HAS_ARM_CMSDK_WATCHDOG_ENABLED
+
 # Keep images without a code partition below the Device memory storage partition
 ALIF_CHOSEN_FLASH := zephyr,flash
 

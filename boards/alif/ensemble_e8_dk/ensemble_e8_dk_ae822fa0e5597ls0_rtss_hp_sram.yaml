@@ -16,3 +16,4 @@ supported:
   - mspi
   - netif:eth
   - ptp_clock
+  - watchdog
