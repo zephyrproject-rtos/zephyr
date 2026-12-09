@@ -1,0 +1,184 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <string.h>
+
+#include <zephyr/crypto/crypto.h>
+#include <zephyr/net/midi2.h>
+#include <zephyr/net/socket.h>
+#include <zephyr/sys/byteorder.h>
+#include <zephyr/ztest.h>
+
+#define HOST_PORT 5673
+
+#define CMD_INVITATION                 0x01
+#define CMD_INVITATION_WITH_USER_AUTH  0x03
+#define CMD_INVITATION_REPLY_ACCEPTED  0x10
+#define CMD_INVITATION_REPLY_USER_AUTH 0x13
+#define CAP_INV_WITH_USER_AUTH         BIT(1)
+#define AUTH_STATE_FIRST_REQUEST       0x00
+#define AUTH_STATE_INCORRECT_DIGEST    0x01
+
+#define DIGEST_SIZE      32
+#define REPLY_TIMEOUT_MS 1000
+
+#define TEST_USER     "user"
+#define TEST_PASSWORD "secret"
+
+NETMIDI2_EP_DEFINE_WITH_USERS(host_ep, "zt", NULL, 0,
+			      {.name = TEST_USER, .password = TEST_PASSWORD});
+
+struct client {
+	int sock;
+	uint8_t nonce[NETMIDI2_NONCE_SIZE];
+};
+
+static void client_send(const struct client *c, const uint8_t *buf, size_t len)
+{
+	struct net_sockaddr_in host = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(HOST_PORT),
+	};
+	ssize_t ret;
+
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &host.sin_addr), 1);
+	ret = zsock_sendto(c->sock, buf, len, 0, (struct net_sockaddr *)&host, sizeof(host));
+	zassert_equal(ret, len, "sendto failed (%d)", -errno);
+}
+
+static size_t client_recv(const struct client *c, uint8_t *buf, size_t size)
+{
+	struct zsock_pollfd pfd = {.fd = c->sock, .events = ZSOCK_POLLIN};
+	ssize_t ret;
+
+	zassert_equal(zsock_poll(&pfd, 1, REPLY_TIMEOUT_MS), 1, "No reply from host");
+	ret = zsock_recv(c->sock, buf, size, 0);
+	zassert_true(ret >= 8, "Short reply (%d)", ret);
+	zassert_mem_equal(buf, "MIDI", 4);
+
+	return ret;
+}
+
+static void client_open(struct client *c)
+{
+	c->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(c->sock >= 0, "Cannot create client socket (%d)", -errno);
+}
+
+/* Send an invitation and store the nonce from the authentication request */
+static void client_invite(struct client *c)
+{
+	uint8_t pkt[8] = {'M', 'I', 'D', 'I'};
+	uint8_t reply[64];
+	size_t len;
+
+	sys_put_be32((CMD_INVITATION << 24) | CAP_INV_WITH_USER_AUTH, &pkt[4]);
+	client_send(c, pkt, sizeof(pkt));
+
+	len = client_recv(c, reply, sizeof(reply));
+	zassert_equal(reply[4], CMD_INVITATION_REPLY_USER_AUTH);
+	zassert_equal(reply[7], AUTH_STATE_FIRST_REQUEST);
+	zassert_true(len >= 8 + NETMIDI2_NONCE_SIZE);
+	memcpy(c->nonce, &reply[8], NETMIDI2_NONCE_SIZE);
+}
+
+/* Send a user authentication and return the reply command code */
+static uint8_t client_auth(const struct client *c, const uint8_t digest[DIGEST_SIZE],
+			   const char *user, uint8_t *auth_state)
+{
+	uint8_t pkt[8 + DIGEST_SIZE + 16] = {'M', 'I', 'D', 'I'};
+	size_t user_words = DIV_ROUND_UP(strlen(user), 4);
+	uint8_t reply[64];
+
+	zassert_true(user_words * 4 <= 16);
+	sys_put_be32((CMD_INVITATION_WITH_USER_AUTH << 24) | ((DIGEST_SIZE / 4 + user_words) << 16),
+		     &pkt[4]);
+	memcpy(&pkt[8], digest, DIGEST_SIZE);
+	memcpy(&pkt[8 + DIGEST_SIZE], user, strlen(user));
+	client_send(c, pkt, 8 + DIGEST_SIZE + 4 * user_words);
+
+	client_recv(c, reply, sizeof(reply));
+	*auth_state = reply[7];
+
+	return reply[4];
+}
+
+static void compute_digest(const uint8_t nonce[NETMIDI2_NONCE_SIZE], uint8_t out[DIGEST_SIZE])
+{
+	const struct device *dev = device_get_binding(CONFIG_CRYPTO_MBEDTLS_SHIM_DRV_NAME);
+	struct hash_ctx ctx = {0};
+	struct hash_pkt hash = {.ctx = &ctx, .out_buf = out};
+
+	zassert_not_null(dev);
+	ctx.flags = crypto_query_hwcaps(dev);
+	zassert_ok(hash_begin_session(dev, &ctx, CRYPTO_HASH_ALGO_SHA256));
+
+	hash.in_buf = (uint8_t *)nonce;
+	hash.in_len = NETMIDI2_NONCE_SIZE;
+	zassert_ok(hash_update(&ctx, &hash));
+	hash.in_buf = (uint8_t *)TEST_USER;
+	hash.in_len = strlen(TEST_USER);
+	zassert_ok(hash_update(&ctx, &hash));
+	hash.in_buf = (uint8_t *)TEST_PASSWORD;
+	hash.in_len = strlen(TEST_PASSWORD);
+	zassert_ok(hash_compute(&ctx, &hash));
+
+	hash_free_session(dev, &ctx);
+}
+
+/*
+ * A digest that authenticated one session must not authenticate another
+ * session that names a user who is not in the user list.
+ */
+ZTEST(netmidi2, test_unknown_user_rejected)
+{
+	struct client legit, other;
+	uint8_t digest[DIGEST_SIZE];
+	uint8_t state;
+
+	client_open(&legit);
+	client_open(&other);
+
+	client_invite(&legit);
+	client_invite(&other);
+
+	compute_digest(legit.nonce, digest);
+	zassert_equal(client_auth(&legit, digest, TEST_USER, &state), CMD_INVITATION_REPLY_ACCEPTED,
+		      "Valid user was not accepted");
+
+	zassert_equal(client_auth(&other, digest, "nobody", &state), CMD_INVITATION_REPLY_USER_AUTH,
+		      "Unknown user was accepted");
+	zassert_equal(state, AUTH_STATE_INCORRECT_DIGEST);
+
+	zsock_close(legit.sock);
+	zsock_close(other.sock);
+}
+
+/* An unknown user must be rejected even when the client sends a zero digest. */
+ZTEST(netmidi2, test_unknown_user_zero_digest_rejected)
+{
+	static const uint8_t digest[DIGEST_SIZE];
+	struct client c;
+	uint8_t state;
+
+	client_open(&c);
+	client_invite(&c);
+
+	zexpect_equal(client_auth(&c, digest, "nobody", &state), CMD_INVITATION_REPLY_USER_AUTH,
+		      "Unknown user was accepted");
+	zexpect_equal(state, AUTH_STATE_INCORRECT_DIGEST);
+
+	zsock_close(c.sock);
+}
+
+static void *netmidi2_setup(void)
+{
+	host_ep.addr4.sin_port = net_htons(HOST_PORT);
+	zassert_ok(netmidi2_host_ep_start(&host_ep));
+
+	return NULL;
+}
+
+ZTEST_SUITE(netmidi2, NULL, netmidi2_setup, NULL, NULL, NULL);
