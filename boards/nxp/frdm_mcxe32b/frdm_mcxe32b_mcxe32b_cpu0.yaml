@@ -17,6 +17,7 @@ supported:
   - can
   - counter
   - crc
+  - edac
   - gpio
   - hwinfo
   - i2c
