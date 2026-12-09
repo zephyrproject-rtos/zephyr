@@ -127,6 +127,17 @@ Or similarly using :c:macro:`NET_MGMT_REGISTER_EVENT_HANDLER`.
 
 .. note::
 
+   With :kconfig:option:`CONFIG_NET_MGMT_EVENT_DIRECT`, the handlers run in the
+   thread that emits the event, with the network management callback lock held,
+   and that thread may hold the lock of a network interface. A handler must not
+   block and must not call functions that lock a network interface, such as most
+   ``net_if`` functions, or take a lock that is held while an event is emitted.
+   Otherwise two threads emitting events can deadlock. Defer such work to another
+   thread or a work queue. With the other event scheduling options, the handlers
+   run in a dedicated thread or in the system work queue.
+
+.. note::
+
    The ``info`` and ``info_length`` arguments are only usable if
    :kconfig:option:`CONFIG_NET_MGMT_EVENT_INFO` is enabled. Otherwise these are
    ``NULL`` and zero.
