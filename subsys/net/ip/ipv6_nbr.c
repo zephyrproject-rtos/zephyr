@@ -2285,13 +2285,29 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 
 			net_if_addr_set_lf(ifaddr, false);
 		}
+
+		/* RFC 4862 ch 5.5.3 e), the preferred lifetime is reset
+		 * whatever happens to the valid lifetime. Only a zero
+		 * Preferred Lifetime is acted on, it deprecates the address.
+		 */
+		net_if_ipv6_addr_set_deprecated(ifaddr, preferred_lifetime == 0U);
 	} else {
+		struct net_if_addr *new_ifaddr;
+
 		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
-			net_if_ipv6_addr_add(iface, &addr,
-					     NET_ADDR_AUTOCONF, 0);
+			new_ifaddr = net_if_ipv6_addr_add(iface, &addr,
+							  NET_ADDR_AUTOCONF, 0);
 		} else {
-			net_if_ipv6_addr_add(iface, &addr, NET_ADDR_AUTOCONF,
-					     valid_lifetime);
+			new_ifaddr = net_if_ipv6_addr_add(iface, &addr, NET_ADDR_AUTOCONF,
+							  valid_lifetime);
+		}
+
+		/* RFC 4862 ch 5.5.3 d), the preferred lifetime comes
+		 * from the option too.
+		 */
+		if (new_ifaddr != NULL && preferred_lifetime == 0U &&
+		    new_ifaddr->addr_type == NET_ADDR_AUTOCONF) {
+			net_if_ipv6_addr_set_deprecated(new_ifaddr, true);
 		}
 	}
 
