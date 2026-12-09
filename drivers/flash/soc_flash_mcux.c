@@ -257,6 +257,30 @@ static int flash_mcux_erase(const struct device *dev, off_t offset,
 	return (rc == kStatus_Success) ? 0 : -EINVAL;
 }
 
+/*
+ * IFR fields are described by their own devicetree nodes and are addressed
+ * absolutely: the reg of an IFR node, and of the nvmem cells below it,
+ * already is the final address. The block base reported by the HAL applies to
+ * the main flash array only, so it must not be added to an IFR address.
+ */
+#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcxw_ifr)
+#define FLASH_MCUX_IFR_RANGE(node_id)							\
+	|| ((off >= (off_t)DT_REG_ADDR(node_id)) &&					\
+	    ((off + (off_t)len) <= (off_t)(DT_REG_ADDR(node_id) + DT_REG_SIZE(node_id))))
+
+static inline bool flash_mcux_is_ifr(off_t off, size_t len)
+{
+	return (false DT_FOREACH_STATUS_OKAY(nxp_mcxw_ifr, FLASH_MCUX_IFR_RANGE));
+}
+#else
+static inline bool flash_mcux_is_ifr(off_t off, size_t len)
+{
+	ARG_UNUSED(off);
+	ARG_UNUSED(len);
+
+	return false;
+}
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(nxp_mcxw_ifr) */
 
 /*
  * @brief Read a flash memory area.
@@ -280,7 +304,13 @@ static int flash_mcux_read(const struct device *dev, off_t offset,
 	 * hidden below the API: until the API export these ranges, we can not
 	 * do any generic validation
 	 */
-	addr = offset + priv->pflash_block_base;
+
+	if (flash_mcux_is_ifr(offset, len)) {
+		/* Already an absolute address, do not apply the array base. */
+		addr = (uint32_t)offset;
+	} else {
+		addr = offset + priv->pflash_block_base;
+	}
 
 #ifdef CONFIG_CHECK_BEFORE_READING
 	/*
