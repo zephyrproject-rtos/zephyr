@@ -2755,8 +2755,7 @@ static int uart_stm32_pm_action(const struct device *dev, enum pm_device_action 
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),	\
 	.dma_cfg = {							\
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),		\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),	\
+		.channel_direction = src_dev##_TO_##dest_dev,		\
 		.cyclic =  STM32_DMA_CONFIG_CYCLIC(			\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),  \
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(		\
@@ -2773,10 +2772,8 @@ static int uart_stm32_pm_action(const struct device *dev, enum pm_device_action 
 		.block_count = 1,					\
 		.dma_callback = uart_stm32_dma_##dir##_cb,		\
 	},								\
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(	\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(	\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,		\
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,		\
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(		\
 		STM32_DT_INST_DMA_FEATURES(index, dir)),
 #endif /* CONFIG_UART_ASYNC_API */
