@@ -201,7 +201,7 @@ static int lis3mdl_pm_action(const struct device *dev, enum pm_device_action act
 #define LIS3MDL_DEFINE(inst)									\
 	static struct lis3mdl_data lis3mdl_data_##inst;						\
 												\
-	static struct lis3mdl_config lis3mdl_config_##inst = {					\
+	static const struct lis3mdl_config lis3mdl_config_##inst = {				\
 		.i2c = I2C_DT_SPEC_INST_GET(inst),						\
 		IF_ENABLED(CONFIG_LIS3MDL_TRIGGER,						\
 			   (.irq_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, irq_gpios, { 0 }),))	\
