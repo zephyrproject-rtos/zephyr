@@ -52,17 +52,16 @@ LOG_MODULE_REGISTER(microchip_vsc8541, CONFIG_PHY_LOG_LEVEL);
 #define PHY_REG_PAGE0_INT_MASK_LINK_CHANGE  BIT(13)
 #define PHY_REG_PAGE0_INT_MASK_FDX_CHANGE   BIT(12)
 
-enum vsc8541_interface {
-	VSC8541_MII,
-	VSC8541_RMII,
-	VSC8541_GMII,
-	VSC8541_RGMII,
-};
+#define PHY_REG_PAGE2_RGMII_CONTROL_RX_CLK_DELAY GENMASK(6, 4)
+#define PHY_REG_PAGE2_RGMII_CONTROL_TX_CLK_DELAY GENMASK(2, 0)
+
+/* Smallest RGMII clock delay of the PHY, 0.2 ns */
+#define VSC8541_RGMII_CLK_DELAY_MIN 0
 
 struct mc_vsc8541_config {
 	uint8_t addr;
 	const struct device *mdio_dev;
-	enum vsc8541_interface microchip_interface_type;
+	uint8_t conn_type;
 	enum phy_link_speed default_speeds;
 	uint8_t rgmii_rx_clk_delay;
 	uint8_t rgmii_tx_clk_delay;
@@ -124,6 +123,43 @@ static int phy_mc_vsc8541_verify_phy_id(const struct device *dev)
 }
 #endif
 
+static int phy_mc_vsc8541_cfg_rgmii_delay(const struct device *dev, uint8_t conn_type)
+{
+	const struct mc_vsc8541_config *cfg = dev->config;
+	uint8_t rx_clk_delay = VSC8541_RGMII_CLK_DELAY_MIN;
+	uint8_t tx_clk_delay = VSC8541_RGMII_CLK_DELAY_MIN;
+
+	if (phy_conn_type_has_rx_delay(conn_type)) {
+		rx_clk_delay = cfg->rgmii_rx_clk_delay;
+	}
+
+	if (phy_conn_type_has_tx_delay(conn_type)) {
+		tx_clk_delay = cfg->rgmii_tx_clk_delay;
+	}
+
+	return phy_mc_vsc8541_write(dev, PHY_REG_PAGE2_RGMII_CONTROL,
+				    FIELD_PREP(PHY_REG_PAGE2_RGMII_CONTROL_RX_CLK_DELAY,
+					       rx_clk_delay) |
+				    FIELD_PREP(PHY_REG_PAGE2_RGMII_CONTROL_TX_CLK_DELAY,
+					       tx_clk_delay));
+}
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int phy_mc_vsc8541_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct mc_vsc8541_config *cfg = dev->config;
+
+	/* The MAC interface can only be set before the reset, the delays at any time */
+	if (!phy_conn_type_is_rgmii(conn_type) || !phy_conn_type_is_rgmii(cfg->conn_type)) {
+		return -ENOTSUP;
+	}
+
+	return phy_mc_vsc8541_cfg_rgmii_delay(dev, conn_type);
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
+
 /**
  * @brief Low level reset procedure that toggles the reset gpio
  */
@@ -180,7 +216,7 @@ static int phy_mc_vsc8541_reset(const struct device *dev)
 #endif
 
 	/* set RGMII mode (must be executed BEFORE software reset -- see datasheet) */
-	if (cfg->microchip_interface_type == VSC8541_RGMII) {
+	if (phy_conn_type_is_rgmii(cfg->conn_type)) {
 		ret = phy_mc_vsc8541_write(dev, PHY_REG_PAGE0_EXT_CONTROL_1,
 					   (0x0 << 13) | (0x2 << 11));
 		if (ret < 0) {
@@ -221,14 +257,11 @@ static int phy_mc_vsc8541_reset(const struct device *dev)
 		}
 	}
 
-	/* configure the RGMII clk delay */
-	reg = 0x0;
-	/* RX_CLK delay */
-	reg |= (cfg->rgmii_rx_clk_delay << 4);
-	/* TX_CLK delay */
-	reg |= (cfg->rgmii_tx_clk_delay << 0);
+	if (!phy_conn_type_is_rgmii(cfg->conn_type)) {
+		return 0;
+	}
 
-	return phy_mc_vsc8541_write(dev, PHY_REG_PAGE2_RGMII_CONTROL, reg);
+	return phy_mc_vsc8541_cfg_rgmii_delay(dev, cfg->conn_type);
 }
 
 /**
@@ -501,6 +534,9 @@ static DEVICE_API(ethphy, mc_vsc8541_phy_api) = {
 	.link_cb_set = phy_mc_vsc8541_link_cb_set,
 	.read = phy_mc_vsc8541_read_ext,
 	.write = phy_mc_vsc8541_write_ext,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = phy_mc_vsc8541_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
@@ -707,15 +743,27 @@ static int phy_mc_vsc8541_init(const struct device *dev)
 	VSC8541_EDGE_RATE(DT_INST_PROP(n, vsc8531_vddmac),   \
 			  DT_INST_PROP(n, vsc8531_edge_slowdown))
 
+/* The macro expands to the register setting for an RGMII clock delay, or to -1. */
+#define VSC8541_RGMII_CLK_DELAY(ps)                                                               \
+	(((ps) == 200) ? 0 : ((ps) == 800) ? 1 : ((ps) == 1100) ? 2 : ((ps) == 1700) ? 3 :        \
+	 ((ps) == 2000) ? 4 : ((ps) == 2300) ? 5 : ((ps) == 2600) ? 6 : ((ps) == 3400) ? 7 : -1)
+
+#define VSC8541_INST_RGMII_CLK_DELAY(n, prop)                                                     \
+	VSC8541_RGMII_CLK_DELAY(DT_INST_PROP_OR(n, prop, 2000))
+
 #define MICROCHIP_VSC8541_INIT(n)                                                                 \
 	BUILD_ASSERT(VSC8541_INST_EDGE_RATE(n) >= 0,                                              \
 		     "Invalid vsc8531,edge-slowdown for vsc8531,vddmac");                         \
+	BUILD_ASSERT(VSC8541_INST_RGMII_CLK_DELAY(n, rx_internal_delay_ps) >= 0,                  \
+		     "Invalid rx-internal-delay-ps");                                             \
+	BUILD_ASSERT(VSC8541_INST_RGMII_CLK_DELAY(n, tx_internal_delay_ps) >= 0,                  \
+		     "Invalid tx-internal-delay-ps");                                             \
 	static const struct mc_vsc8541_config mc_vsc8541_##n##_config = {                         \
 		.addr = DT_INST_REG_ADDR(n),                                                      \
 		.mdio_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),                                     \
-		.microchip_interface_type = DT_INST_ENUM_IDX(n, microchip_interface_type),        \
-		.rgmii_rx_clk_delay = DT_INST_PROP(n, microchip_rgmii_rx_clk_delay),              \
-		.rgmii_tx_clk_delay = DT_INST_PROP(n, microchip_rgmii_tx_clk_delay),              \
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),                 \
+		.rgmii_rx_clk_delay = VSC8541_INST_RGMII_CLK_DELAY(n, rx_internal_delay_ps),      \
+		.rgmii_tx_clk_delay = VSC8541_INST_RGMII_CLK_DELAY(n, tx_internal_delay_ps),      \
 		.pad_edge_rate = VSC8541_INST_EDGE_RATE(n),                                       \
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),                            \
 		RESET_GPIO(n)                                                                     \

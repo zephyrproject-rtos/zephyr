@@ -202,14 +202,12 @@
 	phy1: phy@0 {
 		compatible = "microchip,vsc8541";
 		reg = <0>;
-		microchip,interface-type = "gmii";
 		status = "okay";
 	};
 
 	phy2: phy@1 {
 		compatible = "microchip,vsc8541";
 		reg = <1>;
-		microchip,interface-type = "gmii";
 		status = "okay";
 	};
 };

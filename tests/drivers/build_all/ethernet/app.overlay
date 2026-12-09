@@ -47,13 +47,11 @@
 				ethernet-phy@3 {
 					compatible = "microchip,vsc8541";
 					reg = <0x3>;
-					microchip,interface-type = "rgmii";
 				};
 
 				ethernet-phy@4 {
 					compatible = "microchip,vsc8541";
 					reg = <0x4>;
-					microchip,interface-type = "rmii";
 					vsc8531,vddmac = <3300>;
 					vsc8531,edge-slowdown = <7>;
 				};
