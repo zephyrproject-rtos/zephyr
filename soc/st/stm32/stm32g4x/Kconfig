@@ -19,3 +19,14 @@ config SOC_SERIES_STM32G4X
 	# STM32-specific options
 	select HAS_STM32CUBE
 	select HAS_STM32_FLASH_PREFETCH
+
+if SOC_SERIES_STM32G4X
+
+config SOC_SERIES_STM32G4X_RESET_HW_AFTER_BOOTLOADER
+	bool "Reset hardware state left by the system bootloader"
+	help
+	  Reset RCC, flash, PWR, NVIC, and SysTick state left behind when
+	  the STM32G4 system bootloader jumps to the application without a
+	  hardware reset (for example after USB DFU leave).
+
+endif # SOC_SERIES_STM32G4X
