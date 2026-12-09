@@ -904,14 +904,25 @@ static int arducam_mega_flush(const struct device *dev, bool cancel)
 {
 	struct arducam_mega_data *drv_data = dev->data;
 	struct video_buffer *vbuf;
+	struct k_work_sync sync;
 
-	/* Clear fifo cache */
-	while (!k_fifo_is_empty(&drv_data->fifo_out)) {
-		vbuf = k_fifo_get(&drv_data->fifo_out, K_USEC(10));
-		if (vbuf != NULL) {
-			k_fifo_put(&drv_data->fifo_in, vbuf);
+	if (!cancel) {
+		/* Wait for all the buffers to be filled */
+		while (!k_fifo_is_empty(&drv_data->fifo_in)) {
+			k_sleep(K_MSEC(1));
 		}
+
+		return 0;
 	}
+
+	/* Let a buffer being read complete, then return the others unfilled */
+	(void)k_work_cancel_sync(&drv_data->buf_work, &sync);
+
+	while ((vbuf = k_fifo_get(&drv_data->fifo_in, K_NO_WAIT)) != NULL) {
+		vbuf->bytesused = 0;
+		k_fifo_put(&drv_data->fifo_out, vbuf);
+	}
+
 	return 0;
 }
 
