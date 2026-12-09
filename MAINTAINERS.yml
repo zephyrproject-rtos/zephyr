@@ -5718,7 +5718,6 @@ RISCV Platforms:
     - boards/enjoydigital/litex_vexriscv/
     - boards/lowrisc/opentitan_earlgrey/
     - boards/qemu/riscv*/
-    - boards/sifive/
     - boards/sparkfun/red_v_things_plus/
     - boards/starfive/
     - dts/bindings/riscv/
@@ -6422,6 +6421,21 @@ Shields:
     - "area: Shields"
   tests:
     - sample.shields
+
+SiFive Platforms:
+  status: maintained
+  maintainers:
+    - fkokosinski
+  collaborators:
+    - tgorochowik
+  files:
+    - boards/sifive/
+    - drivers/*/*sifive*
+    - dts/riscv/sifive/
+    - scripts/west_commands/runners/hifive1.py
+    - soc/sifive/
+  labels:
+    - "platform: SiFive"
 
 SiFli SF32LB Platforms:
   status: maintained
