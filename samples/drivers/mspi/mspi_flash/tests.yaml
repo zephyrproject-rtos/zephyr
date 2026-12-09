@@ -33,6 +33,7 @@ tests:
       - frdm_mcxe247@w25q64
       - frdm_mcxe31b@w25q64
       - mini_stm32h743
+      - stm32f769i_disco
       - stm32h573i_dk
       - stm32h5f5j_dk
       - stm32h7_renode_reference_platform
