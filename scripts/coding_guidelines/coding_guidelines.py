@@ -285,10 +285,15 @@ def _declares_pointer(tokens: list[str], star: int) -> bool:
 def _is_token_safe(token: str) -> bool:
     """
     Whether a macro parameter next to 'token' is not an operand of an operator:
-    punctuation that delimits it, or a word ('struct name[]', 'sep F(x)'),
-    which juxtaposes rather than combines.
+    punctuation that delimits it, a word ('struct name[]', 'sep F(x)') or a
+    string literal ('"[" name "]"'), which juxtapose rather than combine.
+    Parentheses would also break string literal concatenation.
     """
-    return token in _PARAM_SAFE_NEIGHBORS or _WORD.fullmatch(token) is not None
+    return (
+        token in _PARAM_SAFE_NEIGHBORS
+        or _WORD.fullmatch(token) is not None
+        or token.startswith('"')
+    )
 
 
 # Statements that end a function's control flow.
@@ -829,7 +834,7 @@ class _Checker:
                     col,
                     "macro-parameter",
                     f"macro parameter '{token}' is used without parentheses in the body, "
-                    f"next to '{before if before not in _PARAM_SAFE_NEIGHBORS else after}' "
+                    f"next to '{before if not _is_token_safe(before) else after}' "
                     "(MISRA C:2012 Rule 20.7)",
                 )
             )
