@@ -383,7 +383,7 @@ static int counter_xec_init(const struct device *dev)
                                                                                                    \
 	static struct counter_xec_data counter_xec_dev_data_##inst;                                \
                                                                                                    \
-	static struct counter_xec_config counter_xec_dev_config_##inst = {                         \
+	static const struct counter_xec_config counter_xec_dev_config_##inst = {                   \
 		.info =                                                                            \
 			{                                                                          \
 				.max_top_value = DT_INST_PROP(inst, max_value),                    \

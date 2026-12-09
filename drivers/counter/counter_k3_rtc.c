@@ -500,7 +500,7 @@ static DEVICE_API(counter, k3_counter_api) = {
 		irq_enable(DT_INST_IRQN(i));						\
 	}										\
 	static struct k3_rtc_counter_data k3_counter_data_##i = {};			\
-	static struct k3_rtc_counter_cfg k3_counter_cfg_##i = {				\
+	static const struct k3_rtc_counter_cfg k3_counter_cfg_##i = {			\
 		.counter_info =								\
 			{								\
 				.freq = 1,						\

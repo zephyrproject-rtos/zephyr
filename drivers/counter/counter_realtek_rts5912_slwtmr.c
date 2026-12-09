@@ -310,7 +310,7 @@ static int counter_rts5912_init(const struct device *dev)
                                                                                                    \
 	static struct counter_rts5912_data counter_rts5912_dev_data_##inst;                        \
                                                                                                    \
-	static struct counter_rts5912_config counter_rts5912_dev_config_##inst = {                 \
+	static const struct counter_rts5912_config counter_rts5912_dev_config_##inst = {           \
 		.info =                                                                            \
 			{                                                                          \
 				.max_top_value = DT_INST_PROP(inst, max_value),                    \

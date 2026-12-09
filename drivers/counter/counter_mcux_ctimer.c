@@ -753,7 +753,7 @@ static DEVICE_API(counter, mcux_ctimer_driver_api) = {
 	COUNTER_LPC_CTIMER_PINCTRL_DEFINE(id) \
 	COUNTER_LPC_CTIMER_MUX_DEFINE(id) \
 	static void mcux_lpc_ctimer_irq_config_##id(const struct device *dev);                     \
-	static struct mcux_lpc_ctimer_config mcux_lpc_ctimer_config_##id = { \
+	static const struct mcux_lpc_ctimer_config mcux_lpc_ctimer_config_##id = { \
 		.info = {						\
 			.max_top_value = UINT32_MAX,			\
 			.flags = COUNTER_CONFIG_INFO_COUNT_UP,		\
