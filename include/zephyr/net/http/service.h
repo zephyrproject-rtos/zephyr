@@ -67,6 +67,12 @@ struct http_resource_desc {
 
 struct http_service_runtime_data {
 	int num_clients;
+
+	IF_ENABLED(CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL, (bool disabled;))
+	/* Internally track whether the service is currently setup (or was attempted to be setup) by
+	 * setup_service.
+	 */
+	IF_ENABLED(CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL, (bool is_setup;))
 };
 
 struct http_service_desc;

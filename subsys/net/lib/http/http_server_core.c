@@ -50,6 +50,7 @@ BUILD_ASSERT(CONFIG_HTTP_SERVER_VERSION > 0,
 #else
 #define HTTP_SERVER_SOCKETS_PER_SERVICE 1
 #endif
+#define HTTP_SERVER_HTTP3_SOCKET_IDX (HTTP_SERVER_SOCKETS_PER_SERVICE - 1)
 #define HTTP_SERVER_MAX_SERVICES CONFIG_HTTP_SERVER_NUM_SERVICES
 #define HTTP_SERVER_MAX_CLIENTS  CONFIG_HTTP_SERVER_MAX_CLIENTS
 #define HTTP_SERVER_SOCK_COUNT                                                                     \
@@ -71,6 +72,11 @@ struct http_server_ctx {
 static struct http_server_ctx server_ctx;
 static K_SEM_DEFINE(server_start, 0, 1);
 static bool server_running;
+
+#define HTTP_SERVER_CMD_STOP_BIT            0
+#define HTTP_SERVER_CMD_RESCAN_SERVICES_BIT 1
+
+static atomic_t http_server_cmd;
 
 #if defined(CONFIG_HTTP_SERVER_TLS_USE_ALPN)
 #if defined(CONFIG_HTTP_SERVER_VERSION_1) || defined(CONFIG_HTTP_SERVER_VERSION_2)
@@ -307,21 +313,170 @@ out:
 	return ret;
 }
 
-int http_server_init(struct http_server_ctx *ctx)
+static bool is_service_h1(const struct http_service_desc *svc)
 {
-	int count = 0;
-	int svc_count;
-	net_socklen_t len;
-	int fd, af, i, required_fds;
-	bool h3 = false, h2 = false, h1 = false;
+	if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_1)) {
+		return false;
+	}
+	if (svc->config != NULL) {
+		return (svc->config->http_ver & HTTP_VERSION_1) != 0 ||
+		       svc->config->http_ver == HTTP_VERSION_ANY;
+	}
+	return true;
+}
+
+static bool is_service_h2(const struct http_service_desc *svc)
+{
+	if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2)) {
+		return false;
+	}
+	if (svc->config != NULL) {
+		return (svc->config->http_ver & HTTP_VERSION_2) != 0 ||
+		       svc->config->http_ver == HTTP_VERSION_ANY;
+	}
+	return true;
+}
+
+static bool is_service_h3(const struct http_service_desc *svc)
+{
+	if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
+		return false;
+	}
+	if (svc->config != NULL) {
+		return (svc->config->http_ver & HTTP_VERSION_3) != 0 ||
+		       svc->config->http_ver == HTTP_VERSION_ANY;
+	}
+	return true;
+}
+
+static void check_service_version_config(const struct http_service_desc *svc)
+{
+	if (svc->config != NULL) {
+		if ((svc->config->http_ver & HTTP_VERSION_1) != 0 &&
+		    !IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_1)) {
+			NET_WARN("HTTP/%d is not enabled but service requires it!", 1);
+		}
+		if ((svc->config->http_ver & HTTP_VERSION_2) != 0 &&
+		    !IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2)) {
+			NET_WARN("HTTP/%d is not enabled but service requires it!", 2);
+		}
+		if ((svc->config->http_ver & HTTP_VERSION_3) != 0 &&
+		    !IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
+			NET_WARN("HTTP/%d is not enabled but service requires it!", 3);
+		}
+	}
+}
+
+static int setup_service(struct http_service_desc *svc,
+			 struct zsock_pollfd fds[static HTTP_SERVER_SOCKETS_PER_SERVICE])
+{
 	struct net_sockaddr_storage addr_storage;
 	const union {
 		struct net_sockaddr *addr;
 		struct net_sockaddr_in *addr4;
 		struct net_sockaddr_in6 *addr6;
-	} addr = {
-		.addr = (struct net_sockaddr *)&addr_storage
-	};
+	} addr = {.addr = (struct net_sockaddr *)&addr_storage};
+	bool h3 = false, h2 = false, h1 = false;
+	bool h12_ok = false, h3_ok = false;
+	net_socklen_t len;
+	int fd, af;
+
+#ifdef CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL
+	if (svc->data->disabled) {
+		return 1;
+	}
+	svc->data->is_setup = true;
+#endif
+
+	/* set the default address (in6addr_any / NET_INADDR_ANY are all 0) */
+	memset(&addr_storage, 0, sizeof(struct net_sockaddr_storage));
+
+	/* Set up the server address struct according to address family */
+	if (IS_ENABLED(CONFIG_NET_IPV6) && svc->host != NULL &&
+	    zsock_inet_pton(NET_AF_INET6, svc->host, &addr.addr6->sin6_addr) == 1) {
+		af = NET_AF_INET6;
+		len = sizeof(*addr.addr6);
+
+		addr.addr6->sin6_family = NET_AF_INET6;
+		addr.addr6->sin6_port = net_htons(*svc->port);
+	} else if (IS_ENABLED(CONFIG_NET_IPV4) && svc->host != NULL &&
+		   zsock_inet_pton(NET_AF_INET, svc->host, &addr.addr4->sin_addr) == 1) {
+		af = NET_AF_INET;
+		len = sizeof(*addr.addr4);
+
+		addr.addr4->sin_family = NET_AF_INET;
+		addr.addr4->sin_port = net_htons(*svc->port);
+	} else if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		/* prefer IPv6 if both IPv6 and IPv4 are supported */
+		af = NET_AF_INET6;
+		len = sizeof(*addr.addr6);
+
+		addr.addr6->sin6_family = NET_AF_INET6;
+		addr.addr6->sin6_port = net_htons(*svc->port);
+	} else if (IS_ENABLED(CONFIG_NET_IPV4)) {
+		af = NET_AF_INET;
+		len = sizeof(*addr.addr4);
+
+		addr.addr4->sin_family = NET_AF_INET;
+		addr.addr4->sin_port = net_htons(*svc->port);
+	} else {
+		LOG_ERR("Neither IPv4 nor IPv6 is enabled");
+		return -EINVAL;
+	}
+
+	h1 = is_service_h1(svc);
+	h2 = is_service_h2(svc);
+	h3 = is_service_h3(svc);
+	h12_ok = fds[0].fd >= 0;
+	h3_ok = fds[HTTP_SERVER_HTTP3_SOCKET_IDX].fd >= 0;
+
+	if ((h1 || h2) && !h12_ok) {
+		fd = setup_h1_h2_socket(svc, af, addr.addr, len);
+		if (fd >= 0) {
+			if (IS_ENABLED(CONFIG_NET_HTTP_SERVER_LOG_LEVEL_DBG)) {
+				char ver_str[sizeof("/1.1/2")] = {0};
+
+				if (h1) {
+					strcat(ver_str, "/1.1");
+				}
+
+				if (h2) {
+					strcat(ver_str, "/2");
+				}
+
+				LOG_DBG("Initialized HTTP%s Service %s:%u", ver_str,
+					svc->host ? svc->host : "<any>", *svc->port);
+			}
+
+			*svc->fd = fd;
+			fds[0].fd = fd;
+			fds[0].events = ZSOCK_POLLIN;
+			h12_ok = true;
+		}
+	}
+
+	if (h3 && !h3_ok) {
+		fd = setup_h3_socket(svc, af, addr.addr, len);
+		if (fd >= 0) {
+			LOG_DBG("Initialized HTTP%s Service %s:%u", "/3",
+				svc->host ? svc->host : "<any>", *svc->port);
+
+			*svc->fd_h3 = fd;
+			fds[HTTP_SERVER_HTTP3_SOCKET_IDX].fd = fd;
+			fds[HTTP_SERVER_HTTP3_SOCKET_IDX].events = ZSOCK_POLLIN;
+			h3_ok = true;
+		}
+	}
+
+	return h12_ok || h3_ok ? 0 : -EIO;
+}
+
+int http_server_init(struct http_server_ctx *ctx)
+{
+	int svc_count;
+	int svc_skipped = 0;
+	int fd, i, required_fds;
+	bool service_ok = false;
 
 	HTTP_SERVICE_COUNT(&svc_count);
 
@@ -340,6 +495,9 @@ int http_server_init(struct http_server_ctx *ctx)
 		ctx->fds[i].fd = INVALID_SOCK;
 	}
 
+	/* Clear stale events from a previous run. */
+	atomic_clear(&http_server_cmd);
+
 	/* Create an eventfd that can be used to trigger events during polling */
 	fd = zvfs_eventfd(0, 0);
 	if (fd < 0) {
@@ -348,140 +506,30 @@ int http_server_init(struct http_server_ctx *ctx)
 		return fd;
 	}
 
-	ctx->fds[count].fd = fd;
-	ctx->fds[count].events = ZSOCK_POLLIN;
-	count++;
+	ctx->fds[0].fd = fd;
+	ctx->fds[0].events = ZSOCK_POLLIN;
 
+	i = 0;
 	HTTP_SERVICE_FOREACH(svc) {
-		/* set the default address (in6addr_any / NET_INADDR_ANY are all 0) */
-		memset(&addr_storage, 0, sizeof(struct net_sockaddr_storage));
+		check_service_version_config(svc);
+		int ret = setup_service(svc, &ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE]);
 
-		h1 = h2 = h3 = false;
-
-		/* Set up the server address struct according to address family */
-		if (IS_ENABLED(CONFIG_NET_IPV6) && svc->host != NULL &&
-		    zsock_inet_pton(NET_AF_INET6, svc->host, &addr.addr6->sin6_addr) == 1) {
-			af = NET_AF_INET6;
-			len = sizeof(*addr.addr6);
-
-			addr.addr6->sin6_family = NET_AF_INET6;
-			addr.addr6->sin6_port = net_htons(*svc->port);
-		} else if (IS_ENABLED(CONFIG_NET_IPV4) && svc->host != NULL &&
-			   zsock_inet_pton(NET_AF_INET, svc->host, &addr.addr4->sin_addr) == 1) {
-			af = NET_AF_INET;
-			len = sizeof(*addr.addr4);
-
-			addr.addr4->sin_family = NET_AF_INET;
-			addr.addr4->sin_port = net_htons(*svc->port);
-		} else if (IS_ENABLED(CONFIG_NET_IPV6)) {
-			/* prefer IPv6 if both IPv6 and IPv4 are supported */
-			af = NET_AF_INET6;
-			len = sizeof(*addr.addr6);
-
-			addr.addr6->sin6_family = NET_AF_INET6;
-			addr.addr6->sin6_port = net_htons(*svc->port);
-		} else if (IS_ENABLED(CONFIG_NET_IPV4)) {
-			af = NET_AF_INET;
-			len = sizeof(*addr.addr4);
-
-			addr.addr4->sin_family = NET_AF_INET;
-			addr.addr4->sin_port = net_htons(*svc->port);
-		} else {
-			LOG_ERR("Neither IPv4 nor IPv6 is enabled");
-			break;
+		if (ret == 0) {
+			service_ok = true;
+		} else if (ret == 1) {
+			svc_skipped++;
 		}
-
-		/* Allow application to specify which HTTP versions to support
-		 * at runtime. If not specified, support all enabled versions.
-		 */
-		if (svc->config != NULL) {
-			if (svc->config->http_ver & HTTP_VERSION_3) {
-				if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
-					NET_WARN("HTTP/%d is not enabled but service requires it!",
-						 3);
-				} else {
-					h3 = true;
-				}
-			}
-
-			if (svc->config->http_ver & HTTP_VERSION_2) {
-				if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2)) {
-					NET_WARN("HTTP/%d is not enabled but service requires it!",
-						 2);
-				} else {
-					h2 = true;
-				}
-			}
-
-			if (svc->config->http_ver & HTTP_VERSION_1) {
-				if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_1)) {
-					NET_WARN("HTTP/%d is not enabled but service requires it!",
-						 1);
-				} else {
-					h1 = true;
-				}
-			}
-
-			if (svc->config->http_ver == HTTP_VERSION_ANY) {
-				h1 = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_1);
-				h2 = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2);
-				h3 = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3);
-			}
-		} else {
-			h1 = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_1);
-			h2 = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2);
-			h3 = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3);
-		}
-
-		if (h1 || h2) {
-			fd = setup_h1_h2_socket(svc, af, addr.addr, len);
-			if (fd >= 0) {
-				if (IS_ENABLED(CONFIG_NET_HTTP_SERVER_LOG_LEVEL_DBG)) {
-					char ver_str[sizeof("/1.1/2")] = {0};
-
-					if (h1) {
-						strcat(ver_str, "/1.1");
-					}
-
-					if (h2) {
-						strcat(ver_str, "/2");
-					}
-
-					LOG_DBG("Initialized HTTP%s Service %s:%u",
-						ver_str,
-						svc->host ? svc->host : "<any>",
-						*svc->port);
-				}
-
-				*svc->fd = fd;
-				ctx->fds[count].fd = fd;
-				ctx->fds[count].events = ZSOCK_POLLIN;
-				count++;
-			}
-		}
-
-		if (h3 && IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
-			fd = setup_h3_socket(svc, af, addr.addr, len);
-			if (fd >= 0) {
-				LOG_DBG("Initialized HTTP%s Service %s:%u", "/3",
-					svc->host ? svc->host : "<any>", *svc->port);
-
-				*svc->fd_h3 = fd;
-				ctx->fds[count].fd = fd;
-				ctx->fds[count].events = ZSOCK_POLLIN;
-				count++;
-			}
-		}
+		++i;
 	}
 
-	if (count == 1) {
+	if (!service_ok && (svc_skipped < svc_count)) {
 		LOG_ERR("All services failed");
 		/* Close eventfd socket */
 		zsock_close(ctx->fds[0].fd);
 		return -ESRCH;
 	}
 
-	ctx->listen_fds = count;
+	ctx->listen_fds = 1 + svc_count * HTTP_SERVER_SOCKETS_PER_SERVICE;
 	ctx->client_fds = ctx->listen_fds + HTTP_SERVER_MAX_CLIENTS;
 
 	required_fds = ctx->client_fds + HTTP3_SERVER_MAX_STREAMS;
@@ -553,6 +601,8 @@ static void close_all_sockets(struct http_server_ctx *ctx)
 	}
 
 	HTTP_SERVICE_FOREACH(svc) {
+		IF_ENABLED(CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL,
+			   (svc->data->is_setup = false;));
 		*svc->fd = -1;
 
 		if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
@@ -1543,6 +1593,61 @@ static void handle_h3_bidi_stream(struct http_server_ctx *ctx, int i,
 	}
 }
 
+#ifdef CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL
+static void http_server_rescan_svc(struct http_server_ctx *ctx)
+{
+	int i = 0;
+	int err = 0;
+
+	HTTP_SERVICE_FOREACH(svc) {
+		if (svc->data->disabled && svc->data->is_setup) {
+			svc->data->is_setup = false;
+			/* Close service sockets */
+			if (ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE].fd != -1) {
+				zsock_close(ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE].fd);
+				invalidate_poll_fd(
+					&ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE]);
+			}
+			if (HTTP_SERVER_SOCKETS_PER_SERVICE == 2 &&
+			    ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE + 1].fd != -1) {
+				zsock_close(
+					ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE + 1].fd);
+				invalidate_poll_fd(
+					&ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE + 1]);
+			}
+			*svc->fd = -1;
+			if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
+				*svc->fd_h3 = -1;
+			}
+
+			/* Close client sockets and HTTP/3 stream sockets associated with disabled
+			 * service.
+			 */
+			for (int client = ctx->listen_fds; client < ctx->client_fds; ++client) {
+				if (ctx->fds[client].fd < 0) {
+					continue;
+				}
+				struct http_client_ctx *client_ctx =
+					&ctx->clients[client - ctx->listen_fds];
+				if (client_ctx->service == svc) {
+					close_h3_or_plain_client(client_ctx, ctx->fds,
+								 ARRAY_SIZE(ctx->fds));
+				}
+			}
+		} else if (!svc->data->disabled && !svc->data->is_setup) {
+			/* Open service sockets */
+			err = setup_service(svc,
+					    &ctx->fds[1 + i * HTTP_SERVER_SOCKETS_PER_SERVICE]);
+			if (err < 0) {
+				LOG_ERR("Failed to setup service %s:%u: %d",
+					svc->host ? svc->host : "<any>", *svc->port, err);
+			}
+		}
+		++i;
+	}
+}
+#endif
+
 static int http_server_run(struct http_server_ctx *ctx)
 {
 	zvfs_eventfd_t value = 0;
@@ -1569,12 +1674,21 @@ static int http_server_run(struct http_server_ctx *ctx)
 			continue;
 		}
 
-		/* Stop event on fds[0] */
+		/* event on fds[0] */
 		if (ctx->fds[0].revents) {
 			zvfs_eventfd_read(ctx->fds[0].fd, &value);
-			LOG_DBG("Received stop event. exiting ..");
-			ret = 0;
-			goto closing;
+
+			if (atomic_test_and_clear_bit(&http_server_cmd, HTTP_SERVER_CMD_STOP_BIT)) {
+				LOG_DBG("Received stop event. exiting ..");
+				ret = 0;
+				goto closing;
+			}
+#ifdef CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL
+			if (atomic_test_and_clear_bit(&http_server_cmd,
+						      HTTP_SERVER_CMD_RESCAN_SERVICES_BIT)) {
+				http_server_rescan_svc(ctx);
+			}
+#endif
 		}
 
 		/* Listen + client connection fds */
@@ -1697,6 +1811,12 @@ int http_server_path_len_without_query(const char *path)
 
 static bool skip_this(const struct http_resource_detail *detail, bool is_websocket)
 {
+#ifdef CONFIG_HTTP_SERVER_RUNTIME_RESOURCE_CONTROL
+	if (detail->disabled) {
+		return true;
+	}
+#endif
+
 	if (is_websocket) {
 		if (detail->type != HTTP_RESOURCE_TYPE_WEBSOCKET) {
 			return true;
@@ -2148,13 +2268,50 @@ int http_server_stop(void)
 	}
 
 	server_running = false;
-	k_sem_reset(&server_start);
+	atomic_set_bit(&http_server_cmd, HTTP_SERVER_CMD_STOP_BIT);
 	zvfs_eventfd_write(server_ctx.fds[0].fd, 1);
+	k_sem_reset(&server_start);
 
 	LOG_DBG("Stopping HTTP server");
 
 	return 0;
 }
+
+#ifdef CONFIG_HTTP_SERVER_RUNTIME_SERVICE_CONTROL
+static int http_service_internal_disable(const struct http_service_desc *service, bool disable)
+{
+	service->data->disabled = disable;
+	if (server_running) {
+		atomic_set_bit(&http_server_cmd, HTTP_SERVER_CMD_RESCAN_SERVICES_BIT);
+		zvfs_eventfd_write(server_ctx.fds[0].fd, 1);
+	}
+	return 0;
+}
+
+int http_service_enable(const struct http_service_desc *service)
+{
+	return http_service_internal_disable(service, false);
+}
+
+int http_service_disable(const struct http_service_desc *service)
+{
+	return http_service_internal_disable(service, true);
+}
+#else
+int http_service_enable(const struct http_service_desc *service)
+{
+	ARG_UNUSED(service);
+
+	return -ENOTSUP;
+}
+
+int http_service_disable(const struct http_service_desc *service)
+{
+	ARG_UNUSED(service);
+
+	return -ENOTSUP;
+}
+#endif
 
 static void http_server_thread(void *p1, void *p2, void *p3)
 {
