@@ -550,7 +550,7 @@ static int i2s_ambiq_configure(const struct device *dev, enum i2s_dir dir,
 	}
 
 	if (AM_HAL_STATUS_SUCCESS != am_hal_i2s_configure(data->i2s_handler, &data->hal_cfg)) {
-		LOG_ERR("i2s_confugre: HAL failed to configure i2s");
+		LOG_ERR("i2s_configure: HAL failed to configure i2s");
 		return -EINVAL;
 	}
 
