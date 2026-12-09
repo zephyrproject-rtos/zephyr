@@ -4209,9 +4209,12 @@ Media unified formats:
     - ngphibang
   files:
     - include/zephyr/pixel/
+    - tests/pixel/
   labels:
     - "area: Display"
     - "area: Video"
+  tests:
+    - pixel.formats
 
 MediaTek Platforms:
   status: maintained
