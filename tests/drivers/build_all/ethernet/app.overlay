@@ -85,7 +85,8 @@
 					reg = <0x8>;
 					reset-gpios = <&test_gpio 0 0>;
 					int-gpios = <&test_gpio 0 0>;
-					ti,interface-type = "rgmii";
+					rx-internal-delay-ps = <1500>;
+					tx-internal-delay-ps = <2500>;
 					status = "okay";
 				};
 
