@@ -1,0 +1,40 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP i.MX RT2660 pixel reformatter capture bridge. Port 0 connects to the
+  MIPI CSI-2 receiver and port 1 to an ISI channel. Only one progressive
+  VC0 stream and one downstream consumer are supported. Each port must
+  have one reciprocal endpoint.
+
+  Capture supports RGB565 and YUV422 8-bit. Other virtual channels are
+  fenced. The block also contains an independent ISI Pixel Link to DCIF
+  PDI converter. Both conversion paths share the same initialization.
+
+compatible: "nxp,imxrt2660-reformatter"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-names:
+    required: true
+    const: ["gate"]
+
+child-binding:
+  child-binding:
+    child-binding:
+      include: video-interfaces.yaml
+      properties:
+        virtual-channel:
+          type: int
+          const: 0
+          default: 0
+          description: |
+            CSI or Pixel Link virtual channel. Defaults to VC0, the only
+            virtual channel supported by the capture bridge.
