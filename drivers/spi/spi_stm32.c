@@ -2602,9 +2602,26 @@ static int spi_stm32_pm_action(const struct device *dev, enum pm_device_action a
 		/* Configure pins for sleep mode */
 		return spi_stm32_pinctrl_apply(dev, PINCTRL_STATE_SLEEP);
 	case PM_DEVICE_ACTION_TURN_ON:
-		/* Configure pins for sleep mode */
+
+		if (IS_ENABLED(CONFIG_POWER_DOMAIN)) {
+			/*
+			 * TURN_ON follows a power loss that cleared the SPI registers, and the
+			 * config that programmed them is owned by the caller of the transfer
+			 * that installed it: it is only guaranteed to live for as long as that
+			 * transfer, so it must not be dereferenced here. Invalidate it instead;
+			 * the next transfer takes the full reconfigure path with its own config.
+			 */
+			data->ctx.config = NULL;
+		}
+
+		/* TURN_ON leaves the device suspended, so keep the pins in their sleep state. */
 		return spi_stm32_pinctrl_apply(dev, PINCTRL_STATE_SLEEP);
 	case PM_DEVICE_ACTION_TURN_OFF:
+		/*
+		 * Domain handling suspends active children before TURN_OFF. The suspend action
+		 * already gates the SPI clock and applies the sleep pin state; already-suspended
+		 * children have completed the same transition.
+		 */
 		break;
 	default:
 		return -ENOTSUP;
