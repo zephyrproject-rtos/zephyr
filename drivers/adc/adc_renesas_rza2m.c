@@ -527,7 +527,7 @@ static int adc_rza2m_init(const struct device *dev)
 		.ref_internal = DT_INST_PROP(idx, vref_mv),                                        \
 		IF_ENABLED(CONFIG_ADC_ASYNC,                                                       \
 					  (.read_async = adc_rza2m_read_async))};                  \
-	static struct adc_rza2m_config adc_rza2m_config_##idx = {                                  \
+	static const struct adc_rza2m_config adc_rza2m_config_##idx = {                            \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(idx)),                                            \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),                              \
 		.clock_subsys = (clock_control_subsys_t)(&clock_subsys##n),                        \
