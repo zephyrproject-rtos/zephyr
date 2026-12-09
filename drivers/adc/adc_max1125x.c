@@ -521,8 +521,8 @@ static int max1125x_channel_setup(const struct device *dev,
 	/* configuration multiplexer */
 	if (max_config->multiplexer) {
 		if (!channel_cfg->differential) {
-			LOG_ERR("6 channel fully supported only supported differential "
-				"differemtial option %i",
+			LOG_ERR("6 channel fully supported only supported "
+				"differential option %i",
 				channel_cfg->differential);
 			return -ENOTSUP;
 		}
