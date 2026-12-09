@@ -605,8 +605,8 @@ static void alarm_irq_handle(const struct device *dev, uint32_t chan)
 	nrf_rtc_event_t evt = NRF_RTC_CHANNEL_EVENT_ADDR(chan);
 	uint32_t int_mask = NRF_RTC_CHANNEL_INT_MASK(chan);
 
-	bool hw_irq_pending = nrfy_rtc_events_process(rtc, NRFY_EVENT_TO_INT_BITMASK(evt)) &
-			      nrfy_rtc_int_enable_check(rtc, NRFY_EVENT_TO_INT_BITMASK(evt));
+	bool hw_irq_pending = nrfy_rtc_int_enable_check(rtc, NRFY_EVENT_TO_INT_BITMASK(evt)) &&
+			      nrfy_rtc_events_process(rtc, NRFY_EVENT_TO_INT_BITMASK(evt));
 	bool sw_irq_pending = data->ipend_adj & BIT(chan);
 
 	if (hw_irq_pending || sw_irq_pending) {
