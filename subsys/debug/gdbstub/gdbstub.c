@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(gdbstub);
 #include <zephyr/sys/util.h>
 
 #include <ctype.h>
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -187,6 +188,16 @@ void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align)
 	ARG_UNUSED(addr);
 	ARG_UNUSED(len);
 	ARG_UNUSED(align);
+}
+
+__weak
+size_t arch_gdb_stop_info(struct gdb_ctx *ctx, char *buf, size_t buflen)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(buflen);
+
+	return 0;
 }
 
 __weak
@@ -567,10 +578,11 @@ out:
 }
 
 /**
- * Send a exception packet "T <value>"
+ * Send a stop reply packet "T <signal> [key:value;]..."
  */
-static int gdb_send_exception(uint8_t *buf, size_t len, uint8_t exception)
+static int gdb_send_exception(struct gdb_ctx *ctx, uint8_t *buf, size_t len)
 {
+	uint8_t exception = ctx->exception;
 	size_t size;
 
 #ifdef CONFIG_GDBSTUB_TRACE
@@ -585,6 +597,8 @@ static int gdb_send_exception(uint8_t *buf, size_t len, uint8_t exception)
 
 	/* Related to 'T' */
 	size++;
+
+	size += arch_gdb_stop_info(ctx, (char *)buf + size, len - size);
 
 	return gdb_send_packet(buf, size);
 }
@@ -605,15 +619,91 @@ static bool gdb_qsupported(uint8_t *buf, size_t len, enum gdb_loop_state *next_s
 		return false;
 	}
 
-	snprintf((char *)buf, len, "PacketSize=%x;QStartNoAckMode+;vContSupported+",
-		 CONFIG_GDBSTUB_BUF_SZ - 1);
+	snprintf((char *)buf, len, "PacketSize=%x;QStartNoAckMode+;vContSupported+%s",
+		 CONFIG_GDBSTUB_BUF_SZ - 1,
+		 (gdb_mem_num_regions > 0) ? ";qXfer:memory-map:read+" : "");
 	gdb_send_str((const char *)buf);
+	return true;
+}
+
+/* Window of a qXfer reply */
+struct gdb_xfer {
+	char *out;
+	size_t offset;
+	size_t len;
+	size_t pos;
+	size_t n;
+};
+
+static void gdb_xfer_add(struct gdb_xfer *x, const char *str)
+{
+	for (; *str != '\0'; str++) {
+		if ((x->pos >= x->offset) && (x->n < x->len)) {
+			x->out[x->n] = *str;
+			x->n++;
+		}
+		x->pos++;
+	}
+}
+
+#define GDB_MEM_MAP_ENTRY "<memory type=\"%s\" start=\"0x%" PRIxPTR "\" length=\"0x%llx\"/>"
+
+/* The format string, with two hex digits per byte of start and length */
+#define GDB_MEM_MAP_ENTRY_SZ \
+	(sizeof(GDB_MEM_MAP_ENTRY) + (2U * (sizeof(uintptr_t) + sizeof(unsigned long long))))
+
+/* qXfer:memory-map:read::offset,length */
+static bool gdb_qxfer_memory_map(uint8_t *buf, size_t len)
+{
+	static const char prefix[] = "qXfer:memory-map:read::";
+	struct gdb_xfer x;
+	char entry[GDB_MEM_MAP_ENTRY_SZ];
+	char *ptr;
+
+	if (!gdb_cmd_is(buf, prefix) || (gdb_mem_num_regions == 0)) {
+		return false;
+	}
+
+	x.offset = strtoul((const char *)buf + sizeof(prefix) - 1, &ptr, 16);
+	if (*ptr != ',') {
+		gdb_send_str(GDB_ERROR_GENERAL);
+		return true;
+	}
+
+	/* Room for the 'm' or 'l' prefix and the terminating NUL */
+	x.len = MIN(strtoul(ptr + 1, NULL, 16), len - 2);
+	x.out = (char *)buf + 1;
+	x.pos = 0;
+	x.n = 0;
+
+	gdb_xfer_add(&x, "<?xml version=\"1.0\"?><memory-map>");
+	for (size_t i = 0; i < gdb_mem_num_regions; i++) {
+		const struct gdb_mem_region *r = &gdb_mem_region_array[i];
+
+		if ((r->attributes & GDB_MEM_REGION_READ) == 0U) {
+			continue;
+		}
+
+		snprintf(entry, sizeof(entry), GDB_MEM_MAP_ENTRY,
+			 ((r->attributes & GDB_MEM_REGION_WRITE) != 0U) ? "ram" : "rom",
+			 r->start, (unsigned long long)(r->end - r->start) + 1ULL);
+		gdb_xfer_add(&x, entry);
+	}
+	gdb_xfer_add(&x, "</memory-map>");
+
+	/* 'm': more data follows, 'l': last chunk */
+	buf[0] = (x.pos > (x.offset + x.n)) ? 'm' : 'l';
+	gdb_send_packet(buf, x.n + 1);
 	return true;
 }
 
 static void gdb_q_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
 {
 	if (gdb_qsupported(buf, len, next_state)) {
+		return;
+	}
+
+	if (gdb_qxfer_memory_map(buf, len)) {
 		return;
 	}
 
@@ -732,7 +822,7 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 	 * GDB break.
 	 */
 	if (not_first_start) {
-		gdb_send_exception(buf, sizeof(buf), ctx->exception);
+		gdb_send_exception(ctx, buf, sizeof(buf));
 	} else {
 		not_first_start = true;
 	}
@@ -968,8 +1058,7 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 
 		/* What cause the pause  */
 		case '?':
-			gdb_send_exception(buf, sizeof(buf),
-					   ctx->exception);
+			gdb_send_exception(ctx, buf, sizeof(buf));
 			break;
 
 		/* Query packets*/

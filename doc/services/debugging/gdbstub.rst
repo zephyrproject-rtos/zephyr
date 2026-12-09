@@ -34,6 +34,7 @@ The following features are supported:
 * Print backtrace
 * Read or write general registers
 * Read or write memory, including binary writes
+* Memory map from the memory region array
 * No-acknowledgment mode
 * Detach and kill
 

@@ -1352,6 +1352,17 @@ int arch_gdb_remove_breakpoint(struct gdb_ctx *ctx, uint8_t type,
 void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align);
 
 /**
+ * @brief Add architecture specific @c key:value; pairs to a stop reply.
+ *
+ * @param[in]  ctx    GDB context
+ * @param[out] buf    Buffer for the pairs
+ * @param[in]  buflen Size of the buffer
+ *
+ * @return Length written
+ */
+size_t arch_gdb_stop_info(struct gdb_ctx *ctx, char *buf, size_t buflen);
+
+/**
  * @brief Set the signal to deliver on resume.
  *
  * Called before arch_gdb_continue() or arch_gdb_step() with the signal
