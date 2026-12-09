@@ -447,7 +447,7 @@ SECTION_FUNC(TEXT, z_hexagon_enhanced_interrupt)
 #if defined(CONFIG_ARCH_STACKWALK) && defined(CONFIG_MULTITHREADING)
 /*
  * Return addresses of the EVENT_EXIT context switch call, zero-terminated.
- * A switch frame whose LR is one of these was saved by a thread preempted
+ * A switch context whose LR is one of these was saved by a thread preempted
  * by an event; arch_stack_walk() unwinds it through the event frame.
  */
 GDATA(z_hexagon_event_switch_ret)
