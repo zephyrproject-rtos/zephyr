@@ -1,0 +1,62 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP Rambus MIPI CSI-2 receiver with a one- or two-lane D-PHY and an
+  unpacked pixel output. Port 0 is the output and port 1 is the sensor
+  input. Data lanes must be in physical order, starting at lane 1.
+
+  The input endpoint's link-frequencies lists the supported D-PHY link
+  clock frequencies (half the lane bit rate). Each frequency has a
+  corresponding nxp,hs-settle entry. The timing values must match the
+  configured escape clock; the driver rejects unlisted link frequencies.
+
+compatible: "nxp,mipi-csi2rx-rambus"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  clock-names:
+    required: true
+    const: ["gate", "core", "escape"]
+    description: |
+      Receiver gate and frequency-reporting clock, core root configuration,
+      and escape root configuration.
+
+  nxp,hs-settle:
+    type: array
+    required: true
+    min-len: 1
+    min: 0
+    max: 63
+    description: |
+      D-PHY data-lane RXHS_SETTLE values, in the same order as the input
+      endpoint's link-frequencies.
+
+  nxp,clock-settle:
+    type: int
+    default: 16
+    min: 0
+    max: 127
+    description: |
+      D-PHY clock-lane RXHS_SETTLE value. Defaults to the SDK-recommended
+      clock-lane setting.
+
+child-binding:
+  child-binding:
+    child-binding:
+      include: video-interfaces.yaml
+      properties:
+        virtual-channel:
+          type: int
+          const: 0
+          default: 0
+          description: |
+            CSI virtual channel. Defaults to VC0, the channel supported
+            by the single-stream video pipeline.
