@@ -2171,5 +2171,100 @@ ZTEST(dhcpv6_tests, test_ra_auto_stop_removes_lease)
 	k_msleep(50);
 }
 
+/* The client may have moved on to soliciting, with a new transaction ID and
+ * no server, by the time the Decline is sent, so it is compared with the
+ * values of the declined lease.
+ */
+static void expect_decline(struct net_if *iface, struct net_pkt *pkt)
+{
+	struct net_dhcpv6_duid_storage duid;
+	uint8_t type;
+
+	(void)net_pkt_skip(pkt, NET_IPV6UDPH_LEN);
+	zassert_ok(net_pkt_read_u8(pkt, &type), "DHCPv6 header incomplete (type)");
+	zassert_equal(type, DHCPV6_MSG_TYPE_DECLINE, "Invalid message type");
+	zassert_ok(net_pkt_skip(pkt, DHCPV6_TID_SIZE), "DHCPv6 header incomplete (tid)");
+
+	verify_dhcpv6_clientid(iface, pkt);
+
+	zassert_ok(dhcpv6_find_serverid(pkt, &duid), "Missing Server ID option");
+	zassert_equal(duid.length, test_serverid.length, "Invalid Server ID length");
+	zassert_mem_equal(&duid.duid, &test_serverid.duid, duid.length,
+			  "Invalid Server ID value");
+
+	verify_dhcpv6_ia_na(iface, pkt, &test_addr);
+
+	set_dhcpv6_test_fn(NULL);
+	k_sem_give(&test_ctx.exchange_complete_sem);
+}
+
+/* A DAD failure on the leased address makes the client decline it, remove it
+ * from the interface and solicit again, RFC 8415 ch. 18.2.8.
+ */
+ZTEST(dhcpv6_tests, test_decline_on_dad_failure)
+{
+	struct net_dhcpv6_params params = {
+		.request_addr = true,
+		.request_prefix = false,
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE);
+
+	test_ctx.reset_dhcpv6 = true;
+	test_dhcpv6_start_and_enter_bound(&params);
+
+	set_dhcpv6_test_fn(expect_decline);
+	net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_FAILED, test_ctx.iface,
+					&test_addr, sizeof(test_addr));
+
+	zassert_ok(k_sem_take(&test_ctx.exchange_complete_sem, K_SECONDS(1)),
+		   "Decline not sent");
+	zexpect_true(WAIT_FOR(test_ctx.iface->config.dhcpv6.state == NET_DHCPV6_SOLICITING,
+			      USEC_PER_SEC, k_msleep(1)),
+		     "Client in state %s after the decline",
+		     net_dhcpv6_state_name(test_ctx.iface->config.dhcpv6.state));
+	zexpect_is_null(net_if_ipv6_addr_lookup_by_iface(test_ctx.iface, &test_addr),
+			"Declined address still on the interface");
+}
+
+static uint8_t test_sent_msg_count;
+
+static void count_sent_message(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	test_sent_msg_count++;
+}
+
+/* A DAD failure on any other address leaves the lease alone. */
+ZTEST(dhcpv6_tests, test_no_decline_on_dad_failure_of_other_addr)
+{
+	static const struct net_in6_addr other_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+							    0, 0, 0, 0, 0, 0, 0, 0x99 } } };
+	struct net_dhcpv6_params params = {
+		.request_addr = true,
+		.request_prefix = false,
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV6_DECLINE_ON_DAD_FAILURE);
+
+	test_ctx.reset_dhcpv6 = true;
+	test_dhcpv6_start_and_enter_bound(&params);
+
+	test_sent_msg_count = 0U;
+	set_dhcpv6_test_fn(count_sent_message);
+	net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_FAILED, test_ctx.iface,
+					&other_addr, sizeof(other_addr));
+	k_msleep(100);
+
+	zexpect_equal(test_sent_msg_count, 0U, "Client sent a message");
+	zexpect_equal(test_ctx.iface->config.dhcpv6.state, NET_DHCPV6_BOUND,
+		      "Client in state %s",
+		      net_dhcpv6_state_name(test_ctx.iface->config.dhcpv6.state));
+	zexpect_not_null(net_if_ipv6_addr_lookup_by_iface(test_ctx.iface, &test_addr),
+			 "Leased address removed");
+}
+
 ZTEST_SUITE(dhcpv6_tests, NULL, dhcpv6_tests_setup, dhcpv6_tests_before,
 	    dhcpv6_tests_after, NULL);
