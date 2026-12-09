@@ -426,7 +426,11 @@ static int sdhc_stm32_send_cmd(struct sdhc_stm32_data *dev_data, SDMMC_TypeDef *
 			       k_yield());
 
 		__SDMMC_CLEAR_FLAG(instance, SDMMC_STATIC_CMD_FLAGS);
-		return ret ? 0 : -ETIMEDOUT;
+		if (!ret) {
+			dev_data->error_code = SDMMC_ERROR_CMD_RSP_TIMEOUT;
+			return -ETIMEDOUT;
+		}
+		return 0;
 	}
 
 	/*
@@ -456,6 +460,7 @@ static int sdhc_stm32_send_cmd(struct sdhc_stm32_data *dev_data, SDMMC_TypeDef *
 		 */
 		if (native_rsp_type != SD_RSP_TYPE_R3 && native_rsp_type != SD_RSP_TYPE_R4) {
 			__SDMMC_CLEAR_FLAG(instance, SDMMC_FLAG_CCRCFAIL);
+			dev_data->error_code = SDMMC_ERROR_CMD_CRC_FAIL;
 			return -EILSEQ;
 		}
 	}
