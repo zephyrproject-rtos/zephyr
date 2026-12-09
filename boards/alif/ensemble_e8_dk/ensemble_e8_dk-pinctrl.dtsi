@@ -108,6 +108,32 @@
 		};
 	};
 
+	ospi0_default: ospi0_default {
+		group0 {
+			/* APS512XXN octal PSRAM */
+			pinmux = <PIN_P3_0__OSPI0_SCLK_B>,
+				 <PIN_P3_1__OSPI0_SCLKN_B>,
+				 <PIN_P3_2__OSPI0_SS0_B>;
+			drive-strength = <12>;
+			slew-rate = "fast";
+		};
+
+		group1 {
+			pinmux = <PIN_P2_0__OSPI0_D0_B>,
+				 <PIN_P2_1__OSPI0_D1_B>,
+				 <PIN_P2_2__OSPI0_D2_B>,
+				 <PIN_P2_3__OSPI0_D3_B>,
+				 <PIN_P2_4__OSPI0_D4_B>,
+				 <PIN_P2_5__OSPI0_D5_B>,
+				 <PIN_P2_6__OSPI0_D6_B>,
+				 <PIN_P2_7__OSPI0_D7_B>,
+				 <PIN_P1_6__OSPI0_RXDS_B>;
+			input-enable;
+			drive-strength = <12>;
+			slew-rate = "fast";
+		};
+	};
+
 	ospi1_default: ospi1_default {
 		group0 {
 			/* IS25WX octal NOR flash */
@@ -195,8 +221,9 @@
 		};
 
 		group1 {
-			/* OSPI1 flash reset, pulled up on the board */
-			pinmux = <PIN_P15_7__LPGPIO>;
+			/* OSPI0 PSRAM and OSPI1 flash resets, pulled up on the board */
+			pinmux = <PIN_P15_6__LPGPIO>,
+				 <PIN_P15_7__LPGPIO>;
 		};
 	};
 

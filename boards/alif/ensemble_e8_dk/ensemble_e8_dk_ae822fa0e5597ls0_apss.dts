@@ -32,6 +32,20 @@
 	status = "okay";
 };
 
+&ospi0 {
+	status = "okay";
+};
+
+&ospi_psram {
+	/* Line fills wrap at the 64-byte cache line of the Cortex-A32 */
+	wrap-size = <64>;
+	status = "okay";
+};
+
+&psram {
+	status = "okay";
+};
+
 &ospi1 {
 	status = "okay";
 };

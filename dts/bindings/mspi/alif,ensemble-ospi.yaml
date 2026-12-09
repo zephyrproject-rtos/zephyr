@@ -7,7 +7,8 @@ description: |
   Synopsys DesignWare SSI with enhanced SPI of the Alif Ensemble SoCs. Every
   instance has an AES block in front of the SSI core that holds the XIP
   enable, the decryption engine and the receive data strobe delay. The
-  first register block is the AES block and the second one is the SSI core.
+  first register block is the AES block, the second one is the SSI core and
+  the third one is the window where the memory on SS0 and SS1 is mapped.
 
 compatible: "alif,ensemble-ospi"
 
