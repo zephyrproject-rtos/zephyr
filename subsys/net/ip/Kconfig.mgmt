@@ -44,6 +44,12 @@ config NET_MGMT_EVENT_DIRECT
 	  Call network event handlers when the event is emitted.
 	  If NET_MGMT_EVENT_INFO is enabled a data pointer is passed to
 	  callback handlers, no info data is copied.
+	  The handlers run in the thread that emits the event, with the
+	  network management callback lock held, and that thread may hold
+	  the lock of a network interface. A handler must not block and
+	  must not call functions that lock a network interface or take a
+	  lock that is held while an event is emitted. Such work has to be
+	  deferred to another thread or a work queue.
 
 endchoice
 
