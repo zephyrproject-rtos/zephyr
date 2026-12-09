@@ -700,7 +700,7 @@ static DEVICE_API(adc, adc_mchp_api) = {
 
 #define ADC_MCHP_CONFIG_DEFN(c, n)                                                                 \
 	static void adc_mchp_config_##c(const struct device *dev);                                 \
-	static struct adc_mchp_dev_config adc_mchp_cfg_##c = {                                     \
+	static const struct adc_mchp_dev_config adc_mchp_cfg_##c = {                               \
 		.regs = (adc_registers_t *)DT_REG_ADDR_BY_NAME(DT_PARENT(c), adc),                 \
 		.fuses = (fuses_calotp_registers_t *)DT_REG_ADDR_BY_NAME(DT_PARENT(c), fuses),     \
 		.pcfg = PINCTRL_DT_DEV_CONFIG_GET(c),                                              \
