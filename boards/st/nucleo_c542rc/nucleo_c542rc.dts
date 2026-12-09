@@ -24,7 +24,9 @@
 
 	aliases {
 		led0 = &green_led_1;
+		rtc = &rtc;
 		sw0 = &user_button;
+		watchdog0 = &iwdg;
 	};
 
 	gpio_keys {
@@ -46,6 +48,10 @@
 			label = "LD1";
 		};
 	};
+};
+
+&clk_lse {
+	status = "okay";
 };
 
 &clk_hse {
@@ -136,6 +142,12 @@
 	status = "okay";
 };
 
+&rtc {
+	clocks = <&rcc STM32_CLOCK(APB3, 21)>,
+		 <&rcc STM32_SRC_LSE RTC_SEL(1)>;
+	status = "okay";
+};
+
 &aes {
 	status = "okay";
 };
@@ -146,6 +158,18 @@
 
 &clk48 {
 	clocks = <&rcc STM32_SRC_PSIDIV3 CK48_SEL(1)>;
+	status = "okay";
+};
+
+&crc {
+	status = "okay";
+};
+
+&rng {
+	status = "okay";
+};
+
+&iwdg {
 	status = "okay";
 };
 
