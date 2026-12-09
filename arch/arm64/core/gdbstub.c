@@ -22,26 +22,26 @@ const struct gdb_mem_region gdb_mem_region_array[] = {
 #endif
 	{
 		.start = (uintptr_t)__text_region_start,
-		.end = (uintptr_t)__text_region_end,
+		.end = (uintptr_t)__text_region_end - 1U,
 		.attributes = GDB_MEM_REGION_RO,
 		.alignment = 0,
 	},
 	{
 		.start = (uintptr_t)__rodata_region_start,
-		.end = (uintptr_t)__rodata_region_end,
+		.end = (uintptr_t)__rodata_region_end - 1U,
 		.attributes = GDB_MEM_REGION_RO,
 		.alignment = 0,
 	},
 	{
 		.start = (uintptr_t)_image_ram_start,
-		.end = (uintptr_t)_image_ram_end,
+		.end = (uintptr_t)_image_ram_end - 1U,
 		.attributes = GDB_MEM_REGION_RW,
 		.alignment = 0,
 	},
 #if defined(CONFIG_NOCACHE_MEMORY)
 	{
 		.start = (uintptr_t)_nocache_ram_start,
-		.end = (uintptr_t)_nocache_ram_end,
+		.end = (uintptr_t)_nocache_ram_end - 1U,
 		.attributes = GDB_MEM_REGION_RW,
 		.alignment = 0,
 	},
@@ -61,7 +61,7 @@ static bool arm64_static_mem_check(uintptr_t addr, uintptr_t last_byte, bool wri
 	for (size_t i = 0U; i < ARRAY_SIZE(arm64_static_regions); i++) {
 		const struct gdb_mem_region *r = &arm64_static_regions[i];
 
-		if ((addr >= r->start) && (last_byte < r->end)) {
+		if ((addr >= r->start) && (last_byte <= r->end)) {
 			return (r->attributes & required) == required;
 		}
 	}

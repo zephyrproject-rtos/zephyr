@@ -31,7 +31,7 @@ struct gdb_mem_region {
 	/** Start address of a memory region */
 	uintptr_t start;
 
-	/** End address of a memory region */
+	/** Last address of a memory region, inclusive */
 	uintptr_t end;
 
 	/** Memory region attributes */

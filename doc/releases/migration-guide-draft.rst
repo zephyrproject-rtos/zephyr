@@ -1745,6 +1745,13 @@ C++
   Applications that define these functions themselves must remove their definitions
   to avoid multiple definition link errors.
 
+GDB Stub
+========
+
+* The ``end`` of a :c:struct:`gdb_mem_region` is the last address of the region, as the ESP32
+  regions already define it. Accesses up to and including ``end`` are now allowed. Regions that set
+  ``end`` one past their last address must subtract 1.
+
 Modbus
 ======
 

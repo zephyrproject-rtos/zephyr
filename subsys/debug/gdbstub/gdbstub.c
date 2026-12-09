@@ -71,10 +71,8 @@ struct gdb_mem_region *find_memory_region(const uintptr_t addr, const size_t len
 	for (idx = 0; idx < gdb_mem_num_regions; idx++) {
 		r = &gdb_mem_region_array[idx];
 
-		if ((addr >= r->start) &&
-		    (addr < r->end) &&
-		    ((addr + len) >= r->start) &&
-		    ((addr + len) < r->end)) {
+		if ((addr >= r->start) && (addr <= r->end) &&
+		    ((len == 0U) || ((len - 1U) <= (r->end - addr)))) {
 			ret = r;
 			break;
 		}
