@@ -1217,9 +1217,8 @@ int nrf_wifi_if_set_config_zep(const struct device *dev,
 
 	/* Commands without FMAC interaction */
 	if (type == ETHERNET_CONFIG_TYPE_MAC_ADDRESS) {
-		if (!net_eth_is_addr_valid((struct net_eth_addr *)&config->mac_address)) {
-			LOG_ERR("%s: Invalid MAC address",
-				__func__);
+		if (net_if_is_admin_up(iface)) {
+			ret = -EACCES;
 			goto unlock;
 		}
 		memcpy(vif_ctx_zep->mac_addr.addr,

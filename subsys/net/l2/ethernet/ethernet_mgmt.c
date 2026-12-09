@@ -50,7 +50,11 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_MAC_ADDRESS) {
-		if (net_if_is_admin_up(iface)) {
+		if (!net_eth_is_addr_valid(&params->mac_address)) {
+			return -EINVAL;
+		}
+
+		if (net_if_is_up(iface)) {
 			return -EACCES;
 		}
 
