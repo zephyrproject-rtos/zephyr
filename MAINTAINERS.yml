@@ -3071,6 +3071,23 @@ Documentation Infrastructure:
     - drivers.uart
     - sample.drivers.uart
 
+"Drivers: Servo":
+  status: maintained
+  maintainers:
+    - sylv1-m
+  files:
+    - doc/hardware/peripherals/servo.rst
+    - drivers/servo/
+    - dts/bindings/servo/
+    - include/zephyr/drivers/servo.h
+    - samples/basic/servo_motor/
+    - tests/drivers/servo/
+  labels:
+    - "area: Servo"
+  tests:
+    - drivers.servo
+    - sample.basic.servo_motor
+
 "Drivers: Stepper":
   status: maintained
   maintainers:
