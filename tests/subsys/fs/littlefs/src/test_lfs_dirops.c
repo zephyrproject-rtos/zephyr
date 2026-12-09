@@ -77,3 +77,35 @@ ZTEST(littlefs, test_lfs_opendir_root_mount)
 	zassert_equal(rc, 0, "readdir of / failed: %d", rc);
 	zassert_true(found, "root_file not listed by readdir of /");
 }
+
+ZTEST(littlefs, test_lfs_stat_root_mount)
+{
+	struct fs_file_t file;
+	struct fs_dirent entry;
+	int stat_file_rc;
+	int stat_missing_rc;
+	enum fs_dir_entry_type file_type;
+	char file_name[sizeof(entry.name)];
+
+	root_mnt.storage_dev = testfs_small_mnt.storage_dev;
+	zassert_equal(testfs_lfs_wipe_partition(&root_mnt), TC_PASS, "failed to wipe partition");
+	zassert_equal(fs_mount(&root_mnt), 0, "failed to mount at /");
+
+	fs_file_t_init(&file);
+	zassert_equal(fs_open(&file, "/a", FS_O_CREATE | FS_O_WRITE), 0, "failed to create /a");
+	zassert_equal(fs_close(&file), 0, "failed to close /a");
+
+	stat_file_rc = fs_stat("/a", &entry);
+	file_type = entry.type;
+	strcpy(file_name, entry.name);
+
+	stat_missing_rc = fs_stat("/b", &entry);
+
+	zassert_equal(fs_unlink("/a"), 0, "failed to remove /a");
+	zassert_equal(fs_unmount(&root_mnt), 0, "failed to unmount /");
+
+	zassert_equal(stat_file_rc, 0, "stat of /a failed: %d", stat_file_rc);
+	zassert_equal(file_type, FS_DIR_ENTRY_FILE, "/a not reported as a file");
+	zassert_str_equal(file_name, "a", "bad name for /a");
+	zassert_equal(stat_missing_rc, -ENOENT, "stat of missing /b returned %d", stat_missing_rc);
+}
