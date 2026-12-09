@@ -7854,13 +7854,18 @@ int net_if_get_name(struct net_if *iface, char *buf, int len)
 		return -EINVAL;
 	}
 
+	k_mutex_lock(&global_lock, K_FOREVER);
+
 	name_len = strlen(net_if_get_config(iface)->name);
 	if (name_len >= len) {
+		k_mutex_unlock(&global_lock);
 		return -ERANGE;
 	}
 
 	/* Copy string and null terminator */
 	memcpy(buf, net_if_get_config(iface)->name, name_len + 1);
+
+	k_mutex_unlock(&global_lock);
 
 	return name_len;
 #else
@@ -7911,9 +7916,13 @@ int net_if_set_name(struct net_if *iface, const char *buf)
 int net_if_get_by_name(const char *name)
 {
 #if defined(CONFIG_NET_INTERFACE_NAME)
+	int ret = -ENOENT;
+
 	if (name == NULL) {
 		return -EINVAL;
 	}
+
+	k_mutex_lock(&global_lock, K_FOREVER);
 
 	STRUCT_SECTION_FOREACH(net_if, iface) {
 		if (!net_if_is_registered(iface)) {
@@ -7922,11 +7931,14 @@ int net_if_get_by_name(const char *name)
 
 		if (strncmp(net_if_get_config(iface)->name, name,
 			    sizeof(net_if_get_config(iface)->name)) == 0) {
-			return net_if_get_by_iface(iface);
+			ret = net_if_get_by_iface(iface);
+			break;
 		}
 	}
 
-	return -ENOENT;
+	k_mutex_unlock(&global_lock);
+
+	return ret;
 #else
 	return -ENOTSUP;
 #endif
