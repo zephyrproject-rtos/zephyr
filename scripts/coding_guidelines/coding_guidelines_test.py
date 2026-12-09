@@ -697,6 +697,10 @@ def test_macro_parameter_next_to_word_clean():
     assert not _rules("#define DEF(_name, ...) struct item _name[] = {__VA_ARGS__};\n")
 
 
+def test_macro_parameter_in_string_literal_concatenation_clean():
+    assert not _rules('#define LOG_AT(fmt, tag, ...) log("[" tag "] " fmt, ##__VA_ARGS__)\n')
+
+
 def test_macro_parameter_before_arrow_flagged():
     assert _rules("#define DATA(dev) (*(struct data *)dev->data)\n") == [("macro-parameter", 1)]
 
