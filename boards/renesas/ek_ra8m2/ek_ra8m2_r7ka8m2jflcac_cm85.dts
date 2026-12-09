@@ -214,7 +214,7 @@ mikrobus_spi: &spi1 {};
 };
 
 &eth0 {
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	local-mac-address = [74 90 50 01 02 05];
 	phy-clock-type = "xtal";
 	phy-handle = <&phy0>;
@@ -235,8 +235,7 @@ mikrobus_spi: &spi1 {};
 		reg = <0>;
 		int-gpios = <&ioportc 13 GPIO_ACTIVE_LOW>;
 		reset-gpios = <&ioport5 14 GPIO_ACTIVE_LOW>;
-		maxlinear,interface-type = "rgmii";
-		maxlinear,rx-internal-delay = "1.5";
+		rx-internal-delay-ps = <1500>;
 		status = "okay";
 	};
 };
