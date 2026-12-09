@@ -1298,7 +1298,7 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 #define NXP_ENET_PHY_MODE(node_id)							\
 	DT_ENUM_HAS_VALUE(node_id, phy_connection_type, mii) ? NXP_ENET_MII_MODE :	\
 	(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rmii) ? NXP_ENET_RMII_MODE :	\
-	(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii) ? NXP_ENET_RGMII_MODE :	\
+	(ETH_DT_CONN_TYPE_IS_RGMII(node_id) ? NXP_ENET_RGMII_MODE :			\
 	NXP_ENET_INVALID_MII_MODE))
 
 #ifdef CONFIG_MDIO_NXP_ENET

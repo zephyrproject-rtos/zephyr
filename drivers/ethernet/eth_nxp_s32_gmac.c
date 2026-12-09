@@ -590,7 +590,10 @@ BUILD_ASSERT((CONFIG_ETH_NXP_S32_TX_RING_BUF_SIZE % FEATURE_GMAC_DATA_BUS_WIDTH_
 		"CONFIG_ETH_NXP_S32_TX_RING_BUF_SIZE must be multiple of the data bus width");
 
 #define ETH_NXP_S32_MAC_MII(n)								\
-	_CONCAT(_CONCAT(GMAC_, DT_INST_STRING_UPPER_TOKEN(n, phy_connection_type)), _MODE)
+	COND_CODE_1(ETH_DT_INST_CONN_TYPE_IS_RGMII(n), (GMAC_RGMII_MODE),		\
+		    (_CONCAT(_CONCAT(GMAC_,						\
+				     DT_INST_STRING_UPPER_TOKEN(n, phy_connection_type)),\
+			     _MODE)))
 
 #define ETH_NXP_S32_IRQ_INIT(n, name)							\
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(n, name, irq),					\

@@ -73,8 +73,7 @@ DWMAC_ASSERT_BUFFER_ALIGNMENT(DATA_BUS_WIDTH);
 #elif DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, internal) && defined(CONFIG_SOC_FAMILY_MCXA)
 #define PHY_MODE 0U
 #define PHY_INTERNAL 1U
-#elif DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, rgmii) &&                                     \
-	defined(CONFIG_SOC_SERIES_IMXRT11XX)
+#elif ETH_DT_INST_CONN_TYPE_IS_RGMII(0) && defined(CONFIG_SOC_SERIES_IMXRT11XX)
 #define PHY_MODE 1U
 #define PHY_INTERNAL 0U
 #else
@@ -177,8 +176,7 @@ BUILD_ASSERT(DT_INST_NODE_HAS_PROP(0, resets) || IS_ENABLED(CONFIG_SOC_SERIES_MC
 	     "Ethernet node is missing the resets property");
 
 /* The mii/rmii cases above are not valid for RT11xx, where INTF_SEL 1 is RGMII. */
-BUILD_ASSERT(!IS_ENABLED(CONFIG_SOC_SERIES_IMXRT11XX) ||
-		     DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, rgmii),
+BUILD_ASSERT(!IS_ENABLED(CONFIG_SOC_SERIES_IMXRT11XX) || ETH_DT_INST_CONN_TYPE_IS_RGMII(0),
 	     "RT11xx ENET_QOS: only RGMII is supported");
 
 static const struct reset_dt_spec eth_reset = RESET_DT_SPEC_INST_GET_OR(0, {0});

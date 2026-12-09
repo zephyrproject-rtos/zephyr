@@ -8,6 +8,7 @@
 
 #include <zephyr/net/dsa_core.h>
 #include <zephyr/drivers/ptp_clock.h>
+#include <zephyr/net/phy.h>
 
 #define NETC_BD_ALIGN 128
 
@@ -21,7 +22,7 @@
 		 ? kNETC_MiiMode                                                                   \
 		 : (DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rmii)                          \
 			    ? kNETC_RmiiMode                                                       \
-			    : (DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii)              \
+			    : (ETH_DT_CONN_TYPE_IS_RGMII(node_id)                                  \
 				       ? kNETC_RgmiiMode                                           \
 				       : (DT_ENUM_HAS_VALUE(node_id, phy_connection_type, gmii)    \
 						  ? kNETC_GmiiMode                                 \
