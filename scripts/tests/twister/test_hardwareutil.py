@@ -128,6 +128,7 @@ def hwmgr() -> HardwareReservationManager:
     # fmt: off
     hwmap.duts = [
         DUT(id='dut1', platform='platform1', serial='serial1', fixtures=['fixture1:param1']),
+        DUT(id='pre-programmed', platform='platform1', serial='serial-pre', pre_programmed=True),
         DUT(id='dut2', platform='platform1', serial='serial2'),
         DUT(id='dut3', platform='platform1', serial='serial3', fixtures=['fixture1:param2', 'fixture2']),
         DUT(id='dut4', platform='platform1', serial='serial4', fixtures=['fixture1:param3', 'fixture3']),
@@ -140,6 +141,39 @@ def hwmgr() -> HardwareReservationManager:
     return HardwareReservationManager(hwmap, platform='platform1', harness_config=HarnessConfig())
 
 
+def test_hardwareutil_pre_programmed_required_device(hwmap: HardwareMap):
+    config = HarnessConfig(
+        required_devices=[RequiredDevice(platform='platform1', pre_programmed=True)]
+    )
+    manager = HardwareReservationManager(hwmap, platform='platform1', harness_config=config)
+
+    manager.reserve_duts()
+
+    assert manager.reserved_duts[1].pre_programmed
+    manager.release_duts()
+
+
+def test_hardwareutil_pre_programmed_required_device_any_platform(hwmap: HardwareMap):
+    config = HarnessConfig(required_devices=[RequiredDevice(pre_programmed=True)])
+    manager = HardwareReservationManager(hwmap, platform='platform1', harness_config=config)
+
+    manager.reserve_duts()
+
+    assert manager.reserved_duts[0].platform == 'platform1'
+    assert manager.reserved_duts[1].platform == 'platform1'
+    assert manager.reserved_duts[1].pre_programmed
+    manager.release_duts()
+
+
+def test_hardwareutil_excludes_pre_programmed_main_dut(hwmgr):
+    hwmgr.hwm.duts[0].pre_programmed = True
+
+    hwmgr.reserve_duts()
+
+    assert hwmgr.reserved_duts[0].id == 'dut2'
+    hwmgr.release_duts()
+
+
 @pytest.mark.parametrize(
     ('harness_config', 'reserved_duts'),
     [
@@ -149,7 +183,7 @@ def hwmgr() -> HardwareReservationManager:
         (HarnessConfig(fixture=['fixture1', 'fixture2']), ['dut3']),  # dut_two_fixtures
         (  # required_devices
             HarnessConfig(required_devices=[RequiredDevice(), RequiredDevice()]),
-            ['dut1', 'dut2', 'dut3'],
+            ['dut1', 'pre-programmed', 'dut2'],
         ),
         (  # required_other_platform
             HarnessConfig(required_devices=[RequiredDevice(platform='platform2')]),
