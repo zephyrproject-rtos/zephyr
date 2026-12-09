@@ -500,6 +500,14 @@ static int websocket_internal_disconnect(struct websocket_context *ctx)
 
 	(void)sock_obj_core_dealloc(ctx->sock);
 
+	/* Another thread can take the context again as soon as it is
+	 * released, and websocket_register() or websocket_connect() sets the
+	 * new descriptors only some steps later. Until then the context must
+	 * not keep the old ones, or a search for them could find it.
+	 */
+	ctx->sock = -1;
+	ctx->real_sock = -1;
+
 	websocket_context_unref(ctx);
 
 	return ret;
@@ -1067,6 +1075,15 @@ static int wait_rx(int sock, int timeout)
 	};
 	int ret;
 
+	/* The close handler writes -1 to the real socket of the context, and
+	 * a receive in another thread can still read it. poll() ignores a
+	 * negative descriptor and would wait for the whole timeout, forever
+	 * with SYS_FOREVER_MS.
+	 */
+	if (sock < 0) {
+		return -EBADF;
+	}
+
 	ret = zsock_poll(&fds, 1, timeout);
 	if (ret < 0) {
 		return ret;
@@ -1431,6 +1448,7 @@ static struct websocket_context *websocket_search(int sock)
 int websocket_unregister(int sock)
 {
 	struct websocket_context *ctx;
+	int real_sock;
 
 	if (sock < 0) {
 		return -EINVAL;
@@ -1442,15 +1460,17 @@ int websocket_unregister(int sock)
 		return -ENOENT;
 	}
 
-	if (ctx->real_sock < 0) {
+	real_sock = ctx->real_sock;
+	if (real_sock < 0) {
 		return -EALREADY;
 	}
 
+	/* Closing the websocket releases the context, and websocket_register()
+	 * in another thread can take it again at once. Do not access ctx after
+	 * this point.
+	 */
 	(void)zsock_close(sock);
-	(void)zsock_close(ctx->real_sock);
-
-	ctx->real_sock = -1;
-	ctx->sock = -1;
+	(void)zsock_close(real_sock);
 
 	return 0;
 }
