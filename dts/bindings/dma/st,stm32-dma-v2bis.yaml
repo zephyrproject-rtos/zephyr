@@ -17,17 +17,6 @@ description: |
       -bit 5 : DMA  cyclic mode config
                 0x0: STM32_DMA_MODE_NORMAL
                 0x1: STM32_DMA_MODE_CYCLIC
-      -bit 6-7 : Direction (see dma.h)
-                0x0: STM32_DMA_MEMORY_TO_MEMORY: MEM to MEM
-                0x1: STM32_DMA_MEMORY_TO_PERIPH: MEM to PERIPH
-                0x2: STM32_DMA_PERIPH_TO_MEMORY: PERIPH to MEM
-                0x3: reserved for PERIPH to PERIPH
-      -bit 9 : Peripheral Increment Address
-               0x0: STM32_DMA_PERIPH_NO_INC: no address increment between transfers
-               0x1: STM32_DMA_PERIPH_INC: increment address between transfers
-      -bit 10 : Memory Increment Address
-               0x0: STM32_DMA_MEM_NO_INC: no address increment between transfers
-               0x1: STM32_DMA_MEM_INC: increment address between transfers
       -bit 11-12 : Peripheral data size
                0x0: STM32_DMA_PERIPH_8BITS: Byte (8 bits)
                0x1: STM32_DMA_PERIPH_16BITS: Half-word (16 bits)
@@ -45,10 +34,6 @@ description: |
                0x2: STM32_DMA_PRIORITY_HIGH: high
                0x3: STM32_DMA_PRIORITY_VERY_HIGH: very high
 
-  Example of dma usual combination for peripheral transfer
-       #define STM32_DMA_PERIPH_TX	(STM32_DMA_MEMORY_TO_PERIPH | STM32_DMA_MEM_INC)
-       #define STM32_DMA_PERIPH_RX	(STM32_DMA_PERIPH_TO_MEMORY | STM32_DMA_MEM_INC)
-
   Example of dma node for stm32f103
      dma1: dma-controller@40020400 {
          compatible = "st,stm32-dma-v2bis";
@@ -62,8 +47,8 @@ description: |
     Rx using channel 2
     spi1 {
      compatible = "st,stm32-spi";
-     dmas = <&dma1 3 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-            <&dma1 2 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+     dmas = <&dma1 3 STM32_DMA_PRIORITY_HIGH>,
+            <&dma1 2 STM32_DMA_PRIORITY_HIGH>;
      dma-names = "tx", "rx";
     };
 
