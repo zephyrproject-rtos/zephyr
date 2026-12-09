@@ -662,7 +662,9 @@ static int sdhc_spi_request(const struct device *dev,
 				continue;
 			}
 			if ((cmd->opcode == SD_WRITE_SINGLE_BLOCK) ||
-				(cmd->opcode == SD_WRITE_MULTIPLE_BLOCK)) {
+				(cmd->opcode == SD_WRITE_MULTIPLE_BLOCK) ||
+				(cmd->opcode == SDIO_RW_EXTENDED &&
+				 (cmd->arg & BIT(SDIO_CMD_ARG_RW_SHIFT)))) {
 				ret = sdhc_spi_write_data(dev, data);
 			} else {
 				ret = sdhc_spi_read_data(dev, data);
