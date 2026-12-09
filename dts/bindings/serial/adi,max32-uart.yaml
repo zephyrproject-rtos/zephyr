@@ -22,7 +22,7 @@ properties:
 
   clock-source:
     type: int
-    enum: [0, 1, 2, 3, 4, 5]
+    enum: [0, 1, 2, 3, 4, 5, 11]
     description: |
       Clock source to be used by the UART peripheral. The following options
       are available:
@@ -32,6 +32,7 @@ properties:
       - 3: "ADI_MAX32_PRPH_CLK_SRC_ERFO" External Radio Frequency Oscillator
       - 4: "ADI_MAX32_PRPH_CLK_SRC_ERTCO" External Real-Time Clock Oscillator
       - 5: "ADI_MAX32_PRPH_CLK_SRC_INRO" Internal Ring Oscillator
+      - 11: "ADI_MAX32_PRPH_CLK_SRC_AOD" Always-On Domain clock (LPUART only)
       The target device might not support all option please take a look on
       target device user guide
 
