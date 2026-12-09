@@ -2553,11 +2553,39 @@ enum bt_security_err bt_security_err_get(uint8_t hci_err)
 #endif /* defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC) */
 
 #if defined(CONFIG_BT_SMP)
+/* Record which key the link uses after an HCI event reported the outcome of an encryption.
+ * The event takes the properties of the key that the host gave to the controller for it
+ * (bt_conn_le.pending_enc_key), whatever the outcome.
+ */
+static void le_enc_key_update(struct bt_conn *conn, uint8_t status, bool is_encrypted)
+{
+	atomic_val_t key = atomic_clear(&conn->le.pending_enc_key);
+
+	if (status != 0U) {
+		/* The link stays as it was. */
+		return;
+	}
+
+	if (!is_encrypted) {
+		(void)atomic_clear(&conn->le.enc_key);
+		return;
+	}
+
+	/* The host gives a key to the controller for every encryption that it starts
+	 * or answers. Without a record of one, the properties of the key in use stay.
+	 */
+	if (key != 0) {
+		(void)atomic_set(&conn->le.enc_key, key);
+	}
+}
+
 static bool update_sec_level(struct bt_conn *conn)
 {
-	if (conn->le.keys && (conn->le.keys->flags & BT_KEYS_AUTHENTICATED)) {
-		if (conn->le.keys->flags & BT_KEYS_SC &&
-		    conn->le.keys->enc_size == BT_SMP_MAX_ENC_KEY_SIZE) {
+	atomic_val_t key = atomic_get(&conn->le.enc_key);
+
+	if ((key & BT_CONN_LE_ENC_KEY_AUTHENTICATED) != 0) {
+		if ((key & BT_CONN_LE_ENC_KEY_SC) != 0 &&
+		    (key & BT_CONN_LE_ENC_KEY_SIZE_MASK) == BT_SMP_MAX_ENC_KEY_SIZE) {
 			conn->sec_level = BT_SECURITY_L4;
 		} else {
 			conn->sec_level = BT_SECURITY_L3;
@@ -2586,6 +2614,12 @@ static void hci_encrypt_change(struct net_buf *buf)
 		LOG_ERR("Unable to look up conn with handle %u", handle);
 		return;
 	}
+
+#if defined(CONFIG_BT_SMP)
+	if (bt_conn_is_le(conn)) {
+		le_enc_key_update(conn, status, evt->encrypt != 0U);
+	}
+#endif /* CONFIG_BT_SMP */
 
 	if (status) {
 		bt_conn_security_changed(conn, status,
@@ -2668,6 +2702,12 @@ static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
 		LOG_ERR("Unable to look up conn with handle %u", handle);
 		return;
 	}
+
+#if defined(CONFIG_BT_SMP)
+	if (bt_conn_is_le(conn)) {
+		le_enc_key_update(conn, status, true);
+	}
+#endif /* CONFIG_BT_SMP */
 
 	if (status) {
 		bt_conn_security_changed(conn, status,

@@ -622,6 +622,55 @@ static uint8_t get_encryption_key_size(struct bt_smp *smp)
 	return MIN(req->max_key_size, rsp->max_key_size);
 }
 
+/* The pairing method authenticates the key that this pairing generates */
+static bool pairing_key_is_authenticated(struct bt_smp *smp)
+{
+	switch (smp->method) {
+	case LE_SC_OOB:
+	case LEGACY_OOB:
+		return true;
+	case PASSKEY_DISPLAY:
+	case PASSKEY_INPUT:
+	case PASSKEY_CONFIRM:
+		return atomic_test_bit(smp->flags, SMP_FLAG_SC);
+	case JUST_WORKS:
+	default:
+		return false;
+	}
+}
+
+/* BT_CONN_LE_ENC_KEY_* flags of the key that this pairing generates */
+static uint32_t pairing_key_flags(struct bt_smp *smp)
+{
+	uint32_t flags = 0U;
+
+	if (pairing_key_is_authenticated(smp)) {
+		flags |= BT_CONN_LE_ENC_KEY_AUTHENTICATED;
+	}
+
+	if (atomic_test_bit(smp->flags, SMP_FLAG_SC)) {
+		flags |= BT_CONN_LE_ENC_KEY_SC;
+	}
+
+	return flags;
+}
+
+/* BT_CONN_LE_ENC_KEY_* flags of a stored key */
+static uint32_t stored_key_flags(const struct bt_keys *keys)
+{
+	uint32_t flags = 0U;
+
+	if ((keys->flags & BT_KEYS_AUTHENTICATED) != 0U) {
+		flags |= BT_CONN_LE_ENC_KEY_AUTHENTICATED;
+	}
+
+	if ((keys->flags & BT_KEYS_SC) != 0U) {
+		flags |= BT_CONN_LE_ENC_KEY_SC;
+	}
+
+	return flags;
+}
+
 /* Check that if a new pairing procedure with an existing bond will not lower
  * the established security level of the bond.
  */
@@ -2551,8 +2600,8 @@ static uint8_t legacy_pairing_random(struct bt_smp *smp)
 		/* Rand and EDiv are 0 for the STK */
 		(void)memset(ediv, 0, sizeof(ediv));
 		(void)memset(rand, 0, sizeof(rand));
-		if (bt_conn_le_start_encryption(conn, rand, ediv, tmp,
-						get_encryption_key_size(smp))) {
+		if (bt_conn_le_start_encryption(conn, rand, ediv, tmp, get_encryption_key_size(smp),
+						pairing_key_flags(smp))) {
 			LOG_ERR("Failed to start encryption");
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
@@ -2950,6 +2999,8 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
 		}
 
+		(void)atomic_set(&conn->le.pending_enc_key,
+				 (atomic_val_t)(enc_size | pairing_key_flags(smp)));
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PAIRING_KEY);
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 		return true;
@@ -2974,6 +3025,8 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
 		}
 
+		(void)atomic_set(&conn->le.pending_enc_key,
+				 (atomic_val_t)(enc_size | stored_key_flags(conn->le.keys)));
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 		return true;
 	}
@@ -2990,6 +3043,8 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint
 				     BT_SMP_MAX_ENC_KEY_SIZE - enc_size);
 		}
 
+		(void)atomic_set(&conn->le.pending_enc_key,
+				 (atomic_val_t)(enc_size | stored_key_flags(conn->le.keys)));
 		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
 		return true;
 	}
@@ -4286,10 +4341,9 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 		goto pair;
 	}
 
-	if (bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
-					conn->le.keys->ltk.ediv,
-					conn->le.keys->ltk.val,
-					conn->le.keys->enc_size) < 0) {
+	if (bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand, conn->le.keys->ltk.ediv,
+					conn->le.keys->ltk.val, conn->le.keys->enc_size,
+					stored_key_flags(conn->le.keys)) < 0) {
 		LOG_ERR("Failed to start encryption");
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -4592,8 +4646,8 @@ static uint8_t smp_dhkey_check(struct bt_smp *smp, struct net_buf *buf)
 		/* Rand and EDiv are 0 */
 		(void)memset(ediv, 0, sizeof(ediv));
 		(void)memset(rand, 0, sizeof(rand));
-		if (bt_conn_le_start_encryption(smp->chan.chan.conn, rand, ediv,
-						smp->tk, enc_size) < 0) {
+		if (bt_conn_le_start_encryption(smp->chan.chan.conn, rand, ediv, smp->tk, enc_size,
+						pairing_key_flags(smp)) < 0) {
 			LOG_ERR("Failed to start encryption");
 			return BT_SMP_ERR_UNSPECIFIED;
 		}
@@ -5885,11 +5939,10 @@ int bt_smp_start_security(struct bt_conn *conn)
 		}
 
 		/* LE SC LTK and legacy central LTK are stored in same place */
-		err = bt_conn_le_start_encryption(conn,
-						  conn->le.keys->ltk.rand,
-						  conn->le.keys->ltk.ediv,
-						  conn->le.keys->ltk.val,
-						  conn->le.keys->enc_size);
+		err = bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
+						  conn->le.keys->ltk.ediv, conn->le.keys->ltk.val,
+						  conn->le.keys->enc_size,
+						  stored_key_flags(conn->le.keys));
 		if (err) {
 			return err;
 		}
@@ -5950,26 +6003,16 @@ void bt_smp_update_keys(struct bt_conn *conn)
 	 * it is important to store it since type is used to determine
 	 * security level upon encryption
 	 */
-	switch (smp->method) {
-	case LE_SC_OOB:
-	case LEGACY_OOB:
-		conn->le.keys->flags |= BT_KEYS_OOB;
+	if (pairing_key_is_authenticated(smp)) {
 		conn->le.keys->flags |= BT_KEYS_AUTHENTICATED;
-		break;
-	case PASSKEY_DISPLAY:
-	case PASSKEY_INPUT:
-	case PASSKEY_CONFIRM:
-		if (atomic_test_bit(smp->flags, SMP_FLAG_SC)) {
-			conn->le.keys->flags |= BT_KEYS_AUTHENTICATED;
-			break;
+
+		if (smp->method == LE_SC_OOB || smp->method == LEGACY_OOB) {
+			conn->le.keys->flags |= BT_KEYS_OOB;
 		}
-		/* fallthrough */
-	case JUST_WORKS:
-	default:
+	} else {
 		/* unauthenticated key, clear it */
 		conn->le.keys->flags &= ~BT_KEYS_OOB;
 		conn->le.keys->flags &= ~BT_KEYS_AUTHENTICATED;
-		break;
 	}
 
 	conn->le.keys->enc_size = get_encryption_key_size(smp);
