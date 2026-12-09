@@ -68,7 +68,7 @@ uintptr_t arch_coredump_stack_ptr_get(const struct k_thread *thread)
 	if (thread == _current) {
 		sp = hexagon_fault_sp;
 	} else {
-		sp = (uintptr_t)thread->switch_handle;
+		sp = thread->callee_saved.r29_sp;
 	}
 
 	/* sp == start + size is an empty stack, not an overflow. */

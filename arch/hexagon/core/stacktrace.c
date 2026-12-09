@@ -7,7 +7,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/arch/hexagon/exception.h>
 #include <zephyr/kernel_structs.h>
-#include <switch_frame.h>
 #include <event_context.h>
 
 #define MAX_STACK_FRAMES CONFIG_ARCH_STACKWALK_MAX_FRAMES
@@ -151,16 +150,8 @@ void arch_stack_walk(stack_trace_callback_fn callback_fn, void *cookie,
 			fp = ((const uint32_t *)fp)[0];
 		}
 	} else {
-		uintptr_t frame_addr = (uintptr_t)thread->switch_handle;
-		const uint32_t *frame;
-
-		if (!in_stack_bound(frame_addr, SWITCH_FRAME_SIZE, thread)) {
-			return;
-		}
-
-		frame = (const uint32_t *)frame_addr;
-		fp = frame[SWITCH_FP_LR / 4];
-		lr = frame[SWITCH_FP_LR / 4 + 1];
+		fp = thread->callee_saved.r30_fp;
+		lr = thread->callee_saved.r31_lr;
 
 		/*
 		 * Preempted by an event: fp is the EVENT_ENTRY frame, right
