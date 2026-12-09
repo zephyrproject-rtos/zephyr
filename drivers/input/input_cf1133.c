@@ -100,6 +100,7 @@ INPUT_TOUCH_STRUCT_CHECK(struct cf1133_config);
 
 /* CF1133 data */
 struct cf1133_data {
+	struct input_common_data common;
 	/** Device pointer. */
 	const struct device *dev;
 	/** Work queue (for deferred read). */
@@ -282,7 +283,8 @@ static int cf1133_process(const struct device *dev)
 		data->pressed = true;
 
 		input_touchscreen_report_pos(dev, x, y);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
+		input_sync(dev);
 		LOG_DBG("Finger %s x = %i y = %i",
 			data->pressed_old ? "keeps touching" : "is touching", x, y);
 	} else {
@@ -290,7 +292,8 @@ static int cf1133_process(const struct device *dev)
 
 		if (data->pressed_old) {
 			/* Finger removed */
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0);
+			input_sync(dev);
 			LOG_DBG("Finger is removed");
 		}
 	}

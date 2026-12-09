@@ -62,6 +62,7 @@ struct iqs211b_config {
 };
 
 struct iqs211b_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work_delayable work;
 	int64_t retry_deadline;
@@ -221,16 +222,14 @@ static void iqs211b_report(const struct device *dev, uint8_t flags)
 	}
 
 	if ((changed & IQS211B_SYSFLAGS0_PROX) != 0U) {
-		bool last = (changed & IQS211B_SYSFLAGS0_TOUCH) == 0U;
-
-		input_report_key(dev, config->prox_code, (flags & IQS211B_SYSFLAGS0_PROX) != 0U,
-				 last);
+		input_report_key(dev, config->prox_code, (flags & IQS211B_SYSFLAGS0_PROX) != 0U);
 	}
 
 	if ((changed & IQS211B_SYSFLAGS0_TOUCH) != 0U) {
-		input_report_key(dev, config->touch_code, (flags & IQS211B_SYSFLAGS0_TOUCH) != 0U,
-				 true);
+		input_report_key(dev, config->touch_code, (flags & IQS211B_SYSFLAGS0_TOUCH) != 0U);
 	}
+
+	input_sync(dev);
 }
 
 static void iqs211b_work_handler(struct k_work *work)

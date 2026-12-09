@@ -61,6 +61,10 @@ static void input_cb(struct input_event *evt, void *user_data)
 
 	ARG_UNUSED(user_data);
 
+	if (evt->type != INPUT_EV_KEY) {
+		return;
+	}
+
 	kb_evt.code = evt->code;
 	kb_evt.value = evt->value;
 	if (k_msgq_put(&kb_msgq, &kb_evt, K_NO_WAIT) != 0) {

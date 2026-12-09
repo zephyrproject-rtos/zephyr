@@ -73,6 +73,7 @@ LOG_MODULE_REGISTER(ft6146, CONFIG_INPUT_LOG_LEVEL);
 #define EVENT_FLAG_MASK         0xC0U
 
 struct ft6146_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work work;
 #ifdef CONFIG_INPUT_FT6146_INTERRUPT
@@ -116,9 +117,11 @@ static void ft6146_process_touch(const struct device *dev, uint8_t status)
 	LOG_DBG("event_flag:%d, x:%d, y:%d", event_flag, x, y);
 	if ((event_flag == CTP_DOWN) || (event_flag == CTP_MOVE)) {
 		input_touchscreen_report_pos(dev, x, y);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1);
+		input_sync(dev);
 	} else if (event_flag == CTP_UP) {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0);
+		input_sync(dev);
 	}
 }
 

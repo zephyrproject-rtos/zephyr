@@ -38,16 +38,25 @@ bool input_queue_empty(void)
 }
 
 int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value, bool sync,
+		 uint8_t type, uint16_t code, int32_t value,
 		 k_timeout_t timeout)
 {
+	struct input_common_data *common = (dev != NULL) ? dev->data : NULL;
 	struct input_event evt = {
 		.dev = dev,
-		.sync = sync,
 		.type = type,
 		.code = code,
 		.value = value,
 	};
+
+	if (type == INPUT_EV_SYN) {
+		if (!IS_ENABLED(CONFIG_INPUT_SYNC)) {
+			return 0;
+		}
+		if (common != NULL && !common->sync_pending) {
+			return 0;
+		}
+	}
 
 #ifdef CONFIG_INPUT_MODE_THREAD
 	int ret;
@@ -64,8 +73,16 @@ int input_report(const struct device *dev,
 		return ret;
 	}
 
+	if (IS_ENABLED(CONFIG_INPUT_SYNC) && common != NULL) {
+		common->sync_pending = (type != INPUT_EV_SYN);
+	}
+
 	return 0;
 #else
+	if (IS_ENABLED(CONFIG_INPUT_SYNC) && common != NULL) {
+		common->sync_pending = (type != INPUT_EV_SYN);
+	}
+
 	input_process(&evt);
 	return 0;
 #endif

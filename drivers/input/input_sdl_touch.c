@@ -14,51 +14,63 @@
 
 LOG_MODULE_REGISTER(sdl_input, CONFIG_INPUT_LOG_LEVEL);
 
+struct sdl_touch_data {
+	struct input_common_data common;
+	struct sdl_input_data bottom;
+};
+
 static void sdl_input_callback(struct sdl_input_data *data)
 {
 	if (data->just_released == true) {
-		input_report_key(data->dev, INPUT_BTN_TOUCH, 0, true);
+		input_report_key(data->dev, INPUT_BTN_TOUCH, 0);
+		input_sync(data->dev);
 		data->just_released = false;
 	}
 
 	if (data->pressed) {
-		input_report_abs(data->dev, INPUT_ABS_X, data->x, false);
-		input_report_abs(data->dev, INPUT_ABS_Y, data->y, false);
-		input_report_key(data->dev, INPUT_BTN_TOUCH, 1, true);
+		input_report_abs(data->dev, INPUT_ABS_X, data->x);
+		input_report_abs(data->dev, INPUT_ABS_Y, data->y);
+		input_report_key(data->dev, INPUT_BTN_TOUCH, 1);
+		input_sync(data->dev);
 	}
 
 	if (data->middle_pending) {
-		input_report_key(data->dev, INPUT_BTN_MIDDLE, data->middle, true);
+		input_report_key(data->dev, INPUT_BTN_MIDDLE, data->middle);
+		input_sync(data->dev);
 		data->middle_pending = false;
 	}
 
 	if (data->right_pending) {
-		input_report_key(data->dev, INPUT_BTN_RIGHT, data->right, true);
+		input_report_key(data->dev, INPUT_BTN_RIGHT, data->right);
+		input_sync(data->dev);
 		data->right_pending = false;
 	}
 
 	if (data->wheel != 0) {
-		input_report_rel(data->dev, INPUT_REL_WHEEL, data->wheel, true);
+		input_report_rel(data->dev, INPUT_REL_WHEEL, data->wheel);
+		input_sync(data->dev);
 		data->wheel = 0;
 	}
 }
 
 static int sdl_init(const struct device *dev)
 {
-	struct sdl_input_data *data = dev->data;
+	struct sdl_touch_data *data = dev->data;
 
 	LOG_INF("Init '%s' device", dev->name);
 
-	data->dev = dev;
-	data->callback = sdl_input_callback;
-	sdl_input_init_bottom(data);
+	data->bottom.dev = dev;
+	data->bottom.callback = sdl_input_callback;
+	sdl_input_init_bottom(&data->bottom);
 
 	return 0;
 }
 
 #define INPUT_SDL_TOUCH_DEFINE(inst)                                                               \
-	static struct sdl_input_data sdl_data_##inst = {                                           \
-		.display_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(inst, display)),              \
+	static struct sdl_touch_data sdl_data_##inst = {                                           \
+		.bottom = {                                                                        \
+			.display_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(inst, display)),      \
+		},                                                                                 \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, sdl_init, NULL, &sdl_data_##inst, NULL, POST_KERNEL,           \
 			      CONFIG_INPUT_INIT_PRIORITY, NULL);

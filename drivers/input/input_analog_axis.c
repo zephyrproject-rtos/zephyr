@@ -43,6 +43,7 @@ struct analog_axis_config {
 };
 
 struct analog_axis_data {
+	struct input_common_data common;
 	struct k_sem cal_lock;
 	analog_axis_raw_data_t raw_data_cb;
 	struct k_timer timer;
@@ -217,11 +218,12 @@ static void analog_axis_loop(const struct device *dev)
 		}
 
 		if (axis_data->last_out != out) {
-			input_report_abs(dev, axis_cfg->axis, out, true);
+			input_report_abs(dev, axis_cfg->axis, out);
 		}
 		axis_data->last_out = out;
 	}
 
+	input_sync(dev);
 }
 
 static void analog_axis_thread(void *arg1, void *arg2, void *arg3)

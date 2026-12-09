@@ -27,6 +27,10 @@ static void lvgl_button_process_event(struct input_event *evt, void *user_data)
 	const struct lvgl_button_input_config *cfg = dev->config;
 	uint8_t i;
 
+	if (evt->type != INPUT_EV_KEY) {
+		return;
+	}
+
 	for (i = 0; i < cfg->num_codes; i++) {
 		if (evt->code == cfg->input_codes[i]) {
 			break;

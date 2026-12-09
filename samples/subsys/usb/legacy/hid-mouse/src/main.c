@@ -58,6 +58,10 @@ static void input_cb(struct input_event *evt, void *user_data)
 
 	ARG_UNUSED(user_data);
 
+	if (evt->type != INPUT_EV_KEY) {
+		return;
+	}
+
 	switch (evt->code) {
 	case INPUT_KEY_0:
 		rwup_if_suspended();

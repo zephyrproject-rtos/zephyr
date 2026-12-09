@@ -41,6 +41,6 @@ void input_touchscreen_report_pos(const struct device *dev,
 		}
 	}
 
-	input_report_abs(dev, reported_x_code, reported_x, false);
-	input_report_abs(dev, reported_y_code, reported_y, false);
+	input_report_abs(dev, reported_x_code, reported_x);
+	input_report_abs(dev, reported_y_code, reported_y);
 }
