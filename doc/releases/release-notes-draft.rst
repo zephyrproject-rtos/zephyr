@@ -167,6 +167,12 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* Network buffers
+
+  * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
+    to a given alignment. The data of heap pool buffers is now aligned for any type
+    (``max_align_t``), which costs a few bytes of heap per buffer.
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
