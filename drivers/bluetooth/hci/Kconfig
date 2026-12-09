@@ -41,6 +41,7 @@ config BT_H4_STARTUP_SYNC
 config BT_H5
 	bool "H:5 UART [EXPERIMENTAL]"
 	select BT_UART
+	select H5_CODEC
 	select EXPERIMENTAL
 	select BT_SYSTEM_WORKQUEUE_COOP
 	default y

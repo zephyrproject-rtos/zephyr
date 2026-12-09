@@ -167,6 +167,13 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* Micro Core
+
+  * The experimental :ref:`micro_core` service transfers acknowledged payloads over
+    application-provided byte streams. It uses shared H:5 framing, payload CRC, link setup,
+    bounded retries and duplicate suppression. A two-board UART sample shows the transport
+    and resynchronization.
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
