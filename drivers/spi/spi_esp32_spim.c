@@ -9,6 +9,9 @@
 /* Include esp-idf headers first to avoid redefining BIT() macro */
 #include <hal/spi_hal.h>
 #include <hal/spi_ll.h>
+#if defined(CONFIG_ESP32_SPI_TARGET) && SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+#include <esp_private/periph_ctrl.h>
+#endif
 #include <esp_attr.h>
 #include <esp_clk_tree.h>
 #include <zephyr/cache.h>
@@ -28,6 +31,7 @@ LOG_MODULE_REGISTER(esp32_spi, CONFIG_SPI_LOG_LEVEL);
 #endif
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/pm/policy.h>
+#include <zephyr/spinlock.h>
 #include "spi_context.h"
 #include "spi_esp32_spim.h"
 
@@ -228,6 +232,72 @@ static void spi_esp32_dma_tx_start(const struct device *dev, uint8_t *buf, size_
 	spi_hal_hw_prepare_tx(hw);
 	spi_dma_ll_tx_start((spi_dma_dev_t *)hw, 0, &data->dma_desc_tx);
 }
+
+#if defined(CONFIG_ESP32_SPI_TARGET) && SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+/*
+ * On ESP32, early CS deassertion leaves the target RX DMA stuck until the
+ * shared SPI-DMA module is reset. Defer the reset while the other host is busy.
+ */
+static struct k_spinlock spi_esp32_dma_lock;
+static uint8_t spi_esp32_dma_busy_mask;
+static bool spi_esp32_dma_reset_pending;
+
+static int IRAM_ATTR spi_esp32_dma_busy(const struct device *dev)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+
+	while (true) {
+		k_spinlock_key_t key = k_spin_lock(&spi_esp32_dma_lock);
+
+		if (!spi_esp32_dma_reset_pending) {
+			spi_esp32_dma_busy_mask |= (uint8_t)BIT(cfg->dma_host);
+			k_spin_unlock(&spi_esp32_dma_lock, key);
+			return 0;
+		}
+
+		k_spin_unlock(&spi_esp32_dma_lock, key);
+		/* An ISR cannot wait for the other host's completion interrupt. */
+		if (k_is_in_isr()) {
+			return -EBUSY;
+		}
+		struct spi_esp32_data *data = dev->data;
+		k_spinlock_key_t target_key = k_spin_lock(&data->target_lock);
+		bool cancelled = data->target_state == SPI_ESP32_TARGET_PREPARING &&
+				 data->target_release_pending;
+
+		k_spin_unlock(&data->target_lock, target_key);
+		if (cancelled) {
+			return -ECANCELED;
+		}
+		k_usleep(1);
+	}
+}
+
+static void IRAM_ATTR spi_esp32_dma_idle(const struct device *dev, bool need_reset)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+	k_spinlock_key_t key = k_spin_lock(&spi_esp32_dma_lock);
+
+	spi_esp32_dma_busy_mask &= (uint8_t)~BIT(cfg->dma_host);
+	if (need_reset) {
+		spi_esp32_dma_reset_pending = true;
+	}
+
+	if (spi_esp32_dma_reset_pending && (spi_esp32_dma_busy_mask == 0U)) {
+		PERIPH_RCC_ATOMIC()
+		{
+			uint32_t chan_sel = DPORT_READ_PERI_REG(DPORT_SPI_DMA_CHAN_SEL_REG);
+
+			DPORT_SET_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG, DPORT_SPI_DMA_RST);
+			DPORT_CLEAR_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG, DPORT_SPI_DMA_RST);
+			DPORT_WRITE_PERI_REG(DPORT_SPI_DMA_CHAN_SEL_REG, chan_sel);
+		}
+		spi_esp32_dma_reset_pending = false;
+	}
+
+	k_spin_unlock(&spi_esp32_dma_lock, key);
+}
+#endif /* CONFIG_ESP32_SPI_TARGET && SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND */
 #endif /* SOC_GDMA_SUPPORTED */
 
 static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *tx_buf,
@@ -319,6 +389,15 @@ static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *
 	 * For ESP32/ESP32-S2, DMA is integrated into the SPI peripheral.
 	 * Use spi_dma_ll_* functions to control it.
 	 */
+#if defined(CONFIG_ESP32_SPI_TARGET) && SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+	if (cfg->dma_enabled) {
+		int err = spi_esp32_dma_busy(dev);
+
+		if (err != 0) {
+			return err;
+		}
+	}
+#endif
 	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
 		spi_esp32_dma_rx_start(dev, hal_trans->rcv_buffer, len_bytes);
 	}
@@ -374,6 +453,10 @@ static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *
 		if (hal_trans->send_buffer) {
 			dma_stop(cfg->dma_dev, cfg->dma_tx_ch);
 		}
+	}
+#elif defined(CONFIG_ESP32_SPI_TARGET) && SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+	if (cfg->dma_enabled) {
+		spi_esp32_dma_idle(dev, false);
 	}
 #endif
 
@@ -699,19 +782,81 @@ free:
 }
 
 #ifdef CONFIG_ESP32_SPI_TARGET
+static inline uint8_t *spi_esp32_target_tx_buf(const struct device *dev)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+	struct spi_esp32_data *data = dev->data;
+
+	if (data->target_hal.use_dma && (cfg->dma_buf != NULL) &&
+	    (CONFIG_SPI_ESP32_DMA_BUF_SIZE > SOC_SPI_MAXIMUM_BUFFER_SIZE)) {
+		return cfg->dma_buf;
+	}
+
+	return data->target_tx_buf;
+}
+
+static inline uint8_t *spi_esp32_target_rx_buf(const struct device *dev)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+	struct spi_esp32_data *data = dev->data;
+
+	if (data->target_hal.use_dma && (cfg->dma_buf != NULL) &&
+	    (CONFIG_SPI_ESP32_DMA_BUF_SIZE > SOC_SPI_MAXIMUM_BUFFER_SIZE)) {
+		return cfg->dma_buf + SPI_DMA_BUF_RX_OFFSET;
+	}
+
+	return data->target_rx_buf;
+}
+
+static inline size_t spi_esp32_target_buf_size(const struct device *dev)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+	struct spi_esp32_data *data = dev->data;
+
+	if (data->target_hal.use_dma && (cfg->dma_buf != NULL) &&
+	    (CONFIG_SPI_ESP32_DMA_BUF_SIZE > SOC_SPI_MAXIMUM_BUFFER_SIZE)) {
+		return CONFIG_SPI_ESP32_DMA_BUF_SIZE;
+	}
+
+	return SOC_SPI_MAXIMUM_BUFFER_SIZE;
+}
+
+static void IRAM_ATTR spi_esp32_target_dma_stop(const struct device *dev)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+
+#if defined(SOC_GDMA_SUPPORTED)
+	dma_stop(cfg->dma_dev, cfg->dma_rx_ch);
+	dma_stop(cfg->dma_dev, cfg->dma_tx_ch);
+#else
+	spi_dev_t *hw = cfg->spi;
+
+	hw->dma_in_link.stop = 1;
+	hw->dma_out_link.stop = 1;
+	spi_dma_ll_rx_reset((spi_dma_dev_t *)hw, 0);
+	spi_dma_ll_tx_reset((spi_dma_dev_t *)hw, 0);
+#endif
+}
+
 /*
  * A controller clocks the whole frame within one chip-select assertion, so the
- * scattered transfer buffers are coalesced into a single FIFO-sized transfer.
+ * scattered transfer buffers are coalesced into a single contiguous staging
+ * buffer (either the 64-byte FIFO buffer or the per-instance DMA buffer).
  */
-static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
+static int IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 {
+	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_esp32_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	spi_slave_hal_context_t *hal = &data->target_hal;
-	size_t max_frames = SOC_SPI_MAXIMUM_BUFFER_SIZE / data->dfs;
+	uint8_t *tx_buf = spi_esp32_target_tx_buf(dev);
+	uint8_t *rx_buf = spi_esp32_target_rx_buf(dev);
+	size_t max_frames = spi_esp32_target_buf_size(dev) / data->dfs;
 	bool msb = (ctx->config->operation & SPI_TRANSFER_LSB) == 0U;
 	size_t off = 0;
 	size_t frames = 0;
+	int err = 0;
+	k_spinlock_key_t key;
 
 	data->target_rx_seg_cnt = 0;
 
@@ -731,12 +876,12 @@ static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 		chunk = MIN(chunk, max_frames - frames);
 
 		if ((ctx->tx_buf != NULL) && msb && (data->dfs > 1U)) {
-			spi_esp32_frames_to_bitstream(&data->target_tx_buf[off], ctx->tx_buf, chunk,
+			spi_esp32_frames_to_bitstream(&tx_buf[off], ctx->tx_buf, chunk,
 						      data->word_size, data->dfs, false);
 		} else if (ctx->tx_buf != NULL) {
-			memcpy(&data->target_tx_buf[off], ctx->tx_buf, chunk * data->dfs);
+			memcpy(&tx_buf[off], ctx->tx_buf, chunk * data->dfs);
 		} else {
-			memset(&data->target_tx_buf[off], 0, chunk * data->dfs);
+			memset(&tx_buf[off], 0, chunk * data->dfs);
 		}
 
 		if (ctx->rx_buf) {
@@ -755,68 +900,184 @@ static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 
 	data->target_frames = frames;
 
-	hal->tx_buffer = data->target_tx_buf;
-	hal->rx_buffer = data->target_rx_buf;
+	hal->tx_buffer = tx_buf;
+	hal->rx_buffer = rx_buf;
 	hal->bitlen = (frames * data->dfs) << 3;
 
-#ifdef SOC_GDMA_SUPPORTED
-	hal->use_dma = false;
-	spi_slave_hal_hw_reset(hal);
-	spi_slave_hal_push_tx_buffer(hal);
-	/* Reset the TX FIFO after the push so it reloads from the registers. */
-	spi_slave_hal_hw_fifo_reset(hal, true, false);
-	spi_slave_hal_set_trans_bitlen(hal);
-	spi_slave_hal_user_start(hal);
-#else
 	size_t len = frames * data->dfs;
 
-	hal->use_dma = true;
+#ifdef SOC_GDMA_SUPPORTED
+	if (hal->use_dma) {
+		size_t dma_rx_len = ROUND_UP(len, 4U);
 
-	spi_esp32_dma_desc_setup(&data->dma_desc_tx, data->target_tx_buf, len, false);
-	spi_esp32_dma_desc_setup(&data->dma_desc_rx, data->target_rx_buf, len, true);
+		sys_cache_data_flush_and_invd_range(rx_buf, dma_rx_len);
+		err = spi_esp32_gdma_config(dev, SPI_DMA_RX, rx_buf, dma_rx_len);
+		if (err != 0) {
+			return err;
+		}
+
+		sys_cache_data_flush_range(tx_buf, len);
+		err = spi_esp32_gdma_config(dev, SPI_DMA_TX, tx_buf, len);
+		if (err != 0) {
+			return err;
+		}
+	}
+#else
+	spi_esp32_dma_desc_setup(&data->dma_desc_tx, tx_buf, len, false);
+	spi_esp32_dma_desc_setup(&data->dma_desc_rx, rx_buf, ROUND_UP(len, 4U), true);
+#if SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+	err = spi_esp32_dma_busy(dev);
+	if (err != 0) {
+		return err;
+	}
+#endif
+#endif
+
+	key = k_spin_lock(&data->target_lock);
+	if (data->target_release_pending) {
+#if SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+		spi_esp32_dma_idle(dev, false);
+#endif
+		err = -ECANCELED;
+		goto out;
+	}
 
 	spi_slave_hal_hw_reset(hal);
+#ifdef SOC_GDMA_SUPPORTED
+	if (hal->use_dma) {
+		spi_slave_hal_hw_prepare_rx(hal->hw);
+		err = spi_esp32_gdma_start(dev, SPI_DMA_RX);
+		if (err != 0) {
+			goto out;
+		}
 
+		spi_slave_hal_hw_prepare_tx(hal->hw);
+		err = spi_esp32_gdma_start(dev, SPI_DMA_TX);
+		if (err != 0) {
+			dma_stop(cfg->dma_dev, cfg->dma_rx_ch);
+			goto out;
+		}
+	} else {
+		spi_slave_hal_push_tx_buffer(hal);
+		/* Reset the TX FIFO after the push so it reloads from the registers. */
+		spi_slave_hal_hw_fifo_reset(hal, true, false);
+	}
+#else
 	spi_dma_ll_tx_reset((spi_dma_dev_t *)hal->hw, 0);
 	spi_dma_ll_rx_reset((spi_dma_dev_t *)hal->hw, 0);
 	spi_slave_hal_hw_prepare_tx(hal->hw);
 	spi_slave_hal_hw_prepare_rx(hal->hw);
 	spi_dma_ll_tx_start((spi_dma_dev_t *)hal->hw, 0, &data->dma_desc_tx);
 	spi_dma_ll_rx_start((spi_dma_dev_t *)hal->hw, 0, &data->dma_desc_rx);
-
+#endif
 	spi_slave_hal_set_trans_bitlen(hal);
 	spi_slave_hal_enable_data_line(hal);
 	spi_slave_hal_user_start(hal);
-#endif
+	data->target_state = SPI_ESP32_TARGET_ARMED;
+	spi_ll_enable_int(cfg->spi);
+
+out:
+	k_spin_unlock(&data->target_lock, key);
+	return err;
 }
 
-/* Scatter the received data back into the original spi_context RX buffers. */
-static void IRAM_ATTR spi_esp32_target_transfer(const struct device *dev)
+/* Scatter the received data back into the original spi_context RX buffers.
+ * Returns true if the external controller terminated the transaction before
+ * clocking all armed frames.
+ */
+static bool IRAM_ATTR spi_esp32_target_transfer(const struct device *dev)
 {
 	struct spi_esp32_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	spi_slave_hal_context_t *hal = &data->target_hal;
+	uint8_t *rx_buf = spi_esp32_target_rx_buf(dev);
 	bool msb = (ctx->config->operation & SPI_TRANSFER_LSB) == 0U;
-	size_t rcv_bytes = 0;
+	bool dma_aborted = false;
+	size_t actual_frames;
+	size_t actual_bytes;
+	size_t rcv_frames = 0;
 
 	spi_slave_hal_store_result(hal);
 
+	if (hal->use_dma) {
+#if SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+		dma_aborted = spi_slave_hal_dma_need_reset(hal);
+#endif
+		spi_esp32_target_dma_stop(dev);
+#if SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+		spi_esp32_dma_idle(dev, dma_aborted);
+#endif
+		sys_cache_data_invd_range(rx_buf, ROUND_UP(data->target_frames * data->dfs, 4U));
+	}
+
+	actual_frames = (spi_slave_hal_get_rcv_bitlen(hal) / 8U) / data->dfs;
+	actual_bytes = MIN(actual_frames, data->target_frames) * data->dfs;
+
 	for (size_t i = 0; i < data->target_rx_seg_cnt; i++) {
-		uint8_t *src = &data->target_rx_buf[data->target_rx_seg[i].off];
+		size_t seg_off = data->target_rx_seg[i].off;
+
+		if (seg_off >= actual_bytes) {
+			break;
+		}
+
+		size_t seg_bytes = MIN(data->target_rx_seg[i].len, actual_bytes - seg_off);
+		size_t seg_frames = seg_bytes / data->dfs;
+
+		if (seg_frames == 0U) {
+			break;
+		}
+
+		seg_bytes = seg_frames * data->dfs;
+		uint8_t *src = &rx_buf[seg_off];
 
 		if (msb && (data->dfs > 1U)) {
-			spi_esp32_bitstream_to_frames(data->target_rx_seg[i].buf, src,
-						      data->target_rx_seg[i].len / data->dfs,
+			spi_esp32_bitstream_to_frames(data->target_rx_seg[i].buf, src, seg_frames,
 						      data->word_size, data->dfs, false);
 		} else {
-			memcpy(data->target_rx_seg[i].buf, src, data->target_rx_seg[i].len);
+			memcpy(data->target_rx_seg[i].buf, src, seg_bytes);
 		}
-		rcv_bytes += data->target_rx_seg[i].len;
+		rcv_frames += seg_frames;
 	}
 
 	/* Arming counted all armed frames; report only those actually stored. */
 	ctx->recv_frames -= data->target_frames;
-	ctx->recv_frames += rcv_bytes / data->dfs;
+	ctx->recv_frames += rcv_frames;
+
+	return (actual_frames < data->target_frames) || dma_aborted;
+}
+
+static void IRAM_ATTR spi_esp32_target_complete(const struct device *dev, int status)
+{
+	struct spi_esp32_data *data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+	k_spinlock_key_t key;
+
+#if CONFIG_PM
+	spi_esp32_pm_policy_state_lock_put(dev);
+#endif
+	key = k_spin_lock(&data->target_lock);
+#ifdef CONFIG_SPI_ASYNC
+	if (ctx->asynchronous) {
+		spi_callback_t callback = ctx->callback;
+		void *userdata = ctx->callback_data;
+
+		if (status == 0) {
+			status = ctx->recv_frames;
+		}
+		data->target_state = SPI_ESP32_TARGET_IDLE;
+		if (data->target_release_pending || !(ctx->config->operation & SPI_LOCK_ON)) {
+			spi_context_unlock_unconditionally(ctx);
+		}
+		k_spin_unlock(&data->target_lock, key);
+		if (callback != NULL) {
+			callback(dev, status, userdata);
+		}
+		return;
+	}
+#endif
+	/* The synchronous waiter releases ownership after consuming the status. */
+	spi_context_complete(ctx, dev, status);
+	k_spin_unlock(&data->target_lock, key);
 }
 #endif /* CONFIG_ESP32_SPI_TARGET */
 
@@ -829,21 +1090,41 @@ static void IRAM_ATTR spi_esp32_isr(void *arg)
 	int ret;
 
 #ifdef CONFIG_ESP32_SPI_TARGET
-	if (data->target_mode) {
-		spi_esp32_target_transfer(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->target_lock);
 
-		if (spi_esp32_transfer_ongoing(data)) {
-			spi_esp32_target_arm(dev);
-		} else {
+	if (data->target_mode) {
+		if (data->target_state != SPI_ESP32_TARGET_ARMED) {
 			spi_ll_disable_int(cfg->spi);
 			spi_ll_clear_int_stat(cfg->spi);
-			spi_context_complete(&data->ctx, dev, 0);
-#if CONFIG_PM
-			spi_esp32_pm_policy_state_lock_put(dev);
-#endif
+			k_spin_unlock(&data->target_lock, key);
+			return;
 		}
+
+		bool short_xfer = spi_esp32_target_transfer(dev);
+
+		if (!short_xfer && spi_esp32_transfer_ongoing(data)) {
+			data->target_state = SPI_ESP32_TARGET_PREPARING;
+			k_spin_unlock(&data->target_lock, key);
+			ret = spi_esp32_target_arm(dev);
+			if (ret == 0) {
+				return;
+			}
+			key = k_spin_lock(&data->target_lock);
+			if (data->target_release_pending) {
+				ret = -ECANCELED;
+			}
+		} else {
+			ret = 0;
+		}
+
+		spi_ll_disable_int(cfg->spi);
+		spi_ll_clear_int_stat(cfg->spi);
+		data->target_state = SPI_ESP32_TARGET_COMPLETING;
+		k_spin_unlock(&data->target_lock, key);
+		spi_esp32_target_complete(dev, ret);
 		return;
 	}
+	k_spin_unlock(&data->target_lock, key);
 #endif /* CONFIG_ESP32_SPI_TARGET */
 
 	do {
@@ -1083,9 +1364,29 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		return -ENOTSUP;
 	}
 
+	if (spi_cfg->operation & SPI_MODE_LOOP) {
+		LOG_ERR("Loopback mode is not supported");
+		return -ENOTSUP;
+	}
+
 	if (spi_cfg->operation & SPI_OP_MODE_PERIPHERAL) {
 #ifdef CONFIG_ESP32_SPI_TARGET
 		spi_slave_hal_context_t *shal = &data->target_hal;
+
+		if (spi_cfg->operation & SPI_CS_ACTIVE_HIGH) {
+			LOG_ERR("Active-high CS not supported in target mode");
+			return -ENOTSUP;
+		}
+
+		if (spi_cfg->operation & SPI_FRAME_FORMAT_TI) {
+			LOG_ERR("TI frame format not supported in target mode");
+			return -ENOTSUP;
+		}
+
+		if (spi_esp32_get_line_mode(spi_cfg->operation) != 1) {
+			LOG_ERR("Extended line modes not supported in target mode");
+			return -ENOTSUP;
+		}
 
 		shal->mode = 0;
 		if (SPI_MODE_GET(spi_cfg->operation) & SPI_MODE_CPHA) {
@@ -1097,7 +1398,8 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		shal->tx_lsbfirst = (spi_cfg->operation & SPI_TRANSFER_LSB) ? 1 : 0;
 		shal->rx_lsbfirst = (spi_cfg->operation & SPI_TRANSFER_LSB) ? 1 : 0;
 #ifdef SOC_GDMA_SUPPORTED
-		shal->use_dma = false;
+		shal->use_dma = cfg->dma_enabled && (cfg->dma_buf != NULL) &&
+				(CONFIG_SPI_ESP32_DMA_BUF_SIZE > SOC_SPI_MAXIMUM_BUFFER_SIZE);
 #else
 		/* CPU/FIFO peripheral mode drops the final received byte on these
 		 * socs, so the target is driven via the integrated SPI-DMA.
@@ -1116,6 +1418,7 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		 * it until the device is armed in transceive().
 		 */
 		unsigned int key = irq_lock();
+		k_spinlock_key_t target_key = k_spin_lock(&data->target_lock);
 
 		data->target_mode = true;
 		spi_slave_hal_init(shal, &(spi_slave_hal_config_t){.host_id = cfg->dma_host + 1});
@@ -1123,6 +1426,7 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		spi_ll_disable_int(cfg->spi);
 		spi_ll_clear_int_stat(cfg->spi);
 
+		k_spin_unlock(&data->target_lock, target_key);
 		irq_unlock(key);
 		ctx->config = spi_cfg;
 		return 0;
@@ -1132,14 +1436,10 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 #endif /* CONFIG_ESP32_SPI_TARGET */
 	}
 
-	if (spi_cfg->operation & SPI_MODE_LOOP) {
-		LOG_ERR("Loopback mode is not supported");
-		return -ENOTSUP;
-	}
-
 #ifdef CONFIG_ESP32_SPI_TARGET
 	if (data->target_mode) {
 		unsigned int key = irq_lock();
+		k_spinlock_key_t target_key = k_spin_lock(&data->target_lock);
 
 		data->target_mode = false;
 		spi_ll_reset_register(cfg->dma_host + 1);
@@ -1152,6 +1452,7 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		spi_ll_disable_int(cfg->spi);
 		spi_ll_clear_int_stat(cfg->spi);
 
+		k_spin_unlock(&data->target_lock, target_key);
 		irq_unlock(key);
 	}
 #endif /* CONFIG_ESP32_SPI_TARGET */
@@ -1308,6 +1609,15 @@ static int transceive(const struct device *dev,
 #endif
 
 	spi_context_lock(&data->ctx, asynchronous, cb, userdata, spi_cfg);
+#ifdef CONFIG_ESP32_SPI_TARGET
+	if (spi_cfg->operation & SPI_OP_MODE_PERIPHERAL) {
+		k_spinlock_key_t key = k_spin_lock(&data->target_lock);
+
+		data->target_state = SPI_ESP32_TARGET_PREPARING;
+		data->target_release_pending = false;
+		k_spin_unlock(&data->target_lock, key);
+	}
+#endif
 
 	spi_esp32_set_frame_size(data, spi_cfg);
 
@@ -1359,6 +1669,16 @@ static int transceive(const struct device *dev,
 
 	if (data->ctx.tx_buf == NULL && data->ctx.rx_buf == NULL) {
 		if (asynchronous) {
+#ifdef CONFIG_ESP32_SPI_TARGET
+			if (data->target_mode) {
+				k_spinlock_key_t key = k_spin_lock(&data->target_lock);
+
+				data->target_state = SPI_ESP32_TARGET_COMPLETING;
+				k_spin_unlock(&data->target_lock, key);
+				spi_esp32_target_complete(dev, 0);
+				return 0;
+			}
+#endif
 			spi_context_complete(&data->ctx, dev, 0);
 		}
 		goto done;
@@ -1366,8 +1686,10 @@ static int transceive(const struct device *dev,
 
 #ifdef CONFIG_ESP32_SPI_TARGET
 	if (data->target_mode) {
-		spi_esp32_target_arm(dev);
-		spi_ll_enable_int(cfg->spi);
+		ret = spi_esp32_target_arm(dev);
+		if (ret != 0) {
+			goto done;
+		}
 
 		if (asynchronous) {
 			/* Delivered via the callback. Cannot use
@@ -1379,7 +1701,15 @@ static int transceive(const struct device *dev,
 
 		ret = spi_context_wait_for_completion(&data->ctx);
 
-		spi_context_release(&data->ctx, ret);
+		k_spinlock_key_t key = k_spin_lock(&data->target_lock);
+
+		data->target_state = SPI_ESP32_TARGET_IDLE;
+		if (data->target_release_pending) {
+			spi_context_unlock_unconditionally(&data->ctx);
+		} else {
+			spi_context_release(&data->ctx, ret);
+		}
+		k_spin_unlock(&data->target_lock, key);
 		return ret;
 	}
 #endif /* CONFIG_ESP32_SPI_TARGET */
@@ -1418,6 +1748,27 @@ static int transceive(const struct device *dev,
 #endif  /* CONFIG_SPI_ESP32_INTERRUPT */
 
 done:
+#ifdef CONFIG_ESP32_SPI_TARGET
+	if (spi_cfg->operation & SPI_OP_MODE_PERIPHERAL) {
+		k_spinlock_key_t key = k_spin_lock(&data->target_lock);
+
+		data->target_state = SPI_ESP32_TARGET_COMPLETING;
+		k_spin_unlock(&data->target_lock, key);
+#if CONFIG_PM
+		spi_esp32_pm_policy_state_lock_put(dev);
+#endif
+		key = k_spin_lock(&data->target_lock);
+		data->target_state = SPI_ESP32_TARGET_IDLE;
+		if (data->target_release_pending) {
+			ret = -ECANCELED;
+			spi_context_unlock_unconditionally(&data->ctx);
+		} else {
+			spi_context_release(&data->ctx, ret);
+		}
+		k_spin_unlock(&data->target_lock, key);
+		return ret;
+	}
+#endif
 #if CONFIG_PM
 	spi_esp32_pm_policy_state_lock_put(dev);
 #endif
@@ -1452,7 +1803,39 @@ static int spi_esp32_release(const struct device *dev,
 {
 	struct spi_esp32_data *data = dev->data;
 
+#ifdef CONFIG_ESP32_SPI_TARGET
+	k_spinlock_key_t key = k_spin_lock(&data->target_lock);
+
+	if (data->target_state == SPI_ESP32_TARGET_PREPARING ||
+	    data->target_state == SPI_ESP32_TARGET_COMPLETING) {
+		data->target_release_pending = true;
+		k_spin_unlock(&data->target_lock, key);
+		return 0;
+	}
+	if (data->target_state == SPI_ESP32_TARGET_ARMED) {
+		const struct spi_esp32_config *cfg = dev->config;
+		spi_slave_hal_context_t *hal = &data->target_hal;
+
+		data->target_release_pending = true;
+		spi_ll_disable_int(cfg->spi);
+		spi_ll_clear_int_stat(cfg->spi);
+		if (hal->use_dma) {
+			spi_esp32_target_dma_stop(dev);
+#if SPI_LL_SLAVE_NEEDS_RESET_WORKAROUND
+			spi_esp32_dma_idle(dev, true);
+#endif
+		}
+		spi_slave_hal_hw_reset(hal);
+		data->target_state = SPI_ESP32_TARGET_COMPLETING;
+		k_spin_unlock(&data->target_lock, key);
+		spi_esp32_target_complete(dev, -ECANCELED);
+		return 0;
+	}
 	spi_context_unlock_unconditionally(&data->ctx);
+	k_spin_unlock(&data->target_lock, key);
+#else
+	spi_context_unlock_unconditionally(&data->ctx);
+#endif /* CONFIG_ESP32_SPI_TARGET */
 
 	return 0;
 }

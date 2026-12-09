@@ -28,7 +28,10 @@ config SPI_ESP32_DMA_BUF_SIZE
 	  for every SPI instance with dma-enabled. They hold the bit
 	  stream of words that are not a multiple of 8 bits, or of MSB
 	  first words wider than 8 bits, and longer transfers are split
-	  into chunks of this size. Must be a multiple of 4 of at least
+	  into chunks of this size. When ESP32_SPI_TARGET is enabled and
+	  this size exceeds 64 bytes, they also serve as the contiguous
+	  DMA staging buffers for target transactions. Smaller sizes use
+	  the 64-byte target buffers. Must be a multiple of 4 of at least
 	  8, or 0 to reserve no buffers, in which case such words are
 	  rejected on instances with dma-enabled.
 
@@ -51,7 +54,7 @@ config SPI_ESP32_TARGET_MAX_BUFS
 	  Number of separate spi_buf segments that can be coalesced into a
 	  single target transaction. A target frame is clocked by the
 	  controller within one chip-select assertion, so the scattered
-	  buffers are gathered into one contiguous FIFO transfer.
+	  buffers are gathered into one contiguous staging buffer.
 
 endif # ESP32_SPI_TARGET
 
