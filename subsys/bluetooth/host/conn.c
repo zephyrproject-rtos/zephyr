@@ -105,7 +105,7 @@ void bt_tx_irq_raise(void);
 #if defined(CONFIG_BT_TAK)
 /* Protects the key that bt_conn_le_tak_set() stored (bt_conn.le.tak, BT_CONN_LE_TAK_PRESENT) and
  * the state of an encryption with a TAK (BT_CONN_LE_TAK_ENC_CLAIMED, BT_CONN_LE_TAK_ENC_PENDING):
- * the application sets them, hci_encrypt_change(), le_ltk_request() and the disconnection end
+ * the application sets them, encrypt_change(), le_ltk_request() and the disconnection end
  * them.
  */
 static struct k_spinlock tak_lock;
@@ -3004,10 +3004,18 @@ void bt_conn_identity_resolved(struct bt_conn *conn)
 #endif /* CONFIG_BT_SMP */
 
 #if defined(CONFIG_BT_LE_ENCRYPTION)
+BUILD_ASSERT(offsetof(struct bt_hci_cp_le_start_encryption_v2, hdt_mic_length) ==
+	     sizeof(struct bt_hci_cp_le_start_encryption));
+
 int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 				uint8_t ediv[2], const uint8_t *ltk, size_t len)
 {
-	struct bt_hci_cp_le_start_encryption *cp;
+	/* The v2 command has the same parameters as v1, followed by the HDT MIC length and
+	 * encryption type.
+	 */
+	struct bt_hci_cp_le_start_encryption_v2 *cp;
+	const bool v2 = IS_ENABLED(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE) &&
+			bt_dev_cmd_supported(BT_DEV_CMD_LE_START_ENCRYPTION_V2);
 	struct net_buf *buf;
 
 	if (len > sizeof(cp->ltk)) {
@@ -3019,14 +3027,26 @@ int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 		return -ENOBUFS;
 	}
 
-	cp = net_buf_add(buf, sizeof(*cp));
+	cp = net_buf_add(buf, v2 ? sizeof(*cp) : sizeof(struct bt_hci_cp_le_start_encryption));
 	cp->handle = sys_cpu_to_le16(conn->handle);
-	(void)memcpy(cp->rand, rand, sizeof(cp->rand));
+	(void)memcpy(cp->rand_num, rand, sizeof(cp->rand_num));
 	(void)memcpy(cp->ediv, ediv, sizeof(cp->ediv));
 
 	memcpy(cp->ltk, ltk, len);
 	if (len < sizeof(cp->ltk)) {
 		(void)memset(cp->ltk + len, 0, sizeof(cp->ltk) - len);
+	}
+
+	if (v2) {
+		/* The Host does not use the HDT PHY yet, so the MIC length only applies if the
+		 * link moves to HDT later. Use 128-bit, which would be the default if a v1
+		 * command was used with a Core v7 controller.
+		 */
+		cp->hdt_mic_length = BT_HCI_ENC_MIC_LENGTH_128BIT;
+		cp->encryption_type = BT_HCI_LE_ENC_TYPE_LTK;
+
+		return bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION_V2,
+					    net_buf_take_plain(&buf), NULL);
 	}
 
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION, net_buf_take_plain(&buf), NULL);
@@ -3077,7 +3097,7 @@ bool bt_conn_le_tak_take(struct bt_conn *conn, uint8_t ltk[BT_CONN_LE_TAK_SIZE])
 		(void)memcpy(ltk, conn->le.tak, sizeof(conn->le.tak));
 		(void)memset(conn->le.tak, 0, sizeof(conn->le.tak));
 
-		/* No further key until the Encryption Change event (hci_encrypt_change()), which
+		/* No further key until the Encryption Change event (encrypt_change()), which
 		 * a request that needs encryption may wait for, see bt_conn_set_security().
 		 */
 		atomic_set_bit(conn->flags, BT_CONN_LE_TAK_ENC_CLAIMED);
@@ -3095,7 +3115,7 @@ int bt_conn_le_tak_store(struct bt_conn *conn, const uint8_t tak[BT_CONN_LE_TAK_
 	int err = 0;
 
 	/* Checked under the lock: tak_discard() runs after the state has changed, and
-	 * bt_conn_le_tak_take() sets the flag under it. hci_encrypt_change() records the
+	 * bt_conn_le_tak_take() sets the flag under it. encrypt_change() records the
 	 * encryption before it clears the flag, hence the order of the last two.
 	 */
 	if (conn->state != BT_CONN_CONNECTED) {
@@ -3126,7 +3146,7 @@ static int tak_start_encryption(struct bt_conn *conn, const uint8_t tak[BT_CONN_
 		return -EBUSY;
 	}
 
-	/* hci_encrypt_change() records the encryption before it clears the flag, so a link that
+	/* encrypt_change() records the encryption before it clears the flag, so a link that
 	 * an earlier key encrypted in the meantime shows here.
 	 */
 	if (conn->encrypt != 0U) {
@@ -3143,7 +3163,7 @@ static int tak_start_encryption(struct bt_conn *conn, const uint8_t tak[BT_CONN_
 
 	/* From here on a request that needs encryption may wait for this one, see
 	 * bt_conn_set_security(): the Controller has taken the command, so an Encryption Change
-	 * event will end the wait. Unless hci_encrypt_change() has seen it already.
+	 * event will end the wait. Unless encrypt_change() has seen it already.
 	 */
 	key = k_spin_lock(&tak_lock);
 
@@ -3310,7 +3330,7 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec)
 	 * for one that is in progress, as it does for a pairing.
 	 */
 	if (bt_conn_le_non_paired(conn)) {
-		/* Read before the level: hci_encrypt_change() raises the level first and ends
+		/* Read before the level: encrypt_change() raises the level first and ends
 		 * the pending state second.
 		 */
 		bool is_pending = atomic_test_bit(conn->flags, BT_CONN_LE_TAK_ENC_PENDING);
@@ -3615,6 +3635,9 @@ int bt_conn_get_info(const struct bt_conn *conn, struct bt_conn_info *info)
 	info->id = conn->id;
 	info->state = conn_internal_to_public_state(conn->state);
 	info->security.flags = 0;
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	info->security.mic_length = BT_SECURITY_MIC_LENGTH_32BIT;
+#endif
 	info->security.level = bt_conn_get_security(conn);
 #if defined(CONFIG_BT_LE_ENCRYPTION) || defined(CONFIG_BT_CLASSIC)
 	info->security.enc_key_size = bt_conn_enc_key_size(conn);
@@ -3658,6 +3681,23 @@ int bt_conn_get_info(const struct bt_conn *conn, struct bt_conn_info *info)
 		if (bt_conn_le_tak_encrypted(conn)) {
 			info->security.flags |= BT_SECURITY_FLAG_TAK;
 		}
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+		if (conn->encrypt != 0U) {
+			switch (conn->le.mic_length) {
+			case BT_HCI_ENC_MIC_LENGTH_64BIT:
+				info->security.mic_length = BT_SECURITY_MIC_LENGTH_64BIT;
+				break;
+			case BT_HCI_ENC_MIC_LENGTH_128BIT:
+				info->security.mic_length = BT_SECURITY_MIC_LENGTH_128BIT;
+				break;
+			default:
+				/* 32-bit. A link with a reserved MIC length is not encrypted
+				 * for the Host, see update_sec_level().
+				 */
+				break;
+			}
+		}
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 		return 0;
 	}
 #if defined(CONFIG_BT_CLASSIC)

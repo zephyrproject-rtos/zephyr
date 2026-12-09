@@ -154,6 +154,13 @@ struct bt_conn_le {
 #if defined(CONFIG_BT_SUBRATING)
 	struct bt_conn_le_subrating_info subrate;
 #endif
+
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	/** MIC length in use (BT_HCI_ENC_MIC_LENGTH_*). */
+	uint8_t mic_length;
+	/** Encryption Key Schedule usage (BT_HCI_KEY_SCHEDULE_*). */
+	uint8_t key_schedule;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 };
 
 /* For now reserve space for 2 pages of LMP remote features */

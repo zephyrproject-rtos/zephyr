@@ -1727,6 +1727,10 @@ static void update_conn(struct bt_conn *conn, const bt_addr_le_t *id_addr,
 	conn->le.subrate.factor = 1; /* No subrating. */
 	conn->le.subrate.continuation_number = 0;
 #endif
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	conn->le.mic_length = BT_HCI_ENC_MIC_LENGTH_32BIT;
+	conn->le.key_schedule = BT_HCI_KEY_SCHEDULE_NONE;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 }
 
 void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
@@ -2602,8 +2606,38 @@ enum bt_security_err bt_security_err_get(uint8_t hci_err)
 #endif /* defined(CONFIG_BT_LE_ENCRYPTION) || defined(CONFIG_BT_CLASSIC) */
 
 #if defined(CONFIG_BT_LE_ENCRYPTION)
+/* Whether the encryption that the Controller reports for an encrypted LE link is one the Host can
+ * trust: with the LTK, with or without EKS, and a known MIC length. The Host never enables
+ * opportunistic encryption, so the Controller shall not report it, and reserved values are
+ * erroneous (Core 7.0 Vol 1 Part E 2.4.1).
+ */
+static bool le_enc_mode_valid(const struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	return (conn->le.key_schedule == BT_HCI_KEY_SCHEDULE_NONE ||
+		conn->le.key_schedule == BT_HCI_KEY_SCHEDULE_EKS) &&
+	       conn->le.mic_length <= BT_HCI_ENC_MIC_LENGTH_128BIT;
+#else
+	ARG_UNUSED(conn);
+
+	return true;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+}
+
 static bool update_sec_level(struct bt_conn *conn)
 {
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	if (conn->encrypt != 0U && !le_enc_mode_valid(conn)) {
+		LOG_WRN("Unsupported encryption: key schedule 0x%02x MIC length 0x%02x",
+			conn->le.key_schedule, conn->le.mic_length);
+
+		/* Do not trust a link that uses a mode that was not requested */
+		conn->encrypt = 0U;
+		conn->sec_level = BT_SECURITY_L1;
+		return false;
+	}
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+
 	/* Keys that reach a non-paired connection, e.g. from BR/EDR, say nothing about a TAK */
 	if (!bt_conn_le_non_paired(conn) && conn->le.keys &&
 	    (conn->le.keys->flags & BT_KEYS_AUTHENTICATED)) {
@@ -2622,15 +2656,17 @@ static bool update_sec_level(struct bt_conn *conn)
 #endif /* CONFIG_BT_LE_ENCRYPTION */
 
 #if defined(CONFIG_BT_LE_ENCRYPTION) || defined(CONFIG_BT_CLASSIC)
-static void hci_encrypt_change(struct net_buf *buf)
+/* Common handling of the Encryption Change events. The MIC length and key schedule only apply to
+ * LE links.
+ */
+static void encrypt_change(uint16_t handle, uint8_t status, uint8_t encrypt, uint8_t mic_length,
+			   uint8_t key_schedule)
 {
-	struct bt_hci_evt_encrypt_change *evt = (void *)buf->data;
-	uint16_t handle = sys_le16_to_cpu(evt->handle);
-	uint8_t status = evt->status;
 	struct bt_conn *conn;
 
-	LOG_DBG("status 0x%02x %s handle %u encrypt 0x%02x",
-		evt->status, bt_hci_err_to_str(evt->status), handle, evt->encrypt);
+	/* Only stored with CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+	ARG_UNUSED(mic_length);
+	ARG_UNUSED(key_schedule);
 
 	conn = bt_conn_lookup_handle(handle, BT_CONN_TYPE_ALL);
 	if (!conn) {
@@ -2646,14 +2682,21 @@ static void hci_encrypt_change(struct net_buf *buf)
 		return;
 	}
 
-	if (conn->encrypt == evt->encrypt) {
-		LOG_WRN("No change to encryption state (encrypt 0x%02x)", evt->encrypt);
+	if (conn->encrypt == encrypt) {
+		LOG_WRN("No change to encryption state (encrypt 0x%02x)", encrypt);
 		bt_conn_le_tak_enc_done(conn);
 		bt_conn_unref(conn);
 		return;
 	}
 
-	conn->encrypt = evt->encrypt;
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	if (bt_conn_is_le(conn)) {
+		conn->le.mic_length = mic_length;
+		conn->le.key_schedule = key_schedule;
+	}
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+
+	conn->encrypt = encrypt;
 
 #if defined(CONFIG_BT_LE_ENCRYPTION)
 	if (bt_conn_is_le(conn)) {
@@ -2664,8 +2707,10 @@ static void hci_encrypt_change(struct net_buf *buf)
 		 * Update keys with last pairing info for proper sec level
 		 * update. This is done only for LE transport, for BR/EDR keys
 		 * are updated on HCI 'Link Key Notification Event'
+		 *
+		 * Not with an encryption mode that update_sec_level() rejects.
 		 */
-		if (IS_ENABLED(CONFIG_BT_SMP) && conn->encrypt) {
+		if (IS_ENABLED(CONFIG_BT_SMP) && conn->encrypt && le_enc_mode_valid(conn)) {
 			bt_smp_update_keys(conn);
 		}
 
@@ -2709,17 +2754,43 @@ static void hci_encrypt_change(struct net_buf *buf)
 	bt_conn_unref(conn);
 }
 
-static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
+static void hci_encrypt_change(struct net_buf *buf)
 {
-	struct bt_hci_evt_encrypt_key_refresh_complete *evt = (void *)buf->data;
-	uint8_t status = evt->status;
+	struct bt_hci_evt_encrypt_change *evt = (void *)buf->data;
+	uint16_t handle = sys_le16_to_cpu(evt->handle);
+
+	LOG_DBG("status 0x%02x %s handle %u encrypt 0x%02x", evt->status,
+		bt_hci_err_to_str(evt->status), handle, evt->encrypt);
+
+	/* Without the v3 event, an encrypted LE link uses the 32-bit MIC and no key schedule. */
+	encrypt_change(handle, evt->status, evt->encrypt, BT_HCI_ENC_MIC_LENGTH_32BIT,
+		       BT_HCI_KEY_SCHEDULE_NONE);
+}
+
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+static void hci_encrypt_change_v3(struct net_buf *buf)
+{
+	struct bt_hci_evt_encrypt_change_v3 *evt = (void *)buf->data;
+	uint16_t handle = sys_le16_to_cpu(evt->handle);
+
+	LOG_DBG("status 0x%02x %s handle %u encrypt 0x%02x key size %u mic 0x%02x eks 0x%02x",
+		evt->status, bt_hci_err_to_str(evt->status), handle, evt->encrypt,
+		evt->enc_key_size, evt->mic_length, evt->key_schedule_enabled);
+
+	encrypt_change(handle, evt->status, evt->encrypt, evt->mic_length,
+		       evt->key_schedule_enabled);
+}
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+
+/* Common handling of the Encryption Key Refresh Complete events. */
+static void encrypt_key_refresh_complete(uint16_t handle, uint8_t status, uint8_t mic_length,
+					 uint8_t key_schedule)
+{
 	struct bt_conn *conn;
-	uint16_t handle;
 
-	handle = sys_le16_to_cpu(evt->handle);
-
-	LOG_DBG("status 0x%02x %s handle %u",
-		evt->status, bt_hci_err_to_str(evt->status), handle);
+	/* Only stored with CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+	ARG_UNUSED(mic_length);
+	ARG_UNUSED(key_schedule);
 
 	conn = bt_conn_lookup_handle(handle, BT_CONN_TYPE_ALL);
 	if (!conn) {
@@ -2742,7 +2813,13 @@ static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
 	 */
 #if defined(CONFIG_BT_LE_ENCRYPTION)
 	if (bt_conn_is_le(conn)) {
-		if (IS_ENABLED(CONFIG_BT_SMP)) {
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+		conn->le.mic_length = mic_length;
+		conn->le.key_schedule = key_schedule;
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
+
+		/* Not with an encryption mode that update_sec_level() rejects */
+		if (IS_ENABLED(CONFIG_BT_SMP) && le_enc_mode_valid(conn)) {
 			bt_smp_update_keys(conn);
 		}
 
@@ -2779,6 +2856,32 @@ static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
 
 	bt_conn_unref(conn);
 }
+
+static void hci_encrypt_key_refresh_complete(struct net_buf *buf)
+{
+	struct bt_hci_evt_encrypt_key_refresh_complete *evt = (void *)buf->data;
+	uint16_t handle = sys_le16_to_cpu(evt->handle);
+
+	LOG_DBG("status 0x%02x %s handle %u", evt->status, bt_hci_err_to_str(evt->status), handle);
+
+	/* Without the v2 event, an encrypted LE link uses the 32-bit MIC and no key schedule. */
+	encrypt_key_refresh_complete(handle, evt->status, BT_HCI_ENC_MIC_LENGTH_32BIT,
+				     BT_HCI_KEY_SCHEDULE_NONE);
+}
+
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+static void hci_encrypt_key_refresh_complete_v2(struct net_buf *buf)
+{
+	struct bt_hci_evt_encrypt_key_refresh_complete_v2 *evt = (void *)buf->data;
+	uint16_t handle = sys_le16_to_cpu(evt->handle);
+
+	LOG_DBG("status 0x%02x %s handle %u mic 0x%02x eks 0x%02x", evt->status,
+		bt_hci_err_to_str(evt->status), handle, evt->mic_length, evt->key_schedule_enabled);
+
+	encrypt_key_refresh_complete(handle, evt->status, evt->mic_length,
+				     evt->key_schedule_enabled);
+}
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 #endif /* CONFIG_BT_LE_ENCRYPTION || CONFIG_BT_CLASSIC */
 
 #if defined(CONFIG_BT_REMOTE_VERSION)
@@ -3590,6 +3693,13 @@ static const struct event_handler normal_events[] = {
 	EVENT_HANDLER(BT_HCI_EVT_ENCRYPT_KEY_REFRESH_COMPLETE,
 		      hci_encrypt_key_refresh_complete,
 		      sizeof(struct bt_hci_evt_encrypt_key_refresh_complete)),
+#if defined(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE)
+	EVENT_HANDLER(BT_HCI_EVT_ENCRYPT_CHANGE_V3, hci_encrypt_change_v3,
+		      sizeof(struct bt_hci_evt_encrypt_change_v3)),
+	EVENT_HANDLER(BT_HCI_EVT_ENCRYPT_KEY_REFRESH_COMPLETE_V2,
+		      hci_encrypt_key_refresh_complete_v2,
+		      sizeof(struct bt_hci_evt_encrypt_key_refresh_complete_v2)),
+#endif /* CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE */
 #endif /* CONFIG_BT_LE_ENCRYPTION || CONFIG_BT_CLASSIC */
 #if defined(CONFIG_BT_REMOTE_VERSION)
 	EVENT_HANDLER(BT_HCI_EVT_REMOTE_VERSION_INFO,
@@ -3913,6 +4023,10 @@ static void read_supported_commands_complete(struct net_buf *buf)
 			  BT_LE_SET_DECISION_DATA_SUPPORTED(cmds) != 0U);
 	atomic_set_bit_to(bt_dev.supported_commands, BT_DEV_CMD_LE_SET_DECISION_INSTRUCTIONS,
 			  BT_LE_SET_DECISION_INSTRUCTIONS_SUPPORTED(cmds) != 0U);
+	atomic_set_bit_to(bt_dev.supported_commands, BT_DEV_CMD_SET_EVENT_MASK_PAGE_2,
+			  BT_SET_EVENT_MASK_PAGE_2_SUPPORTED(cmds) != 0U);
+	atomic_set_bit_to(bt_dev.supported_commands, BT_DEV_CMD_LE_START_ENCRYPTION_V2,
+			  BT_LE_START_ENCRYPTION_V2_SUPPORTED(cmds) != 0U);
 }
 
 static void read_local_features_complete(struct net_buf *buf)
@@ -4510,6 +4624,7 @@ static int set_event_mask(void)
 	struct bt_hci_cp_set_event_mask *ev;
 	struct net_buf *buf;
 	uint64_t mask = 0U;
+	int err;
 
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
@@ -4568,7 +4683,35 @@ static int set_event_mask(void)
 	}
 
 	sys_put_le64(mask, ev->events);
-	return bt_hci_cmd_send_sync(BT_HCI_OP_SET_EVENT_MASK, net_buf_take_plain(&buf), NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_SET_EVENT_MASK, net_buf_take_plain(&buf), NULL);
+	if (err != 0) {
+		return err;
+	}
+
+	/* Enable the v3 and v2 encryption events. A Controller that does not support them ignores
+	 * the bits (Core 7.0 Vol 4 Part E 7.3.69). Do not check for LE Enable Encryption [v2]: a
+	 * Peripheral-only Controller may support the events without it.
+	 */
+	if (IS_ENABLED(CONFIG_BT_LE_ENCRYPTION_KEY_SCHEDULE) &&
+	    BT_FEAT_LE_ENCR(bt_dev.le.features) != 0U &&
+	    bt_dev_cmd_supported(BT_DEV_CMD_SET_EVENT_MASK_PAGE_2)) {
+		struct bt_hci_cp_set_event_mask_page_2 *ev2;
+
+		buf = bt_hci_cmd_alloc(K_FOREVER);
+		if (buf == NULL) {
+			return -ENOBUFS;
+		}
+
+		ev2 = net_buf_add(buf, sizeof(*ev2));
+		sys_put_le64(BT_EVT_MASK_ENCRYPT_CHANGE_V3 |
+			     BT_EVT_MASK_ENCRYPT_KEY_REFRESH_COMPLETE_V2,
+			     ev2->events_page_2);
+
+		return bt_hci_cmd_send_sync(BT_HCI_OP_SET_EVENT_MASK_PAGE_2,
+					    net_buf_take_plain(&buf), NULL);
+	}
+
+	return 0;
 }
 
 const char *bt_hci_get_ver_str(uint8_t core_version)

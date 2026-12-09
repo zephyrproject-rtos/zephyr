@@ -421,6 +421,10 @@ enum bt_dev_cmd {
 	BT_DEV_CMD_LE_SET_DECISION_DATA,
 	/* LE Set Decision Instructions */
 	BT_DEV_CMD_LE_SET_DECISION_INSTRUCTIONS,
+	/* LE Enable Encryption [v2], called LE Start Encryption in the Host */
+	BT_DEV_CMD_LE_START_ENCRYPTION_V2,
+	/* Set Event Mask Page 2 */
+	BT_DEV_CMD_SET_EVENT_MASK_PAGE_2,
 
 	/* Total number of commands - must be at the end */
 	BT_DEV_CMD_NUM,
