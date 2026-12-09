@@ -231,9 +231,9 @@ static void input_crsf_report(const struct device *dev, unsigned int crsf_channe
 		break;
 	default:
 		if (value > CHANNEL_VALUE_ONE) {
-			input_report_key(dev, channel_info->zephyr_code, 1, false, K_FOREVER);
+			input_report_key(dev, channel_info->zephyr_code, 1, false);
 		} else if (value < CHANNEL_VALUE_ZERO) {
-			input_report_key(dev, channel_info->zephyr_code, 0, false, K_FOREVER);
+			input_report_key(dev, channel_info->zephyr_code, 0, false);
 		}
 	}
 

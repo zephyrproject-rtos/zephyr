@@ -135,8 +135,7 @@ static void seesaw_gamepad_poll(struct k_work *work)
 	for (size_t i = 0; i < ARRAY_SIZE(seesaw_button_map); i++) {
 		if (changed & seesaw_button_map[i].bit) {
 			input_report_key(dev, seesaw_button_map[i].code,
-					 (btn_state & seesaw_button_map[i].bit) != 0, true,
-					 K_FOREVER);
+					 (btn_state & seesaw_button_map[i].bit) != 0, true);
 		}
 	}
 
@@ -161,11 +160,11 @@ static void seesaw_gamepad_poll(struct k_work *work)
 	if (new_x != data->axis_x) {
 		data->axis_x = new_x;
 		sync_flag = !y_changed;
-		input_report_abs(dev, INPUT_ABS_X, new_x, sync_flag, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_X, new_x, sync_flag);
 	}
 	if (y_changed) {
 		data->axis_y = new_y;
-		input_report_abs(dev, INPUT_ABS_Y, new_y, true, K_FOREVER);
+		input_report_abs(dev, INPUT_ABS_Y, new_y, true);
 	}
 
 reschedule:

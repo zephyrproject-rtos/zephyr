@@ -157,11 +157,9 @@ static int cap12xx_process(const struct device *dev)
 
 	for (uint8_t i = 0; i < config->input_channels; i++) {
 		if (input_state & BIT(i)) {
-			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true,
-					 K_FOREVER);
+			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true);
 		} else if (data->prev_input_state & BIT(i)) {
-			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true,
-					 K_FOREVER);
+			input_report_key(dev, config->input_codes[i], input_state & BIT(i), true);
 		}
 	}
 	data->prev_input_state = input_state;

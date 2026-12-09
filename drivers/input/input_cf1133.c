@@ -281,8 +281,8 @@ static int cf1133_process(const struct device *dev)
 		y = (uint16_t)(buffer[1 + XY_COORD_H] & 0x07) << 8 | buffer[1 + Y_COORD_L];
 		data->pressed = true;
 
-		input_touchscreen_report_pos(dev, x, y, K_FOREVER);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(dev, x, y);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
 		LOG_DBG("Finger %s x = %i y = %i",
 			data->pressed_old ? "keeps touching" : "is touching", x, y);
 	} else {
@@ -290,7 +290,7 @@ static int cf1133_process(const struct device *dev)
 
 		if (data->pressed_old) {
 			/* Finger removed */
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
 			LOG_DBG("Finger is removed");
 		}
 	}

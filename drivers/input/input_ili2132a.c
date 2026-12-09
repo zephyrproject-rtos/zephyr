@@ -59,10 +59,10 @@ static void ili2132a_process(const struct device *dev)
 	if (buf[TIP] & IS_TOUCHED_BIT) {
 		x = sys_get_le16(&buf[X_COORD]);
 		y = sys_get_le16(&buf[Y_COORD]);
-		input_touchscreen_report_pos(dev, x, y, K_FOREVER);
-		input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+		input_touchscreen_report_pos(dev, x, y);
+		input_report_key(dev, INPUT_BTN_TOUCH, 1, true);
 	} else {
-		input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+		input_report_key(dev, INPUT_BTN_TOUCH, 0, true);
 	}
 }
 
