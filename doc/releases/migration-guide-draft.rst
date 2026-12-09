@@ -1321,6 +1321,12 @@ Modules
   :ref:`external module <external_module_rust>`; add it to the application manifest to keep using
   Rust. The ``manifest.project-filter +zephyr-lang-rust`` west setting no longer has an effect.
 
+* The Texas Instruments ``hal_ti`` module is now named ``hal_ti`` in its :file:`zephyr/module.yml`
+  instead of being named after its folder (``ti``). ``CONFIG_ZEPHYR_TI_MODULE`` and
+  ``ZEPHYR_TI_MODULE_DIR`` are replaced by :kconfig:option:`CONFIG_ZEPHYR_HAL_TI_MODULE` and
+  ``ZEPHYR_HAL_TI_MODULE_DIR``. The Zephyr build files for ``hal_ti`` now live in
+  :zephyr_file:`modules/hal_ti`.
+
 HostAP
 ======
 
