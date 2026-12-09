@@ -88,7 +88,7 @@ static ClockP_Obj *dpl_clock_pool_alloc(void)
 
 static void dpl_clock_pool_free(ClockP_Obj *clock_ptr)
 {
-	k_mem_slab_free(&clock_slab, (void *)&clock_ptr);
+	k_mem_slab_free(&clock_slab, (void *)clock_ptr);
 }
 
 /*
