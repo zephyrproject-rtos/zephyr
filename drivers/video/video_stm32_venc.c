@@ -127,8 +127,16 @@ struct stm32_venc_data {
 static H264EncPictureType to_h264pixfmt(uint32_t pixelformat)
 {
 	switch (pixelformat) {
+	case VIDEO_PIX_FMT_YUV420:
+		return H264ENC_YUV420_PLANAR;
 	case VIDEO_PIX_FMT_NV12:
 		return H264ENC_YUV420_SEMIPLANAR;
+	case VIDEO_PIX_FMT_NV21:
+		return H264ENC_YUV420_SEMIPLANAR_VU;
+	case VIDEO_PIX_FMT_YUYV:
+		return H264ENC_YUV422_INTERLEAVED_YUYV;
+	case VIDEO_PIX_FMT_UYVY:
+		return H264ENC_YUV422_INTERLEAVED_UYVY;
 	case VIDEO_PIX_FMT_RGB565:
 		return H264ENC_RGB565;
 	default:
@@ -481,7 +489,11 @@ static int stm32_venc_enable_clock(const struct device *dev)
 	}
 
 static const struct video_format_cap in_fmts[] = {
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_YUV420),
 	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV12),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_NV21),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_YUYV),
+	VENC_FORMAT_CAP(VIDEO_PIX_FMT_UYVY),
 	VENC_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
 	{0},
 };
@@ -721,7 +733,15 @@ static int encode_frame(struct stm32_venc_data *data)
 
 	/* set input buffers to structures */
 	enc_in.busLuma = (ptr_t)input->buffer;
-	enc_in.busChromaU = (ptr_t)enc_in.busLuma + data->in_fmt.width * data->in_fmt.height;
+	if (data->in_fmt.pixelformat == VIDEO_PIX_FMT_YUV420 ||
+	    data->in_fmt.pixelformat == VIDEO_PIX_FMT_NV12 ||
+	    data->in_fmt.pixelformat == VIDEO_PIX_FMT_NV21) {
+		enc_in.busChromaU = enc_in.busLuma + data->in_fmt.width * data->in_fmt.height;
+	}
+	if (data->in_fmt.pixelformat == VIDEO_PIX_FMT_YUV420) {
+		enc_in.busChromaV = enc_in.busChromaU +
+				    (data->in_fmt.width / 2) * (data->in_fmt.height / 2);
+	}
 
 	enc_in.pOutBuf = (uint32_t *)output->buffer;
 	enc_in.busOutBuf = (uint32_t)enc_in.pOutBuf;
