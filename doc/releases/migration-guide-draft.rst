@@ -28,6 +28,11 @@ Common
   :file:`scripts/footprint/size_report.py`, :file:`scripts/footprint/compare_footprint.py`, and
   :file:`scripts/kconfig/diffconfig.py`, respectively. Users must update their invocations.
 
+* The minimum supported version of the ``pyelftools`` Python package is now 0.33. Update the
+  Python dependencies as described in :ref:`install_py_requirements`. With an older version,
+  builds with :kconfig:option:`CONFIG_USERSPACE` stop with
+  ``pyelftools is out of date, need version 0.33 or later``.
+
 Build System
 ************
 
