@@ -228,8 +228,7 @@
 	#address-cells = <1>;
 	#size-cells = <0>;
 	dmas = <&dma1 1
-		(STM32_DMA_PERIPH_TO_MEMORY | STM32_DMA_MEM_INC | STM32_DMA_PRIORITY_HIGH |
-		 STM32_DMA_MEM_16BITS | STM32_DMA_PERIPH_16BITS)>;
+		(STM32_DMA_PRIORITY_HIGH | STM32_DMA_MEM_16BITS | STM32_DMA_PERIPH_16BITS)>;
 	dma-names = "dmamux";
 	status = "okay";
 
