@@ -2266,5 +2266,179 @@ ZTEST(dhcpv6_tests, test_no_decline_on_dad_failure_of_other_addr)
 			 "Leased address removed");
 }
 
+static K_SEM_DEFINE(if_down_entered, 0, 1);
+static K_SEM_DEFINE(if_down_release, 0, 1);
+static bool hold_if_down;
+
+/* Holds the thread raising the interface down event inside the event
+ * delivery, after the network stack has taken its locks for it.
+ */
+static void if_down_hold_cb(uint64_t mgmt_event, struct net_if *iface, void *info,
+			    size_t info_length, void *user_data)
+{
+	ARG_UNUSED(mgmt_event);
+	ARG_UNUSED(iface);
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+
+	if (!hold_if_down) {
+		return;
+	}
+
+	hold_if_down = false;
+	k_sem_give(&if_down_entered);
+	(void)k_sem_take(&if_down_release, K_SECONDS(5));
+}
+
+/* Sorted ahead of the handlers of the network stack. */
+NET_MGMT_REGISTER_EVENT_HANDLER(a_if_down_hold, NET_EVENT_IF_DOWN, if_down_hold_cb, NULL);
+
+static void dhcp_stop_cb(uint64_t mgmt_event, struct net_if *iface, void *info,
+			 size_t info_length, void *user_data)
+{
+	ARG_UNUSED(mgmt_event);
+	ARG_UNUSED(iface);
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+}
+
+/* An application listening to the client's own events. */
+NET_MGMT_REGISTER_EVENT_HANDLER(dhcp_stop_listener, NET_EVENT_IPV6_DHCP_STOP, dhcp_stop_cb,
+				NULL);
+
+#define LOCK_ORDER_STACK_SIZE 2048
+
+static K_THREAD_STACK_DEFINE(if_down_stack, LOCK_ORDER_STACK_SIZE);
+static K_THREAD_STACK_DEFINE(dhcp_stop_stack, LOCK_ORDER_STACK_SIZE);
+static struct k_thread if_down_thread;
+static struct k_thread dhcp_stop_thread;
+
+static void if_down_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	(void)net_if_down(p1);
+}
+
+static void dhcp_stop_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	net_dhcpv6_stop(p1);
+}
+
+/* An interface down event delivered in the thread raising it while another
+ * thread stops the client, which raises an event of its own, must not leave
+ * the two threads waiting for each other.
+ */
+ZTEST(dhcpv6_tests, test_if_down_while_stopping_does_not_deadlock)
+{
+	struct net_dhcpv6_params params = {
+		.request_addr = true,
+		.request_prefix = false,
+	};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_MGMT_EVENT_DIRECT);
+
+	test_dhcpv6_start_and_enter_bound(&params);
+
+	hold_if_down = true;
+
+	k_thread_create(&if_down_thread, if_down_stack, K_THREAD_STACK_SIZEOF(if_down_stack),
+			if_down_entry, test_ctx.iface, NULL, NULL, K_PRIO_PREEMPT(1), 0,
+			K_NO_WAIT);
+	zassert_ok(k_sem_take(&if_down_entered, K_SECONDS(1)),
+		   "Interface down event not delivered");
+
+	k_thread_create(&dhcp_stop_thread, dhcp_stop_stack, K_THREAD_STACK_SIZEOF(dhcp_stop_stack),
+			dhcp_stop_entry, test_ctx.iface, NULL, NULL, K_PRIO_PREEMPT(1), 0,
+			K_NO_WAIT);
+
+	/* Let the stop run as far as it gets. */
+	k_sleep(K_MSEC(100));
+	k_sem_give(&if_down_release);
+
+	zassert_ok(k_thread_join(&dhcp_stop_thread, K_SECONDS(2)),
+		   "Stopping the client did not complete");
+	zassert_ok(k_thread_join(&if_down_thread, K_SECONDS(2)),
+		   "Bringing the interface down did not complete");
+
+	zexpect_equal(test_ctx.iface->config.dhcpv6.state, NET_DHCPV6_DISABLED,
+		      "Client in state %s after stop",
+		      net_dhcpv6_state_name(test_ctx.iface->config.dhcpv6.state));
+
+	zassert_ok(net_if_up(test_ctx.iface), "Failed to bring iface up");
+}
+
+/* An interface down event the client has not acted on yet when the client is
+ * restarted was raised first, so a lease of a client started by a Router
+ * Advertisement is still removed.
+ */
+ZTEST(dhcpv6_tests, test_restart_before_if_down_handled)
+{
+	bool if_down_pending;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_MGMT_EVENT_DIRECT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV6_START_ON_RA);
+	test_ra_start_stateful();
+
+	/* Keeps the event work from running before the restart. */
+	k_sched_lock();
+	ret = net_if_down(test_ctx.iface);
+	if_down_pending = (test_ctx.iface->config.dhcpv6.pending_events &
+			   DHCPV6_EVENT_IF_DOWN) != 0U;
+	net_dhcpv6_restart(test_ctx.iface);
+	k_sched_unlock();
+
+	zassert_ok(ret, "Failed to bring iface down");
+	zassert_true(if_down_pending, "Interface down event acted on before the restart");
+	k_msleep(50);
+
+	zexpect_is_null(net_if_ipv6_addr_lookup_by_iface(test_ctx.iface, &test_addr),
+			"Leased address kept after the restart");
+
+	zassert_ok(net_if_up(test_ctx.iface), "Failed to bring iface up");
+	k_msleep(50);
+}
+
+/* The client acts on an interface going down and coming back up the same
+ * way whether the event work runs between the two events or after both: a
+ * client started by a Router Advertisement stops and removes its lease.
+ */
+ZTEST(dhcpv6_tests, test_if_down_up_before_events_handled)
+{
+	uint8_t pending;
+	int ret_down;
+	int ret_up;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_MGMT_EVENT_DIRECT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV6_START_ON_RA);
+	test_ra_start_stateful();
+
+	/* Keeps the event work from running between the two events. */
+	k_sched_lock();
+	ret_down = net_if_down(test_ctx.iface);
+	ret_up = net_if_up(test_ctx.iface);
+	pending = test_ctx.iface->config.dhcpv6.pending_events;
+	k_sched_unlock();
+
+	zassert_ok(ret_down, "Failed to bring iface down");
+	zassert_ok(ret_up, "Failed to bring iface up");
+	zassert_equal(pending, DHCPV6_EVENT_IF_DOWN | DHCPV6_EVENT_IF_UP,
+		      "Events pending 0x%02x", pending);
+	k_msleep(50);
+
+	zexpect_equal(test_ctx.iface->config.dhcpv6.state, NET_DHCPV6_DISABLED,
+		      "Client in state %s",
+		      net_dhcpv6_state_name(test_ctx.iface->config.dhcpv6.state));
+	zexpect_is_null(net_if_ipv6_addr_lookup_by_iface(test_ctx.iface, &test_addr),
+			"Leased address kept");
+}
+
 ZTEST_SUITE(dhcpv6_tests, NULL, dhcpv6_tests_setup, dhcpv6_tests_before,
 	    dhcpv6_tests_after, NULL);
