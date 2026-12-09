@@ -355,12 +355,10 @@ static void test_main(void)
 	gatt_discover();
 
 	/* Configurations the characteristics do not support are rejected */
-	ccc_write(notify_ccc_handle, BT_GATT_CCC_INDICATE,
-		  BT_ATT_ERR_CCC_IMPROPER_CONF);
+	ccc_write(notify_ccc_handle, BT_GATT_CCC_INDICATE, BT_ATT_ERR_WRITE_REQ_REJECTED);
 	ccc_write(notify_ccc_handle, BT_GATT_CCC_NOTIFY | BT_GATT_CCC_INDICATE,
-		  BT_ATT_ERR_CCC_IMPROPER_CONF);
-	ccc_write(indicate_ccc_handle, BT_GATT_CCC_NOTIFY,
-		  BT_ATT_ERR_CCC_IMPROPER_CONF);
+		  BT_ATT_ERR_WRITE_REQ_REJECTED);
+	ccc_write(indicate_ccc_handle, BT_GATT_CCC_NOTIFY, BT_ATT_ERR_WRITE_REQ_REJECTED);
 
 	/* Supported configurations are accepted and delivered */
 	subscribe(&notify_params, notify_chrc_value_handle, notify_ccc_handle,
