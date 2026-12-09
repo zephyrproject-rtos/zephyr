@@ -152,7 +152,7 @@
 	pinctrl-0 = <&pinctrl_gmac0_default>;
 	pinctrl-names = "default";
 
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	phy-handle = <&gmac0_phy>;
 
 	nvmem-cells = <&eeprom0_eui48>;
@@ -170,7 +170,6 @@
 		compatible = "microchip,lan8840";
 		reg = <7>;
 		int-gpios = <&pioc 1 GPIO_ACTIVE_LOW>;
-		microchip,rgmii-delay = "id";
 		status = "okay";
 	};
 };

@@ -20,7 +20,7 @@
 };
 
 &mchp_sodimm_gmac {
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	phy-handle = <&lan8840_eds2_dc_gmac_phy>;
 
 	zephyr,random-mac-address;
@@ -34,7 +34,6 @@
 		compatible = "microchip,lan8840";
 		reg = <1>;
 		int-gpios = <&mchp_sodimm_header MCHP_SODIMM_49 GPIO_ACTIVE_LOW>;
-		microchip,rgmii-delay = "id";
 		status = "okay";
 	};
 };
