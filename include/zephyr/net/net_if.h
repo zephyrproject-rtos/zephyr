@@ -4019,9 +4019,12 @@ int net_if_set_name(struct net_if *iface, const char *buf);
 /**
  * @brief Get interface index according to its name
  *
- * @param name Name of the network interface
+ * @param name Name of the network interface, which must match the whole name
  *
- * @return Interface index
+ * @retval >0 Interface index
+ * @retval -EINVAL @p name is NULL
+ * @retval -ENOENT No registered interface has this name
+ * @retval -ENOTSUP Interface names are not enabled
  */
 int net_if_get_by_name(const char *name);
 

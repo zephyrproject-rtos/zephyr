@@ -7915,7 +7915,8 @@ int net_if_get_by_name(const char *name)
 			continue;
 		}
 
-		if (strncmp(net_if_get_config(iface)->name, name, strlen(name)) == 0) {
+		if (strncmp(net_if_get_config(iface)->name, name,
+			    sizeof(net_if_get_config(iface)->name)) == 0) {
 			return net_if_get_by_iface(iface);
 		}
 	}

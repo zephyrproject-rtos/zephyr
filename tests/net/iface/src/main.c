@@ -1644,6 +1644,12 @@ ZTEST(net_iface, test_interface_name)
 	ret = net_if_get_by_name(name);
 	zassert_equal(ret, net_if_get_by_iface(iface), "Unexpected value (%d) returned", ret);
 
+	ret = net_if_get_by_name("abc");
+	zassert_equal(ret, net_if_get_by_iface(iface2), "Unexpected value (%d) returned", ret);
+
+	ret = net_if_get_by_name("ab");
+	zassert_equal(ret, -ENOENT, "Unexpected value (%d) returned", ret);
+
 	ret = net_if_get_by_name("ENOENT");
 	zassert_equal(ret, -ENOENT, "Unexpected value (%d) returned", ret);
 #else
