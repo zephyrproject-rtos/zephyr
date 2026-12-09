@@ -369,3 +369,27 @@
 &eim0_channel15 {
 	status = "okay";
 };
+
+&cmu_0 {
+	status = "okay";
+};
+
+&cmu_3 {
+	status = "okay";
+};
+
+&cmu_4 {
+	status = "okay";
+};
+
+&cmu_5 {
+	status = "okay";
+};
+
+&cmu_1 {
+	status = "okay";
+};
+
+&cmu_2 {
+	status = "okay";
+};
