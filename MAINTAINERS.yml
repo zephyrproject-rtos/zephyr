@@ -3688,6 +3688,8 @@ Infineon AURIX Platforms:
     - go2sh
     - parthitce
     - ssekar15
+  collaborators:
+    - sivaifx
   files:
     - soc/qemu/tricore/
     - boards/qemu/tricore/
@@ -3720,6 +3722,7 @@ Infineon Platforms:
     - Alex9360
     - SanjayyyV
     - karthi012
+    - sivaifx
   files:
     - boards/cypress/
     - boards/infineon/
@@ -7042,6 +7045,8 @@ TriCore arch:
     - go2sh
     - parthitce
     - ssekar15
+  collaborators:
+    - sivaifx
   files:
     - arch/tricore/
     - cmake/compiler/*/target_tricore.cmake
