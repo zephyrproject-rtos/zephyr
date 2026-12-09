@@ -300,7 +300,7 @@ static DEVICE_API(gpio, gpio_altera_driver_api) = {
 #define CREATE_GPIO_DEVICE(n)						\
 	static void gpio_altera_cfg_func_##n(void);			\
 	static struct gpio_altera_data gpio_altera_data_##n;		\
-	static struct gpio_altera_config gpio_config_##n = {		\
+	static const struct gpio_altera_config gpio_config_##n = {	\
 		.common		= GPIO_COMMON_CONFIG_FROM_DT_INST(n),	\
 		.reg_base	= DT_INST_REG_ADDR(n),			\
 		.direction	= DT_INST_ENUM_IDX(n, direction),	\
