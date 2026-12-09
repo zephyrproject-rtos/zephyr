@@ -167,6 +167,11 @@ struct conn_mgr_conn_impl {
 #define CONN_MGR_CONN_BINDING_GET_MUTEX(dev_id, sfx)	__conn_mgr_bndg_mutex_##dev_id##_##sfx
 /** @endcond */
 
+/** @cond INTERNAL_HIDDEN */
+/* The number of kinds of events a binding records for the connection manager to act on */
+#define CONN_MGR_CONN_PENDING_EVENTS_MAX 7
+/** @endcond */
+
 /**
  * @brief Connectivity Manager network interface binding structure
  *
@@ -227,6 +232,16 @@ struct conn_mgr_conn_binding {
 
 	/* Internal-use mutex for protecting access to the binding and API functions. */
 	struct k_mutex *mutex;
+
+#if defined(CONFIG_NET_MGMT_EVENT_DIRECT)
+	/* Internal-use record of the events the connection manager has yet to act on, each
+	 * placed by its latest occurrence, oldest first.
+	 */
+	uint8_t pending_events[CONN_MGR_CONN_PENDING_EVENTS_MAX];
+
+	/* Internal-use number of entries in pending_events */
+	uint8_t pending_count;
+#endif
 /** @endcond */
 };
 
