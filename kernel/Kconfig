@@ -538,9 +538,27 @@ config WORKQUEUE_WORK_TIMEOUT
 menu "System Work Queue Options"
 config SYSTEM_WORKQUEUE_STACK_SIZE
 	int "System workqueue stack size"
-	default 4096 if COVERAGE_GCOV || WIFI_NRF70
-	default 2560 if WIFI_NM_WPA_SUPPLICANT
-	default 1024
+	default 0
+	help
+	  Stack size (in bytes) of the system workqueue. When set to 0, the
+	  build system computes the size automatically as the maximum across
+	  active CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_* requirements (with a
+	  1024-byte fallback when no larger minimum is active).
+
+	  Any non-zero value always takes precedence over subsystem minimums; a
+	  CMake warning is emitted if the configured value is smaller than an
+	  active CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_* unless
+	  CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN is enabled. Final
+	  products should set an explicit value tailored to their workload.
+
+config SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN
+	bool "Suppress warnings when stack size is below subsystem minimums"
+	help
+	  Suppress the CMake warning emitted when a non-zero
+	  CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE is smaller than active
+	  CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_* requirements. Enable this for
+	  memory-constrained systems where you have verified the configured
+	  non-zero stack size is sufficient for your workload.
 
 config SYSTEM_WORKQUEUE_PRIORITY
 	int "System workqueue priority"

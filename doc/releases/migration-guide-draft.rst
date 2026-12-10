@@ -67,6 +67,16 @@ Kernel
 * ``z_clock_hw_cycles_per_sec`` can no longer be assigned. Timer drivers and SoC code that set the
   system timer frequency at run time must call ``z_sys_clock_hw_cycles_per_sec_set()`` instead.
 
+* :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE` now defaults to ``0``, which selects
+  automatic sizing from active ``CONFIG_SYSTEM_WORKQUEUE_MIN_STACK_SIZE_*`` requirements with a
+  ``1024``-byte fallback, so ``.config`` reports ``0`` unless an explicit size is set (the
+  compiled size is recorded in :file:`build_info.yml` under
+  ``cmake.kernel.system-workqueue-stack-size``). Any non-zero
+  :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE` still takes precedence; if it is smaller
+  than a subsystem minimum requirement, a CMake warning is emitted unless
+  :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE_IGNORE_MIN` is enabled to suppress the
+  warning. (:github:`124231`)
+
 Boards
 ******
 
