@@ -567,13 +567,21 @@ static int oscore_mixed_get(struct coap_resource *resource, struct coap_packet *
 
 /* What the "ctx" handler saw. */
 static struct coap_oscore_context *oscore_seen_ctx;
+static int oscore_seen_requests;
 
 static int oscore_ctx_get(struct coap_resource *resource, struct coap_packet *request,
 			  struct net_sockaddr *addr, net_socklen_t addr_len)
 {
 	oscore_seen_ctx = request->oscore_ctx;
+	oscore_seen_requests++;
 
 	return oscore_mixed_get(resource, request, addr, addr_len);
+}
+
+static int oscore_denied_get(struct coap_resource *resource, struct coap_packet *request,
+			     struct net_sockaddr *addr, net_socklen_t addr_len)
+{
+	return -EACCES;
 }
 
 COAP_SERVICE_DEFINE_OSCORE(oscore_secure_service, NULL, &oscore_secure_service_port, 0, true);
@@ -588,6 +596,8 @@ static const char *const oscore_mixed_get_path[] = {"mixed", NULL};
 static const char *const oscore_mixed_observe_path[] = {"mobserve", NULL};
 static const char *const oscore_separate_mixed_path[] = {"separatem", NULL};
 static const char *const oscore_ctx_path[] = {"ctx", NULL};
+static const char *const oscore_protected_path[] = {"protected", NULL};
+static const char *const oscore_denied_path[] = {"denied", NULL};
 
 /* clang-format off */
 COAP_RESOURCE_DEFINE(oscore_e2e_resource, oscore_secure_service,
@@ -645,6 +655,22 @@ COAP_RESOURCE_DEFINE(oscore_ctx_resource, oscore_mixed_service,
 			{
 				.path = oscore_ctx_path,
 				.get = oscore_ctx_get,
+			}
+);
+
+/* On the mixed service, but only for OSCORE requests. */
+COAP_RESOURCE_DEFINE(oscore_protected_resource, oscore_mixed_service,
+			{
+				.path = oscore_protected_path,
+				.get = oscore_ctx_get,
+				.oscore_required = true,
+			}
+);
+
+COAP_RESOURCE_DEFINE(oscore_denied_resource, oscore_mixed_service,
+			{
+				.path = oscore_denied_path,
+				.get = oscore_denied_get,
 			}
 );
 /* clang-format on */
@@ -3246,6 +3272,38 @@ static void oscore_mixed_stop(int sock)
 	oscore_mixed_service_ctx = NULL;
 }
 
+/* Send a request without OSCORE and return the code of the reply, which must be
+ * without OSCORE too: an Acknowledgment for a Confirmable request, else
+ * Non-confirmable.
+ */
+static int oscore_plain_exchange(int sock, const struct net_sockaddr_in6 *dst, uint8_t type,
+				 uint8_t code, uint16_t id, const char *uri)
+{
+	uint8_t token[] = {0xD0, 0xD1, (uint8_t)(id >> 8), (uint8_t)id};
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	struct coap_packet req;
+	struct coap_packet rsp;
+	int ret;
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), type, code, token, sizeof(token),
+				   id, uri, -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	ret = oscore_send_plain(sock, dst, &req);
+	zassert_ok(ret, "Failed to send request (%d)", ret);
+
+	ret = oscore_recv(sock, SHORT_TIMEOUT, recvbuf, sizeof(recvbuf));
+	zassert_true(ret > 0, "No reply (%d)", ret);
+
+	ret = coap_packet_parse(&rsp, recvbuf, ret, NULL, 0);
+	zassert_ok(ret, "Failed to parse response (%d)", ret);
+	zassert_false(coap_oscore_msg_has_oscore(&rsp), "Response to a plain request has OSCORE");
+	zassert_equal(coap_header_get_type(&rsp),
+		      type == COAP_TYPE_CON ? COAP_TYPE_ACK : COAP_TYPE_NON_CON);
+
+	return coap_header_get_code(&rsp);
+}
+
 /* Send raw bytes of a protected request and return the inner code of the
  * protected reply, or -ENOMSG when the reply has no OSCORE.
  */
@@ -3313,6 +3371,62 @@ ZTEST(coap_oscore, test_oscore_handler_gets_request_context)
 		      COAP_RESPONSE_CODE_CONTENT);
 	zassert_equal_ptr(oscore_seen_ctx, oscore_mixed_service_ctx,
 			  "Handler must see the context of the request");
+
+	oscore_mixed_stop(sock);
+}
+
+/*
+ * A resource that requires OSCORE on a service that does not: a request without
+ * OSCORE gets 4.01 without reaching the handler, whatever its method and type.
+ */
+ZTEST(coap_oscore, test_oscore_resource_required_rejects_plaintext)
+{
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_mixed_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	uint8_t msg[COAP_BUF_SIZE];
+	uint32_t msg_len = sizeof(msg);
+	int sock = oscore_mixed_start(client_ctx);
+
+	oscore_seen_requests = 0;
+
+	zassert_equal(oscore_plain_exchange(sock, &dst, COAP_TYPE_CON, COAP_METHOD_GET, 0x7201,
+					    "protected"),
+		      COAP_RESPONSE_CODE_UNAUTHORIZED);
+	/* The resource has no handler for PUT: 4.01, not 4.05. */
+	zassert_equal(oscore_plain_exchange(sock, &dst, COAP_TYPE_CON, COAP_METHOD_PUT, 0x7202,
+					    "protected"),
+		      COAP_RESPONSE_CODE_UNAUTHORIZED);
+	zassert_equal(oscore_plain_exchange(sock, &dst, COAP_TYPE_NON_CON, COAP_METHOD_GET, 0x7203,
+					    "protected"),
+		      COAP_RESPONSE_CODE_UNAUTHORIZED);
+	zassert_equal(oscore_seen_requests, 0, "Handler ran for a request without OSCORE");
+
+	oscore_protect_get(client_ctx, "protected", 0x7204, msg, &msg_len);
+	zassert_equal(oscore_raw_exchange(sock, &dst, client_ctx, msg, msg_len),
+		      COAP_RESPONSE_CODE_CONTENT);
+
+	oscore_mixed_stop(sock);
+}
+
+/*
+ * A handler that returns -EACCES for a protected request: the 4.01 is protected
+ * and ends the exchange, so more of them than the exchange cache holds are
+ * answered.
+ */
+ZTEST(coap_oscore, test_oscore_handler_denies_protected_request)
+{
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_mixed_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	uint8_t msg[COAP_BUF_SIZE];
+	uint32_t msg_len;
+	int sock = oscore_mixed_start(client_ctx);
+
+	for (int i = 0; i <= CONFIG_COAP_OSCORE_EXCHANGE_CACHE_SIZE; i++) {
+		msg_len = sizeof(msg);
+		oscore_protect_get(client_ctx, "denied", 0x7210 + i, msg, &msg_len);
+		zassert_equal(oscore_raw_exchange(sock, &dst, client_ctx, msg, msg_len),
+			      COAP_RESPONSE_CODE_UNAUTHORIZED, "Request %d", i);
+	}
 
 	oscore_mixed_stop(sock);
 }
