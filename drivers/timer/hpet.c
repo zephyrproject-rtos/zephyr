@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2018-2021 Intel Corporation
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -320,7 +321,7 @@ void sys_clock_no_timeout(void)
 {
 	__ASSERT(sys_clock_is_locked(), "system clock lock not held");
 
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
+	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL) || timer_core_catchup) {
 		return;
 	}
 
