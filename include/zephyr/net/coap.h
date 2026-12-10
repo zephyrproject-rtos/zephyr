@@ -334,7 +334,8 @@ struct coap_resource {
 	 *
 	 * For a resource of a service that also accepts requests without OSCORE.
 	 * The CoAP server answers a request without OSCORE with 4.01
-	 * (Unauthorized).
+	 * (Unauthorized). coap_resource_send() only sends Empty messages for this
+	 * resource without OSCORE.
 	 * @kconfig_dep{CONFIG_COAP_OSCORE}
 	 */
 	bool oscore_required;
