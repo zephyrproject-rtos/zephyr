@@ -3467,25 +3467,24 @@ static int smp_start_enc(struct bt_smp *smp)
 	struct bt_keys *keys = conn->le.keys;
 	int err;
 
+	/* Set before the command: the RX thread can handle the Encryption Change
+	 * before this thread runs again after the command, and
+	 * bt_smp_encrypt_change() ends the procedure only while the flag is set
+	 */
+	atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+
 	/* LE SC LTK and legacy central LTK are stored in same place */
 	err = bt_conn_le_start_encryption(conn, keys->ltk.rand, keys->ltk.ediv, keys->ltk.val,
 					  keys->enc_size);
-	if (err == 0) {
-		/* SMP_FLAG_ENC_PENDING is set and the claim is given up in one
-		 * step, see smp_start_claim() for the claim and
-		 * smp_send_security_req() for the two locks
-		 */
-		bt_dev_lock();
-		k_sched_lock();
-
-		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
-		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
-
-		k_sched_unlock();
-		bt_dev_unlock();
+	if (err != 0) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+		return err;
 	}
 
-	return err;
+	/* See smp_start_claim() */
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+
+	return 0;
 }
 
 static uint8_t smp_pairing_rsp(struct bt_smp *smp, struct net_buf *buf)
