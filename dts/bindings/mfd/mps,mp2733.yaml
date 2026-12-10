@@ -1,0 +1,68 @@
+# Copyright 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+title: MPS MP2733 battery charger (MFD)
+
+description: |
+  MP2733 I2C controlled, 1-Cell, 1.5A Buck Charger with Power Path
+  Management.
+
+  Chip-level functions (watchdog, ADC mode) are configured on this
+  node. The battery charger function is described by a child node with
+  compatible "mps,mp2733-charger".
+
+  For example:
+
+  mp2733@6b {
+    compatible = "mps,mp2733";
+    reg = <0x6b>;
+
+    int-gpios = <&gpioa 3 GPIO_ACTIVE_LOW>;
+    mps,watchdog-timeout-ms = <0>;
+    mps,adc-mode = <1>;
+
+    charger {
+      compatible = "mps,mp2733-charger";
+      ...
+    };
+  };
+
+compatible: "mps,mp2733"
+
+include: i2c-device.yaml
+
+properties:
+  reg:
+    required: true
+
+  int-gpios:
+    type: phandle-array
+    description: |
+      Interrupt pin. The MP2733 pulls this pin low on safety-timer
+      expiry or battery-fault events.
+
+  mps,enable-safety-timer:
+    type: int
+    default: 1
+    enum: [0, 1]
+    description: |
+      Enable the charge safety timer (REG08h bit 0).
+      Defaults to 1 (enabled).
+
+  mps,watchdog-timeout-ms:
+    type: int
+    default: 0
+    enum: [0, 40000, 80000, 160000]
+    description: |
+      I2C watchdog timer limit in milliseconds.
+      Register REG08h bits[5:4]: 00 = disabled, 01 = 40 s, 10 = 80 s,
+      11 = 160 s. The driver does not feed the watchdog, so the default
+      of 0 keeps it disabled.
+
+  mps,adc-mode:
+    type: int
+    default: 2
+    enum: [0, 1, 2]
+    description: |
+      ADC conversion mode at power-on (REG03h ADC_START and ADC_RATE).
+      0: disabled; 1: one-shot; 2: continuous.
