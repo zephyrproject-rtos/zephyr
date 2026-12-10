@@ -56,7 +56,34 @@ static void pe_send_hard_reset(const struct device *dev)
 }
 
 /**
+ * @brief Repeats a swap the partner answered with Wait, as the Device Policy
+ *	  Manager request that started it, once its wait is over.
+ *
+ * A request from the Device Policy Manager in the same cycle goes first. The
+ * wait timer is checked only when the repeat can go out, because checking it
+ * consumes the expiry, so the repeat stays pending until then.
+ */
+static void pe_repeat_after_wait(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	if (pe->dpm_request != REQUEST_NOP) {
+		return;
+	}
+
+	if (atomic_test_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP) &&
+	    usbc_timer_expired(&pe->pd_t_dr_swap_wait)) {
+		atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP);
+		pe->dpm_request = REQUEST_PE_DR_SWAP;
+	}
+}
+
+/**
  * @brief Handle common DPM requests
+ *
+ * Both Ready states come here first, so a swap to repeat after a Wait is
+ * turned back into its request here.
  *
  * @retval true if request was handled, else false
  */
@@ -64,6 +91,8 @@ bool common_dpm_requests(const struct device *dev)
 {
 	struct usbc_port_data *data = dev->data;
 	struct policy_engine *pe = data->pe;
+
+	pe_repeat_after_wait(dev);
 
 	if (pe->dpm_request > REQUEST_TC_END) {
 		atomic_set_bit(pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
@@ -135,6 +164,7 @@ static void pe_init(const struct device *dev)
 	/* Initialize common timers */
 	usbc_timer_init(&pe->pd_t_sender_response, PD_T_NO_RESPONSE_MAX_MS);
 	usbc_timer_init(&pe->pd_t_chunking_not_supported, PD_T_CHUNKING_NOT_SUPPORTED_NOM_MS);
+	usbc_timer_init(&pe->pd_t_dr_swap_wait, PD_T_AMS_REPEAT_MIN_MS);
 
 	/* Initialize common counters */
 	pe->hard_reset_counter = 0;
@@ -798,6 +828,9 @@ static void pe_drs_evaluate_swap_entry(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
+	/* The partner's DR_Swap makes one waiting to be sent again moot */
+	atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP);
+
 	/* Get evaluation of Data Role Swap request from Device Policy Manager */
 	if (policy_check(dev, (pe->data_role == TC_ROLE_UFP) ? CHECK_DATA_ROLE_SWAP_TO_DFP
 							     : CHECK_DATA_ROLE_SWAP_TO_UFP)) {
@@ -857,6 +890,9 @@ static void pe_drs_send_swap_entry(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
+	/* This one supersedes a DR_Swap waiting to be sent again */
+	atomic_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP);
+
 	/* Send Swap DR message */
 	pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_DR_SWAP);
 }
@@ -888,7 +924,7 @@ static enum smf_state_result pe_drs_send_swap_run(void *obj)
 			 */
 			if (policy_wait_notify(dev, WAIT_DATA_ROLE_SWAP)) {
 				atomic_set_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP);
-				usbc_timer_start(&pe->pd_t_wait_to_resend);
+				usbc_timer_start(&pe->pd_t_dr_swap_wait);
 			}
 		} else if (received_control_message(dev, header, PD_CTRL_ACCEPT)) {
 			/* Update Data Role */
