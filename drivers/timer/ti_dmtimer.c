@@ -49,12 +49,21 @@ static const struct device *systick_timer_dev = DEVICE_DT_GET(SYSTEM_TIMER_NODE)
 
 #define TI_DM_TIMER_MASK(reg)  TI_DM_TIMER_##reg##_MASK
 
-#define TI_DM_TIMER_READ(dev, reg) sys_read32(DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg)
+#define TI_DM_TIMER_READ(dev, reg, bits)                                                           \
+	ti_dm_timer_read_masks(DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg,                           \
+			       TI_DM_TIMER_MASK(reg##_##bits))
 #define TI_DM_TIMER_WRITE(dev, data, reg, bits)                                                    \
 	ti_dm_timer_write_masks(data, DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg,                    \
 				TI_DM_TIMER_MASK(reg##_##bits))
+#define TI_DM_TIMER_READ_RAW(dev, reg)                                  \
+	sys_read32(DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg)
 #define TI_DM_TIMER_WRITE_RAW(dev, reg, val)                            \
 	sys_write32(val, DEVICE_MMIO_GET(dev) + TI_DM_TIMER_##reg)
+
+static uint32_t ti_dm_timer_read_masks(uint32_t reg, uint32_t mask)
+{
+	return sys_read32(reg) & ~(mask);
+}
 
 static void ti_dm_timer_write_masks(uint32_t data, uint32_t reg, uint32_t mask)
 {
@@ -71,7 +80,7 @@ static void ti_dm_timer_write_masks(uint32_t data, uint32_t reg, uint32_t mask)
 
 static inline uint32_t timer_driver_cycle_get(void)
 {
-	return TI_DM_TIMER_READ(systick_timer_dev, TCRR);
+	return TI_DM_TIMER_READ_RAW(systick_timer_dev, TCRR);
 }
 
 static inline void timer_driver_set_compare(uint64_t cycles)
