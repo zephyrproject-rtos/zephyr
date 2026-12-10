@@ -273,6 +273,13 @@ with ``npf_default_drop``, or it does not answer the membership queries for its 
         npf_append_local_in_recv_rule(&npf_default_drop);
     }
 
+A packet that the IP stack reassembles from fragments is given to the rule lists more than
+once. ``npf_recv_rules`` is evaluated for each fragment, ``npf_ipv4_recv_rules`` or
+``npf_ipv6_recv_rules`` for each fragment and then for the reassembled packet as well, and
+``npf_local_in_recv_rules`` for the reassembled packet only. The conditions
+:c:macro:`NPF_IP_REASSEMBLED_MATCH` and :c:macro:`NPF_IP_REASSEMBLED_UNMATCH` tell the
+reassembled packet from the other ones.
+
 API Reference
 *************
 
