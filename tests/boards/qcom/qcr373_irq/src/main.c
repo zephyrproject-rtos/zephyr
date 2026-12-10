@@ -23,6 +23,8 @@
 #define ECLIC_BASE DT_REG_ADDR(DT_NODELABEL(eclic))
 #define CLIC_CFG_OFFSET 0x0U
 #define CLIC_INFO_OFFSET 0x4U
+#define CLIC_CFG_NLBITS_MASK GENMASK(4, 1)
+#define CLIC_INFO_INTCTLBITS_MASK GENMASK(24, 21)
 #define CLIC_CTL_OFFSET(irq) (0x1003U + 4U * (irq))
 #define ALARM_CHAN 0U
 #define TIMEOUT K_MSEC(100)
@@ -34,6 +36,8 @@ enum event {
 	LOW_ENTER,
 	LOW_EXIT,
 };
+
+static uint8_t nlbits;
 
 static const struct device *const high_timer = DEVICE_DT_GET(HIGH_NODE);
 static const struct device *const low_timer = DEVICE_DT_GET(LOW_NODE);
@@ -137,7 +141,7 @@ static void low_alarm(const struct device *dev, uint8_t chan, uint32_t ticks, vo
 
 static void check_route_and_order(bool nest, bool equal)
 {
-	const bool preempts = nest && !equal && CONFIG_CLIC_PARAMETER_MNLBITS > 0;
+	const bool preempts = nest && !equal && nlbits >= 2U;
 	struct irq_run run = {.arm_from_isr = nest, .low_hold_us = nest ? 600U : 0U};
 	unsigned int key;
 	int high_ret = 0;
@@ -152,7 +156,7 @@ static void check_route_and_order(bool nest, bool equal)
 
 	k_sem_init(&run.done, 0, 2);
 	if (equal) {
-		riscv_clic_irq_priority_set(HIGH_IRQ, LOW_PRIORITY, 0);
+		riscv_clic_irq_priority_set(HIGH_IRQ, nlbits == 1U ? 0U : LOW_PRIORITY, 0);
 	}
 
 	key = k_irq_lock();
@@ -169,7 +173,7 @@ static void check_route_and_order(bool nest, bool equal)
 	zassert_ok(counter_cancel_channel_alarm(high_timer, ALARM_CHAN));
 	zassert_ok(counter_cancel_channel_alarm(low_timer, ALARM_CHAN));
 	if (equal) {
-		riscv_clic_irq_priority_set(HIGH_IRQ, HIGH_PRIORITY, 0);
+		riscv_clic_irq_priority_set(HIGH_IRQ, nlbits == 1U ? 0U : HIGH_PRIORITY, 0);
 	}
 
 	printk("order %u %u %u, IRQ %u hart %lu, IRQ %u hart %lu, low MIE %lu\n",
@@ -188,6 +192,10 @@ static void check_route_and_order(bool nest, bool equal)
 
 ZTEST(qcr373_irq, test_priority_and_ap_route)
 {
+	if (nlbits == 1U) {
+		ztest_test_skip();
+		return;
+	}
 	check_route_and_order(false, false);
 }
 
@@ -238,6 +246,62 @@ ZTEST(qcr373_irq, test_mask_and_route)
 	zassert_equal(run.events[2], HIGH);
 	zassert_equal(run.low_hart, csr_read(mhartid));
 	zassert_equal(run.high_hart, csr_read(mhartid));
+}
+
+static void clock_expiry(struct k_timer *timer)
+{
+	struct irq_run *run = k_timer_user_data_get(timer);
+
+	record_event(run, HIGH);
+	k_sem_give(&run->done);
+}
+
+static void clock_preemption_alarm(const struct device *dev, uint8_t chan, uint32_t ticks,
+				   void *arg)
+{
+	struct k_timer *timer = arg;
+	struct irq_run *run = k_timer_user_data_get(timer);
+
+	ARG_UNUSED(dev);
+	ARG_UNUSED(chan);
+	ARG_UNUSED(ticks);
+
+	record_event(run, LOW_ENTER);
+	k_timer_start(timer, K_TICKS(1), K_NO_WAIT);
+	k_busy_wait(k_ticks_to_us_ceil32(4));
+	record_event(run, LOW_EXIT);
+	k_sem_give(&run->done);
+}
+
+ZTEST(qcr373_irq, test_system_clock_preempts)
+{
+	struct irq_run run = {0};
+	struct k_timer timer;
+	const enum event expected[] = {
+		LOW_ENTER,
+		nlbits != 0U ? HIGH : LOW_EXIT,
+		nlbits != 0U ? LOW_EXIT : HIGH,
+	};
+	int first;
+	int second;
+
+	k_sem_init(&run.done, 0, 2);
+	k_timer_init(&timer, clock_expiry, NULL);
+	k_timer_user_data_set(&timer, &run);
+	/* Exercise the highest level assigned to peripherals. */
+	riscv_clic_irq_priority_set(LOW_IRQ, nlbits != 0U ? BIT_MASK(nlbits) - 1U :
+				   UINT8_MAX, 0U);
+	zassert_ok(arm_alarm(low_timer, 300U, clock_preemption_alarm, &timer));
+	first = k_sem_take(&run.done, TIMEOUT);
+	second = k_sem_take(&run.done, TIMEOUT);
+	k_timer_stop(&timer);
+	riscv_clic_irq_priority_set(LOW_IRQ, nlbits == 1U ? 0U : LOW_PRIORITY, 0U);
+	zassert_ok(counter_cancel_channel_alarm(low_timer, ALARM_CHAN));
+
+	zassert_ok(first);
+	zassert_ok(second);
+	zassert_equal(atomic_get(&run.next_event), ARRAY_SIZE(expected));
+	zassert_mem_equal(run.events, expected, sizeof(expected));
 }
 
 enum latency_mode {
@@ -358,7 +422,7 @@ static void measure_latency(enum latency_mode mode, const char *name)
 ZTEST(qcr373_irq, test_latency)
 {
 	measure_latency(ACTIVE, "active");
-	if (CONFIG_CLIC_PARAMETER_MNLBITS > 0) {
+	if (nlbits >= 2U) {
 		measure_latency(NESTED, "nested");
 	}
 }
@@ -372,10 +436,25 @@ static void *setup(void)
 {
 	uint32_t cfg = sys_read32(ECLIC_BASE + CLIC_CFG_OFFSET);
 	uint32_t info = sys_read32(ECLIC_BASE + CLIC_INFO_OFFSET);
+	uint8_t width = FIELD_GET(CLIC_INFO_INTCTLBITS_MASK, info);
+	uint8_t clock_ctl = sys_read8(ECLIC_BASE + CLIC_CTL_OFFSET(CLOCK_IRQ));
 
-	printk("ECLIC info=0x%08x cfg=0x%08x IRQ %u ctl=0x%02x IRQ %u ctl=0x%02x hart=%lu\n",
+	nlbits = FIELD_GET(CLIC_CFG_NLBITS_MASK, cfg);
+	zassert_equal(nlbits, MIN(CONFIG_CLIC_PARAMETER_MNLBITS, width));
+	if (nlbits != 0U) {
+		zassert_equal(clock_ctl >> (8U - nlbits), BIT_MASK(nlbits));
+	} else {
+		zassert_equal(clock_ctl >> (8U - width), 0U);
+	}
+	if (nlbits == 1U) {
+		riscv_clic_irq_priority_set(HIGH_IRQ, 0U, 0U);
+		riscv_clic_irq_priority_set(LOW_IRQ, 0U, 0U);
+	}
+
+	printk("ECLIC info=0x%08x cfg=0x%08x IRQ %u ctl=0x%02x IRQ %u ctl=0x%02x clock ctl=0x%02x hart=%lu\n",
 	       info, cfg, HIGH_IRQ, sys_read8(ECLIC_BASE + CLIC_CTL_OFFSET(HIGH_IRQ)),
-	       LOW_IRQ, sys_read8(ECLIC_BASE + CLIC_CTL_OFFSET(LOW_IRQ)), csr_read(mhartid));
+	       LOW_IRQ, sys_read8(ECLIC_BASE + CLIC_CTL_OFFSET(LOW_IRQ)), clock_ctl,
+	       csr_read(mhartid));
 	zassert_true(device_is_ready(high_timer));
 	zassert_true(device_is_ready(low_timer));
 	zassert_ok(counter_start(high_timer));

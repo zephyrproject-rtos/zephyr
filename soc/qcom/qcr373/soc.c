@@ -7,6 +7,8 @@
 #include <zephyr/arch/riscv/sys_io.h>
 #include <zephyr/cache.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/drivers/interrupt_controller/riscv_clic.h>
+#include <zephyr/init.h>
 
 #if defined(CONFIG_SOC_QCR373_AP) && (defined(CONFIG_REBOOT) || defined(CONFIG_RESET_QCR373))
 #include <zephyr/dt-bindings/reset/qcr373-reset.h>
@@ -35,6 +37,19 @@ uint8_t qcr373_get_core_type(void)
 			return QCR373_CORE_MAX;
 	}
 }
+
+#if defined(CONFIG_SOC_QCR373_AP) && defined(CONFIG_CLIC) && \
+	defined(CONFIG_RISCV_MACHINE_TIMER) && (CONFIG_CLIC_PARAMETER_MNLBITS > 0)
+static int qcr373_system_timer_priority_init(void)
+{
+	/* Keep the system clock above the levels assigned to peripheral IRQs. */
+	riscv_clic_irq_priority_set(DT_IRQN(DT_NODELABEL(mtimer)), UINT32_MAX, 0U);
+	return 0;
+}
+
+/* The machine timer sets its initial priority in PRE_KERNEL_2. */
+SYS_INIT(qcr373_system_timer_priority_init, POST_KERNEL, 0);
+#endif
 
 #ifdef CONFIG_ARCH_CACHE
 void arch_cache_init(void)

@@ -9,6 +9,14 @@ The overlay assigns levels 2 and 1, respectively, with the default two level bit
 The priority-only scenario sets the number of level bits to zero. Both routes must
 deliver to the AP hart. Masking an interrupt holds its delivery until it is enabled.
 
+With nesting enabled, QCR373 AP sets the machine timer to the highest level after
+the system clock driver initializes. Assign peripheral IRQs to lower levels if
+the system timer must be able to preempt them. The default uses two level bits,
+so use levels 0 through 2 for peripherals. The EVK supports up to three level
+bits. With one level bit, use level 0 for peripherals. The suite verifies that
+the system timer preempts a peripheral at the highest level below the timer and
+that the two ISRs execute in sequence when the level bit count is zero.
+
 When both interrupts are pending, the controller must service the higher priority first.
 An interrupt at a higher level must preempt an ISR at a lower level. Equal levels
 and the priority-only configuration must serialize interrupt handling.
