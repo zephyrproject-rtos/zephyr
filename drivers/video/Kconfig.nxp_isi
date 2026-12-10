@@ -1,0 +1,19 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig VIDEO_NXP_ISI
+	bool "NXP Image Sensing Interface (ISI) driver"
+	default y
+	depends on DT_HAS_NXP_ISI_CHANNEL_ENABLED
+	help
+	  Enable the NXP Image Sensing Interface (ISI) video driver.
+
+if VIDEO_NXP_ISI
+
+config VIDEO_NXP_ISI_CORE_INIT_PRIORITY
+	int "Core initialization priority"
+	default 59
+	help
+	  Initialize the ISI core before the video channel devices.
+
+endif # VIDEO_NXP_ISI
