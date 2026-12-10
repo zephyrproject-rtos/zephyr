@@ -79,6 +79,8 @@ config SOC_NRF54L10_CPUFLPR
 config SOC_NRF54L15_CPUFLPR
 	select RISCV_CORE_NORDIC_VPR
 	select SOC_COMPATIBLE_NRF54L15
+	# When not executing from RRAM, the image is stored in the ROM of the launching core.
+	select NRF_VPR_CODE_C_ARRAY if !XIP
 
 config SOC_NRF54LM20A_CPUFLPR
 	select RISCV_CORE_NORDIC_VPR
