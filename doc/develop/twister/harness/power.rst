@@ -167,3 +167,33 @@ provide the primary and monitor DUT adapters.
 
 Missing channel data, malformed readings, and incomplete sample counts fail the measurement.
 They are not converted into zero-valued measurements. A valid zero ADC reading is accepted.
+
+HTML power analysis reports
+===========================
+
+The general ADC analysis skill creates a standalone HTML report from the
+measurement CSV files and the ``handler.log`` in the same Twister output
+directory. It maps the electrical measurements to the software test status,
+then presents current, voltage, and power trends, per-rail statistics, power
+consistency checks, PM residency events, and data-quality observations.
+
+Give the analyzer any one of the generated CSV files. It discovers the sibling
+current, voltage, and power CSV files and reads ``handler.log`` automatically:
+
+.. code-block:: console
+
+   python scripts/pylib/power-twister-harness/general_adc_platform/.agent/skills/general-adc-analysis/analyze_power_csv.py \
+     twister-out/<board>/zephyr_gnu/tests/subsys/pm/power_mgmt_soc/pm.soc.measure/<board>_current_data_<timestamp>.csv \
+     --output twister-out/<board>/zephyr_gnu/tests/subsys/pm/power_mgmt_soc/pm.soc.measure/power-report.html
+
+The report is self-contained and uses embedded SVG diagrams, so it can be
+opened directly in a browser without additional JavaScript, CSS, or network
+access. The handler result is the software execution status; measurement
+statistics are reported separately and are not declared pass or fail unless
+an explicit electrical threshold is supplied.
+
+The skill and analyzer are located at:
+
+.. code-block:: text
+
+   scripts/pylib/power-twister-harness/general_adc_platform/.agent/skills/general-adc-analysis/
