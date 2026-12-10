@@ -19,8 +19,7 @@ config BT_MICP_MIC_DEV
 if BT_MICP_MIC_DEV
 
 config BT_MICP_MIC_DEV_AICS_INSTANCE_COUNT
-	int "Audio Input Control Service instance count for \
-	     Microphone Control Service Microphone Device"
+	int "Audio Input Control Service instance count"
 	default 0
 	range 0 BT_AICS_MAX_INSTANCE_COUNT
 	help
