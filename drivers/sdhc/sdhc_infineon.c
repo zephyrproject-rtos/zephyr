@@ -961,11 +961,14 @@ static int sdhc_infineon_enable_interrupt(const struct device *dev, sdhc_interru
 	sdhc_data->sdio_cb = callback;
 	sdhc_data->sdio_cb_user_data = user_data;
 
-	/* Enable CARD INTERRUPT */
+	/* Enable CARD INTERRUPT. The ISR masks its status when it fires, unmask it again. */
 	sdhc_data->irq_cause |= CY_SD_HOST_CARD_INTERRUPT;
 	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
 					  Cy_SD_Host_GetNormalInterruptMask(config->reg_addr) |
 						  CY_SD_HOST_CARD_INTERRUPT);
+	Cy_SD_Host_SetNormalInterruptEnable(config->reg_addr,
+					    Cy_SD_Host_GetNormalInterruptEnable(config->reg_addr) |
+						    CY_SD_HOST_CARD_INTERRUPT);
 	k_spin_unlock(&sdhc_data->lock, key);
 
 	return 0;
