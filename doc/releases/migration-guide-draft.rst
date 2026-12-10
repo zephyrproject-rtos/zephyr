@@ -309,6 +309,13 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* The Kconfig options defined by the TI SimpleLink SoC family in :file:`soc/ti/simplelink` now use
+  the ``SOC_FAMILY_TI_SIMPLELINK_`` prefix. Out-of-tree SoCs selecting them must use the new names:
+
+  * ``CONFIG_HAS_TI_CCFG`` is now :kconfig:option:`CONFIG_SOC_FAMILY_TI_SIMPLELINK_HAS_CCFG`.
+  * ``CONFIG_TI_SIMPLELINK_DYNAMIC_DPL_OBJECTS`` is now
+    :kconfig:option:`CONFIG_SOC_FAMILY_TI_SIMPLELINK_DYNAMIC_DPL_OBJECTS`.
+
 Device Drivers and Devicetree
 *****************************
 
