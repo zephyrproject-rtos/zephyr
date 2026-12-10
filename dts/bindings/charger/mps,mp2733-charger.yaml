@@ -1,0 +1,118 @@
+# Copyright 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+title: MPS MP2733 battery charger function
+
+description: |
+  Battery charger function of the MPS MP2733, described as a child node
+  of the "mps,mp2733" node.
+
+  Example:
+
+  mp2733@6b {
+    compatible = "mps,mp2733";
+    reg = <0x6b>;
+
+    charger {
+      compatible = "mps,mp2733-charger";
+      ce-gpios = <&gpioa 3 GPIO_ACTIVE_LOW>;
+      constant-charge-current-max-microamp = <1040000>;
+      ...
+    };
+  };
+
+compatible: "mps,mp2733-charger"
+
+include:
+  - name: battery.yaml
+    property-allowlist:
+      - constant-charge-current-max-microamp
+      - constant-charge-voltage-max-microvolt
+      - precharge-current-microamp
+      - charge-term-current-microamp
+
+properties:
+  ce-gpios:
+    type: phandle-array
+    description: |
+      Charge enable pin, active low. When the pin is active the charger
+      will start charging; when inactive charging is disabled.
+
+  constant-charge-current-max-microamp:
+    type: int
+    default: 1840000
+    min: 320000
+    max: 4520000
+    description: |
+      Maximum constant charge current in micro amps.
+      Register REG05h (ICC), 40 mA steps from 320 mA to 4520 mA.
+
+  constant-charge-voltage-max-microvolt:
+    type: int
+    default: 4200000
+    min: 3400000
+    max: 4670000
+    description: |
+      Maximum constant charge voltage in micro volts.
+      Register REG07h (VBATT_REG), 10 mV steps from 3400 mV to 4670 mV.
+
+  precharge-current-microamp:
+    type: int
+    default: 230000
+    min: 150000
+    max: 750000
+    description: |
+      Precharge current in micro amps.
+      Register REG06h (IPRE), 40 mA steps from 150 mA to 750 mA.
+
+  charge-term-current-microamp:
+    type: int
+    default: 200000
+    min: 120000
+    max: 720000
+    description: |
+      Charge termination current in micro amps.
+      Register REG06h (ITERM), 40 mA steps from 120 mA to 720 mA.
+
+  mps,input-current-limit-microamp:
+    type: int
+    default: 500000
+    min: 100000
+    max: 3250000
+    description: |
+      Maximum input current limit in micro amps.
+      Register REG00h, 50 mA steps from 100 mA to 3250 mA.
+
+  mps,input-voltage-limit-microvolt:
+    type: int
+    default: 4800000
+    min: 3700000
+    max: 15200000
+    description: |
+      Input voltage regulation threshold in micro volts.
+      Register REG01h (VIN_MIN), 100 mV steps from 3700 mV to 15200 mV.
+
+  mps,min-sys-voltage-microvolt:
+    type: int
+    default: 3000000
+    min: 3000000
+    max: 3750000
+    description: |
+      Minimum system voltage in micro volts.
+      Register REG04h (VSYS_MIN), 150 mV / 75 mV steps.
+
+  mps,thermal-regulation-threshold:
+    type: int
+    default: 1
+    enum: [0, 1]
+    description: |
+      Charger control thermal regulation threshold.
+      0: 60 degree celsius, 1: 120 degree celsius.
+
+  mps,enable-charge-ntc:
+    type: int
+    default: 0
+    enum: [0, 1]
+    description: |
+      Enable NTC monitoring while charging (REG02h bit 4).
+      Defaults to 0.
