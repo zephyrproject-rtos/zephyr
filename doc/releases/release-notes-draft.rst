@@ -357,6 +357,9 @@ Libraries / Subsystems
     * The rules can tell the fragments of an IP packet from the other packets with the new
       conditions :c:macro:`NPF_IP_FRAGMENT_MATCH` and :c:macro:`NPF_IP_FRAGMENT_UNMATCH`, for
       example to drop them or to get each packet once, whether it was fragmented or not.
+    * The rules of all rule lists can limit the rate of the packets they match with the new
+      conditions :c:macro:`NPF_RATE_LIMIT` and :c:macro:`NPF_RATE_LIMIT_OVER`, for example to
+      answer a limited number of ping requests per second only.
 
     See :ref:`net_pkt_filter_interface`.
 
