@@ -196,6 +196,30 @@ static int uart_sifive_fifo_read(const struct device *dev,
 	return i;
 }
 
+/* Keep the existing MMIO accessors when word AMOs are not available. */
+static inline void uart_sifive_irq_update(uintptr_t reg, uint32_t mask, bool set)
+{
+#ifdef CONFIG_RISCV_ISA_EXT_ZAAMO
+	if (set) {
+		__asm__ volatile("amoor.w.aqrl zero, %1, %0"
+				 : "+A"(*(volatile uint32_t *)reg) : "r"(mask) : "memory");
+	} else {
+		__asm__ volatile("amoand.w.aqrl zero, %1, %0"
+				 : "+A"(*(volatile uint32_t *)reg) : "r"(~mask) : "memory");
+	}
+#else
+	unsigned int key = irq_lock();
+
+	if (set) {
+		sys_set_bits(reg, mask);
+	} else {
+		sys_clear_bits(reg, mask);
+	}
+
+	irq_unlock(key);
+#endif
+}
+
 /**
  * @brief Enable TX interrupt in ie register
  *
@@ -203,7 +227,7 @@ static int uart_sifive_fifo_read(const struct device *dev,
  */
 static void uart_sifive_irq_tx_enable(const struct device *dev)
 {
-	sys_set_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_TXWM);
+	uart_sifive_irq_update(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_TXWM, true);
 }
 
 /**
@@ -213,7 +237,7 @@ static void uart_sifive_irq_tx_enable(const struct device *dev)
  */
 static void uart_sifive_irq_tx_disable(const struct device *dev)
 {
-	sys_clear_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_TXWM);
+	uart_sifive_irq_update(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_TXWM, false);
 }
 
 /**
@@ -251,7 +275,7 @@ static int uart_sifive_irq_tx_complete(const struct device *dev)
  */
 static void uart_sifive_irq_rx_enable(const struct device *dev)
 {
-	sys_set_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_RXWM);
+	uart_sifive_irq_update(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_RXWM, true);
 }
 
 /**
@@ -261,7 +285,7 @@ static void uart_sifive_irq_rx_enable(const struct device *dev)
  */
 static void uart_sifive_irq_rx_disable(const struct device *dev)
 {
-	sys_clear_bits(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_RXWM);
+	uart_sifive_irq_update(DEVICE_MMIO_GET(dev) + UART_SIFIVE_IE, IE_RXWM, false);
 }
 
 /**
