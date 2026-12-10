@@ -157,6 +157,8 @@ enum net_request_wifi_cmd {
 	NET_REQUEST_WIFI_CMD_PMKSA_GET,
 	/** Flush externally managed PMKSA cache state */
 	NET_REQUEST_WIFI_CMD_PMKSA_FLUSH_EXTERNAL,
+	/** WNM-Sleep Mode request */
+	NET_REQUEST_WIFI_CMD_WNM_SLEEP,
 	/** @cond INTERNAL_HIDDEN */
 	NET_REQUEST_WIFI_CMD_MAX
 	/** @endcond */
@@ -411,6 +413,16 @@ NET_MGMT_DEFINE_REQUEST_HANDLER(NET_REQUEST_WIFI_BGSCAN);
 
 NET_MGMT_DEFINE_REQUEST_HANDLER(NET_REQUEST_WIFI_P2P_OPER);
 
+/** Request to enter or exit WNM-Sleep Mode
+ *
+ * A return value of 0 only means the request was sent. If the AP does not answer,
+ * NET_EVENT_WIFI_WNM_SLEEP is never raised, so the caller needs its own timeout.
+ */
+#define NET_REQUEST_WIFI_WNM_SLEEP					\
+	(NET_WIFI_BASE | NET_REQUEST_WIFI_CMD_WNM_SLEEP)
+
+NET_MGMT_DEFINE_REQUEST_HANDLER(NET_REQUEST_WIFI_WNM_SLEEP);
+
 /** @cond INTERNAL_HIDDEN */
 
 enum {
@@ -439,6 +451,7 @@ enum {
 	NET_EVENT_WIFI_CMD_NAN_RECEIVE_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_ADDED_VAL,
 	NET_EVENT_WIFI_CMD_PMKSA_CACHE_REMOVED_VAL,
+	NET_EVENT_WIFI_CMD_WNM_SLEEP_VAL,
 
 	NET_EVENT_WIFI_CMD_MAX,
 };
@@ -504,6 +517,8 @@ enum net_event_wifi_cmd {
 	/** Supplicant specific event */
 	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_NAN_RECEIVE),
 #endif
+	/** WNM-Sleep Mode request outcome */
+	NET_MGMT_CMD(NET_EVENT_WIFI_CMD_WNM_SLEEP),
 };
 
 /** Event emitted for Wi-Fi scan result */
@@ -575,6 +590,10 @@ enum net_event_wifi_cmd {
 
 /** Event emitted when a backend PMKSA cache entry is removed. */
 #define NET_EVENT_WIFI_PMKSA_CACHE_REMOVED (NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_PMKSA_CACHE_REMOVED)
+
+/** Event emitted when the AP answers a WNM-Sleep Mode request */
+#define NET_EVENT_WIFI_WNM_SLEEP				\
+	(NET_WIFI_EVENT | NET_EVENT_WIFI_CMD_WNM_SLEEP)
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_P2P
 /** Maximum length for P2P device name */
@@ -1446,6 +1465,47 @@ enum wifi_twt_sleep_state {
 	WIFI_TWT_STATE_SLEEP = 0,
 	/** TWT sleep state: awake */
 	WIFI_TWT_STATE_AWAKE = 1,
+};
+
+/** @brief WNM-Sleep Mode operation */
+enum wifi_wnm_sleep_oper {
+	/** Ask the AP to enter WNM-Sleep */
+	WIFI_WNM_SLEEP_OPER_ENTER,
+	/** Ask the AP to exit WNM-Sleep */
+	WIFI_WNM_SLEEP_OPER_EXIT,
+};
+
+/** @brief Wi-Fi WNM-Sleep Mode request parameters */
+struct wifi_wnm_sleep_params {
+	/** Enter or exit WNM-Sleep */
+	enum wifi_wnm_sleep_oper oper;
+	/** WNM Sleep Interval to request, in DTIM intervals. Only used with
+	 *  WIFI_WNM_SLEEP_OPER_ENTER. 0 leaves the interval unspecified.
+	 */
+	uint16_t interval;
+};
+
+/** @brief Outcome of a WNM-Sleep Mode request */
+enum wifi_wnm_sleep_result {
+	/** The AP accepted a request to enter WNM-Sleep */
+	WIFI_WNM_SLEEP_ENTER_CONFIRM,
+	/** The AP rejected a request to enter WNM-Sleep */
+	WIFI_WNM_SLEEP_ENTER_FAIL,
+	/** The AP accepted a request to exit WNM-Sleep */
+	WIFI_WNM_SLEEP_EXIT_CONFIRM,
+	/** The AP rejected a request to exit WNM-Sleep */
+	WIFI_WNM_SLEEP_EXIT_FAIL,
+};
+
+/** @brief Wi-Fi WNM-Sleep Mode event information */
+struct wifi_wnm_sleep_info {
+	/** Outcome of the request */
+	enum wifi_wnm_sleep_result result;
+	/** WNM Sleep Interval granted by the AP, in DTIM intervals. Only valid
+	 *  for WIFI_WNM_SLEEP_ENTER_CONFIRM, 0 otherwise. 0 there means the AP
+	 *  did not specify an interval.
+	 */
+	uint16_t interval;
 };
 
 #if defined(CONFIG_WIFI_MGMT_RAW_SCAN_RESULTS) || defined(__DOXYGEN__)
@@ -2709,6 +2769,24 @@ struct wifi_mgmt_ops {
 	 * Return 0 to let the caller use the default.
 	 */
 	 uint32_t (*get_iface_caps)(const struct device *dev, struct net_if *iface);
+#if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WNM) || defined(__DOXYGEN__)
+	/** Send a WNM-Sleep Mode Request
+	 *
+	 * The outcome is reported with NET_EVENT_WIFI_WNM_SLEEP. If the AP does not answer, no
+	 * event is raised, so the caller needs its own timeout.
+	 *
+	 * @kconfig_dep{CONFIG_WIFI_NM_WPA_SUPPLICANT_WNM}
+	 *
+	 * @param dev Pointer to the device structure for the driver instance.
+	 * @param iface Network interface to use for the WNM-Sleep operation
+	 * @param params Enter or exit, and the WNM Sleep Interval to request
+	 *
+	 * @return 0 if the request was sent, < 0 if error
+	 */
+	int (*wnm_sleep)(const struct device *dev,
+			 struct net_if *iface,
+			 struct wifi_wnm_sleep_params *params);
+#endif
 };
 
 /** Wi-Fi driver API for devices using the native network stack */
@@ -2835,6 +2913,15 @@ void wifi_mgmt_raise_twt_sleep_state(struct net_if *iface, int twt_sleep_state);
  */
 void wifi_mgmt_raise_pmksa_cache_event(struct net_if *iface, uint64_t event,
 				       const struct wifi_pmksa_cache_event *info);
+#if defined(CONFIG_WIFI_NM_WPA_SUPPLICANT_WNM) || defined(__DOXYGEN__)
+/** Wi-Fi management WNM-Sleep Mode event
+ *
+ * @param iface Network interface
+ * @param info Outcome of the WNM-Sleep Mode request
+ */
+void wifi_mgmt_raise_wnm_sleep_event(struct net_if *iface,
+				     struct wifi_wnm_sleep_info *info);
+#endif
 
 #if defined(CONFIG_WIFI_MGMT_RAW_SCAN_RESULTS) || defined(__DOXYGEN__)
 /** Wi-Fi management raw scan result event
