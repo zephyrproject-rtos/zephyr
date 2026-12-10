@@ -137,6 +137,13 @@ Libraries / Subsystems
   * GATT over BR/EDR (:kconfig:option:`CONFIG_BT_ATT_BR`): the GATT client and
     server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
     :ref:`bt_gatt_over_br`.
+  * The HFP AG can leave the call list to the application
+    (:kconfig:option:`CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL`). Call related AT
+    commands are passed to :c:struct:`bt_hfp_ag_native_call_control_cb` and the
+    application reports the call state through the
+    ``bt_hfp_ag_native_call_control_`` API. Stack call APIs such as
+    :c:func:`bt_hfp_ag_remote_incoming` return ``-ENOTSUP`` in this mode, so
+    the two call-list models are mutually exclusive.
 
 * Display
 
