@@ -24,10 +24,24 @@ static struct modem_pipelink *at_util_pipelink =
 static struct k_sem at_util_pipe_access;
 static struct k_work at_util_open_pipe_work;
 static struct k_work at_util_release_work;
+static struct k_work at_util_drain_work;
 static struct modem_chat *at_util_chat;
 static atomic_t at_util_state;
 
 LOG_MODULE_REGISTER(modem_at_user_pipe, CONFIG_MODEM_LOG_LEVEL);
+
+static void at_util_pipe_drain(struct modem_pipe *pipe)
+{
+	uint8_t drain_buffer[16];
+	int ret;
+
+	do {
+		ret = modem_pipe_receive(pipe, drain_buffer, sizeof(drain_buffer));
+		if (ret > 0) {
+			LOG_HEXDUMP_DBG(drain_buffer, ret, "discarded");
+		}
+	} while (ret > 0);
+}
 
 static void at_util_pipe_callback(struct modem_pipe *pipe, enum modem_pipe_event event,
 				  void *user_data)
@@ -38,6 +52,11 @@ static void at_util_pipe_callback(struct modem_pipe *pipe, enum modem_pipe_event
 	case MODEM_PIPE_EVENT_OPENED:
 		LOG_INF("pipe opened");
 		atomic_set_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT);
+		break;
+
+	case MODEM_PIPE_EVENT_RECEIVE_READY:
+		/* Unsolicited data while the pipe is not claimed */
+		k_work_submit(&at_util_drain_work);
 		break;
 
 	case MODEM_PIPE_EVENT_CLOSED:
@@ -104,10 +123,24 @@ static void at_util_release_pipe_handler(struct k_work *work)
 	}
 }
 
+static void at_util_drain_handler(struct k_work *work)
+{
+	struct modem_pipe *pipe = modem_pipelink_get_pipe(at_util_pipelink);
+
+	ARG_UNUSED(work);
+
+	/* Pending data belongs to the current user if the pipe is claimed */
+	if (k_sem_take(&at_util_pipe_access, K_NO_WAIT) < 0) {
+		return;
+	}
+
+	at_util_pipe_drain(pipe);
+	k_sem_give(&at_util_pipe_access);
+}
+
 int modem_at_user_pipe_claim(struct modem_chat *chat, k_timeout_t timeout)
 {
 	struct modem_pipe *pipe = modem_pipelink_get_pipe(at_util_pipelink);
-	uint8_t drain_buffer[16];
 	int rc;
 
 	if (!atomic_test_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT)) {
@@ -127,9 +160,7 @@ int modem_at_user_pipe_claim(struct modem_chat *chat, k_timeout_t timeout)
 	}
 
 	/* Drain any pending bytes that the previous user may not have consumed */
-	while (modem_pipe_receive(pipe, drain_buffer, sizeof(drain_buffer)) > 0) {
-		;
-	}
+	at_util_pipe_drain(pipe);
 
 	__ASSERT_NO_MSG(at_util_chat == NULL);
 	at_util_chat = chat;
@@ -152,6 +183,7 @@ int modem_at_user_pipe_init(void)
 	k_sem_init(&at_util_pipe_access, 1, 1);
 	k_work_init(&at_util_open_pipe_work, at_util_open_pipe_handler);
 	k_work_init(&at_util_release_work, at_util_release_pipe_handler);
+	k_work_init(&at_util_drain_work, at_util_drain_handler);
 	modem_pipelink_attach(at_util_pipelink, at_util_pipelink_callback, NULL);
 	return 0;
 }
