@@ -941,6 +941,9 @@ workflow here:
 
    and use the same process described above to work on this new topic branch.
 
+   Contributors with fewer than 10 merged pull requests can have a limited number of pull
+   requests open at the same time, see :ref:`pr_limit`.
+
 #. If reviewers do request changes to your patch, you can interactively rebase
    commit(s) to fix review issues. In your development repo::
 
