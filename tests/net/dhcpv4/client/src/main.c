@@ -1716,7 +1716,6 @@ ZTEST(dhcpv4_tests, test_init_reboot_unanswered_falls_back_to_discover)
 }
 
 #if IS_ENABLED(CONFIG_NET_DHCPV4_INIT_REBOOT) && \
-	IS_ENABLED(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP) && \
 	IS_ENABLED(CONFIG_NET_DHCPV4_DNS_SERVER_VIA_INTERFACE)
 
 ZTEST(dhcpv4_tests, test_init_reboot_dns_after_iface_down)
@@ -2018,7 +2017,6 @@ static void check_if_down_drops_lease(enum net_dhcpv4_state state)
 ZTEST(dhcpv4_tests, test_if_down_in_renewing_drops_lease)
 {
 	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_INIT_REBOOT);
-	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP);
 
 	check_if_down_drops_lease(NET_DHCPV4_RENEWING);
 }
@@ -2026,7 +2024,6 @@ ZTEST(dhcpv4_tests, test_if_down_in_renewing_drops_lease)
 ZTEST(dhcpv4_tests, test_if_down_in_rebinding_drops_lease)
 {
 	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_INIT_REBOOT);
-	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP);
 
 	check_if_down_drops_lease(NET_DHCPV4_REBINDING);
 }
@@ -3301,7 +3298,6 @@ ZTEST(dhcpv4_tests, test_v6only_wait_ends_when_the_interface_comes_up)
 	struct net_if *iface;
 
 	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED);
-	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP);
 
 	iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
 	zassert_not_null(iface, "Interface not available");
@@ -3393,5 +3389,84 @@ ZTEST(dhcpv4_tests, test_v6only_option_callback_does_not_list_it)
 	net_dhcpv4_stop(iface);
 }
 #endif /* CONFIG_NET_DHCPV4_OPTION_CALLBACKS */
+
+/* An interface coming up keeps the startup delay of a client that has not
+ * sent anything yet (RFC 2131 4.4.1).
+ */
+ZTEST(dhcpv4_tests, test_if_up_keeps_startup_delay)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	uint32_t delay;
+
+	zassert_not_null(iface, "Interface not available");
+
+	net_dhcpv4_start(iface);
+	zassert_equal(iface->config.dhcpv4.state, NET_DHCPV4_INIT);
+	delay = iface->config.dhcpv4.request_time;
+	zassert_true(delay >= 1U, "no startup delay drawn");
+
+	zassert_ok(net_if_down(iface));
+	zassert_ok(net_if_up(iface));
+	k_msleep(200);
+
+	zexpect_equal(iface->config.dhcpv4.state, NET_DHCPV4_INIT, "state %s",
+		      net_dhcpv4_state_name(iface->config.dhcpv4.state));
+	zexpect_equal(iface->config.dhcpv4.request_time, delay, "delay %u, was %u",
+		      iface->config.dhcpv4.request_time, delay);
+
+	net_dhcpv4_stop(iface);
+}
+
+/* Without INIT-REBOOT, a client that lost its lease to an interface going
+ * down sends a DISCOVER as soon as the interface is back, not at the old T1.
+ */
+ZTEST(dhcpv4_tests, test_if_up_after_bound_discovers_at_once)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	uint32_t evt;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_DHCPV4_INIT_REBOOT);
+	zassert_not_null(iface, "Interface not available");
+
+	net_dhcpv4_start(iface);
+	evt = k_event_wait(&events, EVT_DHCP_BOUND, false, WAIT_TIME);
+	zassert_equal(evt, EVT_DHCP_BOUND, "Missing DHCP bound");
+
+	k_event_set(&events, 0U);
+	zassert_ok(net_if_down(iface));
+	zassert_ok(net_if_up(iface));
+
+	check_bound_again(iface, "the interface came up", K_SECONDS(DHCPV4_INITIAL_RETRY_TIMEOUT));
+
+	net_dhcpv4_stop(iface);
+}
+
+/* A reboot hint makes the next start an INIT-REBOOT, which is not a startup
+ * from scratch and so does not wait out the initial DISCOVER delay.
+ */
+ZTEST(dhcpv4_tests, test_reconnect_hint_skips_initial_delay)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	struct net_in_addr requested;
+	enum net_dhcpv4_state state;
+	uint32_t delay;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_DHCPV4_INIT_REBOOT);
+	zassert_not_null(iface, "Interface not available");
+
+	net_dhcpv4_stop(iface);
+	zassert_ok(net_addr_pton(NET_AF_INET, "192.0.2.10", &requested));
+	zassert_ok(net_dhcpv4_set_reboot_hint(iface, &requested));
+
+	net_dhcpv4_start(iface);
+	state = iface->config.dhcpv4.state;
+	delay = iface->config.dhcpv4.request_time;
+
+	net_dhcpv4_stop(iface);
+	memset(&iface->config.dhcpv4.requested_ip, 0, sizeof(iface->config.dhcpv4.requested_ip));
+
+	zassert_equal(state, NET_DHCPV4_INIT_REBOOT, "state %s", net_dhcpv4_state_name(state));
+	zassert_equal(delay, 0U, "INIT-REBOOT acquired the initial DISCOVER delay");
+}
 
 ZTEST_SUITE(dhcpv4_tests, NULL, NULL, dhcpv4_tests_before, NULL, NULL);
