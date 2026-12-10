@@ -1862,10 +1862,13 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 
 	LOG_DBG("got status 0x%x", status);
 
-	if (conn->le.keys == NULL) {
-		/* We can get here if the application calls `bt_unpair` in the
-		 * `security_changed` callback.
-		 */
+	/* We can get here if the application calls `bt_unpair` in the
+	 * `security_changed` callback. bt_unpair() clears the entry, which an
+	 * encrypted link keeps in conn->le.keys (see bt_keys_clear_peer()):
+	 * enc_size, which the encryption with the key of the pairing set, is
+	 * then 0, as key distribution does not set it.
+	 */
+	if (conn->le.keys == NULL || (status == 0U && conn->le.keys->enc_size == 0U)) {
 		LOG_WRN("The in-progress pairing has been deleted!");
 		status = BT_SMP_ERR_UNSPECIFIED;
 	}
@@ -4848,7 +4851,6 @@ static void bt_smp_connected(struct bt_l2cap_chan *chan)
 static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
-	struct bt_keys *keys = chan->conn->le.keys;
 
 	LOG_DBG("chan %p cid 0x%04x", chan,
 		CONTAINER_OF(chan, struct bt_l2cap_le_chan, chan)->tx.cid);
@@ -4866,16 +4868,10 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 		smp_pairing_complete(smp, BT_SMP_ERR_UNSPECIFIED);
 	}
 
-	if (keys) {
-		/*
-		 * If debug keys were used for pairing remove them.
-		 * No keys indicate no bonding so free keys storage.
-		 */
-		if (!keys->keys || (!IS_ENABLED(CONFIG_BT_STORE_DEBUG_KEYS) &&
-		    (keys->flags & BT_KEYS_DEBUG))) {
-			bt_keys_clear(keys);
-		}
-	}
+	/* Free the entry if it holds no bond, see bt_keys_release_conn(). This
+	 * comes after smp_pairing_complete(), which can have freed it.
+	 */
+	bt_keys_release_conn(chan->conn);
 
 	/* A DH key calculation may still hold the peer's public key */
 	if (IS_ENABLED(CONFIG_BT_ECC)) {
