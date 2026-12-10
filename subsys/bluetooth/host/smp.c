@@ -3021,6 +3021,17 @@ static uint8_t usable_keys(uint8_t key_dist)
 	return key_dist;
 }
 
+/* A start that blocks lets the RX thread handle the disconnection, which
+ * clears the context and takes its channel from the connection.
+ * bt_smp_disconnected() keeps SMP_FLAG_STARTING and bt_smp_accept() skips a
+ * context that has it set, so that a new connection does not take the context
+ * while the start still uses it. A start checks this after it has blocked.
+ */
+static bool smp_conn_lost(struct bt_smp *smp, struct bt_conn *conn)
+{
+	return smp->chan.chan.conn != conn;
+}
+
 /* Lets one start of pairing or encryption at a time past its checks and the
  * calls that can block. Only the holder gives the claim up, once its start has
  * ended; smp_reset() and smp_init() keep it.
@@ -3107,11 +3118,12 @@ static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool f
 		goto not_sent;
 	}
 
-	/* The peer can pair or encrypt while the request waits for its buffer.
-	 * What the start does about it is decided, and the request queued, in
-	 * one step with the host lock and the scheduler lock held: bt_smp_recv()
-	 * runs on the cooperative RX workqueue without the host lock, so that no
-	 * PDU or event of the peer is handled in between.
+	/* The peer can pair or encrypt, or the connection can be lost, while
+	 * the request waits for its buffer. What the start does about it is
+	 * decided, and the request queued, in one step with the host lock and
+	 * the scheduler lock held: bt_smp_recv() runs on the cooperative RX
+	 * workqueue without the host lock, so that no PDU or event of the peer
+	 * is handled in between.
 	 */
 	bt_dev_lock();
 	k_sched_lock();
@@ -3120,7 +3132,9 @@ static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool f
 	conn->required_sec_level = sec;
 	atomic_set_bit_to(conn->flags, BT_CONN_FORCE_PAIR, force_pair);
 
-	if (force_pair && atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
+	if (smp_conn_lost(smp, conn)) {
+		err = -ENOTCONN;
+	} else if (force_pair && atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
 		/* An encryption with the keys of a bond does not pair */
 		err = -EBUSY;
 	} else if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
@@ -3400,6 +3414,25 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 		return -ENOBUFS;
 	}
 
+	/* A Pairing Failed is allowed only once the Pairing Request is queued,
+	 * not while the request waits for its buffer. The peer has nothing to
+	 * fail before that, and handling the PDU resets the context that this
+	 * start has initialized. The request is built, queued, its answers are
+	 * allowed and the claim is given up in one step, see
+	 * smp_send_security_req() for the two locks and smp_start_claim() for
+	 * the claim.
+	 */
+	bt_dev_lock();
+	k_sched_lock();
+
+	if (smp_conn_lost(smp, conn)) {
+		k_sched_unlock();
+		bt_dev_unlock();
+		net_buf_unref(req_buf);
+
+		return -ENOTCONN;
+	}
+
 	req = net_buf_add(req_buf, sizeof(*req));
 
 	req->auth_req = get_auth(smp, BT_SMP_AUTH_DEFAULT);
@@ -3433,16 +3466,6 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 		"max_key_size 0x%02X, init_key_dist 0x%02X, resp_key_dist 0x%02X",
 		req->io_capability, req->oob_flag, req->auth_req,
 		req->max_key_size, req->init_key_dist, req->resp_key_dist);
-
-	/* A Pairing Failed is allowed only once the Pairing Request is queued,
-	 * not while the request waits for its buffer. The peer has nothing to
-	 * fail before that, and handling the PDU resets the context that this
-	 * start has initialized. The request is queued, its answers are allowed
-	 * and the claim is given up in one step, see smp_send_security_req()
-	 * for the two locks and smp_start_claim() for the claim.
-	 */
-	bt_dev_lock();
-	k_sched_lock();
 
 	smp_send(smp, req_buf, NULL, NULL);
 
@@ -5011,6 +5034,7 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
 	struct bt_keys *keys = chan->conn->le.keys;
+	bool starting;
 
 	LOG_DBG("chan %p cid 0x%04x", chan,
 		CONTAINER_OF(chan, struct bt_l2cap_le_chan, chan)->tx.cid);
@@ -5044,7 +5068,12 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 		bt_dh_key_gen_release(smp->pkey);
 	}
 
+	starting = atomic_test_bit(smp->flags, SMP_FLAG_STARTING);
+
 	(void)memset(smp, 0, sizeof(*smp));
+
+	/* See smp_conn_lost() */
+	atomic_set_bit_to(smp->flags, SMP_FLAG_STARTING, starting);
 }
 
 static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
@@ -6020,7 +6049,7 @@ int bt_smp_auth_pairing_confirm(struct bt_conn *conn)
 }
 #endif /* !CONFIG_BT_SMP_SC_PAIR_ONLY */
 
-int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair)
+static int smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair)
 {
 	/* bt_conn_set_security() and smp_pairing_complete() get here without looking again: the
 	 * connection may have entered the non-paired security model since they decided.
@@ -6077,6 +6106,22 @@ int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pa
 	default:
 		return -EINVAL;
 	}
+}
+
+int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair)
+{
+	int err;
+
+	/* An application thread can be preemptible, while the RX thread, which
+	 * handles the disconnection, is cooperative. Run the start as the RX
+	 * thread does, so that the RX thread runs only where the start blocks
+	 * and smp_conn_lost() is checked after that.
+	 */
+	k_sched_lock();
+	err = smp_start_security(conn, sec, force_pair);
+	k_sched_unlock();
+
+	return err;
 }
 
 void bt_smp_update_keys(struct bt_conn *conn)
@@ -6187,7 +6232,11 @@ static int bt_smp_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
 	for (i = 0; i < ARRAY_SIZE(bt_smp_pool); i++) {
 		struct bt_smp *smp = &bt_smp_pool[i];
 
-		if (smp->chan.chan.conn) {
+		/* A start of the previous connection still uses the context,
+		 * see smp_conn_lost()
+		 */
+		if ((smp->chan.chan.conn != NULL) ||
+		    atomic_test_bit(smp->flags, SMP_FLAG_STARTING)) {
 			continue;
 		}
 
