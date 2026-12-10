@@ -1044,8 +1044,6 @@
 					reg = <0x52005804 0x20>;
 					dmas = <&gpdma1 1 91
 						(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-					#address-cells = <1>;
-					#size-cells = <0>;
 					status = "disabled";
 				};
 
@@ -1053,8 +1051,6 @@
 					reg = <0x52005824 0x20>;
 					dmas = <&gpdma1 0 92
 						(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-					#address-cells = <1>;
-					#size-cells = <0>;
 					status = "disabled";
 				};
 			};
@@ -1073,8 +1069,6 @@
 					reg = <0x52005c04 0x20>;
 					dmas = <&gpdma1 3 93
 						(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-					#address-cells = <1>;
-					#size-cells = <0>;
 					status = "disabled";
 				};
 
@@ -1082,8 +1076,6 @@
 					reg = <0x52005c24 0x20>;
 					dmas = <&gpdma1 2 94
 						(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-					#address-cells = <1>;
-					#size-cells = <0>;
 					status = "disabled";
 				};
 			};
