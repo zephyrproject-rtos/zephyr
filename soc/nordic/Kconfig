@@ -56,6 +56,16 @@ if SOC_FAMILY_NORDIC_NRF
 rsource "common/Kconfig.peripherals"
 rsource "*/Kconfig"
 
+config NRF_VPR_CODE_C_ARRAY
+	bool "Generate a C source file with the binary as an array"
+	select BUILD_OUTPUT_BIN
+	help
+	  After the build, convert the zephyr.bin to a C array and store it in
+	  zephyr/include/generated/bin/image.c in the build directory, together
+	  with a struct nrf_vpr_launcher_image (see nrf_vpr_launcher.h) describing
+	  it. The file is meant to be compiled into another image (e.g. by
+	  sysbuild).
+
 config NRF_SOC_SECURE_SUPPORTED
 	def_bool !TRUSTED_EXECUTION_NONSECURE || (BUILD_WITH_TFM && TFM_PARTITION_PLATFORM)
 	depends on !SOC_SERIES_NRF54H
