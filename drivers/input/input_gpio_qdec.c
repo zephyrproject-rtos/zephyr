@@ -37,6 +37,7 @@ struct gpio_qdec_config {
 };
 
 struct gpio_qdec_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_timer sample_timer;
 	uint8_t prev_step;
@@ -230,7 +231,8 @@ static void gpio_qdec_event_worker(struct k_work *work)
 		if (cfg->invert_direction) {
 			acc = -acc;
 		}
-		input_report_rel(data->dev, cfg->axis, acc, true, K_FOREVER);
+		input_report_rel(data->dev, cfg->axis, acc);
+		input_sync(data->dev);
 	}
 }
 

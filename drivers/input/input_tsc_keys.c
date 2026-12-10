@@ -344,6 +344,7 @@ static int stm32_tsc_init(const struct device *dev)
 DT_INST_FOREACH_STATUS_OKAY(STM32_TSC_INIT)
 
 struct input_tsc_keys_data {
+	struct input_common_data common;
 	uint8_t buffer[CONFIG_INPUT_STM32_TSC_KEYS_BUFFER_WORD_SIZE * sizeof(uint32_t)];
 	struct sys_ringq fifo;
 	bool expect_release;
@@ -380,10 +381,12 @@ static void input_tsc_callback_handler(uint32_t count_value, void *user_data)
 		slope = count_value - oldest_point;
 		if (slope < -config->noise_threshold && !data->expect_release) {
 			data->expect_release = true;
-			input_report_key(dev, config->zephyr_code, 1, false, K_NO_WAIT);
+			input_report_key(dev, config->zephyr_code, 1);
+			input_sync(dev);
 		} else if (slope > config->noise_threshold && data->expect_release) {
 			data->expect_release = false;
-			input_report_key(dev, config->zephyr_code, 0, false, K_NO_WAIT);
+			input_report_key(dev, config->zephyr_code, 0);
+			input_sync(dev);
 		}
 	}
 	sys_ringq_put(&data->fifo, &count_value);

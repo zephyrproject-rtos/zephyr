@@ -49,6 +49,7 @@ struct mcux_tsi_config {
 };
 
 struct mcux_tsi_data {
+	struct input_common_data common;
 	const struct device *dev;
 
 	/* Current scanning channel, and its precomputed index into channels[]/input_codes[] */
@@ -127,7 +128,8 @@ static void mcux_tsi_process_channel(const struct device *dev, int code_idx)
 	if (ch->active != ch->prev_active) {
 		uint16_t code = config->input_codes[code_idx];
 
-		input_report_key(dev, code, ch->active ? 1 : 0, true, K_FOREVER);
+		input_report_key(dev, code, ch->active ? 1 : 0);
+		input_sync(dev);
 
 		if (ch->active) {
 			LOG_DBG("Code idx %d touched (code=%d, delta=%d)",

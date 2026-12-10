@@ -74,6 +74,7 @@ struct ch9350l_frame {
 #define CH9350L_MSGQBUF_TYPE char __aligned(4)
 
 struct ch9350l_data {
+	struct input_common_data common;
 	uint8_t frame_buffer[CH9350L_FRAME_SIZE_MAX];
 	size_t frame_buffer_size;
 	bool frame_started;
@@ -122,7 +123,7 @@ static void ch9350l_kb(const struct device *dev, const uint8_t *values, uint8_t 
 		}
 		if (!found && lkbv[j] != 0) {
 			if (input_report(dev, INPUT_EV_KEY,
-				ch9350l_kb_map(dev, lkbv[j]), 0, true, K_FOREVER)) {
+					 ch9350l_kb_map(dev, lkbv[j]), 0, K_FOREVER) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		}
@@ -137,11 +138,13 @@ static void ch9350l_kb(const struct device *dev, const uint8_t *values, uint8_t 
 		}
 		if (!found && values[i] != 0) {
 			if (input_report(dev, INPUT_EV_KEY,
-				ch9350l_kb_map(dev, values[i]), 1, true, K_FOREVER)) {
+					 ch9350l_kb_map(dev, values[i]), 1, K_FOREVER) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		}
 	}
+
+	input_sync(dev);
 
 	memcpy(lkbv, values, length);
 	memset(&lkbv[length], 0, CH9350L_FRAME_VALUE_MAX - length);
@@ -170,24 +173,25 @@ static void ch9350l_mouse(const struct device *dev, const uint8_t *values, uint8
 	const int16_t x = CH9350L_RAWMOUSE_TO_REL(raw_x);
 	const int16_t y = CH9350L_RAWMOUSE_TO_REL(raw_y);
 
-	input_report(dev, INPUT_EV_REL, INPUT_REL_X, x, true, K_FOREVER);
-	input_report(dev, INPUT_EV_REL, INPUT_REL_Y, y, true, K_FOREVER);
+	input_report(dev, INPUT_EV_REL, INPUT_REL_X, x, K_FOREVER);
+	input_report(dev, INPUT_EV_REL, INPUT_REL_Y, y, K_FOREVER);
 
 	for (size_t i = 0; i < 8; i++) {
 		if (button & BIT(i) && !(data->last_mouse_btns & BIT(i))) {
 			if (input_report(dev, INPUT_EV_DEVICE,
-				ch9350l_mouse_map(dev, BIT(i)), 1, true, K_FOREVER)) {
+					 ch9350l_mouse_map(dev, BIT(i)), 1, K_FOREVER) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		} else if (data->last_mouse_btns & BIT(i) && !(button & BIT(i))) {
 			if (input_report(dev, INPUT_EV_DEVICE,
-				ch9350l_mouse_map(dev, BIT(i)), 0, true, K_FOREVER)) {
+					 ch9350l_mouse_map(dev, BIT(i)), 0, K_FOREVER) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		} else {
 			/* Dont care about other cases */
 		}
 	}
+	input_sync(dev);
 	data->last_mouse_btns = button;
 }
 

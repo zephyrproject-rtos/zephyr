@@ -19,7 +19,7 @@ static const struct led_dt_spec led0;
 
 static void button_input_cb(struct input_event *evt, void *user_data)
 {
-	if (evt->sync == 0) {
+	if (evt->type != INPUT_EV_KEY) {
 		return;
 	}
 

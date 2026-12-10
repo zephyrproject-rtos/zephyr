@@ -13,19 +13,27 @@ description: |
   Example output:
 
   # short press
-  input event: dev=buttons          SYN type= 1 code= 11 value=1 # INPUT_KEY_0 press
+  input event: dev=buttons          type= 1 code= 11 value=1 # INPUT_KEY_0 press
+  input event: dev=buttons          --- SYN_REPORT ---
   # release before one second
-  input event: dev=buttons          SYN type= 1 code= 11 value=0 # INPUT_KEY_0 release
-  input event: dev=longpress        SYN type= 1 code= 30 value=1 # INPUT_KEY_A press
-  input event: dev=longpress        SYN type= 1 code= 30 value=0 # INPUT_KEY_A release
+  input event: dev=buttons          type= 1 code= 11 value=0 # INPUT_KEY_0 release
+  input event: dev=buttons          --- SYN_REPORT ---
+  input event: dev=longpress        type= 1 code= 30 value=1 # INPUT_KEY_A press
+  input event: dev=longpress        --- SYN_REPORT ---
+  input event: dev=longpress        type= 1 code= 30 value=0 # INPUT_KEY_A release
+  input event: dev=longpress        --- SYN_REPORT ---
 
   # long press
-  input event: dev=buttons          SYN type= 1 code= 11 value=1 # INPUT_KEY_0 press
+  input event: dev=buttons          type= 1 code= 11 value=1 # INPUT_KEY_0 press
+  input event: dev=buttons          --- SYN_REPORT ---
   # hold for more than one second
-  input event: dev=longpress        SYN type= 1 code= 45 value=1 # INPUT_KEY_X press
+  input event: dev=longpress        type= 1 code= 45 value=1 # INPUT_KEY_X press
+  input event: dev=longpress        --- SYN_REPORT ---
   # wait for release
-  input event: dev=buttons          SYN type= 1 code= 11 value=0 # INPUT_KEY_0 release
-  input event: dev=longpress        SYN type= 1 code= 45 value=0 # INPUT_KEY_X release
+  input event: dev=buttons          type= 1 code= 11 value=0 # INPUT_KEY_0 release
+  input event: dev=buttons          --- SYN_REPORT ---
+  input event: dev=longpress        type= 1 code= 45 value=0 # INPUT_KEY_X release
+  input event: dev=longpress        --- SYN_REPORT ---
 
 compatible: "zephyr,input-longpress"
 
