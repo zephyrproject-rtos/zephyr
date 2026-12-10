@@ -336,6 +336,14 @@ Device Drivers and Devicetree
 ADC
 ===
 
+* :dtcompatible:`infineon,sar-adc` nodes must now list the compatible of their SAR IP version
+  (:dtcompatible:`infineon,sar-adc-v2`, :dtcompatible:`infineon,sar-adc-v3`,
+  :dtcompatible:`infineon,sar-adc-v4` or :dtcompatible:`infineon,sar-adc-v4-expmux`) first, with
+  ``infineon,sar-adc`` as the fallback, and the ``infineon,version`` property has been removed.
+  Out-of-tree boards and SoC devicetrees must be updated, otherwise the build fails. For example,
+  ``infineon,version = <3>;`` becomes
+  ``compatible = "infineon,sar-adc-v3", "infineon,sar-adc";``.
+
 * :dtcompatible:`nxp,lpc-lpadc` channels that use ``ADC_GAIN_1_2`` for the 30/64 partial scale
   should use ``ADC_GAIN_15_32``: with ``ADC_GAIN_1_2``, which still selects that scale, the
   conversions of :c:func:`adc_raw_to_millivolts_dt` and :c:func:`adc_raw_to_millivolts` are
