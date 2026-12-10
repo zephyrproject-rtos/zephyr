@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 2.1.0
+ * @version 2.1.1
  * @ingroup bluetooth
  * @{
  */
