@@ -11,8 +11,6 @@
 
 / {
 	chosen {
-		zephyr,code-partition = &cpuflpr_code_partition;
-		zephyr,flash = &cpuflpr_rram;
 		zephyr,sram = &cpuflpr_sram;
 	};
 };
