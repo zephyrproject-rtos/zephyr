@@ -812,9 +812,18 @@ static void disconnected_cb(struct bt_conn *conn, uint8_t reason)
 	k_sem_give(&disconnected_sem);
 }
 
+static K_SEM_DEFINE(security_changed_sem, 0, 1);
+
+static void security_changed_cb(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
+{
+	ARGS_UNUSED(conn, level, err);
+	k_sem_give(&security_changed_sem);
+}
+
 BT_CONN_CB_DEFINE(test_conn_cb) = {
 	.connected = connected_cb,
 	.disconnected = disconnected_cb,
+	.security_changed = security_changed_cb,
 };
 
 static void inject_conn_complete(const bt_addr_le_t *peer, uint16_t handle)
@@ -853,6 +862,21 @@ static void inject_disconn_complete(uint16_t handle)
 	dc->status = BT_HCI_ERR_SUCCESS;
 	dc->handle = sys_cpu_to_le16(handle);
 	dc->reason = BT_HCI_ERR_REMOTE_USER_TERM_CONN;
+
+	drv_recv(buf);
+}
+
+static void inject_encrypt_change(uint16_t handle)
+{
+	struct net_buf *buf = bt_buf_get_evt(BT_HCI_EVT_ENCRYPT_CHANGE, false, K_FOREVER);
+	struct bt_hci_evt_encrypt_change *ec;
+
+	evt_create(buf, BT_HCI_EVT_ENCRYPT_CHANGE, sizeof(*ec));
+	ec = net_buf_add(buf, sizeof(*ec));
+
+	ec->status = BT_HCI_ERR_SUCCESS;
+	ec->handle = sys_cpu_to_le16(handle);
+	ec->encrypt = 0x01;
 
 	drv_recv(buf);
 }
@@ -966,6 +990,41 @@ static ZTEST(bt_keys_oldest, test_all_in_use_returns_null)
 
 	disconnect_peer(connected_peers[0], 0x0001);
 	disconnect_peer(connected_peers[1], 0x0002);
+}
+
+/* bt_unpair() of a peer whose link is encrypted keeps the peer's entry until
+ * the link is disconnected, and an eviction does not take it meanwhile.
+ */
+static ZTEST(bt_keys_oldest, test_unpaired_encrypted_link_keeps_entry)
+{
+	struct bt_conn *conn;
+
+	zassert_not_null(bt_keys_get_type(BT_KEYS_LTK, BT_ID_DEFAULT, &peers[0]));
+
+	connect_peer(&peers[0], 0x0001);
+	conn = connected_peers[0];
+
+	inject_encrypt_change(0x0001);
+	zassert_ok(k_sem_take(&security_changed_sem, K_SECONDS(1)), "No security_changed callback");
+
+	zassert_ok(bt_unpair(BT_ID_DEFAULT, &peers[0]));
+	zassert_false(bt_le_bond_exists(BT_ID_DEFAULT, &peers[0]), "The bond was not deleted");
+	zassert_not_null(bt_keys_find_addr(BT_ID_DEFAULT, &peers[0]),
+			 "The entry of an encrypted link was freed");
+
+	/* The kept entry is the oldest one, so an eviction tries it first. */
+	zassert_not_null(bt_keys_get_addr(BT_ID_DEFAULT, &peers[1]));
+	zassert_not_null(bt_keys_get_addr(BT_ID_DEFAULT, &peer_extra),
+			 "Full pool must evict an entry");
+	zassert_not_null(bt_keys_find_addr(BT_ID_DEFAULT, &peers[0]),
+			 "The entry of an encrypted link was evicted");
+
+	inject_disconn_complete(0x0001);
+	zassert_ok(k_sem_take(&disconnected_sem, K_SECONDS(1)), "No disconnected callback");
+	zassert_is_null(bt_keys_find_addr(BT_ID_DEFAULT, &peers[0]),
+			"The entry was not freed at disconnection");
+
+	bt_conn_unref(conn);
 }
 
 /* CONFIG_BT_KEYS_SAVE_AGING_COUNTER_ON_PAIRING: bt_keys_update_usage()
