@@ -68,9 +68,11 @@ In network shell, you can monitor the network packet filters:
    [11]  local recv  DROP           N/A    N/A          N/A  3    udp dst port[5000],ip src block[203.0.113.2],ip src block[2001:db8:200::2]
    [12]  local recv  DROP           N/A    N/A          N/A  2    iface[3],icmpv4 type[8]
    [13]  local recv  DROP           N/A    N/A          N/A  2    iface[1],icmpv6 type[134]
-   [14]  local recv  OK             N/A    N/A          N/A  0
-   [15]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
-   [16]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
+   [14]  local recv  DROP           N/A    N/A          N/A  2    icmpv4 type[8],rate over[2/1s burst 5]
+   [15]  local recv  DROP           N/A    N/A          N/A  2    icmpv6 type[128],rate over[2/1s burst 5]
+   [16]  local recv  OK             N/A    N/A          N/A  0
+   [17]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
+   [18]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
 
 The above sample application network packet filter rules can be interpreted
 like this:
@@ -114,12 +116,21 @@ like this:
   interface 1, so that a router on that network cannot configure the interface. A router on
   the second VLAN still can, as the rule does not match the packets of that interface.
 
-* Rule 14: Accept all other packets.
+* Rule 14: Drop the ICMPv4 echo requests that are over a limit of 2 packets per second, which
+  a burst of up to 5 packets can exceed, so that only a limited rate of ping requests is
+  answered. The echo requests received from network interface 3 are not counted, as rule 12
+  has dropped them before.
 
-* Rule 15: Drop IPv4 packets where the source address is either ``192.0.2.2`` or
+* Rule 15: Drop the ICMPv6 echo requests (ICMPv6 type 128) that are over a limit of the same
+  rate and burst. The two rules have a rate limit condition each, so the IPv4 and the IPv6
+  ping requests are limited independently of each other.
+
+* Rule 16: Accept all other packets.
+
+* Rule 17: Drop IPv4 packets where the source address is either ``192.0.2.2`` or
   ``198.51.100.3``.
 
-* Rule 16: Drop IPv6 packets where the source address is either ``2001:db8::2`` or
+* Rule 18: Drop IPv6 packets where the source address is either ``2001:db8::2`` or
   ``2001:db8::100:2``.
 
 The extra config file :zephyr_file:`samples/net/pkt_filter/priority.conf` enables the network
@@ -159,16 +170,18 @@ skip them (:kconfig:option:`CONFIG_NET_TC_RX_SKIP_FOR_HIGH_PRIO`), which the ``Q
    [16]  local recv  DROP           N/A    N/A          N/A  3    udp dst port[5000],ip src block[203.0.113.2],ip src block[2001:db8:200::2]
    [17]  local recv  DROP           N/A    N/A          N/A  2    iface[3],icmpv4 type[8]
    [18]  local recv  DROP           N/A    N/A          N/A  2    iface[1],icmpv6 type[134]
-   [19]  local recv  OK             N/A    N/A          N/A  0
-   [20]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
-   [21]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
+   [19]  local recv  DROP           N/A    N/A          N/A  2    icmpv4 type[8],rate over[2/1s burst 5]
+   [20]  local recv  DROP           N/A    N/A          N/A  2    icmpv6 type[128],rate over[2/1s burst 5]
+   [21]  local recv  OK             N/A    N/A          N/A  0
+   [22]  IPv4 recv   OK             N/A    N/A          N/A  1    ip src block[192.0.2.2,198.51.100.3]
+   [23]  IPv6 recv   OK             N/A    N/A          N/A  1    ip src block[2001:db8::2,2001:db8::100:2]
 
 The above sample application network packet filter rules can be interpreted
 like this:
 
 * Rules 1 - 5: Add rules to set network packet priority to certain type packets.
 
-* Rules 6 - 21: These are the same as in previous rule list.
+* Rules 6 - 23: These are the same as in previous rule list.
 
 The network statistics can be used to see that the packets are dropped.
 Use ``net stats`` command to monitor statistics.
@@ -269,6 +282,20 @@ The ICMPv4 rule only drops the echo requests that are received. The last ``net p
 above still gets its answer because echo replies are not filtered, but a
 ``ping -s 100 203.0.113.1`` from the host is not answered. The dropped echo requests are
 counted in the same statistics.
+
+The rate limit of the ping requests can be seen with a ping from the host that sends more
+than two requests per second, for example five per second to the first VLAN interface:
+
+.. code-block:: console
+
+   $ ping -i 0.2 -c 25 198.51.100.1
+
+About 14 of the 25 requests are answered: the first ones without a gap, as the burst allows,
+and then two per second. The other ones are dropped and counted in the local filter
+statistics of the interface. A ping with the default interval of one second is not limited.
+The same applies to a ``ping -i 0.2 -c 25 2001:db8:200::1`` to the second VLAN interface. As
+IPv4 and IPv6 have a limit each, the two commands get as many answers when they run at the
+same time.
 
 The ICMPv6 rule can be checked with a router on the host that advertises a prefix on the
 Ethernet interface and on the second VLAN, for example ``radvd`` with this configuration:
