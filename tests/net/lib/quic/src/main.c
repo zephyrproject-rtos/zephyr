@@ -10274,10 +10274,15 @@ ZTEST(net_socket_quic, test_536_timeout_drops_the_list_reference_once)
 	atomic_inc(&ep->refcount);
 	sys_slist_append(&ctx->endpoints, &ep->node);
 
-	/* Nothing has been received for longer than the idle timeout */
+	/* Nothing has been received for longer than the idle timeout, which
+	 * no PTO floor extends. The sleep makes that hold also when the test
+	 * runs right after boot.
+	 */
 	ep->idle.idle_timeout_disabled = false;
 	ep->idle.negotiated_timeout_ms = 1U;
+	ep->idle.pto_floor_ms = 0;
 	ep->idle.last_rx_time = 1;
+	k_sleep(K_MSEC(2));
 
 	quic_test_check_idle_timeouts();
 	zexpect_true(ep->list_ref_dropped, "The timeout did not mark the list reference");
