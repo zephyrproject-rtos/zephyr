@@ -5745,6 +5745,7 @@ RISCV Platforms:
     - boards/enjoydigital/litex_vexriscv/
     - boards/lowrisc/opentitan_earlgrey/
     - boards/qemu/riscv*/
+    - boards/sipeed/tang_mega_138k_pro_dock/
     - boards/sparkfun/red_v_things_plus/
     - boards/starfive/
     - dts/bindings/riscv/
