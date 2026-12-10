@@ -86,6 +86,12 @@ static inline uint32_t timer_driver_cycle_get(void)
 static inline void timer_driver_set_compare(uint64_t cycles)
 {
 	TI_DM_TIMER_WRITE_RAW(systick_timer_dev, TMAR, (uint32_t)cycles);
+
+	/* In posted mode, wait for TMAR to reach the timer clock domain so the
+	 * core's read-back of TCRR is ordered after it.
+	 */
+	while (TI_DM_TIMER_READ(systick_timer_dev, TWPS, W_PEND_TMAR) != 0U) {
+	}
 }
 
 #include "system_timer_generic.h"

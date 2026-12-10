@@ -21,7 +21,7 @@
 #define TI_DM_TIMER_TCRR           (0x3c) /* Counter register */
 #define TI_DM_TIMER_TLDR           (0x40) /* Load register */
 #define TI_DM_TIMER_TTGR           (0x44)
-#define TI_DM_TIMER_TWPS           (0x48)
+#define TI_DM_TIMER_TWPS           (0x48) /* Timer write-posted register */
 #define TI_DM_TIMER_TMAR           (0x4c) /* Match register */
 #define TI_DM_TIMER_TCAR1          (0x50)
 #define TI_DM_TIMER_TSICR          (0x54)
@@ -59,6 +59,17 @@
 #define TI_DM_TIMER_TCRR_TIMER_COUNTER_MASK             GENMASK(31, 0)
 
 #define TI_DM_TIMER_TLDR_LOAD_VALUE_MASK                GENMASK(31, 0)
+
+#define TI_DM_TIMER_TWPS_W_PEND_TCLR_MASK               BIT(0)
+#define TI_DM_TIMER_TWPS_W_PEND_TCRR_MASK               BIT(1)
+#define TI_DM_TIMER_TWPS_W_PEND_TLDR_MASK               BIT(2)
+#define TI_DM_TIMER_TWPS_W_PEND_TTGR_MASK               BIT(3)
+#define TI_DM_TIMER_TWPS_W_PEND_TMAR_MASK               BIT(4)
+#define TI_DM_TIMER_TWPS_W_PEND_TPIR_MASK               BIT(5)
+#define TI_DM_TIMER_TWPS_W_PEND_TNIR_MASK               BIT(6)
+#define TI_DM_TIMER_TWPS_W_PEND_TCVR_MASK               BIT(7)
+#define TI_DM_TIMER_TWPS_W_PEND_TOCR_MASK               BIT(8)
+#define TI_DM_TIMER_TWPS_W_PEND_TOWR_MASK               BIT(9)
 
 #define TI_DM_TIMER_TMAR_COMPARE_VALUE_MASK             GENMASK(31, 0)
 
