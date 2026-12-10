@@ -43,6 +43,8 @@ struct mcux_dcnano_lcdif_config {
 struct mcux_dcnano_lcdif_data {
 	/* Pointer to active framebuffer */
 	const uint8_t *active_fb;
+	/* Pixel format */
+	pixel_format_t format;
 	uint8_t *fb[CONFIG_MCUX_DCNANO_LCDIF_FB_NUM];
 	lcdif_fb_config_t fb_config;
 	uint8_t pixel_bytes;
@@ -378,7 +380,7 @@ static int mcux_dcnano_lcdif_init(const struct device *dev)
 	}
 
 	/* Convert pixel format from devicetree to the format used by HAL */
-	ret = mcux_dcnano_lcdif_set_pixel_format(dev, data->fb_config.format);
+	ret = mcux_dcnano_lcdif_set_pixel_format(dev, data->format);
 	if (ret) {
 		return ret;
 	}
@@ -459,14 +461,12 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 			.topLeftY = 0U,						\
 			.width = DT_INST_PROP(n, width),			\
 			.height = DT_INST_PROP(n, height),			\
-			.format = DT_INST_PROP(n, pixel_format),		\
 		},
 #else
 #define MCUX_DCNANO_LCDIF_FB_CONFIG(n)						\
 		.fb_config = {							\
 			.enable = true,						\
 			.enableGamma = false,					\
-			.format = DT_INST_PROP(n, pixel_format),		\
 		},
 #endif
 
@@ -483,6 +483,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 	MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL(n);					\
 	struct mcux_dcnano_lcdif_data mcux_dcnano_lcdif_data_##n = {		\
 		MCUX_DCNANO_LCDIF_FB_CONFIG(n)					\
+		.format = DT_INST_PROP(n, pixel_format),			\
 		.next_idx = 0,							\
 		.pixel_bytes = MCUX_DCNANO_LCDIF_PIXEL_BYTES(n),		\
 		.pitch_bytes = MCUX_DCNANO_LCDIF_PITCH_BYTES(n),\
