@@ -678,6 +678,9 @@ static void ucpd_manage_tx(struct alert_info *info)
 		ucpd_set_tx_state(info->dev, STATE_HARD_RESET);
 		msg_src = TX_MSG_TCPM;
 		data->ucpd_tx_request &= ~BIT(msg_src);
+		/* Don't wait forever if HRSTSENT/HRSTDISC is missed */
+		k_timer_start(&data->goodcrc_rx_timer, K_MSEC(PD_T_HARD_RESET_COMPLETE_MAX_MS),
+			      K_NO_WAIT);
 	}
 
 	switch (data->ucpd_tx_state) {
@@ -817,9 +820,19 @@ static void ucpd_manage_tx(struct alert_info *info)
 
 	case STATE_HARD_RESET:
 		if (atomic_test_bit(&info->evt, UCPD_EVT_HR_DONE) ||
-		    atomic_test_bit(&info->evt, UCPD_EVT_HR_FAIL)) {
+		    atomic_test_bit(&info->evt, UCPD_EVT_HR_FAIL) ||
+		    k_timer_status_get(&data->goodcrc_rx_timer)) {
+			if (!atomic_test_bit(&info->evt, UCPD_EVT_HR_DONE) &&
+			    !atomic_test_bit(&info->evt, UCPD_EVT_HR_FAIL)) {
+				LOG_WRN("ucpd: hard reset completion not reported");
+			}
+			k_timer_stop(&data->goodcrc_rx_timer);
 			atomic_clear_bit(&info->evt, UCPD_EVT_HR_DONE);
 			atomic_clear_bit(&info->evt, UCPD_EVT_HR_FAIL);
+			/* Drop the event of a message the hard reset truncated */
+			atomic_clear_bit(&info->evt, UCPD_EVT_TX_MSG_SUCCESS);
+			atomic_clear_bit(&info->evt, UCPD_EVT_TX_MSG_FAIL);
+			atomic_clear_bit(&info->evt, UCPD_EVT_TX_MSG_DISC);
 			/* HR complete, reset tx state values */
 			ucpd_set_tx_state(info->dev, STATE_IDLE);
 			data->ucpd_tx_request = 0;
