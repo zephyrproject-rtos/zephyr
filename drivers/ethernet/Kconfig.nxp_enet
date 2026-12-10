@@ -85,6 +85,20 @@ config ETH_NXP_ENET_HW_ACCELERATION
 	  Enable hardware acceleration for the following:
 	  - IPv4, UDP and TCP checksum (both Rx and Tx)
 
+config ETH_NXP_ENET_RX_SHIFT16
+	bool "Align the IP header of received frames"
+	help
+	  Turn on the receive FIFO shift-16 of the ENET (RACC[SHIFT16]). The
+	  ENET writes two bytes before each received frame, and the driver
+	  removes them. The IP header and the payload of the frame then start
+	  on a 4-byte boundary, so the CPU can copy and read them with word
+	  accesses.
+
+	  The two bytes take room in the first receive buffer of each frame:
+	  with a small NET_BUF_DATA_SIZE, some frames take one more buffer.
+	  The option is off by default, so the receive behavior does not
+	  change.
+
 config ETH_NXP_ENET_RX_BUFFERS
 	int "Number of RX buffers for ethernet driver"
 	default 16 if ETH_NXP_ENET_RX_RECV_ZERO_COPY
