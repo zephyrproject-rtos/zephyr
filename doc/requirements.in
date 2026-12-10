@@ -15,7 +15,7 @@ sphinx-autobuild
 sphinxcontrib.mermaid
 
 # YAML validation. Used by zephyr_module.
-PyYAML>=6.0
+PyYAML>=6.0.4
 pykwalify
 
 # Used by pytest-twister-harness plugin (imported by autodoc)
@@ -35,7 +35,7 @@ coverxygen!=1.8.2 # See https://github.com/psycofdj/coverxygen/issues/37
 python-dotenv
 
 # Used to export requirements from the reqmgmt module (StrictDoc)
-strictdoc>=0.31.0
+strictdoc>=0.33.0
 
 # Used by the licensing extension
 reuse>=6.3.0
