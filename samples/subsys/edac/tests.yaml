@@ -15,6 +15,10 @@ tests:
     integration_platforms:
       - intel_ehl_crb
     tags: edac
+  sample.drivers.edac.nxp_erm:
+    depends_on: edac
+    platform_allow:
+      - frdm_mcxe32b/mcxe32b/cpu0
   sample.drivers.edac.nxp_sram_noecc:
     extra_args: EXTRA_DTC_OVERLAY_FILE="sram_noecc.overlay"
     depends_on: edac

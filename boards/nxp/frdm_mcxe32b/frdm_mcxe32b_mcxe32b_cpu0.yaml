@@ -15,8 +15,10 @@ supported:
   - adc
   - arduino_gpio
   - can
+  - clock_monitor
   - counter
   - crc
+  - edac
   - gpio
   - hwinfo
   - i2c

@@ -36,6 +36,7 @@
 		zephyr,flash = &flash0;
 		zephyr,code-partition = &code_partition;
 		zephyr,console = &lpuart_5;
+		zephyr,edac = &erm0;
 		zephyr,canbus = &flexcan_0;
 		zephyr,crc = &crc;
 	};
@@ -350,5 +351,45 @@
 &lpspi_0 {
 	pinctrl-0 = <&pinmux_lpspi_0>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&erm0 {
+	status = "okay";
+};
+
+&eim0 {
+	status = "okay";
+};
+
+&eim0_channel14 {
+	status = "okay";
+};
+
+&eim0_channel15 {
+	status = "okay";
+};
+
+&cmu_0 {
+	status = "okay";
+};
+
+&cmu_3 {
+	status = "okay";
+};
+
+&cmu_4 {
+	status = "okay";
+};
+
+&cmu_5 {
+	status = "okay";
+};
+
+&cmu_1 {
+	status = "okay";
+};
+
+&cmu_2 {
 	status = "okay";
 };
