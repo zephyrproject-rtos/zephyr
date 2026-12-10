@@ -89,12 +89,16 @@ static void at_util_open_pipe_handler(struct k_work *work)
 
 static void at_util_release_pipe_handler(struct k_work *work)
 {
+	struct modem_pipe *pipe = modem_pipelink_get_pipe(at_util_pipelink);
+
 	ARG_UNUSED(work);
 
 	if (atomic_test_and_clear_bit(&at_util_state, AT_UTIL_STATE_PIPE_CLAIMED_BIT)) {
 		__ASSERT_NO_MSG(at_util_chat != NULL);
 		modem_chat_release(at_util_chat);
 		at_util_chat = NULL;
+		/* Releasing the chat also detaches the pipe, reattach to track it again */
+		modem_pipe_attach(pipe, at_util_pipe_callback, NULL);
 		LOG_DBG("chat released");
 		k_sem_give(&at_util_pipe_access);
 	}
