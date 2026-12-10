@@ -22,5 +22,6 @@ supported:
   - spi
   - uart
   - usbd
+  - w1
   - watchdog
 vendor: flipper
