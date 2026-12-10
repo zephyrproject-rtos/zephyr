@@ -107,6 +107,11 @@ static int qspi_wait_until_ready(const struct device *dev)
 		timeout--;
 	}
 
+	if (status.write_in_progress) {
+		LOG_ERR("Timed out waiting for flash ready");
+		return -ETIMEDOUT;
+	}
+
 	return 0;
 }
 
