@@ -486,7 +486,7 @@ static inline void net_pkt_set_ipv6_iface_bound(struct net_pkt *pkt, bool bound)
 #endif
 }
 
-static inline struct net_if *net_pkt_iface(struct net_pkt *pkt)
+static inline struct net_if *net_pkt_iface(const struct net_pkt *pkt)
 {
 	return pkt->iface;
 }
