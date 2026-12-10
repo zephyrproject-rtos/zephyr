@@ -19,6 +19,7 @@ config ETH_NIC_MODEL
 
 config ETH_VIRTIO_NET_RX_BUFFERS
 	int "VIRTIO network device receive buffers"
+	range 1 32768
 	default 4
 
 config ETH_VIRTIO_NET_USO
@@ -37,7 +38,17 @@ config ETH_VIRTIO_NET_USO_MAX_SIZE
 	depends on ETH_VIRTIO_NET_USO
 	help
 	  Size in bytes, counted from the start of the IP header. The network
-	  stack splits larger blocks. The transmit buffer of every device
+	  stack splits larger blocks. Each transmit request buffer of a device
 	  instance has this size.
+
+config ETH_VIRTIO_NET_TX_BUFFERS
+	int "Transmit requests"
+	range 1 64
+	default 1
+	help
+	  Maximum number of packets queued or waiting for transmit descriptors.
+	  Each request includes a copy buffer for packets whose fragments cannot
+	  be submitted directly. Packet references and request buffers are
+	  released when the device completes transmission.
 
 endif

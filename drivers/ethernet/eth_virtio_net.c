@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2025 Antmicro <www.antmicro.com>
+ * Copyright (c) 2026 Process Mission
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -10,7 +11,6 @@
 #include <zephyr/drivers/virtio.h>
 #include <zephyr/drivers/virtio/virtqueue.h>
 #include <zephyr/sys/util.h>
-#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include "eth.h"
 
@@ -120,18 +120,36 @@ struct _rx_cb_data {
 	uint16_t buf_no;
 };
 
+/*
+ * Maximum descriptors per direct TX submission: 1 for the Virtio header plus
+ * up to 16 payload fragments. A standard 1518-byte Ethernet frame takes 12
+ * default 128-byte net_buf fragments, so 16 fragments cover full frames even
+ * with separate L2/L3/L4 header fragments while bounding the stack-allocated
+ * submission array; packets with more fragments fall back to the copy path.
+ */
+#define VIRTIO_NET_TX_DESCRIPTORS 17U
+#define VIRTIO_NET_TX_QUEUE_SIZE                                                                   \
+	BIT(LOG2CEIL((uint32_t)CONFIG_ETH_VIRTIO_NET_TX_BUFFERS * VIRTIO_NET_TX_DESCRIPTORS))
+
+struct virtnet_tx {
+	void *fifo_link;
+	struct k_fifo *pool;
+	struct net_pkt *pkt;
+	uint8_t buf[VIRTIO_NET_TX_BUFLEN] __aligned(__alignof__(struct _virtio_net_hdr));
+};
+
 struct virtnet_data {
 	const struct device *dev;
 	struct virtq vqs[2];
 	struct net_if *iface;
 	const struct _virtio_net_config *virtio_devcfg;
 	uint8_t mac[6];
-	struct k_sem tx_sem; /* given while the device does not use txb */
 	struct _rx_cb_data rx_cb_data[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS];
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
 	bool uso; /* the device splits UDP blocks */
 #endif
-	uint8_t txb[VIRTIO_NET_TX_BUFLEN] __aligned(__alignof__(struct _virtio_net_hdr));
+	struct k_fifo tx_free;
+	struct virtnet_tx tx[CONFIG_ETH_VIRTIO_NET_TX_BUFFERS];
 	uint8_t rxb[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS][VIRTIO_NET_BUFLEN];
 };
 
@@ -142,13 +160,14 @@ static enum ethernet_hw_caps virtnet_get_capabilities(const struct device *dev _
 	       ETHERNET_LINK_2500BASE | ETHERNET_LINK_5000BASE;
 }
 
-static void virtnet_tx_cb(void *priv, uint32_t len)
+static void virtnet_tx_done(void *priv, uint32_t len)
 {
-	struct virtnet_data *data = priv;
+	struct virtnet_tx *tx = priv;
 
 	ARG_UNUSED(len);
 
-	k_sem_give(&data->tx_sem);
+	net_pkt_unref(tx->pkt);
+	k_fifo_put(tx->pool, tx);
 }
 
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
@@ -230,45 +249,73 @@ static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 
 	const struct virtnet_config *config = dev->config;
 	struct virtnet_data *data = dev->data;
-	struct _virtio_net_hdr *hdr = (struct _virtio_net_hdr *)data->txb;
-	uint8_t *frame = data->txb + sizeof(*hdr);
+	struct virtq *vq = &data->vqs[VIRTQ_TX(1)];
+	struct virtq_buf bufs[VIRTIO_NET_TX_DESCRIPTORS];
 	bool is_block = net_pkt_gso_type(pkt) != NET_GSO_NONE;
 	size_t len = net_pkt_get_len(pkt);
+	uint16_t count = 1U;
+	int ret;
 
 	if (len > (is_block ? VIRTIO_NET_TX_FRAME_LEN : NET_ETH_MAX_FRAME_SIZE)) {
 		return -EMSGSIZE;
 	}
 
-	/* The device reads txb until it returns the previous frame */
-	k_sem_take(&data->tx_sem, K_FOREVER);
+	struct virtnet_tx *tx = k_fifo_get(&data->tx_free, k_is_in_isr() ? K_NO_WAIT : K_FOREVER);
 
-	if (net_pkt_read(pkt, frame, len)) {
-		LOG_ERR("could not read contents of packet to be sent");
-		k_sem_give(&data->tx_sem);
-		return -EIO;
+	if (tx == NULL) {
+		return -EBUSY;
 	}
 
-	(void)memset(hdr, 0, sizeof(*hdr));
+	struct _virtio_net_hdr *hdr = (struct _virtio_net_hdr *)tx->buf;
+	uint8_t *frame = tx->buf + sizeof(*hdr);
+	bool copy_frame = IS_ENABLED(CONFIG_ETH_VIRTIO_NET_USO) && is_block;
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-	if (is_block) {
-		int ret = virtnet_fill_uso_hdr(pkt, hdr, frame, len);
+	memset(hdr, 0, sizeof(*hdr));
+	bufs[0] = (struct virtq_buf){.addr = tx->buf, .len = sizeof(*hdr)};
 
-		if (ret < 0) {
-			k_sem_give(&data->tx_sem);
-			return ret;
+	if (!copy_frame) {
+		for (struct net_buf *frag = pkt->frags; frag != NULL; frag = frag->frags) {
+			if (frag->len == 0U) {
+				continue;
+			}
+			if (count == ARRAY_SIZE(bufs) || count >= vq->num) {
+				/* Keep 1-descriptor queues and deeply fragmented frames usable. */
+				copy_frame = true;
+				break;
+			}
+			bufs[count] = (struct virtq_buf){.addr = frag->data, .len = frag->len};
+			count++;
 		}
 	}
+
+	if (copy_frame) {
+		if (net_buf_linearize(frame, VIRTIO_NET_TX_FRAME_LEN, pkt->frags, 0, len) != len) {
+			k_fifo_put(&data->tx_free, tx);
+			return -EIO;
+		}
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+		if (is_block) {
+			ret = virtnet_fill_uso_hdr(pkt, hdr, frame, len);
+			if (ret < 0) {
+				k_fifo_put(&data->tx_free, tx);
+				return ret;
+			}
+		}
 #endif
+		bufs[0].len += (uint32_t)len;
+		count = 1U;
+	}
 
-	struct virtq *vq = &data->vqs[VIRTQ_TX(1)];
-	struct virtq_buf vqbuf[] = {
-		{.addr = data->txb, .len = sizeof(*hdr) + len}};
-
-	if (virtq_add_buffer_chain(vq, vqbuf, 1, 1, virtnet_tx_cb, data, K_FOREVER)) {
-		LOG_ERR("could not send packet");
-		k_sem_give(&data->tx_sem);
-		return -EIO;
+	/* Ethernet L2 releases its reference after send returns. */
+	tx->pkt = net_pkt_ref(pkt);
+	if (tx->pkt == NULL) {
+		k_fifo_put(&data->tx_free, tx);
+		return -EINVAL;
+	}
+	ret = virtq_add_buffer_chain(vq, bufs, count, count, virtnet_tx_done, tx, K_FOREVER);
+	if (ret != 0) {
+		virtnet_tx_done(tx, 0);
+		return ret;
 	}
 	virtio_notify_virtqueue(config->vdev, VIRTQ_TX(1));
 	return 0;
@@ -358,24 +405,31 @@ static int virtnet_dev_init(const struct device *dev)
 	struct virtnet_data *data = dev->data;
 	int ret;
 
-	k_sem_init(&data->tx_sem, 1, 1);
-
 	(void)net_eth_mac_load(&config->mcfg, data->mac);
 
 	data->virtio_devcfg = virtio_get_device_specific_config(config->vdev, NULL);
 	if (data->virtio_devcfg == NULL) {
 		LOG_ERR("could not get config struct");
+		return -ENODEV;
 	}
 
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
 	virtnet_negotiate_uso(config->vdev, data);
 #endif
 
-	if (virtio_commit_feature_bits(config->vdev)) {
+	ret = virtio_commit_feature_bits(config->vdev);
+	if (ret != 0) {
 		LOG_ERR("could not commit feature bits");
+		return ret;
 	}
 	LOG_DBG("MAC address is %02x:%02x:%02x:%02x:%02x:%02x", data->mac[0], data->mac[1],
 		data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
+
+	k_fifo_init(&data->tx_free);
+	for (size_t i = 0; i < ARRAY_SIZE(data->tx); i++) {
+		data->tx[i].pool = &data->tx_free;
+		k_fifo_put(&data->tx_free, &data->tx[i]);
+	}
 
 	ret = virtio_init_virtqueues(config->vdev, data->vqs, 2);
 	if (ret != 0) {
@@ -401,13 +455,14 @@ static DEVICE_API(ethernet, virtnet_api) = {
 
 #define VIRTIO_NET_DEFINE(inst)                                                                    \
 	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);                \
-	VIRTQ_STORAGE_DEFINE(virtnet_txq_##inst, 1);                                               \
+	VIRTQ_STORAGE_DEFINE(virtnet_txq_##inst, VIRTIO_NET_TX_QUEUE_SIZE);                        \
 	static struct virtnet_data virtnet_data_##inst = {                                         \
 		.dev = DEVICE_DT_INST_GET(inst),                                                   \
 		.vqs = {                                                                           \
 			[VIRTQ_RX(1)] = VIRTQ_INITIALIZER(virtnet_rxq_##inst,                      \
 							  CONFIG_ETH_VIRTIO_NET_RX_BUFFERS),       \
-			[VIRTQ_TX(1)] = VIRTQ_INITIALIZER(virtnet_txq_##inst, 1),                  \
+			[VIRTQ_TX(1)] = VIRTQ_INITIALIZER(virtnet_txq_##inst,                      \
+							  VIRTIO_NET_TX_QUEUE_SIZE),               \
 		},                                                                                 \
 	};                                                                                         \
 	static const struct virtnet_config virtnet_config_##inst = {                               \
