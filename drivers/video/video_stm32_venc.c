@@ -519,6 +519,40 @@ static int stm32_venc_enable_clock(const struct device *dev)
 	return 0;
 }
 
+/*
+ * The encoder codes Y'CbCr input as it is, so the stream has the colorimetry of the input. It
+ * converts RGB input to full range Y'CbCr with the BT.601 matrix, which encoder_prepare() selects
+ * (H264ENC_RGBTOYUV_BT601 scales neither Y' nor CbCr).
+ */
+static void stm32_venc_set_out_colorimetry(struct stm32_venc_data *data)
+{
+	const struct video_format *in = &data->in_fmt;
+	struct video_format *out = &data->out_fmt;
+
+	out->colorspace = in->colorspace;
+	out->xfer_func = in->xfer_func;
+
+	if (VIDEO_FMT_IS_RGB(in->pixelformat)) {
+		out->ycbcr_enc = VIDEO_YCBCR_ENC_601;
+		out->quantization = VIDEO_QUANTIZATION_FULL_RANGE;
+	} else {
+		out->ycbcr_enc = in->ycbcr_enc;
+		out->quantization = in->quantization;
+	}
+}
+
+static bool stm32_venc_full_range(const struct video_format *out)
+{
+	enum video_quantization quantization = out->quantization;
+
+	if (quantization == VIDEO_QUANTIZATION_DEFAULT) {
+		quantization =
+			VIDEO_MAP_QUANTIZATION_DEFAULT(false, out->colorspace, out->ycbcr_enc);
+	}
+
+	return quantization == VIDEO_QUANTIZATION_FULL_RANGE;
+}
+
 static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt)
 {
 	struct stm32_venc_data *data = dev->data;
@@ -532,6 +566,7 @@ static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt
 
 		fmt->pitch = fmt->width * video_bits_per_pixel(fmt->pixelformat) / BITS_PER_BYTE;
 		data->in_fmt = *fmt;
+		stm32_venc_set_out_colorimetry(data);
 	} else {
 		if (fmt->pixelformat != VIDEO_PIX_FMT_H264) {
 			LOG_ERR("invalid output pixel format");
@@ -542,6 +577,9 @@ static int stm32_venc_set_fmt(const struct device *dev, struct video_format *fmt
 				     ALIGNMENT_INCR);
 
 		data->out_fmt = *fmt;
+		/* The colorimetry of the stream comes from the input */
+		stm32_venc_set_out_colorimetry(data);
+		*fmt = data->out_fmt;
 	}
 
 	return 0;
@@ -655,6 +693,8 @@ static int encoder_prepare(struct stm32_venc_data *data)
 		goto err;
 	}
 	preproc_cfg.inputType = to_h264pixfmt(data->in_fmt.pixelformat);
+	/* The library default, set explicitly: stm32_venc_set_out_colorimetry() reports it */
+	preproc_cfg.colorConversion.type = H264ENC_RGBTOYUV_BT601;
 	h264ret = H264EncSetPreProcessing(data->encoder, &preproc_cfg);
 	if (h264ret != H264ENC_OK) {
 		LOG_ERR("H264EncSetPreProcessing error=%d", h264ret);
@@ -671,6 +711,8 @@ static int encoder_prepare(struct stm32_venc_data *data)
 	}
 
 	codingctrl_cfg.idrHeader = c[VENC_CTRL_PREPEND_SPSPPS].val;
+	/* Signaled in the VUI as video_full_range_flag */
+	codingctrl_cfg.videoFullRange = stm32_venc_full_range(&data->out_fmt) ? 1U : 0U;
 	switch (c[VENC_CTRL_H264_PROFILE].val) {
 	case VIDEO_H264_PROFILE_CONSTRAINED_BASELINE:
 		codingctrl_cfg.enableCabac = 0;
