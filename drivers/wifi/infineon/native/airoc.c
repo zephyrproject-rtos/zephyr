@@ -27,9 +27,8 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_TX_BURST         8
 #define AIROC_RX_ERROR_MAX     8U
 /*
- * The device interrupt can trail a frame by a millisecond or not come at all
- * for one that only returns credit. While a reply or credit is waited for,
- * frames are looked for this often without it.
+ * The device interrupt can trail a frame by a millisecond. While a control
+ * reply is waited for, frames are looked for this often without it.
  */
 #define AIROC_POLL             K_USEC(500)
 /* A frame from the host makes the firmware send what it holds back, credit included. */
@@ -497,6 +496,13 @@ static void airoc_timeouts(const struct device *dev)
 			return;
 		}
 	}
+	/* Credit and flow control only change in the header of a frame from the device. */
+	if (data->tx.blocked && sys_timepoint_expired(data->tx.poke_at)) {
+		data->tx.poke_at = sys_timepoint_calc(airoc_poke_gap(data));
+		if (airoc_credit(data) > 0U) {
+			(void)airoc_ctl_send(dev, NULL);
+		}
+	}
 	if (airoc_credit(data) == 0U) {
 		/*
 		 * Without credit no queued request has a deadline. A firmware that
@@ -514,13 +520,8 @@ static void airoc_timeouts(const struct device *dev)
 		return;
 	}
 	data->tx.starved = false;
-	if (data->tx.blocked) {
-		if (sys_timepoint_expired(data->tx.poke_at)) {
-			data->tx.poke_at = sys_timepoint_calc(airoc_poke_gap(data));
-			(void)airoc_ctl_send(dev, NULL);
-		}
-	} else if (data->ctl.cur != NULL && !data->ctl.poked &&
-		   sys_timepoint_expired(data->ctl.poke_at)) {
+	if (!data->tx.blocked && data->ctl.cur != NULL && !data->ctl.poked &&
+	    sys_timepoint_expired(data->ctl.poke_at)) {
 		data->ctl.poked = true;
 		(void)airoc_ctl_send(dev, NULL);
 	}
@@ -581,12 +582,14 @@ static void airoc_run(const struct device *dev)
 	bool poll, more, sent;
 
 	for (;;) {
-		poll = data->ctl.cur != NULL || data->tx.blocked ||
-		       !sys_slist_is_empty(&data->ctl.pending);
+		poll = data->ctl.cur != NULL || !sys_slist_is_empty(&data->ctl.pending);
 		if (poll) {
 			wake = sys_timepoint_calc(AIROC_POLL);
 		} else {
 			wake = airoc_mgmt_deadline(dev);
+			if (data->tx.blocked && sys_timepoint_cmp(data->tx.poke_at, wake) < 0) {
+				wake = data->tx.poke_at;
+			}
 			airoc_bus_int_enable(dev);
 		}
 		if (data->tx.pkt != NULL && !sys_timepoint_expired(data->tx.pace_at) &&
@@ -598,7 +601,13 @@ static void airoc_run(const struct device *dev)
 		if ((ev & AIROC_EV_IRQ) != 0U) {
 			airoc_bus_int_ack(dev);
 		}
-		more = poll || (ev & AIROC_EV_IRQ) != 0U;
+		/*
+		 * A frame that only returns credit may not raise the interrupt.
+		 * Without credit there is no poke to send, so read the bus instead.
+		 */
+		more = poll || (ev & AIROC_EV_IRQ) != 0U ||
+		       (data->tx.blocked && airoc_credit(data) == 0U &&
+			sys_timepoint_expired(data->tx.poke_at));
 		do {
 			more = more && airoc_rx_pass(dev);
 			if (airoc_is_dead(data)) {
