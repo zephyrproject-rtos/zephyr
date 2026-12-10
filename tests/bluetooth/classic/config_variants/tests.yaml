@@ -44,3 +44,13 @@ tests:
       - CONFIG_BT_AVRCP_BROWSING=y
       - CONFIG_BT_AVRCP_CONTROLLER=y
       - CONFIG_BT_AVRCP_TARGET=y
+  bluetooth.classic.config_variants.hfp_ag_native_call_control:
+    extra_configs:
+      - CONFIG_BT_HFP_AG=y
+      - CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL=y
+  bluetooth.classic.config_variants.hfp_ag_native_call_control_3way_ecc:
+    extra_configs:
+      - CONFIG_BT_HFP_AG=y
+      - CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL=y
+      - CONFIG_BT_HFP_AG_3WAY_CALL=y
+      - CONFIG_BT_HFP_AG_ECC=y
