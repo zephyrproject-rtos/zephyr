@@ -510,6 +510,15 @@ const char *npf_test_get_str(struct npf_test *test, char *buf, size_t len)
 			CONTAINER_OF(test, struct npf_test_icmp_type, test);
 
 		snprintk(buf, len, "[%u]", test_icmp->type);
+
+	} else if (test->type == NPF_TEST_TYPE_RATE_LIMIT ||
+		   test->type == NPF_TEST_TYPE_RATE_LIMIT_OVER) {
+		struct npf_test_rate_limit *limit =
+			CONTAINER_OF(test, struct npf_test_rate_limit, test);
+
+		snprintk(buf, len, "[%u/%us burst %u]", limit->rate,
+			 (uint32_t)(limit->cost / CONFIG_SYS_CLOCK_TICKS_PER_SEC),
+			 (uint32_t)(limit->credit_max / limit->cost));
 	}
 
 out:
