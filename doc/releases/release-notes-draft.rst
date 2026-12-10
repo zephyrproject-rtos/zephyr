@@ -351,6 +351,9 @@ Libraries / Subsystems
       :c:macro:`NPF_ICMPV4_TYPE_MATCH`, :c:macro:`NPF_ICMPV6_TYPE_MATCH` and
       :c:macro:`NPF_IGMP_MATCH`, for example to drop echo requests or router advertisements on
       an interface.
+    * The rules can tell the packets that the IP stack has reassembled from fragments from the
+      other ones with the new conditions :c:macro:`NPF_IP_REASSEMBLED_MATCH` and
+      :c:macro:`NPF_IP_REASSEMBLED_UNMATCH`.
 
     See :ref:`net_pkt_filter_interface`.
 
