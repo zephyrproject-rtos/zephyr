@@ -982,7 +982,11 @@ static int get_number(struct net_buf *buf, uint32_t *number)
 	skip_space(buf);
 	while (buf->len > 0) {
 		if ((buf->data[0] >= '0') && (buf->data[0] <= '9')) {
-			*number = *number * 10 + buf->data[0] - '0';
+			if (*number >
+			    (UINT32_MAX - (uint32_t)(buf->data[0] - '0')) / 10U) {
+				return -ERANGE;
+			}
+			*number = *number * 10U + (uint32_t)(buf->data[0] - '0');
 			(void)net_buf_pull(buf, 1);
 			err = 0;
 		} else {
