@@ -1468,4 +1468,257 @@ ZTEST(net_pkt_filter_test_suite, test_npf_igmp)
 	zassert_local_in_not_seen(result);
 }
 
+/*
+ * Rate limiting
+ */
+
+/* The unit of time of the limits that must not give credit back while a test runs */
+#define TEST_RATE_UNIT_HOUR 3600
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit)
+{
+	static NPF_RATE_LIMIT(within_limit, 1, TEST_RATE_UNIT_HOUR, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	/* the burst is available from the start */
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	/* and no more than that */
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_over)
+{
+	static NPF_RATE_LIMIT_OVER(over_limit, 1, TEST_RATE_UNIT_HOUR, 3);
+	static NPF_RULE(drop_over_limit, NET_DROP, over_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&drop_over_limit);
+	npf_append_recv_rule(&npf_default_ok);
+
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_rules)
+{
+	static NPF_IFACE_MATCH(match_iface_b, dummy_iface_b);
+	static NPF_RATE_LIMIT(within_limit, 1, TEST_RATE_UNIT_HOUR, 2);
+	static NPF_RATE_LIMIT(within_shared_limit, 1, TEST_RATE_UNIT_HOUR, 2);
+	static NPF_RULE(accept_iface_a_within_limit, NET_OK, match_iface_a, within_limit);
+	static NPF_RULE(accept_iface_a_within_shared_limit, NET_OK, match_iface_a,
+			within_shared_limit);
+	static NPF_RULE(accept_iface_b_within_shared_limit, NET_OK, match_iface_b,
+			within_shared_limit);
+	struct net_pkt *pkt_iface_a = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
+	struct net_pkt *pkt_iface_b = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_b);
+
+	/* The packets that a condition in front of the limit does not match
+	 * are not counted.
+	 */
+	npf_append_recv_rule(&accept_iface_a_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	for (int i = 0; i < 5; i++) {
+		zassert_false(net_pkt_filter_recv_ok(pkt_iface_b));
+	}
+
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_false(net_pkt_filter_recv_ok(pkt_iface_a));
+
+	zassert_true(npf_remove_all_recv_rules());
+
+	/* The packets of two rules with the same condition share the limit */
+	npf_append_recv_rule(&accept_iface_a_within_shared_limit);
+	npf_append_recv_rule(&accept_iface_b_within_shared_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_true(net_pkt_filter_recv_ok(pkt_iface_b));
+	zassert_false(net_pkt_filter_recv_ok(pkt_iface_a));
+	zassert_false(net_pkt_filter_recv_ok(pkt_iface_b));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt_iface_a);
+	net_pkt_unref(pkt_iface_b);
+}
+
+/* The tests of the credit that is given back do not wait for the time to
+ * pass. They move the time at which a condition last updated its credit into
+ * the past, which is the same to the condition, and they use limits with
+ * such a low rate that the time the test itself takes does not matter.
+ */
+static void rate_test_advance(struct npf_test_rate_limit *limit, uint64_t ticks)
+{
+	limit->last -= ticks;
+}
+
+/* Let enough time pass for the whole credit, whatever was left of it */
+static void rate_test_fill(struct npf_test_rate_limit *limit)
+{
+	rate_test_advance(limit, limit->credit_max);
+}
+
+/* Check that exactly the expected number of packets is accepted */
+static void rate_test_accepted(struct net_pkt *pkt, uint32_t expected)
+{
+	for (uint32_t i = 0; i < expected; i++) {
+		zassert_true(net_pkt_filter_recv_ok(pkt), "packet %u of %u dropped", i + 1U,
+			     expected);
+	}
+
+	zassert_false(net_pkt_filter_recv_ok(pkt), "more than %u packets accepted", expected);
+}
+
+/* The unit of time of the limits of these tests, and the ticks in which
+ * their rate of 4 packets per day gives back the credit for one packet
+ */
+#define TEST_RATE_UNIT_DAY  86400
+#define TEST_RATE_PKT_TICKS ((uint64_t)TEST_RATE_UNIT_DAY * CONFIG_SYS_CLOCK_TICKS_PER_SEC / 4U)
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_refill)
+{
+	static NPF_RATE_LIMIT(within_limit, 4, TEST_RATE_UNIT_DAY, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	rate_test_accepted(pkt, 3);
+
+	/* the time for two and a half packets */
+	rate_test_advance(&within_limit, 2U * TEST_RATE_PKT_TICKS + TEST_RATE_PKT_TICKS / 2U);
+	rate_test_accepted(pkt, 2);
+
+	/* the half is kept, three halves more make two packets */
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS + TEST_RATE_PKT_TICKS / 2U);
+	rate_test_accepted(pkt, 2);
+
+	/* no time, no packet */
+	rate_test_accepted(pkt, 0);
+
+	/* no more than the burst after a long time */
+	rate_test_advance(&within_limit, 10U * TEST_RATE_PKT_TICKS);
+	rate_test_accepted(pkt, 3);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_over_not_counted)
+{
+	static NPF_RATE_LIMIT(within_limit, 4, TEST_RATE_UNIT_DAY, 3);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	rate_test_accepted(pkt, 3);
+
+	/* The time for half a packet. The packets are over the limit and
+	 * must not take what was given back so far, or the time for another
+	 * half a packet is not enough for the next one.
+	 */
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS / 2U);
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+	zassert_false(net_pkt_filter_recv_ok(pkt));
+
+	rate_test_advance(&within_limit, TEST_RATE_PKT_TICKS / 2U);
+	rate_test_accepted(pkt, 1);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+/* The packets per tick of a limit with a rate above the tick frequency */
+#define TEST_RATE_FAST_PKTS_PER_TICK 4U
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_refill_fast)
+{
+	static NPF_RATE_LIMIT(within_limit,
+			      TEST_RATE_FAST_PKTS_PER_TICK * CONFIG_SYS_CLOCK_TICKS_PER_SEC, 1, 20);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+	uint32_t count_max;
+	uint32_t count = 0;
+	uint32_t ticks;
+	int64_t start;
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	start = k_uptime_ticks();
+
+	/* the burst */
+	for (int i = 0; i < 20; i++) {
+		zassert_true(net_pkt_filter_recv_ok(pkt));
+	}
+
+	/* The time for 12 packets. This limit gives credit back while the
+	 * test runs, so more packets can be accepted: as many as the ticks
+	 * since the credit was complete allow.
+	 */
+	rate_test_advance(&within_limit, 3);
+
+	for (int i = 0; i < 30; i++) {
+		if (net_pkt_filter_recv_ok(pkt)) {
+			count++;
+		}
+	}
+
+	ticks = (uint32_t)MIN(k_uptime_ticks() - start, 30);
+	count_max = 12U + ticks * TEST_RATE_FAST_PKTS_PER_TICK;
+
+	zassert_true(count >= 12U && count <= count_max, "%u packets accepted, expected 12 to %u",
+		     count, count_max);
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_rate_limit_uptime)
+{
+	static NPF_RATE_LIMIT(within_limit, 10, 1, 1);
+	static NPF_RULE(accept_within_limit, NET_OK, within_limit);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+
+	npf_append_recv_rule(&accept_within_limit);
+	npf_append_recv_rule(&npf_default_drop);
+
+	rate_test_fill(&within_limit);
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	/* The credit is given back as the uptime advances: after twice the
+	 * time for a packet, and after any longer time, one is accepted.
+	 */
+	k_sleep(K_MSEC(200));
+	zassert_true(net_pkt_filter_recv_ok(pkt));
+
+	zassert_true(npf_remove_all_recv_rules());
+	net_pkt_unref(pkt);
+}
+
 ZTEST_SUITE(net_pkt_filter_test_suite, NULL, test_npf_iface, NULL, NULL, NULL);
