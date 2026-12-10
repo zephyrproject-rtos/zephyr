@@ -517,6 +517,14 @@ Ethernet
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.
 
+* The NXP ENET QoS controller (:dtcompatible:`nxp,enet-qos`) on MCX N and MCX A SoCs is now driven
+  by default by :kconfig:option:`CONFIG_ETH_NXP_DWC_ETHER_QOS`, the generic Synopsys DesignWare
+  MAC driver, instead of :kconfig:option:`CONFIG_ETH_NXP_ENET_QOS`. Configurations setting
+  ``CONFIG_ETH_NXP_ENET_QOS_*`` options must either use the matching options of the generic
+  driver, such as :kconfig:option:`CONFIG_DWMAC_NB_TX_DESCS` and
+  :kconfig:option:`CONFIG_DWMAC_NB_RX_DESCS`, or set :kconfig:option:`CONFIG_ETH_NXP_ENET_QOS`
+  to keep using the previous driver.
+
 Flash
 =====
 
