@@ -57,6 +57,7 @@ struct st7735r_config {
 struct st7735r_data {
 	uint16_t x_offset;
 	uint16_t y_offset;
+	enum display_orientation orientation;
 };
 
 static void st7735r_set_lcd_margins(const struct device *dev,
@@ -147,8 +148,22 @@ static int st7735r_set_mem_area(const struct device *dev,
 		return ret;
 	}
 
-	uint16_t ram_x = x + data->x_offset;
-	uint16_t ram_y = y + data->y_offset;
+	uint16_t x_offset = data->x_offset;
+	uint16_t y_offset = data->y_offset;
+	uint16_t ram_x;
+	uint16_t ram_y;
+
+	/* The RAM offsets are given for the normal orientation, swap them when
+	 * the row and column addresses are exchanged.
+	 */
+	if (data->orientation == DISPLAY_ORIENTATION_ROTATED_90 ||
+	    data->orientation == DISPLAY_ORIENTATION_ROTATED_270) {
+		x_offset = data->y_offset;
+		y_offset = data->x_offset;
+	}
+
+	ram_x = x + x_offset;
+	ram_y = y + y_offset;
 
 	spi_data[0] = sys_cpu_to_be16(ram_x);
 	spi_data[1] = sys_cpu_to_be16(ram_x + w - 1);
@@ -259,7 +274,11 @@ static void st7735r_get_capabilities(const struct device *dev,
 				     struct display_capabilities *capabilities)
 {
 	const struct st7735r_config *config = dev->config;
+	const struct st7735r_data *data = dev->data;
 
+	/* Report the physical panel resolution: rotation is expressed through
+	 * current_orientation and handled by display consumers.
+	 */
 	capabilities->x_resolution = config->width;
 	capabilities->y_resolution = config->height;
 
@@ -279,7 +298,7 @@ static void st7735r_get_capabilities(const struct device *dev,
 		capabilities->current_pixel_format = PIXEL_FORMAT_RGB_565;
 	}
 
-	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
+	capabilities->current_orientation = data->orientation;
 }
 
 static int st7735r_set_pixel_format(const struct device *dev,
@@ -305,13 +324,41 @@ static int st7735r_set_pixel_format(const struct device *dev,
 static int st7735r_set_orientation(const struct device *dev,
 				   const enum display_orientation orientation)
 {
-	if (orientation == DISPLAY_ORIENTATION_NORMAL) {
+	const struct st7735r_config *config = dev->config;
+	struct st7735r_data *data = dev->data;
+	uint8_t madctl;
+	int ret;
+
+	if (data->orientation == orientation) {
 		return 0;
 	}
 
-	LOG_ERR("Changing display orientation not implemented");
+	/* The rotation bits are relative to the mounting defined in devicetree */
+	switch (orientation) {
+	case DISPLAY_ORIENTATION_NORMAL:
+		madctl = config->madctl;
+		break;
+	case DISPLAY_ORIENTATION_ROTATED_90:
+		madctl = config->madctl ^ (ST7735R_MADCTL_MV | ST7735R_MADCTL_MX);
+		break;
+	case DISPLAY_ORIENTATION_ROTATED_180:
+		madctl = config->madctl ^ (ST7735R_MADCTL_MX | ST7735R_MADCTL_MY);
+		break;
+	case DISPLAY_ORIENTATION_ROTATED_270:
+		madctl = config->madctl ^ (ST7735R_MADCTL_MV | ST7735R_MADCTL_MY);
+		break;
+	default:
+		return -ENOTSUP;
+	}
 
-	return -ENOTSUP;
+	ret = st7735r_transmit(dev, ST7735R_CMD_MADCTL, &madctl, 1);
+	if (ret < 0) {
+		return ret;
+	}
+
+	data->orientation = orientation;
+
+	return 0;
 }
 
 static int st7735r_lcd_init(const struct device *dev)
