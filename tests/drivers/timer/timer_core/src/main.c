@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2026 BayLibre SAS
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -1016,6 +1017,38 @@ ZTEST(timer_core, test_reload_floor_holds_off_a_storm)
 	writes = tc_arm_writes;
 	sys_clock_set_timeout(1, false);
 	zassert_equal(tc_arm_writes - writes, 1, "the hardware stayed shut after the announce");
+#endif
+}
+
+ZTEST(timer_core, test_prime_during_catchup)
+{
+#if !defined(TC_BACKEND_COMPARE_EXACT)
+	ztest_test_skip();
+#else
+	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
+		ztest_test_skip();
+	}
+
+	tc_reset(1, false);
+	tc_now += 2U * (uint64_t)TIMER_CORE_CYC_PER_TICK;
+	sys_clock_set_timeout(0, false);
+
+	unsigned long writes = tc_arm_writes;
+
+	sys_clock_set_timeout(1, false);
+	zassert_equal(tc_arm_writes, writes, "catch-up was not held");
+
+	/* A newly started CPU has no local alarm, even when another CPU
+	 * already has a catch-up interrupt on the way.
+	 */
+	tc_fire = TC_NEVER;
+	timer_core_smp_prime();
+	zassert_true(tc_arm_writes > writes, "CPU timer priming was skipped");
+	zassert_not_equal(tc_fire, TC_NEVER, "the new CPU has no alarm");
+
+	writes = tc_arm_writes;
+	sys_clock_set_timeout(2, false);
+	zassert_equal(tc_arm_writes, writes, "priming released catch-up");
 #endif
 }
 

@@ -19,3 +19,10 @@ tests:
       - qemu_cortex_m3
     integration_platforms:
       - mps2/an385
+  kernel.timer.timeout_churn.sloppy_idle:
+    extra_configs:
+      - CONFIG_SYSTEM_CLOCK_SLOPPY_IDLE=y
+    filter: CONFIG_TICKLESS_KERNEL and not CONFIG_SMP
+    integration_platforms:
+      - qemu_x86/atom
+      - qemu_cortex_m3
