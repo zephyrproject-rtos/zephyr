@@ -826,6 +826,24 @@ static int coap_server_process(int sock_fd)
 					      COAP_SERVICE_RESOURCE_COUNT(service), options,
 					      opt_num, net_sad(&client_addr), client_addr_len);
 
+#if defined(CONFIG_COAP_OSCORE)
+		if (ret == -EACCES) {
+			/* Answered like a request without OSCORE to a service that requires it. */
+			ret = send_error_response(service, &request,
+						  COAP_RESPONSE_CODE_UNAUTHORIZED,
+						  net_sad(&client_addr), client_addr_len, buf,
+						  sizeof(buf), oscore_ctx);
+			if (oscore_ctx != NULL) {
+				/* The 4.01 ends the exchange of a protected request. */
+				coap_oscore_finish_exchange(service->data->oscore_exchange_cache,
+							    &request, net_sad(&client_addr),
+							    client_addr_len);
+			}
+
+			goto unlock;
+		}
+#endif
+
 		/* Translate errors to response codes */
 		switch (ret) {
 		case -ENOENT:
