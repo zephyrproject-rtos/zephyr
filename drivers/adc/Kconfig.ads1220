@@ -32,3 +32,20 @@ config ADC_ADS1220_WAIT_FOR_COMPLETION_TIMEOUT_MS
 	depends on ADC_ADS1220
 	help
 	  This is the wait time in ms until a read is completed.
+
+config ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE
+	int "Stack size of the acquisition work queue"
+	default 1024
+	depends on ADC_ADS1220
+	help
+	  Stack size of the work queue that runs the SPI transfers of a read.
+	  Every instance has its own work queue, so the conversions of
+	  different instances run in parallel with adc_read_async().
+
+config ADC_ADS1220_ACQUISITION_THREAD_PRIO
+	int "Priority of the acquisition work queue"
+	default 0
+	depends on ADC_ADS1220
+	help
+	  Priority of the work queue threads that run the SPI transfers of a
+	  read, one per instance.

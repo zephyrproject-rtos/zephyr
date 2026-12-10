@@ -256,11 +256,24 @@ struct ads1220_config {
 
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
+
+	/** Stack of the acquisition work queue */
+	k_thread_stack_t *stack;
+	size_t stack_size;
 };
 
 struct ads1220_data {
 	/** ADC context for timing and synchronization */
 	struct adc_context ctx;
+
+	/** Own device, for the work handler */
+	const struct device *dev;
+
+	/** Acquisition work, runs one sampling */
+	struct k_work work;
+
+	/** Work queue of the instance, conversions of different instances run in parallel */
+	struct k_work_q workq;
 
 	/** Current buffer pointer for conversions */
 	int32_t *buffer;
@@ -269,9 +282,6 @@ struct ads1220_data {
 	int32_t *buffer_ptr;
 
 	struct k_sem data_ready_signal;
-
-	/** Acquisition semaphore for synchronization */
-	struct k_sem acquire_signal;
 
 	/** Current configuration registers cache */
 	uint8_t config_regs[4];
@@ -729,7 +739,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 		(struct ads1220_data *)((char *)ctx - offsetof(struct ads1220_data, ctx));
 
 	data->buffer_ptr = data->buffer;
-	k_sem_give(&data->acquire_signal);
+	(void)k_work_submit_to_queue(&data->workq, &data->work);
 }
 
 static int ads1220_validate_sequence(const struct adc_sequence *sequence)
@@ -784,7 +794,8 @@ static int ads1220_start_read(const struct device *dev, const struct adc_sequenc
 
 	/* Start ADC context */
 	adc_context_start_read(&data->ctx, sequence);
-	return ret;
+
+	return adc_context_wait_for_completion(&data->ctx);
 }
 
 static int ads1220_adc_perform_read(const struct device *dev)
@@ -792,52 +803,67 @@ static int ads1220_adc_perform_read(const struct device *dev)
 	int result;
 	struct ads1220_data *data = dev->data;
 
-	k_sem_take(&data->acquire_signal, K_FOREVER);
-	k_sem_take(&data->data_ready_signal, K_NO_WAIT);
+	k_sem_reset(&data->data_ready_signal);
 
 	result = ads1220_send_command(dev, ADS1220_CMD_START_SYNC);
 	if (result != 0) {
 		LOG_ERR("%s: unable to send START/SYNC command", dev->name);
-		adc_context_complete(&data->ctx, result);
 		return result;
 	}
 
 	result = ads1220_wait_data_ready(dev);
 	if (result != 0) {
 		LOG_ERR("%s: waiting for data to be ready failed", dev->name);
-		adc_context_complete(&data->ctx, result);
 		return result;
 	}
 
 	result = ads1220_read_sample(dev, data->buffer);
 	if (result != 0) {
 		LOG_ERR("%s: reading sample failed", dev->name);
-		adc_context_complete(&data->ctx, result);
 		return result;
 	}
 
 	data->buffer++;
 
-	adc_context_on_sampling_done(&data->ctx, dev);
-
-	return result;
+	return 0;
 }
 
-static int ads1220_read(const struct device *dev, const struct adc_sequence *sequence)
+static void ads1220_acquisition_work(struct k_work *work)
+{
+	struct ads1220_data *data = CONTAINER_OF(work, struct ads1220_data, work);
+	const struct device *dev = data->dev;
+	int ret;
+
+	ret = ads1220_adc_perform_read(dev);
+	if (ret < 0) {
+		if ((data->ctx.sequence.options != NULL) &&
+		    (data->ctx.sequence.options->interval_us != 0U)) {
+			adc_context_disable_timer(&data->ctx);
+		}
+
+		adc_context_complete(&data->ctx, ret);
+		return;
+	}
+
+	adc_context_on_sampling_done(&data->ctx, dev);
+}
+
+static int ads1220_read_async(const struct device *dev, const struct adc_sequence *sequence,
+			      struct k_poll_signal *async)
 {
 	struct ads1220_data *data = dev->data;
 	int ret;
 
-	adc_context_lock(&data->ctx, false, NULL);
-
+	adc_context_lock(&data->ctx, async != NULL, async);
 	ret = ads1220_start_read(dev, sequence);
-
-	while ((ret == 0) && k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0) {
-		ret = ads1220_adc_perform_read(dev);
-	}
-
 	adc_context_release(&data->ctx, ret);
+
 	return ret;
+}
+
+static int ads1220_read(const struct device *dev, const struct adc_sequence *sequence)
+{
+	return ads1220_read_async(dev, sequence, NULL);
 }
 
 static int ads1220_reset(const struct device *dev)
@@ -903,22 +929,18 @@ static int ads1220_init(const struct device *dev)
 {
 	const struct ads1220_config *config = dev->config;
 	struct ads1220_data *data = dev->data;
+	const struct k_work_queue_config workq_config = {.name = dev->name};
 	int ret;
 
 	LOG_INF("Initializing ADS1220 ADC");
 
-#ifdef CONFIG_ADC_ASYNC
-	if (data->ctx.asynchronous != 0) {
-		LOG_ERR("The driver does currently not support asynchronous access!");
-		return -ENODEV;
-	}
-#endif /* CONFIG_ADC_ASYNC */
+	data->dev = dev;
 
 	/* Initialize ADC context */
 	adc_context_init(&data->ctx);
+	k_work_init(&data->work, ads1220_acquisition_work);
 
 	/* Initialize semaphore */
-	k_sem_init(&data->acquire_signal, 0, 1);
 	k_sem_init(&data->data_ready_signal, 0, 1);
 
 	/* Check SPI bus readiness */
@@ -978,6 +1000,10 @@ static int ads1220_init(const struct device *dev)
 
 	k_usleep(IDAC_PROGRAMMINT_TIME_US);
 
+	k_work_queue_init(&data->workq);
+	k_work_queue_start(&data->workq, config->stack, config->stack_size,
+			   CONFIG_ADC_ADS1220_ACQUISITION_THREAD_PRIO, &workq_config);
+
 	adc_context_unlock_unconditionally(&data->ctx);
 
 	return 0;
@@ -986,6 +1012,9 @@ static int ads1220_init(const struct device *dev)
 static DEVICE_API(adc, ads1220_driver_api) = {
 	.channel_setup = ads1220_channel_setup,
 	.read = ads1220_read,
+#ifdef CONFIG_ADC_ASYNC
+	.read_async = ads1220_read_async,
+#endif
 	.ref_internal = ADS1220_REF_INTERNAL,
 };
 
@@ -998,6 +1027,8 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 
 /* Device instantiation macro */
 #define ADS1220_INIT(n)                                                                            \
+	static K_KERNEL_STACK_DEFINE(ads1220_stack_##n,                                            \
+				     CONFIG_ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE);            \
 	static const struct ads1220_config ads1220_config_##n = {                                  \
 		.bus = SPI_DT_SPEC_INST_GET(n, SPI_OP_MODE_CONTROLLER | SPI_MODE_CPHA |            \
 						       SPI_WORD_SET(8)),                           \
@@ -1009,6 +1040,8 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 		.pga_bypass = DT_INST_PROP(n, pga_bypass),                                         \
 		.dts_channel_cfg = ADC_CHANNEL_CFG_DT(DT_CHILD(DT_DRV_INST(n), channel_0)),        \
 		.oscillator_frequency_hz = DT_INST_PROP(n, oscillator_frequency),                  \
+		.stack = ads1220_stack_##n,                                                        \
+		.stack_size = K_KERNEL_STACK_SIZEOF(ads1220_stack_##n),                            \
 	};                                                                                         \
                                                                                                    \
 	BUILD_ASSERT(CHECK_1220_CONFIGURATION(n), "ADS1220 configuration invalid");                \
