@@ -682,8 +682,6 @@
 				reg = <0x40015404 0x20>;
 				dmas = <&dmamux1 0 108
 					(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-				#address-cells = <1>;
-				#size-cells = <0>;
 				status = "disabled";
 			};
 
@@ -691,8 +689,6 @@
 				reg = <0x40015424 0x20>;
 				dmas = <&dmamux1 1 109
 					(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-				#address-cells = <1>;
-				#size-cells = <0>;
 				status = "disabled";
 			};
 		};
