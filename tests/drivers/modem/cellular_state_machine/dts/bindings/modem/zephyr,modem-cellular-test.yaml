@@ -44,6 +44,11 @@ properties:
     default: 1
     description: Duration of the power key pulse
 
+  shutdown-power-pulse-duration-ms:
+    type: int
+    default: 0
+    description: Duration of the power key pulse for shutdown, 0 for the power on duration
+
   reset-pulse-duration-ms:
     type: int
     default: 1

@@ -9,7 +9,7 @@
 		compatible = "zephyr,gpio-emul";
 		gpio-controller;
 		#gpio-cells = <2>;
-		ngpios = <26>;
+		ngpios = <28>;
 		/* The ring indicator interrupts on its rising edge */
 		rising-edge;
 		status = "okay";
@@ -142,10 +142,32 @@
 		tx-fifo-size = <4096>;
 		status = "okay";
 
+		/* Power key pulses long enough to measure */
 		modem_no_shutdown: modem {
 			compatible = "zephyr,modem-cellular-test";
 			mdm-power-gpios = <&test_gpio 15 0>;
 			mdm-reset-gpios = <&test_gpio 16 0>;
+			power-pulse-duration-ms = <20>;
+			no-shutdown-script;
+			target-baudrate = <921600>;
+			status = "okay";
+		};
+	};
+
+	modem_uart_shutdown_pulse: uart-emul-shutdown-pulse {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		rx-fifo-size = <4096>;
+		tx-fifo-size = <4096>;
+		status = "okay";
+
+		/* Power key held for longer to turn the modem off than on */
+		modem_shutdown_pulse: modem {
+			compatible = "zephyr,modem-cellular-test";
+			mdm-power-gpios = <&test_gpio 26 0>;
+			mdm-reset-gpios = <&test_gpio 27 0>;
+			power-pulse-duration-ms = <20>;
+			shutdown-power-pulse-duration-ms = <60>;
 			no-shutdown-script;
 			target-baudrate = <921600>;
 			status = "okay";

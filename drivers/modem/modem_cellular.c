@@ -2605,10 +2605,14 @@ static int modem_cellular_on_run_shutdown_script_state_leave(struct modem_cellul
 static int modem_cellular_on_power_off_pulse_state_enter(struct modem_cellular_data *data)
 {
 	const struct modem_cellular_config *config = data->dev->config;
+	const struct modem_cellular_vendor_config_common *common = config->vendor->common;
+	uint16_t pulse_duration = common->shutdown_power_pulse_duration_ms > 0
+					  ? common->shutdown_power_pulse_duration_ms
+					  : common->power_pulse_duration_ms;
 
 	data->cmd_pipe = NULL;
 	gpio_pin_set_dt(&config->power_gpio, 1);
-	modem_cellular_start_timer(data, K_MSEC(config->vendor->common->power_pulse_duration_ms));
+	modem_cellular_start_timer(data, K_MSEC(pulse_duration));
 	return 0;
 }
 

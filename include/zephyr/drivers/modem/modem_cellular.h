@@ -321,6 +321,10 @@ struct modem_cellular_vendor_config_common {
 	uint16_t reset_power_on_delay_ms;
 	/** Duration of the modem power-key pulse, in milliseconds. */
 	uint16_t power_pulse_duration_ms;
+	/** Duration of the modem power-key pulse for shutdown, in milliseconds
+	 * Defaults to @c power_pulse_duration_ms if not specified (value == 0U)
+	 */
+	uint16_t shutdown_power_pulse_duration_ms;
 	/** Duration of the modem reset pulse, in milliseconds. */
 	uint16_t reset_pulse_duration_ms;
 	/** Timeout for the modem to revert from CMUX to AT mode after a CMUX disconnect, in
