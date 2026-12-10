@@ -17,6 +17,7 @@ supported:
   - adc
   - dma
   - gpio
+  - i2s
   - pwm
   - uart
   - watchdog
