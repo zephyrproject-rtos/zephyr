@@ -18,6 +18,11 @@
 #define DT_DRV_COMPAT virtio_net
 LOG_MODULE_REGISTER(virtio_net, CONFIG_ETHERNET_LOG_LEVEL);
 
+/* The device completes transport layer checksums for the stack or of UDP blocks */
+#if defined(CONFIG_NET_CHECKSUM_OFFLOAD) || defined(CONFIG_ETH_VIRTIO_NET_USO)
+#define VIRTNET_TX_CSUM 1
+#endif
+
 enum _virtio_feature_bits {
 	VIRTIO_NET_F_CSUM,
 	VIRTIO_NET_F_GUEST_CSUM,
@@ -199,6 +204,9 @@ struct virtnet_data {
 	struct net_if *iface;
 	const struct _virtio_net_config *virtio_devcfg;
 	uint8_t mac[6];
+#if defined(VIRTNET_TX_CSUM)
+	bool csum; /* the device completes TCP and UDP checksums */
+#endif
 #if defined(CONFIG_ETH_VIRTIO_NET_USO)
 	bool uso; /* the device splits UDP blocks */
 #endif
@@ -253,23 +261,49 @@ static enum ethernet_hw_caps virtnet_get_capabilities(const struct device *dev,
 		}
 	}
 
+#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+	if (data->csum) {
+		caps |= ETHERNET_HW_TX_CHKSUM_OFFLOAD;
+	}
+#endif
+
 	return caps;
 }
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-static void virtnet_negotiate_uso(const struct device *vdev, struct virtnet_data *data)
+#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+static int virtnet_get_config(const struct device *dev __unused, struct net_if *iface __unused,
+			      enum ethernet_config_type type, struct ethernet_config *config)
+{
+	switch (type) {
+	case ETHERNET_CONFIG_TYPE_TX_CHECKSUM_SUPPORT:
+		/* The device completes the transport layer checksum of a
+		 * frame, the stack computes the IPv4 header and ICMP ones
+		 */
+		config->chksum_support =
+			ETHERNET_CHECKSUM_SUPPORT_IPV4_TCP | ETHERNET_CHECKSUM_SUPPORT_IPV4_UDP |
+			ETHERNET_CHECKSUM_SUPPORT_IPV6_TCP | ETHERNET_CHECKSUM_SUPPORT_IPV6_UDP;
+		return 0;
+	default:
+		return -ENOTSUP;
+	}
+}
+#endif /* CONFIG_NET_CHECKSUM_OFFLOAD */
+
+#if defined(VIRTNET_TX_CSUM)
+static void virtnet_negotiate_csum(const struct device *vdev, struct virtnet_data *data)
 {
 	if (!virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_CSUM) ||
-	    !virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_HOST_USO)) {
+	    (virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_CSUM, true) != 0)) {
 		return;
 	}
 
+	data->csum = true;
+
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
 	/* HOST_USO may only be accepted together with CSUM */
-	if (virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_CSUM, true) != 0) {
-		return;
-	}
-
-	data->uso = virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_HOST_USO, true) == 0;
+	data->uso = virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_HOST_USO) &&
+		    (virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_HOST_USO, true) == 0);
+#endif
 }
 
 static uint32_t virtnet_sum_be16(uint32_t sum, const uint8_t *bytes, size_t len)
@@ -281,21 +315,69 @@ static uint32_t virtnet_sum_be16(uint32_t sum, const uint8_t *bytes, size_t len)
 	return sum;
 }
 
-/* Describe the block to the device. The device needs the sum of the pseudo
- * header in the checksum field of the packet, and completes it for every
- * segment.
- */
-static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr)
+/* Read len bytes at offset off of the frame */
+static int virtnet_pkt_read_at(struct net_pkt *pkt, size_t off, void *buf, size_t len)
 {
-	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
+	net_pkt_cursor_init(pkt);
+
+	if (net_pkt_skip(pkt, off) != 0) {
+		return -EINVAL;
+	}
+
+	return net_pkt_read(pkt, buf, len);
+}
+
+/* Find the transport layer header of the frame and its protocol */
+static int virtnet_find_l4(struct net_pkt *pkt, size_t l3, size_t *l4, uint8_t *proto)
+{
+	size_t off;
+
+	*l4 = l3 + net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt);
+
+	if (net_pkt_family(pkt) == NET_AF_INET) {
+		return virtnet_pkt_read_at(pkt, l3 + offsetof(struct net_ipv4_hdr, proto), proto,
+					   sizeof(*proto));
+	}
+
+	if (virtnet_pkt_read_at(pkt, l3 + offsetof(struct net_ipv6_hdr, nexthdr), proto,
+				sizeof(*proto)) != 0) {
+		return -EINVAL;
+	}
+
+	/* The last extension header names the transport layer protocol */
+	off = l3 + sizeof(struct net_ipv6_hdr);
+	while (off < *l4) {
+		/* next header, and length in 8 octets not counting the first */
+		uint8_t ext[2];
+
+		if (virtnet_pkt_read_at(pkt, off, ext, sizeof(ext)) != 0) {
+			return -EINVAL;
+		}
+
+		*proto = ext[0];
+		off += (ext[1] + 1U) * 8U;
+	}
+
+	return (off == *l4) ? 0 : -EINVAL;
+}
+
+/* Let the device complete the TCP or UDP checksum of the frame, and split it
+ * if it is a UDP block. The device needs the sum of the pseudo header in the
+ * checksum field, and completes it for every segment. Returns -ENOENT for a
+ * frame without such a checksum.
+ */
+static int virtnet_fill_csum_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr, bool is_block)
+{
 	bool overwrite = net_pkt_is_being_overwritten(pkt);
 	size_t len = net_pkt_get_len(pkt);
 	size_t l3 = sizeof(struct net_eth_hdr);
 	uint8_t addrs[2U * sizeof(struct net_in6_addr)];
-	struct net_udp_hdr *udp;
+	uint8_t ptype[sizeof(uint16_t)];
+	size_t l4_hdr_len;
 	size_t addrs_off;
 	size_t addrs_len;
-	uint16_t ptype;
+	size_t csum_off;
+	uint8_t proto;
 	uint32_t sum;
 	size_t l4;
 	int ret = -EINVAL;
@@ -303,18 +385,31 @@ static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr
 	/* Move around in the packet without appending to it */
 	net_pkt_set_overwrite(pkt, true);
 
-	net_pkt_cursor_init(pkt);
-	if ((net_pkt_skip(pkt, sizeof(struct net_eth_hdr) - sizeof(uint16_t)) != 0) ||
-	    (net_pkt_read_be16(pkt, &ptype) != 0)) {
+	if (virtnet_pkt_read_at(pkt, sizeof(struct net_eth_hdr) - sizeof(ptype), ptype,
+				sizeof(ptype)) != 0) {
 		goto out;
 	}
 
-	if (ptype == NET_ETH_PTYPE_VLAN) {
+	if (sys_get_be16(ptype) == NET_ETH_PTYPE_VLAN) {
 		l3 = sizeof(struct net_eth_vlan_hdr);
 	}
 
-	l4 = l3 + net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt);
-	if (l4 + sizeof(struct net_udp_hdr) >= len) {
+	if (virtnet_find_l4(pkt, l3, &l4, &proto) != 0) {
+		goto out;
+	}
+
+	if (proto == NET_IPPROTO_UDP) {
+		csum_off = offsetof(struct net_udp_hdr, chksum);
+		l4_hdr_len = sizeof(struct net_udp_hdr);
+	} else if ((proto == NET_IPPROTO_TCP) && !is_block) {
+		csum_off = offsetof(struct net_tcp_hdr, chksum);
+		l4_hdr_len = sizeof(struct net_tcp_hdr);
+	} else {
+		ret = is_block ? -EINVAL : -ENOENT;
+		goto out;
+	}
+
+	if (l4 + l4_hdr_len > len) {
 		goto out;
 	}
 
@@ -326,37 +421,29 @@ static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr
 		addrs_len = 2U * sizeof(struct net_in_addr);
 	}
 
-	net_pkt_cursor_init(pkt);
-	if ((net_pkt_skip(pkt, addrs_off) != 0) || (net_pkt_read(pkt, addrs, addrs_len) != 0)) {
+	if (virtnet_pkt_read_at(pkt, addrs_off, addrs, addrs_len) != 0) {
 		goto out;
 	}
 
-	sum = virtnet_sum_be16(NET_IPPROTO_UDP + (len - l4), addrs, addrs_len);
+	sum = virtnet_sum_be16(proto + (len - l4), addrs, addrs_len);
 	while ((sum >> 16) != 0U) {
 		sum = (sum & 0xffffU) + (sum >> 16);
 	}
 
 	net_pkt_cursor_init(pkt);
-	if (net_pkt_skip(pkt, l4) != 0) {
-		goto out;
-	}
-
-	udp = net_pkt_get_data(pkt, &udp_access);
-	if (udp == NULL) {
-		goto out;
-	}
-
-	sys_put_be16(sum, (uint8_t *)&udp->chksum);
-	if (net_pkt_set_data(pkt, &udp_access) != 0) {
+	if ((net_pkt_skip(pkt, l4 + csum_off) != 0) || (net_pkt_write_be16(pkt, sum) != 0)) {
 		goto out;
 	}
 
 	hdr->flags = VIRTIO_NET_HDR_F_NEEDS_CSUM;
-	hdr->gso_type = VIRTIO_NET_HDR_GSO_UDP_L4;
-	hdr->hdr_len = sys_cpu_to_le16(l4 + sizeof(struct net_udp_hdr));
-	hdr->gso_size = sys_cpu_to_le16(net_pkt_gso_size(pkt));
 	hdr->csum_start = sys_cpu_to_le16(l4);
-	hdr->csum_offset = sys_cpu_to_le16(offsetof(struct net_udp_hdr, chksum));
+	hdr->csum_offset = sys_cpu_to_le16(csum_off);
+
+	if (is_block) {
+		hdr->gso_type = VIRTIO_NET_HDR_GSO_UDP_L4;
+		hdr->hdr_len = sys_cpu_to_le16(l4 + l4_hdr_len);
+		hdr->gso_size = sys_cpu_to_le16(net_pkt_gso_size(pkt));
+	}
 
 	ret = 0;
 
@@ -366,7 +453,32 @@ out:
 
 	return ret;
 }
-#endif /* CONFIG_ETH_VIRTIO_NET_USO */
+
+/* Hand the checksum of the frame to the device if the stack left it to it */
+static int virtnet_tx_csum(const struct virtnet_data *data, struct net_pkt *pkt,
+			   struct _virtio_net_hdr *hdr)
+{
+	int ret;
+
+	if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+		return virtnet_fill_csum_hdr(pkt, hdr, true);
+	}
+
+	/* The stack marks the frames whose checksum it computed, or which it
+	 * forwards with the checksum of the sender
+	 */
+	if (!IS_ENABLED(CONFIG_NET_CHECKSUM_OFFLOAD) || !data->csum ||
+	    net_pkt_is_chksum_done(pkt) || net_pkt_is_l2_bridged(pkt) ||
+	    (net_pkt_ip_hdr_len(pkt) == 0U) ||
+	    ((net_pkt_family(pkt) != NET_AF_INET) && (net_pkt_family(pkt) != NET_AF_INET6))) {
+		return 0;
+	}
+
+	ret = virtnet_fill_csum_hdr(pkt, hdr, false);
+
+	return (ret == -ENOENT) ? 0 : ret;
+}
+#endif /* VIRTNET_TX_CSUM */
 
 static void virtnet_ctrl_cb(void *priv, uint32_t len)
 {
@@ -629,13 +741,12 @@ static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 
 	(void)memset(&slot->hdr, 0, sizeof(slot->hdr));
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-	if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
-		ret = virtnet_fill_uso_hdr(pkt, &slot->hdr);
-		if (ret < 0) {
-			k_mem_slab_free(&data->tx_slab, slot);
-			return ret;
-		}
+#if defined(VIRTNET_TX_CSUM)
+	ret = virtnet_tx_csum(data, pkt, &slot->hdr);
+	if (ret < 0) {
+		LOG_ERR("could not hand the checksum to the device");
+		k_mem_slab_free(&data->tx_slab, slot);
+		return ret;
 	}
 #endif
 
@@ -863,8 +974,8 @@ static int virtnet_dev_init(const struct device *dev)
 		LOG_ERR("could not get config struct");
 	}
 
-#if defined(CONFIG_ETH_VIRTIO_NET_USO)
-	virtnet_negotiate_uso(config->vdev, data);
+#if defined(VIRTNET_TX_CSUM)
+	virtnet_negotiate_csum(config->vdev, data);
 #endif
 
 	/* A frame is received into as many buffers as it needs, each one a
@@ -986,6 +1097,9 @@ static int virtnet_dev_init(const struct device *dev)
 static DEVICE_API(ethernet, virtnet_api) = {
 	.iface_api.init = virtnet_if_init,
 	.get_capabilities = virtnet_get_capabilities,
+#if defined(CONFIG_NET_CHECKSUM_OFFLOAD)
+	.get_config = virtnet_get_config,
+#endif
 	.set_config = virtnet_set_config,
 	.send = virtnet_send,
 };
