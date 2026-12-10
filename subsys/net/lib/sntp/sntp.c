@@ -129,6 +129,7 @@ static int32_t parse_response(uint8_t *data, uint16_t len, const struct sntp_ctx
 	struct timespec client_rx_ts;
 	int64_t client_tx_us;
 	int64_t client_rx_us;
+	int64_t result_us;
 	int ret;
 
 	/* The clock offset is relative to the realtime clock. Derive the client
@@ -164,8 +165,10 @@ static int32_t parse_response(uint8_t *data, uint16_t len, const struct sntp_ctx
 	}
 
 	res->uptime_us = client_rx_us;
-	res->seconds = (res->uptime_us + clk_offset_us) / USEC_PER_SEC;
-	res->fraction = (res->uptime_us + clk_offset_us) % USEC_PER_SEC;
+	result_us = client_rx_us + clk_offset_us;
+	res->seconds = result_us / USEC_PER_SEC;
+	/* Fractional seconds are in NTP format (units of 2^-32 seconds) */
+	res->fraction = (uint32_t)(((uint64_t)(result_us % USEC_PER_SEC) << 32) / USEC_PER_SEC);
 	res->uncertainty_us =
 		clamp_us_to_u32((d_us + root_delay_us + precision_us) / 2 + root_dispersion_us);
 #else
