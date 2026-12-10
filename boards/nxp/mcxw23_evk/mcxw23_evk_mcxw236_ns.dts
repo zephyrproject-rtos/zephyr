@@ -7,7 +7,9 @@
 /dts-v1/;
 
 #include <nxp/mcx/mcxw/nxp_mcxw236_ns.dtsi>
+#include <nxp/mcx/mcxw/pinctrl/MCXW236BIHNAR-pinctrl.h>
 #include "mcxw23_evk_common.dtsi"
+#include "mcxw23_evk_mcxw236_partitions.dtsi"
 
 / {
 	compatible = "nxp,mcxw236", "nxp,mcx";
