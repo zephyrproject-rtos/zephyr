@@ -7,6 +7,7 @@ config W1_ZEPHYR_GPIO
 	bool "1-wire GPIO"
 	default y
 	depends on DT_HAS_ZEPHYR_W1_GPIO_ENABLED
+	select GPIO
 	help
 	  This option enables the Zephyr GPIO 1-Wire controller driver.
 
