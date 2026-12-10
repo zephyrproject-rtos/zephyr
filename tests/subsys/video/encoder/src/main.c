@@ -15,6 +15,7 @@
 #include <zephyr/drivers/video.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/video/controls.h>
 #include <zephyr/video/video.h>
 #include <zephyr/ztest.h>
@@ -109,6 +110,7 @@ static void fill_frame(struct video_buffer *vbuf, uint32_t n)
 	uint8_t *p = vbuf->buffer;
 	uint32_t seed = n * 2654435761u + 1;
 	bool packed = in_pixfmt == VIDEO_PIX_FMT_YUYV || in_pixfmt == VIDEO_PIX_FMT_UYVY;
+	bool rgb565 = in_pixfmt == VIDEO_PIX_FMT_RGB565;
 	/* Offset of the luma sample within each pair of bytes of packed formats */
 	uint32_t yoff = in_pixfmt == VIDEO_PIX_FMT_UYVY ? 1 : 0;
 
@@ -116,7 +118,14 @@ static void fill_frame(struct video_buffer *vbuf, uint32_t n)
 		for (uint32_t x = 0; x < WIDTH; x++) {
 			uint8_t l = luma_sample(x, y, n, &seed);
 
-			if (packed) {
+			if (rgb565) {
+				/* Gray, from the same level on the three components */
+				uint32_t gray = l;
+				uint32_t px =
+					((gray >> 3) << 11) | ((gray >> 2) << 5) | (gray >> 3);
+
+				sys_put_le16((uint16_t)px, &p[(y * WIDTH + x) * 2]);
+			} else if (packed) {
 				p[(y * WIDTH + x) * 2 + yoff] = l;
 				p[(y * WIDTH + x) * 2 + 1 - yoff] = 128;
 			} else {
@@ -125,7 +134,7 @@ static void fill_frame(struct video_buffer *vbuf, uint32_t n)
 		}
 	}
 
-	if (packed) {
+	if (packed || rgb565) {
 		vbuf->bytesused = WIDTH * HEIGHT * 2;
 	} else {
 		/* NV12 and YUV420 have the same chroma size */
@@ -477,6 +486,194 @@ ZTEST(video_encoder, test_prepend_spspps)
 	}
 }
 
+/* Bit reader over the payload of a NAL unit, skipping its emulation prevention bytes */
+struct bit_reader {
+	const uint8_t *p;
+	size_t len;
+	size_t byte;
+	uint32_t bit;
+	uint32_t zeros;
+	bool overrun;
+};
+
+static uint32_t read_bit(struct bit_reader *br)
+{
+	uint32_t v;
+
+	if (br->bit == 0U && br->zeros >= 2U && br->byte < br->len && br->p[br->byte] == 3U) {
+		br->byte++;
+		br->zeros = 0U;
+	}
+	if (br->byte >= br->len) {
+		br->overrun = true;
+		return 0U;
+	}
+
+	v = (br->p[br->byte] >> (7U - br->bit)) & 1U;
+	br->bit++;
+	if (br->bit == 8U) {
+		br->zeros = (br->p[br->byte] == 0U) ? br->zeros + 1U : 0U;
+		br->byte++;
+		br->bit = 0U;
+	}
+
+	return v;
+}
+
+static uint32_t read_bits(struct bit_reader *br, uint32_t n)
+{
+	uint32_t v = 0U;
+
+	for (uint32_t i = 0U; i < n; i++) {
+		v = (v << 1) | read_bit(br);
+	}
+
+	return v;
+}
+
+static uint32_t read_ue(struct bit_reader *br)
+{
+	uint32_t zeros = 0U;
+
+	while (read_bit(br) == 0U && !br->overrun) {
+		if (++zeros > 31U) {
+			br->overrun = true;
+			return 0U;
+		}
+	}
+
+	return ((1U << zeros) - 1U) + read_bits(br, zeros);
+}
+
+static int32_t read_se(struct bit_reader *br)
+{
+	uint32_t k = read_ue(br);
+	uint32_t half = k / 2U;
+	int32_t magnitude = (int32_t)half;
+
+	return ((k & 1U) != 0U) ? (magnitude + 1) : -magnitude;
+}
+
+static void skip_scaling_list(struct bit_reader *br, uint32_t size)
+{
+	int32_t last = 8;
+	int32_t next = 8;
+
+	for (uint32_t j = 0U; j < size; j++) {
+		if (next != 0) {
+			next = (last + read_se(br) + 256) % 256;
+		}
+		last = (next == 0) ? last : next;
+	}
+}
+
+/* The video signal type of the SPS VUI (H.264 E.1.1) */
+struct video_signal {
+	bool present;
+	bool full_range;
+	bool colour_description;
+	uint8_t colour_primaries;
+	uint8_t transfer_characteristics;
+	uint8_t matrix_coefficients;
+};
+
+/* Parse the SPS that starts at p, right after its NAL header, up to the video signal type */
+static bool parse_video_signal(const uint8_t *p, size_t len, struct video_signal *vs)
+{
+	struct bit_reader br = {.p = p, .len = len};
+	uint32_t profile_idc;
+
+	memset(vs, 0, sizeof(*vs));
+
+	profile_idc = read_bits(&br, 8);
+	(void)read_bits(&br, 16); /* constraint flags, level_idc */
+	(void)read_ue(&br);       /* seq_parameter_set_id */
+
+	if (profile_idc == 100 || profile_idc == 110 || profile_idc == 122 || profile_idc == 244 ||
+	    profile_idc == 44 || profile_idc == 83 || profile_idc == 86 || profile_idc == 118 ||
+	    profile_idc == 128 || profile_idc == 138 || profile_idc == 139 || profile_idc == 134 ||
+	    profile_idc == 135) {
+		uint32_t chroma_format_idc = read_ue(&br);
+
+		if (chroma_format_idc == 3U) {
+			(void)read_bit(&br); /* separate_colour_plane_flag */
+		}
+		(void)read_ue(&br);  /* bit_depth_luma_minus8 */
+		(void)read_ue(&br);  /* bit_depth_chroma_minus8 */
+		(void)read_bit(&br); /* qpprime_y_zero_transform_bypass_flag */
+		if (read_bit(&br) != 0U) {
+			/* seq_scaling_matrix_present_flag */
+			uint32_t lists = (chroma_format_idc != 3U) ? 8U : 12U;
+
+			for (uint32_t i = 0U; i < lists; i++) {
+				if (read_bit(&br) != 0U) {
+					skip_scaling_list(&br, (i < 6U) ? 16U : 64U);
+				}
+			}
+		}
+	}
+
+	(void)read_ue(&br); /* log2_max_frame_num_minus4 */
+	switch (read_ue(&br)) {
+	case 0:
+		(void)read_ue(&br); /* log2_max_pic_order_cnt_lsb_minus4 */
+		break;
+	case 1: {
+		uint32_t cycle;
+
+		(void)read_bit(&br); /* delta_pic_order_always_zero_flag */
+		(void)read_se(&br);  /* offset_for_non_ref_pic */
+		(void)read_se(&br);  /* offset_for_top_to_bottom_field */
+		cycle = read_ue(&br);
+		for (uint32_t i = 0U; i < cycle && !br.overrun; i++) {
+			(void)read_se(&br); /* offset_for_ref_frame */
+		}
+		break;
+	}
+	default:
+		break;
+	}
+
+	(void)read_ue(&br);  /* max_num_ref_frames */
+	(void)read_bit(&br); /* gaps_in_frame_num_value_allowed_flag */
+	(void)read_ue(&br);  /* pic_width_in_mbs_minus1 */
+	(void)read_ue(&br);  /* pic_height_in_map_units_minus1 */
+	if (read_bit(&br) == 0U) {
+		(void)read_bit(&br); /* mb_adaptive_frame_field_flag */
+	}
+	(void)read_bit(&br); /* direct_8x8_inference_flag */
+	if (read_bit(&br) != 0U) {
+		/* frame_crop_{left,right,top,bottom}_offset */
+		for (int i = 0; i < 4; i++) {
+			(void)read_ue(&br);
+		}
+	}
+
+	if (read_bit(&br) != 0U) {
+		/* vui_parameters_present_flag */
+		if (read_bit(&br) != 0U && read_bits(&br, 8) == 255U) {
+			/* aspect_ratio_info_present_flag, Extended_SAR */
+			(void)read_bits(&br, 32); /* sar_width, sar_height */
+		}
+		if (read_bit(&br) != 0U) {
+			(void)read_bit(&br); /* overscan_appropriate_flag */
+		}
+		vs->present = read_bit(&br) != 0U;
+		if (vs->present) {
+			(void)read_bits(&br, 3); /* video_format */
+			vs->full_range = read_bit(&br) != 0U;
+			vs->colour_description = read_bit(&br) != 0U;
+			if (vs->colour_description) {
+				vs->colour_primaries = (uint8_t)read_bits(&br, 8);
+				vs->transfer_characteristics = (uint8_t)read_bits(&br, 8);
+				vs->matrix_coefficients = (uint8_t)read_bits(&br, 8);
+			}
+		}
+	}
+
+	return !br.overrun;
+}
+
 /* profile_idc, constraint flags and level_idc follow the NAL header of the SPS */
 static void read_sps(const uint8_t *p, size_t len, uint8_t sps[3])
 {
@@ -674,6 +871,203 @@ ZTEST(video_encoder, test_input_formats)
 	if (tested == 0) {
 		ztest_test_skip();
 	}
+}
+
+static void set_input_colorimetry(uint32_t pixfmt, const struct video_format *c)
+{
+	struct video_format fmt = {
+		.type = VIDEO_BUF_TYPE_INPUT,
+		.pixelformat = pixfmt,
+		.width = WIDTH,
+		.height = HEIGHT,
+		.colorspace = c->colorspace,
+		.xfer_func = c->xfer_func,
+		.ycbcr_enc = c->ycbcr_enc,
+		.quantization = c->quantization,
+	};
+
+	zassert_ok(video_set_format(enc, &fmt), "input format %s", VIDEO_FOURCC_TO_STR(pixfmt));
+	in_pixfmt = pixfmt;
+}
+
+/* Values of a colour description (Rec. ITU-T H.273) that match the colorimetry of a format */
+static void check_colour_description(const struct video_format *fmt, const struct video_signal *vs)
+{
+	enum video_xfer_func xfer = fmt->xfer_func;
+	enum video_ycbcr_encoding ycbcr = fmt->ycbcr_enc;
+
+	if (xfer == VIDEO_XFER_FUNC_DEFAULT) {
+		xfer = VIDEO_MAP_XFER_FUNC_DEFAULT(fmt->colorspace);
+	}
+	if (ycbcr == VIDEO_YCBCR_ENC_DEFAULT) {
+		ycbcr = VIDEO_MAP_YCBCR_ENC_DEFAULT(fmt->colorspace);
+	}
+
+	switch (fmt->colorspace) {
+	case VIDEO_COLORSPACE_SMPTE170M:
+		zassert_true(vs->colour_primaries == 5 || vs->colour_primaries == 6,
+			     "colour_primaries %u", vs->colour_primaries);
+		break;
+	case VIDEO_COLORSPACE_REC709:
+	case VIDEO_COLORSPACE_SRGB:
+	case VIDEO_COLORSPACE_JPEG:
+		zassert_equal(vs->colour_primaries, 1, "colour_primaries %u", vs->colour_primaries);
+		break;
+	case VIDEO_COLORSPACE_BT2020:
+		zassert_equal(vs->colour_primaries, 9, "colour_primaries %u", vs->colour_primaries);
+		break;
+	default:
+		break;
+	}
+
+	switch (xfer) {
+	case VIDEO_XFER_FUNC_709:
+		/* BT.601, BT.709 and BT.2020 have the same transfer function */
+		zassert_true(vs->transfer_characteristics == 1 ||
+				     vs->transfer_characteristics == 6 ||
+				     vs->transfer_characteristics == 14 ||
+				     vs->transfer_characteristics == 15,
+			     "transfer_characteristics %u", vs->transfer_characteristics);
+		break;
+	case VIDEO_XFER_FUNC_SRGB:
+		zassert_equal(vs->transfer_characteristics, 13, "transfer_characteristics %u",
+			      vs->transfer_characteristics);
+		break;
+	default:
+		break;
+	}
+
+	switch (ycbcr) {
+	case VIDEO_YCBCR_ENC_601:
+		zassert_true(vs->matrix_coefficients == 5 || vs->matrix_coefficients == 6,
+			     "matrix_coefficients %u", vs->matrix_coefficients);
+		break;
+	case VIDEO_YCBCR_ENC_709:
+		zassert_equal(vs->matrix_coefficients, 1, "matrix_coefficients %u",
+			      vs->matrix_coefficients);
+		break;
+	case VIDEO_YCBCR_ENC_BT2020:
+		zassert_equal(vs->matrix_coefficients, 9, "matrix_coefficients %u",
+			      vs->matrix_coefficients);
+		break;
+	default:
+		break;
+	}
+}
+
+/* Start a stream, and check that the video signal type in its SPS matches the output format */
+static void check_video_signal(const struct video_format *out, const char *input, size_t i)
+{
+	enum video_quantization quantization = out->quantization;
+	struct video_signal vs;
+	size_t sps = 0;
+
+	encoder_before(NULL);
+	expect_stream_header();
+	while (sps + 4 < out_buf->bytesused &&
+	       !(out_buf->buffer[sps] == 0 && out_buf->buffer[sps + 1] == 0 &&
+		 out_buf->buffer[sps + 2] == 1 && (out_buf->buffer[sps + 3] & 0x1f) == NAL_SPS)) {
+		sps++;
+	}
+	zassert_true(
+		parse_video_signal(&out_buf->buffer[sps + 4], out_buf->bytesused - (sps + 4), &vs),
+		"%s case %zu: truncated SPS", input, i);
+
+	if (quantization == VIDEO_QUANTIZATION_DEFAULT) {
+		/* The output is Y'CbCr */
+		quantization =
+			VIDEO_MAP_QUANTIZATION_DEFAULT(false, out->colorspace, out->ycbcr_enc);
+	}
+	TC_PRINT("%s case %zu: video signal type %s, full range %u, colour description %s "
+		 "(%u, %u, %u)\n",
+		 input, i, vs.present ? "present" : "absent", vs.full_range,
+		 vs.colour_description ? "present" : "absent", vs.colour_primaries,
+		 vs.transfer_characteristics, vs.matrix_coefficients);
+	/* Without a video signal type, video_full_range_flag is inferred to be 0 */
+	zassert_equal(vs.present && vs.full_range, quantization == VIDEO_QUANTIZATION_FULL_RANGE,
+		      "%s case %zu: video_full_range_flag", input, i);
+	if (vs.colour_description) {
+		check_colour_description(out, &vs);
+	}
+}
+
+static bool input_format_supported(uint32_t pixfmt)
+{
+	struct video_caps caps = {.type = VIDEO_BUF_TYPE_INPUT};
+
+	zassert_ok(video_get_caps(enc, &caps));
+	for (size_t i = 0; caps.format_caps[i].pixelformat != 0; i++) {
+		if (caps.format_caps[i].pixelformat == pixfmt) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * The encoder codes Y'CbCr input as it is, so the output format carries the colorimetry of the
+ * input. It converts RGB input to Y'CbCr, so the output format keeps the colorspace and the
+ * transfer function of the input, and reports the Y'CbCr encoding and the quantization range of
+ * the conversion. Either way, the video signal type in the SPS VUI matches the output format.
+ */
+ZTEST(video_encoder, test_colorimetry)
+{
+	static const struct video_format yuv_cases[] = {
+		{0},
+		{.colorspace = VIDEO_COLORSPACE_REC709},
+		/* The JPEG colorspace defaults to full range */
+		{.colorspace = VIDEO_COLORSPACE_JPEG},
+		{.colorspace = VIDEO_COLORSPACE_SMPTE170M,
+		 .quantization = VIDEO_QUANTIZATION_FULL_RANGE},
+		{.colorspace = VIDEO_COLORSPACE_BT2020,
+		 .xfer_func = VIDEO_XFER_FUNC_709,
+		 .quantization = VIDEO_QUANTIZATION_LIM_RANGE},
+		{.colorspace = VIDEO_COLORSPACE_SRGB,
+		 .xfer_func = VIDEO_XFER_FUNC_SRGB,
+		 .ycbcr_enc = VIDEO_YCBCR_ENC_601,
+		 .quantization = VIDEO_QUANTIZATION_FULL_RANGE},
+	};
+	static const struct video_format rgb_cases[] = {
+		{0},
+		{.colorspace = VIDEO_COLORSPACE_SRGB},
+		{.colorspace = VIDEO_COLORSPACE_REC709},
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(yuv_cases); i++) {
+		const struct video_format *c = &yuv_cases[i];
+		struct video_format out = {.type = VIDEO_BUF_TYPE_OUTPUT};
+
+		stream_stop();
+		set_input_colorimetry(VIDEO_PIX_FMT_NV12, c);
+
+		zassert_ok(video_get_format(enc, &out));
+		zassert_equal(out.colorspace, c->colorspace, "NV12 case %zu: colorspace", i);
+		zassert_equal(out.xfer_func, c->xfer_func, "NV12 case %zu: transfer function", i);
+		zassert_equal(out.ycbcr_enc, c->ycbcr_enc, "NV12 case %zu: Y'CbCr encoding", i);
+		zassert_equal(out.quantization, c->quantization, "NV12 case %zu: quantization", i);
+		check_video_signal(&out, "NV12", i);
+	}
+
+	if (input_format_supported(VIDEO_PIX_FMT_RGB565)) {
+		for (size_t i = 0; i < ARRAY_SIZE(rgb_cases); i++) {
+			const struct video_format *c = &rgb_cases[i];
+			struct video_format out = {.type = VIDEO_BUF_TYPE_OUTPUT};
+
+			stream_stop();
+			set_input_colorimetry(VIDEO_PIX_FMT_RGB565, c);
+
+			zassert_ok(video_get_format(enc, &out));
+			zassert_equal(out.colorspace, c->colorspace, "RGB565 case %zu: colorspace",
+				      i);
+			zassert_equal(out.xfer_func, c->xfer_func,
+				      "RGB565 case %zu: transfer function", i);
+			check_video_signal(&out, "RGB565", i);
+		}
+	}
+
+	stream_stop();
+	set_input_format(VIDEO_PIX_FMT_NV12);
 }
 
 ZTEST_SUITE(video_encoder, NULL, encoder_setup, encoder_before, encoder_after, NULL);
