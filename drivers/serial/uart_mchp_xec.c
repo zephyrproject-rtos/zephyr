@@ -631,17 +631,14 @@ static int uart_xec_irq_tx_complete(const struct device *dev)
 	struct uart_xec_dev_data *dev_data = dev->data;
 	mm_reg_t ub = dev_cfg->uart_base;
 	int ret = 0;
-	uint8_t ier = 0, lsr = 0;
+	uint8_t lsr = 0;
 	uint8_t lsr_msk = (XEC_UART_LSR_THRE | XEC_UART_LSR_TEMT);
 	k_spinlock_key_t key = k_spin_lock(&dev_data->lock);
 
-	ier = sys_read8(ub + XEC_UART_IER_OFS);
 	lsr = sys_read8(ub + XEC_UART_LSR_OFS);
 
-	/* TX FIFO holding register empty interrupt enabled OR
-	 * both TX holding and shift registers are empty.
-	 */
-	if (((ier & XEC_UART_IER_ETHREI) != 0) || ((lsr & lsr_msk) != lsr_msk)) {
+	/* Both TX holding and shift registers are empty. */
+	if ((lsr & lsr_msk) != lsr_msk) {
 		ret = 0;
 	} else {
 		ret = 1;
