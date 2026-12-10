@@ -125,7 +125,7 @@ static uint32_t soc_gpio_get_drv_mode(uint32_t flags)
 	return drv_mode;
 }
 
-#if defined(CY_IP_MXS22IOSS)
+#if defined(CY_IP_MXS22IOSS) || defined(CY_IP_IOCL)
 static uint32_t soc_gpio_get_drv_strength(uint32_t flags)
 {
 	uint32_t drv_strength_idx = 0;
@@ -156,7 +156,7 @@ static uint32_t soc_gpio_get_drv_strength(uint32_t flags)
 
 	return drv_strength;
 }
-#endif
+#endif /* CY_IP_MXS22IOSS || CY_IP_IOCL */
 
 int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins, uint8_t pin_cnt, uintptr_t reg)
 {
@@ -196,10 +196,12 @@ int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins, uint8_t pin_cnt, uintp
 			break;
 		}
 
-#if defined(CY_IP_MXS22IOSS)
+#if defined(CY_IP_MXS22IOSS) || defined(CY_IP_IOCL)
 		Cy_GPIO_SetDriveSel(gpio_ports[port_num], pin_num,
 				    soc_gpio_get_drv_strength(pins[i].pincfg));
+#endif /* CY_IP_MXS22IOSS || CY_IP_IOCL */
 
+#if defined(CY_IP_MXS22IOSS)
 		/* CFGOUT3 internal pull-up: value from DT, 0 = disabled. */
 		if (drv_mode == CY_GPIO_DM_CFGOUT3_STRONG_PULLUP_HIGHZ) {
 			uint32_t flags_masked =
@@ -212,7 +214,7 @@ int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins, uint8_t pin_cnt, uintp
 							    pullup_val);
 			}
 		}
-#endif
+#endif /* CY_IP_MXS22IOSS */
 	}
 
 	return 0;
