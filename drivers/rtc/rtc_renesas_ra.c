@@ -584,11 +584,13 @@ static DEVICE_API(rtc, rtc_renesas_ra_driver_api) = {
 
 #define ALARM_IRQ_ENABLE(index)                                                                    \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, alm, irq)] = ELC_EVENT_RTC_ALARM;                  \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(ELC_EVENT_RTC_ALARM);                                     \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, alm, irq),                                          \
 		    DT_INST_IRQ_BY_NAME(index, alm, priority), rtc_alarm_periodic_isr, (NULL), 0);
 
 #define PERODIC_IRQ_ENABLE(index)                                                                  \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, prd, irq)] = ELC_EVENT_RTC_PERIOD;                 \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(ELC_EVENT_RTC_PERIOD);                                    \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, prd, irq),                                          \
 		    DT_INST_IRQ_BY_NAME(index, prd, priority), rtc_alarm_periodic_isr, (NULL), 0);
 
@@ -599,6 +601,7 @@ static DEVICE_API(rtc, rtc_renesas_ra_driver_api) = {
 	static void rtc_renesas_ra_irq_config_func##index(const struct device *dev)                \
 	{                                                                                          \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, cup, irq)] = ELC_EVENT_RTC_CARRY;          \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(ELC_EVENT_RTC_CARRY);                             \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, cup, irq),                                  \
 			    DT_INST_IRQ_BY_NAME(index, cup, priority), rtc_carry_isr, (NULL), 0);  \
 		irq_enable(DT_INST_IRQ_BY_NAME(index, cup, irq));                                  \
