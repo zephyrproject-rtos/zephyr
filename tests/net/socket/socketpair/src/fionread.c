@@ -12,7 +12,7 @@
 #undef write
 #define write(fd, buf, len) zsock_send(fd, buf, len, 0)
 
-ZTEST_F(net_socketpair, test_ioctl_fionread)
+ZTEST_USER_F(net_socketpair, test_ioctl_fionread)
 {
 	int avail;
 	uint8_t byte;
