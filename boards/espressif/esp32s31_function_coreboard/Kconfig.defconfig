@@ -8,6 +8,9 @@ if BOARD_ESP32S31_FUNCTION_COREBOARD_ESP32S31_HPCORE
 configdefault ETH_DRIVER
 	default y
 
+configdefault REGULATOR
+	default y if ETH_DRIVER
+
 configdefault NET_IF_MAX_IPV4_COUNT
 	default 3 if ETH_DRIVER && ESP32_WIFI_AP_STA_MODE
 	default 2 if ETH_DRIVER && WIFI
