@@ -274,7 +274,19 @@ tests:
       - stm32u083c_dk
     integration_platforms:
       - stm32h573i_dk
-
+  drivers.spi.stm32_spi_dma_min_size.loopback:
+    filter: CONFIG_SPI_HAS_DMA
+    extra_configs:
+      - CONFIG_SPI_DMA=y
+      - CONFIG_SPI_STM32_DMA_MIN_SIZE=32
+    platform_allow:
+      - b_u585i_iot02a
+      - nucleo_f429zi
+      - nucleo_g474re
+      - nucleo_h743zi
+      - stm32h573i_dk
+    integration_platforms:
+      - nucleo_g474re
 
   drivers.spi.pl022_spi_interrupt.loopback:
     extra_args: DTC_OVERLAY_FILE="boards/rpi_pico_pl022.overlay"

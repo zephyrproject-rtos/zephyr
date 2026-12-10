@@ -59,6 +59,19 @@ config SPI_STM32_DMA_RX_AUTO_SUSPEND
 	  controller with frames of 8 bits and more. Useful when the DMA writes
 	  to slow memory such as external PSRAM.
 
+config SPI_STM32_DMA_MIN_SIZE
+	int "Minimum transfer size in bytes to use DMA"
+	default 0
+	depends on SPI_STM32_DMA
+	help
+	  Transfers shorter than this many bytes (the longer of the TX and RX
+	  buffer sets) bypass DMA and use the polling path, or the interrupt
+	  path if SPI_STM32_INTERRUPT is enabled. Setting up and completing a
+	  DMA transfer costs tens of microseconds, more than shifting a few
+	  bytes from the CPU. Asynchronous transfers keep using DMA when
+	  SPI_STM32_INTERRUPT is disabled. Has no effect with SPI_RTIO.
+	  0 always uses DMA.
+
 config SPI_STM32_ERRATA_BUSY
 	bool
 	default y
