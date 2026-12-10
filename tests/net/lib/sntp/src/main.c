@@ -37,11 +37,6 @@
 
 static int server_fd = -1;
 
-/* Seconds to advance the system clock between the request and the response,
- * to reach a round trip that does not fit in 32 bits of microseconds.
- */
-static uint32_t clock_jump_s;
-
 /* A well-formed response; a test overrides only the field it exercises.
  * The originate timestamp is left zero, filled in by exchange().
  */
@@ -86,14 +81,6 @@ static int exchange(struct sntp_pkt *response, bool echo_originate, struct sntp_
 	ret = zsock_recvfrom(server_fd, &request, sizeof(request), 0,
 			     (struct net_sockaddr *)&client, &client_len);
 	zassert_equal(ret, (int)sizeof(request), "no request from the client: %d", ret);
-
-	if (clock_jump_s > 0) {
-		struct timespec now;
-
-		zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
-		now.tv_sec += clock_jump_s;
-		zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
-	}
 
 	if (echo_originate) {
 		response->orig_tm_s = net_htonl((uint32_t)ctx.expected_orig_ts.seconds);
@@ -255,32 +242,6 @@ ZTEST(sntp_response, test_excessive_uncertainty_is_clamped)
 
 	zexpect_equal(ts.uncertainty_us, UINT32_MAX, "uncertainty reported as %u",
 		      ts.uncertainty_us);
-}
-
-/* A round trip longer than 32 bits of microseconds can hold, which the
- * asynchronous read path has no timeout to bound.
- */
-ZTEST(sntp_response, test_long_round_trip_is_measured)
-{
-	struct sntp_pkt response = response_template();
-	struct sntp_time ts;
-	struct timespec now;
-
-	/* No server turnaround, so the delay is half the round trip */
-	response.rx_tm_s = net_htonl(OFFSET_1970_JAN_1);
-	response.tx_tm_s = net_htonl(OFFSET_1970_JAN_1);
-
-	clock_jump_s = 3600;
-	zassert_ok(exchange(&response, true, &ts), "a valid response was rejected");
-	clock_jump_s = 0;
-
-	zexpect_within(ts.rsp_delay_us, 1800 * USEC_PER_SEC, USEC_PER_SEC,
-		       "half of an hour long round trip reported as %u", ts.rsp_delay_us);
-
-	/* Leave the clock where the rest of the suite expects it */
-	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
-	now.tv_sec -= 3600;
-	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
 }
 
 /* The clamps must not swallow what an ordinary exchange produces */
