@@ -72,3 +72,15 @@ config ADC_ADS1220_ACQUISITION_THREAD_PRIO
 	help
 	  Priority of the work queue threads that run the SPI transfers of a
 	  read, one per instance.
+
+config EMUL_ADS1220
+	bool "Emulator for the ADS1120 and ADS1220"
+	default y
+	depends on ADC_ADS1220
+	depends on EMUL
+	depends on SPI_EMUL
+	help
+	  Enable the emulator for the Texas Instruments ADS1120 and ADS1220.
+	  The device node must be placed on a zephyr,spi-emul-controller bus.
+	  The voltages of the inputs and references are set with
+	  ads1220_emul_set_input().
