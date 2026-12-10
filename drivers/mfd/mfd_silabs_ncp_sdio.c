@@ -245,11 +245,12 @@ static int ncp_sdio_rx(const struct device *dev)
 		return 0;
 	}
 	if (xfer_len < sizeof(struct ncp_sdio_hdr_block) + SLI_CPC_HEADER_SIZE ||
-	    xfer_len > sizeof(data->rx_buf) || xfer_len % NCP_SDIO_BLOCK_SIZE) {
+	    xfer_len > sizeof(data->rx_buf)) {
 		LOG_ERR("%s: invalid transfer length %u", dev->name, xfer_len);
 		return 0;
 	}
 
+	xfer_len = ROUND_UP(xfer_len, NCP_SDIO_BLOCK_SIZE);
 	ret = sdio_read_blocks_fifo(&data->func1, 0, data->rx_buf, xfer_len / NCP_SDIO_BLOCK_SIZE);
 	if (ret < 0) {
 		ncp_sdio_dead(dev, "CMD53 read", ret);
