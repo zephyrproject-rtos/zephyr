@@ -41,7 +41,8 @@ config ADC_ADS1220_ATTEMPTS
 	range 1 16
 	depends on ADC_ADS1220
 	help
-	  Attempts to write a configuration that reads back correctly.
+	  Attempts to write a configuration that reads back correctly and,
+	  with ti,majority-read, to read a result with two equal values.
 
 config ADC_ADS1220_RETRY_PAUSE_US
 	int "Pause before every second repetition in us"

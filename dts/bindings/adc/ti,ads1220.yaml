@@ -171,5 +171,12 @@ properties:
       and conversion time).
       Default: 4096000 (4.096 MHz internal oscillator)
 
+  ti,majority-read:
+    type: boolean
+    description: |
+      Read every result three times in one SPI transfer. Two equal values
+      count, otherwise the read is repeated. Protects against bit errors on
+      a disturbed SPI bus.
+
 io-channel-cells:
   - input

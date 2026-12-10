@@ -91,6 +91,9 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 /** Length of a result read: RDATA and 3 bytes */
 #define ADS1220_READ_LEN 4
 
+/** Number of results of a majority read */
+#define ADS1220_MAJORITY_COUNT 3
+
 /** Value of an unknown register, bit 0 of register 3 is reserved and always 0 */
 #define ADS1220_REG_UNKNOWN 0xFFU
 
@@ -115,6 +118,8 @@ struct ads1220_config {
 	uint8_t rejection_filter;
 	bool pga_bypass;
 	bool continuous_convert;
+	/** Read every result three times */
+	bool majority_read;
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
 	/** Configuration of channel_0 from the devicetree, if the node has one */
@@ -305,21 +310,62 @@ static int32_t ads1220_decode(const struct device *dev, const uint8_t *buf)
 	return sign_extend(sys_get_be24(buf), 23);
 }
 
+/*
+ * Read the result. With ti,majority-read the result is read three times in one transfer, the
+ * device does not decode commands while it shifts out a result, so the next RDATA follows
+ * directly.
+ */
 static int ads1220_read_sample(const struct device *dev, int32_t *result)
 {
+	const struct ads1220_config *config = dev->config;
 	const size_t len = ADS1220_READ_LEN;
-	uint8_t tx[ADS1220_READ_LEN] = {ADS1220_CMD_RDATA};
-	uint8_t rx[ADS1220_READ_LEN];
+	uint8_t tx[ADS1220_MAJORITY_COUNT * ADS1220_READ_LEN] = {0};
+	uint8_t rx[ADS1220_MAJORITY_COUNT * ADS1220_READ_LEN];
+	int32_t val[ADS1220_MAJORITY_COUNT];
 	int ret;
 
-	ret = ads1220_transceive(dev, tx, rx, len);
-	if (ret < 0) {
-		return ret;
+	for (int i = 0; i < ADS1220_MAJORITY_COUNT; i++) {
+		tx[i * len] = ADS1220_CMD_RDATA;
 	}
 
-	*result = ads1220_decode(dev, &rx[1]);
+	if (!config->majority_read) {
+		ret = ads1220_transceive(dev, tx, rx, len);
+		if (ret < 0) {
+			return ret;
+		}
 
-	return 0;
+		*result = ads1220_decode(dev, &rx[1]);
+		return 0;
+	}
+
+	for (int attempt = 0; attempt < CONFIG_ADC_ADS1220_ATTEMPTS; attempt++) {
+		ads1220_retry_pause(attempt);
+
+		ret = ads1220_transceive(dev, tx, rx, ADS1220_MAJORITY_COUNT * len);
+		if (ret < 0) {
+			return ret;
+		}
+
+		for (int i = 0; i < ADS1220_MAJORITY_COUNT; i++) {
+			val[i] = ads1220_decode(dev, &rx[(i * len) + 1]);
+		}
+
+		if ((val[0] == val[1]) || (val[0] == val[2])) {
+			*result = val[0];
+			return 0;
+		}
+
+		if (val[1] == val[2]) {
+			*result = val[1];
+			return 0;
+		}
+
+		LOG_DBG("%s: results %d %d %d differ", dev->name, val[0], val[1], val[2]);
+	}
+
+	LOG_ERR("%s: no two equal results", dev->name);
+
+	return -EIO;
 }
 
 static int ads1220_measure(const struct device *dev, uint8_t channel_id, int32_t *result)
@@ -855,6 +901,7 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 		.rejection_filter = DT_INST_ENUM_IDX(inst, rejection_filter),                      \
 		.pga_bypass = DT_INST_PROP(inst, pga_bypass),                                      \
 		.continuous_convert = DT_INST_PROP(inst, continuous_convert),                      \
+		.majority_read = DT_INST_PROP(inst, ti_majority_read),                             \
 		.oscillator_frequency_hz = DT_INST_PROP(inst, oscillator_frequency),               \
 		.dts_channel_cfg = ADS1220_DTS_CHANNEL_CFG(t, inst),                               \
 		.stack = t##_stack_##inst,                                                         \
