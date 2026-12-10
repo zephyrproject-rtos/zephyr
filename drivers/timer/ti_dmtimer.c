@@ -85,7 +85,7 @@ static inline uint32_t timer_driver_cycle_get(void)
 
 static inline void timer_driver_set_compare(uint64_t cycles)
 {
-	TI_DM_TIMER_WRITE(systick_timer_dev, (uint32_t)cycles, TMAR, COMPARE_VALUE);
+	TI_DM_TIMER_WRITE_RAW(systick_timer_dev, TMAR, (uint32_t)cycles);
 }
 
 #include "system_timer_generic.h"
