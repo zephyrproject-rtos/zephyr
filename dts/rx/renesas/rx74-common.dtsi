@@ -482,6 +482,16 @@
 			};
 		};
 
+		rtc: rtc@87802000 {
+			compatible = "renesas,rx-rtc";
+			reg = <0x87802000 0x80>;
+			clocks = <&subclk>;
+			alarms-count = <1>;
+			interrupts-extended = <&icu 92 1>, <&icu 93 1>, <&icu 151 1>;
+			interrupt-names = "alm", "prd", "cup";
+			status = "disabled";
+		};
+
 		cmt: timer@87826000 {
 			compatible = "renesas,rx-timer-cmt-start-control";
 			reg = <0x87826000 0x02>;

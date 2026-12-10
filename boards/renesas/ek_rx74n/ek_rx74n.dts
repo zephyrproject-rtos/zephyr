@@ -44,6 +44,7 @@
 		led0 = &led1;
 		led1 = &led2;
 		led2 = &led3;
+		rtc = &rtc;
 	};
 };
 
@@ -97,5 +98,9 @@
 };
 
 &ioportf {
+	status = "okay";
+};
+
+&rtc {
 	status = "okay";
 };
