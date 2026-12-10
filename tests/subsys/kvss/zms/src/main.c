@@ -813,6 +813,81 @@ ZTEST_F(zms, test_zms_corrupted_sector_close_operation)
 	/* Ensure that the ZMS is able to store new content. */
 	execute_long_pattern_write(max_id, &fixture->fs);
 }
+
+/*
+ * Power down while ZMS writes an entry: the data is written (fully or partly) but its ATE is
+ * not. After the next mount, ZMS must not program over the data left behind, so the next
+ * write succeeds and reads back correctly, and the earlier entry stays intact.
+ */
+ZTEST_F(zms, test_zms_write_after_corrupted_data_write)
+{
+	static const struct {
+		uint32_t max_write_calls;
+		uint32_t max_len;
+	} cuts[] = {
+		{1, 100}, /* power down in the middle of the data write */
+		{2, 0},   /* data written, power down before the ATE write */
+	};
+	char rd_buf[512];
+	char wr_buf_1[512];
+	char wr_buf_2[512];
+	char wr_buf_3[512];
+	uint32_t *flash_write_stat;
+	uint32_t *flash_max_write_calls;
+	uint32_t *flash_max_len;
+	ssize_t len;
+	int err;
+
+	stats_walk(fixture->sim_thresholds, flash_sim_max_write_calls_find, &flash_max_write_calls);
+	stats_walk(fixture->sim_thresholds, flash_sim_max_len_find, &flash_max_len);
+	stats_walk(fixture->sim_stats, flash_sim_write_calls_find, &flash_write_stat);
+
+	memset(wr_buf_1, 0x11, sizeof(wr_buf_1));
+	memset(wr_buf_2, 0x22, sizeof(wr_buf_2));
+	memset(wr_buf_3, 0x33, sizeof(wr_buf_3));
+
+	for (unsigned int i = 0U; i < ARRAY_SIZE(cuts); i++) {
+		err = zms_mount(&fixture->fs);
+		zassert_true(err == 0, "zms_mount call failure: %d", err);
+
+		len = zms_write(&fixture->fs, TEST_DATA_ID, wr_buf_1, sizeof(wr_buf_1));
+		zassert_true(len == sizeof(wr_buf_1), "zms_write failed: %zd", len);
+
+		/* Power down during the next entry write. */
+		*flash_write_stat = 0;
+		*flash_max_write_calls = cuts[i].max_write_calls;
+		*flash_max_len = cuts[i].max_len;
+
+		len = zms_write(&fixture->fs, TEST_DATA_ID + 1, wr_buf_2, sizeof(wr_buf_2));
+		zassert_true(len == sizeof(wr_buf_2), "zms_write failed: %zd", len);
+
+		/* Make the flash simulator functional again and remount, as after a reset. */
+		*flash_max_write_calls = 0;
+		*flash_max_len = 0;
+		memset(&fixture->fs, 0, sizeof(fixture->fs));
+		(void)setup();
+		err = zms_mount(&fixture->fs);
+		zassert_true(err == 0, "zms_mount call failure: %d", err);
+
+		len = zms_read(&fixture->fs, TEST_DATA_ID + 1, rd_buf, sizeof(rd_buf));
+		zassert_true(len == -ENOENT, "interrupted entry should not be found: %zd", len);
+
+		len = zms_write(&fixture->fs, TEST_DATA_ID + 2, wr_buf_3, sizeof(wr_buf_3));
+		zassert_true(len == sizeof(wr_buf_3), "cut %u: write after remount failed: %zd", i,
+			     len);
+
+		len = zms_read(&fixture->fs, TEST_DATA_ID + 2, rd_buf, sizeof(rd_buf));
+		zassert_true(len == sizeof(rd_buf), "cut %u: zms_read failure: %zd", i, len);
+		zassert_mem_equal(wr_buf_3, rd_buf, sizeof(rd_buf), "cut %u: wrong data", i);
+
+		len = zms_read(&fixture->fs, TEST_DATA_ID, rd_buf, sizeof(rd_buf));
+		zassert_true(len == sizeof(rd_buf), "cut %u: zms_read failure: %zd", i, len);
+		zassert_mem_equal(wr_buf_1, rd_buf, sizeof(rd_buf), "cut %u: entry lost", i);
+
+		err = zms_clear(&fixture->fs);
+		zassert_true(err == 0, "zms_clear call failure: %d", err);
+	}
+}
 #endif /* CONFIG_TEST_ZMS_SIMULATOR */
 
 /**
