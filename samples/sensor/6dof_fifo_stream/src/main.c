@@ -48,9 +48,11 @@ struct sensor_chan_spec rot_vector_chan = { SENSOR_CHAN_GAME_ROTATION_VECTOR, 0 
 struct sensor_chan_spec gravity_chan = { SENSOR_CHAN_GRAVITY_VECTOR, 0 };
 struct sensor_chan_spec gbias_chan = { SENSOR_CHAN_GBIAS_XYZ, 0 };
 
-#define TASK_STACK_SIZE           2048ul
+#define TASK_STACK_SIZE           4096ul
 static K_THREAD_STACK_ARRAY_DEFINE(thread_stack, NUM_SENSORS, TASK_STACK_SIZE);
 static struct k_thread thread_id[NUM_SENSORS];
+
+#define MAX_FRAMES 8
 
 static void print_stream(void *p1, void *p2, void *p3)
 {
@@ -62,12 +64,12 @@ static void print_stream(void *p1, void *p2, void *p3)
 	uint8_t *buf;
 	uint32_t buf_len;
 	rtio_sqe_handle_t handle;
-	uint8_t accel_buf[128] = { 0 };
-	uint8_t gyro_buf[128] = { 0 };
-	uint8_t temp_buf[64] = { 0 };
-	uint8_t rot_vect_buf[128] = { 0 };
-	uint8_t gravity_buf[128] = { 0 };
-	uint8_t gbias_buf[128] = { 0 };
+	uint8_t accel_buf[MAX_FRAMES * sizeof(struct sensor_three_axis_data)] = { 0 };
+	uint8_t gyro_buf[MAX_FRAMES * sizeof(struct sensor_three_axis_data)] = { 0 };
+	uint8_t temp_buf[MAX_FRAMES * sizeof(struct sensor_q31_data)] = { 0 };
+	uint8_t rot_vect_buf[MAX_FRAMES * sizeof(struct sensor_game_rotation_vector_data)] = { 0 };
+	uint8_t gravity_buf[MAX_FRAMES * sizeof(struct sensor_three_axis_data)] = { 0 };
+	uint8_t gbias_buf[MAX_FRAMES * sizeof(struct sensor_three_axis_data)] = { 0 };
 	struct sensor_three_axis_data *accel_data = (struct sensor_three_axis_data *)accel_buf;
 	struct sensor_three_axis_data *gyro_data = (struct sensor_three_axis_data *)gyro_buf;
 	struct sensor_q31_data *temp_data = (struct sensor_q31_data *)temp_buf;
