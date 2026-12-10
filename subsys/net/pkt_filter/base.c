@@ -324,6 +324,18 @@ bool npf_ip_src_addr_unmatch(struct npf_test *test, struct net_pkt *pkt)
 	return !npf_ip_src_addr_match(test, pkt);
 }
 
+bool npf_ip_reassembled_match(struct npf_test *test, struct net_pkt *pkt)
+{
+	ARG_UNUSED(test);
+
+	return net_pkt_is_ip_reassembled(pkt);
+}
+
+bool npf_ip_reassembled_unmatch(struct npf_test *test, struct net_pkt *pkt)
+{
+	return !npf_ip_reassembled_match(test, pkt);
+}
+
 static void rules_cb(struct npf_rule_list *rules, enum npf_rule_type type,
 		     npf_rule_cb_t cb, void *user_data)
 {

@@ -71,6 +71,8 @@ enum npf_test_type {
 	NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,
 	NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,
 	NPF_TEST_TYPE_IGMP_MATCH,
+	NPF_TEST_TYPE_IP_REASSEMBLED_MATCH,
+	NPF_TEST_TYPE_IP_REASSEMBLED_UNMATCH,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -832,6 +834,57 @@ extern npf_test_fn_t npf_ip_src_addr_unmatch;
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,			\
 			   (.test.name = "ip src block",		\
 			    .test.type = NPF_TEST_TYPE_IP_SRC_ADDR_BLOCKLIST,)) \
+	}
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_ip_reassembled {
+	struct npf_test test;
+};
+
+extern npf_test_fn_t npf_ip_reassembled_match;
+extern npf_test_fn_t npf_ip_reassembled_unmatch;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "IP reassembled match" packet filter condition
+ *
+ * This tests if the packet is one that the IP stack has reassembled from the
+ * fragments it received. It is meant for the IPv4 and IPv6 rules, which are
+ * evaluated for each fragment of such a packet, for which this condition is
+ * false, and then for the reassembled packet as well.
+ *
+ * The receive rules are evaluated for the fragments only and the local-in
+ * rules for the reassembled packet only. The condition is always false if
+ * neither @kconfig{CONFIG_NET_IPV4_FRAGMENT} nor
+ * @kconfig{CONFIG_NET_IPV6_FRAGMENT} is enabled.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_REASSEMBLED_MATCH(_name)                                                            \
+	struct npf_test_ip_reassembled _name = {                                                   \
+		.test.fn = npf_ip_reassembled_match,                                               \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "ip reassembled",                                         \
+			    .test.type = NPF_TEST_TYPE_IP_REASSEMBLED_MATCH,))                     \
+	}
+
+/**
+ * @brief Statically define an "IP reassembled unmatch" packet filter condition
+ *
+ * This tests if the packet is not one that the IP stack has reassembled from
+ * the fragments it received. It is the opposite of NPF_IP_REASSEMBLED_MATCH(),
+ * whose description applies to this condition as well.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_REASSEMBLED_UNMATCH(_name)                                                          \
+	struct npf_test_ip_reassembled _name = {                                                   \
+		.test.fn = npf_ip_reassembled_unmatch,                                             \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "!ip reassembled",                                        \
+			    .test.type = NPF_TEST_TYPE_IP_REASSEMBLED_UNMATCH,))                   \
 	}
 
 /** @} */
