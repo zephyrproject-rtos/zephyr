@@ -110,7 +110,9 @@ class HardwareReservationManager:
             self.harness_config.fixture,
             raise_exception=False,
         )
-        matched_duts = [dut for dut in matched_duts if not dut.pre_programmed]
+        matched_duts = [
+            dut for dut in matched_duts if getattr(dut, 'pre_programmed', False) is not True
+        ]
         if not matched_duts and raise_exception:
             raise TwisterException(f'No available main DUT for platform {self.platform}')
         return matched_duts

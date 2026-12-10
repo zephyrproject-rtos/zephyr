@@ -27,9 +27,7 @@ class RequiredDevice:
 
     def __post_init__(self):
         if self.pre_programmed and self.application:
-            raise ValueError(
-                "required_devices.pre_programmed cannot be combined with application"
-            )
+            raise ValueError("required_devices.pre_programmed cannot be combined with application")
 
 
 @dataclass
