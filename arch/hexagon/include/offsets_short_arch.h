@@ -25,4 +25,13 @@
 	(___thread_t_arch_OFFSET + ___thread_arch_t_framelimit_OFFSET)
 #endif
 
+#ifdef CONFIG_HEXAGON_HVX
+#define _hvx_context_offset_to_v     __struct__hvx_context_v_OFFSET
+#define _hvx_context_offset_to_q     __struct__hvx_context_q_OFFSET
+#ifdef HEXAGON_HVX_QFEXT
+#define _hvx_context_offset_to_qfext __struct__hvx_context_qfext_OFFSET
+#define _hvx_context_offset_to_v31   __struct__hvx_context_v31_OFFSET
+#endif
+#endif
+
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_OFFSETS_SHORT_ARCH_H_ */
