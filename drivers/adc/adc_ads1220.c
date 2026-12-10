@@ -36,6 +36,10 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 /** Nominal frequency of the internal oscillator in Hz */
 #define ADS1220_OSCILLATOR_HZ 4096000U
 
+/** Supported frequency range of an external clock in Hz */
+#define ADS1220_OSCILLATOR_MIN_HZ 500000U
+#define ADS1220_OSCILLATOR_MAX_HZ 4500000U
+
 /* Commands */
 #define ADS1220_CMD_RESET          0x06U
 #define ADS1220_CMD_START_SYNC     0x08U
@@ -921,6 +925,9 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 	COND_CODE_1(DT_NODE_EXISTS(ADS1220_CH0(inst)), (&t##_dts_channel_cfg_##inst), (NULL))
 
 #define ADS1220_INIT(inst, t, res)                                                                 \
+	BUILD_ASSERT(IN_RANGE(DT_INST_PROP(inst, oscillator_frequency), ADS1220_OSCILLATOR_MIN_HZ, \
+			      ADS1220_OSCILLATOR_MAX_HZ),                                          \
+		     "oscillator-frequency must be between 500 kHz and 4.5 MHz");                  \
 	static K_KERNEL_STACK_DEFINE(t##_stack_##inst,                                             \
 				     CONFIG_ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE);            \
 	ADS1220_DTS_CHANNEL(t, inst)                                                               \

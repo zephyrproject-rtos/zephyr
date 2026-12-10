@@ -133,7 +133,8 @@ properties:
     description: |
       Oscillator frequency in Hz. The device has an internal oscillator
       running at 4.096 MHz by default. An external clock can be connected
-      to the CLK pin with a frequency between 0.5 MHz and 4.5 MHz.
+      to the CLK pin with a frequency between 0.5 MHz and 4.5 MHz. Values
+      outside of this range are rejected at build time.
       This value is used to calculate timing delays (e.g., reset delay
       and conversion time).
       Default: 4096000 (4.096 MHz internal oscillator)
