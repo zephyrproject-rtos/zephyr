@@ -115,20 +115,24 @@ static void spi_rz_rspi_flush_dcache(const struct device *dev)
 
 	switch (sqe->op) {
 	case RTIO_OP_RX:
-		spi_rz_rspi_flush_range(sqe->rx.buf, sqe->rx.buf_len * data->dfs);
+		if (sqe->rx.buf != NULL) {
+			spi_rz_rspi_flush_range(sqe->rx.buf, sqe->rx.buf_len);
+		}
 		break;
 	case RTIO_OP_TX:
-		spi_rz_rspi_flush_range(sqe->tx.buf, sqe->tx.buf_len * data->dfs);
+		if (sqe->tx.buf != NULL) {
+			spi_rz_rspi_flush_range(sqe->tx.buf, sqe->tx.buf_len);
+		}
 		break;
 	case RTIO_OP_TINY_TX:
-		spi_rz_rspi_flush_range(sqe->tiny_tx.buf, sqe->tiny_tx.buf_len * data->dfs);
+		spi_rz_rspi_flush_range(sqe->tiny_tx.buf, sqe->tiny_tx.buf_len);
 		break;
 	case RTIO_OP_TXRX:
 		if (sqe->txrx.tx_buf != NULL) {
-			spi_rz_rspi_flush_range(sqe->txrx.tx_buf, sqe->txrx.buf_len * data->dfs);
+			spi_rz_rspi_flush_range(sqe->txrx.tx_buf, sqe->txrx.buf_len);
 		}
 		if (sqe->txrx.rx_buf != NULL) {
-			spi_rz_rspi_flush_range(sqe->txrx.rx_buf, sqe->txrx.buf_len * data->dfs);
+			spi_rz_rspi_flush_range(sqe->txrx.rx_buf, sqe->txrx.buf_len);
 		}
 		break;
 	default:
