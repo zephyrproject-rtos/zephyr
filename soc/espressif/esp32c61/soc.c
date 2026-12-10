@@ -72,6 +72,7 @@ void IRAM_ATTR __esp_platform_mcuboot_start(void)
 	CODE_UNREACHABLE;
 }
 
+#ifndef CONFIG_SEMIHOST_CONSOLE
 int IRAM_ATTR arch_printk_char_out(int c)
 {
 	if (c == '\n') {
@@ -80,6 +81,7 @@ int IRAM_ATTR arch_printk_char_out(int c)
 	esp_rom_output_tx_one_char(c);
 	return 0;
 }
+#endif /* !CONFIG_SEMIHOST_CONSOLE */
 
 void sys_arch_reboot(int type)
 {
