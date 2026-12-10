@@ -19,7 +19,11 @@ common:
     - qemu_riscv32/qemu_virt_riscv32/aia-direct/smp
   integration_platforms:
     - qemu_riscv32/qemu_virt_riscv32/aia-imsic
+    - qemu_riscv32/qemu_virt_riscv32/aia-imsic/smp
     - qemu_riscv32/qemu_virt_riscv32/aia-direct
 
 tests:
-  drivers.interrupt_controller.intc_riscv_aia: {}
+  drivers.interrupt_controller.intc_riscv_aia:
+    extra_configs:
+      # To enable an interrupt from each CPU in turn
+      - platform:qemu_riscv32/qemu_virt_riscv32/aia-imsic/smp:CONFIG_SCHED_CPU_MASK=y
