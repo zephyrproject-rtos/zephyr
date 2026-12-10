@@ -39,7 +39,7 @@ LOG_MODULE_REGISTER(net_dhcpv4_server, CONFIG_NET_DHCPV4_SERVER_LOG_LEVEL);
 
 #define ADDRESS_RESERVED_TIMEOUT K_SECONDS(30)
 #define ADDRESS_PROBE_TIMEOUT K_MSEC(CONFIG_NET_DHCPV4_SERVER_ICMP_PROBE_TIMEOUT)
-#define ADDRESS_DECLINED_TIMEOUT K_SECONDS(CONFIG_NET_DHCPV4_SERVER_ADDR_DECLINE_TIME)
+#define ADDRESS_DECLINED_TIMEOUT K_SECONDS((int64_t)CONFIG_NET_DHCPV4_SERVER_ADDR_DECLINE_TIME)
 
 #if (CONFIG_NET_DHCPV4_SERVER_ICMP_PROBE_TIMEOUT > 0)
 #define DHCPV4_SERVER_ICMP_PROBE 1
@@ -1314,7 +1314,7 @@ static void dhcpv4_handle_request(struct dhcpv4_server_ctx *ctx,
 
 			selected->lease_time = lease_time;
 			selected->expiry = sys_timepoint_calc(
-							K_SECONDS(lease_time));
+							K_SECONDS((int64_t)lease_time));
 			selected->state = DHCPV4_SERVER_ADDR_ALLOCATED;
 			dhcpv4_server_timeout_recalc(ctx);
 		}
@@ -1372,7 +1372,7 @@ static void dhcpv4_handle_request(struct dhcpv4_server_ctx *ctx,
 
 				selected->lease_time = lease_time;
 				selected->expiry = sys_timepoint_calc(
-							K_SECONDS(lease_time));
+							K_SECONDS((int64_t)lease_time));
 				dhcpv4_server_timeout_recalc(ctx);
 			} else {
 				dhcpv4_send_nak(ctx, msg, &client_id);
@@ -1419,7 +1419,7 @@ static void dhcpv4_handle_request(struct dhcpv4_server_ctx *ctx,
 
 			selected->lease_time = lease_time;
 			selected->expiry = sys_timepoint_calc(
-							K_SECONDS(lease_time));
+							K_SECONDS((int64_t)lease_time));
 			dhcpv4_server_timeout_recalc(ctx);
 		} else {
 			dhcpv4_send_nak(ctx, msg, &client_id);
