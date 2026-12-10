@@ -309,6 +309,7 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 	ctx->recv_buf.size = wreq->tmp_buf_len;
 	ctx->sec_accept_key = sec_accept_key;
 	ctx->http_cb = wreq->http_cb;
+	ctx->close_sent = 0;
 
 	mbedtls_sha1((const unsigned char *)&rnd_value, sizeof(rnd_value),
 			 sec_accept_key);
@@ -452,10 +453,19 @@ static int websocket_interal_disconnect(struct websocket_context *ctx)
 
 	NET_DBG("[%p] Disconnecting", ctx);
 
-	ret = websocket_send_msg(ctx->sock, NULL, 0, WEBSOCKET_OPCODE_CLOSE,
-				 true, true, SYS_FOREVER_MS);
-	if (ret < 0) {
-		NET_DBG("[%p] Failed to send close message (err %d).", ctx, ret);
+	if (ctx->close_sent != 0U) {
+		/* The application closed the connection with its own final
+		 * CLOSE frame. A second one is not necessary (RFC 6455,
+		 * 5.5.1), and with no time limit it could wait forever for a
+		 * peer that keeps its receive window at zero.
+		 */
+		ret = 0;
+	} else {
+		ret = websocket_send_msg(ctx->sock, NULL, 0, WEBSOCKET_OPCODE_CLOSE,
+					 true, true, SYS_FOREVER_MS);
+		if (ret < 0) {
+			NET_DBG("[%p] Failed to send close message (err %d).", ctx, ret);
+		}
 	}
 
 	(void)sock_obj_core_dealloc(ctx->sock);
@@ -791,6 +801,17 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 	if (ret < 0) {
 		NET_DBG("Cannot send ws msg (%d)", -errno);
 		goto quit;
+	}
+
+	if (opcode == WEBSOCKET_OPCODE_CLOSE && final) {
+		/* The whole final frame went out. A CLOSE frame with the FIN
+		 * bit clear does not count: control frames must not be
+		 * fragmented (RFC 6455, 5.5), so the disconnect still sends
+		 * its own. Check here: the value returned below does not
+		 * count the header, so it is 0 for a CLOSE frame with no
+		 * payload.
+		 */
+		ctx->close_sent = 1;
 	}
 
 quit:
@@ -1239,6 +1260,7 @@ int websocket_register(int sock, uint8_t *recv_buf, size_t recv_buf_len)
 	ctx->real_sock = sock;
 	ctx->recv_buf.buf = recv_buf;
 	ctx->recv_buf.size = recv_buf_len;
+	ctx->close_sent = 0;
 
 	fd = zvfs_reserve_fd();
 	if (fd < 0) {
