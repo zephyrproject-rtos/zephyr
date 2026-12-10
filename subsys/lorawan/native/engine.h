@@ -61,6 +61,13 @@ struct lwan_link_check_req {
 	bool force_request;
 };
 
+struct lwan_device_time_req {
+	/* true: trigger an empty uplink so the DeviceTimeReq goes out now;
+	 * false: just queue the flag for the next regular uplink
+	 */
+	bool force_request;
+};
+
 enum lwan_req_type {
 	LWAN_REQ_JOIN,
 	LWAN_REQ_SEND,
@@ -69,6 +76,7 @@ enum lwan_req_type {
 	LWAN_REQ_SET_CONF_MSG_TRIES,
 	LWAN_REQ_SET_CHANNELS_MASK,
 	LWAN_REQ_LINK_CHECK,
+	LWAN_REQ_DEVICE_TIME,
 	LWAN_REQ_JOIN_AIRTIME,
 };
 

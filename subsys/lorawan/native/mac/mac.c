@@ -139,6 +139,7 @@ int mac_do_tx_rx(struct lwan_ctx *ctx, const struct mac_tx_params *params)
 	}
 
 	tx_done_time = k_uptime_get();
+	ctx->mac.ul_tx_done_ms = tx_done_time;
 
 	if (IS_ENABLED(CONFIG_LORAWAN_NATIVE_DUTY_CYCLE)) {
 		uint32_t airtime = radio_airtime(params->frame_len);
@@ -254,12 +255,32 @@ signal_result:
 	engine_signal_result(req, ret);
 }
 
+/* Trigger an empty unconfirmed uplink so a queued MAC command goes out now
+ * rather than waiting for the next application send.  mac_do_send() signals
+ * @p req itself.
+ */
+static void mac_force_empty_uplink(struct lwan_ctx *ctx, const struct lwan_req *req)
+{
+	struct lwan_send_req send_req = {
+		.data = NULL,
+		.len = 0,
+		.port = 0,
+		.type = LORAWAN_MSG_UNCONFIRMED,
+	};
+	struct lwan_req send_msg = {
+		.type = LWAN_REQ_SEND,
+		.data = &send_req,
+		.done = req->done,
+		.result = req->result,
+	};
+
+	mac_do_send(ctx, &send_msg);
+}
+
 static void mac_do_link_check(struct lwan_ctx *ctx,
 			      const struct lwan_req *req)
 {
 	const struct lwan_link_check_req *lc_req = req->data;
-	struct lwan_send_req send_req;
-	struct lwan_req send_msg;
 
 	/* LinkCheckReq rides in the FOpts of the next uplink */
 	ctx->mac.link_check_pending = true;
@@ -269,24 +290,22 @@ static void mac_do_link_check(struct lwan_ctx *ctx,
 		return;
 	}
 
-	/* Trigger an empty unconfirmed uplink so the queued LinkCheckReq
-	 * goes out now rather than waiting for the next application send.
-	 * mac_do_send() signals the request itself.
-	 */
-	send_req = (struct lwan_send_req){
-		.data = NULL,
-		.len = 0,
-		.port = 0,
-		.type = LORAWAN_MSG_UNCONFIRMED,
-	};
-	send_msg = (struct lwan_req){
-		.type = LWAN_REQ_SEND,
-		.data = &send_req,
-		.done = req->done,
-		.result = req->result,
-	};
+	mac_force_empty_uplink(ctx, req);
+}
 
-	mac_do_send(ctx, &send_msg);
+static void mac_do_device_time(struct lwan_ctx *ctx, const struct lwan_req *req)
+{
+	const struct lwan_device_time_req *dt_req = req->data;
+
+	/* DeviceTimeReq rides in the FOpts of the next uplink */
+	ctx->mac.device_time_pending = true;
+
+	if (!dt_req->force_request) {
+		engine_signal_result(req, 0);
+		return;
+	}
+
+	mac_force_empty_uplink(ctx, req);
 }
 
 static void mac_do_join_airtime(struct lwan_ctx *ctx,
@@ -342,6 +361,9 @@ void mac_process_req(struct lwan_ctx *ctx, const struct lwan_req *req)
 		break;
 	case LWAN_REQ_LINK_CHECK:
 		mac_do_link_check(ctx, req);
+		break;
+	case LWAN_REQ_DEVICE_TIME:
+		mac_do_device_time(ctx, req);
 		break;
 	case LWAN_REQ_JOIN_AIRTIME:
 		mac_do_join_airtime(ctx, req);

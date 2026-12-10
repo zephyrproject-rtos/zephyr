@@ -458,7 +458,7 @@ static int mac_dispatch_dl_payload(struct lwan_ctx *ctx,
  * FOpts; it is never delivered to the application.
  */
 static int mac_process_dl_mac_payload(struct lwan_ctx *ctx,
-				      const struct dl_frame_info *frame_info,
+				      struct dl_frame_info *frame_info,
 				      const struct dl_payload_info *payload,
 				      const uint8_t *rx_buf)
 {
@@ -478,7 +478,7 @@ static int mac_process_dl_mac_payload(struct lwan_ctx *ctx,
 	LOG_DBG("Port-0 MAC commands: len=%zu fcnt=%u",
 		payload->len, frame_info->fcnt_down);
 
-	mac_cmd_process_dl_fopts(ctx, mac_payload, payload->len);
+	frame_info->flags |= mac_cmd_process_dl_fopts(ctx, mac_payload, payload->len);
 
 	return 0;
 }
@@ -624,7 +624,6 @@ static void mac_apply_dl_fctrl(struct lwan_ctx *ctx,
 			       struct dl_frame_info *frame_info)
 {
 	frame_info->ack_received = (hdr->fctrl & FCTRL_ACK) != 0;
-	frame_info->flags = 0;
 
 	if (hdr->fctrl & FCTRL_FPENDING) {
 		frame_info->flags |= LORAWAN_DATA_PENDING;
@@ -643,7 +642,7 @@ static int mac_parse_downlink(struct lwan_ctx *ctx, const uint8_t *rx_buf,
 	const struct pkt_data_hdr *hdr = (const struct pkt_data_hdr *)rx_buf;
 	struct lwan_session *sess = &ctx->session;
 	struct dl_payload_info payload = {0};
-	struct dl_frame_info frame_info;
+	struct dl_frame_info frame_info = {0};
 	bool has_payload;
 	int ret;
 
@@ -678,8 +677,8 @@ static int mac_parse_downlink(struct lwan_ctx *ctx, const uint8_t *rx_buf,
 
 	mac_cmd_dl_received(ctx);
 
-	mac_cmd_process_dl_fopts(ctx, &rx_buf[sizeof(struct pkt_data_hdr)],
-				 frame_info.fopts_len);
+	frame_info.flags |= mac_cmd_process_dl_fopts(ctx, &rx_buf[sizeof(struct pkt_data_hdr)],
+						     frame_info.fopts_len);
 
 	if (has_payload && payload.port == 0) {
 		ret = mac_process_dl_mac_payload(ctx, &frame_info, &payload,

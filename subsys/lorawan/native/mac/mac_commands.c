@@ -4,6 +4,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/sys/byteorder.h>
 
 #include <lorawan.h>
 #include "mac_commands.h"
@@ -14,6 +15,11 @@ LOG_MODULE_DECLARE(lorawan_native_mac, CONFIG_LORAWAN_LOG_LEVEL);
 /* LinkCheckReq on-the-wire length: CID only, no payload */
 #define MAC_CMD_LINK_CHECK_REQ_LEN	1
 #define MAC_CMD_TX_PARAM_SETUP_ANS_LEN	1
+/* DeviceTimeReq is a request with no payload either */
+#define MAC_CMD_DEVICE_TIME_REQ_LEN	1
+
+/* The DeviceTimeAns fractional second counts in 1/256 s increments */
+#define MAC_CMD_DEVICE_TIME_FRAC_HZ	256
 
 /* Downlink command payload lengths in bytes, excluding the CID */
 struct mac_dl_cmd_info {
@@ -84,6 +90,56 @@ bool mac_cmd_has_pending_delivery(struct lwan_ctx *ctx)
 	return ctx->mac.link_check_ans_valid;
 }
 
+/*
+ * TS001 5.9: the answer carries the GPS time at the end of the uplink that
+ * requested it, as seconds since the GPS epoch followed by a fractional
+ * second in 1/256 s increments, both little endian.  Anchoring it to the
+ * uptime of that transmission turns it into an offset the clock can be read
+ * from later.
+ */
+static void mac_cmd_handle_device_time_ans(struct lwan_ctx *ctx, const uint8_t *payload)
+{
+	uint32_t seconds = sys_get_le32(payload);
+	uint8_t frac = payload[4];
+	int64_t gps_ms;
+
+	gps_ms = (int64_t)seconds * (int64_t)MSEC_PER_SEC +
+		 ((int64_t)frac * (int64_t)MSEC_PER_SEC) / MAC_CMD_DEVICE_TIME_FRAC_HZ;
+
+	K_SPINLOCK(&ctx->published_lock) {
+		ctx->mac.gps_time_at_boot_ms = gps_ms - ctx->mac.ul_tx_done_ms;
+		ctx->mac.device_time_valid = true;
+	}
+
+	LOG_INF("DeviceTimeAns: %u s since the GPS epoch plus %u/256 s", seconds, frac);
+}
+
+int mac_cmd_device_time_get(struct lwan_ctx *ctx, uint32_t *gps_time)
+{
+	int64_t now = k_uptime_get();
+	int64_t offset_ms = 0;
+	int64_t gps_s;
+	bool valid = false;
+
+	/* k_uptime_get() takes a kernel lock of its own, so it is read
+	 * before this one rather than inside it.
+	 */
+	K_SPINLOCK(&ctx->published_lock) {
+		valid = ctx->mac.device_time_valid;
+		offset_ms = ctx->mac.gps_time_at_boot_ms;
+	}
+
+	if (!valid) {
+		return -EAGAIN;
+	}
+
+	gps_s = (offset_ms + now) / (int64_t)MSEC_PER_SEC;
+
+	*gps_time = (uint32_t)gps_s;
+
+	return 0;
+}
+
 static const struct mac_dl_cmd_info *mac_cmd_dl_info(uint8_t cid)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(dl_cmd_table); i++) {
@@ -139,9 +195,9 @@ static void mac_cmd_handle_tx_param_setup(struct lwan_ctx *ctx, uint8_t param)
 		ctx->mac.ul_dwell_time, ctx->mac.dl_dwell_time, ctx->mac.max_eirp_dbm);
 }
 
-void mac_cmd_process_dl_fopts(struct lwan_ctx *ctx,
-			      const uint8_t *fopts, size_t fopts_len)
+uint8_t mac_cmd_process_dl_fopts(struct lwan_ctx *ctx, const uint8_t *fopts, size_t fopts_len)
 {
+	uint8_t dl_flags = 0;
 	size_t pos = 0;
 
 	while (pos < fopts_len) {
@@ -152,12 +208,12 @@ void mac_cmd_process_dl_fopts(struct lwan_ctx *ctx,
 			/* Unknown CID: length unknown, cannot parse further */
 			LOG_WRN("Unknown DL MAC command 0x%02X, dropping %zu byte(s)",
 				cid, fopts_len - pos);
-			return;
+			return dl_flags;
 		}
 
 		if (pos + 1 + info->payload_len > fopts_len) {
 			LOG_WRN("Truncated DL MAC command 0x%02X", cid);
-			return;
+			return dl_flags;
 		}
 
 		switch (cid) {
@@ -168,6 +224,10 @@ void mac_cmd_process_dl_fopts(struct lwan_ctx *ctx,
 		case MAC_CMD_TX_PARAM_SETUP:
 			mac_cmd_handle_tx_param_setup(ctx, fopts[pos + 1]);
 			break;
+		case MAC_CMD_DEVICE_TIME:
+			mac_cmd_handle_device_time_ans(ctx, &fopts[pos + 1]);
+			dl_flags |= LORAWAN_TIME_UPDATED;
+			break;
 		default:
 			LOG_DBG("Unhandled DL MAC command 0x%02X", cid);
 			break;
@@ -175,6 +235,8 @@ void mac_cmd_process_dl_fopts(struct lwan_ctx *ctx,
 
 		pos += 1 + info->payload_len;
 	}
+
+	return dl_flags;
 }
 
 size_t mac_cmd_next_ul_fopts_len(const struct lwan_ctx *ctx)
@@ -189,6 +251,11 @@ size_t mac_cmd_next_ul_fopts_len(const struct lwan_ctx *ctx)
 	if (ctx->mac.link_check_pending &&
 	    pos + MAC_CMD_LINK_CHECK_REQ_LEN <= LWAN_MAX_FOPTS_LEN) {
 		pos += MAC_CMD_LINK_CHECK_REQ_LEN;
+	}
+
+	if (ctx->mac.device_time_pending &&
+	    pos + MAC_CMD_DEVICE_TIME_REQ_LEN <= LWAN_MAX_FOPTS_LEN) {
+		pos += MAC_CMD_DEVICE_TIME_REQ_LEN;
 	}
 
 	return pos;
@@ -213,6 +280,7 @@ size_t mac_cmd_build_ul_fopts(struct lwan_ctx *ctx,
 
 	/* Reset the snapshot: the previous frame's emit state is now stale. */
 	ctx->mac.ul_built_link_check_req = false;
+	ctx->mac.ul_built_device_time_req = false;
 
 	/* An answer the server is waiting for goes out ahead of a request. */
 	if (ctx->mac.tx_param_setup_ans_pending &&
@@ -226,6 +294,11 @@ size_t mac_cmd_build_ul_fopts(struct lwan_ctx *ctx,
 		ctx->mac.ul_built_link_check_req = true;
 	}
 
+	if (ctx->mac.device_time_pending && pos + MAC_CMD_DEVICE_TIME_REQ_LEN <= max_len) {
+		buf[pos++] = MAC_CMD_DEVICE_TIME;
+		ctx->mac.ul_built_device_time_req = true;
+	}
+
 	return pos;
 }
 
@@ -234,6 +307,11 @@ void mac_cmd_commit_ul_fopts(struct lwan_ctx *ctx)
 	if (ctx->mac.ul_built_link_check_req) {
 		ctx->mac.link_check_pending = false;
 		ctx->mac.ul_built_link_check_req = false;
+	}
+
+	if (ctx->mac.ul_built_device_time_req) {
+		ctx->mac.device_time_pending = false;
+		ctx->mac.ul_built_device_time_req = false;
 	}
 }
 

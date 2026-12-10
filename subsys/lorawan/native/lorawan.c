@@ -392,16 +392,23 @@ void lorawan_register_link_check_ans_callback(lorawan_link_check_ans_cb_t cb)
 
 int lorawan_request_device_time(bool force_request)
 {
-	ARG_UNUSED(force_request);
+	struct lwan_device_time_req dt_req = {
+		.force_request = force_request,
+	};
+	struct lwan_req msg = LWAN_REQ(LWAN_REQ_DEVICE_TIME, &dt_req);
 
-	return -ENOTSUP;
+	if (!atomic_test_bit(lwan_ctx.flags, LWAN_FLAG_STARTED)) {
+		return -EPERM;
+	}
+
+	return engine_post_req_wait(&msg);
 }
 
 int lorawan_device_time_get(uint32_t *gps_time)
 {
-	ARG_UNUSED(gps_time);
+	__ASSERT(gps_time != NULL, "gps_time parameter is required");
 
-	return -ENOTSUP;
+	return mac_cmd_device_time_get(&lwan_ctx, gps_time);
 }
 
 int lorawan_request_link_check(bool force_request)
