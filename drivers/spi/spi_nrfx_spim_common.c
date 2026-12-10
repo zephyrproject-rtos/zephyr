@@ -26,6 +26,11 @@ void spi_nrfx_spim_common_wake_start(const struct device *dev,
 	struct spi_nrfx_common_data *dev_data = dev->data;
 	const struct spi_nrfx_common_config *dev_config = dev->config;
 
+	if (dev_config->wake_pin.port == NULL) {
+		handler(dev);
+		return;
+	}
+
 	dev_data->wake_handler = handler;
 
 	k_timer_start(&dev_data->wake_timer,
@@ -728,6 +733,10 @@ static int wake_init(const struct device *dev)
 	struct spi_nrfx_common_data *dev_data = dev->data;
 	const struct spi_nrfx_common_config *dev_config = dev->config;
 	int ret;
+
+	if (dev_config->wake_pin.port == NULL) {
+		return 0;
+	}
 
 	ret = gpio_pin_configure_dt(&dev_config->wake_pin, WAKE_PIN_STOP_FLAGS);
 	if (ret) {
