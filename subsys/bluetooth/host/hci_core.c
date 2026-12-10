@@ -1293,6 +1293,16 @@ static void hci_disconn_complete_prio(struct net_buf *buf)
 	}
 
 	conn = bt_conn_lookup_handle(handle, BT_CONN_TYPE_ALL);
+	if (conn != NULL && conn->state == BT_CONN_DISCONNECT_COMPLETE) {
+		/* The connection has had its Disconnection Complete event, so this
+		 * event is for a later connection that the controller gave the
+		 * handle. If that connection is set up already, the rest of the
+		 * event drops the record.
+		 */
+		bt_conn_unref(conn);
+		conn = NULL;
+	}
+
 	if (!conn) {
 		/* Priority disconnect complete event received before normal
 		 * connection complete event.
