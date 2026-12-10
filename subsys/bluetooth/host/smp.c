@@ -3106,6 +3106,16 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 		return BT_SMP_ERR_ENC_KEY_SIZE;
 	}
 
+	/* Before a key entry is attached to the connection: smp_pairing_complete() takes one back
+	 * only from a pairing that has started, which this one does not.
+	 */
+	if (IS_ENABLED(CONFIG_BT_BONDING_REQUIRED) &&
+	    !(latch_bondable(smp) && (req->auth_req & BT_SMP_AUTH_BONDING) != 0U)) {
+		/* Reject pairing req if not both intend to bond */
+		LOG_DBG("Bonding required");
+		return BT_SMP_ERR_UNSPECIFIED;
+	}
+
 	if (!conn->le.keys) {
 		conn->le.keys = bt_keys_get_addr(conn->id, &conn->le.dst);
 		if (!conn->le.keys) {
@@ -3163,10 +3173,6 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 	if ((rsp->auth_req & BT_SMP_AUTH_BONDING) &&
 	    (req->auth_req & BT_SMP_AUTH_BONDING)) {
 		atomic_set_bit(smp->flags, SMP_FLAG_BOND);
-	} else if (IS_ENABLED(CONFIG_BT_BONDING_REQUIRED)) {
-		/* Reject pairing req if not both intend to bond */
-		LOG_DBG("Bonding required");
-		return BT_SMP_ERR_UNSPECIFIED;
 	} else {
 		rsp->init_key_dist = 0;
 		rsp->resp_key_dist = 0;
