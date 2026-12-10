@@ -867,7 +867,7 @@ static inline int z_vrfy_zsock_fcntl_impl(int sock, int cmd, int flags)
 #include <zephyr/syscalls/zsock_fcntl_impl_mrsh.c>
 #endif
 
-int z_impl_zsock_ioctl_impl(int sock, unsigned long request, va_list args)
+int z_impl_zsock_ioctl_impl(int sock, unsigned long request, void *arg)
 {
 	const struct socket_op_vtable *vtable;
 	struct k_mutex *lock;
@@ -887,7 +887,7 @@ int z_impl_zsock_ioctl_impl(int sock, unsigned long request, va_list args)
 
 	NET_DBG("ioctl: ctx=%p, fd=%d, request=%lu", ctx, sock, request);
 
-	ret = vtable->fd_vtable.ioctl(ctx, request, args);
+	ret = zvfs_fdtable_call_ioctl((const struct fd_op_vtable *)vtable, ctx, request, arg);
 
 	k_mutex_unlock(lock);
 
@@ -898,28 +898,23 @@ int z_impl_zsock_ioctl_impl(int sock, unsigned long request, va_list args)
 }
 
 #ifdef CONFIG_USERSPACE
-static inline int z_vrfy_zsock_ioctl_impl(int sock, unsigned long request, va_list args)
+static inline int z_vrfy_zsock_ioctl_impl(int sock, unsigned long request, void *arg)
 {
 	switch (request) {
 	case ZFD_IOCTL_FIONBIO:
 		break;
 
 	case ZFD_IOCTL_FIONREAD:
-	case ZFD_IOCTL_FIONWRITE: {
-		int *avail;
-
-		avail = va_arg(args, int *);
-		K_OOPS(K_SYSCALL_MEMORY_WRITE(avail, sizeof(*avail)));
-
+	case ZFD_IOCTL_FIONWRITE:
+		K_OOPS(K_SYSCALL_MEMORY_WRITE(arg, sizeof(int)));
 		break;
-	}
 
 	default:
 		errno = EOPNOTSUPP;
 		return -1;
 	}
 
-	return z_impl_zsock_ioctl_impl(sock, request, args);
+	return z_impl_zsock_ioctl_impl(sock, request, arg);
 }
 #include <zephyr/syscalls/zsock_ioctl_impl_mrsh.c>
 #endif
