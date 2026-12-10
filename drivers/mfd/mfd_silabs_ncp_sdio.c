@@ -32,7 +32,6 @@
 #include <zephyr/sd/sd.h>
 #include <zephyr/sd/sd_spec.h>
 #include <zephyr/sd/sdio.h>
-#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
@@ -82,7 +81,6 @@ struct ncp_sdio_data {
 	struct sli_cpc_drv_caps remote_caps;
 	struct sd_card card;
 	struct sdio_func func1;
-	atomic_t card_int_pending;
 	/* The host controller has no card interrupt: poll the co-processor */
 	bool polling;
 	uint8_t rx_buf[NCP_SDIO_MAX_XFER] __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);
@@ -102,7 +100,6 @@ static void ncp_sdio_card_int(const struct device *sdhc, int reason, const void 
 	ARG_UNUSED(sdhc);
 
 	if (reason == SDHC_INT_SDIO) {
-		atomic_set(&data->card_int_pending, 1);
 		mfd_silabs_ncp_wakeup(&data->xport);
 	}
 }
@@ -198,10 +195,11 @@ drop:
 	irq_unlock(key);
 }
 
-/* Service a card interrupt: acknowledge it and read the pending transfer.
- * Returns true when the interrupt has been fully serviced.
+/* Read one pending transfer from the card, if any. Returns the number of
+ * frames read (a transfer carries one), -EAGAIN when the service must be
+ * retried later and -EIO when the card was given up.
  */
-static bool ncp_sdio_rx(const struct device *dev)
+static int ncp_sdio_rx(const struct device *dev)
 {
 	struct ncp_sdio_data *data = dev->data;
 	uint8_t int_id = 0;
@@ -216,55 +214,57 @@ static bool ncp_sdio_rx(const struct device *dev)
 	irq_unlock(key);
 	if (no_free) {
 		/* Wait for the core to release a frame */
-		return false;
+		return -EAGAIN;
 	}
 
 	ret = sdio_read_byte(&data->func1, NCP_SDIO_FN1_INT_ID, &int_id);
 	if (ret < 0) {
 		ncp_sdio_dead(dev, "INT_ID read", ret);
-		return false;
+		return -EIO;
 	}
 	if (!(int_id & NCP_SDIO_INT_DATA_READY)) {
 		/* Nothing to read. XFER_COUNT keeps its previous value, so it must
 		 * only be trusted after the co-processor signalled new data.
 		 */
-		return true;
+		return 0;
 	}
 	ret = sdio_write_byte(&data->func1, NCP_SDIO_FN1_INT_ID, int_id);
 	if (ret < 0) {
 		ncp_sdio_dead(dev, "INT_ID write", ret);
-		return false;
+		return -EIO;
 	}
 
 	ret = sdio_read_addr(&data->func1, NCP_SDIO_FN1_XFER_COUNT, len_le, sizeof(len_le));
 	if (ret < 0) {
 		ncp_sdio_dead(dev, "XFER_COUNT read", ret);
-		return false;
+		return -EIO;
 	}
 	xfer_len = sys_get_le32(len_le);
 	if (!xfer_len) {
 		/* Spurious interrupt, nothing to read */
-		return true;
+		return 0;
 	}
 	if (xfer_len < sizeof(struct ncp_sdio_hdr_block) + SLI_CPC_HEADER_SIZE ||
 	    xfer_len > sizeof(data->rx_buf) || xfer_len % NCP_SDIO_BLOCK_SIZE) {
 		LOG_ERR("%s: invalid transfer length %u", dev->name, xfer_len);
-		return true;
+		return 0;
 	}
 
 	ret = sdio_read_blocks_fifo(&data->func1, 0, data->rx_buf, xfer_len / NCP_SDIO_BLOCK_SIZE);
 	if (ret < 0) {
 		ncp_sdio_dead(dev, "CMD53 read", ret);
-		return false;
+		return -EIO;
 	}
 
 	ncp_sdio_rx_parse(dev, xfer_len);
 
-	return true;
+	return 1;
 }
 
-/* Send one frame. Returns true when a frame was sent. */
-static bool ncp_sdio_tx(const struct device *dev)
+/* Send one frame from the TX queue, if any. Returns the number of frames sent
+ * and -EIO when the card was given up.
+ */
+static int ncp_sdio_tx(const struct device *dev)
 {
 	struct ncp_sdio_data *data = dev->data;
 	struct ncp_sdio_hdr_block *hdr_block = (void *)data->tx_buf;
@@ -279,7 +279,7 @@ static bool ncp_sdio_tx(const struct device *dev)
 	frame = sli_cpc_frame_list_pop(&data->xport.tx_queue);
 	irq_unlock(key);
 	if (!frame) {
-		return false;
+		return 0;
 	}
 
 	memset(hdr_block, 0, sizeof(*hdr_block));
@@ -303,7 +303,7 @@ static bool ncp_sdio_tx(const struct device *dev)
 		sli_cpc_frame_list_push_front(&data->xport.tx_queue, frame);
 		irq_unlock(key);
 		ncp_sdio_dead(dev, "CMD53 write", ret);
-		return false;
+		return -EIO;
 	}
 
 	key = irq_lock();
@@ -311,7 +311,7 @@ static bool ncp_sdio_tx(const struct device *dev)
 	irq_unlock(key);
 	sli_cpc_bus_notify_tx_data_by_drv(&data->xport.common.cpc_bus, &data->xport.tx_done);
 
-	return true;
+	return 1;
 }
 
 static void ncp_sdio_work_handler(struct k_work *work)
@@ -319,29 +319,46 @@ static void ncp_sdio_work_handler(struct k_work *work)
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct ncp_sdio_data *data = CONTAINER_OF(dwork, struct ncp_sdio_data, xport.work);
 	const struct device *dev = data->xport.dev;
+	int nb_tx;
+	int nb_rx;
 
 	if (!data->xport.running) {
 		return;
 	}
 
-	/* Service the card first, the secondary may be waiting for room */
-	if (data->polling || atomic_get(&data->card_int_pending)) {
-		if (ncp_sdio_rx(dev)) {
-			atomic_set(&data->card_int_pending, 0);
-			if (!data->polling) {
-				/* Re-arm: a still asserted line raises a new event */
-				ncp_sdio_enable_card_int(dev);
-			}
-		} else if (data->xport.running) {
-			mfd_silabs_ncp_reschedule(&data->xport, NCP_SDIO_RETRY_DELAY);
+	/* Alternate one transfer in each direction so that neither side starves
+	 * the other, and go on as long as something moves: the card may have more
+	 * to say than its interrupt announced, and the status is checked on every
+	 * round in case a notification was missed. A shortage of RX frames does
+	 * not hold the transmissions back.
+	 */
+	do {
+		nb_tx = ncp_sdio_tx(dev);
+		if (nb_tx < 0) {
+			return;
 		}
-	}
+		nb_rx = ncp_sdio_rx(dev);
+		if (nb_rx < 0 && nb_rx != -EAGAIN) {
+			return;
+		}
+	} while (data->xport.running && (nb_tx > 0 || nb_rx > 0));
 
-	while (data->xport.running && ncp_sdio_tx(dev)) {
+	if (!data->xport.running) {
+		return;
 	}
-
-	if (data->polling && data->xport.running) {
+	if (nb_rx == -EAGAIN) {
+		/* No RX frame: come back once the core released one */
+		mfd_silabs_ncp_reschedule(&data->xport, NCP_SDIO_RETRY_DELAY);
+		return;
+	}
+	if (data->polling) {
 		mfd_silabs_ncp_schedule(&data->xport, NCP_SDIO_POLL_INTERVAL);
+	} else {
+		/* Re-arm the interrupt masked by the ISR. The detection is level
+		 * sensitive, so a line still asserted raises a new event, and
+		 * re-arming after a run the interrupt did not trigger is harmless.
+		 */
+		ncp_sdio_enable_card_int(dev);
 	}
 }
 
@@ -493,7 +510,6 @@ static sl_status_t ncp_sdio_drv_start_rx(sl_cpc_bus_t *bus)
 	}
 
 	/* The card may already have something to say */
-	atomic_set(&data->card_int_pending, 1);
 	mfd_silabs_ncp_wakeup(&data->xport);
 
 	return SL_STATUS_OK;
