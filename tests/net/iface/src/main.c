@@ -1988,4 +1988,80 @@ ZTEST(net_iface, test_users)
 	k_thread_join(&user_thread, K_FOREVER);
 }
 
+static struct net_pkt *alloc_rx_pkt(void)
+{
+	static const uint8_t data[] = { 't', 'e', 's', 't', '\0' };
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_rx_alloc_with_buffer(iface1, sizeof(data), NET_AF_UNSPEC,
+					   0, K_FOREVER);
+	zassert_not_null(pkt, "Cannot allocate pkt");
+	zassert_equal(net_pkt_write(pkt, data, sizeof(data)), 0,
+		      "Cannot write pkt");
+
+	return pkt;
+}
+
+ZTEST(net_iface, test_recv_data_users)
+{
+	struct net_pkt *pkt;
+	atomic_val_t users;
+	int ret;
+
+	pkt = alloc_rx_pkt();
+
+	/* Keep the RX thread from running, so that the packet stays queued. */
+	k_sched_lock();
+	ret = net_recv_data(iface1, pkt);
+	users = atomic_get(&iface1->users);
+	k_sched_unlock();
+
+	zassert_equal(ret, 0, "Cannot receive data (%d)", ret);
+
+	/* The scheduler lock does not stop a thread on another CPU. Without an
+	 * RX thread the packet is processed before net_recv_data() returns.
+	 */
+	if (!IS_ENABLED(CONFIG_SMP)) {
+		zassert_equal(users, CONFIG_NET_TC_RX_COUNT > 0 ? 1 : 0,
+			      "Wrong number of users while the packet is queued");
+	}
+
+	/* The RX thread uses the interface while it processes the packet, so
+	 * give it time to finish.
+	 */
+	k_msleep(WAIT_TIME);
+
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	pkt = alloc_rx_pkt();
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	ret = net_recv_data(iface1, pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(ret, -ENETDOWN, "Received data (%d)", ret);
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_iface, test_process_rx_users)
+{
+	struct net_pkt *pkt;
+
+	pkt = alloc_rx_pkt();
+	net_pkt_ref(pkt);
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_process_rx_packet(pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(atomic_get(&pkt->atomic_ref), 1, "Pkt was not dropped");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+
+	net_process_rx_packet(alloc_rx_pkt());
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+}
+
 ZTEST_SUITE(net_iface, NULL, iface_setup, NULL, NULL, iface_teardown);
