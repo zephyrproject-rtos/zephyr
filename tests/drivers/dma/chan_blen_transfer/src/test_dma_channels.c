@@ -102,9 +102,14 @@ ZTEST(dma_m2m, test_channel_before_and_after_configure)
 	/* The hardware channel ID may exceed the number of allocated slots. */
 	zassert_ok(dma_config(dma, channel, &config));
 	channel_configured = true;
+	if (CONFIG_DMA_MCUX_LPC_NUMBER_OF_CHANNELS_ALLOCATED == 1) {
+		zassert_equal(dma_config(dma, 0, &config), -ENOMEM);
+	}
 	for (uint32_t i = 0; i < channel; i++) {
 		assert_unavailable_channel(i, 0);
 	}
+	/* Reconfiguring the assigned channel must not require another slot. */
+	zassert_ok(dma_config(dma, channel, &config));
 
 	zassert_ok(dma_get_status(dma, channel, &status));
 	zassert_false(status.busy);
