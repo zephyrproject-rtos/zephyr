@@ -220,6 +220,84 @@ ZTEST(flash_driver, test_read_unaligned_address)
 	}
 }
 
+ZTEST(flash_driver, test_read_across_erased_page)
+{
+	const struct flash_parameters *fparams = flash_get_parameters(flash_dev);
+	size_t block_size = fparams->write_block_size;
+	off_t second_page = page_info.start_offset + page_info.size;
+	off_t read_offset;
+	size_t read_span;
+	size_t read_size;
+	size_t write_size;
+	size_t boundary_step;
+	const uint8_t programmed_value = 0xa5;
+	const uint8_t step = (IS_ENABLED(TEST_IS_DTR) ? 2 : 1);
+	uint8_t __aligned(4) write_buf[512];
+	uint8_t read_buf[64];
+	uint8_t boundary_buf[4];
+
+	if (!IS_ENABLED(CONFIG_FLASH_HAS_EXPLICIT_ERASE) || !ebw_required ||
+	    !flash_params_erase_value_readable(fparams)) {
+		ztest_test_skip();
+		return;
+	}
+
+	if (block_size == 0 || block_size > sizeof(write_buf)) {
+		ztest_test_skip();
+		return;
+	}
+	zassert_true(page_info.size >= block_size && page_info.size % block_size == 0,
+		     "Page size %zu is incompatible with write block size %zu",
+		     page_info.size, block_size);
+
+	write_size = ((2 * step + block_size - 1) / block_size) * block_size;
+	if (write_size > page_info.size) {
+		ztest_test_skip();
+		return;
+	}
+
+	boundary_step = second_page % step;
+	boundary_step = boundary_step == 0 ? step : step - boundary_step;
+	read_span = MIN(write_size, sizeof(read_buf) / 2);
+	read_span -= read_span % step;
+	read_size = 2 * read_span - 2 * boundary_step;
+	memset(write_buf, programmed_value, write_size);
+
+	zassert_ok(flash_erase(flash_dev, page_info.start_offset, 2 * page_info.size),
+		   "Cannot erase test pages");
+
+	read_offset = second_page - write_size;
+	zassert_ok(flash_write(flash_dev, read_offset, write_buf, write_size),
+		   "Cannot write first page block");
+	zassert_ok(flash_write(flash_dev, second_page, write_buf, write_size),
+		   "Cannot write second page block");
+	zassert_ok(flash_erase(flash_dev, second_page, page_info.size),
+		   "Cannot erase second test page");
+
+	read_offset = second_page - read_span + boundary_step;
+	zassert_ok(flash_read(flash_dev, read_offset, read_buf, read_size),
+		   "Cannot read across erased page boundary");
+	zassert_mem_equal(read_buf, write_buf + write_size - read_span + boundary_step,
+			  read_span - boundary_step,
+			  "Programmed data before page boundary differs");
+	for (size_t i = read_span - boundary_step; i < read_size; i++) {
+		zassert_equal(read_buf[i], erase_value,
+			      "Expected erased value at offset %zu", i);
+	}
+
+	zassert_ok(flash_read(flash_dev, second_page - boundary_step, boundary_buf,
+			      2 * boundary_step),
+		   "Cannot read partial words across page boundary");
+	for (size_t i = 0; i < boundary_step; i++) {
+		zassert_equal(boundary_buf[i], programmed_value,
+			      "Programmed byte before page boundary differs");
+	}
+	for (size_t i = boundary_step; i < 2 * boundary_step; i++) {
+		zassert_equal(boundary_buf[i], erase_value,
+			      "Expected erased byte after page boundary");
+	}
+}
+
 ZTEST(flash_driver, test_flash_fill)
 {
 	uint8_t buf[EXPECTED_SIZE];
