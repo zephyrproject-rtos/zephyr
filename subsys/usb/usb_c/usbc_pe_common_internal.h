@@ -244,6 +244,8 @@ struct policy_engine {
 	struct usbc_timer_t pd_t_chunking_not_supported;
 	/** Time to wait before resending message after WAIT reception */
 	struct usbc_timer_t pd_t_wait_to_resend;
+	/** tAMSRepeat timer, before sending a DR_Swap answered with Wait again */
+	struct usbc_timer_t pd_t_dr_swap_wait;
 
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
 	/** tTypeCSinkWaitCap timer */
