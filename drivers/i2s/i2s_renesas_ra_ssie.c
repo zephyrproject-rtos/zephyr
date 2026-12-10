@@ -1180,6 +1180,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 #define SSIE_RA_HALF_DUPLEX_INIT(index)                                                            \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_rt, irq)] =                                    \
 		EVENT_SSI_TXI(DT_INST_PROP(index, channel));                                       \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_TXI(DT_INST_PROP(index, channel)));             \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_rt, irq),                                       \
 		    DT_INST_IRQ_BY_NAME(index, ssi_rt, priority), ssi_rt_isr,                      \
 		    DEVICE_DT_INST_GET(index), 0);                                                 \
@@ -1188,12 +1189,14 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 #define SSIE_RA_FULL_DUPLEX_INIT(index)                                                            \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_txi, irq)] =                                   \
 		EVENT_SSI_TXI(DT_INST_PROP(index, channel));                                       \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_TXI(DT_INST_PROP(index, channel)));             \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_txi, irq),                                      \
 		    DT_INST_IRQ_BY_NAME(index, ssi_txi, priority), ssi_txi_isr, (NULL), 0);        \
 	irq_enable(DT_INST_IRQ_BY_NAME(index, ssi_txi, irq));                                      \
                                                                                                    \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_rxi, irq)] =                                   \
 		EVENT_SSI_RXI(DT_INST_PROP(index, channel));                                       \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_RXI(DT_INST_PROP(index, channel)));             \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_rxi, irq),                                      \
 		    DT_INST_IRQ_BY_NAME(index, ssi_rxi, priority), ssi_rxi_isr, (NULL), 0);        \
 	irq_enable(DT_INST_IRQ_BY_NAME(index, ssi_rxi, irq));
@@ -1291,6 +1294,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 		/* ssi_if */                                                                       \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_if, irq)] =                            \
 			EVENT_SSI_INT(DT_INST_PROP(index, channel));                               \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_INT(DT_INST_PROP(index, channel)));     \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_if, irq),                               \
 			    DT_INST_IRQ_BY_NAME(index, ssi_if, priority), ssi_int_isr, (NULL), 0); \
 		irq_enable(DT_INST_IRQ_BY_NAME(index, ssi_if, irq));                               \
