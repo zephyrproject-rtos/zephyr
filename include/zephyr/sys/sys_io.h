@@ -26,7 +26,7 @@ extern "C" {
  *
  * @defgroup sys_io_apis System I/O APIs
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup utilities
  *
  * Low-level primitives for port I/O, memory-mapped register I/O, and in-memory bit manipulation.
@@ -325,6 +325,19 @@ static ALWAYS_INLINE void sys_set_bits(mem_addr_t addr, unsigned int mask);
  * @param mask the bit mask of a 32 bits data to set
  */
 static ALWAYS_INLINE void sys_clear_bits(mem_addr_t addr, unsigned int mask);
+
+/**
+ * @brief Clear and then set the designated bits at addr
+ *
+ * Reads the 32-bit word at addr, clears the bits in @p clear, sets the bits
+ * in @p set and writes the result back. The read-modify-write is not atomic.
+ *
+ * @param addr the memory address of the 32-bit word to modify
+ * @param clear the bit mask of bits to set to 0
+ * @param set the bit mask of bits to set to 1, applied after @p clear
+ */
+static ALWAYS_INLINE void sys_clear_and_set_bits(mem_addr_t addr, unsigned int clear,
+						 unsigned int set);
 
 /**
  * @brief Clear the designated bit from addr to 0
