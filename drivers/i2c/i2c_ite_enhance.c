@@ -1683,6 +1683,8 @@ static int i2c_enhance_target_unregister(const struct device *dev,
 #ifdef CONFIG_I2C_TARGET_ALLOW_POWER_SAVING
 static inline int i2c_enhance_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_enhance_config *const config = dev->config;
 	int ret;
 

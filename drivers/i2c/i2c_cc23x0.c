@@ -258,6 +258,8 @@ static int i2c_cc23x0_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_cc23x0_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_cc23x0_config *config = dev->config;
 	struct i2c_cc23x0_data *data = dev->data;
 

@@ -542,6 +542,8 @@ static int mcux_lpi2c_resume(const struct device *dev)
 
 static int mcux_lpi2c_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	switch (action) {
