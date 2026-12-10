@@ -1973,6 +1973,11 @@ static int sdhc_stm32_enable_interrupt(const struct device *dev, sdhc_interrupt_
 		/* Make the data path state machine watch the interrupt line DAT1 */
 		key = irq_lock();
 		__SDMMC_OPERATION_ENABLE(instance);
+		/* Drop the event latched while the line was still asserted during
+		 * the service of the previous interrupt: a line asserted now is
+		 * detected again by level.
+		 */
+		__SDMMC_CLEAR_FLAG(instance, SDMMC_FLAG_SDIOIT);
 		__SDMMC_ENABLE_IT(instance, SDMMC_IT_SDIOIT);
 		irq_unlock(key);
 	}
