@@ -645,7 +645,7 @@ int bt_mesh_lpn_friend_offer(struct bt_mesh_net_rx *rx,
 		return -EBADMSG;
 	}
 
-	if (lpn->state != BT_MESH_LPN_WAIT_OFFER) {
+	if (lpn->state != BT_MESH_LPN_WAIT_OFFER || lpn->sent_req) {
 		LOG_WRN("Ignoring unexpected Friend Offer");
 		return 0;
 	}
@@ -673,6 +673,11 @@ int bt_mesh_lpn_friend_offer(struct bt_mesh_net_rx *rx,
 
 		err = friend_cred_create(&lpn->cred[i], &lpn->sub->keys[i].net);
 		if (err) {
+			for (int j = 0; j < i; j++) {
+				if (lpn->sub->keys[j].valid) {
+					bt_mesh_friend_cred_destroy(&lpn->cred[j]);
+				}
+			}
 			lpn->frnd = BT_MESH_ADDR_UNASSIGNED;
 			return err;
 		}
