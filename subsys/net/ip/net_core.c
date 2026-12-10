@@ -694,6 +694,7 @@ drop:
 /* Called by driver when a packet has been received */
 int net_recv_data(struct net_if *iface, struct net_pkt *pkt)
 {
+	bool drop = false;
 	int ret;
 #if defined(CONFIG_NET_DSA)
 	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
@@ -737,19 +738,30 @@ int net_recv_data(struct net_if *iface, struct net_pkt *pkt)
 
 	net_pkt_set_iface(pkt, iface);
 
-	if (!net_pkt_is_l2_processed(pkt) && net_eth_8021x_frame_blocked(iface, pkt)) {
-		/* The frame of a port that is not authorized does not enter the stack:
-		 * nothing gets it, not the packet capture nor the packet sockets either.
-		 * A packet that is looped back has no L2 header to tell from.
-		 */
-		NET_DBG("Port of iface %d not authorized, pkt %p dropped",
-			net_if_get_by_iface(iface), pkt);
-		net_pkt_unref(pkt);
-	} else if (!net_pkt_filter_recv_ok(pkt)) {
-		/* Silently drop the packet, but update the statistics in order
-		 * to be able to monitor filter activity.
-		 */
-		net_stats_update_filter_rx_drop(net_pkt_iface(pkt));
+	/* The checks below are for the frames of the L2 layer and look at their
+	 * link layer header. A packet that the L2 has processed already does not
+	 * have one: a looped back packet never had it, and the frames that a
+	 * reassembled packet came in have passed the checks before.
+	 */
+	if (!net_pkt_is_l2_processed(pkt)) {
+		if (net_eth_8021x_frame_blocked(iface, pkt)) {
+			/* The frame of a port that is not authorized does not enter
+			 * the stack: nothing gets it, not the packet capture nor the
+			 * packet sockets either.
+			 */
+			NET_DBG("Port of iface %d not authorized, pkt %p dropped",
+				net_if_get_by_iface(iface), pkt);
+			drop = true;
+		} else if (!net_pkt_filter_recv_ok(pkt)) {
+			/* Silently drop the packet, but update the statistics in
+			 * order to be able to monitor filter activity.
+			 */
+			net_stats_update_filter_rx_drop(net_pkt_iface(pkt));
+			drop = true;
+		}
+	}
+
+	if (drop) {
 		net_pkt_unref(pkt);
 	} else {
 		net_queue_rx(iface, pkt);
