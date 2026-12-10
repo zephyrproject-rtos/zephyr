@@ -17,6 +17,7 @@
 #include <zephyr/drivers/pinctrl.h>
 #endif
 
+#include <nrf_vpr_launcher.h>
 #include <hal/nrf_vpr.h>
 #if (DT_ANY_INST_HAS_BOOL_STATUS_OKAY(enable_secure) || \
 	 DT_ANY_INST_HAS_BOOL_STATUS_OKAY(enable_dma_secure)) && \
@@ -34,10 +35,12 @@ struct nordic_vpr_launcher_config {
 	uintptr_t exec_addr;
 	bool enable_secure;
 	bool enable_dma_secure;
-#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(source_memory)
+	/* Size of the execution memory. */
+	size_t exec_size;
+	/* Address of the code to be loaded (source-memory). 0 if source-memory is not specified,
+	 * in that case the code is searched in the nrf_vpr_launcher_image section.
+	 */
 	uintptr_t src_addr;
-	size_t size;
-#endif
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(hibernation_ram_block)
 	int32_t ram_block_id;
 #endif
@@ -46,15 +49,75 @@ struct nordic_vpr_launcher_config {
 #endif
 };
 
-/* Determine if all code that will be copied is 8 byte aligned. If yes then optimized
- * copying can be used. Macro ends with && so it must be followed by an additional
- * condition.
+/* Copy code to the execution memory. If source and destination are 8 byte aligned then
+ * optimized copying is used.
  */
-#define ALIGNED_SIZE_AND_CODE(inst) \
-	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, execution_memory), (                                \
-		((DT_REG_SIZE(DT_INST_PHANDLE(inst, execution_memory)) & BIT_MASK(3)) == 0) &&     \
-		((DT_REG_ADDR(DT_INST_PHANDLE(inst, execution_memory)) & BIT_MASK(3)) == 0) &&     \
-		((DT_REG_ADDR(DT_INST_PHANDLE(inst, source_memory)) & BIT_MASK(3)) == 0) &&))
+static void nordic_vpr_launcher_copy(uintptr_t dst_addr, uintptr_t src_addr, size_t size)
+{
+
+	if (!IS_ENABLED(CONFIG_SPEED_OPTIMIZATIONS) &&
+	    IS_ALIGNED(dst_addr | src_addr, sizeof(uint32_t))) {
+		uint32_t *src = (uint32_t *)src_addr;
+		uint32_t *dst = (uint32_t *)dst_addr;
+
+		for (size_t i = 0; i < size / sizeof(uint32_t); i++) {
+			dst[i] = src[i];
+		}
+	} else {
+		memcpy((void *)dst_addr, (void *)src_addr, size);
+	}
+}
+
+/* Find the code in the nrf_vpr_launcher_image section. Image is matched by the address
+ * which VPR starts executing from.
+ */
+static const struct nrf_vpr_launcher_image *nordic_vpr_launcher_image_find(uintptr_t exec_addr)
+{
+	STRUCT_SECTION_FOREACH(nrf_vpr_launcher_image, img) {
+		if (img->start_addr == exec_addr) {
+			return img;
+		}
+	}
+
+	return NULL;
+}
+
+static int nordic_vpr_launcher_load(const struct nordic_vpr_launcher_config *config)
+{
+	uintptr_t src_addr = config->src_addr;
+	size_t size = config->exec_size;
+
+	if (src_addr == 0) {
+		const struct nrf_vpr_launcher_image *img =
+			nordic_vpr_launcher_image_find(config->exec_addr);
+
+		if (img == NULL) {
+			LOG_DBG("No code found for VPR (%p) at %p", config->vpr,
+				(void *)config->exec_addr);
+			return 0;
+		}
+
+		if (img->size > config->exec_size) {
+			LOG_ERR("VPR (%p) code (%zu bytes) exceeds execution memory (%zu bytes)",
+				config->vpr, img->size, config->exec_size);
+			return -ENOMEM;
+		}
+
+		src_addr = (uintptr_t)img->code;
+		size = img->size;
+	}
+
+	if (size == 0U) {
+		return 0;
+	}
+
+	LOG_DBG("Loading VPR (%p) from %p to %p (%zu bytes)", config->vpr, (void *)src_addr,
+		(void *)config->exec_addr, size);
+	nordic_vpr_launcher_copy(config->exec_addr, src_addr, size);
+	(void)sys_cache_data_flush_range((void *)config->exec_addr, size);
+
+	return 0;
+}
 
 static int nordic_vpr_launcher_init(const struct device *dev)
 {
@@ -77,27 +140,14 @@ static int nordic_vpr_launcher_init(const struct device *dev)
 	}
 #endif
 
-#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(source_memory)
-	if (config->size > 0U) {
-		LOG_DBG("Loading VPR (%p) from %p to %p (%zu bytes)", config->vpr,
-			(void *)config->src_addr, (void *)config->exec_addr, config->size);
-#if (DT_INST_FOREACH_STATUS_OKAY(ALIGNED_SIZE_AND_CODE) !defined(CONFIG_SPEED_OPTIMIZATIONS))
-		uint64_t *src = (uint64_t *)config->src_addr;
-		uint64_t *dst = (uint64_t *)config->exec_addr;
+	/* Load the code from source-memory if specified in DT. Otherwise, from the matching
+	 * nrf_vpr_launcher_image section entry (if any).
+	 */
+	int err = nordic_vpr_launcher_load(config);
 
-		for (size_t i = 0; i < config->size / sizeof(uint64_t); i++) {
-			dst[i] = src[i];
-		}
-#else
-		memcpy((void *)config->exec_addr, (void *)config->src_addr, config->size);
-#endif
-#if defined(CONFIG_DCACHE)
-		LOG_DBG("Writing back cache with loaded VPR (from %p %zu bytes)",
-			(void *)config->exec_addr, config->size);
-		sys_cache_data_flush_range((void *)config->exec_addr, config->size);
-#endif
+	if (err < 0) {
+		return err;
 	}
-#endif
 
 #if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
 #if DT_ANY_INST_HAS_BOOL_STATUS_OKAY(enable_secure)
@@ -146,12 +196,12 @@ static int nordic_vpr_launcher_init(const struct device *dev)
 	static const struct nordic_vpr_launcher_config config##inst = {                            \
 		.vpr = (NRF_VPR_Type *)DT_INST_REG_ADDR(inst),                                     \
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, execution_memory),                          \
-			   (.exec_addr = DT_REG_ADDR(DT_INST_PHANDLE(inst, execution_memory)),))   \
+			   (.exec_addr = DT_REG_ADDR(DT_INST_PHANDLE(inst, execution_memory)),     \
+			    .exec_size = DT_REG_SIZE(DT_INST_PHANDLE(inst, execution_memory)),))   \
 		.enable_secure = DT_INST_PROP(inst, enable_secure),                                \
 		.enable_dma_secure = DT_INST_PROP(inst, enable_dma_secure),                        \
 		IF_ENABLED(NEEDS_COPYING(inst),                                                    \
-			   (.src_addr = DT_REG_ADDR(DT_INST_PHANDLE(inst, source_memory)),         \
-			    .size = DT_REG_SIZE(DT_INST_PHANDLE(inst, execution_memory)),))        \
+			   (.src_addr = DT_REG_ADDR(DT_INST_PHANDLE(inst, source_memory)),))       \
 		IF_ENABLED(DT_ANY_INST_HAS_PROP_STATUS_OKAY(hibernation_ram_block),                \
 			   (.ram_block_id = DT_INST_PROP_OR(inst, hibernation_ram_block, -1),))    \
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, pinctrl_0),                                 \
