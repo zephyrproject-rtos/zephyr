@@ -20,6 +20,9 @@
 #include <esp_system.h>
 #include <hal/rtc_io_hal.h>
 #include <esp_private/io_mux.h>
+#if defined(CONFIG_PM) || defined(CONFIG_POWEROFF)
+#include <esp_private/sleep_gpio.h>
+#endif
 
 #include <soc.h>
 #include <errno.h>
@@ -567,26 +570,19 @@ static int gpio_esp32_pm_action(const struct device *dev, enum pm_device_action 
 
 static int gpio_esp32_sys_init(void)
 {
-#if CONFIG_PM
-	uint32_t reason = esp_reset_reason();
+#if defined(CONFIG_PM) || defined(CONFIG_POWEROFF)
+	if (esp_sleep_startup_init() != ESP_OK) {
+		return -EIO;
+	}
+#endif
 
-	if (reason == ESP_RST_DEEPSLEEP) {
+#if defined(CONFIG_PM)
+	if (esp_reset_reason() == ESP_RST_DEEPSLEEP) {
 		/* Coming back from deep sleep, we need to release hold state for the
 		 * pins that were not held by application before entering sleep.
 		 */
 		esp32_sleep_gpio_restore();
 	}
-
-	/* Configure GPIO sleep-state registers to isolate all pins.
-	 * This disables input, output, pull-up and pull-down while the
-	 * system is in sleep mode, reducing leakage current.
-	 */
-	esp_sleep_config_gpio_isolate();
-
-	/* Enable automatic hardware switching between the active and
-	 * sleep GPIO configurations when entering and exiting sleep.
-	 */
-	esp_sleep_enable_gpio_switch(true);
 
 #if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
 	gpio_deep_sleep_hold_en();

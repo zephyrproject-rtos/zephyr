@@ -272,11 +272,6 @@ void pm_state_set(enum pm_state state, uint8_t substate_id)
 		/* esp_timer alarms do not survive deep sleep. */
 		sleep_time_us = lpm_budget_us;
 		rtc_wakeup_enable(state, true);
-#if defined(SOC_PM_SUPPORT_RTC_PERIPH_PD)
-		esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
-#else
-		esp_sleep_pd_config(ESP_PD_DOMAIN_XTAL, ESP_PD_OPTION_ON);
-#endif
 		esp32_sleep_gpio_prepare();
 		esp_deep_sleep_start();
 		break;
