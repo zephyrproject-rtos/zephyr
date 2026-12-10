@@ -35,6 +35,11 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 /* A frame from the host makes the firmware send what it holds back, credit included. */
 #define AIROC_TX_POKE          K_MSEC(2)
 #define AIROC_CTL_POKE         K_MSEC(50)
+/*
+ * Flow control can last seconds. Each poke is answered, and answers sent
+ * that often keep the firmware's queue too full to lift it.
+ */
+#define AIROC_FLOW_POKE        K_MSEC(50)
 /* Gap between data frames after a join, see WIFI_AIROC_NATIVE_TX_PACE_MS */
 #define AIROC_TX_PACE_GAP      K_MSEC(1)
 #define AIROC_CTL_TIMEOUT      K_SECONDS(3)
@@ -158,6 +163,12 @@ static uint8_t airoc_credit(const struct airoc_data *data)
 	uint8_t n = data->tx.max - data->tx.seq;
 
 	return ((n & 0x80U) != 0U) ? 0U : n;
+}
+
+/* How long a blocked frame waits between pokes */
+static k_timeout_t airoc_poke_gap(const struct airoc_data *data)
+{
+	return (data->tx.stop != 0U) ? AIROC_FLOW_POKE : AIROC_TX_POKE;
 }
 
 static int airoc_frame_send(const struct device *dev, uint8_t chan, uint8_t hdr_len, size_t len)
@@ -440,7 +451,7 @@ static bool airoc_tx_pass(const struct device *dev)
 		if (data->tx.stop != 0U || airoc_credit(data) <= 1U) {
 			if (!data->tx.blocked) {
 				data->tx.blocked = true;
-				data->tx.poke_at = sys_timepoint_calc(AIROC_TX_POKE);
+				data->tx.poke_at = sys_timepoint_calc(airoc_poke_gap(data));
 			}
 			break;
 		}
@@ -505,7 +516,7 @@ static void airoc_timeouts(const struct device *dev)
 	data->tx.starved = false;
 	if (data->tx.blocked) {
 		if (sys_timepoint_expired(data->tx.poke_at)) {
-			data->tx.poke_at = sys_timepoint_calc(AIROC_TX_POKE);
+			data->tx.poke_at = sys_timepoint_calc(airoc_poke_gap(data));
 			(void)airoc_ctl_send(dev, NULL);
 		}
 	} else if (data->ctl.cur != NULL && !data->ctl.poked &&
