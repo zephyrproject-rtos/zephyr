@@ -720,6 +720,28 @@ static ZTEST(host_l2cap_le_tx, test_security_busy)
 	tx_none();
 }
 
+/* A Pairing Failed with reason zero, which has no meaning, fails the pairing for an unspecified
+ * reason
+ */
+static ZTEST(host_l2cap_le_tx, test_security_fail_reason_zero)
+{
+	static struct bt_conn_cb cb = {
+		.security_changed = security_changed,
+	};
+
+	security_err = BT_SECURITY_ERR_SUCCESS;
+
+	zassert_ok(bt_conn_cb_register(&cb));
+	zassert_ok(bt_conn_set_security(conn, BT_SECURITY_L2));
+
+	pairing_refuse(0U);
+
+	zexpect_equal(security_err, BT_SECURITY_ERR_UNSPECIFIED);
+	zassert_ok(bt_conn_cb_unregister(&cb));
+
+	tx_none();
+}
+
 /* A channel that waits for a response to a request of its own keeps the request
  * and its timer when its Disconnection Request finds no buffer
  */
