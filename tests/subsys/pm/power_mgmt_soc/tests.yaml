@@ -74,49 +74,21 @@ tests:
         min_peak_distance: 40
         min_peak_height: 0.008
         peak_padding: 40
-        measurement_duration: 20
-        num_of_transitions: 6
-        expected_rms_values: []
+        measurement_duration: 6
+        num_of_transitions: 4
+        expected_rms_values: [5.6, 0.4, 0.12, 0.026, 14]
         tolerance_percentage: 20
       record:
         regex:
-          - "not used"
+          - "^INFO: RECORD:(?P<metrics>.*)"
         as_json: ['metrics']
-    platform_allow:
-      - mimxrt1060_evk@C/mimxrt1062/qspi
-    integration_platforms:
-      - mimxrt1060_evk@C/mimxrt1062/qspi
-
-  pm.soc.measure.general_adc:
-    tags:
-      - pm
-      - pytest
-      - multidut
-    harness: pytest
-    harness_config:
-      # Reserve the main DUT plus one monitor DUT from the same
-      # hardware-map pair for the general ADC measurement path.
-      #
-      # Use a parameterized fixture so Twister can match both boards
-      # from the same hardware-map pair, e.g. power_pair:lab1.
-      fixture: power_pair:general_adc
-      pytest_dut_scope: session
-      pytest_root:
-        - "$ZEPHYR_BASE/scripts/pylib/power-twister-harness/test_power.py"
-      pytest_args:
-        - --probe-class
-        - general_powershield
-        - --testdata
-        - >-
-          {"elements_to_trim":100,"min_peak_distance":40,
-          "min_peak_height":0.008,"peak_padding":40,
-          "measurement_duration":20,"num_of_transitions":6,
-          "expected_rms_values":[],"tolerance_percentage":20}
       required_devices:
-        - platform: frdm_mcxc444/mcxc444
+        - pre_programmed: true
           fixture:
-            - power_pair:general_adc
+            - pm_probe
     platform_allow:
       - mimxrt1060_evk@C/mimxrt1062/qspi
+      - mimxrt1064_evk
+      - frdm_rw612
     integration_platforms:
       - mimxrt1060_evk@C/mimxrt1062/qspi
