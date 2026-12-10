@@ -165,6 +165,8 @@ int ssh_transport_start(struct ssh_transport *transport, bool server, void *pare
 
 void ssh_transport_close(struct ssh_transport *transport)
 {
+	struct ssh_channel *channel;
+
 	/* Notify any listeners that the transport is going down. Only emit the
 	 * event for a transport that actually started running, and only once,
 	 * so that error and cleanup paths that may call this function more than
@@ -188,13 +190,7 @@ void ssh_transport_close(struct ssh_transport *transport)
 		}
 	}
 
-	for (int i = 0; i < ARRAY_SIZE(transport->channels); i++) {
-		struct ssh_channel *channel = &transport->channels[i];
-
-		if (!channel->in_use) {
-			continue;
-		}
-
+	SYS_OBJPOOL_FOR_EACH(SYS_OBJPOOL_OF(&transport->channels), channel) {
 		ssh_connection_free_channel(channel);
 	}
 
@@ -645,6 +641,7 @@ int ssh_transport_update(struct ssh_transport *transport)
 
 int update_channels(struct ssh_transport *transport)
 {
+	struct ssh_channel *channel;
 	int ret = 0;
 
 	if (!transport->authenticated || transport->kexinit_sent ||
@@ -652,14 +649,7 @@ int update_channels(struct ssh_transport *transport)
 		return 0;
 	}
 
-	for (int i = 0; i < ARRAY_SIZE(transport->channels); i++) {
-		struct ssh_channel *channel;
-
-		channel = &transport->channels[i];
-		if (!channel->in_use) {
-			continue;
-		}
-
+	SYS_OBJPOOL_FOR_EACH(SYS_OBJPOOL_OF(&transport->channels), channel) {
 		/* Send any pending data */
 		while (channel->tx_window_rem > 0 && !ring_buf_is_empty(&channel->tx_ring_buf)) {
 			uint8_t *data;
@@ -845,6 +835,10 @@ static int process_user_request(struct ssh_transport *transport,
 		int ret = -1;
 
 		channel = request->open_channel_result.channel;
+		if (!ssh_connection_channel_is_allocated(channel)) {
+			return 0;
+		}
+
 		channel->callback = request->open_channel_result.callback;
 		channel->user_data = request->open_channel_result.user_data;
 
@@ -872,6 +866,9 @@ static int process_user_request(struct ssh_transport *transport,
 
 		channel = request->channel_request_result.channel;
 		success = request->channel_request_result.success;
+		if (!ssh_connection_channel_is_allocated(channel)) {
+			return 0;
+		}
 
 		ret = ssh_connection_send_channel_result(transport, success,
 							 channel->remote_channel);
@@ -884,6 +881,10 @@ static int process_user_request(struct ssh_transport *transport,
 	case SSH_TRANSPORT_USER_REQUEST_CHANNEL_CLOSE: {
 		struct ssh_channel *channel = request->channel_close.channel;
 		int ret = 0;
+
+		if (!ssh_connection_channel_is_allocated(channel)) {
+			return 0;
+		}
 
 		if (channel->open && channel->remote_channel != UINT32_MAX) {
 			ret = ssh_connection_send_channel_close(transport,
@@ -966,6 +967,9 @@ static int process_user_request(struct ssh_transport *transport,
 		}
 
 		channel = request->channel_request.channel;
+		if (!ssh_connection_channel_is_allocated(channel)) {
+			return 0;
+		}
 
 		switch (request->channel_request.type) {
 		case SSH_CHANNEL_REQUEST_SHELL: {

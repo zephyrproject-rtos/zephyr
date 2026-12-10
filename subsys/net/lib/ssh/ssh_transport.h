@@ -17,6 +17,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
+#include <zephyr/sys/objpool.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/sys/slist.h>
 
@@ -85,7 +86,6 @@ struct ssh_channel {
 	struct ring_buf rx_ring_buf;
 	struct ring_buf rx_stderr_ring_buf;
 	bool open : 1;
-	bool in_use : 1;
 
 	uint8_t tx_ring_buf_data[CONFIG_SSH_CHANNEL_BUF_SIZE];
 	uint8_t tx_stderr_ring_buf_data[CONFIG_SSH_CHANNEL_BUF_SIZE];
@@ -161,7 +161,7 @@ struct ssh_transport {
 	bool newkeys_sent : 1;
 	bool authenticated : 1;
 
-	struct ssh_channel channels[CONFIG_SSH_MAX_CHANNELS];
+	SYS_OBJPOOL_MEMBER(channels, struct ssh_channel, CONFIG_SSH_MAX_CHANNELS);
 
 	uint8_t kex_heap_buf[4096];
 	uint8_t tx_buf[2048]; /* TODO: config */
