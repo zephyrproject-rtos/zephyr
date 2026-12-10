@@ -1,0 +1,10 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ * Devicetree overlay for package_helper preamble test.
+ */
+
+/ {
+	package_helper_preamble_dts {
+		compatible = "vnd,package-helper-preamble-dts";
+	};
+};

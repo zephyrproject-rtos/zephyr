@@ -12,7 +12,10 @@
 # It does so by loading the Zephyr CMake modules specified with the 'MODULES'
 # argument.
 #
-# This script executes the given module identical to Zephyr CMake configure time.
+# This script executes the given module identical to Zephyr CMake configure time
+# from the start of the CMakeLists.txt and until the module(s) given with 
+# `-DMODULES=<modules>` processed by `find_package(Zephyr)`.
+#
 # The application source directory must be specified using
 # '-S <path-to-sample>'
 #
@@ -48,14 +51,10 @@
 # Example:
 #    -- NORMALIZED_BOARD_TARGET: plank_soc1
 #
-# Note: the samples CMakeLists.txt file is not processed by package helper, so
-#       any 'set(<var> <value>)' specified before 'find_package(Zephyr)' must be
-#       manually applied, for example if the CMakeLists.txt contains:
-#          set(EXTRA_CONF_FILE foo.conf)
-#          find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-#       the 'foo.conf' must be specified using '-DEXTRA_CONF_FILE=foo.conf'
+# Note: Processing of the CMakeLists.txt file until `find_package(Zephyr)`
+#       requires CMake version 3.29 or newer.
 
-cmake_minimum_required(VERSION 3.28.0)
+cmake_minimum_required(VERSION 3.29.0)
 
 # Function for watching print variables.
 # Watching the variables allows package_helper to monitor and print variables
@@ -64,6 +63,35 @@ function(ph_update_watch variable access value list_file stack)
   if(${access} STREQUAL MODIFIED_ACCESS)
     set_property(GLOBAL PROPERTY PH_${variable} ${value})
   endif()
+endfunction()
+
+# Load Zephyr CMake modules passed via MODULES and print any PRINT_VAR values.
+# Used from the find_package(Zephyr) replay hook and when application replay is skipped.
+function(ph_load_zephyr_modules)
+  find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE} COMPONENTS zephyr_default:${MODULES})
+  foreach(var ${PRINT_VAR})
+    get_property(val GLOBAL PROPERTY PH_${var})
+    message(STATUS "${var}: ${val}")
+  endforeach()
+endfunction()
+
+# Replay hook for find_package() in application CMakeLists.txt; loads Zephyr then
+# exits script mode so project()/target_* lines in the file are not executed.
+function(ph_find_package package_name)
+  if(NOT "${package_name}" STREQUAL "Zephyr")
+    message(FATAL_ERROR
+      "package_helper requires `find_package(Zephyr ...)` as the first "
+      "find_package() call, aborting"
+    )
+  endif()
+  ph_load_zephyr_modules()
+  cmake_language(EXIT 0)
+endfunction()
+
+# Replay hook for add_subdirectory() in application CMakeLists.txt preamble.
+function(add_subdirectory)
+  message(WARNING
+    "add_subdirectory() before find_package(Zephyr) is not supported; ignoring.")
 endfunction()
 
 # Find last `-B` and `-S` instances.
@@ -123,9 +151,30 @@ foreach(var ${PRINT_VAR})
 endforeach()
 
 string(REPLACE ";" "," MODULES "${MODULES}")
-find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE} COMPONENTS zephyr_default:${MODULES})
 
-foreach(var ${PRINT_VAR})
-  get_property(val GLOBAL PROPERTY PH_${var})
-  message(STATUS "${var}: ${val}")
-endforeach()
+set(ph_app_cmakelists "${APPLICATION_SOURCE_DIR}/CMakeLists.txt")
+
+if(NOT EXISTS "${ph_app_cmakelists}")
+  message(WARNING "Running package_helper with no application CMakeLists.txt")
+  ph_load_zephyr_modules()
+elseif(CMAKE_VERSION VERSION_LESS 3.29.0)
+  message(WARNING
+    "CMake 3.29 or newer is required to process ${ph_app_cmakelists} in package_helper. "
+    "The current version is ${CMAKE_VERSION}; skipping application CMakeLists.txt.")
+    ph_load_zephyr_modules()
+else()
+  file(READ "${ph_app_cmakelists}" ph_preamble_code)
+
+  # Replacing `find_package(` with `ph_find_package(` in the preamble code.
+  string(REGEX REPLACE "find_package\\(" "ph_find_package(" ph_preamble_code "${ph_preamble_code}")
+
+  set(CMAKE_CURRENT_LIST_DIR "${APPLICATION_SOURCE_DIR}")
+  set(CMAKE_CURRENT_SOURCE_DIR "${APPLICATION_SOURCE_DIR}")
+
+  cmake_language(EVAL CODE "${ph_preamble_code}")
+
+  message(FATAL_ERROR
+    "Project (CMakeLists.txt) is not a Zephyr project "
+    "(no `find_package(Zephyr ...)` call)"
+    )
+endif()
