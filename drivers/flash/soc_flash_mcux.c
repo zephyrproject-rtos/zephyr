@@ -13,6 +13,7 @@
 #include <zephyr/init.h>
 #include <soc.h>
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/util.h>
 #include "flash_priv.h"
 
 #include "fsl_common.h"
@@ -281,6 +282,10 @@ static int flash_mcux_read(const struct device *dev, off_t offset,
 	uint32_t addr;
 	status_t rc = 0;
 
+	if (len == 0U) {
+		return 0;
+	}
+
 	/*
 	 * The MCUX supports different flash chips whose valid ranges are
 	 * hidden below the API: until the API export these ranges, we can not
@@ -289,6 +294,18 @@ static int flash_mcux_read(const struct device *dev, off_t offset,
 	addr = offset + priv->pflash_block_base;
 
 #ifdef CONFIG_CHECK_BEFORE_READING
+	size_t blk = flash_mcux_parameters.write_block_size;
+
+#ifdef CONFIG_SOC_SERIES_LPC55XXX
+	blk = MAX(blk, 4U);
+#else
+	/* FMC blank checks operate on 16-byte units. */
+	blk = MAX(blk, 16U);
+#endif
+	if (!IS_POWER_OF_TWO(blk)) {
+		return -EIO;
+	}
+
 	/*
 	 * Ensure the area is readable, since a direct access may cause faults
 	 * on erased or otherwise unreadable pages. Emulate erased pages,
@@ -301,19 +318,41 @@ static int flash_mcux_read(const struct device *dev, off_t offset,
 	case kStatus_FLASH_Success:
 		rc = 0;
 		break;
-	case kStatus_FLASH_EccError:
-		/* Check id the ECC issue is due to the Flash being erased
+	case kStatus_FLASH_EccError: {
+		/* Check if the ECC issue is due to the Flash being erased
 		 * ("addr" and "len" must be word-aligned for this call).
 		 */
-		rc = FLASH_VerifyErase(&priv->config,
-				       ROUND_DOWN(addr, 4),
-				       ROUND_DOWN(addr + len + 3, 4) - ROUND_DOWN(addr, 4));
+		uint32_t aligned_addr = ROUND_DOWN(addr, 4U);
+		uint64_t aligned_end = ROUND_UP((uint64_t)addr + len, 4U);
+		uint64_t aligned_len = aligned_end - aligned_addr;
+
+		if (aligned_end > (uint64_t)UINT32_MAX + 1 || aligned_len > SIZE_MAX) {
+			rc = -EIO;
+			break;
+		}
+
+		rc = FLASH_VerifyErase(&priv->config, aligned_addr, (size_t)aligned_len);
 		if (rc == kStatus_FLASH_Success) {
 			rc = -ENODATA;
 		} else {
-			rc = -EIO;
+			rc = 0;
+			for (size_t done = 0, chunk; done < len; done += chunk) {
+				uint32_t cur = addr + done;
+
+				chunk = MIN(len - done, blk - (cur % blk));
+				if (FLASH_VerifyErase(&priv->config, ROUND_DOWN(cur, blk), blk) ==
+				    kStatus_FLASH_Success) {
+					memset((uint8_t *)data + done, 0xFF, chunk);
+				} else if (FLASH_Read(&priv->config, cur,
+						      (uint8_t *)data + done, chunk) !=
+					   kStatus_FLASH_Success) {
+					rc = -EIO;
+					break;
+				}
+			}
 		}
 		break;
+	}
 	default:
 		rc = -EIO;
 		break;
@@ -324,13 +363,22 @@ static int flash_mcux_read(const struct device *dev, off_t offset,
 	 */
 	rc = is_area_readable(addr, len);
 	if (!rc) {
-		memcpy(data, (void *) addr, len);
+		for (size_t done = 0, chunk; done < len; done += chunk) {
+			uint32_t cur = addr + done;
+
+			chunk = MIN(len - done, blk - (cur % blk));
+			if (is_area_readable(ROUND_DOWN(cur, blk), blk) == -ENODATA) {
+				memset((uint8_t *)data + done, 0xFF, chunk);
+			} else {
+				memcpy((uint8_t *)data + done, (void *)cur, chunk);
+			}
+		}
 	}
   #endif /* CONFIG_SOC_SERIES_LPC55XXX */
 
 	if (rc == -ENODATA) {
 		/* Erased area, return dummy data as an erased page. */
-		memset(data, 0xFF, len);
+		memset(data, flash_mcux_parameters.erase_value, len);
 		rc = 0;
 	}
 #else /* CONFIG_CHECK_BEFORE_READING */
