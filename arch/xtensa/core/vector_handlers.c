@@ -159,6 +159,13 @@ bool xtensa_is_frame_pointer_valid(_xtensa_irq_stack_frame_raw_t *frame)
 	}
 
 #ifdef CONFIG_USERSPACE
+	/* An entry from user mode builds its frame at the top of the privileged
+	 * stack, while the PS in the BSA is the one of the user code.
+	 */
+	if (xtensa_user_windows_get(bsa) != NULL) {
+		return true;
+	}
+
 	/* With userspace, we have privileged stack and normal thread stack within
 	 * one stack object. So we need to further test whether the frame pointer
 	 * resides in the correct stack based on kernel/user mode.
@@ -174,8 +181,10 @@ bool xtensa_is_frame_pointer_valid(_xtensa_irq_stack_frame_raw_t *frame)
 void xtensa_dump_stack(const void *stack)
 {
 	_xtensa_irq_stack_frame_raw_t *frame = (void *)stack;
+	_xtensa_user_windows_t *uwin;
 	_xtensa_irq_bsa_t *bsa;
 	uintptr_t num_high_regs;
+	uintptr_t sp;
 	int reg_blks_remaining;
 
 	/* Don't dump stack if the stack pointer is invalid as any frame elements
@@ -195,10 +204,29 @@ void xtensa_dump_stack(const void *stack)
 	/* And high registers are always comes in 4 in a block. */
 	reg_blks_remaining = (int)num_high_regs / 4;
 
+	sp = (uintptr_t)bsa + sizeof(*bsa);
+
+	/* Entry from user mode: the stack pointer and A4-A15 of the interrupted
+	 * frame are with the user register windows.
+	 */
+	uwin = xtensa_user_windows_get(bsa);
+	if (uwin != NULL) {
+		sp = uwin->a1;
+	}
+
 	EXCEPTION_DUMP(" **  A0 %p  SP %p  A2 %p  A3 %p",
 		(void *)bsa->a0,
-		(void *)((char *)bsa + sizeof(*bsa)),
+		(void *)sp,
 		(void *)bsa->a2, (void *)bsa->a3);
+
+	if (uwin != NULL) {
+		EXCEPTION_DUMP(" **  A4 %p  A5 %p  A6 %p  A7 %p", (void *)uwin->ar[0],
+			       (void *)uwin->ar[1], (void *)uwin->ar[2], (void *)uwin->ar[3]);
+		EXCEPTION_DUMP(" **  A8 %p  A9 %p A10 %p A11 %p", (void *)uwin->ar[4],
+			       (void *)uwin->ar[5], (void *)uwin->ar[6], (void *)uwin->ar[7]);
+		EXCEPTION_DUMP(" ** A12 %p A13 %p A14 %p A15 %p", (void *)uwin->ar[8],
+			       (void *)uwin->ar[9], (void *)uwin->ar[10], (void *)uwin->ar[11]);
+	}
 
 	if (reg_blks_remaining > 0) {
 		reg_blks_remaining--;
