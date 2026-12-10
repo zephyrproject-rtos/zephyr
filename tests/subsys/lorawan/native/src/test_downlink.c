@@ -71,6 +71,10 @@ static void assert_application_downlink_received(uint8_t expected_flags)
 static const uint8_t link_check_req[] = {LINK_CHECK_CID};
 static const uint8_t link_check_ans[] = {LINK_CHECK_CID, LINK_MARGIN, GATEWAY_COUNT};
 
+#define DEVICE_TIME_CID 0x0dU
+
+static const uint8_t device_time_ans[] = {DEVICE_TIME_CID, 0U, 0U, 0U, 0U, 0U};
+
 /* One entry per downlink callback invocation, in invocation order */
 struct downlink_record {
 	size_t callback;
@@ -400,6 +404,24 @@ ZTEST(lorawan_native_downlink, test_data_pending_without_payload)
 	send_with_downlink(&downlink);
 	wait_records(1U);
 	assert_record(0U, 0U, 0U, LORAWAN_DATA_PENDING, NULL, 0U);
+}
+
+ZTEST(lorawan_native_downlink, test_device_time_ans_without_payload)
+{
+	const struct network_server_downlink downlink = {
+		.rx_window = 1U,
+		.fopts = device_time_ans,
+		.fopts_len = sizeof(device_time_ans),
+	};
+
+	prepare_recorder_test();
+	register_callback(0, 0U);
+	register_callback(1, APP_PORT);
+
+	/* The flag a MAC command raises survives the frame and reaches port 0 */
+	send_with_downlink(&downlink);
+	wait_records(1U);
+	assert_record(0U, 0U, 0U, LORAWAN_TIME_UPDATED, NULL, 0U);
 }
 
 ZTEST(lorawan_native_downlink, test_multiple_and_wildcard_ports)
