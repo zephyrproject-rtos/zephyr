@@ -328,6 +328,17 @@ struct coap_resource {
 	sys_slist_t observers;
 	/** Resource age */
 	int age;
+#if defined(CONFIG_COAP_OSCORE) || defined(__DOXYGEN__)
+	/**
+	 * Only serve requests that were received OSCORE protected.
+	 *
+	 * For a resource of a service that also accepts requests without OSCORE.
+	 * The CoAP server answers a request without OSCORE with 4.01
+	 * (Unauthorized).
+	 * @kconfig_dep{CONFIG_COAP_OSCORE}
+	 */
+	bool oscore_required;
+#endif
 };
 
 /**
@@ -762,6 +773,8 @@ bool coap_packet_is_request(const struct coap_packet *cpkt);
  * @retval -ENOTSUP in case of invalid request code.
  * @retval -EPERM in case resource handler is not implemented.
  * @retval -ENOENT in case the resource is not found.
+ * @retval -EACCES in case the resource requires OSCORE and the request was
+ *         received without it.
  */
 int coap_handle_request_len(struct coap_packet *cpkt,
 			    struct coap_resource *resources,
@@ -785,6 +798,8 @@ int coap_handle_request_len(struct coap_packet *cpkt,
  * @retval -ENOTSUP in case of invalid request code.
  * @retval -EPERM in case resource handler is not implemented.
  * @retval -ENOENT in case the resource is not found.
+ * @retval -EACCES in case the resource requires OSCORE and the request was
+ *         received without it.
  */
 int coap_handle_request(struct coap_packet *cpkt,
 			struct coap_resource *resources,
