@@ -22,8 +22,8 @@ static const struct device *mspi_devices[] = {
 	DT_FOREACH_CHILD_STATUS_OKAY_SEP(MSPI_BUS_NODE, DEVICE_DT_GET, (,))
 };
 
-static uint8_t expected[MSPI_FLASH_TEST_SIZE] __dcacheline_aligned;
-static uint8_t actual[MSPI_FLASH_TEST_SIZE] __dcacheline_aligned;
+static uint8_t expected[MSPI_FLASH_TEST_SIZE] __dcacheline_exclusive_noinit;
+static uint8_t actual[MSPI_FLASH_TEST_SIZE] __dcacheline_exclusive_noinit;
 
 static void prepare_test_pattern(uint32_t pattern_index, uint8_t *buff, uint32_t len)
 {
