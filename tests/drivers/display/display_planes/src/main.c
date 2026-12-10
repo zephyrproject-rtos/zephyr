@@ -12,6 +12,17 @@
 #define ALL_BLEND_MODES (DISPLAY_BLEND_NONE | DISPLAY_BLEND_COVERAGE | DISPLAY_BLEND_PREMULTIPLIED)
 /* A controller fetches a plane by DMA; 64 bytes satisfies every one in the tree */
 #define PLANE_BUF_ALIGN 64
+/* Panel size, for the static plane buffers */
+#define PANEL_WIDTH     DT_PROP(DT_CHOSEN(zephyr_display), width)
+#define PANEL_HEIGHT    DT_PROP(DT_CHOSEN(zephyr_display), height)
+/* Largest pixel of the formats pick_format() returns */
+#define MAX_PIXEL_BYTES 4U
+
+#if defined(CONFIG_DISPLAY_PLANES_BUFFER_REGION)
+#define PLANE_BUF_SECTION Z_GENERIC_SECTION(CONFIG_DISPLAY_PLANES_BUFFER_REGION_NAME)
+#else
+#define PLANE_BUF_SECTION
+#endif
 
 static const struct device *const dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
 static struct display_capabilities caps;
@@ -309,10 +320,15 @@ ZTEST(display_planes, test_concurrent_commits)
 ZTEST(display_planes, test_two_planes_visible)
 {
 	struct display_plane_capabilities pcaps0, pcaps1;
+	/* Plane 0 covers the panel, plane 1 a quarter of it */
+	PLANE_BUF_SECTION static uint8_t
+		__aligned(PLANE_BUF_ALIGN) buf0[PANEL_WIDTH * PANEL_HEIGHT * MAX_PIXEL_BYTES];
+	PLANE_BUF_SECTION static uint8_t __aligned(PLANE_BUF_ALIGN)
+	buf1[(PANEL_WIDTH / 2) * (PANEL_HEIGHT / 2) * MAX_PIXEL_BYTES];
 	struct display_plane_config cfg0, cfg1;
 	enum display_pixel_format fmt0, fmt1;
+	uint32_t size0, size1;
 	uint16_t w1, h1;
-	void *buf0, *buf1;
 
 	need_planes(2);
 	zassert_ok(display_get_plane_capabilities(dev, 0, &pcaps0));
@@ -325,17 +341,16 @@ ZTEST(display_planes, test_two_planes_visible)
 
 	w1 = ROUND_DOWN(caps.x_resolution / 2, pcaps1.width_align);
 	h1 = caps.y_resolution / 2;
-	buf0 = k_aligned_alloc(PLANE_BUF_ALIGN,
-			       frame_bytes(fmt0, caps.x_resolution, caps.y_resolution));
-	buf1 = k_aligned_alloc(PLANE_BUF_ALIGN, frame_bytes(fmt1, w1, h1));
-	zassert_not_null(buf0);
-	zassert_not_null(buf1);
+	size0 = frame_bytes(fmt0, caps.x_resolution, caps.y_resolution);
+	size1 = frame_bytes(fmt1, w1, h1);
+	zassert_true(size0 <= sizeof(buf0), "%u bytes for plane 0", size0);
+	zassert_true(size1 <= sizeof(buf1), "%u bytes for plane 1", size1);
 	fill(buf0, fmt0, caps.x_resolution, caps.y_resolution, 0xFF0000FFU);
 	fill(buf1, fmt1, w1, h1, 0x80FF0000U);
 
 	cfg0 = (struct display_plane_config){
 		.buf = buf0,
-		.desc = {.buf_size = frame_bytes(fmt0, caps.x_resolution, caps.y_resolution),
+		.desc = {.buf_size = size0,
 			 .width = caps.x_resolution,
 			 .height = caps.y_resolution,
 			 .pitch = caps.x_resolution},
@@ -345,10 +360,7 @@ ZTEST(display_planes, test_two_planes_visible)
 	};
 	cfg1 = (struct display_plane_config){
 		.buf = buf1,
-		.desc = {.buf_size = frame_bytes(fmt1, w1, h1),
-			 .width = w1,
-			 .height = h1,
-			 .pitch = w1},
+		.desc = {.buf_size = size1, .width = w1, .height = h1, .pitch = w1},
 		.pixel_format = fmt1,
 		.x = caps.x_resolution / 4,
 		.y = caps.y_resolution / 4,
@@ -370,9 +382,6 @@ ZTEST(display_planes, test_two_planes_visible)
 	cfg0.buf = NULL;
 	zassert_ok(display_set_plane(dev, 0, &cfg0));
 	zassert_ok(display_commit(dev));
-
-	k_free(buf1);
-	k_free(buf0);
 }
 
 ZTEST_SUITE(display_planes, NULL, setup, NULL, NULL, NULL);

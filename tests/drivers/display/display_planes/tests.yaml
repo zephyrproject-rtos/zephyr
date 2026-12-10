@@ -40,3 +40,10 @@ tests:
       - SHIELD=rk055hdmipi4ma0
     harness_config:
       fixture: display
+  drivers.display.planes.mcux_dcnano_lcdif:
+    platform_allow:
+      - mimxrt700_evk/mimxrt798s/cm33_cpu0
+    extra_args:
+      - SHIELD=rk055hdmipi4ma0
+    harness_config:
+      fixture: display
