@@ -25,6 +25,13 @@ properties:
     type: phandle
     description: |
       Memory area or partition from which the VPR code will be loaded.
+      If set, the c-array property shall not be set.
+
+  c-array:
+    type: boolean
+    description: |
+      Enables using a C array as the source code for the VPR coprocessor.
+      If set, the source-memory property shall not be set.
 
   enable-secure:
     type: boolean
