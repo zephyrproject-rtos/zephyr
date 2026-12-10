@@ -17,6 +17,6 @@ zephyr_library_sources(
 
 zephyr_library_include_directories(include)
 
-if(CONFIG_MCUBOOT_IMG_MANAGER)
+if(CONFIG_MCUBOOT_IMG_MANAGER OR CONFIG_NXP_BOOT_IMG_MANAGER)
   zephyr_library_link_libraries(MCUBOOT_BOOTUTIL)
 endif()
