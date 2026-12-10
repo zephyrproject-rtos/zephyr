@@ -13,6 +13,7 @@
 #include <zephyr/drivers/spi.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/types.h>
+#include <zephyr/dt-bindings/display/lt7680.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(display_lt7680, CONFIG_DISPLAY_LOG_LEVEL);
@@ -143,12 +144,13 @@ LOG_MODULE_REGISTER(display_lt7680, CONFIG_DISPLAY_LOG_LEVEL);
 
 /* Memory Configuration Register */
 /* Memory write direction */
-#define LT7680_MCR_MWRITE                GENMASK(2, 1)
-#define LT7680_MCR_MWRITE_LR_TB          0 /* left->right, top->bottom */
-#define LT7680_MCR_MWRITE_RL_TB          1 /* right->left, top->bottom */
-#define LT7680_MCR_MWRITE_TB_LR          2 /* top->bottom, left->right */
-#define LT7680_MCR_MWRITE_BT_LR          3 /* bottom->top, left->right */
-#define LT7680_MCR_IMGFMT                GENMASK(7, 6)
+#define LT7680_MCR_MWRITE       GENMASK(2, 1)
+#define LT7680_MCR_MREAD        GENMASK(5, 4)                    /* same encoding as MWRITE */
+#define LT7680_MCR_MWRITE_LR_TB LT7680_MEM_WRITE_DIRECTION_LR_TB /* left->right, top->bottom */
+#define LT7680_MCR_MWRITE_RL_TB LT7680_MEM_WRITE_DIRECTION_RL_TB /* right->left, top->bottom */
+#define LT7680_MCR_MWRITE_TB_LR LT7680_MEM_WRITE_DIRECTION_TB_LR /* top->bottom, left->right */
+#define LT7680_MCR_MWRITE_BT_LR LT7680_MEM_WRITE_DIRECTION_BT_LR /* bottom->top, left->right */
+#define LT7680_MCR_IMGFMT       GENMASK(7, 6)
 #define LT7680_MCR_IMGFMT_DIRECT_WRITE   0
 #define LT7680_MCR_IMGFMT_MASK_HIGH_EACH 1
 #define LT7680_MCR_IMGFMT_MASK_HIGH_EVEN 2
@@ -232,9 +234,11 @@ struct lt7680_config {
 	uint16_t height;
 	uint16_t reset_delay_ms;
 
-	uint32_t clock_frequency;
+	uint16_t rotation;
+	bool horizontal_mirror;
+	bool vertical_mirror;
 
-	uint8_t rotation;
+	uint32_t clock_frequency;
 	uint16_t hsync_len;
 	uint16_t hback_porch;
 	uint16_t hfront_porch;
@@ -252,7 +256,29 @@ struct lt7680_data {
 	bool display_on;
 	bool blanking;
 	enum display_orientation orientation;
+
+	/* How a window of the rotated frame maps into the panel-oriented display memory. */
+	bool mem_swap_xy;
+	bool mem_mirror_x;
+	bool mem_mirror_y;
+	/* Transposed + mirror_x has no write direction, rows are written as single columns. */
+	bool row_by_row;
 };
+
+static void lt7680_get_resolution(const struct device *dev, uint16_t *width, uint16_t *height)
+{
+	const struct lt7680_config *cfg = dev->config;
+	const struct lt7680_data *data = dev->data;
+
+	if (data->orientation == DISPLAY_ORIENTATION_NORMAL ||
+	    data->orientation == DISPLAY_ORIENTATION_ROTATED_180) {
+		*width = cfg->width;
+		*height = cfg->height;
+	} else {
+		*width = cfg->height;
+		*height = cfg->width;
+	}
+}
 
 static int lt7680_read_status(const struct device *dev, uint8_t *status)
 {
@@ -401,22 +427,38 @@ static int lt7680_wait_for_status(const struct device *dev, uint8_t mask, bool p
 	return -ETIMEDOUT;
 }
 
-/** @brief  Set active window + move memory-write cursor to (x, y). */
+/** @brief  Set active window + move memory-write cursor; x/y/w/h are in the rotated frame. */
 static int lt7680_set_window(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
 			     uint16_t h)
 {
 	int ret;
 	const struct lt7680_config *cfg = dev->config;
-	struct lt7680_data *data = dev->data;
+	const struct lt7680_data *data = dev->data;
 	uint16_t windowx = x;
 	uint16_t windowy = y;
-	uint16_t cursorx = x;
-	uint16_t cursory = y;
+	uint16_t windoww = w;
+	uint16_t windowh = h;
+	uint16_t cursorx;
+	uint16_t cursory;
 
-	if (data->orientation == DISPLAY_ORIENTATION_ROTATED_180) {
-		windowx = cfg->width - x - w;
-		cursorx = cfg->width - 1 - x;
+	if (data->mem_swap_xy) {
+		windowx = y;
+		windowy = x;
+		windoww = h;
+		windowh = w;
 	}
+
+	if (data->mem_mirror_x) {
+		windowx = cfg->width - windowx - windoww;
+	}
+
+	if (data->mem_mirror_y) {
+		windowy = cfg->height - windowy - windowh;
+	}
+
+	/* The write starts in the window corner the write direction runs away from. */
+	cursorx = data->mem_mirror_x ? windowx + windoww - 1 : windowx;
+	cursory = data->mem_mirror_y ? windowy + windowh - 1 : windowy;
 
 	/* Active window origin */
 	ret = lt7680_write_reg16(dev, LT7680_AWUL_X0, windowx);
@@ -429,16 +471,16 @@ static int lt7680_set_window(const struct device *dev, uint16_t x, uint16_t y, u
 	}
 
 	/* Active window size */
-	ret = lt7680_write_reg16(dev, LT7680_AW_WTH0, w);
+	ret = lt7680_write_reg16(dev, LT7680_AW_WTH0, windoww);
 	if (ret < 0) {
 		return ret;
 	}
-	ret = lt7680_write_reg16(dev, LT7680_AW_HT0, h);
+	ret = lt7680_write_reg16(dev, LT7680_AW_HT0, windowh);
 	if (ret < 0) {
 		return ret;
 	}
 
-	/* Move write cursor to (x, y) */
+	/* Move write cursor to first pixel */
 	ret = lt7680_write_reg16(dev, LT7680_CURH0, cursorx);
 	if (ret < 0) {
 		return ret;
@@ -512,17 +554,20 @@ static int lt7680_push_pixels(const struct device *dev, const uint8_t *data, siz
 static int lt7680_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			const struct display_buffer_descriptor *desc, const void *buf)
 {
-	const struct lt7680_config *cfg = dev->config;
 	struct lt7680_data *data = dev->data;
+	uint16_t width;
+	uint16_t height;
 	int ret;
 
 	if ((buf == NULL) || (desc == NULL)) {
 		return -EINVAL;
 	}
 
-	if (((x + desc->width) > cfg->width) || ((y + desc->height) > cfg->height)) {
+	lt7680_get_resolution(dev, &width, &height);
+
+	if (((x + desc->width) > width) || ((y + desc->height) > height)) {
 		LOG_ERR("Write (%u,%u)+(%ux%u) exceeds display (%ux%u)", x, y, desc->width,
-			desc->height, cfg->width, cfg->height);
+			desc->height, width, height);
 		return -EINVAL;
 	}
 
@@ -531,14 +576,37 @@ static int lt7680_write(const struct device *dev, const uint16_t x, const uint16
 		return 0;
 	}
 
+	size_t px_size = (data->current_pixel_format == PIXEL_FORMAT_RGB_888) ? 3 : 2;
+	size_t byte_len = (size_t)desc->width * (size_t)desc->height * px_size;
+
+	if (data->row_by_row) {
+		const uint8_t *row = buf;
+		size_t row_bytes = (size_t)desc->width * px_size;
+
+		for (uint16_t i = 0; i < desc->height; i++) {
+			ret = lt7680_set_window(dev, x, y + i, desc->width, 1);
+			if (ret < 0) {
+				LOG_ERR("set_window failed: %d", ret);
+				return ret;
+			}
+
+			ret = lt7680_push_pixels(dev, row, row_bytes);
+			if (ret < 0) {
+				LOG_ERR("pixel push failed: %d", ret);
+				return ret;
+			}
+
+			row += (size_t)desc->pitch * px_size;
+		}
+
+		return 0;
+	}
+
 	ret = lt7680_set_window(dev, x, y, desc->width, desc->height);
 	if (ret < 0) {
 		LOG_ERR("set_window failed: %d", ret);
 		return ret;
 	}
-
-	size_t px_size = (data->current_pixel_format == PIXEL_FORMAT_RGB_888) ? 3 : 2;
-	size_t byte_len = (size_t)desc->width * (size_t)desc->height * px_size;
 
 	ret = lt7680_push_pixels(dev, buf, byte_len);
 	if (ret < 0) {
@@ -562,6 +630,8 @@ static int lt7680_read(const struct device *dev, const uint16_t x, const uint16_
 	size_t px_size;
 	size_t byte_len;
 	uint8_t *out;
+	uint16_t width;
+	uint16_t height;
 	int ret;
 
 	uint8_t sel[] = {LT7680_SPI_SEL_REG, LT7680_MRWDP};
@@ -572,7 +642,13 @@ static int lt7680_read(const struct device *dev, const uint16_t x, const uint16_
 		return -EINVAL;
 	}
 
-	if (((x + desc->width) > cfg->width) || ((y + desc->height) > cfg->height)) {
+	if (data->row_by_row) {
+		return -ENOTSUP;
+	}
+
+	lt7680_get_resolution(dev, &width, &height);
+
+	if (((x + desc->width) > width) || ((y + desc->height) > height)) {
 		return -EINVAL;
 	}
 
@@ -706,12 +782,15 @@ static const pixel_format_t lt7680_supported_pixel_formats[] = {
 
 static void lt7680_get_capabilities(const struct device *dev, struct display_capabilities *caps)
 {
-	const struct lt7680_config *cfg = dev->config;
 	const struct lt7680_data *data = dev->data;
+	uint16_t width;
+	uint16_t height;
+
+	lt7680_get_resolution(dev, &width, &height);
 
 	*caps = (struct display_capabilities){
-		.x_resolution = cfg->width,
-		.y_resolution = cfg->height,
+		.x_resolution = width,
+		.y_resolution = height,
 		.supported_pixel_formats = lt7680_supported_pixel_formats,
 		.current_pixel_format = data->current_pixel_format,
 		.current_orientation = data->orientation,
@@ -753,27 +832,57 @@ static int lt7680_set_pixel_format(const struct device *dev, const pixel_format_
 	return ret;
 }
 
+/*
+ * Orientation = optional X/Y swap, then mirroring (manual section 5.4). The write direction can
+ * mirror X or swap X/Y (mirroring Y when swapped), the vertical scan mirrors the displayed Y.
+ */
 static int lt7680_set_orientation(const struct device *dev,
 				  const enum display_orientation orientation)
 {
+	const struct lt7680_config *cfg = dev->config;
 	struct lt7680_data *data = dev->data;
+	bool swap_xy = false;
+	bool mirror_x = false;
+	bool mirror_y = false;
+	uint8_t write_direction;
+	uint8_t vscan_direction;
 	uint8_t mcr;
 	uint8_t dpcr;
-	uint8_t memory_direction = 0;
-	uint8_t vscan_direction = 0;
 	int ret;
 
 	switch (orientation) {
 	case DISPLAY_ORIENTATION_NORMAL:
-		memory_direction = LT7680_MCR_MWRITE_LR_TB;
-		vscan_direction = LT7680_DPCR_VSCAN_T_TO_B;
+		break;
+	case DISPLAY_ORIENTATION_ROTATED_90:
+		swap_xy = true;
+		mirror_x = true;
 		break;
 	case DISPLAY_ORIENTATION_ROTATED_180:
-		memory_direction = LT7680_MCR_MWRITE_RL_TB;
-		vscan_direction = LT7680_DPCR_VSCAN_B_TO_T;
+		mirror_x = true;
+		mirror_y = true;
+		break;
+	case DISPLAY_ORIENTATION_ROTATED_270:
+		swap_xy = true;
+		mirror_y = true;
 		break;
 	default:
-		return -ENOTSUP;
+		return -EINVAL;
+	}
+
+	if (cfg->horizontal_mirror) {
+		mirror_x = !mirror_x;
+	}
+
+	if (cfg->vertical_mirror) {
+		mirror_y = !mirror_y;
+	}
+
+	if (swap_xy) {
+		write_direction = mirror_y ? LT7680_MCR_MWRITE_BT_LR : LT7680_MCR_MWRITE_TB_LR;
+		vscan_direction = LT7680_DPCR_VSCAN_T_TO_B;
+	} else {
+		write_direction = mirror_x ? LT7680_MCR_MWRITE_RL_TB : LT7680_MCR_MWRITE_LR_TB;
+		vscan_direction = mirror_y ? LT7680_DPCR_VSCAN_B_TO_T : LT7680_DPCR_VSCAN_T_TO_B;
 	}
 
 	ret = lt7680_read_reg(dev, LT7680_MCR, &mcr);
@@ -781,8 +890,9 @@ static int lt7680_set_orientation(const struct device *dev,
 		return ret;
 	}
 
-	mcr &= ~LT7680_MCR_MWRITE;
-	mcr |= FIELD_PREP(LT7680_MCR_MWRITE, memory_direction);
+	mcr &= ~(LT7680_MCR_MWRITE | LT7680_MCR_MREAD);
+	mcr |= FIELD_PREP(LT7680_MCR_MWRITE, write_direction);
+	mcr |= FIELD_PREP(LT7680_MCR_MREAD, write_direction);
 
 	ret = lt7680_write_reg(dev, LT7680_MCR, mcr);
 	if (ret < 0) {
@@ -802,7 +912,13 @@ static int lt7680_set_orientation(const struct device *dev,
 		return ret;
 	}
 
+	data->mem_swap_xy = swap_xy;
+	data->mem_mirror_x = mirror_x;
+	data->mem_mirror_y = swap_xy && mirror_y;
+	data->row_by_row = swap_xy && mirror_x;
 	data->orientation = orientation;
+
+	LOG_WRN("orientation %d: MCR=0x%02x DPCR=0x%02x", orientation, mcr, dpcr);
 
 	return 0;
 }
@@ -1031,9 +1147,9 @@ static int lt7680_panel_init(const struct device *dev)
 
 	mcr = FIELD_PREP(LT7680_MCR_MWRITE, LT7680_MCR_MWRITE_LR_TB);
 	if (data->current_pixel_format == PIXEL_FORMAT_RGB_888) {
-		mcr |= LT7680_MCR_IMGFMT_DIRECT_WRITE;
+		mcr |= FIELD_PREP(LT7680_MCR_IMGFMT, LT7680_MCR_IMGFMT_DIRECT_WRITE);
 	} else {
-		mcr |= LT7680_MCR_IMGFMT_MASK_HIGH_EACH;
+		mcr |= FIELD_PREP(LT7680_MCR_IMGFMT, LT7680_MCR_IMGFMT_MASK_HIGH_EACH);
 	}
 	ret = lt7680_write_reg(dev, LT7680_MCR, mcr);
 	if (ret < 0) {
@@ -1193,14 +1309,6 @@ static int lt7680_init(const struct device *dev)
 	enum display_orientation orientation;
 	int ret;
 
-	if (cfg->rotation == 0) {
-		orientation = DISPLAY_ORIENTATION_NORMAL;
-	} else if (cfg->rotation == 180) {
-		orientation = DISPLAY_ORIENTATION_ROTATED_180;
-	} else {
-		return -ENOTSUP;
-	}
-
 	if (!spi_is_ready_dt(&cfg->spi_spec)) {
 		LOG_ERR("SPI bus not ready");
 		return -ENODEV;
@@ -1257,8 +1365,19 @@ static int lt7680_init(const struct device *dev)
 		return ret;
 	}
 
+	if (cfg->rotation == 0U) {
+		orientation = DISPLAY_ORIENTATION_NORMAL;
+	} else if (cfg->rotation == 90U) {
+		orientation = DISPLAY_ORIENTATION_ROTATED_90;
+	} else if (cfg->rotation == 180U) {
+		orientation = DISPLAY_ORIENTATION_ROTATED_180;
+	} else {
+		orientation = DISPLAY_ORIENTATION_ROTATED_270;
+	}
+
 	ret = lt7680_set_orientation(dev, orientation);
 	if (ret < 0) {
+		LOG_ERR("Orientation init failed: %d", ret);
 		return ret;
 	}
 
@@ -1299,9 +1418,11 @@ static DEVICE_API(display, lt7680_api) = {
 		.width = DT_INST_PROP(inst, width),                                                \
 		.height = DT_INST_PROP(inst, height),                                              \
 		.reset_delay_ms = DT_INST_PROP(inst, reset_delay_ms),                              \
+		.rotation = DT_INST_PROP(inst, rotation),                                          \
+		.horizontal_mirror = DT_INST_PROP(inst, h_mirror),                                 \
+		.vertical_mirror = DT_INST_PROP(inst, v_mirror),                                   \
 		.clock_frequency = DT_PROP_OR(DT_INST_CHILD(inst, display_timings),                \
 					      clock_frequency, 10000000),                          \
-		.rotation = DT_INST_PROP(inst, rotation),                                          \
 		.hsync_len = DT_PROP(DT_INST_CHILD(inst, display_timings), hsync_len),             \
 		.hback_porch = DT_PROP(DT_INST_CHILD(inst, display_timings), hback_porch),         \
 		.hfront_porch = DT_PROP(DT_INST_CHILD(inst, display_timings), hfront_porch),       \
