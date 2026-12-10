@@ -265,6 +265,12 @@ Libraries / Subsystems
     whitepaper. Their ``AuthorizationKey`` configuration key is not implemented, see
     :ref:`ocpp_basic_auth`.
   * mDNS: Reverse lookups are now answered.
+  * CoAP server: a resource can require OSCORE on a service that also serves requests
+    without it, with :c:member:`coap_resource.oscore_required`. A resource handler gets the
+    OSCORE context of a protected request in :c:member:`coap_packet.oscore_ctx`. An OSCORE
+    request without ``kid context`` is matched to a context that has an ID Context.
+  * CoAP server: with :kconfig:option:`CONFIG_COAP_OSCORE`, a resource handler that returns
+    ``-EACCES`` is now answered with 4.01 (Unauthorized). Such a request got no reply before.
 
   * Ethernet bridge
 
