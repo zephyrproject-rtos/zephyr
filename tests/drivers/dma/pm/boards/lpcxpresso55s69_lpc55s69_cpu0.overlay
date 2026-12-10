@@ -1,0 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "../app.overlay"
+
+tst_dma0: &dma0 {
+	zephyr,disabling-power-states = <&dma_test_state>;
+	status = "okay";
+};

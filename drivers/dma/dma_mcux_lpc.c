@@ -120,6 +120,7 @@ static void nxp_lpc_dma_callback(dma_handle_t *handle, void *param,
 	int ret = -EIO;
 	struct channel_data *data = (struct channel_data *)param;
 	uint32_t channel = handle->channel;
+	bool was_busy = data->busy;
 
 	if (intmode == kDMA_IntError) {
 		DMA_AbortTransfer(handle);
@@ -137,7 +138,8 @@ static void nxp_lpc_dma_callback(dma_handle_t *handle, void *param,
 		ret = DMA_STATUS_COMPLETE;
 	}
 
-	if (!data->busy) {
+	/* A late interrupt can find the channel already idle */
+	if (was_busy && !data->busy) {
 		pm_policy_device_power_lock_put(data->dev);
 	}
 
@@ -829,11 +831,11 @@ static int dma_mcux_lpc_configure(const struct device *dev, uint32_t channel,
 	DMA_SetChannelPriority(p_handle->base, p_handle->channel, config->channel_priority);
 
 	data->busy = false;
+	data->dev = dev;
 	if (config->dma_callback) {
 		LOG_DBG("INSTALL call back on channel %d", channel);
 		data->user_data = config->user_data;
 		data->dma_callback = config->dma_callback;
-		data->dev = dev;
 	}
 
 	return 0;
@@ -873,8 +875,10 @@ static int dma_mcux_lpc_start(const struct device *dev, uint32_t channel)
 
 	LOG_DBG("START TRANSFER");
 	LOG_DBG("DMA CTRL 0x%x", DEV_BASE(dev)->CTRL);
-	data->busy = true;
-	pm_policy_device_power_lock_get(dev);
+	if (!data->busy) {
+		data->busy = true;
+		pm_policy_device_power_lock_get(dev);
+	}
 	/* In case of a restart after a stop, reinstall the DMA callback
 	 * that was removed by the stop.
 	 */

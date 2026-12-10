@@ -1,0 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	zephyr,user {
+		dma-channels = <0 1>;
+	};
+
+	/* This constraint is not a CPU idle state; only its lock is tested. */
+	dma_test_state: dma-test-state {
+		compatible = "zephyr,power-state";
+		power-state-name = "runtime-idle";
+		substate-id = <239>;
+	};
+};
