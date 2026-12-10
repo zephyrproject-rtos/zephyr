@@ -468,6 +468,7 @@ int z_impl_zvfs_truncate(const char *path, off_t length)
 	int res;
 	int close_res;
 	struct zvfs_fs_desc *ptr;
+	struct zvfs_stat st;
 
 	if (length < 0) {
 		errno = EINVAL;
@@ -482,9 +483,20 @@ int z_impl_zvfs_truncate(const char *path, off_t length)
 		return -1;
 	}
 
+	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY)) {
+		/* not while a process runs the file */
+		zvfs_fs_identity(r, &st);
+		res = z_zvfs_text_write_get(st.dev, st.ino);
+		if (res < 0) {
+			return zvfs_err(res);
+		}
+	}
 	/* struct fs_file_t is too large for the privileged stack */
 	ptr = zvfs_fs_desc_alloc(false);
 	if (ptr == NULL) {
+		if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY)) {
+			z_zvfs_text_write_put(st.dev, st.ino);
+		}
 		errno = EMFILE;
 		return -1;
 	}
@@ -494,12 +506,18 @@ int z_impl_zvfs_truncate(const char *path, off_t length)
 	res = fs_open(&ptr->file, r, FS_O_WRITE);
 	if (res < 0) {
 		zvfs_fs_desc_free(ptr);
+		if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY)) {
+			z_zvfs_text_write_put(st.dev, st.ino);
+		}
 		return zvfs_err(res);
 	}
 
 	res = fs_truncate(&ptr->file, length);
 	close_res = fs_close(&ptr->file);
 	zvfs_fs_desc_free(ptr);
+	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY)) {
+		z_zvfs_text_write_put(st.dev, st.ino);
+	}
 
 	if (res == 0) {
 		res = close_res;

@@ -314,6 +314,14 @@ struct k_process {
 	void *state_area;
 	/** Size of the private per-process state area */
 	size_t state_area_size;
+#ifdef CONFIG_ZVFS_TEXT_BUSY
+	/** Identity of the file behind the image, held against writers (system layer) */
+	uint64_t text_ino;
+	/** Identity of the file behind the pending image (system layer) */
+	uint64_t text_next_ino;
+	uint32_t text_dev;
+	uint32_t text_next_dev;
+#endif /* CONFIG_ZVFS_TEXT_BUSY */
 #endif /* CONFIG_SYS_PROCESS_EXEC */
 	/** @endcond */
 };

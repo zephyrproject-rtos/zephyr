@@ -665,6 +665,84 @@ SYS_INIT(process_sys_init, PRE_KERNEL_1, 1);
  * (per-domain page tables mapping fresh frames at the caller's addresses),
  * there is nothing to duplicate onto.
  */
+#ifdef CONFIG_ZVFS_TEXT_BUSY
+static inline void exec_text_put(uint32_t *dev, uint64_t *ino)
+{
+	if (*ino != 0) {
+		z_zvfs_text_exec_put(*dev, *ino);
+		*dev = 0;
+		*ino = 0;
+	}
+}
+
+/* the loaded file is the child's image, or the caller's pending one in place of any before */
+static inline __maybe_unused void exec_text_set(struct k_process *proc, bool pending,
+						 uint32_t dev, uint64_t ino)
+{
+	if (pending) {
+		exec_text_put(&proc->text_next_dev, &proc->text_next_ino);
+		proc->text_next_dev = dev;
+		proc->text_next_ino = ino;
+	} else {
+		proc->text_dev = dev;
+		proc->text_ino = ino;
+	}
+}
+
+/* the pending image is the process's */
+static inline __maybe_unused void exec_text_switch(struct k_process *proc)
+{
+	exec_text_put(&proc->text_dev, &proc->text_ino);
+	proc->text_dev = proc->text_next_dev;
+	proc->text_ino = proc->text_next_ino;
+	proc->text_next_dev = 0;
+	proc->text_next_ino = 0;
+}
+
+static inline __maybe_unused void exec_text_drop(struct k_process *proc)
+{
+	exec_text_put(&proc->text_dev, &proc->text_ino);
+	exec_text_put(&proc->text_next_dev, &proc->text_next_ino);
+}
+
+/* a forked child runs its parent's image */
+static inline __maybe_unused void exec_text_inherit(struct k_process *child,
+						     const struct k_process *parent)
+{
+	if (parent->text_ino != 0) {
+		child->text_dev = parent->text_dev;
+		child->text_ino = parent->text_ino;
+		z_zvfs_text_exec_share(child->text_dev, child->text_ino);
+	}
+}
+#else
+static inline __maybe_unused void exec_text_set(struct k_process *proc, bool pending,
+						 uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(proc);
+	ARG_UNUSED(pending);
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+}
+
+static inline __maybe_unused void exec_text_switch(struct k_process *proc)
+{
+	ARG_UNUSED(proc);
+}
+
+static inline __maybe_unused void exec_text_drop(struct k_process *proc)
+{
+	ARG_UNUSED(proc);
+}
+
+static inline __maybe_unused void exec_text_inherit(struct k_process *child,
+						     const struct k_process *parent)
+{
+	ARG_UNUSED(child);
+	ARG_UNUSED(parent);
+}
+#endif /* CONFIG_ZVFS_TEXT_BUSY */
+
 #ifdef CONFIG_PROCESS_VM
 #include <zephyr/kernel/mm.h>
 #include <mmu.h>
@@ -1105,6 +1183,7 @@ int z_sys_clone_vm_copy(const struct sys_clone_args *args, k_pid_t *child)
 		return ret;
 	}
 	/* dynamic linking hook: the child references the objects behind those mappings */
+	exec_text_inherit(proc, parent);
 
 #ifdef CONFIG_SIGNAL
 	/* the fork model: the child inherits every parent disposition */
@@ -1663,6 +1742,7 @@ void z_process_image_drop(struct k_process *proc)
 	proc->image_next = NULL;
 	proc->state_area = NULL;
 	proc->state_area_size = 0;
+	exec_text_drop(proc);
 	image_bury(ext);
 	image_bury(next);
 }
@@ -1744,38 +1824,19 @@ static struct k_mem_domain *process_next_domain(struct k_process *proc,
 }
 #endif /* CONFIG_USERSPACE */
 
-int z_impl_sys_exec_load(k_pid_t child, const char *path)
+/* the load into @a proc: for its paused child @a child, or pending for the caller (@a blk NULL) */
+static int exec_load(k_tid_t child, struct k_process *proc, struct clone_argblock *blk,
+		     const char *path)
 {
 	static atomic_t exec_instance;
 	struct llext_fs_loader fldr = LLEXT_FS_LOADER(path);
 	struct llext_load_param param = LLEXT_LOAD_PARAM_DEFAULT;
 	struct llext *ext = NULL;
-	struct k_process *proc = child->process;
-	struct clone_argblock *blk;
 	char name[LLEXT_MAX_NAME_LEN + 1];
 	char suffix[8];
 	const char *base;
 	const void *main_sym;
 	int ret;
-
-	if (child == _current) {
-		/* the caller's own next image, pending until sys_exec_start() */
-		if (proc == NULL) {
-			return -ESRCH;
-		}
-		blk = NULL;
-	} else {
-		/* a paused, argument-staged child of the caller that has no entry yet */
-		if ((proc == NULL) || (proc->leader != child) ||
-		    (proc->parent != _current->process) || (proc->args == NULL) ||
-		    (proc->image != NULL) || !z_is_thread_prevented_from_running(child)) {
-			return -ESRCH;
-		}
-		blk = proc->args;
-		if ((blk->start.entry != NULL) || (blk->start.main != NULL)) {
-			return -ESRCH;
-		}
-	}
 
 	/*
 	 * Each load is a private instance named by the path's last component
@@ -1864,6 +1925,54 @@ int z_impl_sys_exec_load(k_pid_t child, const char *path)
 		*(const void **)&blk->start.main = main_sym;
 		*(const void **)&blk->start.environ = llext_find_sym(&ext->exp_tab, "environ");
 	}
+
+	return 0;
+}
+
+int z_impl_sys_exec_load(k_pid_t child, const char *path)
+{
+	struct k_process *proc = child->process;
+	struct clone_argblock *blk;
+	uint32_t dev;
+	uint64_t ino;
+	int ret;
+
+	if (child == _current) {
+		/* the caller's own next image, pending until sys_exec_start() */
+		if (proc == NULL) {
+			return -ESRCH;
+		}
+		blk = NULL;
+	} else {
+		/* a paused, argument-staged child of the caller that has no entry yet */
+		if ((proc == NULL) || (proc->leader != child) ||
+		    (proc->parent != _current->process) || (proc->args == NULL) ||
+		    (proc->image != NULL) || !z_is_thread_prevented_from_running(child)) {
+			return -ESRCH;
+		}
+		blk = proc->args;
+		if ((blk->start.entry != NULL) || (blk->start.main != NULL)) {
+			return -ESRCH;
+		}
+	}
+
+	/* the file is a process's image from here on: no descriptor opens it for writing */
+	ret = z_zvfs_text_exec_get(path, &dev, &ino);
+	if ((ret == -ETXTBSY) || (ret == -ENOMEM)) {
+		return ret;
+	}
+	if (ret < 0) {
+		/* a path that does not resolve: the load says why */
+		ino = 0;
+	}
+	ret = exec_load(child, proc, blk, path);
+	if (ret < 0) {
+		if (ino != 0) {
+			z_zvfs_text_exec_put(dev, ino);
+		}
+		return ret;
+	}
+	exec_text_set(proc, blk == NULL, dev, ino);
 
 	return 0;
 }
@@ -1997,6 +2106,7 @@ static int exec_start(k_thread_entry_t entry, char *const *argv, char *const *en
 
 		proc->image = proc->image_next;
 		proc->image_next = NULL;
+		exec_text_switch(proc);
 		process_state_from_image(proc, proc->image);
 		/* dynamic linking hook: the old image's objects go, the pending ones stay */
 #ifdef CONFIG_USERSPACE

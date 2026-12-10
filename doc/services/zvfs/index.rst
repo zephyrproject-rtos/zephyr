@@ -34,6 +34,13 @@ File contents
    with their address and is mapped in place, so every mapping of it aliases
    the same memory; as they share the address, unmapping it releases them all.
 
+Running executables
+   With :kconfig:option:`CONFIG_ZVFS_TEXT_BUSY` a regular file is held from its
+   load as a process's image (``sys_exec_load()``) until that process, and every
+   process forked from it, has exited or replaced the image: opening it for
+   writing or truncating it fails with ``ETXTBSY``, and so does loading a file
+   that a descriptor has open for writing, as on Linux.
+
 Modified pages
    With :kconfig:option:`CONFIG_ZVFS_MMAP_DIRTY_TRACK`, on an MMU that offers
    write faults to the kernel, the pages of a shared writable file mapping

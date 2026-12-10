@@ -134,6 +134,18 @@ config ZVFS_UNLINK_ON_CLOSE_MAX
 	  Maximum open file descriptions concurrently marked for removal on
 	  their final close.
 
+config ZVFS_TEXT_BUSY
+	bool "Refuse to write a running executable, or to run a file open for writing"
+	depends on ZVFS_FS && SYS_PROCESS_EXEC
+	help
+	  A regular file is held from its load as a process's image
+	  (sys_exec_load()) until that process, and every process forked from
+	  it, has exited or replaced the image: opening it for writing or
+	  truncating it fails with ETXTBSY, and so does loading a file that a
+	  descriptor has open for writing, as on Linux. The objects a process
+	  loads into itself are not held. Selected by the consumers that give
+	  their programs those semantics.
+
 config ZVFS_OPEN_ADD_SIZE_FS
 	int
 	depends on ZVFS_FS

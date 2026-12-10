@@ -32,3 +32,4 @@ zephyr_library_include_directories(
   ${ZEPHYR_BASE}/kernel/include
   ${ARCH_DIR}/${ARCH}/include
 )
+zephyr_library_sources_ifdef(CONFIG_ZVFS_TEXT_BUSY zvfs_text_busy.c)
