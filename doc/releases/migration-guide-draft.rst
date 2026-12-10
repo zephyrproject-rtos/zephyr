@@ -1400,10 +1400,12 @@ Wi-Fi
   acquired an address on ESP32 and Ameba. Applications that use an IPv4 address after this event
   must also wait for ``NET_EVENT_IPV4_DHCP_BOUND`` or an IPv4 address notification.
 
-* Without the supplicant, AIROC now waits up to
+* Without the supplicant, AIROC and NXP now wait up to
   :kconfig:option:`CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX` seconds before the first DHCPv4
-  DISCOVER after a connection. Reconnects of an active client still send the INIT-REBOOT request
-  at once.
+  DISCOVER after a connection. On NXP this also delays ``NET_EVENT_WIFI_CONNECT_RESULT``, because
+  the HAL reports the connection only once DHCPv4 has completed, or, with IPv6 connectivity, once
+  DHCPv4 has timed out. Reconnects of an active client still send the INIT-REBOOT request at
+  once.
 
 .. zephyr-keep-sorted-stop
 
