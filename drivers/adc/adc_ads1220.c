@@ -59,6 +59,7 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 /* Configuration register 1 */
 #define ADS1220_REG1_DR   GENMASK(7, 5)
 #define ADS1220_REG1_MODE GENMASK(4, 3)
+#define ADS1220_REG1_CM   BIT(2)
 
 /* Configuration register 2 */
 #define ADS1220_REG2_VREF      GENMASK(7, 6)
@@ -109,6 +110,7 @@ struct ads1220_config {
 	/** 50/60 Hz rejection filter, value of the 50/60 bits */
 	uint8_t rejection_filter;
 	bool pga_bypass;
+	bool continuous_convert;
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
 	/** Configuration of channel_0 from the devicetree, if the node has one */
@@ -235,6 +237,14 @@ static int ads1220_convert(const struct device *dev, const struct ads1220_channe
 	if (ret < 0) {
 		LOG_ERR("%s: unable to send START/SYNC command", dev->name);
 		return ret;
+	}
+
+	/*
+	 * In the continuous conversion mode the device signals the conversions that run before
+	 * START/SYNC restarts them. Drop such an edge, it does not belong to this conversion.
+	 */
+	if (config->continuous_convert) {
+		k_sem_reset(&data->data_ready_signal);
 	}
 
 	if (config->gpio_data_ready.port == NULL) {
@@ -593,6 +603,9 @@ static int ads1220_channel_setup(const struct device *dev,
 
 	channel->regs[1] =
 		FIELD_PREP(ADS1220_REG1_DR, data_rate) | FIELD_PREP(ADS1220_REG1_MODE, mode);
+	if (config->continuous_convert) {
+		channel->regs[1] |= ADS1220_REG1_CM;
+	}
 
 	channel->regs[2] = FIELD_PREP(ADS1220_REG2_VREF, vref) |
 			   FIELD_PREP(ADS1220_REG2_50_60, filter) |
@@ -797,13 +810,12 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 		.operating_mode = DT_INST_PROP(inst, operating_mode),                              \
 		.rejection_filter = DT_INST_ENUM_IDX(inst, rejection_filter),                      \
 		.pga_bypass = DT_INST_PROP(inst, pga_bypass),                                      \
+		.continuous_convert = DT_INST_PROP(inst, continuous_convert),                      \
 		.oscillator_frequency_hz = DT_INST_PROP(inst, oscillator_frequency),               \
 		.dts_channel_cfg = ADS1220_DTS_CHANNEL_CFG(t, inst),                               \
 		.stack = t##_stack_##inst,                                                         \
 		.stack_size = K_KERNEL_STACK_SIZEOF(t##_stack_##inst),                             \
 	};                                                                                         \
-	BUILD_ASSERT(!DT_INST_PROP(inst, continuous_convert),                                      \
-		     "ADS1220 does currently not support continuous conversion");                  \
 	static struct ads1220_data t##_data_##inst;                                                \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, ads1220_init, NULL, &t##_data_##inst, &t##_config_##inst,      \
