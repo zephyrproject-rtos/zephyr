@@ -226,6 +226,8 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 #define ADS1220_REF_INTERNAL 2048 /**< Internal reference voltage in mV */
 
 #define ADC_ADS1220_STARTUP_DELAY_US    50
+#define ADS1220_OSCILLATOR_HZ           4096000U
+#define ADS1220_CONVERSION_MARGIN_US    100U
 #define IDAC_PROGRAMMINT_TIME_US        200
 #define ADC_CONTEXT_WAIT_FOR_COMPLETION K_MSEC(CONFIG_ADC_ADS1220_WAIT_FOR_COMPLETION_TIMEOUT_MS)
 
@@ -254,7 +256,6 @@ struct ads1220_config {
 
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
-
 };
 
 struct ads1220_data {
@@ -283,6 +284,9 @@ struct ads1220_idac_info {
 	uint8_t idac_setting; /**< IDAC register setting */
 	uint16_t current_ua;  /**< Current in microamperes */
 };
+
+/** Data rates in SPS in normal mode, index is the DR value */
+static const uint16_t ads1220_sps[] = {20, 45, 90, 175, 330, 600, 1000};
 
 static const struct ads1220_idac_info ads1220_idacs[] = {
 	{ADS1220_REG2_IDAC_OFF, 0},       {ADS1220_REG2_IDAC_10UA, 10},
@@ -677,9 +681,34 @@ static void ads1220_data_ready_handler(const struct device *dev, struct gpio_cal
 	k_sem_give(&data->data_ready_signal);
 }
 
+/* Time from START/SYNC to the result, with 25 % margin for the tolerance of the oscillator */
+static uint32_t ads1220_conversion_us(const struct device *dev)
+{
+	const struct ads1220_config *config = dev->config;
+	uint64_t period_us = USEC_PER_SEC / ads1220_sps[config->data_rate];
+
+	if (config->operating_mode == (ADS1220_REG1_MODE_DUTY_CYCLE >> ADS1220_REG1_MODE_POS)) {
+		period_us *= 4U;
+	} else if (config->operating_mode == (ADS1220_REG1_MODE_TURBO >> ADS1220_REG1_MODE_POS)) {
+		period_us /= 2U;
+	}
+
+	/* The data rates scale with the frequency of an external clock */
+	period_us =
+		DIV_ROUND_UP(period_us * ADS1220_OSCILLATOR_HZ, config->oscillator_frequency_hz);
+
+	return (uint32_t)(period_us + (period_us / 4U) + ADS1220_CONVERSION_MARGIN_US);
+}
+
 static int ads1220_wait_data_ready(const struct device *dev)
 {
+	const struct ads1220_config *config = dev->config;
 	struct ads1220_data *data = dev->data;
+
+	if (config->gpio_data_ready.port == NULL) {
+		k_usleep(ads1220_conversion_us(dev));
+		return 0;
+	}
 
 	return k_sem_take(&data->data_ready_signal, ADC_CONTEXT_WAIT_FOR_COMPLETION);
 }
@@ -831,6 +860,45 @@ static int ads1220_reset(const struct device *dev)
 	return 0;
 }
 
+static int ads1220_init_data_ready(const struct device *dev)
+{
+	const struct ads1220_config *config = dev->config;
+	struct ads1220_data *data = dev->data;
+	int ret;
+
+	if (config->gpio_data_ready.port == NULL) {
+		return 0;
+	}
+
+	if (!gpio_is_ready_dt(&config->gpio_data_ready)) {
+		LOG_ERR("DRDY GPIO port not ready");
+		return -ENODEV;
+	}
+
+	ret = gpio_pin_configure_dt(&config->gpio_data_ready, GPIO_INPUT);
+	if (ret < 0) {
+		LOG_ERR("Failed to configure DRDY GPIO: %d", ret);
+		return ret;
+	}
+
+	gpio_init_callback(&data->callback_data_ready, ads1220_data_ready_handler,
+			   BIT(config->gpio_data_ready.pin));
+
+	ret = gpio_add_callback_dt(&config->gpio_data_ready, &data->callback_data_ready);
+	if (ret < 0) {
+		LOG_ERR("Failed to add DRDY callback: %d", ret);
+		return ret;
+	}
+
+	ret = gpio_pin_interrupt_configure_dt(&config->gpio_data_ready, GPIO_INT_EDGE_TO_ACTIVE);
+	if (ret < 0) {
+		LOG_ERR("Failed to configure DRDY interrupt: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
 static int ads1220_init(const struct device *dev)
 {
 	const struct ads1220_config *config = dev->config;
@@ -859,31 +927,8 @@ static int ads1220_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	/* Configure DRDY GPIO */
-	if (!device_is_ready(config->gpio_data_ready.port)) {
-		LOG_ERR("DRDY GPIO port not ready");
-		return -ENODEV;
-	}
-
-	ret = gpio_pin_configure_dt(&config->gpio_data_ready, GPIO_INPUT);
+	ret = ads1220_init_data_ready(dev);
 	if (ret < 0) {
-		LOG_ERR("Failed to configure DRDY GPIO: %d", ret);
-		return ret;
-	}
-
-	/* Setup interrupt callback */
-	gpio_init_callback(&data->callback_data_ready, ads1220_data_ready_handler,
-			   BIT(config->gpio_data_ready.pin));
-
-	ret = gpio_add_callback(config->gpio_data_ready.port, &data->callback_data_ready);
-	if (ret < 0) {
-		LOG_ERR("Failed to add DRDY callback: %d", ret);
-		return ret;
-	}
-
-	ret = gpio_pin_interrupt_configure_dt(&config->gpio_data_ready, GPIO_INT_EDGE_TO_ACTIVE);
-	if (ret < 0) {
-		LOG_ERR("Failed to configure DRDY interrupt: %d", ret);
 		return ret;
 	}
 
@@ -954,10 +999,9 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 /* Device instantiation macro */
 #define ADS1220_INIT(n)                                                                            \
 	static const struct ads1220_config ads1220_config_##n = {                                  \
-		.bus = SPI_DT_SPEC_INST_GET(n,                                                     \
-					    SPI_OP_MODE_CONTROLLER | SPI_MODE_CPHA |               \
-					    SPI_WORD_SET(8)),                                      \
-		.gpio_data_ready = GPIO_DT_SPEC_INST_GET(n, drdy_gpios),                           \
+		.bus = SPI_DT_SPEC_INST_GET(n, SPI_OP_MODE_CONTROLLER | SPI_MODE_CPHA |            \
+						       SPI_WORD_SET(8)),                           \
+		.gpio_data_ready = GPIO_DT_SPEC_INST_GET_OR(n, drdy_gpios, {0}),                   \
 		.config3 = IDAC1_ROUTING(n) | IDAC2_ROUTING(n),                                    \
 		.idac_magnitude_ua = MAGNITUDE_UA(n),                                              \
 		.data_rate = DATA_RATE(n),                                                         \

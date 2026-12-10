@@ -25,12 +25,11 @@ on-bus: spi
 properties:
   drdy-gpios:
     type: phandle-array
-    required: true
     description: |
       GPIO for data ready signal.
       This pin becomes active low when a conversion result is ready
-      for reading.
-      (Note: DRDY/DOUT pin is currently only used as DOUT.)
+      for reading. Without it the driver waits for the conversion time
+      of the data rate.
 
   idac-magnitude-microamp:
     type: int
@@ -128,5 +127,6 @@ properties:
       Oscillator frequency in Hz. The ADS1220 has an internal oscillator
       running at 4.096 MHz by default. An external clock can be connected
       to the CLK pin with a frequency between 0.5 MHz and 4.5 MHz.
-      This value is used to calculate timing delays (e.g., reset delay).
+      This value is used to calculate timing delays (e.g., reset delay
+      and conversion time).
       Default: 4096000 (4.096 MHz internal oscillator)
