@@ -29,5 +29,11 @@
 /* Handle and length preceding each value in ATT_MULTIPLE_HANDLE_VALUE_NTF */
 #define NOTIFY_MULT_TUPLE_HDR_LEN 4U
 
-#define NOTIFICATION_COUNT 10
-BUILD_ASSERT(NOTIFICATION_COUNT % 2 == 0);
+#define NOTIFICATION_COUNT          10U
+#define FALLBACK_SHORT_LEN          5U
+#define FALLBACK_NOTIFICATION_COUNT 4U
+
+/* Multiple Handle Value Notification adds a 2-octet value length field. */
+#define NOTIFY_MULT_VALUE_OVERHEAD 2U
+
+BUILD_ASSERT(NOTIFICATION_COUNT % 2U == 0U);
