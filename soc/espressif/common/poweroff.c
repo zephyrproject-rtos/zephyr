@@ -17,13 +17,6 @@ extern esp_err_t sleep_clock_icg_startup_init(void);
 
 void z_sys_poweroff(void)
 {
-	/* Forces RTC domain to be always on */
-#if SOC_PM_SUPPORT_RTC_PERIPH_PD
-	esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
-#else
-	esp_sleep_pd_config(ESP_PD_DOMAIN_XTAL, ESP_PD_OPTION_ON);
-#endif
-
 #if CONFIG_SOC_FAMILY_ESPRESSIF_ULP_ENABLED
 	esp_sleep_enable_ulp_wakeup();
 	/* Clear pending LP core trigger from initial boot kick */
