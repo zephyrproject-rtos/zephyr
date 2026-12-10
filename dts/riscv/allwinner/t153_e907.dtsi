@@ -18,6 +18,7 @@
 			timebase-frequency = <24000000>;
 			riscv,isa-base = "rv32i";
 			riscv,isa-extensions = "i", "m", "a", "f", "d", "c", "zicsr", "zifencei",
+					       "xtheadba", "xtheadbb", "xtheadbs",
 					       "xtheadsync", "xtheadcmo";
 			status = "okay";
 		};
