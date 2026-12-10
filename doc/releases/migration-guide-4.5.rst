@@ -845,6 +845,16 @@ Display
   change. Applications that pass their own buffers to :c:func:`display_write` and inverted them
   to compensate for the former pixel format must drop that inversion.
 
+* :c:func:`display_set_orientation` now only changes the controller scan direction. Display
+  drivers no longer swap ``x_resolution`` and ``y_resolution`` in
+  :c:func:`display_get_capabilities` when rotated: the physical panel resolution is always
+  reported and the rotation is exposed through
+  :c:member:`display_capabilities.current_orientation`. Applications that relied on the rotated
+  resolution must derive the logical dimensions themselves, swapping the axes for
+  ``DISPLAY_ORIENTATION_ROTATED_90`` and ``DISPLAY_ORIENTATION_ROTATED_270``. The LVGL glue does
+  this automatically and provides :c:func:`lvgl_display_set_orientation` to rotate a display at
+  runtime. (:github:`82582`)
+
 DMA
 ===
 
