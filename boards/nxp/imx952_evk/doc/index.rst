@@ -88,6 +88,18 @@ Serial Port
 This board configuration uses a single serial communication channel with the
 CPU's UART1 for Cortex-A55, UART3 for Cortex-M7.
 
+Audio (Cortex-M7)
+-----------------
+
+Both Cortex-M7 variants use SAI3 for I2S and LPI2C4 to control the onboard
+WM8962 codec. Run :zephyr:code-sample:`i2s_codec` for analog playback through the
+codec. The sample enables the speaker output using the ``AUD_PWREN`` signal
+on the LPI2C4 GPIO expander. :zephyr:code-sample:`i2s-output` transmits a 48 kHz
+I2S stream without configuring the codec.
+
+The M7 requests AUDMIX bypass over SCMI for direct SAI3 playback to the
+codec. The System Manager firmware must allow the M7 to set this control.
+
 Programming and Debugging (A55)
 *******************************
 
