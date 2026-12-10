@@ -32,7 +32,7 @@ LOG_MODULE_REGISTER(spi_rtio_loopback);
 	       SPI_MODE_CPHA | SPI_WORD_SET(8) | SPI_LINES_SINGLE
 
 static SPI_DT_IODEV_DEFINE(spi_fast, SPI_FAST_DEV, SPI_OP);
-static SPI_DT_IODEV_DEFINE(spi_slow, SPI_FAST_DEV, SPI_OP);
+static SPI_DT_IODEV_DEFINE(spi_slow, SPI_SLOW_DEV, SPI_OP);
 
 RTIO_DEFINE(r, 8, 8);
 
