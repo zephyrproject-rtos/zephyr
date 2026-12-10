@@ -10,6 +10,10 @@
 #if defined(CONFIG_ARCH_POSIX)
 #include <soc.h>
 #endif
+#if defined(CONFIG_XTENSA)
+#include <zephyr/zsr.h>
+#include <xtensa/config/core-isa.h>
+#endif
 
 #define STACK_SIZE	1024 + CONFIG_TEST_EXTRA_STACK_SIZE
 #define NUM_WORK	4
@@ -305,3 +309,46 @@ ZTEST(interrupt_feature, test_isr_offload_job)
 	run_test_offload(TEST_OFFLOAD_MULTI_JOBS, true);
 	run_test_offload(TEST_OFFLOAD_IDENTICAL_JOBS, true);
 }
+
+#if defined(CONFIG_XTENSA) && defined(CONFIG_DYNAMIC_INTERRUPTS)
+static volatile uint32_t other_sw_irq_cnt;
+
+static void other_sw_isr(const void *param)
+{
+	ARG_UNUSED(param);
+
+	other_sw_irq_cnt++;
+}
+
+static void offload_nop(const void *param)
+{
+	ARG_UNUSED(param);
+}
+
+/**
+ * @brief Test that irq_offload() raises only its own software interrupt
+ *
+ * @ingroup kernel_interrupt_tests
+ */
+ZTEST(interrupt_feature, test_irq_offload_raises_only_its_irq)
+{
+	uint32_t mask = XCHAL_INTTYPE_MASK_SOFTWARE &
+			UTIL_CAT(XCHAL_INTLEVEL, UTIL_CAT(XCHAL_EXCM_LEVEL, _ANDBELOW_MASK));
+	unsigned int irq;
+
+#if ZSR_IRQ_OFFLOAD_INT < 32
+	mask &= ~BIT(ZSR_IRQ_OFFLOAD_INT);
+#endif
+	if (mask == 0U) {
+		ztest_test_skip();
+	}
+	irq = find_lsb_set(mask) - 1U;
+
+	irq_connect_dynamic(irq, 0, other_sw_isr, NULL, 0);
+	irq_enable(irq);
+	irq_offload(offload_nop, NULL);
+	irq_disable(irq);
+
+	zassert_equal(other_sw_irq_cnt, 0U, "irq_offload() raised software interrupt %u", irq);
+}
+#endif
