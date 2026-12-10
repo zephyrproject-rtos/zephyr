@@ -871,7 +871,8 @@ static uint32_t dhcpv4_get_lease_time(uint8_t *options, uint8_t optlen)
 
 	if (dhcpv4_find_ip_lease_time_option(options, optlen,
 					     &lease_time) == 0) {
-		return lease_time;
+		/* A client may ask for a shorter lease, never a longer one. */
+		return MIN(lease_time, CONFIG_NET_DHCPV4_SERVER_ADDR_LEASE_TIME);
 	}
 
 	return CONFIG_NET_DHCPV4_SERVER_ADDR_LEASE_TIME;
