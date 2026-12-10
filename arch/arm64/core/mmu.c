@@ -23,6 +23,7 @@
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <mmu.h>
 
@@ -31,6 +32,15 @@
 #include "paging.h"
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
+
+/*
+ * A64 Load/store register (unprivileged) encoding class (LDTR* / STTR*):
+ * bits[29:24] = 0b111000 (single-register GPR load/store, non-unsigned-offset),
+ * bit[21]     = 0 (excludes register-offset and atomic encodings),
+ * bits[11:10] = 0b10 (unprivileged addressing mode).
+ */
+#define A64_LDST_UNPRIV_MASK  0x3f200c00U
+#define A64_LDST_UNPRIV_VALUE 0x38000800U
 
 static uint64_t xlat_tables[CONFIG_MAX_XLAT_TABLES * Ln_XLAT_NUM_ENTRIES]
 		__aligned(Ln_XLAT_NUM_ENTRIES * sizeof(uint64_t));
@@ -2089,6 +2099,67 @@ static bool do_mem_page_fault(struct arch_esf *esf, uintptr_t virt)
 	return ok;
 }
 
+/* Must be called with xlat_lock held. */
+static bool elr_page_is_resident(uintptr_t elr)
+{
+	uint64_t *table = kernel_ptables.base_xlat_table;
+	unsigned int level = BASE_XLAT_LEVEL;
+	uint64_t desc;
+
+	for (;;) {
+		desc = table[XLAT_TABLE_VA_IDX(elr, level)];
+		if (!is_table_desc(desc, level)) {
+			break;
+		}
+		table = pte_desc_table(desc);
+		level++;
+	}
+
+	if ((desc & PTE_BLOCK_DESC_AF) == 0ULL) {
+		return false;
+	}
+
+	if (level == XLAT_LAST_LEVEL) {
+		return (desc & PTE_DESC_TYPE_MASK) == PTE_PAGE_DESC;
+	}
+
+	return (desc & PTE_DESC_TYPE_MASK) == PTE_BLOCK_DESC;
+}
+
+static bool el1_perm_fault_can_retry(const struct arch_esf *esf)
+{
+	uint32_t insn;
+	k_spinlock_key_t key;
+
+	if ((esf == NULL) || ((esf->elr & 0x3ULL) != 0ULL)) {
+		return false;
+	}
+
+	/*
+	 * Holding z_mm_lock prevents eviction once the page is resident, but
+	 * another CPU may have evicted it or cleared its access flag while
+	 * this CPU waited for the lock. Only decode the instruction when ELR
+	 * resolves to a resident page with AF set. Otherwise return true so
+	 * the retry takes an instruction-fetch fault and pages the code back
+	 * in through the normal path; an STTR* then faults again with ELR
+	 * resident and is rejected here.
+	 *
+	 * Treat unprivileged load/store instructions (LDTR* / STTR*) as
+	 * fatal permission violations, and retry normal EL1 writes that
+	 * raced with another CPU clearing AP_RO.
+	 */
+	key = k_spin_lock(&xlat_lock);
+	if (!elr_page_is_resident((uintptr_t)esf->elr)) {
+		k_spin_unlock(&xlat_lock, key);
+		return true;
+	}
+
+	insn = sys_le32_to_cpu(*(const uint32_t *)(uintptr_t)esf->elr);
+	k_spin_unlock(&xlat_lock, key);
+
+	return (insn & A64_LDST_UNPRIV_MASK) != A64_LDST_UNPRIV_VALUE;
+}
+
 #ifdef CONFIG_USERSPACE
 /* Must be called with z_mm_lock held. */
 static bool read_active_domain_desc(uint64_t active_ttbr0, uintptr_t virt, uint64_t *udesc_out)
@@ -2144,6 +2215,10 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 	uint64_t *pte, desc;
 	uintptr_t phys;
 	uint64_t ec = GET_ESR_EC(esr);
+
+	if (esf == NULL) {
+		return false;
+	}
 
 	/* filter relevant exceptions */
 	switch (ec) {
@@ -2287,8 +2362,7 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 		     (write && ((domain_desc & PTE_BLOCK_DESC_AP_RO) != 0ULL)))) {
 			goto out_unlock;
 		}
-		if ((ec == 0x25U) && is_perm_fault) {
-			/* Bounded EL1 permission retries are added separately. */
+		if ((ec == 0x25U) && is_perm_fault && !el1_perm_fault_can_retry(esf)) {
 			goto out_unlock;
 		}
 		k_spin_unlock(mm_lock, mm_key);
