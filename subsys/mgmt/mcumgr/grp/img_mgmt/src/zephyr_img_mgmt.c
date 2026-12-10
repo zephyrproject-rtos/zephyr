@@ -595,7 +595,7 @@ int img_mgmt_erase_image_data(unsigned int off, unsigned int num_bytes)
 
 	LOG_INF("Erased 0x%zx bytes of image slot", erase_size);
 
-#ifdef CONFIG_MCUBOOT_IMG_MANAGER
+#if defined(CONFIG_MCUBOOT_IMG_MANAGER) || defined(CONFIG_NXP_BOOT_IMG_MANAGER)
 	/* Right now MCUmgr supports only mcuboot images.
 	 * Above compilation switch might help to recognize mcuboot related
 	 * code when supports for another bootloader will be introduced.
