@@ -135,13 +135,6 @@ static inline void net_pkt_init(void) { }
  */
 struct net_buf *net_pkt_get_view(struct net_pkt *src, size_t pos, size_t len, size_t max_frags);
 
-/* Length of the largest segment of a UDP block, IP header included */
-static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
-{
-	return net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt) + NET_UDPH_LEN +
-	       net_pkt_gso_size(pkt);
-}
-
 /* How long the allocation of one segment may wait at most, as long as a
  * separate datagram waits in net_context.
  */
@@ -155,6 +148,18 @@ extern enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct ne
 						 k_timeout_t timeout, int *err);
 
 #if defined(CONFIG_NET_GSO)
+/* Length of the headers every segment of the block pkt starts with: the IP
+ * header with its options or extension headers and the UDP or TCP header,
+ * TCP options included. 0 if pkt is not a block or too short.
+ */
+extern size_t net_gso_hdr_len(struct net_pkt *pkt);
+
+/* Length of the largest segment of a block, IP header included */
+static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
+{
+	return net_gso_hdr_len(pkt) + net_pkt_gso_size(pkt);
+}
+
 /* Copy the attributes a clone gets, but not the data, from pkt to dst */
 extern void net_pkt_copy_attributes(struct net_pkt *pkt, struct net_pkt *dst);
 
@@ -195,6 +200,13 @@ extern void net_gso_update_drop_stats(struct net_pkt *blk, size_t count);
 extern int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
 			   net_gso_deliver_t deliver, void *user_data);
 #else
+static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+
+	return 0U;
+}
+
 typedef void (*net_gso_deliver_t)(struct net_pkt *seg, void *user_data);
 
 static inline uint16_t net_gso_segment_count(struct net_pkt *pkt)
