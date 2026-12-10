@@ -416,8 +416,8 @@ uint8_t ll_conn_rate_req(uint16_t handle, uint16_t interval_min, uint16_t interv
 	/* Parameter range checks, intervals and connection event lengths in 125 us units,
 	 * supervision timeout in 10 ms units.
 	 */
-	if ((interval_min < 0x0003U) || (interval_max > 0x7D00U) ||
-	    (interval_min > interval_max) ||
+	if ((!IS_ENABLED(CONFIG_BT_CONN_PARAM_ANY) && (interval_min < 0x0003U)) ||
+	    (interval_max > 0x7D00U) || (interval_min > interval_max) ||
 	    (subrate_min < 0x0001U) || (subrate_max > 0x01F4U) || (subrate_min > subrate_max) ||
 	    (max_latency > 0x01F3U) || (continuation_number >= subrate_max) ||
 	    (supervision_timeout < 0x000AU) || (supervision_timeout > 0x0C80U) ||
@@ -2786,10 +2786,15 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 	ticks_at_expire = conn->llcp.prep.ticks_at_expire;
 
 #if defined(CONFIG_BT_CTLR_PHY)
-	ready_delay_us = lll_radio_tx_ready_delay_get(lll->phy_tx,
-						      lll->phy_flags);
+	ready_delay_us =
+		(lll->role) ?
+		lll_radio_rx_ready_delay_get(lll->phy_rx, PHY_FLAGS_S8) :
+		lll_radio_tx_ready_delay_get(lll->phy_tx, lll->phy_flags);
 #else
-	ready_delay_us = lll_radio_tx_ready_delay_get(0U, 0U);
+	ready_delay_us =
+		(lll->role) ?
+		lll_radio_rx_ready_delay_get(0U, 0U) :
+		lll_radio_tx_ready_delay_get(0U, 0U);
 #endif
 
 	/* compensate for instant_latency due to laziness */
@@ -2897,9 +2902,14 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 			/* Shorter connection intervals reserve only the processing overhead, as
 			 * for low latency connection intervals, on overlap the is_abort_cb
 			 * mechanism will ensure to continue the event so as to not loose anchor
-			 * point sync.
+			 * point sync. Limit the reservation to the connection interval so that the
+			 * ticker does not skip the next connection event as overlapping with the
+			 * reservation of the current connection event.
 			 */
-			conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(EVENT_OVERHEAD_START_US);
+			conn->ull.ticks_slot =
+				MIN(HAL_TICKER_US_TO_TICKS_CEIL(EVENT_OVERHEAD_RESUME_US +
+								ready_delay_us),
+				    HAL_TICKER_US_TO_TICKS(conn_interval_us));
 		} else {
 			conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(slot_us);
 		}
@@ -2915,7 +2925,7 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 		 * as to not loose anchor point sync.
 		 */
 		conn->ull.ticks_slot =
-			HAL_TICKER_US_TO_TICKS_CEIL(EVENT_OVERHEAD_START_US);
+			HAL_TICKER_US_TO_TICKS_CEIL(EVENT_OVERHEAD_RESUME_US + ready_delay_us);
 	}
 
 	periodic_us = conn_interval_us;
@@ -3007,6 +3017,15 @@ void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc, uint8_
 
 		/* Periodic interval considering window widening */
 		periodic_us -= lll->periph.window_widening_periodic_us;
+
+		/* Limit the reservation of shorter connection intervals to the periodic interval
+		 * considering window widening, otherwise the ticker skips every other connection
+		 * event as overlapping with the reservation of the previous connection event.
+		 */
+		if (conn_interval_us < CONN_INT_MIN_US) {
+			conn->ull.ticks_slot = MIN(conn->ull.ticks_slot,
+						   HAL_TICKER_US_TO_TICKS(periodic_us));
+		}
 
 		break;
 #endif /* CONFIG_BT_PERIPHERAL */

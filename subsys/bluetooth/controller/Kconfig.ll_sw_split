@@ -1393,8 +1393,8 @@ config BT_CTLR_SCI_MIN_US
 	int "Minimum supported shorter connection interval in microseconds"
 	depends on BT_CTLR_SHORTER_CONNECTION_INTERVALS
 	range 125 7500
-	default 375 if BT_CTLR_TIFS_PLLEN
-	default 750
+	default 125 if BT_CTLR_TIFS_PLLEN
+	default 250
 	help
 	  Minimum connection interval supported by the Controller, reported
 	  by HCI LE Read Minimum Supported Connection Interval command, in
@@ -1454,6 +1454,7 @@ config BT_CTLR_CONN_INTERVAL_LOW_LATENCY
 
 config BT_CTLR_CONN_INTERVAL_SHORT
 	bool
+	imply BT_CONN_PARAM_ANY
 	default y if BT_CTLR_CONN_INTERVAL_LOW_LATENCY || \
 		     BT_CTLR_SHORTER_CONNECTION_INTERVALS
 	help

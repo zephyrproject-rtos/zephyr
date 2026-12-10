@@ -68,7 +68,7 @@
 #include "hal/debug.h"
 
 /* Parameter ranges */
-#define CONN_RATE_INTERVAL_MIN        0x0003U /* 375 us */
+#define CONN_RATE_INTERVAL_MIN        0x0001U /* 125 us */
 #define CONN_RATE_INTERVAL_MAX        0x7D00U /* 4 s */
 #define CONN_RATE_SUBRATE_FACTOR_MIN  0x0001U
 #define CONN_RATE_SUBRATE_FACTOR_MAX  0x01F4U /* 500 */
