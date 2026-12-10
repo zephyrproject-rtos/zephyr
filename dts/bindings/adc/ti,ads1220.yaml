@@ -1,4 +1,5 @@
 # Copyright (c) 2025 Baumer Group
+# Copyright (c) 2026 A-Eberle <Daniel.Kampert@a-eberle.de>
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
@@ -16,6 +17,24 @@ description: |
   - Two matched excitation current sources (IDACs)
   - SPI interface with data ready signal
 
+  Every channel id (0 to 7) has its own configuration, written to the device
+  when a read switches to the channel:
+  - zephyr,input-positive / zephyr,input-negative: ADS1X20_AIN0 to AIN3 of
+    <zephyr/dt-bindings/adc/ads1x20-adc.h>, single ended against AVSS or one
+    of the differential pairs 0-1, 0-2, 0-3, 1-2, 1-3, 2-3, 1-0 and 3-2.
+    ADS1X20_REF_MONITOR, ADS1X20_SUPPLY_MONITOR and ADS1X20_INPUTS_SHORTED
+    are single ended.
+  - zephyr,reference: ADC_REF_INTERNAL (2.048 V), ADC_REF_EXTERNAL0
+    (REFP0 - REFN0), ADC_REF_EXTERNAL1 (AIN0/REFP1 - AIN3/REFN1) or
+    ADC_REF_VDD_1 (AVDD - AVSS).
+  - zephyr,acquisition-time: ADC_ACQ_TIME_DEFAULT for data-rate and
+    operating-mode of the node, ADS1X20_ACQ_TIME(dr, mode) for an own data
+    rate of the channel.
+  - zephyr,current-source-pin: IDAC1 and IDAC2 routing, ADS1X20_IDAC_*. The
+    current is idac-magnitude-microamp.
+
+  The results are 24 bit values in int32_t, sign extended.
+
 compatible: "ti,ads1220"
 
 include: [adc-controller.yaml, spi-device.yaml]
@@ -23,6 +42,9 @@ include: [adc-controller.yaml, spi-device.yaml]
 on-bus: spi
 
 properties:
+  "#io-channel-cells":
+    const: 1
+
   drdy-gpios:
     type: phandle-array
     description: |
@@ -51,36 +73,38 @@ properties:
     type: int
     enum:
       - 0  # IDAC1 disabled
-      - 1  # IDAC1 connected to AIN0/REFP0
-      - 2  # IDAC1 connected to AIN1/REFN0
-      - 3  # IDAC1 connected to AIN2/REFP1
+      - 1  # IDAC1 connected to AIN0/REFP1
+      - 2  # IDAC1 connected to AIN1
+      - 3  # IDAC1 connected to AIN2
       - 4  # IDAC1 connected to AIN3/REFN1
-      - 5  # IDAC1 connected to REFP
-      - 6  # IDAC1 connected to REFN
+      - 5  # IDAC1 connected to REFP0
+      - 6  # IDAC1 connected to REFN0
     default: 0
     description: |
-      These bits select the channel where IDAC1 is routed to.
+      These bits select the channel where IDAC1 is routed to, for the
+      channels without zephyr,current-source-pin.
 
   idac2-routing:
     type: int
     enum:
       - 0  # IDAC2 disabled
-      - 1  # IDAC2 connected to AIN0/REFP0
-      - 2  # IDAC2 connected to AIN1/REFN0
-      - 3  # IDAC2 connected to AIN2/REFP1
+      - 1  # IDAC2 connected to AIN0/REFP1
+      - 2  # IDAC2 connected to AIN1
+      - 3  # IDAC2 connected to AIN2
       - 4  # IDAC2 connected to AIN3/REFN1
-      - 5  # IDAC2 connected to REFP
-      - 6  # IDAC2 connected to REFN
+      - 5  # IDAC2 connected to REFP0
+      - 6  # IDAC2 connected to REFN0
     default: 0
     description: |
-      These bits select the channel where IDAC2 is routed to
+      These bits select the channel where IDAC2 is routed to, for the
+      channels without zephyr,current-source-pin.
 
   pga-bypass:
     type: boolean
     description: |
-      Bypass the programmable gain amplifier (PGA).
-      When enabled, the PGA is bypassed and the gain is fixed at 1.
-      This can reduce noise and power consumption for high-level signals.
+      Bypass the programmable gain amplifier (PGA) for the gains 1, 2 and 4.
+      The inputs can then go to the supply rails. The PGA cannot be bypassed
+      for higher gains.
 
   data-rate:
     type: int
@@ -94,10 +118,12 @@ properties:
       - 6  # 1000 SPS    | 250 SPS         | 2000 SPS
     default: 0
     description: |
-      Data rate setting (samples per second).
+      Data rate setting (samples per second) of the channels with
+      zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>. A channel selects
+      its own data rate with ADS1X20_ACQ_TIME(dr, mode) of
+      <zephyr/dt-bindings/adc/ads1x20-adc.h>.
       Higher data rates provide faster conversions but may reduce
       noise performance.
-      This corresponds with the zephyr,acquisition-time.
 
   operating-mode:
     type: int
@@ -107,7 +133,8 @@ properties:
       - 2  # Turbo mode (512kHz modulator)
     default: 0
     description: |
-      These bits control the operating mode the device operates in.
+      These bits control the operating mode of the channels with
+      zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>.
       - Normal: Standard operation with 256kHz modulator
       - Duty-cycle: Power-saving mode with reduced current
       - Turbo: High-speed mode with 512kHz modulator
@@ -124,9 +151,12 @@ properties:
     type: int
     default: 4096000
     description: |
-      Oscillator frequency in Hz. The ADS1220 has an internal oscillator
+      Oscillator frequency in Hz. The device has an internal oscillator
       running at 4.096 MHz by default. An external clock can be connected
       to the CLK pin with a frequency between 0.5 MHz and 4.5 MHz.
       This value is used to calculate timing delays (e.g., reset delay
       and conversion time).
       Default: 4096000 (4.096 MHz internal oscillator)
+
+io-channel-cells:
+  - input

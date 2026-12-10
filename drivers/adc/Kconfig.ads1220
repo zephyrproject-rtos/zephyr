@@ -8,6 +8,7 @@ menuconfig ADC_ADS1220
 	select SPI
 	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS1220),drdy-gpios)
 	select ADC_CONFIGURABLE_INPUTS
+	select ADC_CONFIGURABLE_EXCITATION_CURRENT_SOURCE_PIN
 	help
 	  Enable the driver for Texas Instruments ADS1220 24-bit, 4-channel,
 	  low-power Delta-Sigma ADC with integrated PGA, VREF, SPI interface,
@@ -27,11 +28,12 @@ menuconfig ADC_ADS1220
 	  - Low power operation modes
 
 config ADC_ADS1220_WAIT_FOR_COMPLETION_TIMEOUT_MS
-	int "Timeout for wait for completion of a read in ms"
+	int "Additional timeout for the data ready signal in ms"
 	default 250
 	depends on ADC_ADS1220
 	help
-	  This is the wait time in ms until a read is completed.
+	  Time in ms the driver waits for the data ready signal in addition
+	  to the conversion time of the data rate.
 
 config ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE
 	int "Stack size of the acquisition work queue"
