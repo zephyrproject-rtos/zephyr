@@ -80,6 +80,16 @@ transfer is also aborted when the ETag option appears or disappears between bloc
 mix of tagged and untagged blocks cannot be verified. The application should discard the partial
 data it received and may retry the request.
 
+A response with a critical option other than Block1 and Block2 is rejected, as :rfc:`7252`
+requires for unrecognized critical options, and the callback is invoked with ``result_code`` set
+to ``-EBADMSG``. This ends the request, and an observation as well: a rejected notification is
+answered with a Reset, which removes the observation at the server. A rejected response to a
+multicast request is dropped without calling the callback, and the request keeps collecting the
+responses of the other servers until its timeout.
+
+The CoAP over TCP client has no Reset to send, so there an observation continues: every rejected
+notification is reported with ``-EBADMSG``, and later notifications are delivered as usual.
+
 Resuming a Block2 transfer
 ==========================
 
