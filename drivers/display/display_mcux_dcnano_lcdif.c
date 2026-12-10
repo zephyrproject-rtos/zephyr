@@ -47,6 +47,8 @@ struct mcux_dcnano_lcdif_data {
 	pixel_format_t format;
 	uint8_t *fb[CONFIG_MCUX_DCNANO_LCDIF_FB_NUM];
 	lcdif_fb_config_t fb_config;
+	/* Pixel format of the driver framebuffers and of display_write() */
+	pixel_format_t pixel_format;
 	uint8_t pixel_bytes;
 	uint16_t pitch_bytes;
 	struct k_sem sem;
@@ -67,6 +69,53 @@ static void mcux_dcnano_lcdif_flush_rows(uint8_t *row, size_t row_bytes, size_t 
 					  ((size_t)(height - 1U) * pitch_bytes) + row_bytes);
 	}
 #endif
+}
+
+static int mcux_dcnano_lcdif_hal_format(pixel_format_t fmt, lcdif_fb_config_t *fb)
+{
+	switch (fmt) {
+	case PIXEL_FORMAT_RGB_565:
+		fb->format = kLCDIF_PixelFormatRGB565;
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+		fb->inOrder = kLCDIF_PixelInputOrderARGB;
+#endif
+		break;
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	case PIXEL_FORMAT_RGB_888:
+		fb->format = kLCDIF_PixelFormatRGB888;
+		fb->inOrder = kLCDIF_PixelInputOrderARGB;
+		break;
+	case PIXEL_FORMAT_BGR_888:
+		fb->format = kLCDIF_PixelFormatRGB888;
+		fb->inOrder = kLCDIF_PixelInputOrderABGR;
+		break;
+	case PIXEL_FORMAT_ARGB_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderARGB;
+		break;
+	case PIXEL_FORMAT_ABGR_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderABGR;
+		break;
+	case PIXEL_FORMAT_RGBA_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderRGBA;
+		break;
+	case PIXEL_FORMAT_BGRA_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderBGRA;
+		break;
+#else
+	case PIXEL_FORMAT_ARGB_8888:
+		/* The legacy layer ignores the alpha byte */
+		fb->format = kLCDIF_PixelFormatXRGB8888;
+		break;
+#endif
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
 }
 
 static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
@@ -187,54 +236,8 @@ static void mcux_dcnano_lcdif_get_capabilities(const struct device *dev,
 	capabilities->y_resolution = config->dpi_config.panelHeight;
 	capabilities->x_resolution = config->dpi_config.panelWidth;
 	capabilities->supported_pixel_formats = mcux_dcnano_lcdif_supported_pixel_formats;
+	capabilities->current_pixel_format = data->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
-
-	switch (data->fb_config.format) {
-	case kLCDIF_PixelFormatRGB565:
-		capabilities->current_pixel_format = PIXEL_FORMAT_RGB_565;
-		break;
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-	case kLCDIF_PixelFormatRGB888:
-		switch (data->fb_config.inOrder) {
-		case kLCDIF_PixelInputOrderARGB:
-			capabilities->current_pixel_format = PIXEL_FORMAT_RGB_888;
-			break;
-		case kLCDIF_PixelInputOrderABGR:
-			capabilities->current_pixel_format = PIXEL_FORMAT_BGR_888;
-			break;
-		default:
-			/* Other LCDIF formats don't have a Zephyr enum yet */
-			break;
-		}
-		break;
-	case kLCDIF_PixelFormatARGB8888:
-		switch (data->fb_config.inOrder) {
-		case kLCDIF_PixelInputOrderARGB:
-			capabilities->current_pixel_format = PIXEL_FORMAT_ARGB_8888;
-			break;
-		case kLCDIF_PixelInputOrderABGR:
-			capabilities->current_pixel_format = PIXEL_FORMAT_ABGR_8888;
-			break;
-		case kLCDIF_PixelInputOrderRGBA:
-			capabilities->current_pixel_format = PIXEL_FORMAT_RGBA_8888;
-			break;
-		case kLCDIF_PixelInputOrderBGRA:
-			capabilities->current_pixel_format = PIXEL_FORMAT_BGRA_8888;
-			break;
-		default:
-			/* Other LCDIF formats don't have a Zephyr enum yet */
-			break;
-		}
-		break;
-#else
-	case kLCDIF_PixelFormatXRGB8888:
-		capabilities->current_pixel_format = PIXEL_FORMAT_ARGB_8888;
-		break;
-#endif
-	default:
-		/* Other LCDIF formats don't have a Zephyr enum yet */
-		return;
-	}
 }
 
 static void *mcux_dcnano_lcdif_get_framebuffer(const struct device *dev)
@@ -264,50 +267,12 @@ static int mcux_dcnano_lcdif_set_pixel_format(const struct device *dev,
 	struct mcux_dcnano_lcdif_data *data = dev->data;
 	const struct mcux_dcnano_lcdif_config *config = dev->config;
 
-	switch (pixel_format) {
-	case PIXEL_FORMAT_RGB_565:
-		data->fb_config.format = kLCDIF_PixelFormatRGB565;
-		data->pixel_bytes = 2;
-		break;
-	case PIXEL_FORMAT_ARGB_8888:
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderARGB;
-#else
-		data->fb_config.format = kLCDIF_PixelFormatXRGB8888;
-#endif
-		data->pixel_bytes = 4;
-		break;
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-	case PIXEL_FORMAT_RGB_888:
-		data->fb_config.format = kLCDIF_PixelFormatRGB888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderARGB;
-		data->pixel_bytes = 3;
-		break;
-	case PIXEL_FORMAT_BGR_888:
-		data->fb_config.format = kLCDIF_PixelFormatRGB888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderABGR;
-		data->pixel_bytes = 3;
-		break;
-	case PIXEL_FORMAT_ABGR_8888:
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderABGR;
-		data->pixel_bytes = 4;
-		break;
-	case PIXEL_FORMAT_RGBA_8888:
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderRGBA;
-		data->pixel_bytes = 4;
-		break;
-	case PIXEL_FORMAT_BGRA_8888:
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderBGRA;
-		data->pixel_bytes = 4;
-		break;
-#endif
-	default:
+	if (mcux_dcnano_lcdif_hal_format(pixel_format, &data->fb_config) != 0) {
 		return -ENOTSUP;
 	}
+
+	data->pixel_format = pixel_format;
+	data->pixel_bytes = DISPLAY_BITS_PER_PIXEL(pixel_format) / BITS_PER_BYTE;
 
 	/*
 	 * Update the pitch bytes and framebuffer size based on new pixel format,
