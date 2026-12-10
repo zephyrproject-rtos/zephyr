@@ -84,6 +84,7 @@ static int test_proto;
 static bool verify_fragment;
 static bool start_receiving;
 static bool change_chksum;
+static bool clear_chksum_done;
 static int fragment_count;
 static int fragment_offset;
 
@@ -182,6 +183,7 @@ static uint16_t get_icmp_chksum(struct net_pkt *pkt)
 
 static void test_receiving(struct net_pkt *pkt)
 {
+	struct net_pkt *rx_pkt;
 	uint16_t port;
 	uint8_t lladdr[6];
 
@@ -264,8 +266,17 @@ static void test_receiving(struct net_pkt *pkt)
 
 	net_pkt_cursor_init(pkt);
 
-	if (net_recv_data(net_pkt_iface(pkt),
-			  net_pkt_rx_clone(pkt, K_NO_WAIT)) < 0) {
+	rx_pkt = net_pkt_rx_clone(pkt, K_NO_WAIT);
+	zassert_not_null(rx_pkt, "Cannot clone packet");
+
+	/* The clone keeps the chksum_done flag of the sent packet, which
+	 * marks the checksum as verified on RX.
+	 */
+	if (clear_chksum_done) {
+		net_pkt_set_chksum_done(rx_pkt, false);
+	}
+
+	if (net_recv_data(net_pkt_iface(pkt), rx_pkt) < 0) {
 		test_failed = true;
 		zassert_true(false, "Packet %p receive failed\n", pkt);
 	}
@@ -1174,6 +1185,77 @@ ZTEST(net_chksum_offload, test_tx_chksum_offload_enabled_test_v4_udp_frag_bad)
 	test_rx_chksum_udp_frag_bad(NET_AF_INET, true);
 }
 
+static void recv_cb_bad_chksum(struct net_context *context,
+			       struct net_pkt *pkt,
+			       union net_ip_header *ip_hdr,
+			       union net_proto_header *proto_hdr,
+			       int status,
+			       void *user_data)
+{
+	k_sem_give(&wait_data_nonoff);
+
+	net_pkt_unref(pkt);
+}
+
+/* Receive a packet with a bad UDP checksum on the interface without
+ * offloading: the stack must skip the check if the packet is marked with
+ * chksum_done, and drop it otherwise.
+ */
+static void test_rx_chksum_bad(net_sa_family_t family, bool marked)
+{
+	net_socklen_t addrlen = (family == NET_AF_INET6) ? sizeof(struct net_sockaddr_in6) :
+						   sizeof(struct net_sockaddr_in);
+	struct net_context *net_ctx;
+	struct net_sockaddr dst_addr;
+	int ret, len;
+
+	net_ctx = test_udp_context_prepare(family, false, &dst_addr);
+	zassert_not_null(net_ctx, "Failed to obtain net_ctx");
+
+	test_started = true;
+	test_proto = NET_IPPROTO_UDP;
+	start_receiving = true;
+	change_chksum = true;
+	clear_chksum_done = !marked;
+
+	ret = net_context_recv(net_ctx, recv_cb_bad_chksum, K_NO_WAIT, NULL);
+	zassert_equal(ret, 0, "Recv UDP failed (%d)\n", ret);
+
+	len = strlen(test_data);
+	ret = net_context_sendto(net_ctx, test_data, len, &dst_addr,
+				 addrlen, NULL, K_FOREVER, NULL);
+	zassert_equal(ret, len, "Send UDP pkt failed (%d)\n", ret);
+
+	ret = k_sem_take(&wait_data_nonoff, WAIT_TIME);
+	if (marked) {
+		zassert_equal(ret, 0, "Packet marked with chksum_done dropped");
+	} else {
+		zassert_not_equal(ret, 0, "Packet with bad chksum received");
+	}
+
+	net_context_unref(net_ctx);
+}
+
+ZTEST(net_chksum_offload, test_rx_chksum_done_test_v6_bad)
+{
+	test_rx_chksum_bad(NET_AF_INET6, true);
+}
+
+ZTEST(net_chksum_offload, test_rx_chksum_done_test_v4_bad)
+{
+	test_rx_chksum_bad(NET_AF_INET, true);
+}
+
+ZTEST(net_chksum_offload, test_rx_chksum_not_done_test_v6_bad)
+{
+	test_rx_chksum_bad(NET_AF_INET6, false);
+}
+
+ZTEST(net_chksum_offload, test_rx_chksum_not_done_test_v4_bad)
+{
+	test_rx_chksum_bad(NET_AF_INET, false);
+}
+
 static enum net_verdict icmp_handler(struct net_icmp_ctx *ctx,
 				     struct net_pkt *pkt,
 				     struct net_icmp_ip_hdr *hdr,
@@ -1359,6 +1441,7 @@ static void net_chksum_offload_tests_before(void *fixture)
 	start_receiving = false;
 	verify_fragment = false;
 	change_chksum = false;
+	clear_chksum_done = false;
 	fragment_count = 0;
 	fragment_offset = 0;
 	test_proto = 0;
