@@ -713,8 +713,15 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 	k_work_init_delayable(&ctx->reset_work, ec_host_cmd_reset);
 	k_work_init_delayable(&ctx->wakeup_work, ec_host_cmd_wakeup);
 
+	/* Publish the new buffers before releasing the Bulk IN buffer being replaced. */
+	struct net_buf *old_tx_buf = ctx->usb_tx_buf;
+
 	ctx->usb_tx_buf = buf;
 	ctx->usb_int_event_buf = event_buf;
+
+	if (old_tx_buf != NULL) {
+		net_buf_unref(old_tx_buf);
+	}
 
 	return 0;
 }

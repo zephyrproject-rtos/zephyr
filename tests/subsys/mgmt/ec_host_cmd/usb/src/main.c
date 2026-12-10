@@ -1684,4 +1684,35 @@ ZTEST(ec_host_cmd_usb, test_usb_init_alloc_fail_during_suspend_preserves_wakeup_
 	zassert_equal(mock_ep_int_queue_len, 0U);
 }
 
+ZTEST(ec_host_cmd_usb, test_usb_init_reinit_releases_previous_tx_buf)
+{
+	enum {
+		ARBITRARY_REQ_VAL = 0x15U,
+	};
+	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	const struct test_req_payload req = { .val = ARBITRARY_REQ_VAL };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x2aU }; /* 0x15 * 2 */
+
+	/* Release the armed EP OUT buffer so ec_host_cmd_ep_pool has a free slot. */
+	usbd_ep_dequeue(NULL, EP_OUT_ADDR);
+	test_c_data->api->disable(test_c_data);
+
+	/* Repeated re-init must unref the prior usb_tx_buf rather than exhaust the pool. */
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+
+	mock_ep_out_enqueue_count = 0;
+	test_c_data->api->enable(test_c_data);
+	zassert_equal(mock_ep_out_enqueue_count, 1);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf);
+
+	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
+	zassert_equal(mock_ep_in_buf->len,
+		      sizeof(struct ec_host_cmd_response_header) + sizeof(expected_resp));
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+}
+
 ZTEST_SUITE(ec_host_cmd_usb, NULL, usb_test_setup, usb_test_before, NULL, NULL);
