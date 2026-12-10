@@ -241,7 +241,7 @@ void user_recv_monitor_data(void *p, RxPD * rxpd, t_u16 intf_pkt_len);
 #endif
 
 #if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-/* Deactivate the dhcp timer
+/* Stop the HAL DHCP connection timeout. This is a no-op with the supplicant.
  */
 void net_stop_dhcp_timer(void);
 #endif
@@ -547,15 +547,7 @@ void net_interface_up(void *intrfc_handle);
  */
 void net_interface_down(void *intrfc_handle);
 
-/* Stop DHCP client on given interface
- *
- * Stop the DHCP client on given interface state. Use net_get_sta_handle(),
- * net_get_uap_handle() to get interface handle.
- *
- * \param[in] intrfc_handle interface handle
- *
- * \return void
- */
+/* Compatibility hook for the pinned HAL. Interface events manage DHCPv4. */
 void net_interface_dhcp_stop(void *intrfc_handle);
 
 /* Configure IP address for interface

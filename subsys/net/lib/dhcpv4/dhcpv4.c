@@ -2234,6 +2234,7 @@ static void dhcpv4_handle_events(struct net_if *iface)
 
 		if (dhcpv4_has_bound_addr(iface)) {
 			iface->config.dhcpv4.attempts = 0U;
+			iface->config.dhcpv4.request_time = 0U;
 
 			/* Whichever of the two, what follows is a new exchange
 			 * rather than a continuation of the one that granted
@@ -2253,8 +2254,13 @@ static void dhcpv4_handle_events(struct net_if *iface)
 	if (dhcpv4_take_events(iface, DHCPV4_EVENT_IF_UP) != 0U && net_if_is_up(iface)) {
 		NET_DBG("Interface %p coming up", iface);
 
-		/* The timeout handler sends the request. */
-		dhcpv4_immediate_timeout(&iface->config.dhcpv4);
+		/* A queued IF_UP can predate this client's initial start.
+		 * Keep its startup deadline; reconnects resume immediately.
+		 */
+		if (iface->config.dhcpv4.state != NET_DHCPV4_INIT ||
+		    dhcpv4_request_timeleft(iface, k_uptime_get()) == 0U) {
+			dhcpv4_immediate_timeout(&iface->config.dhcpv4);
+		}
 	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV4_ACD)) {
@@ -2289,11 +2295,9 @@ static void dhcpv4_iface_event_handler(uint64_t mgmt_event, struct net_if *iface
 				       void *user_data __unused)
 {
 	switch (mgmt_event) {
-#ifdef CONFIG_NET_DHCPV4_RESTART_ON_IF_UP
 	case NET_EVENT_IF_UP:
 		dhcpv4_post_events(iface, DHCPV4_EVENT_IF_UP);
 		break;
-#endif /* CONFIG_NET_DHCPV4_RESTART_ON_IF_UP */
 	case NET_EVENT_IF_DOWN:
 		dhcpv4_post_events(iface, DHCPV4_EVENT_IF_DOWN);
 		break;
@@ -2305,9 +2309,7 @@ static void dhcpv4_iface_event_handler(uint64_t mgmt_event, struct net_if *iface
 /* Catch network interface UP or DOWN events and renew the address
  * if interface is coming back up again.
  */
-NET_MGMT_REGISTER_EVENT_HANDLER(dhcpv4_iface_events,
-				IS_ENABLED(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP) ?
-				(NET_EVENT_IF_UP | NET_EVENT_IF_DOWN) : NET_EVENT_IF_DOWN,
+NET_MGMT_REGISTER_EVENT_HANDLER(dhcpv4_iface_events, NET_EVENT_IF_UP | NET_EVENT_IF_DOWN,
 				dhcpv4_iface_event_handler, NULL);
 
 #if defined(CONFIG_NET_IPV4_ACD)

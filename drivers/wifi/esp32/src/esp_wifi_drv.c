@@ -144,6 +144,10 @@ struct esp32_wifi_runtime {
 #endif
 #if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
 	struct k_work_delayable roam_timeout_work;
+	uint8_t sta_bssid[WIFI_MAC_ADDR_LEN];
+	uint8_t sta_ssid[WIFI_SSID_MAX_LEN];
+	uint8_t sta_ssid_len;
+	bool sta_bssid_valid;
 #endif
 };
 
@@ -280,12 +284,7 @@ static void esp32_wifi_set_sta_ip(void)
 }
 
 #if defined(CONFIG_NET_IPV4)
-#if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-#define ESP32_WIFI_IPV4_EVENT_MASK                                                                 \
-	(NET_EVENT_IPV4_ADDR_ADD | NET_EVENT_IPV4_ACD_SUCCEED | NET_EVENT_IPV4_DHCP_BOUND)
-#else
 #define ESP32_WIFI_IPV4_EVENT_MASK (NET_EVENT_IPV4_ADDR_ADD | NET_EVENT_IPV4_ACD_SUCCEED)
-#endif
 
 static void wifi_event_handler(uint64_t mgmt_event, struct net_if *iface, void *info __unused,
 				size_t info_length __unused, void *user_data __unused)
@@ -299,11 +298,6 @@ static void wifi_event_handler(uint64_t mgmt_event, struct net_if *iface, void *
 	case NET_EVENT_IPV4_ACD_SUCCEED:
 		esp32_wifi_set_sta_ip();
 		break;
-#if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-	case NET_EVENT_IPV4_DHCP_BOUND:
-		wifi_mgmt_raise_connect_result_event(iface, WIFI_STATUS_CONN_SUCCESS);
-		break;
-#endif
 	default:
 		break;
 	}
@@ -753,9 +747,6 @@ static void esp32_wifi_handle_roam_timeout(void)
 
 	if (IS_ENABLED(CONFIG_ESP32_WIFI_SKIP_DHCP_ON_ROAMING)) {
 		net_if_dormant_on(esp32_wifi_iface);
-#if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-		net_dhcpv4_stop(esp32_wifi_iface);
-#endif
 	}
 
 	if (IS_ENABLED(CONFIG_ESP32_WIFI_STA_RECONNECT) && !esp32_data.disconnect_requested) {
@@ -956,20 +947,42 @@ static bool esp32_wifi_connect_may_retry(uint8_t reason)
 	}
 }
 
-static void esp_wifi_handle_sta_connect_event(void *event_data)
+static void esp_wifi_handle_sta_connect_event(const void *event_data, size_t event_data_size)
 {
-	ARG_UNUSED(event_data);
-
 	if (esp32_data.state == ESP32_STA_DISCONNECTING) {
 		LOG_DBG("Connected while aborting the attempt");
 		return;
 	}
 #if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
 	bool roamed = (esp32_data.state == ESP32_STA_ROAMING);
+	bool attachment_changed = false;
+
+	if (event_data != NULL && event_data_size >= sizeof(wifi_event_sta_connected_t)) {
+		wifi_event_sta_connected_t event;
+
+		memcpy(&event, event_data, sizeof(event));
+		if (event.ssid_len <= sizeof(esp32_data.sta_ssid)) {
+			attachment_changed = roamed && esp32_data.sta_bssid_valid &&
+				esp32_data.sta_ssid_len == event.ssid_len &&
+				memcmp(esp32_data.sta_ssid, event.ssid, event.ssid_len) == 0 &&
+				memcmp(esp32_data.sta_bssid, event.bssid, WIFI_MAC_ADDR_LEN) != 0;
+			memcpy(esp32_data.sta_bssid, event.bssid, WIFI_MAC_ADDR_LEN);
+			memcpy(esp32_data.sta_ssid, event.ssid, event.ssid_len);
+			esp32_data.sta_ssid_len = event.ssid_len;
+			esp32_data.sta_bssid_valid = true;
+		} else {
+			esp32_data.sta_bssid_valid = false;
+		}
+	} else {
+		esp32_data.sta_bssid_valid = false;
+	}
 
 	if (roamed) {
 		(void)k_work_cancel_delayable(&esp32_data.roam_timeout_work);
 	}
+#else
+	ARG_UNUSED(event_data);
+	ARG_UNUSED(event_data_size);
 #endif
 
 	esp32_wifi_connect_end();
@@ -977,6 +990,14 @@ static void esp_wifi_handle_sta_connect_event(void *event_data)
 	esp32_data.connect_no_ap = false;
 	esp32_data.connect_in_backoff = false;
 	esp32_data.state = ESP32_STA_CONNECTED;
+#if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
+	/* Report the roam before clearing dormancy: a down/up roam must not
+	 * also report an attachment change on an operational interface.
+	 */
+	if (attachment_changed) {
+		wifi_mgmt_sta_roamed(esp32_wifi_iface, esp32_data.sta_bssid);
+	}
+#endif
 	net_if_dormant_off(esp32_wifi_iface);
 	esp32_wifi_set_sta_ip();
 #if defined(CONFIG_ESP32_WIFI_SIGNAL_CHANGE_EVENT)
@@ -984,23 +1005,19 @@ static void esp_wifi_handle_sta_connect_event(void *event_data)
 #endif
 
 #if defined(CONFIG_ESP32_WIFI_WNM_SUPPORT)
-	/* The application was never told the link went down, so renewing the
-	 * address here is exactly what keeping it was meant to avoid.
-	 */
 	if (roamed) {
 		LOG_DBG("Roaming complete");
 
 		if (IS_ENABLED(CONFIG_ESP32_WIFI_SKIP_DHCP_ON_ROAMING)) {
+			/* The application was not notified of a link-down transition.
+			 * Restarting DHCP would discard the address retained during roaming.
+			 */
 			return;
 		}
 	}
 #endif
 
-#if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-	net_dhcpv4_start(esp32_wifi_iface);
-#else
 	wifi_mgmt_raise_connect_result_event(esp32_wifi_iface, WIFI_STATUS_CONN_SUCCESS);
-#endif
 }
 
 /* A transition the supplicant drives itself, which it reconnects from on its
@@ -1077,9 +1094,6 @@ static void esp_wifi_handle_sta_disconnect_event(void *event_data)
 	if (esp32_data.state == ESP32_STA_CONNECTED || esp32_data.state == ESP32_STA_ROAMING) {
 		link_lost = true;
 		net_if_dormant_on(esp32_wifi_iface);
-#if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-		net_dhcpv4_stop(esp32_wifi_iface);
-#endif
 		switch (event->reason) {
 		case WIFI_REASON_ASSOC_LEAVE:
 			result.disconn_reason = WIFI_REASON_DISCONN_USER_REQUEST;
@@ -1685,7 +1699,7 @@ void esp_wifi_event_handler(const char *event_base, int32_t event_id, void *even
 		net_if_dormant_on(esp32_wifi_iface);
 		break;
 	case WIFI_EVENT_STA_CONNECTED:
-		esp_wifi_handle_sta_connect_event(event_data);
+		esp_wifi_handle_sta_connect_event(event_data, event_data_size);
 		break;
 	case WIFI_EVENT_STA_DISCONNECTED:
 		esp_wifi_handle_sta_disconnect_event(event_data);

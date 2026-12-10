@@ -14,6 +14,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_MGMT_EVENT_LOG_LEVEL);
 #include <zephyr/linker/sections.h>
 
 #include <zephyr/net/dummy.h>
+#include <zephyr/net/net_event.h>
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/ztest.h>
@@ -126,6 +127,11 @@ static DEVICE_API(dummy, fake_iface_api) = {
 };
 
 NET_DEVICE_INIT(net_event_test, "net_event_test",
+		fake_dev_init, NULL,
+		NULL, NULL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
+		&fake_iface_api, DUMMY_L2, NET_L2_GET_CTX_TYPE(DUMMY_L2), 127);
+
+NET_DEVICE_INIT(net_attachment_test, "net_attachment_test",
 		fake_dev_init, NULL,
 		NULL, NULL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
 		&fake_iface_api, DUMMY_L2, NET_L2_GET_CTX_TYPE(DUMMY_L2), 127);
@@ -474,6 +480,235 @@ ZTEST(mgmt_fn_test_suite, test_mgmt_duplicate_handler)
 	zassert_equal(ret, 0, "Event is not processed");
 
 	net_mgmt_del_event_callback(&cb);
+}
+
+static K_SEM_DEFINE(attachment_event_sem, 0, 2);
+static struct net_if *attachment_event_iface;
+
+static void attachment_event_handler(uint64_t event, struct net_if *iface, void *info,
+				     size_t info_length, void *user_data)
+{
+	ARG_UNUSED(event);
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+
+	attachment_event_iface = iface;
+	k_sem_give(&attachment_event_sem);
+}
+
+NET_MGMT_REGISTER_EVENT_HANDLER(attachment_event, NET_EVENT_IF_ATTACHMENT_CHANGED,
+				attachment_event_handler, NULL);
+
+static K_SEM_DEFINE(attachment_barrier_sem, 0, 1);
+
+static void attachment_barrier_handler(uint64_t event, struct net_if *iface, void *info,
+				       size_t info_length, void *user_data)
+{
+	ARG_UNUSED(event);
+	ARG_UNUSED(iface);
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+
+	k_sem_give(&attachment_barrier_sem);
+}
+
+NET_MGMT_REGISTER_EVENT_HANDLER(attachment_barrier, TEST_MGMT_EVENT_UNHANDLED,
+				attachment_barrier_handler, NULL);
+
+static void attachment_event_barrier(void)
+{
+	net_mgmt_event_notify(TEST_MGMT_EVENT_UNHANDLED, NULL);
+	zassert_ok(k_sem_take(&attachment_barrier_sem, K_SECONDS(1)));
+}
+
+ZTEST(mgmt_fn_test_suite, test_attachment_changed)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+
+	zassert_not_null(iface);
+	zassert_true(net_if_is_up(iface));
+	attachment_event_barrier();
+	k_sem_reset(&attachment_event_sem);
+	net_if_lock(iface);
+	iface->attachment_notified = false;
+	net_if_unlock(iface);
+
+	net_if_dormant_on(iface);
+	net_if_attachment_changed(iface);
+	net_if_dormant_off(iface);
+	zassert_equal(k_sem_take(&attachment_event_sem, K_MSEC(50)), -EAGAIN);
+
+	net_if_attachment_changed(iface);
+	zassert_ok(k_sem_take(&attachment_event_sem, K_MSEC(100)));
+	net_if_attachment_changed(iface);
+	net_if_attachment_changed(iface);
+	zassert_equal_ptr(attachment_event_iface, iface);
+	zassert_true(net_if_is_up(iface));
+	zassert_equal(k_sem_take(&attachment_event_sem, K_MSEC(50)), -EAGAIN);
+
+	zassert_ok(k_sem_take(&attachment_event_sem, K_MSEC(1100)),
+		   "The latest report must be delivered after the rate limit");
+	zassert_equal_ptr(attachment_event_iface, iface);
+
+	net_if_attachment_changed(iface);
+	net_if_dormant_on(iface);
+	net_if_dormant_off(iface);
+	zassert_equal(k_sem_take(&attachment_event_sem, K_MSEC(1100)), -EAGAIN,
+		      "A report from before link loss must not be delivered");
+}
+
+static K_SEM_DEFINE(shared_attachment_sem, 0, 8);
+static struct net_if *shared_attachment_ifaces[2];
+static atomic_t shared_attachment_counts[2];
+static atomic_t requeue_attachment;
+static atomic_t attachment_callback_down;
+static atomic_t callback_order;
+static atomic_t down_order;
+static atomic_t attachment_order;
+
+static void shared_attachment_handler(uint64_t event, struct net_if *iface, void *info,
+				      size_t info_length, void *user_data)
+{
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+
+	if (event == NET_EVENT_IF_DOWN && iface == shared_attachment_ifaces[0]) {
+		atomic_set(&down_order, atomic_inc(&callback_order) + 1);
+		return;
+	}
+
+	if (event != NET_EVENT_IF_ATTACHMENT_CHANGED) {
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(shared_attachment_ifaces); i++) {
+		if (iface != shared_attachment_ifaces[i]) {
+			continue;
+		}
+
+		atomic_inc(&shared_attachment_counts[i]);
+		atomic_set(&attachment_order, atomic_inc(&callback_order) + 1);
+		if (i == 0U && atomic_cas(&requeue_attachment, 1, 0)) {
+			net_if_attachment_changed(iface);
+		}
+		if (i == 0U && atomic_cas(&attachment_callback_down, 1, 0)) {
+			net_if_dormant_on(iface);
+		}
+		k_sem_give(&shared_attachment_sem);
+	}
+}
+
+NET_MGMT_REGISTER_EVENT_HANDLER(shared_attachment_events,
+				NET_EVENT_IF_ATTACHMENT_CHANGED | NET_EVENT_IF_DOWN,
+				shared_attachment_handler, NULL);
+
+static void reset_shared_attachment(void)
+{
+	atomic_clear(&requeue_attachment);
+	atomic_clear(&attachment_callback_down);
+	shared_attachment_ifaces[0] = net_if_get_by_index(1);
+	shared_attachment_ifaces[1] = net_if_get_by_index(2);
+
+	for (size_t i = 0; i < ARRAY_SIZE(shared_attachment_ifaces); i++) {
+		struct net_if *iface = shared_attachment_ifaces[i];
+
+		zassert_not_null(iface);
+		net_if_dormant_on(iface);
+		(void)net_if_up(iface);
+		net_if_dormant_off(iface);
+		net_if_lock(iface);
+		iface->attachment_notified = false;
+		iface->attachment_pending = false;
+		net_if_unlock(iface);
+		atomic_clear(&shared_attachment_counts[i]);
+	}
+	attachment_event_barrier();
+	atomic_clear(&callback_order);
+	atomic_clear(&down_order);
+	atomic_clear(&attachment_order);
+	k_sem_reset(&shared_attachment_sem);
+}
+
+ZTEST(mgmt_fn_test_suite, test_attachment_multiple_interfaces)
+{
+	reset_shared_attachment();
+	net_if_attachment_changed(shared_attachment_ifaces[0]);
+	net_if_attachment_changed(shared_attachment_ifaces[1]);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	zassert_equal(atomic_get(&shared_attachment_counts[0]), 1);
+	zassert_equal(atomic_get(&shared_attachment_counts[1]), 1);
+
+	/* Cancel only the first interface's deferred report. */
+	net_if_attachment_changed(shared_attachment_ifaces[0]);
+	net_if_attachment_changed(shared_attachment_ifaces[1]);
+	net_if_dormant_on(shared_attachment_ifaces[0]);
+	net_if_dormant_off(shared_attachment_ifaces[0]);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_MSEC(1100)));
+	zassert_equal(atomic_get(&shared_attachment_counts[0]), 1);
+	zassert_equal(atomic_get(&shared_attachment_counts[1]), 2);
+	zassert_equal(k_sem_take(&shared_attachment_sem, K_MSEC(100)), -EAGAIN);
+}
+
+ZTEST(mgmt_fn_test_suite, test_attachment_reentrant_report)
+{
+	reset_shared_attachment();
+	atomic_set(&requeue_attachment, 1);
+	net_if_attachment_changed(shared_attachment_ifaces[0]);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_MSEC(1100)));
+	zassert_equal(atomic_get(&shared_attachment_counts[0]), 2);
+	zassert_equal(k_sem_take(&shared_attachment_sem, K_MSEC(100)), -EAGAIN);
+}
+
+ZTEST(mgmt_fn_test_suite, test_attachment_callback_link_down)
+{
+	reset_shared_attachment();
+	atomic_set(&attachment_callback_down, 1);
+	net_if_attachment_changed(shared_attachment_ifaces[0]);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	zassert_true(WAIT_FOR(atomic_get(&down_order) > 0, 100000, k_msleep(1)));
+	zassert_true(atomic_get(&down_order) > atomic_get(&attachment_order));
+	zassert_false(net_if_is_up(shared_attachment_ifaces[0]));
+	net_if_dormant_off(shared_attachment_ifaces[0]);
+}
+
+ZTEST(mgmt_fn_test_suite, test_attachment_earlier_deadline_kept)
+{
+	struct net_if *first;
+	struct net_if *second;
+	int64_t start;
+	int64_t elapsed;
+
+	reset_shared_attachment();
+	first = shared_attachment_ifaces[0];
+	second = shared_attachment_ifaces[1];
+
+	net_if_attachment_changed(first);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	start = k_uptime_get();
+	zassert_equal(atomic_get(&shared_attachment_counts[0]), 1);
+
+	k_msleep(500);
+	net_if_attachment_changed(second);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	zassert_equal(atomic_get(&shared_attachment_counts[1]), 1);
+	k_msleep(100);
+
+	/* The first deadline is about 500 ms earlier than the second. */
+	net_if_attachment_changed(first);
+	net_if_attachment_changed(second);
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	elapsed = k_uptime_get() - start;
+	zassert_equal(atomic_get(&shared_attachment_counts[0]), 2);
+	zassert_true(elapsed < 1200, "First deferred report arrived after %lld ms",
+		     (long long)elapsed);
+
+	zassert_ok(k_sem_take(&shared_attachment_sem, K_SECONDS(1)));
+	zassert_equal(atomic_get(&shared_attachment_counts[1]), 2);
 }
 
 ZTEST_SUITE(mgmt_fn_test_suite, NULL, NULL, NULL, NULL, NULL);

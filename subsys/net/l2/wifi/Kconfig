@@ -187,9 +187,11 @@ config WIFI_STA_AUTO_DHCPV4
 	depends on NET_DHCPV4
 	default y
 	help
-	  When enabled, the DHCPv4 client is automatically started
-	  by the Wi-Fi driver or supplicant after the STA connection
-	  is established.
+	  When enabled, the Wi-Fi management layer automatically starts
+	  the DHCPv4 client after a successful STA connection is reported.
+	  Offloaded interfaces keep their firmware-managed address configuration.
+	  NXP firmware without the supplicant starts DHCP before reporting the
+	  connection result because its connection sequence waits for a lease.
 	  If this option is disabled, the application layer is
 	  responsible for either manually starting the DHCPv4 client
 	  or configuring a static IPv4 address.

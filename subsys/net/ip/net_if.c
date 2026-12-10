@@ -33,6 +33,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include <zephyr/net/virtual.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/sys/iterable_sections.h>
+#include <zephyr/sys/minmax.h>
 
 #include "net_private.h"
 #include "../l2/ethernet/arp.h"
@@ -61,6 +62,9 @@ extern struct net_if _net_if_list_start[];
 extern struct net_if _net_if_list_end[];
 
 static struct net_if *default_iface;
+
+static void attachment_work_handler(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(attachment_work, attachment_work_handler);
 
 #if defined(CONFIG_NET_NATIVE_IPV4) || defined(CONFIG_NET_NATIVE_IPV6)
 static struct net_if_router routers[CONFIG_NET_MAX_ROUTERS];
@@ -6964,6 +6968,7 @@ static void notify_iface_up(struct net_if *iface)
 static void notify_iface_down(struct net_if *iface)
 {
 	net_if_flag_clear(iface, NET_IF_RUNNING);
+	iface->attachment_pending = false;
 	net_mgmt_event_notify(NET_EVENT_IF_DOWN, iface);
 
 	/* As in notify_iface_up(), drop net_if_lock() around the parts that
@@ -7227,6 +7232,85 @@ void net_if_dormant_off(struct net_if *iface)
 
 	if (net_if_flag_test_and_clear(iface, NET_IF_DORMANT)) {
 		update_operational_state(iface);
+	}
+
+	net_if_unlock(iface);
+}
+
+static uint32_t attachment_delay(struct net_if *iface, uint32_t now)
+{
+	uint32_t elapsed = now - iface->attachment_last_notify;
+
+	return iface->attachment_notified ?
+		MSEC_PER_SEC - min(elapsed, (uint32_t)MSEC_PER_SEC) : 0U;
+}
+
+static void attachment_process(struct net_if *iface, void *user_data)
+{
+	int64_t *next_deadline = user_data;
+	int64_t now_ticks;
+	uint32_t now;
+	uint32_t delay;
+
+	net_if_lock(iface);
+
+	if (!iface->attachment_pending) {
+		goto out;
+	}
+
+	if (!net_if_is_up(iface)) {
+		iface->attachment_pending = false;
+		goto out;
+	}
+
+	now_ticks = k_uptime_ticks();
+	now = (uint32_t)k_ticks_to_ms_floor64(now_ticks);
+	delay = attachment_delay(iface, now);
+	if (delay > 0U) {
+		int64_t deadline = now_ticks + K_MSEC(delay).ticks;
+
+		*next_deadline = min(*next_deadline, deadline);
+		goto out;
+	}
+
+	iface->attachment_pending = false;
+	iface->attachment_notified = true;
+	iface->attachment_last_notify = now;
+#if defined(CONFIG_NET_MGMT_EVENT)
+	net_mgmt_event_notify(NET_EVENT_IF_ATTACHMENT_CHANGED, iface);
+#endif
+out:
+	net_if_unlock(iface);
+}
+
+static void attachment_work_handler(struct k_work *work)
+{
+	int64_t next_deadline = INT64_MAX;
+
+	ARG_UNUSED(work);
+
+	net_if_foreach(attachment_process, &next_deadline);
+
+	if (next_deadline != INT64_MAX) {
+		/* Preserve an immediate pass queued by a report during this scan. */
+		int64_t remaining = max(next_deadline - k_uptime_ticks(), INT64_C(0));
+
+		(void)net_work_schedule(&attachment_work, K_TICKS(remaining));
+	}
+}
+
+void net_if_attachment_changed(struct net_if *iface)
+{
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_lock(iface);
+
+	if (net_if_is_up(iface) && !iface->attachment_pending) {
+		iface->attachment_pending = true;
+		/* Wake the shared worker even if another interface has a later deadline. */
+		(void)net_work_reschedule(&attachment_work, K_NO_WAIT);
 	}
 
 	net_if_unlock(iface);
