@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <nxp/mcx/mcxc/pinctrl/MCXC454VLK-pinctrl.h>
+
+&pinctrl {
+	lpuart0_default: lpuart0-default {
+		group0 {
+			pinmux = <LPUART0_RXD_P0_2>, <LPUART0_TXD_P0_3>;
+			bias-pull-up;
+			drive-strength = "low";
+			slew-rate = "fast";
+			input-enable;
+		};
+	};
+};
