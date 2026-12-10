@@ -13,7 +13,6 @@
 #include <string.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net/net_if.h>
-#include <zephyr/net/dhcpv4.h>
 #include <zephyr/random/random.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
@@ -1050,12 +1049,6 @@ static void airoc_join_up(const struct device *dev)
 	memset(join->key, 0, sizeof(join->key));
 	data->tx.pace_end = sys_timepoint_calc(K_MSEC(CONFIG_WIFI_AIROC_NATIVE_TX_PACE_MS));
 	net_if_dormant_off(data->iface);
-#if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
-	/* A running client restarts by itself when the interface comes up. */
-	if (data->iface->config.dhcpv4.state == NET_DHCPV4_DISABLED) {
-		net_dhcpv4_restart(data->iface);
-	}
-#endif
 	wifi_mgmt_raise_connect_result_event(data->iface, 0);
 }
 
