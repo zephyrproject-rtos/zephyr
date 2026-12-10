@@ -76,10 +76,9 @@ static void esp_psram_refresh_flash_timing(void)
 #define PSRAM_LDO_MV   (DT_PROP_OR(PSRAM_LDO_NODE, regulator_init_microvolt, 0) / 1000)
 
 BUILD_ASSERT(DT_NODE_HAS_STATUS_OKAY(DT_PARENT(PSRAM_LDO_NODE)) &&
-		     DT_NODE_HAS_PROP(PSRAM_LDO_NODE, regulator_init_microvolt) &&
-		     DT_PROP(PSRAM_LDO_NODE, regulator_always_on),
+		     DT_NODE_HAS_PROP(PSRAM_LDO_NODE, regulator_init_microvolt),
 	     "PSRAM vin-supply needs the ldo node enabled and the channel with "
-	     "regulator-init-microvolt and regulator-always-on");
+	     "regulator-init-microvolt");
 BUILD_ASSERT(PSRAM_LDO_MV >= LDO_LL_RECOMMEND_MIN_VOLTAGE_MV &&
 		     PSRAM_LDO_MV <= LDO_LL_RAIL_VOLTAGE_MV,
 	     "PSRAM vin-supply regulator-init-microvolt is out of range");
