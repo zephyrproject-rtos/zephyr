@@ -370,7 +370,11 @@ struct coap_packet {
 #endif
 #if defined(CONFIG_COAP_OSCORE) || defined(__DOXYGEN__)
 	/**
-	 * Not-NULL if the packet was received OSCORE protected
+	 * Not-NULL if the packet was received OSCORE protected.
+	 *
+	 * The CoAP server sets it on a verified request to the context
+	 * coap_oscore_context_add() returned. Only valid until the resource
+	 * handler returns.
 	 * @kconfig_dep{CONFIG_COAP_OSCORE}
 	 */
 	struct coap_oscore_context *oscore_ctx;
