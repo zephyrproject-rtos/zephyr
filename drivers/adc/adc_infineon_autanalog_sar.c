@@ -380,7 +380,13 @@ static int start_read(const struct device *dev, const struct adc_sequence *seque
 {
 	struct ifx_autanalog_sar_adc_data *data = dev->data;
 
-	if (sequence->buffer_size < (sizeof(int16_t) * POPCOUNT(sequence->channels))) {
+	size_t required_size = sizeof(int16_t) * POPCOUNT(sequence->channels);
+
+	if (sequence->options != NULL) {
+		required_size *= 1U + sequence->options->extra_samplings;
+	}
+
+	if (sequence->buffer_size < required_size) {
 		LOG_ERR("Buffer too small");
 		return -ENOMEM;
 	}
