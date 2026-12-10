@@ -31,6 +31,13 @@
 #endif
 #endif
 
+/* v79 and later keep qfloat extension bits in each HVX V register */
+#if defined(__HEXAGON_ARCH__) && (__HEXAGON_ARCH__ >= 79)
+#define HEXAGON_HVX_QFEXT 1
+/* Vectors holding the qfext bits of V0-V31, eight registers each */
+#define HEXAGON_HVX_QFEXT_VECS 4
+#endif
+
 #ifndef _ASMLANGUAGE
 #include <stdbool.h>
 #include <zephyr/types.h>
@@ -101,6 +108,10 @@ typedef struct _callee_saved _callee_saved_t;
 struct _hvx_context {
 	/** V0-V31 */
 	uint8_t v[32][128];
+#ifdef HEXAGON_HVX_QFEXT
+	/** qfloat extension bits, V<8k+n> in bit n of each byte of qfext[k] */
+	uint8_t qfext[HEXAGON_HVX_QFEXT_VECS][128];
+#endif
 	/** Q0-Q3, Q<n> in bit n of each byte */
 	uint8_t q[128];
 } __aligned(128);

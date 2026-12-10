@@ -30,8 +30,13 @@
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
 BUILD_ASSERT(!IS_ENABLED(CONFIG_SMP));
-BUILD_ASSERT(sizeof(struct _hvx_context) == 33U * HEXAGON_HVX_VLEN);
-BUILD_ASSERT(offsetof(struct _hvx_context, q) == 32U * HEXAGON_HVX_VLEN);
+
+/* vmem ignores the low address bits, every vector must be VLEN aligned */
+BUILD_ASSERT((offsetof(struct _hvx_context, v) % HEXAGON_HVX_VLEN) == 0U);
+BUILD_ASSERT((offsetof(struct _hvx_context, q) % HEXAGON_HVX_VLEN) == 0U);
+#ifdef HEXAGON_HVX_QFEXT
+BUILD_ASSERT((offsetof(struct _hvx_context, qfext) % HEXAGON_HVX_VLEN) == 0U);
+#endif
 
 /* SSR.XA is 3 bits wide */
 #define HVX_MAX_CONTEXTS 8U

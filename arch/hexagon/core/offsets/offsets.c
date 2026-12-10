@@ -23,4 +23,13 @@ GEN_OFFSET_SYM(_callee_saved_t, r29_sp);
 GEN_OFFSET_SYM(_callee_saved_t, r30_fp);
 GEN_OFFSET_SYM(_callee_saved_t, r31_lr);
 
+#ifdef CONFIG_HEXAGON_HVX
+GEN_OFFSET_STRUCT(_hvx_context, v);
+GEN_OFFSET_STRUCT(_hvx_context, q);
+#ifdef HEXAGON_HVX_QFEXT
+GEN_OFFSET_STRUCT(_hvx_context, qfext);
+GEN_ABSOLUTE_SYM(__struct__hvx_context_v31_OFFSET, offsetof(struct _hvx_context, v[31]));
+#endif
+#endif
+
 GEN_ABS_SYM_END
