@@ -598,6 +598,7 @@ static const char *const oscore_separate_mixed_path[] = {"separatem", NULL};
 static const char *const oscore_ctx_path[] = {"ctx", NULL};
 static const char *const oscore_protected_path[] = {"protected", NULL};
 static const char *const oscore_denied_path[] = {"denied", NULL};
+static const char *const oscore_separate_protected_path[] = {"separatep", NULL};
 
 /* clang-format off */
 COAP_RESOURCE_DEFINE(oscore_e2e_resource, oscore_secure_service,
@@ -671,6 +672,14 @@ COAP_RESOURCE_DEFINE(oscore_denied_resource, oscore_mixed_service,
 			{
 				.path = oscore_denied_path,
 				.get = oscore_denied_get,
+			}
+);
+
+COAP_RESOURCE_DEFINE(oscore_separate_protected_resource, oscore_mixed_service,
+			{
+				.path = oscore_separate_protected_path,
+				.get = oscore_separate_get,
+				.oscore_required = true,
 			}
 );
 /* clang-format on */
@@ -3427,6 +3436,48 @@ ZTEST(coap_oscore, test_oscore_handler_denies_protected_request)
 		zassert_equal(oscore_raw_exchange(sock, &dst, client_ctx, msg, msg_len),
 			      COAP_RESPONSE_CODE_UNAUTHORIZED, "Request %d", i);
 	}
+
+	oscore_mixed_stop(sock);
+}
+
+/*
+ * A separate response for a resource that requires OSCORE is not sent when the
+ * exchange that says how to protect it is gone.
+ */
+ZTEST(coap_oscore, test_oscore_resource_required_deferred_after_expiry_dropped)
+{
+	uint8_t reqbuf[COAP_BUF_SIZE];
+	uint8_t recvbuf[COAP_BUF_SIZE];
+	uint8_t token[] = {0x1A, 0x2B, 0x3C, 0x4E};
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_mixed_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct coap_oscore_exchange *entry;
+	struct coap_packet req;
+	int sock = oscore_mixed_start(client_ctx);
+	int ret;
+
+	oscore_deferred.valid = false;
+
+	ret = oscore_build_request(&req, reqbuf, sizeof(reqbuf), COAP_TYPE_CON, COAP_METHOD_GET,
+				   token, sizeof(token), 0x7301, "separatep", -1);
+	zassert_ok(ret, "Failed to build request (%d)", ret);
+	ret = oscore_send_protected(sock, client_ctx, &dst, &req);
+	zassert_ok(ret, "Failed to send request (%d)", ret);
+
+	ret = oscore_recv(sock, LONG_TIMEOUT, recvbuf, sizeof(recvbuf));
+	zassert_true(ret > 0, "Timed out waiting for empty ACK (%d)", ret);
+	zassert_true(oscore_deferred.valid, "Separate handler must have run");
+
+	entry = coap_oscore_exchange_find(oscore_mixed_service.data->oscore_exchange_cache,
+					  net_sad(&oscore_deferred.addr), oscore_deferred.addr_len,
+					  oscore_deferred.token, oscore_deferred.tkl);
+	zassert_not_null(entry, "Exchange must exist before expiry");
+	entry->timestamp = k_uptime_get() - CONFIG_COAP_OSCORE_EXCHANGE_LIFETIME_MS - 1000;
+
+	ret = oscore_send_deferred_response(&oscore_separate_protected_resource);
+	zassert_equal(ret, -EACCES, "Response must not be sent without OSCORE (%d)", ret);
+	ret = oscore_recv(sock, SHORT_TIMEOUT, recvbuf, sizeof(recvbuf));
+	zassert_equal(ret, -ETIMEDOUT, "Nothing may be sent (%d)", ret);
 
 	oscore_mixed_stop(sock);
 }
