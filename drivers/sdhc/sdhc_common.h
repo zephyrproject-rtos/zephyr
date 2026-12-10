@@ -75,6 +75,7 @@ struct sdhc_common_config {
 	bool mmc_hs200_1_8v;            /**< HS200 support */
 	bool mmc_hs400_1_8v;            /**< HS400 support */
 	bool mmc_hs400_enhanced_strobe; /**< HS400 enhanced strobe mode support */
+	bool non_removable;             /**< Card is non-removable */
 };
 
 /**
@@ -93,6 +94,7 @@ struct sdhc_common_config {
 		.mmc_hs200_1_8v = DT_PROP(node_id, mmc_hs200_1_8v),                                \
 		.mmc_hs400_1_8v = DT_PROP(node_id, mmc_hs400_1_8v),                                \
 		.mmc_hs400_enhanced_strobe = DT_PROP(node_id, mmc_hs400_enhanced_strobe),          \
+		.non_removable = DT_PROP_OR(node_id, non_removable, false),                        \
 	}
 
 /**
