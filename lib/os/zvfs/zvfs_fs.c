@@ -26,6 +26,7 @@
 #include <zephyr/sys/fdtable.h>
 #include <zephyr/sys/zvfs_fs.h>
 
+#include <zephyr/sys/internal/fdtable_priv.h>
 #include "zvfs_fs_priv.h"
 
 static struct zvfs_fs_desc desc_array[CONFIG_ZVFS_FS_DESC_MAX];
@@ -82,6 +83,17 @@ static int posix_mode_to_zephyr(int mf)
 	}
 
 	return mode;
+}
+
+/* a descriptor open for writing, no longer: the file can be run again */
+static void fs_text_put(const char *path, int flags)
+{
+	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY) && ((flags & ZVFS_O_ACCMODE) != ZVFS_O_RDONLY)) {
+		struct zvfs_stat st;
+
+		zvfs_fs_identity(path, &st);
+		z_zvfs_text_write_put(st.dev, st.ino);
+	}
 }
 
 int z_impl_zvfs_open(const char *name, int flags, int mode)
@@ -169,8 +181,19 @@ int z_impl_zvfs_open(const char *name, int flags, int mode)
 		}
 	}
 
+	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY) && ((flags & ZVFS_O_ACCMODE) != ZVFS_O_RDONLY)) {
+		struct zvfs_stat st;
+
+		/* not while a process runs the file */
+		zvfs_fs_identity(name, &st);
+		rc = z_zvfs_text_write_get(st.dev, st.ino);
+		if (rc < 0) {
+			goto out_err;
+		}
+	}
 	rc = fs_open(&ptr->file, name, zmode);
 	if (rc < 0) {
+		fs_text_put(name, flags);
 		goto out_err;
 	}
 
@@ -348,6 +371,7 @@ static int fs_close_vmeth(void *obj)
 	int rc;
 
 	rc = fs_close(&ptr->file);
+	fs_text_put(ptr->path, ptr->flags);
 	zvfs_record_lock_drop_obj(ptr);
 	zvfs_fs_desc_free(ptr);
 

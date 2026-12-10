@@ -141,6 +141,53 @@ static inline bool z_zvfs_mmap_is_shared(uintptr_t start)
 }
 #endif
 
+#ifdef CONFIG_ZVFS_TEXT_BUSY
+/* a descriptor opens the file for writing; -ETXTBSY while a process has it as its image */
+int z_zvfs_text_write_get(uint32_t dev, uint64_t ino);
+void z_zvfs_text_write_put(uint32_t dev, uint64_t ino);
+/*
+ * A process takes the file at @a path as its image, its identity returned;
+ * -ETXTBSY while a descriptor has it open for writing. One more process
+ * shares a held image through z_zvfs_text_exec_share(); each puts it back.
+ */
+int z_zvfs_text_exec_get(const char *path, uint32_t *dev, uint64_t *ino);
+void z_zvfs_text_exec_share(uint32_t dev, uint64_t ino);
+void z_zvfs_text_exec_put(uint32_t dev, uint64_t ino);
+#else
+static inline int z_zvfs_text_write_get(uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+	return 0;
+}
+
+static inline void z_zvfs_text_write_put(uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+}
+
+static inline int z_zvfs_text_exec_get(const char *path, uint32_t *dev, uint64_t *ino)
+{
+	ARG_UNUSED(path);
+	*dev = 0;
+	*ino = 0;
+	return 0;
+}
+
+static inline void z_zvfs_text_exec_share(uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+}
+
+static inline void z_zvfs_text_exec_put(uint32_t dev, uint64_t ino)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+}
+#endif /* CONFIG_ZVFS_TEXT_BUSY */
+
 /** zvfs_poll_prepare_fd() armed *pev with the fd's wait condition(s) */
 #define ZVFS_POLL_PREPARED 0
 /** zvfs_poll_prepare_fd() found the fd ready without waiting */
