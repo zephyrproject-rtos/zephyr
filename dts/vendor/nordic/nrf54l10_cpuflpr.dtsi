@@ -32,15 +32,3 @@
 		};
 	};
 };
-
-&rram_controller {
-	cpuflpr_rram: rram@ed000 {
-		compatible = "soc-nv-flash";
-		reg = <0xed000 DT_SIZE_K(64)>;
-		ranges = <0x0 0xed000 DT_SIZE_K(64)>;
-		#address-cells = <1>;
-		#size-cells = <1>;
-		erase-block-size = <4096>;
-		write-block-size = <16>;
-	};
-};
