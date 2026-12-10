@@ -2,23 +2,26 @@
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig ADC_ADS1220
-	bool "Texas Instruments ADS1220 ADC driver"
+	bool "Texas Instruments ADS1120/ADS1220 ADC driver"
 	default y
-	depends on DT_HAS_TI_ADS1220_ENABLED
+	depends on DT_HAS_TI_ADS1120_ENABLED || DT_HAS_TI_ADS1220_ENABLED
 	select SPI
-	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS1220),drdy-gpios)
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS1220),drdy-gpios) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS1120),drdy-gpios)
 	select ADC_CONFIGURABLE_INPUTS
 	select ADC_CONFIGURABLE_EXCITATION_CURRENT_SOURCE_PIN
 	help
-	  Enable the driver for Texas Instruments ADS1220 24-bit, 4-channel,
-	  low-power Delta-Sigma ADC with integrated PGA, VREF, SPI interface,
-	  and two IDACs.
+	  Enable the driver for Texas Instruments ADS1120 16-bit and ADS1220
+	  24-bit, 4-channel, low-power Delta-Sigma ADC with integrated PGA,
+	  VREF, SPI interface, and two IDACs.
 
-	  The ADS1220 is a precision ADC designed for high-resolution measurements
-	  in sensor applications such as temperature, pressure, and strain sensing.
+	  The ADS1x20 is a precision ADC designed for high-resolution
+	  measurements in sensor applications such as temperature, pressure,
+	  and strain sensing.
 
 	  Features supported by this driver:
-	  - 24-bit resolution with up to 2000 samples per second
+	  - 16-bit (ADS1120) or 24-bit (ADS1220) resolution with up to 2000
+	    samples per second
 	  - 4 multiplexed input channels (single-ended and differential)
 	  - Programmable gain amplifier (1 to 128)
 	  - Internal 2.048V reference or external reference

@@ -30,9 +30,6 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 /** Number of channel ids, each with its own configuration */
 #define ADS1220_CHANNELS 8
 
-/** ADC resolution in bits */
-#define ADS1220_RESOLUTION 24
-
 /** Internal reference voltage in mV */
 #define ADS1220_REF_INTERNAL 2048
 
@@ -88,8 +85,8 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 /** Offset of the read back registers in the configuration transfer */
 #define ADS1220_CONFIG_RREG_OFFSET (1 + ADS1220_REG_COUNT + 1)
 
-/** Length of a result read: RDATA and 3 bytes */
-#define ADS1220_READ_LEN 4
+/** Maximum length of a result read: RDATA and 3 bytes */
+#define ADS1220_READ_LEN_MAX 4
 
 /** Number of results of a majority read */
 #define ADS1220_MAJORITY_COUNT 3
@@ -120,6 +117,8 @@ struct ads1220_config {
 	bool continuous_convert;
 	/** Read every result three times */
 	bool majority_read;
+	/** Resolution of the results in bits */
+	uint8_t resolution;
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
 	/** Uptime in ms from which the device is supplied */
@@ -161,9 +160,9 @@ struct ads1220_data {
 	/** Channels of the current sampling that are left */
 	uint32_t pending;
 	/** Current buffer pointer for conversions */
-	int32_t *buffer;
+	uint8_t *buffer;
 	/** Start of the results of the current sampling */
-	int32_t *repeat_buffer;
+	uint8_t *repeat_buffer;
 	struct k_sem data_ready_signal;
 	/** GPIO callback for data ready interrupt */
 	struct gpio_callback callback_data_ready;
@@ -315,7 +314,11 @@ static int ads1220_convert(const struct device *dev, const struct ads1220_channe
 
 static int32_t ads1220_decode(const struct device *dev, const uint8_t *buf)
 {
-	ARG_UNUSED(dev);
+	const struct ads1220_config *config = dev->config;
+
+	if (config->resolution == 16) {
+		return (int16_t)sys_get_be16(buf);
+	}
 
 	return sign_extend(sys_get_be24(buf), 23);
 }
@@ -328,9 +331,9 @@ static int32_t ads1220_decode(const struct device *dev, const uint8_t *buf)
 static int ads1220_read_sample(const struct device *dev, int32_t *result)
 {
 	const struct ads1220_config *config = dev->config;
-	const size_t len = ADS1220_READ_LEN;
-	uint8_t tx[ADS1220_MAJORITY_COUNT * ADS1220_READ_LEN] = {0};
-	uint8_t rx[ADS1220_MAJORITY_COUNT * ADS1220_READ_LEN];
+	const size_t len = 1 + (config->resolution / 8);
+	uint8_t tx[ADS1220_MAJORITY_COUNT * ADS1220_READ_LEN_MAX] = {0};
+	uint8_t rx[ADS1220_MAJORITY_COUNT * ADS1220_READ_LEN_MAX];
 	int32_t val[ADS1220_MAJORITY_COUNT];
 	int ret;
 
@@ -414,6 +417,7 @@ static int ads1220_measure(const struct device *dev, uint8_t channel_id, int32_t
 /* Measure all channels of a sampling in ascending order */
 static int ads1220_acquire(const struct device *dev)
 {
+	const struct ads1220_config *config = dev->config;
 	struct ads1220_data *data = dev->data;
 	int32_t result;
 	uint8_t channel_id;
@@ -429,8 +433,13 @@ static int ads1220_acquire(const struct device *dev)
 			return ret;
 		}
 
-		*data->buffer = result;
-		data->buffer++;
+		if (config->resolution == 16) {
+			*(int16_t *)data->buffer = (int16_t)result;
+			data->buffer += sizeof(int16_t);
+		} else {
+			*(int32_t *)data->buffer = result;
+			data->buffer += sizeof(int32_t);
+		}
 
 		data->pending &= ~BIT(channel_id);
 	}
@@ -725,12 +734,14 @@ static int ads1220_channel_setup(const struct device *dev,
 
 static int ads1220_validate_sequence(const struct device *dev, const struct adc_sequence *sequence)
 {
+	const struct ads1220_config *config = dev->config;
 	struct ads1220_data *data = dev->data;
+	size_t sample_size;
 	size_t needed;
 
-	if (sequence->resolution != ADS1220_RESOLUTION) {
+	if (sequence->resolution != config->resolution) {
 		LOG_ERR("Invalid resolution %d, must be %d", sequence->resolution,
-			ADS1220_RESOLUTION);
+			config->resolution);
 		return -EINVAL;
 	}
 
@@ -744,7 +755,13 @@ static int ads1220_validate_sequence(const struct device *dev, const struct adc_
 		return -ENOTSUP;
 	}
 
-	needed = POPCOUNT(sequence->channels) * sizeof(int32_t);
+	if (config->resolution == 16) {
+		sample_size = sizeof(int16_t);
+	} else {
+		sample_size = sizeof(int32_t);
+	}
+
+	needed = POPCOUNT(sequence->channels) * sample_size;
 	if (sequence->options != NULL) {
 		needed *= (1 + sequence->options->extra_samplings);
 	}
@@ -903,7 +920,7 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 #define ADS1220_DTS_CHANNEL_CFG(t, inst)                                                           \
 	COND_CODE_1(DT_NODE_EXISTS(ADS1220_CH0(inst)), (&t##_dts_channel_cfg_##inst), (NULL))
 
-#define ADS1220_INIT(inst, t)                                                                      \
+#define ADS1220_INIT(inst, t, res)                                                                 \
 	static K_KERNEL_STACK_DEFINE(t##_stack_##inst,                                             \
 				     CONFIG_ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE);            \
 	ADS1220_DTS_CHANNEL(t, inst)                                                               \
@@ -920,6 +937,7 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 		.pga_bypass = DT_INST_PROP(inst, pga_bypass),                                      \
 		.continuous_convert = DT_INST_PROP(inst, continuous_convert),                      \
 		.majority_read = DT_INST_PROP(inst, ti_majority_read),                             \
+		.resolution = res,                                                                 \
 		.oscillator_frequency_hz = DT_INST_PROP(inst, oscillator_frequency),               \
 		.power_up_time_ms = DT_INST_PROP(inst, power_up_time_ms),                          \
 		.settling_time_us = DT_INST_PROP(inst, settling_time_us),                          \
@@ -933,4 +951,8 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 			      POST_KERNEL, CONFIG_ADC_INIT_PRIORITY, &ads1220_driver_api);
 
 #define DT_DRV_COMPAT ti_ads1220
-DT_INST_FOREACH_STATUS_OKAY_VARGS(ADS1220_INIT, ads1220)
+DT_INST_FOREACH_STATUS_OKAY_VARGS(ADS1220_INIT, ads1220, 24)
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT ti_ads1120
+DT_INST_FOREACH_STATUS_OKAY_VARGS(ADS1220_INIT, ads1120, 16)
