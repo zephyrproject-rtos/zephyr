@@ -1,0 +1,15 @@
+# Copyright 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+config MFD_MP2733
+	bool "MP2733 multi-function device driver"
+	default y
+	depends on DT_HAS_MPS_MP2733_ENABLED
+	select I2C
+	help
+	  Enable the multi-function device driver for the MPS MP2733
+	  1-Cell, 1.5A Buck Charger.
+
+	  The MP2733 exposes its battery charger and I2C register access,
+	  ADC readings, USB type detection and safety timer status through
+	  the MFD's public API.
