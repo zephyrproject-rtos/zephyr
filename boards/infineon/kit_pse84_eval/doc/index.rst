@@ -772,6 +772,99 @@ CM33-NS image boots the CM55 on reset):
    west flash -d build_multicore_55
    west flash -d build_multicore_33
 
+Multi-image DFU over BLE
+========================
+
+The board supports Device Firmware Upgrade (DFU) over Bluetooth Low Energy (BLE)
+for the multicore configuration, allowing both the CM33-NS and CM55 images to be
+updated remotely.
+
+The :zephyr:code-sample:`smp-svr` sample serves as the primary CM33-NS
+application, advertising over BLE and routing incoming updates to the
+appropriate flash partitions (image ``0`` targets CM33-NS and image ``1`` targets
+CM55).
+
+.. note::
+
+   Because CM55 executes in-place (XIP) from the same external QSPI flash,
+   disable LittleFS and the file system / storage-erase MCUmgr groups in the
+   ``smp_svr`` build so LittleFS does not format the flash at boot and interrupt
+   CM55 XIP execution. Enable
+   :kconfig:option:`CONFIG_MCUMGR_GRP_IMG_ALLOW_CONFIRM_NON_ACTIVE_IMAGE_ANY` to
+   allow CM33-NS to confirm CM55 updates.
+
+Step 1 — MCUBoot bootloader
+---------------------------
+
+.. code-block:: shell
+
+   west build -b kit_pse84_eval/pse846gps2dbzc4a/m33 \
+       bootloader/mcuboot/boot/zephyr -d build_mcuboot3 \
+       -- -DCONFIG_UPDATEABLE_IMAGE_NUMBER=3
+
+Step 2 — CM33-NS smp_svr application
+------------------------------------
+
+Build the ``smp_svr`` sample with BLE, slot, and multi-image DFU configurations.
+The CM33-NS image must be built first.
+
+.. code-block:: shell
+
+   west build -b kit_pse84_eval/pse846gps2dbzc4a/m33/ns \
+       -d build_multicore_33 samples/subsys/mgmt/mcumgr/smp_svr \
+       -- -DCONFIG_PSOC_EDGE_M55_SRF_SUPPORT=y \
+          -DCONFIG_UPDATEABLE_IMAGE_NUMBER=2 \
+          -DCONFIG_MCUMGR_GRP_IMG_UPDATABLE_IMAGE_NUMBER=2 \
+          -DCONFIG_MCUMGR_GRP_IMG_FRUGAL_LIST=y \
+          -DCONFIG_MCUMGR_GRP_IMG_ALLOW_CONFIRM_NON_ACTIVE_IMAGE_ANY=y \
+          -DCONFIG_FILE_SYSTEM=n \
+          -DCONFIG_FILE_SYSTEM_LITTLEFS=n \
+          -DCONFIG_MCUMGR_GRP_FS=n \
+          -DCONFIG_MCUMGR_GRP_ZBASIC=n \
+          -DCONFIG_MCUMGR_GRP_ZBASIC_STORAGE_ERASE=n \
+          -DEXTRA_CONF_FILE="${ZEPHYR_BASE}/boards/infineon/kit_pse84_eval/kit_pse84_eval_slot.conf;${ZEPHYR_BASE}/samples/subsys/mgmt/mcumgr/smp_svr/bt.conf" \
+          -DEXTRA_DTC_OVERLAY_FILE="${ZEPHYR_BASE}/boards/infineon/kit_pse84_eval/kit_pse84_eval_scb2_disable.overlay;${ZEPHYR_BASE}/boards/infineon/kit_pse84_eval/kit_pse84_eval_dfu_multi.overlay"
+
+Step 3 — CM55 application
+-------------------------
+
+Point the CM55 build at the CM33-NS build directory. Any application can be used
+(for example, ``blinky``).
+
+.. code-block:: shell
+
+   west build -b kit_pse84_eval/pse846gps2dbzc4a/m55 \
+       -d build_multicore_55 samples/basic/blinky \
+       -- -DCONFIG_PSOC_EDGE_M55_SRF_SUPPORT=y \
+          -DPSE84_CM33_BUILD_DIR=<absolute-path-to>/build_multicore_33 \
+          -DEXTRA_CONF_FILE="${ZEPHYR_BASE}/boards/infineon/kit_pse84_eval/kit_pse84_eval_slot.conf" \
+          -DEXTRA_DTC_OVERLAY_FILE="${ZEPHYR_BASE}/boards/infineon/kit_pse84_eval/kit_pse84_eval_scb4_disable.overlay"
+
+Step 4 — Flashing and OTA Update
+--------------------------------
+
+Flash the baseline images:
+
+.. code-block:: shell
+
+   west flash -d build_mcuboot3 --erase
+   west flash -d build_multicore_55
+   west flash -d build_multicore_33
+
+Follow the DFU workflow described in :zephyr:code-sample:`smp-svr` using an
+MCUmgr client tool from :ref:`mcumgr_tools_libraries`:
+
+#. Connect over BLE to the device advertising as ``Zephyr``.
+#. Upload ``build_multicore_55/zephyr/zephyr.signed.bin`` targeting image
+   ``1`` (CM55), using a small transfer window size (for example, ``1``) for
+   BLE reliability.
+#. List the images to obtain the hash of the newly uploaded image in
+   ``image=1 slot=1``.
+#. Mark the uploaded image for test using its hash and reset the device
+   remotely so MCUBoot swaps it into the primary slot.
+#. After reboot, verify ``image=1 slot=0`` is active and confirm its hash so
+   MCUBoot does not revert on the next reset.
+
 References
 **********
 
