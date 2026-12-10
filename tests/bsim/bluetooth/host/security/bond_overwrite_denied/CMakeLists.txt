@@ -11,6 +11,7 @@ target_link_libraries(app PRIVATE babblekit)
 target_sources(app PRIVATE
   src/bs_bt_utils.c
   src/central.c
+  src/central_denies.c
   src/main.c
   src/peripheral.c
 )

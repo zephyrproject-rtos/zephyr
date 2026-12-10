@@ -9,6 +9,7 @@
 
 void central(void);
 void peripheral(void);
+struct bst_test_list *install_central_denies(struct bst_test_list *tests);
 
 static const struct bst_test_instance test_to_add[] = {
 	{
@@ -27,7 +28,7 @@ static struct bst_test_list *install(struct bst_test_list *tests)
 	return bst_add_tests(tests, test_to_add);
 };
 
-bst_test_install_t test_installers[] = {install, NULL};
+bst_test_install_t test_installers[] = {install, install_central_denies, NULL};
 
 int main(void)
 {
