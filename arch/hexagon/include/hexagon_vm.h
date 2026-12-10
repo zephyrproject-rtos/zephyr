@@ -49,6 +49,9 @@
 /* Special trap0 numbers */
 #define HEXAGON_VM_hwconfig    31
 
+/* GSR fields of a guest event */
+#define HEXAGON_VM_GSR_IE_BIT 30
+
 /* Page table entry bits */
 #define __HVM_PDE_S_4KB   0
 #define __HVM_PDE_S_16KB  1
