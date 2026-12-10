@@ -27,3 +27,27 @@ tests:
       - ai_m62_12f_kit # Requires binary blobs to build
       - ai_m64p_32s_kit # Requires binary blobs to build
       - maix_m0s_dock # Requires binary blobs to build
+  net.wifi.no_auto_dhcpv4:
+    filter: not (CONFIG_64BIT and CONFIG_WIFI_NM_WPA_SUPPLICANT)
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_WIFI_STA_AUTO_DHCPV4=n
+    tags:
+      - wifi
+      - net
+  net.wifi.driver_managed_dhcpv4:
+    filter: not (CONFIG_64BIT and CONFIG_WIFI_NM_WPA_SUPPLICANT)
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_WIFI_TEST_DHCPV4_DRIVER_MANAGED=y
+    tags:
+      - wifi
+      - net

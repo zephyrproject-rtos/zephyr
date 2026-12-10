@@ -12,3 +12,7 @@ config WIFI_TEST_ENABLE
 	default y
 	select WIFI
 	select WIFI_USE_NATIVE_NETWORKING
+
+config WIFI_TEST_DHCPV4_DRIVER_MANAGED
+	bool "Act as a driver that starts DHCPv4 itself"
+	select WIFI_STA_DHCPV4_DRIVER_MANAGED

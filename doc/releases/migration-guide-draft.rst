@@ -1387,6 +1387,12 @@ Wi-Fi
   it lose 6 GHz scanning and association. Out-of-tree Wi-Fi drivers must select the
   ``CONFIG_WIFI_HAS_*`` symbols for every band their hardware supports.
 
+* :kconfig:option:`CONFIG_WIFI_STA_AUTO_DHCPV4` is now handled by the Wi-Fi management layer:
+  it starts the native DHCPv4 client when a station connection succeeds on any native Wi-Fi
+  driver, including drivers that previously left DHCPv4 to the application. Offloaded interfaces
+  keep their firmware address configuration. Disable the option when the application manages
+  address configuration itself.
+
 .. zephyr-keep-sorted-stop
 
 Bluetooth

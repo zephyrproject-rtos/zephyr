@@ -187,12 +187,22 @@ config WIFI_STA_AUTO_DHCPV4
 	depends on NET_DHCPV4
 	default y
 	help
-	  When enabled, the DHCPv4 client is automatically started
-	  by the Wi-Fi driver or supplicant after the STA connection
-	  is established.
+	  When enabled, the Wi-Fi management layer automatically starts
+	  the DHCPv4 client after a successful STA connection is reported.
+	  Offloaded interfaces keep their firmware-managed address configuration,
+	  and drivers selecting WIFI_STA_DHCPV4_DRIVER_MANAGED start the client
+	  themselves.
 	  If this option is disabled, the application layer is
 	  responsible for either manually starting the DHCPv4 client
 	  or configuring a static IPv4 address.
+
+config WIFI_STA_DHCPV4_DRIVER_MANAGED
+	bool
+	help
+	  Selected by a driver whose vendor connection sequence starts the
+	  DHCPv4 client itself and reports the connection result only after
+	  DHCPv4 completes. The Wi-Fi management layer then does not start the
+	  client on a successful connection, so the driver remains its only owner.
 
 config WIFI_MGMT_BSS_MAX_IDLE_TIME
 	int "BSS max idle timeout in seconds"
