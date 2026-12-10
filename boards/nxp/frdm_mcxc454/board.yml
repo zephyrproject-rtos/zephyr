@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: frdm_mcxc454
+  full_name: FRDM-MCXC454
+  vendor: nxp
+  socs:
+  - name: mcxc454
