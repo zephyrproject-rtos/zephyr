@@ -554,6 +554,60 @@ GPIO
   ``GPIO_INT_WAKEUP`` must enable :kconfig:option:`CONFIG_WUC`,
   otherwise the interrupt configuration returns ``-ENOTSUP``.
 
+* The standalone Raspberry Pi RP1 GPIO driver (``CONFIG_GPIO_RP1`` / ``gpio_rp1.c``) has been
+  removed. :dtcompatible:`raspberrypi,rp1-gpio` nodes are now driven by the Raspberry Pi Pico
+  GPIO driver ( :kconfig:option:`CONFIG_GPIO_RPI_PICO` ), which is selected automatically when
+  such a node is enabled. Out-of-tree configurations that set ``CONFIG_GPIO_RP1`` should drop it;
+  the symbol no longer exists.
+
+* The devicetree representation of :dtcompatible:`raspberrypi,rp1-gpio` nodes has changed. The
+  ``reg`` property no longer packs the ``gpio``, ``rio`` and ``pads`` offsets into three address
+  cells; instead each bank node carries a single ``reg`` bank index, and the register regions are
+  provided by the parent :dtcompatible:`raspberrypi,rp1-pinctrl` node as ``gpioN``, ``rioN`` and
+  ``padsN`` named regions. Out-of-tree devicetrees with such nodes must be updated, for example:
+
+  .. code-block:: devicetree
+
+     /* before */
+     gpio0: gpio@1f000d0000 {
+             compatible = "simple-bus";
+             reg = <0x1f 0xd0000 0x30000>;
+
+             gpio0_0: gpio@0 {
+                     compatible = "raspberrypi,rp1-gpio";
+                     reg = <0x0 0x10000 0x20000>;
+                     /* ... */
+             };
+     };
+
+     /* after */
+     rp1_pinctrl: pinctrl@1f000d0000 {
+             compatible = "raspberrypi,rp1-pinctrl";
+             reg = <0x1f 0xd0000 0x3124>, <0x1f 0xf0004 0x3070>,
+                   <0x1f 0xe0000 0x300c>;
+             reg-names = "gpio0", "pads0", "rio0";
+
+             gpio0_0: gpio@0 {
+                     compatible = "raspberrypi,rp1-gpio";
+                     reg = <0>;
+                     /* ... */
+             };
+     };
+
+* The devicetree representation of :dtcompatible:`raspberrypi,pico-gpio` nodes has changed. Now that
+  these nodes are handled by the reworked :kconfig:option:`CONFIG_GPIO_RPI_PICO` driver, the ``reg``
+  property must provide the ``gpio``, ``pads`` and ``sio`` register regions as named regions
+  ``gpio0``, ``pads0`` and ``sio0`` instead of a single entry. The in-tree RP2040/RP2350 SoC
+  devicetrees have been updated; out-of-tree devicetrees with such nodes must add the extra
+  regions, for example:
+
+  .. code-block:: devicetree
+
+     reg = <0x40014000 DT_SIZE_K(4)>,    /* was: reg = <0x40014000 DT_SIZE_K(4)>; */
+           <0x4001c000 DT_SIZE_K(4)>,
+           <0xd0000000 0x180>;
+     reg-names = "gpio0", "pads0", "sio0";
+
 I2S
 ===
 
@@ -718,6 +772,23 @@ OPAMP
 
 PCIe
 ====
+
+* PCIe host, MSI, PTM, and VC APIs (including :c:macro:`PCIE_IRQ_CONNECT`) now take
+  ``const struct pcie_endpoint *`` instead of bare :c:type:`pcie_bdf_t` so callers on
+  multi-controller platforms can qualify endpoints with their owning controller.
+  :c:func:`pcie_scan` still takes ``const struct pcie_scan_opt *``, with a new ``ctrl`` field on
+  :c:struct:`pcie_scan_opt` and ``cb`` / ``scan_masking_fn`` updated to receive
+  ``const struct pcie_endpoint *``. The endpoint pointer is valid only during the callback.
+  Copy the endpoint by value to retain it after the callback returns. When ``ctrl`` is ``NULL`` under
+  :kconfig:option:`CONFIG_PCIE_CONTROLLER`, operations default to the ``zephyr,pcie-controller``
+  chosen node. For a :c:struct:`pcie_dev`, pass the address of its ``ep`` member to the host APIs.
+  For an explicit controller and BDF, initialize a named endpoint with ``ctrl`` and ``bdf``. In
+  C++, use ``struct pcie_endpoint ep{ctrl, bdf};``. Static :c:struct:`pcie_dev` declarations resolve
+  their controller from devicetree in order: the new ``pcie-controller`` phandle property, then
+  the parent ``pcie`` bus controller, and otherwise ``NULL`` (defaulting to
+  ``zephyr,pcie-controller``).
+  :c:func:`pcie_msi_vector_connect` and :c:func:`pcie_msi_enable` also now require each vector's
+  ``ep.bdf`` and resolved ``ep.ctrl`` to match the target endpoint. (:github:`124235`)
 
 * :c:func:`pcie_msi_map` now returns ``uint64_t`` instead of ``uint32_t``, and the ``address``
   member of :c:struct:`msi_vector_generic` is now ``uint64_t``. Out-of-tree implementations of

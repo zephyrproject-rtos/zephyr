@@ -15,6 +15,7 @@ LOG_MODULE_REGISTER(pcie_brcmstb, LOG_LEVEL_ERR);
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/util.h>
 
+#include <zephyr/drivers/interrupt_controller/msi_proxy.h>
 #include <zephyr/drivers/pcie/pcie.h>
 #include <zephyr/drivers/pcie/controller.h>
 
@@ -32,9 +33,12 @@ LOG_MODULE_REGISTER(pcie_brcmstb, LOG_LEVEL_ERR);
 #define PCIE_MISC_MISC_CTRL_SCB0_SIZE_LSB         27
 
 #define PCIE_MISC_RC_BAR_CONFIG_LO_SIZE_MASK 0x1f
+#define PCIE_MISC_RC_BAR_MIN_SIZE            BIT64(12)
+#define PCIE_MISC_RC_BAR_MAX_SIZE            BIT64(36)
 
 #define PCIE_MISC_RC_BAR1_CONFIG_LO           0x402c
 #define PCIE_MISC_RC_BAR1_CONFIG_LO_SIZE_MASK 0x1f
+#define PCIE_MISC_RC_BAR1_CONFIG_HI           0x4030
 
 #define PCIE_MISC_RC_BAR2_CONFIG_LO           0x4034
 #define PCIE_MISC_RC_BAR2_CONFIG_LO_SIZE_MASK 0x1f
@@ -53,6 +57,9 @@ LOG_MODULE_REGISTER(pcie_brcmstb, LOG_LEVEL_ERR);
 
 #define PCIE_MISC_UBUS_BAR2_CONFIG_REMAP                    0x40b4
 #define PCIE_MISC_UBUS_BAR2_CONFIG_REMAP_ACCESS_ENABLE_MASK 0x1
+
+#define PCIE_MISC_UBUS_BAR1_CONFIG_REMAP_LO 0x40ac
+#define PCIE_MISC_UBUS_BAR1_CONFIG_REMAP_HI 0x40b0
 
 #define PCIE_MISC_UBUS_BAR4_CONFIG_REMAP_LO 0x410c
 #define PCIE_MISC_UBUS_BAR4_CONFIG_REMAP_HI 0x4110
@@ -176,6 +183,7 @@ LOG_MODULE_REGISTER(pcie_brcmstb, LOG_LEVEL_ERR);
 
 struct pcie_brcmstb_config {
 	const struct pcie_ctrl_config *common;
+	const struct device *msi_parent;
 	size_t regs_count;
 	struct {
 		uintptr_t addr;
@@ -201,6 +209,12 @@ struct pcie_brcmstb_data {
 		size_t allocation_offset;
 	} regions[PCIE_REGION_MAX];
 	size_t bar_cnt;
+};
+
+struct brcmstb_msi_window {
+	uint64_t bus_addr;
+	uint64_t cpu_addr;
+	uint64_t size;
 };
 
 static inline uint32_t lower_32_bits(uint64_t val)
@@ -525,7 +539,7 @@ static void pcie_brcmstb_set_outbound_win(const struct device *dev, uint8_t win,
 	sys_write32(tmp, data->cfg_addr + PCIE_MEM_WIN0_LIMIT_HI(win));
 }
 
-static int pcie_brcmstb_setup(const struct device *dev)
+static int pcie_brcmstb_setup(const struct device *dev, const struct brcmstb_msi_window *msi_win)
 {
 	const struct pcie_brcmstb_config *config = dev->config;
 	struct pcie_brcmstb_data *data = dev->data;
@@ -609,6 +623,19 @@ static int pcie_brcmstb_setup(const struct device *dev)
 	tmp &= ~PCIE_MISC_RC_BAR1_CONFIG_LO_SIZE_MASK;
 	sys_write32(tmp, data->cfg_addr + PCIE_MISC_RC_BAR1_CONFIG_LO);
 
+	if (msi_win->size != 0U) {
+		/* Map the proxy doorbell window; its size is already rounded up. */
+		sys_write32(upper_32_bits(msi_win->bus_addr),
+			    data->cfg_addr + PCIE_MISC_RC_BAR1_CONFIG_HI);
+		sys_write32(lower_32_bits(msi_win->cpu_addr) |
+				    PCIE_MISC_UBUS_BAR_CONFIG_REMAP_ENABLE,
+			    data->cfg_addr + PCIE_MISC_UBUS_BAR1_CONFIG_REMAP_LO);
+		sys_write32(upper_32_bits(msi_win->cpu_addr),
+			    data->cfg_addr + PCIE_MISC_UBUS_BAR1_CONFIG_REMAP_HI);
+		sys_write32(lower_32_bits(msi_win->bus_addr) | encode_ibar_size(msi_win->size),
+			    data->cfg_addr + PCIE_MISC_RC_BAR1_CONFIG_LO);
+	}
+
 	tmp = sys_read32(data->cfg_addr + PCIE_MISC_RC_BAR3_CONFIG_LO);
 	tmp &= ~PCIE_MISC_RC_BAR3_CONFIG_LO_SIZE_MASK;
 	sys_write32(tmp, data->cfg_addr + PCIE_MISC_RC_BAR3_CONFIG_LO);
@@ -641,6 +668,7 @@ static int pcie_brcmstb_init(const struct device *dev)
 {
 	const struct pcie_brcmstb_config *config = dev->config;
 	struct pcie_brcmstb_data *data = dev->data;
+	struct brcmstb_msi_window msi_win = {0};
 	uint32_t tmp;
 	int ret;
 
@@ -654,13 +682,56 @@ static int pcie_brcmstb_init(const struct device *dev)
 		return ret;
 	}
 
+	if (config->msi_parent != NULL) {
+		uint64_t msi_bus_addr;
+		uint64_t msi_cpu_addr;
+		uint64_t size;
+		size_t msi_size;
+
+		if (!device_is_ready(config->msi_parent)) {
+			LOG_ERR("MSI parent is not ready");
+			return -ENODEV;
+		}
+
+		if (!IS_ENABLED(CONFIG_SOC_BCM2712)) {
+			LOG_WRN("Controller does not support MSI inbound BAR1 remap");
+		} else if (DEVICE_API_IS(msi_proxy, config->msi_parent)) {
+			ret = msi_proxy_get_window(config->msi_parent, &msi_bus_addr, &msi_cpu_addr,
+						   &msi_size);
+			if (ret != 0) {
+				LOG_ERR("Failed to get MSI parent doorbell window: %d", ret);
+				return ret;
+			}
+
+			size = msi_size;
+			if ((size == 0U) || (size > PCIE_MISC_RC_BAR_MAX_SIZE)) {
+				LOG_ERR("MSI parent doorbell window size is not supported");
+				return -EINVAL;
+			}
+
+			/* The controller maps power-of-two windows of at least one page. */
+			size = NHPOT(MAX(size, PCIE_MISC_RC_BAR_MIN_SIZE));
+
+			if (((msi_bus_addr | msi_cpu_addr) & (size - 1U)) != 0U) {
+				LOG_ERR("MSI parent doorbell window is not aligned");
+				return -EINVAL;
+			}
+
+			msi_win.bus_addr = msi_bus_addr;
+			msi_win.cpu_addr = msi_cpu_addr;
+			msi_win.size = size;
+		} else {
+			LOG_WRN("MSI parent does not use an MSI proxy; skipping BAR1 remap");
+		}
+	}
+
 	data->cfg_phys_addr = config->common->cfg_addr;
 	data->cfg_size = config->common->cfg_size;
 
 	device_map(&data->cfg_addr, data->cfg_phys_addr, data->cfg_size, K_MEM_CACHE_NONE);
 
 	/* PCIe Setup */
-	pcie_brcmstb_setup(dev);
+	pcie_brcmstb_setup(dev, &msi_win);
 
 	/* Deassert PERST# */
 #if defined(CONFIG_SOC_BCM2712)
@@ -714,7 +785,22 @@ static int pcie_brcmstb_init(const struct device *dev)
 	return 0;
 }
 
+/* clang-format off */
+#define PCIE_BRCMSTB_MSI_PARENT_GET(node_id)                                                       \
+	COND_CODE_1(DT_NODE_HAS_COMPAT(node_id, brcm_bcm2712_mip),                                 \
+		    (COND_CODE_1(IS_ENABLED(CONFIG_BCM2712_MIP),                                   \
+				 (DEVICE_DT_GET_OR_NULL(node_id)), (NULL))),                       \
+		    (DEVICE_DT_GET_OR_NULL(node_id)))
+
+#define PCIE_BRCMSTB_MSI_PARENT(n)                                                                 \
+	COND_CODE_1(IS_ENABLED(CONFIG_MSI_PROXY),                                                  \
+		    (COND_CODE_1(DT_INST_NODE_HAS_PROP(n, msi_parent),                             \
+				 (PCIE_BRCMSTB_MSI_PARENT_GET(DT_INST_PHANDLE(n, msi_parent))),    \
+				 (NULL))),                                                         \
+		    (NULL))
+
 #define PCIE_BRCMSTB_INIT(n)                                                                       \
+	PCIE_CTRL_SCAN_BUSES_DEFINE(DT_DRV_INST(n))                                                \
 	static struct pcie_brcmstb_data pcie_brcmstb_data_##n = {};                                \
                                                                                                    \
 	static const struct pcie_ctrl_config pcie_ctrl_cfg_##n = {                                 \
@@ -726,6 +812,7 @@ static int pcie_brcmstb_init(const struct device *dev)
                                                                                                    \
 	static const struct pcie_brcmstb_config pcie_brcmstb_cfg_##n = {                           \
 		.common = &pcie_ctrl_cfg_##n,                                                      \
+		.msi_parent = PCIE_BRCMSTB_MSI_PARENT(n),                                          \
 		.regs_count = DT_NUM_REGS(DT_DRV_INST(n)),                                         \
 		.regs =                                                                            \
 			{                                                                          \
@@ -743,3 +830,4 @@ static int pcie_brcmstb_init(const struct device *dev)
 			      &pcie_brcmstb_api);
 
 DT_INST_FOREACH_STATUS_OKAY(PCIE_BRCMSTB_INIT)
+/* clang-format on */
