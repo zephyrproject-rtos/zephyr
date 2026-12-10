@@ -45,6 +45,11 @@ static void rts5912_sha256_start(const struct device *dev)
 		(volatile struct sha2dma_type *)cfg->cfg_sha2dma_regs;
 	struct rts5912_sha256_context *rts5912_sha256_ctx = dev->data;
 
+	k_mutex_lock(&(rts5912_sha256_ctx->crypto_rts5912_in_use), K_FOREVER);
+	rts5912_sha256_ctx->total[0] = 0;
+	rts5912_sha256_ctx->total[1] = 0;
+	k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
+
 	if (rts5912_sha256_ctx->is224) {
 		sha2_regs->ctrl = SHA2_CTRL_BYTEINV_Msk | SHA2_CTRL_ICGEN_Msk;
 		for (uint32_t i = 0; i < 8; i++) {
@@ -228,6 +233,11 @@ static int rts5912_sha256_handler(struct hash_ctx *ctx, struct hash_pkt *pkt, bo
 		(struct rts5912_sha256_context *)(ctx->device)->data;
 	int ret_val = 0;
 
+	if (!ctx->started) {
+		rts5912_sha256_start(ctx->device);
+		ctx->started = true;
+	}
+
 	k_mutex_lock(&(rts5912_sha256_ctx->crypto_rts5912_in_use), K_FOREVER);
 	memcpy(rts5912_sha256_ctx->sha2_data_in_sram, pkt->in_buf, pkt->in_len);
 	k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
@@ -235,8 +245,10 @@ static int rts5912_sha256_handler(struct hash_ctx *ctx, struct hash_pkt *pkt, bo
 					pkt->in_len);
 
 	if (ret_val) {
+		ctx->started = false;
 		return ret_val;
 	} else if (finish) {
+		ctx->started = false;
 		ret_val = rts5912_sha256_finish(ctx->device, pkt->out_buf);
 	}
 
@@ -267,7 +279,7 @@ static int rts5912_hash_begin_session(const struct device *dev, struct hash_ctx 
 		rts5912_sha256_ctx->is224 = (algo == CRYPTO_HASH_ALGO_SHA224);
 		k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
 		ctx->hash_hndlr = rts5912_sha256_handler;
-		rts5912_sha256_start(dev);
+		ctx->started = false;
 		break;
 	default:
 		return -ENOTSUP;
@@ -316,6 +328,8 @@ static int rts5912_sha_init(const struct device *dev)
 		LOG_ERR("Crypto driver init begin fail!");
 		return ret;
 	}
+
+	rts5912_sha256_start(dev);
 
 	ret = rts5912_sha256_update(dev, pkt.in_buf, pkt.in_len);
 	if (ret != 0) {
