@@ -20,27 +20,8 @@
 
 LOG_MODULE_REGISTER(intc_riscv_aplic_direct, CONFIG_LOG_DEFAULT_LEVEL);
 
-/* APLIC registers are 32-bit memory-mapped */
-#define APLIC_REG_SIZE 32
-#define APLIC_REG_MASK BIT_MASK(LOG2(APLIC_REG_SIZE))
-
 static uint32_t save_irq[CONFIG_MP_MAX_NUM_CPUS];
 static const struct device *save_dev[CONFIG_MP_MAX_NUM_CPUS];
-
-static inline uint32_t local_irq_to_reg_index(uint32_t local_irq)
-{
-	return local_irq >> LOG2(APLIC_REG_SIZE);
-}
-
-static inline uint32_t local_irq_to_reg_offset(uint32_t local_irq)
-{
-	return local_irq_to_reg_index(local_irq) * sizeof(uint32_t);
-}
-
-static inline uint32_t local_irq_to_reg_bitpos(uint32_t local_irq)
-{
-	return 1U << (local_irq & APLIC_REG_MASK);
-}
 
 static inline uint32_t hart_and_prio_to_target(uint32_t hart_id, uint32_t prio)
 {
@@ -63,19 +44,6 @@ void riscv_aplic_direct_mode_enable(const struct device *dev, bool enable)
 	wr32(cfg->base, APLIC_DOMAINCFG, v);
 
 	k_spin_unlock(&data->lock, key);
-}
-
-int riscv_aplic_is_enabled(uint32_t local_irq)
-{
-	const struct device *dev = riscv_aplic_get_dev();
-	const struct aplic_cfg *cfg = dev->config;
-
-	__ASSERT_NO_MSG(IN_RANGE(local_irq, 1, cfg->num_sources));
-
-	const uint32_t setie_offset = APLIC_SETIE_BASE + local_irq_to_reg_offset(local_irq);
-	const uint32_t setie_value = rd32(cfg->base, setie_offset);
-
-	return !!(setie_value & local_irq_to_reg_bitpos(local_irq));
 }
 
 void riscv_aplic_set_priority(const struct device *dev, uint32_t local_irq, uint32_t prio)
