@@ -514,6 +514,19 @@ void pe_send_soft_reset(const struct device *dev, const enum pd_packet_type type
 }
 
 /**
+ * @brief Clears the outcome of an earlier message.
+ *
+ * Each state that sends a message looks for that message's outcome, so one
+ * left over from an earlier message would end the state early.
+ */
+static void pe_clear_tx_status(struct policy_engine *pe)
+{
+	atomic_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR);
+	atomic_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED);
+}
+
+/**
  * @brief Send a Power Delivery Data Message
  */
 void pe_send_data_msg(const struct device *dev, const enum pd_packet_type type,
@@ -523,7 +536,7 @@ void pe_send_data_msg(const struct device *dev, const enum pd_packet_type type,
 	struct policy_engine *pe = data->pe;
 
 	/* Clear any previous TX status before sending a new message */
-	atomic_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
+	pe_clear_tx_status(pe);
 	prl_send_data_msg(dev, type, msg);
 }
 
@@ -537,7 +550,7 @@ void pe_send_ctrl_msg(const struct device *dev, const enum pd_packet_type type,
 	struct policy_engine *pe = data->pe;
 
 	/* Clear any previous TX status before sending a new message */
-	atomic_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
+	pe_clear_tx_status(pe);
 	prl_send_ctrl_msg(dev, type, msg);
 }
 
@@ -1089,6 +1102,12 @@ static void pe_send_soft_reset_entry(void *obj)
 
 	/* Reset Protocol Layer */
 	prl_reset(dev);
+	/*
+	 * The Soft_Reset goes out from the run handler, after the parent state
+	 * has looked for PE_FLAGS_TX_COMPLETE to start the SenderResponseTimer,
+	 * so an earlier outcome must not be left for it to find.
+	 */
+	pe_clear_tx_status(pe);
 	atomic_set_bit(pe->flags, PE_FLAGS_SEND_SOFT_RESET);
 }
 
