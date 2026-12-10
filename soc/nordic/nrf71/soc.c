@@ -38,7 +38,6 @@
 #include <hal/nrf_lfxo.h>
 #include <hal/nrf_gpio.h>
 
-#include <approtect_setup.h>
 #include <lfxo_pixo.h>
 #include <wicr_setup.h>
 
@@ -287,10 +286,6 @@ int nordicsemi_nrf71_init(void)
 
 #if (defined(NRF_APPLICATION) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)) || \
 	!defined(__ZEPHYR__)
-#if defined(CONFIG_SOC_NRF7120_APPROTECT_BOOT_WORKAROUND)
-	approtect_setup();
-#endif
-
 #if defined(CONFIG_SOC_NRF7120_WICR_SETUP)
 	int ret = wicr_setup();
 
