@@ -147,6 +147,8 @@ struct coap_oscore_protect_params {
 	enum coap_oscore_protect_mode mode;
 #if defined(CONFIG_COAP_OSCORE)
 	struct coap_oscore_context *ctx;
+	/* The message is for a resource that requires OSCORE: not sent unprotected. */
+	bool required;
 #endif /* CONFIG_COAP_OSCORE */
 };
 
@@ -1403,8 +1405,12 @@ static int coap_service_send_internal(const struct coap_service *service,
 
 			LOG_DBG("OSCORE protected response: %u -> %zu bytes", cpkt->offset,
 				send_len);
-		} else if (service->oscore_required && !is_empty) {
-			LOG_WRN("Service requires OSCORE but response is not protected");
+		} else if ((service->oscore_required || oscore_params->required) && !is_empty) {
+			/* RFC 8613 Section 8.3: the response to a protected request is
+			 * protected. The exchange or the observer that says how is gone,
+			 * so there is nothing to send.
+			 */
+			LOG_WRN("OSCORE is required but response is not protected");
 			(void)k_mutex_unlock(&lock);
 			return -EACCES;
 		}
@@ -1522,10 +1528,19 @@ int coap_resource_send(const struct coap_resource *resource, const struct coap_p
 		       const struct net_sockaddr *addr, net_socklen_t addr_len,
 		       const struct coap_transmission_parameters *params)
 {
+	struct coap_oscore_protect_params oscore_params = {
+		.mode = OSCORE_PROTECT_CACHE,
+#if defined(CONFIG_COAP_OSCORE)
+		.ctx = NULL,
+		.required = resource->oscore_required,
+#endif /* CONFIG_COAP_OSCORE */
+	};
+
 	/* Find owning service */
 	COAP_SERVICE_FOREACH(svc) {
 		if (COAP_SERVICE_HAS_RESOURCE(svc, resource)) {
-			return coap_service_send(svc, cpkt, addr, addr_len, params);
+			return coap_service_send_internal(svc, cpkt, addr, addr_len, params,
+							  &oscore_params);
 		}
 	}
 
