@@ -91,11 +91,11 @@ int riscv_aia_irq_is_enabled(uint32_t irq)
 
 	__ASSERT_NO_MSG(riscv_aia_src_is_valid(riscv_aplic_get_dev(), src));
 
-#ifdef CONFIG_RISCV_IMSIC
-	return riscv_imsic_is_enabled(src);
-#else
+	/*
+	 * All harts share the enable bit of the source in the APLIC, while the
+	 * one of the identity in the IMSIC belongs to the hart that enabled it.
+	 */
 	return riscv_aplic_is_enabled(src);
-#endif
 }
 
 void riscv_aia_set_priority(uint32_t irq, uint32_t prio)
