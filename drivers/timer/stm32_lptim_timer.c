@@ -817,7 +817,10 @@ void sys_clock_idle_exit(void)
 		/* Get current value for standby timer and reset LPTIM counter value
 		 * to start anew.
 		 */
-		LL_LPTIM_ResetCounter(LPTIM);
+		LL_LPTIM_EnableResetAfterRead(LPTIM);
+		LL_LPTIM_GetCounter(LPTIM);
+		LL_LPTIM_DisableResetAfterRead(LPTIM);
+
 		/* Set the Autoreload value once the timer is enabled for non tickless system */
 		if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
 			/* nb of LPTIM counter unit per kernel tick
