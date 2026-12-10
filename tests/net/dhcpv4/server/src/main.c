@@ -896,6 +896,35 @@ ZTEST(dhcpv4_server_tests, test_rebind)
 	test_pkt_free();
 }
 
+/* RFC 2131 4.3.1: the server returns the lease a client requests only if it is
+ * acceptable to local policy. Verify that the offer and every ACK grant the
+ * configured lease time when the client asks for a longer one.
+ */
+ZTEST(dhcpv4_server_tests, test_longer_lease_request)
+{
+	test_ctx.lease_time = CONFIG_NET_DHCPV4_SERVER_ADDR_LEASE_TIME + 1;
+
+	client_send_discover();
+	verify_offer(false);
+	verify_lease_count(1, 0, 0);
+	test_pkt_free();
+
+	client_send_request_solicit();
+	verify_ack(false, false);
+	verify_lease_count(0, 1, 0);
+	test_pkt_free();
+
+	client_send_request_renew();
+	verify_ack(false, true);
+	verify_lease_count(0, 1, 0);
+	test_pkt_free();
+
+	client_send_request_rebind();
+	verify_ack(false, true);
+	verify_lease_count(0, 1, 0);
+	test_pkt_free();
+}
+
 /* Verify that the DHCP server lease expires after the lease timeout. */
 ZTEST(dhcpv4_server_tests, test_expiry)
 {
