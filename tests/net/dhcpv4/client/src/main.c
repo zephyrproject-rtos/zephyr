@@ -370,6 +370,8 @@ static uint8_t init_reboot_request_count;
  * the REQUESTs sent from those states.
  */
 static bool short_lease;
+/* Whether to hand out a lease of LONG_LEASE_TIME without T1 or T2. */
+static bool long_lease;
 static bool drop_requests;
 static bool nak_requests;
 /* The IP source of a NAK and the server identifier it carries. A NULL
@@ -412,6 +414,16 @@ static uint32_t v6only_event_wait;
 /* Long enough to see T2 pass. native_sim fast-forwards idle time. */
 #define SHORT_LEASE_WAIT K_SECONDS(SHORT_LEASE_T2 + 5)
 #define LEASE_EXPIRY_WAIT K_SECONDS(SHORT_LEASE_TIME + 5)
+/* A lease of 2^30 s leaves T1 at 2^29 s, the shortest time whose count of
+ * milliseconds is a multiple of 2^32. T1, T2, the lease and the time between
+ * T1 and T2 all take more than 32 bits in milliseconds.
+ */
+#define LONG_LEASE_TIME (1U << 30)
+#define LONG_LEASE_T1   (LONG_LEASE_TIME / 2U)
+#define LONG_LEASE_T2   (LONG_LEASE_TIME / 8U * 7U)
+#define SEC_TO_MS64(s)  ((int64_t)(s) * MSEC_PER_SEC)
+/* How far from the expected moment a long lease event may fall. */
+#define LONG_LEASE_SLACK_MS 2000
 /* Long enough for the client to retransmit a discover the test swallowed. */
 #define DISCOVER_RETRY_WAIT \
 	K_SECONDS(DHCPV4_INITIAL_RETRY_TIMEOUT + CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX + 2)
@@ -501,6 +513,7 @@ static void dhcp_test_reset_iface(struct net_if *iface)
 	drop_init_reboot = false;
 	init_reboot_request_count = 0U;
 	short_lease = false;
+	long_lease = false;
 	drop_requests = false;
 	nak_requests = false;
 	nak_src_addr = &server_id_addr;
@@ -648,6 +661,20 @@ static int dhcp_patch_option_be32(struct net_pkt *pkt, const unsigned char *msg,
 	return ret;
 }
 
+/* Leave T1 and T2 out of a reply already written to @p pkt and give it a lease
+ * of LONG_LEASE_TIME, so that the client derives T1 and T2 from the lease.
+ */
+static int dhcp_put_long_lease(struct net_pkt *pkt, const unsigned char *msg, size_t len)
+{
+	if (dhcp_hide_option(pkt, msg, len, DHCPV4_OPTIONS_RENEWAL) != 0 ||
+	    dhcp_hide_option(pkt, msg, len, DHCPV4_OPTIONS_REBINDING) != 0) {
+		return -EINVAL;
+	}
+
+	return dhcp_patch_option_be32(pkt, msg, len, DHCPV4_OPTIONS_LEASE_TIME,
+				      LONG_LEASE_TIME);
+}
+
 /* Turn the POP3 server option at the end of a reply already written to @p pkt
  * into the IPv6-Only Preferred option, padding the bytes it leaves free.
  */
@@ -730,6 +757,10 @@ struct net_pkt *prepare_dhcp_offer(struct net_if *iface, uint32_t xid)
 		goto fail;
 	}
 
+	if (long_lease && dhcp_put_long_lease(pkt, offer, sizeof(offer)) != 0) {
+		goto fail;
+	}
+
 	net_pkt_cursor_init(pkt);
 
 	net_ipv4_finalize(pkt, NET_IPPROTO_UDP);
@@ -803,6 +834,10 @@ struct net_pkt *prepare_dhcp_ack(struct net_if *iface, uint32_t xid, bool includ
 				    SHORT_LEASE_T2) != 0 ||
 	     dhcp_patch_option_be32(pkt, reply, reply_len, DHCPV4_OPTIONS_LEASE_TIME,
 				    SHORT_LEASE_TIME) != 0)) {
+		goto fail;
+	}
+
+	if (long_lease && dhcp_put_long_lease(pkt, reply, reply_len) != 0) {
 		goto fail;
 	}
 
@@ -2049,6 +2084,116 @@ ZTEST(dhcpv4_tests, test_lease_expiry_drops_lease)
 	check_teardown_order();
 
 	check_bound_again(iface, "lease expiry", DISCOVER_RETRY_WAIT);
+
+	net_dhcpv4_stop(iface);
+}
+
+/* Wait for any of @p evts until @p deadline_ms of uptime. */
+static uint32_t wait_until(uint32_t evts, int64_t deadline_ms)
+{
+	int64_t left = deadline_ms - k_uptime_get();
+
+	return k_event_wait(&events, evts, false, K_MSEC(MAX(left, 0)));
+}
+
+/* Whole seconds since @p bound, which a lease of 32-bit seconds never exceeds. */
+static uint32_t lease_age(int64_t bound)
+{
+	return (uint32_t)((k_uptime_get() - bound) / MSEC_PER_SEC);
+}
+
+/* RFC 2132 9.2: the lease is a 32-bit count of seconds. The client has to
+ * keep the RFC 2131 4.4.5 timers however long it is: renew at T1, retransmit
+ * after half the time left to T2, rebind at T2 and give the address up when
+ * the lease ends. Nobody answers the renewals, so the client goes through
+ * all of them on its own.
+ */
+ZTEST(dhcpv4_tests, test_long_lease_timers)
+{
+	const uint32_t any = EVT_DHCP_RENEW_REQ | EVT_DHCP_REBIND_REQ | EVT_ADDR_DEL;
+	struct net_if *iface;
+	int64_t bound;
+	int64_t retransmit;
+	uint32_t evt;
+
+	/* The test waits for the whole lease, about 34 years, so it only runs
+	 * where idle time passes at once.
+	 */
+	Z_TEST_SKIP_IFNDEF(CONFIG_BOARD_NATIVE_SIM);
+	Z_TEST_SKIP_IFDEF(CONFIG_NATIVE_SIM_SLOWDOWN_TO_REAL_TIME);
+
+	iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	zassert_not_null(iface, "Interface not available");
+
+	long_lease = true;
+	renewal_reply = RENEWAL_DROP;
+
+	net_dhcpv4_start(iface);
+
+	evt = k_event_wait_all(&events, EVT_DHCP_BOUND | EVT_ADDR_ADD, false, WAIT_TIME);
+	zassert_equal(evt, EVT_DHCP_BOUND | EVT_ADDR_ADD, "Missing DHCP bound %08x", evt);
+	bound = k_uptime_get();
+	zassert_equal(iface->config.dhcpv4.lease_time, LONG_LEASE_TIME,
+		      "Lease of %us, expected %us", iface->config.dhcpv4.lease_time,
+		      LONG_LEASE_TIME);
+
+	evt = wait_until(any, bound + SEC_TO_MS64(LONG_LEASE_T1) - LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, 0U, "Client acted %us into the lease, before T1 %08x",
+		      lease_age(bound), evt);
+
+	evt = wait_until(EVT_DHCP_RENEW_REQ,
+			 bound + SEC_TO_MS64(LONG_LEASE_T1) + LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, EVT_DHCP_RENEW_REQ, "Client did not renew at T1");
+	zassert_equal(iface->config.dhcpv4.state, NET_DHCPV4_RENEWING,
+		      "Client in state %s at T1",
+		      net_dhcpv4_state_name(iface->config.dhcpv4.state));
+
+	/* The client's work also runs whenever the timer of another interface
+	 * is due, so the deadline the client keeps has to be right as well as
+	 * the time the work next runs. Both count from the start of the lease.
+	 */
+	zexpect_within(iface->config.dhcpv4.request_time,
+		       LONG_LEASE_T1 + (LONG_LEASE_T2 - LONG_LEASE_T1) / 2U, 1U,
+		       "Retransmission due %us into the lease, expected %us",
+		       iface->config.dhcpv4.request_time,
+		       LONG_LEASE_T1 + (LONG_LEASE_T2 - LONG_LEASE_T1) / 2U);
+
+	retransmit = k_uptime_get() + SEC_TO_MS64((LONG_LEASE_T2 - LONG_LEASE_T1) / 2U);
+	k_event_set(&events, 0U);
+
+	evt = wait_until(any, retransmit - LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, 0U,
+		      "Client acted %us into the lease, before half the time to T2 %08x",
+		      lease_age(bound), evt);
+
+	evt = wait_until(EVT_DHCP_RENEW_REQ, retransmit + LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, EVT_DHCP_RENEW_REQ,
+		      "Client did not retransmit after half the time to T2");
+
+	k_event_set(&events, 0U);
+
+	evt = wait_until(EVT_DHCP_REBIND_REQ | EVT_ADDR_DEL,
+			 bound + SEC_TO_MS64(LONG_LEASE_T2) - LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, 0U, "Client acted %us into the lease, before T2 %08x",
+		      lease_age(bound), evt);
+
+	evt = wait_until(EVT_DHCP_REBIND_REQ,
+			 bound + SEC_TO_MS64(LONG_LEASE_T2) + LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, EVT_DHCP_REBIND_REQ, "Client did not rebind at T2");
+	zassert_equal(iface->config.dhcpv4.state, NET_DHCPV4_REBINDING,
+		      "Client in state %s at T2",
+		      net_dhcpv4_state_name(iface->config.dhcpv4.state));
+
+	k_event_set(&events, 0U);
+
+	evt = wait_until(EVT_ADDR_DEL,
+			 bound + SEC_TO_MS64(LONG_LEASE_TIME) - LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, 0U, "Address gone %us into the lease, before it ended",
+		      lease_age(bound));
+
+	evt = wait_until(EVT_ADDR_DEL,
+			 bound + SEC_TO_MS64(LONG_LEASE_TIME) + LONG_LEASE_SLACK_MS);
+	zassert_equal(evt, EVT_ADDR_DEL, "Address kept after the lease ended");
 
 	net_dhcpv4_stop(iface);
 }
