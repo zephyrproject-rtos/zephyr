@@ -107,6 +107,11 @@ static int qspi_wait_until_ready(const struct device *dev)
 		timeout--;
 	}
 
+	if (status.write_in_progress) {
+		LOG_ERR("Timed out waiting for flash ready");
+		return -ETIMEDOUT;
+	}
+
 	return 0;
 }
 
@@ -270,8 +275,7 @@ static int qspi_flash_rz_erase(const struct device *dev, off_t offset, size_t le
 
 		err = qspi_wait_until_ready(dev);
 		if (err) {
-			LOG_ERR("Failed to get status for QSPI operation");
-			err = -EIO;
+			LOG_ERR("Failed waiting for QSPI ready");
 			break;
 		}
 
@@ -353,8 +357,7 @@ static int qspi_flash_rz_write(const struct device *dev, off_t offset, const voi
 
 		err = qspi_wait_until_ready(dev);
 		if (err) {
-			LOG_ERR("Failed to get status for QSPI operation");
-			err = -EIO;
+			LOG_ERR("Failed waiting for QSPI ready");
 			break;
 		}
 
