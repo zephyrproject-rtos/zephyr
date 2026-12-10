@@ -13,6 +13,7 @@
 #include <zephyr/irq.h>
 #include <fsl_gpt.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/barrier.h>
 
 #ifdef CONFIG_PINCTRL
@@ -60,6 +61,7 @@ struct mcux_gpt_config {
 
 struct mcux_gpt_data {
 	DEVICE_MMIO_NAMED_RAM(gpt_mmio);
+	struct k_spinlock lock;
 	counter_alarm_callback_t alarm_callback;
 	counter_top_callback_t top_callback;
 	void *alarm_user_data;
@@ -123,8 +125,7 @@ static int mcux_gpt_set_alarm(const struct device *dev, uint8_t chan_id,
 {
 	GPT_Type *base = get_base(dev);
 	struct mcux_gpt_data *data = dev->data;
-
-	uint32_t current = GPT_GetCurrentTimerCount(base);
+	k_spinlock_key_t key;
 	uint32_t ticks = alarm_cfg->ticks;
 
 	if (chan_id != 0) {
@@ -132,12 +133,15 @@ static int mcux_gpt_set_alarm(const struct device *dev, uint8_t chan_id,
 		return -EINVAL;
 	}
 
-	if ((alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) == 0) {
-		ticks += current;
+	key = k_spin_lock(&data->lock);
+
+	if (data->alarm_callback != NULL) {
+		k_spin_unlock(&data->lock, key);
+		return -EBUSY;
 	}
 
-	if (data->alarm_callback) {
-		return -EBUSY;
+	if ((alarm_cfg->flags & COUNTER_ALARM_CFG_ABSOLUTE) == 0U) {
+		ticks += GPT_GetCurrentTimerCount(base);
 	}
 
 	data->alarm_callback = alarm_cfg->callback;
@@ -147,6 +151,8 @@ static int mcux_gpt_set_alarm(const struct device *dev, uint8_t chan_id,
 				  ticks);
 	GPT_EnableInterrupts(base, kGPT_OutputCompare1InterruptEnable);
 
+	k_spin_unlock(&data->lock, key);
+
 	return 0;
 }
 
@@ -154,14 +160,19 @@ static int mcux_gpt_cancel_alarm(const struct device *dev, uint8_t chan_id)
 {
 	GPT_Type *base = get_base(dev);
 	struct mcux_gpt_data *data = dev->data;
+	k_spinlock_key_t key;
 
 	if (chan_id != 0) {
 		LOG_ERR("Invalid channel id");
 		return -EINVAL;
 	}
 
+	key = k_spin_lock(&data->lock);
+
 	GPT_DisableInterrupts(base, kGPT_OutputCompare1InterruptEnable);
 	data->alarm_callback = NULL;
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -172,6 +183,11 @@ void mcux_gpt_isr(const struct device *dev)
 	struct mcux_gpt_data *data = dev->data;
 	uint32_t current = GPT_GetCurrentTimerCount(base);
 	uint32_t status;
+	k_spinlock_key_t key;
+	counter_alarm_callback_t alarm_cb = NULL;
+	void *alarm_user_data = NULL;
+	counter_top_callback_t top_cb = NULL;
+	void *top_user_data = NULL;
 
 	status =  GPT_GetStatusFlags(base, kGPT_OutputCompare1Flag |
 #ifdef CONFIG_COUNTER_CAPTURE
@@ -181,16 +197,31 @@ void mcux_gpt_isr(const struct device *dev)
 	GPT_ClearStatusFlags(base, status);
 	barrier_dsync_fence_full();
 
-	if ((status & kGPT_OutputCompare1Flag) && data->alarm_callback) {
+	key = k_spin_lock(&data->lock);
+
+	if ((status & kGPT_OutputCompare1Flag) != 0U) {
+		/* Always clear OF1IE so a stale enable cannot cause an IRQ storm. */
 		GPT_DisableInterrupts(base,
 				      kGPT_OutputCompare1InterruptEnable);
-		counter_alarm_callback_t alarm_cb = data->alarm_callback;
+		alarm_cb = data->alarm_callback;
+		alarm_user_data = data->alarm_user_data;
 		data->alarm_callback = NULL;
-		alarm_cb(dev, 0, current, data->alarm_user_data);
 	}
 
-	if ((status & kGPT_RollOverFlag) && data->top_callback) {
-		data->top_callback(dev, data->top_user_data);
+	if ((status & kGPT_RollOverFlag) != 0U) {
+		top_cb = data->top_callback;
+		top_user_data = data->top_user_data;
+	}
+
+	/* Release lock before user callbacks so handlers can re-arm or reset. */
+	k_spin_unlock(&data->lock, key);
+
+	if (alarm_cb != NULL) {
+		alarm_cb(dev, 0, current, alarm_user_data);
+	}
+
+	if (top_cb != NULL) {
+		top_cb(dev, top_user_data);
 	}
 
 #ifdef CONFIG_COUNTER_CAPTURE
@@ -198,6 +229,7 @@ void mcux_gpt_isr(const struct device *dev)
 		counter_capture_flags_t cflags;
 		counter_capture_cb_t cb;
 		bool single_shot;
+		void *capture_user_data;
 		uint32_t ticks;
 
 		if ((status & capture_flag[i]) != capture_flag[i]) {
@@ -206,7 +238,10 @@ void mcux_gpt_isr(const struct device *dev)
 
 		/* Read ICR before potentially disabling (ICR holds until next capture) */
 		ticks = GPT_GetInputCaptureValue(base, capture_ch[i]);
+
+		key = k_spin_lock(&data->lock);
 		cb = data->capture_callback[i];
+		capture_user_data = data->capture_user_data[i];
 		single_shot = data->capture_single_shot[i];
 		cflags = single_shot ? COUNTER_CAPTURE_SINGLE_SHOT : COUNTER_CAPTURE_CONTINUOUS;
 
@@ -217,8 +252,10 @@ void mcux_gpt_isr(const struct device *dev)
 			data->capture_callback[i] = NULL;
 		}
 
+		k_spin_unlock(&data->lock, key);
+
 		if (cb != NULL) {
-			cb(dev, i, cflags, ticks, data->capture_user_data[i]);
+			cb(dev, i, cflags, ticks, capture_user_data);
 		}
 	}
 #endif /* CONFIG_COUNTER_CAPTURE */
@@ -242,6 +279,7 @@ static int mcux_gpt_set_top_value(const struct device *dev,
 	const struct mcux_gpt_config *config = dev->config;
 	GPT_Type *base = get_base(dev);
 	struct mcux_gpt_data *data = dev->data;
+	k_spinlock_key_t key;
 
 	if (cfg->ticks != config->info.max_top_value) {
 		LOG_ERR("Wrap can only be set to 0x%x",
@@ -249,10 +287,14 @@ static int mcux_gpt_set_top_value(const struct device *dev,
 		return -ENOTSUP;
 	}
 
+	key = k_spin_lock(&data->lock);
+
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
 
 	GPT_EnableInterrupts(base, kGPT_RollOverFlagInterruptEnable);
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -306,16 +348,23 @@ static int mcux_gpt_enable_capture(const struct device *dev, uint8_t chan_id)
 {
 	GPT_Type *base = get_base(dev);
 	struct mcux_gpt_data *data = dev->data;
+	k_spinlock_key_t key;
 
 	if (chan_id >= ARRAY_SIZE(capture_ch)) {
 		return -EINVAL;
 	}
+
+	key = k_spin_lock(&data->lock);
+
 	if (data->capture_callback[chan_id] == NULL) {
+		k_spin_unlock(&data->lock, key);
 		return -EINVAL;
 	}
 
 	GPT_SetInputOperationMode(base, capture_ch[chan_id], data->capture_mode[chan_id]);
 	GPT_EnableInterrupts(base, capture_irq[chan_id]);
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -324,14 +373,19 @@ static int mcux_gpt_disable_capture(const struct device *dev, uint8_t chan_id)
 {
 	GPT_Type *base = get_base(dev);
 	struct mcux_gpt_data *data = dev->data;
+	k_spinlock_key_t key;
 
 	if (chan_id >= ARRAY_SIZE(capture_ch)) {
 		return -EINVAL;
 	}
 
+	key = k_spin_lock(&data->lock);
+
 	GPT_DisableInterrupts(base, capture_irq[chan_id]);
 	GPT_SetInputOperationMode(base, capture_ch[chan_id], kGPT_InputOperation_Disabled);
 	data->capture_callback[chan_id] = NULL;
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -340,32 +394,32 @@ static int mcux_gpt_disable_capture(const struct device *dev, uint8_t chan_id)
 static int mcux_gpt_reset(const struct device *dev)
 {
 	GPT_Type *base = get_base(dev);
-	bool was_free_run = (base->CR & GPT_CR_FRR_MASK) != 0;
-	uint32_t saved_ir;
-	bool of1_before;
+	struct mcux_gpt_data *data = dev->data;
+	/* Serialize CR/IR/OCR1 updates against mcux_gpt_isr() and alarm APIs. */
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	uint32_t cr = base->CR;
 
-	if (was_free_run) {
+	if ((cr & GPT_CR_FRR_MASK) != 0U) {
 		/* Snapshot the OF1 state. */
-		of1_before = (GPT_GetStatusFlags(base, kGPT_OutputCompare1Flag) != 0U);
+		bool of1_before = (GPT_GetStatusFlags(base, kGPT_OutputCompare1Flag) != 0U);
 		/* Save and disable all GPT interrupts to guard against
 		 * a spurious OCR1 match during the Restart mode window.
 		 */
-		saved_ir = base->IR;
+		uint32_t saved_ir = base->IR;
+
 		base->IR = 0U;
 		/* Switch to Restart mode (FRR=0) to enable the OCR1
 		 * write-reset mechanism.
 		 */
-		base->CR &= ~GPT_CR_FRR_MASK;
-	}
+		base->CR = cr & ~GPT_CR_FRR_MASK;
 
-	/* The GPT hardware resets CNT to 0 on any write to OCR1
-	 * when operating in Restart mode.
-	 */
-	base->OCR[0] = base->OCR[0];
+		/* The GPT hardware resets CNT to 0 on any write to OCR1
+		 * when operating in Restart mode.
+		 */
+		base->OCR[0] = base->OCR[0];
 
-	if (was_free_run) {
 		/* Restore Free-Run mode. */
-		base->CR |= GPT_CR_FRR_MASK;
+		base->CR = cr;
 
 		/* If OF1 was not set before but is set now, clear it
 		 * so it does not fire as a false alarm when IR is restored.
@@ -373,11 +427,19 @@ static int mcux_gpt_reset(const struct device *dev)
 		if (!of1_before &&
 		    (GPT_GetStatusFlags(base, kGPT_OutputCompare1Flag) != 0U)) {
 			GPT_ClearStatusFlags(base, kGPT_OutputCompare1Flag);
+			barrier_dsync_fence_full();
 		}
 
 		/* Restore interrupts. */
 		base->IR = saved_ir;
+	} else {
+		/* The GPT hardware resets CNT to 0 on any write to OCR1
+		 * when operating in Restart mode.
+		 */
+		base->OCR[0] = base->OCR[0];
 	}
+
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }

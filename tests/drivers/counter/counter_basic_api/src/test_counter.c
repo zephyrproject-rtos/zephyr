@@ -1558,6 +1558,70 @@ ZTEST(counter_basic, test_alarm_dt_spec)
 }
 #endif /* DT_NODE_HAS_PROP(DT_PATH(zephyr_user), counter_alarms) */
 
+static void test_counter_reset_alarm_instance(const struct device *dev)
+{
+	uint32_t period_us = get_counter_period_us(dev);
+	uint32_t ticks = counter_us_to_ticks(dev, period_us / 4U);
+	uint32_t wait_us;
+	uint32_t cnt;
+	int err;
+
+	if (ticks == 0U) {
+		ticks = 1U;
+	}
+	wait_us = 2U * (uint32_t)counter_ticks_to_us(dev, ticks);
+
+	cntr_alarm_cfg.flags = 0U;
+	cntr_alarm_cfg.ticks = ticks;
+	cntr_alarm_cfg.callback = alarm_handler;
+	cntr_alarm_cfg.user_data = &cntr_alarm_cfg;
+
+	err = counter_start(dev);
+	zassert_equal(0, err, "%s: Counter failed to start", dev->name);
+
+	err = counter_reset(dev);
+	if ((err == -ENOSYS) || (err == -ENOTSUP)) {
+		TC_PRINT("%s: Counter reset not supported\n", dev->name);
+		return;
+	}
+	zassert_ok(err, "%s: Counter reset failed", dev->name);
+
+	err = counter_set_channel_alarm(dev, 0, &cntr_alarm_cfg);
+	zassert_ok(err, "%s: Counter set alarm failed", dev->name);
+
+	k_busy_wait(wait_us);
+
+	cnt = IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ?
+		alarm_cnt : k_sem_count_get(&alarm_cnt_sem);
+	zassert_equal(1U, cnt, "%s: Expected one-shot alarm before reset", dev->name);
+
+	err = counter_reset(dev);
+	zassert_ok(err, "%s: Counter reset after alarm failed", dev->name);
+
+	k_sem_reset(&alarm_cnt_sem);
+	alarm_cnt = 0U;
+
+	/* Ensure reset did not re-enable a stale one-shot alarm interrupt. */
+	k_busy_wait(wait_us);
+	cnt = IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ?
+		alarm_cnt : k_sem_count_get(&alarm_cnt_sem);
+	zassert_equal(0U, cnt, "%s: Unexpected alarm after reset", dev->name);
+
+	/* Verify the alarm channel remains usable after reset. */
+	err = counter_set_channel_alarm(dev, 0, &cntr_alarm_cfg);
+	zassert_ok(err, "%s: Re-arming alarm after reset failed", dev->name);
+
+	k_busy_wait(wait_us);
+	cnt = IS_ENABLED(CONFIG_ZERO_LATENCY_IRQS) ?
+		alarm_cnt : k_sem_count_get(&alarm_cnt_sem);
+	zassert_equal(1U, cnt, "%s: Expected re-armed alarm to fire", dev->name);
+}
+
+ZTEST(counter_basic, test_counter_reset_alarm)
+{
+	test_all_instances(test_counter_reset_alarm_instance, alarm_capable);
+}
+
 /* Uses callbacks, run in supervisor mode */
 ZTEST_SUITE(counter_basic, NULL, counter_setup, NULL, NULL, NULL);
 
