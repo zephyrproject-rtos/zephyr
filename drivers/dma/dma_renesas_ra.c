@@ -540,6 +540,7 @@ static int dma_renesas_ra_init(const struct device *dev)
 	COND_CODE_1(DT_INST_IRQ_HAS_NAME(inst, ch##n),                                             \
 		(R_ICU->IELSR[DT_INST_IRQ_BY_NAME(inst, ch##n, irq)] =                             \
 			EVENT_DMA_CH_INT(n, inst);                                                 \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_DMA_CH_INT(n, inst));                       \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(inst, ch##n, irq),                                 \
 		DT_INST_IRQ_BY_NAME(inst, ch##n, priority), dmac_int_isr, NULL, 0);), ())
 
