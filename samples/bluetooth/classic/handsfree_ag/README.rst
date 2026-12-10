@@ -52,6 +52,12 @@ The PCM interface depends on the devicetree alias named ``pcm-rxtx``, or ``pcm-t
 After the call is active, the AG will start a delay-able worker with the 10 seconds timeout to
 disconnect the ACL connection directly.
 
+With :kconfig:option:`CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL` enabled, the application owns the call
+list instead of the Host stack. The sample then simulates the call in ``src/native/native_cc.c``:
+it answers and hangs up the call, dials a number or redials on request of the Hands-Free Unit,
+lists the call for AT+CLCC, and completes memory dialing later to show a deferred command. In this
+mode the ACL connection is not disconnected after the call is active.
+
 This sample has been tested on :zephyr:board:`mimxrt1170_evk@B/mimxrt1176/cm7 <mimxrt1170_evk>`.
 
 See :zephyr:code-sample-category:`bluetooth` samples for details.

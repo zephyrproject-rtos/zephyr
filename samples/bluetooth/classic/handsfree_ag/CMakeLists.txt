@@ -6,5 +6,6 @@ project(handsfree_ag)
 
 FILE(GLOB app_sources src/*.c)
 target_sources(app PRIVATE ${app_sources})
+target_sources_ifdef(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL app PRIVATE src/native/native_cc.c)
 
 zephyr_library_include_directories(${ZEPHYR_BASE}/samples/bluetooth)
