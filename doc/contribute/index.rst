@@ -57,7 +57,7 @@ General Guidelines
 
 :ref:`pr_lifecycle_policy`
    Policy for keeping open pull requests focused on work that is actively progressing and likely to
-   merge.
+   merge, including the limit on the number of pull requests a contributor can have open.
 
 Documentation
 =============
