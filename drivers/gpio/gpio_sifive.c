@@ -212,6 +212,30 @@ static int gpio_sifive_port_toggle_bits(const struct device *dev,
 	return 0;
 }
 
+/* SiFive's TileLink registers support word-sized atomic operations. */
+static inline void gpio_sifive_irq_update(volatile uint32_t *reg, uint32_t mask, bool set)
+{
+#ifdef CONFIG_RISCV_ISA_EXT_ZAAMO
+	if (set) {
+		__asm__ volatile("amoor.w.aqrl zero, %1, %0"
+				 : "+A"(*reg) : "r"(mask) : "memory");
+	} else {
+		__asm__ volatile("amoand.w.aqrl zero, %1, %0"
+				 : "+A"(*reg) : "r"(~mask) : "memory");
+	}
+#else
+	unsigned int key = irq_lock();
+
+	if (set) {
+		*reg |= mask;
+	} else {
+		*reg &= ~mask;
+	}
+
+	irq_unlock(key);
+#endif
+}
+
 static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 					       gpio_pin_t pin,
 					       enum gpio_int_mode mode,
@@ -220,10 +244,10 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 	volatile struct gpio_sifive_t *gpio = DEV_GPIO(dev);
 	const struct gpio_sifive_config *cfg = DEV_GPIO_CFG(dev);
 
-	gpio->rise_ie &= ~BIT(pin);
-	gpio->fall_ie &= ~BIT(pin);
-	gpio->high_ie &= ~BIT(pin);
-	gpio->low_ie  &= ~BIT(pin);
+	gpio_sifive_irq_update(&gpio->rise_ie, BIT(pin), false);
+	gpio_sifive_irq_update(&gpio->fall_ie, BIT(pin), false);
+	gpio_sifive_irq_update(&gpio->high_ie, BIT(pin), false);
+	gpio_sifive_irq_update(&gpio->low_ie, BIT(pin), false);
 
 	switch (mode) {
 	case GPIO_INT_MODE_DISABLED:
@@ -233,11 +257,11 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 		/* Board supports both levels, but Zephyr does not. */
 		if (trig == GPIO_INT_TRIG_HIGH) {
 			gpio->high_ip = BIT(pin);
-			gpio->high_ie |= BIT(pin);
+			gpio_sifive_irq_update(&gpio->high_ie, BIT(pin), true);
 		} else {
 			__ASSERT_NO_MSG(trig == GPIO_INT_TRIG_LOW);
 			gpio->low_ip = BIT(pin);
-			gpio->low_ie  |= BIT(pin);
+			gpio_sifive_irq_update(&gpio->low_ie, BIT(pin), true);
 		}
 		irq_enable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
@@ -247,11 +271,11 @@ static int gpio_sifive_pin_interrupt_configure(const struct device *dev,
 
 		if ((trig & GPIO_INT_HIGH_1) != 0) {
 			gpio->rise_ip = BIT(pin);
-			gpio->rise_ie |= BIT(pin);
+			gpio_sifive_irq_update(&gpio->rise_ie, BIT(pin), true);
 		}
 		if ((trig & GPIO_INT_LOW_0) != 0) {
 			gpio->fall_ip = BIT(pin);
-			gpio->fall_ie |= BIT(pin);
+			gpio_sifive_irq_update(&gpio->fall_ie, BIT(pin), true);
 		}
 		irq_enable(gpio_sifive_pin_irq(cfg->gpio_irq_base, pin));
 		break;
