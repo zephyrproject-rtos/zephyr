@@ -16,3 +16,12 @@ config MSPI_NXP_QSPI_BUSY_TIMEOUT_US
 	help
 	  Maximum time in microseconds to wait for the QSPI controller to
 	  complete an IP command or for the TX FIFO to drain.
+
+config MSPI_NXP_SPIFI
+	bool "NXP SPIFI controller driver"
+	default y
+	depends on DT_HAS_NXP_SPIFI_ENABLED
+	select CLOCK_CONTROL
+	select PINCTRL
+	help
+	  Enable the MSPI controller driver for NXP SPIFI.

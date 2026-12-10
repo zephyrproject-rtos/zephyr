@@ -96,6 +96,11 @@ __weak void clock_init(void)
 	CLOCK_AttachClk(kFRO_HF_DIV_to_FLEXCOMM2);
 #endif
 
+#if DT_NODE_HAS_COMPAT_STATUS(DT_NODELABEL(spifi), nxp_spifi, okay)
+	CLOCK_SetClkDiv(kCLOCK_DivSpifiClk, 0U, false);
+	CLOCK_AttachClk(kFRO_HF_to_SPIFI);
+#endif
+
 #if DT_NODE_HAS_COMPAT_STATUS(DT_NODELABEL(wwdt0), nxp_lpc_wwdt, okay)
 	CLOCK_Enable1MFRO(true);
 #endif
