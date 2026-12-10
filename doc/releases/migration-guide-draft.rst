@@ -1063,6 +1063,10 @@ Power Management
   time for the actual project, including clock recovery and resume processing, and adjust
   ``exit-latency-us`` accordingly; these defaults are not measured worst-case bounds.
 
+* Espressif SoCs no longer keep the RTC peripheral power domain on in deep sleep unless a wakeup
+  source needs it. Applications that drive or pull an RTC GPIO during deep sleep must hold the pad,
+  or call ``esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON)`` before entering it.
+
 PTP Clock
 =========
 
