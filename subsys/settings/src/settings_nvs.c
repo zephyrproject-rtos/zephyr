@@ -122,6 +122,34 @@ static uint16_t settings_nvs_cache_match(struct settings_nvs *cf, const char *na
 
 	return NVS_NAMECNT_ID;
 }
+
+/* A new name takes the lowest free name id, not always last_name_id + 1.
+ * A name that is not in the name cache is new while the cache has not overflowed, so there is no
+ * need to look for it in NVS, but that is no reason to ignore the ids that deleted names have left
+ * free. If they are not used again, the range of ids only grows. That slows settings_load(), which
+ * reads every id up to the highest, and ends in -ENOMEM when the range is full.
+ * The search starts at scan_from, below which every id is in use, and stops at the first free id.
+ * settings_nvs_load() sets scan_from to the lowest free id it sees, a delete lowers it, and a new
+ * name raises it past its own id. So with no free ids below last_name_id the search reads nothing,
+ * and otherwise each id in use is read at most once between a load and the next delete below it.
+ * A free id is taken only after it has read as -ENOENT here, so a scan_from that is too low costs
+ * reads and nothing else.
+ */
+static uint16_t settings_nvs_lowest_free_name_id(struct settings_nvs *cf)
+{
+	char first_byte;
+	uint16_t name_id = MAX(cf->scan_from, NVS_NAMECNT_ID + 1);
+
+	for (; name_id <= cf->last_name_id; name_id++) {
+		if (nvs_read(&cf->cf_nvs, name_id, &first_byte, sizeof(first_byte)) == -ENOENT) {
+			break;
+		}
+	}
+
+	/* Every id below name_id has been read as in use, or was already known to be */
+	cf->scan_from = name_id;
+	return name_id;
+}
 #endif /* CONFIG_SETTINGS_NVS_NAME_CACHE */
 
 static int settings_nvs_load(struct settings_store *cs,
@@ -137,6 +165,8 @@ static int settings_nvs_load(struct settings_store *cs,
 
 #if CONFIG_SETTINGS_NVS_NAME_CACHE
 	uint16_t cached = 0;
+	/* The lowest id found without a complete setting; the ids are read from the top down */
+	uint16_t lowest_free = cf->last_name_id + 1;
 
 	cf->loaded = false;
 #endif
@@ -150,6 +180,8 @@ static int settings_nvs_load(struct settings_store *cs,
 #if CONFIG_SETTINGS_NVS_NAME_CACHE
 			cf->loaded = true;
 			cf->cache_total = cached;
+			/* last_name_id may have come down past free ids at the top */
+			cf->scan_from = MIN(lowest_free, cf->last_name_id + 1);
 #endif
 			break;
 		}
@@ -161,6 +193,13 @@ static int settings_nvs_load(struct settings_store *cs,
 		rc1 = nvs_read(&cf->cf_nvs, name_id, &name, sizeof(name));
 		rc2 = nvs_read(&cf->cf_nvs, name_id + NVS_NAME_ID_OFFSET,
 			       &buf, sizeof(buf));
+
+#if CONFIG_SETTINGS_NVS_NAME_CACHE
+		/* An id without a complete setting may be free (a save reads it again) */
+		if ((rc1 <= 0) || (rc2 <= 0)) {
+			lowest_free = name_id;
+		}
+#endif
 
 		if ((rc1 <= 0) && (rc2 <= 0)) {
 			/* Settings largest ID in use is invalid due to
@@ -255,6 +294,10 @@ static int settings_nvs_save(struct settings_store *cs, const char *name,
 #if CONFIG_SETTINGS_NVS_NAME_CACHE
 	/* We can skip reading NVS if we know that the cache wasn't overflowed. */
 	if (cf->loaded && !SETTINGS_NVS_CACHE_OVFL(cf)) {
+		/* The name is new (it is not in the cache), so use a freed id if there is one */
+		if (!delete) {
+			write_name_id = settings_nvs_lowest_free_name_id(cf);
+		}
 		goto found;
 	}
 #endif
@@ -298,6 +341,13 @@ found:
 		if (name_id == NVS_NAMECNT_ID) {
 			return 0;
 		}
+
+#if CONFIG_SETTINGS_NVS_NAME_CACHE
+		/* Before the deletes, so that one that fails part way cannot leave a free id below
+		 * scan_from. Lowering it is always safe.
+		 */
+		cf->scan_from = MIN(cf->scan_from, name_id);
+#endif
 
 		rc = nvs_delete(&cf->cf_nvs, name_id);
 		if (rc >= 0) {
@@ -360,6 +410,10 @@ found:
 		if (cf->loaded && !SETTINGS_NVS_CACHE_OVFL(cf)) {
 			cf->cache_total++;
 		}
+	}
+	/* The id is in use now, so the next search starts above it */
+	if (write_name_id == cf->scan_from) {
+		cf->scan_from = write_name_id + 1;
 	}
 #endif
 
