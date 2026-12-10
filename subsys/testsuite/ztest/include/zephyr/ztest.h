@@ -39,12 +39,12 @@ struct arch_esf;
 
 #include <zephyr/kernel.h>
 
-#include <zephyr/ztest_assert.h>
-#include <zephyr/ztest_mock.h>
-#include <zephyr/ztest_test.h>
-#include <zephyr/tc_util.h>
+#include <zephyr/ztest_assert.h> /* IWYU pragma: export */
+#include <zephyr/ztest_mock.h>   /* IWYU pragma: export */
+#include <zephyr/ztest_test.h>   /* IWYU pragma: export */
+#include <zephyr/tc_util.h>      /* IWYU pragma: export */
 
-#include <zephyr/benchmark.h>
+#include <zephyr/benchmark.h> /* IWYU pragma: export */
 
 #ifdef __cplusplus
 extern "C" {
