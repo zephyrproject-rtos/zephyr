@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
  * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -8,24 +9,14 @@
 /**
  * @brief SDHC driver for Infineon MCU family.
  *
- * This driver support only SD protocol of the SD interface.
+ * The MXSDHC block wraps a Synopsys host controller that follows the SD Host Controller
+ * Standard Specification: the standard host core drives it. This driver adds the wrapper
+ * enable, the clock tree, the card clock delays and the card detect GPIO.
  *
- *
- * Features:
- * * Supports data transfer using CPU, SDMA, ADMA2 and ADMA3 modes
- * * Supports a configurable block size (1 to 65,535 Bytes)
- * * Supports interrupt enabling and masking
- * * Supports SD-HCI Host version 4 mode or less
- * * Compliant with the SD 6.0, SDIO 4.10 and earlier versions
- * * SD interface features:
- * * - Supports the 4-bit interface
- * * - Supports Ultra High Speed (UHS-I) mode
- * * - Supports Default Speed (DS), High Speed (HS), SDR12, SDR25, SDR50, and DDR50 speed modes
- * * - Supports SDIO card interrupts in both 1-bit and 4-bit modes
- * * - Supports Standard capacity (SDSC), High capacity (SDHC) and Extended capacity (SDXC) memory
- * * - Supports CRC and check for command and data packets
- * * - Supports packet timeouts
- *
+ * This driver supports only the SD protocol of the SD interface:
+ * * Default Speed (DS), High Speed (HS), SDR12, SDR25 and SDR50 speed modes
+ * * 1-bit and 4-bit interfaces
+ * * SDIO card interrupts
  */
 
 #define DT_DRV_COMPAT infineon_sdhc_sdio
@@ -33,7 +24,6 @@
 #include <zephyr/kernel.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/sdhc.h>
-#include <zephyr/sd/sd_spec.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/logging/log.h>
@@ -41,950 +31,283 @@
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control/clock_control_ifx_cat1.h>
 #include <zephyr/dt-bindings/clock/ifx_clock_source_common.h>
-#include <zephyr/cache.h>
-#include "sdhc_common.h"
+#include <zephyr/sys/util.h>
+#include "sdhc_standard_core.h"
 
-#include "cy_sd_host.h"
 #include "cy_sysclk.h"
 
 LOG_MODULE_REGISTER(sdhc_infineon, CONFIG_SDHC_LOG_LEVEL);
 
 #include <zephyr/irq.h>
 
-#define IFX_SDHC_CMD_CMPLT_DELAY_US      (5U)    /* The Command complete delay in us */
-#define IFX_SDHC_MAX_TIMEOUT             (0x0EU) /* The data max timeout for TOUT_CTRL_R */
-#define IFX_SDHC_RETRY_TIME              (1000U) /* The number loops to make timeout in us */
-#define IFX_SDHC_BUFFER_RDY_TIMEOUT_US   (150U)  /* The Buffer read ready timeout in us */
-#define IFX_SDHC_RD_WR_ENABLE_TIMEOUT_US (1U)    /* The valid data in the Host buffer timeout */
-#define IFX_SDHC_WRITE_TIMEOUT_US        (250U)  /* The Write timeout for one block */
-#define IFX_SDHC_SD_ACMD_OFFSET          (0x40U)
-#define IFX_SDHC_SDIO_TRANSFER_TRIES     (50U)
-#define IFX_SDHC_SET_ALL_INTERRUPTS_MASK (0x61FFU)
-#define IFX_SDHC_1_8_REG_STABLE_TIME_MS  (200U) /* The 1.8 voltage regulator stable time in ms */
-#define IFX_SDHC_CLK_STABLE_TIMEOUT_US   (150000U) /* Max wait for INTERNAL_CLK_STABLE per spec */
+/* Wrapper control register, at the start of the MXSDHC block */
+#define IFX_SDHC_WRAP_CTL        0x0U
+#define IFX_SDHC_WRAP_CTL_ENABLE BIT(31)
+
+/* The standard register set follows the wrapper registers */
+#define IFX_SDHC_CORE_OFFSET 0x1000U
+#define IFX_SDHC_CORE_SIZE   0x1000U
+
+/* General purpose output register, in the vendor area of the standard register set */
+#define IFX_SDHC_GP_OUT                         0x534U
+#define IFX_SDHC_GP_OUT_CARD_DETECT_EN          BIT(0)
+#define IFX_SDHC_GP_OUT_CARD_MECH_WRITE_PROT_EN BIT(1)
+#define IFX_SDHC_GP_OUT_CARD_CLOCK_OE           BIT(3)
+#define IFX_SDHC_GP_OUT_CARD_IF_PWR_EN_OE       BIT(4)
+#define IFX_SDHC_GP_OUT_IO_VOLT_SEL_OE          BIT(5)
+#define IFX_SDHC_GP_OUT_CARD_CLOCK_OUT_DLY      GENMASK(7, 6)
+#define IFX_SDHC_GP_OUT_CARD_CLOCK_IN_DLY       GENMASK(9, 8)
+#define IFX_SDHC_GP_OUT_CARD_CLOCK_DLY                                                             \
+	(IFX_SDHC_GP_OUT_CARD_CLOCK_OUT_DLY | IFX_SDHC_GP_OUT_CARD_CLOCK_IN_DLY)
+
+/* Card clock delay selections of the bus speed modes */
+#define IFX_SDHC_CLOCK_DLY_HS                                                                      \
+	(FIELD_PREP(IFX_SDHC_GP_OUT_CARD_CLOCK_OUT_DLY, 0U) |                                      \
+	 FIELD_PREP(IFX_SDHC_GP_OUT_CARD_CLOCK_IN_DLY, 2U))
+#define IFX_SDHC_CLOCK_DLY_SDR25                                                                   \
+	(FIELD_PREP(IFX_SDHC_GP_OUT_CARD_CLOCK_OUT_DLY, 1U) |                                      \
+	 FIELD_PREP(IFX_SDHC_GP_OUT_CARD_CLOCK_IN_DLY, 1U))
+
+/*
+ * The timeout clock is the source clock divided by 100: the 1 MHz of the Capabilities
+ * register only with the 100 MHz base clock that the register states.
+ */
+#define IFX_SDHC_TIMEOUT_CLOCK_DIV 100U
+
+/* Three periods of the 400 kHz identification clock, in microseconds */
+#define IFX_SDHC_CLOCK_STOP_DELAY_US 8U
+
+/* Each ADMA2 descriptor line transfers up to 64 KiB */
+#define IFX_SDHC_ADMA2_LINES 16U
 
 struct sdhc_infineon_config {
+	struct sdhc_standard_host_common_config common;
 	const struct pinctrl_dev_config *pincfg;
 	struct gpio_dt_spec cd_gpio;
-	SDHC_Type *reg_addr;
+	void (*irq_config_func)(void);
+	/* Address of the MXSDHC block */
+	mem_addr_t base;
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
 	en_clk_dst_t clk_dst;
 #endif
-	uint8_t irq_priority;
-	IRQn_Type irq;
+	bool no_1_8_v;
 };
 
-/*
- * Keep DMA descriptor's memory location as D-cache alignment, so that
- * when cleaning its cache line before DMA transfer, it would not affect other
- * memory data in same cache line, which is used by other DMA.
- */
-struct __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT) sdhc_infineon_data {
-	uint32_t adma_descriptor_tbl[2];
-	struct k_sem thread_lock;
-	struct k_sem transfer_sem;
-	struct sdhc_host_props props;
+struct sdhc_infineon_data {
+	struct sdhc_standard_host_common_data common;
+	uint8_t adma2_table[IFX_SDHC_ADMA2_LINES * sizeof(struct sdhc_adma2_desc)]
+		__aligned(sizeof(uint32_t));
+	/* Serializes requests and I/O setting changes */
+	struct k_mutex lock;
+	struct k_spinlock card_irq_lock;
+	sdhc_interrupt_cb_t card_irq_cb;
+	void *card_irq_user_data;
+	bool card_irq_enabled;
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-	struct ifx_cat1_clock clock;
+	struct ifx_cat1_clock clk;
 #endif
-	uint32_t irq_cause;
-	void *sdio_cb_user_data;
-	sdhc_interrupt_cb_t sdio_cb;
-	uint32_t bus_clock; /* Value in Hz */
-	cy_en_sd_host_bus_width_t bus_width;
-	enum sdhc_power power_mode;
-	cy_en_sd_host_bus_speed_mode_t speed_mode;
-	enum sd_voltage signal_voltage;
+};
+
+/* Get the clock that the SD clock divider and the timeout clock derive from */
+static void sdhc_infineon_clocks_update(const struct device *dev)
+{
+	struct sdhc_standard_host_common_data *host = DEV_DATA(dev);
+	uint32_t source_hz;
+
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-	uint8_t clock_peri_group;
-#endif
-	bool app_cmd;
-};
-
-static const cy_stc_sd_host_init_config_t sdhc_config = {
-	.emmc = false,
-	.dmaType = CY_SD_HOST_DMA_ADMA2,
-	.enableLedControl = false,
-};
-
-static void sdhc_infineon_irq_handler(const struct device *dev)
-{
-	const struct sdhc_infineon_config *const config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-
-	/* Clear all interrupts that could have been configured */
-	SDHC_Type *base = config->reg_addr;
-	uint32_t int_status = Cy_SD_Host_GetNormalInterruptStatus(base);
-	uint32_t int_enable_status = Cy_SD_Host_GetNormalInterruptEnable(base);
-	uint32_t int_mask = Cy_SD_Host_GetNormalInterruptMask(base);
-	uint32_t user_int_status = int_status & sdhc_data->irq_cause;
-
-	/* CY_SD_HOST_XFER_COMPLETE occurred and appropriate bit in interrupt mask is enabled */
-	if (int_status & Cy_SD_Host_GetNormalInterruptMask(base) & CY_SD_HOST_XFER_COMPLETE) {
-		/* Clearing transfer complete status */
-		Cy_SD_Host_ClearNormalInterruptStatus(base, CY_SD_HOST_XFER_COMPLETE);
-
-		k_sem_give(&sdhc_data->transfer_sem);
-
-		/* Disabling transfer complete interrupt mask */
-		Cy_SD_Host_SetNormalInterruptMask(base,
-						  Cy_SD_Host_GetNormalInterruptMask(base) &
-							  (uint32_t)~CY_SD_HOST_XFER_COMPLETE);
-
-		/* Transfer is no more active. If card interrupt was not yet enabled after it was
-		 * disabled in interrupt handler, enable it.
-		 */
-		if ((int_enable_status & CY_SD_HOST_CARD_INTERRUPT) == 0) {
-			Cy_SD_Host_SetNormalInterruptEnable(
-				base, (int_enable_status | CY_SD_HOST_CARD_INTERRUPT));
-		}
-	}
-
-	/* To clear Card Interrupt need to disable Card Interrupt Enable bit.
-	 * The Card Interrupt is enabled after the current transfer is complete
-	 */
-	if ((int_status & CY_SD_HOST_CARD_INTERRUPT) != 0U) {
-		int_enable_status = Cy_SD_Host_GetNormalInterruptEnable(base);
-		int_enable_status &= (uint32_t)~CY_SD_HOST_CARD_INTERRUPT;
-		/* Disable Card Interrupt */
-		Cy_SD_Host_SetNormalInterruptEnable(base, int_enable_status);
-	}
-
-	if ((sdhc_data->sdio_cb != NULL) && ((user_int_status & int_mask) > 0U)) {
-		sdhc_data->sdio_cb(dev, SDHC_INT_SDIO, sdhc_data->sdio_cb_user_data);
-	}
-}
-
-static void sdhc_normal_reset(SDHC_Type *base)
-{
-	uint32_t int_status; /* The normal events mask. */
-
-	int_status = Cy_SD_Host_GetNormalInterruptStatus(base);
-
-	/* Check the normal event. */
-	if (int_status > 0U) {
-		/* Clear the normal event. */
-		Cy_SD_Host_ClearNormalInterruptStatus(base, int_status);
-	}
-}
-
-static void sdhc_error_reset(SDHC_Type *base)
-{
-	uint32_t err_status; /* The error events mask. */
-
-	err_status = Cy_SD_Host_GetErrorInterruptStatus(base);
-
-	/* Check the error event. */
-	if (err_status > 0U) {
-		/* Clear the error event. */
-		Cy_SD_Host_ClearErrorInterruptStatus(base, err_status);
-
-		Cy_SD_Host_SoftwareReset(base, CY_SD_HOST_RESET_CMD_LINE);
-	}
-}
-
-static int sdhc_infineon_reset(const struct device *dev)
-{
 	const struct sdhc_infineon_config *config = dev->config;
-	uint32_t timeout_us = 1000U;
+	struct sdhc_infineon_data *data = dev->data;
 
-	Cy_SD_Host_SoftwareReset(config->reg_addr, CY_SD_HOST_RESET_DATALINE);
-	Cy_SD_Host_SoftwareReset(config->reg_addr, CY_SD_HOST_RESET_CMD_LINE);
-
-	if (!WAIT_FOR(config->reg_addr->CORE.SW_RST_R == 0, timeout_us, k_busy_wait(1))) {
-		/* Reset was not cleared by SDHC IP Block. Something wrong. Are clocks enabled? */
-		LOG_ERR("Software reset is not completed...timeout, reg:0x%08X",
-			config->reg_addr->CORE.SW_RST_R);
-		return -ETIMEDOUT;
-	}
-
-	return 0;
-}
-
-static inline cy_en_sd_host_response_type_t sdhc_resp_type(uint32_t response_type)
-{
-	switch (response_type & SDHC_NATIVE_RESPONSE_MASK) {
-	case SD_RSP_TYPE_NONE:
-		return CY_SD_HOST_RESPONSE_NONE;
-	case SD_RSP_TYPE_R1b:
-	case SD_RSP_TYPE_R5b:
-		return CY_SD_HOST_RESPONSE_LEN_48B;
-	case SD_RSP_TYPE_R2:
-		return CY_SD_HOST_RESPONSE_LEN_136;
-	default:
-		return CY_SD_HOST_RESPONSE_LEN_48;
-	}
-}
-
-static inline cy_en_sd_host_cmd_type_t sdhc_cmd_type(uint32_t opcode)
-{
-	switch (opcode) {
-	case SD_GO_IDLE_STATE:
-	case SD_STOP_TRANSMISSION:
-		return CY_SD_HOST_CMD_ABORT;
-	default:
-		return CY_SD_HOST_CMD_NORMAL;
-	}
-}
-
-static inline bool sdhc_dma_enable(cy_stc_sd_host_cmd_config_t *cmd_config)
-{
-	switch (cmd_config->commandIndex) {
-	case SD_SWITCH:
-	case SD_SEND_STATUS:
-	case (SD_APP_SEND_SCR + IFX_SDHC_SD_ACMD_OFFSET):
-		return false;
-	default:
-		return true;
-	}
-}
-
-static inline cy_en_sd_host_auto_cmd_t sdhc_autocommand(cy_stc_sd_host_cmd_config_t *cmd_config,
-							struct sdhc_data *data)
-{
-	return (data->blocks > 1U) ? CY_SD_HOST_AUTO_CMD_AUTO : CY_SD_HOST_AUTO_CMD_NONE;
-}
-
-static inline cy_en_sd_host_auto_cmd_t sdhc_int_at_blockgap(cy_stc_sd_host_cmd_config_t *cmd_config,
-							    struct sdhc_data *data)
-{
-	return data->blocks > 1U;
-}
-
-static inline int sdhc_prepare_for_transfer(const struct device *dev)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-
-	/* Enabling transfer complete interrupt as it takes part in write / read processes */
-	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
-					  Cy_SD_Host_GetNormalInterruptMask(config->reg_addr) |
-						  CY_SD_HOST_XFER_COMPLETE);
-
-	return 0;
-}
-
-static int sdhc_poll_cmd_complete(const struct device *dev)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-	uint32_t timeout_us = IFX_SDHC_RETRY_TIME * IFX_SDHC_CMD_CMPLT_DELAY_US;
-
-	if (!WAIT_FOR((CY_SD_HOST_CMD_COMPLETE &
-		       Cy_SD_Host_GetNormalInterruptStatus(config->reg_addr)) ==
-			      CY_SD_HOST_CMD_COMPLETE,
-		      timeout_us, k_busy_wait(1))) {
-		return -ETIMEDOUT;
-	}
-
-	/* Clear interrupt flag */
-	Cy_SD_Host_ClearNormalInterruptStatus(config->reg_addr, CY_SD_HOST_CMD_COMPLETE);
-
-	return 0;
-}
-
-static int sdhc_host_poll_transfer_complete(SDHC_Type *base)
-{
-	/* Transfer Complete */
-	if (!WAIT_FOR(_FLD2BOOL(SDHC_CORE_NORMAL_INT_STAT_R_XFER_COMPLETE,
-				SDHC_CORE_NORMAL_INT_STAT_R(base)),
-		      IFX_SDHC_RETRY_TIME * IFX_SDHC_WRITE_TIMEOUT_US,
-		      k_busy_wait(IFX_SDHC_WRITE_TIMEOUT_US))) {
-		return -ETIMEDOUT;
-	}
-
-	/* Clear the interrupt flag */
-	SDHC_CORE_NORMAL_INT_STAT_R(base) = CY_SD_HOST_XFER_COMPLETE;
-
-	return 0;
-}
-
-static int sdhc_poll_buf_read_ready(SDHC_Type *base)
-{
-	/* Check the Buffer Read ready */
-	if (!WAIT_FOR(_FLD2BOOL(SDHC_CORE_NORMAL_INT_STAT_R_BUF_RD_READY,
-				SDHC_CORE_NORMAL_INT_STAT_R(base)),
-		      IFX_SDHC_RETRY_TIME * IFX_SDHC_BUFFER_RDY_TIMEOUT_US,
-		      k_busy_wait(IFX_SDHC_BUFFER_RDY_TIMEOUT_US))) {
-		return -ETIMEDOUT;
-	}
-
-	/* Clear the interrupt flag */
-	SDHC_CORE_NORMAL_INT_STAT_R(base) = CY_SD_HOST_BUF_RD_READY;
-
-	return 0;
-}
-
-static int sdhc_cmd_rx_data(SDHC_Type *base, cy_stc_sd_host_data_config_t *pcmd)
-{
-	uint32_t blk_size = pcmd->blockSize;
-	uint32_t blk_cnt = pcmd->numberOfBlock;
-	uint32_t i;
-
-	while (blk_cnt > 0U) {
-		/* Wait for the Buffer Read ready. */
-		if (sdhc_poll_buf_read_ready(base) != 0) {
-			LOG_WRN("%s Buffer read is not ready", __func__);
-			break;
-		}
-
-		for (i = blk_size >> 2U; i != 0U; i--) {
-			/* Wait if valid data exists in the Host buffer. */
-			WAIT_FOR(_FLD2BOOL(SDHC_CORE_PSTATE_REG_BUF_RD_ENABLE,
-					   SDHC_CORE_PSTATE_REG(base)),
-				 IFX_SDHC_RETRY_TIME * IFX_SDHC_RD_WR_ENABLE_TIMEOUT_US,
-				 k_busy_wait(IFX_SDHC_RD_WR_ENABLE_TIMEOUT_US));
-
-			if (false == _FLD2BOOL(SDHC_CORE_PSTATE_REG_BUF_RD_ENABLE,
-					       SDHC_CORE_PSTATE_REG(base))) {
-				break;
-			}
-
-			/* Read data from the Host buffer. */
-			*pcmd->data = Cy_SD_Host_BufferRead(base);
-			pcmd->data++;
-		}
-		blk_cnt--;
-	}
-
-	/* Wait for the Transfer Complete. */
-	return sdhc_host_poll_transfer_complete(base);
-}
-
-static int sdhc_config_data_transfer(const struct device *dev, struct sdhc_data *data,
-				     cy_stc_sd_host_data_config_t *data_config)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	uint32_t length;
-
-	data_config->blockSize = data->block_size;
-	data_config->numberOfBlock = data->blocks;
-	data_config->dataTimeout = IFX_SDHC_MAX_TIMEOUT;
-	data_config->enReliableWrite = false;
-
-	if (data_config->enableDma == true) {
-		/* ADMA2 mode. */
-		length = data->block_size * data->blocks;
-		sdhc_data->adma_descriptor_tbl[0] =
-			(1U << CY_SD_HOST_ADMA_ATTR_VALID_POS) | /* Attr Valid */
-			(1U << CY_SD_HOST_ADMA_ATTR_END_POS) |   /* Attr End */
-			(0U << CY_SD_HOST_ADMA_ATTR_INT_POS) |   /* Attr Int */
-			(CY_SD_HOST_ADMA_TRAN << CY_SD_HOST_ADMA_ACT_POS) |
-			(length << CY_SD_HOST_ADMA_LEN_POS); /* Len */
-
-		/* SDHC needs to be able to access the data_ptr that is in DTCM when using CM55.
-		 * Remap this address for access.
-		 */
-#if defined(CORE_NAME_CM55_0)
-		sdhc_data->adma_descriptor_tbl[1] = (uint32_t)cy_DTCMRemapAddr(data->data);
-		data_config->data =
-			(uint32_t *)cy_DTCMRemapAddr(&sdhc_data->adma_descriptor_tbl[0]);
+	source_hz = ifx_cat1_utils_peri_pclk_get_frequency(config->clk_dst, &data->clk);
 #else
-		sdhc_data->adma_descriptor_tbl[1] = (uint32_t)data->data;
-		data_config->data = (uint32_t *)&sdhc_data->adma_descriptor_tbl[0];
+	source_hz = Cy_SysClk_ClkHfGetFrequency(CLK_HF4);
 #endif
 
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-		sys_cache_data_flush_range((void *)sdhc_data->adma_descriptor_tbl,
-					   sizeof(sdhc_data->adma_descriptor_tbl));
-#endif
-	} else {
-		data_config->data = (uint32_t *)data->data;
-	}
-
-	return (int)Cy_SD_Host_InitDataTransfer(config->reg_addr, data_config);
+	host->base_clock_hz = source_hz;
+	host->timeout_clock_hz = source_hz / IFX_SDHC_TIMEOUT_CLOCK_DIV;
 }
 
-static int sdhc_send_cmd(const struct device *dev, cy_stc_sd_host_cmd_config_t *cmd_config,
-			 struct sdhc_data *data, bool is_read)
+/* Select the card clock input and output delays of a bus speed mode */
+static int sdhc_infineon_clock_delay_set(const struct device *dev, enum sdhc_timing_mode timing)
 {
-	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	cy_stc_sd_host_data_config_t data_config;
-	int result = 0;
+	uint32_t gp_out = sdhc_standard_read32(dev, IFX_SDHC_GP_OUT);
+	uint32_t delay;
+	bool supplied;
+	int ret;
 
-	data_config.enableDma = sdhc_dma_enable(cmd_config);
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-	if ((cmd_config->dataPresent) && (data_config.enableDma == true)) {
-		sys_cache_data_flush_range(data->data, data->block_size * data->blocks);
-	}
-#endif
-
-	/* First clear out the transfer and command complete statuses */
-	Cy_SD_Host_ClearNormalInterruptStatus(config->reg_addr,
-					      (CY_SD_HOST_XFER_COMPLETE | CY_SD_HOST_CMD_COMPLETE));
-
-	if (cmd_config->dataPresent) {
-		data_config.read = is_read;
-		data_config.autoCommand = sdhc_autocommand(cmd_config, data);
-		data_config.enableIntAtBlockGap = sdhc_int_at_blockgap(cmd_config, data);
-		result = sdhc_config_data_transfer(dev, data, &data_config);
-
-		if (result == 0 && data_config.enableDma == true) {
-			result = sdhc_prepare_for_transfer(dev);
-		}
+	switch (timing) {
+	case SDHC_TIMING_HS:
+		delay = IFX_SDHC_CLOCK_DLY_HS;
+		break;
+	case SDHC_TIMING_SDR25:
+	case SDHC_TIMING_SDR50:
+		delay = IFX_SDHC_CLOCK_DLY_SDR25;
+		break;
+	default:
+		/* Default speed and SDR12 */
+		delay = 0U;
+		break;
 	}
 
-	if (result == 0) {
-		result = (int)Cy_SD_Host_SendCommand(config->reg_addr, cmd_config);
+	if ((gp_out & IFX_SDHC_GP_OUT_CARD_CLOCK_DLY) == delay) {
+		return 0;
 	}
 
-	if (result == 0) {
-		result = sdhc_poll_cmd_complete(dev);
+	/* Stop the SD clock while the delays change to avoid glitches */
+	supplied = (sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL) & SDHC_CLOCK_CONTROL_CARD) != 0U;
+	ret = sdhc_standard_sd_clock_stop(dev);
+	if (ret != 0) {
+		return ret;
 	}
 
-	if (result == 0) {
-		if (cmd_config->dataPresent) {
-			if (data_config.enableDma == true) {
-				result = k_sem_take(&sdhc_data->transfer_sem,
-						    K_MSEC(data->timeout_ms));
-				if (result != 0U) {
-					LOG_ERR("Cannot take sem!");
-				}
+	gp_out &= ~IFX_SDHC_GP_OUT_CARD_CLOCK_DLY;
+	gp_out |= delay;
+	sdhc_standard_write32(dev, IFX_SDHC_GP_OUT, gp_out);
 
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-				if (data_config.read == true) {
-					sys_cache_data_invd_range(data->data,
-								  data->block_size * data->blocks);
-				}
-#endif
-			} else {
-				/* DMA is not used - wait until all data is read. */
-				result = sdhc_cmd_rx_data(config->reg_addr, &data_config);
-			}
-		}
+	if (supplied) {
+		sdhc_standard_sd_clock_supply(dev);
 	}
 
-	return result;
-}
-
-static int sdhc_send_cmd53(const struct device *dev, cy_stc_sd_host_cmd_config_t *cmd_Config,
-			   struct sdhc_data *data, bool is_read)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	cy_stc_sd_host_data_config_t data_Config;
-	int result = 0;
-	uint32_t retry = IFX_SDHC_SDIO_TRANSFER_TRIES;
-
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-	sys_cache_data_flush_range(data->data, data->block_size * data->blocks);
-#endif
-
-	do {
-		/* Add SDIO Error Handling
-		 * SDIO write timeout is expected when doing first write to register
-		 * after KSO bit disable (as it goes to AOS core).
-		 * This timeout, however, triggers an error state in the hardware.
-		 * So, check for the error and then recover from it
-		 * as needed via reset issuance. This is the only time known that
-		 * a write timeout occurs.
-		 */
-
-		/* First clear out the transfer and command complete statuses */
-		Cy_SD_Host_ClearNormalInterruptStatus(
-			config->reg_addr, (CY_SD_HOST_XFER_COMPLETE | CY_SD_HOST_CMD_COMPLETE));
-
-		/* Check if an error occurred on any previous transactions or reset after the first
-		 * unsuccessful transfer try.
-		 */
-		if ((Cy_SD_Host_GetNormalInterruptStatus(config->reg_addr) &
-		     CY_SD_HOST_ERR_INTERRUPT) ||
-		    (retry < IFX_SDHC_SDIO_TRANSFER_TRIES)) {
-			/* Reset the block if there was an error. Note a full reset usually
-			 * requires more time, but this short version is working quite well and
-			 * successfully clears out the error state.
-			 */
-			Cy_SD_Host_ClearErrorInterruptStatus(config->reg_addr,
-							     IFX_SDHC_SET_ALL_INTERRUPTS_MASK);
-			sdhc_infineon_reset(dev);
-		}
-
-		data_Config.read = is_read;
-		data_Config.enableDma = true;
-		data_Config.autoCommand = CY_SD_HOST_AUTO_CMD_NONE;
-		data_Config.enableIntAtBlockGap = false;
-		result = sdhc_config_data_transfer(dev, data, &data_Config);
-
-		if (result == 0) {
-			result = sdhc_prepare_for_transfer(dev);
-		}
-
-		if (result == 0) {
-			result = (cy_rslt_t)Cy_SD_Host_SendCommand(config->reg_addr, cmd_Config);
-		}
-
-		if (result == 0) {
-			result = (cy_rslt_t)sdhc_poll_cmd_complete(dev);
-		}
-	} while ((result != 0) && (--retry > 0UL));
-
-	if (result == 0) {
-		result = k_sem_take(&sdhc_data->transfer_sem, K_MSEC(data->timeout_ms));
-		if (result != 0U) {
-			LOG_ERR("Cannot take sem!");
-		}
-
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-		if (data_Config.read == true) {
-			sys_cache_data_invd_range(data->data, data->block_size * data->blocks);
-		}
-#endif
-	}
-
-	return result;
+	return 0;
 }
 
 static int sdhc_infineon_request(const struct device *dev, struct sdhc_command *cmd,
 				 struct sdhc_data *data)
 {
-	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	bool large_response;
-	int result = 0;
+	struct sdhc_infineon_data *dev_data = dev->data;
+	k_spinlock_key_t key;
+	int ret;
 
-	LOG_DBG("Opcode: %d", cmd->opcode);
+	(void)k_mutex_lock(&dev_data->lock, K_FOREVER);
 
-	k_sem_take(&sdhc_data->thread_lock, K_FOREVER);
-	/* Reset semaphore */
-	k_sem_reset(&sdhc_data->transfer_sem);
-
-	cy_stc_sd_host_cmd_config_t cmd_config = {
-		.commandIndex = cmd->opcode,
-		.commandArgument = cmd->arg,
-		.enableCrcCheck = true,
-		.enableAutoResponseErrorCheck = false,
-		.respType = sdhc_resp_type(cmd->response_type),
-		.enableIdxCheck = true,
-		.dataPresent = (data != NULL) ? true : false,
-		.cmdType = sdhc_cmd_type(cmd->opcode),
-	};
-
-	switch (cmd->opcode) {
-	case SD_GO_IDLE_STATE:
-		cmd_config.enableCrcCheck = false;
-		cmd_config.enableIdxCheck = false;
-		/* No response CMD so no complete interrupt */
-		(void)sdhc_send_cmd(dev, &cmd_config, data, true);
-
-		/* Software reset for the CMD line */
-		Cy_SD_Host_SoftwareReset(config->reg_addr, CY_SD_HOST_RESET_CMD_LINE);
-		break;
-
-	case SD_SEND_IF_COND:
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		Cy_SD_Host_GetResponse(config->reg_addr, cmd->response, false);
-		if ((cmd->response[0] & 0xFF) != SD_IF_COND_CHECK) {
-			/* Reset the error and the CMD line for the case of the SDIO card. */
-			sdhc_error_reset(config->reg_addr);
-			sdhc_normal_reset(config->reg_addr);
-		}
-		goto end;
-
-	case MMC_SEND_OP_COND:
-	case SDIO_SEND_OP_COND:
-	case SD_SELECT_CARD:
-		cmd_config.enableCrcCheck = false;
-		cmd_config.enableIdxCheck = false;
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_APP_SEND_OP_COND:
-		cmd_config.commandIndex += IFX_SDHC_SD_ACMD_OFFSET;
-		cmd_config.enableCrcCheck = false;
-		cmd_config.enableIdxCheck = false;
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_ALL_SEND_CID:
-	case SD_SEND_CSD:
-		cmd_config.enableCrcCheck = true;
-		cmd_config.enableIdxCheck = false;
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_SEND_STATUS:
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_SEND_RELATIVE_ADDR:
-	case SD_SET_BLOCK_SIZE:
-	case SD_ERASE_BLOCK_START:
-	case SD_ERASE_BLOCK_END:
-	case SD_ERASE_BLOCK_OPERATION:
-	case SD_APP_CMD:
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_VOL_SWITCH:
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		k_msleep(IFX_SDHC_1_8_REG_STABLE_TIME_MS);
-		break;
-
-	case SD_SWITCH:
-		/* Check app cmd */
-		if (sdhc_data->app_cmd && cmd->opcode == SD_APP_SET_BUS_WIDTH) {
-			cmd_config.commandIndex += IFX_SDHC_SD_ACMD_OFFSET;
-			cmd_config.enableCrcCheck = false;
-			cmd_config.enableIdxCheck = false;
-			result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		} else {
-			result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		}
-		break;
-
-	case SDIO_RW_DIRECT:
-		cmd_config.respType = CY_SD_HOST_RESPONSE_LEN_48B;
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SDIO_RW_EXTENDED:
-		result = sdhc_send_cmd53(dev, &cmd_config, data,
-					 !(cmd->arg & BIT(SDIO_CMD_ARG_RW_SHIFT)));
-		break;
-
-	case SD_APP_SEND_NUM_WRITTEN_BLK:
-		cmd_config.commandIndex += IFX_SDHC_SD_ACMD_OFFSET;
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_APP_SEND_SCR:
-		cmd_config.commandIndex += IFX_SDHC_SD_ACMD_OFFSET;
-		cmd_config.respType = CY_SD_HOST_RESPONSE_LEN_48B;
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_READ_SINGLE_BLOCK:
-	case SD_READ_MULTIPLE_BLOCK:
-		result = sdhc_send_cmd(dev, &cmd_config, data, true);
-		break;
-
-	case SD_WRITE_SINGLE_BLOCK:
-	case SD_WRITE_MULTIPLE_BLOCK:
-		result = sdhc_send_cmd(dev, &cmd_config, data, false);
-		break;
-
-	default:
-		result = -ENOTSUP;
-	}
-
-	if (cmd_config.respType != CY_SD_HOST_RESPONSE_NONE) {
-		large_response = (cmd_config.respType == CY_SD_HOST_RESPONSE_LEN_136);
-		Cy_SD_Host_GetResponse(config->reg_addr, cmd->response, large_response);
-	}
-
-end:
-	if (cmd->opcode == SD_APP_CMD) {
-		sdhc_data->app_cmd = true;
-	} else {
-		sdhc_data->app_cmd = false;
-	}
-	k_sem_give(&sdhc_data->thread_lock);
-
-	return result;
-}
-
-static void sdhc_find_best_div(uint32_t hz_src, uint32_t desired_hz, uint32_t *divider)
-{
-	/* Rounding up for correcting the error in integer division
-	 * to ensure the actual frequency is less than or equal to
-	 * the requested frequency.
-	 * Ensure computed divider is no more than 10-bit.
+#if defined(CORE_NAME_CM55_0)
+	/*
+	 * The controller reaches the DTCM of the CM55 at another address than the CPU does,
+	 * which the ADMA2 descriptors of the standard core cannot express. Hide the descriptor
+	 * table to transfer such a buffer through the Buffer Data Port.
 	 */
-	if (hz_src > desired_hz) {
-		uint32_t freq = (desired_hz << 1);
-		uint32_t calculated_divider = ((hz_src + freq - 1) / freq) & 0x3FF;
-		/* Real divider is 2 x calculated_divider */
-		*divider = calculated_divider << 1;
-	} else {
-		*divider = 1;
+	if (data != NULL) {
+		bool remapped = cy_DTCMRemapAddr(data->data) != (uint32_t)(uintptr_t)data->data;
+
+		dev_data->common.adma2_table_size = remapped ? 0U : sizeof(dev_data->adma2_table);
 	}
-}
-
-static int sdhc_change_clock(const struct device *dev, uint32_t *frequency)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	uint32_t most_suitable_div = 0;
-	uint32_t bus_freq = 0;
-	uint32_t source_freq = 0;
-
-#if defined(COMPONENT_CAT1A)
-	(void)sdhc_data;
-	source_freq = Cy_SysClk_ClkHfGetFrequency(CLK_HF4);
-#elif defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-	source_freq = ifx_cat1_utils_peri_pclk_get_frequency((en_clk_dst_t)config->clk_dst,
-							     &sdhc_data->clock);
 #endif
 
-	sdhc_find_best_div(source_freq, *frequency, &most_suitable_div);
-	bus_freq = source_freq / most_suitable_div;
+	ret = sdhc_standard_request(dev, cmd, data);
 
-	Cy_SD_Host_DisableSdClk(config->reg_addr);
-	if (Cy_SD_Host_SetSdClkDiv(config->reg_addr, most_suitable_div >> 1) !=
-	    CY_SD_HOST_SUCCESS) {
-		return -EINVAL;
+	k_mutex_unlock(&dev_data->lock);
+
+	/*
+	 * The card interrupt is masked when it is reported. Its users on this controller, the
+	 * AIROC Wi-Fi drivers, enable it once and service the card with data transfers: unmask
+	 * it when one ends.
+	 */
+	if (data != NULL) {
+		key = k_spin_lock(&dev_data->card_irq_lock);
+		if (dev_data->card_irq_enabled) {
+			(void)sdhc_standard_enable_interrupt(dev, dev_data->card_irq_cb,
+							     SDHC_INT_SDIO,
+							     dev_data->card_irq_user_data);
+		}
+		k_spin_unlock(&dev_data->card_irq_lock, key);
 	}
-	Cy_SD_Host_EnableSdClk(config->reg_addr);
 
-	if (!WAIT_FOR(_FLD2BOOL(SDHC_CORE_CLK_CTRL_R_INTERNAL_CLK_STABLE,
-				SDHC_CORE_CLK_CTRL_R(config->reg_addr)),
-		      IFX_SDHC_CLK_STABLE_TIMEOUT_US, k_busy_wait(1))) {
-		return -ETIMEDOUT;
-	}
-
-	*frequency = bus_freq;
-	return 0;
-}
-
-static void sdhc_card_power_cycle(const struct device *dev, enum sdhc_power power_mode)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-
-	if (power_mode == SDHC_POWER_ON) {
-		SDHC_CORE_PWR_CTRL_R(config->reg_addr) =
-			_CLR_SET_FLD8U(SDHC_CORE_PWR_CTRL_R(config->reg_addr),
-				       SDHC_CORE_PWR_CTRL_R_SD_BUS_PWR_VDD1, 1U);
-	}
+	return ret;
 }
 
 static int sdhc_infineon_set_io(const struct device *dev, struct sdhc_io *ios)
 {
-	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	cy_en_sd_host_bus_width_t bus_width;
-	cy_en_sd_host_bus_speed_mode_t speed_mode;
-	int ret = 0;
+	struct sdhc_infineon_data *data = dev->data;
+	int ret;
 
-	LOG_INF("SDHC I/O: bus width %d, clock %dHz, card power %s, voltage %s, timing %s",
-		ios->bus_width, ios->clock, ios->power_mode == SDHC_POWER_ON ? "ON" : "OFF",
-		sd_voltage_str(ios->signal_voltage), sdhc_timing_mode_str(ios->timing));
+	(void)k_mutex_lock(&data->lock, K_FOREVER);
 
-	/* Toggle card power supply */
-	if (sdhc_data->power_mode != ios->power_mode) {
-		sdhc_card_power_cycle(dev, ios->power_mode);
-		sdhc_data->power_mode = ios->power_mode;
+	/* The clock tree may have changed since the last call */
+	sdhc_infineon_clocks_update(dev);
+
+	ret = sdhc_standard_set_io(dev, ios);
+	if ((ret == 0) && (ios->timing != 0)) {
+		ret = sdhc_infineon_clock_delay_set(dev, ios->timing);
 	}
 
-	if (ios->bus_width > 0U) {
-		/* Set bus width */
-		switch (ios->bus_width) {
-		case SDHC_BUS_WIDTH1BIT:
-			bus_width = CY_SD_HOST_BUS_WIDTH_1_BIT;
-			break;
-		case SDHC_BUS_WIDTH4BIT:
-			bus_width = CY_SD_HOST_BUS_WIDTH_4_BIT;
-			break;
-		case SDHC_BUS_WIDTH8BIT:
-			bus_width = CY_SD_HOST_BUS_WIDTH_8_BIT;
-			return -ENOTSUP;
-		default:
-			return -ENOTSUP;
-		}
-
-		if (sdhc_data->bus_width != bus_width) {
-			/* Update the host side setting. */
-			ret = Cy_SD_Host_SetHostBusWidth(config->reg_addr, bus_width);
-
-			if (ret == 0) {
-				LOG_INF("Bus width set successfully to %d bit", ios->bus_width);
-			} else {
-				LOG_ERR("Error configuring bus width");
-				return -EINVAL;
-			}
-
-			sdhc_data->bus_width = bus_width;
-		}
-	}
-
-	if (ios->timing > 0U) {
-		/* Set I/O timing */
-		switch (ios->timing) {
-		case SDHC_TIMING_LEGACY:
-			speed_mode = CY_SD_HOST_BUS_SPEED_DEFAULT;
-			break;
-		case SDHC_TIMING_HS:
-			speed_mode = CY_SD_HOST_BUS_SPEED_HIGHSPEED;
-			break;
-		case SDHC_TIMING_SDR12:
-			speed_mode = CY_SD_HOST_BUS_SPEED_SDR12_5;
-			break;
-		case SDHC_TIMING_SDR25:
-			speed_mode = CY_SD_HOST_BUS_SPEED_SDR25;
-			break;
-		case SDHC_TIMING_SDR50:
-			speed_mode = CY_SD_HOST_BUS_SPEED_SDR50;
-			break;
-		case SDHC_TIMING_DDR50:
-			speed_mode = CY_SD_HOST_BUS_SPEED_DDR50;
-			break;
-		default:
-			LOG_ERR("Timing mode not supported for this device");
-			return -ENOTSUP;
-		}
-
-		if (sdhc_data->speed_mode != speed_mode) {
-			ret = Cy_SD_Host_SetHostSpeedMode(config->reg_addr, speed_mode);
-
-			if (ret == 0) {
-				LOG_INF("Timing set successfully to %d", ios->timing);
-			} else {
-				LOG_ERR("Error configuring Timing");
-				return -EINVAL;
-			}
-
-			sdhc_data->speed_mode = speed_mode;
-		}
-	}
-
-	if (ios->clock != sdhc_data->bus_clock) {
-		if (ios->clock == 0U) {
-			/* Disable providing the SD Clock. */
-			Cy_SD_Host_DisableSdClk(config->reg_addr);
-		} else {
-			/* Check for frequency boundaries supported by host */
-			if (ios->clock > sdhc_data->props.f_max ||
-			    ios->clock < sdhc_data->props.f_min) {
-				LOG_ERR("Proposed clock outside supported host range");
-				return -EINVAL;
-			}
-
-			uint32_t actual_freq = ios->clock;
-
-			/* Try setting new clock */
-			ret = sdhc_change_clock(dev, &actual_freq);
-
-			if (ret == 0) {
-				LOG_INF("Bus clock successfully set to %d kHz", ios->clock / 1000);
-			} else {
-				LOG_ERR("Error configuring card clock");
-				return -EINVAL;
-			}
-		}
-
-		sdhc_data->bus_clock = (uint32_t)ios->clock;
-	}
-
-	if (sdhc_data->signal_voltage != ios->signal_voltage) {
-		switch (ios->signal_voltage) {
-		case SD_VOL_3_3_V:
-			Cy_SD_Host_ChangeIoVoltage(config->reg_addr, CY_SD_HOST_IO_VOLT_3_3V);
-			break;
-		case SD_VOL_1_8_V:
-			/* Switch the bus to 1.8 V (Set the IO_VOLT_SEL pin to low)*/
-			Cy_SD_Host_ChangeIoVoltage(config->reg_addr, CY_SD_HOST_IO_VOLT_1_8V);
-			break;
-		default:
-			return -ENOTSUP;
-		}
-
-		sdhc_data->signal_voltage = ios->signal_voltage;
-	}
+	k_mutex_unlock(&data->lock);
 
 	return ret;
 }
 
 static int sdhc_infineon_get_card_present(const struct device *dev)
 {
-	int res = 1;
 	const struct sdhc_infineon_config *config = dev->config;
 
-	/* If a CD pin is configured, use it for card detection */
-	if (config->cd_gpio.port != NULL) {
-		res = !gpio_pin_get_dt(&config->cd_gpio);
+	/* Without a card detect GPIO the card is taken as always present */
+	if (config->cd_gpio.port == NULL) {
+		return 1;
 	}
 
-	return res;
+	/* The card detect GPIO is inactive with a card in the slot */
+	return (gpio_pin_get_dt(&config->cd_gpio) == 0) ? 1 : 0;
 }
 
 static int sdhc_infineon_execute_tuning(const struct device *dev)
 {
-	return 0;
-}
+	ARG_UNUSED(dev);
 
-static int sdhc_infineon_card_busy(const struct device *dev)
-{
-	const struct sdhc_infineon_config *config = dev->config;
-	int busy_status = 0;
-	uint32_t state = Cy_SD_Host_GetPresentState(config->reg_addr);
-
-	/* Per the sdhc_card_busy() API contract, only the DAT[3:0] line level
-	 * reflects real card busy state; DAT_LINE_ACTIVE/CMD_INHIBIT_DAT can
-	 * stay set from unrelated host activity and cause false positives.
-	 */
-	if ((state & CY_SD_HOST_DAT_3_0) == 0) {
-		busy_status = 1;
-	}
-
-	return busy_status;
-}
-
-static int sdhc_infineon_get_host_props(const struct device *dev, struct sdhc_host_props *props)
-{
-	struct sdhc_infineon_data *sdhc_data = dev->data;
-
-	memcpy(props, &sdhc_data->props, sizeof(struct sdhc_host_props));
-
+	/* The controller has no sampling clock tuning, and does not use it for SDR50 */
 	return 0;
 }
 
 static int sdhc_infineon_enable_interrupt(const struct device *dev, sdhc_interrupt_cb_t callback,
 					  int sources, void *user_data)
 {
-	struct sdhc_infineon_data *sdhc_data = dev->data;
-	const struct sdhc_infineon_config *config = dev->config;
-	uint32_t cur_int_mask = Cy_SD_Host_GetNormalInterruptMask(config->reg_addr);
+	struct sdhc_infineon_data *data = dev->data;
+	k_spinlock_key_t key;
+	int ret;
 
+	/* Card detection does not go through the controller */
 	if (sources != SDHC_INT_SDIO) {
 		return -ENOTSUP;
 	}
 
-	if (callback == NULL) {
-		return -EINVAL;
+	key = k_spin_lock(&data->card_irq_lock);
+	ret = sdhc_standard_enable_interrupt(dev, callback, sources, user_data);
+	if (ret == 0) {
+		data->card_irq_cb = callback;
+		data->card_irq_user_data = user_data;
+		data->card_irq_enabled = true;
 	}
+	k_spin_unlock(&data->card_irq_lock, key);
 
-	/* Record SDIO callback parameters */
-	sdhc_data->sdio_cb = callback;
-	sdhc_data->sdio_cb_user_data = user_data;
-
-	/* Enable CARD INTERRUPT */
-	sdhc_data->irq_cause |= CY_SD_HOST_CARD_INTERRUPT;
-	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
-					  cur_int_mask | CY_SD_HOST_CARD_INTERRUPT);
-
-	return 0;
+	return ret;
 }
 
 static int sdhc_infineon_disable_interrupt(const struct device *dev, int sources)
 {
-	struct sdhc_infineon_data *sdhc_data = dev->data;
-	const struct sdhc_infineon_config *config = dev->config;
-	uint32_t cur_int_mask = Cy_SD_Host_GetNormalInterruptMask(config->reg_addr);
+	struct sdhc_infineon_data *data = dev->data;
+	k_spinlock_key_t key;
+	int ret;
 
 	if (sources != SDHC_INT_SDIO) {
 		return -ENOTSUP;
 	}
 
-	sdhc_data->sdio_cb = NULL;
-	sdhc_data->sdio_cb_user_data = NULL;
+	key = k_spin_lock(&data->card_irq_lock);
+	data->card_irq_enabled = false;
+	ret = sdhc_standard_disable_interrupt(dev, sources);
+	k_spin_unlock(&data->card_irq_lock, key);
 
-	/* Disable CARD INTERRUPT */
-	sdhc_data->irq_cause &= ~CY_SD_HOST_CARD_INTERRUPT;
-	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
-					  cur_int_mask & ~CY_SD_HOST_CARD_INTERRUPT);
-
-	return 0;
+	return ret;
 }
 
 static int sdhc_infineon_init(const struct device *dev)
 {
-	int result = 0;
 	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *sdhc_data = dev->data;
-	cy_stc_sd_host_context_t context;
+	struct sdhc_infineon_data *data = dev->data;
+	struct sdhc_host_props *props = &data->common.props;
+	int result;
 
 	/* Configure DT provided device signals when available */
 	result = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
-	if (result) {
+	if (result != 0) {
 		return result;
 	}
 
@@ -1002,150 +325,133 @@ static int sdhc_infineon_init(const struct device *dev)
 	}
 
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-	cy_rslt_t status;
-
-	if (config->reg_addr == SDHC0) {
+	if ((SDHC_Type *)config->base == SDHC0) {
 		Cy_SysClk_PeriGroupSlaveInit(CY_MMIO_SDHC0_PERI_NR, CY_MMIO_SDHC0_GROUP_NR,
 					     CY_MMIO_SDHC0_SLAVE_NR, CY_MMIO_SDHC0_CLK_HF_NR);
-	} else if (config->reg_addr == SDHC1) {
+	} else if ((SDHC_Type *)config->base == SDHC1) {
 		Cy_SysClk_PeriGroupSlaveInit(CY_MMIO_SDHC1_PERI_NR, CY_MMIO_SDHC1_GROUP_NR,
 					     CY_MMIO_SDHC1_SLAVE_NR, CY_MMIO_SDHC1_CLK_HF_NR);
 	}
 
 	/* Connect to the peripheral clock */
-	status = ifx_cat1_utils_peri_pclk_assign_divider(config->clk_dst, &sdhc_data->clock);
-	if (status != CY_RSLT_SUCCESS) {
+	if (ifx_cat1_utils_peri_pclk_assign_divider(config->clk_dst, &data->clk) !=
+	    CY_RSLT_SUCCESS) {
 		return -EIO;
 	}
 #endif
 
-	k_sem_init(&sdhc_data->thread_lock, 1, 1);
-	k_sem_init(&sdhc_data->transfer_sem, 1, 1);
+	k_mutex_init(&data->lock);
 
-	/* Enable the SDHC block */
-	Cy_SD_Host_Enable(config->reg_addr);
+	/* Enable the MXSDHC block, which gives access to the standard register set */
+	sys_write32(sys_read32(config->base + IFX_SDHC_WRAP_CTL) | IFX_SDHC_WRAP_CTL_ENABLE,
+		    config->base + IFX_SDHC_WRAP_CTL);
 
-	/* Configure SD Host to operate */
-	result = (int)Cy_SD_Host_Init(config->reg_addr, &sdhc_config, &context);
+	sdhc_infineon_clocks_update(dev);
+	data->common.adma2_table = data->adma2_table;
+	data->common.adma2_table_size = sizeof(data->adma2_table);
+
+	sdhc_standard_host_init(dev);
+
+	/* Stop the clocks of the controller before Software Reset For All, as the PDL does */
+	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, 0U);
+	k_busy_wait(IFX_SDHC_CLOCK_STOP_DELAY_US);
+
+	result = sdhc_standard_init(dev);
 	if (result != 0) {
-		return -EFAULT;
+		return result;
 	}
 
-	irq_enable(config->irq);
+	/*
+	 * Advertise what this driver handles: SD cards, on up to four data lines, and the
+	 * UHS-I modes that need no sampling clock tuning and have card clock delays.
+	 */
+	props->host_caps.bus_8_bit_support = 0U;
+	props->host_caps.sdr104_support = 0U;
+	props->host_caps.ddr50_support = 0U;
+	if (config->no_1_8_v) {
+		props->host_caps.sdr50_support = 0U;
+	}
 
-	/* Clear slot data so card is initialized at set_io() */
-	sdhc_data->bus_clock = 0U;
-	sdhc_data->bus_width = CY_SD_HOST_BUS_WIDTH_1_BIT;
-	sdhc_data->power_mode = SDHC_POWER_OFF;
-	sdhc_data->speed_mode = CY_SD_HOST_BUS_SPEED_DEFAULT;
-	sdhc_data->signal_voltage = SD_VOL_3_3_V;
+	/* Drive the card clock, card power enable and I/O voltage select signals */
+	sdhc_standard_write32(dev, IFX_SDHC_GP_OUT,
+			      IFX_SDHC_GP_OUT_CARD_DETECT_EN |
+				      IFX_SDHC_GP_OUT_CARD_MECH_WRITE_PROT_EN |
+				      IFX_SDHC_GP_OUT_CARD_CLOCK_OE |
+				      IFX_SDHC_GP_OUT_CARD_IF_PWR_EN_OE |
+				      IFX_SDHC_GP_OUT_IO_VOLT_SEL_OE);
+
+	/*
+	 * Start the internal clock undivided, as the PDL does when it enables the block: the
+	 * CMD and DAT line resets can be requested before the first SD clock is set.
+	 */
+	result = sdhc_standard_internal_clock_setup(dev, 0U);
+	if (result != 0) {
+		return result;
+	}
+
+	config->irq_config_func();
 
 	return 0;
 }
 
 static DEVICE_API(sdhc, sdhc_infineon_api) = {
-	.reset = sdhc_infineon_reset,
+	.reset = sdhc_standard_reset,
 	.request = sdhc_infineon_request,
 	.set_io = sdhc_infineon_set_io,
 	.get_card_present = sdhc_infineon_get_card_present,
 	.execute_tuning = sdhc_infineon_execute_tuning,
-	.card_busy = sdhc_infineon_card_busy,
-	.get_host_props = sdhc_infineon_get_host_props,
+	.card_busy = sdhc_standard_card_busy,
+	.get_host_props = sdhc_standard_get_host_props,
 	.enable_interrupt = sdhc_infineon_enable_interrupt,
 	.disable_interrupt = sdhc_infineon_disable_interrupt,
 };
 
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-#define IFX_SDHC_IRQ_INIT(n)                                                                       \
-	void sdhc_infineon_isr_##n(void)                                                           \
-	{                                                                                          \
-		sdhc_infineon_irq_handler(DEVICE_DT_INST_GET(n));                                  \
-	}                                                                                          \
-	static void sdhc_infineon_irq_config_##n(void)                                             \
-	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQ_BY_IDX(n, 1, irq), DT_INST_IRQ_BY_IDX(n, 1, priority),     \
-			    sdhc_infineon_isr_##n, DEVICE_DT_INST_GET(n), 0);                      \
-	}
-
-#define IRQ_INFO(n)                                                                                \
-	.irq = DT_INST_IRQN_BY_IDX(n, 1), .irq_priority = DT_INST_IRQ_BY_IDX(n, 1, priority)
-
-#define PERI_INFO(n) .clock_peri_group = DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 1),
+/* The devicetree lists the SDIO wakeup interrupt, then the general interrupt */
+#define IFX_SDHC_IRQN(n)     DT_INST_IRQN_BY_IDX(n, 1)
+#define IFX_SDHC_IRQ_PRIO(n) DT_INST_IRQ_BY_IDX(n, 1, priority)
 
 #define IFX_SDHC_PERI_CLOCK_INIT(n)                                                                \
-	.clock =                                                                                   \
-		{                                                                                  \
-			.block = IFX_CAT1_PERIPHERAL_GROUP_ADJUST(                                 \
-				DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 0),         \
-				DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 1),         \
-				DT_INST_PROP_BY_PHANDLE(n, clocks, div_type)),                     \
-	},                                                                                         \
-	PERI_INFO(n)
+	.clk = {                                                                                   \
+		.block = IFX_CAT1_PERIPHERAL_GROUP_ADJUST(                                         \
+			DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 0),                 \
+			DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 1),                 \
+			DT_INST_PROP_BY_PHANDLE(n, clocks, div_type)),                             \
+	},
 #elif defined(COMPONENT_CAT1A)
-#define IFX_SDHC_IRQ_INIT(n)                                                                       \
-	void sdhc_infineon_isr_##n(void)                                                           \
-	{                                                                                          \
-		sdhc_infineon_irq_handler(DEVICE_DT_INST_GET(n));                                  \
-	}                                                                                          \
-	static void sdhc_infineon_irq_config_##n(void)                                             \
-	{                                                                                          \
-		IRQ_CONNECT(DT_INST_IRQ_BY_IDX(n, 0, irq) + 1, DT_INST_IRQ_BY_IDX(n, 0, priority), \
-			    sdhc_infineon_isr_##n, DEVICE_DT_INST_GET(n), 0);                      \
-	}
-#define IRQ_INFO(n)                                                                                \
-	.irq = DT_INST_IRQN_BY_IDX(n, 0) + 1, .irq_priority = DT_INST_IRQ_BY_IDX(n, 0, priority)
-#define PERI_INFO(n)
+/* The devicetree lists the SDIO wakeup interrupt, which the general interrupt follows */
+#define IFX_SDHC_IRQN(n)     (DT_INST_IRQN_BY_IDX(n, 0) + 1)
+#define IFX_SDHC_IRQ_PRIO(n) DT_INST_IRQ_BY_IDX(n, 0, priority)
+
 #define IFX_SDHC_PERI_CLOCK_INIT(n)
 #endif
-
-#define IFX_SDHC_IRQ_CONFIG(n) sdhc_infineon_irq_config_##n();
 
 #define IFX_SDHC_INIT(n)                                                                           \
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
-	IFX_SDHC_IRQ_INIT(n)                                                                       \
                                                                                                    \
-	static int sdhc_infineon_init##n(const struct device *dev)                                 \
+	static void sdhc_infineon_irq_config_##n(void)                                             \
 	{                                                                                          \
-		IFX_SDHC_IRQ_CONFIG(n);                                                            \
-		return sdhc_infineon_init(dev);                                                    \
+		IRQ_CONNECT(IFX_SDHC_IRQN(n), IFX_SDHC_IRQ_PRIO(n), sdhc_standard_isr,             \
+			    DEVICE_DT_INST_GET(n), 0);                                             \
+		irq_enable(IFX_SDHC_IRQN(n));                                                      \
 	}                                                                                          \
                                                                                                    \
 	static const struct sdhc_infineon_config sdhc_infineon_##n##_config = {                    \
+		.common = SDHC_STANDARD_COMMON_CONFIG_DT_INST_INIT_REG(                            \
+			n, NULL, DT_INST_REG_ADDR(n) + IFX_SDHC_CORE_OFFSET, IFX_SDHC_CORE_SIZE),  \
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                       \
 		.cd_gpio = GPIO_DT_SPEC_INST_GET_OR(n, cd_gpios, {0}),                             \
-		.reg_addr = (SDHC_Type *)DT_INST_REG_ADDR(n),                                      \
-		IRQ_INFO(n),                                                                       \
+		.irq_config_func = sdhc_infineon_irq_config_##n,                                   \
+		.base = DT_INST_REG_ADDR(n),                                                       \
+		.no_1_8_v = DT_INST_PROP(n, no_1_8_v),                                             \
 		IF_ENABLED(CONFIG_SOC_FAMILY_INFINEON_EDGE,                                        \
 			   (.clk_dst = DT_INST_PROP(n, clk_dst),)) };                              \
                                                                                                    \
 	static struct sdhc_infineon_data sdhc_infineon_##n##_data = {                              \
-		.power_mode = SDHC_POWER_ON,                                                       \
-		.speed_mode = CY_SD_HOST_BUS_SPEED_DEFAULT,                                        \
-		.props = {.is_spi = false,                                                         \
-			  .f_max = DT_INST_PROP(n, max_bus_freq),                                  \
-			  .f_min = DT_INST_PROP(n, min_bus_freq),                                  \
-			  .power_delay = DT_INST_PROP(n, power_delay_ms),                          \
-			  .host_caps = {.vol_180_support = !DT_INST_PROP(n, no_1_8_v),             \
-					.vol_300_support = false,                                  \
-					.vol_330_support = true,                                   \
-					.suspend_res_support = false,                              \
-					.sdma_support = true,                                      \
-					.high_spd_support =                                        \
-						(DT_INST_PROP(n, bus_width) == 4) ? true : false,  \
-					.adma_2_support = true,                                    \
-					.adma3_support = true,                                     \
-					.sdio_async_interrupt_support = true,                      \
-					.ddr50_support = false,                                    \
-					.sdr104_support = false,                                   \
-					.sdr50_support = true,                                     \
-					.bus_8_bit_support = false},                               \
-			  .bus_4_bit_support = (DT_INST_PROP(n, bus_width) == 4),		   \
-			  .hs200_support = false,						   \
-			  .hs400_support = false},                                                 \
 		IFX_SDHC_PERI_CLOCK_INIT(n)};                                                      \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &sdhc_infineon_init##n, NULL, &sdhc_infineon_##n##_data,          \
+	DEVICE_DT_INST_DEFINE(n, &sdhc_infineon_init, NULL, &sdhc_infineon_##n##_data,             \
 			      &sdhc_infineon_##n##_config, POST_KERNEL, CONFIG_SDHC_INIT_PRIORITY, \
 			      &sdhc_infineon_api);
 
