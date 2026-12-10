@@ -122,6 +122,10 @@ struct ads1220_config {
 	bool majority_read;
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
+	/** Uptime in ms from which the device is supplied */
+	uint32_t power_up_time_ms;
+	/** Time from a configuration change to the start of the conversion */
+	uint32_t settling_time_us;
 	/** Configuration of channel_0 from the devicetree, if the node has one */
 	const struct adc_channel_cfg *dts_channel_cfg;
 	/** Stack of the acquisition work queue */
@@ -198,7 +202,13 @@ static int ads1220_reset(const struct device *dev)
 {
 	const struct ads1220_config *config = dev->config;
 	struct ads1220_data *data = dev->data;
+	int64_t wait_ms;
 	int ret;
+
+	wait_ms = (int64_t)config->power_up_time_ms - k_uptime_get();
+	if (wait_ms > 0) {
+		k_msleep((int32_t)wait_ms);
+	}
 
 	ret = ads1220_send_command(dev, ADS1220_CMD_RESET);
 	if (ret < 0) {
@@ -370,6 +380,7 @@ static int ads1220_read_sample(const struct device *dev, int32_t *result)
 
 static int ads1220_measure(const struct device *dev, uint8_t channel_id, int32_t *result)
 {
+	const struct ads1220_config *config = dev->config;
 	struct ads1220_data *data = dev->data;
 	const struct ads1220_channel *channel = &data->channels[channel_id];
 	int ret;
@@ -385,6 +396,10 @@ static int ads1220_measure(const struct device *dev, uint8_t channel_id, int32_t
 		ret = ads1220_write_config(dev, channel->regs);
 		if (ret < 0) {
 			return ret;
+		}
+
+		if (config->settling_time_us > 0) {
+			k_usleep(config->settling_time_us);
 		}
 	}
 
@@ -841,11 +856,14 @@ static int ads1220_init(const struct device *dev)
 		return ret;
 	}
 
-	k_usleep(ADS1220_STARTUP_DELAY_US);
+	/* A device that is supplied later is reset on its first use */
+	if (config->power_up_time_ms == 0) {
+		k_usleep(ADS1220_STARTUP_DELAY_US);
 
-	ret = ads1220_reset(dev);
-	if (ret < 0) {
-		return ret;
+		ret = ads1220_reset(dev);
+		if (ret < 0) {
+			return ret;
+		}
 	}
 
 	if (config->dts_channel_cfg != NULL) {
@@ -903,6 +921,8 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 		.continuous_convert = DT_INST_PROP(inst, continuous_convert),                      \
 		.majority_read = DT_INST_PROP(inst, ti_majority_read),                             \
 		.oscillator_frequency_hz = DT_INST_PROP(inst, oscillator_frequency),               \
+		.power_up_time_ms = DT_INST_PROP(inst, power_up_time_ms),                          \
+		.settling_time_us = DT_INST_PROP(inst, settling_time_us),                          \
 		.dts_channel_cfg = ADS1220_DTS_CHANNEL_CFG(t, inst),                               \
 		.stack = t##_stack_##inst,                                                         \
 		.stack_size = K_KERNEL_STACK_SIZEOF(t##_stack_##inst),                             \

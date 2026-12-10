@@ -171,6 +171,22 @@ properties:
       and conversion time).
       Default: 4096000 (4.096 MHz internal oscillator)
 
+  power-up-time-ms:
+    type: int
+    default: 0
+    description: |
+      Uptime in ms from which the device is supplied, e.g. behind a switched
+      or isolated supply. With a value other than 0 the device is not
+      accessed during the initialization, the first read waits until the
+      uptime reaches this value and resets the device.
+
+  settling-time-us:
+    type: int
+    default: 0
+    description: |
+      Time from a configuration change (inputs, reference, IDACs) to the
+      start of the conversion, e.g. for the filters in front of the inputs.
+
   ti,majority-read:
     type: boolean
     description: |
