@@ -696,11 +696,15 @@ static int ec_host_cmd_backend_init(const struct ec_host_cmd_backend *backend,
 		return -ENOMEM;
 	}
 
-	event_buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
+	/* The event buffer may be in flight on the INT IN EP, so reuse it on re-init. */
+	event_buf = ctx->usb_int_event_buf;
 	if (event_buf == NULL) {
-		LOG_ERR("Failed to allocate buf IN INT event");
-		net_buf_unref(buf);
-		return -ENOMEM;
+		event_buf = ec_host_cmd_buf_alloc_int(ec_host_cmd_get_in_int_ep(c_data));
+		if (event_buf == NULL) {
+			LOG_ERR("Failed to allocate buf IN INT event");
+			net_buf_unref(buf);
+			return -ENOMEM;
+		}
 	}
 
 	ctx->rx_ctx = rx_ctx;

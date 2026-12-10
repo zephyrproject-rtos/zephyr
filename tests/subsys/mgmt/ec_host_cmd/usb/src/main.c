@@ -1600,65 +1600,6 @@ ZTEST(ec_host_cmd_usb, test_usb_init_alloc_fail_during_receiving_preserves_reset
 	zassert_equal(mock_ep_out_buf->data, ec_host_cmd_get_hc()->rx_ctx.buf);
 }
 
-ZTEST(ec_host_cmd_usb, test_usb_init_int_event_alloc_fail_preserves_state_and_frees_bulk_buf)
-{
-	enum {
-		ARBITRARY_REQ_VAL = 0x15U,
-	};
-	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
-	const struct test_req_payload req = { .val = ARBITRARY_REQ_VAL };
-	const struct test_resp_payload expected_resp = { .val_doubled = 0x2aU }; /* 0x15 * 2 */
-	struct test_alt_buffers alt;
-
-	init_alt_buffers(&alt);
-
-	/*
-	 * Exhaust int_ep_pool (1 usb_int_event_buf + 3 uncompleted RESP_READY
-	 * notifications) while leaving 1 ec_host_cmd_ep_pool slot free (Bulk IN is in
-	 * flight and EP OUT is not re-armed yet), so ec_host_cmd_buf_alloc()
-	 * succeeds and ec_host_cmd_buf_alloc_int() fails.
-	 */
-	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
-	zassert_ok(k_sem_take(&handler_done_sem, K_SECONDS(1)));
-	zassert_ok(test_c_data->api->request(test_c_data, mock_ep_in_buf, 0));
-
-	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
-	zassert_ok(k_sem_take(&handler_done_sem, K_SECONDS(1)));
-	zassert_ok(test_c_data->api->request(test_c_data, mock_ep_in_buf, 0));
-
-	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
-	zassert_ok(k_sem_take(&handler_done_sem, K_SECONDS(1)));
-	zassert_equal(mock_ep_int_queue_len, 3U);
-
-	zassert_equal(backend->api->init(backend, &alt.rx, &alt.tx), -ENOMEM);
-	zassert_equal(err_log_count, 1);
-	zassert_str_equal(last_err_log_str, "Failed to allocate buf IN INT event");
-
-	/*
-	 * Completing Bulk IN re-arms EP OUT from ec_host_cmd_ep_pool using ctx->rx_ctx;
-	 * this fails if init() leaked the Bulk IN net_buf or overwrote ctx->rx_ctx.
-	 */
-	zassert_ok(test_c_data->api->request(test_c_data, mock_ep_in_buf, 0));
-	zassert_equal(mock_ep_out_enqueue_count, 4);
-	zassert_not_null(mock_ep_out_buf);
-	zassert_equal(mock_ep_out_buf->data, ec_host_cmd_get_hc()->rx_ctx.buf);
-
-	/* Drain queued RESP_READY buffers back to int_ep_pool. */
-	complete_int_in_transfer(IRQ_TYPE_RESP_READY, 0);
-	complete_int_in_transfer(IRQ_TYPE_RESP_READY, 0);
-	complete_int_in_transfer(IRQ_TYPE_RESP_READY, 0);
-	zassert_equal(mock_ep_int_queue_len, 0U);
-
-	/* Subsequent commands and event notifications still use the active state. */
-	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
-	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
-	zassert_equal(mock_ep_out_enqueue_count, 5);
-
-	ec_host_cmd_backend_usb_trigger_event();
-	zassert_equal(mock_ep_int_queue_len, 1U);
-	complete_usb_event_int_transfer();
-}
-
 ZTEST(ec_host_cmd_usb, test_usb_init_alloc_fail_during_suspend_preserves_wakeup_work)
 {
 	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
@@ -1713,6 +1654,71 @@ ZTEST(ec_host_cmd_usb, test_usb_init_reinit_releases_previous_tx_buf)
 	zassert_equal(mock_ep_in_buf->len,
 		      sizeof(struct ec_host_cmd_response_header) + sizeof(expected_resp));
 	zassert_equal(mock_ep_out_enqueue_count, 2);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_init_reinit_reuses_event_buf_without_exhausting_int_pool)
+{
+	enum {
+		ARBITRARY_REQ_VAL = 0x15U,
+	};
+	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	const struct test_req_payload req = { .val = ARBITRARY_REQ_VAL };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x2aU }; /* 0x15 * 2 */
+
+	usbd_ep_dequeue(NULL, EP_OUT_ADDR);
+	test_c_data->api->disable(test_c_data);
+
+	/*
+	 * int_ep_pool holds 4 entries (1 allocated in setup). Re-initializing
+	 * 4 times exhausts int_ep_pool (-ENOMEM) if init() allocates a new
+	 * event buffer instead of reusing ctx->usb_int_event_buf.
+	 */
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+
+	test_c_data->api->enable(test_c_data);
+
+	ec_host_cmd_backend_usb_trigger_event();
+	zassert_equal(mock_ep_int_enqueue_count, 1);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+	complete_usb_event_int_transfer();
+
+	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &req, sizeof(req));
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_init_reinit_preserves_in_flight_event_buf)
+{
+	struct ec_host_cmd_backend *backend = ec_host_cmd_backend_get_usb();
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	struct net_buf *in_flight_buf;
+
+	/* Leave an EVENT transfer in flight on INT IN across disable() and re-init. */
+	ec_host_cmd_backend_usb_trigger_event();
+	in_flight_buf = mock_ep_int_buf;
+	zassert_not_null(in_flight_buf);
+
+	usbd_ep_dequeue(NULL, EP_OUT_ADDR);
+	test_c_data->api->disable(test_c_data);
+	zassert_ok(backend->api->init(backend, &hc->rx_ctx, &hc->tx));
+	test_c_data->api->enable(test_c_data);
+
+	/*
+	 * Completing the in-flight transfer must still match ctx->usb_int_event_buf
+	 * in ec_host_cmd_request() so EC_HOST_CMD_EVENT_ENQUEUED is cleared and
+	 * subsequent events can be signaled.
+	 */
+	complete_usb_event_int_transfer();
+
+	ec_host_cmd_backend_usb_trigger_event();
+	zassert_equal(mock_ep_int_enqueue_count, 2);
+	zassert_equal(mock_ep_int_queue_len, 1U);
+	zassert_equal(mock_ep_int_buf, in_flight_buf);
+
+	complete_usb_event_int_transfer();
 }
 
 ZTEST_SUITE(ec_host_cmd_usb, NULL, usb_test_setup, usb_test_before, NULL, NULL);
