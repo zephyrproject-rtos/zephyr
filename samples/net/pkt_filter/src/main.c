@@ -52,8 +52,19 @@ static NPF_TCP_DST_PORT_MATCH(match_tcp_blocked_port, 8080);
 static NPF_UDP_DST_PORT_MATCH(match_udp_peer_port, 5000);
 /* Match ICMPv4 echo requests */
 static NPF_ICMPV4_TYPE_MATCH(match_icmpv4_echo_req, NET_ICMPV4_ECHO_REQUEST);
+/* Match ICMPv6 echo requests */
+static NPF_ICMPV6_TYPE_MATCH(match_icmpv6_echo_req, NET_ICMPV6_ECHO_REQUEST);
 /* Match ICMPv6 router advertisements */
 static NPF_ICMPV6_TYPE_MATCH(match_icmpv6_ra, NET_ICMPV6_RA);
+/* Match the packets that are over a limit of 2 packets per second, which
+ * a burst of up to 5 packets can exceed. There is one condition for the
+ * ICMPv4 and one for the ICMPv6 echo requests, so that each has a limit
+ * of its own.
+ */
+static NPF_RATE_LIMIT_OVER(match_icmpv4_echo_req_over_limit, 2, 1, 5);
+static NPF_RATE_LIMIT_OVER(match_icmpv6_echo_req_over_limit, 2, 1, 5);
+/* Match the fragments of IP packets */
+static NPF_IP_FRAGMENT_MATCH(match_ip_fragment);
 
 /* Allow all traffic to Ethernet interface */
 static NPF_RULE(eth_iface_rule, NET_OK, match_iface_eth);
@@ -86,6 +97,14 @@ static NPF_RULE(tcp_conn_request_drop, NET_DROP, match_tcp_conn_request,
 static NPF_RULE(echo_req_vlan2_drop, NET_DROP, match_iface_vlan2, match_icmpv4_echo_req);
 /* Do not let a router configure the Ethernet interface */
 static NPF_RULE(ra_eth_drop, NET_DROP, match_iface_eth, match_icmpv6_ra);
+/* Do not answer more ping requests than the limit allows. The rate limit
+ * condition is the last one of each rule, so that it only counts ping
+ * requests.
+ */
+static NPF_RULE(echo_req_over_limit_drop, NET_DROP, match_icmpv4_echo_req,
+		match_icmpv4_echo_req_over_limit);
+static NPF_RULE(echo_req_ipv6_over_limit_drop, NET_DROP, match_icmpv6_echo_req,
+		match_icmpv6_echo_req_over_limit);
 
 /* Block IPv4 or IPv6 packets from only these addresses */
 #define PEER1_IPV4_ADDR_INIT {{{ 192, 0, 2, 2 }}}
@@ -113,6 +132,11 @@ static NPF_IP_SRC_ADDR_BLOCKLIST(ipv6_src_block,
 				 NET_AF_INET6);
 static NPF_RULE(ipv4_addr_block, NET_OK, ipv4_src_block);
 static NPF_RULE(ipv6_addr_block, NET_OK, ipv6_src_block);
+/* Do not accept fragmented IPv4 packets on the second VLAN interface. The
+ * rule is for the IPv4 rule list, which is evaluated for each fragment
+ * before the packet is reassembled.
+ */
+static NPF_RULE(ipv4_fragment_vlan2_drop, NET_DROP, match_iface_vlan2, match_ip_fragment);
 
 /* The IPv4 and the IPv6 address of the only host that may send UDP
  * datagrams to port 5000, the peer on the second VLAN
@@ -264,6 +288,12 @@ static void init_app(void)
 	/* The remaining packets that do not match are dropped */
 	npf_append_recv_rule(&npf_default_drop);
 
+	/* We drop the fragments of IPv4 packets received from the VLAN
+	 * interface 2, so that no fragmented IPv4 packet is reassembled there.
+	 * Fragmented IPv6 packets are still accepted.
+	 */
+	npf_append_ipv4_recv_rule(&ipv4_fragment_vlan2_drop);
+
 	/* We block packets from specific IPv4 addresses */
 	npf_append_ipv4_recv_rule(&ipv4_addr_block);
 
@@ -292,6 +322,14 @@ static void init_app(void)
 	 */
 	npf_append_local_in_recv_rule(&echo_req_vlan2_drop);
 	npf_append_local_in_recv_rule(&ra_eth_drop);
+
+	/* We answer a limited rate of ping requests only, with a limit for
+	 * IPv4 and another one for IPv6. The IPv4 ping requests received from
+	 * the VLAN interface 2 were dropped by the rule above and are not
+	 * counted.
+	 */
+	npf_append_local_in_recv_rule(&echo_req_over_limit_drop);
+	npf_append_local_in_recv_rule(&echo_req_ipv6_over_limit_drop);
 
 	/* The remaining packets are accepted */
 	npf_append_local_in_recv_rule(&npf_default_ok);
