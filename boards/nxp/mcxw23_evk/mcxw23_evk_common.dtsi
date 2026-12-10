@@ -197,38 +197,6 @@
 	status = "okay";
 };
 
-&flash0 {
-	partitions {
-		ranges;
-		#address-cells = <1>;
-		#size-cells = <1>;
-
-		boot_partition: partition@0 {
-			compatible = "zephyr,mapped-partition";
-			reg = <0x0 DT_SIZE_K(80)>;
-			label = "mcuboot";
-		};
-
-		slot0_partition: partition@14000 {
-			compatible = "zephyr,mapped-partition";
-			reg = <0x00014000 DT_SIZE_K(440)>;
-			label = "image-0";
-		};
-
-		slot1_partition: partition@82000 {
-			compatible = "zephyr,mapped-partition";
-			reg = <0x0082000 DT_SIZE_K(440)>;
-			label = "image-1";
-		};
-
-		storage_partition: partition@f0000 {
-			compatible = "zephyr,mapped-partition";
-			reg = <0x000f0000 DT_SIZE_K(56)>;
-			label = "storage";
-		};
-	};
-};
-
 arduino_i2c: &flexcomm0 {};
 
 mikrobus_i2c: &flexcomm0 {};

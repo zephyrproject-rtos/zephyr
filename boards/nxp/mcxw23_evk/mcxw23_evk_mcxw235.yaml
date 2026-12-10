@@ -1,15 +1,12 @@
-#
-# Copyright 2025-2026 NXP
-#
+# SPDX-FileCopyrightText: Copyright 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
-#
 
-identifier: mcxw23_evk
-name: NXP MCXW23-EVK
+identifier: mcxw23_evk/mcxw235
+name: NXP MCXW23-EVK (MCXW235)
 type: mcu
 arch: arm
-ram: 112
-flash: 440
+ram: 80
+flash: 200
 toolchain:
   - zephyr
   - gnuarmemb

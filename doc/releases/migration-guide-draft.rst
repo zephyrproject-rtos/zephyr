@@ -70,6 +70,10 @@ Kernel
 Boards
 ******
 
+* The :zephyr:board:`mcxw23_evk` now supports multiple SoCs. Replace the unqualified
+  ``mcxw23_evk`` and ``mcxw23_evk//ns`` targets with ``mcxw23_evk/mcxw236`` and
+  ``mcxw23_evk/mcxw236/ns``, respectively. The old names still work with a deprecation warning.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration

@@ -1,10 +1,8 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-
-#include <nxp/mcx/mcxw/pinctrl/MCXW236BIHNAR-pinctrl.h>
 
 &pinctrl {
 	/* Configures pin routing and optionally pin electrical features. */
