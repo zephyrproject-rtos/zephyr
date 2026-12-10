@@ -38,8 +38,9 @@ The board included peripherals:
 - 40-pin GPIO expansion header
 - Boot (GPIO35) and reset buttons
 
-Three internal LDO regulators are configured as always-on: ``ldo1`` and
-``ldo4`` at 3.3 V, and ``ldo2`` at 1.8 V. MIPI DSI/CSI and I2S audio.
+The internal LDO regulators ``ldo1`` and ``ldo4`` are always on at 3.3 V.
+``ldo2`` supplies the PSRAM at 1.8 V and is only enabled when the PSRAM is
+used. MIPI DSI/CSI and I2S audio.
 
 Wi-Fi and Bluetooth
 ===================

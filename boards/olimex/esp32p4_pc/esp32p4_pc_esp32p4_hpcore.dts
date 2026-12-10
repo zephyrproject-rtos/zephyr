@@ -133,8 +133,6 @@
 
 	ldo2@2 {
 		regulator-init-microvolt = <1800000>;
-		regulator-boot-on;
-		regulator-always-on;
 	};
 
 	ldo4@4 {

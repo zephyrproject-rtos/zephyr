@@ -1091,6 +1091,14 @@ PTP Clock
   apply whenever :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL` is enabled, even if
   :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT` is disabled. (:github:`121471`)
 
+Regulator
+=========
+
+* The Espressif LDO regulator driver (:dtcompatible:`espressif,esp32-regulator`) no longer enables
+  every channel at boot. Add ``regulator-boot-on`` or ``regulator-always-on`` to the channels that
+  must be on at boot. The channel that supplies the PSRAM is still enabled when
+  :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM` is set.
+
 RTC
 ===
 
