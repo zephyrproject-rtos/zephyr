@@ -689,21 +689,24 @@ static inline int zsock_fcntl_wrapper(int sock, int cmd, ...)
  * This function is also exposed as `ioctl()`
  * if @kconfig{CONFIG_POSIX_API} is defined (in which case
  * it may conflict with generic POSIX `ioctl()` function).
+ *
+ * @p arg is the single argument of @p request. Call it through
+ * zsock_ioctl(), which takes the argument from its variable arguments.
  */
-__syscall int zsock_ioctl_impl(int sock, unsigned long request, va_list ap);
+__syscall int zsock_ioctl_impl(int sock, unsigned long request, void *arg);
 
 /** @cond INTERNAL_HIDDEN */
 
 static inline int zsock_ioctl_wrapper(int sock, unsigned long request, ...)
 {
-	int ret;
 	va_list args;
+	void *arg;
 
 	va_start(args, request);
-	ret = zsock_ioctl_impl(sock, request, args);
+	arg = va_arg(args, void *);
 	va_end(args);
 
-	return ret;
+	return zsock_ioctl_impl(sock, request, arg);
 }
 
 #define zsock_ioctl zsock_ioctl_wrapper
