@@ -132,7 +132,7 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 	 * HVX can't be used here, fall through to the fatal error below.
 	 */
 	if (IS_ENABLED(CONFIG_HEXAGON_HVX) && (cause == HEXAGON_CAUSE_NO_COPROC)) {
-		if (z_hexagon_hvx_trap()) {
+		if (z_hexagon_hvx_trap((ctx->gsr & BIT(HEXAGON_VM_GSR_IE_BIT)) != 0U)) {
 			return;
 		}
 	}
