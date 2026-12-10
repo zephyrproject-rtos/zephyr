@@ -16,6 +16,13 @@ config SAMPLE_FREQ
 	  Audio sample frequency in Hz. The selected frequency must be supported
 	  by the audio codec.
 
+config SAMPLE_I2S_MCLK_FREQUENCY
+	int "MCLK input frequency in Hz"
+	default 0
+	help
+	  Assigns the mclk_freq value in the audio_codec_cfg struct. Some codec
+	  drivers depend on this being set.
+
 config SAMPLE_TOGGLE_ECHO_EFFECT_SW0
 	bool "Toggle echo effect when pressing sw0"
 	depends on $(dt_alias_enabled,sw0)

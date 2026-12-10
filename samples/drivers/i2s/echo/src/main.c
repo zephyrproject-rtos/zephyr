@@ -287,6 +287,7 @@ int main(void)
 	audio_cfg.dai_cfg.i2s.frame_clk_freq = CONFIG_SAMPLE_FREQ;
 	audio_cfg.dai_cfg.i2s.mem_slab = &mem_slab;
 	audio_cfg.dai_cfg.i2s.block_size = BLOCK_SIZE;
+	audio_cfg.mclk_freq = CONFIG_SAMPLE_I2S_MCLK_FREQUENCY;
 	ret = audio_codec_configure(codec_dev, &audio_cfg);
 	if (ret < 0) {
 		printk("Failed to configure codec: %d\n", ret);
