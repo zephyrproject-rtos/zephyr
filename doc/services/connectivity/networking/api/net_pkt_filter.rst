@@ -262,6 +262,59 @@ with ``npf_default_drop``, or it does not answer the membership queries for its 
         npf_append_local_in_recv_rule(&npf_default_drop);
     }
 
+The rate limit conditions match the packets that are within or over a limit, which is given as
+a number of packets per unit of time and a burst. They do not look at the packet and can be
+used in every rule list. A condition has a credit for as many packets as the burst is. Each
+packet it is evaluated for takes one from the credit, which is given back at the rate of the
+limit. A packet for which no credit is left is over the limit and takes nothing, so the
+packets over the limit do not delay the next packet within the limit.
+
+A rate limit condition has to be the last condition of its rule. The conditions of a rule are
+evaluated in the given order up to the first one that is false, so that the rate limit then
+only counts the packets that the other conditions of the rule match.
+
+This example answers 10 ping requests per second, after a burst of up to 5 requests, and drops
+the other ones, which keeps a flood of ping requests from taking up the device. The IPv4 and
+the IPv6 rule use the same condition, so the limit is for the ping requests of both together:
+
+.. code-block:: c
+
+    static NPF_ICMPV4_TYPE_MATCH(is_echo_request, NET_ICMPV4_ECHO_REQUEST);
+    static NPF_ICMPV6_TYPE_MATCH(is_echo_request_ipv6, NET_ICMPV6_ECHO_REQUEST);
+    static NPF_RATE_LIMIT_OVER(over_ping_limit, 10, 1, 5);
+
+    static NPF_RULE(drop_ping_flood, NET_DROP, is_echo_request, over_ping_limit);
+    static NPF_RULE(drop_ping_flood_ipv6, NET_DROP, is_echo_request_ipv6, over_ping_limit);
+
+    void install_my_filter(void) {
+        npf_append_local_in_recv_rule(&drop_ping_flood);
+        npf_append_local_in_recv_rule(&drop_ping_flood_ipv6);
+        npf_append_local_in_recv_rule(&npf_default_ok);
+    }
+
+The limit is for all packets that the rule matches and not for each sender, so one host that
+sends more ping requests than the limit allows also takes the answers from the other hosts.
+ICMPv6 should only be limited by message type as in this example: IPv6 neighbor discovery
+uses ICMPv6 messages as well, and a device that drops them loses its connectivity.
+
+:c:macro:`NPF_RATE_LIMIT` is the opposite condition and matches the packets that are within
+the limit. This example accepts up to 20 ARP packets per second, drops the other ARP packets
+and accepts all other packets:
+
+.. code-block:: c
+
+    static NPF_ETH_TYPE_MATCH(is_arp, NET_ETH_PTYPE_ARP);
+    static NPF_RATE_LIMIT(within_arp_limit, 20, 1, 10);
+
+    static NPF_RULE(accept_arp_within_limit, NET_OK, is_arp, within_arp_limit);
+    static NPF_RULE(drop_other_arp, NET_DROP, is_arp);
+
+    void install_my_filter(void) {
+        npf_append_recv_rule(&accept_arp_within_limit);
+        npf_append_recv_rule(&drop_other_arp);
+        npf_append_recv_rule(&npf_default_ok);
+    }
+
 API Reference
 *************
 
