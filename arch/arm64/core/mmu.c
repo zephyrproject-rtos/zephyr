@@ -23,6 +23,7 @@
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 #include <mmu.h>
 
@@ -2089,6 +2090,34 @@ static bool do_mem_page_fault(struct arch_esf *esf, uintptr_t virt)
 	return ok;
 }
 
+/*
+ * A64 Load/store register (unprivileged) encoding class (LDTR* / STTR*):
+ * bits[29:24] = 0b111000 (single-register GPR load/store, non-unsigned-offset),
+ * bit[21]     = 0 (excludes register-offset and atomic encodings),
+ * bits[11:10] = 0b10 (unprivileged addressing mode).
+ */
+#define A64_LDST_UNPRIV_MASK  0x3f200c00U
+#define A64_LDST_UNPRIV_VALUE 0x38000800U
+
+static bool el1_perm_fault_can_retry(const struct arch_esf *esf)
+{
+	uint32_t insn;
+
+	if ((esf == NULL) || ((esf->elr & 0x3ULL) != 0ULL)) {
+		return false;
+	}
+
+	/*
+	 * ELR is resident kernel text and cannot be evicted while z_mm_lock is
+	 * held. Treat unprivileged load/store instructions (LDTR* / STTR*) as
+	 * fatal permission violations, and retry normal EL1 writes that raced
+	 * with another CPU clearing AP_RO.
+	 */
+	insn = sys_le32_to_cpu(*(const uint32_t *)(uintptr_t)esf->elr);
+
+	return (insn & A64_LDST_UNPRIV_MASK) != A64_LDST_UNPRIV_VALUE;
+}
+
 /* Called from the fault handler. Returns true if the fault is resolved. */
 bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 {
@@ -2096,6 +2125,10 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 	uint64_t *pte, desc;
 	uintptr_t phys;
 	uint64_t ec = GET_ESR_EC(esr);
+
+	if (esf == NULL) {
+		return false;
+	}
 
 	/* filter relevant exceptions */
 	switch (ec) {
@@ -2215,8 +2248,7 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 
 	if (!need_af && !need_dirty) {
 		k_spin_unlock(&xlat_lock, xlat_key);
-		if ((ec == 0x25U) && is_perm_fault) {
-			/* Bounded EL1 permission retries are added separately. */
+		if ((ec == 0x25U) && is_perm_fault && !el1_perm_fault_can_retry(esf)) {
 			goto out_unlock;
 		}
 		k_spin_unlock(mm_lock, mm_key);
