@@ -139,6 +139,19 @@ properties:
       - Duty-cycle: Power-saving mode with reduced current
       - Turbo: High-speed mode with 512kHz modulator
 
+  rejection-filter:
+    type: string
+    enum:
+      - "none"
+      - "50-60hz"
+      - "50hz"
+      - "60hz"
+    default: "none"
+    description: |
+      FIR filter for the rejection of the mains frequency. The device only
+      supports it at 20 SPS in normal mode, the driver enables it only for
+      the channels with this data rate.
+
   continuous-convert:
     type: boolean
     description: |

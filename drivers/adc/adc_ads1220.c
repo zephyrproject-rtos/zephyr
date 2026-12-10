@@ -62,11 +62,13 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 
 /* Configuration register 2 */
 #define ADS1220_REG2_VREF      GENMASK(7, 6)
+#define ADS1220_REG2_50_60     GENMASK(5, 4)
 #define ADS1220_REG2_IDAC      GENMASK(2, 0)
 #define ADS1220_VREF_INTERNAL  0x0U
 #define ADS1220_VREF_EXTERNAL0 0x1U
 #define ADS1220_VREF_EXTERNAL1 0x2U
 #define ADS1220_VREF_SUPPLY    0x3U
+#define ADS1220_50_60_NONE     0x0U
 
 /* Configuration register 3 */
 #define ADS1220_REG3_I1MUX GENMASK(7, 5)
@@ -104,6 +106,8 @@ struct ads1220_config {
 	uint8_t data_rate;
 	/** Operating mode of channels with ADC_ACQ_TIME_DEFAULT */
 	uint8_t operating_mode;
+	/** 50/60 Hz rejection filter, value of the 50/60 bits */
+	uint8_t rejection_filter;
 	bool pga_bypass;
 	/** Oscillator frequency in Hz (internal: 4.096 MHz, external: 0.5-4.5 MHz) */
 	uint32_t oscillator_frequency_hz;
@@ -533,6 +537,7 @@ static int ads1220_channel_setup(const struct device *dev,
 	uint8_t i1mux = config->idac1_routing;
 	uint8_t i2mux = config->idac2_routing;
 	uint8_t idac = 0;
+	uint8_t filter = ADS1220_50_60_NONE;
 	int ret;
 
 	if (channel_cfg->channel_id >= ADS1220_CHANNELS) {
@@ -574,6 +579,11 @@ static int ads1220_channel_setup(const struct device *dev,
 		idac = config->idac_magnitude;
 	}
 
+	/* The 50/60 Hz rejection is only specified for 20 SPS in normal mode */
+	if ((data_rate == ADS1X20_DR_20) && (mode == ADS1X20_MODE_NORMAL)) {
+		filter = config->rejection_filter;
+	}
+
 	channel = &data->channels[channel_cfg->channel_id];
 
 	channel->regs[0] = FIELD_PREP(ADS1220_REG0_MUX, mux) | FIELD_PREP(ADS1220_REG0_GAIN, gain);
@@ -584,8 +594,9 @@ static int ads1220_channel_setup(const struct device *dev,
 	channel->regs[1] =
 		FIELD_PREP(ADS1220_REG1_DR, data_rate) | FIELD_PREP(ADS1220_REG1_MODE, mode);
 
-	channel->regs[2] =
-		FIELD_PREP(ADS1220_REG2_VREF, vref) | FIELD_PREP(ADS1220_REG2_IDAC, idac);
+	channel->regs[2] = FIELD_PREP(ADS1220_REG2_VREF, vref) |
+			   FIELD_PREP(ADS1220_REG2_50_60, filter) |
+			   FIELD_PREP(ADS1220_REG2_IDAC, idac);
 	channel->regs[3] =
 		FIELD_PREP(ADS1220_REG3_I1MUX, i1mux) | FIELD_PREP(ADS1220_REG3_I2MUX, i2mux);
 	channel->conversion_us = ads1220_conversion_us(dev, data_rate, mode);
@@ -784,6 +795,7 @@ static DEVICE_API(adc, ads1220_driver_api) = {
 		.idac_magnitude = DT_INST_ENUM_IDX(inst, idac_magnitude_microamp),                 \
 		.data_rate = DT_INST_PROP(inst, data_rate),                                        \
 		.operating_mode = DT_INST_PROP(inst, operating_mode),                              \
+		.rejection_filter = DT_INST_ENUM_IDX(inst, rejection_filter),                      \
 		.pga_bypass = DT_INST_PROP(inst, pga_bypass),                                      \
 		.oscillator_frequency_hz = DT_INST_PROP(inst, oscillator_frequency),               \
 		.dts_channel_cfg = ADS1220_DTS_CHANNEL_CFG(t, inst),                               \
