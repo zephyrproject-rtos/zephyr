@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <kernel_internal.h>
 #include <zephyr/arch/riscv/csr.h>
@@ -79,6 +80,16 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 #if defined(CONFIG_FPU_SHARING)
 	/* thread birth happens through the exception return path */
 	thread->arch.exception_depth = 1;
+
+	/*
+	 * The k_thread object may be recycled from a terminated thread, in
+	 * which case it still holds that thread's FP registers and fcsr.
+	 * Start from a clean FP context so that nothing leaks into the new
+	 * thread, and so that it starts with the default rounding mode and
+	 * no pending exception flags.
+	 */
+	memset(&thread->arch.saved_fp_context, 0, sizeof(thread->arch.saved_fp_context));
+	thread->arch.fpu_recently_used = false;
 #elif defined(CONFIG_FPU)
 	/* Unshared FP mode: enable FPU of each thread. */
 	stack_init->mstatus |= MSTATUS_FS_INIT;
