@@ -730,10 +730,10 @@ static int coap_server_process(int sock_fd)
 				ret = -EINVAL;
 				goto unlock;
 			}
-		} else {
-			request.oscore_ctx =
-				oscore_ctx; /* persists into observer via coap_observer_init */
 		}
+
+		/* For the resource handler, and for the observer of a registration. */
+		request.oscore_ctx = oscore_ctx;
 
 	} else if (service->oscore_required && !is_empty_ack_or_reset(&request)) {
 		LOG_WRN("Service requires OSCORE but request is not protected");
