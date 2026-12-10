@@ -63,6 +63,12 @@ struct sntp_ctx {
 	 *  reply matches the one in client request.
 	 */
 	struct sntp_time expected_orig_ts;
+
+	/** Monotonic uptime in ticks when the request was sent from client to server.
+	 *  This is used to compute the round trip time independent of any changes
+	 *  made to the realtime clock while the request is in flight.
+	 */
+	int64_t tx_uptime_ticks;
 };
 
 /**
