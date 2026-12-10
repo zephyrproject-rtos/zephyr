@@ -121,14 +121,12 @@
 	status = "okay";
 };
 
-/* Internal LDO channel 1 powers the on-board PSRAM at 1.8 V. */
+/* Internal LDO channel 1 powers the on-board PSRAM and MPLL at 1.8 V. */
 &ldo {
 	status = "okay";
 
 	ldo1@1 {
 		regulator-init-microvolt = <1800000>;
-		regulator-boot-on;
-		regulator-always-on;
 	};
 };
 
