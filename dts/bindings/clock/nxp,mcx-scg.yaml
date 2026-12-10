@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: NXP MCX System Clock Generator (SCG)
+
+compatible: "nxp,mcx-scg"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  main-clock-source:
+    type: string
+    required: true
+    enum: ["sosc", "sirc", "firc", "rosc"]
+    description: |
+      Input selected as the MAIN_CLK source. SOSC is the external crystal,
+      SIRC is FRO12M, FIRC is FROHF, and ROSC is the external ROSC input.
+      Supported inputs depend on the SoC.
+
+child-binding:
+  description: SCG oscillator input
+  include:
+    - name: base.yaml
+      property-blocklist: [compatible]
+    - name: clock-controller.yaml
+
+  properties:
+    "#clock-cells":
+      const: 0
+
+    clock-frequency:
+      type: int
+      required: true
+      description: Oscillator frequency in Hz, before division.
