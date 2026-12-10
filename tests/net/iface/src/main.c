@@ -2064,4 +2064,102 @@ ZTEST(net_iface, test_process_rx_users)
 	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
 }
 
+static struct net_pkt *alloc_tx_pkt(void)
+{
+	static const uint8_t data[] = { 't', 'e', 's', 't', '\0' };
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_alloc_with_buffer(iface1, sizeof(data), NET_AF_UNSPEC, 0,
+					K_FOREVER);
+	zassert_not_null(pkt, "Cannot allocate pkt");
+	zassert_equal(net_pkt_write(pkt, data, sizeof(data)), 0,
+		      "Cannot write pkt");
+	net_pkt_cursor_init(pkt);
+
+	return pkt;
+}
+
+ZTEST(net_iface, test_send_data_users)
+{
+	struct net_pkt *pkt;
+	atomic_val_t users;
+	int ret;
+
+	pkt = alloc_tx_pkt();
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	ret = net_send_data(pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_true(ret < 0, "Sent data (%d)", ret);
+	zassert_not_equal(k_sem_take(&wait_data, K_MSEC(WAIT_TIME)), 0,
+			  "Driver was called");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+
+	pkt = alloc_tx_pkt();
+
+	/* Keep the TX thread from running, so that the packet stays queued. */
+	k_sched_lock();
+	ret = net_send_data(pkt);
+	users = atomic_get(&iface1->users);
+	k_sched_unlock();
+
+	zassert_equal(ret, 0, "Cannot send data (%d)", ret);
+
+	/* The scheduler lock does not stop a thread on another CPU. Without a
+	 * TX thread the packet is sent before net_send_data() returns.
+	 */
+	if (!IS_ENABLED(CONFIG_SMP)) {
+		zassert_equal(users, CONFIG_NET_TC_TX_COUNT > 0 ? 1 : 0,
+			      "Wrong number of users while the packet is queued");
+	}
+
+	zassert_equal(k_sem_take(&wait_data, K_MSEC(WAIT_TIME)), 0,
+		      "Driver was not called");
+
+	/* The TX thread uses the interface until it has sent the packet. */
+	k_msleep(WAIT_TIME);
+
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+}
+
+ZTEST(net_iface, test_queue_tx_users)
+{
+	struct net_pkt *pkt;
+
+	pkt = alloc_tx_pkt();
+	net_pkt_ref(pkt);
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_if_try_queue_tx(iface1, pkt, K_NO_WAIT);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(atomic_get(&pkt->atomic_ref), 1, "Pkt was not dropped");
+	zassert_not_equal(k_sem_take(&wait_data, K_MSEC(WAIT_TIME)), 0,
+			  "Driver was called");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_iface, test_process_tx_users)
+{
+	struct net_pkt *pkt;
+
+	pkt = alloc_tx_pkt();
+	net_pkt_ref(pkt);
+
+	net_if_flag_set(iface1, NET_IF_UNREGISTERED);
+	net_process_tx_packet(pkt);
+	net_if_flag_clear(iface1, NET_IF_UNREGISTERED);
+
+	zassert_equal(atomic_get(&pkt->atomic_ref), 1, "Pkt was not dropped");
+	zassert_not_equal(k_sem_take(&wait_data, K_NO_WAIT), 0,
+			  "Driver was called");
+	zassert_equal(atomic_get(&iface1->users), 0, "Wrong number of users");
+
+	net_pkt_unref(pkt);
+}
+
 ZTEST_SUITE(net_iface, NULL, iface_setup, NULL, NULL, iface_teardown);

@@ -322,6 +322,7 @@ static void tc_tx_handler(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p2);
 #endif
 	struct net_pkt *pkt;
+	struct net_if *iface;
 
 	while (1) {
 		pkt = k_fifo_get(fifo, K_FOREVER);
@@ -333,7 +334,12 @@ static void tc_tx_handler(void *p1, void *p2, void *p3)
 		k_sem_give(fifo_slot);
 #endif
 
+		iface = net_pkt_iface(pkt);
+
 		net_process_tx_packet(pkt);
+
+		/* The user was taken when the packet was queued. */
+		net_if_users_put(iface);
 	}
 }
 #endif

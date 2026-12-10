@@ -310,7 +310,8 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 		segs = net_gso_segment_count(pkt);
 	}
 
-	if (net_if_flag_is_set(iface, NET_IF_LOWER_UP)) {
+	/* A packet can be queued before the interface is unregistered. */
+	if (net_if_is_registered(iface) && net_if_flag_is_set(iface, NET_IF_LOWER_UP)) {
 		if (IS_ENABLED(CONFIG_NET_PKT_TXTIME_STATS) ||
 		    IS_ENABLED(CONFIG_TRACING_NET_CORE)) {
 			pkt_priority = net_pkt_priority(pkt);
@@ -391,6 +392,7 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 	}
 }
 
+/* The interface of the packet must not be unregistered while this runs. */
 void net_process_tx_packet(struct net_pkt *pkt)
 {
 	struct net_if *iface;
@@ -425,6 +427,10 @@ void net_if_try_queue_tx(struct net_if *iface, struct net_pkt *pkt, k_timeout_t 
 	NET_DBG("TC %d with prio %d pkt %p", tc, prio, pkt);
 #endif
 
+	if (!net_if_users_get(iface)) {
+		goto drop;
+	}
+
 	/* For highest priority packet, skip the TX queue and push directly to
 	 * the driver. Also if there are no TX queue/thread, push the packet
 	 * directly to the driver.
@@ -432,8 +438,10 @@ void net_if_try_queue_tx(struct net_if *iface, struct net_pkt *pkt, k_timeout_t 
 	if (net_tc_tx_is_immediate(tc, prio)) {
 		net_pkt_set_tx_stats_tick(pkt, k_cycle_get_32());
 		net_if_tx(net_pkt_iface(pkt), pkt);
+		net_if_users_put(iface);
 	} else {
 		if (net_tc_try_submit_to_tx_queue(tc, pkt, timeout) != NET_OK) {
+			net_if_users_put(iface);
 			goto drop;
 		}
 #if defined(CONFIG_NET_POWER_MANAGEMENT)
@@ -595,8 +603,11 @@ enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct net_pkt *
 	enum net_verdict verdict = NET_OK;
 	net_sa_family_t family;
 	int status = -EIO;
+	bool in_use;
 
-	if (!net_if_flag_is_set(iface, NET_IF_LOWER_UP) ||
+	in_use = net_if_users_get(iface);
+
+	if (!in_use || !net_if_flag_is_set(iface, NET_IF_LOWER_UP) ||
 	    net_if_flag_is_set(iface, NET_IF_SUSPENDED)) {
 		/* Drop packet if interface is not up */
 		NET_DBG("iface %d is down", net_if_get_by_iface(iface));
@@ -712,6 +723,10 @@ done:
 		} else {
 			net_if_try_queue_tx(iface, pkt, timeout);
 		}
+	}
+
+	if (in_use) {
+		net_if_users_put(iface);
 	}
 
 	return verdict;

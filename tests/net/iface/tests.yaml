@@ -12,3 +12,6 @@ tests:
   net.iface.iid.stable:
     extra_configs:
       - CONFIG_NET_IPV6_IID_STABLE=y
+  net.iface.tx_thread:
+    extra_configs:
+      - CONFIG_NET_TC_TX_COUNT=1
