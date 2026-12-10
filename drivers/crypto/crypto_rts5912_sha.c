@@ -248,6 +248,10 @@ static int rts5912_hash_begin_session(const struct device *dev, struct hash_ctx 
 {
 	struct rts5912_sha256_context *rts5912_sha256_ctx = dev->data;
 
+	if ((algo != CRYPTO_HASH_ALGO_SHA224) && (algo != CRYPTO_HASH_ALGO_SHA256)) {
+		return -ENOTSUP;
+	}
+
 	k_mutex_lock(&(rts5912_sha256_ctx->crypto_rts5912_in_use), K_FOREVER);
 	if (rts5912_sha256_ctx->in_use == true) {
 		LOG_ERR("Crypto driver is busy!");
@@ -255,23 +259,14 @@ static int rts5912_hash_begin_session(const struct device *dev, struct hash_ctx 
 		return -EBUSY;
 	}
 
+	memset((void *)(rts5912_sha256_ctx), 0x0,
+	       offsetof(struct rts5912_sha256_context, crypto_rts5912_in_use));
 	rts5912_sha256_ctx->in_use = true;
+	rts5912_sha256_ctx->is224 = (algo == CRYPTO_HASH_ALGO_SHA224);
 	k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
 
-	switch (algo) {
-	case CRYPTO_HASH_ALGO_SHA224:
-	case CRYPTO_HASH_ALGO_SHA256:
-		k_mutex_lock(&(rts5912_sha256_ctx->crypto_rts5912_in_use), K_FOREVER);
-		memset((void *)(rts5912_sha256_ctx), 0x0,
-		       offsetof(struct rts5912_sha256_context, crypto_rts5912_in_use));
-		rts5912_sha256_ctx->is224 = (algo == CRYPTO_HASH_ALGO_SHA224);
-		k_mutex_unlock(&(rts5912_sha256_ctx->crypto_rts5912_in_use));
-		ctx->hash_hndlr = rts5912_sha256_handler;
-		rts5912_sha256_start(dev);
-		break;
-	default:
-		return -ENOTSUP;
-	}
+	ctx->hash_hndlr = rts5912_sha256_handler;
+	rts5912_sha256_start(dev);
 
 	return 0;
 }
