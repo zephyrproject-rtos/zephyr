@@ -43,6 +43,7 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 #define ADS1220_CMD_RESET          0x06U
 #define ADS1220_CMD_START_SYNC     0x08U
 #define ADS1220_CMD_RDATA          0x10U
+#define ADS1220_CMD_RREG(reg, num) (0x20U | ((reg) << 2) | ((num) - 1U))
 #define ADS1220_CMD_WREG(reg, num) (0x40U | ((reg) << 2) | ((num) - 1U))
 
 /* Configuration register 0 */
@@ -81,8 +82,11 @@ LOG_MODULE_REGISTER(ads1220, CONFIG_ADC_LOG_LEVEL);
 /** Margin on the conversion time for the start of the conversion */
 #define ADS1220_CONVERSION_MARGIN_US 100U
 
-/** Configuration transfer: WREG and 4 registers */
-#define ADS1220_CONFIG_LEN (1 + ADS1220_REG_COUNT)
+/** Configuration transfer: WREG, 4 registers, RREG, 4 registers read back */
+#define ADS1220_CONFIG_LEN (1 + ADS1220_REG_COUNT + 1 + ADS1220_REG_COUNT)
+
+/** Offset of the read back registers in the configuration transfer */
+#define ADS1220_CONFIG_RREG_OFFSET (1 + ADS1220_REG_COUNT + 1)
 
 /** Length of a result read: RDATA and 3 bytes */
 #define ADS1220_READ_LEN 4
@@ -143,6 +147,8 @@ struct ads1220_data {
 	uint32_t configured;
 	/** Registers in the device, ADS1220_REG_UNKNOWN if unknown */
 	uint8_t config_regs[ADS1220_REG_COUNT];
+	/** The device was reset since boot or the last error */
+	bool ready;
 	/** Channels of the current sampling that are left */
 	uint32_t pending;
 	/** Current buffer pointer for conversions */
@@ -172,6 +178,17 @@ static int ads1220_send_command(const struct device *dev, uint8_t cmd)
 	return ads1220_transceive(dev, &cmd, &rx, sizeof(cmd));
 }
 
+/*
+ * Pause before a repetition, after every second failed attempt. Two short disturbances in a
+ * row are unlikely, a longer one is waited out.
+ */
+static void ads1220_retry_pause(int attempt)
+{
+	if ((attempt > 0) && ((attempt % 2) == 0)) {
+		k_usleep(CONFIG_ADC_ADS1220_RETRY_PAUSE_US);
+	}
+}
+
 static int ads1220_reset(const struct device *dev)
 {
 	const struct ads1220_config *config = dev->config;
@@ -188,30 +205,47 @@ static int ads1220_reset(const struct device *dev)
 	k_usleep(50U + DIV_ROUND_UP(32U * USEC_PER_SEC, config->oscillator_frequency_hz));
 
 	memset(data->config_regs, ADS1220_REG_UNKNOWN, sizeof(data->config_regs));
+	data->ready = true;
 
 	return 0;
 }
 
-/* Write all configuration registers in one transfer */
+/* Write all configuration registers and read them back in the same transfer */
 static int ads1220_write_config(const struct device *dev, const uint8_t regs[ADS1220_REG_COUNT])
 {
 	struct ads1220_data *data = dev->data;
-	uint8_t tx[ADS1220_CONFIG_LEN];
+	uint8_t tx[ADS1220_CONFIG_LEN] = {0};
 	uint8_t rx[ADS1220_CONFIG_LEN];
+	const uint8_t *readback = &rx[ADS1220_CONFIG_RREG_OFFSET];
 	int ret;
 
 	tx[0] = ADS1220_CMD_WREG(0U, ADS1220_REG_COUNT);
 	memcpy(&tx[1], regs, ADS1220_REG_COUNT);
+	tx[1 + ADS1220_REG_COUNT] = ADS1220_CMD_RREG(0U, ADS1220_REG_COUNT);
 
-	ret = ads1220_transceive(dev, tx, rx, sizeof(tx));
-	if (ret < 0) {
-		memset(data->config_regs, ADS1220_REG_UNKNOWN, sizeof(data->config_regs));
-		return ret;
+	memset(data->config_regs, ADS1220_REG_UNKNOWN, sizeof(data->config_regs));
+
+	for (int attempt = 0; attempt < CONFIG_ADC_ADS1220_ATTEMPTS; attempt++) {
+		ads1220_retry_pause(attempt);
+
+		ret = ads1220_transceive(dev, tx, rx, sizeof(tx));
+		if (ret < 0) {
+			return ret;
+		}
+
+		if (memcmp(readback, regs, ADS1220_REG_COUNT) == 0) {
+			memcpy(data->config_regs, regs, ADS1220_REG_COUNT);
+			return 0;
+		}
+
+		LOG_DBG("%s: read back %02x %02x %02x %02x, written %02x %02x %02x %02x", dev->name,
+			readback[0], readback[1], readback[2], readback[3], regs[0], regs[1],
+			regs[2], regs[3]);
 	}
 
-	memcpy(data->config_regs, regs, ADS1220_REG_COUNT);
+	LOG_ERR("%s: configuration does not read back", dev->name);
 
-	return 0;
+	return -EIO;
 }
 
 static void ads1220_data_ready_handler(const struct device *port, struct gpio_callback *gpio_cb,
@@ -294,6 +328,13 @@ static int ads1220_measure(const struct device *dev, uint8_t channel_id, int32_t
 	const struct ads1220_channel *channel = &data->channels[channel_id];
 	int ret;
 
+	if (!data->ready) {
+		ret = ads1220_reset(dev);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
 	if (memcmp(data->config_regs, channel->regs, ADS1220_REG_COUNT) != 0) {
 		ret = ads1220_write_config(dev, channel->regs);
 		if (ret < 0) {
@@ -322,6 +363,8 @@ static int ads1220_acquire(const struct device *dev)
 
 		ret = ads1220_measure(dev, channel_id, &result);
 		if (ret < 0) {
+			/* Reset and configure the device again on the next read */
+			data->ready = false;
 			return ret;
 		}
 
@@ -735,6 +778,7 @@ static int ads1220_init(const struct device *dev)
 	int ret;
 
 	data->dev = dev;
+	data->ready = false;
 	memset(data->config_regs, ADS1220_REG_UNKNOWN, sizeof(data->config_regs));
 
 	adc_context_init(&data->ctx);

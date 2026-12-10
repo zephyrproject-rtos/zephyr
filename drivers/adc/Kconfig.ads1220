@@ -35,6 +35,23 @@ config ADC_ADS1220_WAIT_FOR_COMPLETION_TIMEOUT_MS
 	  Time in ms the driver waits for the data ready signal in addition
 	  to the conversion time of the data rate.
 
+config ADC_ADS1220_ATTEMPTS
+	int "Attempts of a transfer"
+	default 5
+	range 1 16
+	depends on ADC_ADS1220
+	help
+	  Attempts to write a configuration that reads back correctly.
+
+config ADC_ADS1220_RETRY_PAUSE_US
+	int "Pause before every second repetition in us"
+	default 750
+	depends on ADC_ADS1220
+	help
+	  The first, third, ... repetition of a transfer follows immediately,
+	  the others after this pause, so that a longer disturbance of the
+	  SPI bus is waited out.
+
 config ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE
 	int "Stack size of the acquisition work queue"
 	default 1024
