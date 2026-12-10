@@ -16,6 +16,10 @@ tests:
     extra_configs:
       - CONFIG_NET_TC_THREAD_PREEMPTIVE=y
       - CONFIG_NET_TCP_RANDOMIZED_RTO=n
+  net.socket.tcp.gso:
+    extra_configs:
+      - CONFIG_NET_TC_THREAD_COOPERATIVE=y
+      - CONFIG_NET_TCP_GSO=y
   net.socket.tcp.tracing:
     platform_allow:
       - native_sim

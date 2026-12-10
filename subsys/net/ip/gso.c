@@ -11,10 +11,12 @@
 LOG_MODULE_DECLARE(net_if, CONFIG_NET_IF_LOG_LEVEL);
 
 #include <errno.h>
+#include <stddef.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/net_pkt.h>
+#include <zephyr/sys/byteorder.h>
 
 #include "net_private.h"
 #include "ipv4.h"
@@ -30,9 +32,54 @@ struct gso_src {
 	size_t off;
 };
 
-static size_t gso_hdr_len(struct net_pkt *pkt)
+static bool gso_is_tcp(enum net_gso_type type)
 {
-	return net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt) + NET_UDPH_LEN;
+	return IS_ENABLED(CONFIG_NET_TCP) &&
+	       (type == NET_GSO_TCPV4 || type == NET_GSO_TCPV6);
+}
+
+/* Length of the TCP header of a block, options included, or 0 */
+static size_t gso_tcp_hdr_len(struct net_pkt *pkt, size_t ip_len)
+{
+	bool overwrite = net_pkt_is_being_overwritten(pkt);
+	struct net_pkt_cursor backup;
+	uint8_t offset = 0U;
+	int ret;
+
+	net_pkt_cursor_backup(pkt, &backup);
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+
+	ret = net_pkt_skip(pkt, ip_len + offsetof(struct net_tcp_hdr, offset));
+	if (ret == 0) {
+		ret = net_pkt_read_u8(pkt, &offset);
+	}
+
+	net_pkt_cursor_restore(pkt, &backup);
+	net_pkt_set_overwrite(pkt, overwrite);
+
+	if (ret < 0 || (offset >> 4) < (NET_TCPH_LEN / 4U)) {
+		return 0U;
+	}
+
+	return (size_t)(offset >> 4) * 4U;
+}
+
+size_t net_gso_hdr_len(struct net_pkt *pkt)
+{
+	size_t ip_len = net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt);
+	enum net_gso_type type = net_pkt_gso_type(pkt);
+	size_t l4_len;
+
+	if (type == NET_GSO_UDP_L4) {
+		l4_len = NET_UDPH_LEN;
+	} else if (gso_is_tcp(type)) {
+		l4_len = gso_tcp_hdr_len(pkt, ip_len);
+	} else {
+		l4_len = 0U;
+	}
+
+	return (l4_len == 0U) ? 0U : ip_len + l4_len;
 }
 
 uint16_t net_gso_segment_count(struct net_pkt *pkt)
@@ -45,10 +92,10 @@ uint16_t net_gso_segment_count(struct net_pkt *pkt)
 		return 1U;
 	}
 
-	hdr_len = gso_hdr_len(pkt);
+	hdr_len = net_gso_hdr_len(pkt);
 	len = net_pkt_get_len(pkt);
 
-	if (len <= hdr_len) {
+	if (hdr_len == 0U || len <= hdr_len) {
 		return 1U;
 	}
 
@@ -186,10 +233,53 @@ static struct net_pkt *gso_alloc_segment(struct net_pkt *blk, size_t hdr_len,
 	return seg;
 }
 
-static int gso_build_segment(struct net_pkt *blk, struct net_pkt *seg,
-			     struct gso_src *src, size_t hdr_len, size_t seg_len,
-			     bool keep_block, k_timeout_t timeout)
+/* TCP header flags that the segments of a block do not all keep */
+#define GSO_TCP_FIN BIT(0)
+#define GSO_TCP_PSH BIT(3)
+#define GSO_TCP_CWR BIT(7)
+
+/* Give a segment of a TCP block that starts seg_off payload bytes into the
+ * block its sequence number and flags.
+ */
+static int gso_tcp_fixup(struct net_pkt *seg, size_t seg_off, bool last)
 {
+	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
+	struct net_tcp_hdr *tcp_hdr;
+	int ret;
+
+	net_pkt_cursor_init(seg);
+	net_pkt_set_overwrite(seg, true);
+
+	ret = net_pkt_skip(seg, net_pkt_ip_hdr_len(seg) + net_pkt_ip_opts_len(seg));
+	if (ret < 0) {
+		return ret;
+	}
+
+	tcp_hdr = (struct net_tcp_hdr *)net_pkt_get_data(seg, &tcp_access);
+	if (tcp_hdr == NULL) {
+		return -ENOBUFS;
+	}
+
+	sys_put_be32(sys_get_be32(tcp_hdr->seq) + (uint32_t)seg_off, tcp_hdr->seq);
+
+	if (!last) {
+		tcp_hdr->flags &= (uint8_t)~(GSO_TCP_FIN | GSO_TCP_PSH);
+	}
+
+	if (seg_off != 0U) {
+		tcp_hdr->flags &= (uint8_t)~GSO_TCP_CWR;
+	}
+
+	return net_pkt_set_data(seg, &tcp_access);
+}
+
+static int gso_build_segment(struct net_pkt *blk, struct net_pkt *seg,
+			     struct gso_src *src, size_t hdr_len, size_t seg_off,
+			     size_t seg_len, bool last_seg, bool keep_block,
+			     k_timeout_t timeout)
+{
+	enum net_gso_type type = net_pkt_gso_type(blk);
+	enum net_ip_protocol proto = NET_IPPROTO_UDP;
 	struct net_buf *last = NULL;
 	int ret;
 
@@ -224,12 +314,21 @@ static int gso_build_segment(struct net_pkt *blk, struct net_pkt *seg,
 		}
 	}
 
+	if (gso_is_tcp(type)) {
+		ret = gso_tcp_fixup(seg, seg_off, last_seg);
+		if (ret < 0) {
+			return ret;
+		}
+
+		proto = NET_IPPROTO_TCP;
+	}
+
 	net_pkt_cursor_init(seg);
 
 	if (IS_ENABLED(CONFIG_NET_IPV4) && net_pkt_family(seg) == NET_AF_INET) {
-		ret = net_ipv4_finalize(seg, NET_IPPROTO_UDP);
+		ret = net_ipv4_finalize(seg, proto);
 	} else if (IS_ENABLED(CONFIG_NET_IPV6) && net_pkt_family(seg) == NET_AF_INET6) {
-		ret = net_ipv6_finalize(seg, NET_IPPROTO_UDP);
+		ret = net_ipv6_finalize(seg, proto);
 	} else {
 		ret = -EAFNOSUPPORT;
 	}
@@ -285,7 +384,8 @@ int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
 	k_timepoint_t end = sys_timepoint_calc(timeout);
 	bool overwrite = net_pkt_is_being_overwritten(blk);
 	uint16_t gso_size = net_pkt_gso_size(blk);
-	size_t hdr_len = gso_hdr_len(blk);
+	enum net_gso_type type = net_pkt_gso_type(blk);
+	size_t hdr_len = net_gso_hdr_len(blk);
 	size_t len = net_pkt_get_len(blk);
 	struct net_pkt_cursor backup;
 	struct gso_src src;
@@ -293,7 +393,8 @@ int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
 	size_t left;
 	int ret = 0;
 
-	if (net_pkt_gso_type(blk) != NET_GSO_UDP_L4 || gso_size == 0U || len <= hdr_len) {
+	if ((type != NET_GSO_UDP_L4 && !gso_is_tcp(type)) || gso_size == 0U || hdr_len == 0U ||
+	    len <= hdr_len) {
 		ret = -EINVAL;
 		goto out;
 	}
@@ -316,7 +417,8 @@ int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
 			break;
 		}
 
-		ret = gso_build_segment(blk, seg, &src, hdr_len, seg_len, keep_block, wait);
+		ret = gso_build_segment(blk, seg, &src, hdr_len, len - hdr_len - left, seg_len,
+					seg_len == left, keep_block, wait);
 		if (ret < 0) {
 			net_pkt_unref(seg);
 			break;

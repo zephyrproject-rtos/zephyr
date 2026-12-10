@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(net_test, LOG_LEVEL_INF);
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/udp.h>
+#include <zephyr/sys/byteorder.h>
 
 #include "arp.h"
 #include "icmpv6.h"
@@ -33,10 +34,17 @@ LOG_MODULE_REGISTER(net_test, LOG_LEVEL_INF);
 #define FRAME_MAX (NET_ETH_MTU + sizeof(struct net_eth_hdr))
 #define RX_WAIT_MS 500
 
+/* The block types IF_HW takes as they are */
+#if defined(CONFIG_NET_TCP)
+#define HW_GSO_TYPES (BIT(NET_GSO_UDP_L4) | BIT(NET_GSO_TCPV4) | BIT(NET_GSO_TCPV6))
+#else
+#define HW_GSO_TYPES BIT(NET_GSO_UDP_L4)
+#endif
+
 enum test_iface {
 	IF_SW,   /* no offload, every block split in software */
 	IF_CSUM, /* TX checksum offload */
-	IF_HW,   /* takes UDP blocks as they are */
+	IF_HW,   /* takes UDP blocks, and TCP blocks with TCP, as they are */
 	IF_COUNT,
 };
 
@@ -219,7 +227,7 @@ static void eth_iface_init(struct net_if *iface)
 	net_if_set_link_addr(iface, ctx->mac, sizeof(ctx->mac), NET_LINK_ETHERNET);
 
 	if (idx == IF_HW) {
-		net_if_set_gso_limits(iface, BIT(NET_GSO_UDP_L4), UINT16_MAX, 8);
+		net_if_set_gso_limits(iface, HW_GSO_TYPES, UINT16_MAX, 8);
 	}
 
 	ethernet_init(iface);
@@ -1265,6 +1273,188 @@ ZTEST(net_gso, test_unaligned_block)
 		zexpect_mem_equal(cap.frames[i].data + ip_len, payload + i * gso_size, gso_size,
 				  "datagram %d", i);
 	}
+}
+
+#if defined(CONFIG_NET_TCP)
+#define TCP_SEG_SIZE 100U
+#define TCP_LEN (3U * TCP_SEG_SIZE + 50U)
+#define TCP_SEQ 0xffffff9cU /* Wraps after the first segment */
+#define TCP_FIN BIT(0)
+#define TCP_PSH BIT(3)
+#define TCP_ACK BIT(4)
+#define TCP_CWR BIT(7)
+
+/* NOP, NOP and a SACK block, as TCP sends while it has data out of order */
+static const uint8_t tcp_opts[] = {
+	0x01, 0x01, 0x05, 0x0a, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x20, 0x00,
+};
+
+static int tcp_bad_chksums;
+
+static void collect_tcp_segment(struct net_pkt *seg, void *user_data)
+{
+	uint16_t chksum = 0U;
+
+	ARG_UNUSED(user_data);
+
+	if (net_calc_chksum_tcp(seg, &chksum) < 0 || chksum != 0U) {
+		tcp_bad_chksums++;
+	}
+
+	collect_segment(seg, NULL);
+}
+
+/* A TCP block of TCP_LEN payload bytes with segments of TCP_SEG_SIZE, whose
+ * header has the given flags. Every segment's payload has buffers of its own.
+ */
+static struct net_pkt *tcp_block(net_sa_family_t family, uint8_t flags)
+{
+	size_t ip_len = (family == NET_AF_INET) ? NET_IPV4H_LEN : NET_IPV6H_LEN;
+	struct net_tcp_hdr th = { 0 };
+	struct net_pkt *blk;
+	int ret;
+
+	blk = net_pkt_alloc_on_iface(test_iface(IF_SW), K_NO_WAIT);
+	zassert_not_null(blk);
+	net_pkt_set_family(blk, family);
+
+	zassert_ok(net_pkt_alloc_buffer_exact(blk, ip_len + sizeof(th) + sizeof(tcp_opts),
+					      K_NO_WAIT));
+	for (size_t off = 0U; off < TCP_LEN; off += TCP_SEG_SIZE) {
+		zassert_ok(net_pkt_alloc_buffer_exact(blk, MIN(TCP_SEG_SIZE, TCP_LEN - off),
+						      K_NO_WAIT));
+	}
+
+	if (family == NET_AF_INET) {
+		ret = net_ipv4_create(blk, &my4[IF_SW], &peer4[IF_SW]);
+	} else {
+		ret = net_ipv6_create(blk, &my6[IF_SW], &peer6[IF_SW]);
+	}
+
+	zassert_ok(ret);
+
+	th.src_port = net_htons(SRC_PORT);
+	th.dst_port = net_htons(DST_PORT);
+	sys_put_be32(TCP_SEQ, th.seq);
+	sys_put_be32(0x01020304U, th.ack);
+	th.offset = (uint8_t)(((sizeof(th) + sizeof(tcp_opts)) / 4U) << 4);
+	th.flags = flags;
+	sys_put_be16(0x1000U, th.wnd);
+
+	zassert_ok(net_pkt_write(blk, &th, sizeof(th)));
+	zassert_ok(net_pkt_write(blk, tcp_opts, sizeof(tcp_opts)));
+	zassert_ok(net_pkt_write(blk, payload, TCP_LEN));
+
+	net_pkt_set_gso(blk, (family == NET_AF_INET) ? NET_GSO_TCPV4 : NET_GSO_TCPV6,
+			TCP_SEG_SIZE);
+	net_pkt_cursor_init(blk);
+
+	if (family == NET_AF_INET) {
+		ret = net_ipv4_finalize(blk, NET_IPPROTO_TCP);
+	} else {
+		ret = net_ipv6_finalize(blk, NET_IPPROTO_TCP);
+	}
+
+	zassert_ok(ret);
+
+	return blk;
+}
+
+/* Split a TCP block in software and check every segment: length, sequence
+ * number across the 32 bit wrap, FIN and PSH on the last segment only, CWR
+ * on the first one only, the options, the payload and the checksum.
+ */
+static void check_tcp_split(net_sa_family_t family)
+{
+	size_t ip_len = (family == NET_AF_INET) ? NET_IPV4H_LEN : NET_IPV6H_LEN;
+	size_t hdr_len = ip_len + sizeof(struct net_tcp_hdr) + sizeof(tcp_opts);
+	int segs = DIV_ROUND_UP(TCP_LEN, TCP_SEG_SIZE);
+	struct net_pkt *blk;
+
+	blk = tcp_block(family, TCP_FIN | TCP_PSH | TCP_ACK | TCP_CWR);
+	zexpect_equal(net_gso_segment_count(blk), segs, "%u segments",
+		      net_gso_segment_count(blk));
+	zexpect_true(net_gso_needs_split(test_iface(IF_SW), blk), "Not split on IF_SW");
+
+	cap_reset();
+	tcp_bad_chksums = 0;
+	zassert_ok(net_gso_segment(blk, false, K_NO_WAIT, collect_tcp_segment, NULL));
+	zassert_equal(cap.count, segs, "%d segments", cap.count);
+	zexpect_equal(tcp_bad_chksums, 0, "%d bad checksums", tcp_bad_chksums);
+
+	for (int i = 0; i < cap.count; i++) {
+		const struct net_tcp_hdr *th =
+			(const struct net_tcp_hdr *)(cap.frames[i].data + ip_len);
+		size_t seg_len = MIN(TCP_SEG_SIZE, TCP_LEN - i * TCP_SEG_SIZE);
+		uint8_t flags = TCP_ACK;
+
+		if (i == 0) {
+			flags |= TCP_CWR;
+		}
+
+		if (i == cap.count - 1) {
+			flags |= TCP_FIN | TCP_PSH;
+		}
+
+		zexpect_equal(cap.frames[i].len, hdr_len + seg_len, "segment %d", i);
+		zexpect_equal(cap.frames[i].gso_type, NET_GSO_NONE, "segment %d", i);
+		zexpect_equal(sys_get_be32(th->seq), TCP_SEQ + (uint32_t)(i * TCP_SEG_SIZE),
+			      "segment %d seq %u", i, sys_get_be32(th->seq));
+		zexpect_equal(sys_get_be32(th->ack), 0x01020304U, "segment %d", i);
+		zexpect_equal(th->flags, flags, "segment %d flags 0x%02x", i, th->flags);
+		zexpect_mem_equal(th->optdata, tcp_opts, sizeof(tcp_opts), "segment %d", i);
+		zexpect_mem_equal(cap.frames[i].data + hdr_len, payload + i * TCP_SEG_SIZE,
+				  seg_len, "segment %d", i);
+
+		if (family == NET_AF_INET) {
+			zexpect_equal(sys_get_be16(&cap.frames[i].data[2]), hdr_len + seg_len,
+				      "segment %d", i);
+		} else {
+			zexpect_equal(sys_get_be16(&cap.frames[i].data[4]),
+				      hdr_len - ip_len + seg_len, "segment %d", i);
+		}
+	}
+}
+#endif /* CONFIG_NET_TCP */
+
+ZTEST(net_gso, test_v4_tcp_split)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP);
+#if defined(CONFIG_NET_TCP)
+	check_tcp_split(NET_AF_INET);
+#endif
+}
+
+ZTEST(net_gso, test_v6_tcp_split)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP);
+#if defined(CONFIG_NET_TCP)
+	check_tcp_split(NET_AF_INET6);
+#endif
+}
+
+/* An interface that declared TCP in its limits takes a TCP block as it is,
+ * up to its segment limit.
+ */
+ZTEST(net_gso, test_tcp_hw_block)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP);
+#if defined(CONFIG_NET_TCP)
+	struct net_if *hw = test_iface(IF_HW);
+	struct net_pkt *blk;
+
+	blk = tcp_block(NET_AF_INET6, TCP_PSH | TCP_ACK);
+	zexpect_false(net_gso_needs_split(hw, blk), "TCP block split on IF_HW");
+
+	net_if_set_gso_limits(hw, net_if_get_gso_types(hw), UINT16_MAX, 3);
+	zexpect_true(net_gso_needs_split(hw, blk), "Block over the segment limit taken");
+
+	net_if_set_gso_limits(hw, BIT(NET_GSO_UDP_L4), UINT16_MAX, 8);
+	zexpect_true(net_gso_needs_split(hw, blk), "TCP block taken without the type");
+
+	net_if_set_gso_limits(hw, HW_GSO_TYPES, UINT16_MAX, 8);
+	net_pkt_unref(blk);
+#endif
 }
 
 /* Options that cannot be combined with UDP_SEGMENT */
