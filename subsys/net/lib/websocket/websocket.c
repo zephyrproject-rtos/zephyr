@@ -332,6 +332,7 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 	ctx->http_cb = wreq->http_cb;
 	ctx->is_client = 1;
 	ctx->tx_broken = 0;
+	ctx->close_sent = 0;
 
 	psa_status = psa_hash_compute(PSA_ALG_SHA_1, (const uint8_t *)&rnd_value, sizeof(rnd_value),
 				      sec_accept_key, sizeof(sec_accept_key), &hash_length);
@@ -489,6 +490,13 @@ static int websocket_internal_disconnect(struct websocket_context *ctx)
 
 	if (ctx->tx_broken) {
 		/* A CLOSE frame would land inside the torn frame */
+		ret = 0;
+	} else if (ctx->close_sent != 0U) {
+		/* The application closed the connection with its own final
+		 * CLOSE frame. A second one is not necessary (RFC 6455,
+		 * 5.5.1), and with no time limit it could wait forever for a
+		 * peer that keeps its receive window at zero.
+		 */
 		ret = 0;
 	} else {
 		ret = websocket_send_msg(ctx->sock, NULL, 0, WEBSOCKET_OPCODE_CLOSE,
@@ -922,6 +930,17 @@ int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 		goto quit;
 	}
 
+	if (opcode == WEBSOCKET_OPCODE_CLOSE && final) {
+		/* The whole final frame went out. A CLOSE frame with the FIN
+		 * bit clear does not count: control frames must not be
+		 * fragmented (RFC 6455, 5.5), so the disconnect still sends
+		 * its own. Check here: the value returned below does not
+		 * count the header, so it is 0 for a CLOSE frame with no
+		 * payload.
+		 */
+		ctx->close_sent = 1;
+	}
+
 quit:
 	if (data_to_send != payload) {
 		websocket_free(data_to_send);
@@ -1253,7 +1272,8 @@ int websocket_recv_msg(int ws_sock, uint8_t *buf, size_t buf_len,
 
 	/* A CLOSE frame, final or not, is reported to the application like any
 	 * other message. The application answers it by closing the websocket,
-	 * which sends our CLOSE and releases the context.
+	 * which sends our CLOSE (unless the application sent a final one
+	 * already) and releases the context.
 	 */
 	return payload.count;
 }
@@ -1394,6 +1414,7 @@ int websocket_register(int sock, uint8_t *recv_buf, size_t recv_buf_len)
 	ctx->recv_buf.size = recv_buf_len;
 	ctx->is_client = 0;
 	ctx->tx_broken = 0;
+	ctx->close_sent = 0;
 
 	fd = zvfs_reserve_fd();
 	if (fd < 0) {

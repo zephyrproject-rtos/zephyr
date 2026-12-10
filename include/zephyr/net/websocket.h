@@ -133,7 +133,9 @@ int websocket_connect(int http_sock, struct websocket_request *req,
  * @brief Send websocket msg to peer.
  *
  * @details The function will automatically add websocket header to the
- * message.
+ * message. After a final CLOSE frame (@p final true) sent with this
+ * function, websocket_disconnect() and websocket_unregister() send no CLOSE
+ * frame of their own.
  *
  * @param ws_sock Websocket id returned by websocket_connect().
  * @param payload Websocket data to send.
@@ -184,6 +186,11 @@ int websocket_recv_msg(int ws_sock, uint8_t *buf, size_t buf_len,
  * @details One must call websocket_connect() after this call to re-establish
  * the connection.
  *
+ * This function sends a CLOSE frame with no time limit, unless a final CLOSE
+ * frame was already sent with websocket_send_msg() or an earlier send broke
+ * the frame stream. To bound the time of the close, send a final CLOSE frame
+ * with websocket_send_msg() and a positive timeout first.
+ *
  * @param ws_sock Websocket id returned by websocket_connect().
  *
  * @return <0 if error, 0 the connection was closed successfully
@@ -208,6 +215,9 @@ int websocket_register(int http_sock, uint8_t *recv_buf, size_t recv_buf_len);
  * @brief Unregister a websocket. This is called when we no longer need
  *        the underlying "real" socket. This will close first the websocket
  *        and then the original socket.
+ *
+ * @details The close of the websocket sends a CLOSE frame as
+ * websocket_disconnect() does.
  *
  * @param ws_sock Websocket connection socket.
  *
