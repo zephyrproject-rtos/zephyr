@@ -1052,8 +1052,7 @@ static void airoc_join_up(const struct device *dev)
 	net_if_dormant_off(data->iface);
 #if defined(CONFIG_WIFI_STA_AUTO_DHCPV4)
 	/* A running client restarts by itself when the interface comes up. */
-	if (!IS_ENABLED(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP) ||
-	    data->iface->config.dhcpv4.state == NET_DHCPV4_DISABLED) {
+	if (data->iface->config.dhcpv4.state == NET_DHCPV4_DISABLED) {
 		net_dhcpv4_restart(data->iface);
 	}
 #endif
