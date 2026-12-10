@@ -186,6 +186,7 @@ enum {
 	BT_HFP_AG_1ST_AT_RECV,   /* 1st AT is received */
 	BT_HFP_AG_FEAT_UPDATED,  /* Remote feature has been updated */
 	BT_HFP_AG_RELEASING,     /* Release object when SDP discovery completes */
+	BT_HFP_AG_NATIVE_CC_PENDING, /* Native call control command awaits completion */
 
 	/* Total number of flags - must be at the end of the enum */
 	BT_HFP_AG_NUM_FLAGS,
@@ -318,4 +319,11 @@ struct bt_hfp_ag {
 
 	/* TX work */
 	struct k_work_delayable tx_work;
+
+#if defined(CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL)
+	/* Timeout of the pending native call control command */
+	struct k_work_delayable native_cc_work;
+	/* Native call control command in processing */
+	uint8_t native_cc_cmd;
+#endif /* CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL */
 };

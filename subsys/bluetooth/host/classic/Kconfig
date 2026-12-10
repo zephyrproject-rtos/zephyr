@@ -458,6 +458,24 @@ config BT_HFP_AG_ECC
 	help
 	  This option enables Enhanced call control for HFP AG
 
+config BT_HFP_AG_NATIVE_CALL_CONTROL
+	bool "Application owned call control for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  The application owns the call list. ATA, AT+CHUP, AT+CHLD, ATD,
+	  AT+BLDN, AT+CLCC and AT+BTRH are passed to the callbacks registered
+	  with bt_hfp_ag_native_call_control_register(), and the stack's call
+	  APIs such as bt_hfp_ag_remote_incoming() return -ENOTSUP.
+
+config BT_HFP_AG_NATIVE_CALL_CONTROL_TIMEOUT
+	int "Timeout of a deferred native call control command (milliseconds)"
+	depends on BT_HFP_AG_NATIVE_CALL_CONTROL
+	default 10000
+	range 1000 60000
+	help
+	  ERROR is sent to the HF if the application does not complete a
+	  deferred command within this time.
+
 config BT_HFP_AG_TX_BUF_COUNT
 	int "Maximum number of TX buffers for HFP AG"
 	default BT_RFCOMM_TX_MAX

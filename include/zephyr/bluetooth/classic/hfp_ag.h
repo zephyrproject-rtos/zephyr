@@ -566,6 +566,8 @@ int bt_hfp_ag_disconnect(struct bt_hfp_ag *ag);
 /** @brief Notify HFP Unit of an incoming call
  *
  *  Notify HFP Unit of an incoming call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param ag HFP AG object.
  *  @param number Dialing number.
@@ -577,6 +579,8 @@ int bt_hfp_ag_remote_incoming(struct bt_hfp_ag *ag, const char *number);
 /** @brief Put the incoming call on hold
  *
  *  Put the incoming call on hold.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -587,6 +591,8 @@ int bt_hfp_ag_hold_incoming(struct bt_hfp_ag_call *call);
 /** @brief Reject the incoming call
  *
  *  Reject the incoming call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -597,6 +603,8 @@ int bt_hfp_ag_reject(struct bt_hfp_ag_call *call);
 /** @brief Accept the incoming call
  *
  *  Accept the incoming call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -607,6 +615,8 @@ int bt_hfp_ag_accept(struct bt_hfp_ag_call *call);
 /** @brief Terminate the active/hold call
  *
  *  Terminate the active/hold call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -617,6 +627,8 @@ int bt_hfp_ag_terminate(struct bt_hfp_ag_call *call);
 /** @brief Retrieve the held call
  *
  *  Retrieve the held call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -627,6 +639,8 @@ int bt_hfp_ag_retrieve(struct bt_hfp_ag_call *call);
 /** @brief Hold the active call
  *
  *  Hold the active call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -637,6 +651,8 @@ int bt_hfp_ag_hold(struct bt_hfp_ag_call *call);
 /** @brief Dial a call
  *
  *  Dial a call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param ag HFP AG object.
  *  @param number Dialing number.
@@ -648,6 +664,8 @@ int bt_hfp_ag_outgoing(struct bt_hfp_ag *ag, const char *number);
 /** @brief Notify HFP Unit that the remote starts ringing
  *
  *  Notify HFP Unit that the remote starts ringing.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -658,6 +676,8 @@ int bt_hfp_ag_remote_ringing(struct bt_hfp_ag_call *call);
 /** @brief Notify HFP Unit that the remote rejects the call
  *
  *  Notify HFP Unit that the remote rejects the call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -668,6 +688,8 @@ int bt_hfp_ag_remote_reject(struct bt_hfp_ag_call *call);
 /** @brief Notify HFP Unit that the remote accepts the call
  *
  *  Notify HFP Unit that the remote accepts the call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -678,6 +700,8 @@ int bt_hfp_ag_remote_accept(struct bt_hfp_ag_call *call);
 /** @brief Notify HFP Unit that the remote terminates the active/hold call
  *
  *  Notify HFP Unit that the remote terminates the active/hold call.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param call HFP AG call object.
  *
@@ -690,6 +714,8 @@ int bt_hfp_ag_remote_terminate(struct bt_hfp_ag_call *call);
  *  Connects the two calls and disconnects the subscriber from
  *  both calls (Explicit Call Transfer).
  *  If @kconfig{CONFIG_BT_HFP_AG_3WAY_CALL} is not enabled, the error
+ *  `-ENOTSUP` will be returned if the function called.
+ *  If @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled, the error
  *  `-ENOTSUP` will be returned if the function called.
  *
  *  @param ag HFP AG object.
@@ -922,6 +948,432 @@ int bt_hfp_ag_hf_indicator(struct bt_hfp_ag *ag, enum hfp_ag_hf_indicators indic
  */
 int bt_hfp_ag_ongoing_calls(struct bt_hfp_ag *ag, struct bt_hfp_ag_ongoing_call *calls,
 			    size_t count);
+
+/** @brief Call hold and multiparty operation requested by AT+CHLD */
+enum __packed bt_hfp_ag_chld {
+	/** AT+CHLD=0, release all held calls or reject the waiting call */
+	BT_HFP_AG_CHLD_RELEASE_ALL = 0,
+	/** AT+CHLD=1, release all active calls and accept the other call */
+	BT_HFP_AG_CHLD_RELEASE_ACTIVE_ACCEPT_OTHER = 1,
+	/** AT+CHLD=2, hold all active calls and accept the other call */
+	BT_HFP_AG_CHLD_HOLD_ACTIVE_ACCEPT_OTHER = 2,
+	/** AT+CHLD=3, add a held call to the conversation */
+	BT_HFP_AG_CHLD_ADD_HELD_CALL = 3,
+	/** AT+CHLD=4, connect the two calls and leave them (Explicit Call Transfer) */
+	BT_HFP_AG_CHLD_EXPLICIT_CALL_TRANSFER = 4,
+};
+
+/** @brief Response and Hold state of AT+BTRH and +BTRH */
+enum __packed bt_hfp_ag_btrh {
+	/** The incoming call is put on hold */
+	BT_HFP_AG_BTRH_ON_HOLD = 0,
+	/** The held incoming call is accepted */
+	BT_HFP_AG_BTRH_ACCEPTED = 1,
+	/** The held incoming call is rejected */
+	BT_HFP_AG_BTRH_REJECTED = 2,
+};
+
+/** @brief HFP AG native call control callbacks
+ *
+ *  Used when @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is enabled. The
+ *  application owns the call list and the stack passes the call related AT
+ *  commands to these callbacks after checking their syntax.
+ *
+ *  Every callback returns one of:
+ *  - 0: the stack sends OK immediately.
+ *  - -EINPROGRESS: the command is deferred. The stack sends no final result
+ *    and the application shall call bt_hfp_ag_native_call_control_complete()
+ *    exactly once. If it does not do so within
+ *    @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL_TIMEOUT}, the stack sends
+ *    ERROR (or `+CME ERROR:<n>`, see below) and the command has failed.
+ *  - Another negative error code: the stack sends ERROR, or
+ *    `+CME ERROR:<n>` if the HF enabled extended error result codes. For
+ *    example, -ENOTSUP maps to "operation not allowed", -ENOEXEC to
+ *    "operation not supported" and -ENAMETOOLONG to "dial string too long".
+ *
+ *  If a callback is NULL, or no callback structure is registered, the
+ *  command is answered with -ENOTSUP, except that `clcc` and `btrh_query`
+ *  answer OK (no call), and `call_control_index` answers -ENOEXEC.
+ *
+ *  While a command is deferred, every further AT command from the HF is
+ *  answered with ERROR (or `+CME ERROR:<n>`, see above) without being
+ *  processed. The HF is expected to wait for the final result of a command
+ *  before it sends the next one. An HF whose command timeout is shorter
+ *  than @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL_TIMEOUT} may take the
+ *  late final result of the deferred command for that of a new one.
+ *
+ *  The callbacks are called from the Bluetooth RX workqueue and shall not
+ *  block: no data is sent to the HF and no deferred command times out while
+ *  a callback runs. Return -EINPROGRESS for a command that takes time. The
+ *  `number` and `location` strings are only valid during the callback, so
+ *  copy them if the command is deferred.
+ *
+ *  bt_hfp_ag_native_call_control_set_indicator(),
+ *  bt_hfp_ag_native_call_control_ring() and
+ *  bt_hfp_ag_native_call_control_ccwa() send their result code immediately,
+ *  also while a command is processed. Called from a callback, or before
+ *  bt_hfp_ag_native_call_control_complete(), the result code may reach the
+ *  HF before the final result of that command.
+ *
+ *  The following callbacks of @ref bt_hfp_ag_cb are not called in this mode:
+ *  `memory_dial`, `number_call`, `redial`, `outgoing`, `incoming`,
+ *  `incoming_held`, `ringing`, `accept`, `held`, `retrieve`, `reject`,
+ *  `terminate` and `explicit_call_transfer`. AT+VTS is passed to
+ *  `transmit_dtmf_code` only while the call indicator is 1 and the call held
+ *  indicator is not 2, which includes an incoming call held with AT+BTRH;
+ *  otherwise it is answered with an error.
+ *
+ *  The native call control functions that take an HFP AG object may be called
+ *  from another thread, but the application shall serialize those calls with
+ *  the disconnection of the HFP AG: no call shall overlap with the connection
+ *  teardown that ends with the `disconnected` callback of @ref bt_hfp_ag_cb,
+ *  and the `ag` object shall not be used after that callback has returned.
+ */
+struct bt_hfp_ag_native_call_control_cb {
+	/** Answer the incoming call (ATA)
+	 *
+	 *  @param ag HFP AG object.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*answer)(struct bt_hfp_ag *ag);
+
+	/** Hang up the call (AT+CHUP)
+	 *
+	 *  @param ag HFP AG object.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*hangup)(struct bt_hfp_ag *ag);
+
+	/** Dial a phone number (ATD<number>;)
+	 *
+	 *  @param ag HFP AG object.
+	 *  @param number Phone number terminated with '\0'.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*number_call)(struct bt_hfp_ag *ag, const char *number);
+
+	/** Dial the number stored in a memory location (`ATD><location>;`)
+	 *
+	 *  @param ag HFP AG object.
+	 *  @param location Memory location terminated with '\0'.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*memory_dial)(struct bt_hfp_ag *ag, const char *location);
+
+	/** Redial the last dialed number (AT+BLDN)
+	 *
+	 *  @param ag HFP AG object.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*redial)(struct bt_hfp_ag *ag);
+
+	/** Call hold and multiparty operation (AT+CHLD=0..4)
+	 *
+	 *  Only called if @kconfig{CONFIG_BT_HFP_AG_3WAY_CALL} is enabled.
+	 *
+	 *  @param ag HFP AG object.
+	 *  @param chld Requested operation.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*call_control)(struct bt_hfp_ag *ag, enum bt_hfp_ag_chld chld);
+
+	/** Enhanced call control on a specific call (`AT+CHLD=1<idx>` / `AT+CHLD=2<idx>`)
+	 *
+	 *  Only called if @kconfig{CONFIG_BT_HFP_AG_3WAY_CALL} and
+	 *  @kconfig{CONFIG_BT_HFP_AG_ECC} are enabled.
+	 *
+	 *  @param ag HFP AG object.
+	 *  @param chld @ref BT_HFP_AG_CHLD_RELEASE_ACTIVE_ACCEPT_OTHER to release
+	 *              the call, or @ref BT_HFP_AG_CHLD_HOLD_ACTIVE_ACCEPT_OTHER
+	 *              to hold all calls except it.
+	 *  @param index Index of the call, starting from 1.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*call_control_index)(struct bt_hfp_ag *ag, enum bt_hfp_ag_chld chld, uint8_t index);
+
+	/** Response and Hold action on the incoming call (`AT+BTRH=<n>`)
+	 *
+	 *  The application reports the new state with
+	 *  bt_hfp_ag_native_call_control_btrh().
+	 *
+	 *  @param ag HFP AG object.
+	 *  @param action Requested action.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*btrh)(struct bt_hfp_ag *ag, enum bt_hfp_ag_btrh action);
+
+	/** Query the Response and Hold state (AT+BTRH?)
+	 *
+	 *  If an incoming call is on hold, the application reports it with
+	 *  bt_hfp_ag_native_call_control_btrh() before the command completes.
+	 *
+	 *  @param ag HFP AG object.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*btrh_query)(struct bt_hfp_ag *ag);
+
+	/** List the current calls (AT+CLCC)
+	 *
+	 *  The application reports each call with
+	 *  bt_hfp_ag_native_call_control_clcc() before the command completes.
+	 *
+	 *  @param ag HFP AG object.
+	 *
+	 *  @retval 0 Success, the stack sends OK.
+	 *  @retval -EINPROGRESS The command is deferred.
+	 *  @return Another negative error code to reject the command, as described
+	 *          above.
+	 */
+	int (*clcc)(struct bt_hfp_ag *ag);
+};
+
+/** @brief Register the native call control callbacks
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. It can be called before or after bt_hfp_ag_register().
+ *
+ *  @param cb Callback structure.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p cb is NULL.
+ *  @retval -EALREADY The callbacks are already registered.
+ */
+int bt_hfp_ag_native_call_control_register(const struct bt_hfp_ag_native_call_control_cb *cb);
+
+/** @brief Complete the deferred native call control command
+ *
+ *  Sends the final result of the command for which a callback of
+ *  @ref bt_hfp_ag_native_call_control_cb returned -EINPROGRESS: OK if @p err
+ *  is 0, otherwise ERROR or `+CME ERROR:<n>` mapped as for the callback
+ *  return value. Lines sent before this call reach the HF before the final
+ *  result.
+ *
+ *  The application may call this function before the callback returns, from
+ *  the callback itself or from another thread; the return value of the
+ *  callback is then ignored. The application shall serialize calls to this
+ *  function with the disconnection of the HFP AG: no call shall overlap with
+ *  the connection teardown that ends with the `disconnected` callback of
+ *  @ref bt_hfp_ag_cb, and the `ag` object shall not be used after that callback
+ *  has returned.
+ *
+ *  If the command timed out, the HF has already received ERROR (or
+ *  `+CME ERROR:<n>`) and the command has failed. This function then returns
+ *  -ESRCH, and the application should roll back the state it reported for
+ *  the command, for example the call setup indicator set for a dial
+ *  command.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled.
+ *
+ *  @param ag HFP AG object.
+ *  @param err 0 or a negative error code.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL Invalid argument:
+ *          - @p ag is NULL.
+ *          - @p err is positive or -EINPROGRESS.
+ *  @retval -ESRCH No command is deferred:
+ *          - The command timed out. It has failed, see above.
+ *          - The command has already been completed.
+ *  @return Another negative error code if the final result cannot be sent.
+ *          The command is finished anyway and the connection is released.
+ */
+int bt_hfp_ag_native_call_control_complete(struct bt_hfp_ag *ag, int err);
+
+/** @brief Report a current call in response to AT+CLCC
+ *
+ *  Sends `+CLCC:<idx>,<dir>,<status>,0,<mpty>[,"<number>",<type>]`. It can
+ *  only be called while AT+CLCC is processed: from the `clcc` callback, or
+ *  after the callback returned -EINPROGRESS and before
+ *  bt_hfp_ag_native_call_control_complete(). The number is omitted if
+ *  @p number is NULL, empty or longer than
+ *  @kconfig{CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN}.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. The application shall serialize calls to this function with the
+ *  disconnection of the HFP AG; see @ref bt_hfp_ag_native_call_control_cb.
+ *
+ *  @param ag HFP AG object.
+ *  @param index Index of the call, starting from 1.
+ *  @param dir Direction of the call.
+ *  @param status Status of the call.
+ *  @param mpty True if the call is part of a multiparty call.
+ *  @param number Phone number terminated with '\0', or NULL.
+ *  @param type Format of the phone number.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL Invalid argument:
+ *          - @p ag is NULL.
+ *          - @p index, @p dir or @p status is out of range.
+ *  @retval -ENOTCONN The service level connection is not established.
+ *  @retval -ESRCH AT+CLCC is not processed.
+ *  @return Another negative error code if the line cannot be sent. The
+ *          connection is released in this case.
+ */
+int bt_hfp_ag_native_call_control_clcc(struct bt_hfp_ag *ag, uint8_t index,
+				       enum bt_hfp_ag_call_dir dir,
+				       enum bt_hfp_ag_call_status status, bool mpty,
+				       const char *number, uint8_t type);
+
+/** @brief Set a call related indicator
+ *
+ *  Sends `+CIEV:<ind>,<value>` for the call, call setup or call held
+ *  indicator. It is sent even if the value has not changed, since the HF
+ *  expects a repeated call held indicator after swapping the calls. The
+ *  value is also used to answer AT+CIND?.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. The application shall serialize calls to this function with the
+ *  disconnection of the HFP AG; see @ref bt_hfp_ag_native_call_control_cb.
+ *
+ *  @param ag HFP AG object.
+ *  @param index @ref BT_HFP_AG_CALL_IND, @ref BT_HFP_AG_CALL_SETUP_IND or
+ *               @ref BT_HFP_AG_CALL_HELD_IND.
+ *  @param value Value of the indicator.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL Invalid argument:
+ *          - @p ag is NULL.
+ *          - @p index or @p value is out of range.
+ *  @retval -ENOTCONN The service level connection is not established.
+ *  @return Another negative error code if the indicator cannot be sent. The
+ *          connection is released in this case.
+ */
+int bt_hfp_ag_native_call_control_set_indicator(struct bt_hfp_ag *ag,
+						enum bt_hfp_ag_indicator index, uint8_t value);
+
+/** @brief Send an incoming call alert
+ *
+ *  Sends RING, followed by `+CLIP:"<number>",<type>` if the HF enabled the
+ *  calling line identification and @p number is not empty. The application
+ *  calls it once per ring.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. The application shall serialize calls to this function with the
+ *  disconnection of the HFP AG; see @ref bt_hfp_ag_native_call_control_cb.
+ *
+ *  @param ag HFP AG object.
+ *  @param number Phone number terminated with '\0', or NULL.
+ *  @param type Format of the phone number.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL Invalid argument:
+ *          - @p ag is NULL.
+ *          - @p number is longer than
+ *            @kconfig{CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN}.
+ *  @retval -ENOTCONN The service level connection is not established.
+ *  @return Another negative error code if the alert cannot be sent. The
+ *          connection is released in this case.
+ */
+int bt_hfp_ag_native_call_control_ring(struct bt_hfp_ag *ag, const char *number, uint8_t type);
+
+/** @brief Send a call waiting notification
+ *
+ *  Sends `+CCWA:"<number>",<type>`.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. The application shall serialize calls to this function with the
+ *  disconnection of the HFP AG; see @ref bt_hfp_ag_native_call_control_cb.
+ *
+ *  @param ag HFP AG object.
+ *  @param number Phone number terminated with '\0'.
+ *  @param type Format of the phone number.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL Invalid argument:
+ *          - @p ag is NULL.
+ *          - @p number is NULL, empty or longer than
+ *            @kconfig{CONFIG_BT_HFP_AG_PHONE_NUMBER_MAX_LEN}.
+ *  @retval -ENOTCONN The service level connection is not established.
+ *  @retval -EAGAIN The HF has not enabled the call waiting notification.
+ *          Nothing is sent.
+ *  @return Another negative error code if the notification cannot be sent.
+ *          The connection is released in this case.
+ */
+int bt_hfp_ag_native_call_control_ccwa(struct bt_hfp_ag *ag, const char *number, uint8_t type);
+
+/** @brief Send the Response and Hold state
+ *
+ *  Sends `+BTRH:<state>`, either as an unsolicited result code or as the
+ *  response of AT+BTRH while it is processed.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. The application shall serialize calls to this function with the
+ *  disconnection of the HFP AG; see @ref bt_hfp_ag_native_call_control_cb.
+ *
+ *  @param ag HFP AG object.
+ *  @param state Response and Hold state.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL Invalid argument:
+ *          - @p ag is NULL.
+ *          - @p state is out of range.
+ *  @retval -ENOTCONN The service level connection is not established.
+ *  @return Another negative error code if the line cannot be sent. The
+ *          connection is released in this case.
+ */
+int bt_hfp_ag_native_call_control_btrh(struct bt_hfp_ag *ag, enum bt_hfp_ag_btrh state);
+
+/** @brief Release the audio connection
+ *
+ *  Disconnects the SCO connection. Use bt_hfp_ag_audio_connect() to create
+ *  it.
+ *
+ *  An SCO connection that the AG or the HF is still setting up cannot be
+ *  aborted. It is left untouched and -EBUSY is returned: call this function
+ *  again once the `sco_connected` callback of @ref bt_hfp_ag_cb has been
+ *  called. If the setup fails, the `sco_disconnected` callback is called
+ *  instead of `sco_connected`.
+ *
+ *  Only available if @kconfig{CONFIG_BT_HFP_AG_NATIVE_CALL_CONTROL} is
+ *  enabled. The application shall serialize calls to this function with the
+ *  disconnection of the HFP AG; see @ref bt_hfp_ag_native_call_control_cb.
+ *
+ *  @param ag HFP AG object.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p ag is NULL.
+ *  @retval -EBUSY The SCO connection is still being set up.
+ *  @retval -ENOTCONN There is no audio connection.
+ *  @return Another negative error code returned by bt_conn_disconnect().
+ */
+int bt_hfp_ag_native_call_control_audio_disconnect(struct bt_hfp_ag *ag);
 
 #ifdef __cplusplus
 }
