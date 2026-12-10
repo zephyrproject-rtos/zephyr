@@ -4,10 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <string.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/init.h>
 #include <zephyr/drivers/flash.h>
+#include <zephyr/sys/util.h>
 
 #define DT_DRV_COMPAT st_stm32wba_flash_controller
 
@@ -42,10 +46,24 @@ static void flash_callback(FM_FlashOp_Status_t status)
 {
 	LOG_DBG("%d", status);
 
-	k_sem_give(&flash_busy);
+	if (status == FM_OPERATION_COMPLETE) {
+		k_sem_give(&flash_busy);
+	}
 }
 
 struct FM_CallbackNode cb_ptr = {.Callback = flash_callback};
+
+static int flash_stm32_fm_status_to_errno(FM_Cmd_Status_t status)
+{
+	switch (status) {
+	case FM_OK:
+		return 0;
+	case FM_BUSY:
+		return -EBUSY;
+	default:
+		return -EIO;
+	}
+}
 
 void FM_ProcessRequest(void)
 {
@@ -89,7 +107,7 @@ static int flash_stm32_read(const struct device *dev, off_t offset, void *data, 
 
 static int flash_stm32_erase(const struct device *dev, off_t offset, size_t len)
 {
-	int rc;
+	FM_Cmd_Status_t rc;
 	int sect_num;
 
 	if (!flash_stm32_valid_range(dev, offset, len, true)) {
@@ -110,7 +128,7 @@ static int flash_stm32_erase(const struct device *dev, off_t offset, size_t len)
 		offset / FLASH_PAGE_SIZE, len, sect_num);
 
 	rc = FM_Erase(offset / FLASH_PAGE_SIZE, sect_num, &cb_ptr);
-	if (rc == 0) {
+	if (rc == FM_OK) {
 		k_sem_take(&flash_busy, K_FOREVER);
 	} else {
 		LOG_DBG("Erase operation rejected. err = %d", rc);
@@ -118,12 +136,12 @@ static int flash_stm32_erase(const struct device *dev, off_t offset, size_t len)
 
 	flash_stm32_sem_give(dev);
 
-	return rc;
+	return flash_stm32_fm_status_to_errno(rc);
 }
 
 static int flash_stm32_write(const struct device *dev, off_t offset, const void *data, size_t len)
 {
-	int rc;
+	FM_Cmd_Status_t rc;
 
 	if (!flash_stm32_valid_range(dev, offset, len, true)) {
 		LOG_ERR("Write range invalid. Offset: %p, len: %zu", (void *)offset, len);
@@ -138,17 +156,41 @@ static int flash_stm32_write(const struct device *dev, off_t offset, const void 
 
 	LOG_DBG("Write offset: %p, len: %zu", (void *)offset, len);
 
-	rc = FM_Write((uint32_t *)data, (uint32_t *)(FLASH_STM32_BASE_ADDRESS + offset),
-		      (int32_t)len / 4, &cb_ptr);
-	if (rc == 0) {
-		k_sem_take(&flash_busy, K_FOREVER);
+	if (IS_ALIGNED(data, sizeof(uint32_t))) {
+		rc = FM_Write((uint32_t *)data, (uint32_t *)(FLASH_STM32_BASE_ADDRESS + offset),
+			      (int32_t)(len / sizeof(uint32_t)), &cb_ptr);
+		if (rc == FM_OK) {
+			k_sem_take(&flash_busy, K_FOREVER);
+		} else {
+			LOG_DBG("Write operation rejected. err = %d", rc);
+		}
 	} else {
-		LOG_DBG("Write operation rejected. err = %d", rc);
+		uint32_t bounce_buf[16];
+		const uint8_t *src = data;
+		uint32_t *dst = (uint32_t *)(FLASH_STM32_BASE_ADDRESS + offset);
+		size_t remaining = len;
+
+		while (remaining > 0) {
+			size_t chunk_len = MIN(remaining, sizeof(bounce_buf));
+
+			memcpy(bounce_buf, src, chunk_len);
+			rc = FM_Write(bounce_buf, dst, (int32_t)(chunk_len / sizeof(uint32_t)),
+				      &cb_ptr);
+			if (rc != FM_OK) {
+				LOG_DBG("Write operation rejected. err = %d", rc);
+				break;
+			}
+
+			k_sem_take(&flash_busy, K_FOREVER);
+			src += chunk_len;
+			dst += chunk_len / sizeof(uint32_t);
+			remaining -= chunk_len;
+		}
 	}
 
 	flash_stm32_sem_give(dev);
 
-	return rc;
+	return flash_stm32_fm_status_to_errno(rc);
 }
 #ifdef CONFIG_FLASH_STM32_ACCEPT_UNALIGNED_WRITES
 static int write_unaligned(const struct device *dev, off_t offset, const uint8_t *data, size_t len)
