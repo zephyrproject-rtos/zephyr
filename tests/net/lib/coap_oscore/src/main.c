@@ -3482,6 +3482,106 @@ ZTEST(coap_oscore, test_oscore_resource_required_deferred_after_expiry_dropped)
 	oscore_mixed_stop(sock);
 }
 
+/* Rewrite the OSCORE option of a protected request that has no other option:
+ * without its kid context, or with the first byte of it changed.
+ */
+static void oscore_edit_kid_context(uint8_t *msg, uint32_t *msg_len, bool strip)
+{
+	struct coap_packet outer;
+	uint8_t *opt;
+	uint8_t opt_len;
+	uint8_t piv_len;
+	uint8_t ctx_len;
+
+	zassert_ok(coap_packet_parse(&outer, msg, *msg_len, NULL, 0));
+	opt = msg + outer.hdr_len;
+	zassert_equal(opt[0] >> 4, COAP_OSCORE_OPTION, "OSCORE must be the first option");
+	opt_len = opt[0] & 0x0F;
+	zassert_true(opt_len < 13 && opt_len + 1 == outer.opt_len, "Unexpected options");
+	zassert_true((opt[1] & 0x10) != 0, "Request must carry a kid context");
+
+	piv_len = opt[1] & 0x07;
+	ctx_len = opt[2 + piv_len];
+
+	if (!strip) {
+		opt[3 + piv_len] ^= 0xFF;
+		return;
+	}
+
+	opt[1] &= ~0x10;
+	opt[0] = (COAP_OSCORE_OPTION << 4) | (opt_len - 1 - ctx_len);
+	memmove(&opt[2 + piv_len], &opt[3 + piv_len + ctx_len],
+		(msg + *msg_len) - &opt[3 + piv_len + ctx_len]);
+	*msg_len -= 1 + ctx_len;
+}
+
+/*
+ * A request without kid context reaches a context that has an ID Context, one
+ * with another kid context does not (RFC 8613 Section 8.2, step 2).
+ */
+ZTEST(coap_oscore, test_oscore_kid_context_optional)
+{
+	struct net_sockaddr_in6 dst = oscore_loopback_dst(oscore_secure_service_port);
+	struct context *client_ctx = &oscore_client_uctx;
+	struct oscore_init_params client_params = {
+		.master_secret = {.len = sizeof(oscore_master_secret),
+				  .ptr = (uint8_t *)oscore_master_secret},
+		.sender_id = {.len = sizeof(oscore_client_id), .ptr = (uint8_t *)oscore_client_id},
+		.recipient_id = {.len = sizeof(oscore_server_id),
+				 .ptr = (uint8_t *)oscore_server_id},
+		.id_context = {.len = sizeof(oscore_shared_id_context),
+			       .ptr = (uint8_t *)oscore_shared_id_context},
+		.master_salt = {.len = sizeof(oscore_master_salt),
+				.ptr = (uint8_t *)oscore_master_salt},
+		.aead_alg = OSCORE_AES_CCM_16_64_128,
+		.hkdf = OSCORE_SHA_256,
+		.fresh_master_secret_salt = true,
+	};
+	struct coap_oscore_init_params server_params = {
+		.master_secret = oscore_master_secret,
+		.master_secret_len = sizeof(oscore_master_secret),
+		.sender_id = oscore_server_id,
+		.sender_id_len = sizeof(oscore_server_id),
+		.recipient_id = oscore_client_id,
+		.recipient_id_len = sizeof(oscore_client_id),
+		.master_salt = oscore_master_salt,
+		.master_salt_len = sizeof(oscore_master_salt),
+		.id_context = oscore_shared_id_context,
+		.id_context_len = sizeof(oscore_shared_id_context),
+		.aead_alg = COAP_OSCORE_AEAD_AES_CCM_16_64_128,
+		.hkdf = COAP_OSCORE_HKDF_SHA_256,
+		.fresh_master_secret_salt = true,
+	};
+	uint8_t msg[COAP_BUF_SIZE];
+	uint32_t msg_len;
+	int sock;
+	int ret;
+
+	zassert_equal(oscore_context_init(&client_params, client_ctx), ok);
+	ret = coap_oscore_context_add(&server_params, &oscore_secure_service_ctx);
+	zassert_ok(ret, "Server context init failed (%d)", ret);
+	zassert_ok(coap_service_start(&oscore_secure_service));
+	sock = oscore_client_socket();
+	zassert_true(sock >= 0, "Failed to create socket (%d)", -errno);
+
+	msg_len = sizeof(msg);
+	oscore_protect_get(client_ctx, "e2e", 0x7401, msg, &msg_len);
+	oscore_edit_kid_context(msg, &msg_len, true);
+	zassert_equal(oscore_raw_exchange(sock, &dst, client_ctx, msg, msg_len),
+		      COAP_RESPONSE_CODE_CONTENT, "Request without kid context must be served");
+
+	/* Another kid context: no context found, an error without OSCORE. */
+	msg_len = sizeof(msg);
+	oscore_protect_get(client_ctx, "e2e", 0x7402, msg, &msg_len);
+	oscore_edit_kid_context(msg, &msg_len, false);
+	zassert_equal(oscore_raw_exchange(sock, &dst, client_ctx, msg, msg_len), -ENOMSG);
+
+	zassert_ok(zsock_close(sock), "Failed to close socket");
+	zassert_ok(coap_service_stop(&oscore_secure_service), "Failed to stop secure service");
+	zassert_ok(coap_oscore_context_remove(oscore_secure_service_ctx));
+	oscore_secure_service_ctx = NULL;
+}
+
 #else
 static uint16_t coap_service_port = 56839;
 static const uint8_t plain_payload[] = "encrypted-response";
