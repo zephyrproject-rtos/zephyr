@@ -112,4 +112,5 @@ zephyr_library_sources_ifdef(CONFIG_ADC_TLA2528 adc_tla2528.c)
 zephyr_library_sources_ifdef(CONFIG_ADC_VF610 adc_vf610.c)
 zephyr_library_sources_ifdef(CONFIG_ADC_XEC adc_mchp_xec.c)
 zephyr_library_sources_ifdef(CONFIG_ADC_XMC4XXX adc_xmc4xxx.c)
+zephyr_library_sources_ifdef(CONFIG_EMUL_ADS7028 adc_ads7028_emul.c)
 # zephyr-keep-sorted-stop

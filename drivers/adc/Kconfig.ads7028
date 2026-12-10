@@ -37,4 +37,36 @@ config ADC_ADS7028_ACQUISITION_THREAD_PRIO
 	  Priority of the work queue thread that runs the SPI transfers of a
 	  read. The work queue is shared by all ADS7028 instances.
 
+config EMUL_ADS7028
+	bool "TI ADS7028 emulator"
+	default y
+	depends on EMUL
+	depends on SPI_EMUL
+	select CRC
+	help
+	  Enable the emulator for the TI ADS7028. The ADS7028 node must be
+	  placed on a zephyr,spi-emul-controller bus. Every conversion returns
+	  a random voltage, the range can be set per channel with
+	  ads7028_emul_set_range(). CRC is always selected because the
+	  emulator answers CRC frames whenever the host enables CRC_EN.
+
+config EMUL_ADS7028_RANDOM_SEED
+	int "Seed of the random voltages"
+	default 1
+	depends on EMUL_ADS7028
+	help
+	  Start value of the random number generator of the emulator. The
+	  same seed gives the same voltages in every run. The chip select
+	  number is added, so every instance gets its own sequence.
+
+config EMUL_ADS7028_SHELL
+	bool "Shell commands for the ADS7028 emulator"
+	default y
+	depends on EMUL_ADS7028
+	depends on SHELL
+	help
+	  Shell command ads7028_emul to set fixed voltages or the range of
+	  the random voltages per channel at runtime, e.g.
+	  "ads7028_emul set adc@0 3 1250".
+
 endif # ADC_ADS7028
