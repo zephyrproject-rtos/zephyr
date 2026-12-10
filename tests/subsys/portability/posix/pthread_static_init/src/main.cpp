@@ -30,9 +30,6 @@ ZTEST(pthread_static_init, test_rwlock)
 {
 	pthread_rwlock_t rwlock{PTHREAD_RWLOCK_INITIALIZER};
 
-	/* The macro must compile in C++; this implementation still needs explicit init. */
-	zassert_ok(pthread_rwlock_init(&rwlock, NULL));
-
 	zassert_ok(pthread_rwlock_rdlock(&rwlock));
 	zassert_ok(pthread_rwlock_unlock(&rwlock));
 	zassert_ok(pthread_rwlock_wrlock(&rwlock));
