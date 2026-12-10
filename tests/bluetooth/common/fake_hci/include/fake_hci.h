@@ -10,6 +10,11 @@
  * zeroed return parameters. Host Number Of Completed Packets gets no response. A test changes
  * the values before bt_enable() and takes the commands that it is about through
  * fake_hci_cb_set().
+ *
+ * It reports each ACL data packet from the Host as completed, in a Number Of Completed Packets
+ * event of its own from a thread of the library, unless the test holds the completions. Like a real
+ * Controller, it does not report the packets of a connection once its Disconnection Complete
+ * event has gone to the Host, nor any packet once the Host has closed the driver.
  */
 
 #ifndef ZEPHYR_TESTS_BLUETOOTH_COMMON_FAKE_HCI_INCLUDE_FAKE_HCI_H_
@@ -42,6 +47,11 @@ struct fake_hci_cb {
 	 * or never, and false for the Controller to answer it.
 	 */
 	bool (*cmd)(uint16_t opcode, struct net_buf *buf);
+	/* An ACL data packet from the Host, in the context of the driver's send(). handle is the
+	 * Connection_Handle, pb the Packet_Boundary_Flag, and buf holds the data. The callback
+	 * takes a reference to keep buf.
+	 */
+	void (*acl)(uint16_t handle, uint8_t pb, struct net_buf *buf);
 };
 
 /* Set the callbacks of the test, or clear them with NULL */
@@ -61,5 +71,16 @@ void fake_hci_cmd_status(uint16_t opcode, uint8_t status);
  * packet.
  */
 void fake_hci_recv(struct net_buf *buf);
+
+/* Hold the completion of the ACL data packets from the Host, as for a peer that does not
+ * acknowledge them
+ */
+void fake_hci_acl_hold(void);
+
+/* Report the held ACL data packets as completed, and stop holding */
+void fake_hci_acl_release(void);
+
+/* Report count of the held ACL data packets of a connection as completed */
+void fake_hci_acl_complete(uint16_t handle, uint16_t count);
 
 #endif /* ZEPHYR_TESTS_BLUETOOTH_COMMON_FAKE_HCI_INCLUDE_FAKE_HCI_H_ */
