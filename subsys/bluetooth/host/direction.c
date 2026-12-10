@@ -365,6 +365,11 @@ int hci_df_prepare_connectionless_iq_report(struct net_buf *buf,
 
 	evt = net_buf_pull_mem(buf, sizeof(*evt));
 
+	if (buf->len < evt->sample_count * sizeof(evt->sample[0])) {
+		LOG_ERR("Unexpected end of buffer");
+		return -EINVAL;
+	}
+
 	per_adv_sync = bt_hci_per_adv_sync_lookup_handle(sys_le16_to_cpu(evt->sync_handle));
 
 	if (!per_adv_sync) {
@@ -412,6 +417,11 @@ int hci_df_vs_prepare_connectionless_iq_report(struct net_buf *buf,
 	}
 
 	evt = net_buf_pull_mem(buf, sizeof(*evt));
+
+	if (buf->len < evt->sample_count * sizeof(evt->sample[0])) {
+		LOG_ERR("Unexpected end of buffer");
+		return -EINVAL;
+	}
 
 	per_adv_sync = bt_hci_per_adv_sync_lookup_handle(sys_le16_to_cpu(evt->sync_handle));
 
@@ -656,6 +666,11 @@ int hci_df_prepare_connection_iq_report(struct net_buf *buf,
 
 	evt = net_buf_pull_mem(buf, sizeof(*evt));
 
+	if (buf->len < evt->sample_count * sizeof(evt->sample[0])) {
+		LOG_ERR("Unexpected end of buffer");
+		return -EINVAL;
+	}
+
 	conn = bt_conn_lookup_handle(sys_le16_to_cpu(evt->conn_handle), BT_CONN_TYPE_LE);
 	if (!conn) {
 		LOG_ERR("Unknown conn handle 0x%04X for iq samples report",
@@ -707,6 +722,11 @@ int hci_df_vs_prepare_connection_iq_report(struct net_buf *buf,
 	}
 
 	evt = net_buf_pull_mem(buf, sizeof(*evt));
+
+	if (buf->len < evt->sample_count * sizeof(evt->sample[0])) {
+		LOG_ERR("Unexpected end of buffer");
+		return -EINVAL;
+	}
 
 	conn = bt_conn_lookup_handle(sys_le16_to_cpu(evt->conn_handle), BT_CONN_TYPE_LE);
 	if (!conn) {
