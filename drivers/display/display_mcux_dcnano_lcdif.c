@@ -768,6 +768,32 @@ static int mcux_dcnano_lcdif_init(const struct device *dev)
 
 	k_sem_init(&data->sem, 1, 1);
 
+#if CONFIG_MCUX_DCNANO_LCDIF_FB_NUM != 0
+	/* Without a driver framebuffer the layer has no address yet: the first write enables it */
+	data->planes[0].staged = (struct display_plane_config){
+		.buf = data->fb[0],
+		.desc = {.buf_size = data->fb_bytes,
+			 .width = config->dpi_config.panelWidth,
+			 .height = config->dpi_config.panelHeight,
+			 .pitch = data->pitch_bytes / data->pixel_bytes},
+		.pixel_format = data->pixel_format,
+		.alpha = 255,
+		.blend_mode = DISPLAY_BLEND_NONE,
+	};
+	mcux_dcnano_lcdif_program_layer(dev, 0);
+	data->planes[0].held = data->fb[0];
+#endif
+
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	/* With no layer enabled the display scans out its background color */
+	if (IS_ENABLED(CONFIG_MCUX_DCNANO_LCDIF_START_ON_INIT)) {
+		LCDIF_Start(config->base);
+		if (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM != 0) {
+			LCDIF_SetUpdateReady(config->base);
+		}
+	}
+#endif
+
 	return 0;
 }
 

@@ -61,4 +61,15 @@ config MCUX_DCNANO_LCDIF_MAINTAIN_CACHE
 	  required, unless an external framebuffer is utilized with custom
 	  caching settings, or caching is disabled.
 
+config MCUX_DCNANO_LCDIF_START_ON_INIT
+	bool "Start the DCNano LCDIF display driver during initialization"
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_DCNANO_LCDIF),version,dc8000)
+	help
+	  Start the display at initialization instead of at the first
+	  display_write() or display_commit(). Panel controllers that need the
+	  pixel stream before they accept commands, such as MIPI DSI panels in
+	  video mode, require it. The first driver framebuffer is shown when
+	  there is one; without one the display shows its background color
+	  until the first write.
+
 endif # DISPLAY_MCUX_DCNANO_LCDIF
