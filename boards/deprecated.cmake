@@ -22,6 +22,12 @@ set(rak3112/esp32s3/appcpu_DEPRECATED
 set(it515xx_evb_DEPRECATED
     it51xxx_evb/it51526aw
 )
+set(mcxw23_evk_DEPRECATED
+    mcxw23_evk/mcxw236
+)
+set(mcxw23_evk//ns_DEPRECATED
+    mcxw23_evk/mcxw236/ns
+)
 set(bl54l15u_dvk/nrf54l15/cpuapp_DEPRECATED
     bl54l15_dvk/nrf54l15/cpuapp
 )

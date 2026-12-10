@@ -41,7 +41,7 @@ tests:
       - frdm_mcxn947/mcxn947/cpu0
       - frdm_mcxw70
       - frdm_mcxw72
-      - mcxw23_evk
+      - mcxw23_evk/mcxw236
       - frdm_mcxw23
       - frdm_mcxa153
       - frdm_mcxe247

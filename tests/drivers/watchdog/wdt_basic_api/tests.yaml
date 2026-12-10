@@ -49,7 +49,7 @@ tests:
       - frdm_mcxw72
       - raytac_an54lq_db_15/nrf54l15/cpuapp/ns
       - frdm_mcxw23
-      - mcxw23_evk
+      - mcxw23_evk/mcxw236
       - pic32cx_sg61_cult
       - raytac_an54lv_db_15/nrf54l15/cpuapp/ns
   drivers.watchdog.stm32wwdg:
@@ -194,7 +194,7 @@ tests:
     extra_args: EXTRA_DTC_OVERLAY_FILE="bypass_first_32k.overlay"
     platform_allow:
       - frdm_mcxw23
-      - mcxw23_evk
+      - mcxw23_evk/mcxw236
   drivers.watchdog.max32:
     filter: dt_compat_enabled("adi,max32-watchdog")
     extra_args: DTC_OVERLAY_FILE="zephyr_sram3.overlay"
