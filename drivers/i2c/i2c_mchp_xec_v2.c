@@ -1332,6 +1332,8 @@ static int i2c_xec_v2_target_unregister(const struct device *dev, struct i2c_tar
 #ifdef CONFIG_PM_DEVICE
 static int i2c_xec_v2_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_xec_config *cfg = dev->config;
 	mm_reg_t rb = cfg->base_addr;
 	bool arm_wake = false;

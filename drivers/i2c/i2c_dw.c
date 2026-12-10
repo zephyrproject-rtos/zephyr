@@ -1532,6 +1532,8 @@ static int i2c_dw_turn_on(const struct device *dev)
 
 static int i2c_dw_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused const struct i2c_dw_rom_config *const rom = dev->config;
 	__maybe_unused int ret;
 

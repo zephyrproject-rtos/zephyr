@@ -178,6 +178,8 @@ static int i2c_sedi_resume_device_from_suspend(const struct device *dev)
 
 static int i2c_sedi_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (action) {
