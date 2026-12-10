@@ -12,22 +12,12 @@ LOG_MODULE_DECLARE(ssh, CONFIG_SSH_LOG_LEVEL);
 
 struct ssh_channel *ssh_connection_allocate_channel(struct ssh_transport *transport)
 {
-	struct ssh_channel *channel = NULL;
-	uint32_t local_channel = UINT32_MAX;
-
-	for (size_t i = 0; i < ARRAY_SIZE(transport->channels); i++) {
-		if (!transport->channels[i].in_use) {
-			channel = &transport->channels[i];
-			local_channel = i;
-			break;
-		}
-	}
+	const struct sys_objpool *pool = SYS_OBJPOOL_OF(&transport->channels);
+	struct ssh_channel *channel = sys_objpool_alloc(pool);
 
 	if (channel != NULL) {
-		memset(channel, 0, sizeof(*channel));
-
 		channel->transport = transport;
-		channel->local_channel = local_channel;
+		channel->local_channel = sys_objpool_index(pool, channel);
 		channel->remote_channel = UINT32_MAX;
 
 		ring_buf_init(&channel->tx_ring_buf,
@@ -42,15 +32,24 @@ struct ssh_channel *ssh_connection_allocate_channel(struct ssh_transport *transp
 		ring_buf_init(&channel->rx_stderr_ring_buf,
 			      sizeof(channel->rx_stderr_ring_buf_data),
 			      channel->rx_stderr_ring_buf_data);
-		channel->open = false;
-		channel->in_use = true;
 	}
 
 	return channel;
 }
 
+bool ssh_connection_channel_is_allocated(const struct ssh_channel *channel)
+{
+	/* The transport is NULL in a channel that was never allocated */
+	return channel->transport != NULL &&
+	       sys_objpool_is_allocated(SYS_OBJPOOL_OF(&channel->transport->channels), channel);
+}
+
 void ssh_connection_free_channel(struct ssh_channel *channel)
 {
+	if (!ssh_connection_channel_is_allocated(channel)) {
+		return;
+	}
+
 	if (channel->callback != NULL && channel->open) {
 		struct ssh_channel_event event;
 
@@ -58,24 +57,14 @@ void ssh_connection_free_channel(struct ssh_channel *channel)
 		channel->callback(channel, &event, channel->user_data);
 	}
 
-	channel->open = false;
-	channel->in_use = false;
+	sys_objpool_free(SYS_OBJPOOL_OF(&channel->transport->channels), channel);
 }
 
 struct ssh_channel *ssh_connection_get_channel(struct ssh_transport *transport,
 					       uint32_t local_channel)
 {
-	struct ssh_channel *channel = NULL;
-
-	for (int i = 0; i < ARRAY_SIZE(transport->channels); i++) {
-		if (transport->channels[i].in_use &&
-		    transport->channels[i].local_channel == local_channel) {
-			channel = &transport->channels[i];
-			break;
-		}
-	}
-
-	return channel;
+	/* The local channel number is the index of the channel */
+	return sys_objpool_from_index(SYS_OBJPOOL_OF(&transport->channels), local_channel);
 }
 
 #ifdef CONFIG_SSH_SERVER
@@ -85,7 +74,7 @@ int ssh_channel_open_result(struct ssh_channel *channel, bool success,
 	struct ssh_transport_user_request request;
 	struct ssh_transport *transport;
 
-	if (channel == NULL || !channel->in_use || callback == NULL) {
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel) || callback == NULL) {
 		return -EINVAL;
 	}
 
@@ -110,7 +99,7 @@ int ssh_channel_request_result(struct ssh_channel *channel, bool success)
 	struct ssh_transport_user_request request;
 	struct ssh_transport *transport;
 
-	if (channel == NULL || !channel->in_use) {
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel)) {
 		return -EINVAL;
 	}
 
@@ -132,7 +121,7 @@ int ssh_channel_request_shell(struct ssh_channel *channel)
 	struct ssh_transport_user_request request;
 	struct ssh_transport *transport;
 
-	if (channel == NULL || !channel->in_use) {
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel)) {
 		return -EINVAL;
 	}
 
@@ -153,7 +142,7 @@ int ssh_channel_request_shell(struct ssh_channel *channel)
 
 int ssh_channel_read(struct ssh_channel *channel, void *data, uint32_t len)
 {
-	if (channel == NULL || !channel->in_use || !channel->open ||
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel) || !channel->open ||
 	    channel->remote_channel == UINT32_MAX || len > INT_MAX) {
 		return -EINVAL;
 	}
@@ -170,7 +159,7 @@ int ssh_channel_read(struct ssh_channel *channel, void *data, uint32_t len)
 
 int ssh_channel_write(struct ssh_channel *channel, const void *data, uint32_t len)
 {
-	if (channel == NULL || !channel->in_use || !channel->open ||
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel) || !channel->open ||
 	    channel->remote_channel == UINT32_MAX || len > INT_MAX) {
 		return -EINVAL;
 	}
@@ -185,7 +174,7 @@ int ssh_channel_write(struct ssh_channel *channel, const void *data, uint32_t le
 
 int ssh_channel_read_stderr(struct ssh_channel *channel, void *data, uint32_t len)
 {
-	if (channel == NULL || !channel->in_use || !channel->open ||
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel) || !channel->open ||
 	    channel->remote_channel == UINT32_MAX || len > INT_MAX) {
 		return -EINVAL;
 	}
@@ -202,7 +191,7 @@ int ssh_channel_read_stderr(struct ssh_channel *channel, void *data, uint32_t le
 
 int ssh_channel_write_stderr(struct ssh_channel *channel, const void *data, uint32_t len)
 {
-	if (channel == NULL || !channel->in_use || !channel->open ||
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel) || !channel->open ||
 	    channel->remote_channel == UINT32_MAX || len > INT_MAX) {
 		return -EINVAL;
 	}
@@ -219,7 +208,7 @@ int ssh_channel_close(struct ssh_channel *channel)
 {
 	struct ssh_transport_user_request request;
 
-	if (channel == NULL || !channel->in_use || !channel->open ||
+	if (channel == NULL || !ssh_connection_channel_is_allocated(channel) || !channel->open ||
 	    channel->remote_channel == UINT32_MAX || channel->transport == NULL) {
 		return -EINVAL;
 	}
