@@ -9,6 +9,7 @@
 
 #include <zephyr/types.h>
 #include <zephyr/toolchain.h>
+#include <zephyr/sys/util_macro.h>
 
 /* Interrupt controller operations (intc.c) */
 void hexagon_intc_ack(uint32_t irq);
@@ -20,5 +21,7 @@ void hexagon_intc_init(void);
 
 /* Fatal error handler (fatal.c) */
 FUNC_NORETURN void z_hexagon_fatal_error(unsigned int reason);
+
+#define HEXAGON_INTOP_STATUS_ENABLED BIT(2)
 
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_INTC_H_ */

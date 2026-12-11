@@ -270,7 +270,7 @@ int arch_irq_is_enabled(unsigned int irq)
 	/* Use vmintop to query interrupt state */
 	status = hexagon_vm_intop_status(irq);
 
-	return status & 1;
+	return (status & HEXAGON_INTOP_STATUS_ENABLED) != 0U;
 }
 
 /* Connect IRQ at runtime */
