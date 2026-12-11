@@ -375,9 +375,7 @@ static DEVICE_API(mbox, secproxy_mailbox_driver_api) = {
 				DT_INST_IRQ_BY_NAME(inst, DT_CAT(rx_, i), priority),              \
 				secproxy_mailbox_isr_##inst##_##i,                                \
 				DEVICE_DT_INST_GET(inst),                                         \
-				COND_CODE_1(DT_INST_IRQ_HAS_CELL(inst, flags),                    \
-					(DT_INST_IRQ_BY_NAME(inst, DT_CAT(rx_, i), flags)),       \
-					(0)));                                                    \
+				DT_INST_IRQ_BY_NAME_OR(inst, DT_CAT(rx_, i), flags, 0));          \
 		),                                                                                \
 		())
 
