@@ -1165,15 +1165,11 @@ static int radio_pm_action(const struct device *dev, enum pm_device_action actio
 			LOG_ERR("clock op failed");
 			return -EIO;
 		}
-#if defined(CONFIG_PM_S2RAM)
 		stm32wba_radio_pm_resume();
-#endif /* CONFIG_PM_S2RAM */
 		LINKLAYER_PLAT_NotifyWFIExit();
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
-#if defined(CONFIG_PM_S2RAM)
 		stm32wba_radio_pm_suspend();
-#endif /* CONFIG_PM_S2RAM */
 		LINKLAYER_PLAT_NotifyWFIEnter();
 		break;
 	default:
