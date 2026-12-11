@@ -1,0 +1,21 @@
+# Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: Architectural CPU identification
+  description: List CPUs and show decoded identities and raw registers through the shell
+common:
+  tags: cpuid
+  platform_allow: qemu_cortex_a53
+  integration_platforms:
+    - qemu_cortex_a53
+  extra_configs:
+    - CONFIG_USERSPACE=n
+  harness: shell
+  harness_config:
+    shell_commands_file: test_shell.yml
+tests:
+  sample.arch.cpuid.shell: {}
+  sample.arch.cpuid.shell.non_secure:
+    extra_configs:
+      - CONFIG_ARMV8_A_NS=y
