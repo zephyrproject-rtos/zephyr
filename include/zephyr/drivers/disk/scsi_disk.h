@@ -51,6 +51,8 @@ struct scsi_disk {
 	 * transport requires DMA-suitable alignment.
 	 */
 	uint8_t bounce_buf[CONFIG_SCSI_DISK_BOUNCE_SIZE] __aligned(CONFIG_SCSI_DISK_BUF_ALIGN);
+	/** Serializes bounce-buffer use for concurrent disk_access callers */
+	struct k_mutex bounce_lock;
 #endif
 	/** Set when registered with disk_access */
 	bool registered;

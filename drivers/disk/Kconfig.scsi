@@ -29,9 +29,10 @@ config SCSI_DISK_BOUNCE_BUF
 	bool "Bounce buffer for unaligned disk I/O"
 	help
 	  When application buffers are not aligned to CONFIG_SCSI_DISK_BUF_ALIGN,
-	  copy through a static internal bounce buffer (same model as the SD
-	  card buffer). Each struct scsi_disk embeds CONFIG_SCSI_DISK_BOUNCE_SIZE
-	  bytes; no heap is used.
+	  copy through a per-disk bounce buffer (same model as the SD card
+	  buffer). Each struct scsi_disk embeds CONFIG_SCSI_DISK_BOUNCE_SIZE
+	  bytes; no heap is used. Disabled by default to avoid the memory cost
+	  when callers already pass aligned buffers.
 
 	  Enable when disk_access callers may pass unaligned buffers.
 
