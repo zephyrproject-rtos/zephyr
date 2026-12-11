@@ -599,6 +599,9 @@ struct http_client_ctx {
 	/** Flag indicating Websocket subprotocol list is being processed. */
 	bool websocket_sec_protocol_next : 1;
 
+	/** Flag indicating that a send to the client timed out. */
+	bool send_timed_out : 1;
+
 	/** Flag indicating accept encoding is being processed. */
 	IF_ENABLED(CONFIG_HTTP_SERVER_COMPRESSION, (bool accept_encoding_next: 1));
 
