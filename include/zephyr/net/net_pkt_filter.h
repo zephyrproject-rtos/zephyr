@@ -531,6 +531,14 @@ struct npf_test_local_in {
 /**
  * @defgroup npf_eth_cond Ethernet Filter Conditions
  * @ingroup net_pkt_filter
+ *
+ * These conditions read the Ethernet header of a received frame. Only the
+ * packets of an interface whose L2 sets @ref NET_L2_ETHERNET_FRAMES have that
+ * header: an Ethernet interface, a VLAN or bridge interface on top of one, or
+ * another interface that declares the same framing. For the packets of any
+ * other interface, such as the loopback, PPP or OpenThread one, neither the
+ * match nor the unmatch variant of a condition is true.
+ *
  * @since 3.0
  * @version 0.8.0
  * @{
