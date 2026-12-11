@@ -448,6 +448,12 @@ static int i2s_stm32_read(const struct device *dev, void **mem_block, size_t *si
 		return -EIO;
 	}
 
+	/* In the ERROR state only the blocks already received are returned, then -EIO */
+	if (dev_data->rx.state == I2S_STATE_ERROR) {
+		ret = queue_get(dev_data->rx.msgq, mem_block, size, 0);
+		return (ret < 0) ? -EIO : ret;
+	}
+
 	/* Get data from the beginning of RX queue */
 	ret = queue_get(dev_data->rx.msgq, mem_block, size, dev_data->rx.cfg.timeout);
 	if (ret < 0) {
