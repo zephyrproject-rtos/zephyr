@@ -59,6 +59,35 @@
 	pinctrl-names = "default";
 };
 
+/* ETH1: 1G ENET, YT8531 PHY over RGMII on J71. */
+&enet {
+	pinctrl-0 = <&pinmux_enet>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&enet_mac {
+	phy-handle = <&enet_phy>;
+	phy-connection-type = "rgmii";
+	zephyr,random-mac-address;
+	status = "okay";
+};
+
+&enet_mdio {
+	pinctrl-0 = <&pinmux_enet_mdio>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	enet_phy: phy@4 {
+		compatible = "motorcomm,yt8531";
+		reg = <4>;
+		/* RGMII clock delays, same values as the other NXP RGMII boards in tree. */
+		motorcomm,rx-delay-sel = <13>;
+		motorcomm,tx-delay-sel = <13>;
+		status = "okay";
+	};
+};
+
 /*
  * LPADC0 CH0A = PIO3_0 (J94 pin 13); CH0B = PIO3_1 (J94 pin 14).
  * Input range 0-1.8 V (VDDA_1V8_DATACONV reference).

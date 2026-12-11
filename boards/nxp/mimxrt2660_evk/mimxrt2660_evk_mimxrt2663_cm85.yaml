@@ -21,6 +21,7 @@ supported:
   - gpio
   - hwinfo
   - i2c
+  - netif:eth
   - pwm
   - rtc
   - sdhc
