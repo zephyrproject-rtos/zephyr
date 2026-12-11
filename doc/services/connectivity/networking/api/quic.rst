@@ -188,6 +188,15 @@ socket of a server.
 Closing a Connection
 --------------------
 
+Closing a stream socket with :c:func:`quic_stream_close` or ``zsock_close``
+ends the sending part of the stream with a FIN. The data and the FIN are sent
+again until the peer acknowledges them (:rfc:`9000` Section 3.1), and the
+stream holds its slot of the stream pool until then. A STOP_SENDING from the
+peer ends the wait early, and so does the end of the connection: a connection
+closed with :c:func:`quic_connection_close` or ``zsock_close`` does not wait for
+the data of its streams, whether they were closed before the connection or
+after.
+
 :c:func:`quic_connection_close` ends the connection with a CONNECTION_CLOSE
 frame carrying the transport error NO_ERROR (:rfc:`9000` Section 10.2). An
 application protocol that has to report an error of its own sets
