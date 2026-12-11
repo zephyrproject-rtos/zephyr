@@ -95,16 +95,6 @@ Programming and Debugging
 .. include:: ../../../espressif/common/board-variants.rst
    :start-after: espressif-board-variants
 
-This board has 8 MB of PSRAM, so use the ``espressif-psram-8M`` snippet when you need one:
-
-.. zephyr-app-commands::
-   :tool: west
-   :zephyr-app: samples/hello_world
-   :board: esp32s3_touch_amoled_1_75c/esp32s3/procpu
-   :goals: build
-   :snippets: espressif-psram-8M
-   :compact:
-
 Debugging
 =========
 
