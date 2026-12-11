@@ -211,9 +211,14 @@ static int virtiofs_send_receive_checked(const struct device *dev, uint16_t virt
 
 	/* Propagate whatever the device wrote back to the caller's buffers. */
 	offset = 0;
+	size_t remaining = *used_len;
+
 	for (uint16_t i = 0; i < bufs_size; i++) {
 		if (i >= device_readable) {
-			memcpy(bufs[i].addr, bounce + offset, bufs[i].len);
+			size_t to_copy = MIN((size_t)bufs[i].len, remaining);
+
+			memcpy(bufs[i].addr, bounce + offset, to_copy);
+			remaining -= to_copy;
 		}
 		offset += bufs[i].len;
 	}

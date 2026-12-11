@@ -37,6 +37,35 @@ ZTEST(virtiofs, test_create_write_read)
 	zassert_mem_equal(buf, payload, sizeof(payload), "read back mismatch");
 }
 
+/* A read that returns fewer bytes than requested must leave the rest of the
+ * caller's buffer untouched: the bounce copy-back may only cover the bytes the
+ * device wrote.
+ */
+ZTEST(virtiofs, test_short_read_preserves_tail)
+{
+	static const uint8_t payload[] = {0x11, 0x22, 0x33, 0x44};
+	uint8_t buf[64];
+	struct fs_file_t file;
+
+	memset(buf, 0xaa, sizeof(buf));
+	fs_file_t_init(&file);
+
+	zassert_ok(fs_open(&file, PATH("short_read"), FS_O_CREATE | FS_O_WRITE),
+		   "open for write failed");
+	zassert_equal(fs_write(&file, payload, sizeof(payload)), sizeof(payload), "short write");
+	zassert_ok(fs_close(&file), "close after write failed");
+
+	fs_file_t_init(&file);
+	zassert_ok(fs_open(&file, PATH("short_read"), FS_O_READ), "open for read failed");
+	zassert_equal(fs_read(&file, buf, sizeof(buf)), sizeof(payload), "unexpected read size");
+	zassert_ok(fs_close(&file), "close after read failed");
+
+	zassert_mem_equal(buf, payload, sizeof(payload), "read data mismatch");
+	for (size_t i = sizeof(payload); i < sizeof(buf); i++) {
+		zassert_equal(buf[i], 0xaa, "byte %zu was overwritten (0x%02x)", i, buf[i]);
+	}
+}
+
 /* A device that reports max_write == 0 must still be mountable: zero-length
  * writes are no-ops, while non-empty writes are rejected.
  */
