@@ -1255,10 +1255,29 @@ ZTEST(net_socket_quic, test_083_client_early_data_decision_tracks_encrypted_exte
 		0x00, TLS_EXT_EARLY_DATA, 0x00, 0x00,
 	};
 	static const uint8_t reject_ee[] = { 0x00, 0x00 };
+	static const uint8_t early_data_with_body[] = {
+		0x00, 0x05,
+		0x00, TLS_EXT_EARLY_DATA, 0x00, 0x01, 0x00,
+	};
 	struct quic_tls_context tls = { 0 };
 	int ret;
 
+	/* An early_data reply to a client that did not offer 0-RTT is an
+	 * unsolicited extension (RFC 8446 ch. 4.2).
+	 */
+	ret = parse_encrypted_extensions(&tls, accept_ee, sizeof(accept_ee));
+	zexpect_equal(ret, -ENOMSG, "Unsolicited early_data: expected %d, got %d", -ENOMSG, ret);
+	zexpect_false(tls.early_data_accepted, "Unsolicited early_data accepted 0-RTT");
+
 	tls.early_data_offered = true;
+
+	if (IS_ENABLED(CONFIG_QUIC_0RTT)) {
+		ret = parse_encrypted_extensions(&tls, early_data_with_body,
+						 sizeof(early_data_with_body));
+		zexpect_equal(ret, -EINVAL, "early_data with a body: expected %d, got %d",
+			      -EINVAL, ret);
+		zexpect_false(tls.early_data_accepted, "early_data with a body accepted 0-RTT");
+	}
 
 	ret = parse_encrypted_extensions(&tls, accept_ee, sizeof(accept_ee));
 	if (IS_ENABLED(CONFIG_QUIC_0RTT)) {
