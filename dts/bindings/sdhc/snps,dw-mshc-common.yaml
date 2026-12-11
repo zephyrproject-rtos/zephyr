@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Seunghoon Park
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Properties common to the Synopsys DesignWare Mobile Storage Host
+  Controller (DW_apb_mshc). This file is meant to be included by the
+  bindings of the SoC specific controllers.
+
+  Only SD cards at 3.3 V (default and high speed, up to 50 MHz) on a 1-bit
+  or 4-bit bus are supported.
+
+include: [sdhc.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    description: |
+      Controller interrupt. The driver currently polls and does not use it.
+
+  fifo-depth:
+    type: int
+    required: true
+    description: |
+      Depth of the controller data FIFO in 32-bit words, as in the Linux
+      binding.
+
+  bus-width:
+    default: 4
+    description: |
+      Number of card data lines wired on the board: 1 or 4. 8 is not
+      supported.
