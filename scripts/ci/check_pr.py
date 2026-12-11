@@ -57,10 +57,12 @@ def load_pull_request(path):
         data = json.load(f)
 
     # An event payload wraps the pull request, the REST API returns it bare.
-    data = data.get("pull_request", data)
-    if "head" not in data:
+    if isinstance(data, dict):
+        data = data.get("pull_request", data)
+    try:
+        return PullRequest.from_json(data)
+    except (KeyError, TypeError):
         sys.exit(f"error: {path} does not describe a pull request")
-    return PullRequest(data)
 
 
 def run_check(check_class, pr):

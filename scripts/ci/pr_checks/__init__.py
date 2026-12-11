@@ -29,44 +29,35 @@ shared between checks.
 
 import importlib
 import pkgutil
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Self
 
 
+@dataclass(frozen=True, slots=True)
 class PullRequest:
-    """
-    A pull request as the GitHub REST API describes it, which is also the
-    'pull_request' object of a pull request event. The properties cover the
-    common fields; 'data' is the complete object.
-    """
+    """The fields of a pull request that the checks look at."""
 
-    def __init__(self, data):
-        self.data = data
+    title: str
+    body: str
+    # Name of the branch the changes come from.
+    head_ref: str
+    labels: tuple[str, ...]
 
-    @property
-    def title(self):
-        return self.data["title"]
-
-    @property
-    def body(self):
-        # null for a pull request without description
-        return self.data.get("body") or ""
-
-    @property
-    def head_ref(self):
-        """Name of the branch the changes come from."""
-        return self.data["head"]["ref"]
-
-    @property
-    def base_ref(self):
-        """Name of the branch the changes are to be merged into."""
-        return self.data["base"]["ref"]
-
-    @property
-    def author(self):
-        return self.data["user"]["login"]
-
-    @property
-    def labels(self):
-        return [label["name"] for label in self.data.get("labels", [])]
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> Self:
+        """
+        Creates a PullRequest from the pull request object of the GitHub REST
+        API, which is also the 'pull_request' object of a pull request event.
+        Raises KeyError or TypeError if 'data' is not such an object.
+        """
+        return cls(
+            title=data["title"],
+            # null for a pull request without description
+            body=data["body"] or "",
+            head_ref=data["head"]["ref"],
+            labels=tuple(label["name"] for label in data["labels"]),
+        )
 
 
 class PullRequestCheck:
