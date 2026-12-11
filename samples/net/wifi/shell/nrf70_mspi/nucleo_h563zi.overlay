@@ -1,0 +1,69 @@
+/*
+ * Copyright (c) 2026 Kickmaker
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/arduino-header-r3.h>
+
+/ {
+	chosen {
+		zephyr,wifi = &wlan0;
+	};
+};
+
+&gpioe {
+	status = "okay";
+};
+
+&gpiog {
+	status = "okay";
+};
+
+&xspi1 {
+	compatible = "st,stm32-xspi-controller";
+	op-mode = "MSPI_OP_MODE_CONTROLLER";
+	clock-frequency = <DT_FREQ_M(8)>;
+	pinctrl-0 = <&octospi1_clk_pb4 &octospi1_ncs_pb6
+		     &octospi1_io0_pf8 &octospi1_io1_pf9
+		     &octospi1_io2_pf7 &octospi1_io3_pf6>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	nrf70: nrf7002@0 {
+		compatible = "nordic,nrf7002";
+		reg = <0>;
+		status = "okay";
+		mspi-max-frequency = <DT_FREQ_M(8)>;
+		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_4_4";
+		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+		mspi-cpp-mode = "MSPI_CPP_MODE_0";
+		mspi-hardware-ce-num = <0>;
+		command-length = "INSTR_1_BYTE";
+		address-length = "ADDR_3_BYTE";
+
+		iovdd-ctrl-gpios = <&arduino_header ARDUINO_HEADER_R3_D2
+				    (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+		bucken-gpios = <&arduino_header ARDUINO_HEADER_R3_D3
+				(GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+		host-irq-gpios = <&arduino_header ARDUINO_HEADER_R3_D4 GPIO_ACTIVE_HIGH>;
+
+		wifi-max-tx-pwr-2g-dsss = <21>;
+		wifi-max-tx-pwr-2g-mcs0 = <16>;
+		wifi-max-tx-pwr-2g-mcs7 = <16>;
+		wifi-max-tx-pwr-5g-low-mcs0 = <13>;
+		wifi-max-tx-pwr-5g-low-mcs7 = <13>;
+		wifi-max-tx-pwr-5g-mid-mcs0 = <13>;
+		wifi-max-tx-pwr-5g-mid-mcs7 = <13>;
+		wifi-max-tx-pwr-5g-high-mcs0 = <12>;
+		wifi-max-tx-pwr-5g-high-mcs7 = <12>;
+
+		wlan0: wlan0 {
+			compatible = "nordic,wlan";
+		};
+
+		wlan1: wlan1 {
+			compatible = "nordic,wlan";
+		};
+	};
+};

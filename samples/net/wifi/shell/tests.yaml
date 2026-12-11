@@ -84,6 +84,16 @@ tests:
       - nrf54lm20dk/nrf54lm20b/cpuapp/ns
     integration_platforms:
       - nrf54lm20dk/nrf54lm20b/cpuapp
+  sample.net.wifi.nrf70_mspi.stm32h5:
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_GPIO=y
+      - CONFIG_NRF_WIFI_DATA_HEAP_SIZE=50000
+      - EXTRA_DTC_OVERLAY_FILE=nrf70_mspi/nucleo_h563zi.overlay
+    platform_allow:
+      - nucleo_h563zi
+    integration_platforms:
+      - nucleo_h563zi
   sample.net.wifi.nxp_wifi:
     extra_args:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
