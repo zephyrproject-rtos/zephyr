@@ -6193,6 +6193,30 @@ int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pa
 	}
 }
 
+/* Whether an outcome of security is still to come: a start holds the claim,
+ * pairing or encryption is under way, a Security Request waits for the
+ * central, or an encryption with a TAK is under way, in which SMP has no part.
+ */
+bool bt_smp_security_in_progress(struct bt_conn *conn)
+{
+	struct bt_smp *smp;
+
+	if (IS_ENABLED(CONFIG_BT_TAK) &&
+	    atomic_test_bit(conn->flags, BT_CONN_LE_TAK_ENC_PENDING)) {
+		return true;
+	}
+
+	smp = smp_chan_get(conn);
+	if (smp == NULL) {
+		return false;
+	}
+
+	return atomic_test_bit(smp->flags, SMP_FLAG_STARTING) ||
+	       atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
+	       atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
+	       atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ);
+}
+
 void bt_smp_update_keys(struct bt_conn *conn)
 {
 	struct bt_smp *smp;
