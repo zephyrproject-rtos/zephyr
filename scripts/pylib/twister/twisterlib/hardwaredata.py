@@ -60,8 +60,12 @@ class HardwareData:
             env.update(extra_env)
         return env
 
-    def run_hook(self, hook_type, extra_env=None):
-        """Run hook script. Returns True on success, False on failure, None if no hook."""
+    def run_hook(self, hook_type, extra_env=None, device_args=None):
+        """Run hook script. Returns True on success, False on failure, None if no hook.
+
+        device_args are appended to the command of hooks converted from the
+        legacy script fields, which take --build-dir and --board-id.
+        """
         hook = self.hooks.get(hook_type)
         if hook is None:
             return None
@@ -72,6 +76,8 @@ class HardwareData:
         script = os.path.expandvars(hook.get('script'))
         args = [os.path.expandvars(str(a)) for a in hook.get('args', [])]
         cmd = [script] + args
+        if hook.get('device_args') and device_args:
+            cmd += device_args
         timeout = hook.get('timeout', 60)
 
         logger.info(f"Running command {cmd}....")

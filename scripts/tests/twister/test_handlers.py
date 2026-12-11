@@ -1234,7 +1234,7 @@ def test_devicehandler_handle(
     messages = [record.msg for record in caplog.records]
     assert all([msg in messages for msg in expected_logs])
 
-    hardware.run_hook.assert_called_with("post", extra_env=mock.ANY)
+    hardware.run_hook.assert_called_with("post", extra_env=mock.ANY, device_args=mock.ANY)
 
     if raise_create_serial:
         return
@@ -1278,10 +1278,10 @@ def test_devicehandler_handle_robot_test(mocked_instance):
         handler.handle(harness)
 
     assert hardware.run_hook.call_args_list == [
-        mock.call("pre", extra_env=mock.ANY),
-        mock.call("pre_flash", extra_env=mock.ANY),
-        mock.call("post_flash", extra_env=mock.ANY),
-        mock.call("post", extra_env=mock.ANY),
+        mock.call("pre", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("pre_flash", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("post_flash", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("post", extra_env=mock.ANY, device_args=mock.ANY),
     ]
 
 
@@ -1318,13 +1318,13 @@ def test_devicehandler_handle_post_hook_after_attach_error(mocked_instance):
         handler.handle(mock.Mock(is_robot_test=False))
 
     handler._handle_serial_exception.assert_called_once()
-    hardware.run_hook.assert_called_with("post", extra_env=mock.ANY)
+    hardware.run_hook.assert_called_with("post", extra_env=mock.ANY, device_args=mock.ANY)
 
 
 def test_devicehandler_handle_pre_hook_failure(mocked_instance):
     """A failing pre hook should set ERROR, skip flashing and run the post hook."""
     hardware = mock.Mock()
-    hardware.run_hook.side_effect = lambda hook_type, extra_env=None: hook_type != "pre"
+    hardware.run_hook.side_effect = lambda hook_type, **kwargs: hook_type != "pre"
 
     handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
     handler.instance.reserved_duts = [hardware]
@@ -1336,8 +1336,8 @@ def test_devicehandler_handle_pre_hook_failure(mocked_instance):
     assert handler.instance.status == TwisterStatus.ERROR
     assert handler.instance.reason == "pre hook failed"
     assert hardware.run_hook.call_args_list == [
-        mock.call("pre", extra_env=mock.ANY),
-        mock.call("post", extra_env=mock.ANY),
+        mock.call("pre", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("post", extra_env=mock.ANY, device_args=mock.ANY),
     ]
 
 
@@ -1363,7 +1363,7 @@ def test_devicehandler_flash_hook_failure(
 ):
     hardware = mock.Mock()
     hardware.run_hook.side_effect = \
-        lambda hook_type, extra_env=None: hook_type != failing_hook
+        lambda hook_type, **kwargs: hook_type != failing_hook
 
     handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
     handler.options = mock.Mock(hardware_map=None)
@@ -2055,3 +2055,21 @@ def test_qemuhandler_get_fifo(mocked_instance):
     result = handler.get_fifo()
 
     assert result == 'fifo_fn'
+
+
+def test_devicehandler_hooks_get_device_args(mocked_instance):
+    """Hooks receive --build-dir and --board-id for the legacy script fields."""
+    hardware = mock.Mock(probe_id=None, id='12345')
+    hardware.run_hook.return_value = True
+
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.reserved_duts = [hardware]
+    handler._flash_and_monitor = mock.Mock()
+
+    handler.handle(mock.Mock())
+
+    hardware.run_hook.assert_called_with(
+        "post",
+        extra_env=mock.ANY,
+        device_args=['--build-dir', handler.build_dir, '--board-id', '12345'],
+    )

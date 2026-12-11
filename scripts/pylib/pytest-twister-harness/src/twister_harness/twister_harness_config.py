@@ -184,7 +184,12 @@ class TwisterHarnessConfig:
                     DeprecationWarning,
                     stacklevel=3,
                 )
-                hooks[hook_type] = {'script': str(value), 'args': [], 'timeout': timeout}
+                hooks[hook_type] = {
+                    'script': str(value),
+                    'args': [],
+                    'timeout': timeout,
+                    'device_args': True,
+                }
         return hooks
 
 

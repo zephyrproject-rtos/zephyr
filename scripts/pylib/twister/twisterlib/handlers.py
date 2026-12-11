@@ -726,9 +726,10 @@ class DeviceHandler(Handler):
         Returns the failure type so callers can decide what to do next.
         """
         extra_env = self._hook_extra_env()
+        device_args = self._create_device_args(hardware)
         d_log = f"{self.instance.build_dir}/device.log"
 
-        if hardware.run_hook("pre_flash", extra_env=extra_env) is False:
+        if hardware.run_hook("pre_flash", extra_env=extra_env, device_args=device_args) is False:
             self.instance.status = TwisterStatus.ERROR
             self.instance.reason = "pre_flash hook failed"
             if halt_monitor_evt:
@@ -772,7 +773,7 @@ class DeviceHandler(Handler):
             failure_type = Handler.FailureType.FLASH
 
         if (
-            hardware.run_hook("post_flash", extra_env=extra_env) is False
+            hardware.run_hook("post_flash", extra_env=extra_env, device_args=device_args) is False
             and failure_type == Handler.FailureType.NONE
         ):
             self.instance.status = TwisterStatus.ERROR
@@ -802,17 +803,18 @@ class DeviceHandler(Handler):
     def handle(self, harness):
         hardware: CompoundHardwareData = self.instance.reserved_duts[0]
         extra_env = self._hook_extra_env()
+        device_args = self._create_device_args(hardware)
 
-        if hardware.run_hook("pre", extra_env=extra_env) is False:
+        if hardware.run_hook("pre", extra_env=extra_env, device_args=device_args) is False:
             self.instance.status = TwisterStatus.ERROR
             self.instance.reason = "pre hook failed"
-            hardware.run_hook("post", extra_env=extra_env)
+            hardware.run_hook("post", extra_env=extra_env, device_args=device_args)
             return
 
         try:
             self._flash_and_monitor(harness, hardware)
         finally:
-            hardware.run_hook("post", extra_env=extra_env)
+            hardware.run_hook("post", extra_env=extra_env, device_args=device_args)
 
     def _flash_and_monitor(self, harness, hardware):
         robot_test = getattr(harness, "is_robot_test", False) is True

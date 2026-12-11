@@ -1272,9 +1272,11 @@ def test_hardwaremap_load_legacy_scripts():
         assert f"DUT 'id0': '{field_name}' is deprecated, use 'hooks' instead" in messages
 
     assert hm.duts[0].hooks == {
-        'pre': {'script': 'scripts/pre.sh', 'args': [], 'timeout': 5},
-        'post_flash': {'script': '/abs/post_flash.sh', 'args': [], 'timeout': 6},
-        'post': {'script': '/abs/post.sh', 'args': [], 'timeout': 7},
+        'pre': {'script': 'scripts/pre.sh', 'args': [], 'timeout': 5, 'device_args': True},
+        'post_flash': {
+            'script': '/abs/post_flash.sh', 'args': [], 'timeout': 6, 'device_args': True
+        },
+        'post': {'script': '/abs/post.sh', 'args': [], 'timeout': 7, 'device_args': True},
     }
 
 
@@ -1315,3 +1317,27 @@ def test_hardwaremap_load_mixed_legacy_and_hooks():
 """
     with pytest.raises(ValueError, match="DUT 'id0': cannot mix legacy script fields"):
         _load_map(map_file)
+
+
+@pytest.mark.parametrize(
+    'hook, expected_cmd',
+    [
+        ({'script': '/s.sh', 'args': ['-a'], 'device_args': True},
+         ['/s.sh', '-a', '--build-dir', 'b', '--board-id', 'id']),
+        ({'script': '/s.sh', 'args': ['-a']}, ['/s.sh', '-a']),
+    ],
+    ids=['legacy hook', 'hook'],
+)
+def test_run_hook_device_args(hook, expected_cmd):
+    """device_args are appended only to hooks converted from the legacy fields."""
+    dut = DUT(platform='p', id='id', serial='s', product='pr',
+              runner='r', connected=True, hooks={'pre': hook})
+    proc_mock = mock.Mock(returncode=0)
+    proc_mock.communicate.return_value = (b'', b'')
+    proc_mock.__enter__ = mock.Mock(return_value=proc_mock)
+    proc_mock.__exit__ = mock.Mock(return_value=False)
+
+    with mock.patch('subprocess.Popen', return_value=proc_mock) as popen_mock:
+        dut.run_hook('pre', device_args=['--build-dir', 'b', '--board-id', 'id'])
+
+    assert popen_mock.call_args.args[0] == expected_cmd

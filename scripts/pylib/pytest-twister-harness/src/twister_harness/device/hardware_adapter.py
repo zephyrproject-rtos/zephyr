@@ -126,6 +126,14 @@ class HardwareAdapter(DeviceAdapter):
                 base_args.append(f'--probe={board_id}')
         return base_args, extra_args
 
+    def _run_hook(self, hook_type: str) -> bool | None:
+        build_dir = self.device_config.current_build_dir or self.device_config.build_dir
+        return self.device_config.dut.run_hook(
+            hook_type,
+            extra_env=self._hook_extra_env(),
+            device_args=self._generate_device_args(build_dir),
+        )
+
     def _hook_extra_env(self):
         env = {}
         if self.device_config.build_dir:
@@ -139,8 +147,7 @@ class HardwareAdapter(DeviceAdapter):
             logger.error(msg)
             raise TwisterHarnessException(msg)
 
-        extra_env = self._hook_extra_env()
-        if self.device_config.dut.run_hook('pre', extra_env=extra_env) is False:
+        if self._run_hook('pre') is False:
             raise TwisterHarnessException('pre hook failed')
 
         if self.device_config.flash_before:
@@ -171,8 +178,7 @@ class HardwareAdapter(DeviceAdapter):
             logger.debug('Flashing device %s', self.device_config.id)
         log_command(logger, 'Flashing command', self.command, level=logging.DEBUG)
 
-        extra_env = self._hook_extra_env()
-        if self.device_config.dut.run_hook('pre_flash', extra_env=extra_env) is False:
+        if self._run_hook('pre_flash') is False:
             raise TwisterHarnessException('pre_flash hook failed')
         process = stdout = None
         try:
@@ -194,9 +200,7 @@ class HardwareAdapter(DeviceAdapter):
                 stdout_decoded = stdout.decode(errors='ignore')
                 with open(self.device_log_path, 'a+') as log_file:
                     log_file.write(stdout_decoded)
-            post_flash_ok = (
-                self.device_config.dut.run_hook('post_flash', extra_env=extra_env) is not False
-            )
+            post_flash_ok = self._run_hook('post_flash') is not False
         if process is None or process.returncode != 0:
             msg = f'Could not flash device {self.device_config.id}'
             logger.error(msg)
@@ -207,5 +211,4 @@ class HardwareAdapter(DeviceAdapter):
 
     def _close_device(self) -> None:
         if self.is_reader_started():
-            extra_env = self._hook_extra_env()
-            self.device_config.dut.run_hook('post', extra_env=extra_env)
+            self._run_hook('post')

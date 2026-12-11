@@ -206,12 +206,15 @@ def test_if_get_command_flash_command(device: HardwareAdapter) -> None:
 
 
 @mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
-def test_if_custom_script_gets_device_args(patched_popen, device: HardwareAdapter) -> None:
+def test_if_legacy_hook_gets_device_args(patched_popen, device: HardwareAdapter) -> None:
     process = patched_popen.return_value.__enter__.return_value
     process.communicate.return_value = (b'', b'')
     process.returncode = 0
     device.device_config.build_dir = Path('build')
-    device._run_custom_script(Path('script.sh'), 5.0)
+    device.device_config.dut.hooks = {
+        'pre': {'script': 'script.sh', 'args': [], 'timeout': 5.0, 'device_args': True}
+    }
+    device._run_hook('pre')
     assert patched_popen.call_args.args[0] == [
         'script.sh', '--build-dir', 'build', '--board-id', 'p_id'
     ]
@@ -248,11 +251,11 @@ def test_flash_error_not_masked_by_post_flash_hook(patched_popen, device: Hardwa
     patched_popen.return_value = popen_mock
     device.command = ['west', 'flash']
     device.device_config.dut.run_hook = mock.Mock(
-        side_effect=lambda hook_type, extra_env=None: hook_type != 'post_flash'
+        side_effect=lambda hook_type, **kwargs: hook_type != 'post_flash'
     )
     with pytest.raises(TwisterHarnessException, match='Could not flash device p_id'):
         device._flash_and_run()
-    device.device_config.dut.run_hook.assert_any_call('post_flash', extra_env=mock.ANY)
+    device.device_config.dut.run_hook.assert_any_call('post_flash', extra_env=mock.ANY, device_args=mock.ANY)
 
 
 @mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
@@ -262,11 +265,11 @@ def test_flash_timeout_not_masked_by_post_flash_hook(patched_popen, device: Hard
     patched_popen.return_value = popen_mock
     device.command = ['west', 'flash']
     device.device_config.dut.run_hook = mock.Mock(
-        side_effect=lambda hook_type, extra_env=None: hook_type != 'post_flash'
+        side_effect=lambda hook_type, **kwargs: hook_type != 'post_flash'
     )
     with pytest.raises(TwisterHarnessTimeoutException, match='during flashing'):
         device._flash_and_run()
-    device.device_config.dut.run_hook.assert_any_call('post_flash', extra_env=mock.ANY)
+    device.device_config.dut.run_hook.assert_any_call('post_flash', extra_env=mock.ANY, device_args=mock.ANY)
 
 
 @mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
@@ -276,7 +279,7 @@ def test_post_flash_hook_failure_raises(patched_popen, device: HardwareAdapter) 
     patched_popen.return_value = popen_mock
     device.command = ['west', 'flash']
     device.device_config.dut.run_hook = mock.Mock(
-        side_effect=lambda hook_type, extra_env=None: hook_type != 'post_flash'
+        side_effect=lambda hook_type, **kwargs: hook_type != 'post_flash'
     )
     with pytest.raises(TwisterHarnessException, match='post_flash hook failed'):
         device._flash_and_run()
