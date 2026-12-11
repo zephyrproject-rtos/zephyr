@@ -318,6 +318,11 @@ enum quic_tls_error_code {
 #define QUIC_INITIAL_MAX_STREAM_DATA_BIDI_REMOTE  0x06
 #define QUIC_INITIAL_MAX_STREAM_DATA_UNI          0x07
 #define QUIC_INITIAL_MAX_STREAMS_BIDI             0x08
+/* The highest stream limit, as a larger one would allow stream IDs that do
+ * not fit in a variable-length integer (RFC 9000 ch. 4.6)
+ */
+#define QUIC_MAX_STREAMS_LIMIT BIT64(60)
+
 #define QUIC_INITIAL_MAX_STREAMS_UNI              0x09
 #define QUIC_INITIAL_SOURCE_CONNECTION_ID         0x0f
 #define QUIC_RETRY_SOURCE_CONNECTION_ID           0x10
