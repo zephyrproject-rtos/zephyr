@@ -123,7 +123,12 @@ def test_if_deprecated_script_options_override_hooks_per_stage(tmp_path: Path):
         twister_harness_config = TwisterHarnessConfig.create(config)
 
     assert twister_harness_config.devices[0].dut.hooks == {
-        'pre': {'script': '/cli/pre.sh', 'args': [], 'timeout': 90},
-        'post_flash': {'script': '/cli/post_flash.sh', 'args': [], 'timeout': 90},
+        'pre': {'script': '/cli/pre.sh', 'args': [], 'timeout': 90, 'device_args': True},
+        'post_flash': {
+            'script': '/cli/post_flash.sh',
+            'args': [],
+            'timeout': 90,
+            'device_args': True,
+        },
         'post': '/map/post.sh',
     }

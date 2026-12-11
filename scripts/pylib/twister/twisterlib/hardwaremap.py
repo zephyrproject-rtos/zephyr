@@ -259,18 +259,21 @@ class HardwareMap:
                 'script': pre_script,
                 'args': [],
                 'timeout': script_param.get('pre_script_timeout', 60) if script_param else 60,
+                'device_args': True,
             }
         if post_script:
             hooks['post'] = {
                 'script': post_script,
                 'args': [],
                 'timeout': script_param.get('post_script_timeout', 60) if script_param else 60,
+                'device_args': True,
             }
         if post_flash_script:
             hooks['post_flash'] = {
                 'script': post_flash_script,
                 'args': [],
                 'timeout': script_param.get('post_flash_timeout', 60) if script_param else 60,
+                'device_args': True,
             }
         return hooks
 

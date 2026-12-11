@@ -1680,7 +1680,8 @@ Would result in calling ``./custom_flash_script.py
 
 The same ``--build-dir`` and ``--board-id`` arguments are passed to the scripts
 set with the ``pre_script``, ``post_flash_script`` and ``post_script`` fields of
-the hardware map, and with the ``--pre-script`` command line option.
+the hardware map, and with the ``--pre-script``, ``--post-flash-script`` and
+``--post-script`` options of ``pytest-twister-harness``.
 
 Hardware Hooks
 --------------
@@ -1808,6 +1809,11 @@ The equivalent configuration using the new ``hooks`` format:
        post_flash:
          script: /path/to/verify.sh
          timeout: 15
+
+A script set under ``hooks`` is called with its ``args`` only, without the
+``--build-dir`` and ``--board-id`` arguments the legacy fields add.  It can
+read the build directory and the board from the ``TWISTER_BUILD_DIR`` and
+``TWISTER_DUT_ID`` environment variables.
 
 If both ``hooks`` and legacy script fields are present in a hardware map
 entry, a ``ValueError`` is raised.  Migrate to the ``hooks`` format and
