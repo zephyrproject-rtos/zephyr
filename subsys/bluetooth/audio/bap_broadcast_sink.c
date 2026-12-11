@@ -1191,6 +1191,12 @@ static bool sync_base_subgroup_bis_index_cb(const struct bt_bap_base_subgroup_bi
 		return true;
 	}
 
+	if (data->stream_count >= ARRAY_SIZE(data->codec_cfgs)) {
+		LOG_DBG("Could only store %u streams", data->stream_count);
+
+		return false;
+	}
+
 #if CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE > 0
 
 	codec_cfg = &data->codec_cfgs[data->stream_count];
