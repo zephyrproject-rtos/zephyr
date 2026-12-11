@@ -41,6 +41,8 @@ enum wifi_nm_iface_type {
 	WIFI_TYPE_SAP,
 	/** NAN (Neighbor Awareness Networking) management */
 	WIFI_TYPE_NAN,
+	/** IEEE 802.11 Wi-Fi P2P (Wi-Fi Direct) */
+	WIFI_TYPE_P2P,
 	/** MAX of Wi-Fi interface type */
 	WIFI_TYPE_MAX,
 };
@@ -123,6 +125,16 @@ bool wifi_nm_iface_is_sta(struct net_if *iface);
  *
  */
 bool wifi_nm_iface_is_sap(struct net_if *iface);
+
+/**
+ * @brief Check if the interface is a Wi-Fi P2P (Wi-Fi Direct) interface
+ *
+ * @param iface Interface
+ *
+ * @retval true If the interface is a Wi-Fi P2P interface.
+ *
+ */
+bool wifi_nm_iface_is_p2p(struct net_if *iface);
 
 /**
  * @brief Register a managed interface
