@@ -99,7 +99,7 @@ void wifi_ncp_join_status(const struct device *dev, const struct wifi_ncp_nwp_hd
 		LOG_WRN("%s: unexpected join status 0x%04x", dev->name, status);
 	} else if (status == SLI_STATUS_JOIN_SAE_TRIGGER) {
 		/* The co-processor waits for the supplicant to authenticate;
-		 * the join goes on once SLI_MGMTIF_CMD_SAE_CONFIRM_SUCCESS is
+		 * the join goes on once WIFI_NCP_CMD_SAE_CONFIRM_SUCCESS is
 		 * sent and is confirmed later.
 		 */
 		LOG_INF("%s: SAE authentication requested", dev->name);
@@ -247,8 +247,8 @@ int wifi_ncp_sta_associate(void *if_priv, struct wpa_driver_associate_params *pa
 	const struct device *dev = if_priv;
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_sta *sta = &data->sta;
-	struct wifi_ncp_nwp_hdr load_hdr = {.command_id = SLI_MGMTIF_CMD_LOAD_IE_INFO};
-	struct wifi_ncp_nwp_hdr join_hdr = {.command_id = SLI_WIFI_CMD_JOIN};
+	struct wifi_ncp_nwp_hdr load_hdr = {.command_id = WIFI_NCP_CMD_LOAD_IE_INFO};
+	struct wifi_ncp_nwp_hdr join_hdr = {.command_id = WIFI_NCP_CMD_JOIN};
 	sli_wifi_sta_join_ap_info_t *ap_info = (sli_wifi_sta_join_ap_info_t *)sta->scratch;
 	const struct wifi_ncp_scan_entry *entry = NULL;
 	sli_mgmtif_load_ie_t load = { };
@@ -337,7 +337,7 @@ int wifi_ncp_sta_deauthenticate(void *if_priv, const char *addr, unsigned short 
 	const struct device *dev = if_priv;
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_sta *sta = &data->sta;
-	struct wifi_ncp_nwp_hdr hdr = {.command_id = SLI_WIFI_CMD_DISCONNECT};
+	struct wifi_ncp_nwp_hdr hdr = {.command_id = WIFI_NCP_CMD_DISCONNECT};
 	sli_mgmtif_disconnect_req_t req;
 	int ret;
 
@@ -368,7 +368,7 @@ int wifi_ncp_sta_set_key(void *if_priv, const unsigned char *ifname, enum wpa_al
 			 size_t key_len, enum key_flag key_flag)
 {
 	const struct device *dev = if_priv;
-	struct wifi_ncp_nwp_hdr hdr = {.command_id = SLI_MGMTIF_CMD_SET_KEYS};
+	struct wifi_ncp_nwp_hdr hdr = {.command_id = WIFI_NCP_CMD_SET_KEYS};
 	sli_mgmtif_set_keys_t keys;
 
 	ARG_UNUSED(ifname);
@@ -457,7 +457,7 @@ int wifi_ncp_sta_tx_control_port(void *if_priv, const unsigned char *dest, unsig
 {
 	const struct device *dev = if_priv;
 	struct wifi_ncp_data *data = dev->data;
-	struct wifi_ncp_nwp_hdr hdr = { .command_id = SLI_WIFI_TX_DOT11_MGMT_FRAME };
+	struct wifi_ncp_nwp_hdr hdr = { .command_id = WIFI_NCP_CMD_SEND_MAC_FRAME };
 	struct net_linkaddr *own = net_if_get_link_addr(data->iface);
 	struct {
 		uint32_t token;
@@ -528,12 +528,12 @@ int wifi_ncp_sta_send_mlme(void *if_priv, const u8 *data_buf, size_t data_len, i
 	const struct device *dev = if_priv;
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_nwp_hdr tx_hdr = {
-		.command_id = SLI_WIFI_TX_DOT11_MGMT_FRAME,
+		.command_id = WIFI_NCP_CMD_SEND_MAC_FRAME,
 		.mgmt_hdr_len = IEEE80211_HDRLEN,
 		.frame_info = 1,
 	};
 	struct wifi_ncp_nwp_hdr commit_hdr = {
-		.command_id = SLI_MGMTIF_CMD_SAE_COMMIT_STATUS,
+		.command_id = WIFI_NCP_CMD_SAE_COMMIT_STATUS,
 		.frame_info = 1,
 	};
 	const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)data_buf;
@@ -586,7 +586,7 @@ int wifi_ncp_sta_send_external_auth_status(void *if_priv, struct external_auth *
 {
 	const struct device *dev = if_priv;
 	struct wifi_ncp_nwp_hdr hdr = {
-		.command_id = SLI_MGMTIF_CMD_SAE_CONFIRM_SUCCESS,
+		.command_id = WIFI_NCP_CMD_SAE_CONFIRM_SUCCESS,
 		.frame_info = 1,
 	};
 	int ret;

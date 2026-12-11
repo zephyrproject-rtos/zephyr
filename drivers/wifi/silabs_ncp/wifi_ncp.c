@@ -224,13 +224,13 @@ static const struct {
 	void (*fn)(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 		   const uint8_t *frame, size_t len);
 } wifi_ncp_rx_handlers[] = {
-	{ SLI_WIFI_IND_CARD_READY, wifi_ncp_card_ready },
-	{ SLI_WIFI_IND_ON_AIR_MGMT, wifi_ncp_scan_add },
-	{ SLI_WIFI_CMD_SCAN, wifi_ncp_scan_done },
-	{ SLI_WIFI_CMD_JOIN, wifi_ncp_join_status },
-	{ SLI_NWP_IND_ON_AIR_MGMT, wifi_ncp_auth_rx },
-	{ SLI_NWP_IND_TX_STATUS, wifi_ncp_tx_status },
-	{ SLI_MGMTIF_CMD_SET_KEYS, wifi_ncp_set_keys_failed },
+	{ WIFI_NCP_IND_CARD_READY, wifi_ncp_card_ready },
+	{ WIFI_NCP_IND_ON_AIR_MGMT_PKT, wifi_ncp_scan_add },
+	{ WIFI_NCP_CMD_SCAN, wifi_ncp_scan_done },
+	{ WIFI_NCP_CMD_JOIN, wifi_ncp_join_status },
+	{ WIFI_NCP_IND_ON_AIR_MGMT, wifi_ncp_auth_rx },
+	{ WIFI_NCP_IND_TX_STATUS, wifi_ncp_tx_status },
+	{ WIFI_NCP_CMD_SET_KEYS, wifi_ncp_set_keys_failed },
 };
 
 static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, size_t len)
@@ -546,17 +546,17 @@ static int wifi_ncp_nwp_init(const struct device *dev)
 		void *resp;
 		size_t *resp_len;
 	} steps[] = {
-		{ SLI_WIFI_CMD_OPERMODE, &boot, sizeof(boot), NULL, NULL },
-		{ SLI_WIFI_COMMON_CMD_FEATURE_FRAME, &features, sizeof(features), NULL, NULL },
-		{ SLI_WIFI_CMD_BAND, &band, sizeof(band), NULL, NULL },
-		{ SLI_WIFI_CMD_INIT, NULL, 0, mac, &mac_len },
-		{ SLI_WIFI_CMD_SET_REGION, &region, sizeof(region), &region_code, &region_len },
+		{ WIFI_NCP_CMD_BOOT_CONFIG, &boot, sizeof(boot), NULL, NULL },
+		{ WIFI_NCP_CMD_FEATURE_FRAME, &features, sizeof(features), NULL, NULL },
+		{ WIFI_NCP_CMD_BAND, &band, sizeof(band), NULL, NULL },
+		{ WIFI_NCP_CMD_INIT, NULL, 0, mac, &mac_len },
+		{ WIFI_NCP_CMD_SET_REGION, &region, sizeof(region), &region_code, &region_len },
 	};
 	int ret;
 
 	/* The ready indication answers this frame */
 	memset(&hdr, 0, sizeof(hdr));
-	hdr.command_id = SLI_WIFI_REQ_NWP_INIT;
+	hdr.command_id = WIFI_NCP_CMD_NWP_INIT;
 	ret = wifi_ncp_nwp_send(dev, &hdr, NULL, 0, NULL, 0);
 	if (ret) {
 		return ret;

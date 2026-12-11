@@ -23,13 +23,49 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
+/* Direction of a frame on the management endpoint */
+#define WIFI_NCP_DIR_TX BIT(0)
+#define WIFI_NCP_DIR_RX BIT(1)
+
+/* Frames of the management endpoint the driver uses: name, identifier,
+ * directions. A command is sent and its confirmation received with the same
+ * identifier; an indication is only received. The identifier 0 names the
+ * frames the driver sends to the air (802.11 management, EAPOL) and the ready
+ * indication of the processor.
+ */
+#define WIFI_NCP_FRAMES(X)                                                                     \
+	X(CMD_SEND_MAC_FRAME,      0x00, WIFI_NCP_DIR_TX)                                      \
+	X(IND_CARD_READY,          0x00, WIFI_NCP_DIR_RX)                                      \
+	X(IND_ON_AIR_MGMT,         0x02, WIFI_NCP_DIR_RX)                                      \
+	X(IND_TX_STATUS,           0x04, WIFI_NCP_DIR_RX)                                      \
+	X(CMD_NWP_INIT,            0x0D, WIFI_NCP_DIR_TX)                                      \
+	X(CMD_BOOT_CONFIG,         0x10, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_BAND,                0x11, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_INIT,                0x12, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SCAN,                0x13, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_JOIN,                0x14, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_DISCONNECT,          0x19, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SET_REGION,          0x1D, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SET_KEYS,            0x30, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_LOAD_IE_INFO,        0x31, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_POWER_SAVE,          0x79, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(IND_ON_AIR_MGMT_PKT,     0xAA, WIFI_NCP_DIR_RX)                                      \
+	X(CMD_FEATURE_FRAME,       0xC8, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SAE_CONFIRM_SUCCESS, 0xCA, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)                    \
+	X(CMD_SAE_COMMIT_STATUS,   0xCB, WIFI_NCP_DIR_TX | WIFI_NCP_DIR_RX)
+
+enum wifi_ncp_frame {
+#define WIFI_NCP_FRAME_ENUM(name, id, dirs) WIFI_NCP_##name = id,
+	WIFI_NCP_FRAMES(WIFI_NCP_FRAME_ENUM)
+#undef WIFI_NCP_FRAME_ENUM
+};
+
 /* Power save of the station. One command, the sub-command in the payload,
  * which starts with wifi_ncp_ps_hdr in both directions. The confirmation
  * echoes the sub-command and carries the matching response, or the header
  * alone when there is none. Get state and get profile are sent as the header
  * alone.
  */
-#define WIFI_NCP_CMD_POWER_SAVE 0x79
 
 enum wifi_ncp_ps_subcmd {
 	WIFI_NCP_PS_SET_STATE = 1,

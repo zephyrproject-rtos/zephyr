@@ -124,7 +124,7 @@ static int wifi_ncp_scan_start(const struct device *dev, const struct wifi_ncp_c
 {
 	struct wifi_ncp_data *data = dev->data;
 	struct wifi_ncp_sta *sta = &data->sta;
-	struct wifi_ncp_nwp_hdr hdr = {.command_id = SLI_WIFI_CMD_SCAN};
+	struct wifi_ncp_nwp_hdr hdr = {.command_id = WIFI_NCP_CMD_SCAN};
 	sli_mgmtif_request_scan_t req = { };
 	struct wifi_ncp_channels set = wifi_ncp_scan_region_channels(sta);
 	uint8_t single;

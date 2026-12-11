@@ -22,6 +22,7 @@
 
 #include "sl_cpc.h"
 #include "sli_nwp.h"
+#include "wifi_ncp_api.h"
 
 /* CPC endpoints of the Wi-Fi station. Provisional: the identifiers are not
  * assigned yet.
