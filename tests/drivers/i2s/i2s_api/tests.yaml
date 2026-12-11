@@ -49,3 +49,23 @@ tests:
       - nrf54h20dk/nrf54h20/cpuapp
     integration_platforms:
       - nrf54h20dk/nrf54h20/cpuapp
+  drivers.i2s.gpio_loopback.esp32_large_rx:
+    depends_on:
+      - i2s
+      - gpio
+    tags:
+      - drivers
+      - userspace
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    integration_platforms:
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    extra_configs:
+      - CONFIG_I2S_TEST_LARGE_RX_BLOCKS=y
+      - platform:esp32p4x_function_ev_board/esp32p4/hpcore:CONFIG_SOC_ESP32P4_CACHE_L2_512KB=y
+      - platform:esp32p4x_function_ev_board/esp32p4/hpcore:CONFIG_SOC_ESP32P4_CACHE_L2_LINE_128B=y
+    harness: ztest
+    harness_config:
+      fixture: gpio_loopback
