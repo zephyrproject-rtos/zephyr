@@ -74,6 +74,9 @@ enum net_context_state {
 /** A local address has been bound to this context */
 #define NET_CONTEXT_LOCAL_ADDR_SET BIT(10)
 
+/** The interface this context is bound to has been removed */
+#define NET_CONTEXT_IFACE_REMOVED BIT(11)
+
 struct net_context;
 
 /**
@@ -835,6 +838,7 @@ static inline void net_context_bind_iface(struct net_context *context,
 	NET_ASSERT(iface);
 
 	context->flags |= NET_CONTEXT_BOUND_TO_IFACE;
+	context->flags &= ~NET_CONTEXT_IFACE_REMOVED;
 	net_context_set_iface(context, iface);
 }
 

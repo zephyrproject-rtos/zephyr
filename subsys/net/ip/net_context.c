@@ -917,6 +917,10 @@ int net_context_bind(struct net_context *context, const struct net_sockaddr *add
 	NET_ASSERT(addr);
 	NET_ASSERT(PART_OF_ARRAY(contexts, context));
 
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
+	}
+
 	/* If we already have connection handler, then it effectively
 	 * means that it's already bound to an interface/port, and we
 	 * don't support rebinding connection to new address/port in
@@ -1296,6 +1300,10 @@ int net_context_listen(struct net_context *context, int backlog)
 		return -EBADF;
 	}
 
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
 	    net_if_is_ip_offloaded(net_context_get_iface(context))) {
 		return net_offload_listen(net_context_get_iface(context),
@@ -1538,6 +1546,11 @@ int net_context_connect(struct net_context *context,
 
 	if (!net_context_is_used(context)) {
 		ret = -EBADF;
+		goto unlock;
+	}
+
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		ret = -ENODEV;
 		goto unlock;
 	}
 
@@ -1804,6 +1817,10 @@ int net_context_accept(struct net_context *context,
 
 	if (!net_context_is_used(context)) {
 		return -EBADF;
+	}
+
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
 	}
 
 	k_mutex_lock(&context->lock, K_FOREVER);
@@ -3559,6 +3576,10 @@ static int context_sendto(struct net_context *context,
 
 	NET_ASSERT(PART_OF_ARRAY(contexts, context));
 
+	if ((context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
+	}
+
 	if (!net_context_is_used(context)) {
 		return -EBADF;
 	}
@@ -4943,6 +4964,13 @@ int net_context_recv(struct net_context *context,
 
 	if (!net_context_is_used(context)) {
 		return -EBADF;
+	}
+
+	/* A socket cancels its callback with a NULL call when it shuts down.
+	 * Let that call pass.
+	 */
+	if (cb != NULL && (context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U) {
+		return -ENODEV;
 	}
 
 	k_mutex_lock(&context->lock, K_FOREVER);
@@ -6368,6 +6396,39 @@ void net_context_foreach(net_context_cb_t cb, void *user_data)
 	}
 
 	k_sem_give(&contexts_lock);
+}
+
+static void context_iface_removed(struct net_context *context, void *user_data)
+{
+	struct net_if *iface = user_data;
+	net_sa_family_t family = net_context_get_family(context);
+	struct net_if *def;
+
+	if (net_context_get_iface(context) != iface) {
+		return;
+	}
+
+	if (net_context_is_bound_to_iface(context)) {
+		context->flags |= NET_CONTEXT_IFACE_REMOVED;
+		return;
+	}
+
+	/* The interface of the other families was chosen by the application. */
+	if (family != NET_AF_INET && family != NET_AF_INET6) {
+		return;
+	}
+
+	def = net_if_get_default();
+	if (def != NULL) {
+		net_context_set_iface(context, def);
+	}
+}
+
+void net_context_iface_removed(struct net_if *iface)
+{
+	net_tcp_close_all_for_iface(iface);
+
+	net_context_foreach(context_iface_removed, iface);
 }
 
 const char *net_context_state(struct net_context *context)

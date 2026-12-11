@@ -1124,4 +1124,60 @@ static void iface_remove_addr(void *dummy)
 	net_if_ipv6_maddr_rm(iface, &in6addr_mcast);
 }
 
+ZTEST(net_context, test_net_ctx_iface_removed)
+{
+	struct net_sockaddr_in addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4242),
+	};
+	struct net_context *pinned = NULL;
+	struct net_context *unpinned = NULL;
+	struct net_if *iface;
+	char data = 0;
+	int ret;
+
+	iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	zassert_not_null(iface, "Interface is NULL");
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &pinned);
+	zassert_equal(ret, 0, "Cannot get a context");
+	ret = net_context_get(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &unpinned);
+	zassert_equal(ret, 0, "Cannot get a context");
+
+	net_context_bind_iface(pinned, iface);
+	net_context_set_iface(unpinned, iface);
+
+	net_context_iface_removed(iface);
+
+	zassert_true((pinned->flags & NET_CONTEXT_IFACE_REMOVED) != 0U,
+		     "Pinned context is not marked");
+	zassert_equal(net_context_bind(pinned, (struct net_sockaddr *)&addr, sizeof(addr)),
+		      -ENODEV, "Bind did not fail");
+	zassert_equal(net_context_connect(pinned, (struct net_sockaddr *)&addr, sizeof(addr),
+					  NULL, K_NO_WAIT, NULL),
+		      -ENODEV, "Connect did not fail");
+	zassert_equal(net_context_listen(pinned, 0), -ENODEV, "Listen did not fail");
+	zassert_equal(net_context_accept(pinned, NULL, K_NO_WAIT, NULL), -ENODEV,
+		      "Accept did not fail");
+	zassert_equal(net_context_recv(pinned, NULL, K_NO_WAIT, NULL), -ENODEV,
+		      "Receive did not fail");
+	zassert_equal(net_context_sendto(pinned, &data, sizeof(data),
+					 (struct net_sockaddr *)&addr, sizeof(addr), NULL,
+					 K_NO_WAIT, NULL),
+		      -ENODEV, "Send did not fail");
+
+	zassert_true((unpinned->flags & NET_CONTEXT_IFACE_REMOVED) == 0U,
+		     "Unpinned context is marked");
+	zassert_equal(net_context_get_iface(unpinned), net_if_get_default(),
+		      "Unpinned context does not use the default interface");
+
+	/* Pinning the context again takes the mark away */
+	net_context_bind_iface(pinned, iface);
+	zassert_true((pinned->flags & NET_CONTEXT_IFACE_REMOVED) == 0U,
+		     "Mark is still set");
+
+	zassert_equal(net_context_put(pinned), 0, "Cannot put a context");
+	zassert_equal(net_context_put(unpinned), 0, "Cannot put a context");
+}
+
 ZTEST_SUITE(net_context, NULL, iface_add_address, NULL, NULL, iface_remove_addr);

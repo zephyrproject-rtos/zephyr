@@ -95,6 +95,13 @@ extern bool net_if_users_get(struct net_if *iface);
 extern void net_if_users_put(struct net_if *iface);
 extern void net_if_users_wait(struct net_if *iface);
 
+/* Close the TCP connections of an interface that is being removed and detach
+ * the other contexts from it. A context bound to the interface fails with
+ * -ENODEV afterwards, any other context uses the default interface until it
+ * selects one again. Call it after the default interface was changed.
+ */
+extern void net_context_iface_removed(struct net_if *iface);
+
 extern struct net_if_addr *net_if_ipv4_addr_get_first_by_index(int ifindex);
 
 extern enum net_verdict net_icmp_call_ipv4_handlers(struct net_pkt *pkt,
