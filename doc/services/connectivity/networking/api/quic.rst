@@ -104,7 +104,24 @@ sends a request, and reads the response.
 The peer limits how many streams of each type may be opened on the connection
 (:rfc:`9000` Section 4.6). Once that many were opened, :c:func:`quic_stream_open`
 fails with ``-EAGAIN`` until the peer raises the limit with a MAX_STREAMS frame,
-which it typically does as streams are closed.
+which it typically does as streams are closed. ``zsock_poll()`` reports
+``ZSOCK_POLLOUT`` on the connection socket when a bidirectional stream can be
+opened, so an application waits for that before it tries again. The limit of
+unidirectional streams is not reported by ``zsock_poll()``.
+
+.. code-block:: c
+
+   struct zsock_pollfd pfd = {
+      .fd = conn_sock,
+      .events = ZSOCK_POLLOUT,
+   };
+
+   while ((stream_sock = quic_stream_open(conn_sock, QUIC_STREAM_CLIENT,
+                                          QUIC_STREAM_BIDIRECTIONAL, 0)) == -EAGAIN) {
+      if (zsock_poll(&pfd, 1, timeout_ms) <= 0 || (pfd.revents & ZSOCK_POLLHUP)) {
+         break;
+      }
+   }
 
 
 **Step 4: Transfer Data**
