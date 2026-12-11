@@ -1206,6 +1206,8 @@ int bt_hci_disconnect(uint16_t handle, uint8_t reason)
 
 static uint16_t disconnected_handles[CONFIG_BT_MAX_CONN];
 static uint8_t disconnected_handles_reason[CONFIG_BT_MAX_CONN];
+/* The priority handler adds records while the RX work takes them */
+static struct k_spinlock disconnected_handles_lock;
 
 static void disconnected_handles_reset(void)
 {
@@ -1214,6 +1216,8 @@ static void disconnected_handles_reset(void)
 
 static void conn_handle_disconnected(uint16_t handle, uint8_t disconnect_reason)
 {
+	k_spinlock_key_t key = k_spin_lock(&disconnected_handles_lock);
+
 	for (int i = 0; i < ARRAY_SIZE(disconnected_handles); i++) {
 		if (!disconnected_handles[i]) {
 			/* Use invalid connection handle bits so that connection
@@ -1221,37 +1225,67 @@ static void conn_handle_disconnected(uint16_t handle, uint8_t disconnect_reason)
 			 */
 			disconnected_handles[i] = ~BT_ACL_HANDLE_MASK | handle;
 			disconnected_handles_reason[i] = disconnect_reason;
-
-			return;
+			break;
 		}
 	}
+
+	k_spin_unlock(&disconnected_handles_lock, key);
+}
+
+/* Removes a record and moves the ones after it up. As a record goes into the
+ * first free entry, the records stay in the order in which they came, and the
+ * first record with a handle is the oldest one: the controller can give the
+ * handle to a new connection while the record of the old one is kept.
+ */
+static void disconnected_handle_remove(size_t index)
+{
+	const size_t last = ARRAY_SIZE(disconnected_handles) - 1U;
+	const size_t count = last - index;
+
+	(void)memmove(&disconnected_handles[index], &disconnected_handles[index + 1U],
+		      count * sizeof(disconnected_handles[0]));
+	(void)memmove(&disconnected_handles_reason[index], &disconnected_handles_reason[index + 1U],
+		      count * sizeof(disconnected_handles_reason[0]));
+	disconnected_handles[last] = 0U;
 }
 
 /** @returns the disconnect reason. */
 static uint8_t conn_handle_is_disconnected(uint16_t handle)
 {
-	handle |= ~BT_ACL_HANDLE_MASK;
+	k_spinlock_key_t key;
+	uint8_t reason = 0U;
 
-	for (int i = 0; i < ARRAY_SIZE(disconnected_handles); i++) {
+	handle |= ~BT_ACL_HANDLE_MASK;
+	key = k_spin_lock(&disconnected_handles_lock);
+
+	ARRAY_FOR_EACH(disconnected_handles, i) {
 		if (disconnected_handles[i] == handle) {
-			disconnected_handles[i] = 0;
-			return disconnected_handles_reason[i];
+			reason = disconnected_handles_reason[i];
+			disconnected_handle_remove(i);
+			break;
 		}
 	}
 
-	return 0;
+	k_spin_unlock(&disconnected_handles_lock, key);
+
+	return reason;
 }
 
 static void conn_handle_disconnected_drop(uint16_t handle)
 {
+	k_spinlock_key_t key;
+
 	handle |= (uint16_t)~BT_ACL_HANDLE_MASK;
+	key = k_spin_lock(&disconnected_handles_lock);
 
 	ARRAY_FOR_EACH(disconnected_handles, i) {
 		if (disconnected_handles[i] == handle) {
-			disconnected_handles[i] = 0U;
-			return;
+			disconnected_handle_remove(i);
+			break;
 		}
 	}
+
+	k_spin_unlock(&disconnected_handles_lock, key);
 }
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
